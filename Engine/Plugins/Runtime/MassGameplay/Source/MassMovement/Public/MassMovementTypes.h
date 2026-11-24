@@ -17,7 +17,7 @@ namespace UE::MassMovement
 };
 
 /** Reference to movement style in MassMovementSettings. */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMassMovementStyleRef
 {
 	GENERATED_BODY()
@@ -30,7 +30,7 @@ struct FMassMovementStyleRef
 };
 
 /** Describes movement style name. */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMassMovementStyle
 {
 	GENERATED_BODY()
@@ -46,7 +46,7 @@ struct FMassMovementStyle
  * Movement style consists of multiple speeds which are assigned to agents based on agents unique ID.
  * Same speed is assigned consistently for the same ID.
  */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMassMovementStyleSpeedParameters
 {
 	GENERATED_BODY()
@@ -68,7 +68,7 @@ struct FMassMovementStyleSpeedParameters
 };
 
 /** Movement style parameters. A movement style abstracts movement properties for specific style. Behaviors can refer to specific styles when handling speeds. */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMassMovementStyleParameters
 {
 	GENERATED_BODY()
