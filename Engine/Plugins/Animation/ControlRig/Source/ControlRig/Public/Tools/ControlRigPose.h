@@ -146,6 +146,25 @@ struct FControlRigControlPose
 	}
 	~FControlRigControlPose() = default;
 
+	/** Rebuilds CopyOfControlsNameToIndex from Other.CopyOfControls, so the copy holds a current cache even when Other does not. */
+	FControlRigControlPose(const FControlRigControlPose& Other)
+		: CopyOfControls(Other.CopyOfControls)
+	{
+		SetUpControlMap();
+	}
+
+	/** Rebuilds CopyOfControlsNameToIndex from Other.CopyOfControls, so this pose holds a current cache even when Other does not. */
+	FControlRigControlPose& operator=(const FControlRigControlPose& Other)
+	{
+		CopyOfControls = Other.CopyOfControls;
+		SetUpControlMap();
+
+		return *this;
+	}
+
+	FControlRigControlPose(FControlRigControlPose&& Other) noexcept = default;
+	FControlRigControlPose& operator=(FControlRigControlPose&& Other) noexcept = default;
+
 	UE_API void SavePose(UControlRig* ControlRig, bool bUseAll, bool bSaveValues = true);
 	/** Saves only the named controls (cheaper than bUseAll when mirroring a subset - avoids per-control space-switch evaluates for controls you don't need). */
 	UE_API void SavePose(UControlRig* ControlRig, const TSet<FName>& InControlNames, bool bSaveValues = true);
@@ -160,7 +179,11 @@ struct FControlRigControlPose
 	UE_API void ReplaceControlName(const FName& Name, const FName& NewName);
 	UE_API TArray<FName> GetControlNames() const;
 
+	/** Returns the index of the control named Name in CopyOfControls, or INDEX_NONE. Scans CopyOfControls when the cache entry for Name holds another index. */
+	int32 FindControlIndex(const FName& Name) const;
+
 	UE_API void SetUpControlMap();
+	void PostSerialize(const FArchive& Ar);
 	TArray<FRigControlCopy> GetPoses() const {return CopyOfControls;};
 
 public:
@@ -168,7 +191,17 @@ public:
 	TArray<FRigControlCopy> CopyOfControls;
 
 	//Cache of the Map, Used to make pasting faster.
+	//A direct write to CopyOfControls leaves it out of date until SetUpControlMap runs, so read it through FindControlIndex.
 	TMap<FName, int32>  CopyOfControlsNameToIndex;
+};
+
+template<>
+struct TStructOpsTypeTraits<FControlRigControlPose> : public TStructOpsTypeTraitsBase2<FControlRigControlPose>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 
@@ -184,6 +217,9 @@ public:
 
 	//UOBJECT
 	UE_API virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 
 	/**
 	* Replaces the stored pose with the current values of the Control Rig's animatable controls, stored in each control's default parent space.
