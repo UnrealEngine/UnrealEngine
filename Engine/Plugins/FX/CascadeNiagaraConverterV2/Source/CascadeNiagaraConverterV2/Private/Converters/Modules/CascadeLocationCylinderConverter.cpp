@@ -68,7 +68,8 @@ public:
 			}
 		}
 
-		if (Module->SurfaceOnly)
+		// Cascade counts every zero-height sample as a cap hit, which fills the disc.
+		if (Module->SurfaceOnly && !DistributionAlwaysEqualsFloat(Module->StartHeight.Distribution, 0.0f))
 		{
 			ShapeScript->SetParameter(TEXT("Surface Only Band Thickness"), CreateScriptInputFloat(0.0f), true, true);
 			ShapeScript->SetParameter(TEXT("Use Endcaps In Surface Only Mode"), CreateScriptInputBool(false));
