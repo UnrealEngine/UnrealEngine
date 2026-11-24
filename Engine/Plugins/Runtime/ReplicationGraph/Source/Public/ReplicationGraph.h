@@ -934,6 +934,32 @@ protected:
 
 // -----------------------------------
 
+/**
+ * Per native actor class counts for one connection, kept while Net.RepGraph.TrackClassReplication is above 0. Fast shared replication is not counted.
+ * Culls count the actors the default replication pass skips; nodes can leave actors out while gathering.
+ */
+USTRUCT(meta = (PythonType))
+struct FReplicationGraphClassCounts
+{
+	GENERATED_BODY()
+
+	/** Replications that sent data. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<TSubclassOf<AActor>, int32> Changed;
+
+	/** Replications that sent no data. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<TSubclassOf<AActor>, int32> Unchanged;
+
+	/** Actors skipped because they are dormant on the connection. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<TSubclassOf<AActor>, int32> DormancyCulled;
+
+	/** Actors skipped because every viewer of the connection is beyond their cull distance. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<TSubclassOf<AActor>, int32> DistanceCulled;
+};
+
 /** Manages actor replication for an entire world / net driver */
 UCLASS(MinimalAPI, transient, config=Engine)
 class UReplicationGraph : public UReplicationDriver
@@ -1091,6 +1117,14 @@ public:
 	/** Returns the logged actor, and the controller of its connection or null when it logs on every connection. */
 	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph|Debugging")
 	static UE_API AActor* GetLoggedActor(APlayerController*& OutPlayerController);
+
+	/** Returns the class counts of Connection. Raises if Connection is null or Net.RepGraph.TrackClassReplication is 0. Always empty in Shipping and Test builds. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph|Debugging")
+	static UE_API FReplicationGraphClassCounts GetConnectionClassReplicationCounts(const UNetReplicationGraphConnection* Connection);
+
+	/** Clears the class counts of every connection, and the counts Net.RepGraph.PrintTrackClassReplication logs. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph|Debugging")
+	static UE_API void ResetClassReplicationCounts();
 
 	/** Prioritization Constants: these affect how the final priority of an actor is calculated in the prioritize phase */
 	struct FPrioritizationConstants
@@ -1329,6 +1363,30 @@ struct FRepGraphConnectionSaturationAnalytics
 	}
 };
 
+struct FRepGraphConnectionClassAccumulators
+{
+	FNativeClassAccumulator Changed;
+	FNativeClassAccumulator Unchanged;
+	FNativeClassAccumulator DormancyCulled;
+	FNativeClassAccumulator DistanceCulled;
+
+	void Reset()
+	{
+		Changed.Reset();
+		Unchanged.Reset();
+		DormancyCulled.Reset();
+		DistanceCulled.Reset();
+	}
+
+	void CountBytes(FArchive& Ar) const
+	{
+		Changed.CountBytes(Ar);
+		Unchanged.CountBytes(Ar);
+		DormancyCulled.CountBytes(Ar);
+		DistanceCulled.CountBytes(Ar);
+	}
+};
+
 /** Manages actor replication for a specific connection */
 UCLASS(MinimalAPI, transient)
 class UNetReplicationGraphConnection : public UReplicationConnectionDriver
@@ -1344,6 +1402,9 @@ public:
 
 	/** A map of all of our per-actor data */
 	FPerConnectionActorInfoMap ActorInfoMap;
+
+	/** Source of UReplicationGraph::GetConnectionClassReplicationCounts. */
+	FRepGraphConnectionClassAccumulators ClassAccumulators;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPostReplicatePrioritizedLists, UNetReplicationGraphConnection*, FPrioritizedRepList*);
 	FOnPostReplicatePrioritizedLists OnPostReplicatePrioritizeLists;
