@@ -630,7 +630,8 @@ void RejectShadingCS(
 		}
 	}
 
-	tsr_tensor_halfC OriginalInput = ComposeTranslucencyForRejection(OriginalOpaqueInput, OriginalTranslucencyInput, bHasPixelAnimation);
+	FAlphaClassification AlphaClassification;
+	tsr_tensor_halfC OriginalInput = ComposeTranslucencyForRejection(OriginalOpaqueInput, OriginalTranslucencyInput, bHasPixelAnimation, /* out */ AlphaClassification);
 	
 	// Despill to LDS to make room in VGPRs for the convolutions of MeasureRejection()
 	#if CONFIG_LDS_DESPILL
@@ -684,6 +685,9 @@ void RejectShadingCS(
 
 		// Convert input to shading LDR
 		tsr_tensor_halfC ExposedInput = LinearToSMCS(Input * tsr_half(ExposureOffsetFactor));
+		#if CONFIG_SCENE_COLOR_ALPHA
+			ExposedInput.SetComponent(3, Input[3]);
+		#endif
 		tsr_tensor_halfC ExposedHistory = GCSToSMCS(History);
 			
 		// Check whether the history resurrection is closer to input, to discard and no pay the register pressure of OriginalResurrectedHistory
@@ -707,6 +711,10 @@ void RejectShadingCS(
 		MinMax3x3(ExposedInput, /* out */ ExposedInputMin, /* out */ ExposedInputMax);
 
 		bAliasingIsVisible = IsAliasingVisible(ExposedInputMax - ExposedInputMin);
+		#if CONFIG_PREFILTERED_ALPHA
+			// The spatial anti-aliasing offset follows luminance and would move prefiltered alpha edges.
+			bAliasingIsVisible = and(bAliasingIsVisible, not(AlphaClassification.bIsPrefilteredEdge));
+		#endif
 
 		tsr_tensor_halfC ClampedInput = Clamp3x3(ExposedInput, fastClamp(ExposedHistory, ExposedInputMin, ExposedInputMax));
 		tsr_tensor_halfC ClampedHistory = AnnihilateToGuide3x3(ExposedHistory, /* Guide = */ ExposedInput);
@@ -721,6 +729,9 @@ void RejectShadingCS(
 			bApplyThinGeometryRelaxation,
 #endif
 			/* bEnableMoireError = */ CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic != 0,
+#if CONFIG_PREFILTERED_ALPHA
+			AlphaClassification.bHasFractionalAlpha,
+#endif
 			/* out */ RejectionBlendFinal,
 			/* out */ RejectionClampBlend);
 	}
@@ -763,6 +774,9 @@ void RejectShadingCS(
 		
 		// Convert input to shading LDR
 		tsr_tensor_halfC ExposedInput = LinearToSMCS(Input * tsr_half(ExposureOffsetFactor));
+		#if CONFIG_SCENE_COLOR_ALPHA
+			ExposedInput.SetComponent(3, Input[3]);
+		#endif
 		tsr_tensor_halfC ExposedResurrectedHistory = GCSToSMCS(ResurrectedHistory);
 			
 		// Mutual Annihilation
@@ -781,6 +795,9 @@ void RejectShadingCS(
 			false,
 #endif
 			/* bEnableMoireError = */ CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic != 0,
+#if CONFIG_PREFILTERED_ALPHA
+			AlphaClassification.bHasFractionalAlpha,
+#endif
 			/* out */ ResurrectionRejectionBlendFinal,
 			/* out */ ResurrectionRejectionClampBlend);
 			
@@ -851,6 +868,9 @@ void RejectShadingCS(
 
 		// Convert input to same color space as the accumulation
 		tsr_tensor_halfC ExposedInput   = AddPerceptionAdd(Input * tsr_half(ExposureOffsetFactor),                /* DestPerceptionAdd = */ kHistoryAccumulationPreceptionAdd);
+		#if CONFIG_SCENE_COLOR_ALPHA
+			ExposedInput.SetComponent(3, Input[3]);
+		#endif
 		tsr_tensor_halfC ExposedHistory = AddPerceptionAdd(GCSToLinear(History), /* DestPerceptionAdd = */ kHistoryAccumulationPreceptionAdd);
 		
 		tsr_tensor_halfC ExposedFinalGuide = UpdateGuide(ExposedInput, ExposedHistory, bIsDisoccluded, RejectionBlendFinal);

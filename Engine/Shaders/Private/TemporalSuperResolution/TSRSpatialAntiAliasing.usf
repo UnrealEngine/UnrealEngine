@@ -198,15 +198,18 @@ void SpatialAntiAliasingCS(
 			dpv_hi(EdgeLengthN),
 			dpv_hi(EdgeLengthP));
 		
+		// Both pixels of a dual-pixel lane are processed when either one needs anti-aliasing;
+		// still honor the mask of each pixel, as the single-pixel path does.
 		FLATTEN
-		if (!WorthBrowsing[0])
+		if (!WorthBrowsing[0] || !bAntiAlias[0])
 			TexelOffsetLo = 0.0;
 		
 		FLATTEN
-		if (!WorthBrowsing[1])
+		if (!WorthBrowsing[1] || !bAntiAlias[1])
 			TexelOffsetHi = 0.0;
 
 		TexelOffset = dpv_scale(tsr_half2x2(EdgeSide), BrowseDelta * dpv_interleave_registers(TexelOffsetLo, TexelOffsetHi));
+		NoiseFiltering = select(bAntiAlias, NoiseFiltering, tsr_half(0.0));
 	}
 
 	uint2 EncodedTexelOffset = EncodeSpatialAntiAliasingOffset(TexelOffset);
