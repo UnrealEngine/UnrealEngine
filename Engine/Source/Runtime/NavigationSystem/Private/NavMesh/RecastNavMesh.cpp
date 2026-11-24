@@ -2492,6 +2492,35 @@ int32 ARecastNavMesh::GetNumActiveTiles() const
 	return DetourMesh ? DetourMesh->getTileCount() : 0;
 }
 
+int32 ARecastNavMesh::CountTilesWithLayers() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ARecastNavMesh::CountTilesWithLayers);
+
+	const dtNavMesh* const DetourMesh = GetRecastMesh();
+	if (DetourMesh == nullptr)
+	{
+		return 0;
+	}
+
+	int32 NumTilesWithLayers = 0;
+	const int32 MaxTileCount = DetourMesh->getMaxTiles();
+	for (int32 TileIndex = 0; TileIndex < MaxTileCount; ++TileIndex)
+	{
+		const dtMeshTile* const Tile = DetourMesh->getTile(TileIndex);
+		if (Tile->header == nullptr)
+		{
+			continue;
+		}
+
+		// With room for one tile, getTilesAt returns the same layer for every slot of a coordinate, so each coordinate counts once.
+		const dtMeshTile* FirstLayer = nullptr;
+		DetourMesh->getTilesAt(Tile->header->x, Tile->header->y, &FirstLayer, 1);
+		NumTilesWithLayers += (FirstLayer == Tile) ? 1 : 0;
+	}
+
+	return NumTilesWithLayers;
+}
+
 void ARecastNavMesh::RemoveTileCacheLayers(int32 TileX, int32 TileY)
 {
 	if (RecastNavMeshImpl)

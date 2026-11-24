@@ -1493,6 +1493,10 @@ public:
 	/** Tiles allocated from the Detour pool (dtNavMesh::getTileCount), each holding data; 0 without a mesh. GetNavMeshTilesCount is the capacity. */
 	NAVIGATIONSYSTEM_API int32 GetNumActiveTiles() const;
 
+	/** Counts the tile coordinates that hold at least one tile layer; 0 without a Detour mesh. The cost grows with the tile pool capacity.
+	 *  Call it on the game thread, or in a parallel task that the game thread waits for. */
+	UE_INTERNAL NAVIGATIONSYSTEM_API int32 CountTilesWithLayers() const;
+
 	/** Returns the lifetime total of tiles passed to OnNavMeshTilesUpdated on this navmesh. */
 	uint64 GetTotalUpdatedTilesCount() const
 	{

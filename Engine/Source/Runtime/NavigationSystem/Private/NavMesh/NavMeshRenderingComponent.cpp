@@ -22,6 +22,7 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/Box2D.h"
+#include "Math/UnitConversion.h"
 #include "Misc/Optional.h"
 #include "Debug/DebugDrawService.h"
 #include "SceneInterface.h"
@@ -1276,6 +1277,13 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 			{
 				DebugLabels.Add(FDebugText(FString::Printf(TEXT("Tile layers with data: %i"), LayersWithData)));
 			}
+
+			// A tile with several layers counts once, so the area is the ground that the tiles cover.
+			const int32 TilesWithLayers = NavMesh->CountTilesWithLayers();
+			const double TileSizeCm = NavMesh->GetTileSizeUU();
+			const double TilesAreaCm2 = TilesWithLayers * FMath::Square(TileSizeCm);
+			const double TilesAreaKm2 = FUnitConversion::Convert(TilesAreaCm2, EUnit::SquareCentimeters, EUnit::SquareKilometers);
+			DebugLabels.Add(FDebugText(FString::Printf(TEXT("Navmesh surface: %0.4f km2 (%i tiles)"), TilesAreaKm2, TilesWithLayers)));
 
 			if (NavMesh->GetGenerator() && !NavMesh->GetActiveTileSet().IsEmpty())
 			{

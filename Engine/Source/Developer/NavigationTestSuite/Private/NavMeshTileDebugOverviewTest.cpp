@@ -5,9 +5,13 @@
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
 #include "AI/Navigation/NavigationInvokerPriority.h"
+#include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "NavigationSystem.h"
+#include "NavMesh/NavMeshRenderingComponent.h"
 #include "NavMesh/NavMeshTileDebugOverview.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavMeshTestWorld.h"
@@ -67,6 +71,29 @@ int32 FirstIndexWithLayers(const FNavMeshTileDebugOverview& Overview)
 	return INDEX_NONE;
 }
 
+/** Spawns a thin walkable platform just under the top of the test world's bounds volume, away from its obstacles, so the tiles under it
+ *  get a second layer. Returns false after adding an error to Test when the actor does not spawn. */
+bool SpawnPlatformAboveFloor(UWorld* World, FAutomationTestBase& Test)
+{
+	const FVector PlatformLocation(-1500.f, 1500.f, 190.f);
+	const FVector PlatformHalfExtent(300.f, 300.f, 2.f);
+	AActor* PlatformActor = World->SpawnActor<AActor>();
+	if (!PlatformActor)
+	{
+		Test.AddError(TEXT("Failed to spawn the platform actor"));
+		return false;
+	}
+
+	UBoxComponent* Platform = NewObject<UBoxComponent>(PlatformActor, TEXT("PlatformBox"));
+	Platform->SetBoxExtent(PlatformHalfExtent);
+	Platform->SetWorldLocation(PlatformLocation);
+	Platform->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+	Platform->SetMobility(EComponentMobility::Static);
+	PlatformActor->SetRootComponent(Platform);
+	Platform->RegisterComponent();
+	return true;
+}
+
 //----------------------------------------------------------------------//
 // Every built tile reads Built and HasLayers, no cell inside the grid reads OutOfExtent, nothing is in flight after a synchronous build
 //----------------------------------------------------------------------//
@@ -124,6 +151,68 @@ bool FNavMeshTileDebugOverview_BuiltTilesHaveLayers::RunTest(const FString& Para
 	}
 
 	TestTrue(TEXT("Some tiles have layers"), NumWithLayers > 0);
+	TestEqual(TEXT("CountTilesWithLayers matches the tiles that hold layers"), Environment.NavMesh->CountTilesWithLayers(), NumWithLayers);
+	return !HasAnyErrors();
+}
+
+//----------------------------------------------------------------------//
+// A tile that holds a second layer, on a platform above the floor, counts once in CountTilesWithLayers and in the on-screen label
+//----------------------------------------------------------------------//
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshTileDebugOverview_StackedLayersCountOnce, "System.Navigation.TileDebugOverview.StackedLayersCountOnce"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshTileDebugOverview_StackedLayersCountOnce::RunTest(const FString& Parameters)
+{
+	FNavMeshTestEnvironment Environment;
+	Environment.OnPreBuild = [](FNavMeshTestEnvironment& PreBuildEnvironment, FAutomationTestBase& Test)
+	{
+		return SpawnPlatformAboveFloor(PreBuildEnvironment.World, Test);
+	};
+
+	if (!Environment.Setup(*this))
+	{
+		return false;
+	}
+
+	TArray<FNavTileRef> LayerRefs;
+	Environment.NavMesh->GetAllNavMeshTiles(LayerRefs);
+	TSet<FIntPoint> TilesWithLayers;
+	for (const FNavTileRef LayerRef : LayerRefs)
+	{
+		int32 TileX = 0;
+		int32 TileY = 0;
+		int32 LayerIndex = 0;
+		if (Environment.NavMesh->GetNavMeshTileXY(LayerRef, TileX, TileY, LayerIndex))
+		{
+			TilesWithLayers.Add(FIntPoint(TileX, TileY));
+		}
+	}
+
+	TestTrue(TEXT("The platform gives a tile a second layer"), Environment.NavMesh->GetNumActiveTiles() > TilesWithLayers.Num());
+	TestEqual(TEXT("A tile with two layers counts once"), Environment.NavMesh->CountTilesWithLayers(), TilesWithLayers.Num());
+
+	// The on-screen information shows the area of those tiles rounded to four decimals, so within 0.00005 km2 of it, and the same count.
+	// The tolerance is 0.00006 because at a rounding tie the difference in double is just over 0.00005, and IsNearlyEqual tests <=.
+	constexpr double CentimetersPerKilometer = 100000.;
+	constexpr double LabelAreaToleranceKm2 = 0.00006;
+	const double TileSizeKm = Environment.NavMesh->GetTileSizeUU() / CentimetersPerKilometer;
+	FNavMeshSceneProxyData ProxyData;
+	ProxyData.GatherData(Environment.NavMesh, 1 << static_cast<int32>(ENavMeshDetailFlags::OnScreenInformation), TArray<FNavTileRef>());
+	const FString LabelPrefix = TEXT("Navmesh surface: ");
+	const FString LabelSuffix = FString::Printf(TEXT(" km2 (%i tiles)"), TilesWithLayers.Num());
+	const FNavMeshSceneProxyData::FDebugText* Label = ProxyData.DebugLabels.FindByPredicate(
+		[&LabelPrefix](const FNavMeshSceneProxyData::FDebugText& DebugLabel)
+		{
+			return DebugLabel.Text.StartsWith(LabelPrefix);
+		});
+	if (TestNotNull(TEXT("The on-screen information shows the navmesh surface"), Label))
+	{
+		TestTrue(TEXT("The label counts a tile with two layers once"), Label->Text.EndsWith(LabelSuffix));
+		const double LabelAreaKm2 = FCString::Atod(*Label->Text.RightChop(LabelPrefix.Len()));
+		TestTrue(TEXT("The label shows the area of the tiles in km2")
+			, FMath::IsNearlyEqual(LabelAreaKm2, TilesWithLayers.Num() * FMath::Square(TileSizeKm), LabelAreaToleranceKm2));
+	}
+
 	return !HasAnyErrors();
 }
 
