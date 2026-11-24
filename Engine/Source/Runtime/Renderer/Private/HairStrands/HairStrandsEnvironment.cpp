@@ -552,6 +552,13 @@ void RenderHairStrandsLumenLighting(
 {
 	const ELumenFinalGatherMethod FinalGatherMethod = Lumen::GetFinalGatherMethod(*View.Family, View.GetShaderPlatform());
 	const EHairLightingSourceType SourceType = FinalGatherMethod == ELumenFinalGatherMethod::IrradianceFieldGather ? EHairLightingSourceType::LumenIrradianceFieldGather : EHairLightingSourceType::LumenScreenProbeGather;
+
+	// Empty until a radiance cache update ran for this view state: an instanced secondary stereo view skips its own (unsupported for hair)
+	if (!View.ViewState || !View.ViewState->Lumen.RadianceCacheState.RadianceProbeIndirectionTexture)
+	{
+		return;
+	}
+
 	InternalRenderHairStrandsEnvironmentLighting(GraphBuilder, Scene, View, SourceType);
 }
 
