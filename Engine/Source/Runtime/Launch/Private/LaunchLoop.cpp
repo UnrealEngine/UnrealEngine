@@ -192,7 +192,6 @@
 	#include "DerivedDataBuild.h"
 	#include "DerivedDataCache.h"
 #endif // WITH_EDITORONLY_DATA
-	#include "DerivedDataCacheInterface.h"
 	#include "MaterialShaderQualitySettings.h"
 	#include "Serialization/DerivedData.h"
 	#include "ShaderCompiler.h"
