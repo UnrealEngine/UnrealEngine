@@ -14,7 +14,9 @@
 
 #if PLATFORM_WRITES_ARE_SLOW
 #include "Async/Async.h"
+#include "HAL/CriticalSection.h"
 #include "Misc/QueuedThreadPool.h"
+#include "Misc/ScopeLock.h"
 #endif
 
 #define UE_HOTFIX_FOR_NEXT_BOOT_FILENAME TEXT("HotfixForNextBoot.txt")
@@ -215,25 +217,57 @@ void SaveCVarForNextBoot(const TCHAR* Key, const TCHAR* Value)
 	FString StrValue(Value);
 
 #if PLATFORM_WRITES_ARE_SLOW
-	AsyncPool(*GIOThreadPool, [StrKey, StrValue] {
-		TMap<FString, FString> CVarsToSave;
-
-		// Read from file, in case there are more than one cvar hotfix event in same run
-		LoadCVarsFromFileForNextBoot(CVarsToSave);
-
-		CVarsToSave.FindOrAdd(StrKey) = StrValue;
-
-		FString ContentToSave;
-		for (const TPair<FString, FString>& CVarPair : CVarsToSave)
+	// Each write rewrites the whole file, so one write task at a time picks up every cvar saved meanwhile.
+	static FCriticalSection PendingLock;
+	static TMap<FString, FString> PendingCVars;
+	static bool bWriteQueued = false;
+	{
+		FScopeLock Lock(&PendingLock);
+		PendingCVars.FindOrAdd(MoveTemp(StrKey)) = MoveTemp(StrValue);
+		if (bWriteQueued)
 		{
-			ContentToSave.Append(FString::Format(TEXT("{0}={1}\r\n"), { CVarPair.Key, CVarPair.Value }));
+			return;
 		}
+		bWriteQueued = true;
+	}
 
-		const FString FullPath = FPaths::ProjectPersistentDownloadDir() / UE_HOTFIX_FOR_NEXT_BOOT_FILENAME;
-		FFileHelper::SaveStringToFile(ContentToSave, *FullPath);
+	AsyncPool(*GIOThreadPool, [] {
+		for (;;)
+		{
+			TMap<FString, FString> CVarsToWrite;
+			{
+				FScopeLock Lock(&PendingLock);
+				if (PendingCVars.IsEmpty())
+				{
+					bWriteQueued = false;
+					return;
+				}
+				CVarsToWrite = MoveTemp(PendingCVars);
+				PendingCVars.Reset();
+			}
 
-		UE_LOGF(LogConfig, Log, "Local boot hotfix file [%ls] saved with hotfixed CVar: %ls=%ls", *FullPath, *StrKey, *StrValue);
-		});
+			TMap<FString, FString> CVarsToSave;
+
+			// Read from file, in case there are more than one cvar hotfix event in same run
+			LoadCVarsFromFileForNextBoot(CVarsToSave);
+
+			CVarsToSave.Append(CVarsToWrite);
+
+			FString ContentToSave;
+			for (const TPair<FString, FString>& CVarPair : CVarsToSave)
+			{
+				ContentToSave.Append(FString::Format(TEXT("{0}={1}\r\n"), { CVarPair.Key, CVarPair.Value }));
+			}
+
+			const FString FullPath = FPaths::ProjectPersistentDownloadDir() / UE_HOTFIX_FOR_NEXT_BOOT_FILENAME;
+			FFileHelper::SaveStringToFile(ContentToSave, *FullPath);
+
+			for (const TPair<FString, FString>& CVarPair : CVarsToWrite)
+			{
+				UE_LOGF(LogConfig, Log, "Local boot hotfix file [%ls] saved with hotfixed CVar: %ls=%ls", *FullPath, *CVarPair.Key, *CVarPair.Value);
+			}
+		}
+	});
 #else
 	AsyncTaskPipe.Launch(UE_SOURCE_LOCATION, [StrKey, StrValue] {
 		TMap<FString, FString> CVarsToSave;
@@ -271,7 +305,7 @@ void ApplyCVarsFromBootHotfix()
 #if !UE_BUILD_SHIPPING
 	// Support passing boot hotfix cvars via the commandline for testing purposes
 	FString BootCvars;
-	if (FParse::Value(FCommandLine::Get(), TEXT("BootHotfixCvars="), BootCvars))
+	for (const TCHAR* Stream = FCommandLine::Get(); FParse::Value(Stream, TEXT("BootHotfixCvars="), BootCvars, /*bShouldStopOnSeparator*/ false, &Stream);)
 	{
 		TArray<FString> Pairs;
 		BootCvars.ParseIntoArray(Pairs, TEXT(","), true);
