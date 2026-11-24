@@ -4,11 +4,11 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
-#include "Insights/ViewModels/TimingViewDrawHelper.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::GpuTimingTrack"
 

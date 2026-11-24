@@ -12,11 +12,11 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
+#include "InsightsCore/Timing/ViewModels/DrawHelpers.h"
 
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/TimingProfiler/ViewModels/FrameTrackViewport.h"
-#include "Insights/ViewModels/DrawHelpers.h"
 
 #include <limits>
 

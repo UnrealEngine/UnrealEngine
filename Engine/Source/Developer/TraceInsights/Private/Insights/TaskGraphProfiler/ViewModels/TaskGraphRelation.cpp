@@ -5,11 +5,11 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 
 // TraceInsights
 #include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
-#include "Insights/ViewModels/TimingViewDrawHelper.h"
 
 namespace UE::Insights::TaskGraphProfiler
 {

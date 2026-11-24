@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 
 #include "Fonts/FontMeasure.h"
 
@@ -9,9 +9,7 @@
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
-
-// TraceInsights
-#include "Insights/ViewModels/TimingViewDrawHelper.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 
 #define LOCTEXT_NAMESPACE "TimingEventsTrack"
 

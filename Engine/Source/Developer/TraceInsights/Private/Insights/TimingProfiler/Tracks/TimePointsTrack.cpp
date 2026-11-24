@@ -9,10 +9,8 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewLayout.h"
-
-// TraceInsights
-#include "Insights/ViewModels/TimingViewDrawHelper.h"
 
 namespace UE::Insights::TimingProfiler
 {

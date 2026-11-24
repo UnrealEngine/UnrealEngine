@@ -56,8 +56,10 @@
 #include "InsightsCore/Filter/ViewModels/TimeFilterValueConverter.h"
 #include "InsightsCore/Table/Widgets/STableTreeView.h"
 #include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/DrawHelpers.h"
 #include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 #include "InsightsCore/Timing/ViewModels/TimingEventSearch.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 
 // TraceInsights
 #include "Insights/Common/InsightsAnalytics.h"
@@ -96,12 +98,10 @@
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/TraceInsightsModule.h"
-#include "Insights/ViewModels/DrawHelpers.h"
 #include "Insights/ViewModels/GraphSeries.h"
 #include "Insights/ViewModels/GraphTrack.h"
 #include "Insights/ViewModels/QuickFind.h"
 #include "Insights/ViewModels/ThreadTrackEvent.h"
-#include "Insights/ViewModels/TimingViewDrawHelper.h"
 #include "Insights/Widgets/SLogView.h"
 #include "Insights/Widgets/SPanelHelpButton.h"
 #include "Insights/Widgets/SQuickFind.h"

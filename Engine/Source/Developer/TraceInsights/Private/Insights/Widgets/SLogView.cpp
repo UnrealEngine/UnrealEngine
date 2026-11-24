@@ -28,6 +28,7 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 
 // TraceInsights
 #include "Insights/Common/Utf8FileWriter.h"
@@ -37,7 +38,6 @@
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/MarkersTimingTrack.h" // for FTimeMarkerTrackBuilder::GetColorBy*
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
-#include "Insights/ViewModels/TimingViewDrawHelper.h"
 #include "Insights/Widgets/STimingView.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

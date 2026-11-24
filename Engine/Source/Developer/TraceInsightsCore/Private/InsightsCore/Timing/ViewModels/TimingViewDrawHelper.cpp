@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TimingViewDrawHelper.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -11,12 +11,10 @@
 #include "InsightsCore/Common/InsightsCoreStyle.h"
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/DrawHelpers.h"
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
-
-// TraceInsights
-#include "Insights/ViewModels/DrawHelpers.h"
-#include "Insights/ViewModels/TimingEventsTrack.h"
 
 #define INSIGHTS_USE_LEGACY_BORDER 0
 

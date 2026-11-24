@@ -14,6 +14,7 @@
 #include "InsightsCore/Common/TimeUtils.h"
 #include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 #include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 // TraceInsights
@@ -26,7 +27,6 @@
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/ViewModels/ThreadTrackEvent.h"
-#include "Insights/ViewModels/TimingViewDrawHelper.h"
 #include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TaskGraphProfiler"

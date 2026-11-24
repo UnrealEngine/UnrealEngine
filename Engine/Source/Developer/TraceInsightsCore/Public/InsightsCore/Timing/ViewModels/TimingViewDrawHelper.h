@@ -10,11 +10,9 @@
 // TraceInsightsCore
 #include "InsightsCore/Timing/ViewModels/ITimingEvent.h"
 #include "InsightsCore/Timing/ViewModels/ITimingViewDrawHelper.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h" // for ITimingEventsTrackDrawStateBuilder
 
-// TraceInsights
-#include "Insights/ViewModels/TimingEventsTrack.h" // for ITimingEventsTrackDrawStateBuilder
-
-#define UE_API TRACEINSIGHTS_API
+#define UE_API TRACEINSIGHTSCORE_API
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -256,7 +254,7 @@ public:
 	UE_API void DrawMarkers(const FTimingEventsTrackDrawState& DrawState, float LineY, float LineH, float Opacity) const;
 
 	void DrawTrackHeader(const FBaseTimingTrack& Track) const;
-	void DrawTrackHeader(const FBaseTimingTrack& Track, const int32 HeaderLayerId, const int32 HeaderTextLayerId) const;
+	UE_API void DrawTrackHeader(const FBaseTimingTrack& Track, const int32 HeaderLayerId, const int32 HeaderTextLayerId) const;
 
 	/**
 	 * Draws the line below the last scrollable track. Within the valid area computed by DrawBackground(), fills the empty

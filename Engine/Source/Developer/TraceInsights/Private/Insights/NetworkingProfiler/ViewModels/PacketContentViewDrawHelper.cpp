@@ -10,11 +10,11 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
+#include "InsightsCore/Timing/ViewModels/DrawHelpers.h"
 
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/NetworkingProfiler/ViewModels/PacketContentViewport.h"
-#include "Insights/ViewModels/DrawHelpers.h"
 
 #include <limits>
 

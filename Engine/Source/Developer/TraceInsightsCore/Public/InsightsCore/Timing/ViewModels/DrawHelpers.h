@@ -7,7 +7,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Math/Color.h"
 
-#define UE_API TRACEINSIGHTS_API
+#define UE_API TRACEINSIGHTSCORE_API
 
 struct FSlateBrush;
 

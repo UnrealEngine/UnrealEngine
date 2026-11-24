@@ -17,6 +17,7 @@
 #include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 #include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 // TraceInsights
@@ -25,7 +26,6 @@
 #include "Insights/InsightsStyle.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/TimingProfiler/ViewModels/TimingRegionsSharedState.h"
-#include "Insights/ViewModels/TimingViewDrawHelper.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::TimingRegions"
 
