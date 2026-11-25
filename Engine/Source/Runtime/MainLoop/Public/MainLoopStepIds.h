@@ -138,7 +138,7 @@ namespace UE::MainLoop::Steps
 	inline constexpr FStepId ApplicationPostInit("ApplicationPostInit");
 
 	// Window and rendering steps
-	// A host publishes FWindowSettings here. No step has this id.
+	// FWindowSettings is published here. No step has this id.
 	inline constexpr FStepId WindowSettings("WindowSettings");
 	// The platform application that makes windows and delivers their messages.
 	inline constexpr FStepId PlatformApplication("PlatformApplication");
@@ -149,6 +149,16 @@ namespace UE::MainLoop::Steps
 	inline constexpr FStepId RenderingThread("RenderingThread");
 	// The viewport of the window. Its update step clears and presents it.
 	inline constexpr FStepId Viewport("Viewport");
+
+	// Shader steps
+	inline constexpr FStepId ShaderParametersMetadata("ShaderParametersMetadata");
+	inline constexpr FStepId ShaderTypes("ShaderTypes");
+	inline constexpr FStepId UniformBufferStructs("UniformBufferStructs");
+	inline constexpr FStepId RenderUtils("RenderUtils");
+	// The cooked shader code that the shader maps refer to.
+	inline constexpr FStepId ShaderCodeLibrary("ShaderCodeLibrary");
+	// The cooked global shader map.
+	inline constexpr FStepId GlobalShaders("GlobalShaders");
 
 	// Update only
 	inline constexpr FStepId MemoryStats("MemoryStats");

@@ -30,13 +30,14 @@ static void BeginPreInitTextLocalizationStep(UE::MainLoop::FContext&)
 	BeginPreInitTextLocalization();
 }
 
-#if WITH_ENGINE
+// Before pak files mount, so the shader library sees every chunk.
+#if WITH_ENGINE || UE_LAUNCH_RENDER_STEPS
 static void PreInitShaderLibrary(UE::MainLoop::FContext&)
 {
 	SCOPED_BOOT_TIMING("PreInitShaderLibrary");
 	FShaderCodeLibrary::PreInit();
 }
-#endif // WITH_ENGINE
+#endif
 
 // allow the command line to override the platform file singleton
 static void InitPlatformFiles(UE::MainLoop::FContext& Context)
@@ -216,7 +217,7 @@ static const UE::MainLoop::FStep GLaunchFileSystemSteps[] =
 	{ .Id = "Launch.IoDispatcher", .Function = InitIoDispatcher },
 #endif
 	{ .Id = "Launch.BeginPreInitTextLocalization", .Function = BeginPreInitTextLocalizationStep },
-#if WITH_ENGINE
+#if WITH_ENGINE || UE_LAUNCH_RENDER_STEPS
 	{ .Id = "Launch.ShaderLibraryPreInit", .Function = PreInitShaderLibrary },
 #endif
 	{ .Id = "Launch.PlatformFiles", .Function = InitPlatformFiles },

@@ -431,6 +431,14 @@ static FAutoConsoleVariableRef CVarPreloadAllCultureData(
 	TEXT("Pre-load every available culture's resource data on editor/commandlet boot (many small synchronous file reads) instead of on first use. Disabling moves the cost to the first UI that enumerates all cultures."));
 
 #include "MainLoopSteps.inl"
+// Set by Launch.Build.cs. Programs compile this file in their own module and never have it.
+#ifndef UE_LAUNCH_RENDER_STEPS
+#define UE_LAUNCH_RENDER_STEPS 0
+#endif
+#if UE_LAUNCH_RENDER_STEPS
+#include "MainLoopRenderSteps.inl"
+#include "MainLoopShaderSteps.inl"
+#endif
 #include "LaunchSupport.inl"
 #include "LaunchFrame.inl"
 #include "LaunchMode.inl"
@@ -443,13 +451,6 @@ static FAutoConsoleVariableRef CVarPreloadAllCultureData(
 #include "LaunchRenderingSteps.inl"
 #include "LaunchPostStartupSteps.inl"
 #include "LaunchInitSteps.inl"
-// Set by Launch.Build.cs. Programs compile this file in their own module and never have it.
-#ifndef UE_LAUNCH_RENDER_STEPS
-#define UE_LAUNCH_RENDER_STEPS 0
-#endif
-#if UE_LAUNCH_RENDER_STEPS
-#include "MainLoopRenderSteps.inl"
-#endif
 
 static void AddLaunchSteps(UE::MainLoop::FLoop& Loop)
 {
@@ -479,16 +480,28 @@ static void AddLaunchSteps(UE::MainLoop::FLoop& Loop)
 	Loop.AddRegistered();
 }
 
-// Adds a step table and runs it top to bottom. False if a step requested exit.
-static bool LaunchRun(TConstArrayView<UE::MainLoop::FStep> Steps)
+// Adds a step table and runs it top to bottom, or two tables whose steps order themselves. False if a step requested exit.
+static bool LaunchRun(TConstArrayView<UE::MainLoop::FStep> Steps, TConstArrayView<UE::MainLoop::FStep> MoreSteps = {})
 {
-	GLaunchLoop.Add(Steps);
-	for (const UE::MainLoop::FStep& Step : Steps)
+	for (TConstArrayView<UE::MainLoop::FStep> Table : { Steps, MoreSteps })
 	{
-		GLaunchLoop.Require({ Step.Id });
+		GLaunchLoop.Add(Table);
+		for (const UE::MainLoop::FStep& Step : Table)
+		{
+			GLaunchLoop.Require({ Step.Id });
+		}
 	}
 	return GLaunchLoop.Init();
 }
+
+#if UE_LAUNCH_RENDER_STEPS
+// Only a game that draws needs cooked shaders, so one without content still starts.
+static TConstArrayView<UE::MainLoop::FStep> GetLaunchShaderSteps()
+{
+	const UE::MainLoop::FWindowSettings* Settings = GLaunchLoop.GetContext().Find<UE::MainLoop::FWindowSettings>(UE::MainLoop::Steps::WindowSettings);
+	return Settings && Settings->Draw ? UE::MainLoop::GetShaderSteps() : TConstArrayView<UE::MainLoop::FStep>();
+}
+#endif
 
 /*-----------------------------------------------------------------------------
 	FEngineLoop implementation.
@@ -621,7 +634,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		&& LaunchRun(GLaunchEngineSteps)
 		&& LaunchRun(GLaunchRenderingSteps)
 #elif UE_LAUNCH_RENDER_STEPS
-		&& LaunchRun(UE::MainLoop::GetRenderSteps())
+		&& LaunchRun(UE::MainLoop::GetRenderSteps(), GetLaunchShaderSteps())
 #endif
 		&& LaunchRun(GLaunchPreStartupScreenEndSteps);
 	return bInitialized ? 0 : Context.GetExitCode();

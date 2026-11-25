@@ -78,17 +78,14 @@ public class Launch : ModuleRules
 				});
 		}
 
-		// A game without Engine gets its window and RHI from MainLoopRenderSteps.inl. Windows only until the other
-		// platforms' RHI drivers build without Engine.
+		// A game without Engine gets its window, RHI and shaders from MainLoopRenderSteps.inl and
+		// MainLoopShaderSteps.inl. Windows only until the other platforms' RHI drivers build without Engine.
 		bool bWithRenderSteps = !bWithEngine && Target.Type != TargetType.Program && Target.Type != TargetType.Server
 			&& Target.Platform.IsInGroup(UnrealPlatformGroup.Windows);
 		if (bWithRenderSteps)
 		{
 			PrivateDefinitions.Add("UE_LAUNCH_RENDER_STEPS=1");
-			PrivateDependencyModuleNames.AddRange(new string[] { "RenderCore", "RHI" });
-
-			// RHI only names its drivers for targets with Engine.
-			DynamicallyLoadedModuleNames.AddRange(new string[] { "NullDrv", "D3D12RHI" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "EngineCore", "RenderCore", "RHI" });
 		}
 
 		// Set a macro allowing us to switch between debuggame/development configuration

@@ -4,7 +4,8 @@
 // presented every frame. Nothing here needs Engine, Slate or the renderer.
 //
 // Included by the main cpp of a host whose module depends on ApplicationCore, RHI and RenderCore. The host adds
-// GetRenderSteps() to its loop and requires Steps::Viewport. Closing the window requests exit.
+// GetRenderSteps() to its loop and requires Steps::Viewport. Closing the window requests exit. Drawing with shaders
+// also takes MainLoopShaderSteps.inl.
 
 #pragma once
 
@@ -15,24 +16,17 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "MainLoop.h"
 #include "MainLoopStepIds.h"
+#include "MainLoopWindowSettings.h"
 #include "Misc/App.h"
 #include "PipelineStateCache.h"
 #include "PixelFormat.h"
 #include "RenderingThread.h"
 #include "RHI.h"
 #include "RHICommandList.h"
+#include "Templates/Function.h"
 
 namespace UE::MainLoop
 {
-
-// Published by the host under Steps::WindowSettings to change the window.
-struct FWindowSettings
-{
-	FString Title = FApp::GetProjectName();
-	FIntPoint Size = { 1280, 720 };
-	EPixelFormat PixelFormat = PF_B8G8R8A8;
-	bool bLockToVsync = false;
-};
 
 // Published by the PlatformApplication step under its id.
 struct FRenderWindow
@@ -41,7 +35,13 @@ struct FRenderWindow
 	TSharedPtr<GenericApplication> Application;
 	TSharedPtr<FGenericWindow> Window;
 	FViewportRHIRef Viewport;
+	FIntPoint ViewportSize = FIntPoint::ZeroValue;
 };
+
+static FRenderWindow& GetRenderWindow(FContext& Context)
+{
+	return *Context.Find<FRenderWindow>(Steps::PlatformApplication);
+}
 
 class FRenderWindowMessageHandler : public FGenericApplicationMessageHandler
 {
@@ -56,14 +56,24 @@ public:
 		Context.RequestExit(TEXT("Window closed"));
 	}
 
+	// The platform drops the system commands that move and size a window otherwise.
+	virtual bool ShouldProcessUserInputMessages(const TSharedPtr<FGenericWindow>&) const override
+	{
+		return true;
+	}
+
+	virtual bool OnSizeChanged(const TSharedRef<FGenericWindow>&, const int32 Width, const int32 Height, bool) override
+	{
+		if (Width > 0 && Height > 0)
+		{
+			GetRenderWindow(Context).Settings.Size = { Width, Height };
+		}
+		return true;
+	}
+
 private:
 	FContext& Context;
 };
-
-static FRenderWindow& GetRenderWindow(FContext& Context)
-{
-	return *Context.Find<FRenderWindow>(Steps::PlatformApplication);
-}
 
 // No window and nothing to present with -nullrhi and friends, as in the engine.
 static bool CanRender(const FContext&)
@@ -104,6 +114,8 @@ static void InitWindowStep(FContext& Context)
 	Definition->FocusWhenFirstShown = true;
 	Definition->HasCloseButton = true;
 	Definition->SupportsMinimize = true;
+	Definition->SupportsMaximize = true;
+	Definition->HasSizingFrame = true;
 	Definition->IsRegularWindow = true;
 	Definition->Opacity = 1.0f;
 
@@ -182,18 +194,35 @@ static void InitViewportStep(FContext& Context)
 	FRenderWindow& RenderWindow = GetRenderWindow(Context);
 	const FWindowSettings& Settings = RenderWindow.Settings;
 	RenderWindow.Viewport = RHICreateViewport(FRHIViewportCreateDesc(RenderWindow.Window->GetOSWindowHandle(), Settings.Size, Settings.PixelFormat, false, {}));
+	RenderWindow.ViewportSize = Settings.Size;
+}
+
+static void ResizeViewport(FRenderWindow& RenderWindow)
+{
+	const FWindowSettings& Settings = RenderWindow.Settings;
+	FlushRenderingCommands();
+	RHIResizeViewport(RenderWindow.Viewport, Settings.Size.X, Settings.Size.Y, false, Settings.PixelFormat);
+	RenderWindow.ViewportSize = Settings.Size;
 }
 
 static void PresentViewportStep(FContext& Context)
 {
-	const FRenderWindow& RenderWindow = GetRenderWindow(Context);
+	FRenderWindow& RenderWindow = GetRenderWindow(Context);
+	if (RenderWindow.ViewportSize != RenderWindow.Settings.Size)
+	{
+		ResizeViewport(RenderWindow);
+	}
 	RHITick(float(FApp::GetDeltaTime()));
 	ENQUEUE_RENDER_COMMAND(MainLoopPresentViewport)(
-		[Viewport = RenderWindow.Viewport, bLockToVsync = RenderWindow.Settings.bLockToVsync](FRHICommandListImmediate& RHICmdList)
+		[Viewport = RenderWindow.Viewport, bLockToVsync = RenderWindow.Settings.bLockToVsync, &Draw = RenderWindow.Settings.Draw](FRHICommandListImmediate& RHICmdList)
 		{
 			FTextureRHIRef BackBuffer = RHIGetViewportBackBuffer(Viewport);
 			RHICmdList.Transition(FRHITransitionInfo(BackBuffer, ERHIAccess::Unknown, ERHIAccess::RTV));
 			RHICmdList.BeginRenderPass(FRHIRenderPassInfo(BackBuffer, ERenderTargetActions::Clear_Store), TEXT("MainLoopViewport"));
+			if (Draw)
+			{
+				Draw(RHICmdList);
+			}
 			RHICmdList.EndRenderPass();
 			RHICmdList.Transition(FRHITransitionInfo(BackBuffer, ERHIAccess::RTV, ERHIAccess::Present));
 			RHICmdList.EndDrawingViewport(Viewport, FRHIPresentArgs(true, bLockToVsync));

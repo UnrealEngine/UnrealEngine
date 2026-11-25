@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-// Test target, not a product. It exits by itself when run with -benchmark -seconds=2 -fps=30, except in Shipping
+// Test target, not a product. It draws a triangle, so it needs the cooked global shaders. It exits by itself when run with -benchmark -seconds=2 -fps=30, except in Shipping
 // where those options are compiled out.
 [SupportedPlatforms("Win64")]
 public class MinimalLaunchTestTarget : TargetRules
@@ -15,6 +15,6 @@ public class MinimalLaunchTestTarget : TargetRules
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		BuildEnvironment = TargetBuildEnvironment.Unique;
 		bCompileAgainstEngine = false;
-		ExtraModuleNames.Add("UnrealGame");
+		ExtraModuleNames.AddRange(["UnrealGame", "MinimalLaunchTest"]);
 	}
 }
