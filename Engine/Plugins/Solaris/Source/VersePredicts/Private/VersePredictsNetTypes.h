@@ -16,7 +16,7 @@ class UWorld;
 /** Why a client's circuit breaker tripped; picks what is reported to the server. Sent from client to server as a uint8. */
 enum class EClientCircuitBreakerTripReason : uint8
 {
-	/** Client <predicts> calls timed out, ran out of frame time, or raised runtime errors. */
+	/** Client <predicts> calls timed out or ran out of frame time. */
 	ExecutionFailures,
 	/** The client lost part of the server's <predicts> data stream and stopped applying it. */
 	DataStreamDesync,

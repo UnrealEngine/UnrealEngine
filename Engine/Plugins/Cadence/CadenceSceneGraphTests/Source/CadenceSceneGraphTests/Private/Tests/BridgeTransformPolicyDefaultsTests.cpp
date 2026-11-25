@@ -284,7 +284,6 @@ void FBridgeTransformPolicyDefaultsTests::Define()
 			int32 Begins = 0;
 			int32 Ends = 0;
 			AddExpectedError(TEXT("under its predicts access policy"), EAutomationExpectedErrorFlags::Contains, 0);
-			AddExpectedMessagePlain(TEXT("The predicts circuit breaker tripped ("), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 			ON_SCOPE_EXIT
 			{
 				ClientProbe->OnRunBegin = nullptr;
@@ -304,7 +303,7 @@ void FBridgeTransformPolicyDefaultsTests::Define()
 				Fixture.Tick();
 			}
 			TestTrue(TEXT("client entered predicted handler"), Begins > 0);
-			TestTrue(TEXT("runtime error trips client circuit breaker"), Begins <= 1);
+			TestTrue(TEXT("the runtime error aborted only its own run: later runs entered the handler"), Begins > 1);
 			TestEqual(TEXT("rejected handler did not complete"), Ends, 0);
 		});
 
@@ -320,7 +319,6 @@ void FBridgeTransformPolicyDefaultsTests::Define()
 			FTransform Before;
 			FTransform After;
 			AddExpectedError(TEXT("<predicts> code can't write the transform of "), EAutomationExpectedErrorFlags::Contains, 0);
-			AddExpectedMessagePlain(TEXT("The predicts circuit breaker tripped ("), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 			ON_SCOPE_EXIT
 			{
 				ClientProbe->OnRunBegin = nullptr;
@@ -347,7 +345,7 @@ void FBridgeTransformPolicyDefaultsTests::Define()
 				Fixture.Tick();
 			}
 			TestTrue(TEXT("client entered predicted handler"), Begins > 0);
-			TestTrue(TEXT("runtime error trips client circuit breaker"), Begins <= 1);
+			TestTrue(TEXT("the runtime error aborted only its own run: later runs entered the handler"), Begins > 1);
 			TestEqual(TEXT("rejected handler did not complete"), Ends, 0);
 			TestTrue(TEXT("refused write did not change transform"), Before.Equals(After));
 		});
@@ -362,7 +360,6 @@ void FBridgeTransformPolicyDefaultsTests::Define()
 			int32 Begins = 0;
 			int32 Ends = 0;
 			AddExpectedError(TEXT("<predicts> code can't write the transform of "), EAutomationExpectedErrorFlags::Contains, 0);
-			AddExpectedMessagePlain(TEXT("The predicts circuit breaker tripped ("), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 			ON_SCOPE_EXIT
 			{
 				ClientProbe->OriginWriteEntity.Reset();
@@ -384,7 +381,7 @@ void FBridgeTransformPolicyDefaultsTests::Define()
 			}
 			const int32 Writes = ClientProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, false) + ClientProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, true);
 			TestTrue(TEXT("client entered predicted handler"), Begins > 0);
-			TestTrue(TEXT("runtime error trips client circuit breaker"), Begins <= 1);
+			TestTrue(TEXT("the runtime error aborted only its own run: later runs entered the handler"), Begins > 1);
 			TestEqual(TEXT("rejected handler did not complete"), Ends, 0);
 			TestEqual(TEXT("Verse setter did not return to record an access"), Writes, 0);
 		});

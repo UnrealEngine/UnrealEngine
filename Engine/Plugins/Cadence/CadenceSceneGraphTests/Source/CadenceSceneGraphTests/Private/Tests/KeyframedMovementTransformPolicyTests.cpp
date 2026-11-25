@@ -259,7 +259,6 @@ void FKeyframedMovementTransformPolicyTests::Define()
 				{
 					Transform->SetGlobalFTransform(FTransform(FVector(350.0, 125.0, 75.0)));
 					AddExpectedError(FString::Printf(TEXT("<predicts> code can't %s the transform of "), bWrite ? TEXT("write") : TEXT("read")), EAutomationExpectedErrorFlags::Contains, 0);
-					AddExpectedMessagePlain(TEXT("The predicts circuit breaker tripped ("), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 					int32 Begins = 0;
 					int32 Ends = 0;
 					ON_SCOPE_EXIT
@@ -288,7 +287,7 @@ void FKeyframedMovementTransformPolicyTests::Define()
 						Fixture.Tick();
 					}
 					TestTrue(TEXT("client entered predicted handler"), Begins > 0);
-					TestTrue(TEXT("runtime error trips client circuit breaker"), Begins <= 1);
+					TestTrue(TEXT("the runtime error aborted only its own run: later runs entered the handler"), Begins > 1);
 					TestEqual(TEXT("rejected handler did not complete"), Ends, 0);
 				}
 			});

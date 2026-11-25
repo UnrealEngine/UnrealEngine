@@ -2765,7 +2765,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			case EClientCircuitBreakerTripReason::ExecutionFailures:
 				// TODO: carry the real diagnostic
 				Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_InfiniteLoop;
-				Report.Message = "Client <predicts> call repeatedly timed out or raised runtime errors";
+				Report.Message = "Client <predicts> call repeatedly timed out";
 				break;
 			case EClientCircuitBreakerTripReason::DataStreamDesync:
 				Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_Internal;
@@ -2803,10 +2803,8 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		TestEnv::bClientAborted = true;
 #endif
 		++Stats.NumAborts;
-		const bool bJustTripped = ExceptionInfo.GetType() == EBlueprintExceptionType::InfiniteLoop
-			? CircuitBreaker.RecordAbort()
-			: CircuitBreaker.Trip();
-		if (bJustTripped)
+		// A runtime error or access violation aborts only the call that raised it; only execution-limit aborts count toward the breaker.
+		if (ExceptionInfo.GetType() == EBlueprintExceptionType::InfiniteLoop && CircuitBreaker.RecordAbort())
 		{
 			ReportCircuitBreakerTrip(&Frame, EClientCircuitBreakerTripReason::ExecutionFailures);
 		}

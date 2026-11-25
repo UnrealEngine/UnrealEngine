@@ -2878,7 +2878,8 @@ void FPredictedTransformAccessTests::Define()
 		// The server's run adds the component and writes it, as any write does.
 		// Under TransformAdd 4 a client prediction adds no component:
 		// the client refuses with a runtime error and keeps the component replication brings.
-		// The error trips the client's predicts circuit breaker, so the handler's reads stop: a warning would not stop them.
+		// Only the client's first run after the exposure gets the target: once replication brings the server's component,
+		// a later run's write would be one the policy lets through.
 		It("predicted write adds no transform component", [this]()
 		{
 			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
@@ -2889,6 +2890,13 @@ void FPredictedTransformAccessTests::Define()
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformAdd"), 4);
 			AddExpectedError(TEXT("can't add a transform component"), EAutomationExpectedErrorFlags::Contains, 0);
 			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
+			ClientProbe->OnRunBegin = [this, Runs = 0](uint64, bool) mutable
+			{
+				if (++Runs > 1)
+				{
+					ClientProbe->bNoTransformTargetExposed = false;
+				}
+			};
 			ServerProbe->bNoTransformTargetExposed = true;
 			ClientProbe->bNoTransformTargetExposed = true;
 			const bool bServerWrote = TickUntilWithin([this]() { return ServerNoTransform->GetComponentByType<verse::transform_component>() != nullptr; }, RegistrationSeconds);
@@ -2909,7 +2917,7 @@ void FPredictedTransformAccessTests::Define()
 			const int32 ClientWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ true);
 			TestEqual(FString::Printf(TEXT("the client recorded no write to the target, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
 			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientReadsBefore;
-			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the target was exposed, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads <= 1);
+			TestTrue(FString::Printf(TEXT("the client kept running its handler after the target was exposed: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads > 1);
 		});
 
 		// Under TransformAdd 0 the client's write adds the component, as the server's does.
@@ -3437,6 +3445,7 @@ void FPredictedTransformAccessTests::Define()
 		// and the origin-write policy judges it by its parent before the component exists.
 		// Reads are let through here, so only the write gate can refuse.
 		// The client goes first, with no component anywhere yet, so the write it refuses is the one that would add it.
+		// Only the client's first run after the exposure gets the child, so the spec judges that one refusal.
 		// The server, where nothing is refused, then adds the component and replicates it.
 		It("origin write refused where it adds the component", [this]()
 		{
@@ -3455,6 +3464,13 @@ void FPredictedTransformAccessTests::Define()
 			}
 			// The client first, no component anywhere yet: the write it refuses is the one that would add the component.
 			const int32 ClientRunsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
+			ClientProbe->OnRunBegin = [this, Runs = 0](uint64, bool) mutable
+			{
+				if (++Runs > 1)
+				{
+					ClientProbe->OriginWriteEntity.Reset();
+				}
+			};
 			ClientProbe->OriginWriteEntity = ClientNoTransform;
 			const bool bClientRan = TickUntilWithin([this, ClientRunsBefore]() { return ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) > ClientRunsBefore; }, RegistrationSeconds);
 			if (!TestTrue(FString::Printf(TEXT("the client's handler ran within %.1f s of exposing the child to it\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bClientRan))
@@ -3463,7 +3479,7 @@ void FPredictedTransformAccessTests::Define()
 			}
 			TickForSeconds(ObservationSeconds);
 			const int32 ClientRuns = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientRunsBefore;
-			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the child was exposed, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns <= 1);
+			TestTrue(FString::Printf(TEXT("the client kept running its handler after the child was exposed: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns > 1);
 			TestNull(TEXT("the client's prediction added no transform component to the child under the origin-based parent"), ClientNoTransform->GetComponentByType<verse::transform_component>());
 			const int32 ClientWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, /*bResimulating*/ true);
 			TestEqual(FString::Printf(TEXT("the client recorded no write to the child under the origin-based parent, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
@@ -4072,7 +4088,6 @@ void FPredictedTransformAccessTests::Define()
 			}
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformWrite"), 4);
 			AddExpectedError(TEXT("can't write the native Scene Graph transform"), EAutomationExpectedErrorFlags::Contains, 0);
-			AddExpectedMessagePlain(TEXT("The predicts circuit breaker tripped ("), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
 			const int32 ClientWritesBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ true);
 			const int32 ServerWritesBefore = ServerProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false);
@@ -4082,7 +4097,7 @@ void FPredictedTransformAccessTests::Define()
 			TestTrue(FString::Printf(TEXT("the server kept writing the native target over %.1f s: %d writes"), ObservationSeconds, ServerWrites), ServerWrites > 0);
 			TestEqual(FString::Printf(TEXT("the client recorded no write to the native target under native policy 4, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
 			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientReadsBefore;
-			TestTrue(FString::Printf(TEXT("the client ran its handler at most once under native policy 4, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads <= 1);
+			TestTrue(FString::Printf(TEXT("the client kept running its handler under native policy 4, each run aborted at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads > 1);
 		});
 
 		// Under policy 2 the refused write is skipped with a warning and the run goes on:
@@ -4165,7 +4180,6 @@ void FPredictedTransformAccessTests::Define()
 			}
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformWrite"), 4);
 			AddExpectedError(TEXT("can't write the native Scene Graph transform"), EAutomationExpectedErrorFlags::Contains, 0);
-			AddExpectedMessagePlain(TEXT("The predicts circuit breaker tripped ("), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
 			const int32 ClientWritesBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ true);
 			const int32 ServerWritesBefore = ServerProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ false);
@@ -4175,7 +4189,7 @@ void FPredictedTransformAccessTests::Define()
 			TestTrue(FString::Printf(TEXT("the server kept writing the native target natively over %.1f s: %d writes"), ObservationSeconds, ServerWrites), ServerWrites > 0);
 			TestEqual(FString::Printf(TEXT("the client recorded no native write to the native target under native policy 4, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
 			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientReadsBefore;
-			TestTrue(FString::Printf(TEXT("the client ran its handler at most once under native policy 4, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads <= 1);
+			TestTrue(FString::Printf(TEXT("the client kept running its handler under native policy 4, each run aborted at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads > 1);
 		});
 
 		// A transform that follows an entity origin, read under policy 4, as a project that refuses those reads sets it:
@@ -4203,7 +4217,7 @@ void FPredictedTransformAccessTests::Define()
 			TestTrue(FString::Printf(TEXT("the server kept reading the origin read target over %.1f s: %d reads"), ObservationSeconds, ServerReads), ServerReads > 0);
 			TestEqual(FString::Printf(TEXT("the client recorded no read of the origin read target, its run unwound by the runtime error: %d recorded\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads, 0);
 			const int32 ClientRuns = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientRunsBefore;
-			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the target was exposed, its circuit breaker tripped at the refused read: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns <= 1);
+			TestTrue(FString::Printf(TEXT("the client kept running its handler after the target was exposed, each run aborted at the refused read: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns > 1);
 		});
 
 		// The same refusal for a client <predicts> write to a transform that follows an origin, made without reading it:
@@ -4232,7 +4246,7 @@ void FPredictedTransformAccessTests::Define()
 			TestEqual(FString::Printf(TEXT("the client recorded no write to the origin write target, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
 			TestFalse(TEXT("a refused write does not get the origin write target tracked on the client"), IsTrackedOnClient(ClientOriginWrite));
 			const int32 ClientRuns = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientRunsBefore;
-			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the target was exposed, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns <= 1);
+			TestTrue(FString::Printf(TEXT("the client kept running its handler after the target was exposed, each run aborted at the refused write: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns > 1);
 		});
 
 		// A native read on behalf of <predicts> code, through the Scene Graph API rather than the Verse getter,
@@ -4257,7 +4271,7 @@ void FPredictedTransformAccessTests::Define()
 			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::OriginNativeRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::OriginNativeRead, /*bResimulating*/ true);
 			TestEqual(FString::Printf(TEXT("the client recorded no native read of the origin read target, its run unwound by the runtime error: %d recorded\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads, 0);
 			const int32 ClientRuns = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientRunsBefore;
-			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the target was exposed, its circuit breaker tripped at the refused native read: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns <= 1);
+			TestTrue(FString::Printf(TEXT("the client kept running its handler after the target was exposed, each run aborted at the refused native read: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns > 1);
 		});
 
 		// The refusal reaches the descendants, whose globals compose over the same origin.
