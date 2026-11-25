@@ -53,7 +53,7 @@ namespace UE::UAF
 
 		/** Reads a curve value. A valid bound index reads the bound set, otherwise the unbound map by name.
 		 *  Returns false if the curve is in neither. */
-		[[nodiscard]] bool TryGet(FName Name, FAttributeSetIndex BoundIndex, float& OutValue) const
+		[[nodiscard]] FORCEINLINE bool TryGet(FName Name, FAttributeSetIndex BoundIndex, float& OutValue) const
 		{
 			if (Bound && BoundIndex.IsValid())
 			{
@@ -73,7 +73,7 @@ namespace UE::UAF
 
 		/** Writes a curve value. A valid bound index writes the bound set, otherwise the unbound
 		 *  map by name, creating the unbound map on the pose on first use. */
-		void Set(FName Name, FAttributeSetIndex BoundIndex, float Value)
+		FORCEINLINE void Set(FName Name, FAttributeSetIndex BoundIndex, float Value)
 		{
 			if (Bound && BoundIndex.IsValid())
 			{
@@ -200,6 +200,10 @@ namespace UE::UAF
 		const float* N = NeutralJointValues.GetData();
 		const float* D = DeltaJointValues.GetData();
 
+		// VQVd storage holds one FTransform per bone: write it in place instead of through the type-erased setter.
+		FVQVTransformd* VQVTransforms = BoneTransforms->GetTransformType() == EBoneTransformType::VQVd ? BoneTransforms->GetData<FVQVTransformd>() : nullptr;
+		const int32 NumBoneTransforms = BoneTransforms->Num();
+
 		for (const FRigLogicBoneMapping& Mapping : BoneMappings)
 		{
 			const uint16 AttrIndex = Mapping.RigLogicJointIndex * ATTR_COUNT_PER_JOINT;
@@ -217,7 +221,15 @@ namespace UE::UAF
 				N[AttrIndex + 8] + D[AttrIndex + 8],
 				N[AttrIndex + 9] + D[AttrIndex + 9]));
 
-			BoneTransforms->SetValue(FAttributeSetIndex(Mapping.BoneIndex), FBoneTransformAnimationAttribute{ NewTransform });
+			if (VQVTransforms)
+			{
+				checkf(Mapping.BoneIndex < NumBoneTransforms, TEXT("Bone index out of bounds: %d into a map of size %d"), Mapping.BoneIndex, NumBoneTransforms);
+				VQVTransforms[Mapping.BoneIndex] = FVQVTransformd(NewTransform);
+			}
+			else
+			{
+				BoneTransforms->SetValue(FAttributeSetIndex(Mapping.BoneIndex), FBoneTransformAnimationAttribute{ NewTransform });
+			}
 		}
 	}
 
