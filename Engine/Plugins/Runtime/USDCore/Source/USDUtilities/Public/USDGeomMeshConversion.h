@@ -25,6 +25,8 @@ PXR_NAMESPACE_OPEN_SCOPE
 	class UsdTyped;
 	class UsdSkelSkinningQuery;
 	class UsdSkelSkeletonQuery;
+	template<typename T>
+	class VtArray;
 PXR_NAMESPACE_CLOSE_SCOPE
 #endif	  // USE_USD_SDK
 
@@ -447,6 +449,17 @@ namespace UsdUtils
 	/** Returns whether this prim can be interpreted as describing a static mesh with multiple LODs (i.e. if the prim holds the LOD variant set
 	 * itself) */
 	USDUTILITIES_API bool DoesPrimContainMeshLODs(const pxr::UsdPrim& Prim);
+
+	/**
+	 * Returns whether FaceVertexCounts and FaceVertexIndices describe a topology that can be read safely: each face uses the next
+	 * FaceVertexCounts[i] values of FaceVertexIndices, so the counts must not add up to more than FaceVertexIndices holds, and no count can
+	 * be negative. Emits a user warning naming PrimPath when the topology is invalid.
+	 */
+	USDUTILITIES_API bool ValidateMeshTopology(
+		const pxr::VtArray<int>& FaceVertexCounts,
+		const pxr::VtArray<int>& FaceVertexIndices,
+		const FString& PrimPath
+	);
 
 	/** Returns whether this UsdMesh can be interpreted as a LOD of a mesh with multiple LODs (i.e. if the Mesh prim is inside a LOD variant) */
 	USDUTILITIES_API bool IsGeomMeshALOD(const pxr::UsdPrim& UsdMeshPrim);

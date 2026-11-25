@@ -1750,6 +1750,28 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 		}
 	}
 
+	// Face counts
+	VtArray<int> FaceCounts;
+	UsdAttribute FaceCountsAttribute = UsdMesh.GetFaceVertexCountsAttr();
+	if (FaceCountsAttribute)
+	{
+		FaceCountsAttribute.Get(&FaceCounts, UsdTimeCode::Default());
+	}
+
+	// Face indices
+	VtArray<int> OriginalFaceIndices;
+	UsdAttribute FaceIndicesAttribute = UsdMesh.GetFaceVertexIndicesAttr();
+	if (FaceIndicesAttribute)
+	{
+		FaceIndicesAttribute.Get(&OriginalFaceIndices, UsdTimeCode::Default());
+	}
+
+	// The face loop below indexes OriginalFaceIndices with the running sum of FaceCounts
+	if (!UsdUtils::ValidateMeshTopology(FaceCounts, OriginalFaceIndices, UsdToUnreal::ConvertPath(SkinningPrim.GetPrimPath())))
+	{
+		return false;
+	}
+
 	// Retrieve the mesh points (vertices) from USD and append it to the SkeletalMeshImportData Points
 	uint32 NumPoints = 0;
 	uint32 NumExistingPoints = SkelMeshImportData.Points.Num();
@@ -1778,22 +1800,6 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 	}
 
 	// Convert the face data into SkeletalMeshImportData
-
-	// Face counts
-	VtArray<int> FaceCounts;
-	UsdAttribute FaceCountsAttribute = UsdMesh.GetFaceVertexCountsAttr();
-	if (FaceCountsAttribute)
-	{
-		FaceCountsAttribute.Get(&FaceCounts, UsdTimeCode::Default());
-	}
-
-	// Face indices
-	VtArray<int> OriginalFaceIndices;
-	UsdAttribute FaceIndicesAttribute = UsdMesh.GetFaceVertexIndicesAttr();
-	if (FaceIndicesAttribute)
-	{
-		FaceIndicesAttribute.Get(&OriginalFaceIndices, UsdTimeCode::Default());
-	}
 
 	uint32 NumVertexInstances = static_cast<uint32>(OriginalFaceIndices.size());
 

@@ -3673,6 +3673,12 @@ bool UsdToUnreal::ConvertGeomMesh(
 
 	UsdGeomMeshImpl::CollectMeshData(UsdPrim, Options, MeshData, OutMaterialAssignments);
 
+	// Check before anything reads the topology: SubdivideMeshData hands it to OpenSubdiv, and ConvertMeshData indexes into it
+	if (!UsdUtils::ValidateMeshTopology(MeshData.FaceVertexCounts, MeshData.FaceVertexIndices, MeshData.SourcePrimPath))
+	{
+		return false;
+	}
+
 	UsdGeomMeshImpl::ProcessSkinnedMeshData(UsdPrim, Options, MeshData, SkinningQuery, SkeletonQuery);
 
 	UsdGeomMeshImpl::SubdivideMeshData(Options, MeshData);
@@ -6243,6 +6249,43 @@ namespace UE::UsdGeomMeshConversion::Private
 		return true;
 	}
 }	 // namespace UE::UsdGeomMeshConversion::Private
+
+bool UsdUtils::ValidateMeshTopology(const pxr::VtArray<int>& FaceVertexCounts, const pxr::VtArray<int>& FaceVertexIndices, const FString& PrimPath)
+{
+	// Each face uses the next FaceVertexCounts[i] values of FaceVertexIndices, so the counts must not add up to more than
+	// FaceVertexIndices holds. A negative count is also invalid.
+	uint64 NumFaceVertices = 0;
+	for (const int FaceVertexCount : FaceVertexCounts)
+	{
+		if (FaceVertexCount < 0)
+		{
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("NegativeFaceVertexCount", "Skipping mesh '{0}': its faceVertexCounts has a negative value ({1})."),
+				FText::FromString(PrimPath),
+				FaceVertexCount
+			));
+			return false;
+		}
+		NumFaceVertices += static_cast<uint64>(FaceVertexCount);
+	}
+
+	const uint64 NumFaceVertexIndices = static_cast<uint64>(FaceVertexIndices.size());
+	if (NumFaceVertices > NumFaceVertexIndices)
+	{
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT(
+				"FaceVertexCountsMismatch",
+				"Skipping mesh '{0}': its faceVertexCounts add up to {1} face vertices, but faceVertexIndices only has {2} values."
+			),
+			FText::FromString(PrimPath),
+			NumFaceVertices,
+			NumFaceVertexIndices
+		));
+		return false;
+	}
+
+	return true;
+}
 
 bool UsdUtils::DoesPrimContainMeshLODs(const pxr::UsdPrim& Prim)
 {
