@@ -9,6 +9,8 @@
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
 
+extern bool MobileCachedMeshDrawCommandsDependOnForwardLights(const FStaticShaderPlatform Platform);
+
 IMPLEMENT_SCENE_EXTENSION(FDirectionalLightSceneExtension);
 
 static void GetDefaultDirectionalLightSceneParameters(FDirectionalLightSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
@@ -79,7 +81,7 @@ bool FDirectionalLightSceneExtension::AddLight(FLightSceneInfo* LightSceneInfo)
 			MobileDirectionalLights[FirstLightingChannel] = LightSceneInfo;
 
 			// if this light is a dynamic shadowcast then we need to update the static draw lists to pick a new lighting policy:
-			const bool bUsesDirectionalLightForLighmapPolicySelection = IsStaticLightingAllowed() && !IsMobileDeferredShadingEnabled(Scene.GetShaderPlatform());
+			const bool bUsesDirectionalLightForLighmapPolicySelection = IsStaticLightingAllowed() && MobileCachedMeshDrawCommandsDependOnForwardLights(Scene.GetShaderPlatform());
 			if (bUsesDirectionalLightForLighmapPolicySelection && (!LightSceneInfo->Proxy->HasStaticShadowing() || bUseCSMForDynamicObjects))
 			{
 				bNeedsStaticMeshUpdate = true;
@@ -137,9 +139,11 @@ bool FDirectionalLightSceneExtension::RemoveLight(FLightSceneInfo* LightSceneInf
 					}
 				}
 
-				// if this light is a dynamic shadowcast then we need to update the static draw lists to pick a new lightingpolicy
-				const bool bUsesDirectionalLightForLighmapPolicySelection = IsStaticLightingAllowed() && !IsMobileDeferredShadingEnabled(Scene.GetShaderPlatform());
-				if (bUsesDirectionalLightForLighmapPolicySelection && (!LightSceneInfo->Proxy->HasStaticShadowing() || bUseCSMForDynamicObjects))
+				// if this light or its replacement is a dynamic shadowcast then we need to update the static draw lists to pick a new lightingpolicy
+				const FLightSceneInfo* ReplacementLight = MobileDirectionalLights[LightChannelIdx];
+				const bool bReplacementIsDynamicShadowcast = ReplacementLight && (!ReplacementLight->Proxy->HasStaticShadowing() || ReplacementLight->Proxy->UseCSMForDynamicObjects());
+				const bool bUsesDirectionalLightForLighmapPolicySelection = IsStaticLightingAllowed() && MobileCachedMeshDrawCommandsDependOnForwardLights(Scene.GetShaderPlatform());
+				if (bUsesDirectionalLightForLighmapPolicySelection && (!LightSceneInfo->Proxy->HasStaticShadowing() || bUseCSMForDynamicObjects || bReplacementIsDynamicShadowcast))
 				{
 					bNeedsStaticMeshUpdate = true;
 					UE_CLOGF(!GIsEditor, LogRenderer, Log, "Forcing update for all mesh draw commands: Remove directional light");

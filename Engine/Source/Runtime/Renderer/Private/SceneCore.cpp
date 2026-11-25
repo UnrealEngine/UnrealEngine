@@ -134,15 +134,18 @@ void FLightPrimitiveInteraction::Destroy(FLightPrimitiveInteraction* LightPrimit
 
 extern bool ShouldCreateObjectShadowForStationaryLight(const FLightSceneInfo* LightSceneInfo, const FPrimitiveSceneProxy* PrimitiveSceneProxy, bool bInteractionShadowMapped);
 
+// Mobile deferred shades opaque in the deferred pass, but translucency is forward shaded, so cached translucency commands bake the light dependent shaders
+bool MobileCachedMeshDrawCommandsDependOnForwardLights(const FStaticShaderPlatform Platform)
+{
+	return !IsMobileDeferredShadingEnabled(Platform)
+		|| EnumHasAnyFlags(FPassProcessorManager::GetPassFlags(EShadingPath::Mobile, EMeshPass::TranslucencyStandard), EMeshPassFlags::CachedMeshCommands);
+}
+
 bool MobileRequiresStaticMeshUpdateOnLocalLightChange(const FStaticShaderPlatform Platform)
 {
 	extern bool MobileLocalLightsUseSinglePermutation(EShaderPlatform);
 	
-	if (!IsMobileDeferredShadingEnabled(Platform))
-	{
-		return MobileForwardEnableLocalLights(Platform) && !MobileLocalLightsUseSinglePermutation(Platform);
-	}
-	return false;
+	return MobileForwardEnableLocalLights(Platform) && !MobileLocalLightsUseSinglePermutation(Platform) && MobileCachedMeshDrawCommandsDependOnForwardLights(Platform);
 }
 
 FLightPrimitiveInteraction::FLightPrimitiveInteraction(

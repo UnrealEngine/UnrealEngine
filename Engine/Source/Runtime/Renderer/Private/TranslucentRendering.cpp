@@ -35,6 +35,7 @@
 #include "MeshPassProcessor.h"
 #include "MeshPassProcessor.inl"
 #include "Misc/LargeWorldCoordinates.h"
+#include "Modules/ModuleManager.h"
 #include "MultiGPU.h"
 #include "Nanite/NaniteTranslucency.h"
 #include "OIT/AVBOIT.h"
@@ -290,6 +291,14 @@ bool AllowTranslucencyMeshDrawCommandMerging()
 // Enqueued after any re-cache, so the render thread switches merging together with the cached commands.
 static void SetTranslucencyMeshDrawCommandMerging(bool bAllowMerging)
 {
+	// Game thread copy of GAllowTranslucencyMeshDrawCommandMerging, so the sink only enqueues a change
+	static bool bAllowMergingApplied = true;
+	if (bAllowMerging == bAllowMergingApplied)
+	{
+		return;
+	}
+	bAllowMergingApplied = bAllowMerging;
+
 	ENQUEUE_RENDER_COMMAND(SetTranslucencyMeshDrawCommandMerging)(
 		[bAllowMerging](FRHICommandListImmediate& RHICmdList)
 		{
@@ -299,10 +308,17 @@ static void SetTranslucencyMeshDrawCommandMerging(bool bAllowMerging)
 
 static void RecacheAllStaticMeshes()
 {
+	// The sink first runs at boot, before the Renderer module starts and before any scene exists. GetRendererModule() would start it there.
+	IRendererModule* RendererModule = FModuleManager::GetModulePtr<IRendererModule>(TEXT("Renderer"));
+	if (!RendererModule)
+	{
+		return;
+	}
+
 	// Recreating render states only re-caches primitives owned by a component. Re-cache every primitive of every scene, so that a
 	// translucency pass without a cached command for a mesh means the mesh isn't drawn in it, as in every other cached pass.
 	TArray<FScene*> Scenes;
-	for (FSceneInterface* SceneInterface : GetRendererModule().GetAllocatedScenes())
+	for (FSceneInterface* SceneInterface : RendererModule->GetAllocatedScenes())
 	{
 		if (FScene* Scene = SceneInterface->GetRenderScene())
 		{
@@ -331,10 +347,12 @@ static void RecacheAllStaticMeshes()
 // Pass flags can only change on the game thread, so the cvar is applied from a sink.
 static void OnTranslucencyCachedMeshDrawCommandsChanged()
 {
-	static bool bCachedMeshDrawCommandsApplied = false;
+	// The translucency passes are registered with cached commands, and commands built so far use the current values, so the
+	// default boot doesn't recreate render states or re-cache.
+	static bool bCachedMeshDrawCommandsApplied = true;
 	static bool bAVBOITConflictLogged = false;
-	static bool bStandardSeparatedApplied = false;
-	static EOITMethod OITMethodApplied = EOITMethod::None;
+	static bool bStandardSeparatedApplied = IsStandardTranslucencyPassSeparated();
+	static EOITMethod OITMethodApplied = OIT::GetMethod();
 
 	const bool bRequested = CVarTranslucencyCachedMeshDrawCommands.GetValueOnGameThread() > 0;
 
