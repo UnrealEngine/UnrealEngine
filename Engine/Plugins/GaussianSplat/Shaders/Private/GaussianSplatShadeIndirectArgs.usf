@@ -11,5 +11,6 @@ RWBuffer<uint> RWShadeIndirectArgs;
 [numthreads(1, 1, 1)]
 void MainCS()
 {
-	WriteDispatchIndirectArgs(RWShadeIndirectArgs, 0, GetGroupCountWrapped(ClusterCountBuffer[0], DimensionLimit));
+	const uint ClusterCount = ClusterCountBuffer[0];
+	WriteDispatchIndirectArgs(RWShadeIndirectArgs, 0, GetGroupCountWrapped(ClusterCount, DimensionLimit));
 }

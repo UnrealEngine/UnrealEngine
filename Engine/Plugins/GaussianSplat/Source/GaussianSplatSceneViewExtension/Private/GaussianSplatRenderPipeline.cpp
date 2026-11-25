@@ -5,6 +5,8 @@
 #include "GaussianSplatCluster.h"
 #include "GaussianSplatInverseToneCurveLUT.h"
 #include "GaussianSplatRenderStats.h"
+#include "GaussianSplatRenderContext.h"
+#include "GaussianSplatRenderTile.h"
 
 #include "SceneView.h"
 #include "ScreenPass.h"
@@ -24,6 +26,8 @@
 #include "BlueNoise.h"
 #include "SystemTextures.h"
 #include "SceneRendering.h"
+#include "Math/ScaleMatrix.h"
+#include "Math/TranslationMatrix.h"
 
 DECLARE_GPU_STAT(GaussianSplat);
 
@@ -191,6 +195,28 @@ static TAutoConsoleVariable<int32> CVarGaussianSplatDownsampleFactor(
 	1,
 	TEXT("Integer divisor applied to rendered viewport (default = 1)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGaussianSplatTileRendering(
+	TEXT("r.GaussianSplat.TileRendering"),
+	0,
+	TEXT("Enables tile rendering, which adds support for overlapping splat datasets (default = 0)."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGaussianSplatTileSubdivisionLevel(
+	TEXT("r.GaussianSplat.TileRendering.SubdivisionLevel"),
+	1,
+	TEXT("Uniformly subdivides tiling parameters\n")
+	TEXT("0: 1 global tile\n")
+	TEXT("1: 8 tiles (default)\n")
+	TEXT("2: 64 tiles"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGaussianSplatTileSplatBudgetMB(
+	TEXT("r.GaussianSplat.TileRendering.SplatBudgetMB"),
+	-1,
+	TEXT("Determines splat buffer allocation size in MB\n")
+	TEXT("When set to -1, the allocation size corresponds the largest data set being rendered (default = -1)"),
+	ECVF_RenderThreadSafe);
 
 namespace
 {
@@ -575,14 +601,21 @@ class FCullClustersCS : public FGlobalShader
 
 		// Transform data
 		SHADER_PARAMETER(FMatrix44f, LocalToWorld)
+		SHADER_PARAMETER(FMatrix44f, TileWorldToClip)
+		SHADER_PARAMETER(FMatrix44f, TileViewToClip)
 
 		// Cluster data
 		SHADER_PARAMETER(uint32, EnableFrustumCulling)
 		SHADER_PARAMETER(uint32, NumSplats)
 		SHADER_PARAMETER(uint32, SplatIndexOffset)
 		SHADER_PARAMETER(uint32, NumClusters)
+		SHADER_PARAMETER(uint32, SplatCapacity)
 		SHADER_PARAMETER(float, PointScaleFactor)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGaussianSplatCluster>, ClusterBuffer)
+
+		// Tile data
+		SHADER_PARAMETER(uint32, EnableTile)
+		SHADER_PARAMETER(float, TileScaleBound)
 
 		// LOD data
 		SHADER_PARAMETER(int32, LOD)
@@ -591,6 +624,8 @@ class FCullClustersCS : public FGlobalShader
 		// Output
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWClusterOutputBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWClusterCount)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWReservedSplatCount)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWRenderOverflow)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetThreadGroupSize1D() { return 64; }
@@ -655,6 +690,9 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		SHADER_PARAMETER(FMatrix44f, WorldToLocal)
 
 		// Buffer data
+		SHADER_PARAMETER(uint32, EnableTile)
+		SHADER_PARAMETER(FVector4f, TilePixelRect)
+		SHADER_PARAMETER(FUintVector2, TileSortKeys)
 		SHADER_PARAMETER(uint32, NumSplats)
 		SHADER_PARAMETER(uint32, SplatIndexOffset)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, GaussianSplatBuffer)
@@ -869,6 +907,7 @@ class FGaussianSplatDrawIndirectArgsCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SplatCountBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, RenderOverflow)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDrawIndirectArgs)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGaussianSplatStatsParameters, Stats)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1066,6 +1105,7 @@ class FHardwareRasterizeGaussianSplatPS : public FGlobalShader
 		SHADER_PARAMETER(float, ExpectedDepthScale)
 		SHADER_PARAMETER(FVector3f, FalloffParameters)
 		SHADER_PARAMETER(int32, SuperSampleGrid)
+		SHADER_PARAMETER(uint32, StochasticSeedOffset)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1240,6 +1280,129 @@ uint32 CalcTiles(const FIntRect& ViewRect)
 	return NumTiles;
 }
 
+uint64 GaussianSplat::FRenderBuffers::GetSizeInBytes() const
+{
+	uint64 SizeInBytes = 0;
+	for (FRDGBufferRef Buffer : {
+		ClusterIndices, ClusterCount, ReservedSplatCount, ShadedSplats, SplatCount, SortKeys[0], SortKeys[1], SortValues[0], SortValues[1],
+		GatheredSplats, ShadeIndirectArgs, DrawIndirectArgs, Overflow })
+	{
+		if (Buffer != nullptr)
+		{
+			SizeInBytes += uint64(Buffer->Desc.BytesPerElement) * Buffer->Desc.NumElements;
+		}
+	}
+
+	return SizeInBytes;
+}
+
+static GaussianSplat::FRenderBuffers CreateRenderBuffers(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const GaussianSplat::FRenderContext& Context,
+	bool bHardwareRaster,
+	FIntPoint RasterExtent
+)
+{
+	GaussianSplat::FRenderBuffers Buffers;
+	Buffers.Overflow = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("GaussianSplat.Overflow"));
+	Buffers.ClusterIndices = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Context.ClusterCapacity), TEXT("GaussianSplat.ClusterIndexBuffer"));
+	Buffers.ClusterCount = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("GaussianSplat.ClusterCount"));
+	Buffers.ReservedSplatCount = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("GaussianSplat.ReservedSplatCount"));
+	Buffers.ShadedSplats = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FPackedShadedGaussianSplatData), Context.SplatCapacity), TEXT("GaussianSplat.ShadedBuffer"));
+	Buffers.ShadeIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("GaussianSplat.ShadeIndirectArgs"));
+
+	if (bHardwareRaster)
+	{
+		const FRDGBufferDesc SortDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Context.SplatCapacity);
+		Buffers.SortKeys[0] = GraphBuilder.CreateBuffer(SortDesc, TEXT("GaussianSplat.SortKeyBuffer"));
+		Buffers.SortValues[0] = GraphBuilder.CreateBuffer(SortDesc, TEXT("GaussianSplat.SplatIndexBuffer"));
+
+		if (Context.bGPUDriven)
+		{
+			Buffers.SortKeys[1] = GraphBuilder.RegisterExternalBuffer(AllocatePooledBuffer(SortDesc, TEXT("GaussianSplat.SortKeys1")));
+			Buffers.SortValues[1] = GraphBuilder.RegisterExternalBuffer(AllocatePooledBuffer(SortDesc, TEXT("GaussianSplat.SortValues1")));
+		}
+		else
+		{
+			Buffers.SortKeys[1] = GraphBuilder.CreateBuffer(SortDesc, TEXT("GaussianSplat.SortKeys1"));
+			Buffers.SortValues[1] = GraphBuilder.CreateBuffer(SortDesc, TEXT("GaussianSplat.SortValues1"));
+		}
+
+		const bool bVertexAttributeFetch = IsVertexAttributeFetchEnabled(View.GetShaderPlatform());
+		if (bVertexAttributeFetch || IsGatherShadedSplatsEnabled(View.GetShaderPlatform()))
+		{
+			const FRDGBufferDesc GatheredDesc = bVertexAttributeFetch
+				? FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Context.SplatCapacity * GaussianSplatPackedRecordUInt32Count)
+				: FRDGBufferDesc::CreateStructuredDesc(sizeof(FPackedShadedGaussianSplatData), Context.SplatCapacity);
+			Buffers.GatheredSplats = GraphBuilder.CreateBuffer(GatheredDesc, TEXT("GaussianSplat.GatheredShadedBuffer"));
+		}
+
+		if (GetDepthMode(View.GetShaderPlatform()) == EGaussianSplatDepthMode::Stochastic)
+		{
+			const FRDGTextureDesc StochasticDepthDesc = FRDGTextureDesc::Create2D(
+				RasterExtent,
+				GetStochasticDepthFormat(),
+				FClearValueBinding::Black,
+				TexCreate_ShaderResource | TexCreate_RenderTargetable);
+			Buffers.StochasticDepth = GraphBuilder.CreateTexture(StochasticDepthDesc, TEXT("GaussianSplat.StochasticDepth"));
+			AddClearRenderTargetPass(GraphBuilder, Buffers.StochasticDepth);
+		}
+	}
+
+	if (Context.bGPUDriven)
+	{
+		Buffers.SplatCount = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("GaussianSplat.SplatCount"));
+		Buffers.DrawIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(1), TEXT("GaussianSplat.DrawIndirectArgs"));
+	}
+
+	return Buffers;
+}
+
+static bool IsSplatVelocityWritten(EGaussianSplatDepthMode DepthMode, FRDGTextureRef SceneVelocityTexture)
+{
+	return IsVelocityEnabled()
+		&& DepthMode != EGaussianSplatDepthMode::Off
+		&& SceneVelocityTexture != nullptr
+		&& EnumHasAnyFlags(SceneVelocityTexture->Desc.Flags, TexCreate_RenderTargetable);
+}
+
+static void ResolveStochasticDepth(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	FRDGTextureRef StochasticDepthTexture,
+	FRDGTextureRef SceneDepthTexture,
+	FRDGTextureRef SceneVelocityTexture,
+	const FIntRect& ViewRect)
+{
+	const bool bVelocity = IsSplatVelocityWritten(EGaussianSplatDepthMode::Stochastic, SceneVelocityTexture);
+
+	RDG_EVENT_SCOPE(GraphBuilder, "DepthResolve");
+	FGaussianSplatResolveDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGaussianSplatResolveDepthPS::FParameters>();
+	PassParameters->DepthTexture = StochasticDepthTexture;
+	if (bVelocity)
+	{
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneVelocityTexture, ERenderTargetLoadAction::ELoad);
+	}
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
+
+	FGaussianSplatResolveDepthPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FGaussianSplatResolveDepthPS::FWriteVelocity>(bVelocity);
+	TShaderMapRef<FGaussianSplatResolveDepthPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
+	FRHIBlendState* BlendState = nullptr;
+	FRHIRasterizerState* RasterizerState = nullptr;
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		GetGlobalShaderMap(View.GetShaderPlatform()),
+		RDG_EVENT_NAME("GaussianSplat.ResolveDepth"),
+		PixelShader,
+		PassParameters,
+		ViewRect,
+		BlendState,
+		RasterizerState,
+		TStaticDepthStencilState<true, CF_GreaterEqual>::GetRHI());
+}
+
 void RasterizeHardware(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& View,
@@ -1247,37 +1410,32 @@ void RasterizeHardware(
 	int32 DownsampleFactor,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef SceneVelocityTexture,
-	uint32 NumSplats,
-	FRDGBufferRef ShadedGaussianSplatBuffer,
+	const GaussianSplat::FRenderContext& Context,
+	const GaussianSplat::FRenderBuffers& RenderBuffers,
 	const FScreenPassRenderTarget& Output,
-	FRDGBufferRef SplatCountBuffer,
-	FRDGBufferRef SortKeyBuffer,
-	FRDGBufferRef SplatIndexBuffer,
-	uint32 NumClusters,
-	FRDGBufferRef ClusterCountBuffer,
 	GaussianSplat::FRenderStats& RenderStats,
+	const GaussianSplat::FStatsSubmission& StatsSubmission,
 	ERenderTargetLoadAction ColorLoadAction = ERenderTargetLoadAction::ELoad
 )
 {
-	const bool bGpuDrivenPipeline = (SplatCountBuffer != nullptr);
+	const uint32 NumSplats = Context.SplatCapacity;
+	FRDGBufferRef ShadedGaussianSplatBuffer = RenderBuffers.ShadedSplats;
+	FRDGBufferRef SplatCountBuffer = RenderBuffers.SplatCount;
+	const bool bGpuDrivenPipeline = Context.bGPUDriven;
 
 	const EGaussianSplatDepthMode DepthMode = GetDepthMode(View.GetShaderPlatform());
 	const uint32 SortElementCount = NumSplats;
-	FRDGBufferRef DrawIndirectArgs = nullptr;
+	FRDGBufferRef DrawIndirectArgs = RenderBuffers.DrawIndirectArgs;
 
 	if (bGpuDrivenPipeline)
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
-		DrawIndirectArgs = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(1),
-			TEXT("GaussianSplat.DrawIndirectArgs")
-		);
-
 		FGaussianSplatDrawIndirectArgsCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGaussianSplatDrawIndirectArgsCS::FParameters>();
 		Parameters->SplatCountBuffer = GraphBuilder.CreateSRV(SplatCountBuffer, PF_R32_UINT);
+		Parameters->RenderOverflow = GraphBuilder.CreateSRV(RenderBuffers.Overflow, PF_R32_UINT);
 		Parameters->RWDrawIndirectArgs = GraphBuilder.CreateUAV(DrawIndirectArgs, PF_R32_UINT);
-		RenderStats.SetShaderParameters(GraphBuilder, NumClusters, NumSplats, ClusterCountBuffer, Parameters->Stats);
+		RenderStats.SetShaderParameters(GraphBuilder, StatsSubmission.NumProxies, StatsSubmission.NumClusters, StatsSubmission.NumSplats, Parameters->Stats);
 
 		TShaderMapRef<FGaussianSplatDrawIndirectArgsCS> SetupCS(ShaderMap);
 		FComputeShaderUtils::AddPass(
@@ -1288,23 +1446,10 @@ void RasterizeHardware(
 			FIntVector(1, 1, 1));
 	}
 
-	// Back-to-front sort.
-	const FRDGBufferDesc ScratchDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), SortElementCount);
-	// GPU-driven pipeline does not require secondary sort buffers to be initialized, so mark as external to avoid RDG errors
+	// Back-to-front sort
 	const bool bExternalScratch = bGpuDrivenPipeline;
-
-	FRDGBufferRef GPUSortKeysBuffer[] = {
-		SortKeyBuffer,
-		bExternalScratch
-			? GraphBuilder.RegisterExternalBuffer(AllocatePooledBuffer(ScratchDesc, TEXT("GaussianSplat.SortKeys1")))
-			: GraphBuilder.CreateBuffer(ScratchDesc, TEXT("GaussianSplat.SortKeys1")),
-	};
-	FRDGBufferRef GPUSortValuesBuffer[] = {
-		SplatIndexBuffer,
-		bExternalScratch
-			? GraphBuilder.RegisterExternalBuffer(AllocatePooledBuffer(ScratchDesc, TEXT("GaussianSplat.SortValues1")))
-			: GraphBuilder.CreateBuffer(ScratchDesc, TEXT("GaussianSplat.SortValues1")),
-	};
+	FRDGBufferRef const* GPUSortKeysBuffer = RenderBuffers.SortKeys;
+	FRDGBufferRef const* GPUSortValuesBuffer = RenderBuffers.SortValues;
 
 	if (!bExternalScratch)
 	{
@@ -1366,12 +1511,7 @@ void RasterizeHardware(
 	if (bGatherShadedSplats)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "Gather");
-		FRDGBufferRef GatheredShadedGaussianSplatBuffer = GraphBuilder.CreateBuffer(
-			bVertexAttributeFetch
-				? FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSplats * GaussianSplatPackedRecordUInt32Count)
-				: FRDGBufferDesc::CreateStructuredDesc(sizeof(FPackedShadedGaussianSplatData), NumSplats),
-			TEXT("GaussianSplat.GatheredShadedBuffer")
-		);
+		FRDGBufferRef GatheredShadedGaussianSplatBuffer = RenderBuffers.GatheredSplats;
 
 		FGatherShadedGaussianSplatCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FGatherShadedGaussianSplatCS::FGpuDrivenPipeline>(bGpuDrivenPipeline);
@@ -1405,25 +1545,13 @@ void RasterizeHardware(
 		ShadedGaussianSplatBuffer = GatheredShadedGaussianSplatBuffer;
 	}
 
-	const bool bVelocity = IsVelocityEnabled()
-		&& DepthMode != EGaussianSplatDepthMode::Off
-		&& SceneVelocityTexture != nullptr
-		&& EnumHasAnyFlags(SceneVelocityTexture->Desc.Flags, TexCreate_RenderTargetable);
+	const bool bVelocity = IsSplatVelocityWritten(DepthMode, SceneVelocityTexture);
 
 	const bool bHardwareDepth = (DepthMode == EGaussianSplatDepthMode::Hardware);
-	const bool bStochasticDepth = (DepthMode == EGaussianSplatDepthMode::Stochastic);
+	const bool bStochasticDepth = RenderBuffers.StochasticDepth != nullptr;
 	const bool bExpectedDepth = (DepthMode == EGaussianSplatDepthMode::Expected);
 
-	FRDGTextureRef DepthTexture = nullptr;
-	if (DepthMode == EGaussianSplatDepthMode::Stochastic)
-	{
-		const FRDGTextureDesc SplatDepthDesc = FRDGTextureDesc::Create2D(
-			Output.Texture->Desc.Extent,
-			GetStochasticDepthFormat(),
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_RenderTargetable);
-		DepthTexture = GraphBuilder.CreateTexture(SplatDepthDesc, TEXT("GaussianSplat.StochasticDepth"));
-	}
+	FRDGTextureRef DepthTexture = RenderBuffers.StochasticDepth;
 
 	FRDGTextureRef DepthMomentsTexture = nullptr;
 	if (bExpectedDepth)
@@ -1468,10 +1596,11 @@ void RasterizeHardware(
 			PassParameters->PS.ExpectedDepthScale = GetExpectedDepthScale();
 			PassParameters->PS.FalloffParameters = GetFalloffParameters();
 			PassParameters->PS.SuperSampleGrid = DownsampleFactor;
+			PassParameters->PS.StochasticSeedOffset = Context.Tile.DepthSlice * Context.SplatCapacity;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ColorLoadAction);
 			if (bStochasticDepth)
 			{
-				PassParameters->RenderTargets[1] = FRenderTargetBinding(DepthTexture, ERenderTargetLoadAction::EClear);
+				PassParameters->RenderTargets[1] = FRenderTargetBinding(DepthTexture, ERenderTargetLoadAction::ELoad);
 			}
 			if (bVelocity && bHardwareDepth)
 			{
@@ -1494,7 +1623,7 @@ void RasterizeHardware(
 			RDG_EVENT_NAME("GaussianSplat.HardwareRasterize"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[PassParameters, bGpuDrivenPipeline, bStochasticDepth, bHardwareDepth, bExpectedDepth, bVertexAttributeFetch, NumSplats, VertexShader, PixelShader, ViewRect = Output.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[PassParameters, bGpuDrivenPipeline, bStochasticDepth, bHardwareDepth, bExpectedDepth, bVertexAttributeFetch, NumSplats, VertexShader, PixelShader, ViewRect = Output.ViewRect, TileRect = Context.Tile.Rect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -1537,6 +1666,7 @@ void RasterizeHardware(
 				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
 				RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+				RHICmdList.SetScissorRect(true, TileRect.Min.X, TileRect.Min.Y, TileRect.Max.X, TileRect.Max.Y);
 
 				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
 				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
@@ -1557,38 +1687,13 @@ void RasterizeHardware(
 					// 2 triangles (triangle strip, 4 vertices) per splat instance
 					RHICmdList.DrawPrimitive(0, 2, NumSplats);
 				}
+
+				RHICmdList.SetScissorRect(false, 0, 0, 0, 0);
 			}
 		);
 	}
 
-	if (bStochasticDepth)
-	{
-		RDG_EVENT_SCOPE(GraphBuilder, "DepthResolve");
-		FGaussianSplatResolveDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGaussianSplatResolveDepthPS::FParameters>();
-		PassParameters->DepthTexture = DepthTexture;
-		if (bVelocity)
-		{
-			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneVelocityTexture, ERenderTargetLoadAction::ELoad);
-		}
-		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
-
-		FGaussianSplatResolveDepthPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FGaussianSplatResolveDepthPS::FWriteVelocity>(bVelocity);
-		TShaderMapRef<FGaussianSplatResolveDepthPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
-		FRHIBlendState* BlendState = nullptr;
-		FRHIRasterizerState* RasterizerState = nullptr;
-		FPixelShaderUtils::AddFullscreenPass(
-			GraphBuilder,
-			GetGlobalShaderMap(View.GetShaderPlatform()),
-			RDG_EVENT_NAME("GaussianSplat.ResolveDepth"),
-			PixelShader,
-			PassParameters,
-			Output.ViewRect,
-			BlendState,
-			RasterizerState,
-			TStaticDepthStencilState<true, CF_GreaterEqual>::GetRHI());
-	}
-	else if (bExpectedDepth)
+	if (bExpectedDepth)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "DepthResolve");
 		FGaussianSplatExpectedDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGaussianSplatExpectedDepthPS::FParameters>();
@@ -1887,6 +1992,158 @@ void RasterizeTiledCompute(
 	}
 }
 
+static FMatrix44f BuildTileViewToClip(const FSceneView& View, const FIntRect& ViewRect, const GaussianSplat::FRenderTile& Tile)
+{
+	FMatrix Projection = View.ViewMatrices.GetViewToClip();
+	const int32 SortKeyBits = GetSortKeyBits(View.GetShaderPlatform());
+	double MinDeviceZ = 0.0;
+	double MaxDeviceZ = 1.0;
+	if (SortKeyBits < 32)
+	{
+		const double MaxKey = double((1u << SortKeyBits) - 2u);
+		// Applying conservative endpoint rounding
+		MinDeviceZ = (double(Tile.MinSortKey) - 4.0) / MaxKey;
+		MaxDeviceZ = (double(Tile.MaxSortKey) + 4.0) / MaxKey;
+	}
+	else
+	{
+		const uint32 MinKey = Tile.MinSortKey > 0u ? Tile.MinSortKey - 1u : 0u;
+		const uint32 MaxKey = Tile.MaxSortKey < MAX_uint32 ? Tile.MaxSortKey + 1u : MAX_uint32;
+		MinDeviceZ = 1.0;
+		MaxDeviceZ = 0.0;
+		const auto IncludeDepthRange = [&](uint32 FirstKey, uint32 LastKey)
+		{
+			FirstKey = FMath::Max(FirstKey, MinKey);
+			LastKey = FMath::Min(LastKey, MaxKey);
+			if (FirstKey > LastKey)
+			{
+				return;
+			}
+
+			const FVector4 Clip0 = Projection.TransformFVector4(FVector4(0.0, 0.0, FMath::AsFloat(~FirstKey), 1.0));
+			const FVector4 Clip1 = Projection.TransformFVector4(FVector4(0.0, 0.0, FMath::AsFloat(~LastKey), 1.0));
+			const double Depth0 = Clip0.W != 0.0 ? Clip0.Z / Clip0.W : 1.0;
+			const double Depth1 = Clip1.W != 0.0 ? Clip1.Z / Clip1.W : 1.0;
+			MinDeviceZ = FMath::Min3(MinDeviceZ, Depth0, Depth1);
+			MaxDeviceZ = FMath::Max3(MaxDeviceZ, Depth0, Depth1);
+		};
+
+		// Finite positive depths, plus finite negative depths for orthographic views.
+		IncludeDepthRange(0x80800000u, MAX_uint32);
+		if (!View.IsPerspectiveProjection())
+		{
+			IncludeDepthRange(0x00800000u, 0x7fffffffu);
+		}
+	}
+
+	MinDeviceZ = FMath::Clamp(MinDeviceZ, 0.0, 1.0);
+	MaxDeviceZ = FMath::Clamp(MaxDeviceZ, 0.0, 1.0);
+	if (MaxDeviceZ <= MinDeviceZ)
+	{
+		for (int32 Row = 0; Row < 4; ++Row)
+		{
+			Projection.M[Row][2] = Row == 3 ? -1.0 : 0.0;
+		}
+		return FMatrix44f(Projection);
+	}
+
+	// TODO: Confirm PixelPadding is necessary
+	const double PixelPadding = 8.0;
+	FVector2D CenterNDC;
+	CenterNDC.X = double(Tile.Rect.Min.X + Tile.Rect.Max.X - 2 * ViewRect.Min.X) / ViewRect.Width() - 1.0;
+	CenterNDC.Y = 1.0 - double(Tile.Rect.Min.Y + Tile.Rect.Max.Y - 2 * ViewRect.Min.Y) / ViewRect.Height();
+
+	FVector2D ClipScale;
+	ClipScale.X = ViewRect.Width() / (Tile.Rect.Width() + 2.0 * PixelPadding);
+	ClipScale.Y = ViewRect.Height() / (Tile.Rect.Height() + 2.0 * PixelPadding);
+
+	const FVector ClipOffset(-CenterNDC.X, -CenterNDC.Y, -MinDeviceZ);
+	const FVector TileClipScale(ClipScale.X, ClipScale.Y, 1.0 / (MaxDeviceZ - MinDeviceZ));
+	const FMatrix TileViewToClip = Projection * FTranslationMatrix(ClipOffset) * FScaleMatrix(TileClipScale);
+
+	return FMatrix44f(TileViewToClip);
+}
+
+struct FTileRenderState
+{
+	GaussianSplat::FRenderContext& Context;
+	const GaussianSplat::FRenderBuffers& RenderBuffers;
+	const FScreenPassRenderTarget& RasterTarget;
+	GaussianSplat::FRenderTile Tile;
+	GaussianSplat::FStatsSubmission StatsSubmission;
+	bool bFirstProxy;
+	bool bLastProxy;
+	FMatrix44f TileWorldToClip;
+	FMatrix44f TileViewToClip;
+};
+
+static FScreenPassRenderTarget CreateSplatScratchTarget(FRDGBuilder& GraphBuilder, const FScreenPassRenderTarget& Output, int32 DownsampleFactor, bool bHWRaster)
+{
+	const FScreenPassTextureViewport ScratchViewport = GetSplatViewport(Output, DownsampleFactor);
+	ETextureCreateFlags ScratchFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
+	if (!bHWRaster)
+	{
+		ScratchFlags |= TexCreate_UAV;
+	}
+	const FRDGTextureDesc ScratchDesc = FRDGTextureDesc::Create2D(
+		ScratchViewport.Extent,
+		// Transmittance in alpha is required even when SceneColor is RGB-only (eg: lower effects scalability).
+		PF_FloatRGBA,
+		FClearValueBinding::Black,
+		ScratchFlags);
+	FRDGTextureRef ScratchTexture = GraphBuilder.CreateTexture(ScratchDesc, TEXT("GaussianSplat.SplatScratch"));
+
+	if (!bHWRaster)
+	{
+		AddClearRenderTargetPass(GraphBuilder, ScratchTexture);
+	}
+	return FScreenPassRenderTarget(ScratchTexture, ScratchViewport.Rect, ERenderTargetLoadAction::ELoad);
+}
+
+static void AddSplatScratchCompositePass(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const FScreenPassRenderTarget& Output,
+	const FScreenPassRenderTarget& ScratchRT,
+	bool bBilinear,
+	FRHITexture* InverseToneCurveLUTRHI,
+	const FGaussianSplatRenderProxy* RenderProxy)
+{
+	const bool bApplyInverseTC = InverseToneCurveLUTRHI != nullptr;
+	check(!bApplyInverseTC || RenderProxy != nullptr);
+
+	RDG_EVENT_SCOPE(GraphBuilder, "Composite");
+	FInverseToneCurvePostBlendPS::FParameters* Params = GraphBuilder.AllocParameters<FInverseToneCurvePostBlendPS::FParameters>();
+	Params->RenderTargets[0]           = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ELoad);
+	Params->View                       = View.ViewUniformBuffer;
+	Params->SplatColor                 = GetScreenPassTextureInput(
+		FScreenPassTexture(ScratchRT.Texture, ScratchRT.ViewRect),
+		bBilinear ? TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI() : TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+	Params->SvPositionToInputTextureUV =
+		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(ScratchRT.Texture, ScratchRT.ViewRect), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
+	if (bApplyInverseTC)
+	{
+		Params->InverseToneCurveLUT        = InverseToneCurveLUTRHI;
+		Params->InverseToneCurveLUTSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		Params->Strength                   = RenderProxy->InverseToneCurveStrength;
+		Params->InverseToneCurveLUTEdge    = static_cast<float>(InverseToneCurveLUTRHI->GetSizeX());
+	}
+
+	FInverseToneCurvePostBlendPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FInverseToneCurvePostBlendPS::FApplyInverseToneCurve>(bApplyInverseTC);
+	TShaderMapRef<FInverseToneCurvePostBlendPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		GetGlobalShaderMap(View.GetShaderPlatform()),
+		RDG_EVENT_NAME("GaussianSplat.InverseToneCurvePostBlend.%s",
+			bApplyInverseTC ? (RenderProxy->bInvertExpandGamutLUT ? TEXT(".FilmicTC_Full") : TEXT(".FilmicTC")) : TEXT("")),
+		PixelShader,
+		Params,
+		Output.ViewRect,
+		TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
+}
+
 static void RenderProxyInternal(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& View,
@@ -1897,7 +2154,8 @@ static void RenderProxyInternal(
 	GaussianSplat::FRenderStats& RenderStats,
 	const FScreenPassRenderTarget& Output,
 	FRDGTextureRef SceneDepthTexture,
-	FRDGTextureRef SceneVelocityTexture)
+	FRDGTextureRef SceneVelocityTexture,
+	const FTileRenderState* TileState = nullptr)
 {
 	if (RenderProxy.NumSplats == 0)
 	{
@@ -1912,7 +2170,8 @@ static void RenderProxyInternal(
 	const bool bProxyUsesInverseTC = ProxyLUTRHI != nullptr && SupportsSplatScratch(bHWRaster);
 	const bool bExpectedDepth = (GetDepthMode(View.GetShaderPlatform()) == EGaussianSplatDepthMode::Expected);
 	const bool bDownsampled = DownsampleFactor > 1;
-	const bool bUsesScratch = bProxyUsesInverseTC || bExpectedDepth || bDownsampled;
+	const bool bTiledRendering = TileState != nullptr;
+	const bool bUsesScratch = !bTiledRendering && (bProxyUsesInverseTC || bExpectedDepth || bDownsampled);
 
 	FScreenPassRenderTarget ProxyScratchRT;
 	if (bUsesScratch)
@@ -1920,42 +2179,13 @@ static void RenderProxyInternal(
 		// TODO: scissor the scratch + post-blend to the proxy's screen-space bounds
 		// rather than the full SceneColor extent. Currently this is one full-screen RT
 		// and one full-screen pass per inverse-TC proxy.
-		const FScreenPassTextureViewport ScratchViewport = GetSplatViewport(Output, DownsampleFactor);
-		ETextureCreateFlags ScratchFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
-		if (!bHWRaster)
-		{
-			ScratchFlags |= TexCreate_UAV;
-		}
-		const FRDGTextureDesc ScratchDesc = FRDGTextureDesc::Create2D(
-			ScratchViewport.Extent,
-			// The post-blend pass requires transmittance in alpha even when SceneColor
-			// uses an RGB-only format (for example, at lower effects quality settings).
-			PF_FloatRGBA,
-			FClearValueBinding::Black,
-			ScratchFlags);
-		FRDGTextureRef ScratchTexture = GraphBuilder.CreateTexture(ScratchDesc, TEXT("GaussianSplat.SplatScratch"));
-
-		// HW raster consumes the desc's clear binding on first bind below (EClear).
-		// Tiled-compute writes via UAV so we clear up-front via the binding here.
-		if (!bHWRaster)
-		{
-			AddClearRenderTargetPass(GraphBuilder, ScratchTexture);
-		}
-		ProxyScratchRT = FScreenPassRenderTarget(ScratchTexture, ScratchViewport.Rect, ERenderTargetLoadAction::ELoad);
+		ProxyScratchRT = CreateSplatScratchTarget(GraphBuilder, Output, DownsampleFactor, bHWRaster);
 	}
 
-	const FScreenPassRenderTarget& RasterTarget = bUsesScratch ? ProxyScratchRT : Output;
+	const FScreenPassRenderTarget& RasterTarget = bTiledRendering ? TileState->RasterTarget : (bUsesScratch ? ProxyScratchRT : Output);
 
 	FRDGBufferRef GaussianSplatBuffer = GraphBuilder.RegisterExternalBuffer(RenderProxy.GpuBuffer);
 	uint32 NumSplats = RenderProxy.NumSplats;
-
-	// Shaded splats are always stored in the packed 24B view.z layout (FPackedShadedGaussianSplatData).
-	const uint32 ShadedSplatStride = sizeof(FPackedShadedGaussianSplatData);
-
-	FRDGBufferRef ShadedGaussianSplatBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(ShadedSplatStride, NumSplats),
-		TEXT("GaussianSplat.ShadedBuffer")
-	);
 
 	// Debug pipeline configurations
 	const bool bDebug = IsDebug();
@@ -1969,213 +2199,229 @@ static void RenderProxyInternal(
 	}
 
 	const uint32 SplatIndexOffset = NumSplats <= RenderProxy.GetNumSplats(RenderProxy.GetFinestLODLevel()) ? RenderProxy.FinestResidentSplatOffset : 0;
-	FRDGBufferRef SplatCountBuffer = nullptr;
+	GaussianSplat::FRenderContext LocalContext = { NumSplats, RenderProxy.NumClusters, NumSplats, RenderProxy.NumClusters, SplatIndexOffset, bGpuDrivenPipeline };
+	GaussianSplat::FRenderContext& Context = bTiledRendering ? TileState->Context : LocalContext;
+	Context.SourceSplatCount = NumSplats;
+	Context.SourceClusterCount = RenderProxy.NumClusters;
+	Context.SplatIndexOffset = SplatIndexOffset;
+	Context.bGPUDriven = bGpuDrivenPipeline;
+	Context.Tile = bTiledRendering
+		? TileState->Tile
+		: GaussianSplat::FRenderTile{ RasterTarget.ViewRect, 0, GetSortKeyMask(View.GetShaderPlatform()) };
 
-	FRDGBufferRef SortKeyBuffer = nullptr;
-	FRDGBufferRef SplatIndexBuffer = nullptr;
-	if (bHWRaster)
+	GaussianSplat::FRenderBuffers LocalRenderBuffers;
+	if (!bTiledRendering)
 	{
-		SortKeyBuffer = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSplats), TEXT("GaussianSplat.SortKeyBuffer"));
-		SplatIndexBuffer = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSplats), TEXT("GaussianSplat.SplatIndexBuffer"));
+		LocalRenderBuffers = CreateRenderBuffers(GraphBuilder, View, Context, bHWRaster, RasterTarget.Texture->Desc.Extent);
 	}
+	const GaussianSplat::FRenderBuffers& RenderBuffers = bTiledRendering ? TileState->RenderBuffers : LocalRenderBuffers;
+	RDG_EVENT_SCOPE(GraphBuilder, "Context(SplatCapacity=%u, ClusterCapacity=%u, BufferBytes=%llu)",
+		Context.SplatCapacity, Context.ClusterCapacity, RenderBuffers.GetSizeInBytes());
+
+	FRDGBufferRef ShadedGaussianSplatBuffer = RenderBuffers.ShadedSplats;
+	FRDGBufferRef SplatCountBuffer = RenderBuffers.SplatCount;
+	FRDGBufferRef SortKeyBuffer = RenderBuffers.SortKeys[0];
+	FRDGBufferRef SplatIndexBuffer = RenderBuffers.SortValues[0];
 
 	// Cluster culling
-	FRDGBufferRef ClusterCountBuffer = nullptr;
-	FRDGBufferRef ClusterIndexBuffer = nullptr;
+	check(uint64(Context.SplatCapacity) + Context.SourceSplatCount <= MAX_uint32);
+	FRDGBufferRef ClusterCountBuffer = RenderBuffers.ClusterCount;
+	FRDGBufferRef ClusterIndexBuffer = RenderBuffers.ClusterIndices;
 	FRDGBufferRef ClusterBuffer = GraphBuilder.RegisterExternalBuffer(RenderProxy.ClusterBuffer);
-	ClusterIndexBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), RenderProxy.NumClusters), TEXT("GaussianSplat.ClusterIndexBuffer"));
-	ClusterCountBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("GaussianSplat.ClusterCount"));
 
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ClusterCountBuffer, PF_R32_UINT), 0u);
-
+	if (bTiledRendering || !RasterTarget.ViewRect.IsEmpty())
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Cull");
-		TShaderMapRef<FCullClustersCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
-		FCullClustersCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCullClustersCS::FParameters>();
+		RDG_EVENT_SCOPE(GraphBuilder, "Tile");
+		if (!bTiledRendering || TileState->bFirstProxy)
 		{
-			// Scene
-			PassParameters->View = ViewUniformBuffer;
-			PassParameters->LocalToWorld = RenderProxy.LocalToWorld;
-
-			// Cluster info
-			PassParameters->EnableFrustumCulling = bClusterFrustumCull ? 1u : 0u;
-			PassParameters->NumSplats = NumSplats;
-			PassParameters->SplatIndexOffset = SplatIndexOffset;
-			PassParameters->NumClusters = RenderProxy.NumClusters;
-			PassParameters->PointScaleFactor = RenderProxy.PointScaleFactor;
-			PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
-
-			PassParameters->LOD = !bGpuDrivenPipeline || RenderProxy.GetNumSplats(RenderProxy.GetFinestLODLevel()) == RenderProxy.NumSplats ? 0 : CVarGaussianSplatLOD.GetValueOnRenderThread();
-			PassParameters->ErrorThreshold = CVarGaussianSplatErrorThreshold.GetValueOnRenderThread();
-
-			// Output
-			PassParameters->RWClusterOutputBuffer = GraphBuilder.CreateUAV(ClusterIndexBuffer, PF_R32_UINT);
-			PassParameters->RWClusterCount = GraphBuilder.CreateUAV(ClusterCountBuffer, PF_R32_UINT);
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(RenderBuffers.Overflow, PF_R32_UINT), 0u);
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(RenderBuffers.ReservedSplatCount, PF_R32_UINT), 0u);
+		}
+		else
+		{
+			// Rebase on compacted output so attempted reservations cannot accumulate across proxies.
+			AddCopyBufferPass(GraphBuilder, RenderBuffers.ReservedSplatCount, SplatCountBuffer);
 		}
 
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(RenderProxy.NumClusters, FCullClustersCS::GetThreadGroupSize1D());
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("GaussianSplat.CullClusters"),
-			ERDGPassFlags::Compute,
-			ComputeShader,
-			PassParameters,
-			GroupCount);
-	}
-
-	// Shade splats
-	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Shade");
-		FRDGBufferRef ShadeIndirectArgs = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("GaussianSplat.ShadeIndirectArgs")
-		);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ClusterCountBuffer, PF_R32_UINT), 0u);
 
 		{
-			FGaussianSplatShadeIndirectArgsCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGaussianSplatShadeIndirectArgsCS::FParameters>();
-			Parameters->ClusterCountBuffer = GraphBuilder.CreateSRV(ClusterCountBuffer, PF_R32_UINT);
-			Parameters->DimensionLimit = FUintVector2(GRHIMaxDispatchThreadGroupsPerDimension.X, GRHIMaxDispatchThreadGroupsPerDimension.Y);
-			Parameters->RWShadeIndirectArgs = GraphBuilder.CreateUAV(ShadeIndirectArgs, PF_R32_UINT);
+			RDG_EVENT_SCOPE(GraphBuilder, "Cull");
+			TShaderMapRef<FCullClustersCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
+			FCullClustersCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCullClustersCS::FParameters>();
+			{
+				// Scene
+				PassParameters->View = ViewUniformBuffer;
+				PassParameters->LocalToWorld = RenderProxy.LocalToWorld;
+				if (bTiledRendering)
+				{
+					PassParameters->TileWorldToClip = TileState->TileWorldToClip;
+					PassParameters->TileViewToClip = TileState->TileViewToClip;
+				}
 
-			TShaderMapRef<FGaussianSplatShadeIndirectArgsCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
+				// Cluster info
+				PassParameters->EnableFrustumCulling = bClusterFrustumCull ? 1u : 0u;
+				PassParameters->NumSplats = Context.SourceSplatCount;
+				PassParameters->SplatIndexOffset = Context.SplatIndexOffset;
+				PassParameters->NumClusters = Context.SourceClusterCount;
+				PassParameters->SplatCapacity = Context.SplatCapacity;
+				PassParameters->PointScaleFactor = RenderProxy.PointScaleFactor;
+				PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
+
+				// Tile info
+				PassParameters->EnableTile = bTiledRendering ? 1u : 0u;
+				// Quantized log-scale rounding and the non-unit decoded quaternion can enlarge the footprint.
+				const float QuantizedScaleBound = (RenderProxy.BufferFormat != 0) ? FMath::Exp(0.5f * RenderProxy.ScaleScale.GetAbsMax()) * 1.01f : 1.0f;
+				PassParameters->TileScaleBound = FMath::Abs(RenderProxy.PointScaleFactor) * QuantizedScaleBound;
+
+				PassParameters->LOD = !Context.bGPUDriven || RenderProxy.GetNumSplats(RenderProxy.GetFinestLODLevel()) == RenderProxy.NumSplats ? 0 : CVarGaussianSplatLOD.GetValueOnRenderThread();
+				PassParameters->ErrorThreshold = CVarGaussianSplatErrorThreshold.GetValueOnRenderThread();
+
+				// Output
+				PassParameters->RWClusterOutputBuffer = GraphBuilder.CreateUAV(ClusterIndexBuffer, PF_R32_UINT);
+				PassParameters->RWClusterCount = GraphBuilder.CreateUAV(ClusterCountBuffer, PF_R32_UINT);
+				PassParameters->RWReservedSplatCount = GraphBuilder.CreateUAV(RenderBuffers.ReservedSplatCount, PF_R32_UINT);
+				PassParameters->RWRenderOverflow = GraphBuilder.CreateUAV(RenderBuffers.Overflow, PF_R32_UINT);
+			}
+
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(Context.SourceClusterCount, FCullClustersCS::GetThreadGroupSize1D());
+
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("GaussianSplat.ShadeIndirectArgs"),
+				RDG_EVENT_NAME("GaussianSplat.CullClusters"),
+				ERDGPassFlags::Compute,
 				ComputeShader,
-				Parameters,
-				FIntVector(1, 1, 1));
+				PassParameters,
+				GroupCount);
 		}
 
-		if (bGpuDrivenPipeline)
+		// Shade splats
 		{
-			SplatCountBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("GaussianSplat.SplatCount"));
-			const uint32 SplatCount = 0u;
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SplatCountBuffer, PF_R32_UINT), SplatCount);
+			RDG_EVENT_SCOPE(GraphBuilder, "Shade");
+			FRDGBufferRef ShadeIndirectArgs = RenderBuffers.ShadeIndirectArgs;
+
+			{
+				FGaussianSplatShadeIndirectArgsCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGaussianSplatShadeIndirectArgsCS::FParameters>();
+				Parameters->ClusterCountBuffer = GraphBuilder.CreateSRV(ClusterCountBuffer, PF_R32_UINT);
+				Parameters->DimensionLimit = FUintVector2(GRHIMaxDispatchThreadGroupsPerDimension.X, GRHIMaxDispatchThreadGroupsPerDimension.Y);
+				Parameters->RWShadeIndirectArgs = GraphBuilder.CreateUAV(ShadeIndirectArgs, PF_R32_UINT);
+
+				TShaderMapRef<FGaussianSplatShadeIndirectArgsCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("GaussianSplat.ShadeIndirectArgs"),
+					ComputeShader,
+					Parameters,
+					FIntVector(1, 1, 1));
+			}
+
+			if (Context.bGPUDriven && (!bTiledRendering || TileState->bFirstProxy))
+			{
+				const uint32 SplatCount = 0u;
+				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SplatCountBuffer, PF_R32_UINT), SplatCount);
+			}
+
+			FShadeGaussianSplatCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FShadeGaussianSplatCS::FShaderDebug>(bShadeDebug);
+			PermutationVector.Set<FShadeGaussianSplatCS::FSHDegree>(FMath::Clamp(RenderProxy.SHDegree, 0, 3));
+			TShaderMapRef<FShadeGaussianSplatCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
+			FShadeGaussianSplatCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadeGaussianSplatCS::FParameters>();
+
+			auto CreateDummyUAV = [&GraphBuilder](const TCHAR* Name)
+			{
+				return GraphBuilder.CreateUAV(GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), Name), PF_R32_UINT);
+			};
+			{
+				// Scene
+				PassParameters->View = ViewUniformBuffer;
+
+				// Debug pipeline configurations
+				PassParameters->DebugGpuDrivenPipeline = Context.bGPUDriven ? 1u : 0u;
+				PassParameters->DebugFrustumCull = bShadeFrustumCull ? 1u : 0u;
+				PassParameters->DebugWriteSortKeys = bHWRaster ? 1u : 0u;
+
+				// Transform
+				PassParameters->LocalToWorld = RenderProxy.LocalToWorld;
+				PassParameters->WorldToLocal = RenderProxy.WorldToLocal;
+
+				// Splats: scan the source range independently of output capacity.
+				PassParameters->NumSplats = Context.SourceSplatCount;
+				PassParameters->EnableTile = bTiledRendering ? 1u : 0u;
+				PassParameters->TilePixelRect = FVector4f(Context.Tile.Rect.Min.X, Context.Tile.Rect.Min.Y,
+					Context.Tile.Rect.Max.X, Context.Tile.Rect.Max.Y);
+				PassParameters->TileSortKeys = FUintVector2(Context.Tile.MinSortKey, Context.Tile.MaxSortKey);
+				PassParameters->SplatIndexOffset = Context.SplatIndexOffset;
+				PassParameters->GaussianSplatBuffer = GraphBuilder.CreateSRV(GaussianSplatBuffer);
+
+				// Cluster dispatch
+				PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
+				PassParameters->ClusterIndexBuffer = GraphBuilder.CreateSRV(ClusterIndexBuffer, PF_R32_UINT);
+				PassParameters->ClusterCountBuffer = GraphBuilder.CreateSRV(ClusterCountBuffer, PF_R32_UINT);
+				PassParameters->IndirectArgs = ShadeIndirectArgs;
+
+				// Compression
+				PassParameters->BufferFormat = RenderProxy.BufferFormat;
+				PassParameters->BufferStride = RenderProxy.GpuDataStride;
+				PassParameters->ScaleScale = RenderProxy.ScaleScale;
+				PassParameters->ScaleBias = RenderProxy.ScaleBias;
+				PassParameters->ColorScale = RenderProxy.ColorScale;
+				PassParameters->ColorBias = RenderProxy.ColorBias;
+				PassParameters->SHScale = RenderProxy.SHScale;
+				PassParameters->SHBias = RenderProxy.SHBias;
+
+				// Spherical harmonics
+				PassParameters->SHCoordinateSpace = static_cast<uint32>(RenderProxy.SHCoordinateSpace);
+
+				// Per-component overrides
+				PassParameters->PointScaleFactor = RenderProxy.PointScaleFactor;
+				PassParameters->OpacityScale     = RenderProxy.OpacityScale;
+
+				PassParameters->OpacityThreshold = GetShadingOpacityThreshold();
+				PassParameters->CovarianceScale = bHWRaster ? 1.0f / float(DownsampleFactor * DownsampleFactor) : 1.0f;
+
+				// Output
+				PassParameters->RWShadedGaussianSplatBuffer = GraphBuilder.CreateUAV(ShadedGaussianSplatBuffer);
+				PassParameters->RWSplatCount = SplatCountBuffer
+					? GraphBuilder.CreateUAV(SplatCountBuffer, PF_R32_UINT)
+					: CreateDummyUAV(TEXT("GaussianSplat.SplatCount.Dummy"));
+
+				PassParameters->RWSortKeys   = bHWRaster ? GraphBuilder.CreateUAV(SortKeyBuffer, PF_R32_UINT)    : CreateDummyUAV(TEXT("GaussianSplat.SortKeyBuffer.Dummy"));
+				PassParameters->RWSortValues = bHWRaster ? GraphBuilder.CreateUAV(SplatIndexBuffer, PF_R32_UINT) : CreateDummyUAV(TEXT("GaussianSplat.SplatIndexBuffer.Dummy"));
+				PassParameters->SortKeyFrontToBack = bExpectedDepth ? 1u : 0u;
+				PassParameters->SortKeyBits        = GetSortKeyBits(View.GetShaderPlatform());
+			}
+
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GaussianSplat.Shade(Clusters)"), ERDGPassFlags::Compute, ComputeShader, PassParameters, ShadeIndirectArgs, 0);
 		}
 
-		FShadeGaussianSplatCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FShadeGaussianSplatCS::FShaderDebug>(bShadeDebug);
-		PermutationVector.Set<FShadeGaussianSplatCS::FSHDegree>(FMath::Clamp(RenderProxy.SHDegree, 0, 3));
-		TShaderMapRef<FShadeGaussianSplatCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
-		FShadeGaussianSplatCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadeGaussianSplatCS::FParameters>();
-
-		auto CreateDummyUAV = [&GraphBuilder](const TCHAR* Name)
+		// Rasterization
+		if (bHWRaster && (!bTiledRendering || TileState->bLastProxy))
 		{
-			return GraphBuilder.CreateUAV(GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), Name), PF_R32_UINT);
-		};
+			const GaussianSplat::FStatsSubmission StatsSubmission = bTiledRendering
+				? TileState->StatsSubmission
+				: GaussianSplat::FStatsSubmission{ 1u, Context.SourceClusterCount, Context.SourceSplatCount };
+			const ERenderTargetLoadAction ColorLoadAction = bUsesScratch ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
+			RasterizeHardware(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, SceneDepthTexture, SceneVelocityTexture,
+				Context, RenderBuffers, RasterTarget, RenderStats, StatsSubmission, ColorLoadAction);
+
+			const bool bStochasticDepth = RenderBuffers.StochasticDepth != nullptr;
+			if (!bTiledRendering && bStochasticDepth)
+			{
+				ResolveStochasticDepth(GraphBuilder, View, RenderBuffers.StochasticDepth, SceneDepthTexture, SceneVelocityTexture, RasterTarget.ViewRect);
+			}
+		}
+		else if (!bHWRaster)
 		{
-			// Scene
-			PassParameters->View = ViewUniformBuffer;
-
-			// Debug pipeline configurations
-			PassParameters->DebugGpuDrivenPipeline = bGpuDrivenPipeline ? 1u : 0u;
-			PassParameters->DebugFrustumCull = bShadeFrustumCull ? 1u : 0u;
-			PassParameters->DebugWriteSortKeys = bHWRaster ? 1u : 0u;
-
-			// Transform
-			PassParameters->LocalToWorld = RenderProxy.LocalToWorld;
-			PassParameters->WorldToLocal = RenderProxy.WorldToLocal;
-
-			// Splats
-			PassParameters->NumSplats = NumSplats;
-			PassParameters->SplatIndexOffset = SplatIndexOffset;
-			PassParameters->GaussianSplatBuffer = GraphBuilder.CreateSRV(GaussianSplatBuffer);
-
-			// Cluster dispatch
-			PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
-			PassParameters->ClusterIndexBuffer = GraphBuilder.CreateSRV(ClusterIndexBuffer, PF_R32_UINT);
-			PassParameters->ClusterCountBuffer = GraphBuilder.CreateSRV(ClusterCountBuffer, PF_R32_UINT);
-			PassParameters->IndirectArgs = ShadeIndirectArgs;
-
-			// Compression
-			PassParameters->BufferFormat = RenderProxy.BufferFormat;
-			PassParameters->BufferStride = RenderProxy.GpuDataStride;
-			PassParameters->ScaleScale = RenderProxy.ScaleScale;
-			PassParameters->ScaleBias = RenderProxy.ScaleBias;
-			PassParameters->ColorScale = RenderProxy.ColorScale;
-			PassParameters->ColorBias = RenderProxy.ColorBias;
-			PassParameters->SHScale = RenderProxy.SHScale;
-			PassParameters->SHBias = RenderProxy.SHBias;
-
-			// Spherical harmonics
-			PassParameters->SHCoordinateSpace = static_cast<uint32>(RenderProxy.SHCoordinateSpace);
-
-			// Per-component overrides
-			PassParameters->PointScaleFactor = RenderProxy.PointScaleFactor;
-			PassParameters->OpacityScale     = RenderProxy.OpacityScale;
-
-			PassParameters->OpacityThreshold = GetShadingOpacityThreshold();
-			PassParameters->CovarianceScale = bHWRaster ? 1.0f / float(DownsampleFactor * DownsampleFactor) : 1.0f;
-
-			// Output
-			PassParameters->RWShadedGaussianSplatBuffer = GraphBuilder.CreateUAV(ShadedGaussianSplatBuffer);
-			PassParameters->RWSplatCount = SplatCountBuffer
-				? GraphBuilder.CreateUAV(SplatCountBuffer, PF_R32_UINT)
-				: CreateDummyUAV(TEXT("GaussianSplat.SplatCount.Dummy"));
-
-			PassParameters->RWSortKeys   = bHWRaster ? GraphBuilder.CreateUAV(SortKeyBuffer, PF_R32_UINT)    : CreateDummyUAV(TEXT("GaussianSplat.SortKeyBuffer.Dummy"));
-			PassParameters->RWSortValues = bHWRaster ? GraphBuilder.CreateUAV(SplatIndexBuffer, PF_R32_UINT) : CreateDummyUAV(TEXT("GaussianSplat.SplatIndexBuffer.Dummy"));
-			PassParameters->SortKeyFrontToBack = bExpectedDepth ? 1u : 0u;
-			PassParameters->SortKeyBits        = GetSortKeyBits(View.GetShaderPlatform());
+			// TODO: Missing indirect dispatch and depth + velocity support
+			RasterizeTiledCompute(GraphBuilder, View, ViewUniformBuffer, Context.SplatCapacity, RenderBuffers.ShadedSplats, RasterTarget);
 		}
 
-		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GaussianSplat.Shade(Clusters)"), ERDGPassFlags::Compute, ComputeShader, PassParameters, ShadeIndirectArgs, 0);
-	}
-
-	// Rasterization
-	if (bHWRaster)
-	{
-		const ERenderTargetLoadAction ColorLoadAction = bUsesScratch ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
-		const uint32 NumClusters = RenderProxy.NumClusters;
-		RasterizeHardware(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, SceneDepthTexture, SceneVelocityTexture, NumSplats, ShadedGaussianSplatBuffer, RasterTarget, SplatCountBuffer,
-			SortKeyBuffer, SplatIndexBuffer, NumClusters, ClusterCountBuffer, RenderStats, ColorLoadAction);
-	}
-	else
-	{
-		// TODO: Missing indirect dispatch and depth + velocity support
-		RasterizeTiledCompute(GraphBuilder, View, ViewUniformBuffer, NumSplats, ShadedGaussianSplatBuffer, RasterTarget);
 	}
 
 	// Post-processing
 	if (bUsesScratch)
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Composite");
-		FInverseToneCurvePostBlendPS::FParameters* Params = GraphBuilder.AllocParameters<FInverseToneCurvePostBlendPS::FParameters>();
-		Params->RenderTargets[0]           = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ELoad);
-		Params->View                       = View.ViewUniformBuffer;
-		Params->SplatColor                 = GetScreenPassTextureInput(
-			FScreenPassTexture(ProxyScratchRT.Texture, ProxyScratchRT.ViewRect),
-			bDownsampled ? TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI() : TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
-		Params->SvPositionToInputTextureUV =
-			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
-			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(ProxyScratchRT.Texture, ProxyScratchRT.ViewRect), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
-		if (bProxyUsesInverseTC)
-		{
-			Params->InverseToneCurveLUT        = ProxyLUTRHI;
-			Params->InverseToneCurveLUTSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			Params->Strength                   = RenderProxy.InverseToneCurveStrength;
-			Params->InverseToneCurveLUTEdge    = static_cast<float>(ProxyLUTRHI->GetSizeX());
-		}
-
-		FInverseToneCurvePostBlendPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FInverseToneCurvePostBlendPS::FApplyInverseToneCurve>(bProxyUsesInverseTC);
-		TShaderMapRef<FInverseToneCurvePostBlendPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
-		FPixelShaderUtils::AddFullscreenPass(
-			GraphBuilder,
-			GetGlobalShaderMap(View.GetShaderPlatform()),
-			RDG_EVENT_NAME("GaussianSplat.InverseToneCurvePostBlend.%s",
-				bProxyUsesInverseTC ? (RenderProxy.bInvertExpandGamutLUT ? TEXT(".FilmicTC_Full") : TEXT(".FilmicTC")) : TEXT("")),
-			PixelShader,
-			Params,
-			Output.ViewRect,
-			// PS outputs (Color, Transmittance): color uses premult alpha-over via
-			// SrcAlpha (= transmittance); alpha multiplies transmittances to match UE
-			// SceneColor convention.
-			TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
+		AddSplatScratchCompositePass(GraphBuilder, View, Output, ProxyScratchRT, bDownsampled, bProxyUsesInverseTC ? ProxyLUTRHI : nullptr, &RenderProxy);
 	}
 }
 
@@ -2244,9 +2490,138 @@ void GaussianSplat::Render(
 		}
 	}
 
-	for (const FGaussianSplatRenderItem& Item : RenderItems)
+	const bool bRequestTiles = CVarGaussianSplatTileRendering.GetValueOnRenderThread() != 0;
+	const bool bHardwareRaster = GaussianSplat::IsHardwareRasterization(View.GetShaderPlatform());
+	const bool bDebug = IsDebug();
+	const bool bGPUDriven = bHardwareRaster && (!bDebug || GaussianSplat::IsGPUDrivenPipeline());
+	const EGaussianSplatDepthMode DepthMode = GetDepthMode(View.GetShaderPlatform());
+	// Splat covariance projection assumes a perspective view, so orthographic footprints can exceed the tile cull bounds.
+	bool bTiledRendering = bRequestTiles && bGPUDriven && (DepthMode != EGaussianSplatDepthMode::Expected) && View.IsPerspectiveProjection();
+
+	TArray<const FGaussianSplatRenderItem*> TileRenderItems;
+	uint32 LargestClusterCount = 0;
+	uint32 LargestSplatCount = 0;
+	uint64 SubmittedSplatCount = 0;
+	uint64 SubmittedClusterCount = 0;
+	if (bTiledRendering)
 	{
-		RenderProxyInternal(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, *Item.Proxy, Item.InverseToneCurveLUTRHI, RenderStats, Output, DepthTexture, VelocityTexture);
+		for (const FGaussianSplatRenderItem& Item : RenderItems)
+		{
+			if (Item.Proxy->NumSplats == 0)
+			{
+				continue;
+			}
+			if (!ensureMsgf(Item.Proxy->HasClusters(), TEXT("Nonempty Gaussian Splat proxies require clusters.")))
+			{
+				continue;
+			}
+			if (Item.InverseToneCurveLUTRHI != nullptr)
+			{
+				bTiledRendering = false;
+				break;
+			}
+
+			TileRenderItems.Add(&Item);
+			LargestClusterCount = FMath::Max(LargestClusterCount, Item.Proxy->NumClusters);
+			LargestSplatCount = FMath::Max(LargestSplatCount, Item.Proxy->GetNumSplats(Item.Proxy->GetFinestLODLevel()));
+			SubmittedSplatCount += Item.Proxy->NumSplats;
+			SubmittedClusterCount += Item.Proxy->NumClusters;
+		}
+		bTiledRendering = bTiledRendering && !TileRenderItems.IsEmpty();
+	}
+
+	if (bRequestTiles && !bTiledRendering)
+	{
+		static bool bWarnedUnsupportedTiles = false;
+		if (!bWarnedUnsupportedTiles)
+		{
+			UE_LOGF(LogGaussianSplat, Warning, "Tile-based rendering is not supported with the current configuration");
+			bWarnedUnsupportedTiles = true;
+		}
+	}
+
+	if (bTiledRendering)
+	{
+		const int32 SplatBudgetMB = CVarGaussianSplatTileSplatBudgetMB.GetValueOnRenderThread();
+		const bool bBudgetFromLargestDataSet = SplatBudgetMB < 0;
+
+		constexpr int32 MaxTileSplatBudgetMB = 4096;
+		const int32 EffectiveBudgetMB = bBudgetFromLargestDataSet ? MaxTileSplatBudgetMB : FMath::Clamp(SplatBudgetMB, 1, MaxTileSplatBudgetMB);
+		const uint64 SplatBudget = uint64(EffectiveBudgetMB) * 1024 * 1024;
+
+		const uint64 SplatCountLimit = bBudgetFromLargestDataSet ? LargestSplatCount : SubmittedSplatCount;
+		// Structured shaded records bound the non-typed views; typed uint views (sort pairs, vertex-attribute records) bound the element count.
+		const uint64 TypedElementsPerSplat = IsVertexAttributeFetchEnabled(View.GetShaderPlatform()) ? GaussianSplatPackedRecordUInt32Count : 1;
+		const uint64 MaxSplatsPerBuffer = FMath::Min(
+			FMath::Min<uint64>(GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer, MAX_uint32) / sizeof(FPackedShadedGaussianSplatData),
+			FMath::Min<uint64>(GRHIGlobals.MaxViewDimensionForTypedBuffer, MAX_uint32) / TypedElementsPerSplat);
+
+		const bool bGather = IsVertexAttributeFetchEnabled(View.GetShaderPlatform()) || IsGatherShadedSplatsEnabled(View.GetShaderPlatform());
+		const uint32 SplatCapacity = GaussianSplat::CalcTileSplatCapacity(SplatBudget, SplatCountLimit, MaxSplatsPerBuffer, bGather);
+		const uint32 ClusterCapacity = LargestClusterCount;
+		GaussianSplat::FRenderContext Context = { 0, 0, SplatCapacity, ClusterCapacity, 0, true };
+
+		const GaussianSplat::FStatsSubmission FirstTileStats = {
+			uint32(TileRenderItems.Num()),
+			uint32(FMath::Min<uint64>(SubmittedClusterCount, MAX_uint32)),
+			uint32(FMath::Min<uint64>(SubmittedSplatCount, MAX_uint32)) };
+
+		// Downsampled tiles share one low-res scratch target, composited once after the last tile.
+		const bool bDownsampled = DownsampleFactor > 1;
+		FScreenPassRenderTarget TileScratchRT;
+		if (bDownsampled)
+		{
+			TileScratchRT = CreateSplatScratchTarget(GraphBuilder, Output, DownsampleFactor, true);
+			AddClearRenderTargetPass(GraphBuilder, TileScratchRT.Texture);
+		}
+		const FScreenPassRenderTarget& RasterTarget = bDownsampled ? TileScratchRT : Output;
+
+		const TArray<GaussianSplat::FRenderTile> Tiles = GaussianSplat::BuildRenderTiles(RasterTarget.ViewRect, CVarGaussianSplatTileSubdivisionLevel.GetValueOnRenderThread(), GetSortKeyMask(View.GetShaderPlatform()));
+		const GaussianSplat::FRenderBuffers RenderBuffers = CreateRenderBuffers(GraphBuilder, View, Context, true, RasterTarget.Texture->Desc.Extent);
+		RDG_EVENT_SCOPE(GraphBuilder, "SharedContext(Proxies=%d, SplatCapacity=%u, ClusterCapacity=%u, BufferBytes=%llu)",
+			TileRenderItems.Num(), Context.SplatCapacity, Context.ClusterCapacity, RenderBuffers.GetSizeInBytes());
+
+		for (int32 TileIndex = 0; TileIndex < Tiles.Num(); ++TileIndex)
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "SharedTile(%d/%d)", TileIndex + 1, Tiles.Num());
+			const FMatrix44f TileViewToClip = BuildTileViewToClip(View, RasterTarget.ViewRect, Tiles[TileIndex]);
+			const FMatrix44f TileWorldToClip = FMatrix44f(View.ViewMatrices.GetTranslatedViewMatrix()) * TileViewToClip;
+			for (int32 ProxyIndex = 0; ProxyIndex < TileRenderItems.Num(); ++ProxyIndex)
+			{
+				const FGaussianSplatRenderItem& Item = *TileRenderItems[ProxyIndex];
+				const FTileRenderState TileState = {
+					Context,
+					RenderBuffers,
+					RasterTarget,
+					Tiles[TileIndex],
+					TileIndex == 0 ? FirstTileStats : GaussianSplat::FStatsSubmission(),
+					ProxyIndex == 0,
+					ProxyIndex + 1 == TileRenderItems.Num(),
+					TileWorldToClip,
+					TileViewToClip };
+				RenderProxyInternal(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, *Item.Proxy, Item.InverseToneCurveLUTRHI,
+					RenderStats, Output, DepthTexture, VelocityTexture, &TileState);
+			}
+		}
+
+		const bool bStochasticDepth = RenderBuffers.StochasticDepth != nullptr;
+		if (bStochasticDepth && !Tiles.IsEmpty())
+		{
+			ResolveStochasticDepth(GraphBuilder, View, RenderBuffers.StochasticDepth, DepthTexture, VelocityTexture, RasterTarget.ViewRect);
+		}
+
+		if (bDownsampled)
+		{
+			AddSplatScratchCompositePass(GraphBuilder, View, Output, TileScratchRT, true, nullptr, nullptr);
+		}
+	}
+	else
+	{
+		for (const FGaussianSplatRenderItem& Item : RenderItems)
+		{
+			RenderProxyInternal(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, *Item.Proxy, Item.InverseToneCurveLUTRHI,
+				RenderStats, Output, DepthTexture, VelocityTexture);
+		}
 	}
 
 	if (DownsampledSceneDepthTexture != nullptr)

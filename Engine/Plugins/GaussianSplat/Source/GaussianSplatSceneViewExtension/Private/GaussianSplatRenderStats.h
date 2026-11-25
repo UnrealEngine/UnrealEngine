@@ -14,10 +14,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FGaussianSplatStatsParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(GPUMessage::FParameters, GPUMessageParams)
 	SHADER_PARAMETER(uint32, StatsMessageId)
 	SHADER_PARAMETER(uint32, StatsFrameNumber)
+	SHADER_PARAMETER(uint32, StatsNumProxies)
 	SHADER_PARAMETER(uint32, StatsNumClustersSubmitted)
 	SHADER_PARAMETER(uint32, StatsNumSplatsSubmitted)
-	SHADER_PARAMETER(uint32, StatsHasClusterCount)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, StatsClusterCountBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 namespace GaussianSplat
@@ -29,17 +28,17 @@ namespace GaussianSplat
 
 		void SetShaderParameters(
 			FRDGBuilder& GraphBuilder,
+			uint32 NumProxies,
 			uint32 NumClustersSubmitted,
 			uint32 NumSplatsSubmitted,
-			FRDGBufferRef ClusterCountBuffer,
 			FGaussianSplatStatsParameters& OutParameters);
 
 	private:
 		struct FTotals
 		{
 			uint32 NumProxies = 0;
+			uint32 NumOverflowTiles = 0;
 			uint32 NumClustersSubmitted = 0;
-			uint32 NumClustersVisible = 0;
 			uint32 NumSplatsSubmitted = 0;
 			uint32 NumSplatsShaded = 0;
 		};
@@ -48,6 +47,7 @@ namespace GaussianSplat
 		void Publish(const FTotals& InTotals);
 
 		uint32 FrameNumber = 0;
+		bool bReportedOverflow = false;
 		FTotals Totals;
 		uint64 LastFrameWithProxies = 0;
 

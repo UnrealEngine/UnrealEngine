@@ -8,14 +8,21 @@
 
 // Transform
 float4x4 LocalToWorld;
+float4x4 TileWorldToClip;
+float4x4 TileViewToClip;
 
 // Clusters
 uint NumSplats;
 uint SplatIndexOffset;
 uint NumClusters;
+uint SplatCapacity;
 uint EnableFrustumCulling;
 float PointScaleFactor;
 StructuredBuffer<FGaussianSplatCluster> ClusterBuffer;
+
+// Tile selection precedes cluster allocation and splat reservation.
+uint EnableTile;
+float TileScaleBound;
 
 // LOD settings
 int LOD;
@@ -24,6 +31,8 @@ float ErrorThreshold;
 // Output
 RWBuffer<uint> RWClusterOutputBuffer;
 RWBuffer<uint> RWClusterCount;
+RWBuffer<uint> RWReservedSplatCount;
+RWBuffer<uint> RWRenderOverflow;
 
 #ifndef GAUSSIAN_SPLAT_USE_WAVE_OPS
 #define GAUSSIAN_SPLAT_USE_WAVE_OPS 0
@@ -76,7 +85,17 @@ void MainCS(
 	LocalToTranslatedWorld[3] = float4(TranslatedWorldOrigin, LocalToWorld[3].w);
 
 	bool bVisible = Cluster.SplatOffset >= SplatIndexOffset && Cluster.SplatOffset - SplatIndexOffset < NumSplats;
-	if (bVisible && EnableFrustumCulling != 0u)
+	if (bVisible && EnableTile != 0u)
+	{
+		const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);
+		const float3 BoundsExtent = 0.5f * (Cluster.BoundsMax - Cluster.BoundsMin) * max(1.0f, TileScaleBound);
+		const float3 PositionPadding = 1.0e-5f * (abs(BoundsCenter) + BoundsExtent + 1.0f);
+		const FFrustumCullData Cull = BoxCullFrustum(
+			BoundsCenter, BoundsExtent + PositionPadding, LocalToTranslatedWorld,
+			TileWorldToClip, TileViewToClip, IsOrthoProjection(PrimaryView.ViewToClip), true, false);
+		bVisible = Cull.bIsVisible;
+	}
+	else if (bVisible && EnableFrustumCulling != 0u)
 	{
 		const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);
 		const float3 BoundsExtent = 0.5f * (Cluster.BoundsMax - Cluster.BoundsMin) * max(1.0f, PointScaleFactor);
@@ -125,16 +144,40 @@ void MainCS(
 	}
 	Offset = WaveReadLaneFirst(Offset);
 
+	const uint WriteIndex = Offset + WaveWriteOffset;
+	const uint SplatCount = bVisible ? Cluster.SplatCount : 0u;
+	const uint WaveSplatOffset = WavePrefixSum(SplatCount);
+	const uint WaveSplatCount = WaveActiveSum(SplatCount);
+	uint SplatOffset = 0u;
+	if (WaveIsFirstLane() && WaveSplatCount > 0u)
+	{
+		InterlockedAdd(RWReservedSplatCount[0], WaveSplatCount, SplatOffset);
+	}
+	SplatOffset = WaveReadLaneFirst(SplatOffset) + WaveSplatOffset;
+
 	if (bVisible)
 	{
-		RWClusterOutputBuffer[Offset + WaveWriteOffset] = ClusterIndex;
+		const bool bAdmitted = SplatOffset <= SplatCapacity && SplatCount <= SplatCapacity - SplatOffset;
+		RWClusterOutputBuffer[WriteIndex] = bAdmitted ? ClusterIndex : ~0u;
+		if (!bAdmitted)
+		{
+			InterlockedOr(RWRenderOverflow[0], 2u);
+		}
 	}
 #else
 	if (bVisible)
 	{
 		uint WriteIndex = 0;
 		InterlockedAdd(RWClusterCount[0], 1u, WriteIndex);
-		RWClusterOutputBuffer[WriteIndex] = ClusterIndex;
+		uint SplatOffset = 0u;
+		InterlockedAdd(RWReservedSplatCount[0], Cluster.SplatCount, SplatOffset);
+
+		const bool bAdmitted = SplatOffset <= SplatCapacity && Cluster.SplatCount <= SplatCapacity - SplatOffset;
+		RWClusterOutputBuffer[WriteIndex] = bAdmitted ? ClusterIndex : ~0u;
+		if (!bAdmitted)
+		{
+			InterlockedOr(RWRenderOverflow[0], 2u);
+		}
 	}
 #endif
 }
