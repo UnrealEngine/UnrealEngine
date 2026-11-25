@@ -15,9 +15,9 @@ namespace UE::Cook
 // setting whose data changes.
 
 #if WITH_OFFSET_TABLE
-FGuid CookIncrementalVersion(0xA0766F37, 0xDC5A4E61, 0x980FC2D1, 0x413F1E07);
+FGuid CookIncrementalVersion(0x557C7836, 0x95DF484C, 0x8C07C777, 0xE316F261);
 #else
-FGuid CookIncrementalVersion(0x84E9C338, 0x7CC54043, 0x8BEBA93E, 0xA221517C);
+FGuid CookIncrementalVersion(0xA7B7FD3A, 0x8D0D4B5D, 0xA4204EA4, 0x62016E92);
 #endif
 
 // Project configuration is in ini: change the value of ProjectCookIncrementalVersion in
