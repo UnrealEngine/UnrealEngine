@@ -12,6 +12,7 @@ public class IoStoreOnDemandUtilities : ModuleRules
 				"IoStoreOnDemand",
 				"IoStoreOnDemandCore",
 				"IoStoreHttpClient",
+				"IoStoreProxy",
 				"Json",
 				"TraceLog"
 			}
