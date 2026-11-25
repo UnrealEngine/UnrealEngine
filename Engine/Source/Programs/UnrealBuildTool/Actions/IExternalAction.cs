@@ -112,6 +112,16 @@ interface IExternalAction
 	bool CanExecuteInUBACrossArchitecture { get; }
 
 	/// <summary>
+	/// True if Unreal Build Accelerator should store this action's intermediate files (.obj, .pch etc) compressed
+	/// </summary>
+	bool UBACompressOutputs { get; }
+
+	/// <summary>
+	/// True if Unreal Build Accelerator should keep this action's outputs in memory and leave zero-byte placeholders on disk
+	/// </summary>
+	bool UBANoWriteOutputs { get; }
+
+	/// <summary>
 	/// True if this action is using the Clang compiler.  Some build systems may be able to optimize for this case.
 	/// </summary>
 	bool IsClangCompiler { get; }

@@ -122,6 +122,9 @@ namespace UnrealBuildTool
 			FileItem producedItem = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, uniqueDummyName + ".n"));
 			action.ProducedItems.Add(producedItem);
 
+			// A no-write placeholder would create the .n file
+			action.UBANoWriteOutputs = false;
+
 			if (ResponseFileContents.Any(x => x.Contains(".cpp.i", System.StringComparison.Ordinal)))
 			{
 				FileItem preprocessedItem = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, uniqueDummyName + ".i"));

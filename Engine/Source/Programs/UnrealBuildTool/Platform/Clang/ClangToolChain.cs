@@ -1660,10 +1660,8 @@ namespace UnrealBuildTool
 			compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 			compileAction.CommandPath = isTidying ? Info.ClangTidy : Info.Clang;
 			compileAction.CommandVersion = Info.CompilerBuildId != null ? $"{Info.ClangVersionString} {Info.CompilerBuildId}" : Info.ClangVersionString;
-			if (AllowUbaCompression)
-			{
-				compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
-			}
+			compileAction.UBACompressOutputs = AllowUbaCompression;
+			compileAction.UBANoWriteOutputs = !UbaWriteToDisk;
 			compileAction.CommandDescription = IsPreprocessing(compileEnvironment) ? "Preprocess" : IsAnalyzing(compileEnvironment) || isTidying ? "Analyze" : "Compile";
 			UnrealArchitectureConfig archConfig = UnrealArchitectureConfig.ForPlatform(compileEnvironment.Platform);
 			if (archConfig.Mode != UnrealArchitectureMode.SingleArchitecture)

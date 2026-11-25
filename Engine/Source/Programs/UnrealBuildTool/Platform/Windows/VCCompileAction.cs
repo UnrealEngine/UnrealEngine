@@ -203,6 +203,12 @@ namespace UnrealBuildTool
 		public bool CanExecuteInUBACrossArchitecture { get; set; } = true;
 
 		/// <inheritdoc/>
+		public bool UBACompressOutputs { get; set; } = false;
+
+		/// <inheritdoc/>
+		public bool UBANoWriteOutputs { get; set; } = false;
+
+		/// <inheritdoc/>
 		public bool UseActionHistory => true;
 
 		/// <inheritdoc/>
@@ -388,6 +394,8 @@ namespace UnrealBuildTool
 			CanExecuteRemotely = inAction.CanExecuteRemotely;
 			CanExecuteRemotelyWithSNDBS = inAction.CanExecuteRemotelyWithSNDBS;
 			CanExecuteRemotelyWithXGE = inAction.CanExecuteRemotelyWithXGE;
+			UBACompressOutputs = inAction.UBACompressOutputs;
+			UBANoWriteOutputs = inAction.UBANoWriteOutputs;
 			Architecture = inAction.Architecture;
 			IsAnalyzing = inAction.IsAnalyzing;
 			WarningsAsErrors = inAction.WarningsAsErrors;
@@ -439,6 +447,8 @@ namespace UnrealBuildTool
 			CanExecuteRemotelyWithXGE = reader.ReadBool();
 			CanExecuteInUBA = reader.ReadBool();
 			CanExecuteInUBACrossArchitecture = reader.ReadBool();
+			UBACompressOutputs = reader.ReadBool();
+			UBANoWriteOutputs = reader.ReadBool();
 			Architecture = UnrealArch.Parse(reader.ReadString()!);
 			IsAnalyzing = reader.ReadBool();
 			WarningsAsErrors = reader.ReadBool();
@@ -519,6 +529,8 @@ namespace UnrealBuildTool
 			writer.WriteBool(CanExecuteRemotelyWithXGE);
 			writer.WriteBool(CanExecuteInUBA);
 			writer.WriteBool(CanExecuteInUBACrossArchitecture);
+			writer.WriteBool(UBACompressOutputs);
+			writer.WriteBool(UBANoWriteOutputs);
 			writer.WriteString(Architecture.ToString());
 			writer.WriteBool(IsAnalyzing);
 			writer.WriteBool(WarningsAsErrors);

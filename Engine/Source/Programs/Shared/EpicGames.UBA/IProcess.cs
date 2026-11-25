@@ -84,6 +84,16 @@ namespace EpicGames.UBA
 		/// RootsHandle for process used to convert paths
 		/// </summary>
 		public ulong RootsHandle { get; set; }
+
+		/// <summary>
+		/// If intermediate files (.obj, .pch etc) are stored compressed. Needs a session that reads compressed files. <see cref="IScheduler"/> only
+		/// </summary>
+		public bool StoreFilesCompressed { get; set; }
+
+		/// <summary>
+		/// If outputs are kept in memory instead of written to disk. <see cref="IScheduler"/> only
+		/// </summary>
+		public bool SkipWriteToDisk { get; set; }
 	}
 
 	/// <summary>

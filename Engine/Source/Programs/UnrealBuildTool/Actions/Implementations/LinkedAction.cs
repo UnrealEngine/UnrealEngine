@@ -49,6 +49,11 @@ internal class LinkedAction : IExternalAction
 	/// </summary>
 	public SortedSet<string> GroupNames = [];
 
+	/// <summary>
+	/// True if this action is up to date and only runs to restore no-write placeholders that an outdated action reads
+	/// </summary>
+	public bool RestoresPlaceholders;
+
 	#region Wrapper implementation of IAction
 
 	public ActionType ActionType => Inner.ActionType;
@@ -70,6 +75,8 @@ internal class LinkedAction : IExternalAction
 	public bool CanExecuteRemotelyWithXGE => Inner.CanExecuteRemotelyWithXGE;
 	public bool CanExecuteInUBA => Inner.CanExecuteInUBA;
 	public bool CanExecuteInUBACrossArchitecture => Inner.CanExecuteInUBACrossArchitecture;
+	public bool UBACompressOutputs => Inner.UBACompressOutputs;
+	public bool UBANoWriteOutputs => Inner.UBANoWriteOutputs;
 	public bool IsClangCompiler => Inner.IsClangCompiler;
 	public bool DeleteProducedItemsOnError => Inner.DeleteProducedItemsOnError;
 	public bool ForceWarningsAsError => Inner.ForceWarningsAsError;

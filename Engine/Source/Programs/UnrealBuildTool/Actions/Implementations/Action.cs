@@ -104,6 +104,12 @@ internal class Action : IExternalAction
 	/// </summary>
 	public bool CanExecuteInUBACrossArchitecture { get; set; } = true;
 
+	/// <inheritdoc/>
+	public bool UBACompressOutputs { get; set; } = false;
+
+	/// <inheritdoc/>
+	public bool UBANoWriteOutputs { get; set; } = false;
+
 	/// <summary>
 	/// True if this action is using the Clang compiler.  Some build systems may be able to optimize for this case.
 	/// </summary>
@@ -190,6 +196,8 @@ internal class Action : IExternalAction
 		CanExecuteRemotelyWithXGE = inOther.CanExecuteRemotelyWithXGE;
 		CanExecuteInUBA = inOther.CanExecuteInUBA;
 		CanExecuteInUBACrossArchitecture = inOther.CanExecuteInUBACrossArchitecture;
+		UBACompressOutputs = inOther.UBACompressOutputs;
+		UBANoWriteOutputs = inOther.UBANoWriteOutputs;
 		IsClangCompiler = inOther.IsClangCompiler;
 		DeleteProducedItemsOnError = inOther.DeleteProducedItemsOnError;
 		ForceWarningsAsError = inOther.ForceWarningsAsError;
@@ -235,6 +243,8 @@ internal class Action : IExternalAction
 		IsHighPriority = reader.ReadBool();
 		Weight = reader.ReadDouble();
 		CacheBucket = new(reader.ReadUnsignedInt(), reader.ReadString());
+		UBACompressOutputs = reader.ReadBool();
+		UBANoWriteOutputs = reader.ReadBool();
 	}
 
 	internal static IEnumerable<ActionOutputLine> GenericProcessOutput(IEnumerable<ActionOutputLine> output, ActionType actionType)
@@ -292,6 +302,8 @@ internal class Action : IExternalAction
 		writer.WriteDouble(Weight);
 		writer.WriteUnsignedInt(CacheBucket.Id);
 		writer.WriteString(CacheBucket.Key);
+		writer.WriteBool(UBACompressOutputs);
+		writer.WriteBool(UBANoWriteOutputs);
 	}
 
 	/// <summary>
@@ -365,6 +377,16 @@ internal class Action : IExternalAction
 		if (jsonObject.TryGetBoolField("bCanExecuteInUBACrossArchitecture", out bool canExecuteInUBACrossArchitecture))
 		{
 			action.CanExecuteInUBACrossArchitecture = canExecuteInUBACrossArchitecture;
+		}
+
+		if (jsonObject.TryGetBoolField("bUBACompressOutputs", out bool ubaCompressOutputs))
+		{
+			action.UBACompressOutputs = ubaCompressOutputs;
+		}
+
+		if (jsonObject.TryGetBoolField("bUBANoWriteOutputs", out bool ubaNoWriteOutputs))
+		{
+			action.UBANoWriteOutputs = ubaNoWriteOutputs;
 		}
 
 		if (jsonObject.TryGetBoolField("bIsClangCompiler", out bool isClangCompiler))

@@ -42,6 +42,7 @@ namespace UnrealBuildTool
 		readonly Dictionary<UnrealBuildAcceleratorCacheConfig, ICacheClient> _cacheClients = [];
 		readonly List<IUBAAgentCoordinator> _agentCoordinators = [];
 		DirectoryReference? _rootDirRef;
+		HashSet<LinkedAction> _noWriteActionsReadWithoutDetours = [];
 
 		DateTime _ubaStartTimeUtc = DateTime.UtcNow;
 		TimeSpan _ubaDurationWaitingForRemote = TimeSpan.Zero;
@@ -116,6 +117,16 @@ namespace UnrealBuildTool
 		}
 
 		internal const string ExecutorName = "UBA";
+
+		/// <summary>
+		/// Action history version marker for compressed outputs
+		/// </summary>
+		internal const string CompressedVersionMarker = "Compressed";
+
+		/// <summary>
+		/// Action history version marker for no-write outputs
+		/// </summary>
+		internal const string NoWriteVersionMarker = "NoWrite";
 
 		public override string Name => !UBAConfig.DisableRemote && _agentCoordinators.Count > 0 ? "Unreal Build Accelerator" : "Unreal Build Accelerator local";
 
@@ -362,6 +373,11 @@ namespace UnrealBuildTool
 				_config.AddValue("Session", "WritePlaceholders", "true");
 			}
 
+			if (UBAConfig.StoreObjFilesCompressed)
+			{
+				_config.AddValue("Session", "ReadIntermediateFilesCompressed", "true");
+			}
+
 			if (!String.IsNullOrEmpty(UBAConfig.SharedMemoryTempFile))
 			{
 				_config.AddValue("Storage", "SharedMemoryTempFile", UBAConfig.SharedMemoryTempFile);
@@ -402,7 +418,7 @@ namespace UnrealBuildTool
 			EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.GlobalLogger!;
 			_server = IServer.CreateServer(UBAConfig.MaxLocalWorkerThreads, UBAConfig.SendSize, ubaLogger, UBAConfig.UseQuic);
 			_storageServer = IStorageServer.CreateStorageServer(_server, ubaLogger, new StorageServerCreateInfo(_rootDirRef.FullName, ((ulong)UBAConfig.StoreCapacityGb) * 1024 * 1024 * 1024, !UBAConfig.StoreRaw, UBAConfig.Zone));
-			using ISessionServerCreateInfo serverCreateInfo = ISessionServerCreateInfo.CreateSessionServerCreateInfo(_storageServer, _server, ubaLogger, new SessionServerCreateInfo(_rootDirRef.FullName, ubaTraceFile.Replace('\\', '/'), UBAConfig.DisableCustomAlloc, false, UBAConfig.ResetCas, UBAConfig.WriteToDisk, UBAConfig.DetailedTrace, !UBAConfig.DisableWaitOnMem, UBAConfig.AllowKillOnMem, UBAConfig.StoreObjFilesCompressed));
+			using ISessionServerCreateInfo serverCreateInfo = ISessionServerCreateInfo.CreateSessionServerCreateInfo(_storageServer, _server, ubaLogger, new SessionServerCreateInfo(_rootDirRef.FullName, ubaTraceFile.Replace('\\', '/'), UBAConfig.DisableCustomAlloc, false, UBAConfig.ResetCas, writeToDisk: true, UBAConfig.DetailedTrace, !UBAConfig.DisableWaitOnMem, UBAConfig.AllowKillOnMem, storeObjFilesCompressed: false));
 			_session = ISessionServer.CreateSessionServer(serverCreateInfo);
 			_trace = _session.GetTrace();
 
@@ -968,8 +984,6 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override bool VerifyOutputs => UBAConfig.WriteToDisk;
-
 		(byte[]?, uint) BuildKnownInputs(LinkedAction action)
 		{
 			if (!UBAConfig.UseKnownInputs)
@@ -1084,6 +1098,8 @@ namespace UnrealBuildTool
 		{
 			public required LinkedAction Action;
 			public int RetryCount = 0;
+			public Dictionary<FileItem, DateTime>? RestoreTimesUtc;
+			public DateTime StartTimeUtc = DateTime.UtcNow;
 		}
 
 		/// <summary>
@@ -1093,6 +1109,8 @@ namespace UnrealBuildTool
 		private async Task<bool> ExecuteActionsInternalAsync(ILogger logger, IEnumerable<LinkedAction> inputActions, IServer server, IStorageServer storage, ISessionServer session, IEnumerable<ICacheClient> cache)
 		{
 			_ubaStartTimeUtc = DateTime.UtcNow;
+
+			PrepareNoWriteOutputs(inputActions, session);
 
 			using ActionLogger actionLogger = new(inputActions.Count(), "Compiling C++ source code...", (line, isError) => WriteToolOutput(line, isError), () => FlushToolOutput(), logger)
 			{
@@ -1124,6 +1142,7 @@ namespace UnrealBuildTool
 			string cancelReason = "user cancellation";
 
 			ConcurrentBag<Task> resultStoreTasks = [];
+			ConcurrentBag<Task> placeholderTasks = [];
 
 			scheduler.SetProcessFinishedCallback((info) =>
 			{
@@ -1224,7 +1243,8 @@ namespace UnrealBuildTool
 							{
 								// If files are compressed (pch, obj etc), then native will not work so must retry detoured
 								// If vfs paths are used, then native will not work
-								bool mustRunDetoured = !UBAConfig.CanRetryNatively || UBAConfig.StoreObjFilesCompressed || action.RootPaths.UseVfs;
+								// Outputs of no-write actions only exist in memory
+								bool mustRunDetoured = !UBAConfig.CanRetryNatively || UBAConfig.StoreObjFilesCompressed || action.RootPaths.UseVfs || action.PrerequisiteActions.Any(x => x.UBANoWriteOutputs);
 
 								++userData.RetryCount;
 
@@ -1306,6 +1326,10 @@ namespace UnrealBuildTool
 						if (executionType != ProcessExecutionType.Cache)
 						{
 							WriteToCache(logger, action, exitCode, info.ProcessHandle);
+						}
+						if (action.UBANoWriteOutputs)
+						{
+							placeholderTasks.Add(StartWritePlaceholders(logger, userData));
 						}
 						++succeededActions;
 					}
@@ -1402,7 +1426,7 @@ namespace UnrealBuildTool
 				ActionMetrics? previousMetrics = previousActionMetrics.TryGetValue(action, out ActionMetrics loadedMetrics) ? loadedMetrics : null;
 				ulong predictedMemoryUsage = GetPredictedMemoryUsage(action, previousMetrics);
 
-				ProcessUserData userData = new() { Action = action };
+				ProcessUserData userData = new() { Action = action, RestoreTimesUtc = GetRestoreTimes(action) };
 				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, crossCapabilities, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
 
 				++totalActions;
@@ -1476,6 +1500,8 @@ namespace UnrealBuildTool
 				{
 					logger.LogInformation("Cancelled execution after {Actions}/{TotalActions} actions ({Reason})", succeededActions + failedActions + cacheHitActions, totalActions, cancelReason);
 				}
+
+				await WaitForPlaceholdersAsync(logger, placeholderTasks);
 
 				Task whenAllTask = Task.WhenAll(resultStoreTasks);
 				try
@@ -1562,6 +1588,8 @@ namespace UnrealBuildTool
 				UserData = action,
 				Description = description,
 				Configuration = action.IsClangCompiler ? EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileClang : EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileMsvc,
+				StoreFilesCompressed = action.UBACompressOutputs,
+				SkipWriteToDisk = action.UBANoWriteOutputs && !_noWriteActionsReadWithoutDetours.Contains(action),
 				LogFile = UBAConfig.LogEnabled ? (action.Inner.ProducedItems.First().Location.GetFileName() + ".log") : null,
 			};
 
@@ -1921,6 +1949,109 @@ namespace UnrealBuildTool
 			DecrementCacheableAction();
 
 			return success;
+		}
+
+		/// <summary>
+		/// Make UBA write the dependency list files of no-write actions, and all outputs of no-write actions that an action without detours reads
+		/// </summary>
+		/// <param name="inputActions">The actions about to be executed</param>
+		/// <param name="session">The session running them</param>
+		void PrepareNoWriteOutputs(IEnumerable<LinkedAction> inputActions, ISessionServer session)
+		{
+			_noWriteActionsReadWithoutDetours = [.. inputActions.Where(x => ForceLocalNoDetour(x) || !x.CanExecuteInUBA).SelectMany(x => x.PrerequisiteActions).Where(x => x.UBANoWriteOutputs)];
+
+			HashSet<string> dependencyListFiles = new(inputActions.Where(x => x.UBANoWriteOutputs).Select(x => x.DependencyListFile?.FullName).OfType<string>(), FileReference.Comparer);
+			if (dependencyListFiles.Count > 0)
+			{
+				session.SetShouldWriteToDisk(dependencyListFiles.Contains);
+			}
+		}
+
+		/// <summary>
+		/// Get the output last write times of an action that restores placeholders
+		/// </summary>
+		/// <param name="action">The action about to be enqueued</param>
+		/// <returns>Last write time per existing output, or null if the action does not restore placeholders</returns>
+		static Dictionary<FileItem, DateTime>? GetRestoreTimes(LinkedAction action)
+		{
+			return action.RestoresPlaceholders ? action.ProducedItems.Where(x => x.Exists).ToDictionary(x => x, x => x.LastWriteTimeUtc) : null;
+		}
+
+		/// <summary>
+		/// Start writing the placeholders of an action that succeeded
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="userData">The finished action</param>
+		/// <returns>Task writing the placeholders</returns>
+		static Task StartWritePlaceholders(ILogger logger, ProcessUserData userData)
+		{
+			DateTime finishedTimeUtc = DateTime.UtcNow;
+			return Task.Run(() => WritePlaceholders(logger, userData.Action, userData.StartTimeUtc, finishedTimeUtc, userData.RestoreTimesUtc), CancellationToken.None);
+		}
+
+		/// <summary>
+		/// Wait for all placeholder writes to finish
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="placeholderTasks">Tasks writing placeholders</param>
+		/// <returns>Task that completes when every write is done</returns>
+		static async Task WaitForPlaceholdersAsync(ILogger logger, IEnumerable<Task> placeholderTasks)
+		{
+			Task placeholdersTask = Task.WhenAll(placeholderTasks);
+			try
+			{
+				await placeholdersTask;
+			}
+			catch (Exception) when (placeholdersTask.IsFaulted)
+			{
+				logger.LogWarning(placeholdersTask.Exception, "Some placeholder writes did not succeed");
+			}
+		}
+
+		/// <summary>
+		/// Write zero-byte placeholders for outputs that were not written, and give restored outputs their previous time
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="action">The action that succeeded</param>
+		/// <param name="startTimeUtc">When the action was enqueued. Outputs written or created before it are replaced</param>
+		/// <param name="finishedTimeUtc">When the action finished, the placeholders' last write time</param>
+		/// <param name="restoreTimesUtc">Previous output times of a restoring action, or null</param>
+		static void WritePlaceholders(ILogger logger, LinkedAction action, DateTime startTimeUtc, DateTime finishedTimeUtc, Dictionary<FileItem, DateTime>? restoreTimesUtc)
+		{
+			foreach (FileItem producedItem in action.ProducedItems)
+			{
+				FileInfo info = producedItem.Location.ToFileInfo();
+				DateTime lastWriteTimeUtc = finishedTimeUtc;
+				bool keepContents = false;
+				if (restoreTimesUtc != null && restoreTimesUtc.TryGetValue(producedItem, out DateTime restoreTimeUtc))
+				{
+					// Dependents were built against these times
+					lastWriteTimeUtc = restoreTimeUtc;
+					keepContents = info.Exists;
+				}
+				else if (info.Exists && (info.LastWriteTimeUtc > info.CreationTimeUtc ? info.LastWriteTimeUtc : info.CreationTimeUtc) >= startTimeUtc)
+				{
+					continue;
+				}
+
+				if (DirectoryReference.Exists(new DirectoryReference(producedItem.FullName)))
+				{
+					continue;
+				}
+
+				try
+				{
+					if (!keepContents)
+					{
+						FileReference.WriteAllBytes(producedItem.Location, []);
+					}
+					FileReference.SetLastWriteTimeUtc(producedItem.Location, lastWriteTimeUtc);
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					logger.LogInformation("{Description} {StatusDescription}: Failed to write placeholder {File}: {Message}", action.CommandDescription, action.StatusDescription, producedItem.Location, ex.Message);
+				}
+			}
 		}
 	}
 }

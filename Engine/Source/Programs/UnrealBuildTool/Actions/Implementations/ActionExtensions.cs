@@ -33,6 +33,8 @@ internal static class ActionExtensions
 		writer.WriteValue("bCanExecuteRemotelyWithXGE", action.CanExecuteRemotelyWithXGE);
 		writer.WriteValue("bCanExecuteInUBA", action.CanExecuteInUBA);
 		writer.WriteValue("bCanExecuteInUBACrossArchitecture", action.CanExecuteInUBACrossArchitecture);
+		writer.WriteValue("bUBACompressOutputs", action.UBACompressOutputs);
+		writer.WriteValue("bUBANoWriteOutputs", action.UBANoWriteOutputs);
 		writer.WriteValue("bIsClangCompiler", action.IsClangCompiler);
 		writer.WriteValue("bDeleteProducedItemsOnError", action.DeleteProducedItemsOnError);
 		writer.WriteValue("bForceWarningsAsError", action.ForceWarningsAsError);

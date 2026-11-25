@@ -65,12 +65,15 @@ namespace EpicGames.UBA.Impl
 	{
 		delegate void RemoteProcessSlotAvailableCallback(nint userData, byte isCrossArchitecture);
 		delegate void RemoteProcessReturnedCallback(nint handle);
+		delegate byte ShouldWriteToDiskCallback(nint userData, nint fileName);
 
 		nint _handle = IntPtr.Zero;
 		readonly ITrace _trace;
 		readonly ISessionServerCreateInfo _info;
 		readonly RemoteProcessSlotAvailableCallback _remoteProcessSlotAvailableCallbackDelegate;
 		readonly RemoteProcessReturnedCallback _remoteProcessReturnedCallbackDelegate;
+		readonly ShouldWriteToDiskCallback _shouldWriteToDiskCallbackDelegate;
+		Func<string, bool>? _shouldWriteToDisk;
 		readonly ConcurrentDictionary<ulong, IProcess> _remoteProcesses = new();
 		readonly HashSet<CrossArchitecturePath> _registeredCrossArchitecturePaths = [];
 		readonly CrossArchitecturePathSubscription? _crossArchitecturePathSubscription;
@@ -84,6 +87,9 @@ namespace EpicGames.UBA.Impl
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_SetRemoteProcessReturned(nint server, RemoteProcessReturnedCallback func);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void SessionServer_SetShouldWriteToDisk(nint server, ShouldWriteToDiskCallback func, nint userData);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_RefreshDirectory(nint server, string directory);
@@ -151,6 +157,7 @@ namespace EpicGames.UBA.Impl
 			_info = info;
 			_remoteProcessSlotAvailableCallbackDelegate = RaiseRemoteProcessSlotAvailable;
 			_remoteProcessReturnedCallbackDelegate = RaiseRemoteProcessReturned;
+			_shouldWriteToDiskCallbackDelegate = RaiseShouldWriteToDisk;
 
 			// We need to manually transfer environment variables on non-windows platforms since they are not automatically propagated from c# to native.
 			using MemoryStream environmentMemory = new();
@@ -308,6 +315,13 @@ namespace EpicGames.UBA.Impl
 		public void RefreshDirectories(params string[] directories) => Array.ForEach(directories, (directory) => SessionServer_RefreshDirectory(_handle, directory));
 
 		public void RegisterNewFiles(params string[] files) => Array.ForEach(files, (file) => SessionServer_RegisterNewFile(_handle, file));
+
+		public void SetShouldWriteToDisk(Func<string, bool> shouldWriteToDisk)
+		{
+			_shouldWriteToDisk = shouldWriteToDisk;
+			SessionServer_SetShouldWriteToDisk(_handle, _shouldWriteToDiskCallbackDelegate, 0);
+		}
+
 		public bool RegisterVirtualFile(string name, string sourceFile, ulong sourceOffset, ulong sourceSize) => SessionServer_RegisterVirtualFile(_handle, name, sourceFile, sourceOffset, sourceSize) != 0;
 
 		public uint BeginExternalProcess(string description) => SessionServer_BeginExternalProcess(_handle, description);
@@ -329,6 +343,12 @@ namespace EpicGames.UBA.Impl
 		void RaiseRemoteProcessSlotAvailable(nint userData, byte isCrossArchitecture)
 		{
 			RemoteProcessSlotAvailable?.Invoke(this, new RemoteProcessSlotAvailableEventArgs(isCrossArchitecture != 0));
+		}
+
+		byte RaiseShouldWriteToDisk(nint userData, nint fileName)
+		{
+			string? name = Marshal.PtrToStringAuto(fileName);
+			return (byte)(name != null && _shouldWriteToDisk?.Invoke(name) == true ? 1 : 0);
 		}
 
 		void RaiseRemoteProcessReturned(nint handle)

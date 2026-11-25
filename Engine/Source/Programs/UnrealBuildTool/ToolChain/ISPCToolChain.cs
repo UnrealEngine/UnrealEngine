@@ -18,6 +18,7 @@ namespace UnrealBuildTool
 		protected FileReference? ProjectFile = null;
 		protected bool MergeModules = false;
 		protected bool AllowUbaCompression = false;
+		protected bool UbaWriteToDisk = true;
 		protected ReadOnlyTargetRules? TargetRules = null;
 		protected static string MergeModulesAdditionalOptions = "/EXTRACTEXPORTS4";
 		public static string RadObjAdditionalOptions = "/radobj2";
@@ -42,6 +43,7 @@ namespace UnrealBuildTool
 			ProjectFile = target.ProjectFile;
 			MergeModules = target.bMergeModules;
 			AllowUbaCompression = target.bAllowUbaCompression;
+			UbaWriteToDisk = target.bUbaWriteToDisk;
 			TargetRules = target;
 		}
 
@@ -854,10 +856,8 @@ namespace UnrealBuildTool
 				compileAction.CommandPath = new FileReference(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform));
 				compileAction.StatusDescription = Path.GetFileName(ispcFile.AbsolutePath);
 				compileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ToString();
-				if (AllowUbaCompression)
-				{
-					compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
-				}
+				compileAction.UBACompressOutputs = AllowUbaCompression;
+				compileAction.UBANoWriteOutputs = !UbaWriteToDisk;
 
 				compileAction.CanExecuteRemotely = true;
 				compileAction.CanExecuteInUBACrossArchitecture = false;
@@ -1041,10 +1041,8 @@ namespace UnrealBuildTool
 							postCompileAction.CommandPath = new FileReference(byteCodeCompilerPath);
 							postCompileAction.StatusDescription = Path.GetFileName(ispcFile.AbsolutePath);
 							compileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ToString();
-							if (AllowUbaCompression)
-							{
-								compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
-							}
+							postCompileAction.UBACompressOutputs = AllowUbaCompression;
+							postCompileAction.UBANoWriteOutputs = !UbaWriteToDisk;
 
 							postCompileAction.RootPaths = rootPaths;
 							postCompileAction.ArtifactMode = ArtifactMode.Enabled;

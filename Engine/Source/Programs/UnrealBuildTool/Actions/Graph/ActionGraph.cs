@@ -725,7 +725,16 @@ namespace UnrealBuildTool
 
 			// Determine the last time the action was run based on the write times of its produced files.
 			DateTimeOffset lastExecutionTimeUtc = DateTimeOffset.MaxValue;
-			string newProducingAttributes = $"{rootAction.CommandPath.FullName} {rootAction.CommandArguments} (ver {rootAction.CommandVersion})";
+			string version = rootAction.CommandVersion;
+			if (rootAction.UBACompressOutputs)
+			{
+				version = $"{version} {UBAExecutor.CompressedVersionMarker}";
+			}
+			if (rootAction.UBANoWriteOutputs)
+			{
+				version = $"{version} {UBAExecutor.NoWriteVersionMarker}";
+			}
+			string newProducingAttributes = $"{rootAction.CommandPath.FullName} {rootAction.CommandArguments} (ver {version})";
 
 			// Hashed without the tree's root, so a copy of the tree is up to date. Post-build steps keep it, as do non-VFS actions
 			// whose outputs record absolute paths (debug info, __FILE__, PCHs).
@@ -735,6 +744,7 @@ namespace UnrealBuildTool
 			newProducingAttributes = keepRoot
 				? $"{newProducingAttributes} (root {Unreal.RootDirectory.FullName})"
 				: PortableRoot.Normalize(newProducingAttributes);
+			bool producesPlaceholders = rootAction.UBANoWriteOutputs;
 			foreach (FileItem producedItem in rootAction.ProducedItems)
 			{
 				producedItem.Directory.CacheFiles();
@@ -759,7 +769,7 @@ namespace UnrealBuildTool
 				// If the produced file doesn't exist or has zero size, consider it outdated.  The zero size check is to detect cases
 				// where aborting an earlier compile produced invalid zero-sized obj files, but that may cause actions where that's
 				// legitimate output to always be considered outdated.
-				if (producedItem.Exists && (rootAction.ActionType != ActionType.Compile || producedItem.Length > 0 ||
+				if (producedItem.Exists && (rootAction.ActionType != ActionType.Compile || producedItem.Length > 0 || producesPlaceholders ||
 											(!producedItem.Location.HasExtension(".obj") && !producedItem.Location.HasExtension(".o"))))
 				{
 					// Find the newer of LastWriteTime and CreationTime, as copied files (such as from a build cache) can have a newer creation time in some cases
@@ -972,6 +982,50 @@ namespace UnrealBuildTool
 				{
 					IsActionOutdatedDueToPrerequisites(action, outdatedActions, ignoreOutdatedImportLibraries, logger);
 				}
+			}
+
+			if (actions.Any(x => x.UBANoWriteOutputs))
+			{
+				using (UbtTracer.StartActiveSpan("Restore placeholders read by outdated actions"))
+				{
+					foreach (LinkedAction action in actions)
+					{
+						if (outdatedActions.TryGetValue(action, out bool isOutdated) && isOutdated && !action.RestoresPlaceholders)
+						{
+							RestorePlaceholderPrerequisites(action, outdatedActions, logger);
+						}
+					}
+				}
+			}
+		}
+
+		/// <summary>
+		/// Marks up-to-date no-write prerequisite actions outdated, recursively, when the action reads one of their placeholders
+		/// </summary>
+		/// <param name="action">The outdated action</param>
+		/// <param name="outdatedActions">Outdated state of every action</param>
+		/// <param name="logger">Logger for output</param>
+		static void RestorePlaceholderPrerequisites(LinkedAction action, ConcurrentDictionary<LinkedAction, bool> outdatedActions, ILogger logger)
+		{
+			HashSet<FileItem>? prerequisiteItems = null;
+			foreach (LinkedAction prerequisiteAction in action.PrerequisiteActions)
+			{
+				if (!prerequisiteAction.UBANoWriteOutputs || !outdatedActions.TryGetValue(prerequisiteAction, out bool isOutdated) || isOutdated)
+				{
+					continue;
+				}
+
+				prerequisiteItems ??= [.. action.PrerequisiteItems];
+				FileItem? placeholder = prerequisiteAction.ProducedItems.FirstOrDefault(x => prerequisiteItems.Contains(x) && x.Exists && x.Length == 0);
+				if (placeholder == null)
+				{
+					continue;
+				}
+
+				logger.LogTrace("{StatusDescription}: Placeholder {Placeholder} is read by outdated action {DependentStatusDescription}.", prerequisiteAction.StatusDescription, placeholder.Location, action.StatusDescription);
+				outdatedActions[prerequisiteAction] = true;
+				prerequisiteAction.RestoresPlaceholders = true;
+				RestorePlaceholderPrerequisites(prerequisiteAction, outdatedActions, logger);
 			}
 		}
 

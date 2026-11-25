@@ -214,6 +214,12 @@ namespace EpicGames.UBA
 		public abstract void RegisterNewFiles(params string[] files);
 
 		/// <summary>
+		/// Set a callback asked for each output that is not written to disk. Set before any process runs. Called concurrently from native threads and must not throw
+		/// </summary>
+		/// <param name="shouldWriteToDisk">Receives the output path, returns true to write it anyway</param>
+		public abstract void SetShouldWriteToDisk(Func<string, bool> shouldWriteToDisk);
+
+		/// <summary>
 		/// Registers virtual files that are part of other files (mapped into sections of existing file)
 		/// </summary>
 		/// <param name="name">Name of the virtual file</param>

@@ -4612,6 +4612,8 @@ namespace UnrealBuildTool
 				exportsAction.ArtifactMode = ArtifactMode.Enabled;
 				exportsAction.RootPaths = compileEnvironment.RootPaths;
 				exportsAction.CacheBucket = ISPCToolChain.GetCacheBucket(Rules, compileEnvironment);
+				exportsAction.UBACompressOutputs = Rules.bAllowUbaCompression;
+				exportsAction.UBANoWriteOutputs = !Rules.bUbaWriteToDisk;
 
 				makefileBuilder.AddOutputFiles(exportsAction.ProducedItems);
 			}

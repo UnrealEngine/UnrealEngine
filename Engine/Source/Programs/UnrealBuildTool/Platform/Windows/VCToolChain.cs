@@ -2211,10 +2211,8 @@ namespace UnrealBuildTool
 			// When compiling with SN-DBS, modules that contain a #import must be built locally
 			baseCompileAction.CanExecuteRemotelyWithSNDBS = baseCompileAction.CanExecuteRemotely && !compileEnvironment.BuildLocallyWithSNDBS;
 
-			if (Target.bAllowUbaCompression)
-			{
-				baseCompileAction.CompilerVersion = $"{baseCompileAction.CompilerVersion} Compressed";
-			}
+			baseCompileAction.UBACompressOutputs = Target.bAllowUbaCompression;
+			baseCompileAction.UBANoWriteOutputs = !Target.bUbaWriteToDisk;
 
 			// Calculate cache bucket. We want to use as few buckets as possible per build but we also
 			// want to make sure that the buckets are not getting too big.
@@ -3205,10 +3203,7 @@ namespace UnrealBuildTool
 			compileAction.CommandPath = BuildHostPlatform.Current.Shell;
 			compileAction.CommandArguments = $"/C \"{NormalizeCommandLinePath(batchFile, rootPaths).Replace('/', '\\')}\"";
 			compileAction.CommandVersion = EnvVars.ToolChainVersion.ToString();
-			if (Target.bAllowUbaCompression)
-			{
-				compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
-			}
+			compileAction.UBACompressOutputs = Target.bAllowUbaCompression;
 			compileAction.ShouldOutputStatusDescription = false;
 			compileAction.CanExecuteRemotely = false; // Incompatible with remote distribution
 			compileAction.RootPaths = compileEnvironment.RootPaths;
@@ -3718,10 +3713,8 @@ namespace UnrealBuildTool
 				linkAction.CanExecuteRemotely = false;
 			}
 
-			if (Target.bAllowUbaCompression)
-			{
-				linkAction.CommandVersion = $"{linkAction.CommandVersion} Compressed";
-			}
+			linkAction.UBACompressOutputs = Target.bAllowUbaCompression;
+			linkAction.UBANoWriteOutputs = !Target.bUbaWriteToDisk;
 
 			linkAction.CacheBucket = GetCacheBucket(Target, linkEnvironment);
 

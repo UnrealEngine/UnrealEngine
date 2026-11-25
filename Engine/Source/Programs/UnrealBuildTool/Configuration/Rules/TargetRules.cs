@@ -2416,6 +2416,20 @@ namespace UnrealBuildTool
 		public bool bAllowUbaCompression { get; set; }
 
 		/// <summary>
+		/// Experimental: When false, UBA keeps outputs in memory and writes zero-byte placeholders. Requires UBA to build. Toggling this flag will invalidate actions.
+		/// Always true on Mac and Linux hosts, where UBA writes every output to disk.
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bWriteToDisk")]
+		[CommandLine("-UBANoWrite", Value = "false", MarkUsed = false)]
+		[RequiresUniqueBuildEnvironment]
+		public bool bUbaWriteToDisk
+		{
+			get => _ubaWriteToDiskPrivate || HostPlatform != UnrealTargetPlatform.Win64;
+			set => _ubaWriteToDiskPrivate = value;
+		}
+		private bool _ubaWriteToDiskPrivate = true;
+
+		/// <summary>
 		/// Whether static code analysis should be enabled.
 		/// </summary>
 		[CommandLine("-StaticAnalyzer")]
@@ -3655,6 +3669,7 @@ namespace UnrealBuildTool
 				UnrealBuildAcceleratorConfig ubaConfig = new();
 				XmlConfig.ApplyTo(ubaConfig);
 				bAllowUbaCompression = ubaConfig.StoreObjFilesCompressed;
+				bUbaWriteToDisk = ubaConfig.WriteToDisk;
 			}
 
 			// Read settings from config files

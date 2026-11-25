@@ -212,6 +212,8 @@ namespace EpicGames.UBA.Impl
 		const string ConfigKeyPriorityClass = "PriorityClass";
 		const string ConfigKeyTrackInputs = "TrackInputs";
 		const string ConfigKeyRootsHandle = "RootsHandle";
+		const string ConfigKeyShouldWriteToDisk = "ShouldWriteToDisk";
+		const string ConfigKeyStoreFilesCompressed = "StoreFilesCompressed";
 
 		nint _schedulerHandle = IntPtr.Zero;
 		readonly IConfig _config;
@@ -276,6 +278,8 @@ namespace EpicGames.UBA.Impl
 				ConfigTable_AddValueString(_processConfigTable, ConfigKeyPriorityClass, ((uint)info.Priority).ToString());
 				ConfigTable_AddValueString(_processConfigTable, ConfigKeyTrackInputs, info.TrackInputs ? "true" : "false");
 				ConfigTable_AddValueString(_processConfigTable, ConfigKeyRootsHandle, info.RootsHandle.ToString());
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyShouldWriteToDisk, info.SkipWriteToDisk ? "false" : "true");
+				ConfigTable_AddValueString(_processConfigTable, ConfigKeyStoreFilesCompressed, info.StoreFilesCompressed ? "true" : "false");
 				return ProcessStartInfo_Create3(ConfigHandle, _processConfigTableName);
 			}
 		}
