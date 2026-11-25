@@ -40,6 +40,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -326,12 +327,41 @@ std::pair<uint8_t *, uint64_t> UncompressZlibSectionContents(
   google_breakpad::scoped_array<uint8_t> uncompressed_buffer(
     new uint8_t[uncompressed_size]);
 
-  uLongf size = static_cast<uLongf>(uncompressed_size);
+  // Epic Games: zlib's lengths are 32 bits on Windows, where unsigned long is
+  // 32 bits, so a single uncompress() call fails on sections over 4 GiB.
+  // Inflate in chunks instead.
+  z_stream stream = {};
+  if (inflateInit(&stream) != Z_OK) {
+    return std::make_pair(nullptr, 0);
+  }
 
-  int status = uncompress(
-    uncompressed_buffer.get(), &size, compressed_buffer, compressed_size);
+  const uint64_t max_chunk = UINT_MAX;
+  uint64_t remaining_in = compressed_size;
+  uint64_t remaining_out = uncompressed_size;
+  stream.next_in = const_cast<Bytef*>(compressed_buffer);
+  stream.next_out = uncompressed_buffer.get();
 
-  return status != Z_OK
+  int status = Z_OK;
+  while (status == Z_OK) {
+    if (stream.avail_in == 0) {
+      stream.avail_in = static_cast<uInt>(
+        remaining_in < max_chunk ? remaining_in : max_chunk);
+      remaining_in -= stream.avail_in;
+    }
+    if (stream.avail_out == 0) {
+      stream.avail_out = static_cast<uInt>(
+        remaining_out < max_chunk ? remaining_out : max_chunk);
+      remaining_out -= stream.avail_out;
+    }
+    status = inflate(&stream, Z_NO_FLUSH);
+  }
+
+  // total_out is an unsigned long too, so measure the output by pointer.
+  const uint64_t produced =
+    static_cast<uint64_t>(stream.next_out - uncompressed_buffer.get());
+  inflateEnd(&stream);
+
+  return status != Z_STREAM_END || produced != uncompressed_size
       ? std::make_pair(nullptr, 0)
       : std::make_pair(uncompressed_buffer.release(), uncompressed_size);
 }
@@ -484,7 +514,12 @@ bool LoadDwarf(const string& dwarf_filename,
   DumperLineToModule line_to_module(&byte_reader);
   google_breakpad::SectionMap::const_iterator debug_info_entry =
       file_context.section_map().find(".debug_info");
-  assert(debug_info_entry != file_context.section_map().end());
+  // Epic Games: the section is missing from the map if it failed to
+  // decompress. Check it here rather than assert, because release builds
+  // compile asserts out.
+  if (debug_info_entry == file_context.section_map().end()) {
+    return false;
+  }
   const std::pair<const uint8_t*, uint64_t>& debug_info_section =
       debug_info_entry->second;
   // This should never have been called if the file doesn't have a

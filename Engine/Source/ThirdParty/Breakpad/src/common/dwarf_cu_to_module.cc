@@ -600,6 +600,9 @@ class DwarfCUToModule::InlineHandler : public GenericDIEHandler {
         ranges_form_(DW_FORM_sec_offset),
         ranges_data_(0),
         call_site_line_(0),
+        // Epic Games: DW_AT_call_file is optional, so start with an id that no
+        // file has. A garbage id would mark an arbitrary file as used.
+        call_site_file_id_(-1),
         inline_nest_level_(inline_nest_level),
         has_range_data_(false),
         inlines_(inlines) {}
@@ -1634,9 +1637,15 @@ void DwarfCUToModule::ForwardInlineFilesToLines() {
       continue;
     }
 
+    // Epic Games: leave the line alone if the inline has no known call-site
+    // file, rather than give it a null file.
+    if (!in.in->call_site_file) {
+      continue;
+    }
+
     // We modify the line information so that it records the call-site and not
     // the inlined function.
-    line.file = files_[in.in->call_site_file_id];
+    line.file = in.in->call_site_file;
     line.number = in.in->call_site_line;
   }
 }
