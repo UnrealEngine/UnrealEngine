@@ -201,7 +201,11 @@ void SAnimCurvePicker::RefreshListItems()
 
 		FARFilter Filter;
 		Filter.bRecursiveClasses = true;
-		Filter.ClassPaths.Append({ UAnimationAsset::StaticClass()->GetClassPathName(), USkeletalMesh::StaticClass()->GetClassPathName(), USkeleton::StaticClass()->GetClassPathName() } );
+		Filter.ClassPaths.Append({ UAnimationAsset::StaticClass()->GetClassPathName(), USkeletalMesh::StaticClass()->GetClassPathName() } );
+		if (bShowOtherSkeletonCurves)
+		{
+			Filter.ClassPaths.Add(USkeleton::StaticClass()->GetClassPathName());
+		}
 
 		TArray<FAssetData> FoundAssetData;
 		AssetRegistryModule.Get().GetAssets(Filter, FoundAssetData);
@@ -209,16 +213,13 @@ void SAnimCurvePicker::RefreshListItems()
 		// Build set of unique curve smart names
 		for (FAssetData& AssetData : FoundAssetData)
 		{
-			if(!bShowOtherSkeletonCurves && AssetData.GetClass() != USkeleton::StaticClass())
+			if(!bShowOtherSkeletonCurves && !CurrentSkeletonName.IsEmpty())
 			{
-				if(!CurrentSkeletonName.IsEmpty())
+				// Check skeleton tag
+				const FString SkeletonName = AssetData.GetTagValueRef<FString>(USkeleton::StaticClass()->GetFName());
+				if(SkeletonName != CurrentSkeletonName)
 				{
-					// Check skeleton tag
-					const FString SkeletonName = AssetData.GetTagValueRef<FString>(USkeleton::StaticClass()->GetFName());
-					if(SkeletonName != CurrentSkeletonName)
-					{
-						continue;
-					}
+					continue;
 				}
 			}
 			
