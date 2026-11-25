@@ -4074,6 +4074,13 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 		}
 	}
 
+	// Avoid unintentional repository wide status scan.
+	if (!bCheckAllFiles && RequestedDirectories.IsEmpty() && RequestedFiles.IsEmpty())
+	{
+		OutContext.bCommandSuccessful = true;
+		return OutContext.bCommandSuccessful;
+	}
+
 	// If updating a directory, explicitly add all known modified files in that directory to the list of input files.
 	// This is to ensure an FSourceControlState is returned for them.
 	const bool bCheckChangedFilesUnderDirectory = (RequestedDirectories.Num() > 0);
