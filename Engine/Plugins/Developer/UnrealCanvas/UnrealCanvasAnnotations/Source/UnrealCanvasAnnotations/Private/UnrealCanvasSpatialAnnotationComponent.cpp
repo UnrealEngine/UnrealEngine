@@ -84,7 +84,7 @@ void UUnrealCanvasSpatialAnnotationComponent::ResolveTarget()
 
 	// The owner is the context, so each world and each level instance finds its own copy of the target.
 	UObject* Resolved = HasTarget() ? Target.SyncFind(GetOwner()) : nullptr;
-	if (!IsValid(Resolved) || (!Resolved->IsA<AActor>() && !Resolved->IsA<UPrimitiveComponent>()))
+	if (!Resolved || !IsValid(Resolved) || (!Resolved->IsA<AActor>() && !Resolved->IsA<UPrimitiveComponent>()))
 	{
 		Resolved = nullptr;
 	}

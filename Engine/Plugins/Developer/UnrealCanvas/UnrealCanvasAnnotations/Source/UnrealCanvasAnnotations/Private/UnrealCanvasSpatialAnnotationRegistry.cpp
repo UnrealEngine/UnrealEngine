@@ -119,7 +119,7 @@ void UUnrealCanvasSpatialAnnotationRegistry::SetMarks(const TObjectKey<UUnrealCa
 	for (UPrimitiveComponent* Primitive : Primitives)
 	{
 		AActor* Owner = IsValid(Primitive) ? Primitive->GetOwner() : nullptr;
-		if (!Owner)
+		if (!Primitive || !Owner)
 		{
 			continue;
 		}
