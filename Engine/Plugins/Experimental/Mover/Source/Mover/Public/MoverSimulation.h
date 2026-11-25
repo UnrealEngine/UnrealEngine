@@ -594,6 +594,14 @@ private:
 	TArray<TObjectPtr<UMovementModifierLogic>> RegisteredModifierLogic;
 
 	/**
+	 * Logic that was unregistered, kept alive for the simulation's lifetime. Active instances and sync state copies (prediction
+	 * history, the component's cached state) keep raw pointers to their logic but aren't reported to GC, so logic collected after
+	 * unregistering would leave them dangling. Protected by RegistrationLock and reported to GC like the registered logic.
+	 */
+	TArray<TObjectPtr<ULayeredMoveLogic>> RetiredMoves;
+	TArray<TObjectPtr<UMovementModifierLogic>> RetiredModifierLogic;
+
+	/**
 	 * The extension set and data that the game thread staged, and that no step has applied yet. Protected by
 	 * RegistrationLock.
 	 * The data is a deep copy owned by the simulation. It never shares struct instances with the component's collection

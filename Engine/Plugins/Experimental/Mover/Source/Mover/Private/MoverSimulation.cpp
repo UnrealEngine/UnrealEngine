@@ -33,6 +33,7 @@ void UMoverSimulation::AddReferencedObjects(UObject* InThis, FReferenceCollector
 		UE::TRWScopeLock Lock(This->RegistrationLock, SLT_Write);
 
 		Collector.AddReferencedObjects(This->RegisteredMoves, This);
+		Collector.AddReferencedObjects(This->RetiredMoves, This);
 
 		for (FPendingMoveRegistration& PendingRegistration : This->PendingMoveRegistrations)
 		{
@@ -41,6 +42,7 @@ void UMoverSimulation::AddReferencedObjects(UObject* InThis, FReferenceCollector
 		}
 
 		Collector.AddReferencedObjects(This->RegisteredModifierLogic, This);
+		Collector.AddReferencedObjects(This->RetiredModifierLogic, This);
 
 		for (FPendingModifierRegistration& PendingRegistration : This->PendingModifierRegistrations)
 		{
@@ -336,6 +338,7 @@ void UMoverSimulation::UnregisterAllModifierLogic()
 			if (RegisteredLogic)
 			{
 				UnregisteredModifierLogicObjects.Add(RegisteredLogic);
+				RetiredModifierLogic.AddUnique(RegisteredLogic);
 			}
 		}
 
@@ -353,8 +356,6 @@ void UMoverSimulation::NotifyModifierRegistrationChanges(TConstArrayView<TObject
 	}
 
 	// Callbacks run outside the lock: the lock isn't reentrant, and logic may query the registry from them.
-	// TODO: An unregistered object is referenced only by the caller's local array now. On an async simulation, GC could collect
-	// it during its callback; see the TODO in FLayeredMoveInstance::AddReferencedObjects about guarding async ticks from GC.
 	FMoverSimContext SimContext;
 	SimContext.Simulation = this;
 	SimContext.Blackboard = GetRollbackBlackboardSimWrapper();
@@ -388,6 +389,9 @@ void UMoverSimulation::ApplyPendingMoveRegistrations()
 			return RegisteredMove == nullptr;
 		});
 
+	// Logic registered in this batch. Nothing can have bound to it yet, so unregistering it in the same batch needn't retire it.
+	TArray<ULayeredMoveLogic*, TInlineAllocator<4>> RegisteredThisBatch;
+
 	for (const FPendingMoveRegistration& PendingRegistration : PendingMoveRegistrations)
 	{
 		const UClass* PendingClass = PendingRegistration.MoveLogicClass.Get();
@@ -418,12 +422,20 @@ void UMoverSimulation::ApplyPendingMoveRegistrations()
 			}
 
 			RegisteredMoves.Add(PendingRegistration.MoveLogicObject);
+			RetiredMoves.Remove(PendingRegistration.MoveLogicObject);
+			RegisteredThisBatch.Add(PendingRegistration.MoveLogicObject);
 		}
 		else
 		{
-			// TODO: Logic removed here is no longer referenced by the simulation, and can be garbage collected while
-			// FLayeredMoveInstances in sync state history still point at it. A resim over that history would then use
-			// a destroyed object. Retired logic should be kept alive until no retained history can reference it.
+			// Active moves and sync state history may still point at the removed logic, so it's retired rather than released.
+			for (const TObjectPtr<ULayeredMoveLogic>& RegisteredMove : RegisteredMoves)
+			{
+				if (IsPendingClass(RegisteredMove) && RegisteredThisBatch.Remove(RegisteredMove) == 0)
+				{
+					RetiredMoves.AddUnique(RegisteredMove);
+				}
+			}
+
 			RegisteredMoves.RemoveAll(IsPendingClass);
 		}
 	}
@@ -456,14 +468,16 @@ void UMoverSimulation::ApplyPendingModifierRegistrations(TArray<TObjectPtr<UMove
 		{
 			if (ExistingIndex != INDEX_NONE)
 			{
-				// TODO: Same history hazard as layered move logic; see ApplyPendingMoveRegistrations.
 				UMovementModifierLogic* RemovedLogic = RegisteredModifierLogic[ExistingIndex];
 				RegisteredModifierLogic.RemoveAt(ExistingIndex);
 
-				// A registration and unregistration staged in the same batch cancel out, so neither callback fires.
+				// A registration and unregistration staged in the same batch cancel out, so neither callback fires, and the logic
+				// isn't retired since nothing can have bound to it. Otherwise it's retired rather than released, as in
+				// ApplyPendingMoveRegistrations.
 				if (OutRegistered.Remove(RemovedLogic) == 0)
 				{
 					OutUnregistered.Add(RemovedLogic);
+					RetiredModifierLogic.AddUnique(RemovedLogic);
 				}
 			}
 
@@ -490,6 +504,7 @@ void UMoverSimulation::ApplyPendingModifierRegistrations(TArray<TObjectPtr<UMove
 		}
 
 		RegisteredModifierLogic.Add(PendingRegistration.LogicObject);
+		RetiredModifierLogic.Remove(PendingRegistration.LogicObject);
 		OutRegistered.Add(PendingRegistration.LogicObject);
 	}
 
