@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "IUMGModule.h"
 #include "UMGStyle.h"
@@ -37,6 +39,15 @@ public:
 		// This is done so that the compiler is available in non-cooked builds when the widget blueprint is 
 		// compiled again in the running game.
 		FModuleManager::Get().LoadModule(TEXT("UMGEditor"));
+
+		if (IsEngineStartupModuleLoadingComplete())
+		{
+			FindLiveEditInPIEVariable();
+		}
+		else
+		{
+			FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FUMGModule::FindLiveEditInPIEVariable);
+		}
 #endif
 	}
 
@@ -48,10 +59,19 @@ public:
 		{
 			FUMGStyle::Shutdown();
 		}
+
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
 #endif
 
 		UnregisterUMGRuntimeBridge();
 	}
+
+#if WITH_EDITOR
+	void FindLiveEditInPIEVariable()
+	{
+		UE::UMG::Private::LiveEditInPIEVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("UMG.Editor.LiveEditInPIE"));
+	}
+#endif
 
 	TArray<int32> CustomFloatPropertyIDs;
 	TArray<int32> CustomTransformPropertyIDs;

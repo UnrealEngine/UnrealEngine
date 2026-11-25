@@ -6,6 +6,7 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Slate/UMGDragDropOp.h"
 #include "SlateGlobals.h"
+#include "Types/ReflectionMetadata.h"
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
 
@@ -110,6 +111,33 @@ void SObjectWidget::SetPadding(const TAttribute<FMargin>& InMargin)
 {
 	ChildSlot.Padding(InMargin);
 }
+
+#if WITH_EDITOR
+void SObjectWidget::SetContent(const TSharedRef<SWidget>& InContent)
+{
+	ChildSlot
+	[
+		InContent
+	];
+}
+
+void SObjectWidget::SetWidgetObject(UUserWidget* InWidgetObject)
+{
+	WidgetObject = InWidgetObject;
+	if (WidgetObject)
+	{
+		WidgetObject->UpdateCanTick();
+
+		// Tools that map this host to its user widget read the reflection metadata, which the replaced widget added.
+		if (const TSharedPtr<FReflectionMetaData> ReflectionMetaData = GetMetaData<FReflectionMetaData>())
+		{
+			ReflectionMetaData->Name = InWidgetObject->GetFName();
+			ReflectionMetaData->Class = InWidgetObject->GetClass();
+			ReflectionMetaData->SourceObject = InWidgetObject;
+		}
+	}
+}
+#endif
 
 void SObjectWidget::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {

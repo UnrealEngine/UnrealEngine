@@ -22,6 +22,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "View/MVVMViewModelKeeper.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMViewClass)
@@ -93,8 +94,15 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 	{
 		if (ExpectedSourceType.Get() != nullptr)
 		{
+#if WITH_EDITOR
+			// The view this view replaces created an instance that stays in use, also an exposed one whose widget property a rebuild cleared.
+			if (UE::MVVM::Private::ViewModelKeeper)
+			{
+				UE::MVVM::Private::ViewModelKeeper->TakeViewModel(*InView, *this, false, Result);
+			}
+#endif
 			// We fetch the instance that was exposed through the editor if it exists, otherwise we create a fresh one.
-			if ((Flags & (uint16)EFlags::IsViewModelInstanceExposed) != 0)
+			if (!Result && (Flags & (uint16)EFlags::IsViewModelInstanceExposed) != 0)
 			{
 				if (ensure(FieldPath.IsValid()))
 				{
@@ -132,7 +140,7 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 #endif
 				}
 			}
-			else
+			else if (!Result)
 			{
 				Result = NewObject<UObject>(InUserWidget, ExpectedSourceType.Get(), NAME_None, RF_Transient);
 			}

@@ -41,6 +41,14 @@ class FActionRouterBindingCollection;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogUIActionRouter, Log, All);
 
+#if WITH_EDITOR
+namespace UE::CommonUI::Private
+{
+	/** The widget holding Widget that a compile replaced while a live rebuild hands over its place, or null. */
+	const UCommonActivatableWidget* FindOuterReplacedByLiveRebuild(const UCommonActivatableWidget& Widget);
+}
+#endif
+
 //////////////////////////////////////////////////////////////////////////
 // FActionRouterBindingCollection
 //////////////////////////////////////////////////////////////////////////
@@ -138,6 +146,14 @@ public:
 	UE_API void AddScrollRecipient(const UWidget& ScrollRecipient);
 	UE_API void RemoveScrollRecipient(const UWidget& ScrollRecipient);
 	UE_API void AddInputPreprocessor(const TSharedRef<IInputProcessor>& InputPreprocessor, const FInputPreprocessorRegistrationKey& RegistrationInfo);
+
+#if WITH_EDITOR
+	/** Represents NewWidget, which a live rebuild put in place of this node's widget together with its listeners. */
+	UE_API void ReplaceWidget(UCommonActivatableWidget& NewWidget);
+
+	/** Has the root select its leaf from this node and apply the leaf's input config again, once the widget ReplaceWidget took is constructed. */
+	UE_API void RefreshLeafAfterLiveRebuild();
+#endif
 
 	FSimpleDelegate OnActivated;
 	FSimpleDelegate OnDeactivated;

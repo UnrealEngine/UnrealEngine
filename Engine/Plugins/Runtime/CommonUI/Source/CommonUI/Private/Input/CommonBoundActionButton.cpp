@@ -56,6 +56,20 @@ void UCommonBoundActionButton::NativeOnCurrentTextStyleChanged()
 
 void UCommonBoundActionButton::UpdateInputActionWidget()
 {
+#if WITH_EDITOR
+	// A compile reinstanced this button: it represents the action that its owner gave the replaced button
+	if (UUserWidget::IsLiveRebuildInProgress(this) && !BindingHandle.IsValid())
+	{
+		const UCommonBoundActionButton* ReplacedButton = Cast<UCommonBoundActionButton>(GetLiveRebuildReplacedButton());
+		if (ReplacedButton && ReplacedButton->BindingHandle.IsValid())
+		{
+			FUIActionBinding::FindBinding(ReplacedButton->BindingHandle)->OnHoldActionProgressed.RemoveAll(ReplacedButton);
+			SetRepresentedAction(ReplacedButton->BindingHandle);
+			return;
+		}
+	}
+#endif
+
 	if (InputActionWidget) //optional bound widget
 	{
 		InputActionWidget->SetInputActionBinding(BindingHandle);

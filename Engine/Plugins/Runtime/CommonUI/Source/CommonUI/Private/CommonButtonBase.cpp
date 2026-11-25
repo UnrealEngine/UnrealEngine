@@ -30,6 +30,13 @@
 #include "CommonUITypes.h"
 #include "CommonUIPrivate.h"
 #include "Input/CommonUIActionRouterBase.h"
+#if WITH_EDITOR
+#include "Components/ListViewBase.h"
+#include "Containers/Ticker.h"
+#include "Groups/CommonButtonGroupBase.h"
+#include "Slate/SObjectTableRow.h"
+#include "Slate/SObjectWidget.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonButtonBase)
 
@@ -48,6 +55,26 @@ namespace UE::CommonUI::Private
 		bDisableDimensionValueSetInDesignTime,
 		TEXT("Block SetMin/MaxDimension to set directly the dimension variable (MinHeight, MaxHeight,MinWidth, MaxWidth) during design time to prevent possible data corruptoion from Mobile value"),
 		ECVF_Default);
+
+#if WITH_EDITOR
+	/** Hosts of the buttons a live rebuild destructed, by button, until the button rebuilt in the same host takes over. */
+	static TMap<TObjectKey<UCommonButtonBase>, TWeakPtr<SObjectWidget>> LiveRebuildButtonHosts;
+
+	static TObjectKey<UCommonButtonBase> FindLiveRebuildButton(const TSharedPtr<SObjectWidget>& Host)
+	{
+		for (const TPair<TObjectKey<UCommonButtonBase>, TWeakPtr<SObjectWidget>>& ButtonHost : LiveRebuildButtonHosts)
+		{
+			if (Host && ButtonHost.Value.HasSameObject(Host.Get()))
+			{
+				return ButtonHost.Key;
+			}
+		}
+		return TObjectKey<UCommonButtonBase>();
+	}
+
+	/** Lists whose entries a compile reinstanced, regenerated on the next tick once every entry is rebuilt. */
+	static TSet<TWeakObjectPtr<UListViewBase>> ListsPendingRegeneration;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -443,8 +470,76 @@ UCommonButtonBase::UCommonButtonBase(const FObjectInitializer& ObjectInitializer
 void UCommonButtonBase::OnWidgetRebuilt()
 {
 	Super::OnWidgetRebuilt();
+#if WITH_EDITOR
+	// A live rebuild keeps the host, whose metadata may name the object a compile replaced
+	if (UUserWidget::IsLiveRebuildInProgress(this))
+	{
+		const TSharedRef<SWidget> Host = GetCachedWidget().ToSharedRef();
+		for (const TSharedRef<FCommonButtonMetaData>& MetaData : Host->GetAllMetaData<FCommonButtonMetaData>())
+		{
+			Host->RemoveMetaData(MetaData);
+		}
+
+		// The new root button takes the selection: a compile carries it from the replaced button, a structural rebuild keeps it on this one
+		const UCommonButtonBase* ReplacedButton = GetLiveRebuildReplacedButton();
+		if (ReplacedButton ? ReplacedButton->GetSelected() : GetSelected())
+		{
+			SetSelectedInternal(true, false, false);
+		}
+
+		// The reinstancer copies none of the references that groups and list rows hold to this button, nor its enabled states
+		if (ReplacedButton)
+		{
+			SetIsInteractionEnabled(ReplacedButton->bInteractionEnabled);
+			if (!ReplacedButton->bButtonEnabled)
+			{
+				DisableButton();
+			}
+
+			for (UObject* Listener : ReplacedButton->OnSelectedChangedBase.GetAllObjects())
+			{
+				if (UCommonButtonGroupBase* Group = Cast<UCommonButtonGroupBase>(Listener))
+				{
+					Group->AddWidget(this);
+				}
+			}
+
+			// The owning list generates its rows again to set this button up as its entry; each row reset first drops its listeners moved here
+			const TSharedPtr<const IObjectTableRow> Row = IObjectTableRow::ObjectRowFromUserWidget(this);
+			if (UListViewBase* List = Row ? Row->GetOwningListView() : nullptr)
+			{
+				bool bAlreadyPending = false;
+				UE::CommonUI::Private::ListsPendingRegeneration.Add(List, &bAlreadyPending);
+				if (!bAlreadyPending)
+				{
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(List, [List](float)
+					{
+						UE::CommonUI::Private::ListsPendingRegeneration.Remove(List);
+						List->RegenerateAllEntries();
+						return false;
+					}));
+				}
+			}
+		}
+
+		UE::CommonUI::Private::LiveRebuildButtonHosts.Remove(UE::CommonUI::Private::FindLiveRebuildButton(MyGCWidget.Pin()));
+	}
+#endif
 	GetCachedWidget()->AddMetadata<FCommonButtonMetaData>(MakeShared<FCommonButtonMetaData>(*this));	
 }
+
+#if WITH_EDITOR
+UCommonButtonBase* UCommonButtonBase::GetLiveRebuildReplacedButton() const
+{
+	if (!UUserWidget::IsLiveRebuildInProgress(this))
+	{
+		return nullptr;
+	}
+
+	const TObjectKey<UCommonButtonBase> DestructedButton = UE::CommonUI::Private::FindLiveRebuildButton(MyGCWidget.Pin());
+	return DestructedButton != this ? DestructedButton.ResolveObjectPtrEvenIfGarbage() : nullptr;
+}
+#endif
 
 void UCommonButtonBase::PostLoad()
 {
@@ -461,6 +556,18 @@ void UCommonButtonBase::PostLoad()
 	bStyleNoLongerNeedsConversion = true;
 #endif
 }
+
+#if WITH_EDITOR
+TSharedRef<SWidget> UCommonButtonBase::RebuildWidget()
+{
+	// A structural live rebuild, also one while the button had no host, leaves a new tree without the internal root button, which Initialize adds
+	if ((UUserWidget::IsLiveRebuildInProgress(this) || UUserWidget::IsLiveEditInPIEEnabled()) && WidgetTree)
+	{
+		Initialize();
+	}
+	return Super::RebuildWidget();
+}
+#endif
 
 void UCommonButtonBase::SynchronizeProperties()
 {
@@ -493,9 +600,35 @@ const FText UCommonButtonBase::GetPaletteCategory()
 
 bool UCommonButtonBase::Initialize()
 {
+#if WITH_EDITOR
+	// A compile's replacement, before its first Initialize builds a tree and binds, takes the native listeners such as a parent's click handler
+	if (UCommonButtonBase* ReplacedButton = WidgetTree ? nullptr : GetLiveRebuildReplacedButton())
+	{
+		OnClickedEvent = MoveTemp(ReplacedButton->OnClickedEvent);
+		OnDoubleClickedEvent = MoveTemp(ReplacedButton->OnDoubleClickedEvent);
+		OnPressedEvent = MoveTemp(ReplacedButton->OnPressedEvent);
+		OnReleasedEvent = MoveTemp(ReplacedButton->OnReleasedEvent);
+		OnHoveredEvent = MoveTemp(ReplacedButton->OnHoveredEvent);
+		OnUnhoveredEvent = MoveTemp(ReplacedButton->OnUnhoveredEvent);
+		OnFocusReceivedEvent = MoveTemp(ReplacedButton->OnFocusReceivedEvent);
+		OnFocusLostEvent = MoveTemp(ReplacedButton->OnFocusLostEvent);
+		OnLockClickedEvent = MoveTemp(ReplacedButton->OnLockClickedEvent);
+		OnLockDoubleClickedEvent = MoveTemp(ReplacedButton->OnLockDoubleClickedEvent);
+		OnEnabledEvent = MoveTemp(ReplacedButton->OnEnabledEvent);
+		OnDisabledEvent = MoveTemp(ReplacedButton->OnDisabledEvent);
+		OnIsSelectedChangedEvent = MoveTemp(ReplacedButton->OnIsSelectedChangedEvent);
+	}
+#endif
+
 	const bool bInitializedThisCall = Super::Initialize();
 
-	if (bInitializedThisCall)
+	if (bInitializedThisCall
+#if WITH_EDITOR
+		// A structural live rebuild gave the initialized button a new tree, which has no internal root button yet, also when it had no host then
+		|| ((UUserWidget::IsLiveRebuildInProgress(this) || UUserWidget::IsLiveEditInPIEEnabled())
+			&& WidgetTree && WidgetTree->RootWidget && WidgetTree->RootWidget != RootButton.Get())
+#endif
+		)
 	{
 		UCommonButtonInternalBase* RootButtonRaw = ConstructInternalButton();
 
@@ -556,6 +689,14 @@ void UCommonButtonBase::NativeConstruct()
 void UCommonButtonBase::NativeDestruct()
 {
 	Super::NativeDestruct();
+
+#if WITH_EDITOR
+	// The button that a live rebuild constructs in this host takes over from this one
+	if (UUserWidget::IsLiveRebuildInProgress(this))
+	{
+		UE::CommonUI::Private::LiveRebuildButtonHosts.Add(this, MyGCWidget);
+	}
+#endif
 
 	UnbindTriggeringInputActionToClick();
 	UnbindInputMethodChangedDelegate();

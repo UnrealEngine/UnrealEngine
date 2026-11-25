@@ -4603,9 +4603,16 @@ bool UWidgetBlueprintEditorSubsystem::CompileWidgetBlueprint(UWidgetBlueprint* W
 		return false;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	// A compile would replace the bytecode that the paused script frame still runs.
+	if (FSlateApplication::IsInitialized() && FSlateApplication::Get().InKismetDebuggingMode())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("CompileWidgetBlueprint: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CompileWidgetBlueprint: Not supported while Blueprint execution is paused at a breakpoint."));
+		return false;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor() && !UUserWidget::IsLiveEditInPIEEnabled())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CompileWidgetBlueprint: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return false;
 	}
 

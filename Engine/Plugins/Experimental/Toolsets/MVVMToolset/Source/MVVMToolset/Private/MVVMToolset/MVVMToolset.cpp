@@ -26,6 +26,7 @@
 #include "Extensions/UIComponent.h"
 #include "Extensions/WidgetBlueprintGeneratedClassExtension.h"
 #include "Factories/BlueprintFactory.h"
+#include "Framework/Application/SlateApplication.h"
 #include "INotifyFieldValueChanged.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -112,6 +113,12 @@ namespace
 		return Class->HasAnyClassFlags(CLASS_NewerVersionExists) ? nullptr : Class;
 	}
 
+	// Edits during PIE are refused unless UMG.Editor.LiveEditInPIE applies them to the running widgets on Compile.
+	bool IsRefusedDuringPIE()
+	{
+		return GEditor->IsPlayingSessionInEditor() && !UUserWidget::IsLiveEditInPIEEnabled();
+	}
+
 	// Properties added to a Blueprint ViewModel (e.g. via AddViewModelProperty) only regenerate its skeleton class, the
 	// GeneratedClass does not contain them until the Blueprint is compiled. Compile on demand so the ViewModel can be
 	// bound against without requiring a manual compile step.
@@ -124,9 +131,20 @@ namespace
 			return true;
 		}
 
-		if (GEditor->IsPlayingSessionInEditor())
+		if (IsRefusedDuringPIE())
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: ViewModel '%s' has uncompiled changes and cannot be compiled during PIE."), Caller, *Blueprint->GetPathName()));
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s: ViewModel '%s' has uncompiled changes and cannot be compiled during PIE unless UMG.Editor.LiveEditInPIE is on."), Caller,
+				*Blueprint->GetPathName()));
+			return false;
+		}
+
+		// A compile would replace the bytecode that the paused script frame still runs.
+		if (FSlateApplication::IsInitialized() && FSlateApplication::Get().InKismetDebuggingMode())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s: ViewModel '%s' has uncompiled changes and cannot be compiled while Blueprint execution is paused at a breakpoint."), Caller,
+				*Blueprint->GetPathName()));
 			return false;
 		}
 
@@ -570,9 +588,10 @@ UBlueprint* UMVVMToolset::CreateViewModel(const FString& ViewModelName, const FS
 		return nullptr;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CreateViewModel: Not supported during PIE.")));
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("CreateViewModel: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on.")));
 		return nullptr;
 	}
 
@@ -643,9 +662,9 @@ void UMVVMToolset::AddViewModelProperty(UBlueprint* ViewModel, const FString& Pr
 		return;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelProperty: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelProperty: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return;
 	}
 
@@ -832,9 +851,9 @@ void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClas
 		return;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelToWidget: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelToWidget: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return;
 	}
 
@@ -955,9 +974,9 @@ TArray<FMVVMViewBindingDescription> UMVVMToolset::ListWidgetViewBindings(UWidget
 
 void UMVVMToolset::RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingId)
 {
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveWidgetViewBinding: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveWidgetViewBinding: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return;
 	}
 
@@ -998,9 +1017,9 @@ void UMVVMToolset::SetWidgetViewBindingEnabled(UWidgetBlueprint* WidgetBlueprint
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set binding enabled state. UMVVMEditorSubsystem not loaded.")));
 		return;
 	}
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetViewBindingEnabled: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetViewBindingEnabled: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return;
 	}
 
@@ -1030,9 +1049,9 @@ bool UMVVMToolset::SetBindingMode(UWidgetBlueprint* WidgetBlueprint, const FGuid
 		return false;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetBindingMode: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetBindingMode: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return false;
 	}
 
@@ -1063,9 +1082,10 @@ bool UMVVMToolset::SetBindingMode(UWidgetBlueprint* WidgetBlueprint, const FGuid
 
 void UMVVMToolset::SetConversionFunctionArgumentLiteral(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, const FString& ArgumentName, const FString& Value, bool bSourceToDestination)
 {
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetConversionFunctionArgumentLiteral: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("SetConversionFunctionArgumentLiteral: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 
 		return;
 	}
@@ -1107,9 +1127,10 @@ void UMVVMToolset::SetConversionFunctionArgumentPath(
 	UObject* Context,
 	bool bSourceToDestination)
 {
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetConversionFunctionArgumentPath: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("SetConversionFunctionArgumentPath: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 
 		return;
 	}
@@ -1235,9 +1256,10 @@ void UMVVMToolset::SetConversionFunctionArgumentPath(
 
 void UMVVMToolset::ClearConversionFunctionArgumentPath(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, const FString& ArgumentName, bool bSourceToDestination)
 {
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("ClearConversionFunctionArgumentPath: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("ClearConversionFunctionArgumentPath: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 
 		return;
 	}
@@ -1567,9 +1589,9 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const F
 		return FGuid();
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateViewBinding: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateViewBinding: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return FGuid();
 	}
 
@@ -1725,9 +1747,9 @@ void UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const 
 		return;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetViewConfig: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetViewConfig: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return;
 	}
 
@@ -2182,9 +2204,10 @@ TArray<FString> UMVVMToolset::ListWidgetViewEvents(UWidgetBlueprint* WidgetBluep
 
 void UMVVMToolset::SetEventBindingArgumentLiteral(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* Event, const FString& ArgumentName, const FString& Value)
 {
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetEventBindingArgumentLiteral: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("SetEventBindingArgumentLiteral: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 
 		return;
 	}
@@ -2220,9 +2243,9 @@ void UMVVMToolset::SetEventBindingArgumentLiteral(UWidgetBlueprint* WidgetBluepr
 
 void UMVVMToolset::SetEventBindingArgumentPath(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* Event, const FString& ArgumentName, const FString& PropertyPath, UObject* Context)
 {
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetEventBindingArgumentPath: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetEventBindingArgumentPath: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 
 		return;
 	}
@@ -2464,9 +2487,9 @@ namespace
 
 void UMVVMToolset::AddPanelViewModelExtension(UWidgetBlueprint* WidgetBlueprint, FName PanelWidgetName, UClass* EntryWidgetClass, FName EntryViewModelName)
 {
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddPanelViewModelExtension: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddPanelViewModelExtension: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 
 		return;
 	}
@@ -2591,9 +2614,10 @@ void UMVVMToolset::AddPanelViewModelExtension(UWidgetBlueprint* WidgetBlueprint,
 
 void UMVVMToolset::AddListViewViewModelExtension(UWidgetBlueprint* WidgetBlueprint, FName ListViewWidgetName, FName EntryViewModelName)
 {
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddListViewViewModelExtension: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("AddListViewViewModelExtension: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 
 		return;
 	}
@@ -2745,9 +2769,9 @@ UMVVMBlueprintViewCondition* UMVVMToolset::AddViewCondition(UWidgetBlueprint* Wi
 		return nullptr;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewCondition: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewCondition: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return nullptr;
 	}
 
@@ -2898,9 +2922,9 @@ bool UMVVMToolset::SetViewConditionOperation(UWidgetBlueprint* WidgetBlueprint, 
 		return false;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetViewConditionOperation: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetViewConditionOperation: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return false;
 	}
 
@@ -2937,9 +2961,9 @@ void UMVVMToolset::RemoveViewCondition(UWidgetBlueprint* WidgetBlueprint, UMVVMB
 		return;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor())
+	if (IsRefusedDuringPIE())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveViewCondition: Not supported during PIE."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveViewCondition: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
 		return;
 	}
 

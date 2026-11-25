@@ -54,6 +54,14 @@ class SObjectWidget : public SCompoundWidget, public FGCObject
 
 	UMG_API void SetPadding(const TAttribute<FMargin>& InMargin);
 
+#if WITH_EDITOR
+	/** Replaces the hosted content while keeping this host in the hierarchy that holds it. */
+	UMG_API void SetContent(const TSharedRef<SWidget>& InContent);
+
+	/** Routes events and garbage collection references to the user widget that replaces the hosted one. */
+	UMG_API void SetWidgetObject(UUserWidget* InWidgetObject);
+#endif
+
 	/** SWidget Tick override.  Note this will not be called if bCanTick is set to false by the UserWidget */
 	UMG_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	UMG_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;

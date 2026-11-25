@@ -2,6 +2,7 @@
 
 #include "FieldNotificationDelegate.h"
 
+#include "IFieldNotificationClassDescriptor.h"
 #include "UObject/Object.h"
 
 
@@ -525,5 +526,41 @@ TArray<FFieldMulticastDelegate::FDelegateView> FFieldMulticastDelegate::GetView(
 	}
 	return Result;
 }
+
+#if WITH_EDITOR
+TBitArray<> FFieldMulticastDelegate::ReplaceObject(const UObject* InOldObject, const UObject* InNewObject, const UObject* InSkippedOuter)
+{
+	TBitArray<> MovedFields;
+	const TWeakObjectPtr<const UObject> OldKey = InOldObject;
+	const INotifyFieldValueChanged* NewNotifier = Cast<INotifyFieldValueChanged>(InNewObject);
+	for (FInvocationElement& Element : Delegates)
+	{
+		// Weak pointer equality matches any two stale keys, and the old object may already be garbage.
+		if (!Element.Key.Object.HasSameIndexAndSerialNumber(OldKey) || !Element.Delegate.IsBound())
+		{
+			continue;
+		}
+
+		const UObject* BindingObject = Element.Delegate.GetUObject();
+		if (BindingObject && (BindingObject == InSkippedOuter || BindingObject->IsIn(InSkippedOuter)))
+		{
+			continue;
+		}
+
+		// A field added or removed before this one moves its index, so the id comes from the new object's class when that class declares it.
+		const FFieldId DeclaredFieldId = NewNotifier
+			? NewNotifier->GetFieldNotificationDescriptor().GetField(InNewObject->GetClass(), Element.Key.Id.GetName())
+			: FFieldId();
+		const FFieldId NewFieldId = DeclaredFieldId.IsValid() ? DeclaredFieldId : Element.Key.Id;
+
+		// The list is sorted by field name only, so a new key keeps the order.
+		Element.Key.Object = InNewObject;
+		Element.Key.Id = NewFieldId;
+		MovedFields.PadToNum(NewFieldId.GetIndex() + 1, false);
+		MovedFields[NewFieldId.GetIndex()] = true;
+	}
+	return MovedFields;
+}
+#endif
 
 } //namespace

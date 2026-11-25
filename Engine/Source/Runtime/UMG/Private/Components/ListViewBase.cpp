@@ -36,6 +36,31 @@ void UListViewBase::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) con
 		CompileLog.Error(FText::Format(LOCTEXT("Error_ListViewBase_EntryClassNotImplementingInterface", "'{0}' has EntryWidgetClass property set to'{1}' and that Class doesn't implement User List Entry Interface - required for any UListViewBase to function."), FText::FromString(GetName()), FText::FromString(EntryWidgetClass->GetName())));
 	}
 }
+
+void UListViewBase::ReplaceEntryWidget(UUserWidget& OldWidget, UUserWidget& NewWidget)
+{
+	Super::ReplaceEntryWidget(OldWidget, NewWidget);
+
+	// The row that hosts the entry and the entry's cached Slate in the pool follow it.
+	IObjectTableRow::ReplaceUserWidget(OldWidget, NewWidget);
+	EntryWidgetPool.ReplaceWidget(OldWidget, NewWidget);
+}
+
+void UListViewBase::RefreshEntryWidget(UUserWidget& EntryWidget)
+{
+	Super::RefreshEntryWidget(EntryWidget);
+
+	// Only a displayed entry has an item; its row resets and initializes again, as when the list reuses it, which also replays the selection.
+	if (EntryWidgetPool.GetActiveWidgets().Contains(&EntryWidget))
+	{
+		// The row registry holds const rows, and resetting a row changes it.
+		if (const TSharedPtr<IObjectTableRow> Row = ConstCastSharedPtr<IObjectTableRow>(IObjectTableRow::ObjectRowFromUserWidget(&EntryWidget)))
+		{
+			Row->ResetRow();
+			Row->InitializeRow();
+		}
+	}
+}
 #endif
 
 void UListViewBase::RegenerateAllEntries()

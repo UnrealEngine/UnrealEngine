@@ -12,6 +12,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "View/MVVMViewModelKeeper.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "ModelViewViewModelModule"
@@ -44,6 +45,7 @@ void FModelViewViewModelModule::OnPostEngineInit()
 	{
 		OnBlueprintCompiledHandle = GEditor->OnBlueprintCompiled().AddRaw(this, &FModelViewViewModelModule::HandleBlueprintCompiled);
 		OnBlueprintPreCompileHandle = GEditor->OnBlueprintPreCompile().AddRaw(this, &FModelViewViewModelModule::HandleBlueprintPreCompile);
+		UE::MVVM::Private::ViewModelKeeper = MakeUnique<UE::MVVM::Private::FViewModelKeeper>();
 	}
 #endif
 }
@@ -59,6 +61,11 @@ void FModelViewViewModelModule::HandleBlueprintPreCompile(UBlueprint* Blueprint)
 {
 #if WITH_EDITOR
 	OnBlueprintPreCompile.Broadcast(Blueprint);
+
+	if (UE::MVVM::Private::ViewModelKeeper)
+	{
+		UE::MVVM::Private::ViewModelKeeper->HandleBlueprintPreCompile(Blueprint);
+	}
 #endif
 }
 
@@ -84,6 +91,7 @@ void FModelViewViewModelModule::ShutdownModule()
 	}
 
 #if WITH_EDITOR
+	UE::MVVM::Private::ViewModelKeeper.Reset();
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	if (GEditor != nullptr)
 	{
