@@ -54,7 +54,8 @@ enum class ENavMeshDetailFlags : uint8
 	TileStateGrid,
 	TileSignificance,
 	HoverPolys,
-	HoverLinks
+	HoverLinks,
+	DisabledGeneratedNavLinks
 };
 
 // exported to API for GameplayDebugger module

@@ -152,6 +152,10 @@ struct dtNavMeshCreateParams
 	//@UE BEGIN
 	/// If true, minimize base link pool size else use previous larger base pool.
 	bool bMinimizeLinkPoolSize;
+
+	/// If true, generated off-mesh connections (DT_OFFMESH_CON_GENERATED) that start inside the tile's xz-bounds are stored even when
+	/// their start is outside the polygons' height range, e.g. when modifiers removed the polygons around it.
+	bool bKeepGeneratedOffMeshConsOutsideHeightRange;
 	//@UE END
 
 	/// @}

@@ -574,6 +574,7 @@ FNavMeshToolsetNavLinkListResult UNavMeshToolset::ListNavLinks(
 				Entry.End = Link.Right;
 				Entry.Direction = (Link.Direction != 0) ? ENavLinkDirection::BothWays : ENavLinkDirection::LeftToRight;
 				Entry.AreaClass = const_cast<UClass*>(Navmesh->GetAreaClass(Link.AreaID));
+				Entry.bEnabled = !Link.bIsDisabledByGenerator;
 
 				// Both end bits must be set for a healthy link; anything else means an end missed the navmesh.
 				constexpr uint8 BothEndsValid = 3;

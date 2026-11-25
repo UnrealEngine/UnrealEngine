@@ -980,7 +980,7 @@ struct FNavMeshToolsetNavLinkInfo
 	UPROPERTY()
 	TSubclassOf<UNavAreaBase> DisabledAreaClass;
 
-	/** True when the link is currently enabled (custom links). */
+	/** True when the link is currently enabled (custom links, and in-mesh links not disabled by modifiers). */
 	UPROPERTY()
 	bool bEnabled = true;
 

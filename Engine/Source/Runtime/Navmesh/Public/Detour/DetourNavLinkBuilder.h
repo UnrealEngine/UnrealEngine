@@ -165,13 +165,22 @@ public:
 	NAVMESH_API void buildForAllEdges(rcContext& ctx, const dtLinkBuilderConfig& acfg, const dtNavLinkBuilderJumpConfig& jumpConfig);
 
 	NAVMESH_API void debugBuildEdge(const dtLinkBuilderConfig& acfg, int edgeIndex, EdgeSampler& sampler, const dtNavLinkBuilderJumpConfig& jumpConfig);
-	
+
+	// Prepares isLinkTrajectoryBlocked to test generated links against modifiersHF, without building edges.
+	NAVMESH_API void initLinkTrajectoryChecks(const dtLinkBuilderConfig& builderConfig, const rcHeightfield* modifiersHF);
+
+	// Returns true if the trajectory of a link generated with jumpConfig, from startPos to endPos (ground positions), collides with the heightfield given to initLinkTrajectoryChecks.
+	NAVMESH_API bool isLinkTrajectoryBlocked(const dtNavLinkBuilderJumpConfig& jumpConfig, const dtReal* startPos, const dtReal* endPos) const;
+
 private:
 	void initTrajectorySamples(const float groundRange, Trajectory2D* trajectory) const;
 	bool isTrajectoryClear(const dtReal* pa, const dtReal* pb, const Trajectory2D* trajectory, const dtReal* trajectoryDir) const;
 	
 	void initJumpRig(EdgeSampler* es, const dtReal* sp, const dtReal* sq,
 						 const dtNavLinkBuilderJumpConfig& config) const;
+
+	// Sets up the jump rig, the trajectory samples and the start and end segments of an edge, without sampling ground (used by isLinkTrajectoryBlocked).
+	void initEdgeSampler(EdgeSampler* es, const dtReal* sp, const dtReal* sq, const dtNavLinkBuilderJumpConfig& jumpConfig) const;
 
 	// Horizontal distance around a ground sample within which getCompactHeightfieldHeight looks for ground. mayHaveGround relies on it.
 	dtReal groundSearchRadius() const

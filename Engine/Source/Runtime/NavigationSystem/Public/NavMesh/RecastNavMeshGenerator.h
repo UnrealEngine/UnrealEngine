@@ -506,6 +506,15 @@ protected:
 	dtStatus BuildTileCacheLinks(FNavMeshBuildContext& BuildContext, struct dtTileCacheAlloc* alloc, const dtTileCacheLayer& layer,
 		const struct dtTileCacheContourSet& lcset, const float DefaultSnapHeight, TInlineGeneratedNavLinkArray& OutGeneratedLinks, TInlineGeneratedNavSegmentLinkArray& OutGeneratedSegmentLinks) const;
 
+	/** Copies the dirty layers' generated navlinks from the navmesh, disabled ones included, for a modifier-only update to filter again; also marks layers dirty when a dirty area touches their navlinks. Layers without a navmesh tile are left out. Game thread only. */
+	void UpdateDirtyLayersAndGatherNavLinks(const FRecastNavMeshGenerator& ParentGenerator, const TArray<FBox>& DirtyAreas);
+
+	/** Modifier-only updates: adds the layer's existing navlinks gathered by UpdateDirtyLayersAndGatherNavLinks, then enables or disables them by the current modifiers. @return false if the modifiers heightfield could not be created */
+	bool ReuseExistingNavLinks(FNavMeshBuildContext& BuildContext, const int32 LayerIndex, TInlineGeneratedNavLinkArray& OutGeneratedLinks);
+
+	/** Disables the navlinks whose jump trajectory (dtNavLinkBuilder::isLinkTrajectoryBlocked) collides with the modifiers heightfield, enables the others, and removes the ones without an enabled jump config. */
+	void SetNavLinksEnabledByModifiers(TInlineGeneratedNavLinkArray& InOutGeneratedLinks) const;
+
 	/** Reconstructs minimal SolidHF and CompactHF from a decompressed tile cache layer.
 	 *  Used by the modifier-only update path (e.g. DynamicModifiersOnly) to provide
 	 *  the heightfield data required for nav link probe sampling without a full geometry rebuild.
@@ -654,6 +663,15 @@ protected:
 
 	rcCompactHeightfield* CompactHF;
 	rcSpan* FakeSpanStorage;  ///< Flat span array owned by BuildFakeHeightfields; freed by FreeFakeHeightfields()
+
+	/** Existing generated navlinks of each dirty layer before a modifier-only update, indexed by layer. */
+	TArray<TArray<FGeneratedNavigationLink>> ExistingNavLinks;
+
+	/** Layers whose navlinks were read from their navmesh tile, indexed by layer; the others build their navlinks from fake heightfields. */
+	TBitArray<> LayersWithExistingNavLinks;
+
+	/** Whether navlinks are built from geometry only and disabled where modifiers block them, read on the game thread. */
+	bool bKeepNavLinksBlockedByModifiers = false;
 
 	FRecastNavMeshTileGenerationDebug TileDebugSettings;
 

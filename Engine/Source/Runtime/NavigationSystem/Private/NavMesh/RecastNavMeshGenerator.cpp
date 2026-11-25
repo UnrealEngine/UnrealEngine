@@ -35,8 +35,10 @@
 #include "VisualLogger/VisualLogger.h"
 
 // recast includes
+#include "Detour/DetourNavMesh.h"
 #include "Detour/DetourNavMeshBuilder.h"
 #include "Detour/DetourNavLinkBuilder.h"
+#include "Detour/DetourNavLinkBuilderConfig.h"
 #include "DetourTileCache/DetourTileCacheBuilder.h"
 #include "Recast/RecastAlloc.h"
 #include "NavMesh/RecastHelpers.h"
@@ -99,6 +101,12 @@ namespace UE::NavMesh::Private
 
 	static bool bUseModifiersHeightfieldForNavlinks = false;
 	static FAutoConsoleVariableRef CVarUseModifiersHeightfieldForNavlinks(TEXT("ai.nav.UseModifiersHeightfieldForNavlinks"), bUseModifiersHeightfieldForNavlinks, TEXT("Disabled by default. When generating links, use a heightfield representing the modifiers geometry as an additional collision check."), ECVF_Default);
+
+	// Needs ai.nav.UseModifiersHeightfieldForNavlinks for the modifiers heightfield, without it modifiers don't disable any navlink.
+	// Tiles built with the cvar off (e.g. baked navmesh data) don't store the navlinks that modifiers blocked, so modifier-only updates
+	// can't restore them until the tile is fully rebuilt: build the navmesh data with the cvar on, like the other generation cvars.
+	static bool bKeepNavLinksBlockedByModifiers = false;
+	static FAutoConsoleVariableRef CVarKeepNavLinksBlockedByModifiers(TEXT("ai.nav.KeepNavLinksBlockedByModifiers"), bKeepNavLinksBlockedByModifiers, TEXT("Disabled by default. Build navlinks from geometry only and disable the ones blocked by modifiers, so modifier-only updates reuse and re-filter them instead of sampling fake heightfields. Navmesh data must be built with it on: tiles built with it off don't store blocked navlinks."), ECVF_Default);
 
 	/** Hard upper bound on heightfield width/height (in voxels) used as a last-resort guard in CreateHeightField.
 	 * Sized so that sizeof(rcTempSpan)*(size+2)*(size+2) fits within int32 (the binding constraint,
@@ -2060,7 +2068,21 @@ void FRecastTileGenerator::Setup(const FRecastNavMeshGenerator& ParentGenerator,
 				}
 			}
 		}
-		
+
+		// Only point navlinks can be disabled and reused: with segment navlinks, modifiers keep excluding them when they're built
+		const bool bGeneratesSegmentLinks = TileConfig.JumpConfigs.ContainsByPredicate([](const dtNavLinkBuilderJumpConfig& JumpConfig)
+			{
+				return JumpConfig.enabled && (JumpConfig.linkBuilderFlags & DT_NAVLINK_CREATE_SEGMENT_LINK) != 0;
+			});
+		bKeepNavLinksBlockedByModifiers = TileConfig.bGenerateLinks && UE::NavMesh::Private::bKeepNavLinksBlockedByModifiers && !bGeneratesSegmentLinks;
+
+		// Modifier-only updates have no geometry: reuse the navlinks stored in the Detour tiles of the dirty layers,
+		// layers without a tile (e.g. modifiers removed all their polygons) build them from fake heightfields
+		if (bKeepNavLinksBlockedByModifiers && !bRegenerateCompressedLayers)
+		{
+			UpdateDirtyLayersAndGatherNavLinks(ParentGenerator, DirtyAreas);
+		}
+
 		bool bGatherGeometryNow = ParentGenerator.GatherGeometryOnGameThread();
 #if !RECAST_ASYNC_REBUILDING
 		if (ParentGenerator.IsTimeSliceRegenActive())
@@ -3127,13 +3149,37 @@ bool FRecastTileGenerator::CreateModifiersHeightField(FNavMeshBuildContext& Buil
 
 	check(IsModifiersHeightFieldNeeded());
 
+	// Same padded size and bounds as the solid heightfield: CreateHeightField already padded TileConfig in full rebuilds,
+	// modifier-only updates skip it, so pad a copy of the bounds without changing TileConfig
+	int32 Width = TileConfig.width;
+	int32 Height = TileConfig.height;
+	FVector::FReal BMin[3];
+	FVector::FReal BMax[3];
+	rcVcopy(BMin, TileConfig.bmin);
+	rcVcopy(BMax, TileConfig.bmax);
+
+	const bool bIsTileConfigPadded = TileConfig.width > 0;
+	if (!bIsTileConfigPadded)
+	{
+		const int32 Size = TileConfig.tileSize + TileConfig.borderSize.low + TileConfig.borderSize.high;
+		Width = Size;
+		Height = Size;
+
+		const FVector::FReal BBoxPaddingLow = TileConfig.borderSize.low * TileConfig.cs;
+		const FVector::FReal BBoxPaddingHigh = TileConfig.borderSize.high * TileConfig.cs;
+		BMin[0] -= BBoxPaddingLow;
+		BMin[2] -= BBoxPaddingLow;
+		BMax[0] += BBoxPaddingHigh;
+		BMax[2] += BBoxPaddingHigh;
+	}
+
 	ModifiersHF = rcAllocHeightfield();
 	if (ModifiersHF == nullptr)
 	{
 		BuildContext.log(RC_LOG_ERROR, "CreateModifiersHeightField: Out of memory 'ModifiersHF'.");
 		return false;
 	}
-	if (!rcCreateHeightfield(&BuildContext, *ModifiersHF, TileConfig.width, TileConfig.height, TileConfig.bmin, TileConfig.bmax, TileConfig.cs, TileConfig.ch))
+	if (!rcCreateHeightfield(&BuildContext, *ModifiersHF, Width, Height, BMin, BMax, TileConfig.cs, TileConfig.ch))
 	{
 		BuildContext.log(RC_LOG_ERROR, "CreateModifiersHeightField: Could not create ModifiersHF.");
 		return false;
@@ -4847,7 +4893,9 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildLinks_FindEdges);
 
-		if (!linkBuilder.findEdges(BuildContext, TileConfig, linkBuilderConfig, lcset, orig, SolidHF, ModifiersHF, CompactHF))
+		// When kept, navlinks blocked by modifiers are disabled after they're built instead of excluded here
+		const rcHeightfield* const LinkModifiersHF = bKeepNavLinksBlockedByModifiers ? nullptr : ModifiersHF;
+		if (!linkBuilder.findEdges(BuildContext, TileConfig, linkBuilderConfig, lcset, orig, SolidHF, LinkModifiersHF, CompactHF))
 		{
 			LogOnExit();
 			return DT_FAILURE;
@@ -5053,6 +5101,192 @@ void FRecastTileGenerator::FreeFakeHeightfields()
 	}
 }
 
+namespace UE::NavMesh::Private
+{
+	/** Returns the enabled jump config that generated the navlink: same user id, preferably the navlink's area, then the jump length closest to the navlink's horizontal length. */
+	static const dtNavLinkBuilderJumpConfig* FindNavLinkJumpConfig(const FGeneratedNavigationLink& Link, const TConstArrayView<dtNavLinkBuilderJumpConfig> JumpConfigs)
+	{
+		const FVector::FReal HorizontalLength = FVector::Dist2D(Link.Left, Link.Right);
+		const dtNavLinkBuilderJumpConfig* BestJumpConfig = nullptr;
+		FVector::FReal BestLengthError = TNumericLimits<FVector::FReal>::Max();
+		bool bBestHasLinkArea = false;
+		for (const dtNavLinkBuilderJumpConfig& JumpConfig : JumpConfigs)
+		{
+			// Configs without a link proxy share the default user id, their areas tell them apart unless the poly area was replaced since
+			const bool bHasLinkArea = Link.generatedLinkArea == JumpConfig.upDirArea || Link.generatedLinkArea == JumpConfig.downDirArea;
+			const FVector::FReal LengthError = FMath::Abs(HorizontalLength - JumpConfig.jumpLength);
+			const bool bIsBetterMatch = bHasLinkArea != bBestHasLinkArea ? bHasLinkArea : LengthError < BestLengthError;
+			if (JumpConfig.linkUserId == Link.NavLinkId.GetId() && bIsBetterMatch)
+			{
+				BestJumpConfig = &JumpConfig;
+				BestLengthError = LengthError;
+				bBestHasLinkArea = bHasLinkArea;
+			}
+		}
+
+		return BestJumpConfig;
+	}
+}
+
+void FRecastTileGenerator::UpdateDirtyLayersAndGatherNavLinks(const FRecastNavMeshGenerator& ParentGenerator, const TArray<FBox>& DirtyAreas)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRecastTileGenerator_UpdateDirtyLayersAndGatherNavLinks);
+
+	const dtNavMesh* const DetourMesh = ParentGenerator.GetOwner()->GetRecastMesh();
+	if (DetourMesh == nullptr)
+	{
+		return;
+	}
+
+	// Volume a navlink's jump can be blocked in: its endpoints, the agent around them and the jump arc above
+	FVector::FReal MaxJumpHeight = 0.;
+	for (const dtNavLinkBuilderJumpConfig& JumpConfig : TileConfig.JumpConfigs)
+	{
+		MaxJumpHeight = JumpConfig.enabled ? FMath::Max(MaxJumpHeight, static_cast<FVector::FReal>(JumpConfig.jumpHeight)) : MaxJumpHeight;
+	}
+	const FVector::FReal HorizontalExpansion = 2. * TileConfig.AgentRadius;
+	const FVector NavLinkExpansionMin(HorizontalExpansion, HorizontalExpansion, 0.);
+	const FVector NavLinkExpansionMax(HorizontalExpansion, HorizontalExpansion, MaxJumpHeight + TileConfig.AgentHeight);
+
+	ExistingNavLinks.SetNum(CompressedLayers.Num());
+	const bool bHasExistingNavLinks = false;
+	LayersWithExistingNavLinks.Init(bHasExistingNavLinks, CompressedLayers.Num());
+	for (const FNavMeshTileData& LayerData : CompressedLayers)
+	{
+		const int32 LayerIndex = LayerData.LayerIndex;
+		if (!ExistingNavLinks.IsValidIndex(LayerIndex) || !DirtyLayers.IsValidIndex(LayerIndex))
+		{
+			continue;
+		}
+
+		const dtMeshTile* const Tile = DetourMesh->getTileAt(TileX, TileY, LayerIndex);
+		if (Tile == nullptr || Tile->header == nullptr)
+		{
+			continue;
+		}
+
+		LayersWithExistingNavLinks[LayerIndex] = true;
+		TArray<FGeneratedNavigationLink>& LayerLinks = ExistingNavLinks[LayerIndex];
+		for (int32 ConnectionIndex = 0; ConnectionIndex < Tile->header->offMeshConCount; ++ConnectionIndex)
+		{
+			const dtOffMeshConnection& Connection = Tile->offMeshCons[ConnectionIndex];
+			if (!Connection.getIsGenerated())
+			{
+				continue;
+			}
+
+			const ENavLinkDirection::Type OneWayDirection = Connection.getIsReversed() ? ENavLinkDirection::RightToLeft : ENavLinkDirection::LeftToRight;
+			const dtPoly& ConnectionPoly = Tile->polys[Connection.poly];
+
+			// The poly flag is set again when filtering, disabled navlinks have none
+			FGeneratedNavigationLink& Link = LayerLinks.Emplace_GetRef();
+			Link.bIsGenerated = true;
+			Link.NavLinkId = FNavLinkId(Connection.userId);
+			Link.Left = Recast2UnrealPoint(&Connection.pos[0]);
+			Link.Right = Recast2UnrealPoint(&Connection.pos[3]);
+			Link.Direction = Connection.getBiDirectional() ? ENavLinkDirection::BothWays : OneWayDirection;
+			Link.SnapRadius = static_cast<float>(Connection.rad);
+			Link.bUseSnapHeight = true;
+			Link.SnapHeight = static_cast<float>(Connection.height);
+			Link.bSnapToCheapestArea = Connection.getSnapToCheapestArea();
+			Link.generatedLinkArea = ConnectionPoly.getArea();
+			Link.generatedLinkPolyFlag = ConnectionPoly.flags;
+		}
+
+		// Jumps reach below the layer's bounds, so a modifier there must also update the layer
+		if (!DirtyLayers[LayerIndex])
+		{
+			DirtyLayers[LayerIndex] = LayerLinks.ContainsByPredicate([&DirtyAreas, &NavLinkExpansionMin, &NavLinkExpansionMax](const FGeneratedNavigationLink& Link)
+				{
+					const FBox NavLinkBounds(Link.Left.ComponentMin(Link.Right) - NavLinkExpansionMin, Link.Left.ComponentMax(Link.Right) + NavLinkExpansionMax);
+					return DirtyAreas.ContainsByPredicate([&NavLinkBounds](const FBox& DirtyArea) { return DirtyArea.Intersect(NavLinkBounds); });
+				});
+		}
+
+		if (!DirtyLayers[LayerIndex])
+		{
+			LayerLinks.Reset();
+		}
+	}
+}
+
+bool FRecastTileGenerator::ReuseExistingNavLinks(FNavMeshBuildContext& BuildContext, const int32 LayerIndex, TInlineGeneratedNavLinkArray& OutGeneratedLinks)
+{
+	SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildLinks);
+
+	if (ExistingNavLinks.IsValidIndex(LayerIndex))
+	{
+		OutGeneratedLinks.Append(ExistingNavLinks[LayerIndex]);
+	}
+
+	// Only full rebuilds build the modifiers heightfield with the compressed layers, and most layers have no navlinks to filter
+	if (!OutGeneratedLinks.IsEmpty() && ModifiersHF == nullptr && IsModifiersHeightFieldNeeded())
+	{
+		if (!CreateModifiersHeightField(BuildContext))
+		{
+			return false;
+		}
+		BuildModifiersHeightFieldFromModifierAreas(BuildContext);
+	}
+
+	SetNavLinksEnabledByModifiers(OutGeneratedLinks);
+	return true;
+}
+
+void FRecastTileGenerator::SetNavLinksEnabledByModifiers(TInlineGeneratedNavLinkArray& InOutGeneratedLinks) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastTileGenerator::SetNavLinksEnabledByModifiers);
+
+	TArray<dtNavLinkBuilderJumpConfig, TInlineAllocator<4>> JumpConfigs;
+	for (const dtNavLinkBuilderJumpConfig& JumpConfig : TileConfig.JumpConfigs)
+	{
+		if (JumpConfig.enabled)
+		{
+			JumpConfigs.Add_GetRef(JumpConfig).init();
+		}
+	}
+
+	// Same agent and cell values as BuildTileCacheLinks, so the trajectories match the ones the navlinks were generated with
+	dtLinkBuilderConfig LinkBuilderConfig;
+	LinkBuilderConfig.agentRadius = TileConfig.walkableRadius * TileConfig.cs;
+	LinkBuilderConfig.agentHeight = TileConfig.walkableHeight * TileConfig.ch;
+	LinkBuilderConfig.agentClimb = TileConfig.walkableClimb * TileConfig.ch;
+	LinkBuilderConfig.cellSize = TileConfig.cs;
+	LinkBuilderConfig.cellHeight = TileConfig.ch;
+	dtNavLinkBuilder LinkBuilder;
+	LinkBuilder.initLinkTrajectoryChecks(LinkBuilderConfig, ModifiersHF);
+
+	for (int32 LinkIndex = InOutGeneratedLinks.Num() - 1; LinkIndex >= 0; --LinkIndex)
+	{
+		FGeneratedNavigationLink& Link = InOutGeneratedLinks[LinkIndex];
+		const dtNavLinkBuilderJumpConfig* const JumpConfig = UE::NavMesh::Private::FindNavLinkJumpConfig(Link, JumpConfigs);
+		if (JumpConfig == nullptr)
+		{
+			// Its jump config was removed or disabled since it was generated
+			InOutGeneratedLinks.RemoveAt(LinkIndex);
+			continue;
+		}
+
+		// Flags of the navlink's current area, like ResolveGeneratedLinkAreas gives the configs: the area may have been replaced since the navlink was generated.
+		// Disabled navlinks keep their area, but no query filter accepts polys without flags
+		const uint16 EnabledPolyFlag = AdditionalCachedData.FlagsPerOffMeshLinkArea[Link.generatedLinkArea];
+		bool bIsBlocked = false;
+		if (ModifiersHF != nullptr)
+		{
+			// Left is the end inside the tile. Jumps start at the end whose drop to the other end has the sign of jumpMaxDepth
+			// (a negative depth lands above the start); only ambiguous when |jumpMaxDepth| <= 2 x jumpEndsHeightTolerance
+			const FVector LeftPoint = Unreal2RecastPoint(Link.Left);
+			const FVector RightPoint = Unreal2RecastPoint(Link.Right);
+			const FVector::FReal LeftToRightDrop = LeftPoint.Y - RightPoint.Y;
+			const bool bStartsAtLeft = LeftToRightDrop * JumpConfig->jumpMaxDepth >= 0.;
+			const FVector& Start = bStartsAtLeft ? LeftPoint : RightPoint;
+			const FVector& End = bStartsAtLeft ? RightPoint : LeftPoint;
+			bIsBlocked = LinkBuilder.isLinkTrajectoryBlocked(*JumpConfig, &Start.X, &End.X);
+		}
+		Link.generatedLinkPolyFlag = bIsBlocked ? 0 : EnabledPolyFlag;
+	}
+}
+
 bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& BuildContext, FTileCacheCompressor& TileCompressor,
 	FTileCacheAllocator& GenNavAllocator, FTileGenerationContext& GenerationContext, const dtLinkBuilderData& InLinkBuilderData, int32 LayerIdx)
 {
@@ -5254,7 +5488,17 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 	// Build Links
 	TInlineGeneratedNavLinkArray GeneratedLinks;
 	TInlineGeneratedNavSegmentLinkArray GeneratedSegmentLinks;
-	if (InLinkBuilderData.generatingLinks)
+	const bool bIsModifierOnlyUpdate = !SolidHF && !CompactHF;
+	const bool bHasExistingNavLinks = LayersWithExistingNavLinks.IsValidIndex(CompressedData.LayerIndex) && LayersWithExistingNavLinks[CompressedData.LayerIndex];
+	if (InLinkBuilderData.generatingLinks && bKeepNavLinksBlockedByModifiers && bIsModifierOnlyUpdate && bHasExistingNavLinks)
+	{
+		// No geometry: reuse the navlinks of the last full rebuild, disabled ones included, instead of sampling fake heightfields
+		if (!ReuseExistingNavLinks(BuildContext, CompressedData.LayerIndex, GeneratedLinks))
+		{
+			return false;
+		}
+	}
+	else if (InLinkBuilderData.generatingLinks)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildLinks);
 
@@ -5275,7 +5519,7 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 			return false;
 		}
 
-		// Builds the modifiers heightfield once.
+		// The modifiers heightfield covers the whole tile, so the first layer that needs it builds it for the others
 		if (bBuiltFakeHFs && ModifiersHF == nullptr && IsModifiersHeightFieldNeeded())
 		{
 			if (!CreateModifiersHeightField(BuildContext))
@@ -5294,6 +5538,11 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 				BuildContext.log(RC_LOG_ERROR, "GenerateNavigationDataLayer: Failed to generate links (0x%08X).", status);
 				if (bBuiltFakeHFs) { FreeFakeHeightfields(); }
 				return false;
+			}
+
+			if (bKeepNavLinksBlockedByModifiers)
+			{
+				SetNavLinksEnabledByModifiers(GeneratedLinks);
 			}
 		}
 
@@ -5397,6 +5646,8 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 		Params.buildBvTree = bShouldBuildBvTree;
 
 		Params.bMinimizeLinkPoolSize = TileConfig.bMinimizeLinkPoolSize;
+		// NavLinks blocked by modifiers must stay stored even if modifiers removed the polygons at their start
+		Params.bKeepGeneratedOffMeshConsOutsideHeightRange = bKeepNavLinksBlockedByModifiers;
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 		Params.clusterCount = IntCastChecked<unsigned short>(GenerationContext.ClusterSet->nclusters);
@@ -5638,7 +5889,7 @@ void FRecastTileGenerator::MarkDynamicAreas(FNavMeshBuildContext& BuildContext, 
 				const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(Area.GetAreaClass());
 				const int32* ReplaceIDPtr = (Area.GetApplyMode() == ENavigationAreaMode::Replace) && Area.GetAreaClassToReplace() ?
 					AdditionalCachedData.AreaClassToIdMap.Find(Area.GetAreaClassToReplace()) : nullptr;
-				
+
 				if (AreaIDPtr)
 				{
 					for (const FTransform& LocalToWorld : Element.PerInstanceTransform)

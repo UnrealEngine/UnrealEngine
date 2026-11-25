@@ -55,6 +55,9 @@ namespace UE::Detour::NavLink::Private
 		dst[1] = ax[1]*pt[0] + ay[1]*pt[1];
 		dst[2] = ax[2]*pt[0] + ay[2]*pt[1];
 	}
+
+	// findEdges places edges this many cells above the contour, jumps are sampled from there
+	static constexpr int EDGE_HEIGHT_CELLS = 2;
 }
 
 dtNavLinkBuilder::GroundSegment::~GroundSegment()
@@ -186,11 +189,11 @@ bool dtNavLinkBuilder::findEdges(rcContext& ctx, const rcConfig& cfg, const dtLi
 				Edge& e = m_edges.Emplace_GetRef();
 
 				e.sp[0] = orig[0] + vb[0]*cs;
-				e.sp[1] = orig[1] + (vb[1]+2)*ch;
+				e.sp[1] = orig[1] + (vb[1]+UE::Detour::NavLink::Private::EDGE_HEIGHT_CELLS)*ch;
 				e.sp[2] = orig[2] + vb[2]*cs;
 
 				e.sq[0] = orig[0] + va[0]*cs;
-				e.sq[1] = orig[1] + (va[1]+2)*ch;
+				e.sq[1] = orig[1] + (va[1]+UE::Detour::NavLink::Private::EDGE_HEIGHT_CELLS)*ch;
 				e.sq[2] = orig[2] + va[2]*cs;
 			}
 		}
@@ -570,7 +573,7 @@ bool dtNavLinkBuilder::isTrajectoryClear(const dtReal* pa, const dtReal* pb, con
 		const float u = (float)i * invLastSample;
 		dtVlerp(p, start, end, u);
 
-		if (checkHeightfieldCollision(m_solid, p[0], p[1] + s.ymin, p[1] + s.ymax, p[2]))
+		if (m_solid && checkHeightfieldCollision(m_solid, p[0], p[1] + s.ymin, p[1] + s.ymax, p[2]))
 		{
 			return false;
 		}
@@ -889,5 +892,72 @@ bool dtNavLinkBuilder::sampleEdgeForLinks(const dtNavLinkBuilderJumpConfig& jump
 	sampleAction(es);
 
 	return true;
+}
+
+void dtNavLinkBuilder::initEdgeSampler(EdgeSampler* es, const dtReal* sp, const dtReal* sq, const dtNavLinkBuilderJumpConfig& jumpConfig) const
+{
+	using namespace UE::Detour::NavLink::Private;
+
+	initJumpRig(es, sp, sq, jumpConfig);
+	initTrajectorySamples(es->groundRange, &es->trajectory);
+
+	// Init start end segments.
+	dtReal offset[3];
+	trans2d(offset, es->az, es->ay, &es->trajectory.spine[0]);
+	dtVadd(es->start.p, es->rigp, offset);
+	dtVadd(es->start.q, es->rigq, offset);
+	trans2d(offset, es->az, es->ay, &es->trajectory.spine[(es->trajectory.nspine-1)*2]);
+	dtVadd(es->end.p, es->rigp, offset);
+	dtVadd(es->end.q, es->rigq, offset);
+}
+
+void dtNavLinkBuilder::initLinkTrajectoryChecks(const dtLinkBuilderConfig& builderConfig, const rcHeightfield* modifiersHF)
+{
+	dtAssert(m_solid == nullptr && m_chf == nullptr && m_edges.IsEmpty() && m_links.IsEmpty());
+	m_linkBuilderConfig = builderConfig;
+
+	m_cs = builderConfig.cellSize;
+	m_csSquared = dtSqr(builderConfig.cellSize);
+	m_ch = builderConfig.cellHeight;
+	m_invCs = 1.0/builderConfig.cellSize;
+	m_modifiersHF = modifiersHF;
+}
+
+bool dtNavLinkBuilder::isLinkTrajectoryBlocked(const dtNavLinkBuilderJumpConfig& jumpConfig, const dtReal* startPos, const dtReal* endPos) const
+{
+	using namespace UE::Detour::NavLink::Private;
+
+	dtReal jumpDir[3] = { endPos[0] - startPos[0], 0, endPos[2] - startPos[2] };
+	if (dtVlenSqr(jumpDir) <= 0)
+	{
+		return false;
+	}
+	dtVnormalize(jumpDir);
+
+	// Rebuild the sampled edge as a point: the link starts jumpDistanceFromEdge before it, edges are EDGE_HEIGHT_CELLS above the ground (findEdges).
+	// initJumpRig trims a cell from both tips, so give it one cell on each side, perpendicular to the jump.
+	const dtReal edgeDir[3] = { -jumpDir[2], 0, jumpDir[0] };
+	dtReal edgePoint[3];
+	dtVmad(edgePoint, startPos, jumpDir, jumpConfig.jumpDistanceFromEdge);
+	edgePoint[1] = startPos[1] + EDGE_HEIGHT_CELLS*m_ch;
+	dtReal sp[3], sq[3];
+	dtVmad(sp, edgePoint, edgeDir, -m_cs);
+	dtVmad(sq, edgePoint, edgeDir, m_cs);
+
+	EdgeSampler es;
+	initEdgeSampler(&es, sp, sq, jumpConfig);
+	// Reduce the segments to the link's trajectory
+	dtVcopy(es.start.q, es.start.p);
+	dtVcopy(es.end.q, es.end.p);
+
+	// The link ends are the ground samples; updateTrajectorySamples needs at least 2 of them.
+	constexpr int numGroundSamples = 2;
+	es.start.ngsamples = numGroundSamples;
+	es.end.ngsamples = numGroundSamples;
+	es.start.gsamples.Init({ startPos[1], HAS_GROUND }, numGroundSamples);
+	es.end.gsamples.Init({ endPos[1], HAS_GROUND }, numGroundSamples);
+	updateTrajectorySamples(&es);
+
+	return !isTrajectoryClear(es.start.p, es.end.p, &es.trajectory, es.az);
 }
 //@UE END

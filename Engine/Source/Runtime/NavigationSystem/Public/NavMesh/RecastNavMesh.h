@@ -224,6 +224,7 @@ struct FRecastDebugGeometry
 		uint8	Direction;
 		uint8	ValidEnds;
 		bool	bIsGenerated;
+		bool	bIsDisabledByGenerator;
 		float	Radius;
 		float	Height;
 		FColor	Color;
@@ -888,6 +889,10 @@ class ARecastNavMesh : public ANavigationData
 	/** Draw valid links (both ends are valid). */
 	UPROPERTY(EditAnywhere, Category=Display)
 	uint32 bDrawNavLinks:1;
+
+	/** Draw generated links disabled by modifiers. */
+	UPROPERTY(EditAnywhere, Category=Display, Meta = (DisplayName = "Draw Disabled Generated NavLinks"))
+	uint32 bDrawDisabledGeneratedNavLinks:1;
 
 	/** Draw failed links and valid links. */
 	UPROPERTY(EditAnywhere, Category=Display, Meta = (DisplayName = "Draw Failed and Valid NavLinks"))

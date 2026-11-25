@@ -408,6 +408,12 @@ struct dtOffMeshConnection
 	/// Indicates if the link is reversed
 	inline bool getIsReversed() const { return (flags & 0x10) != 0; }
 
+	/// Marks the link as disabled by the tile generator (e.g. blocked by modifiers), area updates keep it disabled
+	inline void setIsDisabledByGenerator() { flags |= 0x08; }
+
+	/// Indicates if the tile generator disabled the link
+	inline bool getIsDisabledByGenerator() const { return (flags & 0x08) != 0; }
+
 	//@UE END
 };
 

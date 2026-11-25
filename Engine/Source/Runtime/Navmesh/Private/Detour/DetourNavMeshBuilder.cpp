@@ -372,7 +372,10 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 				offMeshConClass[i*2+1] = classifyOffMeshPoint(offMeshCon.vertsB0, bmin, bmax);
 
 				// Zero out off-mesh start positions which are not even potentially touching the mesh.
-				if (offMeshConClass[i*2+0] == 0xff)
+				//@UE BEGIN Generated ones belong to this tile layer, they can be kept when modifiers removed the polygons around their start
+				const bool bKeepOutsideHeightRange = params->bKeepGeneratedOffMeshConsOutsideHeightRange && (offMeshCon.type & DT_OFFMESH_CON_GENERATED);
+				if (offMeshConClass[i*2+0] == 0xff && !bKeepOutsideHeightRange)
+				//@UE END
 				{
 					if ((offMeshCon.vertsA0[1] - offMeshCon.snapHeight) > bmax[1] ||
 						(offMeshCon.vertsA0[1] + offMeshCon.snapHeight) < bmin[1])
@@ -818,6 +821,12 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 				con->rad = offMeshCon.snapRadius;
 				con->height = offMeshCon.snapHeight;
 				con->setFlags(offMeshCon.type);
+				//@UE BEGIN Generated connections without poly flags were disabled by the tile generator (e.g. blocked by modifiers)
+				if ((offMeshCon.type & DT_OFFMESH_CON_GENERATED) && offMeshCon.polyFlag == 0)
+				{
+					con->setIsDisabledByGenerator();
+				}
+				//@UE END
 				con->side = offMeshConClass[i*2+1] == 0xff ? DT_CONNECTION_INTERNAL : offMeshConClass[i*2+1];
 				if (offMeshCon.userID)
 					con->userId = offMeshCon.userID;

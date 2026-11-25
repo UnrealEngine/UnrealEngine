@@ -12,6 +12,7 @@
 namespace FGameplayDebuggerCategoryNavmeshTweakables
 {
 	int32 bDrawExcludedFlags = 0;
+	int32 bDrawDisabledGeneratedNavLinks = 1;
 	int32 DisplaySize = 3;
 	float RefreshInterval = 5.0f;
 }
@@ -22,6 +23,10 @@ namespace
 		FAutoConsoleVariableRef(TEXT("ai.debug.nav.DrawExcludedFlags"), 
 			FGameplayDebuggerCategoryNavmeshTweakables::bDrawExcludedFlags,
 			TEXT("If we want to mark \"forbidden\" nav polys while debug-drawing.")),
+
+		FAutoConsoleVariableRef(TEXT("ai.debug.nav.DrawDisabledGeneratedNavLinks"),
+			FGameplayDebuggerCategoryNavmeshTweakables::bDrawDisabledGeneratedNavLinks,
+			TEXT("If we want to draw generated navlinks disabled by modifiers while debug-drawing.")),
 
 		FAutoConsoleVariableRef(TEXT("ai.debug.nav.DisplaySize"), 
 			FGameplayDebuggerCategoryNavmeshTweakables::DisplaySize,
@@ -346,6 +351,7 @@ void FGameplayDebuggerCategory_Navmesh::CollectNavigationData(const UNavigationS
 			(1 << static_cast<int32>(ENavMeshDetailFlags::PolyEdges)) |
 			(1 << static_cast<int32>(ENavMeshDetailFlags::FilledPolys)) |
 			(1 << static_cast<int32>(ENavMeshDetailFlags::NavLinks)) |
+			(FGameplayDebuggerCategoryNavmeshTweakables::bDrawDisabledGeneratedNavLinks ? (1 << static_cast<int32>(ENavMeshDetailFlags::DisabledGeneratedNavLinks)) : 0) |
 			(FGameplayDebuggerCategoryNavmeshTweakables::bDrawExcludedFlags ? (1 << static_cast<int32>(ENavMeshDetailFlags::MarkForbiddenPolys)) : 0) |
 			(RecastNavMesh->bDrawTileStateGrid ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileStateGrid)) : 0) |
 			(RecastNavMesh->bDrawTileSignificance ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileSignificance)) : 0);

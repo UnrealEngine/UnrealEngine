@@ -259,6 +259,14 @@ namespace FNavMeshRenderingHelpers
 		return FColor(ThreeQuarterCol | (Col & 0xff000000));
 	}
 
+	FColor LightenColor(const FColor& Base)
+	{
+		const uint32 Col = Base.DWColor();
+		// Halfway to white
+		const uint32 HalfCol = ((Col >> 1) & 0x007f7f7f);
+		return FColor((HalfCol + 0x00808080) | (Col & 0xff000000));
+	}
+
 	void AddVertex(FNavMeshSceneProxyData::FDebugMeshData& MeshData, const FVector& Pos, const FColor Color)
 	{
 		FDynamicMeshVertex* Vertex = new(MeshData.Vertices) FDynamicMeshVertex;
@@ -949,6 +957,7 @@ namespace FNavMeshRenderingHelpers
 			(NavMesh->bDrawPolygonAreaIDs ? (1 << static_cast<int32>(ENavMeshDetailFlags::PolygonAreaIDs)) : 0) |
 			(NavMesh->bDrawLabelsOnPathNodes ? (1 << static_cast<int32>(ENavMeshDetailFlags::PathLabels)) : 0) |
 			(NavMesh->bDrawNavLinks ? (1 << static_cast<int32>(ENavMeshDetailFlags::NavLinks)) : 0) |
+			(NavMesh->bDrawDisabledGeneratedNavLinks ? (1 << static_cast<int32>(ENavMeshDetailFlags::DisabledGeneratedNavLinks)) : 0) |
 			(NavMesh->bDrawFailedNavLinks ? (1 << static_cast<int32>(ENavMeshDetailFlags::FailedNavLinks)) : 0) |
 			(NavMesh->bDrawClusters ? (1 << static_cast<int32>(ENavMeshDetailFlags::Clusters)) : 0) |
 			(NavMesh->bDrawOctree ? (1 << static_cast<int32>(ENavMeshDetailFlags::NavOctree)) : 0) |
@@ -1793,6 +1802,7 @@ void FNavMeshSceneProxyData::GatherFromGeometry(const FRecastDebugGeometry& NavM
 	// offset all navigation-link positions
 	const bool bGatherNavLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::NavLinks);
 	const bool bGatherFailedNavLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::FailedNavLinks);
+	const bool bGatherDisabledGeneratedNavLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::DisabledGeneratedNavLinks);
 	const bool bGatherHoverLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::HoverLinks);
 
 #if WITH_NAVMESH_CLUSTER_LINKS
@@ -1805,13 +1815,28 @@ void FNavMeshSceneProxyData::GatherFromGeometry(const FRecastDebugGeometry& NavM
 		for (int32 OffMeshLineIndex = 0; OffMeshLineIndex < NavMeshGeometry.OffMeshLinks.Num(); ++OffMeshLineIndex)
 		{
 			const FRecastDebugGeometry::FOffMeshLink& Link = NavMeshGeometry.OffMeshLinks[OffMeshLineIndex];
+			if (Link.bIsDisabledByGenerator && !bGatherDisabledGeneratedNavLinks)
+			{
+				continue;
+			}
 			const bool bLinkValid = (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left) && (Link.ValidEnds & FRecastDebugGeometry::OMLE_Right);
 
 			if (bGatherFailedNavLinks || (bGatherNavLinks && bLinkValid))
 			{
 				const FVector V0 = Link.Left + NavMeshDrawOffset;
 				const FVector V1 = Link.Right + NavMeshDrawOffset;
-				const FColor LinkColor = ((Link.Direction && Link.ValidEnds) || (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left)) ? FNavMeshRenderingHelpers::SemiDarkenColor(NavMeshColors[Link.AreaID]) : NavMeshRenderColor_OffMeshConnectionInvalid;
+				FColor LinkColor = NavMeshRenderColor_OffMeshConnectionInvalid;
+				if ((Link.Direction && Link.ValidEnds) || (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left))
+				{
+					if (Link.bIsDisabledByGenerator)
+					{
+						LinkColor = FNavMeshRenderingHelpers::LightenColor(NavMeshColors[Link.AreaID]);
+					}
+					else
+					{
+						LinkColor = FNavMeshRenderingHelpers::SemiDarkenColor(NavMeshColors[Link.AreaID]);
+					}
+				}
 
 				const int32 FirstLinkLine = NavLinkLines.Num();
 				FNavMeshRenderingHelpers::CacheLink(NavLinkLines, V0, V1, LinkColor, Link.Direction, Link.bIsGenerated);

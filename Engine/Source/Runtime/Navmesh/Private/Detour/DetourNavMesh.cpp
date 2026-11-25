@@ -3234,7 +3234,13 @@ void dtNavMesh::updateOffMeshConnectionByUserId(unsigned long long int userId, u
 			{
 				dtPoly* poly = &tile->polys[con.poly];
 				poly->setArea(newArea);
-				poly->flags = newFlags;
+				//@UE BEGIN Connections disabled by the tile generator (e.g. blocked by modifiers) stay disabled until their tile is rebuilt
+				const bool bIsDisabledByGenerator = con.getIsDisabledByGenerator() && poly->flags == 0;
+				if (!bIsDisabledByGenerator)
+				{
+					poly->flags = newFlags;
+				}
+				//@UE END
 			}
 		}
 	}
