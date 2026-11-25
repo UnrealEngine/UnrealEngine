@@ -3510,14 +3510,14 @@ static void DecimateCurveLOD(
 	const TArray<FVector3f>& InPoints,
 	const uint32 InOffset,
 	const uint32 InCount,
-	const TArray<FHairLODSettings>& InSettings,
+	TConstArrayView<FHairLODSettings> InSettings,
 	uint32* OutCountPerLOD,
 	TArray<uint8>& OutVertexLODMask)
 {
 	OutVertexLODMask.SetNum(InCount);
 
 	// Insure that all settings have more and more agressive, and rectify it is not the case.
-	TArray<FHairLODSettings> Settings = InSettings;
+	TArray<FHairLODSettings> Settings(InSettings);
 	{
 		float PrevFactor = 1;
 		float PrevAngle = 0;
@@ -3681,7 +3681,7 @@ static void BuildClusterData(
 				InRenStrandsData.StrandsPoints.PointsPosition,
 				PointOffset,
 				PointCount,
-				InSettings.LODs,
+				MakeArrayView(InSettings.LODs.GetData(), LODCount),
 				CountPerLOD,
 				PointLODMasks);
 

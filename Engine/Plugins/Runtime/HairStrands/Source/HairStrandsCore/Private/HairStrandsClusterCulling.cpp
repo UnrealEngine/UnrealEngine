@@ -199,7 +199,7 @@ void AddInstanceToClusterData(FHairGroupInstance* In, FHairStrandClusterData& Ou
 	HairGroupCluster.InstanceRegisteredIndex = In->RegisteredIndex;
 	HairGroupCluster.HairGroupPublicPtr = In->HairGroupPublicData;
 	HairGroupCluster.LODBias  = In->HairGroupPublicData->GetLODBias();
-	HairGroupCluster.LODIndex = In->HairGroupPublicData->GetLODIndex();
+	HairGroupCluster.LODIndex = In->Strands.ClusterResource->BulkData.GetClampedLODIndex(In->HairGroupPublicData->GetLODIndex());
 	HairGroupCluster.bVisible = In->HairGroupPublicData->GetLODVisibility();
 
 	// These buffer are create during the culling pass
