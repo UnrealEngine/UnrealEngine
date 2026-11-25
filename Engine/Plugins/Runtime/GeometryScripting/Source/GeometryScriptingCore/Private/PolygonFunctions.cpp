@@ -427,6 +427,7 @@ FGeometryScriptGeneralPolygonList UGeometryScriptLibrary_PolygonListFunctions::P
 	{
 		// Subtracting nothing
 		*PolygonListResult.Polygons = *PolygonList.Polygons;
+		return PolygonListResult;
 	}
 	UE::Geometry::PolygonsDifference(*PolygonList.Polygons, *PolygonsToSubtract.Polygons, *PolygonListResult.Polygons);
 	return PolygonListResult;
