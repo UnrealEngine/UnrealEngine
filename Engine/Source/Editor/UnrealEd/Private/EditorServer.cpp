@@ -2138,6 +2138,35 @@ bool UEditorEngine::ShouldAbortBecauseOfUnsavedWorld()
 	return false;
 }
 
+bool UEditorEngine::ShouldAbortBecauseOfUnsavedWorldToLoad(const FString& LongPackageName)
+{
+	UPackage* Package = FindPackage(nullptr, *LongPackageName);
+	if (!Package)
+	{
+		return false;
+	}
+
+	UWorld* World = UWorld::FindWorldInPackage(Package);
+	if (!World)
+	{
+		World = UWorld::FollowWorldRedirectorInPackage(Package);
+	}
+
+	// Map_Load only re-uses uninitialized worlds; any other world (e.g. a level asset created or loaded without being opened) is unloaded
+	// and reloaded from disk. Newly created and dirty packages can't be unloaded, so the load would fail on the world leak check.
+	if (World && World->HasEverBeenInitialized() && World != GetEditorWorldContext().World())
+	{
+		const UPackage* WorldPackage = World->GetPackage();
+		if (WorldPackage->HasAnyPackageFlags(PKG_NewlyCreated) || WorldPackage->IsDirty())
+		{
+			UE_LOGF(LogEditorServer, Warning, "Can't load map %ls: it is already loaded with unsaved changes.", *LongPackageName);
+			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("UnrealEd", "MapLoadFailed_UnsavedWorldToLoad", "Can't load {0}: it is already loaded with unsaved changes. Save it first."), FText::FromString(LongPackageName)));
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
  * Prompts the user to save the current map if necessary, then creates a new (blank) map.
  */
@@ -2412,6 +2441,12 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					FFormatNamedArguments Arguments;
 					Arguments.Add(TEXT("Reason"), NotMapReason);
 					FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("MapLoadFailed", "Failed to load map!\n{Reason}"), Arguments));
+					return false;
+				}
+
+				// FEditorFileUtils::LoadMap checks this before tearing down the current world, this covers direct MAP LOAD commands.
+				if (ShouldAbortBecauseOfUnsavedWorldToLoad(LongTempFname))
+				{
 					return false;
 				}
 
