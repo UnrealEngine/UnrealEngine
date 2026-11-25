@@ -80,8 +80,11 @@ uint4 PackSampledMaterial(FSubstrateSampledMaterial In)
 	if (In.bIsSLW)    { Type = 5; }
 	if (In.bIsValid && Type == 0)  { Type = 3; /*bIsComplex*/ }
 
+	// Select the normal encoding from the quantized anisotropy magnitude, as UnpackSampledMaterial does
+	const uint PackedAniso8bits = (PackR8(abs(In.Anisotropy)) & 0xFE) | (In.Anisotropy > 0 ? 1u : 0u);
+
 	uint DataX;
-	if (In.Anisotropy == 0)
+	if ((PackedAniso8bits & 0xFE) == 0) // Compare the packed bits as the unpacker does for a matching normal encoding/decoding behavior since PackR8 is lossy.
 	{
 		DataX = SubstratePackNormal24(In.WorldNormal);
 	}
@@ -90,9 +93,8 @@ uint4 PackSampledMaterial(FSubstrateSampledMaterial In)
 		DataX = SubstratePackNormalAndTangent(In.WorldNormal, In.WorldTangent);
 	}
 
-	const uint PackedAniso8bits = (PackR8(abs(In.Anisotropy)) & 0xFE) | (In.Anisotropy > 0 ? 1u : 0u);
-	const uint DataZ = 
-		((Type & 0x3)												 << 24) |
+	const uint DataZ =
+		((Type & 0x7)												 << 24) |
 		((In.bIsFirstPerson								? 0x1 : 0x0) << 27) |
 		((In.bHasSecondSpecularLobe						? 0x1 : 0x0) << 28) |
 		((In.bAllowSpatialFilter						? 0x1 : 0x0) << 29) |
@@ -100,7 +102,7 @@ uint4 PackSampledMaterial(FSubstrateSampledMaterial In)
 		((In.bNeedsSeparateSubsurfaceLightAccumulation	? 0x1 : 0x0) << 31);
 	const uint DataW = 
 		Pack10F(In.PDF) |
-		((In.ClosureIndex & 0x3u) << 10) |
+		((In.ClosureIndex & 0x7u) << 10) |
 		((In.IrradianceAO & 0xFF) << 16) |
 		(PackedAniso8bits << 24);
 
