@@ -19,6 +19,8 @@
 #include "Engine/Console.h"
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
+#include "GlobalShader.h"
+#include "GlobalShaderMapCompiling.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "RHIShaderPlatform.h"
 #include "UObject/UObjectIterator.h"
@@ -307,6 +309,16 @@ FODSCManager::FODSCManager()
 	// The same argument as the ODSC server commandlet and the editor server use. The cvar is the setting, this only sets it at startup.
 	FParse::Value(FCommandLine::Get(), TEXT("-odscheartbeat="), GODSCHeartbeatSeconds);
 
+	GLoadGlobalShaderMapHook = [](EShaderPlatform Platform)
+	{
+		if (IsODSCActive())
+		{
+			UE_LOGF(LogShaders, Display, "Trying to load global shaders from ODSC ...");
+			GODSCManager->TryLoadGlobalShaders(Platform);
+			UE_LOGF(LogShaders, Display, "Global shaders from ODSC: %ls", GGlobalShaderMap[Platform] ? TEXT("success") : TEXT("failed"));
+		}
+	};
+
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FODSCManager::OnEnginePreExit);
 	OnScreenMessagesHandle = FCoreDelegates::OnGetOnScreenMessages.AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
 		{
@@ -430,6 +442,7 @@ FODSCManager::~FODSCManager()
 	}
 
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+	GLoadGlobalShaderMapHook = nullptr;
 	StopThread();
 }
 

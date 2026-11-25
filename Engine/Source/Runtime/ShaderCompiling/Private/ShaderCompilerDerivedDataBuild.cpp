@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ShaderCompiler/ShaderCompilerDerivedDataBuild.h"
+#include "ShaderCompilerDerivedDataBuild.h"
+#include "ShaderCompileJobsPrivate.h"
 
 #if WITH_EDITOR
 
@@ -345,7 +346,7 @@ static bool ReadBuildOutput(const DerivedData::FBuildOutput& Output, FShaderComm
 namespace UE
 {
 
-FShaderCompileDerivedDataBuildThreadRunnable::FShaderCompileDerivedDataBuildThreadRunnable(FShaderCompilingManager* InManager)
+FShaderCompileDerivedDataBuildThreadRunnable::FShaderCompileDerivedDataBuildThreadRunnable(FShaderCompileJobManager* InManager)
 	: FShaderCompileThreadRunnableBase(InManager)
 	, State(MakePimpl<FState>())
 {
@@ -465,7 +466,7 @@ int32 FShaderCompileDerivedDataBuildThreadRunnable::CompilingLoop()
 			SingleJob.Output = FShaderCompilerOutput();
 			SingleJob.UpdateStatus(EShaderCompileJobStatus::Pending, EShaderCompileJobCompletionMethod::LocalExecution);
 		});
-		FShaderCompileUtilities::ExecuteShaderCompileJob(*Job);
+		FShaderCompileJobUtilities::ExecuteShaderCompileJob(*Job);
 	}
 
 	if (!FinishedJobs.IsEmpty() || !LocalJobs.IsEmpty())

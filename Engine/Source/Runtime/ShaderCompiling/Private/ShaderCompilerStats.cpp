@@ -4,7 +4,7 @@
 	ShaderCompilerStats.cpp: Implements FShaderCompilerStats.
 =============================================================================*/
 
-#include "ShaderCompilerPrivate.h"
+#include "ShaderCompileJobsPrivate.h"
 
 #include "AnalyticsEventAttribute.h"
 #include "CoreMinimal.h"
@@ -172,7 +172,7 @@ static void DumpShaderTimingsToCSVFile(const TCHAR* Filename, const TMap<FString
 {
 #if ALLOW_DEBUG_FILES
 	// Ensure output folder exists
-	const FString& OutputDirectory = GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory();
+	const FString& OutputDirectory = GShaderCompileJobManager->GetAbsoluteShaderDebugInfoDirectory();
 	if (!IFileManager::Get().DirectoryExists(*OutputDirectory))
 	{
 		IFileManager::Get().MakeDirectory(*OutputDirectory, true);
@@ -213,7 +213,7 @@ static void DumpShaderWorkerDiagnosticsToCSVFile(const TCHAR* Filename, const TA
 {
 #if ALLOW_DEBUG_FILES
 	// Ensure output folder exists
-	const FString& OutputDirectory = GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory();
+	const FString& OutputDirectory = GShaderCompileJobManager->GetAbsoluteShaderDebugInfoDirectory();
 	if (!IFileManager::Get().DirectoryExists(*OutputDirectory))
 	{
 		IFileManager::Get().MakeDirectory(*OutputDirectory, true);
@@ -405,7 +405,7 @@ void FShaderCompilerStats::WriteStatSummary()
 			double EffectiveParallelization = TotalThreadTimeForAllShaders / TotalTimeAtLeastOneJobWasInFlight;
 			if (Counters.DistributedJobBatchesSeen == 0)
 			{
-				UE_LOGF(LogShaderCompilers, Display, "Effective parallelization: %.2f (times faster than compiling all shaders on one thread). Compare with number of workers: %d - %f", EffectiveParallelization, GShaderCompilingManager->GetNumLocalWorkers(), EffectiveParallelization/(double)GShaderCompilingManager->GetNumLocalWorkers());
+				UE_LOGF(LogShaderCompilers, Display, "Effective parallelization: %.2f (times faster than compiling all shaders on one thread). Compare with number of workers: %d - %f", EffectiveParallelization, GShaderCompileJobManager->GetNumLocalWorkers(), EffectiveParallelization/(double)GShaderCompileJobManager->GetNumLocalWorkers());
 			}
 			else
 			{

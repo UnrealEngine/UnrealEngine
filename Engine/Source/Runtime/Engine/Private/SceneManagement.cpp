@@ -44,11 +44,6 @@ bool AreCompressedTransformsSupported()
 	return FDataDrivenShaderPlatformInfo::GetSupportSceneDataCompressedTransforms(GMaxRHIShaderPlatform);
 }
 
-bool DoesPlatformSupportDistanceFields(const FStaticShaderPlatform Platform)
-{
-	return FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform);
-}
-
 bool DoesPlatformSupportDistanceFieldShadowing(EShaderPlatform Platform)
 {
 	return DoesPlatformSupportDistanceFields(Platform);
@@ -57,16 +52,6 @@ bool DoesPlatformSupportDistanceFieldShadowing(EShaderPlatform Platform)
 bool DoesPlatformSupportDistanceFieldAO(EShaderPlatform Platform)
 {
 	return DoesPlatformSupportDistanceFields(Platform) && (!IsMobilePlatform(Platform) || IsMobileDistanceFieldAOEnabled(Platform));
-}
-
-bool DoesProjectSupportDistanceFields()
-{
-	static const auto CVarGenerateDF = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.GenerateMeshDistanceFields"));
-	static const auto CVarDFIfNoHWRT = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DistanceFields.SupportEvenIfHardwareRayTracingSupported"));
-
-	return DoesPlatformSupportDistanceFields(GMaxRHIShaderPlatform)
-		&& CVarGenerateDF->GetValueOnAnyThread() != 0
-		&& (CVarDFIfNoHWRT->GetValueOnAnyThread() != 0 || !IsRayTracingAllowed());
 }
 
 bool ShouldAllPrimitivesHaveDistanceField(EShaderPlatform ShaderPlatform)

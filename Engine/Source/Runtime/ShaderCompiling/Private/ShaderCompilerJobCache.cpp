@@ -5,13 +5,12 @@
 	Implements FShaderCompileJobCollection as well as internal class FShaderJobCache.
 =============================================================================*/
 
-#include "ShaderCompilerPrivate.h"
+#include "ShaderCompileJobsPrivate.h"
 
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "Math/UnitConversion.h"
 #include "Misc/FileHelper.h"
-#include "ODSC/ODSCManager.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
@@ -202,19 +201,6 @@ bool IsMaterialMapDDCEnabled()
 	// If we are loading individual shaders from the shader job cache for ODSC, don't attempt to load full material maps. 
 	// Otherwise always load/cache material maps in cooks.
 	return (IsShaderJobCacheDDCEnabled() == false) || IsRunningCookCommandletAndNotODSCServer();
-}
-
-bool ShouldCompileODSCOnlyShaders()
-{
-#if WITH_EDITOR
-	static const bool bIsODSCEditor = !IsMaterialMapDDCEnabled();
-	return bIsODSCEditor;
-#elif WITH_ODSC
-	static const bool bIsODSCClient = FODSCManager::IsODSCActive();
-	return bIsODSCClient;
-#else
-	return false;
-#endif
 }
 
 static bool IsShaderJobCacheDDCRemotePolicyEnabled()
@@ -879,7 +865,7 @@ private:
 		Job.PendingPriority = EShaderCompileJobPriority::None;
 	}
 
-	/** From FShaderCompilingManager, guards access to FShaderMapCompileResults written in ProcessFinishedJob */
+	/** From FShaderCompileJobManager, guards access to FShaderMapCompileResults written in ProcessFinishedJob */
 	FCriticalSection& CompileQueueSection;
 
 	/** Guards access to the structure */
@@ -1109,6 +1095,11 @@ FShaderCompileJobCollection::FShaderCompileJobCollection(FCriticalSection& InCom
 	JobsCache = MakePimpl<FShaderJobCache>(InCompileQueueSection);
 }
 
+FShaderCompileJobCollection::~FShaderCompileJobCollection()
+{
+	IConsoleManager::Get().UnregisterConsoleObject(PrintStatsCmd);
+}
+
 // Pass through functions to inner FShaderJobCache implementation class
 FShaderCompileJob* FShaderCompileJobCollection::PrepareJob(uint32 InId, const FShaderCompileJobKey& InKey, EShaderCompileJobPriority InPriority)
 {
@@ -1182,7 +1173,7 @@ int32 FShaderCompileJobCollection::GetPendingJobs(EShaderCompilerWorkerType InWo
 
 void FShaderCompileJobCollection::HandlePrintStats()
 {
-	GShaderCompilingManager->PrintStats();
+	GShaderCompileJobManager->PrintStats();
 }
 
 void FShaderJobCache::InternalSetPriority(FShaderCommonCompileJob* Job, EShaderCompileJobPriority InPriority)

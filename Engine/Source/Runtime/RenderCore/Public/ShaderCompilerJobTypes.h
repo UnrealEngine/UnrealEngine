@@ -360,6 +360,7 @@ public:
 	RENDERCORE_API static uint32 GetNextJobId();
 
 protected:
+	friend class FShaderCompileJobManager;
 	friend class FShaderCompilingManager;
 	friend class FShaderPipelineCompileJob;
 

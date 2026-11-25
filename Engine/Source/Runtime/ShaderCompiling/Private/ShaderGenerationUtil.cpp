@@ -4,17 +4,18 @@
 	ShaderGenerationUtil.cpp: Shader generation utilities.
 =============================================================================*/
 
-#include "ShaderCompiler.h"
+#include "ShaderGenerationUtil.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
+#include "DistanceFieldSupport.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/FileHelper.h"
 #include "RenderUtils.h"
-#include "SceneManagement.h"
 #include "Serialization/ShaderKeyGenerator.h"
+#include "ShaderCompileJobManager.h"
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderMaterial.h"
 
@@ -1609,144 +1610,6 @@ static FString GetAutoGenDirectory(EShaderPlatform TargetPlatform)
 	FString PlatformName = FDataDrivenShaderPlatformInfo::GetName(TargetPlatform).ToString();
 	FString AutogenHeaderDirectory = FPaths::ProjectIntermediateDir() / TEXT("ShaderAutogen") / PlatformName;
 	return AutogenHeaderDirectory;
-}
-
-
-
-static void SetSharedGBufferSlots(bool Slots[])
-{
-	Slots[GBS_SceneColor] = true;
-	Slots[GBS_WorldNormal] = true;
-	Slots[GBS_PerObjectGBufferData] = true;
-	Slots[GBS_Metallic] = true;
-	Slots[GBS_Specular] = true;
-	Slots[GBS_Roughness] = true;
-	Slots[GBS_ShadingModelId] = true;
-	Slots[GBS_SelectiveOutputMask] = true;
-	Slots[GBS_BaseColor] = true;
-	Slots[GBS_GenericAO] = true;
-	Slots[GBS_AO] = false;// true; // figure this out later
-}
-
-// If we are storing writing to the GBuffer, what slots does this shading model write? Ignores the other forward-shading effects
-// like the dual blending of ThinTranslucent or fogging.
-// If we are going one GBuffer for all shader model formats, then we treat all custom data as a single RGBA8 value (bMergeCustom=true). But
-// if each shading model has a unique GBuffer format, we set it to false to pack each format as tightly as possible.
-static void SetSlotsForShadingModelType(bool Slots[], EMaterialShadingModel ShadingModel, bool bMergeCustom)
-{
-	switch (ShadingModel)
-	{
-	case MSM_Unlit:
-		Slots[GBS_SceneColor] = true;
-		break;
-	case MSM_DefaultLit:
-		SetSharedGBufferSlots(Slots);
-		break;
-	case MSM_Subsurface:
-		SetSharedGBufferSlots(Slots);
-		if (bMergeCustom)
-		{
-			Slots[GBS_CustomData] = true;
-		}
-		else
-		{
-			Slots[GBS_SubsurfaceColor] = true;
-			Slots[GBS_Opacity] = true;
-		}
-		break;
-	case MSM_PreintegratedSkin:
-		SetSharedGBufferSlots(Slots);
-		if (bMergeCustom)
-		{
-			Slots[GBS_CustomData] = true;
-		}
-		else
-		{
-			Slots[GBS_SubsurfaceColor] = true;
-			Slots[GBS_Opacity] = true;
-		}
-		break;
-	case MSM_ClearCoat:
-		SetSharedGBufferSlots(Slots);
-		if (bMergeCustom)
-		{
-			Slots[GBS_CustomData] = true;
-		}
-		else
-		{
-			Slots[GBS_ClearCoat] = true;
-			Slots[GBS_ClearCoatRoughness] = true;
-		}
-		break;
-	case MSM_SubsurfaceProfile:
-		SetSharedGBufferSlots(Slots);
-		if (bMergeCustom)
-		{
-			Slots[GBS_CustomData] = true;
-		}
-		else
-		{
-			Slots[GBS_SubsurfaceProfile] = true;
-			Slots[GBS_Opacity] = true;
-		}
-		break;
-	case MSM_TwoSidedFoliage:
-		SetSharedGBufferSlots(Slots);
-		if (bMergeCustom)
-		{
-			Slots[GBS_CustomData] = true;
-		}
-		else
-		{
-			Slots[GBS_SubsurfaceColor] = true;
-			Slots[GBS_Opacity] = true;
-		}
-		break;
-	case MSM_Hair:
-		SetSharedGBufferSlots(Slots);
-		if (bMergeCustom)
-		{
-			Slots[GBS_CustomData] = true;
-		}
-		else
-		{
-			Slots[GBS_HairSecondaryWorldNormal] = true;
-			Slots[GBS_HairBacklit] = true;
-		}
-		break;
-	case MSM_Cloth:
-		SetSharedGBufferSlots(Slots);
-		if (bMergeCustom)
-		{
-			Slots[GBS_CustomData] = true;
-		}
-		else
-		{
-			Slots[GBS_SubsurfaceColor] = true;
-			Slots[GBS_Cloth] = true;
-		}
-		break;
-	case MSM_Eye:
-		SetSharedGBufferSlots(Slots);
-		if (bMergeCustom)
-		{
-			Slots[GBS_CustomData] = true;
-		}
-		else
-		{
-			Slots[GBS_SubsurfaceProfile] = true;
-			Slots[GBS_IrisNormal] = true;
-			Slots[GBS_Opacity] = true;
-		}
-		break;
-	case MSM_SingleLayerWater:
-		SetSharedGBufferSlots(Slots);
-		Slots[GBS_SeparatedMainDirLight] = true;
-		break;
-	case MSM_ThinTranslucent:
-		// thin translucent doesn't write to the GBuffer
-		break;
-	}
 }
 
 enum class EGBufferSlotUsage : uint8

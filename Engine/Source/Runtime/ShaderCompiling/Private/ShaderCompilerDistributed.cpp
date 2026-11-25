@@ -8,7 +8,7 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "ShaderCompiler.h"
+#include "ShaderCompileJobsPrivate.h"
 #include "ShaderCompilerJobTypes.h"
 #include "ShaderCompiler/ShaderCompilerInternal.h"
 #include "ShaderCompileWorkerUtil.h"
@@ -56,7 +56,7 @@ public:
 };
 
 /** Initialization constructor. */
-FShaderCompileDistributedThreadRunnable_Interface::FShaderCompileDistributedThreadRunnable_Interface(class FShaderCompilingManager* InManager, IDistributedBuildController& InController)
+FShaderCompileDistributedThreadRunnable_Interface::FShaderCompileDistributedThreadRunnable_Interface(class FShaderCompileJobManager* InManager, IDistributedBuildController& InController)
 	: FShaderCompileThreadRunnableBase(InManager)
 	, NumDispatchedJobs(0)
 	, CachedController(InController)
@@ -431,7 +431,7 @@ static void TransferJobsToLocalWorker(TSparseArray<TUniquePtr<FDistributedShader
 		Iter.RemoveCurrent();
 	}
 
-	GShaderCompilingManager->TransferJobsToLocalWorker(ShaderJobs);
+	GShaderCompileJobManager->TransferJobsToLocalWorker(ShaderJobs);
 }
 
 // Deletes a task transfer file, retrying briefly since a remote agent or scanner can still hold it.
@@ -671,7 +671,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 							SingleJob.UpdateStatus(EShaderCompileJobStatus::Pending, EShaderCompileJobCompletionMethod::LocalExecution);
 						});
 
-					FShaderCompileUtilities::ExecuteShaderCompileJob(*Job);
+					FShaderCompileJobUtilities::ExecuteShaderCompileJob(*Job);
 				}
 			}
 

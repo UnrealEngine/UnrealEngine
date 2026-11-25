@@ -4,13 +4,13 @@
 	ShaderCompilerInternal.cpp: Implements FShaderCompileInternalUtilities.
 =============================================================================*/
 
-#include "ShaderCompilerInternal.h"
-#include "ShaderCompiler.h"
+#include "ShaderCompiler/ShaderCompilerInternal.h"
+#include "ShaderCompileJobsPrivate.h"
 
 
 void FShaderCompileInternalUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob& Job)
 {
-	FShaderCompileUtilities::ExecuteShaderCompileJob(Job);
+	FShaderCompileJobUtilities::ExecuteShaderCompileJob(Job);
 }
 
 void FShaderCompileInternalUtilities::EnableDumpDebugInfoForRetry(FShaderCommonCompileJob& Job)
@@ -20,9 +20,9 @@ void FShaderCompileInternalUtilities::EnableDumpDebugInfoForRetry(FShaderCommonC
 		{
 			if (SingleJob.Input.DumpDebugInfoPath.IsEmpty())
 			{
-				SingleJob.Input.DumpDebugInfoPath = GShaderCompilingManager->CreateShaderDebugInfoPath(SingleJob.Input);
+				SingleJob.Input.DumpDebugInfoPath = GShaderCompileJobManager->CreateShaderDebugInfoPath(SingleJob.Input);
 				// Any reissued jobs due to this condition will dump debug information, so increment the dump count here
-				GShaderCompilingManager->IncrementNumDumpedShaderSources();
+				GShaderCompileJobManager->IncrementNumDumpedShaderSources();
 			}
 		}
 	);

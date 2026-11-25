@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ShaderCompiler.h"
+#include "ShaderCompileJobManager.h"
 
 #if WITH_EDITOR
 
@@ -19,7 +19,7 @@ namespace UE
 class FShaderCompileDerivedDataBuildThreadRunnable final : public FShaderCompileThreadRunnableBase
 {
 public:
-	explicit FShaderCompileDerivedDataBuildThreadRunnable(FShaderCompilingManager* InManager);
+	explicit FShaderCompileDerivedDataBuildThreadRunnable(FShaderCompileJobManager* InManager);
 	~FShaderCompileDerivedDataBuildThreadRunnable() = default;
 
 	static bool IsEnabled();

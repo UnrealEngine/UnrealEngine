@@ -1,0 +1,14 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "RHIShaderPlatform.h"
+
+#define UE_API RENDERCORE_API
+
+UE_API bool DoesPlatformSupportDistanceFields(const FStaticShaderPlatform Platform);
+
+/** False when the project settings that enable mesh distance fields are off or not registered. */
+UE_API bool DoesProjectSupportDistanceFields();
+
+#undef UE_API

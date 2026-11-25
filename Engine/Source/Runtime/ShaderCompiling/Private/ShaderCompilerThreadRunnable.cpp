@@ -5,7 +5,7 @@
 	Implements FShaderCompileThreadRunnableBase and FShaderCompileThreadRunnable.
 =============================================================================*/
 
-#include "ShaderCompilerPrivate.h"
+#include "ShaderCompileJobsPrivate.h"
 
 #include "Async/ParallelFor.h"
 #include "HAL/PlatformFile.h"
@@ -19,7 +19,6 @@
 #include "ProfilingDebugging/StallDetector.h"
 #include "ShaderCompilerMemoryLimit.h"
 #include "ShaderCompileWorkerUtil.h"
-#include "AssetCompilingManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 
@@ -273,7 +272,7 @@ struct FShaderCompileWorkerInfo
 	}
 };
 
-FShaderCompileThreadRunnableBase::FShaderCompileThreadRunnableBase(FShaderCompilingManager* InManager)
+FShaderCompileThreadRunnableBase::FShaderCompileThreadRunnableBase(FShaderCompileJobManager* InManager)
 	: WorkerStateHash(0)
 	, WorkerStateChangeTimestamp(-1.0)
 	, PriorityIndexRange(0, NumShaderCompileJobPriorities - 1)
@@ -283,6 +282,11 @@ FShaderCompileThreadRunnableBase::FShaderCompileThreadRunnableBase(FShaderCompil
 {
 	if (GShaderCompilerCurrentMemoryLimitInMiB == -1)
 		GShaderCompilerCurrentMemoryLimitInMiB = GShaderCompilerConfiguredMemoryLimitInMiB;
+}
+
+FShaderCompileThreadRunnableBase::~FShaderCompileThreadRunnableBase()
+{
+	delete Thread;
 }
 
 bool FShaderCompileThreadRunnableBase::WorkerStateHeartbeat(uint64 InWorkerStateHash)
@@ -329,7 +333,7 @@ TInterval<int32> FShaderCompileThreadRunnableBase::GetPriorityRange() const
 	return PriorityIndexRange;
 }
 
-FShaderCompileThreadRunnable::FShaderCompileThreadRunnable(FShaderCompilingManager* InManager)
+FShaderCompileThreadRunnable::FShaderCompileThreadRunnable(FShaderCompileJobManager* InManager)
 	: FShaderCompileThreadRunnableBase(InManager)
 {
 	for (uint32 WorkerIndex = 0; WorkerIndex < Manager->NumShaderCompilingThreads; WorkerIndex++)
@@ -886,14 +890,14 @@ bool FShaderCompileThreadRunnable::LaunchWorkersIfNeeded()
 		{
 			// Skip if nothing to do
 			// Also, use the opportunity to free OS resources by cleaning up handles of no more running processes
-			if (CurrentWorkerInfo.WorkerProcess.IsValid() && !FShaderCompilingManager::IsShaderCompilerWorkerRunning(CurrentWorkerInfo.WorkerProcess))
+			if (CurrentWorkerInfo.WorkerProcess.IsValid() && !FShaderCompileJobManager::IsShaderCompilerWorkerRunning(CurrentWorkerInfo.WorkerProcess))
 			{
 				CurrentWorkerInfo.CloseWorkerProcess();
 			}
 			continue;
 		}
 
-		if (!CurrentWorkerInfo.WorkerProcess.IsValid() || (bCheckForWorkerRunning && !FShaderCompilingManager::IsShaderCompilerWorkerRunning(CurrentWorkerInfo.WorkerProcess)))
+		if (!CurrentWorkerInfo.WorkerProcess.IsValid() || (bCheckForWorkerRunning && !FShaderCompileJobManager::IsShaderCompilerWorkerRunning(CurrentWorkerInfo.WorkerProcess)))
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompileThreadRunnable::LaunchingWorkers);
 
@@ -1067,7 +1071,7 @@ void FShaderCompileThreadRunnable::CompileDirectlyThroughDll()
 			for (int32 JobIndex = 0; JobIndex < CurrentWorkerInfo.QueuedJobs.Num(); JobIndex++)
 			{
 				FShaderCommonCompileJob& CurrentJob = *CurrentWorkerInfo.QueuedJobs[JobIndex];
-				FShaderCompileUtilities::ExecuteShaderCompileJob(CurrentJob);
+				FShaderCompileJobUtilities::ExecuteShaderCompileJob(CurrentJob);
 			}
 
 			CurrentWorkerInfo.bComplete = true;
@@ -1826,12 +1830,7 @@ void FShaderCompileThreadRunnable::UpdateDynamicSCWMemoryBudget(const FShaderCom
 	Reserve += static_cast<int64>(GShaderCompilerAssetMemoryLoanInMiB)*1024ll*1024ll;	//	Include any additional requested. (Typically by asset compilation.)
 	const int64 AllocationGranularity = static_cast<int64>(DynamicSCWBudgetGranularityInMiB)*1024ll*1024ll;
 
-	FQueuedThreadPoolWrapper* AssetThreadPool = static_cast<FQueuedThreadPoolWrapper*>(FAssetCompilingManager::Get().GetThreadPool());
-	if(AssetThreadPool)
-	{
-		const int64 QueuedAssetMemory = AssetThreadPool->GetEstimatedMemory();
-		Reserve -= QueuedAssetMemory;
-	}
+	Reserve -= Manager->GetQueuedAssetMemory();
 	int64 MemoryAvailable = SystemAvailableMemory - Reserve;	//	Note, can be negative at this point.
 
 	int64 ShaderCompilationUsage = SCMemoryUsage.VirtualMemory;

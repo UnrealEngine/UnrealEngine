@@ -4,11 +4,10 @@
 
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "GlobalBeginCompileShader.h"
 #include "MIR/MIRModule.h"
 
 #if WITH_EDITOR
-
-bool UseMaterialVSUniformBuffer();
 
 namespace MIR {
 

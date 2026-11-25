@@ -88,6 +88,7 @@ public class Engine : ModuleRules
 				"MessagingCommon",
 				"RenderCore",
 				"EngineCore",
+				"ShaderCompiling",
 				"AnalyticsET",
 				"RHI",
 				"Sockets",
@@ -113,8 +114,11 @@ public class Engine : ModuleRules
 				"ToolsetCore"
 		]);
 
-		// The global shader cache functions moved to EngineCore, dependents of Engine keep linking them.
-		PublicLinkDependencyModuleNames.Add("EngineCore");
+		// Dependents of Engine keep linking what moved to these modules.
+		PublicLinkDependencyModuleNames.AddRange([
+			"EngineCore",
+			"ShaderCompiling",
+		]);
 
 		if (Target.bCompileAgainstApplicationCore)
 		{

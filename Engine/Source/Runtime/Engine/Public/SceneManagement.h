@@ -20,6 +20,7 @@
 #include "HitProxies.h"
 #include "SceneTypes.h"
 #include "ConvexVolume.h"
+#include "DistanceFieldSupport.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "RendererInterface.h"
@@ -1086,13 +1087,9 @@ public:
 	}
 };
 
-ENGINE_API bool DoesPlatformSupportDistanceFields(const FStaticShaderPlatform Platform);
-
 ENGINE_API bool DoesPlatformSupportDistanceFieldShadowing(EShaderPlatform Platform);
 
 ENGINE_API bool DoesPlatformSupportDistanceFieldAO(EShaderPlatform Platform);
-
-ENGINE_API bool DoesProjectSupportDistanceFields();
 
 ENGINE_API bool ShouldAllPrimitivesHaveDistanceField(EShaderPlatform ShaderPlatform);
 
