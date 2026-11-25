@@ -686,10 +686,6 @@ public:
 	virtual void GetLightIESAtlasSlot(const FLightSceneProxy* Proxy, FLightRenderParameters* Out) override;
 	virtual void GetRectLightAtlasSlot(const FRectLightSceneProxy* Proxy, FLightRenderParameters* Out) override;
 
-	virtual void AddLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override;
-	virtual void RemoveLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override;
-	virtual bool HasAnyLocalFogVolume() const override;
-
 	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override;
 	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override;
 	virtual void UpdateAmbientLightingVolumeTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) override;

@@ -16,7 +16,7 @@ public:
 	ENGINE_API FLocalFogVolumeSceneProxy(const ULocalFogVolumeComponent* InComponent);
 	ENGINE_API ~FLocalFogVolumeSceneProxy();
 
-	void UpdateComponentTransform(const FTransform& Transform);
+	ENGINE_API void UpdateComponentTransform(const FTransform& Transform);
 
 	FTransform FogTransform;
 

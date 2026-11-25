@@ -18,6 +18,10 @@
 #include "LocalFogVolumeSceneProxy.h"
 #include "MobileFogRendering.h"
 #include "PixelShaderUtils.h"
+#include "StateStream/LocalFogVolumeStateStream.h"
+#include "StateStream/RenderStateStreamConsumer.h"
+#include "StateStream/StateStreamRenderInterface.h"
+#include "StateStream/StateStreamSceneExtension.h"
 
 
 // The runtime ON/OFF toggle
@@ -134,7 +138,7 @@ bool ProjectSupportsLocalFogVolumes()
 bool ShouldRenderLocalFogVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
 	const FEngineShowFlags& EngineShowFlags = SceneViewFamily.EngineShowFlags;
-	if (Scene && Scene->HasAnyLocalFogVolume() && EngineShowFlags.Fog && !SceneViewFamily.UseDebugViewPS())
+	if (Scene && Scene->GetExtension<FLocalFogVolumeSceneExtension>().HasAnyLocalFogVolume() && EngineShowFlags.Fog && !SceneViewFamily.UseDebugViewPS())
 	{
 		return ProjectSupportsLocalFogVolumes() && (CVarLocalFogVolume.GetValueOnRenderThread() > 0);
 	}
@@ -287,44 +291,69 @@ void SetDummyLocalFogVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FViewInfo*
 
 IMPLEMENT_SCENE_EXTENSION(FLocalFogVolumeSceneExtension);
 
-void FLocalFogVolumeSceneExtension::AddLocalFogVolume(FLocalFogVolumeSceneProxy* FogProxy)
-{
-	check(FogProxy);
-	FLocalFogVolumeSceneExtension* Extension = this;
+using FLocalFogVolumeEntity = UE::StateStream::LocalFogVolume::FEntity;
+using FLocalFogVolumeContext = UE::StateStream::TEntityConsumerContext<FLocalFogVolumeEntity>;
 
-	ENQUEUE_RENDER_COMMAND(FAddLocalFogVolumeCommand)(
-		[Extension, FogProxy](FRHICommandListImmediate& RHICmdList)
+FLocalFogVolumeSceneExtension::~FLocalFogVolumeSceneExtension()
+{
+	// Entities the scene's last update did not see deleted: the scene owns their proxies.
+	for (FLocalFogVolumeSceneProxy* Proxy : LocalFogVolumes)
+	{
+		delete Proxy;
+	}
+}
+
+void FLocalFogVolumeSceneExtension::InitExtension(FScene& InScene)
+{
+	if (FStateStreamSceneExtension* StateStreamExtension = InScene.GetExtensionPtr<FStateStreamSceneExtension>())
+	{
+		StateStreamExtension->AddStateStreams<FLocalFogVolumeEntity>();
+	}
+}
+
+void FLocalFogVolumeSceneExtension::UpdateSceneLocalFogVolumes()
+{
+	UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(&Scene);
+	if (!Consumer)
+	{
+		return;
+	}
+
+	Consumer->ForeachDeletedEntities([this, Consumer](const FLocalFogVolumeEntity&, const FLocalFogVolumeContext& Context)
+	{
+		const int32 Id = Consumer->GetSceneDataId(Context);
+		// Never added (created and deleted within one window): the created walk below deletes its proxy.
+		if (Id == INDEX_NONE)
 		{
-			check(!Extension->LocalFogVolumes.Contains(FogProxy));
-			Extension->LocalFogVolumes.Push(FogProxy);
-		} );
-}
+			return;
+		}
+		delete LocalFogVolumes[Id];
+		LocalFogVolumes.RemoveAt(Id);
+		// Its id is freed: a stale binding would hide a recreated entity from the created walk.
+		Consumer->RemoveRenderData<FLocalFogVolumeEntity>(Context.EntityIndex);
+	});
 
-void FLocalFogVolumeSceneExtension::RemoveLocalFogVolume(FLocalFogVolumeSceneProxy* FogProxy)
-{
-	check(FogProxy);
-	FLocalFogVolumeSceneExtension* Extension = this;
-
-	ENQUEUE_RENDER_COMMAND(FRemoveLocalFogVolumeCommand)(
-		[Extension, FogProxy](FRHICommandListImmediate& RHICmdList)
+	// Created walks only report unbound entities, so each volume is added once.
+	Consumer->ForeachCreatedEntities([this, Consumer](const FLocalFogVolumeEntity&, const FLocalFogVolumeContext& Context)
+	{
+		UE::StateStream::LocalFogVolume::FProxyComponent ProxyComponent;
+		if (!Consumer->ExtractComponentData<FLocalFogVolumeEntity>(Context.EntityIndex, ProxyComponent) || !ProxyComponent.SceneProxy)
 		{
-			Extension->LocalFogVolumes.RemoveSingle(FogProxy);
-		} );
-}
+			return;
+		}
+		if (Context.bIsDeleted)
+		{
+			delete ProxyComponent.SceneProxy;
+			return;
+		}
+		Consumer->AddRenderData<FLocalFogVolumeEntity>(Context.EntityIndex, LocalFogVolumes.Add(ProxyComponent.SceneProxy));
+	});
 
-void FScene::AddLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy)
-{
-	GetExtension<FLocalFogVolumeSceneExtension>().AddLocalFogVolume(FogProxy);
-}
-
-void FScene::RemoveLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy)
-{
-	GetExtension<FLocalFogVolumeSceneExtension>().RemoveLocalFogVolume(FogProxy);
-}
-
-bool FScene::HasAnyLocalFogVolume() const
-{
-	return GetExtension<FLocalFogVolumeSceneExtension>().HasAnyLocalFogVolume();
+	// Dirty walks only report bound entities.
+	Consumer->ForeachDirtyComponents([this, Consumer](const UE::StateStream::LocalFogVolume::FTransformComponent& ComponentData, const FLocalFogVolumeContext& Context)
+	{
+		LocalFogVolumes[Consumer->GetSceneDataId(Context)]->UpdateComponentTransform(ComponentData.Transform);
+	});
 }
 
 /*=============================================================================
@@ -440,7 +469,7 @@ static void LocalFogVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuilder& Gra
 // This is view data because the transform is expressed in translated world space
 void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View, FRDGBuilder& GraphBuilder, FLocalFogVolumeSortingData& Out)
 {
-	const TConstArrayView<FLocalFogVolumeSceneProxy*> LocalFogVolumes = Scene->GetExtension<FLocalFogVolumeSceneExtension>().GetLocalFogVolumes();
+	const TSparseArray<FLocalFogVolumeSceneProxy*>& LocalFogVolumes = Scene->GetExtension<FLocalFogVolumeSceneExtension>().GetLocalFogVolumes();
 	check(LocalFogVolumes.Num() > 0); // We should not get there if there is not any local fog volume.
 
 	// No culling as of today

@@ -2,6 +2,7 @@
 
 #include "EntityStateStream.h"
 #include "StateStream/LightStateStream.h"
+#include "StateStream/LocalFogVolumeStateStream.h"
 #include "StateStream/SkyLightStateStream.h"
 #include "StateStream/StateStreamTypes.h"
 
@@ -12,4 +13,4 @@ REGISTER_ENTITY_STATE_STREAM(InvisibleLightStateStream, UE::StateStream::Light::
 #endif
 
 REGISTER_ENTITY_STATE_STREAM(SkyLightStateStream, UE::StateStream::SkyLight::FEntity, UE::StateStream::FGameProducerType)
-
+REGISTER_ENTITY_STATE_STREAM(LocalFogVolumeStateStream, UE::StateStream::LocalFogVolume::FEntity, UE::StateStream::FGameProducerType)

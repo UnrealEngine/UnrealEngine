@@ -177,10 +177,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void RemoveExponentialHeightFog(uint64 Id) override {}
 	virtual bool HasAnyExponentialHeightFog() const override { return false; }
 
-	virtual void AddLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override {}
-	virtual void RemoveLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override {}
-	virtual bool HasAnyLocalFogVolume() const override { return false; }
-
 	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override {}
 	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override {}
 	virtual void UpdateAmbientLightingVolumeTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) override {}

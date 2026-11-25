@@ -384,23 +384,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool HasAnyExponentialHeightFog() const = 0;
 
 	/**
-	 * Adds a new local height fog component to the scene
-	 *
-	 * @param FogProxy - fog proxy to add
-	 */
-	virtual void AddLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) = 0;
-	/**
-	 * Removes a local height fog component from the scene
-	 *
-	 * @param FogProxy - fog proxy to remove
-	 */
-	virtual void RemoveLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) = 0;
-	/**
-	 * @return True if there are any local height fog potentially enabled in the scene
-	 */
-	virtual bool HasAnyLocalFogVolume() const = 0;
-
-	/**
 	 * Adds a new ambient lighting volume component to the scene
 	 *
 	 * @param VolumeProxy - ambient lighting volume proxy to add

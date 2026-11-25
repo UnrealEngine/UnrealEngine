@@ -4757,7 +4757,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		const bool bShowPointLightWarning = !IsMobilePlatform(ShaderPlatform) ? bUsedPointLightWholeSceneShadow && !FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform) : false;
 		const bool bShowShadowedLightOverflowWarning = Scene->OverflowingDynamicShadowedLights.Num() > 0;
 
-		const bool bLocalFogVolumeInSceneButProjectDisabled = Scene->HasAnyLocalFogVolume() && !ProjectSupportsLocalFogVolumes();
+		const bool bLocalFogVolumeInSceneButProjectDisabled = Scene->GetExtension<FLocalFogVolumeSceneExtension>().HasAnyLocalFogVolume() && !ProjectSupportsLocalFogVolumes();
 		const bool bAmbientLightingVolumeInSceneButProjectDisabled = Scene->HasAnyAmbientLightingVolume() && !ProjectSupportsAmbientLightingVolumes(ShaderPlatform);
 		
 		const bool bLumenHasWarnings = Lumen::WriteWarnings(Scene, ViewFamily.EngineShowFlags, Views, /*FScreenMessageWriter*/ nullptr);

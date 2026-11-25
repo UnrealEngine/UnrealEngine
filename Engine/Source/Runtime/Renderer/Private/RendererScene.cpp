@@ -52,6 +52,7 @@
 #include "LogRenderer.h"
 #include "LightSceneInfo.h"
 #include "LightMapRendering.h"
+#include "LocalFogVolumeRendering.h"
 #include "SkyAtmosphereRendering.h"
 #include "SkyLightSceneExtension.h"
 #include "BasePassRendering.h"
@@ -3337,6 +3338,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	GetExtension<FSkyLightSceneExtension>().UpdateSceneSkyLights();
+	GetExtension<FLocalFogVolumeSceneExtension>().UpdateSceneLocalFogVolumes();
 
 	FLevelCommandSceneExtension& LevelCommandExtension = GetExtension<FLevelCommandSceneExtension>();
 	LevelCommandExtension.OnPreSceneUpdate();

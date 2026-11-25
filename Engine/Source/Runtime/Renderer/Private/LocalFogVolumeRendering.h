@@ -8,13 +8,20 @@
 #include "RenderGraphResources.h"
 #include "SceneView.h"
 #include "Containers/Array.h"
+#include "Containers/SparseArray.h"
 #include "SceneExtensions.h"
 #include "SceneUniformBuffer.h"
+#include "StateStream/StateStreamTypes.h"
 
 class FLocalFogVolumeSceneProxy;
 class FScene;
 class FViewInfo;
 struct FMinimalSceneTextures;
+
+namespace UE::StateStream::LocalFogVolume { struct FEntity; }
+
+/** Each entity binds its index in FLocalFogVolumeSceneExtension::LocalFogVolumes. */
+DECLARE_STATE_STREAM_SCENE_DATA_ID(UE::StateStream::LocalFogVolume::FEntity, int32);
 
 /** The local fog volumes of a scene. */
 class FLocalFogVolumeSceneExtension final : public ISceneExtension
@@ -26,16 +33,22 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene) { return true; }
 
-	/** Game thread: the volume is added / removed on the render thread. */
-	void AddLocalFogVolume(FLocalFogVolumeSceneProxy* FogProxy);
-	void RemoveLocalFogVolume(FLocalFogVolumeSceneProxy* FogProxy);
+	virtual ~FLocalFogVolumeSceneExtension() override;
+
+	//~ Begin ISceneExtension interface
+	virtual void InitExtension(FScene& InScene) override;
+	//~ End ISceneExtension interface
+
+	/** Applies the local fog volume state stream's adds, removals and transform updates. Called by FScene::Update. */
+	void UpdateSceneLocalFogVolumes();
 
 	/** Render thread. */
 	bool HasAnyLocalFogVolume() const { return LocalFogVolumes.Num() > 0; }
-	TConstArrayView<FLocalFogVolumeSceneProxy*> GetLocalFogVolumes() const { return LocalFogVolumes; }
+	const TSparseArray<FLocalFogVolumeSceneProxy*>& GetLocalFogVolumes() const { return LocalFogVolumes; }
 
 private:
-	TArray<FLocalFogVolumeSceneProxy*> LocalFogVolumes;
+	/** Indexed by the scene data id bound to the entity. */
+	TSparseArray<FLocalFogVolumeSceneProxy*> LocalFogVolumes;
 };
 
 

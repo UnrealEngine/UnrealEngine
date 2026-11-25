@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "Math/Color.h"
+#include "StateStream/LocalFogVolumeStateStream.h"
 #include "LocalFogVolumeComponent.generated.h"
 
 class FLocalFogVolumeSceneProxy;
@@ -97,6 +98,9 @@ protected:
 
 private:
 
-	FLocalFogVolumeSceneProxy* LocalFogVolumeSceneProxy;
+	/** An entity exists on StateStreamHandle. The renderer owns its proxy. */
+	bool bHasSceneProxy = false;
+
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::LocalFogVolume::FEntity)
 };
 

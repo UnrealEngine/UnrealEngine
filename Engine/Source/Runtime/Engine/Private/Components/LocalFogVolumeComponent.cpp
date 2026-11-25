@@ -12,14 +12,13 @@
 #include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture2D.h"
-#include "RenderingThread.h"
+#include "StateStream/StateStreamSceneProxyUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocalFogVolumeComponent)
 
 
 ULocalFogVolumeComponent::ULocalFogVolumeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, LocalFogVolumeSceneProxy(nullptr)
 {
 	Mobility = EComponentMobility::Movable;
 }
@@ -30,16 +29,9 @@ ULocalFogVolumeComponent::~ULocalFogVolumeComponent()
 
 void ULocalFogVolumeComponent::SendRenderTransformCommand()
 {
-	if (LocalFogVolumeSceneProxy)
+	if (bHasSceneProxy)
 	{
-		FTransform ComponentTransform = GetComponentTransform();
-		FLocalFogVolumeSceneProxy* SceneProxy = LocalFogVolumeSceneProxy;
-		ENQUEUE_RENDER_COMMAND(FUpdateLocalFogVolumeSceneProxyTransformCommand)(
-			[SceneProxy, ComponentTransform](FRHICommandList& RHICmdList)
-			{
-				// Nothing else is needed so that command could actually go.
-				SceneProxy->UpdateComponentTransform(ComponentTransform);
-			});
+		UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, UE::StateStream::LocalFogVolume::FTransformComponent{ GetComponentTransform() });
 	}
 }
 
@@ -58,8 +50,8 @@ void ULocalFogVolumeComponent::CreateRenderState_Concurrent(FRegisterComponentCo
 
 	if (GetVisibleFlag() && !bHidden && ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)))
 	{
-		LocalFogVolumeSceneProxy = CreateSceneProxy();
-		GetWorld()->Scene->AddLocalFogVolume(LocalFogVolumeSceneProxy);
+		bHasSceneProxy = UE::StateStream::Private::CreateEntitySceneProxy<UE::StateStream::LocalFogVolume::FProxyComponent>(GetWorld(), StateStreamHandle,
+			UE::StateStream::LocalFogVolume::FEntity(), [this]() { return CreateSceneProxy(); }, UE::StateStream::GetSourceTypeId<ULocalFogVolumeComponent>()) != nullptr;
 	}
 }
 
@@ -73,18 +65,10 @@ void ULocalFogVolumeComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
 
-	if (LocalFogVolumeSceneProxy)
+	if (bHasSceneProxy)
 	{
-		GetWorld()->Scene->RemoveLocalFogVolume(LocalFogVolumeSceneProxy);
-
-		FLocalFogVolumeSceneProxy* SceneProxy = LocalFogVolumeSceneProxy;
-		ENQUEUE_RENDER_COMMAND(FDestroyLocalFogVolumeSceneProxyCommand)(
-			[SceneProxy](FRHICommandList& RHICmdList)
-			{
-				delete SceneProxy;
-			});
-
-		LocalFogVolumeSceneProxy = nullptr;
+		UE::StateStream::Private::ReleaseEntitySceneProxy(StateStreamHandle);
+		bHasSceneProxy = false;
 	}
 }
 
