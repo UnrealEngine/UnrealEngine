@@ -13,6 +13,7 @@
 
 #include "SubsonicEventCollectionViews.generated.h"
 
+class IPropertyTypeCustomization;
 class UScriptStruct;
 
 
@@ -197,6 +198,11 @@ namespace UE::Subsonic::Editor
 		FEventTreeSelectionDetailCustomization();
 
 		virtual void CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder) override;
+
+	private:
+		// The customizations that lay an action's play context out as its own rows (see
+		// FGeneratorSourceContextCustomization::AddInlineRows), held while the layout lives, as the rows call back into them.
+		TArray<TSharedRef<IPropertyTypeCustomization>> InlineCustomizations;
 	};
 
 	// The Details panel for an audio object selected in the Variables tab: a category headed by its name and handle type,

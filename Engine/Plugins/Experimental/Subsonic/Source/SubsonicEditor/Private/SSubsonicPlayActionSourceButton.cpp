@@ -11,7 +11,6 @@
 #include "Sound/SoundWave.h"
 #include "SSubsonicPlayActionCard.h"
 #include "SSubsonicSourceDropdown.h"
-#include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "Styling/AppStyle.h"
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -35,27 +34,22 @@ namespace UE::Subsonic::Editor
 			return Style ? Style->GetBrush(Name) : FAppStyle::GetNoBrush();
 		}
 
-		const FSubsonicEventAction_GeneratorSourcePlay* FindPlayAction(const FActionEventViewContext& Context)
-		{
-			return Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
-		}
-
-		// The waves a selector can pick, as the card's collapsed summary counts them: empty and unplayable entries are
-		// left out. Reads only loaded waves, as it runs every frame and must never load one; the card and its summary,
+		// The waves a selector can pick under the action's rules: empty and unplayable entries are left out. Reads only loaded waves, as it runs every frame and must never load one; the card and its summary,
 		// built with the row, load them.
-		int32 CountPickableWaves(const FSubsonicEventAction_GeneratorSourcePlay& Action)
+		int32 CountPickableWaves(const PlayActionCardModel::FCardAction& Action)
 		{
-			return Algo::CountIf(Action.Context.Sounds.SoundData, [](const FSoundContainerEntry& Entry)
+			return Algo::CountIf(Action.Sounds.SoundData, [&Action](const FSoundContainerEntry& Entry)
 			{
-				return PlayActionCardModel::ResolveSoundKind(Entry.SoundWave.Get()) == PlayActionCardModel::ESoundKind::Wave;
+				const USoundWave* Wave = Entry.SoundWave.Get();
+				return Wave && PlayActionCardModel::CanSelectWave(Action, *Wave);
 			});
 		}
 
 		// Sound mode's sound, from its path, so a text read every frame never loads it. Unset while there is none.
-		TOptional<FText> GetSoundName(const FSubsonicEventAction_GeneratorSourcePlay& Action)
+		TOptional<FText> GetSoundName(const PlayActionCardModel::FCardAction& Action)
 		{
-			const TArray<FSoundContainerEntry>& Entries = Action.Context.Sounds.SoundData;
-			if (!Action.Context.IsSoundMode<FSoundContainerMode_Sound>() || Entries.IsEmpty() || Entries[0].SoundWave.IsNull())
+			const TArray<FSoundContainerEntry>& Entries = Action.Sounds.SoundData;
+			if (!Action.Sounds.IsMode<FSoundContainerMode_Sound>() || Entries.IsEmpty() || Entries[0].SoundWave.IsNull())
 			{
 				return { };
 			}
@@ -109,16 +103,16 @@ namespace UE::Subsonic::Editor
 
 	FText SSubsonicPlayActionSourceButton::GetButtonText() const
 	{
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionSourceButtonPrivate::FindPlayAction(Context);
+		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
 		if (!Action)
 		{
 			return FText::GetEmpty();
 		}
 
-		if (Action->Context.IsSoundMode<FSoundContainerMode_Selector>())
+		if (Action->Sounds.IsMode<FSoundContainerMode_Selector>())
 		{
 			FFormatNamedArguments Arguments;
-			Arguments.Add(TEXT("Selection"), Action->Context.Sounds.Mode.GetScriptStruct()->GetDisplayNameText());
+			Arguments.Add(TEXT("Selection"), Action->Sounds.Mode.GetScriptStruct()->GetDisplayNameText());
 			Arguments.Add(TEXT("NumWaves"), PlayActionSourceButtonPrivate::CountPickableWaves(*Action));
 			return FText::Format(LOCTEXT("SelectorButtonText", "{Selection} ({NumWaves} {NumWaves}|plural(one=wave,other=waves))"), Arguments);
 		}
@@ -138,41 +132,41 @@ namespace UE::Subsonic::Editor
 
 	FText SSubsonicPlayActionSourceButton::GetSelectorSubtitle() const
 	{
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionSourceButtonPrivate::FindPlayAction(Context);
-		if (!Action || !Action->Context.IsSoundMode<FSoundContainerMode_Selector>())
+		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
+		if (!Action || !Action->Sounds.IsMode<FSoundContainerMode_Selector>())
 		{
 			return LOCTEXT("SelectorSubtitle", "One of several SoundWaves each play");
 		}
 
 		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("Selection"), Action->Context.Sounds.Mode.GetScriptStruct()->GetDisplayNameText());
+		Arguments.Add(TEXT("Selection"), Action->Sounds.Mode.GetScriptStruct()->GetDisplayNameText());
 		Arguments.Add(TEXT("NumWaves"), PlayActionSourceButtonPrivate::CountPickableWaves(*Action));
 		return FText::Format(LOCTEXT("SelectorStateSubtitle", "{Selection}, {NumWaves} {NumWaves}|plural(one=wave,other=waves)"), Arguments);
 	}
 
 	FText SSubsonicPlayActionSourceButton::GetSoundSubtitle() const
 	{
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionSourceButtonPrivate::FindPlayAction(Context);
+		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
 		const TOptional<FText> SoundName = Action ? PlayActionSourceButtonPrivate::GetSoundName(*Action) : TOptional<FText>();
 		return SoundName.Get(LOCTEXT("SoundSubtitle", "One SoundWave or MetaSound"));
 	}
 
 	bool SSubsonicPlayActionSourceButton::IsButtonTextDim() const
 	{
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionSourceButtonPrivate::FindPlayAction(Context);
+		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
 		if (!Action)
 		{
 			return true;
 		}
 
-		const bool bIsEmptySoundMode = Action->Context.IsSoundMode<FSoundContainerMode_Sound>() && !PlayActionSourceButtonPrivate::GetSoundName(*Action).IsSet();
+		const bool bIsEmptySoundMode = Action->Sounds.IsMode<FSoundContainerMode_Sound>() && !PlayActionSourceButtonPrivate::GetSoundName(*Action).IsSet();
 		return bIsEmptySoundMode;
 	}
 
 	bool SSubsonicPlayActionSourceButton::IsSoundModeChosen(const UScriptStruct* ModeType) const
 	{
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionSourceButtonPrivate::FindPlayAction(Context);
-		const UScriptStruct* CurrentType = Action ? Action->Context.Sounds.Mode.GetScriptStruct() : nullptr;
+		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
+		const UScriptStruct* CurrentType = Action ? Action->Sounds.Mode.GetScriptStruct() : nullptr;
 		return CurrentType && CurrentType->IsChildOf(ModeType);
 	}
 
@@ -182,8 +176,8 @@ namespace UE::Subsonic::Editor
 
 		// A selector made from a bound Sound keeps the binding on its first entry, where the card no longer shows it. A
 		// selector's own rule changes leave its bindings alone.
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
-		if (Action && Action->Context.IsSoundMode<FSoundContainerMode_Sound>() && PlayActionCardModel::IsSoundBound(*Action))
+		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
+		if (Action && Action->Sounds.IsMode<FSoundContainerMode_Sound>() && PlayActionCardModel::IsSoundBound(*Action))
 		{
 			return SSubsonicSourceDropdown::MakeNote(LOCTEXT("SelectorBoundNote", "A parameter binding drives the Sound; unbind it in the Inspector to make this action a selector."));
 		}
@@ -210,7 +204,7 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace PlayActionSourceButtonPrivate;
 
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
+		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
 		if (Action && PlayActionCardModel::IsSoundBound(*Action))
 		{
 			return SSubsonicSourceDropdown::MakeNote(LOCTEXT("SoundBoundNote", "A parameter binding drives the Sound; unbind it in the Inspector to pick one here."));
@@ -228,7 +222,7 @@ namespace UE::Subsonic::Editor
 		PickerConfig.bAllowNullSelection = false;
 		PickerConfig.bFocusSearchBoxWhenOpened = true;
 		PickerConfig.bShowBottomToolbar = false;
-		if (USoundWave* Sound = Action ? Action->Context.GetSound() : nullptr)
+		if (USoundWave* Sound = Action ? PlayActionCardModel::LoadSound(*Action) : nullptr)
 		{
 			PickerConfig.InitialAssetSelection = FAssetData(Sound);
 		}

@@ -101,8 +101,10 @@ namespace UE::Subsonic::Editor
 		const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty());
 		const UScriptStruct* HandleType = StructProperty ? StructProperty->Struct.Get() : nullptr;
 
-		// The row reads as the handle's type, such as "Generator Source", rather than as the member.
-		const FText Label = HandleType ? AudioHandleTypes::GetDisplayName(HandleType) : PropertyHandle->GetPropertyDisplayName();
+		// The row reads as the handle's type, such as "Generator Source", rather than as the member, unless the member names
+		// itself, as a play's handle reads "Name" beside the sound its card picks.
+		static const FName DisplayNameKey(TEXT("DisplayName"));
+		const FText Label = HandleType && !PropertyHandle->HasMetaData(DisplayNameKey) ? AudioHandleTypes::GetDisplayName(HandleType) : PropertyHandle->GetPropertyDisplayName();
 		HeaderRow.FilterString(Label);
 		HeaderRow.NameContent()
 		[

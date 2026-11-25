@@ -6,7 +6,6 @@
 #include "StandardDataStores/SubsonicActiveSoundCompletionQueue.h"
 #include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
-#include "SubsonicCoreLog.h"
 #include "SubsonicDataStoreMap.h"
 #include "SubsonicExecutor.h"
 #include "UObject/GCObject.h"
@@ -25,6 +24,8 @@ namespace UE::Subsonic
 		struct FInstanceActiveSounds
 		{
 			FActiveSoundInstancePtr ActiveInstance;
+
+			// In the order they were released, which is the order they started, so Steal finds the oldest first.
 			TArray<FActiveSoundInstancePtr> ReleasedInstances;
 
 			// The instance, addressable or released, the id belongs to.
@@ -55,7 +56,8 @@ namespace UE::Subsonic
 					return true;
 				}
 
-				return ReleasedInstances.RemoveAllSwap([&Instance](const FActiveSoundInstancePtr& Released)
+				// Not RemoveAllSwap, which would put the newest in its place and lose the order.
+				return ReleasedInstances.RemoveAll([&Instance](const FActiveSoundInstancePtr& Released)
 				{
 					return Released.Get() == &Instance;
 				}) > 0;
@@ -83,23 +85,61 @@ namespace UE::Subsonic
 				ActiveInstance = nullptr;
 			}
 
-			// Stops the addressable instance when its sound would go on playing after it stops being addressable.
-			// Reports whether one was stopped, leaving the caller to name it as its own scope spells it.
-			bool StopActiveIfPlaybackWouldLeak()
+			// Stops the addressable instance when the next play replaces it: one that loops never ends, so it cannot be left to
+			// play out. See FSubsonicActiveSoundInstance::IsReplacedByNextPlay.
+			void StopActiveReplacedByNextPlay()
 			{
-				if (!ActiveInstance || !ActiveInstance->IsPlaying())
+				if (ActiveInstance && ActiveInstance->IsPlaying() && ActiveInstance->IsReplacedByNextPlay())
 				{
-					return false;
+					ActiveInstance->Stop();
+				}
+			}
+
+			// Whether the instance plays to an end of its own, which Max Count counts. One the next play replaces is left out,
+			// since that play stops it. So is one the device reported finished, though Completions has not settled it yet, as
+			// Play Source releases its finished sounds before it counts.
+			static bool IsCounted(const FSubsonicActiveSoundInstance& Instance, const FActiveSoundCompletionQueue& Completions)
+			{
+				return Instance.IsPlaying() && !Instance.IsReplacedByNextPlay() && !Instance.IsFinishedAfter(Completions.Num(Instance.GetAudioComponentID()));
+			}
+
+			// The instances, addressable or released, that IsCounted counts.
+			int32 CountPlaying(const FActiveSoundCompletionQueue& Completions) const
+			{
+				int32 NumPlaying = 0;
+				ForEachInstance([&NumPlaying, &Completions](const FSubsonicActiveSoundInstance& Instance)
+				{
+					if (IsCounted(Instance, Completions))
+					{
+						++NumPlaying;
+					}
+				});
+				return NumPlaying;
+			}
+
+			// Stops the Count oldest of the instances IsCounted counts, as Steal does to make room for a new sound: released
+			// ones in the order they started, then the addressable one, which started last. A stopped instance stays tracked
+			// until its completion settles, but no longer counts.
+			void StopOldest(int32 Count, const FActiveSoundCompletionQueue& Completions) const
+			{
+				for (const FActiveSoundInstancePtr& Instance : ReleasedInstances)
+				{
+					if (Count <= 0)
+					{
+						return;
+					}
+
+					if (IsCounted(*Instance, Completions))
+					{
+						Instance->Stop();
+						--Count;
+					}
 				}
 
-				const USoundBase* Sound = ActiveInstance->GetSound();
-				if (!Sound || Sound->IsOneShot())
+				if (Count > 0 && ActiveInstance && IsCounted(*ActiveInstance, Completions))
 				{
-					return false;
+					ActiveInstance->Stop();
 				}
-
-				ActiveInstance->Stop();
-				return true;
 			}
 
 			// Stops every instance and drops it. Stopped here rather than by dropping the last reference, which a caller still
@@ -150,13 +190,7 @@ namespace UE::Subsonic
 				}
 				else if (bReleaseExisting)
 				{
-					if (Instances->StopActiveIfPlaybackWouldLeak())
-					{
-						UE_LOGF(LogSubsonic, Warning,
-							"Stopping released sound with handle '%ls': "
-								"Sound is not one shot and continued play would result in leaked playback.",
-							*InKey.ToString())
-					}
+					Instances->StopActiveReplacedByNextPlay();
 					Instances->ReleaseInstance();
 				}
 
@@ -183,6 +217,21 @@ namespace UE::Subsonic
 					check(Instances->IsValid());
 					(*Instances)->StopAll();
 					Sounds.Remove(InKey, Name);
+				}
+			}
+
+			int32 CountPlaying(const Core::FExecutorScopeKey& InKey, const FName Name) const
+			{
+				const FInstanceActiveSoundsPtr* Instances = Sounds.Find(InKey, Name);
+				return Instances && Instances->IsValid() ? (*Instances)->CountPlaying(Completions) : 0;
+			}
+
+			void StopOldest(const Core::FExecutorScopeKey& InKey, const FName Name, const int32 Count) const
+			{
+				const FInstanceActiveSoundsPtr* Instances = Count > 0 ? Sounds.Find(InKey, Name) : nullptr;
+				if (Instances && Instances->IsValid())
+				{
+					(*Instances)->StopOldest(Count, Completions);
 				}
 			}
 
@@ -363,6 +412,16 @@ namespace UE::Subsonic
 	TSharedPtr<FSubsonicActiveSoundInstance> USubsonicActiveSoundDataStore::FindActiveSound(const Core::FExecutorScopeKey& InKey, const FName Name)
 	{
 		return Impl->FindInstance(InKey, Name);
+	}
+
+	int32 USubsonicActiveSoundDataStore::CountPlayingSounds(const Core::FExecutorScopeKey& InKey, const FName Name) const
+	{
+		return Impl->CountPlaying(InKey, Name);
+	}
+
+	void USubsonicActiveSoundDataStore::StopOldestSounds(const Core::FExecutorScopeKey& InKey, const FName Name, const int32 Count)
+	{
+		Impl->StopOldest(InKey, Name, Count);
 	}
 
 	void USubsonicActiveSoundDataStore::RemoveActiveSound(const Core::FExecutorScopeKey& InKey, const FName Name)

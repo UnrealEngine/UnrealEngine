@@ -12,8 +12,9 @@
 
 namespace UE::Subsonic
 {
-	// Executes event with the given name within the parent collection on completion
-	USTRUCT(MinimalAPI, DisplayName = "Execute On Finished")
+	// Executes event with the given name within the parent collection on completion. Hidden from the modifier menus for
+	// now.
+	USTRUCT(MinimalAPI, DisplayName = "Execute On Finished", meta = (Hidden))
 	struct FSubsonicEventAction_ActiveSoundModifier_ExecuteOnFinished : public FSubsonicEventAction_ActiveSoundModifierBase
 	{
 		GENERATED_BODY()

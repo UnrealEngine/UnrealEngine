@@ -9,10 +9,15 @@
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "HAL/PlatformTime.h"
 #include "IAudioParameterTransmitter.h"
+#include "Math/UnrealMathUtility.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundConcurrency.h"
+#include "Sound/SoundWave.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "SubsonicSoundContainer.h"
 #include "UObject/GCObject.h"
 
 
@@ -49,6 +54,8 @@ namespace UE::Subsonic
 
 	FSubsonicActiveSoundInstance::~FSubsonicActiveSoundInstance()
 	{
+		ClearWindowEnd();
+
 		// A completion still owed for the id, such as the stop below, has nothing left to settle.
 		::Audio::UnregisterOnActiveSoundComplete(AudioComponentID);
 
@@ -79,6 +86,9 @@ namespace UE::Subsonic
 		{
 			return;
 		}
+
+		// The window end of the play this replaces goes with it; the caller times this play's own, once it has started.
+		ClearWindowEnd();
 
 		// A sound already playing stops first, as UAudioComponent::PlayInternal stops an active component before anything
 		// else, so a play that goes on to start nothing still ends it. The replaced playback reports its own completion,
@@ -144,6 +154,7 @@ namespace UE::Subsonic
 		NewActiveSound.bIsUISound = bIsUISound;
 		NewActiveSound.bReverb = bReverb;
 		NewActiveSound.bAllowSpatialization = bAllowSpatialization;
+		NewActiveSound.LoopOverride = LoopOverride;
 		NewActiveSound.ModulationRouting = ModulationRouting;
 
 		// The fader is set back to silence before the fade so a start that asks for one ramps up rather than stepping.
@@ -191,6 +202,7 @@ namespace UE::Subsonic
 
 	void FSubsonicActiveSoundInstance::Stop()
 	{
+		ClearWindowEnd();
 		++PlaybackSerial;
 		bIsPlaying = false;
 		if (HasLivePlayback())
@@ -204,7 +216,190 @@ namespace UE::Subsonic
 
 	void FSubsonicActiveSoundInstance::FadeOut(const float Duration, const float VolumeLevel, const ::Audio::EFaderCurve Curve)
 	{
+		// The window end stays: whichever of the two would end the sound first ends it (see EndWindow).
 		AdjustVolumeInternal(Duration, VolumeLevel, /*bIsFadeOut*/ true, Curve);
+	}
+
+	bool FSubsonicActiveSoundInstance::IsLooping() const
+	{
+		return LoopOverride == FActiveSound::ELoopOverride::None ? (Sound && Sound->IsLooping()) : LoopOverride == FActiveSound::ELoopOverride::Loop;
+	}
+
+	float FSubsonicActiveSoundInstance::GetPlaybackRate() const
+	{
+		return PitchMultiplier * (Sound ? Sound->GetPitchMultiplier() : 1.0f);
+	}
+
+	void FSubsonicActiveSoundInstance::StartWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry)
+	{
+		ClearWindowEnd();
+
+		// A wave with a timeline: not a MetaSound or another procedural wave, which has none, and not one that loops, which
+		// never reaches its end.
+		const USoundWave* Wave = Cast<USoundWave>(Sound.Get());
+		if (!bIsPlaying || !Wave || Wave->IsA<USoundWaveProcedural>() || IsLooping())
+		{
+			return;
+		}
+
+		// The wave's own length. GetDuration returns INDEFINITELY_LOOPING_DURATION for a looping wave, even one that
+		// SetLoopOverride makes play once.
+		const float WaveDuration = Wave->Duration;
+		if (WaveDuration <= 0.0f || WaveDuration >= INDEFINITELY_LOOPING_DURATION)
+		{
+			return;
+		}
+
+		FWindowEnd& NewWindowEnd = WindowEnd.Emplace();
+		NewWindowEnd.WaveDuration = WaveDuration;
+		NewWindowEnd.StopTime = Entry.StopTime;
+		NewWindowEnd.DecayTime = Entry.DecayTime;
+		NewWindowEnd.AnchorSeconds = FPlatformTime::Seconds();
+
+		// A wave that cannot seek plays from its top whatever start time the play asks for, as FMixerSource seeks only one
+		// that can.
+		NewWindowEnd.AnchorPosition = Wave->IsSeekable() ? FMath::Clamp(Entry.StartTime, 0.0f, WaveDuration) : 0.0f;
+		NewWindowEnd.PlaybackRate = GetPlaybackRate();
+		ScheduleWindowEnd();
+	}
+
+	void FSubsonicActiveSoundInstance::UpdateWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry)
+	{
+		if (!WindowEnd.IsSet())
+		{
+			return;
+		}
+
+		ReanchorWindowEnd();
+		WindowEnd->StopTime = Entry.StopTime;
+		WindowEnd->DecayTime = Entry.DecayTime;
+		WindowEnd->PlaybackRate = GetPlaybackRate();
+		ScheduleWindowEnd();
+	}
+
+	void FSubsonicActiveSoundInstance::ReanchorWindowEnd()
+	{
+		check(WindowEnd.IsSet());
+
+		// A held sound's wave stays where it was held.
+		const double Now = FPlatformTime::Seconds();
+		if (!bIsPaused)
+		{
+			WindowEnd->AnchorPosition += static_cast<float>(Now - WindowEnd->AnchorSeconds) * WindowEnd->PlaybackRate;
+		}
+		WindowEnd->AnchorSeconds = Now;
+	}
+
+	TOptional<SoundContainer::FWindowEndTiming> FSubsonicActiveSoundInstance::TimeWindowEndFromNow() const
+	{
+		check(WindowEnd.IsSet());
+
+		FSoundContainerEntryPlaybackMetadata Window;
+		Window.StopTime = WindowEnd->StopTime;
+		Window.DecayTime = WindowEnd->DecayTime;
+		const float Played = bIsPaused ? 0.0f : static_cast<float>(FPlatformTime::Seconds() - WindowEnd->AnchorSeconds) * WindowEnd->PlaybackRate;
+		return SoundContainer::TimeWindowEnd(Window, WindowEnd->WaveDuration, WindowEnd->AnchorPosition + Played, WindowEnd->PlaybackRate);
+	}
+
+	void FSubsonicActiveSoundInstance::ScheduleWindowEnd()
+	{
+		check(WindowEnd.IsSet());
+		FTSTicker::RemoveTicker(WindowEnd->Timer);
+		WindowEnd->Timer.Reset();
+
+		// A held sound's wave does not move, so its window waits for the resume (see SetPaused).
+		if (bIsPaused)
+		{
+			return;
+		}
+
+		const TOptional<SoundContainer::FWindowEndTiming> Timing = TimeWindowEndFromNow();
+		if (!Timing.IsSet())
+		{
+			// The window ends with the wave and has no fade out, so the wave plays to its own end.
+			return;
+		}
+
+		// A wave already in its window's fade out begins fading at once, rather than a frame later at full level.
+		if (Timing->FadeDelaySeconds <= 0.0f && Timing->FadeSeconds > 0.0f)
+		{
+			EndWindow(*Timing);
+			return;
+		}
+
+		// Held weakly: an instance gone by then has nothing left to end. The timing is taken again when the timer fires, from
+		// where the wave is then, as the ticker can fire late.
+		WindowEnd->Timer = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(AsShared(), [this](float)
+		{
+			if (!WindowEnd.IsSet() || !bIsPlaying)
+			{
+				return false;
+			}
+
+			// This ticker is done once it returns, so the reschedule or the end below must not remove it.
+			WindowEnd->Timer.Reset();
+			const TOptional<SoundContainer::FWindowEndTiming> TimingNow = TimeWindowEndFromNow();
+			if (TimingNow.IsSet() && TimingNow->FadeDelaySeconds > UE_KINDA_SMALL_NUMBER)
+			{
+				ScheduleWindowEnd();
+			}
+			else if (TimingNow.IsSet())
+			{
+				EndWindow(*TimingNow);
+			}
+			return false;
+		}), Timing->FadeDelaySeconds);
+	}
+
+	void FSubsonicActiveSoundInstance::EndWindow(const SoundContainer::FWindowEndTiming& Timing)
+	{
+		ClearWindowEnd();
+		if (Timing.FadeSeconds <= 0.0f)
+		{
+			Stop();
+			return;
+		}
+
+		FAudioDevice* AudioDevice = GetAudioDevice();
+		if (!AudioDevice || !HasLivePlayback())
+		{
+			return;
+		}
+
+		// The window ends the sound by its end whatever else fades it, as the generator ends Play Source's window. Through
+		// the fader's active duration, which the device stops the sound at, rather than AdjustVolumeInternal's rules, which
+		// leave a fade to silence running however long it takes. A fade out whose active duration is no longer than this
+		// fade ends the sound sooner and is left alone. The fader tells the duration it was given rather than what is left
+		// of it, so a longer one gives way, even one that would have ended the sound a little sooner: the sound still ends
+		// by the window's end.
+		const float FadeSeconds = Timing.FadeSeconds;
+		const float FadeFromLevel = Timing.FadeFromLevel;
+		AudioDevice->SendCommandToActiveSounds(AudioComponentID, [FadeSeconds, FadeFromLevel](FActiveSound& ActiveSound)
+		{
+			::Audio::FVolumeFader& Fader = ActiveSound.ComponentVolumeFader;
+			const float ActiveDuration = Fader.GetActiveDuration();
+			if (ActiveDuration >= 0.0f && ActiveDuration <= FadeSeconds)
+			{
+				return;
+			}
+
+			if (ActiveSound.FadeOut != FActiveSound::EFadeOut::Concurrency)
+			{
+				ActiveSound.FadeOut = FActiveSound::EFadeOut::User;
+			}
+			Fader.SetActiveDuration(FadeSeconds);
+			Fader.SetVolume(Fader.GetVolume() * FadeFromLevel);
+			Fader.StartFade(0.0f, FadeSeconds, ::Audio::EFaderCurve::Linear);
+		});
+	}
+
+	void FSubsonicActiveSoundInstance::ClearWindowEnd()
+	{
+		if (WindowEnd.IsSet())
+		{
+			FTSTicker::RemoveTicker(WindowEnd->Timer);
+			WindowEnd.Reset();
+		}
 	}
 
 	void FSubsonicActiveSoundInstance::AdjustVolume(const float Duration, const float VolumeLevel, const ::Audio::EFaderCurve Curve)
@@ -273,6 +468,14 @@ namespace UE::Subsonic
 
 	void FSubsonicActiveSoundInstance::SetPaused(const bool bInIsPaused)
 	{
+		// The window end holds with the sound: it keeps where the wave got to, and times the rest from the resume.
+		if (WindowEnd.IsSet() && bInIsPaused != bIsPaused)
+		{
+			ReanchorWindowEnd();
+			bIsPaused = bInIsPaused;
+			ScheduleWindowEnd();
+		}
+
 		bIsPaused = bInIsPaused;
 		if (!HasLivePlayback())
 		{
@@ -354,7 +557,19 @@ namespace UE::Subsonic
 
 	void FSubsonicActiveSoundInstance::SetPitchMultiplier(const float InPitchMultiplier)
 	{
+		// The window end follows the wave at the rate it played at so far, then at the new one.
+		if (WindowEnd.IsSet())
+		{
+			ReanchorWindowEnd();
+		}
+
 		PitchMultiplier = InPitchMultiplier;
+		if (WindowEnd.IsSet())
+		{
+			WindowEnd->PlaybackRate = GetPlaybackRate();
+			ScheduleWindowEnd();
+		}
+
 		if (!HasLivePlayback())
 		{
 			return;
@@ -415,39 +630,9 @@ namespace UE::Subsonic
 		}
 	}
 
-	void FSubsonicActiveSoundInstance::SetModulationRouting(const TSet<TObjectPtr<USoundModulatorBase>>& InModulators
-		, const EModulationDestination InDestination, const EModulationRouting InRoutingMethod)
+	void FSubsonicActiveSoundInstance::SetModulationRouting(const FSoundModulationDefaultRoutingSettings& InModulationRouting)
 	{
-		// One destination at a time, leaving the others as authored, which is how UAudioComponent::SetModulationRouting
-		// accumulates a routing set across calls.
-		switch (InDestination)
-		{
-			case EModulationDestination::Volume:
-				ModulationRouting.VolumeRouting = InRoutingMethod;
-				ModulationRouting.VolumeModulationDestination.Modulators = InModulators;
-				break;
-
-			case EModulationDestination::Pitch:
-				ModulationRouting.PitchRouting = InRoutingMethod;
-				ModulationRouting.PitchModulationDestination.Modulators = InModulators;
-				break;
-
-			case EModulationDestination::Lowpass:
-				ModulationRouting.LowpassRouting = InRoutingMethod;
-				ModulationRouting.LowpassModulationDestination.Modulators = InModulators;
-				break;
-
-			case EModulationDestination::Highpass:
-				ModulationRouting.HighpassRouting = InRoutingMethod;
-				ModulationRouting.HighpassModulationDestination.Modulators = InModulators;
-				break;
-
-			default:
-				static_assert(static_cast<int32>(EModulationDestination::Count) == 4, "Possible missing EModulationDestination case coverage.");
-				ensureMsgf(false, TEXT("Unsupported modulation destination"));
-				return;
-		}
-
+		ModulationRouting = InModulationRouting;
 		if (!HasLivePlayback())
 		{
 			return;

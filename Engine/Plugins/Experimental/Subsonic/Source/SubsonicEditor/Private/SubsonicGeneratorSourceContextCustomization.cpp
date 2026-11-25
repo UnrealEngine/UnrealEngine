@@ -5,6 +5,8 @@
 #include "Algo/AnyOf.h"
 #include "AssetRegistry/AssetData.h"
 #include "AudioParameter.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
@@ -18,8 +20,10 @@
 #include "SGeneratorSourceParameterMenu.h"
 #include "Sound/SoundWave.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
+#include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicEditorUserSettings.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
 #include "SubsonicSoundContainer.h"
 #include "SubsonicSourceParameterRows.h"
@@ -50,6 +54,28 @@ namespace UE::Subsonic::Editor
 		bool ShouldFilterSelectorAsset(const FAssetData& Asset)
 		{
 			return !PlayActionCardModel::IsWaveAsset(Asset);
+		}
+
+		// Whether Rules apply the entry value FieldName: the window's end, its fade out and the release only where the
+		// action's rules say, as on the card.
+		bool IsEntryFieldApplied(const FSoundContainerRules& Rules, const FName FieldName)
+		{
+			if (FieldName == GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, StopTime))
+			{
+				return Rules.bAppliesWindowEnd;
+			}
+
+			if (FieldName == GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, DecayTime))
+			{
+				return Rules.bAppliesFadeOut;
+			}
+
+			if (FieldName == GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, ReleaseTime))
+			{
+				return Rules.bAppliesRelease;
+			}
+
+			return true;
 		}
 
 		// The members of the UStruct the instanced struct at InstancedHandle holds: those named by FieldNames, in that
@@ -93,14 +119,33 @@ namespace UE::Subsonic::Editor
 		return MakeShareable(new FGeneratorSourceContextCustomization());
 	}
 
-	void FGeneratorSourceContextCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& Utils)
+	bool FGeneratorSourceContextCustomization::IsPlayContext(const IPropertyHandle& PropertyHandle)
+	{
+		const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle.GetProperty());
+		const UScriptStruct* ContextStruct = StructProperty ? StructProperty->Struct : nullptr;
+		const FStructProperty* Sounds = ContextStruct ? CastField<FStructProperty>(ContextStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, Sounds))) : nullptr;
+		const FStructProperty* SourceParameters = ContextStruct ? CastField<FStructProperty>(ContextStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, SourceParameters))) : nullptr;
+		return Sounds && Sounds->Struct == FSoundContainer::StaticStruct() && SourceParameters && SourceParameters->Struct == FGeneratorSourceParameterStore::StaticStruct();
+	}
+
+	void FGeneratorSourceContextCustomization::Initialize(TSharedRef<IPropertyHandle> PropertyHandle, TSharedPtr<IPropertyUtilities> PropertyUtilities, TSharedPtr<FAssetThumbnailPool> InThumbnailPool)
 	{
 		StructPropertyHandle = PropertyHandle;
-		PropertyUtilitiesWeak = Utils.GetPropertyUtilities();
-		ThumbnailPool = Utils.GetThumbnailPool();
+		PropertyUtilitiesWeak = PropertyUtilities;
+		ThumbnailPool = InThumbnailPool;
 
+		// A context of a sound container and a MetaSound store, as Play Source's and Play Sound's are, whose owning
+		// action's rules (see SoundContainer::FindConsumer) conform its sounds; Play Source's where the action registered none.
 		const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty());
-		bIsPlayContext = StructProperty && StructProperty->Struct == FGeneratorSourcePlayContext::StaticStruct();
+		const UScriptStruct* ContextStruct = StructProperty ? StructProperty->Struct : nullptr;
+		SoundsProperty = ContextStruct ? CastField<FStructProperty>(ContextStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, Sounds))) : nullptr;
+		SourceParametersProperty = ContextStruct ? CastField<FStructProperty>(ContextStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, SourceParameters))) : nullptr;
+		bIsPlayContext = SoundsProperty && SoundsProperty->Struct == FSoundContainer::StaticStruct()
+			&& SourceParametersProperty && SourceParametersProperty->Struct == FGeneratorSourceParameterStore::StaticStruct();
+		const UScriptStruct* ActionStruct = StructProperty ? Cast<UScriptStruct>(StructProperty->GetOwnerStruct()) : nullptr;
+		ActionStructName = ActionStruct ? ActionStruct->GetFName() : NAME_None;
+		const FSoundContainerConsumer* Consumer = ActionStruct ? SoundContainer::FindConsumer(*ActionStruct) : nullptr;
+		SoundRules = Consumer && Consumer->Rules ? Consumer->Rules : &FGeneratorSourcePlayContext::GetSoundRules();
 
 		const FSimpleDelegate OnSoundChangedDelegate = FSimpleDelegate::CreateSP(this, &FGeneratorSourceContextCustomization::OnSoundChanged);
 		if (bIsPlayContext)
@@ -135,25 +180,21 @@ namespace UE::Subsonic::Editor
 				SoundHandle->SetOnChildPropertyValueChanged(OnSoundChangedDelegate);
 			}
 		}
-
-		HeaderRow.NameContent()
-		[
-			PropertyHandle->CreatePropertyNameWidget()
-		];
 	}
 
-	void FGeneratorSourceContextCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils)
+	template <typename BuilderType>
+	void FGeneratorSourceContextCustomization::AddRows(BuilderType& Builder, const FSlateFontInfo& RegularFont)
 	{
 		using namespace SourceParameterRows;
 
 		if (bIsPlayContext)
 		{
-			AddPlayContextRows(ChildBuilder, Utils);
+			AddPlayContextRows(Builder, RegularFont);
 		}
 		else if (SoundHandle.IsValid())
 		{
 			// Sound picker: use the default property row for USoundWave asset selection.
-			ChildBuilder.AddProperty(SoundHandle.ToSharedRef());
+			Builder.AddProperty(SoundHandle.ToSharedRef());
 		}
 
 		if (!SourceParametersHandle.IsValid() || !AreSourceParametersShown())
@@ -180,25 +221,27 @@ namespace UE::Subsonic::Editor
 				.Callbacks = MoveTemp(Callbacks),
 				.OnGetMenuContent = FOnGetContent::CreateSP(this, &FGeneratorSourceContextCustomization::BuildSetParameterMenu),
 				.IsMenuEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FGeneratorSourceContextCustomization::CanSetParameter)),
-				.HeaderFont = Utils.GetRegularFont(),
+				.HeaderFont = RegularFont,
 			};
-			ChildBuilder.AddCustomBuilder(MakeShared<FSourceParameterBagDetails>(MoveTemp(Params)));
+			Builder.AddCustomBuilder(MakeShared<FSourceParameterBagDetails>(MoveTemp(Params)));
 		}
 	}
 
-	void FGeneratorSourceContextCustomization::AddPlayContextRows(IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils)
+	template <typename BuilderType>
+	void FGeneratorSourceContextCustomization::AddPlayContextRows(BuilderType& Builder, const FSlateFontInfo& RegularFont)
 	{
 		using namespace GeneratorSourceContextCustomizationPrivate;
 
 		if (LoadBehaviorHandle.IsValid())
 		{
-			ChildBuilder.AddProperty(LoadBehaviorHandle.ToSharedRef());
+			Builder.AddProperty(LoadBehaviorHandle.ToSharedRef());
 		}
 
-		// The mode's own settings, such as a selector's rule, show under it.
+		// The mode, which is also the selector's rule, as the card's sound drop-down sets them.
+		const TAttribute<EVisibility> CardValuesVisibility = TAttribute<EVisibility>::CreateSP(this, &FGeneratorSourceContextCustomization::GetCardValuesVisibility);
 		if (SoundModeHandle.IsValid())
 		{
-			ChildBuilder.AddProperty(SoundModeHandle.ToSharedRef());
+			Builder.AddProperty(SoundModeHandle.ToSharedRef()).Visibility(CardValuesVisibility);
 		}
 
 		if (!SoundHandle.IsValid())
@@ -208,13 +251,13 @@ namespace UE::Subsonic::Editor
 
 		// The rows follow the mode as it stood when they were built; OnSoundChanged rebuilds them.
 		const TArray<FContextView> ContextViews = GetContextViews();
-		const bool bIsSelector = !ContextViews.IsEmpty() && ContextViews[0].PlayContext && ContextViews[0].PlayContext->IsSoundMode<FSoundContainerMode_Selector>();
+		const bool bIsSelector = !ContextViews.IsEmpty() && ContextViews[0].Sounds && ContextViews[0].Sounds->IsMode<FSoundContainerMode_Selector>();
 
 		// The picker and the Waves array each fit one kind of mode, and either writes to every selected action, so with
 		// Sound mode and a selector both selected only the container's settings show.
 		const bool bModesDiffer = Algo::AnyOf(ContextViews, [bIsSelector](const FContextView& View)
 		{
-			return !View.PlayContext || View.PlayContext->IsSoundMode<FSoundContainerMode_Selector>() != bIsSelector;
+			return !View.Sounds || View.Sounds->IsMode<FSoundContainerMode_Selector>() != bIsSelector;
 		});
 		if (bModesDiffer)
 		{
@@ -228,14 +271,14 @@ namespace UE::Subsonic::Editor
 			{
 				for (const TSharedRef<IPropertyHandle>& Field : GetInstancedStructFields(ContainerMetadataHandle.ToSharedRef()))
 				{
-					ChildBuilder.AddProperty(Field);
+					Builder.AddProperty(Field).Visibility(CardValuesVisibility);
 				}
 			}
 
 			const TSharedRef<FDetailArrayBuilder> WavesBuilder = MakeShared<FDetailArrayBuilder>(SoundHandle.ToSharedRef());
 			WavesBuilder->SetDisplayName(LOCTEXT("WavesRowName", "Waves"));
 			WavesBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateSP(this, &FGeneratorSourceContextCustomization::OnGenerateWaveEntry));
-			ChildBuilder.AddCustomBuilder(WavesBuilder);
+			Builder.AddCustomBuilder(WavesBuilder);
 			return;
 		}
 
@@ -261,20 +304,21 @@ namespace UE::Subsonic::Editor
 			{
 				// The path rather than the loaded Sound, as this runs every frame.
 				const TArray<FContextView> Views = GetContextViews(false /* bLoadSounds */);
-				const FGeneratorSourcePlayContext* PlayContext = Views.IsEmpty() ? nullptr : Views[0].PlayContext;
-				return PlayContext && !PlayContext->Sounds.SoundData.IsEmpty() ? PlayContext->Sounds.SoundData[0].SoundWave.ToSoftObjectPath().ToString() : FString();
+				const FSoundContainer* Sounds = Views.IsEmpty() ? nullptr : Views[0].Sounds;
+				return Sounds && !Sounds->SoundData.IsEmpty() ? Sounds->SoundData[0].SoundWave.ToSoftObjectPath().ToString() : FString();
 			})
 			.OnObjectChanged(this, &FGeneratorSourceContextCustomization::OnSoundPicked)
 			.OnShouldFilterAsset_Static(&ShouldFilterSoundAsset)
-			.ThumbnailPool(Utils.GetThumbnailPool());
+			.ThumbnailPool(ThumbnailPool);
 
+		const TAttribute<EVisibility> SoundRowVisibility = TAttribute<EVisibility>::CreateSP(this, &FGeneratorSourceContextCustomization::GetSoundRowVisibility);
 		FDetailWidgetRow& Row = FirstWave.IsValid()
-			? ChildBuilder.AddProperty(FirstWave.ToSharedRef()).CustomWidget()
-			: ChildBuilder.AddCustomRow(SoundRowName);
+			? Builder.AddProperty(FirstWave.ToSharedRef()).Visibility(SoundRowVisibility).CustomWidget()
+			: Builder.AddCustomRow(SoundRowName).Visibility(SoundRowVisibility);
 		Row.NameContent()
 		[
 			SNew(STextBlock)
-			.Font(Utils.GetRegularFont())
+			.Font(RegularFont)
 			.Text(SoundRowName)
 		]
 		.ValueContent()
@@ -285,19 +329,19 @@ namespace UE::Subsonic::Editor
 
 		// Sound mode plays the shared level, pitch and filters, and its one entry's window, fades and release. The entry's
 		// own level, pitch and filters stack only in a selector, so they stay out.
-		const TAttribute<EVisibility> ValuesVisibility = TAttribute<EVisibility>::CreateSP(this, &FGeneratorSourceContextCustomization::GetSoundModeValuesVisibility);
+		const TAttribute<EVisibility> ValuesVisibility = TAttribute<EVisibility>::CreateSP(this, &FGeneratorSourceContextCustomization::GetSoundModeCardValuesVisibility);
 		if (ContainerMetadataHandle.IsValid())
 		{
 			for (const TSharedRef<IPropertyHandle>& Field : GetInstancedStructFields(ContainerMetadataHandle.ToSharedRef()))
 			{
-				ChildBuilder.AddProperty(Field).Visibility(ValuesVisibility);
+				Builder.AddProperty(Field).Visibility(ValuesVisibility);
 			}
 		}
 
 		const TSharedPtr<IPropertyHandle> FirstMetadata = FirstEntry.IsValid() ? FirstEntry->GetChildHandle(GET_MEMBER_NAME_CHECKED(FSoundContainerEntry, Metadata)) : nullptr;
 		if (FirstMetadata.IsValid())
 		{
-			const FName EntryFieldNames[] =
+			TArray<FName, TInlineAllocator<5>> EntryFieldNames =
 			{
 				GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, StartTime),
 				GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, StopTime),
@@ -305,11 +349,35 @@ namespace UE::Subsonic::Editor
 				GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, DecayTime),
 				GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, ReleaseTime)
 			};
+			EntryFieldNames.RemoveAll([this](const FName FieldName)
+			{
+				return !IsEntryFieldApplied(*SoundRules, FieldName);
+			});
 			for (const TSharedRef<IPropertyHandle>& Field : GetInstancedStructFields(FirstMetadata.ToSharedRef(), EntryFieldNames))
 			{
-				ChildBuilder.AddProperty(Field).Visibility(ValuesVisibility);
+				Builder.AddProperty(Field).Visibility(ValuesVisibility);
 			}
 		}
+	}
+
+	void FGeneratorSourceContextCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& Utils)
+	{
+		Initialize(PropertyHandle, Utils.GetPropertyUtilities(), Utils.GetThumbnailPool());
+		HeaderRow.NameContent()
+		[
+			PropertyHandle->CreatePropertyNameWidget()
+		];
+	}
+
+	void FGeneratorSourceContextCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils)
+	{
+		AddRows(ChildBuilder, Utils.GetRegularFont());
+	}
+
+	void FGeneratorSourceContextCustomization::AddInlineRows(TSharedRef<IPropertyHandle> PropertyHandle, IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder)
+	{
+		Initialize(PropertyHandle, LayoutBuilder.GetPropertyUtilities(), LayoutBuilder.GetThumbnailPool());
+		AddRows(CategoryBuilder, IDetailLayoutBuilder::GetDetailFont());
 	}
 
 	TSharedRef<SWidget> FGeneratorSourceContextCustomization::BuildSetParameterMenu()
@@ -365,12 +433,11 @@ namespace UE::Subsonic::Editor
 
 			if (bIsPlayContext)
 			{
-				FGeneratorSourcePlayContext* PlayContext = static_cast<FGeneratorSourcePlayContext*>(RawPtr);
-				const TArray<FSoundContainerEntry>& Entries = PlayContext->Sounds.SoundData;
-				USoundWave* Sound = bLoadSounds
-					? PlayContext->GetSound()
-					: (PlayContext->IsSoundMode<FSoundContainerMode_Sound>() && !Entries.IsEmpty() ? Entries[0].SoundWave.Get() : nullptr);
-				Views.Add({ .Store = &PlayContext->SourceParameters, .Sound = Sound, .PlayContext = PlayContext });
+				FSoundContainer* Sounds = SoundsProperty->ContainerPtrToValuePtr<FSoundContainer>(RawPtr);
+				const TArray<FSoundContainerEntry>& Entries = Sounds->SoundData;
+				const bool bHasSound = Sounds->IsMode<FSoundContainerMode_Sound>() && !Entries.IsEmpty() && !Entries[0].SoundWave.IsNull();
+				USoundWave* Sound = !bHasSound ? nullptr : (bLoadSounds ? Entries[0].SoundWave.LoadSynchronous() : Entries[0].SoundWave.Get());
+				Views.Add({ .Store = SourceParametersProperty->ContainerPtrToValuePtr<FGeneratorSourceParameterStore>(RawPtr), .Sound = Sound, .Sounds = Sounds });
 			}
 			else
 			{
@@ -389,6 +456,50 @@ namespace UE::Subsonic::Editor
 			return View.Sound && PlayActionCardModel::ResolveSoundKind(View.Sound) != PlayActionCardModel::ESoundKind::Wave;
 		});
 		return bAnyMetaSound ? EVisibility::Collapsed : EVisibility::Visible;
+	}
+
+	EVisibility FGeneratorSourceContextCustomization::GetCardValuesVisibility() const
+	{
+		const bool bIsAdvanced = !ActionStructName.IsNone() && GetDefault<USubsonicEditorUserSettings>()->AdvancedActionEventViewStructs.Contains(ActionStructName);
+		return bIsAdvanced || ActionStructName.IsNone() ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	EVisibility FGeneratorSourceContextCustomization::GetSoundRowVisibility() const
+	{
+		return GetCardValuesVisibility() == EVisibility::Visible || IsSoundBound() ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	bool FGeneratorSourceContextCustomization::IsSoundBound() const
+	{
+		// The context is a member of the action, held by the nearest instanced UStruct above it.
+		TSharedPtr<IPropertyHandle> ActionHandle = HasValidContextHandle() ? StructPropertyHandle->GetParentHandle() : nullptr;
+		for (; ActionHandle.IsValid(); ActionHandle = ActionHandle->GetParentHandle())
+		{
+			const FStructProperty* ParentProperty = CastField<FStructProperty>(ActionHandle->GetProperty());
+			if (ParentProperty && ParentProperty->Struct == FInstancedStruct::StaticStruct())
+			{
+				break;
+			}
+		}
+
+		void* ActionData = nullptr;
+		if (!ActionHandle.IsValid() || ActionHandle->GetValueData(ActionData) != FPropertyAccess::Success || !ActionData)
+		{
+			return false;
+		}
+
+		const FInstancedStruct& ActionInstance = *static_cast<const FInstancedStruct*>(ActionData);
+		const Core::FSubsonicEventActionBase* Action = ActionInstance.GetPtr<Core::FSubsonicEventActionBase>();
+		const UScriptStruct* ActionStruct = ActionInstance.GetScriptStruct();
+		const TOptional<PlayActionCardModel::FCardAction> CardAction = Action && ActionStruct
+			? PlayActionCardModel::FindCardAction(*Action, *ActionStruct)
+			: TOptional<PlayActionCardModel::FCardAction>();
+		return CardAction && PlayActionCardModel::IsSoundBound(*CardAction);
+	}
+
+	EVisibility FGeneratorSourceContextCustomization::GetSoundModeCardValuesVisibility() const
+	{
+		return GetSoundModeValuesVisibility() == EVisibility::Visible && GetCardValuesVisibility() == EVisibility::Visible ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	bool FGeneratorSourceContextCustomization::HasValidContextHandle() const
@@ -431,12 +542,16 @@ namespace UE::Subsonic::Editor
 				.ThumbnailPool(ThumbnailPool)
 			];
 
-		// The entry's window, fades and release, and the level, pitch and filters that stack on the shared ones.
+		// The entry's window, fades and release, as far as the action's rules apply them, and the level, pitch and filters that
+		// stack on the shared ones.
 		if (const TSharedPtr<IPropertyHandle> MetadataHandle = EntryHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FSoundContainerEntry, Metadata)))
 		{
 			for (const TSharedRef<IPropertyHandle>& Field : GetInstancedStructFields(MetadataHandle.ToSharedRef()))
 			{
-				Group.AddPropertyRow(Field);
+				if (!Field->GetProperty() || IsEntryFieldApplied(*SoundRules, Field->GetProperty()->GetFName()))
+				{
+					Group.AddPropertyRow(Field).Visibility(TAttribute<EVisibility>::CreateSP(this, &FGeneratorSourceContextCustomization::GetCardValuesVisibility));
+				}
 			}
 		}
 	}
@@ -454,9 +569,9 @@ namespace UE::Subsonic::Editor
 		for (const FContextView& View : GetContextViews())
 		{
 			// An entry added in the array has no values yet, and a selector keeps only the waves it picks.
-			if (View.PlayContext)
+			if (View.Sounds)
 			{
-				View.PlayContext->ConformSoundsToMode();
+				View.Sounds->Conform(*SoundRules);
 			}
 
 			// As the owning action's OnPostLoad does: a MetaSound reports its graph's inputs only once initialized, and
@@ -470,8 +585,8 @@ namespace UE::Subsonic::Editor
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 
-		// With SourceParametersSoundClass, the new Sound may also show or hide the store, and Play Source's rows follow its
-		// mode and entries.
+		// With SourceParametersSoundClass, the new Sound may also show or hide the store, and a container context's rows follow
+		// its mode and entries.
 		const bool bMayChangeRows = bIsPlayContext || !StructPropertyHandle->GetMetaData(GeneratorSourceContextCustomizationPrivate::SourceParametersSoundClassName).IsEmpty();
 		if ((bRebuilt || bMayChangeRows) && PropertyUtilitiesWeak.IsValid())
 		{

@@ -20,8 +20,10 @@
 #include "SubsonicActionEventViewCustomization.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
+#include "SubsonicPlayModes.h"
 #include "SubsonicSoundContainer.h"
 #include "Tests/SubsonicEditorTestTransactions.h"
 #include "UObject/Class.h"
@@ -353,6 +355,186 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsNotNull(Play));
 			ASSERT_THAT(IsTrue(Play->Context.GetSound() == OtherWave));
 			ASSERT_THAT(IsTrue(ReadKnobValue(Play->Context.Sounds, FirstStop) == 1.5f));
+		}
+
+		TEST_METHOD(TheLoopToggleWritesThePlaybackModeInOneUndoableEdit)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			// A new Play Source plays its wave once, and has no lane for the toggle until it has a wave.
+			TOptional<FCardAction> Action = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Action.IsSet()));
+			ASSERT_THAT(IsTrue(GetPlaybackMode(*Action) == ESubsonicPlaybackMode::OneShot));
+			ASSERT_THAT(IsFalse(HasLane(*Action)));
+
+			// The toggle writes Loop in one undoable edit; the mode the action already has writes nothing, nor does a
+			// read-only context.
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::SetPlaybackMode(Context, ESubsonicPlaybackMode::Loop);
+			SSubsonicPlayActionCard::SetPlaybackMode(Context, ESubsonicPlaybackMode::Loop);
+			FActionEventViewContext ReadOnlyContext = Context;
+			ReadOnlyContext.bIsReadOnly = true;
+			SSubsonicPlayActionCard::SetPlaybackMode(ReadOnlyContext, ESubsonicPlaybackMode::OneShot);
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->PlaybackMode == ESubsonicPlaybackMode::Loop));
+
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->PlaybackMode == ESubsonicPlaybackMode::OneShot));
+
+			// A wave gives the card its lane.
+			SSubsonicPlayActionCard::SetSound(Context, MakeWave());
+			Action = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Action.IsSet()));
+			ASSERT_THAT(IsTrue(HasLane(*Action)));
+
+			// A MetaSound plays as its graph does, so the action hides its playback mode and the card has no lane for a toggle.
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			SetEntries(MutablePlay->Context.Sounds, { NewObject<UMetaSoundSource>(GetTransientPackage()) });
+			Action = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Action.IsSet()));
+			ASSERT_THAT(IsFalse(GetPlaybackMode(*Action).IsSet()));
+			ASSERT_THAT(IsFalse(HasLane(*Action)));
+			SSubsonicPlayActionCard::SetPlaybackMode(Context, ESubsonicPlaybackMode::Loop);
+			ASSERT_THAT(IsTrue(MutablePlay->PlaybackMode == ESubsonicPlaybackMode::OneShot));
+
+			// Play Sound's lanes toggle its playback mode too, found through its registration, as its type is private to
+			// SubsonicEngine.
+			const UScriptStruct* PlaySoundStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/SubsonicEngine.SubsonicEventAction_ActiveSoundPlay"));
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			TInstancedStruct<Core::FSubsonicEventActionBase> PlaySound;
+			PlaySound.InitializeAsScriptStruct(PlaySoundStruct);
+			const TOptional<FCardAction> NewSound = FindCardAction(PlaySound.Get(), *PlaySoundStruct);
+			ASSERT_THAT(IsTrue(NewSound.IsSet()));
+			ASSERT_THAT(IsTrue(GetPlaybackMode(*NewSound) == ESubsonicPlaybackMode::OneShot));
+			ASSERT_THAT(IsTrue(WritePlaybackMode(PlaySound.GetMutable(), *PlaySoundStruct, ESubsonicPlaybackMode::Loop)));
+			const TOptional<FCardAction> LoopingSound = FindCardAction(PlaySound.Get(), *PlaySoundStruct);
+			ASSERT_THAT(IsTrue(LoopingSound.IsSet()));
+			ASSERT_THAT(IsTrue(GetPlaybackMode(*LoopingSound) == ESubsonicPlaybackMode::Loop));
+		}
+
+		TEST_METHOD(ANewSoundScalesTheTimeValuesByItsLength)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			USoundWave* LongWave = MakeWave();
+			LongWave->Duration = 1.0f;
+			USoundWave* ShortWave = MakeWave();
+			ShortWave->Duration = 0.5f;
+			SSubsonicPlayActionCard::SetSound(Context, LongWave);
+			const FKnobTarget Attack = MakeTarget(EKnob::Attack, 0);
+			const FKnobTarget Start = MakeTarget(EKnob::Start, 0);
+			const FKnobTarget Stop = MakeTarget(EKnob::Stop, 0);
+			SSubsonicPlayActionCard::SetKnobValue(Context, Attack, GetKnobSpec(EKnob::Attack, LongWave->Duration), 0.5f);
+			SSubsonicPlayActionCard::SetKnobValue(Context, Start, GetKnobSpec(EKnob::Start, LongWave->Duration), 0.2f);
+			SSubsonicPlayActionCard::SetKnobValue(Context, Stop, GetKnobSpec(EKnob::Stop, LongWave->Duration), 0.8f);
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			ASSERT_THAT(IsNear(0.5f, ReadKnobValue(MutablePlay->Context.Sounds, Attack), UE_KINDA_SMALL_NUMBER));
+			MutablePlay->AddPropertyBinding(BoundParameterName, GetKnobPropertyPath(Stop));
+
+			// A wave half as long halves the fade in and the window start, so each keeps its place in the wave; the bound
+			// window end keeps its own.
+			SSubsonicPlayActionCard::SetSound(Context, ShortWave);
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.GetSound() == ShortWave));
+			ASSERT_THAT(IsNear(0.25f, ReadKnobValue(Play->Context.Sounds, Attack), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.1f, ReadKnobValue(Play->Context.Sounds, Start), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.8f, ReadKnobValue(Play->Context.Sounds, Stop), UE_KINDA_SMALL_NUMBER));
+
+			// A wave of no known length leaves the values as they are.
+			SSubsonicPlayActionCard::SetSound(Context, MakeWave());
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsNear(0.25f, ReadKnobValue(Play->Context.Sounds, Attack), UE_KINDA_SMALL_NUMBER));
+		}
+
+		TEST_METHOD(ADropOnASelectorRowReplacesItsWave)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			USoundWave* First = MakeWave();
+			First->Duration = 1.0f;
+			USoundWave* Second = MakeWave();
+			USoundWave* Replacement = MakeWave();
+			Replacement->Duration = 0.5f;
+			USoundWave* const Waves[] = { First, Second };
+			SSubsonicPlayActionCard::AddWaves(Context, Waves);
+			const FKnobTarget FirstAttack = MakeTarget(EKnob::Attack, 0);
+			SSubsonicPlayActionCard::SetKnobValue(Context, FirstAttack, GetKnobSpec(EKnob::Attack, First->Duration), 0.5f);
+
+			// A row takes the first wave asset dropped on it, by its class alone; nothing on a read-only row, past the entries,
+			// or for assets that hold no plain wave.
+			const TArray<FAssetData> Assets = { MakeAssetData(*UMetaSoundSource::StaticClass()), MakeAssetData(*USoundWave::StaticClass()) };
+			const TArray<FAssetData> NoWaves = { MakeAssetData(*UMetaSoundSource::StaticClass()) };
+			TOptional<FCardAction> Action = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Action.IsSet()));
+			ASSERT_THAT(IsTrue(FindReplacementWave(*Action, 0, Assets, false) == &Assets[1]));
+			ASSERT_THAT(IsNull(FindReplacementWave(*Action, 0, Assets, true)));
+			ASSERT_THAT(IsNull(FindReplacementWave(*Action, 2, Assets, false)));
+			ASSERT_THAT(IsNull(FindReplacementWave(*Action, 0, NoWaves, false)));
+
+			// The replacement takes the entry's place in one undoable edit, keeping the others, with the entry's fade in scaled
+			// to the new wave's length.
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::ReplaceWave(Context, 0, Replacement);
+			SSubsonicPlayActionCard::ReplaceWave(Context, 0, Replacement);
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(AreEqual(2, Play->Context.Sounds.SoundData.Num()));
+			ASSERT_THAT(IsTrue(GetEntrySound(*Play, 0) == Replacement));
+			ASSERT_THAT(IsTrue(GetEntrySound(*Play, 1) == Second));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.25f, ReadKnobValue(Play->Context.Sounds, FirstAttack))));
+
+			// A row whose wave a binding drives takes none.
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			MutablePlay->AddPropertyBinding(BoundParameterName, SoundContainer::MakeWavePropertyPath("Context.Sounds", 1));
+			Action = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Action.IsSet()));
+			ASSERT_THAT(IsNull(FindReplacementWave(*Action, 1, Assets, false)));
+			SSubsonicPlayActionCard::ReplaceWave(Context, 1, Replacement);
+			ASSERT_THAT(IsTrue(GetEntrySound(*MutablePlay, 1) == Second));
 		}
 
 		TEST_METHOD(SoundModeAndSelectionWriteOnlyChanges)
@@ -777,6 +959,61 @@ namespace UE::Subsonic::Editor::Test
 
 			// Other knobs pass through.
 			ASSERT_THAT(IsTrue(ClampKnobToWindow(GetKnobSpec(EKnob::Volume, WaveSeconds), Entry, -12.0f) == -12.0f));
+		}
+
+		TEST_METHOD(KnobsKeepTheFadesWithinTheWave)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			FSoundContainerEntryPlaybackMetadata Entry;
+			Entry.StartTime = 0.5f;
+			Entry.StopTime = 1.5f;
+			Entry.DecayTime = 0.25f;
+			const FKnobSpec Attack = GetKnobSpec(EKnob::Attack, WaveSeconds);
+			const FKnobSpec Decay = GetKnobSpec(EKnob::Decay, WaveSeconds);
+			const FKnobSpec Start = GetKnobSpec(EKnob::Start, WaveSeconds);
+			const FKnobSpec Stop = GetKnobSpec(EKnob::Stop, WaveSeconds);
+
+			// Each fade takes no more of the 1 s window than the other leaves it.
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.75f, ClampKnobToWindow(Attack, Entry, 2.0f))));
+			Entry.AttackTime = 0.5f;
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.5f, ClampKnobToWindow(Decay, Entry, 2.0f))));
+			ASSERT_THAT(IsTrue(ClampKnobToWindow(Decay, Entry, 0.4f) == 0.4f));
+
+			// The window keeps room for both fades: Start stays short of Stop by them, and Stop past Start.
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.75f, ClampKnobToWindow(Start, Entry, 1.4f))));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(1.25f, ClampKnobToWindow(Stop, Entry, 0.8f))));
+
+			// While Stop plays to the end, the wave's end bounds them.
+			Entry.StopTime = 0.0f;
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(WaveSeconds - 0.5f - 0.25f, ClampKnobToWindow(Attack, Entry, WaveSeconds))));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(WaveSeconds - 0.75f, ClampKnobToWindow(Start, Entry, WaveSeconds))));
+		}
+
+		TEST_METHOD(ABoundOrLeftOutTimeHoldsNoEditBack)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			TInstancedStruct<Core::FSubsonicEventActionBase> PlayAction = MakePlayAction();
+			FSubsonicEventAction_GeneratorSourcePlay* Play = PlayAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			WriteKnobValue(Play->Context.Sounds, MakeTarget(EKnob::Start, 0), 0.25f);
+			WriteKnobValue(Play->Context.Sounds, MakeTarget(EKnob::Decay, 0), 0.5f);
+			ASSERT_THAT(IsTrue(GetEditableEntryTimes(FCardAction(*Play), 0).DecayTime == 0.5f));
+
+			// A loop never reaches its fade out, so the fade out holds nothing back while it loops.
+			Play->PlaybackMode = ESubsonicPlaybackMode::Loop;
+			ASSERT_THAT(IsTrue(GetEditableEntryTimes(FCardAction(*Play), 0).DecayTime == 0.0f));
+			Play->PlaybackMode = ESubsonicPlaybackMode::OneShot;
+
+			// A bound fade out counts as none too, as its parameter decides it; the start, unbound, still counts.
+			Play->AddPropertyBinding(BoundParameterName, GetKnobPropertyPath(MakeTarget(EKnob::Decay, 0)));
+			const FSoundContainerEntryPlaybackMetadata Times = GetEditableEntryTimes(FCardAction(*Play), 0);
+			ASSERT_THAT(IsTrue(Times.DecayTime == 0.0f));
+			ASSERT_THAT(IsTrue(Times.StartTime == 0.25f));
 		}
 
 		TEST_METHOD(KnobTextParsesNumbersUnitsAndOff)
@@ -1226,6 +1463,155 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsNotNull(Play));
 			ASSERT_THAT(IsTrue(IsKnobBound(*Play, FirstAttack)));
 			ASSERT_THAT(IsTrue(ReadKnobValue(Play->Context.Sounds, FirstAttack) == 0.75f));
+		}
+
+		TEST_METHOD(ALoopGraysOutTheKnobsItNeverReaches)
+		{
+			using namespace PlayActionCardModel;
+
+			// Play Sound's type is private to SubsonicEngine, so it is found by name and set to Loop through reflection.
+			const UScriptStruct* PlaySoundStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/SubsonicEngine.SubsonicEventAction_ActiveSoundPlay"));
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FProperty* PlaybackModeProperty = PlaySoundStruct->FindPropertyByName("PlaybackMode");
+			ASSERT_THAT(IsNotNull(PlaybackModeProperty));
+			CA_ASSUME(PlaybackModeProperty);
+			TInstancedStruct<Core::FSubsonicEventActionBase> PlaySound;
+			PlaySound.InitializeAsScriptStruct(PlaySoundStruct);
+			*PlaybackModeProperty->ContainerPtrToValuePtr<ESubsonicPlaybackMode>(PlaySound.GetMutableMemory()) = ESubsonicPlaybackMode::Loop;
+
+			// Play Sound's loop plays the whole wave: it has no window end, or fade out to it, whose knobs stay but gray out,
+			// and its later passes play the wave before the start, which its lane shows.
+			const TOptional<FCardAction> LoopingSound = FindCardAction(PlaySound.Get(), *PlaySoundStruct);
+			ASSERT_THAT(IsTrue(LoopingSound.IsSet()));
+			for (const EKnob Knob : { EKnob::Stop, EKnob::Decay })
+			{
+				ASSERT_THAT(IsTrue(IsKnobAppliedByRules(*LoopingSound, Knob)));
+				ASSERT_THAT(IsFalse(IsKnobApplied(*LoopingSound, Knob)));
+				ASSERT_THAT(IsTrue(GetBankKnobTarget(*LoopingSound, Knob).IsSet()));
+			}
+			ASSERT_THAT(IsTrue(IsKnobApplied(*LoopingSound, EKnob::Start)));
+			ASSERT_THAT(IsTrue(IsKnobApplied(*LoopingSound, EKnob::Attack)));
+			const FWaveformLaneEnvelope SoundLane = MakeCardLaneEnvelope(*LoopingSound, 0);
+			ASSERT_THAT(IsTrue(SoundLane.EndSeconds < 0.0f));
+			ASSERT_THAT(IsFalse(SoundLane.bHasWindowEnd));
+			ASSERT_THAT(IsFalse(SoundLane.bHasFadeOut));
+			ASSERT_THAT(IsTrue(SoundLane.bPlaysBeforeStart));
+
+			// Play Source loops the whole wave too, so it leaves out the window's end and the fade out to it the same way, and
+			// plays the wave before the start on its later passes.
+			// Play Source's virtual functions are not exported, so it is made through reflection too.
+			TInstancedStruct<Core::FSubsonicEventActionBase> PlaySourceAction;
+			PlaySourceAction.InitializeAsScriptStruct(FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
+			FSubsonicEventAction_GeneratorSourcePlay* PlaySource = PlaySourceAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(PlaySource));
+			CA_ASSUME(PlaySource);
+			PlaySource->PlaybackMode = ESubsonicPlaybackMode::Loop;
+			for (const EKnob Knob : { EKnob::Stop, EKnob::Decay })
+			{
+				ASSERT_THAT(IsTrue(IsKnobAppliedByRules(FCardAction(*PlaySource), Knob)));
+				ASSERT_THAT(IsFalse(IsKnobApplied(FCardAction(*PlaySource), Knob)));
+			}
+			ASSERT_THAT(IsTrue(IsKnobApplied(FCardAction(*PlaySource), EKnob::Start)));
+			const FWaveformLaneEnvelope SourceLane = MakeCardLaneEnvelope(FCardAction(*PlaySource), 0);
+			ASSERT_THAT(IsFalse(SourceLane.bHasWindowEnd));
+			ASSERT_THAT(IsFalse(SourceLane.bHasFadeOut));
+			ASSERT_THAT(IsTrue(SourceLane.bPlaysBeforeStart));
+
+			// One Shot applies them again.
+			PlaySource->PlaybackMode = ESubsonicPlaybackMode::OneShot;
+			ASSERT_THAT(IsTrue(IsKnobApplied(FCardAction(*PlaySource), EKnob::Stop)));
+			ASSERT_THAT(IsTrue(IsKnobApplied(FCardAction(*PlaySource), EKnob::Decay)));
+			const FWaveformLaneEnvelope OneShotLane = MakeCardLaneEnvelope(FCardAction(*PlaySource), 0);
+			ASSERT_THAT(IsTrue(OneShotLane.bHasFadeOut));
+			ASSERT_THAT(IsTrue(OneShotLane.bHasWindowEnd));
+			ASSERT_THAT(IsFalse(OneShotLane.bPlaysBeforeStart));
+		}
+
+		TEST_METHOD(APlaySoundCardEditsItsContainerWithoutARelease)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			// Play Sound's type is private to SubsonicEngine, so it is found by name, as the card's registration finds it.
+			const UScriptStruct* PlaySoundStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/SubsonicEngine.SubsonicEventAction_ActiveSoundPlay"));
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			ASSERT_THAT(IsNotNull(FSubsonicActionEventViewRegistry::Get().MakeCustomization(PlaySoundStruct).Get()));
+
+			// The card's paths are the container's, Context.Sounds, and it leaves out the release a sound does not apply.
+			// It keeps the window's end and the fade out, which a timer applies.
+			TInstancedStruct<Core::FSubsonicEventActionBase> PlaySound;
+			PlaySound.InitializeAsScriptStruct(PlaySoundStruct);
+			const TOptional<FCardAction> NewAction = FindCardAction(PlaySound.Get(), *PlaySoundStruct);
+			ASSERT_THAT(IsTrue(NewAction.IsSet()));
+			ASSERT_THAT(AreEqual(FName("Context.Sounds"), NewAction->Consumer.ContainerPath));
+			ASSERT_THAT(AreEqual(FName("Context.Sounds.SoundData[0].SoundWave"), GetSoundPropertyPath(*NewAction)));
+			ASSERT_THAT(AreEqual(FName("Context.Sounds.SoundData[1].Metadata.AttackTime"), GetKnobPropertyPath(NewAction->Consumer.ContainerPath, MakeTarget(EKnob::Attack, 1))));
+			ASSERT_THAT(IsTrue(HasCard(*NewAction)));
+			for (const EKnob Knob : { EKnob::Volume, EKnob::Pitch, EKnob::LowPass, EKnob::HighPass, EKnob::Attack, EKnob::Decay, EKnob::Release, EKnob::Start, EKnob::Stop })
+			{
+				ASSERT_THAT(AreEqual(Knob != EKnob::Release, IsKnobApplied(*NewAction, Knob)));
+			}
+			ASSERT_THAT(IsFalse(GetBankKnobTarget(*NewAction, EKnob::Release).IsSet()));
+			ASSERT_THAT(IsTrue(GetBankKnobTarget(*NewAction, EKnob::Stop).IsSet()));
+			ASSERT_THAT(IsTrue(GetBankKnobTarget(*NewAction, EKnob::Decay).IsSet()));
+			ASSERT_THAT(IsTrue(GetBankKnobTarget(*NewAction, EKnob::Start).IsSet()));
+
+			// The card's edits reach the action's container: two waves make a selector, each wave's window start sets its
+			// own entry, and Remove Wave moves the later entry down with its values.
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage(), NAME_None, RF_Transactional);
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			Definition.AddEvent(TestEventName);
+			const Core::FEventHandle EventHandle = { .Collection = Collection->GetHandle(), .EventName = TestEventName };
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.AddAction(EventHandle);
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+			CA_ASSUME(ActionDefinition);
+			ActionDefinition->SetAction(PlaySound);
+			FActionEventViewContext Context;
+			Context.ActionHandle = { .Event = EventHandle, .Index = 0 };
+			Context.Collection = Collection;
+
+			USoundWave* const Waves[] = { MakeWave(), MakeWave() };
+			SSubsonicPlayActionCard::AddWaves(Context, Waves);
+			SSubsonicPlayActionCard::SetKnobValue(Context, MakeTarget(EKnob::Start, 1), GetKnobSpec(EKnob::Start, WaveSeconds), 0.25f);
+			const TOptional<FCardAction> Added = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Added.IsSet()));
+			ASSERT_THAT(IsTrue(Added->Sounds.IsMode<FSoundContainerMode_Selector>()));
+			ASSERT_THAT(AreEqual(2, Added->Sounds.SoundData.Num()));
+			ASSERT_THAT(IsNotNull(Added->Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)));
+			ASSERT_THAT(IsTrue(ReadKnobValue(Added->Sounds, MakeTarget(EKnob::Start, 1)) == 0.25f));
+
+			// A window end and a fade out draw on the entry's lane, as the sound applies them.
+			Core::FSubsonicEventActionDefinition* MutableDefinition = Definition.FindMutableAction(Context.ActionHandle);
+			Core::FSubsonicEventActionBase* MutableAction = MutableDefinition ? MutableDefinition->GetMutableActionBase() : nullptr;
+			ASSERT_THAT(IsNotNull(MutableAction));
+			CA_ASSUME(MutableAction);
+			const FSoundContainerConsumer* Consumer = nullptr;
+			FSoundContainer* MutableSounds = FindMutableCardSounds(*MutableAction, *PlaySoundStruct, Consumer);
+			ASSERT_THAT(IsNotNull(MutableSounds));
+			CA_ASSUME(MutableSounds);
+			FSoundContainerEntryPlaybackMetadata* Entry = MutableSounds->GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(1);
+			ASSERT_THAT(IsNotNull(Entry));
+			CA_ASSUME(Entry);
+			Entry->StopTime = 1.5f;
+			Entry->DecayTime = 0.5f;
+			const TOptional<FCardAction> Authored = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Authored.IsSet()));
+			const FWaveformLaneEnvelope Envelope = MakeCardLaneEnvelope(*Authored, 1);
+			ASSERT_THAT(IsTrue(Envelope.StartSeconds == 0.25f));
+			ASSERT_THAT(IsTrue(Envelope.EndSeconds == 1.5f));
+			ASSERT_THAT(IsTrue(Envelope.FadeOutSeconds == 0.5f));
+
+			SSubsonicPlayActionCard::RemoveWave(Context, 0);
+			const TOptional<FCardAction> Removed = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Removed.IsSet()));
+			ASSERT_THAT(AreEqual(1, Removed->Sounds.SoundData.Num()));
+			ASSERT_THAT(IsTrue(Removed->Sounds.SoundData[0].SoundWave.Get() == Waves[1]));
+			ASSERT_THAT(IsTrue(ReadKnobValue(Removed->Sounds, MakeTarget(EKnob::Start, 0)) == 0.25f));
 		}
 	};
 } // namespace UE::Subsonic::Editor::Test

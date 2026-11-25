@@ -20,6 +20,7 @@ namespace UE::Subsonic
 			ReleaseRequest(Pair.Value.Request);
 		}
 		ExecutorWaves.Empty();
+		Shuffles.Empty();
 
 		Super::Deinitialize();
 	}
@@ -47,12 +48,32 @@ namespace UE::Subsonic
 		Waves.Request = StreamableManager.RequestAsyncLoad(MoveTemp(Paths));
 	}
 
+	void USubsonicSoundContainerDataStore::OnCollectionUnregistered(const Core::FCollectionHandle& InHandle)
+	{
+		for (TMap<FShuffleKey, FSoundContainerShuffle>::TIterator It = Shuffles.CreateIterator(); It; ++It)
+		{
+			if (It.Key().Action.Event.Collection == InHandle)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
 	void USubsonicSoundContainerDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
+		const Core::FExecutorScopeKey Key(InExecutor);
 		FExecutorWaves Waves;
-		if (ExecutorWaves.RemoveAndCopyValue(Core::FExecutorScopeKey(InExecutor), Waves))
+		if (ExecutorWaves.RemoveAndCopyValue(Key, Waves))
 		{
 			ReleaseRequest(Waves.Request);
+		}
+
+		for (TMap<FShuffleKey, FSoundContainerShuffle>::TIterator It = Shuffles.CreateIterator(); It; ++It)
+		{
+			if (It.Key().Executor == Key)
+			{
+				It.RemoveCurrent();
+			}
 		}
 	}
 
@@ -112,5 +133,10 @@ namespace UE::Subsonic
 	void USubsonicSoundContainerDataStore::KeepWave(const Core::FExecutorScopeKey& InKey, USoundWave& Wave)
 	{
 		ExecutorWaves.FindOrAdd(InKey).Loaded.AddUnique(&Wave);
+	}
+
+	FSoundContainerShuffle& USubsonicSoundContainerDataStore::FindOrAddShuffle(const Core::FExecutorScopeKey& InKey, const Core::FActionHandle& Action)
+	{
+		return Shuffles.FindOrAdd(FShuffleKey{ .Executor = InKey, .Action = Action });
 	}
 } // namespace UE::Subsonic

@@ -24,6 +24,7 @@
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicSoundContainer.h"
 #include "UObject/Class.h"
+#include "UObject/EnumProperty.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
@@ -88,10 +89,53 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		}
 
 		// Sound mode's wave if it is loaded, without loading it, for a check made every frame.
-		const USoundWave* GetResidentSound(const FSubsonicEventAction_GeneratorSourcePlay& Action)
+		const USoundWave* GetResidentSound(const FCardAction& Action)
 		{
-			const FSoundContainer& Sounds = Action.Context.Sounds;
-			return Action.Context.IsSoundMode<FSoundContainerMode_Sound>() && !Sounds.SoundData.IsEmpty() ? Sounds.SoundData[0].SoundWave.Get() : nullptr;
+			const FSoundContainer& Sounds = Action.Sounds;
+			return Sounds.IsMode<FSoundContainerMode_Sound>() && !Sounds.SoundData.IsEmpty() ? Sounds.SoundData[0].SoundWave.Get() : nullptr;
+		}
+
+		// The container of Action, of the type ActionStruct, at the path its consumer names, and that consumer; null when the
+		// type, or any it derives from, registered none.
+		const FSoundContainer* FindCardSounds(const Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, const FSoundContainerConsumer*& OutConsumer)
+		{
+			OutConsumer = SoundContainer::FindConsumer(ActionStruct);
+			if (!OutConsumer)
+			{
+				return nullptr;
+			}
+
+			const Core::BindingUtils::FResolvedActionProperty Resolved = Core::BindingUtils::ResolvePropertyByPath(&Action, &ActionStruct, OutConsumer->ContainerPath);
+			const FStructProperty* ContainerProperty = CastField<FStructProperty>(Resolved.Property);
+			if (!ContainerProperty || ContainerProperty->Struct != FSoundContainer::StaticStruct() || !Resolved.ValueAddress)
+			{
+				OutConsumer = nullptr;
+				return nullptr;
+			}
+
+			return static_cast<const FSoundContainer*>(Resolved.ValueAddress);
+		}
+
+		// The playback mode member of Action, of the type ActionStruct, that Consumer names, and where it is; null for an action
+		// without one.
+		const FEnumProperty* FindPlaybackModeProperty(const Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, const FSoundContainerConsumer& Consumer, void*& OutValueAddress)
+		{
+			OutValueAddress = nullptr;
+			if (Consumer.PlaybackModePath.IsNone())
+			{
+				return nullptr;
+			}
+
+			const Core::BindingUtils::FResolvedActionProperty Resolved = Core::BindingUtils::ResolvePropertyByPath(&Action, &ActionStruct, Consumer.PlaybackModePath);
+			const FEnumProperty* Property = CastField<FEnumProperty>(Resolved.Property);
+			if (!Property || Property->GetEnum() != StaticEnum<ESubsonicPlaybackMode>() || !Resolved.ValueAddress)
+			{
+				return nullptr;
+			}
+
+			// The address is the action's own memory, which a caller holding the mutable action may write.
+			OutValueAddress = const_cast<void*>(Resolved.ValueAddress);
+			return Property;
 		}
 
 		// Reads Input as one number written with Rules, refusing any text after it. Grouping is off because a knob never
@@ -104,6 +148,47 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		}
 	} // namespace PlayActionCardModelPrivate
 
+	FCardAction::FCardAction(const FSubsonicEventAction_GeneratorSourcePlay& InPlay)
+		: Action(InPlay)
+		, ActionStruct(*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct())
+		, Sounds(InPlay.Context.Sounds)
+		, Consumer(FSubsonicEventAction_GeneratorSourcePlay::GetSoundContainerConsumer())
+	{
+	}
+
+	FCardAction::FCardAction(const Core::FSubsonicEventActionBase& InAction, const UScriptStruct& InActionStruct, const FSoundContainer& InSounds, const FSoundContainerConsumer& InConsumer)
+		: Action(InAction)
+		, ActionStruct(InActionStruct)
+		, Sounds(InSounds)
+		, Consumer(InConsumer)
+	{
+	}
+
+	TOptional<FCardAction> FindCardAction(const Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct)
+	{
+		const FSoundContainerConsumer* Consumer = nullptr;
+		const FSoundContainer* Sounds = PlayActionCardModelPrivate::FindCardSounds(Action, ActionStruct, Consumer);
+		if (!Sounds || !Consumer)
+		{
+			return { };
+		}
+
+		return FCardAction(Action, ActionStruct, *Sounds, *Consumer);
+	}
+
+	TOptional<FCardAction> FindCardAction(const FActionEventViewContext& Context)
+	{
+		const TInstancedStruct<Core::FSubsonicEventActionBase>* Action = Context.FindActionStruct();
+		const Core::FSubsonicEventActionBase* ActionBase = Action ? Action->GetPtr() : nullptr;
+		const UScriptStruct* ActionStruct = Action ? Action->GetScriptStruct() : nullptr;
+		return ActionBase && ActionStruct ? FindCardAction(*ActionBase, *ActionStruct) : TOptional<FCardAction>();
+	}
+
+	FSoundContainer* FindMutableCardSounds(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, const FSoundContainerConsumer*& OutConsumer)
+	{
+		// The container is the mutable action's own memory.
+		return const_cast<FSoundContainer*>(PlayActionCardModelPrivate::FindCardSounds(Action, ActionStruct, OutConsumer));
+	}
 	float ArcPositionToKnobValue(const FKnobSpec& Spec, float ArcPosition)
 	{
 		const float Position = FMath::Clamp(ArcPosition, 0.0f, 1.0f);
@@ -126,9 +211,15 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return FMath::Lerp(Spec.MinValue, Spec.MaxValue, Position);
 	}
 
-	bool CanAcceptWave(const FSubsonicEventAction_GeneratorSourcePlay& Action, bool bIsReadOnly)
+	bool CanAcceptWave(const FCardAction& Action, bool bIsReadOnly)
 	{
 		return !bIsReadOnly && !IsSoundBound(Action);
+	}
+
+	bool CanSelectWave(const FCardAction& Action, const USoundWave& Wave)
+	{
+		const FSoundContainerRules* Rules = Action.Consumer.Rules;
+		return !Rules || !Rules->CanSelect || Rules->CanSelect(Wave);
 	}
 
 	float ClampKnobValue(const FKnobSpec& Spec, float Value)
@@ -139,27 +230,70 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	float ClampKnobToWindow(const FKnobSpec& Spec, const FSoundContainerEntryPlaybackMetadata& Entry, float Value)
 	{
-		if (Spec.Knob == EKnob::Start)
+		const float EndSeconds = Entry.StopTime > 0.0f ? Entry.StopTime : Spec.MaxValue;
+		const float FadesSeconds = FMath::Max(0.0f, Entry.AttackTime) + FMath::Max(0.0f, Entry.DecayTime);
+		const float MinWindowSeconds = FMath::Max(WaveformLaneMinWindowSeconds, FadesSeconds);
+		switch (Spec.Knob)
 		{
-			const float EndSeconds = Entry.StopTime > 0.0f ? Entry.StopTime : Spec.MaxValue;
-			return FMath::Clamp(Value, 0.0f, FMath::Max(0.0f, EndSeconds - WaveformLaneMinWindowSeconds));
-		}
+			case EKnob::Start:
+				return FMath::Clamp(Value, 0.0f, FMath::Max(0.0f, EndSeconds - MinWindowSeconds));
 
-		if (Spec.Knob == EKnob::Stop && Value > 0.0f)
-		{
-			// With no room for the minimum window between Start and the top of the arc, Stop plays to the end rather than
-			// landing at or before Start.
-			const float MinStopSeconds = Entry.StartTime + WaveformLaneMinWindowSeconds;
-			return MinStopSeconds > Spec.MaxValue ? 0.0f : FMath::Clamp(Value, MinStopSeconds, Spec.MaxValue);
-		}
+			case EKnob::Stop:
+			{
+				if (Value <= 0.0f)
+				{
+					return Value;
+				}
 
-		return Value;
+				// With no room for the window between Start and the top of the arc, Stop plays to the end rather than
+				// landing at or before Start.
+				const float MinStopSeconds = Entry.StartTime + MinWindowSeconds;
+				return MinStopSeconds > Spec.MaxValue ? 0.0f : FMath::Clamp(Value, MinStopSeconds, Spec.MaxValue);
+			}
+
+			case EKnob::Attack:
+				return FMath::Clamp(Value, 0.0f, FMath::Max(0.0f, EndSeconds - Entry.StartTime - FMath::Max(0.0f, Entry.DecayTime)));
+
+			case EKnob::Decay:
+				return FMath::Clamp(Value, 0.0f, FMath::Max(0.0f, EndSeconds - Entry.StartTime - FMath::Max(0.0f, Entry.AttackTime)));
+
+			default:
+				return Value;
+		}
 	}
 
-	TArray<FAssetData> FindWavesToAdd(const FSubsonicEventAction_GeneratorSourcePlay& Action, TConstArrayView<FAssetData> Assets)
+	FSoundContainerEntryPlaybackMetadata GetEditableEntryTimes(const FCardAction& Action, const int32 EntryIndex)
+	{
+		const FSoundContainerEntryPlaybackMetadata* Entry = Action.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(EntryIndex);
+		FSoundContainerEntryPlaybackMetadata Times = Entry ? *Entry : FSoundContainerEntryPlaybackMetadata();
+		const auto CountsAsNone = [&Action, EntryIndex](const EKnob Knob)
+		{
+			return !IsKnobApplied(Action, Knob) || IsKnobBound(Action, FKnobTarget{ .Knob = Knob, .EntryIndex = EntryIndex });
+		};
+
+		if (CountsAsNone(EKnob::Start))
+		{
+			Times.StartTime = 0.0f;
+		}
+		if (CountsAsNone(EKnob::Stop))
+		{
+			Times.StopTime = 0.0f;
+		}
+		if (CountsAsNone(EKnob::Attack))
+		{
+			Times.AttackTime = 0.0f;
+		}
+		if (CountsAsNone(EKnob::Decay))
+		{
+			Times.DecayTime = 0.0f;
+		}
+		return Times;
+	}
+
+	TArray<FAssetData> FindWavesToAdd(const FCardAction& Action, TConstArrayView<FAssetData> Assets)
 	{
 		TSet<FSoftObjectPath> HeldPaths;
-		for (const FSoundContainerEntry& Entry : Action.Context.Sounds.SoundData)
+		for (const FSoundContainerEntry& Entry : Action.Sounds.SoundData)
 		{
 			if (!Entry.SoundWave.IsNull())
 			{
@@ -206,14 +340,19 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return FText::Format(LOCTEXT("KnobValue", "{0} {1}"), FText::AsNumber(Value + 0.0f, &Format), Spec.Units);
 	}
 
-	TOptional<FKnobTarget> GetBankKnobTarget(const FSubsonicEventAction_GeneratorSourcePlay& Action, EKnob Knob)
+	TOptional<FKnobTarget> GetBankKnobTarget(const FCardAction& Action, EKnob Knob)
 	{
+		if (!IsKnobAppliedByRules(Action, Knob))
+		{
+			return { };
+		}
+
 		if (!IsTimeKnob(Knob))
 		{
 			return FKnobTarget{ .Knob = Knob, .EntryIndex = INDEX_NONE };
 		}
 
-		if (Action.Context.IsSoundMode<FSoundContainerMode_Selector>())
+		if (Action.Sounds.IsMode<FSoundContainerMode_Selector>())
 		{
 			return { };
 		}
@@ -221,12 +360,12 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return FKnobTarget{ .Knob = Knob, .EntryIndex = 0 };
 	}
 
-	TArray<const USoundWave*> GetCardWaves(const FSubsonicEventAction_GeneratorSourcePlay& Action)
+	TArray<const USoundWave*> GetCardWaves(const FCardAction& Action)
 	{
 		TArray<const USoundWave*> Waves;
-		if (Action.Context.IsSoundMode<FSoundContainerMode_Selector>())
+		if (Action.Sounds.IsMode<FSoundContainerMode_Selector>())
 		{
-			for (int32 Index = 0; Index < Action.Context.Sounds.SoundData.Num(); ++Index)
+			for (int32 Index = 0; Index < Action.Sounds.SoundData.Num(); ++Index)
 			{
 				if (const USoundWave* Wave = GetEntryWave(Action, Index))
 				{
@@ -234,7 +373,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 				}
 			}
 		}
-		else if (const USoundWave* Sound = Action.Context.GetSound(); ResolveSoundKind(Sound) == ESoundKind::Wave)
+		else if (const USoundWave* Sound = LoadSound(Action); ResolveSoundKind(Sound) == ESoundKind::Wave)
 		{
 			Waves.Add(Sound);
 		}
@@ -242,9 +381,9 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return Waves;
 	}
 
-	const USoundWave* GetEntryWave(const FSubsonicEventAction_GeneratorSourcePlay& Action, int32 Index)
+	const USoundWave* GetEntryWave(const FCardAction& Action, int32 Index)
 	{
-		const TArray<FSoundContainerEntry>& Entries = Action.Context.Sounds.SoundData;
+		const TArray<FSoundContainerEntry>& Entries = Action.Sounds.SoundData;
 		if (!Entries.IsValidIndex(Index) || Entries[Index].SoundWave.IsNull())
 		{
 			return nullptr;
@@ -395,7 +534,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return Spec;
 	}
 
-	float GetKnobTimeLimit(const FSubsonicEventAction_GeneratorSourcePlay& Action, int32 EntryIndex)
+	float GetKnobTimeLimit(const FCardAction& Action, int32 EntryIndex)
 	{
 		float LongestSeconds = 0.0f;
 		if (EntryIndex == INDEX_NONE)
@@ -413,10 +552,10 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return LongestSeconds > 0.0f ? LongestSeconds : PlayActionCardModelPrivate::DefaultTimeLimitSeconds;
 	}
 
-	FKnobTarget GetLaneHandleTarget(const FSubsonicEventAction_GeneratorSourcePlay& Action, EWaveformLaneHandle Handle, int32 EntryIndex)
+	FKnobTarget GetLaneHandleTarget(const FCardAction& Action, EWaveformLaneHandle Handle, int32 EntryIndex)
 	{
 		const EKnob Knob = GetKnobForLaneHandle(Handle);
-		const bool bEditsSharedLevel = Knob == EKnob::Volume && !Action.Context.IsSoundMode<FSoundContainerMode_Selector>();
+		const bool bEditsSharedLevel = Knob == EKnob::Volume && !Action.Sounds.IsMode<FSoundContainerMode_Selector>();
 		return FKnobTarget{ .Knob = Knob, .EntryIndex = bEditsSharedLevel ? INDEX_NONE : EntryIndex };
 	}
 
@@ -449,23 +588,74 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return Path;
 	}
 
-	bool HasCard(const FSubsonicEventAction_GeneratorSourcePlay& Action)
+	FName GetSoundPropertyPath(const FCardAction& Action)
 	{
-		return Action.Context.IsSoundMode<FSoundContainerMode_Selector>() || ResolveSoundKind(PlayActionCardModelPrivate::GetResidentSound(Action)) != ESoundKind::Other;
+		return SoundContainer::MakeWavePropertyPath(Action.Consumer.ContainerPath, 0);
 	}
 
-	FName FindBoundParameter(const FSubsonicEventAction_GeneratorSourcePlay& Action, FName PropertyPath, FName* OutBoundPath)
+	USoundWave* LoadSound(const FCardAction& Action)
+	{
+		const FSoundContainer& Sounds = Action.Sounds;
+		if (!Sounds.IsMode<FSoundContainerMode_Sound>() || Sounds.SoundData.IsEmpty() || Sounds.SoundData[0].SoundWave.IsNull())
+		{
+			return nullptr;
+		}
+
+		return Sounds.SoundData[0].SoundWave.LoadSynchronous();
+	}
+
+	const FAssetData* FindReplacementWave(const FCardAction& Action, const int32 EntryIndex, TConstArrayView<FAssetData> Assets, const bool bIsReadOnly)
+	{
+		if (bIsReadOnly || !Action.Sounds.IsMode<FSoundContainerMode_Selector>() || !Action.Sounds.SoundData.IsValidIndex(EntryIndex)
+			|| !FindBoundParameter(Action, SoundContainer::MakeWavePropertyPath(Action.Consumer.ContainerPath, EntryIndex)).IsNone())
+		{
+			return nullptr;
+		}
+
+		for (const FAssetData& Asset : Assets)
+		{
+			if (IsWaveAsset(Asset))
+			{
+				return &Asset;
+			}
+		}
+		return nullptr;
+	}
+
+	bool HasLane(const FCardAction& Action)
+	{
+		if (!Action.Sounds.IsMode<FSoundContainerMode_Selector>())
+		{
+			return ResolveSoundKind(PlayActionCardModelPrivate::GetResidentSound(Action)) == ESoundKind::Wave;
+		}
+
+		for (const FSoundContainerEntry& Entry : Action.Sounds.SoundData)
+		{
+			if (ResolveSoundKind(Entry.SoundWave.Get()) == ESoundKind::Wave)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool HasCard(const FCardAction& Action)
+	{
+		return Action.Sounds.IsMode<FSoundContainerMode_Selector>() || ResolveSoundKind(PlayActionCardModelPrivate::GetResidentSound(Action)) != ESoundKind::Other;
+	}
+
+	FName FindBoundParameter(const FCardAction& Action, FName PropertyPath, FName* OutBoundPath)
 	{
 		// The path, then each that holds it up to the container: "A.B[2].C" is held by "A.B[2]", "A.B" and "A". Execute
 		// resolves the container itself, so a binding on what holds the container never reaches a play.
-		static const FName SoundsPath = FSubsonicEventAction_GeneratorSourcePlay::MakeSoundsPropertyPath();
+		const FName SoundsPath = Action.Consumer.ContainerPath;
 		TStringBuilder<256> Path;
 		PropertyPath.ToString(Path);
 		FStringView Remaining = Path.ToView();
 		while (!Remaining.IsEmpty())
 		{
 			const FName Candidate(Remaining);
-			const FName Parameter = Action.GetBoundParameterForProperty(Candidate);
+			const FName Parameter = Action.Action.GetBoundParameterForProperty(Candidate);
 			if (!Parameter.IsNone())
 			{
 				if (OutBoundPath)
@@ -494,9 +684,62 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return NAME_None;
 	}
 
-	bool IsKnobBound(const FSubsonicEventAction_GeneratorSourcePlay& Action, const FKnobTarget& Target)
+	bool IsKnobBound(const FCardAction& Action, const FKnobTarget& Target)
 	{
-		return !FindBoundParameter(Action, GetKnobPropertyPath(Target)).IsNone();
+		return !FindBoundParameter(Action, GetKnobPropertyPath(Action.Consumer.ContainerPath, Target)).IsNone();
+	}
+
+	bool IsKnobApplied(const FCardAction& Action, EKnob Knob)
+	{
+		return IsKnobAppliedByRules(Action, Knob)
+			&& (!Action.Consumer.AppliesEntryValue || Action.Consumer.AppliesEntryValue(Action.Action, PlayActionCardModelPrivate::GetKnobField(Knob).FieldName));
+	}
+
+	TOptional<ESubsonicPlaybackMode> GetPlaybackMode(const FCardAction& Action)
+	{
+		void* ValueAddress = nullptr;
+		const FEnumProperty* Property = PlayActionCardModelPrivate::FindPlaybackModeProperty(Action.Action, Action.ActionStruct, Action.Consumer, ValueAddress);
+		if (!Property || !Action.Action.IsPropertyVisible(Action.Consumer.PlaybackModePath))
+		{
+			return { };
+		}
+
+		return static_cast<ESubsonicPlaybackMode>(Property->GetUnderlyingProperty()->GetSignedIntPropertyValue(ValueAddress));
+	}
+
+	bool WritePlaybackMode(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, const ESubsonicPlaybackMode Mode)
+	{
+		const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(ActionStruct);
+		void* ValueAddress = nullptr;
+		const FEnumProperty* Property = Consumer ? PlayActionCardModelPrivate::FindPlaybackModeProperty(Action, ActionStruct, *Consumer, ValueAddress) : nullptr;
+		if (!Property)
+		{
+			return false;
+		}
+
+		Property->GetUnderlyingProperty()->SetIntPropertyValue(ValueAddress, static_cast<int64>(Mode));
+		return true;
+	}
+
+	bool IsKnobAppliedByRules(const FCardAction& Action, EKnob Knob)
+	{
+		const FSoundContainerRules* Rules = Action.Consumer.Rules;
+		if (Knob == EKnob::Stop)
+		{
+			return !Rules || Rules->bAppliesWindowEnd;
+		}
+
+		if (Knob == EKnob::Decay)
+		{
+			return !Rules || Rules->bAppliesFadeOut;
+		}
+
+		if (Knob == EKnob::Release)
+		{
+			return !Rules || Rules->bAppliesRelease;
+		}
+
+		return true;
 	}
 
 	bool IsKnobBypassed(const FKnobSpec& Spec, float Value)
@@ -526,9 +769,9 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return Asset.AssetClassPath == USoundWave::StaticClass()->GetClassPathName();
 	}
 
-	bool IsSoundBound(const FSubsonicEventAction_GeneratorSourcePlay& Action)
+	bool IsSoundBound(const FCardAction& Action)
 	{
-		return !FindBoundParameter(Action, GetSoundPropertyPath()).IsNone();
+		return !FindBoundParameter(Action, GetSoundPropertyPath(Action)).IsNone();
 	}
 
 	bool IsTimeKnob(EKnob Knob)
@@ -588,6 +831,25 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return Envelope;
 	}
 
+	FWaveformLaneEnvelope MakeCardLaneEnvelope(const FCardAction& Action, int32 EntryIndex)
+	{
+		FWaveformLaneEnvelope Envelope = MakeLaneEnvelope(Action.Sounds, EntryIndex, Action.Sounds.IsMode<FSoundContainerMode_Selector>());
+		if (!IsKnobApplied(Action, EKnob::Stop))
+		{
+			Envelope.EndSeconds = -1.0f;
+			Envelope.bHasWindowEnd = false;
+		}
+
+		if (!IsKnobApplied(Action, EKnob::Decay))
+		{
+			Envelope.FadeOutSeconds = 0.0f;
+			Envelope.bHasFadeOut = false;
+		}
+
+		Envelope.bPlaysBeforeStart = Action.Consumer.PlaysBeforeStart && Action.Consumer.PlaysBeforeStart(Action.Action);
+		return Envelope;
+	}
+
 	TOptional<float> ParseKnobValue(const FKnobSpec& Spec, const FText& Text)
 	{
 		FString Input = Text.ToString().TrimStartAndEnd();
@@ -630,14 +892,14 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return Entry ? Entry->*Field.Entry : GetKnobDefaultValue(Target.Knob);
 	}
 
-	ESoundDrop ResolveSoundDrop(const FSubsonicEventAction_GeneratorSourcePlay& Action, TConstArrayView<FAssetData> Assets, bool bIsReadOnly)
+	ESoundDrop ResolveSoundDrop(const FCardAction& Action, TConstArrayView<FAssetData> Assets, bool bIsReadOnly)
 	{
 		if (bIsReadOnly)
 		{
 			return ESoundDrop::None;
 		}
 
-		if (Action.Context.IsSoundMode<FSoundContainerMode_Sound>())
+		if (Action.Sounds.IsMode<FSoundContainerMode_Sound>())
 		{
 			// Several waves would make a selector whose first entry keeps the binding, where the card no longer shows it.
 			if (IsSoundBound(Action))
@@ -662,6 +924,24 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		}
 
 		return Sound->GetClass() == USoundWave::StaticClass() ? ESoundKind::Wave : ESoundKind::Other;
+	}
+
+	void ScaleEntryTimeValues(const FCardAction& Action, FSoundContainer& Sounds, const int32 EntryIndex, const float OldSeconds, const float NewSeconds)
+	{
+		if (!(OldSeconds > 0.0f) || !(NewSeconds > 0.0f) || OldSeconds == NewSeconds || !Sounds.SoundData.IsValidIndex(EntryIndex))
+		{
+			return;
+		}
+
+		const float Ratio = NewSeconds / OldSeconds;
+		for (const EKnob Knob : { EKnob::Attack, EKnob::Decay, EKnob::Release, EKnob::Start, EKnob::Stop })
+		{
+			const FKnobTarget Target{ .Knob = Knob, .EntryIndex = EntryIndex };
+			if (!IsKnobBound(Action, Target))
+			{
+				WriteKnobValue(Sounds, Target, ReadKnobValue(Sounds, Target) * Ratio);
+			}
+		}
 	}
 
 	void WriteKnobValue(FSoundContainer& Sounds, const FKnobTarget& Target, float Value)
@@ -711,8 +991,8 @@ namespace UE::Subsonic::Editor
 		// The binding driving the sound, which only Sound mode plays.
 		FName GetBoundSoundParameter(const FActionEventViewContext& Context)
 		{
-			const FSubsonicEventAction_GeneratorSourcePlay* Action = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
-			return Action && Action->Context.IsSoundMode<FSoundContainerMode_Sound>() ? PlayActionCardModel::FindBoundParameter(*Action, PlayActionCardModel::GetSoundPropertyPath()) : NAME_None;
+			const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
+			return Action && Action->Sounds.IsMode<FSoundContainerMode_Sound>() ? PlayActionCardModel::FindBoundParameter(*Action, PlayActionCardModel::GetSoundPropertyPath(*Action)) : NAME_None;
 		}
 	} // namespace PlayActionEventViewCustomizationPrivate
 
@@ -791,7 +1071,7 @@ namespace UE::Subsonic::Editor
 
 	bool FPlayActionEventViewCustomization::HasBody(const FActionEventViewContext& Context) const
 	{
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
 		return Action && PlayActionCardModel::HasCard(*Action);
 	}
 } // namespace UE::Subsonic::Editor

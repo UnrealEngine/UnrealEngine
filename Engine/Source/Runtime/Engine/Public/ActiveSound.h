@@ -398,8 +398,8 @@ public:
 	/** Returns whether or not the active sound can be deleted. */
 	bool CanDelete() const { return !bAsyncOcclusionPending; }
 
-	/** Whether or not the active sound is a looping sound. */
-	bool IsLooping() const { return Sound && Sound->IsLooping(); }
+	/** Whether or not the active sound is a looping sound: as LoopOverride says, or else as its sound says. */
+	bool IsLooping() const { return Sound && (LoopOverride == ELoopOverride::None ? Sound->IsLooping() : LoopOverride == ELoopOverride::Loop); }
 
 	/** Whether or not the active sound a one-shot sound. */
 	bool IsOneShot() const { return !IsLooping(); }
@@ -473,6 +473,18 @@ public:
 
 		// The concurrency system is requesting a fade due to voice stealing
 		Concurrency
+	};
+
+	enum class ELoopOverride : uint8
+	{
+		// Each wave loops as authored: by itself, or under a Sound Cue Wave Player that loops
+		None,
+
+		// Every wave loops, as under a Sound Cue Wave Player that loops. A procedural wave still ends when its generator does.
+		Loop,
+
+		// Every wave plays once. A Sound Cue Looping node still replays the waves under it.
+		OneShot
 	};
 
 	/** Whether or not the sound has checked if it was occluded already. Used to initialize a sound as occluded and bypassing occlusion interpolation. */
@@ -604,6 +616,9 @@ public:
 
 	/** Type of fade out currently being applied */
 	EFadeOut FadeOut;
+
+	/** Overrides whether the sound's waves loop. Set before the sound is added to the device. */
+	ELoopOverride LoopOverride = ELoopOverride::None;
 
 	bool bShouldSourceBufferListenerZeroBuffer = false;
 	// Whether or not there are Source Bus Sends that have not been sent to the render thread

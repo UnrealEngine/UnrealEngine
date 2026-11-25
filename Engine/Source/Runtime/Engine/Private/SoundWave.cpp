@@ -4046,8 +4046,13 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 		}
 	}
 
+	// Whether this wave instance loops: as the active sound's loop override says, or else as the wave or its Wave Player says.
+	const bool bLoops = ActiveSound.LoopOverride == FActiveSound::ELoopOverride::None
+		? (!IsOneShot() || ParseParams.bLooping)
+		: ActiveSound.LoopOverride == FActiveSound::ELoopOverride::Loop;
+
 	// Looping sounds are never actually finished
-	if (!IsOneShot() || ParseParams.bLooping)
+	if (bLoops)
 	{
 		WaveInstance->bIsFinished = false;
 
@@ -4095,7 +4100,7 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 		float SeekRestartTime = ActiveSound.SeekRestartTimes[WaveInstance->WaveInstanceHash];
 		// For sounds with a defined duration, we wrap the seek time so that it sounds like it properly looped.
 		// Procedural sounds will get the unwrapped time, which they can use how they see fit.
-		const bool bWrapSeekTime = !bProcedural && (ParseParams.bLooping || IsLooping());
+		const bool bWrapSeekTime = !bProcedural && bLoops;
 		if (bWrapSeekTime)
 		{
 			WaveInstance->StartTime = FMath::Fmod(SeekRestartTime, Duration);
@@ -4233,7 +4238,7 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 
 	WaveInstance->WaveData = this;
 	WaveInstance->NotifyBufferFinishedHooks = ParseParams.NotifyBufferFinishedHooks;
-	WaveInstance->LoopingMode = ((!IsOneShot() || ParseParams.bLooping) ? LOOP_Forever : LOOP_Never);
+	WaveInstance->LoopingMode = bLoops ? LOOP_Forever : LOOP_Never;
 	WaveInstance->bIsPaused = ParseParams.bIsPaused;
 
 	// If we're normalizing 3d stereo spatialized sounds, we need to scale by -6 dB

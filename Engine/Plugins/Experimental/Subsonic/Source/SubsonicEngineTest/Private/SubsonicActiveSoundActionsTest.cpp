@@ -10,8 +10,18 @@
 #include "Components/ActorTestSpawner.h"
 #include "Components/AudioComponent.h"
 #include "Containers/Set.h"
+#include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
-#include "Sound/SoundWaveProcedural.h"
+#include "HAL/IConsoleManager.h"
+#include "Internationalization/Internationalization.h"
+#include "Interfaces/MetasoundOutputFormatInterfaces.h"
+#include "MetasoundBuilderBase.h"
+#include "MetasoundBuilderSubsystem.h"
+#include "MetasoundSource.h"
+#include "Misc/ScopeExit.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundConcurrency.h"
+#include "Sound/SoundWave.h"
 #include "StandardDataStores/SubsonicActiveSoundDataStore.h"
 #include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "StructUtils/InstancedStruct.h"
@@ -24,6 +34,10 @@
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
+#include "SubsonicPlayModes.h"
+#include "SubsonicSoundContainer.h"
+#include "Templates/Function.h"
+#include "Templates/Tuple.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
@@ -55,9 +69,6 @@ namespace UE::Subsonic::Test
 			return Property ? Property->ContainerPtrToValuePtr<ValueType>(StructMemory) : nullptr;
 		}
 
-		// ESubsonicActiveSoundAccess::Add, which is private to SubsonicEngine.
-		constexpr uint8 AccessAdd = 0;
-
 		// A Sound action addressing the sound under HandleName.
 		FActionStruct MakeAction(const TCHAR* StructName, const FName HandleName)
 		{
@@ -70,25 +81,66 @@ namespace UE::Subsonic::Test
 			return Action;
 		}
 
-		// A Play Sound action playing Sound under HandleName. With bAdd, each play is a new sound, releasing the one under
-		// the name; otherwise the name's sound plays again.
-		FActionStruct MakePlayAction(const FName HandleName, USoundWave* Sound, const bool bAdd)
+		// A Play Sound action playing Sound under HandleName, from its container's one Sound mode entry, in PlaybackMode and
+		// TriggerMode. Limit plays at most MaxCount sounds at once, or the action's own default when unset. Each play is a
+		// new sound, which takes the name.
+		FActionStruct MakePlayAction(const FName HandleName, USoundWave* Sound, const ESubsonicPlaybackMode PlaybackMode = ESubsonicPlaybackMode::OneShot
+			, const ESubsonicTriggerMode TriggerMode = ESubsonicTriggerMode::Limit, const TOptional<int32> MaxCount = {})
 		{
 			FActionStruct Action = MakeAction(TEXT("SubsonicEventAction_ActiveSoundPlay"), HandleName);
-			if (const UScriptStruct* Struct = Action.GetScriptStruct())
+			const UScriptStruct* Struct = Action.GetScriptStruct();
+			const FStructProperty* ContextProperty = Struct ? CastField<FStructProperty>(Struct->FindPropertyByName("Context")) : nullptr;
+			if (!ContextProperty)
 			{
-				void* Memory = Action.GetMutableMemory();
-				if (FGeneratorSourceContext* Context = FindMember<FGeneratorSourceContext>(*Struct, Memory, "Context"))
-				{
-					Context->Sound = Sound;
-				}
+				return Action;
+			}
 
-				if (uint8* Access = bAdd ? FindMember<uint8>(*Struct, Memory, "Access") : nullptr)
-				{
-					*Access = AccessAdd;
-				}
+			void* ContextMemory = ContextProperty->ContainerPtrToValuePtr<void>(Action.GetMutableMemory());
+			if (FSoundContainer* Sounds = FindMember<FSoundContainer>(*ContextProperty->Struct, ContextMemory, "Sounds"); Sounds && Sounds->SoundData.Num() == 1)
+			{
+				Sounds->SoundData[0].SoundWave = Sound;
+			}
+
+			if (ESubsonicPlaybackMode* PlaybackModeValue = FindMember<ESubsonicPlaybackMode>(*Struct, Action.GetMutableMemory(), "PlaybackMode"))
+			{
+				*PlaybackModeValue = PlaybackMode;
+			}
+			if (ESubsonicTriggerMode* TriggerModeValue = FindMember<ESubsonicTriggerMode>(*Struct, Action.GetMutableMemory(), "TriggerMode"))
+			{
+				*TriggerModeValue = TriggerMode;
+			}
+			if (int32* MaxCountValue = FindMember<int32>(*Struct, Action.GetMutableMemory(), "MaxCount"); MaxCountValue && MaxCount.IsSet())
+			{
+				*MaxCountValue = MaxCount.GetValue();
 			}
 			return Action;
+		}
+
+		// Adds to Play Sound's routing a modifier of ModifierStructName, whose types are private to SubsonicEngine too, that
+		// Author sets values on. The property system sees each TInstancedStruct as the FInstancedStruct it wraps.
+		void AddPlayModifier(FActionStruct& PlayAction, const TCHAR* ModifierStructName, TFunctionRef<void(const UScriptStruct& ModifierStruct, void* ModifierMemory)> Author)
+		{
+			const UScriptStruct* Struct = PlayAction.GetScriptStruct();
+			TArray<FInstancedStruct>* Modifiers = Struct ? FindMember<TArray<FInstancedStruct>>(*Struct, PlayAction.GetMutableMemory(), "Modifiers") : nullptr;
+			const UScriptStruct* ModifierStruct = FindEngineStruct(ModifierStructName);
+			if (Modifiers && ModifierStruct)
+			{
+				FInstancedStruct& Modifier = Modifiers->AddDefaulted_GetRef();
+				Modifier.InitializeAs(ModifierStruct);
+				Author(*ModifierStruct, Modifier.GetMutableMemory());
+			}
+		}
+
+		// Adds Attenuation to Play Sound's routing.
+		void AddPlayAttenuation(FActionStruct& PlayAction, USoundAttenuation* Attenuation)
+		{
+			AddPlayModifier(PlayAction, TEXT("ActiveSoundPlayModifier_Attenuation"), [Attenuation](const UScriptStruct& ModifierStruct, void* ModifierMemory)
+			{
+				if (TObjectPtr<USoundAttenuation>* Value = FindMember<TObjectPtr<USoundAttenuation>>(ModifierStruct, ModifierMemory, "Attenuation"))
+				{
+					*Value = Attenuation;
+				}
+			});
 		}
 
 		// A Modify Sound action whose one Execute On Finished modifier executes EventName once the sound under HandleName finishes.
@@ -142,16 +194,28 @@ namespace UE::Subsonic::Test
 			}
 		}
 
-		// A sound that needs no asset. A looping one plays until stopped; the other is a one-shot, which a release
-		// leaves playing to its end. Only the duration makes it one (USoundBase::IsOneShot), however long it is fed.
-		USoundWaveProcedural* MakeSound(const bool bLooping)
+		// A wave of Duration seconds that needs no asset. A looping one plays until stopped; the other is a one-shot, which a
+		// release leaves playing to its end. A plain wave, as Play Sound plays. It holds no audio, which the device never
+		// renders within a test.
+		USoundWave* MakeSound(const bool bLooping, const float Duration = 60.0f)
 		{
-			USoundWaveProcedural* Sound = NewObject<USoundWaveProcedural>(GetTransientPackage());
+			USoundWave* Sound = NewObject<USoundWave>(GetTransientPackage());
 			Sound->NumChannels = 1;
 			Sound->SetSampleRate(48000);
-			Sound->Duration = bLooping ? INDEFINITELY_LOOPING_DURATION : 60.0f;
+			Sound->Duration = Duration;
 			Sound->bLooping = bLooping;
 			return Sound;
+		}
+
+		// Whether the main device loops the sound under AudioComponentID, read as CountSoundsPlayingOnDevice reads it.
+		bool IsLoopingOnDevice(const uint64 AudioComponentID)
+		{
+			const TSharedRef<bool> bLooping = MakeShared<bool>(false);
+			FAudioDeviceManager::Get()->GetMainAudioDeviceRaw()->SendCommandToActiveSounds(AudioComponentID, [bLooping](FActiveSound& ActiveSound)
+			{
+				*bLooping = *bLooping || ActiveSound.IsLooping();
+			});
+			return *bLooping;
 		}
 
 		bool HasMainAudioDevice()
@@ -168,6 +232,57 @@ namespace UE::Subsonic::Test
 				++NumAudioComponents;
 			}
 			return NumAudioComponents;
+		}
+
+		// Whether the main device fades the sound under AudioComponentID out, read as CountSoundsPlayingOnDevice reads it.
+		bool IsFadingOutOnDevice(const uint64 AudioComponentID)
+		{
+			const TSharedRef<bool> bFadingOut = MakeShared<bool>(false);
+			FAudioDeviceManager::Get()->GetMainAudioDeviceRaw()->SendCommandToActiveSounds(AudioComponentID, [bFadingOut](FActiveSound& ActiveSound)
+			{
+				*bFadingOut = *bFadingOut || ActiveSound.FadeOut != FActiveSound::EFadeOut::None;
+			});
+			return *bFadingOut;
+		}
+
+		// A Stop Sound action stopping the sound under HandleName, over ReleaseTime when set.
+		FActionStruct MakeStopAction(const FName HandleName, const TOptional<float> ReleaseTime = {})
+		{
+			FActionStruct Action = MakeAction(TEXT("SubsonicEventAction_ActiveSoundStop"), HandleName);
+			const UScriptStruct* Struct = Action.GetScriptStruct();
+			if (Struct && ReleaseTime.IsSet())
+			{
+				if (bool* bOverrideReleaseTime = FindMember<bool>(*Struct, Action.GetMutableMemory(), "bOverrideReleaseTime"))
+				{
+					*bOverrideReleaseTime = true;
+				}
+				if (float* ReleaseTimeValue = FindMember<float>(*Struct, Action.GetMutableMemory(), "ReleaseTime"))
+				{
+					*ReleaseTimeValue = ReleaseTime.GetValue();
+				}
+			}
+			return Action;
+		}
+
+		// A MetaSound a source builder builds, declaring the OneShot interface when bIsOneShot, so it can play: one with no
+		// graph fails to register. Its builder and it take names nothing else in the transient package has: a MetaSound
+		// built under its builder's name collides with it, which is fatal.
+		UMetaSoundSource* MakeMetaSound(const bool bIsOneShot)
+		{
+			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+			FMetaSoundBuilderNodeOutputHandle OnPlayOutput;
+			FMetaSoundBuilderNodeInputHandle OnFinishedInput;
+			TArray<FMetaSoundBuilderNodeInputHandle> AudioOutInputs;
+			const FName BuilderName = MakeUniqueObjectName(GetTransientPackage(), UMetaSoundSourceBuilder::StaticClass(), "SubsonicOneShotSoundBuilder");
+			const UMetaSoundSourceBuilder* Builder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder(
+				BuilderName, OnPlayOutput, OnFinishedInput, AudioOutInputs, Result, EMetaSoundOutputAudioFormat::Mono, bIsOneShot);
+			if (!Builder)
+			{
+				return nullptr;
+			}
+
+			const FName SourceName = MakeUniqueObjectName(GetTransientPackage(), UMetaSoundSource::StaticClass(), "SubsonicOneShotSound");
+			return Cast<UMetaSoundSource>(Builder->BuildNewMetaSound(SourceName).GetObject());
 		}
 
 		// The sounds the main device plays under AudioComponentID and has not been asked to stop. Only answered at once
@@ -250,16 +365,28 @@ namespace UE::Subsonic::Test
 				return NumSounds;
 			}
 
+			// The sounds under Name that Max Count counts: those playing to an end of their own, addressable or released. A
+			// stopped sound is left out, though the data store tracks it until its completion.
+			int32 CountPlayingSounds(const FName Name) const
+			{
+				return DataStore->CountPlayingSounds(Key, Name);
+			}
+
 			// Reports the completion of one playback of Sound, as the device does, and settles it, as the data store's
 			// tick does. Sound leaves the data store when that was its last playback.
+			// Reports the sound's completion as the device would, which the data store records until its next tick.
+			void Report(const FSubsonicActiveSoundInstance& Sound, const bool bFailedToStart = false)
+			{
+				// The report is the audio thread's to make. Suspended, its work runs here, and the report reaches the data
+				// store at once.
+				FAudioThreadSuspendContext AudioThreadSuspend;
+				::Audio::ReportActiveSoundComplete(Sound.GetAudioComponentID(), bFailedToStart);
+			}
+
+			// Reports the sound's completion and settles it, as the data store's next tick does.
 			void Complete(const FSubsonicActiveSoundInstance& Sound, const bool bFailedToStart = false)
 			{
-				{
-					// The report is the audio thread's to make. Suspended, its work runs here, and the report reaches the
-					// data store at once.
-					FAudioThreadSuspendContext AudioThreadSuspend;
-					::Audio::ReportActiveSoundComplete(Sound.GetAudioComponentID(), bFailedToStart);
-				}
+				Report(Sound, bFailedToStart);
 				Tick();
 			}
 
@@ -294,7 +421,7 @@ namespace UE::Subsonic::Test
 			const int32 NumAudioComponentsBefore = CountAudioComponents();
 
 			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
-			AddAction(*Collection, "Play", MakePlayAction("TestMusic", MakeSound(/*bLooping*/ false), /*bAdd*/ false));
+			AddAction(*Collection, "Play", MakePlayAction("TestMusic", MakeSound(/*bLooping*/ false)));
 
 			FSoundExecutor Executor;
 			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
@@ -319,7 +446,7 @@ namespace UE::Subsonic::Test
 			}
 
 			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
-			AddAction(*Collection, "Play", MakePlayAction("TestReleased", MakeSound(/*bLooping*/ false), /*bAdd*/ true));
+			AddAction(*Collection, "Play", MakePlayAction("TestReleased", MakeSound(/*bLooping*/ false)));
 
 			FSoundExecutor Executor;
 			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
@@ -350,7 +477,7 @@ namespace UE::Subsonic::Test
 			}
 
 			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
-			AddAction(*Collection, "Play", MakePlayAction("TestStopped", MakeSound(/*bLooping*/ true), /*bAdd*/ true));
+			AddAction(*Collection, "Play", MakePlayAction("TestStopped", MakeSound(/*bLooping*/ true)));
 			AddAction(*Collection, "Stop", MakeAction(TEXT("SubsonicEventAction_ActiveSoundStop"), "TestStopped"));
 
 			FSoundExecutor Executor;
@@ -394,9 +521,9 @@ namespace UE::Subsonic::Test
 
 			// Done plays a new sound each time it runs, so the sounds under its name count its runs.
 			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
-			AddAction(*Collection, "Play", MakePlayAction("TestListened", MakeSound(/*bLooping*/ false), /*bAdd*/ false));
+			AddAction(*Collection, "Play", MakePlayAction("TestListened", MakeSound(/*bLooping*/ false)));
 			AddAction(*Collection, "Listen", MoveTemp(ListenAction));
-			AddAction(*Collection, "Done", MakePlayAction("TestDone", MakeSound(/*bLooping*/ false), /*bAdd*/ true));
+			AddAction(*Collection, "Done", MakePlayAction("TestDone", MakeSound(/*bLooping*/ false)));
 
 			FSoundExecutor Executor;
 			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
@@ -425,9 +552,9 @@ namespace UE::Subsonic::Test
 			}
 
 			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
-			AddAction(*Collection, "Play", MakePlayAction("TestRejected", MakeSound(/*bLooping*/ false), /*bAdd*/ false));
+			AddAction(*Collection, "Play", MakePlayAction("TestRejected", MakeSound(/*bLooping*/ false)));
 			AddAction(*Collection, "Listen", MakeExecuteOnFinishedAction("TestRejected", "Done"));
-			AddAction(*Collection, "Done", MakePlayAction("TestRejectedDone", MakeSound(/*bLooping*/ false), /*bAdd*/ true));
+			AddAction(*Collection, "Done", MakePlayAction("TestRejectedDone", MakeSound(/*bLooping*/ false)));
 
 			FSoundExecutor Executor;
 			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
@@ -458,7 +585,7 @@ namespace UE::Subsonic::Test
 			FAudioThreadSuspendContext AudioThreadSuspend;
 
 			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
-			AddAction(*Collection, "Play", MakePlayAction("TestOwned", MakeSound(/*bLooping*/ true), /*bAdd*/ false));
+			AddAction(*Collection, "Play", MakePlayAction("TestOwned", MakeSound(/*bLooping*/ true)));
 
 			// An actor with no root component still owns the sounds an executor under it plays.
 			FSoundExecutor Executor;
@@ -494,7 +621,7 @@ namespace UE::Subsonic::Test
 			FAudioThreadSuspendContext AudioThreadSuspend;
 
 			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
-			AddAction(*Collection, "Play", MakePlayAction("TestUnregistered", MakeSound(/*bLooping*/ true), /*bAdd*/ false));
+			AddAction(*Collection, "Play", MakePlayAction("TestUnregistered", MakeSound(/*bLooping*/ true)));
 
 			FSoundExecutor Executor;
 			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
@@ -517,7 +644,7 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(AreEqual(0, CountSoundsPlayingOnDevice(Sound->GetAudioComponentID())));
 		}
 
-		TEST_METHOD(AReplacementFromTheOwnersSoundParametersOvertakesTheRestart)
+		TEST_METHOD(AReplacementFromTheOwnersSoundParametersOvertakesThePlay)
 		{
 			using namespace ActiveSoundActionsTestPrivate;
 
@@ -531,47 +658,506 @@ namespace UE::Subsonic::Test
 			FAudioThreadSuspendContext AudioThreadSuspend;
 
 			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
-			AddAction(*Collection, "Play", MakePlayAction("TestReentrant", MakeSound(/*bLooping*/ true), /*bAdd*/ false));
-			AddAction(*Collection, "Replace", MakePlayAction("TestReentrant", MakeSound(/*bLooping*/ true), /*bAdd*/ true));
+			AddAction(*Collection, "Play", MakePlayAction("TestReentrant", MakeSound(/*bLooping*/ false), ESubsonicPlaybackMode::Loop));
+			AddAction(*Collection, "Replace", MakePlayAction("TestReentrant", MakeSound(/*bLooping*/ false), ESubsonicPlaybackMode::Loop));
 
 			FSoundExecutor Executor;
 			ASubsonicActiveSoundTestOwner& Owner = Executor.Spawner.SpawnActor<ASubsonicActiveSoundTestOwner>();
 			ASSERT_THAT(IsTrue(Executor.Start(*Collection, &Owner)));
-			Executor.Execute("Play");
 
-			const TSharedPtr<FSubsonicActiveSoundInstance> Original = Executor.Find("TestReentrant");
-			ASSERT_THAT(IsNotNull(Original));
-			ASSERT_THAT(AreEqual(1, CountSoundsPlayingOnDevice(Original->GetAudioComponentID())));
-
-			// Played again, the looping sound restarts, and while the restart gathers its owner's actor sound parameters, the
-			// owner hands the name to a new sound, as an owner's Blueprint can.
-			bool bReplaced = false;
-			Owner.OnGetActorSoundParams = [&Executor, &bReplaced]()
+			// While the play gathers its owner's actor sound parameters, the owner hands the name to a new sound, as an owner's
+			// Blueprint can. The sound being started is the one under the name then, and a loop, which taking its name stops.
+			TSharedPtr<FSubsonicActiveSoundInstance> Overtaken;
+			Owner.OnGetActorSoundParams = [&Executor, &Overtaken]()
 			{
-				if (!bReplaced)
+				if (!Overtaken)
 				{
-					bReplaced = true;
+					Overtaken = Executor.Find("TestReentrant");
 					Executor.Execute("Replace");
 				}
 			};
-
-			// Taking the name of a looping sound stops it, and says so.
-			TestRunner->AddExpectedMessagePlain(TEXT("Stopping released sound"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 			Executor.Execute("Play");
 			Owner.OnGetActorSoundParams = nullptr;
-			ASSERT_THAT(IsTrue(bReplaced));
+			ASSERT_THAT(IsNotNull(Overtaken));
 
-			// The restart gave way to the replacement, so no looping sound is left playing with no handle to reach it.
-			ASSERT_THAT(IsFalse(Original->IsPlaying()));
-			ASSERT_THAT(AreEqual(0, CountSoundsPlayingOnDevice(Original->GetAudioComponentID())));
+			// The overtaken play gave way, so no looping sound is left playing with no handle to reach it.
+			ASSERT_THAT(IsFalse(Overtaken->IsPlaying()));
+			ASSERT_THAT(AreEqual(0, CountSoundsPlayingOnDevice(Overtaken->GetAudioComponentID())));
 
 			const TSharedPtr<FSubsonicActiveSoundInstance> Replacement = Executor.Find("TestReentrant");
-			ASSERT_THAT(IsTrue(Replacement.IsValid() && Replacement != Original));
+			ASSERT_THAT(IsTrue(Replacement.IsValid() && Replacement != Overtaken));
 			ASSERT_THAT(AreEqual(1, CountSoundsPlayingOnDevice(Replacement->GetAudioComponentID())));
 
-			// Once the device reports the stop of the sound it replaced, the original settles away, the abandoned restart with it.
-			Executor.Complete(*Original);
+			// The overtaken play settles as a start the device rejected, which takes it out of the store.
+			Executor.Tick();
 			ASSERT_THAT(AreEqual(1, Executor.CountSounds("TestReentrant")));
 		}
+
+		TEST_METHOD(LoopLoopsAWaveThatEndsByItselfAndPlayingAgainStopsTheLoop)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			// Runs the commands the device sends to the audio thread inline, so the device answers for the sounds at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			AddAction(*Collection, "Play", MakePlayAction("TestLoop", MakeSound(/*bLooping*/ false), ESubsonicPlaybackMode::Loop));
+
+			FSoundExecutor Executor;
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
+			Executor.Execute("Play");
+
+			// A wave that ends by itself loops on the device all the same (FActiveSound::LoopOverride).
+			const TSharedPtr<FSubsonicActiveSoundInstance> First = Executor.Find("TestLoop");
+			ASSERT_THAT(IsNotNull(First));
+			ASSERT_THAT(IsTrue(First->IsLooping()));
+			ASSERT_THAT(IsTrue(IsLoopingOnDevice(First->GetAudioComponentID())));
+
+			// Playing again starts another loop, which takes the name, and stops the first, which would never end.
+			Executor.Execute("Play");
+			const TSharedPtr<FSubsonicActiveSoundInstance> Second = Executor.Find("TestLoop");
+			ASSERT_THAT(IsTrue(Second.IsValid() && Second != First));
+			ASSERT_THAT(IsFalse(First->IsPlaying()));
+			ASSERT_THAT(AreEqual(0, CountSoundsPlayingOnDevice(First->GetAudioComponentID())));
+			ASSERT_THAT(AreEqual(1, CountSoundsPlayingOnDevice(Second->GetAudioComponentID())));
+		}
+
+		TEST_METHOD(LimitPlaysNoMoreSoundsThanItsMaxCount)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			AddAction(*Collection, "Play", MakePlayAction("TestMaxCount", MakeSound(/*bLooping*/ false), ESubsonicPlaybackMode::OneShot, ESubsonicTriggerMode::Limit, /*MaxCount*/ 2));
+
+			FSoundExecutor Executor;
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
+
+			// Two one-shots play together, the first released to play out; a third would exceed the count, so it is ignored.
+			Executor.Execute("Play");
+			Executor.Execute("Play");
+			ASSERT_THAT(AreEqual(2, Executor.CountSounds("TestMaxCount")));
+
+			TestRunner->AddExpectedMessagePlain(TEXT("which is its Max Count"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			Executor.Execute("Play");
+			ASSERT_THAT(AreEqual(2, Executor.CountSounds("TestMaxCount")));
+
+			// Once one of them has finished, the name has room for another, before the data store's tick settles the report,
+			// as Play Source releases its finished sounds before it counts.
+			const TSharedPtr<FSubsonicActiveSoundInstance> Addressable = Executor.Find("TestMaxCount");
+			ASSERT_THAT(IsNotNull(Addressable));
+			Executor.Report(*Addressable);
+			Executor.Execute("Play");
+			Executor.Tick();
+			ASSERT_THAT(AreEqual(2, Executor.CountSounds("TestMaxCount")));
+		}
+
+		TEST_METHOD(PlaySoundStartsWithItsAttenuationAndConcurrency)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			// Runs the commands the device sends to the audio thread inline, so the device answers for the sound at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			// The routing is Play Sound's own, its modifiers' values set before the sound starts, as only then do whether it is
+			// spatialized and its concurrency take effect. A later modifier of a kind replaces an earlier one.
+			USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+			USoundConcurrency* Concurrency = NewObject<USoundConcurrency>(GetTransientPackage());
+			FActionStruct PlayAction = MakePlayAction("TestRouted", MakeSound(/*bLooping*/ false));
+			AddPlayAttenuation(PlayAction, NewObject<USoundAttenuation>(GetTransientPackage()));
+			AddPlayAttenuation(PlayAction, Attenuation);
+			AddPlayModifier(PlayAction, TEXT("ActiveSoundPlayModifier_Concurrency"), [Concurrency](const UScriptStruct& ModifierStruct, void* ModifierMemory)
+			{
+				if (TSet<TObjectPtr<USoundConcurrency>>* Value = FindMember<TSet<TObjectPtr<USoundConcurrency>>>(ModifierStruct, ModifierMemory, "Concurrency"))
+				{
+					Value->Add(Concurrency);
+				}
+			});
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			AddAction(*Collection, "Play", MoveTemp(PlayAction));
+
+			// An owner with a scene component in a world places the sound, so the attenuation spatializes it.
+			FSoundExecutor Executor;
+			AActor& Owner = Executor.Spawner.SpawnActor<AActor>();
+			USceneComponent* Root = NewObject<USceneComponent>(&Owner);
+			Owner.SetRootComponent(Root);
+			Root->RegisterComponent();
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection, &Owner)));
+			Executor.Execute("Play");
+
+			const TSharedPtr<FSubsonicActiveSoundInstance> Sound = Executor.Find("TestRouted");
+			ASSERT_THAT(IsNotNull(Sound));
+			ASSERT_THAT(IsTrue(Sound->IsSpatialized()));
+			ASSERT_THAT(IsTrue(Sound->GetAttenuationSettings() == Attenuation));
+
+			const TSharedRef<bool> bRouted = MakeShared<bool>(false);
+			FAudioDeviceManager::Get()->GetMainAudioDeviceRaw()->SendCommandToActiveSounds(Sound->GetAudioComponentID(), [bRouted, Concurrency](FActiveSound& ActiveSound)
+			{
+				*bRouted = ActiveSound.bAllowSpatialization && ActiveSound.ConcurrencySet.Contains(Concurrency);
+			});
+			ASSERT_THAT(IsTrue(*bRouted));
+		}
+
+		TEST_METHOD(ALoopStartsOutOfRangeWhereAShortOneShotDoesNot)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			// Runs the commands the device sends to the audio thread inline, so the device answers for the sounds at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			// A wave shorter than au.SoundDistanceOptimizationLength, which the device turns away out of range unless it
+			// loops, as a looping sound may come into range (FActiveSound::LoopOverride).
+			const IConsoleVariable* ShortSoundLength = IConsoleManager::Get().FindConsoleVariable(TEXT("au.SoundDistanceOptimizationLength"));
+			if (!ShortSoundLength || ShortSoundLength->GetFloat() <= 0.0f)
+			{
+				TestRunner->AddWarning(TEXT("au.SoundDistanceOptimizationLength is off, so the device turns no short sound away; skipping."));
+				return;
+			}
+			USoundWave* ShortSound = MakeSound(/*bLooping*/ false, /*Duration*/ 0.5f * ShortSoundLength->GetFloat());
+			USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			for (const TPair<FName, ESubsonicPlaybackMode>& Play : { TPair<FName, ESubsonicPlaybackMode>("OneShot", ESubsonicPlaybackMode::OneShot), TPair<FName, ESubsonicPlaybackMode>("Loop", ESubsonicPlaybackMode::Loop) })
+			{
+				FActionStruct PlayAction = MakePlayAction(Play.Key, ShortSound, Play.Value);
+				AddPlayAttenuation(PlayAction, Attenuation);
+				AddAction(*Collection, Play.Key, MoveTemp(PlayAction));
+			}
+
+			// An owner far past the attenuation's reach from any listener.
+			FSoundExecutor Executor;
+			AActor& Owner = Executor.Spawner.SpawnActor<AActor>();
+			USceneComponent* Root = NewObject<USceneComponent>(&Owner);
+			Owner.SetRootComponent(Root);
+			Root->RegisterComponent();
+			Root->SetWorldLocation(FVector(1.0e7, 0.0, 0.0));
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection, &Owner)));
+			Executor.Execute("OneShot");
+			Executor.Execute("Loop");
+			Executor.Tick();
+
+			// The device turned the one-shot away, which settled as a start it rejected, and took the loop.
+			const TSharedPtr<FSubsonicActiveSoundInstance> OneShot = Executor.Find("OneShot");
+			ASSERT_THAT(IsTrue(!OneShot || !OneShot->IsPlaying()));
+			const TSharedPtr<FSubsonicActiveSoundInstance> Loop = Executor.Find("Loop");
+			ASSERT_THAT(IsTrue(Loop.IsValid() && Loop->IsPlaying() && Loop->IsSpatialized()));
+			Loop->Stop();
+		}
+
+		TEST_METHOD(OneShotPlaysAWaveThatLoopsByItselfOnce)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			// Runs the commands the device sends to the audio thread inline, so the device answers for the sounds at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			// One Shot plays a wave once whether or not it loops by itself (FActiveSound::LoopOverride), as Play Source's One
+			// Shot does, so playing it again leaves the first to play out.
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			AddAction(*Collection, "Play", MakePlayAction("TestLoopingWave", MakeSound(/*bLooping*/ true)));
+
+			FSoundExecutor Executor;
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
+			Executor.Execute("Play");
+			const TSharedPtr<FSubsonicActiveSoundInstance> First = Executor.Find("TestLoopingWave");
+			ASSERT_THAT(IsNotNull(First));
+			ASSERT_THAT(IsFalse(First->IsLooping()));
+			ASSERT_THAT(IsFalse(IsLoopingOnDevice(First->GetAudioComponentID())));
+
+			Executor.Execute("Play");
+			const TSharedPtr<FSubsonicActiveSoundInstance> Second = Executor.Find("TestLoopingWave");
+			ASSERT_THAT(IsTrue(Second.IsValid() && Second != First));
+			ASSERT_THAT(IsTrue(First->IsPlaying()));
+			ASSERT_THAT(AreEqual(1, CountSoundsPlayingOnDevice(First->GetAudioComponentID())));
+			ASSERT_THAT(AreEqual(1, CountSoundsPlayingOnDevice(Second->GetAudioComponentID())));
+		}
+
+		TEST_METHOD(AMetaSoundFollowsTheTriggerModeOnlyWhenItDeclaresTheOneShotInterface)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			UMetaSoundSource* OneShotMetaSound = MakeMetaSound(/*bIsOneShot*/ true);
+			ASSERT_THAT(IsNotNull(OneShotMetaSound));
+			ASSERT_THAT(IsTrue(OneShotMetaSound->IsOneShot()));
+			UMetaSoundSource* EndlessMetaSound = MakeMetaSound(/*bIsOneShot*/ false);
+			ASSERT_THAT(IsNotNull(EndlessMetaSound));
+			ASSERT_THAT(IsFalse(EndlessMetaSound->IsOneShot()));
+
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			AddAction(*Collection, "OneShot", MakePlayAction("TestOneShotMetaSound", OneShotMetaSound, ESubsonicPlaybackMode::OneShot, ESubsonicTriggerMode::Limit, /*MaxCount*/ 2));
+			AddAction(*Collection, "Steal", MakePlayAction("TestStolenMetaSound", OneShotMetaSound, ESubsonicPlaybackMode::OneShot, ESubsonicTriggerMode::Steal, /*MaxCount*/ 1));
+			AddAction(*Collection, "Endless", MakePlayAction("TestEndlessMetaSound", EndlessMetaSound, ESubsonicPlaybackMode::OneShot, ESubsonicTriggerMode::Limit, /*MaxCount*/ 1));
+
+			FSoundExecutor Executor;
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
+
+			// One that declares the OneShot interface follows Limit: earlier ones play out, up to its Max Count.
+			Executor.Execute("OneShot");
+			Executor.Execute("OneShot");
+			ASSERT_THAT(AreEqual(2, Executor.CountSounds("TestOneShotMetaSound")));
+			TestRunner->AddExpectedMessagePlain(TEXT("which is its Max Count"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			Executor.Execute("OneShot");
+			ASSERT_THAT(AreEqual(2, Executor.CountSounds("TestOneShotMetaSound")));
+
+			// And Steal: it ends by itself, but at a Max Count of 1 the next play stops it.
+			Executor.Execute("Steal");
+			const TSharedPtr<FSubsonicActiveSoundInstance> Stolen = Executor.Find("TestStolenMetaSound");
+			ASSERT_THAT(IsTrue(Stolen.IsValid() && !Stolen->IsLooping() && !Stolen->IsReplacedByNextPlay()));
+			Executor.Execute("Steal");
+			ASSERT_THAT(IsFalse(Stolen->IsPlaying()));
+
+			// One that does not plays until stopped, so the next play stops it, whatever the trigger mode, and Limit's Max
+			// Count does not hold that play back.
+			Executor.Execute("Endless");
+			const TSharedPtr<FSubsonicActiveSoundInstance> Endless = Executor.Find("TestEndlessMetaSound");
+			ASSERT_THAT(IsTrue(Endless.IsValid() && Endless->IsReplacedByNextPlay()));
+			Executor.Execute("Endless");
+			ASSERT_THAT(IsFalse(Endless->IsPlaying()));
+			const TSharedPtr<FSubsonicActiveSoundInstance> Replacement = Executor.Find("TestEndlessMetaSound");
+			ASSERT_THAT(IsTrue(Replacement.IsValid() && Replacement != Endless && Replacement->IsPlaying()));
+		}
+
+		TEST_METHOD(StealAtAMaxCountOfOneStopsTheLastSoundThoughItEndsByItself)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			// Runs the commands the device sends to the audio thread inline, so the device answers for the sounds at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			AddAction(*Collection, "Play", MakePlayAction("TestStealOne", MakeSound(/*bLooping*/ false), ESubsonicPlaybackMode::OneShot, ESubsonicTriggerMode::Steal, /*MaxCount*/ 1));
+
+			FSoundExecutor Executor;
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
+			Executor.Execute("Play");
+			const TSharedPtr<FSubsonicActiveSoundInstance> First = Executor.Find("TestStealOne");
+			ASSERT_THAT(IsNotNull(First));
+			ASSERT_THAT(IsFalse(First->IsLooping()));
+
+			// One sound at a time: the next play stops the one before, though it would end by itself.
+			Executor.Execute("Play");
+			const TSharedPtr<FSubsonicActiveSoundInstance> Second = Executor.Find("TestStealOne");
+			ASSERT_THAT(IsTrue(Second.IsValid() && Second != First));
+			ASSERT_THAT(IsFalse(First->IsPlaying()));
+			ASSERT_THAT(AreEqual(0, CountSoundsPlayingOnDevice(First->GetAudioComponentID())));
+			ASSERT_THAT(AreEqual(1, CountSoundsPlayingOnDevice(Second->GetAudioComponentID())));
+		}
+
+		TEST_METHOD(StealStopsTheOldestSoundsPastItsMaxCount)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			// Runs the commands the device sends to the audio thread inline, so the device answers for the sounds at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			AddAction(*Collection, "Play", MakePlayAction("TestSteal", MakeSound(/*bLooping*/ false), ESubsonicPlaybackMode::OneShot, ESubsonicTriggerMode::Steal, /*MaxCount*/ 2));
+
+			FSoundExecutor Executor;
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
+
+			// Two one-shots play together, the first released to play out.
+			Executor.Execute("Play");
+			const TSharedPtr<FSubsonicActiveSoundInstance> First = Executor.Find("TestSteal");
+			Executor.Execute("Play");
+			const TSharedPtr<FSubsonicActiveSoundInstance> Second = Executor.Find("TestSteal");
+			ASSERT_THAT(IsTrue(First.IsValid() && Second.IsValid() && First != Second));
+			ASSERT_THAT(AreEqual(2, Executor.CountPlayingSounds("TestSteal")));
+
+			// A third play still plays, and stops the oldest to stay within the count.
+			Executor.Execute("Play");
+			const TSharedPtr<FSubsonicActiveSoundInstance> Third = Executor.Find("TestSteal");
+			ASSERT_THAT(IsTrue(Third.IsValid() && Third != Second));
+			ASSERT_THAT(IsFalse(First->IsPlaying()));
+			ASSERT_THAT(IsTrue(Second->IsPlaying()));
+			ASSERT_THAT(IsTrue(Third->IsPlaying()));
+			ASSERT_THAT(AreEqual(0, CountSoundsPlayingOnDevice(First->GetAudioComponentID())));
+			ASSERT_THAT(AreEqual(2, Executor.CountPlayingSounds("TestSteal")));
+
+			// A fourth stops the next oldest, not the one already stopped.
+			Executor.Execute("Play");
+			ASSERT_THAT(IsFalse(Second->IsPlaying()));
+			ASSERT_THAT(IsTrue(Third->IsPlaying()));
+			ASSERT_THAT(AreEqual(2, Executor.CountPlayingSounds("TestSteal")));
+		}
+
+		TEST_METHOD(LimitLetsAtLeastOneSoundPlay)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			// A Max Count below one, as an action authored before its clamp may hold, lets one sound play.
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			AddAction(*Collection, "Play", MakePlayAction("TestOneAtATime", MakeSound(/*bLooping*/ false), ESubsonicPlaybackMode::OneShot, ESubsonicTriggerMode::Limit, /*MaxCount*/ 0));
+
+			FSoundExecutor Executor;
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
+			Executor.Execute("Play");
+			ASSERT_THAT(AreEqual(1, Executor.CountSounds("TestOneAtATime")));
+			TestRunner->AddExpectedMessagePlain(TEXT("which is its Max Count"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			Executor.Execute("Play");
+			ASSERT_THAT(AreEqual(1, Executor.CountSounds("TestOneAtATime")));
+		}
+
+		TEST_METHOD(ModifySoundsHeaderShowsWhetherSetPausedPauses)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			// A Modify Sound action with one Set Paused modifier, built through reflection, as the types are private to
+			// SubsonicEngine.
+			FActionStruct Action = MakeAction(TEXT("SubsonicEventAction_ActiveSoundModify"), "TestPaused");
+			const UScriptStruct* Struct = Action.GetScriptStruct();
+			const UScriptStruct* ModifierStruct = FindEngineStruct(TEXT("SubsonicEventAction_ActiveSoundModifier_SetPaused"));
+			const FArrayProperty* ModifiersProperty = Struct ? CastField<FArrayProperty>(Struct->FindPropertyByName("Modifiers")) : nullptr;
+			ASSERT_THAT(IsNotNull(ModifierStruct));
+			ASSERT_THAT(IsNotNull(ModifiersProperty));
+			CA_ASSUME(ModifierStruct);
+			CA_ASSUME(ModifiersProperty);
+			FScriptArrayHelper Modifiers(ModifiersProperty, ModifiersProperty->ContainerPtrToValuePtr<void>(Action.GetMutableMemory()));
+			FInstancedStruct& Modifier = *reinterpret_cast<FInstancedStruct*>(Modifiers.GetRawPtr(Modifiers.AddValue()));
+			Modifier.InitializeAs(ModifierStruct);
+			bool* bPaused = FindMember<bool>(*ModifierStruct, Modifier.GetMutableMemory(), "bPaused");
+			ASSERT_THAT(IsNotNull(bPaused));
+			CA_ASSUME(bPaused);
+
+			// The row header reads the modifier's name with the value it sets, in English, which the expected text is in,
+			// whatever the editor's culture.
+			FInternationalization& I18N = FInternationalization::Get();
+			FInternationalization::FCultureStateSnapshot OriginalCultureState;
+			I18N.BackupCultureState(OriginalCultureState);
+			I18N.SetCurrentCulture(TEXT("en"));
+			ON_SCOPE_EXIT
+			{
+				I18N.RestoreCultureState(OriginalCultureState);
+			};
+			const FString ModifierName = ModifierStruct->GetDisplayNameText().ToString();
+			*bPaused = true;
+			ASSERT_THAT(AreEqual(FString::Printf(TEXT("%s (true)"), *ModifierName), Action.Get().GetDisplayInfo().ToString()));
+			*bPaused = false;
+			ASSERT_THAT(AreEqual(FString::Printf(TEXT("%s (false)"), *ModifierName), Action.Get().GetDisplayInfo().ToString()));
+		}
+
+		TEST_METHOD(StopSoundReleasesTheSoundOverItsReleaseTime)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			if (!HasMainAudioDevice())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			// Runs the commands the device sends to the audio thread inline, so the device answers for the sound at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			AddAction(*Collection, "Play", MakePlayAction("TestStopped", MakeSound(/*bLooping*/ false)));
+			AddAction(*Collection, "Release", MakeStopAction("TestStopped", /*ReleaseTime*/ 0.5f));
+			AddAction(*Collection, "Stop", MakeStopAction("TestStopped"));
+
+			FSoundExecutor Executor;
+			ASSERT_THAT(IsTrue(Executor.Start(*Collection)));
+			Executor.Execute("Play");
+			const TSharedPtr<FSubsonicActiveSoundInstance> Sound = Executor.Find("TestStopped");
+			ASSERT_THAT(IsNotNull(Sound));
+
+			// A release fades the sound to silence, at which the device ends it, so it plays on for now.
+			Executor.Execute("Release");
+			ASSERT_THAT(IsTrue(IsFadingOutOnDevice(Sound->GetAudioComponentID())));
+			ASSERT_THAT(AreEqual(1, CountSoundsPlayingOnDevice(Sound->GetAudioComponentID())));
+
+			// Without one, the sound stops at once.
+			Executor.Execute("Stop");
+			ASSERT_THAT(IsFalse(Sound->IsPlaying()));
+			ASSERT_THAT(AreEqual(0, CountSoundsPlayingOnDevice(Sound->GetAudioComponentID())));
+		}
+
+		// Inspector visibility is an editor-only hook.
+#if WITH_EDITOR
+		TEST_METHOD(PlaySoundShowsTheModesItsSoundFollows)
+		{
+			using namespace ActiveSoundActionsTestPrivate;
+
+			UMetaSoundSource* OneShotMetaSound = MakeMetaSound(/*bIsOneShot*/ true);
+			ASSERT_THAT(IsNotNull(OneShotMetaSound));
+
+			const FName TriggerModeName = "TriggerMode";
+			const FName MaxCountName = "MaxCount";
+			const FName PlaybackModeName = "PlaybackMode";
+
+			// A wave shows every mode, Max Count under either trigger mode, and neither while it loops, as the next play stops
+			// a loop.
+			const FActionStruct PlayWave = MakePlayAction("TestVisible", MakeSound(/*bLooping*/ true));
+			ASSERT_THAT(IsTrue(PlayWave.Get().IsPropertyVisible(TriggerModeName)));
+			ASSERT_THAT(IsTrue(PlayWave.Get().IsPropertyVisible(MaxCountName)));
+			ASSERT_THAT(IsTrue(PlayWave.Get().IsPropertyVisible(PlaybackModeName)));
+			ASSERT_THAT(IsTrue(MakePlayAction("TestVisible", MakeSound(/*bLooping*/ false), ESubsonicPlaybackMode::OneShot, ESubsonicTriggerMode::Steal).Get().IsPropertyVisible(MaxCountName)));
+			const FActionStruct LoopWave = MakePlayAction("TestVisible", MakeSound(/*bLooping*/ false), ESubsonicPlaybackMode::Loop);
+			ASSERT_THAT(IsFalse(LoopWave.Get().IsPropertyVisible(TriggerModeName)));
+			ASSERT_THAT(IsFalse(LoopWave.Get().IsPropertyVisible(MaxCountName)));
+			ASSERT_THAT(IsTrue(LoopWave.Get().IsPropertyVisible(PlaybackModeName)));
+
+			// A MetaSound plays as its graph does, so it shows no playback mode; one that plays until stopped shows no trigger
+			// mode either.
+			const FActionStruct PlayOneShotMetaSound = MakePlayAction("TestVisible", OneShotMetaSound);
+			ASSERT_THAT(IsTrue(PlayOneShotMetaSound.Get().IsPropertyVisible(TriggerModeName)));
+			ASSERT_THAT(IsFalse(PlayOneShotMetaSound.Get().IsPropertyVisible(PlaybackModeName)));
+			const FActionStruct PlayEndlessMetaSound = MakePlayAction("TestVisible", NewObject<UMetaSoundSource>(GetTransientPackage()));
+			ASSERT_THAT(IsFalse(PlayEndlessMetaSound.Get().IsPropertyVisible(TriggerModeName)));
+			ASSERT_THAT(IsFalse(PlayEndlessMetaSound.Get().IsPropertyVisible(MaxCountName)));
+			ASSERT_THAT(IsFalse(PlayEndlessMetaSound.Get().IsPropertyVisible(PlaybackModeName)));
+		}
+#endif // WITH_EDITOR
 	};
 } // namespace UE::Subsonic::Test

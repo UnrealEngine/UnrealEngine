@@ -9,6 +9,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/Function.h"
 #include "Templates/Tuple.h"
+#include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPtr.h"
 
 #include "SubsonicSoundContainer.generated.h"
@@ -37,7 +38,9 @@ namespace UE::Subsonic
 
 	namespace Core
 	{
+		struct FSubsonicEventActionBase;
 		struct FSubsonicEventCollectionDefinition;
+		struct FSubsonicExecutor;
 
 		namespace Validation
 		{
@@ -180,6 +183,45 @@ namespace UE::Subsonic
 		// The metadata types conforming gives the container and each entry it keeps (see FSoundContainer::Conform).
 		const UScriptStruct* ContainerMetadataType = nullptr;
 		const UScriptStruct* EntryMetadataType = nullptr;
+
+		// Whether the consumer ends a wave at its entry's StopTime, fades it out over DecayTime, and releases it over
+		// ReleaseTime when stopped. An editor leaves out a value its consumer does not apply.
+		bool bAppliesWindowEnd = true;
+		bool bAppliesFadeOut = true;
+		bool bAppliesRelease = true;
+	};
+
+	// An action type that plays from a sound container it holds: where the container is, and the action's rules. The module
+	// that owns the type registers it (see SoundContainer::RegisterConsumer), so an editor that cannot see the type can
+	// still find both.
+	struct FSoundContainerConsumer
+	{
+		// Action-relative binding path of the container, e.g. "Context.Sounds".
+		FName ContainerPath;
+
+		const FSoundContainerRules* Rules = nullptr;
+
+#if WITH_EDITOR
+		// Drops the parameters the action holds for a MetaSound that its sound no longer offers, after an edit of its sound
+		// or its mode. Returns whether it dropped any. Null for an action that holds none.
+		bool (*RemoveStaleParameters)(Core::FSubsonicEventActionBase& Action) = nullptr;
+
+		// Sends Action's authored values to the sound its name plays for Executor, as an audition hears a live edit of it.
+		// Null for an action whose sound takes no live values.
+		void (*PushAuditionValues)(const Core::FSubsonicExecutor& Executor, const Core::FSubsonicEventActionBase& Action) = nullptr;
+
+		// Whether Action, as it is set now, applies ValueName, a member of FSoundContainerEntryPlaybackMetadata that Rules
+		// apply: a loop, for one, never reaches the fade out to its window's end. Null applies every value Rules apply.
+		bool (*AppliesEntryValue)(const Core::FSubsonicEventActionBase& Action, FName ValueName) = nullptr;
+
+		// Whether Action, as it is set now, plays a wave before its entry's StartTime too, as a loop of the whole wave does on
+		// its later passes. Null plays none of it.
+		bool (*PlaysBeforeStart)(const Core::FSubsonicEventActionBase& Action) = nullptr;
+
+		// Action-relative path of the action's ESubsonicPlaybackMode, which the card's lanes toggle in place of an Inspector
+		// row. None for an action without one.
+		FName PlaybackModePath;
+#endif // WITH_EDITOR
 	};
 
 	// How a play picks the entry it uses from a container. A hierarchy apart from the container's data: each subtype is
@@ -254,16 +296,16 @@ namespace UE::Subsonic
 		UE_INTERNAL UE_API virtual int32 PickIndex(TConstArrayView<FSoundContainerEntry> Entries, TFunctionRef<FSoundContainerShuffle&()> GetShuffleState) const override;
 	};
 
-	// Every entry once, in random order, before shuffling them again, and a new pass never begins with the wave that
-	// played last unless every entry names it, so a wave plays twice in a row only when two entries name it and play
-	// back to back within a pass, or when no other wave is there to play. A pass follows the waves the entries
-	// name, as the play reads them with their bindings applied, so an edit or a binding that moves or swaps them starts
-	// a new pass, which does not begin with the wave that just played either.
+	// Every entry once, in random order, then a new shuffle, which avoids starting with the wave that just played.
 	USTRUCT(MinimalAPI, DisplayName = "Shuffle")
 	struct FSoundContainerMode_Shuffle : public FSoundContainerMode_Selector
 	{
 		GENERATED_BODY()
 
+		// A new pass never begins with the wave that played last unless every entry names it, so a wave plays twice in a
+		// row only when two entries name it and play back to back within a pass, or when no other wave is there to play. A
+		// pass follows the waves the entries name, as the play reads them with their bindings applied, so an edit or a
+		// binding that moves or swaps them starts a new pass, which does not begin with the wave that just played either.
 		UE_INTERNAL UE_API virtual int32 PickIndex(TConstArrayView<FSoundContainerEntry> Entries, TFunctionRef<FSoundContainerShuffle&()> GetShuffleState) const override;
 	};
 
@@ -291,8 +333,13 @@ namespace UE::Subsonic
 	 * BindingUtils::CopyCompatibleValue). Read a container through ResolveParameter, which overlays all of them on a copy.
 	 *
 	 * Adopting it. An action holds an FSoundContainer member, conforms it under its rules as its editors change the mode or
-	 * the entries, picks with PickIndex, loads the pick through USubsonicSoundContainerDataStore::LoadWave, keeps the one
-	 * it plays with KeepWave, and reads the metadata types its rules name.
+	 * the entries, picks with PickIndex on a copy of its shuffle (USubsonicSoundContainerDataStore::FindOrAddShuffle), loads
+	 * the pick through LoadWave, keeps the one it plays with KeepWave, and reads the metadata types its rules name. Its
+	 * module registers the type as a consumer (SoundContainer::RegisterConsumer), naming the container's path and the
+	 * rules, so the editor hosts the container's card for it; the rules also say which entry values it applies, and a
+	 * hook, where it has one, sends an action's authored values to the sound it plays, so an audition hears a live edit.
+	 * A consumer that cannot end a wave at a point in it times its window's end with SoundContainer::TimeWindowEnd. Play
+	 * Source and Play Sound adopt it so.
 	 */
 	USTRUCT(MinimalAPI)
 	struct FSoundContainer
@@ -358,6 +405,25 @@ namespace UE::Subsonic
 		// A key of the wave Entry names, the same for every entry that names it, which FSoundContainerShuffle follows.
 		UE_INTERNAL UE_API uint32 GetWaveKey(const FSoundContainerEntry& Entry);
 
+		// When the window of an entry ends its wave, for a consumer that times the end itself: in wall seconds from now,
+		// while the wave plays at PitchRatio and is at Position along it, when the fade out begins and how long it lasts.
+		struct FWindowEndTiming
+		{
+			float FadeDelaySeconds = 0.0f;
+			float FadeSeconds = 0.0f;
+
+			// The level the fade out begins from: below one when it would have begun before the position it was timed from,
+			// which the window's fade out has already lowered.
+			float FadeFromLevel = 1.0f;
+		};
+
+		// The FWindowEndTiming of Entry's window in a wave of WaveDuration seconds. The window ends at StopTime, or with the
+		// wave at zero, and the fade out takes the DecayTime before it, both measured along the wave, as the generator
+		// measures them, so the pitch scales them into wall time. A fade out that would have begun before Position begins
+		// now, from the level it has reached there, and runs out the rest. Unset when the window ends with the wave and has
+		// no fade out, as the wave plays to its own end.
+		UE_INTERNAL UE_API TOptional<FWindowEndTiming> TimeWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry, float WaveDuration, float Position, float PitchRatio);
+
 		// The level an entry plays at: its decibels added to the container's.
 		UE_INTERNAL UE_API float StackDecibels(float SharedDecibels, float EntryDecibels);
 
@@ -384,6 +450,32 @@ namespace UE::Subsonic
 		// Adds the path of each wave held by a WithCollection container in the enabled actions of Collection's effective
 		// events, once each, to OutPaths. A disabled action never runs, so its waves are left out.
 		UE_INTERNAL UE_API void GatherWavesToLoadWithCollection(const Core::FSubsonicEventCollectionDefinition& Collection, TArray<FSoftObjectPath>& OutPaths);
+
+		// Action-relative binding path of the entry at Index of the container at ContainerPath,
+		// "<ContainerPath>.SoundData[Index]".
+		UE_INTERNAL UE_API FName MakeEntryPropertyPath(FName ContainerPath, int32 Index);
+
+		// Action-relative binding path of that entry's wave, "<ContainerPath>.SoundData[Index].SoundWave".
+		UE_INTERNAL UE_API FName MakeWavePropertyPath(FName ContainerPath, int32 Index);
+
+		// Makes ActionStruct's actions a consumer of the container Consumer names, replacing any registration of the type.
+		// Consumer.Rules must outlive the registration.
+		UE_INTERNAL UE_API void RegisterConsumer(const UScriptStruct& ActionStruct, const FSoundContainerConsumer& Consumer);
+		UE_INTERNAL UE_API void UnregisterConsumer(const UScriptStruct& ActionStruct);
+
+		// The registration of ActionStruct, or of the nearest type it derives from that has one; null when none has.
+		UE_INTERNAL UE_API const FSoundContainerConsumer* FindConsumer(const UScriptStruct& ActionStruct);
+
+#if WITH_EDITOR
+		// Whether a binding of Action can supply the wave of the entry at EntryIndex of the container at ContainerPath: one on
+		// the wave, the entry, the entries or the container, which validation leaves to the play.
+		UE_INTERNAL UE_API bool IsEntryWaveBound(const Core::FSubsonicEventActionBase& Action, FName ContainerPath, int32 EntryIndex);
+
+		// Drops Action's bindings that name an entry at NumEntries or past it of the container at ContainerPath, as after a mode
+		// switch kept fewer entries or a clear emptied them: a binding names its entry by index, so it would come to drive
+		// whichever entry next takes that index. Returns true after dropping any.
+		UE_INTERNAL UE_API bool RemoveBindingsPastEntries(Core::FSubsonicEventActionBase& Action, FName ContainerPath, int32 NumEntries);
+#endif // WITH_EDITOR
 	} // namespace SoundContainer
 } // namespace UE::Subsonic
 

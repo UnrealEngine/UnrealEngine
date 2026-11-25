@@ -201,19 +201,63 @@ namespace UE::Subsonic
 			return Instances.ActiveSource == nullptr && Instances.ReleasedSources.IsEmpty();
 		}
 
-		// The sounds of Instances still playing, addressable or released; a source that is done does not count.
+		// Whether the addressable source plays to an end of its own, which Max Count counts. One the next play stops is left
+		// out, since that play stops it, as is one that is done.
+		bool IsActiveSourceCounted(const FInstanceSources& Instances)
+		{
+			return Instances.ActiveSource && !Instances.ActiveSource->IsDone() && !Instances.bActiveSourceStoppedByNextPlay;
+		}
+
+		// Whether a released source plays to an end of its own, which Max Count counts. One already stopped is left out, as
+		// is one that is done.
+		bool IsReleasedSourceCounted(const FReleasedSource& Released)
+		{
+			return Released.Source && !Released.bStopped && !Released.Source->IsDone();
+		}
+
+		// The sounds of Instances that play to an end of their own, addressable or released.
 		int32 CountPlayingSounds(const FInstanceSources& Instances)
 		{
-			int32 NumPlaying = Instances.ActiveSource && !Instances.ActiveSource->IsDone() ? 1 : 0;
+			int32 NumPlaying = IsActiveSourceCounted(Instances) ? 1 : 0;
 			for (const FReleasedSource& Released : Instances.ReleasedSources)
 			{
-				NumPlaying += Released.Source && !Released.Source->IsDone() ? 1 : 0;
+				NumPlaying += IsReleasedSourceCounted(Released) ? 1 : 0;
 			}
 			return NumPlaying;
 		}
 
-		// Whether the sound started: false while Trigger's MaxCount sounds play, or when no device, generator or free mixer
-		// generator source can play it.
+		// Stops the Count oldest of the sounds CountPlayingSounds counts, as Steal does to make room for a new sound: released
+		// ones in the order they started, then the addressable one, which started last. The addressable one is only marked,
+		// so the play that releases it next stops it.
+		void StealOldestSounds(FInstanceSources& Instances, FSubsonicRelay& Relay, int32 Count)
+		{
+			for (FReleasedSource& Released : Instances.ReleasedSources)
+			{
+				if (Count <= 0)
+				{
+					return;
+				}
+
+				if (IsReleasedSourceCounted(Released) && Released.Generator)
+				{
+					Relay.EnqueueCommand(FRelayCommand
+					{
+						.Type = FRelayCommand::EType::Stop,
+						.Target = Released.Generator
+					});
+					Released.bStopped = true;
+					--Count;
+				}
+			}
+
+			if (Count > 0 && IsActiveSourceCounted(Instances))
+			{
+				Instances.bActiveSourceStoppedByNextPlay = true;
+			}
+		}
+
+		// Whether the sound started: false when Limit refuses it at Trigger's MaxCount, or when no device, generator or free
+		// mixer generator source can play it.
 		bool PlaySoundOnInstance(
 			USubsonicGeneratorSourceDataStore& DataStore,
 			FName Name,
@@ -231,7 +275,7 @@ namespace UE::Subsonic
 			{
 				UE_LOGF(LogSubsonic, Warning,
 					"Ignoring play of '%ls' on GeneratorSource '%ls': "
-						"%d of its sounds are playing, which is its One Shot Max Count.",
+						"%d of its sounds are playing, which is its Max Count.",
 					*Sound.GetName(), *Name.ToString(), NumPlaying)
 				return false;
 			}
@@ -269,19 +313,16 @@ namespace UE::Subsonic
 
 					if (NewSource.IsValid())
 					{
+						// Only now that the new sound is sure to start, so a start the mixer refuses stops nothing.
+						StealOldestSounds(InstanceSources, Relay, Trigger.CountToSteal(NumPlaying));
+
 						if (InstanceSources.ActiveSource != nullptr)
 						{
-							if (InstanceSources.bActiveSourceLoops)
+							// The next play stops a looping wave, a MetaSound that plays until stopped, and one a Steal
+							// picked.
+							const bool bStop = InstanceSources.bActiveSourceStoppedByNextPlay;
+							if (bStop)
 							{
-								const USoundBase* DisplacedSound = InstanceSources.Sound.Get();
-								if (DisplacedSound && DisplacedSound->IsA<UMetaSoundSource>())
-								{
-									UE_LOGF(LogSubsonic, Warning,
-										"Releasing MetaSound '%ls' on GeneratorSource '%ls': "
-											"Sound is not one shot and continued play would result in leaked playback.",
-										*DisplacedSound->GetName(), *Name.ToString())
-								}
-
 								Relay.EnqueueCommand(FRelayCommand
 								{
 									.Type = FRelayCommand::EType::Stop,
@@ -292,6 +333,7 @@ namespace UE::Subsonic
 							FReleasedSource Released;
 							Released.Source = MoveTemp(InstanceSources.ActiveSource);
 							Released.Generator = InstanceSources.Generator;
+							Released.bStopped = bStop;
 							InstanceSources.ReleasedSources.Add(MoveTemp(Released));
 						}
 
@@ -299,7 +341,7 @@ namespace UE::Subsonic
 						InstanceSources.Transmitter = MoveTemp(Created.Transmitter);
 						InstanceSources.InstanceID = Created.InstanceID;
 						InstanceSources.Sound = &Sound;
-						InstanceSources.bActiveSourceLoops = Trigger.bLoop;
+						InstanceSources.bActiveSourceStoppedByNextPlay = Trigger.bStoppedByNextPlay;
 						InstanceSources.ParameterStore = { };
 						Params.MergeInto(InstanceSources.ParameterStore);
 						InstanceSources.ApplyParameters(Relay);
@@ -323,6 +365,7 @@ namespace UE::Subsonic
 				FReleasedSource Released;
 				Released.Source = MoveTemp(Instances.ActiveSource);
 				Released.Generator = Instances.Generator;
+				Released.bStopped = true;
 				Instances.ReleasedSources.Add(MoveTemp(Released));
 
 				Relay.EnqueueCommand(FRelayCommand
@@ -429,7 +472,6 @@ namespace UE::Subsonic
 		PreDeviceDestroyedHandle.Reset();
 
 		StopAllSounds();
-		WaveShuffles.Empty();
 
 		Super::Deinitialize();
 	}
@@ -460,17 +502,6 @@ namespace UE::Subsonic
 	{
 	}
 
-	void USubsonicGeneratorSourceDataStore::OnCollectionUnregistered(const FCollectionHandle& InHandle)
-	{
-		for (TMap<FWaveShuffleKey, FSoundContainerShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
-		{
-			if (It.Key().Action.Event.Collection == InHandle)
-			{
-				It.RemoveCurrent();
-			}
-		}
-	}
-
 	void USubsonicGeneratorSourceDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 	}
@@ -483,19 +514,6 @@ namespace UE::Subsonic
 			GeneratorSourceDataStorePrivate::StopAllOnInstance(Instances, *Relay);
 		});
 		Sources.Remove(Key);
-
-		for (TMap<FWaveShuffleKey, FSoundContainerShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
-		{
-			if (It.Key().Executor == Key)
-			{
-				It.RemoveCurrent();
-			}
-		}
-	}
-
-	FSoundContainerShuffle& USubsonicGeneratorSourceDataStore::FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action)
-	{
-		return WaveShuffles.FindOrAdd(FWaveShuffleKey{ .Executor = InKey, .Action = Action });
 	}
 
 	bool USubsonicGeneratorSourceDataStore::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger, const FSoundContainerEntryPlaybackMetadata* StackedValues)

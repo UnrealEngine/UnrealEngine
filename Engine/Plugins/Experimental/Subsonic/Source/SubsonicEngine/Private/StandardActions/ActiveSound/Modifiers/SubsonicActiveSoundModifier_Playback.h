@@ -35,7 +35,8 @@ namespace UE::Subsonic
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const override;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Fade In")
+	// Hidden from the modifier menus: Play Sound's Attack fades a sound in, and Stop Sound's release fades it out.
+	USTRUCT(MinimalAPI, DisplayName = "Fade In", meta = (Hidden))
 	struct FSubsonicEventAction_ActiveSoundModifier_FadeIn : public FSubsonicEventAction_ActiveSoundModifierBase
 	{
 		GENERATED_BODY()
@@ -62,7 +63,8 @@ namespace UE::Subsonic
 		float VolumeLevel = 1.0f;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Fade Out")
+	// Hidden from the modifier menus, as Fade In is.
+	USTRUCT(MinimalAPI, DisplayName = "Fade Out", meta = (Hidden))
 	struct FSubsonicEventAction_ActiveSoundModifier_FadeOut : public FSubsonicEventAction_ActiveSoundModifierBase
 	{
 		GENERATED_BODY()
@@ -118,32 +120,13 @@ namespace UE::Subsonic
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const override;
 
+#if WITH_EDITOR
+		// True or false, as bPaused is authored.
+		virtual FText GetHeaderValue() const override;
+#endif // WITH_EDITOR
+
 		// Whether the active sound is paused.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		bool bPaused = true;
-	};
-
-	USTRUCT(MinimalAPI, DisplayName = "Fade In")
-	struct FSubsonicEventAction_ActiveSoundFadeIn : public FSubsonicEventAction_ActiveSoundModifierActionBase
-	{
-		GENERATED_BODY()
-
-	public:
-		virtual const FSubsonicEventAction_ActiveSoundModifierBase* GetModifier() const override { return &Modifier; }
-
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ShowOnlyInnerProperties))
-		FSubsonicEventAction_ActiveSoundModifier_FadeIn Modifier;
-	};
-
-	USTRUCT(MinimalAPI, DisplayName = "Fade Out")
-	struct FSubsonicEventAction_ActiveSoundFadeOut : public FSubsonicEventAction_ActiveSoundModifierActionBase
-	{
-		GENERATED_BODY()
-
-	public:
-		virtual const FSubsonicEventAction_ActiveSoundModifierBase* GetModifier() const override { return &Modifier; }
-
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ShowOnlyInnerProperties))
-		FSubsonicEventAction_ActiveSoundModifier_FadeOut Modifier;
 	};
 } // namespace UE::Subsonic

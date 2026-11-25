@@ -33,6 +33,17 @@
 
 namespace UE::Subsonic::Editor
 {
+	namespace SubsonicEditorModulePrivate
+	{
+		// Play Sound's context, whose type is private to SubsonicEngine.
+		const FName ActiveSoundPlayContextName = "ActiveSoundPlayContext";
+
+		const UScriptStruct* FindActiveSoundPlayStruct()
+		{
+			return FindObject<UScriptStruct>(nullptr, TEXT("/Script/SubsonicEngine.SubsonicEventAction_ActiveSoundPlay"));
+		}
+	} // namespace SubsonicEditorModulePrivate
+
 	class FModule : public IModuleInterface
 	{
 		struct ICollectionViewEntryBase { virtual ~ICollectionViewEntryBase() = default; };
@@ -92,6 +103,9 @@ namespace UE::Subsonic::Editor
 			PropertyModule.RegisterCustomPropertyTypeLayout(
 				FGeneratorSourcePlayContext::StaticStruct()->GetFName(),
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FGeneratorSourceContextCustomization::MakeInstance));
+			PropertyModule.RegisterCustomPropertyTypeLayout(
+				SubsonicEditorModulePrivate::ActiveSoundPlayContextName,
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FGeneratorSourceContextCustomization::MakeInstance));
 
 			PropertyModule.RegisterCustomPropertyTypeLayout(
 				FGeneratorSourceParameterStore::StaticStruct()->GetFName(),
@@ -120,6 +134,13 @@ namespace UE::Subsonic::Editor
 			FSubsonicActionEventViewRegistry::Get().Register(
 				*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct(),
 				FOnMakeActionEventViewCustomization::CreateStatic(&FPlayActionEventViewCustomization::MakeInstance));
+
+			// Play Sound plays from a sound container too, and its card is Play Source's. Its type is private to
+			// SubsonicEngine, so it is found by name.
+			if (const UScriptStruct* ActiveSoundPlay = SubsonicEditorModulePrivate::FindActiveSoundPlayStruct(); ensure(ActiveSoundPlay))
+			{
+				FSubsonicActionEventViewRegistry::Get().Register(*ActiveSoundPlay, FOnMakeActionEventViewCustomization::CreateStatic(&FPlayActionEventViewCustomization::MakeInstance));
+			}
 			FSubsonicActionEventViewRegistry::Get().Register(
 				*FSubsonicEventAction_ControlBusMixActivate::StaticStruct(),
 				FOnMakeActionEventViewCustomization::CreateStatic(&FControlBusMixActionEventViewCustomization::MakeActivateInstance));
@@ -140,6 +161,8 @@ namespace UE::Subsonic::Editor
 				PropertyModule.UnregisterCustomPropertyTypeLayout(
 					FGeneratorSourcePlayContext::StaticStruct()->GetFName());
 				PropertyModule.UnregisterCustomPropertyTypeLayout(
+					SubsonicEditorModulePrivate::ActiveSoundPlayContextName);
+				PropertyModule.UnregisterCustomPropertyTypeLayout(
 					FGeneratorSourceParameterStore::StaticStruct()->GetFName());
 				for (const FName& ModifierActionType : ModifierActionCustomizationTypes)
 				{
@@ -157,6 +180,10 @@ namespace UE::Subsonic::Editor
 					UK2Node_SetSubsonicExecutorParameters::StaticClass()->GetFName());
 
 				FSubsonicActionEventViewRegistry::Get().Unregister(*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
+				if (const UScriptStruct* ActiveSoundPlay = SubsonicEditorModulePrivate::FindActiveSoundPlayStruct())
+				{
+					FSubsonicActionEventViewRegistry::Get().Unregister(*ActiveSoundPlay);
+				}
 				FSubsonicActionEventViewRegistry::Get().Unregister(*FSubsonicEventAction_ControlBusMixActivate::StaticStruct());
 				FSubsonicActionEventViewRegistry::Get().Unregister(*FSubsonicEventAction_ControlBusMixDeactivate::StaticStruct());
 			}

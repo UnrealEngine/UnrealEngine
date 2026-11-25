@@ -55,9 +55,23 @@ namespace UE::Subsonic::Editor
 		float LevelLinear = 1.0f;
 		float StartSeconds = 0.0f;
 
+		// The wave before StartSeconds plays too, as a loop of the whole wave plays it on its later passes: drawn at
+		// LevelLinear, desaturated, where the rest of the window draws in colour, over a desaturated ghost at LevelLinear
+		// wherever the first pass's fade in leaves it quieter.
+		bool bPlaysBeforeStart = false;
+
+		// Whether the lane offers a fade out at all: without one, as for a loop, which never reaches its window's end, the
+		// fade out's box is left out.
+		bool bHasFadeOut = true;
+
+		// Whether the action ends the window at its end bar: without it, as for a loop of the whole wave, which plays past
+		// it, the bar draws grayed, as a value the action leaves out.
+		bool bHasWindowEnd = true;
+
 		// Linear gain at TimeSeconds: 0 outside [StartSeconds, EndSeconds], ramped across
 		// Fade In/Out, else LevelLinear. EndSeconds < 0 resolves against DurationSeconds, and both
-		// bounds clamp to the wave, as the generator clamps them.
+		// bounds clamp to the wave, as the generator clamps them. Before StartSeconds, LevelLinear
+		// when bPlaysBeforeStart.
 		float EvaluateGain(float TimeSeconds, float DurationSeconds) const;
 	};
 
@@ -65,11 +79,13 @@ namespace UE::Subsonic::Editor
 	// the end never comes before the start. An end of exactly 0 is an empty window, not "to the end".
 	void GetWaveformLaneWindowBounds(const FWaveformLaneEnvelope& Envelope, float DurationSeconds, float& OutStartSeconds, float& OutEndSeconds);
 
-	// Envelope's gain outline as (seconds, linear gain) points in drawing order: 0 at the window's start, up
-	// the fade-in, along the level, down the fade-out, and 0 at the window's end. Exact while the fades leave
-	// room for the level; sampled where they overlap, since overlapping fades multiply into a curve. Empty for
-	// a non-positive duration.
-	TArray<FVector2f> BuildWaveformEnvelopeOutline(const FWaveformLaneEnvelope& Envelope, float DurationSeconds);
+	// Envelope's gain outline as lines of (seconds, linear gain) points, each drawn on its own: the fade-in from 0 at the
+	// window's start up to the level, the level between the fades, and the fade-out from the level down to 0 at the
+	// window's end. Each fade draws as if it were the only one, ending at the window's far end, so fades that overlap
+	// cross in an X rather than blending into the curve their product makes, and the level line is left out while they
+	// leave it no room. A fade of no length draws no line, as the window's bar marks the edge. Empty for a non-positive
+	// duration.
+	TArray<TArray<FVector2f>> BuildWaveformEnvelopeOutline(const FWaveformLaneEnvelope& Envelope, float DurationSeconds);
 
 	// How far down the wave, as a fraction of its height, the outline draws LevelLinear, as the mock maps it: zero
 	// gain just above the bottom edge, unity on the centre line, and gain 2 (about +6 dB) near the top. A gain

@@ -77,6 +77,19 @@ namespace UE::Subsonic
 		/** The named sound at the executor's scope, or null. Held as AddActiveSound's is. */
 		UE_INTERNAL UE_API TSharedPtr<FSubsonicActiveSoundInstance> FindActiveSound(const Core::FExecutorScopeKey& InKey, FName Name);
 
+		/**
+		 * The sounds under the name at the executor's scope playing to an end of their own, addressable or released, which
+		 * a One Shot's MaxCount counts. One the next play replaces is left out, as that play stops it (see
+		 * FSubsonicActiveSoundInstance::IsReplacedByNextPlay).
+		 */
+		UE_INTERNAL UE_API int32 CountPlayingSounds(const Core::FExecutorScopeKey& InKey, FName Name) const;
+
+		/**
+		 * Stops the Count oldest of the sounds CountPlayingSounds counts under the name, as Steal does to make room for a new
+		 * sound: released ones in the order they started, then the addressable one. Does nothing for a Count below one.
+		 */
+		UE_INTERNAL UE_API void StopOldestSounds(const Core::FExecutorScopeKey& InKey, FName Name, int32 Count);
+
 		/** Stops and drops the named sound, and every sound released from the name that still plays. */
 		UE_INTERNAL UE_API void RemoveActiveSound(const Core::FExecutorScopeKey& InKey, FName Name);
 
