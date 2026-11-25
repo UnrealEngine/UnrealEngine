@@ -2,14 +2,17 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Features/IModularFeature.h"
 #include "UObject/NameTypes.h"
 
+class AActor;
 class UActorComponent;
 class UMeshComponent;
 class USceneComponent;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
+class UWorld;
 
 /**
  * Modular feature: per-component recording policy for runtime recording and gameplay capture.
@@ -57,4 +60,13 @@ public:
 	 * Initial overrides are preserved in the section's duplicated material instances regardless of this setting.
 	 */
 	virtual bool ShouldRecordMaterialParameters(const UMeshComponent* Component) const { return true; }
+
+	/**
+	 * Add the actors of the input world whose attach offset should currently be ignored on import.
+	 *
+	 * Asked once per recorded sample. The offset is still recorded. The frames over which an actor is listed are stamped onto its binding, and
+	 * the importer places the actor on its socket across them. Mostly for a held weapon that a first person camera moves off the hand socket
+	 * while aiming, which would otherwise be imported off the hands.
+	 */
+	virtual void GetActorsWithIgnoredAttachOffset(const UWorld& World, TArray<const AActor*>& OutActors) const {}
 };

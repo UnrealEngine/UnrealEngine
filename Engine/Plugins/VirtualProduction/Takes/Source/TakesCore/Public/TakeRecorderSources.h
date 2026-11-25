@@ -5,8 +5,10 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectKey.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Tickable.h"
 #include "Misc/FrameRate.h"
 #include "Misc/QualifiedFrameTime.h"
@@ -212,6 +214,14 @@ public:
 	 */
 	UE_API bool IsActorBeingRecorded(const AActor* InActor);
 
+	/**
+	 * Find the enabled source that records the given actor. Uses the same cache as IsActorBeingRecorded. Game thread only.
+	 *
+	 * @param InActor  The actor to look for.
+	 * @return The source recording InActor, or null if there is none.
+	 */
+	UE_API UTakeRecorderSource* FindSourceRecordingActor(const AActor* InActor);
+
 public:
 
 	/*
@@ -378,10 +388,11 @@ private:
 	FQualifiedFrameTime CachedFrameTime;
 
 	/**
-	 * The actors recorded by the enabled sources in this list. Keys rather than pointers so that an entry left behind by a
-	 * destroyed actor cannot match an actor that reuses its memory, and so the cache keeps nothing alive.
+	 * The actors recorded by the enabled sources in this list, each with the source that records it. Where several sources record the
+	 * same actor, the first of them in the list. Keys rather than pointers so that an entry left behind by a destroyed actor cannot
+	 * match an actor that reuses its memory, and weak source pointers, so the cache keeps nothing alive.
 	 */
-	TSet<TObjectKey<AActor>> RecordedActors;
+	TMap<TObjectKey<AActor>, TWeakObjectPtr<UTakeRecorderSource>> RecordedActors;
 
 	/**
 	 * The GFrameCounter value RecordedActors was built at, or MAX_uint64 when it has been invalidated. Rebuilding once a frame

@@ -47,3 +47,33 @@ public:
 	UPROPERTY()
 	bool bIsPlayerControlledCharacter = false;
 };
+
+/** A span of frames of a recorded binding, in the tick resolution of the movie scene that holds the binding. */
+USTRUCT()
+struct FGameplayCaptureFrameSpan
+{
+	GENERATED_BODY()
+
+	/** The first frame of the span. */
+	UPROPERTY()
+	int32 StartFrame = 0;
+
+	/** The frame after the last frame of the span. */
+	UPROPERTY()
+	int32 EndFrame = 0;
+};
+
+/**
+ * Metadata stamped onto an attached actor's binding during recording, marking the frames over which its recorded offset from what it is
+ * attached to is to be left out on import. See IRuntimeComponentRecordingPolicy::GetActorsWithIgnoredAttachOffset.
+ */
+UCLASS(MinimalAPI)
+class UGameplayCaptureAttachOffsetMetadata : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** The spans over which the offset is left out, in recording order and never overlapping. */
+	UPROPERTY()
+	TArray<FGameplayCaptureFrameSpan> IgnoredSpans;
+};

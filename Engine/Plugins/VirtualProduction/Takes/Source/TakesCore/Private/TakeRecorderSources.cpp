@@ -256,6 +256,20 @@ bool UTakeRecorderSources::IsActorBeingRecorded(const AActor* InActor)
 	return RecordedActors.Contains(TObjectKey<AActor>(InActor));
 }
 
+UTakeRecorderSource* UTakeRecorderSources::FindSourceRecordingActor(const AActor* InActor)
+{
+	check(IsInGameThread());
+
+	// MAX_uint64 is the invalidated state, so this covers an explicit invalidation as well as a new frame.
+	if (RecordedActorsCacheFrame != GFrameCounter)
+	{
+		RebuildRecordedActorsCache();
+	}
+
+	const TWeakObjectPtr<UTakeRecorderSource>* const Source = RecordedActors.Find(TObjectKey<AActor>(InActor));
+	return Source ? Source->Get() : nullptr;
+}
+
 void UTakeRecorderSources::InvalidateRecordedActorsCache()
 {
 	RecordedActorsCacheFrame = MAX_uint64;
@@ -267,13 +281,17 @@ void UTakeRecorderSources::RebuildRecordedActorsCache()
 	// Reset rather than Empty, to keep the allocation between rebuilds.
 	RecordedActors.Reset();
 
-	for (const UTakeRecorderSource* Source : Sources)
+	for (UTakeRecorderSource* Source : Sources)
 	{
 		TObjectPtr<AActor> RecordedActor = nullptr;
 		if (Source && Source->bEnabled && Source->GetRecordedActor(RecordedActor))
 		{
 			// Added even when null, so a query for a null actor matches an enabled source whose actor has not resolved.
-			RecordedActors.Add(TObjectKey<AActor>(RecordedActor));
+			const TObjectKey<AActor> RecordedActorKey(RecordedActor);
+			if (!RecordedActors.Contains(RecordedActorKey))
+			{
+				RecordedActors.Add(RecordedActorKey, Source);
+			}
 		}
 	}
 
