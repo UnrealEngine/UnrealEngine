@@ -577,7 +577,7 @@ bool FUnrealCanvasSpatialAnnotationSubsystemDisplayTest::RunTest(const FString& 
 		TestTrue(TEXT("Persisted now"), After.bPersisted);
 		const AActor* AnnotationActor = After.AnnotationActor.Get();
 		const ULevel* Level = AnnotationActor ? AnnotationActor->GetLevel() : nullptr;
-		if (Level && Level->IsUsingExternalActors())
+		if (AnnotationActor && Level && Level->IsUsingExternalActors())
 		{
 			TestTrue(TEXT("A One File Per Actor level gives it an actor package"), AnnotationActor->IsPackageExternal());
 		}
@@ -775,7 +775,7 @@ bool FUnrealCanvasSpatialAnnotationDuplicateTest::RunTest(const FString& Paramet
 
 	UUnrealCanvasSpatialAnnotationEditorSubsystem* Subsystem = GetSubsystem();
 	UWorld* World = UnrealCanvasSpatialAnnotation::GetEditorWorld();
-	UEditorActorSubsystem* ActorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorActorSubsystem>() : nullptr;
+	UEditorActorSubsystem* ActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>();
 	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !TestNotNull(TEXT("World"), World) || !TestNotNull(TEXT("Actor subsystem"), ActorSubsystem))
 	{
 		return false;
@@ -794,7 +794,7 @@ bool FUnrealCanvasSpatialAnnotationDuplicateTest::RunTest(const FString& Paramet
 	TArray<AActor*> Selected;
 	GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(Selected);
 	AActor* Duplicate = Selected.Num() == 1 && Selected[0] != Cube ? Selected[0] : nullptr;
-	if (!TestNotNull(TEXT("The duplicate is selected"), Duplicate))
+	if (!TestNotNull(TEXT("The duplicate is selected"), Duplicate) || !Duplicate)
 	{
 		return false;
 	}
@@ -834,7 +834,7 @@ bool FUnrealCanvasSpatialAnnotationDuplicateUnselectedTest::RunTest(const FStrin
 
 	UUnrealCanvasSpatialAnnotationEditorSubsystem* Subsystem = GetSubsystem();
 	UWorld* World = UnrealCanvasSpatialAnnotation::GetEditorWorld();
-	UEditorActorSubsystem* ActorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorActorSubsystem>() : nullptr;
+	UEditorActorSubsystem* ActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>();
 	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !TestNotNull(TEXT("World"), World) || !TestNotNull(TEXT("Actor subsystem"), ActorSubsystem))
 	{
 		return false;
@@ -851,7 +851,7 @@ bool FUnrealCanvasSpatialAnnotationDuplicateUnselectedTest::RunTest(const FStrin
 	const TArray<AActor*> ToDuplicate = { Cube };
 	const TArray<AActor*> Duplicates = ActorSubsystem->DuplicateActors(ToDuplicate, World);
 	AActor* Duplicate = Duplicates.Num() == 1 ? Duplicates[0] : nullptr;
-	if (!TestNotNull(TEXT("Duplicated"), Duplicate))
+	if (!TestNotNull(TEXT("Duplicated"), Duplicate) || !Duplicate)
 	{
 		return false;
 	}
@@ -879,7 +879,7 @@ bool FUnrealCanvasSpatialAnnotationDeleteTest::RunTest(const FString& Parameters
 
 	UUnrealCanvasSpatialAnnotationEditorSubsystem* Subsystem = GetSubsystem();
 	UWorld* World = UnrealCanvasSpatialAnnotation::GetEditorWorld();
-	UEditorActorSubsystem* ActorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorActorSubsystem>() : nullptr;
+	UEditorActorSubsystem* ActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>();
 	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !TestNotNull(TEXT("World"), World) || !TestNotNull(TEXT("Actor subsystem"), ActorSubsystem))
 	{
 		return false;
@@ -922,7 +922,7 @@ bool FUnrealCanvasSpatialAnnotationActorNotCopiedTest::RunTest(const FString& Pa
 
 	UUnrealCanvasSpatialAnnotationEditorSubsystem* Subsystem = GetSubsystem();
 	UWorld* World = UnrealCanvasSpatialAnnotation::GetEditorWorld();
-	UEditorActorSubsystem* ActorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorActorSubsystem>() : nullptr;
+	UEditorActorSubsystem* ActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>();
 	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !TestNotNull(TEXT("World"), World) || !TestNotNull(TEXT("Actor subsystem"), ActorSubsystem))
 	{
 		return false;
@@ -969,7 +969,7 @@ bool FUnrealCanvasSpatialAnnotationConvertToSpawnableTest::RunTest(const FString
 
 	UUnrealCanvasSpatialAnnotationEditorSubsystem* Subsystem = GetSubsystem();
 	UWorld* World = UnrealCanvasSpatialAnnotation::GetEditorWorld();
-	UAssetEditorSubsystem* AssetEditors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	UClass* SpawnableActorBinding = FindObject<UClass>(nullptr, TEXT("/Script/MovieSceneTracks.MovieSceneSpawnableActorBinding"));
 	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !TestNotNull(TEXT("World"), World) || !TestNotNull(TEXT("Asset editors"), AssetEditors)
 		|| !TestNotNull(TEXT("Spawnable actor binding class"), SpawnableActorBinding))
@@ -1040,7 +1040,7 @@ bool FUnrealCanvasSpatialAnnotationConvertToSpawnableTest::RunTest(const FString
 
 		const TArrayView<TWeakObjectPtr<>> Bound = Sequencer->FindObjectsInCurrentSequence(Binding);
 		AStaticMeshActor* Spawned = Bound.Num() > 0 ? Cast<AStaticMeshActor>(Bound[0].Get()) : nullptr;
-		if (!TestNotNull(FString::Printf(TEXT("%s: the sequence spawns a copy"), Path), Spawned))
+		if (!TestNotNull(FString::Printf(TEXT("%s: the sequence spawns a copy"), Path), Spawned) || !Spawned)
 		{
 			return;
 		}
@@ -1062,7 +1062,7 @@ bool FUnrealCanvasSpatialAnnotationConvertToSpawnableTest::RunTest(const FString
 
 		const TArrayView<TWeakObjectPtr<>> Possessed = Sequencer->FindObjectsInCurrentSequence(Possessable->GetGuid());
 		AStaticMeshActor* LevelActor = Possessed.Num() > 0 ? Cast<AStaticMeshActor>(Possessed[0].Get()) : nullptr;
-		if (!TestNotNull(FString::Printf(TEXT("%s: the sequence possesses a new level actor"), Path), LevelActor))
+		if (!TestNotNull(FString::Printf(TEXT("%s: the sequence possesses a new level actor"), Path), LevelActor) || !LevelActor)
 		{
 			return;
 		}
@@ -1141,7 +1141,7 @@ bool FUnrealCanvasSpatialAnnotationDuplicateRegionTest::RunTest(const FString& P
 
 	UUnrealCanvasSpatialAnnotationEditorSubsystem* Subsystem = GetSubsystem();
 	UWorld* World = UnrealCanvasSpatialAnnotation::GetEditorWorld();
-	UEditorActorSubsystem* ActorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorActorSubsystem>() : nullptr;
+	UEditorActorSubsystem* ActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>();
 	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !TestNotNull(TEXT("World"), World) || !TestNotNull(TEXT("Actor subsystem"), ActorSubsystem))
 	{
 		return false;
@@ -1166,7 +1166,11 @@ bool FUnrealCanvasSpatialAnnotationDuplicateRegionTest::RunTest(const FString& P
 	TArray<AActor*> Selected;
 	GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(Selected);
 	AUnrealCanvasSpatialAnnotationActor* Copy = Selected.Num() == 1 ? Cast<AUnrealCanvasSpatialAnnotationActor>(Selected[0]) : nullptr;
-	if (!TestTrue(TEXT("The copy is a new region"), Copy && Copy != Placed.AnnotationActor))
+	if (!TestNotNull(TEXT("The copy is a region"), Copy) || !Copy)
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("The copy is a new region"), Copy != Placed.AnnotationActor))
 	{
 		return false;
 	}
@@ -1400,7 +1404,7 @@ bool FUnrealCanvasSpatialAnnotationSpawnableTargetTest::RunTest(const FString& P
 
 	UUnrealCanvasSpatialAnnotationEditorSubsystem* Subsystem = GetSubsystem();
 	UWorld* World = UnrealCanvasSpatialAnnotation::GetEditorWorld();
-	UAssetEditorSubsystem* AssetEditors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !TestNotNull(TEXT("World"), World) || !TestNotNull(TEXT("Asset editors"), AssetEditors))
 	{
 		return false;
@@ -1443,7 +1447,7 @@ bool FUnrealCanvasSpatialAnnotationSpawnableTargetTest::RunTest(const FString& P
 
 	FGuid Binding;
 	AActor* Spawned = OpenAndSpawn(Binding);
-	if (!TestNotNull(TEXT("The sequence spawns its actor"), Spawned))
+	if (!TestNotNull(TEXT("The sequence spawns its actor"), Spawned) || !Spawned)
 	{
 		return false;
 	}
