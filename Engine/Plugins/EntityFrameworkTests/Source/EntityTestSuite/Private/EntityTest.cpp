@@ -1539,6 +1539,22 @@ namespace FEntityTest
 				ENTITY_TEST_FALSE(TEXT("Second entity should not own the component"), Entity2->ContainsComponent(Component));
 			});
 
+			It("RejectsInvalidComponent", [this]()
+			{
+				AddExpectedMessagePlain(TEXT("is not valid and cannot be added to the entity"), ELogVerbosity::Warning);
+
+				verse::component* Component = NewObject<verse::test_component>(Entity);
+				Component->MarkAsGarbage();
+				const verse::entity::EAddComponentResult Result = Entity->CanAddComponent(Component);
+				const bool bAdded = Entity->AddComponentsNative({Component});
+				Component->ClearGarbage();
+
+				ENTITY_TEST_EQUAL(TEXT("An invalid component should be refused"), Result, verse::entity::EAddComponentResult::Invalid);
+				ENTITY_TEST_FALSE(TEXT("An invalid component should not be added"), bAdded);
+				ENTITY_TEST_FALSE(TEXT("Entity should not own the invalid component"), Entity->ContainsComponent(Component));
+				ENTITY_TEST_EQUAL(TEXT("Component should be add-able once it is valid again"), Entity->CanAddComponent(Component), verse::entity::EAddComponentResult::Ok);
+			});
+
 #if WITH_EDITOR
 			It("AuthoringAddRefusesComponentStillInAnotherEntity", [this]()
 			{

@@ -3347,6 +3347,12 @@ component* entity::CreateComponentNative(TSubclassOf<component> Type)
 
 entity::EAddComponentResult entity::CanAddComponent(TNotNull<const component*> NewComponent, TArrayView<const TNotNull<component*>> OtherComponentsToAdd) const
 {
+	// Checked first, as in CanAddEntity, so an invalid component is never reported for any other reason.
+	if (!IsValidChecked(NewComponent))
+	{
+		return EAddComponentResult::Invalid;
+	}
+
 	if (NewComponent->NotificationState != EEntityNotificationState::Created && NewComponent->NotificationState != EEntityNotificationState::Uninitialized)
 	{
 		return EAddComponentResult::Initialized;
@@ -3383,6 +3389,9 @@ bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewCompo
 		const entity* ExistingEntity = NewComponent->GetEntity();
 		switch (CanAddComponent(NewComponent, ValidComponentsToAdd))
 		{
+		case EAddComponentResult::Invalid:
+			UE_LOGF(LogEntity, Warning, "The component(%ls) is not valid and cannot be added to the entity(%ls)", *NewComponent->GetName(), *GetName());
+			continue;
 		case EAddComponentResult::Initialized:
 			UE_LOGF(LogEntity, Error, "The component(%ls) is not in a state to be added to the entity(%ls)", *NewComponent->GetName(), *GetName());
 			continue;

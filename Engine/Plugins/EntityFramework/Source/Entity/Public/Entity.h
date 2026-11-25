@@ -388,6 +388,8 @@ public:
 	enum class EAddComponentResult : uint8
 	{
 		Ok,
+		/** Failure. The component is not valid, for example it was marked as garbage. */
+		Invalid,
 		/** Failure. The component is initialized, it can only be added while created or uninitialized. */
 		Initialized,
 		/** Failure. The component still points at another entity and Entity.ComponentReparentingBehavior rejects moving it. */
