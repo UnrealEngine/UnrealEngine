@@ -24,6 +24,7 @@
 #include "EditorViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IAssetViewport.h"
+#include "Internationalization/Internationalization.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "Widgets/SViewport.h"
@@ -90,6 +91,12 @@ namespace MediaProfilePlaybackManager
 			return Super::GetWorld();
 		}
 
+		virtual bool ProcessScreenShots(FViewport* InViewport) override
+		{
+			// Screenshot requests are global and taken by the first viewport drawn; they're meant for the viewports the user sees.
+			return false;
+		}
+
 		virtual void SetPIE(bool bInIsPIE) override
 		{
 			FWorldContext* PIEWorldContext = GEditor->GetPIEWorldContext();
@@ -111,6 +118,13 @@ namespace MediaProfilePlaybackManager
 			}
 			SetViewMode(ViewModeIndex);
 			SetRealtime(true);
+
+			// The last realtime override wins, and starting PIE adds one that disables realtime on every editor viewport. The
+			// capture must keep rendering, so its own override is moved on top.
+			const FText RealtimeOverrideName = NSLOCTEXT("MediaProfilePlaybackManager", "MediaCaptureRealtimeOverride", "Media Capture");
+			constexpr bool bCheckMissingOverride = false;
+			RemoveRealtimeOverride(RealtimeOverrideName, bCheckMissingOverride);
+			AddRealtimeOverride(true, RealtimeOverrideName);
 		}
 
 		void AutoSetPIE()
