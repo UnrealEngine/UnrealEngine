@@ -7824,7 +7824,7 @@ bool FAnimGenOfflineScriptingGeneratorSwitchDetailsPanelTest::RunTest(const FStr
 	const int32 NumTransactionsBefore = Transactor->GetQueueLength();
 	UAnimGenOfflinePoseGenerator* PickedGenerator = PickClass(KeyedClass);
 	const FMovieSceneStringChannel* PickedKeys = PickedGenerator != nullptr ? PickedGenerator->GetAnimDescriptionKeys() : nullptr;
-	const FAnimGenOfflineGeneratorSwitchReport& PickReport = Section->GetLastGeneratorSwitchReport();
+	const FAnimGenOfflineGeneratorChangeReport& PickReport = Section->GetLastGeneratorChangeReport();
 	TestTrue(TEXT("The section has the generator that was picked"), PickedGenerator != nullptr && PickedGenerator != ReplacedGenerator
 		&& Section->GetPoseGenerator() == PickedGenerator);
 	TestTrue(TEXT("The description keys arrive on the picked generator"), PickedKeys != nullptr && PickedKeys->GetNumKeys() == 2);
@@ -7854,7 +7854,7 @@ bool FAnimGenOfflineScriptingGeneratorSwitchDetailsPanelTest::RunTest(const FStr
 	// Picking a generator that takes one text and only full body targets drops the rest, reports it and takes the first key as its text.
 	LogCapture.Lines.Reset();
 	UAnimGenOfflineTextDescriptionTestGenerator* TextGenerator = Cast<UAnimGenOfflineTextDescriptionTestGenerator>(PickClass(TextClass));
-	const FAnimGenOfflineGeneratorSwitchReport& DropReport = Section->GetLastGeneratorSwitchReport();
+	const FAnimGenOfflineGeneratorChangeReport& DropReport = Section->GetLastGeneratorChangeReport();
 	TestTrue(TEXT("The text generator takes the text of the key at the section start"), TextGenerator != nullptr
 		&& Section->GetPoseGenerator() == TextGenerator && TextGenerator->TestDescription == TEXT("Walk"));
 	TestTrue(TEXT("The dropped inputs are reported and the full body pose stays"), DropReport.GetNumDropped() > 0
@@ -7898,7 +7898,7 @@ bool FAnimGenOfflineScriptingGeneratorSwitchDetailsPanelTest::RunTest(const FStr
 	{
 		ResetHandle->ResetToDefault();
 		const FAnimGenOfflineTargetPoseData& ResetTargets = Section->GetTargetPoseData();
-		const FAnimGenOfflineGeneratorSwitchReport& ResetReport = Section->GetLastGeneratorSwitchReport();
+		const FAnimGenOfflineGeneratorChangeReport& ResetReport = Section->GetLastGeneratorChangeReport();
 		TestNull(TEXT("A reset to default leaves the section without a pose generator"), Section->GetPoseGenerator());
 		TestTrue(TEXT("The stored targets are dropped with a report"), ResetTargets.PoseKeyframes.IsEmpty() && ResetTargets.TransformKeyframes.IsEmpty()
 			&& ResetReport.GetNumDropped() > 0 && ResetReport.PreviousClass.Get() == KeyedClass && ResetReport.NewClass.Get() == nullptr);

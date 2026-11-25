@@ -8,7 +8,7 @@
 #include "MovieSceneObjectBindingID.h"
 #include "AnimGenOfflinePoseGenerator.h"
 #include "AnimGenOfflineFootContactData.h"
-#include "AnimGenOfflineGeneratorSwitchReport.h"
+#include "AnimGenOfflineGeneratorChangeReport.h"
 #include "AnimGenOfflineTargetPoseData.h"
 #include "UObject/ObjectMacros.h"
 #include "MovieSceneSection.h"
@@ -331,7 +331,7 @@ public:
 	UE_API void SwitchPoseGenerator(UAnimGenOfflinePoseGenerator* NewGenerator);
 
 	// What the last pose generator switch carried over and dropped. Not saved.
-	UE_API const FAnimGenOfflineGeneratorSwitchReport& GetLastGeneratorSwitchReport() const;
+	UE_API const FAnimGenOfflineGeneratorChangeReport& GetLastGeneratorChangeReport() const;
 
 	// The anim description a switch to no pose generator holds for the next generator that takes one: whether there is one, its text
 	// and its keys. The next switch to a generator carries it over or drops it and the hold ends.
@@ -345,7 +345,7 @@ public:
 	UE_API void SetActorTransformKeysFromGeneration(bool bFromGeneration);
 
 	// Removes the pose target keys and their stored poses and adds them to the switch report. Target transforms stay.
-	UE_API void DropPoseTargets(EAnimGenOfflineSwitchDropReason Reason);
+	UE_API void DropPoseTargets(EAnimGenOfflineGeneratorChangeDropReason Reason);
 	UE_API void SetTrajectoryGenerator(UAnimGenOfflineTrajectoryGenerator* InGenerator, bool bTriggerPropertyChangedEvent = true);
 	UE_API UAnimGenOfflinePoseGenerator* GetPoseGenerator() const;
 	UE_API UAnimGenOfflineTrajectoryGenerator* GetTrajectoryGenerator() const;
@@ -573,7 +573,7 @@ private:
 	// True while SwitchPoseGenerator assigns the new generator, so that assignment keeps the remembered generator.
 	bool bSwitchingPoseGenerator = false;
 
-	FAnimGenOfflineGeneratorSwitchReport LastGeneratorSwitchReport;
+	FAnimGenOfflineGeneratorChangeReport LastGeneratorSwitchReport;
 
 	// See HasHeldAnimDescription. Saved and transacted with the section, so undo and a reload keep what a switch to no generator held.
 	UPROPERTY()
