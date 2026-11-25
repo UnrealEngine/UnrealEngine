@@ -236,6 +236,22 @@ void AppendConvertedToAscii(FStringView InNameView, FStringBuilderBase& OutBuild
 	}
 }
 
+// The name as sanitizing saw it while it dropped whitespace instead of escaping it
+FString RemoveWhitespaceFromSymbolName(FName SymbolName)
+{
+	FNameBuilder NameBuilder(SymbolName);
+	FString NameWithoutWhitespace;
+	NameWithoutWhitespace.Reserve(NameBuilder.Len());
+	for (TCHAR Char : NameBuilder.ToView())
+	{
+		if (!FChar::IsWhitespace(Char))
+		{
+			NameWithoutWhitespace.AppendChar(Char);
+		}
+	}
+	return NameWithoutWhitespace;
+}
+
 void AppendSanitizedSymbolString(FStringView SymbolName, bool bCollapseNamespaces, const TMap<FString, FString>& ReplacementMap, FStringBuilderBase& StringBuilder)
 {
 	if (SymbolName.Len() == 0)
@@ -1129,12 +1145,69 @@ FString FNiagaraHlslTranslator::GetFunctionDefinitions()
 		DefinitionsString += GetFunctionIncludeStatement(Include);
 	}
 
+	// Custom hlsl can name a uniform by its generated symbol rather than through a parameter map. A symbol written while sanitizing dropped whitespace is pointed at the escaped one, unless another uniform owns the old symbol.
+	TMap<FString, FString> LegacyUniformSymbols;
+	{
+		const ENiagaraCodeChunkMode UniformChunkModes[] = { ENiagaraCodeChunkMode::GlobalConstant, ENiagaraCodeChunkMode::SystemConstant, ENiagaraCodeChunkMode::OwnerConstant, ENiagaraCodeChunkMode::EmitterConstant, ENiagaraCodeChunkMode::Uniform };
+		TSet<FString> UniformSymbols;
+		for (ENiagaraCodeChunkMode ChunkMode : UniformChunkModes)
+		{
+			for (int32 ChunkIndex : ChunksByMode[static_cast<int32>(ChunkMode)])
+			{
+				UniformSymbols.Add(CodeChunks[ChunkIndex].SymbolName);
+			}
+		}
+		for (ENiagaraCodeChunkMode ChunkMode : UniformChunkModes)
+		{
+			for (int32 ChunkIndex : ChunksByMode[static_cast<int32>(ChunkMode)])
+			{
+				const FNiagaraCodeChunk& Chunk = CodeChunks[ChunkIndex];
+				const FString NameWithoutWhitespace = NiagaraHlslTranslatorImpl::RemoveWhitespaceFromSymbolName(Chunk.Original.GetName());
+				if (NameWithoutWhitespace.Len() == static_cast<int32>(Chunk.Original.GetName().GetStringLength()))
+				{
+					continue;
+				}
+				const FString LegacySymbolName = BuildSanitizedSymbolString(BuildSanitizedSymbolString(NameWithoutWhitespace), true);
+				bool bSymbolAlreadyUsed = false;
+				UniformSymbols.Add(LegacySymbolName, &bSymbolAlreadyUsed);
+				if (!bSymbolAlreadyUsed)
+				{
+					LegacyUniformSymbols.Add(INTERPOLATED_PARAMETER_PREFIX + LegacySymbolName, INTERPOLATED_PARAMETER_PREFIX + Chunk.SymbolName);
+					LegacyUniformSymbols.Add(LegacySymbolName, Chunk.SymbolName);
+				}
+			}
+		}
+	}
+
 	for (const auto& FuncPair : Functions)
 	{
 		FString Sig = GetFunctionSignature(FuncPair.Key);
 		FwdDeclString += Sig + TEXT(";\n");
 		if (!FuncPair.Value.Body.IsEmpty())
 		{
+			FString Body = FuncPair.Value.Body;
+			if (FuncPair.Value.bIsCustomHlsl && !LegacyUniformSymbols.IsEmpty())
+			{
+				TArray<FStringView> Tokens;
+				UNiagaraNodeCustomHlsl::GetTokensFromString(FuncPair.Value.Body, Tokens);
+				Body.Reset();
+				for (FStringView Token : Tokens)
+				{
+					// A token keeps any member access, such as the .x of a vector uniform
+					int32 MemberAccessIndex = INDEX_NONE;
+					const FStringView Symbol = Token.FindChar(TCHAR('.'), MemberAccessIndex) ? Token.Left(MemberAccessIndex) : Token;
+					if (const FString* CurrentSymbol = LegacyUniformSymbols.FindByHash(GetTypeHash(Symbol), Symbol))
+					{
+						Body += *CurrentSymbol;
+						Body += Token.RightChop(Symbol.Len());
+					}
+					else
+					{
+						Body += Token;
+					}
+				}
+			}
+
 			FDeclarationPermutationContext PermutationContext(*this, TranslationStages, FuncPair.Value.StageIndices, DefinitionsString);
 			if (!FuncPair.Value.Comments.IsEmpty())
 			{
@@ -1148,7 +1221,7 @@ FString FNiagaraHlslTranslator::GetFunctionDefinitions()
 					DefinitionsString += TEXT("\n");
 				}
 			}
-			DefinitionsString += Sig + TEXT("\n{\n") + FuncPair.Value.Body + TEXT("}\n\n");
+			DefinitionsString += Sig + TEXT("\n{\n") + Body + TEXT("}\n\n");
 		}
 		// Don't do anything if the value is empty on the function pair, as this is indicative of 
 		// data interface functions that should be defined differently.
@@ -1925,17 +1998,8 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		OtherOutputParamMapHistoriesLegacySanitizedVariables[i].Reserve(OtherOutputParamMapHistories[i].Variables.Num());
 		for (const FNiagaraVariable& Var : OtherOutputParamMapHistories[i].Variables)
 		{
-			FNameBuilder NameBuilder(Var.GetName());
-			FString NameWithoutWhitespace;
-			for (TCHAR Char : NameBuilder.ToView())
-			{
-				if (!FChar::IsWhitespace(Char))
-				{
-					NameWithoutWhitespace.AppendChar(Char);
-				}
-			}
 			OtherOutputParamMapHistoriesSanitizedVariables[i].Emplace(Var.GetType(), *BuildSanitizedSymbolName(Var.GetName()));
-			OtherOutputParamMapHistoriesLegacySanitizedVariables[i].Emplace(Var.GetType(), *BuildSanitizedSymbolString(NameWithoutWhitespace));
+			OtherOutputParamMapHistoriesLegacySanitizedVariables[i].Emplace(Var.GetType(), *BuildSanitizedSymbolString(NiagaraHlslTranslatorImpl::RemoveWhitespaceFromSymbolName(Var.GetName())));
 		}
 	}
 
@@ -9878,6 +9942,7 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 
 				FNiagaraFunctionBody& FunctionBody = Functions.Add(OutSignature);
 				FunctionBody.Body = InCustomHlsl;
+				FunctionBody.bIsCustomHlsl = true;
 				FunctionBody.StageIndices.AddUnique(ActiveStageIdx);
 
 				// We don't support an empty function definition when calling a real function.

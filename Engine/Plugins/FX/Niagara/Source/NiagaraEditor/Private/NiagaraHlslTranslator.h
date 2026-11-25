@@ -278,6 +278,8 @@ protected:
 	struct FNiagaraFunctionBody
 	{
 		FString Body;
+		/** The body is the text of a custom hlsl node rather than translated graph code. */
+		bool bIsCustomHlsl = false;
 		FString Comments;
 		TArray<int32> StageIndices;
 		TArray<FName> StageWriteTargets;

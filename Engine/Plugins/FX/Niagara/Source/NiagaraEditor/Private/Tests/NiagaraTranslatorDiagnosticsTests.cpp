@@ -275,6 +275,38 @@ void FNiagaraTranslatorDiagnosticsSpec::Define()
 			TestTrue(TEXT("The unspaced name keeps its own symbol"), Hlsl.Contains(TEXT("User_AB")));
 		});
 
+		// Custom hlsl can name a uniform by the symbol generated for it, which had no whitespace before it was escaped.
+		It(TEXT("CustomHlslResolvesUniformSymbolWrittenWithoutWhitespace"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			UNiagaraNodeOutput* Output = ParticleUpdateOutput();
+			TStrongObjectPtr<UNiagaraScript> CustomModule(FNiagaraCompilationTestUtilities::CreateCustomHlslModule(TEXT("float LegacyRead = User_AB;")));
+			if (!TestNotNull(TEXT("The emitter has a particle update output node"), Output) || !TestNotNull(TEXT("The custom hlsl module is created"), CustomModule.Get()))
+			{
+				return;
+			}
+			const bool bUniformRead = AddLinkedUserRead(TEXT("Transient.FirstRead"), NiagaraTranslatorDiagnosticsTests::SpacedUserName);
+			const bool bSymbolRead = FNiagaraStackGraphUtilities::AddScriptModuleToStack(CustomModule.Get(), *Output) != nullptr;
+			if (!TestTrue(TEXT("A module reads the spaced user parameter and a custom hlsl module names its uniform"), bUniformRead && bSymbolRead))
+			{
+				return;
+			}
+
+			FNiagaraTranslateResults Results;
+			FString Hlsl;
+			if (!TranslateParticleUpdate(Results, &Hlsl))
+			{
+				return;
+			}
+			const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+			TestEqual(*(TEXT("The translation has no errors; events:") + Events), Results.NumErrors, 0u);
+			TestTrue(TEXT("The read uses the escaped uniform"), Hlsl.Contains(TEXT("LegacyRead = User_AASC32B;")));
+			TestFalse(TEXT("No reference to the unescaped symbol is left"), Hlsl.Contains(TEXT("User_AB")));
+		});
+
 		// Distinct names whose final symbols only meet once namespaces are collapsed are reported, whichever is read first.
 		It(TEXT("CollapsedNamespaceCollisionIsAnError"), [this]()
 		{
