@@ -21,6 +21,24 @@ struct FPlayCheckCaptureSettings
 	TOptional<FString> Label;
 
 	/**
+	 * How time advances while frames are collected; set it rather than Timing. WorldTime: every engine frame advances
+	 * every world of the session exactly 1/Fps times its time dilation, however long it takes to render, so the video
+	 * shows each world at the speed it runs at; what the settings below say of Fixed timing holds for it. It is refused
+	 * while a custom time step paces the engine (a Movie Render Queue render, the project's CustomTimeStepClassName).
+	 * Realtime: recorded at wall-clock speed at Fps, as Realtime timing is; players are filmed on the same engine frames,
+	 * each at the wall clock it began at, and a frame one player's recorder loses is missing from that player's mp4 only.
+	 * Once set, Timing, FixedFps and RecordFps are not used.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<EPlayCheckCapturePacing> Pacing;
+
+	/** Read only with Pacing: frames a second. Default 30, 1..240. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<int32> Fps;
+
+	/**
+	 * Deprecated, read only without Pacing: Fixed is WorldTime at FixedFps, Realtime is Realtime at RecordFps, and Dilation
+	 * is Realtime with the game's own time dilation (SetTimeDilation) in place of Slomo.
 	 * How time advances while frames are collected. Default Dilation. Fixed advances the sim exactly 1/FixedFps per
 	 * frame: temporally exact, the one to judge animation and gameplay timing with. Dilation takes screenshots at the
 	 * world's own pace (slowed only by a Slomo below 1) with an irregular cadence. Realtime hardware-encodes the live
@@ -532,7 +550,9 @@ public:
 	 * copied behind the player's next frame and read back and compressed off the game thread, so it can be called often,
 	 * mid-drive and while a capture films. Needs a running game. Fails, writing what it could and naming each failure,
 	 * when a player's frame does not come within the timeout.
-	 * @param Tag Names the files: <Project>/Saved/Capture/_screenshots/<Tag>_<time>_<n>_player<N>[_ui].png.
+	 * @param Tag Names the files: <Project>/Saved/Capture/_screenshots/<Tag>_player<N>[_ui]_<pid>_<time>_<n>.png. <time> is
+	 *        this editor's first screenshot, and n counts that player's screenshots under the tag from 001, so a tag used
+	 *        again and again leaves consecutive frames; a screenshot that fails keeps its number.
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client. One PNG each.
 	 * @param bShowUI False: the viewport as rendered, the 3D view and HUD canvas at its render size, which a minimized or
 	 *        hidden window still gives. True: the viewport as its window showed it, with UMG, debug text and PlayCheck's
@@ -551,7 +571,8 @@ public:
 	 * format is refused at once; a multisampled target is read as resolved; alpha is written opaque. Linear colour is
 	 * sRGB-encoded whatever the format, so one image looks the same in an RGBA8 and an RGBA16f target; colour the target
 	 * already holds encoded for display (an sRGB target, a set target gamma) is written as stored.
-	 * @param Tag Names the file: <Project>/Saved/Capture/_screenshots/<Tag>_<time>_<n>_<render target name>.png.
+	 * @param Tag Names the file: <Project>/Saved/Capture/_screenshots/<Tag>_<render target name>_<pid>_<time>_<n>.png,
+	 *        <time> and n as for Screenshot.
 	 * @param RenderTarget Object path of a loaded UTextureRenderTarget2D (/Game/UI/RT_Minimap.RT_Minimap, or a live object's
 	 *        path). Nothing is loaded for it: a path that names no loaded object is refused.
 	 * @param TimeoutSeconds How long to wait for a free readback, 0.1..60.

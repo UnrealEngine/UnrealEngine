@@ -78,9 +78,15 @@ bool FPlayCheckCaptureOptions::ToBurstOptions(FPlayCheckBurstOptions& OutOptions
 	{
 		OutError = FString::Printf(TEXT("slomo must be a finite positive time dilation, got %f"), Slomo);
 	}
-	RequireWithin(TEXT("fixed_fps"), FixedFps, 1, FPlayCheckBurstOptions::MaxFps);
+	// Pacing, once set, is the whole choice: WorldTime is the Fixed path and Realtime the Realtime path, each at Fps.
+	const bool bPaced = Pacing.IsSet();
+	const EPlayCheckCaptureTiming PathTiming = !bPaced ? Timing
+		: Pacing.GetValue() == EPlayCheckCapturePacing::WorldTime ? EPlayCheckCaptureTiming::Fixed : EPlayCheckCaptureTiming::Realtime;
+	const int32 PathFixedFps = bPaced ? Fps : FixedFps;
+	const int32 PathRecordFps = bPaced ? Fps : RecordFps;
+	RequireWithin(bPaced ? TEXT("fps") : TEXT("fixed_fps"), PathFixedFps, 1, FPlayCheckBurstOptions::MaxFps);
 	RequireWithin(TEXT("every"), Every, 1, FPlayCheckBurstOptions::MaxIntervalRenderFrames);
-	RequireWithin(TEXT("record_fps"), RecordFps, 1, FPlayCheckBurstOptions::MaxFps);
+	RequireWithin(bPaced ? TEXT("fps") : TEXT("record_fps"), PathRecordFps, 1, FPlayCheckBurstOptions::MaxFps);
 	RequireWithin(TEXT("bitrate_kbps"), BitrateKbps, 1000, FPlayCheckBurstOptions::MaxBitrateKbps);
 	RequireAtLeast(TEXT("sample_every"), SampleEvery, 1);
 	// The composer's sheet buffers are TArray<FColor> indexed by int32. Each dimension is bounded on
@@ -98,12 +104,12 @@ bool FPlayCheckCaptureOptions::ToBurstOptions(FPlayCheckBurstOptions& OutOptions
 	RequireAtLeast(TEXT("warmup_frames"), WarmupFrames, 0);
 	RequireWithin(TEXT("timecode_scale"), TimecodeScale, 1, 16);
 	// A Fixed window becomes a frame count, which must fit the int32 it is counted in.
-	if (OutError.IsEmpty() && Timing == EPlayCheckCaptureTiming::Fixed
-		&& static_cast<double>(Seconds) * FixedFps > static_cast<double>(MAX_int32))
+	if (OutError.IsEmpty() && PathTiming == EPlayCheckCaptureTiming::Fixed
+		&& static_cast<double>(Seconds) * PathFixedFps > static_cast<double>(MAX_int32))
 	{
 		OutError = FString::Printf(
-			TEXT("seconds x fixed_fps (%f x %d) is more frames than a fixed capture can count -- shorten the window, or use seconds=0 and stop it"),
-			Seconds, FixedFps);
+			TEXT("seconds x %s (%f x %d) is more frames than a fixed capture can count -- shorten the window, or use seconds=0 and stop it"),
+			bPaced ? TEXT("fps") : TEXT("fixed_fps"), Seconds, PathFixedFps);
 	}
 	// 0,0 asks for each viewport as it is, which is what show_ui films too, so only a size is refused beside it.
 	if (OutError.IsEmpty() && Resolution.IsSet() && Resolution.GetValue() != FIntPoint::ZeroValue)
@@ -162,21 +168,22 @@ bool FPlayCheckCaptureOptions::ToBurstOptions(FPlayCheckBurstOptions& OutOptions
 
 	OutOptions = FPlayCheckBurstOptions();
 	OutOptions.Label = Label;
-	OutOptions.bFixedTimestep = Timing == EPlayCheckCaptureTiming::Fixed;
-	OutOptions.bRealtime = Timing == EPlayCheckCaptureTiming::Realtime;
-	OutOptions.FixedFps = FixedFps;
+	OutOptions.bFixedTimestep = PathTiming == EPlayCheckCaptureTiming::Fixed;
+	OutOptions.bRealtime = PathTiming == EPlayCheckCaptureTiming::Realtime;
+	OutOptions.bDeprecatedTiming = bDeprecatedTiming && !bPaced;
+	OutOptions.FixedFps = PathFixedFps;
 	// Under Fixed timing every tick advances the world exactly 1/FixedFps, so a seconds window is a
 	// whole number of ticks, and with `every` a whole number of captured frames. Counted, not timed,
 	// so the frame count is exact rather than whatever a float countdown's residue leaves.
 	if (OutOptions.bFixedTimestep && Seconds > 0.0f)
 	{
 		// In int64: the check above lets the window reach MAX_int32 ticks, and rounding up adds Every - 1.
-		const int64 WindowTicks = FMath::Max<int64>(1, FMath::RoundToInt64(static_cast<double>(Seconds) * FixedFps));
+		const int64 WindowTicks = FMath::Max<int64>(1, FMath::RoundToInt64(static_cast<double>(Seconds) * PathFixedFps));
 		OutOptions.StopAfterFrames = static_cast<int32>(FMath::DivideAndRoundUp<int64>(WindowTicks, Every));
 	}
 	OutOptions.SlomoFactor = Slomo;
 	OutOptions.IntervalRenderFrames = Every;
-	OutOptions.RecordFps = RecordFps;
+	OutOptions.RecordFps = PathRecordFps;
 	OutOptions.BitrateKbps = BitrateKbps;
 	OutOptions.SampleEveryEncodedFrames = SampleEvery;
 	OutOptions.Stills = Stills == EPlayCheckCaptureStills::Sheets ? EPlayCheckBurstStills::Sheets

@@ -319,6 +319,9 @@ struct FPlayCheckBurstOptions
 	bool bFixedTimestep = false;
 	int32 FixedFps = 30;                // opts.fixed_fps -- sim advance step; default playback is FixedFps / IntervalRenderFrames
 
+	// The caller named a timing and no pacing: Begin logs the pacing to set, once.
+	bool bDeprecatedTiming = false;
+
 	// Fixed timing with a seconds window: end the run once exactly this many frames have been
 	// requested, counted after warm-up. 0 = no frame target (open-ended, or a time-based stop). A
 	// float countdown of Seconds against 1/FixedFps deltas cannot do this: 1/30 is not representable,
@@ -1541,9 +1544,9 @@ private:
 	// and tile label for each of them. A run with no shared moment gets no rows and says why.
 	void ChooseCrossClientGridRows();
 
-	// ChooseCrossClientGridRows for Realtime, whose clients sample their stills on their own present cadences, so their
-	// stills seldom share an engine_frame: OverviewTileCount wall-clock moments evenly spaced over the span every client
-	// covered, and each client's still nearest each.
+	// ChooseCrossClientGridRows for Realtime, whose clients each sample their stills by their own count of frames, so
+	// their stills need not share an engine_frame: OverviewTileCount wall-clock moments evenly spaced over the span every
+	// client covered, and each client's still nearest each.
 	void ChooseCrossClientGridMomentsWallClock();
 
 	// On the sheet compose worker, after the pipeline client's own sheets: decodes that client's grid frames,

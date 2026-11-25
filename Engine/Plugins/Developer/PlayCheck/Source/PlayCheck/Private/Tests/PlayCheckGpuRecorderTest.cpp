@@ -1,11 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Engine/EngineCustomTimeStep.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "PlayCheckCaptureTypes.h"
+#include "PlayCheckConsoleCommands.h"
 #include "PlayCheckMp4Decoder.h"
 #include "PlayCheckMp4Encoder.h"
+#include "PlayCheckRealtimeRecorder.h"
+#include "RenderingThread.h"
 #include "Tests/PlayCheckCaptureTestHelpers.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
@@ -187,6 +194,16 @@ namespace PlayCheckGpuRecorderTest
 		}
 		return Text.Replace(*Run.Result.RunTimestamp, TEXT("<run>")).Replace(*Run.Result.Tag, TEXT("<tag>"));
 	}
+
+	// The engine's custom time step and fixed-step flags, which a capture leaves as it found them.
+	struct FEngineTimeStepState
+	{
+		const UEngineCustomTimeStep* TimeStep = GEngine->GetCustomTimeStep();
+		bool bUseFixedTimeStep = FApp::UseFixedTimeStep();
+		double FixedDeltaTime = FApp::GetFixedDeltaTime();
+
+		bool operator==(const FEngineTimeStepState&) const = default;
+	};
 }
 
 // A Fixed capture's mp4 shows frame n at exactly n / playback rate, whatever Every and the rate are, and holds every
@@ -732,6 +749,255 @@ bool FPlayCheckGpuRecorderManifestTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("row %d: mp4_frame"), RowIndex), ReadInt(*NewRow, TEXT("mp4_frame")), ReadInt(*OldRow, TEXT("mp4_frame")));
 		}
 	}
+	return true;
+}
+
+// A fixed-timestep capture sets the engine's fixed time step to 1 / fps while it films and puts it back as it found it
+// once it finishes, is aborted or fails. It is refused while a custom time step paces the engine, and fails when one is
+// installed under it; either way that step is left alone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckPacingFixedStepTest,
+	"PlayCheck.Pacing.FixedStepIsSetAndPutBack", PlayCheckGpuRecorderTest::Flags)
+
+bool FPlayCheckPacingFixedStepTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckGpuRecorderTest;
+	if (!IsPlayCheckMediaFoundationAvailable())
+	{
+		AddWarning(SkippedWithoutMediaFoundation);
+		return true;
+	}
+	// A step class of the engine's own time management module, found by name, stands for another owner's.
+	UClass* const StepClass = FindObject<UClass>(nullptr, TEXT("/Script/TimeManagement.GenlockedFixedRateCustomTimeStep"));
+	const FEngineTimeStepState Before;
+	if (!TestNotNull(TEXT("the engine has a custom time step class"), StepClass)
+		|| !TestNull(TEXT("no custom time step paces the engine before the test"), Before.TimeStep))
+	{
+		return false;
+	}
+	const FString Tag = TEXT("playcheck_pacing_fixed_step");
+	ON_SCOPE_EXIT { DeleteRun(Tag); };
+	constexpr int32 Fps = 50;
+	AddExpectedMessagePlain(TEXT("which has no game viewport"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
+	AddExpectedMessagePlain(TEXT("stopping the in-flight run"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+	AddExpectedMessagePlain(TEXT("was not drawn before the run was aborted"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("reason=module_shutdown"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("so the run fails"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("reason=custom_time_step_during_capture"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("refused -- WorldTime pacing"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	// Finished: the fixed time step is 1 / Fps before every tick of the filming.
+	bool bSetWhileFilming = true;
+	FRecorderRunSpec Spec;
+	Spec.FixedFps = Fps;
+	Spec.SleepBeforeFrame = [&bSetWhileFilming](int32)
+	{
+		bSetWhileFilming &= FApp::UseFixedTimeStep() && FApp::GetFixedDeltaTime() == 1.0 / Fps;
+		return 0.0;
+	};
+	FFilmedRun Run;
+	if (!FilmRun(*this, Tag, EPlayCheckBurstStills::None, 6, Run, Spec))
+	{
+		return false;
+	}
+	TestTrue(TEXT("the engine's fixed time step is 1 / fps while the run films"), bSetWhileFilming);
+	TestTrue(TEXT("a finished run leaves the engine's fixed-step flags as before"), FEngineTimeStepState() == Before);
+
+	FPlayCheckBurstOptions Options;
+	Options.bFixedTimestep = true;
+	Options.FixedFps = Fps;
+	Options.bSettleLighting = false;
+	const FScopedTestGameWorld TestWorld;
+	FPlayCheckBurstManager Manager;
+	ON_SCOPE_EXIT
+	{
+		Manager.AbortForShutdown();
+		GEngine->SetCustomTimeStep(nullptr);
+	};
+	FPlayCheckBurstResult Result;
+	FString Error;
+	uint64 Token = Manager.Begin(Tag, Options, Error);
+	if (!TestNotEqual(FString::Printf(TEXT("the run begins (%s)"), *Error), Token, uint64(0)))
+	{
+		return false;
+	}
+	Manager.AbortForShutdown();
+	TestTrue(TEXT("the aborted run's result is served"), Manager.TryConsumeResult(Token, Result));
+	TestTrue(TEXT("an abort leaves the engine's fixed-step flags as before"), FEngineTimeStepState() == Before);
+
+	// A custom time step installed under the run paces the engine from then on, the run's last frame included: it is drawn
+	// after the run stops asking for frames.
+	const TStrongObjectPtr<UEngineCustomTimeStep> OtherStep(NewObject<UEngineCustomTimeStep>(GetTransientPackageAsObject(), StepClass));
+	FEngineTimeStepState WithOtherStep = Before;
+	WithOtherStep.TimeStep = OtherStep.Get();
+	Token = Manager.Begin(Tag, Options, Error);
+	if (!TestNotEqual(FString::Printf(TEXT("the second run begins (%s)"), *Error), Token, uint64(0)))
+	{
+		return false;
+	}
+	Manager.Tick(1.0f / 60.0f);
+	Manager.RequestEnd(Token);
+	Manager.Tick(1.0f / 60.0f);
+	GEngine->SetCustomTimeStep(OtherStep.Get());
+	Manager.Tick(1.0f / 60.0f);
+	TestTrue(TEXT("the run a custom time step was installed under has failed"), Manager.TryConsumeResult(Token, Result) && !Result.bSuccess);
+	TestTrue(FString::Printf(TEXT("its failure names the step (%s)"), *Result.FailureReason),
+		Result.FailureReason.StartsWith(TEXT("custom_time_step_during_capture")) && Result.FailureReason.Contains(StepClass->GetName()));
+	TestTrue(TEXT("the failed run leaves the step installed and the fixed-step flags as before"), FEngineTimeStepState() == WithOtherStep);
+
+	TestEqual(TEXT("a capture is refused while a custom time step paces the engine"), Manager.Begin(Tag, Options, Error), uint64(0));
+	TestTrue(FString::Printf(TEXT("the refusal names the step (%s)"), *Error), Error.Contains(StepClass->GetName()));
+	TestTrue(TEXT("the refused capture changes nothing"), FEngineTimeStepState() == WithOtherStep);
+	return true;
+}
+
+// A capture that sets a pacing takes its path and its rate from it. One that sets none films as its timing always did,
+// names the pacing in its manifest beside timing_mode, and logs once which pacing to set.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckPacingTimingMapsTest,
+	"PlayCheck.Pacing.TimingMapsOntoPacing", PlayCheckGpuRecorderTest::Flags)
+
+bool FPlayCheckPacingTimingMapsTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckGpuRecorderTest;
+	if (!FPlayCheckModule::Get().IsIdle() || UE::PlayCheckScene::GetPlayWorld() != nullptr)
+	{
+		AddError(TEXT("a capture is in flight or a play session is open -- run this with neither"));
+		return false;
+	}
+	FPlayCheckBurstOptions Burst;
+	FString Error;
+
+	// The console's keys, then the conversion every entry point shares. Timing and its two rates are not used.
+	FPlayCheckCaptureOptions Paced;
+	Paced.Seconds = 2.0f;
+	Paced.Timing = EPlayCheckCaptureTiming::Realtime;
+	Paced.FixedFps = 0;
+	Paced.RecordFps = 0;
+	TestTrue(TEXT("pacing=worldtime fps=60 parses"), FPlayCheckConsoleCommands::ParseOptions({ TEXT("pacing=worldtime"), TEXT("fps=60") }, 0, Paced)
+		&& Paced.Pacing == EPlayCheckCapturePacing::WorldTime && Paced.Fps == 60);
+	TestTrue(FString::Printf(TEXT("WorldTime at 60 is the fixed-timestep path at 60, 120 frames for 2 s (%s)"), *Error), Paced.ToBurstOptions(Burst, Error)
+		&& Burst.bFixedTimestep && !Burst.bRealtime && Burst.FixedFps == 60 && Burst.StopAfterFrames == 120 && !Burst.bDeprecatedTiming);
+	Paced.Timing = EPlayCheckCaptureTiming::Fixed;
+	TestTrue(TEXT("pacing=realtime fps=24 parses"), FPlayCheckConsoleCommands::ParseOptions({ TEXT("pacing=realtime"), TEXT("fps=24") }, 0, Paced)
+		&& Paced.Pacing == EPlayCheckCapturePacing::Realtime && Paced.Fps == 24);
+	TestTrue(FString::Printf(TEXT("Realtime at 24 is the realtime path at 24, with no frame target (%s)"), *Error), Paced.ToBurstOptions(Burst, Error)
+		&& Burst.bRealtime && !Burst.bFixedTimestep && Burst.RecordFps == 24 && Burst.StopAfterFrames == 0 && !Burst.bDeprecatedTiming);
+	Paced.Fps = 0;
+	TestTrue(FString::Printf(TEXT("an fps out of range is refused by name (%s)"), *Error), !Paced.ToBurstOptions(Burst, Error) && Error.Contains(TEXT("fps must be")));
+	TestTrue(TEXT("a capture that names neither a pacing nor a timing is not told to set one"), FPlayCheckCaptureOptions().ToBurstOptions(Burst, Error) && !Burst.bDeprecatedTiming);
+
+	struct FCase
+	{
+		const TCHAR* TimingMode;
+		const TCHAR* Pacing;
+		// What the run's one deprecation line says to set.
+		const TCHAR* Advice;
+	};
+	const FCase Cases[] =
+	{
+		{ TEXT("fixed"), TEXT("world_time"), TEXT("timing=fixed is deprecated -- set pacing=worldtime fps=25") },
+		{ TEXT("realtime"), TEXT("realtime"), TEXT("timing=realtime is deprecated -- set pacing=realtime fps=20") },
+		{ TEXT("dilation"), TEXT("realtime"), TEXT("timing=dilation is deprecated -- set pacing=realtime, and the game's own time dilation") },
+	};
+	const FString Tag = TEXT("playcheck_pacing_timing_maps");
+	ON_SCOPE_EXIT { DeleteRun(Tag); };
+	const FScopedTestGameWorld TestWorld;
+	constexpr int32 NumCases = static_cast<int32>(UE_ARRAY_COUNT(Cases));
+	AddExpectedMessagePlain(TEXT("which has no game viewport"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, NumCases);
+	AddExpectedMessagePlain(TEXT("stopping the in-flight run"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, NumCases);
+	AddExpectedMessagePlain(TEXT("reason=module_shutdown"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, NumCases);
+	// The Realtime run's recorder has no viewport to record.
+	AddExpectedMessagePlain(TEXT("realtime capture unavailable"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("failed to start"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("delivered no frames: its recorder could not start"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	for (const FCase& Case : Cases)
+	{
+		AddExpectedMessagePlain(Case.Advice, ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains, 1);
+		FPlayCheckCaptureOptions Options;
+		Options.FixedFps = 25;
+		Options.RecordFps = 20;
+		Options.bSettleLighting = false;
+		// Named as a caller names it: only a capture that names its timing is told what to set.
+		if (!TestTrue(FString::Printf(TEXT("%s: parses and converts (%s)"), Case.TimingMode, *Error),
+			FPlayCheckConsoleCommands::ParseOptions({ FString::Printf(TEXT("timing=%s"), Case.TimingMode) }, 0, Options) && Options.ToBurstOptions(Burst, Error)))
+		{
+			continue;
+		}
+
+		// Begun and aborted: the abort's manifest says how the run was paced.
+		FPlayCheckBurstManager Manager;
+		const uint64 Token = Manager.Begin(Tag, Burst, Error);
+		FPlayCheckBurstResult Result;
+		if (!TestNotEqual(FString::Printf(TEXT("%s: the run begins (%s)"), Case.TimingMode, *Error), Token, uint64(0)))
+		{
+			continue;
+		}
+		Manager.AbortForShutdown();
+		const TSharedPtr<FJsonObject> Manifest = Manager.TryConsumeResult(Token, Result) ? LoadJson(Result.ManifestPath) : nullptr;
+		if (TestTrue(FString::Printf(TEXT("%s: the aborted run's manifest reads back"), Case.TimingMode), Manifest.IsValid()))
+		{
+			TestEqual(FString::Printf(TEXT("%s: timing_mode"), Case.TimingMode), Manifest->GetStringField(TEXT("timing_mode")), FString(Case.TimingMode));
+			TestEqual(FString::Printf(TEXT("%s: pacing"), Case.TimingMode), Manifest->GetStringField(TEXT("pacing")), FString(Case.Pacing));
+		}
+	}
+	return true;
+}
+
+// A Realtime run's schedule gives every client that asks about an engine frame the same answer and the same time,
+// whenever the client starts asking.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckPacingRealtimeScheduleTest,
+	"PlayCheck.Pacing.RealtimeScheduleAnswersEveryClientAlike", PlayCheckGpuRecorderTest::Flags)
+
+bool FPlayCheckPacingRealtimeScheduleTest::RunTest(const FString& Parameters)
+{
+	// One second of engine frames at 120 a second, filmed at 30, so every fourth is due. The second client starts asking
+	// ten engine frames in.
+	constexpr int32 EngineFps = 120;
+	constexpr int32 RecordFps = 30;
+	constexpr int32 SecondClientFirstFrame = 10;
+	const FPlayCheckRealtimeFrameSchedule Schedule(RecordFps);
+	bool bDueBeforeAnyFrame = false;
+	TArray<double> FirstClientTimes;
+	TArray<double> SecondClientTimes;
+	TArray<double> ExpectedFirstClientTimes;
+	TArray<double> ExpectedSecondClientTimes;
+	ENQUEUE_RENDER_COMMAND(PlayCheckRealtimeScheduleTestBefore)(
+		[&](FRHICommandListImmediate& /*RHICmdList*/)
+		{
+			double Seconds = -1.0;
+			bDueBeforeAnyFrame = Schedule.IsFrameDue_RenderThread(Seconds);
+		});
+	for (int32 Frame = 0; Frame < EngineFps; ++Frame)
+	{
+		const double FrameSeconds = 1000.0 + static_cast<double>(Frame) / EngineFps;
+		if (Frame % (EngineFps / RecordFps) == 0)
+		{
+			ExpectedFirstClientTimes.Add(FrameSeconds);
+			if (Frame >= SecondClientFirstFrame)
+			{
+				ExpectedSecondClientTimes.Add(FrameSeconds);
+			}
+		}
+		Schedule.BeginFrame(FrameSeconds);
+		ENQUEUE_RENDER_COMMAND(PlayCheckRealtimeScheduleTestFrame)(
+			[&, Frame](FRHICommandListImmediate& /*RHICmdList*/)
+			{
+				double FirstSeconds = -1.0;
+				if (Schedule.IsFrameDue_RenderThread(FirstSeconds))
+				{
+					FirstClientTimes.Add(FirstSeconds);
+				}
+				double SecondSeconds = -1.0;
+				if (Frame >= SecondClientFirstFrame && Schedule.IsFrameDue_RenderThread(SecondSeconds))
+				{
+					SecondClientTimes.Add(SecondSeconds);
+				}
+			});
+	}
+	FlushRenderingCommands();
+
+	TestFalse(TEXT("no frame is due before an engine frame has begun"), bDueBeforeAnyFrame);
+	TestTrue(TEXT("every fourth engine frame is filmed, at the time it began"), FirstClientTimes == ExpectedFirstClientTimes);
+	TestTrue(TEXT("the client that starts later films the same frames from then on, at the same times"), SecondClientTimes == ExpectedSecondClientTimes);
 	return true;
 }
 

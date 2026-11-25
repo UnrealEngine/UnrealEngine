@@ -62,10 +62,12 @@
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
 #include "RHIGlobals.h"
+#include "RenderingThread.h"
 #include "Slate/SceneViewport.h"
 #include "Camera/CameraTypes.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
+#include "Engine/EngineCustomTimeStep.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "GameFramework/PlayerController.h"
@@ -1646,6 +1648,16 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 		UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager::Begin: tag=%ls refused -- %ls", *Tag, *OutError);
 		return 0;
 	}
+	// A custom time step paces the engine in place of the fixed time step a fixed-timestep run sets, so the run is refused
+	// rather than filmed at that step's timing.
+	if (const UEngineCustomTimeStep* const TimeStep = Options.bFixedTimestep ? GEngine->GetCustomTimeStep() : nullptr)
+	{
+		OutError = FString::Printf(
+			TEXT("WorldTime pacing (Fixed timing) sets the engine's fixed time step, and the custom time step %s paces the engine instead (a Movie Render Queue render, or the project's CustomTimeStepClassName) -- capture once it is gone, or use Realtime pacing"),
+			*TimeStep->GetClass()->GetName());
+		UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager::Begin: tag=%ls refused -- %ls", *Tag, *OutError);
+		return 0;
+	}
 
 	if (!PrepareForNewRun(OutError))
 	{
@@ -1947,6 +1959,14 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 		ActiveOptions.SheetGridCols, ActiveOptions.SheetGridRows,
 		ActiveOptions.TileWidth, ActiveOptions.TileHeight,
 		ActiveOptions.PlaybackFpsRequested, ActiveOptions.StopAfterFrames, ActiveOptions.WarmupFrames);
+	if (ActiveOptions.bDeprecatedTiming)
+	{
+		// Display: a warning would count against the run in its log_summary.
+		const FString Pacing = ActiveOptions.bFixedTimestep ? FString::Printf(TEXT("pacing=worldtime fps=%d"), ActiveOptions.FixedFps)
+			: ActiveOptions.bRealtime ? FString::Printf(TEXT("pacing=realtime fps=%d"), ActiveOptions.RecordFps)
+			: FString(TEXT("pacing=realtime, and the game's own time dilation in place of slomo"));
+		UE_LOGF(LogPlayCheck, Display, "FPlayCheckBurstManager: timing=%ls is deprecated -- set %ls", *ActiveTimingModeName, *Pacing);
+	}
 
 	// A viewport given Resolution films at it. One filmed at its own size films small when it is small -- an off-screen
 	// editor keeps its level viewport small -- and nothing else says so; the remedy depends on why it is filmed as it is.
@@ -2086,6 +2106,7 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 
 		FPlayCheckRealtimeRecordOptions RecorderOptions;
 		RecorderOptions.RecordFps = FMath::Max(1, ActiveOptions.RecordFps);
+		RecorderOptions.FrameSchedule = MakeShared<FPlayCheckRealtimeFrameSchedule>(RecorderOptions.RecordFps);
 		RecorderOptions.BitrateKbps = FMath::Max(1000, ActiveOptions.BitrateKbps);
 		RecorderOptions.SampleEveryEncodedFrames = FMath::Max(1, ActiveOptions.SampleEveryEncodedFrames);
 		RecorderOptions.WarmupFrames = FMath::Max(0, ActiveOptions.WarmupFrames);
@@ -2104,33 +2125,35 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 		}
 
 		// The live input display this run shows (forced on by input_burn_in, or for a drive that has only just started) is
-		// added now, before any recorder starts, and a display fading out is made opaque again. The recorder of each client
-		// whose Deck has not yet surely been presented opaque skips the presents before that, so the clip and its first
-		// still open on the Deck rather than gaining it a few frames in.
+		// added now, before any recorder starts, and a display fading out is made opaque again. Every recorder skips the
+		// presents before the last Deck not yet surely presented opaque is, so each clip and its first still open on the
+		// Deck rather than gaining it a few frames in, and every recorder leaves out the same engine frames for it.
 		FPlayCheckInputDisplay& InputDisplay = FPlayCheckModule::GetInputDisplay();
 		InputDisplay.Tick();
+		for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+		{
+			const TOptional<uint64> FirstFrameWithDeck = InputDisplay.FindFirstOpaqueFrame(FilmedClient.Player.Number);
+			if (FirstFrameWithDeck.IsSet() && FirstFrameWithDeck.GetValue() > GFrameCounter)
+			{
+				RecorderOptions.FirstFrameCounter = FMath::Max(RecorderOptions.FirstFrameCounter, FirstFrameWithDeck.GetValue());
+				UE_LOGF(LogPlayCheck, Log,
+					"FPlayCheckBurstManager: token=%llu player %d's input display was shown or made opaque just before it began -- the recordings start no earlier than engine frame %llu, the first drawn with it",
+					ActiveRunToken, FilmedClient.Player.Number, FirstFrameWithDeck.GetValue());
+			}
+		}
+		// A recorder cannot be held for the settle Begin requested, so it starts where that settle ends when every world
+		// renders each frame (the end is the frame after its last); a frame it saves under a longer one is flagged.
+		if (ActiveOptions.bSettleLighting && UE::PlayCheck::LightingSettle::IsActive())
+		{
+			RecorderOptions.FirstFrameCounter = FMath::Max(RecorderOptions.FirstFrameCounter,
+				GFrameCounter + UE::PlayCheck::LightingSettle::SettleFrames + UE::PlayCheck::LightingSettle::HistoryFrames + 1);
+		}
 
 		bool bAnyRenderTargetRecorder = false;
 		for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
 		{
-			FPlayCheckRealtimeRecordOptions ClientRecorderOptions = RecorderOptions;
-			const TOptional<uint64> FirstFrameWithDeck = InputDisplay.FindFirstOpaqueFrame(FilmedClient.Player.Number);
-			if (FirstFrameWithDeck.IsSet() && FirstFrameWithDeck.GetValue() > GFrameCounter)
-			{
-				ClientRecorderOptions.FirstFrameCounter = FirstFrameWithDeck.GetValue();
-				UE_LOGF(LogPlayCheck, Log,
-					"FPlayCheckBurstManager: token=%llu player %d's input display was shown or made opaque just before it began -- its recording starts at engine frame %llu, the first drawn with it",
-					ActiveRunToken, FilmedClient.Player.Number, FirstFrameWithDeck.GetValue());
-			}
-			// A recorder cannot be held for the settle Begin requested, so it starts where that settle ends when every world
-			// renders each frame (the end is the frame after its last); a frame it saves under a longer one is flagged.
-			if (ActiveOptions.bSettleLighting && UE::PlayCheck::LightingSettle::IsActive())
-			{
-				ClientRecorderOptions.FirstFrameCounter = FMath::Max(ClientRecorderOptions.FirstFrameCounter,
-					GFrameCounter + UE::PlayCheck::LightingSettle::SettleFrames + UE::PlayCheck::LightingSettle::HistoryFrames + 1);
-			}
 			const bool bStarted = FilmedClient.Recorder->Start(FilmedClient.Player.ViewportClient.Get(), FilmedClient.OutputDirectory,
-				ActiveTag, ActiveRunTimestamp, ClientRecorderOptions);
+				ActiveTag, ActiveRunTimestamp, RecorderOptions);
 			if (!bStarted)
 			{
 				UE_LOGF(LogPlayCheck, Warning,
@@ -3448,6 +3471,17 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 		}
 	}
 
+	// A custom time step installed under a fixed-timestep run paces the engine from here on, so the run fails naming it.
+	// The run's last frame is drawn after it stops asking for frames.
+	if (const UEngineCustomTimeStep* const TimeStep = (IsCapturing() && bFixedTimestepEngaged) ? GEngine->GetCustomTimeStep() : nullptr)
+	{
+		const FString Detail = FString::Printf(TEXT("the custom time step %s was installed while the capture set the engine's fixed time step"),
+			*TimeStep->GetClass()->GetName());
+		UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager: token=%llu -- %ls, so the run fails", ActiveRunToken, *Detail);
+		AbortActiveRun(TEXT("custom_time_step_during_capture"), Detail);
+		return;
+	}
+
 	if (State == EPlayCheckBurstState::Capturing)
 	{
 		// The window has painted the show-UI frames due on the last tick, so PlayCheck's overlays come back; one due on this
@@ -3686,7 +3720,9 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 		{
 			// Stop detaches each present hook, flushes rendering, drains the tail to disk/mp4, and
 			// finalizes the container -- all synchronously within this tick. Each client's mp4 outcome is
-			// taken up as its own pipeline pass begins.
+			// taken up as its own pipeline pass begins. Every draw already queued is filmed before the first recorder stops,
+			// so every client's clip ends on the same engine frame.
+			FlushRenderingCommands();
 			int32 MostDelivered = 0;
 			for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
 			{
@@ -7237,6 +7273,8 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 	// silent re-derivation is exactly the bug this field's three values exist to remove.
 	check(!ActiveTimingModeName.IsEmpty());
 	JsonObj->SetStringField(TEXT("timing_mode"), ActiveTimingModeName);
+	// How time advanced, in the two pacings a caller chooses between: fixed is world time at fixed_fps.
+	JsonObj->SetStringField(TEXT("pacing"), ActiveTimingModeName == TEXT("fixed") ? TEXT("world_time") : TEXT("realtime"));
 	JsonObj->SetNumberField(TEXT("fixed_fps"), FMath::Max(1, ActiveOptions.FixedFps));
 	JsonObj->SetNumberField(TEXT("interval_render_frames"), ActiveOptions.IntervalRenderFrames);
 	JsonObj->SetNumberField(TEXT("warmup_frames"), FMath::Max(0, ActiveOptions.WarmupFrames));
@@ -8214,6 +8252,7 @@ bool FPlayCheckBurstManager::WriteMultiClientManifest(const FString& FailureReas
 	JsonObj->SetStringField(TEXT("run_timestamp"), ActiveRunTimestamp);
 	JsonObj->SetStringField(TEXT("label"), ActiveOptions.Label);
 	JsonObj->SetStringField(TEXT("timing_mode"), ActiveTimingModeName);
+	JsonObj->SetStringField(TEXT("pacing"), ActiveTimingModeName == TEXT("fixed") ? TEXT("world_time") : TEXT("realtime"));
 	JsonObj->SetNumberField(TEXT("fixed_fps"), FMath::Max(1, ActiveOptions.FixedFps));
 	JsonObj->SetNumberField(TEXT("slomo_factor"), ActiveOptions.SlomoFactor);
 	// The run's slowed world and the range over every filmed world; each client's own record is in its
@@ -9673,9 +9712,9 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 	Recorder.Stop();
 	FilmedClient.CapturedFrameFilenames = Recorder.GetDeliveredFrameFilenames();
 	FilmedClient.DeliveredFrameCount = FilmedClient.CapturedFrameFilenames.Num();
-	// Each still's wall clock is the moment its backbuffer was presented, read in the present hook, so it is the
-	// still's own. Its other readings are the ones taken on the game thread for the engine frame that present
-	// showed: never readings taken when the name was minted, which is an unbounded number of frames later. Its engine
+	// Each still's wall clock is its engine frame's on the run's schedule, so it is the still's own. Its other readings
+	// are the ones taken on the game thread for the engine frame it shows: never readings taken when the name was
+	// minted, which is an unbounded number of frames later. Its engine
 	// frame is also kept on its own, whether or not readings were taken for it, to place shot ends.
 	FilmedClient.CapturedFrameWallClockByFilename.Reset();
 	FilmedClient.CapturedFrameTimingsByFilename.Reset();
@@ -9991,7 +10030,7 @@ TSharedRef<FJsonObject> FPlayCheckBurstManager::MakeCrossClientGridJson() const
 	GridObj->SetArrayField(TEXT("players"), PlayersArray);
 	GridObj->SetStringField(TEXT("alignment"), CrossClientGridAlignment.IsEmpty() ? FString(TEXT("engine_frame")) : CrossClientGridAlignment);
 	// The rows' moments in the alignment's own clock: engine_frame values, or wall-clock seconds for Realtime, whose
-	// clients sample their stills on their own present cadences, so their stills seldom share an engine_frame.
+	// clients each sample their stills by their own count of frames, so their stills need not share an engine_frame.
 	if (CrossClientGridAlignment == TEXT("wall_clock"))
 	{
 		TArray<TSharedPtr<FJsonValue>> MomentsArray;

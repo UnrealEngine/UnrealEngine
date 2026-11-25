@@ -266,7 +266,7 @@ FPlayCheckConsoleCommands::FPlayCheckConsoleCommands()
 {
 	StartCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("capture.start"),
-		TEXT("capture.start <tag> [seconds=N] [timing=dilation|fixed|realtime] [fixed_fps=N] [slomo=F] "
+		TEXT("capture.start <tag> [seconds=N] [pacing=realtime|worldtime] [fps=N] [timing=dilation|fixed|realtime] [fixed_fps=N] [slomo=F] "
 		     "[realtime=1] [record_fps=N] [bitrate_kbps=N] [sample_every=N] [stills=auto|sheets|none] [every=N] "
 		     "[sheet_cols=N] [sheet_rows=N] [tile_width=N] [tile_height=N] [playback_fps=N] "
 		     "[overview_tiles=N] [overview_tile_height=N] [overview_cols=N] "
@@ -279,6 +279,8 @@ FPlayCheckConsoleCommands::FPlayCheckConsoleCommands()
 		     "Begin a capture. With seconds=N it stops itself after N seconds -- of wall clock, or under "
 		     "timing=fixed of world time, round(N * fixed_fps) ticks, which can take far longer to film; "
 		     "without, end it with capture.stop. Artifacts land under <Project>/Saved/Capture/<tag>/<timestamp>/.\n"
+		     "pacing= replaces timing= (deprecated, read only without it): worldtime advances every world exactly 1/fps "
+		     "times its time dilation per engine frame (timing=fixed at fixed_fps=fps), realtime records at wall-clock speed at fps; fps defaults to 30.\n"
 		     "Every key is a property of FPlayCheckCaptureOptions (Python: unreal.PlayCheckCaptureOptions, "
 		     "same names) and is validated by the same rules as StartCapture.\n"
 		     "overview_tiles (default 12) writes ONE extra strided sheet spanning the whole run "
@@ -1346,6 +1348,7 @@ bool FPlayCheckConsoleCommands::ParseOptions(const TArray<FString>& Args, const 
 		if (Key == TEXT("seconds"))                   { NumberTarget = &Options.Seconds; }
 		else if (Key == TEXT("slomo"))                { NumberTarget = &Options.Slomo; }
 		else if (Key == TEXT("every"))                { WholeNumberTarget = &Options.Every; }
+		else if (Key == TEXT("fps"))                  { WholeNumberTarget = &Options.Fps; }
 		else if (Key == TEXT("fixed_fps"))            { WholeNumberTarget = &Options.FixedFps; }
 		else if (Key == TEXT("record_fps"))           { WholeNumberTarget = &Options.RecordFps; }
 		else if (Key == TEXT("bitrate_kbps"))         { WholeNumberTarget = &Options.BitrateKbps; }
@@ -1420,6 +1423,18 @@ bool FPlayCheckConsoleCommands::ParseOptions(const TArray<FString>& Args, const 
 				return false;
 			}
 		}
+		else if (Key == TEXT("pacing"))
+		{
+			const FString PacingName = Value.ToLower();
+			if (PacingName == TEXT("realtime"))       { Options.Pacing = EPlayCheckCapturePacing::Realtime; }
+			else if (PacingName == TEXT("worldtime")) { Options.Pacing = EPlayCheckCapturePacing::WorldTime; }
+			else
+			{
+				UE_LOGF(LogPlayCheck, Error,
+					"capture.start: pacing must be 'realtime' or 'worldtime', got '%ls'", *Value);
+				return false;
+			}
+		}
 		else if (Key == TEXT("timing"))
 		{
 			const FString TimingMode = Value.ToLower();
@@ -1474,6 +1489,12 @@ bool FPlayCheckConsoleCommands::ParseOptions(const TArray<FString>& Args, const 
 		}
 	}
 
+	Options.bDeprecatedTiming |= bTimingNamed || bRealtimeNamed;
+	// The keys pacing replaces are not read, so neither is a conflict between them.
+	if (Options.Pacing.IsSet())
+	{
+		return true;
+	}
 	// `realtime=1` predates timing=realtime and is kept. The options struct cannot express two
 	// timings at once, so the conflict has to be refused here, where both keys are still visible.
 	if (bRealtimeFlag)

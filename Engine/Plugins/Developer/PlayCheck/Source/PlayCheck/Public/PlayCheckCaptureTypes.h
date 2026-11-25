@@ -29,6 +29,18 @@ enum class EPlayCheckCaptureTiming : uint8
 	Realtime
 };
 
+// How a capture's time advances. Replaces EPlayCheckCaptureTiming, which is read only while no pacing is set.
+UENUM(BlueprintType)
+enum class EPlayCheckCapturePacing : uint8
+{
+	// What happens is recorded at wall-clock speed, as Timing Realtime films it, at Fps frames a second.
+	Realtime,
+
+	// Every engine frame advances every world of the session by exactly 1/Fps times its time dilation, however long it
+	// takes to render, so the video shows each world at the speed it runs at; filmed as Timing Fixed films.
+	WorldTime
+};
+
 // Which stills a capture writes beside its mp4 and manifest.json before it completes. Whatever it writes, ExtractStills
 // and MakeContactSheet (PlayCheckCaptureToolset) decode any frame of the finished mp4 afterwards; those pixels are H.264
 // 4:2:0, close to the frames filmed and not equal to them.
@@ -114,10 +126,24 @@ struct FPlayCheckCaptureOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	float Seconds = 0.0f;
 
-	// How time advances while frames are collected. Default Dilation. Console: `timing=dilation|
-	// fixed|realtime`, or the older `realtime=1`.
+	// How time advances while frames are collected, in place of Timing: once set it is the whole choice, and Timing,
+	// FixedFps and RecordFps are not used. Default unset. Console: `pacing=realtime|worldtime`.
+	UPROPERTY(EditAnywhere, Category = "PlayCheck")
+	TOptional<EPlayCheckCapturePacing> Pacing;
+
+	// Read only with Pacing set: frames a second. Default 30, 1..240. Console: `fps=N`.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 Fps = 30;
+
+	// Deprecated, read only while Pacing is unset. Fixed is WorldTime at FixedFps, Realtime is Realtime at RecordFps, and
+	// Dilation is Realtime with the game's own time dilation in place of Slomo.
+	// Default Dilation. Console: `timing=dilation|fixed|realtime`, or the older `realtime=1`.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	EPlayCheckCaptureTiming Timing;
+
+	// Set where a caller's own timing is applied (the console's keys, the toolset's settings): with Pacing unset, the
+	// capture logs the pacing to set.
+	bool bDeprecatedTiming = false;
 
 	// Fixed timing only: the sim advances exactly 1/FixedFps per tick, so Every/FixedFps between
 	// captured frames, and FixedFps/Every, rounded to a whole rate of at least 1, is the default playback

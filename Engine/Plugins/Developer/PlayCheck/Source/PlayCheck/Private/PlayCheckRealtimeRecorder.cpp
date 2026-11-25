@@ -42,6 +42,7 @@
 #include "Modules/ModuleManager.h"
 #include "IImageWrapperModule.h"
 #include "IImageWrapper.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformTime.h"
@@ -54,6 +55,53 @@ static TAutoConsoleVariable<int32> CVarPlayCheckRealtimeForceSoftwareEncode(
 	TEXT("Debug: 1 makes Realtime recordings skip the hardware encoder and encode in software, as on a machine without one.\n")
 	TEXT("Read as each recording's encoder opens."),
 	ECVF_Cheat);
+
+FPlayCheckRealtimeFrameSchedule::FPlayCheckRealtimeFrameSchedule(const int32 RecordFps)
+	: FrameInterval(1.0 / FMath::Max(1, RecordFps))
+	, Frame(MakeShared<FFrame, ESPMode::ThreadSafe>())
+{
+	check(IsInGameThread());
+	// Broadcast once an engine frame's time is set and before it ticks or draws.
+	FrameBeganHandle = FCoreDelegates::OnSamplingInput.AddLambda([this]() { BeginFrame(FPlatformTime::Seconds()); });
+}
+
+FPlayCheckRealtimeFrameSchedule::~FPlayCheckRealtimeFrameSchedule()
+{
+	check(IsInGameThread());
+	FCoreDelegates::OnSamplingInput.Remove(FrameBeganHandle);
+}
+
+void FPlayCheckRealtimeFrameSchedule::BeginFrame(const double FrameSeconds) const
+{
+	check(IsInGameThread());
+	// Ahead of every draw of the frame.
+	ENQUEUE_RENDER_COMMAND(PlayCheckRealtimeFrameBegan)(
+		[Began = Frame, FrameSeconds](FRHICommandListImmediate& /*RHICmdList*/)
+		{
+			Began->Seconds = FrameSeconds;
+		});
+}
+
+bool FPlayCheckRealtimeFrameSchedule::IsFrameDue_RenderThread(double& OutFrameSeconds) const
+{
+	check(IsInRenderingThread());
+	FFrame& Asked = *Frame;
+	if (Asked.Seconds < 0.0)
+	{
+		return false;
+	}
+	if (Asked.LastDueSeconds < 0.0 || Asked.Seconds - Asked.LastDueSeconds >= FrameInterval * 0.98)
+	{
+		Asked.LastDueSeconds = Asked.Seconds;
+	}
+	// A filmed frame keeps its answer however often it is asked about.
+	if (Asked.Seconds != Asked.LastDueSeconds)
+	{
+		return false;
+	}
+	OutFrameSeconds = Asked.Seconds;
+	return true;
+}
 
 FPlayCheckRealtimeRecorder::FPlayCheckRealtimeRecorder() = default;
 
@@ -78,6 +126,7 @@ bool FPlayCheckRealtimeRecorder::Start(const UGameViewportClient* const GameView
 	Options = InOptions;
 	// A paced frame is filmed or listed lost, never discarded as too early.
 	check(!Options.bPaced || (Options.WarmupFrames == 0 && Options.FirstFrameCounter == 0));
+	check(Options.bPaced || Options.FrameSchedule.IsValid());
 	WarmupRemaining = FMath::Max(0, Options.WarmupFrames);
 	Mp4AbsolutePath = FPaths::ConvertRelativePathToFull(OutputDir / FString::Printf(TEXT("%s.mp4"), *Tag));
 	FPlayCheckReadbackRingConfig RingConfig;
@@ -291,12 +340,7 @@ bool FPlayCheckRealtimeRecorder::IsKeyframeDue(const int32 FramesEncodedBefore, 
 
 void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBuffer, double NowSeconds)
 {
-	// Wall-clock throttle so we feed the encoder at ~RecordFps regardless of the present rate.
 	const double FrameInterval = 1.0 / FMath::Max(1, Options.RecordFps);
-	if (!Options.bPaced && bStartSecondsSet && (NowSeconds - LastEncodeSeconds) < FrameInterval * 0.98)
-	{
-		return;
-	}
 
 	// Paced: this present is a frame only when it shows the engine frame the oldest request asked for. A request for an
 	// earlier engine frame was never presented: Slate skipped that frame's present.
@@ -387,7 +431,12 @@ void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBu
 	{
 		--WarmupRemaining;
 		++WarmupSkipCount;
-		LastEncodeSeconds = NowSeconds;
+		return;
+	}
+	// Realtime: the run's schedule chooses and times the frames, the same for every client. A second draw of an engine
+	// frame would repeat its time in the mp4.
+	if (!Options.bPaced && !(Options.FrameSchedule->IsFrameDue_RenderThread(NowSeconds) && NowSeconds > LastEncodeSeconds))
+	{
 		return;
 	}
 
@@ -398,7 +447,6 @@ void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBu
 	if (!bStartSecondsSet)
 	{
 		StartSeconds = NowSeconds;
-		LastEncodeSeconds = NowSeconds;
 		bStartSecondsSet = true;
 	}
 
@@ -851,16 +899,12 @@ void FPlayCheckRealtimeRecorder::CaptureViewport_RenderThread(FViewport& Viewpor
 	EncodeRenderTarget_RenderThread(Source.GetReference(), RegionSize, Now, Request);
 }
 
-void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* const Source, const FIntPoint& RegionSize, const double NowSeconds,
+void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* const Source, const FIntPoint& RegionSize, double NowSeconds,
 	const FPacedRequest* const Request)
 {
 	check(IsInRenderingThread());
 	check(Options.bPaced || Request == nullptr);
 	const double FrameInterval = 1.0 / FMath::Max(1, Options.RecordFps);
-	if (!Options.bPaced && bStartSecondsSet && (NowSeconds - LastEncodeSeconds) < FrameInterval * 0.98)
-	{
-		return;
-	}
 
 	const FIntPoint Extent = Source->GetDesc().Extent;
 	const FIntPoint Region(FMath::Min(RegionSize.X, Extent.X) & ~1, FMath::Min(RegionSize.Y, Extent.Y) & ~1);
@@ -905,7 +949,12 @@ void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* co
 	{
 		--WarmupRemaining;
 		++WarmupSkipCount;
-		LastEncodeSeconds = NowSeconds;
+		return;
+	}
+	// Realtime: the run's schedule chooses and times the frames, the same for every client. A second draw of an engine
+	// frame would repeat its time in the mp4.
+	if (!Options.bPaced && !(Options.FrameSchedule->IsFrameDue_RenderThread(NowSeconds) && NowSeconds > LastEncodeSeconds))
+	{
 		return;
 	}
 
@@ -973,7 +1022,6 @@ void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* co
 	if (!bStartSecondsSet)
 	{
 		StartSeconds = NowSeconds;
-		LastEncodeSeconds = NowSeconds;
 		bStartSecondsSet = true;
 	}
 

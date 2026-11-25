@@ -9,6 +9,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "ImageCore.h"
@@ -24,7 +25,13 @@
 void FPlayCheckCaptureSettings::ApplyTo(FPlayCheckCaptureOptions& Options) const
 {
 	Options.Label = Label.Get(Options.Label);
+	if (Pacing.IsSet())
+	{
+		Options.Pacing = Pacing;
+	}
+	Options.Fps = Fps.Get(Options.Fps);
 	Options.Timing = Timing.Get(Options.Timing);
+	Options.bDeprecatedTiming |= Timing.IsSet();
 	Options.FixedFps = FixedFps.Get(Options.FixedFps);
 	Options.Slomo = Slomo.Get(Options.Slomo);
 	Options.Every = Every.Get(Options.Every);
@@ -143,12 +150,15 @@ namespace
 		return FString();
 	}
 
-	// <capture root>/_screenshots/<Tag>_<time>_<n>_<Subject>.png; n keeps two calls in one second apart.
+	// <capture root>/_screenshots/<Tag>_<Subject>_<pid>_<time>_<n>.png. <time> is this process's first screenshot and n
+	// counts a tag's screenshots of one subject from 001, so they share a stem and read as consecutive frames. The process
+	// id keeps two editors on one project apart.
 	FString MakeScreenshotPath(const FString& Tag, const FString& Subject)
 	{
-		static int32 NextScreenshotNumber = 1;
-		return GetCaptureRoot() / TEXT("_screenshots") / FString::Printf(TEXT("%s_%s_%03d_%s.png"), *FPaths::MakeValidFileName(Tag, TEXT('_')),
-			*FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")), NextScreenshotNumber++, *FPaths::MakeValidFileName(Subject, TEXT('_')));
+		static const FString Process = FString::Printf(TEXT("%u_%s"), FPlatformProcess::GetCurrentProcessId(), *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")));
+		static TMap<FString, int32> Numbers;
+		const FString Name = FPaths::MakeValidFileName(Tag, TEXT('_')) + TEXT("_") + FPaths::MakeValidFileName(Subject, TEXT('_'));
+		return GetCaptureRoot() / TEXT("_screenshots") / FString::Printf(TEXT("%s_%s_%03d.png"), *Name, *Process, ++Numbers.FindOrAdd(Name));
 	}
 
 	// One call's screenshots: the awaitable completes once the last of them has.
@@ -386,8 +396,7 @@ UPlayCheckScreenshotAsyncResult* UPlayCheckCaptureToolset::Screenshot(const FStr
 		return Result;
 	}
 	const EPlayCheckScreenshotSource Source = bShowUI ? EPlayCheckScreenshotSource::Window : EPlayCheckScreenshotSource::Viewport;
-	TArray<FPlayCheckScreenshotRequest> Requests;
-	TArray<FPlayCheckScreenshotInfo> Infos;
+	// Before any file is named: a refused call uses up no number.
 	for (const FPlayCheckPlayer& Player : Resolved)
 	{
 		if (!Player.HasViewport())
@@ -397,6 +406,11 @@ UPlayCheckScreenshotAsyncResult* UPlayCheckCaptureToolset::Screenshot(const FStr
 				: FString::Printf(TEXT("Screenshot: player %d has no viewport (%s). No screenshot was taken."), Player.Number, *UE::PlayCheck::DescribePlayer(Player)));
 			return Result;
 		}
+	}
+	TArray<FPlayCheckScreenshotRequest> Requests;
+	TArray<FPlayCheckScreenshotInfo> Infos;
+	for (const FPlayCheckPlayer& Player : Resolved)
+	{
 		FPlayCheckScreenshotRequest& Request = Requests.AddDefaulted_GetRef();
 		Request.Source = Source;
 		Request.ViewportClient = Player.ViewportClient;

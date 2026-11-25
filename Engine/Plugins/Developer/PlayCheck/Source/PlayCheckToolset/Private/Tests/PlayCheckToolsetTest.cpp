@@ -493,8 +493,12 @@ void FPlayCheckToolsetSpec::Define()
 					const FString Leaf = FPaths::GetCleanFilename(Info.PngPath);
 					TestTrue(FString::Printf(TEXT("the PNG is in the capture directory's _screenshots (%s)"), *Info.PngPath),
 						FPaths::IsSamePath(FPaths::GetPath(Info.PngPath), ScreenshotDir));
-					TestTrue(FString::Printf(TEXT("the PNG is named for the tag and the target (%s)"), *Leaf),
-						Leaf.StartsWith(TEXT("toolset_spec_")) && Leaf.EndsWith(FString::Printf(TEXT("_%s.png"), *Target->GetName())));
+					FString Stem;
+					FString Number;
+					FPaths::GetBaseFilename(Leaf).Split(TEXT("_"), &Stem, &Number, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+					TestTrue(FString::Printf(TEXT("the PNG is named for the tag, the target and this process, its number last (%s)"), *Leaf),
+						Stem.StartsWith(FString::Printf(TEXT("toolset_spec_%s_%u_"), *Target->GetName(), FPlatformProcess::GetCurrentProcessId()))
+						&& Number.IsNumeric() && Leaf.EndsWith(TEXT(".png")));
 					TestTrue(TEXT("the PNG exists"), IFileManager::Get().FileExists(*Info.PngPath));
 					IFileManager::Get().Delete(*Info.PngPath);
 				}

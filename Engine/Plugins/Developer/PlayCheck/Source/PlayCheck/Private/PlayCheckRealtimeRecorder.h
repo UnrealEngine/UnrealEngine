@@ -28,11 +28,42 @@ struct FPlayCheckShownDeck;
 class FSlateRect;
 struct FDisplayMetrics;
 
+// Which engine frames a Realtime run films and the time each is stamped with. The run's recorders share one, so every
+// client is given the same engine frames to film, at the same times. A frame's time is the wall clock read on the game thread as the
+// frame began, before its tick: the same whenever each client's viewport rendered, and not scaled by a time dilation.
+class FPlayCheckRealtimeFrameSchedule
+{
+public:
+	// Game thread, as is the destructor.
+	explicit FPlayCheckRealtimeFrameSchedule(int32 RecordFps);
+	~FPlayCheckRealtimeFrameSchedule();
+
+	// Game thread: the engine frame drawn from here on began at FrameSeconds.
+	void BeginFrame(double FrameSeconds) const;
+	// Render thread: whether the engine frame now rendering is filmed, with its time when it is. One answer per engine
+	// frame, whoever asks: the first frame asked about is filmed, then each that began at least 0.98 of a frame interval
+	// after the last.
+	bool IsFrameDue_RenderThread(double& OutFrameSeconds) const;
+
+private:
+	// Render thread only; shared with the render commands that bring each frame's time over.
+	struct FFrame
+	{
+		// When the engine frame now rendering began, and when the last one filmed did; -1 before the first.
+		double Seconds = -1.0;
+		double LastDueSeconds = -1.0;
+	};
+
+	const double FrameInterval;
+	const TSharedRef<FFrame, ESPMode::ThreadSafe> Frame;
+	FDelegateHandle FrameBeganHandle;
+};
+
 // Tunables for a realtime capture recording. Defaults give a ~30fps mp4 plus a sparser PNG
 // sample stream (every 6th frame fed to the encoder) feeding the existing contact-sheet composer.
 struct FPlayCheckRealtimeRecordOptions
 {
-	int32 RecordFps = 30;               // mp4 cadence; encoder feed is wall-clock throttled to this
+	int32 RecordFps = 30;               // mp4 cadence; FrameSchedule films about this many engine frames a second
 	int32 BitrateKbps = 12000;          // NVENC target bitrate
 	int32 SampleEveryEncodedFrames = 6; // 1 PNG sampled per N frames fed (passed the throttle), encoded or not
 	bool bSampleStills = true;          // false samples no PNG: the caller cuts its stills from the mp4, or wants none
@@ -47,6 +78,8 @@ struct FPlayCheckRealtimeRecordOptions
 	// only the mp4's clock, and the throttle, warm-up, first-frame skip and still cadence above do not apply. No frame is
 	// dropped for a busy encoder or ring before a bounded wait has run out.
 	bool bPaced = false;
+	// Not paced: chooses and times the frames filmed after the first-frame skip and warm-up. Required, one for the run.
+	TSharedPtr<FPlayCheckRealtimeFrameSchedule> FrameSchedule;
 };
 
 // One frame a paced recording films.
@@ -94,8 +127,8 @@ struct FPlayCheckPacedStats
 };
 
 // One frame written into the mp4, in mp4 order, so its index is its sample's index: the sample's time (from 0) and duration as
-// muxed (100 ns units), whether it is a keyframe, and the engine frame and present wall clock of the frame it shows (-1
-// when not known).
+// muxed (100 ns units), whether it is a keyframe, and the engine frame and wall clock of the frame it shows (-1 when not
+// known): when it was presented, or for an unpaced recording the time its schedule gave the engine frame.
 struct FPlayCheckMuxedFrame
 {
 	int64 TimeHns = 0;
@@ -195,8 +228,8 @@ public:
 	const FString& GetMp4Note() const { return Mp4Note; }
 	FString GetMp4Path() const;
 
-	// FPlatformTime::Seconds() when the backbuffer each delivered still was grabbed from was presented, by filename:
-	// the moment its pixels were on screen, unlike its name, which is minted later on the game thread.
+	// The wall clock of the frame each delivered still shows (see FPlayCheckMuxedFrame), by filename; its name is minted
+	// later on the game thread.
 	const TMap<FString, double>& GetFrameWallClocks() const { return FrameWallClockByFilename; }
 	// The engine frame each delivered still's pixels show, by filename: GFrameCounterRenderThread on the present that
 	// was grabbed, which is the GFrameCounter of the game frame whose world state that present drew. It is what lets
@@ -391,8 +424,8 @@ private:
 		int64 TimestampHns = 0;
 		// The engine frame its frame was rendered from, -1 when it is not known.
 		int64 EngineFrame = -1;
-		// FPlatformTime::Seconds() in the present hook that grabbed its frame, -1 when it is not known; a still grabbed
-		// from the same present records the same value.
+		// Its frame's wall clock (see FPlayCheckMuxedFrame), -1 when it is not known; a still of the same frame records
+		// the same value.
 		double PresentWallClockSeconds = -1.0;
 		int32 Width = 0;
 		int32 Height = 0;
@@ -415,7 +448,7 @@ private:
 		// camera is READ at minting, and the key the burst manager joins this still to the readings
 		// it took on the game thread for that engine frame.
 		uint64 GrabFrameCounterRenderThread = 0;
-		// FPlatformTime::Seconds() in the present hook that grabbed the pixels.
+		// The wall clock of the frame the pixels show (see FPlayCheckMuxedFrame).
 		double GrabWallClockSeconds = -1.0;
 		// Every alpha is written 255 before the PNG is made: a render target's alpha is not opacity.
 		bool bOpaque = false;
