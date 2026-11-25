@@ -529,6 +529,7 @@ void UOptimusDeformerInstance::AllocateResources()
 	}
 
 	BufferPool = MakeShared<FOptimusPersistentBufferPool>();
+	++RenderStateRevision;
 	for (FOptimusDeformerInstanceExecInfo& Info : ComputeGraphExecInfos)
 	{
 		for (TObjectPtr<UComputeDataProvider> DataProvider : Info.ComputeGraphInstance.GetDataProviders())

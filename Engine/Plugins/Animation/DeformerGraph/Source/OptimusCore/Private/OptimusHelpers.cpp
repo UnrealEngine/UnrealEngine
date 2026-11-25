@@ -568,16 +568,15 @@ FString Optimus::ExtractSourceValueName(const FString& InUniqueValueName)
 	return InUniqueValueName;
 }
 
-bool Optimus::IsSkinWeightProfileAvailable(const FSkeletalMeshLODRenderData& InLodRenderData, FName InSkinWeightProfile)
+bool Optimus::IsSkinWeightProfileLoading(const FSkeletalMeshLODRenderData& InLodRenderData, FName InSkinWeightProfile)
 {
-	if (InSkinWeightProfile.IsNone())
+	if (!InLodRenderData.SkinWeightProfilesData.ContainsProfile(InSkinWeightProfile))
 	{
-		return true;
+		return false;
 	}
 
 	const FSkinWeightProfileStack ProfileStack{InSkinWeightProfile};
-	FSkinWeightVertexBuffer* Buffer = InLodRenderData.SkinWeightProfilesData.GetOverrideBuffer(ProfileStack);
-	return Buffer != nullptr;
+	return InLodRenderData.SkinWeightProfilesData.GetOverrideBuffer(ProfileStack) == nullptr;
 }
 
 static FSkinWeightVertexBufferInfo MakeSkinWeightBufferInfo(const FSkinWeightVertexBuffer* InWeightBuffer)
@@ -635,12 +634,6 @@ void Optimus::RequestSkinWeightProfileForDeformer(USkeletalMeshComponent* InSkel
 			continue;
 		}
 
-		FSkeletalMeshLODRenderData const& LodRenderData = SkeletalMeshRenderData.LODRenderData[LODIndex];
-		if (!LodRenderData.SkinWeightProfilesData.ContainsProfile(InSkinWeightProfile))
-		{
-			continue;
-		}
-		
 		bool bShouldRequest = false;
 		if (InLOD)
 		{
@@ -658,17 +651,20 @@ void Optimus::RequestSkinWeightProfileForDeformer(USkeletalMeshComponent* InSkel
 		{
 			continue;
 		}
-		
-		if (!IsSkinWeightProfileAvailable(LodRenderData, InSkinWeightProfile))
+
+		FSkeletalMeshLODRenderData const& LodRenderData = SkeletalMeshRenderData.LODRenderData[LODIndex];
+		if (!IsSkinWeightProfileLoading(LodRenderData, InSkinWeightProfile))
 		{
-			const FSkinWeightProfileStack ProfileStack{InSkinWeightProfile};
-			// Put in a skin weight profile request
-			if (FSkinWeightProfileManager* Manager = FSkinWeightProfileManager::Get(InSkeletalMeshComponent->GetWorld()))
-			{
-				FRequestFinished DummyCallback = [](TWeakObjectPtr<USkeletalMesh> WeakMesh, FSkinWeightProfileStack ProfileStack){};
-				Manager->RequestSkinWeightProfileStack(ProfileStack, InSkeletalMeshComponent->GetSkinnedAsset(), InSkeletalMeshComponent, DummyCallback, LODIndex);
-			}
-		}	
+			continue;
+		}
+		
+		const FSkinWeightProfileStack ProfileStack{InSkinWeightProfile};
+		// Put in a skin weight profile request
+		if (FSkinWeightProfileManager* Manager = FSkinWeightProfileManager::Get(InSkeletalMeshComponent->GetWorld()))
+		{
+			FRequestFinished DummyCallback = [](TWeakObjectPtr<USkeletalMesh> WeakMesh, FSkinWeightProfileStack ProfileStack){};
+			Manager->RequestSkinWeightProfileStack(ProfileStack, InSkeletalMeshComponent->GetSkinnedAsset(), InSkeletalMeshComponent, DummyCallback, LODIndex);
+		}
 	}
 }
 

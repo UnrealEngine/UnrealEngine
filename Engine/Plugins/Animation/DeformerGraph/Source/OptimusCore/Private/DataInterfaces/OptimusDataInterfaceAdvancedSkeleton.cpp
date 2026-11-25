@@ -605,8 +605,14 @@ bool UOptimusAdvancedSkeletonDataProvider::ComputeBoneTransformsForLayeredSkinni
 	TArray<FTransform>& OutBoneTransforms,
 	int32 InLodIndex,
 	FSkeletalMeshLODRenderData const& InLodRenderData, 
+	const FSkinWeightVertexBuffer& InComponentSkinWeights,
 	const FReferenceSkeleton& InRefSkeleton)
 {
+	// The deformer's render state revision only follows its own mesh component's weights, so another bound component's weights are read on every use.
+	const UOptimusDeformerInstance* DeformerInstance = WeakDeformerInstance.Get();
+	const bool bRevisionTracksWeights = DeformerInstance && DeformerInstance->GetMeshComponent() == SkeletalMesh.Get();
+	const uint32 RenderStateRevision = DeformerInstance ? DeformerInstance->GetRenderStateRevision() : 0;
+
 	if (!LayeredSkinLODCaches.IsValidIndex(InLodIndex))
 	{
 		LayeredSkinLODCaches.SetNum(InLodIndex + 1);
@@ -614,21 +620,25 @@ bool UOptimusAdvancedSkeletonDataProvider::ComputeBoneTransformsForLayeredSkinni
 
 	const TArray<FTransform>& InitialBoneSpaceTransforms = InRefSkeleton.GetRefBonePose();
 
-	if (!LayeredSkinLODCaches[InLodIndex].IsSet())
+	TOptional<FLayeredSkinLODCache>& RequestedCache = LayeredSkinLODCaches[InLodIndex];
+	const bool bRebuildCache = !RequestedCache.IsSet() || !bRevisionTracksWeights || RequestedCache->RenderStateRevision != RenderStateRevision;
+	if (bRebuildCache)
 	{
-		FSkinWeightVertexBuffer const* WeightBuffer = InLodRenderData.GetSkinWeightVertexBuffer();
+		RequestedCache.Reset();
+		FSkinWeightVertexBuffer const* WeightBuffer = &InComponentSkinWeights;
 		if (InLodRenderData.SkinWeightProfilesData.ContainsProfile(SkinWeightProfile))
 		{
 			const FSkinWeightProfileStack ProfileStack{SkinWeightProfile};
 			WeightBuffer = InLodRenderData.SkinWeightProfilesData.GetOverrideBuffer(ProfileStack);
 		}
 
-		if (!WeightBuffer->GetNeedsCPUAccess())
+		if (!WeightBuffer->GetNeedsCPUAccess() || WeightBuffer->GetNumVertices() != InLodRenderData.GetSkinWeightVertexBuffer()->GetNumVertices())
 		{
 			return false;
 		}
 
-		FLayeredSkinLODCache& Cache = LayeredSkinLODCaches[InLodIndex].Emplace();
+		FLayeredSkinLODCache& Cache = RequestedCache.Emplace();
+		Cache.RenderStateRevision = RenderStateRevision;
 		
 		// 1. Look for all bones with non-zero weights in this skin weight profile
 		Cache.WeightedBoneIndices.Reserve(InRefSkeleton.GetNum());
@@ -778,7 +788,7 @@ bool UOptimusAdvancedSkeletonDataProvider::ComputeBoneTransformsForLayeredSkinni
 
 	// The LOD the render thread skins with can differ from InLodIndex, so bones weighted only in another cached LOD keep their matrices.
 	// InLodIndex writes last: its bones always use its own boundaries, whatever LODs were cached before.
-	const FLayeredSkinLODCache& LodCache = LayeredSkinLODCaches[InLodIndex].GetValue();
+	const FLayeredSkinLODCache& LodCache = RequestedCache.GetValue();
 	for (const TOptional<FLayeredSkinLODCache>& Cache : LayeredSkinLODCaches)
 	{
 		if (Cache.IsSet() && &Cache.GetValue() != &LodCache)
@@ -825,7 +835,7 @@ FComputeDataProviderRenderProxy* UOptimusAdvancedSkeletonDataProvider::GetRender
 		const FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		const FSkeletalMeshLODRenderData& LodRenderData = SkeletalMeshRenderData.LODRenderData[LodIndex];
 
-		if (!Optimus::IsSkinWeightProfileAvailable(LodRenderData, SkinWeightProfile))
+		if (Optimus::IsSkinWeightProfileLoading(LodRenderData, SkinWeightProfile))
 		{
 			Optimus::RequestSkinWeightProfileForDeformer(SkeletalMesh.Get(), SkinWeightProfile, LodIndex);
 		}
@@ -834,10 +844,13 @@ FComputeDataProviderRenderProxy* UOptimusAdvancedSkeletonDataProvider::GetRender
 			const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetSkinnedAsset()->GetRefSkeleton();
 			
 			TArray<FTransform> LayeredBoneMatrices;
-			
-			if (bEnableLayeredSkinning && !ComputeBoneTransformsForLayeredSkinning(LayeredBoneMatrices, LodIndex, LodRenderData, RefSkeleton))
+			if (bEnableLayeredSkinning)
 			{
-				return Proxy;
+				const FSkinWeightVertexBuffer* ComponentSkinWeights = SkeletalMesh->GetSkinWeightBuffer(LodIndex);
+				if (!ComponentSkinWeights || !ComputeBoneTransformsForLayeredSkinning(LayeredBoneMatrices, LodIndex, LodRenderData, *ComponentSkinWeights, RefSkeleton))
+				{
+					return Proxy;
+				}
 			}
 			
 			// Per-Bone Animation Attributes

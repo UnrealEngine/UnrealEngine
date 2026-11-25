@@ -20,6 +20,7 @@ class FSkeletalMeshObject;
 class FAdvancedSkeletonDataInterfaceDefaultParameters;
 class USkeletalMeshComponent;
 class FSkeletalMeshLODRenderData;
+class FSkinWeightVertexBuffer;
 struct FReferenceSkeleton;
 
 USTRUCT()
@@ -236,9 +237,10 @@ public:
 		TSet<uint32> WeightedBoneIndices;
 		TArray<int32> BoundaryBoneIndex;
 		TArray<FTransform> LayerSpaceInitialBoneTransform;
+		uint32 RenderStateRevision = 0;
 	};
 
-	/** Indexed by LOD, built the first time the LOD is used with the current skin weight profile. */
+	/** Indexed by LOD. A LOD's cache is rebuilt when it is used with a new deformer render state, or on every use when SkeletalMesh isn't the deformer's mesh component. */
 	TArray<TOptional<FLayeredSkinLODCache>> LayeredSkinLODCaches;
 	
 	//~ Begin UComputeDataProvider Interface
@@ -250,8 +252,11 @@ public:
 		USkeletalMeshComponent* InSkeletalMesh
 	);
 
-	/** Returns false when the transforms can't be computed: the LOD's skin weights have no CPU data, or no pose matches the skeleton. */
-	bool ComputeBoneTransformsForLayeredSkinning(TArray<FTransform>& OutBoneTransforms, int32 InLodIndex, FSkeletalMeshLODRenderData const& InLodRenderData, const FReferenceSkeleton& InRefSkeleton);
+	/**
+	 * InComponentSkinWeights are the weights the component renders the LOD with; the skin weight profile replaces them when the LOD contains it.
+	 * Returns false when the transforms can't be computed: the weights used have no CPU data, or no pose matches the skeleton.
+	 */
+	bool ComputeBoneTransformsForLayeredSkinning(TArray<FTransform>& OutBoneTransforms, int32 InLodIndex, FSkeletalMeshLODRenderData const& InLodRenderData, const FSkinWeightVertexBuffer& InComponentSkinWeights, const FReferenceSkeleton& InRefSkeleton);
 private:
 	TWeakObjectPtr<UOptimusDeformerInstance> WeakDeformerInstance;
 

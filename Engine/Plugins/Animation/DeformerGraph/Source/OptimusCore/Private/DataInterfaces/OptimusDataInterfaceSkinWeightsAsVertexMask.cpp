@@ -283,9 +283,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData const& CurrentLodRenderData = SkeletalMeshRenderData.LODRenderData[CurrentLodIndex];
 
-		// A LOD without the profile reads the regular skin weights, so only a profile that hasn't loaded yet holds the mask back.
-		const bool bIsProfileLoading = CurrentLodRenderData.SkinWeightProfilesData.ContainsProfile(SkinWeightProfile) && !Optimus::IsSkinWeightProfileAvailable(CurrentLodRenderData, SkinWeightProfile);
-		if (bIsProfileLoading)
+		if (Optimus::IsSkinWeightProfileLoading(CurrentLodRenderData, SkinWeightProfile))
 		{
 			Optimus::RequestSkinWeightProfileForDeformer(SkeletalMesh.Get(), SkinWeightProfile, CurrentLodIndex);
 		}

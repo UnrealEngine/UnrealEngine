@@ -307,6 +307,9 @@ public:
 
 	FOptimusPersistentBufferPoolPtr GetBufferPool() const { return BufferPool; }
 
+	/** Changes every time the instance allocates resources for a new render state of its component. */
+	uint32 GetRenderStateRevision() const { return RenderStateRevision; }
+
 	UE_API void SetCanBeActive(bool bInCanBeActive);
 
 	UE_API FOptimusValueContainerStruct GetDataInterfacePropertyOverride(
@@ -377,6 +380,7 @@ private:
 	TArray<int32> LastSetupLodIndexPerBinding;
 
 	FOptimusPersistentBufferPoolPtr BufferPool;
+	uint32 RenderStateRevision = 0;
 	FSceneInterface* Scene = nullptr;
 
 	// Data provider responsible for reading back the final deformed geometry after the deformer runs, only assigned when WITH_EDITORONLY_DATA

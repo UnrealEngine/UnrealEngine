@@ -169,7 +169,8 @@ namespace Optimus
 	FString MakeUniqueValueName(const FString& InValueName, int32 InUniqueIndex);
 	FString ExtractSourceValueName(const FString& InUniqueValueName);
 
-	bool IsSkinWeightProfileAvailable(const FSkeletalMeshLODRenderData& InLODRenderData, FName InSkinWeightProfile);
+	/** Returns true when the LOD contains the profile but its weights haven't loaded yet. False for NAME_None and for a LOD without the profile, which reads the regular skin weights. */
+	bool IsSkinWeightProfileLoading(const FSkeletalMeshLODRenderData& InLODRenderData, FName InSkinWeightProfile);
 	
 	void RequestSkinWeightProfileForDeformer(USkeletalMeshComponent* InSkeletalMeshComponent, FName InSkinWeightProfile, TOptional<int32> InLOD = {});
 
