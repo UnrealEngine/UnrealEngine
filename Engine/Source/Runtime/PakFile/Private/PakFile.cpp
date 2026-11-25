@@ -249,6 +249,10 @@ FArchive* FPakFile::CreatePakReader(IPlatformFile* LowerLevel, const TCHAR* File
 			}
 			else
 			{
+				const uint32 LastError = FPlatformMisc::GetLastError();
+				TCHAR ErrorBuffer[1024];
+				FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, UE_ARRAY_COUNT(ErrorBuffer), LastError);
+				UE_LOGF(LogPakFile, Warning, "Failed to open pak \"%ls\" (%u: %ls)", Filename, LastError, ErrorBuffer);
 				return nullptr;
 			}
 		}
@@ -281,6 +285,7 @@ FArchive* FPakFile::CreatePakReader(IPlatformFile* LowerLevel, const TCHAR* File
 
 		if (!Decryptor.IsValid() || !Decryptor->IsValid())
 		{
+			UE_CLOGF(Decryptor.IsValid(), LogPakFile, Warning, "Failed to initialize signature checks for pak \"%ls\"", Filename);
 			return nullptr;
 		}
 	}
@@ -2906,7 +2911,10 @@ FSharedPakReader FPakFile::GetSharedReader(IPlatformFile* LowerLevel)
 				UE_LOGF(LogPakFile, Warning, "Unable to create pak \"%ls\" handle", *GetFilename());
 			}
 		}
-		++CurrentlyUsedReaders;
+		if (PakReader)
+		{
+			++CurrentlyUsedReaders;
+		}
 	}
 
 	return FSharedPakReader(PakReader, this);
