@@ -3,7 +3,7 @@
 #include "Materials/MaterialExpressionEvaluate.h"
 
 #if WITH_EDITOR
-#include "Materials/MaterialToMIRVirtualTexture.h"
+#include "Materials/Translation/VirtualTextureTranslation.h"
 #include "MIR/MIRUtils.h"
 #include "MIR/MIRExtern.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
@@ -343,8 +343,8 @@ static const TMap<FStringView, MIR::FType, FDefaultSetAllocator, TStringViewCase
 		M.Add(TEXT("TextureCubeArray"),        MIR::FType::MakeTextureCubeArray());
 		M.Add(TEXT("Texture3D"),               MIR::FType::MakeTexture3D());
 		M.Add(TEXT("TextureExternal"),         MIR::FType::MakeTextureExternal());
-		M.Add(TEXT("VirtualTexture"),          MaterialToMIR::VirtualTexture::GetType());
-		M.Add(TEXT("MeshPaintVirtualTexture"), MaterialToMIR::VirtualTexture::GetMeshPaintType());
+		M.Add(TEXT("VirtualTexture"),          MaterialTranslation::GetVirtualTextureType());
+		M.Add(TEXT("MeshPaintVirtualTexture"), MaterialTranslation::GetMeshPaintVirtualTextureType());
 		return M;
 	}();
 	return Map;
@@ -990,7 +990,7 @@ private:
 
 			// Sampler mode/type come from the texture asset; backing-less textures (e.g. FExtern) fall back to a shared sampler.
 			MIR::FTextureSampleAttributes Attrs{};
-			if (!FMaterialEmitter::GetTextureObject(Texture) && Texture->IsA(MIR::VK_Extern) && !MaterialToMIR::VirtualTexture::IsTextureFromCollection(Texture) && Attrs.SamplerSourceMode == SSM_FromTextureAsset)
+			if (!MaterialTranslation::GetTextureObject(Texture) && Texture->IsA(MIR::VK_Extern) && !MaterialTranslation::IsTextureFromVirtualCollection(Texture) && Attrs.SamplerSourceMode == SSM_FromTextureAsset)
 			{
 				Attrs.SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
 			}
@@ -1540,7 +1540,7 @@ private:
 					Expr.Value = Em.Subscript(Expr.Value, AttrIndex);
 					Expr.AggregateAttribIndex = AttrIndex;
 				}
-				else if (Expr.Value && (Expr.Value->Type.IsTexture() || MaterialToMIR::VirtualTexture::IsType(Expr.Value->Type)))
+				else if (Expr.Value && (Expr.Value->Type.IsTexture() || MaterialTranslation::IsVirtualTextureType(Expr.Value->Type)))
 				{
 					// Texture sampling method call (e.g. tex.Sample(uv)); continue the loop to allow chaining like .Sample(uv).rgb.
 					Expr.Value = ParseTextureSample(Expr.Value);

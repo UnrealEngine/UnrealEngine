@@ -43,7 +43,7 @@ namespace UE::MaterialTranslationTests
 		Params.OutErrorExpressions = &ErrorExpressions;
 		Params.bForceDisableTranslationDDC = true;
 
-		const bool bSucceeded = TranslateMaterialToMIR(Params, Module, CompilationOutput);
+		const bool bSucceeded = MaterialTranslation::TranslateMaterialToMIR(Params, Module, CompilationOutput);
 		if (!bSucceeded && Errors.IsEmpty())
 		{
 			Errors.Add(TEXT("The translation failed without reporting an error."));

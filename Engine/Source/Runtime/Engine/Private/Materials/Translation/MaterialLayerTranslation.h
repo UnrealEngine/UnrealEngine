@@ -88,6 +88,9 @@ struct FTranslateMaterialLayerParams
 	TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions = nullptr;
 };
 
+namespace MaterialTranslation
+{
+
 // Translates a layer root on its own, with no material in the path: the attributes its MaterialAttributes output
 // carries are evaluated in the pixel and the compute stage. The result only depends on the layer root and the
 // translation target, not on the material the layer ends up in. Game thread only. Returns whether the translation
@@ -97,5 +100,7 @@ struct FTranslateMaterialLayerParams
 // overrides, textures, parameter collections) without keeping them alive, so the caller keeps the layer root alive
 // until it returns. OutTranslation is reset on entry and only receives the result once the translation is complete.
 bool TranslateMaterialLayer(FTranslateMaterialLayerParams const& InParams, FMaterialLayerTranslation& OutTranslation);
+
+} // namespace MaterialTranslation
 
 #endif // WITH_EDITOR

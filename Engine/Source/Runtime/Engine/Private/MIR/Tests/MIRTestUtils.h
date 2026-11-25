@@ -40,7 +40,7 @@ namespace UE::MIRTests
 	// per stage.
 	struct FTestEmitter : MIR::FEmitter
 	{
-		FTestEmitter(MIR::FModule& InModule, bool bInCompatibilityMode);
+		FTestEmitter(const MIR::FEmitterParams& InParams, bool bInCompatibilityMode);
 
 		// Returns the input FTestInputExtern emits.
 		MIR::FValueRef TestInput() { return Extern<FTestInputExtern>({}); }
@@ -64,7 +64,17 @@ namespace UE::MIRTests
 		int32 StageEntryPoints[MIR::NumStages];
 	};
 
-	// A module built with FTestEmitter and analyzed with no frontend bound.
+	struct FTestErrorCollector : MIR::FNullFrontend
+	{
+		TArray<FString> Errors;
+
+		virtual void ReportError(FStringView Message, const MIR::FValue* Value, uint32 ReportIndex) override
+		{
+			Errors.Emplace(Message);
+		}
+	};
+
+	// A module built with FTestEmitter and analyzed, collecting error messages.
 	struct FTestModule
 	{
 		explicit FTestModule(EShaderPlatform InShaderPlatform = GMaxRHIShaderPlatform)

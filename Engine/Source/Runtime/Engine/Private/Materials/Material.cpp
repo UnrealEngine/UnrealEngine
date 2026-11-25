@@ -7967,7 +7967,7 @@ void UMaterial::AllMaterialsCacheResourceShadersForRendering(bool bUpdateProgres
 
 	const int32 NumDefaultMaterials = (int32)Algo::CountIf(MaterialArray, [](const UObject* MaterialObj) { return ((const UMaterial*)MaterialObj)->IsDefaultMaterial(); });
 
-	CacheMaterialsForBulkRecompile(MaterialArray.Num(), NumDefaultMaterials,
+	MaterialTranslation::CacheMaterialsForBulkRecompile(MaterialArray.Num(), NumDefaultMaterials,
 		[&MaterialArray, PrecompileMode](int32 MaterialIndex)
 		{
 			((UMaterial*)MaterialArray[MaterialIndex])->BeginCacheResourceShadersForRendering(false, PrecompileMode);

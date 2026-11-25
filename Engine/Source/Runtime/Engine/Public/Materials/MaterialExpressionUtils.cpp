@@ -6,8 +6,13 @@
 #include "Hash/xxhash.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
 #include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "MaterialShared.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
 
 namespace MaterialExpressionUtils
 {
@@ -114,6 +119,162 @@ bool VerifySamplerType(EShaderPlatform ShaderPlatform, const ITargetPlatform* Ta
 	}
 
 	return VerifySamplerType(Texture->GetPathName(), CorrectSamplerType, Texture->SRGB, SamplerType, OutErrorMessage);
+}
+
+TTuple<bool, UTexture*, EMaterialSamplerType, FString> GetFontPageTexture(const UFont* Font, int32 Page, EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform)
+{
+	UTexture* Texture = Font->Textures[Page];
+	if (!Texture)
+	{
+		UE_LOGF(LogMaterial, Log, "Invalid font texture. Using default texture");
+		Texture = GEngine->DefaultTexture;
+	}
+	check(Texture);
+
+	EMaterialSamplerType ExpectedSamplerType;
+	if (Texture->CompressionSettings == TC_DistanceFieldFont)
+	{
+		ExpectedSamplerType = SAMPLERTYPE_DistanceFieldFont;
+	}
+	else
+	{
+		ExpectedSamplerType = Texture->SRGB ? SAMPLERTYPE_Color : SAMPLERTYPE_LinearColor;
+	}
+
+	FString SamplerTypeError;
+	if (!VerifySamplerType(ShaderPlatform, TargetPlatform, Texture, ExpectedSamplerType, SamplerTypeError))
+	{
+		return { false, nullptr, SAMPLERTYPE_MAX, SamplerTypeError };
+	}
+
+	return { true, Texture, ExpectedSamplerType, FString() };
+}
+
+bool GetRuntimeVirtualTextureUnpackProperties(ERuntimeVirtualTextureMaterialType MaterialType, int32 OutputIndex, bool bIsVirtualTextureValid, FRuntimeVirtualTextureUnpackProperties& Output)
+{
+	Output = FRuntimeVirtualTextureUnpackProperties{};
+
+	switch (MaterialType)
+	{
+		case ERuntimeVirtualTextureMaterialType::BaseColor: Output.bIsBaseColorValid = true; break;
+		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsRoughnessValid = true; break;
+		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.bIsRoughnessValid = Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsSpecularValid = true; break;
+		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: Output.bIsRoughnessValid = Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsSpecularValid = true; break;
+		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.bIsRoughnessValid = Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsSpecularValid = Output.bIsMaskValid = true; break;
+		case ERuntimeVirtualTextureMaterialType::Mask4: Output.bIsMask4Valid = true; break;
+		case ERuntimeVirtualTextureMaterialType::WorldHeight: Output.bIsWorldHeightValid = true; break;
+		case ERuntimeVirtualTextureMaterialType::Displacement: Output.bIsDisplacementValid = true; break;
+	}
+
+	switch (OutputIndex)
+	{
+		case 0:
+			if (bIsVirtualTextureValid && Output.bIsBaseColorValid)
+			{
+				switch (MaterialType)
+				{
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackType = EVirtualTextureUnpackType::BaseColorYCoCg; break;
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.UnpackType = EVirtualTextureUnpackType::BaseColorSRGB; break;
+					default: Output.UnpackTarget = 0; Output.UnpackMask = 0x7; break;
+				}
+			}
+			else
+			{
+				Output.ConstantVector = { 0.f, 0.f, 0.f };
+			}
+			break;
+		case 1:
+			if (bIsVirtualTextureValid && Output.bIsSpecularValid)
+			{
+				switch (MaterialType)
+				{
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.UnpackTarget = 1; Output.UnpackMask = 0x1; break;
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackTarget = 2; Output.UnpackMask = 0x1; break;
+				}
+			}
+			else
+			{
+				Output.ConstantVector = { 0.5f };
+			}
+			break;
+		case 2:
+			if (bIsVirtualTextureValid && Output.bIsRoughnessValid)
+			{
+				switch (MaterialType)
+				{
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.UnpackTarget = 1; Output.UnpackMask = 0x2; break;
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.UnpackTarget = 1; Output.UnpackMask = 0x2; break;
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackTarget = 2; Output.UnpackMask = 0x2; break;
+				}
+			}
+			else
+			{
+				Output.ConstantVector = { 0.5f };
+			}
+			break;
+		case 3:
+			if (bIsVirtualTextureValid && Output.bIsNormalValid)
+			{
+				switch (MaterialType)
+				{
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.UnpackType = EVirtualTextureUnpackType::NormalBGR565; break;
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.UnpackType = EVirtualTextureUnpackType::NormalBC3BC3; break;
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+					case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackType = EVirtualTextureUnpackType::NormalBC5BC1; break;
+				}
+			}
+			else
+			{
+				Output.ConstantVector = { 0.f, 0.f, 1.f };
+			}
+			break;
+		case 4:
+			if (bIsVirtualTextureValid && Output.bIsWorldHeightValid)
+			{
+				Output.UnpackType = EVirtualTextureUnpackType::HeightR16;
+			}
+			else
+			{
+				Output.ConstantVector = { 0.f };
+			}
+			break;
+		case 5:
+			if (bIsVirtualTextureValid && Output.bIsMaskValid)
+			{
+				Output.UnpackTarget = 2; Output.UnpackMask = 0x8;
+			}
+			else
+			{
+				Output.ConstantVector = { 1.f };
+			}
+			break;
+		case 6:
+			if (bIsVirtualTextureValid && Output.bIsDisplacementValid)
+			{
+				Output.UnpackType = EVirtualTextureUnpackType::DisplacementR16;
+			}
+			else
+			{
+				Output.ConstantVector = { 0.f };
+			}
+			break;
+		case 7:
+			if (bIsVirtualTextureValid && Output.bIsMask4Valid)
+			{
+				Output.UnpackTarget = 0; Output.UnpackMask = 0xf;
+			}
+			else
+			{
+				Output.ConstantVector = { 0.f, 0.f, 0.f, 0.f };
+			}
+			break;
+		default:
+			return false;
+	}
+	return true;
 }
 
 uint64 GetTextureCompileRelevantStateHash(const UTexture* Texture)

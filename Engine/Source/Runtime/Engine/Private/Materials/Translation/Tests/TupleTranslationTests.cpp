@@ -505,7 +505,7 @@ bool FTupleTranslationCustomOutputTest::RunTest(const FString& Parameters)
 	FTranslation Translation{ TestShaderPlatform };
 	TestFalse(TEXT("Translation fails"), Translation.Translate(*Material));
 	TestTrue(FString::Printf(TEXT("The tuple custom output is reported: %s"), *FString::Join(Translation.Errors, TEXT("; "))), Translation.HasError(TEXT("Custom output 'TupleOutput1' cannot be a tuple.")));
-	TestTrue(TEXT("No custom output group is declared"), FMaterialEmitter::GetCustomOutputGroups(Translation.Module).IsEmpty());
+	TestTrue(TEXT("No custom output group is declared"), MaterialTranslation::GetCustomOutputGroups(Translation.Module).IsEmpty());
 	return true;
 }
 

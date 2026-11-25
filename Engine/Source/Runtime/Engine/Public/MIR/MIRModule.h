@@ -4,57 +4,59 @@
 #include "MIR/MIRValues.h"
 #include "MIR/MIRUserData.h"
 #include "Math/NumericLimits.h"
+#include "Misc/Crc.h"
 #include "Misc/MemStack.h"
 
 #if WITH_EDITOR
 
 namespace MIR {
 
-// The frontend a module is built for. MIR does not know how the frontend represents its source graph, so it asks the
-// frontend about the sources of values and notifies it of events frontends may want to record. Optional: MIR works the
-// same without one bound, attributing analysis errors to no source and mentioning inputs by an empty name.
+// The frontend a module is built for, given to the emitter and the analysis. MIR doesn't know what the module is built
+// from: the frontend tracks that, records the errors MIR hands it and decides how things are named. Every method is pure
+// virtual so that each frontend, including the forwarding FFrontendOverrideScope, handles new ones.
 struct IFrontend
 {
 	virtual ~IFrontend() = default;
 
-	// Returns the source Value was first emitted from, null if unknown.
-	virtual const FValueSource* FindSource(const FValue* Value) const { return nullptr; }
+	// Returns the text of an error found while emitting, before it is reported or, in the compatibility mode, deferred to
+	// the analysis. Sources are the frontend tags of the values the error is about.
+	virtual FString FormatError(FStringView Message, TConstArrayView<const void*> Sources) = 0;
 
-	// Returns the display name of the input identified by the frontend tag Input (see FValueRef::Input), read while
-	// Source was the current source, empty if unknown.
-	virtual FString GetInputName(const FValueSource* Source, const void* Input) const { return {}; }
+	// How errors name the source a frontend tag refers to, e.g. "input 'A'". Empty if unnamed.
+	virtual FString GetSourceName(const void* Source) const = 0;
+
+	// Value is the value the analysis found the error on, null for errors reported while emitting or about no value.
+	// ReportIndex orders errors by emission, MAX_uint32 sorting last.
+	virtual void ReportError(FStringView Message, const FValue* Value, uint32 ReportIndex) = 0;
 
 	// Returns the display name of the given uniform, empty if unknown.
-	virtual FString GetUniformName(const FValue* Uniform) const { return {}; }
+	virtual FString GetUniformName(const FValue* Uniform) const = 0;
 
-	// Value was emitted, new or reused, while Source was the current source (see FEmitter::GetCurrentSource()).
-	virtual void OnValueEmitted(const FValue* Value, const FValueSource* Source) {}
+	// Value was emitted, new or reused.
+	virtual void OnValueEmitted(const FValue* Value) = 0;
 
 	// Operator() returned the splat wrapper VectorResult around the scalar operator ScalarResult that does the work: it may
 	// rewrite Op(A, B) over splat operands into Cast(Op(A[0], B[0])).
-	virtual void OnOperatorScalarized(const FValue* VectorResult, const FValue* ScalarResult) {}
+	virtual void OnOperatorScalarized(const FValue* VectorResult, const FValue* ScalarResult) = 0;
+};
+
+// A frontend that drops errors and names nothing, e.g. for tests. Override what to record.
+struct FNullFrontend : IFrontend
+{
+	virtual FString FormatError(FStringView Message, TConstArrayView<const void*> Sources) override { return FString(Message); }
+	virtual FString GetSourceName(const void* Source) const override { return {}; }
+	virtual void ReportError(FStringView Message, const FValue* Value, uint32 ReportIndex) override {}
+	virtual FString GetUniformName(const FValue* Uniform) const override { return {}; }
+	virtual void OnValueEmitted(const FValue* Value) override {}
+	virtual void OnOperatorScalarized(const FValue* VectorResult, const FValue* ScalarResult) override {}
 };
 
 // This class represents the intermediate representation (IR) built by a frontend from its source graph.
-// The module holds the IR value graph organized in entry points, the errors found while building and
-// analyzing it, and sidecar user data frontends attach to it (see UserData()). The IR graph must be
-// translated into a target backend such as HLSL or specific Preshader opcodes for execution.
+// The module holds the IR value graph organized in entry points, and sidecar user data frontends attach to it. The IR
+// graph must be translated into a target backend such as HLSL or specific Preshader opcodes for execution.
 class FModule
 {
 public:
-	// Represents an error encountered while building or analyzing the module.
-	struct FError
-	{
-		// The frontend source this error originates from, if known. MIR does not interpret it.
-		const FValueSource* Source;
-
-		// A textual description of the error.
-		FString Message;
-
-		// Emitter-assigned diagnostic order; unindexed errors sort last.
-		uint32 ReportIndex = MAX_uint32;
-	};
-
 	// An entry point is a sequence of instructions that evaluates a set of "output" instructions.
 	// A way to think of an entry point is as the "main scope" or the "body" of a C function.
 	// Each shader stage (Vertex, Pixel and Compute) gets its own entry point with one or more outputs.
@@ -118,15 +120,6 @@ public:
 	// return the same descriptor, so tuple types compare by address. Elements must be storable and not column vectors.
 	const FTupleType* FindOrAddTupleType(TConstArrayView<FType> Elements);
 
-	// Checks if the module is valid (i.e., contains no errors).
-	bool IsValid() const { return Errors.IsEmpty(); }
-
-	// Returns a list of errors encountered during processing.
-	TArrayView<const FError> GetErrors() const { return Errors; }
-
-	// Reports a translation error.
-	void AddError(const FValueSource* Source, FString Message, uint32 ReportIndex = MAX_uint32);
-
 	// Returns the internal memory allocator backing all module-owned allocations.
 	FMemStackBase& GetAllocator() { return Allocator; }
 
@@ -143,8 +136,22 @@ private:
 	// Array of entry points in this module.
 	TArray<FEntryPoint> EntryPoints;
 
+	// Case-sensitive: HLSL names and string constants differing only by case are different strings.
+	struct FInternedStringKeyFuncs : DefaultKeyFuncs<FStringView>
+	{
+		static bool Matches(FStringView A, FStringView B)
+		{
+			return A.Equals(B, ESearchCase::CaseSensitive);
+		}
+
+		static uint32 GetKeyHash(FStringView Key)
+		{
+			return FCrc::MemCrc32(Key.GetData(), Key.NumBytes());
+		}
+	};
+
 	// Stores the set of user generated interned strings in this module.
-	TSet<FStringView> InternedStrings;
+	TSet<FStringView, FInternedStringKeyFuncs> InternedStrings;
 
 	// Matches tuple descriptors by their element types.
 	struct FTupleTypeKeyFuncs : BaseKeyFuncs<const FTupleType*, TConstArrayView<FType>>
@@ -159,9 +166,6 @@ private:
 
 	// Array of HLSL-defined user-functions in the module.
 	TArray<const MIR::FFunctionHLSL*> FunctionHLSLs;
-
-	// List of compilation errors.
-	TArray<FError> Errors;
 };
 
 } // namespace MIR

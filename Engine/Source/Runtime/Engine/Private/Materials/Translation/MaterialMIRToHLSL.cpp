@@ -17,7 +17,7 @@
 #include "MIR/MIRModule.h"
 #include "MIR/MIRTypes.h"
 #include "Materials/Translation/MaterialEmitter.h"
-#include "Materials/MaterialToMIRVirtualTexture.h"
+#include "Materials/Translation/VirtualTextureTranslation.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialSharedPrivate.h"
@@ -332,7 +332,7 @@ static int32 GetNumUserVertexInterpolatorEntries(MIR::FModule const* Module)
 // Returns the material property the given root output sets, MP_MAX if it sets none.
 static EMaterialProperty GetMaterialOutputProperty(const MIR::FModule& Module, const MIR::FInstruction* Output)
 {
-	const FMaterialEmitter::FOutputInfo* OutputInfo = FMaterialEmitter::FindOutputInfo(Module, Output);
+	const FMaterialEmitter::FOutputInfo* OutputInfo = MaterialTranslation::FindOutputInfo(Module, Output);
 	return OutputInfo ? OutputInfo->Property : MP_MAX;
 }
 
@@ -2526,7 +2526,7 @@ struct FEntryPointCodeGen
 	// Returns the name of the material uniform buffer for the current stage.
 	const TCHAR* GetMaterialUBName() const
 	{
-		return ::GetMaterialUBName(CurrentStage);
+		return MaterialTranslation::GetMaterialUBName(CurrentStage);
 	}
 
 	// Maps the allocation computed by MIR analysis to HLSL entries and swizzles.
@@ -2838,7 +2838,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 	}
 
 	// Groups with their own entry point return their outputs in a dedicated struct instead, see below.
-	for (const FMaterialEmitter::FCustomOutputGroup& Group : FMaterialEmitter::GetCustomOutputGroups(*Module))
+	for (const FMaterialEmitter::FCustomOutputGroup& Group : MaterialTranslation::GetCustomOutputGroups(*Module))
 	{
 		if (Group.EntryPointIndex != INDEX_NONE)
 		{
@@ -2847,7 +2847,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 
 		for (int32 i = 0; i < Group.NumEmittedOutputs; ++i)
 		{
-			const FMaterialEmitter::FCustomOutput& Output = FMaterialEmitter::GetCustomOutputs(*Module)[i + Group.CustomOutputInstructionsBegin];
+			const FMaterialEmitter::FCustomOutput& Output = MaterialTranslation::GetCustomOutputs(*Module)[i + Group.CustomOutputInstructionsBegin];
 			if (Output.EntryPointIndex != INDEX_NONE)
 			{
 				continue;
@@ -2867,7 +2867,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 	// 	  old translator supported custom outputs and could be removed entirely with a little refactoring
 	//    of MaterialTemplate.ush.
 	FPrinter Printer = { MaterialAggregatesRequiringDeclaration };
-	for (const FMaterialEmitter::FCustomOutputGroup& Group : FMaterialEmitter::GetCustomOutputGroups(*Module))
+	for (const FMaterialEmitter::FCustomOutputGroup& Group : MaterialTranslation::GetCustomOutputGroups(*Module))
 	{
 		Printer << TEXTVIEW("#define NUM_MATERIAL_OUTPUTS_GET") << *FString(Group.Name).ToUpper() << TEXT(' ') << Group.NumOutputs << NewLine;
 
@@ -2882,7 +2882,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 			Printer << TEXTVIEW("struct ") << GroupStructName << OpenBlock;
 			for (int32 i = 0; i < Group.NumEmittedOutputs; ++i)
 			{
-				const FMaterialEmitter::FCustomOutput& Output = FMaterialEmitter::GetCustomOutputs(*Module)[i + Group.CustomOutputInstructionsBegin];
+				const FMaterialEmitter::FCustomOutput& Output = MaterialTranslation::GetCustomOutputs(*Module)[i + Group.CustomOutputInstructionsBegin];
 				Printer << Output.Type << TEXT(' ') << Output.Name << EndOfStatement;
 			}
 			Printer << CloseBlock << TEXT(';') << NewLine;
@@ -2902,7 +2902,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 		// Iterate emitted getters only. NumOutputs above is the declared slot count and may exceed NumEmittedOutputs when callers skipped slots.
 		for (int i = 0; i < Group.NumEmittedOutputs; ++i)
 		{
-			const FMaterialEmitter::FCustomOutput& Output = FMaterialEmitter::GetCustomOutputs(*Module)[i + Group.CustomOutputInstructionsBegin];
+			const FMaterialEmitter::FCustomOutput& Output = MaterialTranslation::GetCustomOutputs(*Module)[i + Group.CustomOutputInstructionsBegin];
 			Printer << TEXTVIEW("#define HAVE_Get") << Output.Name << TEXTVIEW(" 1") << NewLine << NewLine;
 
 			// Select the right XXXParameters HLSL struct used by this output based on its frequency.
@@ -3095,7 +3095,7 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 	// pixel_material_inputs (field declarations of the FPixelMaterialInputs struct)
 	{
 		FPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
-		const MIR::FAggregate* MaterialAttributes = FMaterialEmitter::GetMaterialAttributesAggregate(*Module);
+		const MIR::FAggregate* MaterialAttributes = MaterialTranslation::GetMaterialAttributesAggregate(*Module);
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
 			if (Property == MP_WorldPositionOffset || (Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs)) // todo: fixme
@@ -3538,16 +3538,16 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutShaderParamete
 
 	// Added first so that it keeps the FMaterialAttributes name the material template expects.
 	FAggregatesRequiringDeclaration MaterialAggregatesRequiringDeclaration;
-	MaterialAggregatesRequiringDeclaration.Add(FMaterialEmitter::GetMaterialAttributesAggregate(*Module));
+	MaterialAggregatesRequiringDeclaration.Add(MaterialTranslation::GetMaterialAttributesAggregate(*Module));
 
 	GenerateStageEntryPoints(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 	GenerateCustomFunctionsHLSL(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GenerateOtherTemplateStringParameters(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
-	MaterialToMIR::VirtualTexture::GenerateHLSL(Material, Module, OutShaderParameters);
+	MaterialTranslation::GenerateVirtualTextureHLSL(Material, Module, OutShaderParameters);
 	GenerateMaterialAggregatesDeclarations(OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GetShaderCompilerEnvironment(Material, Module, TargetPlatform, OutEnvironment);
-	MaterialToMIR::VirtualTexture::ModifyCompilationEnvironment(Material, Module, OutEnvironment);
+	MaterialTranslation::ModifyVirtualTextureCompilationEnvironment(Material, Module, OutEnvironment);
 }
 
 #undef TAB

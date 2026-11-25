@@ -224,6 +224,7 @@ void UMaterialExpressionMaterialXFractal::Build(FMaterialEmitter& Em)
 		FuncDesc.Name = FunctionNames[Dim - 1];
 		FuncDesc.ReturnType = (Dim == 1) ? MIR::FType::MakeFloatScalar() : MIR::FType::MakeFloatVector(Dim);
 		FuncDesc.Code = Code;
+		FuncDesc.bPure = true;
 		const bool bPushedAll =
 			FuncDesc.PushInputOnlyParameter(TEXT("Position"), PositionValue->Type)
 			&& FuncDesc.PushInputOnlyParameter(TEXT("Octaves"), OctavesValue->Type)

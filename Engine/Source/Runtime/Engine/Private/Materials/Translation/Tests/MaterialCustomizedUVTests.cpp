@@ -92,7 +92,7 @@ namespace MaterialCustomizedUVTests
 		const int32 VertexStage = FMaterialModuleData::Get(Module).EntryPoints.VertexStage;
 		for (const MIR::FInstruction* Output : Module.GetEntryPoint(VertexStage).Outputs)
 		{
-			const FMaterialEmitter::FOutputInfo* Info = FMaterialEmitter::FindOutputInfo(Module, Output);
+			const FMaterialEmitter::FOutputInfo* Info = MaterialTranslation::FindOutputInfo(Module, Output);
 			if (Info && Info->Property >= MP_CustomizedUVs0 && Info->Property <= MP_LastCustomizedUVs)
 			{
 				Result.LiveCustomizedUVsMask |= 1u << (Info->Property - MP_CustomizedUVs0);

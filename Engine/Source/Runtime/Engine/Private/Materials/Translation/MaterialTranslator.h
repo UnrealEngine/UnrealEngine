@@ -65,9 +65,11 @@ struct FTranslateMaterialParams
 	bool bForceLegacyCompatibilityValidation = false;
 };
 
+namespace MaterialTranslation
+{
+
 // Builds the MIR module for the given material. Returns true on success.
-// On failure, any non-null Out* arrays in Params are populated with error details,
-// and OutModule contains the errors accessible via GetErrors().
+// On failure, any non-null Out* arrays in Params are populated with error details.
 bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule& OutModule, FMaterialCompilationOutput& OutCompilationOutput);
 
 // Builds HLSL for the given material, using either the MIR or legacy path based on
@@ -83,5 +85,7 @@ void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen);
 // or UMaterialInstance each, with their translation DDC lookups batched.
 // The first NumLeadingOwners (default materials) are cached completely before the rest begin.
 void CacheMaterialsForBulkRecompile(int32 NumOwners, int32 NumLeadingOwners, TFunctionRef<void(int32 OwnerIndex)> BeginOwner, TFunctionRef<void(int32 OwnerIndex)> FinishOwner);
+
+} // namespace MaterialTranslation
 
 #endif // WITH_EDITOR

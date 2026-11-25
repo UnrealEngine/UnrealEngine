@@ -24,7 +24,6 @@ FModule::~FModule()
 
 void FModule::Empty()
 {
-	Errors.Empty();
 	FunctionHLSLs.Empty();
 	InternedStrings.Empty();
 	TupleTypes.Empty();
@@ -52,7 +51,7 @@ int32 FModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutpu
 FStringView FModule::InternString(FStringView InString)
 {
 	// Precompute the hash first, to be used in both finding and inserting the string into the set of interned strings
-	uint32 KeyHash = GetTypeHash(InString);
+	const uint32 KeyHash = FInternedStringKeyFuncs::GetKeyHash(InString);
 
 	// Look for the string in the set of interned strings first, and return existing if found.
 	const FStringView* ExistingString = InternedStrings.FindByHash(KeyHash, InString);
@@ -143,11 +142,6 @@ const FTupleType* FModule::FindOrAddTupleType(TConstArrayView<FType> Elements)
 	checkf(TupleType->NumLeafComponents <= MaxLeafComponentsPerValue, TEXT("Tuple type has %d leaf components, more than the %d a component mask holds."), TupleType->NumLeafComponents, MaxLeafComponentsPerValue);
 	TupleTypes.AddByHash(KeyHash, TupleType);
 	return TupleType;
-}
-
-void FModule::AddError(const FValueSource* Source, FString Message, uint32 ReportIndex)
-{
-	Errors.Push({ Source, MoveTemp(Message), ReportIndex });
 }
 
 void FModule::AddFunctionHLSL(const MIR::FFunctionHLSL* Function)

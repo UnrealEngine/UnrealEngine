@@ -60,6 +60,9 @@ public:
 
 	UE_API TArray<FMaterialCacheAttributeDecl> GetResolvedAttributes() const;
 
+	/** Gets the attributes of Tag in declaration order, and its runtime layout. A null Tag gives the default attributes. */
+	static UE_API void GetLayout(UMaterialCacheVirtualTextureTag* Tag, TArray<FMaterialCacheAttributeDecl>& OutAttributes, FMaterialCacheTagLayout& OutLayout);
+
 public: /** UObject */
 	virtual void PostLoad() override;
 

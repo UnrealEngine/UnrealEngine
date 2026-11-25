@@ -3,6 +3,7 @@
 
 #if WITH_EDITOR
 
+#include "Containers/StaticArray.h"
 #include "MIR/MIREmitter.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialParameters.h"
@@ -10,20 +11,36 @@
 #include "Templates/Function.h"
 #include "Materials/MaterialExpressionLocalPosition.h"
 #include "Materials/MaterialExpressionTextureObjectFromCollection.h"
+#include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
 
 struct FMaterialGraph;
 struct FMaterialModuleParams;
 struct FMaterialSubgraphContext;
+class UCurveLinearColorAtlas;
+class UFont;
 class UMaterialAggregate;
-class UMaterialExpressionStaticBoolParameter;
 class UMaterialFunctionInterface;
 class UMaterialInterface;
 class UMaterialParameterCollection;
 class UObject;
+class URuntimeVirtualTexture;
 class UTexture;
 class UTextureCollection;
+struct FMaterialCacheAttributeDecl;
+struct FMaterialCacheTagLayout;
+class UMaterialCacheVirtualTextureTag;
+enum EDBufferTextureId : int;
+enum EFieldIntegerType : int;
+enum EFieldScalarType : int;
+enum EFieldVectorType : int;
+enum EMaterialShadingModel : int;
+enum ENoiseFunction : int;
+enum EPathTracingBufferTextureId : int;
+enum ESceneTextureId : int;
+enum EVectorNoiseFunction : int;
 enum EMaterialUsage : int;
 
 #define UE_API ENGINE_API
@@ -74,13 +91,51 @@ enum class EMaterialCustomOutputEvaluation : uint8
 	DedicatedEntryPoint,
 };
 
+namespace MaterialTranslation
+{
+
 // Returns the HLSL name of the material uniform buffer in the given shader stage, for externs reading uniforms.
 inline const TCHAR* GetMaterialUBName(MIR::EStage Stage)
 {
 	return Stage == MIR::Stage_Vertex ? TEXT("__Material_UB_VS__") : TEXT("__Material_UB__");
 }
 
-// Identifies the inner expression and output index that produces an output of a subgraph scope.
+} // namespace MaterialTranslation
+
+// Kinds of frontend objects: assets the code reads members of, which have no value in the generated code.
+enum class EMaterialObject : uint8
+{
+	// e.g. Weather.WindSpeed
+	ParameterCollection,
+
+	// e.g. Surface.Sample(UV)
+	MaterialCacheTag,
+
+	// e.g. Landscape.Sample(UV)
+	RuntimeVirtualTexture,
+
+	// e.g. Gradient.Sample(Time)
+	CurveAtlasRow,
+};
+
+// A frontend object. Only its members are read; the object itself reaching the generated code is an error.
+struct FMaterialObject
+{
+	EMaterialObject Kind = EMaterialObject::ParameterCollection;
+
+	// A UMaterialParameterCollection, UMaterialCacheVirtualTextureTag (null for the default tag), URuntimeVirtualTexture
+	// or UCurveLinearColorAtlas.
+	UObject* Asset = nullptr;
+
+	// The material parameter the object comes from, so instances can override it. NAME_None if none.
+	FName ParameterName;
+
+	// The row (float) of a curve atlas row, null for other kinds.
+	MIR::FValue* Value = nullptr;
+
+	MIR::EPrecisionFlags Precision = MIR::EPrecisionFlags::None;
+};
+
 struct FMaterialSubgraphOutputMapping
 {
 	UMaterialExpression* Expression;
@@ -196,8 +251,8 @@ public:
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const;
 	};
 
-	// Constructs an emitter emitting values into the given empty module.
-	UE_API explicit FMaterialEmitter(MIR::FModule& InModule);
+	// Emits into the given empty module, built for Frontend.
+	UE_API FMaterialEmitter(MIR::FModule& InModule, MIR::IFrontend& InFrontend);
 	UE_API ~FMaterialEmitter();
 
 	/*-------------------------------- Input management --------------------------------*/
@@ -236,6 +291,15 @@ public:
 
 	// Returns the expression being built, null at the material root scope.
 	UE_API const UMaterialExpression* GetCurrentExpression() const;
+
+	// Reports an error located at the expression that emitted Node rather than at the one being built, e.g. from a
+	// post-build pass.
+	[[nodiscard]] UE_API MIR::FValueRef ErrorAt(MIR::FValueRef Node, FStringView Message);
+
+	// Returns whether Value, read from Input, is missing: in compatibility mode, a connected input with no value, which
+	// gives the reading expression no value (legacy INDEX_NONE propagation). A null from a disconnected input isn't
+	// missing; it is the default the expression passes on.
+	[[nodiscard]] UE_API bool IsValueMissing(const FExpressionInput* Input, MIR::FValueRef Value) const;
 
 	// Returns the variant the current expression is being built for, as chosen by the consumer that requested it (see
 	// TryInput). Zero is the default build. The meaning of other values is up to the expressions producing and consuming
@@ -392,12 +456,57 @@ public:
 
 	/*-------------------------------- Material parameters -----------------------------*/
 
+	// Extra inputs Parameter() needs for some parameter types.
+	struct FParameterParams
+	{
+		// For texture parameters.
+		EMaterialSamplerType SamplerType = SAMPLERTYPE_Color;
+
+		// The expression reading the custom primitive data, if any.
+		const UMaterialExpression* SourceExpression = nullptr;
+	};
+
+	// Emits the value of parameter Name, of default Metadata, with the overrides of the material being translated:
+	// - Scalar, vector or double vector: custom primitive data when Metadata.PrimitiveDataIndex is set, else a uniform.
+	// - Static switch (bool): a constant, unless a dynamic branch.
+	// - Static component mask (bool4): a constant.
+	// - Texture, font page, sparse volume texture or texture collection: its uniform.
+	// - Parameter collection, runtime virtual texture: an object, read only through its members.
+	// - Toon profile: the profile ID, set at runtime.
+	// - Material cache field: the field.
+	// Reports an error for a parameter without its asset.
+	[[nodiscard]] UE_API MIR::FValueRef Parameter(FName Name, const FMaterialParameterMetadata& Metadata, const FParameterParams& Params);
+	[[nodiscard]] UE_API MIR::FValueRef Parameter(FName Name, const FMaterialParameterMetadata& Metadata);
+
+	// Returns true if the static bool parameter named Name is emitted as a dynamic branch: it is one (bDynamicBranch), or
+	// the static parameter set holds it and it is forced dynamic. Forced means absent from the shader map id's static
+	// switches when translating for an id, otherwise forced by the static switch branch override registry on the shader
+	// platform of the translation.
+	UE_API bool IsStaticSwitchBranchDynamic(FName Name, bool bDynamicBranch) const;
+
+	// Applies the overrides of the material being translated to the metadata of parameter Name: those of the enclosing
+	// function or layer, and the static parameter set's static switch and component mask values. An override without an
+	// asset keeps the default asset, and fonts take no function or layer override (legacy parity). Idempotent.
+	UE_API void ApplyParameterOverrides(FName Name, FMaterialParameterMetadata& InOutMetadata) const;
+
+	// Reads parameter ParameterId of Collection (float or float4). Material bakes have no scene, so they read the default.
+	[[nodiscard]] UE_API MIR::FValueRef ParameterCollectionMember(UMaterialParameterCollection* Collection, const FGuid& ParameterId);
+
+	// Emits a frontend object, e.g. a material cache tag. Only its members are read; reaching the generated code is an error.
+	[[nodiscard]] UE_API MIR::FValueRef Object(const FMaterialObject& Object);
+
+	/*------------------------------------- Uniforms -----------------------------------*/
+
+	// Uniforms are named Name, or None for a texture that isn't a parameter.
 	// Parameters belong to the parameter owner (e.g. a material layer) of the current subgraph.
 
 	// Emits a uniform reading the numeric parameter with the given name, DefaultConstant being its default value. The
 	// parameter is of the kind matching the type of the value (scalar, vector, double vector or static switch), unless
 	// ParameterType names another kind holding a value of that type.
 	[[nodiscard]] UE_API MIR::FValueRef NamedPrimitiveUniform(FName Name, MIR::FValueRef DefaultConstant, EMaterialParameterType ParameterType = EMaterialParameterType::None);
+
+	// Emits the texture representation selected for the supplied texture object.
+	[[nodiscard]] UE_API MIR::FValueRef TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
 
 	// Emits a texture uniform of the given texture type, which binds Texture unless the texture parameter with the
 	// given name is set. NAME_None when no parameter can override the texture.
@@ -406,11 +515,20 @@ public:
 	// Overload for sparse volume textures.
 	[[nodiscard]] UE_API MIR::FValueRef TextureUniform(FName Name, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType);
 
+	// Emits the texture of page Page of Font. Reports an error for a missing or runtime cached font, a missing page, or a
+	// sampler type that doesn't suit the texture.
+	[[nodiscard]] UE_API MIR::FValueRef FontTextureUniform(FName Name, UFont* Font, int32 Page);
+
+	// Emits the representation selected for the supplied texture collection.
+	[[nodiscard]] UE_API MIR::FValueRef TextureCollectionUniform(FName Name, UTextureCollection* TextureCollection);
+
+	[[nodiscard]] UE_API MIR::FValueRef MaterialCacheFieldUniform(FName Name);
+
 	// Emits a texture-like uniform with a caller-defined user type.
 	[[nodiscard]] UE_API MIR::FValueRef UserTypeTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType);
 
 	// Emits a texture collection uniform with a caller-defined user type.
-	[[nodiscard]] UE_API MIR::FValueRef UserTypeTextureCollection(FName Name, UTextureCollection* Texture, MIR::FType Type);
+	[[nodiscard]] UE_API MIR::FValueRef UserTypeTextureCollectionUniform(FName Name, UTextureCollection* Texture, MIR::FType Type);
 
 	// Emits a uniform holding a value read from the texture of a texture uniform, such as its size. TextureOp is the
 	// preshader operation reading it and TextureOpData the data it takes.
@@ -432,6 +550,14 @@ public:
 
 	// Returns the target quality level the source material is translating for.
 	UE_API EMaterialQualityLevel::Type GetQualityLevel() const;
+
+	// The feature level the material logic compiles for: the parent platform's for a preview platform.
+	UE_API ERHIFeatureLevel::Type GetFeatureLevelToCompile() const;
+
+	UE_API ERHIShadingPath::Type GetShadingPathToCompile() const;
+
+	// Whether the target platform renders distance fields.
+	UE_API bool IsDistanceFieldsEnabled() const;
 
 	// Returns the domain the source material is translating for, which derived translations such as material baking
 	// override. Like the legacy translator, translation decisions use it, while expression validation uses the base
@@ -478,17 +604,14 @@ public:
 	UE_API MIR::FType TypeFromMaterialValue(EMaterialValueType Type);
 
 	// Returns the MIR aggregate equivalent to the given material aggregate, declaring it in the module the first time it
-	// is requested along with the aggregates nested in it. Constructor is only used by that first declaration. If the
-	// material aggregate references a missing or cyclic nested aggregate, reports the error, sets OutError to the error
+	// is requested along with the aggregates nested in it. Its attributes default to the values the asset gives them. If
+	// the material aggregate references a missing or cyclic nested aggregate, reports the error, sets OutError to the error
 	// value and returns null. Callers must forward OutError (e.g. through UE_MIR_CHECK), since the compatibility mode
 	// only reports errors that reach an output.
-	UE_API const MIR::FAggregate* DeclareMaterialAggregate(const UMaterialAggregate* Aggregate, MIR::FValueRef& OutError, MIR::FAggregateConstructor Constructor = nullptr);
+	UE_API const MIR::FAggregate* DeclareMaterialAggregate(const UMaterialAggregate* Aggregate, MIR::FValueRef& OutError);
 
 	// Returns the MaterialAttributes aggregate declared by DeclareMaterialAttributesAggregate().
 	UE_API const MIR::FAggregate* GetMaterialAttributesAggregate();
-
-	// Returns the MaterialAttributes aggregate declared in Module by DeclareMaterialAttributesAggregate().
-	static UE_API const MIR::FAggregate* GetMaterialAttributesAggregate(const MIR::FModule& Module);
 
 	// Returns the MIR type of the MaterialAttributes aggregate.
 	UE_API MIR::FType GetMaterialAttributesType();
@@ -499,53 +622,22 @@ public:
 	// Emits a MaterialAttributes value with every attribute set to its default.
 	UE_API MIR::FValueRef DefaultMaterialAttributes();
 
-	// Inverse of TypeFromMaterialValue. Returns the EMaterialValueType that best matches the given MIR type,
-	// or MCT_Unknown when no exact mapping exists. Useful when an MIR value has no backing UObject (e.g. textures produced
-	// by an FExtern) and the legacy material API still needs an EMaterialValueType.
-	static UE_API EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type);
-
-	// Returns the material value type represented by a texture object.
-	static UE_API EMaterialValueType GetTextureMaterialValueType(const UObject* TextureObject);
-
-	// Returns the texture object represented by a texture value, when one exists.
-	static UE_API UObject* GetTextureObject(MIR::FValueRef Value);
-
-	// Returns the uniform texture reference represented by a texture value.
-	static UE_API MIR::FValueRef GetTextureUniformValue(MIR::FValueRef Value);
+	// Returns the uniform texture reference while preserving side effects.
+	UE_API MIR::FValueRef EmitTextureUniformValue(MIR::FValueRef Value);
 
 	// Returns the sampler type the texture behind a texture value was first declared with, SAMPLERTYPE_MAX if none.
 	UE_API EMaterialSamplerType GetTextureSamplerType(MIR::FValueRef Texture) const;
 
-	// Returns the uniform texture reference while preserving side effects.
-	UE_API MIR::FValueRef EmitTextureUniformValue(MIR::FValueRef Value);
-
-	// Returns the index of the texture a texture value binds among the textures the material references, INDEX_NONE
-	// when it has none.
-	static UE_API int32 GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value);
-
-	// Emits the texture representation selected for the supplied texture object.
-	UE_API MIR::FValueRef TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
-
-	// Gathers a channel from the material texture implementation selected by Texture's type.
+	// Raw texture reads of the material texture implementation selected by Texture's type: gather, automatic mip, explicit
+	// mip, mip bias and explicit gradients.
 	[[nodiscard]] UE_API MIR::FValueRef TextureGather(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
-
-	// Samples the material texture implementation selected by Texture's type.
 	[[nodiscard]] UE_API MIR::FValueRef TextureSample(MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
-
-	// Samples an explicit mip from the material texture implementation selected by Texture's type.
 	[[nodiscard]] UE_API MIR::FValueRef TextureSampleLevel(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
-
-	// Samples with a mip bias from the material texture implementation selected by Texture's type.
 	[[nodiscard]] UE_API MIR::FValueRef TextureSampleBias(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
-
-	// Samples with explicit gradients from the material texture implementation selected by Texture's type.
 	[[nodiscard]] UE_API MIR::FValueRef TextureSampleGrad(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
 
 	// Adapts a texture value to the resource ABI used by custom HLSL.
 	UE_API MIR::FValueRef CustomHLSLTextureInput(MIR::FValueRef Value);
-
-	// Emits the representation selected for the supplied texture collection.
-	UE_API MIR::FValueRef TextureCollection(FName Name, UTextureCollection* TextureCollection);
 
 	// Selects a typed texture from a texture collection.
 	UE_API MIR::FValueRef TextureFromCollection(MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType);
@@ -553,19 +645,191 @@ public:
 	// Returns the runtime element count of a texture collection.
 	UE_API MIR::FValueRef TextureCollectionCount(MIR::FValueRef Collection);
 
+	// The size of Texture in texels: float2 for 2D, float3 for an array (with the slice count) or a volume. Textures of a
+	// virtual texture collection have none.
+	UE_API MIR::FValueRef TextureSize(MIR::FValueRef Texture);
+
+	// The size of a texel of Texture in UV space.
+	UE_API MIR::FValueRef TextureTexelSize(MIR::FValueRef Texture);
+
+	// The size of the resident mips of Texture, which streaming may lower. Only Texture2D, Texture2DArray and Texture3D
+	// have one.
+	UE_API MIR::FValueRef TextureResidentSize(MIR::FValueRef Texture);
+
+	// How a sample picks its mip.
+	struct FTextureSampleMip
+	{
+		ETextureMipValueMode Mode = TMVM_None;
+
+		// The mip level of TMVM_MipLevel, or the mip bias of TMVM_MipBias.
+		MIR::FValueRef Value;
+
+		// The derivatives of the coordinates, for TMVM_Derivative.
+		MIR::FValueRef Ddx;
+		MIR::FValueRef Ddy;
+	};
+
+	struct FTextureSampleParams
+	{
+		FTextureSampleMip Mip;
+
+		// The channel of the 2x2 footprint read instead of a sample, unless TGM_None. A gather picks no mip.
+		ETextureGatherMode GatherMode = TGM_None;
+
+		// A texture with no asset, e.g. an extern, falls back from the asset sampler to a shared one.
+		ESamplerSourceMode SamplerSourceMode = SSM_FromTextureAsset;
+
+		// SAMPLERTYPE_MAX for the one the texture was declared with.
+		EMaterialSamplerType SamplerType = SAMPLERTYPE_MAX;
+
+		// Whether the view's mip bias applies, where it can: on 2D textures in surface and decal materials, from SM5.
+		bool bAutomaticViewMipBias = false;
+
+		MIR::EPrecisionFlags Precision = MIR::EPrecisionFlags::None;
+	};
+
+	// Samples Texture at TexCoords, with the texture streaming markup and, in compatibility mode, the sampler type check.
+	// Null if Texture, TexCoords or a derivative of Params.Mip is.
+	[[nodiscard]] UE_API MIR::FValueRef SampleTexture(MIR::FValueRef Texture, MIR::FValueRef TexCoords, const FTextureSampleParams& Params);
+
+	// Emits the markup telling the texture streaming build that Texture is sampled at TexCoords (float2). Returns a void
+	// value the caller must keep live, e.g. with SideEffect().
+	[[nodiscard]] UE_API MIR::FValueRef TextureStreamingCoordinates(MIR::FValueRef Texture, MIR::FValueRef TexCoords);
+
+	// Samples the curve in row Row (float) of Atlas at Time, where [0, 1] spans the curve, returning its color (float4).
+	[[nodiscard]] UE_API MIR::FValueRef SampleCurveAtlas(UCurveLinearColorAtlas* Atlas, MIR::FValueRef Row, MIR::FValueRef Time, MIR::EPrecisionFlags Precision);
+
+	struct FRuntimeVirtualTextureSampleParams
+	{
+		// Name of the texture parameter, or None for a texture that isn't a parameter.
+		FName Name;
+
+		// The texture sampled, with the content and page table packing it was made with.
+		URuntimeVirtualTexture* Texture = nullptr;
+		ERuntimeVirtualTextureMaterialType MaterialType = ERuntimeVirtualTextureMaterialType::BaseColor;
+		bool bSinglePhysicalSpace = true;
+
+		// The UV sampled at, or the absolute world position (double3) when bWorldPosition is set.
+		MIR::FValueRef Coordinates;
+		bool bWorldPosition = false;
+
+		FTextureSampleMip Mip;
+
+		// Whether the derivatives of Mip are those of the world position rather than of the UV.
+		bool bWorldDerivatives = false;
+
+		ESamplerSourceMode SamplerSourceMode = SSM_Clamp_WorldGroupSettings;
+		bool bEnableFeedback = true;
+	};
+
+	static constexpr int32 NumRuntimeVirtualTextureSampleValues = 8;
+
+	// Samples a runtime virtual texture, returning an FRuntimeVirtualTextureSample of BaseColor, Specular, Roughness,
+	// Normal, WorldHeight, Mask, Displacement and Mask4. Values the texture doesn't hold are defaults, and so is every value
+	// when the texture is null or the platform lacks virtual texturing.
+	[[nodiscard]] UE_API MIR::FValueRef SampleRuntimeVirtualTexture(const FRuntimeVirtualTextureSampleParams& Params);
+
+	// Samples attribute set AttributeSet (0 for A, 1 for B) of the sparse volume texture Texture at UVW (float3), returning
+	// a float4. Only the pixel and compute stages can sample it.
+	[[nodiscard]] UE_API MIR::FValueRef SampleSparseVolumeTexture(MIR::FValueRef Texture, MIR::FValueRef UVW, const FTextureSampleMip& Mip, int32 AttributeSet, ESamplerSourceMode SamplerSourceMode);
+
+	struct FMaterialCacheSampleParams
+	{
+		// The cache's tag layout, and the tag attributes to read.
+		const FMaterialCacheTagLayout* TagLayout = nullptr;
+		TConstArrayView<FMaterialCacheAttributeDecl> Attributes;
+
+		// Where the cache is: Source, a field or a tag offset (int); otherwise the cache of primitive ID Primitive (int), or
+		// of the shaded primitive when both are null.
+		MIR::FValueRef Source;
+		MIR::FValueRef Primitive;
+
+		// Whether the field is the one of the scene's global field grid covering the position, ignoring Source.
+		bool bGlobalField = false;
+
+		// The UV sampled at, or when bPosition is set, the absolute world position the field maps to a UV. Null for the
+		// first texture coordinate, or the world position of the pixel.
+		MIR::FValueRef Coordinates;
+		bool bPosition = false;
+
+		// Whether a position sample computes the address in the field in the shader rather than with the texture unit.
+		bool bAnalyticField = false;
+
+		// The surface distance where the field has no data.
+		float SurfaceDistanceFallback = 1024.0f;
+
+		// The derivatives of Mip are those of the UV.
+		FTextureSampleMip Mip;
+
+		// Whether to also read the geometric normal stored next to a world space normal.
+		bool bGeometricNormal = false;
+	};
+
+	// The sources of a material cache sample other than a field and the shaded primitive.
+	enum class EMaterialCacheSource : uint8
+	{
+		Primitive,
+
+		TagOffset,
+
+		// The global field grid's field covering the sampled position.
+		GlobalField,
+	};
+
+	// Emits a material cache source of Kind. Value (int) is the primitive ID or the tag offset.
+	[[nodiscard]] UE_API MIR::FValueRef MaterialCacheSource(EMaterialCacheSource Kind, MIR::FValueRef Value = {});
+
+	// Sets where and how Params samples. Source is null for the shaded primitive, a field, or a material cache source of
+	// constant kind. Options, null for the defaults, is a constant FMaterialCacheOptions for position samples. Returns the
+	// error, null if none.
+	[[nodiscard]] UE_API MIR::FValueRef SetMaterialCacheSampleSource(FMaterialCacheSampleParams& Params, MIR::FValueRef Source, MIR::FValueRef Options = {});
+
+	// Samples a material cache, returning a struct of the values of the attributes of Params.Attributes in order, then of
+	// the geometric normal if requested, named like the attributes of the tag. A surface distance, measured from the
+	// position sampled at, is an error when sampling at a UV, reported if it is read. Returns the error on error.
+	[[nodiscard]] UE_API MIR::FValueRef SampleMaterialCache(const FMaterialCacheSampleParams& Params);
+
 	// The maximum number of arguments ExternFromMaterialDecl() can pass to an extern.
 	static constexpr int32 MaxExternFromMaterialDeclArguments = 4;
-
-	// Returns true if a static bool parameter is emitted as a dynamic branch: its expression is dynamic, or the static
-	// parameter set holds it and it is forced dynamic. Forced means absent from the shader map id's static switches when
-	// translating for an id, otherwise forced by the static switch branch override registry on the emitter's shader platform.
-	UE_API bool IsStaticSwitchBranchDynamic(const UMaterialExpressionStaticBoolParameter* Parameter);
 
 	// Emits the extern implementing the FMaterialExternalCodeDeclaration with given name, as defined in the file
 	// BaseMaterialExpressions.ini, passing it at most MaxExternFromMaterialDeclArguments arguments. A name that does not
 	// map to any declaration is reported as an error when the extern is analyzed.
 	UE_API MIR::FValueRef ExternFromMaterialDecl(FName Name, TConstArrayView<MIR::FValueRef> Arguments = {});
 
+	enum class EPathTracingRayType : uint8
+	{
+		Main,
+		Shadow,
+		IndirectDiffuse,
+		IndirectSpecular,
+		IndirectVolume,
+	};
+
+	// Whether the code computes the previous frame (bool): true in the previous frame's world position offset, for motion
+	// vectors. Resolved when the HLSL is printed.
+	UE_API MIR::FValueRef IsPreviousFrame();
+
+	// Whether the shader runs for ray tracing (bool): false on platforms without ray tracing, else known at run time.
+	UE_API MIR::FValueRef IsRayTracingQuality();
+
+	// Whether the shader runs for the path tracer (bool). Known at run time.
+	UE_API MIR::FValueRef IsPathTracingQuality();
+
+	// Whether the path tracer traces a ray of Type (bool). Main means no other type. Known at run time.
+	UE_API MIR::FValueRef IsPathTracingRayType(EPathTracingRayType Type);
+
+	// A constant of the scalar or vector Type made of the first components of Components.
+	UE_API MIR::FValueRef ConstantPrimitive(MIR::FType Type, const FVector4f& Components);
+
+	// Emits VertexValue in the vertex stage and PixelValue in the pixel and compute stages, cast to their common type. A
+	// null value is an error reported only if its stage uses it; null if both are.
+	using MIR::FEmitter::StageSwitch;
+	[[nodiscard]] UE_API MIR::FValueRef StageSwitch(MIR::FValueRef VertexValue, MIR::FValueRef PixelValue);
+
+	// Interpolates VertexValue from the vertex stage to the pixel and compute stages. Lightmass evaluates it in the pixel
+	// stage directly, for legacy parity.
+	[[nodiscard]] UE_API MIR::FValueRef VertexInterpolator(MIR::FValueRef VertexValue);
 
 	// Verifies that Input is connected to a real expression, tracing through any reroute nodes iteratively.
 	// Returns null on success, otherwise the error value for the caller to flow (see UE_MIR_CHECK).
@@ -595,6 +859,10 @@ public:
 	// Emits the maximum corner of the object's local-space bounding box (float3).
 	UE_API MIR::FValueRef ObjectLocalBoundsMax();
 
+	// Emits the position of the pixel in the object's local-space bounding box, from 0 at its minimum corner to 1 at its
+	// maximum (float3).
+	UE_API MIR::FValueRef ObjectLocalBoundsUVW();
+
 	// Emits half the size (extent) of the pre-skinned local-space bounding box (float3).
 	UE_API MIR::FValueRef PreSkinnedLocalBoundsHalf();
 
@@ -621,13 +889,6 @@ public:
 
 	// Emits the tangent-to-world rotation matrix for the current pixel (float3x3).
 	UE_API MIR::FValueRef TangentToWorld();
-
-	// Transforms a vector, or a position when bIsPositionTransform is set, from one basis to another, like the Transform
-	// expressions do. A scalar in tangent space is taken as a height along the normal. Positions transformed to world space
-	// are double precision, everything else is float. PeriodicWorldTileSize and FirstPersonInterpolationAlpha are the
-	// optional inputs of the bases named after them.
-	UE_API MIR::FValueRef TransformVector(MIR::FValueRef Value, EMaterialCommonBasis SourceBasis, EMaterialCommonBasis DestBasis,
-		bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSize = {}, MIR::FValueRef FirstPersonInterpolationAlpha = {});
 
 	// Emits the pre-view translation that converts absolute to camera-relative (translated) world space (float3).
 	UE_API MIR::FValueRef GetPreViewTranslation();
@@ -677,8 +938,134 @@ public:
 	// Emits the instance-local-to-world transform (float4x4).
 	UE_API MIR::FValueRef GetInstanceToWorld();
 
+	// Transforms InputValue, a vector or a position (bIsPositionTransform), between bases. A scalar in tangent space is a
+	// height along the normal. Returns a float3, or a double3 for a world space position. The periodic world and first
+	// person bases need PeriodicWorldTileSizeValue and FirstPersonInterpolationAlphaValue. Positions have no tangent
+	// basis, and the first person basis is only a destination.
+	UE_API MIR::FValueRef TransformVector(MIR::FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
+		bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue = {}, MIR::FValueRef FirstPersonInterpolationAlphaValue = {});
+
 	// Emits elapsed game time in seconds (float); affected by game pause.
 	UE_API MIR::FValueRef GameTime();
+
+	// The distance cull fade of the primitive, 0 to 1. 1 when baking a material export or Lightmass, which render the
+	// material fully faded in.
+	UE_API MIR::FValueRef DistanceCullFade();
+
+	// The particle system's dynamic parameter at Index (0 to 3) (float4), Default where none is set.
+	UE_API MIR::FValueRef DynamicParameter(int32 Index, const FVector4f& Default);
+
+	// The distance from WorldPosition (absolute double3, or camera-relative float3) to the nearest surface of the global
+	// distance field (float).
+	UE_API MIR::FValueRef DistanceToNearestSurface(MIR::FValueRef WorldPosition);
+
+	// The gradient of the global distance field at WorldPosition (absolute double3, or camera-relative float3) (float3).
+	UE_API MIR::FValueRef DistanceFieldGradient(MIR::FValueRef WorldPosition);
+
+	// The ambient occlusion the global distance field approximates at WorldPosition (absolute double3, or camera-relative
+	// float3) around Normal (float3), the vertex normal if null: NumSteps steps (clamped to 1 to 4) from BaseDistance up
+	// to Radius, each StepScale (at least 1) times longer than the previous. Radius is read only with more than one step.
+	UE_API MIR::FValueRef DistanceFieldApproxAO(MIR::FValueRef WorldPosition, MIR::FValueRef Normal, MIR::FValueRef BaseDistance, MIR::FValueRef Radius, uint32 NumSteps, float StepScale);
+
+	struct FNoiseParams
+	{
+		// The noise function, NOISEFUNCTION_SimplexTex by default.
+		ENoiseFunction Function = ENoiseFunction(0);
+		int32 Quality = 1;
+
+		// The number of octaves, clamped to 1 to 10, each LevelScale times smaller than the previous one.
+		int32 Levels = 6;
+		float LevelScale = 2.0f;
+
+		// Whether each octave adds the absolute value of its noise, for sharp ridges.
+		bool bTurbulence = true;
+		float Scale = 1.0f;
+		float OutputMin = -1.0f;
+		float OutputMax = 1.0f;
+
+		bool bTiling = false;
+		float RepeatSize = 512.0f;
+	};
+
+	// The noise at WorldPosition (absolute double3) (float). FilterWidth (float), null for 0, fades out the octaves finer
+	// than it.
+	UE_API MIR::FValueRef Noise(MIR::FValueRef WorldPosition, MIR::FValueRef FilterWidth, const FNoiseParams& Params);
+
+	// Overload taking a constant FNoiseOptions, the defaults if null.
+	UE_API MIR::FValueRef Noise(MIR::FValueRef WorldPosition, MIR::FValueRef FilterWidth, MIR::FValueRef Options);
+
+	// The vector noise Function at Position (float3): a float4 for the Perlin gradient (the gradient and the value) and
+	// Voronoi (the nearest point and its distance), a float3 for the others. Tiling repeats it every TileSize units.
+	UE_API MIR::FValueRef VectorNoise(MIR::FValueRef Position, EVectorNoiseFunction Function, int32 Quality, bool bTiling, float TileSize);
+
+	// The Sobol point Index (int) of the cell Cell (float2), scrambled by Seed (float2) (float2: the cell plus the point in
+	// it).
+	UE_API MIR::FValueRef Sobol(MIR::FValueRef Cell, MIR::FValueRef Index, MIR::FValueRef Seed);
+
+	// The Sobol point Index (int) of the pixel for the current frame, scrambled by Seed (float2) (float2, from 0 to 1).
+	UE_API MIR::FValueRef TemporalSobol(MIR::FValueRef Index, MIR::FValueRef Seed);
+
+	// Color (float3 or float4) converted from sRGB to the engine's working color space, keeping its alpha.
+	UE_API MIR::FValueRef SRGBColorToWorkingColorSpace(MIR::FValueRef Color);
+
+	// The attributes of the hair strand being shaded (FHairAttributes), its tangent in tangent space if bTangentSpace.
+	UE_API MIR::FValueRef HairAttributes(bool bTangentSpace);
+
+	// The color of hair of melanin (float), redness (float) and dye color (float3) (float3).
+	UE_API MIR::FValueRef HairColor(MIR::FValueRef Melanin, MIR::FValueRef Redness, MIR::FValueRef DyeColor);
+
+	// Whether the post process volumes set the user flag at bit BitIndex (int) (float, 0 or 1). Reports a constant
+	// negative index.
+	UE_API MIR::FValueRef PostVolumeUserFlagTest(MIR::FValueRef BitIndex);
+
+	// UV (float2) mapped to the UV of the AR passthrough camera (float2).
+	UE_API MIR::FValueRef MapARPassthroughCameraUV(MIR::FValueRef UV);
+
+	// The physics field Target at WorldPosition (absolute, float3), the pixel's if null: sampled from the field's texture
+	// if bSample, otherwise evaluated. A vector field is a float3, the others a float. Zero on mobile.
+	UE_API MIR::FValueRef PhysicsField(MIR::FValueRef WorldPosition, EFieldVectorType Target, bool bSample);
+	UE_API MIR::FValueRef PhysicsField(MIR::FValueRef WorldPosition, EFieldScalarType Target, bool bSample);
+	UE_API MIR::FValueRef PhysicsField(MIR::FValueRef WorldPosition, EFieldIntegerType Target, bool bSample);
+
+	// The offset of a SpeedTree vertex (float3), in the vertex stage: Geometry, Wind and LOD (int) are an
+	// ESpeedTreeGeometryType, an ESpeedTreeWindType and an ESpeedTreeLODType; ExtraBend (float3, world space) bends it
+	// more if bUseExtraBend, zero if null.
+	UE_API MIR::FValueRef SpeedTree(MIR::FValueRef Geometry, MIR::FValueRef Wind, MIR::FValueRef LOD, float BillboardThreshold, bool bUseExtraBend, MIR::FValueRef ExtraBend, bool bAccurateWindVelocities);
+
+	// The shading model Model (int), for the ShadingModel material attribute; the default lit one where the platform masks
+	// it out.
+	UE_API MIR::FValueRef ShadingModel(EMaterialShadingModel Model);
+
+	// The scene texture Id, an object SampleSceneTexture and SceneTextureViewSize read.
+	UE_API MIR::FValueRef SceneTexture(ESceneTextureId Id);
+
+	// The user scene texture Name, an object like SceneTexture: the texture post process materials write and read by name.
+	UE_API MIR::FValueRef UserSceneTexture(FName Name);
+
+	// The scene texture SceneTexture at UV (float2), a viewport UV, the pixel's if null (float4), filtered bilinearly if
+	// bFiltered; bClamped clamps the pixel's UV too, for lower resolution user scene textures. Checks that the material
+	// can read it, e.g. not an opaque surface.
+	UE_API MIR::FValueRef SampleSceneTexture(MIR::FValueRef SceneTexture, MIR::FValueRef UV, bool bFiltered, bool bClamped = false);
+
+	// The view size of the scene texture SceneTexture (float4): its size in pixels, then the inverse. Doesn't read the
+	// texture.
+	UE_API MIR::FValueRef SceneTextureViewSize(MIR::FValueRef SceneTexture);
+
+	// The color of the scene behind the surface at UV (float2), a viewport UV, or an offset fraction from the pixel's
+	// screen position if bOffsetFraction; the pixel's if null (float4).
+	UE_API MIR::FValueRef SceneColor(MIR::FValueRef UV, bool bOffsetFraction);
+
+	// The depth of the scene at UV (float).
+	UE_API MIR::FValueRef SceneDepth(MIR::FValueRef UV, bool bOffsetFraction);
+
+	// The depth of the scene under single layer water at UV (float), FallbackDepth (float) where there is no water.
+	UE_API MIR::FValueRef SceneDepthWithoutWater(MIR::FValueRef UV, bool bOffsetFraction, MIR::FValueRef FallbackDepth);
+
+	// The decal buffer Id at UV (float2), a viewport UV, the pixel's if null (float4).
+	UE_API MIR::FValueRef SampleDBufferTexture(EDBufferTextureId Id, MIR::FValueRef UV);
+
+	// The path tracer buffer Id at UV (float2), the pixel's if null (float4). Only post process materials read them.
+	UE_API MIR::FValueRef SamplePathTracingBufferTexture(EPathTracingBufferTextureId Id, MIR::FValueRef UV);
 
 	// Emits elapsed real time in seconds (float); unaffected by game pause.
 	UE_API MIR::FValueRef RealTime();
@@ -826,15 +1213,6 @@ public:
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<MIR::FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> DedicatedEntryPointFlags);
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<MIR::FValueRef> Args, EMaterialOutputFrequency Frequency, EMaterialCustomOutputEvaluation Evaluation);
 
-	// Returns the material output the given root output of Module implements, or null if it implements none.
-	static UE_API const FOutputInfo* FindOutputInfo(const MIR::FModule& Module, const MIR::FInstruction* Output);
-
-	// Returns the custom output groups emitted into Module.
-	static UE_API TConstArrayView<FCustomOutputGroup> GetCustomOutputGroups(const MIR::FModule& Module);
-
-	// Returns the custom outputs emitted into Module, see FCustomOutputGroup::CustomOutputInstructionsBegin.
-	static UE_API TConstArrayView<FCustomOutput> GetCustomOutputs(const MIR::FModule& Module);
-
 	/*---------------------------------- Initialization --------------------------------*/
 
 	// Sets what the emitter emits for and declares the material entry points and the MaterialAttributes aggregate in the
@@ -873,6 +1251,53 @@ private:
 	// Shared implementation of the SetCustomOutputs overloads.
 	void EmitCustomOutputs(FStringView Name, TConstArrayView<MIR::FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> DedicatedEntryPointFlags, EMaterialCustomOutputEvaluation Evaluation);
 };
+
+// Queries of the material translation, which emit nothing.
+namespace MaterialTranslation
+{
+	// Returns the texture object represented by a texture value, when one exists.
+	UE_API UObject* GetTextureObject(MIR::FValueRef Value);
+
+	// Returns the uniform texture reference represented by a texture value.
+	UE_API MIR::FValueRef GetTextureUniformValue(MIR::FValueRef Value);
+
+	// Returns the index of the texture a texture value binds among the textures the material references, INDEX_NONE
+	// when it has none.
+	UE_API int32 GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value);
+
+	// Returns the material value type represented by a texture object.
+	UE_API EMaterialValueType GetTextureMaterialValueType(const UObject* TextureObject);
+
+	// Inverse of FMaterialEmitter::TypeFromMaterialValue. Returns the EMaterialValueType that best matches the given MIR
+	// type, or MCT_Unknown when no exact mapping exists. Useful when an MIR value has no backing UObject (e.g. textures
+	// produced by an FExtern) and the legacy material API still needs an EMaterialValueType.
+	UE_API EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type);
+
+	// Returns the MaterialAttributes aggregate declared in Module.
+	UE_API const MIR::FAggregate* GetMaterialAttributesAggregate(const MIR::FModule& Module);
+
+	// Returns the material output the given root output of Module implements, or null if it implements none.
+	UE_API const FMaterialEmitter::FOutputInfo* FindOutputInfo(const MIR::FModule& Module, const MIR::FInstruction* Output);
+
+	// Returns the custom output groups emitted into Module.
+	UE_API TConstArrayView<FMaterialEmitter::FCustomOutputGroup> GetCustomOutputGroups(const MIR::FModule& Module);
+
+	// Returns the custom outputs emitted into Module, see FCustomOutputGroup::CustomOutputInstructionsBegin.
+	UE_API TConstArrayView<FMaterialEmitter::FCustomOutput> GetCustomOutputs(const MIR::FModule& Module);
+
+	// The type of the objects of Kind, e.g. FMaterialCacheTag.
+	UE_API MIR::FType GetObjectType(EMaterialObject Kind);
+
+	// The object of Kind Value is, null if it is none.
+	UE_API const FMaterialObject* GetObject(MIR::FValueRef Value, EMaterialObject Kind);
+
+	// FHairAttributes, the struct of the attributes of a hair strand. Shared by every module.
+	UE_API const MIR::FAggregate* GetHairAttributesAggregate();
+
+	// FNoiseOptions: the members of FMaterialEmitter::FNoiseParams in order, without their b prefix, the function an int,
+	// with the same defaults. Shared by every module.
+	UE_API const MIR::FAggregate* GetNoiseOptionsAggregate();
+}
 
 
 #undef UE_API

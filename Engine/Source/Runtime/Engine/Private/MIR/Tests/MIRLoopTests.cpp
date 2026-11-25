@@ -9,409 +9,19 @@
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"
+#include "MIR/Tests/MIRTestInterpreter.h"
 #include "MIR/Tests/MIRTestUtils.h"
 
-// These tests build loops with the core emitter, analyze them, and run the resulting linked instruction lists through a
-// small interpreter that follows HLSL scoping rules: a value can only be read after it is evaluated and while the block
-// evaluating it is executing. That verifies both the loop semantics and that the analyzer placed every instruction in a
-// block where it can legally run. Where values are placed is also checked on the module dump.
+// These tests build loops with the core emitter, analyze them, and run the linked instruction lists through the test
+// interpreter. That verifies both the loop semantics and that the analyzer placed every instruction in a block where it
+// can legally run. Placement is also checked on the module dump.
 namespace UE::MIRLoopTests
 {
 	using namespace UE::MIRTests;
 	using FValueRef = MIR::FValueRef;
 	using FBuildFunction = TFunction<FValueRef(FTestEmitter&)>;
-	using FComponents = TArray<double, TInlineAllocator<4>>;
 
 	static const TCHAR* TestOutputName = TEXT("LoopTest");
-
-	// Executes the linked instruction lists of an entry point.
-	class FInterpreter
-	{
-	public:
-		FInterpreter(const MIR::FModule& InModule, int32 InEntryPointIndex)
-			: Module(InModule)
-			, EntryPointIndex(InEntryPointIndex)
-		{
-		}
-
-		// Executes the entry point and returns the value of its only output. Returns false and sets OutError on failure.
-		bool Run(TArray<double>& OutValue, FString& OutError)
-		{
-			ExecuteBlock(Module.GetEntryPoint(EntryPointIndex).RootBlock, [] {});
-			if (Error.IsEmpty() && !Output.IsSet())
-			{
-				Error = TEXT("The entry point did not set its output.");
-			}
-			if (!Error.IsEmpty())
-			{
-				OutError = Error;
-				return false;
-			}
-			OutValue = TArray<double>(*Output);
-			return true;
-		}
-
-	private:
-		const MIR::FModule& Module;
-		int32 EntryPointIndex;
-
-		// Values of the instructions evaluated by the blocks currently executing.
-		TMap<const MIR::FValue*, FComponents> Values;
-
-		// The current iteration of a running loop.
-		struct FLoopIteration
-		{
-			FComponents Value;
-			int64 Index;
-		};
-
-		// Current iteration of each loop currently running, by iteration value.
-		TMap<const MIR::FValue*, FLoopIteration> LoopIterations;
-
-		// The number of user function calls run so far (see VK_Call).
-		int32 NumCallsRun = 0;
-
-		TOptional<FComponents> Output;
-		FString Error;
-
-		void Fail(FString Message)
-		{
-			if (Error.IsEmpty())
-			{
-				Error = MoveTemp(Message);
-			}
-		}
-
-		// Preshader values are evaluated on the CPU, they are linked but never lowered to HLSL.
-		static bool IsPreshaderEvaluated(const MIR::FInstruction* Instr)
-		{
-			return Instr->HasFlags(MIR::EValueFlags::Preshader) && !Instr->HasFlags(MIR::EValueFlags::TrivialTailSwizzle);
-		}
-
-		static MIR::EScalarKind GetScalarKind(const MIR::FValue* Value)
-		{
-			return Value->Type.GetPrimitive().ScalarKind;
-		}
-
-		static double ConvertToScalarKind(double X, MIR::EScalarKind Kind)
-		{
-			switch (Kind)
-			{
-				case MIR::EScalarKind::Boolean: return X != 0.0 ? 1.0 : 0.0;
-				case MIR::EScalarKind::Integer: return FMath::TruncToDouble(X);
-				case MIR::EScalarKind::Float: return static_cast<double>(static_cast<float>(X));
-				default: return X;
-			}
-		}
-
-		// Executes the instructions in Block. Values evaluated by it are discarded when the block ends, after BeforeScopeExit runs.
-		void ExecuteBlock(const MIR::FBlock& Block, TFunctionRef<void()> BeforeScopeExit)
-		{
-			TArray<const MIR::FInstruction*, TInlineAllocator<16>> EvaluatedInstructions;
-			for (const MIR::FInstruction* Instr = Block.Instructions; Instr && Error.IsEmpty(); Instr = Instr->GetNext(EntryPointIndex))
-			{
-				if (IsPreshaderEvaluated(Instr))
-				{
-					continue;
-				}
-				FComponents Value = Execute(Instr);
-				Values.Add(Instr, MoveTemp(Value));
-				EvaluatedInstructions.Add(Instr);
-			}
-
-			if (Error.IsEmpty())
-			{
-				BeforeScopeExit();
-			}
-
-			for (const MIR::FInstruction* Instr : EvaluatedInstructions)
-			{
-				Values.Remove(Instr);
-			}
-		}
-
-		FComponents Read(const MIR::FValue* Value)
-		{
-			if (const FComponents* Found = Values.Find(Value))
-			{
-				return *Found;
-			}
-
-			if (const MIR::FConstant* Constant = Value->As<MIR::FConstant>())
-			{
-				switch (GetScalarKind(Constant))
-				{
-					case MIR::EScalarKind::Boolean: return { Constant->Boolean ? 1.0 : 0.0 };
-					case MIR::EScalarKind::Integer: return { static_cast<double>(Constant->Integer) };
-					case MIR::EScalarKind::Float: return { static_cast<double>(Constant->Float) };
-					case MIR::EScalarKind::Double: return { Constant->Double };
-					default: break;
-				}
-			}
-
-			if (const MIR::FPrimitiveUniform* Uniform = Value->As<MIR::FPrimitiveUniform>())
-			{
-				return Read(FTestEmitter::GetUniformDefault(Module, Uniform));
-			}
-
-			// Preshader and constant instructions don't depend on anything the GPU evaluates, so evaluate them on the spot.
-			const MIR::FInstruction* Instr = MIR::AsInstruction(Value);
-			if (Instr && (IsPreshaderEvaluated(Instr) || Instr->IsConstant()))
-			{
-				return Execute(Instr);
-			}
-
-			Fail(FString::Printf(TEXT("A %s is read before it is evaluated, or outside of the block evaluating it."), MIR::LexToString(Value->Kind)));
-			return { 0.0 };
-		}
-
-		// Reads the component with given index, broadcasting scalars.
-		static double GetComponent(const FComponents& Components, int32 Index)
-		{
-			return Components.IsEmpty() ? 0.0 : Components[FMath::Min(Index, Components.Num() - 1)];
-		}
-
-		// Returns the number of components of a value of given type. Aggregates store their attributes one after the other.
-		static int32 GetNumComponents(const MIR::FType& Type)
-		{
-			if (const MIR::FAggregate* Aggregate = Type.AsAggregate())
-			{
-				int32 NumComponents = 0;
-				for (const MIR::FAggregateAttribute& Attribute : Aggregate->Attributes)
-				{
-					NumComponents += GetNumComponents(Attribute.Type);
-				}
-				return NumComponents;
-			}
-			return Type.IsPrimitive() ? Type.GetPrimitive().NumComponents() : 1;
-		}
-
-		FComponents ExecuteOperator(const MIR::FOperator* Operator)
-		{
-			const MIR::FValue* Args[] = { Operator->AArg, Operator->BArg, Operator->CArg };
-			FComponents ArgValues[3];
-			for (int32 ArgIndex = 0; ArgIndex < MIR::GetOperatorArity(Operator->Op); ++ArgIndex)
-			{
-				ArgValues[ArgIndex] = Read(Args[ArgIndex]);
-			}
-
-			FComponents Result;
-			const int32 NumComponents = Operator->Type.GetPrimitive().NumComponents();
-			for (int32 Index = 0; Index < NumComponents; ++Index)
-			{
-				const double A = GetComponent(ArgValues[0], Index);
-				const double B = GetComponent(ArgValues[1], Index);
-				const double C = GetComponent(ArgValues[2], Index);
-				double R = 0.0;
-				switch (Operator->Op)
-				{
-					case MIR::UO_Negate: R = -A; break;
-					case MIR::UO_Not: R = A == 0.0; break;
-					case MIR::UO_Abs: R = FMath::Abs(A); break;
-					case MIR::UO_Floor: R = FMath::FloorToDouble(A); break;
-					case MIR::UO_Frac: R = A - FMath::FloorToDouble(A); break;
-					case MIR::UO_Saturate: R = FMath::Clamp(A, 0.0, 1.0); break;
-					case MIR::BO_Equals: R = A == B; break;
-					case MIR::BO_NotEquals: R = A != B; break;
-					case MIR::BO_GreaterThan: R = A > B; break;
-					case MIR::BO_GreaterThanOrEquals: R = A >= B; break;
-					case MIR::BO_LessThan: R = A < B; break;
-					case MIR::BO_LessThanOrEquals: R = A <= B; break;
-					case MIR::BO_And: R = A != 0.0 && B != 0.0; break;
-					case MIR::BO_Or: R = A != 0.0 || B != 0.0; break;
-					case MIR::BO_Add: R = A + B; break;
-					case MIR::BO_Subtract: R = A - B; break;
-					case MIR::BO_Multiply: R = A * B; break;
-					case MIR::BO_Divide:
-					case MIR::BO_DivideFast: R = A / B; break;
-					case MIR::BO_Modulo:
-					case MIR::BO_Fmod: R = FMath::Fmod(A, B); break;
-					case MIR::BO_Max: R = FMath::Max(A, B); break;
-					case MIR::BO_Min: R = FMath::Min(A, B); break;
-					case MIR::TO_Clamp: R = FMath::Clamp(A, B, C); break;
-					case MIR::TO_Lerp: R = A + C * (B - A); break;
-					case MIR::TO_Select: R = A != 0.0 ? B : C; break;
-					default:
-						Fail(FString::Printf(TEXT("Operator %s is not supported by the test interpreter."), MIR::LexToString(Operator->Op)));
-						break;
-				}
-				Result.Add(ConvertToScalarKind(R, GetScalarKind(Operator)));
-			}
-			return Result;
-		}
-
-		FComponents Execute(const MIR::FInstruction* Instr)
-		{
-			switch (Instr->Kind)
-			{
-				case MIR::VK_Nop:
-					return {};
-
-				case MIR::VK_RootOutput:
-					Output = Read(static_cast<const MIR::FRootOutput*>(Instr)->Arg);
-					return {};
-
-				case MIR::VK_Composite:
-				{
-					const MIR::FComposite* Composite = static_cast<const MIR::FComposite*>(Instr);
-					FComponents Result;
-
-					// Attributes that aren't live are left zero, as their values are never evaluated.
-					if (const MIR::FAggregate* Aggregate = Composite->Type.AsAggregate())
-					{
-						TConstArrayView<MIR::FValue*> Attributes = Composite->GetComponents();
-						for (int32 Index = 0; Index < Attributes.Num(); ++Index)
-						{
-							const FComponents Attribute = Attributes[Index] && Composite->IsComponentLive(Index, EntryPointIndex) ? Read(Attributes[Index]) : FComponents{};
-							for (int32 ComponentIndex = 0; ComponentIndex < GetNumComponents(Aggregate->Attributes[Index].Type); ++ComponentIndex)
-							{
-								Result.Add(GetComponent(Attribute, ComponentIndex));
-							}
-						}
-						return Result;
-					}
-
-					for (const MIR::FValue* Component : Composite->GetComponents())
-					{
-						for (double X : Read(Component))
-						{
-							Result.Add(ConvertToScalarKind(X, GetScalarKind(Instr)));
-						}
-					}
-					return Result;
-				}
-
-				case MIR::VK_Operator:
-					return ExecuteOperator(static_cast<const MIR::FOperator*>(Instr));
-
-				case MIR::VK_Subscript:
-				{
-					const MIR::FSubscript* Subscript = static_cast<const MIR::FSubscript*>(Instr);
-					if (const MIR::FAggregate* Aggregate = Subscript->Arg->Type.AsAggregate())
-					{
-						int32 Offset = 0;
-						for (int32 Index = 0; Index < Subscript->Index; ++Index)
-						{
-							Offset += GetNumComponents(Aggregate->Attributes[Index].Type);
-						}
-						const FComponents Arg = Read(Subscript->Arg);
-						FComponents Result;
-						for (int32 ComponentIndex = 0; ComponentIndex < GetNumComponents(Subscript->Type); ++ComponentIndex)
-						{
-							Result.Add(GetComponent(Arg, Offset + ComponentIndex));
-						}
-						return Result;
-					}
-					return { GetComponent(Read(Subscript->Arg), Subscript->Index) };
-				}
-
-				case MIR::VK_Scalar:
-					return { ConvertToScalarKind(GetComponent(Read(static_cast<const MIR::FScalar*>(Instr)->Arg), 0), GetScalarKind(Instr)) };
-
-				case MIR::VK_PrecisionCast:
-					return Read(static_cast<const MIR::FPrecisionCast*>(Instr)->Arg);
-
-				case MIR::VK_SideEffect:
-					return Read(static_cast<const MIR::FSideEffect*>(Instr)->PassthroughValue);
-
-				case MIR::VK_StageSwitch:
-					return Read(static_cast<const MIR::FStageSwitch*>(Instr)->Args[Module.GetEntryPoint(EntryPointIndex).Stage]);
-
-				// A single pixel has no neighbors, so every value is constant across the screen.
-				case MIR::VK_PartialDerivative:
-				{
-					FComponents Result;
-					Result.Init(0.0, Read(static_cast<const MIR::FPartialDerivative*>(Instr)->Arg).Num());
-					return Result;
-				}
-
-				// User functions are opaque to the interpreter, which models them as having a side effect: a call returns the
-				// number of calls run so far, so where and how many times it runs shows in the result.
-				case MIR::VK_Call:
-				{
-					const MIR::FCall* Call = static_cast<const MIR::FCall*>(Instr);
-					for (int32 ArgumentIndex = 0; ArgumentIndex < Call->NumArguments; ++ArgumentIndex)
-					{
-						Read(Call->Arguments[ArgumentIndex]);
-					}
-					++NumCallsRun;
-					FComponents Result;
-					Result.Init((double)NumCallsRun, GetNumComponents(Call->Type));
-					return Result;
-				}
-
-				// The test texture is never bound, so samples read zero. Reading the arguments still checks their placement.
-				case MIR::VK_TextureRead:
-				{
-					const MIR::FTextureRead* TextureRead = static_cast<const MIR::FTextureRead*>(Instr);
-					Read(TextureRead->TexCoord);
-					if (TextureRead->MipValue)
-					{
-						Read(TextureRead->MipValue);
-					}
-					FComponents Result;
-					Result.Init(0.0, GetNumComponents(TextureRead->Type));
-					return Result;
-				}
-
-				case MIR::VK_Branch:
-				{
-					const MIR::FBranch* Branch = static_cast<const MIR::FBranch*>(Instr);
-					const bool bCondition = GetComponent(Read(Branch->ConditionArg), 0) != 0.0;
-					FComponents Result;
-					ExecuteBlock(bCondition ? Branch->TrueBlock[EntryPointIndex] : Branch->FalseBlock[EntryPointIndex], [this, Branch, bCondition, &Result]
-					{
-						Result = Read(bCondition ? Branch->TrueArg : Branch->FalseArg);
-					});
-					return Result;
-				}
-
-				case MIR::VK_LoopIterationValue:
-				case MIR::VK_LoopIterationIndex:
-				{
-					const MIR::FValue* IterationValue = Instr->IsA(MIR::VK_LoopIterationValue) ? Instr : static_cast<const MIR::FLoopIterationIndex*>(Instr)->IterationValueArg;
-					const FLoopIteration* Iteration = LoopIterations.Find(IterationValue);
-					if (!Iteration)
-					{
-						Fail(TEXT("A loop iteration value or index is evaluated outside of its loop."));
-						return { 0.0 };
-					}
-					return Instr->IsA(MIR::VK_LoopIterationValue) ? Iteration->Value : FComponents{ static_cast<double>(Iteration->Index) };
-				}
-
-				case MIR::VK_Loop:
-				{
-					const MIR::FLoop* Loop = static_cast<const MIR::FLoop*>(Instr);
-					FLoopIteration Iteration{ Read(Loop->InitArg), 0 };
-
-					// Bounded so that a broken count can't hang the test.
-					const int64 Count = FMath::Min(static_cast<int64>(GetComponent(Read(Loop->CountArg), 0)), int64(1) << 16);
-					for (; Iteration.Index < Count && Error.IsEmpty(); ++Iteration.Index)
-					{
-						LoopIterations.Add(Loop->IterationValueArg, Iteration);
-						FComponents Next;
-						bool bContinue = true;
-						ExecuteBlock(Loop->BodyBlock[EntryPointIndex], [this, Loop, &Next, &bContinue]
-						{
-							Next = Read(Loop->NextArg);
-							bContinue = !Loop->ConditionArg || GetComponent(Read(Loop->ConditionArg), 0) != 0.0;
-						});
-						Iteration.Value = MoveTemp(Next);
-						if (!bContinue)
-						{
-							break;
-						}
-					}
-					LoopIterations.Remove(Loop->IterationValueArg);
-					return Iteration.Value;
-				}
-
-				default:
-					Fail(FString::Printf(TEXT("%s is not supported by the test interpreter."), MIR::LexToString(Instr->Kind)));
-					return { 0.0 };
-			}
-		}
-	};
 
 	struct FResult
 	{
@@ -453,6 +63,7 @@ namespace UE::MIRLoopTests
 		}
 
 		FInterpreter Interpreter{ Test.Module, EntryPointIndex };
+		Interpreter.GetUniformDefault = [&Test](const MIR::FPrimitiveUniform* Uniform) { return FTestEmitter::GetUniformDefault(Test.Module, Uniform); };
 		Interpreter.Run(Result.Value, Result.InterpreterError);
 		Result.Dump = Test.Dump();
 		return Result;
@@ -537,14 +148,106 @@ namespace UE::MIRLoopTests
 		return Em.Loop(Outer, Float(Em, 0.0f), Int(Em, OuterCount), Em.Add(Outer, InnerResult));
 	}
 
-	// Calls a user HLSL function taking no argument and returning a float, which the interpreter models as having a side effect.
-	static FValueRef CallTestFunction(FTestEmitter& Em)
+	static const TCHAR* TestFunctionName = TEXT("LoopTestFunction");
+	static const TCHAR* PureTestFunctionName = TEXT("LoopTestPureFunction");
+
+	// Calls a user HLSL function returning a float, impure unless bPure, whose runs the interpreter counts. It takes
+	// Argument if set.
+	static FValueRef CallTestFunction(FTestEmitter& Em, bool bPure = false, FValueRef Argument = {})
 	{
 		MIR::FFunctionHLSLDesc Desc;
-		Desc.Name = TEXTVIEW("LoopTestFunction");
+		Desc.Name = bPure ? PureTestFunctionName : TestFunctionName;
 		Desc.ReturnType = MIR::FType::MakeFloatScalar();
 		Desc.Code = TEXTVIEW("return 1.0f;");
-		return Em.Call(Em.FunctionHLSL(Desc), {});
+		Desc.bPure = bPure;
+		if (!Argument)
+		{
+			return Em.Call(Em.FunctionHLSL(Desc), {});
+		}
+		verify(Desc.PushInputOnlyParameter(TEXT("X"), Argument->Type));
+		return Em.Call(Em.FunctionHLSL(Desc), { Argument });
+	}
+
+	// A float to float extern with the given flags, named after them.
+	struct FEffectTestExtern
+	{
+		MIR::EExternFlags Flags;
+
+		static const TCHAR* GetName(MIR::EExternFlags InFlags)
+		{
+			return EnumHasAnyFlags(InFlags, MIR::EExternFlags::Pure) ? TEXT("PureTestExtern") : TEXT("TestExtern");
+		}
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = GetName(Flags),
+				.Type = MIR::FType::MakeFloatScalar(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials | Flags,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXTVIEW("EffectTest($0)");
+		}
+	};
+
+	static FValueRef EffectExtern(FTestEmitter& Em, MIR::EExternFlags Flags, FValueRef Argument)
+	{
+		return Em.Extern<FEffectTestExtern>({ Flags }, Argument);
+	}
+
+	// A module outputting one value from its pixel entry point, analyzed and run through the interpreter.
+	struct FEffectsModule
+	{
+		FTestModule Test;
+		int32 EntryPointIndex = INDEX_NONE;
+
+		TArray<double> Value;
+
+		// How many times each user function and extern ran, by name.
+		TMap<FString, int32> NumRuns;
+
+		// Builds, analyzes and runs the module outputting the value Build returns. Failing is a test error.
+		bool Run(FAutomationTestBase& AutomationTest, bool bCompatibilityMode, TFunctionRef<FValueRef(FTestEmitter&)> Build)
+		{
+			const bool bBuilt = Test.BuildOrError(AutomationTest, bCompatibilityMode, [this, &Build](FTestEmitter& Em)
+			{
+				const FValueRef Output = Build(Em);
+				EntryPointIndex = Em.GetStageEntryPoint(MIR::Stage_Pixel);
+				Em.RootOutput(EntryPointIndex, TestOutputName, Output);
+			});
+			if (!bBuilt)
+			{
+				return false;
+			}
+
+			FInterpreter Interpreter{ Test.Module, EntryPointIndex };
+			Interpreter.GetUniformDefault = [this](const MIR::FPrimitiveUniform* Uniform) { return FTestEmitter::GetUniformDefault(Test.Module, Uniform); };
+			FString InterpreterError;
+			if (!Interpreter.Run(Value, InterpreterError))
+			{
+				AutomationTest.AddError(InterpreterError);
+				return false;
+			}
+			NumRuns = Interpreter.GetNumRuns();
+			return true;
+		}
+
+		const MIR::FBlock* GetBlock(FValueRef Instr) const
+		{
+			return MIR::AsInstruction(Instr.Value)->Linkage[EntryPointIndex].Block;
+		}
+	};
+
+	// A loop of NumIterations iterations adding MakeValue(iteration value) at each one. With bExitCondition, it has an exit
+	// condition that is never met.
+	static FValueRef LoopAdding(FTestEmitter& Em, TFunctionRef<FValueRef(FValueRef Loop)> MakeValue, int32 NumIterations, bool bExitCondition = false)
+	{
+		const FValueRef Loop = MakeIterationValue(Em, Float(Em, 0.0f));
+		const FValueRef Condition = bExitCondition ? Em.Operator(MIR::BO_LessThan, Loop, Float(Em, 1000.0f)) : FValueRef{};
+		return Em.Loop(Loop, Float(Em, 0.0f), Int(Em, NumIterations), Em.Add(Em.Add(Loop, Float(Em, 1.0f)), MakeValue(Loop)), Condition);
 	}
 
 	// The red channel of the test texture, referenced by the test material, sampled with an automatic or the given mip level.
@@ -865,7 +568,7 @@ namespace UE::MIRLoopTests
 			return Em.Add(SumOfIndices(Em, Int(Em, 200)), SumOfIndices(Em, Int(Em, 100)));
 		}, {}, TEXT("in total") });
 
-		// A call to a user function may have side effects, so it runs in the loop body even though it doesn't depend on the
+		// A call to an impure user function has side effects, so it runs in the loop body even though it doesn't depend on the
 		// iteration, as does a value depending on it. Hoisted, each would run once instead of four times.
 		Cases.Add({ TEXT("ImpureCallNotHoisted"), [](FTestEmitter& Em)
 		{
@@ -1380,6 +1083,149 @@ namespace UE::MIRLoopTests
 			Test.AddError(FString::Printf(TEXT("%s Expected '%s' in this order in the dump:\n%s"), *Context, *FString::Join(Case.ExpectedDumpOrder, TEXT("', '")), *Result.Dump));
 		}
 	}
+}
+
+// Which identical instructions are shared, and where the analysis places them: a pure one where it runs the least, e.g.
+// out of a loop, any other where its users are, and one that runs where it is emitted is never shared.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMIREffectsTest, "System.Engine.MIR.Effects", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMIREffectsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MIRLoopTests;
+	using EFlags = MIR::EExternFlags;
+
+	for (const bool bCompatibilityMode : { true, false })
+	{
+		// Sharing is decided when the instruction is emitted.
+		{
+			FTestModule Test;
+			Test.BuildOrError(*this, bCompatibilityMode, [this](FTestEmitter& Em)
+			{
+				const FValueRef X = Em.Subscript(Em.TestInput(), 0);
+				const FValueRef Y = Em.Subscript(Em.TestInput(), 1);
+
+				const FValueRef Call = CallTestFunction(Em, true, X);
+				TestTrue(TEXT("Identical calls of a pure function are shared"), CallTestFunction(Em, true, X) == Call);
+				TestTrue(TEXT("Identical calls without arguments of a pure function are shared"), CallTestFunction(Em, true) == CallTestFunction(Em, true));
+				TestTrue(TEXT("Calls with different arguments are not shared"), CallTestFunction(Em, true, Y) != Call);
+
+				const FValueRef ImpureCall = CallTestFunction(Em, false, X);
+				TestTrue(TEXT("Identical calls of an impure function are not shared"), CallTestFunction(Em, false, X) != ImpureCall);
+				MIR::FFunctionHLSLDesc PureDesc;
+				PureDesc.Name = TEXT("PurityIdentityTestFunction");
+				PureDesc.ReturnType = MIR::FType::MakeFloatScalar();
+				PureDesc.Code = TEXTVIEW("return 1.0f;");
+				PureDesc.bPure = true;
+				MIR::FFunctionHLSLDesc ImpureDesc = PureDesc;
+				ImpureDesc.bPure = false;
+				TestTrue(TEXT("Functions differing only by purity are different functions"), Em.FunctionHLSL(PureDesc) != Em.FunctionHLSL(ImpureDesc));
+
+				TestTrue(TEXT("Identical impure externs are not shared"), EffectExtern(Em, EFlags::None, X) != EffectExtern(Em, EFlags::None, X));
+				TestTrue(TEXT("Identical pure externs are shared"), EffectExtern(Em, EFlags::Pure, X) == EffectExtern(Em, EFlags::Pure, X));
+
+				Em.Outputs(TEXT("Out"), { Call });
+			});
+		}
+
+		// In a loop of four iterations, an instruction that doesn't depend on the iteration runs once, before the loop, if
+		// it is pure, and at every iteration otherwise, as do the values depending on it. X is a value computed before the
+		// loop, Loop the iteration value.
+		struct FLoopCase
+		{
+			const TCHAR* What;
+			const TCHAR* Name;
+			TFunction<FValueRef(FTestEmitter&, FValueRef X, FValueRef Loop)> MakeValue;
+			int32 ExpectedNumRuns;
+			bool bExitCondition = false;
+		};
+		const FLoopCase LoopCases[] = {
+			{ TEXT("A call of an impure function runs at every iteration"), TestFunctionName, [](FTestEmitter& Em, FValueRef X, FValueRef Loop) { return CallTestFunction(Em, false, X); }, 4 },
+			{ TEXT("A call of a pure function runs once, before the loop"), PureTestFunctionName, [](FTestEmitter& Em, FValueRef X, FValueRef Loop) { return CallTestFunction(Em, true, X); }, 1 },
+			{ TEXT("An extern without flags runs at every iteration"), FEffectTestExtern::GetName(EFlags::None), [](FTestEmitter& Em, FValueRef X, FValueRef Loop) { return EffectExtern(Em, EFlags::None, X); }, 4 },
+			{ TEXT("An extern without flags used twice runs once per iteration"), FEffectTestExtern::GetName(EFlags::None), [](FTestEmitter& Em, FValueRef X, FValueRef Loop)
+				{
+					const FValueRef Effect = EffectExtern(Em, EFlags::None, X);
+					return Em.Multiply(Effect, Em.Add(Effect, Float(Em, 1.0f)));
+				}, 4 },
+			{ TEXT("Each of two identical externs without flags runs at every iteration"), FEffectTestExtern::GetName(EFlags::None), [](FTestEmitter& Em, FValueRef X, FValueRef Loop) { return Em.Multiply(EffectExtern(Em, EFlags::None, X), Em.Add(EffectExtern(Em, EFlags::None, X), Float(Em, 1.0f))); }, 8 },
+			{ TEXT("A pure extern runs once, before the loop"), FEffectTestExtern::GetName(EFlags::Pure), [](FTestEmitter& Em, FValueRef X, FValueRef Loop) { return EffectExtern(Em, EFlags::Pure, X); }, 1 },
+			{ TEXT("A pure extern a value of the loop depends on runs once"), FEffectTestExtern::GetName(EFlags::Pure), [](FTestEmitter& Em, FValueRef X, FValueRef Loop) { return Em.Multiply(EffectExtern(Em, EFlags::Pure, X), Float(Em, 2.0f)); }, 1 },
+			{ TEXT("An extern without flags a value of the loop depends on runs at every iteration"), FEffectTestExtern::GetName(EFlags::None), [](FTestEmitter& Em, FValueRef X, FValueRef Loop) { return Em.Multiply(EffectExtern(Em, EFlags::None, X), Float(Em, 2.0f)); }, 4 },
+			{ TEXT("A pure extern runs once, before a loop with an exit condition"), FEffectTestExtern::GetName(EFlags::Pure), [](FTestEmitter& Em, FValueRef X, FValueRef Loop) { return EffectExtern(Em, EFlags::Pure, X); }, 1, true },
+			{ TEXT("An extern without flags runs at every iteration of a loop with an exit condition"), FEffectTestExtern::GetName(EFlags::None), [](FTestEmitter& Em, FValueRef X, FValueRef Loop) { return EffectExtern(Em, EFlags::None, X); }, 4, true },
+
+			// Under an arm, never taken, of a branch on the iteration: the pure one still leaves the arm and the loop, which
+			// is why the effect of a pure extern must be harmless wherever it runs.
+			{ TEXT("A pure extern under a branch never taken of the loop runs once"), FEffectTestExtern::GetName(EFlags::Pure), [](FTestEmitter& Em, FValueRef X, FValueRef Loop)
+				{
+					const FValueRef Never = Em.Operator(MIR::BO_LessThan, Loop, Float(Em, -1.0f));
+					return Em.Branch(Never, EffectExtern(Em, EFlags::Pure, X), Float(Em, 1.0f));
+				}, 1 },
+			{ TEXT("An extern without flags under a branch never taken of the loop never runs"), FEffectTestExtern::GetName(EFlags::None), [](FTestEmitter& Em, FValueRef X, FValueRef Loop)
+				{
+					const FValueRef Never = Em.Operator(MIR::BO_LessThan, Loop, Float(Em, -1.0f));
+					return Em.Branch(Never, EffectExtern(Em, EFlags::None, X), Float(Em, 1.0f));
+				}, 0 },
+
+			// A branch that doesn't depend on the iteration leaves the loop whole, with what its arms evaluate.
+			{ TEXT("A pure extern under a branch never taken that leaves the loop never runs"), FEffectTestExtern::GetName(EFlags::Pure), [](FTestEmitter& Em, FValueRef X, FValueRef Loop)
+				{
+					const FValueRef Never = Em.Operator(MIR::BO_GreaterThan, Uniform(Em, TEXT("EffectsTestNever"), 0.0f), Float(Em, 0.5f));
+					return Em.Branch(Never, EffectExtern(Em, EFlags::Pure, X), Float(Em, 1.0f));
+				}, 0 },
+		};
+		for (const FLoopCase& Case : LoopCases)
+		{
+			FEffectsModule Module;
+			const bool bRan = Module.Run(*this, bCompatibilityMode, [&Case](FTestEmitter& Em)
+			{
+				const FValueRef X = Em.Subscript(Em.TestInput(), 0);
+				return LoopAdding(Em, [&Case, &Em, X](FValueRef Loop) { return Case.MakeValue(Em, X, Loop); }, 4, Case.bExitCondition);
+			});
+			if (bRan && Module.NumRuns.FindRef(Case.Name) != Case.ExpectedNumRuns)
+			{
+				AddError(FString::Printf(TEXT("%s: expected %d runs of %s, got %d.\n%s"), Case.What, Case.ExpectedNumRuns, Case.Name, Module.NumRuns.FindRef(Case.Name), *Module.Test.Dump()));
+			}
+		}
+
+		// The same instruction emitted in both arms of a branch: an impure one stays in each arm, e.g. a discard, and a pure
+		// one is one instruction, which runs before the branch.
+		for (const bool bPure : { false, true })
+		{
+			FEffectsModule Module;
+			FValueRef TrueExtern;
+			FValueRef FalseExtern;
+			FValueRef Branch;
+			const bool bRan = Module.Run(*this, bCompatibilityMode, [&](FTestEmitter& Em)
+			{
+				const FValueRef X = Em.Subscript(Em.TestInput(), 0);
+				const EFlags Flags = bPure ? EFlags::Pure : EFlags::None;
+				TrueExtern = EffectExtern(Em, Flags, X);
+				FalseExtern = EffectExtern(Em, Flags, X);
+				const FValueRef Condition = Em.Operator(MIR::BO_GreaterThan, Uniform(Em, TEXT("EffectsTestCondition"), 1.0f), Float(Em, 0.5f));
+				Branch = Em.Branch(Condition, Em.Add(TrueExtern, Float(Em, 1.0f)), Em.Add(FalseExtern, Float(Em, 2.0f)));
+				return Branch;
+			});
+			const MIR::FBranch* BranchInstr = bRan ? Branch->As<MIR::FBranch>() : nullptr;
+			if (!TestNotNull(TEXT("The arms are those of a branch"), BranchInstr))
+			{
+				continue;
+			}
+
+			TestEqual(TEXT("The extern of the arm taken runs once"), Module.NumRuns.FindRef(FEffectTestExtern::GetName(bPure ? EFlags::Pure : EFlags::None)), 1);
+			if (!bPure)
+			{
+				TestTrue(TEXT("An impure extern is in the true arm it was emitted for"), Module.GetBlock(TrueExtern) == &BranchInstr->TrueBlock[Module.EntryPointIndex]);
+				TestTrue(TEXT("An impure extern is in the false arm it was emitted for"), Module.GetBlock(FalseExtern) == &BranchInstr->FalseBlock[Module.EntryPointIndex]);
+			}
+			else
+			{
+				TestTrue(TEXT("A pure extern emitted in both arms is one instruction"), TrueExtern == FalseExtern);
+				TestTrue(TEXT("A pure extern used by both arms runs before the branch"), Module.GetBlock(TrueExtern) == Module.GetBlock(Branch));
+			}
+		}
+	}
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMIRLoopTest, "System.Engine.MIR.Loops", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

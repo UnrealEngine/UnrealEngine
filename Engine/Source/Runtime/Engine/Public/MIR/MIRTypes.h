@@ -4,6 +4,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/StringView.h"
 #include "MIR/MIRCommon.h"
+#include "Misc/Optional.h"
 #include "Shader/ShaderTypes.h"
 
 #if WITH_EDITOR
@@ -22,6 +23,7 @@ enum class ETypeKind : uint8
 	Aggregate,	// An aggregate declared in the module (see FAggregate).
 	Tuple,		// An ordered list of elements recorded in the module (see FTupleType).
 	UserType,	// A user-defined type.
+	String,		// Only read while the module is built (e.g. a name); has no value in generated code.
 
 	// Opaque Objects
 	
@@ -274,6 +276,9 @@ struct FType
 	// Returns the TextureCollection object type.
 	UE_API static FType MakeTextureCollection();
 
+	// Returns the string type.
+	UE_API static FType MakeString();
+	
 	// Returns the this type name spelling (e.g. float4x4).
 	UE_API FString GetSpelling() const;
 	
@@ -356,6 +361,9 @@ struct FType
 
 	// Returns whether this type is a TextureCollection object.
 	bool IsTextureCollection() const { return Kind == ETypeKind::TextureCollection; }
+
+	// Returns whether this is the string type.
+	bool IsString() const { return Kind == ETypeKind::String; }
 
 	// Returns the primitive type information. It asserts that this type is primitive.
 	FPrimitive GetPrimitive() const { check(Is(ETypeKind::Primitive)); return Primitive; }
@@ -487,10 +495,6 @@ struct FAggregateAttribute
 	// The attribute type.
 	FType Type;
 
-	// The value of a scalar or vector attribute when the aggregate is constructed without assigning it. Components are
-	// cast to the attribute type and those in excess are ignored. Matrix attributes default to zero.
-	FVector4f DefaultValue = FVector4f::Zero();
-
 	// Additional attribute flags.
 	EAggregateAttributeFlags Flags = EAggregateAttributeFlags::None;
 
@@ -499,9 +503,9 @@ struct FAggregateAttribute
 	int32 FirstLeafComponent = 0;
 };
 
-// Emits the value of the non-optional attribute at AttributeIndex when an aggregate is constructed without assigning it.
-// Returning null gives the attribute its default: its DefaultValue for primitives and a default constructed value for
-// nested aggregates. Attributes of a user type have no default, so the constructor must give them a value.
+// Emits the value of the non-optional attribute at AttributeIndex when an aggregate is constructed without it. Returning
+// null gives its zero value (zero for primitives, default constructed for nested aggregates). User type attributes have
+// no zero value, so the constructor must provide one. State is read from FAggregate::ConstructorContext.
 using FAggregateConstructor = FValueRef (*)(FEmitter& Emitter, const FAggregate& Aggregate, int32 AttributeIndex);
 
 // An aggregate (a struct of named attributes). Its address identifies the type. The user owns it and must keep it, and
@@ -512,7 +516,7 @@ struct FAggregate
 	// any attribute are found in constant time. Aggregates nested in the attributes must be declared first. The layout
 	// is written to the attributes, which must not be shared with another aggregate. Asserts that the aggregate is well
 	// formed (see Validate).
-	[[nodiscard]] UE_API static FAggregate Declare(FName Name, TArrayView<FAggregateAttribute> Attributes, FAggregateConstructor Constructor = nullptr);
+	[[nodiscard]] UE_API static FAggregate Declare(FName Name, TArrayView<FAggregateAttribute> Attributes, FAggregateConstructor Constructor = nullptr, const void* ConstructorContext = nullptr);
 
 	// The aggregate name, used in diagnostics and as its type name in generated code.
 	FName Name;
@@ -520,9 +524,11 @@ struct FAggregate
 	// The aggregate attributes in declaration order.
 	TConstArrayView<FAggregateAttribute> Attributes;
 
-	// Optional. Emits the value of attributes left unassigned when constructing the aggregate. When null, attributes
-	// get their default (see FAggregateConstructor).
+	// Optional. Emits the values of unassigned attributes; when null, they get their zero value.
 	FAggregateConstructor Constructor = nullptr;
+
+	// Optional. State Constructor reads, e.g. attribute defaults. User owned, must outlive the aggregate.
+	const void* ConstructorContext = nullptr;
 
 	// Total number of leaf components of the attributes (see FType::GetNumLeafComponents). Set by Declare.
 	int32 NumLeafComponents = 0;
