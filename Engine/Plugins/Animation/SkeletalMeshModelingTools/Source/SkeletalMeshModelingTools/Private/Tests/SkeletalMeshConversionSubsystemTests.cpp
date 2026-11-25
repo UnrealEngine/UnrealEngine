@@ -18,6 +18,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "ReferenceSkeleton.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "SkeletalMeshConversionSubsystem.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshCompiler.h"
@@ -69,7 +70,7 @@ namespace UE::SkeletalMeshConversion::Tests
 		return StaticMesh;
 	}
 
-	/** The path the subsystem returns for an internal object path: the content browser's. */
+	/** The content browser path of an internal path, as the subsystem's messages show it. */
 	FString ToVirtualPath(const FString& InternalPath)
 	{
 		return AssetScriptingUtils::ConvertToVirtualPath(InternalPath);
@@ -79,8 +80,7 @@ namespace UE::SkeletalMeshConversion::Tests
 	template<typename ObjectType>
 	ObjectType* FindReturnedObject(const FString& ReturnedPath)
 	{
-		FString InternalPath;
-		return !ReturnedPath.IsEmpty() && AssetScriptingUtils::TryConvertToInternalPath(ReturnedPath, InternalPath) ? FindObject<ObjectType>(nullptr, *InternalPath) : nullptr;
+		return !ReturnedPath.IsEmpty() ? FindObject<ObjectType>(nullptr, *ReturnedPath) : nullptr;
 	}
 
 	void DeleteAssets(const TArray<FString>& ObjectPaths)
@@ -140,7 +140,7 @@ bool FSkeletalMeshConversionTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UStaticMesh* StaticMesh = NewTestStaticMesh(TestFolder / TEXT("SM_Crate"));
-	TArray<FString> CreatedAssets({ ToVirtualPath(StaticMesh->GetPathName()) });
+	TArray<FString> CreatedAssets({ StaticMesh->GetPathName() });
 	ON_SCOPE_EXIT
 	{
 		DeleteAssets(CreatedAssets);
@@ -148,8 +148,8 @@ bool FSkeletalMeshConversionTest::RunTest(const FString& Parameters)
 
 	const FSkeletalMeshConversionResult NewSkeleton = Subsystem->ConvertStaticMeshToSkeletalMesh(StaticMesh, FSkeletalMeshConversionOptions());
 	CreatedAssets.Append({ NewSkeleton.SkeletalMesh, NewSkeleton.Skeleton });
-	TestEqual(TEXT("The skeletal mesh is named after the static mesh"), NewSkeleton.SkeletalMesh, ToVirtualPath(TestFolder / TEXT("SKM_Crate.SKM_Crate")));
-	TestEqual(TEXT("The skeleton is named after the static mesh"), NewSkeleton.Skeleton, ToVirtualPath(TestFolder / TEXT("SK_Crate.SK_Crate")));
+	TestEqual(TEXT("The skeletal mesh is named after the static mesh"), NewSkeleton.SkeletalMesh, TestFolder / TEXT("SKM_Crate.SKM_Crate"));
+	TestEqual(TEXT("The skeleton is named after the static mesh"), NewSkeleton.Skeleton, TestFolder / TEXT("SK_Crate.SK_Crate"));
 	const USkeletalMesh* SkeletalMesh = FindReturnedObject<USkeletalMesh>(NewSkeleton.SkeletalMesh);
 	if (!TestNotNull(TEXT("The skeletal mesh is created"), SkeletalMesh))
 	{
@@ -158,7 +158,7 @@ bool FSkeletalMeshConversionTest::RunTest(const FString& Parameters)
 	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
 	TestEqual(TEXT("A new skeleton has a single bone"), RefSkeleton.GetRawBoneNum(), 1);
 	TestEqual(TEXT("The root bone is at the bottom center of the static mesh"), RefSkeleton.GetRefBonePose()[0].GetTranslation(), FVector(0.0, 0.0, 20.0));
-	TestEqual(TEXT("The skeletal mesh uses the new skeleton"), ToVirtualPath(SkeletalMesh->GetSkeleton()->GetPathName()), NewSkeleton.Skeleton);
+	TestEqual(TEXT("The skeletal mesh uses the new skeleton"), SkeletalMesh->GetSkeleton()->GetPathName(), NewSkeleton.Skeleton);
 	TestEqual(TEXT("The material slots are converted"), SkeletalMesh->GetMaterials().Num(), 1);
 
 	FSkeletalMeshConversionOptions Options;
@@ -168,7 +168,7 @@ bool FSkeletalMeshConversionTest::RunTest(const FString& Parameters)
 	Options.SkeletalMeshSuffixToAdd = TEXT("_OnSkeleton");
 	const FSkeletalMeshConversionResult OnSkeleton = Subsystem->ConvertStaticMeshToSkeletalMesh(StaticMesh, Options);
 	CreatedAssets.Add(OnSkeleton.SkeletalMesh);
-	TestEqual(TEXT("UseExistingSkeleton names the skeletal mesh"), OnSkeleton.SkeletalMesh, ToVirtualPath(TestFolder / TEXT("SKM_Crate_OnSkeleton.SKM_Crate_OnSkeleton")));
+	TestEqual(TEXT("UseExistingSkeleton names the skeletal mesh"), OnSkeleton.SkeletalMesh, TestFolder / TEXT("SKM_Crate_OnSkeleton.SKM_Crate_OnSkeleton"));
 	TestEqual(TEXT("UseExistingSkeleton uses the skeleton"), OnSkeleton.Skeleton, NewSkeleton.Skeleton);
 
 	Options.SkeletonImportOption = EReferenceSkeletonImportOption::UseExistingSkeletalMesh;
@@ -178,13 +178,26 @@ bool FSkeletalMeshConversionTest::RunTest(const FString& Parameters)
 	Options.DestinationPath = TestFolder / TEXT("Converted/");
 	const FSkeletalMeshConversionResult OnMesh = Subsystem->ConvertStaticMeshToSkeletalMesh(StaticMesh, Options);
 	CreatedAssets.Add(OnMesh.SkeletalMesh);
-	TestEqual(TEXT("UseExistingSkeletalMesh creates the skeletal mesh in the destination folder"), OnMesh.SkeletalMesh, ToVirtualPath(TestFolder / TEXT("Converted/SKM_Crate_OnMesh.SKM_Crate_OnMesh")));
+	TestEqual(TEXT("UseExistingSkeletalMesh creates the skeletal mesh in the destination folder"), OnMesh.SkeletalMesh, TestFolder / TEXT("Converted/SKM_Crate_OnMesh.SKM_Crate_OnMesh"));
 	TestEqual(TEXT("UseExistingSkeletalMesh uses the skeleton of the mesh"), OnMesh.Skeleton, NewSkeleton.Skeleton);
 
 	const FSkeletalMeshConversionResult Again = Subsystem->ConvertStaticMeshToSkeletalMesh(StaticMesh, FSkeletalMeshConversionOptions());
 	CreatedAssets.Append({ Again.SkeletalMesh, Again.Skeleton });
 	TestTrue(TEXT("A taken name gets a number"), !Again.SkeletalMesh.IsEmpty() && Again.SkeletalMesh != NewSkeleton.SkeletalMesh);
 	TestTrue(TEXT("A taken skeleton name gets a number"), !Again.Skeleton.IsEmpty() && Again.Skeleton != NewSkeleton.Skeleton);
+
+	{
+		// With the content browser's All folder shown, its paths start with /All, which load_asset cannot load
+		UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>();
+		TGuardValue<bool> ShowAllFolder(ContentBrowserSettings->bShowAllFolder, true);
+		FSkeletalMeshConversionOptions AllFolderOptions;
+		AllFolderOptions.SkeletalMeshSuffixToAdd = TEXT("_AllFolder");
+		AllFolderOptions.SkeletonSuffixToAdd = TEXT("_AllFolder");
+		const FSkeletalMeshConversionResult AllFolder = Subsystem->ConvertStaticMeshToSkeletalMesh(StaticMesh, AllFolderOptions);
+		CreatedAssets.Append({ AllFolder.SkeletalMesh, AllFolder.Skeleton });
+		TestEqual(TEXT("With the All folder shown, the skeletal mesh path is the object path"), AllFolder.SkeletalMesh, TestFolder / TEXT("SKM_Crate_AllFolder.SKM_Crate_AllFolder"));
+		TestEqual(TEXT("With the All folder shown, the skeleton path is the object path"), AllFolder.Skeleton, TestFolder / TEXT("SK_Crate_AllFolder.SK_Crate_AllFolder"));
+	}
 
 	AddExpectedErrorPlain(TEXT("[InvalidArgument:StaticMesh] StaticMesh is null"), EAutomationExpectedErrorFlags::Contains, 1);
 	Subsystem->ConvertStaticMeshToSkeletalMesh(nullptr, FSkeletalMeshConversionOptions());
@@ -246,7 +259,7 @@ bool FSkeletalMeshConversionPermissionsTest::RunTest(const FString& Parameters)
 		AssetTools.UnregisterIsObjectPathAllowedDelegate(PermissionOwner);
 		AssetTools.GetAssetClassPathPermissionList(EAssetClassAction::CreateAsset)->UnregisterOwner(PermissionOwner);
 		GEditor->OnMakeAssetReferenceFilter() = PreviousFilter;
-		DeleteAssets({ ToVirtualPath(StaticMesh->GetPathName()), Converted.SkeletalMesh, Converted.Skeleton });
+		DeleteAssets({ StaticMesh->GetPathName(), Converted.SkeletalMesh, Converted.Skeleton });
 	};
 	TestFalse(TEXT("An accessible static mesh is converted"), Converted.SkeletalMesh.IsEmpty());
 	const FString ExpectedMeshPath = Folder / TEXT("SKM_Permissions_Refused.SKM_Permissions_Refused");

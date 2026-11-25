@@ -195,7 +195,8 @@ namespace UE::SkeletalMeshConversion::Private
 		return FString::Join(Names, TEXT(", ")) + (NumOmitted > 0 ? FString::Printf(TEXT(", ... (%d more)"), NumOmitted) : FString());
 	}
 
-	FString GetObjectPath(const UObject& Object)
+	/** The content browser path of an object, for messages to the user. */
+	FString GetDisplayPath(const UObject& Object)
 	{
 		return AssetScriptingUtils::ConvertToVirtualPath(Object.GetPathName());
 	}
@@ -312,7 +313,7 @@ FSkeletalMeshConversionResult USkeletalMeshConversionSubsystem::ConvertStaticMes
 			ExistingSkeleton = ExistingMesh->GetSkeleton();
 			if (!ExistingSkeleton)
 			{
-				RaiseError(ErrorCode::InvalidArgument, ExistingArgumentName, FString::Printf(TEXT("'%s' has no skeleton."), *GetObjectPath(*ExistingMesh)));
+				RaiseError(ErrorCode::InvalidArgument, ExistingArgumentName, FString::Printf(TEXT("'%s' has no skeleton."), *GetDisplayPath(*ExistingMesh)));
 				return {};
 			}
 			ExistingRefSkeleton = &ExistingMesh->GetRefSkeleton();
@@ -405,12 +406,12 @@ FSkeletalMeshConversionResult USkeletalMeshConversionSubsystem::ConvertStaticMes
 	if (!NewMesh || !NewMesh->GetSkeleton())
 	{
 		DeleteConvertedAssets(ObjectsAdded);
-		RaiseError(ErrorCode::OperationFailed, TEXT("StaticMesh"), FString::Printf(TEXT("Could not convert '%s'."), *GetObjectPath(*StaticMesh)));
+		RaiseError(ErrorCode::OperationFailed, TEXT("StaticMesh"), FString::Printf(TEXT("Could not convert '%s'."), *GetDisplayPath(*StaticMesh)));
 		return {};
 	}
 
 	FSkeletalMeshConversionResult Result;
-	Result.SkeletalMesh = GetObjectPath(*NewMesh);
-	Result.Skeleton = GetObjectPath(*NewMesh->GetSkeleton());
+	Result.SkeletalMesh = NewMesh->GetPathName();
+	Result.Skeleton = NewMesh->GetSkeleton()->GetPathName();
 	return Result;
 }

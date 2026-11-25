@@ -63,7 +63,7 @@ struct FSkeletalMeshConversionResult
 {
 	GENERATED_BODY()
 
-	/** The new skeletal mesh, "/Path/Name.Name". */
+	/** The new skeletal mesh, "/Game/Path/Name.Name": the object path load_asset takes, not the content browser's "/All/Game/..." path. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Result")
 	FString SkeletalMesh;
 
