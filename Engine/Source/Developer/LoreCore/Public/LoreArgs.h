@@ -93,6 +93,13 @@ public:
 		return *this;
 	}
 
+	/** Also report the claims of the repository's access token. Requires running inside a repository. */
+	FLoreAuthLocalUserInfoArgs& SetWithClaims(bool bInWithClaims) &
+	{
+		Args.with_claims = StaticCast<uint8>(bInWithClaims);
+		return *this;
+	}
+
 	LORECORE_API operator lore_auth_local_user_info_args_t() const&;
 	operator lore_auth_local_user_info_args_t() const&& = delete;
 
@@ -536,6 +543,24 @@ private:
 	lore_branch_merge_abort_args_t Args{};
 
 	FLoreString Link;
+};
+
+/**
+ * The options for listing the conflicts an open merge holds: none, as Lore's own args struct
+ * carries no fields.
+ *
+ * No setters and no owned bytes, so the type is only ever default-constructed and converted:
+ *
+ *     FLoreBranchMergeConflictsListArgs Args;
+ *     const lore_branch_merge_conflicts_list_args_t Native = Args;
+ */
+class FLoreBranchMergeConflictsListArgs
+{
+public:
+	FLoreBranchMergeConflictsListArgs() = default;
+
+	operator lore_branch_merge_conflicts_list_args_t() const& { return lore_branch_merge_conflicts_list_args_t{}; }
+	operator lore_branch_merge_conflicts_list_args_t() const&& = delete;
 };
 
 /**
@@ -2284,6 +2309,17 @@ public:
 	}
 
 	/**
+	 * Write the local stores' index in place on flush rather than through temporary files. Faster
+	 * where creating files is slow, but a stop or failed write mid-file drops every entry that file
+	 * held, including revisions and branches not yet pushed.
+	 */
+	FLoreGlobalArgs& SetFastFlush(bool bInFastFlush) &
+	{
+		Args.fast_flush = StaticCast<uint8>(bInFastFlush);
+		return *this;
+	}
+
+	/**
 	 * The only way to read this back out, and the reason the type exists.
 	 *
 	 * Ref-qualified, with the rvalue overload deleted: the spans it returns point into bytes
@@ -3068,6 +3104,43 @@ public:
 
 private:
 	FLoreString RepositoryUrl;
+};
+
+/**
+ * The options for cloning the current repository instance: where the clone is created, and whether
+ * it may copy the files whose data blocks it cannot share.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRepositoryInstanceCloneArgs Args;
+ *     Args.SetTargetPath(TargetPath).SetAllowCopy(true);
+ *     const lore_repository_instance_clone_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreRepositoryInstanceCloneArgs
+{
+public:
+	FLoreRepositoryInstanceCloneArgs() = default;
+
+	/** Path the clone is created at, which must not exist; relative resolves against the working directory. */
+	LORECORE_API FLoreRepositoryInstanceCloneArgs& SetTargetPath(FStringView InTargetPath) &;
+
+	/** Copy the files whose data blocks the clone cannot share, rather than refusing the clone. */
+	FLoreRepositoryInstanceCloneArgs& SetAllowCopy(bool bInAllowCopy) &
+	{
+		Args.allow_copy = StaticCast<uint8>(bInAllowCopy);
+		return *this;
+	}
+
+	LORECORE_API operator lore_repository_instance_clone_args_t() const&;
+	operator lore_repository_instance_clone_args_t() const&& = delete;
+
+private:
+	lore_repository_instance_clone_args_t Args{};
+
+	FLoreString TargetPath;
 };
 
 /**
@@ -4199,6 +4272,533 @@ private:
 };
 
 /**
+ * The options for resolving a revision identifier in a repository's revision graph: the storage to
+ * reach it through, the repository, and the revision.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRevisionGraphRevisionResolveArgs Args;
+ *     Args.SetStore(Store).SetRepository(Repository).SetRevision(Revision);
+ *     const lore_revision_graph_revision_resolve_args_t Native = Args;
+ */
+class FLoreRevisionGraphRevisionResolveArgs
+{
+public:
+	FLoreRevisionGraphRevisionResolveArgs() = default;
+
+	/** Caller-chosen id echoed back on every event of this call. */
+	FLoreRevisionGraphRevisionResolveArgs& SetId(uint64 InId) &
+	{
+		Args.id = InId;
+		return *this;
+	}
+
+	/** Open storage handle the call reaches the repository through. */
+	FLoreRevisionGraphRevisionResolveArgs& SetStore(FLoreStore InStore) &
+	{
+		Args.store = InStore;
+		return *this;
+	}
+
+	/** Repository the revision is resolved in. */
+	FLoreRevisionGraphRevisionResolveArgs& SetRepository(const FLorePartition& InRepository) &
+	{
+		Args.repository = InRepository;
+		return *this;
+	}
+
+	/** The revision to resolve. */
+	FLoreRevisionGraphRevisionResolveArgs& SetRevision(const FLoreRevisionIdentifier& InRevision) &
+	{
+		Args.revision = InRevision;
+		return *this;
+	}
+
+	LORECORE_API operator lore_revision_graph_revision_resolve_args_t() const&;
+	operator lore_revision_graph_revision_resolve_args_t() const&& = delete;
+
+private:
+	lore_revision_graph_revision_resolve_args_t Args{};
+};
+
+/**
+ * The options for resolving a branch name to its id: the storage to reach the repository through,
+ * the repository, and the name.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRevisionGraphBranchResolveArgs Args;
+ *     Args.SetStore(Store).SetRepository(Repository).SetName(Name);
+ *     const lore_revision_graph_branch_resolve_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreRevisionGraphBranchResolveArgs
+{
+public:
+	FLoreRevisionGraphBranchResolveArgs() = default;
+
+	/** Caller-chosen id echoed back on every event of this call. */
+	FLoreRevisionGraphBranchResolveArgs& SetId(uint64 InId) &
+	{
+		Args.id = InId;
+		return *this;
+	}
+
+	/** Open storage handle the call reaches the repository through. */
+	FLoreRevisionGraphBranchResolveArgs& SetStore(FLoreStore InStore) &
+	{
+		Args.store = InStore;
+		return *this;
+	}
+
+	/** Repository the branch is resolved in. */
+	FLoreRevisionGraphBranchResolveArgs& SetRepository(const FLorePartition& InRepository) &
+	{
+		Args.repository = InRepository;
+		return *this;
+	}
+
+	/** Name of the branch to resolve, compared regardless of case. */
+	LORECORE_API FLoreRevisionGraphBranchResolveArgs& SetName(FStringView InName) &;
+
+	LORECORE_API operator lore_revision_graph_branch_resolve_args_t() const&;
+	operator lore_revision_graph_branch_resolve_args_t() const&& = delete;
+
+private:
+	lore_revision_graph_branch_resolve_args_t Args{};
+
+	FLoreString Name;
+};
+
+/**
+ * The options for listing a repository's branches: the storage to reach it through, the repository,
+ * whether archived branches are listed too, and whose branches.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRevisionGraphBranchListArgs Args;
+ *     Args.SetStore(Store).SetRepository(Repository).SetIncludeArchived(true);
+ *     const lore_revision_graph_branch_list_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreRevisionGraphBranchListArgs
+{
+public:
+	FLoreRevisionGraphBranchListArgs() = default;
+
+	/** Caller-chosen id echoed back on every event of this call. */
+	FLoreRevisionGraphBranchListArgs& SetId(uint64 InId) &
+	{
+		Args.id = InId;
+		return *this;
+	}
+
+	/** Open storage handle the call reaches the repository through. */
+	FLoreRevisionGraphBranchListArgs& SetStore(FLoreStore InStore) &
+	{
+		Args.store = InStore;
+		return *this;
+	}
+
+	/** Repository whose branches are listed. */
+	FLoreRevisionGraphBranchListArgs& SetRepository(const FLorePartition& InRepository) &
+	{
+		Args.repository = InRepository;
+		return *this;
+	}
+
+	/** Also list archived branches, each with the latest revision it kept when it was archived. */
+	FLoreRevisionGraphBranchListArgs& SetIncludeArchived(bool bInIncludeArchived) &
+	{
+		Args.include_archived = StaticCast<uint8>(bInIncludeArchived);
+		return *this;
+	}
+
+	/** When non-empty, list only the branches whose creator equals it exactly, case-sensitively. */
+	LORECORE_API FLoreRevisionGraphBranchListArgs& SetCreator(FStringView InCreator) &;
+
+	LORECORE_API operator lore_revision_graph_branch_list_args_t() const&;
+	operator lore_revision_graph_branch_list_args_t() const&& = delete;
+
+private:
+	lore_revision_graph_branch_list_args_t Args{};
+
+	FLoreString Creator;
+};
+
+/**
+ * The options for reading a branch's metadata: the storage to reach the repository through, the
+ * repository, the branch, and the key.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRevisionGraphBranchMetadataGetArgs Args;
+ *     Args.SetStore(Store).SetRepository(Repository).SetBranch(Branch).SetKey(Key);
+ *     const lore_revision_graph_branch_metadata_get_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreRevisionGraphBranchMetadataGetArgs
+{
+public:
+	FLoreRevisionGraphBranchMetadataGetArgs() = default;
+
+	/** Caller-chosen id echoed back on every event of this call. */
+	FLoreRevisionGraphBranchMetadataGetArgs& SetId(uint64 InId) &
+	{
+		Args.id = InId;
+		return *this;
+	}
+
+	/** Open storage handle the call reaches the repository through. */
+	FLoreRevisionGraphBranchMetadataGetArgs& SetStore(FLoreStore InStore) &
+	{
+		Args.store = InStore;
+		return *this;
+	}
+
+	/** Repository the branch is in. */
+	FLoreRevisionGraphBranchMetadataGetArgs& SetRepository(const FLorePartition& InRepository) &
+	{
+		Args.repository = InRepository;
+		return *this;
+	}
+
+	/** Branch whose metadata is read. Not zero. */
+	FLoreRevisionGraphBranchMetadataGetArgs& SetBranch(const FLoreBranchId& InBranch) &
+	{
+		Args.branch = InBranch;
+		return *this;
+	}
+
+	/** Key of the one entry to report. Empty reports every entry. */
+	LORECORE_API FLoreRevisionGraphBranchMetadataGetArgs& SetKey(FStringView InKey) &;
+
+	LORECORE_API operator lore_revision_graph_branch_metadata_get_args_t() const&;
+	operator lore_revision_graph_branch_metadata_get_args_t() const&& = delete;
+
+private:
+	lore_revision_graph_branch_metadata_get_args_t Args{};
+
+	FLoreString Key;
+};
+
+/**
+ * The options for editing a branch's metadata: the storage to reach the repository through, the
+ * repository, the branch, the entries to set, and the keys to remove.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRevisionGraphBranchMetadataSetArgs Args;
+ *     Args.SetStore(Store).SetRepository(Repository).SetBranch(Branch).SetEntries(Entries);
+ *     const lore_revision_graph_branch_metadata_set_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreRevisionGraphBranchMetadataSetArgs
+{
+public:
+	FLoreRevisionGraphBranchMetadataSetArgs() = default;
+
+	/** Caller-chosen id echoed back on every event of this call. */
+	FLoreRevisionGraphBranchMetadataSetArgs& SetId(uint64 InId) &
+	{
+		Args.id = InId;
+		return *this;
+	}
+
+	/** Open storage handle the call reaches the repository through. */
+	FLoreRevisionGraphBranchMetadataSetArgs& SetStore(FLoreStore InStore) &
+	{
+		Args.store = InStore;
+		return *this;
+	}
+
+	/** Repository the branch is in. */
+	FLoreRevisionGraphBranchMetadataSetArgs& SetRepository(const FLorePartition& InRepository) &
+	{
+		Args.repository = InRepository;
+		return *this;
+	}
+
+	/** Branch whose metadata is edited. Not zero. */
+	FLoreRevisionGraphBranchMetadataSetArgs& SetBranch(const FLoreBranchId& InBranch) &
+	{
+		Args.branch = InBranch;
+		return *this;
+	}
+
+	/** Entries to set, each replacing the value its key holds. Name a key once across both lists. */
+	LORECORE_API FLoreRevisionGraphBranchMetadataSetArgs& SetEntries(
+		TConstArrayView<FLoreRevisionGraphBranchMetadataEntry> InEntries) &;
+
+	/** Keys to remove. A key the metadata lacks is passed over. */
+	LORECORE_API FLoreRevisionGraphBranchMetadataSetArgs& SetRemoveKeys(TConstArrayView<FString> InRemoveKeys) &;
+
+	LORECORE_API operator lore_revision_graph_branch_metadata_set_args_t() const&;
+	operator lore_revision_graph_branch_metadata_set_args_t() const&& = delete;
+
+private:
+	lore_revision_graph_branch_metadata_set_args_t Args{};
+
+	FLoreRevisionGraphBranchMetadataEntryArray Entries;
+	FLoreStringArray RemoveKeys;
+};
+
+/**
+ * The options for creating a branch: the storage to reach the repository through, the repository,
+ * the new branch's name and category, and the revision it starts at.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRevisionGraphBranchCreateArgs Args;
+ *     Args.SetStore(Store).SetRepository(Repository).SetName(Name).SetFrom(From);
+ *     const lore_revision_graph_branch_create_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreRevisionGraphBranchCreateArgs
+{
+public:
+	FLoreRevisionGraphBranchCreateArgs() = default;
+
+	/** Caller-chosen id echoed back on every event of this call. */
+	FLoreRevisionGraphBranchCreateArgs& SetId(uint64 InId) &
+	{
+		Args.id = InId;
+		return *this;
+	}
+
+	/** Open storage handle the call reaches the repository through. */
+	FLoreRevisionGraphBranchCreateArgs& SetStore(FLoreStore InStore) &
+	{
+		Args.store = InStore;
+		return *this;
+	}
+
+	/** Repository the branch is created in. */
+	FLoreRevisionGraphBranchCreateArgs& SetRepository(const FLorePartition& InRepository) &
+	{
+		Args.repository = InRepository;
+		return *this;
+	}
+
+	/** Name of the new branch: not empty, at most 1000 bytes, not a branch id, and held by no live branch. */
+	LORECORE_API FLoreRevisionGraphBranchCreateArgs& SetName(FStringView InName) &;
+
+	/** Category of the new branch, at most 1000 bytes. Empty means the default category. */
+	LORECORE_API FLoreRevisionGraphBranchCreateArgs& SetCategory(FStringView InCategory) &;
+
+	/** The revision the new branch starts at; that revision's branch becomes the parent. */
+	FLoreRevisionGraphBranchCreateArgs& SetFrom(const FLoreRevisionIdentifier& InFrom) &
+	{
+		Args.from = InFrom;
+		return *this;
+	}
+
+	LORECORE_API operator lore_revision_graph_branch_create_args_t() const&;
+	operator lore_revision_graph_branch_create_args_t() const&& = delete;
+
+private:
+	lore_revision_graph_branch_create_args_t Args{};
+
+	FLoreString Name;
+	FLoreString Category;
+};
+
+/**
+ * The options for archiving a branch: the storage to reach the repository through, the repository,
+ * and the branch.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRevisionGraphBranchArchiveArgs Args;
+ *     Args.SetStore(Store).SetRepository(Repository).SetBranch(Branch);
+ *     const lore_revision_graph_branch_archive_args_t Native = Args;
+ */
+class FLoreRevisionGraphBranchArchiveArgs
+{
+public:
+	FLoreRevisionGraphBranchArchiveArgs() = default;
+
+	/** Caller-chosen id echoed back on every event of this call. */
+	FLoreRevisionGraphBranchArchiveArgs& SetId(uint64 InId) &
+	{
+		Args.id = InId;
+		return *this;
+	}
+
+	/** Open storage handle the call reaches the repository through. */
+	FLoreRevisionGraphBranchArchiveArgs& SetStore(FLoreStore InStore) &
+	{
+		Args.store = InStore;
+		return *this;
+	}
+
+	/** Repository the branch is archived in. */
+	FLoreRevisionGraphBranchArchiveArgs& SetRepository(const FLorePartition& InRepository) &
+	{
+		Args.repository = InRepository;
+		return *this;
+	}
+
+	/** Branch to archive. Not zero. */
+	FLoreRevisionGraphBranchArchiveArgs& SetBranch(const FLoreBranchId& InBranch) &
+	{
+		Args.branch = InBranch;
+		return *this;
+	}
+
+	LORECORE_API operator lore_revision_graph_branch_archive_args_t() const&;
+	operator lore_revision_graph_branch_archive_args_t() const&& = delete;
+
+private:
+	lore_revision_graph_branch_archive_args_t Args{};
+};
+
+/**
+ * The options for moving a branch's local latest: the storage to reach the repository through, the
+ * repository, the branch, the revision to move it to, and the conditions the move holds to.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRevisionGraphBranchSyncArgs Args;
+ *     Args.SetStore(Store).SetRepository(Repository).SetBranch(Branch).SetTarget(Target);
+ *     const lore_revision_graph_branch_sync_args_t Native = Args;
+ */
+class FLoreRevisionGraphBranchSyncArgs
+{
+public:
+	FLoreRevisionGraphBranchSyncArgs() = default;
+
+	/** Caller-chosen id echoed back on every event of this call. */
+	FLoreRevisionGraphBranchSyncArgs& SetId(uint64 InId) &
+	{
+		Args.id = InId;
+		return *this;
+	}
+
+	/** Open storage handle the call reaches the repository through. */
+	FLoreRevisionGraphBranchSyncArgs& SetStore(FLoreStore InStore) &
+	{
+		Args.store = InStore;
+		return *this;
+	}
+
+	/** Repository the branch is synced in. */
+	FLoreRevisionGraphBranchSyncArgs& SetRepository(const FLorePartition& InRepository) &
+	{
+		Args.repository = InRepository;
+		return *this;
+	}
+
+	/** Branch whose local latest the call syncs. Not zero. */
+	FLoreRevisionGraphBranchSyncArgs& SetBranch(const FLoreBranchId& InBranch) &
+	{
+		Args.branch = InBranch;
+		return *this;
+	}
+
+	/** Revision to sync to: one on the branch, its branch point, or a revision number. Default is the latest. */
+	FLoreRevisionGraphBranchSyncArgs& SetTarget(const FLoreRevisionIdentifier& InTarget) &
+	{
+		Args.target = InTarget;
+		return *this;
+	}
+
+	/** Move the local latest even where the target is not a first-parent descendant of it. */
+	FLoreRevisionGraphBranchSyncArgs& SetForce(bool bInForce) &
+	{
+		Args.options.force = StaticCast<uint8>(bInForce);
+		return *this;
+	}
+
+	/** Sync only while the local latest is this revision. Zero sets no expectation. */
+	FLoreRevisionGraphBranchSyncArgs& SetExpectedLocalLatest(const FLoreHash& InExpectedLocalLatest) &
+	{
+		Args.options.expected_local_latest = InExpectedLocalLatest;
+		return *this;
+	}
+
+	LORECORE_API operator lore_revision_graph_branch_sync_args_t() const&;
+	operator lore_revision_graph_branch_sync_args_t() const&& = delete;
+
+private:
+	lore_revision_graph_branch_sync_args_t Args{};
+};
+
+/**
+ * The options for publishing a branch's local history: the storage to reach the repository through,
+ * the repository, the branch, and how the push treats a remote latest that has moved.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRevisionGraphBranchPushArgs Args;
+ *     Args.SetStore(Store).SetRepository(Repository).SetBranch(Branch);
+ *     const lore_revision_graph_branch_push_args_t Native = Args;
+ */
+class FLoreRevisionGraphBranchPushArgs
+{
+public:
+	FLoreRevisionGraphBranchPushArgs() = default;
+
+	/** Caller-chosen id echoed back on every event of this call. */
+	FLoreRevisionGraphBranchPushArgs& SetId(uint64 InId) &
+	{
+		Args.id = InId;
+		return *this;
+	}
+
+	/** Open storage handle the call reaches the repository through. */
+	FLoreRevisionGraphBranchPushArgs& SetStore(FLoreStore InStore) &
+	{
+		Args.store = InStore;
+		return *this;
+	}
+
+	/** Repository the branch is pushed in. */
+	FLoreRevisionGraphBranchPushArgs& SetRepository(const FLorePartition& InRepository) &
+	{
+		Args.repository = InRepository;
+		return *this;
+	}
+
+	/** Branch whose local history the call publishes. Not zero. */
+	FLoreRevisionGraphBranchPushArgs& SetBranch(const FLoreBranchId& InBranch) &
+	{
+		Args.branch = InBranch;
+		return *this;
+	}
+
+	/** Offer the local history even where the remote latest has moved, overwriting it. */
+	FLoreRevisionGraphBranchPushArgs& SetForce(bool bInForce) &
+	{
+		Args.options.force = StaticCast<uint8>(bInForce);
+		return *this;
+	}
+
+	/** Let the remote merge onto a remote latest that has moved, where the merge has no conflicts. */
+	FLoreRevisionGraphBranchPushArgs& SetFastForwardMerge(bool bInFastForwardMerge) &
+	{
+		Args.options.fast_forward_merge = StaticCast<uint8>(bInFastForwardMerge);
+		return *this;
+	}
+
+	LORECORE_API operator lore_revision_graph_branch_push_args_t() const&;
+	operator lore_revision_graph_branch_push_args_t() const&& = delete;
+
+private:
+	lore_revision_graph_branch_push_args_t Args{};
+};
+
+/**
  * The options for loading a revision into an in-memory tree: the storage to read through, the
  * partition the revision belongs to, and the revision itself.
  *
@@ -4266,6 +4866,13 @@ public:
 	FLoreRevisionTreeCloseArgs& SetHandle(FLoreRevisionTree InHandle) &
 	{
 		Args.handle = InHandle;
+		return *this;
+	}
+
+	/** Release without flushing the stores of a closed storage handle; whatever no flush wrote is lost. */
+	FLoreRevisionTreeCloseArgs& SetSkipFlush(bool bInSkipFlush) &
+	{
+		Args.skip_flush = StaticCast<uint8>(bInSkipFlush);
 		return *this;
 	}
 
@@ -4834,6 +5441,16 @@ public:
 		return *this;
 	}
 
+	/**
+	 * The second parent, for a merge revision; zero commits with one parent. The revision the tree
+	 * was loaded from is always the first parent, so a tree loaded from the zero revision takes none.
+	 */
+	FLoreRevisionTreeCommitArgs& SetParentOther(const FLoreHash& InParentOther) &
+	{
+		Args.options.parent_other = InParentOther;
+		return *this;
+	}
+
 	LORECORE_API operator lore_revision_tree_commit_args_t() const&;
 	operator lore_revision_tree_commit_args_t() const&& = delete;
 
@@ -4869,6 +5486,50 @@ public:
 
 private:
 	FLoreString Executable;
+};
+
+/**
+ * The options for moving the external root every virtual instance's external directory lives in:
+ * the new root, and whether to adopt or abandon a root instead of moving anything.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreServiceSetExternalDirectoryArgs Args;
+ *     Args.SetPath(Path).SetAdopt(true);
+ *     const lore_service_set_external_directory_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreServiceSetExternalDirectoryArgs
+{
+public:
+	FLoreServiceSetExternalDirectoryArgs() = default;
+
+	/** The new external root. Empty uses the default location in the global data directory. */
+	LORECORE_API FLoreServiceSetExternalDirectoryArgs& SetPath(FStringView InPath) &;
+
+	/** Point the setting at a root already holding this global data directory's marker; move nothing. */
+	FLoreServiceSetExternalDirectoryArgs& SetAdopt(bool bInAdopt) &
+	{
+		Args.adopt = StaticCast<uint8>(bInAdopt);
+		return *this;
+	}
+
+	/** Give up the unavailable current root for a new, empty one, and move nothing. */
+	FLoreServiceSetExternalDirectoryArgs& SetAbandon(bool bInAbandon) &
+	{
+		Args.abandon = StaticCast<uint8>(bInAbandon);
+		return *this;
+	}
+
+	LORECORE_API operator lore_service_set_external_directory_args_t() const&;
+	operator lore_service_set_external_directory_args_t() const&& = delete;
+
+private:
+	lore_service_set_external_directory_args_t Args{};
+
+	FLoreString Path;
 };
 
 /**
@@ -4982,6 +5643,20 @@ public:
 	FLoreSharedStoreCreateArgs& SetMakeDefault(bool bInMakeDefault) &
 	{
 		Args.make_default = StaticCast<uint8>(bInMakeDefault);
+		return *this;
+	}
+
+	/** Bytes the store holds before compaction reclaims space. 0 uses the default of 10 GiB. */
+	FLoreSharedStoreCreateArgs& SetMaxSize(uint64 InMaxSize) &
+	{
+		Args.max_size = InMaxSize;
+		return *this;
+	}
+
+	/** Fragments the store holds before eviction removes some. 0 uses the default of 2000000. */
+	FLoreSharedStoreCreateArgs& SetMaxCapacity(uint64 InMaxCapacity) &
+	{
+		Args.max_capacity = InMaxCapacity;
 		return *this;
 	}
 
@@ -5314,6 +5989,13 @@ public:
 	FLoreStorageCloseArgs& SetHandle(FLoreStore InHandle) &
 	{
 		Args.handle = InHandle;
+		return *this;
+	}
+
+	/** Release without flushing the handle's stores; whatever no flush wrote is lost. */
+	FLoreStorageCloseArgs& SetSkipFlush(bool bInSkipFlush) &
+	{
+		Args.skip_flush = StaticCast<uint8>(bInSkipFlush);
 		return *this;
 	}
 

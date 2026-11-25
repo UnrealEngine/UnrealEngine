@@ -1850,6 +1850,22 @@ FLoreRepositoryInfoArgs::operator lore_repository_info_args_t() const&
 	return OutArgs;
 }
 
+FLoreRepositoryInstanceCloneArgs& FLoreRepositoryInstanceCloneArgs::SetTargetPath(FStringView InTargetPath) &
+{
+	TargetPath = FLoreString(InTargetPath);
+
+	return *this;
+}
+
+FLoreRepositoryInstanceCloneArgs::operator lore_repository_instance_clone_args_t() const&
+{
+	lore_repository_instance_clone_args_t OutArgs = Args;
+
+	OutArgs.target_path = TargetPath;
+
+	return OutArgs;
+}
+
 FLoreRepositoryInstanceMoveArgs& FLoreRepositoryInstanceMoveArgs::SetTargetPath(FStringView InTargetPath) &
 {
 	TargetPath = FLoreString(InTargetPath);
@@ -2486,6 +2502,124 @@ FLoreRevisionRevertResolveTheirsArgs::operator lore_revision_revert_resolve_thei
 	return OutArgs;
 }
 
+FLoreRevisionGraphRevisionResolveArgs::operator lore_revision_graph_revision_resolve_args_t() const&
+{
+	return Args;
+}
+
+FLoreRevisionGraphBranchResolveArgs& FLoreRevisionGraphBranchResolveArgs::SetName(FStringView InName) &
+{
+	Name = FLoreString(InName);
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchResolveArgs::operator lore_revision_graph_branch_resolve_args_t() const&
+{
+	lore_revision_graph_branch_resolve_args_t OutArgs = Args;
+
+	OutArgs.name = Name;
+
+	return OutArgs;
+}
+
+FLoreRevisionGraphBranchListArgs& FLoreRevisionGraphBranchListArgs::SetCreator(FStringView InCreator) &
+{
+	Creator = FLoreString(InCreator);
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchListArgs::operator lore_revision_graph_branch_list_args_t() const&
+{
+	lore_revision_graph_branch_list_args_t OutArgs = Args;
+
+	OutArgs.creator = Creator;
+
+	return OutArgs;
+}
+
+FLoreRevisionGraphBranchMetadataGetArgs& FLoreRevisionGraphBranchMetadataGetArgs::SetKey(FStringView InKey) &
+{
+	Key = FLoreString(InKey);
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchMetadataGetArgs::operator lore_revision_graph_branch_metadata_get_args_t() const&
+{
+	lore_revision_graph_branch_metadata_get_args_t OutArgs = Args;
+
+	OutArgs.key = Key;
+
+	return OutArgs;
+}
+
+FLoreRevisionGraphBranchMetadataSetArgs& FLoreRevisionGraphBranchMetadataSetArgs::SetEntries(
+	TConstArrayView<FLoreRevisionGraphBranchMetadataEntry> InEntries) &
+{
+	Entries = FLoreRevisionGraphBranchMetadataEntryArray(InEntries);
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchMetadataSetArgs& FLoreRevisionGraphBranchMetadataSetArgs::SetRemoveKeys(
+	TConstArrayView<FString> InRemoveKeys) &
+{
+	RemoveKeys = FLoreStringArray(InRemoveKeys);
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchMetadataSetArgs::operator lore_revision_graph_branch_metadata_set_args_t() const&
+{
+	lore_revision_graph_branch_metadata_set_args_t OutArgs = Args;
+
+	OutArgs.entries = Entries;
+	OutArgs.remove = RemoveKeys;
+
+	return OutArgs;
+}
+
+FLoreRevisionGraphBranchCreateArgs& FLoreRevisionGraphBranchCreateArgs::SetName(FStringView InName) &
+{
+	Name = FLoreString(InName);
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchCreateArgs& FLoreRevisionGraphBranchCreateArgs::SetCategory(FStringView InCategory) &
+{
+	Category = FLoreString(InCategory);
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchCreateArgs::operator lore_revision_graph_branch_create_args_t() const&
+{
+	lore_revision_graph_branch_create_args_t OutArgs = Args;
+
+	OutArgs.name = Name;
+	OutArgs.category = Category;
+
+	return OutArgs;
+}
+
+FLoreRevisionGraphBranchArchiveArgs::operator lore_revision_graph_branch_archive_args_t() const&
+{
+	return Args;
+}
+
+FLoreRevisionGraphBranchSyncArgs::operator lore_revision_graph_branch_sync_args_t() const&
+{
+	return Args;
+}
+
+FLoreRevisionGraphBranchPushArgs::operator lore_revision_graph_branch_push_args_t() const&
+{
+	return Args;
+}
+
 FLoreRevisionTreeLoadArgs::operator lore_revision_tree_load_args_t() const&
 {
 	return Args;
@@ -2668,6 +2802,22 @@ FLoreServiceSetExecutableArgs::operator lore_service_set_executable_args_t() con
 	lore_service_set_executable_args_t OutArgs{};
 
 	OutArgs.executable = Executable;
+
+	return OutArgs;
+}
+
+FLoreServiceSetExternalDirectoryArgs& FLoreServiceSetExternalDirectoryArgs::SetPath(FStringView InPath) &
+{
+	Path = FLoreString(InPath);
+
+	return *this;
+}
+
+FLoreServiceSetExternalDirectoryArgs::operator lore_service_set_external_directory_args_t() const&
+{
+	lore_service_set_external_directory_args_t OutArgs = Args;
+
+	OutArgs.path = Path;
 
 	return OutArgs;
 }

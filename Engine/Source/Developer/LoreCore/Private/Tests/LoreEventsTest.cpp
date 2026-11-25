@@ -961,6 +961,22 @@ bool FLoreAuthViewTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("An auth URL view reports the user code"), View.GetUserCode().ToString(), UserCode);
 	}
 
+	// The claims follow the token, so only distinct values show a getter wired to the wrong one.
+	{
+		const FString Token  = TEXT("eyJhbGciOi");
+		const FString Claims = TEXT("{\"sub\":\"user\"}");
+
+		lore_auth_identity_event_data_t Payload{};
+		Payload.token = GStringArena.Emplace_GetRef(Token);
+		Payload.claims = GStringArena.Emplace_GetRef(Claims);
+
+		const FLoreAuthIdentityEventDataView View(Payload);
+
+		TestEqual(TEXT("An identity view still reports the token"), View.GetToken().ToString(), Token);
+		TestEqual(TEXT("An identity view reports the claims"), View.GetClaims().ToString(), Claims);
+		TestTrue(TEXT("A falsy identity view reads no claims"), FLoreAuthIdentityEventDataView().GetClaims().IsEmpty());
+	}
+
 	// The refresh fields sit after expires, so a getter reading the wrong offset would come back
 	// with the expiry instead.
 	{
@@ -1197,14 +1213,12 @@ bool FLoreRepositoryInstanceDeleteMoveViewTest::RunTest(const FString& Parameter
 	const FString            SourcePath = TEXT("D:/Work/Old");
 	const FString            TargetPath = TEXT("D:/Work/New");
 
-	// The two flags are set apart, so a getter reading its neighbour cannot pass.
 	{
 		lore_event_t Event{};
 		Event.tag = LORE_EVENT_REPOSITORY_INSTANCE_DELETE_BEGIN;
 		Event.repository_instance_delete_begin.instance_id = NativeInstance;
 		Event.repository_instance_delete_begin.path = GStringArena.Emplace_GetRef(SourcePath);
 		Event.repository_instance_delete_begin.is_swfs = 1;
-		Event.repository_instance_delete_begin.dry_run = 0;
 
 		if (const FLoreRepositoryInstanceDeleteBeginEventDataView View =
 				FLoreEventView(Event).AsInstanceDeleteBegin())
@@ -1213,7 +1227,6 @@ bool FLoreRepositoryInstanceDeleteMoveViewTest::RunTest(const FString& Parameter
 				View.GetInstanceId().ToString(), NativeIdToString(NativeInstance));
 			TestEqual(TEXT("A DELETE_BEGIN view reports the path"), View.GetPath().ToString(), SourcePath);
 			TestTrue(TEXT("A DELETE_BEGIN view reports a SWFS instance"), View.IsSwfs());
-			TestFalse(TEXT("A DELETE_BEGIN view reports a real delete"), View.IsDryRun());
 		}
 		else
 		{
@@ -1278,12 +1291,619 @@ bool FLoreRepositoryInstanceDeleteMoveViewTest::RunTest(const FString& Parameter
 		TestTrue(TEXT("A falsy delete begin view reads no instance id"), DeleteBegin.GetInstanceId().IsZero());
 		TestTrue(TEXT("A falsy delete begin view reads no path"), DeleteBegin.GetPath().IsEmpty());
 		TestFalse(TEXT("A falsy delete begin view reads no SWFS flag"), DeleteBegin.IsSwfs());
-		TestFalse(TEXT("A falsy delete begin view reads no dry-run flag"), DeleteBegin.IsDryRun());
 		TestEqual(TEXT("A falsy delete progress view answers the unmounting phase"),
 			StaticCast<int32>(DeleteProgress.GetPhase()),
 			StaticCast<int32>(LORE_REPOSITORY_INSTANCE_DELETE_PHASE_UNMOUNTING));
 		TestTrue(TEXT("A falsy move begin view reads no source path"), MoveBegin.GetSourcePath().IsEmpty());
 		TestTrue(TEXT("A falsy move begin view reads no target path"), MoveBegin.GetTargetPath().IsEmpty());
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreRepositoryInstanceCloneViewTest,
+	"LoreCore.LoreRepositoryInstanceCloneView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreRepositoryInstanceCloneViewTest::RunTest(const FString& Parameters)
+{
+	static_assert(sizeof(FLoreRepositoryInstanceCloneBeginEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(sizeof(FLoreRepositoryInstanceCloneProgressEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(sizeof(FLoreRepositoryInstanceCloneCompleteEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+
+	const lore_instance_id_t NativeInstance = MakeNativeId<lore_instance_id_t>(0x10);
+	const FString            SourcePath = TEXT("D:/Work/Old");
+	const FString            TargetPath = TEXT("D:/Work/Clone");
+	const FString            Filesystem = TEXT("ReFS");
+	const FString            MountPoint = TEXT("D:/");
+	const FString            Reason = TEXT("the volume cannot share blocks");
+
+	// The sizes and strings are all distinct, so a getter wired to a sibling field cannot pass.
+	{
+		lore_event_t Event{};
+		Event.tag = LORE_EVENT_REPOSITORY_INSTANCE_CLONE_BEGIN;
+		Event.repository_instance_clone_begin.instance_id = NativeInstance;
+		Event.repository_instance_clone_begin.source_path = GStringArena.Emplace_GetRef(SourcePath);
+		Event.repository_instance_clone_begin.target_path = GStringArena.Emplace_GetRef(TargetPath);
+		Event.repository_instance_clone_begin.method = LORE_REPOSITORY_INSTANCE_CLONE_METHOD_COPIES_BYTES;
+		Event.repository_instance_clone_begin.filesystem = GStringArena.Emplace_GetRef(Filesystem);
+		Event.repository_instance_clone_begin.mount_point = GStringArena.Emplace_GetRef(MountPoint);
+		Event.repository_instance_clone_begin.size = 1000ull;
+		Event.repository_instance_clone_begin.file_count = 20ull;
+		Event.repository_instance_clone_begin.available_size = 3000ull;
+		Event.repository_instance_clone_begin.reason = GStringArena.Emplace_GetRef(Reason);
+
+		if (const FLoreRepositoryInstanceCloneBeginEventDataView View = FLoreEventView(Event).AsInstanceCloneBegin())
+		{
+			TestEqual(TEXT("A CLONE_BEGIN view reports the instance id"),
+				View.GetInstanceId().ToString(), NativeIdToString(NativeInstance));
+			TestEqual(TEXT("A CLONE_BEGIN view reports the source path"), View.GetSourcePath().ToString(), SourcePath);
+			TestEqual(TEXT("A CLONE_BEGIN view reports the target path"), View.GetTargetPath().ToString(), TargetPath);
+			TestEqual(TEXT("A CLONE_BEGIN view reports the method"), StaticCast<int32>(View.GetMethod()),
+				StaticCast<int32>(LORE_REPOSITORY_INSTANCE_CLONE_METHOD_COPIES_BYTES));
+			TestEqual(TEXT("A CLONE_BEGIN view reports the filesystem"), View.GetFilesystem().ToString(), Filesystem);
+			TestEqual(TEXT("A CLONE_BEGIN view reports the mount point"), View.GetMountPoint().ToString(), MountPoint);
+			TestEqual(TEXT("A CLONE_BEGIN view reports the size"), View.GetSize(), 1000ull);
+			TestEqual(TEXT("A CLONE_BEGIN view reports the file count"), View.GetFileCount(), 20ull);
+			TestEqual(TEXT("A CLONE_BEGIN view reports the available size"), View.GetAvailableSize(), 3000ull);
+			TestEqual(TEXT("A CLONE_BEGIN view reports the reason"), View.GetReason().ToString(), Reason);
+		}
+		else
+		{
+			AddError(TEXT("AsInstanceCloneBegin on a CLONE_BEGIN event must yield a truthy view"));
+		}
+
+		TestFalse(TEXT("AsInstanceMoveBegin is falsy on a CLONE_BEGIN event"),
+			StaticCast<bool>(FLoreEventView(Event).AsInstanceMoveBegin()));
+	}
+
+	{
+		lore_repository_instance_clone_progress_event_data_t Payload{};
+		Payload.phase = LORE_REPOSITORY_INSTANCE_CLONE_PHASE_COPYING;
+		Payload.cloned_directory_count = 3ull;
+		Payload.cloned_entry_count = 5ull;
+		Payload.copied_file_count = 7ull;
+
+		const FLoreRepositoryInstanceCloneProgressEventDataView View(Payload);
+
+		TestEqual(TEXT("A CLONE_PROGRESS view reports the phase"), StaticCast<int32>(View.GetPhase()),
+			StaticCast<int32>(LORE_REPOSITORY_INSTANCE_CLONE_PHASE_COPYING));
+		TestEqual(TEXT("A CLONE_PROGRESS view reports the cloned directories"), View.GetClonedDirectoryCount(), 3ull);
+		TestEqual(TEXT("A CLONE_PROGRESS view reports the cloned entries"), View.GetClonedEntryCount(), 5ull);
+		TestEqual(TEXT("A CLONE_PROGRESS view reports the copied files"), View.GetCopiedFileCount(), 7ull);
+	}
+
+	{
+		lore_repository_instance_clone_complete_event_data_t Payload{};
+		Payload.instance_id = NativeInstance;
+		Payload.target_path = GStringArena.Emplace_GetRef(TargetPath);
+		Payload.cloned_directory_count = 3ull;
+		Payload.cloned_entry_count = 5ull;
+		Payload.copied_file_count = 7ull;
+
+		const FLoreRepositoryInstanceCloneCompleteEventDataView View(Payload);
+
+		TestEqual(TEXT("A CLONE_COMPLETE view reports the instance id"),
+			View.GetInstanceId().ToString(), NativeIdToString(NativeInstance));
+		TestEqual(TEXT("A CLONE_COMPLETE view reports the target path"), View.GetTargetPath().ToString(), TargetPath);
+		TestEqual(TEXT("A CLONE_COMPLETE view reports the cloned directories"), View.GetClonedDirectoryCount(), 3ull);
+		TestEqual(TEXT("A CLONE_COMPLETE view reports the cloned entries"), View.GetClonedEntryCount(), 5ull);
+		TestEqual(TEXT("A CLONE_COMPLETE view reports the copied files"), View.GetCopiedFileCount(), 7ull);
+	}
+
+	{
+		const FLoreRepositoryInstanceCloneBeginEventDataView    CloneBegin;
+		const FLoreRepositoryInstanceCloneProgressEventDataView CloneProgress;
+
+		TestEqual(TEXT("A falsy clone begin view answers the unsupported method"),
+			StaticCast<int32>(CloneBegin.GetMethod()),
+			StaticCast<int32>(LORE_REPOSITORY_INSTANCE_CLONE_METHOD_UNSUPPORTED));
+		TestTrue(TEXT("A falsy clone begin view reads no reason"), CloneBegin.GetReason().IsEmpty());
+		TestEqual(TEXT("A falsy clone progress view answers the leftover-removal phase"),
+			StaticCast<int32>(CloneProgress.GetPhase()),
+			StaticCast<int32>(LORE_REPOSITORY_INSTANCE_CLONE_PHASE_REMOVING_LEFTOVER));
+		TestTrue(TEXT("A falsy clone complete view reads no instance id"),
+			FLoreRepositoryInstanceCloneCompleteEventDataView().GetInstanceId().IsZero());
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreBranchMergeLinkPinViewTest,
+	"LoreCore.LoreBranchMergeLinkPinView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreBranchMergeLinkPinViewTest::RunTest(const FString& Parameters)
+{
+	static_assert(sizeof(FLoreBranchMergeLinkPinConflictEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(sizeof(FLoreBranchMergeLinkPinResolvedEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+
+	const FString LinkPath = TEXT("Plugins/Linked");
+	const FString MineMessage = TEXT("mine");
+	const FString TheirsMessage = TEXT("theirs");
+
+	// Mine and theirs are seeded differently, so a getter reading the other side cannot pass.
+	{
+		lore_event_t Event{};
+		Event.tag = LORE_EVENT_BRANCH_MERGE_LINK_PIN_CONFLICT;
+		Event.branch_merge_link_pin_conflict.link_path = GStringArena.Emplace_GetRef(LinkPath);
+		Event.branch_merge_link_pin_conflict.repository = MakeNativeId<lore_repository_id_t>(0x10);
+		Event.branch_merge_link_pin_conflict.mine.branch = MakeNativeId<lore_branch_id_t>(0x20);
+		Event.branch_merge_link_pin_conflict.mine.revision = MakeNativeId<lore_hash_t>(0x30);
+		Event.branch_merge_link_pin_conflict.mine.flags = 1u;
+		Event.branch_merge_link_pin_conflict.mine.message = GStringArena.Emplace_GetRef(MineMessage);
+		Event.branch_merge_link_pin_conflict.theirs.branch = MakeNativeId<lore_branch_id_t>(0x40);
+		Event.branch_merge_link_pin_conflict.theirs.revision = MakeNativeId<lore_hash_t>(0x50);
+		Event.branch_merge_link_pin_conflict.theirs.message = GStringArena.Emplace_GetRef(TheirsMessage);
+
+		const lore_branch_merge_link_pin_conflict_event_data_t& Payload = Event.branch_merge_link_pin_conflict;
+
+		if (const FLoreBranchMergeLinkPinConflictEventDataView View =
+				FLoreEventView(Event).AsBranchMergeLinkPinConflict())
+		{
+			TestEqual(TEXT("A LINK_PIN_CONFLICT view reports the link path"), View.GetLinkPath().ToString(), LinkPath);
+			TestEqual(TEXT("A LINK_PIN_CONFLICT view reports the repository"),
+				View.GetRepository().ToString(), NativeIdToString(Payload.repository));
+			TestEqual(TEXT("Mine reports its branch"),
+				View.GetMine().GetBranch().ToString(), NativeIdToString(Payload.mine.branch));
+			TestEqual(TEXT("Mine reports its revision"),
+				View.GetMine().GetRevision().ToString(), NativeIdToString(Payload.mine.revision));
+			TestEqual(TEXT("Mine reports its flags"), View.GetMine().GetFlags(), 1u);
+			TestEqual(TEXT("Mine reports its message"), View.GetMine().GetMessage().ToString(), MineMessage);
+			TestEqual(TEXT("Theirs reports its branch"),
+				View.GetTheirs().GetBranch().ToString(), NativeIdToString(Payload.theirs.branch));
+			TestEqual(TEXT("Theirs reports its revision"),
+				View.GetTheirs().GetRevision().ToString(), NativeIdToString(Payload.theirs.revision));
+			TestEqual(TEXT("Theirs reports its flags"), View.GetTheirs().GetFlags(), 0u);
+			TestEqual(TEXT("Theirs reports its message"), View.GetTheirs().GetMessage().ToString(), TheirsMessage);
+		}
+		else
+		{
+			AddError(TEXT("AsBranchMergeLinkPinConflict on a LINK_PIN_CONFLICT event must yield a truthy view"));
+		}
+
+		TestFalse(TEXT("AsBranchMergeLinkSkipped is falsy on a LINK_PIN_CONFLICT event"),
+			StaticCast<bool>(FLoreEventView(Event).AsBranchMergeLinkSkipped()));
+	}
+
+	{
+		lore_branch_merge_link_pin_resolved_event_data_t Payload{};
+		Payload.link_path = GStringArena.Emplace_GetRef(LinkPath);
+		Payload.resolution = LORE_LINK_PIN_RESOLUTION_THEIRS;
+
+		const FLoreBranchMergeLinkPinResolvedEventDataView View(Payload);
+
+		TestEqual(TEXT("A LINK_PIN_RESOLVED view reports the link path"), View.GetLinkPath().ToString(), LinkPath);
+		TestEqual(TEXT("A LINK_PIN_RESOLVED view reports the resolution"),
+			StaticCast<int32>(View.GetResolution()), StaticCast<int32>(LORE_LINK_PIN_RESOLUTION_THEIRS));
+	}
+
+	{
+		const FLoreBranchMergeLinkPinConflictEventDataView Conflict;
+
+		TestFalse(TEXT("A falsy conflict view yields a falsy side"), StaticCast<bool>(Conflict.GetMine()));
+		TestTrue(TEXT("A falsy side reads no branch"), Conflict.GetTheirs().GetBranch().IsZero());
+		TestTrue(TEXT("A falsy side reads no source path"), Conflict.GetTheirs().GetSourcePath().IsEmpty());
+		TestEqual(TEXT("A falsy resolved view answers mine"),
+			StaticCast<int32>(FLoreBranchMergeLinkPinResolvedEventDataView().GetResolution()),
+			StaticCast<int32>(LORE_LINK_PIN_RESOLUTION_MINE));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreRevisionGraphViewTest,
+	"LoreCore.LoreRevisionGraphView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreRevisionGraphViewTest::RunTest(const FString& Parameters)
+{
+	static_assert(sizeof(FLoreRevisionGraphBranchEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(sizeof(FLoreRevisionGraphInstanceEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(sizeof(FLoreRevisionGraphRevisionEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(sizeof(FLoreRevisionGraphLocationCompleteEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(sizeof(FLoreRevisionGraphBranchMetadataEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(sizeof(FLoreRevisionGraphBranchSyncedEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(sizeof(FLoreRevisionGraphBranchPushedEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+
+	const lore_branch_id_t NativeBranch = MakeNativeId<lore_branch_id_t>(0x10);
+	const FString          Name = TEXT("main");
+	const FString          Category = TEXT("release");
+	const FString          Creator = TEXT("user");
+
+	// The three flags are set apart, so a getter reading its neighbour cannot pass.
+	{
+		const lore_branch_point_t StackPoints[] = {
+			{ MakeNativeId<lore_branch_id_t>(0x20), MakeNativeId<lore_hash_t>(0x30) } };
+
+		lore_event_t Event{};
+		Event.tag = LORE_EVENT_REVISION_GRAPH_BRANCH;
+		Event.revision_graph_branch.id = 9ull;
+		Event.revision_graph_branch.location = LORE_BRANCH_LOCATION_REMOTE;
+		Event.revision_graph_branch.branch = NativeBranch;
+		Event.revision_graph_branch.name = GStringArena.Emplace_GetRef(Name);
+		Event.revision_graph_branch.category = GStringArena.Emplace_GetRef(Category);
+		Event.revision_graph_branch.latest = MakeNativeId<lore_hash_t>(0x40);
+		Event.revision_graph_branch.stack = lore_branch_point_array_t{ StackPoints, 1 };
+		Event.revision_graph_branch.creator = GStringArena.Emplace_GetRef(Creator);
+		Event.revision_graph_branch.created = 1724198400000ull;
+		Event.revision_graph_branch.protect = 0;
+		Event.revision_graph_branch.archived = 1;
+		Event.revision_graph_branch.divergent = 0;
+
+		if (const FLoreRevisionGraphBranchEventDataView View = FLoreEventView(Event).AsRevisionGraphBranch())
+		{
+			TestEqual(TEXT("A GRAPH_BRANCH view reports the id"), View.GetId(), 9ull);
+			TestEqual(TEXT("A GRAPH_BRANCH view reports the location"),
+				StaticCast<int32>(View.GetLocation()), StaticCast<int32>(LORE_BRANCH_LOCATION_REMOTE));
+			TestEqual(TEXT("A GRAPH_BRANCH view reports the branch"),
+				View.GetBranch().ToString(), NativeIdToString(NativeBranch));
+			TestEqual(TEXT("A GRAPH_BRANCH view reports the name"), View.GetName().ToString(), Name);
+			TestEqual(TEXT("A GRAPH_BRANCH view reports the category"), View.GetCategory().ToString(), Category);
+			TestEqual(TEXT("A GRAPH_BRANCH view reports the latest"),
+				View.GetLatest().ToString(), NativeIdToString(Event.revision_graph_branch.latest));
+			TestEqual(TEXT("A GRAPH_BRANCH view reports the stack"), View.GetStack().Num(), 1);
+			TestEqual(TEXT("A GRAPH_BRANCH view reports the creator"), View.GetCreator().ToString(), Creator);
+			TestEqual(TEXT("A GRAPH_BRANCH view reports the creation time"), View.GetCreated(), 1724198400000ull);
+			TestFalse(TEXT("A GRAPH_BRANCH view reports an unprotected branch"), View.IsProtected());
+			TestTrue(TEXT("A GRAPH_BRANCH view reports an archived branch"), View.IsArchived());
+			TestFalse(TEXT("A GRAPH_BRANCH view reports a branch that has not diverged"), View.IsDivergent());
+		}
+		else
+		{
+			AddError(TEXT("AsRevisionGraphBranch on a GRAPH_BRANCH event must yield a truthy view"));
+		}
+
+		TestFalse(TEXT("AsRevisionGraphBranchMetadata is falsy on a GRAPH_BRANCH event"),
+			StaticCast<bool>(FLoreEventView(Event).AsRevisionGraphBranchMetadata()));
+	}
+
+	{
+		const FString Path = TEXT("D:/Work/Instance");
+
+		lore_revision_graph_instance_event_data_t Payload{};
+		Payload.id = 9ull;
+		Payload.instance_id = MakeNativeId<lore_instance_id_t>(0x20);
+		Payload.path = GStringArena.Emplace_GetRef(Path);
+		Payload.branch = NativeBranch;
+		Payload.revision = MakeNativeId<lore_hash_t>(0x30);
+		Payload.stale = 2;
+
+		const FLoreRevisionGraphInstanceEventDataView View(Payload);
+
+		TestEqual(TEXT("A GRAPH_INSTANCE view reports the id"), View.GetId(), 9ull);
+		TestEqual(TEXT("A GRAPH_INSTANCE view reports the instance id"),
+			View.GetInstanceId().ToString(), NativeIdToString(Payload.instance_id));
+		TestEqual(TEXT("A GRAPH_INSTANCE view reports the path"), View.GetPath().ToString(), Path);
+		TestEqual(TEXT("A GRAPH_INSTANCE view reports the branch"),
+			View.GetBranch().ToString(), NativeIdToString(NativeBranch));
+		TestEqual(TEXT("A GRAPH_INSTANCE view reports the revision"),
+			View.GetRevision().ToString(), NativeIdToString(Payload.revision));
+		TestTrue(TEXT("A GRAPH_INSTANCE view reports a stale instance"), View.IsStale());
+	}
+
+	{
+		lore_revision_graph_revision_event_data_t Payload{};
+		Payload.id = 9ull;
+		Payload.location = LORE_BRANCH_LOCATION_REMOTE;
+		Payload.revision_hash = MakeNativeId<lore_hash_t>(0x20);
+		Payload.revision_number = 1234ull;
+		Payload.branch = NativeBranch;
+
+		const FLoreRevisionGraphRevisionEventDataView View(Payload);
+
+		TestEqual(TEXT("A GRAPH_REVISION view reports the location"),
+			StaticCast<int32>(View.GetLocation()), StaticCast<int32>(LORE_BRANCH_LOCATION_REMOTE));
+		TestEqual(TEXT("A GRAPH_REVISION view reports the revision hash"),
+			View.GetRevisionHash().ToString(), NativeIdToString(Payload.revision_hash));
+		TestEqual(TEXT("A GRAPH_REVISION view reports the revision number"), View.GetRevisionNumber(), 1234ull);
+		TestEqual(TEXT("A GRAPH_REVISION view reports the branch"),
+			View.GetBranch().ToString(), NativeIdToString(NativeBranch));
+	}
+
+	{
+		const FString ErrorMessage = TEXT("remote unreachable");
+
+		lore_revision_graph_location_complete_event_data_t Payload{};
+		Payload.id = 9ull;
+		Payload.location = LORE_BRANCH_LOCATION_REMOTE;
+		Payload.records = 3ull;
+		Payload.error.error_code = LORE_ERROR_CODE_SLOW_DOWN;
+		Payload.error.message = GStringArena.Emplace_GetRef(ErrorMessage);
+
+		const FLoreRevisionGraphLocationCompleteEventDataView View(Payload);
+
+		TestEqual(TEXT("A LOCATION_COMPLETE view reports the records"), View.GetRecords(), 3ull);
+		TestEqual(TEXT("A LOCATION_COMPLETE view reports the error code"),
+			View.GetError().GetErrorCode(), StaticCast<int32>(LORE_ERROR_CODE_SLOW_DOWN));
+		TestEqual(TEXT("A LOCATION_COMPLETE view reports the error message"),
+			View.GetError().GetMessage().ToString(), ErrorMessage);
+	}
+
+	{
+		const FString Key = TEXT("owner");
+
+		lore_revision_graph_branch_metadata_event_data_t Payload{};
+		Payload.id = 9ull;
+		Payload.branch = NativeBranch;
+		Payload.key = GStringArena.Emplace_GetRef(Key);
+		Payload.value.tag = LORE_METADATA_TYPE_NUMERIC;
+		Payload.value.numeric = 77ull;
+
+		const FLoreRevisionGraphBranchMetadataEventDataView View(Payload);
+
+		TestEqual(TEXT("A BRANCH_METADATA view reports the branch"),
+			View.GetBranch().ToString(), NativeIdToString(NativeBranch));
+		TestEqual(TEXT("A BRANCH_METADATA view reports the key"), View.GetKey().ToString(), Key);
+		TestEqual(TEXT("A BRANCH_METADATA view reports the value"), View.GetValue().GetNumeric(), 77ull);
+	}
+
+	// Previous and current latest are seeded differently, so only distinct values show a swapped getter.
+	{
+		lore_revision_graph_branch_synced_event_data_t Payload{};
+		Payload.id = 9ull;
+		Payload.branch = NativeBranch;
+		Payload.previous_local_latest = MakeNativeId<lore_hash_t>(0x20);
+		Payload.local_latest = MakeNativeId<lore_hash_t>(0x30);
+
+		const FLoreRevisionGraphBranchSyncedEventDataView View(Payload);
+
+		TestEqual(TEXT("A BRANCH_SYNCED view reports the branch"),
+			View.GetBranch().ToString(), NativeIdToString(NativeBranch));
+		TestEqual(TEXT("A BRANCH_SYNCED view reports the previous local latest"),
+			View.GetPreviousLocalLatest().ToString(), NativeIdToString(Payload.previous_local_latest));
+		TestEqual(TEXT("A BRANCH_SYNCED view reports the local latest"),
+			View.GetLocalLatest().ToString(), NativeIdToString(Payload.local_latest));
+	}
+
+	{
+		lore_revision_graph_branch_pushed_event_data_t Payload{};
+		Payload.id = 9ull;
+		Payload.branch = NativeBranch;
+		Payload.revision_hash = MakeNativeId<lore_hash_t>(0x20);
+		Payload.revision_number = 1234ull;
+		Payload.fast_forward_merged = 1;
+		Payload.remote_latest = MakeNativeId<lore_hash_t>(0x30);
+		Payload.local_latest = MakeNativeId<lore_hash_t>(0x40);
+
+		const FLoreRevisionGraphBranchPushedEventDataView View(Payload);
+
+		TestEqual(TEXT("A BRANCH_PUSHED view reports the revision hash"),
+			View.GetRevisionHash().ToString(), NativeIdToString(Payload.revision_hash));
+		TestEqual(TEXT("A BRANCH_PUSHED view reports the revision number"), View.GetRevisionNumber(), 1234ull);
+		TestTrue(TEXT("A BRANCH_PUSHED view reports a fast-forward merge"), View.IsFastForwardMerged());
+		TestEqual(TEXT("A BRANCH_PUSHED view reports the remote latest"),
+			View.GetRemoteLatest().ToString(), NativeIdToString(Payload.remote_latest));
+		TestEqual(TEXT("A BRANCH_PUSHED view reports the local latest"),
+			View.GetLocalLatest().ToString(), NativeIdToString(Payload.local_latest));
+	}
+
+	{
+		const FLoreRevisionGraphBranchEventDataView           Branch;
+		const FLoreRevisionGraphLocationCompleteEventDataView LocationComplete;
+
+		TestEqual(TEXT("A falsy graph branch view answers the local location"),
+			StaticCast<int32>(Branch.GetLocation()), StaticCast<int32>(LORE_BRANCH_LOCATION_LOCAL));
+		TestTrue(TEXT("A falsy graph branch view reads an empty stack"), Branch.GetStack().IsEmpty());
+		TestFalse(TEXT("A falsy graph branch view reads no divergence"), Branch.IsDivergent());
+		TestEqual(TEXT("A falsy location complete view answers MAX_int32, never the success code"),
+			LocationComplete.GetError().GetErrorCode(), MAX_int32);
+		TestFalse(TEXT("A falsy branch pushed view reads no fast-forward merge"),
+			FLoreRevisionGraphBranchPushedEventDataView().IsFastForwardMerged());
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreStoragePutStatsViewTest,
+	"LoreCore.LoreStoragePutStatsView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreStoragePutStatsViewTest::RunTest(const FString& Parameters)
+{
+	static_assert(sizeof(FLoreStoragePutStatsEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+
+	// The remote query counts sit after the upload failures, so a getter reading the old tail cannot pass.
+	{
+		lore_event_t Event{};
+		Event.tag = LORE_EVENT_STORAGE_PUT_STATS;
+		Event.storage_put_stats.items = 4ull;
+		Event.storage_put_stats.items_failed = 1ull;
+		Event.storage_put_stats.fragments.remote_upload_failed = 2ull;
+		Event.storage_put_stats.fragments.remote_queries = 30ull;
+		Event.storage_put_stats.fragments.remote_query_hits = 20ull;
+		Event.storage_put_stats.fragments.remote_query_unsent_bytes = 4096ull;
+
+		if (const FLoreStoragePutStatsEventDataView View = FLoreEventView(Event).AsStoragePutStats())
+		{
+			TestEqual(TEXT("A PUT_STATS view reports the items"), View.GetItems(), 4ull);
+			TestEqual(TEXT("A PUT_STATS view reports the failed items"), View.GetItemsFailed(), 1ull);
+			TestEqual(TEXT("A PUT_STATS view still reports the upload failures"),
+				View.GetFragments().GetRemoteUploadFailed(), 2ull);
+			TestEqual(TEXT("A PUT_STATS view reports the remote queries"),
+				View.GetFragments().GetRemoteQueries(), 30ull);
+			TestEqual(TEXT("A PUT_STATS view reports the remote query hits"),
+				View.GetFragments().GetRemoteQueryHits(), 20ull);
+			TestEqual(TEXT("A PUT_STATS view reports the unsent bytes"),
+				View.GetFragments().GetRemoteQueryUnsentBytes(), 4096ull);
+		}
+		else
+		{
+			AddError(TEXT("AsStoragePutStats on a PUT_STATS event must yield a truthy view"));
+		}
+
+		TestFalse(TEXT("AsStoragePutItemComplete is falsy on a PUT_STATS event"),
+			StaticCast<bool>(FLoreEventView(Event).AsStoragePutItemComplete()));
+	}
+
+	{
+		const FLoreStoragePutStatsEventDataView View;
+
+		TestFalse(TEXT("A falsy put stats view yields falsy fragment stats"), StaticCast<bool>(View.GetFragments()));
+		TestEqual(TEXT("A falsy put stats view reads no remote queries"), View.GetFragments().GetRemoteQueries(), 0ull);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreBranchPushRepositoryViewTest,
+	"LoreCore.LoreBranchPushRepositoryView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreBranchPushRepositoryViewTest::RunTest(const FString& Parameters)
+{
+	const lore_repository_id_t NativeRepository = MakeNativeId<lore_repository_id_t>(0x10);
+	const lore_branch_id_t     NativeBranch = MakeNativeId<lore_branch_id_t>(0x20);
+
+	// The repository and branch now lead each struct, so a getter still reading the old offsets cannot pass.
+	{
+		lore_branch_push_fragment_progress_event_data_t Payload{};
+		Payload.repository = NativeRepository;
+		Payload.branch = NativeBranch;
+		Payload.complete = 3ull;
+
+		const FLoreBranchPushFragmentProgressEventDataView View(Payload);
+
+		TestEqual(TEXT("A FRAGMENT_PROGRESS view reports the repository"),
+			View.GetRepository().ToString(), NativeIdToString(NativeRepository));
+		TestEqual(TEXT("A FRAGMENT_PROGRESS view reports the branch"),
+			View.GetBranch().ToString(), NativeIdToString(NativeBranch));
+		TestEqual(TEXT("A FRAGMENT_PROGRESS view still reports the progress"), View.GetComplete(), 3ull);
+	}
+
+	{
+		lore_branch_push_branch_create_end_event_data_t Payload{};
+		Payload.repository = NativeRepository;
+		Payload.branch = NativeBranch;
+		Payload.remote_revision = MakeNativeId<lore_hash_t>(0x30);
+
+		const FLoreBranchPushBranchCreateEndEventDataView View(Payload);
+
+		TestEqual(TEXT("A BRANCH_CREATE_END view reports the repository"),
+			View.GetRepository().ToString(), NativeIdToString(NativeRepository));
+		TestEqual(TEXT("A BRANCH_CREATE_END view reports the branch"),
+			View.GetBranch().ToString(), NativeIdToString(NativeBranch));
+		TestEqual(TEXT("A BRANCH_CREATE_END view still reports the remote revision"),
+			View.GetRemoteRevision().ToString(), NativeIdToString(Payload.remote_revision));
+	}
+
+	{
+		TestTrue(TEXT("A falsy revision update begin view reads no repository"),
+			FLoreBranchPushRevisionUpdateBeginEventDataView().GetRepository().IsZero());
+		TestTrue(TEXT("A falsy revision push update view reads no branch"),
+			FLoreBranchPushRevisionPushUpdateEventDataView().GetBranch().IsZero());
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreServiceStatusViewTest,
+	"LoreCore.LoreServiceStatusView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreServiceStatusViewTest::RunTest(const FString& Parameters)
+{
+	const FString ExternalRoot = TEXT("E:/LoreExternal");
+	const FString GlobalDataDirectory = TEXT("C:/Users/user/AppData/Local/Lore");
+	const FString MountedPath = TEXT("D:/Work/Virtual");
+
+	{
+		const lore_string_t GlobalDataDirectories[] = { GStringArena.Emplace_GetRef(GlobalDataDirectory) };
+		const lore_string_t MountedPaths[] = { GStringArena.Emplace_GetRef(MountedPath) };
+
+		lore_service_status_event_data_t Payload{};
+		Payload.swfs_mount_count = 2u;
+		Payload.external_root = GStringArena.Emplace_GetRef(ExternalRoot);
+		Payload.external_root_state = LORE_EXTERNAL_ROOT_STATE_INTERRUPTED;
+		Payload.external_leftovers = 3u;
+		Payload.embedded = 1;
+		Payload.mounted_global_data_directories = lore_string_array_t{ GlobalDataDirectories, 1 };
+		Payload.mounted_paths = lore_string_array_t{ MountedPaths, 1 };
+		Payload.process_id = 4321u;
+
+		const FLoreServiceStatusEventDataView View(Payload);
+
+		TestEqual(TEXT("A service status view still reports the SWFS mounts"), View.GetSwfsMountCount(), 2u);
+		TestEqual(TEXT("A service status view reports the external root"),
+			View.GetExternalRoot().ToString(), ExternalRoot);
+		TestEqual(TEXT("A service status view reports the external root state"),
+			StaticCast<int32>(View.GetExternalRootState()), StaticCast<int32>(LORE_EXTERNAL_ROOT_STATE_INTERRUPTED));
+		TestEqual(TEXT("A service status view reports the external leftovers"), View.GetExternalLeftovers(), 3u);
+		TestTrue(TEXT("A service status view reports an embedded service"), View.IsEmbedded());
+		TestTrue(TEXT("A service status view reports the mounted global data directories"),
+			View.GetMountedGlobalDataDirectories().ToArray() == TArray<FString>{ GlobalDataDirectory });
+		TestTrue(TEXT("A service status view reports the mounted paths"),
+			View.GetMountedPaths().ToArray() == TArray<FString>{ MountedPath });
+		TestEqual(TEXT("A service status view reports the process id"), View.GetProcessId(), 4321u);
+	}
+
+	{
+		const FLoreServiceStatusEventDataView View;
+
+		TestTrue(TEXT("A falsy service status view reads no external root"), View.GetExternalRoot().IsEmpty());
+		TestEqual(TEXT("A falsy service status view answers an available root"),
+			StaticCast<int32>(View.GetExternalRootState()), StaticCast<int32>(LORE_EXTERNAL_ROOT_STATE_AVAILABLE));
+		TestTrue(TEXT("A falsy service status view reads no mounted paths"), View.GetMountedPaths().IsEmpty());
+		TestEqual(TEXT("A falsy service status view reads no process id"), View.GetProcessId(), 0u);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreRemoteUnauthenticatedViewTest,
+	"LoreCore.LoreRemoteUnauthenticatedView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreRemoteUnauthenticatedViewTest::RunTest(const FString& Parameters)
+{
+	// The new flag follows the existing remote flags, so a getter reading its neighbour cannot pass.
+	{
+		lore_repository_status_revision_event_data_t Payload{};
+		Payload.remote_branch_exist = 0;
+		Payload.remote_unauthenticated = 1;
+
+		const FLoreRepositoryStatusRevisionEventDataView View(Payload);
+
+		TestTrue(TEXT("A status revision view reports an unauthenticated remote"), View.IsRemoteUnauthenticated());
+		TestFalse(TEXT("A status revision view does not mistake it for the branch flag"), View.IsRemoteBranchExist());
+	}
+
+	{
+		lore_revision_sync_target_event_data_t Payload{};
+		Payload.remote_authorized = 0;
+		Payload.remote_unauthenticated = 1;
+
+		const FLoreRevisionSyncTargetEventDataView View(Payload);
+
+		TestTrue(TEXT("A sync target view reports an unauthenticated remote"), View.IsRemoteUnauthenticated());
+		TestFalse(TEXT("A sync target view does not mistake it for the authorized flag"), View.IsRemoteAuthorized());
+	}
+
+	{
+		TestFalse(TEXT("A falsy status revision view reads no unauthenticated flag"),
+			FLoreRepositoryStatusRevisionEventDataView().IsRemoteUnauthenticated());
+		TestFalse(TEXT("A falsy sync target view reads no unauthenticated flag"),
+			FLoreRevisionSyncTargetEventDataView().IsRemoteUnauthenticated());
 	}
 
 	return true;

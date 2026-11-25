@@ -231,6 +231,12 @@ public:
 		return Payload ? FLoreStringView(Payload->token) : FLoreStringView();
 	}
 
+	/** The token's claims as a JSON object, populated only when the call asked for them. */
+	FLoreStringView GetClaims() const
+	{
+		return Payload ? FLoreStringView(Payload->claims) : FLoreStringView();
+	}
+
 private:
 	const lore_auth_identity_event_data_t* Payload = nullptr;
 };
@@ -1530,9 +1536,6 @@ public:
 	/** Whether the instance is SWFS-backed. */
 	bool IsSwfs() const { return Payload && Payload->is_swfs != 0; }
 
-	/** Whether this is a dry run, which previews the delete without doing it. */
-	bool IsDryRun() const { return Payload && Payload->dry_run != 0; }
-
 private:
 	const lore_repository_instance_delete_begin_event_data_t* Payload = nullptr;
 };
@@ -1664,6 +1667,165 @@ public:
 
 private:
 	const lore_repository_instance_move_complete_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REPOSITORY_INSTANCE_CLONE_BEGIN event: the
+ * instance a clone is about to copy, where to and how, emitted once before the work starts.
+ */
+class FLoreRepositoryInstanceCloneBeginEventDataView
+{
+public:
+	constexpr FLoreRepositoryInstanceCloneBeginEventDataView() = default;
+
+	constexpr explicit FLoreRepositoryInstanceCloneBeginEventDataView(
+		const lore_repository_instance_clone_begin_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	FLoreInstanceId GetInstanceId() const
+	{
+		return Payload
+			? FLoreInstanceId(TConstArrayView<uint8>(Payload->instance_id.data, FLoreInstanceId::NumBytes))
+			: FLoreInstanceId();
+	}
+
+	/** The location on the file system of the instance being cloned. */
+	FLoreStringView GetSourcePath() const
+	{
+		return Payload ? FLoreStringView(Payload->source_path) : FLoreStringView();
+	}
+
+	/** The location on the file system the clone is created at. */
+	FLoreStringView GetTargetPath() const
+	{
+		return Payload ? FLoreStringView(Payload->target_path) : FLoreStringView();
+	}
+
+	/** How the clone is made. A falsy view answers unsupported. */
+	lore_repository_instance_clone_method_t GetMethod() const
+	{
+		return Payload ? Payload->method : LORE_REPOSITORY_INSTANCE_CLONE_METHOD_UNSUPPORTED;
+	}
+
+	/** Filesystem of the volume the clone is created on; empty when the clone is unsupported. */
+	FLoreStringView GetFilesystem() const
+	{
+		return Payload ? FLoreStringView(Payload->filesystem) : FLoreStringView();
+	}
+
+	/** Mount point of the volume the clone is created on; empty when the clone is unsupported. */
+	FLoreStringView GetMountPoint() const
+	{
+		return Payload ? FLoreStringView(Payload->mount_point) : FLoreStringView();
+	}
+
+	/** Bytes the copy takes on that volume when the clone copies bytes; zero otherwise. */
+	uint64 GetSize() const { return Payload ? Payload->size : 0ull; }
+
+	/** Number of files the copy writes when the clone copies bytes; zero otherwise. */
+	uint64 GetFileCount() const { return Payload ? Payload->file_count : 0ull; }
+
+	/** Bytes free on that volume when the clone copies bytes; zero otherwise. */
+	uint64 GetAvailableSize() const { return Payload ? Payload->available_size : 0ull; }
+
+	/** Why the clone copies or cannot be made; empty when it shares blocks. */
+	FLoreStringView GetReason() const
+	{
+		return Payload ? FLoreStringView(Payload->reason) : FLoreStringView();
+	}
+
+private:
+	const lore_repository_instance_clone_begin_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REPOSITORY_INSTANCE_CLONE_PROGRESS event: the
+ * phase an instance clone has reached, and the counts so far.
+ */
+class FLoreRepositoryInstanceCloneProgressEventDataView
+{
+public:
+	constexpr FLoreRepositoryInstanceCloneProgressEventDataView() = default;
+
+	constexpr explicit FLoreRepositoryInstanceCloneProgressEventDataView(
+		const lore_repository_instance_clone_progress_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The current phase. A falsy view answers the first phase, removing a leftover. */
+	lore_repository_instance_clone_phase_t GetPhase() const
+	{
+		return Payload ? Payload->phase : LORE_REPOSITORY_INSTANCE_CLONE_PHASE_REMOVING_LEFTOVER;
+	}
+
+	/** The directory the leftover-removal phase removes; empty in every other phase. */
+	FLoreStringView GetPath() const
+	{
+		return Payload ? FLoreStringView(Payload->path) : FLoreStringView();
+	}
+
+	/** Directories cloned as a whole so far, each with everything in it. */
+	uint64 GetClonedDirectoryCount() const { return Payload ? Payload->cloned_directory_count : 0ull; }
+
+	/** Files and symbolic links cloned one by one so far. */
+	uint64 GetClonedEntryCount() const { return Payload ? Payload->cloned_entry_count : 0ull; }
+
+	/** Files copied so far. */
+	uint64 GetCopiedFileCount() const { return Payload ? Payload->copied_file_count : 0ull; }
+
+private:
+	const lore_repository_instance_clone_progress_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REPOSITORY_INSTANCE_CLONE_COMPLETE event: the
+ * new instance a clone created and where it is, emitted once the work is done.
+ */
+class FLoreRepositoryInstanceCloneCompleteEventDataView
+{
+public:
+	constexpr FLoreRepositoryInstanceCloneCompleteEventDataView() = default;
+
+	constexpr explicit FLoreRepositoryInstanceCloneCompleteEventDataView(
+		const lore_repository_instance_clone_complete_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The new instance; zero in a dry run. */
+	FLoreInstanceId GetInstanceId() const
+	{
+		return Payload
+			? FLoreInstanceId(TConstArrayView<uint8>(Payload->instance_id.data, FLoreInstanceId::NumBytes))
+			: FLoreInstanceId();
+	}
+
+	/** The new instance's location on the file system. */
+	FLoreStringView GetTargetPath() const
+	{
+		return Payload ? FLoreStringView(Payload->target_path) : FLoreStringView();
+	}
+
+	/** Directories cloned as a whole, each with everything in it. */
+	uint64 GetClonedDirectoryCount() const { return Payload ? Payload->cloned_directory_count : 0ull; }
+
+	/** Files and symbolic links cloned one by one. */
+	uint64 GetClonedEntryCount() const { return Payload ? Payload->cloned_entry_count : 0ull; }
+
+	/** Files whose data was copied. */
+	uint64 GetCopiedFileCount() const { return Payload ? Payload->copied_file_count : 0ull; }
+
+private:
+	const lore_repository_instance_clone_complete_event_data_t* Payload = nullptr;
 };
 
 /**
@@ -1986,6 +2148,9 @@ public:
 
 	/** Whether the branch exists on the remote. */
 	bool IsRemoteBranchExist() const { return Payload && Payload->remote_branch_exist != 0; }
+
+	/** Whether no valid login reached the remote, which leaves it unavailable too. */
+	bool IsRemoteUnauthenticated() const { return Payload && Payload->remote_unauthenticated != 0; }
 
 private:
 	const lore_repository_status_revision_event_data_t* Payload = nullptr;
@@ -2566,6 +2731,9 @@ public:
 	 * authorized to access the repository.
 	 */
 	bool IsRemoteAuthorized() const { return Payload && Payload->remote_authorized != 0; }
+
+	/** Whether no valid login reached the remote. */
+	bool IsRemoteUnauthenticated() const { return Payload && Payload->remote_unauthenticated != 0; }
 
 private:
 	const lore_revision_sync_target_event_data_t* Payload = nullptr;
@@ -3984,6 +4152,21 @@ public:
 
 	constexpr explicit operator bool() const { return Payload != nullptr; }
 
+	FLoreRepositoryId GetRepository() const
+	{
+		return Payload
+			? FLoreRepositoryId(TConstArrayView<uint8>(Payload->repository.data, FLoreRepositoryId::NumBytes))
+			: FLoreRepositoryId();
+	}
+
+	/** The branch being pushed. */
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
 	FLoreHash GetRemoteRevision() const
 	{
 		return Payload
@@ -4011,6 +4194,21 @@ public:
 	}
 
 	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	FLoreRepositoryId GetRepository() const
+	{
+		return Payload
+			? FLoreRepositoryId(TConstArrayView<uint8>(Payload->repository.data, FLoreRepositoryId::NumBytes))
+			: FLoreRepositoryId();
+	}
+
+	/** The branch being pushed. */
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
 
 	FLoreHash GetRevision() const
 	{
@@ -4054,6 +4252,21 @@ public:
 
 	constexpr explicit operator bool() const { return Payload != nullptr; }
 
+	FLoreRepositoryId GetRepository() const
+	{
+		return Payload
+			? FLoreRepositoryId(TConstArrayView<uint8>(Payload->repository.data, FLoreRepositoryId::NumBytes))
+			: FLoreRepositoryId();
+	}
+
+	/** The branch being pushed. */
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
 	FLoreHash GetRevision() const
 	{
 		return Payload
@@ -4082,6 +4295,21 @@ public:
 
 	constexpr explicit operator bool() const { return Payload != nullptr; }
 
+	FLoreRepositoryId GetRepository() const
+	{
+		return Payload
+			? FLoreRepositoryId(TConstArrayView<uint8>(Payload->repository.data, FLoreRepositoryId::NumBytes))
+			: FLoreRepositoryId();
+	}
+
+	/** The branch being pushed. */
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
 	uint64 GetFragments() const { return Payload ? Payload->fragments : 0ull; }
 
 	uint64 GetBytesTotal() const { return Payload ? Payload->bytes_total : 0ull; }
@@ -4106,6 +4334,21 @@ public:
 	}
 
 	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	FLoreRepositoryId GetRepository() const
+	{
+		return Payload
+			? FLoreRepositoryId(TConstArrayView<uint8>(Payload->repository.data, FLoreRepositoryId::NumBytes))
+			: FLoreRepositoryId();
+	}
+
+	/** The branch being pushed. */
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
 
 	/** Fragments transferred so far. */
 	uint64 GetComplete() const { return Payload ? Payload->complete : 0ull; }
@@ -4137,6 +4380,21 @@ public:
 	}
 
 	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	FLoreRepositoryId GetRepository() const
+	{
+		return Payload
+			? FLoreRepositoryId(TConstArrayView<uint8>(Payload->repository.data, FLoreRepositoryId::NumBytes))
+			: FLoreRepositoryId();
+	}
+
+	/** The branch being pushed. */
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
 
 	uint64 GetFragments() const { return Payload ? Payload->fragments : 0ull; }
 
@@ -4246,6 +4504,21 @@ public:
 	}
 
 	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	FLoreRepositoryId GetRepository() const
+	{
+		return Payload
+			? FLoreRepositoryId(TConstArrayView<uint8>(Payload->repository.data, FLoreRepositoryId::NumBytes))
+			: FLoreRepositoryId();
+	}
+
+	/** The branch being pushed. */
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
 
 	FLoreHash GetOldRevision() const
 	{
@@ -4694,6 +4967,137 @@ public:
 
 private:
 	const lore_branch_merge_link_skipped_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over a lore_link_pin_side_data_t: one side of a link row two branches
+ * disagree on.
+ */
+class FLoreLinkPinSideDataView
+{
+public:
+	constexpr FLoreLinkPinSideDataView() = default;
+
+	constexpr explicit FLoreLinkPinSideDataView(const lore_link_pin_side_data_t& InData)
+		: Data(&InData)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Data != nullptr; }
+
+	/** The branch the row resolves to. */
+	FLoreBranchId GetBranch() const
+	{
+		return Data
+			? FLoreBranchId(TConstArrayView<uint8>(Data->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
+	/** The revision the row pins. */
+	FLoreHash GetRevision() const
+	{
+		return Data
+			? FLoreHash(TConstArrayView<uint8>(Data->revision.data, FLoreHash::NumBytes))
+			: FLoreHash();
+	}
+
+	/** The row's flags: 1 where the link does not follow the parent's branches. */
+	uint32 GetFlags() const { return Data ? Data->flags : 0u; }
+
+	/** The path in the linked repository the row mounts, empty when it cannot be read. */
+	FLoreStringView GetSourcePath() const
+	{
+		return Data ? FLoreStringView(Data->source_path) : FLoreStringView();
+	}
+
+	/** Message of the revision the row pins, empty when it cannot be read. */
+	FLoreStringView GetMessage() const
+	{
+		return Data ? FLoreStringView(Data->message) : FLoreStringView();
+	}
+
+private:
+	const lore_link_pin_side_data_t* Data = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_BRANCH_MERGE_LINK_PIN_CONFLICT event: a
+ * link row the merge found diverged across the two branches.
+ */
+class FLoreBranchMergeLinkPinConflictEventDataView
+{
+public:
+	constexpr FLoreBranchMergeLinkPinConflictEventDataView() = default;
+
+	constexpr explicit FLoreBranchMergeLinkPinConflictEventDataView(
+		const lore_branch_merge_link_pin_conflict_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The mount path of the divergent link. */
+	FLoreStringView GetLinkPath() const
+	{
+		return Payload ? FLoreStringView(Payload->link_path) : FLoreStringView();
+	}
+
+	/** The repository both sides point at. */
+	FLoreRepositoryId GetRepository() const
+	{
+		return Payload
+			? FLoreRepositoryId(TConstArrayView<uint8>(Payload->repository.data, FLoreRepositoryId::NumBytes))
+			: FLoreRepositoryId();
+	}
+
+	/** The row this branch holds. */
+	FLoreLinkPinSideDataView GetMine() const
+	{
+		return Payload ? FLoreLinkPinSideDataView(Payload->mine) : FLoreLinkPinSideDataView();
+	}
+
+	/** The row the merged branch holds. */
+	FLoreLinkPinSideDataView GetTheirs() const
+	{
+		return Payload ? FLoreLinkPinSideDataView(Payload->theirs) : FLoreLinkPinSideDataView();
+	}
+
+private:
+	const lore_branch_merge_link_pin_conflict_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_BRANCH_MERGE_LINK_PIN_RESOLVED event: a
+ * divergent link row that was settled, and to which side.
+ */
+class FLoreBranchMergeLinkPinResolvedEventDataView
+{
+public:
+	constexpr FLoreBranchMergeLinkPinResolvedEventDataView() = default;
+
+	constexpr explicit FLoreBranchMergeLinkPinResolvedEventDataView(
+		const lore_branch_merge_link_pin_resolved_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The mount path of the settled link. */
+	FLoreStringView GetLinkPath() const
+	{
+		return Payload ? FLoreStringView(Payload->link_path) : FLoreStringView();
+	}
+
+	/** The side the row was settled to. A falsy view answers mine. */
+	lore_link_pin_resolution_t GetResolution() const
+	{
+		return Payload ? Payload->resolution : LORE_LINK_PIN_RESOLUTION_MINE;
+	}
+
+private:
+	const lore_branch_merge_link_pin_resolved_event_data_t* Payload = nullptr;
 };
 
 /**
@@ -6436,6 +6840,15 @@ public:
 
 	/** Fragments whose upload did not land, leaving them stored only locally for a later push. */
 	uint64 GetRemoteUploadFailed() const { return Stats ? Stats->remote_upload_failed : 0ull; }
+
+	/** Of the processed fragments, those the remote was asked about before their payload was prepared. */
+	uint64 GetRemoteQueries() const { return Stats ? Stats->remote_queries : 0ull; }
+
+	/** Of the remote queries, those the remote already held under this very address, so no payload was sent. */
+	uint64 GetRemoteQueryHits() const { return Stats ? Stats->remote_query_hits : 0ull; }
+
+	/** Payload bytes the remote holds for the remote query hits, which the write did not send. */
+	uint64 GetRemoteQueryUnsentBytes() const { return Stats ? Stats->remote_query_unsent_bytes : 0ull; }
 
 private:
 	const lore_fragment_stats_data_t* Stats = nullptr;
@@ -8393,6 +8806,39 @@ private:
 };
 
 /**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_STORAGE_PUT_STATS event: what one put
+ * or upload call cost, emitted once every item of the call has finished, at stats level one and above.
+ */
+class FLoreStoragePutStatsEventDataView
+{
+public:
+	constexpr FLoreStoragePutStatsEventDataView() = default;
+
+	constexpr explicit FLoreStoragePutStatsEventDataView(
+		const lore_storage_put_stats_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** Items the call ran. */
+	uint64 GetItems() const { return Payload ? Payload->items : 0ull; }
+
+	/** Of the items, those that failed. */
+	uint64 GetItemsFailed() const { return Payload ? Payload->items_failed : 0ull; }
+
+	/** What the call's fragment writes cost. */
+	FLoreFragmentStatsDataView GetFragments() const
+	{
+		return Payload ? FLoreFragmentStatsDataView(Payload->fragments) : FLoreFragmentStatsDataView();
+	}
+
+private:
+	const lore_storage_put_stats_event_data_t* Payload = nullptr;
+};
+
+/**
  * A borrowed, read-only view over the payload of one LORE_EVENT_STORAGE_GET_HEADER event: the total
  * reassembled size of one get item, reported ahead of any of the item's data events.
  */
@@ -9518,6 +9964,38 @@ public:
 	/** Number of SWFS mounts currently active. */
 	uint32 GetSwfsMountCount() const { return Payload ? Payload->swfs_mount_count : 0u; }
 
+	/** The caller's external root, empty when its setting can't be read. Reported whether or not the service runs. */
+	FLoreStringView GetExternalRoot() const
+	{
+		return Payload ? FLoreStringView(Payload->external_root) : FLoreStringView();
+	}
+
+	/** Whether the external root can be used. A falsy view answers available. */
+	lore_external_root_state_t GetExternalRootState() const
+	{
+		return Payload ? Payload->external_root_state : LORE_EXTERNAL_ROOT_STATE_AVAILABLE;
+	}
+
+	/** Number of old external directory roots listed to be removed. */
+	uint32 GetExternalLeftovers() const { return Payload ? Payload->external_leftovers : 0u; }
+
+	/** Whether the service runs inside a program that doesn't serve from its own executable, as the Lore CLI does. */
+	bool IsEmbedded() const { return Payload && Payload->embedded != 0; }
+
+	/** The canonical path of each global data directory the service mounts virtual instances for. */
+	FLoreStringArrayView GetMountedGlobalDataDirectories() const
+	{
+		return Payload ? FLoreStringArrayView(Payload->mounted_global_data_directories) : FLoreStringArrayView();
+	}
+
+	/** The path of each virtual instance the service mounts. */
+	FLoreStringArrayView GetMountedPaths() const
+	{
+		return Payload ? FLoreStringArrayView(Payload->mounted_paths) : FLoreStringArrayView();
+	}
+
+	uint32 GetProcessId() const { return Payload ? Payload->process_id : 0u; }
+
 private:
 	const lore_service_status_event_data_t* Payload = nullptr;
 };
@@ -9548,6 +10026,387 @@ public:
 
 private:
 	const lore_service_message_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REVISION_GRAPH_BRANCH event: one branch, as
+ * one location holds it.
+ */
+class FLoreRevisionGraphBranchEventDataView
+{
+public:
+	constexpr FLoreRevisionGraphBranchEventDataView() = default;
+
+	constexpr explicit FLoreRevisionGraphBranchEventDataView(
+		const lore_revision_graph_branch_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The id from the call's arguments. */
+	uint64 GetId() const { return Payload ? Payload->id : 0ull; }
+
+	/** The location that holds the branch. A falsy view answers the local location. */
+	lore_branch_location_t GetLocation() const
+	{
+		return Payload ? Payload->location : LORE_BRANCH_LOCATION_LOCAL;
+	}
+
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
+	FLoreStringView GetName() const
+	{
+		return Payload ? FLoreStringView(Payload->name) : FLoreStringView();
+	}
+
+	FLoreStringView GetCategory() const
+	{
+		return Payload ? FLoreStringView(Payload->category) : FLoreStringView();
+	}
+
+	/** The branch's latest revision at this location. */
+	FLoreHash GetLatest() const
+	{
+		return Payload
+			? FLoreHash(TConstArrayView<uint8>(Payload->latest.data, FLoreHash::NumBytes))
+			: FLoreHash();
+	}
+
+	/** The branch's branch point, then those of the branches it descends from, nearest first. */
+	FLoreBranchPointArrayView GetStack() const
+	{
+		return Payload ? FLoreBranchPointArrayView(Payload->stack) : FLoreBranchPointArrayView();
+	}
+
+	/** The user who created the branch. */
+	FLoreStringView GetCreator() const
+	{
+		return Payload ? FLoreStringView(Payload->creator) : FLoreStringView();
+	}
+
+	/** When the branch was created, in milliseconds since the Unix epoch. */
+	uint64 GetCreated() const { return Payload ? Payload->created : 0ull; }
+
+	bool IsProtected() const { return Payload && Payload->protect != 0; }
+
+	bool IsArchived() const { return Payload && Payload->archived != 0; }
+
+	/** Whether the local latest isn't known to be on the remote's history line. False on a remote record. */
+	bool IsDivergent() const { return Payload && Payload->divergent != 0; }
+
+private:
+	const lore_revision_graph_branch_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REVISION_GRAPH_INSTANCE event: one repository
+ * instance on a branch, as the local store records it.
+ */
+class FLoreRevisionGraphInstanceEventDataView
+{
+public:
+	constexpr FLoreRevisionGraphInstanceEventDataView() = default;
+
+	constexpr explicit FLoreRevisionGraphInstanceEventDataView(
+		const lore_revision_graph_instance_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The id from the call's arguments. */
+	uint64 GetId() const { return Payload ? Payload->id : 0ull; }
+
+	/** Always the local location, since the local store records instances. */
+	lore_branch_location_t GetLocation() const
+	{
+		return Payload ? Payload->location : LORE_BRANCH_LOCATION_LOCAL;
+	}
+
+	FLoreInstanceId GetInstanceId() const
+	{
+		return Payload
+			? FLoreInstanceId(TConstArrayView<uint8>(Payload->instance_id.data, FLoreInstanceId::NumBytes))
+			: FLoreInstanceId();
+	}
+
+	/** The instance's working directory, as registered. */
+	FLoreStringView GetPath() const
+	{
+		return Payload ? FLoreStringView(Payload->path) : FLoreStringView();
+	}
+
+	/** The instance's current branch. */
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
+	/** The instance's current revision. */
+	FLoreHash GetRevision() const
+	{
+		return Payload
+			? FLoreHash(TConstArrayView<uint8>(Payload->revision.data, FLoreHash::NumBytes))
+			: FLoreHash();
+	}
+
+	/** Whether the instance is no longer live: its path is gone, superseded or unreadable. */
+	bool IsStale() const { return Payload && Payload->stale != 0; }
+
+private:
+	const lore_revision_graph_instance_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REVISION_GRAPH_REVISION event: one revision,
+ * as one location resolves it.
+ */
+class FLoreRevisionGraphRevisionEventDataView
+{
+public:
+	constexpr FLoreRevisionGraphRevisionEventDataView() = default;
+
+	constexpr explicit FLoreRevisionGraphRevisionEventDataView(
+		const lore_revision_graph_revision_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The id from the call's arguments. */
+	uint64 GetId() const { return Payload ? Payload->id : 0ull; }
+
+	/** The location that resolved the revision. A falsy view answers the local location. */
+	lore_branch_location_t GetLocation() const
+	{
+		return Payload ? Payload->location : LORE_BRANCH_LOCATION_LOCAL;
+	}
+
+	FLoreHash GetRevisionHash() const
+	{
+		return Payload
+			? FLoreHash(TConstArrayView<uint8>(Payload->revision_hash.data, FLoreHash::NumBytes))
+			: FLoreHash();
+	}
+
+	uint64 GetRevisionNumber() const { return Payload ? Payload->revision_number : 0ull; }
+
+	/** The branch the revision was created on. Zero when the location doesn't record it. */
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
+private:
+	const lore_revision_graph_revision_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REVISION_GRAPH_LOCATION_COMPLETE event: the
+ * call's outcome at one location, emitted after that location's record events.
+ */
+class FLoreRevisionGraphLocationCompleteEventDataView
+{
+public:
+	constexpr FLoreRevisionGraphLocationCompleteEventDataView() = default;
+
+	constexpr explicit FLoreRevisionGraphLocationCompleteEventDataView(
+		const lore_revision_graph_location_complete_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The id from the call's arguments. */
+	uint64 GetId() const { return Payload ? Payload->id : 0ull; }
+
+	/** The location this outcome is for. A falsy view answers the local location. */
+	lore_branch_location_t GetLocation() const
+	{
+		return Payload ? Payload->location : LORE_BRANCH_LOCATION_LOCAL;
+	}
+
+	/** The number of record events the call emitted for this location, instance records included. */
+	uint64 GetRecords() const { return Payload ? Payload->records : 0ull; }
+
+	/** The location's outcome, the success detail also when the location doesn't hold the object. */
+	FLoreErrorDetailView GetError() const
+	{
+		return Payload ? FLoreErrorDetailView(Payload->error) : FLoreErrorDetailView();
+	}
+
+private:
+	const lore_revision_graph_location_complete_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REVISION_GRAPH_BRANCH_METADATA event: one
+ * metadata entry of a branch, as one location holds it.
+ */
+class FLoreRevisionGraphBranchMetadataEventDataView
+{
+public:
+	constexpr FLoreRevisionGraphBranchMetadataEventDataView() = default;
+
+	constexpr explicit FLoreRevisionGraphBranchMetadataEventDataView(
+		const lore_revision_graph_branch_metadata_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The id from the call's arguments. */
+	uint64 GetId() const { return Payload ? Payload->id : 0ull; }
+
+	/** The location that holds the entry. A falsy view answers the local location. */
+	lore_branch_location_t GetLocation() const
+	{
+		return Payload ? Payload->location : LORE_BRANCH_LOCATION_LOCAL;
+	}
+
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
+	FLoreStringView GetKey() const
+	{
+		return Payload ? FLoreStringView(Payload->key) : FLoreStringView();
+	}
+
+	/** The entry's value, with the type it's stored with. */
+	FLoreMetadataView GetValue() const
+	{
+		return Payload ? FLoreMetadataView(Payload->value) : FLoreMetadataView();
+	}
+
+private:
+	const lore_revision_graph_branch_metadata_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REVISION_GRAPH_BRANCH_SYNCED event: a branch
+ * sync's outcome, the local latest before the call and after it.
+ */
+class FLoreRevisionGraphBranchSyncedEventDataView
+{
+public:
+	constexpr FLoreRevisionGraphBranchSyncedEventDataView() = default;
+
+	constexpr explicit FLoreRevisionGraphBranchSyncedEventDataView(
+		const lore_revision_graph_branch_synced_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The id from the call's arguments. */
+	uint64 GetId() const { return Payload ? Payload->id : 0ull; }
+
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
+	/** The local latest the call read, or the one it last observed where it failed. */
+	FLoreHash GetPreviousLocalLatest() const
+	{
+		return Payload
+			? FLoreHash(TConstArrayView<uint8>(Payload->previous_local_latest.data, FLoreHash::NumBytes))
+			: FLoreHash();
+	}
+
+	/** The local latest when the call finished, or the one it last observed where it failed. */
+	FLoreHash GetLocalLatest() const
+	{
+		return Payload
+			? FLoreHash(TConstArrayView<uint8>(Payload->local_latest.data, FLoreHash::NumBytes))
+			: FLoreHash();
+	}
+
+private:
+	const lore_revision_graph_branch_synced_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_REVISION_GRAPH_BRANCH_PUSHED event: a branch
+ * push's outcome, the last revision it published and the remote and local latest when it finished.
+ */
+class FLoreRevisionGraphBranchPushedEventDataView
+{
+public:
+	constexpr FLoreRevisionGraphBranchPushedEventDataView() = default;
+
+	constexpr explicit FLoreRevisionGraphBranchPushedEventDataView(
+		const lore_revision_graph_branch_pushed_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	/** The id from the call's arguments. */
+	uint64 GetId() const { return Payload ? Payload->id : 0ull; }
+
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
+	/** The last revision the call published; the local latest where it published none, zero where it failed. */
+	FLoreHash GetRevisionHash() const
+	{
+		return Payload
+			? FLoreHash(TConstArrayView<uint8>(Payload->revision_hash.data, FLoreHash::NumBytes))
+			: FLoreHash();
+	}
+
+	/** The remote revision number of GetRevisionHash(), zero where that is zero. */
+	uint64 GetRevisionNumber() const { return Payload ? Payload->revision_number : 0ull; }
+
+	/** Whether the remote published the revision as a fast-forward merge onto a remote latest that had moved. */
+	bool IsFastForwardMerged() const { return Payload && Payload->fast_forward_merged != 0; }
+
+	/** The remote latest when the call finished. */
+	FLoreHash GetRemoteLatest() const
+	{
+		return Payload
+			? FLoreHash(TConstArrayView<uint8>(Payload->remote_latest.data, FLoreHash::NumBytes))
+			: FLoreHash();
+	}
+
+	/** The local latest when the call finished. */
+	FLoreHash GetLocalLatest() const
+	{
+		return Payload
+			? FLoreHash(TConstArrayView<uint8>(Payload->local_latest.data, FLoreHash::NumBytes))
+			: FLoreHash();
+	}
+
+private:
+	const lore_revision_graph_branch_pushed_event_data_t* Payload = nullptr;
 };
 
 /**
@@ -10037,6 +10896,20 @@ public:
 			: FLoreBranchMergeLinkSkippedEventDataView();
 	}
 
+	FLoreBranchMergeLinkPinConflictEventDataView AsBranchMergeLinkPinConflict() const
+	{
+		return GetTag() == LORE_EVENT_BRANCH_MERGE_LINK_PIN_CONFLICT
+			? FLoreBranchMergeLinkPinConflictEventDataView(Event->branch_merge_link_pin_conflict)
+			: FLoreBranchMergeLinkPinConflictEventDataView();
+	}
+
+	FLoreBranchMergeLinkPinResolvedEventDataView AsBranchMergeLinkPinResolved() const
+	{
+		return GetTag() == LORE_EVENT_BRANCH_MERGE_LINK_PIN_RESOLVED
+			? FLoreBranchMergeLinkPinResolvedEventDataView(Event->branch_merge_link_pin_resolved)
+			: FLoreBranchMergeLinkPinResolvedEventDataView();
+	}
+
 	FLoreBranchMergeResolveFileEventDataView AsBranchMergeResolveFile() const
 	{
 		return GetTag() == LORE_EVENT_BRANCH_MERGE_RESOLVE_FILE
@@ -10518,6 +11391,27 @@ public:
 		return GetTag() == LORE_EVENT_REPOSITORY_INSTANCE_MOVE_COMPLETE
 			? FLoreRepositoryInstanceMoveCompleteEventDataView(Event->repository_instance_move_complete)
 			: FLoreRepositoryInstanceMoveCompleteEventDataView();
+	}
+
+	FLoreRepositoryInstanceCloneBeginEventDataView AsInstanceCloneBegin() const
+	{
+		return GetTag() == LORE_EVENT_REPOSITORY_INSTANCE_CLONE_BEGIN
+			? FLoreRepositoryInstanceCloneBeginEventDataView(Event->repository_instance_clone_begin)
+			: FLoreRepositoryInstanceCloneBeginEventDataView();
+	}
+
+	FLoreRepositoryInstanceCloneProgressEventDataView AsInstanceCloneProgress() const
+	{
+		return GetTag() == LORE_EVENT_REPOSITORY_INSTANCE_CLONE_PROGRESS
+			? FLoreRepositoryInstanceCloneProgressEventDataView(Event->repository_instance_clone_progress)
+			: FLoreRepositoryInstanceCloneProgressEventDataView();
+	}
+
+	FLoreRepositoryInstanceCloneCompleteEventDataView AsInstanceCloneComplete() const
+	{
+		return GetTag() == LORE_EVENT_REPOSITORY_INSTANCE_CLONE_COMPLETE
+			? FLoreRepositoryInstanceCloneCompleteEventDataView(Event->repository_instance_clone_complete)
+			: FLoreRepositoryInstanceCloneCompleteEventDataView();
 	}
 
 	FLoreRepositoryListEntryEventDataView AsRepositoryListEntry() const
@@ -11056,6 +11950,13 @@ public:
 			: FLoreStoragePutItemCompleteEventDataView();
 	}
 
+	FLoreStoragePutStatsEventDataView AsStoragePutStats() const
+	{
+		return GetTag() == LORE_EVENT_STORAGE_PUT_STATS
+			? FLoreStoragePutStatsEventDataView(Event->storage_put_stats)
+			: FLoreStoragePutStatsEventDataView();
+	}
+
 	FLoreStorageGetHeaderEventDataView AsStorageGetHeader() const
 	{
 		return GetTag() == LORE_EVENT_STORAGE_GET_HEADER
@@ -11271,6 +12172,55 @@ public:
 		return GetTag() == LORE_EVENT_SERVICE_MESSAGE
 			? FLoreServiceMessageEventDataView(Event->service_message)
 			: FLoreServiceMessageEventDataView();
+	}
+
+	FLoreRevisionGraphBranchEventDataView AsRevisionGraphBranch() const
+	{
+		return GetTag() == LORE_EVENT_REVISION_GRAPH_BRANCH
+			? FLoreRevisionGraphBranchEventDataView(Event->revision_graph_branch)
+			: FLoreRevisionGraphBranchEventDataView();
+	}
+
+	FLoreRevisionGraphInstanceEventDataView AsRevisionGraphInstance() const
+	{
+		return GetTag() == LORE_EVENT_REVISION_GRAPH_INSTANCE
+			? FLoreRevisionGraphInstanceEventDataView(Event->revision_graph_instance)
+			: FLoreRevisionGraphInstanceEventDataView();
+	}
+
+	FLoreRevisionGraphRevisionEventDataView AsRevisionGraphRevision() const
+	{
+		return GetTag() == LORE_EVENT_REVISION_GRAPH_REVISION
+			? FLoreRevisionGraphRevisionEventDataView(Event->revision_graph_revision)
+			: FLoreRevisionGraphRevisionEventDataView();
+	}
+
+	FLoreRevisionGraphLocationCompleteEventDataView AsRevisionGraphLocationComplete() const
+	{
+		return GetTag() == LORE_EVENT_REVISION_GRAPH_LOCATION_COMPLETE
+			? FLoreRevisionGraphLocationCompleteEventDataView(Event->revision_graph_location_complete)
+			: FLoreRevisionGraphLocationCompleteEventDataView();
+	}
+
+	FLoreRevisionGraphBranchMetadataEventDataView AsRevisionGraphBranchMetadata() const
+	{
+		return GetTag() == LORE_EVENT_REVISION_GRAPH_BRANCH_METADATA
+			? FLoreRevisionGraphBranchMetadataEventDataView(Event->revision_graph_branch_metadata)
+			: FLoreRevisionGraphBranchMetadataEventDataView();
+	}
+
+	FLoreRevisionGraphBranchSyncedEventDataView AsRevisionGraphBranchSynced() const
+	{
+		return GetTag() == LORE_EVENT_REVISION_GRAPH_BRANCH_SYNCED
+			? FLoreRevisionGraphBranchSyncedEventDataView(Event->revision_graph_branch_synced)
+			: FLoreRevisionGraphBranchSyncedEventDataView();
+	}
+
+	FLoreRevisionGraphBranchPushedEventDataView AsRevisionGraphBranchPushed() const
+	{
+		return GetTag() == LORE_EVENT_REVISION_GRAPH_BRANCH_PUSHED
+			? FLoreRevisionGraphBranchPushedEventDataView(Event->revision_graph_branch_pushed)
+			: FLoreRevisionGraphBranchPushedEventDataView();
 	}
 
 private:

@@ -935,6 +935,46 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeAbortAsync(
 #endif // WITH_URC2
 }
 
+FLoreResult LoreCore::LoreBranchMergeConflictsList(
+	const FLoreGlobalArgs& Globals,
+	const FLoreBranchMergeConflictsListArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_branch_merge_conflicts_list_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_branch_merge_conflicts_list(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreBranchMergeConflictsListAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreBranchMergeConflictsListArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_branch_merge_conflicts_list_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_branch_merge_conflicts_list_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
 FLoreResult LoreCore::LoreBranchMergeInto(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeIntoArgs& Args,
@@ -3429,6 +3469,46 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInfoAsync(
 #endif // WITH_URC2
 }
 
+FLoreResult LoreCore::LoreRepositoryInstanceClone(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRepositoryInstanceCloneArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_repository_instance_clone_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_repository_instance_clone(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceCloneAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRepositoryInstanceCloneArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_repository_instance_clone_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_repository_instance_clone_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
 FLoreResult LoreCore::LoreRepositoryInstanceDelete(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstanceDeleteArgs& Args,
@@ -4181,6 +4261,366 @@ TFuture<FLoreResult> LoreCore::LoreRevisionFindAsync(
 		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
 		{
 			lore_revision_find_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreRevisionGraphBranchArchive(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchArchiveArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_archive_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_revision_graph_branch_archive(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchArchiveAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchArchiveArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_archive_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_revision_graph_branch_archive_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreRevisionGraphBranchCreate(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchCreateArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_create_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_revision_graph_branch_create(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchCreateAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchCreateArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_create_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_revision_graph_branch_create_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreRevisionGraphBranchList(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchListArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_list_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_revision_graph_branch_list(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchListAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchListArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_list_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_revision_graph_branch_list_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreRevisionGraphBranchMetadataGet(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchMetadataGetArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_metadata_get_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_revision_graph_branch_metadata_get(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataGetAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchMetadataGetArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_metadata_get_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_revision_graph_branch_metadata_get_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreRevisionGraphBranchMetadataSet(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchMetadataSetArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_metadata_set_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_revision_graph_branch_metadata_set(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataSetAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchMetadataSetArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_metadata_set_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_revision_graph_branch_metadata_set_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreRevisionGraphBranchPush(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchPushArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_push_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_revision_graph_branch_push(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchPushAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchPushArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_push_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_revision_graph_branch_push_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreRevisionGraphBranchResolve(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchResolveArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_resolve_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_revision_graph_branch_resolve(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchResolveAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchResolveArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_resolve_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_revision_graph_branch_resolve_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreRevisionGraphBranchSync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchSyncArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_sync_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_revision_graph_branch_sync(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchSyncAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchSyncArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_revision_graph_branch_sync_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_revision_graph_branch_sync_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreRevisionGraphRevisionResolve(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphRevisionResolveArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_revision_graph_revision_resolve_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_revision_graph_revision_resolve(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreRevisionGraphRevisionResolveAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphRevisionResolveArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_revision_graph_revision_resolve_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_revision_graph_revision_resolve_async(NativeGlobals, &NativeArgs, Config);
 		},
 		MoveTemp(Callback),
 		CompletionThread);
@@ -5421,6 +5861,46 @@ TFuture<FLoreResult> LoreCore::LoreServiceSetExecutableAsync(
 		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
 		{
 			lore_service_set_executable_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_URC2
+}
+
+FLoreResult LoreCore::LoreServiceSetExternalDirectory(
+	const FLoreGlobalArgs& Globals,
+	const FLoreServiceSetExternalDirectoryArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_URC2
+	const lore_service_set_external_directory_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_service_set_external_directory(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_URC2
+}
+
+TFuture<FLoreResult> LoreCore::LoreServiceSetExternalDirectoryAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreServiceSetExternalDirectoryArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_URC2
+	const lore_service_set_external_directory_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_service_set_external_directory_async(NativeGlobals, &NativeArgs, Config);
 		},
 		MoveTemp(Callback),
 		CompletionThread);

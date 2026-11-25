@@ -956,4 +956,141 @@ bool FLoreIdConstructionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreRevisionIdentifierTest,
+	"LoreCore.LoreTypes.RevisionIdentifier",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreRevisionIdentifierTest::RunTest(const FString& Parameters)
+{
+	const FLoreHash     Hash(TEXT("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"));
+	const FLoreBranchId Branch(TEXT("0123456789abcdeffedcba9876543210"));
+
+	// Lore reads the zero identifier as the branch's latest, so the default must convert to it.
+	{
+		const lore_revision_identifier_t Native = FLoreRevisionIdentifier();
+
+		TestTrue(TEXT("A default identifier has a zero hash"),
+			FLoreHash(TConstArrayView<uint8>(Native.hash.data, FLoreHash::NumBytes)).IsZero());
+		TestTrue(TEXT("A default identifier has a zero branch"),
+			FLoreBranchId(TConstArrayView<uint8>(Native.branch.data, FLoreBranchId::NumBytes)).IsZero());
+		TestEqual(TEXT("A default identifier has revision number zero"), StaticCast<int32>(Native.revision_number), 0);
+	}
+
+	// Lore requires the branch form's fields to be zero alongside a hash, and the reverse.
+	{
+		const lore_revision_identifier_t Native = FLoreRevisionIdentifier::MakeHash(Hash);
+
+		TestTrue(TEXT("MakeHash carries the hash"),
+			FLoreHash(TConstArrayView<uint8>(Native.hash.data, FLoreHash::NumBytes)) == Hash);
+		TestTrue(TEXT("MakeHash leaves the branch zero"),
+			FLoreBranchId(TConstArrayView<uint8>(Native.branch.data, FLoreBranchId::NumBytes)).IsZero());
+		TestEqual(TEXT("MakeHash leaves the revision number zero"), StaticCast<int32>(Native.revision_number), 0);
+	}
+
+	{
+		const lore_revision_identifier_t Native = FLoreRevisionIdentifier::MakeBranch(Branch, 12);
+
+		TestTrue(TEXT("MakeBranch leaves the hash zero"),
+			FLoreHash(TConstArrayView<uint8>(Native.hash.data, FLoreHash::NumBytes)).IsZero());
+		TestTrue(TEXT("MakeBranch carries the branch"),
+			FLoreBranchId(TConstArrayView<uint8>(Native.branch.data, FLoreBranchId::NumBytes)) == Branch);
+		TestEqual(TEXT("MakeBranch carries the revision number"), StaticCast<int32>(Native.revision_number), 12);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreRevisionGraphBranchMetadataEntryArrayTest,
+	"LoreCore.LoreTypes.RevisionGraphBranchMetadataEntryArray",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreRevisionGraphBranchMetadataEntryArrayTest::RunTest(const FString& Parameters)
+{
+	{
+		const FLoreRevisionGraphBranchMetadataEntryArray        Empty;
+		const lore_revision_graph_branch_metadata_entry_array_t Native = Empty;
+
+		TestNull(TEXT("An empty array converts to a null pointer"), Native.ptr);
+		TestEqual(TEXT("An empty array converts to a zero count"), StaticCast<int32>(Native.count), 0);
+	}
+
+	FLoreRevisionGraphBranchMetadataEntry Entry;
+	Entry.SetKey(TEXT("owner")).SetValue(FLoreMetadata::MakeString(TEXT("someone")));
+
+	TUniquePtr<FLoreRevisionGraphBranchMetadataEntryArray> Original =
+		MakeUnique<FLoreRevisionGraphBranchMetadataEntryArray>(MakeArrayView(&Entry, 1));
+	const FLoreRevisionGraphBranchMetadataEntryArray Copy(*Original);
+	Original.Reset();
+
+	// The copy has to reflatten, or its spans would still point into the array just destroyed.
+	const lore_revision_graph_branch_metadata_entry_array_t Native = Copy;
+
+	TestEqual(TEXT("A copy carries the entry"), StaticCast<int32>(Native.count), 1);
+	TestEqual(TEXT("A copy's key outlives the original"), FLoreStringView(Native.ptr[0].key).ToString(), FString(TEXT("owner")));
+	TestEqual(TEXT("A copy carries the value's kind"),
+		StaticCast<int32>(Native.ptr[0].value.tag), StaticCast<int32>(LORE_METADATA_TYPE_STRING));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreStoragePutItemRemoteQueryTest,
+	"LoreCore.LoreTypes.StoragePutItemRemoteQuery",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreStoragePutItemRemoteQueryTest::RunTest(const FString& Parameters)
+{
+	// Both fields sit in what was padding, so a default item must convert with them zeroed.
+	{
+		const FLoreStoragePutItem     PutItem;
+		const FLoreStoragePutFileItem PutFileItem;
+
+		const lore_storage_put_item_t      Put = PutItem;
+		const lore_storage_put_file_item_t PutFile = PutFileItem;
+
+		TestEqual(TEXT("Put: defaults remote_query to zero"), StaticCast<int32>(Put.remote_query), 0);
+		TestEqual(TEXT("PutFile: defaults remote_query to zero"), StaticCast<int32>(PutFile.remote_query), 0);
+		TestEqual(TEXT("PutFile: defaults skip_holes to zero"), StaticCast<int32>(PutFile.skip_holes), 0);
+	}
+
+	{
+		FLoreStoragePutItem Item;
+		Item.SetRemoteWrite(true).SetRemoteQuery(true);
+		const lore_storage_put_item_t Native = Item;
+
+		TestEqual(TEXT("Put: carries remote_query"), StaticCast<int32>(Native.remote_query), 1);
+	}
+
+	{
+		FLoreStoragePutResolvedItem Item;
+		Item.SetRemoteQuery(true);
+		const lore_storage_put_resolved_item_t Native = Item;
+
+		TestEqual(TEXT("PutResolved: carries remote_query"), StaticCast<int32>(Native.remote_query), 1);
+	}
+
+	// remote_query and skip_holes are adjacent bytes; a setter wired to its sibling would set the wrong one.
+	{
+		FLoreStoragePutFileItem Item;
+		Item.SetSkipHoles(true);
+		const lore_storage_put_file_item_t Native = Item;
+
+		TestEqual(TEXT("PutFile: carries skip_holes"), StaticCast<int32>(Native.skip_holes), 1);
+		TestEqual(TEXT("PutFile: leaves remote_query alone"), StaticCast<int32>(Native.remote_query), 0);
+	}
+
+	{
+		FLoreStoragePutFileResolvedItem Item;
+		Item.SetRemoteQuery(true);
+		const lore_storage_put_file_resolved_item_t Native = Item;
+
+		TestEqual(TEXT("PutFileResolved: carries remote_query"), StaticCast<int32>(Native.remote_query), 1);
+		TestEqual(TEXT("PutFileResolved: leaves skip_holes alone"), StaticCast<int32>(Native.skip_holes), 0);
+	}
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

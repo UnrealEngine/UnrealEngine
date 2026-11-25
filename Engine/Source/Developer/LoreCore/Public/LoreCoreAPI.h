@@ -433,6 +433,34 @@ LORECORE_API TFuture<FLoreResult> LoreBranchMergeAbortAsync(
 	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
 
 /**
+ * Lists every conflict the open merge still holds, files and link rows alike, blocking until the
+ * operation finishes.
+ *
+ * Lore emits one of [LORE_EVENT_BRANCH_MERGE_CONFLICT_FILE | LORE_EVENT_BRANCH_MERGE_LINK_PIN_CONFLICT]
+ * Read them from the callback with FLoreEventView::[AsBranchMergeConflictFile() |
+ * AsBranchMergeLinkPinConflict()].
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreBranchMergeConflictsList(
+	const FLoreGlobalArgs& Globals,
+	const FLoreBranchMergeConflictsListArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreBranchMergeConflictsList, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreBranchMergeConflictsListAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreBranchMergeConflictsListArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
  * Merges the current branch's staged changes into another branch, blocking until the operation
  * finishes.
  *
@@ -476,9 +504,9 @@ LORECORE_API TFuture<FLoreResult> LoreBranchMergeIntoAsync(
  * Marks conflicted paths as resolved, blocking until the operation finishes.
  *
  * Lore emits one of [LORE_EVENT_BRANCH_MERGE_RESOLVE_FILE |
- * LORE_EVENT_BRANCH_MERGE_RESOLVE_REVISION]
+ * LORE_EVENT_BRANCH_MERGE_RESOLVE_REVISION | LORE_EVENT_BRANCH_MERGE_LINK_PIN_RESOLVED]
  * Read them from the callback with FLoreEventView::[AsBranchMergeResolveFile() |
- * AsBranchMergeResolveRevision()].
+ * AsBranchMergeResolveRevision() | AsBranchMergeLinkPinResolved()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -504,9 +532,9 @@ LORECORE_API TFuture<FLoreResult> LoreBranchMergeResolveAsync(
  * Resolves conflicted paths by keeping the local side, blocking until the operation finishes.
  *
  * Lore emits one of [LORE_EVENT_BRANCH_MERGE_RESOLVE_FILE |
- * LORE_EVENT_BRANCH_MERGE_RESOLVE_REVISION]
+ * LORE_EVENT_BRANCH_MERGE_RESOLVE_REVISION | LORE_EVENT_BRANCH_MERGE_LINK_PIN_RESOLVED]
  * Read them from the callback with FLoreEventView::[AsBranchMergeResolveFile() |
- * AsBranchMergeResolveRevision()].
+ * AsBranchMergeResolveRevision() | AsBranchMergeLinkPinResolved()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -532,9 +560,9 @@ LORECORE_API TFuture<FLoreResult> LoreBranchMergeResolveMineAsync(
  * Resolves conflicted paths by keeping the incoming side, blocking until the operation finishes.
  *
  * Lore emits one of [LORE_EVENT_BRANCH_MERGE_RESOLVE_FILE |
- * LORE_EVENT_BRANCH_MERGE_RESOLVE_REVISION]
+ * LORE_EVENT_BRANCH_MERGE_RESOLVE_REVISION | LORE_EVENT_BRANCH_MERGE_LINK_PIN_RESOLVED]
  * Read them from the callback with FLoreEventView::[AsBranchMergeResolveFile() |
- * AsBranchMergeResolveRevision()].
+ * AsBranchMergeResolveRevision() | AsBranchMergeLinkPinResolved()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -590,12 +618,14 @@ LORECORE_API TFuture<FLoreResult> LoreBranchMergeRestartAsync(
  *
  * Lore emits one of [LORE_EVENT_BRANCH_MERGE_START_BEGIN | LORE_EVENT_BRANCH_MERGE_START_END |
  * LORE_EVENT_BRANCH_MERGE_CONFLICT_FILE | LORE_EVENT_BRANCH_MERGE_LINK_SKIPPED |
+ * LORE_EVENT_BRANCH_MERGE_LINK_PIN_CONFLICT |
  * LORE_EVENT_REVISION_SYNC_PROGRESS | LORE_EVENT_REVISION_SYNC_FILE | LORE_EVENT_FILE_STAGE_FILE |
  * LORE_EVENT_REVISION_COMMIT_BEGIN | LORE_EVENT_REVISION_COMMIT_PROGRESS |
  * LORE_EVENT_REVISION_COMMIT_END | LORE_EVENT_REVISION_COMMIT_REVISION | LORE_EVENT_METADATA |
  * LORE_EVENT_FRAGMENT_WRITE]
  * Read them from the callback with FLoreEventView::[AsBranchMergeStartBegin() |
  * AsBranchMergeStartEnd() | AsBranchMergeConflictFile() | AsBranchMergeLinkSkipped() |
+ * AsBranchMergeLinkPinConflict() |
  * AsRevisionSyncProgress() | AsRevisionSyncFile() | AsFileStageFile() | AsRevisionCommitBegin() |
  * AsRevisionCommitProgress() | AsRevisionCommitEnd() | AsRevisionCommitRevision() | AsMetadata() |
  * AsFragmentWrite()].
@@ -2199,6 +2229,39 @@ LORECORE_API TFuture<FLoreResult> LoreRepositoryInfoAsync(
 	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
 
 /**
+ * Clones the current repository instance to a new path, sharing its data blocks where the
+ * destination allows it, and registers the clone as an instance of its own, blocking until the
+ * operation finishes.
+ *
+ * With dry run set in the globals, only runs the checks that take no lock.
+ *
+ * Lore emits one of [LORE_EVENT_REPOSITORY_INSTANCE_CLONE_BEGIN | LORE_EVENT_REPOSITORY_INSTANCE_CLONE_PROGRESS |
+ * LORE_EVENT_REPOSITORY_INSTANCE_CLONE_COMPLETE]
+ * Read them from the callback with FLoreEventView::[AsInstanceCloneBegin() |
+ * AsInstanceCloneProgress() | AsInstanceCloneComplete()].
+ * The progress event arrives once per phase, and once per event interval while the clone copies.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRepositoryInstanceClone(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRepositoryInstanceCloneArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRepositoryInstanceClone, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRepositoryInstanceCloneAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRepositoryInstanceCloneArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
  * Deletes the current repository instance, blocking until the operation finishes.
  *
  * Unmounts it if it is an SWFS instance, deregisters it and deletes its directories. With dry run
@@ -2740,6 +2803,266 @@ LORECORE_API FLoreResult LoreRevisionFind(
 LORECORE_API TFuture<FLoreResult> LoreRevisionFindAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionFindArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Archives a branch at each location the call consults, blocking until the operation finishes.
+ *
+ * Lore emits one of [LORE_EVENT_REVISION_GRAPH_BRANCH | LORE_EVENT_REVISION_GRAPH_INSTANCE |
+ * LORE_EVENT_REVISION_GRAPH_LOCATION_COMPLETE]
+ * Read them from the callback with FLoreEventView::[AsRevisionGraphBranch() |
+ * AsRevisionGraphInstance() | AsRevisionGraphLocationComplete()].
+ * An instance event names a live instance on the branch, which refuses the call.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRevisionGraphBranchArchive(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchArchiveArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRevisionGraphBranchArchive, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchArchiveAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchArchiveArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Creates a branch starting at a given revision at each location the call consults, blocking until
+ * the operation finishes.
+ *
+ * Lore emits one of [LORE_EVENT_REVISION_GRAPH_BRANCH | LORE_EVENT_REVISION_GRAPH_LOCATION_COMPLETE]
+ * Read them from the callback with FLoreEventView::[AsRevisionGraphBranch() |
+ * AsRevisionGraphLocationComplete()].
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRevisionGraphBranchCreate(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchCreateArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRevisionGraphBranchCreate, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchCreateAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchCreateArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Lists the branches of a repository at each location the call consults, blocking until the
+ * operation finishes.
+ *
+ * Lore emits one of [LORE_EVENT_REVISION_GRAPH_BRANCH | LORE_EVENT_REVISION_GRAPH_INSTANCE |
+ * LORE_EVENT_REVISION_GRAPH_LOCATION_COMPLETE]
+ * Read them from the callback with FLoreEventView::[AsRevisionGraphBranch() |
+ * AsRevisionGraphInstance() | AsRevisionGraphLocationComplete()].
+ * Each of the local store's branch records is followed by the instance records for that branch.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRevisionGraphBranchList(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchListArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRevisionGraphBranchList, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchListAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchListArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Reads the metadata of a branch at each location the call consults, blocking until the operation
+ * finishes.
+ *
+ * Lore emits one of [LORE_EVENT_REVISION_GRAPH_BRANCH_METADATA | LORE_EVENT_REVISION_GRAPH_LOCATION_COMPLETE]
+ * Read them from the callback with FLoreEventView::[AsRevisionGraphBranchMetadata() |
+ * AsRevisionGraphLocationComplete()].
+ * The metadata event arrives once per entry.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRevisionGraphBranchMetadataGet(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchMetadataGetArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRevisionGraphBranchMetadataGet, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchMetadataGetAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchMetadataGetArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Edits the metadata of a branch at each location the call consults, setting each entry and
+ * removing each listed key, blocking until the operation finishes.
+ *
+ * Lore emits one of [LORE_EVENT_REVISION_GRAPH_BRANCH_METADATA | LORE_EVENT_REVISION_GRAPH_LOCATION_COMPLETE]
+ * Read them from the callback with FLoreEventView::[AsRevisionGraphBranchMetadata() |
+ * AsRevisionGraphLocationComplete()].
+ * The metadata event arrives once per entry the branch holds after the call.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRevisionGraphBranchMetadataSet(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchMetadataSetArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRevisionGraphBranchMetadataSet, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchMetadataSetAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchMetadataSetArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Publishes the local history of a branch to the remote of the store, blocking until the operation
+ * finishes.
+ *
+ * Lore emits one of [LORE_EVENT_BRANCH_PUSH_FRAGMENT_PROGRESS | LORE_EVENT_BRANCH_PUSH_STATS |
+ * LORE_EVENT_REVISION_GRAPH_BRANCH_PUSHED]
+ * Read them from the callback with FLoreEventView::[AsBranchPushFragmentProgress() |
+ * AsBranchPushStats() | AsRevisionGraphBranchPushed()].
+ * The stats event arrives only at a stats level of 1 and above.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRevisionGraphBranchPush(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchPushArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRevisionGraphBranchPush, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchPushAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchPushArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Resolves a branch name to the branch it names at each location the call consults, blocking until
+ * the operation finishes.
+ *
+ * Lore emits one of [LORE_EVENT_REVISION_GRAPH_BRANCH | LORE_EVENT_REVISION_GRAPH_INSTANCE |
+ * LORE_EVENT_REVISION_GRAPH_LOCATION_COMPLETE]
+ * Read them from the callback with FLoreEventView::[AsRevisionGraphBranch() |
+ * AsRevisionGraphInstance() | AsRevisionGraphLocationComplete()].
+ * The instance events follow the local store's branch record.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRevisionGraphBranchResolve(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchResolveArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRevisionGraphBranchResolve, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchResolveAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchResolveArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Syncs the local latest of a branch to a target revision, blocking until the operation finishes.
+ *
+ * Lore emits one of [LORE_EVENT_REVISION_GRAPH_INSTANCE | LORE_EVENT_REVISION_GRAPH_BRANCH_SYNCED]
+ * Read them from the callback with FLoreEventView::[AsRevisionGraphInstance() |
+ * AsRevisionGraphBranchSynced()].
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRevisionGraphBranchSync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchSyncArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRevisionGraphBranchSync, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchSyncAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphBranchSyncArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Resolves a revision to the revision it names at each location the call consults, blocking until
+ * the operation finishes.
+ *
+ * Lore emits one of [LORE_EVENT_REVISION_GRAPH_REVISION | LORE_EVENT_REVISION_GRAPH_LOCATION_COMPLETE]
+ * Read them from the callback with FLoreEventView::[AsRevisionGraphRevision() |
+ * AsRevisionGraphLocationComplete()].
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRevisionGraphRevisionResolve(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphRevisionResolveArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRevisionGraphRevisionResolve, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRevisionGraphRevisionResolveAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRevisionGraphRevisionResolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
 
@@ -3656,6 +3979,37 @@ LORECORE_API TFuture<FLoreResult> LoreServiceSetExecutableAsync(
 	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
 
 /**
+ * Moves every virtual instance's external directory to a new external root and names it in the
+ * setting, blocking until the operation finishes.
+ *
+ * Runs in the calling process, never in the service, which it stops for the move and starts again.
+ * With dry run set in the globals, only reports what it would do.
+ *
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
+ * LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreServiceSetExternalDirectory(
+	const FLoreGlobalArgs& Globals,
+	const FLoreServiceSetExternalDirectoryArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreServiceSetExternalDirectory, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreServiceSetExternalDirectoryAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreServiceSetExternalDirectoryArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
  * Sets whether commands are carried out by the Lore background service, blocking until the
  * operation finishes.
  *
@@ -4294,8 +4648,9 @@ LORECORE_API TFuture<FLoreResult> LoreStorageOpenAsync(
 /**
  * Stores one or more content-addressed buffers, blocking until the operation finishes.
  *
- * Lore emits LORE_EVENT_STORAGE_PUT_ITEM_COMPLETE
- * Read it from the callback with FLoreEventView::AsStoragePutItemComplete().
+ * Lore emits one of [LORE_EVENT_STORAGE_PUT_ITEM_COMPLETE | LORE_EVENT_STORAGE_PUT_STATS]
+ * Read them from the callback with FLoreEventView::[AsStoragePutItemComplete() |
+ * AsStoragePutStats()].
  * The event arrives once per input item, whether it succeeded or failed.
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
@@ -4326,8 +4681,9 @@ LORECORE_API TFuture<FLoreResult> LoreStoragePutAsync(
  *
  * An empty file short-circuits to the zero-hash address without being opened for read.
  *
- * Lore emits LORE_EVENT_STORAGE_PUT_ITEM_COMPLETE
- * Read it from the callback with FLoreEventView::AsStoragePutItemComplete().
+ * Lore emits one of [LORE_EVENT_STORAGE_PUT_ITEM_COMPLETE | LORE_EVENT_STORAGE_PUT_STATS]
+ * Read them from the callback with FLoreEventView::[AsStoragePutItemComplete() |
+ * AsStoragePutStats()].
  * The event arrives once per input item, carrying the computed address.
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
@@ -4358,8 +4714,9 @@ LORECORE_API TFuture<FLoreResult> LoreStoragePutFileAsync(
  * retracts the key, while a path that cannot be read is rejected rather than taken for a
  * retraction.
  *
- * Lore emits LORE_EVENT_STORAGE_PUT_ITEM_COMPLETE
- * Read it from the callback with FLoreEventView::AsStoragePutItemComplete().
+ * Lore emits one of [LORE_EVENT_STORAGE_PUT_ITEM_COMPLETE | LORE_EVENT_STORAGE_PUT_STATS]
+ * Read them from the callback with FLoreEventView::[AsStoragePutItemComplete() |
+ * AsStoragePutStats()].
  * The event arrives once per input item, carrying the address the key now resolves to.
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
@@ -4391,8 +4748,9 @@ LORECORE_API TFuture<FLoreResult> LoreStoragePutFileResolvedAsync(
  * upload that fails still leaves the local write, so read stored_remote rather than the error code
  * to know whether the key reached other clients.
  *
- * Lore emits LORE_EVENT_STORAGE_PUT_ITEM_COMPLETE
- * Read it from the callback with FLoreEventView::AsStoragePutItemComplete().
+ * Lore emits one of [LORE_EVENT_STORAGE_PUT_ITEM_COMPLETE | LORE_EVENT_STORAGE_PUT_STATS]
+ * Read them from the callback with FLoreEventView::[AsStoragePutItemComplete() |
+ * AsStoragePutStats()].
  * The event arrives once per input item, carrying the address the key now resolves to.
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
@@ -4425,8 +4783,9 @@ LORECORE_API TFuture<FLoreResult> LoreStoragePutResolvedAsync(
  * A handle with no remote, and a call restricted to the local store, are rejected before any item
  * is dispatched. Content that is already durable succeeds without a remote call.
  *
- * Lore emits LORE_EVENT_STORAGE_UPLOAD_ITEM_COMPLETE
- * Read it from the callback with FLoreEventView::AsStorageUploadItemComplete().
+ * Lore emits one of [LORE_EVENT_STORAGE_UPLOAD_ITEM_COMPLETE | LORE_EVENT_STORAGE_PUT_STATS]
+ * Read them from the callback with FLoreEventView::[AsStorageUploadItemComplete() |
+ * AsStoragePutStats()].
  * The event arrives once per requested item.
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this

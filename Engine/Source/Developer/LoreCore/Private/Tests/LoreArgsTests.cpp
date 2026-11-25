@@ -402,6 +402,15 @@ bool FLoreAuthLocalUserInfoArgsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Leaves with_identity_token alone"), StaticCast<int32>(Native.with_identity_token), 0);
 	}
 
+	{
+		FLoreAuthLocalUserInfoArgs Args;
+		Args.SetWithClaims(true);
+		const lore_auth_local_user_info_args_t Native = Args;
+
+		TestEqual(TEXT("Carries with_claims"), StaticCast<int32>(Native.with_claims), 1);
+		TestEqual(TEXT("Leaves with_access_token alone for claims"), StaticCast<int32>(Native.with_access_token), 0);
+	}
+
 	return true;
 }
 
@@ -705,6 +714,248 @@ bool FLoreStoragePutArgsMoveTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("PutResolved: carries one item"), StaticCast<int32>(Native.items.count), 1);
 		TestTrue(TEXT("PutResolved: the span points at the original allocation"), Native.items.ptr[0].data.ptr == Original);
 		TestEqual(TEXT("PutResolved: the span covers the whole payload"), StaticCast<int32>(Native.items.ptr[0].data.len), 4);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreGlobalArgsFastFlushTest,
+	"LoreCore.LoreArgs.GlobalFastFlush",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreGlobalArgsFastFlushTest::RunTest(const FString& Parameters)
+{
+	FLoreGlobalArgs Args;
+
+	{
+		const lore_global_args_t Native = Args;
+		TestEqual(TEXT("Defaults fast_flush to zero"), StaticCast<int32>(Native.fast_flush), 0);
+	}
+
+	Args.SetFastFlush(true);
+
+	{
+		const lore_global_args_t Native = Args;
+		TestEqual(TEXT("Carries fast_flush"), StaticCast<int32>(Native.fast_flush), 1);
+		TestEqual(TEXT("Leaves trust_remote alone"), StaticCast<int32>(Native.trust_remote), 0);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreFlushOptionsArgsTest,
+	"LoreCore.LoreArgs.FlushOptions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreFlushOptionsArgsTest::RunTest(const FString& Parameters)
+{
+	{
+		FLoreStorageCloseArgs Args;
+		Args.SetHandle(FLoreStore(7)).SetSkipFlush(true);
+		const lore_storage_close_args_t Native = Args;
+
+		TestEqual(TEXT("StorageClose: carries handle"), StaticCast<int32>(Native.handle.handle_id), 7);
+		TestEqual(TEXT("StorageClose: carries skip_flush"), StaticCast<int32>(Native.skip_flush), 1);
+	}
+
+	{
+		FLoreRevisionTreeCloseArgs Args;
+		Args.SetHandle(FLoreRevisionTree(9)).SetSkipFlush(true);
+		const lore_revision_tree_close_args_t Native = Args;
+
+		TestEqual(TEXT("RevisionTreeClose: carries handle"), StaticCast<int32>(Native.handle.handle_id), 9);
+		TestEqual(TEXT("RevisionTreeClose: carries skip_flush"), StaticCast<int32>(Native.skip_flush), 1);
+	}
+
+	{
+		const FLoreSharedStoreCreateArgs       Args;
+		const lore_shared_store_create_args_t Native = Args;
+
+		TestEqual(TEXT("SharedStoreCreate: defaults max_size to zero"), StaticCast<int32>(Native.max_size), 0);
+		TestEqual(TEXT("SharedStoreCreate: defaults max_capacity to zero"), StaticCast<int32>(Native.max_capacity), 0);
+	}
+
+	// Distinct values, so a setter wired to its sibling cannot pass.
+	{
+		FLoreSharedStoreCreateArgs Args;
+		Args.SetMaxSize(1024ull).SetMaxCapacity(2048ull);
+		const lore_shared_store_create_args_t Native = Args;
+
+		TestEqual(TEXT("SharedStoreCreate: carries max_size"), StaticCast<int32>(Native.max_size), 1024);
+		TestEqual(TEXT("SharedStoreCreate: carries max_capacity"), StaticCast<int32>(Native.max_capacity), 2048);
+	}
+
+	{
+		const FLoreHash ParentOther(TEXT("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"));
+
+		FLoreRevisionTreeCommitArgs Args;
+		Args.SetRemoteWrite(true).SetParentOther(ParentOther);
+		const lore_revision_tree_commit_args_t Native = Args;
+
+		TestTrue(TEXT("RevisionTreeCommit: carries parent_other"),
+			FLoreHash(TConstArrayView<uint8>(Native.options.parent_other.data, FLoreHash::NumBytes)) == ParentOther);
+		TestEqual(TEXT("RevisionTreeCommit: keeps remote_write"), StaticCast<int32>(Native.options.remote_write), 1);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreRepositoryInstanceCloneArgsTest,
+	"LoreCore.LoreArgs.RepositoryInstanceClone",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreRepositoryInstanceCloneArgsTest::RunTest(const FString& Parameters)
+{
+	FLoreRepositoryInstanceCloneArgs Args;
+
+	{
+		const lore_repository_instance_clone_args_t Native = Args;
+
+		TestNull(TEXT("Leaves target_path unset by default"), Native.target_path.string);
+		TestEqual(TEXT("Defaults allow_copy to zero"), StaticCast<int32>(Native.allow_copy), 0);
+	}
+
+	Args.SetTargetPath(TEXT("D:/cloned")).SetAllowCopy(true);
+
+	{
+		const lore_repository_instance_clone_args_t Native = Args;
+
+		TestEqual(TEXT("Carries target_path"), FLoreStringView(Native.target_path).ToString(), FString(TEXT("D:/cloned")));
+		TestEqual(TEXT("Carries allow_copy"), StaticCast<int32>(Native.allow_copy), 1);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreServiceSetExternalDirectoryArgsTest,
+	"LoreCore.LoreArgs.ServiceSetExternalDirectory",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreServiceSetExternalDirectoryArgsTest::RunTest(const FString& Parameters)
+{
+	{
+		const FLoreServiceSetExternalDirectoryArgs       Args;
+		const lore_service_set_external_directory_args_t Native = Args;
+
+		TestNull(TEXT("Leaves path unset by default"), Native.path.string);
+		TestEqual(TEXT("Defaults adopt to zero"), StaticCast<int32>(Native.adopt), 0);
+		TestEqual(TEXT("Defaults abandon to zero"), StaticCast<int32>(Native.abandon), 0);
+	}
+
+	// Adopt and abandon are separate flags; a setter wired to its sibling would set the wrong one.
+	{
+		FLoreServiceSetExternalDirectoryArgs Args;
+		Args.SetPath(TEXT("E:/external")).SetAdopt(true);
+		const lore_service_set_external_directory_args_t Native = Args;
+
+		TestEqual(TEXT("Carries path"), FLoreStringView(Native.path).ToString(), FString(TEXT("E:/external")));
+		TestEqual(TEXT("Carries adopt"), StaticCast<int32>(Native.adopt), 1);
+		TestEqual(TEXT("Leaves abandon alone"), StaticCast<int32>(Native.abandon), 0);
+	}
+
+	{
+		FLoreServiceSetExternalDirectoryArgs Args;
+		Args.SetAbandon(true);
+		const lore_service_set_external_directory_args_t Native = Args;
+
+		TestEqual(TEXT("Carries abandon"), StaticCast<int32>(Native.abandon), 1);
+		TestEqual(TEXT("Leaves adopt alone"), StaticCast<int32>(Native.adopt), 0);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreRevisionGraphBranchArgsTest,
+	"LoreCore.LoreArgs.RevisionGraphBranch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreRevisionGraphBranchArgsTest::RunTest(const FString& Parameters)
+{
+	const FLoreHash      Hash(TEXT("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"));
+	const FLoreBranchId  Branch(TEXT("0123456789abcdeffedcba9876543210"));
+	const FLorePartition Repository(TEXT("fedcba98765432100123456789abcdef"));
+
+	{
+		FLoreRevisionGraphBranchCreateArgs Args;
+		Args.SetId(3)
+			.SetStore(FLoreStore(5))
+			.SetRepository(Repository)
+			.SetName(TEXT("feature"))
+			.SetCategory(TEXT("users"))
+			.SetFrom(FLoreRevisionIdentifier::MakeBranch(Branch, 4));
+		const lore_revision_graph_branch_create_args_t Native = Args;
+
+		TestEqual(TEXT("Create: carries id"), StaticCast<int32>(Native.id), 3);
+		TestEqual(TEXT("Create: carries store"), StaticCast<int32>(Native.store.handle_id), 5);
+		TestTrue(TEXT("Create: carries repository"),
+			FLorePartition(TConstArrayView<uint8>(Native.repository.data, FLorePartition::NumBytes)) == Repository);
+		TestEqual(TEXT("Create: carries name"), FLoreStringView(Native.name).ToString(), FString(TEXT("feature")));
+		TestEqual(TEXT("Create: carries category"), FLoreStringView(Native.category).ToString(), FString(TEXT("users")));
+		TestTrue(TEXT("Create: carries the from branch"),
+			FLoreBranchId(TConstArrayView<uint8>(Native.from.branch.data, FLoreBranchId::NumBytes)) == Branch);
+		TestEqual(TEXT("Create: carries the from revision number"), StaticCast<int32>(Native.from.revision_number), 4);
+		TestTrue(TEXT("Create: leaves the from hash zero"),
+			FLoreHash(TConstArrayView<uint8>(Native.from.hash.data, FLoreHash::NumBytes)).IsZero());
+	}
+
+	// The options struct is folded into the args' own setters, so each one has to land in it.
+	{
+		FLoreRevisionGraphBranchSyncArgs Args;
+		Args.SetBranch(Branch)
+			.SetTarget(FLoreRevisionIdentifier::MakeHash(Hash))
+			.SetForce(true)
+			.SetExpectedLocalLatest(Hash);
+		const lore_revision_graph_branch_sync_args_t Native = Args;
+
+		TestTrue(TEXT("Sync: carries branch"),
+			FLoreBranchId(TConstArrayView<uint8>(Native.branch.data, FLoreBranchId::NumBytes)) == Branch);
+		TestTrue(TEXT("Sync: carries the target hash"),
+			FLoreHash(TConstArrayView<uint8>(Native.target.hash.data, FLoreHash::NumBytes)) == Hash);
+		TestEqual(TEXT("Sync: carries force"), StaticCast<int32>(Native.options.force), 1);
+		TestTrue(TEXT("Sync: carries expected_local_latest"),
+			FLoreHash(TConstArrayView<uint8>(Native.options.expected_local_latest.data, FLoreHash::NumBytes)) == Hash);
+	}
+
+	{
+		FLoreRevisionGraphBranchPushArgs Args;
+		Args.SetBranch(Branch).SetFastForwardMerge(true);
+		const lore_revision_graph_branch_push_args_t Native = Args;
+
+		TestTrue(TEXT("Push: carries branch"),
+			FLoreBranchId(TConstArrayView<uint8>(Native.branch.data, FLoreBranchId::NumBytes)) == Branch);
+		TestEqual(TEXT("Push: carries fast_forward_merge"), StaticCast<int32>(Native.options.fast_forward_merge), 1);
+		TestEqual(TEXT("Push: leaves force alone"), StaticCast<int32>(Native.options.force), 0);
+	}
+
+	{
+		FLoreRevisionGraphBranchListArgs Args;
+		Args.SetIncludeArchived(true).SetCreator(TEXT("someone"));
+		const lore_revision_graph_branch_list_args_t Native = Args;
+
+		TestEqual(TEXT("List: carries include_archived"), StaticCast<int32>(Native.include_archived), 1);
+		TestEqual(TEXT("List: carries creator"), FLoreStringView(Native.creator).ToString(), FString(TEXT("someone")));
+	}
+
+	{
+		FLoreRevisionGraphBranchMetadataEntry Entry;
+		Entry.SetKey(TEXT("protect")).SetValue(FLoreMetadata::MakeBoolean(true));
+
+		const TArray<FString> RemoveKeys = { TEXT("stale") };
+
+		FLoreRevisionGraphBranchMetadataSetArgs Args;
+		Args.SetBranch(Branch).SetEntries(MakeArrayView(&Entry, 1)).SetRemoveKeys(RemoveKeys);
+		const lore_revision_graph_branch_metadata_set_args_t Native = Args;
+
+		TestEqual(TEXT("MetadataSet: carries one entry"), StaticCast<int32>(Native.entries.count), 1);
+		TestEqual(TEXT("MetadataSet: carries the entry key"), FLoreStringView(Native.entries.ptr[0].key).ToString(), FString(TEXT("protect")));
+		TestEqual(TEXT("MetadataSet: carries the entry value's kind"),
+			StaticCast<int32>(Native.entries.ptr[0].value.tag), StaticCast<int32>(LORE_METADATA_TYPE_BOOLEAN));
+		TestEqual(TEXT("MetadataSet: carries one key to remove"), StaticCast<int32>(Native.remove.count), 1);
 	}
 
 	return true;

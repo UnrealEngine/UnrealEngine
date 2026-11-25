@@ -850,6 +850,99 @@ FLoreRevisionTreeMetadataClearEntryArray::operator lore_revision_tree_metadata_c
 	};
 }
 
+FLoreRevisionGraphBranchMetadataEntry& FLoreRevisionGraphBranchMetadataEntry::SetKey(FStringView InKey) &
+{
+	Key = FLoreString(InKey);
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchMetadataEntry& FLoreRevisionGraphBranchMetadataEntry::SetValue(
+	const FLoreMetadata& InValue) &
+{
+	Value = InValue;
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchMetadataEntry::operator lore_revision_graph_branch_metadata_entry_t() const&
+{
+	lore_revision_graph_branch_metadata_entry_t OutEntry{};
+
+	OutEntry.key = Key;
+	OutEntry.value = Value;
+
+	return OutEntry;
+}
+
+FLoreRevisionGraphBranchMetadataEntryArray::FLoreRevisionGraphBranchMetadataEntryArray(
+	TConstArrayView<FLoreRevisionGraphBranchMetadataEntry> InEntries)
+	: Entries(InEntries.GetData(), InEntries.Num())
+{
+	RebuildNativeEntries();
+}
+
+FLoreRevisionGraphBranchMetadataEntryArray::FLoreRevisionGraphBranchMetadataEntryArray(
+	const FLoreRevisionGraphBranchMetadataEntryArray& Other)
+	: Entries(Other.Entries)
+{
+	RebuildNativeEntries();
+}
+
+FLoreRevisionGraphBranchMetadataEntryArray::FLoreRevisionGraphBranchMetadataEntryArray(
+	FLoreRevisionGraphBranchMetadataEntryArray&& Other)
+	: Entries(MoveTemp(Other.Entries))
+{
+	Other.NativeEntries.Reset();
+	RebuildNativeEntries();
+}
+
+FLoreRevisionGraphBranchMetadataEntryArray& FLoreRevisionGraphBranchMetadataEntryArray::operator=(
+	const FLoreRevisionGraphBranchMetadataEntryArray& Other)
+{
+	if (this != &Other)
+	{
+		Entries = Other.Entries;
+		RebuildNativeEntries();
+	}
+
+	return *this;
+}
+
+FLoreRevisionGraphBranchMetadataEntryArray& FLoreRevisionGraphBranchMetadataEntryArray::operator=(
+	FLoreRevisionGraphBranchMetadataEntryArray&& Other)
+{
+	if (this != &Other)
+	{
+		Entries = MoveTemp(Other.Entries);
+		Other.NativeEntries.Reset();
+		RebuildNativeEntries();
+	}
+
+	return *this;
+}
+
+void FLoreRevisionGraphBranchMetadataEntryArray::RebuildNativeEntries()
+{
+	NativeEntries.Reset(Entries.Num());
+	for (const FLoreRevisionGraphBranchMetadataEntry& Entry : Entries)
+	{
+		NativeEntries.Add(Entry);
+	}
+}
+
+FLoreRevisionGraphBranchMetadataEntryArray::operator lore_revision_graph_branch_metadata_entry_array_t() const&
+{
+	if (NativeEntries.IsEmpty())
+	{
+		return lore_revision_graph_branch_metadata_entry_array_t{ nullptr, 0 };
+	}
+
+	return lore_revision_graph_branch_metadata_entry_array_t{
+		NativeEntries.GetData(), StaticCast<uintptr_t>(NativeEntries.Num())
+	};
+}
+
 FLoreStoragePutItem& FLoreStoragePutItem::SetData(TArray<uint8>&& InData) &
 {
 	Data = MoveTemp(InData);

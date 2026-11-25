@@ -850,6 +850,40 @@ private:
 };
 
 /**
+ * A revision named either by its hash or by a revision number on a branch.
+ *
+ * The default value names no hash and no branch, which the calls that take a target read as the
+ * branch's latest.
+ */
+class FLoreRevisionIdentifier
+{
+public:
+	FLoreRevisionIdentifier() = default;
+
+	/** The revision with this hash. */
+	static FLoreRevisionIdentifier MakeHash(const FLoreHash& InHash)
+	{
+		FLoreRevisionIdentifier Result;
+		Result.Identifier.hash = InHash;
+		return Result;
+	}
+
+	/** Revision InRevisionNumber on InBranch, where 0 names the branch's latest. */
+	static FLoreRevisionIdentifier MakeBranch(const FLoreBranchId& InBranch, uint64 InRevisionNumber = 0)
+	{
+		FLoreRevisionIdentifier Result;
+		Result.Identifier.branch = InBranch;
+		Result.Identifier.revision_number = InRevisionNumber;
+		return Result;
+	}
+
+	operator lore_revision_identifier_t() const { return Identifier; }
+
+private:
+	lore_revision_identifier_t Identifier{};
+};
+
+/**
  * An owning metadata value, tagged by the kind it holds.
  *
  * The verbs that record metadata take a lore_metadata_t by value, and the string and binary kinds
@@ -1424,6 +1458,69 @@ private:
 };
 
 /**
+ * One entry to set in a branch's metadata: the key, and the value it takes.
+ *
+ * Write-only, chaining setters.
+ */
+class FLoreRevisionGraphBranchMetadataEntry
+{
+public:
+	FLoreRevisionGraphBranchMetadataEntry() = default;
+
+	/** Key to set, replacing the value it holds. Not empty and not a read-only key. */
+	LORECORE_API FLoreRevisionGraphBranchMetadataEntry& SetKey(FStringView InKey) &;
+
+	/** Value to store, under the kind it carries. A protect value must be a boolean. */
+	LORECORE_API FLoreRevisionGraphBranchMetadataEntry& SetValue(const FLoreMetadata& InValue) &;
+
+	/** The key and the value convert to spans into bytes this object owns, so it is ref-qualified. */
+	LORECORE_API operator lore_revision_graph_branch_metadata_entry_t() const&;
+	operator lore_revision_graph_branch_metadata_entry_t() const&& = delete;
+
+private:
+	FLoreString   Key;
+	FLoreMetadata Value;
+};
+
+/**
+ * An owning array of FLoreRevisionGraphBranchMetadataEntry, flattened into the native entries the
+ * branch metadata set verb takes.
+ *
+ * Lifetime: the flattened entries carry spans into the entry copies this object keeps, so the
+ * converted array is valid for exactly as long as the object is. Copying or moving the object
+ * reflattens them, because spans left pointing into the object they came from would dangle.
+ */
+class FLoreRevisionGraphBranchMetadataEntryArray
+{
+public:
+	FLoreRevisionGraphBranchMetadataEntryArray() = default;
+	LORECORE_API explicit FLoreRevisionGraphBranchMetadataEntryArray(
+		TConstArrayView<FLoreRevisionGraphBranchMetadataEntry> InEntries);
+
+	LORECORE_API FLoreRevisionGraphBranchMetadataEntryArray(
+		const FLoreRevisionGraphBranchMetadataEntryArray& Other);
+	LORECORE_API FLoreRevisionGraphBranchMetadataEntryArray(
+		FLoreRevisionGraphBranchMetadataEntryArray&& Other);
+	LORECORE_API FLoreRevisionGraphBranchMetadataEntryArray& operator=(
+		const FLoreRevisionGraphBranchMetadataEntryArray& Other);
+	LORECORE_API FLoreRevisionGraphBranchMetadataEntryArray& operator=(
+		FLoreRevisionGraphBranchMetadataEntryArray&& Other);
+
+	/** Points into this object's elements, so it is ref-qualified for the same reason FLoreString's is. */
+	LORECORE_API operator lore_revision_graph_branch_metadata_entry_array_t() const&;
+	operator lore_revision_graph_branch_metadata_entry_array_t() const&& = delete;
+
+	int32 Num() const { return Entries.Num(); }
+
+private:
+	/** Converts every element of Entries afresh, which is what aims the spans at those elements. */
+	void RebuildNativeEntries();
+
+	TArray<FLoreRevisionGraphBranchMetadataEntry>       Entries;
+	TArray<lore_revision_graph_branch_metadata_entry_t> NativeEntries;
+};
+
+/**
  * One buffer to hash and store at a partition and context.
  *
  * Write-only, chaining setters.
@@ -1468,6 +1565,13 @@ public:
 	FLoreStoragePutItem& SetLocalCache(bool bInLocalCache) &
 	{
 		Item.local_cache = StaticCast<uint8>(bInLocalCache);
+		return *this;
+	}
+
+	/** Skip uploading the fragments the remote already holds, at a round trip each; needs remote write. */
+	FLoreStoragePutItem& SetRemoteQuery(bool bInRemoteQuery) &
+	{
+		Item.remote_query = StaticCast<uint8>(bInRemoteQuery);
 		return *this;
 	}
 
@@ -1784,6 +1888,13 @@ public:
 	FLoreStoragePutResolvedItem& SetLocalCache(bool bInLocalCache) &
 	{
 		Item.local_cache = StaticCast<uint8>(bInLocalCache);
+		return *this;
+	}
+
+	/** Skip uploading the fragments the remote already holds, at a round trip each; needs remote write. */
+	FLoreStoragePutResolvedItem& SetRemoteQuery(bool bInRemoteQuery) &
+	{
+		Item.remote_query = StaticCast<uint8>(bInRemoteQuery);
 		return *this;
 	}
 
@@ -2369,6 +2480,20 @@ public:
 		return *this;
 	}
 
+	/** Skip uploading the fragments the remote already holds, at a round trip each; needs remote write. */
+	FLoreStoragePutFileItem& SetRemoteQuery(bool bInRemoteQuery) &
+	{
+		Item.remote_query = StaticCast<uint8>(bInRemoteQuery);
+		return *this;
+	}
+
+	/** Store each hole of the file as a hole in the fragment list rather than reading it. */
+	FLoreStoragePutFileItem& SetSkipHoles(bool bInSkipHoles) &
+	{
+		Item.skip_holes = StaticCast<uint8>(bInSkipHoles);
+		return *this;
+	}
+
 	/** Leaf fragment size cap for large files; 0 lets the writer choose. */
 	FLoreStoragePutFileItem& SetFixedSizeChunk(uint64 InFixedSizeChunk) &
 	{
@@ -2574,6 +2699,20 @@ public:
 	FLoreStoragePutFileResolvedItem& SetLocalCache(bool bInLocalCache) &
 	{
 		Item.local_cache = StaticCast<uint8>(bInLocalCache);
+		return *this;
+	}
+
+	/** Skip uploading the fragments the remote already holds, at a round trip each; needs remote write. */
+	FLoreStoragePutFileResolvedItem& SetRemoteQuery(bool bInRemoteQuery) &
+	{
+		Item.remote_query = StaticCast<uint8>(bInRemoteQuery);
+		return *this;
+	}
+
+	/** Store each hole of the file as a hole in the fragment list rather than reading it. */
+	FLoreStoragePutFileResolvedItem& SetSkipHoles(bool bInSkipHoles) &
+	{
+		Item.skip_holes = StaticCast<uint8>(bInSkipHoles);
 		return *this;
 	}
 
