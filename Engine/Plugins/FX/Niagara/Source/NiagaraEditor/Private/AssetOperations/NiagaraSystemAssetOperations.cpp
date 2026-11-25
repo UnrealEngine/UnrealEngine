@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 
+#include "Algo/AllOf.h"
 #include "Editor.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/Vector.h"
@@ -27,6 +28,7 @@
 #include "String/ParseTokens.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessEmitterTemplate.h"
+#include "ViewModels/NiagaraScratchPadUtilities.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemAssetOperations"
 
@@ -93,6 +95,68 @@ namespace Private
 			UniqueName.SetNumber(UniqueName.GetNumber() + 1);
 		}
 		return UniqueName;
+	}
+
+	/** Gives a handle copied from another system the User parameters it references, under a unique name where the target has the name with another type. */
+	void CopyReferencedUserParameters(UNiagaraSystem& SourceSystem, UNiagaraSystem& TargetSystem, const FGuid& CopiedHandleId, TMap<FNiagaraVariable, FNiagaraVariable>& RenamedUserParameters)
+	{
+		const FNiagaraEmitterHandle* CopiedHandle = FindHandle(TargetSystem, CopiedHandleId);
+		if (CopiedHandle == nullptr)
+		{
+			return;
+		}
+
+		const FNiagaraUserRedirectionParameterStore& SourceStore = SourceSystem.GetExposedParameters();
+		FNiagaraUserRedirectionParameterStore& TargetStore = TargetSystem.GetExposedParameters();
+		const TArray<FNiagaraVariable> ReferencedUserParameters = FNiagaraEditorUtilities::UserParameters::GetReferencedUserParametersFromEmitter(*CopiedHandle);
+		// Bound stores and listeners read a new parameter's value on the layout change, so add the value before announcing the layout.
+		auto AddWithSourceValue = [&SourceStore, &TargetStore](const FNiagaraVariable& SourceParameter, const FNiagaraVariable& TargetParameter)
+		{
+			{
+				FNiagaraParameterStore::FScopedSuppressOnChanged SuppressNotifications(TargetStore);
+				TargetStore.AddParameter(TargetParameter, /*bInitialize=*/true, /*bTriggerRebind=*/false);
+				SourceStore.CopyParameterData(TargetStore, SourceParameter, TargetParameter);
+			}
+			TargetStore.TriggerOnLayoutChanged();
+		};
+
+		for (const FNiagaraVariable& UserParameter : ReferencedUserParameters)
+		{
+			// An unresolved reference stays unresolved rather than binding to a parameter with no source value.
+			if (TargetStore.FindParameterVariable(UserParameter) != nullptr || SourceStore.FindParameterVariable(UserParameter) == nullptr)
+			{
+				continue;
+			}
+
+			if (TargetStore.FindParameterVariable(UserParameter, /*IgnoreType=*/true) != nullptr)
+			{
+				const FNiagaraVariable* RenamedUserParameter = RenamedUserParameters.Find(UserParameter);
+				if (RenamedUserParameter == nullptr)
+				{
+					TArray<FNiagaraVariable> ExistingUserParameters;
+					TargetStore.GetUserParameters(ExistingUserParameters);
+					TSet<FName> ExistingNames;
+					for (FNiagaraVariable& ExistingUserParameter : ExistingUserParameters)
+					{
+						TargetStore.RedirectUserVariable(ExistingUserParameter);
+						ExistingNames.Add(ExistingUserParameter.GetName());
+					}
+					// The copy's other references come across under their own names, so the new name must not take one of them.
+					for (const FNiagaraVariable& OtherReference : ReferencedUserParameters)
+					{
+						ExistingNames.Add(OtherReference.GetName());
+					}
+					const FNiagaraVariable NewUserParameter(UserParameter.GetType(), FNiagaraUtilities::GetUniqueName(UserParameter.GetName(), ExistingNames));
+					AddWithSourceValue(UserParameter, NewUserParameter);
+					RenamedUserParameter = &RenamedUserParameters.Add(UserParameter, NewUserParameter);
+				}
+				FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(*CopiedHandle, UserParameter, *RenamedUserParameter, false);
+			}
+			else
+			{
+				AddWithSourceValue(UserParameter, UserParameter);
+			}
+		}
 	}
 
 } // namespace Private
@@ -401,6 +465,43 @@ FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitter
 		FinishEmitterListChange(TargetSystem);
 	}
 	return Private::FindHandle(TargetSystem, NewEmitterHandleId) ? NewEmitterHandleId : FGuid();
+}
+
+TArray<FGuid> CopyEmitterHandles(TConstArrayView<FEmitterHandleCopySource> Sources, UNiagaraSystem& TargetSystem, TMap<FNiagaraVariable, FNiagaraVariable>* OutRenamedUserParameters, bool bShouldTransact, bool bFinishListChange)
+{
+	TArray<FGuid> NewEmitterHandleIds;
+	const bool bAllSourcesFound = Algo::AllOf(Sources, [](const FEmitterHandleCopySource& Source) { return Source.System && Private::FindHandle(*Source.System, Source.EmitterHandleId); });
+	if (Sources.IsEmpty() || !bAllSourcesFound || !CanAddEmitters(TargetSystem))
+	{
+		return NewEmitterHandleIds;
+	}
+
+	const FScopedTransaction CopyTransaction(Sources.Num() == 1 ? LOCTEXT("CopyEmitterHandle", "Copy emitter handle") : LOCTEXT("CopyEmitterHandles", "Copy emitter handles"), bShouldTransact);
+	TargetSystem.Modify();
+	TMap<FNiagaraVariable, FNiagaraVariable> RenamedUserParameters;
+	for (const FEmitterHandleCopySource& Source : Sources)
+	{
+		const FGuid NewEmitterHandleId = CopyEmitterHandle(*Source.System, Source.EmitterHandleId, TargetSystem, NAME_None, false, false);
+		if (const FNiagaraEmitterHandle* CopiedHandle = Private::FindHandle(TargetSystem, NewEmitterHandleId))
+		{
+			FNiagaraScratchPadUtilities::FixExternalScratchPadScriptsForEmitter(*Source.System, CopiedHandle->GetInstance());
+			if (Source.System != &TargetSystem)
+			{
+				Private::CopyReferencedUserParameters(*Source.System, TargetSystem, NewEmitterHandleId, RenamedUserParameters);
+			}
+		}
+		NewEmitterHandleIds.Add(NewEmitterHandleId);
+	}
+
+	if (bFinishListChange)
+	{
+		FinishEmitterListChange(TargetSystem);
+	}
+	if (OutRenamedUserParameters)
+	{
+		*OutRenamedUserParameters = MoveTemp(RenamedUserParameters);
+	}
+	return NewEmitterHandleIds;
 }
 
 void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, bool bShouldTransact)

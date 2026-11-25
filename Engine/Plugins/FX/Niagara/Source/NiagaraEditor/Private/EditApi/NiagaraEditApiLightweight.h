@@ -30,7 +30,11 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	FNiagaraEmitterHandle AddLightweightEmitter(UNiagaraSystem* System, bool bShouldTransact = true);
 
-	/** Keeps the handle's mode and gives the copy a unique name. The systems may be the same. */
+	/**
+	 * Keeps the handle's mode and gives the copy a unique name. The systems may be the same. From another system, the copy calls the target's
+	 * own copies of the source's scratch pads, and brings the User parameters it references; one the target has under the same name with
+	 * another type is added under a unique name, which the copy then references.
+	 */
 	UFUNCTION(meta = (PythonCallable))
 	FNiagaraEmitterHandle CopyEmitterHandle(UNiagaraSystem* SourceSystem, const FNiagaraEmitterHandle& SourceEmitterHandle, UNiagaraSystem* TargetSystem, bool bShouldTransact = true);
 

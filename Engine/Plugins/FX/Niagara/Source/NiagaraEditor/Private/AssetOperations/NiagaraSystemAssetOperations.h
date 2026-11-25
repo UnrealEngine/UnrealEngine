@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
@@ -11,6 +13,7 @@
 class UNiagaraEmitter;
 class UNiagaraSystem;
 
+struct FNiagaraVariable;
 struct FNiagaraVariableBase;
 struct FNiagaraVariant;
 
@@ -86,6 +89,25 @@ namespace UE::Niagara::AssetOperations
 	 * A caller copying several handles passes bFinishListChange false and repairs the graph and notifies once when done.
 	 */
 	FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact = true, bool bFinishListChange = true);
+
+	/** One handle for CopyEmitterHandles to copy: the system holding it and its id there. */
+	struct FEmitterHandleCopySource
+	{
+		UNiagaraSystem* System = nullptr;
+		FGuid EmitterHandleId;
+	};
+
+	/**
+	 * Copies handles into a target system as the System Overview's duplicate and paste do, so each copy works there: CopyEmitterHandle, then
+	 * the copy calls the target's own copies of its source's scratch pads, and gains the User parameters it references from a source other
+	 * than the target. A User parameter the target has with the same name and type is shared; one it has under the same name with another
+	 * type is added under a unique name, with its source value, and every copy in the batch that references it is pointed at that one.
+	 * Returns the new ids in source order, an invalid one for a copy that did not register while the others still land. Returns an empty
+	 * array, with no edit, if the target fails CanAddEmitters or any source handle is missing. Repairs the overview graph and broadcasts OnEmitterListChanged once, unless bFinishListChange is false for a caller that has
+	 * overview nodes of its own to bind to the copies first. OutRenamedUserParameters, when given, maps each renamed source parameter to the
+	 * parameter added for it.
+	 */
+	TArray<FGuid> CopyEmitterHandles(TConstArrayView<FEmitterHandleCopySource> Sources, UNiagaraSystem& TargetSystem, TMap<FNiagaraVariable, FNiagaraVariable>* OutRenamedUserParameters = nullptr, bool bShouldTransact = true, bool bFinishListChange = true);
 
 	void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, bool bShouldTransact = true);
 

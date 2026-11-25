@@ -137,6 +137,15 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiLightweightSpec, "Niagara.Editor.EditApi.Lightw
 		Transactions->Reset(NSLOCTEXT("NiagaraEditApiLightweightTests", "ModelReady", "Model ready"));
 	}
 
+	/** A copy brings the parameters it binds, so a test of unresolved bindings takes them away again. */
+	void RemoveOtherSystemParameters(std::initializer_list<FNiagaraVariable> Parameters)
+	{
+		for (const FNiagaraVariable& Parameter : Parameters)
+		{
+			OtherSystem->GetExposedParameters().RemoveParameter(Parameter);
+		}
+	}
+
 	UNiagaraStackEntry* StackRoot() const
 	{
 		return Model->GetEmitterHandleViewModelById(Handle.GetId())->GetEmitterStackViewModel()->GetRootEntry();
@@ -618,13 +627,15 @@ void FNiagaraEditApiLightweightSpec::Define()
 			TestNotEqual(TEXT("Refused bindings leave the mode"), Api()->GetDistribution(Offset).Mode, ENiagaraDistributionMode::Binding);
 		});
 
-		It("A copy to a system without the parameter reports it unresolved", [this]()
+		It("A copy to another system brings the parameter it binds, and reports it unresolved once the parameter is gone", [this]()
 		{
 			const FNiagaraApiVariableDescriptor Speed = Parameter(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Speed"));
 			Api()->SetDistributionBinding(ModuleRef(TEXT("CameraOffset"), TEXT("CameraOffsetDistribution")), Speed);
 			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle, OtherSystem.Get()).GetStatelessEmitter();
 			if (TestNotNull(TEXT("The copy is lightweight"), Copied))
 			{
+				TestTrue(TEXT("The copy brings the parameter"), Api()->GetUnresolvedBindings(Copied).IsEmpty());
+				RemoveOtherSystemParameters({ FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Speed")) });
 				const TArray<FNiagaraApiVariableDescriptor> Unresolved = Api()->GetUnresolvedBindings(Copied);
 				TestTrue(TEXT("The copy reports the missing parameter with its type"), Unresolved.Num() == 1 && Unresolved[0].Name == Speed.Name && Unresolved[0].Type.ClassStructOrEnum == Speed.Type.ClassStructOrEnum);
 			}
@@ -676,6 +687,8 @@ void FNiagaraEditApiLightweightSpec::Define()
 			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle, OtherSystem.Get()).GetStatelessEmitter();
 			if (TestNotNull(TEXT("The copy is lightweight"), Copied))
 			{
+				TestTrue(TEXT("The copy brings both parameters"), Api()->GetUnresolvedBindings(Copied).IsEmpty());
+				RemoveOtherSystemParameters({ FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Speed")), FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("User.Count")) });
 				const TArray<FNiagaraApiVariableDescriptor> Unresolved = Api()->GetUnresolvedBindings(Copied);
 				const FNiagaraApiVariableDescriptor Speed = Parameter(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Speed"));
 				const FNiagaraApiVariableDescriptor Count = Parameter(FNiagaraTypeDefinition::GetIntDef(), TEXT("User.Count"));
@@ -706,6 +719,8 @@ void FNiagaraEditApiLightweightSpec::Define()
 			UNiagaraStatelessEmitter* Copied = Api()->CopyEmitterHandle(System.Get(), Handle, OtherSystem.Get()).GetStatelessEmitter();
 			if (TestNotNull(TEXT("The copy is lightweight"), Copied))
 			{
+				TestTrue(TEXT("The copy brings the expression's parameter"), Api()->GetUnresolvedBindings(Copied).IsEmpty());
+				RemoveOtherSystemParameters({ FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Speed")) });
 				const TArray<FNiagaraApiVariableDescriptor> Unresolved = Api()->GetUnresolvedBindings(Copied);
 				const FNiagaraApiVariableDescriptor Speed = Parameter(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Speed"));
 				TestTrue(TEXT("The expression's binding is reported"), Unresolved.ContainsByPredicate([&Speed](const FNiagaraApiVariableDescriptor& Found) { return Found.Name == Speed.Name; }));

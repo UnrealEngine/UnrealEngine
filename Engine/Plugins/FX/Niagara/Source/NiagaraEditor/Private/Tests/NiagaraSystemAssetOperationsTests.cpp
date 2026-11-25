@@ -7,17 +7,29 @@
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
+#include "NiagaraGraph.h"
+#include "NiagaraNodeFunctionCall.h"
+#include "NiagaraNodeOutput.h"
+#include "NiagaraNodeParameterMapGet.h"
+#include "NiagaraScript.h"
+#include "NiagaraScriptMergeManager.h"
+#include "NiagaraScriptSource.h"
+#include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
+#include "NiagaraVariant.h"
 #include "ScopedTransaction.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
 namespace NiagaraSystemAssetOperationsTests
 {
@@ -351,6 +363,336 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		Models.Empty();
 		TestTrue(TEXT("Rename after view cleanup"), RenameEmitter(*System, EmitterId, TEXT("AfterCleanup")));
 		TestTrue(TEXT("Retained finalized handle receives no notification"), Notifications->Order.IsEmpty());
+	});
+}
+
+BEGIN_DEFINE_SPEC(FNiagaraCopyEmitterHandlesSpec, "Niagara.Editor.AssetOperations.CopyEmitterHandles", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	TUniquePtr<FNiagaraEditorTestUtilities::FScopedTestTransactionBuffer> Transactions;
+	TStrongObjectPtr<UNiagaraSystem> Source;
+	TStrongObjectPtr<UNiagaraSystem> Target;
+	TArray<TSharedRef<FNiagaraSystemViewModel>> Models;
+	FGuid SourceEmitterId;
+	UNiagaraScript* ScratchPad = nullptr;
+	FNiagaraVariable Shared;
+	FNiagaraVariable Conflict;
+	FNiagaraVariable Missing;
+	FNiagaraVariable Material;
+	TArray<UNiagaraSystem*> ListChanges;
+	FDelegateHandle ListChangedHandle;
+
+	void CreateFloatParameter(UNiagaraSystem& System, const FNiagaraVariable& Parameter, float Value)
+	{
+		TestTrue(*FString::Printf(TEXT("Created %s"), *Parameter.GetName().ToString()), UE::Niagara::AssetOperations::CreateUserParameter(System, Parameter, FNiagaraVariant(&Value, sizeof(Value)), false));
+	}
+
+	const FNiagaraEmitterHandle* FindHandle(UNiagaraSystem& System, const FGuid& EmitterHandleId)
+	{
+		return System.GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == EmitterHandleId; });
+	}
+
+	UNiagaraGraph* GetGraph(const FNiagaraEmitterHandle& Handle)
+	{
+		UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(Handle.GetEmitterData()->GraphSource);
+		return ScriptSource ? ScriptSource->NodeGraph : nullptr;
+	}
+
+	/** The scratch pad scripts the handle's function calls call. */
+	TArray<UNiagaraScript*> GetCalledScratchPads(const FNiagaraEmitterHandle& Handle)
+	{
+		TArray<UNiagaraScript*> Called;
+		TArray<UNiagaraNodeFunctionCall*> FunctionCalls;
+		GetGraph(Handle)->GetNodesOfClass<UNiagaraNodeFunctionCall>(FunctionCalls);
+		for (UNiagaraNodeFunctionCall* FunctionCall : FunctionCalls)
+		{
+			if (FunctionCall->FunctionScript && !FunctionCall->FunctionScript->IsAsset())
+			{
+				Called.Add(FunctionCall->FunctionScript);
+			}
+		}
+		return Called;
+	}
+
+	TArray<FNiagaraVariable> GetUserParameters(UNiagaraSystem& System)
+	{
+		TArray<FNiagaraVariable> Parameters;
+		System.GetExposedParameters().GetUserParameters(Parameters);
+		return Parameters;
+	}
+
+	TSharedRef<FNiagaraSystemViewModel> CreateView(UNiagaraSystem& System)
+	{
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		TSharedRef<FNiagaraSystemViewModel> Model = MakeShared<FNiagaraSystemViewModel>();
+		Model->Initialize(System, Options);
+		Models.Add(Model);
+		return Model;
+	}
+
+	/** Checks a copy from Source landed complete in Target, with Renamed the parameters the copy reported renaming. */
+	void CheckCrossSystemCopy(const FGuid& CopiedId, const TMap<FNiagaraVariable, FNiagaraVariable>& Renamed)
+	{
+		const FNiagaraEmitterHandle* Copied = FindHandle(*Target, CopiedId);
+		if (!TestNotNull(TEXT("The copy is in the target"), Copied))
+		{
+			return;
+		}
+
+		const TArray<UNiagaraScript*> Called = GetCalledScratchPads(*Copied);
+		TestEqual(TEXT("The copy calls one scratch pad"), Called.Num(), 1);
+		TestTrue(TEXT("It is the target's own copy of the source's"), Called.Num() == 1 && Called[0] != ScratchPad && Target->ScratchPadScripts.Contains(Called[0]));
+
+		const FNiagaraVariable* RenamedConflict = Renamed.Find(Conflict);
+		const FNiagaraVariable* RenamedMaterial = Renamed.Find(Material);
+		if (!TestNotNull(TEXT("The float the target has as an int is renamed"), RenamedConflict) || !TestNotNull(TEXT("The material the target has as a float is renamed"), RenamedMaterial))
+		{
+			return;
+		}
+		TestEqual(TEXT("Only the two conflicts are renamed"), Renamed.Num(), 2);
+		TestTrue(TEXT("Under new names of the source types"), RenamedConflict->GetName() != Conflict.GetName() && RenamedConflict->GetType() == Conflict.GetType() && RenamedMaterial->GetType() == Material.GetType());
+
+		FNiagaraUserRedirectionParameterStore& Store = Target->GetExposedParameters();
+		TestEqual(TEXT("The renamed float keeps the source value"), Store.GetParameterValue<float>(*RenamedConflict), 3.0f);
+		TestEqual(TEXT("The missing float is added with its source value"), Store.GetParameterValue<float>(Missing), 5.0f);
+		TestTrue(TEXT("The target's own int is left"), Store.FindParameterVariable(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), Conflict.GetName())) != nullptr);
+		TestTrue(TEXT("The renamed material keeps the source material"), Store.GetUObject(*RenamedMaterial) == UMaterial::GetDefaultMaterial(MD_Surface));
+		TestEqual(TEXT("The shared float is not duplicated"), GetUserParameters(*Target).FilterByPredicate([](const FNiagaraVariable& Parameter) { return Parameter.GetName().ToString().Contains(TEXT("Shared")); }).Num(), 1);
+		TestEqual(TEXT("The shared float keeps the target's value"), Store.GetParameterValue<float>(Shared), 2.0f);
+
+		const TArray<FNiagaraVariable> Referenced = FNiagaraEditorUtilities::UserParameters::GetReferencedUserParametersFromEmitter(*Copied);
+		TestTrue(TEXT("The copy reads the renamed float"), Referenced.Contains(*RenamedConflict) && !Referenced.Contains(Conflict));
+		TestTrue(TEXT("The copy's renderer binds the renamed material"), Referenced.Contains(*RenamedMaterial) && !Referenced.Contains(Material));
+		TestTrue(TEXT("The copy still reads the shared and missing floats"), Referenced.Contains(Shared) && Referenced.Contains(Missing));
+		TestTrue(TEXT("The source emitter is left reading its own parameters"), FNiagaraEditorUtilities::UserParameters::GetReferencedUserParametersFromEmitter(*FindHandle(*Source, SourceEmitterId)).Contains(Conflict));
+	}
+END_DEFINE_SPEC(FNiagaraCopyEmitterHandlesSpec)
+
+void FNiagaraCopyEmitterHandlesSpec::Define()
+{
+	using namespace UE::Niagara::AssetOperations;
+
+	BeforeEach([this]()
+	{
+		Transactions = MakeUnique<FNiagaraEditorTestUtilities::FScopedTestTransactionBuffer>();
+		Source.Reset(FNiagaraEditorTestUtilities::CreateTestSystemWithEmitter(SourceEmitterId));
+		FGuid TargetEmitterId;
+		Target.Reset(FNiagaraEditorTestUtilities::CreateTestSystemWithEmitter(TargetEmitterId));
+		// Load fixups replace the emitters' graphs, so they run before the fixture edits them, and outside the tested transaction.
+		Source->EnsureFullyLoaded();
+		Target->EnsureFullyLoaded();
+
+		ScratchPad = FNiagaraEditorTestUtilities::CreateTestModuleScript({});
+		ScratchPad->Rename(nullptr, Source.Get(), REN_DontCreateRedirectors);
+		ScratchPad->ClearFlags(RF_Transient);
+		Source->ScratchPadScripts.Add(ScratchPad);
+		if (UNiagaraNodeOutput* Output = FNiagaraEditorTestUtilities::FindTestOutputNode(*Source, SourceEmitterId, ENiagaraScriptUsage::ParticleUpdateScript))
+		{
+			FNiagaraEditorTestUtilities::AddTestModule(*Output, *ScratchPad);
+		}
+
+		Shared = FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Shared"));
+		Conflict = FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Conflict"));
+		Missing = FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Missing"));
+		Material = FNiagaraVariable(FNiagaraTypeDefinition(UMaterialInterface::StaticClass()), TEXT("User.Material"));
+		CreateFloatParameter(*Source, Shared, 1.0f);
+		CreateFloatParameter(*Source, Conflict, 3.0f);
+		CreateFloatParameter(*Source, Missing, 5.0f);
+		TestTrue(TEXT("Created the material"), CreateUserParameter(*Source, Material, FNiagaraVariant(TObjectPtr<UObject>(UMaterial::GetDefaultMaterial(MD_Surface))), false));
+		CreateFloatParameter(*Target, Shared, 2.0f);
+		const int32 TargetConflictValue = 7;
+		TestTrue(TEXT("Created the target's int"), CreateUserParameter(*Target, FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), Conflict.GetName()), FNiagaraVariant(&TargetConflictValue, sizeof(TargetConflictValue)), false));
+		CreateFloatParameter(*Target, FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), Material.GetName()), 9.0f);
+
+		// The source emitter reads the floats through its graph and binds the material through a renderer.
+		const FNiagaraEmitterHandle& SourceHandle = *FindHandle(*Source, SourceEmitterId);
+		FGraphNodeCreator<UNiagaraNodeParameterMapGet> Creator(*GetGraph(SourceHandle));
+		UNiagaraNodeParameterMapGet* Read = Creator.CreateNode();
+		Creator.Finalize();
+		for (const FNiagaraVariable& Parameter : { Shared, Conflict, Missing })
+		{
+			FNiagaraStackGraphUtilities::AddNewVariableToParameterMapNode(Read, false, Parameter);
+		}
+		const FVersionedNiagaraEmitter SourceInstance = SourceHandle.GetInstance();
+		UNiagaraSpriteRendererProperties* Sprite = NewObject<UNiagaraSpriteRendererProperties>(SourceInstance.Emitter, NAME_None, RF_Transactional);
+		Sprite->MaterialUserParamBinding.Parameter = Material;
+		SourceInstance.Emitter->AddRenderer(Sprite, SourceInstance.Version);
+
+		ListChangedHandle = OnEmitterListChanged().AddLambda([this](UNiagaraSystem& System) { ListChanges.Add(&System); });
+		Transactions->Reset();
+	});
+
+	AfterEach([this]()
+	{
+		OnEmitterListChanged().Remove(ListChangedHandle);
+		ListChanges.Empty();
+		for (const TSharedRef<FNiagaraSystemViewModel>& Model : Models)
+		{
+			Model->Cleanup();
+		}
+		Models.Empty();
+		Source->KillAllActiveCompilations();
+		Target->KillAllActiveCompilations();
+		FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
+		Source.Reset();
+		Target.Reset();
+		Transactions.Reset();
+		ScratchPad = nullptr;
+	});
+
+	It("From another system, the copy calls the target's scratch pads and brings its user parameters, in one transaction that undo and redo replay", [this]()
+	{
+		const int32 NumHandles = Target->GetEmitterHandles().Num();
+		TMap<FNiagaraVariable, FNiagaraVariable> Renamed;
+		const TArray<FGuid> CopiedIds = CopyEmitterHandles({ { Source.Get(), SourceEmitterId } }, *Target, &Renamed);
+		if (!TestEqual(TEXT("One copy"), CopiedIds.Num(), 1) || !TestTrue(TEXT("It is valid"), CopiedIds[0].IsValid()))
+		{
+			return;
+		}
+		CheckCrossSystemCopy(CopiedIds[0], Renamed);
+		TestTrue(TEXT("The emitter list changes once, for the target"), ListChanges.Num() == 1 && ListChanges[0] == Target.Get());
+		if (TestEqual(TEXT("One transaction"), Transactions->GetQueueLength(), 1))
+		{
+			TestEqual(TEXT("Titled as a copy"), Transactions->GetUndoTitle(0).ToString(), FString(TEXT("Copy emitter handle")));
+		}
+
+		const FNiagaraVariable RenamedConflict = Renamed.FindRef(Conflict);
+		TestTrue(TEXT("Undo"), Transactions->Undo());
+		TestEqual(TEXT("Undo removes the copy"), Target->GetEmitterHandles().Num(), NumHandles);
+		TestTrue(TEXT("Undo removes the parameters it added"), Target->GetExposedParameters().FindParameterVariable(Missing) == nullptr && Target->GetExposedParameters().FindParameterVariable(RenamedConflict) == nullptr);
+		TestTrue(TEXT("Redo"), Transactions->Redo());
+		TestEqual(TEXT("Redo restores the copy"), Target->GetEmitterHandles().Num(), NumHandles + 1);
+		CheckCrossSystemCopy(CopiedIds[0], Renamed);
+	});
+
+	It("A renamed parameter avoids the names of the copy's other references, and a reference the source lacks stays unresolved", [this]()
+	{
+		const FNiagaraVariable Taken(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Conflict001"));
+		const FNiagaraVariable Absent(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Absent"));
+		CreateFloatParameter(*Source, Taken, 11.0f);
+		const int32 TargetAbsentValue = 4;
+		TestTrue(TEXT("Created the target's int"), CreateUserParameter(*Target, FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), Absent.GetName()), FNiagaraVariant(&TargetAbsentValue, sizeof(TargetAbsentValue)), false));
+		FGraphNodeCreator<UNiagaraNodeParameterMapGet> Creator(*GetGraph(*FindHandle(*Source, SourceEmitterId)));
+		UNiagaraNodeParameterMapGet* Read = Creator.CreateNode();
+		Creator.Finalize();
+		FNiagaraStackGraphUtilities::AddNewVariableToParameterMapNode(Read, false, Taken);
+		FNiagaraStackGraphUtilities::AddNewVariableToParameterMapNode(Read, false, Absent);
+
+		TMap<FNiagaraVariable, FNiagaraVariable> Renamed;
+		const TArray<FGuid> CopiedIds = CopyEmitterHandles({ { Source.Get(), SourceEmitterId } }, *Target, &Renamed);
+		const FNiagaraEmitterHandle* Copied = CopiedIds.Num() == 1 ? FindHandle(*Target, CopiedIds[0]) : nullptr;
+		if (!TestNotNull(TEXT("The copy is in the target"), Copied) || !TestTrue(TEXT("The conflict is renamed"), Renamed.Contains(Conflict)))
+		{
+			return;
+		}
+		TestNotEqual(TEXT("Not to a name the copy also references"), Renamed[Conflict].GetName(), Taken.GetName());
+		TestEqual(TEXT("The referenced name keeps its own source value"), Target->GetExposedParameters().GetParameterValue<float>(Taken), 11.0f);
+		TestEqual(TEXT("And the renamed one its own"), Target->GetExposedParameters().GetParameterValue<float>(Renamed[Conflict]), 3.0f);
+		TestFalse(TEXT("A reference the source lacks is not renamed"), Renamed.Contains(Absent));
+		TestNull(TEXT("Nor added"), Target->GetExposedParameters().FindParameterVariable(Absent));
+		TestTrue(TEXT("The copy still references it, unresolved"), FNiagaraEditorUtilities::UserParameters::GetReferencedUserParametersFromEmitter(*Copied).Contains(Absent));
+	});
+
+	It("Copies in one batch share each renamed parameter", [this]()
+	{
+		TMap<FNiagaraVariable, FNiagaraVariable> Renamed;
+		const TArray<FGuid> CopiedIds = CopyEmitterHandles({ { Source.Get(), SourceEmitterId }, { Source.Get(), SourceEmitterId } }, *Target, &Renamed);
+		if (!TestEqual(TEXT("Two copies"), CopiedIds.Num(), 2))
+		{
+			return;
+		}
+		CheckCrossSystemCopy(CopiedIds[0], Renamed);
+		CheckCrossSystemCopy(CopiedIds[1], Renamed);
+		TestEqual(TEXT("One parameter is added per conflict"), GetUserParameters(*Target).FilterByPredicate([](const FNiagaraVariable& Parameter) { return Parameter.GetName().ToString().Contains(TEXT("Conflict")); }).Num(), 2);
+		TestEqual(TEXT("The emitter list changes once"), ListChanges.Num(), 1);
+		TestEqual(TEXT("One transaction"), Transactions->GetQueueLength(), 1);
+	});
+
+	It("Within one system, the copy shares the system's scratch pads and parameters", [this]()
+	{
+		const int32 NumScratchPads = Source->ScratchPadScripts.Num();
+		const int32 NumParameters = GetUserParameters(*Source).Num();
+		TMap<FNiagaraVariable, FNiagaraVariable> Renamed;
+		const TArray<FGuid> CopiedIds = CopyEmitterHandles({ { Source.Get(), SourceEmitterId } }, *Source, &Renamed);
+		const FNiagaraEmitterHandle* Copied = CopiedIds.Num() == 1 ? FindHandle(*Source, CopiedIds[0]) : nullptr;
+		if (!TestNotNull(TEXT("The copy is in the system"), Copied))
+		{
+			return;
+		}
+		TestTrue(TEXT("It calls the system's scratch pad"), GetCalledScratchPads(*Copied) == TArray<UNiagaraScript*>({ ScratchPad }));
+		TestEqual(TEXT("No scratch pad is added"), Source->ScratchPadScripts.Num(), NumScratchPads);
+		TestEqual(TEXT("No parameter is added"), GetUserParameters(*Source).Num(), NumParameters);
+		TestTrue(TEXT("None is renamed"), Renamed.IsEmpty());
+		TestTrue(TEXT("The copy reads the system's parameters"), FNiagaraEditorUtilities::UserParameters::GetReferencedUserParametersFromEmitter(*Copied).Contains(Conflict));
+	});
+
+	It("Rejects a missing source or a target without system scripts with no edit, transaction or notification", [this]()
+	{
+		const int32 NumHandles = Target->GetEmitterHandles().Num();
+		const int32 NumParameters = GetUserParameters(*Target).Num();
+		TestTrue(TEXT("An unknown handle is refused"), CopyEmitterHandles({ { Source.Get(), SourceEmitterId }, { Source.Get(), FGuid::NewGuid() } }, *Target).IsEmpty());
+		TestTrue(TEXT("A null system is refused"), CopyEmitterHandles({ { nullptr, SourceEmitterId } }, *Target).IsEmpty());
+		TestTrue(TEXT("An empty batch is refused"), CopyEmitterHandles({}, *Target).IsEmpty());
+		TStrongObjectPtr<UNiagaraSystem> Bare(NewObject<UNiagaraSystem>(GetTransientPackage(), NAME_None, RF_Transient));
+		TestTrue(TEXT("A bare target is refused"), CopyEmitterHandles({ { Source.Get(), SourceEmitterId } }, *Bare).IsEmpty());
+		TestEqual(TEXT("No handle is added"), Target->GetEmitterHandles().Num(), NumHandles);
+		TestEqual(TEXT("No parameter is added"), GetUserParameters(*Target).Num(), NumParameters);
+		TestEqual(TEXT("No transaction"), Transactions->GetQueueLength(), 0);
+		TestTrue(TEXT("No notification"), ListChanges.IsEmpty());
+	});
+
+	It("Without its own transaction, it records into the caller's", [this]()
+	{
+		{
+			const FScopedTransaction Outer(NSLOCTEXT("NiagaraCopyEmitterHandlesSpec", "Outer", "Outer"));
+			TestEqual(TEXT("One copy"), CopyEmitterHandles({ { Source.Get(), SourceEmitterId } }, *Target, nullptr, false).Num(), 1);
+		}
+		if (TestEqual(TEXT("One transaction"), Transactions->GetQueueLength(), 1))
+		{
+			TestEqual(TEXT("The caller's"), Transactions->GetUndoTitle(0).ToString(), FString(TEXT("Outer")));
+		}
+		TestTrue(TEXT("Undo"), Transactions->Undo());
+		TestTrue(TEXT("Undo removes the added parameter"), Target->GetExposedParameters().FindParameterVariable(Missing) == nullptr);
+	});
+
+	It("An open view of the target rebuilds its emitters and one of another system does not", [this]()
+	{
+		TSharedRef<FNiagaraSystemViewModel> TargetModel = CreateView(*Target);
+		TSharedRef<FNiagaraSystemViewModel> SourceModel = CreateView(*Source);
+		const int32 NumTargetViews = TargetModel->GetEmitterHandleViewModels().Num();
+		const int32 NumSourceViews = SourceModel->GetEmitterHandleViewModels().Num();
+		TestEqual(TEXT("One copy"), CopyEmitterHandles({ { Source.Get(), SourceEmitterId } }, *Target).Num(), 1);
+		TestEqual(TEXT("The target's view gains the copy"), TargetModel->GetEmitterHandleViewModels().Num(), NumTargetViews + 1);
+		TestEqual(TEXT("The source's view is unchanged"), SourceModel->GetEmitterHandleViewModels().Num(), NumSourceViews);
+	});
+
+	It("The editor's duplicate makes the same complete copy", [this]()
+	{
+		TSharedRef<FNiagaraSystemViewModel> TargetModel = CreateView(*Target);
+		const int32 NumHandles = Target->GetEmitterHandles().Num();
+		TargetModel->DuplicateEmitters({ { Source->GetPathName(), SourceEmitterId, nullptr } });
+		if (!TestEqual(TEXT("The duplicate is added"), Target->GetEmitterHandles().Num(), NumHandles + 1))
+		{
+			return;
+		}
+		const FGuid CopiedId = Target->GetEmitterHandles().Last().GetId();
+		TMap<FNiagaraVariable, FNiagaraVariable> Renamed;
+		for (const FNiagaraVariable& Parameter : GetUserParameters(*Target))
+		{
+			FNiagaraVariable Redirected = Parameter;
+			Target->GetExposedParameters().RedirectUserVariable(Redirected);
+			if (Redirected.GetName() != Conflict.GetName() && Redirected.GetName().ToString().Contains(TEXT("Conflict")))
+			{
+				Renamed.Add(Conflict, FNiagaraVariable(Conflict.GetType(), Redirected.GetName()));
+			}
+			else if (Redirected.GetName() != Material.GetName() && Redirected.GetName().ToString().Contains(TEXT("Material")))
+			{
+				Renamed.Add(Material, FNiagaraVariable(Material.GetType(), Redirected.GetName()));
+			}
+		}
+		CheckCrossSystemCopy(CopiedId, Renamed);
+		TestEqual(TEXT("One transaction"), Transactions->GetQueueLength(), 1);
 	});
 }
 

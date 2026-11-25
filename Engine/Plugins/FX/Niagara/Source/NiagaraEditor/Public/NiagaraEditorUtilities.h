@@ -496,7 +496,9 @@ namespace FNiagaraEditorUtilities
 		FNiagaraVariable DuplicateUserParameter(FNiagaraVariable ParameterToDuplicate, UNiagaraSystem& System);
 
 		TArray<FNiagaraVariable> GetReferencedUserParametersFromEmitter(TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel);
-		
+		/** User parameters the emitter's graph reads, and its renderers, data interfaces, lightweight modules and spawn infos bind. */
+		TArray<FNiagaraVariable> GetReferencedUserParametersFromEmitter(const FNiagaraEmitterHandle& EmitterHandle);
+
 		TArray<UNiagaraNodeParameterMapGet*> GetParameterMapGetNodesWithUserParameter(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameter, const FNiagaraActionScopeConfig& Config);
 
 		struct FUserParameterBindingInfo
@@ -514,6 +516,8 @@ namespace FNiagaraEditorUtilities
 		NIAGARAEDITOR_API const UNiagaraScriptVariable* FindScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, const UNiagaraSystem& System);
 		
 		void ReplaceUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter, const FNiagaraActionScopeConfig& Config, bool bShouldTransact = true);
+		/** Points one emitter's reads and bindings of OldUserParameter at NewUserParameter, leaving the parameter store and the rest of the system alone. */
+		void ReplaceUserParameterReferences(const FNiagaraEmitterHandle& EmitterHandle, const FNiagaraVariable& OldUserParameter, const FNiagaraVariable& NewUserParameter, bool bShouldTransact = true);
 		void DeleteUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameterToDelete, const FNiagaraActionScopeConfig& Config, bool bShouldTransact = true);
 	}
 

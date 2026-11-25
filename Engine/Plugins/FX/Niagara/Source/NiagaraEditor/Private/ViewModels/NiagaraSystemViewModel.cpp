@@ -72,7 +72,6 @@
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraOverviewGraphViewModel.h"
 #include "ViewModels/NiagaraPlaceholderDataInterfaceManager.h"
-#include "ViewModels/NiagaraScratchPadUtilities.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
 #include "ViewModels/NiagaraSystemEditorDocumentsViewModel.h"
 #include "ViewModels/NiagaraSystemGraphSelectionViewModel.h"
@@ -800,7 +799,8 @@ void FNiagaraSystemViewModel::DuplicateEmitters(TArray<FEmitterHandleToDuplicate
 
 	GetSystem().Modify();
 
-	TMap<FGuid, UNiagaraSystem*> NewHandleToOriginalSystemMap;
+	TArray<UE::Niagara::AssetOperations::FEmitterHandleCopySource> Sources;
+	TArray<UNiagaraOverviewNode*> OverviewNodes;
 	for (FEmitterHandleToDuplicate& EmitterHandleToDuplicate : EmitterHandlesToDuplicate)
 	{
 		UNiagaraSystem* SourceSystem = nullptr;
@@ -829,102 +829,22 @@ void FNiagaraSystemViewModel::DuplicateEmitters(TArray<FEmitterHandleToDuplicate
 
 		if (SourceSystem != nullptr && HandleToDuplicate.IsValid())
 		{
-			// This batch owns the transaction and finishes the list change once, after the loop.
-			const FGuid NewEmitterHandleId = UE::Niagara::AssetOperations::CopyEmitterHandle(*SourceSystem, HandleToDuplicate.GetId(), GetSystem(), NAME_None, false, false);
-			const FNiagaraEmitterHandle* NewHandle = GetSystem().GetEmitterHandles().FindByPredicate([&NewEmitterHandleId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == NewEmitterHandleId; });
-			if (NewHandle != nullptr)
-			{
-				FNiagaraScratchPadUtilities::FixExternalScratchPadScriptsForEmitter(*SourceSystem, NewHandle->GetInstance());
-				NewHandleToOriginalSystemMap.Add(NewEmitterHandleId, SourceSystem);
-				if (EmitterHandleToDuplicate.OverviewNode)
-				{
-					EmitterHandleToDuplicate.OverviewNode->Initialize(&GetSystem(), NewEmitterHandleId);
-				}
-			}
+			Sources.Add({ SourceSystem, HandleToDuplicate.GetId() });
+			OverviewNodes.Add(EmitterHandleToDuplicate.OverviewNode);
 		}
 	}
 
+	TMap<FNiagaraVariable, FNiagaraVariable> RenamedUserParameters;
+	const TArray<FGuid> NewEmitterHandleIds = UE::Niagara::AssetOperations::CopyEmitterHandles(Sources, GetSystem(), &RenamedUserParameters, false, false);
+	for (int32 Index = 0; Index < NewEmitterHandleIds.Num(); ++Index)
+	{
+		if (OverviewNodes[Index])
+		{
+			OverviewNodes[Index]->Initialize(&GetSystem(), NewEmitterHandleIds[Index]);
+		}
+	}
 	UE::Niagara::AssetOperations::FinishEmitterListChange(GetSystem());
 	bForceAutoCompileOnce = true;
-
-	// We copy over referenced User Parameters now
-	FNiagaraUserRedirectionParameterStore& TargetParameterStore = GetSystem().GetExposedParameters();
-
-	// we have to keep track of parameters we have already added but renamed.
-	// i.e. if we copy paste 2 emitters into a new system and both reference the same parameter, but there was already one with matching name and mismatched type
-	// we create a new parameter with unique name _once_ that both emitters should point to.
-	TMap<FNiagaraVariable, FNiagaraVariable> RenamedUserParameters;
-	
-	for(auto& Element : NewHandleToOriginalSystemMap)
-	{
-		// if the source system of the current emitter is the system we are currently editing, we skip the copy paste of user parameters
-		if(Element.Value == &GetSystem())
-		{
-			continue;
-		}
-		
-		TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = GetEmitterHandleViewModelById(Element.Key);
-		if (EmitterHandleViewModel.IsValid() == false)
-		{
-			continue;
-		}
-		TArray<FNiagaraVariable> ReferencedUserParameters = FNiagaraEditorUtilities::UserParameters::GetReferencedUserParametersFromEmitter(EmitterHandleViewModel.ToSharedRef());
-
-		UNiagaraSystem* OriginalSystem = Element.Value;
-		
-		for(const FNiagaraVariable& UserParameter : ReferencedUserParameters)
-		{
-			// in case we already have a parameter with the same name & type, we simply skip the parameter by default.
-			// if the user wants to add a new User Parameter, he can do that too.
-			if(TargetParameterStore.FindParameterVariable(UserParameter, false) != nullptr)
-			{
-				continue;
-			}
-			// if we have a parameter with the same name but a different type, we need to create a new parameter with a different name, copy the data and fixup the references
-			// if we have already added a new unique user parameter with the same name, we reuse that parameter
-			else if(TargetParameterStore.FindParameterVariable(UserParameter, true) != nullptr)
-			{
-				TArray<FNiagaraVariable> ExistingUserParameters;
-				TargetParameterStore.GetUserParameters(ExistingUserParameters);
-
-				TSet<FName> ExistingUserParameterNames;
-				for(const FNiagaraVariable& ExistingUserParameter : ExistingUserParameters)
-				{
-					FNiagaraVariable RedirectedUserParameter = ExistingUserParameter;
-					TargetParameterStore.RedirectUserVariable(RedirectedUserParameter);
-					ExistingUserParameterNames.Add(RedirectedUserParameter.GetName());
-				}
-
-				bool bParameterWasRenamed = RenamedUserParameters.Contains(UserParameter);
-
-				if(!bParameterWasRenamed)
-				{
-					FNiagaraVariable NewUserParameter = FNiagaraVariable(UserParameter.GetType(), FNiagaraUtilities::GetUniqueName(UserParameter.GetName(), ExistingUserParameterNames));
-					TargetParameterStore.AddParameter(NewUserParameter);
-					OriginalSystem->GetExposedParameters().CopyParameterData(TargetParameterStore, UserParameter, NewUserParameter);
-					FNiagaraEditorUtilities::FNiagaraActionScopeConfig Config(Element.Key);
-					FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(AsShared(), UserParameter, NewUserParameter, Config);
-					RenamedUserParameters.Add(UserParameter, NewUserParameter);
-				}
-				else
-				{
-					FNiagaraVariable RenamedUserParameter = RenamedUserParameters[UserParameter];
-					FNiagaraEditorUtilities::FNiagaraActionScopeConfig Config(Element.Key);
-					FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(AsShared(), UserParameter, RenamedUserParameter, Config);
-				}
-			}
-			// if the parameter doesn't exist at all, we just add it, copy the data and we're done
-			else
-			{
-				const FNiagaraVariableWithOffset* ExistingUserParameter = OriginalSystem->GetExposedParameters().FindParameterVariable(UserParameter);
-				if(ensure(ExistingUserParameter != nullptr))
-				{
-					TargetParameterStore.AddParameter(UserParameter);
-					OriginalSystem->GetExposedParameters().CopyParameterData(GetSystem().GetExposedParameters(), UserParameter);
-				}
-			}
-		}
-	}
 
 	if(RenamedUserParameters.Num() > 0)
 	{

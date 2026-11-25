@@ -644,8 +644,8 @@ FNiagaraEmitterHandle UNiagaraEditApiLightweight::CopyEmitterHandle(UNiagaraSyst
 		RaiseError<void>(FString::Printf(TEXT("'%s' has no system script source; create systems with NiagaraSystemFactoryNew."), *TargetSystem->GetPathName()));
 		return FNiagaraEmitterHandle();
 	}
-	const FGuid NewEmitterHandleId = UE::Niagara::AssetOperations::CopyEmitterHandle(*SourceSystem, SourceEmitterHandle.GetId(), *TargetSystem, NAME_None, bShouldTransact);
-	const FNiagaraEmitterHandle* Copied = FindHandle(*TargetSystem, NewEmitterHandleId);
+	const TArray<FGuid> NewEmitterHandleIds = UE::Niagara::AssetOperations::CopyEmitterHandles({ { SourceSystem, SourceEmitterHandle.GetId() } }, *TargetSystem, nullptr, bShouldTransact);
+	const FNiagaraEmitterHandle* Copied = NewEmitterHandleIds.IsEmpty() ? nullptr : FindHandle(*TargetSystem, NewEmitterHandleIds[0]);
 	if (!Copied)
 	{
 		RaiseError<void>(TEXT("The duplicated emitter handle was not registered on the target system."));
