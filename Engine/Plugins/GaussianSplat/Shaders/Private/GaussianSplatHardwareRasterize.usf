@@ -37,6 +37,8 @@ float OpacityThreshold;
 float ExpectedDepthScale;
 float3 FalloffParameters;
 int SuperSampleGrid;
+// Decorrelates stochastic depth samples between draws whose splat indices restart at zero.
+uint StochasticSeedOffset;
 #if !GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
 StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 #if !GAUSSIAN_SPLAT_GATHER_SHADED_SPLATS
@@ -198,9 +200,9 @@ void MainPS(
 
 #if WRITE_STOCHASTIC_DEPTH
 	#if USE_BLUE_NOISE
-		float RandSample = BlueNoiseScalar((uint2) Input.Position.xy, View.StateFrameIndex + Input.SplatIndex);
+		float RandSample = BlueNoiseScalar((uint2) Input.Position.xy, View.StateFrameIndex + Input.SplatIndex + StochasticSeedOffset);
 	#else
-		float RandSample = WangHash((uint2) Input.Position.xy, View.StateFrameIndex ^ (Input.SplatIndex * 2654435761u));
+		float RandSample = WangHash((uint2) Input.Position.xy, View.StateFrameIndex ^ ((Input.SplatIndex + StochasticSeedOffset) * 2654435761u));
 	#endif
 	OutDepth = (RandSample < SrcAlpha) ? Input.Position.z : 0.0f;
 	
