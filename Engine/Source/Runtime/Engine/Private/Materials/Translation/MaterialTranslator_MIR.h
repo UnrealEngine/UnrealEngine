@@ -24,7 +24,7 @@
 
 class UMaterialExpression;
 
-namespace UE::MaterialTranslatorMIR
+namespace MaterialTranslation::Private
 {
 
 // Everything the translation of a material to MIR works on: the settings it is translated with, the module it generates,
@@ -36,8 +36,8 @@ struct FTranslation
 		, Module(&InModule)
 		, ModuleData(FMaterialModuleData::Get(InModule))
 		, BuildUserData(SharedAllocator)
-		, Frontend(InModule.GetAllocator(), Params.TargetInsights, ModuleData.UniformSources)
-		, Emitter(InModule)
+		, Frontend(InModule, Params.TargetInsights, ModuleData.UniformSources)
+		, Emitter(InModule, Frontend)
 	{
 	}
 
@@ -54,8 +54,7 @@ struct FTranslation
 	FMemStackBase SharedAllocator;
 	MIR::FUserData BuildUserData;
 
-	// The frontend values and errors are attributed through, also recording editor-facing metadata. Its sources live in
-	// the module, which the errors attributed to them outlive.
+	// Records the translation's errors and editor metadata.
 	FMaterialFrontend Frontend;
 
 	// IR value emitter used by expression Build() methods.
@@ -89,12 +88,11 @@ void InitializeBuild(FTranslation& T);
 // Builds the expressions on the build stack until it is empty.
 void BuildExpressionStack(FTranslation& T);
 
-// Returns the settings the module of T is analyzed with.
-MIR::FModuleAnalyzerSettings MakeModuleAnalyzerSettings(FTranslation& T);
+MIR::FModuleAnalysisParams MakeModuleAnalysisParams(FTranslation& T);
 
-// Forwards the errors of a failed module generation to the given arrays, when not null, and to the expressions they come from.
-void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions, const MIR::FModule& OutModule);
+// Forwards Frontend's errors to the non-null arrays and to the expressions they come from.
+void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions, const FMaterialFrontend& Frontend);
 
-} // namespace UE::MaterialTranslatorMIR
+} // namespace MaterialTranslation::Private
 
 #endif // WITH_EDITOR

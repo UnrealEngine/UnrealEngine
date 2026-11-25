@@ -56,9 +56,9 @@ const FMaterialInsights::FValueOriginInsight* FMaterialFrontend::InternOriginIns
 	return Node;
 }
 
-FMaterialFrontend::FMaterialFrontend(FMemStackBase& InSourceAllocator, FMaterialInsights* InInsights, const FMaterialUniformSources& InUniformSources)
-	: Insights(InInsights)
-	, SourceAllocator(InSourceAllocator)
+FMaterialFrontend::FMaterialFrontend(MIR::FModule& InModule, FMaterialInsights* InInsights, const FMaterialUniformSources& InUniformSources)
+	: Module(InModule)
+	, Insights(InInsights)
 	, UniformSources(InUniformSources)
 {
 	// ConnectionInsightsData runs parallel to the connection insights.
@@ -97,7 +97,7 @@ const FMaterialValueSource* FMaterialFrontend::FindOrAddSource(UMaterialExpressi
 	FMaterialValueSource*& Source = Sources.FindOrAdd({ Expression, Context });
 	if (!Source)
 	{
-		Source = new (SourceAllocator.Alloc(sizeof(FMaterialValueSource), alignof(FMaterialValueSource))) FMaterialValueSource{};
+		Source = new (Module.GetAllocator().Alloc(sizeof(FMaterialValueSource), alignof(FMaterialValueSource))) FMaterialValueSource{};
 		Source->Expression = Expression;
 		Source->Subgraph = Context;
 		Source->OriginInsight = InternOrigin(Expression, Context);
@@ -105,16 +105,50 @@ const FMaterialValueSource* FMaterialFrontend::FindOrAddSource(UMaterialExpressi
 	return Source;
 }
 
-const MIR::FValueSource* FMaterialFrontend::FindSource(const MIR::FValue* Value) const
+const FMaterialValueSource* FMaterialFrontend::FindSource(const MIR::FValue* Value) const
 {
 	return ValueSources.FindRef(Value);
 }
 
-FString FMaterialFrontend::GetInputName(const MIR::FValueSource* Source, const void* Input) const
+void FMaterialFrontend::AddError(const FMaterialValueSource* Source, FStringView Message, uint32 ReportIndex)
 {
-	// Value input tags are expression inputs.
-	const FMaterialValueSource* MaterialSource = static_cast<const FMaterialValueSource*>(Source);
-	return MaterialSource ? SlowFindInputName(MaterialSource->Expression, static_cast<const FExpressionInput*>(Input)).ToString() : FString();
+	if (Errors.ContainsByPredicate([Source, Message](const FError& Error) { return Error.Source == Source && Message.Equals(Error.Message, ESearchCase::CaseSensitive); }))
+	{
+		return;
+	}
+	Errors.Add({ Source, FString(Message), ReportIndex });
+}
+
+FString FMaterialFrontend::FormatError(FStringView Message, TConstArrayView<const void*> Tags)
+{
+	// Value source tags are inputs of the expression being built.
+	UMaterialExpression* Expression = CurrentSource ? CurrentSource->Expression : nullptr;
+	TArray<FString, TInlineAllocator<4>> InputNames;
+	for (const void* Tag : Tags)
+	{
+		const FName InputName = MaterialTranslation::SlowFindInputName(Expression, static_cast<const FExpressionInput*>(Tag));
+		if (!InputName.IsNone())
+		{
+			InputNames.AddUnique(FString::Printf(TEXT("'%s'"), *InputName.ToString()));
+		}
+	}
+
+	if (InputNames.IsEmpty())
+	{
+		return FString(Message);
+	}
+	if (InputNames.Num() == 1)
+	{
+		return FString::Printf(TEXT("From expression input %s: %.*s"), *InputNames[0], Message.Len(), Message.GetData());
+	}
+	const FString LastInputName = InputNames.Pop();
+	return FString::Printf(TEXT("From expression inputs %s and %s: %.*s"), *FString::Join(InputNames, TEXT(", ")), *LastInputName, Message.Len(), Message.GetData());
+}
+
+FString FMaterialFrontend::GetSourceName(const void* Tag) const
+{
+	const FName InputName = MaterialTranslation::SlowFindInputName(CurrentSource ? CurrentSource->Expression : nullptr, static_cast<const FExpressionInput*>(Tag));
+	return InputName.IsNone() ? FString() : FString::Printf(TEXT("input '%s'"), *InputName.ToString());
 }
 
 FString FMaterialFrontend::GetUniformName(const MIR::FValue* Uniform) const
@@ -123,19 +157,23 @@ FString FMaterialFrontend::GetUniformName(const MIR::FValue* Uniform) const
 	return Source && !Source->ParameterInfo.Name.IsNone() ? Source->ParameterInfo.Name.ToString() : FString();
 }
 
-void FMaterialFrontend::OnValueEmitted(const MIR::FValue* Value, const MIR::FValueSource* Source)
+void FMaterialFrontend::ReportError(FStringView Message, const MIR::FValue* Value, uint32 ReportIndex)
+{
+	AddError(Value ? FindSource(Value) : CurrentSource, Message, ReportIndex);
+}
+
+void FMaterialFrontend::OnValueEmitted(const MIR::FValue* Value)
 {
 	// Keep the first expression a value is emitted for. Values the translator synthesizes at root (e.g. the default material
 	// attributes) take the first expression reusing them, so errors about them name a node.
-	const FMaterialValueSource* MaterialSource = static_cast<const FMaterialValueSource*>(Source);
-	if (MaterialSource && MaterialSource->Expression)
+	if (CurrentSource && CurrentSource->Expression)
 	{
-		ValueSources.FindOrAdd(Value, Source);
+		ValueSources.FindOrAdd(Value, CurrentSource);
 	}
 
-	if (Insights && MaterialSource && MaterialSource->OriginInsight)
+	if (Insights && CurrentSource && CurrentSource->OriginInsight)
 	{
-		Insights->ValueOriginInsights.AddUnique(Value, MaterialSource->OriginInsight);
+		Insights->ValueOriginInsights.AddUnique(Value, CurrentSource->OriginInsight);
 	}
 }
 

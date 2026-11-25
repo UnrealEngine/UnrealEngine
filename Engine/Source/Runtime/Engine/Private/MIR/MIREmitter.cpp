@@ -121,27 +121,45 @@ struct FEmitter::FPrivate
 		return Emitter.Module->GetAllocator().PushBytes(Size, Alignment);
 	}
 
-	// Registers a new value in the module.
-	static void PushValueToModule(FEmitter& Emitter, FValue* Value)
+	// Registers Value in the module and, if bDeduplicated, in the set later identical values reuse.
+	static void PushValueToModule(FEmitter& Emitter, FValue* Value, bool bDeduplicated = true)
 	{
 		Emitter.Module->AddValue(Value);
-		Emitter.ValueSet.Add(Value);
+		if (bDeduplicated)
+		{
+			Emitter.ValueSet.Add(Value);
+		}
 		RecordValueEmission(Emitter, Value);
 	}
 
-	// Returns the name of the input identified by the frontend tag Input, empty if unknown.
-	static FString GetInputName(const FEmitter& Emitter, const void* Input)
+	static FValueRef ReportError(FEmitter& Emitter, FStringView Message, TConstArrayView<FValueRef> Values)
 	{
-		return Input && Emitter.CurrentSource && Emitter.Frontend ? Emitter.Frontend->GetInputName(Emitter.CurrentSource, Input) : FString();
+		TArray<const void*, TInlineAllocator<4>> Sources;
+		for (FValueRef Value : Values)
+		{
+			if (Value.Source)
+			{
+				Sources.Add(Value.Source);
+			}
+		}
+		const FString Formatted = Emitter.Frontend->FormatError(Message, Sources);
+
+		// The compatibility mode mirrors the legacy translator, which only reported errors on
+		// expressions it actually compiled: defer the error into the value graph as an analysis
+		// error, reported only if it survives dead code elimination and reaches a live output.
+		if (Emitter.IsCompatibilityMode())
+		{
+			return Emitter.AnalysisError(FType::MakePoison(), Formatted);
+		}
+
+		Emitter.Frontend->ReportError(Formatted, nullptr, Emitter.AllocateReportIndex());
+		Emitter.State = EState::Error;
+		return Emitter.Invalid();
 	}
 
-	// Notifies the frontend that Value was emitted, new or reused, from the current source.
 	static void RecordValueEmission(FEmitter& Emitter, const FValue* Value)
 	{
-		if (Emitter.Frontend)
-		{
-			Emitter.Frontend->OnValueEmitted(Value, Emitter.CurrentSource);
-		}
+		Emitter.Frontend->OnValueEmitted(Value);
 	}
 
 	// Looks up a reusable analytical partial derivative result.
@@ -170,7 +188,7 @@ struct FEmitter::FPrivate
 
 	static void NotifyOperatorScalarized(FEmitter& Emitter, FValue* VectorResult, FValue* ScalarResult)
 	{
-		if (Emitter.Frontend && VectorResult && ScalarResult && VectorResult != ScalarResult)
+		if (VectorResult && ScalarResult && VectorResult != ScalarResult)
 		{
 			Emitter.Frontend->OnOperatorScalarized(VectorResult, ScalarResult);
 		}
@@ -266,11 +284,12 @@ static FValueRef EmitPrototype(FEmitter& Emitter, FValue& Prototype)
 		TryMarkCompositeAsUniform(*Composite);
 	}
 
-	// Optimization: See if we emitted this value before, and if so, since MIR is SSA, with
-	// instructions having being the equivalent of "pure functions" with no side effects,
-	// simply return the existing value which holds the already computed result. Still record
-	// the current scope as an additional origin so the debug dump attributes the reuse.
-	if (FValue* Existing = FEmitter::FPrivate::FindValue(Emitter, &Prototype))
+	// Optimization: See if we emitted this value before, and if so, since MIR is SSA, simply return
+	// the existing value which holds the already computed result. Still record the current scope as
+	// an additional origin so the debug dump attributes the reuse. Impure instructions, e.g. a discard in a
+	// branch arm, are never reused: each emission runs where it is emitted.
+	const bool bDeduplicated = Prototype.IsPure();
+	if (FValue* Existing = bDeduplicated ? FEmitter::FPrivate::FindValue(Emitter, &Prototype) : nullptr)
 	{
 		FEmitter::FPrivate::RecordValueEmission(Emitter, Existing);
 		return Existing;
@@ -283,10 +302,10 @@ static FValueRef EmitPrototype(FEmitter& Emitter, FValue& Prototype)
 	FMemory::Memcpy(Value, &Prototype, Prototype.GetSizeInBytes());
 
 	// Push the value to the module.
-	FEmitter::FPrivate::PushValueToModule(Emitter, Value);
+	FEmitter::FPrivate::PushValueToModule(Emitter, Value, bDeduplicated);
 
 	// Verify that value hashing is deterministic.
-	checkSlow(Value == FEmitter::FPrivate::FindValue(Emitter, &Prototype));
+	checkSlow(!bDeduplicated || Value == FEmitter::FPrivate::FindValue(Emitter, &Prototype));
 
 	return Value;
 }
@@ -356,7 +375,7 @@ bool FValueRef::IsNullOrPoison() const
 
 FValueRef FValueRef::To(FValue* InValue) const
 {
-	return { InValue, Input };
+	return { InValue, Source };
 }
 
 FValueRef FValueRef::ToInvalid() const
@@ -408,32 +427,15 @@ bool FFunctionDesc::PushOutputOnlyParameter(FName InName, FType InType)
 
 /*----------------------------------- Error handling -----------------------------------*/
 
-FValueRef FEmitter::Error(FValueRef Source, FStringView Message)
+FValueRef FEmitter::Error(FValueRef Value, FStringView Message)
 {
-	const FString InputName = FPrivate::GetInputName(*this, Source.Input);
-	FValueRef Result = !InputName.IsEmpty()
-		? Error(FString::Printf(TEXT("From expression input '%s': %s"), *InputName, Message.GetData()))
-		: Error(Message);
-	// Join the new error with any error Source already carries, so the root cause is not lost.
-	return Source.To(Check(Source, Result));
+	FValueRef Result = FPrivate::ReportError(*this, Message, { Value });
+	return Value.To(Check(Value, Result));
 }
 
 FValueRef FEmitter::Error(FStringView Message)
 {
-	// The compatibility mode mirrors the legacy translator, which only reported errors on
-	// expressions it actually compiled: defer the error into the value graph as an analysis
-	// error, reported only if it survives dead code elimination and reaches a live output.
-	if (IsCompatibilityMode())
-	{
-		return AnalysisError(FType::MakePoison(), Message);
-	}
-
-	// The frontend formats the error from its source when presenting it.
-	check(NextReportIndex != MAX_uint32);
-	Module->AddError(CurrentSource, FString(Message), NextReportIndex++);
-
-	State = EState::Error;
-	return Invalid();
+	return FPrivate::ReportError(*this, Message, {});
 }
 
 FValueRef FEmitter::Check(TConstArrayView<FValueRef> Values)
@@ -591,8 +593,7 @@ FValueRef FEmitter::GetCommonType(TConstArrayView<FValueRef> Values, FType& OutC
 		return {};
 	}
 
-	// ...otherwise generate an error. This error message prints the input the values
-	// come from, if available.
+	// ...otherwise generate an error naming the source of each typed value.
 
 	// Search for the last valid index in the values array, so that we know when to print " and "
 	int32 LastIndex = Values.Num() - 1;
@@ -627,11 +628,11 @@ FValueRef FEmitter::GetCommonType(TConstArrayView<FValueRef> Values, FType& OutC
 		}
 
 		ErrorMsg.Appendf(TEXT("'%s'"), *Value->Type.GetSpelling());
-		
-		const FString InputName = FPrivate::GetInputName(*this, Value.Input);
-		if (!InputName.IsEmpty())
+
+		const FString SourceName = Value.Source ? Frontend->GetSourceName(Value.Source) : FString();
+		if (!SourceName.IsEmpty())
 		{
-			ErrorMsg.Appendf(TEXT(" (from input '%s')"), *InputName);
+			ErrorMsg.Appendf(TEXT(" (from %s)"), *SourceName);
 		}
 
 		bSomeValueAlreadyPrinted = true;
@@ -900,9 +901,13 @@ FValueRef FEmitter::ConstantDefault(FType Type)
 	{
 		return Aggregate(TypeAggregate);
 	}
+	else if (Type.IsString())
+	{
+		return ConstantString({});
+	}
 	else
 	{
-		return Errorf(TEXT("Type '%s' has no default. Expected primitive or aggregate type."), *Type.GetSpelling());
+		return Errorf(TEXT("Type '%s' has no default. Expected primitive, aggregate or string type."), *Type.GetSpelling());
 	}
 }
 
@@ -1033,6 +1038,14 @@ FValueRef FEmitter::ConstantBool4(bool InX, bool InY, bool InZ, bool InW)
 	return Vector4(X, Y, Z, W);
 }
 
+FValueRef FEmitter::ConstantString(FStringView Text)
+{
+	FConstant String = MakePrototype<FConstant>(FType::MakeString());
+	String.String = GetModule().InternString(Text);
+	String.SetFlags(EValueFlags::Uniform);
+	return EmitPrototype(*this, String);
+}
+
 FValueRef FEmitter::ConstantInt(TInteger InX)
 {
 	FConstant Scalar = MakePrototype<FConstant>(FType::MakeScalar(EScalarKind::Integer));
@@ -1144,7 +1157,6 @@ FValueRef FEmitter::AnalysisError(FType Type, FStringView Message)
 {
 	check(NextReportIndex != MAX_uint32);
 	FAnalysisError* Error = EmitNew<FAnalysisError>(*this, Type);
-	Error->Source = CurrentSource;
 	Error->Message = Module->InternString(Message);
 	Error->ReportIndex = NextReportIndex++;
 	return Error;
@@ -1444,10 +1456,10 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 			return Vector(AStage, BStage, CStage, DStage);
 		}, A, B, C, D))
 	{
-		// Preserve expression-input provenance if all args agree on it.
-		if (A.Input == B.Input && (!C || A.Input == C.Input) && (!D || A.Input == D.Input))
+		// Preserve the source tag if all args agree on it.
+		if (A.Source == B.Source && (!C || A.Source == C.Source) && (!D || A.Source == D.Source))
 		{
-			PushedUp->Input = A.Input;
+			PushedUp->Source = A.Source;
 		}
 		return *PushedUp;
 	}
@@ -1536,10 +1548,10 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 
 	FValueRef ResultRef = EmitPrototype(*this, *Result);
 
-	// If all arguments come from the same expression input, propagate the input to the result value ref.
-	if (A.Input == B.Input && (!C || A.Input == C.Input) && (!D || A.Input == D.Input))
+	// Preserve the source tag if all args agree on it.
+	if (A.Source == B.Source && (!C || A.Source == C.Source) && (!D || A.Source == D.Source))
 	{
-		ResultRef.Input = A.Input;
+		ResultRef.Source = A.Source;
 	}
 
 	return ResultRef;
@@ -1550,23 +1562,13 @@ FValueRef FEmitter::Aggregate(const FAggregate* InAggregate)
 	return Aggregate(InAggregate, {}, TConstArrayView<FValueRef>{});
 }
 
-// Emits the default value of an aggregate attribute, see FAggregateConstructor.
+// Emits the zero value of an aggregate attribute its constructor leaves unset.
 static FValueRef EmitAttributeDefault(FEmitter& Em, const FAggregate& InAggregate, int32 AttributeIndex)
 {
 	const FAggregateAttribute& Attribute = InAggregate.Attributes[AttributeIndex];
-	if (TOptional<FPrimitive> PrimitiveType = Attribute.Type.AsPrimitive())
+	if (Attribute.Type.IsPrimitive())
 	{
-		if (PrimitiveType->IsMatrix())
-		{
-			return Em.ConstantDefault(Attribute.Type);
-		}
-
-		FValueRef Components[4];
-		for (int32 i = 0; i < PrimitiveType->NumComponents(); ++i)
-		{
-			Components[i] = Em.ConstantScalar(PrimitiveType->ScalarKind, Attribute.DefaultValue[i]);
-		}
-		return PrimitiveType->IsScalar() ? Components[0] : Em.Vector(Components[0], Components[1], Components[2], Components[3]);
+		return Em.ConstantDefault(Attribute.Type);
 	}
 	else if (const FAggregate* NestedAggregate = Attribute.Type.AsAggregate())
 	{
@@ -1612,6 +1614,9 @@ FValueRef FEmitter::Aggregate(const FAggregate* InAggregate, FValueRef InPrototy
 		else if (!InAggregate->HasAttributeFlags(i, EAggregateAttributeFlags::Optional))
 		{
 			const FValueRef Constructed = InAggregate->Constructor ? InAggregate->Constructor(*this, *InAggregate, i) : FValueRef{};
+			checkf(!Constructed || Constructed.IsPoison() || Constructed->Type == InAggregate->Attributes[i].Type,
+				TEXT("The constructor of aggregate '%s' returned a '%s' for its attribute '%s' of type '%s'."), *InAggregate->Name.ToString(),
+				*Constructed->Type.GetSpelling(), *InAggregate->Attributes[i].Name.ToString(), *InAggregate->Attributes[i].Type.GetSpelling());
 			Components[i] = Constructed ? Constructed : EmitAttributeDefault(*this, *InAggregate, i);
 		}
 	}
@@ -1924,13 +1929,29 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			}
 			break;
 
+		// Idempotent, e.g. floor(floor(x)) is floor(x). Not frac: the frac of a tiny negative number rounds to 1, whose
+		// frac is 0.
+		case UO_Abs:
+		case UO_Ceil:
+		case UO_Floor:
+		case UO_Round:
+		case UO_Saturate:
+		case UO_Sign:
+		case UO_Truncate:
+			if (const FOperator* Inner = As<FOperator>(A.Value); Inner && Inner->Op == Op && A->Type == ResultType)
+			{
+				return A;
+			}
+			break;
+
 		/* Binary Comparisons */
+		// x op x folds to a constant of the result type, e.g. a bool2 for two float2.
 		case BO_GreaterThan:
 		case BO_LessThan:
 		case BO_NotEquals:
 			if (A == B)
 			{
-				return Emitter.ConstantFalse();
+				return Emitter.ConstantZero(ResultType);
 			}
 			break;
 
@@ -1939,7 +1960,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 		case BO_Equals:
 			if (A == B)
 			{
-				return Emitter.ConstantTrue();
+				return Emitter.ConstantOne(ResultType);
 			}
 			break;
 
@@ -2438,6 +2459,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_ATanh] 					= { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_CheckIsBetweenMinusOneAndPlusOneFloatConst }, OR_FirstArgumentType };
 		S[UO_Ceil] 						= UnaryFloatOrDouble;
 		S[UO_Cos] 						= UnaryFloatLWCDemote;
+		S[UO_Cosh] 						= UnaryFloat;
 		S[UO_Exponential]				= UnaryFloatUniform;
 		S[UO_Exponential2]				= UnaryFloatUniform;
 		S[UO_Floor] 					= UnaryFloatOrDouble;
@@ -2457,6 +2479,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Saturate]					= UnaryFloatLWCDemote;
 		S[UO_Sign]						= UnaryFloatLWCDemote;
 		S[UO_Sin] 						= UnaryFloatLWCDemote;
+		S[UO_Sinh] 						= UnaryFloat;
 		S[UO_Sqrt]						= { { OPF_CheckIsArithmetic | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentType, OU_True };
 		S[UO_Tan] 						= UnaryFloatLWCDemote;
 		S[UO_Tanh] 						= UnaryFloat;
@@ -4256,7 +4279,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 {
 	if (!Value->Type.AsPrimitive())
 	{
-		return Emitter.Errorf(Value, TEXT("Cannot construct a '%s' from non primitive type '%s'."), *Value->Type.GetSpelling(), *TargetType.GetSpelling());
+		return Emitter.Errorf(Value, TEXT("Cannot construct a '%s' from non primitive type '%s'."), *TargetType.GetSpelling(), *Value->Type.GetSpelling());
 	}
 
 	FPrimitive ValuePrimitiveType = Value->Type.GetPrimitive();
@@ -5640,6 +5663,7 @@ static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const F
 	Function.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
 	Function.NumParameters = Function.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
 	Function.ReturnType = Desc.ReturnType;
+	Function.bPure = Desc.bPure;
 
 	// Copy over the parameter declarations from the description to the function prototype
 	for (uint32 i = 0; i < Function.NumParameters; ++i)
@@ -5765,9 +5789,12 @@ FUserData& FEmitter::ModuleUserData()
 	return Module->UserData();
 }
 
-FEmitter::FEmitter(FModule& InModule)
-	: Module{ &InModule }
+FEmitter::FEmitter(const FEmitterParams& Params)
+	: Module{ Params.Module }
+	, Frontend{ Params.Frontend }
 {
+	check(Module && Frontend);
+
 	// Create and reference the true/false constants.
 	FConstant Temp = MakePrototype<FConstant>(FType::MakeBoolScalar());
 	Temp.SetFlags(EValueFlags::Uniform);

@@ -1498,6 +1498,7 @@ FSubstrateTranslatorData::FSubstrateTranslatorData()
 , MaterialCompilationOutput(nullptr)
 , CompilerLegacy(nullptr)
 , CompilerNewModule(nullptr)
+, CompilerNewFrontend(nullptr)
 {
 }
 
@@ -1512,15 +1513,18 @@ void FSubstrateTranslatorData::Initialize(
 	FMaterialCompilationOutput& InMaterialCompilationOutput,
 	FMaterialCompiler* InCompilerLegacy,
 	MIR::FModule* InCompilerNewModule,
+	MIR::IFrontend* InCompilerNewFrontend,
 	EMaterialQualityLevel::Type InCompilerNewQualityLevel)
 {
 	check(!!InCompilerLegacy != !!InCompilerNewModule); // XOR
+	check(!InCompilerNewModule || InCompilerNewFrontend);
 
 	FrontMaterialExpr = nullptr;
 
 	MaterialCompilationOutput = &InMaterialCompilationOutput;
 	CompilerLegacy = InCompilerLegacy;
 	CompilerNewModule = InCompilerNewModule;
+	CompilerNewFrontend = InCompilerNewFrontend;
 	CookTargetedMaterialQualityLevel = CompilerLegacy ? CompilerLegacy->GetQualityLevel() : InCompilerNewQualityLevel;
 
 	MaterialInterface = InMaterialInterface;
@@ -1538,11 +1542,10 @@ void FSubstrateTranslatorData::Errorf(const FString& Format)
 	{
 		CompilerLegacy->Errorf(*Format);
 	}
-	else if (CompilerNewModule)
+	else if (CompilerNewFrontend)
 	{
-		// These errors are material-fatal (broken/partial Substrate topology) and must never be dropped, so they are
-		// reported at the module level.
-		CompilerNewModule->AddError(nullptr, Format);
+		// Material-fatal errors (broken Substrate topology) must never be dropped: report right away, in both profiles.
+		CompilerNewFrontend->ReportError(Format, nullptr, MAX_uint32);
 	}
 }
 

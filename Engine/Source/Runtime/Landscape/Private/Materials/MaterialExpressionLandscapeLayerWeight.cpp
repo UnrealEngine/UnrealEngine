@@ -148,10 +148,10 @@ MIR::FValueRef MulAdd(FMaterialEmitter& Em, const MIR::FType& InCommonType, cons
 
 		return Em.Aggregate(MaterialAggregate, {}, AttributeValues);
 	}
-	else if (IsSubstrateData(InCommonType))
+	else if (MaterialTranslation::IsSubstrateData(InCommonType))
 	{
 		// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
-		return EmitSubstrateDefaultSlab(Em);
+		return MaterialTranslation::EmitSubstrateDefaultSlab(Em);
 	}	
 	else
 	{

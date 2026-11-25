@@ -152,7 +152,8 @@ bool FMIRTupleEmitterTest::RunTest(const FString& Parameters)
 
 	FMemMark MemMark{ FMemStack::Get() };
 	MIR::FModule Module;
-	FTestEmitter Em{ Module, /*bCompatibilityMode*/ false };
+	FTestErrorCollector Frontend;
+	FTestEmitter Em{ { .Module = &Module, .Frontend = &Frontend }, /*bCompatibilityMode*/ false };
 	const FDynamicValues Values{ Em, Em.TestInput() };
 
 	// Tuple types are recorded once per element list, in order.
@@ -304,6 +305,7 @@ bool FMIRTupleEmitterTest::RunTest(const FString& Parameters)
 	const FValueRef PrimitiveIteration = Em.LoopIterationValue(Float(3));
 	TestTrue(TEXT("Derivative of a primitive loop iteration value"), !Em.AnalyticalPartialDerivative(PrimitiveIteration, MIR::EDerivativeAxis::X));
 	TestTrue(TEXT("Derivative of an element of a tuple loop iteration value"), !Em.AnalyticalPartialDerivative(Em.Subscript(IterationValue, 0), MIR::EDerivativeAxis::X));
+	TestTrue(*FString::Printf(TEXT("Valid tuple usage reports no error: %s"), *FString::Join(Frontend.Errors, TEXT(" | "))), Frontend.Errors.IsEmpty());
 	return true;
 }
 
@@ -316,7 +318,8 @@ bool FMIRTupleErrorsTest::RunTest(const FString& Parameters)
 
 	FMemMark MemMark{ FMemStack::Get() };
 	MIR::FModule Module;
-	FTestEmitter Em{ Module, /*bCompatibilityMode*/ true };
+	FTestErrorCollector Frontend;
+	FTestEmitter Em{ { .Module = &Module, .Frontend = &Frontend }, /*bCompatibilityMode*/ true };
 	const FDynamicValues Values{ Em, Em.TestInput() };
 	const FValueRef Tuple = Em.Tuple(Values.B, Values.A);
 
@@ -373,6 +376,7 @@ bool FMIRTupleErrorsTest::RunTest(const FString& Parameters)
 	const FValueRef CallArguments[] = { Tuple };
 	TestTrue(TEXT("Call with a tuple argument"), Em.Call(Em.FunctionHLSL(Desc), CallArguments).IsPoison());
 	TestTrue(TEXT("Extern with a tuple argument"), Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("$0") }, Tuple).IsPoison());
+	TestTrue(TEXT("The compatibility mode defers the errors to the analysis"), Frontend.Errors.IsEmpty());
 	return true;
 }
 

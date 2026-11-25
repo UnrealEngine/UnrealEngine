@@ -1,18 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "MIR/MIREmitter.h"
 #include "MIR/MIRModule.h"
 #include "Materials/MaterialInsights.h"
+#include "Templates/Function.h"
 
 #if WITH_EDITOR
 
-class FMemStackBase;
 struct FMaterialSubgraphContext;
 struct FMaterialUniformSources;
 
 // Where a value or an error comes from in the material: the expression it was emitted for (null for values the
 // translator synthesizes) and the subgraph instance that expression was built in.
-struct FMaterialValueSource : MIR::FValueSource
+struct FMaterialValueSource
 {
 	// The expression the value was emitted for, null at root scope.
 	UMaterialExpression* Expression{};
@@ -25,8 +26,8 @@ struct FMaterialValueSource : MIR::FValueSource
 };
 
 // The material frontend MIR is built for (see MIR::IFrontend). It owns the sources values are attributed to, an
-// expression in the subgraph instance it was built in, and tracks the source each value was first emitted from, which
-// errors are attributed to.
+// expression in the subgraph instance it was built in, tracks the source each value was first emitted from, and records
+// the translation's errors.
 //
 // It also gathers the editor-facing metadata of the translation into the target FMaterialInsights, when there is one:
 // accurate per-edge type information for semantic wire coloring, the origin expression and subgraph context behind each
@@ -34,12 +35,24 @@ struct FMaterialValueSource : MIR::FValueSource
 // and so on. The design is event-driven: MIR and the translator notify semantic events as they occur (a value is
 // emitted, a subgraph scope is opened, an edge is connected) and the frontend records them, interning and deduplicating
 // along the way. This keeps editor-only bookkeeping out of the hot translation paths.
-class FMaterialFrontend : public MIR::IFrontend
+class FMaterialFrontend final : public MIR::IFrontend
 {
 public:
-	// Sources are allocated from SourceAllocator, which must outlive the module errors referencing them. Insights receives
-	// the editor metadata, null disables collecting it. UniformSources tells what the uniforms of the module read.
-	FMaterialFrontend(FMemStackBase& InSourceAllocator, FMaterialInsights* InInsights, const FMaterialUniformSources& InUniformSources);
+	struct FError
+	{
+		// Null if unattributed.
+		const FMaterialValueSource* Source;
+
+		FString Message;
+
+		// The order the error was emitted in.
+		uint32 ReportIndex;
+	};
+
+	// Allocates the sources in Module. A null Insights disables collecting editor metadata.
+	FMaterialFrontend(MIR::FModule& InModule, FMaterialInsights* InInsights, const FMaterialUniformSources& InUniformSources);
+
+	UE_NONCOPYABLE(FMaterialFrontend);
 
 	// Whether editor metadata is collected into insights.
 	bool IsCollectingInsights() const { return Insights != nullptr; }
@@ -48,19 +61,39 @@ public:
 	// values synthesized by the translator itself.
 	const FMaterialValueSource* FindOrAddSource(UMaterialExpression* Expression, const FMaterialSubgraphContext* Context);
 
+	// The source being built: new values and errors reported while emitting are attributed to it.
+	const FMaterialValueSource* GetCurrentSource() const { return CurrentSource; }
+
+	void SetCurrentSource(const FMaterialValueSource* Source) { CurrentSource = Source; }
+
+	// Returns the source Value was first emitted from, null if unknown.
+	const FMaterialValueSource* FindSource(const MIR::FValue* Value) const;
+
+	// Skips an error whose source already has the same message (case-sensitive).
+	void AddError(const FMaterialValueSource* Source, FStringView Message, uint32 ReportIndex = MAX_uint32);
+
+	TConstArrayView<FError> GetErrors() const { return Errors; }
+
+	bool HasErrors() const { return !Errors.IsEmpty(); }
+
 	// A new subgraph scope has been created. Context identifies the scope for later
 	// InternOrigin calls. A null SubgraphExpression creates a transparent scope.
 	void OnSubgraphContextCreated(const FMaterialSubgraphContext* Context, const FMaterialSubgraphContext* ParentContext, const UMaterialExpression* SubgraphExpression);
 
 	//~ Begin MIR::IFrontend interface
-	virtual const MIR::FValueSource* FindSource(const MIR::FValue* Value) const override;
-	virtual FString GetInputName(const MIR::FValueSource* Source, const void* Input) const override;
+	virtual FString FormatError(FStringView Message, TConstArrayView<const void*> Tags) override;
+
+	// Tags are inputs of the expression being built, named e.g. "input 'A'".
+	virtual FString GetSourceName(const void* Tag) const override;
 
 	// Returns the name of the parameter the uniform reads, empty if it reads none.
 	virtual FString GetUniformName(const MIR::FValue* Uniform) const override;
 
+	// Attributes the error to the source that emitted Value if any, to the current source otherwise.
+	virtual void ReportError(FStringView Message, const MIR::FValue* Value, uint32 ReportIndex) override;
+
 	// Records the source Value was first emitted from and, with insights, every origin it was emitted from.
-	virtual void OnValueEmitted(const MIR::FValue* Value, const MIR::FValueSource* Source) override;
+	virtual void OnValueEmitted(const MIR::FValue* Value) override;
 
 	// Records the scalar operator under a scalarized vector operator. It matters because the splat wrapper and the scalar
 	// operator can resolve to different precisions -- the backward pass demotes the wrapper from whatever consumes it (a
@@ -117,10 +150,9 @@ private:
 		const MIR::FValue* Consumer;
 	};
 
-	FMaterialInsights* Insights{};
+	MIR::FModule& Module;
 
-	// Allocates the sources, see the constructor.
-	FMemStackBase& SourceAllocator;
+	FMaterialInsights* Insights{};
 
 	// What the uniforms of the module read.
 	const FMaterialUniformSources& UniformSources;
@@ -128,8 +160,12 @@ private:
 	// Maps (Expression, Context) to the source the values emitted for that expression build are attributed to.
 	TMap<TPair<UMaterialExpression*, const FMaterialSubgraphContext*>, FMaterialValueSource*> Sources;
 
+	const FMaterialValueSource* CurrentSource{};
+
 	// The source of the first expression each value was emitted for, see OnValueEmitted().
-	TMap<const MIR::FValue*, const MIR::FValueSource*> ValueSources;
+	TMap<const MIR::FValue*, const FMaterialValueSource*> ValueSources;
+
+	TArray<FError> Errors;
 
 	// Resolves subgraph contexts to their interned insight node.
 	TMap<const FMaterialSubgraphContext*, const FMaterialInsights::FValueContextInsight*> ContextKeyToInsight;
@@ -144,6 +180,29 @@ private:
 	// Maps the splat wrapper a scalarized vector operator returned to the scalar operator underneath it.
 	// See OnOperatorScalarized.  Cleared after finalization.
 	TMap<const MIR::FValue*, const MIR::FValue*> ScalarizedOperators;
+};
+
+// While in scope, prefixes the errors an emitter emits with the text Context returns, e.g. "Argument 'uv' of 'Sample': ".
+// Context is only called on error. Nested scopes put the outermost context first.
+class FErrorContextScope : public MIR::FFrontendOverrideScope
+{
+public:
+	FErrorContextScope(MIR::FEmitter& InEmitter, TFunction<FString()> InContext)
+		: FFrontendOverrideScope(InEmitter)
+		, Context(MoveTemp(InContext))
+	{
+	}
+
+	virtual FString FormatError(FStringView Message, TConstArrayView<const void*> Sources) override
+	{
+		FString WithContext = Context();
+		WithContext += Message;
+		return FFrontendOverrideScope::FormatError(WithContext, Sources);
+	}
+
+private:
+	// Owned: the scope usually outlives the lambda it is made with.
+	TFunction<FString()> Context;
 };
 
 #endif // WITH_EDITOR

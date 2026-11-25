@@ -23,10 +23,7 @@ namespace UE::MIRTests
 	// Returns an already declared uniform, notifying the frontend of the new emission.
 	static MIR::FValueRef ReuseUniform(MIR::FEmitter& Em, MIR::FValue* Uniform)
 	{
-		if (Em.Frontend)
-		{
-			Em.Frontend->OnValueEmitted(Uniform, Em.GetCurrentSource());
-		}
+		Em.GetFrontend()->OnValueEmitted(Uniform);
 		return Uniform;
 	}
 
@@ -75,8 +72,8 @@ namespace UE::MIRTests
 		return TestUniforms->Defaults.FindChecked(Uniform);
 	}
 
-	FTestEmitter::FTestEmitter(MIR::FModule& InModule, bool bInCompatibilityMode)
-		: MIR::FEmitter(InModule)
+	FTestEmitter::FTestEmitter(const MIR::FEmitterParams& InParams, bool bInCompatibilityMode)
+		: MIR::FEmitter(InParams)
 	{
 		bCompatibilityMode = bInCompatibilityMode;
 		for (int32& EntryPointIndex : StageEntryPoints)
@@ -110,27 +107,27 @@ namespace UE::MIRTests
 	bool FTestModule::Build(bool bCompatibilityMode, TFunctionRef<void(FTestEmitter&)> BuildFunction)
 	{
 		FMemMark MemMark{ FMemStack::Get() };
+		FTestErrorCollector ErrorCollector;
 		{
-			FTestEmitter Emitter{ Module, bCompatibilityMode };
+			FTestEmitter Emitter{ { .Module = &Module, .Frontend = &ErrorCollector }, bCompatibilityMode };
 			BuildFunction(Emitter);
 		}
 
-		bool bSucceeded = Module.GetErrors().IsEmpty();
+		bool bSucceeded = ErrorCollector.Errors.IsEmpty();
 		if (bSucceeded)
 		{
-			const MIR::FModuleAnalyzerSettings Settings{
+			const MIR::FModuleAnalysisParams AnalysisParams{
+				.Module = &Module,
+				.Frontend = &ErrorCollector,
 				.ShaderPlatform = ShaderPlatform,
 				.bDefaultUniformsHalf = bDefaultUniformsHalf,
 				.NumVertexInterpolatorSlotsPerPage = 2,
 				.MaxNumVertexInterpolatorPages = 16,
 			};
-			bSucceeded = MIR::AnalyzeModule(Module, Settings, AnalysisResult);
+			bSucceeded = MIR::AnalyzeModule(AnalysisParams, AnalysisResult);
 		}
 
-		for (const MIR::FModule::FError& Error : Module.GetErrors())
-		{
-			Errors.Add(Error.Message);
-		}
+		Errors.Append(MoveTemp(ErrorCollector.Errors));
 		if (!bSucceeded && Errors.IsEmpty())
 		{
 			Errors.Add(TEXT("The module failed without reporting an error."));

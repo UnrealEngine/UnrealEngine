@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "UObject/ObjectMacros.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "MaterialExpressionRuntimeVirtualTextureSample.generated.h"
@@ -66,37 +67,6 @@ enum ERuntimeVirtualTextureTextureAddressMode : int
 	RVTTA_Wrap UMETA(DisplayName = "Wrap"),
 
 	RVTTA_MAX,
-};
-
-enum class EVirtualTextureUnpackType
-{
-	None,
-	BaseColorYCoCg,
-	NormalBC3,
-	NormalBC5,
-	NormalBC3BC3,
-	NormalBC5BC1,
-	HeightR16,
-	NormalBGR565,
-	BaseColorSRGB,
-	DisplacementR16,
-};
-
-struct FRuntimeVirtualTextureUnpackProperties
-{
-	bool bIsBaseColorValid : 1 = false;
-	bool bIsSpecularValid : 1 = false;
-	bool bIsRoughnessValid : 1 = false;
-	bool bIsNormalValid : 1 = false;
-	bool bIsWorldHeightValid : 1 = false;
-	bool bIsMaskValid : 1 = false;
-	bool bIsMask4Valid : 1 = false;
-	bool bIsDisplacementValid : 1 = false;
-
-	uint32 UnpackTarget = 0;
-	uint32 UnpackMask = 0;
-	EVirtualTextureUnpackType UnpackType = EVirtualTextureUnpackType::None;
-	TArray<float, TInlineAllocator<4>> ConstantVector;
 };
 
 /** Material expression for sampling from a runtime virtual texture. */

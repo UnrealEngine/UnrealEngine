@@ -8,6 +8,8 @@
 
 namespace MIR {
 
+struct IFrontend;
+
 // Manages data related to preshaders (expressions evaluated on the CPU, outside the GPU).  Expressions can be evaluated on the CPU if they
 // are only dependent on uniform values, meaning values that don't vary per vertex or pixel.  The types of leaf values that are uniform are
 // primitive uniforms and constants.  Constants by themselves don't need to be evaluated as preshaders, since they can just be inlined in the
@@ -330,7 +332,8 @@ struct FPreshaderEmitter
 	void EmitValue(MIR::FValue* Value);
 
 	// Final fixup after entire value tree has been processed.
-	void PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, EShaderPlatform ShaderPlatform);
+	// Reports errors to Frontend and returns false on failure.
+	bool PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, EShaderPlatform ShaderPlatform, IFrontend* Frontend);
 };
 
 } // namespace MIR

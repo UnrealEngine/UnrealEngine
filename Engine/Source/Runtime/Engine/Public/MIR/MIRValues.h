@@ -170,6 +170,15 @@ struct FValueAnalysisData
 	int32 Analysis_PreshaderOffset;
 };
 
+// The integer type used inside MIR.
+using TInteger = int64_t;
+
+// The floating point type used inside MIR.
+using TFloat = float;
+
+// The double precision / LWC floating point type used inside MIR.
+using TDouble = double;
+
 // Base entity of all IR graph nodes.
 //
 // An IR module is a graph of values, connected by their "uses" relations. The graph of IR
@@ -312,8 +321,21 @@ struct FValue : FValueAnalysisData
 	// Non-constant (dynamic) values return false, since negativity cannot be proven statically.
 	bool AreAllNegative() const;
 
-	//
+	// Whether this value is a constant or a composite of constants at any depth.
 	bool IsConstant() const;
+
+	// Whether this value has no effect other than being computed: identical ones are shared and may run anywhere their
+	// uses are available, e.g. hoisted out of a loop. Externs and user function calls are pure only if flagged; an
+	// impure one runs where it is emitted.
+	bool IsPure() const;
+
+	TOptional<bool> TryGetConstantBool() const;
+
+	TOptional<TInteger> TryGetConstantInteger() const;
+
+	TOptional<TFloat> TryGetConstantFloat() const;
+
+	TOptional<FStringView> TryGetConstantString() const;
 
 	// Returns whether this value is an integer or float with integral value.
 	bool IsIntegralConstant() const;
@@ -425,24 +447,12 @@ struct FInvalid : TValue<VK_Invalid>
 // does not contribute to the final output, no error is reported (since the value will not be analyzed either).
 struct FAnalysisError : TValue<VK_AnalysisError>
 {
-	// The frontend source originating the invalid operation.
-	const FValueSource* Source;
-
 	// The error message.
 	FSimpleStringView Message;
 
 	// Assigned when the error is created, before analysis determines whether it is live.
 	uint32 ReportIndex;
 };
-
-// The integer type used inside MIR.
-using TInteger = int64_t;
-
-// The floating point type used inside MIR.
-using TFloat = float;
-
-// The double precision / LWC floating point type used inside MIR.
-using TDouble = double;
 
 // A constant value.
 //
@@ -457,6 +467,7 @@ struct FConstant : TValue<VK_Constant>
 		TInteger	Integer;
 		TFloat 		Float;
 		TDouble		Double;
+		FSimpleStringView String;
 	};
 
 	// Returns the constant value of given type T. The type must be bool, integral or floating point.
@@ -689,11 +700,6 @@ struct FInstruction : FValue
 	// Returns whether the blocks this instruction scopes values to may run a different number of times in neighboring
 	// pixels (e.g. a loop with an exit condition), making screen-space derivatives inside them undefined.
 	bool HasDivergentScopes() const;
-
-	// Returns whether this instruction has no effect other than computing its value from its uses, so it can be evaluated
-	// anywhere they are available (e.g. hoisted out of a loop). Externs are pure only if they say so, and calls to user
-	// functions (e.g. custom HLSL) never are.
-	bool IsPure() const;
 
 	// Returns whether this instruction reads screen-space derivatives in the pixel stage, i.e. the values of neighboring pixels.
 	bool UsesScreenSpaceDerivatives() const;
@@ -1276,6 +1282,9 @@ struct FFunction
 
 	// A module-unique id assigned to this function to disambiguate it with other functions with identical name.
 	uint16 UniqueId;
+
+	// Whether the function has no effect other than computing its value from its arguments.
+	bool bPure;
 
 	// The parameters this function has (in order: input-only, then input-output, finally output-only).
 	FFunctionParameter Parameters[MaxNumFunctionParameters];

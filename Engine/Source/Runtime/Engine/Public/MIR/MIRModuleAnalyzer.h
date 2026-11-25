@@ -12,14 +12,16 @@ namespace MIR {
 
 struct IFrontend;
 
-// Settings of a module analysis.
-struct FModuleAnalyzerSettings
+struct FModuleAnalysisParams
 {
+	// Required.
+	FModule* Module{};
+
+	// Receives the analysis errors and events. Required.
+	IFrontend* Frontend{};
+
 	// The shader platform the uniform buffer is laid out for.
 	EShaderPlatform ShaderPlatform{};
-
-	// Optional frontend the module was built for, see IFrontend.
-	IFrontend* Frontend{};
 
 	// Sidecar data produced while the graph was built, handed to extern analysis.
 	FUserData* BuildUserData{};
@@ -67,15 +69,15 @@ struct FModuleAnalysisResult
 	UE::Shader::FPreshaderData Preshader;
 };
 
-// Analyzes the IR graph a frontend built into a module, completing it with what backends need to lower it.
+// Analyzes the IR graph a frontend built into Params.Module, completing it with what backends need to lower it.
 //
 // Every live value analyzes itself, crawling the graph backwards from the outputs of each entry point. Entry points
 // are analyzed in reverse stage order, so that the vertex interpolators later stages read are enabled before the
 // vertex stage is analyzed. Precision is then resolved over all live values, the analyzed instructions of each entry
 // point are ordered into blocks a backend can lower, and the preshader buffer is laid out.
 //
-// Returns whether the module is still valid.
-UE_API bool AnalyzeModule(FModule& Module, const FModuleAnalyzerSettings& Settings, FModuleAnalysisResult& OutResult);
+// Returns false if an error was reported.
+UE_API bool AnalyzeModule(const FModuleAnalysisParams& Params, FModuleAnalysisResult& OutResult);
 
 } // namespace MIR
 

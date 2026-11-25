@@ -104,6 +104,16 @@ class UMaterialExpressionCustom : public UMaterialExpression
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionCustom)
 	TEnumAsByte<enum ECustomMaterialClipInstruction> ContainsClipInstruction = ECustomMaterialClipInstruction::CMCI_Search;
 
+	/**
+	 * Declares that the code does nothing but compute its outputs from its inputs: no clip() or discard, no writes to
+	 * buffers, textures or shader state, including through the engine functions it calls. The compiler may then reuse
+	 * the result of identical calls, and run the code fewer times or earlier than the graph shows, e.g. once before a loop
+	 * instead of in every iteration. Off by default: the code runs exactly where it is used. Enabling it on code that has
+	 * side effects gives wrong results.
+	 */
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionCustom, meta=(DisplayName="Pure"))
+	bool bPure = false;
+
 	UPROPERTY(VisibleAnywhere, Category=MaterialExpressionCustom)
 	bool ShowCode;
 

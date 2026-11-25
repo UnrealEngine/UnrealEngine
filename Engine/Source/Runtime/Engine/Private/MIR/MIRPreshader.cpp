@@ -1341,7 +1341,7 @@ static TArray<int32> MakeAllocationOrder(FFirstUseRanks const& Ranks, int32 NumV
 	return Order;
 }
 
-void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, EShaderPlatform ShaderPlatform)
+bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, EShaderPlatform ShaderPlatform, IFrontend* Frontend)
 {
 	// One is added to Remap offsets during processing, so zero represents uninitialized, then subtracted after processing is finished.
 	// Note: for bool scalar values, the offset is a packed bit offset (component * 32 + bit) rather than a component offset.
@@ -1557,8 +1557,8 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 	const uint32 TotalPreshaderFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s + OutAllocatorHalfPS.AllocatedFloat4s;
 	if (bOffsetOverflow || TotalPreshaderFloat4s * 4 > UINT16_MAX)
 	{
-		Module->AddError(nullptr, FString::Printf(TEXT("Too many preshader uniforms (%u float4s): offsets exceed the 16 bit preshader range, which bool parameters reach first."), TotalPreshaderFloat4s));
-		return;
+		Frontend->ReportError(FString::Printf(TEXT("Too many preshader uniforms (%u float4s): offsets exceed the 16 bit preshader range, which bool parameters reach first."), TotalPreshaderFloat4s), nullptr, MAX_uint32);
+		return false;
 	}
 
 	PreshaderFloat4s = TotalPreshaderFloat4s;
@@ -1756,6 +1756,8 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 			Value->Analysis_PreshaderOffset = Offset + 1;
 		}
 	}
+
+	return true;
 }
 
 } // namespace MIR

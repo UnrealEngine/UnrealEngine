@@ -135,7 +135,7 @@ namespace MaterialSubstrateShadingModelFromExpressionTests
 
 		FMaterialCompilationOutput CompilationOutput;
 		TRefCountPtr<FSharedShaderCompilerEnvironment> MaterialEnvironment;
-		if (!TranslateMaterialToHLSL(Params, CompilationOutput, MaterialEnvironment))
+		if (!MaterialTranslation::TranslateMaterialToHLSL(Params, CompilationOutput, MaterialEnvironment))
 		{
 			// The legacy translator reports its errors on the material resource instead.
 			CompileErrors.Append(Resource.GetCompileErrors());

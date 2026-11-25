@@ -5,12 +5,18 @@
 
 #include "Containers/UnrealString.h"
 #include "MIR/MIRCommon.h"
+#include "RHIDefinitions.h"
+#include "RHIFeatureLevel.h"
+#include "RHIShaderPlatform.h"
 #include "SceneTypes.h"
 #include "UObject/NameTypes.h"
 
 class UMaterialExpression;
 class UObject;
 struct FExpressionInput;
+
+namespace MaterialTranslation
+{
 
 // Returns the name of the input of Expression, empty if Input is not one of its inputs. Slow, only call when reporting an
 // error.
@@ -24,5 +30,13 @@ void AppendMissingPackageDependencies(const UObject* Object, FString& InOutMessa
 // The request is OR'd into the precision flags, so Full wins when the value is requested both ways.
 // Uniforms are left alone, their precision comes from the EMaterialFloatPrecisionMode of the material.
 void RequestMaterialPropertyPrecision(MIR::FValueRef Value, EMaterialProperty Property);
+
+// The feature level a Feature Level Switch selects on ShaderPlatform: its parent's for a preview platform.
+ERHIFeatureLevel::Type GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);
+
+// The shading path a Shading Path Switch selects on ShaderPlatform.
+ERHIShadingPath::Type GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);
+
+} // namespace MaterialTranslation
 
 #endif // WITH_EDITOR
