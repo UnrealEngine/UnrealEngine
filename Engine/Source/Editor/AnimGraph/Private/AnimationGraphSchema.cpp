@@ -9,7 +9,6 @@
 #include "Animation/AnimBlueprint.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ToolMenus.h"
-#include "ObjectEditorUtils.h"
 #include "K2Node.h"
 #include "EdGraphSchema_K2_Actions.h"
 #include "Editor.h"
@@ -444,7 +443,7 @@ void UAnimationGraphSchema::CreateFunctionGraphTerminators(UEdGraph& Graph, UCla
 			Graph.GetNodesOfClass<UAnimGraphNode_Root>(RootNodes);
 
 			check(RootNodes.Num() == 1);
-			RootNodes[0]->Node.SetGroup(*FObjectEditorUtils::GetCategoryText(InterfaceToImplement).ToString());
+			RootNodes[0]->Node.SetGroup(*InterfaceToImplement->GetMetaData(FBlueprintMetadata::MD_FunctionCategory));
 
 			int32 CurrentPoseIndex = 0;
 			for (TFieldIterator<FProperty> PropIt(InterfaceToImplement); PropIt && (PropIt->PropertyFlags & CPF_Parm); ++PropIt)
@@ -531,6 +530,25 @@ FReply UAnimationGraphSchema::BeginGraphDragAction(TSharedPtr<FEdGraphSchemaActi
 	}
 	
 	return FReply::Unhandled();
+}
+
+FText UAnimationGraphSchema::GetGraphCategory(const UEdGraph* InGraph) const
+{
+	TArray<UAnimGraphNode_Root*> Roots;
+	InGraph->GetNodesOfClass<UAnimGraphNode_Root>(Roots);
+	if (Roots.Num() != 1)
+	{
+		return Super::GetGraphCategory(InGraph);
+	}
+
+	const FName Group = Roots[0]->Node.GetGroup();
+	const bool bIsDefaultAnimGraph = InGraph->GetFName() == UEdGraphSchema_K2::GN_AnimGraph;
+	if (Group == NAME_None || (bIsDefaultAnimGraph && Group == FAnimNode_Root::DefaultSharedGroup))
+	{
+		return Super::GetGraphCategory(InGraph);
+	}
+
+	return FText::FromName(Group);
 }
 
 TOptional<UEdGraphSchema_K2::FSearchForAutocastFunctionResults> UAnimationGraphSchema::SearchForAutocastFunction(const FEdGraphPinType& OutputPinType, const FEdGraphPinType& InputPinType) const
@@ -1118,7 +1136,7 @@ void UAnimationGraphSchema::SetAnimationGraphLayerGroup(UEdGraph* InGraph, const
 {
 	if(InGraph->GetSchema()->IsA(UAnimationGraphSchema::StaticClass()))
 	{
-		const FName NewGroup = InGroupName.IsEmpty() ? NAME_None : FName(*InGroupName.ToString());
+		const FName NewGroup = InGroupName.IsEmpty() ? NAME_None : FName(*InGroupName.BuildSourceString());
 		UAnimGraphNode_Root* Root = GetAnimGraphRoot(InGraph);
 		if(NewGroup != Root->Node.GetGroup())
 		{
@@ -1161,7 +1179,7 @@ void UAnimationGraphSchema::ConformAnimGraphToInterface(UBlueprint* InBlueprint,
 		InGraph.GetNodesOfClass<UAnimGraphNode_Root>(RootNodes);
 
 		check(RootNodes.Num() == 1);
-		RootNodes[0]->Node.SetGroup(*FObjectEditorUtils::GetCategoryText(InFunction).ToString());
+		RootNodes[0]->Node.SetGroup(*InFunction->GetMetaData(FBlueprintMetadata::MD_FunctionCategory));
 
 		TArray<UAnimGraphNode_LinkedInputPose*> LinkedInputPoseNodes;
 		InGraph.GetNodesOfClass<UAnimGraphNode_LinkedInputPose>(LinkedInputPoseNodes);

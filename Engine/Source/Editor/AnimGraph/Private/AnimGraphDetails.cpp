@@ -15,7 +15,6 @@
 #include "Widgets/Images/SImage.h"
 #include "AnimGraphNode_Root.h"
 #include "ScopedTransaction.h"
-#include "ObjectEditorUtils.h"
 #include "SKismetInspector.h"
 #include "AnimationGraph.h"
 #include "AnimationGraphSchema.h"
@@ -329,13 +328,9 @@ FReply FAnimGraphDetails::OnRemoveInputPoseClicked(UAnimGraphNode_LinkedInputPos
 FText FAnimGraphDetails::OnGetGroupText() const
 {
 	UAnimGraphNode_Root* Root = UAnimationGraphSchema::GetAnimGraphRoot(Graph);
-	if (Root->Node.GetGroup() == FAnimNode_Root::DefaultSharedGroup)
+	if(Root->Node.GetGroup() == NAME_None)
 	{
-		return LOCTEXT("DefaultGroupSharedGroup", "Default Shared Group");
-	}
-	else if(Root->Node.GetGroup() == NAME_None)
-	{
-		return LOCTEXT("DefaultGroupUngrouped", "Ungrouped");
+		return INVTEXT("Ungrouped");
 	}
 		
 	return FText::FromName(Root->Node.GetGroup());
@@ -406,7 +401,7 @@ void FAnimGraphDetails::RefreshGroupSource()
 	UAnimGraphNode_Root* Root = UAnimationGraphSchema::GetAnimGraphRoot(Graph);
 	if(Root->Node.GetGroup() != NAME_None)
 	{
-		GroupSource.Add(MakeShared<FText>(LOCTEXT("DefaultGroupUngrouped", "Ungrouped")));
+		GroupSource.Add(MakeShared<FText>(INVTEXT("Ungrouped")));
 	}
 
 	// Pull groups from implemented functions
@@ -416,7 +411,7 @@ void FAnimGraphDetails::RefreshGroupSource()
 				
 		if(Function->HasMetaData(FBlueprintMetadata::MD_AnimBlueprintFunction))
 		{
-			FText Group = FObjectEditorUtils::GetCategoryText(Function);
+			FText Group = FText::AsCultureInvariant(Function->GetMetaData(FBlueprintMetadata::MD_FunctionCategory));
 
 			if (!Group.IsEmpty())
 			{

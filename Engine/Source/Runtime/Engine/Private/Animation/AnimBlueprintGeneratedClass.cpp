@@ -10,7 +10,6 @@
 #include "Serialization/ObjectWriter.h"
 #include "Animation/ExposedValueHandler.h"
 #include "Serialization/ObjectReader.h"
-#include "ObjectEditorUtils.h"
 #include "UObject/AnimObjectVersion.h"
 #include "UObject/Package.h"
 #include "UObject/ReleaseObjectVersion.h"
@@ -658,8 +657,8 @@ void UAnimBlueprintGeneratedClass::GenerateAnimationBlueprintFunctions()
 		bool bFoundOutput = false;
 #if WITH_EDITOR
 		// In editor we can grab the group from metadata, otherwise we need to wait until CDO post load (LinkFunctionsToDefaultObjectNodes)
-		FText CategoryText = FObjectEditorUtils::GetCategoryText(*It);
-		FName Group = CategoryText.IsEmpty() ? NAME_None : FName(*CategoryText.ToString());
+		const FString& Category = It->GetMetaData("Category");  // MD_FunctionCategory
+		FName Group = Category.IsEmpty() ? NAME_None : FName(*Category);
 #endif
 		FStructProperty* OutputPoseNodeProperty = nullptr;
 		TArray<FName> InputPoseNames;
