@@ -325,13 +325,12 @@ namespace Gauntlet
 		#region ITargetDevice
 		public bool Connect()
 		{
-			AllowDeviceSleepState(true);
 			return true;
 		}
 
 		public bool Disconnect(bool bForce = false)
 		{
-			AllowDeviceSleepState(false);
+			AllowDeviceSleepState(true);
 			return true;
 		}
 
@@ -674,6 +673,9 @@ namespace Gauntlet
 					Log.Info("Failed to enable Google Mobile Services");
 				}
 			}
+
+			// Reservation skips Connect() for reachable devices, so keep the screen on here; a screen timeout backgrounds the app mid-test.
+			AllowDeviceSleepState(false);
 
 			// start the app on device!
 			string CommandLine = "shell am start -W -S -n " + Install.AndroidPackageName + "/" + LaunchActivity;
@@ -1544,8 +1546,8 @@ namespace Gauntlet
 
 		public void AllowDeviceSleepState(bool bAllowSleep)
 		{
-			string CommandLine = "shell svc power stayon " + (bAllowSleep ? "false" : "usb");
-			RunAdbDeviceCommand(CommandLine, true, false, true);
+			string CommandLine = "shell svc power stayon " + (bAllowSleep ? "false" : "true");
+			RunAdbDeviceCommand(CommandLine, true, true, true);
 		}
 		/// <summary>
 		/// Enable Android permissions which would otherwise block automation with permission requests
@@ -2295,6 +2297,7 @@ namespace Gauntlet
 			{
 				WasKilled = true;
 				Install.AndroidDevice.KillRunningProcess(Install.AndroidPackageName);
+				Install.AndroidDevice.AllowDeviceSleepState(true);
 				LogProcess.StopProcess();
 				StopRecording();
 
@@ -2335,6 +2338,9 @@ namespace Gauntlet
 		protected void SaveArtifacts()
 		{
 			StopRecording();
+
+			// Undo the stay-awake set in Run() for apps that exit on their own (Kill() covers the rest); session shutdown never calls Disconnect().
+			Install.AndroidDevice.AllowDeviceSleepState(true);
 
 			if (DiagnosticPingTimer != null)
 			{
