@@ -128,20 +128,18 @@ void ClosedInstrumentationVisitor::VisitMemoryIntrinsics(Function& F)
 
 bool ClosedInstrumentationVisitor::IsLocalOrFresh(Value* const Pointer, const Function& F)
 {
-	if (IsFromAllocationFn(Pointer, GetTLI))
-	{
-		return true;
-	}
-
 	// A coroutine that has not been split yet keeps the locals that live across
 	// a suspend point in allocas, which splitting moves into the coroutine frame
-	// on the heap. Its allocas are therefore not known to be stack memory.
+	// on the heap, so its allocas are not known to be stack memory. An allocation
+	// it made is not known to be fresh either, because the coroutine may suspend
+	// after making it and resume in a later transaction, which did not allocate
+	// it and must record its writes.
 	if (F.hasFnAttribute(Attribute::PresplitCoroutine))
 	{
 		return false;
 	}
 
-	return findAllocaForValue(Pointer) != nullptr;
+	return IsFromAllocationFn(Pointer, GetTLI) || findAllocaForValue(Pointer) != nullptr;
 }
 
 SmallVector<OperandBundleDef, 1> ClosedInstrumentationVisitor::GetFuncletBundle(Instruction& I)

@@ -2746,6 +2746,15 @@ struct AutoRTFMInstrumentationPassImpl final
             return;
         }
 
+        // In a coroutine that has not been split yet, a recording that dominates
+        // another may be separated from it by a suspension, after which the
+        // coroutine can resume in a later transaction that must record the write
+        // again.
+        if (F.hasFnAttribute(Attribute::PresplitCoroutine))
+        {
+            return;
+        }
+
         DominatorTree DT(F);
         PostDominatorTree PDT(F);
 
