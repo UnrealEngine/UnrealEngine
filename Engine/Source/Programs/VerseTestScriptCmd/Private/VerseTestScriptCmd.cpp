@@ -9160,12 +9160,18 @@ AUTORTFM_DISABLE TArray<CUTF8String> EnumerateTestScripts(const CUTF8String& Fil
 }
 } // namespace uLang
 
-#if PLATFORM_IOS
-// IOS: main() in Private/IOS runs this on its own thread once UIKit has launched the app.
+// IOS, and platforms that set VERSETESTSCRIPTCMD_PLATFORM_MAIN=1, supply main() and run this on their own thread.
+#ifndef VERSETESTSCRIPTCMD_PLATFORM_MAIN
+#define VERSETESTSCRIPTCMD_PLATFORM_MAIN 0
+#endif
+#if VERSETESTSCRIPTCMD_PLATFORM_MAIN && PLATFORM_COMPILER_HAS_TCHAR_WMAIN
+#error "VERSETESTSCRIPTCMD_PLATFORM_MAIN renames main(), not wmain()"
+#endif
+#if PLATFORM_IOS || VERSETESTSCRIPTCMD_PLATFORM_MAIN
 #define main VerseTestScriptCmdMain
 #endif
 AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
-#if PLATFORM_IOS
+#if PLATFORM_IOS || VERSETESTSCRIPTCMD_PLATFORM_MAIN
 #undef main
 #endif
 {
