@@ -9,7 +9,7 @@
 // Enabled the offset table presence in both source and runtime, 
 // data cooked with one definition needs to be loaded by a matching definition at runtime
 #ifndef WITH_OFFSET_TABLE
-#	define WITH_OFFSET_TABLE 0
+#	define WITH_OFFSET_TABLE 1
 #endif
 
 class FArchive;
