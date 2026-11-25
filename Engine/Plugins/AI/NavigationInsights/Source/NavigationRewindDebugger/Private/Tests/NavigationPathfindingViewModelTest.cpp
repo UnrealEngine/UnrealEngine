@@ -65,7 +65,7 @@ bool FNavigationPathfindingViewModelTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+		Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 		Model.AppendNavigationEvent(Event);
 	}
 
@@ -213,13 +213,13 @@ bool FNavigationPathfindingViewModelTest::RunTest(const FString& Parameters)
 			Snapshot.Kind = ENavigationRecordKind::Tiles;
 			Snapshot.NavDataId = 900;
 			Snapshot.Time = 4.9;
-			Snapshot.Polygons = Polygons;
+			Snapshot.SetPolygons(Polygons);
 			Model.StateModel.Append(Snapshot);
 			FNavigationStateEvent Window;
 			Window.Kind = ENavigationRecordKind::ViewerWindow;
 			Window.NavDataId = 900;
 			Window.Time = 4.9;
-			Window.ViewerId = 1;
+			Window.GetOrAddRarePayload().ViewerId = 1;
 			Model.StateModel.Append(Window);
 		}
 		Model.PathfindingQueries.Add(50, MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(Query));
@@ -398,13 +398,13 @@ bool FNavigationPathfindingViewModelTest::RunTest(const FString& Parameters)
 			Snapshot.Kind = ENavigationRecordKind::Tiles;
 			Snapshot.NavDataId = 900;
 			Snapshot.Time = 4.9;
-			Snapshot.Polygons = Polygons;
+			Snapshot.SetPolygons(Polygons);
 			Model.StateModel.Append(Snapshot);
 			FNavigationStateEvent Window;
 			Window.Kind = ENavigationRecordKind::ViewerWindow;
 			Window.NavDataId = 900;
 			Window.Time = 4.9;
-			Window.ViewerId = 1;
+			Window.GetOrAddRarePayload().ViewerId = 1;
 			Model.StateModel.Append(Window);
 			++Model.PathfindingRevision;
 			View.Refresh();
@@ -420,7 +420,7 @@ bool FNavigationPathfindingViewModelTest::RunTest(const FString& Parameters)
 			Polygons = MakeShared<FNavigationTilePolygons>(*Polygons);
 			Polygons->Links.Add(Link);
 			Snapshot.Time = 4.95;
-			Snapshot.Polygons = Polygons;
+			Snapshot.SetPolygons(Polygons);
 			Model.StateModel.Append(Snapshot);
 			TestEqual(TEXT("Shared off-path link ids leave direction unknown"),
 				LastRowValue(View.ReadItemDetails(Target)), FString(TEXT("Link direction not recorded.")));

@@ -81,10 +81,11 @@ namespace UE::Navigation
 		uint64 EndpointGeneration = 0;
 		EPhase Phase = EPhase::Idle;
 		bool bHasMutation = false;
+		bool bDefaultApplied = false;
 		bool bDesiredEnabled = false;
 		bool bHasRecordingLimits = false;
 		int32 PolygonWindowTiles = 5;
-		int32 PolygonBytesPerSecond = 65536;
+		int32 PolygonBytesPerSecond = 262144;
 		bool bShutdown = false;
 #if WITH_NAVIGATION_INSIGHTS_REWIND
 		TWeakPtr<TraceBasedDebuggers::FRemoteSessionsManager> Manager;
@@ -111,6 +112,7 @@ namespace UE::Navigation
 		FPolygonRecordingPublication RecordingStarted();
 		FPolygonRecordingPublication RecordingStopped(
 			EPolygonRecordingChannelOwner ChannelOwner = EPolygonRecordingChannelOwner::Extension);
+		FPolygonRecordingPublication DisableForKillSwitch();
 		uint64 ReplaceEndpoint();
 		FPolygonRecordingPublication EndpointReady();
 		bool IsPublicationCurrent(const FPolygonRecordingPublication& Publication);
@@ -164,6 +166,8 @@ namespace UE::Navigation
 			const FNavigationPolygonRecordingRequestMessage& Request);
 		bool ApplyLocalViewpoint(const FNavigationPolygonRecordingViewpointMessage& Viewpoint);
 		void ReleaseIdleControl();
+		/** Disables channels enabled by Navigation Insights extensions when ai.debug.nav.Insights.Enabled becomes 0. */
+		static void DisableAllOwnedChannels();
 #if WITH_DEV_AUTOMATION_TESTS
 		bool HasAllocatedControl();
 #endif
@@ -201,11 +205,11 @@ namespace UE::Navigation
 		};
 		FRecordingChannelState RecordingChannels[5] =
 		{
-			{TEXT("Object")},
-			{TEXT("ObjectProperties")},
-			{TEXT("Frame")},
-			{TEXT("NavigationEvents")},
-			{TEXT("NavigationPathfinding")}
+			{TEXT("Object"), nullptr, false, false},
+			{TEXT("ObjectProperties"), nullptr, false, false},
+			{TEXT("Frame"), nullptr, false, false},
+			{TEXT("NavigationEvents"), nullptr, false, false},
+			{TEXT("NavigationPathfinding"), nullptr, false, false}
 		};
 		std::atomic<uint64> StartRevision{0};
 		bool bChannelsResendRequested = false;

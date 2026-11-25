@@ -17,6 +17,7 @@
 #include "MassEntitySubsystem.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/Optional.h"
 #include "NavigationDirtyAreasController.h"
 #include "NavigationInsightsRuntimePrivate.h"
 #include "Templates/Atomic.h"
@@ -67,7 +68,7 @@ namespace UE::Navigation
 
 	bool IsNavigationInsightsCollectionRequested()
 	{
-		return bNavMeshDirtyStatsRequested.Load(EMemoryOrder::Relaxed);
+		return IsNavigationInsightsEnabled() && bNavMeshDirtyStatsRequested.Load(EMemoryOrder::Relaxed);
 	}
 
 	bool IsNavMeshDirtyStatsEnabled()
@@ -75,7 +76,10 @@ namespace UE::Navigation
 		return IsNavigationInsightsActive();
 	}
 
-	/** Mass entity elements are owned by the entity subsystem; the Verse entity is the object that names them. */
+	/**
+	 * Mass entity elements are owned by the entity subsystem; the Verse entity is the object that names them. An entity
+	 * without a live Verse entity has no object of its own, so it returns null rather than the subsystem every entity shares.
+	 */
 	static const UObject* GetNavigationSourceObject(const FNavigationElement& Element)
 	{
 		const UObject* const Owner = Element.GetWeakUObject().Get();
@@ -94,9 +98,40 @@ namespace UE::Navigation
 
 		const FVerseEntityFragment* const Fragment = EntityManager.GetFragmentDataPtr<FVerseEntityFragment>(Handle);
 		// GetEntity() is not exported from the Entity module; the weak pointer is public.
-		const UObject* const Entity = Fragment ? Fragment->Entity.Get() : nullptr;
+		return Fragment ? Fragment->Entity.Get() : nullptr;
+	}
 
-		return Fragment ? Entity : Owner;
+	/**
+	 * Returns whether the element's source was created at runtime, or unset when its source object is gone. Live Mass
+	 * entities without a Verse entity fragment only exist at runtime; invalid handles return unset to preserve cached state.
+	 */
+	static TOptional<bool> IsSourceSpawnedAtRuntime(const FNavigationElement& Element, const UObject* SourceObject)
+	{
+		if (!SourceObject)
+		{
+			const UMassEntitySubsystem* const Subsystem = Cast<UMassEntitySubsystem>(Element.GetWeakUObject().Get());
+			if (!Subsystem)
+			{
+				return {};
+			}
+
+			const FMassEntityManager& EntityManager = Subsystem->GetEntityManager();
+			const FMassEntityHandle Handle = FMassEntityHandle::FromNumber(Element.GetHandle().GetSubElementId());
+			if (!EntityManager.IsEntityValid(Handle) || EntityManager.GetFragmentDataPtr<FVerseEntityFragment>(Handle))
+			{
+				return {};
+			}
+
+			const UWorld* const World = Subsystem->GetWorld();
+			return World && World->IsGameWorld();
+		}
+
+		const AActor* const SourceActor = Cast<AActor>(SourceObject);
+		const AActor* const Actor = SourceActor ? SourceActor : SourceObject->GetTypedOuter<AActor>();
+		const UWorld* const World = SourceObject->GetWorld();
+		return World && World->IsGameWorld()
+			&& !SourceObject->HasAnyFlags(RF_WasLoaded)
+			&& (!Actor || (!Actor->HasAnyFlags(RF_WasLoaded) && !Actor->IsNetStartupActor()));
 	}
 
 	const TCHAR* GetSourcelessDirtyAreaName(const int32 DirtyFlags)
@@ -184,12 +219,11 @@ void FNavMeshDirtyStats::RecordDirtyArea(
 	if (SourceObject)
 	{
 		Source->SourcePath = SourceObject->GetPathName();
-		const AActor* const SourceActor = Cast<AActor>(SourceObject);
-		const AActor* const Actor = SourceActor ? SourceActor : SourceObject->GetTypedOuter<AActor>();
-		const UWorld* const World = SourceObject->GetWorld();
-		Source->bSpawnedAtRuntime = World && World->IsGameWorld()
-			&& !SourceObject->HasAnyFlags(RF_WasLoaded)
-			&& (!Actor || (!Actor->HasAnyFlags(RF_WasLoaded) && !Actor->IsNetStartupActor()));
+	}
+	const TOptional<bool> bSpawnedAtRuntime = Element ? UE::Navigation::IsSourceSpawnedAtRuntime(*Element, SourceObject) : TOptional<bool>();
+	if (bSpawnedAtRuntime.IsSet())
+	{
+		Source->bSpawnedAtRuntime = bSpawnedAtRuntime.GetValue();
 	}
 	Source->LastSeen = Now;
 	Source->LastBounds = Area.Bounds;
@@ -272,14 +306,8 @@ const FNavMeshDirtyDebugBox& FNavMeshDirtyStats::RecordDirtyGeometry(
 	Event.Bounds = Area.Bounds;
 	Event.SourceName = Source ? Source->Name.Left(96) : FString(UE::Navigation::GetSourcelessDirtyAreaName(static_cast<int32>(Area.Flags)));
 	const UObject* const SourceObject = Element ? UE::Navigation::GetNavigationSourceObject(*Element) : nullptr;
-	const AActor* const SourceActor = Cast<AActor>(SourceObject);
-	const AActor* const Actor = SourceActor ? SourceActor :
-		SourceObject ? SourceObject->GetTypedOuter<AActor>() : nullptr;
-	const UWorld* const World = SourceObject ? SourceObject->GetWorld() : nullptr;
-	Event.bSpawnedAtRuntime = SourceObject ? World && World->IsGameWorld()
-		&& !SourceObject->HasAnyFlags(RF_WasLoaded)
-		&& (!Actor || (!Actor->HasAnyFlags(RF_WasLoaded) && !Actor->IsNetStartupActor())) :
-		Source && Source->bSpawnedAtRuntime;
+	const TOptional<bool> bSpawnedAtRuntime = Element ? UE::Navigation::IsSourceSpawnedAtRuntime(*Element, SourceObject) : TOptional<bool>();
+	Event.bSpawnedAtRuntime = bSpawnedAtRuntime.Get(Source && Source->bSpawnedAtRuntime);
 	Event.SourcePath = SourceObject ? SourceObject->GetPathName() : Source ? Source->SourcePath : FString();
 	Event.Flags = static_cast<int32>(Area.Flags);
 	Event.Time = Now;

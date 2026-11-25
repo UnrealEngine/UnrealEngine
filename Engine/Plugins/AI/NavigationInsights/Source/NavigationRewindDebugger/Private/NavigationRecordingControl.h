@@ -60,7 +60,7 @@ public:
 	void Shutdown();
 
 private:
-	void Begin(bool bMutation);
+	void Begin(bool bMutation, bool bLimitsOnly = false);
 	void Send();
 	void Invalidate();
 	TFunction<double()> Clock;
@@ -80,7 +80,7 @@ private:
 	double StartedAt = 0.;
 	int32 Sends = 0;
 	int32 PolygonWindowTiles = 5;
-	int32 PolygonBytesPerSecond = 65536;
+	int32 PolygonBytesPerSecond = 262144;
 	bool bTransportAvailable = false;
 	bool bNeedsMutation = false;
 	bool bHasPreference = false;

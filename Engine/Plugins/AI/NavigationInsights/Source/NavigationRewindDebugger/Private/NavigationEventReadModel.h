@@ -37,6 +37,7 @@ struct FNavigationRecordedMesh
 	FString Name;
 };
 
+/** One entry of the event list. It indexes the provider's shared event instead of copying its text, tile, or bounds. */
 struct FNavigationEventRow
 {
 	uint64 SessionGeneration = 0;
@@ -44,15 +45,25 @@ struct FNavigationEventRow
 	uint64 WorldId = 0;
 	RewindDebugger::FObjectId ObjectId;
 	double RecordingTime = 0.;
+	/** The provider event the row lists; unset for rows a view adds itself, such as dividers. */
+	TSharedPtr<const FNavigationStateEvent, ESPMode::ThreadSafe> Event;
+	/** Text of a row without an event. GetMessage builds the text of the other rows. */
 	FString Message;
-	FString Source;
-	FString SourcePath;
-	bool bSpawnedAtRuntime = false;
-	bool bFoldedHistoryDivider = false;
-	FNavigationTileKey Tile;
-	FBox Bounds = FBox(ForceInit);
-	ENavigationRecordKind Kind = ENavigationRecordKind::Unknown;
 	uint64 ProviderEventIndex = MAX_uint64;
+	ENavigationRecordKind Kind = ENavigationRecordKind::Unknown;
+
+	/** The recorded row text, a summary of a pathfinding or polygon event, or Message for a row without an event. */
+	FString GetMessage() const;
+	/** Source of a decoded state row; empty for other rows. */
+	const FString& GetSource() const;
+	const FString& GetSourcePath() const;
+	bool IsSpawnedAtRuntime() const;
+	/** Tile key from the shared provider event, or default when the row has no event. */
+	FNavigationTileKey GetTile() const;
+	/** Bounds from the shared provider event, or invalid when the row has no event. */
+	const FBox& GetBounds() const;
+	/** The decoded state row, or null when the row has no event or its row did not decode. */
+	const FNavigationStateEvent* GetDecodedRow() const;
 };
 
 /** A request to pin a tile in the viewport card; each overlay applies a given Id once. */
@@ -81,7 +92,10 @@ struct FNavigationPathfindingItemContext
 	TSet<uint64> LinkPreviousPolygons;
 };
 
-/** Copies provider data under a read scope; widgets never retain provider or UObject references. */
+/**
+ * Indexes the provider's events under a read scope. It shares the provider's immutable events and payloads instead of
+ * copying them, and keeps the whole session; widgets never retain provider or UObject references.
+ */
 class FNavigationEventReadModel
 {
 public:
@@ -97,7 +111,13 @@ public:
 	/** True while the bound analysis session still receives a recording. */
 	bool IsAnalysisLive() const;
 	void SetWorldMetadata(const FNavigationWorldCandidate& World);
-	/** Consumes provider append order: state rows feed the event list and state model, metrics become samples. */
+	/**
+	 * Consumes provider append order: state rows feed the event list and state model, metrics become samples.
+	 * NavDataId is the navmesh object a pathfinding event's identity resolves to; other events pass their own NavDataId.
+	 */
+	void AppendNavigationEvent(const FNavigationStateEventRef& Event, uint64 NavDataId);
+	void AppendNavigationEvent(const FNavigationStateEventRef& Event);
+	/** Decodes the event as the provider does, then appends it. */
 	void AppendNavigationEvent(const FNavigationStateEvent& Event);
 	/** Commits only current-generation requests and keeps same-world mesh changes out of the decision cache. */
 	bool CommitWorldSelection(uint64 ExpectedGeneration, const FNavigationNativeWorldObservation& Native);
@@ -108,33 +128,36 @@ public:
 	const FNavigationWorldSelectionResult& GetWorldSelection() const;
 	uint64 GetSessionGeneration() const;
 	void AddMesh(const FNavigationRecordedMesh& Mesh);
+	/**
+	 * Materializes all pending event rows into Events on first access and returns them sorted by RecordingTime.
+	 * Headless recording skips building FNavigationEventRow objects until Details or another reader queries them.
+	 */
+	const TArray<TSharedPtr<FNavigationEventRow>>& GetEvents() const;
+	/** True while at least one appended event has not yet been materialized into Events. */
+	bool HasPendingEventRows() const
+	{
+		return !PendingEventRows.IsEmpty() || (!bEventRowsMaterialized && PendingProviderEventEnd > 0);
+	}
 	void FilterEvents(uint64 WorldId, const RewindDebugger::FObjectId& ObjectId,
 		FName Category, const FString& Text, TArray<TSharedPtr<FNavigationEventRow>>& OutRows,
 		double Begin = -DBL_MAX, double End = DBL_MAX) const;
 	const FNavigationRecordedMesh* FindMesh(const RewindDebugger::FObjectId& ObjectId) const;
 	bool HasMesh(const RewindDebugger::FObjectId& ObjectId) const;
-	/** Uses the active track's owning navmesh, rather than the remembered mesh used for drawing. */
+	/** True when the selected track belongs to a recorded navmesh, or no track is selected and the dropdown selects one. */
 	bool IsNavigationTrackSelected(const RewindDebugger::FRewindDebuggerTrack* Track) const;
 	double GetDroppedRecordsAt(uint64 WorldId, const RewindDebugger::FObjectId& ObjectId,
 		double RecordingTime) const;
-	/** The retained history cut for a mesh, or the earliest cut across the selected world when no mesh is supplied. */
-	double GetEventsFoldedBefore(uint64 NavDataId = 0) const;
-	/** The latest retained-history cut across all domains, including worlds outside the current selection. */
-	double GetLatestHistoryCut() const;
-	/** Estimates retained read-model storage and the pathfind records it references. */
+	/**
+	 * Estimates the read model's own storage: the index rows, samples, lookup maps and keyframes. Events and payloads it
+	 * shares with the provider count in GetProviderAllocatedSize only.
+	 */
 	int64 GetAllocatedSize() const;
 	/** Estimates storage held by the bound session's navigation provider. */
 	int64 GetProviderAllocatedSize() const;
-	/** Applies each world's cut to all stores; oversized timestamp groups fold together under the memory limit. */
-	void UpdateHistoryRetention(double KeepMinutes, TOptional<double> UnfinishedTimestamp = {});
-	FString GetHistoryCutReason() const;
-	/**
-	 * Oversized timestamp groups fold as a whole to keep retained history bounded.
-	 * @todo Replace the read model's trimmed event copies with an index and on-demand reads from
-	 * FNavigationTilesProvider, which keeps the whole session, then remove this cap.
-	 */
-	static constexpr int32 HistorySafetyEventLimit = 50000;
-	static constexpr int32 DisplayEventLimit = 1000;
+	/** Reads the bound session provider's event count and earliest event time; both stay unchanged without a provider. */
+	void ReadProviderEventStats(uint64& OutEventCount, TOptional<double>& OutEarliestTime) const;
+	/** Recording time of the earliest event the read model holds; unset before any event. */
+	TOptional<double> GetEarliestEventTime() const;
 	/**
 	 * Selects a navmesh the user chose. Within the recording it comes back after a world or eligibility change while it is
 	 * still recorded, and after the recording stops; an empty ID or a new recording clears it.
@@ -143,7 +166,8 @@ public:
 	void PreferMesh(const RewindDebugger::FObjectId& ObjectId);
 
 	TArray<FNavigationRecordedMesh> Meshes;
-	TArray<TSharedPtr<FNavigationEventRow>> Events;
+	/** Materialized event rows; call GetEvents() to ensure lazy rows are built before reading. */
+	mutable TArray<TSharedPtr<FNavigationEventRow>> Events;
 	TArray<FNavigationMetricSample> Samples;
 	TMap<uint64, TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>> PathfindingQueries;
 	/**
@@ -222,8 +246,13 @@ public:
 	void FindDirtyPathfindingRelationships(uint64 DirtyEventIndex,
 		TArray<FNavigationPathfindingDirtyRelationship>& OutRelationships) const;
 	void CollectPathfindingDump(double Time, TArray<FString>& OutLines) const;
-	/** Shared editor selection and copied display data for pathfind widgets. */
+	/** Shared editor selection and copied display data for pathfind widgets; refreshes indexes on access. */
 	FNavigationPathfindingViewModel& GetPathfindingViewModel();
+	/** Returns the existing pathfinding view model without triggering an index refresh, or nullptr if not yet created. */
+	FNavigationPathfindingViewModel* PeekPathfindingViewModel() const
+	{
+		return PathfindingViewModel.Get();
+	}
 	FNavigationPathfindingAsyncTiming ReadPathfindingAsyncTiming(
 		const UE::Navigation::FPathfindingRecord& Query, double Time) const;
 	/**
@@ -304,36 +333,35 @@ private:
 	TSharedPtr<FNavigationPathfindingViewModel> PathfindingViewModel;
 	void RefreshWorldCandidates();
 	void AddRecordedData(uint64 NavDataId);
-	void AddEventRow(TSharedRef<FNavigationEventRow> Row);
+	void AddEventRow(TSharedRef<FNavigationEventRow> Row) const;
+	void BuildAndAddEventRow(const FNavigationStateEventRef& EventRef, uint64 NavDataId, ENavigationRecordKind Kind) const;
+	struct FPendingEventRow
+	{
+		FNavigationStateEventRef Event;
+		uint64 NavDataId = 0;
+		ENavigationRecordKind Kind = ENavigationRecordKind::Unknown;
+	};
+	void EnqueueEventRow(const FNavigationStateEventRef& EventRef, uint64 NavDataId, ENavigationRecordKind Kind);
+	void MaterializeEventRows() const;
 	/** The navmesh the user chose last; SelectedObjectId falls back to it. */
 	RewindDebugger::FObjectId PreferredObjectId;
 	/** The recording PreferredObjectId belongs to; Stop resets the model but keeps the same analysis session. */
 	TWeakPtr<const TraceServices::IAnalysisSession> PreferredSession;
-	using FHistoryDomain = TPair<uint64, uint64>;
-	struct FHistoryTime
-	{
-		uint64 NavDataId = 0;
-		uint64 WorldId = 0;
-		double Time = 0.;
-		uint64 PathfindingNavDataId = 0;
-	};
-	FHistoryDomain GetHistoryDomain(uint64 NavDataId, uint64 WorldId = 0, uint64 PathfindingNavDataId = 0) const;
-	double GetHistoryCut(uint64 NavDataId, uint64 WorldId = 0, uint64 PathfindingNavDataId = 0) const;
-	TMap<uint64, TArray<TWeakPtr<FNavigationEventRow>>> PathfindingEventRows;
-	double GetPathfindingPayloadHistoryCut(const void* Payload) const;
-	TArray<FHistoryTime> HistoryTimes;
-	bool bHistoryTimesNeedSort = false;
-	TMap<const void*, FHistoryTime> PathfindingPayloadHistory;
-	TMap<FHistoryDomain, double> HistoryCuts;
-	TMap<FHistoryDomain, double> HistoryNewestTimes;
-	TMap<FHistoryDomain, double> HistoryOldestTimes;
-	uint64 HistoryRegistryRevision = 0;
-	bool bHistoryCutByMemory = false;
-	bool bAppendingProviderEvents = false;
+	mutable TMap<uint64, TArray<TWeakPtr<FNavigationEventRow>>> PathfindingEventRows;
+	/**
+	 * Compact pending list built during headless recording when no provider session is bound (e.g. direct AppendNavigationEvent
+	 * calls in tests), or when bound to a session. Materialized on first GetEvents()/FilterEvents() call.
+	 */
+	mutable TArray<FPendingEventRow> PendingEventRows;
+	mutable uint64 PendingProviderEventEnd = 0;
+	mutable bool bEventRowsMaterialized = false;
+	double EarliestEventTime = DBL_MAX;
 	TWeakPtr<const TraceServices::IAnalysisSession> AnalysisSession;
 	bool bSessionBound = false;
 	uint64 SessionGeneration = 0;
 	TSet<uint64> RecordedNavDataIds;
+	TSet<uint64> ResolvedMeshNavDataIds;
+	uint64 LastGameplayWorldRefreshCount = 0;
 	TMap<uint64, FNavigationWorldCandidate> WorldMetadata;
 	TArray<FNavigationWorldCandidate> WorldCandidates;
 	TArray<uint64> EligibleMeshIds;
@@ -345,6 +373,20 @@ private:
 	uint64 PathfindingMetadataRevision = 0;
 	/** Advances when MeshActivityByNavData or PathfindsByIdentity change. */
 	uint64 MeshActivityRevision = 0;
+	struct FPolygonSnapshotIndexEntry
+	{
+		double Time = 0.;
+		uint64 PayloadBytes = 0;
+	};
+	struct FDroppedRecordSample
+	{
+		double RecordingTime = 0.;
+		double Value = 0.;
+	};
+	/** Per-mesh polygon snapshots sorted by Time for O(log N) lookup in GetPolygonStatsAt. */
+	TMap<uint64, TArray<FPolygonSnapshotIndexEntry>> PolygonSnapshotsByMesh;
+	/** Per-mesh DroppedRecords samples sorted by RecordingTime for O(log N) lookup in GetDroppedRecordsAt. */
+	TMap<uint64, TArray<FDroppedRecordSample>> DroppedSamplesByMesh;
 	/** What the cached HasUsedMesh answer was computed from: activity revision, metadata revision and navmesh count. */
 	mutable TTuple<uint64, uint64, int32> UsedMeshCacheKey = MakeTuple(MAX_uint64, MAX_uint64, -1);
 	mutable bool bUsedMeshCache = false;

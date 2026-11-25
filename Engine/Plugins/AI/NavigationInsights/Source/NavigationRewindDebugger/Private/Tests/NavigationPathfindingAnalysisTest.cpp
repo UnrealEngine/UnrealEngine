@@ -42,7 +42,7 @@ namespace UE::Navigation::Rewind::AnalysisTests
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+		Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 		Model.AppendNavigationEvent(Event);
 	}
 
@@ -183,14 +183,13 @@ bool FNavigationPathfindingAnalysisTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A failing partial result contributes to failed"), Model.PathfindingTotals.Failed, uint64(1));
 		TestEqual(TEXT("A failing partial result independently contributes to partial"), Model.PathfindingTotals.Partial, uint64(1));
 		TestEqual(TEXT("Unowned pathfinds have their own count"), Model.PathfindingCountsByOwner.FindRef(0).Queries, uint64(1));
-		Model.UpdateHistoryRetention(1.);
-		TestEqual(TEXT("Old pathfind payloads fold out of retained history"), Model.PathfindingQueries.Num(), 1);
-		TestEqual(TEXT("Summary counts survive payload retention"), Model.PathfindingCountsByOwner.FindRef(7).Queries, uint64(2));
-		TestEqual(TEXT("A folded selection is cleared"), Model.SelectedPathfindingQueryId, uint64(0));
+		TestEqual(TEXT("Every pathfind payload stays reachable"), Model.PathfindingQueries.Num(), 3);
+		TestEqual(TEXT("The owner count covers every pathfind"), Model.PathfindingCountsByOwner.FindRef(7).Queries, uint64(2));
+		TestEqual(TEXT("The selection stays on the oldest pathfind"), Model.SelectedPathfindingQueryId, uint64(1));
 		Append(Model, MakeQuery(4, 8, 3.));
-		TestEqual(TEXT("A late pathfind older than retained history still contributes to totals"), Model.PathfindingTotals.Queries, uint64(4));
-		TestEqual(TEXT("The late owner's count is retained without its pathfind payload"), Model.PathfindingCountsByOwner.FindRef(8).Queries, uint64(1));
-		TestEqual(TEXT("The retention cut still applies to a late pathfind payload"), Model.PathfindingQueries.Num(), 1);
+		TestEqual(TEXT("A late pathfind contributes to totals"), Model.PathfindingTotals.Queries, uint64(4));
+		TestEqual(TEXT("The late owner is counted"), Model.PathfindingCountsByOwner.FindRef(8).Queries, uint64(1));
+		TestEqual(TEXT("The late pathfind payload stays reachable"), Model.PathfindingQueries.Num(), 4);
 		Model.Reset();
 		TestEqual(TEXT("A new session resets recording totals"), Model.PathfindingTotals.Queries, uint64(0));
 		TestTrue(TEXT("A new session resets owner counts"), Model.PathfindingCountsByOwner.IsEmpty());
@@ -374,13 +373,13 @@ bool FNavigationPathfindingAnalysisTest::RunTest(const FString& Parameters)
 		Geometry.bPolygonChannel = true;
 		Geometry.NavDataId = 88;
 		Geometry.Time = 1.;
-		Geometry.Polygons = Polygons;
+		Geometry.SetPolygons(Polygons);
 		Model.StateModel.Append(Geometry);
 		FNavigationStateEvent Window;
 		Window.Kind = ENavigationRecordKind::ViewerWindow;
 		Window.NavDataId = 88;
 		Window.Time = 1.;
-		Window.ViewerId = 1;
+		Window.GetOrAddRarePayload().ViewerId = 1;
 		Model.StateModel.Append(Window);
 		FNavigationPathfindingItemExplanation Explanation = Model.ExplainPathfindingItem(1, 101);
 		TestTrue(TEXT("A corridor polygon has a recorded index"), Explanation.bInCorridor && Explanation.CorridorIndex == 1);
@@ -408,7 +407,7 @@ bool FNavigationPathfindingAnalysisTest::RunTest(const FString& Parameters)
 		LaterPolygons->Flags[1] = 1;
 		FNavigationStateEvent CollectedGeometry = Geometry;
 		CollectedGeometry.Time = LaterQuery.RecordingTime;
-		CollectedGeometry.Polygons = LaterPolygons;
+		CollectedGeometry.SetPolygons(LaterPolygons);
 		Model.StateModel.Append(CollectedGeometry);
 		const FNavigationPathfindingItemExplanation LaterExplanation = Model.ExplainPathfindingItem(2, 101);
 		TestEqual(TEXT("A same-ref edit after the solve cannot replace the captured area"), LaterExplanation.Area.Get(255), uint8(4));
@@ -448,13 +447,18 @@ bool FNavigationPathfindingAnalysisTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Custom filter predicates are not inferred from flags"), Explanation.ExcludedByFilter.IsSet());
 		Filter.bIsVirtualFilter = false;
 		Model.PathfindingFilters.Add(9, MakeShared<UE::Navigation::FPathfindingFilterSnapshot, ESPMode::ThreadSafe>(Filter));
-		Geometry.Polygons.Reset();
+		Geometry.SetPolygons(nullptr);
 		Geometry.Kind = ENavigationRecordKind::Tiles;
 		Geometry.TileState = ENavigationTileState::Rebuilt;
+		Geometry.bPolygonChannel = false;
 		Geometry.Time = 1.5;
 		Model.StateModel.Append(Geometry);
 		Explanation = Model.ExplainPathfindingItem(1, 102);
-		TestFalse(TEXT("Geometry older than the pathfind's tile revision is not reused for exclusion"), Explanation.ExcludedByFilter.IsSet());
+		TestTrue(TEXT("A snapshot captured after the rebuild explains the pathfind's exclusion"), Explanation.ExcludedByFilter.Get(false));
+		Geometry.Time = 2.5;
+		Model.StateModel.Append(Geometry);
+		Explanation = Model.ExplainPathfindingItem(1, 102);
+		TestFalse(TEXT("A rebuild between the pathfind and the later snapshot leaves exclusion unknown"), Explanation.ExcludedByFilter.IsSet());
 		TestFalse(TEXT("An unknown pathfind is explicit"), Model.ExplainPathfindingItem(999, 100).bQueryFound);
 		return !HasAnyErrors();
 	}
@@ -594,6 +598,10 @@ bool FNavigationPathfindingPresentationContractsTest::RunTest(const FString& Par
 		GetReadablePathfindingOwnerName(TEXT("NavProfileHost_g1wq2oujwt7d3_1268841619")), FString(TEXT("NavProfileHost")));
 	TestEqual(TEXT("A short generated session suffix is removed"),
 		GetReadablePathfindingOwnerName(TEXT("NavProfileHost_a1_1268841619")), FString(TEXT("NavProfileHost")));
+	TestEqual(TEXT("A globally unique actor id with a name number is removed"),
+		GetReadablePathfindingOwnerName(TEXT("StaticMeshActor_UAID_E04F43E60CCA14A401_2106052870")), FString(TEXT("StaticMeshActor")));
+	TestEqual(TEXT("A globally unique actor id without a name number is removed"),
+		GetReadablePathfindingOwnerName(TEXT("StaticMeshActor_UAID_001122334455667788")), FString(TEXT("StaticMeshActor")));
 	TestEqual(TEXT("Authored numeric suffixes remain visible"),
 		GetReadablePathfindingOwnerName(TEXT("Waypoint_123")), FString(TEXT("Waypoint_123")));
 	TestEqual(TEXT("Tiny positive lengths stay positive"), GetPathfindingLengthText(0.5).ToString(), FString(TEXT("<0.01 m")));
@@ -665,13 +673,13 @@ bool FNavigationSharedLinkEvidenceTest::RunTest(const FString& Parameters)
 	Geometry.bPolygonChannel = true;
 	Geometry.NavDataId = 88;
 	Geometry.Time = 1.;
-	Geometry.Polygons = Polygons;
+	Geometry.SetPolygons(Polygons);
 	Model.StateModel.Append(Geometry);
 	FNavigationStateEvent Window;
 	Window.Kind = ENavigationRecordKind::ViewerWindow;
 	Window.NavDataId = 88;
 	Window.Time = 1.;
-	Window.ViewerId = 1;
+	Window.GetOrAddRarePayload().ViewerId = 1;
 	Model.StateModel.Append(Window);
 	const FNavigationPathfindingItemExplanation Ambiguous =
 		Model.ExplainPathfindingItem(1, 555, ENavigationPathfindingItemKind::Link);

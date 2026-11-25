@@ -562,9 +562,10 @@ void UNavigationInsightsLibrary::InspectPathfindItem(int64 PathfindId, ENavigati
 	const int32 ItemIndex = bIndexedItem ? static_cast<int32>(ItemIdOrIndex) : INDEX_NONE;
 	uint64 ReferenceId = bIndexedItem ? 0 : static_cast<uint64>(ItemIdOrIndex);
 	const FNavigationPathfindingViewModel::FQueryPtr Query = View.FindQuery(Key);
-	if (TargetKind == EKind::Point && Query && Query->Points.IsValidIndex(ItemIndex))
+	UE::Navigation::FPathfindingPoint Point;
+	if (TargetKind == EKind::Point && Query && UE::Navigation::ReadPathfindingPoint(*Query, ItemIndex, Point))
 	{
-		ReferenceId = Query->Points[ItemIndex].Polygon;
+		ReferenceId = Point.Polygon;
 	}
 
 	if (!Context.Host->PrepareOverlay(Context.Debugger))

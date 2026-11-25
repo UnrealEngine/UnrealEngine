@@ -5,8 +5,7 @@
 #include "ObjectTraceDefines.h"
 #include "Trace/Trace.h"
 
-#if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST && \
-	(UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED) && OBJECT_TRACE_ENABLED
+#if WITH_DEV_AUTOMATION_TESTS && WITH_RECAST && (UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED) && OBJECT_TRACE_ENABLED
 
 #include "Detour/DetourAlloc.h"
 #include "Async/Async.h"
@@ -17,7 +16,10 @@
 #include "Containers/StringConv.h"
 #include "Engine/World.h"
 #include "Engine/WorldInitializationValues.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/UnrealMemory.h"
@@ -1853,37 +1855,18 @@ bool FNavigationTileBurstCoalescingTest::RunTest(const FString& Parameters)
 	{
 		FNavigationDebugRecord Blocker;
 		Blocker.Owner = Fixture.NavMesh;
-		TestTrue(TEXT("A real FIFO blocker occupies bounded capacity"),
+		Blocker.Kind = ENavigationDebugRecordKind::Polygon;
+		Blocker.Polygon.Kind = ENavigationTileDebugRecordKind::TileSnapshot;
+		TestTrue(TEXT("A real FIFO polygon blocker occupies bounded capacity"),
 			FNavigationRecordingTestAccess::Enqueue(MoveTemp(Blocker), FPlatformTime::Seconds()));
 	}
 
-	TestFalse(TEXT("A full FIFO rejects a state row"),
+	TestTrue(TEXT("A full FIFO keeps a state row by evicting the oldest polygon"),
 		QueueNavMeshDirtyDebugText(*Fixture.NavMesh, TEXT("Frame: pending=0 running=0 completed=0 build_ms=0.000")));
-	TestEqual(TEXT("The rejecting owner waits for a resend"), FNavigationRecordingTestAccess::GetState().ResendOwners, 1);
-	TickFrame();
-	TestEqual(TEXT("A resend waits for the FIFO to drain"), FNavigationRecordingTestAccess::GetState().ResendOwners, 1);
+	TestEqual(TEXT("Non-polygon text never drops or triggers a resend"), FNavigationRecordingTestAccess::GetState().ResendOwners, 0);
+	TestTrue(TEXT("The evicted polygon is tracked for recorder tile rollback"),
+		FNavigationRecordingTestAccess::GetState().ExpiredPolygons >= 1);
 	FNavigationTileRemovalTestAccess::DrainQueuedPolygons();
-	TickFrame();
-	TestEqual(TEXT("A drained FIFO starts the resend"), FNavigationRecordingTestAccess::GetState().ResendOwners, 0);
-	TestTrue(TEXT("The resend records the navmesh again as new"),
-		FNavigationRecordingTestAccess::GetQueuedTexts().ContainsByPredicate([](const FString& Text)
-		{
-			return Text.StartsWith(TEXT("Lifecycle: state=Present"));
-		}));
-	TArray<FString> RecoveredTiles = FNavigationRecordingTestAccess::GetPendingTileTexts();
-	RecoveredTiles.Append(FNavigationRecordingTestAccess::GetQueuedTexts());
-	TestTrue(TEXT("Loss recovery restores queued state with the optional baseline disabled"),
-		RecoveredTiles.ContainsByPredicate([](const FString& Text)
-		{
-			return Text.StartsWith(TEXT("Tiles: x=101 y=102 "))
-				&& Text.Contains(TEXT("state=Queued baseline=1"));
-		}));
-	TestTrue(TEXT("Loss recovery restores running state with the optional baseline disabled"),
-		RecoveredTiles.ContainsByPredicate([](const FString& Text)
-		{
-			return Text.StartsWith(TEXT("Tiles: x=103 y=104 "))
-				&& Text.Contains(TEXT("state=Running baseline=1"));
-		}));
 	RecoveryObserver.OnTileBuildCancelled(Fixture.NavMesh, RecoveryQueuedTile, ENavigationDebugTileState::Queued);
 	RecoveryObserver.OnTileBuildCancelled(Fixture.NavMesh, RecoveryRunningTile, ENavigationDebugTileState::Running);
 	for (int32 Frame = 0; Frame < 4 * Capacity && FNavigationRecordingTestAccess::GetState().PendingTiles > 0; ++Frame)
@@ -1927,16 +1910,22 @@ bool FNavigationTileBurstCoalescingTest::RunTest(const FString& Parameters)
 	LayeredEvent.Kind = ENavMeshDirtyDebugBoxKind::RunningTile;
 	RecordNavMeshDirtyDebugEvent(*Fixture.NavMesh, LayeredEvent);
 	const TArray<FString> LayeredRows = FNavigationRecordingTestAccess::GetPendingTileTexts();
-	if (!TestEqual(TEXT("One coordinate retains completion and latest state for both layers"), LayeredRows.Num(), 5))
+	if (!TestEqual(TEXT("One coordinate retains completion, the same-frame requeue and latest state for both layers"),
+		LayeredRows.Num(), 7))
 	{
 		return false;
 	}
 	TestTrue(TEXT("A completion superseded before draining still removes the placeholder"),
 		LayeredRows[0].Contains(TEXT("layer=-1 state=Removed")));
-	TestTrue(TEXT("The latest running state reaches both concrete layers"),
-		LayeredRows[3].Contains(TEXT("state=Running")) && LayeredRows[4].Contains(TEXT("state=Running")));
 	TestTrue(TEXT("A later build preserves completion evidence before draining"),
 		LayeredRows[1].Contains(TEXT("state=Rebuilt")) && LayeredRows[2].Contains(TEXT("state=Rebuilt")));
+	TestTrue(TEXT("A rebuild whose frame queued the tile again carries the requeue itself"),
+		LayeredRows[1].EndsWith(TEXT(" requeued=1")) && LayeredRows[2].EndsWith(TEXT(" requeued=1")));
+	TestFalse(TEXT("Only Rebuilt rows carry the requeue field"), LayeredRows[3].Contains(TEXT("requeued=")));
+	TestTrue(TEXT("A requeue in the rebuild's frame survives the later running state"),
+		LayeredRows[3].Contains(TEXT("state=Queued")) && LayeredRows[4].Contains(TEXT("state=Queued")));
+	TestTrue(TEXT("The latest running state reaches both concrete layers"),
+		LayeredRows[5].Contains(TEXT("state=Running")) && LayeredRows[6].Contains(TEXT("state=Running")));
 
 	TickFrame();
 	State = FNavigationRecordingTestAccess::GetState();
@@ -1944,17 +1933,56 @@ bool FNavigationTileBurstCoalescingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The generated tile is no longer pending"), State.PendingTiles, 0);
 	TestEqual(TEXT("Concrete layers wait after placeholder removal in original order"),
 		FNavigationRecordingTestAccess::GetQueuedTexts(),
-		TArray<FString>({LayeredRows[1], LayeredRows[2], LayeredRows[3], LayeredRows[4]}));
+		TArray<FString>({LayeredRows[1], LayeredRows[2], LayeredRows[3], LayeredRows[4], LayeredRows[5], LayeredRows[6]}));
 	TickFrame();
 	TestEqual(TEXT("One concrete row drains per frame"),
-		FNavigationRecordingTestAccess::GetState().QueuedRecords, 3);
-	TickFrame();
-	TickFrame();
-	TickFrame();
+		FNavigationRecordingTestAccess::GetState().QueuedRecords, 5);
+	for (int32 Frame = 0; Frame < 5; ++Frame)
+	{
+		TickFrame();
+	}
 	State = FNavigationRecordingTestAccess::GetState();
 	TestEqual(TEXT("The deferred layer uses the next frame's allowance"), State.FrameRecords, 1);
 	TestEqual(TEXT("The layered batch drains without starvation"), State.QueuedRecords, 0);
 	TestEqual(TEXT("Splitting layers within FIFO capacity drops no row"), State.ResendOwners, 0);
+
+	// The debugger completes dirty requests from Rebuilt rows, so a removal after the build cannot hide the build.
+	const FIntPoint EmptiedTile(40, 40);
+	FNavMeshDirtyDebugBox EmptiedEvent;
+	EmptiedEvent.Kind = ENavMeshDirtyDebugBoxKind::RebuiltTile;
+	EmptiedEvent.Tile = EmptiedTile;
+	EmptiedEvent.BuildMilliseconds = 2.;
+	// A captured build time strictly before the world time the removals are stamped with (non-negative so WorldTimeStamp >= 0 holds).
+	if (UObjectTraceWorldSubsystem* const TraceWorld = Fixture.World->GetSubsystem<UObjectTraceWorldSubsystem>())
+	{
+		TraceWorld->ElapsedTime = FMath::Max(TraceWorld->ElapsedTime, 2.);
+	}
+	const double EmptiedBuildTime = FObjectTrace::GetObjectWorldElapsedTime(Fixture.NavMesh) - 1.;
+	EmptiedEvent.WorldTimeStamp = EmptiedBuildTime;
+	RecordNavMeshDirtyDebugEvent(*Fixture.NavMesh, EmptiedEvent);
+	RecordNavMeshDirtyDebugTileRemoval(*Fixture.NavMesh, EmptiedTile, 0);
+	const TArray<FString> EmptiedRows = FNavigationRecordingTestAccess::GetPendingTileTexts();
+	const TArray<double> EmptiedTimes = FNavigationRecordingTestAccess::GetPendingTileRecordTimeStamps();
+	if (TestEqual(TEXT("A build emptied by a later removal writes its completion, a layerless removal and the removal"),
+		EmptiedRows.Num(), 3) && TestEqual(TEXT("Each emptied build row has a time stamp"), EmptiedTimes.Num(), 3))
+	{
+		TestEqual(TEXT("The emptied build keeps its captured time"), EmptiedTimes[0], EmptiedBuildTime);
+		TestTrue(TEXT("The layerless removal is stamped at the removal, after the build"),
+			EmptiedTimes[1] > EmptiedBuildTime && EmptiedTimes[1] == EmptiedTimes[2]);
+		TestTrue(TEXT("The emptied build still writes its Rebuilt row"),
+			EmptiedRows[0].StartsWith(TEXT("Tiles: x=40 y=40 layer=-1 state=Rebuilt")) && EmptiedRows[0].Contains(TEXT("build_ms=2.000")));
+		TestTrue(TEXT("A rebuild with no requeue in its frame says so"), EmptiedRows[0].EndsWith(TEXT(" requeued=0")));
+		TestTrue(TEXT("A layerless removal follows so the empty column does not show as rebuilt"),
+			EmptiedRows[1].StartsWith(TEXT("Tiles: x=40 y=40 layer=-1 state=Removed")));
+		TestTrue(TEXT("The later layer removal keeps its order"), EmptiedRows[2].StartsWith(TEXT("Tiles: x=40 y=40 layer=0 state=Removed")));
+	}
+	for (int32 Frame = 0; Frame < 8 && (FNavigationRecordingTestAccess::GetState().PendingTiles > 0
+		|| FNavigationRecordingTestAccess::GetState().QueuedRecords > 0); ++Frame)
+	{
+		TickFrame();
+	}
+	State = FNavigationRecordingTestAccess::GetState();
+	TestEqual(TEXT("The emptied build rows drain"), State.PendingTiles + State.QueuedRecords, 0);
 
 	for (int32 RecordIndex = 0; RecordIndex < Capacity; ++RecordIndex)
 	{
@@ -2259,11 +2287,11 @@ bool FNavigationTileBurstCoalescingTest::RunTest(const FString& Parameters)
 		Blocker.Owner = Leftover;
 		FNavigationRecordingTestAccess::Enqueue(MoveTemp(Blocker), FPlatformTime::Seconds());
 	}
-	TestFalse(TEXT("An unregistered owner can also overflow the backlog"),
+	TestTrue(TEXT("An unregistered owner's text row is still accepted when the backlog is full"),
 		QueueNavMeshDirtyDebugText(*Leftover, TEXT("Frame: pending=0")));
-	TestEqual(TEXT("The unregistered owner has a resend marker"), FNavigationRecordingTestAccess::GetState().ResendOwners, 1);
+	TestEqual(TEXT("Non-polygon text creates no resend marker"), FNavigationRecordingTestAccess::GetState().ResendOwners, 0);
 	Recorder.RecordRemoval(*Leftover);
-	TestEqual(TEXT("Removal clears resend even without a registered recorder state"),
+	TestEqual(TEXT("Removal leaves resend empty without a registered recorder state"),
 		FNavigationRecordingTestAccess::GetState().ResendOwners, 0);
 
 	return !HasAnyErrors();
@@ -3558,6 +3586,63 @@ bool FNavigationPathTileWaitLimitTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPathTileWindowStarvationTest,
+	"System.Navigation.Insights.Rewind.Polygons.PathTiles.WindowStarvation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationPathTileWindowStarvationTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation;
+	if (IsNavigationInsightsActive() || IsNavigationTileDebugEnabled())
+	{
+		AddInfo(TEXT("Active recording owns polygon collection; the isolated path tile test is skipped."));
+
+		return true;
+	}
+
+	Private::FPathTileTestScope Scope;
+	// The smallest byte allowance, so one viewer-window tile fills it on every Collect.
+	Scope.Set(TEXT("ai.debug.nav.Tiles.WindowTiles"), TEXT("3"));
+	Scope.Set(TEXT("ai.debug.nav.Tiles.BytesPerSecond"), TEXT("1024"));
+	Scope.Set(TEXT("ai.debug.nav.Tiles.PathTileBudgetPercent"), TEXT("100"));
+	Scope.Set(TEXT("ai.debug.nav.Tiles.PathTilesPerSecond"), TEXT("24"));
+	Private::FPathTileFixture Fixture;
+	if (!TestTrue(TEXT("The path tile fixture creates a navmesh"), Fixture.Initialize()))
+	{
+		return false;
+	}
+
+	for (int32 DeltaX = -1; DeltaX <= 1; ++DeltaX)
+	{
+		for (int32 DeltaY = -1; DeltaY <= 1; ++DeltaY)
+		{
+			if (!TestTrue(TEXT("A viewer-window tile exists"), Fixture.AddTile(Fixture.Viewer + FIntPoint(DeltaX, DeltaY))))
+			{
+				return false;
+			}
+		}
+	}
+
+	const FIntPoint Far = Fixture.Viewer + FIntPoint(10, 0);
+	if (!TestTrue(TEXT("A path tile outside the window exists"), Fixture.AddTile(Far)))
+	{
+		return false;
+	}
+
+	FNavigationTileDebugRecorder Recorder;
+	TArray<FNavigationTileDebugRecord> Records;
+	ResetNavigationPathTileStats();
+	EnqueueNavigationPathTileRequest(Fixture.MakeRequest(1., {Far}));
+	Recorder.Collect(*Fixture.World.NavMesh, {}, 1., Records);
+	TestTrue(TEXT("The window pass saturated its byte allowance"), GetNavigationPathTileStats().BlockedByWindow > 0);
+	TestEqual(TEXT("A saturated window pass still builds one pending path tile"),
+		FNavigationInsightsTestAccess::GetPathTileBuilds(Recorder), 1);
+	TestTrue(TEXT("The path tile is pinned even under window saturation"),
+		FNavigationInsightsTestAccess::IsPathTilePinned(Recorder, Far));
+
+	return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationReversedLinkTileTest,
 	"System.Navigation.Insights.Rewind.Polygons.Tiles.ReversedOneWayLink",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -3814,11 +3899,420 @@ bool FNavigationPathTileLoadTest::RunTest(const FString& Parameters)
 		const int32 Builds = FNavigationInsightsTestAccess::GetPathTileBuilds(Recorder);
 		const uint64 Bytes = FNavigationInsightsTestAccess::GetPathTileBytes(Recorder);
 		AddInfo(FString::Printf(TEXT("PathTiles load, %d tiles: 500 pathfinds/10 s, %d builds, %llu bytes, %d records, %d dropped, %.1f us per collect"),
-			TileCount, Builds, Bytes, RecordCount, FNavigationInsightsTestAccess::GetPathTilesDropped(Recorder), CollectSeconds / Collects * 1.e6));
+			TileCount, Builds, Bytes, RecordCount, FNavigationInsightsTestAccess::GetPathTilesDropped(Recorder), CollectSeconds / FMath::Max(Collects, 1) * 1.e6));
 		TestTrue(TEXT("Builds stay inside the per-second limit"), Builds <= 8 * 10 + 8);
 		TestTrue(TEXT("At most two path tiles are built per collect"), MaximumPerCollect <= 2);
 		TestTrue(TEXT("Pinned tiles never exceed the tiles that exist"), FNavigationInsightsTestAccess::GetPinnedPathTileCount(Recorder) <= TileCount);
 	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationBotPlayersAsViewersTest,
+	"System.Navigation.Insights.Runtime.Viewers.IncludeBotPlayersAsViewersOption",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationBotPlayersAsViewersTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation;
+	if (IsNavigationInsightsActive() || IsNavigationTileDebugEnabled())
+	{
+		AddInfo(TEXT("Active recording owns polygon collection; the isolated bot viewer test is skipped."));
+		return true;
+	}
+
+	IConsoleVariable* const IncludeBotsVar =
+		IConsoleManager::Get().FindConsoleVariable(TEXT("ai.debug.nav.Tiles.IncludeBotPlayersAsViewers"));
+	IConsoleVariable* const WindowVar =
+		IConsoleManager::Get().FindConsoleVariable(TEXT("ai.debug.nav.Tiles.WindowTiles"));
+	if (!TestNotNull(TEXT("IncludeBotPlayersAsViewers CVar exists"), IncludeBotsVar)
+		|| !TestNotNull(TEXT("WindowTiles CVar exists"), WindowVar))
+	{
+		return false;
+	}
+
+	if ((IncludeBotsVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByConstructor)
+	{
+		TestEqual(TEXT("IncludeBotPlayersAsViewers defaults to 0 (off)"), IncludeBotsVar->GetInt(), 0);
+	}
+	const int32 PreviousIncludeBots = IncludeBotsVar->GetInt();
+	const int32 PreviousWindow = WindowVar->GetInt();
+	ON_SCOPE_EXIT
+	{
+		UE::Trace::ToggleChannel(TEXT("NavigationTiles"), false);
+		IncludeBotsVar->SetWithCurrentPriority(PreviousIncludeBots);
+		WindowVar->SetWithCurrentPriority(PreviousWindow);
+	};
+	IncludeBotsVar->SetWithCurrentPriority(0);
+	WindowVar->SetWithCurrentPriority(3);
+
+	Private::FRecordingTestWorld Fixture;
+	if (!TestTrue(TEXT("The bot viewer fixture creates a navmesh"), Fixture.Initialize()))
+	{
+		return false;
+	}
+
+	Private::FViewerWindowTestGenerator Generator(*Fixture.NavMesh);
+	Generator.Init();
+	if (!TestTrue(TEXT("The bot viewer fixture creates Detour storage"), Generator.ConstructTiledNavMesh()))
+	{
+		return false;
+	}
+
+	UWorld* const World = Fixture.World;
+	ARecastNavMesh* const NavMesh = Fixture.NavMesh;
+	World->ViewLocationsRenderedLastFrame.Reset();
+
+	// 1. Real human PlayerController.
+	APlayerController* const HumanController = World->SpawnActor<APlayerController>();
+	APawn* const HumanPawn = World->SpawnActor<APawn>(FVector(100., 100., 0.), FRotator::ZeroRotator);
+	APlayerState* const HumanState = World->SpawnActor<APlayerState>();
+	if (!TestNotNull(TEXT("Spawned human controller"), HumanController)
+		|| !TestNotNull(TEXT("Spawned human pawn"), HumanPawn)
+		|| !TestNotNull(TEXT("Spawned human player state"), HumanState))
+	{
+		return false;
+	}
+	World->AddController(HumanController);
+	HumanState->SetPlayerName(TEXT("HumanPlayer"));
+	HumanState->SetIsABot(false);
+	HumanController->PlayerState = HumanState;
+	HumanController->Possess(HumanPawn);
+	TRACE_OBJECT(HumanController);
+	const uint64 HumanViewerId = FObjectTrace::GetObjectId(HumanController);
+
+	// 2. Bot-controlled pawn: non-PlayerController with a PlayerState where IsABot() == true.
+	// Resolve AIController dynamically so NavigationInsightsRuntime stays free of an AIModule link dependency.
+	UClass* const AiControllerClass = FindObject<UClass>(nullptr, TEXT("/Script/AIModule.AIController"));
+	if (!TestNotNull(TEXT("AIController class is loaded"), AiControllerClass))
+	{
+		return false;
+	}
+	const auto SpawnTestController = [World, AiControllerClass]() -> AController*
+	{
+		AController* const Controller = World->SpawnActor<AController>(AiControllerClass);
+		if (Controller)
+		{
+			World->AddController(Controller);
+		}
+		return Controller;
+	};
+	AController* const BotController = SpawnTestController();
+	APawn* const BotPawn = World->SpawnActor<APawn>(FVector(500., 100., 0.), FRotator::ZeroRotator);
+	APlayerState* const BotState = World->SpawnActor<APlayerState>();
+	if (!TestNotNull(TEXT("Spawned bot controller"), BotController)
+		|| !TestNotNull(TEXT("Spawned bot pawn"), BotPawn)
+		|| !TestNotNull(TEXT("Spawned bot player state"), BotState))
+	{
+		return false;
+	}
+	BotState->SetPlayerName(TEXT("PlayerBot01"));
+	BotState->SetIsABot(true);
+	BotController->PlayerState = BotState;
+	BotController->Possess(BotPawn);
+	TRACE_OBJECT(BotController);
+	const uint64 BotViewerId = FObjectTrace::GetObjectId(BotController);
+
+	// 3. Non-bot AI controller without a PlayerState (e.g. wildlife/NPC) must never be a viewer.
+	AController* const PlainAiController = SpawnTestController();
+	APawn* const PlainAiPawn = World->SpawnActor<APawn>(FVector(900., 100., 0.), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("Spawned plain AI controller"), PlainAiController)
+		|| !TestNotNull(TEXT("Spawned plain AI pawn"), PlainAiPawn))
+	{
+		return false;
+	}
+	PlainAiController->Possess(PlainAiPawn);
+	TRACE_OBJECT(PlainAiController);
+	const uint64 PlainAiViewerId = FObjectTrace::GetObjectId(PlainAiController);
+
+	// 4. Bot controller without a possessed pawn is not a viewer.
+	AController* const UnpossessedBot = SpawnTestController();
+	APlayerState* const UnpossessedBotState = World->SpawnActor<APlayerState>();
+	if (!TestNotNull(TEXT("Spawned unpossessed bot controller"), UnpossessedBot)
+		|| !TestNotNull(TEXT("Spawned unpossessed bot player state"), UnpossessedBotState))
+	{
+		return false;
+	}
+	UnpossessedBotState->SetIsABot(true);
+	UnpossessedBot->PlayerState = UnpossessedBotState;
+	TRACE_OBJECT(UnpossessedBot);
+	const uint64 UnpossessedBotId = FObjectTrace::GetObjectId(UnpossessedBot);
+
+	if (!TestTrue(TEXT("Enable NavigationTiles channel"), UE::Trace::ToggleChannel(TEXT("NavigationTiles"), true)))
+	{
+		return false;
+	}
+
+	const auto CollectWindows = [](FNavigationTileDebugRecorder& Recorder, ARecastNavMesh& Mesh, double Time,
+		TMap<uint64, FNavigationViewerWindowDebugData>& OutWindows,
+		TMap<uint64, FNavigationViewerSource>& OutSources)
+	{
+		OutWindows.Reset();
+		OutSources.Reset();
+		TArray<FNavigationTileDebugRecord> Records;
+		Recorder.Collect(Mesh, {}, Time, Records);
+		for (const FNavigationTileDebugRecord& Record : Records)
+		{
+			if (Record.Kind == ENavigationTileDebugRecordKind::ViewerWindow
+				&& Record.Data.Num() == static_cast<int32>(sizeof(FNavigationViewerWindowDebugData)))
+			{
+				FNavigationViewerWindowDebugData WindowData;
+				FMemory::Memcpy(&WindowData, Record.Data.GetData(), sizeof(WindowData));
+				OutWindows.Add(WindowData.ViewerId, WindowData);
+				OutSources.Add(WindowData.ViewerId, Record.ViewerSource);
+			}
+		}
+		Private::CommitDeliveries(Records);
+	};
+
+	FNavigationTileDebugRecorder Recorder;
+	TMap<uint64, FNavigationViewerWindowDebugData> Windows;
+	TMap<uint64, FNavigationViewerSource> Sources;
+
+	// Default (CVar = 0): only the real human player is a viewer.
+	CollectWindows(Recorder, *NavMesh, 10., Windows, Sources);
+	TestTrue(TEXT("Human player is a viewer when bot option is off"), Windows.Contains(HumanViewerId) && Windows[HumanViewerId].bActive);
+	TestFalse(TEXT("Bot player is not a viewer when bot option is off"), Windows.Contains(BotViewerId));
+	TestFalse(TEXT("Non-bot AI without PlayerState is not a viewer when bot option is off"), Windows.Contains(PlainAiViewerId));
+	TestFalse(TEXT("Unpossessed bot is not a viewer when bot option is off"), Windows.Contains(UnpossessedBotId));
+
+	// Toggle on at runtime (CVar = 1): bot with pawn and IsABot() PlayerState becomes an active Player viewer.
+	IncludeBotsVar->SetWithCurrentPriority(1);
+	CollectWindows(Recorder, *NavMesh, 11., Windows, Sources);
+	if (TestTrue(TEXT("Bot player becomes an active viewer when option is enabled at runtime"),
+		Windows.Contains(BotViewerId) && Windows[BotViewerId].bActive))
+	{
+		TestEqual(TEXT("Bot player uses the Player viewer kind"), Sources[BotViewerId].Kind, ENavigationViewerKind::Player);
+		TestEqual(TEXT("Bot player keeps its PlayerState display name"), Sources[BotViewerId].DisplayName, FString(TEXT("PlayerBot01")));
+	}
+	TestFalse(TEXT("Non-bot AI without PlayerState is still never a viewer when option is on"), Windows.Contains(PlainAiViewerId));
+	TestFalse(TEXT("Unpossessed bot is still not a viewer when option is on"), Windows.Contains(UnpossessedBotId));
+
+	// Toggle off at runtime (CVar = 0): bot viewer window closes cleanly.
+	IncludeBotsVar->SetWithCurrentPriority(0);
+	CollectWindows(Recorder, *NavMesh, 12., Windows, Sources);
+	TestTrue(TEXT("Disabling the option at runtime closes the bot viewer window"),
+		Windows.Contains(BotViewerId) && !Windows[BotViewerId].bActive);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationOverlappingViewersReservationTest,
+	"System.Navigation.Insights.Runtime.Viewers.OverlappingViewerClusterBoundsReservation",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationOverlappingViewersReservationTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation;
+	if (IsNavigationInsightsActive() || IsNavigationTileDebugEnabled())
+	{
+		AddInfo(TEXT("Active recording owns polygon collection; the isolated overlapping viewers test is skipped."));
+		return true;
+	}
+
+	IConsoleVariable* const WindowVar =
+		IConsoleManager::Get().FindConsoleVariable(TEXT("ai.debug.nav.Tiles.WindowTiles"));
+	if (!TestNotNull(TEXT("WindowTiles CVar exists"), WindowVar))
+	{
+		return false;
+	}
+
+	const int32 PreviousWindow = WindowVar->GetInt();
+	ON_SCOPE_EXIT
+	{
+		UE::Trace::ToggleChannel(TEXT("NavigationTiles"), false);
+		WindowVar->Set(PreviousWindow, ECVF_SetByCode);
+	};
+
+	Private::FRecordingTestWorld Fixture;
+	if (!TestTrue(TEXT("The overlapping viewers fixture creates a navmesh"), Fixture.Initialize()))
+	{
+		return false;
+	}
+
+	Private::FViewerWindowTestGenerator Generator(*Fixture.NavMesh);
+	Generator.Init();
+	if (!TestTrue(TEXT("The overlapping viewers fixture creates Detour storage"), Generator.ConstructTiledNavMesh()))
+	{
+		return false;
+	}
+
+	UWorld* const World = Fixture.World;
+	ARecastNavMesh* const NavMesh = Fixture.NavMesh;
+	const dtNavMesh* const DetourMesh = NavMesh->GetRecastMesh();
+	if (!TestNotNull(TEXT("Detour mesh exists"), DetourMesh))
+	{
+		return false;
+	}
+
+	const double TileWidth = static_cast<double>(DetourMesh->m_params.tileWidth);
+	const double TileHeight = static_cast<double>(DetourMesh->m_params.tileHeight);
+	const FVector Origin(
+		static_cast<double>(-DetourMesh->m_params.orig[0]),
+		static_cast<double>(-DetourMesh->m_params.orig[2]),
+		static_cast<double>(DetourMesh->m_params.orig[1]));
+
+	// Build a 10x10 cluster of 100 distinct tile centers with Window=63:
+	// Naive per-window sum = 100 * 63 * 63 = 396,900; union bounding box = (9 + 63) * (9 + 63) = 5,184.
+	World->ViewLocationsRenderedLastFrame.Reset(100);
+	TSet<FIntPoint> UniqueCenters;
+	for (int32 TileY = 0; TileY < 10; ++TileY)
+	{
+		for (int32 TileX = 0; TileX < 10; ++TileX)
+		{
+			const FVector Location = Origin - FVector((TileX + 0.5) * TileWidth, (TileY + 0.5) * TileHeight, 0.);
+			World->ViewLocationsRenderedLastFrame.Add(Location);
+			int32 ProjectedX = 0;
+			int32 ProjectedY = 0;
+			if (NavMesh->GetNavMeshTileXY(Location, ProjectedX, ProjectedY))
+			{
+				UniqueCenters.Add(FIntPoint(ProjectedX, ProjectedY));
+			}
+		}
+	}
+	TestEqual(TEXT("Cluster spans 100 distinct tile centers"), UniqueCenters.Num(), 100);
+
+	if (!TestTrue(TEXT("Enable NavigationTiles channel"), UE::Trace::ToggleChannel(TEXT("NavigationTiles"), true)))
+	{
+		return false;
+	}
+
+	WindowVar->Set(63, ECVF_SetByCode);
+	FNavigationTileDebugRecorder Recorder;
+	TArray<FNavigationTileDebugRecord> Records;
+	Recorder.Collect(*NavMesh, {}, 10., Records);
+
+	// Expected union is 72x72 = 5,184 coordinates (and all 100 viewer windows emitted).
+	int32 ActiveWindows = 0;
+	for (const FNavigationTileDebugRecord& Record : Records)
+	{
+		if (Record.Kind == ENavigationTileDebugRecordKind::ViewerWindow)
+		{
+			++ActiveWindows;
+		}
+	}
+	TestEqual(TEXT("All 100 clustered viewers emit viewer window records"), ActiveWindows, 100);
+	// All 5,184 union coordinates are queued (64 visited on first Collect, remaining 5,120 stay queued for retry).
+	const int32 VisitsFirstPass = FNavigationInsightsTestAccess::GetCoordinateVisits(Recorder);
+	const int32 RemainingRetry = FNavigationInsightsTestAccess::GetRetryCoordinateCount(Recorder);
+	TestEqual(TEXT("Union of 10x10 cluster with Window 63 has exact 5,184 coordinates"),
+		VisitsFirstPass + RemainingRetry, 72 * 72);
+
+	// Unbounded 396,900-entry TSet would allocate > 6 MB; bounding-box cap keeps total recorder storage well under 2 MB.
+	const uint64 ClusteredAllocatedBytes = FNavigationInsightsTestAccess::GetAllocatedSize(Recorder);
+	TestTrue(FString::Printf(TEXT("Clustered recorder allocation (%llu B) stays bounded instead of reserving 396,900 slots"),
+		ClusteredAllocatedBytes), ClusteredAllocatedBytes < 2ull * 1024ull * 1024ull);
+
+	// Shrink back down to 1 viewer with Window=1 and verify reused sets release oversized capacity across scans.
+	WindowVar->Set(1, ECVF_SetByCode);
+	World->ViewLocationsRenderedLastFrame.SetNum(1);
+	Records.Reset();
+	Recorder.Collect(*NavMesh, {}, 11., Records);
+	Records.Reset();
+	Recorder.Collect(*NavMesh, {}, 12., Records);
+	const uint64 ShrunkAllocatedBytes = FNavigationInsightsTestAccess::GetAllocatedSize(Recorder);
+	TestTrue(FString::Printf(TEXT("Shrunk recorder allocation (%llu B) drops well below clustered peak (%llu B)"),
+		ShrunkAllocatedBytes, ClusteredAllocatedBytes), ShrunkAllocatedBytes < ClusteredAllocatedBytes / 2);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationWindowTileStatsTest,
+	"System.Navigation.Insights.Runtime.Viewers.WindowTilePerfCounters",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationWindowTileStatsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation;
+	if (IsNavigationInsightsActive() || IsNavigationTileDebugEnabled())
+	{
+		AddInfo(TEXT("Active recording owns polygon collection; the isolated window stats test is skipped."));
+		return true;
+	}
+
+	Private::FPathTileTestScope Scope;
+	Scope.Set(TEXT("ai.debug.nav.Tiles.WindowTiles"), TEXT("1"));
+	Scope.Set(TEXT("ai.debug.nav.Tiles.BytesPerSecond"), TEXT("1048576"));
+	Private::FPathTileFixture Fixture;
+	if (!TestTrue(TEXT("The fixture creates a navmesh"), Fixture.Initialize()))
+	{
+		return false;
+	}
+
+	if (!TestTrue(TEXT("The fixture adds a tile at the viewer coordinate"), Fixture.AddTile(Fixture.Viewer)))
+	{
+		return false;
+	}
+
+	// 1. Capture + bytes + queue peak + reset.
+	ResetNavigationWindowTileStats();
+	FNavigationTileDebugRecorder Recorder;
+	TArray<FNavigationTileDebugRecord> Records;
+	Recorder.Collect(*Fixture.World.NavMesh, {}, 1., Records);
+	FNavigationWindowTileStats Stats = GetNavigationWindowTileStats();
+	TestTrue(TEXT("Window tile capture increments TilesCaptured"), Stats.TilesCaptured >= 1);
+	TestTrue(TEXT("Window tile capture increments BytesCaptured"), Stats.BytesCaptured > 0);
+	TestTrue(TEXT("QueuePeak records the peak coordinate queue length"), Stats.QueuePeak >= 1);
+	TestEqual(TEXT("QueueLength is zero after draining the single tile"), Stats.QueueLength, int64(0));
+
+	// 2. Stopped by byte limit (BytesPerSecond = 1024, schedule 2 tiles with data > 0, or 1-byte cap via clamped min).
+	// Schedule 70 coordinates to trigger the 64-coordinate limit, and move viewer to trigger RemovedOutsideWindow.
+	ResetNavigationWindowTileStats();
+	Scope.Set(TEXT("ai.debug.nav.Tiles.WindowTiles"), TEXT("11")); // 121 coordinates > 64 limit
+	Records.Reset();
+	Recorder.Collect(*Fixture.World.NavMesh, {}, 2., Records);
+	Stats = GetNavigationWindowTileStats();
+	TestTrue(TEXT("11x11 window triggers the 64-coordinate pass limit"), Stats.StoppedByCoordinateLimit >= 1);
+	TestTrue(TEXT("Remaining coordinates stay in QueueLength"), Stats.QueueLength > 0);
+	TestTrue(TEXT("QueuePeak reflects the 11x11 window"), Stats.QueuePeak >= 65);
+
+	// Move viewer far away while coordinates are still queued -> RemovedOutsideWindow increments.
+	const dtNavMesh* const Mesh = Fixture.World.NavMesh->GetRecastMesh();
+	const FVector FarLocation(-Mesh->m_params.orig[0] + 100000., -Mesh->m_params.orig[2] + 100000., Mesh->m_params.orig[1]);
+	Fixture.World.World->ViewLocationsRenderedLastFrame = {FarLocation};
+	Scope.Set(TEXT("ai.debug.nav.Tiles.WindowTiles"), TEXT("1"));
+	Records.Reset();
+	Recorder.Collect(*Fixture.World.NavMesh, {}, 3., Records);
+	Stats = GetNavigationWindowTileStats();
+	TestTrue(TEXT("Moving the viewer drops queued coordinates outside the new window"), Stats.RemovedOutsideWindow > 0);
+
+	// 3. Stopped by byte limit: set BytesPerSecond to minimum (1024) and add 4 tiles around viewer.
+	ResetNavigationWindowTileStats();
+	Fixture.World.World->ViewLocationsRenderedLastFrame = {
+		FVector(-Mesh->m_params.orig[0] - 1., -Mesh->m_params.orig[2] - 1., Mesh->m_params.orig[1])};
+	Scope.Set(TEXT("ai.debug.nav.Tiles.WindowTiles"), TEXT("5"));
+	Scope.Set(TEXT("ai.debug.nav.Tiles.BytesPerSecond"), TEXT("1024"));
+	for (int32 Dx = -2; Dx <= 2; ++Dx)
+	{
+		for (int32 Dy = -2; Dy <= 2; ++Dy)
+		{
+			const FIntPoint Coord = Fixture.Viewer + FIntPoint(Dx, Dy);
+			if (!Fixture.Refs.Contains(Coord))
+			{
+				Fixture.AddTile(Coord);
+			}
+		}
+	}
+	FNavigationTileDebugRecorder ByteLimitedRecorder;
+	Records.Reset();
+	ByteLimitedRecorder.Collect(*Fixture.World.NavMesh, {}, 4., Records);
+	Stats = GetNavigationWindowTileStats();
+	TestTrue(TEXT("Tight BytesPerSecond stops the staging pass by byte limit"), Stats.StoppedByByteLimit >= 1);
+
+	// 4. ResetNavigationPathTileStats also resets window tile stats, and destroying a pre-reset recorder never makes QueueLength negative (BugHawk 970974/970982).
+	ResetNavigationPathTileStats();
+	Stats = GetNavigationWindowTileStats();
+	TestEqual(TEXT("ResetNavigationPathTileStats zeros TilesCaptured"), Stats.TilesCaptured, int64(0));
+	TestEqual(TEXT("ResetNavigationPathTileStats zeros StoppedByByteLimit"), Stats.StoppedByByteLimit, int64(0));
+	TestEqual(TEXT("ResetNavigationPathTileStats zeros RemovedOutsideWindow"), Stats.RemovedOutsideWindow, int64(0));
+	{
+		FNavigationTileDebugRecorder PreResetRecorder;
+		Records.Reset();
+		PreResetRecorder.Collect(*Fixture.World.NavMesh, {}, 5., Records);
+		ResetNavigationWindowTileStats();
+	}
+	TestTrue(TEXT("Destroying a recorder after stats reset never produces a negative QueueLength"),
+		GetNavigationWindowTileStats().QueueLength >= 0);
 
 	return !HasAnyErrors();
 }

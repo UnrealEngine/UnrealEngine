@@ -49,7 +49,7 @@ bool FNavigationPathfindingDrawDataTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Record.RecordingTime;
-		Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(Record);
+		Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(Record));
 		Model.AppendNavigationEvent(Event);
 	};
 	Append(Query);
@@ -256,7 +256,8 @@ bool FNavigationPathfindingDrawDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Cursor moves reuse immutable pathfind-time data"), Data == View.GetDrawData(10, 10.));
 		FNavigationStateEvent Metric;
 		Metric.Time = 2.;
-		Metric.Metrics.Add(1.);
+		const double MetricValues[] = {1.};
+		Metric.SetMetrics(MetricValues);
 		Model.AppendNavigationEvent(Metric);
 		TestTrue(TEXT("Metrics reuse pinned pathfind-time geometry"), Data == View.GetDrawData(10, 10.));
 		FPathfindingRecord LaterQuery = Query;
@@ -328,21 +329,23 @@ bool FNavigationPathfindingDrawDataTest::RunTest(const FString& Parameters)
 		Model.PathfindingIdentities.Add(8, Identity);
 		FNavigationStateEvent Info;
 		Info.Kind = ENavigationRecordKind::Info;
-		Info.AgentName = TEXT("TestAgent");
 		Info.NavDataId = 80;
-		Info.AgentRadius = 40.;
+		FNavigationStateEventRarePayload& InfoRare = Info.GetOrAddRarePayload();
+		InfoRare.AgentName = TEXT("TestAgent");
+		InfoRare.AgentRadius = 40.;
 		Model.StateModel.Append(Info);
 		FNavigationStateEvent Window;
 		Window.Kind = ENavigationRecordKind::ViewerWindow;
 		Window.NavDataId = 80;
 		Window.Time = 1.;
-		Window.ViewerId = 1;
+		FNavigationStateEventRarePayload& WindowRare = Window.GetOrAddRarePayload();
+		WindowRare.ViewerId = 1;
 		const bool bPathPinnedCase = Parameters == TEXT("PathPinnedTile") || Parameters == TEXT("PathPinnedBackdated");
 		if (bPathPinnedCase)
 		{
 			// The only viewer window is far from the tile that holds the corridor.
 			Window.Tile = {5, 5, 0};
-			Window.WindowMax = {5, 5, 0};
+			WindowRare.WindowMax = {5, 5, 0};
 		}
 		Model.StateModel.Append(Window);
 		TSharedRef<FNavigationTilePolygons> Polygons = MakeShared<FNavigationTilePolygons>();
@@ -363,7 +366,7 @@ bool FNavigationPathfindingDrawDataTest::RunTest(const FString& Parameters)
 		Snapshot.Kind = ENavigationRecordKind::Tiles;
 		Snapshot.NavDataId = 80;
 		Snapshot.Time = 1.;
-		Snapshot.Polygons = Polygons;
+		Snapshot.SetPolygons(Polygons);
 		Snapshot.bPolygonChannel = true;
 		if (Parameters == TEXT("PathPinnedBackdated"))
 		{
@@ -474,7 +477,7 @@ bool FNavigationPathfindingDrawDataTest::RunTest(const FString& Parameters)
 			Model.StateModel.Append(Snapshot);
 			++Model.Revision;
 			Data = View.GetDrawData(10, 10.);
-			TestEqual(TEXT("Later cursor cannot substitute a future snapshot"), Data->CorridorPolygons, 0);
+			TestEqual(TEXT("A snapshot captured after the rebuild supplies the pathfind's corridor"), Data->CorridorPolygons, 2);
 			TestTrue(TEXT("A replacement snapshot restores current tile rendering"), ReadRenderedTiles(4.).Contains(TEXT("polygon_tiles=1 ")));
 		}
 	}

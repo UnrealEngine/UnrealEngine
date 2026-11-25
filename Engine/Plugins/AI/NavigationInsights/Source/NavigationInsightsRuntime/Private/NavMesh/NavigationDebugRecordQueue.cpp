@@ -11,6 +11,20 @@
 #endif
 
 
+namespace
+{
+	bool IsEvictablePolygon(const FNavigationDebugRecord& Record)
+	{
+		return Record.Kind == ENavigationDebugRecordKind::Polygon
+			&& Record.Polygon.Kind != ENavigationTileDebugRecordKind::TileRemoved;
+	}
+
+	bool IsTombstone(const FNavigationDebugRecord& Record)
+	{
+		return Record.QueuedAt < 0.;
+	}
+}
+
 uint64 FNavigationDebugRecord::GetSizeBytes() const
 {
 	return sizeof(FNavigationDebugRecord) + Text.GetAllocatedSize() + Polygon.GetSizeBytes();
@@ -23,12 +37,44 @@ void FNavigationDebugRecordQueue::SetLimits(double InMaxAge, int32 InMaxRecords,
 	MaxBytes = FMath::Clamp(InMaxBytes, uint64(1), MaximumBytes);
 }
 
-bool FNavigationDebugRecordQueue::Enqueue(FNavigationDebugRecord&& Record, double Now)
+bool FNavigationDebugRecordQueue::Enqueue(FNavigationDebugRecord&& Record, double Now,
+	TArray<FNavigationDebugRecord>* OutEvictedPolygons)
 {
 	const uint64 RecordBytes = Record.GetSizeBytes();
+	const bool bIsPolygon = Record.Kind == ENavigationDebugRecordKind::Polygon;
+	const bool bIsEvictable = IsEvictablePolygon(Record);
+	const double ClampedNow = FMath::Max(0., Now);
+	if (!bIsPolygon)
+	{
+		// Text and Histogram records must never be dropped by overflow; evict oldest Polygon snapshots if over limits.
+		while (EvictablePolygonCount > 0 && (Num() >= MaxRecords || RecordBytes > MaxBytes - FMath::Min(Bytes, MaxBytes)))
+		{
+			FNavigationDebugRecord Evicted;
+			if (!EvictOldestPolygon(Evicted))
+			{
+				break;
+			}
+
+			RecordOverflow(Evicted.Owner.Get(), 1);
+			UE::Navigation::RecordNavigationQueuePolygonDroppedOverflow();
+			if (OutEvictedPolygons)
+			{
+				OutEvictedPolygons->Add(MoveTemp(Evicted));
+			}
+		}
+
+		Record.QueuedAt = ClampedNow;
+		Bytes += RecordBytes;
+		++LiveCount;
+		Records.Add(MoveTemp(Record));
+
+		return true;
+	}
+
 	if (Num() >= MaxRecords)
 	{
 		RecordOverflow(Record.Owner.Get(), 1);
+		UE::Navigation::RecordNavigationQueuePolygonDroppedOverflow();
 
 		return false;
 	}
@@ -36,12 +82,18 @@ bool FNavigationDebugRecordQueue::Enqueue(FNavigationDebugRecord&& Record, doubl
 	if (RecordBytes > MaxBytes - FMath::Min(Bytes, MaxBytes))
 	{
 		RecordOverflow(Record.Owner.Get(), 1);
+		UE::Navigation::RecordNavigationQueuePolygonDroppedOverflow();
 
 		return false;
 	}
 
-	Record.QueuedAt = Now;
+	Record.QueuedAt = ClampedNow;
 	Bytes += RecordBytes;
+	++LiveCount;
+	if (bIsEvictable)
+	{
+		++EvictablePolygonCount;
+	}
 	Records.Add(MoveTemp(Record));
 
 	return true;
@@ -60,6 +112,118 @@ bool FNavigationDebugRecordQueue::CanEnqueueWithReserve(uint64 SizeBytes, double
 		&& static_cast<double>(Bytes + SizeBytes) <= static_cast<double>(MaxBytes) * Usable;
 }
 
+void FNavigationDebugRecordQueue::SkipTombstones()
+{
+	while (Head < Records.Num() && IsTombstone(Records[Head]))
+	{
+		++Head;
+	}
+}
+
+void FNavigationDebugRecordQueue::CompactHead()
+{
+	SkipTombstones();
+	if (Head == Records.Num())
+	{
+		Records.Reset();
+		Head = 0;
+		NextEvictablePolygonIndex = 0;
+	}
+	else if (Head >= 256 && Head * 2 >= Records.Num())
+	{
+		Records.RemoveAt(0, Head, EAllowShrinking::No);
+		NextEvictablePolygonIndex = FMath::Max(0, NextEvictablePolygonIndex - Head);
+		Head = 0;
+	}
+	else if (Records.Num() - Head >= 256 && LiveCount * 2 <= Records.Num() - Head)
+	{
+		// Compact interior tombstones in O(N) amortized when over half the active span is tombstoned.
+		int32 WriteIndex = 0;
+		for (int32 ReadIndex = Head; ReadIndex < Records.Num(); ++ReadIndex)
+		{
+			if (IsTombstone(Records[ReadIndex]))
+			{
+				continue;
+			}
+			if (WriteIndex != ReadIndex)
+			{
+				Records[WriteIndex] = MoveTemp(Records[ReadIndex]);
+			}
+			++WriteIndex;
+		}
+		Records.SetNum(WriteIndex, EAllowShrinking::No);
+		Head = 0;
+		NextEvictablePolygonIndex = 0;
+	}
+}
+
+void FNavigationDebugRecordQueue::RemoveAtRecordIndex(int32 Index, FNavigationDebugRecord* OutRecord)
+{
+	check(Index >= Head && Index < Records.Num() && !IsTombstone(Records[Index]));
+	const uint64 RecordBytes = Records[Index].GetSizeBytes();
+	const bool bIsEvictable = IsEvictablePolygon(Records[Index]);
+	Bytes -= RecordBytes;
+	--LiveCount;
+	if (bIsEvictable)
+	{
+		--EvictablePolygonCount;
+	}
+
+	if (OutRecord)
+	{
+		*OutRecord = MoveTemp(Records[Index]);
+	}
+
+	// Release delivery references and mark as a tombstone so interior removals stay O(1).
+	Records[Index] = FNavigationDebugRecord();
+	Records[Index].QueuedAt = -1.;
+	if (Index == Head)
+	{
+		++Head;
+	}
+	CompactHead();
+}
+
+bool FNavigationDebugRecordQueue::EvictOldestPolygon(FNavigationDebugRecord& OutRecord)
+{
+	if (EvictablePolygonCount <= 0)
+	{
+		return false;
+	}
+
+	int32 Index = FMath::Max(Head, NextEvictablePolygonIndex);
+	for (; Index < Records.Num(); ++Index)
+	{
+		if (!IsTombstone(Records[Index]) && IsEvictablePolygon(Records[Index]))
+		{
+			NextEvictablePolygonIndex = Index + 1;
+			RemoveAtRecordIndex(Index, &OutRecord);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FNavigationDebugRecordQueue::ExpireOldestPolygon(double Now, FNavigationDebugRecord& OutRecord)
+{
+	if (EvictablePolygonCount <= 0)
+	{
+		return false;
+	}
+
+	for (int32 Index = FMath::Max(Head, NextEvictablePolygonIndex); Index < Records.Num(); ++Index)
+	{
+		if (!IsTombstone(Records[Index]) && IsEvictablePolygon(Records[Index]) && Now - Records[Index].QueuedAt > MaxAge)
+		{
+			RemoveAtRecordIndex(Index, &OutRecord);
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FNavigationDebugRecordQueue::RemoveHead(bool bOverflow)
 {
 	const FNavigationDebugRecord& Record = Records[Head];
@@ -68,25 +232,15 @@ void FNavigationDebugRecordQueue::RemoveHead(bool bOverflow)
 		RecordOverflow(Record.Owner.Get(), 1);
 	}
 
-	Bytes -= Record.GetSizeBytes();
-	// Expired payloads must release delivery references even before array compaction.
-	Records[Head] = FNavigationDebugRecord();
-	++Head;
-	if (Head == Records.Num())
-	{
-		Records.Reset();
-		Head = 0;
-	}
-	else if (Head >= 256 && Head * 2 >= Records.Num())
-	{
-		Records.RemoveAt(0, Head, EAllowShrinking::No);
-		Head = 0;
-	}
+	RemoveAtRecordIndex(Head, nullptr);
 }
 
 bool FNavigationDebugRecordQueue::IsHeadExpired(double Now) const
 {
-	return Records.IsValidIndex(Head) && Now - Records[Head].QueuedAt > MaxAge;
+	return Records.IsValidIndex(Head)
+		&& !IsTombstone(Records[Head])
+		&& IsEvictablePolygon(Records[Head])
+		&& Now - Records[Head].QueuedAt > MaxAge;
 }
 
 void FNavigationDebugRecordQueue::ExpireHead(double Now)
@@ -94,6 +248,7 @@ void FNavigationDebugRecordQueue::ExpireHead(double Now)
 	if (IsHeadExpired(Now))
 	{
 		RemoveHead(true);
+		UE::Navigation::RecordNavigationQueuePolygonDroppedAge();
 	}
 }
 
@@ -127,20 +282,7 @@ bool FNavigationDebugRecordQueue::Dequeue(FNavigationDebugRecord& OutRecord)
 		return false;
 	}
 
-	const uint64 RecordBytes = Records[Head].GetSizeBytes();
-	OutRecord = MoveTemp(Records[Head]);
-	Bytes -= RecordBytes;
-	++Head;
-	if (Head == Records.Num())
-	{
-		Records.Reset();
-		Head = 0;
-	}
-	else if (Head >= 256 && Head * 2 >= Records.Num())
-	{
-		Records.RemoveAt(0, Head, EAllowShrinking::No);
-		Head = 0;
-	}
+	RemoveAtRecordIndex(Head, &OutRecord);
 
 	return true;
 }
@@ -185,7 +327,7 @@ void FNavigationDebugRecordQueue::RecordOverflow(const ANavigationData* Owner, u
 
 int32 FNavigationDebugRecordQueue::Num() const
 {
-	return Records.Num() - Head;
+	return LiveCount;
 }
 
 
@@ -194,9 +336,14 @@ void FNavigationDebugRecordQueue::DiscardPolygons()
 	int32 WriteIndex = 0;
 	for (int32 ReadIndex = Head; ReadIndex < Records.Num(); ++ReadIndex)
 	{
+		if (IsTombstone(Records[ReadIndex]))
+		{
+			continue;
+		}
 		if (Records[ReadIndex].Kind == ENavigationDebugRecordKind::Polygon)
 		{
 			Bytes -= Records[ReadIndex].GetSizeBytes();
+			--LiveCount;
 			continue;
 		}
 
@@ -210,6 +357,8 @@ void FNavigationDebugRecordQueue::DiscardPolygons()
 
 	Records.SetNum(WriteIndex, EAllowShrinking::No);
 	Head = 0;
+	EvictablePolygonCount = 0;
+	NextEvictablePolygonIndex = 0;
 	if (Records.IsEmpty())
 	{
 		Records.Empty();
@@ -222,5 +371,8 @@ void FNavigationDebugRecordQueue::Reset()
 	Dropped.Empty();
 	Bytes = 0;
 	Head = 0;
+	LiveCount = 0;
+	EvictablePolygonCount = 0;
+	NextEvictablePolygonIndex = 0;
 	TotalDropped = 0;
 }

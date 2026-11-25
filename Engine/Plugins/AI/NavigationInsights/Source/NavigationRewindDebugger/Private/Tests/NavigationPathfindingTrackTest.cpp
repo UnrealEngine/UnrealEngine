@@ -48,7 +48,7 @@ bool FNavigationPathfindingTrackTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 		Model->AppendNavigationEvent(Event);
 	}
 
@@ -118,7 +118,7 @@ bool FNavigationPathfindingOwnerTrackTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 		Model->AppendNavigationEvent(Event);
 	};
 	AppendQuery(1, 7, 8);
@@ -198,7 +198,7 @@ bool FNavigationPathfindingVisibleRangeTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 		Model->AppendNavigationEvent(Event);
 	}
 

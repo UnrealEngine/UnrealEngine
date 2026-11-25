@@ -55,7 +55,8 @@ public:
 
 	NAVIGATIONINSIGHTSRUNTIME_API void SetLimits(double InMaxAge, int32 InMaxRecords, uint64 InMaxBytes);
 	/** Moves the record only on acceptance; rejected producers can retain retry state. */
-	NAVIGATIONINSIGHTSRUNTIME_API bool Enqueue(FNavigationDebugRecord&& Record, double Now);
+	NAVIGATIONINSIGHTSRUNTIME_API bool Enqueue(FNavigationDebugRecord&& Record, double Now,
+		TArray<FNavigationDebugRecord>* OutEvictedPolygons = nullptr);
 	/** Checks an entire producer batch without changing drop counters or FIFO order. */
 	NAVIGATIONINSIGHTSRUNTIME_API bool CanEnqueueRecords(int32 Count, uint64 SizeBytes) const;
 	/** Whether one record fits while ReserveFraction of the record and byte limits stays free for other producers. */
@@ -72,6 +73,10 @@ public:
 	NAVIGATIONINSIGHTSRUNTIME_API void Reset();
 	/** Removes disabled polygon payloads without changing retained sink order or overflow counters. */
 	NAVIGATIONINSIGHTSRUNTIME_API void DiscardPolygons();
+	/** Removes the oldest queued polygon record, if any, to free space; returns false when none is queued. */
+	NAVIGATIONINSIGHTSRUNTIME_API bool EvictOldestPolygon(FNavigationDebugRecord& OutRecord);
+	/** Removes the oldest queued polygon record older than MaxAge, if any; returns false when none is expired. */
+	NAVIGATIONINSIGHTSRUNTIME_API bool ExpireOldestPolygon(double Now, FNavigationDebugRecord& OutRecord);
 	NAVIGATIONINSIGHTSRUNTIME_API int32 Num() const;
 
 private:
@@ -81,6 +86,9 @@ private:
 #endif
 	void ExpireHead(double Now);
 	void RemoveHead(bool bOverflow);
+	void SkipTombstones();
+	void CompactHead();
+	void RemoveAtRecordIndex(int32 Index, FNavigationDebugRecord* OutRecord);
 
 	TArray<FNavigationDebugRecord> Records;
 	TMap<TWeakObjectPtr<const ANavigationData>, uint64> Dropped;
@@ -89,5 +97,8 @@ private:
 	uint64 Bytes = 0;
 	int32 MaxRecords = MaximumRecords;
 	int32 Head = 0;
+	int32 LiveCount = 0;
+	int32 EvictablePolygonCount = 0;
+	int32 NextEvictablePolygonIndex = 0;
 	uint64 TotalDropped = 0;
 };

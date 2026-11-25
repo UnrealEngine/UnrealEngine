@@ -82,37 +82,60 @@ TArray<double> UE::Navigation::FNavigationRecordingTestAccess::GetPendingTileTim
 	return Times;
 }
 
-TArray<FString> UE::Navigation::FNavigationRecordingTestAccess::GetPendingTileTexts()
+namespace UE::Navigation::RecordingQueueTestAccess
 {
-	TArray<FString> Texts;
-#if WITH_RECAST
-	if (ActiveRecording)
+	/** Prepared rows first, then the rows the coalesced tile state would write now. */
+	static TArray<FNavigationDebugRecord> GetPendingTileRecords()
 	{
-		TArray<FNavigationDebugRecord> Records;
-		for (const TPair<TWeakObjectPtr<const ANavigationData>, TMap<FIntPoint, FPendingTile>>& Owner :
-			ActiveRecording->PendingTiles)
+		TArray<FNavigationDebugRecord> Prepared;
+#if WITH_RECAST
+		if (ActiveRecording)
 		{
-			if (const ARecastNavMesh* const NavMesh = Cast<ARecastNavMesh>(Owner.Key.Get()))
+			TArray<FNavigationDebugRecord> Records;
+			for (const TPair<TWeakObjectPtr<const ANavigationData>, TMap<FIntPoint, FPendingTile>>& Owner :
+				ActiveRecording->PendingTiles)
 			{
-				for (const TPair<FIntPoint, FPendingTile>& Pending : Owner.Value)
+				if (const ARecastNavMesh* const NavMesh = Cast<ARecastNavMesh>(Owner.Key.Get()))
 				{
-					AppendPendingTileRecords(*NavMesh, Pending.Key, Pending.Value, Records);
-					for (int32 Index = Pending.Value.NextPreparedRecord; Index < Pending.Value.PreparedRecords.Num(); ++Index)
+					for (const TPair<FIntPoint, FPendingTile>& Pending : Owner.Value)
 					{
-						Texts.Add(Pending.Value.PreparedRecords[Index].Text);
+						AppendPendingTileRecords(*NavMesh, Pending.Key, Pending.Value, Records);
+						for (int32 Index = Pending.Value.NextPreparedRecord; Index < Pending.Value.PreparedRecords.Num(); ++Index)
+						{
+							Prepared.Add(Pending.Value.PreparedRecords[Index]);
+						}
 					}
 				}
 			}
-		}
 
-		for (const FNavigationDebugRecord& Record : Records)
-		{
-			Texts.Add(Record.Text);
+			Prepared.Append(MoveTemp(Records));
 		}
-	}
 #endif
 
+		return Prepared;
+	}
+}
+
+TArray<FString> UE::Navigation::FNavigationRecordingTestAccess::GetPendingTileTexts()
+{
+	TArray<FString> Texts;
+	for (FNavigationDebugRecord& Record : RecordingQueueTestAccess::GetPendingTileRecords())
+	{
+		Texts.Add(MoveTemp(Record.Text));
+	}
+
 	return Texts;
+}
+
+TArray<double> UE::Navigation::FNavigationRecordingTestAccess::GetPendingTileRecordTimeStamps()
+{
+	TArray<double> Times;
+	for (const FNavigationDebugRecord& Record : RecordingQueueTestAccess::GetPendingTileRecords())
+	{
+		Times.Add(Record.TimeStamp);
+	}
+
+	return Times;
 }
 
 TArray<FNavMeshDirtyDebugBox> UE::Navigation::FNavigationRecordingTestAccess::GetPolygonCompletions(

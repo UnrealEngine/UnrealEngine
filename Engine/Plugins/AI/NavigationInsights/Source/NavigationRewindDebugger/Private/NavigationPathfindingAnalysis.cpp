@@ -919,11 +919,22 @@ void FNavigationEventReadModel::BuildPathfindingSegments(uint64 QueryId,
 
 	const FPathfindingRecord& Query = **Found;
 	const FPathfindingRecordedDiagnostics& Diagnostics = Query.Diagnostics;
-	int32 PreviousCorridorIndex = 0;
-	for (int32 PointIndex = 0; PointIndex + 1 < Query.Points.Num(); ++PointIndex)
+	TArray<FPathfindingPoint> UnpackedPoints;
+	const TConstArrayView<FPathfindingPoint> Points = Query.IsPointsPacked()
+		? (UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<FPathfindingPoint>(UnpackedPoints))
+		: TConstArrayView<FPathfindingPoint>(Query.Points);
+	FUnpackedPathfindingCorridor UnpackedCorridor;
+	if (Diagnostics.IsCorridorPacked())
 	{
-		const FPathfindingPoint& Start = Query.Points[PointIndex];
-		const FPathfindingPoint& End = Query.Points[PointIndex + 1];
+		UnpackPathfindingCorridor(Diagnostics, UnpackedCorridor);
+	}
+	const TArray<uint64>& Corridor = Diagnostics.IsCorridorPacked() ? UnpackedCorridor.Corridor : Diagnostics.Corridor;
+	const TArray<double>& CorridorCosts = Diagnostics.IsCorridorPacked() ? UnpackedCorridor.CorridorCosts : Diagnostics.CorridorCosts;
+	int32 PreviousCorridorIndex = 0;
+	for (int32 PointIndex = 0; PointIndex + 1 < Points.Num(); ++PointIndex)
+	{
+		const FPathfindingPoint& Start = Points[PointIndex];
+		const FPathfindingPoint& End = Points[PointIndex + 1];
 		FNavigationPathfindingSegment& Segment = OutSegments.AddDefaulted_GetRef();
 		Segment.Index = PointIndex;
 		Segment.Start = Start.Location;
@@ -933,39 +944,39 @@ void FNavigationEventReadModel::BuildPathfindingSegments(uint64 QueryId,
 		Segment.bIsNavLink = Start.Link != 0 || FNavMeshNodeFlags(Start.Flags).IsNavLink();
 		int32 First = INDEX_NONE;
 		int32 Last = INDEX_NONE;
-		for (int32 CorridorIndex = PreviousCorridorIndex; CorridorIndex < Diagnostics.Corridor.Num(); ++CorridorIndex)
+		for (int32 CorridorIndex = PreviousCorridorIndex; CorridorIndex < Corridor.Num(); ++CorridorIndex)
 		{
-			if (First == INDEX_NONE && Diagnostics.Corridor[CorridorIndex] == Start.Polygon)
+			if (First == INDEX_NONE && Corridor[CorridorIndex] == Start.Polygon)
 			{
 				First = CorridorIndex;
 			}
 
-			if (First != INDEX_NONE && Diagnostics.Corridor[CorridorIndex] == End.Polygon)
+			if (First != INDEX_NONE && Corridor[CorridorIndex] == End.Polygon)
 			{
 				Last = CorridorIndex;
 				break;
 			}
 		}
 
-		if (First != INDEX_NONE && Last == INDEX_NONE && End.Polygon == 0 && PointIndex + 2 == Query.Points.Num())
+		if (First != INDEX_NONE && Last == INDEX_NONE && End.Polygon == 0 && PointIndex + 2 == Points.Num())
 		{
-			Last = Diagnostics.Corridor.Num() - 1;
+			Last = Corridor.Num() - 1;
 		}
 
 		if (First != INDEX_NONE && Last >= First)
 		{
 			for (int32 CorridorIndex = First; CorridorIndex <= Last; ++CorridorIndex)
 			{
-				Segment.CrossedPolygons.Add(Diagnostics.Corridor[CorridorIndex]);
+				Segment.CrossedPolygons.Add(Corridor[CorridorIndex]);
 			}
 
-			if (Diagnostics.CorridorCosts.Num() == Diagnostics.Corridor.Num())
+			if (CorridorCosts.Num() == Corridor.Num())
 			{
 				double Cost = 0.;
 				const int32 CostFirst = PointIndex == 0 ? First : FMath::Max(First, PreviousCorridorIndex + 1);
 				for (int32 CorridorIndex = CostFirst; CorridorIndex <= Last; ++CorridorIndex)
 				{
-					Cost += Diagnostics.CorridorCosts[CorridorIndex];
+					Cost += CorridorCosts[CorridorIndex];
 				}
 
 				Segment.LegCost = Cost;
@@ -986,11 +997,21 @@ void FNavigationEventReadModel::BuildPathfindingItemContext(uint64 QueryId, FNav
 	}
 	const UE::Navigation::FPathfindingRecord& Query = **Found;
 	StateModel.ReadAt(Query.RecordingTime, 1., OutContext.State);
-	for (int32 Index = 0; Index < Query.Diagnostics.Corridor.Num(); ++Index)
+	UE::Navigation::FUnpackedPathfindingCorridor UnpackedCorridor;
+	if (Query.Diagnostics.IsCorridorPacked())
 	{
-		OutContext.CorridorIndices.FindOrAdd(Query.Diagnostics.Corridor[Index], Index);
+		UE::Navigation::UnpackPathfindingCorridor(Query.Diagnostics, UnpackedCorridor);
 	}
-	for (const UE::Navigation::FPathfindingPoint& Point : Query.Points)
+	const TArray<uint64>& Corridor = Query.Diagnostics.IsCorridorPacked() ? UnpackedCorridor.Corridor : Query.Diagnostics.Corridor;
+	for (int32 Index = 0; Index < Corridor.Num(); ++Index)
+	{
+		OutContext.CorridorIndices.FindOrAdd(Corridor[Index], Index);
+	}
+	TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+	const TConstArrayView<UE::Navigation::FPathfindingPoint> Points = Query.IsPointsPacked()
+		? (UE::Navigation::UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+		: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query.Points);
+	for (const UE::Navigation::FPathfindingPoint& Point : Points)
 	{
 		if (Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink())
 		{
@@ -999,7 +1020,7 @@ void FNavigationEventReadModel::BuildPathfindingItemContext(uint64 QueryId, FNav
 	}
 	const UE::Navigation::FPathfindingIdentity* const NavData = PathfindingIdentities.Find(Query.NavDataId);
 	const FNavigationCursorMesh* const Mesh = NavData ? OutContext.State.Meshes.Find(NavData->ObjectId) : nullptr;
-	if (Mesh && !Mesh->bRemoved && !StateModel.IsFoldedAt(Query.RecordingTime))
+	if (Mesh && !Mesh->bRemoved)
 	{
 		for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Mesh->Tiles)
 		{
@@ -1077,16 +1098,20 @@ FNavigationEventReadModel::FPathTileCoverage FNavigationEventReadModel::GetPathT
 	}
 
 	TMap<uint64, const FNavigationTilePolygons*> RecordedLinkPolygons;
+	TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+	const TConstArrayView<UE::Navigation::FPathfindingPoint> Points = Query.IsPointsPacked()
+		? (UE::Navigation::UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+		: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query.Points);
 	for (const FNavigationTilePolygons* const Polygons : RecordedTiles)
 	{
 		for (const FNavigationRecordedLink& Link : Polygons->Links)
 		{
-			for (int32 PointIndex = 0; PointIndex + 1 < Query.Points.Num(); ++PointIndex)
+			for (int32 PointIndex = 0; PointIndex + 1 < Points.Num(); ++PointIndex)
 			{
-				const UE::Navigation::FPathfindingPoint& Point = Query.Points[PointIndex];
+				const UE::Navigation::FPathfindingPoint& Point = Points[PointIndex];
 				if ((Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink()) && Context.CorridorIndices.Contains(Point.Polygon)
 					&& FNavigationPathfindingDrawData::IsLinkTraversal(Link, Point.Link, Point.Location,
-						Query.Points[PointIndex + 1].Location))
+						Points[PointIndex + 1].Location))
 				{
 					RecordedLinkPolygons.FindOrAdd(Point.Polygon, Polygons);
 				}
@@ -1194,18 +1219,30 @@ FNavigationPathfindingItemExplanation FNavigationEventReadModel::ExplainPathfind
 		Explanation.Reason = TEXT("The selected link instance has no available recorded geometry.");
 		return Explanation;
 	}
+	TArray<FPathfindingPoint> UnpackedPoints;
+	const TConstArrayView<FPathfindingPoint> Points = Query.IsPointsPacked()
+		? (UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<FPathfindingPoint>(UnpackedPoints))
+		: TConstArrayView<FPathfindingPoint>(Query.Points);
+	FUnpackedPathfindingCorridor UnpackedCorridor;
+	if (Query.Diagnostics.IsCorridorPacked())
+	{
+		UnpackPathfindingCorridor(Query.Diagnostics, UnpackedCorridor);
+	}
+	const TArray<uint64>& Corridor = Query.Diagnostics.IsCorridorPacked() ? UnpackedCorridor.Corridor : Query.Diagnostics.Corridor;
+	const TArray<uint8>& CorridorAreas = Query.Diagnostics.IsCorridorPacked() ? UnpackedCorridor.CorridorAreas : Query.Diagnostics.CorridorAreas;
+	const TArray<uint16>& CorridorFlags = Query.Diagnostics.IsCorridorPacked() ? UnpackedCorridor.CorridorFlags : Query.Diagnostics.CorridorFlags;
 	if (Kind == ENavigationPathfindingItemKind::Link)
 	{
 		int32 MatchingPoint = INDEX_NONE;
 		const int32 SelectedPoint = Target ? Target->TraversalPointIndex : INDEX_NONE;
-		for (int32 PointIndex = 0; PointIndex < Query.Points.Num(); ++PointIndex)
+		for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
 		{
-			const FPathfindingPoint& Point = Query.Points[PointIndex];
+			const FPathfindingPoint& Point = Points[PointIndex];
 			const bool bHasLinkEvidence = Point.Link || (FNavMeshNodeFlags(Point.Flags).IsNavLink()
 				&& (LinkGeometry || SelectedPoint != INDEX_NONE));
 			if (bHasLinkEvidence && (SelectedPoint == INDEX_NONE || SelectedPoint == PointIndex)
-				&& Point.Link == ItemId && (!LinkGeometry || (Query.Points.IsValidIndex(PointIndex + 1)
-				&& FNavigationPathfindingDrawData::IsLinkTraversal(*LinkGeometry, ItemId, Point.Location, Query.Points[PointIndex + 1].Location))))
+				&& Point.Link == ItemId && (!LinkGeometry || (Points.IsValidIndex(PointIndex + 1)
+				&& FNavigationPathfindingDrawData::IsLinkTraversal(*LinkGeometry, ItemId, Point.Location, Points[PointIndex + 1].Location))))
 			{
 				if (MatchingPoint != INDEX_NONE)
 				{
@@ -1219,7 +1256,7 @@ FNavigationPathfindingItemExplanation FNavigationEventReadModel::ExplainPathfind
 
 		if (MatchingPoint != INDEX_NONE)
 		{
-			PolygonRef = Query.Points[MatchingPoint].Polygon;
+			PolygonRef = Points[MatchingPoint].Polygon;
 			Explanation.bInCorridor = true;
 			Explanation.EnteredThroughLink = true;
 		}
@@ -1227,41 +1264,41 @@ FNavigationPathfindingItemExplanation FNavigationEventReadModel::ExplainPathfind
 
 	const int32* const CachedIndex = Context ? Context->CorridorIndices.Find(PolygonRef) : nullptr;
 	Explanation.CorridorIndex = PolygonRef ? Context ? CachedIndex ? *CachedIndex : INDEX_NONE :
-		Query.Diagnostics.Corridor.Find(PolygonRef) : INDEX_NONE;
+		Corridor.Find(PolygonRef) : INDEX_NONE;
 	Explanation.bInCorridor |= Explanation.CorridorIndex != INDEX_NONE;
 	Explanation.bCorridorMembershipKnown = Explanation.bInCorridor
-		|| (!Query.Diagnostics.Corridor.IsEmpty()
+		|| (!Corridor.IsEmpty()
 			&& (Kind == ENavigationPathfindingItemKind::Polygon || LinkGeometry));
-	if (Query.Diagnostics.CorridorAreas.IsValidIndex(Explanation.CorridorIndex))
+	if (CorridorAreas.IsValidIndex(Explanation.CorridorIndex))
 	{
-		Explanation.Area = Query.Diagnostics.CorridorAreas[Explanation.CorridorIndex];
+		Explanation.Area = CorridorAreas[Explanation.CorridorIndex];
 	}
 
 	if (Explanation.CorridorIndex != INDEX_NONE && !Explanation.EnteredThroughLink.IsSet())
 	{
 		bool bThroughLink = Context && Explanation.CorridorIndex > 0
-			&& Context->LinkPreviousPolygons.Contains(Query.Diagnostics.Corridor[Explanation.CorridorIndex - 1]);
+			&& Context->LinkPreviousPolygons.Contains(Corridor[Explanation.CorridorIndex - 1]);
 		if (!Context)
 		{
-			for (int32 PointIndex = 0; PointIndex < Query.Points.Num(); ++PointIndex)
+			for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
 			{
-				const FPathfindingPoint& Point = Query.Points[PointIndex];
+				const FPathfindingPoint& Point = Points[PointIndex];
 				if ((Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink())
 					&& Explanation.CorridorIndex > 0
-					&& Point.Polygon == Query.Diagnostics.Corridor[Explanation.CorridorIndex - 1])
+					&& Point.Polygon == Corridor[Explanation.CorridorIndex - 1])
 				{
 					bThroughLink = true;
 				}
 			}
-	
+
 		}
 		Explanation.EnteredThroughLink = bThroughLink;
 	}
 
 	TOptional<uint16> PolygonFlags;
-	if (Query.Diagnostics.bHasCorridorFlags && Query.Diagnostics.CorridorFlags.IsValidIndex(Explanation.CorridorIndex))
+	if (Query.Diagnostics.bHasCorridorFlags && CorridorFlags.IsValidIndex(Explanation.CorridorIndex))
 	{
-		PolygonFlags = Query.Diagnostics.CorridorFlags[Explanation.CorridorIndex];
+		PolygonFlags = CorridorFlags[Explanation.CorridorIndex];
 	}
 
 	const bool bReadPolygonSnapshot = !Explanation.bInCorridor;
@@ -1277,7 +1314,7 @@ FNavigationPathfindingItemExplanation FNavigationEventReadModel::ExplainPathfind
 			}
 		}
 	}
-	else if (Mesh && !Mesh->bRemoved && !StateModel.IsFoldedAt(Query.RecordingTime))
+	else if (Mesh && !Mesh->bRemoved)
 	{
 		for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Mesh->Tiles)
 		{
@@ -1425,23 +1462,27 @@ void FNavigationEventReadModel::CollectPathfindingDump(double Time, TArray<FStri
 		OutLines.Add(FString::Printf(TEXT("PathfindRecord id=%llu kind=%d owner=%llu no_solve=%d reason=%d caller_result=\"%s\" start=%s end=%s"),
 			Selected->Id, static_cast<int32>(Selected->Kind), Selected->OwnerId,
 			Selected->Kind == UE::Navigation::EPathfindingRecordKind::RejectedAttempt,
-			static_cast<int32>(Selected->RejectionReason), *Selected->CallerResultLabel,
+			static_cast<int32>(Selected->RejectionReason), *Selected->GetCallerResultLabel(),
 			*Selected->Start.ToCompactString(), *Selected->End.ToCompactString()));
+		TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+		const TConstArrayView<UE::Navigation::FPathfindingPoint> SelectedPoints = Selected->IsPointsPacked()
+			? (UE::Navigation::UnpackPathfindingPoints(*Selected, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+			: TConstArrayView<UE::Navigation::FPathfindingPoint>(Selected->Points);
 		constexpr int32 PointLimit = 16;
-		for (int32 PointIndex = 0; PointIndex < Selected->Points.Num(); ++PointIndex)
+		for (int32 PointIndex = 0; PointIndex < SelectedPoints.Num(); ++PointIndex)
 		{
-			if (PointIndex >= PointLimit && PointIndex + 1 != Selected->Points.Num())
+			if (PointIndex >= PointLimit && PointIndex + 1 != SelectedPoints.Num())
 			{
 				continue;
 			}
 
-			const UE::Navigation::FPathfindingPoint& Point = Selected->Points[PointIndex];
+			const UE::Navigation::FPathfindingPoint& Point = SelectedPoints[PointIndex];
 			OutLines.Add(FString::Printf(
 				TEXT("PathfindPoint pathfind=%llu index=%d position=%s polygon=%llu link=%llu flags=%u"),
 				Selected->Id, PointIndex, *Point.Location.ToCompactString(), Point.Polygon, Point.Link, Point.Flags));
 		}
 		OutLines.Add(FString::Printf(TEXT("PathfindPointSamples pathfind=%llu total=%d first_limit=%d includes_last=1"),
-			Selected->Id, Selected->Points.Num(), PointLimit));
+			Selected->Id, SelectedPoints.Num(), PointLimit));
 	}
 	for (const FNavigationPathfindingSegment& Segment : Segments)
 	{

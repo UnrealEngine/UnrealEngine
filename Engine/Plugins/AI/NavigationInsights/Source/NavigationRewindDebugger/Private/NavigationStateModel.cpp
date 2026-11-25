@@ -6,10 +6,15 @@
 #include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
 #include "Algo/StableSort.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "HAL/CriticalSection.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Math/Box2D.h"
 #include "Misc/Char.h"
+#include "Misc/Crc.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeLock.h"
 #include "NavMesh/NavMeshDirtyStats.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavigationPathfindingAnalysis.h"
@@ -176,13 +181,17 @@ TArray<FNavigationConnection> FNavigationCursorMesh::GetConnections(
 			Add(EKind::Link, Segment.LinkId, INDEX_NONE, Segment.Index);
 		}
 	};
+	TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+	const TConstArrayView<UE::Navigation::FPathfindingPoint> QueryPoints = Query.IsPointsPacked()
+		? (UE::Navigation::UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+		: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query.Points);
 	if (Target.Kind == EKind::Query)
 	{
 		Add(EKind::RequestedStart, 0);
 		Add(EKind::RequestedEnd, 0);
-		for (int32 PointIndex = 0; PointIndex < Query.Points.Num(); ++PointIndex)
+		for (int32 PointIndex = 0; PointIndex < QueryPoints.Num(); ++PointIndex)
 		{
-			Add(EKind::Point, Query.Points[PointIndex].Polygon, PointIndex);
+			Add(EKind::Point, QueryPoints[PointIndex].Polygon, PointIndex);
 		}
 
 		for (const FNavigationPathfindingSegment& Segment : Segments)
@@ -190,7 +199,13 @@ TArray<FNavigationConnection> FNavigationCursorMesh::GetConnections(
 			AddSegment(Segment.Index);
 		}
 
-		for (uint64 Polygon : Query.Diagnostics.Corridor)
+		UE::Navigation::FUnpackedPathfindingCorridor UnpackedCorridor;
+		if (Query.Diagnostics.IsCorridorPacked())
+		{
+			UE::Navigation::UnpackPathfindingCorridor(Query.Diagnostics, UnpackedCorridor);
+		}
+		const TArray<uint64>& Corridor = Query.Diagnostics.IsCorridorPacked() ? UnpackedCorridor.Corridor : Query.Diagnostics.Corridor;
+		for (uint64 Polygon : Corridor)
 		{
 			Add(EKind::Polygon, Polygon);
 		}
@@ -203,16 +218,16 @@ TArray<FNavigationConnection> FNavigationCursorMesh::GetConnections(
 			}
 		}
 	}
-	else if (Target.Kind == EKind::DestinationGap && Query.bPartial && !Query.Points.IsEmpty())
+	else if (Target.Kind == EKind::DestinationGap && Query.bPartial && !QueryPoints.IsEmpty())
 	{
-		Add(EKind::Point, Query.Points.Last().Polygon, Query.Points.Num() - 1);
+		Add(EKind::Point, QueryPoints.Last().Polygon, QueryPoints.Num() - 1);
 		Add(EKind::RequestedEnd, 0);
 	}
-	else if (Target.Kind == EKind::Point && Query.Points.IsValidIndex(Target.Index))
+	else if (Target.Kind == EKind::Point && QueryPoints.IsValidIndex(Target.Index))
 	{
 		AddSegment(Target.Index - 1);
 		AddSegment(Target.Index);
-		const UE::Navigation::FPathfindingPoint& Point = Query.Points[Target.Index];
+		const UE::Navigation::FPathfindingPoint& Point = QueryPoints[Target.Index];
 		if (Point.Polygon)
 		{
 			Add(EKind::Polygon, Point.Polygon);
@@ -228,8 +243,8 @@ TArray<FNavigationConnection> FNavigationCursorMesh::GetConnections(
 	}
 	else if (Target.Kind == EKind::Segment && Segments.IsValidIndex(Target.Index))
 	{
-		Add(EKind::Point, Query.Points[Target.Index].Polygon, Target.Index);
-		Add(EKind::Point, Query.Points[Target.Index + 1].Polygon, Target.Index + 1);
+		Add(EKind::Point, QueryPoints[Target.Index].Polygon, Target.Index);
+		Add(EKind::Point, QueryPoints[Target.Index + 1].Polygon, Target.Index + 1);
 		AddSegment(Target.Index - 1);
 		AddSegment(Target.Index + 1);
 		const FNavigationPathfindingSegment& Segment = Segments[Target.Index];
@@ -249,10 +264,10 @@ TArray<FNavigationConnection> FNavigationCursorMesh::GetConnections(
 	{
 		const bool bStart = Target.Kind == EKind::RequestedStart || Target.Kind == EKind::ProjectedStart
 			|| Target.Kind == EKind::StartExtent;
-		if (!Query.Points.IsEmpty())
+		if (!QueryPoints.IsEmpty())
 		{
-			const int32 PointIndex = bStart ? 0 : Query.Points.Num() - 1;
-			Add(EKind::Point, Query.Points[PointIndex].Polygon, PointIndex);
+			const int32 PointIndex = bStart ? 0 : QueryPoints.Num() - 1;
+			Add(EKind::Point, QueryPoints[PointIndex].Polygon, PointIndex);
 			AddSegment(bStart ? 0 : Segments.Num() - 1);
 		}
 
@@ -305,14 +320,14 @@ TArray<FNavigationConnection> FNavigationCursorMesh::GetConnections(
 			}
 		}
 
-		for (int32 Index = 0; Index < Query.Points.Num(); ++Index)
+		for (int32 Index = 0; Index < QueryPoints.Num(); ++Index)
 		{
-			const UE::Navigation::FPathfindingPoint& Point = Query.Points[Index];
+			const UE::Navigation::FPathfindingPoint& Point = QueryPoints[Index];
 			if (Target.ItemId && (Target.Kind == EKind::Polygon ? Point.Polygon == Target.ItemId :
-				bCanUseRecordedTraversal && Query.Points.IsValidIndex(Index + 1) && Point.Link == Target.ItemId
+				bCanUseRecordedTraversal && QueryPoints.IsValidIndex(Index + 1) && Point.Link == Target.ItemId
 					&& (Target.TraversalPointIndex == INDEX_NONE || Target.TraversalPointIndex == Index)
 					&& (!SelectedLink || FNavigationPathfindingDrawData::IsLinkTraversal(*SelectedLink, Point.Link,
-						Point.Location, Query.Points[Index + 1].Location))))
+						Point.Location, QueryPoints[Index + 1].Location))))
 			{
 				Add(EKind::Point, Point.Polygon, Index);
 			}
@@ -328,7 +343,7 @@ TArray<FNavigationConnection> FNavigationCursorMesh::GetConnections(
 			(Target.Kind == EKind::Point && Target.Index == 0);
 		const bool bEnd = Target.Kind == EKind::Query || Target.Kind == EKind::RequestedEnd ||
 			Target.Kind == EKind::ProjectedEnd || Target.Kind == EKind::EndExtent ||
-			(Target.Kind == EKind::Point && Target.Index == Query.Points.Num() - 1);
+			(Target.Kind == EKind::Point && Target.Index == QueryPoints.Num() - 1);
 		if (bStart && Target.Kind != EKind::Query && Target.Kind != EKind::RequestedStart)
 		{
 			Add(EKind::RequestedStart, 0);
@@ -359,8 +374,8 @@ TArray<FNavigationConnection> FNavigationCursorMesh::GetConnections(
 			Add(EKind::ProjectedEnd, 0);
 		}
 
-		if (bEnd && Query.bPartial && !Query.Points.IsEmpty() &&
-			FVector::DistSquared(Query.Points.Last().Location, Query.End) > 1.)
+		if (bEnd && Query.bPartial && !QueryPoints.IsEmpty() &&
+			FVector::DistSquared(QueryPoints.Last().Location, Query.End) > 1.)
 		{
 			Add(EKind::DestinationGap, 0);
 		}
@@ -955,13 +970,50 @@ namespace UE::Navigation::Rewind
 
 	static const FName SlowBuildSetting("slow_tile_build_ms");
 
-	static TMap<FName, FString> ReadFields(const FString& Row)
+	static bool TryParseInt32View(FStringView Text, int32& OutValue)
 	{
-		TMap<FName, FString> Fields;
+		if (Text.IsEmpty())
+		{
+			return false;
+		}
+
+		TStringBuilder<32> Buffer;
+		Buffer.Append(Text);
+		return LexTryParseString(OutValue, Buffer.ToString());
+	}
+
+	static bool TryParseUint64View(FStringView Text, uint64& OutValue)
+	{
+		if (Text.IsEmpty())
+		{
+			return false;
+		}
+
+		TStringBuilder<32> Buffer;
+		Buffer.Append(Text);
+		return LexTryParseString(OutValue, Buffer.ToString());
+	}
+
+	static bool TryParseDoubleView(FStringView Text, double& OutValue)
+	{
+		if (Text.IsEmpty())
+		{
+			return false;
+		}
+
+		TStringBuilder<64> Buffer;
+		Buffer.Append(Text);
+		return LexTryParseString(OutValue, Buffer.ToString());
+	}
+
+	/** Scans key=value fields from a row into string views without per-token heap allocations. */
+	static bool ForEachRowField(const FString& Row,
+		TFunctionRef<void(FStringView /*Key*/, FStringView /*Value*/, bool /*bHasEscapes*/)> Visitor)
+	{
 		int32 Colon = INDEX_NONE;
 		if (!Row.FindChar(TEXT(':'), Colon))
 		{
-			return Fields;
+			return true;
 		}
 
 		const TCHAR* Cursor = *Row + Colon + 1;
@@ -986,29 +1038,35 @@ namespace UE::Navigation::Rewind
 			const int32 KeyLength = static_cast<int32>(Cursor - Start);
 			if (KeyLength >= NAME_SIZE)
 			{
-				return {};
+				return false;
 			}
 
-			const FName Key(FString::ConstructFromPtrSize(Start, KeyLength));
+			const FStringView Key(Start, KeyLength);
 			++Cursor;
-			FString Value;
 			if (*Cursor == TEXT('"'))
 			{
 				++Cursor;
+				const TCHAR* const ValueStart = Cursor;
+				bool bHasEscapes = false;
 				while (*Cursor && *Cursor != TEXT('"'))
 				{
 					if (*Cursor == TEXT('\\') && Cursor[1])
 					{
-						++Cursor;
+						bHasEscapes = true;
+						Cursor += 2;
+						continue;
 					}
 
-					Value.AppendChar(*Cursor++);
+					++Cursor;
 				}
 
+				const FStringView Value(ValueStart, static_cast<int32>(Cursor - ValueStart));
 				if (*Cursor)
 				{
 					++Cursor;
 				}
+
+				Visitor(Key, Value, bHasEscapes);
 			}
 			else
 			{
@@ -1018,10 +1076,46 @@ namespace UE::Navigation::Rewind
 					++Cursor;
 				}
 
-				Value = FString::ConstructFromPtrSize(ValueStart, static_cast<int32>(Cursor - ValueStart));
+				Visitor(Key, FStringView(ValueStart, static_cast<int32>(Cursor - ValueStart)), false);
+			}
+		}
+
+		return true;
+	}
+
+	static FString UnescapeFieldValue(FStringView Value, bool bHasEscapes)
+	{
+		if (!bHasEscapes)
+		{
+			return FString(Value);
+		}
+
+		FString Result;
+		Result.Reserve(Value.Len());
+		for (int32 Index = 0; Index < Value.Len(); ++Index)
+		{
+			if (Value[Index] == TEXT('\\') && Index + 1 < Value.Len())
+			{
+				++Index;
 			}
 
-			Fields.Add(Key, MoveTemp(Value));
+			Result.AppendChar(Value[Index]);
+		}
+
+		return Result;
+	}
+
+	static TMap<FName, FString> ReadFields(const FString& Row)
+	{
+		TMap<FName, FString> Fields;
+		const bool bValid = ForEachRowField(Row, [&Fields](FStringView Key, FStringView Value, bool bHasEscapes)
+		{
+			const FName KeyName(Key.Len(), Key.GetData());
+			Fields.Add(KeyName, UnescapeFieldValue(Value, bHasEscapes));
+		});
+		if (!bValid)
+		{
+			Fields.Reset();
 		}
 
 		return Fields;
@@ -1184,7 +1278,7 @@ namespace UE::Navigation::Rewind
 
 	/** Marks pending exact requests across builds; overlap-only requests apply after the last rebuild. */
 	static void MarkTileDirtyFromRequests(FNavigationCursorTile& Tile, const FNavigationTileKey& Key, const FBox& TileBounds,
-		const TArray<FNavigationDirtyRequest>& Requests, double Time)
+		const FNavigationCursorMesh& Mesh, double Time)
 	{
 		if (Tile.bDirty)
 		{
@@ -1192,18 +1286,20 @@ namespace UE::Navigation::Rewind
 		}
 
 		// A request made during a build can remain pending after that build completes.
-		double DirtySince = -DBL_MAX;
-		for (int32 Index = Requests.Num() - 1; Index >= 0; --Index)
+		// ActiveDirtyRequestIndices uses RemoveAtSwap on completion, so scan for the earliest matching request explicitly.
+		double DirtySince = DBL_MAX;
+		for (int32 ActiveIndex = Mesh.ActiveDirtyRequestIndices.Num() - 1; ActiveIndex >= 0; --ActiveIndex)
 		{
-			if ((Requests[Index].Time > Tile.LastRebuilt || Requests[Index].HasAllMarkedTiles())
-				&& Requests[Index].Time <= Time && (Requests[Index].CompletedTime < 0. || Requests[Index].CompletedTime > Time)
-				&& !Requests[Index].RebuiltTiles.Contains(FNavigationTileKey{Key.X, Key.Y, 0})
-				&& Requests[Index].MarksTile(Key, TileBounds))
+			const FNavigationDirtyRequest& Request = Mesh.DirtyRequests[Mesh.ActiveDirtyRequestIndices[ActiveIndex]];
+			if ((Request.Time > Tile.LastRebuilt || Request.HasAllMarkedTiles())
+				&& Request.Time <= Time && (Request.CompletedTime < 0. || Request.CompletedTime > Time)
+				&& !Request.RebuiltTiles.Contains(FNavigationTileKey{Key.X, Key.Y, 0})
+				&& Request.MarksTile(Key, TileBounds))
 			{
-				DirtySince = Requests[Index].Time;
+				DirtySince = FMath::Min(DirtySince, Request.Time);
 			}
 		}
-		if (DirtySince != -DBL_MAX)
+		if (DirtySince != DBL_MAX)
 		{
 			MarkTileDirty(Tile, DirtySince);
 		}
@@ -1517,10 +1613,10 @@ ENavigationRecordKind FNavigationStateModel::GetKind(const FString& Row)
 	int32 Colon = INDEX_NONE;
 	if (Row.FindChar(TEXT(':'), Colon))
 	{
-		const FName Kind(Row.Left(Colon));
+		const FStringView KindView(*Row, Colon);
 		for (int32 KindIndex = 0; KindIndex < UE_ARRAY_COUNT(UE::Navigation::Rewind::KindNames); ++KindIndex)
 		{
-			if (Kind == FName(UE::Navigation::Rewind::KindNames[KindIndex]))
+			if (KindView.Equals(UE::Navigation::Rewind::KindNames[KindIndex], ESearchCase::IgnoreCase))
 			{
 				return static_cast<ENavigationRecordKind>(KindIndex);
 			}
@@ -1578,9 +1674,111 @@ FString FNavigationStateModel::FormatTimeFromCursor(double CursorTime, double Ti
 	return Delta < 0. ? FString::Printf(TEXT("in %.1f s"), -Delta) : FString::Printf(TEXT("%.1f s ago"), Delta);
 }
 
-FString FNavigationStateModel::FormatFoldedHistory(double FoldedBefore)
+FString FNavigationStateEvent::FormatRowText() const
 {
-	return FString::Printf(TEXT("History before %.2f s was folded to save memory"), FoldedBefore);
+	if (!Message.IsEmpty())
+	{
+		return Message;
+	}
+	if (Kind == ENavigationRecordKind::Tiles)
+	{
+		static const TCHAR* const StateNames[] = {
+			TEXT("Dirty"), TEXT("Queued"), TEXT("Running"), TEXT("Rebuilt"), TEXT("Removed"), TEXT("Idle")
+		};
+		const int32 StateIndex = static_cast<int32>(TileState);
+		const TCHAR* const StateName = StateIndex < UE_ARRAY_COUNT(StateNames) ? StateNames[StateIndex] : TEXT("Unknown");
+		const FBox& EventBounds = GetBounds();
+		FString Text = FString::Printf(TEXT("Tiles: x=%d y=%d layer=%d state=%s baseline=%d z_known=%d"),
+			Tile.X, Tile.Y, Tile.Layer, StateName, bTileBaseline ? 1 : 0, EventBounds.IsValid ? 1 : 0);
+		if (EventBounds.IsValid)
+		{
+			Text += FString::Printf(TEXT(" min_x=%.3f min_y=%.3f min_z=%.3f max_x=%.3f max_y=%.3f max_z=%.3f"),
+				EventBounds.Min.X, EventBounds.Min.Y, EventBounds.Min.Z, EventBounds.Max.X, EventBounds.Max.Y, EventBounds.Max.Z);
+		}
+		if (bHasBuildMilliseconds || BuildMilliseconds != 0.)
+		{
+			Text += FString::Printf(TEXT(" build_ms=%.3f"), BuildMilliseconds);
+		}
+		if (bHasWaitMilliseconds)
+		{
+			Text += FString::Printf(TEXT(" wait_ms=%.3f"), WaitMilliseconds);
+		}
+		if (bHasQueuedByInvoker || bQueuedByInvoker)
+		{
+			Text += bQueuedByInvoker ? TEXT(" invoker=1") : TEXT(" invoker=0");
+		}
+		if (bHasRunningBuildCancelled || bRunningBuildCancelled)
+		{
+			Text += bRunningBuildCancelled ? TEXT(" cancelled=1") : TEXT(" cancelled=0");
+		}
+		if (Requeued.IsSet())
+		{
+			Text += FString::Printf(TEXT(" requeued=%d"), Requeued.GetValue() ? 1 : 0);
+		}
+		return Text;
+	}
+	if (Kind == ENavigationRecordKind::Dirty)
+	{
+		const FString& Source = GetSource();
+		const FString& SourcePath = GetSourcePath();
+		const TArray<FIntPoint>& MarkedTiles = GetMarkedTiles();
+		TStringBuilder<256> MarkedText;
+		for (const FIntPoint& Column : MarkedTiles)
+		{
+			MarkedText.Appendf(TEXT("%s%d:%d"), MarkedText.Len() > 0 ? TEXT(",") : TEXT(""), Column.X, Column.Y);
+		}
+		FString Text = FString::Printf(TEXT("Dirty: sequence=%llu source=%s source_path=%s flags=%d tile_marks=%d spawned=%d"),
+			GetDirtySequence(), *Source, *SourcePath, static_cast<int32>(GetDirtyFlags()), GetTileMarks(),
+			bSpawnedAtRuntime ? 1 : 0);
+		if (MarkedText.Len() > 0)
+		{
+			Text += FString::Printf(TEXT(" marked_tiles=%s"), MarkedText.ToString());
+		}
+		const FBox& EventBounds = GetBounds();
+		if (EventBounds.IsValid)
+		{
+			Text += FString::Printf(TEXT(" min_x=%.3f min_y=%.3f min_z=%.3f max_x=%.3f max_y=%.3f max_z=%.3f"),
+				EventBounds.Min.X, EventBounds.Min.Y, EventBounds.Min.Z, EventBounds.Max.X, EventBounds.Max.Y, EventBounds.Max.Z);
+		}
+		return Text;
+	}
+	return Message;
+}
+
+FNavigationStateEvent FNavigationStateModel::DecodeRecordedEvent(FNavigationStateEvent Event)
+{
+	if (Event.bRow || Event.Message.IsEmpty() || !Event.GetMetrics().IsEmpty() || Event.GetPathfindingPtr()
+		|| Event.GetPathInvalidationPtr() || Event.GetPathfindingAsyncPtr() || Event.GetPathTileDropPtr())
+	{
+		return Event;
+	}
+
+	// An event that already has a kind and row text is decoded; decoding the text again would drop typed fields such as MarkedTiles.
+	if (Event.Kind != ENavigationRecordKind::Unknown)
+	{
+		Event.bRow = true;
+		if (Event.Kind == ENavigationRecordKind::Tiles || Event.Kind == ENavigationRecordKind::Dirty)
+		{
+			Event.Message.Empty();
+		}
+		return Event;
+	}
+
+	FNavigationStateEvent Decoded;
+	if (!DecodeRow(Event.NavDataId, Event.Time, Event.Message, Decoded))
+	{
+		Event.Kind = ENavigationRecordKind::Unknown;
+		Event.bRow = true;
+		return Event;
+	}
+	// Tiles and Dirty rows format search and display text from typed fields; other kinds keep raw text.
+	if (Decoded.Kind != ENavigationRecordKind::Tiles && Decoded.Kind != ENavigationRecordKind::Dirty)
+	{
+		Decoded.Message = MoveTemp(Event.Message);
+	}
+	Decoded.ProviderEventIndex = Event.ProviderEventIndex;
+	Decoded.bRow = true;
+	return Decoded;
 }
 
 bool FNavigationStateModel::DecodeRow(uint64 NavDataId, double Time,
@@ -1595,33 +1793,541 @@ bool FNavigationStateModel::DecodeRow(uint64 NavDataId, double Time,
 		return false;
 	}
 
+	if (OutEvent.Kind == ENavigationRecordKind::Tiles)
+	{
+		using namespace UE::Navigation::Rewind;
+		FStringView SourceView;
+		bool bSourceEscaped = false;
+		FStringView SourcePathView;
+		bool bSourcePathEscaped = false;
+		FStringView ColorView;
+		int32 TileMarks = 0;
+		bool bHasX = false;
+		bool bHasY = false;
+		bool bHasLayer = false;
+		bool bHasState = false;
+		bool bZKnown = false;
+		bool bHasInvoker = false;
+		bool bInvoker = false;
+		bool bHasCancelled = false;
+		bool bCancelled = false;
+		bool bHasRequeued = false;
+		bool bRequeued = false;
+		double BoundValues[6] = {};
+		uint8 BoundMask = 0;
+
+		const bool bValidFields = ForEachRowField(Row, [&](FStringView Key, FStringView Value, bool bHasEscapes)
+		{
+			if (Key.Equals(TEXTVIEW("x"), ESearchCase::IgnoreCase))
+			{
+				bHasX = TryParseInt32View(Value, OutEvent.Tile.X);
+			}
+			else if (Key.Equals(TEXTVIEW("y"), ESearchCase::IgnoreCase))
+			{
+				bHasY = TryParseInt32View(Value, OutEvent.Tile.Y);
+			}
+			else if (Key.Equals(TEXTVIEW("layer"), ESearchCase::IgnoreCase))
+			{
+				bHasLayer = TryParseInt32View(Value, OutEvent.Tile.Layer);
+			}
+			else if (Key.Equals(TEXTVIEW("state"), ESearchCase::IgnoreCase))
+			{
+				static const FStringView StateViews[] = {
+					TEXTVIEW("Dirty"), TEXTVIEW("Queued"), TEXTVIEW("Running"),
+					TEXTVIEW("Rebuilt"), TEXTVIEW("Removed"), TEXTVIEW("Idle")
+				};
+				bHasState = false;
+				for (int32 StateIndex = 0; StateIndex < UE_ARRAY_COUNT(StateViews); ++StateIndex)
+				{
+					if (Value.Equals(StateViews[StateIndex], ESearchCase::IgnoreCase))
+					{
+						OutEvent.TileState = static_cast<ENavigationTileState>(StateIndex);
+						bHasState = true;
+						break;
+					}
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("z_known"), ESearchCase::IgnoreCase))
+			{
+				bZKnown = Value.Equals(TEXTVIEW("1"));
+			}
+			else if (Key.Equals(TEXTVIEW("baseline"), ESearchCase::IgnoreCase))
+			{
+				OutEvent.bTileBaseline = Value.Equals(TEXTVIEW("1"));
+			}
+			else if (Key.Equals(TEXTVIEW("min_x"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[0]) && FMath::IsFinite(BoundValues[0]))
+				{
+					BoundMask |= 1 << 0;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 0);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("min_y"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[1]) && FMath::IsFinite(BoundValues[1]))
+				{
+					BoundMask |= 1 << 1;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 1);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("min_z"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[2]) && FMath::IsFinite(BoundValues[2]))
+				{
+					BoundMask |= 1 << 2;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 2);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("max_x"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[3]) && FMath::IsFinite(BoundValues[3]))
+				{
+					BoundMask |= 1 << 3;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 3);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("max_y"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[4]) && FMath::IsFinite(BoundValues[4]))
+				{
+					BoundMask |= 1 << 4;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 4);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("max_z"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[5]) && FMath::IsFinite(BoundValues[5]))
+				{
+					BoundMask |= 1 << 5;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 5);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("build_ms"), ESearchCase::IgnoreCase))
+			{
+				double BuildMs = 0.;
+				if (TryParseDoubleView(Value, BuildMs))
+				{
+					OutEvent.BuildMilliseconds = static_cast<float>(BuildMs);
+					OutEvent.bHasBuildMilliseconds = true;
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("wait_ms"), ESearchCase::IgnoreCase))
+			{
+				double WaitMs = -1.;
+				if (TryParseDoubleView(Value, WaitMs))
+				{
+					OutEvent.WaitMilliseconds = static_cast<float>(WaitMs);
+					OutEvent.bHasWaitMilliseconds = true;
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("invoker"), ESearchCase::IgnoreCase))
+			{
+				bHasInvoker = true;
+				bInvoker = Value.Equals(TEXTVIEW("1"));
+			}
+			else if (Key.Equals(TEXTVIEW("cancelled"), ESearchCase::IgnoreCase))
+			{
+				bHasCancelled = true;
+				bCancelled = Value.Equals(TEXTVIEW("1"));
+			}
+			else if (Key.Equals(TEXTVIEW("requeued"), ESearchCase::IgnoreCase))
+			{
+				bHasRequeued = true;
+				bRequeued = Value.Equals(TEXTVIEW("1"));
+			}
+			else if (Key.Equals(TEXTVIEW("spawned"), ESearchCase::IgnoreCase))
+			{
+				OutEvent.bSpawnedAtRuntime = Value.Equals(TEXTVIEW("1"));
+			}
+			else if (Key.Equals(TEXTVIEW("source"), ESearchCase::IgnoreCase))
+			{
+				SourceView = Value;
+				bSourceEscaped = bHasEscapes;
+			}
+			else if (Key.Equals(TEXTVIEW("source_path"), ESearchCase::IgnoreCase))
+			{
+				SourcePathView = Value;
+				bSourcePathEscaped = bHasEscapes;
+			}
+			else if (Key.Equals(TEXTVIEW("tile_marks"), ESearchCase::IgnoreCase))
+			{
+				TileMarks = 0;
+				TryParseInt32View(Value, TileMarks);
+			}
+			else if (Key.Equals(TEXTVIEW("color"), ESearchCase::IgnoreCase))
+			{
+				ColorView = Value;
+			}
+		});
+
+		if (!bValidFields || !bHasX || !bHasY || !bHasLayer || !bHasState)
+		{
+			return false;
+		}
+
+		OutEvent.bClearBounds = !bZKnown;
+		if (bZKnown && BoundMask == 0x3F
+			&& BoundValues[0] <= BoundValues[3] && BoundValues[1] <= BoundValues[4] && BoundValues[2] <= BoundValues[5])
+		{
+			OutEvent.SetBounds(FBox(
+				FVector(BoundValues[0], BoundValues[1], BoundValues[2]),
+				FVector(BoundValues[3], BoundValues[4], BoundValues[5])));
+		}
+
+		if (bHasInvoker)
+		{
+			OutEvent.bHasQueuedByInvoker = true;
+			OutEvent.bQueuedByInvoker = OutEvent.TileState == ENavigationTileState::Queued && bInvoker;
+		}
+
+		if (bHasCancelled)
+		{
+			OutEvent.bHasRunningBuildCancelled = true;
+			OutEvent.bRunningBuildCancelled = OutEvent.TileState == ENavigationTileState::Queued && bCancelled;
+		}
+
+		if (bHasRequeued && OutEvent.TileState == ENavigationTileState::Rebuilt)
+		{
+			OutEvent.Requeued = bRequeued;
+		}
+
+		if (!SourceView.IsEmpty() || !SourcePathView.IsEmpty() || TileMarks != 0)
+		{
+			FNavigationStateEventDirtyPayload& DirtyPayload = OutEvent.GetOrAddDirtyPayload();
+			if (!SourceView.IsEmpty())
+			{
+				DirtyPayload.InternedSource = bSourceEscaped
+					? InternString(UnescapeFieldValue(SourceView, true))
+					: InternString(SourceView);
+			}
+
+			if (!SourcePathView.IsEmpty())
+			{
+				DirtyPayload.InternedSourcePath = bSourcePathEscaped
+					? InternString(UnescapeFieldValue(SourcePathView, true))
+					: InternString(SourcePathView);
+			}
+
+			DirtyPayload.TileMarks = TileMarks;
+		}
+
+		if (!ColorView.IsEmpty())
+		{
+			const FString ColorText(ColorView);
+			TArray<double> ColorValues;
+			if (ReadNumbers(&ColorText, 4, ColorValues))
+			{
+				FNavigationStateEventRarePayload& Rare = OutEvent.GetOrAddRarePayload();
+				Rare.Color = FColor(
+					static_cast<uint8>(FMath::Clamp(ColorValues[0], 0., 255.)),
+					static_cast<uint8>(FMath::Clamp(ColorValues[1], 0., 255.)),
+					static_cast<uint8>(FMath::Clamp(ColorValues[2], 0., 255.)),
+					static_cast<uint8>(FMath::Clamp(ColorValues[3], 0., 255.)));
+				Rare.bHasColor = true;
+			}
+		}
+
+		return true;
+	}
+
+	if (OutEvent.Kind == ENavigationRecordKind::Dirty || OutEvent.Kind == ENavigationRecordKind::DirtyMarks)
+	{
+		using namespace UE::Navigation::Rewind;
+		FStringView SourceView;
+		bool bSourceEscaped = false;
+		FStringView SourcePathView;
+		bool bSourcePathEscaped = false;
+		FStringView MarkedTilesView;
+		FStringView ColorView;
+		uint64 DirtySequence = 0;
+		int32 TileMarks = 0;
+		int32 Flags = 0;
+		double BoundValues[6] = {};
+		uint8 BoundMask = 0;
+
+		const bool bValidFields = ForEachRowField(Row, [&](FStringView Key, FStringView Value, bool bHasEscapes)
+		{
+			if (Key.Equals(TEXTVIEW("sequence"), ESearchCase::IgnoreCase))
+			{
+				DirtySequence = 0;
+				TryParseUint64View(Value, DirtySequence);
+			}
+			else if (Key.Equals(TEXTVIEW("source"), ESearchCase::IgnoreCase))
+			{
+				SourceView = Value;
+				bSourceEscaped = bHasEscapes;
+			}
+			else if (Key.Equals(TEXTVIEW("source_path"), ESearchCase::IgnoreCase))
+			{
+				SourcePathView = Value;
+				bSourcePathEscaped = bHasEscapes;
+			}
+			else if (Key.Equals(TEXTVIEW("flags"), ESearchCase::IgnoreCase))
+			{
+				Flags = 0;
+				TryParseInt32View(Value, Flags);
+			}
+			else if (Key.Equals(TEXTVIEW("tile_marks"), ESearchCase::IgnoreCase))
+			{
+				TileMarks = 0;
+				TryParseInt32View(Value, TileMarks);
+			}
+			else if (Key.Equals(TEXTVIEW("spawned"), ESearchCase::IgnoreCase))
+			{
+				OutEvent.bSpawnedAtRuntime = Value.Equals(TEXTVIEW("1"));
+			}
+			else if (Key.Equals(TEXTVIEW("marked_tiles"), ESearchCase::IgnoreCase))
+			{
+				MarkedTilesView = Value;
+			}
+			else if (Key.Equals(TEXTVIEW("min_x"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[0]) && FMath::IsFinite(BoundValues[0]))
+				{
+					BoundMask |= 1 << 0;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 0);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("min_y"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[1]) && FMath::IsFinite(BoundValues[1]))
+				{
+					BoundMask |= 1 << 1;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 1);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("min_z"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[2]) && FMath::IsFinite(BoundValues[2]))
+				{
+					BoundMask |= 1 << 2;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 2);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("max_x"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[3]) && FMath::IsFinite(BoundValues[3]))
+				{
+					BoundMask |= 1 << 3;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 3);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("max_y"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[4]) && FMath::IsFinite(BoundValues[4]))
+				{
+					BoundMask |= 1 << 4;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 4);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("max_z"), ESearchCase::IgnoreCase))
+			{
+				if (TryParseDoubleView(Value, BoundValues[5]) && FMath::IsFinite(BoundValues[5]))
+				{
+					BoundMask |= 1 << 5;
+				}
+				else
+				{
+					BoundMask &= ~(1 << 5);
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("build_ms"), ESearchCase::IgnoreCase))
+			{
+				double BuildMs = 0.;
+				if (TryParseDoubleView(Value, BuildMs))
+				{
+					OutEvent.BuildMilliseconds = static_cast<float>(BuildMs);
+					OutEvent.bHasBuildMilliseconds = true;
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("wait_ms"), ESearchCase::IgnoreCase))
+			{
+				double WaitMs = -1.;
+				if (TryParseDoubleView(Value, WaitMs))
+				{
+					OutEvent.WaitMilliseconds = static_cast<float>(WaitMs);
+					OutEvent.bHasWaitMilliseconds = true;
+				}
+			}
+			else if (Key.Equals(TEXTVIEW("color"), ESearchCase::IgnoreCase))
+			{
+				ColorView = Value;
+			}
+		});
+
+		if (!bValidFields)
+		{
+			OutEvent = FNavigationStateEvent();
+			OutEvent.NavDataId = NavDataId;
+			OutEvent.Time = Time;
+			OutEvent.Kind = GetKind(Row);
+			OutEvent.GetOrAddDirtyPayload();
+			return true;
+		}
+
+		if (BoundMask == 0x3F
+			&& BoundValues[0] <= BoundValues[3] && BoundValues[1] <= BoundValues[4] && BoundValues[2] <= BoundValues[5])
+		{
+			OutEvent.SetBounds(FBox(
+				FVector(BoundValues[0], BoundValues[1], BoundValues[2]),
+				FVector(BoundValues[3], BoundValues[4], BoundValues[5])));
+		}
+
+		FNavigationStateEventDirtyPayload& DirtyPayload = OutEvent.GetOrAddDirtyPayload();
+		if (!SourceView.IsEmpty())
+		{
+			DirtyPayload.InternedSource = bSourceEscaped
+				? InternString(UnescapeFieldValue(SourceView, true))
+				: InternString(SourceView);
+		}
+
+		if (!SourcePathView.IsEmpty())
+		{
+			DirtyPayload.InternedSourcePath = bSourcePathEscaped
+				? InternString(UnescapeFieldValue(SourcePathView, true))
+				: InternString(SourcePathView);
+		}
+
+		DirtyPayload.DirtySequence = DirtySequence;
+		DirtyPayload.TileMarks = TileMarks;
+		DirtyPayload.DirtyFlags = static_cast<ENavigationDirtyFlag>(static_cast<uint8>(Flags));
+
+		if (!MarkedTilesView.IsEmpty())
+		{
+			int32 ItemStart = 0;
+			while (ItemStart < MarkedTilesView.Len())
+			{
+				int32 CommaOffset = INDEX_NONE;
+				FStringView Item = MarkedTilesView.RightChop(ItemStart);
+				if (Item.FindChar(TEXT(','), CommaOffset))
+				{
+					Item = Item.Left(CommaOffset);
+					ItemStart += CommaOffset + 1;
+				}
+				else
+				{
+					ItemStart = MarkedTilesView.Len();
+				}
+
+				int32 ColonOffset = INDEX_NONE;
+				if (Item.FindChar(TEXT(':'), ColonOffset))
+				{
+					int32 TileX = 0;
+					int32 TileY = 0;
+					if (TryParseInt32View(Item.Left(ColonOffset), TileX)
+						&& TryParseInt32View(Item.RightChop(ColonOffset + 1), TileY))
+					{
+						DirtyPayload.MarkedTiles.AddUnique(FIntPoint(TileX, TileY));
+					}
+				}
+			}
+		}
+
+		if (!ColorView.IsEmpty())
+		{
+			const FString ColorText(ColorView);
+			TArray<double> ColorValues;
+			if (ReadNumbers(&ColorText, 4, ColorValues))
+			{
+				FNavigationStateEventRarePayload& Rare = OutEvent.GetOrAddRarePayload();
+				Rare.Color = FColor(
+					static_cast<uint8>(FMath::Clamp(ColorValues[0], 0., 255.)),
+					static_cast<uint8>(FMath::Clamp(ColorValues[1], 0., 255.)),
+					static_cast<uint8>(FMath::Clamp(ColorValues[2], 0., 255.)),
+					static_cast<uint8>(FMath::Clamp(ColorValues[3], 0., 255.)));
+				Rare.bHasColor = true;
+			}
+		}
+
+		return true;
+	}
+
 	const TMap<FName, FString> Fields = UE::Navigation::Rewind::ReadFields(Row);
-	OutEvent.Source = Fields.FindRef("source");
-	OutEvent.SourcePath = Fields.FindRef("source_path");
+	const FString Source = Fields.FindRef("source");
+	const FString SourcePath = Fields.FindRef("source_path");
 	OutEvent.bSpawnedAtRuntime = Fields.FindRef("spawned") == TEXT("1");
-	LexTryParseString(OutEvent.TileMarks, *Fields.FindRef("tile_marks"));
-	LexTryParseString(OutEvent.BuildMilliseconds, *Fields.FindRef("build_ms"));
-	LexTryParseString(OutEvent.PendingCount, *Fields.FindRef("pending"));
-	LexTryParseString(OutEvent.RunningCount, *Fields.FindRef("running"));
+	int32 TileMarks = 0;
+	LexTryParseString(TileMarks, *Fields.FindRef("tile_marks"));
+	if (!Source.IsEmpty() || !SourcePath.IsEmpty() || TileMarks != 0)
+	{
+		FNavigationStateEventDirtyPayload& DirtyPayload = OutEvent.GetOrAddDirtyPayload();
+		if (!Source.IsEmpty())
+		{
+			DirtyPayload.InternedSource = InternString(Source);
+		}
+		if (!SourcePath.IsEmpty())
+		{
+			DirtyPayload.InternedSourcePath = InternString(SourcePath);
+		}
+		DirtyPayload.TileMarks = TileMarks;
+	}
+	double BuildMs = 0.;
+	if (const FString* const BuildMsField = Fields.Find("build_ms"); BuildMsField && LexTryParseString(BuildMs, **BuildMsField))
+	{
+		OutEvent.BuildMilliseconds = static_cast<float>(BuildMs);
+		OutEvent.bHasBuildMilliseconds = true;
+	}
+	double WaitMs = -1.;
+	if (const FString* const WaitMsField = Fields.Find("wait_ms"); WaitMsField && LexTryParseString(WaitMs, **WaitMsField))
+	{
+		OutEvent.WaitMilliseconds = static_cast<float>(WaitMs);
+		OutEvent.bHasWaitMilliseconds = true;
+	}
 	if (OutEvent.Kind != ENavigationRecordKind::Tiles || Fields.FindRef("z_known") == TEXT("1"))
 	{
-		OutEvent.Bounds = UE::Navigation::Rewind::ReadBounds(Fields);
+		OutEvent.SetBounds(UE::Navigation::Rewind::ReadBounds(Fields));
 	}
 
 	TArray<double> Values;
 	if (UE::Navigation::Rewind::ReadNumbers(Fields.Find("color"), 4, Values))
 	{
-		OutEvent.Color = FColor(
+		FNavigationStateEventRarePayload& Rare = OutEvent.GetOrAddRarePayload();
+		Rare.Color = FColor(
 			static_cast<uint8>(FMath::Clamp(Values[0], 0., 255.)),
 			static_cast<uint8>(FMath::Clamp(Values[1], 0., 255.)),
 			static_cast<uint8>(FMath::Clamp(Values[2], 0., 255.)),
 			static_cast<uint8>(FMath::Clamp(Values[3], 0., 255.)));
-		OutEvent.bHasColor = true;
+		Rare.bHasColor = true;
 	}
 
 	if (OutEvent.Kind == ENavigationRecordKind::Tiles)
 	{
 		OutEvent.bClearBounds = Fields.FindRef("z_known") != TEXT("1");
+		OutEvent.bTileBaseline = Fields.FindRef("baseline") == TEXT("1");
 		const FString* const X = Fields.Find("x");
 		const FString* const Y = Fields.Find("y");
 		const FString* const Layer = Fields.Find("layer");
@@ -1650,23 +2356,35 @@ bool FNavigationStateModel::DecodeRow(uint64 NavDataId, double Time,
 			return false;
 		}
 
-		OutEvent.bQueuedByInvoker = OutEvent.TileState == ENavigationTileState::Queued && Fields.FindRef("invoker") == TEXT("1");
-		OutEvent.bRunningBuildCancelled = OutEvent.TileState == ENavigationTileState::Queued
-			&& Fields.FindRef("cancelled") == TEXT("1");
+		if (const FString* const Invoker = Fields.Find("invoker"))
+		{
+			OutEvent.bHasQueuedByInvoker = true;
+			OutEvent.bQueuedByInvoker = OutEvent.TileState == ENavigationTileState::Queued && *Invoker == TEXT("1");
+		}
+		if (const FString* const Cancelled = Fields.Find("cancelled"))
+		{
+			OutEvent.bHasRunningBuildCancelled = true;
+			OutEvent.bRunningBuildCancelled = OutEvent.TileState == ENavigationTileState::Queued && *Cancelled == TEXT("1");
+		}
+		if (const FString* const Requeued = OutEvent.TileState == ENavigationTileState::Rebuilt ? Fields.Find("requeued") : nullptr)
+		{
+			OutEvent.Requeued = *Requeued == TEXT("1");
+		}
 	}
 	else if (OutEvent.Kind == ENavigationRecordKind::Dirty || OutEvent.Kind == ENavigationRecordKind::DirtyMarks)
 	{
-		LexTryParseString(OutEvent.DirtySequence, *Fields.FindRef("sequence"));
+		FNavigationStateEventDirtyPayload& DirtyPayload = OutEvent.GetOrAddDirtyPayload();
+		LexTryParseString(DirtyPayload.DirtySequence, *Fields.FindRef("sequence"));
 		int32 Flags = 0;
 		LexTryParseString(Flags, *Fields.FindRef("flags"));
-		OutEvent.DirtyFlags = static_cast<ENavigationDirtyFlag>(static_cast<uint8>(Flags));
+		DirtyPayload.DirtyFlags = static_cast<ENavigationDirtyFlag>(static_cast<uint8>(Flags));
 		OutEvent.bSpawnedAtRuntime = Fields.FindRef("spawned") == TEXT("1");
-		UE::Navigation::Rewind::ReadIndexedList(Fields.FindRef("marked_tiles"), [&OutEvent](int32 X, FString&& YText)
+		UE::Navigation::Rewind::ReadIndexedList(Fields.FindRef("marked_tiles"), [&DirtyPayload](int32 X, FString&& YText)
 		{
 			int32 Y = 0;
 			if (LexTryParseString(Y, *YText))
 			{
-				OutEvent.MarkedTiles.AddUnique(FIntPoint(X, Y));
+				DirtyPayload.MarkedTiles.AddUnique(FIntPoint(X, Y));
 			}
 		});
 	}
@@ -1678,24 +2396,30 @@ bool FNavigationStateModel::DecodeRow(uint64 NavDataId, double Time,
 	else if (OutEvent.Kind == ENavigationRecordKind::Baseline)
 	{
 		OutEvent.bReset = FName(*Fields.FindRef("state")) == FName("Begin");
-		LexTryParseString(OutEvent.SnapshotOmitted, *Fields.FindRef("omitted"));
+		int32 Omitted = 0;
+		if (LexTryParseString(Omitted, *Fields.FindRef("omitted")) && Omitted != 0)
+		{
+			OutEvent.GetOrAddRarePayload().SnapshotOmitted = Omitted;
+		}
 	}
 	else if (OutEvent.Kind == ENavigationRecordKind::Issue)
 	{
-		OutEvent.IssueKey = Fields.FindRef("id");
-		OutEvent.Detail = Fields.FindRef("message");
-		OutEvent.Rule = Fields.FindRef("rule");
-		OutEvent.Fix = Fields.FindRef("fix");
-		OutEvent.bIssueRaised = Fields.FindRef("active") == TEXT("1");
+		FNavigationStateEventRarePayload& Rare = OutEvent.GetOrAddRarePayload();
+		Rare.IssueKey = Fields.FindRef("id");
+		Rare.Detail = Fields.FindRef("message");
+		Rare.Rule = Fields.FindRef("rule");
+		Rare.Fix = Fields.FindRef("fix");
+		Rare.bIssueRaised = Fields.FindRef("active") == TEXT("1");
 		FIntPoint IssueTile;
 		if (Fields.Contains("tile_x") && Fields.Contains("tile_y") && LexTryParseString(IssueTile.X, *Fields.FindRef("tile_x"))
 			&& LexTryParseString(IssueTile.Y, *Fields.FindRef("tile_y")))
 		{
-			OutEvent.IssueTile = IssueTile;
+			Rare.IssueTile = IssueTile;
 		}
 	}
 	else if (OutEvent.Kind == ENavigationRecordKind::Info)
 	{
+		FNavigationStateEventRarePayload& Rare = OutEvent.GetOrAddRarePayload();
 		const FName GridKeys[] = {"recast_origin_x", "recast_origin_y", "recast_origin_z", "tile_size"};
 		Values.Reset();
 		for (FName Key : GridKeys)
@@ -1712,19 +2436,19 @@ bool FNavigationStateModel::DecodeRow(uint64 NavDataId, double Time,
 
 		if (Values.Num() == UE_ARRAY_COUNT(GridKeys) && Values[3] > 0.)
 		{
-			OutEvent.TileGrid = FNavigationRecordedTileGrid{
+			Rare.TileGrid = FNavigationRecordedTileGrid{
 				FVector(Values[0], Values[1], Values[2]), Values[3]};
 		}
 
-		OutEvent.AgentName = Fields.FindRef("agent");
-		LexTryParseString(OutEvent.AgentRadius, *Fields.FindRef("agent_radius"));
-		LexTryParseString(OutEvent.AgentHeight, *Fields.FindRef("agent_height"));
-		LexTryParseString(OutEvent.AgentStepHeight, *Fields.FindRef("step"));
-		OutEvent.NavDataClass = Fields.FindRef("class");
-		LexTryParseString(OutEvent.CellSize, *Fields.FindRef("cell_size"));
-		LexTryParseString(OutEvent.CellHeight, *Fields.FindRef("cell_height"));
-		LexTryParseString(OutEvent.ActiveTiles, *Fields.FindRef("active_tiles"));
-		UE::Navigation::Rewind::ReadIndexedList(Fields.FindRef("areas"), [&OutEvent](int32 Id, FString&& Text)
+		Rare.AgentName = Fields.FindRef("agent");
+		LexTryParseString(Rare.AgentRadius, *Fields.FindRef("agent_radius"));
+		LexTryParseString(Rare.AgentHeight, *Fields.FindRef("agent_height"));
+		LexTryParseString(Rare.AgentStepHeight, *Fields.FindRef("step"));
+		Rare.NavDataClass = Fields.FindRef("class");
+		LexTryParseString(Rare.CellSize, *Fields.FindRef("cell_size"));
+		LexTryParseString(Rare.CellHeight, *Fields.FindRef("cell_height"));
+		LexTryParseString(Rare.ActiveTiles, *Fields.FindRef("active_tiles"));
+		UE::Navigation::Rewind::ReadIndexedList(Fields.FindRef("areas"), [&Rare](int32 Id, FString&& Text)
 		{
 			if (Id < 0 || Id > MAX_uint8)
 			{
@@ -1738,27 +2462,27 @@ bool FNavigationStateModel::DecodeRow(uint64 NavDataId, double Time,
 			if (Text.Split(TEXT(":"), &ClassPath, &BitsText, ESearchCase::CaseSensitive, ESearchDir::FromEnd)
 				&& LexTryParseString(AgentBits, *BitsText))
 			{
-				OutEvent.AreaSupportedAgents.Add(static_cast<uint8>(Id), AgentBits & FNavAgentSelector::AllAgentsMask);
+				Rare.AreaSupportedAgents.Add(static_cast<uint8>(Id), AgentBits & FNavAgentSelector::AllAgentsMask);
 				Text = MoveTemp(ClassPath);
 			}
 
-			OutEvent.AreaClasses.Add(static_cast<uint8>(Id), MoveTemp(Text));
+			Rare.AreaClasses.Add(static_cast<uint8>(Id), MoveTemp(Text));
 		});
-		UE::Navigation::Rewind::ReadIndexedList(Fields.FindRef("agents"), [&OutEvent](int32 Index, FString&& Name)
+		UE::Navigation::Rewind::ReadIndexedList(Fields.FindRef("agents"), [&Rare](int32 Index, FString&& Name)
 		{
 			if (Index >= 0 && Index < FNavAgentSelector::AgentsMaxCount)
 			{
-				if (Index >= OutEvent.AgentNames.Num())
+				if (Index >= Rare.AgentNames.Num())
 				{
-					OutEvent.AgentNames.SetNum(Index + 1);
+					Rare.AgentNames.SetNum(Index + 1);
 				}
 
-				OutEvent.AgentNames[Index] = MoveTemp(Name);
+				Rare.AgentNames[Index] = MoveTemp(Name);
 			}
 		});
-		if (!Fields.Contains("agent_index") || !LexTryParseString(OutEvent.AgentIndex, *Fields.FindRef("agent_index")))
+		if (!Fields.Contains("agent_index") || !LexTryParseString(Rare.AgentIndex, *Fields.FindRef("agent_index")))
 		{
-			OutEvent.AgentIndex = INDEX_NONE;
+			Rare.AgentIndex = INDEX_NONE;
 		}
 		for (const TPair<FName, FString>& Field : Fields)
 		{
@@ -1767,9 +2491,12 @@ bool FNavigationStateModel::DecodeRow(uint64 NavDataId, double Time,
 			if ((Name.Contains(TEXT(".")) || Field.Key == UE::Navigation::Rewind::SlowBuildSetting)
 				&& LexTryParseString(Value, *Field.Value) && FMath::IsFinite(Value))
 			{
-				OutEvent.Settings.Add(Field.Key, Value);
+				Rare.Settings.Add(Field.Key, Value);
 			}
 		}
+		Rare.AreaClasses.Shrink();
+		Rare.AreaSupportedAgents.Shrink();
+		Rare.Settings.Shrink();
 	}
 
 	return true;
@@ -1796,28 +2523,106 @@ static int32 GetStateEventTieOrder(const FNavigationStateEvent& Event)
 		return 2;
 	}
 
-	return Event.Polygons ? 4 : 3;
+	return Event.GetPolygonsPtr() ? 4 : 3;
+}
+
+TSharedPtr<const FString, ESPMode::ThreadSafe> FNavigationStateModel::InternString(FStringView Value)
+{
+	if (Value.IsEmpty())
+	{
+		return nullptr;
+	}
+	static FCriticalSection PoolMutex;
+	struct FCaseSensitivePoolKeyFuncs : BaseKeyFuncs<TPair<FString, TWeakPtr<const FString, ESPMode::ThreadSafe>>, FStringView, false>
+	{
+		static FStringView GetSetKey(const TPair<FString, TWeakPtr<const FString, ESPMode::ThreadSafe>>& Element)
+		{
+			return FStringView(Element.Key);
+		}
+		static bool Matches(FStringView A, FStringView B)
+		{
+			return A.Equals(B, ESearchCase::CaseSensitive);
+		}
+		static uint32 GetKeyHash(FStringView Key)
+		{
+			return FCrc::MemCrc32(Key.GetData(), Key.Len() * sizeof(TCHAR));
+		}
+	};
+	static TMap<FString, TWeakPtr<const FString, ESPMode::ThreadSafe>, FDefaultSetAllocator, FCaseSensitivePoolKeyFuncs> Pool;
+	static int32 NextPruneThreshold = 4096;
+	FScopeLock Lock(&PoolMutex);
+	const uint32 KeyHash = FCaseSensitivePoolKeyFuncs::GetKeyHash(Value);
+	if (const TWeakPtr<const FString, ESPMode::ThreadSafe>* const Existing = Pool.FindByHash(KeyHash, Value))
+	{
+		if (TSharedPtr<const FString, ESPMode::ThreadSafe> Pinned = Existing->Pin())
+		{
+			return Pinned;
+		}
+	}
+	// Periodically prune expired entries with a growing threshold so active sessions do not scan every insert.
+	if (Pool.Num() > NextPruneThreshold)
+	{
+		for (auto It = Pool.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		NextPruneThreshold = FMath::Max(4096, Pool.Num() * 2);
+	}
+	LLM_SCOPE_BYNAME(TEXT("Insights/FNavigationTilesAnalyzer"));
+	FString Materialized(Value);
+	TSharedRef<const FString, ESPMode::ThreadSafe> Shared = MakeShared<const FString, ESPMode::ThreadSafe>(Materialized);
+	Pool.AddByHash(KeyHash, MoveTemp(Materialized), Shared);
+	return Shared;
 }
 
 void FNavigationStateModel::Append(FNavigationStateEvent Event)
 {
-	const double* const MeshCut = TrimmedByNavData.Find(Event.NavDataId);
-	if (!FMath::IsFinite(Event.Time) || Event.Time < FMath::Max(TrimmedBefore, MeshCut ? *MeshCut : -DBL_MAX))
+	LLM_SCOPE_BYNAME(TEXT("Insights/FNavigationTilesAnalyzer"));
+	Append(FNavigationStateEventRef(MakeShared<FNavigationStateEvent, ESPMode::ThreadSafe>(MoveTemp(Event))));
+}
+
+void FNavigationStateModel::Append(FNavigationStateEventRef Event)
+{
+	LLM_SCOPE_BYNAME(TEXT("Insights/FNavigationTilesAnalyzer"));
+	if (!FMath::IsFinite(Event->Time))
 	{
 		return;
 	}
 
 	// Delayed trace chunks can insert a delta before any cached state.
-	Keyframes.RemoveAll([Time = Event.Time](const FKeyframe& Keyframe)
+	bool bRemovedKeyframe = false;
+	for (int32 Index = Keyframes.Num() - 1; Index >= 0; --Index)
 	{
-		return Keyframe.State.Time >= Time;
-	});
-	TrimmedByNavData.FindOrAdd(Event.NavDataId, -DBL_MAX);
+		if (Keyframes[Index].Time >= Event->Time)
+		{
+			Keyframes.RemoveAt(Index);
+			bRemovedKeyframe = true;
+		}
+	}
+	if (bRemovedKeyframe)
+	{
+		CachedKeyframeBytes = RecalculateCachedKeyframeBytes();
+	}
 	// A live recording appends in time order, which keeps the array sorted without another sort.
-	const bool bOrderedAppend = Events.IsEmpty() || Events.Last().Time < Event.Time
-		|| (Events.Last().Time == Event.Time && GetStateEventTieOrder(Events.Last()) <= GetStateEventTieOrder(Event));
+	const FNavigationStateEvent* const Last = Events.IsEmpty() ? nullptr : &Events.Last().Get();
+	const bool bOrderedAppend = !Last || Last->Time < Event->Time
+		|| (Last->Time == Event->Time && GetStateEventTieOrder(*Last) <= GetStateEventTieOrder(*Event));
+	const bool bHasPolygons = Event->Kind == ENavigationRecordKind::Tiles && Event->GetPolygonsPtr() != nullptr;
+	const bool bAffectsSnapshotSpans = Event->bReset
+		|| (Event->Kind == ENavigationRecordKind::Tiles
+			&& (bHasPolygons
+				|| Event->TileState == ENavigationTileState::Rebuilt
+				|| Event->TileState == ENavigationTileState::Removed));
 	Events.Add(MoveTemp(Event));
 	bNeedsSort |= !bOrderedAppend;
+	bSnapshotSpansDirty |= bAffectsSnapshotSpans;
+	if (bHasPolygons)
+	{
+		++SnapshotRevision;
+	}
 	if (!bOrderedAppend)
 	{
 		++ReplayCounters.OutOfOrderAppends;
@@ -1831,25 +2636,28 @@ void FNavigationStateModel::Reset()
 {
 	Events.Reset();
 	Keyframes.Reset();
+	TileSnapshotSpans.Reset();
+	bSnapshotSpansDirty = false;
+	CachedKeyframeBytes = 0;
+	KeyframeAccessCounter = 0;
 	DirtyRequestReplays.Reset();
-	BaseState = FNavigationCursorState();
-	FoldedPolygonSnapshots.Reset();
-	TrimmedBefore = -DBL_MAX;
-	TrimmedByNavData.Reset();
 	KeyframeSpacing = 0.;
 	CachedInterval = 0.;
 	bNeedsSort = false;
 	LastReplayCount = 0;
 	++StructureRevision;
+	++SnapshotRevision;
 	++Revision;
 }
 
 int64 FNavigationStateMemoryStats::GetPathfindingRecordBytes(const UE::Navigation::FPathfindingRecord& Record)
 {
 	return sizeof(UE::Navigation::FPathfindingRecord) + Record.Points.GetAllocatedSize()
+		+ Record.PackedPoints.GetAllocatedSize()
 		+ Record.CallerResultLabel.GetAllocatedSize() + Record.Diagnostics.Corridor.GetAllocatedSize()
 		+ Record.Diagnostics.CorridorAreas.GetAllocatedSize() + Record.Diagnostics.CorridorFlags.GetAllocatedSize()
-		+ Record.Diagnostics.CorridorCosts.GetAllocatedSize();
+		+ Record.Diagnostics.CorridorCosts.GetAllocatedSize()
+		+ Record.Diagnostics.PackedCorridor.GetAllocatedSize();
 }
 
 int64 FNavigationStateMemoryStats::GetPolygonPayloadBytes(const FNavigationTilePolygons& Payload)
@@ -1861,13 +2669,13 @@ int64 FNavigationStateMemoryStats::GetPolygonPayloadBytes(const FNavigationTileP
 		+ Payload.Centers.GetAllocatedSize() + Payload.Flags.GetAllocatedSize() + Payload.Links.GetAllocatedSize();
 }
 
-int64 FNavigationStateEvent::GetAllocatedSize() const
+int64 FNavigationStateEventRarePayload::GetAllocatedSize() const
 {
-	int64 Bytes = IssueKey.GetAllocatedSize() + Detail.GetAllocatedSize() + Source.GetAllocatedSize()
-		+ SourcePath.GetAllocatedSize() + Rule.GetAllocatedSize() + Fix.GetAllocatedSize() + AgentName.GetAllocatedSize()
-		+ NavDataClass.GetAllocatedSize() + AreaClasses.GetAllocatedSize() + AgentNames.GetAllocatedSize()
-		+ AreaSupportedAgents.GetAllocatedSize() + MarkedTiles.GetAllocatedSize() + ViewerSource.DisplayName.GetAllocatedSize()
-		+ Settings.GetAllocatedSize() + Message.GetAllocatedSize() + Metrics.GetAllocatedSize();
+	int64 Bytes = IssueKey.GetAllocatedSize() + Detail.GetAllocatedSize() + Rule.GetAllocatedSize()
+		+ Fix.GetAllocatedSize() + AgentName.GetAllocatedSize() + NavDataClass.GetAllocatedSize()
+		+ AreaClasses.GetAllocatedSize() + AgentNames.GetAllocatedSize()
+		+ AreaSupportedAgents.GetAllocatedSize() + ViewerSource.DisplayName.GetAllocatedSize()
+		+ Settings.GetAllocatedSize();
 	for (const TPair<uint8, FString>& Area : AreaClasses)
 	{
 		Bytes += Area.Value.GetAllocatedSize();
@@ -1875,6 +2683,35 @@ int64 FNavigationStateEvent::GetAllocatedSize() const
 	for (const FString& Name : AgentNames)
 	{
 		Bytes += Name.GetAllocatedSize();
+	}
+	return Bytes;
+}
+
+int64 FNavigationStateEventDirtyPayload::GetAllocatedSize() const
+{
+	return Source.GetAllocatedSize() + SourcePath.GetAllocatedSize() + MarkedTiles.GetAllocatedSize();
+}
+
+int64 FNavigationStateEvent::GetAllocatedSize() const
+{
+	int64 Bytes = Message.GetAllocatedSize();
+	if (const auto* const MetricsPtr = Payload.TryGet<TSharedPtr<const TArray<double>, ESPMode::ThreadSafe>>();
+		MetricsPtr && *MetricsPtr)
+	{
+		Bytes += sizeof(TArray<double>) + (*MetricsPtr)->GetAllocatedSize();
+	}
+	if (const auto* const BoundsPtr = Payload.TryGet<TSharedPtr<const FBox, ESPMode::ThreadSafe>>();
+		BoundsPtr && *BoundsPtr)
+	{
+		Bytes += sizeof(FBox);
+	}
+	if (DirtyPayload)
+	{
+		Bytes += sizeof(FNavigationStateEventDirtyPayload) + DirtyPayload->GetAllocatedSize();
+	}
+	if (RarePayload)
+	{
+		Bytes += sizeof(FNavigationStateEventRarePayload) + RarePayload->GetAllocatedSize();
 	}
 	return Bytes;
 }
@@ -1897,39 +2734,67 @@ FNavigationStateMemoryStats FNavigationStateModel::GetMemoryStats(FNavigationSta
 
 	Stats.EventCount = Events.Num();
 	Stats.EventStructBytes = Events.GetAllocatedSize();
-	for (const FNavigationStateEvent& Event : Events)
+	for (const FNavigationStateEventRef& EventRef : Events)
 	{
-		const int64 MessageBytes = Event.Message.GetAllocatedSize();
-		Stats.EventHeapBytes += Event.GetAllocatedSize() - MessageBytes;
-		Stats.MessageBytes += MessageBytes;
-		CountPolygons(Event.Polygons);
-		if (SharedPayloads == FNavigationStateMemoryStats::ESharedPayloads::Include && Event.Pathfinding)
+		const FNavigationStateEvent& Event = *EventRef;
+		if (SharedPayloads == FNavigationStateMemoryStats::ESharedPayloads::Include)
 		{
-			++Stats.PathfindingRecordCount;
-			Stats.PathfindingRecordBytes += FNavigationStateMemoryStats::GetPathfindingRecordBytes(*Event.Pathfinding);
+			// The events themselves are shared with the provider, so the read model excludes them like other payloads.
+			const int64 MessageBytes = Event.Message.GetAllocatedSize();
+			Stats.EventStructBytes += sizeof(FNavigationStateEvent);
+			Stats.EventHeapBytes += Event.GetAllocatedSize() - MessageBytes;
+			Stats.MessageBytes += MessageBytes;
+		}
+		CountPolygons(Event.GetPolygons());
+		if (SharedPayloads == FNavigationStateMemoryStats::ESharedPayloads::Include)
+		{
+			if (const UE::Navigation::FPathfindingRecord* const Query = Event.GetPathfindingPtr())
+			{
+				++Stats.PathfindingRecordCount;
+				Stats.PathfindingRecordBytes += FNavigationStateMemoryStats::GetPathfindingRecordBytes(*Query);
+			}
 		}
 	}
 
 	Stats.KeyframeCount = Keyframes.Num();
 	Stats.KeyframeBytes = Keyframes.GetAllocatedSize();
+	TSet<const FKeyframeTileChunk*> CountedChunks;
 	for (const FKeyframe& Keyframe : Keyframes)
 	{
-		Stats.KeyframeBytes += Keyframe.State.Meshes.GetAllocatedSize();
-		for (const TPair<uint64, FNavigationCursorMesh>& Mesh : Keyframe.State.Meshes)
+		Stats.KeyframeBytes += Keyframe.Meshes.GetAllocatedSize();
+		for (const TPair<uint64, FKeyframeMesh>& MeshPair : Keyframe.Meshes)
 		{
-			Stats.KeyframeTileCount += Mesh.Value.Tiles.Num();
-			Stats.KeyframeBytes += Mesh.Value.Tiles.GetAllocatedSize() + Mesh.Value.DirtyRequests.GetAllocatedSize()
-				+ Mesh.Value.Issues.GetAllocatedSize() + Mesh.Value.IssueDetails.GetAllocatedSize()
-				+ Mesh.Value.FoldedDirtySources.GetAllocatedSize();
-			for (const FNavigationDirtyRequest& Request : Mesh.Value.DirtyRequests)
+			const FKeyframeMesh& Mesh = MeshPair.Value;
+			Stats.KeyframeBytes += EstimateMeshBytes(Mesh.Metadata, false) + Mesh.TileChunks.GetAllocatedSize();
+			for (const TPair<FIntPoint, TSharedPtr<const FKeyframeTileChunk>>& ChunkPair : Mesh.TileChunks)
 			{
-				Stats.KeyframeBytes += Request.GetMarkedColumnLookupAllocatedSize();
+				if (!ChunkPair.Value)
+				{
+					continue;
+				}
+				const FKeyframeTileChunk& Chunk = *ChunkPair.Value;
+				Stats.KeyframeTileCount += Chunk.Tiles.Num();
+				bool bAlreadyCounted = false;
+				CountedChunks.Add(&Chunk, &bAlreadyCounted);
+				if (!bAlreadyCounted)
+				{
+					Stats.KeyframeBytes += Chunk.AllocatedBytes;
+				}
+				for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Chunk.Tiles)
+				{
+					CountPolygons(Tile.Value.Polygons);
+				}
 			}
-			for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Mesh.Value.Tiles)
-			{
-				Stats.KeyframeBytes += Tile.Value.RecentBuildMilliseconds.GetAllocatedSize();
-				CountPolygons(Tile.Value.Polygons);
-			}
+		}
+	}
+
+	Stats.KeyframeBytes += TileSnapshotSpans.GetAllocatedSize();
+	for (const TPair<uint64, TMap<FNavigationTileKey, TArray<FTileSnapshotSpan>>>& MeshPair : TileSnapshotSpans)
+	{
+		Stats.KeyframeBytes += MeshPair.Value.GetAllocatedSize();
+		for (const TPair<FNavigationTileKey, TArray<FTileSnapshotSpan>>& TilePair : MeshPair.Value)
+		{
+			Stats.KeyframeBytes += TilePair.Value.GetAllocatedSize();
 		}
 	}
 
@@ -1939,20 +2804,22 @@ FNavigationStateMemoryStats FNavigationStateModel::GetMemoryStats(FNavigationSta
 bool FNavigationStateModel::AdvanceState(FNavigationCursorState& InOutState,
 	FNavigationStateReplayPosition& InOutPosition, double Time)
 {
+	LLM_SCOPE_BYNAME(TEXT("Insights/FNavigationTilesAnalyzer"));
 	if (InOutPosition.StructureRevision != StructureRevision || Time < InOutPosition.Time || bNeedsSort)
 	{
 		return false;
 	}
 
 	LastReplayCount = 0;
-	while (Events.IsValidIndex(InOutPosition.NextEvent) && Events[InOutPosition.NextEvent].Time <= Time)
+	while (Events.IsValidIndex(InOutPosition.NextEvent) && Events[InOutPosition.NextEvent]->Time <= Time)
 	{
-		const FNavigationStateEvent& Event = Events[InOutPosition.NextEvent++];
+		const FNavigationStateEvent& Event = *Events[InOutPosition.NextEvent++];
 		Apply(Event, InOutState);
 		InOutState.Time = Event.Time;
 		++LastReplayCount;
 	}
 
+	ApplyValidSnapshotsAt(Time, InOutState);
 	InOutState.Time = Time;
 	InOutPosition.Time = Time;
 	return true;
@@ -1993,190 +2860,194 @@ void FNavigationStateModel::SortEvents()
 		return;
 	}
 
-	Algo::StableSort(Events, [](const FNavigationStateEvent& Left, const FNavigationStateEvent& Right)
+	Algo::StableSort(Events, [](const FNavigationStateEventRef& Left, const FNavigationStateEventRef& Right)
 	{
-		if (Left.Time != Right.Time)
+		if (Left->Time != Right->Time)
 		{
-			return Left.Time < Right.Time;
+			return Left->Time < Right->Time;
 		}
 
-		return GetStateEventTieOrder(Left) < GetStateEventTieOrder(Right);
+		return GetStateEventTieOrder(*Left) < GetStateEventTieOrder(*Right);
 	});
 	bNeedsSort = false;
+	bSnapshotSpansDirty = true;
 	++ReplayCounters.Sorts;
 	++StructureRevision;
+}
+
+void FNavigationStateModel::RebuildTileSnapshotSpans()
+{
+	if (!bSnapshotSpansDirty)
+	{
+		return;
+	}
+
+	TileSnapshotSpans.Reset();
+	TMap<uint64, double> MeshResetTime;
+	TMap<uint64, TMap<FNavigationTileKey, double>> LastRebuildByTile;
+	TMap<uint64, TMap<FNavigationTileKey, int32>> ActiveSpanIndexByTile;
+
+	const auto CloseTileSpans = [&ActiveSpanIndexByTile, this](uint64 NavDataId, const FNavigationTileKey& TileKey, double EndTime)
+	{
+		TMap<FNavigationTileKey, int32>* const MeshActive = ActiveSpanIndexByTile.Find(NavDataId);
+		const int32* const ActiveIndex = MeshActive ? MeshActive->Find(TileKey) : nullptr;
+		if (!ActiveIndex)
+		{
+			return;
+		}
+
+		TMap<FNavigationTileKey, TArray<FTileSnapshotSpan>>* const MeshSpans = TileSnapshotSpans.Find(NavDataId);
+		TArray<FTileSnapshotSpan>* const Spans = MeshSpans ? MeshSpans->Find(TileKey) : nullptr;
+		if (Spans && Spans->IsValidIndex(*ActiveIndex))
+		{
+			FTileSnapshotSpan& Span = (*Spans)[*ActiveIndex];
+			if (Span.CaptureTime < EndTime)
+			{
+				Span.ValidUntil = FMath::Min(Span.ValidUntil, EndTime);
+			}
+		}
+
+		MeshActive->Remove(TileKey);
+	};
+
+	for (const FNavigationStateEventRef& EventRef : Events)
+	{
+		const FNavigationStateEvent& Event = *EventRef;
+		if (Event.bReset)
+		{
+			if (TMap<FNavigationTileKey, int32>* const MeshActive = ActiveSpanIndexByTile.Find(Event.NavDataId))
+			{
+				if (TMap<FNavigationTileKey, TArray<FTileSnapshotSpan>>* const MeshSpans = TileSnapshotSpans.Find(Event.NavDataId))
+				{
+					for (const TPair<FNavigationTileKey, int32>& ActivePair : *MeshActive)
+					{
+						TArray<FTileSnapshotSpan>* const Spans = MeshSpans->Find(ActivePair.Key);
+						if (Spans && Spans->IsValidIndex(ActivePair.Value) && (*Spans)[ActivePair.Value].CaptureTime < Event.Time)
+						{
+							(*Spans)[ActivePair.Value].ValidUntil = FMath::Min((*Spans)[ActivePair.Value].ValidUntil, Event.Time);
+						}
+					}
+				}
+
+				MeshActive->Reset();
+			}
+
+			LastRebuildByTile.Remove(Event.NavDataId);
+			MeshResetTime.Add(Event.NavDataId, Event.Time);
+		}
+
+		if (Event.Kind != ENavigationRecordKind::Tiles)
+		{
+			continue;
+		}
+
+		if (const TSharedPtr<const FNavigationTilePolygons> EventPolygons = Event.GetPolygons();
+			EventPolygons && Event.TileState != ENavigationTileState::Removed)
+		{
+			// A snapshot that carries its own rebuild row is not valid before that rebuild.
+			if (Event.TileState == ENavigationTileState::Rebuilt && !Event.bPolygonChannel)
+			{
+				CloseTileSpans(Event.NavDataId, Event.Tile, Event.Time);
+				LastRebuildByTile.FindOrAdd(Event.NavDataId).Add(Event.Tile, Event.Time);
+			}
+
+			double ValidFrom = -DBL_MAX;
+			if (const double* const ResetTime = MeshResetTime.Find(Event.NavDataId))
+			{
+				ValidFrom = FMath::Max(ValidFrom, *ResetTime);
+			}
+
+			if (const TMap<FNavigationTileKey, double>* const MeshRebuilds = LastRebuildByTile.Find(Event.NavDataId))
+			{
+				if (const double* const RebuildTime = MeshRebuilds->Find(Event.Tile))
+				{
+					ValidFrom = FMath::Max(ValidFrom, *RebuildTime);
+				}
+			}
+
+			TArray<FTileSnapshotSpan>& Spans = TileSnapshotSpans.FindOrAdd(Event.NavDataId).FindOrAdd(Event.Tile);
+			FTileSnapshotSpan Span;
+			Span.ValidFrom = ValidFrom;
+			Span.CaptureTime = Event.Time;
+			Span.ValidUntil = DBL_MAX;
+			Span.bPathPinned = Event.bPathPinned;
+			Span.Polygons = EventPolygons;
+			const int32 SpanIndex = Spans.Add(MoveTemp(Span));
+			ActiveSpanIndexByTile.FindOrAdd(Event.NavDataId).Add(Event.Tile, SpanIndex);
+		}
+		else if (Event.TileState == ENavigationTileState::Rebuilt && !Event.bPolygonChannel)
+		{
+			CloseTileSpans(Event.NavDataId, Event.Tile, Event.Time);
+			LastRebuildByTile.FindOrAdd(Event.NavDataId).Add(Event.Tile, Event.Time);
+		}
+		else if (Event.TileState == ENavigationTileState::Removed)
+		{
+			CloseTileSpans(Event.NavDataId, Event.Tile, Event.Time);
+			if (!Event.bPolygonChannel)
+			{
+				LastRebuildByTile.FindOrAdd(Event.NavDataId).Add(Event.Tile, Event.Time);
+			}
+		}
+	}
+
+	bSnapshotSpansDirty = false;
+}
+
+void FNavigationStateModel::ApplyValidSnapshotsAt(double Time, FNavigationCursorState& OutState)
+{
+	RebuildTileSnapshotSpans();
+	if (TileSnapshotSpans.IsEmpty())
+	{
+		return;
+	}
+
+	for (const TPair<uint64, TMap<FNavigationTileKey, TArray<FTileSnapshotSpan>>>& MeshPair : TileSnapshotSpans)
+	{
+		FNavigationCursorMesh* const Mesh = OutState.Meshes.Find(MeshPair.Key);
+		if (!Mesh || Mesh->bRemoved)
+		{
+			continue;
+		}
+
+		for (const TPair<FNavigationTileKey, TArray<FTileSnapshotSpan>>& TilePair : MeshPair.Value)
+		{
+			const FNavigationCursorTile* const Existing = Mesh->Tiles.Find(TilePair.Key);
+			if (Existing && Existing->HasCurrentPolygons())
+			{
+				continue;
+			}
+
+			// Find the earliest snapshot captured after Time whose validity range covers Time.
+			for (const FTileSnapshotSpan& Span : TilePair.Value)
+			{
+				if (Span.CaptureTime <= Time)
+				{
+					continue;
+				}
+
+				if (Time >= Span.ValidFrom && Time < Span.ValidUntil)
+				{
+					FNavigationCursorTile& Tile = Mesh->Tiles.FindOrAdd(TilePair.Key);
+					Mesh->MinTileLayer = FMath::Min(Mesh->MinTileLayer, TilePair.Key.Layer);
+					Mesh->MaxTileLayer = FMath::Max(Mesh->MaxTileLayer, TilePair.Key.Layer);
+					Tile.Polygons = Span.Polygons;
+					Tile.PolygonTime = Span.CaptureTime;
+					Tile.bPathPinned = Span.bPathPinned || !Mesh->IsTileInViewerWindow(TilePair.Key);
+					if (!Tile.Bounds.IsValid && Span.Polygons->Bounds.IsValid)
+					{
+						Tile.Bounds = Span.Polygons->Bounds;
+					}
+					break;
+				}
+			}
+		}
+	}
 }
 
 FNavigationStateWorkCounters& FNavigationStateModel::GetWorkCounters()
 {
 	static FNavigationStateWorkCounters Counters;
 	return Counters;
-}
-
-void FNavigationStateModel::ShrinkEventsAfterFold()
-{
-	// A fold removes a large batch, and an event is hundreds of bytes, so the freed capacity would otherwise stay held.
-	if (Events.GetSlack() > Events.Num())
-	{
-		Events.Shrink();
-	}
-}
-
-void FNavigationStateModel::FoldBefore(double Time)
-{
-	if (Time <= TrimmedBefore)
-	{
-		return;
-	}
-	SortEvents();
-	int32 Folded = 0;
-	while (Events.IsValidIndex(Folded) && Events[Folded].Time < Time)
-	{
-		const FNavigationStateEvent& Event = Events[Folded++];
-		if (Event.Polygons)
-		{
-			++FoldedPolygonSnapshots.FindOrAdd(Event.NavDataId);
-		}
-
-		++GetWorkCounters().FoldedEvents;
-		Apply(Event, BaseState);
-		BaseState.Time = Event.Time;
-	}
-
-	FFoldRemap Remap;
-	Remap.OldToNew.SetNumUninitialized(Events.Num() + 1);
-	for (int32 Index = 0; Index < Remap.OldToNew.Num(); ++Index)
-	{
-		Remap.OldToNew[Index] = FMath::Max(0, Index - Folded);
-	}
-	Remap.LastRemovedAny = Folded - 1;
-	Remap.bPrefix = true;
-	TrimmedBefore = Time;
-	Events.RemoveAt(0, Folded);
-	ShrinkEventsAfterFold();
-	const auto FoldState = [Time](FNavigationCursorState& State)
-	{
-		++GetWorkCounters().FoldedStates;
-		for (TPair<uint64, FNavigationCursorMesh>& Entry : State.Meshes)
-		{
-			Entry.Value.FoldDirtyRequestsBefore(Time);
-		}
-	};
-	FoldState(BaseState);
-	const uint64 PreviousStructureRevision = StructureRevision++;
-	// Every mesh lost the same prefix, so a cache that had read past it stays valid.
-	RemapCachesAfterFold(Remap, FoldState, [Time](uint64) { return Time; }, PreviousStructureRevision);
-	++Revision;
-}
-
-void FNavigationStateModel::FoldBefore(const TMap<uint64, double>& Cuts)
-{
-	bool bChanged = false;
-	for (const TPair<uint64, double>& Cut : Cuts)
-	{
-		double& Previous = TrimmedByNavData.FindOrAdd(Cut.Key, -DBL_MAX);
-		bChanged |= Cut.Value > Previous;
-		Previous = FMath::Max(Previous, Cut.Value);
-	}
-	if (!bChanged)
-	{
-		return;
-	}
-	SortEvents();
-	// Compacts the events in place and records where each one went, so cached positions can follow.
-	FFoldRemap Remap;
-	const int32 OldCount = Events.Num();
-	Remap.OldToNew.SetNumUninitialized(OldCount + 1);
-	int32 Kept = 0;
-	for (int32 Index = 0; Index < OldCount; ++Index)
-	{
-		Remap.OldToNew[Index] = Kept;
-		FNavigationStateEvent& Event = Events[Index];
-		const double* const Cut = TrimmedByNavData.Find(Event.NavDataId);
-		if (Cut && Event.Time < FMath::Max(TrimmedBefore, *Cut))
-		{
-			if (Event.Polygons)
-			{
-				++FoldedPolygonSnapshots.FindOrAdd(Event.NavDataId);
-			}
-			++GetWorkCounters().FoldedEvents;
-			Apply(Event, BaseState);
-			Remap.LastRemovedByMesh.FindOrAdd(Event.NavDataId) = Index;
-			Remap.LastRemovedAny = Index;
-			continue;
-		}
-		if (Kept != Index)
-		{
-			Events[Kept] = MoveTemp(Event);
-		}
-		++Kept;
-	}
-	Remap.OldToNew[OldCount] = Kept;
-	Events.RemoveAt(Kept, OldCount - Kept);
-	ShrinkEventsAfterFold();
-	const auto GetMeshCut = [this](uint64 NavDataId)
-	{
-		const double* const Cut = TrimmedByNavData.Find(NavDataId);
-		return Cut ? FMath::Max(TrimmedBefore, *Cut) : -DBL_MAX;
-	};
-	const auto FoldState = [&GetMeshCut](FNavigationCursorState& State)
-	{
-		++GetWorkCounters().FoldedStates;
-		for (TPair<uint64, FNavigationCursorMesh>& Mesh : State.Meshes)
-		{
-			const double Cut = GetMeshCut(Mesh.Key);
-			if (Cut > -DBL_MAX)
-			{
-				Mesh.Value.FoldDirtyRequestsBefore(Cut);
-			}
-		}
-	};
-	FoldState(BaseState);
-	const uint64 PreviousStructureRevision = StructureRevision++;
-	RemapCachesAfterFold(Remap, FoldState, GetMeshCut, PreviousStructureRevision);
-	++Revision;
-}
-
-void FNavigationStateModel::RemapCachesAfterFold(const FFoldRemap& Remap,
-	TFunctionRef<void(FNavigationCursorState&)> FoldState, TFunctionRef<double(uint64)> GetMeshCut,
-	uint64 PreviousStructureRevision)
-{
-	// A keyframe is exact for the deltas before its offset, so it survives when it had applied every removed event.
-	Keyframes.RemoveAll([&Remap](const FKeyframe& Keyframe)
-	{
-		return Keyframe.NextEvent <= Remap.LastRemovedAny || Remap.OldToNew[Keyframe.NextEvent] == 0;
-	});
-	for (FKeyframe& Keyframe : Keyframes)
-	{
-		Keyframe.NextEvent = Remap.OldToNew[Keyframe.NextEvent];
-		FoldState(Keyframe.State);
-	}
-
-	for (auto Replay = DirtyRequestReplays.CreateIterator(); Replay; ++Replay)
-	{
-		FDirtyRequestReplay& Cached = Replay.Value();
-		int32 LastRemoved = Remap.bPrefix ? Remap.LastRemovedAny : INDEX_NONE;
-		if (const int32* const Removed = Remap.LastRemovedByMesh.Find(Replay.Key()))
-		{
-			LastRemoved = *Removed;
-		}
-		if (Cached.StructureRevision != PreviousStructureRevision || Cached.NextEvent <= LastRemoved
-			|| !Remap.OldToNew.IsValidIndex(Cached.NextEvent))
-		{
-			Replay.RemoveCurrent();
-			continue;
-		}
-
-		Cached.NextEvent = Remap.OldToNew[Cached.NextEvent];
-		Cached.StructureRevision = StructureRevision;
-		FoldState(Cached.State);
-		// A fresh replay folds these requests out of the base state, so it never closes them again.
-		const double Cut = GetMeshCut(Replay.Key());
-		Cached.Closed.RemoveAll([Cut](const FNavigationDirtyRequest& Request)
-		{
-			return Request.CompletedTime >= 0. && Request.CompletedTime < Cut;
-		});
-	}
 }
 
 void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigationCursorState& State) const
@@ -2188,6 +3059,7 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 		Mesh.Issues.Reset();
 		Mesh.IssueDetails.Reset();
 		Mesh.DirtyRequests.Reset();
+		Mesh.ActiveDirtyRequestIndices.Reset();
 		Mesh.FoldedDirtySources.Reset();
 		Mesh.ViewerWindows.Reset();
 		Mesh.ViewerSources.Reset();
@@ -2199,24 +3071,25 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 		Mesh.bRemoved = Event.bRemoved;
 		Mesh.RemovedTime = Event.bRemoved ? Event.Time : -1.;
 	}
-	if (Event.Kind == ENavigationRecordKind::Info && !Event.AgentName.IsEmpty())
+	const FNavigationStateEventRarePayload* const Rare = Event.RarePayload.Get();
+	if (Event.Kind == ENavigationRecordKind::Info && Rare && !Rare->AgentName.IsEmpty())
 	{
-		Mesh.AgentName = Event.AgentName;
-		Mesh.AgentRadius = Event.AgentRadius;
-		Mesh.AgentHeight = Event.AgentHeight;
-		Mesh.AgentStepHeight = Event.AgentStepHeight;
-		Mesh.NavDataClass = Event.NavDataClass;
-		Mesh.CellSize = Event.CellSize;
-		Mesh.CellHeight = Event.CellHeight;
-		Mesh.AreaClasses = Event.AreaClasses;
-		Mesh.AgentNames = Event.AgentNames;
-		Mesh.AgentIndex = Event.AgentIndex;
-		Mesh.AreaSupportedAgents = Event.AreaSupportedAgents;
+		Mesh.AgentName = Rare->AgentName;
+		Mesh.AgentRadius = Rare->AgentRadius;
+		Mesh.AgentHeight = Rare->AgentHeight;
+		Mesh.AgentStepHeight = Rare->AgentStepHeight;
+		Mesh.NavDataClass = Rare->NavDataClass;
+		Mesh.CellSize = Rare->CellSize;
+		Mesh.CellHeight = Rare->CellHeight;
+		Mesh.AreaClasses = Rare->AreaClasses;
+		Mesh.AgentNames = Rare->AgentNames;
+		Mesh.AgentIndex = Rare->AgentIndex;
+		Mesh.AreaSupportedAgents = Rare->AreaSupportedAgents;
 	}
 	if (Event.Kind == ENavigationRecordKind::Info)
 	{
 		// ChannelSettings uses NavDataId 0; every mesh-scoped Info row replaces the complete recorded grid.
-		Mesh.TileGrid = Event.TileGrid;
+		Mesh.TileGrid = Rare ? Rare->TileGrid : TOptional<FNavigationRecordedTileGrid>();
 	}
 
 	if (Event.Kind == ENavigationRecordKind::ViewerWindow)
@@ -2291,14 +3164,15 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 		{
 			Tile.bWasInViewerWindow = true;
 		});
+		const uint64 ViewerId = Rare ? Rare->ViewerId : 0;
 		if (Event.bRemoved)
 		{
-			Mesh.ViewerWindows.Remove(Event.ViewerId);
-			Mesh.ViewerSources.Remove(Event.ViewerId);
+			Mesh.ViewerWindows.Remove(ViewerId);
+			Mesh.ViewerSources.Remove(ViewerId);
 		}
 		else
 		{
-			Mesh.ViewerWindows.Add(Event.ViewerId, {Event.Tile, Event.WindowMax});
+			Mesh.ViewerWindows.Add(ViewerId, {Event.Tile, Rare ? Rare->WindowMax : FNavigationTileKey()});
 		}
 		// Re-entering a window requires a new capture; a tile might have disappeared while nobody observed it.
 		TArray<FNavigationTileKey> PreviouslyHidden;
@@ -2319,43 +3193,51 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 			Tile.bWasInViewerWindow = true;
 		});
 	}
-	if (Event.Kind == ENavigationRecordKind::ViewerMetadata)
+	if (Event.Kind == ENavigationRecordKind::ViewerMetadata && Rare)
 	{
-		Mesh.ViewerSources.Add(Event.ViewerId, Event.ViewerSource);
+		Mesh.ViewerSources.Add(Rare->ViewerId, Rare->ViewerSource);
 	}
 
-	if (Event.bHasColor)
+	if (Rare && Rare->bHasColor)
 	{
-		Mesh.Color = Event.Color;
+		Mesh.Color = Rare->Color;
 	}
 
-	if (!Event.Setting.IsNone())
+	if (Rare && !Rare->Setting.IsNone())
 	{
-		Mesh.Settings.Add(Event.Setting, Event.SettingValue);
-		Mesh.SettingTimes.Add(Event.Setting, Event.Time);
-		Mesh.SettingDefaults.FindOrAdd(Event.Setting, Event.SettingValue);
+		Mesh.Settings.Add(Rare->Setting, Rare->SettingValue);
+		Mesh.SettingTimes.Add(Rare->Setting, Event.Time);
+		Mesh.SettingDefaults.FindOrAdd(Rare->Setting, Rare->SettingValue);
 	}
 
-	for (const TPair<FName, double>& Setting : Event.Settings)
+	if (Rare)
 	{
-		Mesh.Settings.Add(Setting.Key, Setting.Value);
-		Mesh.SettingTimes.Add(Setting.Key, Event.Time);
-		Mesh.SettingDefaults.FindOrAdd(Setting.Key, Setting.Value);
+		for (const TPair<FName, double>& Setting : Rare->Settings)
+		{
+			Mesh.Settings.Add(Setting.Key, Setting.Value);
+			Mesh.SettingTimes.Add(Setting.Key, Event.Time);
+			Mesh.SettingDefaults.FindOrAdd(Setting.Key, Setting.Value);
+		}
 	}
 
-	if (Event.Kind == ENavigationRecordKind::Dirty && Event.Bounds.IsValid)
+	if (Event.Kind == ENavigationRecordKind::Dirty && Event.HasValidBounds())
 	{
+		const int32 RequestIndex = Mesh.DirtyRequests.Num();
 		FNavigationDirtyRequest& Request = Mesh.DirtyRequests.AddDefaulted_GetRef();
 		Request.Time = Event.Time;
-		Request.Sequence = Event.DirtySequence;
-		Request.Source = Event.Source;
-		Request.SourcePath = Event.SourcePath;
-		Request.Bounds = Event.Bounds;
-		Request.Flags = Event.DirtyFlags;
+		Request.Sequence = Event.GetDirtySequence();
+		Request.Source = Event.GetSource();
+		Request.SourcePath = Event.GetSourcePath();
+		Request.Bounds = Event.GetBounds();
+		Request.Flags = Event.GetDirtyFlags();
 		Request.bSpawnedAtRuntime = Event.bSpawnedAtRuntime;
-		Request.TileMarks = Event.TileMarks;
-		Request.SetMarkedTiles(Event.MarkedTiles);
-		Request.CompletedTime = Event.TileMarks == 0 ? Event.Time : -1.;
+		Request.TileMarks = Event.GetTileMarks();
+		Request.SetMarkedTiles(Event.GetMarkedTiles());
+		Request.CompletedTime = Request.TileMarks == 0 ? Event.Time : -1.;
+		if (Request.CompletedTime < 0.)
+		{
+			Mesh.ActiveDirtyRequestIndices.Add(RequestIndex);
+		}
 		// Without the full tile list, XY overlap also hits tiles the engine skipped (inactive, outside the navigation
 		// bounds or the tile limit) and will never rebuild; those tiles become dirty only once they are queued.
 		if (Request.HasAllMarkedTiles())
@@ -2374,17 +3256,19 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 
 	}
 
-	if (Event.Kind == ENavigationRecordKind::DirtyMarks && Event.DirtySequence != 0)
+	if (Event.Kind == ENavigationRecordKind::DirtyMarks && Event.GetDirtySequence() != 0)
 	{
+		const uint64 DirtySequence = Event.GetDirtySequence();
+		const int32 TileMarks = Event.GetTileMarks();
 		FNavigationDirtyRequest* const Request = Mesh.DirtyRequests.FindByPredicate(
-			[&Event](const FNavigationDirtyRequest& Candidate)
+			[&Event, DirtySequence, TileMarks](const FNavigationDirtyRequest& Candidate)
 			{
-				return Candidate.Sequence == Event.DirtySequence && Candidate.Time == Event.Time
-					&& Candidate.TileMarks == Event.TileMarks;
+				return Candidate.Sequence == DirtySequence && Candidate.Time == Event.Time //-V1013
+					&& Candidate.TileMarks == TileMarks;
 			});
 		if (Request)
 		{
-			Request->AppendMarkedTiles(Event.MarkedTiles);
+			Request->AppendMarkedTiles(Event.GetMarkedTiles());
 
 			if (Request->HasAllMarkedTiles())
 			{
@@ -2408,18 +3292,18 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 		}
 	}
 
-	if (Event.Kind == ENavigationRecordKind::Issue)
+	if (Event.Kind == ENavigationRecordKind::Issue && Rare)
 	{
-		if (Event.bIssueRaised)
+		if (Rare->bIssueRaised)
 		{
-			Mesh.Issues.Add(Event.IssueKey, Event.Detail);
-			Mesh.IssueDetails.Add(Event.IssueKey, {Event.Time, Event.Detail, Event.Rule,
-				Event.Fix, Event.Source, Event.SourcePath, Event.IssueTile, Event.bSpawnedAtRuntime});
+			Mesh.Issues.Add(Rare->IssueKey, Rare->Detail);
+			Mesh.IssueDetails.Add(Rare->IssueKey, {Event.Time, Rare->Detail, Rare->Rule,
+				Rare->Fix, Event.GetSource(), Event.GetSourcePath(), Rare->IssueTile, static_cast<bool>(Event.bSpawnedAtRuntime)});
 		}
 		else
 		{
-			Mesh.Issues.Remove(Event.IssueKey);
-			Mesh.IssueDetails.Remove(Event.IssueKey);
+			Mesh.Issues.Remove(Rare->IssueKey);
+			Mesh.IssueDetails.Remove(Rare->IssueKey);
 		}
 	}
 
@@ -2466,9 +3350,9 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 	FNavigationCursorTile& Tile = Mesh.Tiles.FindOrAdd(Event.Tile);
 	Mesh.MinTileLayer = FMath::Min(Mesh.MinTileLayer, Event.Tile.Layer);
 	Mesh.MaxTileLayer = FMath::Max(Mesh.MaxTileLayer, Event.Tile.Layer);
-	if (Event.Polygons)
+	if (const TSharedPtr<const FNavigationTilePolygons> EventPolygons = Event.GetPolygons())
 	{
-		Tile.Polygons = Event.Polygons;
+		Tile.Polygons = EventPolygons;
 		Tile.PolygonTime = Event.Time;
 		Tile.bPathPinned = Event.bPathPinned;
 	}
@@ -2493,21 +3377,53 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 			Tile.bQueued &= Tile.bRunning;
 			Tile.bRunning = false;
 		}
-		if (Event.TileState == ENavigationTileState::Queued)
+		if (Event.TileState == ENavigationTileState::Queued || Event.TileState == ENavigationTileState::Running)
 		{
-			// The producer emits Queued immediately after Rebuilt; coalescing drops that earlier completion row.
-			Tile.LastQueued = Event.Time;
-			// A Queued row in the rebuild's own frame means a request still waits, so same-frame completions were early.
-			const FIntPoint Column(Event.Tile.X, Event.Tile.Y);
-			for (FNavigationDirtyRequest& Request : Mesh.DirtyRequests)
+			const bool bIsQueued = Event.TileState == ENavigationTileState::Queued;
+			if (bIsQueued)
 			{
-				if (Request.Time == Event.Time && Request.SameFrameRebuiltTiles.Remove(Column) > 0)
+				// The producer emits Queued immediately after Rebuilt; coalescing drops that earlier completion row.
+				Tile.LastQueued = Event.Time;
+			}
+			// A same-frame Queued row means a request still waits, so provisional completions were early.
+			// In older recordings without the requeued marker, a coalesced-away Queued row leaves a Running row
+			// after Rebuilt; undo provisional credit from that rebuild when Running follows without a requeued marker.
+			const FIntPoint Column(Event.Tile.X, Event.Tile.Y);
+			for (int32 ActiveIndex = Mesh.ActiveDirtyRequestIndices.Num() - 1; ActiveIndex >= 0; --ActiveIndex)
+			{
+				FNavigationDirtyRequest& Request = Mesh.DirtyRequests[Mesh.ActiveDirtyRequestIndices[ActiveIndex]];
+				const double* const EncodedRebuiltTime = Request.ProvisionalRebuiltTiles.Find(Column);
+				if (!EncodedRebuiltTime)
 				{
+					continue;
+				}
+				const double RebuiltTime = FMath::Abs(*EncodedRebuiltTime);
+				const bool bUndoSameFrame = bIsQueued && RebuiltTime == Event.Time;
+				// In older recordings without the requeued field, a Queued row after the rebuild could be coalesced away,
+				// leaving Running; if a later Queued row already arrived for this column (Tile.LastQueued > RebuiltTime),
+				// this Running belongs to a new dirty request, not the coalesced-away requeue.
+				const bool bUndoLegacyRunning = !bIsQueued && !FMath::IsNegativeOrNegativeZero(*EncodedRebuiltTime)
+					&& Event.Time >= RebuiltTime && Tile.LastQueued <= RebuiltTime;
+				if (bUndoSameFrame || bUndoLegacyRunning)
+				{
+					Request.ProvisionalRebuiltTiles.Remove(Column);
 					Request.RebuiltTiles.Remove({Column.X, Column.Y, 0});
-					if (Request.CompletedTime == Event.Time)
+					if (Request.CompletedTime >= 0.)
 					{
 						Request.CompletedTime = -1.;
 					}
+				}
+				else if (!bIsQueued && !FMath::IsNegativeOrNegativeZero(*EncodedRebuiltTime) && Tile.LastQueued > RebuiltTime)
+				{
+					Request.ProvisionalRebuiltTiles.Remove(Column);
+					if (Request.CompletedTime >= 0. && Request.ProvisionalRebuiltTiles.IsEmpty())
+					{
+						Mesh.ActiveDirtyRequestIndices.RemoveAtSwap(ActiveIndex, EAllowShrinking::No);
+					}
+				}
+				else if (Request.CompletedTime >= 0. && Request.ProvisionalRebuiltTiles.IsEmpty())
+				{
+					Mesh.ActiveDirtyRequestIndices.RemoveAtSwap(ActiveIndex, EAllowShrinking::No);
 				}
 			}
 		}
@@ -2523,8 +3439,9 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 			{
 				Tile.LastQueued = Event.Time;
 			}
-			UE::Navigation::Rewind::MarkTileDirtyFromRequests(Tile, Event.Tile, Event.Bounds.IsValid ? Event.Bounds : Tile.Bounds,
-				Mesh.DirtyRequests, Event.Time);
+			const FBox& EventBounds = Event.GetBounds();
+			UE::Navigation::Rewind::MarkTileDirtyFromRequests(Tile, Event.Tile, EventBounds.IsValid ? EventBounds : Tile.Bounds,
+				Mesh, Event.Time);
 			Tile.LastRebuilt = Event.Time;
 			Tile.BuildMilliseconds = Event.BuildMilliseconds;
 			const double BuildStarted = Event.BuildMilliseconds >= 0. ? Event.Time - Event.BuildMilliseconds / 1000. : Event.Time;
@@ -2548,50 +3465,418 @@ void FNavigationStateModel::Apply(const FNavigationStateEvent& Event, FNavigatio
 	}
 
 	// Runs before the bounds update: a row with unknown Z clears the drawn box, but the tile still covers the same XY.
+	const FBox& TileEventBounds = Event.GetBounds();
 	if (Tile.State != ENavigationTileState::Rebuilt)
 	{
-		UE::Navigation::Rewind::MarkTileDirtyFromRequests(Tile, Event.Tile, Event.Bounds.IsValid ? Event.Bounds : Tile.Bounds,
-			Mesh.DirtyRequests, Event.Time);
+		UE::Navigation::Rewind::MarkTileDirtyFromRequests(Tile, Event.Tile, TileEventBounds.IsValid ? TileEventBounds : Tile.Bounds,
+			Mesh, Event.Time);
 	}
-	if (Event.Bounds.IsValid)
+	if (TileEventBounds.IsValid)
 	{
-		Tile.Bounds = Event.Bounds;
+		Tile.Bounds = TileEventBounds;
 	}
 	else if (Event.bClearBounds && !Tile.Polygons)
 	{
 		Tile.Bounds = FBox(ForceInit);
 	}
 
-	if (!Event.Polygons && Event.TileState == ENavigationTileState::Rebuilt && Event.BuildMilliseconds >= 0.)
+	if (!Event.GetPolygonsPtr() && Event.TileState == ENavigationTileState::Rebuilt && Event.BuildMilliseconds >= 0.)
 	{
 		const double BuildStarted = Event.Time - Event.BuildMilliseconds / 1000.;
-		for (FNavigationDirtyRequest& Request : Mesh.DirtyRequests)
+		for (int32 ActiveIndex = Mesh.ActiveDirtyRequestIndices.Num() - 1; ActiveIndex >= 0; --ActiveIndex)
 		{
-			// Timestamps are world time, which stays constant within a frame. A request from the rebuild's own frame
-			// was marked before the build unless a Queued row for the tile follows; the Queued handling undoes that.
-			const bool bSameFrame = Request.Time == Event.Time;
-			if (Request.CompletedTime < 0. && (Request.Time <= BuildStarted || bSameFrame)
-				&& Request.MarksTile(Event.Tile, Tile.Bounds))
+			FNavigationDirtyRequest& Request = Mesh.DirtyRequests[Mesh.ActiveDirtyRequestIndices[ActiveIndex]];
+			// A completed request with a same-frame provisional credit can only be undone at that same timestamp;
+			// once replay moves past it (or a newer rebuild confirms it), drop it from the active set.
+			if (Request.CompletedTime >= 0.)
 			{
-				// Dirty tile marks identify columns; multiple rebuilt layers complete the same mark.
-				Request.RebuiltTiles.Add({Event.Tile.X, Event.Tile.Y, 0});
-				if (Request.Time > BuildStarted)
+				const FIntPoint Column(Event.Tile.X, Event.Tile.Y);
+				const double* const Existing = Request.ProvisionalRebuiltTiles.Find(Column);
+				if (Existing && FMath::Abs(*Existing) < Event.Time)
 				{
-					Request.SameFrameRebuiltTiles.AddUnique(FIntPoint(Event.Tile.X, Event.Tile.Y));
+					Request.ProvisionalRebuiltTiles.Remove(Column);
+				}
+				if (Request.ProvisionalRebuiltTiles.IsEmpty()
+					|| (Event.Time > Request.CompletedTime && !Request.ProvisionalRebuiltTiles.Contains(Column)))
+				{
+					bool bHasPendingLegacy = false;
+					for (const TPair<FIntPoint, double>& Entry : Request.ProvisionalRebuiltTiles)
+					{
+						if (!FMath::IsNegativeOrNegativeZero(Entry.Value) || FMath::Abs(Entry.Value) >= Event.Time)
+						{
+							bHasPendingLegacy = true;
+							break;
+						}
+					}
+					if (!bHasPendingLegacy)
+					{
+						Request.ProvisionalRebuiltTiles.Reset();
+						Mesh.ActiveDirtyRequestIndices.RemoveAtSwap(ActiveIndex, EAllowShrinking::No);
+					}
+				}
+				continue;
+			}
+			// The row time is world time but build_ms is wall-clock time, and world time advances less during clamped
+			// or dilated frames. BuildStarted can then land before a request that the build covered, so it alone cannot
+			// reject a request. The recorder marks a rebuild whose own frame queued the tile again, because a request
+			// still waited; the trace queue can drop that Queued row alone. A same-frame Queued row still undoes a
+			// provisional credit, and for older recordings (Requeued unset) a following Running row also undoes it
+			// because the recorder may have coalesced away the Queued row.
+			if (Request.Time <= Event.Time && Request.MarksTile(Event.Tile, Tile.Bounds))
+			{
+				const bool bCovered = Request.Time <= BuildStarted;
+				if (!bCovered && Event.Requeued.Get(false))
+				{
+					// The tile's next rebuild credits the request instead.
+					continue;
+				}
+
+				// Dirty tile marks identify columns; multiple rebuilt layers complete the same mark.
+				bool bAlreadyCredited = false;
+				Request.RebuiltTiles.Add({Event.Tile.X, Event.Tile.Y, 0}, &bAlreadyCredited);
+				const FIntPoint Column(Event.Tile.X, Event.Tile.Y);
+				if (bCovered)
+				{
+					Request.ProvisionalRebuiltTiles.Remove(Column);
+				}
+				// A provisional credit that reaches the column's next rebuild had no requeue in its frame, so it stands.
+				// Store known requeued=0 as negative time so only same-frame Queued undoes it; unset Requeued stays
+				// positive (sign bit 0) so a following Running row in an older recording can also undo it.
+				else if (!bAlreadyCredited)
+				{
+					Request.ProvisionalRebuiltTiles.Add(Column, Event.Requeued.IsSet() ? -Event.Time : Event.Time);
+				}
+				else
+				{
+					// A later rebuild of the same column confirms an earlier provisional credit.
+					const double* const Existing = Request.ProvisionalRebuiltTiles.Find(Column);
+					if (Existing && FMath::Abs(*Existing) < Event.Time)
+					{
+						Request.ProvisionalRebuiltTiles.Remove(Column);
+					}
 				}
 				if (Request.HasAllMarkedTiles() && Request.RebuiltTiles.Num() >= Request.GetExpectedRebuiltTiles())
 				{
 					Request.CompletedTime = Event.Time;
+					if (Request.ProvisionalRebuiltTiles.IsEmpty())
+					{
+						Mesh.ActiveDirtyRequestIndices.RemoveAtSwap(ActiveIndex, EAllowShrinking::No);
+					}
 				}
 			}
 		}
-		UE::Navigation::Rewind::MarkTileDirtyFromRequests(Tile, Event.Tile, Tile.Bounds, Mesh.DirtyRequests, Event.Time);
+		UE::Navigation::Rewind::MarkTileDirtyFromRequests(Tile, Event.Tile, Tile.Bounds, Mesh, Event.Time);
+	}
+}
+
+int64 FNavigationStateModel::EstimateMeshBytes(const FNavigationCursorMesh& Mesh, bool bIncludeTiles)
+{
+	int64 Bytes = Mesh.AgentName.GetAllocatedSize() + Mesh.NavDataClass.GetAllocatedSize()
+		+ Mesh.AreaClasses.GetAllocatedSize() + Mesh.AgentNames.GetAllocatedSize()
+		+ Mesh.AreaSupportedAgents.GetAllocatedSize()
+		+ Mesh.ViewerWindows.GetAllocatedSize() + Mesh.ViewerSources.GetAllocatedSize()
+		+ (bIncludeTiles ? Mesh.Tiles.GetAllocatedSize() : 0)
+		+ Mesh.Issues.GetAllocatedSize() + Mesh.IssueDetails.GetAllocatedSize()
+		+ Mesh.DirtyRequests.GetAllocatedSize() + Mesh.ActiveDirtyRequestIndices.GetAllocatedSize()
+		+ Mesh.FoldedDirtySources.GetAllocatedSize()
+		+ Mesh.Settings.GetAllocatedSize() + Mesh.SettingDefaults.GetAllocatedSize() + Mesh.SettingTimes.GetAllocatedSize();
+	for (const TPair<uint8, FString>& Area : Mesh.AreaClasses)
+	{
+		Bytes += Area.Value.GetAllocatedSize();
+	}
+	for (const FString& AgentName : Mesh.AgentNames)
+	{
+		Bytes += AgentName.GetAllocatedSize();
+	}
+	for (const TPair<uint64, FNavigationViewerSource>& Source : Mesh.ViewerSources)
+	{
+		Bytes += Source.Value.DisplayName.GetAllocatedSize();
+	}
+	for (const TPair<FString, FString>& Issue : Mesh.Issues)
+	{
+		Bytes += Issue.Key.GetAllocatedSize() + Issue.Value.GetAllocatedSize();
+	}
+	for (const TPair<FString, FNavigationActiveIssue>& Detail : Mesh.IssueDetails)
+	{
+		Bytes += Detail.Key.GetAllocatedSize() + Detail.Value.Message.GetAllocatedSize()
+			+ Detail.Value.Rule.GetAllocatedSize() + Detail.Value.Fix.GetAllocatedSize()
+			+ Detail.Value.Source.GetAllocatedSize() + Detail.Value.SourcePath.GetAllocatedSize();
+	}
+	for (const FNavigationDirtyRequest& Request : Mesh.DirtyRequests)
+	{
+		Bytes += Request.GetAllocatedSize();
+	}
+	for (const TPair<FString, FNavigationFoldedDirtySource>& Folded : Mesh.FoldedDirtySources)
+	{
+		Bytes += Folded.Key.GetAllocatedSize() + Folded.Value.SourcePath.GetAllocatedSize()
+			+ Folded.Value.Totals.LastSourcePath.GetAllocatedSize()
+			+ Folded.Value.InexactTotals.LastSourcePath.GetAllocatedSize()
+			+ Folded.Value.TileTotals.GetAllocatedSize() + Folded.Value.InexactTileTotals.GetAllocatedSize();
+		for (const TPair<FIntPoint, FNavigationDirtyTotals>& Entry : Folded.Value.TileTotals)
+		{
+			Bytes += Entry.Value.LastSourcePath.GetAllocatedSize();
+		}
+		for (const TPair<FIntPoint, FNavigationDirtyTotals>& Entry : Folded.Value.InexactTileTotals)
+		{
+			Bytes += Entry.Value.LastSourcePath.GetAllocatedSize();
+		}
+	}
+	if (bIncludeTiles)
+	{
+		for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Mesh.Tiles)
+		{
+			Bytes += Tile.Value.RecentBuildMilliseconds.GetAllocatedSize();
+		}
+	}
+	return Bytes;
+}
+
+int64 FNavigationStateModel::EstimateStateBytes(const FNavigationCursorState& State)
+{
+	int64 Bytes = static_cast<int64>(sizeof(FNavigationCursorState)) + State.Meshes.GetAllocatedSize();
+	for (const TPair<uint64, FNavigationCursorMesh>& MeshPair : State.Meshes)
+	{
+		Bytes += EstimateMeshBytes(MeshPair.Value, true);
+	}
+	return Bytes;
+}
+
+FNavigationStateModel::FKeyframe FNavigationStateModel::CaptureKeyframe(
+	const FNavigationCursorState& State, int32 NextEvent, const FKeyframe* BaseKeyframe,
+	const TMap<uint64, TSet<FIntPoint>>& DirtyChunksByMesh, const TSet<uint64>& ResetMeshes) const
+{
+	FKeyframe Keyframe;
+	Keyframe.NextEvent = NextEvent;
+	Keyframe.Time = State.Time;
+	Keyframe.LastUsed = ++const_cast<FNavigationStateModel*>(this)->KeyframeAccessCounter;
+	Keyframe.Meshes.Reserve(State.Meshes.Num());
+
+	int64 UniqueNewBytes = static_cast<int64>(sizeof(FKeyframe));
+	for (const TPair<uint64, FNavigationCursorMesh>& MeshPair : State.Meshes)
+	{
+		const uint64 MeshId = MeshPair.Key;
+		const FNavigationCursorMesh& SourceMesh = MeshPair.Value;
+		FKeyframeMesh& TargetMesh = Keyframe.Meshes.Add(MeshId);
+
+		// Copy metadata fields without duplicating SourceMesh.Tiles.
+		TargetMesh.Metadata.bRemoved = SourceMesh.bRemoved;
+		TargetMesh.Metadata.RemovedTime = SourceMesh.RemovedTime;
+		TargetMesh.Metadata.AgentName = SourceMesh.AgentName;
+		TargetMesh.Metadata.AgentRadius = SourceMesh.AgentRadius;
+		TargetMesh.Metadata.AgentHeight = SourceMesh.AgentHeight;
+		TargetMesh.Metadata.AgentStepHeight = SourceMesh.AgentStepHeight;
+		TargetMesh.Metadata.NavDataClass = SourceMesh.NavDataClass;
+		TargetMesh.Metadata.CellSize = SourceMesh.CellSize;
+		TargetMesh.Metadata.CellHeight = SourceMesh.CellHeight;
+		TargetMesh.Metadata.AreaClasses = SourceMesh.AreaClasses;
+		TargetMesh.Metadata.AgentNames = SourceMesh.AgentNames;
+		TargetMesh.Metadata.AgentIndex = SourceMesh.AgentIndex;
+		TargetMesh.Metadata.AreaSupportedAgents = SourceMesh.AreaSupportedAgents;
+		TargetMesh.Metadata.TileGrid = SourceMesh.TileGrid;
+		TargetMesh.Metadata.ViewerWindows = SourceMesh.ViewerWindows;
+		TargetMesh.Metadata.ViewerSources = SourceMesh.ViewerSources;
+		TargetMesh.Metadata.Color = SourceMesh.Color;
+		TargetMesh.Metadata.MinTileLayer = SourceMesh.MinTileLayer;
+		TargetMesh.Metadata.MaxTileLayer = SourceMesh.MaxTileLayer;
+		TargetMesh.Metadata.Issues = SourceMesh.Issues;
+		TargetMesh.Metadata.IssueDetails = SourceMesh.IssueDetails;
+		TargetMesh.Metadata.DirtyRequests = SourceMesh.DirtyRequests;
+		TargetMesh.Metadata.ActiveDirtyRequestIndices = SourceMesh.ActiveDirtyRequestIndices;
+		TargetMesh.Metadata.FoldedDirtySources = SourceMesh.FoldedDirtySources;
+		TargetMesh.Metadata.Settings = SourceMesh.Settings;
+		TargetMesh.Metadata.SettingDefaults = SourceMesh.SettingDefaults;
+		TargetMesh.Metadata.SettingTimes = SourceMesh.SettingTimes;
+		TargetMesh.Metadata.SlowBuilds = SourceMesh.SlowBuilds;
+
+		const FKeyframeMesh* const BaseMesh = BaseKeyframe && !ResetMeshes.Contains(MeshId)
+			? BaseKeyframe->Meshes.Find(MeshId) : nullptr;
+		const TSet<FIntPoint>* const DirtyChunks = BaseMesh ? DirtyChunksByMesh.Find(MeshId) : nullptr;
+
+		if (BaseMesh && (!DirtyChunks || DirtyChunks->IsEmpty()))
+		{
+			// No tile in this mesh changed since BaseKeyframe: share every chunk pointer.
+			TargetMesh.TileChunks = BaseMesh->TileChunks;
+		}
+		else if (BaseMesh && DirtyChunks)
+		{
+			// Share unchanged chunks from BaseMesh; rebuild only chunks that had tile mutations.
+			TargetMesh.TileChunks = BaseMesh->TileChunks;
+			TMap<FIntPoint, TSharedPtr<FKeyframeTileChunk>> RebuiltChunks;
+			RebuiltChunks.Reserve(DirtyChunks->Num());
+			for (const FIntPoint& ChunkKey : *DirtyChunks)
+			{
+				TargetMesh.TileChunks.Remove(ChunkKey);
+			}
+			for (const TPair<FNavigationTileKey, FNavigationCursorTile>& TilePair : SourceMesh.Tiles)
+			{
+				const FIntPoint ChunkKey = GetTileChunkKey(TilePair.Key);
+				if (!DirtyChunks->Contains(ChunkKey))
+				{
+					continue;
+				}
+				TSharedPtr<FKeyframeTileChunk>& Chunk = RebuiltChunks.FindOrAdd(ChunkKey);
+				if (!Chunk)
+				{
+					Chunk = MakeShared<FKeyframeTileChunk>();
+				}
+				Chunk->Tiles.Add(TilePair.Key, TilePair.Value);
+			}
+			for (TPair<FIntPoint, TSharedPtr<FKeyframeTileChunk>>& ChunkPair : RebuiltChunks)
+			{
+				ChunkPair.Value->Tiles.Shrink();
+				int64 ChunkBytes = static_cast<int64>(sizeof(FKeyframeTileChunk))
+					+ ChunkPair.Value->Tiles.GetAllocatedSize();
+				for (const TPair<FNavigationTileKey, FNavigationCursorTile>& TilePair : ChunkPair.Value->Tiles)
+				{
+					ChunkBytes += TilePair.Value.RecentBuildMilliseconds.GetAllocatedSize();
+				}
+				ChunkPair.Value->AllocatedBytes = ChunkBytes;
+				UniqueNewBytes += ChunkBytes;
+				TargetMesh.TileChunks.Add(ChunkPair.Key, ChunkPair.Value);
+			}
+		}
+		else
+		{
+			// First keyframe for this mesh (or after a full reset): partition all tiles into 8x8 chunks.
+			TMap<FIntPoint, TSharedPtr<FKeyframeTileChunk>> NewChunks;
+			for (const TPair<FNavigationTileKey, FNavigationCursorTile>& TilePair : SourceMesh.Tiles)
+			{
+				const FIntPoint ChunkKey = GetTileChunkKey(TilePair.Key);
+				TSharedPtr<FKeyframeTileChunk>& Chunk = NewChunks.FindOrAdd(ChunkKey);
+				if (!Chunk)
+				{
+					Chunk = MakeShared<FKeyframeTileChunk>();
+				}
+				Chunk->Tiles.Add(TilePair.Key, TilePair.Value);
+			}
+			TargetMesh.TileChunks.Reserve(NewChunks.Num());
+			for (TPair<FIntPoint, TSharedPtr<FKeyframeTileChunk>>& ChunkPair : NewChunks)
+			{
+				ChunkPair.Value->Tiles.Shrink();
+				int64 ChunkBytes = static_cast<int64>(sizeof(FKeyframeTileChunk))
+					+ ChunkPair.Value->Tiles.GetAllocatedSize();
+				for (const TPair<FNavigationTileKey, FNavigationCursorTile>& TilePair : ChunkPair.Value->Tiles)
+				{
+					ChunkBytes += TilePair.Value.RecentBuildMilliseconds.GetAllocatedSize();
+				}
+				ChunkPair.Value->AllocatedBytes = ChunkBytes;
+				UniqueNewBytes += ChunkBytes;
+				TargetMesh.TileChunks.Add(ChunkPair.Key, ChunkPair.Value);
+			}
+		}
+
+		UniqueNewBytes += EstimateMeshBytes(TargetMesh.Metadata, false) + TargetMesh.TileChunks.GetAllocatedSize();
+	}
+	UniqueNewBytes += Keyframe.Meshes.GetAllocatedSize();
+	Keyframe.EstimatedBytes = UniqueNewBytes;
+	return Keyframe;
+}
+
+void FNavigationStateModel::MaterializeKeyframe(const FKeyframe& Keyframe, FNavigationCursorState& OutState)
+{
+	OutState = FNavigationCursorState();
+	OutState.Time = Keyframe.Time;
+	OutState.Meshes.Reserve(Keyframe.Meshes.Num());
+	for (const TPair<uint64, FKeyframeMesh>& MeshPair : Keyframe.Meshes)
+	{
+		FNavigationCursorMesh& OutMesh = OutState.Meshes.Add(MeshPair.Key, MeshPair.Value.Metadata);
+		int32 TotalTiles = 0;
+		for (const TPair<FIntPoint, TSharedPtr<const FKeyframeTileChunk>>& ChunkPair : MeshPair.Value.TileChunks)
+		{
+			if (ChunkPair.Value)
+			{
+				TotalTiles += ChunkPair.Value->Tiles.Num();
+			}
+		}
+		OutMesh.Tiles.Reserve(TotalTiles);
+		for (const TPair<FIntPoint, TSharedPtr<const FKeyframeTileChunk>>& ChunkPair : MeshPair.Value.TileChunks)
+		{
+			if (!ChunkPair.Value)
+			{
+				continue;
+			}
+			for (const TPair<FNavigationTileKey, FNavigationCursorTile>& TilePair : ChunkPair.Value->Tiles)
+			{
+				OutMesh.Tiles.Add(TilePair.Key, TilePair.Value);
+			}
+		}
+	}
+}
+
+int64 FNavigationStateModel::RecalculateCachedKeyframeBytes() const
+{
+	int64 Bytes = Keyframes.GetAllocatedSize();
+	TSet<const FKeyframeTileChunk*> CountedChunks;
+	for (const FKeyframe& Keyframe : Keyframes)
+	{
+		Bytes += Keyframe.Meshes.GetAllocatedSize();
+		for (const TPair<uint64, FKeyframeMesh>& MeshPair : Keyframe.Meshes)
+		{
+			Bytes += EstimateMeshBytes(MeshPair.Value.Metadata, false) + MeshPair.Value.TileChunks.GetAllocatedSize();
+			for (const TPair<FIntPoint, TSharedPtr<const FKeyframeTileChunk>>& ChunkPair : MeshPair.Value.TileChunks)
+			{
+				if (!ChunkPair.Value)
+				{
+					continue;
+				}
+				bool bAlreadyCounted = false;
+				CountedChunks.Add(ChunkPair.Value.Get(), &bAlreadyCounted);
+				if (!bAlreadyCounted)
+				{
+					Bytes += ChunkPair.Value->AllocatedBytes;
+				}
+			}
+		}
+	}
+	return Bytes;
+}
+
+void FNavigationStateModel::EvictKeyframesToBudget(int64 IncomingBytes)
+{
+	if (MaxKeyframeBytes <= 0)
+	{
+		return;
+	}
+	// When over budget, thin every other keyframe (preserving uniform timeline coverage) and double KeyframeSpacing,
+	// falling back to LRU eviction if a single pair still exceeds the cap.
+	while (Keyframes.Num() > 1 && CachedKeyframeBytes + IncomingBytes > MaxKeyframeBytes)
+	{
+		if (Keyframes.Num() >= 4)
+		{
+			for (int32 Index = Keyframes.Num() - 1; Index >= 0; --Index)
+			{
+				if ((Index & 1) != 0)
+				{
+					Keyframes.RemoveAt(Index);
+				}
+			}
+			KeyframeSpacing *= 2.;
+			CachedKeyframeBytes = RecalculateCachedKeyframeBytes();
+			continue;
+		}
+		int32 VictimIndex = INDEX_NONE;
+		uint64 OldestUse = MAX_uint64;
+		for (int32 Index = 0; Index < Keyframes.Num(); ++Index)
+		{
+			if (Keyframes[Index].LastUsed < OldestUse)
+			{
+				OldestUse = Keyframes[Index].LastUsed;
+				VictimIndex = Index;
+			}
+		}
+		if (VictimIndex == INDEX_NONE)
+		{
+			break;
+		}
+		Keyframes.RemoveAt(VictimIndex);
+		CachedKeyframeBytes = RecalculateCachedKeyframeBytes();
 	}
 }
 
 void FNavigationStateModel::ReadAt(double Time, double KeyframeInterval,
 	FNavigationCursorState& OutState, FNavigationStateReplayPosition* OutPosition)
 {
+	LLM_SCOPE_BYNAME(TEXT("Insights/FNavigationTilesAnalyzer"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(NavigationInsights_ReadAt);
 	UE::Navigation::Rewind::Perf::FScope PerfScope(UE::Navigation::Rewind::Perf::ESlot::CursorRead);
 	if (OutPosition)
@@ -2605,67 +3890,110 @@ void FNavigationStateModel::ReadAt(double Time, double KeyframeInterval,
 		CachedInterval = Interval;
 		KeyframeSpacing = Interval;
 		Keyframes.Reset();
+		CachedKeyframeBytes = 0;
 	}
 
-	// The base state holds everything up to the fold, so it would show later data at an earlier time.
 	LastReplayCount = 0;
-	if (Time < TrimmedBefore)
-	{
-		OutState = FNavigationCursorState();
-		OutState.Time = Time;
-		OutState.bFolded = true;
-		return;
-	}
-
 	SortEvents();
 	int32 EventIndex = 0;
 	// Copy only the nearest keyframe; copying every candidate made each read cost milliseconds.
-	const FKeyframe* NearestKeyframe = nullptr;
-	for (const FKeyframe& Keyframe : Keyframes)
+	int32 NearestKeyframeIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < Keyframes.Num(); ++Index)
 	{
-		if (Keyframe.State.Time <= Time
-			&& Keyframe.NextEvent > EventIndex)
+		if (Keyframes[Index].Time <= Time
+			&& Keyframes[Index].NextEvent > EventIndex)
 		{
-			NearestKeyframe = &Keyframe;
-			EventIndex = Keyframe.NextEvent;
+			NearestKeyframeIndex = Index;
+			EventIndex = Keyframes[Index].NextEvent;
 		}
 	}
 
-	OutState = NearestKeyframe ? NearestKeyframe->State : BaseState;
-
-	double LastKeyframeTime = EventIndex == 0 ? -DBL_MAX : OutState.Time;
-	while (Events.IsValidIndex(EventIndex) && Events[EventIndex].Time <= Time)
+	const bool bStartedFromKeyframe = NearestKeyframeIndex != INDEX_NONE;
+	if (bStartedFromKeyframe)
 	{
-		const FNavigationStateEvent& Event = Events[EventIndex++];
+		Keyframes[NearestKeyframeIndex].LastUsed = ++KeyframeAccessCounter;
+		MaterializeKeyframe(Keyframes[NearestKeyframeIndex], OutState);
+	}
+	else
+	{
+		OutState = FNavigationCursorState();
+	}
+
+	int32 BaseKeyframeIndex = NearestKeyframeIndex;
+	TMap<uint64, TSet<FIntPoint>> DirtyChunksByMesh;
+	TSet<uint64> ResetMeshes;
+	double LastKeyframeTime = EventIndex == 0 ? -DBL_MAX : OutState.Time;
+	while (Events.IsValidIndex(EventIndex) && Events[EventIndex]->Time <= Time)
+	{
+		const FNavigationStateEvent& Event = *Events[EventIndex++];
 		Apply(Event, OutState);
 		OutState.Time = Event.Time;
 		++LastReplayCount;
-		// Cache only after all deltas at a timestamp, so an exact-time seek is complete.
-		if ((!Events.IsValidIndex(EventIndex) || Events[EventIndex].Time > Event.Time)
-			&& Event.Time - LastKeyframeTime >= KeyframeSpacing
-			&& (Keyframes.IsEmpty() || EventIndex > Keyframes.Last().NextEvent))
+		if (Event.bReset || Event.Kind == ENavigationRecordKind::ViewerWindow)
 		{
-			if (Keyframes.Num() >= 128)
+			ResetMeshes.Add(Event.NavDataId);
+		}
+		else if (Event.Kind == ENavigationRecordKind::Tiles || Event.Kind == ENavigationRecordKind::Dirty
+			|| Event.Kind == ENavigationRecordKind::DirtyMarks)
+		{
+			if (Event.Kind == ENavigationRecordKind::Tiles)
 			{
-				for (int32 Index = Keyframes.Num() - 1; Index >= 0; --Index)
+				DirtyChunksByMesh.FindOrAdd(Event.NavDataId).Add(GetTileChunkKey(Event.Tile));
+			}
+			else
+			{
+				const TArray<FIntPoint>& Marked = Event.GetMarkedTiles();
+				if (!Marked.IsEmpty())
 				{
-					if ((Index & 1) != 0)
+					TSet<FIntPoint>& MeshDirty = DirtyChunksByMesh.FindOrAdd(Event.NavDataId);
+					for (const FIntPoint& Column : Marked)
 					{
-						Keyframes.RemoveAt(Index);
+						MeshDirty.Add(GetTileChunkKey({Column.X, Column.Y, 0}));
 					}
 				}
-				KeyframeSpacing *= 2.;
 			}
-			FKeyframe& Keyframe = Keyframes.AddDefaulted_GetRef();
-			Keyframe.NextEvent = EventIndex;
-			Keyframe.State = OutState;
-			LastKeyframeTime = Event.Time;
+		}
+		// Cache only after all deltas at a timestamp, so an exact-time seek is complete.
+		if ((!Events.IsValidIndex(EventIndex) || Events[EventIndex]->Time > Event.Time) //-V781
+			&& Event.Time - LastKeyframeTime >= KeyframeSpacing)
+		{
+			const int32 InsertIndex = Algo::LowerBoundBy(Keyframes, EventIndex, &FKeyframe::NextEvent);
+			const bool bHasKeyframeAtIndex = Keyframes.IsValidIndex(InsertIndex) && Keyframes[InsertIndex].NextEvent == EventIndex;
+			if (!bHasKeyframeAtIndex)
+			{
+				const FKeyframe* const BaseKeyframe = Keyframes.IsValidIndex(BaseKeyframeIndex)
+					? &Keyframes[BaseKeyframeIndex] : nullptr;
+				FKeyframe Keyframe = CaptureKeyframe(OutState, EventIndex, BaseKeyframe, DirtyChunksByMesh, ResetMeshes);
+				if (Keyframes.Num() >= 128)
+				{
+					for (int32 Index = Keyframes.Num() - 1; Index >= 0; --Index)
+					{
+						if ((Index & 1) != 0)
+						{
+							Keyframes.RemoveAt(Index);
+						}
+					}
+					KeyframeSpacing *= 2.;
+				}
+				const int32 FinalInsertIndex = Algo::LowerBoundBy(Keyframes, EventIndex, &FKeyframe::NextEvent);
+				Keyframes.Insert(MoveTemp(Keyframe), FinalInsertIndex);
+				// Recalculate after insertion so chunks shared from a base keyframe that thinning removed are still counted once.
+				CachedKeyframeBytes = RecalculateCachedKeyframeBytes();
+				EvictKeyframesToBudget(0);
+				const int32 CurrentIndex = Algo::LowerBoundBy(Keyframes, EventIndex, &FKeyframe::NextEvent);
+				BaseKeyframeIndex = Keyframes.IsValidIndex(CurrentIndex) && Keyframes[CurrentIndex].NextEvent == EventIndex
+					? CurrentIndex : INDEX_NONE;
+				DirtyChunksByMesh.Reset();
+				ResetMeshes.Reset();
+				LastKeyframeTime = Event.Time;
+			}
 		}
 	}
 
+	ApplyValidSnapshotsAt(Time, OutState);
 	OutState.Time = Time;
 	++ReplayCounters.ReadAtCalls;
-	ReplayCounters.ReadAtFromBase += NearestKeyframe ? 0 : 1;
+	ReplayCounters.ReadAtFromBase += bStartedFromKeyframe ? 0 : 1;
 	ReplayCounters.ReadAtEventsReplayed += LastReplayCount;
 	ReplayCounters.ReadAtLong += LastReplayCount > 2000 ? 1 : 0;
 	if (OutPosition)
@@ -2674,30 +4002,6 @@ void FNavigationStateModel::ReadAt(double Time, double KeyframeInterval,
 		OutPosition->NextEvent = EventIndex;
 		OutPosition->Time = Time;
 	}
-
-	bool bHadFoldedMesh = false;
-	for (auto Mesh = OutState.Meshes.CreateIterator(); Mesh; ++Mesh)
-	{
-		const double* const Cut = TrimmedByNavData.Find(Mesh.Key());
-		if (Cut && Time < FMath::Max(TrimmedBefore, *Cut))
-		{
-			bHadFoldedMesh = true;
-			Mesh.RemoveCurrent();
-		}
-	}
-
-	if (bHadFoldedMesh && OutPosition)
-	{
-		OutPosition->StructureRevision = MAX_uint64;
-	}
-
-	bool bHasNavMeshState = false;
-	for (const TPair<uint64, FNavigationCursorMesh>& Mesh : OutState.Meshes)
-	{
-		bHasNavMeshState |= Mesh.Key != 0;
-	}
-
-	OutState.bFolded = bHadFoldedMesh && !bHasNavMeshState;
 }
 
 void FNavigationStateModel::GetDirtyRequests(uint64 NavDataId, double Begin, double End,
@@ -2717,7 +4021,7 @@ void FNavigationStateModel::GetDirtyRequests(uint64 NavDataId, double Begin, dou
 	FDirtyRequestReplay ScratchReplay;
 	FDirtyRequestReplay* ReplayPtr = &DirtyRequestReplays.FindOrAdd(NavDataId);
 	const bool bNewReplay = ReplayPtr->StructureRevision != StructureRevision;
-	if (!bNewReplay && ReplayPtr->NextEvent > 0 && Events[ReplayPtr->NextEvent - 1].Time > End)
+	if (!bNewReplay && ReplayPtr->NextEvent > 0 && Events[ReplayPtr->NextEvent - 1]->Time > End)
 	{
 		ReplayPtr = &ScratchReplay;
 	}
@@ -2727,10 +4031,6 @@ void FNavigationStateModel::GetDirtyRequests(uint64 NavDataId, double Begin, dou
 		Replay = FDirtyRequestReplay();
 		Replay.StructureRevision = StructureRevision;
 		++DirtyReplayRebuildCount;
-		if (const FNavigationCursorMesh* const BaseMesh = BaseState.Meshes.Find(NavDataId))
-		{
-			Replay.State.Meshes.Add(NavDataId, *BaseMesh);
-		}
 	}
 
 	AdvanceDirtyRequestReplay(NavDataId, End, Replay);
@@ -2760,9 +4060,9 @@ void FNavigationStateModel::GetDirtyRequests(uint64 NavDataId, double Begin, dou
 void FNavigationStateModel::AdvanceDirtyRequestReplay(uint64 NavDataId, double End,
 	FDirtyRequestReplay& InOutReplay)
 {
-	while (Events.IsValidIndex(InOutReplay.NextEvent) && Events[InOutReplay.NextEvent].Time <= End)
+	while (Events.IsValidIndex(InOutReplay.NextEvent) && Events[InOutReplay.NextEvent]->Time <= End)
 	{
-		const FNavigationStateEvent& Event = Events[InOutReplay.NextEvent++];
+		const FNavigationStateEvent& Event = *Events[InOutReplay.NextEvent++];
 		++DirtyReplayEventsApplied;
 		if (Event.NavDataId != NavDataId)
 		{
@@ -2791,14 +4091,15 @@ void FNavigationStateModel::GetTileBuilds(uint64 NavDataId, const FNavigationTil
 {
 	OutBars.Reset();
 	SortEvents();
-	for (const FNavigationStateEvent& Event : Events)
+	for (const FNavigationStateEventRef& EventRef : Events)
 	{
+		const FNavigationStateEvent& Event = *EventRef;
 		if (Event.Time > End)
 		{
 			break;
 		}
 		if (Event.Time >= Begin && Event.NavDataId == NavDataId && Event.Tile == Tile
-			&& Event.Kind == ENavigationRecordKind::Tiles && !Event.bReset && !Event.Polygons
+			&& Event.Kind == ENavigationRecordKind::Tiles && !Event.bReset && !Event.GetPolygonsPtr()
 			&& Event.TileState == ENavigationTileState::Rebuilt && Event.BuildMilliseconds >= 0.)
 		{
 			OutBars.Add({Event.Time, Event.BuildMilliseconds});
@@ -2810,10 +4111,10 @@ void FNavigationStateModel::GetBuildBars(uint64 NavDataId, double Begin, double 
 {
 	OutBars.Reset();
 	SortEvents();
-	const FNavigationCursorMesh* const BaseMesh = BaseState.Meshes.Find(NavDataId);
-	TOptional<double> Threshold = BaseMesh ? BaseMesh->GetSlowBuildThreshold() : TOptional<double>();
-	for (const FNavigationStateEvent& Event : Events)
+	TOptional<double> Threshold;
+	for (const FNavigationStateEventRef& EventRef : Events)
 	{
+		const FNavigationStateEvent& Event = *EventRef;
 		if (Event.Time > End)
 		{
 			break;
@@ -2825,15 +4126,18 @@ void FNavigationStateModel::GetBuildBars(uint64 NavDataId, double Begin, double 
 		}
 
 		// Follows the setting updates in Apply, so a bar is slow exactly when the cursor state counts it.
-		if (Event.Setting == UE::Navigation::Rewind::SlowBuildSetting)
+		if (const FNavigationStateEventRarePayload* const Rare = Event.RarePayload.Get())
 		{
-			Threshold = Event.SettingValue;
+			if (Rare->Setting == UE::Navigation::Rewind::SlowBuildSetting)
+			{
+				Threshold = Rare->SettingValue;
+			}
+			if (const double* const Value = Rare->Settings.Find(UE::Navigation::Rewind::SlowBuildSetting))
+			{
+				Threshold = *Value;
+			}
 		}
-		if (const double* const Value = Event.Settings.Find(UE::Navigation::Rewind::SlowBuildSetting))
-		{
-			Threshold = *Value;
-		}
-		if (Event.Time >= Begin && Event.Kind == ENavigationRecordKind::Tiles && !Event.Polygons
+		if (Event.Time >= Begin && Event.Kind == ENavigationRecordKind::Tiles && !Event.GetPolygonsPtr()
 			&& Event.TileState == ENavigationTileState::Rebuilt && Event.BuildMilliseconds >= 0.)
 		{
 			OutBars.Add({Event.Time, Event.BuildMilliseconds, FNavigationCursorMesh::IsSlowBuild(Event, Threshold)});
@@ -2896,7 +4200,7 @@ TOptional<double> FNavigationCursorMesh::GetSlowBuildThreshold() const
 
 bool FNavigationCursorMesh::IsSlowBuild(const FNavigationStateEvent& Event, const TOptional<double>& Threshold)
 {
-	return Event.Kind == ENavigationRecordKind::Tiles && !Event.Polygons && Event.TileState == ENavigationTileState::Rebuilt
+	return Event.Kind == ENavigationRecordKind::Tiles && !Event.GetPolygonsPtr() && Event.TileState == ENavigationTileState::Rebuilt
 		&& Threshold.IsSet() && Event.BuildMilliseconds > Threshold.GetValue();
 }
 
@@ -2980,6 +4284,14 @@ void FNavigationCursorMesh::FoldDirtyRequestsBefore(double Time)
 	}
 
 	DirtyRequests.RemoveAll(CanFold);
+	ActiveDirtyRequestIndices.Reset();
+	for (int32 Index = 0; Index < DirtyRequests.Num(); ++Index)
+	{
+		if (DirtyRequests[Index].CompletedTime < 0. || !DirtyRequests[Index].ProvisionalRebuiltTiles.IsEmpty())
+		{
+			ActiveDirtyRequestIndices.Add(Index);
+		}
+	}
 }
 
 TArray<FNavigationDirtySourceSummary> FNavigationCursorMesh::GetDirtySources(const FNavigationTileKey* Tile,

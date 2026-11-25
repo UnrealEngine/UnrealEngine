@@ -148,9 +148,13 @@ struct FNavigationInsightsRecordingStatus
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	bool bHasSession = false;
 
-	/** History may be incomplete before this recording time in seconds. This is the latest cut across all navmeshes, or -1 if nothing was folded. */
+	/** History may be incomplete before this recording time in seconds, or -1 when the whole recording is reachable. The recording keeps every event, so this stays -1. */
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	double HistoryFoldedBefore = -1.;
+
+	/** Recording time in seconds of the earliest navigation event, which scrubbing and queries can still reach; -1 before any event. */
+	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
+	double EarliestEventTime = -1.;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	ENavigationInsightsPolygonRecordingState PolygonRecordingState = ENavigationInsightsPolygonRecordingState::Unknown;
@@ -175,15 +179,19 @@ struct FNavigationInsightsRecordingStatus
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	int32 PathfindCount = 0;
 
-	/** Number of retained navigation state events. */
+	/** Number of navigation state events the state model holds for the whole recording. */
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	int32 EventCount = 0;
 
-	/** Estimated bytes for retained events, rows, indexes, state keyframes and shared pathfind records. Polygon payloads are counted by the provider. */
+	/** Number of navigation events the provider stores, of every kind, including pathfinds and polygon snapshots. */
+	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
+	int64 ProviderEventCount = 0;
+
+	/** Estimated bytes for the read model's rows, lookup maps and state keyframes. Events and payloads it shares with the provider count in ProviderMemoryBytes only. */
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	int64 ReadModelMemoryBytes = 0;
 
-	/** Estimated bytes for the provider's whole-session events, indexes and payloads. Includes pathfind records also referenced by the read model. */
+	/** Estimated bytes for the provider's whole-session events, indexes and payloads, including the events the read model shares. */
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	int64 ProviderMemoryBytes = 0;
 };
@@ -237,7 +245,7 @@ struct FNavigationInsightsNavmesh
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	int32 TilesRebuiltCount = 0;
 
-	/** History for this navmesh may be incomplete before this recording time in seconds. -1 if nothing was folded. */
+	/** History for this navmesh may be incomplete before this recording time in seconds, or -1 when its whole recording is reachable. The recording keeps every event, so this stays -1. */
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	double HistoryFoldedBefore = -1.;
 
@@ -878,9 +886,9 @@ struct FNavigationInsightsCorridorPolygon
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	int32 AreaId = -1;
 
-	/** Polygon flags captured when the query solved. */
+	/** Polygon flags captured when the query solved; -1 when the recording did not capture flags. */
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
-	int32 Flags = 0;
+	int32 Flags = -1;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	FString AreaName;
@@ -1022,6 +1030,13 @@ struct FNavigationInsightsItemExplanation
 	/** True when the pathfind corridor crossed the item. Python name: is_in_corridor. */
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	bool bIsInCorridor = false;
+
+	/**
+	 * False when the recording cannot tell whether the corridor crossed the item, such as a link without recorded geometry; bIsInCorridor
+	 * is then false. Python name: is_corridor_membership_known.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
+	bool bIsCorridorMembershipKnown = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Navigation Insights")
 	int32 CorridorIndex = INDEX_NONE;

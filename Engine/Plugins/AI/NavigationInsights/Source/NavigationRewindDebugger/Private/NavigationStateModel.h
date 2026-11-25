@@ -7,6 +7,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/SortedMap.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Math/Box.h"
@@ -15,6 +16,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "Misc/Optional.h"
+#include "Misc/TVariant.h"
 #include "NavigationPathfindingTrace.h"
 #include "NavigationPathfindingTarget.h"
 #include "NavMesh/NavigationTileDebug.h"
@@ -142,25 +144,11 @@ struct FNavigationRecordedTileGrid
 	}
 };
 
-/** Typed navigation delta decoded once at the trace boundary. */
-struct FNavigationStateEvent
+/** Cold payload for rare Info, Issue, ViewerWindow and ViewerMetadata events. */
+struct FNavigationStateEventRarePayload
 {
-	uint64 NavDataId = 0;
-	double Time = 0.;
-	ENavigationRecordKind Kind = ENavigationRecordKind::Unknown;
-	ENavigationTileState TileState = ENavigationTileState::Dirty;
-	FNavigationTileKey Tile;
-	FBox Bounds = FBox(ForceInit);
-	FColor Color = FColor(0, 192, 96);
-	bool bHasColor = false;
-	bool bClearBounds = false;
-	bool bRemoved = false;
-	bool bReset = false;
-	bool bIssueRaised = false;
 	FString IssueKey;
 	FString Detail;
-	FString Source;
-	FString SourcePath;
 	FString Rule;
 	FString Fix;
 	FString AgentName;
@@ -173,55 +161,366 @@ struct FNavigationStateEvent
 	double CellHeight = 0.;
 	/** Info rows: how many built tiles the navmesh had when the row was recorded. */
 	int32 ActiveTiles = 0;
-	TMap<uint8, FString> AreaClasses;
+	TSortedMap<uint8, FString> AreaClasses;
 	/** Info rows: the navigation system's supported agent names by agent index. */
 	TArray<FString> AgentNames;
 	/** Info rows: this navmesh's index in AgentNames, or INDEX_NONE. */
 	int32 AgentIndex = INDEX_NONE;
 	/** Info rows: FNavAgentSelector bits of each area class. */
-	TMap<uint8, uint32> AreaSupportedAgents;
+	TSortedMap<uint8, uint32> AreaSupportedAgents;
 	TOptional<FNavigationRecordedTileGrid> TileGrid;
-	int32 TileMarks = 0;
-	uint64 DirtySequence = 0;
-	/** Dirty rows. */
-	ENavigationDirtyFlag DirtyFlags = ENavigationDirtyFlag::None;
-	TArray<FIntPoint> MarkedTiles;
-	bool bSpawnedAtRuntime = false;
-	/** Queued tile rows: no dirty request marked the tile. */
-	bool bQueuedByInvoker = false;
-	/** Queued tile rows emitted after a running build was cancelled. */
-	bool bRunningBuildCancelled = false;
 	/** Issue rows: the tile column the issue is about. */
 	TOptional<FIntPoint> IssueTile;
-	double BuildMilliseconds = 0.;
-	int32 PendingCount = 0;
-	int32 RunningCount = 0;
 	uint64 ViewerId = 0;
 	FNavigationViewerSource ViewerSource;
 	FNavigationTileKey WindowMax;
 	FName Setting;
 	double SettingValue = 0.;
-	TMap<FName, double> Settings;
+	TSortedMap<FName, double, FDefaultAllocator, FNameFastLess> Settings;
 	/** Baseline end rows: dirty areas and boxes the first snapshot skipped on purpose to stay small. */
 	int32 SnapshotOmitted = 0;
-	TSharedPtr<const FNavigationTilePolygons> Polygons;
-	TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe> Pathfinding;
-	TSharedPtr<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe> PathInvalidation;
-	TSharedPtr<const UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe> PathfindingAsync;
-	TSharedPtr<const FNavigationPathTileDrop> PathTileDrop;
+	FColor Color = FColor(0, 192, 96);
+	bool bHasColor = false;
+	bool bIssueRaised = false;
+
+	int64 GetAllocatedSize() const;
+};
+
+/** Cold payload for Dirty and DirtyMarks events; other kinds leave the pointer null. */
+struct FNavigationStateEventDirtyPayload
+{
+	FString Source;
+	FString SourcePath;
+	/** Shared interned strings owned by the decoder pool so repeated dirty sources avoid per-event FString heap copies. */
+	TSharedPtr<const FString, ESPMode::ThreadSafe> InternedSource;
+	TSharedPtr<const FString, ESPMode::ThreadSafe> InternedSourcePath;
+	uint64 DirtySequence = 0;
+	int32 TileMarks = 0;
+	ENavigationDirtyFlag DirtyFlags = ENavigationDirtyFlag::None;
+	TArray<FIntPoint> MarkedTiles;
+
+	const FString& GetSource() const
+	{
+		static const FString Empty;
+		return InternedSource ? *InternedSource : !Source.IsEmpty() ? Source : Empty;
+	}
+
+	const FString& GetSourcePath() const
+	{
+		static const FString Empty;
+		return InternedSourcePath ? *InternedSourcePath : !SourcePath.IsEmpty() ? SourcePath : Empty;
+	}
+
+	int64 GetAllocatedSize() const;
+};
+
+/** Typed navigation delta decoded once at the trace boundary. */
+struct FNavigationStateEvent
+{
+	uint64 NavDataId = 0;
+	double Time = 0.;
 	uint64 ProviderEventIndex = MAX_uint64;
-	/** Text of a recorded state row; DecodeRow fills the typed fields. */
-	FString Message;
-	/** Metrics event values in ENavigationHistogramMetric order. */
-	TArray<double> Metrics;
+	FNavigationTileKey Tile;
+	// Float keeps the per-event footprint inside its budget; it still resolves build times to well under a millisecond.
+	float BuildMilliseconds = 0.f;
+	float WaitMilliseconds = -1.f;
+	ENavigationRecordKind Kind = ENavigationRecordKind::Unknown;
+	ENavigationTileState TileState = ENavigationTileState::Dirty;
+	/** Rebuilt tile rows: the build's own frame queued the tile again. Unset in recordings made before the recorder wrote it. */
+	TOptional<bool> Requeued;
+	uint16 bClearBounds : 1 = false;
+	uint16 bRemoved : 1 = false;
+	uint16 bReset : 1 = false;
+	uint16 bSpawnedAtRuntime : 1 = false;
+	/** Queued tile rows: no dirty request marked the tile. */
+	uint16 bQueuedByInvoker : 1 = false;
+	/** Queued tile rows emitted after a running build was cancelled. */
+	uint16 bRunningBuildCancelled : 1 = false;
 	/** A polygon-channel removal clears only polygons; tile state belongs to the state rows. */
-	bool bPolygonChannel = false;
+	uint16 bPolygonChannel : 1 = false;
 	/** Snapshot rows: captured for a recorded pathfind outside every viewer window and kept for a while. */
-	bool bPathPinned = false;
+	uint16 bPathPinned : 1 = false;
+	/** Came from a recorded state row. Kind is Unknown when the row did not decode. */
+	uint16 bRow : 1 = false;
+	/** Tiles rows: baseline=1 on the recorded row. */
+	uint16 bTileBaseline : 1 = false;
+	/** Tiles rows: build_ms was explicitly present on the recorded row (including 0.000). */
+	uint16 bHasBuildMilliseconds : 1 = false;
+	/** Tiles rows: wait_ms was explicitly present on the recorded row. */
+	uint16 bHasWaitMilliseconds : 1 = false;
+	/** Tiles rows: invoker= was explicitly present on the recorded row. */
+	uint16 bHasQueuedByInvoker : 1 = false;
+	/** Tiles rows: cancelled= was explicitly present on the recorded row. */
+	uint16 bHasRunningBuildCancelled : 1 = false;
+	/** Text of a recorded state row; dropped for decoded Tiles and Dirty rows, whose text formats from typed fields. */
+	FString Message;
+	/** Cold payload for Dirty, DirtyMarks and Issue events that carry source or dirty-request fields. */
+	TSharedPtr<FNavigationStateEventDirtyPayload, ESPMode::ThreadSafe> DirtyPayload;
+	/** Cold payload for rare Info, Issue, ViewerWindow, ViewerMetadata, Baseline and setting events. */
+	TSharedPtr<FNavigationStateEventRarePayload, ESPMode::ThreadSafe> RarePayload;
+	/** Mutually exclusive per-event payload (polygon snapshot, pathfinding event, path tile drop, histogram metrics, or cold bounds). */
+	using FEventPayload = TVariant<
+		FEmptyVariantState,
+		TSharedPtr<const FNavigationTilePolygons>,
+		TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>,
+		TSharedPtr<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>,
+		TSharedPtr<const UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>,
+		TSharedPtr<const FNavigationPathTileDrop>,
+		TSharedPtr<const TArray<double>, ESPMode::ThreadSafe>,
+		TSharedPtr<const FBox, ESPMode::ThreadSafe>>;
+	FEventPayload Payload;
+
+	const FBox& GetBounds() const
+	{
+		if (const auto* const Found = Payload.TryGet<TSharedPtr<const FBox, ESPMode::ThreadSafe>>(); Found && *Found)
+		{
+			return **Found;
+		}
+		if (const TSharedPtr<const FNavigationTilePolygons>* const Polygons = Payload.TryGet<TSharedPtr<const FNavigationTilePolygons>>();
+			Polygons && *Polygons)
+		{
+			return (*Polygons)->Bounds;
+		}
+		static const FBox InvalidBounds(ForceInit);
+		return InvalidBounds;
+	}
+
+	bool HasValidBounds() const
+	{
+		return GetBounds().IsValid != 0;
+	}
+
+	void SetBounds(const FBox& InBounds)
+	{
+		if (InBounds.IsValid)
+		{
+			if (!Payload.IsType<TSharedPtr<const FNavigationTilePolygons>>())
+			{
+				Payload.Emplace<TSharedPtr<const FBox, ESPMode::ThreadSafe>>(
+					MakeShared<const FBox, ESPMode::ThreadSafe>(InBounds));
+			}
+		}
+		else if (Payload.IsType<TSharedPtr<const FBox, ESPMode::ThreadSafe>>())
+		{
+			Payload.Emplace<FEmptyVariantState>();
+		}
+	}
+
+	TSharedPtr<const FNavigationTilePolygons> GetPolygons() const
+	{
+		if (const TSharedPtr<const FNavigationTilePolygons>* const Found = Payload.TryGet<TSharedPtr<const FNavigationTilePolygons>>())
+		{
+			return *Found;
+		}
+		return nullptr;
+	}
+
+	const FNavigationTilePolygons* GetPolygonsPtr() const
+	{
+		const TSharedPtr<const FNavigationTilePolygons>* const Found = Payload.TryGet<TSharedPtr<const FNavigationTilePolygons>>();
+		return Found ? Found->Get() : nullptr;
+	}
+
+	void SetPolygons(TSharedPtr<const FNavigationTilePolygons> InPolygons)
+	{
+		if (InPolygons)
+		{
+			Payload.Emplace<TSharedPtr<const FNavigationTilePolygons>>(MoveTemp(InPolygons));
+		}
+		else if (Payload.IsType<TSharedPtr<const FNavigationTilePolygons>>())
+		{
+			Payload.Emplace<FEmptyVariantState>();
+		}
+	}
+
+	TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe> GetPathfinding() const
+	{
+		if (const auto* const Found = Payload.TryGet<TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>>())
+		{
+			return *Found;
+		}
+		return nullptr;
+	}
+
+	const UE::Navigation::FPathfindingRecord* GetPathfindingPtr() const
+	{
+		const auto* const Found = Payload.TryGet<TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>>();
+		return Found ? Found->Get() : nullptr;
+	}
+
+	void SetPathfinding(TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe> InPathfinding)
+	{
+		if (InPathfinding)
+		{
+			Payload.Emplace<TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>>(MoveTemp(InPathfinding));
+		}
+		else if (Payload.IsType<TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>>())
+		{
+			Payload.Emplace<FEmptyVariantState>();
+		}
+	}
+
+	TSharedPtr<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe> GetPathInvalidation() const
+	{
+		if (const auto* const Found = Payload.TryGet<TSharedPtr<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>>())
+		{
+			return *Found;
+		}
+		return nullptr;
+	}
+
+	const UE::Navigation::FPathfindingInvalidation* GetPathInvalidationPtr() const
+	{
+		const auto* const Found = Payload.TryGet<TSharedPtr<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>>();
+		return Found ? Found->Get() : nullptr;
+	}
+
+	void SetPathInvalidation(TSharedPtr<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe> InInvalidation)
+	{
+		if (InInvalidation)
+		{
+			Payload.Emplace<TSharedPtr<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>>(MoveTemp(InInvalidation));
+		}
+		else if (Payload.IsType<TSharedPtr<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>>())
+		{
+			Payload.Emplace<FEmptyVariantState>();
+		}
+	}
+
+	TSharedPtr<const UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe> GetPathfindingAsync() const
+	{
+		if (const auto* const Found = Payload.TryGet<TSharedPtr<const UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>>())
+		{
+			return *Found;
+		}
+		return nullptr;
+	}
+
+	const UE::Navigation::FPathfindingAsyncEvent* GetPathfindingAsyncPtr() const
+	{
+		const auto* const Found = Payload.TryGet<TSharedPtr<const UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>>();
+		return Found ? Found->Get() : nullptr;
+	}
+
+	void SetPathfindingAsync(TSharedPtr<const UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe> InAsync)
+	{
+		if (InAsync)
+		{
+			Payload.Emplace<TSharedPtr<const UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>>(MoveTemp(InAsync));
+		}
+		else if (Payload.IsType<TSharedPtr<const UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>>())
+		{
+			Payload.Emplace<FEmptyVariantState>();
+		}
+	}
+
+	TSharedPtr<const FNavigationPathTileDrop> GetPathTileDrop() const
+	{
+		if (const auto* const Found = Payload.TryGet<TSharedPtr<const FNavigationPathTileDrop>>())
+		{
+			return *Found;
+		}
+		return nullptr;
+	}
+
+	const FNavigationPathTileDrop* GetPathTileDropPtr() const
+	{
+		const auto* const Found = Payload.TryGet<TSharedPtr<const FNavigationPathTileDrop>>();
+		return Found ? Found->Get() : nullptr;
+	}
+
+	void SetPathTileDrop(TSharedPtr<const FNavigationPathTileDrop> InDrop)
+	{
+		if (InDrop)
+		{
+			Payload.Emplace<TSharedPtr<const FNavigationPathTileDrop>>(MoveTemp(InDrop));
+		}
+		else if (Payload.IsType<TSharedPtr<const FNavigationPathTileDrop>>())
+		{
+			Payload.Emplace<FEmptyVariantState>();
+		}
+	}
+
+	TConstArrayView<double> GetMetrics() const
+	{
+		const auto* const Found = Payload.TryGet<TSharedPtr<const TArray<double>, ESPMode::ThreadSafe>>();
+		return Found && *Found ? TConstArrayView<double>(**Found) : TConstArrayView<double>();
+	}
+
+	void SetMetrics(TConstArrayView<double> Values)
+	{
+		if (!Values.IsEmpty())
+		{
+			TSharedRef<TArray<double>, ESPMode::ThreadSafe> Stored = MakeShared<TArray<double>, ESPMode::ThreadSafe>();
+			Stored->Append(Values.GetData(), Values.Num());
+			Payload.Emplace<TSharedPtr<const TArray<double>, ESPMode::ThreadSafe>>(MoveTemp(Stored));
+		}
+		else if (Payload.IsType<TSharedPtr<const TArray<double>, ESPMode::ThreadSafe>>())
+		{
+			Payload.Emplace<FEmptyVariantState>();
+		}
+	}
+
+	FNavigationStateEventDirtyPayload& GetOrAddDirtyPayload()
+	{
+		if (!DirtyPayload)
+		{
+			DirtyPayload = MakeShared<FNavigationStateEventDirtyPayload, ESPMode::ThreadSafe>();
+		}
+		return *DirtyPayload;
+	}
+
+	FNavigationStateEventRarePayload& GetOrAddRarePayload()
+	{
+		if (!RarePayload)
+		{
+			RarePayload = MakeShared<FNavigationStateEventRarePayload, ESPMode::ThreadSafe>();
+		}
+		return *RarePayload;
+	}
+
+	const FString& GetSource() const
+	{
+		static const FString Empty;
+		return DirtyPayload ? DirtyPayload->GetSource() : Empty;
+	}
+
+	const FString& GetSourcePath() const
+	{
+		static const FString Empty;
+		return DirtyPayload ? DirtyPayload->GetSourcePath() : Empty;
+	}
+
+	uint64 GetDirtySequence() const
+	{
+		return DirtyPayload ? DirtyPayload->DirtySequence : 0;
+	}
+
+	int32 GetTileMarks() const
+	{
+		return DirtyPayload ? DirtyPayload->TileMarks : 0;
+	}
+
+	ENavigationDirtyFlag GetDirtyFlags() const
+	{
+		return DirtyPayload ? DirtyPayload->DirtyFlags : ENavigationDirtyFlag::None;
+	}
+
+	const TArray<FIntPoint>& GetMarkedTiles() const
+	{
+		static const TArray<FIntPoint> Empty;
+		return DirtyPayload ? DirtyPayload->MarkedTiles : Empty;
+	}
+
+	/** Formats the recorded row text from typed fields when Message was dropped for Tiles or Dirty rows. */
+	FString FormatRowText() const;
 
 	/** Heap allocations owned by this event, excluding shared payloads. */
 	int64 GetAllocatedSize() const;
 };
+
+/** One immutable event the provider owns for the whole session; readers keep it after their provider scope ends. */
+using FNavigationStateEventRef = TSharedRef<const FNavigationStateEvent, ESPMode::ThreadSafe>;
 
 struct FNavigationCursorTile
 {
@@ -249,8 +548,9 @@ struct FNavigationCursorTile
 	int32 Rebuilds = 0;
 	double TotalBuildMilliseconds = 0.;
 	double MaxBuildMilliseconds = 0.;
-	/** Newest measured build times, oldest first, at most RecentBuildLimit. */
-	TArray<double> RecentBuildMilliseconds;
+	static constexpr int32 RecentBuildLimit = 8;
+	/** Newest measured build times, oldest first, at most RecentBuildLimit; stored inline so tiles make zero heap allocations. */
+	TArray<double, TInlineAllocator<RecentBuildLimit>> RecentBuildMilliseconds;
 	/** When the tile became dirty, until it rebuilds; -DBL_MAX while clean. */
 	double DirtySince = -DBL_MAX;
 	/** Time from becoming dirty to the latest rebuild; negative when unknown. */
@@ -262,8 +562,6 @@ struct FNavigationCursorTile
 	{
 		return Polygons && PolygonTime >= LastRebuilt && State != ENavigationTileState::Removed;
 	}
-
-	static constexpr int32 RecentBuildLimit = 8;
 };
 
 struct FNavigationDirtyRequest
@@ -282,8 +580,11 @@ struct FNavigationDirtyRequest
 	/** Unique marked tile columns. */
 	int32 TileMarks = 0;
 	TSet<FNavigationTileKey> RebuiltTiles;
-	/** Columns a rebuild completed in the request's own frame; a Queued row for one of them in that frame undoes it. */
-	TArray<FIntPoint> SameFrameRebuiltTiles;
+	/**
+	 * Columns credited by a rebuild whose estimated start is before the request, keyed to that rebuild's time.
+	 * A Queued row for the column at the same time means the request still waits, so it undoes the credit.
+	 */
+	TMap<FIntPoint, double> ProvisionalRebuiltTiles;
 
 	/** Sets the columns from the initial dirty event, preserving their order for focus ties. */
 	void SetMarkedTiles(TArray<FIntPoint> InMarkedTiles);
@@ -295,6 +596,13 @@ struct FNavigationDirtyRequest
 	bool HasMarkedColumn(const FIntPoint& Column) const;
 	/** Heap bytes used by the large-request membership lookup. */
 	SIZE_T GetMarkedColumnLookupAllocatedSize() const { return MarkedColumnLookup.GetAllocatedSize(); }
+	/** Total heap bytes owned by this dirty request (strings, marked tiles, lookup, rebuilt and provisional maps). */
+	int64 GetAllocatedSize() const
+	{
+		return static_cast<int64>(Source.GetAllocatedSize()) + static_cast<int64>(SourcePath.GetAllocatedSize())
+			+ static_cast<int64>(MarkedTiles.GetAllocatedSize()) + static_cast<int64>(MarkedColumnLookup.GetAllocatedSize())
+			+ static_cast<int64>(RebuiltTiles.GetAllocatedSize()) + static_cast<int64>(ProvisionalRebuiltTiles.GetAllocatedSize());
+	}
 
 	/** True after every exact marked column arrives, including bounded continuation rows. */
 	bool HasAllMarkedTiles() const;
@@ -402,10 +710,10 @@ struct FNavigationCursorMesh
 	FString NavDataClass;
 	double CellSize = 0.;
 	double CellHeight = 0.;
-	TMap<uint8, FString> AreaClasses;
+	TSortedMap<uint8, FString> AreaClasses;
 	TArray<FString> AgentNames;
 	int32 AgentIndex = INDEX_NONE;
-	TMap<uint8, uint32> AreaSupportedAgents;
+	TSortedMap<uint8, uint32> AreaSupportedAgents;
 	TOptional<FNavigationRecordedTileGrid> TileGrid;
 	TMap<uint64, TPair<FNavigationTileKey, FNavigationTileKey>> ViewerWindows;
 	TMap<uint64, FNavigationViewerSource> ViewerSources;
@@ -418,6 +726,8 @@ struct FNavigationCursorMesh
 	TMap<FString, FNavigationActiveIssue> IssueDetails;
 	/** Dirty requests in time order; older completed ones are folded into FoldedDirtySources. */
 	TArray<FNavigationDirtyRequest> DirtyRequests;
+	/** Indices into DirtyRequests that are still open or hold provisional credits, so tile replay skips completed requests. */
+	TArray<int32> ActiveDirtyRequestIndices;
 	TMap<FString, FNavigationFoldedDirtySource> FoldedDirtySources;
 	TMap<FName, double> Settings;
 	TMap<FName, double> SettingDefaults;
@@ -481,8 +791,6 @@ struct FNavigationCursorState
 {
 	double Time = 0.;
 	TMap<uint64, FNavigationCursorMesh> Meshes;
-	/** Time is before the folded history, so Meshes is empty instead of showing state from a later time. */
-	bool bFolded = false;
 };
 
 /** One bar of the build time timeline. */
@@ -556,6 +864,12 @@ class FNavigationStateModel
 public:
 	static FNavigationStateWorkCounters& GetWorkCounters();
 	static bool DecodeRow(uint64 NavDataId, double Time, const FString& Row, FNavigationStateEvent& OutEvent);
+	/**
+	 * Decodes a recorded event's state row, if it has one, into the typed fields and sets bRow. The row text, the provider
+	 * index and the time stay. Typed events, which have no row text, come back unchanged. An event with row text whose kind
+	 * is already set counts as decoded: it keeps its typed fields and only gets bRow.
+	 */
+	static FNavigationStateEvent DecodeRecordedEvent(FNavigationStateEvent Event);
 	static ENavigationRecordKind GetKind(const FString& Row);
 	static FName GetKindName(ENavigationRecordKind Kind);
 	static FColor GetSourceColor(const FString& Source);
@@ -563,20 +877,20 @@ public:
 	static FString GetIssueTitle(const FString& Rule);
 	/** Ages before or at the cursor and waits after it, in seconds. */
 	static FString FormatTimeFromCursor(double CursorTime, double Time);
-	/** The notice for a cursor before the folded history. */
-	static FString FormatFoldedHistory(double FoldedBefore);
-	const TArray<FNavigationStateEvent>& GetEvents() const
+	const TArray<FNavigationStateEventRef>& GetEvents() const
 	{
 		return Events;
 	}
 	void Append(FNavigationStateEvent Event);
+	/** Shares the event instead of copying it. */
+	void Append(FNavigationStateEventRef Event);
 	void Reset();
-	/** OutPosition, when given, receives where the replay stopped; it is invalid for folded states. */
+	/** OutPosition, when given, receives where the replay stopped. */
 	void ReadAt(double Time, double KeyframeInterval, FNavigationCursorState& OutState,
 		FNavigationStateReplayPosition* OutPosition = nullptr);
 	/**
 	 * Continues a ReadAt replay to a later time by applying only the events recorded since. Returns false when the
-	 * model was reordered, folded or reset since the replay, or Time is earlier; the caller then reads again.
+	 * model was reordered or reset since the replay, or Time is earlier; the caller then reads again.
 	 */
 	bool AdvanceState(FNavigationCursorState& InOutState, FNavigationStateReplayPosition& InOutPosition, double Time);
 	/** Retained dirty requests overlapping the range, including requests closed by a baseline or lifecycle reset. */
@@ -585,13 +899,31 @@ public:
 	void GetBuildBars(uint64 NavDataId, double Begin, double End, TArray<FNavigationBuildBar>& OutBars);
 	void GetTileBuilds(uint64 NavDataId, const FNavigationTileKey& Tile, double Begin, double End,
 		TArray<FNavigationBuildBar>& OutBars);
-	const TMap<uint64, uint64>& GetFoldedPolygonSnapshots() const
-	{
-		return FoldedPolygonSnapshots;
-	}
 	/** Heap use of the retained events and keyframes, for the internal memory stats; shared payloads count once. */
 	FNavigationStateMemoryStats GetMemoryStats(
 		FNavigationStateMemoryStats::ESharedPayloads SharedPayloads = FNavigationStateMemoryStats::ESharedPayloads::Include) const;
+	/** Byte budget for cached scrub keyframes; evicts least-recently-used keyframes above the cap and rebuilds on demand. */
+	void SetKeyframeByteBudget(int64 InMaxBytes)
+	{
+		MaxKeyframeBytes = FMath::Max<int64>(0, InMaxBytes);
+	}
+	int64 GetKeyframeByteBudget() const
+	{
+		return MaxKeyframeBytes;
+	}
+	int64 GetCachedKeyframeBytes() const
+	{
+		return CachedKeyframeBytes;
+	}
+	static constexpr int64 DefaultKeyframeByteBudget = 32ll * 1024ll * 1024ll;
+
+	/** Estimated heap bytes owned by one cursor mesh, excluding its Tiles map when bIncludeTiles is false. */
+	static int64 EstimateMeshBytes(const FNavigationCursorMesh& Mesh, bool bIncludeTiles = true);
+	/** Returns the estimated heap bytes owned by a cursor state, matching the keyframe budget accounting. */
+	static int64 EstimateStateBytes(const FNavigationCursorState& State);
+	/** Shared string pool for repeated dirty Source / SourcePath values across events. */
+	static TSharedPtr<const FString, ESPMode::ThreadSafe> InternString(FStringView Value);
+
 	int32 GetKeyframeCount() const
 	{
 		return Keyframes.Num();
@@ -632,52 +964,57 @@ public:
 	}
 
 	/**
-	 * A revision that changes only when the state read at Time can change. Appends later than Time
-	 * cannot change it, so a live recording keeps the revision of earlier times stable.
+	 * A revision that changes when the state read at Time can change, including when a later tile polygon snapshot
+	 * arrives that may fill an unchanged tile retroactively.
 	 */
 	uint64 GetRevisionAt(double Time) const
 	{
-		const bool bSettled = !bNeedsSort && !Events.IsEmpty() && Time < Events.Last().Time;
+		const bool bSettled = !bNeedsSort && !Events.IsEmpty() && Time < Events.Last()->Time;
 
-		return bSettled ? StructureRevision | (uint64(1) << 63) : Revision;
+		return bSettled ? ((StructureRevision + SnapshotRevision) | (uint64(1) << 63)) : Revision;
 	}
-
-	/**
-	 * Events at or before this time were folded into one base state to keep memory flat on long recordings; ReadAt
-	 * returns a folded state for earlier times, and late events for that span are dropped. -DBL_MAX until then.
-	 */
-	double GetTrimmedBefore(uint64 NavDataId = 0) const
-	{
-		if (NavDataId)
-		{
-			const double* const Cut = TrimmedByNavData.Find(NavDataId);
-			return FMath::Max(TrimmedBefore, Cut ? *Cut : -DBL_MAX);
-		}
-		double Cut = DBL_MAX;
-		for (const TPair<uint64, double>& Mesh : TrimmedByNavData)
-		{
-			Cut = FMath::Min(Cut, FMath::Max(TrimmedBefore, Mesh.Value));
-		}
-		return Cut == DBL_MAX ? TrimmedBefore : Cut;
-	}
-
-	/** True when ReadAt returns a folded state for Time. */
-	bool IsFoldedAt(double Time, uint64 NavDataId = 0) const
-	{
-		return Time < GetTrimmedBefore(NavDataId);
-	}
-
-	/** The read model alone advances this cut; deltas at the cut remain available for late arrivals. */
-	void FoldBefore(double Time);
-	/** Applies independent mesh cuts and keeps other worlds' retained deltas. */
-	void FoldBefore(const TMap<uint64, double>& Cuts);
 
 private:
+	/** A tile polygon snapshot with its validity interval [ValidFrom, ValidUntil) derived from rebuilds and removals. */
+	struct FTileSnapshotSpan
+	{
+		double ValidFrom = -DBL_MAX;
+		double CaptureTime = 0.;
+		double ValidUntil = DBL_MAX;
+		bool bPathPinned = false;
+		TSharedPtr<const FNavigationTilePolygons> Polygons;
+	};
+	/** Immutable chunk of tiles shared across keyframes via copy-on-write when tiles in the chunk do not change. */
+	struct FKeyframeTileChunk
+	{
+		TMap<FNavigationTileKey, FNavigationCursorTile> Tiles;
+		int64 AllocatedBytes = 0;
+	};
+	static FIntPoint GetTileChunkKey(const FNavigationTileKey& Tile)
+	{
+		return FIntPoint(FMath::FloorToInt(static_cast<float>(Tile.X) / 8.f),
+			FMath::FloorToInt(static_cast<float>(Tile.Y) / 8.f));
+	}
+	struct FKeyframeMesh
+	{
+		/** Mesh metadata, dirty requests, issues, windows, and settings; its Tiles map stays empty in keyframe storage. */
+		FNavigationCursorMesh Metadata;
+		/** Copy-on-write 8x8 tile chunks; unchanged chunks share the same TSharedPtr across keyframes. */
+		TMap<FIntPoint, TSharedPtr<const FKeyframeTileChunk>> TileChunks;
+	};
 	struct FKeyframe
 	{
 		int32 NextEvent = 0;
-		FNavigationCursorState State;
+		double Time = 0.;
+		int64 EstimatedBytes = 0;
+		uint64 LastUsed = 0;
+		TMap<uint64, FKeyframeMesh> Meshes;
 	};
+	FKeyframe CaptureKeyframe(const FNavigationCursorState& State, int32 NextEvent,
+		const FKeyframe* BaseKeyframe, const TMap<uint64, TSet<FIntPoint>>& DirtyChunksByMesh,
+		const TSet<uint64>& ResetMeshes) const;
+	static void MaterializeKeyframe(const FKeyframe& Keyframe, FNavigationCursorState& OutState);
+	int64 RecalculateCachedKeyframeBytes() const;
 	/** One navmesh's dirty request replay that continues with appended events instead of starting again. */
 	struct FDirtyRequestReplay
 	{
@@ -687,34 +1024,20 @@ private:
 		/** Requests that a reset event closed, with CompletedTime set to the reset time unless already completed. */
 		TArray<FNavigationDirtyRequest> Closed;
 	};
-	/** Where the events moved when a fold removed some of them, so cached positions can follow. */
-	struct FFoldRemap
-	{
-		/** New index of each old event index; the last entry maps the old event count. */
-		TArray<int32> OldToNew;
-		/** Old index of the last removed event of each navmesh. */
-		TMap<uint64, int32> LastRemovedByMesh;
-		int32 LastRemovedAny = INDEX_NONE;
-		/** True when the fold removed the same prefix of every navmesh, so LastRemovedAny applies to all. */
-		bool bPrefix = false;
-	};
 	/** Applies the events at or before End that the replay has not seen yet; the replay must not be past End. */
 	void AdvanceDirtyRequestReplay(uint64 NavDataId, double End, FDirtyRequestReplay& InOutReplay);
-	/**
-	 * Moves the keyframes and dirty request replays to the new event indices and folds their states like the base
-	 * state, so no replay starts again. A cache that had not applied a removed event is dropped.
-	 */
-	void RemapCachesAfterFold(const FFoldRemap& Remap, TFunctionRef<void(FNavigationCursorState&)> FoldState,
-		TFunctionRef<double(uint64)> GetMeshCut, uint64 PreviousStructureRevision);
 	void Apply(const FNavigationStateEvent& Event, FNavigationCursorState& State) const;
 	void SortEvents();
-	void ShrinkEventsAfterFold();
-	TArray<FNavigationStateEvent> Events;
-	FNavigationCursorState BaseState;
-	TMap<uint64, uint64> FoldedPolygonSnapshots;
-	double TrimmedBefore = -DBL_MAX;
-	TMap<uint64, double> TrimmedByNavData;
+	void RebuildTileSnapshotSpans();
+	void ApplyValidSnapshotsAt(double Time, FNavigationCursorState& OutState);
+	void EvictKeyframesToBudget(int64 IncomingBytes);
+	TArray<FNavigationStateEventRef> Events;
 	TArray<FKeyframe> Keyframes;
+	TMap<uint64, TMap<FNavigationTileKey, TArray<FTileSnapshotSpan>>> TileSnapshotSpans;
+	bool bSnapshotSpansDirty = false;
+	int64 CachedKeyframeBytes = 0;
+	int64 MaxKeyframeBytes = DefaultKeyframeByteBudget;
+	uint64 KeyframeAccessCounter = 0;
 	/** Live timelines ask for dirty requests every frame, and a full replay of a long history costs seconds. */
 	TMap<uint64, FDirtyRequestReplay> DirtyRequestReplays;
 	bool bNeedsSort = false;
@@ -726,6 +1049,7 @@ private:
 	int64 DirtyReplayEventsApplied = 0;
 	uint64 Revision = 0;
 	uint64 StructureRevision = 0;
+	uint64 SnapshotRevision = 0;
 };
 
 /** Owns the viewport's paused cursor state without retaining it after the viewport closes. */

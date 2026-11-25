@@ -11,6 +11,7 @@
 #include "NavigationPathfindingTarget.h"
 #include "NavigationPathfindingTrace.h"
 #include "NavigationStateModel.h"
+#include "Templates/Function.h"
 
 class FNavigationEventReadModel;
 
@@ -38,10 +39,8 @@ struct FHistoricalGeometryResult
 	int32 LinkIndex = INDEX_NONE;
 	/** The tile that holds the item, when it could be worked out from the recorded path. */
 	TOptional<FIntPoint> TileCoordinate;
-	/** The cursor state the hit belongs to: the state at the pathfind time, or at a later snapshot of the same tile. */
+	/** The cursor state at the pathfind time that the hit belongs to. */
 	FNavigationCursorState State;
-	bool bLaterSnapshot = false;
-	double SnapshotTime = 0.;
 };
 
 struct FHistoricalItemMetadata
@@ -61,20 +60,10 @@ namespace UE::Navigation::Rewind
 	/** The tile column a world location falls into on the recorded grid, or unset without a recorded grid. */
 	TOptional<FIntPoint> GetTileCoordinate(const FNavigationCursorMesh& Mesh, const FVector& WorldLocation);
 
-	/**
-	 * Returns the time of the first later snapshot in the tile column containing PolygonRef when supplied.
-	 * A rebuild or removal of the snapshot's layer between Time and the snapshot invalidates it.
-	 */
-	TOptional<double> FindLaterSnapshotTime(const FNavigationStateModel& StateModel, uint64 NavDataId,
-		const FIntPoint& TileCoordinate, double Time, TOptional<uint64> PolygonRef);
-
 	/** Names why the shape is missing, with the tile coordinates when they are known. */
 	FText GetHistoricalGeometryReasonText(const FHistoricalGeometryResult& Result);
 
-	/**
-	 * Finds the recorded polygon or link of a pathfind in the polygon snapshots at the pathfind's recording time. When
-	 * the tile has no snapshot then but a later snapshot of the same unchanged rebuild exists, that one is used.
-	 */
+	/** Finds the recorded polygon or link of a pathfind in the polygon snapshots valid at the pathfind's recording time. */
 	FHistoricalGeometryResult FindHistoricalGeometry(FNavigationEventReadModel& Model,
 		const UE::Navigation::FPathfindingRecord& Query, const FNavigationPathfindingTarget& Selected);
 }

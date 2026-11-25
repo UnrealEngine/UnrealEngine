@@ -4,6 +4,8 @@
 
 #include "Algo/AllOf.h"
 #include "Containers/StringConv.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "Hash/xxhash.h"
 #include "NavMesh/NavigationHistogram.h"
 #include "NavMesh/NavigationTileDebug.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -52,18 +54,28 @@ void FNavigationTilesProvider::EditAccessCheck() const
 void FNavigationTilesProvider::Append(FNavigationStateEvent Event)
 {
 	EditAccessCheck();
-	if (Event.Polygons)
+	if (const FNavigationTilePolygons* const Polygons = Event.GetPolygonsPtr())
 	{
 		++TilesReceived;
-		BytesReceived += Event.Polygons->PayloadBytes;
-		BandwidthRoot = AddBandwidth(BandwidthRoot, Event.Time, Event.Polygons->PayloadBytes);
+		BytesReceived += Polygons->PayloadBytes;
+		BandwidthRoot = AddBandwidth(BandwidthRoot, Event.Time, Polygons->PayloadBytes);
 		const uint64 RecentBytes = SumBandwidth(Event.Time, true) - SumBandwidth(Event.Time - 1., false);
 		KBPerSecond = static_cast<double>(RecentBytes) / 1024.;
 	}
 
 	Event.ProviderEventIndex = Events.Num();
-	IndexPathfindingDirtyEvent(Event, Event.ProviderEventIndex);
-	Events.Add(MoveTemp(Event));
+	FNavigationStateEventRef Stored = MakeShared<const FNavigationStateEvent, ESPMode::ThreadSafe>(
+		FNavigationStateModel::DecodeRecordedEvent(MoveTemp(Event)));
+	IndexPathfindingDirtyEvent(Stored, Stored->ProviderEventIndex);
+	// Late rows can arrive after newer ones, so the first appended event is not always the earliest.
+	EarliestEventTime = FMath::Min(EarliestEventTime, Stored->Time);
+	Events.Add(MoveTemp(Stored));
+}
+
+TOptional<double> FNavigationTilesProvider::GetEarliestEventTime() const
+{
+	ReadAccessCheck();
+	return Events.IsEmpty() ? TOptional<double>() : TOptional<double>(EarliestEventTime);
 }
 
 int32 FNavigationTilesProvider::GetBandwidthHeight(int32 NodeIndex) const
@@ -176,7 +188,7 @@ uint64 FNavigationTilesProvider::SumBandwidth(double Time, bool bInclusive) cons
 }
 
 void FNavigationTilesProvider::ReadEvents(uint64& Cursor,
-	TFunctionRef<void(const FNavigationStateEvent&)> Callback) const
+	TFunctionRef<void(const FNavigationStateEventRef&)> Callback) const
 {
 	ReadAccessCheck();
 	while (Cursor < static_cast<uint64>(Events.Num()))
@@ -189,6 +201,50 @@ void FNavigationTilesProvider::RejectPayload()
 {
 	EditAccessCheck();
 	++RejectedPayloads;
+}
+
+TSharedPtr<const FNavigationTilePolygons> FNavigationTilesProvider::ReuseGeometry(uint64 ContentHash, const FXxHash128& Digest)
+{
+	EditAccessCheck();
+	const uint64 LookupKey = ContentHash != 0 ? ContentHash : GetTypeHash(Digest);
+	if (const TArray<FStoredGeometry, TInlineAllocator<1>>* Stored = GeometryByContentHash.Find(LookupKey))
+	{
+		for (const FStoredGeometry& Geometry : *Stored)
+		{
+			if (Geometry.Digest == Digest)
+			{
+				++ReusedGeometryCount;
+				return Geometry.Polygons;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void FNavigationTilesProvider::StoreGeometry(uint64 ContentHash, const FXxHash128& Digest,
+	TSharedRef<const FNavigationTilePolygons> Polygons)
+{
+	EditAccessCheck();
+	const uint64 LookupKey = ContentHash != 0 ? ContentHash : GetTypeHash(Digest);
+	GeometryByContentHash.FindOrAdd(LookupKey).Add({Digest, MoveTemp(Polygons)});
+	++StoredGeometryCount;
+}
+
+/** Adds one received array's element count and bytes; false when the view has no data behind its elements. */
+template <typename ElementType>
+static bool AppendArrayDigest(FXxHash128Builder& Builder, TConstArrayView<ElementType> Values)
+{
+	if (!HasValidArrayData(Values))
+	{
+		return false;
+	}
+	const int64 Num = Values.Num();
+	Builder.Update(&Num, sizeof(Num));
+	if (!Values.IsEmpty())
+	{
+		Builder.Update(Values.GetData(), Values.NumBytes());
+	}
+	return true;
 }
 
 FNavigationTilesAnalyzer::FNavigationTilesAnalyzer(FNavigationTilesProvider& InProvider)
@@ -227,6 +283,9 @@ TSharedPtr<FNavigationTilePolygons> FNavigationTilesAnalyzer::DecodePolygons(
 		|| !HasValidArrayData(Snapshot.DetailTriangleCounts) || !HasValidArrayData(Snapshot.DetailTriangles)
 		|| !Bounds.IsValid || Bounds.Min.ContainsNaN() || Bounds.Max.ContainsNaN()
 		|| Bounds.Min.X > Bounds.Max.X || Bounds.Min.Y > Bounds.Max.Y || Bounds.Min.Z > Bounds.Max.Z
+		// Per component: an infinite FVector difference trips the NaN diagnostic before ContainsNaN could reject it.
+		|| !FMath::IsFinite(Bounds.Max.X - Bounds.Min.X) || !FMath::IsFinite(Bounds.Max.Y - Bounds.Min.Y)
+		|| !FMath::IsFinite(Bounds.Max.Z - Bounds.Min.Z)
 		|| Snapshot.Vertices.Num() % 3 != 0 || Snapshot.Vertices.Num() / 3 > 65536
 		|| Snapshot.DetailVertices.Num() % 3 != 0 || Snapshot.DetailTriangles.Num() % 4 != 0
 		|| Snapshot.Areas.Num() != PolygonCount || Snapshot.DetailVertexCounts.Num() != PolygonCount
@@ -270,6 +329,14 @@ TSharedPtr<FNavigationTilePolygons> FNavigationTilesAnalyzer::DecodePolygons(
 	Result->ContentHash = ContentHash;
 	Result->PayloadBytes = (Snapshot.Vertices.Num() + Snapshot.DetailVertices.Num() + Indices.Num()) * sizeof(uint16)
 		+ PolygonCount * 4 + Snapshot.DetailTriangles.Num() + 76;
+	// Exact sizes: the session keeps every distinct payload, so growth slack would be retained memory.
+	const int32 TriangleCount = Snapshot.DetailTriangles.Num() / 4;
+	Result->Vertices.Reserve(CornerCount + Snapshot.DetailVertices.Num() / 3);
+	Result->OutlineIndices.Reserve(Indices.Num() * 2);
+	Result->Centers.Reserve(PolygonCount);
+	Result->TriangleIndices.Reserve(TriangleCount * 3);
+	Result->TrianglePolygons.Reserve(TriangleCount);
+	Result->Areas.Reserve(PolygonCount);
 	const FVector Scale = (Bounds.Max - Bounds.Min) / 65535.;
 	for (const TConstArrayView<uint16> Quantized : {Snapshot.Vertices, Snapshot.DetailVertices})
 	{
@@ -337,6 +404,8 @@ TSharedPtr<FNavigationTilePolygons> FNavigationTilesAnalyzer::DecodePolygons(
 		DetailTriangleOffset += Snapshot.DetailTriangleCounts[PolygonIndex];
 	}
 
+	Result->ConnectedEdgeIndices.Shrink();
+	Result->BoundaryEdgeIndices.Shrink();
 	Result->Areas.Append(Snapshot.Areas.GetData(), Snapshot.Areas.Num());
 	return Result;
 }
@@ -389,6 +458,7 @@ bool FNavigationTilesAnalyzer::DecodeLinks(FNavigationTilePolygons& Polygons,
 		return false;
 	}
 	TArray<FNavigationRecordedLink> Links;
+	Links.Reserve(Ids.Num());
 	for (int32 Index = 0; Index < Ids.Num(); ++Index)
 	{
 		FNavigationRecordedLink Link;
@@ -439,6 +509,7 @@ bool FNavigationTilesAnalyzer::DecodeLinks(FNavigationTilePolygons& Polygons,
 
 bool FNavigationTilesAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
 {
+	LLM_SCOPE_BYNAME(TEXT("Insights/FNavigationTilesAnalyzer"));
 	if (RouteId >= PathQuery)
 	{
 		return OnPathfindingEvent(RouteId, Context);
@@ -478,7 +549,7 @@ bool FNavigationTilesAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEv
 				return true;
 			}
 
-			Event.Metrics.Append(Values.GetData(), Values.Num());
+			Event.SetMetrics(Values);
 		}
 
 		Provider.Append(MoveTemp(Event));
@@ -491,10 +562,13 @@ bool FNavigationTilesAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEv
 			static_cast<double>(Data.GetValue<int32>("BytesPerSecond"))};
 		for (int32 SettingIndex = 0; SettingIndex < UE_ARRAY_COUNT(Names); ++SettingIndex)
 		{
-			Event.Kind = ENavigationRecordKind::Info;
-			Event.Setting = Names[SettingIndex];
-			Event.SettingValue = Values[SettingIndex];
-			Provider.Append(Event);
+			FNavigationStateEvent SettingEvent;
+			SettingEvent.Time = Event.Time;
+			SettingEvent.Kind = ENavigationRecordKind::Info;
+			FNavigationStateEventRarePayload& Rare = SettingEvent.GetOrAddRarePayload();
+			Rare.Setting = Names[SettingIndex];
+			Rare.SettingValue = Values[SettingIndex];
+			Provider.Append(MoveTemp(SettingEvent));
 		}
 
 		return true;
@@ -522,7 +596,7 @@ bool FNavigationTilesAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEv
 		Drop->TileRefs.Append(TileRefs.GetData(), TileRefs.Num());
 		Event.Kind = ENavigationRecordKind::PathTileDropped;
 		Event.Tile = {Drop->Coordinate.X, Drop->Coordinate.Y, 0};
-		Event.PathTileDrop = MoveTemp(Drop);
+		Event.SetPathTileDrop(MoveTemp(Drop));
 		Provider.Append(MoveTemp(Event));
 		return true;
 	}
@@ -530,19 +604,20 @@ bool FNavigationTilesAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEv
 	if (RouteId == ViewerMetadata)
 	{
 		Event.Kind = ENavigationRecordKind::ViewerMetadata;
-		Event.ViewerId = Data.GetValue<uint64>("ViewerId");
 		const TArrayView<const uint8> Name = Data.GetArrayView<uint8>("DisplayName");
 		if (!HasValidArrayData(Name))
 		{
 			Provider.RejectPayload();
 			return true;
 		}
+		FNavigationStateEventRarePayload& Rare = Event.GetOrAddRarePayload();
+		Rare.ViewerId = Data.GetValue<uint64>("ViewerId");
 		const FUTF8ToTCHAR DisplayName(reinterpret_cast<const UTF8CHAR*>(Name.GetData()), Name.Num());
-		Event.ViewerSource.DisplayName = FString::ConstructFromPtrSize(DisplayName.Get(), DisplayName.Length());
+		Rare.ViewerSource.DisplayName = FString::ConstructFromPtrSize(DisplayName.Get(), DisplayName.Length());
 		const uint8 Kind = Data.GetValue<uint8>("Kind", static_cast<uint8>(ENavigationViewerKind::Player));
 		if (Kind <= static_cast<uint8>(ENavigationViewerKind::RenderedView))
 		{
-			Event.ViewerSource.Kind = static_cast<ENavigationViewerKind>(Kind);
+			Rare.ViewerSource.Kind = static_cast<ENavigationViewerKind>(Kind);
 		}
 		Provider.Append(MoveTemp(Event));
 		return true;
@@ -551,12 +626,14 @@ bool FNavigationTilesAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEv
 	if (RouteId == ViewerWindow)
 	{
 		Event.Kind = ENavigationRecordKind::ViewerWindow;
-		Event.ViewerId = Data.GetValue<uint64>("ViewerId");
 		Event.Tile = {Data.GetValue<int32>("MinTileX"), Data.GetValue<int32>("MinTileY"), 0};
-		Event.WindowMax = {Data.GetValue<int32>("MaxTileX"), Data.GetValue<int32>("MaxTileY"), 0};
+		const FNavigationTileKey WindowMax{Data.GetValue<int32>("MaxTileX"), Data.GetValue<int32>("MaxTileY"), 0};
 		Event.bRemoved = !Data.GetValue<bool>("Active");
-		if (Event.Tile.X <= Event.WindowMax.X && Event.Tile.Y <= Event.WindowMax.Y)
+		if (Event.Tile.X <= WindowMax.X && Event.Tile.Y <= WindowMax.Y)
 		{
+			FNavigationStateEventRarePayload& Rare = Event.GetOrAddRarePayload();
+			Rare.ViewerId = Data.GetValue<uint64>("ViewerId");
+			Rare.WindowMax = WindowMax;
 			Provider.Append(MoveTemp(Event));
 		}
 		return true;
@@ -580,7 +657,7 @@ bool FNavigationTilesAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEv
 			return true;
 		}
 
-		Event.Bounds = FBox(FVector(Min[0], Min[1], Min[2]), FVector(Max[0], Max[1], Max[2]));
+		const FBox SnapshotBounds(FVector(Min[0], Min[1], Min[2]), FVector(Max[0], Max[1], Max[2]));
 		FNavigationTileSnapshotPolygons Snapshot;
 		Snapshot.Vertices = Data.GetArrayView<uint16>("Vertices");
 		Snapshot.Counts = Data.GetArrayView<uint8>("PolyVertCounts");
@@ -590,24 +667,61 @@ bool FNavigationTilesAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEv
 		Snapshot.DetailVertexCounts = Data.GetArrayView<uint8>("PolyDetailVertCounts");
 		Snapshot.DetailTriangleCounts = Data.GetArrayView<uint8>("PolyDetailTriCounts");
 		Snapshot.DetailTriangles = Data.GetArrayView<uint8>("DetailTriangles");
-		TSharedPtr<FNavigationTilePolygons> Polygons = DecodePolygons(Event.Bounds, Data.GetValue<uint64>("ContentHash"),
-			Snapshot);
+		const uint64 ContentHash = Data.GetValue<uint64>("ContentHash");
+		const uint64 PolyRefBase = Data.GetValue<uint64>("PolyRefBase");
 		const TConstArrayView<uint16> Flags = Data.GetArrayView<uint16>("PolyFlags");
-		if (!Polygons || !HasValidArrayData(Flags) || Flags.Num() != Polygons->Areas.Num() || !DecodeLinks(*Polygons,
-			Data.GetArrayView<uint64>("LinkIds"), Data.GetArrayView<double>("LinkStarts"),
-			Data.GetArrayView<double>("LinkEnds"), Data.GetArrayView<uint8>("LinkAreas"),
-			Data.GetArrayView<uint8>("LinkFlags"), Data.GetArrayView<uint8>("LinkOwners"),
-			Data.GetArrayView<double>("LinkSecondaryStarts"),
-			Data.GetArrayView<double>("LinkSecondaryEnds")))
+		const TConstArrayView<uint64> LinkIds = Data.GetArrayView<uint64>("LinkIds");
+		const TConstArrayView<double> LinkStarts = Data.GetArrayView<double>("LinkStarts");
+		const TConstArrayView<double> LinkEnds = Data.GetArrayView<double>("LinkEnds");
+		const TConstArrayView<uint8> LinkAreas = Data.GetArrayView<uint8>("LinkAreas");
+		const TConstArrayView<uint8> LinkFlags = Data.GetArrayView<uint8>("LinkFlags");
+		const TConstArrayView<uint8> LinkOwners = Data.GetArrayView<uint8>("LinkOwners");
+		const TConstArrayView<double> LinkSecondaryStarts = Data.GetArrayView<double>("LinkSecondaryStarts");
+		const TConstArrayView<double> LinkSecondaryEnds = Data.GetArrayView<double>("LinkSecondaryEnds");
+
+		// Snapshots repeat identical tile bytes on resends, rebuilds and window re-entry. The digest covers every field
+		// the decoded payload keeps, so equal digests share one immutable payload and a ContentHash collision never does.
+		FXxHash128Builder DigestBuilder;
+		const uint64 HashedScalars[] = {ContentHash, PolyRefBase};
+		DigestBuilder.Update(HashedScalars, sizeof(HashedScalars));
+		const bool bValidArrays = AppendArrayDigest(DigestBuilder, TConstArrayView<double>(Min))
+			&& AppendArrayDigest(DigestBuilder, TConstArrayView<double>(Max))
+			&& AppendArrayDigest(DigestBuilder, Snapshot.Vertices) && AppendArrayDigest(DigestBuilder, Snapshot.Counts)
+			&& AppendArrayDigest(DigestBuilder, Snapshot.Indices) && AppendArrayDigest(DigestBuilder, Snapshot.Areas)
+			&& AppendArrayDigest(DigestBuilder, Snapshot.DetailVertices)
+			&& AppendArrayDigest(DigestBuilder, Snapshot.DetailVertexCounts)
+			&& AppendArrayDigest(DigestBuilder, Snapshot.DetailTriangleCounts)
+			&& AppendArrayDigest(DigestBuilder, Snapshot.DetailTriangles) && AppendArrayDigest(DigestBuilder, Flags)
+			&& AppendArrayDigest(DigestBuilder, LinkIds) && AppendArrayDigest(DigestBuilder, LinkStarts)
+			&& AppendArrayDigest(DigestBuilder, LinkEnds) && AppendArrayDigest(DigestBuilder, LinkAreas)
+			&& AppendArrayDigest(DigestBuilder, LinkFlags) && AppendArrayDigest(DigestBuilder, LinkOwners)
+			&& AppendArrayDigest(DigestBuilder, LinkSecondaryStarts) && AppendArrayDigest(DigestBuilder, LinkSecondaryEnds);
+		if (!bValidArrays)
 		{
 			Provider.RejectPayload();
 			return true;
 		}
 
-		Polygons->Flags.Append(Flags.GetData(), Flags.Num());
-		Polygons->PolyRefBase = Data.GetValue<uint64>("PolyRefBase");
-		Polygons->PayloadBytes += 8 + Flags.Num() * sizeof(uint16);
-		Event.Polygons = MoveTemp(Polygons);
+		const FXxHash128 Digest = DigestBuilder.Finalize();
+		TSharedPtr<const FNavigationTilePolygons> Polygons = Provider.ReuseGeometry(ContentHash, Digest);
+		if (!Polygons)
+		{
+			TSharedPtr<FNavigationTilePolygons> Decoded = DecodePolygons(SnapshotBounds, ContentHash, Snapshot);
+			if (!Decoded || Flags.Num() != Decoded->Areas.Num() || !DecodeLinks(*Decoded, LinkIds, LinkStarts, LinkEnds,
+				LinkAreas, LinkFlags, LinkOwners, LinkSecondaryStarts, LinkSecondaryEnds))
+			{
+				Provider.RejectPayload();
+				return true;
+			}
+
+			Decoded->Flags.Append(Flags.GetData(), Flags.Num());
+			Decoded->PolyRefBase = PolyRefBase;
+			Decoded->PayloadBytes += 8 + Flags.Num() * sizeof(uint16);
+			Provider.StoreGeometry(ContentHash, Digest, Decoded.ToSharedRef());
+			Polygons = MoveTemp(Decoded);
+		}
+
+		Event.SetPolygons(MoveTemp(Polygons));
 		Event.bPathPinned = Data.GetValue<bool>("PathPinned");
 	}
 

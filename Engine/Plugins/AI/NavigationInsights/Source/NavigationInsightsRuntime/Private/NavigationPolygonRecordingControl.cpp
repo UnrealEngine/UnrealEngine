@@ -9,6 +9,7 @@
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Logging/LogMacros.h"
 #include "Misc/App.h"
@@ -36,6 +37,17 @@ DEFINE_LOG_CATEGORY_STATIC(LogNavigationRecordingStartup, Log, All);
 
 namespace UE::Navigation
 {
+	static TAutoConsoleVariable<int32> CVarRecordPolygonsByDefault(
+		TEXT("ai.debug.nav.Recording.RecordPolygonsByDefault"),
+		1,
+		TEXT("Start Navigation Insights recordings with polygon tile recording enabled when no explicit UI override is set (0 disables, 1 enables)."),
+		ECVF_Default);
+
+	static bool ShouldRecordPolygonsByDefault()
+	{
+		return IsNavigationInsightsEnabled() && CVarRecordPolygonsByDefault.GetValueOnAnyThread() != 0;
+	}
+
 	static FGuid GetPolygonRecordingRuntimeId()
 	{
 		static const FGuid RuntimeId = FGuid::NewGuid();
@@ -139,16 +151,17 @@ namespace UE::Navigation
 
 	void FNavigationPolygonRecordingControl::ApplyChannel(bool bEnabled)
 	{
-		ApplyRecordingLimits(bEnabled);
+		const bool bEffectiveEnabled = bEnabled && IsNavigationInsightsEnabled();
+		ApplyRecordingLimits(bEffectiveEnabled);
 		if (Operations.bRecordingSupported && Operations.ReadChannel().bAvailable)
 		{
-			Operations.ToggleChannel(bEnabled);
+			Operations.ToggleChannel(bEffectiveEnabled);
 		}
 	}
 
 	void FNavigationPolygonRecordingControl::ResetPreference(EPolygonRecordingChannelOwner ChannelOwner)
 	{
-		if (bHasMutation)
+		if (bHasMutation || bDefaultApplied)
 		{
 			Operations.CloseViewerWindows();
 			if (ChannelOwner == EPolygonRecordingChannelOwner::Rewind)
@@ -162,6 +175,7 @@ namespace UE::Navigation
 		}
 
 		bHasMutation = false;
+		bDefaultApplied = false;
 		bDesiredEnabled = false;
 		bHasRecordingLimits = false;
 		MutationRequestId.Invalidate();
@@ -199,8 +213,10 @@ namespace UE::Navigation
 		Status.ControlEpoch = ControlEpoch;
 		Status.bDesiredEnabled = bDesiredEnabled;
 		Status.bRecordingStarted = Phase == EPhase::Started;
+		Status.bRecordPolygonsByDefault = !bHasMutation && Operations.bRecordingSupported && ShouldRecordPolygonsByDefault();
 		GetNavigationTileRecordingLimits(Status.PolygonWindowTiles, Status.PolygonBytesPerSecond);
 		const FPolygonRecordingChannel Channel = Operations.ReadChannel();
+		const bool bInsightsEnabled = IsNavigationInsightsEnabled();
 		Status.bChannelAvailable = Operations.bRecordingSupported && Channel.bAvailable;
 		Status.bChannelEnabled = Status.bChannelAvailable && Channel.bEnabled;
 		if (!Operations.bRecordingSupported)
@@ -211,7 +227,13 @@ namespace UE::Navigation
 		{
 			Status.Reason = ENavigationPolygonRecordingReason::ChannelUnavailable;
 		}
-		else if (bHasMutation && Channel.bEnabled != (bDesiredEnabled && Status.bRecordingStarted))
+		else if (!bInsightsEnabled)
+		{
+			// Kill switch intentionally suppresses recording; report disabled rather than an apply failure.
+			Status.Result = ENavigationPolygonRecordingResult::Accepted;
+			Status.Reason = ENavigationPolygonRecordingReason::None;
+		}
+		else if ((bHasMutation || bDefaultApplied) && Channel.bEnabled != (bDesiredEnabled && Status.bRecordingStarted))
 		{
 			Status.Result = ENavigationPolygonRecordingResult::Rejected;
 			Status.Reason = ENavigationPolygonRecordingReason::ApplyFailed;
@@ -257,11 +279,12 @@ namespace UE::Navigation
 	FPolygonRecordingPublication FNavigationPolygonRecordingControl::HandleRequestLocked(
 		const FNavigationPolygonRecordingRequestMessage& Request, bool bAllowSessionBootstrap)
 	{
+		const bool bMutates = Request.bSetEnabled || Request.bSetRecordingLimits;
 		const bool bIdentityMatches = Identity.SessionId.IsValid() && Identity.InstanceId.IsValid()
 			&& Request.InstanceId == Identity.InstanceId
-			&& (Request.RuntimeId == RuntimeId || (!Request.bSetEnabled && !Request.RuntimeId.IsValid()))
+			&& (Request.RuntimeId == RuntimeId || (!bMutates && !Request.RuntimeId.IsValid()))
 			&& (Request.SessionId == Identity.SessionId
-				|| (bAllowSessionBootstrap && !Request.bSetEnabled && !Request.SessionId.IsValid()));
+				|| (bAllowSessionBootstrap && !bMutates && !Request.SessionId.IsValid()));
 		if (!bIdentityMatches)
 		{
 			FPolygonRecordingPublication Publication = Snapshot(Request.RequestId);
@@ -271,7 +294,7 @@ namespace UE::Navigation
 			return Publication;
 		}
 
-		if (Request.bSetEnabled && (!Request.ControlClientId.IsValid() || Request.MutationSequence == 0
+		if (bMutates && (!Request.ControlClientId.IsValid() || Request.MutationSequence == 0
 			|| (Request.bSetRecordingLimits && (Request.PolygonWindowTiles < 1 || Request.PolygonWindowTiles > 63
 				|| Request.PolygonBytesPerSecond < 1024 || Request.PolygonBytesPerSecond > 16 * 1024 * 1024))))
 		{
@@ -281,7 +304,7 @@ namespace UE::Navigation
 			return Publication;
 		}
 
-		if (Request.bSetEnabled && Operations.bRecordingSupported && Operations.ReadChannel().bAvailable)
+		if (bMutates && Operations.bRecordingSupported && Operations.ReadChannel().bAvailable)
 		{
 			if (Request.ControlEpoch != ControlEpoch)
 			{
@@ -310,13 +333,18 @@ namespace UE::Navigation
 
 			const FGuid PreviousMutationRequestId = MutationRequestId;
 			const bool bPreviouslyHadMutation = bHasMutation;
+			const bool bPreviouslyDefaultApplied = bDefaultApplied;
 			const bool bPreviousDesiredEnabled = bDesiredEnabled;
 			const bool bPreviousRecordingLimits = bHasRecordingLimits;
 			const int32 PreviousWindowTiles = PolygonWindowTiles;
 			const int32 PreviousBytesPerSecond = PolygonBytesPerSecond;
-			MutationRequestId = Request.RequestId;
-			bHasMutation = true;
-			bDesiredEnabled = Request.bEnabled;
+			if (Request.bSetEnabled)
+			{
+				MutationRequestId = Request.RequestId;
+				bHasMutation = true;
+				bDefaultApplied = false;
+				bDesiredEnabled = Request.bEnabled;
+			}
 			if (Request.bSetRecordingLimits)
 			{
 				bHasRecordingLimits = true;
@@ -324,7 +352,7 @@ namespace UE::Navigation
 				PolygonBytesPerSecond = Request.PolygonBytesPerSecond;
 			}
 
-			const bool bApplicableEnabled = bDesiredEnabled && Phase == EPhase::Started;
+			const bool bApplicableEnabled = bDesiredEnabled && Phase == EPhase::Started && IsNavigationInsightsEnabled();
 			if (Operations.ReadChannel().bEnabled != bApplicableEnabled)
 			{
 				if (!bApplicableEnabled)
@@ -345,12 +373,14 @@ namespace UE::Navigation
 			{
 				MutationRequestId = PreviousMutationRequestId;
 				bHasMutation = bPreviouslyHadMutation;
+				bDefaultApplied = bPreviouslyDefaultApplied;
 				bDesiredEnabled = bPreviousDesiredEnabled;
 				bHasRecordingLimits = bPreviousRecordingLimits;
 				PolygonWindowTiles = PreviousWindowTiles;
 				PolygonBytesPerSecond = PreviousBytesPerSecond;
 				ApplyRecordingLimits(bDesiredEnabled && Phase == EPhase::Started);
 				Publication.Status.bDesiredEnabled = bDesiredEnabled;
+				Publication.Status.bRecordPolygonsByDefault = !bHasMutation && Operations.bRecordingSupported && ShouldRecordPolygonsByDefault();
 				GetNavigationTileRecordingLimits(
 					Publication.Status.PolygonWindowTiles, Publication.Status.PolygonBytesPerSecond);
 			}
@@ -440,9 +470,38 @@ namespace UE::Navigation
 
 		const bool bReset = RefreshIdentity();
 		Phase = EPhase::Started;
-		if (bHasMutation)
+		if (!IsNavigationInsightsEnabled())
+		{
+			if (bHasMutation || bDefaultApplied)
+			{
+				Operations.CloseViewerWindows();
+				ApplyChannel(false);
+			}
+			if (bDefaultApplied)
+			{
+				bDefaultApplied = false;
+				bDesiredEnabled = false;
+			}
+		}
+		else if (bHasMutation)
 		{
 			ApplyChannel(bDesiredEnabled);
+		}
+		else if (!bReset && ShouldRecordPolygonsByDefault() && !Operations.ReadChannel().bEnabled)
+		{
+			bDefaultApplied = true;
+			bDesiredEnabled = true;
+			ApplyChannel(true);
+		}
+		else if (!bReset && !ShouldRecordPolygonsByDefault())
+		{
+			if (bDefaultApplied)
+			{
+				Operations.CloseViewerWindows();
+				ApplyChannel(false);
+			}
+			bDefaultApplied = false;
+			bDesiredEnabled = false;
 		}
 
 		FPolygonRecordingPublication Publication = Snapshot(MutationRequestId);
@@ -466,7 +525,7 @@ namespace UE::Navigation
 		Phase = EPhase::Idle;
 		Operations.CloseViewerWindows();
 		Operations.ClearEditorViewpoints();
-		if (bHasMutation)
+		if (bHasMutation || bDefaultApplied)
 		{
 			// Rewind has already restored the polygon channel before calling the stop hook.
 			if (ChannelOwner == EPolygonRecordingChannelOwner::Rewind)
@@ -477,6 +536,11 @@ namespace UE::Navigation
 			{
 				ApplyChannel(false);
 			}
+		}
+		if (bDefaultApplied)
+		{
+			bDefaultApplied = false;
+			bDesiredEnabled = false;
 		}
 
 		FPolygonRecordingPublication Publication = Snapshot(MutationRequestId);
@@ -489,14 +553,44 @@ namespace UE::Navigation
 		return Publication;
 	}
 
+	FPolygonRecordingPublication FNavigationPolygonRecordingControl::DisableForKillSwitch()
+	{
+		UE::TScopeLock Lock(ControlLock);
+		if (bShutdown)
+		{
+			return {};
+		}
+
+		Operations.CloseViewerWindows();
+		Operations.ClearEditorViewpoints();
+		if (bHasMutation || bDefaultApplied || Operations.ReadChannel().bEnabled)
+		{
+			ApplyChannel(false);
+		}
+		if (bDefaultApplied)
+		{
+			bDefaultApplied = false;
+			bDesiredEnabled = false;
+		}
+
+		return Snapshot(MutationRequestId);
+	}
+
 	uint64 FNavigationPolygonRecordingControl::ReplaceEndpoint()
 	{
 		UE::TScopeLock Lock(ControlLock);
+		const bool bKeepDefaultStarted = Phase == EPhase::Started && bDefaultApplied && !bHasMutation && ShouldRecordPolygonsByDefault();
 		if (EndpointGeneration != 0 || Phase != EPhase::Idle)
 		{
 			ResetPreference();
 		}
 		RefreshIdentity();
+		if (bKeepDefaultStarted && Phase == EPhase::Started && !Operations.ReadChannel().bEnabled)
+		{
+			bDefaultApplied = true;
+			bDesiredEnabled = true;
+			ApplyChannel(true);
+		}
 		++EndpointGeneration;
 
 		return EndpointGeneration;
@@ -661,6 +755,52 @@ namespace UE::Navigation
 		Control.Reset();
 	}
 
+	void FNavigationPolygonRecordingExtension::DisableAllOwnedChannels()
+	{
+		TArray<uint64> ExtensionIds;
+		{
+			UE::TScopeLock Lock(ExtensionsLock);
+			for (FNavigationPolygonRecordingExtension* Extension = FirstExtension;
+				Extension; Extension = Extension->NextExtension)
+			{
+				ExtensionIds.Add(Extension->ExtensionId);
+			}
+		}
+
+		for (const uint64 Id : ExtensionIds)
+		{
+			WithExtension(Id, [](FNavigationPolygonRecordingExtension& Extension)
+			{
+				UE::TScopeLock Lock(Extension.ExtensionLock);
+				if (Extension.bHasSavedState && Extension.SavedState.bShutdown)
+				{
+					return;
+				}
+
+				Extension.bChannelsResendRequested = false;
+				Extension.DirtyDebugRecordingGeneration = 0;
+#if (UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED) && OBJECT_TRACE_ENABLED
+				for (FRecordingChannelState& State : Extension.RecordingChannels)
+				{
+					if (State.Channel)
+					{
+						// Channels enabled independently return to their original state. Rewind owns the
+						// baseline of its channels and saves no original state, so they turn off.
+						State.Channel->Toggle(State.bHasOriginalState && State.bOriginalEnabled);
+					}
+					State.bHasOriginalState = false;
+					State.Channel = nullptr;
+				}
+#endif
+				if (Extension.Control)
+				{
+					const TSharedRef<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe> LiveControl = Extension.Control.ToSharedRef();
+					Publish(LiveControl, LiveControl->DisableForKillSwitch(), Extension.ExtensionId);
+				}
+			});
+		}
+	}
+
 	void FNavigationPolygonRecordingExtension::Clear()
 	{
 		ResetNavigationPathfindingRecordingEpoch();
@@ -680,7 +820,7 @@ namespace UE::Navigation
 		{
 			UE::TScopeLock Lock(ExtensionLock);
 			Revision = StartRevision.load(std::memory_order_acquire);
-			if ((bHasSavedState && SavedState.bShutdown) || (IsRecording && !IsRecording()))
+			if ((bHasSavedState && SavedState.bShutdown) || (IsRecording && !IsRecording()) || !IsNavigationInsightsEnabled())
 			{
 				return;
 			}
@@ -709,7 +849,8 @@ namespace UE::Navigation
 	{
 		UE::TScopeLock Lock(ExtensionLock);
 		if (Revision != StartRevision.load(std::memory_order_acquire)
-			|| (bHasSavedState && SavedState.bShutdown) || (IsRecording && !IsRecording()))
+			|| (bHasSavedState && SavedState.bShutdown) || (IsRecording && !IsRecording())
+			|| !IsNavigationInsightsEnabled())
 		{
 			return;
 		}
@@ -730,6 +871,10 @@ namespace UE::Navigation
 
 	bool FNavigationPolygonRecordingExtension::EnableNavigationChannelsLocked()
 	{
+		if (!IsNavigationInsightsEnabled())
+		{
+			return false;
+		}
 		if (DirtyDebugRecordingGeneration == 0)
 		{
 			DirtyDebugRecordingGeneration = BeginNavigationDirtyDebugRecordingGeneration();
@@ -783,7 +928,8 @@ namespace UE::Navigation
 	{
 		UE::TScopeLock Lock(ExtensionLock);
 		if (Revision != StartRevision.load(std::memory_order_acquire)
-			|| (bHasSavedState && SavedState.bShutdown) || (IsRecording && !IsRecording()))
+			|| (bHasSavedState && SavedState.bShutdown) || (IsRecording && !IsRecording())
+			|| !IsNavigationInsightsEnabled())
 		{
 			return false;
 		}

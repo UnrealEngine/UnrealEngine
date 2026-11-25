@@ -26,6 +26,7 @@ struct FNavMeshDirtyIssueThresholds;
 
 namespace UE::Navigation
 {
+	bool IsNavigationInsightsEnabled();
 	bool IsNavigationInsightsCollectionRequested();
 	bool IsNavigationInsightsActive();
 	void PollNavigationInsightsGates();

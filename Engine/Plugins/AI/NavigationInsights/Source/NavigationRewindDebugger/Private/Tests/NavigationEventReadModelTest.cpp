@@ -8,7 +8,6 @@
 #include "Containers/ArrayView.h"
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
-#include "NavigationRewindSettings.h"
 #include "NavigationTilesTrace.h"
 #include "SNavigationDetails.h"
 #include "Templates/UnrealTemplate.h"
@@ -54,7 +53,7 @@ namespace UE::Navigation::Rewind::Tests
 		FNavigationStateEvent Event;
 		Event.NavDataId = NavDataId;
 		Event.Time = Time;
-		Event.Metrics.Append(Values.GetData(), Values.Num());
+		Event.SetMetrics(Values);
 		return Event;
 	}
 
@@ -69,7 +68,7 @@ namespace UE::Navigation::Rewind::Tests
 	{
 		uint64 Visits = 0;
 		TraceServices::FProviderReadScopeLock Read(Provider);
-		Provider.ReadEvents(Cursor, [&Model, &Visits](const FNavigationStateEvent& Event)
+		Provider.ReadEvents(Cursor, [&Model, &Visits](const FNavigationStateEventRef& Event)
 		{
 			++Visits;
 			Model.AppendNavigationEvent(Event);
@@ -132,7 +131,7 @@ bool FNavigationRewindHistogramTest::RunTest(const FString& Parameters)
 	Model.AppendNavigationEvent(MakeMetricsEvent(201, 5., Values));
 	const double NonFiniteValues[] = {std::numeric_limits<double>::quiet_NaN()};
 	Model.AppendNavigationEvent(MakeMetricsEvent(201, 6., NonFiniteValues));
-	TestTrue(TEXT("Histogram-only entries need no text row"), Model.Events.IsEmpty());
+	TestTrue(TEXT("Histogram-only entries need no text row"), Model.GetEvents().IsEmpty());
 	TestEqual(TEXT("Only finite metric values become numeric samples"), Model.Samples.Num(), 1);
 	for (int32 MetricIndex = 0; MetricIndex < UE::Navigation::HistogramMetricCount; ++MetricIndex)
 	{
@@ -147,7 +146,7 @@ bool FNavigationRewindHistogramTest::RunTest(const FString& Parameters)
 	}
 
 	Model.AppendNavigationEvent(MakeRowEvent(201, 6., TEXT("Info: name=Mesh")));
-	const TWeakPtr<FNavigationEventRow> WeakRow = Model.Events[0];
+	const TWeakPtr<FNavigationEventRow> WeakRow = Model.GetEvents()[0];
 	Model.Reset();
 	TestTrue(TEXT("Session close clears registry"), Model.Meshes.IsEmpty());
 	TestTrue(TEXT("Session close clears samples"), Model.Samples.IsEmpty());
@@ -178,13 +177,13 @@ bool FNavigationRewindLateEntryTest::RunTest(const FString& Parameters)
 	const TCHAR* const Row = TEXT("Dirty: source=Chunked");
 	AppendToProvider(Provider, MakeRowEvent(301, 20., Row));
 	ReadNewEvents(Provider, Cursor, Model);
-	TestEqual(TEXT("Initial provider entry consumed"), Model.Events.Num(), 1);
+	TestEqual(TEXT("Initial provider entry consumed"), Model.GetEvents().Num(), 1);
 	AppendToProvider(Provider, MakeRowEvent(301, 10., Row));
 	AppendToProvider(Provider, MakeRowEvent(301, 20., Row));
 	ReadNewEvents(Provider, Cursor, Model);
-	TestEqual(TEXT("Late and equal timestamps are each consumed"), Model.Events.Num(), 3);
+	TestEqual(TEXT("Late and equal timestamps are each consumed"), Model.GetEvents().Num(), 3);
 	ReadNewEvents(Provider, Cursor, Model);
-	TestEqual(TEXT("Unchanged provider is not decoded twice"), Model.Events.Num(), 3);
+	TestEqual(TEXT("Unchanged provider is not decoded twice"), Model.GetEvents().Num(), 3);
 	TArray<TSharedPtr<FNavigationEventRow>> Rows;
 	Model.FilterEvents(7, MeshId, NAME_None, FString(), Rows);
 	TestEqual(TEXT("Corrected mesh remains filterable with all late entries"), Rows.Num(), 3);
@@ -229,20 +228,16 @@ bool FNavigationRewindDroppedRecordsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Backward scrub selects earlier counter"),
 		Model.GetDroppedRecordsAt(1, MeshA, 15.), 2.);
 	Model.AppendNavigationEvent(MakeRowEvent(401, 1000., TEXT("Info: name=MeshA")));
-	Model.UpdateHistoryRetention(1.);
-	TestEqual(TEXT("A stopped mesh retains its cumulative counter after folding"),
+	TestEqual(TEXT("A stopped mesh keeps its cumulative counter long after its last sample"),
 		Model.GetDroppedRecordsAt(1, MeshA, 1000.), 5.);
-	TestEqual(TEXT("Folding retains the latest counter for every mesh"),
+	TestEqual(TEXT("Every mesh keeps its latest counter"),
 		Model.GetDroppedRecordsAt(1, RewindDebugger::FObjectId(), 1000.), 105.);
-	TestEqual(TEXT("Only one cumulative baseline per mesh survives the cut"), Model.Samples.Num(), 2);
 	AppendDropped(402, 1010., 150.);
-	TestEqual(TEXT("A later sample supersedes its folded baseline"),
+	TestEqual(TEXT("A later sample supersedes the earlier one"),
 		Model.GetDroppedRecordsAt(1, RewindDebugger::FObjectId(), 1010.), 155.);
-	Model.AppendNavigationEvent(MakeRowEvent(401, 2000., TEXT("Info: name=MeshA")));
-	Model.UpdateHistoryRetention(1.);
-	TestEqual(TEXT("Repeated folds preserve stopped and updated mesh counters"),
-		Model.GetDroppedRecordsAt(1, RewindDebugger::FObjectId(), 2000.), 155.);
-	TestEqual(TEXT("Repeated folds keep one baseline per mesh"), Model.Samples.Num(), 2);
+	TestEqual(TEXT("Scrubbing back to the start still reads the first counters"),
+		Model.GetDroppedRecordsAt(1, MeshA, 10.), 2.);
+	TestEqual(TEXT("The model keeps every sample of the session"), Model.Samples.Num(), 5);
 
 	return true;
 }
@@ -325,7 +320,7 @@ bool FNavigationWorldCandidateCacheTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Traced navigation classes alone are not candidates"), Model.GetWorldCandidates().IsEmpty());
 	FNavigationStateEvent Settings;
 	Settings.Kind = ENavigationRecordKind::Info;
-	Settings.Setting = FName("ai.debug.nav.Tiles.WindowTiles");
+	Settings.GetOrAddRarePayload().Setting = FName("ai.debug.nav.Tiles.WindowTiles");
 	Model.AppendNavigationEvent(Settings);
 	Model.AppendNavigationEvent(MakeRowEvent(101, 1., TEXT("Undecoded text")));
 	Model.CommitWorldSelection(Model.GetSessionGeneration(), Native);
@@ -426,7 +421,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationEventIngestionVisitsTest,
 bool FNavigationEventIngestionVisitsTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Navigation::Rewind::Tests;
-	TGuardValue<double> HistorySetting(GetMutableDefault<UNavigationRewindSettings>()->KeepHistoryMinutes, 10.);
 	FNavigationEventReadModel Model;
 	const RewindDebugger::FObjectId MeshId(301);
 	Model.AddMesh({MeshId, 7, TEXT("Mesh")});
@@ -440,11 +434,11 @@ bool FNavigationEventIngestionVisitsTest::RunTest(const FString& Parameters)
 		Visits += ReadNewEvents(Provider, Cursor, Model);
 	}
 	TestEqual(TEXT("Each appended entry is visited once"), Visits, uint64(InitialCount));
-	TestEqual(TEXT("Consumed visits never duplicate decoded rows"), Model.Events.Num(), InitialCount);
+	TestEqual(TEXT("Consumed visits never duplicate decoded rows"), Model.GetEvents().Num(), InitialCount);
 	AppendToProvider(Provider, MakeRowEvent(301, 3.25, TEXT("Dirty: source=Late")));
 	AppendToProvider(Provider, MakeRowEvent(301, 4.5, TEXT("Dirty: source=Late")));
 	ReadNewEvents(Provider, Cursor, Model);
-	TestEqual(TEXT("Late rows are ingested exactly once"), Model.Events.Num(), InitialCount + 2);
+	TestEqual(TEXT("Late rows are ingested exactly once"), Model.GetEvents().Num(), InitialCount + 2);
 	TestEqual(TEXT("Unchanged provider causes no visits"), ReadNewEvents(Provider, Cursor, Model), uint64(0));
 	TArray<TSharedPtr<FNavigationEventRow>> Rows;
 	Model.FilterEvents(7, MeshId, NAME_None, TEXT("Late"), Rows);
@@ -461,71 +455,81 @@ bool FNavigationEventIngestionVisitsTest::RunTest(const FString& Parameters)
 	AppendToProvider(NewProvider, MakeRowEvent(301, 1., TEXT("Dirty: source=Late")));
 	TestEqual(TEXT("The new session starts at its first entry"), ReadNewEvents(NewProvider, NewCursor, Model), uint64(1));
 	TestTrue(TEXT("Session reset advances the generation"), Model.GetSessionGeneration() > Generation);
-	TestEqual(TEXT("Session reset clears the old rows"), Model.Events.Num(), 1);
+	TestEqual(TEXT("Session reset clears the old rows"), Model.GetEvents().Num(), 1);
 	TestEqual(TEXT("The new session's unchanged provider causes no visits"), ReadNewEvents(NewProvider, NewCursor, Model), uint64(0));
-	TestEqual(TEXT("The new session entry is consumed only once"), Model.Events.Num(), 1);
+	TestEqual(TEXT("The new session entry is consumed only once"), Model.GetEvents().Num(), 1);
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationIndependentWorldHistoryTest,
-	"System.Navigation.Insights.Rewind.ReadModel.IndependentWorldHistory",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationWholeSessionHistoryTest,
+	"System.Navigation.Insights.Rewind.ReadModel.WholeSessionHistory",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FNavigationIndependentWorldHistoryTest::RunTest(const FString& Parameters)
+bool FNavigationWholeSessionHistoryTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Navigation::Rewind::Tests;
-	TGuardValue<double> HistorySetting(GetMutableDefault<UNavigationRewindSettings>()->KeepHistoryMinutes, 10.);
+	// The removed time setting kept 10 minutes by default and 60 at most; these events span more than both.
+	constexpr double LongAfter = 3700.;
 	FNavigationEventReadModel Model;
 	Model.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Fast")});
 	Model.AddMesh({RewindDebugger::FObjectId(502), 2, TEXT("Slow")});
 	Model.AppendNavigationEvent(MakeRowEvent(501, 0., TEXT("Tiles: x=0 y=0 layer=0 state=Running z_known=0")));
-	Model.AppendNavigationEvent(MakeDirtyEvent(501, 701., TEXT("Fast")));
+	Model.AppendNavigationEvent(MakeDirtyEvent(501, 0.5, TEXT("Early")));
+	Model.AppendNavigationEvent(MakeRowEvent(501, LongAfter, TEXT("Tiles: x=0 y=0 layer=0 state=Rebuilt z_known=0")));
+	Model.AppendNavigationEvent(MakeDirtyEvent(501, LongAfter + 1., TEXT("Fast")));
 	Model.AppendNavigationEvent(MakeRowEvent(502, 1., TEXT("Tiles: x=2 y=3 layer=0 state=Running z_known=0")));
 	Model.AppendNavigationEvent(MakeDirtyEvent(502, 2., TEXT("Slow")));
-	TestEqual(TEXT("The fast world's cut uses its own elapsed clock"), Model.GetEventsFoldedBefore(501), 101.);
-	TestEqual(TEXT("The slower world's current history is untrimmed"), Model.GetEventsFoldedBefore(502), -DBL_MAX);
+	TestEqual(TEXT("Every row stays listed"), Model.GetEvents().Num(), 6);
+	const TOptional<double> Earliest = Model.GetEarliestEventTime();
+	TestTrue(TEXT("The earliest event stays reachable"), Earliest.IsSet() && Earliest.GetValue() == 0.);
+
 	FNavigationCursorState State;
+	Model.StateModel.ReadAt(1., 1., State);
+	if (TestTrue(TEXT("The fast world exists at the start of the recording"), State.Meshes.Contains(501)))
+	{
+		const FNavigationCursorTile* const Tile = State.Meshes.FindChecked(501).Tiles.Find({0, 0, 0});
+		TestTrue(TEXT("Scrubbing back an hour restores the early tile state"), Tile && Tile->State == ENavigationTileState::Running);
+		TestEqual(TEXT("Scrubbing back an hour restores the early dirty request"), State.Meshes.FindChecked(501).DirtyRequests.Num(), 1);
+	}
 	Model.StateModel.ReadAt(2., 1., State);
-	TestFalse(TEXT("A fast world's folded future state does not leak into the slow cursor"), State.Meshes.Contains(501));
-	if (TestTrue(TEXT("A world arriving after another world's cut still retains its current state"), State.Meshes.Contains(502)))
+	if (TestTrue(TEXT("The slow world keeps its early state"), State.Meshes.Contains(502)))
 	{
 		TestTrue(TEXT("The slow world's tile remains available"), State.Meshes.FindChecked(502).Tiles.Contains({2, 3, 0}));
 	}
-	Model.StateModel.ReadAt(701., 1., State);
-	if (TestTrue(TEXT("A later fast-world seek restores its folded baseline"), State.Meshes.Contains(501)))
+	Model.StateModel.ReadAt(LongAfter + 1., 1., State);
+	if (TestTrue(TEXT("The fast world exists at the end"), State.Meshes.Contains(501)))
 	{
-		TestTrue(TEXT("The fast-world baseline retains its tile"), State.Meshes.FindChecked(501).Tiles.Contains({0, 0, 0}));
+		const FNavigationCursorTile* const Tile = State.Meshes.FindChecked(501).Tiles.Find({0, 0, 0});
+		TestTrue(TEXT("The late tile state replaces the early one"), Tile && Tile->State == ENavigationTileState::Rebuilt);
 	}
-	UE::Navigation::FPathfindingRecord Query;
-	Query.Id = 77;
-	Query.OwnerId = 7;
-	Query.WorldId = 3;
-	Query.RecordingTime = 1.;
-	FNavigationStateEvent QueryEvent;
-	QueryEvent.Kind = ENavigationRecordKind::Pathfind;
-	QueryEvent.Time = Query.RecordingTime;
-	QueryEvent.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query);
-	Model.AppendNavigationEvent(QueryEvent);
-	TestTrue(TEXT("A navdata-free pathfind uses its recorded world clock"), Model.PathfindingQueries.Contains(Query.Id));
-	for (int32 Index = 0; Index <= FNavigationEventReadModel::HistorySafetyEventLimit; ++Index)
+	Model.StateModel.ReadAt(1., 1., State);
+	const FNavigationCursorTile* const Rewound = State.Meshes.Contains(501) ? State.Meshes.FindChecked(501).Tiles.Find({0, 0, 0}) : nullptr;
+	TestTrue(TEXT("Scrubbing back again after the late read restores the early state"),
+		Rewound && Rewound->State == ENavigationTileState::Running);
+
+	TArray<TSharedPtr<FNavigationEventRow>> Rows;
+	Model.FilterEvents(1, RewindDebugger::FObjectId(501), NAME_None, TEXT("source=Early"), Rows);
+	TestEqual(TEXT("The raw text search finds a row an hour older than the newest"), Rows.Num(), 1);
+
+	// The removed safety limit folded history past this many rows.
+	constexpr int32 RemovedEventLimit = 50000;
+	for (int32 Index = 0; Index <= RemovedEventLimit; ++Index)
 	{
-		Model.AppendNavigationEvent(MakeRowEvent(502, 1., TEXT("Tiles: x=2 y=3 layer=0 state=Running z_known=0")));
+		Model.AppendNavigationEvent(MakeRowEvent(502, 3., TEXT("Tiles: x=2 y=3 layer=0 state=Running z_known=0")));
 	}
-	TestTrue(TEXT("Independent clocks still obey the shared hard memory limit"),
-		Model.Events.Num() <= FNavigationEventReadModel::HistorySafetyEventLimit);
-	TestEqual(TEXT("A slower world can be cut explicitly by memory pressure"), Model.GetHistoryCutReason(), FString(TEXT("memory limit")));
-	TestTrue(TEXT("The memory cut is local to the affected clock"), Model.GetEventsFoldedBefore(502) > 1.);
+	TestEqual(TEXT("More rows than the removed limit all stay listed"), Model.GetEvents().Num(), RemovedEventLimit + 7);
+	Model.FilterEvents(1, RewindDebugger::FObjectId(501), NAME_None, TEXT("source=Early"), Rows);
+	TestEqual(TEXT("The oldest row is still found after the extra rows"), Rows.Num(), 1);
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationEventFoldingTest,
-	"System.Navigation.Insights.Rewind.ReadModel.SharedHistoryCut",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationLateRowsTest,
+	"System.Navigation.Insights.Rewind.ReadModel.LateRowsAndOrder",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FNavigationEventFoldingTest::RunTest(const FString& Parameters)
+bool FNavigationLateRowsTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Navigation::Rewind::Tests;
-	TGuardValue<double> HistorySetting(GetMutableDefault<UNavigationRewindSettings>()->KeepHistoryMinutes, 10.);
 	FNavigationEventReadModel Model;
 	Model.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Busy")});
 	Model.AddMesh({RewindDebugger::FObjectId(502), 1, TEXT("Quiet")});
@@ -533,35 +537,19 @@ bool FNavigationEventFoldingTest::RunTest(const FString& Parameters)
 	Model.AppendNavigationEvent(MakeDirtyEvent(502, 1., TEXT("Quiet")));
 	Model.AppendNavigationEvent(MakeDirtyEvent(501, 1., TEXT("Busy")));
 	Model.AppendNavigationEvent(MakeDirtyEvent(501, 601., TEXT("Newest")));
-	Model.UpdateHistoryRetention(10.);
-	TestEqual(TEXT("The time setting cuts at newest minus ten minutes"), Model.GetEventsFoldedBefore(), 1.);
-	TestEqual(TEXT("The state and row stores share one cut"), Model.StateModel.GetTrimmedBefore(), 1.);
-	TestEqual(TEXT("Rows at the cut are retained"), Model.Events.Num(), 3);
-	TestEqual(TEXT("The cut explains its time-setting cause"), Model.GetHistoryCutReason(), FString(TEXT("time setting")));
-
-	Model.AppendNavigationEvent(MakeDirtyEvent(501, 0.5, TEXT("TooLate")));
-	Model.AppendNavigationEvent(MakeDirtyEvent(502, 1., TEXT("AtCut")));
-	TestEqual(TEXT("Late rows before the cut are dropped and rows at it survive"), Model.Events.Num(), 4);
-	Model.AppendNavigationEvent(MakeDirtyEvent(501, 602., TEXT("MoveCut")));
+	Model.AppendNavigationEvent(MakeDirtyEvent(501, 0.5, TEXT("Late")));
+	TestEqual(TEXT("A late row ten minutes older than the newest is kept"), Model.GetEvents().Num(), 5);
+	const TOptional<double> Earliest = Model.GetEarliestEventTime();
+	TestTrue(TEXT("The earliest time counts the first row, not the latest arrival"), Earliest.IsSet() && Earliest.GetValue() == 0.);
 	FNavigationCursorState State;
-	Model.StateModel.ReadAt(602., 1., State);
-	TestEqual(TEXT("Both stores advance to the same time"), Model.StateModel.GetTrimmedBefore(), Model.GetEventsFoldedBefore());
-	TestEqual(TEXT("The quiet mesh folds at the shared cut"), State.Meshes.FindChecked(502).DirtyRequests.Num(), 0);
-	TestEqual(TEXT("The busy mesh retains newer requests"), State.Meshes.FindChecked(501).DirtyRequests.Num(), 2);
-	TestEqual(TEXT("Folding retains the tile state at the cut"),
-		State.Meshes.FindChecked(501).Tiles.FindChecked({0, 0, 0}).State, ENavigationTileState::Running);
+	Model.StateModel.ReadAt(601., 1., State);
 	const TArray<FNavigationDirtySourceSummary> QuietSources = State.Meshes.FindChecked(502).GetDirtySources();
-	if (TestEqual(TEXT("The quiet mesh keeps one folded source per name"), QuietSources.Num(), 2))
+	if (TestEqual(TEXT("The quiet mesh keeps its early source"), QuietSources.Num(), 1))
 	{
-		int32 FoldedRequests = 0;
-		for (const FNavigationDirtySourceSummary& Source : QuietSources)
-		{
-			FoldedRequests += Source.Totals.Requests;
-		}
-		TestEqual(TEXT("The quiet mesh's folded totals remain available"), FoldedRequests, 2);
+		TestEqual(TEXT("The quiet mesh's early request still counts"), QuietSources[0].Totals.Requests, 1);
 	}
 	Model.Reset();
-	TestEqual(TEXT("Reset clears the shared cut"), Model.GetEventsFoldedBefore(), -DBL_MAX);
+	TestFalse(TEXT("Reset clears the earliest time"), Model.GetEarliestEventTime().IsSet());
 	FNavigationEventReadModel EqualTime;
 	for (const uint64 QueryId : {9ull, 2ull, 7ull})
 	{
@@ -572,7 +560,7 @@ bool FNavigationEventFoldingTest::RunTest(const FString& Parameters)
 		Query->RecordingTime = 8.;
 		FNavigationStateEvent Event;
 		Event.Time = 8.;
-		Event.Pathfinding = Query;
+		Event.SetPathfinding(Query);
 		EqualTime.AppendNavigationEvent(Event);
 	}
 	TestEqual(TEXT("Equal-time owner pathfinds sort by query ID"),
@@ -588,82 +576,64 @@ bool FNavigationEventFoldingTest::RunTest(const FString& Parameters)
 		Query->RecordingTime = Time;
 		FNavigationStateEvent Event;
 		Event.Time = Time;
-		Event.Pathfinding = Query;
+		Event.SetPathfinding(Query);
 		Ordered.AppendNavigationEvent(Event);
 		const TSharedRef<UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe> Invalidation =
 			MakeShared<UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>();
 		Invalidation->NavDataId = 909;
 		Invalidation->RecordingTime = Time;
-		Event.Pathfinding.Reset();
-		Event.PathInvalidation = Invalidation;
+		Event.SetPathInvalidation(Invalidation);
 		Ordered.AppendNavigationEvent(Event);
 		const TSharedRef<UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe> Async =
 			MakeShared<UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>();
 		Async->AsyncId = 1;
 		Async->NavDataId = 909;
 		Async->RecordingTime = Time;
-		Event.PathInvalidation.Reset();
-		Event.PathfindingAsync = Async;
+		Event.SetPathfindingAsync(Async);
 		Ordered.AppendNavigationEvent(Event);
 		const double Values[] = {Time};
 		Ordered.AppendNavigationEvent(MakeMetricsEvent(0, Time, Values));
 	}
-	Ordered.UpdateHistoryRetention(1.);
-	TestEqual(TEXT("Out-of-order owner pathfinds expire only their sorted prefix"),
-		Ordered.PathfindingQueriesByOwner.FindChecked(7), TArray<uint64>({60, 70}));
-	TestFalse(TEXT("Expired pathfind payloads leave the map"), Ordered.PathfindingQueries.Contains(5));
-	TestEqual(TEXT("Invalidation expiry retains newer arrivals"), Ordered.PathfindingInvalidations.Num(), 2);
-	TestEqual(TEXT("Async expiry retains newer arrivals"), Ordered.PathfindingAsyncEvents.FindChecked(1).Num(), 2);
-	TestEqual(TEXT("Loss expiry retains newer arrivals and the earlier baseline"), Ordered.Samples.Num(), 3);
+	TestEqual(TEXT("Out-of-order owner pathfinds are sorted and all kept"),
+		Ordered.PathfindingQueriesByOwner.FindChecked(7), TArray<uint64>({5, 60, 70}));
+	TestTrue(TEXT("The oldest pathfind payload stays in the map"), Ordered.PathfindingQueries.Contains(5));
+	TestEqual(TEXT("Every invalidation is kept"), Ordered.PathfindingInvalidations.Num(), 3);
+	TestEqual(TEXT("Every async stage is kept"), Ordered.PathfindingAsyncEvents.FindChecked(1).Num(), 3);
+	TestEqual(TEXT("Every loss sample is kept"), Ordered.Samples.Num(), 3);
 	if (Ordered.Samples.IsValidIndex(0))
 	{
-		TestEqual(TEXT("The retained loss baseline precedes the cut"), Ordered.Samples[0].RecordingTime, 5.);
+		TestEqual(TEXT("Loss samples are time sorted"), Ordered.Samples[0].RecordingTime, 5.);
 	}
-	const uint64* const OwnerStorage = Ordered.PathfindingQueriesByOwner.FindChecked(7).GetData();
-	Ordered.AppendNavigationEvent(MakeRowEvent(0, 10., TEXT("Info: name=AtCut")));
-	Ordered.AppendNavigationEvent(MakeRowEvent(0, 71., TEXT("Info: name=Advance")));
-	Ordered.UpdateHistoryRetention(1.);
-	TestEqual(TEXT("The aggregate cut retains the independent pathfinding domain's boundary"), Ordered.GetEventsFoldedBefore(), 10.);
-	TestTrue(TEXT("Advancing retention without expired pathfinds preserves the owner index storage"),
-		Ordered.PathfindingQueriesByOwner.FindChecked(7).GetData() == OwnerStorage);
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationOversizedGroupFoldTest,
-	"System.Navigation.Insights.Rewind.ReadModel.MemoryHistoryCut",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationNoEventCapTest,
+	"System.Navigation.Insights.Rewind.ReadModel.NoEventCap",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FNavigationOversizedGroupFoldTest::RunTest(const FString& Parameters)
+bool FNavigationNoEventCapTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Navigation::Rewind::Tests;
+	// The removed safety limit folded history past this many rows.
+	constexpr int32 RemovedEventLimit = 50000;
 	FNavigationEventReadModel Model;
 	Model.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Mesh")});
-	for (int32 Index = 0; Index <= FNavigationEventReadModel::HistorySafetyEventLimit; ++Index)
+	for (int32 Index = 0; Index <= RemovedEventLimit; ++Index)
 	{
 		Model.AppendNavigationEvent(MakeDirtyEvent(501, Index * 0.001, TEXT("Wall")));
 	}
-	TestTrue(TEXT("The safety limit releases the oldest complete timestamps"),
-		Model.Events.Num() <= FNavigationEventReadModel::HistorySafetyEventLimit);
-	TestTrue(TEXT("The safety limit moves the cut within the kept time span"), Model.GetEventsFoldedBefore() > 0.);
-	TestEqual(TEXT("The safety cut is shared with the state model"),
-		Model.GetEventsFoldedBefore(), Model.StateModel.GetTrimmedBefore());
-	TestEqual(TEXT("The cut names its memory cause"), Model.GetHistoryCutReason(), FString(TEXT("memory limit")));
+	TestEqual(TEXT("Every row past the removed limit stays listed"), Model.GetEvents().Num(), RemovedEventLimit + 1);
 	FNavigationCursorState State;
 	Model.StateModel.ReadAt(50., 1., State);
-	TestEqual(TEXT("Dirty requests use the same safety cut"),
-		State.Meshes.FindChecked(501).DirtyRequests.Num(), Model.Events.Num());
-
-	const double Cut = Model.GetEventsFoldedBefore();
-	const int32 BeforeLate = Model.Events.Num();
-	Model.AppendNavigationEvent(MakeDirtyEvent(501, Cut, TEXT("AtCut")));
-	TestEqual(TEXT("The shared cut allows late rows at its timestamp"), Model.Events.Num(), BeforeLate + 1);
-	Model.AppendNavigationEvent(MakeDirtyEvent(501, 50., TEXT("Newest")));
-	TestEqual(TEXT("The newest timestamp remains open for more rows"), Model.Events.Last()->RecordingTime, 50.);
+	TestEqual(TEXT("Every dirty request stays in the state"),
+		State.Meshes.FindChecked(501).DirtyRequests.Num(), Model.GetEvents().Num());
+	Model.AppendNavigationEvent(MakeDirtyEvent(501, 0., TEXT("Late")));
+	TestEqual(TEXT("A late row at the first timestamp is kept"), Model.GetEvents().Num(), RemovedEventLimit + 2);
 
 	FNavigationEventReadModel Paused;
 	Paused.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Mesh")});
-	for (int32 Index = 0; Index <= FNavigationEventReadModel::HistorySafetyEventLimit; ++Index)
+	for (int32 Index = 0; Index <= RemovedEventLimit; ++Index)
 	{
 		FNavigationStateEvent Event;
 		Event.Time = 1.;
@@ -684,7 +654,7 @@ bool FNavigationOversizedGroupFoldTest::RunTest(const FString& Parameters)
 				Query.WorldId = 1;
 				Query.RecordingTime = 1.;
 				Event.Kind = ENavigationRecordKind::Pathfind;
-				Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query);
+				Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query));
 				break;
 			}
 			case 2:
@@ -694,8 +664,8 @@ bool FNavigationOversizedGroupFoldTest::RunTest(const FString& Parameters)
 				Invalidation.NavDataId = 501;
 				Invalidation.RecordingTime = 1.;
 				Event.Kind = ENavigationRecordKind::PathInvalidated;
-				Event.PathInvalidation =
-					MakeShared<UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>(Invalidation);
+				Event.SetPathInvalidation(
+					MakeShared<UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>(Invalidation));
 				break;
 			}
 			default:
@@ -705,7 +675,7 @@ bool FNavigationOversizedGroupFoldTest::RunTest(const FString& Parameters)
 				Async.NavDataId = 501;
 				Async.RecordingTime = 1.;
 				Event.Kind = ENavigationRecordKind::PathAsync;
-				Event.PathfindingAsync = MakeShared<UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>(Async);
+				Event.SetPathfindingAsync(MakeShared<UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>(Async));
 				break;
 			}
 		}
@@ -713,29 +683,90 @@ bool FNavigationOversizedGroupFoldTest::RunTest(const FString& Parameters)
 		Paused.AppendNavigationEvent(Event);
 	}
 
-	TestTrue(TEXT("An oversized paused timestamp folds every row in the group"), Paused.Events.IsEmpty());
-	TestTrue(TEXT("The paused cut passes the entire timestamp"), Paused.GetEventsFoldedBefore() > 1.);
-	TestEqual(TEXT("The paused divider identifies the safety bound"), Paused.GetHistoryCutReason(), FString(TEXT("memory limit")));
-	TestTrue(TEXT("Paused queries and owner indexes are released"),
-		Paused.PathfindingQueries.IsEmpty() && Paused.PathfindingQueriesByOwner.IsEmpty());
-	TestTrue(TEXT("Paused invalidations and async stages are released"),
-		Paused.PathfindingInvalidations.IsEmpty() && Paused.PathfindingAsyncEvents.IsEmpty());
+	// Index % 4 picks the kind: 0 dirty, 1 pathfind, 2 invalidation, 3 async.
+	const int32 Total = RemovedEventLimit + 1;
+	const int32 PausedDirty = (Total + 3) / 4;
+	const int32 PausedPathfinds = (Total + 2) / 4;
+	const int32 PausedInvalidated = (Total + 1) / 4;
+	const int32 PausedAsync = Total / 4;
+	TestEqual(TEXT("A paused timestamp past the removed limit keeps every pathfind"), Paused.PathfindingQueries.Num(), PausedPathfinds);
+	TestEqual(TEXT("It keeps every owner index entry"), Paused.PathfindingQueriesByOwner.Num(), PausedPathfinds);
+	TestEqual(TEXT("It keeps every invalidation"), Paused.PathfindingInvalidations.Num(), PausedInvalidated);
+	TestEqual(TEXT("It keeps every async stage"), Paused.PathfindingAsyncEvents.Num(), PausedAsync);
 	Paused.StateModel.ReadAt(2., 1., State);
-	TestTrue(TEXT("Paused dirty requests fold with their rows"), State.Meshes.FindChecked(501).DirtyRequests.IsEmpty());
-	Paused.AppendNavigationEvent(MakeDirtyEvent(501, 1., TEXT("StillPaused")));
-	TestTrue(TEXT("Continued recording at the folded timestamp cannot regrow retained history"), Paused.Events.IsEmpty());
-	Paused.AppendNavigationEvent(MakeDirtyEvent(501, 2., TEXT("Resumed")));
-	TestEqual(TEXT("A resumed clock retains its next complete timestamp"), Paused.Events.Num(), 1);
-
-	FNavigationEventReadModel AtZero;
-	FNavigationStateEvent ZeroTime;
-	for (int32 Index = 0; Index <= FNavigationEventReadModel::HistorySafetyEventLimit; ++Index)
-	{
-		AtZero.AppendNavigationEvent(ZeroTime);
-	}
-
-	TestTrue(TEXT("The initial zero timestamp also advances the safety cut"), AtZero.GetEventsFoldedBefore() > 0.);
+	TestEqual(TEXT("It keeps every dirty request"), State.Meshes.FindChecked(501).DirtyRequests.Num(), PausedDirty);
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationSharedEventMemoryTest,
+	"System.Navigation.Insights.Rewind.ReadModel.SharedEventMemory",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationSharedEventMemoryTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::Rewind::Tests;
+	const TSharedRef<TraceServices::IAnalysisSession> Session =
+		TraceServices::CreateAnalysisSession(0, TEXT("SharedEventMemory"), nullptr).ToSharedRef();
+	const TSharedRef<FNavigationTilesProvider> Provider = MakeShared<FNavigationTilesProvider>();
+	Session->AddProvider("NavigationTilesProvider", Provider, Provider);
+	FNavigationEventReadModel Model;
+	Model.SetSession(Session);
+	Model.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Mesh")});
+	AppendToProvider(*Provider, MakeDirtyEvent(501, 0., TEXT("Warmup")));
+	Model.Refresh(Session, Model.GetSessionGeneration());
+	const int64 ReadModelBefore = Model.GetAllocatedSize();
+	const int64 ProviderBefore = Model.GetProviderAllocatedSize();
+
+	constexpr int32 RowCount = 2000;
+	constexpr int32 PathCount = 200;
+	constexpr int32 PointCount = 256;
+	const FString LongSource = FString::ChrN(200, TEXT('S'));
+	int64 PathRecordBytes = 0;
+	for (int32 Index = 0; Index < RowCount; ++Index)
+	{
+		AppendToProvider(*Provider, MakeDirtyEvent(501, 1. + Index * 0.01, *LongSource));
+	}
+	for (int32 Index = 0; Index < PathCount; ++Index)
+	{
+		UE::Navigation::FPathfindingRecord Query;
+		Query.Id = Index + 1;
+		Query.OwnerId = 9;
+		Query.NavDataId = 501;
+		Query.WorldId = 1;
+		Query.RecordingTime = 1. + Index * 0.01;
+		Query.Points.SetNum(PointCount);
+		TraceServices::FProviderEditScopeLock Edit(*Provider);
+		Provider->AppendPathfinding(MoveTemp(Query));
+		if (const UE::Navigation::FPathfindingRecord* const Stored = Provider->FindPathfindingQuery(Index + 1))
+		{
+			PathRecordBytes += FNavigationStateMemoryStats::GetPathfindingRecordBytes(*Stored);
+		}
+	}
+	Model.Refresh(Session, Model.GetSessionGeneration());
+	TestEqual(TEXT("Every pathfind is indexed"), Model.PathfindingQueries.Num(), PathCount);
+
+	const int64 ReadModelLazyGrowth = Model.GetAllocatedSize() - ReadModelBefore;
+	TestTrue(TEXT("Lazy event rows stay unmaterialized during headless refresh"), Model.HasPendingEventRows());
+	TestEqual(TEXT("Materializing event rows yields every appended row and pathfind"), Model.GetEvents().Num(), RowCount + PathCount + 1);
+	const int64 ReadModelGrowth = Model.GetAllocatedSize() - ReadModelBefore;
+	const int64 ProviderGrowth = Model.GetProviderAllocatedSize() - ProviderBefore;
+	// Decoded Dirty rows intern repeated Source strings, so per-event storage is struct + DirtyPayload without per-event Source copies.
+	const int64 ExpectedProviderBytes = RowCount * (sizeof(FNavigationStateEvent) + sizeof(FNavigationStateEventDirtyPayload)) + PathRecordBytes;
+	AddInfo(FString::Printf(TEXT("Read model grew %lld bytes (lazy) -> %lld bytes (materialized) and the provider %lld bytes; expected provider floor %lld bytes."),
+		ReadModelLazyGrowth, ReadModelGrowth, ProviderGrowth, ExpectedProviderBytes));
+	TestTrue(TEXT("The provider counts the events and pathfind records it stores"), ProviderGrowth >= ExpectedProviderBytes);
+	TestTrue(TEXT("The read model does not count the shared events or records"), ReadModelGrowth < ExpectedProviderBytes / 4);
+	TestTrue(TEXT("Lazy headless recording avoids allocating EventRow structs before Details opens"),
+		ReadModelLazyGrowth < static_cast<int64>(RowCount) * static_cast<int64>(sizeof(FNavigationEventRow)));
+	TestTrue(TEXT("The read model still counts its own rows once materialized"),
+		ReadModelGrowth >= static_cast<int64>(RowCount) * static_cast<int64>(sizeof(FNavigationEventRow)));
+
+	uint64 ProviderEvents = 0;
+	TOptional<double> Earliest;
+	Model.ReadProviderEventStats(ProviderEvents, Earliest);
+	TestEqual(TEXT("The provider reports every stored event"), ProviderEvents, static_cast<uint64>(RowCount + PathCount + 1));
+	TestTrue(TEXT("The provider reports the earliest event time"), Earliest.IsSet() && Earliest.GetValue() == 0.);
+	return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationProviderTimestampRetentionTest,
@@ -745,19 +776,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationProviderTimestampRetentionTest,
 bool FNavigationProviderTimestampRetentionTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Navigation::Rewind::Tests;
-	UNavigationRewindSettings* const Settings = GetMutableDefault<UNavigationRewindSettings>();
-	const double PreviousKeepMinutes = Settings->KeepHistoryMinutes;
-	ON_SCOPE_EXIT
-	{
-		Settings->KeepHistoryMinutes = PreviousKeepMinutes;
-	};
-	Settings->KeepHistoryMinutes = 10.;
-
 	const TSharedRef<TraceServices::IAnalysisSession> Session =
 		TraceServices::CreateAnalysisSession(0, TEXT("ProviderTimestampRetention"), nullptr).ToSharedRef();
 	const TSharedRef<FNavigationTilesProvider> Provider = MakeShared<FNavigationTilesProvider>();
 	Session->AddProvider("NavigationTilesProvider", Provider, Provider);
-	constexpr int32 GroupSize = FNavigationEventReadModel::HistorySafetyEventLimit + 300;
+	// More rows at one timestamp than the removed safety limit allowed.
+	constexpr int32 GroupSize = 50300;
 	for (int32 Index = 0; Index < GroupSize; ++Index)
 	{
 		AppendToProvider(*Provider, MakeDirtyEvent(501, 1., TEXT("Paused")));
@@ -785,9 +809,13 @@ bool FNavigationProviderTimestampRetentionTest::RunTest(const FString& Parameter
 		}
 	}
 
-	TestEqual(TEXT("A provider checkpoint folds the complete oversized timestamp without losing its tail"),
-		PausedRequests, GroupSize);
-	TestEqual(TEXT("Only the resumed timestamp retains an event row"), Model.Events.Num(), 1);
+	TestEqual(TEXT("Every request at the oversized timestamp is counted"), PausedRequests, GroupSize);
+	TestEqual(TEXT("Every row at the oversized timestamp stays in the read model"), Model.GetEvents().Num(), GroupSize + 1);
+	uint64 ProviderEvents = 0;
+	TOptional<double> Earliest;
+	Model.ReadProviderEventStats(ProviderEvents, Earliest);
+	TestEqual(TEXT("The provider reports every row"), ProviderEvents, static_cast<uint64>(GroupSize + 1));
+	TestTrue(TEXT("The earliest reachable event is the first paused row"), Earliest.IsSet() && Earliest.GetValue() == 1.);
 	const TSharedRef<TraceServices::IAnalysisSession> DomainSession =
 		TraceServices::CreateAnalysisSession(0, TEXT("PathfindingHistoryDomains"), nullptr).ToSharedRef();
 	const TSharedRef<FNavigationTilesProvider> DomainProvider = MakeShared<FNavigationTilesProvider>();
@@ -833,8 +861,7 @@ bool FNavigationProviderTimestampRetentionTest::RunTest(const FString& Parameter
 	}
 	AppendToProvider(*DomainProvider, MakeDirtyEvent(500, 601., TEXT("OtherClock")));
 	DomainModel.Refresh(DomainSession, DomainModel.GetSessionGeneration());
-	TestTrue(TEXT("Late navigation identity metadata preserves the query's explicit world retention"),
-		DomainModel.PathfindingQueries.Contains(1));
+	TestTrue(TEXT("Late navigation identity metadata keeps the query"), DomainModel.PathfindingQueries.Contains(1));
 	Async.AsyncId = 3;
 	Async.NavDataId = 2000;
 	Async.RecordingTime = 0.;
@@ -845,13 +872,12 @@ bool FNavigationProviderTimestampRetentionTest::RunTest(const FString& Parameter
 		DomainProvider->AppendPathfindingAsync(Async);
 	}
 	DomainModel.Refresh(DomainSession, DomainModel.GetSessionGeneration());
-	if (!TestTrue(TEXT("The unresolved raw history domain retains its current async payload"),
+	if (!TestTrue(TEXT("The unresolved async identity keeps its payloads"),
 		DomainModel.PathfindingAsyncEvents.Contains(3)))
 	{
 		return false;
 	}
-	TestEqual(TEXT("The unresolved raw history domain expires its old async payload"),
-		DomainModel.PathfindingAsyncEvents.FindChecked(3).Num(), 1);
+	TestEqual(TEXT("Old async payloads stay reachable"), DomainModel.PathfindingAsyncEvents.FindChecked(3).Num(), 2);
 	Identity.Id = 2000;
 	Identity.ObjectId = 600;
 	Identity.WorldId = 300;
@@ -861,13 +887,11 @@ bool FNavigationProviderTimestampRetentionTest::RunTest(const FString& Parameter
 		DomainProvider->AppendPathfindingIdentity(Identity);
 	}
 	DomainModel.Refresh(DomainSession, DomainModel.GetSessionGeneration());
-	TestEqual(TEXT("Late mesh identity metadata carries the raw history cut to the mesh divider"),
-		DomainModel.GetEventsFoldedBefore(600), 1.);
 	return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationEventWindowTest,
-	"System.Navigation.Insights.Rewind.ReadModel.WindowAndDisplayCap",
+	"System.Navigation.Insights.Rewind.ReadModel.WindowAndAllRows",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FNavigationEventWindowTest::RunTest(const FString& Parameters)
@@ -886,16 +910,101 @@ bool FNavigationEventWindowTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Out-of-order arrivals remain time sorted"), Rows[0]->RecordingTime, 4.);
 		TestEqual(TEXT("The window excludes future rows"), Rows.Last()->RecordingTime, 6.);
 	}
-	TestEqual(TEXT("A read window never drops stored history"), Model.Events.Num(), 1201);
+	TestEqual(TEXT("A read window never drops stored history"), Model.GetEvents().Num(), 1201);
 	Model.FilterEvents(1, RewindDebugger::FObjectId(), NAME_None, FString(), Rows, 0., 12.);
-	SNavigationDetails::AddDividers(Rows, 0., Model.GetSessionGeneration(), TEXT("time setting"));
-	SNavigationDetails::LimitEventRows(Rows, 0.);
-	if (TestEqual(TEXT("The display cap includes the cut divider"), Rows.Num(), 1000))
+	SNavigationDetails::AddDividers(Rows);
+	TArray<TSharedPtr<FNavigationEventRow>> EventRows;
+	TArray<TSharedPtr<FNavigationEventRow>> EngineRows;
+	SNavigationDetails::SplitEventRows(Rows, EventRows, EngineRows);
+	if (TestEqual(TEXT("Every row in the window is listed"), EventRows.Num(), 1201))
 	{
-		TestEqual(TEXT("The newest event remains first"), Rows[0]->RecordingTime, 12.);
-		TestTrue(TEXT("The cut divider survives truncation"), Rows.Last()->Kind == ENavigationRecordKind::Baseline);
-		TestTrue(TEXT("The divider includes the shared reason"), Rows.Last()->Message.Contains(TEXT("time setting")));
+		TestEqual(TEXT("The newest event is first"), EventRows[0]->RecordingTime, 12.);
+		TestEqual(TEXT("The oldest event is last"), EventRows.Last()->RecordingTime, 0.);
+		TestFalse(TEXT("No cut divider is added"), EventRows.Last()->Kind == ENavigationRecordKind::Baseline);
 	}
+	TestEqual(TEXT("Dirty rows are not engine rows"), EngineRows.Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationIndexedRowDetailsTest,
+	"System.Navigation.Insights.Rewind.ReadModel.IndexedRowDetails",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationIndexedRowDetailsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::Rewind::Tests;
+	FNavigationEventReadModel Model;
+	Model.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Mesh")});
+	const FNavigationStateEvent Recorded = MakeDirtyEvent(501, 1.5, TEXT("Door"));
+	Model.AppendNavigationEvent(Recorded);
+	if (!TestEqual(TEXT("The recorded row is listed"), Model.GetEvents().Num(), 1))
+	{
+		return false;
+	}
+
+	const FNavigationEventRow& Indexed = *Model.GetEvents()[0];
+	if (TestNotNull(TEXT("The row points at the shared decoded event"), Indexed.GetDecodedRow()))
+	{
+		TestTrue(TEXT("The row stores no copy of the text"), Indexed.Message.IsEmpty());
+		TestTrue(TEXT("The decoded dirty event drops its raw text"), Indexed.GetDecodedRow()->Message.IsEmpty());
+		TestTrue(TEXT("The formatted row text keeps the source for search"), Indexed.GetMessage().Contains(TEXT("source=Door")));
+		TestEqual(TEXT("The row source comes from the shared event"), Indexed.GetSource(), FString(TEXT("Door")));
+	}
+
+	FNavigationEventRow Copied;
+	Copied.ObjectId = Indexed.ObjectId;
+	Copied.WorldId = Indexed.WorldId;
+	Copied.RecordingTime = Indexed.RecordingTime;
+	Copied.Kind = Indexed.Kind;
+	Copied.Message = Recorded.Message;
+	FLinearColor IndexedColor = FLinearColor::Black;
+	FLinearColor CopiedColor = FLinearColor::Black;
+	TestEqual(TEXT("The details text matches a row that copies the text"),
+		SNavigationDetails::GetEventDisplayText(Indexed, &IndexedColor), SNavigationDetails::GetEventDisplayText(Copied, &CopiedColor));
+	TestTrue(TEXT("The details color matches too"), IndexedColor.Equals(CopiedColor));
+
+	TArray<TSharedPtr<FNavigationEventRow>> Rows;
+	Model.FilterEvents(1, RewindDebugger::FObjectId(501), NAME_None, TEXT("source=Door"), Rows);
+	TestEqual(TEXT("The text search reads the shared text"), Rows.Num(), 1);
+	Model.FilterEvents(1, RewindDebugger::FObjectId(501), NAME_None, TEXT("source=Window"), Rows);
+	TestEqual(TEXT("The text search rejects other text"), Rows.Num(), 0);
+
+	// Polygon rows keep the blue polygon indicator color even when Row.Event is attached (BugHawk 969985/970125).
+	FNavigationStateEvent PolyEvent;
+	PolyEvent.NavDataId = 501;
+	PolyEvent.Time = 2.;
+	PolyEvent.Kind = ENavigationRecordKind::Polygons;
+	PolyEvent.SetPolygons(MakeShared<FNavigationTilePolygons>());
+	FNavigationEventRow PolyRow;
+	PolyRow.ObjectId = RewindDebugger::FObjectId(501);
+	PolyRow.RecordingTime = 2.;
+	PolyRow.Kind = ENavigationRecordKind::Polygons;
+	PolyRow.Event = MakeShared<FNavigationStateEvent, ESPMode::ThreadSafe>(PolyEvent);
+	FLinearColor PolyColor = FLinearColor::Black;
+	SNavigationDetails::GetEventDisplayText(PolyRow, &PolyColor);
+	TestTrue(TEXT("Polygon row with attached Event keeps non-default blue category color"), PolyColor.B > PolyColor.R);
+
+	// Case-sensitive interning keeps distinct spellings (BugHawk 970067).
+	const TSharedPtr<const FString, ESPMode::ThreadSafe> InternLower = FNavigationStateModel::InternString(TEXT("Door"));
+	const TSharedPtr<const FString, ESPMode::ThreadSafe> InternUpper = FNavigationStateModel::InternString(TEXT("DOOR"));
+	if (TestNotNull(TEXT("Lowercase interned"), InternLower.Get()) && TestNotNull(TEXT("Uppercase interned"), InternUpper.Get()))
+	{
+		TestTrue(TEXT("Case-distinct interned strings keep their exact spelling"),
+			InternLower->Equals(TEXT("Door"), ESearchCase::CaseSensitive)
+			&& InternUpper->Equals(TEXT("DOOR"), ESearchCase::CaseSensitive));
+	}
+
+	// Read-model allocated size includes per-mesh polygon snapshot index (BugHawk 970985/970991).
+	const int64 SizeBeforePoly = Model.GetAllocatedSize();
+	FNavigationStateEvent IndexedPolyEvent;
+	IndexedPolyEvent.NavDataId = 501;
+	IndexedPolyEvent.Time = 3.;
+	IndexedPolyEvent.Kind = ENavigationRecordKind::Polygons;
+	IndexedPolyEvent.SetPolygons(MakeShared<FNavigationTilePolygons>());
+	Model.AppendNavigationEvent(IndexedPolyEvent);
+	TestTrue(TEXT("GetAllocatedSize accounts for PolygonSnapshotsByMesh entries"),
+		Model.GetAllocatedSize() > SizeBeforePoly);
+
 	return true;
 }
 
@@ -981,6 +1090,796 @@ bool FNavigationPreferredMeshTest::RunTest(const FString& Parameters)
 	ReadRecording();
 	TestEqual(TEXT("A new recording clears the chosen mesh"), Model.SelectedObjectId.GetMainId(), uint64(0));
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationCompactEventStorageTest,
+	"System.Navigation.Insights.Rewind.ReadModel.CompactEventStorage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationCompactEventStorageTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::Rewind::Tests;
+	FNavigationEventReadModel Model;
+	Model.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Mesh")});
+
+	struct FRowCase
+	{
+		const TCHAR* Name;
+		const TCHAR* RawText;
+		bool bExpectMessageDropped;
+		const TCHAR* SearchToken;
+	};
+	const FRowCase Cases[] = {
+		{TEXT("TilesQueued"),
+			TEXT("Tiles: x=2 y=3 layer=1 state=Queued baseline=0 z_known=0 min_x=0.000 min_y=0.000 min_z=0.000 max_x=0.000 max_y=0.000 max_z=0.000 build_ms=-1.000 wait_ms=-1.000 invoker=1 cancelled=0"),
+			true, TEXT("state=Queued")},
+		{TEXT("TilesRunning"),
+			TEXT("Tiles: x=4 y=5 layer=0 state=Running baseline=0 z_known=0 min_x=0.000 min_y=0.000 min_z=0.000 max_x=0.000 max_y=0.000 max_z=0.000 build_ms=-1.000 wait_ms=-1.000 invoker=0 cancelled=0"),
+			true, TEXT("x=4 y=5")},
+		{TEXT("TilesRebuilt"),
+			TEXT("Tiles: x=6 y=7 layer=2 state=Rebuilt baseline=0 z_known=1 min_x=10.000 min_y=20.000 min_z=30.000 max_x=110.000 max_y=120.000 max_z=130.000 build_ms=4.250 wait_ms=1.000 invoker=0 cancelled=0 requeued=1"),
+			true, TEXT("wait_ms=1.000")},
+		{TEXT("TilesBaselineZeroBuild"),
+			TEXT("Tiles: x=7 y=8 layer=0 state=Rebuilt baseline=1 z_known=1 min_x=10.000 min_y=20.000 min_z=30.000 max_x=110.000 max_y=120.000 max_z=130.000 build_ms=0.000 wait_ms=12.000 invoker=0 cancelled=0"),
+			true, TEXT("baseline=1")},
+		{TEXT("TilesRemoved"),
+			TEXT("Tiles: x=8 y=9 layer=-1 state=Removed baseline=0 z_known=0 min_x=0.000 min_y=0.000 min_z=0.000 max_x=0.000 max_y=0.000 max_z=0.000 build_ms=-1.000 wait_ms=-1.000"),
+			true, TEXT("state=Removed")},
+		{TEXT("Dirty"),
+			TEXT("Dirty: sequence=42 source=\"MovingDoor\" source_path=\"/Game/World.Door\" flags=3 tile_marks=2 spawned=1 marked_tiles=\"1:2,3:4\" min_x=10.000 min_y=20.000 min_z=30.000 max_x=40.000 max_y=50.000 max_z=60.000"),
+			true, TEXT("source=MovingDoor")},
+		{TEXT("Issue"),
+			TEXT("Issue: id=7 active=1 rule=SlowTile message=\"Tile slow\" fix=\"Simplify\" source=\"Door\" tile_x=1 tile_y=2"),
+			false, TEXT("Tile slow")},
+		{TEXT("Info"),
+			TEXT("Info: name=Mesh agent=Default cell_size=19.000 active_tiles=12 slow_tile_build_ms=10"),
+			false, TEXT("active_tiles=12")},
+	};
+
+	for (int32 CaseIndex = 0; CaseIndex < UE_ARRAY_COUNT(Cases); ++CaseIndex)
+	{
+		const FRowCase& Entry = Cases[CaseIndex];
+		Model.AppendNavigationEvent(MakeRowEvent(501, 1. + CaseIndex, Entry.RawText));
+		const FNavigationEventRow& Indexed = *Model.GetEvents().Last();
+		const FNavigationStateEvent* const Decoded = Indexed.GetDecodedRow();
+		if (!TestNotNull(FString::Printf(TEXT("%s decodes"), Entry.Name), Decoded))
+		{
+			continue;
+		}
+
+		TestEqual(FString::Printf(TEXT("%s message retention matches kind"), Entry.Name),
+			Decoded->Message.IsEmpty(), Entry.bExpectMessageDropped);
+
+		FNavigationEventRow RawCopied;
+		RawCopied.ObjectId = Indexed.ObjectId;
+		RawCopied.WorldId = Indexed.WorldId;
+		RawCopied.RecordingTime = Indexed.RecordingTime;
+		RawCopied.Kind = Indexed.Kind;
+		RawCopied.Message = Entry.RawText;
+		FLinearColor IndexedColor = FLinearColor::Black;
+		FLinearColor RawColor = FLinearColor::Black;
+		TestEqual(FString::Printf(TEXT("%s display text matches raw row"), Entry.Name),
+			SNavigationDetails::GetEventDisplayText(Indexed, &IndexedColor),
+			SNavigationDetails::GetEventDisplayText(RawCopied, &RawColor));
+		TestTrue(FString::Printf(TEXT("%s display color matches raw row"), Entry.Name),
+			IndexedColor.Equals(RawColor));
+
+		TArray<TSharedPtr<FNavigationEventRow>> Matched;
+		Model.FilterEvents(1, RewindDebugger::FObjectId(501), NAME_None, Entry.SearchToken, Matched);
+		TestTrue(FString::Printf(TEXT("%s search token matches via formatted text"), Entry.Name),
+			Matched.ContainsByPredicate([&Indexed](const TSharedPtr<FNavigationEventRow>& Row)
+			{
+				return Row.Get() == &Indexed;
+			}));
+	}
+
+	// BugHawk 964993 / 964977 / 965518: formatted tile rows preserve baseline=1, build_ms=0.000, and wait_ms=12.000 for search.
+	const TArray<TSharedPtr<FNavigationEventRow>>& AllEvents = Model.GetEvents();
+	const FNavigationStateEvent* const ZeroBuildDecoded = AllEvents.IsValidIndex(3) ? AllEvents[3]->GetDecodedRow() : nullptr;
+	if (TestNotNull(TEXT("Zero-build baseline tile row decoded"), ZeroBuildDecoded))
+	{
+		const FString ZeroBuildFormatted = ZeroBuildDecoded->FormatRowText();
+		TestTrue(TEXT("Formatted tile row preserves baseline=1"), ZeroBuildFormatted.Contains(TEXT("baseline=1")));
+		TestTrue(TEXT("Formatted tile row preserves build_ms=0.000"), ZeroBuildFormatted.Contains(TEXT("build_ms=0.000")));
+		TestTrue(TEXT("Formatted tile row preserves wait_ms=12.000"), ZeroBuildFormatted.Contains(TEXT("wait_ms=12.000")));
+	}
+
+	const FNavigationStateEvent TileEvent = FNavigationStateModel::DecodeRecordedEvent(MakeRowEvent(501, 10., Cases[2].RawText));
+	const FNavigationStateEvent DirtyEvent = FNavigationStateModel::DecodeRecordedEvent(MakeRowEvent(501, 11., Cases[5].RawText));
+	const FNavigationStateEvent InfoEvent = FNavigationStateModel::DecodeRecordedEvent(MakeRowEvent(501, 12., Cases[7].RawText));
+	const FNavigationStateEvent IssueEvent = FNavigationStateModel::DecodeRecordedEvent(MakeRowEvent(501, 13., Cases[6].RawText));
+	const int64 TileTotalBytes = sizeof(FNavigationStateEvent) + TileEvent.GetAllocatedSize();
+	const int64 DirtyTotalBytes = sizeof(FNavigationStateEvent) + DirtyEvent.GetAllocatedSize();
+	const int64 InfoTotalBytes = sizeof(FNavigationStateEvent) + InfoEvent.GetAllocatedSize();
+	const int64 IssueTotalBytes = sizeof(FNavigationStateEvent) + IssueEvent.GetAllocatedSize();
+	TMap<uint8, FString> HashAreas;
+	TMap<uint8, uint32> HashSupportedAgents;
+	TMap<FName, double> HashSettings;
+	TSortedMap<uint8, FString> SortedAreas;
+	TSortedMap<uint8, uint32> SortedSupportedAgents;
+	TSortedMap<FName, double, FDefaultAllocator, FNameFastLess> SortedSettings;
+	for (uint8 Index = 0; Index < 8; ++Index)
+	{
+		const FString AreaName = FString::Printf(TEXT("Area_%u"), Index);
+		HashAreas.Add(Index, AreaName);
+		SortedAreas.Add(Index, AreaName);
+		HashSupportedAgents.Add(Index, 1u << Index);
+		SortedSupportedAgents.Add(Index, 1u << Index);
+		const FName Key(*FString::Printf(TEXT("Setting_%u"), Index));
+		HashSettings.Add(Key, static_cast<double>(Index));
+		SortedSettings.Add(Key, static_cast<double>(Index));
+	}
+	HashAreas.Shrink();
+	HashSupportedAgents.Shrink();
+	HashSettings.Shrink();
+	SortedAreas.Shrink();
+	SortedSupportedAgents.Shrink();
+	SortedSettings.Shrink();
+	const int64 TMapAreasBytes = sizeof(HashAreas) + HashAreas.GetAllocatedSize()
+		+ sizeof(HashSupportedAgents) + HashSupportedAgents.GetAllocatedSize()
+		+ sizeof(HashSettings) + HashSettings.GetAllocatedSize();
+	const int64 TSortedMapAreasBytes = sizeof(SortedAreas) + SortedAreas.GetAllocatedSize()
+		+ sizeof(SortedSupportedAgents) + SortedSupportedAgents.GetAllocatedSize()
+		+ sizeof(SortedSettings) + SortedSettings.GetAllocatedSize();
+	AddInfo(FString::Printf(
+		TEXT("CompactEventStorage sizeof=%llu DirtyPayload=%llu RarePayload=%llu TileTotal=%lld DirtyTotal=%lld InfoTotal=%lld IssueTotal=%lld PopulatedThreeTMaps=%lld PopulatedThreeTSortedMaps=%lld"),
+		static_cast<uint64>(sizeof(FNavigationStateEvent)),
+		static_cast<uint64>(sizeof(FNavigationStateEventDirtyPayload)),
+		static_cast<uint64>(sizeof(FNavigationStateEventRarePayload)),
+		TileTotalBytes, DirtyTotalBytes, InfoTotalBytes, IssueTotalBytes,
+		TMapAreasBytes, TSortedMapAreasBytes));
+	TestNull(TEXT("Tile events allocate no dirty payload"), TileEvent.DirtyPayload.Get());
+	TestNull(TEXT("Tile events allocate no rare payload"), TileEvent.RarePayload.Get());
+	TestTrue(TEXT("FNavigationStateEvent compacts mutually exclusive payloads via TVariant"),
+		sizeof(FNavigationStateEvent) <= 192);
+	TestNotNull(TEXT("Dirty events allocate only the dirty payload"), DirtyEvent.DirtyPayload.Get());
+	TestNull(TEXT("Dirty events allocate no rare payload"), DirtyEvent.RarePayload.Get());
+	TestTrue(TEXT("Populated TSortedMap footprint beats TMap for the three info maps"), TSortedMapAreasBytes < TMapAreasBytes);
+	// Target C: repeated Dirty Source/SourcePath strings share one interned allocation across decoded events.
+	const FNavigationStateEvent DirtyEventA = FNavigationStateModel::DecodeRecordedEvent(MakeRowEvent(501, 14., Cases[5].RawText));
+	const FNavigationStateEvent DirtyEventB = FNavigationStateModel::DecodeRecordedEvent(MakeRowEvent(501, 15., Cases[5].RawText));
+	TestEqual(TEXT("Repeated Dirty events share the exact Source pointer"), &DirtyEventA.GetSource(), &DirtyEventB.GetSource());
+	TestEqual(TEXT("Repeated Dirty events share the exact SourcePath pointer"), &DirtyEventA.GetSourcePath(), &DirtyEventB.GetSourcePath());
+	if (TestNotNull(TEXT("Decoded DirtyEventA owns a DirtyPayload"), DirtyEventA.DirtyPayload.Get()))
+	{
+		TestEqual(TEXT("Decoded Dirty payload owns zero per-event Source/SourcePath heap bytes"),
+			static_cast<int64>(DirtyEventA.DirtyPayload->Source.GetAllocatedSize() + DirtyEventA.DirtyPayload->SourcePath.GetAllocatedSize()), int64(0));
+		int64 Uninterned1000Bytes = 0;
+		int64 Interned1000Bytes = 0;
+		for (int32 Index = 0; Index < 1000; ++Index)
+		{
+			Uninterned1000Bytes += DirtyEventA.GetSource().GetAllocatedSize() + DirtyEventA.GetSourcePath().GetAllocatedSize();
+			Interned1000Bytes += DirtyEventA.DirtyPayload->Source.GetAllocatedSize() + DirtyEventA.DirtyPayload->SourcePath.GetAllocatedSize();
+		}
+		AddInfo(FString::Printf(
+			TEXT("DirtySourceInterning Uninterned1000=%lld Interned1000=%lld"),
+			Uninterned1000Bytes, Interned1000Bytes));
+		TestTrue(TEXT("Interning eliminates repeated Dirty source heap allocations"), Interned1000Bytes == 0 && Uninterned1000Bytes > 0);
+	}
+	TestTrue(TEXT("Compact FNavigationStateEvent struct is under 260 bytes"), sizeof(FNavigationStateEvent) < 260);
+	TestTrue(TEXT("Compact Tile event total bytes are under 260 bytes"), TileTotalBytes < 260);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationKeyframeBudgetScrubTest,
+	"System.Navigation.Insights.Rewind.State.KeyframeBudgetScrub15Min",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationKeyframeBudgetScrubTest::RunTest(const FString& Parameters)
+{
+	// Synthetic 15-minute session (900 s) with 5,000 initial baseline tiles and ongoing tile + dirty traffic,
+	// comparing unbounded keyframes (128 slots, no byte cap) against the default 32 MiB byte budget.
+	auto BuildSession = [](FNavigationStateModel& Model)
+	{
+		constexpr int32 InitialTiles = 5000;
+		for (int32 Index = 0; Index < InitialTiles; ++Index)
+		{
+			FNavigationStateEvent Tile;
+			Tile.NavDataId = 501;
+			Tile.Time = 0.5;
+			Tile.Kind = ENavigationRecordKind::Tiles;
+			Tile.TileState = ENavigationTileState::Rebuilt;
+			Tile.Tile = {Index % 100, Index / 100, 0};
+			Tile.SetBounds(FBox(FVector((Index % 100) * 100., (Index / 100) * 100., 0.),
+				FVector(((Index % 100) + 1) * 100., ((Index / 100) + 1) * 100., 100.)));
+			Tile.BuildMilliseconds = 1.5f;
+			Tile.bRow = true;
+			Model.Append(MoveTemp(Tile));
+		}
+		for (int32 Second = 1; Second <= 900; ++Second)
+		{
+			const int32 TileIdx = Second % InitialTiles;
+			const int32 TileX = TileIdx % 100;
+			const int32 TileY = TileIdx / 100;
+			FNavigationStateEvent Dirty;
+			Dirty.NavDataId = 501;
+			Dirty.Time = static_cast<double>(Second) - 0.1;
+			Dirty.Kind = ENavigationRecordKind::Dirty;
+			Dirty.SetBounds(FBox(FVector(TileX * 100., TileY * 100., 0.),
+				FVector((TileX + 1) * 100., (TileY + 1) * 100., 100.)));
+			FNavigationStateEventDirtyPayload& Payload = Dirty.GetOrAddDirtyPayload();
+			Payload.InternedSource = FNavigationStateModel::InternString(TEXT("WolfPawn"));
+			Payload.InternedSourcePath = FNavigationStateModel::InternString(TEXT("/Game/Map.Map:PersistentLevel.WolfPawn"));
+			Payload.DirtySequence = static_cast<uint64>(Second);
+			Payload.TileMarks = 1;
+			Payload.MarkedTiles = {FIntPoint(TileX, TileY)};
+			Dirty.bRow = true;
+			Model.Append(MoveTemp(Dirty));
+
+			FNavigationStateEvent Rebuilt;
+			Rebuilt.NavDataId = 501;
+			Rebuilt.Time = static_cast<double>(Second);
+			Rebuilt.Kind = ENavigationRecordKind::Tiles;
+			Rebuilt.TileState = ENavigationTileState::Rebuilt;
+			Rebuilt.Tile = {TileX, TileY, 0};
+			Rebuilt.SetBounds(FBox(FVector(TileX * 100., TileY * 100., 0.),
+				FVector((TileX + 1) * 100., (TileY + 1) * 100., 100.)));
+			Rebuilt.BuildMilliseconds = 2.0f;
+			Rebuilt.bRow = true;
+			Model.Append(MoveTemp(Rebuilt));
+		}
+	};
+
+	const double ScrubTimes[] = {10., 100., 250., 450., 650., 850., 900., 50., 300., 600., 880., 150., 750., 500.};
+
+	FNavigationStateModel Unbounded;
+	Unbounded.SetKeyframeByteBudget(0);
+	BuildSession(Unbounded);
+	FNavigationCursorState UnboundedState;
+	for (const double Time : ScrubTimes)
+	{
+		Unbounded.ReadAt(Time, 1., UnboundedState);
+	}
+	const FNavigationStateMemoryStats UnboundedStats = Unbounded.GetMemoryStats(FNavigationStateMemoryStats::ESharedPayloads::Exclude);
+	const double UnboundedSeekStart = FPlatformTime::Seconds();
+	for (const double Time : ScrubTimes)
+	{
+		Unbounded.ReadAt(Time, 1., UnboundedState);
+	}
+	const double UnboundedSeekMs = (FPlatformTime::Seconds() - UnboundedSeekStart) * 1000. / UE_ARRAY_COUNT(ScrubTimes);
+
+	FNavigationStateModel Bounded;
+	BuildSession(Bounded);
+	FNavigationCursorState BoundedState;
+	for (const double Time : ScrubTimes)
+	{
+		Bounded.ReadAt(Time, 1., BoundedState);
+	}
+	const FNavigationStateMemoryStats BoundedStats = Bounded.GetMemoryStats(FNavigationStateMemoryStats::ESharedPayloads::Exclude);
+	const double BoundedSeekStart = FPlatformTime::Seconds();
+	for (const double Time : ScrubTimes)
+	{
+		Bounded.ReadAt(Time, 1., BoundedState);
+	}
+	const double BoundedSeekMs = (FPlatformTime::Seconds() - BoundedSeekStart) * 1000. / UE_ARRAY_COUNT(ScrubTimes);
+
+	// Verify exact state equivalence at an early, mid, and late timestamp.
+	const double VerifyTimes[] = {10., 450., 900.};
+	for (const double Time : VerifyTimes)
+	{
+		Unbounded.ReadAt(Time, 1., UnboundedState);
+		Bounded.ReadAt(Time, 1., BoundedState);
+		const FNavigationCursorMesh* const UMesh = UnboundedState.Meshes.Find(501);
+		const FNavigationCursorMesh* const BMesh = BoundedState.Meshes.Find(501);
+		if (TestNotNull(TEXT("Unbounded mesh present"), UMesh) && TestNotNull(TEXT("Bounded mesh present"), BMesh))
+		{
+			TestEqual(TEXT("Bounded keyframe scrub preserves exact tile count"), BMesh->Tiles.Num(), UMesh->Tiles.Num());
+			TestEqual(TEXT("Bounded keyframe scrub preserves exact dirty request count"), BMesh->DirtyRequests.Num(), UMesh->DirtyRequests.Num());
+		}
+	}
+
+	AddInfo(FString::Printf(
+		TEXT("KeyframeBudgetScrub15Min UnboundedCount=%lld UnboundedBytes=%lld UnboundedSeekMs=%.3f BoundedCount=%lld BoundedBytes=%lld BoundedSeekMs=%.3f Budget=%lld"),
+		UnboundedStats.KeyframeCount, UnboundedStats.KeyframeBytes, UnboundedSeekMs,
+		BoundedStats.KeyframeCount, BoundedStats.KeyframeBytes, BoundedSeekMs,
+		Bounded.GetKeyframeByteBudget()));
+	TestTrue(TEXT("Byte-budgeted keyframes stay within budget plus one keyframe margin"),
+		BoundedStats.KeyframeBytes <= Bounded.GetKeyframeByteBudget() + 4ll * 1024ll * 1024ll);
+	// With 8x8 COW tile chunk sharing, even the 113-keyframe unbounded cache stays well below the 32 MiB budget
+	// (~132 MiB before sharing -> ~20 MiB after sharing), so verify it dropped far below the unshared ~120 MiB baseline.
+	TestTrue(TEXT("COW tile chunk sharing cuts 15-min unbounded keyframe memory well below 48 MiB"),
+		UnboundedStats.KeyframeBytes < 48ll * 1024ll * 1024ll);
+	TestTrue(TEXT("Inline RecentBuildMilliseconds uses zero per-tile heap allocations"),
+		BoundedState.Meshes.Contains(501)
+		&& BoundedState.Meshes[501].Tiles.Contains(FNavigationTileKey{1, 0, 0})
+		&& BoundedState.Meshes[501].Tiles[FNavigationTileKey{1, 0, 0}].RecentBuildMilliseconds.GetAllocatedSize() == 0);
+
+	// BugHawk 965519: EstimateStateBytes must count nested dirty-request allocations (MarkedTiles,
+	// MarkedColumnLookup, RebuiltTiles, ProvisionalRebuiltTiles, Source, SourcePath) so eviction triggers.
+	{
+		FNavigationStateModel NestedModel;
+		const FString LongSource = FString::ChrN(512, TEXT('S'));
+		const FString LongPath = FString::ChrN(1024, TEXT('P'));
+		TArray<FIntPoint> ManyTiles;
+		ManyTiles.Reserve(256);
+		for (int32 TileIndex = 0; TileIndex < 256; ++TileIndex)
+		{
+			ManyTiles.Add(FIntPoint(TileIndex % 16, TileIndex / 16));
+		}
+		for (int32 RequestIndex = 0; RequestIndex < 20; ++RequestIndex)
+		{
+			FNavigationStateEvent Dirty;
+			Dirty.NavDataId = 701;
+			Dirty.Time = static_cast<double>(RequestIndex + 1) * 2.0;
+			Dirty.Kind = ENavigationRecordKind::Dirty;
+			Dirty.SetBounds(FBox(FVector(0., 0., 0.), FVector(1600., 1600., 100.)));
+			FNavigationStateEventDirtyPayload& Payload = Dirty.GetOrAddDirtyPayload();
+			Payload.InternedSource = FNavigationStateModel::InternString(LongSource);
+			Payload.InternedSourcePath = FNavigationStateModel::InternString(LongPath);
+			Payload.DirtySequence = static_cast<uint64>(RequestIndex + 1);
+			Payload.TileMarks = ManyTiles.Num();
+			Payload.MarkedTiles = ManyTiles;
+			Dirty.bRow = true;
+			NestedModel.Append(MoveTemp(Dirty));
+
+			// Partially rebuild half the columns so RebuiltTiles and ProvisionalRebuiltTiles also allocate.
+			for (int32 TileIndex = 0; TileIndex < 64; ++TileIndex)
+			{
+				FNavigationStateEvent Rebuilt;
+				Rebuilt.NavDataId = 701;
+				Rebuilt.Time = static_cast<double>(RequestIndex + 1) * 2.0 + 0.05;
+				Rebuilt.Kind = ENavigationRecordKind::Tiles;
+				Rebuilt.TileState = ENavigationTileState::Rebuilt;
+				Rebuilt.Tile = {TileIndex % 16, TileIndex / 16, 0};
+				Rebuilt.SetBounds(FBox(FVector((TileIndex % 16) * 100., (TileIndex / 16) * 100., 0.),
+					FVector(((TileIndex % 16) + 1) * 100., ((TileIndex / 16) + 1) * 100., 100.)));
+				Rebuilt.BuildMilliseconds = 100.f; // BuildStarted < Dirty.Time -> populates ProvisionalRebuiltTiles.
+				Rebuilt.bRow = true;
+				NestedModel.Append(MoveTemp(Rebuilt));
+			}
+		}
+
+		// Measure one full state's nested dirty-request allocations against EstimateStateBytes.
+		NestedModel.SetKeyframeByteBudget(0);
+		FNavigationCursorState FullState;
+		NestedModel.ReadAt(50.0, 1.0, FullState);
+		const FNavigationCursorMesh* const NestedMesh = FullState.Meshes.Find(701);
+		if (TestNotNull(TEXT("Nested dirty request mesh present"), NestedMesh))
+		{
+			int64 RequestNestedBytes = 0;
+			for (const FNavigationDirtyRequest& Request : NestedMesh->DirtyRequests)
+			{
+				RequestNestedBytes += Request.GetAllocatedSize();
+			}
+			const int64 EstimatedBytes = FNavigationStateModel::EstimateStateBytes(FullState);
+			TestTrue(TEXT("Nested dirty requests own substantial heap memory"), RequestNestedBytes > 100 * 1024);
+			TestTrue(TEXT("EstimateStateBytes includes all nested dirty-request allocations"),
+				EstimatedBytes >= RequestNestedBytes + static_cast<int64>(NestedMesh->DirtyRequests.GetAllocatedSize()));
+
+			// Set budget to ~2.5x one full state so caching 20 keyframes must trigger eviction.
+			const int64 TightBudget = EstimatedBytes * 2 + EstimatedBytes / 2;
+			NestedModel.SetKeyframeByteBudget(TightBudget);
+			NestedModel.ReadAt(1.0, 2.0, FullState); // Reset keyframes for new interval=2.0.
+			for (int32 RequestIndex = 0; RequestIndex < 20; ++RequestIndex)
+			{
+				NestedModel.ReadAt(static_cast<double>(RequestIndex + 1) * 2.0 + 0.5, 2.0, FullState);
+			}
+			const FNavigationStateMemoryStats TightStats = NestedModel.GetMemoryStats(FNavigationStateMemoryStats::ESharedPayloads::Exclude);
+			TestTrue(TEXT("Tight keyframe budget evicts keyframes driven by nested dirty-request bytes"),
+				TightStats.KeyframeCount < 10 && TightStats.KeyframeBytes <= TightBudget + EstimatedBytes);
+		}
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationKeyframeThinningOddBaseAccountingTest,
+	"System.Navigation.Insights.Rewind.State.KeyframeThinningOddBaseAccounting",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationKeyframeThinningOddBaseAccountingTest::RunTest(const FString& Parameters)
+{
+	// Regression for BugHawk 967019: with 128 cached keyframes, capturing a new keyframe based on an odd-indexed
+	// base (index 127) triggers every-other-frame thinning that removes index 127. A chunk modified at step 127
+	// and unchanged at step 128 is owned ONLY by index 127 and the new keyframe; CachedKeyframeBytes must equal
+	// the exact deduplicated unique-chunk bytes held across all remaining keyframes after thinning.
+	FNavigationStateModel ThinModel;
+	ThinModel.SetKeyframeByteBudget(0); // Exercise the 128-keyframe thinning path directly.
+	for (int32 TileIndex = 0; TileIndex < 64; ++TileIndex)
+	{
+		FNavigationStateEvent InitTile;
+		InitTile.NavDataId = 801;
+		InitTile.Time = 0.0;
+		InitTile.Kind = ENavigationRecordKind::Tiles;
+		InitTile.TileState = ENavigationTileState::Rebuilt;
+		InitTile.Tile = { (TileIndex / 8) * 8, TileIndex % 8, 0 };
+		InitTile.BuildMilliseconds = 1.0f;
+		InitTile.bRow = true;
+		ThinModel.Append(MoveTemp(InitTile));
+	}
+	for (int32 Step = 1; Step <= 140; ++Step)
+	{
+		FNavigationStateEvent Delta;
+		Delta.NavDataId = 801;
+		Delta.Time = static_cast<double>(Step) * 1.0;
+		Delta.Kind = ENavigationRecordKind::Tiles;
+		Delta.TileState = ENavigationTileState::Rebuilt;
+		// At step 127 (odd base), mutate chunk (1,0) so that chunk is unique to keyframe 127; at step 128,
+		// mutate chunk (0,0) so the new keyframe shares chunk (1,0) exclusively with the thinned base 127.
+		Delta.Tile = (Step == 127) ? FNavigationTileKey{ 8, 0, 0 } : FNavigationTileKey{ 0, Step % 8, 0 };
+		Delta.BuildMilliseconds = 1.5f;
+		Delta.bRow = true;
+		ThinModel.Append(MoveTemp(Delta));
+	}
+	FNavigationCursorState ThinState;
+	// Build exactly 128 keyframes (indices 0..127), so index 127 is odd.
+	ThinModel.ReadAt(127.5, 1.0, ThinState);
+	TestEqual(TEXT("Pre-thinning cache holds 128 keyframes"), ThinModel.GetKeyframeCount(), 128);
+	// Advance to t=128.5: base keyframe is index 127 (odd), so thinning removes it while the new keyframe
+	// retains the shared pointer to chunk (1,0) created at step 127.
+	ThinModel.ReadAt(128.5, 1.0, ThinState);
+	TestTrue(TEXT("Thinning reduced keyframe count below 128"), ThinModel.GetKeyframeCount() < 128);
+	const FNavigationStateMemoryStats ThinStats = ThinModel.GetMemoryStats(FNavigationStateMemoryStats::ESharedPayloads::Exclude);
+	TestEqual(TEXT("CachedKeyframeBytes matches exact unique-chunk bytes after odd-base thinning"),
+		ThinModel.GetCachedKeyframeBytes(), ThinStats.KeyframeBytes);
+	// Continue to t=140.5 and verify budget accounting stays exact.
+	ThinModel.ReadAt(140.5, 1.0, ThinState);
+	const FNavigationStateMemoryStats FinalThinStats = ThinModel.GetMemoryStats(FNavigationStateMemoryStats::ESharedPayloads::Exclude);
+	TestEqual(TEXT("CachedKeyframeBytes stays exact after subsequent captures"),
+		ThinModel.GetCachedKeyframeBytes(), FinalThinStats.KeyframeBytes);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPipelineStageCostTest,
+	"System.Navigation.Insights.Rewind.Perf.PipelineStageCost",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationPipelineStageCostTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::Rewind::Tests;
+	// Synthetic per-stage benchmark matching a 15-min mix: 80% Tiles, 15% Dirty (repeated sources), 5% Info/Issue.
+	constexpr int32 TotalEvents = 10000;
+	TArray<FString> RawRows;
+	RawRows.Reserve(TotalEvents);
+	for (int32 Index = 0; Index < TotalEvents; ++Index)
+	{
+		const int32 Mod = Index % 20;
+		if (Mod < 16)
+		{
+			RawRows.Add(FString::Printf(
+				TEXT("Tiles: x=%d y=%d layer=0 state=Rebuilt baseline=0 z_known=1 min_x=0.000 min_y=0.000 min_z=0.000 max_x=100.000 max_y=100.000 max_z=100.000 build_ms=1.250 wait_ms=0.500 invoker=0 cancelled=0 requeued=0"),
+				Index % 64, (Index / 64) % 64));
+		}
+		else if (Mod < 19)
+		{
+			RawRows.Add(FString::Printf(
+				TEXT("Dirty: sequence=%d source=\"WolfPawn_%d\" source_path=\"/Game/Map.Map:PersistentLevel.WolfPawn_%d\" flags=3 tile_marks=1 spawned=1 marked_tiles=\"%d:%d\" min_x=0.000 min_y=0.000 min_z=0.000 max_x=100.000 max_y=100.000 max_z=100.000"),
+				Index, Index % 20, Index % 20, Index % 64, (Index / 64) % 64));
+		}
+		else
+		{
+			RawRows.Add(TEXT("Info: name=Mesh agent=Default cell_size=19.000 active_tiles=5000 slow_tile_build_ms=10"));
+		}
+	}
+
+	const TSharedRef<TraceServices::IAnalysisSession> Session =
+		TraceServices::CreateAnalysisSession(0, TEXT("PipelineStageCost"), nullptr).ToSharedRef();
+	const TSharedRef<FNavigationTilesProvider> Provider = MakeShared<FNavigationTilesProvider>();
+	Session->AddProvider("NavigationTilesProvider", Provider, Provider);
+
+	// Stage 1: Provider append + DecodeRecordedEvent (runs on trace analysis thread in live sessions).
+	const double ProviderStart = FPlatformTime::Seconds();
+	{
+		TraceServices::FProviderEditScopeLock Edit(*Provider);
+		for (int32 Index = 0; Index < TotalEvents; ++Index)
+		{
+			Provider->Append(MakeRowEvent(501, 1. + Index * 0.001, *RawRows[Index]));
+		}
+	}
+	const double ProviderMs = (FPlatformTime::Seconds() - ProviderStart) * 1000.;
+
+	// Stage 2: ReadModel::Refresh (runs on game thread in ProviderRead / ModelRefresh slots).
+	FNavigationEventReadModel Model;
+	Model.SetSession(Session);
+	Model.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Mesh")});
+	const double RefreshStart = FPlatformTime::Seconds();
+	Model.Refresh(Session, Model.GetSessionGeneration());
+	const double RefreshMs = (FPlatformTime::Seconds() - RefreshStart) * 1000.;
+	const int64 LazyReadModelBytes = Model.GetAllocatedSize();
+
+	// Stage 3: FormatRowText on demand (only called for visible UI rows / search).
+	const double FormatStart = FPlatformTime::Seconds();
+	int64 FormattedChars = 0;
+	for (const TSharedPtr<FNavigationEventRow>& Row : Model.GetEvents())
+	{
+		FormattedChars += Row->GetMessage().Len();
+	}
+	const double FormatMs = (FPlatformTime::Seconds() - FormatStart) * 1000.;
+
+	// Stage 4: Keyframe capture + scrub ReadAt across the whole timeline.
+	FNavigationCursorState State;
+	const double ScrubStart = FPlatformTime::Seconds();
+	Model.StateModel.ReadAt(1. + TotalEvents * 0.001, 1., State);
+	const double ScrubMs = (FPlatformTime::Seconds() - ScrubStart) * 1000.;
+
+	AddInfo(FString::Printf(
+		TEXT("PipelineStageCost Events=%d ProviderDecodeUsPerEvent=%.3f ReadModelRefreshUsPerEvent=%.3f FormatRowUsPerEvent=%.3f FullScrubCaptureMs=%.3f KeyframeCount=%d FormattedChars=%lld StateEventSize=%llu EventRowSize=%llu LazyReadModelBytes=%lld ReadModelBytes=%lld ProviderBytes=%lld"),
+		TotalEvents,
+		(ProviderMs * 1000.) / TotalEvents,
+		(RefreshMs * 1000.) / TotalEvents,
+		(FormatMs * 1000.) / TotalEvents,
+		ScrubMs,
+		Model.StateModel.GetKeyframeCount(),
+		FormattedChars,
+		static_cast<uint64>(sizeof(FNavigationStateEvent)),
+		static_cast<uint64>(sizeof(FNavigationEventRow)),
+		LazyReadModelBytes,
+		Model.GetAllocatedSize(),
+		Model.GetProviderAllocatedSize()));
+	TestEqual(TEXT("All synthetic events indexed by read model"), Model.GetEvents().Num(), TotalEvents);
+	TestTrue(TEXT("Formatted text produced non-empty output"), FormattedChars > 0);
+	TestTrue(TEXT("EventRow avoids duplicating Tile and Bounds inline"), sizeof(FNavigationEventRow) <= 112);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationFastDecodeAndRowAccessorTest,
+	"System.Navigation.Insights.Rewind.ReadModel.FastDecodeAndRowAccessors",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationFastDecodeAndRowAccessorTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::Rewind::Tests;
+	// Verify zero-allocation Tiles and Dirty fast-path decoders preserve every field, escape sequence, and bounds edge case.
+	FNavigationStateEvent TileDecoded;
+	const FString TileRow = TEXT("Tiles: x=-3 y=14 layer=2 state=Rebuilt baseline=1 z_known=1 min_x=-10.500 min_y=20.250 min_z=30.000 max_x=110.500 max_y=120.250 max_z=130.000 build_ms=4.250 wait_ms=1.750 invoker=0 cancelled=0 requeued=1");
+	if (TestTrue(TEXT("Tiles fast decoder accepts valid row"), FNavigationStateModel::DecodeRow(701, 5.0, TileRow, TileDecoded)))
+	{
+		TestEqual(TEXT("Tile X"), TileDecoded.Tile.X, -3);
+		TestEqual(TEXT("Tile Y"), TileDecoded.Tile.Y, 14);
+		TestEqual(TEXT("Tile Layer"), TileDecoded.Tile.Layer, 2);
+		TestTrue(TEXT("Tile State Rebuilt"), TileDecoded.TileState == ENavigationTileState::Rebuilt);
+		TestTrue(TEXT("Tile Baseline flag"), TileDecoded.bTileBaseline != 0);
+		TestFalse(TEXT("Tile bClearBounds false when z_known=1"), TileDecoded.bClearBounds != 0);
+		TestTrue(TEXT("Tile Bounds valid"), TileDecoded.HasValidBounds());
+		TestEqual(TEXT("Tile Bounds Min X"), TileDecoded.GetBounds().Min.X, -10.5);
+		TestEqual(TEXT("Tile Bounds Max Y"), TileDecoded.GetBounds().Max.Y, 120.25);
+		TestEqual(TEXT("Tile BuildMs"), TileDecoded.BuildMilliseconds, 4.25f);
+		TestEqual(TEXT("Tile WaitMs"), TileDecoded.WaitMilliseconds, 1.75f);
+		TestTrue(TEXT("Tile Requeued set and true"), TileDecoded.Requeued.IsSet() && TileDecoded.Requeued.GetValue());
+	}
+
+	FNavigationStateEvent InvertedTile;
+	TestTrue(TEXT("Inverted bounds stay invalid on Tiles"),
+		FNavigationStateModel::DecodeRow(701, 6.0, TEXT("Tiles: x=1 y=2 layer=0 state=Rebuilt z_known=1 min_x=50 max_x=10 min_y=0 max_y=10 min_z=0 max_z=10"), InvertedTile));
+	TestFalse(TEXT("Inverted bounds rejected"), InvertedTile.HasValidBounds());
+
+	FNavigationStateEvent DirtyDecoded;
+	const FString DirtyRow = TEXT("Dirty: sequence=99 source=\"Door \\\"A\\\"\" source_path=\"/Game/Map.Door_A\" flags=5 tile_marks=3 spawned=1 marked_tiles=\"1:2,-3:4,1:2\" min_x=1.0 min_y=2.0 min_z=3.0 max_x=4.0 max_y=5.0 max_z=6.0");
+	if (TestTrue(TEXT("Dirty fast decoder accepts escaped quoted strings"), FNavigationStateModel::DecodeRow(701, 7.0, DirtyRow, DirtyDecoded)))
+	{
+		TestEqual(TEXT("Dirty sequence"), DirtyDecoded.GetDirtySequence(), uint64(99));
+		TestEqual(TEXT("Dirty unescaped source"), DirtyDecoded.GetSource(), FString(TEXT("Door \"A\"")));
+		TestEqual(TEXT("Dirty source_path"), DirtyDecoded.GetSourcePath(), FString(TEXT("/Game/Map.Door_A")));
+		TestEqual(TEXT("Dirty flags"), static_cast<int32>(DirtyDecoded.GetDirtyFlags()), 5);
+		TestEqual(TEXT("Dirty tile_marks"), DirtyDecoded.GetTileMarks(), 3);
+		TestTrue(TEXT("Dirty spawned"), DirtyDecoded.bSpawnedAtRuntime != 0);
+		TestEqual(TEXT("Dirty marked_tiles deduplicates"), DirtyDecoded.GetMarkedTiles().Num(), 2);
+		TestTrue(TEXT("Dirty marked_tiles preserves coordinates"),
+			DirtyDecoded.GetMarkedTiles().Contains(FIntPoint(1, 2)) && DirtyDecoded.GetMarkedTiles().Contains(FIntPoint(-3, 4)));
+		TestTrue(TEXT("Dirty bounds valid"), DirtyDecoded.HasValidBounds());
+	}
+	TestTrue(TEXT("FNavigationStateEvent keeps Bounds out of inline struct"), sizeof(FNavigationStateEvent) <= 136);
+
+	// Verify FNavigationEventRow::GetTile / GetBounds delegate cleanly to the shared event and handle null events.
+	FNavigationEventReadModel Model;
+	Model.AppendNavigationEvent(MakeRowEvent(701, 5.0, *TileRow));
+	if (TestEqual(TEXT("Read model indexed one tile row"), Model.GetEvents().Num(), 1))
+	{
+		const FNavigationEventRow& Row = *Model.GetEvents()[0];
+		TestTrue(TEXT("Row GetTile matches decoded tile"), Row.GetTile() == FNavigationTileKey{-3, 14, 2});
+		TestTrue(TEXT("Row GetBounds matches decoded bounds"), Row.GetBounds().IsValid && Row.GetBounds().Min.X == -10.5);
+	}
+
+	FNavigationEventRow DividerRow;
+	TestTrue(TEXT("Divider row GetTile returns default"), DividerRow.GetTile() == FNavigationTileKey{0, 0, 0});
+	TestFalse(TEXT("Divider row GetBounds is invalid"), DividerRow.GetBounds().IsValid != 0);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPathfindingRecordPackingTest,
+	"System.Navigation.Insights.Rewind.ReadModel.PathfindingRecordPacking",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationPathfindingRecordPackingTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation;
+	using namespace UE::Navigation::Rewind::Tests;
+
+	// Build a realistic pathfinding record: 32 points, 200 corridor polygons across 4 areas/flags runs, float-exact and non-float-exact costs.
+	auto MakeRichRecord = [](uint64 Id, bool bExactFloatCosts, bool bHasFlags, const TCHAR* CallerLabel)
+	{
+		FPathfindingRecord Record;
+		Record.Id = Id;
+		Record.OwnerId = 7;
+		Record.NavDataId = 8;
+		Record.WorldId = 9;
+		Record.PathId = 10;
+		Record.Revision = 2;
+		Record.RecordingTime = 12.5 + static_cast<double>(Id) * 0.1;
+		Record.DurationSeconds = 0.002;
+		Record.Start = FVector(123456.7890123, -987654.3210987, 42.125);
+		Record.End = FVector(223456.7890123, -887654.3210987, 50.5);
+		Record.CallerResultLabel = CallerLabel;
+		Record.bPartial = true;
+
+		constexpr int32 PointCount = 32;
+		Record.Points.Reserve(PointCount);
+		for (int32 Index = 0; Index < PointCount; ++Index)
+		{
+			FPathfindingPoint Point;
+			Point.Location = FVector(123456.7890123 + Index * 112.3456789, -987654.3210987 + Index * 45.6789012, 42.125 + Index * 0.25);
+			Point.Polygon = 0x1000000000000ULL + static_cast<uint64>(Index * 3);
+			Point.Link = Index == 10 ? 0xABCDEF1234ULL : 0;
+			Point.Flags = Index == 10 ? 0x00010004u : 0u;
+			Record.Points.Add(Point);
+		}
+
+		constexpr int32 CorridorCount = 200;
+		Record.Diagnostics.bHasCorridorFlags = bHasFlags;
+		Record.Diagnostics.Corridor.Reserve(CorridorCount);
+		Record.Diagnostics.CorridorAreas.Reserve(CorridorCount);
+		Record.Diagnostics.CorridorFlags.Reserve(CorridorCount);
+		Record.Diagnostics.CorridorCosts.Reserve(CorridorCount);
+		for (int32 Index = 0; Index < CorridorCount; ++Index)
+		{
+			Record.Diagnostics.Corridor.Add(0x1000000000000ULL + static_cast<uint64>(Index));
+			Record.Diagnostics.CorridorAreas.Add(static_cast<uint8>(Index < 120 ? 1 : Index < 180 ? 4 : 63));
+			Record.Diagnostics.CorridorFlags.Add(static_cast<uint16>(Index < 150 ? 1 : 0x8001));
+			Record.Diagnostics.CorridorCosts.Add(bExactFloatCosts
+				? static_cast<double>(static_cast<float>(Index * 1.25f))
+				: (static_cast<double>(Index) + 0.1234567890123));
+		}
+		return Record;
+	};
+
+	const FPathfindingRecord OriginalFloat = MakeRichRecord(1, true, true, TEXT("MoveFailedBlocked"));
+	const int64 UnpackedBytes = FNavigationStateMemoryStats::GetPathfindingRecordBytes(OriginalFloat);
+	FPathfindingRecord PackedFloat = OriginalFloat;
+	PackPathfindingRecord(PackedFloat);
+	const int64 PackedBytes = FNavigationStateMemoryStats::GetPathfindingRecordBytes(PackedFloat);
+	AddInfo(FString::Printf(TEXT("PathfindingRecordPacking (32 pts, 200 corridor, float-exact costs): Unpacked=%lld B -> Packed=%lld B (%.1f%% reduction)"),
+		UnpackedBytes, PackedBytes, 100. * (1. - static_cast<double>(PackedBytes) / static_cast<double>(UnpackedBytes))));
+	TestTrue(TEXT("Packing reduces record bytes significantly"), PackedBytes < UnpackedBytes / 2);
+	TestTrue(TEXT("Packed points flag set"), PackedFloat.IsPointsPacked());
+	TestTrue(TEXT("Packed corridor flag set"), PackedFloat.Diagnostics.IsCorridorPacked());
+	TestEqual(TEXT("Point count matches"), PackedFloat.GetPointCount(), OriginalFloat.Points.Num());
+	TestEqual(TEXT("Corridor count matches"), PackedFloat.Diagnostics.GetCorridorCount(), OriginalFloat.Diagnostics.Corridor.Num());
+	TestEqual(TEXT("Last point location matches full double precision"), PackedFloat.GetLastPointLocation(), OriginalFloat.Points.Last().Location);
+
+	TArray<FPathfindingPoint> UnpackedPoints;
+	UnpackPathfindingPoints(PackedFloat, UnpackedPoints);
+	if (TestEqual(TEXT("Unpacked point count matches"), UnpackedPoints.Num(), OriginalFloat.Points.Num()))
+	{
+		for (int32 Index = 0; Index < UnpackedPoints.Num(); ++Index)
+		{
+			TestEqual(TEXT("Point location round-trips bit-exact"), UnpackedPoints[Index].Location, OriginalFloat.Points[Index].Location);
+			TestEqual(TEXT("Point polygon round-trips"), UnpackedPoints[Index].Polygon, OriginalFloat.Points[Index].Polygon);
+			TestEqual(TEXT("Point link round-trips"), UnpackedPoints[Index].Link, OriginalFloat.Points[Index].Link);
+			TestEqual(TEXT("Point flags round-trips"), UnpackedPoints[Index].Flags, OriginalFloat.Points[Index].Flags);
+		}
+	}
+
+	FUnpackedPathfindingCorridor UnpackedCorridor;
+	UnpackPathfindingCorridor(PackedFloat.Diagnostics, UnpackedCorridor);
+	TestTrue(TEXT("Corridor refs round-trip"), UnpackedCorridor.Corridor == OriginalFloat.Diagnostics.Corridor);
+	TestTrue(TEXT("Corridor areas round-trip"), UnpackedCorridor.CorridorAreas == OriginalFloat.Diagnostics.CorridorAreas);
+	TestTrue(TEXT("Corridor flags round-trip"), UnpackedCorridor.CorridorFlags == OriginalFloat.Diagnostics.CorridorFlags);
+	TestTrue(TEXT("Corridor float-exact costs round-trip bit-exact"), UnpackedCorridor.CorridorCosts == OriginalFloat.Diagnostics.CorridorCosts);
+
+	// Non-float-exact double costs must also round-trip bit-exact.
+	const FPathfindingRecord OriginalDouble = MakeRichRecord(2, false, true, TEXT("MoveFailedBlocked"));
+	FPathfindingRecord PackedDouble = OriginalDouble;
+	PackPathfindingRecord(PackedDouble);
+	FUnpackedPathfindingCorridor UnpackedDouble;
+	UnpackPathfindingCorridor(PackedDouble.Diagnostics, UnpackedDouble);
+	TestTrue(TEXT("Corridor full double costs round-trip bit-exact"), UnpackedDouble.CorridorCosts == OriginalDouble.Diagnostics.CorridorCosts);
+
+	// Provider storage interns CallerResultLabel and packs payloads.
+	const TSharedRef<FNavigationTilesProvider> Provider = MakeShared<FNavigationTilesProvider>();
+	{
+		TraceServices::FProviderEditScopeLock Edit(*Provider);
+		Provider->AppendPathfinding(OriginalFloat);
+		Provider->AppendPathfinding(OriginalDouble);
+	}
+	{
+		TraceServices::FProviderReadScopeLock Read(*Provider);
+		const FPathfindingRecord* const First = Provider->FindPathfindingQuery(1);
+		const FPathfindingRecord* const Second = Provider->FindPathfindingQuery(2);
+		if (TestNotNull(TEXT("First record stored"), First) && TestNotNull(TEXT("Second record stored"), Second))
+		{
+			TestEqual(TEXT("Interned CallerResultLabel matches"), First->GetCallerResultLabel(), FString(TEXT("MoveFailedBlocked")));
+			TestTrue(TEXT("CallerResultLabel inline FString cleared"), First->CallerResultLabel.IsEmpty());
+			TestTrue(TEXT("Duplicate CallerResultLabel shares interned storage"),
+				First->InternedCallerResultLabel.Get() == Second->InternedCallerResultLabel.Get());
+			TestEqual(TEXT("FindPathfindingCorridorIndex finds polygon in packed corridor"),
+				FindPathfindingCorridorIndex(First->Diagnostics, OriginalFloat.Diagnostics.Corridor[150]), 150);
+			uint8 Area = 0;
+			uint16 Flags = 0;
+			TestTrue(TEXT("ReadPathfindingCorridorMetadata reads packed area and flags"),
+				ReadPathfindingCorridorMetadata(First->Diagnostics, 150, &Area, &Flags));
+			TestEqual(TEXT("Packed area matches"), Area, OriginalFloat.Diagnostics.CorridorAreas[150]);
+			TestEqual(TEXT("Packed flags match"), Flags, OriginalFloat.Diagnostics.CorridorFlags[150]);
+		}
+	}
+
+	// Wire encode of a packed record round-trips back to the original values.
+	TArray<uint8> WireBytes;
+	EncodePathfindingRecord(PackedFloat, WireBytes);
+	FPathfindingRecord WireDecoded;
+	if (TestTrue(TEXT("Packed record wire-encodes and decodes"), DecodePathfindingRecord(WireBytes, WireDecoded)))
+	{
+		TestEqual(TEXT("Wire-decoded points count"), WireDecoded.Points.Num(), OriginalFloat.Points.Num());
+		TestTrue(TEXT("Wire-decoded corridor matches"), WireDecoded.Diagnostics.Corridor == OriginalFloat.Diagnostics.Corridor);
+		TestTrue(TEXT("Wire-decoded corridor costs match"), WireDecoded.Diagnostics.CorridorCosts == OriginalFloat.Diagnostics.CorridorCosts);
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationLazyEventRowTest,
+	"System.Navigation.Insights.Rewind.ReadModel.LazyEventRowsMatchEager",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationLazyEventRowTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::Rewind::Tests;
+
+	const TSharedRef<TraceServices::IAnalysisSession> Session =
+		TraceServices::CreateAnalysisSession(0, TEXT("LazyEventRows"), nullptr).ToSharedRef();
+	const TSharedRef<FNavigationTilesProvider> Provider = MakeShared<FNavigationTilesProvider>();
+	Session->AddProvider("NavigationTilesProvider", Provider, Provider);
+
+	{
+		TraceServices::FProviderEditScopeLock Edit(*Provider);
+		Provider->AppendPathfindingIdentity({8, 501, 1, 0, TEXT("Mesh")});
+		Provider->Append(MakeRowEvent(501, 1.0, TEXT("Tiles: x=0 y=0 layer=0 state=Queued z_known=0")));
+		Provider->Append(MakeDirtyEvent(501, 2.0, TEXT("Door")));
+		Provider->Append(MakeRowEvent(501, 1.5, TEXT("Tiles: x=0 y=0 layer=0 state=Rebuilt z_known=0 build_ms=1.250")));
+		UE::Navigation::FPathfindingRecord Query;
+		Query.Id = 42;
+		Query.OwnerId = 7;
+		Query.NavDataId = 8;
+		Query.WorldId = 1;
+		Query.RecordingTime = 1.75;
+		Provider->AppendPathfinding(MoveTemp(Query));
+	}
+
+	// Lazy model: Refresh without querying GetEvents() or FilterEvents().
+	FNavigationEventReadModel LazyModel;
+	LazyModel.SetSession(Session);
+	LazyModel.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Mesh")});
+	LazyModel.Refresh(Session, LazyModel.GetSessionGeneration());
+	TestTrue(TEXT("Lazy model defers EventRow materialization"), LazyModel.HasPendingEventRows());
+	TestEqual(TEXT("Lazy model has 0 materialized rows before first query"), LazyModel.Events.Num(), 0);
+	const int64 LazyBytes = LazyModel.GetAllocatedSize();
+
+	// Eager model: materialize before Refresh so rows are built eagerly on ingestion.
+	FNavigationEventReadModel EagerModel;
+	EagerModel.SetSession(Session);
+	EagerModel.AddMesh({RewindDebugger::FObjectId(501), 1, TEXT("Mesh")});
+	EagerModel.GetEvents();
+	EagerModel.Refresh(Session, EagerModel.GetSessionGeneration());
+	TestFalse(TEXT("Eager model has no pending rows"), EagerModel.HasPendingEventRows());
+
+	const TArray<TSharedPtr<FNavigationEventRow>>& LazyRows = LazyModel.GetEvents();
+	const TArray<TSharedPtr<FNavigationEventRow>>& EagerRows = EagerModel.GetEvents();
+	TestFalse(TEXT("Lazy model clears pending flag after GetEvents()"), LazyModel.HasPendingEventRows());
+	const int64 MaterializedBytes = LazyModel.GetAllocatedSize();
+	TestTrue(TEXT("Lazy model used less memory before materialization"), LazyBytes < MaterializedBytes);
+
+	if (TestEqual(TEXT("Lazy and eager row counts match"), LazyRows.Num(), EagerRows.Num()))
+	{
+		for (int32 Index = 0; Index < LazyRows.Num(); ++Index)
+		{
+			TestEqual(TEXT("Row time matches"), LazyRows[Index]->RecordingTime, EagerRows[Index]->RecordingTime);
+			TestEqual(TEXT("Row kind matches"), static_cast<uint8>(LazyRows[Index]->Kind), static_cast<uint8>(EagerRows[Index]->Kind));
+			TestEqual(TEXT("Row ObjectId matches"), LazyRows[Index]->ObjectId.GetMainId(), EagerRows[Index]->ObjectId.GetMainId());
+			TestEqual(TEXT("Row message matches"), LazyRows[Index]->GetMessage(), EagerRows[Index]->GetMessage());
+			TestEqual(TEXT("Row ProviderEventIndex matches"), LazyRows[Index]->ProviderEventIndex, EagerRows[Index]->ProviderEventIndex);
+		}
+	}
+
+	return !HasAnyErrors();
 }
 
 #endif

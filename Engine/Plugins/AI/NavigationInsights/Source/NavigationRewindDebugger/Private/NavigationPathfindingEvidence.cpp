@@ -464,7 +464,7 @@ bool FNavigationPathfindingViewModel::OpenRelatedDirty(uint64 ExpectedGeneration
 		return false;
 	}
 
-	const TSharedPtr<FNavigationEventRow>* const Row = Model.Events.FindByPredicate([DirtyEventIndex](const TSharedPtr<FNavigationEventRow>& Candidate)
+	const TSharedPtr<FNavigationEventRow>* const Row = Model.GetEvents().FindByPredicate([DirtyEventIndex](const TSharedPtr<FNavigationEventRow>& Candidate)
 	{
 		return Candidate->Kind == ENavigationRecordKind::Dirty && Candidate->ProviderEventIndex == DirtyEventIndex;
 	});

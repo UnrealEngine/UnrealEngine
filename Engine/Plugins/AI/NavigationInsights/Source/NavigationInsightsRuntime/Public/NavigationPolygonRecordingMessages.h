@@ -69,7 +69,7 @@ struct FNavigationPolygonRecordingRequestMessage
 	UPROPERTY()
 	bool bEnabled = false;
 
-	/** Applies the sending editor's limits with this ordered enablement mutation. */
+	/** Applies the sending editor's limits with this ordered mutation (or standalone when bSetEnabled is false). */
 	UPROPERTY()
 	bool bSetRecordingLimits = false;
 
@@ -79,7 +79,7 @@ struct FNavigationPolygonRecordingRequestMessage
 
 	/** Shared polygon recording allowance, in bytes per second. */
 	UPROPERTY()
-	int32 PolygonBytesPerSecond = 65536;
+	int32 PolygonBytesPerSecond = 262144;
 };
 
 /** Reports actual channel readback separately from the preference armed for a later recording. */
@@ -125,6 +125,10 @@ struct FNavigationPolygonRecordingStatusMessage
 
 	UPROPERTY()
 	bool bRecordingStarted = false;
+
+	/** True when the next recording will record polygons by default (no explicit UI preference overrides the runtime default). */
+	UPROPERTY()
+	bool bRecordPolygonsByDefault = false;
 
 	/** Active controller area size, or zero when this runtime uses its local limits. */
 	UPROPERTY()

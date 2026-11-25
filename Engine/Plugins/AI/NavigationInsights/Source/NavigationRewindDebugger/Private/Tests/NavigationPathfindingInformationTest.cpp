@@ -39,15 +39,16 @@ bool FNavigationPathfindingRouteInformationTest::RunTest(const FString& Paramete
 	FNavigationStateEvent Info;
 	Info.Kind = ENavigationRecordKind::Info;
 	Info.NavDataId = 80;
-	Info.AgentName = TEXT("RouteAgent");
-	Info.AreaClasses.Add(4, TEXT("/Script/NavigationSystem.NavArea_Default"));
-	Info.AreaClasses.Add(5, TEXT("/Script/NavigationSystem.NavArea_Water"));
+	FNavigationStateEventRarePayload& InfoRare = Info.GetOrAddRarePayload();
+	InfoRare.AgentName = TEXT("RouteAgent");
+	InfoRare.AreaClasses.Add(4, TEXT("/Script/NavigationSystem.NavArea_Default"));
+	InfoRare.AreaClasses.Add(5, TEXT("/Script/NavigationSystem.NavArea_Water"));
 	Model.StateModel.Append(Info);
 	FNavigationStateEvent Window;
 	Window.Kind = ENavigationRecordKind::ViewerWindow;
 	Window.NavDataId = 80;
 	Window.Time = 1.95;
-	Window.ViewerId = 1;
+	Window.GetOrAddRarePayload().ViewerId = 1;
 	Model.StateModel.Append(Window);
 	TSharedRef<FNavigationTilePolygons> Polygons = MakeShared<FNavigationTilePolygons>();
 	Polygons->PolyRefBase = 100;
@@ -64,7 +65,7 @@ bool FNavigationPathfindingRouteInformationTest::RunTest(const FString& Paramete
 	Snapshot.Kind = ENavigationRecordKind::Tiles;
 	Snapshot.NavDataId = 80;
 	Snapshot.Time = 1.95;
-	Snapshot.Polygons = Polygons;
+	Snapshot.SetPolygons(Polygons);
 	Snapshot.bPolygonChannel = true;
 	Model.StateModel.Append(Snapshot);
 	FPathfindingRecord Record;
@@ -90,7 +91,7 @@ bool FNavigationPathfindingRouteInformationTest::RunTest(const FString& Paramete
 	FNavigationStateEvent Event;
 	Event.Kind = ENavigationRecordKind::Pathfind;
 	Event.Time = Record.RecordingTime;
-	Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(Record);
+	Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(Record));
 	Model.AppendNavigationEvent(Event);
 	FNavigationPathfindingViewModel& View = Model.GetPathfindingViewModel();
 	const TSharedRef<FNavigationPathfindingDrawData> Geometry =
@@ -110,6 +111,31 @@ bool FNavigationPathfindingRouteInformationTest::RunTest(const FString& Paramete
 	{
 		TestEqual(TEXT("Triangle boundaries and stacked shapes do not double-count route lengths"),
 			Areas->Value.ToString(), FString(TEXT("Default 1.00 m, Not recorded 1.00 m, Water 1.00 m")));
+	}
+
+	// A vertical link above stacked polygons: its XY span is a point inside both, yet none of its length is on them. The upper
+	// polygon's recorded area 6 has no class name in the navmesh info.
+	FPathfindingRecord LinkRecord = Record;
+	LinkRecord.Id = 2;
+	LinkRecord.RecordingTime = 2.5;
+	LinkRecord.End = FVector(150., 0., 1000.);
+	LinkRecord.Points = {{Record.Start, 100}, {FVector(50., 0., 0.), 100, 7}, {FVector(50., 0., 1000.), 102}, {LinkRecord.End, 102}};
+	LinkRecord.Length = 1150.;
+	LinkRecord.Diagnostics.Corridor = {100, 102};
+	LinkRecord.Diagnostics.CorridorAreas = {4, 6};
+	FNavigationStateEvent LinkEvent = Event;
+	LinkEvent.Time = LinkRecord.RecordingTime;
+	LinkEvent.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(LinkRecord));
+	Model.AppendNavigationEvent(LinkEvent);
+	const FNavigationPathfindingItemDetails LinkDetails = View.ReadItemDetails({View.MakeKey(2), EKind::Query});
+	const FNavigationPathfindingDetailRow* const LinkAreas = LinkDetails.Rows.FindByPredicate([](const FNavigationPathfindingDetailRow& Row)
+	{
+		return Row.Label.ToString() == TEXT("Route areas");
+	});
+	if (TestNotNull(TEXT("The route with a link has an area summary"), LinkAreas))
+	{
+		TestEqual(TEXT("Link traversal is not ground area, and an area without a class keeps its id"),
+			LinkAreas->Value.ToString(), FString(TEXT("Area 6 1.00 m, Default 0.50 m, Nav link 10.00 m")));
 	}
 
 	const FNavigationPathfindingDetailRow* const Nodes = FindRow(TEXT("Nodes used"));

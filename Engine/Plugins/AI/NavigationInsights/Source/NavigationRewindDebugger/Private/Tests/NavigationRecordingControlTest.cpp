@@ -613,14 +613,15 @@ bool FNavigationSavedRecordingTest::RunTest(const FString& Parameters)
 	{
 		uint64 Cursor = 0;
 		FRecordingEventCounts Counts;
-		Provider.ReadEvents(Cursor, [&Counts, FixtureNavDataId](const FNavigationStateEvent& Event)
+		Provider.ReadEvents(Cursor, [&Counts, FixtureNavDataId](const FNavigationStateEventRef& EventRef)
 		{
+			const FNavigationStateEvent& Event = *EventRef;
 			if (Event.NavDataId != FixtureNavDataId)
 			{
 				return;
 			}
 
-			Counts.TileSnapshots += Event.Polygons.IsValid();
+			Counts.TileSnapshots += Event.GetPolygonsPtr() != nullptr;
 			Counts.NavigationEvents += Event.Kind != ENavigationRecordKind::Pathfind && Event.Kind != ENavigationRecordKind::Polygons
 				&& Event.Kind != ENavigationRecordKind::ViewerWindow && Event.Kind != ENavigationRecordKind::ViewerMetadata
 				&& Event.Kind != ENavigationRecordKind::PathInvalidated && Event.Kind != ENavigationRecordKind::PathAsync;
@@ -644,11 +645,12 @@ bool FNavigationSavedRecordingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Saved tile snapshots match the live provider for this navmesh"), SavedCounts.TileSnapshots, LiveCounts.TileSnapshots);
 	TArray<uint64> SavedQueryIds;
 	uint64 SavedCursor = 0;
-	SavedProvider.ReadEvents(SavedCursor, [&SavedQueryIds](const FNavigationStateEvent& Event)
+	SavedProvider.ReadEvents(SavedCursor, [&SavedQueryIds](const FNavigationStateEventRef& EventRef)
 	{
-		if (Event.Pathfinding)
+		const FNavigationStateEvent& Event = *EventRef;
+		if (const UE::Navigation::FPathfindingRecord* const Query = Event.GetPathfindingPtr())
 		{
-			SavedQueryIds.Add(Event.Pathfinding->Id);
+			SavedQueryIds.Add(Query->Id);
 		}
 	});
 	LiveQueryIds.Sort();
@@ -1051,6 +1053,46 @@ bool FNavigationEditorPolygonReadbackTest::RunTest(const FString&)
 	External.SessionId = FGuid::NewGuid();
 	Fixture.Receive(External);
 	TestTrue(TEXT("A different session cannot change acknowledged state"), Fixture.Client.GetStatus().bEnabled);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPolygonDefaultArmedTest,
+	"System.Navigation.Insights.Editor.RecordingControl.DefaultArmed",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationPolygonDefaultArmedTest::RunTest(const FString&)
+{
+	using namespace UE::Navigation::Rewind::Tests;
+	FControlFixture Fixture;
+	FNavigationPolygonRecordingStatusMessage Message = Fixture.Reply();
+	Message.bRecordPolygonsByDefault = true;
+	Fixture.Receive(Message);
+	TestEqual(TEXT("An idle runtime that records polygons by default is armed"), Fixture.Client.GetStatus().State,
+		ENavigationPolygonControlState::Armed);
+	TestTrue(TEXT("The checkbox shows the default as checked"), Fixture.Client.GetStatus().bDesiredEnabled);
+
+	Fixture.Client.Query();
+	Message = Fixture.Reply(true, true);
+	Message.bRecordPolygonsByDefault = true;
+	Fixture.Receive(Message);
+	TestEqual(TEXT("A started recording with the default channel on is on"), Fixture.Client.GetStatus().State,
+		ENavigationPolygonControlState::On);
+
+	FControlFixture Off;
+	Off.Bootstrap();
+	TestEqual(TEXT("An idle runtime with the default off is off"), Off.Client.GetStatus().State,
+		ENavigationPolygonControlState::Off);
+	TestFalse(TEXT("The checkbox shows the default as unchecked"), Off.Client.GetStatus().bDesiredEnabled);
+
+	FControlFixture Preference;
+	Preference.Bootstrap();
+	Preference.Client.SetDesired(false);
+	Message = Preference.Reply();
+	Message.bRecordPolygonsByDefault = true;
+	Preference.Receive(Message);
+	TestEqual(TEXT("A stored off preference overrides the default"), Preference.Client.GetStatus().State,
+		ENavigationPolygonControlState::Off);
 
 	return true;
 }

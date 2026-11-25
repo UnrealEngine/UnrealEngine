@@ -52,7 +52,7 @@ bool FNavigationPathfindingConnectionsTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+		Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 		Model->AppendNavigationEvent(Event);
 	};
 	FPathfindingRecord Query;
@@ -290,10 +290,11 @@ bool FNavigationPathfindingConnectionsTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Window;
 		Window.Kind = ENavigationRecordKind::ViewerWindow;
 		Window.NavDataId = 900;
-		Window.ViewerId = 7;
 		Window.Time = Query.RecordingTime;
 		Window.Tile = TileA;
-		Window.WindowMax = {2, 0, 0};
+		FNavigationStateEventRarePayload& WindowRare = Window.GetOrAddRarePayload();
+		WindowRare.ViewerId = 7;
+		WindowRare.WindowMax = {2, 0, 0};
 		Model->StateModel.Append(Window);
 		for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Entry : Mesh.Tiles)
 		{
@@ -302,7 +303,7 @@ bool FNavigationPathfindingConnectionsTest::RunTest(const FString& Parameters)
 			Snapshot.NavDataId = 900;
 			Snapshot.Tile = Entry.Key;
 			Snapshot.Time = Query.RecordingTime;
-			Snapshot.Polygons = Entry.Value.Polygons;
+			Snapshot.SetPolygons(Entry.Value.Polygons);
 			Model->StateModel.Append(Snapshot);
 		}
 		View.SelectQuery(Key, false);
@@ -369,7 +370,7 @@ bool FNavigationPathfindingConnectionsTest::RunTest(const FString& Parameters)
 		UnrelatedSnapshot.NavDataId = 900;
 		UnrelatedSnapshot.Tile = UnrelatedTile;
 		UnrelatedSnapshot.Time = Query.RecordingTime;
-		UnrelatedSnapshot.Polygons = MakeTile(20., 199).Polygons;
+		UnrelatedSnapshot.SetPolygons(MakeTile(20., 199).Polygons);
 		Model->StateModel.Append(UnrelatedSnapshot);
 		FNavigationCursorState RecordedState;
 		Model->StateModel.ReadAt(Query.RecordingTime, 1., RecordedState);
@@ -419,7 +420,8 @@ bool FNavigationPathfindingConnectionsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Clear releases native query-details routing"), View.bQueryDetails);
 		TestFalse(TEXT("Clear removes the cached native hit"), Overlay->bHasHit);
 		Window.Tile = {10, 10, 0};
-		Window.WindowMax = {11, 11, 0};
+		Window.RarePayload = MakeShared<FNavigationStateEventRarePayload, ESPMode::ThreadSafe>(WindowRare);
+		Window.RarePayload->WindowMax = {11, 11, 0};
 		Model->StateModel.Append(Window);
 		View.InspectItem({Key, EKind::Polygon, 199});
 		Overlay->UpdatePathfindInspector(TOptional<double>(Query.RecordingTime));
@@ -608,7 +610,7 @@ bool FNavigationPathfindingConnectionsTest::RunTest(const FString& Parameters)
 			FNavigationStateEvent Event;
 			Event.Kind = ENavigationRecordKind::Pathfind;
 			Event.Time = Record.RecordingTime;
-			Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Record));
+			Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Record)));
 			InferredModel->AppendNavigationEvent(Event);
 		};
 		FPathfindingRecord Earlier = Query;

@@ -78,10 +78,14 @@ bool FNavigationPathfindingDrawData::IsLinkTraversal(const FNavigationRecordedLi
 bool FNavigationPathfindingDrawData::IsLinkOnPath(
 	const UE::Navigation::FPathfindingRecord& Query, const FNavigationRecordedLink& Link)
 {
-	for (int32 Index = 0; Index + 1 < Query.Points.Num(); ++Index)
+	TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+	const TConstArrayView<UE::Navigation::FPathfindingPoint> QueryPoints = Query.IsPointsPacked()
+		? (UE::Navigation::UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+		: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query.Points);
+	for (int32 Index = 0; Index + 1 < QueryPoints.Num(); ++Index)
 	{
-		const UE::Navigation::FPathfindingPoint& Start = Query.Points[Index];
-		const FVector& End = Query.Points[Index + 1].Location;
+		const UE::Navigation::FPathfindingPoint& Start = QueryPoints[Index];
+		const FVector& End = QueryPoints[Index + 1].Location;
 		if ((Start.Link || FNavMeshNodeFlags(Start.Flags).IsNavLink())
 			&& IsLinkTraversal(Link, Start.Link, Start.Location, End))
 		{
@@ -157,7 +161,11 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 	}
 
 	using EKind = ENavigationPathfindingTargetKind;
-	Data->PathPointCount = Query->Points.Num();
+	TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+	const TConstArrayView<UE::Navigation::FPathfindingPoint> QueryPoints = Query->IsPointsPacked()
+		? (UE::Navigation::UnpackPathfindingPoints(*Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+		: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query->Points);
+	Data->PathPointCount = QueryPoints.Num();
 	Data->GeometryTime = Query->RecordingTime;
 	Data->Offset = FVector(0., 0., DrawZOffset != 0. ? DrawZOffset + Query->AgentRadius / 10. : 0.);
 	FNavigationCursorState State;
@@ -196,21 +204,21 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 		Data->Points.Last().Shape = ENavigationPathfindingMarkerShape::Circle;
 	}
 
-	for (int32 Index = 0; !bRejected && Index < Query->Points.Num(); ++Index)
+	for (int32 Index = 0; !bRejected && Index < QueryPoints.Num(); ++Index)
 	{
-		const UE::Navigation::FPathfindingPoint& Point = Query->Points[Index];
-		const bool bPartialEnd = Query->bPartial && Index + 1 == Query->Points.Num();
-		const bool bReturnedEnd = Index + 1 == Query->Points.Num();
+		const UE::Navigation::FPathfindingPoint& Point = QueryPoints[Index];
+		const bool bPartialEnd = Query->bPartial && Index + 1 == QueryPoints.Num();
+		const bool bReturnedEnd = Index + 1 == QueryPoints.Num();
 		AddPoint(Point.Location, {Key, EKind::Point, Point.Polygon, Index}, bReturnedEnd ? 10. : 7.,
 			bPartialEnd ? FColor(242, 200, 121) : FColor::White);
 		Data->Points.Last().bPartialEnd = bPartialEnd;
 		Data->Points.Last().Shape = bReturnedEnd ? ENavigationPathfindingMarkerShape::Diamond : ENavigationPathfindingMarkerShape::Circle;
 	}
-	if (Query->bPartial && !Query->Points.IsEmpty()
-		&& FVector::DistSquared(Query->Points.Last().Location, Query->End) >
+	if (Query->bPartial && !QueryPoints.IsEmpty()
+		&& FVector::DistSquared(QueryPoints.Last().Location, Query->End) >
 			FMath::Square(UE::Navigation::Rewind::PathfindingMarkerTolerance))
 	{
-		Data->DashedLines.Add({Query->Points.Last().Location + Offset, Query->End + Offset,
+		Data->DashedLines.Add({QueryPoints.Last().Location + Offset, Query->End + Offset,
 			{Key, EKind::DestinationGap}, FColor(242, 200, 121), 3.f});
 	}
 
@@ -218,7 +226,7 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 	{
 		FNavigationPathfindingDrawPoint& Marker = Data->Points[MarkerIndex];
 		const bool bEndpoint = Marker.Target.Kind != EKind::Point || Marker.Target.Index == 0
-			|| Marker.Target.Index == Query->Points.Num() - 1;
+			|| Marker.Target.Index == QueryPoints.Num() - 1;
 		Marker.Roles.Add(Marker.Target);
 		if (!bEndpoint)
 		{
@@ -229,7 +237,7 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 		{
 			FNavigationPathfindingDrawPoint& Previous = Data->Points[PreviousIndex];
 			const bool bPreviousEndpoint = Previous.Target.Kind != EKind::Point
-				|| Previous.Target.Index == 0 || Previous.Target.Index == Query->Points.Num() - 1;
+				|| Previous.Target.Index == 0 || Previous.Target.Index == QueryPoints.Num() - 1;
 			if (!Previous.bMerged && bPreviousEndpoint && FVector::DistSquared(Previous.Position, Marker.Position)
 				<= FMath::Square(UE::Navigation::Rewind::PathfindingMarkerTolerance))
 			{
@@ -268,7 +276,7 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 			bRequestedStart |= Role.Kind == EKind::RequestedStart;
 			bRequestedEnd |= Role.Kind == EKind::RequestedEnd;
 			bReturnedStart |= Role.Kind == EKind::Point && Role.Index == 0;
-			bReturnedEnd |= Role.Kind == EKind::Point && Role.Index == Query->Points.Num() - 1;
+			bReturnedEnd |= Role.Kind == EKind::Point && Role.Index == QueryPoints.Num() - 1;
 		}
 
 		FText RoleName;
@@ -287,7 +295,7 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 		else if (bRequestedStart || bRequestedEnd || bReturnedStart || bReturnedEnd
 			|| Marker.Target.Kind == EKind::ProjectedStart || Marker.Target.Kind == EKind::ProjectedEnd)
 		{
-			RoleName = UE::Navigation::Rewind::GetPathfindingItemTitle(Marker.Target, Query->Points.Num());
+			RoleName = UE::Navigation::Rewind::GetPathfindingItemTitle(Marker.Target, QueryPoints.Num());
 		}
 
 		if (!RoleName.IsEmpty())
@@ -344,9 +352,9 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 		AddExtent(Query->End, Query->Diagnostics.Extent, EKind::EndExtent);
 	}
 
-	if (!Mesh || Mesh->bRemoved || Model.StateModel.IsFoldedAt(Query->RecordingTime))
+	if (!Mesh || Mesh->bRemoved)
 	{
-		Data->MissingPolygons = Query->Diagnostics.Corridor.Num();
+		Data->MissingPolygons = Query->Diagnostics.GetCorridorCount();
 		return Data;
 	}
 
@@ -356,7 +364,13 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 		int32 PolygonIndex = INDEX_NONE;
 		int32 TriangleIndex = INDEX_NONE;
 	};
-	const TSet<uint64> CorridorRefs(Query->Diagnostics.Corridor);
+	UE::Navigation::FUnpackedPathfindingCorridor UnpackedCorridor;
+	if (Query->Diagnostics.IsCorridorPacked())
+	{
+		UE::Navigation::UnpackPathfindingCorridor(Query->Diagnostics, UnpackedCorridor);
+	}
+	const TArray<uint64>& Corridor = Query->Diagnostics.IsCorridorPacked() ? UnpackedCorridor.Corridor : Query->Diagnostics.Corridor;
+	const TSet<uint64> CorridorRefs(Corridor);
 	TSet<uint64> RecordedLinkPolygons;
 	TMap<uint64, TArray<FCorridorTriangle>> CorridorTriangles;
 	for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Mesh->Tiles)
@@ -370,11 +384,11 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 
 		for (const FNavigationRecordedLink& Link : Polygons->Links)
 		{
-			for (int32 PointIndex = 0; PointIndex + 1 < Query->Points.Num(); ++PointIndex)
+			for (int32 PointIndex = 0; PointIndex + 1 < QueryPoints.Num(); ++PointIndex)
 			{
-				const UE::Navigation::FPathfindingPoint& Point = Query->Points[PointIndex];
+				const UE::Navigation::FPathfindingPoint& Point = QueryPoints[PointIndex];
 				if ((Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink()) && CorridorRefs.Contains(Point.Polygon)
-					&& IsLinkTraversal(Link, Point.Link, Point.Location, Query->Points[PointIndex + 1].Location))
+					&& IsLinkTraversal(Link, Point.Link, Point.Location, QueryPoints[PointIndex + 1].Location))
 				{
 					RecordedLinkPolygons.Add(Point.Polygon);
 				}
@@ -397,7 +411,7 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 		}
 	}
 
-	for (const uint64 PolygonRef : Query->Diagnostics.Corridor)
+	for (const uint64 PolygonRef : Corridor)
 	{
 		bool bFound = RecordedLinkPolygons.Contains(PolygonRef);
 		const TArray<FCorridorTriangle>* const Triangles = CorridorTriangles.Find(PolygonRef);
@@ -474,10 +488,10 @@ TSharedRef<FNavigationPathfindingDrawData> FNavigationPathfindingDrawData::Build
 
 			// A segment link spans a whole edge, so the path crosses it at points between the drawn arcs.
 			// An arc through the path's own traversal points joins the link to the path.
-			for (int32 PointIndex = 0; Link.bSegment && PointIndex + 1 < Query->Points.Num(); ++PointIndex)
+			for (int32 PointIndex = 0; Link.bSegment && PointIndex + 1 < QueryPoints.Num(); ++PointIndex)
 			{
-				const UE::Navigation::FPathfindingPoint& TraversalStart = Query->Points[PointIndex];
-				const FVector& TraversalEnd = Query->Points[PointIndex + 1].Location;
+				const UE::Navigation::FPathfindingPoint& TraversalStart = QueryPoints[PointIndex];
+				const FVector& TraversalEnd = QueryPoints[PointIndex + 1].Location;
 				if ((TraversalStart.Link || FNavMeshNodeFlags(TraversalStart.Flags).IsNavLink())
 					&& IsLinkTraversal(Link, TraversalStart.Link, TraversalStart.Location, TraversalEnd))
 				{

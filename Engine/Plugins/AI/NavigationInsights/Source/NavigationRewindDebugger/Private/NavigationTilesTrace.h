@@ -4,13 +4,20 @@
 
 #include "Common/ProviderLock.h"
 #include "Containers/ArrayView.h"
+#include "Containers/ContainerAllocationPolicies.h"
+#include "Containers/Map.h"
+#include "Hash/xxhash.h"
+#include "Misc/Optional.h"
 #include "NavigationPathfindingAnalysis.h"
 #include "NavigationStateModel.h"
 #include "Templates/Function.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/ModuleService.h"
 
-/** Session-owned navigation events. Callers copy shared immutable payloads under a provider read scope. */
+/**
+ * Session-owned navigation events. Each event is immutable once appended, so readers keep the shared refs they read
+ * under a provider read scope instead of copying the events.
+ */
 class FNavigationTilesProvider final : public TraceServices::IProvider,
 	public TraceServices::IEditableProvider
 {
@@ -21,10 +28,18 @@ public:
 	virtual void BeginEdit() const override;
 	virtual void EndEdit() const override;
 	virtual void EditAccessCheck() const override;
+	/** Decodes a state row once, as FNavigationStateModel::DecodeRecordedEvent does, then stores the event for the session. */
 	void Append(FNavigationStateEvent Event);
 	/** Estimated session allocation, including shared payloads. Requires a provider read scope. */
 	int64 GetAllocatedSize() const;
-	void ReadEvents(uint64& Cursor, TFunctionRef<void(const FNavigationStateEvent&)> Callback) const;
+	void ReadEvents(uint64& Cursor, TFunctionRef<void(const FNavigationStateEventRef&)> Callback) const;
+	uint64 GetEventCount() const
+	{
+		ReadAccessCheck();
+		return Events.Num();
+	}
+	/** Recording time of the first event, which every reader can still reach; unset before any event. */
+	TOptional<double> GetEarliestEventTime() const;
 	void AppendPathfinding(UE::Navigation::FPathfindingRecord Record);
 	void AppendPathfindingIdentity(UE::Navigation::FPathfindingIdentity Identity);
 	void AppendPathfindingFilter(uint64 Id, UE::Navigation::FPathfindingFilterSnapshot Filter);
@@ -68,6 +83,29 @@ public:
 	}
 	void RejectPayload();
 
+	/**
+	 * Returns the decoded payload stored for these exact snapshot bytes and counts the reuse, or null when none is stored.
+	 * ContentHash selects the bucket; Digest covers every received field, so a ContentHash collision never aliases.
+	 * Requires a provider edit scope.
+	 */
+	TSharedPtr<const FNavigationTilePolygons> ReuseGeometry(uint64 ContentHash, const FXxHash128& Digest);
+	/** Stores a decoded payload so later snapshots with the same bytes share it. Requires a provider edit scope. */
+	void StoreGeometry(uint64 ContentHash, const FXxHash128& Digest, TSharedRef<const FNavigationTilePolygons> Polygons);
+
+	/** Distinct decoded payloads the session stores. */
+	uint64 GetStoredGeometryCount() const
+	{
+		ReadAccessCheck();
+		return StoredGeometryCount;
+	}
+
+	/** Snapshots that reused a stored payload instead of decoding their own copy. */
+	uint64 GetReusedGeometryCount() const
+	{
+		ReadAccessCheck();
+		return ReusedGeometryCount;
+	}
+
 #if WITH_DEV_AUTOMATION_TESTS
 	uint64 GetDirtyRelationshipQueryVisits() const
 	{
@@ -96,9 +134,11 @@ private:
 	struct FPathfindingDirtyEvent
 	{
 		uint64 Index = 0;
-		FNavigationStateEvent Event;
+		FNavigationStateEventRef Event;
+		/** Every tile the request marked so far, including its continuation rows. */
+		TArray<FIntPoint> MarkedTiles;
 	};
-	void IndexPathfindingDirtyEvent(const FNavigationStateEvent& Event, uint64 Index);
+	void IndexPathfindingDirtyEvent(const FNavigationStateEventRef& Event, uint64 Index);
 	using FTileInvalidationTimes = TMap<FIntPoint, TArray<double>>;
 	void AddPathfindingDirtyRelationships(const UE::Navigation::FPathfindingRecord& Query,
 		const FPathfindingDirtyEvent& Dirty,
@@ -107,12 +147,11 @@ private:
 		TArray<FNavigationPathfindingDirtyRelationship>& OutRelationships,
 		TFunctionRef<bool(const FBox&)> OverlapsPath) const;
 	TMap<uint64, TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>> PathfindingQueries;
-	struct FPathfindingQueryIndex;
-	TMap<uint64, TSharedPtr<const FPathfindingQueryIndex, ESPMode::ThreadSafe>> PathfindingQueryIndexes;
 	TMap<uint64, TArray<uint64>> PathfindingQueriesByOwner;
 	TMap<uint64, UE::Navigation::FPathfindingIdentity> PathfindingIdentities;
 	TMap<uint64, TSharedPtr<const UE::Navigation::FPathfindingFilterSnapshot, ESPMode::ThreadSafe>> PathfindingFilters;
-	TArray<UE::Navigation::FPathfindingInvalidation> PathfindingInvalidations;
+	/** Shared with the invalidation events. */
+	TArray<TSharedRef<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>> PathfindingInvalidations;
 	TArray<FPathfindingDirtyEvent> PathfindingDirtyEvents;
 	TMap<uint64, TArray<int32>> PathfindingDirtyEventsByMesh;
 	TMap<TPair<uint64, uint64>, int32> PathfindingDirtyRequests;
@@ -137,7 +176,8 @@ private:
 
 	mutable TraceServices::FProviderLock Lock;
 	// Like other trace providers, keeps the whole session so Rewind can scrub to any time.
-	TArray<FNavigationStateEvent> Events;
+	TArray<FNavigationStateEventRef> Events;
+	double EarliestEventTime = DBL_MAX;
 	// An AVL tree retains timestamp totals for delayed snapshots without walking event history.
 	TArray<FBandwidthNode> BandwidthNodes;
 	int32 BandwidthRoot = INDEX_NONE;
@@ -147,6 +187,15 @@ private:
 	mutable uint64 DirtyRelationshipEventVisits = 0;
 	mutable uint64 DirtyRelationshipSegmentVisits = 0;
 #endif
+	struct FStoredGeometry
+	{
+		FXxHash128 Digest;
+		TSharedRef<const FNavigationTilePolygons> Polygons;
+	};
+	// Events keep every payload for the session, so the store holds no extra payload memory and never evicts.
+	TMap<uint64, TArray<FStoredGeometry, TInlineAllocator<1>>> GeometryByContentHash;
+	uint64 StoredGeometryCount = 0;
+	uint64 ReusedGeometryCount = 0;
 	uint64 TilesReceived = 0;
 	uint64 BytesReceived = 0;
 	uint64 RejectedPayloads = 0;

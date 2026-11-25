@@ -302,7 +302,7 @@ bool FNavigationPathfindingItemTabsTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Rejected.RecordingTime;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Rejected);
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Rejected));
 		Model->AppendNavigationEvent(Event);
 	}
 	View.Refresh();
@@ -383,7 +383,7 @@ bool FNavigationPathfindingBrowserRangeTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query);
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query));
 		Model->AppendNavigationEvent(Event);
 	}
 	Model->GetPathfindingViewModel().Refresh();
@@ -442,7 +442,9 @@ bool FNavigationPathfindingBrowserRangeTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("An existing owner Focus action disables after the range empties"), OwnerFocus->IsEnabled());
 		TestFalse(TEXT("An existing All Focus action disables after the range empties"), AllFocus->IsEnabled());
 	}
-	for (int32 QueryIndex = 0; QueryIndex < FNavigationEventReadModel::DisplayEventLimit + 1; ++QueryIndex)
+	// More pathfinds at one timestamp than the removed display limit of 1000 rows allowed.
+	constexpr int32 BurstCount = 1001;
+	for (int32 QueryIndex = 0; QueryIndex < BurstCount; ++QueryIndex)
 	{
 		UE::Navigation::FPathfindingRecord Query;
 		Query.Id = static_cast<uint64>(QueryIndex) + 4;
@@ -451,30 +453,195 @@ bool FNavigationPathfindingBrowserRangeTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query);
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query));
 		Model->AppendNavigationEvent(Event);
 	}
 	Model->GetPathfindingViewModel().Refresh();
 	Browser->RangeBegin = 6.;
 	Browser->RangeEnd = 6.;
 	Browser->RefreshRows();
-	TestEqual(TEXT("An equal-time burst initially uses the display budget"), Browser->Rows.Num(), FNavigationEventReadModel::DisplayEventLimit);
-	TestEqual(TEXT("The browser reports every matching equal-time query"), Browser->MatchingQueries, FNavigationEventReadModel::DisplayEventLimit + 1);
+	TestEqual(TEXT("An equal-time burst lists every query"), Browser->Rows.Num(), BurstCount);
+	TestEqual(TEXT("The browser reports every matching equal-time query"), Browser->MatchingQueries, BurstCount);
+	if (TestFalse(TEXT("The equal-time list contains records"), Browser->Rows.IsEmpty()))
+	{
+		TestEqual(TEXT("The oldest query is listed last"), Browser->Rows.Last()->Id, uint64(4));
+	}
 	FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
 	TestTrue(TEXT("The oldest query can be selected externally"), View.SelectQuery(View.MakeKey(4), false));
 	Browser->RefreshRows();
-	TestEqual(TEXT("External selection keeps the list within the display budget"),
-		Browser->Rows.Num(), FNavigationEventReadModel::DisplayEventLimit);
-	TestTrue(TEXT("The list includes the externally selected query beyond the first page"),
-		!Browser->Rows.IsEmpty() && Browser->Rows.Last()->Key == View.MakeKey(4));
-	TestTrue(TEXT("The browser exposes its Show more action"), UE::Navigation::Rewind::LayoutTests::ContainsText(Browser,
-		NSLOCTEXT("NavigationPathfindingBrowser", "ShowMore", "Show more").ToString()));
-	Browser->ShowMoreQueries();
-	TestEqual(TEXT("Show more exposes the oldest equal-time query"), Browser->Rows.Num(), Browser->MatchingQueries);
-	if (TestFalse(TEXT("The expanded equal-time list contains records"), Browser->Rows.IsEmpty()))
+	TestEqual(TEXT("External selection keeps every query listed"), Browser->Rows.Num(), BurstCount);
+	TestTrue(TEXT("The list includes the externally selected query"),
+		!Browser->Rows.IsEmpty() && Browser->Rows.Last()->Id == View.SelectedQuery.QueryId);
+	// Prepending live pathfinds keeps a scrolled viewport anchored to the same older rows and updates incrementally.
+	// Clear external selection on the view model and read model before constructing a fresh browser so no scroll-into-view request is queued.
+	View.ClearSelectedQuery();
+	TSharedRef<SNavigationPathfindingBrowser> AnchoredBrowser = SNew(SNavigationPathfindingBrowser).Model(Model);
+	AnchoredBrowser->RangeBegin = 6.;
+	AnchoredBrowser->RangeEnd = 7.;
+	AnchoredBrowser->RefreshRows();
+	AnchoredBrowser->QueryList->SetScrollOffset(10.f);
+	for (int32 LiveIndex = 0; LiveIndex < 5; ++LiveIndex)
 	{
-		TestEqual(TEXT("The oldest query is reachable without changing its timestamp"), Browser->Rows.Last()->Key.QueryId, uint64(4));
+		UE::Navigation::FPathfindingRecord Query;
+		Query.Id = static_cast<uint64>(BurstCount + 4 + LiveIndex);
+		Query.OwnerId = 7;
+		Query.RecordingTime = 6.5;
+		FNavigationStateEvent Event;
+		Event.Kind = ENavigationRecordKind::Pathfind;
+		Event.Time = Query.RecordingTime;
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query));
+		Model->AppendNavigationEvent(Event);
 	}
+	View.Refresh();
+	AnchoredBrowser->RefreshRows();
+	TestEqual(TEXT("Incremental refresh with 5 new queries touches only those 5 rows"),
+		AnchoredBrowser->LastRefreshTouchedRows, 5);
+	TestEqual(TEXT("Incremental refresh preserves total row count"),
+		AnchoredBrowser->Rows.Num(), BurstCount + 5);
+	TestEqual(TEXT("Incremental refresh keeps newest query first"),
+		AnchoredBrowser->Rows[0]->Id, static_cast<uint64>(BurstCount + 8));
+	TestEqual(TEXT("Prepending live pathfinds advances the scroll offset by the prepended row count"),
+		AnchoredBrowser->QueryList->GetScrollOffset(), 15.f);
+	// A refresh with no new queries and unchanged scope touches zero rows.
+	AnchoredBrowser->RefreshRows();
+	TestEqual(TEXT("Unchanged refresh touches zero rows"), AnchoredBrowser->LastRefreshTouchedRows, 0);
+	TestFalse(TEXT("The browser has no Show more action"), UE::Navigation::Rewind::LayoutTests::ContainsText(AnchoredBrowser,
+		NSLOCTEXT("NavigationPathfindingBrowser", "ShowMore", "Show more").ToString()));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPathfindingBrowserLargeRangeTest,
+	"System.Navigation.Insights.Pathfinding.Widgets.BrowserLargeRange100k",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationPathfindingBrowserLargeRangeTest::RunTest(const FString& Parameters)
+{
+	TSharedRef<FNavigationEventReadModel> Model = MakeShared<FNavigationEventReadModel>();
+	constexpr int32 TotalQueries = 100000;
+	for (int32 Index = 0; Index < TotalQueries; ++Index)
+	{
+		UE::Navigation::FPathfindingRecord Query;
+		Query.Id = static_cast<uint64>(Index) + 1;
+		Query.OwnerId = static_cast<uint64>((Index % 16) + 1);
+		Query.RecordingTime = static_cast<double>(Index) * 0.01;
+		Query.Result = static_cast<uint8>(ENavigationQueryResult::Success);
+		if ((Index % 10) == 0)
+		{
+			Query.Result = static_cast<uint8>(ENavigationQueryResult::Fail);
+		}
+		else if ((Index % 5) == 0)
+		{
+			Query.bPartial = true;
+		}
+		FNavigationStateEvent Event;
+		Event.Kind = ENavigationRecordKind::Pathfind;
+		Event.Time = Query.RecordingTime;
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query));
+		Model->AppendNavigationEvent(Event);
+	}
+	FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
+	View.Refresh();
+
+	const double StartFull = FPlatformTime::Seconds();
+	TSharedRef<SNavigationPathfindingBrowser> Browser = SNew(SNavigationPathfindingBrowser).Model(Model);
+	Browser->RangeBegin = -DBL_MAX;
+	Browser->RangeEnd = DBL_MAX;
+	Browser->RefreshRows();
+	const double FullRefreshMs = (FPlatformTime::Seconds() - StartFull) * 1000.0;
+
+	TestEqual(TEXT("Full range reports all 100k in-range pathfinds"), Browser->InRangeQueries, TotalQueries);
+	TestEqual(TEXT("Full range reports all 100k matching pathfinds"), Browser->MatchingQueries, TotalQueries);
+	if (TestEqual(TEXT("Uncapped Rows array lists all 100k matching pathfinds"),
+		Browser->Rows.Num(), TotalQueries))
+	{
+		TestEqual(TEXT("Newest query is first in list"),
+			Browser->Rows[0]->Id, static_cast<uint64>(TotalQueries));
+		TestEqual(TEXT("Oldest query is last in list"),
+			Browser->Rows.Last()->Id, static_cast<uint64>(1));
+	}
+	TestEqual(TEXT("Result counts tally all 100k queries"),
+		Browser->ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::All)], TotalQueries);
+	TestEqual(TEXT("Failed result count tallies 10k failed queries"),
+		Browser->ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::Failed)], TotalQueries / 10);
+
+	// Unchanged incremental refresh with 100k existing queries scans zero rows.
+	const double StartUnchanged = FPlatformTime::Seconds();
+	Browser->RefreshRows();
+	const double UnchangedRefreshMs = (FPlatformTime::Seconds() - StartUnchanged) * 1000.0;
+	TestEqual(TEXT("Unchanged 100k refresh touches zero rows"), Browser->LastRefreshTouchedRows, 0);
+
+	// Appending 10 live pathfinds on top of 100k scans only the 10 new queries.
+	for (int32 LiveIndex = 0; LiveIndex < 10; ++LiveIndex)
+	{
+		UE::Navigation::FPathfindingRecord Query;
+		Query.Id = static_cast<uint64>(TotalQueries + 1 + LiveIndex);
+		Query.OwnerId = static_cast<uint64>((LiveIndex % 16) + 1);
+		Query.RecordingTime = static_cast<double>(TotalQueries + LiveIndex) * 0.01;
+		FNavigationStateEvent Event;
+		Event.Kind = ENavigationRecordKind::Pathfind;
+		Event.Time = Query.RecordingTime;
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query));
+		Model->AppendNavigationEvent(Event);
+	}
+	View.Refresh();
+	const double StartDelta = FPlatformTime::Seconds();
+	Browser->RefreshRows();
+	const double DeltaRefreshMs = (FPlatformTime::Seconds() - StartDelta) * 1000.0;
+	TestEqual(TEXT("Incremental 100k live append touches only the 10 new rows"),
+		Browser->LastRefreshTouchedRows, 10);
+	TestEqual(TEXT("Incremental 100k live append preserves total row count"),
+		Browser->Rows.Num(), TotalQueries + 10);
+	TestEqual(TEXT("Incremental 100k live append puts newest query first"),
+		Browser->Rows[0]->Id, static_cast<uint64>(TotalQueries + 10));
+
+	const uint64 FullRowsBytes = static_cast<uint64>(Browser->Rows.GetAllocatedSize());
+
+	// Scope change (narrowing range to 500 queries) uses binary search and stays fast.
+	Browser->RangeBegin = 500.0;
+	Browser->RangeEnd = 504.995;
+	const double StartNarrow = FPlatformTime::Seconds();
+	Browser->RefreshRows();
+	const double NarrowRefreshMs = (FPlatformTime::Seconds() - StartNarrow) * 1000.0;
+	TestEqual(TEXT("Narrowed range returns exact matching slice"), Browser->Rows.Num(), 500);
+	const uint64 NarrowRowsBytes = static_cast<uint64>(Browser->Rows.GetAllocatedSize());
+
+	// A live append whose timestamp is below RangeBegin is excluded by the incremental delta scan (BugHawk 969996/970151).
+	{
+		TSharedRef<FNavigationEventReadModel> RangeModel = MakeShared<FNavigationEventReadModel>();
+		UE::Navigation::FPathfindingRecord EarlyQuery;
+		EarlyQuery.Id = 1;
+		EarlyQuery.OwnerId = 7;
+		EarlyQuery.RecordingTime = 1.;
+		FNavigationStateEvent EarlyEvent;
+		EarlyEvent.Kind = ENavigationRecordKind::Pathfind;
+		EarlyEvent.Time = EarlyQuery.RecordingTime;
+		EarlyEvent.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(EarlyQuery));
+		RangeModel->AppendNavigationEvent(EarlyEvent);
+		RangeModel->GetPathfindingViewModel().Refresh();
+		TSharedRef<SNavigationPathfindingBrowser> RangeBrowser = SNew(SNavigationPathfindingBrowser).Model(RangeModel);
+		RangeBrowser->RangeBegin = 100.;
+		RangeBrowser->RangeEnd = 200.;
+		RangeBrowser->RefreshRows();
+		TestEqual(TEXT("No queries fall inside [100, 200] initially"), RangeBrowser->Rows.Num(), 0);
+
+		UE::Navigation::FPathfindingRecord StillBeforeRange;
+		StillBeforeRange.Id = 2;
+		StillBeforeRange.OwnerId = 7;
+		StillBeforeRange.RecordingTime = 50.;
+		FNavigationStateEvent BeforeEvent;
+		BeforeEvent.Kind = ENavigationRecordKind::Pathfind;
+		BeforeEvent.Time = StillBeforeRange.RecordingTime;
+		BeforeEvent.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(StillBeforeRange));
+		RangeModel->AppendNavigationEvent(BeforeEvent);
+		RangeModel->GetPathfindingViewModel().Refresh();
+		RangeBrowser->RefreshRows();
+		TestEqual(TEXT("Live append below RangeBegin is not added by incremental delta"), RangeBrowser->Rows.Num(), 0);
+		TestEqual(TEXT("InRangeQueries remains zero for append below RangeBegin"), RangeBrowser->InRangeQueries, 0);
+	}
+
+	AddInfo(FString::Printf(
+		TEXT("BrowserLargeRange100k: FullRefreshMs=%.3f UnchangedRefreshMs=%.3f Delta10RefreshMs=%.3f Narrow500RefreshMs=%.3f FullRowsBytes=%llu NarrowRowsBytes=%llu TotalQueries=%d"),
+		FullRefreshMs, UnchangedRefreshMs, DeltaRefreshMs, NarrowRefreshMs, FullRowsBytes, NarrowRowsBytes, TotalQueries));
 	return !HasAnyErrors();
 }
 
@@ -677,7 +844,7 @@ bool FNavigationPathfindingBrowserFitTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query);
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query));
 		Model->AppendNavigationEvent(Event);
 	}
 

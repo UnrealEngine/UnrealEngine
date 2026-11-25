@@ -64,7 +64,7 @@ namespace UE::Navigation::Rewind::LiveIncrementalTest
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Spec.Time;
-		Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+		Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 		Model.AppendNavigationEvent(Event);
 	}
 

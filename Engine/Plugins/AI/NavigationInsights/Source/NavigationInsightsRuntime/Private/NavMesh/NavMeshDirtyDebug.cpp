@@ -4,6 +4,7 @@
 
 
 #include "AI/Navigation/NavigationBounds.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Deque.h"
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
@@ -134,6 +135,8 @@ namespace UE::Navigation
 		int32 RemovedLayer = INDEX_NONE;
 		bool bRemoval = false;
 		bool bBaseline = false;
+		/** Rebuilt rows: the same frame queued the tile again, so a dirty request still waited when the build finished. */
+		bool bRequeued = false;
 	};
 
 	struct FPendingTile
@@ -192,6 +195,11 @@ namespace UE::Navigation
 
 	static void RefreshRecordingGeneration()
 	{
+		if (!IsNavigationInsightsEnabled())
+		{
+			return;
+		}
+
 		const uint64 Generation = PublishedRecordingGeneration.load(std::memory_order_acquire);
 		if ((!ActiveRecording || ActiveRecordingGeneration != Generation)
 			&& (IsNavigationTileDebugEnabled() || IsEventRecordingRequested()))
@@ -245,8 +253,9 @@ namespace UE::Navigation
 
 	void PollNavigationDirtyDebugRecording()
 	{
-		const bool bTilesRecording = IsNavigationTileDebugEnabled();
-		if (!bTilesRecording && !IsEventRecordingRequested())
+		const bool bEnabled = IsNavigationInsightsEnabled();
+		const bool bTilesRecording = bEnabled && IsNavigationTileDebugEnabled();
+		if (!bEnabled || (!bTilesRecording && !IsEventRecordingRequested()))
 		{
 			StopNavigationDirtyDebugRecording();
 
@@ -358,6 +367,21 @@ namespace UE::Navigation
 		return ActiveRecording && IsEventRecordingRequested();
 	}
 
+	static bool EnqueueBacklogRecord(FNavigationDebugRecord&& Record, double Now)
+	{
+		TArray<FNavigationDebugRecord> EvictedPolygons;
+		const bool bEnqueued = ActiveRecording->Backlog.Enqueue(MoveTemp(Record), Now, &EvictedPolygons);
+		for (FNavigationDebugRecord& Evicted : EvictedPolygons)
+		{
+			if (const ANavigationData* const EvictedOwner = Evicted.Owner.Get())
+			{
+				ActiveRecording->ExpiredPolygons.Emplace(EvictedOwner, MoveTemp(Evicted.Polygon));
+			}
+		}
+
+		return bEnqueued;
+	}
+
 	static bool QueueText(const ANavigationData& NavData, FString Text,
 		ELogVerbosity::Type Verbosity, double TimeStamp)
 	{
@@ -371,7 +395,7 @@ namespace UE::Navigation
 		Record.Owner = &NavData;
 		Record.TimeStamp = TimeStamp;
 		Record.Text = MoveTemp(Text);
-		if (ActiveRecording->Backlog.Enqueue(MoveTemp(Record), FPlatformTime::Seconds()))
+		if (EnqueueBacklogRecord(MoveTemp(Record), FPlatformTime::Seconds()))
 		{
 			return true;
 		}
@@ -450,9 +474,13 @@ namespace UE::Navigation
 			if (bExpired)
 			{
 				ActiveRecording->Backlog.RecordOverflow(Owner, 1);
-				if (Owner && bPolygon)
+				if (bPolygon)
 				{
-					ActiveRecording->ExpiredPolygons.Emplace(Owner, MoveTemp(Record.Polygon));
+					RecordNavigationQueuePolygonDroppedAge();
+					if (Owner)
+					{
+						ActiveRecording->ExpiredPolygons.Emplace(Owner, MoveTemp(Record.Polygon));
+					}
 				}
 				else if (Owner && Record.Kind == ENavigationDebugRecordKind::Text)
 				{
@@ -465,6 +493,10 @@ namespace UE::Navigation
 			if (!Owner)
 			{
 				ActiveRecording->Backlog.RecordOverflow(nullptr, 1);
+				if (bPolygon)
+				{
+					RecordNavigationQueuePolygonDroppedOverflow();
+				}
 
 				continue;
 			}
@@ -543,10 +575,28 @@ namespace UE::Navigation
 		}
 
 		const bool bRebuilt = Event.Kind == ENavMeshDirtyDebugBoxKind::RebuiltTile;
+		const bool bQueued = Event.Kind == ENavMeshDirtyDebugBoxKind::QueuedTile;
 		FPendingTile& Pending = FindPendingTile(NavMesh, Event.Tile);
-		Pending.Rows.RemoveAll([bRebuilt, bBaseline](const FPendingTileRow& Row)
+		// A Queued row stamped with a pending rebuild's time tells the reader the same frame queued the tile again, which
+		// takes back that rebuild's credit for an earlier request; only a Queued row from that same frame replaces it.
+		TArray<double, TInlineAllocator<2>> RebuiltTimes;
+		if (!bRebuilt)
 		{
-			return !Row.bRemoval && (!bBaseline || Row.bBaseline)
+			for (FPendingTileRow& Row : Pending.Rows)
+			{
+				if (!Row.bRemoval && Row.Event.Kind == ENavMeshDirtyDebugBoxKind::RebuiltTile)
+				{
+					RebuiltTimes.AddUnique(Row.TimeStamp);
+					// The trace queue can expire the Queued record alone, so the Rebuilt row carries the requeue itself.
+					Row.bRequeued |= bQueued && !bBaseline && !Row.bBaseline && Row.TimeStamp == TimeStamp;
+				}
+			}
+		}
+		Pending.Rows.RemoveAll([bRebuilt, bBaseline, bQueued, TimeStamp, &RebuiltTimes](const FPendingTileRow& Row)
+		{
+			const bool bRequeueAfterRebuild = Row.Event.Kind == ENavMeshDirtyDebugBoxKind::QueuedTile
+				&& RebuiltTimes.Contains(Row.TimeStamp) && !(bQueued && Row.TimeStamp == TimeStamp);
+			return !Row.bRemoval && (!bBaseline || Row.bBaseline) && !bRequeueAfterRebuild
 				&& (bRebuilt || Row.Event.Kind != ENavMeshDirtyDebugBoxKind::RebuiltTile);
 		});
 		FPendingTileRow& Row = Pending.Rows.AddDefaulted_GetRef();
@@ -641,13 +691,18 @@ namespace UE::Navigation
 			const FNavMeshDirtyDebugBox& Event = Row.Event;
 			TArray<FNavTileRef> TileRefs;
 			NavMesh.GetNavMeshTilesAt(Tile.X, Tile.Y, TileRefs);
-			if (TileRefs.IsEmpty() && Event.Kind == ENavMeshDirtyDebugBoxKind::RebuiltTile
-				&& Pending.Rows.ContainsByPredicate([Cycle = Row.Cycle](const FPendingTileRow& Later)
-				{
-					return Later.bRemoval && Later.Cycle >= Cycle;
-				}))
+			// The debugger completes dirty requests only from Rebuilt rows, so a build whose layers a later removal
+			// deleted still writes one, followed by a layerless removal at the last removal that emptied the column.
+			const FPendingTileRow* RemovalAfterBuild = nullptr;
+			if (TileRefs.IsEmpty() && Event.Kind == ENavMeshDirtyDebugBoxKind::RebuiltTile)
 			{
-				continue;
+				for (const FPendingTileRow& Later : Pending.Rows)
+				{
+					if (Later.bRemoval && Later.Cycle >= Row.Cycle)
+					{
+						RemovalAfterBuild = &Later;
+					}
+				}
 			}
 
 			if (!TileRefs.IsEmpty() && !bRemovedPlaceholder)
@@ -707,9 +762,10 @@ namespace UE::Navigation
 				}
 
 				AddRow(Row, FString::Printf(
-					TEXT("Tiles: x=%d y=%d layer=%d state=%s baseline=%d z_known=%d %s build_ms=%.3f wait_ms=%.3f invoker=%d cancelled=%d"),
+					TEXT("Tiles: x=%d y=%d layer=%d state=%s baseline=%d z_known=%d %s build_ms=%.3f wait_ms=%.3f invoker=%d cancelled=%d%s"),
 					X, Y, Layer, State, Row.bBaseline, Fitted.IsValid != 0, *BoundsFields(RowBounds),
-					Event.BuildMilliseconds, Event.WaitMilliseconds, Event.bQueuedByInvoker, Event.bRunningBuildCancelled));
+					Event.BuildMilliseconds, Event.WaitMilliseconds, Event.bQueuedByInvoker, Event.bRunningBuildCancelled,
+					Event.Kind != ENavMeshDirtyDebugBoxKind::RebuiltTile ? TEXT("") : Row.bRequeued ? TEXT(" requeued=1") : TEXT(" requeued=0")));
 			};
 			if (TileRefs.IsEmpty())
 			{
@@ -721,6 +777,14 @@ namespace UE::Navigation
 				{
 					AddTile(TileRef);
 				}
+			}
+
+			if (RemovalAfterBuild)
+			{
+				// Stamped at the removal, so the column reads as rebuilt until the removal deleted it.
+				AddRow(*RemovalAfterBuild, FString::Printf(
+					TEXT("Tiles: x=%d y=%d layer=-1 state=Removed baseline=0 z_known=0 %s build_ms=-1.000 wait_ms=-1.000"),
+					Tile.X, Tile.Y, *BoundsFields(FBox(ForceInit))));
 			}
 		}
 #endif
@@ -1695,7 +1759,7 @@ void FNavigationDirtyDebugRecorder::Tick(UNavigationSystemV1& NavSys)
 				Record.Kind = ENavigationDebugRecordKind::Histogram;
 			Record.Histogram = {
 				static_cast<double>(ActiveRecording->Backlog.GetDroppedRecords(NavData))};
-			ActiveRecording->Backlog.Enqueue(MoveTemp(Record), Now);
+			EnqueueBacklogRecord(MoveTemp(Record), Now);
 
 			while (!State.PendingIssueIds.IsEmpty())
 			{
@@ -1796,13 +1860,8 @@ void FNavigationDirtyDebugRecorder::Tick(UNavigationSystemV1& NavSys)
 			FNavigationDebugRecord& Record = Tile.PreparedRecords[Tile.NextPreparedRecord];
 			if (ActiveRecording->Backlog.Num() != 0 || ActiveRecording->FrameRecords >= FMath::Max(1, GRecordsPerFrame))
 			{
-				if (!ActiveRecording->Backlog.CanEnqueueRecords(1, Record.GetSizeBytes()))
-				{
-					break;
-				}
-
 				Record.Owner = NavMesh;
-				if (!ActiveRecording->Backlog.Enqueue(MoveTemp(Record), Now))
+				if (!EnqueueBacklogRecord(MoveTemp(Record), Now))
 				{
 					break;
 				}

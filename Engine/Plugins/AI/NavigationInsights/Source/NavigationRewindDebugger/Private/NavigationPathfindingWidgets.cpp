@@ -394,7 +394,7 @@ namespace UE::Navigation::Rewind
 
 					const FNavigationPathfindingTarget Target{Key, bStart ? ENavigationPathfindingTargetKind::RequestedStart : ENavigationPathfindingTargetKind::RequestedEnd};
 					Content->AddSlot().AutoHeight()[MakeHoverPreviewRow(Model, Target, MakePathfindingDetailRow(
-						LOCTEXT("IssueEndpoint", "Endpoint"), GetPathfindingItemTitle(Target, Query->Points.Num()),
+						LOCTEXT("IssueEndpoint", "Endpoint"), GetPathfindingItemTitle(Target, Query->GetPointCount()),
 						FText::GetEmpty(), 160.f, MakePathfindingItemActions(Model, Target, View.GetItemBounds(Target))))];
 				}
 			}
@@ -538,11 +538,12 @@ namespace UE::Navigation::Rewind
 	TSharedRef<SWidget> MakeDirtyPathfindingMenu(TSharedRef<FNavigationEventReadModel> Model,
 		const FString& Source, uint64 NavDataId, TOptional<FNavigationTileKey> Tile, double Time, double Begin, uint64 WorldId)
 	{
+		const TArray<TSharedPtr<FNavigationEventRow>>& AllRows = Model->GetEvents();
 		TSharedRef<TArray<TSharedPtr<FNavigationEventRow>>> Rows = MakeShared<TArray<TSharedPtr<FNavigationEventRow>>>();
-		for (int32 RowIndex = Model->Events.Num() - 1; RowIndex >= 0; --RowIndex)
+		for (int32 RowIndex = AllRows.Num() - 1; RowIndex >= 0; --RowIndex)
 		{
-			const TSharedPtr<FNavigationEventRow>& Row = Model->Events[RowIndex];
-			if (Row->Kind == ENavigationRecordKind::Dirty && Row->Source == Source && Row->RecordingTime >= Begin
+			const TSharedPtr<FNavigationEventRow>& Row = AllRows[RowIndex];
+			if (Row->Kind == ENavigationRecordKind::Dirty && Row->GetSource() == Source && Row->RecordingTime >= Begin
 				&& Row->RecordingTime <= Time && (!NavDataId || Row->ObjectId.GetMainId() == NavDataId)
 				&& Row->ProviderEventIndex != MAX_uint64)
 			{
@@ -564,7 +565,7 @@ namespace UE::Navigation::Rewind
 			MakeShared<TArray<FNavigationPathfindingDirtyRelationship>>();
 		Model->GetPathfindingViewModel().ReadQueryDirty(Key, Time, *Relationships);
 		const TSharedRef<TSet<uint64>> Retained = MakeShared<TSet<uint64>>();
-		for (const TSharedPtr<FNavigationEventRow>& Row : Model->Events)
+		for (const TSharedPtr<FNavigationEventRow>& Row : Model->GetEvents())
 		{
 			if (Row->Kind == ENavigationRecordKind::Dirty)
 			{

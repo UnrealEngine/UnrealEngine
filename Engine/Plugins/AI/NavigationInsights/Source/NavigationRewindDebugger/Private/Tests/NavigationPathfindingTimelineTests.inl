@@ -40,7 +40,7 @@ bool FNavigationPathfindingTimelineRoutingTest::RunTest(const FString& Parameter
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 		Model->AppendNavigationEvent(Event);
 	}
 
@@ -173,7 +173,7 @@ bool FNavigationPathfindingTimelinePreviewTest::RunTest(const FString& Parameter
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Query.RecordingTime;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query);
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query));
 		Model->AppendNavigationEvent(Event);
 	}
 	FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();

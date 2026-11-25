@@ -47,10 +47,7 @@ namespace UE::Navigation::Rewind::Api
 			OutMesh = FindMesh(OutState, OutId);
 			if (!OutMesh)
 			{
-				OutError = OutState.bFolded ?
-					FString::Printf(TEXT("Time %.3f is before the retained history, which starts at %.3f"), Time,
-						Model.StateModel.GetTrimmedBefore(OutId)) :
-					FString::Printf(TEXT("The recording holds no state for navmesh %lld at time %.3f"), NavmeshId, Time);
+				OutError = FString::Printf(TEXT("The recording holds no state for navmesh %lld at time %.3f"), NavmeshId, Time);
 				return false;
 			}
 
@@ -140,8 +137,8 @@ namespace UE::Navigation::Rewind::Api
 			Out.Cost = Record.Cost;
 			Out.Length = Record.Length;
 			Out.DurationMilliseconds = Record.DurationSeconds * 1000.;
-			Out.PointCount = Record.Points.Num();
-			Out.CorridorPolygonCount = Record.Diagnostics.Corridor.Num();
+			Out.PointCount = Record.GetPointCount();
+			Out.CorridorPolygonCount = Record.Diagnostics.GetCorridorCount();
 			Out.Stage = static_cast<ENavigationInsightsPathfindStage>(static_cast<uint8>(Record.Diagnostics.Stage));
 			return Out;
 		}
@@ -214,8 +211,7 @@ namespace UE::Navigation::Rewind::Api
 			Out.NetLabel = Entry.NetLabel;
 			Out.PathfindCount = Entry.Activity.Pathfinds;
 			Out.TilesRebuiltCount = Entry.Activity.TilesRebuilt;
-			const double FoldedBefore = Model.GetEventsFoldedBefore(Id);
-			Out.HistoryFoldedBefore = FoldedBefore == -DBL_MAX ? -1. : FoldedBefore;
+			Out.HistoryFoldedBefore = -1.;
 			Out.bIsInSelectedWorld = EligibleIds.Contains(Id);
 			Out.bIsSelected = Model.SelectedObjectId.GetMainId() == Id;
 			const FNavigationCursorMesh* const Mesh = FindMesh(State, Id);
@@ -674,7 +670,7 @@ namespace UE::Navigation::Rewind::Api
 		OutDetails.RepathReason = Record.RepathReason;
 		OutDetails.AsyncId = static_cast<int32>(Record.AsyncId);
 		OutDetails.RejectionReason = static_cast<int32>(Record.RejectionReason);
-		OutDetails.CallerResultLabel = Record.CallerResultLabel;
+		OutDetails.CallerResultLabel = Record.GetCallerResultLabel();
 		const bool bFailed = Record.Result != static_cast<uint8>(ENavigationQueryResult::Success);
 		OutDetails.FailureText = bFailed || Record.bPartial || Record.Kind == UE::Navigation::EPathfindingRecordKind::RejectedAttempt ?
 			FNavigationPathfindingViewModel::GetFailureText(Record).ToString() : FString();
@@ -693,7 +689,11 @@ namespace UE::Navigation::Rewind::Api
 		}
 
 		const int32 PointLimit = ClampCount(MaxPoints);
-		for (const UE::Navigation::FPathfindingPoint& Point : Record.Points)
+		TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+		const TConstArrayView<UE::Navigation::FPathfindingPoint> Points = Record.IsPointsPacked()
+			? (UE::Navigation::UnpackPathfindingPoints(Record, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+			: TConstArrayView<UE::Navigation::FPathfindingPoint>(Record.Points);
+		for (const UE::Navigation::FPathfindingPoint& Point : Points)
 		{
 			if (OutDetails.Points.Num() == PointLimit)
 			{
@@ -711,15 +711,24 @@ namespace UE::Navigation::Rewind::Api
 		// Area names come from the navmesh as it was when the pathfind ran.
 		FNavigationCursorState State;
 		const uint64 MeshId = View.ResolveNavmesh(Record);
-		if (MeshId && !Diagnostics.Corridor.IsEmpty())
+		if (MeshId && Diagnostics.HasCorridor())
 		{
 			Model.StateModel.ReadAt(Record.RecordingTime, GetDefault<UNavigationRewindSettings>()->KeyframeInterval, State);
 		}
 
 		const FNavigationCursorMesh* const Mesh = MeshId ? FindMesh(State, MeshId) : nullptr;
-		const bool bHasCosts = Diagnostics.CorridorCosts.Num() == Diagnostics.Corridor.Num();
+		UE::Navigation::FUnpackedPathfindingCorridor UnpackedCorridor;
+		if (Diagnostics.IsCorridorPacked())
+		{
+			UE::Navigation::UnpackPathfindingCorridor(Diagnostics, UnpackedCorridor);
+		}
+		const TArray<uint64>& Corridor = Diagnostics.IsCorridorPacked() ? UnpackedCorridor.Corridor : Diagnostics.Corridor;
+		const TArray<uint8>& CorridorAreas = Diagnostics.IsCorridorPacked() ? UnpackedCorridor.CorridorAreas : Diagnostics.CorridorAreas;
+		const TArray<uint16>& CorridorFlags = Diagnostics.IsCorridorPacked() ? UnpackedCorridor.CorridorFlags : Diagnostics.CorridorFlags;
+		const TArray<double>& CorridorCosts = Diagnostics.IsCorridorPacked() ? UnpackedCorridor.CorridorCosts : Diagnostics.CorridorCosts;
+		const bool bHasCosts = CorridorCosts.Num() == Corridor.Num();
 		const int32 CorridorLimit = ClampCount(MaxCorridor);
-		for (int32 Index = 0; Index < Diagnostics.Corridor.Num(); ++Index)
+		for (int32 Index = 0; Index < Corridor.Num(); ++Index)
 		{
 			if (OutDetails.Corridor.Num() == CorridorLimit)
 			{
@@ -729,11 +738,11 @@ namespace UE::Navigation::Rewind::Api
 
 			FNavigationInsightsCorridorPolygon& Out = OutDetails.Corridor.AddDefaulted_GetRef();
 			Out.Index = Index;
-			Out.PolygonId = static_cast<int64>(Diagnostics.Corridor[Index]);
-			Out.AreaId = Diagnostics.CorridorAreas.IsValidIndex(Index) ? Diagnostics.CorridorAreas[Index] : -1;
-			Out.Flags = Diagnostics.CorridorFlags.IsValidIndex(Index) ? Diagnostics.CorridorFlags[Index] : 0;
+			Out.PolygonId = static_cast<int64>(Corridor[Index]);
+			Out.AreaId = CorridorAreas.IsValidIndex(Index) ? CorridorAreas[Index] : -1;
+			Out.Flags = Diagnostics.bHasCorridorFlags && CorridorFlags.IsValidIndex(Index) ? CorridorFlags[Index] : -1;
 			Out.AreaName = Mesh ? GetAreaName(*Mesh, Out.AreaId) : FString();
-			Out.Cost = bHasCosts ? Diagnostics.CorridorCosts[Index] : -1.;
+			Out.Cost = bHasCosts ? CorridorCosts[Index] : -1.;
 		}
 
 		OutDetails.Stage = OutDetails.Summary.Stage;
@@ -773,6 +782,7 @@ namespace UE::Navigation::Rewind::Api
 			static_cast<uint64>(ItemId), bIsLink ? ENavigationPathfindingItemKind::Link : ENavigationPathfindingItemKind::Polygon);
 		OutExplanation.bPathfindFound = Explanation.bQueryFound;
 		OutExplanation.bIsInCorridor = Explanation.bInCorridor;
+		OutExplanation.bIsCorridorMembershipKnown = Explanation.bCorridorMembershipKnown;
 		OutExplanation.CorridorIndex = Explanation.CorridorIndex;
 		OutExplanation.AreaId = Explanation.Area.IsSet() ? static_cast<int32>(Explanation.Area.GetValue()) : -1;
 		OutExplanation.AreaCost = Explanation.AreaCost.Get(-1.f);
@@ -811,8 +821,7 @@ namespace UE::Navigation::Rewind::Api
 		OutStats.MessageBytes = Stats.MessageBytes;
 		OutStats.PolygonPayloadCount = Stats.PolygonPayloadCount;
 		OutStats.PolygonPayloadBytes = Stats.PolygonPayloadBytes;
-		// Pathfind records live in the read model, which retains the ones a pathfind list can show; the state model
-		// events do not carry them.
+		// The read model indexes every pathfind record the provider stores and shares it; the state model events do not carry them.
 		OutStats.PathfindRecordCount = Model.PathfindingQueries.Num();
 		for (const TPair<uint64, TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>>& Query : Model.PathfindingQueries)
 		{
@@ -918,8 +927,17 @@ namespace UE::Navigation::Rewind::Api
 		OutStatus.NavmeshCount = Model.Meshes.Num();
 		OutStatus.PathfindCount = Model.PathfindingQueries.Num();
 		OutStatus.EventCount = Model.StateModel.GetEvents().Num();
-		const double FoldedBefore = Model.GetLatestHistoryCut();
-		OutStatus.HistoryFoldedBefore = FoldedBefore == -DBL_MAX ? -1. : FoldedBefore;
+		OutStatus.HistoryFoldedBefore = -1.;
+		uint64 ProviderEventCount = 0;
+		TOptional<double> EarliestEventTime;
+		Model.ReadProviderEventStats(ProviderEventCount, EarliestEventTime);
+		if (!EarliestEventTime.IsSet())
+		{
+			// Without a provider, such as in tests that feed the read model directly, the read model's own events count.
+			EarliestEventTime = Model.GetEarliestEventTime();
+		}
+		OutStatus.ProviderEventCount = static_cast<int64>(ProviderEventCount);
+		OutStatus.EarliestEventTime = EarliestEventTime.Get(-1.);
 		OutStatus.ReadModelMemoryBytes = Model.GetAllocatedSize();
 		OutStatus.ProviderMemoryBytes = Model.GetProviderAllocatedSize();
 	}

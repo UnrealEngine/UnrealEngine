@@ -84,10 +84,20 @@ namespace UE::Navigation::Rewind
 	private:
 		TFunction<TSharedRef<SWidget>(const FName&)> MakeCell;
 	};
+
+	/** The row's decoded state event; rows built without a provider event, as tests do, decode their text into Storage. */
+	static const FNavigationStateEvent* GetRowEvent(const FNavigationEventRow& Row, FNavigationStateEvent& Storage)
+	{
+		if (const FNavigationStateEvent* const Decoded = Row.GetDecodedRow())
+		{
+			return Decoded;
+		}
+		return !Row.Event && FNavigationStateModel::DecodeRow(Row.ObjectId.GetMainId(), Row.RecordingTime, Row.Message, Storage) ?
+			&Storage : nullptr;
+	}
 }
 
-void SNavigationDetails::AddDividers(TArray<TSharedPtr<FNavigationEventRow>>& Rows, double TrimmedBefore,
-	uint64 SessionGeneration, const FString& CutReason)
+void SNavigationDetails::AddDividers(TArray<TSharedPtr<FNavigationEventRow>>& Rows)
 {
 	TArray<TSharedPtr<FNavigationEventRow>> Dividers;
 	TMap<double, int32> SnapshotOmitted;
@@ -99,21 +109,24 @@ void SNavigationDetails::AddDividers(TArray<TSharedPtr<FNavigationEventRow>>& Ro
 		}
 
 		// Each mesh records a Begin and an End row per recording start; one divider per start time stands for all of them.
-		FNavigationStateEvent Event;
-		if (!FNavigationStateModel::DecodeRow(Row->ObjectId.GetMainId(), Row->RecordingTime, Row->Message, Event))
+		FNavigationStateEvent Storage;
+		const FNavigationStateEvent* const Event = UE::Navigation::Rewind::GetRowEvent(*Row, Storage);
+		if (!Event)
 		{
 			return true;
 		}
 
-		SnapshotOmitted.FindOrAdd(Row->RecordingTime) += Event.SnapshotOmitted;
-		if (Event.bReset && !Dividers.ContainsByPredicate([&Row](const TSharedPtr<FNavigationEventRow>& Divider)
+		if (Event->RarePayload)
+		{
+			SnapshotOmitted.FindOrAdd(Row->RecordingTime) += Event->RarePayload->SnapshotOmitted;
+		}
+		if (Event->bReset && !Dividers.ContainsByPredicate([&Row](const TSharedPtr<FNavigationEventRow>& Divider)
 		{
 			return Divider->RecordingTime == Row->RecordingTime;
 		}))
 		{
 			TSharedRef<FNavigationEventRow> Divider = MakeShared<FNavigationEventRow>(*Row);
-			Divider->Source.Reset();
-			Divider->SourcePath.Reset();
+			Divider->Event.Reset();
 			Dividers.Add(MoveTemp(Divider));
 		}
 		return true;
@@ -126,22 +139,6 @@ void SNavigationDetails::AddDividers(TArray<TSharedPtr<FNavigationEventRow>>& Ro
 			FString::Printf(TEXT("Recording started at %.2f s (navmesh snapshot taken; it skipped %d dirty areas and tiles to stay small)"),
 				Divider->RecordingTime, Omitted) :
 			FString::Printf(TEXT("Recording started at %.2f s (navmesh snapshot taken)"), Divider->RecordingTime);
-	}
-
-
-	if (TrimmedBefore != -DBL_MAX)
-	{
-		TSharedRef<FNavigationEventRow> Divider = MakeShared<FNavigationEventRow>();
-		Divider->Kind = ENavigationRecordKind::Baseline;
-		Divider->bFoldedHistoryDivider = true;
-		Divider->RecordingTime = TrimmedBefore;
-		Divider->SessionGeneration = SessionGeneration;
-		Divider->Message = FNavigationStateModel::FormatFoldedHistory(TrimmedBefore);
-		if (!CutReason.IsEmpty())
-		{
-			Divider->Message += FString::Printf(TEXT(" (%s)"), *CutReason);
-		}
-		Dividers.Add(MoveTemp(Divider));
 	}
 
 	Rows.Append(MoveTemp(Dividers));
@@ -177,13 +174,6 @@ void SNavigationDetails::Construct(const FArguments& Arguments)
 		[
 			SNew(STextBlock).Text_Lambda([this, Index]()
 			{
-				if (Index >= 4)
-				{
-					const uint64 Value = Index == 4 ? PathfindingCounts.Queries : Index == 5 ? PathfindingCounts.Failed : PathfindingCounts.Partial;
-					return FText::Format(Index == 4 ? LOCTEXT("QueryCount", "{0} retained pathfinds") :
-						Index == 5 ? LOCTEXT("FailedCount", "{0} failed") : LOCTEXT("PartialCount", "{0} partial"), FText::AsNumber(Value));
-				}
-
 				const int32 Count = GetCount(Index);
 				switch (Index)
 				{
@@ -200,11 +190,6 @@ void SNavigationDetails::Construct(const FArguments& Arguments)
 			})
 			.ColorAndOpacity_Lambda([this, Index]()
 			{
-				if (Index >= 4)
-				{
-					return FSlateColor(PathfindingCounts.Queries ? FLinearColor::White : DetailsZeroColor);
-				}
-
 				const int32 Count = GetCount(Index);
 				return FSlateColor(Count == 0 ? DetailsZeroColor : Index == 3 ? DetailsIssueColor : FLinearColor::White);
 			})
@@ -234,11 +219,9 @@ void SNavigationDetails::Construct(const FArguments& Arguments)
 					switch (Tab)
 					{
 					case EDetailsTab::Issues:
-						return CursorState.bFolded ? LOCTEXT("IssuesTabFolded", "Issues") :
-							FText::Format(LOCTEXT("IssuesTab", "Issues ({0})"), IssueCount);
+						return FText::Format(LOCTEXT("IssuesTab", "Issues ({0})"), IssueCount);
 					case EDetailsTab::Dirty:
-						return CursorState.bFolded ? LOCTEXT("DirtyTabFolded", "Dirty") :
-							FText::Format(LOCTEXT("DirtyTab", "Dirty ({0})"), SourceRows.Num());
+						return FText::Format(LOCTEXT("DirtyTab", "Dirty ({0})"), SourceRows.Num());
 					case EDetailsTab::Events:
 						return LOCTEXT("EventsTab", "Events");
 					default:
@@ -311,18 +294,6 @@ void SNavigationDetails::Construct(const FArguments& Arguments)
 				return FText::Format(LOCTEXT("DroppedRecords",
 					"Incomplete data: the game dropped {0} {0}|plural(one=record,other=records) to stay within its memory budget."),
 					static_cast<int64>(DroppedRecords));
-			})
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
-		[
-			SNew(STextBlock).ColorAndOpacity(DetailsWaitingColor).AutoWrapText(true)
-			.Visibility_Lambda([this]()
-			{
-				return CursorState.bFolded ? EVisibility::Visible : EVisibility::Collapsed;
-			})
-			.Text_Lambda([this]()
-			{
-				return FText::FromString(GetFoldedNotice());
 			})
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
@@ -414,10 +385,7 @@ void SNavigationDetails::Construct(const FArguments& Arguments)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
 		[
-			SNew(SBox).Visibility_Lambda([this]()
-			{
-				return CursorState.bFolded ? EVisibility::Collapsed : EVisibility::Visible;
-			})[Counters]
+			Counters
 		]
 	];
 
@@ -595,15 +563,21 @@ void SNavigationDetails::CollectDiagnostics(bool bDiagnosticsEnabled, TArray<FSt
 
 	static const TCHAR* const TabNames[] = {TEXT("issues"), TEXT("dirty"), TEXT("events")};
 	OutLines.Add(FString::Printf(
-		TEXT("NavigationDetailsView tab=%s issues=%d sources=%d events=%d issue_builds=%d dropped=%.0f waiting_tiles=%d rebuilding_tiles=%d rebuilt_tiles=%d folded_notice=\"%s\""),
+		TEXT("NavigationDetailsView tab=%s issues=%d sources=%d events=%d issue_builds=%d dropped=%.0f waiting_tiles=%d rebuilding_tiles=%d rebuilt_tiles=%d folded_notice=\"\""),
 		TabNames[static_cast<int32>(SelectedTab)], IssueCount, SourceRows.Num(), FilteredRows.Num(), IssueBuilds, DroppedRecords,
-		TileCounts[0], TileCounts[1], TileCounts[2], *GetFoldedNotice()));
+		TileCounts[0], TileCounts[1], TileCounts[2]));
 }
 
 bool SNavigationDetails::CanDeferLiveRefresh(bool bFollowingLive, bool bSelectionChanged, double Now,
 	double LastRefreshTime, double RefreshSeconds)
 {
 	return bFollowingLive && !bSelectionChanged && RefreshSeconds > 0. && Now - LastRefreshTime < RefreshSeconds;
+}
+
+double SNavigationDetails::GetLiveRefreshSeconds(double ConfiguredSeconds, double LastRefreshSeconds)
+{
+	// The cvar help promises that zero refreshes on every model change, so zero also turns off the adaptive wait.
+	return ConfiguredSeconds > 0. ? FMath::Max(ConfiguredSeconds, LastRefreshSeconds * 100.) : 0.;
 }
 
 void SNavigationDetails::Tick(const FGeometry& Geometry, double CurrentTime, float DeltaTime)
@@ -666,7 +640,7 @@ void SNavigationDetails::Tick(const FGeometry& Geometry, double CurrentTime, flo
 	if ((CursorState.Time != ScrubTime || CachedRevision != Model->Revision
 		|| LastSource != Model->SelectedSource || bSelectionChanged)
 		&& !CanDeferLiveRefresh(bFollowingLive, bSelectionChanged || LastSource != Model->SelectedSource, CurrentTime,
-			LastLiveRefreshTime, FMath::Max<double>(UE::Navigation::Rewind::GLiveDetailsRefreshSeconds, LastRefreshSeconds * 100.)))
+			LastLiveRefreshTime, GetLiveRefreshSeconds(UE::Navigation::Rewind::GLiveDetailsRefreshSeconds, LastRefreshSeconds)))
 	{
 		bLastReadAtLiveTail = bAtLiveTail;
 		LastLiveRefreshTime = CurrentTime;
@@ -681,9 +655,6 @@ void SNavigationDetails::Tick(const FGeometry& Geometry, double CurrentTime, flo
 			UE::Navigation::Rewind::Perf::FScope ReadPerfScope(UE::Navigation::Rewind::Perf::ESlot::DetailsRead);
 			Model->StateModel.ReadAt(ScrubTime, 1., CursorState);
 		}
-		CursorState.bFolded = Debugger->GetScrubTime() < FMath::Max(
-			Model->GetEventsFoldedBefore(Model->SelectedObjectId.GetMainId()),
-			Model->StateModel.GetTrimmedBefore(Model->SelectedObjectId.GetMainId()));
 		CachedRevision = Model->Revision;
 		LastSource = Model->SelectedSource;
 		{
@@ -778,30 +749,11 @@ void SNavigationDetails::Tick(const FGeometry& Geometry, double CurrentTime, flo
 	}
 }
 
-void SNavigationDetails::LimitEventRows(TArray<TSharedPtr<FNavigationEventRow>>& Rows, double CutTime)
-{
-	if (Rows.Num() <= FNavigationEventReadModel::DisplayEventLimit)
-	{
-		return;
-	}
-	const TSharedPtr<FNavigationEventRow>* const Divider = Rows.FindByPredicate(
-		[CutTime](const TSharedPtr<FNavigationEventRow>& Row)
-		{
-			return Row->Kind == ENavigationRecordKind::Baseline && Row->RecordingTime == CutTime;
-		});
-	const TSharedPtr<FNavigationEventRow> Cut = Divider ? *Divider : nullptr;
-	Rows.SetNum(FNavigationEventReadModel::DisplayEventLimit);
-	if (Cut && !Rows.Contains(Cut))
-	{
-		Rows.Last() = Cut;
-	}
-}
-
 bool SNavigationDetails::IsRequestRelatedToEvent(const FNavigationDirtyRequest& Request, const FNavigationEventRow& Row)
 {
 	return Request.Time <= Row.RecordingTime
 		&& (Request.CompletedTime < 0. || Row.RecordingTime <= Request.CompletedTime)
-		&& Request.MarksTile(Row.Tile, Row.Bounds);
+		&& Request.MarksTile(Row.GetTile(), Row.GetBounds());
 }
 
 void SNavigationDetails::RefreshRows()
@@ -911,19 +863,20 @@ void SNavigationDetails::RefreshRows()
 			return false;
 		}
 		if (!TextFilter.IsEmpty() && !GetEventDisplayText(*Row).Contains(TextFilter)
-			&& !Row->Message.Contains(TextFilter)
-			&& !FNavigationObjectResolver::GetDisplayName(Row->SourcePath, Row->Source).Contains(TextFilter))
+			&& !Row->GetMessage().Contains(TextFilter)
+			&& !FNavigationObjectResolver::GetDisplayName(Row->GetSourcePath(), Row->GetSource()).Contains(TextFilter))
 		{
 			return true;
 		}
-		if (!Model->SelectedSource.IsEmpty() && Row->Source != Model->SelectedSource)
+		if (!Model->SelectedSource.IsEmpty() && Row->GetSource() != Model->SelectedSource)
 		{
 			const FSourceRequests* const Requests = SourceRequests.Find(Row->ObjectId.GetMainId());
 			bool bRelated = false;
-			if (Requests && Row->Bounds.IsValid && (Row->Kind == ENavigationRecordKind::Tiles || Row->Kind == ENavigationRecordKind::Polygons))
+			if (Requests && Row->GetBounds().IsValid && (Row->Kind == ENavigationRecordKind::Tiles || Row->Kind == ENavigationRecordKind::Polygons))
 			{
+				const FNavigationTileKey RowTile = Row->GetTile();
 				const FSourceRequestRange* const Column = Requests->Columns.Find(
-					FIntPoint(Row->Tile.X, Row->Tile.Y));
+					FIntPoint(RowTile.X, RowTile.Y));
 				bRelated = (Column && Column->IsRelated(*Row)) || Requests->Inexact.IsRelated(*Row);
 			}
 			if (!bRelated)
@@ -935,10 +888,10 @@ void SNavigationDetails::RefreshRows()
 			Row->Kind == ENavigationRecordKind::Issue ? 2 : Row->Kind == ENavigationRecordKind::Polygons ? 3 : INDEX_NONE;
 		if (Row->Kind == ENavigationRecordKind::Tiles)
 		{
-			FNavigationStateEvent Event;
+			FNavigationStateEvent Storage;
+			const FNavigationStateEvent* const Event = UE::Navigation::Rewind::GetRowEvent(*Row, Storage);
 			// The Events tab's Rebuilt chip intentionally excludes queued, running, and removed tile rows.
-			if (FNavigationStateModel::DecodeRow(Row->ObjectId.GetMainId(), Row->RecordingTime, Row->Message, Event)
-				&& Event.TileState == ENavigationTileState::Rebuilt)
+			if (Event && Event->TileState == ENavigationTileState::Rebuilt)
 			{
 				Chip = 1;
 			}
@@ -952,27 +905,9 @@ void SNavigationDetails::RefreshRows()
 		return (EventChips & (1 << Chip)) == 0;
 	});
 
-	const double Cut = Model->GetEventsFoldedBefore(Model->SelectedObjectId.GetMainId());
-	const double ShownCut = Cut <= CursorState.Time ? Cut : -DBL_MAX;
-	AddDividers(FilteredRows, ShownCut, Model->GetSessionGeneration(), Model->GetHistoryCutReason());
-	const TArray<TSharedPtr<FNavigationEventRow>> ShownRows = FilteredRows;
-	LimitEventRows(FilteredRows, ShownCut);
-
+	AddDividers(FilteredRows);
 	KeepDividers(FilteredRows, DividerRows);
-	VisibleEventRows.Reset();
-	EngineEventRows.Reset();
-	for (const TSharedPtr<FNavigationEventRow>& Row : ShownRows)
-	{
-		if (Row->bFoldedHistoryDivider)
-		{
-			continue;
-		}
-
-		(Row->Kind == ENavigationRecordKind::Polygons ? EngineEventRows : VisibleEventRows).Add(Row);
-	}
-
-	LimitEventRows(VisibleEventRows, ShownCut);
-	LimitEventRows(EngineEventRows, ShownCut);
+	SplitEventRows(FilteredRows, VisibleEventRows, EngineEventRows);
 
 	EngineEventList->RequestListRefresh();
 	EventList->RequestListRefresh();
@@ -1190,13 +1125,25 @@ void SNavigationDetails::KeepDividers(TArray<TSharedPtr<FNavigationEventRow>>& R
 		}
 		if (const TSharedPtr<FNavigationEventRow>* const Same = Previous.FindByPredicate([&Row](const TSharedPtr<FNavigationEventRow>& Divider)
 		{
-			return Divider->SessionGeneration == Row->SessionGeneration
-				&& Divider->RecordingTime == Row->RecordingTime && Divider->Message == Row->Message;
+			return Divider->SessionGeneration == Row->SessionGeneration && Divider->WorldId == Row->WorldId
+				&& Divider->ObjectId == Row->ObjectId && Divider->RecordingTime == Row->RecordingTime
+				&& Divider->Message == Row->Message;
 		}))
 		{
 			Row = *Same;
 		}
 		InOutDividers.Add(Row);
+	}
+}
+
+void SNavigationDetails::SplitEventRows(TConstArrayView<TSharedPtr<FNavigationEventRow>> Rows,
+	TArray<TSharedPtr<FNavigationEventRow>>& OutEventRows, TArray<TSharedPtr<FNavigationEventRow>>& OutEngineRows)
+{
+	OutEventRows.Reset();
+	OutEngineRows.Reset();
+	for (const TSharedPtr<FNavigationEventRow>& Row : Rows)
+	{
+		(Row->Kind == ENavigationRecordKind::Polygons ? OutEngineRows : OutEventRows).Add(Row);
 	}
 }
 
@@ -1276,19 +1223,21 @@ FNavigationEventFocus SNavigationDetails::GetEventFocus(const FNavigationEventRo
 {
 	FNavigationEventFocus Focus;
 	const FNavigationCursorMesh* const Mesh = State.Meshes.Find(Row.ObjectId.GetMainId());
-	FNavigationStateEvent Event;
 	if (!Mesh || Mesh->bRemoved || Row.Kind == ENavigationRecordKind::Baseline)
 	{
 		return Focus;
 	}
-	if (!FNavigationStateModel::DecodeRow(Row.ObjectId.GetMainId(), Row.RecordingTime, Row.Message, Event))
+	FNavigationStateEvent Storage;
+	const FNavigationStateEvent* Decoded = UE::Navigation::Rewind::GetRowEvent(Row, Storage);
+	if (!Decoded)
 	{
-		// A row that does not decode still carries its kind, tile, bounds and source.
-		Event.Kind = Row.Kind;
-		Event.Tile = Row.Tile;
-		Event.Bounds = Row.Bounds;
-		Event.Source = Row.Source;
+		// A row that does not decode still carries its kind, tile and bounds.
+		Storage.Kind = Row.Kind;
+		Storage.Tile = Row.GetTile();
+		Storage.SetBounds(Row.GetBounds());
+		Decoded = &Storage;
 	}
+	const FNavigationStateEvent& Event = *Decoded;
 
 	// The first tile of a column that exists at the row's time; a column can hold several layers.
 	const auto FindColumnTile = [Mesh, &Focus](const FIntPoint& Column)
@@ -1309,14 +1258,18 @@ FNavigationEventFocus SNavigationDetails::GetEventFocus(const FNavigationEventRo
 	Focus.NavDataId = Row.ObjectId.GetMainId();
 	if (Event.Kind == ENavigationRecordKind::Dirty)
 	{
+		const FString& EventSource = Event.GetSource();
+		const uint64 EventSequence = Event.GetDirtySequence();
+		const TArray<FIntPoint>& EventMarkedTiles = Event.GetMarkedTiles();
+		const FBox& EventBounds = Event.GetBounds();
 		const FNavigationDirtyRequest* const Request = Algo::FindByPredicate(Mesh->DirtyRequests,
-			[&Row, &Event](const FNavigationDirtyRequest& Candidate)
+			[&Row, &EventBounds, &EventSource, EventSequence, &EventMarkedTiles](const FNavigationDirtyRequest& Candidate)
 			{
-				return Candidate.Time == Row.RecordingTime && Candidate.Source == Event.Source
-					&& Candidate.Bounds == Event.Bounds && (Event.DirtySequence != 0 ?
-						Candidate.Sequence == Event.DirtySequence : Candidate.GetMarkedTiles() == Event.MarkedTiles);
+				return Candidate.Time == Row.RecordingTime && Candidate.Source == EventSource
+					&& Candidate.Bounds == EventBounds && (EventSequence != 0 ?
+						Candidate.Sequence == EventSequence : Candidate.GetMarkedTiles() == EventMarkedTiles);
 			});
-		const TArray<FIntPoint>& MarkedTiles = Request ? Request->GetMarkedTiles() : Event.MarkedTiles;
+		const TArray<FIntPoint>& MarkedTiles = Request ? Request->GetMarkedTiles() : EventMarkedTiles;
 		for (const FIntPoint& Column : MarkedTiles)
 		{
 			FindColumnTile(Column);
@@ -1325,10 +1278,10 @@ FNavigationEventFocus SNavigationDetails::GetEventFocus(const FNavigationEventRo
 				break;
 			}
 		}
-		if (!Focus.bTile && Event.Bounds.IsValid)
+		if (!Focus.bTile && EventBounds.IsValid)
 		{
 			// The runtime sends no marked tiles for a request that marked too many; the tile under the bounds' center stands in.
-			const FVector Center = Event.Bounds.GetCenter();
+			const FVector Center = EventBounds.GetCenter();
 			for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Mesh->Tiles)
 			{
 				const FBox& TileBounds = Tile.Value.Bounds;
@@ -1348,21 +1301,22 @@ FNavigationEventFocus SNavigationDetails::GetEventFocus(const FNavigationEventRo
 		}
 		if (!Focus.Bounds.IsValid)
 		{
-			Focus.Bounds = Event.Bounds;
+			Focus.Bounds = EventBounds;
 		}
 		return Focus;
 	}
 
 	if (Event.Kind == ENavigationRecordKind::Issue)
 	{
-		if (Event.IssueTile.IsSet())
+		const TOptional<FIntPoint> IssueTile = Event.RarePayload ? Event.RarePayload->IssueTile : TOptional<FIntPoint>();
+		if (IssueTile.IsSet())
 		{
-			FindColumnTile(Event.IssueTile.GetValue());
+			FindColumnTile(IssueTile.GetValue());
 		}
 		FNavigationActiveIssue Issue;
 		Issue.Time = Row.RecordingTime;
-		Issue.Source = Event.Source;
-		Issue.Tile = Event.IssueTile;
+		Issue.Source = Event.GetSource();
+		Issue.Tile = IssueTile;
 		Focus.Bounds = Mesh->GetIssueBounds(Issue);
 		return Focus;
 	}
@@ -1402,20 +1356,23 @@ void SNavigationDetails::OnEventClicked(TSharedPtr<FNavigationEventRow> Row)
 FString SNavigationDetails::GetEventDisplayText(const FNavigationEventRow& Row, FLinearColor* OutColor)
 {
 	using namespace UE::Navigation::Rewind;
-	FString Message = Row.Message;
+	FString Message = Row.GetMessage();
 	FLinearColor KindColor = DetailsZeroColor;
-	FNavigationStateEvent Event;
-	if (FNavigationStateModel::DecodeRow(Row.ObjectId.GetMainId(), Row.RecordingTime, Row.Message, Event))
+	FNavigationStateEvent Storage;
+	if (const FNavigationStateEvent* const Decoded = GetRowEvent(Row, Storage))
 	{
+		const FNavigationStateEvent& Event = *Decoded;
 		if (Event.Kind == ENavigationRecordKind::Dirty)
 		{
 			KindColor = DetailsDirtyColor;
-			Message = Event.TileMarks == 1 ? FString(TEXT("Dirtied 1 tile")) : FString::Printf(TEXT("Dirtied %d tiles"), Event.TileMarks);
+			const int32 TileMarks = Event.GetTileMarks();
+			Message = TileMarks == 1 ? FString(TEXT("Dirtied 1 tile")) : FString::Printf(TEXT("Dirtied %d tiles"), TileMarks);
 		}
-		else if (Event.Kind == ENavigationRecordKind::Issue)
+		else if (Event.Kind == ENavigationRecordKind::Issue && Event.RarePayload)
 		{
 			KindColor = DetailsIssueColor;
-			Message = FNavigationStateModel::GetIssueTitle(Event.Rule) + (Event.bIssueRaised ? TEXT(": ") + Event.Detail : FString(TEXT(" resolved")));
+			Message = FNavigationStateModel::GetIssueTitle(Event.RarePayload->Rule)
+				+ (Event.RarePayload->bIssueRaised ? TEXT(": ") + Event.RarePayload->Detail : FString(TEXT(" resolved")));
 		}
 		else if (Event.Kind == ENavigationRecordKind::Polygons)
 		{
@@ -1447,6 +1404,10 @@ FString SNavigationDetails::GetEventDisplayText(const FNavigationEventRow& Row, 
 				break;
 			}
 		}
+	}
+	else if (Row.Kind == ENavigationRecordKind::Polygons)
+	{
+		KindColor = DetailsPolygonColor;
 	}
 	if (OutColor)
 	{
@@ -1494,12 +1455,12 @@ TSharedRef<ITableRow> SNavigationDetails::GenerateRow(TSharedPtr<FNavigationEven
 		[SNew(STextBlock).Text(FText::FromString(Message))]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 1.f)
 		[
-			SNew(SHyperlink).Visibility(Row->Source.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
-			.Text(FText::FromString(FNavigationObjectResolver::GetDisplayName(Row->SourcePath, Row->Source)))
+			SNew(SHyperlink).Visibility(Row->GetSource().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+			.Text(FText::FromString(FNavigationObjectResolver::GetDisplayName(Row->GetSourcePath(), Row->GetSource())))
 			.ToolTipText(LOCTEXT("SourceLinkTip", "Select it in the Outliner."))
 			.OnNavigate_Lambda([WeakThis = TWeakPtr<SNavigationDetails>(SharedThis(this)),
 				Generation = Row->SessionGeneration, NavDataId = Row->ObjectId.GetMainId(),
-				Path = Row->SourcePath, bAllowEditorFallback = !Row->bSpawnedAtRuntime]()
+				Path = Row->GetSourcePath(), bAllowEditorFallback = !Row->IsSpawnedAtRuntime()]()
 			{
 				const TSharedPtr<SNavigationDetails> Details = WeakThis.Pin();
 				if (Details && Details->IsCurrentSession() && Details->Model->GetSessionGeneration() == Generation
@@ -1751,13 +1712,6 @@ FText SNavigationDetails::GetPolygonStatusSentence() const
 int32 SNavigationDetails::GetCount(int32 Index) const
 {
 	return Index < UE_ARRAY_COUNT(TileCounts) ? TileCounts[Index] : IssueCount;
-}
-
-FString SNavigationDetails::GetFoldedNotice() const
-{
-	const uint64 NavDataId = Model->SelectedObjectId.GetMainId();
-	const double Cut = FMath::Max(Model->GetEventsFoldedBefore(NavDataId), Model->StateModel.GetTrimmedBefore(NavDataId));
-	return CursorState.bFolded ? FNavigationStateModel::FormatFoldedHistory(Cut) : FString();
 }
 
 #undef LOCTEXT_NAMESPACE

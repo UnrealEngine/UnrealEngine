@@ -174,6 +174,13 @@ struct FNavigationPendingPathTile
 class FNavigationTileDebugRecorder
 {
 public:
+	FNavigationTileDebugRecorder() = default;
+	FNavigationTileDebugRecorder(const FNavigationTileDebugRecorder&) = delete;
+	FNavigationTileDebugRecorder& operator=(const FNavigationTileDebugRecorder&) = delete;
+	NAVIGATIONINSIGHTSRUNTIME_API FNavigationTileDebugRecorder(FNavigationTileDebugRecorder&& Other) noexcept;
+	NAVIGATIONINSIGHTSRUNTIME_API FNavigationTileDebugRecorder& operator=(FNavigationTileDebugRecorder&& Other) noexcept;
+	NAVIGATIONINSIGHTSRUNTIME_API ~FNavigationTileDebugRecorder();
+
 	/** Call each collection tick, including while disabled, and append results to the shared FIFO. */
 	NAVIGATIONINSIGHTSRUNTIME_API void Collect(const ARecastNavMesh& NavMesh,
 		TConstArrayView<FNavMeshDirtyDebugBox> Events, double TimeStamp,
@@ -224,11 +231,20 @@ private:
 	int32 NextCoordinateToScan = 0;
 	TMap<uint64, FIntPoint> ViewerCenters;
 	TMap<uint64, FNavigationTileDebugRecord> ViewerWindows;
+	// Reusable per-Collect scratch containers to avoid per-frame allocations at high viewer counts (e.g. 100 players/bots).
+	TMap<uint64, FIntPoint> ScratchViewerCenters;
+	TMap<uint64, FNavigationViewerSource> ScratchViewerSources;
+	TSet<FIntPoint> ScratchUniqueViewerCenters;
+	TSet<FIntPoint> ScratchVisibleCoordinates;
+	TArray<uint64> ScratchBlockedReturningViewers;
 	uint64 LastSequence = 0;
+	uint64 LastQueueStatsGeneration = 0;
 	int32 LastWindow = 0;
 	int32 LastBytesPerSecond = 0;
+	int32 LastReportedQueueLength = 0;
 	bool bLastDedupe = false;
 	bool bChannelEnabled = false;
+	void ReportQueueLength(int32 NewQueueLength);
 };
 
 namespace UE::Navigation
@@ -244,7 +260,7 @@ namespace UE::Navigation
 		int32 BudgetPercent = 25;
 		double PinSeconds = 60.;
 		/** Seconds after its first request that a pending path tile is dropped unbuilt. */
-		double MaxWaitSeconds = 30.;
+		double MaxWaitSeconds = 300.;
 	};
 
 	/** Builds of path tiles in one Collect at normal frame rates; a longer gap since the last Collect raises it up to the per-second limit. */
@@ -306,6 +322,30 @@ namespace UE::Navigation
 
 	NAVIGATIONINSIGHTSRUNTIME_API FNavigationPathTileStats GetNavigationPathTileStats();
 	NAVIGATIONINSIGHTSRUNTIME_API void ResetNavigationPathTileStats();
+
+	/** Totals of player-window tile capture and shared backlog polygon drops since the last reset, for perf logs. */
+	struct FNavigationWindowTileStats
+	{
+		/** Window tiles captured (snapshot records emitted) and their payload bytes. */
+		int64 TilesCaptured = 0;
+		int64 BytesCaptured = 0;
+		/** Current and peak coordinate queue length across window capture passes. */
+		int64 QueueLength = 0;
+		int64 QueuePeak = 0;
+		/** Staging passes stopped by the 64-coordinate limit or the byte limit. */
+		int64 StoppedByCoordinateLimit = 0;
+		int64 StoppedByByteLimit = 0;
+		/** Queued coordinates removed before capture because they left every viewer window. */
+		int64 RemovedOutsideWindow = 0;
+		/** Shared record queue polygon drops by overflow (record or byte limit) and by age. */
+		int64 QueuePolygonsDroppedOverflow = 0;
+		int64 QueuePolygonsDroppedAge = 0;
+	};
+
+	NAVIGATIONINSIGHTSRUNTIME_API FNavigationWindowTileStats GetNavigationWindowTileStats();
+	NAVIGATIONINSIGHTSRUNTIME_API void ResetNavigationWindowTileStats();
+	NAVIGATIONINSIGHTSRUNTIME_API void RecordNavigationQueuePolygonDroppedOverflow(int64 Count = 1);
+	NAVIGATIONINSIGHTSRUNTIME_API void RecordNavigationQueuePolygonDroppedAge(int64 Count = 1);
 
 	/** Any thread; merges the request into the queue by tile and tile reference, and ignores it when the tile channel is off. */
 	NAVIGATIONINSIGHTSRUNTIME_API void EnqueueNavigationPathTileRequest(FNavigationPathTileRequest&& Request);

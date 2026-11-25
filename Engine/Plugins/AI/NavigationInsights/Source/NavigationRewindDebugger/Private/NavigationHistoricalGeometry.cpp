@@ -23,15 +23,19 @@ namespace UE::Navigation::Rewind
 			int32 CorridorIndex = INDEX_NONE;
 			if (Link)
 			{
-				for (int32 Index = 0; Index + 1 < Query->Points.Num(); ++Index)
+				TArray<FPathfindingPoint> UnpackedPoints;
+				const TConstArrayView<FPathfindingPoint> PointsView = Query->IsPointsPacked()
+					? (UnpackPathfindingPoints(*Query, UnpackedPoints), TConstArrayView<FPathfindingPoint>(UnpackedPoints))
+					: TConstArrayView<FPathfindingPoint>(Query->Points);
+				for (int32 Index = 0; Index + 1 < PointsView.Num(); ++Index)
 				{
-					const FPathfindingPoint& Point = Query->Points[Index];
+					const FPathfindingPoint& Point = PointsView[Index];
 					if ((TraversalPointIndex == INDEX_NONE || TraversalPointIndex == Index)
 						&& (Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink())
 						&& FNavigationPathfindingDrawData::IsLinkTraversal(*Link, Point.Link,
-							Point.Location, Query->Points[Index + 1].Location))
+							Point.Location, PointsView[Index + 1].Location))
 					{
-						const int32 MatchedIndex = Diagnostics.Corridor.Find(Point.Polygon);
+						const int32 MatchedIndex = FindPathfindingCorridorIndex(Diagnostics, Point.Polygon);
 						if (Result.bInCorridor && CorridorIndex != MatchedIndex)
 						{
 							return Result;
@@ -43,19 +47,31 @@ namespace UE::Navigation::Rewind
 			}
 			else if (bHasPolygon)
 			{
-				CorridorIndex = Diagnostics.Corridor.Find(Polygons.PolyRefBase + PolygonIndex);
+				CorridorIndex = FindPathfindingCorridorIndex(Diagnostics, Polygons.PolyRefBase + PolygonIndex);
 				Result.bInCorridor = CorridorIndex != INDEX_NONE;
 			}
 
 			if (Result.bInCorridor)
 			{
-				if (Diagnostics.CorridorAreas.IsValidIndex(CorridorIndex))
+				uint8 Area = 0;
+				uint16 Flags = 0;
+				const bool bHasAreas = Diagnostics.IsCorridorPacked()
+					? (Diagnostics.PackedCorridorPresenceMask & 1) != 0
+					: Diagnostics.CorridorAreas.IsValidIndex(CorridorIndex);
+				const bool bHasFlags = Diagnostics.bHasCorridorFlags && (Diagnostics.IsCorridorPacked()
+					? (Diagnostics.PackedCorridorPresenceMask & 2) != 0
+					: Diagnostics.CorridorFlags.IsValidIndex(CorridorIndex));
+				if (ReadPathfindingCorridorMetadata(Diagnostics, CorridorIndex,
+					bHasAreas ? &Area : nullptr, bHasFlags ? &Flags : nullptr))
 				{
-					Result.Area = Diagnostics.CorridorAreas[CorridorIndex];
-				}
-				if (Diagnostics.bHasCorridorFlags && Diagnostics.CorridorFlags.IsValidIndex(CorridorIndex))
-				{
-					Result.Flags = Diagnostics.CorridorFlags[CorridorIndex];
+					if (bHasAreas)
+					{
+						Result.Area = Area;
+					}
+					if (bHasFlags)
+					{
+						Result.Flags = Flags;
+					}
 				}
 				return Result;
 			}
@@ -90,41 +106,6 @@ namespace UE::Navigation::Rewind
 		return Ref >= Polygons.PolyRefBase && Ref - Polygons.PolyRefBase < static_cast<uint64>(Polygons.Areas.Num());
 	}
 
-	TOptional<double> FindLaterSnapshotTime(const FNavigationStateModel& StateModel, uint64 NavDataId,
-		const FIntPoint& TileCoordinate, double Time, TOptional<uint64> PolygonRef)
-	{
-		const FNavigationStateEvent* Snapshot = nullptr;
-		for (const FNavigationStateEvent& Event : StateModel.GetEvents())
-		{
-			if (Event.Kind == ENavigationRecordKind::Tiles && Event.NavDataId == NavDataId
-				&& Event.Tile.X == TileCoordinate.X && Event.Tile.Y == TileCoordinate.Y
-				&& Event.Time > Time && (!Snapshot || Event.Time < Snapshot->Time)
-				&& Event.Polygons && Event.TileState != ENavigationTileState::Removed
-				&& (!PolygonRef.IsSet() || ContainsPolygon(*Event.Polygons, PolygonRef.GetValue())))
-			{
-				Snapshot = &Event;
-			}
-		}
-
-		if (!Snapshot)
-		{
-			return {};
-		}
-
-		// A rebuild or removal of the matched layer can change the shape before the snapshot.
-		for (const FNavigationStateEvent& Event : StateModel.GetEvents())
-		{
-			if (Event.Kind == ENavigationRecordKind::Tiles && Event.NavDataId == NavDataId && Event.Tile == Snapshot->Tile
-				&& Event.Time > Time && Event.Time <= Snapshot->Time && !Event.Polygons && !Event.bPolygonChannel
-				&& (Event.TileState == ENavigationTileState::Rebuilt || Event.TileState == ENavigationTileState::Removed))
-			{
-				return {};
-			}
-		}
-
-		return Snapshot->Time;
-	}
-
 	FText GetHistoricalGeometryReasonText(const FHistoricalGeometryResult& Result)
 	{
 		const FText Tile = Result.TileCoordinate.IsSet() ?
@@ -148,7 +129,7 @@ namespace UE::Navigation::Rewind
 				"The tile was outside every polygon recording window at this pathfind's time: {0}."), Tile);
 		case EHistoricalGeometryReason::NoSnapshot:
 			return FText::Format(LOCTEXT("ReasonNoSnapshot",
-				"No polygon snapshot of {0} had been recorded yet at this pathfind's time."), Tile);
+				"No polygon snapshot of {0} was recorded for this rebuild."), Tile);
 		case EHistoricalGeometryReason::ItemNotInSnapshot:
 			return FText::Format(LOCTEXT("ReasonNotInSnapshot",
 				"The polygon snapshot of {0} does not contain this item."), Tile);
@@ -161,8 +142,9 @@ namespace UE::Navigation::Rewind
 
 	namespace
 	{
+		/** Finds the item in a visible tile of the state. */
 		bool FindInState(const FNavigationCursorState& State, uint64 MeshId, const FNavigationPathfindingTarget& Selected,
-			const FNavigationRecordedLink* SelectedLink, FHistoricalGeometryResult& InOutResult)
+			TFunctionRef<bool(const FNavigationRecordedLink&)> MatchesSelectedLink, FHistoricalGeometryResult& InOutResult)
 		{
 			const FNavigationCursorMesh* const Mesh = State.Meshes.Find(MeshId);
 			if (!Mesh)
@@ -186,11 +168,7 @@ namespace UE::Navigation::Rewind
 				}
 				else if (Selected.Kind == ENavigationPathfindingTargetKind::Link)
 				{
-					LinkIndex = Polygons.Links.IndexOfByPredicate(
-						[&Selected, SelectedLink](const FNavigationRecordedLink& Link)
-						{
-							return Selected.MatchesLink(Link) && (!SelectedLink || Link == *SelectedLink);
-						});
+					LinkIndex = Polygons.Links.IndexOfByPredicate(MatchesSelectedLink);
 				}
 
 				if (PolygonIndex != INDEX_NONE || LinkIndex != INDEX_NONE)
@@ -208,21 +186,105 @@ namespace UE::Navigation::Rewind
 			return false;
 		}
 
+		/** Counts matching links in visible tiles. */
+		int32 CountMatchingLinks(const FNavigationCursorMesh& Mesh,
+			TFunctionRef<bool(const FNavigationRecordedLink&)> MatchesSelectedLink)
+		{
+			int32 MatchingLinks = 0;
+			for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Mesh.Tiles)
+			{
+				if (Tile.Value.HasCurrentPolygons() && Mesh.IsTileGeometryVisible(Tile.Key))
+				{
+					for (const FNavigationRecordedLink& Link : Tile.Value.Polygons->Links)
+					{
+						MatchingLinks += MatchesSelectedLink(Link);
+					}
+				}
+			}
+
+			return MatchingLinks;
+		}
+
+		/** The path point that starts the selected link traversal: the one the target names, else the first with the link's ID. */
+		int32 FindLinkPointIndex(TConstArrayView<UE::Navigation::FPathfindingPoint> Points, const FNavigationPathfindingTarget& Selected)
+		{
+			if (Points.IsValidIndex(Selected.TraversalPointIndex) && Points.IsValidIndex(Selected.TraversalPointIndex + 1))
+			{
+				return Selected.TraversalPointIndex;
+			}
+
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				const UE::Navigation::FPathfindingPoint& Point = Points[Index];
+				if (Point.Link == Selected.ItemId && (Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink()))
+				{
+					return Index;
+				}
+			}
+			return INDEX_NONE;
+		}
+
 		/** Where the recorded path says the item is, for naming the tile when no snapshot holds it. */
 		TOptional<FVector> FindItemLocation(const UE::Navigation::FPathfindingRecord& Query,
 			const FNavigationPathfindingTarget& Selected)
 		{
-			for (const UE::Navigation::FPathfindingPoint& Point : Query.Points)
+			TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+			const TConstArrayView<UE::Navigation::FPathfindingPoint> Points = Query.IsPointsPacked()
+				? (UE::Navigation::UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+				: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query.Points);
+			if (Selected.Kind == ENavigationPathfindingTargetKind::Link)
 			{
-				if ((Selected.Kind == ENavigationPathfindingTargetKind::Polygon && Point.Polygon == Selected.ItemId)
-					|| (Selected.Kind == ENavigationPathfindingTargetKind::Link && Point.Link == Selected.ItemId
-						&& (Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink())))
+				const int32 Index = FindLinkPointIndex(Points, Selected);
+				return Index != INDEX_NONE ? TOptional<FVector>(Points[Index].Location) : TOptional<FVector>();
+			}
+
+			for (const UE::Navigation::FPathfindingPoint& Candidate : Points)
+			{
+				if (Selected.Kind == ENavigationPathfindingTargetKind::Polygon && Candidate.Polygon == Selected.ItemId)
 				{
-					return Point.Location;
+					return TOptional<FVector>(Candidate.Location);
+				}
+			}
+			return TOptional<FVector>();
+		}
+
+		/**
+		 * Resolves the tile column that owns PolygonRef from recorded polygon snapshots or path tile drops
+		 * before falling back to world location, which avoids misclassifying points on a tile border.
+		 */
+		TOptional<FIntPoint> FindPolygonTileCoordinate(const FNavigationEventReadModel& Model,
+			const FNavigationCursorMesh& Mesh, uint64 NavDataId, uint64 PolygonRef)
+		{
+			for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Mesh.Tiles)
+			{
+				if (Tile.Value.Polygons && ContainsPolygon(*Tile.Value.Polygons, PolygonRef))
+				{
+					return FIntPoint(Tile.Key.X, Tile.Key.Y);
 				}
 			}
 
-			return TOptional<FVector>();
+			for (const TSharedPtr<const FNavigationPathTileDrop>& Drop : Model.PathTileDrops)
+			{
+				if (Drop && Drop->NavDataId == NavDataId && Drop->PolyRefMask != 0
+					&& Drop->TileRefs.Contains(PolygonRef & ~Drop->PolyRefMask))
+				{
+					return Drop->Coordinate;
+				}
+			}
+
+			for (const FNavigationStateEventRef& EventRef : Model.StateModel.GetEvents())
+			{
+				const FNavigationStateEvent& Event = *EventRef;
+				if (const FNavigationTilePolygons* const TilePolygons = Event.GetPolygonsPtr();
+					Event.Kind == ENavigationRecordKind::Tiles && Event.NavDataId == NavDataId
+					&& TilePolygons && Event.TileState != ENavigationTileState::Removed
+					&& ContainsPolygon(*TilePolygons, PolygonRef))
+				{
+					return FIntPoint(Event.Tile.X, Event.Tile.Y);
+				}
+			}
+
+			return TOptional<FIntPoint>();
 		}
 	}
 
@@ -263,36 +325,48 @@ namespace UE::Navigation::Rewind
 			&& SelectedData->Links.IsValidIndex(Selected.Index)
 			&& Selected.MatchesLink(SelectedData->Links[Selected.Index]) ?
 			&SelectedData->Links[Selected.Index] : nullptr;
-		int32 MatchingLinks = 0;
-		if (Selected.Kind == ENavigationPathfindingTargetKind::Link)
+		const bool bIsLink = Selected.Kind == ENavigationPathfindingTargetKind::Link;
+		FVector TraversalStart;
+		FVector TraversalEnd;
+		const bool bHasTraversal = UE::Navigation::ReadPathfindingPointLocation(Query, Selected.TraversalPointIndex, TraversalStart)
+			&& UE::Navigation::ReadPathfindingPointLocation(Query, Selected.TraversalPointIndex + 1, TraversalEnd);
+		const auto MatchesSelectedLink = [&Selected, SelectedLink, TraversalStart, TraversalEnd, bHasTraversal](const FNavigationRecordedLink& Link)
 		{
-			for (const TPair<FNavigationTileKey, FNavigationCursorTile>& Tile : Mesh->Tiles)
+			if (!Selected.MatchesLink(Link))
 			{
-				if (Tile.Value.HasCurrentPolygons() && Mesh->IsTileGeometryVisible(Tile.Key))
-				{
-					for (const FNavigationRecordedLink& Link : Tile.Value.Polygons->Links)
-					{
-						MatchingLinks += Selected.MatchesLink(Link);
-					}
-				}
+				return false;
 			}
-		}
+			if (SelectedLink)
+			{
+				return Link == *SelectedLink;
+			}
 
-		if (MatchingLinks > 1 && !SelectedLink)
+			// A route traversal without matched link geometry still has its endpoints, which a same-ID link elsewhere does not share.
+			return !bHasTraversal || FNavigationPathfindingDrawData::IsLinkTraversal(Link, Selected.ItemId,
+				TraversalStart, TraversalEnd);
+		};
+		if (bIsLink && !SelectedLink && CountMatchingLinks(*Mesh, MatchesSelectedLink) > 1)
 		{
 			Result.Reason = EHistoricalGeometryReason::AmbiguousLink;
 			return Result;
 		}
 
-		if (FindInState(Result.State, MeshId, Selected, SelectedLink, Result))
+		if (FindInState(Result.State, MeshId, Selected, MatchesSelectedLink, Result))
 		{
 			return Result;
 		}
 
-		const TOptional<FVector> Location = FindItemLocation(Query, Selected);
-		if (Location.IsSet())
+		if (Selected.Kind == ENavigationPathfindingTargetKind::Polygon && Selected.ItemId != 0)
 		{
-			Result.TileCoordinate = GetTileCoordinate(*Mesh, Location.GetValue());
+			Result.TileCoordinate = FindPolygonTileCoordinate(Model, *Mesh, MeshId, Selected.ItemId);
+		}
+		if (!Result.TileCoordinate.IsSet())
+		{
+			const TOptional<FVector> Location = FindItemLocation(Query, Selected);
+			if (Location.IsSet())
+			{
+				Result.TileCoordinate = GetTileCoordinate(*Mesh, Location.GetValue());
+			}
 		}
 
 		// Name the first condition that failed for the tile, from the outside in.
@@ -317,24 +391,6 @@ namespace UE::Navigation::Rewind
 			Result.Reason = !bTileRecorded ? EHistoricalGeometryReason::TileNotRecorded :
 				!bTileInWindow ? EHistoricalGeometryReason::TileOutsideWindow :
 				!bTileHasSnapshot ? EHistoricalGeometryReason::NoSnapshot : EHistoricalGeometryReason::ItemNotInSnapshot;
-			if (Result.Reason != EHistoricalGeometryReason::ItemNotInSnapshot)
-			{
-				const TOptional<uint64> PolygonRef = Selected.Kind == ENavigationPathfindingTargetKind::Polygon
-					? TOptional<uint64>(Selected.ItemId) : TOptional<uint64>();
-				const TOptional<double> LaterTime = FindLaterSnapshotTime(Model.StateModel, MeshId,
-					Result.TileCoordinate.GetValue(), Query.RecordingTime, PolygonRef);
-				if (LaterTime.IsSet())
-				{
-					FHistoricalGeometryResult Later;
-					Model.StateModel.ReadAt(LaterTime.GetValue(), 1., Later.State);
-					if (FindInState(Later.State, MeshId, Selected, SelectedLink, Later))
-					{
-						Later.bLaterSnapshot = true;
-						Later.SnapshotTime = LaterTime.GetValue();
-						return Later;
-					}
-				}
-			}
 		}
 		else
 		{

@@ -28,8 +28,6 @@ namespace UE::Navigation::Rewind::Perf
 		PathfindInspector,
 		CanvasDraw,
 		ProviderRead,
-		HistoryTrim,
-		StateFold,
 		OverlayHighlight,
 		ViewportCard,
 		ViewportPrepass,
@@ -46,6 +44,30 @@ namespace UE::Navigation::Rewind::Perf
 	void LogWindow(int64 StateEvents);
 	/** Logs the path tile capture totals since the recording started or ai.debug.nav.Tiles.ResetPathTileStats ran. */
 	void LogPathTileStats();
+	/** Logs the player-window tile capture and backlog polygon drop totals since the last reset. */
+	void LogWindowTileStats();
+
+	/** Snapshot of one TraceLog connection and byte counter sample for window accumulation. */
+	struct FTraceConnectionSample
+	{
+		bool bHasConnection = false;
+		uint32 SessionGuid[4] = {0, 0, 0, 0};
+		uint32 TraceGuid[4] = {0, 0, 0, 0};
+		uint64 BytesSent = 0;
+	};
+
+	/** Tracks TraceLog sent bytes across a window, preserving pre-reconnect bytes when the trace GUID changes. */
+	struct FTraceBytesSentWindow
+	{
+		uint64 AccumulatedBytes = 0;
+		bool bHasLastSample = false;
+		bool bHasLastConnectedSample = false;
+		FTraceConnectionSample LastSample;
+		FTraceConnectionSample LastConnectedSample;
+
+		void Reset(const FTraceConnectionSample& Sample);
+		uint64 Advance(const FTraceConnectionSample& Sample);
+	};
 
 	/** Time one slot used in the current window. */
 	struct FSlotSnapshot

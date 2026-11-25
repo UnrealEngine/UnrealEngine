@@ -1106,7 +1106,7 @@ namespace UE::Navigation
 	void PollNavigationPathfindingRecording()
 	{
 		FScopeLock LifecycleLock(&PathfindingLifecycleLock);
-		if (!IsNavigationPathfindingEnabled())
+		if (!IsNavigationInsightsEnabled() || !IsNavigationPathfindingEnabled())
 		{
 			StopNavigationPathfindingRecordingLocked();
 			return;

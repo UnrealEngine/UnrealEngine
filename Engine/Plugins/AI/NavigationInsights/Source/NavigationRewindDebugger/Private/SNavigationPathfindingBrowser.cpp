@@ -118,7 +118,7 @@ void SNavigationPathfindingBrowser::Construct(const FArguments& Arguments)
 			[
 				SNew(SBox).HeightOverride(180.f)
 				[
-					SAssignNew(QueryList, SListView<TSharedPtr<FNavigationPathfindingQueryRow>>)
+					SAssignNew(QueryList, SListView<FNavigationPathfindingViewModel::FQueryPtr>)
 					.ListItemsSource(&Rows).OnGenerateRow(this, &SNavigationPathfindingBrowser::GenerateRow)
 					.SelectionMode(ESelectionMode::None)
 				]
@@ -147,15 +147,6 @@ void SNavigationPathfindingBrowser::Construct(const FArguments& Arguments)
 				]
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(SNavigationPathfindingAction).Text(LOCTEXT("ShowMore", "Show more"))
-					.Visibility_Lambda([this]()
-					{
-						return Rows.Num() < MatchingQueries ? EVisibility::Visible : EVisibility::Collapsed;
-					})
-					.OnClicked(this, &SNavigationPathfindingBrowser::ShowMoreQueries)
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
 				SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]()
 				{
 					if (Rows.IsEmpty())
@@ -163,8 +154,7 @@ void SNavigationPathfindingBrowser::Construct(const FArguments& Arguments)
 						return InRangeQueries ? LOCTEXT("NoMatchingRecords", "No pathfinds match this owner and result filter in the visible range.") :
 							LOCTEXT("NoRecordsInRange", "No pathfinds were recorded in the visible range. Change the timeline range to inspect other activity.");
 					}
-					return FText::Format(LOCTEXT("ShownQueries", "Showing {0} of {1} matching pathfinds in the visible range."),
-						Rows.Num(), MatchingQueries);
+					return FText::Format(LOCTEXT("MatchingQueries", "{0} matching pathfinds in the visible range."), MatchingQueries);
 				})
 				]
 			]
@@ -196,21 +186,12 @@ void SNavigationPathfindingBrowser::RefreshRows()
 	FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
 	const bool bSameGeneration = Generation == Model->GetSessionGeneration();
 	TMap<uint64, TSharedPtr<FNavigationPathfindingOwnerRow>> PreviousOwners;
-	TMap<uint64, TSharedPtr<FNavigationPathfindingQueryRow>> PreviousRows;
 	if (bSameGeneration)
 	{
 		for (const TSharedPtr<FNavigationPathfindingOwnerRow>& Owner : Owners)
 		{
 			PreviousOwners.Add(Owner->OwnerId, Owner);
 		}
-		for (const TSharedPtr<FNavigationPathfindingQueryRow>& Row : Rows)
-		{
-			PreviousRows.Add(Row->Key.QueryId, Row);
-		}
-	}
-	else
-	{
-		DisplayQueryLimit = FNavigationEventReadModel::DisplayEventLimit;
 	}
 	Generation = Model->GetSessionGeneration();
 	CachedBuilds = View.IndexBuilds;
@@ -220,19 +201,102 @@ void SNavigationPathfindingBrowser::RefreshRows()
 	Scope.Begin = RangeBegin;
 	Scope.End = RangeEnd;
 	Scope.NavmeshObjectId = CachedMeshId;
-	TArray<FNavigationPathfindingViewModel::FQueryPtr> InRange;
-	View.ReadQueries(Scope, InRange);
-	InRangeQueries = InRange.Num();
-	TMap<uint64, int32> OwnerCounts;
-	for (const FNavigationPathfindingViewModel::FQueryPtr& Query : InRange)
+
+	TSet<uint64> OwnerFilter = View.FocusedOwners;
+	if (View.FocusedOwner.IsSet())
 	{
-		++OwnerCounts.FindOrAdd(Query->OwnerId);
+		OwnerFilter.Add(View.FocusedOwner.GetValue());
+	}
+
+	const bool bExternalSelectionChanged = ObservedSelectedQuery != View.SelectedQuery;
+	ObservedSelectedQuery = View.SelectedQuery;
+	const uint64 SelectedQueryId = ObservedSelectedQuery.QueryId != 0
+		&& View.MakeKey(ObservedSelectedQuery.QueryId) == ObservedSelectedQuery
+		? ObservedSelectedQuery.QueryId
+		: 0;
+
+	const uint64 PreviousTopId = !Rows.IsEmpty() ? Rows[0]->Id : 0;
+	const float PreviousScrollOffset = QueryList->GetScrollOffset();
+	const bool bOwnersMatch = OwnerFilter.Num() == CachedRowsOwnerIds.Num()
+		&& OwnerFilter.Includes(CachedRowsOwnerIds);
+	const bool bScopeUnchanged = bSameGeneration
+		&& View.GetIndexEpoch() == CachedRowsIndexEpoch
+		&& CachedMeshId == CachedRowsMeshId
+		&& ResultFilter == CachedRowsResultFilter
+		&& RangeBegin == CachedRowsRangeBegin
+		&& RangeEnd == CachedRowsRangeEnd
+		&& bOwnersMatch;
+
+	int32 PrependedCount = 0;
+	if (bScopeUnchanged)
+	{
+		// Incremental tail scan: only touch newly appended queries in [CachedScannedEnd, NewEnd).
+		FNavigationPathfindingViewModel::FBrowserSummary Delta;
+		const int32 NewScannedEnd = View.SummarizeBrowserScopeDelta(Scope, OwnerFilter, ResultFilter, CachedScannedEnd, Delta);
+		CachedScannedEnd = NewScannedEnd;
+		InRangeQueries += Delta.InRangeCount;
+		MatchingQueries += Delta.MatchingCount;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(ResultCounts); ++Index)
+		{
+			ResultCounts[Index] += Delta.ResultCounts[Index];
+		}
+		for (const TPair<uint64, int32>& Pair : Delta.OwnerCounts)
+		{
+			CachedOwnerCounts.FindOrAdd(Pair.Key) += Pair.Value;
+		}
+		for (const TPair<uint64, FNavigationPathfindingViewModel::FQueryPtr>& Latest : Delta.LatestQueryByOwner)
+		{
+			const UE::Navigation::FPathfindingRecord& Query = *Latest.Value;
+			OwnerFocusTargets.Add(Latest.Key, FNavigationFocusTarget{Query.RecordingTime,
+				FNavigationPathfindingViewModel::GetFocusBounds(Query), View.ResolveWorld(Query)});
+		}
+		LastRefreshTouchedRows = Delta.MatchingQueries.Num();
+		if (!Delta.MatchingQueries.IsEmpty())
+		{
+			PrependedCount = Delta.MatchingQueries.Num();
+			Rows.Insert(Delta.MatchingQueries, 0);
+		}
+	}
+	else
+	{
+		// Single binary-searched pass over [Begin, End] with no intermediate query copies.
+		FNavigationPathfindingViewModel::FBrowserSummary Summary;
+		View.SummarizeBrowserScope(Scope, OwnerFilter, ResultFilter, Summary);
+
+		CachedScannedEnd = Summary.EndIndex;
+		InRangeQueries = Summary.InRangeCount;
+		MatchingQueries = Summary.MatchingCount;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(ResultCounts); ++Index)
+		{
+			ResultCounts[Index] = Summary.ResultCounts[Index];
+		}
+		CachedOwnerCounts = MoveTemp(Summary.OwnerCounts);
+		OwnerFocusTargets.Reset();
+		for (const TPair<uint64, FNavigationPathfindingViewModel::FQueryPtr>& Latest : Summary.LatestQueryByOwner)
+		{
+			const UE::Navigation::FPathfindingRecord& Query = *Latest.Value;
+			OwnerFocusTargets.Add(Latest.Key, FNavigationFocusTarget{Query.RecordingTime,
+				FNavigationPathfindingViewModel::GetFocusBounds(Query), View.ResolveWorld(Query)});
+		}
+		if (PreviousTopId != 0)
+		{
+			for (int32 Index = 0; Index < Summary.MatchingQueries.Num(); ++Index)
+			{
+				if (Summary.MatchingQueries[Index]->Id == PreviousTopId)
+				{
+					PrependedCount = Index;
+					break;
+				}
+			}
+		}
+		LastRefreshTouchedRows = Summary.MatchingQueries.Num();
+		Rows = MoveTemp(Summary.MatchingQueries);
 	}
 
 	Owners.Reset();
 	for (const TSharedPtr<FNavigationPathfindingOwnerRow>& Owner : View.Owners)
 	{
-		const int32* const Count = OwnerCounts.Find(Owner->OwnerId);
+		const int32* const Count = CachedOwnerCounts.Find(Owner->OwnerId);
 		if (!Count)
 		{
 			continue;
@@ -265,71 +329,19 @@ void SNavigationPathfindingBrowser::RefreshRows()
 	{
 		OwnerSelector->SetSelectedItem(Selected ? *Selected : TSharedPtr<FNavigationPathfindingOwnerRow>());
 	}
-	TMap<uint64, FNavigationPathfindingViewModel::FQueryPtr> LatestQueries;
-	for (const FNavigationPathfindingViewModel::FQueryPtr& Query : InRange)
+
+	FNavigationPathfindingViewModel::FQueryPtr RowToScroll;
+	if (bExternalSelectionChanged && SelectedQueryId != 0)
 	{
-		LatestQueries.Add(Query->OwnerId, Query);
-	}
-	if (!InRange.IsEmpty())
-	{
-		LatestQueries.Add(MAX_uint64, InRange.Last());
-	}
-	OwnerFocusTargets.Reset();
-	for (const TPair<uint64, FNavigationPathfindingViewModel::FQueryPtr>& Latest : LatestQueries)
-	{
-		const UE::Navigation::FPathfindingRecord& Query = *Latest.Value;
-		OwnerFocusTargets.Add(Latest.Key, FNavigationFocusTarget{Query.RecordingTime,
-			FNavigationPathfindingViewModel::GetFocusBounds(Query), View.ResolveWorld(Query)});
-	}
-	Scope.OwnerIds = View.FocusedOwners;
-	if (View.FocusedOwner.IsSet())
-	{
-		Scope.OwnerIds.Add(View.FocusedOwner.GetValue());
+		RowToScroll = View.FindQuery(ObservedSelectedQuery);
 	}
 
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(ResultCounts); ++Index)
-	{
-		Scope.Result = static_cast<ENavigationPathfindingResultFilter>(Index);
-		TArray<FNavigationPathfindingViewModel::FQueryPtr> Matches;
-		View.ReadQueries(Scope, Matches);
-		ResultCounts[Index] = Matches.Num();
-	}
-
-	Scope.Result = ResultFilter;
-	TArray<FNavigationPathfindingViewModel::FQueryPtr> Queries;
-	View.ReadQueries(Scope, Queries);
-	MatchingQueries = Queries.Num();
-	const bool bExternalSelectionChanged = ObservedSelectedQuery != View.SelectedQuery;
-	ObservedSelectedQuery = View.SelectedQuery;
-	TSharedPtr<FNavigationPathfindingQueryRow> RowToScroll;
-	Rows.Reset();
-	const int32 RowCount = FMath::Min(DisplayQueryLimit, Queries.Num());
-	int32 OldestIndex = Queries.Num() - RowCount;
-	if (OldestIndex > 0 && View.SelectedQuery.QueryId != 0)
-	{
-		// Keep the selected result accessible while bounding the number of Slate rows.
-		for (int32 Index = Queries.Num() - 1; Index >= 0; --Index)
-		{
-			if (View.MakeKey(Queries[Index]->Id) == View.SelectedQuery)
-			{
-				OldestIndex = FMath::Min(OldestIndex, Index);
-				break;
-			}
-		}
-	}
-	for (int32 RowIndex = 0; RowIndex < RowCount; ++RowIndex)
-	{
-		const int32 Index = RowIndex == RowCount - 1 ? OldestIndex : Queries.Num() - 1 - RowIndex;
-		const TSharedPtr<FNavigationPathfindingQueryRow>* const Existing = PreviousRows.Find(Queries[Index]->Id);
-		TSharedRef<FNavigationPathfindingQueryRow> Row = Existing ? Existing->ToSharedRef() : MakeShared<FNavigationPathfindingQueryRow>();
-		Row->Key = View.MakeKey(Queries[Index]->Id);
-		Row->Query = Queries[Index];
-		if (bExternalSelectionChanged && Row->Key == ObservedSelectedQuery)
-		{
-			RowToScroll = Row;
-		}
-		Rows.Add(MoveTemp(Row));
-	}
+	CachedRowsIndexEpoch = View.GetIndexEpoch();
+	CachedRowsMeshId = CachedMeshId;
+	CachedRowsResultFilter = ResultFilter;
+	CachedRowsRangeBegin = RangeBegin;
+	CachedRowsRangeEnd = RangeEnd;
+	CachedRowsOwnerIds = MoveTemp(OwnerFilter);
 
 	++RowBuilds;
 	QueryList->RequestListRefresh();
@@ -337,22 +349,16 @@ void SNavigationPathfindingBrowser::RefreshRows()
 	{
 		QueryList->RequestScrollIntoView(RowToScroll);
 	}
+	else if (bSameGeneration && PrependedCount > 0 && PreviousScrollOffset > 0.f)
+	{
+		// Keep the scrolled viewport anchored to the same older rows when live pathfinds prepend at the top.
+		QueryList->SetScrollOffset(PreviousScrollOffset + static_cast<float>(PrependedCount));
+	}
 }
 
 void SNavigationPathfindingBrowser::OnQuerySelectedFromList(FNavigationPathfindingQueryKey Key)
 {
 	ObservedSelectedQuery = Key;
-}
-
-FReply SNavigationPathfindingBrowser::ShowMoreQueries()
-{
-	if (MatchingQueries > DisplayQueryLimit)
-	{
-		DisplayQueryLimit += FMath::Min(MatchingQueries - DisplayQueryLimit, FNavigationEventReadModel::DisplayEventLimit);
-		RefreshRows();
-	}
-
-	return FReply::Handled();
 }
 
 TSharedRef<SWidget> SNavigationPathfindingBrowser::GenerateOwnerWidget(TSharedPtr<FNavigationPathfindingOwnerRow> Owner)
@@ -421,13 +427,14 @@ FText SNavigationPathfindingBrowser::GetOwnerText() const
 	return View.FocusedOwner.IsSet() ? View.GetOwnerLabel(View.FocusedOwner.GetValue()) : LOCTEXT("AllOwners", "All recorded entities");
 }
 
-TSharedRef<ITableRow> SNavigationPathfindingBrowser::GenerateRow(TSharedPtr<FNavigationPathfindingQueryRow> Row,
+TSharedRef<ITableRow> SNavigationPathfindingBrowser::GenerateRow(FNavigationPathfindingViewModel::FQueryPtr QueryPtr,
 	const TSharedRef<STableViewBase>& Owner)
 {
-	const FSimpleDelegate OnSelected = FSimpleDelegate::CreateSP(this, &SNavigationPathfindingBrowser::OnQuerySelectedFromList, Row->Key);
-	return SNew(STableRow<TSharedPtr<FNavigationPathfindingQueryRow>>, Owner)
+	const FNavigationPathfindingQueryKey Key = Model->GetPathfindingViewModel().MakeKey(QueryPtr->Id);
+	const FSimpleDelegate OnSelected = FSimpleDelegate::CreateSP(this, &SNavigationPathfindingBrowser::OnQuerySelectedFromList, Key);
+	return SNew(STableRow<FNavigationPathfindingViewModel::FQueryPtr>, Owner)
 	[
-		SNew(SNavigationPathfindingPreviewRow).Model(Model).Target(FNavigationPathfindingTarget{Row->Key})
+		SNew(SNavigationPathfindingPreviewRow).Model(Model).Target(FNavigationPathfindingTarget{Key})
 		.OnSelected(OnSelected)
 		[
 		SNew(SHorizontalBox)
@@ -436,30 +443,30 @@ TSharedRef<ITableRow> SNavigationPathfindingBrowser::GenerateRow(TSharedPtr<FNav
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(STextBlock).Text_Lambda([this, Row]()
+				SNew(STextBlock).Text_Lambda([this, QueryPtr]()
 				{
 					const FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
-					const UE::Navigation::FPathfindingRecord& Query = *Row->Query;
+					const UE::Navigation::FPathfindingRecord& Query = *QueryPtr;
 					return FText::Format(LOCTEXT("QueryRow", "Pathfind #{0}  {1}"),
 						View.GetIdText(Query.Id), View.GetOwnerLabel(Query.OwnerId, View.ResolveWorld(Query)));
 				})
-				.ToolTipText_Lambda([this, Row]()
+				.ToolTipText_Lambda([this, QueryPtr]()
 				{
-					return Model->GetPathfindingViewModel().GetIdentityToolTip(*Row->Query);
+					return Model->GetPathfindingViewModel().GetIdentityToolTip(*QueryPtr);
 				})
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(STextBlock).Text_Lambda([this, Row]()
+				SNew(STextBlock).Text_Lambda([this, QueryPtr]()
 				{
-					const UE::Navigation::FPathfindingRecord& Query = *Row->Query;
+					const UE::Navigation::FPathfindingRecord& Query = *QueryPtr;
 					const FText Duration = Query.Kind == UE::Navigation::EPathfindingRecordKind::RejectedAttempt ?
 						LOCTEXT("NoSolve", "No solve") : UE::Navigation::Rewind::GetPathfindingDurationText(Query.DurationSeconds);
 					const FText Cause = Model->GetPathfindingViewModel().GetFailureText(Query);
-					const FText Detail = !Cause.IsEmpty() ? Cause : Query.bPartial && !Query.Points.IsEmpty() ?
+					const FText Detail = !Cause.IsEmpty() ? Cause : Query.bPartial && Query.HasPoints() ?
 						FText::Format(LOCTEXT("ResultGap", "gap {0}"), UE::Navigation::Rewind::GetPathfindingLengthText(
-							FVector::Distance(Query.Points.Last().Location, Query.End))) : FText::GetEmpty();
+							FVector::Distance(Query.GetLastPointLocation(), Query.End))) : FText::GetEmpty();
 					return FText::Format(Detail.IsEmpty() ? LOCTEXT("PathfindResult", "{0} - {1} - {2} s") :
 						LOCTEXT("PathfindResultCause", "{0} - {1} - {2} s - {3}"),
 						Model->GetPathfindingViewModel().GetResultText(Query), Duration, FText::AsNumber(Query.RecordingTime), Detail);
@@ -467,7 +474,7 @@ TSharedRef<ITableRow> SNavigationPathfindingBrowser::GenerateRow(TSharedPtr<FNav
 			]
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top)
-		[UE::Navigation::Rewind::MakeQueryFocus(Model.ToSharedRef(), Row->Key, OnSelected)]
+		[UE::Navigation::Rewind::MakeQueryFocus(Model.ToSharedRef(), Key, OnSelected)]
 		]
 	];
 }

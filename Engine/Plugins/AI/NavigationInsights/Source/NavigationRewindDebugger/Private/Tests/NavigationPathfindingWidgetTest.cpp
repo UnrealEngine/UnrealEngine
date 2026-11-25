@@ -33,7 +33,7 @@ bool FNavigationPathfindingWidgetTest::RunTest(const FString& Parameters)
 	Query.Result = static_cast<uint8>(ENavigationQueryResult::Success);
 	FNavigationStateEvent Event;
 	Event.Kind = ENavigationRecordKind::Pathfind;
-	Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query);
+	Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Query));
 	Model->AppendNavigationEvent(Event);
 	FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
 	View.SelectQuery(View.MakeKey(42), false);
@@ -84,12 +84,22 @@ bool FNavigationPathfindingWidgetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Native object action is disabled without recorded metadata"), Lines[0].Contains(TEXT("open_object=0")));
 	Model->AddMesh({RewindDebugger::FObjectId(301), 7, TEXT("SelectedWorldMesh")});
 	Model->AddMesh({RewindDebugger::FObjectId(302), 8, TEXT("OtherWorldMesh")});
+	// Rows read their source from the provider's decoded event.
+	const auto MakeDoorEvent = [](uint64 NavDataId, double Time)
+	{
+		FNavigationStateEvent Recorded;
+		Recorded.NavDataId = NavDataId;
+		Recorded.Time = Time;
+		Recorded.Message = TEXT("Dirty: source=Door min_x=0 min_y=0 min_z=0 max_x=1 max_y=1 max_z=1");
+		return FNavigationStateEventRef(MakeShared<const FNavigationStateEvent, ESPMode::ThreadSafe>(
+			FNavigationStateModel::DecodeRecordedEvent(MoveTemp(Recorded))));
+	};
 	for (uint64 Index = 1; Index <= 35; ++Index)
 	{
 		TSharedRef<FNavigationEventRow> Dirty = MakeShared<FNavigationEventRow>();
 		Dirty->Kind = ENavigationRecordKind::Dirty;
 		Dirty->ObjectId = RewindDebugger::FObjectId(301);
-		Dirty->Source = TEXT("Door");
+		Dirty->Event = MakeDoorEvent(301, static_cast<double>(Index) / 100.);
 		Dirty->RecordingTime = static_cast<double>(Index) / 100.;
 		Dirty->ProviderEventIndex = Index;
 		Model->Events.Add(Dirty);
@@ -142,7 +152,7 @@ bool FNavigationPathfindingWidgetTest::RunTest(const FString& Parameters)
 		TSharedRef<FNavigationEventRow> Dirty = MakeShared<FNavigationEventRow>();
 		Dirty->Kind = ENavigationRecordKind::Dirty;
 		Dirty->ObjectId = RewindDebugger::FObjectId(MeshId);
-		Dirty->Source = TEXT("Door");
+		Dirty->Event = MakeDoorEvent(MeshId, 0.9);
 		Dirty->RecordingTime = 0.9;
 		Dirty->ProviderEventIndex = MeshId;
 		Model->Events.Add(Dirty);
@@ -264,7 +274,7 @@ bool FNavigationSimpleLinkCardTest::RunTest(const FString& Parameters)
 	FNavigationStateEvent Window;
 	Window.Kind = ENavigationRecordKind::ViewerWindow;
 	Window.NavDataId = 80;
-	Window.ViewerId = 1;
+	Window.GetOrAddRarePayload().ViewerId = 1;
 	Model->StateModel.Append(Window);
 	TSharedRef<FNavigationTilePolygons> Polygons = MakeShared<FNavigationTilePolygons>();
 	Polygons->PolyRefBase = 100;
@@ -290,7 +300,7 @@ bool FNavigationSimpleLinkCardTest::RunTest(const FString& Parameters)
 	FNavigationStateEvent Snapshot;
 	Snapshot.Kind = ENavigationRecordKind::Tiles;
 	Snapshot.NavDataId = 80;
-	Snapshot.Polygons = Polygons;
+	Snapshot.SetPolygons(Polygons);
 	Snapshot.bPolygonChannel = true;
 	Model->StateModel.Append(Snapshot);
 	FPathfindingRecord Query;
@@ -305,7 +315,7 @@ bool FNavigationSimpleLinkCardTest::RunTest(const FString& Parameters)
 	Query.Diagnostics.Corridor = {100, 102, 101, 103, 104};
 	FNavigationStateEvent Event;
 	Event.Kind = ENavigationRecordKind::Pathfind;
-	Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(Query);
+	Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(Query));
 	Model->AppendNavigationEvent(Event);
 	FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
 	View.SelectQuery(View.MakeKey(1), false);

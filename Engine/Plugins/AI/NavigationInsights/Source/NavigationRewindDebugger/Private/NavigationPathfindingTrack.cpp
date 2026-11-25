@@ -267,8 +267,8 @@ private:
 		}
 		const FText Duration = Query->Kind == UE::Navigation::EPathfindingRecordKind::RejectedAttempt ?
 			LOCTEXT("NoSolve", "No solve") : UE::Navigation::Rewind::GetPathfindingDurationText(Query->DurationSeconds);
-		const FText Detail = Query->bPartial && !Query->Points.IsEmpty() ? FText::Format(LOCTEXT("TooltipGap", "Destination gap: {0}"),
-			UE::Navigation::Rewind::GetPathfindingLengthText(FVector::Distance(Query->Points.Last().Location, Query->End))) :
+		const FText Detail = Query->bPartial && Query->HasPoints() ? FText::Format(LOCTEXT("TooltipGap", "Destination gap: {0}"),
+			UE::Navigation::Rewind::GetPathfindingLengthText(FVector::Distance(Query->GetLastPointLocation(), Query->End))) :
 			Query->Kind == UE::Navigation::EPathfindingRecordKind::RejectedAttempt ? View.GetFailureText(*Query) : FText::GetEmpty();
 		const FText Hint = OverlapCount > 1 ? FText::Format(LOCTEXT("OverlapHint", "{0} pathfinds overlap here. Click to choose one."), OverlapCount) :
 			LOCTEXT("SelectHint", "Click to select this pathfind.");

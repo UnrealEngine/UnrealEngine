@@ -16,11 +16,22 @@ namespace
 	{
 	public:
 		explicit FPathfindingSegmentTree(const UE::Navigation::FPathfindingRecord& InQuery)
-			: Query(InQuery)
 		{
-			if (!Query.Points.IsEmpty())
+			if (InQuery.HasPoints())
 			{
-				Build(0, Query.Points.Num());
+				if (InQuery.IsPointsPacked())
+				{
+					UE::Navigation::UnpackPathfindingPoints(InQuery, OwnedPoints);
+					PointsView = OwnedPoints;
+				}
+				else
+				{
+					PointsView = InQuery.Points;
+				}
+				if (!PointsView.IsEmpty())
+				{
+					Build(0, PointsView.Num());
+				}
 			}
 		}
 
@@ -53,8 +64,8 @@ namespace
 			{
 				for (int32 Point = Begin; Point < End; ++Point)
 				{
-					Nodes[Index].Bounds += Query.Points[Point].Location;
-					Nodes[Index].Bounds += Query.Points[FMath::Min(Point + 1, Query.Points.Num() - 1)].Location;
+					Nodes[Index].Bounds += PointsView[Point].Location;
+					Nodes[Index].Bounds += PointsView[FMath::Min(Point + 1, PointsView.Num() - 1)].Location;
 				}
 			}
 			else
@@ -86,8 +97,8 @@ namespace
 			}
 			for (int32 Point = Node.Begin; Point < Node.End; ++Point)
 			{
-				const FVector& Start = Query.Points[Point].Location;
-				const FVector& End = Query.Points[FMath::Min(Point + 1, Query.Points.Num() - 1)].Location;
+				const FVector& Start = PointsView[Point].Location;
+				const FVector& End = PointsView[FMath::Min(Point + 1, PointsView.Num() - 1)].Location;
 				if (Bounds.IsInsideOrOn(Start) || FMath::LineBoxIntersection(Bounds, Start, End, End - Start))
 				{
 					return true;
@@ -96,62 +107,52 @@ namespace
 			return false;
 		}
 
-		const UE::Navigation::FPathfindingRecord& Query;
+		TArray<UE::Navigation::FPathfindingPoint> OwnedPoints;
+		TConstArrayView<UE::Navigation::FPathfindingPoint> PointsView;
 		TArray<FNode> Nodes;
 	};
 }
-
-struct FNavigationTilesProvider::FPathfindingQueryIndex
-{
-	explicit FPathfindingQueryIndex(
-		const TSharedRef<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>& InQuery)
-		: Query(InQuery), Segments(*Query)
-	{
-	}
-
-	TSharedRef<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe> Query;
-	FPathfindingSegmentTree Segments;
-};
 
 int64 FNavigationTilesProvider::GetAllocatedSize() const
 {
 	ReadAccessCheck();
 	int64 Bytes = Events.GetAllocatedSize() + BandwidthNodes.GetAllocatedSize()
-		+ PathfindingQueries.GetAllocatedSize() + PathfindingQueryIndexes.GetAllocatedSize()
+		+ PathfindingQueries.GetAllocatedSize()
 		+ PathfindingQueriesByOwner.GetAllocatedSize() + PathfindingIdentities.GetAllocatedSize()
 		+ PathfindingFilters.GetAllocatedSize() + PathfindingInvalidations.GetAllocatedSize()
 		+ PathfindingDirtyEvents.GetAllocatedSize() + PathfindingDirtyEventsByMesh.GetAllocatedSize()
 		+ PathfindingDirtyRequests.GetAllocatedSize() + PathfindingDirtyMarks.GetAllocatedSize()
-		+ PathfindingQueryOrder.GetAllocatedSize();
-	TSet<const FNavigationTilePolygons*> Polygons;
-	for (const FNavigationStateEvent& Event : Events)
+		+ PathfindingQueryOrder.GetAllocatedSize() + GeometryByContentHash.GetAllocatedSize();
+	for (const TPair<uint64, TArray<FStoredGeometry, TInlineAllocator<1>>>& Stored : GeometryByContentHash)
 	{
-		Bytes += Event.GetAllocatedSize();
-		if (Event.Polygons && !Polygons.Contains(Event.Polygons.Get()))
+		Bytes += Stored.Value.GetAllocatedSize();
+	}
+	TSet<const FNavigationTilePolygons*> Polygons;
+	for (const FNavigationStateEventRef& EventRef : Events)
+	{
+		const FNavigationStateEvent& Event = *EventRef;
+		Bytes += sizeof(FNavigationStateEvent) + Event.GetAllocatedSize();
+		if (const FNavigationTilePolygons* const TilePolygons = Event.GetPolygonsPtr(); TilePolygons && !Polygons.Contains(TilePolygons))
 		{
-			Polygons.Add(Event.Polygons.Get());
-			Bytes += FNavigationStateMemoryStats::GetPolygonPayloadBytes(*Event.Polygons);
+			Polygons.Add(TilePolygons);
+			Bytes += FNavigationStateMemoryStats::GetPolygonPayloadBytes(*TilePolygons);
 		}
-		if (Event.Pathfinding)
+		if (const UE::Navigation::FPathfindingRecord* const Query = Event.GetPathfindingPtr())
 		{
-			Bytes += FNavigationStateMemoryStats::GetPathfindingRecordBytes(*Event.Pathfinding);
+			Bytes += FNavigationStateMemoryStats::GetPathfindingRecordBytes(*Query);
 		}
-		if (Event.PathfindingAsync)
+		if (Event.GetPathfindingAsyncPtr())
 		{
 			Bytes += sizeof(UE::Navigation::FPathfindingAsyncEvent);
 		}
-		if (Event.PathInvalidation)
+		if (const UE::Navigation::FPathfindingInvalidation* const Invalidation = Event.GetPathInvalidationPtr())
 		{
-			Bytes += sizeof(UE::Navigation::FPathfindingInvalidation) + Event.PathInvalidation->Tiles.GetAllocatedSize();
+			Bytes += sizeof(UE::Navigation::FPathfindingInvalidation) + Invalidation->Tiles.GetAllocatedSize();
 		}
-		if (Event.PathTileDrop)
+		if (const FNavigationPathTileDrop* const Drop = Event.GetPathTileDropPtr())
 		{
-			Bytes += sizeof(FNavigationPathTileDrop) + Event.PathTileDrop->TileRefs.GetAllocatedSize();
+			Bytes += sizeof(FNavigationPathTileDrop) + Drop->TileRefs.GetAllocatedSize();
 		}
-	}
-	for (const TPair<uint64, TSharedPtr<const FPathfindingQueryIndex, ESPMode::ThreadSafe>>& Entry : PathfindingQueryIndexes)
-	{
-		Bytes += sizeof(FPathfindingQueryIndex) + Entry.Value->Segments.GetAllocatedSize();
 	}
 	for (const TPair<uint64, TArray<uint64>>& Owner : PathfindingQueriesByOwner)
 	{
@@ -163,13 +164,9 @@ int64 FNavigationTilesProvider::GetAllocatedSize() const
 			+ Identity.Value.DisplayName.GetAllocatedSize();
 	}
 	Bytes += PathfindingFilters.Num() * sizeof(UE::Navigation::FPathfindingFilterSnapshot);
-	for (const UE::Navigation::FPathfindingInvalidation& Invalidation : PathfindingInvalidations)
-	{
-		Bytes += Invalidation.Tiles.GetAllocatedSize();
-	}
 	for (const FPathfindingDirtyEvent& Dirty : PathfindingDirtyEvents)
 	{
-		Bytes += Dirty.Event.GetAllocatedSize();
+		Bytes += Dirty.MarkedTiles.GetAllocatedSize();
 	}
 	for (const TPair<uint64, TArray<int32>>& Mesh : PathfindingDirtyEventsByMesh)
 	{
@@ -192,17 +189,22 @@ void FNavigationTilesProvider::AppendPathfinding(UE::Navigation::FPathfindingRec
 	}
 
 	const uint64 Id = Record.Id;
+	if (!Record.CallerResultLabel.IsEmpty())
+	{
+		Record.InternedCallerResultLabel = FNavigationStateModel::InternString(Record.CallerResultLabel);
+		Record.CallerResultLabel.Empty();
+	}
+	UE::Navigation::PackPathfindingRecord(Record);
 	PathfindingQueriesByOwner.FindOrAdd(Record.OwnerId).Add(Id);
 	PathfindingQueryOrder.Add(Id);
 	TSharedRef<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe> Payload =
 		MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Record));
 	PathfindingQueries.Add(Id, Payload);
-	PathfindingQueryIndexes.Add(Id, MakeShared<FPathfindingQueryIndex, ESPMode::ThreadSafe>(Payload));
 	FNavigationStateEvent Event;
 	Event.Kind = ENavigationRecordKind::Pathfind;
 	Event.Time = Payload->RecordingTime;
 	Event.NavDataId = ResolvePathfindingObjectId(Payload->NavDataId);
-	Event.Pathfinding = Payload;
+	Event.SetPathfinding(Payload);
 	Append(MoveTemp(Event));
 }
 
@@ -227,19 +229,21 @@ void FNavigationTilesProvider::AppendPathfindingAsync(UE::Navigation::FPathfindi
 	Event.Kind = ENavigationRecordKind::PathAsync;
 	Event.NavDataId = ResolvePathfindingObjectId(Payload.NavDataId);
 	Event.Time = Payload.RecordingTime;
-	Event.PathfindingAsync = MakeShared<UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>(MoveTemp(Payload));
+	Event.SetPathfindingAsync(MakeShared<UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe>(MoveTemp(Payload)));
 	Append(MoveTemp(Event));
 }
 
 void FNavigationTilesProvider::AppendPathfindingInvalidation(UE::Navigation::FPathfindingInvalidation Payload)
 {
 	EditAccessCheck();
-	PathfindingInvalidations.Add(Payload);
 	FNavigationStateEvent Event;
 	Event.Kind = ENavigationRecordKind::PathInvalidated;
 	Event.NavDataId = ResolvePathfindingObjectId(Payload.NavDataId);
 	Event.Time = Payload.RecordingTime;
-	Event.PathInvalidation = MakeShared<UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>(MoveTemp(Payload));
+	TSharedRef<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe> Shared =
+		MakeShared<UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>(MoveTemp(Payload));
+	PathfindingInvalidations.Add(Shared);
+	Event.SetPathInvalidation(MoveTemp(Shared));
 	Append(MoveTemp(Event));
 }
 
@@ -303,41 +307,33 @@ void FNavigationTilesProvider::CopyPathfindingMetadata(
 	OutFilters = PathfindingFilters;
 }
 
-void FNavigationTilesProvider::IndexPathfindingDirtyEvent(const FNavigationStateEvent& Event, uint64 Index)
+void FNavigationTilesProvider::IndexPathfindingDirtyEvent(const FNavigationStateEventRef& Event, uint64 Index)
 {
-	FNavigationStateEvent Dirty;
-	const ENavigationRecordKind RowKind = Event.Kind == ENavigationRecordKind::Unknown ?
-		FNavigationStateModel::GetKind(Event.Message) : Event.Kind;
-	if (Event.Kind == ENavigationRecordKind::Dirty || Event.Kind == ENavigationRecordKind::DirtyMarks)
-	{
-		Dirty = Event;
-	}
-	else if (RowKind == ENavigationRecordKind::Dirty || RowKind == ENavigationRecordKind::DirtyMarks)
-	{
-		FNavigationStateModel::DecodeRow(Event.NavDataId, Event.Time, Event.Message, Dirty);
-	}
-	else
+	const FNavigationStateEvent& Dirty = *Event;
+	if (Dirty.Kind != ENavigationRecordKind::Dirty && Dirty.Kind != ENavigationRecordKind::DirtyMarks)
 	{
 		return;
 	}
 
-	const TPair<uint64, uint64> RequestKey(Dirty.NavDataId, Dirty.DirtySequence);
+	const uint64 DirtySequence = Dirty.GetDirtySequence();
+	const TArray<FIntPoint>& DirtyMarkedTiles = Dirty.GetMarkedTiles();
+	const TPair<uint64, uint64> RequestKey(Dirty.NavDataId, DirtySequence);
 	TSet<FIntPoint>& Marks = PathfindingDirtyMarks.FindOrAdd(RequestKey);
-	if (!Dirty.DirtySequence)
+	if (!DirtySequence)
 	{
 		Marks.Reset();
 	}
 	if (Dirty.Kind == ENavigationRecordKind::DirtyMarks)
 	{
-		const int32* const RequestIndex = Dirty.DirtySequence ? PathfindingDirtyRequests.Find(RequestKey) : nullptr;
-		for (const FIntPoint& Coordinate : Dirty.MarkedTiles)
+		const int32* const RequestIndex = DirtySequence ? PathfindingDirtyRequests.Find(RequestKey) : nullptr;
+		for (const FIntPoint& Coordinate : DirtyMarkedTiles)
 		{
 			if (!Marks.Contains(Coordinate))
 			{
 				Marks.Add(Coordinate);
 				if (RequestIndex)
 				{
-					PathfindingDirtyEvents[*RequestIndex].Event.MarkedTiles.Add(Coordinate);
+					PathfindingDirtyEvents[*RequestIndex].MarkedTiles.Add(Coordinate);
 				}
 			}
 		}
@@ -345,23 +341,23 @@ void FNavigationTilesProvider::IndexPathfindingDirtyEvent(const FNavigationState
 		return;
 	}
 
-	for (const FIntPoint& Coordinate : Dirty.MarkedTiles)
+	for (const FIntPoint& Coordinate : DirtyMarkedTiles)
 	{
 		Marks.Add(Coordinate);
 	}
-	Dirty.MarkedTiles.Reset();
+	FPathfindingDirtyEvent& Indexed = PathfindingDirtyEvents.Add_GetRef({Index, Event});
+	Indexed.MarkedTiles.Reserve(Marks.Num());
 	for (const FIntPoint& Coordinate : Marks)
 	{
-		Dirty.MarkedTiles.Add(Coordinate);
+		Indexed.MarkedTiles.Add(Coordinate);
 	}
 
-	PathfindingDirtyEvents.Add({Index, MoveTemp(Dirty)});
 	const int32 DirtyIndex = PathfindingDirtyEvents.Num() - 1;
 	PathfindingDirtyRequests.Add(RequestKey, DirtyIndex);
-	TArray<int32>& MeshEvents = PathfindingDirtyEventsByMesh.FindOrAdd(PathfindingDirtyEvents[DirtyIndex].Event.NavDataId);
+	TArray<int32>& MeshEvents = PathfindingDirtyEventsByMesh.FindOrAdd(Dirty.NavDataId);
 	const auto EventTime = [this](int32 EventIndex)
 	{
-		return PathfindingDirtyEvents[EventIndex].Event.Time;
+		return PathfindingDirtyEvents[EventIndex].Event->Time;
 	};
 	MeshEvents.Insert(DirtyIndex, Algo::UpperBoundBy(MeshEvents, EventTime(DirtyIndex), EventTime));
 }
@@ -403,8 +399,9 @@ void FNavigationTilesProvider::FindPathfindingDirtyRelationships(uint64 QueryId,
 	}
 
 	FTileInvalidationTimes Invalidations;
-	for (const UE::Navigation::FPathfindingInvalidation& Invalidation : PathfindingInvalidations)
+	for (const TSharedRef<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>& InvalidationRef : PathfindingInvalidations)
 	{
+		const UE::Navigation::FPathfindingInvalidation& Invalidation = *InvalidationRef;
 		if (Invalidation.PathId == Query->PathId && Invalidation.NavDataId == Query->NavDataId
 			&& Invalidation.Revision == Query->Revision
 			&& Invalidation.RecordingTime >= Query->RecordingTime && Invalidation.RecordingTime < NextRevisionTime)
@@ -450,7 +447,7 @@ void FNavigationTilesProvider::FindPathfindingDirtyRelationships(uint64 QueryId,
 	const int32 FirstDirty = Invalidations.IsEmpty() ?
 		Algo::LowerBoundBy(*MeshEvents, Query->RecordingTime, [this](int32 Index)
 		{
-			return PathfindingDirtyEvents[Index].Event.Time;
+			return PathfindingDirtyEvents[Index].Event->Time;
 		}) : 0;
 	for (int32 Index = FirstDirty; Index < MeshEvents->Num(); ++Index)
 	{
@@ -458,7 +455,7 @@ void FNavigationTilesProvider::FindPathfindingDirtyRelationships(uint64 QueryId,
 #if WITH_DEV_AUTOMATION_TESTS
 		++DirtyRelationshipEventVisits;
 #endif
-		if (Dirty.Event.Time > QueryEndTime || Dirty.Event.Time >= NextRevisionTime)
+		if (Dirty.Event->Time > QueryEndTime || Dirty.Event->Time >= NextRevisionTime)
 		{
 			break;
 		}
@@ -482,27 +479,27 @@ void FNavigationTilesProvider::AddPathfindingDirtyRelationships(const UE::Naviga
 		Relationship.DirtyEventIndex = Dirty.Index;
 		Relationship.Kind = Kind;
 		Relationship.InvalidationTime = InvalidationTime;
-		Relationship.DirtyTime = Dirty.Event.Time;
-		Relationship.NavDataId = Dirty.Event.NavDataId;
-		Relationship.Source = Dirty.Event.Source;
-		Relationship.Bounds = Dirty.Event.Bounds;
-		Relationship.MarkedTiles = Dirty.Event.MarkedTiles;
-		Relationship.bMarkedTilesCapped = Dirty.Event.TileMarks > Dirty.Event.MarkedTiles.Num();
+		Relationship.DirtyTime = Dirty.Event->Time;
+		Relationship.NavDataId = Dirty.Event->NavDataId;
+		Relationship.Source = Dirty.Event->GetSource();
+		Relationship.Bounds = Dirty.Event->GetBounds();
+		Relationship.MarkedTiles = Dirty.MarkedTiles;
+		Relationship.bMarkedTilesCapped = Dirty.Event->GetTileMarks() > Dirty.MarkedTiles.Num();
 	};
-	if (Dirty.Event.Time >= Query.RecordingTime && OverlapsPath(Dirty.Event.Bounds))
+	if (Dirty.Event->Time >= Query.RecordingTime && OverlapsPath(Dirty.Event->GetBounds()))
 	{
 		AddRelationship(ENavigationPathfindingDirtyRelationship::OverlappedDirtyRequest, {});
 	}
 
 	TOptional<double> FirstInvalidationTime;
-	const bool bMarkedTilesCapped = Dirty.Event.TileMarks > Dirty.Event.MarkedTiles.Num();
+	const bool bMarkedTilesCapped = Dirty.Event->GetTileMarks() > Dirty.MarkedTiles.Num();
 	for (const TPair<FIntPoint, TArray<double>>& Tile : Invalidations)
 	{
-		if (!bMarkedTilesCapped && !Dirty.Event.MarkedTiles.Contains(Tile.Key))
+		if (!bMarkedTilesCapped && !Dirty.MarkedTiles.Contains(Tile.Key))
 		{
 			continue;
 		}
-		const int32 Index = Algo::LowerBound(Tile.Value, Dirty.Event.Time);
+		const int32 Index = Algo::LowerBound(Tile.Value, Dirty.Event->Time);
 		if (Tile.Value.IsValidIndex(Index) && Tile.Value[Index] <= QueryEndTime)
 		{
 			FirstInvalidationTime = FMath::Min(FirstInvalidationTime.Get(DBL_MAX), Tile.Value[Index]);
@@ -525,6 +522,7 @@ void FNavigationTilesProvider::FindDirtyPathfindingRelationships(uint64 DirtyEve
 	{
 		return;
 	}
+	const FNavigationStateEvent& DirtyEvent = *Dirty->Event;
 
 	using FWorldPath = TPair<uint64, uint64>;
 	TMap<FWorldPath, uint32> LatestRevisions;
@@ -534,14 +532,14 @@ void FNavigationTilesProvider::FindDirtyPathfindingRelationships(uint64 DirtyEve
 #if WITH_DEV_AUTOMATION_TESTS
 		++DirtyRelationshipQueryVisits;
 #endif
-		if (ResolvePathfindingObjectId(Query.Value->NavDataId) != Dirty->Event.NavDataId)
+		if (ResolvePathfindingObjectId(Query.Value->NavDataId) != DirtyEvent.NavDataId)
 		{
 			continue;
 		}
 		const FWorldPath Key(Query.Value->WorldId, Query.Value->PathId);
 		double& RevisionTime = RevisionTimes.FindOrAdd(Key).FindOrAdd(Query.Value->Revision, DBL_MAX);
 		RevisionTime = FMath::Min(RevisionTime, Query.Value->RecordingTime);
-		if (Query.Value->RecordingTime <= Dirty->Event.Time)
+		if (Query.Value->RecordingTime <= DirtyEvent.Time)
 		{
 			uint32& Latest = LatestRevisions.FindOrAdd(Key);
 			Latest = FMath::Max(Latest, Query.Value->Revision);
@@ -599,9 +597,10 @@ void FNavigationTilesProvider::FindDirtyPathfindingRelationships(uint64 DirtyEve
 	TMap<FPathRevision, TArray<double>> InvalidationTimes;
 	TMap<FPathRevision, FTileInvalidationTimes> Invalidations;
 
-	for (const UE::Navigation::FPathfindingInvalidation& Invalidation : PathfindingInvalidations)
+	for (const TSharedRef<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe>& InvalidationRef : PathfindingInvalidations)
 	{
-		if (ResolvePathfindingObjectId(Invalidation.NavDataId) != Dirty->Event.NavDataId)
+		const UE::Navigation::FPathfindingInvalidation& Invalidation = *InvalidationRef;
+		if (ResolvePathfindingObjectId(Invalidation.NavDataId) != DirtyEvent.NavDataId)
 		{
 			continue;
 		}
@@ -657,21 +656,23 @@ void FNavigationTilesProvider::FindDirtyPathfindingRelationships(uint64 DirtyEve
 		const TArray<double>* const Times = InvalidationTimes.Find(Key);
 		const int32 InvalidationIndex = Times ? Algo::LowerBound(*Times, Query.RecordingTime) : INDEX_NONE;
 		const bool bInvalidated = Times && Times->IsValidIndex(InvalidationIndex)
-			&& (*Times)[InvalidationIndex] < Dirty->Event.Time;
-		if (!Dirty->Event.NavDataId || ResolvePathfindingObjectId(Query.NavDataId) != Dirty->Event.NavDataId
+			&& (*Times)[InvalidationIndex] < DirtyEvent.Time;
+		if (!DirtyEvent.NavDataId || ResolvePathfindingObjectId(Query.NavDataId) != DirtyEvent.NavDataId
 			|| (Query.PathId && (CompatibleLatestRevisions.FindRef(WorldPath) > Query.Revision || bInvalidated)))
 		{
 			continue;
 		}
 
 		const FTileInvalidationTimes* const Matching = Invalidations.Find(Key);
-		if (Query.RecordingTime > Dirty->Event.Time && !Matching)
+		if (Query.RecordingTime > DirtyEvent.Time && !Matching)
 		{
 			continue;
 		}
 
 		const FTileInvalidationTimes Empty;
-		const FPathfindingSegmentTree& Segments = PathfindingQueryIndexes.FindChecked(QueryId)->Segments;
+		// Built per lookup: only the pathfinds that pass the checks above need one, and a session-long index of every
+		// pathfind would cost memory for a lookup that runs when the user opens a dirty request.
+		const FPathfindingSegmentTree Segments(Query);
 		const double QueryEndTime = Times && Times->IsValidIndex(InvalidationIndex) ?
 			(*Times)[InvalidationIndex] : DBL_MAX;
 		AddPathfindingDirtyRelationships(Query, *Dirty, Matching ? *Matching : Empty, QueryEndTime, OutRelationships,

@@ -13,6 +13,7 @@
 #include "NavigationPathfindingTarget.h"
 #include "NavigationPathfindingTrace.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/Tuple.h"
 
 class FNavigationEventReadModel;
 struct FNavigationPathfindingDrawData;
@@ -152,6 +153,33 @@ public:
 	static bool IsRecordingVisible(double RecordingTime, double CursorTime);
 	FQueryPtr FindQuery(FNavigationPathfindingQueryKey Key) const;
 	void ReadQueries(const FNavigationPathfindingScope& Scope, TArray<FQueryPtr>& OutQueries) const;
+	/**
+	 * Summarizes the queries in a browser scope in a single binary-searched pass without materializing intermediate arrays:
+	 * populates owner counts, latest query per owner (plus MAX_uint64 for the overall latest), result-filter counts
+	 * under OwnerFilter, and all matching queries (newest first) in the index slice [StartIndex, EndIndex).
+	 * Passing InOutScannedEnd > StartIndex scans only the newly appended tail [InOutScannedEnd, EndIndex) incrementally.
+	 */
+	struct FBrowserSummary
+	{
+		int32 StartIndex = 0;
+		int32 EndIndex = 0;
+		int32 InRangeCount = 0;
+		int32 MatchingCount = 0;
+		int32 ResultCounts[4] = {};
+		TMap<uint64, int32> OwnerCounts;
+		TMap<uint64, FQueryPtr> LatestQueryByOwner;
+		TArray<FQueryPtr> MatchingQueries;
+	};
+	void SummarizeBrowserScope(const FNavigationPathfindingScope& InRangeScope,
+		const TSet<uint64>& OwnerFilter, ENavigationPathfindingResultFilter ResultFilter,
+		FBrowserSummary& OutSummary) const;
+	/**
+	 * Scans only newly appended queries in [FromIndex, EndIndex) for an unchanged scope, returning the new EndIndex
+	 * and populating DeltaSummary with the incremental counts, latest-per-owner updates, and newest-first matching rows.
+	 */
+	int32 SummarizeBrowserScopeDelta(const FNavigationPathfindingScope& InRangeScope,
+		const TSet<uint64>& OwnerFilter, ENavigationPathfindingResultFilter ResultFilter,
+		int32 FromIndex, FBrowserSummary& OutDelta) const;
 	void ReadOwners(uint64 NavmeshObjectId, TArray<uint64>& OutOwnerIds) const;
 	FNavigationPathfindingCounts CountQueries(const FNavigationPathfindingScope& Scope) const;
 	void ReadIssues(const FNavigationPathfindingScope& Scope, TArray<FNavigationPathfindingIssue>& OutIssues);
@@ -200,9 +228,15 @@ public:
 	TSet<uint64> FocusedOwners;
 	uint64 SelectionRevision = 0;
 	uint64 HoverRevision = 0;
+	uint64 GetIndexEpoch() const
+	{
+		return IndexEpoch;
+	}
 	uint64 IndexBuilds = 0;
 	uint64 IssueBuilds = 0;
 	uint64 DirtyJoinBuilds = 0;
+	/** Counts the historical geometry searches GetItemBounds runs; repeated calls on an unchanged recording reuse the result. */
+	mutable uint64 HistoricalBoundsLookups = 0;
 	bool bQueryDetails = false;
 
 private:
@@ -272,4 +306,14 @@ private:
 	TMap<uint64, TArray<FNavigationPathfindingDirtyRelationship>> QueryDirty;
 	TMap<uint64, TArray<FNavigationPathfindingDirtyRelationship>> DirtyQueries;
 	TMap<uint64, TArray<FNavigationPathfindingRepathRow>> RepathRowsByQuery;
+	/** Historical geometry bounds by target. The Focus button asks for them on every paint, and the search reads whole cursor states. */
+	struct FHistoricalBoundsCache
+	{
+		uint64 StateRevision = MAX_uint64;
+		uint64 StructureRevision = MAX_uint64;
+		uint64 RegistryRevision = MAX_uint64;
+		TArray<TPair<FNavigationPathfindingTarget, FBox>> Entries;
+	};
+
+	mutable FHistoricalBoundsCache HistoricalBounds;
 };

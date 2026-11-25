@@ -106,6 +106,8 @@ namespace UE::Navigation
 		NAVIGATIONINSIGHTSRUNTIME_API static TArray<FString> GetQueuedTexts();
 		/** Rows the coalesced tile state would write now, without writing or removing them. */
 		NAVIGATIONINSIGHTSRUNTIME_API static TArray<FString> GetPendingTileTexts();
+		/** Time stamps of the rows GetPendingTileTexts returns, in the same order. */
+		NAVIGATIONINSIGHTSRUNTIME_API static TArray<double> GetPendingTileRecordTimeStamps();
 		NAVIGATIONINSIGHTSRUNTIME_API static TArray<double> GetPendingTileTimeStamps();
 		NAVIGATIONINSIGHTSRUNTIME_API static TArray<FNavMeshDirtyDebugBox> GetPolygonCompletions(const ANavigationData& NavData);
 		/** True once the recording sent the dirty-area baseline of NavData; false when no state exists. */

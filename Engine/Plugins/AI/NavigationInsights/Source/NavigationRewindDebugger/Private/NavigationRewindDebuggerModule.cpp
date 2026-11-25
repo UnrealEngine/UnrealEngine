@@ -290,9 +290,9 @@ private:
 
 	bool HasPolygonChannel() const
 	{
-		for (const FNavigationStateEvent& Event : Model->StateModel.GetEvents())
+		for (const FNavigationStateEventRef& Event : Model->StateModel.GetEvents())
 		{
-			if (Event.NavDataId == 0 && Event.Setting == FName("ai.debug.nav.Tiles.WindowTiles"))
+			if (Event->NavDataId == 0 && Event->RarePayload && Event->RarePayload->Setting == FName("ai.debug.nav.Tiles.WindowTiles"))
 			{
 				return true;
 			}
@@ -633,13 +633,24 @@ public:
 			}
 		}
 
-		FNavigationPathfindingViewModel& PathfindingView = Model->GetPathfindingViewModel();
+		// Only inspect existing pathfinding selection/hover state here; do not force an O(owners) or O(queries)
+		// PathfindingViewModel::Refresh() on every ExtensionUpdate frame when no viewport overlay is active.
+		const FNavigationPathfindingViewModel* const PeekedPathfindingView = Model->PeekPathfindingViewModel();
 		const UE::Navigation::FPathfindingRecord* const PathfindingQuery = bModelCurrent && Model->SelectedWorldId ?
 			Model->GetSelectedPathfindingQuery(Model->SelectedWorldId) : nullptr;
-		const bool bHoveredQuery = bModelCurrent && PathfindingView.CanPreviewHoveredQuery(Model->SelectedWorldId);
+		// A peeked selection is only valid for the current session generation and when not superseded by a model clear.
+		const bool bPeekedSelectedQueryCurrent = PeekedPathfindingView
+			&& PeekedPathfindingView->SelectedQuery.QueryId != 0
+			&& PeekedPathfindingView->SelectedQuery.SessionGeneration == Model->GetSessionGeneration()
+			&& (Model->SelectedPathfindingQueryId != 0
+				|| !PeekedPathfindingView->FindQuery(PeekedPathfindingView->SelectedQuery));
+		const bool bHasSelectedQuery = bModelCurrent
+			&& (Model->SelectedPathfindingQueryId != 0 || bPeekedSelectedQueryCurrent);
+		const bool bHoveredQuery = bModelCurrent && PeekedPathfindingView
+			&& PeekedPathfindingView->CanPreviewHoveredQuery(Model->SelectedWorldId);
 		const char* const HiddenReason = !bModelCurrent ? "no_session" : bClosed ? "closed"
 			: !World || World->bIsTearingDown ? "no_world"
-			: !PathfindingQuery && !PathfindingView.SelectedQuery.QueryId
+			: !PathfindingQuery && !bHasSelectedQuery
 				&& !bHoveredQuery && !bViewportInspectionRequested
 				&& !Model->IsNavigationTrackSelected(SelectedTrack.Get()) ? "selection" : nullptr;
 		if (HiddenReason)
@@ -648,6 +659,8 @@ public:
 			ClearRendering();
 			return;
 		}
+
+		FNavigationPathfindingViewModel& PathfindingView = Model->GetPathfindingViewModel();
 
 		if (Rendering && Rendering->GetWorld() != World)
 		{
@@ -1162,6 +1175,8 @@ public:
 private:
 	friend class FNavigationConsumerRefreshTest;
 #if WITH_DEV_AUTOMATION_TESTS
+	friend class FNavigationExtensionUpdatePerfTest;
+	friend class FNavigationSessionSwitchStaleSelectionTest;
 	friend class FNavigationPathfindingClickPathCommand;
 #endif
 
@@ -1461,8 +1476,6 @@ public:
 		SettingsChangedHandle = GetMutableDefault<UNavigationRewindSettings>()->OnSettingChanged().AddLambda(
 			[ReadModel = Model.ToSharedRef()](UObject* SettingsObject, FPropertyChangedEvent& PropertyChangedEvent)
 			{
-				const UNavigationRewindSettings* const Settings = CastChecked<UNavigationRewindSettings>(SettingsObject);
-				ReadModel->UpdateHistoryRetention(Settings->KeepHistoryMinutes);
 				++ReadModel->Revision;
 			});
 		Extension = MakeUnique<FNavigationRewindDebuggerExtension>(Model.ToSharedRef());

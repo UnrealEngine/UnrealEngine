@@ -65,12 +65,12 @@ namespace UE::Navigation::Rewind::GridTests
 		Event.Time = 1.5;
 		Event.Kind = ENavigationRecordKind::Tiles;
 		Event.Tile = {-2, 1, 0};
-		Event.Polygons = Polygons;
+		Event.SetPolygons(Polygons);
 		Model.Append(Event);
 		Event.Kind = ENavigationRecordKind::ViewerWindow;
-		Event.Polygons.Reset();
-		Event.ViewerId = 9;
-		Event.WindowMax = {1, 3, 0};
+		Event.SetPolygons(nullptr);
+		Event.GetOrAddRarePayload().ViewerId = 9;
+		Event.GetOrAddRarePayload().WindowMax = {1, 3, 0};
 		Model.Append(MoveTemp(Event));
 	}
 }
@@ -271,11 +271,11 @@ bool FNavigationViewerGridFallbackTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Info with exponent notation and fine fractional precision decodes"),
 		FNavigationStateModel::DecodeRow(1, 1.,
 			TEXT("Info: tile_size=5.0125000000000002e1 recast_origin_x=100.0000001 recast_origin_y=0 recast_origin_z=-200.25"), Precise));
-	TestTrue(TEXT("Complete finite grid remains available"), Precise.TileGrid.IsSet());
-	if (Precise.TileGrid.IsSet())
+	TestTrue(TEXT("Complete finite grid remains available"), Precise.RarePayload && Precise.RarePayload->TileGrid.IsSet());
+	if (Precise.RarePayload && Precise.RarePayload->TileGrid.IsSet())
 	{
-		TestEqual(TEXT("Origin precision survives typed decoding"), Precise.TileGrid->RecastOrigin.X, 100.0000001, 1.e-9);
-		TestEqual(TEXT("Scientific tile size survives typed decoding"), Precise.TileGrid->TileSize, 50.125);
+		TestEqual(TEXT("Origin precision survives typed decoding"), Precise.RarePayload->TileGrid->RecastOrigin.X, 100.0000001, 1.e-9);
+		TestEqual(TEXT("Scientific tile size survives typed decoding"), Precise.RarePayload->TileGrid->TileSize, 50.125);
 	}
 
 	return true;

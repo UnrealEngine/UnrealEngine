@@ -111,9 +111,10 @@ void FNavigationPolygonControlClient::TransportChanged(bool bAvailable)
 	}
 }
 
-void FNavigationPolygonControlClient::Begin(bool bMutation)
+void FNavigationPolygonControlClient::Begin(bool bMutation, bool bLimitsOnly)
 {
-	if (bMutation)
+	const bool bMutates = bMutation || bLimitsOnly;
+	if (bMutates)
 	{
 		bNeedsMutation = false;
 	}
@@ -123,16 +124,16 @@ void FNavigationPolygonControlClient::Begin(bool bMutation)
 	Pending = FNavigationPolygonRecordingRequestMessage();
 	Pending.RequestId = FGuid::NewGuid();
 	Pending.InstanceId = Status.InstanceId;
-	Pending.RuntimeId = !bMutation && bRecoveryRequired ? FGuid() : Status.RuntimeId;
-	Pending.SessionId = !bMutation && bRecoveryRequired ? FGuid() : Status.SessionId;
+	Pending.RuntimeId = !bMutates && bRecoveryRequired ? FGuid() : Status.RuntimeId;
+	Pending.SessionId = !bMutates && bRecoveryRequired ? FGuid() : Status.SessionId;
 	Pending.bSetEnabled = bMutation;
 	Pending.bEnabled = Status.bDesiredEnabled;
-	Pending.bSetRecordingLimits = bMutation;
+	Pending.bSetRecordingLimits = bMutates;
 	Pending.PolygonWindowTiles = PolygonWindowTiles;
 	Pending.PolygonBytesPerSecond = PolygonBytesPerSecond;
 	Pending.ControlClientId = ControlClientId;
 	Pending.ControlEpoch = Status.ControlEpoch;
-	Pending.MutationSequence = bMutation ? ++MutationSequence : 0;
+	Pending.MutationSequence = bMutates ? ++MutationSequence : 0;
 	Status.RequestId = Pending.RequestId;
 	Status.bPending = true;
 	Status.State = ENavigationPolygonControlState::Pending;
@@ -185,10 +186,11 @@ void FNavigationPolygonControlClient::SetRecordingLimits(int32 WindowTiles, int3
 	PolygonWindowTiles = WindowTiles;
 	PolygonBytesPerSecond = BytesPerSecond;
 	++PreferenceRevision;
-	bNeedsMutation |= bHasPreference;
+	bNeedsMutation |= bHasPreference || Status.bEnabled;
 	if (bNeedsMutation && !Status.bPending && Status.InstanceId.IsValid())
 	{
-		Begin(!bRecoveryRequired && Status.SessionId.IsValid());
+		const bool bCanMutate = !bRecoveryRequired && Status.SessionId.IsValid();
+		Begin(bCanMutate && bHasPreference, bCanMutate && !bHasPreference);
 	}
 }
 
@@ -272,7 +274,7 @@ void FNavigationPolygonControlClient::Receive(
 		return;
 	}
 
-	const bool bBootstrap = bPendingMatch && !Pending.bSetEnabled && !Pending.SessionId.IsValid();
+	const bool bBootstrap = bPendingMatch && !Pending.bSetEnabled && !Pending.bSetRecordingLimits && !Pending.SessionId.IsValid();
 	if (!Message.SessionId.IsValid() || !Message.RuntimeId.IsValid()
 		|| (!bBootstrap && Message.RuntimeId != Status.RuntimeId)
 		|| (!bBootstrap && Status.SessionId.IsValid() && Message.SessionId != Status.SessionId)
@@ -308,6 +310,7 @@ void FNavigationPolygonControlClient::Receive(
 	}
 
 	const bool bNewControlEpoch = !bStale && Message.ControlEpoch != Status.ControlEpoch;
+	bool bNeedsDefaultLimits = false;
 	if (!bStale)
 	{
 		Status.SessionId = Message.SessionId;
@@ -315,7 +318,12 @@ void FNavigationPolygonControlClient::Receive(
 		Status.ControlEpoch = Message.ControlEpoch;
 		if (!bHasPreference && Message.Result == ENavigationPolygonRecordingResult::Accepted)
 		{
-			Status.bDesiredEnabled = Message.bDesiredEnabled;
+			Status.bDesiredEnabled = Message.bDesiredEnabled || (Message.bRecordPolygonsByDefault && !Message.bRecordingStarted);
+			if (Message.bDesiredEnabled && Message.bChannelAvailable && Message.bChannelEnabled && Message.bRecordingStarted
+				&& (Message.PolygonWindowTiles != PolygonWindowTiles || Message.PolygonBytesPerSecond != PolygonBytesPerSecond))
+			{
+				bNeedsDefaultLimits = true;
+			}
 		}
 
 		Status.StateRevision = Message.StateRevision;
@@ -353,6 +361,11 @@ void FNavigationPolygonControlClient::Receive(
 		{
 			Status.State = ENavigationPolygonControlState::Armed;
 		}
+		else if (!bHasPreference && Message.Result == ENavigationPolygonRecordingResult::Accepted
+			&& Message.bRecordPolygonsByDefault && !Message.bRecordingStarted)
+		{
+			Status.State = ENavigationPolygonControlState::Armed;
+		}
 		else
 		{
 			Status.State = ENavigationPolygonControlState::Off;
@@ -368,6 +381,11 @@ void FNavigationPolygonControlClient::Receive(
 		Status.bConfirmed = false;
 	}
 
+	if (bNeedsDefaultLimits && Status.bPending && Pending.bSetRecordingLimits && !Pending.bSetEnabled)
+	{
+		bNeedsMutation = true;
+	}
+
 	UE::Navigation::Rewind::LogReadback(Message);
 	if (!bPendingMatch)
 	{
@@ -375,6 +393,10 @@ void FNavigationPolygonControlClient::Receive(
 		if (Status.bPending)
 		{
 			Status.State = ENavigationPolygonControlState::Pending;
+		}
+		else if (bNeedsDefaultLimits && bTransportAvailable)
+		{
+			Begin(false, true);
 		}
 
 		return;
@@ -420,7 +442,11 @@ void FNavigationPolygonControlClient::Receive(
 
 		if (bNeedsMutation)
 		{
-			Begin(true);
+			Begin(bHasPreference, !bHasPreference);
+		}
+		else if (bNeedsDefaultLimits)
+		{
+			Begin(false, true);
 		}
 	}
 

@@ -17,6 +17,7 @@
 #include "SNavigationDetails.h"
 #include "SNavigationViewportOverlay.h"
 #include "UObject/UObjectGlobals.h"
+#include "UnrealClient.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -34,7 +35,7 @@ namespace UE::Navigation::Rewind::ReviewTests
 		Event.TileState = State;
 		if (bWithPolygons)
 		{
-			Event.Polygons = MakeShared<FNavigationTilePolygons>();
+			Event.SetPolygons(MakeShared<FNavigationTilePolygons>());
 		}
 
 		return Event;
@@ -94,12 +95,12 @@ bool FNavigationDrawDistanceStateTest::RunTest(const FString& Parameters)
 	const TSharedRef<FNavigationTilePolygons> Polygons = MakeShared<FNavigationTilePolygons>();
 	Polygons->Bounds = FBox(FVector(-100., 50., -10.), FVector(-50., 100., 10.));
 	Polygons->FittedBounds = FBox(FVector(-100., 50., -5.), FVector(-50., 100., 5.));
-	Event.Polygons = Polygons;
+	Event.SetPolygons(Polygons);
 	Model.Append(Event);
 	Event.Kind = ENavigationRecordKind::ViewerWindow;
-	Event.Polygons.Reset();
-	Event.ViewerId = 9;
-	Event.WindowMax = {1, 3, 0};
+	Event.SetPolygons(nullptr);
+	Event.GetOrAddRarePayload().ViewerId = 9;
+	Event.GetOrAddRarePayload().WindowMax = {1, 3, 0};
 	Model.Append(MoveTemp(Event));
 	UNavigationRewindRenderingComponent* const Component = NewObject<UNavigationRewindRenderingComponent>();
 	UNavigationRewindSettings* const Settings = NewObject<UNavigationRewindSettings>();
@@ -156,14 +157,14 @@ bool FNavigationDrawDistanceHighlightTest::RunTest(const FString& Parameters)
 	Polygons->TrianglePolygons = {0};
 	Polygons->FittedBounds = FBox(FVector(0., 0., 0.), FVector(100., 100., 0.));
 	FNavigationStateEvent Snapshot = UE::Navigation::Rewind::ReviewTests::MakeTileEvent(1, 1.5, 0, 0, ENavigationTileState::Rebuilt, false);
-	Snapshot.Polygons = Polygons;
+	Snapshot.SetPolygons(Polygons);
 	Model.Append(Snapshot);
 	FNavigationStateEvent Window;
 	Window.Kind = ENavigationRecordKind::ViewerWindow;
 	Window.NavDataId = 1;
 	Window.Time = 1.6;
-	Window.ViewerId = 9;
-	Window.WindowMax = {1, 1, 0};
+	Window.GetOrAddRarePayload().ViewerId = 9;
+	Window.GetOrAddRarePayload().WindowMax = {1, 1, 0};
 	Model.Append(Window);
 	UNavigationRewindRenderingComponent* const Component = NewObject<UNavigationRewindRenderingComponent>();
 	UNavigationRewindSettings* const Settings = NewObject<UNavigationRewindSettings>();
@@ -274,19 +275,62 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationLabelHitTest,
 bool FNavigationLabelHitTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Navigation::Rewind::ReviewTests;
-	TArray<FNavigationPlacedLabel> Labels;
-	FNavigationPlacedLabel& Start = Labels.AddDefaulted_GetRef();
+	FNavigationPlacedLabel Start;
 	Start.PixelBounds = FBox2D(FVector2D(10., 10.), FVector2D(110., 30.));
 	Start.Target = MakePointTarget(0);
-	FNavigationPlacedLabel& Overlap = Labels.AddDefaulted_GetRef();
+	FNavigationPlacedLabel Overlap;
 	Overlap.PixelBounds = FBox2D(FVector2D(100., 10.), FVector2D(200., 30.));
 	Overlap.Target = MakePointTarget(1);
+	const TArray<FNavigationPlacedLabel> Labels = {Start, Overlap};
 	FNavigationPathfindingTarget Hit;
 	TestTrue(TEXT("A pixel inside a label hits it"), FNavigationRewindLabelHelper::FindLabelAt(Labels, FVector2D(20., 20.), Hit));
 	TestEqual(TEXT("It is the start label"), Hit.Index, 0);
 	TestTrue(TEXT("A pixel in the overlap hits"), FNavigationRewindLabelHelper::FindLabelAt(Labels, FVector2D(105., 20.), Hit));
 	TestEqual(TEXT("The label drawn last is on top"), Hit.Index, 1);
 	TestFalse(TEXT("A pixel outside every label misses"), FNavigationRewindLabelHelper::FindLabelAt(Labels, FVector2D(300., 20.), Hit));
+
+	struct FTestViewport : public FRenderTarget
+	{
+		virtual FIntPoint GetSizeXY() const override
+		{
+			return FIntPoint(1920, 1080);
+		}
+	};
+	FTestViewport First;
+	FTestViewport Second;
+	FTestViewport Unused;
+	FNavigationRewindLabelHelper::SetPlacedLabels(&First, First.GetSizeXY(), TArray<FNavigationPlacedLabel>({Start}));
+	FNavigationRewindLabelHelper::SetPlacedLabels(&Second, Second.GetSizeXY(), TArray<FNavigationPlacedLabel>({Overlap}));
+	FIntPoint ViewSize;
+	const TArray<FNavigationPlacedLabel>& FirstLabels = FNavigationRewindLabelHelper::GetPlacedLabels(&First, ViewSize);
+	TestEqual(TEXT("A viewport keeps its own canvas size"), ViewSize, FIntPoint(1920, 1080));
+	TestTrue(TEXT("Another viewport's draw keeps the first viewport's labels"),
+		FNavigationRewindLabelHelper::FindLabelAt(FirstLabels, FVector2D(105., 20.), Hit) && Hit.Index == 0);
+	TestTrue(TEXT("The second viewport hit-tests its own labels"), FNavigationRewindLabelHelper::FindLabelAt(
+		FNavigationRewindLabelHelper::GetPlacedLabels(&Second, ViewSize), FVector2D(105., 20.), Hit) && Hit.Index == 1);
+	TestTrue(TEXT("A viewport that never drew has no labels"),
+		FNavigationRewindLabelHelper::GetPlacedLabels(&Unused, ViewSize).IsEmpty() && ViewSize == FIntPoint::ZeroValue);
+
+	// Fifteen more viewports fill the 16-entry cache, so the least recently drawn of the 17 new entries is evicted.
+	FTestViewport Others[15];
+	for (FTestViewport& Other : Others)
+	{
+		FNavigationRewindLabelHelper::SetPlacedLabels(&Other, Other.GetSizeXY(), TArray<FNavigationPlacedLabel>({Start}));
+	}
+	TestTrue(TEXT("A full cache evicts the least recently drawn viewport"),
+		FNavigationRewindLabelHelper::GetPlacedLabels(&First, ViewSize).IsEmpty());
+	TestFalse(TEXT("A full cache keeps the labels of more recently drawn viewports"),
+		FNavigationRewindLabelHelper::GetPlacedLabels(&Second, ViewSize).IsEmpty());
+	TestFalse(TEXT("The latest draw is kept"),
+		FNavigationRewindLabelHelper::GetPlacedLabels(&Others[14], ViewSize).IsEmpty());
+
+	FNavigationRewindLabelHelper::SetPlacedLabels(&Second, FIntPoint::ZeroValue, {});
+	TestTrue(TEXT("A draw without labels removes the viewport entry"),
+		FNavigationRewindLabelHelper::GetPlacedLabels(&Second, ViewSize).IsEmpty() && ViewSize == FIntPoint::ZeroValue);
+	for (FTestViewport& Other : Others)
+	{
+		FNavigationRewindLabelHelper::SetPlacedLabels(&Other, FIntPoint::ZeroValue, {});
+	}
 	return true;
 }
 
@@ -420,40 +464,364 @@ bool FNavigationHistoricalGeometryTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Tile Y counts from the negated Recast Z"), Coordinate->Y, 1);
 	}
 
-	FNavigationStateModel StateModel;
-	const FIntPoint TileCoordinate(2, 3);
-	constexpr uint64 SelectedRef = 101;
-	const auto MakeSnapshot = [](double Time, int32 Layer, uint64 RefBase)
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationHistoricalGeometryLaterSnapshotTest,
+	"System.Navigation.Insights.Rewind.Pathfind.HistoricalGeometryLaterSnapshot",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationHistoricalGeometryLaterSnapshotTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation;
+	using namespace UE::Navigation::Rewind;
+	using EKind = ENavigationPathfindingTargetKind;
+	static constexpr uint64 MeshId = 80;
+	static constexpr uint64 LinkId = 7;
+	// Polygon 1 of a snapshot covers the pathfind's tile column (0, 0) with one triangle.
+	const auto MakeSnapshot = [](double Time, int32 Layer, uint64 RefBase, int32 LinkCount)
 	{
-		FNavigationStateEvent Event = MakeTileEvent(1, Time, 2, 3, ENavigationTileState::Dirty, false);
-		Event.Tile.Layer = Layer;
+		FNavigationStateEvent Event;
+		Event.Kind = ENavigationRecordKind::Tiles;
+		Event.NavDataId = MeshId;
+		Event.Time = Time;
+		Event.Tile = FNavigationTileKey{0, 0, Layer};
+		Event.bPolygonChannel = true;
 		TSharedRef<FNavigationTilePolygons> Polygons = MakeShared<FNavigationTilePolygons>();
 		Polygons->PolyRefBase = RefBase;
 		Polygons->Areas.Init(0, 2);
-		Event.Polygons = MoveTemp(Polygons);
+		Polygons->Vertices = {FVector(-100., -100., 0.), FVector(0., -100., 0.), FVector(-100., 0., 0.)};
+		Polygons->TriangleIndices = {0, 1, 2};
+		Polygons->TrianglePolygons = {1};
+		for (int32 Index = 0; Index < LinkCount; ++Index)
+		{
+			FNavigationRecordedLink& Link = Polygons->Links.AddDefaulted_GetRef();
+			Link.Id = LinkId;
+			Link.Start = FVector(-50., -50. - Index * 10., 0.);
+			Link.End = FVector(-50., -50. - Index * 10., 100.);
+		}
+		Event.SetPolygons(MoveTemp(Polygons));
 		return Event;
 	};
+	// One navmesh with a 100 cm grid and a viewer window over column (0, 0); one pathfind at time 2 through polygon 101 and link 7.
+	// A reverse link traversal enters the link in column (1, 0) and leaves it in column (0, 0), where the link is stored.
+	const auto MakeModel = [](FNavigationEventReadModel& Model, TArray<FNavigationStateEvent> Snapshots, bool bReverseLink,
+		TArray<FPathfindingPoint> Points = TArray<FPathfindingPoint>(), TArray<uint64> Corridor = TArray<uint64>())
+	{
+		Model.AddMesh({::RewindDebugger::FObjectId(MeshId), 10, TEXT("LaterSnapshotMesh")});
+		FPathfindingIdentity Identity;
+		Identity.Id = 8;
+		Identity.ObjectId = MeshId;
+		Identity.WorldId = 10;
+		Model.PathfindingIdentities.Add(8, Identity);
+		FNavigationStateEvent Info;
+		Info.Kind = ENavigationRecordKind::Info;
+		Info.NavDataId = MeshId;
+		Info.GetOrAddRarePayload().TileGrid = FNavigationRecordedTileGrid{FVector::ZeroVector, 100.};
+		Model.StateModel.Append(Info);
+		FNavigationStateEvent Window;
+		Window.Kind = ENavigationRecordKind::ViewerWindow;
+		Window.NavDataId = MeshId;
+		Window.Time = 0.5;
+		Window.Tile = FNavigationTileKey{0, 0, 0};
+		Window.GetOrAddRarePayload().ViewerId = 1;
+		Window.GetOrAddRarePayload().WindowMax = FNavigationTileKey{0, 0, 0};
+		Model.StateModel.Append(Window);
+		FPathfindingRecord Record;
+		Record.Id = 1;
+		Record.WorldId = 10;
+		Record.NavDataId = 8;
+		Record.RecordingTime = 2.;
+		Record.Start = bReverseLink ? FVector(-150., -50., 0.) : FVector(-50., -50., 0.);
+		Record.End = FVector(-60., -60., 0.);
+		Record.Points = Points.IsEmpty() ? TArray<FPathfindingPoint>({{Record.Start, 101, LinkId}, {Record.End, 101}}) : MoveTemp(Points);
+		Record.Diagnostics.Stage = ENavigationPathfindingStage::Complete;
+		Record.Diagnostics.Corridor = Corridor.IsEmpty() ? TArray<uint64>({101}) : MoveTemp(Corridor);
+		bool bPathfindAdded = false;
+		for (FNavigationStateEvent& Snapshot : Snapshots)
+		{
+			if (!bPathfindAdded && Snapshot.Time > Record.RecordingTime)
+			{
+				FNavigationStateEvent Event;
+				Event.Kind = ENavigationRecordKind::Pathfind;
+				Event.Time = Record.RecordingTime;
+				Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(Record));
+				Model.AppendNavigationEvent(Event);
+				bPathfindAdded = true;
+			}
+			Model.StateModel.Append(MoveTemp(Snapshot));
+		}
+		if (!bPathfindAdded)
+		{
+			FNavigationStateEvent Event;
+			Event.Kind = ENavigationRecordKind::Pathfind;
+			Event.Time = Record.RecordingTime;
+			Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(Record));
+			Model.AppendNavigationEvent(Event);
+		}
+	};
+	const auto MakeTarget = [](FNavigationEventReadModel& Model, EKind Kind, uint64 ItemId)
+	{
+		FNavigationPathfindingTarget Target;
+		Target.Query = Model.GetPathfindingViewModel().MakeKey(1);
+		Target.Kind = Kind;
+		Target.ItemId = ItemId;
+		return Target;
+	};
 
-	StateModel.Append(MakeTileEvent(1, 1., 2, 3, ENavigationTileState::Rebuilt, false));
-	StateModel.Append(MakeSnapshot(1.7, 1, 200));
-	TestFalse(TEXT("A snapshot on another layer cannot supply the selected polygon"),
-		FindLaterSnapshotTime(StateModel, 1, TileCoordinate, 1.5, SelectedRef).IsSet());
-	StateModel.Append(MakeSnapshot(2., 0, 100));
-	FNavigationStateEvent OtherLayerRebuild = MakeTileEvent(1, 1.8, 2, 3, ENavigationTileState::Rebuilt, false);
-	OtherLayerRebuild.Tile.Layer = 1;
-	StateModel.Append(MoveTemp(OtherLayerRebuild));
-	TestEqual(TEXT("The first snapshot containing the selected polygon survives a rebuild of another layer"),
-		FindLaterSnapshotTime(StateModel, 1, TileCoordinate, 1.5, SelectedRef).Get(-1.), 2.);
-	TestFalse(TEXT("Another tile has no snapshot"),
-		FindLaterSnapshotTime(StateModel, 1, FIntPoint(5, 5), 1.5, SelectedRef).IsSet());
-	TestFalse(TEXT("Another navmesh has no snapshot"),
-		FindLaterSnapshotTime(StateModel, 2, TileCoordinate, 1.5, SelectedRef).IsSet());
-	TestFalse(TEXT("A snapshot before the pathfind does not count"),
-		FindLaterSnapshotTime(StateModel, 1, TileCoordinate, 2.5, SelectedRef).IsSet());
-	StateModel.Append(MakeTileEvent(1, 1.8, 2, 3, ENavigationTileState::Rebuilt, false));
-	TestFalse(TEXT("A rebuild of the selected layer invalidates the later snapshot"),
-		FindLaterSnapshotTime(StateModel, 1, TileCoordinate, 1.5, SelectedRef).IsSet());
-	return true;
+	{
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MakeSnapshot(1., 1, 200, 0), MakeSnapshot(3., 0, 100, 0)}, false);
+		const FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Polygon, 101);
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The polygon fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("Another layer's snapshot does not stop the validity range lookup"),
+				Result.Reason == EHistoricalGeometryReason::Found);
+			TestEqual(TEXT("The polygon's own layer is used"), Result.Tile.Layer, 0);
+			FNavigationPathfindingViewModel& View = Model.GetPathfindingViewModel();
+			const FBox Bounds = View.GetItemBounds(Target);
+			TestTrue(TEXT("Focus reaches a polygon shown through the snapshot validity range"), Bounds.IsValid != 0);
+			TestTrue(TEXT("Repeated focus bounds on an unchanged recording are the same"), View.GetItemBounds(Target) == Bounds);
+			Model.StateModel.Append(MakeSnapshot(4., 0, 100, 0));
+			TestTrue(TEXT("Focus bounds still reach the polygon after a state append"), View.GetItemBounds(Target).IsValid != 0);
+		}
+	}
+
+	{
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MakeSnapshot(2.5, 1, 200, 0), MakeSnapshot(3., 0, 100, 1)}, false);
+		const FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Link, LinkId);
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The link fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("A later snapshot of another layer without the link is skipped"), Result.Reason == EHistoricalGeometryReason::Found);
+			TestEqual(TEXT("The link comes from the tile layer that holds it"), Result.Tile.Layer, 0);
+		}
+	}
+
+	{
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MakeSnapshot(3., 0, 100, 2)}, false);
+		const FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Link, LinkId);
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The ambiguous link fixture records the pathfind"), Query.Get()))
+		{
+			TestTrue(TEXT("Several matching links in the valid snapshot are ambiguous"),
+				FindHistoricalGeometry(Model, *Query, Target).Reason == EHistoricalGeometryReason::AmbiguousLink);
+		}
+	}
+
+	{
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MakeSnapshot(3., 0, 100, 1)}, true);
+		const FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Link, LinkId);
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The reverse link fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("A link crossed backwards is found in the column where it is stored"),
+				Result.Reason == EHistoricalGeometryReason::Found);
+			TestEqual(TEXT("The reverse link resolves to its stored tile"), Result.Tile.X, 0);
+		}
+	}
+
+	{
+		// A second matching link appears only in a tile rebuilt after the pathfind, so it does not make the link ambiguous.
+		FNavigationStateEvent RebuiltLater = MakeSnapshot(2.8, 0, 300, 1);
+		RebuiltLater.Tile = FNavigationTileKey{1, 0, 0};
+		FNavigationStateEvent Rebuild;
+		Rebuild.Kind = ENavigationRecordKind::Tiles;
+		Rebuild.NavDataId = MeshId;
+		Rebuild.Time = 2.6;
+		Rebuild.Tile = FNavigationTileKey{1, 0, 0};
+		Rebuild.TileState = ENavigationTileState::Rebuilt;
+		FNavigationStateEvent WiderWindow;
+		WiderWindow.Kind = ENavigationRecordKind::ViewerWindow;
+		WiderWindow.NavDataId = MeshId;
+		WiderWindow.Time = 0.5;
+		WiderWindow.Tile = FNavigationTileKey{1, 0, 0};
+		WiderWindow.GetOrAddRarePayload().ViewerId = 2;
+		WiderWindow.GetOrAddRarePayload().WindowMax = FNavigationTileKey{1, 0, 0};
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MoveTemp(WiderWindow), MoveTemp(Rebuild), MoveTemp(RebuiltLater), MakeSnapshot(3., 0, 100, 1)}, false);
+		const FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Link, LinkId);
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The rebuilt-tile link fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("A matching link in a tile rebuilt after the pathfind is not ambiguous"),
+				Result.Reason == EHistoricalGeometryReason::Found);
+			TestEqual(TEXT("The link comes from the tile that kept the pathfind's shape"), Result.Tile.X, 0);
+		}
+	}
+
+	{
+		// A route traversal target has no link geometry from the pathfind time, so the traversal endpoints pick the link.
+		FNavigationStateEvent TwoLinks = MakeSnapshot(3., 0, 100, 2);
+		TSharedRef<FNavigationTilePolygons> Polygons = MakeShared<FNavigationTilePolygons>(*TwoLinks.GetPolygonsPtr());
+		Polygons->Links[1].Start = FVector(-50., -50., 0.);
+		Polygons->Links[1].End = FVector(-60., -60., 0.);
+		TwoLinks.SetPolygons(MoveTemp(Polygons));
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MoveTemp(TwoLinks)}, false);
+		FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Link, LinkId);
+		Target.TraversalPointIndex = 0;
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The traversal link fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("A same-ID link away from the traversal does not make the traversal ambiguous"),
+				Result.Reason == EHistoricalGeometryReason::Found);
+			TestEqual(TEXT("The traversal finds the link at its own endpoints"), Result.LinkIndex, 1);
+		}
+	}
+
+	{
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MakeSnapshot(3., 0, 100, 1)}, false);
+		FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Link, LinkId);
+		Target.TraversalPointIndex = 0;
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The other-geometry link fixture records the pathfind"), Query.Get()))
+		{
+			TestTrue(TEXT("A same-ID link away from the traversal is not shown for it"),
+				FindHistoricalGeometry(Model, *Query, Target).Reason != EHistoricalGeometryReason::Found);
+		}
+	}
+
+	{
+		// The path crosses link 7 twice; the selected second crossing goes backwards and leaves the link in its stored column.
+		FNavigationStateEvent Stored = MakeSnapshot(3., 0, 100, 1);
+		TSharedRef<FNavigationTilePolygons> Polygons = MakeShared<FNavigationTilePolygons>(*Stored.GetPolygonsPtr());
+		Polygons->Links[0].Start = FVector(-60., -60., 0.);
+		Polygons->Links[0].End = FVector(-150., -50., 0.);
+		Polygons->Links[0].bBidirectional = true;
+		Stored.SetPolygons(MoveTemp(Polygons));
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MoveTemp(Stored)}, false, {{FVector(-250., -50., 0.), 101, LinkId}, {FVector(-350., -50., 0.), 101},
+			{FVector(-150., -50., 0.), 101, LinkId}, {FVector(-60., -60., 0.), 101}});
+		FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Link, LinkId);
+		Target.TraversalPointIndex = 2;
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The repeated traversal fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("The selected crossing resolves to its stored link"),
+				Result.Reason == EHistoricalGeometryReason::Found);
+		}
+	}
+
+	{
+		// A corridor polygon with no path point on it resolves to its tile's valid snapshot by polygon id base.
+		static constexpr uint64 CorridorPolyBase = 0x100b0200000000ULL;
+		static constexpr uint64 CorridorPolyId = CorridorPolyBase + 1;
+		FNavigationStateEvent CorridorSnapshot = MakeSnapshot(4.4, 1, CorridorPolyBase, 0);
+		CorridorSnapshot.Tile = FNavigationTileKey{-11, 14, 1};
+		FNavigationStateEvent CorridorWindow;
+		CorridorWindow.Kind = ENavigationRecordKind::ViewerWindow;
+		CorridorWindow.NavDataId = MeshId;
+		CorridorWindow.Time = 4.4;
+		CorridorWindow.Tile = FNavigationTileKey{-11, 14, 0};
+		CorridorWindow.GetOrAddRarePayload().ViewerId = 3;
+		CorridorWindow.GetOrAddRarePayload().WindowMax = FNavigationTileKey{-11, 14, 0};
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MakeSnapshot(1., 0, 100, 0), MoveTemp(CorridorWindow), MoveTemp(CorridorSnapshot)}, false, {}, {101, CorridorPolyId});
+		const FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Polygon, CorridorPolyId);
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The corridor polygon fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("A corridor polygon with no path point resolves through the validity range"),
+				Result.Reason == EHistoricalGeometryReason::Found);
+			TestEqual(TEXT("Corridor polygon resolves to its recorded tile X"), Result.Tile.X, -11);
+			TestEqual(TEXT("Corridor polygon resolves to its recorded tile Y"), Result.Tile.Y, 14);
+			TestEqual(TEXT("Corridor polygon resolves to its recorded tile layer"), Result.Tile.Layer, 1);
+			TestEqual(TEXT("Corridor polygon resolves to polygon index 1"), Result.PolygonIndex, 1);
+		}
+	}
+
+	{
+		// Point on a tile border: location falls on the boundary of column (0, 1) while the polygon belongs to tile (0, 0) layer 1.
+		static constexpr uint64 BorderPolyBase = 0x200000ULL;
+		static constexpr uint64 BorderPolyId = BorderPolyBase + 1;
+		FNavigationStateEvent BorderSnapshot = MakeSnapshot(3., 1, BorderPolyBase, 0);
+		BorderSnapshot.Tile = FNavigationTileKey{0, 0, 1};
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MoveTemp(BorderSnapshot)}, false,
+			{{FVector(-50., -100., 0.), BorderPolyId, 0}, {FVector(-60., -100., 0.), BorderPolyId, 0}}, {BorderPolyId});
+		const FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Polygon, BorderPolyId);
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The border-point fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("A point on a tile border resolves to the tile owning the polygon"),
+				Result.Reason == EHistoricalGeometryReason::Found);
+			TestEqual(TEXT("Border point resolves to the polygon owner tile X"), Result.Tile.X, 0);
+			TestEqual(TEXT("Border point resolves to the polygon owner tile Y"), Result.Tile.Y, 0);
+			TestEqual(TEXT("Border point resolves to the polygon owner tile layer"), Result.Tile.Layer, 1);
+			TestEqual(TEXT("Border point resolves to the polygon index"), Result.PolygonIndex, 1);
+		}
+	}
+
+	{
+		// Same border point when the owning tile was dropped unbuilt: TileCoordinate resolves to the dropped tile, not the neighbor column.
+		static constexpr uint64 DroppedPolyBase = 0x300000ULL;
+		static constexpr uint64 DroppedPolyId = DroppedPolyBase + 1;
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MakeSnapshot(1., 0, 100, 0)}, false,
+			{{FVector(-50., -100., 0.), DroppedPolyId, 0}, {FVector(-60., -100., 0.), DroppedPolyId, 0}}, {DroppedPolyId});
+		TSharedRef<FNavigationPathTileDrop> Drop = MakeShared<FNavigationPathTileDrop>();
+		Drop->NavDataId = MeshId;
+		Drop->Coordinate = FIntPoint(0, 0);
+		Drop->PolyRefMask = 0xFF;
+		Drop->TileRefs = {DroppedPolyBase};
+		Model.PathTileDrops.Add(Drop);
+		const FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Polygon, DroppedPolyId);
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The dropped border-point fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("The dropped border polygon is not found"), Result.Reason != EHistoricalGeometryReason::Found);
+			TestTrue(TEXT("The dropped border polygon names the owning tile column rather than the neighbor"),
+				Result.TileCoordinate.IsSet() && Result.TileCoordinate.GetValue() == FIntPoint(0, 0));
+		}
+	}
+
+	{
+		// Same corridor polygon when its tile is rebuilt between the pathfind and the later snapshot must not resolve.
+		static constexpr uint64 CorridorPolyBase = 0x100b0200000000ULL;
+		static constexpr uint64 CorridorPolyId = CorridorPolyBase + 1;
+		FNavigationStateEvent Rebuild;
+		Rebuild.Kind = ENavigationRecordKind::Tiles;
+		Rebuild.NavDataId = MeshId;
+		Rebuild.Time = 3.0;
+		Rebuild.Tile = FNavigationTileKey{-11, 14, 1};
+		Rebuild.TileState = ENavigationTileState::Rebuilt;
+		FNavigationStateEvent CorridorSnapshot = MakeSnapshot(4.4, 1, CorridorPolyBase, 0);
+		CorridorSnapshot.Tile = FNavigationTileKey{-11, 14, 1};
+		FNavigationStateEvent CorridorWindow;
+		CorridorWindow.Kind = ENavigationRecordKind::ViewerWindow;
+		CorridorWindow.NavDataId = MeshId;
+		CorridorWindow.Time = 4.4;
+		CorridorWindow.Tile = FNavigationTileKey{-11, 14, 0};
+		CorridorWindow.GetOrAddRarePayload().ViewerId = 3;
+		CorridorWindow.GetOrAddRarePayload().WindowMax = FNavigationTileKey{-11, 14, 0};
+		FNavigationEventReadModel Model;
+		MakeModel(Model, {MakeSnapshot(1., 0, 100, 0), MoveTemp(Rebuild), MoveTemp(CorridorWindow), MoveTemp(CorridorSnapshot)}, false, {}, {101, CorridorPolyId});
+		const FNavigationPathfindingTarget Target = MakeTarget(Model, EKind::Polygon, CorridorPolyId);
+		const FNavigationPathfindingViewModel::FQueryPtr Query = Model.GetPathfindingViewModel().FindQuery(Target.Query);
+		if (TestNotNull(TEXT("The rebuilt corridor polygon fixture records the pathfind"), Query.Get()))
+		{
+			const FHistoricalGeometryResult Result = FindHistoricalGeometry(Model, *Query, Target);
+			TestTrue(TEXT("Rebuild guard still blocks a later snapshot for a corridor polygon"),
+				Result.Reason != EHistoricalGeometryReason::Found);
+		}
+	}
+
+	return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationMeshActivityTest,
@@ -517,7 +885,7 @@ bool FNavigationMeshActivityTest::RunTest(const FString& Parameters)
 	FNavigationStateEvent Pathfind;
 	Pathfind.NavDataId = 7;
 	Pathfind.Time = 3.;
-	Pathfind.Pathfinding = MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record);
+	Pathfind.SetPathfinding(MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record));
 	Model.AppendNavigationEvent(Pathfind);
 	Model.AppendNavigationEvent(Pathfind);
 	TestEqual(TEXT("A pathfind counts once"), Model.GetMeshActivity(7).Pathfinds, 1);
@@ -530,7 +898,7 @@ bool FNavigationMeshActivityTest::RunTest(const FString& Parameters)
 	IdentifiedRecord.NavDataId = 500;
 	FNavigationStateEvent IdentifiedPathfind;
 	IdentifiedPathfind.Time = 3.5;
-	IdentifiedPathfind.Pathfinding = MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(IdentifiedRecord);
+	IdentifiedPathfind.SetPathfinding(MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(IdentifiedRecord));
 	Model.AppendNavigationEvent(IdentifiedPathfind);
 	TestEqual(TEXT("A pathfind whose identity is unknown is not counted for another navmesh"), Model.GetMeshActivity(800).Pathfinds, 0);
 	UE::Navigation::FPathfindingIdentity Identity;
@@ -647,7 +1015,7 @@ bool FNavigationUsedMeshTest::RunTest(const FString& Parameters)
 	Record.NavDataId = 500;
 	FNavigationStateEvent Pathfind;
 	Pathfind.Time = 5.;
-	Pathfind.Pathfinding = MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record);
+	Pathfind.SetPathfinding(MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record));
 	Model.AppendNavigationEvent(Pathfind);
 	UE::Navigation::FPathfindingIdentity Identity;
 	Identity.Id = 500;
@@ -683,11 +1051,11 @@ bool FNavigationUsedMeshActiveTilesTest::RunTest(const FString& Parameters)
 	FNavigationStateEvent Built;
 	TestTrue(TEXT("The recording-start Info row decodes"), FNavigationStateModel::DecodeRow(40, 1.,
 		TEXT("Info: name=Static class=RecastNavMesh agent=Default locked=0 active_tiles=12 max_tiles=64"), Built));
-	TestEqual(TEXT("The Info row carries the built tile count"), Built.ActiveTiles, 12);
+	TestEqual(TEXT("The Info row carries the built tile count"), Built.RarePayload ? Built.RarePayload->ActiveTiles : -1, 12);
 	FNavigationStateEvent Empty;
 	TestTrue(TEXT("An Info row of an empty navmesh decodes"), FNavigationStateModel::DecodeRow(41, 1.,
 		TEXT("Info: name=Empty class=RecastNavMesh agent=Default locked=0 active_tiles=0 max_tiles=64"), Empty));
-	TestEqual(TEXT("The Info row carries a zero tile count"), Empty.ActiveTiles, 0);
+	TestEqual(TEXT("The Info row carries a zero tile count"), Empty.RarePayload ? Empty.RarePayload->ActiveTiles : -1, 0);
 
 	Model.AppendNavigationEvent(Built);
 	Model.AppendNavigationEvent(Empty);
@@ -731,7 +1099,7 @@ bool FNavigationSharedAttributionTest::RunTest(const FString& Parameters)
 		Record.NavDataId = NavDataId;
 		FNavigationStateEvent Event;
 		Event.Time = Time;
-		Event.Pathfinding = MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record);
+		Event.SetPathfinding(MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record));
 		Model.AppendNavigationEvent(Event);
 	};
 	AddIdentity(500, 800);

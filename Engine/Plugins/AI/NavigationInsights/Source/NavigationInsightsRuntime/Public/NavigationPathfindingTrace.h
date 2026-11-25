@@ -9,6 +9,7 @@
 #include "Math/IntPoint.h"
 #include "Math/Vector.h"
 #include "NavigationPathfindingObserver.h"
+#include "Templates/SharedPointer.h"
 
 namespace UE::Navigation
 {
@@ -63,6 +64,37 @@ namespace UE::Navigation
 		TArray<uint16> CorridorFlags;
 		TArray<double> CorridorCosts;
 		bool bHasCorridorFlags = true;
+		/**
+		 * Compressed corridor stream for idle in-memory storage; when non-empty, Corridor/CorridorAreas/CorridorFlags/
+		 * CorridorCosts are empty and reconstructed on demand via UnpackCorridor().
+		 */
+		TArray<uint8> PackedCorridor;
+		int32 PackedCorridorCount = 0;
+		uint8 PackedCorridorPresenceMask = 0;
+
+		bool IsCorridorPacked() const
+		{
+			return !PackedCorridor.IsEmpty();
+		}
+
+		int32 GetCorridorCount() const
+		{
+			return IsCorridorPacked() ? PackedCorridorCount : Corridor.Num();
+		}
+
+		bool HasCorridor() const
+		{
+			return GetCorridorCount() > 0;
+		}
+	};
+
+	/** Decoded view of a record's corridor arrays (areas, flags, costs) unpacked on demand. */
+	struct FUnpackedPathfindingCorridor
+	{
+		TArray<uint64> Corridor;
+		TArray<uint8> CorridorAreas;
+		TArray<uint16> CorridorFlags;
+		TArray<double> CorridorCosts;
 	};
 
 	/** Effective filter values used to explain recorded path costs and search limits. */
@@ -83,6 +115,8 @@ namespace UE::Navigation
 		EPathfindingRecordKind Kind = EPathfindingRecordKind::EngineQuery;
 		ENavigationPathfindingRejectionReason RejectionReason = ENavigationPathfindingRejectionReason::None;
 		FString CallerResultLabel;
+		/** Shared interned CallerResultLabel populated when stored in a provider; CallerResultLabel is cleared to save heap. */
+		TSharedPtr<const FString, ESPMode::ThreadSafe> InternedCallerResultLabel;
 		uint64 Id = 0;
 		uint64 OwnerId = 0;
 		uint64 NavDataId = 0;
@@ -110,6 +144,39 @@ namespace UE::Navigation
 		bool bEndNotNavigable = false;
 		FPathfindingRecordedDiagnostics Diagnostics;
 		TArray<FPathfindingPoint> Points;
+		/**
+		 * Compressed points stream for idle in-memory storage; when non-empty, Points is empty and reconstructed on demand
+		 * via ReadPoints(). PackedPointCount and PackedLastPointLocation allow O(1) count and partial-gap checks.
+		 */
+		TArray<uint8> PackedPoints;
+		int32 PackedPointCount = 0;
+		FVector PackedLastPointLocation = FVector::ZeroVector;
+
+		const FString& GetCallerResultLabel() const
+		{
+			static const FString Empty;
+			return InternedCallerResultLabel ? *InternedCallerResultLabel : !CallerResultLabel.IsEmpty() ? CallerResultLabel : Empty;
+		}
+
+		bool IsPointsPacked() const
+		{
+			return !PackedPoints.IsEmpty();
+		}
+
+		int32 GetPointCount() const
+		{
+			return IsPointsPacked() ? PackedPointCount : Points.Num();
+		}
+
+		bool HasPoints() const
+		{
+			return GetPointCount() > 0;
+		}
+
+		FVector GetLastPointLocation() const
+		{
+			return IsPointsPacked() ? PackedLastPointLocation : !Points.IsEmpty() ? Points.Last().Location : FVector::ZeroVector;
+		}
 	};
 
 	enum class EPathfindingOwnerKind : uint8
@@ -154,6 +221,26 @@ namespace UE::Navigation
 		TArray<uint8>& OutBytes);
 	NAVIGATIONINSIGHTSRUNTIME_API bool DecodePathfindingRecord(TConstArrayView<uint8> Bytes,
 		FPathfindingRecord& OutRecord, uint8 Version = PathfindingPayloadVersion);
+	/** Losslessly packs corridor arrays and points into compact byte streams for idle session storage. */
+	NAVIGATIONINSIGHTSRUNTIME_API void PackPathfindingRecord(FPathfindingRecord& Record);
+	/** Reconstructs the record's points array from packed or unpacked storage without loss. */
+	NAVIGATIONINSIGHTSRUNTIME_API void UnpackPathfindingPoints(const FPathfindingRecord& Record,
+		TArray<FPathfindingPoint>& OutPoints);
+	/** Reconstructs the record's corridor arrays from packed or unpacked storage without loss. */
+	NAVIGATIONINSIGHTSRUNTIME_API void UnpackPathfindingCorridor(const FPathfindingRecordedDiagnostics& Diagnostics,
+		FUnpackedPathfindingCorridor& OutCorridor);
+	/** Reads a single point by index; returns false if out of range. */
+	NAVIGATIONINSIGHTSRUNTIME_API bool ReadPathfindingPoint(const FPathfindingRecord& Record, int32 Index,
+		FPathfindingPoint& OutPoint);
+	/** Reads a single point location by index in O(1) without decoding polygon/link/flag streams. */
+	NAVIGATIONINSIGHTSRUNTIME_API bool ReadPathfindingPointLocation(const FPathfindingRecord& Record, int32 Index,
+		FVector& OutLocation);
+	/** Finds PolygonRef in the record's corridor (packed or unpacked), returning INDEX_NONE if absent. */
+	NAVIGATIONINSIGHTSRUNTIME_API int32 FindPathfindingCorridorIndex(const FPathfindingRecordedDiagnostics& Diagnostics,
+		uint64 PolygonRef);
+	/** Reads area/flags for a corridor index; returns false if out of range or absent. */
+	NAVIGATIONINSIGHTSRUNTIME_API bool ReadPathfindingCorridorMetadata(const FPathfindingRecordedDiagnostics& Diagnostics,
+		int32 CorridorIndex, uint8* OutArea, uint16* OutFlags);
 	NAVIGATIONINSIGHTSRUNTIME_API bool IsNavigationPathfindingEnabled();
 	NAVIGATIONINSIGHTSRUNTIME_API void ToggleNavigationPathfindingChannel(bool bEnabled);
 	/** The next channel enable starts a fresh filter and identity metadata epoch. */

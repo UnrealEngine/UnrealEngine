@@ -73,10 +73,10 @@ namespace UE::Navigation::Rewind::PythonApiTests
 		Event.Kind = ENavigationRecordKind::Tiles;
 		Event.Tile = {X, Y, 0};
 		Event.TileState = State;
-		Event.Bounds = FBox(FVector(X * 100., Y * 100., 0.), FVector((X + 1) * 100., (Y + 1) * 100., 0.));
+		Event.SetBounds(FBox(FVector(X * 100., Y * 100., 0.), FVector((X + 1) * 100., (Y + 1) * 100., 0.)));
 		if (bWithPolygons)
 		{
-			Event.Polygons = MakeSquarePolygons();
+			Event.SetPolygons(MakeSquarePolygons());
 			// A path-pinned snapshot is drawable without a viewer window, which the test model has none of.
 			Event.bPathPinned = true;
 		}
@@ -84,7 +84,8 @@ namespace UE::Navigation::Rewind::PythonApiTests
 		return Event;
 	}
 
-	static void AddPathfind(FNavigationEventReadModel& Model, uint64 Id, double Time, ENavigationQueryResult::Type Result, bool bPartial)
+	static void AddPathfind(FNavigationEventReadModel& Model, uint64 Id, double Time, ENavigationQueryResult::Type Result, bool bPartial,
+		TConstArrayView<uint16> CorridorFlags = {}, bool bHasCorridorFlags = true)
 	{
 		UE::Navigation::FPathfindingRecord Record;
 		Record.Id = Id;
@@ -104,11 +105,13 @@ namespace UE::Navigation::Rewind::PythonApiTests
 		Record.Diagnostics.Corridor = {PolyRefBase, PolyRefBase + 1};
 		Record.Diagnostics.CorridorAreas = {1, 1};
 		Record.Diagnostics.CorridorCosts = {1.5, 2.5};
+		Record.Diagnostics.CorridorFlags = TArray<uint16>(CorridorFlags);
+		Record.Diagnostics.bHasCorridorFlags = bHasCorridorFlags;
 		FNavigationStateEvent Event;
 		Event.NavDataId = NavmeshId;
 		Event.Time = Time;
 		Event.Kind = ENavigationRecordKind::Pathfind;
-		Event.Pathfinding = MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record);
+		Event.SetPathfinding(MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record));
 		Model.AppendNavigationEvent(Event);
 	}
 
@@ -125,11 +128,12 @@ namespace UE::Navigation::Rewind::PythonApiTests
 		Info.NavDataId = NavmeshId;
 		Info.Time = 0.5;
 		Info.Kind = ENavigationRecordKind::Info;
-		Info.AgentName = TEXT("Default");
-		Info.AgentRadius = 34.;
-		Info.AgentHeight = 144.;
-		Info.NavDataClass = TEXT("RecastNavMesh");
-		Info.AreaClasses.Add(1, TEXT("Ground"));
+		FNavigationStateEventRarePayload& InfoRare = Info.GetOrAddRarePayload();
+		InfoRare.AgentName = TEXT("Default");
+		InfoRare.AgentRadius = 34.;
+		InfoRare.AgentHeight = 144.;
+		InfoRare.NavDataClass = TEXT("RecastNavMesh");
+		InfoRare.AreaClasses.Add(1, TEXT("Ground"));
 		Model.AppendNavigationEvent(Info);
 
 		Model.AppendNavigationEvent(MakeTile(NavmeshId, 1., 0, 0, ENavigationTileState::Rebuilt, true));
@@ -141,21 +145,23 @@ namespace UE::Navigation::Rewind::PythonApiTests
 		Dirty.NavDataId = NavmeshId;
 		Dirty.Time = 1.5;
 		Dirty.Kind = ENavigationRecordKind::Dirty;
-		Dirty.Source = TEXT("Door");
-		Dirty.Bounds = FBox(FVector(100., 0., 0.), FVector(200., 100., 50.));
-		Dirty.DirtySequence = 1;
-		Dirty.TileMarks = 1;
-		Dirty.MarkedTiles = {FIntPoint(1, 0)};
+		Dirty.SetBounds(FBox(FVector(100., 0., 0.), FVector(200., 100., 50.)));
+		FNavigationStateEventDirtyPayload& DirtyPayload = Dirty.GetOrAddDirtyPayload();
+		DirtyPayload.Source = TEXT("Door");
+		DirtyPayload.DirtySequence = 1;
+		DirtyPayload.TileMarks = 1;
+		DirtyPayload.MarkedTiles = {FIntPoint(1, 0)};
 		Model.AppendNavigationEvent(Dirty);
 
 		FNavigationStateEvent Issue;
 		Issue.NavDataId = NavmeshId;
 		Issue.Time = 1.8;
 		Issue.Kind = ENavigationRecordKind::Issue;
-		Issue.IssueKey = TEXT("issue-1");
-		Issue.Detail = TEXT("Slow tile build");
-		Issue.Rule = TEXT("SlowTileBuild");
-		Issue.bIssueRaised = true;
+		FNavigationStateEventRarePayload& IssueRare = Issue.GetOrAddRarePayload();
+		IssueRare.IssueKey = TEXT("issue-1");
+		IssueRare.Detail = TEXT("Slow tile build");
+		IssueRare.Rule = TEXT("SlowTileBuild");
+		IssueRare.bIssueRaised = true;
 		Model.AppendNavigationEvent(Issue);
 
 		UE::Navigation::FPathfindingIdentity Identity;
@@ -556,6 +562,10 @@ bool FNavigationPythonApiPathfindDetailsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A polygon outside the corridor is explained"), BuildItemExplanation(Model, 1, 424242, false, Explanation, Error));
 	TestFalse(TEXT("The outside polygon is not in the corridor"), Explanation.bIsInCorridor);
 	TestFalse(TEXT("The outside polygon has a reason"), Explanation.Reason.IsEmpty());
+	TestTrue(TEXT("A polygon outside a recorded corridor is known to be outside"), Explanation.bIsCorridorMembershipKnown);
+	TestTrue(TEXT("A link without recorded geometry is explained"), BuildItemExplanation(Model, 1, 31337, true, Explanation, Error));
+	TestFalse(TEXT("A link without recorded geometry is not reported in the corridor"), Explanation.bIsInCorridor);
+	TestFalse(TEXT("A link without recorded geometry has unknown corridor membership"), Explanation.bIsCorridorMembershipKnown);
 	Error.Reset();
 	TestFalse(TEXT("An unknown pathfind cannot be explained"), BuildItemExplanation(Model, 999, 1, false, Explanation, Error));
 	TestFalse(TEXT("The failure says why"), Error.IsEmpty());
@@ -567,6 +577,19 @@ bool FNavigationPythonApiPathfindDetailsTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("Coverage is newest first"), Coverage[0].PathfindId, static_cast<int64>(10));
 		TestEqual(TEXT("Coverage counts the corridor"), Coverage[0].CorridorPolygons, 2);
+	}
+
+	AddPathfind(Model, 50, 14., ENavigationQueryResult::Success, false, {3, 4});
+	AddPathfind(Model, 51, 15., ENavigationQueryResult::Success, false, {0, 0}, false);
+	TestTrue(TEXT("A pathfind with captured flags reads"), BuildPathfindDetails(Model, 50, 100, 100, Details, Error));
+	if (TestEqual(TEXT("The pathfind with captured flags has its corridor"), Details.Corridor.Num(), 2))
+	{
+		TestEqual(TEXT("Captured corridor flags are returned"), Details.Corridor[1].Flags, 4);
+	}
+	TestTrue(TEXT("A version 1 pathfind reads"), BuildPathfindDetails(Model, 51, 100, 100, Details, Error));
+	if (TestEqual(TEXT("The version 1 pathfind has its corridor"), Details.Corridor.Num(), 2))
+	{
+		TestEqual(TEXT("Uncaptured corridor flags read as unknown, not zero"), Details.Corridor[0].Flags, -1);
 	}
 
 	return !HasAnyErrors();
@@ -602,7 +625,7 @@ bool FNavigationPythonApiPathTileCoverageTest::RunTest(const FString& Parameters
 		Event.NavDataId = NavmeshId;
 		Event.Time = Time;
 		Event.Kind = ENavigationRecordKind::Pathfind;
-		Event.Pathfinding = MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record);
+		Event.SetPathfinding(MakeShared<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record));
 		Model.AppendNavigationEvent(Event);
 	};
 	const auto FindCoverage = [](const TArray<FNavigationInsightsPathTileCoverage>& Coverage, int64 Id)
@@ -646,7 +669,7 @@ bool FNavigationPythonApiPathTileCoverageTest::RunTest(const FString& Parameters
 	DropEvent.Time = 49.;
 	DropEvent.Kind = ENavigationRecordKind::PathTileDropped;
 	DropEvent.Tile = {5, 0, 0};
-	DropEvent.PathTileDrop = Drop;
+	DropEvent.SetPathTileDrop(Drop);
 	Model.AppendNavigationEvent(DropEvent);
 	BuildPathTileCoverage(Model, 100, Coverage);
 	const FNavigationInsightsPathTileCoverage* Dropped = FindCoverage(Coverage, 11);

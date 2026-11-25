@@ -134,7 +134,7 @@ namespace UE::Navigation::Rewind
 		{
 			if (Event.GetEffectingButton() == EKeys::LeftMouseButton)
 			{
-				DownPosition = FVector2D(Event.GetScreenSpacePosition());
+				DownPosition = Event.GetScreenSpacePosition();
 				AccumulatedPosition = DownPosition;
 				bTracking = true;
 				bDragged = false;
@@ -148,9 +148,9 @@ namespace UE::Navigation::Rewind
 			if (bTracking)
 			{
 				// Raw input keeps the screen position parked while the camera moves.
-				AccumulatedPosition += FVector2D(Event.GetCursorDelta());
+				AccumulatedPosition += Event.GetCursorDelta();
 				bDragged |= !SNavigationViewportOverlay::IsPinClick(DownPosition, AccumulatedPosition)
-					|| !SNavigationViewportOverlay::IsPinClick(DownPosition, FVector2D(Event.GetScreenSpacePosition()));
+					|| !SNavigationViewportOverlay::IsPinClick(DownPosition, Event.GetScreenSpacePosition());
 			}
 
 			return false;
@@ -160,7 +160,7 @@ namespace UE::Navigation::Rewind
 			if (Event.GetEffectingButton() == EKeys::LeftMouseButton && bTracking)
 			{
 				bTracking = false;
-				bDragged |= !SNavigationViewportOverlay::IsPinClick(DownPosition, FVector2D(Event.GetScreenSpacePosition()));
+				bDragged |= !SNavigationViewportOverlay::IsPinClick(DownPosition, Event.GetScreenSpacePosition());
 				OnMouseUp(Event, bDragged);
 			}
 
@@ -174,8 +174,8 @@ namespace UE::Navigation::Rewind
 		}
 
 	private:
-		FVector2D DownPosition = FVector2D::ZeroVector;
-		FVector2D AccumulatedPosition = FVector2D::ZeroVector;
+		FVector2f DownPosition = FVector2f::ZeroVector;
+		FVector2f AccumulatedPosition = FVector2f::ZeroVector;
 		bool bTracking = false;
 		bool bDragged = false;
 	};
@@ -464,9 +464,9 @@ TArray<SNavigationViewportOverlay::ECardTab> SNavigationViewportOverlay::GetCard
 	return Tabs;
 }
 
-bool SNavigationViewportOverlay::IsPinClick(const FVector2D& DownPosition, const FVector2D& Position)
+bool SNavigationViewportOverlay::IsPinClick(const FVector2f& DownPosition, const FVector2f& Position)
 {
-	return FVector2D::DistSquared(DownPosition, Position)
+	return FVector2f::DistSquared(DownPosition, Position)
 		<= UE::Navigation::Rewind::PinClickTolerance * UE::Navigation::Rewind::PinClickTolerance;
 }
 
@@ -551,17 +551,6 @@ void SNavigationViewportOverlay::Construct(const FArguments& Arguments)
 		[
 			SAssignNew(WorldHint, STextBlock).Text(this, &SNavigationViewportOverlay::GetWorldHint).AutoWrapText(true)
 		])
-	];
-	Chips->AddSlot().AutoWidth().Padding(8.f, 0.f).VAlign(VAlign_Center)
-	[
-		SNew(STextBlock).Text_Lambda([this]()
-		{
-			return FText::FromString(GetFoldedNotice());
-		})
-		.Visibility_Lambda([this]()
-		{
-			return EVisibility::Collapsed;
-		})
 	];
 
 	const FSlateBrush* const ChipBrush = FAppStyle::GetBrush("ToolPanel.DarkGroupBorder");
@@ -1145,7 +1134,9 @@ void SNavigationViewportOverlay::BeginCardInput(const FPointerEvent& Event)
 	FViewport* const ActiveViewport = Host ? Host->GetActiveViewport() : nullptr;
 	const TSharedPtr<SViewport> Widget = Host ? Host->GetViewportWidget().Pin() : nullptr;
 	bool bPicked = false;
-	if (Debugger && Host && ActiveViewport && Widget && IsCurrentSession())
+	// Hidden drawing must not be pickable; the tick stops hover picking under the same switch.
+	if (Debugger && Host && ActiveViewport && Widget && IsCurrentSession()
+		&& GetDefault<UNavigationRewindSettings>()->bShowNavigation)
 	{
 		bool bPlayerView = false;
 		const ULocalPlayer* const Player = UE::Navigation::Rewind::GetPlayViewPlayer(*Host, *ActiveViewport,
@@ -1186,7 +1177,7 @@ void SNavigationViewportOverlay::BeginCardInput(const FPointerEvent& Event)
 		PinMouseDown.RayOrigin = HoverRayOrigin;
 		PinMouseDown.RayDirection = HoverRayDirection;
 		PinMouseDown.ViewportSize = HoverViewportSize;
-		PinMouseDown.ScreenPosition = FVector2D(Event.GetScreenSpacePosition());
+		PinMouseDown.ScreenPosition = Event.GetScreenSpacePosition();
 		PinMouseDown.Geometry = GetTickSpaceGeometry();
 		PinMouseDown.bCrosshair = bHoverCrosshair;
 		PinMouseDown.bPlayerView = bHoverPlayerView;
@@ -1335,7 +1326,7 @@ void SNavigationViewportOverlay::HandleCardInput(const FPointerEvent& Event, boo
 			const FNavigationPathfindingViewModel::FQueryPtr Query = Model->GetPathfindingViewModel().FindQuery(Roles[0].Query);
 			for (const FNavigationPathfindingTarget& Role : Roles)
 			{
-				Menu.AddMenuEntry(UE::Navigation::Rewind::GetPathfindingItemTitle(Role, Query ? Query->Points.Num() : 0),
+				Menu.AddMenuEntry(UE::Navigation::Rewind::GetPathfindingItemTitle(Role, Query ? Query->GetPointCount() : 0),
 					FText::GetEmpty(), FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SNavigationViewportOverlay::InspectPathfindingRole, Role)));
 			}
 
@@ -1365,7 +1356,7 @@ void SNavigationViewportOverlay::LogPin() const
 
 	const FPinInputSnapshot& Snapshot = PinMouseDown;
 	const FGeometry& Geometry = Snapshot.Geometry;
-	const FVector2D Local(Geometry.AbsoluteToLocal(FVector2f(Snapshot.ScreenPosition)));
+	const FVector2D Local(Geometry.AbsoluteToLocal(Snapshot.ScreenPosition));
 	const FVector2D GeometrySize(Geometry.GetLocalSize());
 	const FVector2D ClickPixel = GeometrySize.X > 0. && GeometrySize.Y > 0. ?
 		Local * FVector2D(Snapshot.ViewportSize) / GeometrySize : Local;
@@ -1537,9 +1528,8 @@ void SNavigationViewportOverlay::CollectDiagnostics(
 	const FString WorldLabelText = WorldLabel ? WorldLabel->GetText().ToString().Left(512) : FString();
 	const FString Hint = WorldHint ? WorldHint->GetText().ToString().Left(2048) : FString();
 	OutLines.Add(FString::Printf(
-		TEXT("NavigationViewportWorld label_valid=%d label=\"%s\" hint=\"%s\" generation=%llu world=%llu folded_notice=\"%s\""),
-		WorldLabel.IsValid(), *WorldLabelText, *Hint, Model->GetSessionGeneration(), Model->GetWorldSelection().WorldId,
-		*GetFoldedNotice()));
+		TEXT("NavigationViewportWorld label_valid=%d label=\"%s\" hint=\"%s\" generation=%llu world=%llu folded_notice=\"\""),
+		WorldLabel.IsValid(), *WorldLabelText, *Hint, Model->GetSessionGeneration(), Model->GetWorldSelection().WorldId));
 	OutLines.Add(FString::Printf(
 		TEXT("NavigationViewportWidget instantiated=1 viewport_valid=%d attached=%d ")
 		TEXT("ancestry_limit_reached=%d heading=\"%s\" controls=%d"),
@@ -1643,16 +1633,18 @@ void SNavigationViewportOverlay::ShowPathfindingTarget(FNavigationPathfindingTar
 	{
 		FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
 		const FNavigationPathfindingViewModel::FQueryPtr Query = View.FindQuery(Target.Query);
-		if (Query && Query->Points.IsValidIndex(Target.Index) && Query->Points.IsValidIndex(Target.Index + 1))
+		UE::Navigation::FPathfindingPoint Point;
+		UE::Navigation::FPathfindingPoint NextPoint;
+		if (Query && UE::Navigation::ReadPathfindingPoint(*Query, Target.Index, Point)
+			&& UE::Navigation::ReadPathfindingPoint(*Query, Target.Index + 1, NextPoint))
 		{
-			const UE::Navigation::FPathfindingPoint& Point = Query->Points[Target.Index];
 			const TSharedRef<FNavigationPathfindingDrawData> Data = FNavigationPathfindingDrawData::Build(*Model, Target.Query, 0.);
 			int32 Match = INDEX_NONE;
 			int32 Matches = 0;
 			for (int32 Index = 0; Index < Data->Links.Num(); ++Index)
 			{
 				if ((Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink()) && FNavigationPathfindingDrawData::IsLinkTraversal(
-					Data->Links[Index], Point.Link, Point.Location, Query->Points[Target.Index + 1].Location))
+					Data->Links[Index], Point.Link, Point.Location, NextPoint.Location))
 				{
 					Match = Index;
 					++Matches;
@@ -1895,20 +1887,16 @@ void SNavigationViewportOverlay::UpdatePathfindInspector(TOptional<double> Curso
 			bPathfindingGeometryCard = true;
 			PathfindingCardRevision = View.SelectionRevision;
 			UpdateInspector(Hit, Geometry.State);
-			if (Geometry.bLaterSnapshot)
-			{
-				Title = FText::Format(LOCTEXT("LaterSnapshotTitle", "{0} (shape from a later snapshot of the same rebuild)"), Title);
-			}
 
 			return;
 		}
 	}
 	bLinkCard = false;
-	Title = UE::Navigation::Rewind::GetPathfindingItemTitle(View.SelectedItem, Query ? Query->Points.Num() : 0);
+	Title = UE::Navigation::Rewind::GetPathfindingItemTitle(View.SelectedItem, Query ? Query->GetPointCount() : 0);
 	if (Query && View.SelectedItem.Kind == ENavigationPathfindingTargetKind::Segment)
 	{
 		Title = FText::Format(LOCTEXT("SegmentPositionTitle", "Path segment {0} of {1}"),
-			FText::AsNumber(View.SelectedItem.Index + 1), FText::AsNumber(FMath::Max(0, Query->Points.Num() - 1)));
+			FText::AsNumber(View.SelectedItem.Index + 1), FText::AsNumber(FMath::Max(0, Query->GetPointCount() - 1)));
 	}
 	NavmeshChip = FText::GetEmpty();
 	AreaChip = FText::GetEmpty();
@@ -1936,7 +1924,7 @@ void SNavigationViewportOverlay::UpdatePathfindInspector(TOptional<double> Curso
 		LOCTEXT("GapTab", "Gap") : View.SelectedItem.Kind == ENavigationPathfindingTargetKind::StartExtent ||
 		View.SelectedItem.Kind == ENavigationPathfindingTargetKind::EndExtent ? LOCTEXT("ExtentTab", "Extent") :
 		View.SelectedItem.Kind == ENavigationPathfindingTargetKind::Point && View.SelectedItem.Index > 0 &&
-		Query && View.SelectedItem.Index + 1 < Query->Points.Num() ? LOCTEXT("PointTab", "Point") :
+		Query && View.SelectedItem.Index + 1 < Query->GetPointCount() ? LOCTEXT("PointTab", "Point") :
 		LOCTEXT("EndpointTab", "Endpoint");
 	TabLabels[static_cast<int32>(ECardTab::Endpoints)] = LOCTEXT("EndpointsTab", "Endpoints");
 	TabLabels[static_cast<int32>(ECardTab::Path)] = LOCTEXT("PathTab", "Path");
@@ -2129,7 +2117,7 @@ void SNavigationViewportOverlay::FillPathfindTab(double CursorTime)
 
 	AddDisclosure(*TabPanels[static_cast<int32>(ECardTab::Endpoints)], LOCTEXT("EngineDetails", "Engine details"), Projections);
 
-	if (Target.Kind == ENavigationPathfindingTargetKind::Query && !Query->Diagnostics.Corridor.IsEmpty())
+	if (Target.Kind == ENavigationPathfindingTargetKind::Query && Query->Diagnostics.HasCorridor())
 	{
 		TMap<uint64, FBox> PolygonBounds;
 		const TSharedRef<FNavigationPathfindingDrawData> DrawData = FNavigationPathfindingDrawData::Build(*Model, Target.Query, 0.);
@@ -2153,8 +2141,14 @@ void SNavigationViewportOverlay::FillPathfindTab(double CursorTime)
 			}
 		}
 
+		UE::Navigation::FUnpackedPathfindingCorridor UnpackedCorridor;
+		if (Query->Diagnostics.IsCorridorPacked())
+		{
+			UE::Navigation::UnpackPathfindingCorridor(Query->Diagnostics, UnpackedCorridor);
+		}
+		const TArray<uint64>& Corridor = Query->Diagnostics.IsCorridorPacked() ? UnpackedCorridor.Corridor : Query->Diagnostics.Corridor;
 		const TSharedRef<SVerticalBox> Polygons = SNew(SVerticalBox);
-		for (const uint64 Ref : Query->Diagnostics.Corridor)
+		for (const uint64 Ref : Corridor)
 		{
 			const FNavigationPathfindingTarget Polygon{Target.Query, ENavigationPathfindingTargetKind::Polygon, Ref};
 			const FBox* Bounds = PolygonBounds.Find(Ref);
@@ -2165,7 +2159,7 @@ void SNavigationViewportOverlay::FillPathfindTab(double CursorTime)
 			];
 		}
 		AddDisclosure(*TabPanels[static_cast<int32>(ECardTab::Path)],
-			FText::Format(LOCTEXT("CorridorPolygons", "Corridor polygons ({0})"), Query->Diagnostics.Corridor.Num()), Polygons);
+			FText::Format(LOCTEXT("CorridorPolygons", "Corridor polygons ({0})"), Corridor.Num()), Polygons);
 	}
 
 	if (!Details.Polygons.IsEmpty())
@@ -2366,13 +2360,17 @@ void SNavigationViewportOverlay::FillPathfindingContext(double CursorTime)
 			continue;
 		}
 
-		bool bMember = !bLink && Query->Diagnostics.Corridor.Contains(ItemId);
+		bool bMember = !bLink && UE::Navigation::FindPathfindingCorridorIndex(Query->Diagnostics, ItemId) != INDEX_NONE;
 		if (bLink)
 		{
-			for (int32 PointIndex = 0; PointIndex + 1 < Query->Points.Num(); ++PointIndex)
+			TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+			const TConstArrayView<UE::Navigation::FPathfindingPoint> QueryPoints = Query->IsPointsPacked()
+				? (UE::Navigation::UnpackPathfindingPoints(*Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+				: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query->Points);
+			for (int32 PointIndex = 0; PointIndex + 1 < QueryPoints.Num(); ++PointIndex)
 			{
-				bMember |= FNavigationPathfindingDrawData::IsLinkTraversal(Polygons->Links[LastHit.LinkIndex], Query->Points[PointIndex].Link,
-					Query->Points[PointIndex].Location, Query->Points[PointIndex + 1].Location);
+				bMember |= FNavigationPathfindingDrawData::IsLinkTraversal(Polygons->Links[LastHit.LinkIndex], QueryPoints[PointIndex].Link,
+					QueryPoints[PointIndex].Location, QueryPoints[PointIndex + 1].Location);
 			}
 		}
 		if (!bMember)
@@ -2633,14 +2631,6 @@ FText SNavigationViewportOverlay::GetWorldHint() const
 			FText::AsNumber(Values[0].GetValue()), FText::AsNumber(Values[1].GetValue() / 1024.)).ToString();
 	}
 	return FText::FromString(Hint);
-}
-
-FString SNavigationViewportOverlay::GetFoldedNotice() const
-{
-	IRewindDebugger* const Debugger = IRewindDebugger::Instance();
-	const uint64 NavDataId = Model->SelectedObjectId.GetMainId();
-	const double Cut = FMath::Max(Model->GetEventsFoldedBefore(NavDataId), Model->StateModel.GetTrimmedBefore(NavDataId));
-	return IsCurrentSession() && Debugger->GetScrubTime() < Cut ? FNavigationStateModel::FormatFoldedHistory(Cut) : FString();
 }
 
 FNavigationHoverHit SNavigationViewportOverlay::HitTest(const FNavigationCursorState& State,
@@ -3025,7 +3015,8 @@ bool SNavigationViewportOverlay::UpdatePointerPick(SLevelViewport& LevelViewport
 	const auto ApplyLabelPick = [this, &Pointer, &ActiveViewport, &PathfindingView, &State, Settings]()
 	{
 		FIntPoint LabelViewSize;
-		const TArray<FNavigationPlacedLabel>& PlacedLabels = FNavigationRewindLabelHelper::GetPlacedLabels(LabelViewSize);
+		const TArray<FNavigationPlacedLabel>& PlacedLabels = FNavigationRewindLabelHelper::GetPlacedLabels(&ActiveViewport,
+			LabelViewSize);
 		FNavigationPathfindingTarget LabelTarget;
 		if (Pointer.bCrosshair || LabelViewSize != ActiveViewport.GetSizeXY()
 			|| !FNavigationRewindLabelHelper::FindLabelAt(PlacedLabels, Pointer.Position, LabelTarget)
@@ -3473,10 +3464,29 @@ void SNavigationViewportOverlay::UpdateInspector(const FNavigationHoverHit& Hit,
 	const FNavigationCursorMesh* const QueryMesh = QueryState.Meshes.Find(Hit.NavDataId);
 	const FNavigationCursorTile* const QueryTile = QueryMesh ? QueryMesh->Tiles.Find(Hit.Tile) : nullptr;
 	const uint64 ItemId = Link ? Link->Id : bPolygon ? Polygons->PolyRefBase + Hit.PolygonIndex : 0;
-	const bool bMember = Query && (Link ? Query->Points.ContainsByPredicate([ItemId](const UE::Navigation::FPathfindingPoint& Point)
+	bool bMember = false;
+	if (Query)
 	{
-		return Point.Link == ItemId && (Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink());
-	}) : Query->Diagnostics.Corridor.Contains(ItemId));
+		if (Link)
+		{
+			TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+			const TConstArrayView<UE::Navigation::FPathfindingPoint> QueryPoints = Query->IsPointsPacked()
+				? (UE::Navigation::UnpackPathfindingPoints(*Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+				: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query->Points);
+			for (const UE::Navigation::FPathfindingPoint& Point : QueryPoints)
+			{
+				if (Point.Link == ItemId && (Point.Link || FNavMeshNodeFlags(Point.Flags).IsNavLink()))
+				{
+					bMember = true;
+					break;
+				}
+			}
+		}
+		else
+		{
+			bMember = UE::Navigation::FindPathfindingCorridorIndex(Query->Diagnostics, ItemId) != INDEX_NONE;
+		}
+	}
 	const bool bQueryVisible = Query && FNavigationPathfindingViewModel::IsRecordingVisible(Query->RecordingTime, State.Time);
 	if (bQueryVisible && Polygons && (Link || bPolygon) && RecordedMesh
 		&& RecordedMesh->WorldId == Pathfind.ResolveWorld(*Query) && bMember &&
@@ -3972,22 +3982,24 @@ void SNavigationViewportOverlay::FillConnectionsTab(
 				(Polygons->Links.IsValidIndex(Connection.LinkIndex) || Polygons->Areas.IsValidIndex(Connection.PolygonIndex)));
 			if (bPathTarget && (Kind == EKind::Point || Kind == EKind::Segment))
 			{
-				PathLabel = GetPathfindingItemTitle(Target, Query->Points.Num());
-				if (Query->Points.IsValidIndex(Target.Index))
+				PathLabel = GetPathfindingItemTitle(Target, Query->GetPointCount());
+				FVector PointLocation;
+				if (UE::Navigation::ReadPathfindingPointLocation(*Query, Target.Index, PointLocation))
 				{
-					Bounds += Query->Points[Target.Index].Location;
-					if (Kind == EKind::Segment && Query->Points.IsValidIndex(Target.Index + 1))
+					Bounds += PointLocation;
+					FVector NextLocation;
+					if (Kind == EKind::Segment && UE::Navigation::ReadPathfindingPointLocation(*Query, Target.Index + 1, NextLocation))
 					{
-						Bounds += Query->Points[Target.Index + 1].Location;
+						Bounds += NextLocation;
 					}
 
 					PathDetail = Kind == EKind::Segment ? FText::GetEmpty() :
-						GetPathfindingPositionText(Query->Points[Target.Index].Location);
+						GetPathfindingPositionText(PointLocation);
 				}
 			}
 			else if (bPathTarget && (Kind == EKind::RequestedStart || Kind == EKind::StartExtent || Kind == EKind::DestinationGap))
 			{
-				PathLabel = GetPathfindingItemTitle(Target, Query->Points.Num());
+				PathLabel = GetPathfindingItemTitle(Target, Query->GetPointCount());
 				Bounds = View.GetItemBounds(Target);
 			}
 			else if (bLinks && Polygons && Polygons->Links.IsValidIndex(Connection.LinkIndex))

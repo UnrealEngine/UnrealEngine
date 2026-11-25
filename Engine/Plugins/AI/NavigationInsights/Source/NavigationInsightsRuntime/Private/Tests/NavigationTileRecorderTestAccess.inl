@@ -13,8 +13,23 @@ uint64 UE::Navigation::FNavigationInsightsTestAccess::GetAllocatedSize(const FNa
 		+ Recorder.PeriodicCaptureAfterTimes.GetAllocatedSize()
 		+ Recorder.PendingRebuiltCoordinates.GetAllocatedSize()
 		+ Recorder.VisibleCoordinates.GetAllocatedSize() + Recorder.VisibleTileRefs.GetAllocatedSize()
+		+ Recorder.ScratchViewerCenters.GetAllocatedSize()
+		+ Recorder.ScratchViewerSources.GetAllocatedSize()
+		+ Recorder.ScratchUniqueViewerCenters.GetAllocatedSize()
+		+ Recorder.ScratchVisibleCoordinates.GetAllocatedSize()
+		+ Recorder.ScratchBlockedReturningViewers.GetAllocatedSize()
 		+ Recorder.CoordinateScan.GetAllocatedSize()
-		+ Recorder.ViewerCenters.GetAllocatedSize() + Recorder.ViewerWindows.GetAllocatedSize();
+		+ Recorder.ViewerCenters.GetAllocatedSize() + Recorder.ViewerWindows.GetAllocatedSize()
+		+ Recorder.PinnedPathTiles.GetAllocatedSize() + Recorder.PendingPathTiles.GetAllocatedSize()
+		+ Recorder.PathTileBuildTimes.GetAllocatedSize();
+	for (const TPair<FIntPoint, FNavigationPinnedPathTile>& Tile : Recorder.PinnedPathTiles)
+	{
+		Bytes += Tile.Value.TileRefs.GetAllocatedSize();
+	}
+	for (const FNavigationPendingPathTile& Tile : Recorder.PendingPathTiles)
+	{
+		Bytes += Tile.TileRefs.GetAllocatedSize();
+	}
 	for (const TPair<FIntPoint, Private::FTileLayerHashes>& Tile : Recorder.TileHashes)
 	{
 		Bytes += Tile.Value.GetAllocatedSize();
@@ -26,7 +41,11 @@ uint64 UE::Navigation::FNavigationInsightsTestAccess::GetAllocatedSize(const FNa
 	}
 	for (const TPair<uint64, FNavigationTileDebugRecord>& Window : Recorder.ViewerWindows)
 	{
-		Bytes += Window.Value.Data.GetAllocatedSize();
+		Bytes += Window.Value.Data.GetAllocatedSize() + Window.Value.ViewerSource.DisplayName.GetAllocatedSize();
+	}
+	for (const TPair<uint64, FNavigationViewerSource>& Source : Recorder.ScratchViewerSources)
+	{
+		Bytes += Source.Value.DisplayName.GetAllocatedSize();
 	}
 
 	return Bytes;

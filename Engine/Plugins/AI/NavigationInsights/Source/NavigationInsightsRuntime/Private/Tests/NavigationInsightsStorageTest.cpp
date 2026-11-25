@@ -448,6 +448,20 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationRecordingDropReasonsTest,
 
 bool FNavigationRecordingDropReasonsTest::RunTest(const FString& Parameters)
 {
+	using namespace UE::Navigation;
+	if (IsNavigationInsightsActive() || IsNavigationTileDebugEnabled())
+	{
+		AddInfo(TEXT("Active recording owns window-tile counters; the isolated hard-limit test is skipped."));
+		return true;
+	}
+
+	const FNavigationWindowTileStats BeforeStats = GetNavigationWindowTileStats();
+	ON_SCOPE_EXIT
+	{
+		const FNavigationWindowTileStats AfterStats = GetNavigationWindowTileStats();
+		RecordNavigationQueuePolygonDroppedOverflow(BeforeStats.QueuePolygonsDroppedOverflow - AfterStats.QueuePolygonsDroppedOverflow);
+		RecordNavigationQueuePolygonDroppedAge(BeforeStats.QueuePolygonsDroppedAge - AfterStats.QueuePolygonsDroppedAge);
+	};
 	const ANavigationData* const Owner = GetDefault<ANavigationData>();
 	FNavigationDebugRecordQueue Queue;
 	const auto MakeRecord = [Owner]()
@@ -455,6 +469,8 @@ bool FNavigationRecordingDropReasonsTest::RunTest(const FString& Parameters)
 		FNavigationDebugRecord Record;
 		Record.Owner = Owner;
 		Record.TimeStamp = 1.;
+		Record.Kind = ENavigationDebugRecordKind::Polygon;
+		Record.Polygon.Kind = ENavigationTileDebugRecordKind::TileSnapshot;
 
 		return Record;
 	};
@@ -604,39 +620,43 @@ bool FNavigationRecordingDisposalBudgetTest::RunTest(const FString& Parameters)
 	{
 		FNavigationDebugRecord Record;
 		Record.Owner = GetDefault<ANavigationData>();
-		TestTrue(TEXT("A valid-owner control enters the production backlog"),
+		Record.Kind = ENavigationDebugRecordKind::Polygon;
+		Record.Polygon.Kind = ENavigationTileDebugRecordKind::TileSnapshot;
+		TestTrue(TEXT("A valid-owner polygon enters the production backlog"),
 			FNavigationRecordingTestAccess::Enqueue(MoveTemp(Record), 0.));
 	}
 
 	FNavigationRecordingTestAccess::Flush(61.);
 	State = FNavigationRecordingTestAccess::GetState();
-	TestEqual(TEXT("Expired records consume the exact frame allowance"), State.FrameRecords, 3);
+	TestEqual(TEXT("Expired polygon records consume the exact frame allowance"), State.FrameRecords, 3);
 	TestEqual(TEXT("Expired backlog disposal is bounded per frame"), State.QueuedRecords, 4);
-	TestEqual(TEXT("Expired records contribute to recording loss"), State.DroppedRecords, uint64(3));
+	TestEqual(TEXT("Expired polygon records contribute to recording loss"), State.DroppedRecords, uint64(3));
 	FNavigationDebugRecord FreshRecord;
 	FreshRecord.Owner = GetDefault<ANavigationData>();
-	TestTrue(TEXT("A fresh record can queue behind expired records"),
+	TestTrue(TEXT("A fresh text record can queue behind expired polygons"),
 		FNavigationRecordingTestAccess::Enqueue(MoveTemp(FreshRecord), 61.));
 	TestEqual(TEXT("Enqueue never performs hidden expiration work"),
 		FNavigationRecordingTestAccess::GetState().QueuedRecords, 5);
 	FNavigationRecordingTestAccess::Flush(61.);
 	TestEqual(TEXT("Repeated flushes cannot expire additional records in the same frame"),
 		FNavigationRecordingTestAccess::GetState().QueuedRecords, 5);
-	TestEqual(TEXT("Expired text records need no tile rollback"),
-		FNavigationRecordingTestAccess::GetState().ExpiredPolygons, 0);
+	TestEqual(TEXT("Expired polygon records are kept for their recorder's tile rollback"),
+		FNavigationRecordingTestAccess::GetState().ExpiredPolygons, 3);
 
 	StopNavigationDirtyDebugRecording();
 	StartNavigationDirtyDebugRecording();
-	FNavigationDebugRecord PolygonRecord;
-	PolygonRecord.Owner = GetDefault<ANavigationData>();
-	PolygonRecord.Kind = ENavigationDebugRecordKind::Polygon;
-	PolygonRecord.Polygon.Kind = ENavigationTileDebugRecordKind::TileSnapshot;
-	TestTrue(TEXT("A polygon record enters the production backlog"),
-		FNavigationRecordingTestAccess::Enqueue(MoveTemp(PolygonRecord), 0.));
+	FNavigationDebugRecord TextRecord;
+	TextRecord.Owner = GetDefault<ANavigationData>();
+	TextRecord.Kind = ENavigationDebugRecordKind::Text;
+	TextRecord.Text = TEXT("Frame: kept=1");
+	TestTrue(TEXT("A text record enters the production backlog"),
+		FNavigationRecordingTestAccess::Enqueue(MoveTemp(TextRecord), 0.));
 	FNavigationRecordingTestAccess::Flush(61.);
 	State = FNavigationRecordingTestAccess::GetState();
-	TestEqual(TEXT("An expired polygon record is dropped"), State.DroppedRecords, uint64(1));
-	TestEqual(TEXT("An expired polygon record is kept for its recorder's tile rollback"), State.ExpiredPolygons, 1);
+	TestEqual(TEXT("An old text record is delivered rather than dropped by age"), State.DroppedRecords, uint64(0));
+	TestEqual(TEXT("The old text record drained from the backlog"), State.QueuedRecords, 0);
+	TestEqual(TEXT("The old text record was processed"), State.FrameRecords, 1);
+	TestEqual(TEXT("Text records need no tile rollback"), State.ExpiredPolygons, 0);
 
 	return !HasAnyErrors();
 }

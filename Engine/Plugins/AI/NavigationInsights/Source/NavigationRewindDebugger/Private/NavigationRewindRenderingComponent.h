@@ -14,6 +14,7 @@
 
 #include "NavigationRewindRenderingComponent.generated.h"
 
+class FRenderTarget;
 class UNavigationRewindSettings;
 struct FNavigationPathfindingDrawData;
 struct FNavigationPathfindingTarget;
@@ -117,8 +118,16 @@ public:
 	TArray<FDebugRenderSceneProxy::FText3d> Labels;
 	/** Labels that select a pathfind item when clicked: the label index and the item it names. */
 	TArray<TPair<int32, FNavigationPathfindingTarget>> LabelTargets;
-	/** The pathfind labels the last canvas draw placed, with the size of the canvas in pixels. */
-	static const TArray<FNavigationPlacedLabel>& GetPlacedLabels(FIntPoint& OutViewSize);
+	/** The pathfind labels the last canvas draw into Viewport placed, with the size of that canvas in pixels. */
+	static const TArray<FNavigationPlacedLabel>& GetPlacedLabels(const FRenderTarget* Viewport, FIntPoint& OutViewSize);
+	/** Replaces the pathfind labels placed in Viewport by its latest canvas draw. */
+	static void SetPlacedLabels(const FRenderTarget* Viewport, FIntPoint ViewSize,
+		TArray<FNavigationPlacedLabel>&& PlacedLabels);
+	/**
+	 * The viewport a debug draw canvas draws into. Editor viewports draw debug text into a separate debug canvas, so its
+	 * render target is not the viewport that receives the clicks; the view family names that viewport.
+	 */
+	static const FRenderTarget* GetLabelViewport(const UCanvas& Canvas);
 	/** The target of the label under a viewport pixel, or false. Later labels draw on top of earlier ones. */
 	static bool FindLabelAt(const TArray<FNavigationPlacedLabel>& PlacedLabels, const FVector2D& Pixel,
 		FNavigationPathfindingTarget& OutTarget);

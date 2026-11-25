@@ -16,9 +16,11 @@
 #include "NavigationInsightsRuntimePrivate.h"
 #include "NavMesh/NavMeshDirtyStats.h"
 #include "ObjectTraceDefines.h"
+#include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
+#include "UObject/ObjectKey.h"
 
 #include <atomic>
 
@@ -38,6 +40,8 @@ namespace UE::Navigation::Private
 #include "Containers/UnrealString.h"
 #include "Detour/DetourNavMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "HAL/PlatformTime.h"
@@ -57,10 +61,8 @@ namespace UE::Navigation::Private
 #include "Online/CoreOnline.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
-#include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
-#include "UObject/ObjectKey.h"
 
 UE_TRACE_MINIMAL_CHANNEL_CUSTOM_DEFINE(NavigationTilesChannel, UE::Navigation::FNavigationTilesChannel,
 	"Records compact navigation tile geometry and viewer windows.", false);
@@ -277,32 +279,73 @@ namespace UE::Navigation::Private
 		OutViewerCenters.Add(ViewerId, FIntPoint(TileX, TileY));
 	}
 
-	static TSet<FIntPoint> GatherVisibleCoordinates(
-		const TMap<uint64, FIntPoint>& ViewerCenters, int32 Window)
+	static void GatherVisibleCoordinates(
+		const TMap<uint64, FIntPoint>& ViewerCenters, int32 Window,
+		TSet<FIntPoint>& ScratchUniqueCenters, TSet<FIntPoint>& OutCoordinates)
 	{
-		TSet<FIntPoint> Coordinates;
-		TSet<FIntPoint> UniqueCenters;
-		for (const TPair<uint64, FIntPoint>& Viewer : ViewerCenters)
+		OutCoordinates.Reset();
+		ScratchUniqueCenters.Reset();
+		if (ViewerCenters.IsEmpty() || Window <= 0)
 		{
-			UniqueCenters.Add(Viewer.Value);
+			OutCoordinates.Shrink();
+			ScratchUniqueCenters.Shrink();
+			return;
 		}
 
+		ScratchUniqueCenters.Reserve(ViewerCenters.Num());
+		int64 MinCenterX = TNumericLimits<int64>::Max();
+		int64 MinCenterY = TNumericLimits<int64>::Max();
+		int64 MaxCenterX = TNumericLimits<int64>::Lowest();
+		int64 MaxCenterY = TNumericLimits<int64>::Lowest();
+		for (const TPair<uint64, FIntPoint>& Viewer : ViewerCenters)
+		{
+			ScratchUniqueCenters.Add(Viewer.Value);
+			MinCenterX = FMath::Min<int64>(MinCenterX, Viewer.Value.X);
+			MinCenterY = FMath::Min<int64>(MinCenterY, Viewer.Value.Y);
+			MaxCenterX = FMath::Max<int64>(MaxCenterX, Viewer.Value.X);
+			MaxCenterY = FMath::Max<int64>(MaxCenterY, Viewer.Value.Y);
+		}
+
+		// Bound the reservation by the union's bounding box area and cap it so distant clusters do not over-reserve.
+		const int64 WindowExtent = static_cast<int64>(Window);
+		const int64 SumArea = static_cast<int64>(ScratchUniqueCenters.Num()) * WindowExtent * WindowExtent;
+		const int64 SpanX = (MaxCenterX - MinCenterX) + WindowExtent;
+		const int64 SpanY = (MaxCenterY - MinCenterY) + WindowExtent;
+		const int64 BoundingArea = (SpanX > 0 && SpanY > 0 && SpanX <= SumArea / SpanY) ? (SpanX * SpanY) : SumArea;
+		const int32 TargetReserve = static_cast<int32>(FMath::Min<int64>(
+			FMath::Min<int64>(SumArea, BoundingArea),
+			65536));
+
+		// Shrink reusable sets when retained capacity far exceeds the current scan's upper bound.
+		if (OutCoordinates.GetAllocatedSize() > static_cast<SIZE_T>(FMath::Max(TargetReserve, 64)) * sizeof(FIntPoint) * 8)
+		{
+			OutCoordinates.Shrink();
+		}
+		if (ScratchUniqueCenters.GetAllocatedSize() > static_cast<SIZE_T>(FMath::Max(ScratchUniqueCenters.Num(), 64)) * sizeof(FIntPoint) * 8)
+		{
+			ScratchUniqueCenters.Shrink();
+		}
+
+		OutCoordinates.Reserve(TargetReserve);
 		const int32 FirstOffset = -(Window / 2);
-		for (const FIntPoint& Center : UniqueCenters)
+		for (const FIntPoint& Center : ScratchUniqueCenters)
 		{
 			for (int32 OffsetY = FirstOffset; OffsetY < FirstOffset + Window; ++OffsetY)
 			{
 				for (int32 OffsetX = FirstOffset; OffsetX < FirstOffset + Window; ++OffsetX)
 				{
-					Coordinates.Add(Center + FIntPoint(OffsetX, OffsetY));
+					OutCoordinates.Add(Center + FIntPoint(OffsetX, OffsetY));
 				}
 			}
 		}
 
-		return Coordinates;
+		if (OutCoordinates.GetAllocatedSize() > static_cast<SIZE_T>(FMath::Max(OutCoordinates.Num(), 64)) * sizeof(FIntPoint) * 8)
+		{
+			OutCoordinates.Shrink();
+		}
 	}
 
-	static void GatherViewerCenters(const ARecastNavMesh& NavMesh,
+	static void GatherViewerCenters(const ARecastNavMesh& NavMesh, bool bIncludeBotPlayers,
 		TMap<uint64, FIntPoint>& OutViewerCenters, TMap<uint64, FNavigationViewerSource>& OutViewerSources)
 	{
 		const UWorld* const World = NavMesh.GetWorld();
@@ -333,6 +376,43 @@ namespace UE::Navigation::Private
 
 			OutViewerSources.Add(ViewerId, {MoveTemp(PlayerName), ENavigationViewerKind::Player});
 			AddViewpoint(NavMesh, Location, ViewerId, OutViewerCenters);
+		}
+
+		if (bIncludeBotPlayers)
+		{
+			for (FConstControllerIterator ControllerIterator = World->GetControllerIterator();
+				ControllerIterator; ++ControllerIterator)
+			{
+				const AController* const Controller = ControllerIterator->Get();
+				if (!Controller || Controller->IsPlayerController())
+				{
+					continue;
+				}
+
+				const APawn* const Pawn = Controller->GetPawn();
+				if (!Pawn)
+				{
+					continue;
+				}
+
+				const APlayerState* const PlayerState = Controller->GetPlayerState<APlayerState>();
+				if (!PlayerState || !PlayerState->IsABot())
+				{
+					continue;
+				}
+
+				FVector Location;
+				FRotator Rotation;
+				Controller->GetPlayerViewPoint(Location, Rotation);
+				TRACE_OBJECT(Controller);
+				const uint64 ViewerId = FObjectTrace::GetObjectId(Controller);
+				const FString RecordedName = PlayerState->GetPlayerName();
+				const FString UniqueId = PlayerState->GetUniqueId().ToString();
+				FString PlayerName = GetNavigationPlayerViewerName(RecordedName, UniqueId, ++PlayerIndex);
+
+				OutViewerSources.Add(ViewerId, {MoveTemp(PlayerName), ENavigationViewerKind::Player});
+				AddViewpoint(NavMesh, Location, ViewerId, OutViewerCenters);
+			}
 		}
 
 		for (const TPair<uint64, FVector>& Viewpoint : GetNavigationEditorViewpoints(FPlatformTime::Seconds()))
@@ -861,9 +941,10 @@ namespace UE::Navigation::Private
 namespace UE::Navigation
 {
 	static int32 GNavigationTileDebugWindow = 5;
-	static int32 GNavigationTileDebugBytesPerSecond = 65536;
+	static int32 GNavigationTileDebugBytesPerSecond = 262144;
 	static std::atomic<uint64> GNavigationTileRecordingLimits{0};
 	static bool GNavigationTileDebugDedupe = true;
+	static bool GNavigationTileIncludeBotPlayersAsViewers = false;
 	static FAutoConsoleVariableRef CVarNavigationTileDebugWindow(
 		TEXT("ai.debug.nav.Tiles.WindowTiles"), GNavigationTileDebugWindow,
 		TEXT("Tile square side length around each player or your editor camera (1-63)."),
@@ -875,10 +956,14 @@ namespace UE::Navigation
 	static FAutoConsoleVariableRef CVarNavigationTileDebugDedupe(
 		TEXT("ai.debug.nav.Tiles.HashDedupe"), GNavigationTileDebugDedupe,
 		TEXT("Suppress rebuilt navigation tile polygons when their compact content is unchanged."), ECVF_Default);
+	static FAutoConsoleVariableRef CVarNavigationTileIncludeBotPlayersAsViewers(
+		TEXT("ai.debug.nav.Tiles.IncludeBotPlayersAsViewers"), GNavigationTileIncludeBotPlayersAsViewers,
+		TEXT("Include bot-controlled pawns whose PlayerState has IsABot() true as player tile-recording viewers (0 disables, 1 enables)."),
+		ECVF_Default);
 	static int32 GNavigationPathTilesPerSecond = 24;
 	static int32 GNavigationPathTileBudgetPercent = 25;
 	static float GNavigationPathTilePinSeconds = 60.f;
-	static float GNavigationPathTileMaxWaitSeconds = 30.f;
+	static float GNavigationPathTileMaxWaitSeconds = 300.f;
 	static TAutoConsoleVariable<int32> CVarNavigationPathTiles(
 		TEXT("ai.debug.nav.Tiles.PathTiles"), 1,
 		TEXT("Record the tiles that recorded pathfinds cross outside the viewer windows (0 disables and releases them)."),
@@ -912,7 +997,7 @@ namespace UE::Navigation
 
 	bool IsNavigationPathTileCaptureEnabled()
 	{
-		return CVarNavigationPathTiles.GetValueOnAnyThread() != 0 && IsNavigationTileDebugEnabled();
+		return IsNavigationInsightsEnabled() && CVarNavigationPathTiles.GetValueOnAnyThread() != 0 && IsNavigationTileDebugEnabled();
 	}
 
 	namespace Private
@@ -936,6 +1021,21 @@ namespace UE::Navigation
 			std::atomic<int64> BlockedByWindow{0};
 		};
 		static FPathTileCounters GPathTileCounters;
+
+		struct FWindowTileCounters
+		{
+			std::atomic<int64> TilesCaptured{0};
+			std::atomic<int64> BytesCaptured{0};
+			std::atomic<int64> QueueLength{0};
+			std::atomic<int64> QueuePeak{0};
+			std::atomic<uint64> QueueResetGeneration{1};
+			std::atomic<int64> StoppedByCoordinateLimit{0};
+			std::atomic<int64> StoppedByByteLimit{0};
+			std::atomic<int64> RemovedOutsideWindow{0};
+			std::atomic<int64> QueuePolygonsDroppedOverflow{0};
+			std::atomic<int64> QueuePolygonsDroppedAge{0};
+		};
+		static FWindowTileCounters GWindowTileCounters;
 
 		static void Bump(std::atomic<int64>& Counter, int64 Count = 1)
 		{
@@ -1062,8 +1162,13 @@ namespace UE::Navigation
 
 	static FAutoConsoleCommand CmdResetPathTileStats(
 		TEXT("ai.debug.nav.Tiles.ResetPathTileStats"),
-		TEXT("Zero the path tile capture counters that NavigationRewind.PerfLog reports."),
+		TEXT("Zero the path tile and window tile capture counters that NavigationRewind.PerfLog reports."),
 		FConsoleCommandDelegate::CreateStatic(&ResetNavigationPathTileStats));
+
+	static FAutoConsoleCommand CmdResetWindowTileStats(
+		TEXT("ai.debug.nav.Tiles.ResetWindowTileStats"),
+		TEXT("Zero the window tile capture and backlog polygon drop counters that NavigationRewind.PerfLog reports."),
+		FConsoleCommandDelegate::CreateStatic(&ResetNavigationWindowTileStats));
 
 	FNavigationPathTileStats GetNavigationPathTileStats()
 	{
@@ -1098,6 +1203,52 @@ namespace UE::Navigation
 			&Counters.BlockedByWindow})
 		{
 			Counter->store(0, std::memory_order_relaxed);
+		}
+		ResetNavigationWindowTileStats();
+	}
+
+	FNavigationWindowTileStats GetNavigationWindowTileStats()
+	{
+		const Private::FWindowTileCounters& Counters = Private::GWindowTileCounters;
+		FNavigationWindowTileStats Stats;
+		Stats.TilesCaptured = Counters.TilesCaptured.load(std::memory_order_relaxed);
+		Stats.BytesCaptured = Counters.BytesCaptured.load(std::memory_order_relaxed);
+		Stats.QueueLength = Counters.QueueLength.load(std::memory_order_relaxed);
+		Stats.QueuePeak = Counters.QueuePeak.load(std::memory_order_relaxed);
+		Stats.StoppedByCoordinateLimit = Counters.StoppedByCoordinateLimit.load(std::memory_order_relaxed);
+		Stats.StoppedByByteLimit = Counters.StoppedByByteLimit.load(std::memory_order_relaxed);
+		Stats.RemovedOutsideWindow = Counters.RemovedOutsideWindow.load(std::memory_order_relaxed);
+		Stats.QueuePolygonsDroppedOverflow = Counters.QueuePolygonsDroppedOverflow.load(std::memory_order_relaxed);
+		Stats.QueuePolygonsDroppedAge = Counters.QueuePolygonsDroppedAge.load(std::memory_order_relaxed);
+
+		return Stats;
+	}
+
+	void ResetNavigationWindowTileStats()
+	{
+		Private::FWindowTileCounters& Counters = Private::GWindowTileCounters;
+		Counters.QueueResetGeneration.fetch_add(1, std::memory_order_acq_rel);
+		for (std::atomic<int64>* Counter : {&Counters.TilesCaptured, &Counters.BytesCaptured, &Counters.QueueLength,
+			&Counters.QueuePeak, &Counters.StoppedByCoordinateLimit, &Counters.StoppedByByteLimit,
+			&Counters.RemovedOutsideWindow, &Counters.QueuePolygonsDroppedOverflow, &Counters.QueuePolygonsDroppedAge})
+		{
+			Counter->store(0, std::memory_order_relaxed);
+		}
+	}
+
+	void RecordNavigationQueuePolygonDroppedOverflow(int64 Count)
+	{
+		if (Count != 0)
+		{
+			Private::Bump(Private::GWindowTileCounters.QueuePolygonsDroppedOverflow, Count);
+		}
+	}
+
+	void RecordNavigationQueuePolygonDroppedAge(int64 Count)
+	{
+		if (Count != 0)
+		{
+			Private::Bump(Private::GWindowTileCounters.QueuePolygonsDroppedAge, Count);
 		}
 	}
 
@@ -1498,29 +1649,36 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 		bChannelEnabled = true;
 	}
 
-	TMap<uint64, FIntPoint> CurrentViewerCenters;
-	TMap<uint64, FNavigationViewerSource> CurrentViewerSources;
-	Private::GatherViewerCenters(NavMesh, CurrentViewerCenters, CurrentViewerSources);
-	bool bCoordinateScanChanged = bWindowChanged || CurrentViewerCenters.Num() != ViewerCenters.Num();
-	for (const TPair<uint64, FIntPoint>& Viewer : CurrentViewerCenters)
+	ScratchViewerCenters.Reset();
+	ScratchViewerSources.Reset();
+	Private::GatherViewerCenters(NavMesh, GNavigationTileIncludeBotPlayersAsViewers,
+		ScratchViewerCenters, ScratchViewerSources);
+	bool bCoordinateScanChanged = bWindowChanged || ScratchViewerCenters.Num() != ViewerCenters.Num();
+	for (const TPair<uint64, FIntPoint>& Viewer : ScratchViewerCenters)
 	{
 		const FIntPoint* const PreviousCenter = ViewerCenters.Find(Viewer.Key);
 		bCoordinateScanChanged |= !PreviousCenter || *PreviousCenter != Viewer.Value;
 	}
 
-	TSet<FIntPoint> UpdatedCoordinates;
 	if (bCoordinateScanChanged)
 	{
-		UpdatedCoordinates = Private::GatherVisibleCoordinates(CurrentViewerCenters, Window);
+		Private::GatherVisibleCoordinates(ScratchViewerCenters, Window,
+			ScratchUniqueViewerCenters, ScratchVisibleCoordinates);
 	}
 
 	const TSet<FIntPoint>& CurrentCoordinates = bCoordinateScanChanged ?
-		UpdatedCoordinates : VisibleCoordinates;
+		ScratchVisibleCoordinates : VisibleCoordinates;
 	ON_SCOPE_EXIT
 	{
 		if (bCoordinateScanChanged)
 		{
-			VisibleCoordinates = MoveTemp(UpdatedCoordinates);
+			Swap(VisibleCoordinates, ScratchVisibleCoordinates);
+			// Release oversized capacity in the swapped-out previous set immediately instead of holding it until a later scan.
+			if (ScratchVisibleCoordinates.GetAllocatedSize()
+				> static_cast<SIZE_T>(FMath::Max(VisibleCoordinates.Num(), 64)) * sizeof(FIntPoint) * 8)
+			{
+				ScratchVisibleCoordinates.Empty();
+			}
 		}
 	};
 	// Path tiles only use what the viewer windows leave over, so they run after every return of the window pass.
@@ -1530,18 +1688,18 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 		ConsumePathTileRequests(NavMesh, CurrentCoordinates, TimeStamp, OutRecords);
 		CollectPathTiles(NavMesh, CurrentCoordinates, BytesPerSecond, WindowBytes, TimeStamp, OutRecords);
 	};
-	TArray<uint64> BlockedReturningViewers;
-	for (const TPair<uint64, FIntPoint>& Viewer : CurrentViewerCenters)
+	ScratchBlockedReturningViewers.Reset();
+	for (const TPair<uint64, FIntPoint>& Viewer : ScratchViewerCenters)
 	{
 		const FIntPoint* const PreviousCenter = ViewerCenters.Find(Viewer.Key);
 		const FNavigationTileDebugRecord* const PreviousWindowRecord = ViewerWindows.Find(Viewer.Key);
-		const FNavigationViewerSource& Source = CurrentViewerSources.FindChecked(Viewer.Key);
+		const FNavigationViewerSource& Source = ScratchViewerSources.FindChecked(Viewer.Key);
 		if (!PreviousCenter && PreviousWindowRecord && !PreviousWindowRecord->ViewerWindowDelivery->bDelivered)
 		{
 			UE::Navigation::WriteNavigationTileDebugRecord(NavMesh, *PreviousWindowRecord);
 			if (!PreviousWindowRecord->ViewerWindowDelivery->bDelivered)
 			{
-				BlockedReturningViewers.Add(Viewer.Key);
+				ScratchBlockedReturningViewers.Add(Viewer.Key);
 				continue;
 			}
 		}
@@ -1555,14 +1713,14 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 		}
 	}
 
-	for (uint64 ViewerId : BlockedReturningViewers)
+	for (uint64 ViewerId : ScratchBlockedReturningViewers)
 	{
-		CurrentViewerCenters.Remove(ViewerId);
+		ScratchViewerCenters.Remove(ViewerId);
 	}
 
 	for (const TPair<uint64, FIntPoint>& Viewer : ViewerCenters)
 	{
-		if (!CurrentViewerCenters.Contains(Viewer.Key))
+		if (!ScratchViewerCenters.Contains(Viewer.Key))
 		{
 			ViewerWindows.Add(Viewer.Key,
 				Private::MakeViewerWindowRecord(Viewer.Key, Viewer.Value, PreviousWindow, false, TimeStamp));
@@ -1574,7 +1732,7 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 		const FNavigationTileDebugRecord& Record = Viewer.Value();
 		if (Record.ViewerWindowDelivery->bDelivered)
 		{
-			if (!CurrentViewerCenters.Contains(Viewer.Key()))
+			if (!ScratchViewerCenters.Contains(Viewer.Key()))
 			{
 				Viewer.RemoveCurrent();
 			}
@@ -1589,7 +1747,7 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 		}
 	}
 
-	ViewerCenters = MoveTemp(CurrentViewerCenters);
+	Swap(ViewerCenters, ScratchViewerCenters);
 	for (auto Rebuilt = PendingRebuiltCoordinates.CreateIterator(); Rebuilt; ++Rebuilt)
 	{
 		if (!CurrentCoordinates.Contains(*Rebuilt))
@@ -1652,14 +1810,23 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 		}
 
 		TDeque<FIntPoint> RetainedQueue;
+		int64 RemovedFromQueue = 0;
 		for (const FIntPoint& Coordinate : CoordinateQueue)
 		{
 			if (RetryCoordinates.Contains(Coordinate))
 			{
 				RetainedQueue.PushLast(Coordinate);
 			}
+			else
+			{
+				++RemovedFromQueue;
+			}
 		}
 
+		if (RemovedFromQueue > 0)
+		{
+			Private::Bump(Private::GWindowTileCounters.RemovedOutsideWindow, RemovedFromQueue);
+		}
 		CoordinateQueue = MoveTemp(RetainedQueue);
 		for (auto Deadline = PeriodicCaptureAfterTimes.CreateIterator(); Deadline; ++Deadline)
 		{
@@ -1761,6 +1928,7 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 		VisibleTileRefs.Add(Coordinate, MoveTemp(CurrentRefs));
 	}
 
+	ReportQueueLength(CoordinateQueue.Num());
 	if (CoordinateQueue.IsEmpty())
 	{
 		LastSequence = NewLastSequence;
@@ -1783,15 +1951,26 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 
 	int32 CollectedCoordinates = 0;
 	uint64 CollectedBytes = 0;
-	const int32 CoordinatesToVisit = FMath::Min(64, CoordinateQueue.Num());
+	int64 CapturedTiles = 0;
+	const uint64 ByteLimit = static_cast<uint64>(FMath::Max(1, BytesPerSecond));
+	const int32 InitialQueueNum = CoordinateQueue.Num();
+	const int32 CoordinatesToVisit = FMath::Min(64, InitialQueueNum);
+	bool bStoppedByBytes = false;
+	bool bStoppedByCoordinates = false;
 #if WITH_DEV_AUTOMATION_TESTS
 	LastCoordinateVisits = 0;
 #endif
 	for (int32 CoordinateIndex = 0; CoordinateIndex < CoordinatesToVisit; ++CoordinateIndex)
 	{
 		// The shared backlog receives OutRecords only after Collect returns; bound this staging pass too.
-		if (CollectedCoordinates >= 64 || CollectedBytes >= static_cast<uint64>(FMath::Max(1, BytesPerSecond)))
+		if (CollectedCoordinates >= 64)
 		{
+			bStoppedByCoordinates = true;
+			break;
+		}
+		if (CollectedBytes >= ByteLimit)
+		{
+			bStoppedByBytes = true;
 			break;
 		}
 
@@ -1804,6 +1983,7 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 		{
 			RetryCoordinates.Remove(Coordinate);
 			RetryAfterTimes.Remove(Coordinate);
+			Private::Bump(Private::GWindowTileCounters.RemovedOutsideWindow);
 			continue;
 		}
 
@@ -1839,8 +2019,42 @@ void FNavigationTileDebugRecorder::Collect(const ARecastNavMesh& NavMesh,
 		for (int32 RecordIndex = FirstRecord; RecordIndex < OutRecords.Num(); ++RecordIndex)
 		{
 			CollectedBytes += OutRecords[RecordIndex].Data.Num();
+			if (OutRecords[RecordIndex].Kind == ENavigationTileDebugRecordKind::TileSnapshot)
+			{
+				++CapturedTiles;
+			}
 		}
 	}
+
+	if (!bStoppedByBytes && !bStoppedByCoordinates && !CoordinateQueue.IsEmpty())
+	{
+		if (CollectedBytes >= ByteLimit)
+		{
+			bStoppedByBytes = true;
+		}
+		else if (InitialQueueNum > 64)
+		{
+			bStoppedByCoordinates = true;
+		}
+	}
+
+	if (CapturedTiles > 0)
+	{
+		Private::Bump(Private::GWindowTileCounters.TilesCaptured, CapturedTiles);
+	}
+	if (CollectedBytes > 0)
+	{
+		Private::Bump(Private::GWindowTileCounters.BytesCaptured, static_cast<int64>(CollectedBytes));
+	}
+	if (bStoppedByCoordinates)
+	{
+		Private::Bump(Private::GWindowTileCounters.StoppedByCoordinateLimit);
+	}
+	if (bStoppedByBytes)
+	{
+		Private::Bump(Private::GWindowTileCounters.StoppedByByteLimit);
+	}
+	ReportQueueLength(CoordinateQueue.Num());
 
 	WindowBytes = CollectedBytes;
 	LastSequence = NewLastSequence;
@@ -2104,13 +2318,6 @@ void FNavigationTileDebugRecorder::CollectPathTiles(const ARecastNavMesh& NavMes
 		return;
 	}
 
-	// The window pass staged the whole byte allowance of this call, so viewer-window tiles keep the whole slot.
-	if (WindowBytes >= static_cast<uint64>(FMath::Max(1, BytesPerSecond)))
-	{
-		Private::Bump(Private::GPathTileCounters.BlockedByWindow);
-		return;
-	}
-
 	PathTileBuildTimes.RemoveAll([TimeStamp](double BuildTime)
 	{
 		return BuildTime <= TimeStamp - 1. || BuildTime > TimeStamp;
@@ -2137,8 +2344,17 @@ void FNavigationTileDebugRecorder::CollectPathTiles(const ARecastNavMesh& NavMes
 	// A long frame carries the builds of the seconds it skipped, so the capture rate does not fall with the frame rate.
 	const int32 MaxBuilds = FMath::Clamp(FMath::CeilToInt(Elapsed * Settings.TilesPerSecond),
 		NavigationPathTilesPerCollect, FMath::Max(NavigationPathTilesPerCollect, Settings.TilesPerSecond));
+	// A full viewer-window pass still leaves one path tile build per call, so constant window churn from many moving
+	// viewers cannot starve pending path tiles until they time out.
+	const bool bWindowSaturated = WindowBytes >= static_cast<uint64>(FMath::Max(1, BytesPerSecond));
+	const int32 EffectiveMaxBuilds = bWindowSaturated ? 1 : MaxBuilds;
+	if (bWindowSaturated)
+	{
+		Private::Bump(Private::GPathTileCounters.BlockedByWindow);
+	}
+
 	int32 Builds = 0;
-	while (!PendingPathTiles.IsEmpty() && Builds < MaxBuilds
+	while (!PendingPathTiles.IsEmpty() && Builds < EffectiveMaxBuilds
 		&& PathTileBuildTimes.Num() < Settings.TilesPerSecond && PathTileByteTokens > 0.)
 	{
 		// The tile of the oldest pathfind goes first, so every pathfind gets its tiles in recording order.
@@ -2250,12 +2466,139 @@ void FNavigationTileDebugRecorder::CollectPathTiles(const ARecastNavMesh& NavMes
 #include "Tests/NavigationTileRecorderTestAccess.inl"
 #endif
 
+FNavigationTileDebugRecorder::FNavigationTileDebugRecorder(FNavigationTileDebugRecorder&& Other) noexcept
+	:
+#if WITH_DEV_AUTOMATION_TESTS
+	LastCoordinateVisits(Other.LastCoordinateVisits)
+	, TotalPathTileBuilds(Other.TotalPathTileBuilds)
+	, TotalPathTileBytes(Other.TotalPathTileBytes)
+	, TotalPathTilesDropped(Other.TotalPathTilesDropped)
+	,
+#endif
+	PinnedPathTiles(MoveTemp(Other.PinnedPathTiles))
+	, PendingPathTiles(MoveTemp(Other.PendingPathTiles))
+	, PathTileBuildTimes(MoveTemp(Other.PathTileBuildTimes))
+	, PathTileByteTokens(Other.PathTileByteTokens)
+	, LastPathTileBudgetTime(Other.LastPathTileBudgetTime)
+	, TileHashes(MoveTemp(Other.TileHashes))
+	, RetryCoordinates(MoveTemp(Other.RetryCoordinates))
+	, CoordinateQueue(MoveTemp(Other.CoordinateQueue))
+	, RetryAfterTimes(MoveTemp(Other.RetryAfterTimes))
+	, PeriodicCaptureAfterTimes(MoveTemp(Other.PeriodicCaptureAfterTimes))
+	, PendingRebuiltCoordinates(MoveTemp(Other.PendingRebuiltCoordinates))
+	, VisibleCoordinates(MoveTemp(Other.VisibleCoordinates))
+	, VisibleTileRefs(MoveTemp(Other.VisibleTileRefs))
+	, CoordinateScan(MoveTemp(Other.CoordinateScan))
+	, NextCoordinateToScan(Other.NextCoordinateToScan)
+	, ViewerCenters(MoveTemp(Other.ViewerCenters))
+	, ViewerWindows(MoveTemp(Other.ViewerWindows))
+	, ScratchViewerCenters(MoveTemp(Other.ScratchViewerCenters))
+	, ScratchViewerSources(MoveTemp(Other.ScratchViewerSources))
+	, ScratchUniqueViewerCenters(MoveTemp(Other.ScratchUniqueViewerCenters))
+	, ScratchVisibleCoordinates(MoveTemp(Other.ScratchVisibleCoordinates))
+	, ScratchBlockedReturningViewers(MoveTemp(Other.ScratchBlockedReturningViewers))
+	, LastSequence(Other.LastSequence)
+	, LastQueueStatsGeneration(Other.LastQueueStatsGeneration)
+	, LastWindow(Other.LastWindow)
+	, LastBytesPerSecond(Other.LastBytesPerSecond)
+	, LastReportedQueueLength(Other.LastReportedQueueLength)
+	, bLastDedupe(Other.bLastDedupe)
+	, bChannelEnabled(Other.bChannelEnabled)
+{
+	Other.LastReportedQueueLength = 0;
+	Other.LastQueueStatsGeneration = 0;
+}
+
+FNavigationTileDebugRecorder& FNavigationTileDebugRecorder::operator=(FNavigationTileDebugRecorder&& Other) noexcept
+{
+	if (this == &Other)
+	{
+		return *this;
+	}
+
+	ReportQueueLength(0);
+#if WITH_DEV_AUTOMATION_TESTS
+	LastCoordinateVisits = Other.LastCoordinateVisits;
+	TotalPathTileBuilds = Other.TotalPathTileBuilds;
+	TotalPathTileBytes = Other.TotalPathTileBytes;
+	TotalPathTilesDropped = Other.TotalPathTilesDropped;
+#endif
+	PinnedPathTiles = MoveTemp(Other.PinnedPathTiles);
+	PendingPathTiles = MoveTemp(Other.PendingPathTiles);
+	PathTileBuildTimes = MoveTemp(Other.PathTileBuildTimes);
+	PathTileByteTokens = Other.PathTileByteTokens;
+	LastPathTileBudgetTime = Other.LastPathTileBudgetTime;
+	TileHashes = MoveTemp(Other.TileHashes);
+	RetryCoordinates = MoveTemp(Other.RetryCoordinates);
+	CoordinateQueue = MoveTemp(Other.CoordinateQueue);
+	RetryAfterTimes = MoveTemp(Other.RetryAfterTimes);
+	PeriodicCaptureAfterTimes = MoveTemp(Other.PeriodicCaptureAfterTimes);
+	PendingRebuiltCoordinates = MoveTemp(Other.PendingRebuiltCoordinates);
+	VisibleCoordinates = MoveTemp(Other.VisibleCoordinates);
+	VisibleTileRefs = MoveTemp(Other.VisibleTileRefs);
+	CoordinateScan = MoveTemp(Other.CoordinateScan);
+	NextCoordinateToScan = Other.NextCoordinateToScan;
+	ViewerCenters = MoveTemp(Other.ViewerCenters);
+	ViewerWindows = MoveTemp(Other.ViewerWindows);
+	ScratchViewerCenters = MoveTemp(Other.ScratchViewerCenters);
+	ScratchViewerSources = MoveTemp(Other.ScratchViewerSources);
+	ScratchUniqueViewerCenters = MoveTemp(Other.ScratchUniqueViewerCenters);
+	ScratchVisibleCoordinates = MoveTemp(Other.ScratchVisibleCoordinates);
+	ScratchBlockedReturningViewers = MoveTemp(Other.ScratchBlockedReturningViewers);
+	LastSequence = Other.LastSequence;
+	LastQueueStatsGeneration = Other.LastQueueStatsGeneration;
+	LastWindow = Other.LastWindow;
+	LastBytesPerSecond = Other.LastBytesPerSecond;
+	LastReportedQueueLength = Other.LastReportedQueueLength;
+	Other.LastReportedQueueLength = 0;
+	Other.LastQueueStatsGeneration = 0;
+	bLastDedupe = Other.bLastDedupe;
+	bChannelEnabled = Other.bChannelEnabled;
+	return *this;
+}
+
+FNavigationTileDebugRecorder::~FNavigationTileDebugRecorder()
+{
+	if (LastReportedQueueLength != 0)
+	{
+		const uint64 CurrentGen = UE::Navigation::Private::GWindowTileCounters.QueueResetGeneration.load(std::memory_order_acquire);
+		if (LastQueueStatsGeneration == CurrentGen)
+		{
+			UE::Navigation::Private::GWindowTileCounters.QueueLength.fetch_sub(LastReportedQueueLength, std::memory_order_relaxed);
+		}
+		LastReportedQueueLength = 0;
+		LastQueueStatsGeneration = 0;
+	}
+}
+
+void FNavigationTileDebugRecorder::ReportQueueLength(int32 NewQueueLength)
+{
+	const uint64 CurrentGen = UE::Navigation::Private::GWindowTileCounters.QueueResetGeneration.load(std::memory_order_acquire);
+	const int32 EffectiveLast = LastQueueStatsGeneration == CurrentGen ? LastReportedQueueLength : 0;
+	const int64 Delta = static_cast<int64>(NewQueueLength) - static_cast<int64>(EffectiveLast);
+	LastReportedQueueLength = NewQueueLength;
+	LastQueueStatsGeneration = CurrentGen;
+	if (Delta != 0)
+	{
+		const int64 Total = FMath::Max<int64>(0,
+			UE::Navigation::Private::GWindowTileCounters.QueueLength.fetch_add(Delta, std::memory_order_relaxed) + Delta);
+		UE::Navigation::Private::RaiseToAtLeast(UE::Navigation::Private::GWindowTileCounters.QueuePeak, Total);
+	}
+	else if (NewQueueLength > 0)
+	{
+		const int64 Total = UE::Navigation::Private::GWindowTileCounters.QueueLength.load(std::memory_order_relaxed);
+		UE::Navigation::Private::RaiseToAtLeast(UE::Navigation::Private::GWindowTileCounters.QueuePeak, Total);
+	}
+}
+
 void FNavigationTileDebugRecorder::Reset(bool bKeepViewerWindows)
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("Navigation tile reset requires the game thread.")))
 	{
 		return;
 	}
+
+	ReportQueueLength(0);
 
 	TileHashes.Empty();
 	PinnedPathTiles.Empty();
@@ -2276,6 +2619,11 @@ void FNavigationTileDebugRecorder::Reset(bool bKeepViewerWindows)
 	{
 		ViewerCenters.Empty();
 		ViewerWindows.Empty();
+		ScratchViewerCenters.Empty();
+		ScratchViewerSources.Empty();
+		ScratchUniqueViewerCenters.Empty();
+		ScratchVisibleCoordinates.Empty();
+		ScratchBlockedReturningViewers.Empty();
 		UE::Navigation::ClearNavigationPathTileRequests();
 	}
 

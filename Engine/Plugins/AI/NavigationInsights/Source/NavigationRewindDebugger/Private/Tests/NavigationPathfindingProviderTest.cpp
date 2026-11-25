@@ -89,6 +89,23 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Version 1 has no captured flag evidence"), Decoded.Diagnostics.bHasCorridorFlags);
 		TestFalse(TEXT("The version 1 corridor cannot be decoded as version 2"), DecodePathfindingRecord(Bytes, Decoded));
 		TestFalse(TEXT("An unsupported version is rejected"), DecodePathfindingRecord(Bytes, Decoded, 0));
+
+		// Round-trip: v1 record without flags -> pack -> encode -> decode preserves bHasCorridorFlags == false.
+		FPathfindingRecord PackedLegacy = Decoded;
+		PackPathfindingRecord(PackedLegacy);
+		TestTrue(TEXT("Packed legacy corridor is stored packed"), PackedLegacy.Diagnostics.IsCorridorPacked());
+		TArray<uint8> ReencodedBytes;
+		EncodePathfindingRecord(PackedLegacy, ReencodedBytes);
+		FPathfindingRecord ReencodedDecoded;
+		if (TestTrue(TEXT("Re-encoded packed legacy record decodes"), DecodePathfindingRecord(ReencodedBytes, ReencodedDecoded)))
+		{
+			TestFalse(TEXT("Re-encoded packed legacy record keeps bHasCorridorFlags=false"), ReencodedDecoded.Diagnostics.bHasCorridorFlags);
+			TestTrue(TEXT("Re-encoded packed legacy record preserves corridor refs and areas"),
+				ReencodedDecoded.Diagnostics.Corridor == TArray<uint64>{FirstRef, SecondRef}
+				&& ReencodedDecoded.Diagnostics.CorridorAreas == TArray<uint8>{FirstArea, SecondArea});
+			TestTrue(TEXT("Re-encoded packed legacy record preserves corridor costs"),
+				ReencodedDecoded.Diagnostics.CorridorCosts == TArray<double>{FirstCost, SecondCost});
+		}
 		return !HasAnyErrors();
 	}
 
@@ -154,9 +171,10 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 			Dirty.NavDataId = 80;
 			Dirty.Kind = ENavigationRecordKind::Dirty;
 			Dirty.Time = 1.;
-			Dirty.Bounds = FBox(FVector(40., -5., -5.), FVector(60., 5., 5.));
-			Dirty.TileMarks = 1;
-			Dirty.MarkedTiles = {FIntPoint(1, 2)};
+			Dirty.SetBounds(FBox(FVector(40., -5., -5.), FVector(60., 5., 5.)));
+			FNavigationStateEventDirtyPayload& DirtyPayload = Dirty.GetOrAddDirtyPayload();
+			DirtyPayload.TileMarks = 1;
+			DirtyPayload.MarkedTiles = {FIntPoint(1, 2)};
 			Provider.Append(Dirty);
 
 			FPathfindingRecord Query = MakeQuery(1);
@@ -209,18 +227,17 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 			FNavigationStateEvent Dirty;
 			Dirty.NavDataId = 80;
 			Dirty.Kind = ENavigationRecordKind::Dirty;
-			Dirty.Bounds = FBox(FVector(10000.), FVector(10001.));
+			Dirty.SetBounds(FBox(FVector(10000.), FVector(10001.)));
 			Dirty.Time = 1.5;
-			Dirty.TileMarks = 1;
-			Dirty.MarkedTiles = {FIntPoint(9, 9)};
+			Dirty.GetOrAddDirtyPayload().TileMarks = 1;
+			Dirty.GetOrAddDirtyPayload().MarkedTiles = {FIntPoint(9, 9)};
 			Provider.Append(Dirty);
+			Dirty.DirtyPayload.Reset();
 			Dirty.Time = 1.6;
-			Dirty.TileMarks = 0;
-			Dirty.MarkedTiles.Reset();
 			Provider.Append(Dirty);
 			Dirty.Time = 1.7;
-			Dirty.TileMarks = 1;
-			Dirty.MarkedTiles = {FIntPoint(1, 2)};
+			Dirty.GetOrAddDirtyPayload().TileMarks = 1;
+			Dirty.GetOrAddDirtyPayload().MarkedTiles = {FIntPoint(1, 2)};
 			Provider.Append(Dirty);
 		}
 
@@ -260,7 +277,7 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 			Provider.AppendPathfinding(MoveTemp(Next));
 			FNavigationStateEvent Dirty;
 			Dirty.Kind = ENavigationRecordKind::Dirty;
-			Dirty.Bounds = FBox(FVector(8000., 1000., -5.), FVector(8001., 1001., 5.));
+			Dirty.SetBounds(FBox(FVector(8000., 1000., -5.), FVector(8001., 1001., 5.)));
 			for (int32 Index = 0; Index < 1024; ++Index)
 			{
 				Dirty.NavDataId = 80;
@@ -278,7 +295,7 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 			{
 				Provider.Append(Dirty);
 			}
-			Dirty.Bounds = FBox(FVector(8190., -1., -1.), FVector(8191., 1., 1.));
+			Dirty.SetBounds(FBox(FVector(8190., -1., -1.), FVector(8191., 1., 1.)));
 			Provider.Append(Dirty);
 		}
 		TraceServices::FProviderReadScopeLock Read(Provider);
@@ -297,12 +314,13 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 		Dirty.NavDataId = 80;
 		Dirty.Time = 2.;
 		Dirty.Kind = ENavigationRecordKind::Dirty;
-		Dirty.Bounds = FBox(FVector(40., -5., -5.), FVector(60., 5., 5.));
+		Dirty.SetBounds(FBox(FVector(40., -5., -5.), FVector(60., 5., 5.)));
+		FNavigationStateEventDirtyPayload& DirtyPayload = Dirty.GetOrAddDirtyPayload();
 		for (int32 Tile = 1; Tile <= FNavMeshDirtyStats::MaxMarkedTilesPerEvent; ++Tile)
 		{
-			Dirty.MarkedTiles.Add(FIntPoint(Tile, 2));
+			DirtyPayload.MarkedTiles.Add(FIntPoint(Tile, 2));
 		}
-		Dirty.TileMarks = FNavMeshDirtyStats::MaxMarkedTilesPerEvent + 1;
+		DirtyPayload.TileMarks = FNavMeshDirtyStats::MaxMarkedTilesPerEvent + 1;
 		Provider.Append(Dirty);
 		Provider.AppendPathfinding(MakeQuery(1));
 		FPathfindingRecord Unowned = MakeQuery(2, 0);
@@ -326,9 +344,10 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 			Provider.AppendPathfindingInvalidation(MoveTemp(Later));
 		}
 		Provider.AppendPathfindingInvalidation(MoveTemp(Invalidation));
+		Dirty.DirtyPayload.Reset();
 		Dirty.Time = 4.5;
-		Dirty.MarkedTiles = {FIntPoint(1, 2)};
-		Dirty.TileMarks = 1;
+		Dirty.GetOrAddDirtyPayload().MarkedTiles = {FIntPoint(1, 2)};
+		Dirty.GetOrAddDirtyPayload().TileMarks = 1;
 		Provider.Append(Dirty);
 		FPathfindingRecord Repath = MakeQuery(4);
 		Repath.Revision = 2;
@@ -455,14 +474,16 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 		uint64 Solve = 0;
 		uint64 Delivery = 0;
 		uint64 Cursor = 0;
-		Provider.ReadEvents(Cursor, [&Queue, &Solve, &Delivery](const FNavigationStateEvent& Row)
+		Provider.ReadEvents(Cursor, [&Queue, &Solve, &Delivery](const FNavigationStateEventRef& RowRef)
 		{
-			if (!Row.PathfindingAsync || Row.PathfindingAsync->AsyncId != 44)
+			const FNavigationStateEvent& Row = *RowRef;
+			const FPathfindingAsyncEvent* const AsyncPtr = Row.GetPathfindingAsyncPtr();
+			if (!AsyncPtr || AsyncPtr->AsyncId != 44)
 			{
 				return;
 			}
 
-			const FPathfindingAsyncEvent& Event = *Row.PathfindingAsync;
+			const FPathfindingAsyncEvent& Event = *AsyncPtr;
 			switch (Event.Stage)
 			{
 				case ENavigationPathfindingAsyncStage::Queued:
@@ -487,7 +508,7 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 		Model.PathfindingIdentities.Add(37, {37, 70, 91, 0, TEXT("Controller in another world")});
 		Model.PathfindingIdentities.Add(47, {47, 0, 90, 0, TEXT("Unresolved object")});
 		Cursor = 0;
-		Provider.ReadEvents(Cursor, [&Model](const FNavigationStateEvent& Event)
+		Provider.ReadEvents(Cursor, [&Model](const FNavigationStateEventRef& Event)
 		{
 			Model.AppendNavigationEvent(Event);
 		});
@@ -536,7 +557,7 @@ bool FNavigationPathfindingProviderTest::RunTest(const FString& Parameters)
 		FNavigationEventReadModel Model;
 		Provider.CopyPathfindingMetadata(Model.PathfindingIdentities, Model.PathfindingFilters);
 		uint64 Cursor = 0;
-		Provider.ReadEvents(Cursor, [&Model](const FNavigationStateEvent& Event)
+		Provider.ReadEvents(Cursor, [&Model](const FNavigationStateEventRef& Event)
 		{
 			Model.AppendNavigationEvent(Event);
 		});
@@ -575,13 +596,20 @@ bool FNavigationPathfindingDirtyContinuationsTest::RunTest(const FString&)
 			Dirty.NavDataId = 80;
 			Dirty.Time = 2.;
 			Dirty.Kind = ENavigationRecordKind::Dirty;
-			Dirty.DirtySequence = 42;
-			Dirty.TileMarks = 2;
-			Dirty.MarkedTiles = {FIntPoint(1, 2)};
-			Dirty.Bounds = FBox(FVector(-1.), FVector(200.));
-			FNavigationStateEvent Continuation = Dirty;
+			Dirty.SetBounds(FBox(FVector(-1.), FVector(200.)));
+			FNavigationStateEventDirtyPayload& DirtyPayload = Dirty.GetOrAddDirtyPayload();
+			DirtyPayload.DirtySequence = 42;
+			DirtyPayload.TileMarks = 2;
+			DirtyPayload.MarkedTiles = {FIntPoint(1, 2)};
+			FNavigationStateEvent Continuation;
+			Continuation.NavDataId = 80;
+			Continuation.Time = 2.;
 			Continuation.Kind = ENavigationRecordKind::DirtyMarks;
-			Continuation.MarkedTiles = {FIntPoint(3, 4)};
+			Continuation.SetBounds(Dirty.GetBounds());
+			FNavigationStateEventDirtyPayload& ContinuationPayload = Continuation.GetOrAddDirtyPayload();
+			ContinuationPayload.DirtySequence = 42;
+			ContinuationPayload.TileMarks = 2;
+			ContinuationPayload.MarkedTiles = {FIntPoint(3, 4)};
 			if (bContinuationFirst)
 			{
 				Provider.Append(Continuation);

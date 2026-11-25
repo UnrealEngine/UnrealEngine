@@ -68,8 +68,9 @@ namespace UE::Navigation::Rewind
 
 	FString GetReadablePathfindingOwnerName(const FString& Name)
 	{
-		// Only the generated actor suffix is removed; authored numeric suffixes remain intact.
-		static const FRegexPattern GeneratedSuffix(TEXT("_[a-z0-9]{1,13}_[0-9]{10}$"));
+		// Only generated actor suffixes are removed: the session suffix and the globally unique actor id built in LevelActor.cpp.
+		// Authored numeric suffixes remain intact.
+		static const FRegexPattern GeneratedSuffix(TEXT("(_UAID_[0-9A-Fa-f]{18}(_[0-9]+)?|_[a-z0-9]{1,13}_[0-9]{10})$"));
 		FRegexMatcher Matcher(GeneratedSuffix, Name);
 		return Matcher.FindNext() ? Name.Left(Matcher.GetMatchBeginning()) : Name;
 	}

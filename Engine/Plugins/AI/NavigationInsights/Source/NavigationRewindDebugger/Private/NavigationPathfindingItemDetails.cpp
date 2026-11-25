@@ -137,7 +137,12 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 		return Details;
 	}
 
-	const auto AddEndpoint = [&Details, &Query, Target](
+	TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+	const TConstArrayView<UE::Navigation::FPathfindingPoint> QueryPoints = Query->IsPointsPacked()
+		? (UE::Navigation::UnpackPathfindingPoints(*Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+		: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query->Points);
+
+	const auto AddEndpoint = [&Details, QueryPoints, Target](
 		ESection Section, const FText& Label, const FVector& Position, EKind Kind, int32 Index,
 		const FVector& Requested)
 	{
@@ -158,9 +163,9 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 			Row.Value = LOCTEXT("WithinTolerance", "Within 1 cm");
 		}
 		Row.Target = {Target.Query, Kind, 0, Index};
-		if (Kind == EKind::Point && Query->Points.IsValidIndex(Index))
+		if (Kind == EKind::Point && QueryPoints.IsValidIndex(Index))
 		{
-			Row.Target.ItemId = Query->Points[Index].Polygon;
+			Row.Target.ItemId = QueryPoints[Index].Polygon;
 		}
 
 		Row.Bounds = FBox(Position - FVector(50.), Position + FVector(50.));
@@ -259,13 +264,14 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 				Filter && Filter->MaxSearchNodes > 0 ? FText::Format(LOCTEXT("NodesOfBudget", "{0} of {1}"),
 					FText::AsNumber(Query->Diagnostics.NodePoolCount), FText::AsNumber(Filter->MaxSearchNodes)) :
 					FText::AsNumber(Query->Diagnostics.NodePoolCount) : NotRecorded);
-		if (!Query->CallerResultLabel.IsEmpty())
+		const FString& CallerResult = Query->GetCallerResultLabel();
+		if (!CallerResult.IsEmpty())
 		{
-			AddRow(ESection::EnginePath, LOCTEXT("CallerResult", "Caller result"), FText::FromString(Query->CallerResultLabel));
+			AddRow(ESection::EnginePath, LOCTEXT("CallerResult", "Caller result"), FText::FromString(CallerResult));
 		}
 		AddRow(ESection::Path, LOCTEXT("Length", "Returned path length"),
 			bHasEngineQuery ? GetPathfindingLengthText(Query->Length) : NotRecorded);
-		if (Query->Points.Num() > 1)
+		if (QueryPoints.Num() > 1)
 		{
 			const double StraightLine = FVector::Distance(Query->Start, Query->End);
 			if (!Query->bPartial && StraightLine > PathfindingMarkerTolerance)
@@ -283,18 +289,26 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 			Model.BuildPathfindingItemContext(Query->Id, Context);
 			TMap<uint64, FText> PolygonAreas;
 			TMap<FString, double> AreaLengths;
-			for (int32 PointIndex = 0; PointIndex + 1 < Query->Points.Num(); ++PointIndex)
+			double NavLinkLength = 0.;
+			for (int32 PointIndex = 0; PointIndex + 1 < QueryPoints.Num(); ++PointIndex)
 			{
-				const FVector Start = Query->Points[PointIndex].Location;
-				const FVector End = Query->Points[PointIndex + 1].Location;
+				const FVector Start = QueryPoints[PointIndex].Location;
+				const FVector End = QueryPoints[PointIndex + 1].Location;
 				const double Length = FVector::Distance(Start, End);
+				// A link traversal is not on the ground below it, even when its XY span crosses corridor polygons.
+				if (QueryPoints[PointIndex].Link || FNavMeshNodeFlags(QueryPoints[PointIndex].Flags).IsNavLink())
+				{
+					NavLinkLength += Length;
+					continue;
+				}
+
 				TArray<FRouteAreaInterval> Intervals;
 				TArray<double> Boundaries = {0., 1.};
 				for (const FNavigationPathfindingDrawTriangle& Triangle : Route->Triangles)
 				{
 					FRouteAreaInterval Interval;
-				if (Triangle.Target.Kind == ENavigationPathfindingTargetKind::Polygon
-					&& ClipRouteTriangle(Start, End, Triangle, Interval))
+					if (Triangle.Target.Kind == ENavigationPathfindingTargetKind::Polygon
+						&& ClipRouteTriangle(Start, End, Triangle, Interval))
 					{
 						Intervals.Add(Interval);
 						Boundaries.Add(Interval.Begin);
@@ -326,7 +340,9 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 								Query->Id, Best->Polygon, ENavigationPathfindingItemKind::Polygon, INDEX_NONE, &Context);
 							const FNavigationCursorMesh* const Mesh = Context.State.Meshes.Find(ResolveNavmesh(*Query));
 							const FString* const Class = Mesh && Facts.Area.IsSet() ? Mesh->AreaClasses.Find(Facts.Area.GetValue()) : nullptr;
-							FString Name = Class ? FPackageName::ObjectPathToObjectName(*Class) : NotRecorded.ToString();
+							FString Name = Class ? FPackageName::ObjectPathToObjectName(*Class)
+								: Facts.Area.IsSet() ? FText::Format(LOCTEXT("RouteAreaId", "Area {0}"), FText::AsNumber(Facts.Area.GetValue())).ToString()
+								: NotRecorded.ToString();
 							Name.RemoveFromStart(TEXT("NavArea_"));
 							AreaName = &PolygonAreas.Add(Best->Polygon, FText::FromString(Name.Replace(TEXT("_"), TEXT(" "))));
 						}
@@ -343,13 +359,26 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 				return Left < Right;
 			});
 			TArray<FString> Areas;
+			const FString NavLinkLabel = LOCTEXT("RouteNavLink", "Nav link").ToString();
+			bool bAddedNavLink = NavLinkLength <= 0.;
 			for (const TPair<FString, double>& Area : AreaLengths)
 			{
+				if (!bAddedNavLink && NavLinkLabel < Area.Key)
+				{
+					Areas.Add(FText::Format(LOCTEXT("RouteAreaLength", "{0} {1}"),
+						FText::FromString(NavLinkLabel), GetPathfindingLengthText(NavLinkLength)).ToString());
+					bAddedNavLink = true;
+				}
 				if (Area.Value > 0.)
 				{
 					Areas.Add(FText::Format(LOCTEXT("RouteAreaLength", "{0} {1}"),
 						FText::FromString(Area.Key), GetPathfindingLengthText(Area.Value)).ToString());
 				}
+			}
+			if (!bAddedNavLink)
+			{
+				Areas.Add(FText::Format(LOCTEXT("RouteAreaLength", "{0} {1}"),
+					FText::FromString(NavLinkLabel), GetPathfindingLengthText(NavLinkLength)).ToString());
 			}
 
 			AddRow(ESection::Path, LOCTEXT("RouteAreas", "Route areas"),
@@ -381,10 +410,10 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 		const FNavigationPathfindingSegment& Segment = Segments[Target.Index];
 		AddEndpoint(ESection::Item, LOCTEXT("SegmentStart", "From"), Segment.Start,
 			EKind::Point, Segment.Index, Segment.Start);
-		Details.Rows.Last().Value = GetPathfindingItemTitle(Details.Rows.Last().Target, Query->Points.Num());
+		Details.Rows.Last().Value = GetPathfindingItemTitle(Details.Rows.Last().Target, QueryPoints.Num());
 		AddEndpoint(ESection::Item, LOCTEXT("SegmentEnd", "To"), Segment.End,
 			EKind::Point, Segment.Index + 1, Segment.End);
-		Details.Rows.Last().Value = GetPathfindingItemTitle(Details.Rows.Last().Target, Query->Points.Num());
+		Details.Rows.Last().Value = GetPathfindingItemTitle(Details.Rows.Last().Target, QueryPoints.Num());
 		AddRow(ESection::Item, LOCTEXT("SegmentLength", "Length"), GetPathfindingLengthText(Segment.Length));
 		AddRow(ESection::EngineItem, LOCTEXT("SegmentPosition", "Position"), GetPathfindingPositionText(Segment.Start));
 		AddRow(ESection::Item, LOCTEXT("LegCost", "Path cost"),
@@ -457,7 +486,7 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 				Link = &Data->Links[Target.Index];
 			}
 
-			if (!Link && !Model.StateModel.IsFoldedAt(Query->RecordingTime))
+			if (!Link)
 			{
 				Model.StateModel.ReadAt(Query->RecordingTime, 1., LinkState);
 				const FNavigationCursorMesh* const Mesh = LinkState.Meshes.Find(ResolveNavmesh(*Query));
@@ -491,13 +520,13 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 			AddRow(ESection::Item, LOCTEXT("Direction", "Recorded link direction"),
 				Link ? Link->bBidirectional ? LOCTEXT("BothWays", "Both ways") :
 					LOCTEXT("OneWay", "One way") : LOCTEXT("MissingDirection", "Link direction not recorded."));
-			for (int32 PointIndex = 0; PointIndex + 1 < Query->Points.Num(); ++PointIndex)
+			for (int32 PointIndex = 0; PointIndex + 1 < QueryPoints.Num(); ++PointIndex)
 			{
-				if (Query->Points[PointIndex].Link != Target.ItemId
+				if (QueryPoints[PointIndex].Link != Target.ItemId
 					|| (Target.TraversalPointIndex != INDEX_NONE && Target.TraversalPointIndex != PointIndex)
 					|| (Link && !FNavigationPathfindingDrawData::IsLinkTraversal(*Link, Target.ItemId,
-						Query->Points[PointIndex].Location, Query->Points[PointIndex + 1].Location))
-					|| (!Target.ItemId && !FNavMeshNodeFlags(Query->Points[PointIndex].Flags).IsNavLink()))
+						QueryPoints[PointIndex].Location, QueryPoints[PointIndex + 1].Location))
+					|| (!Target.ItemId && !FNavMeshNodeFlags(QueryPoints[PointIndex].Flags).IsNavLink()))
 				{
 					continue;
 				}
@@ -505,28 +534,30 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 				FNavigationPathfindingDetailRow& Segment = Details.Rows.AddDefaulted_GetRef();
 				Segment.Label = LOCTEXT("TraversalSegment", "Recorded traversal");
 				Segment.Target = {Target.Query, EKind::Segment, 0, PointIndex};
-				Segment.Value = GetPathfindingItemTitle(Segment.Target, Query->Points.Num());
-				Segment.Bounds = GetItemBounds(Segment.Target);
+				Segment.Value = GetPathfindingItemTitle(Segment.Target, QueryPoints.Num());
+				Segment.Bounds = FBox(ForceInit);
+				Segment.Bounds += QueryPoints[PointIndex].Location;
+				Segment.Bounds += QueryPoints[PointIndex + 1].Location;
 				Segment.bSelect = true;
 				if (Link && FNavigationPathfindingDrawData::IsLinkTraversal(*Link, Target.ItemId,
-					Query->Points[PointIndex].Location, Query->Points[PointIndex + 1].Location))
+					QueryPoints[PointIndex].Location, QueryPoints[PointIndex + 1].Location))
 				{
 					bool bForward = false;
 					FNavigationPathfindingDrawData::IsLinkTraversal(*Link, Target.ItemId,
-						Query->Points[PointIndex].Location, Query->Points[PointIndex + 1].Location, &bForward);
+						QueryPoints[PointIndex].Location, QueryPoints[PointIndex + 1].Location, &bForward);
 					AddRow(ESection::Item, LOCTEXT("TraversalDirection", "Traversal direction"), bForward ?
 						LOCTEXT("StartToEnd", "Start -> end") : LOCTEXT("EndToStart", "End -> start"));
 				}
 			}
 		}
 	}
-	else if (Target.Kind == EKind::Point && Query->Points.IsValidIndex(Target.Index))
+	else if (Target.Kind == EKind::Point && QueryPoints.IsValidIndex(Target.Index))
 	{
-		const UE::Navigation::FPathfindingPoint& Point = Query->Points[Target.Index];
+		const UE::Navigation::FPathfindingPoint& Point = QueryPoints[Target.Index];
 		AddRow(ESection::Item, LOCTEXT("ReturnedPoint", "Position"), GetPathfindingPositionText(Point.Location));
 		Details.Rows.Last().ToolTip = GetPathfindingPositionText(Point.Location);
 
-		if (Query->Points.Num() == 1)
+		if (QueryPoints.Num() == 1)
 		{
 			AddEndpoint(ESection::Item, LOCTEXT("SingleRequestedEnd", "Requested destination"),
 				Query->End, EKind::RequestedEnd, INDEX_NONE, Point.Location);
@@ -536,13 +567,13 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 	}
 	else if (Target.Kind == EKind::DestinationGap)
 	{
-		if (Query->bPartial && !Query->Points.IsEmpty())
+		if (Query->bPartial && !QueryPoints.IsEmpty())
 		{
 			AddRow(ESection::Item, LOCTEXT("GapLength", "Straight-line gap"),
-				GetPathfindingLengthText(FVector::Distance(Query->Points.Last().Location, Query->End)));
+				GetPathfindingLengthText(FVector::Distance(QueryPoints.Last().Location, Query->End)));
 			Details.Rows.Last().ToolTip = LOCTEXT("NotRoute", "Straight-line separation; not a traversable path segment.");
-			AddEndpoint(ESection::EngineItem, LOCTEXT("GapFrom", "Returned end"), Query->Points.Last().Location,
-				EKind::Point, Query->Points.Num() - 1, Query->End);
+			AddEndpoint(ESection::EngineItem, LOCTEXT("GapFrom", "Returned end"), QueryPoints.Last().Location,
+				EKind::Point, QueryPoints.Num() - 1, Query->End);
 			AddEndpoint(ESection::EngineItem, LOCTEXT("GapTo", "Requested destination"), Query->End,
 				EKind::RequestedEnd, INDEX_NONE, Query->End);
 
@@ -596,8 +627,8 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 	}
 
 	const bool bRequestedEndpoint = Target.Kind == EKind::RequestedStart || Target.Kind == EKind::RequestedEnd;
-	const bool bReturnedEndpoint = Target.Kind == EKind::Point && Query->Points.IsValidIndex(Target.Index) &&
-		(Target.Index == 0 || Target.Index == Query->Points.Num() - 1);
+	const bool bReturnedEndpoint = Target.Kind == EKind::Point && QueryPoints.IsValidIndex(Target.Index) &&
+		(Target.Index == 0 || Target.Index == QueryPoints.Num() - 1);
 	if (bRequestedEndpoint || bReturnedEndpoint)
 	{
 		const bool bStart = Target.Kind == EKind::RequestedStart || (bReturnedEndpoint && Target.Index == 0);
@@ -606,22 +637,22 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 		{
 			AddEndpoint(ESection::Item, bStart ? LOCTEXT("RequestedStart", "Requested start") :
 				LOCTEXT("RequestedEnd", "Requested destination"), Requested,
-				bStart ? EKind::RequestedStart : EKind::RequestedEnd, INDEX_NONE, Query->Points[Target.Index].Location);
+				bStart ? EKind::RequestedStart : EKind::RequestedEnd, INDEX_NONE, QueryPoints[Target.Index].Location);
 		}
-		else if (!Query->Points.IsEmpty())
+		else if (!QueryPoints.IsEmpty())
 		{
-			const int32 Index = bStart ? 0 : Query->Points.Num() - 1;
+			const int32 Index = bStart ? 0 : QueryPoints.Num() - 1;
 			AddEndpoint(ESection::Item, bStart ? LOCTEXT("ReturnedStart", "Returned start") :
-				LOCTEXT("ReturnedEnd", "Returned end"), Query->Points[Index].Location, EKind::Point, Index, Requested);
+				LOCTEXT("ReturnedEnd", "Returned end"), QueryPoints[Index].Location, EKind::Point, Index, Requested);
 		}
 		else
 		{
 			AddRow(ESection::Item, LOCTEXT("Returned", "Returned"), LOCTEXT("NoReturnedPath", "No returned path"));
 		}
 
-		if (!Query->Points.IsEmpty())
+		if (!QueryPoints.IsEmpty())
 		{
-			const double Difference = FVector::Distance(Requested, Query->Points[bStart ? 0 : Query->Points.Num() - 1].Location);
+			const double Difference = FVector::Distance(Requested, QueryPoints[bStart ? 0 : QueryPoints.Num() - 1].Location);
 			if (Difference > 0.)
 			{
 				AddRow(ESection::Item, bStart ? LOCTEXT("StartOffset", "Returned start offset") :
@@ -635,10 +666,10 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 		const ESection Section = Target.Kind == EKind::Query ? ESection::Endpoints : ESection::Item;
 		AddEndpoint(Section, LOCTEXT("RequestedStart", "Requested start"),
 			Query->Start, EKind::RequestedStart, INDEX_NONE, Query->Start);
-		if (!Query->Points.IsEmpty())
+		if (!QueryPoints.IsEmpty())
 		{
 			AddEndpoint(Section, LOCTEXT("ReturnedStart", "Returned start"),
-				Query->Points[0].Location, EKind::Point, 0, Query->Start);
+				QueryPoints[0].Location, EKind::Point, 0, Query->Start);
 		}
 		else
 		{
@@ -647,10 +678,10 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 
 		AddEndpoint(Section, LOCTEXT("RequestedEnd", "Requested destination"),
 			Query->End, EKind::RequestedEnd, INDEX_NONE, Query->End);
-		if (!Query->Points.IsEmpty())
+		if (!QueryPoints.IsEmpty())
 		{
 			AddEndpoint(Section, LOCTEXT("ReturnedEnd", "Returned end"),
-				Query->Points.Last().Location, EKind::Point, Query->Points.Num() - 1, Query->End);
+				QueryPoints.Last().Location, EKind::Point, QueryPoints.Num() - 1, Query->End);
 		}
 		else
 		{
@@ -658,9 +689,9 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 		}
 	}
 
-	if (Target.Kind == EKind::Query && !Query->Points.IsEmpty())
+	if (Target.Kind == EKind::Query && !QueryPoints.IsEmpty())
 	{
-		const double Difference = FVector::Distance(Query->Points.Last().Location, Query->End);
+		const double Difference = FVector::Distance(QueryPoints.Last().Location, Query->End);
 		if (Difference > 0. && !(Query->bPartial && Difference > PathfindingMarkerTolerance))
 		{
 			AddRow(ESection::Endpoints, LOCTEXT("DestinationOffset", "Distance to requested destination"), GetPathfindingLengthText(Difference));
@@ -675,7 +706,7 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 			Gap.Label = LOCTEXT("Gap", "Distance to requested destination");
 			Gap.Value = GetPathfindingLengthText(Difference);
 			Gap.Target = {Target.Query, EKind::DestinationGap};
-			Gap.Bounds = FBox(Query->Points.Last().Location, Query->Points.Last().Location);
+			Gap.Bounds = FBox(QueryPoints.Last().Location, QueryPoints.Last().Location);
 			Gap.Bounds += Query->End;
 			Gap.bSelect = true;
 			Gap.ToolTip = LOCTEXT("DifferenceTip",
@@ -685,12 +716,12 @@ FNavigationPathfindingItemDetails FNavigationPathfindingViewModel::ReadItemDetai
 
 	if (Target.Kind == EKind::Query)
 	{
-		for (int32 PointIndex = 1; PointIndex + 1 < Query->Points.Num(); ++PointIndex)
+		for (int32 PointIndex = 1; PointIndex + 1 < QueryPoints.Num(); ++PointIndex)
 		{
 			AddEndpoint(ESection::EnginePath,
-				GetPathfindingItemTitle({Target.Query, EKind::Point, Query->Points[PointIndex].Polygon, PointIndex}, Query->Points.Num()),
-				Query->Points[PointIndex].Location, EKind::Point, PointIndex, Query->Points[PointIndex].Location);
-			Details.Rows.Last().Value = GetPathfindingPositionText(Query->Points[PointIndex].Location);
+				GetPathfindingItemTitle({Target.Query, EKind::Point, QueryPoints[PointIndex].Polygon, PointIndex}, QueryPoints.Num()),
+				QueryPoints[PointIndex].Location, EKind::Point, PointIndex, QueryPoints[PointIndex].Location);
+			Details.Rows.Last().Value = GetPathfindingPositionText(QueryPoints[PointIndex].Location);
 		}
 
 		if (Query->Kind == UE::Navigation::EPathfindingRecordKind::RejectedAttempt)

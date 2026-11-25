@@ -187,7 +187,7 @@ public:
 	static FNavigationHoverPointer GetHoverPointer(bool bMouseCaptured, bool bCursorVisible, const FIntPoint& ViewportSize,
 		const FIntPoint& MousePosition);
 	/** True while a pin gesture stays within the screen-space click tolerance. */
-	static bool IsPinClick(const FVector2D& DownPosition, const FVector2D& Position);
+	static bool IsPinClick(const FVector2f& DownPosition, const FVector2f& Position);
 	/** Card tabs in the order they show. */
 	enum class ECardTab : uint8
 	{
@@ -277,7 +277,7 @@ private:
 		FVector RayOrigin = FVector::ZeroVector;
 		FVector RayDirection = FVector::ZeroVector;
 		FIntPoint ViewportSize = FIntPoint::ZeroValue;
-		FVector2D ScreenPosition = FVector2D::ZeroVector;
+		FVector2f ScreenPosition = FVector2f::ZeroVector;
 		FGeometry Geometry;
 		bool bCrosshair = false;
 		bool bPlayerView = false;
@@ -347,8 +347,6 @@ private:
 	TAttribute<float> GetCardWrapWidth(float ReservedWidth) const;
 	ECardTab GetSelectedTab() const;
 	FText GetWorldLabel() const;
-	/** The folded history notice while the cursor is before the fold, else empty. */
-	FString GetFoldedNotice() const;
 	FText GetWorldHint() const;
 	bool IsCurrentSession() const;
 	bool IsHoverCurrent() const;

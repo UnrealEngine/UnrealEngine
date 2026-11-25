@@ -101,14 +101,21 @@ bool FNavigationLocalTransportIdentityTest::RunTest(const FString&)
 	const TSharedRef<UE::Navigation::Rewind::FRecordingTransport> LocalTransport =
 		MakeShared<UE::Navigation::Rewind::FRecordingTransport>();
 	LocalTransport->bLocalTarget = true;
+	// A mutation must carry the runtime identity and control epoch, so only the stale session can cause the rejection.
 	FNavigationPolygonRecordingRequestMessage Restore = Query;
+	Restore.RuntimeId = Before.RuntimeId;
+	Restore.ControlEpoch = Before.ControlEpoch;
 	Restore.bSetEnabled = true;
 	Restore.bEnabled = Before.bDesiredEnabled;
 	Restore.ControlClientId = FGuid::NewGuid();
-	Restore.MutationSequence = 1;
+	Restore.MutationSequence = 2;
 	ON_SCOPE_EXIT
 	{
-		UE::NavigationInsights::ApplyLocalPolygonRecordingRequest(Restore);
+		// Restoring only after a wrongly accepted mutation keeps a passing run from leaving a preference behind.
+		if (UE::NavigationInsights::ApplyLocalPolygonRecordingRequest(Query).bDesiredEnabled != Before.bDesiredEnabled)
+		{
+			UE::NavigationInsights::ApplyLocalPolygonRecordingRequest(Restore);
+		}
 		LocalTransport->Stop();
 	};
 
@@ -119,6 +126,7 @@ bool FNavigationLocalTransportIdentityTest::RunTest(const FString&)
 	FNavigationPolygonRecordingRequestMessage Stale = Restore;
 	Stale.RequestId = FGuid::NewGuid();
 	Stale.SessionId = FGuid::NewGuid();
+	Stale.MutationSequence = 1;
 	Stale.bEnabled = !Before.bDesiredEnabled;
 	LocalTransport->Publish(Stale);
 	const FNavigationPolygonRecordingStatusMessage After =

@@ -6,6 +6,7 @@
 
 #include "AI/Navigation/NavigationTypes.h"
 #include "Detour/DetourStatus.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -56,7 +57,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = Time;
-		Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+		Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 		Model.AppendNavigationEvent(Event);
 	};
 	if (Parameters == TEXT("BoundaryClusterWork"))
@@ -83,7 +84,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 				FNavigationStateEvent Event;
 				Event.Kind = ENavigationRecordKind::Pathfind;
 				Event.Time = Query.RecordingTime;
-				Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+				Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 				Model.AppendNavigationEvent(Event);
 			}
 
@@ -111,7 +112,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 			FNavigationStateEvent Event;
 			Event.Kind = ENavigationRecordKind::Pathfind;
 			Event.Time = MatchingHardFailure.RecordingTime;
-			Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(MatchingHardFailure));
+			Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(MatchingHardFailure)));
 			Model.AppendNavigationEvent(Event);
 			Model.GetPathfindingIssues(Issues, DBL_MAX, 0, 0, &Visits);
 			TestTrue(TEXT("An admitted hard failure invalidates the exact negative boundary probe"),
@@ -142,7 +143,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 				FNavigationStateEvent Event;
 				Event.Kind = ENavigationRecordKind::Pathfind;
 				Event.Time = Query.RecordingTime;
-				Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+				Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 				Model.AppendNavigationEvent(Event);
 			}
 		}
@@ -175,7 +176,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = HardFailure.RecordingTime;
-		Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(HardFailure));
+		Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(HardFailure)));
 		Model.AppendNavigationEvent(Event);
 		Model.GetPathfindingIssues(Issues, DBL_MAX, 0, 0, &Visits);
 		TestTrue(TEXT("A hard failure retains an information hint for its burst"),
@@ -201,7 +202,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 			Query.bPartial = bPartial;
 			Query.bAllowPartial = bPartial;
 			Event.Time = Query.RecordingTime;
-			Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+			Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 			Model.AppendNavigationEvent(Event);
 		}
 
@@ -216,7 +217,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 		MatchingHardFailure.Start = FVector(24., 24., 24.);
 		MatchingHardFailure.Result = static_cast<uint8>(ENavigationQueryResult::Fail);
 		Event.Time = MatchingHardFailure.RecordingTime;
-		Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(MatchingHardFailure));
+		Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(MatchingHardFailure)));
 		Model.AppendNavigationEvent(Event);
 		Model.GetPathfindingIssues(Issues, DBL_MAX, 0, 0, &Visits);
 		TestTrue(TEXT("A new hard failure invalidates the negative endpoint probe"),
@@ -238,7 +239,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 			Query.bPartial = bPartial;
 			Query.bAllowPartial = bPartial;
 			Event.Time = Query.RecordingTime;
-			Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+			Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 			Model.AppendNavigationEvent(Event);
 		}
 
@@ -274,7 +275,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 			MakeShared<UE::Navigation::FPathfindingFilterSnapshot, ESPMode::ThreadSafe>(Filter));
 		FNavigationStateEvent Event;
 		Event.Kind = ENavigationRecordKind::Pathfind;
-		Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Decoded));
+		Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Decoded)));
 		Model.AppendNavigationEvent(Event);
 		FNavigationPathfindingViewModel& View = Model.GetPathfindingViewModel();
 		TArray<FNavigationPathfindingIssue> Issues;
@@ -307,7 +308,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 		Model.SetSession(Session);
 		Model.Refresh(Session, Model.GetSessionGeneration());
 		int32 ResolvedRows = 0;
-		for (const TSharedPtr<FNavigationEventRow>& Row : Model.Events)
+		for (const TSharedPtr<FNavigationEventRow>& Row : Model.GetEvents())
 		{
 			if (Row->Kind == ENavigationRecordKind::PathAsync || Row->Kind == ENavigationRecordKind::PathInvalidated)
 			{
@@ -332,7 +333,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 			FNavigationStateEvent Event;
 			Event.Kind = ENavigationRecordKind::Pathfind;
 			Event.Time = Query.RecordingTime;
-			Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+			Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 			Model.AppendNavigationEvent(Event);
 		}
 		FNavigationPathfindingViewModel& View = Model.GetPathfindingViewModel();
@@ -369,7 +370,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 			FNavigationStateEvent Event;
 			Event.Time = Query.RecordingTime;
 			Event.Kind = ENavigationRecordKind::Pathfind;
-			Event.Pathfinding = MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query));
+			Event.SetPathfinding(MakeShared<FPathfindingRecord, ESPMode::ThreadSafe>(MoveTemp(Query)));
 			Model.AppendNavigationEvent(Event);
 		}
 		TArray<FNavigationPathfindingIssue> Issues;
@@ -456,13 +457,15 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 			Dirty.NavDataId = 80;
 			Dirty.Time = 2.;
 			Dirty.Kind = ENavigationRecordKind::Dirty;
-			Dirty.Source = TEXT("Door");
+			FNavigationStateEventDirtyPayload& DirtyPayload = Dirty.GetOrAddDirtyPayload();
+			DirtyPayload.Source = TEXT("Door");
 			Dirty.Message = TEXT("Dirty: source=Door min_x=40 min_y=-5 min_z=-5 max_x=60 max_y=5 max_z=5");
-			Dirty.Bounds = FBox(FVector(40., -5., -5.), FVector(60., 5., 5.));
-			Dirty.MarkedTiles = {FIntPoint(1, 2)};
+			Dirty.SetBounds(FBox(FVector(40., -5., -5.), FVector(60., 5., 5.)));
+			DirtyPayload.MarkedTiles = {FIntPoint(1, 2)};
 			Provider->Append(Dirty);
 			Dirty.Time = 2.1;
-			Dirty.SourcePath = TEXT("/Recorded/OtherDoor");
+			Dirty.DirtyPayload = MakeShared<FNavigationStateEventDirtyPayload, ESPMode::ThreadSafe>(DirtyPayload);
+			Dirty.DirtyPayload->SourcePath = TEXT("/Recorded/OtherDoor");
 			Provider->Append(Dirty);
 			Dirty.NavDataId = 81;
 			Provider->Append(Dirty);
@@ -575,7 +578,8 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Unchanged display never repeats issue analysis"), View.IssueBuilds, uint64(1));
 		FNavigationStateEvent Metric;
 		Metric.Time = 10.;
-		Metric.Metrics.Add(1.);
+		const double MetricValues[] = {1.};
+		Metric.SetMetrics(MetricValues);
 		Model.AppendNavigationEvent(Metric);
 		View.Refresh();
 		View.ReadIssues({}, Issues);
@@ -589,6 +593,148 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("PathfindingUIHistory pathfinds=10001 initial_ms=%.3f cached_100_and_append_ms=%.3f index_builds=%llu issue_builds=%llu"),
 			(Indexed - Begin) * 1000., (FPlatformTime::Seconds() - Indexed) * 1000., View.IndexBuilds, View.IssueBuilds));
 	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationLiveDirtyThrottleCatchUpTest,
+	"System.Navigation.Insights.Pathfinding.LiveThrottleCatchesUpDirtyOnStop",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationLiveDirtyThrottleCatchUpTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation;
+	struct FLiveControlSession final : public TraceServices::IAnalysisSession
+	{
+		explicit FLiveControlSession(TSharedRef<TraceServices::IAnalysisSession> InInner)
+			: Inner(MoveTemp(InInner))
+		{
+		}
+
+		virtual void Stop(bool bAndWait = false) const override { Inner->Stop(bAndWait); }
+		virtual void Wait() const override { Inner->Wait(); }
+		virtual const TCHAR* GetName() const override { return Inner->GetName(); }
+		virtual uint32 GetTraceId() const override { return Inner->GetTraceId(); }
+		virtual bool IsAnalysisComplete() const override { return bComplete; }
+		virtual double GetDurationSeconds() const override { return Inner->GetDurationSeconds(); }
+		virtual void UpdateDurationSeconds(double Duration) override { Inner->UpdateDurationSeconds(Duration); }
+		virtual double GetBaseDateTime() const override { return Inner->GetBaseDateTime(); }
+		virtual void SetBaseDateTime(double InBaseDateTime) override { Inner->SetBaseDateTime(InBaseDateTime); }
+		virtual uint32 GetMetadataCount() const override { return Inner->GetMetadataCount(); }
+		virtual void EnumerateMetadata(TFunctionRef<void(const TraceServices::FTraceSessionMetadata&)> Callback) const override { Inner->EnumerateMetadata(Callback); }
+		virtual void AddMetadata(FName InName, int64 InValue) override { Inner->AddMetadata(InName, InValue); }
+		virtual void AddMetadata(FName InName, double InValue) override { Inner->AddMetadata(InName, InValue); }
+		virtual void AddMetadata(FName InName, FString InValue) override { Inner->AddMetadata(InName, InValue); }
+		virtual uint32 GetNumPendingMessages() const override { return Inner->GetNumPendingMessages(); }
+		virtual TArray<TraceServices::FAnalysisMessage> DrainPendingMessages() override { return Inner->DrainPendingMessages(); }
+		virtual void BeginRead() const override { Inner->BeginRead(); }
+		virtual void EndRead() const override { Inner->EndRead(); }
+		virtual void ReadAccessCheck() const override { Inner->ReadAccessCheck(); }
+		virtual void BeginEdit() override { Inner->BeginEdit(); }
+		virtual void EndEdit() override { Inner->EndEdit(); }
+		virtual void WriteAccessCheck() override { Inner->WriteAccessCheck(); }
+		virtual TraceServices::ILinearAllocator& GetLinearAllocator() override { return Inner->GetLinearAllocator(); }
+		virtual TraceServices::IStringStore& GetStringStore() override { return Inner->GetStringStore(); }
+		virtual const TCHAR* StoreString(const TCHAR* String) override { return Inner->StoreString(String); }
+		virtual const TCHAR* StoreString(const FStringView& String) override { return Inner->StoreString(String); }
+		virtual TraceServices::IAnalysisCache& GetCache() override { return Inner->GetCache(); }
+		virtual void AddAnalyzer(UE::Trace::IAnalyzer* Analyzer) override { Inner->AddAnalyzer(Analyzer); }
+		virtual void AddAnalyzer(TSharedRef<UE::Trace::IAnalyzer> Analyzer) override { Inner->AddAnalyzer(Analyzer); }
+		virtual void AddProvider(const FName& Name, TSharedPtr<TraceServices::IProvider> Provider,
+			TSharedPtr<TraceServices::IEditableProvider> EditableProvider = nullptr) override
+		{
+			Inner->AddProvider(Name, MoveTemp(Provider), MoveTemp(EditableProvider));
+		}
+
+		TSharedRef<TraceServices::IAnalysisSession> Inner;
+		bool bComplete = false;
+
+	private:
+		virtual const TraceServices::IProvider* ReadProviderPrivate(const FName& Name) const override
+		{
+			return Inner->ReadProvider<TraceServices::IProvider>(Name);
+		}
+		virtual TraceServices::IEditableProvider* EditProviderPrivate(const FName& Name) override
+		{
+			return Inner->EditProvider<TraceServices::IEditableProvider>(Name);
+		}
+	};
+
+	IConsoleVariable* const LiveRefreshVar = IConsoleManager::Get().FindConsoleVariable(TEXT("NavigationRewind.LiveIndexRefreshSeconds"));
+	const float PreviousLiveRefresh = LiveRefreshVar ? LiveRefreshVar->GetFloat() : 1.f;
+	ON_SCOPE_EXIT
+	{
+		if (LiveRefreshVar)
+		{
+			LiveRefreshVar->SetWithCurrentPriority(PreviousLiveRefresh);
+		}
+	};
+	if (LiveRefreshVar)
+	{
+		LiveRefreshVar->SetWithCurrentPriority(60.f);
+	}
+
+	const TSharedRef<TraceServices::IAnalysisSession> BaseSession =
+		TraceServices::CreateAnalysisSession(0, TEXT("NavigationLiveDirtyCatchUp"), nullptr).ToSharedRef();
+	const TSharedRef<FNavigationTilesProvider> Provider = MakeShared<FNavigationTilesProvider>();
+	BaseSession->AddProvider("NavigationTilesProvider", Provider, Provider);
+	const TSharedRef<FLiveControlSession> Session = MakeShared<FLiveControlSession>(BaseSession);
+
+	{
+		TraceServices::FProviderEditScopeLock Edit(*Provider);
+		Provider->AppendPathfindingIdentity({8, 80, 10, 0, TEXT("NavMesh")});
+		FPathfindingRecord Query;
+		Query.Id = 1;
+		Query.NavDataId = 8;
+		Query.WorldId = 10;
+		Query.PathId = 20;
+		Query.Revision = 1;
+		Query.RecordingTime = 1.;
+		Query.Points = {{FVector::ZeroVector, 100, 0, 0}, {FVector(100., 0., 0.), 101, 0, 0}};
+		Provider->AppendPathfinding(Query);
+	}
+
+	FNavigationEventReadModel Model;
+	Model.SetSession(Session);
+	Model.Refresh(Session, Model.GetSessionGeneration());
+	TestTrue(TEXT("Session starts live while recording is active"), Model.IsAnalysisLive());
+
+	FNavigationPathfindingViewModel& View = Model.GetPathfindingViewModel();
+	TArray<FNavigationPathfindingDirtyRelationship> Relationships;
+	View.ReadQueryDirty(View.MakeKey(1), 5., Relationships);
+	TestTrue(TEXT("No dirty relationships exist before the dirty event arrives"), Relationships.IsEmpty());
+	const uint64 JoinBuildsBeforeDirty = View.DirtyJoinBuilds;
+
+	// Append a Dirty event while recording is still live and inside the 1 s live throttle window.
+	{
+		TraceServices::FProviderEditScopeLock Edit(*Provider);
+		FNavigationStateEvent Dirty;
+		Dirty.NavDataId = 80;
+		Dirty.Time = 2.;
+		Dirty.Kind = ENavigationRecordKind::Dirty;
+		FNavigationStateEventDirtyPayload& DirtyPayload = Dirty.GetOrAddDirtyPayload();
+		DirtyPayload.Source = TEXT("Door");
+		Dirty.Message = TEXT("Dirty: source=Door min_x=40 min_y=-5 min_z=-5 max_x=60 max_y=5 max_z=5");
+		Dirty.SetBounds(FBox(FVector(40., -5., -5.), FVector(60., 5., 5.)));
+		DirtyPayload.MarkedTiles = {FIntPoint(1, 2)};
+		Provider->Append(Dirty);
+	}
+	Model.Refresh(Session, Model.GetSessionGeneration());
+
+	// While live inside the 1 s window, Refresh() defers clearing the dirty relationship cache.
+	View.Refresh();
+	View.ReadQueryDirty(View.MakeKey(1), 5., Relationships);
+	TestTrue(TEXT("Live throttle defers dirty relationship cache invalidation inside the interval"), Relationships.IsEmpty());
+	TestEqual(TEXT("Deferred live refresh does not rebuild dirty joins inside the interval"),
+		View.DirtyJoinBuilds, JoinBuildsBeforeDirty);
+
+	// As soon as analysis stops being live, the very first Refresh() clears the stale dirty cache and catches up.
+	Session->bComplete = true;
+	TestFalse(TEXT("Session reports not live after analysis completes"), Model.IsAnalysisLive());
+	View.Refresh();
+	View.ReadQueryDirty(View.MakeKey(1), 5., Relationships);
+	TestEqual(TEXT("First Refresh after analysis stops catches up the deferred dirty relationship"), Relationships.Num(), 1);
+	TestEqual(TEXT("Catch-up rebuilds dirty joins once"), View.DirtyJoinBuilds, JoinBuildsBeforeDirty + 1);
 
 	return !HasAnyErrors();
 }

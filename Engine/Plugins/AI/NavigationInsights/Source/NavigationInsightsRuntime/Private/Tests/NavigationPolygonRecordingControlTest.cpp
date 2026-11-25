@@ -174,10 +174,6 @@ namespace UE::Navigation::Private
 
 		return Result;
 	}
-}
-
-using namespace UE::Navigation;
-using UE::Navigation::Private::FPolygonControlFixture;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPolygonMutationOrderingTest,
 	"System.Navigation.Insights.DirtyStats.RecordingControl.DelayedMutationRetry",
@@ -188,6 +184,7 @@ bool FNavigationPolygonMutationOrderingTest::RunTest(const FString& Parameters)
 	FPolygonControlFixture Fixture;
 	FNavigationPolygonRecordingControl Control(Fixture.MakeOperations());
 	Control.RecordingStarted();
+	const int32 InitialToggles = Fixture.ToggleCount;
 	FNavigationPolygonRecordingRequestMessage Invalid = Fixture.Request();
 	Invalid.ControlClientId.Invalidate();
 	TestEqual(TEXT("Mutations require a control identity"),
@@ -196,7 +193,7 @@ bool FNavigationPolygonMutationOrderingTest::RunTest(const FString& Parameters)
 	Invalid.MutationSequence = 0;
 	TestEqual(TEXT("Mutations require a nonzero sequence"),
 		Control.HandleLocalRequest(Invalid).Status.Reason, ENavigationPolygonRecordingReason::InvalidMutation);
-	TestEqual(TEXT("Malformed mutations cannot toggle the channel"), Fixture.ToggleCount, 0);
+	TestEqual(TEXT("Malformed mutations cannot toggle the channel"), Fixture.ToggleCount, InitialToggles);
 	FNavigationPolygonRecordingRequestMessage Enable = Fixture.Request(true);
 	Enable.ControlClientId = FGuid::NewGuid();
 	Enable.MutationSequence = 1;
@@ -243,7 +240,7 @@ bool FNavigationPolygonMutationOrderingTest::RunTest(const FString& Parameters)
 	Enable.ControlClientId = Disable.ControlClientId;
 	Enable.ControlEpoch = Disable.ControlEpoch;
 	TestTrue(TEXT("The older mutation has the admitted client's current epoch"),
-		Enable.MutationSequence < Disable.MutationSequence);
+		Enable.MutationSequence < Disable.MutationSequence); //-V547
 	TestFalse(TEXT("Capacity cannot evict the admitted client's retry protection"),
 		Control.HandleLocalRequest(Enable).Status.bDesiredEnabled);
 	for (int32 ClientIndex = 0; ClientIndex < 255; ++ClientIndex)
@@ -357,8 +354,6 @@ bool FNavigationPolygonLocalRequestTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-namespace UE::Navigation::Private
-{
 	struct FLocalPolygonStatuses
 	{
 		TArray<FNavigationPolygonRecordingStatusMessage> Statuses;
@@ -489,7 +484,6 @@ namespace UE::Navigation::Private
 		double Deadline = 0.;
 		int32 Stage = 0;
 	};
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPolygonLocalStatusTest,
 	"System.Navigation.Insights.DirtyStats.RecordingControl.LocalStatusStartedLatestDesiredGameThread",
@@ -867,6 +861,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPolygonFailedMutationTest,
 
 bool FNavigationPolygonFailedMutationTest::RunTest(const FString& Parameters)
 {
+	IConsoleVariable* const DefaultPolygonsVar = IConsoleManager::Get().FindConsoleVariable(
+		TEXT("ai.debug.nav.Recording.RecordPolygonsByDefault"));
+	const int32 PreviousDefaultPolygons = DefaultPolygonsVar ? DefaultPolygonsVar->GetInt() : 1;
+	ON_SCOPE_EXIT
+	{
+		if (DefaultPolygonsVar)
+		{
+			DefaultPolygonsVar->ReplaceCurrentPriorityAndTag(PreviousDefaultPolygons);
+		}
+	};
+	if (DefaultPolygonsVar)
+	{
+		DefaultPolygonsVar->ReplaceCurrentPriorityAndTag(0);
+	}
+
 	for (bool bPriorAccepted : {false, true})
 	{
 		FPolygonControlFixture Fixture;
@@ -1235,13 +1244,13 @@ bool FNavigationPolygonQueueDisableTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Only text records remain"), Queue.Num(), ExpectedTexts.Num());
 	TestEqual(TEXT("Administrative disable is not an overflow"), Queue.GetDroppedRecords(nullptr), uint64(0));
 	FNavigationDebugRecord Extra;
-	Extra.Text = TEXT("Frame: after_disable");
+	Extra.Kind = ENavigationDebugRecordKind::Polygon;
+	Extra.Polygon.Data.SetNumZeroed(64);
 	const uint64 ExtraBytes = Extra.GetSizeBytes();
 	Queue.SetLimits(60., 32, RetainedBytes + ExtraBytes - 1);
-	TestFalse(TEXT("Retained text still counts toward the exact byte limit"), Queue.Enqueue(MoveTemp(Extra), 1.));
+	TestFalse(TEXT("Retained text still counts toward the exact byte limit for polygons"), Queue.Enqueue(MoveTemp(Extra), 1.));
 	Queue.SetLimits(60., 32, RetainedBytes + ExtraBytes);
 	TestTrue(TEXT("Discarded polygon bytes no longer consume capacity"), Queue.Enqueue(MoveTemp(Extra), 1.));
-	ExpectedTexts.Add(TEXT("Frame: after_disable"));
 	for (const FString& Expected : ExpectedTexts)
 	{
 		FNavigationDebugRecord Record;
@@ -1251,7 +1260,10 @@ bool FNavigationPolygonQueueDisableTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Text order is preserved across compaction"), Record.Text, Expected);
 	}
 
-	TestEqual(TEXT("FIFO is empty after retained text dispatch"), Queue.Num(), 0);
+	FNavigationDebugRecord TrailingPolygon;
+	TestTrue(TEXT("The newly enqueued polygon follows the retained text records"), Queue.Dequeue(TrailingPolygon));
+	TestEqual(TEXT("Trailing record is the newly enqueued polygon"), TrailingPolygon.Kind, ENavigationDebugRecordKind::Polygon);
+	TestEqual(TEXT("FIFO is empty after dispatch"), Queue.Num(), 0);
 	TestEqual(TEXT("Byte-limit negative control remains accounted"),
 		Queue.GetDroppedRecords(nullptr), uint64(1));
 	Queue.DiscardPolygons();
@@ -1439,8 +1451,6 @@ bool FNavigationPolygonRealGateTest::RunTest(const FString& Parameters)
 #endif
 
 #if WITH_NAVIGATION_INSIGHTS_REWIND
-namespace UE::Navigation::Private
-{
 	using namespace UE::TraceBasedDebuggers;
 
 	struct FTransportRuntime
@@ -1783,7 +1793,6 @@ namespace UE::Navigation::Private
 		int32 Stage = 0;
 		int32 WrapperIndex = 0;
 	};
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPolygonExternalBusTest,
 	"System.Navigation.Insights.DirtyStats.RecordingControl.ExternalBusIdentityIsolationAndRebuild",
@@ -1821,5 +1830,353 @@ bool FNavigationPolygonDefaultBusTest::RunTest(const FString& Parameters)
 	return true;
 }
 #endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationPolygonDefaultByCVarTest,
+	"System.Navigation.Insights.DirtyStats.RecordingControl.RecordPolygonsByDefault",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationPolygonDefaultByCVarTest::RunTest(const FString& Parameters)
+{
+	IConsoleVariable* const DefaultVar = IConsoleManager::Get().FindConsoleVariable(
+		TEXT("ai.debug.nav.Recording.RecordPolygonsByDefault"));
+	if (!TestNotNull(TEXT("RecordPolygonsByDefault CVar exists"), DefaultVar))
+	{
+		return false;
+	}
+
+	const int32 PreviousDefault = DefaultVar->GetInt();
+	ON_SCOPE_EXIT
+	{
+		DefaultVar->ReplaceCurrentPriorityAndTag(PreviousDefault);
+	};
+
+	if ((DefaultVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByConstructor)
+	{
+		TestEqual(TEXT("RecordPolygonsByDefault defaults to 1"), PreviousDefault, 1);
+	}
+
+	// CVar = 1: recording starts with polygons enabled without an explicit UI request.
+	{
+		DefaultVar->ReplaceCurrentPriorityAndTag(1);
+		FPolygonControlFixture Fixture;
+		FNavigationPolygonRecordingControl Control(Fixture.MakeOperations());
+		FNavigationPolygonRecordingRequestMessage IdleQuery = Fixture.Request(false);
+		IdleQuery.bSetEnabled = false;
+		const FPolygonRecordingPublication Idle = Control.HandleLocalRequest(IdleQuery);
+		TestTrue(TEXT("With default 1, an idle status reports that the next recording records polygons"), Idle.Status.bRecordPolygonsByDefault);
+		TestFalse(TEXT("With default 1, an idle status keeps the stored preference unset"), Idle.Status.bDesiredEnabled);
+		TestFalse(TEXT("An idle status query does not enable the channel"), Fixture.Channel.bEnabled);
+
+		const FPolygonRecordingPublication Started = Control.RecordingStarted();
+		TestTrue(TEXT("With default 1, RecordingStarted enables the polygon channel"), Fixture.Channel.bEnabled);
+		TestTrue(TEXT("With default 1, status reports channel enabled"), Started.Status.bChannelEnabled);
+		TestTrue(TEXT("With default 1, status reports desired enabled"), Started.Status.bDesiredEnabled);
+
+		// UI override turns polygons off for the session.
+		FNavigationPolygonRecordingRequestMessage Disable = Fixture.Request(false);
+		const FPolygonRecordingPublication Overridden = Control.HandleLocalRequest(Disable);
+		TestFalse(TEXT("UI disable overrides the default for the session"), Fixture.Channel.bEnabled);
+		TestFalse(TEXT("UI disable reports channel disabled"), Overridden.Status.bChannelEnabled);
+		TestFalse(TEXT("UI disable reports desired disabled"), Overridden.Status.bDesiredEnabled);
+		TestFalse(TEXT("UI disable clears default-armed status"), Overridden.Status.bRecordPolygonsByDefault);
+
+		// Restarting the session keeps the explicit UI override.
+		const FPolygonRecordingPublication StoppedAfterOverride = Control.RecordingStopped();
+		TestFalse(TEXT("Idle status after explicit UI disable does not report default armed"),
+			StoppedAfterOverride.Status.bRecordPolygonsByDefault);
+		Control.RecordingStarted();
+		TestFalse(TEXT("Explicit UI disable persists across restart"), Fixture.Channel.bEnabled);
+		Control.Shutdown();
+	}
+
+	// CVar = 0: recording starts with polygons disabled; UI can still enable them.
+	{
+		DefaultVar->ReplaceCurrentPriorityAndTag(0);
+		FPolygonControlFixture Fixture;
+		FNavigationPolygonRecordingControl Control(Fixture.MakeOperations());
+		FNavigationPolygonRecordingRequestMessage IdleQuery = Fixture.Request(false);
+		IdleQuery.bSetEnabled = false;
+		TestFalse(TEXT("With default 0, an idle status reports that the next recording skips polygons"),
+			Control.HandleLocalRequest(IdleQuery).Status.bRecordPolygonsByDefault);
+		const FPolygonRecordingPublication Started = Control.RecordingStarted();
+		TestFalse(TEXT("With default 0, RecordingStarted leaves polygons disabled"), Fixture.Channel.bEnabled);
+		TestFalse(TEXT("With default 0, status reports channel disabled"), Started.Status.bChannelEnabled);
+		TestFalse(TEXT("With default 0, status reports desired disabled"), Started.Status.bDesiredEnabled);
+
+		// UI override turns polygons on for the session.
+		FNavigationPolygonRecordingRequestMessage Enable = Fixture.Request(true);
+		const FPolygonRecordingPublication Overridden = Control.HandleLocalRequest(Enable);
+		TestTrue(TEXT("UI enable overrides default 0"), Fixture.Channel.bEnabled);
+		TestTrue(TEXT("UI enable reports channel enabled"), Overridden.Status.bChannelEnabled);
+		Control.Shutdown();
+	}
+
+	// CVar = 1 with no mutation: ReplaceEndpoint keeps default polygon recording active while started.
+	{
+		DefaultVar->ReplaceCurrentPriorityAndTag(1);
+		FPolygonControlFixture Fixture;
+		FNavigationPolygonRecordingControl Control(Fixture.MakeOperations());
+		Control.RecordingStarted();
+		TestTrue(TEXT("Default 1 enabled channel before ReplaceEndpoint"), Fixture.Channel.bEnabled);
+		Control.ReplaceEndpoint();
+		TestTrue(TEXT("ReplaceEndpoint keeps default polygon recording active during a started recording"),
+			Fixture.Channel.bEnabled);
+		Control.RecordingStopped();
+		TestFalse(TEXT("Stop disables the channel after ReplaceEndpoint"), Fixture.Channel.bEnabled);
+		Control.Shutdown();
+	}
+
+	// CVar = 1 -> 0 during RecordingStarted retry disables the default-enabled channel.
+	{
+		DefaultVar->ReplaceCurrentPriorityAndTag(1);
+		FPolygonControlFixture Fixture;
+		FNavigationPolygonRecordingControl Control(Fixture.MakeOperations());
+		Control.RecordingStarted();
+		TestTrue(TEXT("First RecordingStarted enables default channel"), Fixture.Channel.bEnabled);
+		DefaultVar->ReplaceCurrentPriorityAndTag(0);
+		Control.RecordingStarted();
+		TestFalse(TEXT("Retry with CVar=0 disables the previously default-enabled channel"), Fixture.Channel.bEnabled);
+		Control.Shutdown();
+	}
+
+	// CVar = 1 with no mutation: limits-only sync updates limits without locking in an explicit enable preference (BugHawk 970983).
+	{
+		DefaultVar->ReplaceCurrentPriorityAndTag(1);
+		FPolygonControlFixture Fixture;
+		FPolygonRecordingOperations Operations = Fixture.MakeOperations();
+		Operations.ApplyRecordingLimits = SetNavigationTileRecordingLimits;
+		Operations.ClearRecordingLimits = ClearNavigationTileRecordingLimits;
+		FNavigationPolygonRecordingControl Control(MoveTemp(Operations));
+		ON_SCOPE_EXIT
+		{
+			Control.Shutdown();
+		};
+		Control.RecordingStarted();
+		TestTrue(TEXT("Default 1 enabled channel before limits-only sync"), Fixture.Channel.bEnabled);
+
+		FNavigationPolygonRecordingRequestMessage LimitsOnly = Fixture.Request(true);
+		LimitsOnly.bSetEnabled = false;
+		LimitsOnly.bSetRecordingLimits = true;
+		LimitsOnly.PolygonWindowTiles = 7;
+		LimitsOnly.PolygonBytesPerSecond = 524288;
+		const FPolygonRecordingPublication Synced = Control.HandleLocalRequest(LimitsOnly);
+		TestEqual(TEXT("Limits-only sync applies window tiles"), Synced.Status.PolygonWindowTiles, 7);
+		TestEqual(TEXT("Limits-only sync applies bytes per second"), Synced.Status.PolygonBytesPerSecond, 524288);
+
+		Control.RecordingStopped();
+		DefaultVar->ReplaceCurrentPriorityAndTag(0);
+		Control.RecordingStarted();
+		TestFalse(TEXT("Turning off default after limits-only sync disables polygons on next recording"), Fixture.Channel.bEnabled);
+	}
+
+	// CVar = 1 with no mutation: RecordingStopped disables the channel and clears desired.
+	{
+		DefaultVar->ReplaceCurrentPriorityAndTag(1);
+		FPolygonControlFixture Fixture;
+		FNavigationPolygonRecordingControl Control(Fixture.MakeOperations());
+		Control.RecordingStarted();
+		TestTrue(TEXT("Default 1 enabled channel on start"), Fixture.Channel.bEnabled);
+		const FPolygonRecordingPublication Stopped = Control.RecordingStopped();
+		TestFalse(TEXT("Stop disables the channel enabled by default"), Fixture.Channel.bEnabled);
+		TestFalse(TEXT("Stop clears default desired when no explicit UI mutation exists"), Stopped.Status.bDesiredEnabled);
+		Control.Shutdown();
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationInsightsKillSwitchTest,
+	"System.Navigation.Insights.DirtyStats.RecordingControl.KillSwitch",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationInsightsKillSwitchTest::RunTest(const FString& Parameters)
+{
+	if (IsNavigationInsightsActive() || IsNavigationInsightsCollectionRequested()
+		|| IsNavigationTileDebugEnabled() || IsNavigationEventsChannelEnabled()
+		|| IsNavigationPathfindingEnabled() || GetNavigationDebugObserver() != nullptr)
+	{
+		AddInfo(TEXT("Active navigation collection owns recording; the isolated kill-switch test is skipped."));
+		return true;
+	}
+
+	IConsoleVariable* const EnabledVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ai.debug.nav.Insights.Enabled"));
+	IConsoleVariable* const DefaultPolygonsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ai.debug.nav.Recording.RecordPolygonsByDefault"));
+	if (!TestNotNull(TEXT("ai.debug.nav.Insights.Enabled CVar exists"), EnabledVar)
+		|| !TestNotNull(TEXT("RecordPolygonsByDefault CVar exists"), DefaultPolygonsVar))
+	{
+		return false;
+	}
+
+	const int32 PreviousEnabled = EnabledVar->GetInt();
+	const int32 PreviousDefaultPolygons = DefaultPolygonsVar->GetInt();
+	const bool bWasEventsEnabled = IsNavigationEventsChannelEnabled();
+	const bool bWasPathfindingEnabled = IsNavigationPathfindingEnabled();
+	const bool bWasTilesEnabled = IsNavigationTileDebugEnabled();
+	ON_SCOPE_EXIT
+	{
+		EnabledVar->ReplaceCurrentPriorityAndTag(PreviousEnabled);
+		DefaultPolygonsVar->ReplaceCurrentPriorityAndTag(PreviousDefaultPolygons);
+		ToggleNavigationEventsChannel(bWasEventsEnabled);
+		ToggleNavigationPathfindingChannel(bWasPathfindingEnabled);
+		UE::Trace::ToggleChannel(TEXT("NavigationTiles"), bWasTilesEnabled);
+		PollNavigationInsightsGates();
+	};
+
+	if ((EnabledVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByConstructor)
+	{
+		TestEqual(TEXT("ai.debug.nav.Insights.Enabled defaults to 1"), PreviousEnabled, 1);
+	}
+	TestFalse(TEXT("Kill switch CVar is not read-only"), (EnabledVar->GetFlags() & ECVF_ReadOnly) != 0);
+	TestFalse(TEXT("Kill switch CVar is not cheat-only"), (EnabledVar->GetFlags() & ECVF_Cheat) != 0);
+
+	DefaultPolygonsVar->ReplaceCurrentPriorityAndTag(1);
+	EnabledVar->ReplaceCurrentPriorityAndTag(1);
+
+	// 1 -> 0 mid-collection stops collection and disables NI-owned channels.
+	{
+		FPolygonControlFixture Fixture;
+		const TSharedRef<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe> Control =
+			MakeShared<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe>(Fixture.MakeOperations());
+		FNavigationPolygonRecordingExtension Extension(Control);
+		Extension.RecordingStarted();
+		PollNavigationInsightsGates();
+		TestTrue(TEXT("Collection activates while enabled"), IsNavigationInsightsActive());
+		TestTrue(TEXT("Polygon channel enables by default while enabled"), Fixture.Channel.bEnabled);
+		TestTrue(TEXT("NavigationEvents channel enables while enabled"), IsNavigationEventsChannelEnabled());
+		TestTrue(TEXT("NavigationPathfinding channel enables while enabled"), IsNavigationPathfindingEnabled());
+
+		EnabledVar->ReplaceCurrentPriorityAndTag(0);
+		TestFalse(TEXT("1 -> 0 stops collection immediately via CVar handler"), IsNavigationInsightsActive());
+		TestFalse(TEXT("1 -> 0 disables polygon channel"), Fixture.Channel.bEnabled);
+		TestFalse(TEXT("1 -> 0 disables NavigationEvents channel"), IsNavigationEventsChannelEnabled());
+		TestFalse(TEXT("1 -> 0 disables NavigationPathfinding channel"), IsNavigationPathfindingEnabled());
+
+		Extension.RecordingStopped();
+		Extension.Shutdown();
+	}
+
+	// RecordingStarted while 0 enables nothing and starts no collection.
+	{
+		EnabledVar->ReplaceCurrentPriorityAndTag(0);
+		FPolygonControlFixture Fixture;
+		const TSharedRef<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe> Control =
+			MakeShared<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe>(Fixture.MakeOperations());
+		FNavigationPolygonRecordingExtension Extension(Control);
+		Extension.RecordingStarted();
+		PollNavigationInsightsGates();
+		TestFalse(TEXT("RecordingStarted with 0 does not start collection"), IsNavigationInsightsActive());
+		TestFalse(TEXT("RecordingStarted with 0 does not enable polygon channel"), Fixture.Channel.bEnabled);
+		TestFalse(TEXT("RecordingStarted with 0 does not enable NavigationEvents channel"), IsNavigationEventsChannelEnabled());
+		TestFalse(TEXT("RecordingStarted with 0 does not enable NavigationPathfinding channel"), IsNavigationPathfindingEnabled());
+
+		// 0 -> 1 restores normal behavior on the next recording.
+		EnabledVar->ReplaceCurrentPriorityAndTag(1);
+		Extension.RecordingStarted();
+		PollNavigationInsightsGates();
+		TestTrue(TEXT("0 -> 1 resumes collection on next RecordingStarted"), IsNavigationInsightsActive());
+		TestTrue(TEXT("0 -> 1 resumes default polygon channel"), Fixture.Channel.bEnabled);
+		TestTrue(TEXT("0 -> 1 resumes NavigationEvents channel"), IsNavigationEventsChannelEnabled());
+		TestTrue(TEXT("0 -> 1 resumes NavigationPathfinding channel"), IsNavigationPathfindingEnabled());
+
+		Extension.RecordingStopped();
+		Extension.Shutdown();
+	}
+
+	// Kill switch with an active explicit UI enable preference reports Accepted/None (not ApplyFailed/Rejected) (BugHawk 971796).
+	{
+		EnabledVar->ReplaceCurrentPriorityAndTag(1);
+		FPolygonControlFixture Fixture;
+		FNavigationPolygonRecordingControl Control(Fixture.MakeOperations());
+		Control.RecordingStarted();
+		const FPolygonRecordingPublication Armed = Control.HandleLocalRequest(Fixture.Request(true));
+		TestEqual(TEXT("UI enable is accepted while enabled"), Armed.Status.Result, ENavigationPolygonRecordingResult::Accepted);
+		TestTrue(TEXT("UI enable turns polygon channel on"), Fixture.Channel.bEnabled);
+
+		EnabledVar->ReplaceCurrentPriorityAndTag(0);
+		const FPolygonRecordingPublication Killed = Control.DisableForKillSwitch();
+		TestFalse(TEXT("Kill switch disables polygon channel with explicit UI preference"), Fixture.Channel.bEnabled);
+		TestEqual(TEXT("Kill switch status is Accepted, not Rejected"), Killed.Status.Result, ENavigationPolygonRecordingResult::Accepted);
+		TestEqual(TEXT("Kill switch status reason is None, not ApplyFailed"), Killed.Status.Reason, ENavigationPolygonRecordingReason::None);
+		TestFalse(TEXT("Kill switch status reports channel disabled"), Killed.Status.bChannelEnabled);
+
+		const FPolygonRecordingPublication WhileKilled = Control.HandleLocalRequest(Fixture.Request(true));
+		TestEqual(TEXT("UI enable while killed does not report ApplyFailed"), WhileKilled.Status.Result, ENavigationPolygonRecordingResult::Accepted);
+		TestEqual(TEXT("UI enable while killed has reason None"), WhileKilled.Status.Reason, ENavigationPolygonRecordingReason::None);
+		TestFalse(TEXT("UI enable while killed leaves polygon channel off"), Fixture.Channel.bEnabled);
+		Control.Shutdown();
+	}
+
+	// Channels enabled independently before RecordingStarted are restored to enabled when the kill switch triggers, while collection still stops (BugHawk 971815).
+	{
+		EnabledVar->ReplaceCurrentPriorityAndTag(1);
+		ToggleNavigationEventsChannel(true);
+		ToggleNavigationPathfindingChannel(false);
+		FPolygonControlFixture Fixture;
+		const TSharedRef<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe> Control =
+			MakeShared<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe>(Fixture.MakeOperations());
+		FNavigationPolygonRecordingExtension Extension(Control);
+		Extension.RecordingStarted();
+		PollNavigationInsightsGates();
+		TestTrue(TEXT("Collection activates with independent NavigationEvents channel"), IsNavigationInsightsActive());
+		TestTrue(TEXT("Extension enables NavigationPathfinding"), IsNavigationPathfindingEnabled());
+
+		EnabledVar->ReplaceCurrentPriorityAndTag(0);
+		TestFalse(TEXT("Kill switch stops collection even with independently enabled NavigationEvents"), IsNavigationInsightsActive());
+		TestTrue(TEXT("Kill switch restores independently enabled NavigationEvents channel"), IsNavigationEventsChannelEnabled());
+		TestFalse(TEXT("Kill switch turns off extension-enabled NavigationPathfinding channel"), IsNavigationPathfindingEnabled());
+
+		Extension.RecordingStopped();
+		Extension.Shutdown();
+		ToggleNavigationEventsChannel(false);
+		PollNavigationInsightsGates();
+	}
+
+	// The Rewind owner saves no original channel state, so the kill switch turns off every channel it enabled.
+	{
+		EnabledVar->ReplaceCurrentPriorityAndTag(1);
+		ToggleNavigationEventsChannel(false);
+		ToggleNavigationPathfindingChannel(false);
+		FPolygonControlFixture Fixture;
+		const TSharedRef<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe> Control =
+			MakeShared<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe>(Fixture.MakeOperations());
+		FNavigationPolygonRecordingExtension Extension(Control, EPolygonRecordingChannelOwner::Rewind);
+		Extension.RecordingStarted();
+		PollNavigationInsightsGates();
+		TestTrue(TEXT("Rewind-owned recording activates collection"), IsNavigationInsightsActive());
+		TestTrue(TEXT("Rewind-owned recording enables NavigationEvents"), IsNavigationEventsChannelEnabled());
+
+		EnabledVar->ReplaceCurrentPriorityAndTag(0);
+		TestFalse(TEXT("Kill switch stops Rewind-owned collection"), IsNavigationInsightsActive());
+		TestFalse(TEXT("Kill switch turns off Rewind-owned NavigationEvents channel"), IsNavigationEventsChannelEnabled());
+		TestFalse(TEXT("Kill switch turns off Rewind-owned NavigationPathfinding channel"), IsNavigationPathfindingEnabled());
+
+		Extension.RecordingStopped();
+		Extension.Shutdown();
+		ToggleNavigationEventsChannel(false);
+		ToggleNavigationPathfindingChannel(false);
+		PollNavigationInsightsGates();
+	}
+
+	// Direct NavigationTiles channel without a recording control clears editor viewpoints and stops collection on kill switch (BugHawk 971862).
+	{
+		EnabledVar->ReplaceCurrentPriorityAndTag(1);
+		UE::Trace::ToggleChannel(TEXT("NavigationTiles"), true);
+		PollNavigationInsightsGates();
+		TestTrue(TEXT("Direct NavigationTiles channel activates collection"), IsNavigationInsightsActive());
+		const FGuid ViewpointId = FGuid::NewGuid();
+		TestTrue(TEXT("Editor viewpoint registers while enabled"), SetNavigationEditorViewpoint(ViewpointId, FVector(10., 20., 30.), 10.f, 1.0));
+		TestEqual(TEXT("One editor viewpoint is active before kill switch"), GetNavigationEditorViewpoints(1.0).Num(), 1);
+
+		EnabledVar->ReplaceCurrentPriorityAndTag(0);
+		TestFalse(TEXT("Kill switch stops collection for direct NavigationTiles channel"), IsNavigationInsightsActive());
+		TestEqual(TEXT("Kill switch clears editor viewpoints without a recording control"), GetNavigationEditorViewpoints(1.0).Num(), 0);
+		UE::Trace::ToggleChannel(TEXT("NavigationTiles"), false);
+		PollNavigationInsightsGates();
+	}
+
+	return !HasAnyErrors();
+}
+
+} // namespace UE::Navigation::Private
 
 #endif

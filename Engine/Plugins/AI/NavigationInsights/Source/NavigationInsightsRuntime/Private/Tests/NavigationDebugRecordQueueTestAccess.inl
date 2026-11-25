@@ -7,7 +7,8 @@ uint64 UE::Navigation::FNavigationInsightsTestAccess::GetAllocatedSize(const FNa
 	uint64 Bytes = Queue.Records.GetAllocatedSize() + Queue.Dropped.GetAllocatedSize();
 	for (const FNavigationDebugRecord& Record : Queue.Records)
 	{
-		Bytes += Record.Text.GetAllocatedSize() + Record.Polygon.Data.GetAllocatedSize();
+		Bytes += Record.Text.GetAllocatedSize() + Record.Polygon.Data.GetAllocatedSize()
+			+ Record.Polygon.ViewerSource.DisplayName.GetAllocatedSize();
 	}
 
 	return Bytes;

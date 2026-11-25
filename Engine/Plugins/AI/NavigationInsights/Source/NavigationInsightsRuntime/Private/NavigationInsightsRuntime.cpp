@@ -78,6 +78,35 @@ namespace UE::Navigation
 	static FDelegateHandle CollectionWorldTickHandle;
 	static std::atomic<bool> bGateNotificationsEnabled{false};
 	static std::atomic<bool> bGateUpdatePending{false};
+	static std::atomic<bool> bNavigationInsightsEnabled{true};
+
+	static void OnNavigationInsightsEnabledChanged(IConsoleVariable* Variable)
+	{
+		bNavigationInsightsEnabled.store(Variable->GetInt() != 0, std::memory_order_relaxed);
+		if (IsInGameThread())
+		{
+			if (bGateNotificationsEnabled.load(std::memory_order_relaxed))
+			{
+				PollNavigationInsightsGates();
+			}
+		}
+		else
+		{
+			RequestNavigationInsightsGateUpdate();
+		}
+	}
+
+	static TAutoConsoleVariable<int32> CVarNavigationInsightsEnabled(
+		TEXT("ai.debug.nav.Insights.Enabled"),
+		1,
+		TEXT("0 disables all Navigation Insights collection and channel enabling, hotfixable."),
+		FConsoleVariableDelegate::CreateStatic(&OnNavigationInsightsEnabledChanged),
+		ECVF_Default);
+
+	bool IsNavigationInsightsEnabled()
+	{
+		return bNavigationInsightsEnabled.load(std::memory_order_relaxed);
+	}
 
 	void RequestNavigationInsightsGateUpdate()
 	{
@@ -117,6 +146,7 @@ namespace UE::Navigation
 
 	void InitializeNavigationInsightsGates()
 	{
+		bNavigationInsightsEnabled.store(CVarNavigationInsightsEnabled.GetValueOnGameThread() != 0, std::memory_order_relaxed);
 		InitializeNavMeshDirtyStatsRequest();
 		bGateNotificationsEnabled.store(true, std::memory_order_relaxed);
 		PollNavigationInsightsGates();
@@ -218,6 +248,10 @@ namespace UE::Navigation
 	bool StartNavigationInsightsCollection()
 	{
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
+		if (!IsNavigationInsightsEnabled())
+		{
+			return false;
+		}
 		if (CollectionState)
 		{
 			return true;
@@ -300,11 +334,19 @@ namespace UE::Navigation
 	void PollNavigationInsightsGates()
 	{
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
+		const bool bEnabled = IsNavigationInsightsEnabled();
+		if (!bEnabled)
+		{
+			// Close any active viewer windows even when NavigationTiles was enabled directly without a recording control.
+			CloseNavigationViewerWindows();
+			ClearNavigationEditorViewpoints();
+			FNavigationPolygonRecordingExtension::DisableAllOwnedChannels();
+		}
 		PollNavigationPathfindingRecording();
 		PollNavigationPathfindingIdentities();
-		const bool bWanted = IsNavigationEventsChannelEnabled() || IsNavigationTileDebugEnabled()
+		const bool bWanted = bEnabled && (IsNavigationEventsChannelEnabled() || IsNavigationTileDebugEnabled()
 			|| IsNavigationPathfindingEnabled()
-			|| IsNavigationInsightsCollectionRequested();
+			|| IsNavigationInsightsCollectionRequested());
 		if (!bWanted)
 		{
 			StopNavigationInsightsCollection();

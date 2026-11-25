@@ -9,6 +9,7 @@
 #include "HAL/PlatformTime.h"
 #include "IRewindDebugger.h"
 #include "NavigationEventReadModel.h"
+#include "NavigationHistoricalGeometry.h"
 #include "NavigationObjectResolver.h"
 #include "NavigationPathfindingDrawData.h"
 #include "NavigationPathfindingPresentation.h"
@@ -85,8 +86,9 @@ void FNavigationPathfindingViewModel::Refresh()
 
 	if (CachedDirtyRevision != Model.DirtyRelationshipRevision || CachedRevision != Model.PathfindingRevision)
 	{
-		// While recording is live, new pathfinds arrive every frame; the indexes then catch up at a fixed rate.
-		if (CanDeferLiveIndex(CachedRevision != MAX_uint64 && CachedDirtyRevision == Model.DirtyRelationshipRevision
+		// While recording is live, new pathfinds and dirty events arrive every frame; catch up at a fixed rate
+		// unless structural metadata changed.
+		if (CanDeferLiveIndex(CachedRevision != MAX_uint64
 				&& CachedStructureRevision == Model.PathfindingStructureRevision && Model.IsAnalysisLive(),
 			FPlatformTime::Seconds(), LastIndexBuildTime, UE::Navigation::Rewind::GLiveIndexRefreshSeconds))
 		{
@@ -161,6 +163,8 @@ void FNavigationPathfindingViewModel::Refresh()
 	}
 
 	IndexedStructureRevision = Model.PathfindingStructureRevision;
+	const int32 PreviousOwnerCount = Owners.Num();
+	const int32 PreviousWorldCount = QueriesByWorld.Num();
 	TMap<uint64, TSharedPtr<FNavigationPathfindingOwnerRow>>& ByOwner = OwnerRowsById;
 	for (const FQueryPtr& Query : NewQueries)
 	{
@@ -191,53 +195,57 @@ void FNavigationPathfindingViewModel::Refresh()
 		++Owner->QueryCount;
 	}
 
-	OwnerNamesByWorld.Reset();
-	WorldLabels.Reset();
-	for (const TSharedPtr<FNavigationPathfindingOwnerRow>& Owner : Owners)
+	// Owner labels, disambiguation, and sort order only change on full rebuilds or when a new owner or world arrives.
+	if (!bAppend || Owners.Num() != PreviousOwnerCount || QueriesByWorld.Num() != PreviousWorldCount)
 	{
-		const UE::Navigation::FPathfindingIdentity* const Identity = Model.PathfindingIdentities.Find(Owner->OwnerId);
-		const FString Name = !Identity ? FString() : !Identity->DisplayName.IsEmpty() ? Identity->DisplayName :
-			UE::Navigation::Rewind::GetReadablePathfindingOwnerName(Identity->Name);
-		OwnerNamesByWorld.FindOrAdd(Owner->WorldId).FindOrAdd(Name).Add(Owner->OwnerId);
-	}
-
-	for (TPair<uint64, TMap<FString, TArray<uint64>>>& WorldNames : OwnerNamesByWorld)
-	{
-		for (TPair<FString, TArray<uint64>>& Name : WorldNames.Value)
+		OwnerNamesByWorld.Reset();
+		WorldLabels.Reset();
+		for (const TSharedPtr<FNavigationPathfindingOwnerRow>& Owner : Owners)
 		{
-			Name.Value.Sort();
+			const UE::Navigation::FPathfindingIdentity* const Identity = Model.PathfindingIdentities.Find(Owner->OwnerId);
+			const FString Name = !Identity ? FString() : UE::Navigation::Rewind::GetReadablePathfindingOwnerName(
+				!Identity->DisplayName.IsEmpty() ? Identity->DisplayName : Identity->Name);
+			OwnerNamesByWorld.FindOrAdd(Owner->WorldId).FindOrAdd(Name).Add(Owner->OwnerId);
 		}
-	}
 
-	TArray<uint64> Worlds;
-	QueriesByWorld.GetKeys(Worlds);
-	Worlds.Remove(0);
-	Worlds.Sort();
-	if (Worlds.Num() > 1)
-	{
-		TMap<int32, int32> Ordinals;
-		for (const uint64 WorldId : Worlds)
+		for (TPair<uint64, TMap<FString, TArray<uint64>>>& WorldNames : OwnerNamesByWorld)
 		{
-			const FNavigationWorldCandidate* const World = Model.GetWorldMetadata().Find(WorldId);
-			const int32 Role = World && World->Role == ENavigationRecordedWorldRole::Client ? 1 :
-				World && (World->Role == ENavigationRecordedWorldRole::DedicatedServer
-					|| World->Role == ENavigationRecordedWorldRole::ListenServer) ? 2 : 0;
-			const FText RoleText = Role == 1 ? LOCTEXT("Client", "Client") :
-				Role == 2 ? LOCTEXT("Server", "Server") : LOCTEXT("RecordedWorld", "Recorded world");
-			WorldLabels.Add(WorldId, FText::Format(LOCTEXT("WorldLabel", "{0}{1}"),
-				RoleText, FText::AsNumber(++Ordinals.FindOrAdd(Role))));
+			for (TPair<FString, TArray<uint64>>& Name : WorldNames.Value)
+			{
+				Name.Value.Sort();
+			}
 		}
-	}
 
-	for (const TSharedPtr<FNavigationPathfindingOwnerRow>& Owner : Owners)
-	{
-		Owner->Label = GetOwnerLabel(Owner->OwnerId, Owner->WorldId);
-	}
+		TArray<uint64> Worlds;
+		QueriesByWorld.GetKeys(Worlds);
+		Worlds.Remove(0);
+		Worlds.Sort();
+		if (Worlds.Num() > 1)
+		{
+			TMap<int32, int32> Ordinals;
+			for (const uint64 WorldId : Worlds)
+			{
+				const FNavigationWorldCandidate* const World = Model.GetWorldMetadata().Find(WorldId);
+				const int32 Role = World && World->Role == ENavigationRecordedWorldRole::Client ? 1 :
+					World && (World->Role == ENavigationRecordedWorldRole::DedicatedServer
+						|| World->Role == ENavigationRecordedWorldRole::ListenServer) ? 2 : 0;
+				const FText RoleText = Role == 1 ? LOCTEXT("Client", "Client") :
+					Role == 2 ? LOCTEXT("Server", "Server") : LOCTEXT("RecordedWorld", "Recorded world");
+				WorldLabels.Add(WorldId, FText::Format(LOCTEXT("WorldLabel", "{0}{1}"),
+					RoleText, FText::AsNumber(++Ordinals.FindOrAdd(Role))));
+			}
+		}
 
-	Algo::SortBy(Owners, [](const TSharedPtr<FNavigationPathfindingOwnerRow>& Owner)
-	{
-		return Owner->OwnerId;
-	});
+		for (const TSharedPtr<FNavigationPathfindingOwnerRow>& Owner : Owners)
+		{
+			Owner->Label = GetOwnerLabel(Owner->OwnerId, Owner->WorldId);
+		}
+
+		Algo::SortBy(Owners, [](const TSharedPtr<FNavigationPathfindingOwnerRow>& Owner)
+		{
+			return Owner->OwnerId;
+		});
+	}
 }
 
 FNavigationPathfindingQueryKey FNavigationPathfindingViewModel::MakeKey(uint64 QueryId) const
@@ -303,7 +311,11 @@ void FNavigationPathfindingViewModel::ClearSelectedQuery()
 FBox FNavigationPathfindingViewModel::GetFocusBounds(const UE::Navigation::FPathfindingRecord& Query)
 {
 	FBox Bounds(ForceInit);
-	for (const UE::Navigation::FPathfindingPoint& Point : Query.Points)
+	TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+	const TConstArrayView<UE::Navigation::FPathfindingPoint> QueryPoints = Query.IsPointsPacked()
+		? (UE::Navigation::UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+		: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query.Points);
+	for (const UE::Navigation::FPathfindingPoint& Point : QueryPoints)
 	{
 		Bounds += Point.Location;
 	}
@@ -501,8 +513,13 @@ bool FNavigationPathfindingViewModel::Matches(const UE::Navigation::FPathfinding
 void FNavigationPathfindingViewModel::ReadQueries(const FNavigationPathfindingScope& Scope, TArray<FQueryPtr>& OutQueries) const
 {
 	OutQueries.Reset();
-	for (const FQueryPtr& Query : GetQueryIndex(Scope))
+	const TArray<FQueryPtr>& Index = GetQueryIndex(Scope);
+	const int32 StartIndex = Scope.Begin > -DBL_MAX
+		? Algo::LowerBoundBy(Index, Scope.Begin, [](const FQueryPtr& Query) { return Query->RecordingTime; })
+		: 0;
+	for (int32 IndexPos = StartIndex; IndexPos < Index.Num(); ++IndexPos)
 	{
+		const FQueryPtr& Query = Index[IndexPos];
 		if (Query->RecordingTime > Scope.End)
 		{
 			break;
@@ -513,6 +530,184 @@ void FNavigationPathfindingViewModel::ReadQueries(const FNavigationPathfindingSc
 			OutQueries.Add(Query);
 		}
 	}
+}
+
+void FNavigationPathfindingViewModel::SummarizeBrowserScope(const FNavigationPathfindingScope& InRangeScope,
+	const TSet<uint64>& OwnerFilter, ENavigationPathfindingResultFilter ResultFilter,
+	FBrowserSummary& OutSummary) const
+{
+	OutSummary = FBrowserSummary();
+	const TArray<FQueryPtr>& Index = GetQueryIndex(InRangeScope);
+	if (Index.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 StartIndex = InRangeScope.Begin > -DBL_MAX
+		? Algo::LowerBoundBy(Index, InRangeScope.Begin, [](const FQueryPtr& Query) { return Query->RecordingTime; })
+		: 0;
+	const int32 EndIndex = InRangeScope.End < DBL_MAX
+		? Algo::UpperBoundBy(Index, InRangeScope.End, [](const FQueryPtr& Query) { return Query->RecordingTime; })
+		: Index.Num();
+	OutSummary.StartIndex = StartIndex;
+	OutSummary.EndIndex = EndIndex;
+	if (StartIndex >= EndIndex)
+	{
+		return;
+	}
+
+	const int32 SliceCount = EndIndex - StartIndex;
+	if (OwnerFilter.IsEmpty() && ResultFilter == ENavigationPathfindingResultFilter::All)
+	{
+		OutSummary.MatchingQueries.Reserve(SliceCount);
+	}
+
+	const bool bCheckWorld = InRangeScope.WorldId != 0;
+	const bool bCheckMesh = InRangeScope.NavmeshObjectId != 0;
+	const bool bFilterOwner = !OwnerFilter.IsEmpty();
+
+	// Scan newest-first so MatchingQueries fills in display order and the first seen query per owner is the latest.
+	for (int32 IndexPos = EndIndex - 1; IndexPos >= StartIndex; --IndexPos)
+	{
+		const FQueryPtr& QueryPtr = Index[IndexPos];
+		const UE::Navigation::FPathfindingRecord& Query = *QueryPtr;
+		if ((bCheckWorld && ResolveWorld(Query) != InRangeScope.WorldId)
+			|| (bCheckMesh && ResolveNavmesh(Query) != InRangeScope.NavmeshObjectId))
+		{
+			continue;
+		}
+
+		++OutSummary.InRangeCount;
+		int32& OwnerCount = OutSummary.OwnerCounts.FindOrAdd(Query.OwnerId);
+		if (OwnerCount == 0)
+		{
+			OutSummary.LatestQueryByOwner.Add(Query.OwnerId, QueryPtr);
+		}
+		++OwnerCount;
+		if (OutSummary.InRangeCount == 1)
+		{
+			OutSummary.LatestQueryByOwner.Add(MAX_uint64, QueryPtr);
+		}
+
+		if (bFilterOwner && !OwnerFilter.Contains(Query.OwnerId))
+		{
+			continue;
+		}
+
+		const bool bFailed = Query.Result != static_cast<uint8>(ENavigationQueryResult::Success);
+		const bool bPartial = Query.bPartial;
+		const bool bComplete = !bFailed && !bPartial;
+		++OutSummary.ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::All)];
+		if (bComplete)
+		{
+			++OutSummary.ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::Complete)];
+		}
+		if (bPartial)
+		{
+			++OutSummary.ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::Partial)];
+		}
+		if (bFailed)
+		{
+			++OutSummary.ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::Failed)];
+		}
+
+		const bool bMatchesResult = ResultFilter == ENavigationPathfindingResultFilter::All
+			|| (ResultFilter == ENavigationPathfindingResultFilter::Failed && bFailed)
+			|| (ResultFilter == ENavigationPathfindingResultFilter::Partial && bPartial)
+			|| (ResultFilter == ENavigationPathfindingResultFilter::Complete && bComplete);
+		if (!bMatchesResult)
+		{
+			continue;
+		}
+
+		++OutSummary.MatchingCount;
+		OutSummary.MatchingQueries.Add(QueryPtr);
+	}
+}
+
+int32 FNavigationPathfindingViewModel::SummarizeBrowserScopeDelta(const FNavigationPathfindingScope& InRangeScope,
+	const TSet<uint64>& OwnerFilter, ENavigationPathfindingResultFilter ResultFilter,
+	int32 FromIndex, FBrowserSummary& OutDelta) const
+{
+	OutDelta = FBrowserSummary();
+	const TArray<FQueryPtr>& Index = GetQueryIndex(InRangeScope);
+	const int32 BeginIndex = InRangeScope.Begin > -DBL_MAX
+		? Algo::LowerBoundBy(Index, InRangeScope.Begin, [](const FQueryPtr& Query) { return Query->RecordingTime; })
+		: 0;
+	const int32 EndIndex = InRangeScope.End < DBL_MAX
+		? Algo::UpperBoundBy(Index, InRangeScope.End, [](const FQueryPtr& Query) { return Query->RecordingTime; })
+		: Index.Num();
+	const int32 EffectiveFrom = FMath::Max(FromIndex, BeginIndex);
+	OutDelta.StartIndex = EffectiveFrom;
+	OutDelta.EndIndex = EndIndex;
+	if (FromIndex < 0 || EffectiveFrom >= EndIndex)
+	{
+		return EndIndex;
+	}
+
+	const bool bCheckWorld = InRangeScope.WorldId != 0;
+	const bool bCheckMesh = InRangeScope.NavmeshObjectId != 0;
+	const bool bFilterOwner = !OwnerFilter.IsEmpty();
+
+	OutDelta.MatchingQueries.Reserve(EndIndex - EffectiveFrom);
+	for (int32 IndexPos = EndIndex - 1; IndexPos >= EffectiveFrom; --IndexPos)
+	{
+		const FQueryPtr& QueryPtr = Index[IndexPos];
+		const UE::Navigation::FPathfindingRecord& Query = *QueryPtr;
+		if ((bCheckWorld && ResolveWorld(Query) != InRangeScope.WorldId)
+			|| (bCheckMesh && ResolveNavmesh(Query) != InRangeScope.NavmeshObjectId))
+		{
+			continue;
+		}
+
+		++OutDelta.InRangeCount;
+		int32& OwnerCount = OutDelta.OwnerCounts.FindOrAdd(Query.OwnerId);
+		if (OwnerCount == 0)
+		{
+			OutDelta.LatestQueryByOwner.Add(Query.OwnerId, QueryPtr);
+		}
+		++OwnerCount;
+		if (OutDelta.InRangeCount == 1)
+		{
+			OutDelta.LatestQueryByOwner.Add(MAX_uint64, QueryPtr);
+		}
+
+		if (bFilterOwner && !OwnerFilter.Contains(Query.OwnerId))
+		{
+			continue;
+		}
+
+		const bool bFailed = Query.Result != static_cast<uint8>(ENavigationQueryResult::Success);
+		const bool bPartial = Query.bPartial;
+		const bool bComplete = !bFailed && !bPartial;
+		++OutDelta.ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::All)];
+		if (bComplete)
+		{
+			++OutDelta.ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::Complete)];
+		}
+		if (bPartial)
+		{
+			++OutDelta.ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::Partial)];
+		}
+		if (bFailed)
+		{
+			++OutDelta.ResultCounts[static_cast<int32>(ENavigationPathfindingResultFilter::Failed)];
+		}
+
+		const bool bMatchesResult = ResultFilter == ENavigationPathfindingResultFilter::All
+			|| (ResultFilter == ENavigationPathfindingResultFilter::Failed && bFailed)
+			|| (ResultFilter == ENavigationPathfindingResultFilter::Partial && bPartial)
+			|| (ResultFilter == ENavigationPathfindingResultFilter::Complete && bComplete);
+		if (!bMatchesResult)
+		{
+			continue;
+		}
+
+		++OutDelta.MatchingCount;
+		OutDelta.MatchingQueries.Add(QueryPtr);
+	}
+
+	return EndIndex;
 }
 
 void FNavigationPathfindingViewModel::ReadOwners(uint64 NavmeshObjectId, TArray<uint64>& OutOwnerIds) const
@@ -604,8 +799,8 @@ FText FNavigationPathfindingViewModel::GetOwnerLabel(uint64 OwnerId, uint64 Worl
 		return LOCTEXT("Unowned", "Unowned");
 	}
 	const UE::Navigation::FPathfindingIdentity* const Identity = Model.PathfindingIdentities.Find(OwnerId);
-	const FString RecordedName = !Identity ? FString() : !Identity->DisplayName.IsEmpty() ? Identity->DisplayName :
-		UE::Navigation::Rewind::GetReadablePathfindingOwnerName(Identity->Name);
+	const FString RecordedName = !Identity ? FString() : UE::Navigation::Rewind::GetReadablePathfindingOwnerName(
+		!Identity->DisplayName.IsEmpty() ? Identity->DisplayName : Identity->Name);
 	FText Name = RecordedName.IsEmpty() ? LOCTEXT("OwnerNameAbsent", "Owner name not recorded") : FText::FromString(RecordedName);
 	if (!WorldId)
 	{
@@ -681,21 +876,23 @@ FBox FNavigationPathfindingViewModel::GetItemBounds(const FNavigationPathfinding
 
 	if (Target.Kind == EKind::Point || Target.Kind == EKind::Segment)
 	{
-		if (Query->Points.IsValidIndex(Target.Index))
+		FVector PointLocation;
+		if (UE::Navigation::ReadPathfindingPointLocation(*Query, Target.Index, PointLocation))
 		{
-			Bounds += Query->Points[Target.Index].Location;
-			if (Target.Kind == EKind::Segment && Query->Points.IsValidIndex(Target.Index + 1))
+			Bounds += PointLocation;
+			FVector NextLocation;
+			if (Target.Kind == EKind::Segment && UE::Navigation::ReadPathfindingPointLocation(*Query, Target.Index + 1, NextLocation))
 			{
-				Bounds += Query->Points[Target.Index + 1].Location;
+				Bounds += NextLocation;
 			}
 		}
 	}
 	else if (Target.Kind == EKind::DestinationGap)
 	{
-		if (Query->bPartial && !Query->Points.IsEmpty())
+		if (Query->bPartial && Query->HasPoints())
 		{
 			Bounds += Query->End;
-			Bounds += Query->Points.Last().Location;
+			Bounds += Query->GetLastPointLocation();
 		}
 	}
 	else if (Target.Kind == EKind::RequestedStart || Target.Kind == EKind::RequestedEnd)
@@ -750,7 +947,7 @@ FBox FNavigationPathfindingViewModel::GetItemBounds(const FNavigationPathfinding
 				Bounds += Line.End;
 			}
 		}
-		if (!Bounds.IsValid && !Model.StateModel.IsFoldedAt(Query->RecordingTime))
+		if (!Bounds.IsValid)
 		{
 			FNavigationCursorState State;
 			Model.StateModel.ReadAt(Query->RecordingTime, 1., State);
@@ -796,6 +993,52 @@ FBox FNavigationPathfindingViewModel::GetItemBounds(const FNavigationPathfinding
 			{
 				Bounds = FBox(ForceInit);
 			}
+		}
+		if (!Bounds.IsValid)
+		{
+			if (HistoricalBounds.StateRevision != Model.StateModel.GetRevision()
+				|| HistoricalBounds.StructureRevision != Model.PathfindingStructureRevision
+				|| HistoricalBounds.RegistryRevision != Model.RegistryRevision
+				|| HistoricalBounds.Entries.Num() >= 64)
+			{
+				HistoricalBounds.StateRevision = Model.StateModel.GetRevision();
+				HistoricalBounds.StructureRevision = Model.PathfindingStructureRevision;
+				HistoricalBounds.RegistryRevision = Model.RegistryRevision;
+				HistoricalBounds.Entries.Reset();
+			}
+			if (const TPair<FNavigationPathfindingTarget, FBox>* const Cached = HistoricalBounds.Entries.FindByPredicate(
+				[&Target](const TPair<FNavigationPathfindingTarget, FBox>& Entry) { return Entry.Key == Target; }))
+			{
+				return Cached->Value;
+			}
+
+			// Fall back to FindHistoricalGeometry when the direct loop found no match (for example, traversal-filtered links).
+			++HistoricalBoundsLookups;
+			const FHistoricalGeometryResult Geometry = UE::Navigation::Rewind::FindHistoricalGeometry(Model, *Query, Target);
+			const FNavigationCursorMesh* const Mesh = Geometry.Reason == EHistoricalGeometryReason::Found ?
+				Geometry.State.Meshes.Find(Geometry.NavDataId) : nullptr;
+			const FNavigationCursorTile* const Tile = Mesh ? Mesh->Tiles.Find(Geometry.Tile) : nullptr;
+			if (Tile && Tile->Polygons)
+			{
+				if (Geometry.PolygonIndex != INDEX_NONE)
+				{
+					Bounds += Mesh->GetPolygonBounds(Geometry.Tile, Geometry.PolygonIndex);
+				}
+				else if (Tile->Polygons->Links.IsValidIndex(Geometry.LinkIndex))
+				{
+					const FNavigationRecordedLink& Link = Tile->Polygons->Links[Geometry.LinkIndex];
+					Bounds += Link.Start;
+					Bounds += Link.End;
+					if (Link.bSegment)
+					{
+						Bounds += Link.SecondaryStart;
+						Bounds += Link.SecondaryEnd;
+					}
+				}
+			}
+			const FBox Expanded = Bounds.IsValid ? Bounds.ExpandBy(50.) : Bounds;
+			HistoricalBounds.Entries.Emplace(Target, Expanded);
+			return Expanded;
 		}
 	}
 

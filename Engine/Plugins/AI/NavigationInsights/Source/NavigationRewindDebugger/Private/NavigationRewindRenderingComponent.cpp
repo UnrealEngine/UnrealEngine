@@ -5,6 +5,7 @@
 #include "AI/Navigation/NavigationTypes.h"
 #include "Algo/AnyOf.h"
 #include "CanvasItem.h"
+#include "CanvasTypes.h"
 #include "Debug/DebugDrawService.h"
 #include "DynamicMeshBuilder.h"
 #include "Engine/Canvas.h"
@@ -315,8 +316,16 @@ namespace UE::Navigation::Rewind
 		TEXT("Distance in meters from the viewport camera within which the Navigation Insights viewport drawing and picking apply: polygons, edges, links, pathfind lines, markers, labels and overlays. The default is 50, like ai.debug.nav.DrawDistance. 0 is unlimited."),
 		ECVF_Default);
 
-	static TArray<FNavigationPlacedLabel> GPlacedLabels;
-	static FIntPoint GPlacedLabelViewSize = FIntPoint::ZeroValue;
+	struct FViewportPlacedLabels
+	{
+		FIntPoint ViewSize = FIntPoint::ZeroValue;
+		TArray<FNavigationPlacedLabel> Labels;
+		uint64 DrawSerial = 0;
+	};
+
+	// Every level viewport draws its own labels, so a click must hit-test the labels of the viewport it landed in.
+	static TMap<const FRenderTarget*, FViewportPlacedLabels> GPlacedLabelsByViewport;
+	static uint64 GPlacedLabelsDrawSerial = 0;
 }
 
 double FNavigationDrawRange::GetConfiguredDistance()
@@ -379,10 +388,58 @@ FNavigationDrawRange FNavigationDrawRange::FromCamera(const FVector& CameraLocat
 	return Range;
 }
 
-const TArray<FNavigationPlacedLabel>& FNavigationRewindLabelHelper::GetPlacedLabels(FIntPoint& OutViewSize)
+const TArray<FNavigationPlacedLabel>& FNavigationRewindLabelHelper::GetPlacedLabels(const FRenderTarget* Viewport,
+	FIntPoint& OutViewSize)
 {
-	OutViewSize = UE::Navigation::Rewind::GPlacedLabelViewSize;
-	return UE::Navigation::Rewind::GPlacedLabels;
+	static const TArray<FNavigationPlacedLabel> NoLabels;
+	const UE::Navigation::Rewind::FViewportPlacedLabels* const Placed =
+		UE::Navigation::Rewind::GPlacedLabelsByViewport.Find(Viewport);
+	OutViewSize = Placed ? Placed->ViewSize : FIntPoint::ZeroValue;
+	return Placed ? Placed->Labels : NoLabels;
+}
+
+void FNavigationRewindLabelHelper::SetPlacedLabels(const FRenderTarget* Viewport, FIntPoint ViewSize,
+	TArray<FNavigationPlacedLabel>&& PlacedLabels)
+{
+	TMap<const FRenderTarget*, UE::Navigation::Rewind::FViewportPlacedLabels>& ByViewport =
+		UE::Navigation::Rewind::GPlacedLabelsByViewport;
+	if (PlacedLabels.IsEmpty())
+	{
+		ByViewport.Remove(Viewport);
+		return;
+	}
+
+	// Closed viewports never remove their entry; evicting the least recently drawn one bounds that without tracking
+	// viewport lifetimes, and keeps the labels of viewports that still draw.
+	if (!ByViewport.Contains(Viewport) && ByViewport.Num() >= 16)
+	{
+		const FRenderTarget* Oldest = nullptr;
+		uint64 OldestSerial = MAX_uint64;
+		for (const TPair<const FRenderTarget*, UE::Navigation::Rewind::FViewportPlacedLabels>& Entry : ByViewport)
+		{
+			if (Entry.Value.DrawSerial < OldestSerial)
+			{
+				Oldest = Entry.Key;
+				OldestSerial = Entry.Value.DrawSerial;
+			}
+		}
+		ByViewport.Remove(Oldest);
+	}
+
+	UE::Navigation::Rewind::FViewportPlacedLabels& Placed = ByViewport.FindOrAdd(Viewport);
+	Placed.ViewSize = ViewSize;
+	Placed.Labels = MoveTemp(PlacedLabels);
+	Placed.DrawSerial = ++UE::Navigation::Rewind::GPlacedLabelsDrawSerial;
+}
+
+const FRenderTarget* FNavigationRewindLabelHelper::GetLabelViewport(const UCanvas& Canvas)
+{
+	if (Canvas.SceneView && Canvas.SceneView->Family && Canvas.SceneView->Family->RenderTarget)
+	{
+		return Canvas.SceneView->Family->RenderTarget;
+	}
+
+	return Canvas.Canvas ? Canvas.Canvas->GetRenderTarget() : nullptr;
 }
 
 bool FNavigationRewindLabelHelper::FindLabelAt(const TArray<FNavigationPlacedLabel>& PlacedLabels,
@@ -492,7 +549,8 @@ void FNavigationRewindLabelHelper::DrawDebugLabels(UCanvas* Canvas, APlayerContr
 	VisibleMarkerCount = 0;
 	VisibleLabelCount = 0;
 	const FSceneView* const View = Canvas ? Canvas->SceneView : nullptr;
-	if (!View || !Canvas->Canvas)
+	if (!View || !Canvas->Canvas || Canvas->Canvas->IsHitTesting()
+		|| (View->Family && View->Family->EngineShowFlags.HitProxies))
 	{
 		return;
 	}
@@ -571,8 +629,7 @@ void FNavigationRewindLabelHelper::DrawDebugLabels(UCanvas* Canvas, APlayerContr
 	}
 
 	TArray<FBox2D> Occupied;
-	UE::Navigation::Rewind::GPlacedLabels.Reset();
-	UE::Navigation::Rewind::GPlacedLabelViewSize = FIntPoint(Canvas->SizeX, Canvas->SizeY);
+	TArray<FNavigationPlacedLabel> PlacedLabels;
 	for (int32 LabelIndex = 0; LabelIndex < Labels.Num(); ++LabelIndex)
 	{
 		const FDebugRenderSceneProxy::FText3d& Label = Labels[LabelIndex];
@@ -597,8 +654,7 @@ void FNavigationRewindLabelHelper::DrawDebugLabels(UCanvas* Canvas, APlayerContr
 				if (LabelTarget)
 				{
 					const double DPIScale = Canvas->GetDPIScale();
-					UE::Navigation::Rewind::GPlacedLabels.Add({FBox2D(Bounds.Min * DPIScale, Bounds.Max * DPIScale),
-						LabelTarget->Value});
+					PlacedLabels.Add({FBox2D(Bounds.Min * DPIScale, Bounds.Max * DPIScale), LabelTarget->Value});
 				}
 				FCanvasTileItem Background(Bounds.Min, Bounds.GetSize(), FLinearColor(0.f, 0.f, 0.f, 0.85f));
 				Background.BlendMode = SE_BLEND_Translucent;
@@ -612,6 +668,7 @@ void FNavigationRewindLabelHelper::DrawDebugLabels(UCanvas* Canvas, APlayerContr
 		}
 	}
 
+	SetPlacedLabels(GetLabelViewport(*Canvas), FIntPoint(Canvas->SizeX, Canvas->SizeY), MoveTemp(PlacedLabels));
 	Canvas->SetDrawColor(OldDrawColor);
 }
 
@@ -1283,12 +1340,16 @@ void UNavigationRewindRenderingComponent::SetState(const FNavigationCursorState&
 			RecordedBounds += FBox(Center - FVector(Size), Center + FVector(Size));
 			return Existing ? Existing : &LabelHelper.PathfindingMarkers.Last();
 		};
+		TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
+		const TConstArrayView<UE::Navigation::FPathfindingPoint> QueryPoints = Query.IsPointsPacked()
+			? (UE::Navigation::UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
+			: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query.Points);
 		const FColor EndpointColor = Query.bPartial ? FColor(242, 200, 121, PathAlpha) :
 			Query.Result == static_cast<uint8>(ENavigationQueryResult::Success) ? FColor(255, 255, 255, PathAlpha) :
 			FColor(239, 158, 172, PathAlpha);
-		const bool bSameStart = !Query.Points.IsEmpty() && FVector::DistSquared(Query.Start, Query.Points[0].Location)
+		const bool bSameStart = !QueryPoints.IsEmpty() && FVector::DistSquared(Query.Start, QueryPoints[0].Location)
 			<= FMath::Square(UE::Navigation::Rewind::PathfindingMarkerTolerance);
-		const bool bSameEnd = !Query.Points.IsEmpty() && FVector::DistSquared(Query.End, Query.Points.Last().Location)
+		const bool bSameEnd = !QueryPoints.IsEmpty() && FVector::DistSquared(Query.End, QueryPoints.Last().Location)
 			<= FMath::Square(UE::Navigation::Rewind::PathfindingMarkerTolerance);
 		AddMarker(Query.Start, 9., EndpointColor);
 		AddMarker(Query.End, 11., EndpointColor)->Shape = ENavigationPathfindingMarkerShape::Diamond;
@@ -1301,28 +1362,28 @@ void UNavigationRewindRenderingComponent::SetState(const FNavigationCursorState&
 			LabelHelper.Labels.Emplace(bSameEnd ? FString(TEXT("End")) : FString(TEXT("Requested destination")),
 				Query.End + Offset, FLinearColor(ResultColor));
 		}
-		for (int32 PointIndex = 0; PointIndex < Query.Points.Num(); ++PointIndex)
+		for (int32 PointIndex = 0; PointIndex < QueryPoints.Num(); ++PointIndex)
 		{
 			const bool bSelectedPoint = PathfindingTarget && PathfindingTarget->Kind == ENavigationPathfindingTargetKind::Point
 				&& PathfindingTarget->Index == PointIndex;
-			if ((PointIndex == 0 || PointIndex + 1 == Query.Points.Num() || bSelectedPoint)
-				&& !(PointIndex == 0 && bSameStart) && !(PointIndex + 1 == Query.Points.Num() && bSameEnd))
+			if ((PointIndex == 0 || PointIndex + 1 == QueryPoints.Num() || bSelectedPoint)
+				&& !(PointIndex == 0 && bSameStart) && !(PointIndex + 1 == QueryPoints.Num() && bSameEnd))
 			{
-				AddMarker(Query.Points[PointIndex].Location, 5., FColor(255, 255, 255, PathAlpha));
+				AddMarker(QueryPoints[PointIndex].Location, 5., FColor(255, 255, 255, PathAlpha));
 			}
 			if (PointIndex > 0)
 			{
-				PathLines.Emplace(Query.Points[PointIndex - 1].Location + Offset,
-					Query.Points[PointIndex].Location + Offset, ResultColor, 6.f);
+				PathLines.Emplace(QueryPoints[PointIndex - 1].Location + Offset,
+					QueryPoints[PointIndex].Location + Offset, ResultColor, 6.f);
 			}
 		}
 
-		if (Query.bPartial && !Query.Points.IsEmpty() && !bSameEnd)
+		if (Query.bPartial && !QueryPoints.IsEmpty() && !bSameEnd)
 		{
-			const FVector End = Query.Points.Last().Location + Offset;
+			const FVector End = QueryPoints.Last().Location + Offset;
 			FColor PartialColor(242, 200, 121, PathAlpha);
 			const FBox PartialBounds(End - FVector(12.), End + FVector(12.));
-			AddMarker(Query.Points.Last().Location, 8., PartialColor);
+			AddMarker(QueryPoints.Last().Location, 8., PartialColor);
 			LabelHelper.Labels.Emplace(FString::Printf(TEXT("Returned end #%llu"), Query.Id), End, FLinearColor(PartialColor));
 			RecordedBounds += PartialBounds;
 		}

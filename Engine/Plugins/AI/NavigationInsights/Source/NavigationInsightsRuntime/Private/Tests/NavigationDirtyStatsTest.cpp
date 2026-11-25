@@ -13,6 +13,10 @@
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Mass/EntityFragments.h"
+#include "Mass/EntityHandle.h"
+#include "Mass/EntityManager.h"
+#include "MassEntitySubsystem.h"
 #include "Math/Box.h"
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathUtility.h"
@@ -31,6 +35,7 @@
 #include "Tests/NavigationInsightsTestAccess.h"
 #include "ObjectTraceDefines.h"
 #include "Templates/SharedPointer.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/NavigationDirtyStatsTestSource.h"
 #include "Trace/Trace.h"
@@ -612,20 +617,32 @@ bool FNavigationDirtyStatsRecordingBacklogTest::RunTest(const FString& Parameter
 	const ANavigationData* const Owner = GetDefault<ANavigationData>();
 	FNavigationDebugRecordQueue Queue;
 	Queue.SetLimits(3., 2, 1024 * 1024);
-	const auto AddRecord = [&Queue, Owner](double TimeStamp, double Now)
+	const auto AddPolygonRecord = [&Queue, Owner](double TimeStamp, double Now)
 	{
 		FNavigationDebugRecord Record;
 		Record.Owner = Owner;
 		Record.TimeStamp = TimeStamp;
+		Record.Kind = ENavigationDebugRecordKind::Polygon;
+		Record.Polygon.Kind = ENavigationTileDebugRecordKind::TileSnapshot;
+		Record.Polygon.Data.SetNumZeroed(64);
+
+		return Queue.Enqueue(MoveTemp(Record), Now);
+	};
+	const auto AddTextRecord = [&Queue, Owner](double TimeStamp, double Now)
+	{
+		FNavigationDebugRecord Record;
+		Record.Owner = Owner;
+		Record.TimeStamp = TimeStamp;
+		Record.Kind = ENavigationDebugRecordKind::Text;
 		Record.Text = FString::Printf(TEXT("Tiles: x=1 y=2 layer=0 state=Queued sample=%.1f"), TimeStamp);
 
 		return Queue.Enqueue(MoveTemp(Record), Now);
 	};
-	TestTrue(TEXT("First record enters the FIFO"), AddRecord(1., 10.));
-	TestTrue(TEXT("Second record enters the FIFO"), AddRecord(2., 10.1));
+	TestTrue(TEXT("First polygon record enters the FIFO"), AddPolygonRecord(1., 10.));
+	TestTrue(TEXT("Second polygon record enters the FIFO"), AddPolygonRecord(2., 10.1));
 	TestEqual(TEXT("A frame budget postpones records without dropping them"),
 		Queue.GetDroppedRecords(Owner), uint64(0));
-	TestFalse(TEXT("Capacity overflow is rejected"), AddRecord(3., 10.2));
+	TestFalse(TEXT("Capacity overflow rejects a polygon record"), AddPolygonRecord(3., 10.2));
 	TestEqual(TEXT("Only overflow increments DroppedRecords"),
 		Queue.GetDroppedRecords(Owner), uint64(1));
 
@@ -641,9 +658,9 @@ bool FNavigationDirtyStatsRecordingBacklogTest::RunTest(const FString& Parameter
 	TestTrue(TEXT("The second record follows the first"), Queue.Dequeue(Record, 12.));
 	TestEqual(TEXT("FIFO order survives capacity overflow"), Record.TimeStamp, 2.);
 	TestFalse(TEXT("A drained record is never re-emitted"), Queue.Dequeue(Record, 12.));
-	TestTrue(TEXT("A new event can enter after draining"), AddRecord(4., 20.));
+	TestTrue(TEXT("A new polygon event can enter after draining"), AddPolygonRecord(4., 20.));
 	TestTrue(TEXT("The maximum backlog age is inclusive"), Queue.Peek(23.) != nullptr);
-	TestTrue(TEXT("An expired event leaves the queue"), Queue.Peek(23.01) == nullptr);
+	TestTrue(TEXT("An expired polygon event leaves the queue"), Queue.Peek(23.01) == nullptr);
 	TestEqual(TEXT("Age overflow contributes one drop"), Queue.GetDroppedRecords(Owner), uint64(2));
 
 	TestTrue(TEXT("Drained recording queues retain capacity before reset"),
@@ -652,10 +669,145 @@ bool FNavigationDirtyStatsRecordingBacklogTest::RunTest(const FString& Parameter
 	TestEqual(TEXT("Queue reset releases record and drop-table capacity"),
 		UE::Navigation::FNavigationInsightsTestAccess::GetAllocatedSize(Queue), uint64(0));
 	Queue.SetLimits(3., 2, 1);
-	TestFalse(TEXT("The copied byte bound rejects an oversized record"), AddRecord(5., 30.));
+	TestFalse(TEXT("The copied byte bound rejects an oversized polygon record"), AddPolygonRecord(5., 30.));
 	TestEqual(TEXT("Byte overflow contributes one drop"), Queue.GetDroppedRecords(Owner), uint64(1));
+	TestTrue(TEXT("Text records are never rejected by byte overflow"), AddTextRecord(6., 30.));
+	TestTrue(TEXT("Text records are never expired by age"), Queue.Peek(100.) != nullptr);
 
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationDebugRecordQueuePolygonOnlyDropsTest,
+	"System.Navigation.Insights.DirtyStats.RecordingBacklog.OnlyPolygonsDrop",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationDebugRecordQueuePolygonOnlyDropsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation;
+	if (IsNavigationInsightsActive() || IsNavigationTileDebugEnabled())
+	{
+		AddInfo(TEXT("Active recording owns window-tile counters; the isolated queue test is skipped."));
+		return true;
+	}
+
+	const ANavigationData* const Owner = GetDefault<ANavigationData>();
+	ResetNavigationWindowTileStats();
+	ON_SCOPE_EXIT
+	{
+		ResetNavigationWindowTileStats();
+	};
+
+	FNavigationDebugRecordQueue Queue;
+	Queue.SetLimits(5., 2, 2048);
+
+	const auto MakePolygon = [Owner](double TimeStamp, int32 PayloadBytes)
+	{
+		FNavigationDebugRecord Record;
+		Record.Owner = Owner;
+		Record.TimeStamp = TimeStamp;
+		Record.Kind = ENavigationDebugRecordKind::Polygon;
+		Record.Polygon.Kind = ENavigationTileDebugRecordKind::TileSnapshot;
+		Record.Polygon.Data.SetNumZeroed(PayloadBytes);
+		return Record;
+	};
+	const auto MakeText = [Owner](double TimeStamp, const TCHAR* Label)
+	{
+		FNavigationDebugRecord Record;
+		Record.Owner = Owner;
+		Record.TimeStamp = TimeStamp;
+		Record.Kind = ENavigationDebugRecordKind::Text;
+		Record.Text = Label;
+		return Record;
+	};
+	const auto MakeHistogram = [Owner](double TimeStamp, double Value)
+	{
+		FNavigationDebugRecord Record;
+		Record.Owner = Owner;
+		Record.TimeStamp = TimeStamp;
+		Record.Kind = ENavigationDebugRecordKind::Histogram;
+		Record.Histogram = {Value};
+		return Record;
+	};
+
+	// Fill with 2 polygons, then enqueue Text and Histogram: each evicts the oldest polygon and preserves FIFO.
+	TestTrue(TEXT("First polygon enqueues"), Queue.Enqueue(MakePolygon(1., 100), 10.));
+	TestTrue(TEXT("Second polygon enqueues"), Queue.Enqueue(MakePolygon(2., 100), 10.1));
+	TArray<FNavigationDebugRecord> Evicted;
+	TestTrue(TEXT("Text never drops on MaxRecords overflow"), Queue.Enqueue(MakeText(3., TEXT("RowA")), 10.2, &Evicted));
+	TestEqual(TEXT("Text evicted the oldest polygon"), Evicted.Num(), 1);
+	if (Evicted.Num() == 1)
+	{
+		TestEqual(TEXT("Oldest polygon was evicted first"), Evicted[0].TimeStamp, 1.);
+	}
+	Evicted.Reset();
+	TestTrue(TEXT("Histogram never drops on MaxRecords overflow"), Queue.Enqueue(MakeHistogram(4., 7.), 10.3, &Evicted));
+	TestEqual(TEXT("Histogram evicted the remaining polygon"), Evicted.Num(), 1);
+	if (Evicted.Num() == 1)
+	{
+		TestEqual(TEXT("Second polygon was evicted"), Evicted[0].TimeStamp, 2.);
+	}
+
+	// Queue now has 2 non-polygon records (at MaxRecords). Adding another Text still succeeds without dropping.
+	Evicted.Reset();
+	TestTrue(TEXT("Text still enqueues when only non-polygons occupy the queue"),
+		Queue.Enqueue(MakeText(5., TEXT("RowB")), 10.4, &Evicted));
+	TestEqual(TEXT("No polygon existed to evict"), Evicted.Num(), 0);
+	TestEqual(TEXT("Queue keeps all three non-polygon records"), Queue.Num(), 3);
+
+	// A new polygon is rejected while queue is at/over MaxRecords.
+	TestFalse(TEXT("Polygon is rejected when over MaxRecords"), Queue.Enqueue(MakePolygon(6., 64), 10.5));
+	TestEqual(TEXT("Overflow drop counter counts 2 evicted + 1 rejected polygon"),
+		GetNavigationWindowTileStats().QueuePolygonsDroppedOverflow, int64(3));
+
+	// Age: advancing well past MaxAge does not drop Text or Histogram; FIFO order is preserved.
+	FNavigationDebugRecord Out;
+	TestTrue(TEXT("Old Text survives past MaxAge"), Queue.Dequeue(Out, 100.));
+	TestEqual(TEXT("First out is RowA"), Out.Text, FString(TEXT("RowA")));
+	TestTrue(TEXT("Old Histogram survives past MaxAge"), Queue.Dequeue(Out, 100.));
+	TestEqual(TEXT("Second out is Histogram"), Out.Kind, ENavigationDebugRecordKind::Histogram);
+	TestTrue(TEXT("Third out is RowB"), Queue.Dequeue(Out, 100.));
+	TestEqual(TEXT("Third out text matches"), Out.Text, FString(TEXT("RowB")));
+	TestEqual(TEXT("No age drops occurred for non-polygons"),
+		GetNavigationWindowTileStats().QueuePolygonsDroppedAge, int64(0));
+
+	// Byte-limit eviction and age expiration for polygons.
+	Queue.Reset();
+	Queue.SetLimits(5., 10, 1);
+	TestFalse(TEXT("Polygon rejected by byte limit"), Queue.Enqueue(MakePolygon(7., 64), 20.));
+	TestTrue(TEXT("Text accepted even under 1-byte limit"), Queue.Enqueue(MakeText(8., TEXT("RowC")), 20.));
+	TestTrue(TEXT("Histogram accepted even under 1-byte limit"), Queue.Enqueue(MakeHistogram(9., 1.), 20.));
+	TestEqual(TEXT("Non-polygons kept under tight byte limit"), Queue.Num(), 2);
+
+	Queue.Reset();
+	Queue.SetLimits(5., 10, FNavigationDebugRecordQueue::MaximumBytes);
+	TestTrue(TEXT("Polygon enqueues for age test"), Queue.Enqueue(MakePolygon(10., 64), 30.));
+	TestTrue(TEXT("Expired polygon drops on Peek"), Queue.Peek(36.) == nullptr);
+	TestEqual(TEXT("Age drop counter incremented for expired polygon"),
+		GetNavigationWindowTileStats().QueuePolygonsDroppedAge, int64(1));
+
+	// TileRemoved records are never evicted by Text/Histogram overflow so playback does not miss removals.
+	Queue.Reset();
+	Queue.SetLimits(5., 2, FNavigationDebugRecordQueue::MaximumBytes);
+	FNavigationDebugRecord Removal;
+	Removal.Owner = Owner;
+	Removal.TimeStamp = 11.;
+	Removal.Kind = ENavigationDebugRecordKind::Polygon;
+	Removal.Polygon.Kind = ENavigationTileDebugRecordKind::TileRemoved;
+	TestTrue(TEXT("TileRemoved enqueues"), Queue.Enqueue(MoveTemp(Removal), 40.));
+	TestTrue(TEXT("Snapshot enqueues after TileRemoved"), Queue.Enqueue(MakePolygon(12., 64), 40.1));
+	Evicted.Reset();
+	TestTrue(TEXT("Text evicts the TileSnapshot, not the TileRemoved"), Queue.Enqueue(MakeText(13., TEXT("RowD")), 40.2, &Evicted));
+	TestEqual(TEXT("One snapshot evicted"), Evicted.Num(), 1);
+	if (Evicted.Num() == 1)
+	{
+		TestEqual(TEXT("Evicted record is the TileSnapshot"), Evicted[0].Polygon.Kind, ENavigationTileDebugRecordKind::TileSnapshot);
+	}
+	TestTrue(TEXT("First dequeued record is the preserved TileRemoved"), Queue.Dequeue(Out, 100.));
+	TestEqual(TEXT("Preserved record is TileRemoved even past MaxAge"), Out.Polygon.Kind, ENavigationTileDebugRecordKind::TileRemoved);
+	TestTrue(TEXT("Second dequeued record is RowD"), Queue.Dequeue(Out, 100.));
+	TestEqual(TEXT("RowD follows TileRemoved"), Out.Text, FString(TEXT("RowD")));
+
+	return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationDirtyStatsRecordingSettingsTest,
@@ -764,12 +916,102 @@ bool FNavigationDirtyStatsSourceOriginTest::RunTest(const FString& Parameters)
 	const FNavigationDirtyArea ObjectArea(Area.Bounds, ENavigationDirtyFlag::All, SourceElement);
 	TestTrue(TEXT("An actor-owned source outside base navigation is attributed to its spawned actor"),
 		Stats.RecordDirtyGeometry(ObjectArea, 1., {}, 1).bSpawnedAtRuntime);
+	// A runtime-created component of a placed actor keeps editor fallback: the resolver only maps it through the editor
+	// counterpart of its placed owner, which is the actor the Select action picks.
+	TestFalse(TEXT("A runtime-created component starts without the loaded flag"), Component->HasAnyFlags(RF_WasLoaded));
 	Actor->SetFlags(RF_WasLoaded);
 	TestFalse(TEXT("A component owned by a loaded actor is not labeled as spawned"),
 		Stats.RecordDirtyGeometry(Area, 2., {}, 1).bSpawnedAtRuntime);
 	TestFalse(TEXT("A loaded level actor source is not labeled as spawned"),
 		Stats.RecordDirtyGeometry(ObjectArea, 2., {}, 1).bSpawnedAtRuntime);
 	Actor->ClearFlags(RF_WasLoaded);
+	Actor->bNetStartup = true;
+	TestFalse(TEXT("A runtime-created component of a net startup actor is not labeled as spawned"),
+		Stats.RecordDirtyGeometry(Area, 3., {}, 1).bSpawnedAtRuntime);
+	Actor->bNetStartup = false;
+	TestTrue(TEXT("Clearing the placed-owner state restores the spawned label"),
+		Stats.RecordDirtyGeometry(Area, 4., {}, 1).bSpawnedAtRuntime);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationDirtyStatsMassEntitySourceTest,
+	"System.Navigation.Insights.DirtyStats.MassEntitySourceIdentity",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationDirtyStatsMassEntitySourceTest::RunTest(const FString& Parameters)
+{
+	UWorld* const World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("A game world exists"), World))
+	{
+		return false;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+	};
+	UMassEntitySubsystem* const Subsystem = World->GetSubsystem<UMassEntitySubsystem>();
+	const IConsoleVariable* const RuntimeSubsystems = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.RuntimeSubsystemsEnabled"));
+	if (!Subsystem && RuntimeSubsystems && !RuntimeSubsystems->GetBool())
+	{
+		AddInfo(TEXT("Skipped: mass.RuntimeSubsystemsEnabled is off, so game worlds have no Mass entity subsystem."));
+		return true;
+	}
+	if (!TestNotNull(TEXT("The game world has a Mass entity subsystem"), Subsystem))
+	{
+		return false;
+	}
+
+	FMassEntityManager& EntityManager = Subsystem->GetMutableEntityManager();
+	const FInstancedStruct Fragments[] = {FInstancedStruct::Make(FTransformFragment())};
+	const FMassEntityHandle FirstEntity = EntityManager.CreateEntity(Fragments);
+	const FMassEntityHandle SecondEntity = EntityManager.CreateEntity(Fragments);
+	ON_SCOPE_EXIT
+	{
+		for (const FMassEntityHandle& Entity : {FirstEntity, SecondEntity})
+		{
+			if (EntityManager.IsEntityValid(Entity))
+			{
+				EntityManager.DestroyEntity(Entity);
+			}
+		}
+	};
+	if (!TestTrue(TEXT("Both Mass entities exist"), EntityManager.IsEntityValid(FirstEntity) && EntityManager.IsEntityValid(SecondEntity)))
+	{
+		return false;
+	}
+
+	FNavMeshDirtyStats Stats;
+	const FBox Bounds(FVector::ZeroVector, FVector(100.));
+	const FNavigationDirtyArea FirstArea(Bounds, ENavigationDirtyFlag::All,
+		MakeShared<FNavigationElement>(*Subsystem, FirstEntity.AsNumber()));
+	const FNavigationDirtyArea SecondArea(Bounds, ENavigationDirtyFlag::All,
+		MakeShared<FNavigationElement>(*Subsystem, SecondEntity.AsNumber()));
+	Stats.RecordDirtyArea(FirstArea, UE::Navigation::DirtyStatsTest::MakeCounts(2), 1.);
+	Stats.RecordDirtyArea(SecondArea, UE::Navigation::DirtyStatsTest::MakeCounts(1), 1.);
+	const FNavMeshDirtyDebugBox FirstEvent = Stats.RecordDirtyGeometry(FirstArea, 1., {}, 2);
+	const FNavMeshDirtyDebugBox SecondEvent = Stats.RecordDirtyGeometry(SecondArea, 1., {}, 1);
+	const FNavMeshDirtyStatsSnapshot Snapshot = Stats.GetSnapshot(1.);
+	if (!TestEqual(TEXT("Each Mass entity has its own source row"), Snapshot.Last60Seconds.Sources.Num(), 2))
+	{
+		return false;
+	}
+
+	const FString SubsystemPath = Subsystem->GetPathName();
+	const FString SubsystemName = Subsystem->GetName();
+	TestNotEqual(TEXT("Mass entities without a Verse entity have distinct source names"),
+		Snapshot.Last60Seconds.Sources[0].Name, Snapshot.Last60Seconds.Sources[1].Name);
+	TestNotEqual(TEXT("Mass entity dirty events have distinct source names"), FirstEvent.SourceName, SecondEvent.SourceName);
+	for (const FNavMeshDirtyStatsSource& Row : Snapshot.Last60Seconds.Sources)
+	{
+		TestNotEqual(TEXT("A Mass entity row is not named after the shared subsystem"), Row.Name, SubsystemName);
+		TestNotEqual(TEXT("A Mass entity row does not resolve to the shared subsystem"), Row.SourcePath, SubsystemPath);
+		TestTrue(TEXT("A Mass entity row in a game world is labeled as spawned"), Row.bSpawnedAtRuntime);
+	}
+	TestNotEqual(TEXT("A Mass entity event does not resolve to the shared subsystem"), FirstEvent.SourcePath, SubsystemPath);
+	TestNotEqual(TEXT("The second Mass entity event does not resolve to the shared subsystem"), SecondEvent.SourcePath, SubsystemPath);
+	TestTrue(TEXT("A Mass entity event in a game world is labeled as spawned"), FirstEvent.bSpawnedAtRuntime && SecondEvent.bSpawnedAtRuntime);
 
 	return !HasAnyErrors();
 }

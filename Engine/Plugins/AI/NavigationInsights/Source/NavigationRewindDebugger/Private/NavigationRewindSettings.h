@@ -27,10 +27,6 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = Navigation, meta = (DisplayName = "Keep rebuilt tiles red for", ClampMin = "0", Units = "s"))
 	double RebuiltTileHold = 2.;
 
-	/** Older navigation history is folded into the shared base state. The memory limit can shorten this span. */
-	UPROPERTY(EditAnywhere, Config, Category = Navigation, meta = (DisplayName = "Keep history (min)", ClampMin = "1", ClampMax = "60"))
-	double KeepHistoryMinutes = 10.;
-
 	/** Read window before the cursor for events, dirty sources, rebuild statistics and active issues. It never drops data. */
 	UPROPERTY(EditAnywhere, Config, Category = Navigation, meta = (DisplayName = "History shown (s)", ClampMin = "10", ClampMax = "600"))
 	double HistoryShownSeconds = 60.;
@@ -52,11 +48,11 @@ public:
 
 	/**
 	 * Most polygon data recorded per second. Above it, tile snapshots wait and are recorded in later frames, so large rebuilds
-	 * show up with a short delay instead of slowing the game. Default 64 KB/s.
+	 * show up with a short delay instead of slowing the game. Default 256 KB/s.
 	 * Applies to the selected recording runtime through the polygon recording control.
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = Navigation, meta = (DisplayName = "Polygon bandwidth limit (KB/s)", ClampMin = "1", ClampMax = "16384"))
-	double PolygonBandwidthKB = 64.;
+	double PolygonBandwidthKB = 256.;
 
 	/** Show the Navigation dropdown in the Rewind Debugger toolbar. Takes effect at once, without restarting the editor. Default on. */
 	UPROPERTY(EditAnywhere, Config, Category = Navigation, meta = (DisplayName = "Show Navigation toolbar dropdown", ToolTip = "Show the Navigation dropdown in the Rewind Debugger toolbar"))

@@ -59,20 +59,16 @@ public:
 	static FNavigationEventFocus GetEventFocus(const FNavigationEventRow& Row, const FNavigationCursorState& State);
 	void CollectDiagnostics(bool bDiagnosticsEnabled, TArray<FString>& OutLines) const;
 	virtual void Tick(const FGeometry& Geometry, double CurrentTime, float DeltaTime) override;
-	/**
-	 * Replaces the Baseline rows of each recording start with one divider row, and adds a divider where folded history ends
-	 * when TrimmedBefore is set; CutReason explains the shared cut. Rows are sorted
-	 * newest first, before and after.
-	 */
-	static void AddDividers(TArray<TSharedPtr<FNavigationEventRow>>& Rows, double TrimmedBefore,
-		uint64 SessionGeneration, const FString& CutReason = FString());
-	/** Keeps the newest rows and the shared cut divider within the display cap. */
-	static void LimitEventRows(TArray<TSharedPtr<FNavigationEventRow>>& Rows, double CutTime);
+	/** Replaces the Baseline rows of each recording start with one divider row. Rows are sorted newest first, before and after. */
+	static void AddDividers(TArray<TSharedPtr<FNavigationEventRow>>& Rows);
 	/**
 	 * Replaces the dividers in Rows with equal ones from InOutDividers, so the list keeps their widgets, then stores the
 	 * dividers now shown in InOutDividers.
 	 */
 	static void KeepDividers(TArray<TSharedPtr<FNavigationEventRow>>& Rows, TArray<TSharedPtr<FNavigationEventRow>>& InOutDividers);
+	/** Splits Rows into the Events list and the engine (polygon) list. */
+	static void SplitEventRows(TConstArrayView<TSharedPtr<FNavigationEventRow>> Rows,
+		TArray<TSharedPtr<FNavigationEventRow>>& OutEventRows, TArray<TSharedPtr<FNavigationEventRow>>& OutEngineRows);
 	/**
 	 * Sets Rows to Sources newest first. A row whose source keeps its path and spawn state is updated in place, so the list
 	 * keeps its widgets; their columns read the shared summary.
@@ -88,6 +84,8 @@ private:
 	 */
 	static bool CanDeferLiveRefresh(bool bFollowingLive, bool bSelectionChanged, double Now, double LastRefreshTime,
 		double RefreshSeconds);
+	/** The live refresh interval for a configured interval and the duration of the last refresh. */
+	static double GetLiveRefreshSeconds(double ConfiguredSeconds, double LastRefreshSeconds);
 	static bool IsRequestRelatedToEvent(const FNavigationDirtyRequest& Request, const FNavigationEventRow& Row);
 
 	enum class EDetailsTab : uint8
@@ -117,8 +115,6 @@ private:
 	/** True once the recording ended and its analysis finished, so the status describes what was recorded. */
 	bool IsCompletedSession() const;
 	int32 GetCount(int32 Index) const;
-	/** The folded history notice while the cursor is before the fold, else empty. */
-	FString GetFoldedNotice() const;
 	bool IsCurrentSession() const;
 	/** Like IsCurrentSession, but uses the model's generation: text attributes update before Tick refreshes the cached one. */
 	bool IsModelSessionCurrent() const;

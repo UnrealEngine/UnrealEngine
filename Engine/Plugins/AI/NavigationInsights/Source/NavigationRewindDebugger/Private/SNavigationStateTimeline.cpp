@@ -64,8 +64,7 @@ void SNavigationStateTimeline::Tick(const FGeometry& Geometry, double CurrentTim
 			}
 		}
 	}
-	// Tile states before the fold are gone, so the waiting graph starts where the folded state ends.
-	const double WaitingBegin = FMath::Max(Begin, Model->StateModel.GetTrimmedBefore(ObjectId.GetMainId()));
+	const double WaitingBegin = Begin;
 	FPoint Waiting;
 	Waiting.Time = WaitingBegin;
 	TMap<FNavigationTileKey, TPair<bool, bool>> TileStates;
@@ -104,13 +103,14 @@ void SNavigationStateTimeline::Tick(const FGeometry& Geometry, double CurrentTim
 	}
 	if (Mode != ENavigationTimeline::Sources && Mode != ENavigationTimeline::BuildTime)
 	{
-		const TArray<FNavigationStateEvent>& Events = Model->StateModel.GetEvents();
+		const TArray<FNavigationStateEventRef>& Events = Model->StateModel.GetEvents();
 		const double EventBegin = Mode == ENavigationTimeline::Waiting ? WaitingBegin : Begin;
-		const int32 FirstEvent = Algo::LowerBoundBy(Events, EventBegin, &FNavigationStateEvent::Time);
-		const int32 EndEvent = Algo::UpperBoundBy(Events, End, &FNavigationStateEvent::Time);
+		auto EventTime = [](const FNavigationStateEventRef& Event) { return Event->Time; };
+		const int32 FirstEvent = Algo::LowerBoundBy(Events, EventBegin, EventTime);
+		const int32 EndEvent = Algo::UpperBoundBy(Events, End, EventTime);
 		for (int32 EventIndex = FirstEvent; EventIndex < EndEvent; ++EventIndex)
 		{
-			const FNavigationStateEvent& Event = Events[EventIndex];
+			const FNavigationStateEvent& Event = *Events[EventIndex];
 			if (Event.NavDataId != ObjectId.GetMainId() || Event.Time > End)
 			{
 				continue;
@@ -126,7 +126,7 @@ void SNavigationStateTimeline::Tick(const FGeometry& Geometry, double CurrentTim
 					Waiting.Running = 0.;
 					bChanged = true;
 				}
-				if (Event.Kind == ENavigationRecordKind::Tiles && !Event.Polygons && !Event.bPolygonChannel)
+				if (Event.Kind == ENavigationRecordKind::Tiles && !Event.GetPolygonsPtr() && !Event.bPolygonChannel)
 				{
 					const FIntPoint Column(Event.Tile.X, Event.Tile.Y);
 					TPair<int32, int32>& Counts = ColumnWork.FindOrAdd(Column);
@@ -185,14 +185,14 @@ void SNavigationStateTimeline::Tick(const FGeometry& Geometry, double CurrentTim
 			{
 				if (Event.Kind == ENavigationRecordKind::Dirty)
 				{
-					Points.Add({Event.Time, 1., 0., FNavigationStateModel::GetSourceColor(Event.Source)});
+					Points.Add({Event.Time, 1., 0., FNavigationStateModel::GetSourceColor(Event.GetSource())});
 				}
-				else if (Event.Kind == ENavigationRecordKind::Issue && Event.bIssueRaised)
+				else if (Event.Kind == ENavigationRecordKind::Issue && Event.RarePayload && Event.RarePayload->bIssueRaised)
 				{
 					Points.Add({Event.Time, 1., 0., FColor::Yellow, true});
 				}
 			}
-			else if (Mode == ENavigationTimeline::Polygons && Event.Polygons)
+			else if (Mode == ENavigationTimeline::Polygons && Event.GetPolygonsPtr())
 			{
 				Points.Add({Event.Time, 1., 0., FColor(60, 220, 120)});
 			}

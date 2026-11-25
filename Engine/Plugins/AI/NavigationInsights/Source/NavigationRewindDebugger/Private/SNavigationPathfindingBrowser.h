@@ -13,12 +13,6 @@ class FNavigationEventReadModel;
 class SExpandableArea;
 template <typename OptionType> class SComboBox;
 
-struct FNavigationPathfindingQueryRow
-{
-	FNavigationPathfindingQueryKey Key;
-	FNavigationPathfindingViewModel::FQueryPtr Query;
-};
-
 /** Recorded-owner browsing does not depend on live objects or object-channel track discovery. */
 class SNavigationPathfindingBrowser : public SCompoundWidget
 {
@@ -40,6 +34,7 @@ public:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FNavigationPathfindingBrowserRangeTest;
+	friend class FNavigationPathfindingBrowserLargeRangeTest;
 	friend class FNavigationPathfindingBrowserFitTest;
 	friend class FNavigationPathfindingWidgetTest;
 	friend class FNavigationPathfindingConnectionsTest;
@@ -47,10 +42,9 @@ private:
 #endif
 	void RefreshRows();
 	void OnQuerySelectedFromList(FNavigationPathfindingQueryKey Key);
-	FReply ShowMoreQueries();
 	TSharedRef<SWidget> GenerateOwnerWidget(TSharedPtr<FNavigationPathfindingOwnerRow> Owner);
 	FNavigationFocusTarget GetOwnerFocusTarget(uint64 OwnerId) const;
-	TSharedRef<ITableRow> GenerateRow(TSharedPtr<FNavigationPathfindingQueryRow> Row, const TSharedRef<STableViewBase>& Owner);
+	TSharedRef<ITableRow> GenerateRow(FNavigationPathfindingViewModel::FQueryPtr Query, const TSharedRef<STableViewBase>& Owner);
 	void SelectOwner(TSharedPtr<FNavigationPathfindingOwnerRow> Owner, ESelectInfo::Type SelectInfo);
 	FText GetOwnerText() const;
 	bool CanOpenOwner() const;
@@ -58,9 +52,9 @@ private:
 	TSharedPtr<FNavigationEventReadModel> Model;
 	TArray<TSharedPtr<FNavigationPathfindingOwnerRow>> Owners;
 	TMap<uint64, FNavigationFocusTarget> OwnerFocusTargets;
-	TArray<TSharedPtr<FNavigationPathfindingQueryRow>> Rows;
+	TArray<FNavigationPathfindingViewModel::FQueryPtr> Rows;
 	TSharedPtr<SComboBox<TSharedPtr<FNavigationPathfindingOwnerRow>>> OwnerSelector;
-	TSharedPtr<SListView<TSharedPtr<FNavigationPathfindingQueryRow>>> QueryList;
+	TSharedPtr<SListView<FNavigationPathfindingViewModel::FQueryPtr>> QueryList;
 	TSharedPtr<SExpandableArea> Section;
 	ENavigationPathfindingResultFilter ResultFilter = ENavigationPathfindingResultFilter::All;
 	uint64 CachedBuilds = MAX_uint64;
@@ -70,10 +64,19 @@ private:
 	uint64 CachedMeshId = MAX_uint64;
 	uint64 Generation = MAX_uint64;
 	int32 MatchingQueries = 0;
-	int32 DisplayQueryLimit = 0;
 	int32 InRangeQueries = 0;
 	int32 ResultCounts[4] = {};
 	double RangeBegin = -DBL_MAX;
 	double RangeEnd = DBL_MAX;
+	/** Scope and index state cached for the current Rows array so live refreshes prepend only new queries. */
+	ENavigationPathfindingResultFilter CachedRowsResultFilter = ENavigationPathfindingResultFilter::All;
+	uint64 CachedRowsMeshId = MAX_uint64;
+	uint64 CachedRowsIndexEpoch = MAX_uint64;
+	double CachedRowsRangeBegin = -DBL_MAX;
+	double CachedRowsRangeEnd = DBL_MAX;
+	TSet<uint64> CachedRowsOwnerIds;
+	TMap<uint64, int32> CachedOwnerCounts;
+	int32 CachedScannedEnd = 0;
+	int32 LastRefreshTouchedRows = 0;
 	int32 RowBuilds = 0;
 };

@@ -7,18 +7,17 @@
 #include "Algo/Sort.h"
 #include "Algo/StableSort.h"
 #include "Common/ProviderLock.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "IGameplayProvider.h"
 #include "Math/UnrealMathUtility.h"
 #include "NavigationData.h"
 #include "NavigationPerfStats.h"
-#include "NavigationRewindSettings.h"
 #include "NavigationTilesTrace.h"
 #include "RewindDebuggerTrack.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/Class.h"
 
 #include <cfloat>
-#include <cmath>
 
 bool FNavigationEventReadModel::SetSession(const TSharedPtr<const TraceServices::IAnalysisSession>& Session)
 {
@@ -53,6 +52,7 @@ bool FNavigationEventReadModel::IsAnalysisLive() const
 bool FNavigationEventReadModel::Refresh(
 	const TSharedPtr<const TraceServices::IAnalysisSession>& Session, uint64 ExpectedGeneration)
 {
+	LLM_SCOPE_BYNAME(TEXT("Insights/FNavigationTilesAnalyzer"));
 	if (!IsSessionCurrent(Session, ExpectedGeneration))
 	{
 		return false;
@@ -109,47 +109,33 @@ bool FNavigationEventReadModel::Refresh(
 		}
 
 		const uint64 PreviousCursor = ProviderCursor;
-		bAppendingProviderEvents = true;
-		int32 EventsSinceRetention = 0;
-		Tiles->ReadEvents(ProviderCursor, [this, Tiles, &EventsSinceRetention](const FNavigationStateEvent& Event)
+		const bool bLazyFromProvider = !bEventRowsMaterialized && PendingEventRows.IsEmpty();
+		Tiles->ReadEvents(ProviderCursor, [this, Tiles, bLazyFromProvider](const FNavigationStateEventRef& Event)
 		{
-			FNavigationStateEvent Resolved = Event;
-			if (Event.Pathfinding)
+			uint64 NavDataId = Event->NavDataId;
+			if (const UE::Navigation::FPathfindingRecord* const Query = Event->GetPathfindingPtr())
 			{
-				Resolved.NavDataId = Tiles->ResolvePathfindingObjectId(Event.Pathfinding->NavDataId);
+				NavDataId = Tiles->ResolvePathfindingObjectId(Query->NavDataId);
 			}
-			else if (Event.PathfindingAsync)
+			else if (const UE::Navigation::FPathfindingAsyncEvent* const Async = Event->GetPathfindingAsyncPtr())
 			{
-				Resolved.NavDataId = Tiles->ResolvePathfindingObjectId(Event.PathfindingAsync->NavDataId);
+				NavDataId = Tiles->ResolvePathfindingObjectId(Async->NavDataId);
 			}
-			else if (Event.PathInvalidation)
+			else if (const UE::Navigation::FPathfindingInvalidation* const Invalidation = Event->GetPathInvalidationPtr())
 			{
-				Resolved.NavDataId = Tiles->ResolvePathfindingObjectId(Event.PathInvalidation->NavDataId);
+				NavDataId = Tiles->ResolvePathfindingObjectId(Invalidation->NavDataId);
 			}
 
-			AppendNavigationEvent(Resolved);
-			if (Event.Polygons)
+			AppendNavigationEvent(Event, NavDataId);
+			if (Event->GetPolygonsPtr() && !bLazyFromProvider)
 			{
-				TSharedRef<FNavigationEventRow> Row = MakeShared<FNavigationEventRow>();
-				Row->SessionGeneration = SessionGeneration;
-				Row->ObjectId = RewindDebugger::FObjectId(Event.NavDataId);
-				Row->RecordingTime = Event.Time;
-				Row->Kind = ENavigationRecordKind::Polygons;
-				Row->Tile = Event.Tile;
-				Row->Bounds = Event.Bounds;
-				Row->Message = FString::Printf(TEXT("Polygons: tile (%d,%d) layer %d, %d polygons, %d links"),
-					Event.Tile.X, Event.Tile.Y, Event.Tile.Layer, Event.Polygons->Areas.Num(), Event.Polygons->Links.Num());
-				AddEventRow(MoveTemp(Row));
-			}
-			if (++EventsSinceRetention == 256)
-			{
-				bAppendingProviderEvents = false;
-				UpdateHistoryRetention(GetDefault<UNavigationRewindSettings>()->KeepHistoryMinutes, Event.Time);
-				bAppendingProviderEvents = true;
-				EventsSinceRetention = 0;
+				EnqueueEventRow(Event, Event->NavDataId, ENavigationRecordKind::Polygons);
 			}
 		});
-		bAppendingProviderEvents = false;
+		if (bLazyFromProvider)
+		{
+			PendingProviderEventEnd = ProviderCursor;
+		}
 		PolygonTilesReceived = Tiles->GetTilesReceived();
 		PolygonBytesReceived = Tiles->GetBytesReceived();
 		PolygonKBPerSecond = Tiles->GetKBPerSecond();
@@ -158,7 +144,6 @@ bool FNavigationEventReadModel::Refresh(
 			++Revision;
 		}
 	}
-	UpdateHistoryRetention(GetDefault<UNavigationRewindSettings>()->KeepHistoryMinutes);
 
 	bHasGameplayProvider = Gameplay != nullptr;
 	if (!Gameplay)
@@ -169,66 +154,86 @@ bool FNavigationEventReadModel::Refresh(
 
 	{
 		TraceServices::FProviderReadScopeLock GameplayRead(*Gameplay);
-		Gameplay->EnumerateWorlds([this, Gameplay](const FWorldInfo& World)
+		const bool bHasUnresolvedMeshes = ResolvedMeshNavDataIds.Num() < RecordedNavDataIds.Num();
+		const bool bNeedWorldMetadataRefresh = WorldMetadata.IsEmpty() || bHasUnresolvedMeshes || bUnresolvedWorlds
+			|| LastGameplayWorldRefreshCount == 0;
+		if (bNeedWorldMetadataRefresh)
 		{
-			FNavigationWorldCandidate Metadata;
-			Metadata.WorldId = World.Id;
-			const FObjectInfo* const Object = Gameplay->FindObjectInfo(World.Id);
-			if (Object && Object->Name)
+			++LastGameplayWorldRefreshCount;
+			Gameplay->EnumerateWorlds([this, Gameplay](const FWorldInfo& World)
 			{
-				Metadata.Name = Object->Name;
-			}
-
-			if (World.Type == FWorldInfo::EType::Game || World.Type == FWorldInfo::EType::PIE)
-			{
-				switch (World.NetMode)
+				FNavigationWorldCandidate Metadata;
+				Metadata.WorldId = World.Id;
+				const FObjectInfo* const Object = Gameplay->FindObjectInfo(World.Id);
+				if (Object && Object->Name)
 				{
-				case FWorldInfo::ENetMode::DedicatedServer:
-					Metadata.Role = ENavigationRecordedWorldRole::DedicatedServer;
-					break;
-				case FWorldInfo::ENetMode::ListenServer:
-					Metadata.Role = ENavigationRecordedWorldRole::ListenServer;
-					break;
-				case FWorldInfo::ENetMode::Standalone:
-					Metadata.Role = ENavigationRecordedWorldRole::Standalone;
-					break;
-				case FWorldInfo::ENetMode::Client:
-					Metadata.Role = ENavigationRecordedWorldRole::Client;
-					break;
-				default:
-					break;
+					Metadata.Name = Object->Name;
 				}
-			}
-			else if (World.Type != FWorldInfo::EType::None)
-			{
-				Metadata.Role = ENavigationRecordedWorldRole::NonGame;
-			}
 
-			SetWorldMetadata(Metadata);
-		});
-		const FString ClassPath = ANavigationData::StaticClass()->GetPathName();
-		const FClassInfo* const NavClass = Gameplay->FindClassInfo(*ClassPath);
-		if (NavClass)
+				if (World.Type == FWorldInfo::EType::Game || World.Type == FWorldInfo::EType::PIE)
+				{
+					switch (World.NetMode)
+					{
+					case FWorldInfo::ENetMode::DedicatedServer:
+						Metadata.Role = ENavigationRecordedWorldRole::DedicatedServer;
+						break;
+					case FWorldInfo::ENetMode::ListenServer:
+						Metadata.Role = ENavigationRecordedWorldRole::ListenServer;
+						break;
+					case FWorldInfo::ENetMode::Standalone:
+						Metadata.Role = ENavigationRecordedWorldRole::Standalone;
+						break;
+					case FWorldInfo::ENetMode::Client:
+						Metadata.Role = ENavigationRecordedWorldRole::Client;
+						break;
+					default:
+						break;
+					}
+				}
+				else if (World.Type != FWorldInfo::EType::None)
+				{
+					Metadata.Role = ENavigationRecordedWorldRole::NonGame;
+				}
+
+				SetWorldMetadata(Metadata);
+			});
+		}
+
+		if (bHasUnresolvedMeshes)
 		{
-			for (const uint64 RecordedId : RecordedNavDataIds)
+			static const FString NavClassPath = ANavigationData::StaticClass()->GetPathName();
+			const FClassInfo* const NavClass = Gameplay->FindClassInfo(*NavClassPath);
+			if (NavClass)
 			{
-				const FObjectInfo* const Object = Gameplay->FindObjectInfo(RecordedId);
-				if (!Object || !Gameplay->FindClassInfo(Object->ClassId)
-					|| !Gameplay->IsSubClassOf(Object->ClassId, NavClass->Id))
+				for (const uint64 RecordedId : RecordedNavDataIds)
 				{
-					continue;
-				}
+					if (ResolvedMeshNavDataIds.Contains(RecordedId))
+					{
+						continue;
+					}
 
-				const FWorldInfo* const World = Gameplay->FindWorldInfoFromObject(Object->GetUObjectId());
-				FNavigationRecordedMesh Mesh;
-				Mesh.ObjectId = Object->GetId();
-				Mesh.WorldId = World ? World->Id : 0;
-				if (Object->Name)
-				{
-					Mesh.Name = Object->Name;
-				}
+					const FObjectInfo* const Object = Gameplay->FindObjectInfo(RecordedId);
+					if (!Object || !Gameplay->FindClassInfo(Object->ClassId)
+						|| !Gameplay->IsSubClassOf(Object->ClassId, NavClass->Id))
+					{
+						continue;
+					}
 
-				AddMesh(Mesh);
+					const FWorldInfo* const World = Gameplay->FindWorldInfoFromObject(Object->GetUObjectId());
+					FNavigationRecordedMesh Mesh;
+					Mesh.ObjectId = Object->GetId();
+					Mesh.WorldId = World ? World->Id : 0;
+					if (Object->Name)
+					{
+						Mesh.Name = Object->Name;
+					}
+
+					AddMesh(Mesh);
+					if (Mesh.WorldId != 0 && !Mesh.Name.IsEmpty())
+					{
+						ResolvedMeshNavDataIds.Add(RecordedId);
+					}
+				}
 			}
 		}
 	}
@@ -243,6 +248,8 @@ void FNavigationEventReadModel::Reset()
 	bSessionBound = false;
 	++SessionGeneration;
 	RecordedNavDataIds.Reset();
+	ResolvedMeshNavDataIds.Reset();
+	LastGameplayWorldRefreshCount = 0;
 	WorldMetadata.Reset();
 	WorldCandidates.Reset();
 	EligibleMeshIds.Reset();
@@ -256,12 +263,14 @@ void FNavigationEventReadModel::Reset()
 	++EligibleMeshesRevision;
 	Meshes.Reset();
 	Events.Reset();
+	PendingEventRows.Reset();
+	PendingProviderEventEnd = 0;
+	bEventRowsMaterialized = false;
 	PathfindingQueries.Reset();
 	PathfindingArrivals.Reset();
 	PathfindingQueriesByOwner.Reset();
 	PathfindingIdentities.Reset();
 	PathfindingFilters.Reset();
-	PathfindingPayloadHistory.Reset();
 	PathfindingEventRows.Reset();
 	PathfindingInvalidations.Reset();
 	PathfindingAsyncEvents.Reset();
@@ -278,14 +287,10 @@ void FNavigationEventReadModel::Reset()
 	++PathfindingStructureRevision;
 	++DirtyRelationshipRevision;
 	PathfindingMetadataRevision = 0;
-	HistoryTimes.Reset();
-	bHistoryTimesNeedSort = false;
-	HistoryCuts.Reset();
-	HistoryNewestTimes.Reset();
-	HistoryOldestTimes.Reset();
-	HistoryRegistryRevision = RegistryRevision;
-	bHistoryCutByMemory = false;
+	EarliestEventTime = DBL_MAX;
 	Samples.Reset();
+	PolygonSnapshotsByMesh.Reset();
+	DroppedSamplesByMesh.Reset();
 	StateModel.Reset();
 	ProviderCursor = 0;
 	PolygonTilesReceived = 0;
@@ -346,7 +351,12 @@ bool FNavigationEventReadModel::HasVisibleNavigationTrack() const
 
 bool FNavigationEventReadModel::IsNavigationTrackSelected(const RewindDebugger::FRewindDebuggerTrack* Track) const
 {
-	return Track && HasMesh(Track->GetAssociatedObjectId());
+	if (Track)
+	{
+		return HasMesh(Track->GetAssociatedObjectId());
+	}
+
+	return SelectedObjectId.IsSet() && HasMesh(SelectedObjectId);
 }
 
 void FNavigationEventReadModel::AddMesh(const FNavigationRecordedMesh& Mesh)
@@ -401,12 +411,13 @@ void FNavigationEventReadModel::AddRecordedData(uint64 NavDataId)
 
 void FNavigationEventReadModel::CountRebuiltTile(const FNavigationStateEvent& Event)
 {
+	const int32 ActiveTiles = Event.RarePayload ? Event.RarePayload->ActiveTiles : 0;
 	if (Event.Kind == ENavigationRecordKind::Info && Event.NavDataId != 0)
 	{
-		LastActiveTilesByNavData.Add(Event.NavDataId, Event.ActiveTiles);
+		LastActiveTilesByNavData.Add(Event.NavDataId, ActiveTiles);
 	}
 
-	if (Event.Kind == ENavigationRecordKind::Info && Event.ActiveTiles > 0 && Event.NavDataId != 0)
+	if (Event.Kind == ENavigationRecordKind::Info && ActiveTiles > 0 && Event.NavDataId != 0)
 	{
 		// Recording start only queues unfinished tiles, so the navmesh's own built tile count proves it is not empty.
 		FNavigationMeshActivity& Activity = MeshActivityByNavData.FindOrAdd(Event.NavDataId);
@@ -426,7 +437,8 @@ void FNavigationEventReadModel::CountRebuiltTile(const FNavigationStateEvent& Ev
 
 	// A built or idle tile and a polygon snapshot both prove the navmesh is not empty.
 	const bool bBuiltTile = Event.TileState == ENavigationTileState::Rebuilt || Event.TileState == ENavigationTileState::Idle;
-	if (bBuiltTile || Event.Polygons)
+	const bool bHasPolygons = Event.GetPolygonsPtr() != nullptr;
+	if (bBuiltTile || bHasPolygons)
 	{
 		FNavigationMeshActivity& Activity = MeshActivityByNavData.FindOrAdd(Event.NavDataId);
 		if (!Activity.bHasTiles)
@@ -437,7 +449,7 @@ void FNavigationEventReadModel::CountRebuiltTile(const FNavigationStateEvent& Ev
 	}
 
 	// Polygon snapshots and polygon-channel removals are not rebuilds; only the tile state rows are.
-	if (Event.TileState == ENavigationTileState::Rebuilt && !Event.Polygons && !Event.bPolygonChannel)
+	if (Event.TileState == ENavigationTileState::Rebuilt && !bHasPolygons && !Event.bPolygonChannel)
 	{
 		++MeshActivityByNavData.FindOrAdd(Event.NavDataId).TilesRebuilt;
 		++MeshActivityRevision;
@@ -446,13 +458,27 @@ void FNavigationEventReadModel::CountRebuiltTile(const FNavigationStateEvent& Ev
 
 void FNavigationEventReadModel::AppendNavigationEvent(const FNavigationStateEvent& Event)
 {
+	AppendNavigationEvent(FNavigationStateEventRef(MakeShared<const FNavigationStateEvent, ESPMode::ThreadSafe>(
+		FNavigationStateModel::DecodeRecordedEvent(Event))), Event.NavDataId);
+}
+
+void FNavigationEventReadModel::AppendNavigationEvent(const FNavigationStateEventRef& Event)
+{
+	AppendNavigationEvent(Event, Event->NavDataId);
+}
+
+void FNavigationEventReadModel::AppendNavigationEvent(const FNavigationStateEventRef& EventRef, uint64 NavDataId)
+{
+	const FNavigationStateEvent& Event = *EventRef;
 	if (!FMath::IsFinite(Event.Time))
 	{
 		return;
 	}
-	if (Event.Pathfinding && !PathfindingQueries.Contains(Event.Pathfinding->Id))
+	LLM_SCOPE_BYNAME(TEXT("Insights/FNavigationTilesAnalyzer"));
+	const TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe> Pathfinding = Event.GetPathfinding();
+	if (Pathfinding && !PathfindingQueries.Contains(Pathfinding->Id))
 	{
-		const UE::Navigation::FPathfindingRecord& Query = *Event.Pathfinding;
+		const UE::Navigation::FPathfindingRecord& Query = *Pathfinding;
 		FNavigationPathfindingCounts& OwnerCounts = PathfindingCountsByOwner.FindOrAdd(Query.OwnerId);
 		++OwnerCounts.Queries;
 		++PathfindingTotals.Queries;
@@ -464,63 +490,23 @@ void FNavigationEventReadModel::AppendNavigationEvent(const FNavigationStateEven
 		++PathfindsByIdentity.FindOrAdd(Query.NavDataId);
 		++MeshActivityRevision;
 	}
-	const uint64 WorldId = Event.Pathfinding ? Event.Pathfinding->WorldId : 0;
-	const uint64 PathfindingNavDataId = Event.Pathfinding ? Event.Pathfinding->NavDataId :
-		Event.PathfindingAsync ? Event.PathfindingAsync->NavDataId :
-		Event.PathInvalidation ? Event.PathInvalidation->NavDataId : 0;
-	if (Event.Time < GetHistoryCut(Event.NavDataId, WorldId, PathfindingNavDataId))
-	{
-		// Late tile rows still contribute to the recording's cumulative rebuild count.
-		if (Event.Message.IsEmpty() && Event.Kind == ENavigationRecordKind::Tiles)
-		{
-			CountRebuiltTile(Event);
-		}
-		else if (FNavigationStateModel::GetKind(Event.Message) == ENavigationRecordKind::Tiles)
-		{
-			FNavigationStateEvent TileEvent;
-			if (FNavigationStateModel::DecodeRow(Event.NavDataId, Event.Time, Event.Message, TileEvent))
-			{
-				CountRebuiltTile(TileEvent);
-			}
-			else
-			{
-				++DroppedRows;
-			}
-		}
-		return;
-	}
-	const FHistoryDomain Domain = GetHistoryDomain(Event.NavDataId, WorldId, PathfindingNavDataId);
-	double& Newest = HistoryNewestTimes.FindOrAdd(Domain, -DBL_MAX);
-	Newest = FMath::Max(Newest, Event.Time);
-	double& Oldest = HistoryOldestTimes.FindOrAdd(Domain, DBL_MAX);
-	Oldest = FMath::Min(Oldest, Event.Time);
-	bHistoryTimesNeedSort |= !HistoryTimes.IsEmpty() && HistoryTimes.Last().Time > Event.Time;
-	HistoryTimes.Add({Event.NavDataId, WorldId, Event.Time, PathfindingNavDataId});
-	const RewindDebugger::FObjectId ObjectId(Event.NavDataId);
-	if (Event.Pathfinding || Event.PathInvalidation || Event.PathfindingAsync)
+	EarliestEventTime = FMath::Min(EarliestEventTime, Event.Time);
+	const RewindDebugger::FObjectId ObjectId(NavDataId);
+	const TSharedPtr<const UE::Navigation::FPathfindingInvalidation, ESPMode::ThreadSafe> PathInvalidation = Event.GetPathInvalidation();
+	const TSharedPtr<const UE::Navigation::FPathfindingAsyncEvent, ESPMode::ThreadSafe> PathfindingAsync = Event.GetPathfindingAsync();
+	if (Pathfinding || PathInvalidation || PathfindingAsync)
 	{
 		++PathfindingRevision;
-		const void* const Payload = Event.Pathfinding ? static_cast<const void*>(Event.Pathfinding.Get())
-			: Event.PathInvalidation ? static_cast<const void*>(Event.PathInvalidation.Get()) : static_cast<const void*>(Event.PathfindingAsync.Get());
-		PathfindingPayloadHistory.Add(Payload, {Event.NavDataId, WorldId, Event.Time, PathfindingNavDataId});
-		TSharedRef<FNavigationEventRow> Row = MakeShared<FNavigationEventRow>();
-		Row->SessionGeneration = SessionGeneration;
-		Row->ObjectId = ObjectId;
-		Row->RecordingTime = Event.Time;
-		Row->Kind = Event.Kind;
-		if (Event.Pathfinding)
+		if (Pathfinding)
 		{
-			const UE::Navigation::FPathfindingRecord& Query = *Event.Pathfinding;
-			Row->PathfindingNavDataId = Query.NavDataId;
-			Row->WorldId = Query.WorldId;
+			const UE::Navigation::FPathfindingRecord& Query = *Pathfinding;
 			const bool bKnownQuery = PathfindingQueries.Contains(Query.Id);
-			if (const auto* const Previous = PathfindingQueries.Find(Query.Id); Previous && Previous->Get() != Event.Pathfinding.Get())
+			if (const auto* const Previous = PathfindingQueries.Find(Query.Id); Previous && Previous->Get() != Pathfinding.Get())
 			{
-				PathfindingPayloadHistory.Remove(Previous->Get());
-				// A replaced record is a change to a retained query, which indexes keep pointers to.
+				// A replaced record is a change to a known query, which indexes keep pointers to.
 				++PathfindingStructureRevision;
 			}
-			PathfindingQueries.Add(Query.Id, Event.Pathfinding);
+			PathfindingQueries.Add(Query.Id, Pathfinding);
 			if (!bKnownQuery)
 			{
 				if (PathfindingArrivalsRevision != PathfindingStructureRevision)
@@ -529,73 +515,85 @@ void FNavigationEventReadModel::AppendNavigationEvent(const FNavigationStateEven
 					PathfindingArrivalsRevision = PathfindingStructureRevision;
 				}
 
-				PathfindingArrivals.Add(Event.Pathfinding);
+				PathfindingArrivals.Add(Pathfinding);
 				TArray<uint64>& OwnerQueries = PathfindingQueriesByOwner.FindOrAdd(Query.OwnerId);
-				OwnerQueries.Insert(Query.Id, Algo::UpperBound(OwnerQueries, Query.Id, [this](uint64 Left, uint64 Right)
+				const auto CompareQueryId = [this](uint64 Left, uint64 Right)
 				{
 					const UE::Navigation::FPathfindingRecord& LeftQuery = *PathfindingQueries.FindChecked(Left);
 					const UE::Navigation::FPathfindingRecord& RightQuery = *PathfindingQueries.FindChecked(Right);
 					return LeftQuery.RecordingTime != RightQuery.RecordingTime
 						? LeftQuery.RecordingTime < RightQuery.RecordingTime : Left < Right;
-				}));
-			}
-			Row->Message = FString::Printf(
-				TEXT("Pathfind: id=%llu owner=%llu path=%llu revision=%u result=%u partial=%d points=%d duration_ms=%.6f"),
-				Query.Id, Query.OwnerId, Query.PathId, Query.Revision, Query.Result, Query.bPartial,
-				Query.Points.Num(), Query.DurationSeconds * 1000.);
-		}
-		else if (Event.PathInvalidation)
-		{
-			const UE::Navigation::FPathfindingInvalidation& Invalidation = *Event.PathInvalidation;
-			Row->PathfindingNavDataId = Invalidation.NavDataId;
-			PathfindingInvalidations.Insert(Event.PathInvalidation,
-				Algo::UpperBoundBy(PathfindingInvalidations, Invalidation.RecordingTime, [](const auto& Value)
+				};
+				if (OwnerQueries.IsEmpty() || !CompareQueryId(Query.Id, OwnerQueries.Last()))
 				{
-					return Value->RecordingTime;
-				}));
-			Row->Message = FString::Printf(TEXT("PathInvalidated: path=%llu revision=%u tiles=%d"),
-				Invalidation.PathId, Invalidation.Revision, Invalidation.Tiles.Num());
+					OwnerQueries.Add(Query.Id);
+				}
+				else
+				{
+					OwnerQueries.Insert(Query.Id, Algo::UpperBound(OwnerQueries, Query.Id, CompareQueryId));
+				}
+			}
+		}
+		else if (PathInvalidation)
+		{
+			const UE::Navigation::FPathfindingInvalidation& Invalidation = *PathInvalidation;
+			if (PathfindingInvalidations.IsEmpty()
+				|| PathfindingInvalidations.Last()->RecordingTime <= Invalidation.RecordingTime)
+			{
+				PathfindingInvalidations.Add(PathInvalidation);
+			}
+			else
+			{
+				PathfindingInvalidations.Insert(PathInvalidation,
+					Algo::UpperBoundBy(PathfindingInvalidations, Invalidation.RecordingTime, [](const auto& Value)
+					{
+						return Value->RecordingTime;
+					}));
+			}
 		}
 		else
 		{
-			const UE::Navigation::FPathfindingAsyncEvent& Async = *Event.PathfindingAsync;
-			Row->PathfindingNavDataId = Async.NavDataId;
+			const UE::Navigation::FPathfindingAsyncEvent& Async = *PathfindingAsync;
 			auto& Stages = PathfindingAsyncEvents.FindOrAdd(Async.AsyncId);
-			Stages.Insert(Event.PathfindingAsync, Algo::UpperBoundBy(Stages, Async.RecordingTime, [](const auto& Value)
+			if (Stages.IsEmpty() || Stages.Last()->RecordingTime <= Async.RecordingTime)
 			{
-				return Value->RecordingTime;
-			}));
-			Row->Message = FString::Printf(TEXT("PathAsync: id=%u stage=%u cycle=%llu"),
-				Async.AsyncId, static_cast<uint8>(Async.Stage), Async.Cycle);
+				Stages.Add(PathfindingAsync);
+			}
+			else
+			{
+				Stages.Insert(PathfindingAsync, Algo::UpperBoundBy(Stages, Async.RecordingTime, [](const auto& Value)
+				{
+					return Value->RecordingTime;
+				}));
+			}
 		}
 
-		if (Event.NavDataId)
+		if (NavDataId)
 		{
-			AddRecordedData(Event.NavDataId);
+			AddRecordedData(NavDataId);
 		}
 
-		AddEventRow(MoveTemp(Row));
+		EnqueueEventRow(EventRef, NavDataId, Event.Kind);
 		++Revision;
-		UpdateHistoryRetention(GetDefault<UNavigationRewindSettings>()->KeepHistoryMinutes);
 		return;
 	}
 
-	if (Event.PathTileDrop)
+	if (const TSharedPtr<const FNavigationPathTileDrop> PathTileDrop = Event.GetPathTileDrop())
 	{
-		AddRecordedData(Event.NavDataId);
-		PathTileDrops.Add(Event.PathTileDrop);
+		AddRecordedData(NavDataId);
+		PathTileDrops.Add(PathTileDrop);
 		++PathfindingRevision;
 		++Revision;
-		UpdateHistoryRetention(GetDefault<UNavigationRewindSettings>()->KeepHistoryMinutes);
 		return;
 	}
 
-	if (!Event.Metrics.IsEmpty())
+	const TConstArrayView<double> Metrics = Event.GetMetrics();
+	if (!Metrics.IsEmpty())
 	{
 		AddRecordedData(Event.NavDataId);
-		for (int32 MetricIndex = 0; MetricIndex < Event.Metrics.Num(); ++MetricIndex)
+		for (int32 MetricIndex = 0; MetricIndex < Metrics.Num(); ++MetricIndex)
 		{
-			if (!FMath::IsFinite(Event.Metrics[MetricIndex]))
+			if (!FMath::IsFinite(Metrics[MetricIndex]))
 			{
 				continue;
 			}
@@ -604,16 +602,36 @@ void FNavigationEventReadModel::AppendNavigationEvent(const FNavigationStateEven
 			Sample.ObjectId = ObjectId;
 			Sample.Metric = static_cast<ENavigationHistogramMetric>(MetricIndex);
 			Sample.RecordingTime = Event.Time;
-			Sample.Value = Event.Metrics[MetricIndex];
-			Samples.Insert(Sample, Algo::UpperBoundBy(Samples, Sample.RecordingTime, &FNavigationMetricSample::RecordingTime));
+			Sample.Value = Metrics[MetricIndex];
+			if (Samples.IsEmpty() || Samples.Last().RecordingTime <= Sample.RecordingTime)
+			{
+				Samples.Add(Sample);
+			}
+			else
+			{
+				Samples.Insert(Sample, Algo::UpperBoundBy(Samples, Sample.RecordingTime, &FNavigationMetricSample::RecordingTime));
+			}
+
+			if (Sample.Metric == ENavigationHistogramMetric::DroppedRecords)
+			{
+				TArray<FDroppedRecordSample>& MeshDropped = DroppedSamplesByMesh.FindOrAdd(Sample.ObjectId.GetMainId());
+				const FDroppedRecordSample Entry{Sample.RecordingTime, Sample.Value};
+				if (MeshDropped.IsEmpty() || MeshDropped.Last().RecordingTime <= Entry.RecordingTime)
+				{
+					MeshDropped.Add(Entry);
+				}
+				else
+				{
+					MeshDropped.Insert(Entry, Algo::UpperBoundBy(MeshDropped, Entry.RecordingTime, &FDroppedRecordSample::RecordingTime));
+				}
+			}
 		}
 
 		++Revision;
-		UpdateHistoryRetention(GetDefault<UNavigationRewindSettings>()->KeepHistoryMinutes);
 		return;
 	}
 
-	if (Event.Message.IsEmpty())
+	if (!Event.bRow)
 	{
 		if (Event.Kind == ENavigationRecordKind::Dirty)
 		{
@@ -622,151 +640,319 @@ void FNavigationEventReadModel::AppendNavigationEvent(const FNavigationStateEven
 
 		if (Event.Kind != ENavigationRecordKind::Unknown)
 		{
-			AddRecordedData(Event.NavDataId);
+			AddRecordedData(NavDataId);
+		}
+
+		if (const FNavigationTilePolygons* const TilePolygons = Event.GetPolygonsPtr())
+		{
+			TArray<FPolygonSnapshotIndexEntry>& MeshSnapshots = PolygonSnapshotsByMesh.FindOrAdd(Event.NavDataId);
+			const FPolygonSnapshotIndexEntry Entry{Event.Time, TilePolygons->PayloadBytes};
+			if (MeshSnapshots.IsEmpty() || MeshSnapshots.Last().Time <= Entry.Time)
+			{
+				MeshSnapshots.Add(Entry);
+			}
+			else
+			{
+				MeshSnapshots.Insert(Entry,
+					Algo::UpperBoundBy(MeshSnapshots, Entry.Time, &FPolygonSnapshotIndexEntry::Time));
+			}
 		}
 
 		CountRebuiltTile(Event);
-		StateModel.Append(Event);
-		UpdateHistoryRetention(GetDefault<UNavigationRewindSettings>()->KeepHistoryMinutes);
+		StateModel.Append(EventRef);
 		return;
 	}
 
-	TSharedRef<FNavigationEventRow> Row = MakeShared<FNavigationEventRow>();
-	Row->Kind = FNavigationStateModel::GetKind(Event.Message);
-	FNavigationStateEvent StateEvent;
-	if (FNavigationStateModel::DecodeRow(Event.NavDataId, Event.Time, Event.Message, StateEvent))
+	ENavigationRecordKind RowKind = Event.Kind;
+	if (Event.Kind != ENavigationRecordKind::Unknown)
 	{
-		Row->Source = StateEvent.Source;
-		Row->SourcePath = StateEvent.SourcePath;
-		Row->bSpawnedAtRuntime = StateEvent.bSpawnedAtRuntime;
-		Row->Tile = StateEvent.Tile;
-		Row->Bounds = StateEvent.Bounds;
-		AddRecordedData(Event.NavDataId);
-		CountRebuiltTile(StateEvent);
-		StateModel.Append(MoveTemp(StateEvent));
+		AddRecordedData(NavDataId);
+		CountRebuiltTile(Event);
+		StateModel.Append(EventRef);
 	}
-	else if (Row->Kind != ENavigationRecordKind::Unknown)
+	else
 	{
-		++DroppedRows;
+		// The row did not decode. It keeps the kind its text names, and counts as dropped when that kind is known.
+		RowKind = FNavigationStateModel::GetKind(Event.Message);
+		DroppedRows += RowKind != ENavigationRecordKind::Unknown;
 	}
 
 	++Revision;
-	Row->SessionGeneration = SessionGeneration;
-	Row->ObjectId = ObjectId;
-	Row->RecordingTime = Event.Time;
-	Row->Message = Event.Message;
-	if (Row->Kind == ENavigationRecordKind::Dirty || Row->Kind == ENavigationRecordKind::DirtyMarks)
+	if (RowKind == ENavigationRecordKind::Dirty || RowKind == ENavigationRecordKind::DirtyMarks)
 	{
 		++DirtyRelationshipRevision;
 	}
-	Row->ProviderEventIndex = Event.ProviderEventIndex;
-	AddEventRow(MoveTemp(Row));
-	UpdateHistoryRetention(GetDefault<UNavigationRewindSettings>()->KeepHistoryMinutes);
+	EnqueueEventRow(EventRef, NavDataId, RowKind);
 }
 
-void FNavigationEventReadModel::AddEventRow(TSharedRef<FNavigationEventRow> Row)
+FString FNavigationEventRow::GetMessage() const
 {
-	if (Row->RecordingTime < GetHistoryCut(Row->ObjectId.GetMainId(), Row->WorldId, Row->PathfindingNavDataId))
+	if (!Event)
+	{
+		return Message;
+	}
+	if (Event->bRow)
+	{
+		return Event->FormatRowText();
+	}
+	if (const UE::Navigation::FPathfindingRecord* const Query = Event->GetPathfindingPtr())
+	{
+		return FString::Printf(
+			TEXT("Pathfind: id=%llu owner=%llu path=%llu revision=%u result=%u partial=%d points=%d duration_ms=%.6f"),
+			Query->Id, Query->OwnerId, Query->PathId, Query->Revision, Query->Result, Query->bPartial,
+			Query->GetPointCount(), Query->DurationSeconds * 1000.);
+	}
+	if (const UE::Navigation::FPathfindingInvalidation* const Invalidation = Event->GetPathInvalidationPtr())
+	{
+		return FString::Printf(TEXT("PathInvalidated: path=%llu revision=%u tiles=%d"),
+			Invalidation->PathId, Invalidation->Revision, Invalidation->Tiles.Num());
+	}
+	if (const UE::Navigation::FPathfindingAsyncEvent* const Async = Event->GetPathfindingAsyncPtr())
+	{
+		return FString::Printf(TEXT("PathAsync: id=%u stage=%u cycle=%llu"),
+			Async->AsyncId, static_cast<uint8>(Async->Stage), Async->Cycle);
+	}
+	if (const FNavigationTilePolygons* const Polygons = Event->GetPolygonsPtr())
+	{
+		return FString::Printf(TEXT("Polygons: tile (%d,%d) layer %d, %d polygons, %d links"),
+			Event->Tile.X, Event->Tile.Y, Event->Tile.Layer, Polygons->Areas.Num(), Polygons->Links.Num());
+	}
+	return Message;
+}
+
+const FNavigationStateEvent* FNavigationEventRow::GetDecodedRow() const
+{
+	return Event && Event->bRow && Event->Kind != ENavigationRecordKind::Unknown ? Event.Get() : nullptr;
+}
+
+const FString& FNavigationEventRow::GetSource() const
+{
+	static const FString Empty;
+	const FNavigationStateEvent* const Decoded = GetDecodedRow();
+	return Decoded ? Decoded->GetSource() : Empty;
+}
+
+const FString& FNavigationEventRow::GetSourcePath() const
+{
+	static const FString Empty;
+	const FNavigationStateEvent* const Decoded = GetDecodedRow();
+	return Decoded ? Decoded->GetSourcePath() : Empty;
+}
+
+bool FNavigationEventRow::IsSpawnedAtRuntime() const
+{
+	const FNavigationStateEvent* const Decoded = GetDecodedRow();
+	return Decoded && Decoded->bSpawnedAtRuntime;
+}
+
+FNavigationTileKey FNavigationEventRow::GetTile() const
+{
+	return Event ? Event->Tile : FNavigationTileKey();
+}
+
+const FBox& FNavigationEventRow::GetBounds() const
+{
+	static const FBox InvalidBounds(ForceInit);
+	return Event ? Event->GetBounds() : InvalidBounds;
+}
+
+void FNavigationEventReadModel::BuildAndAddEventRow(const FNavigationStateEventRef& EventRef, uint64 NavDataId, ENavigationRecordKind Kind) const
+{
+	const FNavigationStateEvent& Event = *EventRef;
+	TSharedRef<FNavigationEventRow> Row = MakeShared<FNavigationEventRow>();
+	Row->SessionGeneration = SessionGeneration;
+	uint64 ResolvedNavDataId = NavDataId;
+	if (const UE::Navigation::FPathfindingRecord* const Query = Event.GetPathfindingPtr())
+	{
+		Row->PathfindingNavDataId = Query->NavDataId;
+		Row->WorldId = Query->WorldId;
+		if (const UE::Navigation::FPathfindingIdentity* const Identity = PathfindingIdentities.Find(Query->NavDataId))
+		{
+			ResolvedNavDataId = Identity->ObjectId;
+		}
+	}
+	else if (const UE::Navigation::FPathfindingInvalidation* const Invalidation = Event.GetPathInvalidationPtr())
+	{
+		Row->PathfindingNavDataId = Invalidation->NavDataId;
+		if (const UE::Navigation::FPathfindingIdentity* const Identity = PathfindingIdentities.Find(Invalidation->NavDataId))
+		{
+			ResolvedNavDataId = Identity->ObjectId;
+		}
+	}
+	else if (const UE::Navigation::FPathfindingAsyncEvent* const Async = Event.GetPathfindingAsyncPtr())
+	{
+		Row->PathfindingNavDataId = Async->NavDataId;
+		if (const UE::Navigation::FPathfindingIdentity* const Identity = PathfindingIdentities.Find(Async->NavDataId))
+		{
+			ResolvedNavDataId = Identity->ObjectId;
+		}
+	}
+	else if (Event.bRow)
+	{
+		Row->ProviderEventIndex = Event.ProviderEventIndex;
+	}
+	Row->ObjectId = RewindDebugger::FObjectId(ResolvedNavDataId);
+	Row->RecordingTime = Event.Time;
+	Row->Kind = Kind;
+	Row->Event = EventRef;
+	AddEventRow(MoveTemp(Row));
+}
+
+void FNavigationEventReadModel::EnqueueEventRow(const FNavigationStateEventRef& EventRef, uint64 NavDataId, ENavigationRecordKind Kind)
+{
+	if (!bEventRowsMaterialized)
+	{
+		// When bound to a live/recorded provider session with no direct non-provider appends, Refresh() tracks
+		// PendingProviderEventEnd so headless recording pays 0 bytes and 0 work per event until GetEvents() is called.
+		if (bSessionBound && PendingEventRows.IsEmpty() && EventRef->ProviderEventIndex != MAX_uint64)
+		{
+			return;
+		}
+		PendingEventRows.Add({EventRef, NavDataId, Kind});
+		return;
+	}
+
+	BuildAndAddEventRow(EventRef, NavDataId, Kind);
+}
+
+void FNavigationEventReadModel::MaterializeEventRows() const
+{
+	if (bEventRowsMaterialized && PendingEventRows.IsEmpty() && PendingProviderEventEnd == 0)
 	{
 		return;
 	}
 
+	bEventRowsMaterialized = true;
+	LLM_SCOPE_BYNAME(TEXT("Insights/FNavigationTilesAnalyzer"));
+
+	if (PendingProviderEventEnd > 0)
+	{
+		const uint64 TargetEnd = PendingProviderEventEnd;
+		PendingProviderEventEnd = 0;
+		if (const TSharedPtr<const TraceServices::IAnalysisSession> Session = AnalysisSession.Pin())
+		{
+			const FNavigationTilesProvider* Tiles = nullptr;
+			{
+				TraceServices::FAnalysisSessionReadScope SessionRead(*Session);
+				Tiles = Session->ReadProvider<FNavigationTilesProvider>("NavigationTilesProvider");
+			}
+			if (Tiles)
+			{
+				TraceServices::FProviderReadScopeLock TilesRead(*Tiles);
+				Events.Reserve(Events.Num() + static_cast<int32>(FMath::Min<uint64>(TargetEnd, MAX_int32)));
+				uint64 ReplayCursor = 0;
+				Tiles->ReadEvents(ReplayCursor, [this, Tiles, TargetEnd](const FNavigationStateEventRef& EventRef)
+				{
+					if (EventRef->ProviderEventIndex >= TargetEnd)
+					{
+						return;
+					}
+					const FNavigationStateEvent& Event = *EventRef;
+					if (!FMath::IsFinite(Event.Time))
+					{
+						return;
+					}
+					if (const UE::Navigation::FPathfindingRecord* const Query = Event.GetPathfindingPtr())
+					{
+						BuildAndAddEventRow(EventRef, Tiles->ResolvePathfindingObjectId(Query->NavDataId), Event.Kind);
+						return;
+					}
+					if (const UE::Navigation::FPathfindingInvalidation* const Invalidation = Event.GetPathInvalidationPtr())
+					{
+						BuildAndAddEventRow(EventRef, Tiles->ResolvePathfindingObjectId(Invalidation->NavDataId), Event.Kind);
+						return;
+					}
+					if (const UE::Navigation::FPathfindingAsyncEvent* const Async = Event.GetPathfindingAsyncPtr())
+					{
+						BuildAndAddEventRow(EventRef, Tiles->ResolvePathfindingObjectId(Async->NavDataId), Event.Kind);
+						return;
+					}
+					if (Event.GetPathTileDropPtr() || !Event.GetMetrics().IsEmpty())
+					{
+						return;
+					}
+					if (Event.GetPolygonsPtr())
+					{
+						BuildAndAddEventRow(EventRef, Event.NavDataId, ENavigationRecordKind::Polygons);
+						return;
+					}
+					if (!Event.bRow)
+					{
+						return;
+					}
+					const ENavigationRecordKind RowKind = Event.Kind != ENavigationRecordKind::Unknown
+						? Event.Kind
+						: FNavigationStateModel::GetKind(Event.Message);
+					BuildAndAddEventRow(EventRef, Event.NavDataId, RowKind);
+				});
+			}
+		}
+	}
+
+	if (!PendingEventRows.IsEmpty())
+	{
+		Events.Reserve(Events.Num() + PendingEventRows.Num());
+		for (const FPendingEventRow& Pending : PendingEventRows)
+		{
+			BuildAndAddEventRow(Pending.Event, Pending.NavDataId, Pending.Kind);
+		}
+		PendingEventRows.Empty();
+	}
+}
+
+const TArray<TSharedPtr<FNavigationEventRow>>& FNavigationEventReadModel::GetEvents() const
+{
+	MaterializeEventRows();
+	return Events;
+}
+
+void FNavigationEventReadModel::AddEventRow(TSharedRef<FNavigationEventRow> Row) const
+{
+	if (Row->PathfindingNavDataId)
+	{
+		PathfindingEventRows.FindOrAdd(Row->PathfindingNavDataId).Add(Row);
+	}
+	if (Events.IsEmpty() || Events.Last()->RecordingTime <= Row->RecordingTime)
+	{
+		Events.Add(MoveTemp(Row));
+		return;
+	}
 	const int32 Index = Algo::UpperBoundBy(Events, Row->RecordingTime,
 		[](const TSharedPtr<FNavigationEventRow>& Event)
 		{
 			return Event->RecordingTime;
 		});
-	if (Row->PathfindingNavDataId)
-	{
-		PathfindingEventRows.FindOrAdd(Row->PathfindingNavDataId).Add(Row);
-	}
 	Events.Insert(MoveTemp(Row), Index);
 }
 
-FNavigationEventReadModel::FHistoryDomain FNavigationEventReadModel::GetHistoryDomain(uint64 NavDataId, uint64 WorldId, uint64 PathfindingNavDataId) const
+TOptional<double> FNavigationEventReadModel::GetEarliestEventTime() const
 {
-	if (const UE::Navigation::FPathfindingIdentity* const Identity = PathfindingIdentities.Find(PathfindingNavDataId))
-	{
-		NavDataId = Identity->ObjectId;
-		WorldId = WorldId ? WorldId : Identity->WorldId;
-	}
-	const FNavigationRecordedMesh* const Mesh = WorldId ? nullptr : FindMesh(RewindDebugger::FObjectId(NavDataId));
-	if (Mesh)
-	{
-		WorldId = Mesh->WorldId;
-	}
-	return WorldId || NavDataId || !PathfindingNavDataId ? FHistoryDomain(WorldId, WorldId ? 0 : NavDataId) : FHistoryDomain(MAX_uint64, PathfindingNavDataId);
-}
-
-double FNavigationEventReadModel::GetPathfindingPayloadHistoryCut(const void* Payload) const
-{
-	const FHistoryTime* const History = PathfindingPayloadHistory.Find(Payload);
-	return History ? GetHistoryCut(History->NavDataId, History->WorldId, History->PathfindingNavDataId) : -DBL_MAX;
-}
-
-double FNavigationEventReadModel::GetHistoryCut(uint64 NavDataId, uint64 WorldId, uint64 PathfindingNavDataId) const
-{
-	const double* const Cut = HistoryCuts.Find(GetHistoryDomain(NavDataId, WorldId, PathfindingNavDataId));
-	const double* const UnresolvedCut = NavDataId ? HistoryCuts.Find(FHistoryDomain(0, NavDataId)) : nullptr;
-	const double* const RawCut = PathfindingNavDataId ? HistoryCuts.Find(FHistoryDomain(MAX_uint64, PathfindingNavDataId)) : nullptr;
-	return FMath::Max3(Cut ? *Cut : -DBL_MAX, UnresolvedCut ? *UnresolvedCut : -DBL_MAX, RawCut ? *RawCut : -DBL_MAX);
-}
-
-double FNavigationEventReadModel::GetEventsFoldedBefore(uint64 NavDataId) const
-{
-	if (NavDataId)
-	{
-		return GetHistoryCut(NavDataId);
-	}
-	double Cut = DBL_MAX;
-	for (const TPair<FHistoryDomain, double>& Domain : HistoryNewestTimes)
-	{
-		if (!SelectedWorldId || Domain.Key.Key == SelectedWorldId)
-		{
-			const double* const DomainCut = HistoryCuts.Find(Domain.Key);
-			Cut = FMath::Min(Cut, DomainCut ? *DomainCut : -DBL_MAX);
-		}
-	}
-	for (const TPair<FHistoryDomain, double>& Domain : HistoryCuts)
-	{
-		if (!SelectedWorldId || Domain.Key.Key == SelectedWorldId)
-		{
-			Cut = FMath::Min(Cut, Domain.Value);
-		}
-	}
-	return Cut == DBL_MAX ? -DBL_MAX : Cut;
-}
-
-double FNavigationEventReadModel::GetLatestHistoryCut() const
-{
-	double Cut = -DBL_MAX;
-	for (const TPair<FHistoryDomain, double>& Domain : HistoryCuts)
-	{
-		Cut = FMath::Max(Cut, Domain.Value);
-	}
-	return Cut;
+	return EarliestEventTime == DBL_MAX ? TOptional<double>() : TOptional<double>(EarliestEventTime);
 }
 
 int64 FNavigationEventReadModel::GetAllocatedSize() const
 {
+	// Events, their text and the pathfinding payloads belong to the provider; only the index rows and maps count here.
 	const FNavigationStateMemoryStats State = StateModel.GetMemoryStats(FNavigationStateMemoryStats::ESharedPayloads::Exclude);
 	int64 Bytes = State.EventStructBytes + State.EventHeapBytes + State.MessageBytes + State.KeyframeBytes
-		+ Events.GetAllocatedSize() + Samples.GetAllocatedSize()
+		+ Events.GetAllocatedSize() + PendingEventRows.GetAllocatedSize() + Samples.GetAllocatedSize()
 		+ PathfindingQueries.GetAllocatedSize() + PathfindingArrivals.GetAllocatedSize()
 		+ PathfindingQueriesByOwner.GetAllocatedSize() + PathfindingEventRows.GetAllocatedSize()
 		+ PathfindingIdentities.GetAllocatedSize() + PathfindingFilters.GetAllocatedSize()
 		+ PathfindingInvalidations.GetAllocatedSize() + PathfindingAsyncEvents.GetAllocatedSize()
-		+ PathTileDrops.GetAllocatedSize() + PathfindingPayloadHistory.GetAllocatedSize()
-		+ HistoryTimes.GetAllocatedSize() + HistoryCuts.GetAllocatedSize()
-		+ HistoryNewestTimes.GetAllocatedSize() + HistoryOldestTimes.GetAllocatedSize();
+		+ PathTileDrops.GetAllocatedSize()
+		+ PolygonSnapshotsByMesh.GetAllocatedSize() + DroppedSamplesByMesh.GetAllocatedSize();
+	for (const TPair<uint64, TArray<FPolygonSnapshotIndexEntry>>& Pair : PolygonSnapshotsByMesh)
+	{
+		Bytes += Pair.Value.GetAllocatedSize();
+	}
+	for (const TPair<uint64, TArray<FDroppedRecordSample>>& Pair : DroppedSamplesByMesh)
+	{
+		Bytes += Pair.Value.GetAllocatedSize();
+	}
 	for (const TSharedPtr<FNavigationEventRow>& Row : Events)
 	{
-		Bytes += sizeof(FNavigationEventRow) + Row->Message.GetAllocatedSize()
-			+ Row->Source.GetAllocatedSize() + Row->SourcePath.GetAllocatedSize();
-	}
-	for (const TPair<uint64, TSharedPtr<const UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>>& Query : PathfindingQueries)
-	{
-		Bytes += FNavigationStateMemoryStats::GetPathfindingRecordBytes(*Query.Value);
+		Bytes += sizeof(FNavigationEventRow) + Row->Message.GetAllocatedSize();
 	}
 	for (const TPair<uint64, TArray<uint64>>& Owner : PathfindingQueriesByOwner)
 	{
@@ -810,245 +996,27 @@ int64 FNavigationEventReadModel::GetProviderAllocatedSize() const
 	return Provider->GetAllocatedSize();
 }
 
-void FNavigationEventReadModel::UpdateHistoryRetention(double KeepMinutes, TOptional<double> UnfinishedTimestamp)
+void FNavigationEventReadModel::ReadProviderEventStats(uint64& OutEventCount, TOptional<double>& OutEarliestTime) const
 {
-	if (bAppendingProviderEvents)
+	const TSharedPtr<const TraceServices::IAnalysisSession> Session = AnalysisSession.Pin();
+	if (!Session)
 	{
 		return;
 	}
-	bool bRegistryCutChanged = false;
-	if (HistoryRegistryRevision != RegistryRevision)
-	{
-		bRegistryCutChanged = true;
-		HistoryRegistryRevision = RegistryRevision;
-		HistoryNewestTimes.Reset();
-		HistoryOldestTimes.Reset();
-		TArray<TPair<FHistoryDomain, double>> ResolvedNativeCuts;
-		for (const TPair<FHistoryDomain, double>& Previous : HistoryCuts)
-		{
-			if (Previous.Key.Key == 0 && Previous.Key.Value != 0)
-			{
-				const FHistoryDomain Domain = GetHistoryDomain(Previous.Key.Value);
-				if (Domain != Previous.Key)
-				{
-					ResolvedNativeCuts.Emplace(Domain, Previous.Value);
-				}
-			}
-		}
-		for (const TPair<FHistoryDomain, double>& Resolved : ResolvedNativeCuts)
-		{
-			double& Cut = HistoryCuts.FindOrAdd(Resolved.Key, -DBL_MAX);
-			Cut = FMath::Max(Cut, Resolved.Value);
-		}
-		for (const TPair<uint64, UE::Navigation::FPathfindingIdentity>& Identity : PathfindingIdentities)
-		{
-			const double* const RawCut = HistoryCuts.Find(FHistoryDomain(MAX_uint64, Identity.Key));
-			if (RawCut)
-			{
-				const double PreviousCut = *RawCut;
-				double& Cut = HistoryCuts.FindOrAdd(GetHistoryDomain(0, 0, Identity.Key), -DBL_MAX);
-				Cut = FMath::Max(Cut, PreviousCut);
-			}
-		}
 
-		for (const FHistoryTime& Event : HistoryTimes)
-		{
-			const FHistoryDomain Domain = GetHistoryDomain(Event.NavDataId, Event.WorldId, Event.PathfindingNavDataId);
-			double& Newest = HistoryNewestTimes.FindOrAdd(Domain, -DBL_MAX);
-			Newest = FMath::Max(Newest, Event.Time);
-			double& Oldest = HistoryOldestTimes.FindOrAdd(Domain, DBL_MAX);
-			Oldest = FMath::Min(Oldest, Event.Time);
-			const double* const NativeCut = Event.NavDataId ? HistoryCuts.Find(FHistoryDomain(0, Event.NavDataId)) : nullptr;
-			const double* const RawCut = Event.PathfindingNavDataId ?
-				HistoryCuts.Find(FHistoryDomain(MAX_uint64, Event.PathfindingNavDataId)) : nullptr;
-			if (NativeCut || RawCut)
-			{
-				const double PreviousCut = FMath::Max(NativeCut ? *NativeCut : -DBL_MAX, RawCut ? *RawCut : -DBL_MAX);
-				double& Cut = HistoryCuts.FindOrAdd(Domain, -DBL_MAX);
-				bRegistryCutChanged |= PreviousCut > Cut;
-				Cut = FMath::Max(Cut, PreviousCut);
-			}
-		}
-	}
-	TMap<FHistoryDomain, double> NewCuts;
-	// While recording is live, the time cut waits until the history is a tenth longer than asked. Each trim then removes
-	// a batch rather than a few events every frame, and every trim restarts the indexes derived from the history.
-	const double KeepSeconds = FMath::Clamp(KeepMinutes, 1., 60.) * 60.;
-	const double TrimSlack = IsAnalysisLive() ? KeepSeconds / 10. : 0.;
-	for (const TPair<FHistoryDomain, double>& Domain : HistoryNewestTimes)
+	const FNavigationTilesProvider* Provider;
 	{
-		const double Cut = Domain.Value - KeepSeconds;
-		const double* const Oldest = HistoryOldestTimes.Find(Domain.Key);
-		if (Oldest && Cut - TrimSlack > *Oldest)
-		{
-			NewCuts.Add(Domain.Key, Cut);
-		}
+		TraceServices::FAnalysisSessionReadScope SessionRead(*Session);
+		Provider = Session->ReadProvider<FNavigationTilesProvider>("NavigationTilesProvider");
 	}
-	bool bMemory = false;
-	if (HistoryTimes.Num() > HistorySafetyEventLimit)
-	{
-		if (bHistoryTimesNeedSort)
-		{
-			Algo::SortBy(HistoryTimes, &FHistoryTime::Time);
-			bHistoryTimesNeedSort = false;
-		}
-
-		const int32 Planned = HistoryTimes.Num() - HistorySafetyEventLimit * 3 / 4;
-		double MemoryCut = HistoryTimes[Planned].Time;
-		if (HistoryTimes.Num() - Algo::LowerBoundBy(HistoryTimes, MemoryCut, &FHistoryTime::Time) > HistorySafetyEventLimit)
-		{
-			const int32 GroupEnd = Algo::UpperBoundBy(HistoryTimes, MemoryCut, &FHistoryTime::Time);
-			MemoryCut = HistoryTimes.IsValidIndex(GroupEnd) ? HistoryTimes[GroupEnd].Time :
-				MemoryCut == 0. ? DBL_MIN : std::nextafter(MemoryCut, DBL_MAX);
-		}
-		if (UnfinishedTimestamp.IsSet())
-		{
-			MemoryCut = FMath::Min(MemoryCut, UnfinishedTimestamp.GetValue());
-		}
-
-		for (const FHistoryTime& Event : HistoryTimes)
-		{
-			if (Event.Time >= MemoryCut)
-			{
-				break;
-			}
-			double& Cut = NewCuts.FindOrAdd(GetHistoryDomain(Event.NavDataId, Event.WorldId, Event.PathfindingNavDataId), -DBL_MAX);
-			bMemory |= MemoryCut > Cut;
-			Cut = FMath::Max(Cut, MemoryCut);
-		}
-	}
-	bool bCutChanged = bRegistryCutChanged;
-	for (const TPair<FHistoryDomain, double>& NewCut : NewCuts)
-	{
-		double& Cut = HistoryCuts.FindOrAdd(NewCut.Key, -DBL_MAX);
-		bCutChanged |= NewCut.Value > Cut;
-		Cut = FMath::Max(Cut, NewCut.Value);
-	}
-	if (!bCutChanged)
+	if (!Provider)
 	{
 		return;
 	}
-	UE::Navigation::Rewind::Perf::FScope TrimScope(UE::Navigation::Rewind::Perf::ESlot::HistoryTrim);
-	++PathfindingRevision;
-	++PathfindingStructureRevision;
-	++DirtyRelationshipRevision;
-	for (auto Owner = PathfindingQueriesByOwner.CreateIterator(); Owner; ++Owner)
-	{
-		Owner.Value().RemoveAll([this](uint64 Id)
-		{
-			const UE::Navigation::FPathfindingRecord& Query = *PathfindingQueries.FindChecked(Id);
-			if (Query.RecordingTime < GetPathfindingPayloadHistoryCut(&Query))
-			{
-				PathfindingPayloadHistory.Remove(&Query);
-				PathfindingQueries.Remove(Id);
-				return true;
-			}
-			return false;
-		});
-		if (Owner.Value().IsEmpty())
-		{
-			Owner.RemoveCurrent();
-		}
-	}
-	if (!PathfindingQueries.Contains(SelectedPathfindingQueryId))
-	{
-		SelectedPathfindingQueryId = 0;
-	}
-	PathfindingInvalidations.RemoveAll([this](const auto& Event)
-	{
-		if (Event->RecordingTime < GetPathfindingPayloadHistoryCut(Event.Get()))
-		{
-			PathfindingPayloadHistory.Remove(Event.Get());
-			return true;
-		}
-		return false;
-	});
-	// A drop only explains pathfinds recorded up to its last request, so it goes with them.
-	PathTileDrops.RemoveAll([this](const TSharedPtr<const FNavigationPathTileDrop>& Drop)
-	{
-		return Drop->LastRequestTime < GetHistoryCut(Drop->NavDataId);
-	});
-	for (auto Async = PathfindingAsyncEvents.CreateIterator(); Async; ++Async)
-	{
-		Async.Value().RemoveAll([this](const auto& Event)
-		{
-			if (Event->RecordingTime < GetPathfindingPayloadHistoryCut(Event.Get()))
-			{
-				PathfindingPayloadHistory.Remove(Event.Get());
-				return true;
-			}
-			return false;
-		});
-		if (Async.Value().IsEmpty())
-		{
-			Async.RemoveCurrent();
-		}
-	}
-	bHistoryCutByMemory = bMemory;
-	HistoryTimes.RemoveAll([this](const FHistoryTime& Event)
-	{
-		return Event.Time < GetHistoryCut(Event.NavDataId, Event.WorldId, Event.PathfindingNavDataId);
-	});
-	HistoryOldestTimes.Reset();
-	for (const FHistoryTime& Event : HistoryTimes)
-	{
-		double& Oldest = HistoryOldestTimes.FindOrAdd(GetHistoryDomain(Event.NavDataId, Event.WorldId, Event.PathfindingNavDataId), DBL_MAX);
-		Oldest = FMath::Min(Oldest, Event.Time);
-	}
-	Events.RemoveAll([this](const TSharedPtr<FNavigationEventRow>& Row)
-	{
-		return Row->RecordingTime < GetHistoryCut(Row->ObjectId.GetMainId(), Row->WorldId, Row->PathfindingNavDataId);
-	});
-	for (auto Rows = PathfindingEventRows.CreateIterator(); Rows; ++Rows)
-	{
-		Rows.Value().RemoveAll([](const TWeakPtr<FNavigationEventRow>& Row)
-		{
-			return !Row.IsValid();
-		});
-		if (Rows.Value().IsEmpty())
-		{
-			Rows.RemoveCurrent();
-		}
-	}
-	TMap<uint64, FNavigationMetricSample> DroppedBaselines;
-	Samples.RemoveAll([this, &DroppedBaselines](const FNavigationMetricSample& Sample)
-	{
-		if (Sample.RecordingTime >= GetHistoryCut(Sample.ObjectId.GetMainId()))
-		{
-			return false;
-		}
-		if (Sample.Metric == ENavigationHistogramMetric::DroppedRecords)
-		{
-			FNavigationMetricSample* const Previous = DroppedBaselines.Find(Sample.ObjectId.GetMainId());
-			if (!Previous || Previous->RecordingTime <= Sample.RecordingTime)
-			{
-				DroppedBaselines.Add(Sample.ObjectId.GetMainId(), Sample);
-			}
-		}
-		return true;
-	});
-	for (const TPair<uint64, FNavigationMetricSample>& Baseline : DroppedBaselines)
-	{
-		Samples.Insert(Baseline.Value,
-			Algo::UpperBoundBy(Samples, Baseline.Value.RecordingTime, &FNavigationMetricSample::RecordingTime));
-	}
-	UE::Navigation::Rewind::Perf::FScope FoldScope(UE::Navigation::Rewind::Perf::ESlot::StateFold);
-	TMap<uint64, double> StateCuts;
-	for (const FNavigationRecordedMesh& Mesh : Meshes)
-	{
-		StateCuts.Add(Mesh.ObjectId.GetMainId(), GetHistoryCut(Mesh.ObjectId.GetMainId()));
-	}
-	for (const FNavigationStateEvent& Event : StateModel.GetEvents())
-	{
-		StateCuts.Add(Event.NavDataId, GetHistoryCut(Event.NavDataId));
-	}
-	StateModel.FoldBefore(StateCuts);
-	++Revision;
-}
 
-FString FNavigationEventReadModel::GetHistoryCutReason() const
-{
-	return bHistoryCutByMemory ? TEXT("memory limit") : TEXT("time setting");
+	TraceServices::FProviderReadScopeLock Read(*Provider);
+	OutEventCount = Provider->GetEventCount();
+	OutEarliestTime = Provider->GetEarliestEventTime();
 }
 
 void FNavigationEventReadModel::SelectMesh(const RewindDebugger::FObjectId& ObjectId)
@@ -1251,28 +1219,23 @@ uint64 FNavigationEventReadModel::GetSessionGeneration() const
 double FNavigationEventReadModel::GetDroppedRecordsAt(uint64 WorldId,
 	const RewindDebugger::FObjectId& ObjectId, double RecordingTime) const
 {
-	TMap<uint64, const FNavigationMetricSample*> LatestPerMesh;
-	for (const FNavigationMetricSample& Sample : Samples)
+	double Total = 0.;
+	for (const TPair<uint64, TArray<FDroppedRecordSample>>& Pair : DroppedSamplesByMesh)
 	{
-		const FNavigationRecordedMesh* const Mesh = FindMesh(Sample.ObjectId);
-		if (!Mesh || Sample.Metric != ENavigationHistogramMetric::DroppedRecords
-			|| Sample.RecordingTime > RecordingTime || (WorldId != 0 && Mesh->WorldId != WorldId)
-			|| (ObjectId.GetMainId() != 0 && Sample.ObjectId != ObjectId))
+		const RewindDebugger::FObjectId MeshObjectId(Pair.Key);
+		const FNavigationRecordedMesh* const Mesh = FindMesh(MeshObjectId);
+		if (!Mesh || (WorldId != 0 && Mesh->WorldId != WorldId)
+			|| (ObjectId.GetMainId() != 0 && MeshObjectId != ObjectId))
 		{
 			continue;
 		}
 
-		const FNavigationMetricSample*& Latest = LatestPerMesh.FindOrAdd(Sample.ObjectId.GetMainId());
-		if (!Latest || Latest->RecordingTime <= Sample.RecordingTime)
+		const TArray<FDroppedRecordSample>& MeshSamples = Pair.Value;
+		const int32 Upper = Algo::UpperBoundBy(MeshSamples, RecordingTime, &FDroppedRecordSample::RecordingTime);
+		if (Upper > 0)
 		{
-			Latest = &Sample;
+			Total += MeshSamples[Upper - 1].Value;
 		}
-	}
-
-	double Total = 0.;
-	for (const TPair<uint64, const FNavigationMetricSample*>& Latest : LatestPerMesh)
-	{
-		Total += Latest.Value->Value;
 	}
 
 	return Total;
@@ -1283,35 +1246,36 @@ void FNavigationEventReadModel::GetPolygonStatsAt(double Time, uint64 NavDataId,
 {
 	OutSnapshots = 0;
 	OutKBPerSecond = 0.;
-	bool bIncompleteBandwidth = false;
-	for (const TPair<uint64, uint64>& Folded : StateModel.GetFoldedPolygonSnapshots())
+	const double WindowStart = Time - 1.;
+	const auto AccumulateMesh = [this, Time, WindowStart, &OutSnapshots, &OutKBPerSecond](
+		uint64 MeshNavDataId, const TArray<FPolygonSnapshotIndexEntry>& MeshSnapshots)
 	{
-		if ((NavDataId == 0 || Folded.Key == NavDataId) && IsMeshEligible(Folded.Key)
-			&& !StateModel.IsFoldedAt(Time, Folded.Key))
+		if (!IsMeshEligible(MeshNavDataId))
 		{
-			OutSnapshots += Folded.Value;
-			bIncompleteBandwidth |= Folded.Value != 0 && StateModel.GetTrimmedBefore(Folded.Key) >= Time - 1.;
+			return;
 		}
+
+		const int32 EndIndex = Algo::UpperBoundBy(MeshSnapshots, Time, &FPolygonSnapshotIndexEntry::Time);
+		OutSnapshots += static_cast<uint64>(EndIndex);
+		const int32 WindowIndex = Algo::LowerBoundBy(MeshSnapshots, WindowStart, &FPolygonSnapshotIndexEntry::Time);
+		for (int32 Index = WindowIndex; Index < EndIndex; ++Index)
+		{
+			OutKBPerSecond += MeshSnapshots[Index].PayloadBytes / 1024.;
+		}
+	};
+
+	if (NavDataId != 0)
+	{
+		if (const TArray<FPolygonSnapshotIndexEntry>* const MeshSnapshots = PolygonSnapshotsByMesh.Find(NavDataId))
+		{
+			AccumulateMesh(NavDataId, *MeshSnapshots);
+		}
+		return;
 	}
-	for (const FNavigationStateEvent& Event : StateModel.GetEvents())
+
+	for (const TPair<uint64, TArray<FPolygonSnapshotIndexEntry>>& Pair : PolygonSnapshotsByMesh)
 	{
-		if (!Event.Polygons || Event.Time > Time || (NavDataId != 0 && Event.NavDataId != NavDataId))
-		{
-			continue;
-		}
-		if (!IsMeshEligible(Event.NavDataId))
-		{
-			continue;
-		}
-		++OutSnapshots;
-		if (Event.Time >= Time - 1.)
-		{
-			OutKBPerSecond += Event.Polygons->PayloadBytes / 1024.;
-		}
-	}
-	if (bIncompleteBandwidth)
-	{
-		OutKBPerSecond = -1.;
+		AccumulateMesh(Pair.Key, Pair.Value);
 	}
 }
 
@@ -1320,20 +1284,21 @@ void FNavigationEventReadModel::FilterEvents(uint64 WorldId,
 	TArray<TSharedPtr<FNavigationEventRow>>& OutRows, double Begin, double End) const
 {
 	OutRows.Reset();
+	const TArray<TSharedPtr<FNavigationEventRow>>& Rows = GetEvents();
 	const auto GetTime = [](const TSharedPtr<FNavigationEventRow>& Row)
 	{
 		return Row->RecordingTime;
 	};
-	const int32 First = Algo::LowerBoundBy(Events, Begin, GetTime);
-	const int32 Last = Algo::UpperBoundBy(Events, End, GetTime);
+	const int32 First = Algo::LowerBoundBy(Rows, Begin, GetTime);
+	const int32 Last = Algo::UpperBoundBy(Rows, End, GetTime);
 	for (int32 Index = First; Index < Last; ++Index)
 	{
-		const TSharedPtr<FNavigationEventRow>& Row = Events[Index];
+		const TSharedPtr<FNavigationEventRow>& Row = Rows[Index];
 		const FNavigationRecordedMesh* const Mesh = FindMesh(Row->ObjectId);
 		if (!Mesh || (WorldId != 0 && Mesh->WorldId != WorldId)
 			|| (ObjectId.GetMainId() != 0 && Row->ObjectId != ObjectId)
 			|| (!Category.IsNone() && FNavigationStateModel::GetKindName(Row->Kind) != Category)
-			|| (!Text.IsEmpty() && !Row->Message.Contains(Text)))
+			|| (!Text.IsEmpty() && !Row->GetMessage().Contains(Text)))
 		{
 			continue;
 		}

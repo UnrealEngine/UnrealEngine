@@ -5,6 +5,7 @@
 #include "Containers/Set.h"
 #include "DebugRenderSceneProxy.h"
 #include "Editor.h"
+#include "Engine/Canvas.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBox.h"
 #include "HAL/PlatformTime.h"
@@ -15,8 +16,10 @@
 #include "LevelEditorViewport.h"
 #include "Misc/AutomationTest.h"
 #include "NavigationPathfindingDrawData.h"
+#include "NavigationRewindRenderingComponent.h"
 #include "NavigationStateModel.h"
 #include "ObjectTrace.h"
+#include "UObject/Package.h"
 #include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "SNavigationPathfindingBrowser.h"
 #include "SceneView.h"
@@ -200,8 +203,12 @@ public:
 
 				FObjectTrace::OutputWorld(World);
 				FObjectTrace::OutputWorld(OtherWorld.Get());
-				// Inactive headless viewports do not advance the editor world's recording clock.
-				World->Tick(LEVELTICK_ViewportsOnly, 0.1f);
+				// Inactive headless viewports do not advance the editor world's recording clock. A PIE world ticks
+				// itself, and an extra tick would disturb the session.
+				if (World->WorldType == EWorldType::Editor)
+				{
+					World->Tick(LEVELTICK_ViewportsOnly, 0.1f);
+				}
 				if (bFocus)
 				{
 					FLevelEditorViewportClient& Client = Viewport->GetLevelViewportClient();
@@ -214,6 +221,19 @@ public:
 					}
 
 					FObjectTrace::OutputView(World, View);
+					if (!bCheckedLabelViewport)
+					{
+						bCheckedLabelViewport = true;
+						// The label canvas renders into the editor's debug canvas target; clicks arrive with the viewport.
+						UCanvas* const LabelCanvas = NewObject<UCanvas>(GetTransientPackage());
+						LabelCanvas->Init(View->UnscaledViewRect.Width(), View->UnscaledViewRect.Height(),
+							const_cast<FSceneView*>(View), nullptr);
+						Test.TestTrue(TEXT("Placed labels are keyed by the viewport of the drawn view"),
+							FNavigationRewindLabelHelper::GetLabelViewport(*LabelCanvas) == Client.Viewport);
+						LabelCanvas->Init(0, 0, nullptr, nullptr);
+						Test.TestNull(TEXT("A canvas without a view or canvas target has no label viewport"),
+							FNavigationRewindLabelHelper::GetLabelViewport(*LabelCanvas));
+					}
 				}
 
 				if (Debugger->GetRecordingDuration() >= 2.)
@@ -448,7 +468,7 @@ private:
 		Event.Kind = ENavigationRecordKind::Pathfind;
 		Event.Time = CaptureTime;
 		Event.NavDataId = MeshId;
-		Event.Pathfinding = MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record);
+		Event.SetPathfinding(MakeShared<UE::Navigation::FPathfindingRecord, ESPMode::ThreadSafe>(Record));
 		Module->Model->AppendNavigationEvent(Event);
 		Module->Model->AddMesh({RewindDebugger::FObjectId(MeshId), WorldId, TEXT("ClickPathMesh")});
 		Module->Extension->RefreshModel(Debugger);
@@ -458,10 +478,10 @@ private:
 		Browser->RangeBegin = 0.;
 		Browser->RangeEnd = Debugger->GetRecordingDuration();
 		Browser->RefreshRows();
-		const TSharedPtr<FNavigationPathfindingQueryRow>* const Row = Browser->Rows.FindByPredicate(
-			[](const TSharedPtr<FNavigationPathfindingQueryRow>& Candidate)
+		const FNavigationPathfindingViewModel::FQueryPtr* const Row = Browser->Rows.FindByPredicate(
+			[](const FNavigationPathfindingViewModel::FQueryPtr& Candidate)
 			{
-				return Candidate->Key.QueryId == QueryId;
+				return Candidate->Id == QueryId;
 			});
 		if (!Test.TestNotNull(TEXT("The details browser contains the recorded pathfind row"), Row))
 		{
@@ -690,6 +710,7 @@ private:
 	bool bStartedRecording = false;
 	bool bPreviousWorldTraceable = false;
 	bool bChangedTraceFilter = false;
+	bool bCheckedLabelViewport = false;
 	TSharedPtr<SDockTab> DebuggerTab;
 	TSharedPtr<SDockTab> DetailsTab;
 	TSharedPtr<SLevelViewport> Viewport;
@@ -813,7 +834,7 @@ namespace UE::Navigation::Rewind::Tests
 		}
 		virtual UWorld* GetWorldToVisualize() const override
 		{
-			return nullptr;
+			return World;
 		}
 		virtual bool IsRecording() const override
 		{
@@ -841,6 +862,7 @@ namespace UE::Navigation::Rewind::Tests
 		}
 
 		TSharedPtr<const TraceServices::IAnalysisSession> Session;
+		UWorld* World = nullptr;
 		double Cursor = 0.;
 		mutable int32 SessionReads = 0;
 		mutable int32 SelectionReads = 0;
@@ -1073,8 +1095,8 @@ bool FNavigationDirtySourcesRangeTest::RunTest(const FString& Parameters)
 		Event.NavDataId = 900;
 		Event.Time = Index;
 		Event.Kind = ENavigationRecordKind::Dirty;
-		Event.Source = Index == 1 ? TEXT("FoldedDoor") : Index == 2 ? TEXT("Door") : TEXT("Crate");
-		Event.Bounds = FBox(FVector::ZeroVector, FVector(10.));
+		Event.GetOrAddDirtyPayload().Source = Index == 1 ? TEXT("FoldedDoor") : Index == 2 ? TEXT("Door") : TEXT("Crate");
+		Event.SetBounds(FBox(FVector::ZeroVector, FVector(10.)));
 		Model->StateModel.Append(Event);
 	}
 
@@ -1102,28 +1124,306 @@ bool FNavigationDirtySourcesRangeTest::RunTest(const FString& Parameters)
 	Active.NavDataId = 900;
 	Active.Time = 3.5;
 	Active.Kind = ENavigationRecordKind::Dirty;
-	Active.Source = TEXT("PendingDoor");
-	Active.Bounds = FBox(FVector::ZeroVector, FVector(10.));
-	Active.TileMarks = 1;
-	Active.MarkedTiles = {FIntPoint(0, 0)};
+	Active.SetBounds(FBox(FVector::ZeroVector, FVector(10.)));
+	FNavigationStateEventDirtyPayload& ActiveDirty = Active.GetOrAddDirtyPayload();
+	ActiveDirty.Source = TEXT("PendingDoor");
+	ActiveDirty.TileMarks = 1;
+	ActiveDirty.MarkedTiles = {FIntPoint(0, 0)};
 	Model->StateModel.Append(Active);
 	Track.UpdateSources(TRange<double>(4., 5.));
 	TestTrue(TEXT("An unfinished request remains visible after its start leaves the range"),
 		Track.SourceNames.Contains(TEXT("PendingDoor")));
-	Model->StateModel.FoldBefore(2.);
-	TestFalse(TEXT("The folded source no longer has delta events"),
-		Model->StateModel.GetEvents().ContainsByPredicate([](const FNavigationStateEvent& Event)
-		{
-			return Event.Source == TEXT("FoldedDoor");
-		}));
-	Track.UpdateSources(TRange<double>(0.5, 2.5));
-	TestTrue(TEXT("A folded source with activity in range remains listed"), Track.SourceNames.Contains(TEXT("FoldedDoor")));
-	Track.UpdateSources(TRange<double>(1.5, 2.5));
-	TestFalse(TEXT("A folded source outside the range is hidden"), Track.SourceNames.Contains(TEXT("FoldedDoor")));
 	Model->Reset();
 	Track.UpdateSources(TRange<double>::All());
 	TestTrue(TEXT("A stale generation clears source rows"), Track.Children.IsEmpty());
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationExtensionUpdatePerfTest,
+	"System.Navigation.Insights.Rewind.Perf.ExtensionUpdate15Min",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationExtensionUpdatePerfTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::Rewind::Tests;
+	// 15-minute session scale (~160k state events, 18k pathfinds across 100 owners).
+	constexpr int32 TotalStateEvents = 160000;
+	constexpr int32 TotalPathfinds = 18000;
+	constexpr int32 OwnerCount = 100;
+	constexpr int32 NewStateEventsPerFrame = 55;
+	constexpr int32 NewPathfindsPerFrame = 6;
+	constexpr int32 BenchFrames = 100;
+
+	const TSharedRef<FNavigationEventReadModel> Model = MakeShared<FNavigationEventReadModel>();
+	const TSharedRef<TraceServices::IAnalysisSession> Session =
+		TraceServices::CreateAnalysisSession(0, TEXT("NavigationExtensionUpdatePerf"), nullptr).ToSharedRef();
+	const TSharedRef<FNavigationTilesProvider> Provider = MakeShared<FNavigationTilesProvider>();
+	Session->AddProvider("NavigationTilesProvider", Provider, Provider);
+
+	{
+		TraceServices::FProviderEditScopeLock Edit(*Provider);
+		Provider->AppendPathfindingIdentity({8, 900, 10, 0, TEXT("RecastNavMesh")});
+		for (int32 OwnerIndex = 1; OwnerIndex <= OwnerCount; ++OwnerIndex)
+		{
+			Provider->AppendPathfindingIdentity({
+				static_cast<uint64>(100 + OwnerIndex),
+				static_cast<uint64>(1000 + OwnerIndex),
+				10,
+				0,
+				FString::Printf(TEXT("Wolf_%03d"), OwnerIndex)});
+		}
+		for (int32 EventIndex = 0; EventIndex < TotalStateEvents; ++EventIndex)
+		{
+			const double Time = static_cast<double>(EventIndex) * (900.0 / static_cast<double>(TotalStateEvents));
+			FNavigationStateEvent Event;
+			Event.NavDataId = 900;
+			Event.Time = Time;
+			if ((EventIndex % 8) == 0)
+			{
+				Event.Message = FString::Printf(
+					TEXT("Dirty: sequence=%d source=\"WolfSpawner\" source_path=\"/Game/WolfSpawner\" flags=3 tile_marks=1 spawned=1 marked_tiles=\"%d:%d\" min_x=0.000 min_y=0.000 min_z=0.000 max_x=100.000 max_y=100.000 max_z=100.000"),
+					EventIndex + 1, EventIndex % 64, (EventIndex / 64) % 64);
+			}
+			else
+			{
+				Event.Message = FString::Printf(
+					TEXT("Tiles: x=%d y=%d layer=0 state=Rebuilt baseline=0 z_known=1 min_x=0.000 min_y=0.000 min_z=0.000 max_x=100.000 max_y=100.000 max_z=100.000 build_ms=1.250 wait_ms=0.500 invoker=0 cancelled=0 requeued=0"),
+					EventIndex % 64, (EventIndex / 64) % 64);
+			}
+			Provider->Append(MoveTemp(Event));
+		}
+		for (int32 QueryIndex = 0; QueryIndex < TotalPathfinds; ++QueryIndex)
+		{
+			UE::Navigation::FPathfindingRecord Query;
+			Query.Id = static_cast<uint64>(QueryIndex) + 1;
+			Query.OwnerId = static_cast<uint64>(101 + (QueryIndex % OwnerCount));
+			Query.NavDataId = 8;
+			Query.WorldId = 10;
+			Query.RecordingTime = static_cast<double>(QueryIndex) * (900.0 / static_cast<double>(TotalPathfinds));
+			Query.Result = static_cast<uint8>(ENavigationQueryResult::Success);
+			Provider->AppendPathfinding(Query);
+		}
+	}
+
+	FInspectionDebugger Debugger;
+	Debugger.Session = Session;
+	Debugger.Cursor = 900.0;
+	FNavigationRewindDebuggerExtension Extension(Model);
+	Extension.DetailsTab.Reset();
+	Extension.TimelineTab.Reset();
+	Extension.bTabsPresent = false;
+	Extension.RequestViewportInspection(true);
+
+	// Initial catch-up refresh loads all 160k state events and 18k pathfinds.
+	Extension.Update(0.016f, &Debugger);
+	TestEqual(TEXT("Initial refresh consumed all 160k state events"),
+		Model->StateModel.GetEvents().Num(), TotalStateEvents);
+	TestEqual(TEXT("Initial refresh consumed all 18k pathfinds"),
+		Model->PathfindingQueries.Num(), TotalPathfinds);
+	TestNull(TEXT("No-overlay headless ExtensionUpdate does not eagerly build PathfindingViewModel"),
+		Model->PeekPathfindingViewModel());
+
+	// 1. Measure no-new-data frames (same cursor, no new events).
+	const double StartIdle = FPlatformTime::Seconds();
+	for (int32 Frame = 0; Frame < BenchFrames; ++Frame)
+	{
+		Extension.Update(0.016f, &Debugger);
+	}
+	const double IdleMsPerFrame = ((FPlatformTime::Seconds() - StartIdle) * 1000.0) / static_cast<double>(BenchFrames);
+
+	// 2. Measure frames with new events (~55 state events + 6 pathfinds per frame, cursor advancing).
+	double NewEventsTotalMs = 0.0;
+	int32 NextQueryId = TotalPathfinds + 1;
+	int32 NextEventSeq = TotalStateEvents + 1;
+	for (int32 Frame = 0; Frame < BenchFrames; ++Frame)
+	{
+		const double FrameTime = 900.0 + static_cast<double>(Frame + 1) * 0.3;
+		{
+			TraceServices::FProviderEditScopeLock Edit(*Provider);
+			for (int32 Index = 0; Index < NewStateEventsPerFrame; ++Index)
+			{
+				const double EventTime = FrameTime + static_cast<double>(Index) * 0.001;
+				FNavigationStateEvent Event;
+				Event.NavDataId = 900;
+				Event.Time = EventTime;
+				if ((Index % 8) == 0)
+				{
+					Event.Message = FString::Printf(
+						TEXT("Dirty: sequence=%d source=\"WolfSpawner\" source_path=\"/Game/WolfSpawner\" flags=3 tile_marks=1 spawned=1 marked_tiles=\"%d:%d\" min_x=0.000 min_y=0.000 min_z=0.000 max_x=100.000 max_y=100.000 max_z=100.000"),
+						NextEventSeq++, Index % 64, Frame % 64);
+				}
+				else
+				{
+					Event.Message = FString::Printf(
+						TEXT("Tiles: x=%d y=%d layer=0 state=Rebuilt baseline=0 z_known=1 min_x=0.000 min_y=0.000 min_z=0.000 max_x=100.000 max_y=100.000 max_z=100.000 build_ms=1.250 wait_ms=0.500 invoker=0 cancelled=0 requeued=0"),
+						Index % 64, Frame % 64);
+				}
+				Provider->Append(MoveTemp(Event));
+			}
+			for (int32 Index = 0; Index < NewPathfindsPerFrame; ++Index)
+			{
+				UE::Navigation::FPathfindingRecord Query;
+				Query.Id = static_cast<uint64>(NextQueryId++);
+				Query.OwnerId = static_cast<uint64>(101 + ((Frame * NewPathfindsPerFrame + Index) % OwnerCount));
+				Query.NavDataId = 8;
+				Query.WorldId = 10;
+				Query.RecordingTime = FrameTime + static_cast<double>(Index) * 0.002;
+				Query.Result = static_cast<uint8>(ENavigationQueryResult::Success);
+				Provider->AppendPathfinding(Query);
+			}
+		}
+
+		Debugger.Cursor = FrameTime + 0.1;
+		const double FrameStart = FPlatformTime::Seconds();
+		Extension.Update(0.3f, &Debugger);
+		NewEventsTotalMs += (FPlatformTime::Seconds() - FrameStart) * 1000.0;
+	}
+	const double NewEventsMsPerFrame = NewEventsTotalMs / static_cast<double>(BenchFrames);
+	const double NewEventsUsPerEvent = (NewEventsTotalMs * 1000.0)
+		/ static_cast<double>(BenchFrames * (NewStateEventsPerFrame + NewPathfindsPerFrame));
+
+	TestEqual(TEXT("All incremental state events were consumed"),
+		Model->StateModel.GetEvents().Num(), TotalStateEvents + BenchFrames * NewStateEventsPerFrame);
+	TestEqual(TEXT("All incremental pathfinds were consumed"),
+		Model->PathfindingQueries.Num(), TotalPathfinds + BenchFrames * NewPathfindsPerFrame);
+
+	// 3. Verify PathfindingViewModel still builds cleanly on demand and incremental appends skip owner-label rebuild.
+	FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
+	TestEqual(TEXT("On-demand PathfindingViewModel indexes all pathfinds"),
+		View.Owners.Num(), OwnerCount);
+	const uint64 EpochBeforeAppend = View.GetIndexEpoch();
+	{
+		TraceServices::FProviderEditScopeLock Edit(*Provider);
+		UE::Navigation::FPathfindingRecord Extra;
+		Extra.Id = static_cast<uint64>(NextQueryId++);
+		Extra.OwnerId = 101;
+		Extra.NavDataId = 8;
+		Extra.WorldId = 10;
+		Extra.RecordingTime = 950.0;
+		Extra.Result = static_cast<uint8>(ENavigationQueryResult::Success);
+		Provider->AppendPathfinding(Extra);
+	}
+	Debugger.Cursor = 950.1;
+	Extension.Update(0.3f, &Debugger);
+	const double StartViewRefresh = FPlatformTime::Seconds();
+	View.Refresh();
+	const double ViewRefreshMs = (FPlatformTime::Seconds() - StartViewRefresh) * 1000.0;
+	TestEqual(TEXT("Incremental pathfind append preserves IndexEpoch"), View.GetIndexEpoch(), EpochBeforeAppend);
+
+	AddInfo(FString::Printf(
+		TEXT("ExtensionUpdate15Min: StateEvents=%d Pathfinds=%d IdleMsPerFrame=%.4f NewEventsMsPerFrame=%.4f NewEventsUsPerEvent=%.3f ViewIncrementalRefreshMs=%.4f"),
+		Model->StateModel.GetEvents().Num(), Model->PathfindingQueries.Num(),
+		IdleMsPerFrame, NewEventsMsPerFrame, NewEventsUsPerEvent, ViewRefreshMs));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationSessionSwitchStaleSelectionTest,
+	"System.Navigation.Insights.Rewind.Extension.SessionSwitchClearsStalePathfindOverlay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationSessionSwitchStaleSelectionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::Rewind::Tests;
+	UWorld* const EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!TestNotNull(TEXT("Editor world is available for extension overlay visibility check"), EditorWorld))
+	{
+		return false;
+	}
+
+	const TSharedRef<FNavigationEventReadModel> Model = MakeShared<FNavigationEventReadModel>();
+	const TSharedRef<TraceServices::IAnalysisSession> SessionA =
+		TraceServices::CreateAnalysisSession(0, TEXT("NavigationStaleSelectionA"), nullptr).ToSharedRef();
+	const TSharedRef<FNavigationTilesProvider> ProviderA = MakeShared<FNavigationTilesProvider>();
+	SessionA->AddProvider("NavigationTilesProvider", ProviderA, ProviderA);
+	{
+		TraceServices::FProviderEditScopeLock Edit(*ProviderA);
+		ProviderA->AppendPathfindingIdentity({8, 900, 10, 0, TEXT("RecastNavMesh")});
+		UE::Navigation::FPathfindingRecord Query;
+		Query.Id = 42;
+		Query.OwnerId = 101;
+		Query.NavDataId = 8;
+		Query.WorldId = 10;
+		Query.RecordingTime = 1.0;
+		Query.Result = static_cast<uint8>(ENavigationQueryResult::Success);
+		ProviderA->AppendPathfinding(Query);
+	}
+
+	const TSharedRef<TraceServices::IAnalysisSession> SessionB =
+		TraceServices::CreateAnalysisSession(1, TEXT("NavigationStaleSelectionB"), nullptr).ToSharedRef();
+	const TSharedRef<FNavigationTilesProvider> ProviderB = MakeShared<FNavigationTilesProvider>();
+	SessionB->AddProvider("NavigationTilesProvider", ProviderB, ProviderB);
+	{
+		TraceServices::FProviderEditScopeLock Edit(*ProviderB);
+		ProviderB->AppendPathfindingIdentity({8, 900, 10, 0, TEXT("RecastNavMesh")});
+		UE::Navigation::FPathfindingRecord Query;
+		Query.Id = 99;
+		Query.OwnerId = 102;
+		Query.NavDataId = 8;
+		Query.WorldId = 10;
+		Query.RecordingTime = 2.0;
+		Query.Result = static_cast<uint8>(ENavigationQueryResult::Success);
+		ProviderB->AppendPathfinding(Query);
+	}
+
+	// Keep HasConsumer() true via a real live Details tab (or pending focus) without bViewportInspectionRequested forcing visibility.
+	// Load SessionA first via RequestViewportInspection(true), then switch to a real live tab for the session-switch check.
+	FInspectionDebugger Debugger;
+	Debugger.Session = SessionA;
+	Debugger.World = EditorWorld;
+	Debugger.Cursor = 1.0;
+
+	FNavigationRewindDebuggerExtension Extension(Model);
+	Extension.DetailsTab.Reset();
+	Extension.TimelineTab.Reset();
+	Extension.bTabsPresent = false;
+	Extension.RequestViewportInspection(true);
+	Extension.Update(0.016f, &Debugger);
+
+	FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
+	TestTrue(TEXT("Select pathfind 42 in SessionA"), View.SelectQuery(View.MakeKey(42), false));
+	TestEqual(TEXT("View model caches SelectedQuery.QueryId == 42"), View.SelectedQuery.QueryId, uint64(42));
+	const uint64 IndexBuildsBeforeSwitch = View.IndexBuilds;
+	Extension.ClearRendering();
+
+	// Keep HasConsumer() true without bViewportInspectionRequested forcing visibility:
+	// register and invoke a real temporary nomad tab spawner so DetailsTab->GetParent() is valid
+	// while bViewportInspectionRequested stays false and HiddenReason depends solely on pathfinding selection.
+	const FName TempTabId(TEXT("NavigationStaleSelectionTestTab"));
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TempTabId,
+		FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
+		{
+			return SNew(SDockTab).TabRole(ETabRole::NomadTab);
+		}));
+	const TSharedPtr<SDockTab> DetailsHost = FGlobalTabmanager::Get()->TryInvokeTab(TempTabId);
+	ON_SCOPE_EXIT
+	{
+		if (DetailsHost)
+		{
+			DetailsHost->RequestCloseTab();
+		}
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TempTabId);
+	};
+	if (!TestTrue(TEXT("Temporary nomad tab is docked and live"), DetailsHost.IsValid() && DetailsHost->GetParent().IsValid()))
+	{
+		return false;
+	}
+	Extension.DetailsTab = DetailsHost;
+	Extension.bTabsPresent = true;
+	Extension.RequestViewportInspection(false);
+
+	// Switch to SessionB (no pathfind selected in SessionB) and run exactly one Update().
+	Debugger.Session = SessionB;
+	Debugger.Cursor = 2.0;
+	Extension.Update(0.016f, &Debugger);
+
+	TestTrue(TEXT("Extension actually ran session-switch Update and loaded SessionB"), Model->PathfindingQueries.Contains(99));
+	TestEqual(TEXT("Model cleared SelectedPathfindingQueryId on session switch"), Model->SelectedPathfindingQueryId, uint64(0));
+	TestFalse(TEXT("One Update after session switch keeps viewport hidden (no stale-selection overlay)"), Extension.bViewportVisible);
+	TestFalse(TEXT("One Update after session switch does not create Rendering component"), Extension.Rendering.IsValid());
+	TestNull(TEXT("One Update after session switch does not create Overlay widget"), Extension.GetOverlay());
+	TestEqual(TEXT("Hidden session-switch Update does not eagerly refresh PathfindingViewModel"), View.IndexBuilds, IndexBuildsBeforeSwitch);
+
+	return !HasAnyErrors();
 }
 
 #undef LOCTEXT_NAMESPACE
