@@ -62,7 +62,8 @@ public:
 	FTopLevelAssetPath MegaMeshDefinitionPath;
 
 	// list of ModifierPaths for each base modifier in this compiled section
-	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
+	// Untracked: modifiers are editor-only, so these paths must not create cook/AssetRegistry soft package dependencies.
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition", meta = (Untracked))
 	TArray<FSoftObjectPath> BaseModifierPaths;
 
 	// hash of ALL of the Modifiers affecting this compiled section (base modifiers and non-base modifiers) -- used to detect changes to modifier settings
