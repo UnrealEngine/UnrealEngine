@@ -30,6 +30,66 @@ namespace UE::UAF
 
 	// UAF.AnimNodeClusters.Prefetch
 	UE_API extern bool bPrefetchAnimNodeClusterMembers;
+
+	/**
+	 * UAF.AnimNodeClusters.EnableAtNodes, UAF.AnimNodeClusters.DisableBelowNodes and UAF.AnimNodeClusters.HysteresisUpdates.
+	 * They set the cluster hysteresis of each graph instance, see FUAFAnimNodeClusterInstanceState.
+	 */
+	UE_API extern int32 AnimNodeClusterEnableAtNodes;
+	UE_API extern int32 AnimNodeClusterDisableBelowNodes;
+	UE_API extern int32 AnimNodeClusterHysteresisUpdates;
+
+	/**
+	 * The hysteresis CVars as the updates read them.
+	 * They are clamped once when a CVar changes, not on each update.
+	 */
+	struct FUAFAnimNodeClusterHysteresisSettings
+	{
+		/**
+		 * UAF.AnimNodeClusters.EnableAtNodes.
+		 * 0 turns the hysteresis off.
+		 */
+		uint32 EnableAtNodes = 0;
+
+		/** UAF.AnimNodeClusters.DisableBelowNodes, at most EnableAtNodes. */
+		uint32 DisableBelowNodes = 0;
+
+		/** UAF.AnimNodeClusters.HysteresisUpdates, 1 to 65535. */
+		uint32 NumUpdates = 30;
+	};
+
+	UE_API extern FUAFAnimNodeClusterHysteresisSettings AnimNodeClusterHysteresisSettings;
+
+	/**
+	 * Clamps the three hysteresis CVars into AnimNodeClusterHysteresisSettings.
+	 * The CVars call it when they change.
+	 * Code that writes the variables of the CVars directly, for example a test, calls it afterward.
+	 */
+	UE_API void UpdateAnimNodeClusterHysteresisSettings();
+
+	/**
+	 * The cluster state of one graph instance.
+	 * Its host keeps it across the updates and passes it to UpdateGraphOfInstance.
+	 * With UAF.AnimNodeClusters.EnableAtNodes above 0, an instance uses clusters only when its updates visit enough nodes:
+	 * - without clusters, it creates them after HysteresisUpdates updates in a row that visit EnableAtNodes nodes or more;
+	 * - with clusters, it releases them after HysteresisUpdates updates in a row that visit fewer than DisableBelowNodes;
+	 * - between the two values, it keeps its state.
+	 * A new instance starts without clusters.
+	 * UAF.EnableAnimNodeClusters 0 turns the clusters off for every instance.
+	 * With EnableAtNodes 0 (the default), every instance uses clusters while UAF.EnableAnimNodeClusters is on.
+	 * The struct is in this header, so that a host can hold it without UAFAnimNodeUpdate.h.
+	 */
+	struct FUAFAnimNodeClusterInstanceState
+	{
+		/** Whether the instance has clusters: its last update used UpdateGraphWithClusters. */
+		bool bUsingClusters = false;
+
+		/** The state of the hysteresis: whether the instance should use clusters. */
+		bool bWantClusters = false;
+
+		/** The updates in a row whose node count passed the threshold of the other state of the hysteresis. */
+		uint16 NumUpdatesPastThreshold = 0;
+	};
 }
 #endif
 

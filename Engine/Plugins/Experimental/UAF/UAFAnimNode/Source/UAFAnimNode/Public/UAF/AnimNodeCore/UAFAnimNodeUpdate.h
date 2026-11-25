@@ -160,6 +160,15 @@ namespace UE::UAF
 		// node that the cluster traversal does not place in a cluster, see EUAFAnimNodeChangeRate::Always
 		[[nodiscard]] int32 GetNumAnimOps() const;
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		/**
+		 * Returns the number of nodes that the last traversal with this context visited (UpdateGraph or UpdateGraphWithClusters).
+		 * A nested traversal with the same context counts only its own nodes, and the outer traversal sets its own count when it ends.
+		 * The cluster hysteresis reads it, see FUAFAnimNodeClusterInstanceState.
+		 */
+		[[nodiscard]] uint32 GetNumNodesVisited() const;
+#endif
+
 		// Pushes a variables owner for a child sub-hierarchy, e.g. a referenced graph's
 		// instance. Children resolve Local variables against it; Internal variables
 		// resolve up the host chain.
@@ -421,6 +430,12 @@ namespace UE::UAF
 		// The node the traversal is currently visiting, only valid within an update pass
 		FUAFAnimNode* CurrentActiveNode = nullptr;
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		// See GetNumNodesVisited.
+		// It comes after the fields that the traversals and the nodes use, so that it does not move them.
+		uint32 NumNodesVisited = 0;
+#endif
+
 #if DO_CHECK
 		void EnsureTraversalStacksAreEmpty();
 		void EnsureTraversalStacksArePopped();
@@ -451,6 +466,26 @@ namespace UE::UAF
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 	UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 	UE_API void DestroyClusters(FUAFAnimNode& RootNode);
+
+	/**
+	 * Updates a graph instance for its host.
+	 * Uses UpdateGraphWithClusters when UAF.EnableAnimNodeClusters is on and the cluster hysteresis of the instance wants clusters.
+	 * Otherwise releases the clusters of the instance (DestroyClusters) and uses UpdateGraph.
+	 * Then steps the hysteresis with the node count of the update, see FUAFAnimNodeClusterInstanceState.
+	 * The function is inline, so that an instance with the hysteresis off (the default) pays one test of UAF.AnimNodeClusters.EnableAtNodes.
+	 * With the hysteresis on, an instance that has no clusters and wants none (a small graph) runs UpdateGraph and one count, also inline.
+	 */
+	TArray<FUAFAnimOp*> UpdateGraphOfInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode, FUAFAnimNodeClusterInstanceState& State);
+
+	namespace Private
+	{
+		/**
+		 * UpdateGraphOfInstance when the hysteresis is on, for an instance that has clusters or wants them.
+		 * Hysteresis holds the settings for this update, with EnableAtNodes above 0.
+		 */
+		UE_API TArray<FUAFAnimOp*> UpdateGraphOfInstanceWithNodeCount(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode, FUAFAnimNodeClusterInstanceState& State,
+			const FUAFAnimNodeClusterHysteresisSettings& Hysteresis);
+	}
 #endif
 
 	/**
@@ -697,6 +732,56 @@ namespace UE::UAF
 	{
 		return AnimOps != nullptr ? AnimOps->Num() : 0;
 	}
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+	inline uint32 FUAFAnimGraphUpdateContext::GetNumNodesVisited() const
+	{
+		return NumNodesVisited;
+	}
+
+	inline TArray<FUAFAnimOp*> UpdateGraphOfInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode, FUAFAnimNodeClusterInstanceState& State)
+	{
+		// Read once, so that one update sees one value.
+		const FUAFAnimNodeClusterHysteresisSettings Hysteresis = AnimNodeClusterHysteresisSettings;
+		if (Hysteresis.EnableAtNodes > 0) [[unlikely]]
+		{
+			if (State.bUsingClusters || State.bWantClusters)
+			{
+				return Private::UpdateGraphOfInstanceWithNodeCount(Context, RootNode, State, Hysteresis);
+			}
+
+			// An instance with no clusters that wants none runs UpdateGraph, then the hysteresis step for this state.
+			// StepClusterHysteresis has the same step: it counts the updates in a row that reach EnableAtNodes.
+			TArray<FUAFAnimOp*> AnimOps = UpdateGraph(Context, RootNode);
+			if (Context.GetNumNodesVisited() < Hysteresis.EnableAtNodes)
+			{
+				State.NumUpdatesPastThreshold = 0;
+			}
+			else if (++State.NumUpdatesPastThreshold >= Hysteresis.NumUpdates)
+			{
+				State.bWantClusters = true;
+				State.NumUpdatesPastThreshold = 0;
+			}
+			return AnimOps;
+		}
+
+		// With the hysteresis off, every instance uses clusters while UAF.EnableAnimNodeClusters is on.
+		// The state follows the instance, so that a hysteresis turned on later starts from the state of the instance.
+		if (bEnableAnimNodeClusters)
+		{
+			State = FUAFAnimNodeClusterInstanceState{ true, true, 0 };
+			return UpdateGraphWithClusters(Context, RootNode);
+		}
+
+		if (State.bUsingClusters)
+		{
+			// A cluster that forms again later starts with no history.
+			DestroyClusters(RootNode);
+		}
+		State = FUAFAnimNodeClusterInstanceState();
+		return UpdateGraph(Context, RootNode);
+	}
+#endif
 
 	inline const FUAFAnimNode* FUAFAnimGraphUpdateContext::GetCurrentActiveNode() const
 	{

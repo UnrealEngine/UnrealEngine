@@ -75,8 +75,8 @@ namespace UE::UAF::Mover
 			WorkData.AnimNodeInstance = MoveTemp(ClonedRoot);
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-			// The rebuilt tree has no clusters yet, so let the update below build them from scratch
-			WorkData.bUsingClusters = false;
+			// The rebuilt tree has no clusters yet and no hysteresis history, so let the update below start again.
+			WorkData.ClusterState = UE::UAF::FUAFAnimNodeClusterInstanceState();
 #endif
 		}
 

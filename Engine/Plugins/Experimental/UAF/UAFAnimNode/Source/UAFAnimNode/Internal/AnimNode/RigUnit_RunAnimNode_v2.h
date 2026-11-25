@@ -28,7 +28,8 @@ struct FRunAnimNodeWorkData_v2
 	uint64 DebugInstanceId = 0;
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-	bool bUsingClusters = false;
+	// The cluster state of the instance, see UpdateGraphOfInstance.
+	UE::UAF::FUAFAnimNodeClusterInstanceState ClusterState;
 #endif
 };
 

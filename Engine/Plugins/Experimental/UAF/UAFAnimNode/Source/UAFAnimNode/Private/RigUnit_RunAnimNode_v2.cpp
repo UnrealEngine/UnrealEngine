@@ -175,22 +175,8 @@ FRigUnit_RunAnimNode_v2_Execute()
 	if (WorkData.AnimNodeInstance)
 	{
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-		TArray<FUAFAnimOp*> AnimOpList;
-		if (bEnableAnimNodeClusters)
-		{
-			AnimOpList = UpdateGraphWithClusters(Context, *WorkData.AnimNodeInstance);
-			WorkData.bUsingClusters = true;
-		}
-		else
-		{
-			if (WorkData.bUsingClusters)
-			{
-				DestroyClusters(*WorkData.AnimNodeInstance);
-				WorkData.bUsingClusters = false;
-			}
-
-			AnimOpList = UpdateGraph(Context, *WorkData.AnimNodeInstance);
-		}
+		// UAF.EnableAnimNodeClusters and the cluster hysteresis of the instance (UAF.AnimNodeClusters.EnableAtNodes) decide the traversal.
+		const TArray<FUAFAnimOp*> AnimOpList = UpdateGraphOfInstance(Context, *WorkData.AnimNodeInstance, WorkData.ClusterState);
 #else
 		const TArray<FUAFAnimOp*> AnimOpList = UpdateGraph(Context, *WorkData.AnimNodeInstance);
 #endif

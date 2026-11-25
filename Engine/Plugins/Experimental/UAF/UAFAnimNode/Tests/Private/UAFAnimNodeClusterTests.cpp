@@ -563,8 +563,13 @@ namespace UE::UAF::ClusterTests
 		int32 NumCheckedEnsures = 0;
 	};
 
-	// Updates both copies for NumFrames frames, in one cluster configuration, and compares them after each frame
-	static void RunDifferentialWithConfig(const FClusterConfig& ClusterConfig, const FBuildFunction& Build, int32 NumFrames, const FFrameFunction& BeforeFrame, float DeltaTime)
+	// Updates the clustered copy in place of UpdateGraphWithClusters, see RunDifferentialWithConfig.
+	using FUpdateFunction = TFunction<TArray<FUAFAnimOp*>(FTreeInstance&, FUAFAnimGraphUpdateContext&)>;
+
+	// Updates both copies for NumFrames frames, in one cluster configuration, and compares them after each frame.
+	// The reference copy updates with UpdateGraph, and the clustered copy with UpdateClustered if set, else with UpdateGraphWithClusters.
+	static void RunDifferentialWithConfig(const FClusterConfig& ClusterConfig, const FBuildFunction& Build, int32 NumFrames, const FFrameFunction& BeforeFrame, float DeltaTime,
+		const FUpdateFunction& UpdateClustered = FUpdateFunction())
 	{
 		FScopedClusterConfig ScopedConfig(ClusterConfig);
 		INFO("Cluster configuration: " << ClusterConfig.ToString());
@@ -611,7 +616,7 @@ namespace UE::UAF::ClusterTests
 				{
 					BeforeFrame(Clustered, Context, Frame);
 				}
-				ClusteredOps = DescribeOps(Clustered, UpdateGraphWithClusters(Context, *Clustered.Root));
+				ClusteredOps = DescribeOps(Clustered, UpdateClustered ? UpdateClustered(Clustered, Context) : UpdateGraphWithClusters(Context, *Clustered.Root));
 			}
 
 			INFO("Frame " << Frame);
@@ -1980,6 +1985,351 @@ TEST_CASE("UpdateGraphWithClusters.ChildrenChangeInPreUpdateRebuildsOnce", "[UAF
 }
 
 // ---------------------------------------------------------------------------
+// The cluster hysteresis of a graph instance: UpdateGraphOfInstance, which the hosts call, with UAF.AnimNodeClusters.EnableAtNodes, DisableBelowNodes and HysteresisUpdates.
+//
+// Each test runs the differential test with the clustered copy updated as a host does.
+// So the visits and the AnimOps of each frame, before, during and after a change of state, are those of UpdateGraph.
+// ---------------------------------------------------------------------------
+
+namespace UE::UAF::ClusterTests
+{
+	// Sets the hysteresis CVars for the scope of a test and restores them afterward.
+	struct FScopedHysteresisConfig
+	{
+		FScopedHysteresisConfig(int32 EnableAtNodes, int32 DisableBelowNodes, int32 HysteresisUpdates)
+			: PreviousEnableAtNodes(AnimNodeClusterEnableAtNodes)
+			, PreviousDisableBelowNodes(AnimNodeClusterDisableBelowNodes)
+			, PreviousHysteresisUpdates(AnimNodeClusterHysteresisUpdates)
+		{
+			Set(EnableAtNodes, DisableBelowNodes, HysteresisUpdates);
+		}
+
+		~FScopedHysteresisConfig()
+		{
+			Set(PreviousEnableAtNodes, PreviousDisableBelowNodes, PreviousHysteresisUpdates);
+		}
+
+		static void Set(int32 EnableAtNodes, int32 DisableBelowNodes, int32 HysteresisUpdates)
+		{
+			AnimNodeClusterEnableAtNodes = EnableAtNodes;
+			AnimNodeClusterDisableBelowNodes = DisableBelowNodes;
+			AnimNodeClusterHysteresisUpdates = HysteresisUpdates;
+			UpdateAnimNodeClusterHysteresisSettings();
+		}
+
+		int32 PreviousEnableAtNodes;
+		int32 PreviousDisableBelowNodes;
+		int32 PreviousHysteresisUpdates;
+	};
+
+	// What the host update of the clustered copy did in one frame.
+	struct FHostFrame
+	{
+		bool bUsingClusters = false;
+
+		// The live clusters after the update, less those before the test.
+		// Always 0 without DO_CHECK, where the clusters are not counted.
+		int32 NumNewClusters = 0;
+
+		uint32 NumNodesVisited = 0;
+
+		bool operator==(const FHostFrame& Other) const
+		{
+			return bUsingClusters == Other.bUsingClusters && NumNewClusters == Other.NumNewClusters && NumNodesVisited == Other.NumNodesVisited;
+		}
+	};
+
+	using FHostFrameFunction = TFunction<void(int32 Frame)>;
+
+	// The live clusters where the cluster code counts them (DO_CHECK), else 0.
+	static int32 GetNumLiveClustersIfCounted()
+	{
+#if DO_CHECK
+		return FUAFAnimNodeCluster::GetNumLiveClusters();
+#else
+		return 0;
+#endif
+	}
+
+	// Runs a tree whose node count follows Counts, one entry for each frame.
+	// The tree is a chain of NumBase test nodes (ids 0 to NumBase - 1), whose last node holds a chain of Counts[Frame] - NumBase nodes.
+	// Before a frame whose count changes, a new chain replaces the children of that node.
+	// BeforeFrame runs before each frame, for each copy (it sets CVars).
+	// Runs the differential test in every cluster configuration, with the clustered copy updated by UpdateGraphOfInstance.
+	// Returns what each frame did, which must be the same in every configuration.
+	static TArray<FHostFrame> RunHostSchedule(TConstArrayView<int32> Counts, const FHostFrameFunction& BeforeFrame = FHostFrameFunction(), int32 NumBase = 4)
+	{
+		const TArray<int32> FrameCounts(Counts);
+		TArray<FHostFrame> FirstFrames;
+		for (const FClusterConfig& ClusterConfig : AllClusterConfigs)
+		{
+			const int32 LiveBefore = GetNumLiveClustersIfCounted();
+			FUAFAnimNodeClusterInstanceState State;
+			TArray<FHostFrame> Frames;
+
+			RunDifferentialWithConfig(ClusterConfig, [&FrameCounts, NumBase](FTreeInstance& Tree, FUAFAnimGraphUpdateContext& Context)
+			{
+				FUAFAnimNodePtr Root = BuildChain(Tree, Context, 0, NumBase, DefaultConfig);
+				if (FrameCounts[0] > NumBase)
+				{
+					Tree.Get(NumBase - 1)->TestAddChild(BuildChain(Tree, Context, 1000, FrameCounts[0] - NumBase, DefaultConfig));
+				}
+				return Root;
+			}, FrameCounts.Num(), [&FrameCounts, &BeforeFrame, NumBase](FTreeInstance& Tree, FUAFAnimGraphUpdateContext& Context, int32 Frame)
+			{
+				if (BeforeFrame)
+				{
+					BeforeFrame(Frame);
+				}
+				if (Frame > 0 && FrameCounts[Frame] != FrameCounts[Frame - 1])
+				{
+					TArray<FUAFAnimNodePtr> NewChildren;
+					if (FrameCounts[Frame] > NumBase)
+					{
+						NewChildren.Add(BuildChain(Tree, Context, 1000 * (Frame + 1), FrameCounts[Frame] - NumBase, DefaultConfig));
+					}
+					Tree.Get(NumBase - 1)->TestReplaceChildren(NewChildren);
+				}
+			}, 0.033f, [&State, &Frames, LiveBefore](FTreeInstance& Tree, FUAFAnimGraphUpdateContext& Context)
+			{
+				TArray<FUAFAnimOp*> AnimOps = UpdateGraphOfInstance(Context, *Tree.Root, State);
+				Frames.Add({ State.bUsingClusters, GetNumLiveClustersIfCounted() - LiveBefore, Context.GetNumNodesVisited() });
+				return AnimOps;
+			});
+
+			if (FirstFrames.IsEmpty())
+			{
+				FirstFrames = Frames;
+			}
+			else
+			{
+				INFO("Cluster configuration: " << ClusterConfig.ToString());
+				CHECK(Frames == FirstFrames);
+			}
+		}
+		return FirstFrames;
+	}
+
+	// Checks the state of each frame: whether the host update used clusters, and that the live clusters match it.
+	static void CheckHostFrames(const TArray<FHostFrame>& Frames, TConstArrayView<int32> Counts, TConstArrayView<bool> ExpectedUsingClusters)
+	{
+		REQUIRE(Frames.Num() == ExpectedUsingClusters.Num());
+		for (int32 Frame = 0; Frame < Frames.Num(); ++Frame)
+		{
+			INFO("Frame " << Frame);
+			CHECK(Frames[Frame].bUsingClusters == ExpectedUsingClusters[Frame]);
+
+#if DO_CHECK
+			// An instance without clusters has released all of them: the count is back to its value before the test.
+			CHECK((Frames[Frame].NumNewClusters > 0) == ExpectedUsingClusters[Frame]);
+#endif
+
+			// Both traversals count each node once.
+			CHECK(Frames[Frame].NumNodesVisited == uint32(Counts[Frame]));
+		}
+	}
+
+	// Adds NumFrames copies of Value to the end of Array.
+	template<typename ValueType>
+	static void AddRepeated(TArray<ValueType>& Array, ValueType Value, int32 NumFrames)
+	{
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			Array.Add(Value);
+		}
+	}
+}
+
+TEST_CASE("UpdateGraphWithClusters.Hysteresis.OffByDefault", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::ClusterTests;
+
+	// EnableAtNodes 0 is the default: every instance uses clusters from its first update.
+	CHECK(AnimNodeClusterEnableAtNodes == 0);
+	FScopedHysteresisConfig HysteresisConfig(0, 0, 30);
+
+	// A small tree, with UAF.EnableAnimNodeClusters 0 in frames 3 and 4: the instance releases its clusters, and uses them again at once when the switch turns on.
+	TArray<int32> Counts;
+	AddRepeated(Counts, 6, 8);
+	const TArray<FHostFrame> Frames = RunHostSchedule(Counts, [](int32 Frame)
+	{
+		bEnableAnimNodeClusters = Frame != 3 && Frame != 4;
+	});
+	CheckHostFrames(Frames, Counts, { true, true, true, false, false, true, true, true });
+}
+
+TEST_CASE("UpdateGraphWithClusters.Hysteresis.TurnsOnAfterUpdates", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::ClusterTests;
+	FScopedHysteresisConfig HysteresisConfig(8, 4, 3);
+
+	// At EnableAtNodes: the instance starts without clusters, and creates them after 3 updates in a row.
+	{
+		TArray<int32> Counts;
+		AddRepeated(Counts, 8, 8);
+		CheckHostFrames(RunHostSchedule(Counts), Counts, { false, false, false, true, true, true, true, true });
+	}
+
+	// One node less: never.
+	{
+		TArray<int32> Counts;
+		AddRepeated(Counts, 7, 8);
+		TArray<bool> Expected;
+		AddRepeated(Expected, false, 8);
+		CheckHostFrames(RunHostSchedule(Counts), Counts, Expected);
+	}
+
+	// A run that a small update breaks starts again: 2 updates at 12, one at 7, then 3 at 12.
+	{
+		const TArray<int32> Counts = { 12, 12, 7, 12, 12, 12, 12, 12 };
+		CheckHostFrames(RunHostSchedule(Counts), Counts, { false, false, false, false, false, false, true, true });
+	}
+
+	// UAF.EnableAnimNodeClusters 0 still wins: the hysteresis wants clusters after frame 2, but they form only when the switch is on again in frame 6.
+	{
+		TArray<int32> Counts;
+		AddRepeated(Counts, 10, 8);
+		const TArray<FHostFrame> Frames = RunHostSchedule(Counts, [](int32 Frame)
+		{
+			bEnableAnimNodeClusters = Frame >= 6;
+		});
+		CheckHostFrames(Frames, Counts, { false, false, false, false, false, false, true, true });
+	}
+}
+
+TEST_CASE("UpdateGraphWithClusters.Hysteresis.TurnsOffAfterUpdates", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::ClusterTests;
+	FScopedHysteresisConfig HysteresisConfig(8, 4, 3);
+
+	// On after 3 updates at 10.
+	// Below DisableBelowNodes (3 nodes) for 3 updates: the instance releases its clusters, and the live clusters return to their count before the instance created them.
+	// At 10 again: on after 3 updates, with new clusters.
+	TArray<int32> Counts;
+	AddRepeated(Counts, 10, 6);
+	AddRepeated(Counts, 3, 6);
+	AddRepeated(Counts, 10, 6);
+	TArray<bool> Expected;
+	AddRepeated(Expected, false, 3);
+	AddRepeated(Expected, true, 6);
+	AddRepeated(Expected, false, 6);
+	AddRepeated(Expected, true, 3);
+	CheckHostFrames(RunHostSchedule(Counts, FHostFrameFunction(), 3), Counts, Expected);
+}
+
+TEST_CASE("UpdateGraphWithClusters.Hysteresis.BandKeepsState", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::ClusterTests;
+	FScopedHysteresisConfig HysteresisConfig(10, 5, 3);
+
+	TArray<int32> Counts;
+	TArray<bool> Expected;
+
+	// On after 3 updates at 12.
+	AddRepeated(Counts, 12, 4);
+	Expected.Append({ false, false, false, true });
+
+	// Counts in the band [5, 10): the instance keeps its clusters.
+	Counts.Append({ 9, 5, 7, 9, 6, 5, 8 });
+	AddRepeated(Expected, true, 7);
+
+	// Below 5 for fewer than 3 updates in a row, twice: still on.
+	Counts.Append({ 4, 4, 9, 4, 4, 12 });
+	AddRepeated(Expected, true, 6);
+
+	// Below 5 for 3 updates: off from the next update.
+	Counts.Append({ 4, 4, 4, 9 });
+	Expected.Append({ true, true, true, false });
+
+	// Counts in the band: the instance stays without clusters.
+	Counts.Append({ 5, 9, 6, 9, 7, 5 });
+	AddRepeated(Expected, false, 6);
+
+	// At 10 or more for fewer than 3 updates in a row: still off.
+	Counts.Append({ 10, 11, 9, 10, 10, 4 });
+	AddRepeated(Expected, false, 6);
+
+	CheckHostFrames(RunHostSchedule(Counts), Counts, Expected);
+}
+
+TEST_CASE("UpdateGraphWithClusters.Hysteresis.Settings", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::ClusterTests;
+
+	// DisableBelowNodes above EnableAtNodes is clamped to EnableAtNodes: no band, and no change on each update.
+	// HysteresisUpdates 0 is clamped to 1.
+	{
+		FScopedHysteresisConfig HysteresisConfig(6, 100, 0);
+		const TArray<int32> Counts = { 6, 6, 5, 5, 6, 7, 5 };
+		CheckHostFrames(RunHostSchedule(Counts), Counts, { false, true, true, false, false, true, true });
+	}
+
+	// A change of a CVar through the console updates the clamped settings that the updates read.
+	{
+		FScopedHysteresisConfig HysteresisConfig(0, 0, 30);
+		IConsoleVariable* EnableAtNodes = IConsoleManager::Get().FindConsoleVariable(TEXT("UAF.AnimNodeClusters.EnableAtNodes"));
+		IConsoleVariable* DisableBelowNodes = IConsoleManager::Get().FindConsoleVariable(TEXT("UAF.AnimNodeClusters.DisableBelowNodes"));
+		IConsoleVariable* HysteresisUpdates = IConsoleManager::Get().FindConsoleVariable(TEXT("UAF.AnimNodeClusters.HysteresisUpdates"));
+		REQUIRE(EnableAtNodes != nullptr);
+		REQUIRE(DisableBelowNodes != nullptr);
+		REQUIRE(HysteresisUpdates != nullptr);
+
+		EnableAtNodes->Set(10, ECVF_SetByCode);
+		DisableBelowNodes->Set(20, ECVF_SetByCode);
+		HysteresisUpdates->Set(100000, ECVF_SetByCode);
+		CHECK(AnimNodeClusterHysteresisSettings.EnableAtNodes == 10u);
+		CHECK(AnimNodeClusterHysteresisSettings.DisableBelowNodes == 10u);
+		CHECK(AnimNodeClusterHysteresisSettings.NumUpdates == 65535u);
+
+		EnableAtNodes->Set(-1, ECVF_SetByCode);
+		HysteresisUpdates->Set(0, ECVF_SetByCode);
+		CHECK(AnimNodeClusterHysteresisSettings.EnableAtNodes == 0u);
+		CHECK(AnimNodeClusterHysteresisSettings.DisableBelowNodes == 0u);
+		CHECK(AnimNodeClusterHysteresisSettings.NumUpdates == 1u);
+
+		EnableAtNodes->Set(0, ECVF_SetByCode);
+		DisableBelowNodes->Set(0, ECVF_SetByCode);
+		HysteresisUpdates->Set(30, ECVF_SetByCode);
+	}
+
+	// DisableBelowNodes 0: never released.
+	{
+		FScopedHysteresisConfig HysteresisConfig(6, 0, 1);
+		const TArray<int32> Counts = { 6, 4, 4, 4, 4 };
+		CheckHostFrames(RunHostSchedule(Counts), Counts, { false, true, true, true, true });
+	}
+
+	// The hysteresis turns on during play: an instance keeps the clusters it has while its count does not fall below DisableBelowNodes, and an instance without clusters waits for its updates in a row.
+	{
+		FScopedHysteresisConfig HysteresisConfig(0, 0, 2);
+		TArray<int32> Counts;
+		AddRepeated(Counts, 7, 4);
+		AddRepeated(Counts, 5, 4);
+		const TArray<FHostFrame> Frames = RunHostSchedule(Counts, [](int32 Frame)
+		{
+			FScopedHysteresisConfig::Set(Frame >= 2 ? 6 : 0, 6, 2);
+		});
+		CheckHostFrames(Frames, Counts, { true, true, true, true, true, true, false, false });
+	}
+	{
+		FScopedHysteresisConfig HysteresisConfig(0, 0, 2);
+		TArray<int32> Counts;
+		AddRepeated(Counts, 7, 6);
+		const TArray<FHostFrame> Frames = RunHostSchedule(Counts, [](int32 Frame)
+		{
+			bEnableAnimNodeClusters = Frame >= 2;
+			FScopedHysteresisConfig::Set(Frame >= 1 ? 6 : 0, 6, 2);
+		});
+		CheckHostFrames(Frames, Counts, { false, false, false, true, true, true });
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Benchmarks
 // ---------------------------------------------------------------------------
 
@@ -2078,6 +2428,66 @@ namespace UE::UAF::ClusterTests
 		return BuildBenchChain(Context, 5, LayerStack);
 	}
 
+	// The GASP-shaped tree with NumNodes nodes (at least 8), for the break-even of the cluster hysteresis.
+	// From 16 nodes, it is the tree of BuildBenchGaspTree with more blend stack layers in the layer stack (9 nodes each), and modifiers on top to reach NumNodes.
+	// 16 nodes gives the tree of BuildBenchGaspTree.
+	// Below 16 nodes, it is the locomotion transition of one blend stack (8 nodes) under modifiers.
+	static FUAFAnimNodePtr BuildBenchScaledGaspTree(FUAFAnimGraphUpdateContext& Context, int32 NumNodes)
+	{
+		check(NumNodes >= 8);
+		const auto BuildTransition = [&Context]()
+		{
+			FUAFAnimNodePtr LocoA = BuildBenchChain(Context, 3, BuildBenchBlend(Context, { MakeBenchNode(Context), MakeBenchNode(Context) }));
+			FUAFAnimNodePtr LocoB = BuildBenchChain(Context, 2, MakeBenchNode(Context));
+			return BuildBenchBlend(Context, { LocoA, LocoB });
+		};
+
+		if (NumNodes < 16)
+		{
+			return BuildBenchChain(Context, NumNodes - 8 + 1, BuildTransition());
+		}
+
+		const int32 NumBlendStacks = (NumNodes - 4) / 9;
+		const int32 NumModifiers = NumNodes - 3 - 9 * NumBlendStacks;
+		TArray<FUAFAnimNodePtr> Layers;
+		for (int32 Index = 0; Index < NumBlendStacks; ++Index)
+		{
+			Layers.Add(BuildBenchChain(Context, 2, BuildTransition()));
+		}
+		Layers.Add(BuildBenchChain(Context, 2, MakeBenchNode(Context)));
+		FUAFAnimNodePtr LayerStack = BuildBenchBlend(Context, Layers);
+		return BuildBenchChain(Context, NumModifiers + 1, LayerStack);
+	}
+
+	// Joins the subtrees with two-input blends, in a balanced tree.
+	static FUAFAnimNodePtr BuildBenchBalancedBlends(FUAFAnimGraphUpdateContext& Context, TConstArrayView<FUAFAnimNodePtr> Subtrees)
+	{
+		if (Subtrees.Num() == 1)
+		{
+			return Subtrees[0];
+		}
+		const int32 Half = Subtrees.Num() / 2;
+		return BuildBenchBlend(Context, { BuildBenchBalancedBlends(Context, Subtrees.Left(Half)), BuildBenchBalancedBlends(Context, Subtrees.RightChop(Half)) });
+	}
+
+	// A tree shaped like the crowd graphs, with NumNodes nodes (at least 2), for the break-even of the cluster hysteresis.
+	// The crowd graph is a state tree node with one child above a sequence player: a pair of 2 nodes.
+	// A larger tree joins K pairs with K - 1 two-input blends in a balanced tree (several state machines under blends).
+	// To reach NumNodes exactly, up to two pairs are a player alone.
+	static FUAFAnimNodePtr BuildBenchCrowdTree(FUAFAnimGraphUpdateContext& Context, int32 NumNodes)
+	{
+		check(NumNodes >= 2);
+		const int32 NumPairs = (NumNodes + 3) / 3;
+		const int32 NumLonePlayers = 3 * NumPairs - 1 - NumNodes;
+		TArray<FUAFAnimNodePtr> Subtrees;
+		for (int32 Index = 0; Index < NumPairs; ++Index)
+		{
+			FUAFAnimNodePtr Player = MakeBenchNode(Context);
+			Subtrees.Add(Index < NumLonePlayers ? Player : BuildBenchChain(Context, 2, Player));
+		}
+		return BuildBenchBalancedBlends(Context, Subtrees);
+	}
+
 	static void BenchmarkTree(const char* TreeName, TFunctionRef<FUAFAnimNodePtr(FUAFAnimGraphUpdateContext&)> Build)
 	{
 		FUAFAnimNodeReferenceCollector GCReferences;
@@ -2118,9 +2528,9 @@ namespace UE::UAF::ClusterTests
 
 	// Updates many trees each frame, with their nodes in random places in memory, so that the nodes are not in cache
 	// when the traversal reaches them. This is closer to a crowd than one tree that stays in cache.
-	static void BenchmarkManyTrees(const char* TreeName, int32 NumTrees, int32 NumNodesPerTree, TFunctionRef<FUAFAnimNodePtr(FUAFAnimGraphUpdateContext&)> Build)
+	static TArray<FUAFAnimNodePtr> BuildManyTrees(FUAFAnimNodeReferenceCollector& GCReferences, int32 NumTrees, int32 NumNodesPerTree,
+		TFunctionRef<FUAFAnimNodePtr(FUAFAnimGraphUpdateContext&)> Build)
 	{
-		FUAFAnimNodeReferenceCollector GCReferences;
 		TArray<FUAFAnimNodePtr> Roots;
 		{
 			FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.033f);
@@ -2150,6 +2560,14 @@ namespace UE::UAF::ClusterTests
 			CHECK(NodePool.IsEmpty());
 			NodePool.Empty();
 		}
+		return Roots;
+	}
+
+	static void BenchmarkManyTrees(const char* TreeName, int32 NumTrees, int32 NumNodesPerTree, TFunctionRef<FUAFAnimNodePtr(FUAFAnimGraphUpdateContext&)> Build,
+		TConstArrayView<FClusterConfig> ClusterConfigs = MakeArrayView(AllClusterConfigs))
+	{
+		FUAFAnimNodeReferenceCollector GCReferences;
+		TArray<FUAFAnimNodePtr> Roots = BuildManyTrees(GCReferences, NumTrees, NumNodesPerTree, Build);
 
 		const auto UpdateAll = [&GCReferences, &Roots](bool bWithClusters)
 		{
@@ -2176,7 +2594,7 @@ namespace UE::UAF::ClusterTests
 			UpdateAll(true);
 		}
 
-		for (const FClusterConfig& ClusterConfig : AllClusterConfigs)
+		for (const FClusterConfig& ClusterConfig : ClusterConfigs)
 		{
 			FScopedClusterConfig ScopedConfig(ClusterConfig);
 
@@ -2184,6 +2602,162 @@ namespace UE::UAF::ClusterTests
 			{
 				return UpdateAll(true);
 			};
+		}
+
+		{
+			FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+			Roots.Empty();
+		}
+	}
+
+	// How BenchmarkHysteresisHost updates each tree in one frame.
+	enum class EHostMode : uint8
+	{
+		// UpdateGraph, the direct call with clusters off.
+		UpdateGraph,
+		// UpdateGraphOfInstance with UAF.EnableAnimNodeClusters 0.
+		HostClustersOff,
+		// UpdateGraphOfInstance with UAF.EnableAnimNodeClusters 1 and the hysteresis on (EnableAtNodes 8, DisableBelowNodes 6).
+		HostHysteresis,
+		// UpdateGraphOfInstance with UAF.EnableAnimNodeClusters 1 and the hysteresis off.
+		HostClustersOn,
+		// UpdateGraphWithClusters, the direct call with clusters on.
+		UpdateGraphWithClusters,
+	};
+
+	static const TCHAR* HostModeToString(EHostMode Mode)
+	{
+		switch (Mode)
+		{
+		case EHostMode::UpdateGraph:
+			return TEXT("UpdateGraph (direct)");
+		case EHostMode::HostClustersOff:
+			return TEXT("UpdateGraphOfInstance, clusters off");
+		case EHostMode::HostHysteresis:
+			return TEXT("UpdateGraphOfInstance, clusters on, hysteresis 8/6");
+		case EHostMode::HostClustersOn:
+			return TEXT("UpdateGraphOfInstance, clusters on, hysteresis off");
+		case EHostMode::UpdateGraphWithClusters:
+			return TEXT("UpdateGraphWithClusters (direct)");
+		}
+		return TEXT("");
+	}
+
+	// Sets the cluster and hysteresis CVars of one EHostMode.
+	static void SetHostModeConfig(EHostMode Mode)
+	{
+		bEnableAnimNodeClusters = Mode == EHostMode::HostHysteresis || Mode == EHostMode::HostClustersOn || Mode == EHostMode::UpdateGraphWithClusters;
+		bSkipIdleAnimNodeClusterFrames = true;
+		bPrefetchAnimNodeClusterMembers = true;
+		AnimNodeClusterEnableAtNodes = Mode == EHostMode::HostHysteresis ? 8 : 0;
+		AnimNodeClusterDisableBelowNodes = 6;
+		AnimNodeClusterHysteresisUpdates = 30;
+		UpdateAnimNodeClusterHysteresisSettings();
+	}
+
+	static double Percentile(TArray<double> Values, double Fraction)
+	{
+		Values.Sort();
+		return Values[FMath::Clamp(int32(Fraction * double(Values.Num() - 1) + 0.5), 0, Values.Num() - 1)];
+	}
+
+	// Times one frame of NumTrees cold cache trees (see BenchmarkManyTrees) in each mode of Modes, on the same trees.
+	// Each iteration times every mode once, in an order that rotates, so that a drift of the host or of the caches affects every mode alike.
+	// The log gives, for each mode, the median time per tree, and the median and the 10th to 90th percentiles of its ratio to the first mode in the same iteration.
+	// The modes must keep the trees in the same cluster state (all of them with clusters, or none), so that no mode changes the clusters of the next.
+	static void BenchmarkHysteresisHost(const TCHAR* TreeName, int32 NumTrees, int32 NumNodesPerTree, TConstArrayView<EHostMode> Modes,
+		TFunctionRef<FUAFAnimNodePtr(FUAFAnimGraphUpdateContext&)> Build, int32 NumIterations = 200)
+	{
+		check(Modes.Num() >= 2);
+
+		// Restores the CVars after the benchmark.
+		FScopedClusterConfig ScopedConfig(FClusterConfig{});
+		FScopedHysteresisConfig ScopedHysteresis(0, 0, 30);
+
+		FUAFAnimNodeReferenceCollector GCReferences;
+		TArray<FUAFAnimNodePtr> Roots = BuildManyTrees(GCReferences, NumTrees, NumNodesPerTree, Build);
+		TArray<FUAFAnimNodeClusterInstanceState> States;
+		States.SetNum(NumTrees);
+
+		const auto UpdateAll = [&GCReferences, &Roots, &States](EHostMode Mode)
+		{
+			int32 NumAnimOps = 0;
+			for (int32 TreeIndex = 0; TreeIndex < Roots.Num(); ++TreeIndex)
+			{
+				FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.033f);
+				FUAFAnimNode& Root = *Roots[TreeIndex];
+				switch (Mode)
+				{
+				case EHostMode::UpdateGraph:
+					NumAnimOps += UpdateGraph(Context, Root).Num();
+					break;
+				case EHostMode::UpdateGraphWithClusters:
+					NumAnimOps += UpdateGraphWithClusters(Context, Root).Num();
+					break;
+				default:
+					NumAnimOps += UpdateGraphOfInstance(Context, Root, States[TreeIndex]).Num();
+					break;
+				}
+			}
+			return NumAnimOps;
+		};
+
+		const auto CountUsingClusters = [&States]()
+		{
+			int32 NumUsingClusters = 0;
+			for (const FUAFAnimNodeClusterInstanceState& State : States)
+			{
+				NumUsingClusters += State.bUsingClusters ? 1 : 0;
+			}
+			return NumUsingClusters;
+		};
+
+		// Let each mode settle: the hysteresis needs HysteresisUpdates updates to create or release clusters.
+		for (const EHostMode Mode : Modes)
+		{
+			SetHostModeConfig(Mode);
+			for (int32 Update = 0; Update < 62; ++Update)
+			{
+				UpdateAll(Mode);
+			}
+		}
+		const int32 NumUsingClustersBefore = CountUsingClusters();
+
+		TArray<TArray<double>> SecondsPerTree;
+		TArray<TArray<double>> Ratios;
+		SecondsPerTree.SetNum(Modes.Num());
+		Ratios.SetNum(Modes.Num());
+		int32 Sink = 0;
+		TArray<double> IterationSeconds;
+		IterationSeconds.SetNumZeroed(Modes.Num());
+		for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
+		{
+			for (int32 Step = 0; Step < Modes.Num(); ++Step)
+			{
+				const int32 ModeIndex = (Iteration + Step) % Modes.Num();
+				SetHostModeConfig(Modes[ModeIndex]);
+				const uint64 StartCycles = FPlatformTime::Cycles64();
+				Sink += UpdateAll(Modes[ModeIndex]);
+				IterationSeconds[ModeIndex] = double(FPlatformTime::Cycles64() - StartCycles) * FPlatformTime::GetSecondsPerCycle64();
+			}
+			for (int32 ModeIndex = 0; ModeIndex < Modes.Num(); ++ModeIndex)
+			{
+				SecondsPerTree[ModeIndex].Add(IterationSeconds[ModeIndex] / double(NumTrees));
+				Ratios[ModeIndex].Add(IterationSeconds[ModeIndex] / IterationSeconds[0]);
+			}
+		}
+
+		// No mode changed the clusters of the trees.
+		CHECK(CountUsingClusters() == NumUsingClustersBefore);
+		CHECK(Sink > 0);
+
+		UE_LOGF(LogTemp, Display, "BenchmarkHysteresisHost: %d x %ls, %d iterations, %d of %d instances use clusters",
+			NumTrees, TreeName, NumIterations, NumUsingClustersBefore, NumTrees);
+		for (int32 ModeIndex = 0; ModeIndex < Modes.Num(); ++ModeIndex)
+		{
+			UE_LOGF(LogTemp, Display, "BenchmarkHysteresisHost:   %-52ls median %8.1f ns/tree, ratio to %ls: median %.4f, p10 %.4f, p90 %.4f",
+				HostModeToString(Modes[ModeIndex]), Percentile(SecondsPerTree[ModeIndex], 0.5) * 1.0e9, HostModeToString(Modes[0]),
+				Percentile(Ratios[ModeIndex], 0.5), Percentile(Ratios[ModeIndex], 0.1), Percentile(Ratios[ModeIndex], 0.9));
 		}
 
 		{
@@ -2212,6 +2786,54 @@ TEST_CASE("UpdateGraphWithClusters.BenchmarkColdCache", "[.][UAF][UAFAnimNode][b
 	BenchmarkManyTrees("GASP-shaped tree", 1024, 16, [](FUAFAnimGraphUpdateContext& Context) { return BuildBenchGaspTree(Context); });
 	BenchmarkManyTrees("GASP-shaped tree", 16384, 16, [](FUAFAnimGraphUpdateContext& Context) { return BuildBenchGaspTree(Context); });
 	BenchmarkManyTrees("blend tree of 63", 4096, 63, [](FUAFAnimGraphUpdateContext& Context) { return BuildBenchBlendTree(Context, 5); });
+}
+
+// The break-even of the cluster hysteresis: the cold cache benchmark on trees of 2 to 256 nodes, shaped like the crowd graphs and like the GASP graph.
+// It runs in the default cluster configuration only.
+// Each set holds about as many nodes as the 16384 GASP-shaped trees of BenchmarkColdCache.
+// The ratio of the cluster row to the UpdateGraph row of a set is the cost of the clusters for that size and shape.
+TEST_CASE("UpdateGraphWithClusters.BenchmarkBreakEven", "[.][UAF][UAFAnimNode][benchmark]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::ClusterTests;
+
+	constexpr int32 NumNodesPerSet = 16384 * 16;
+	const FClusterConfig DefaultClusterConfig;
+	for (const int32 NumNodes : { 2, 4, 8, 16, 32, 64, 128, 256 })
+	{
+		const std::string Name = std::string("crowd-shaped tree of ") + std::to_string(NumNodes);
+		BenchmarkManyTrees(Name.c_str(), NumNodesPerSet / NumNodes, NumNodes, [NumNodes](FUAFAnimGraphUpdateContext& Context) { return BuildBenchCrowdTree(Context, NumNodes); },
+			MakeArrayView(&DefaultClusterConfig, 1));
+	}
+	for (const int32 NumNodes : { 8, 16, 32, 64, 128, 256 })
+	{
+		const std::string Name = std::string("GASP-shaped tree of ") + std::to_string(NumNodes);
+		BenchmarkManyTrees(Name.c_str(), NumNodesPerSet / NumNodes, NumNodes, [NumNodes](FUAFAnimGraphUpdateContext& Context) { return BuildBenchScaledGaspTree(Context, NumNodes); },
+			MakeArrayView(&DefaultClusterConfig, 1));
+	}
+}
+
+// The cost of the host path of the cluster hysteresis (UpdateGraphOfInstance), against direct calls of UpdateGraph and UpdateGraphWithClusters, on the cold cache trees.
+// - Crowd-shaped trees of 2 nodes never reach EnableAtNodes 8, so the first three modes run the same traversal with no cluster, and their differences are the cost of the host path.
+// - With clusters, the modes run the same cluster traversal: the GASP-shaped trees of 16 nodes reach EnableAtNodes, so with the hysteresis on they keep their clusters.
+TEST_CASE("UpdateGraphWithClusters.BenchmarkHysteresisHost", "[.][UAF][UAFAnimNode][benchmark]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::ClusterTests;
+
+	const EHostMode NoClusterModes[] = { EHostMode::UpdateGraph, EHostMode::HostClustersOff, EHostMode::HostHysteresis };
+	const EHostMode ClusterModes[] = { EHostMode::UpdateGraphWithClusters, EHostMode::HostClustersOn, EHostMode::HostHysteresis };
+	const EHostMode CrowdClusterModes[] = { EHostMode::UpdateGraphWithClusters, EHostMode::HostClustersOn };
+
+	const auto BuildCrowd = [](FUAFAnimGraphUpdateContext& Context) { return BuildBenchCrowdTree(Context, 2); };
+	const auto BuildGasp = [](FUAFAnimGraphUpdateContext& Context) { return BuildBenchGaspTree(Context); };
+
+	BenchmarkHysteresisHost(TEXT("crowd-shaped tree of 2"), 4096, 2, NoClusterModes, BuildCrowd, 2000);
+	BenchmarkHysteresisHost(TEXT("crowd-shaped tree of 2"), 65536, 2, NoClusterModes, BuildCrowd);
+	BenchmarkHysteresisHost(TEXT("crowd-shaped tree of 2"), 65536, 2, CrowdClusterModes, BuildCrowd);
+	const EHostMode GaspNoClusterModes[] = { EHostMode::UpdateGraph, EHostMode::HostClustersOff };
+	BenchmarkHysteresisHost(TEXT("GASP-shaped tree"), 16384, 16, GaspNoClusterModes, BuildGasp);
+	BenchmarkHysteresisHost(TEXT("GASP-shaped tree"), 16384, 16, ClusterModes, BuildGasp);
 }
 
 #endif // UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
