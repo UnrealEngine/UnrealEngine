@@ -96,7 +96,10 @@ public:
 	 * a project may need its own readiness wait after
 	 * that (a pawn spawned). Fails once TimeoutSeconds have passed, warmup included. Refused while a play session runs or is
 	 * queued. When the game forces another net mode or client count, the session is ended at once and the call fails naming
-	 * both. The user's own play settings are untouched, and saved window positions are put back when the session ends.
+	 * both. A plugin that refuses play (unresolved Verse script errors, for one) fails it, and the error quotes the editor's
+	 * play warnings (the plugin's reason, when it gives one) and the errors logged meanwhile: fix those and start again, as
+	 * a tool call cannot answer the editor's prompt to continue. The user's own play settings are untouched, and saved
+	 * window positions are put back when the session ends.
 	 * @param Options The client count, net mode, game mode, per-client setups, warmup and timeout.
 	 * @return The players as ListPlayers reports them, and the numbers of setups not fully applied (no such client, or a rect for a client in a level editor viewport).
 	 */
@@ -141,7 +144,8 @@ public:
 	/**
 	 * Ends whatever Play In Editor session is running, whoever started it, and completes once it has shut down (editor only). A
 	 * session requested but not started yet is cancelled at once, failing the StartSession waiting on it. Refused when nothing is
-	 * running or requested.
+	 * running or requested. If ListPlayers shows bHasPlayWorld true and you did not start that session, it may be the
+	 * user's or another agent's: leave it running unless asked. A session only queued does not show there.
 	 * @return Completes with no value once the session has shut down.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")

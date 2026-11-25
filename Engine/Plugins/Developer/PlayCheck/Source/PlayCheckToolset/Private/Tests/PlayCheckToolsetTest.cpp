@@ -93,7 +93,7 @@ void FPlayCheckToolsetSpec::Define()
 			TestTrue(TEXT("session"), UToolsetRegistry::IsToolsetRegistered(TEXT("PlayCheckToolset.PlayCheckSessionToolset")));
 		});
 
-		It("adds its line to every connected agent's instructions, naming the skill to load", [this]()
+		It("adds its line to every connected agent's instructions, naming the skills to load", [this]()
 		{
 			UE::ToolsetRegistry::FToolsetRegistry* const Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
 			if (!TestNotNull(TEXT("the toolset registry is loaded"), Registry))
@@ -105,6 +105,7 @@ void FPlayCheckToolsetSpec::Define()
 			if (TestNotNull(TEXT("PlayCheck's instruction is gathered"), PlayCheckLine))
 			{
 				TestTrue(TEXT("it names the skill to load"), PlayCheckLine->Contains(TEXT("/Script/PlayCheckToolset.PlayCheckSkill")));
+				TestTrue(TEXT("it names the hygiene skill"), PlayCheckLine->Contains(TEXT("/Script/PlayCheckToolset.PlayCheckHygieneSkill")));
 				TestEqual(TEXT("it is gathered once"), Instructions.FilterByPredicate([](const FString& Instruction) { return Instruction.StartsWith(TEXT("PlayCheck is available")); }).Num(), 1);
 			}
 		});

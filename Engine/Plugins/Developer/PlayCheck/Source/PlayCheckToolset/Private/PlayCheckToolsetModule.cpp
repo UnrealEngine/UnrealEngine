@@ -46,11 +46,14 @@ class FPlayCheckToolsetModule : public IModuleInterface
 	{
 		// Skills are listed by a toolset only the editor registers, so -game and cooked processes get the line without them.
 		const FString SkillClause = GIsEditor
-			? FString(TEXT(" Load the PlayCheck skill first (AgentSkillToolset GetSkills /Script/PlayCheckToolset.PlayCheckSkill)."))
+			? FString(TEXT(" Load both skills first with ToolsetRegistry.AgentSkillToolset GetSkills: /Script/PlayCheckToolset.PlayCheckSkill "
+				"(how to drive and film) and /Script/PlayCheckToolset.PlayCheckHygieneSkill (what counts as a check, and the verdict helper)."))
 			: FString();
 		OutInstructions.Add(FString(TEXT(
-			"PlayCheck is available: after changing gameplay, animation, cameras, VFX or multiplayer, drive and film the running "
-			"game yourself with the PlayCheck toolsets and read the frames before calling the change done.")) + SkillClause);
+			"PlayCheck is available: after changing gameplay, animation, UI, cameras, VFX or multiplayer, drive and film the running "
+			"game yourself (PlayCheckToolset.PlayCheckSessionToolset, PlayCheckToolset.PlayCheckCameraToolset, "
+			"PlayCheckToolset.PlayCheckDriveToolset, PlayCheckToolset.PlayCheckCaptureToolset and PlayCheckSceneToolset.SceneQueryToolset) "
+			"and read the frames and logs before calling the change done. A check counts only if it could have failed.")) + SkillClause);
 	}
 
 	FDelegateHandle GatherInstructionsHandle;
