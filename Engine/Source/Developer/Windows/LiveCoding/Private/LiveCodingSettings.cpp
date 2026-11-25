@@ -18,5 +18,17 @@ ULiveCodingSettings::ULiveCodingSettings(const FObjectInitializer& ObjectInitial
 		EngineModulesProperty->ClearPropertyFlags(CPF_Edit);
 		EnginePluginModulesProperty->ClearPropertyFlags(CPF_Edit);
 	}
+
+#if LC_VERSION == 2
+	// Live Coding 2 does not use the module preload settings, so hide them. Their config values are kept for Live Coding 1.
+	for (const TCHAR* PropertyName : { TEXT("bPreloadProjectModules"), TEXT("bPreloadProjectPluginModules"), TEXT("PreloadNamedModules") })
+	{
+		FProperty* Property = StaticClass()->FindPropertyByName(PropertyName);
+		check(Property != nullptr);
+		Property->ClearPropertyFlags(CPF_Edit);
+	}
+	EngineModulesProperty->ClearPropertyFlags(CPF_Edit);
+	EnginePluginModulesProperty->ClearPropertyFlags(CPF_Edit);
+#endif
 }
 
