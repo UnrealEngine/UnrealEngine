@@ -517,6 +517,8 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	if (!bByteLimited && !bOpsLimited)
 	{
 		Result.AllowedBytes = MaxBytes;
+		State->LastBytesPerSec = WriteRate;
+		State->LastOpsPerMin   = OpsRate;
 		return Result;
 	}
 
