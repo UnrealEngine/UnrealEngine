@@ -26,6 +26,8 @@
 #include "View/SubmitToolMenu.h"
 
 #include "Models/ModelInterface.h"
+#include "Dom/JsonObject.h"
+#include "HeadlessEventStream.h"
 #include "HeadlessJiraLogin.h"
 #include "HeadlessUpdate.h"
 #include "HeadlessValidate.h"
@@ -509,6 +511,68 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	{
 		UE_LOGF(LogSubmitTool, Error, "Command line is not valid");
 		CmdLineParameters.LogParameters();
+
+		// Headless-only flags mean a script or agent is the caller. Without -validate (often the missing flag
+		// itself) we would open a GUI nobody can close and never exit, so fail fast before any UI exists.
+		const bool bHeadlessCaller =
+			CmdLineParameters.Contains(FSubmitToolCmdLine::Validate)
+			|| CmdLineParameters.Contains(FSubmitToolCmdLine::Update)
+			|| CmdLineParameters.Contains(FSubmitToolCmdLine::JiraLogin)
+			|| CmdLineParameters.Contains(FSubmitToolCmdLine::AcceptFailed)
+			|| CmdLineParameters.Contains(FSubmitToolCmdLine::AcceptIncompatibleFiles)
+			|| CmdLineParameters.Contains(FSubmitToolCmdLine::EventsFile)
+			|| CmdLineParameters.Contains(FSubmitToolCmdLine::Timeout);
+		if (bHeadlessCaller)
+		{
+			UE_LOGF(LogSubmitTool, Error, "Exiting with code %d: invalid command line for a headless run.", static_cast<int32>(EValidateExitCode::SessionError));
+
+			// The events file is documented as replaced each run with an authoritative verdict, so replace it here
+			// too: otherwise a previous run's success would still be sitting there. Mode follows the dispatch order below.
+			FString EventsFilePath;
+			if (CmdLineParameters.GetValue(FSubmitToolCmdLine::EventsFile, EventsFilePath) && !EventsFilePath.IsEmpty())
+			{
+				const bool bJiraLogin = CmdLineParameters.Contains(FSubmitToolCmdLine::JiraLogin);
+				const bool bUpdate = !bJiraLogin && CmdLineParameters.Contains(FSubmitToolCmdLine::Update);
+				const TCHAR* Mode = bJiraLogin ? TEXT("jira_login") : bUpdate ? TEXT("update") : TEXT("validate");
+				const TCHAR* Verdict = bJiraLogin ? TEXT("CANNOT_LOGIN") : bUpdate ? TEXT("CANNOT_UPDATE") : TEXT("SESSION_ERRORED");
+				const int32 InvalidExitCode = static_cast<int32>(EValidateExitCode::SessionError);
+				const FString Reason = TEXT("Command line is not valid.");
+
+				FHeadlessEventStream EventStream(EventsFilePath);
+				{
+					TSharedRef<FJsonObject> Event = FHeadlessEventStream::MakeEvent(TEXT("session_start"));
+					Event->SetNumberField(TEXT("schema_version"), 1);
+					Event->SetStringField(TEXT("tool"), TEXT("SubmitTool"));
+					Event->SetStringField(TEXT("mode"), Mode);
+					EventStream.Emit(Event);
+				}
+				{
+					TSharedRef<FJsonObject> Event = FHeadlessEventStream::MakeEvent(TEXT("result"));
+					Event->SetNumberField(TEXT("schema_version"), 1);
+					Event->SetStringField(TEXT("verdict"), Verdict);
+					Event->SetNumberField(TEXT("exit_code"), InvalidExitCode);
+					if (!bJiraLogin && !bUpdate)
+					{
+						// Part of every validate-mode result event; nothing was validated, so the CL is not submittable.
+						Event->SetBoolField(TEXT("submittable"), false);
+					}
+					Event->SetStringField(TEXT("reason"), Reason);
+					Event->SetStringField(TEXT("summary"), FString::Printf(TEXT("%ls (exit %d): %ls"), Verdict, InvalidExitCode, *Reason));
+					EventStream.Emit(Event);
+				}
+			}
+
+			if (GLog)
+			{
+				GLog->Flush();
+			}
+			// Without an exit request, a check fails during static destruction and the exit code becomes 777006.
+			RequestEngineExit(TEXT("SubmitTool: invalid command line for a headless run"));
+			ShutdownSubmitTool();
+			return static_cast<int32>(EValidateExitCode::SessionError);
+		}
+
+		// Interactive launch: keep the Errored window so the user sees what is wrong.
 		FModelInterface::SetErrorState();
 	}
 
