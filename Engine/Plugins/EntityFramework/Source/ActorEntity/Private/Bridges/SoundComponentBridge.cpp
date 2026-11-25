@@ -29,7 +29,7 @@ void FSoundComponentBridge::Bind()
 
 	if (ensure(EntitySoundComponent.IsValid() && AudioComponent.IsValid()))
 	{
-		EntitySoundComponent->OnStartCounterChanged().AddSP(this, &FSoundComponentBridge::OnEntityComponentStartCountChanged);
+		EntitySoundComponent->OnDecision().AddSP(this, &FSoundComponentBridge::OnEntityComponentDecision);
 		EntitySoundComponent->OnSoundChanged().AddSP(this, &FSoundComponentBridge::OnEntityComponentSoundChanged);
 		EntitySoundComponent->OnTrigger().AddSP(this, &FSoundComponentBridge::OnEntityComponentSoundTriggerReceived);
 	}
@@ -41,24 +41,34 @@ void FSoundComponentBridge::UnBind()
 
 	if (EntitySoundComponent.IsValid())
 	{
-		EntitySoundComponent->OnStartCounterChanged().RemoveAll(this);
+		EntitySoundComponent->OnDecision().RemoveAll(this);
 		EntitySoundComponent->OnSoundChanged().RemoveAll(this);
 		EntitySoundComponent->OnTrigger().RemoveAll(this);
 	}
 }
 
-void FSoundComponentBridge::OnEntityComponentStartCountChanged(int64 StartCount)
+void FSoundComponentBridge::OnEntityComponentDecision(const UE::SceneGraphPlayback::EPlaybackDecision Decision)
 {
-	if (AudioComponent.IsValid())
+	using UE::SceneGraphPlayback::EPlaybackDecision;
+
+	if (!AudioComponent.IsValid())
 	{
-		if (StartCount > 0)
-		{
-			AudioComponent->Play();
-		}
-		else
-		{
-			AudioComponent->Stop();
-		}
+		return;
+	}
+
+	switch (Decision)
+	{
+	case EPlaybackDecision::Start:
+		AudioComponent->Play();
+		break;
+	case EPlaybackDecision::Stop:
+		AudioComponent->Stop();
+		break;
+	case EPlaybackDecision::Fade:
+		AudioComponent->FadeOut(UE::SceneGraphPlayback::FadeOutSeconds, 0.0f);
+		break;
+	case EPlaybackDecision::Silent:
+		break;
 	}
 }
 

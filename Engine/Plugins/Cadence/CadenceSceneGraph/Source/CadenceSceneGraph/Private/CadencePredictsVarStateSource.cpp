@@ -9,6 +9,7 @@
 #include "Entity.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
+#include "PlaybackPresentation.h"
 #include "PossessableComponent.h"
 #include "TransformEntityComponent.h"
 #include "UObject/EnumProperty.h"
@@ -489,6 +490,32 @@ void FCadencePredictsVarStateSource::NoteReceivedFieldsUntracked(TArrayView<FPre
 	}
 }
 
+void FCadencePredictsVarStateSource::ReviseCapturedPlaybackState(UCadenceStateCacheSubsystem& Cache, uint64 CallFrame)
+{
+	const UObject* Live = Object.Get();
+	if (Live == nullptr || !Cache.IsTrackedBy(Live, *this))
+	{
+		return;
+	}
+
+	TArray<uint8> CurrentBytes;
+	SaveOpaqueState_GameThread(CurrentBytes);
+	if (CurrentBytes.Num() != StateSize)
+	{
+		return;
+	}
+
+	Cache.ReviseCapturedStates(Live, [CallFrame, &CurrentBytes](uint64 Frame, FCadenceSourceState& State)
+	{
+		if (Frame <= CallFrame)
+		{
+			return false;
+		}
+		State.Opaque = CurrentBytes;
+		return true;
+	});
+}
+
 bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields, int64 ServerStamp)
 {
 	using namespace UE::CadenceSceneGraph::Private;
@@ -653,6 +680,8 @@ void FCadencePredictsVarStateSource::LoadOpaqueState_GameThread(TConstArrayView<
 	{
 		UE::CadenceSceneGraph::Private::RestoreValue(*Vars[VarIndex], Bytes.GetData() + Offsets[VarIndex], Vars[VarIndex]->ContainerPtrToValuePtr<void>(Live));
 	}
+
+	UE::SceneGraphPlayback::MarkPlaybackDirtyIfCue(*Live);
 }
 
 bool FCadencePredictsVarStateSource::OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const

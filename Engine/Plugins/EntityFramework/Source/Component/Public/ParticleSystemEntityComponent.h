@@ -4,6 +4,7 @@
 
 #include "Component.h"
 #include "IForwardsSelectionToTypedElement.h"
+#include "PlaybackPresentation.h"
 #include "GameFramework/Actor.h"
 #include "UpdateConnector.h"
 #include "VersePredicts.h"
@@ -33,6 +34,10 @@ class particle_system;
 class material;
 class texture;
 
+/**
+ * When the server runs Cadence, Play and Stop go through PredictedPlayback using PlayingInternal and StartCountInternal;
+ * otherwise bPlaying and StartCounter drive OnPlayStop.
+ */
 class particle_system_component : public component
 {
 	PARTICLE_SYSTEM_COMPONENT_DEF();
@@ -103,8 +108,11 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnParticleSystemComponentStop, particle_system_component*);
 	FOnParticleSystemComponentStop& OnStop() { return StopEvent; }
+
+	UE::SceneGraphPlayback::FPredictedPlayback& GetPredictedPlayback() { return PredictedPlayback; }
 	
 private:
+	friend class UE::SceneGraphPlayback::FPredictedPlayback;
 	/** Called when transform is modified, to push transform to the proxy */
 	void UpdateTransform(/*const*/ float DeltaTime);
 
@@ -144,6 +152,9 @@ private:
 	COMPONENT_API void OnRep_StartCounter();
 
 	COMPONENT_API void OnPlayStop();
+
+	void PresentPlayback(UE::SceneGraphPlayback::EPlaybackDecision Decision);
+	double EstimateOneShotDuration();
 	
 private:
 	TPtr<bool>	Enabled;
@@ -152,6 +163,13 @@ private:
 
 	TPtr<int64>	StartCounter;
 	FPredictedBool bPlaying{MakeWeakObjectPtr(this), [this]{ OnPlayStop(); }};
+
+	TPtr<bool>	PlayingInternal;
+	TPtr<int64>	StartCountInternal;
+	TPtr<double>	LastPlayServerTimeInternal;
+	/** Whether the Niagara system loops forever, as asset reflection wrote it into the generated class: a dedicated server never loads the system. */
+	TVal<bool>	LoopsInternal;
+	UE::SceneGraphPlayback::FPredictedPlayback PredictedPlayback;
 
 	/** Particle system asset */
 	TVal<TNonNullPtr<verse::particle_system>> ParticleSystem { EDefaultConstructNonNullPtr::UnsafeDoNotUse };

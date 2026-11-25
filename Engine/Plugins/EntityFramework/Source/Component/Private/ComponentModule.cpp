@@ -13,6 +13,7 @@
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassWorldSupport.h"
 #include "PresentationOrigin.h"
+#include "PlaybackPresentation.h"
 
 #if WITH_EDITORONLY_DATA
 #include "MetaData/MeshMaterialSlots.h"
@@ -121,6 +122,8 @@ public:
 
 void FComponentModule::StartupModule()
 {
+	UE::SceneGraphPlayback::RegisterPlaybackFields();
+
 	UClass* MeshComponentClass = verse::mesh_component::StaticClass();
 	// Other modules register the interfaces of their own implementation types on the same class.
 	PrimitiveComponentImplementer = IPrimitiveComponent::AddImplementer({MeshComponentClass, [](UObject* Obj) -> TArray<IPrimitiveComponent*>

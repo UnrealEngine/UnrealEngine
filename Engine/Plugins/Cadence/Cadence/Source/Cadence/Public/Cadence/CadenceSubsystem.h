@@ -425,6 +425,9 @@ public:
 	/** Is Cadence driver currently running? THE hot-path query (one cached bool, no CVar writes); engagement is TryEngage/Disengage, not this query. World parameter required. */
 	static CADENCE_API bool IsRunning(const UWorld* World);
 
+	/** Whether World's server runs Cadence. On a server, that the driver is running there. On a client, that the server has announced a config, whether or not this client can run it. */
+	static CADENCE_API bool IsServerRunning(const UWorld* World);
+
 	/** Validate the physics config and engage if sound: solver step mode under the fixed sub-tick model, player sweep, movement handler; refuses and runs stock on an invalid config or before the server's config arrives; idempotent. */
 	CADENCE_API bool TryEngage();
 
@@ -462,6 +465,12 @@ public:
 	FSimpleMulticastDelegate& OnForwardFrameComplete()
 	{
 		return ForwardFrameComplete;
+	}
+
+	/** The driver's frame is over: the world ticked, overdue predictions were corrected and any game-thread resim has run, so tracked state is what the next frame starts from. */
+	FSimpleMulticastDelegate& OnFrameSettled()
+	{
+		return FrameSettled;
 	}
 
 	/** Is GAME-THREAD-native replay available to correct tracked non-physics objects? (The state cache asks before suppressing the stock path.) */
@@ -678,6 +687,8 @@ private:
 	FSimpleMulticastDelegate HistoryBudgetChanged;
 	/** The subscribers OnForwardFrameComplete hands out. */
 	FSimpleMulticastDelegate ForwardFrameComplete;
+	/** The subscribers OnFrameSettled hands out. */
+	FSimpleMulticastDelegate FrameSettled;
 
 	/** Bumped by the CVar hooks; each world re-evaluates when its applied value falls behind. */
 	uint32 AppliedEngagementGeneration = 0;
@@ -691,7 +702,9 @@ private:
 
 	FDelegateHandle BeginFrameHandle;
 
-	/** Client: the server's config, and whether one has arrived; a client world engages only with it. */
+	/** An announcement identifies a Cadence server even when the client cannot accept its frame model. */
+	bool bServerConfigAnnounced = false;
+	/** An accepted config enables local simulation. */
 	bool bServerConfigReceived = false;
 	double ServerFixedDeltaTime = 0.0;
 	bool bServerRatePending = false;

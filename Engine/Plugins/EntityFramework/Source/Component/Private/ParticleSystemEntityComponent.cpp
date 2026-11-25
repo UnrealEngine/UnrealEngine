@@ -8,6 +8,7 @@
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "ParticleSystem/ParticleSystemEntitySceneComponentUtils.h"
+#include "PlaybackPresentation.h"
 #include "TransformEntityComponent.h"
 
 #include "Assets/AssetTypes.h"
@@ -26,6 +27,7 @@
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemEmitterState.h"
 #include "SceneGraph.particle_system_component.gen.ipp"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ParticleSystemEntityComponent)
@@ -336,10 +338,13 @@ void particle_system_component::OnInitializedInternal()
 
 	TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 	checkf(TransformComponent.IsValid(), TEXT("This particle system component is expecting a transform component"));
+
+	PredictedPlayback.Bind(*this);
 }
 
 void particle_system_component::OnUninitializingInternal()
 {
+	PredictedPlayback.Unbind();
 	TransformComponent.Reset();
 
 	Super::OnUninitializingInternal();
@@ -348,6 +353,8 @@ void particle_system_component::OnUninitializingInternal()
 void particle_system_component::OnAddedToSceneInternal()
 {
 	Super::OnAddedToSceneInternal();
+
+	PredictedPlayback.OnEnteredScene();
 
 	bool bIsDedicatedServer = GetWorldChecked()->GetNetMode() == NM_DedicatedServer;
 	if (bWantsImplementation.Get() && !bIsDedicatedServer)
@@ -418,7 +425,7 @@ void particle_system_component::OnAddedToSceneInternal()
 			}
 		#endif
 		
-			if (GetWorldChecked()->IsGameWorld())
+			if (GetWorldChecked()->IsGameWorld() && !PredictedPlayback.IsActive())
         	{
         		// When switching from relevant, to not relevant, to relevant again, OnRep are not called if their values didn't change, unless 
         		// replicated properties are set to REPNOTIFY_Always. Our replicated properties are defined in verse. So instead we manually call
@@ -432,6 +439,8 @@ void particle_system_component::OnAddedToSceneInternal()
 
 void particle_system_component::OnRemovingFromSceneInternal()
 {
+	PredictedPlayback.OnLeftScene();
+
 	if (UpdateTransformConnector.IsConnected())
 	{
 		FExecutionManager::Get().Unregister(UpdateTransformConnector);
@@ -535,6 +544,15 @@ void particle_system_component::OnBeginSimulationInternal()
 {
 	Super::OnBeginSimulationInternal();
 
+	if (PredictedPlayback.IsActive())
+	{
+		if (!UE::Net::EntityReplicationUtil::IsClientWorld(GetWorld()) && PredictedPlayback.IsInDefaultState() && Enabled.Get() && AutoPlay.Get())
+		{
+			Play();
+		}
+		return;
+	}
+
 	// If the StartCounter is in the default state make sure to set the Play state accordinly
 	// If the StartCounter is not in the default state then the component contains replicated data so we don't want to accidentally Play()
 	if (StartCounter.Get() == -1)
@@ -602,6 +620,12 @@ void particle_system_component::Play()
 		return;
 	}
 
+	if (PredictedPlayback.IsActive())
+	{
+		PredictedPlayback.Play();
+		return;
+	}
+
 	if (bPlaying.Set(true))
 	{
 		OnPlayStop();
@@ -610,6 +634,12 @@ void particle_system_component::Play()
 
 void particle_system_component::Stop()
 {
+	if (PredictedPlayback.IsActive())
+	{
+		PredictedPlayback.Stop();
+		return;
+	}
+
 	// Already stopped
 	if (!bPlaying)
 	{
@@ -973,6 +1003,12 @@ void particle_system_component::OnPropertyChanged(const FProperty* Property)
 
 void particle_system_component::OnRep_Enabled()
 {
+	if (PredictedPlayback.IsActive())
+	{
+		PredictedPlayback.MarkDirty();
+		return;
+	}
+
 	if ( UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent() )
 	{
 		if (Enabled.Get() == false)
@@ -988,6 +1024,16 @@ void particle_system_component::OnRep_Enabled()
 
 void particle_system_component::OnRep_StartCounter()
 {
+	if (!IsInScene().IsSet())
+	{
+		return;
+	}
+	if (PredictedPlayback.IsActive())
+	{
+		PredictedPlayback.OnStartCounterReplicated();
+		return;
+	}
+
 	const FPredictedBool::EPredictionState Prediction = bPlaying.OnServerValueChanged(StartCounter.Get());
 	if (VersePredicts().IsClientObject(this) && FPredictedBool::IsCorrect(Prediction))
 	{
@@ -1011,6 +1057,7 @@ void particle_system_component::OnPlayStop()
 		{
 			NiagaraComponent->Activate(true);
 		}
+		UE::SceneGraphPlayback::OnPlaybackDecision().Broadcast(*this, UE::SceneGraphPlayback::EPlaybackDecision::Start);
 		PlayEvent.Broadcast(this);
 	}
 	else
@@ -1019,10 +1066,53 @@ void particle_system_component::OnPlayStop()
 		{
 			NiagaraComponent->Deactivate();
 		}
+		UE::SceneGraphPlayback::OnPlaybackDecision().Broadcast(*this, UE::SceneGraphPlayback::EPlaybackDecision::Stop);
 		StopEvent.Broadcast(this);
 	}
 
 	OnIsEnabledChanged().Broadcast(Enabled.Get() && bPlaying);
+}
+
+void particle_system_component::PresentPlayback(const UE::SceneGraphPlayback::EPlaybackDecision Decision)
+{
+	using UE::SceneGraphPlayback::EPlaybackDecision;
+
+	if (Decision == EPlaybackDecision::Silent)
+	{
+		return;
+	}
+	const bool bStart = Decision == EPlaybackDecision::Start;
+
+	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	{
+		if (bStart)
+		{
+			NiagaraComponent->Activate(true);
+		}
+		else
+		{
+			/** A stop and a fade both let the particles already emitted finish. */
+			NiagaraComponent->Deactivate();
+		}
+	}
+
+	(bStart ? PlayEvent : StopEvent).Broadcast(this);
+	OnIsEnabledChanged().Broadcast(bStart);
+}
+
+double particle_system_component::EstimateOneShotDuration()
+{
+	constexpr double DefaultDurationSeconds = 1.0;
+	const UNiagaraSystem* System = GetNiagaraSystemFromAsset();
+	if (System == nullptr)
+	{
+		return DefaultDurationSeconds;
+	}
+
+	const FNiagaraSystemStateData& StateData = System->GetSystemStateData();
+	const int32 NumLoops = StateData.LoopBehavior == ENiagaraLoopBehavior::Multiple ? FMath::Max(StateData.LoopCount, 1) : 1;
+	const double Length = static_cast<double>(StateData.LoopDuration.Max) * NumLoops;
+	return Length > 0.0 ? Length : DefaultDurationSeconds;
 }
 }
 

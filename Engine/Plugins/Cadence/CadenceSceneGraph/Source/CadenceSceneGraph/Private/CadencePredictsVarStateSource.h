@@ -25,6 +25,8 @@ public:
 	bool ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields, int64 ServerStamp = INDEX_NONE);
 	/** Client receive before the cache tracks the object (or before a frame maps): the stock write applies the values, and they are the server's values the later compares start from. */
 	void NoteReceivedFieldsUntracked(TArrayView<FPredictsReceivedField> Fields);
+	/** Revises captured predicted state in slots after CallFrame from the component's live vars. */
+	void ReviseCapturedPlaybackState(UCadenceStateCacheSubsystem& Cache, uint64 CallFrame);
 
 	//~ Begin ICadenceStateSource interface
 	virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override;

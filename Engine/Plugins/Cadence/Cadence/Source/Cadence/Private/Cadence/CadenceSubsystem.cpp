@@ -2043,6 +2043,8 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 		DriveGameThreadResim(World);
 	}
 
+	FrameSettled.Broadcast();
+
 	PublishDriverStats(World, 1);
 }
 
@@ -2628,6 +2630,8 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 		/** GT-native resim for tracked non-physics objects (separate layer, no solver/FRewindData). */
 		DriveGameThreadResim(World);
 	}
+
+	FrameSettled.Broadcast();
 
 	PublishDriverStats(World, NumSubticks);
 }
@@ -5592,6 +5596,7 @@ void UCadenceSubsystem::Deinitialize()
 	bTickOffsetAssigned = false;
 	NewestServerFrameHeard = TNumericLimits<uint64>::Max();
 
+	bServerConfigAnnounced = false;
 	bServerConfigReceived = false;
 	bServerRatePending = false;
 	AnnouncedFixedDeltaTime = 0.0;
@@ -5914,6 +5919,7 @@ void UCadenceSubsystem::NotifyClientManagerEndPlay(ACadenceClientManager* Manage
 	if (LocalManager.Get() == Manager)
 	{
 		LocalManager.Reset();
+		bServerConfigAnnounced = false;
 
 		/** The server destroys the managers when it stops running Cadence; the config they carried goes with them. */
 		UWorld* World = GetWorld();
@@ -6182,6 +6188,7 @@ void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFi
 {
 	check(IsInGameThread());
 
+	bServerConfigAnnounced = true;
 	if (InProtocolVersion != UE::Cadence::ProtocolVersion)
 	{
 		bServerConfigRefused = true;
@@ -6412,6 +6419,16 @@ bool UCadenceSubsystem::IsRunning(const UWorld* World)
 	/** Resolves this world's subsystem rather than reading a process-wide flag: PIE engages and disengages each world on its own schedule. */
 	const UCadenceSubsystem* Subsystem = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr;
 	return Subsystem != nullptr && Subsystem->bRunning;
+}
+
+bool UCadenceSubsystem::IsServerRunning(const UWorld* World)
+{
+	const UCadenceSubsystem* Subsystem = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr;
+	if (Subsystem == nullptr)
+	{
+		return false;
+	}
+	return World->GetNetMode() == NM_Client ? Subsystem->bServerConfigAnnounced : Subsystem->bRunning;
 }
 
 void UCadenceSubsystem::Disengage()

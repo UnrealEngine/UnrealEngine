@@ -398,11 +398,11 @@ void FVersePredictsReplication::ServerWriteObjectsWithHeader(FClientInfo& Client
 			if (VerseClass)
 			{
 				const VersePredictsNet::FClassFieldLayout& Layout = VersePredictsNet::GetClassFieldLayout(*VerseClass);
-				for (const FAnsiString& VarKey : Layout.PredictsVarNames())
+				for (const FAnsiString& VarKey : Layout.FullStateFieldNames())
 				{
 					RepContext.DirtyCells->MarkFieldDirty(ObjectCellID, VarKey, LaneNode);
 				}
-				if (Layout.NumPredictsVars > 0)
+				if (Layout.NumFullStateFields > 0)
 				{
 					OutObjectsWithHeader.SetBit(Slot);
 				}

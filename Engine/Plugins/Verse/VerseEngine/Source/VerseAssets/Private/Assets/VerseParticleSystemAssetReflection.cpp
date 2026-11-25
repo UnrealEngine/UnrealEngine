@@ -28,6 +28,7 @@
 #include "NiagaraModule.h"
 #include "NiagaraParameterDefinitionsSubscriber.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemEmitterState.h"
 
 #include "VerseParticleReflectionUtils.h"
 
@@ -66,6 +67,15 @@ namespace verse::ParticleReflection
 		TEXT("If true, what is reflected from particle systems is cached in the derived data cache, ")
 		TEXT("and an asset with a valid entry is not loaded for asset reflection.")
 	);
+
+	// The class-body line that marks the particle_system_component generated for NiagaraSystem as looping, empty when the system does not
+	// say it loops forever.  A dedicated server never loads the system, so the class carries what it says for the component to read there.
+	static uLang::CUTF8String GetLoopsOverrideString(const UNiagaraSystem& NiagaraSystem)
+	{
+		return NiagaraSystem.GetPlaybackType() == ENiagaraSystemPlaybackType::Continuous
+			? uLang::CUTF8String("LoopsInternal<override>:logic = true")
+			: uLang::CUTF8String();
+	}
 
 	/** Niagara links systems to these by parameter name on load, without saved references. */
 	static TConstArrayView<FTopLevelAssetPath> GetParameterDefinitionsClasses()
@@ -295,7 +305,7 @@ namespace verse::ParticleReflection
 		// Change the GUID when an unchanged Niagara system would reflect different properties: which user parameters are
 		// emitted, their Verse names, types, defaults, categories or setters, or the properties and interfaces from VCE data.
 		static OutputCache::FReflectionCacheController Controller(
-			FGuid(0x74D50FA3, 0xB30F40AA, 0x8BFF36D6, 0xF2C6FBE2),
+			FGuid(0xEC0FCA8E, 0xA0F94A18, 0xA934AE54, 0xA65F12F4),
 			UNiagaraSystem::StaticClass()->GetClassPathName(),
 			/*bRecursiveClasses*/ false,
 			bUseParticleReflectionCache,
@@ -440,6 +450,7 @@ namespace verse::ParticleReflection
 			ensureMsgf(false, TEXT("Particle system %s was not able to load for verse reflection."), *Input.AssetData->AssetName.ToString());
 			return EReflectionResult::Failed;
 		}
+		NiagaraSystem->EnsureFullyLoaded();
 
 		UVerseAssetReflectionInteropData* VerseReflectionData = nullptr;
 #if WITH_EDITORONLY_DATA
@@ -475,6 +486,12 @@ namespace verse::ParticleReflection
 			// Fallback: no VCE data, scan exposed user parameters.
 			FVerseParticleReflectionUtils::WaitForCompile(*NiagaraSystem);
 			ReflectExposedParameters(NiagaraSystem, Input, Output);
+		}
+
+		const uLang::CUTF8String LoopsOverrideString = GetLoopsOverrideString(*NiagaraSystem);
+		if (LoopsOverrideString.IsFilled())
+		{
+			Output.ClassBodyBlocks.Add(uLang::CUTF8String("%s%s\n", *Input.Indent[1], *LoopsOverrideString));
 		}
 
 		// Always emit the component, so scene graph deps are required.

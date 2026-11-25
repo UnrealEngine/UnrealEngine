@@ -46,9 +46,9 @@ struct PredictsHooks
 	static void ClientOnFieldsReceived(const UObject* WorldContext, UObject& Object, TArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame);
 
 	/** Each field IVersePredictsModule::RegisterNativeReplicatedField registered for Class or a super class, a subclass's registration first. */
-	static void ForEachNativeReplicatedField(const UClass& Class, TFunctionRef<void(const FAnsiString& FieldName, FName PropertyName)> Func);
+	static void ForEachNativeReplicatedField(const UClass& Class, TFunctionRef<void(const FAnsiString& FieldName, FName PropertyName, bool bIncludeInFullState)> Func);
 
-	/** Server: marks every replicated <predicts> var of ObjectCellID dirty for one client. Used when a lost packet is reported and we need to resynchronize lost data. */
+	/** Server: marks every field in ObjectCellID's full state dirty for one client. Used when a lost packet is reported and we need to resynchronize lost data. */
 	static void ServerMarkAllFieldsDirty(FVersePredictsNode ClientNode, FVersePredictsID ObjectCellID);
 
 	/** Server: what each client still has to be sent, and its pending relevancy changes; nullptr when this process isn't a predicts server. */

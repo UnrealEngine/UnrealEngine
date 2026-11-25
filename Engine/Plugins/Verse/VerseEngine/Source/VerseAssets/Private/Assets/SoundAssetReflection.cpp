@@ -380,9 +380,13 @@ namespace verse::SoundReflection
 
 			// sound component
 			"InternalMetaSoundAssetPath",
+			"LoopsInternal",
 			"OnPropertyChangedFromVerse",
 			"bWantsImplementation",
 			"StartCounter",
+			"PlayingInternal",
+			"StartCountInternal",
+			"LastPlayServerTimeInternal",
 			"OnRep_StartCounter",
 			"OnRep_Sound",
 			"OnRep_Enabled",
@@ -705,10 +709,18 @@ namespace verse::SoundReflection
 		
 		// add internal asset path 
 		Output.Manifest.AppendFormat(
-			"%sInternalMetaSoundAssetPath<override>:metasound = MakeAsset(metasound, \"%s\")\n\n",
+			"%sInternalMetaSoundAssetPath<override>:metasound = MakeAsset(metasound, \"%s\")\n",
 			*Input.Indent[1],
 			TCHAR_TO_UTF8(*Input.Asset.GetObjectPathString())
 		);
+
+		// A dedicated server never loads the sound, so the class carries whether it loops for the component to read there.
+		if (MetaSoundAsset->IsLooping())
+		{
+			Output.Manifest.AppendFormat("%sLoopsInternal<override>:logic = true\n", *Input.Indent[1]);
+		}
+
+		Output.Manifest.Append("\n");
 
 	}
 

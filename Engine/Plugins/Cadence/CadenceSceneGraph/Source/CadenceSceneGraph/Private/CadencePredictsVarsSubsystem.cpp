@@ -39,21 +39,44 @@ void UCadencePredictsVarsSubsystem::Initialize(FSubsystemCollectionBase& Collect
 		StateCache->AddTrackingProvider(this);
 		RegisteredWith = StateCache;
 	}
+	if (UCadenceSubsystem* CadenceSubsystem = Collection.InitializeDependency<UCadenceSubsystem>())
+	{
+		Cadence = CadenceSubsystem;
+		FrameSettledHandle = CadenceSubsystem->OnFrameSettled().AddUObject(this, &UCadencePredictsVarsSubsystem::HandleFrameSettled);
+	}
+	if (const UWorld* World = GetWorld())
+	{
+		UE::SceneGraphPlayback::SetPrediction(*World, this);
+	}
 
 	FieldsReceivedHandle = IVersePredictsModule::ClientOnFieldsReceived.AddUObject(this, &UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived);
+	WorldPostActorTickHandle = FWorldDelegates::OnWorldPostActorTick.AddUObject(this, &UCadencePredictsVarsSubsystem::HandleWorldPostActorTick);
 }
 
 void UCadencePredictsVarsSubsystem::Deinitialize()
 {
+	FWorldDelegates::OnWorldPostActorTick.Remove(WorldPostActorTickHandle);
+	WorldPostActorTickHandle.Reset();
 	IVersePredictsModule::ClientOnFieldsReceived.Remove(FieldsReceivedHandle);
 	FieldsReceivedHandle.Reset();
+
+	if (const UWorld* World = GetWorld())
+	{
+		UE::SceneGraphPlayback::SetPrediction(*World, nullptr);
+	}
+	if (UCadenceSubsystem* CadenceSubsystem = Cadence.Get())
+	{
+		CadenceSubsystem->OnFrameSettled().Remove(FrameSettledHandle);
+	}
+	Cadence.Reset();
+	FrameSettledHandle.Reset();
 
 	if (UCadenceStateCacheSubsystem* StateCache = RegisteredWith.Get())
 	{
 		StateCache->RemoveTrackingProvider(this);
 	}
 	RegisteredWith.Reset();
-	KnownObjects.Reset();
+	SourcesByObject.Reset();
 
 	Super::Deinitialize();
 }
@@ -65,10 +88,9 @@ void UCadencePredictsVarsSubsystem::GatherTracked_GameThread(UWorld& World, TArr
 		return;
 	}
 
-	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(&World);
-	for (TMap<TObjectKey<UObject>, FKnownObject>::TIterator It = KnownObjects.CreateIterator(); It; ++It)
+	for (FSourcesByObject::TIterator It = SourcesByObject.CreateIterator(); It; ++It)
 	{
-		UObject* Object = It.Value().Object.Get();
+		UObject* Object = It.Key().ResolveObjectPtr();
 		if (Object == nullptr)
 		{
 			It.RemoveCurrent();
@@ -78,23 +100,76 @@ void UCadencePredictsVarsSubsystem::GatherTracked_GameThread(UWorld& World, TArr
 		/** The object is its own correlation key: what Predicts writes received values into. */
 		FCadenceTrackedCandidate& Candidate = OutCandidates.AddDefaulted_GetRef();
 		Candidate.CorrelationObject = Object;
-		Candidate.MakeSource = [this, Object, Key = It.Key()]() -> TSharedRef<ICadenceStateSource>
-		{
-			LLM_SCOPE_BYTAG(Cadence_SceneGraph);
-			/** The cache makes sources right after gathering, while every gathered entry still exists; the source made at the first payload is the one it takes. */
-			FKnownObject& Known = KnownObjects.FindChecked(Key);
-			Known.bTracked = true;
-			return Known.Source.ToSharedRef();
-		};
+		Candidate.MakeSource = [Source = It.Value()]() -> TSharedRef<ICadenceStateSource> { return Source; };
 	}
 }
 
-UCadencePredictsVarsSubsystem::FKnownObject* UCadencePredictsVarsSubsystem::FindOrAddKnownObject(UObject& Object)
+bool UCadencePredictsVarsSubsystem::IsServerRunning() const
+{
+	return UCadenceSubsystem::IsServerRunning(GetWorld());
+}
+
+bool UCadencePredictsVarsSubsystem::IsRunning() const
+{
+	return UCadenceSubsystem::IsRunning(GetWorld());
+}
+
+bool UCadencePredictsVarsSubsystem::IsAligningServerState() const
+{
+	const UCadenceSubsystem* CadenceSubsystem = Cadence.Get();
+	return CadenceSubsystem != nullptr && CadenceSubsystem->IsPartialStepActive();
+}
+
+uint64 UCadencePredictsVarsSubsystem::GetFrame() const
+{
+	return UCadenceSubsystem::GetCadenceFrameNumber(GetWorld());
+}
+
+uint64 UCadencePredictsVarsSubsystem::GetOldestHistoryFrame() const
+{
+	const UCadenceStateCacheSubsystem* StateCache = RegisteredWith.Get();
+	const uint64 Frame = GetFrame();
+	return StateCache != nullptr ? StateCache->GetOldestRestorableFrame(Frame) : Frame;
+}
+
+bool UCadencePredictsVarsSubsystem::MapServerFrameToLocal(const uint64 ServerFrame, uint64& OutLocalFrame) const
+{
+	const UCadenceStateCacheSubsystem* StateCache = RegisteredWith.Get();
+	return StateCache != nullptr && StateCache->MapServerFrameToLocal(static_cast<int64>(ServerFrame), OutLocalFrame);
+}
+
+void UCadencePredictsVarsSubsystem::ReviseCapturedPlaybackState(const UObject& Component, uint64 CallFrame)
+{
+	UCadenceStateCacheSubsystem* StateCache = RegisteredWith.Get();
+	const TSharedRef<FCadencePredictsVarStateSource>* Source = SourcesByObject.Find(TObjectKey<UObject>(&Component));
+	if (StateCache != nullptr && Source != nullptr)
+	{
+		(*Source)->ReviseCapturedPlaybackState(*StateCache, CallFrame);
+	}
+}
+
+void UCadencePredictsVarsSubsystem::HandleFrameSettled() const
+{
+	if (const UWorld* World = GetWorld())
+	{
+		UE::SceneGraphPlayback::NotifyFrameSettled(*World);
+	}
+}
+
+void UCadencePredictsVarsSubsystem::HandleWorldPostActorTick(UWorld* World, ELevelTick TickType, float DeltaSeconds)
+{
+	if (World != nullptr && World == GetWorld() && !UCadenceSubsystem::IsRunning(World) && UCadenceSubsystem::IsServerRunning(World))
+	{
+		UE::SceneGraphPlayback::NotifyFrameSettled(*World);
+	}
+}
+
+TSharedPtr<FCadencePredictsVarStateSource> UCadencePredictsVarsSubsystem::FindOrAddSource(UObject& Object)
 {
 	const TObjectKey<UObject> Key(&Object);
-	if (FKnownObject* Existing = KnownObjects.Find(Key))
+	if (const TSharedRef<FCadencePredictsVarStateSource>* Existing = SourcesByObject.Find(Key))
 	{
-		return Existing;
+		return *Existing;
 	}
 
 	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
@@ -105,21 +180,19 @@ UCadencePredictsVarsSubsystem::FKnownObject* UCadencePredictsVarsSubsystem::Find
 		return nullptr;
 	}
 
-	/** Objects gone since the last gather are dropped as new ones arrive: Cadence inactive, nothing else sweeps them; a sweep every doubling keeps a burst of arrivals linear. */
-	if (KnownObjects.Num() >= KnownObjectsPruneAt)
+	// No gather removes dead objects while Cadence is inactive. Prune on doubling rather than on every arrival.
+	if (SourcesByObject.Num() >= NextPruneSize)
 	{
-		for (TMap<TObjectKey<UObject>, FKnownObject>::TIterator It = KnownObjects.CreateIterator(); It; ++It)
+		for (FSourcesByObject::TIterator It = SourcesByObject.CreateIterator(); It; ++It)
 		{
-			if (!It.Value().Object.IsValid())
+			if (It.Key().ResolveObjectPtr() == nullptr)
 			{
 				It.RemoveCurrent();
 			}
 		}
-		KnownObjectsPruneAt = FMath::Max(64, 2 * KnownObjects.Num());
+		NextPruneSize = FMath::Max(64, 2 * SourcesByObject.Num());
 	}
-	FKnownObject& Known = KnownObjects.Add(Key, FKnownObject{&Object, MoveTemp(Vars)});
-	Known.Source = MakeShared<FCadencePredictsVarStateSource>(Object, Known.Vars);
-	return &Known;
+	return SourcesByObject.Add(Key, MakeShared<FCadencePredictsVarStateSource>(Object, Vars));
 }
 
 void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* WorldContext, UObject& Object, TArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame)
@@ -131,16 +204,7 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 		return;
 	}
 
-	FKnownObject* Known = FindOrAddKnownObject(Object);
-	if (ServerFrame == 0)
-	{
-		/** Unstamped, so it lands nowhere in the history; its values are still the server's newest, so the compares start from them. */
-		if (Known != nullptr && Known->Source.IsValid())
-		{
-			Known->Source->NoteReceivedFieldsUntracked(Fields);
-		}
-		return;
-	}
+	const TSharedPtr<FCadencePredictsVarStateSource> Source = FindOrAddSource(Object);
 
 	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
 	/** Every stamped payload moves the payload stream on, for a replicated transform waiting on the payload's copy of its write. */
@@ -148,12 +212,11 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 	{
 		StateCache->NotePayloadServerFrame(static_cast<int64>(ServerFrame));
 	}
-	/** An explicit registration takes an object from this provider's source without a word: the source stands down, and its bytes never reach the other source's slot, until a gather hands it over again. */
-	if (Known != nullptr && Known->bTracked && StateCache != nullptr && !StateCache->IsTrackedBy(&Object, *Known->Source))
+	if (!Source.IsValid())
 	{
-		Known->bTracked = false;
+		return;
 	}
-	const TSharedPtr<FCadencePredictsVarStateSource> Source = (Known != nullptr && Known->bTracked) ? Known->Source : nullptr;
+	const bool bTracked = StateCache != nullptr && StateCache->IsTrackedBy(&Object, *Source);
 
 	/** The payload holds the state server frame ServerFrame starts from; the cache names the slot that is on this client. */
 	uint64 LocalFrame = 0;
@@ -161,19 +224,15 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 	UE_CLOGF(UE::CadenceSceneGraph::Private::GLogPredictsFieldsReceived, LogCadencePredictsFields, Log,
 		"[%ls PIE%d] %ls: %d fields received, ServerFrame=%llu LocalFrame=%lld CurrentLocalFrame=%llu Tracked=%d",
 		*World->GetName(), World->GetOutermost()->GetPIEInstanceID(), *Object.GetName(), Fields.Num(), ServerFrame, bMapped ? static_cast<int64>(LocalFrame) : static_cast<int64>(INDEX_NONE),
-		UCadenceSubsystem::GetCadenceFrameNumber(World), Source.IsValid() ? 1 : 0);
+		UCadenceSubsystem::GetCadenceFrameNumber(World), bTracked ? 1 : 0);
 
-	if (Source.IsValid() && bMapped)
+	if (bTracked && bMapped && Source->ConsumeReceivedFields(*StateCache, LocalFrame, Fields, static_cast<int64>(ServerFrame)))
 	{
-		/** The stamp follows the state: a payload the cache declines leaves the slot's earlier state with its own instant. */
-		if (Source->ConsumeReceivedFields(*StateCache, LocalFrame, Fields, static_cast<int64>(ServerFrame)))
-		{
-			StateCache->NoteAuthoritativeStamp(&Object, LocalFrame, static_cast<int64>(ServerFrame));
-		}
+		// A declined packet must not change the stamp of the state already in the slot.
+		StateCache->NoteAuthoritativeStamp(&Object, LocalFrame, static_cast<int64>(ServerFrame));
+		return;
 	}
-	else if (Known != nullptr && Known->Source.IsValid())
-	{
-		/** Before the cache tracks the object, or before a frame maps, the stock write applies the values; the source still takes them as the server's, so a var the server never writes again is judged against them, not against a guess of the client's (SOL-10480). */
-		Known->Source->NoteReceivedFieldsUntracked(Fields);
-	}
+
+	// Fields applied by the stock writer remain known to the source even without a matching capture.
+	Source->NoteReceivedFieldsUntracked(Fields);
 }

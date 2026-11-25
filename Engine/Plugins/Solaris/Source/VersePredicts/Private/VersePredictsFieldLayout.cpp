@@ -195,19 +195,29 @@ namespace VersePredictsNet
 			}
 		}
 
-		Layout.NumPredictsVars = Layout.FieldNames.Num();
-		TArray<TPair<FAnsiString, FName>, TInlineAllocator<4>> NativeFields;
-		PredictsHooks::ForEachNativeReplicatedField(Class, [&Layout, &NativeFields](const FAnsiString& FieldName, FName PropertyName)
+		Layout.NumFullStateFields = Layout.FieldNames.Num();
+		struct FNativeField
 		{
-			if (!Layout.IndexByName.Contains(FieldName) && !NativeFields.ContainsByPredicate([&FieldName](const TPair<FAnsiString, FName>& Field) { return Field.Key == FieldName; }))
+			FAnsiString Name;
+			FName PropertyName;
+			bool bFullState;
+		};
+		TArray<FNativeField, TInlineAllocator<4>> NativeFields;
+		PredictsHooks::ForEachNativeReplicatedField(Class, [&Layout, &NativeFields](const FAnsiString& FieldName, FName PropertyName, bool bFullState)
+		{
+			if (!Layout.IndexByName.Contains(FieldName) && !NativeFields.ContainsByPredicate([&FieldName](const FNativeField& Field) { return Field.Name == FieldName; }))
 			{
-				NativeFields.Emplace(FieldName, PropertyName);
+				NativeFields.Add({FieldName, PropertyName, bFullState});
 			}
 		});
-		Algo::SortBy(NativeFields, &TPair<FAnsiString, FName>::Key);
-		for (TPair<FAnsiString, FName>& Field : NativeFields)
+		NativeFields.Sort([](const FNativeField& Left, const FNativeField& Right)
 		{
-			AddField(Layout, MoveTemp(Field.Key), GetPropertyTypeHash(Class.FindPropertyByName(Field.Value)));
+			return Left.bFullState != Right.bFullState ? Left.bFullState : Left.Name < Right.Name;
+		});
+		for (FNativeField& Field : NativeFields)
+		{
+			AddField(Layout, MoveTemp(Field.Name), GetPropertyTypeHash(Class.FindPropertyByName(Field.PropertyName)));
+			Layout.NumFullStateFields += Field.bFullState ? 1 : 0;
 		}
 		return Layout;
 	}

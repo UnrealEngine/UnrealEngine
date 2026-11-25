@@ -18,7 +18,7 @@ namespace VersePredictsNet
 {
 	/**
 	 * The replicated <predicts> vars of one Verse class in a fixed order: the root class's vars first, each class's vars sorted
-	 * by name, extern vars left out, then the native fields registered for the class (RegisterNativeReplicatedField) sorted by name.
+	 * by name, extern vars left out, then native fields included in full state, then native fields sent only when marked, each set sorted by name.
 	 * A var's wire index is its position + 1; 0 is never a valid index.
 	 */
 	struct FClassFieldLayout
@@ -29,12 +29,12 @@ namespace VersePredictsNet
 		/** A hash of each var's property type, in FieldNames order, so an end whose var changed type can tell. */
 		TArray<uint32> FieldTypeHashes;
 		TMap<FAnsiString, uint32> IndexByName;
-		/** The <predicts> vars lead FieldNames; the native fields after them travel only when their owner marks them, never as part of the object's whole state. */
-		int32 NumPredictsVars = 0;
+		/** The remaining native fields travel only when marked, not on join, re-entry or a full resend. */
+		int32 NumFullStateFields = 0;
 
-		TConstArrayView<FAnsiString> PredictsVarNames() const
+		TConstArrayView<FAnsiString> FullStateFieldNames() const
 		{
-			return MakeArrayView(FieldNames.GetData(), NumPredictsVars);
+			return MakeArrayView(FieldNames.GetData(), NumFullStateFields);
 		}
 
 		/** The wire index of VarKey, or InvalidIndex if the class has no such replicated var. */

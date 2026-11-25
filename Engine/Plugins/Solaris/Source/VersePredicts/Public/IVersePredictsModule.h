@@ -169,8 +169,21 @@ public:
 
 	UE_API void ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const verse::string& FieldName);
 	UE_API void ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const FAnsiString& FieldName);
+	/**
+	 * Server: registers Obj and keeps it as an extra root of the reachability walk while Obj is alive,
+	 * so its <predicts> vars reach every relevant client (including late joiners and range re-entry)
+	 * even when no <predicts> handler or var references it.
+	 */
+	UE_API void ServerAddExtraRoot(const UWorld* World, UObject* Obj);
+
 	/** Forgets a field ServerMarkObjectFieldDirty marked before the pass sent it, for every client. */
 	UE_API void ServerClearObjectFieldDirty(const UWorld* World, UObject* Obj, const FAnsiString& FieldName);
+
+	enum class ENativeFieldReplication : uint8
+	{
+		WhenMarked,
+		IncludeInFullState,
+	};
 
 	/**
 	 * A UPROPERTY of a native Verse class that native code may send with the <predicts> payload under FieldName,
@@ -179,9 +192,9 @@ public:
 	 * marked on the server with ServerMarkObjectFieldDirty,
 	 * and delivered to ClientOnFieldsReceived like a var, for a listener to claim.
 	 * An object marked this way is a root of the reachability walk for the clients it is relevant to,
-	 * for as long as a client is still owed the field.
+	 * for as long as a client is still owed the field. IncludeInFullState also sends the current value on first sight and full resynchronization.
 	 */
-	UE_API void RegisterNativeReplicatedField(UClass* Class, const FAnsiString& FieldName, FName PropertyName);
+	UE_API void RegisterNativeReplicatedField(UClass* Class, const FAnsiString& FieldName, FName PropertyName, ENativeFieldReplication Replication = ENativeFieldReplication::WhenMarked);
 
 	/** The property RegisterNativeReplicatedField registered under FieldName for Class or one of its super classes, or null. */
 	UE_API FProperty* FindNativeReplicatedField(const UClass* Class, const FAnsiString& FieldName) const;
@@ -256,8 +269,12 @@ public:
 	class AVersePredictsClientConnection* FindCutOffClientConnection(const UWorld* World) const;
 #endif
 	TMap<uint32, FVersePredictsManagedObjectHandler> _ManagedObjectHandlers;
-	/** Class -> field name -> property name, see RegisterNativeReplicatedField. */
-	TMap<TObjectKey<UClass>, TMap<FAnsiString, FName>> _NativeReplicatedFields;
+	struct FNativeReplicatedField
+	{
+		FName PropertyName;
+		ENativeFieldReplication Replication;
+	};
+	TMap<TObjectKey<UClass>, TMap<FAnsiString, FNativeReplicatedField>> _NativeReplicatedFields;
 	TMap<TWeakObjectPtr<UObject>,
 		 FVersePredictsNode,
 		 FDefaultSetAllocator,

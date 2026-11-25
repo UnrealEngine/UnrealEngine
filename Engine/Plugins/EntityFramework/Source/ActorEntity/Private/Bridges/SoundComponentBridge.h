@@ -23,7 +23,7 @@ public:
 	virtual void UnBind() override;
 
 private:
-	void OnEntityComponentStartCountChanged(int64 StartCount);
+	void OnEntityComponentDecision(UE::SceneGraphPlayback::EPlaybackDecision Decision);
 	void OnEntityComponentSoundChanged(TNonNullPtr<verse::metasound> Sound);
 	void OnEntityComponentSoundTriggerReceived(FName InTriggerName, uint64 InNumTimesToTrigger);
 

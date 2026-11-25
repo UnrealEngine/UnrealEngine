@@ -56,6 +56,18 @@ sound_component<native><public> := class<epic_internal><abstract><final_super>(c
     @transient
     var StartCounter<private><native>:int = -1
 
+    # Playback state under Cadence: a one-shot counts every Play, a loop counts a Play made while already playing.
+    var PlayingInternal<private><native><predicts>:logic = false
+    var StartCountInternal<private><native><predicts>:int = 0
+
+    # Synchronized server time of the last server Play (< 0 before the first), for first-sight checks on clients.
+    @transient
+    var LastPlayServerTimeInternal<private><native>:float = -1.0
+
+    # Emitted by asset reflection so dedicated servers know whether the asset loops without loading it.
+    @validator_ignore_access_specifiers
+    LoopsInternal<epic_internal><native>:logic = false
+
     OnRep_StartCounter<private><native>():void
     OnRep_Enabled<private><native>():void
     OnRep_Sound<private><native>():void

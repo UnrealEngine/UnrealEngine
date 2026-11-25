@@ -18,6 +18,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
+#include "PlaybackPresentation.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassWorldSupport.h"
 #include "Sound/SoundAttenuation.h"
@@ -136,6 +137,8 @@ namespace verse
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 		checkf(TransformComponent.IsValid(), TEXT("This sound component is expecting a transform component"));
 
+		PredictedPlayback.Bind(*this);
+
 		Presentation = DecidePresentation();
 		if (Presentation == EPresentation::Mass)
 		{
@@ -163,6 +166,7 @@ namespace verse
 
 	void sound_component::OnUninitializingInternal()
 	{
+		PredictedPlayback.Unbind();
 		PublishedAudioFragments.Reset();
 		Presentation = EPresentation::None;
 		TransformComponent.Reset();
@@ -175,6 +179,9 @@ namespace verse
 		component::OnAddedToSceneInternal();
 
 		const TNotNull<UWorld*> World = GetWorldChecked();
+
+		PredictedPlayback.OnEnteredScene();
+		const bool bPredictedPlayback = PredictedPlayback.IsActive();
 
 		if (Presentation == EPresentation::Mass)
 		{
@@ -190,8 +197,15 @@ namespace verse
 
 			// The manual OnReps are the same ones the component presentations below run, and for the same reason.
 			// Between them they republish everything scene entry can have moved, including the sound asset, which only resolves once the entity has its world.
-			OnRep_Enabled();
-			OnRep_StartCounter();
+			if (bPredictedPlayback)
+			{
+				PublishAudioFragments();
+			}
+			else
+			{
+				OnRep_Enabled();
+				OnRep_StartCounter();
+			}
 			return;
 		}
 
@@ -228,7 +242,7 @@ namespace verse
 			}
 		}
 
-		if (World->IsGameWorld())
+		if (World->IsGameWorld() && !bPredictedPlayback)
 		{
 			// When switching from relevant, to not relevant, to relevant again, OnRep are not called if their values didn't change, unless
 			// replicated properties are set to REPNOTIFY_Always. Our replicated properties are defined in verse. So instead we manually call
@@ -241,6 +255,15 @@ namespace verse
 	void sound_component::OnBeginSimulationInternal()
 	{
 		component::OnBeginSimulationInternal();
+
+		if (PredictedPlayback.IsActive())
+		{
+			if (!UE::Net::EntityReplicationUtil::IsClientWorld(GetWorld()) && PredictedPlayback.IsInDefaultState() && Enabled.Get() && AutoPlay.Get())
+			{
+				Play();
+			}
+			return;
+		}
 
 		// If the StartCounter is in the default state make sure to set the Enable/Play state accordinly
 		// If the StartCounter is not in the default state then the component contains replicated data so we don't want to accidentally Play()
@@ -260,6 +283,8 @@ namespace verse
 
 	void sound_component::OnRemovingFromSceneInternal()
 	{
+		PredictedPlayback.OnLeftScene();
+
 		if (UpdateTransformConnector.IsConnected())
 		{
 			FExecutionManager::Get().Unregister(UpdateTransformConnector);
@@ -380,6 +405,12 @@ namespace verse
 			return;
 		}
 
+		if (PredictedPlayback.IsActive())
+		{
+			PredictedPlayback.Play();
+			return;
+		}
+
 		if (bPlaying.Set(true))
 		{
 			OnPlayStop();
@@ -388,6 +419,12 @@ namespace verse
 
 	void sound_component::Stop()
 	{
+		if (PredictedPlayback.IsActive())
+		{
+			PredictedPlayback.Stop();
+			return;
+		}
+
 		// Already stopped
 		if (!bPlaying)
 		{
@@ -444,12 +481,14 @@ namespace verse
 
 	void sound_component::FillAudioFragments(FMassActiveSoundFragment& OutAudio, FMassActiveSoundAssetsFragment& OutAssets) const
 	{
-		// Enabled folds into the play state, the way light_component folds it into bAffectsWorld: a disabled sound keeps its fragments and stays silent.
-		OutAudio.PlayState = (Enabled.Get() && bPlaying) ? EMassActiveSoundPlayState::Playing : EMassActiveSoundPlayState::Stopped;
+		// Under a prediction system the playback's decisions say whether the sound is presented, and each start it presents moves the epoch.
+		const bool bPredictedPlayback = PredictedPlayback.IsActive();
+		const bool bPresented = bPredictedPlayback ? PredictedPlayback.IsPresenting() : (Enabled.Get() && static_cast<bool>(bPlaying));
+		OutAudio.PlayState = bPresented ? EMassActiveSoundPlayState::Playing : EMassActiveSoundPlayState::Stopped;
 
 		// The epoch magnitude is the write version of bPlaying, and its sign is the value PlayState above already carries.
 		// The version lets a second Play restart a sound the consumer believes is still playing, as OnRep_StartCounter tells two plays apart.
-		OutAudio.PlayEpoch = static_cast<uint32>(FMath::Abs(bPlaying.GetEpoch()));
+		OutAudio.PlayEpoch = bPredictedPlayback ? PredictedPlayback.GetNumPresentedStarts() : static_cast<uint32>(FMath::Abs(bPlaying.GetEpoch()));
 
 		// The volume, pitch and priority multipliers stay at their UAudioComponent defaults: sound_component authors none of them.
 		OutAssets.Sound = GetSound();
@@ -781,6 +820,12 @@ namespace verse
 
 	void sound_component::OnRep_Enabled()
 	{
+		if (PredictedPlayback.IsActive())
+		{
+			PredictedPlayback.MarkDirty();
+			return;
+		}
+
 		if (Presentation == EPresentation::Mass)
 		{
 			// The enabled state folds into FMassActiveSoundFragment::PlayState, so the republish is the whole of it.
@@ -812,6 +857,16 @@ namespace verse
 
 	void sound_component::OnRep_StartCounter()
 	{
+		if (!IsInScene().IsSet())
+		{
+			return;
+		}
+		if (PredictedPlayback.IsActive())
+		{
+			PredictedPlayback.OnStartCounterReplicated();
+			return;
+		}
+
 		const FPredictedBool::EPredictionState Prediction = bPlaying.OnServerValueChanged(StartCounter.Get());
 		if (VersePredicts().IsClientObject(this) && FPredictedBool::IsCorrect(Prediction))
 		{
@@ -830,12 +885,14 @@ namespace verse
 		}
 
 		OnStartCounterChanged().Broadcast(bPlaying.GetEpoch());
+		DecisionEvent.Broadcast(bPlaying ? UE::SceneGraphPlayback::EPlaybackDecision::Start : UE::SceneGraphPlayback::EPlaybackDecision::Stop);
 
 		// The Mass path takes both directions the same way: the play state folds into the fragment and the consumer issues the transition.
 		// The transform travels with the start, so there is no equivalent of the pre-play sync below.
 		if (Presentation == EPresentation::Mass)
 		{
 			PublishAudioFragments();
+			UE::SceneGraphPlayback::OnPlaybackDecision().Broadcast(*this, bPlaying ? UE::SceneGraphPlayback::EPlaybackDecision::Start : UE::SceneGraphPlayback::EPlaybackDecision::Stop);
 			(bPlaying ? PlayEvent : StopEvent).Broadcast(this);
 			return;
 		}
@@ -849,6 +906,7 @@ namespace verse
 				SyncAudioComponentTransform();
 				PresentedAudioComponent->Play();
 			}
+			UE::SceneGraphPlayback::OnPlaybackDecision().Broadcast(*this, UE::SceneGraphPlayback::EPlaybackDecision::Start);
 			PlayEvent.Broadcast(this);
 		}
 		else
@@ -857,8 +915,49 @@ namespace verse
 			{
 				PresentedAudioComponent->Stop();
 			}
+			UE::SceneGraphPlayback::OnPlaybackDecision().Broadcast(*this, UE::SceneGraphPlayback::EPlaybackDecision::Stop);
 			StopEvent.Broadcast(this);
 		}
+	}
+
+	void sound_component::PresentPlayback(const UE::SceneGraphPlayback::EPlaybackDecision Decision)
+	{
+		using UE::SceneGraphPlayback::EPlaybackDecision;
+
+		if (Decision == EPlaybackDecision::Silent)
+		{
+			return;
+		}
+		const bool bStart = Decision == EPlaybackDecision::Start;
+
+		DecisionEvent.Broadcast(Decision);
+
+		if (Presentation == EPresentation::Mass)
+		{
+			/** The fragment takes the playback's presented state and start count; the Mass audio handle offers a stop and no fade. */
+			PublishAudioFragments();
+		}
+		else if (UAudioComponent* PresentedAudioComponent = GetAudioComponent())
+		{
+			switch (Decision)
+			{
+			case EPlaybackDecision::Start:
+				/** The start is also the one transform push the proxy's playing-only update cannot have made yet. */
+				SyncAudioComponentTransform();
+				PresentedAudioComponent->Play();
+				break;
+			case EPlaybackDecision::Stop:
+				PresentedAudioComponent->Stop();
+				break;
+			case EPlaybackDecision::Fade:
+				PresentedAudioComponent->FadeOut(UE::SceneGraphPlayback::FadeOutSeconds, 0.0f);
+				break;
+			case EPlaybackDecision::Silent:
+				break;
+			}
+		}
+
+		(bStart ? PlayEvent : StopEvent).Broadcast(this);
 	}
 
 	void sound_component::OnRep_Sound()

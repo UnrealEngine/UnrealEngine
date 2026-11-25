@@ -525,6 +525,13 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	 * By cell ID, since what is owed is that cell's dirty marks and ends with the cell.
 	 */
 	TSet<FVersePredictsID> NativeFieldRoots;
+
+	/**
+	 * Objects native code added as extra roots of the reachability walk (IVersePredictsModule::ServerAddExtraRoot):
+	 * every relevant client receives their <predicts> vars, late joiners and range re-entry included,
+	 * even when no handler or var references them. Kept by weak object pointer so a root outlives Iris handle recreation and drops when the object dies.
+	 */
+	TWeakObjSet<UObject> ExtraRoots;
 	FPredictsReachabilityCollector ReachabilityCollector{*this};
 
 	/** Classes ReportIncompatibleObject has already reported, so each incompatible class is reported once. */
@@ -1006,17 +1013,11 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 		UObject* Obj = ObjectCell->Object.Obj.Get();
 		check(IsValid(Obj));
-		for (UVerseClass* Class = Cast<UVerseClass>(Obj->GetClass());
-			 Class != nullptr;
-			 Class = Cast<UVerseClass>(Class->GetSuperClass()))
+		if (const UVerseClass* Class = Cast<UVerseClass>(Obj->GetClass()))
 		{
-			for (const auto& [VarName, VarInfo] : Class->PredictsVars)
+			for (const FAnsiString& FieldName : VersePredictsNet::GetClassFieldLayout(*Class).FullStateFieldNames())
 			{
-				if (VarInfo.bExtern)
-				{
-					continue;
-				}
-				DirtyCells.MarkFieldDirty(CellID, VarName, DirtyForNode);
+				DirtyCells.MarkFieldDirty(CellID, FieldName, DirtyForNode);
 			}
 		}
 	}
@@ -1652,7 +1653,10 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 				PREDICTS_LOG(Warning, FVersePredictsNode::Server(), "field `%s` of %ls is neither a <predicts> var nor a registered native field; not replicated", *FieldName, *DebugStr(Obj));
 				return;
 			}
-			NativeFieldRoots.Add(*ObjectCellID);
+			if (!ExtraRoots.Contains(Obj))
+			{
+				NativeFieldRoots.Add(*ObjectCellID);
+			}
 		}
 
 		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "dirty %ls[%s]",
@@ -1662,6 +1666,12 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		DirtyCells.MarkFieldDirty(*ObjectCellID, FieldName, FVersePredictsNode::Server());
 
 		ScheduleReplicationToClients();
+	}
+
+	void AddExtraRoot(UObject* Obj)
+	{
+		RegisterObject(Obj);
+		ExtraRoots.Add(Obj);
 	}
 
 	void UnregisterPredictsFunc(FVersePredictsID SubscriptionID)
@@ -2225,6 +2235,18 @@ void IVersePredictsModule::FServerState::ComputeReachability(const FNodeSet& All
 		for (auto It = NativeFieldRoots.CreateIterator(); It; ++It)
 		{
 			if (UObject* Obj = Node.FindObjectWithID(*It))
+			{
+				ReachabilityCollector.AddRoot(Obj, AllClients);
+			}
+			else
+			{
+				It.RemoveCurrent();
+			}
+		}
+		/** Extra roots reach only the clients they are relevant to, like the others. Dead objects are dropped here. */
+		for (auto It = ExtraRoots.CreateIterator(); It; ++It)
+		{
+			if (UObject* Obj = It->Get())
 			{
 				ReachabilityCollector.AddRoot(Obj, AllClients);
 			}
@@ -4632,6 +4654,13 @@ void IVersePredictsModule::ServerMarkObjectFieldDirty(const UWorld* World, UObje
 	Server()->MarkObjectFieldDirty(Obj, FieldName);
 }
 
+void IVersePredictsModule::ServerAddExtraRoot(const UWorld* World, UObject* Obj)
+{
+	RETURN_UNLESS(IsRunnable(World));
+	RETURN_UNLESS(IsServerWorld(World));
+	Server()->AddExtraRoot(Obj);
+}
+
 void IVersePredictsModule::ServerClearObjectFieldDirty(const UWorld* World, UObject* Obj, const FAnsiString& FieldName)
 {
 	RETURN_UNLESS(IsRunnable(World));
@@ -4639,10 +4668,11 @@ void IVersePredictsModule::ServerClearObjectFieldDirty(const UWorld* World, UObj
 	Server()->ClearObjectFieldDirty(Obj, FieldName);
 }
 
-void IVersePredictsModule::RegisterNativeReplicatedField(UClass* Class, const FAnsiString& FieldName, FName PropertyName)
+void IVersePredictsModule::RegisterNativeReplicatedField(UClass* Class, const FAnsiString& FieldName, FName PropertyName, ENativeFieldReplication Replication)
 {
 	check(Class);
-	_NativeReplicatedFields.FindOrAdd(Class).Add(FieldName, PropertyName);
+	_NativeReplicatedFields.FindOrAdd(Class).Add(FieldName, FNativeReplicatedField{PropertyName, Replication});
+	VersePredictsNet::ResetFieldLayouts();
 	UE_LOGF(LogVersePredicts, Log, "native field `%hs` of %ls travels with the payload as %ls", *FieldName, *Class->GetName(), *PropertyName.ToString());
 }
 
@@ -4650,11 +4680,11 @@ FProperty* IVersePredictsModule::FindNativeReplicatedField(const UClass* Class, 
 {
 	for (const UClass* Current = Class; Current != nullptr; Current = Current->GetSuperClass())
 	{
-		if (const TMap<FAnsiString, FName>* Fields = _NativeReplicatedFields.Find(Current))
+		if (const TMap<FAnsiString, FNativeReplicatedField>* Fields = _NativeReplicatedFields.Find(Current))
 		{
-			if (const FName* PropertyName = Fields->Find(FieldName))
+			if (const FNativeReplicatedField* Field = Fields->Find(FieldName))
 			{
-				return Class->FindPropertyByName(*PropertyName);
+				return Class->FindPropertyByName(Field->PropertyName);
 			}
 		}
 	}
@@ -5251,7 +5281,7 @@ void PredictsHooks::PreReplication(VersePredictsNet::FReplicationContext& RepCon
 	}
 }
 
-void PredictsHooks::ForEachNativeReplicatedField(const UClass& Class, TFunctionRef<void(const FAnsiString& FieldName, FName PropertyName)> Func)
+void PredictsHooks::ForEachNativeReplicatedField(const UClass& Class, TFunctionRef<void(const FAnsiString& FieldName, FName PropertyName, bool bIncludeInFullState)> Func)
 {
 	if (!GVersePredictsModule)
 	{
@@ -5259,11 +5289,11 @@ void PredictsHooks::ForEachNativeReplicatedField(const UClass& Class, TFunctionR
 	}
 	for (const UClass* Current = &Class; Current != nullptr; Current = Current->GetSuperClass())
 	{
-		if (const TMap<FAnsiString, FName>* Fields = GVersePredictsModule->_NativeReplicatedFields.Find(Current))
+		if (const TMap<FAnsiString, IVersePredictsModule::FNativeReplicatedField>* Fields = GVersePredictsModule->_NativeReplicatedFields.Find(Current))
 		{
-			for (const TPair<FAnsiString, FName>& Field : *Fields)
+			for (auto&& [FieldName, Field] : *Fields)
 			{
-				Func(Field.Key, Field.Value);
+				Func(FieldName, Field.PropertyName, Field.Replication == IVersePredictsModule::ENativeFieldReplication::IncludeInFullState);
 			}
 		}
 	}
@@ -5282,7 +5312,7 @@ void PredictsHooks::ServerMarkAllFieldsDirty(FVersePredictsNode ClientNode, FVer
 	{
 		return;
 	}
-	for (const FAnsiString& VarKey : VersePredictsNet::GetClassFieldLayout(*VerseClass).PredictsVarNames())
+	for (const FAnsiString& VarKey : VersePredictsNet::GetClassFieldLayout(*VerseClass).FullStateFieldNames())
 	{
 		Server.DirtyCells.MarkFieldDirty(ObjectCellID, VarKey, ClientNode);
 	}

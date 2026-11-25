@@ -5,6 +5,7 @@
 #include "Assets/AssetTypes.h"
 #include "Component.h"
 #include "Misc/NotNull.h"
+#include "PlaybackPresentation.h"
 #include "Templates/UniquePtr.h"
 #include "UpdateConnector.h"
 #include "SceneGraph.sound_component.gen.h"
@@ -37,6 +38,9 @@ namespace verse
 	 * The editor world keeps the actor because an owned UAudioComponent is the only one the editor gives a sprite to,
 	 * and that sprite is the only thing a sound has to click in a viewport.
 	 * A game world has no actor and nothing to click.
+	 *
+	 * When the server runs Cadence, Play and Stop go through PredictedPlayback using PlayingInternal and StartCountInternal;
+	 * otherwise bPlaying and StartCounter drive OnPlayStop.
 	 */
 	class sound_component : public component
 	{
@@ -115,12 +119,19 @@ namespace verse
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSoundComponentStop, sound_component*);
 		FOnSoundComponentStop& OnStop() { return StopEvent; }
 
+		/** Broadcasts every Start, Stop and Fade decision for external presenters such as FSoundComponentBridge. */
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSoundComponentDecision, UE::SceneGraphPlayback::EPlaybackDecision);
+		FOnSoundComponentDecision& OnDecision() { return DecisionEvent; }
+
+		UE::SceneGraphPlayback::FPredictedPlayback& GetPredictedPlayback() { return PredictedPlayback; }
+
 		// Client-predicted by-name MetaSound parameter setters behind the SetPredicts extension functions; prefer the generated SetPredicts<PropertyName>.
 		COMPONENT_API void SetPredicts(verse::string const& PropertyName, double NewValue);
 		COMPONENT_API void SetPredicts(verse::string const& PropertyName, int64 NewValue);
 		COMPONENT_API void SetPredicts(verse::string const& PropertyName, bool NewValue);
 
 	protected:
+		friend class UE::SceneGraphPlayback::FPredictedPlayback;
 		COMPONENT_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	private:
@@ -225,6 +236,8 @@ namespace verse
 
 		COMPONENT_API void OnPlayStop();
 
+		void PresentPlayback(UE::SceneGraphPlayback::EPlaybackDecision Decision);
+
 		/** Cache pointer of this entity transform component */
 		TWeakObjectPtr<transform_component> TransformComponent;
 
@@ -262,6 +275,13 @@ namespace verse
 		TPtr<int64> StartCounter;
 		FPredictedBool bPlaying{MakeWeakObjectPtr(this), [this] { OnPlayStop(); }};
 
+		TPtr<bool> PlayingInternal;
+		TPtr<int64> StartCountInternal;
+		TPtr<double> LastPlayServerTimeInternal;
+		/** Whether the sound asset loops, as asset reflection wrote it into the generated class: a dedicated server never loads the asset. */
+		TVal<bool> LoopsInternal;
+		UE::SceneGraphPlayback::FPredictedPlayback PredictedPlayback;
+
 		// Open client prediction windows for the by-name SetPredicts setters, keyed by UE property name.
 		struct FPredictedParam
 		{
@@ -275,5 +295,6 @@ namespace verse
 		FOnSoundComponentVariableChanged VariableChangedEvent;
 		FOnSoundComponentPlay PlayEvent;
 		FOnSoundComponentStop StopEvent;
+		FOnSoundComponentDecision DecisionEvent;
 	};
 } // verse
