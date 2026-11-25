@@ -5,14 +5,14 @@
 #include "/Engine/Private/GPUMessaging.ush"
 
 Buffer<uint> SplatCountBuffer;
+Buffer<uint> RenderOverflow;
 RWBuffer<uint> RWDrawIndirectArgs;
 
 uint StatsMessageId;
 uint StatsFrameNumber;
+uint StatsNumProxies;
 uint StatsNumClustersSubmitted;
 uint StatsNumSplatsSubmitted;
-uint StatsHasClusterCount;
-Buffer<uint> StatsClusterCountBuffer;
 
 // Triangle strip with 2 triangles per splat
 #define SPLAT_VERTICES_PER_INSTANCE 4U
@@ -20,14 +20,16 @@ Buffer<uint> StatsClusterCountBuffer;
 [numthreads(1, 1, 1)]
 void MainCS()
 {
+	const uint Overflow = RenderOverflow[0];
 	const uint SplatCount = SplatCountBuffer[0];
 	WriteIndirectDrawArgs(RWDrawIndirectArgs, 0, SPLAT_VERTICES_PER_INSTANCE, SplatCount, 0U, 0U);
 
 	// Layout must match GaussianSplat::FRenderStats::HandleMessage
-	FGPUMessageWriter Mw = GPUMessageBegin(StatsMessageId, 5U);
+	FGPUMessageWriter Mw = GPUMessageBegin(StatsMessageId, 6U);
 	GPUMessageWriteItem(Mw, StatsFrameNumber);
+	GPUMessageWriteItem(Mw, StatsNumProxies);
 	GPUMessageWriteItem(Mw, StatsNumClustersSubmitted);
-	GPUMessageWriteItem(Mw, StatsHasClusterCount != 0u ? StatsClusterCountBuffer[0] : 0u);
 	GPUMessageWriteItem(Mw, StatsNumSplatsSubmitted);
 	GPUMessageWriteItem(Mw, SplatCount);
+	GPUMessageWriteItem(Mw, Overflow);
 }
