@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Security.Cryptography;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -30,6 +31,10 @@ namespace UnrealBuildTool
 
 		// always seed the random number the same, so multiple runs of the generator will generate the same project
 		static readonly Random s_rand = new(0);
+
+		// The project whose IDs MakeXcodeGuid makes on this thread, and how many IDs it has made for it
+		[ThreadStatic]
+		private static (string ProjectKey, int Count)? s_stableGuidProject;
 
 		// how to handle multiple platforms
 		public static XcodePerPlatformMode PerPlatformMode = XcodePerPlatformMode.OneWorkspacePerPlatform;
@@ -159,10 +164,16 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Make a random Guid string usable by Xcode (24 characters exactly)
+		/// Make a Guid string usable by Xcode (24 characters exactly). It is random unless <see cref="BeginStableXcodeGuids"/> is in effect on this thread.
 		/// </summary>
 		public static string MakeXcodeGuid()
 		{
+			if (s_stableGuidProject is (string projectKey, int count))
+			{
+				s_stableGuidProject = (projectKey, count + 1);
+				return MakeStableXcodeGuid(projectKey, count);
+			}
+
 			string guid = "";
 
 			byte[] randoms = new byte[12];
@@ -178,6 +189,45 @@ namespace UnrealBuildTool
 			}
 
 			return guid;
+		}
+
+		/// <summary>
+		/// Makes an Xcode ID (24 characters exactly) from a project and the position of the ID among the IDs made for it
+		/// </summary>
+		/// <param name="projectKey">Path of the project relative to the root directory</param>
+		/// <param name="index">Position of the ID among the IDs made for the project</param>
+		/// <returns>The ID</returns>
+		internal static string MakeStableXcodeGuid(string projectKey, int index)
+		{
+			byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{projectKey}:{index}"));
+			return Convert.ToHexString(hash, 0, 12);
+		}
+
+		/// <summary>
+		/// Makes <see cref="MakeXcodeGuid"/> on this thread derive each ID from the project and the order of the IDs until the returned object is disposed, so a project that has not changed gets the same IDs
+		/// </summary>
+		/// <param name="projectFile">Project, or project.pbxproj file, whose IDs to make</param>
+		/// <returns>Object that restores the previous IDs when disposed</returns>
+		internal static IDisposable BeginStableXcodeGuids(FileReference projectFile)
+		{
+			StableXcodeGuidScope scope = new(s_stableGuidProject);
+			s_stableGuidProject = (projectFile.MakeRelativeTo(Unreal.RootDirectory).Replace('\\', '/'), 0);
+			return scope;
+		}
+
+		/// <summary>
+		/// Restores the IDs that were made before <see cref="BeginStableXcodeGuids"/>
+		/// </summary>
+		/// <param name="previous">The project whose IDs were made before, if any</param>
+		private sealed class StableXcodeGuidScope((string ProjectKey, int Count)? previous) : IDisposable
+		{
+			/// <summary>
+			/// Restores the project whose IDs were made before
+			/// </summary>
+			public void Dispose()
+			{
+				s_stableGuidProject = previous;
+			}
 		}
 
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")

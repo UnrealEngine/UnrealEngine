@@ -1449,7 +1449,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					string projectExtensionsDir = Path.Combine(projectDirectory.FullName, "Build", "IOS", "Extensions");
 					if (Directory.Exists(projectExtensionsDir))
 					{
-						foreach (DirectoryInfo di in new System.IO.DirectoryInfo(projectExtensionsDir).EnumerateDirectories())
+						foreach (DirectoryInfo di in new System.IO.DirectoryInfo(projectExtensionsDir).EnumerateDirectories().OrderBy(x => x.Name, StringComparer.Ordinal))
 						{
 							// Get the .uappex details file for this extension
 							ExtensionConfig? extConfig;
@@ -1485,7 +1485,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 							XcodeCopyAppExtFilesBuildPhase embedAppExt = new(project.FileCollection, extConfig);
 							
 							// Get the source files
-							foreach (FileSystemInfo fsi in di.EnumerateFileSystemInfos())
+							foreach (FileSystemInfo fsi in di.EnumerateFileSystemInfos().OrderBy(x => x.Name, StringComparer.Ordinal))
 							{
 								if (fsi.Name.StartsWith('.') || fsi.Name.EndsWith(".uappex", StringComparison.Ordinal))
 								{
@@ -1857,7 +1857,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				DirectoryReference localizationsDir = DirectoryReference.Combine(_unrealData.ProductDirectory, "Build", localizationsPlatform, "Resources", "Localizations");
 				if (DirectoryReference.Exists(localizationsDir))
 				{
-					IEnumerable<DirectoryReference> localizations = DirectoryReference.EnumerateDirectories(localizationsDir, "*.lproj");
+					IEnumerable<DirectoryReference> localizations = DirectoryReference.EnumerateDirectories(localizationsDir, "*.lproj").OrderBy(x => x.FullName, StringComparer.Ordinal);
 					foreach (DirectoryReference localization in localizations)
 					{
 						resourcesBuildPhase.AddFolderResource(localization, "Resources");
@@ -2525,7 +2525,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				BuildPhases.Add(sourcesBuildPhase);
 				References.Add(sourcesBuildPhase);
 
-				foreach (FileSystemInfo fsi in extensionPath.EnumerateFileSystemInfos())
+				foreach (FileSystemInfo fsi in extensionPath.EnumerateFileSystemInfos().OrderBy(x => x.Name, StringComparer.Ordinal))
 				{
 					if (fsi.Name.EndsWith(".h", StringComparison.Ordinal) ||
 						fsi.Name.StartsWith('.') ||
@@ -2558,7 +2558,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					DirectoryReference extLocalizationsDir = DirectoryReference.Combine(_unrealData.ProductDirectory, _extConfig.LocalizationsPath);
 					if (DirectoryReference.Exists(extLocalizationsDir))
 					{
-						foreach (DirectoryReference lprojDir in DirectoryReference.EnumerateDirectories(extLocalizationsDir, "*.lproj"))
+						foreach (DirectoryReference lprojDir in DirectoryReference.EnumerateDirectories(extLocalizationsDir, "*.lproj").OrderBy(x => x.FullName, StringComparer.Ordinal))
 						{
 							resourcesBuildPhase.AddFolderResource(lprojDir, "Resources");
 							logger.LogInformation("Adding Folder Resource '{Path}' for Extension '{Name}'", lprojDir, targetName);
@@ -3336,6 +3336,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{
 				if (!excludedDirs.Any(dir => sourceFile.Reference.IsUnderDirectory(DirectoryReference.Combine(_sharedFileCollection.RootDirectory, dir))))
 				{
+					// The files were added in parallel, so make their IDs again in path order
+					sourceFile.ReplaceGuids(XcodeProjectFileGenerator.MakeXcodeGuid(), XcodeProjectFileGenerator.MakeXcodeGuid());
 					_sharedFileCollection.ProcessFile(sourceFile, isForBuild: IsGeneratedProject, isFolder: false, sourceToBuildFileMap: buildFileMap);
 				}
 			}
@@ -3401,6 +3403,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				return _legacyProjectFile.WriteProjectFile(inPlatforms, inConfigurations, platformProjectGenerators, logger);
 			}
 
+			using IDisposable stableGuids = XcodeProjectFileGenerator.BeginStableXcodeGuids(ProjectFilePath);
+
 			if (UnrealData.Initialize(this, inConfigurations, logger) == false)
 			{
 				// if we failed to initialize, we silently return to move on (it's not an error, it's a project with nothing to do)
@@ -3429,6 +3433,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					continue;
 				}
 				FileReference pbxFilePath = PBXFilePathForPlatform(platform);
+
+				// Each platform's project has its own IDs, so the other platforms cannot change them
+				using IDisposable platformGuids = XcodeProjectFileGenerator.BeginStableXcodeGuids(pbxFilePath);
 
 				// now create the xcodeproject elements (project -> target -> buildconfigs, etc)
 				FileCollection = new XcodeFileCollection(_sharedFileCollection);
