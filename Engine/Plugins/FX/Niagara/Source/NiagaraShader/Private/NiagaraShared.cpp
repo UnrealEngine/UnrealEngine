@@ -13,6 +13,7 @@
 #include "NiagaraScriptBase.h"
 #include "NiagaraScript.h"		//-TODO: This should be fixed so we are not reading structures from modules we do not depend on
 #include "PipelineStateCache.h"
+#include "RenderGraphBuilder.h"
 #include "Stats/StatsMisc.h"
 #include "Misc/App.h"
 #include "UObject/Package.h"
@@ -447,10 +448,36 @@ bool FNiagaraShaderScript::MatchesScript(ERHIFeatureLevel::Type InFeatureLevel, 
 }
 #endif // WITH_EDITOR
 
-void FNiagaraShaderScript::SetRenderingThreadShaderMap(FNiagaraShaderMap* InShaderMap)
+namespace NiagaraSharedLocal
+{
+	static void ReleaseAfterAsyncRenderGraphWork(FNiagaraShaderMapRef&& ShaderMap)
+	{
+		check(IsInRenderingThread());
+
+		if (!ShaderMap)
+		{
+			return;
+		}
+
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [ShaderMap = MoveTemp(ShaderMap)]() mutable
+		{
+			ShaderMap.SafeRelease();
+		}, FRDGBuilder::GetAsyncExecuteTask());
+	}
+}
+
+void FNiagaraShaderScript::SetRenderingThreadShaderMap(FNiagaraShaderMapRef InShaderMap)
 {
 	check(IsInRenderingThread());
-	RenderingThreadShaderMap = InShaderMap;
+
+	if (RenderingThreadShaderMap == InShaderMap)
+	{
+		return;
+	}
+
+	FNiagaraShaderMapRef PreviousShaderMap = MoveTemp(RenderingThreadShaderMap);
+	RenderingThreadShaderMap = MoveTemp(InShaderMap);
+	NiagaraSharedLocal::ReleaseAfterAsyncRenderGraphWork(MoveTemp(PreviousShaderMap));
 }
 
 bool FNiagaraShaderScript::IsCompilationFinished() const
@@ -473,24 +500,22 @@ void FNiagaraShaderScript::SetRenderThreadCachedData(const FNiagaraShaderMapCach
 	CachedData_RenderThread = CachedData;
 }
 
-bool FNiagaraShaderScript::QueueForRelease(FThreadSafeBool& Fence)
+void FNiagaraShaderScript::QueueForRelease(FThreadSafeBool& Fence)
 {
 	check(!bQueuedForRelease);
 
-	if (BaseVMScript)
-	{
-		bQueuedForRelease = true;
-		Fence = false;
-		FThreadSafeBool* Released = &Fence;
+	bQueuedForRelease = true;
+	Fence = false;
+	FThreadSafeBool* Released = &Fence;
 
-		ENQUEUE_RENDER_COMMAND(BeginDestroyCommand)(
-			[Released](FRHICommandListImmediate& RHICmdList)
-			{
-				*Released = true;
-			});
-	}
-
-	return bQueuedForRelease;
+	FNiagaraShaderScript* Script = this;
+	ENQUEUE_RENDER_COMMAND(BeginDestroyCommand)(
+		[Script, Released](FRHICommandListImmediate& RHICmdList)
+		{
+			FNiagaraShaderMapRef ShaderMap = Script->RenderingThreadShaderMap;
+			NiagaraSharedLocal::ReleaseAfterAsyncRenderGraphWork(MoveTemp(ShaderMap));
+			*Released = true;
+		});
 }
 
 void FNiagaraShaderScript::UpdateCachedData_All()
@@ -693,7 +718,7 @@ bool FNiagaraShaderScript::CacheShaders(const FNiagaraShaderMapId& ShaderMapId, 
 	if (!bQueuedForRelease)
 	{
 		FNiagaraShaderScript* Script = this;
-		FNiagaraShaderMap* LoadedShaderMap = GameThreadShaderMap;
+		FNiagaraShaderMapRef LoadedShaderMap = GameThreadShaderMap;
 		ENQUEUE_RENDER_COMMAND(FSetShaderMapOnScriptResources)(
 			[Script, LoadedShaderMap](FRHICommandListImmediate& RHICmdList)
 			{

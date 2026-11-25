@@ -80,6 +80,22 @@ void FNiagaraGPUProfiler::EndFrame(FRHICommandList& RHICmdList)
 	CurrentWriteFrame = (CurrentWriteFrame + 1) % NumBufferFrames;
 }
 
+FNiagaraGpuDispatchQueries FNiagaraGPUProfiler::AllocateDispatchQueries(const FNiagaraGpuProfileEvent& Event)
+{
+	check(IsInRenderingThread());
+
+	if (ActiveWriteFrame == nullptr)
+	{
+		return {};
+	}
+
+	FGpuDispatchTimer& DispatchTimer = ActiveWriteFrame->DispatchTimers.Emplace_GetRef(Event);
+	DispatchTimer.StartQuery = QueryPool->AllocateQuery();
+	DispatchTimer.EndQuery = QueryPool->AllocateQuery();
+
+	return { DispatchTimer.StartQuery.GetQuery(), DispatchTimer.EndQuery.GetQuery() };
+}
+
 void FNiagaraGPUProfiler::BeginDispatch(FRHICommandList& RHICmdList, const FNiagaraGpuProfileEvent& Event)
 {
 	if (ActiveWriteFrame == nullptr)

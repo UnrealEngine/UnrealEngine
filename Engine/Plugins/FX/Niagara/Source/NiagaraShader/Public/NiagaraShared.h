@@ -825,10 +825,10 @@ public:
 	}
 
 	/** Note: SetGameThreadShaderMap must also be called with the same value, but from the game thread. */
-	NIAGARASHADER_API void SetRenderingThreadShaderMap(FNiagaraShaderMap* InShaderMap);
+	NIAGARASHADER_API void SetRenderingThreadShaderMap(FNiagaraShaderMapRef InShaderMap);
 	void SetRenderThreadCachedData(const FNiagaraShaderMapCachedData& CachedData);
 
-	NIAGARASHADER_API bool QueueForRelease(FThreadSafeBool& Fence);
+	NIAGARASHADER_API void QueueForRelease(FThreadSafeBool& Fence);
 
 #if WITH_EDITOR
 	void AddCompileId(uint32 Id) 
@@ -962,8 +962,9 @@ private:
 	/** 
 	 * Shader map for this FNiagaraShaderScript which is accessible by the rendering thread. 
 	 * This must be updated along with GameThreadShaderMap, but on the rendering thread.
+	 * A replaced map stays referenced until render graph work recorded before the replacement completes.
 	 */
-	FNiagaraShaderMap* RenderingThreadShaderMap;
+	FNiagaraShaderMapRef RenderingThreadShaderMap;
 
 	TSharedPtr<FNiagaraShaderScriptParametersMetadata> ScriptParametersMetadata;
 	TSharedPtr<FNiagaraShaderScriptParametersMetadata> ScriptParametersMetadata_RT;

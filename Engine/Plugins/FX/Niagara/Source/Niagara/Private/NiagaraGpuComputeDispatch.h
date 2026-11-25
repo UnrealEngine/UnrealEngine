@@ -44,24 +44,11 @@ struct FNiagaraGpuDispatchInstance
 };
 
 
-struct FNiagaraGpuFreeIDUpdate
-{
-	FNiagaraGpuFreeIDUpdate(FNiagaraComputeExecutionContext* InComputeContext)
-		: ComputeContext(InComputeContext)
-	{
-	}
-
-	FNiagaraComputeExecutionContext*	ComputeContext = nullptr;
-	mutable FRHIShaderResourceView*		IDToIndexSRV = nullptr;
-	mutable FRHIUnorderedAccessView*	FreeIDsUAV = nullptr;
-	mutable uint32						NumAllocatedIDs = 0;
-};
-
 struct FNiagaraGpuDispatchGroup
 {
 	TArray<FNiagaraGPUSystemTick*>				TicksWithPerInstanceData;
 	TArray<FNiagaraGpuDispatchInstance>			DispatchInstances;
-	TArray<FNiagaraGpuFreeIDUpdate>				FreeIDUpdates;
+	TArray<FNiagaraComputeExecutionContext*>	FreeIDUpdates;
 };
 
 struct FNiagaraGpuDispatchList
@@ -282,7 +269,6 @@ private:
 	void AddCrossGPUTransfer(FRHICommandList& RHICmdList, FRHIBuffer* Buffer);
 
 	void TransferMultiGPUBuffers(FRHICommandList& RHICmdList);
-	void WaitForMultiGPUBuffers(FRHICommandList& RHICmdList, uint32 GPUIndex);
 #endif // WITH_MGPU
 
 	// Cached information to build a dummy view info if necessary

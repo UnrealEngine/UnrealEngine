@@ -995,6 +995,7 @@ void FNiagaraShaderMap::AddRef()
 
 void FNiagaraShaderMap::Release()
 {
+	bool bReleasedLastReference = false;
 	{
 		FScopeLock ScopeLock(&GIdToNiagaraShaderMapCS);
 
@@ -1006,16 +1007,22 @@ void FNiagaraShaderMap::Release()
 				DEC_DWORD_STAT(STAT_Shaders_NumShaderMaps);
 
 #if WITH_EDITOR
-				GIdToNiagaraShaderMap[GetShaderPlatform()].Remove(GetContent()->ShaderMapId);
+				TMap<FNiagaraShaderMapId, FNiagaraShaderMap*>& ShaderMapsById = GIdToNiagaraShaderMap[GetShaderPlatform()];
+				if (ShaderMapsById.FindRef(GetContent()->ShaderMapId) == this)
+				{
+					ShaderMapsById.Remove(GetContent()->ShaderMapId);
+				}
 #endif
 				bRegistered = false;
 			}
 
 			check(!bDeletedThroughDeferredCleanup);
 			bDeletedThroughDeferredCleanup = true;
+			bReleasedLastReference = true;
 		}
 	}
-	if (bDeletedThroughDeferredCleanup)
+
+	if (bReleasedLastReference)
 	{
 		BeginCleanup(this);
 	}

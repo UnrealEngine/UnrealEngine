@@ -285,7 +285,7 @@ void FNiagaraShaderCompilationManager::ProcessCompiledNiagaraShaderMaps(TMap<int
 		for (TMap<FNiagaraShaderScript*, FNiagaraShaderMap*>::TConstIterator It(ScriptsToUpdate); It; ++It)
 		{
 			FNiagaraShaderScript* Script = It.Key();
-			FNiagaraShaderMap* ShaderMap = It.Value();
+			FNiagaraShaderMapRef ShaderMap = It.Value();
 			//check(!ShaderMap || ShaderMap->IsValidForRendering());
 
 			Script->SetGameThreadShaderMap(It.Value());

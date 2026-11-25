@@ -538,7 +538,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmd
 				[
 					PassParameters,
 					NumTotalBricks = NumTotalBricks
-				](FRHICommandList& RHICmdList)
+				](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FGPUSortBuffers SortBuffers;
 					SortBuffers.RemoteKeySRVs[0] = PassParameters->BrickRequestKeysSRV->GetRHI();

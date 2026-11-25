@@ -10,6 +10,13 @@
 
 #include "NiagaraGPUProfilerInterface.h"
 
+/** Timer queries a dispatch ends around its work; null when the dispatch is not profiled. */
+struct FNiagaraGpuDispatchQueries
+{
+	FRHIRenderQuery* StartQuery = nullptr;
+	FRHIRenderQuery* EndQuery = nullptr;
+};
+
 #if WITH_NIAGARA_GPU_PROFILER
 
 /** Helper class to time gpu runtime cost of dispatches */
@@ -43,6 +50,9 @@ public:
 
 	void BeginFrame(FRHICommandList& RHICmdList);
 	void EndFrame(FRHICommandList& RHICmdList);
+
+	/** Allocates the timer queries for one dispatch of the frame being profiled. Both are null when no frame is being profiled. */
+	FNiagaraGpuDispatchQueries AllocateDispatchQueries(const FNiagaraGpuProfileEvent& Event);
 
 	void BeginDispatch(FRHICommandList& RHICmdList, const FNiagaraGpuProfileEvent& Event);
 	void EndDispatch(FRHICommandList& RHICmdList);

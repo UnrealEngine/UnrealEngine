@@ -58,13 +58,8 @@ void FNDIGpuComputeDispatchArgsGenContext::SetIndirect(FRDGBuffer* InBuffer, uin
 
 void FNDIGpuComputeDispatchArgsGenContext::SetIndirect(FRDGBuffer* InBuffer, uint32 BufferByteOffset, FCreateIndirectCallback&& Callback) const
 {
-	SimStageData->DispatchArgs.IndirectBuffer = InBuffer;
-	SimStageData->DispatchArgs.IndirectOffset = BufferByteOffset;
-
-	auto& IndirectCallback = IndirectCallbacks.AddDefaulted_GetRef();
-	IndirectCallback.Key = Callback;
-	IndirectCallback.Value.Key = InBuffer;
-	IndirectCallback.Value.Value = BufferByteOffset;
+	SetIndirect(InBuffer, BufferByteOffset);
+	IndirectCallbacks.Emplace(MoveTemp(Callback), FIndirectArgs(InBuffer, BufferByteOffset));
 }
 
 FNDIGpuComputeDispatchArgsGenContext::FIndirectArgs FNDIGpuComputeDispatchArgsGenContext::CreateIndirect(const FUintVector3& InCounterOffsets) const
@@ -120,12 +115,12 @@ void FNDIGpuComputeDispatchArgsGenContext::FlushPass() const
 		return;
 	}
 
-	// Create Args Buffer and Upload into it
-	FNiagaraDispatchIndirectArgsGenCS::FParameters* IndirectArgsGenParameters = &GetPassParameters()->IndirectArgsGenParameters;
+	FNiagaraDispatchIndirectArgsGenCS::FParameters* IndirectArgsGenParameters = nullptr;
 	TArray<FRHITransitionInfo, TInlineAllocator<1>> TransitionsBefore;
 	TArray<FRHITransitionInfo, TInlineAllocator<1>> TransitionsAfter;
 	if (NumIndirectCounterGenArgs > 0)
 	{
+		// Create Args Buffer and Upload into it
 		const uint32 DispatchInfosBufferSize = sizeof(FNiagaraDispatchIndirectInfoCS) * NumIndirectCounterGenArgs;
 		FRDGBufferRef DispatchInfosBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), DispatchInfosBufferSize / sizeof(uint32)), TEXT("NiagaraIndirectGenArgs"));
 		GraphBuilder.QueueBufferUpload(DispatchInfosBuffer, IndirectCounterGenArgs, DispatchInfosBufferSize, ERDGInitialDataFlags::NoCopy);
@@ -134,6 +129,7 @@ void FNDIGpuComputeDispatchArgsGenContext::FlushPass() const
 		TransitionsBefore.Emplace(InstanceCountBuffer.Buffer, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute);
 		TransitionsAfter.Emplace(InstanceCountBuffer.Buffer, ERHIAccess::SRVCompute, ERHIAccess::UAVCompute);
 
+		IndirectArgsGenParameters = &GetPassParameters()->IndirectArgsGenParameters;
 		IndirectArgsGenParameters->DispatchInfos = GraphBuilder.CreateSRV(DispatchInfosBuffer, PF_R32_UINT);
 		IndirectArgsGenParameters->NumDispatchInfos = NumIndirectCounterGenArgs;
 		IndirectArgsGenParameters->MaxGroupsPerDimension = FUintVector3(GRHIMaxDispatchThreadGroupsPerDimension);
@@ -142,25 +138,25 @@ void FNDIGpuComputeDispatchArgsGenContext::FlushPass() const
 		IndirectArgsGenParameters->RWDispatchIndirectArgs = GraphBuilder.CreateUAV(IndirectBuffer, PF_R32_UINT);
 	}
 
-	const FRWBuffer& CountBuffer = ComputeDispatchInterface.GetGPUInstanceCounterManager().GetInstanceCountBuffer();
+	TShaderMapRef<FNiagaraDispatchIndirectArgsGenCS> DispatchIndirectArgsGenCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	// Kick pass to generate args
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("Niagara::ExecuteTicks::DispatchGroupPre"),
 		GetPassParameters(),
 		ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-		[PassParameters=GetPassParameters(), IndirectArgsGenParameters, CreateCallbacks=MoveTemp(IndirectCallbacks), TransitionsBefore, TransitionsAfter](FRHICommandListImmediate& RHICmdList)
+		[IndirectArgsGenParameters, DispatchIndirectArgsGenCS, TransitionsBefore, TransitionsAfter, CreateCallbacks = MoveTemp(IndirectCallbacks)](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			if (IndirectArgsGenParameters != nullptr)
 			{
 				RHICmdList.Transition(TransitionsBefore);
 
-				TShaderMapRef<FNiagaraDispatchIndirectArgsGenCS> DispatchIndirectArgsGenCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 				FComputeShaderUtils::Dispatch(RHICmdList, DispatchIndirectArgsGenCS, *IndirectArgsGenParameters, FIntVector(1, 1, 1));
 
 				RHICmdList.Transition(TransitionsAfter);
 			}
-			for (const auto& CreateCallback : CreateCallbacks)
+
+			for (const TPair<FCreateIndirectCallback, FIndirectArgs>& CreateCallback : CreateCallbacks)
 			{
 				CreateCallback.Key(RHICmdList, CreateCallback.Value.Key, CreateCallback.Value.Value);
 			}

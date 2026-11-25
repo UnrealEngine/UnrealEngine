@@ -3003,7 +3003,7 @@ void UNiagaraScript::SetComputeCompilationResults(
 				}
 
 				ENQUEUE_RENDER_COMMAND(FSetShaderMapOnScriptResources)(
-					[RT_Script = ScriptResource, RT_ShaderMap = ShaderMapToApply](FRHICommandListImmediate& RHICmdList)
+					[RT_Script = ScriptResource, RT_ShaderMap = FNiagaraShaderMapRef(ShaderMapToApply)](FRHICommandListImmediate& RHICmdList)
 				{
 					RT_Script->SetRenderingThreadShaderMap(RT_ShaderMap);
 				});
@@ -3382,13 +3382,21 @@ void UNiagaraScript::BeginDestroy()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (ScriptResource == nullptr || !ScriptResource->QueueForRelease(ReleasedByRT))
+		if (ScriptResource.IsValid())
 		{
-			// if there was nothing to release, then we don't need to wait for anything
+			ScriptResource->QueueForRelease(ReleasedByRT);
+		}
+		else
+		{
 			ReleasedByRT = true;
 		}
+
 #if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
-		if (!ScriptResourceSecondaryFL.IsValid() || !ScriptResourceSecondaryFL->QueueForRelease(SecondaryFLReleasedByRT))
+		if (ScriptResourceSecondaryFL.IsValid())
+		{
+			ScriptResourceSecondaryFL->QueueForRelease(SecondaryFLReleasedByRT);
+		}
+		else
 		{
 			SecondaryFLReleasedByRT = true;
 		}

@@ -46,7 +46,8 @@ struct FNDIGpuComputeDispatchArgsGenContext : public FNDIGpuComputeContext
 
 	// Set Indirect buffer to use
 	NIAGARA_API void SetIndirect(FRDGBuffer* InBuffer, uint32 BufferByteOffset) const;
-	// Set indirect buffer to use, the callback will be inside the RDG pass
+	// Set indirect buffer to use, the callback runs inside the RDG pass, possibly on a worker thread.
+	// It may only record commands and access resources declared with AddBufferAccess / AddTextureAccess.
 	NIAGARA_API void SetIndirect(FRDGBuffer* InBuffer, uint32 BufferByteOffset, FCreateIndirectCallback&& Callback) const;
 	// Create indirect buffer from count values that are held in the GPU count buffer
 	// The returned indirect argument information can be kept around for the current frame

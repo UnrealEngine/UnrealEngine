@@ -114,7 +114,7 @@ void SetResultsForParticlePerfStats(const FNiagaraGpuFrameResultsPtr& FrameResul
 		UNiagaraComponent* OwnerComponent = Cast<UNiagaraComponent>(DispatchResult.OwnerComponent.Get());
 		if ( OwnerComponent == nullptr )
 		{
-			return;
+			continue;
 		}
 
 		FParticlePerfStatsContext StatsContext = OwnerComponent->GetPerfStatsContext();
