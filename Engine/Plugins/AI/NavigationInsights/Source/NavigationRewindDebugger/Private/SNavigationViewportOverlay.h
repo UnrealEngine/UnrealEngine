@@ -232,6 +232,7 @@ private:
 	friend class FNavigationPathfindingWidgetTest;
 	friend class FNavigationSimpleLinkCardTest;
 	friend class FNavigationLiveCardKeyTest;
+	friend class FNavigationLiveDirtyThrottleCatchUpTest;
 	friend class FNavigationCardFirstFrameTest;
 	friend class FNavigationCardDisclosureTest;
 #endif
@@ -360,6 +361,7 @@ private:
 	uint64 PathfindingInspectorWorldId = MAX_uint64;
 	uint32 PathfindingEvidenceKey = 0;
 	uint64 PathfindingVerifiedModelRevision = MAX_uint64;
+	uint64 PathfindingVerifiedDirtyCacheRevision = MAX_uint64;
 	double PathfindingEvidenceBegin = -DBL_MAX;
 	double PathfindingEvidenceEnd = -DBL_MAX;
 	double PathfindingRebuildDueTime = -1.;

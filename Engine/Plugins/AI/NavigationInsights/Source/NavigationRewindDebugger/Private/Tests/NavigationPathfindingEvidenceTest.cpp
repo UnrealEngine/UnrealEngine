@@ -14,9 +14,12 @@
 #include "NavigationEventReadModel.h"
 #include "NavigationPathfindingTrace.h"
 #include "NavigationTilesTrace.h"
+#include "SNavigationViewportOverlay.h"
 #include "Trace/DataStream.h"
 #include "TraceServices/AnalyzerFactories.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNavigationPathfindingEvidenceTest,
 	"System.Navigation.Insights.Pathfinding.Evidence",
@@ -599,7 +602,7 @@ bool FNavigationPathfindingEvidenceTest::RunTest(const FString& Parameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationLiveDirtyThrottleCatchUpTest,
 	"System.Navigation.Insights.Pathfinding.LiveThrottleCatchesUpDirtyOnStop",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FNavigationLiveDirtyThrottleCatchUpTest::RunTest(const FString& Parameters)
 {
@@ -661,17 +664,27 @@ bool FNavigationLiveDirtyThrottleCatchUpTest::RunTest(const FString& Parameters)
 	};
 
 	IConsoleVariable* const LiveRefreshVar = IConsoleManager::Get().FindConsoleVariable(TEXT("NavigationRewind.LiveIndexRefreshSeconds"));
+	IConsoleVariable* const LiveCardRefreshVar = IConsoleManager::Get().FindConsoleVariable(TEXT("NavigationRewind.LiveCardRefreshSeconds"));
 	const float PreviousLiveRefresh = LiveRefreshVar ? LiveRefreshVar->GetFloat() : 1.f;
+	const float PreviousLiveCardRefresh = LiveCardRefreshVar ? LiveCardRefreshVar->GetFloat() : 2.f;
 	ON_SCOPE_EXIT
 	{
 		if (LiveRefreshVar)
 		{
-			LiveRefreshVar->SetWithCurrentPriority(PreviousLiveRefresh);
+			LiveRefreshVar->ReplaceCurrentPriorityAndTag(PreviousLiveRefresh);
+		}
+		if (LiveCardRefreshVar)
+		{
+			LiveCardRefreshVar->ReplaceCurrentPriorityAndTag(PreviousLiveCardRefresh);
 		}
 	};
 	if (LiveRefreshVar)
 	{
-		LiveRefreshVar->SetWithCurrentPriority(60.f);
+		LiveRefreshVar->ReplaceCurrentPriorityAndTag(60.f);
+	}
+	if (LiveCardRefreshVar)
+	{
+		LiveCardRefreshVar->ReplaceCurrentPriorityAndTag(0.f);
 	}
 
 	const TSharedRef<TraceServices::IAnalysisSession> BaseSession =
@@ -694,18 +707,25 @@ bool FNavigationLiveDirtyThrottleCatchUpTest::RunTest(const FString& Parameters)
 		Provider->AppendPathfinding(Query);
 	}
 
-	FNavigationEventReadModel Model;
-	Model.SetSession(Session);
-	Model.Refresh(Session, Model.GetSessionGeneration());
-	TestTrue(TEXT("Session starts live while recording is active"), Model.IsAnalysisLive());
+	const TSharedRef<FNavigationEventReadModel> Model = MakeShared<FNavigationEventReadModel>();
+	Model->SetSession(Session);
+	Model->Refresh(Session, Model->GetSessionGeneration());
+	TestTrue(TEXT("Session starts live while recording is active"), Model->IsAnalysisLive());
 
-	FNavigationPathfindingViewModel& View = Model.GetPathfindingViewModel();
+	FNavigationPathfindingViewModel& View = Model->GetPathfindingViewModel();
+	View.SelectQuery(View.MakeKey(1), false);
+	FNavigationScopedCardExpansion ExpandCards(true);
+	const TSharedRef<SNavigationViewportOverlay> Overlay = SNew(SNavigationViewportOverlay).Model(Model);
+	Overlay->ShowQueryDetails();
+	Overlay->UpdatePathfindInspector(TOptional<double>(5.));
+
 	TArray<FNavigationPathfindingDirtyRelationship> Relationships;
 	View.ReadQueryDirty(View.MakeKey(1), 5., Relationships);
 	TestTrue(TEXT("No dirty relationships exist before the dirty event arrives"), Relationships.IsEmpty());
 	const uint64 JoinBuildsBeforeDirty = View.DirtyJoinBuilds;
+	const uint64 DirtyCacheRevisionBeforeDirty = View.DirtyCacheRevision;
 
-	// Append a Dirty event while recording is still live and inside the 1 s live throttle window.
+	// Append a Dirty event while recording is still live and inside the live throttle window.
 	{
 		TraceServices::FProviderEditScopeLock Edit(*Provider);
 		FNavigationStateEvent Dirty;
@@ -719,19 +739,30 @@ bool FNavigationLiveDirtyThrottleCatchUpTest::RunTest(const FString& Parameters)
 		DirtyPayload.MarkedTiles = {FIntPoint(1, 2)};
 		Provider->Append(Dirty);
 	}
-	Model.Refresh(Session, Model.GetSessionGeneration());
+	Model->Refresh(Session, Model->GetSessionGeneration());
 
-	// While live inside the 1 s window, Refresh() defers clearing the dirty relationship cache.
-	View.Refresh();
+	// While live inside the interval, Refresh() defers clearing the dirty relationship cache; updating the inspector
+	// records Model->Revision against the still-stale cache.
+	Overlay->UpdatePathfindInspector(TOptional<double>(5.));
 	View.ReadQueryDirty(View.MakeKey(1), 5., Relationships);
 	TestTrue(TEXT("Live throttle defers dirty relationship cache invalidation inside the interval"), Relationships.IsEmpty());
 	TestEqual(TEXT("Deferred live refresh does not rebuild dirty joins inside the interval"),
 		View.DirtyJoinBuilds, JoinBuildsBeforeDirty);
+	TestEqual(TEXT("Deferred live refresh does not advance DirtyCacheRevision"),
+		View.DirtyCacheRevision, DirtyCacheRevisionBeforeDirty);
+	TestEqual(TEXT("Inspector keeps no dirty relationships while cache is deferred"),
+		Overlay->TabPanels[static_cast<int32>(SNavigationViewportOverlay::ECardTab::Dirty)]->GetChildren()->Num(), 0);
 
-	// As soon as analysis stops being live, the very first Refresh() clears the stale dirty cache and catches up.
+	// As soon as analysis stops being live, the very first UpdatePathfindInspector() must clear the stale cache,
+	// advance DirtyCacheRevision, and rebuild the inspector even though Model->Revision did not change again.
 	Session->bComplete = true;
-	TestFalse(TEXT("Session reports not live after analysis completes"), Model.IsAnalysisLive());
-	View.Refresh();
+	TestFalse(TEXT("Session reports not live after analysis completes"), Model->IsAnalysisLive());
+	const uint64 ModelRevisionBeforeCatchUp = Model->Revision;
+	Overlay->UpdatePathfindInspector(TOptional<double>(5.));
+	TestEqual(TEXT("Model->Revision stayed unchanged across deferred catch-up"), Model->Revision, ModelRevisionBeforeCatchUp);
+	TestEqual(TEXT("Catch-up advances DirtyCacheRevision"), View.DirtyCacheRevision, DirtyCacheRevisionBeforeDirty + 1);
+	TestEqual(TEXT("Inspector refreshes dirty tab after deferred catch-up"),
+		Overlay->TabPanels[static_cast<int32>(SNavigationViewportOverlay::ECardTab::Dirty)]->GetChildren()->Num(), 1);
 	View.ReadQueryDirty(View.MakeKey(1), 5., Relationships);
 	TestEqual(TEXT("First Refresh after analysis stops catches up the deferred dirty relationship"), Relationships.Num(), 1);
 	TestEqual(TEXT("Catch-up rebuilds dirty joins once"), View.DirtyJoinBuilds, JoinBuildsBeforeDirty + 1);

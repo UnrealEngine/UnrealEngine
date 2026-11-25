@@ -34,6 +34,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Templates/UnrealTemplate.h"
+#include "Trace/Detail/Channel.h"
 #include "Trace/Trace.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
@@ -1969,6 +1970,115 @@ bool FNavigationPolygonDefaultByCVarTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Turning off default after limits-only sync disables polygons on next recording"), Fixture.Channel.bEnabled);
 	}
 
+	// CVar = 0 with an independently enabled channel: limits-only request applies limits without disabling the channel, closing windows or clearing viewpoints.
+	{
+		DefaultVar->ReplaceCurrentPriorityAndTag(0);
+		FPolygonControlFixture Fixture;
+		int32 CloseWindowsCalls = 0;
+		int32 ClearViewpointsCalls = 0;
+		FPolygonRecordingOperations Operations = Fixture.MakeOperations();
+		Operations.ApplyRecordingLimits = SetNavigationTileRecordingLimits;
+		Operations.ClearRecordingLimits = ClearNavigationTileRecordingLimits;
+		Operations.CloseViewerWindows = [&CloseWindowsCalls]()
+		{
+			++CloseWindowsCalls;
+		};
+		Operations.ClearEditorViewpoints = [&ClearViewpointsCalls]()
+		{
+			++ClearViewpointsCalls;
+		};
+		FNavigationPolygonRecordingControl Control(MoveTemp(Operations));
+		ON_SCOPE_EXIT
+		{
+			Control.Shutdown();
+		};
+		Fixture.Channel.bEnabled = true;
+		Control.RecordingStarted();
+		const int32 TogglesBefore = Fixture.ToggleCount;
+		const int32 CloseBefore = CloseWindowsCalls;
+		const int32 ClearBefore = ClearViewpointsCalls;
+
+		FNavigationPolygonRecordingRequestMessage LimitsOnly = Fixture.Request(false);
+		LimitsOnly.bSetEnabled = false;
+		LimitsOnly.bSetRecordingLimits = true;
+		LimitsOnly.PolygonWindowTiles = 9;
+		LimitsOnly.PolygonBytesPerSecond = 131072;
+		const FPolygonRecordingPublication Synced = Control.HandleLocalRequest(LimitsOnly);
+		TestEqual(TEXT("Limits-only request on independently enabled channel is accepted"),
+			Synced.Status.Result, ENavigationPolygonRecordingResult::Accepted);
+		TestTrue(TEXT("Limits-only request keeps independently enabled channel on"), Fixture.Channel.bEnabled);
+		TestEqual(TEXT("Limits-only request does not toggle the channel"), Fixture.ToggleCount, TogglesBefore);
+		TestEqual(TEXT("Limits-only request does not close viewer windows"), CloseWindowsCalls, CloseBefore);
+		TestEqual(TEXT("Limits-only request does not clear editor viewpoints"), ClearViewpointsCalls, ClearBefore);
+		TestEqual(TEXT("Limits-only request applies window tiles to the active channel"), Synced.Status.PolygonWindowTiles, 9);
+		TestEqual(TEXT("Limits-only request applies bytes per second to the active channel"), Synced.Status.PolygonBytesPerSecond, 131072);
+		Control.RecordingStopped();
+		TestTrue(TEXT("Stopping after a limits-only request keeps an independently enabled channel untouched"), Fixture.Channel.bEnabled);
+		int32 RestoredWindow = 0;
+		int32 RestoredBytes = 0;
+		GetNavigationTileRecordingLimits(RestoredWindow, RestoredBytes);
+		TestNotEqual(TEXT("Stopping after a limits-only request clears the custom window limit"), RestoredWindow, 9);
+
+		// Restarting while the channel is still independently enabled reapplies the retained limits.
+		const FPolygonRecordingPublication Restarted = Control.RecordingStarted();
+		TestEqual(TEXT("Restarting with an independently enabled channel reapplies custom window limit"),
+			Restarted.Status.PolygonWindowTiles, 9);
+		TestEqual(TEXT("Restarting with an independently enabled channel reapplies custom bytes limit"),
+			Restarted.Status.PolygonBytesPerSecond, 131072);
+
+		// An unrelated explicit disable preference does not roll back a later limits-only request on an independently enabled channel.
+		FNavigationPolygonRecordingRequestMessage ExplicitDisable = Fixture.Request(false);
+		ExplicitDisable.bSetEnabled = true;
+		Control.HandleLocalRequest(ExplicitDisable);
+		Fixture.Channel.bEnabled = true;
+		FNavigationPolygonRecordingRequestMessage SecondLimitsOnly = Fixture.Request(false);
+		SecondLimitsOnly.bSetEnabled = false;
+		SecondLimitsOnly.bSetRecordingLimits = true;
+		SecondLimitsOnly.PolygonWindowTiles = 11;
+		SecondLimitsOnly.PolygonBytesPerSecond = 262144;
+		const FPolygonRecordingPublication SecondSynced = Control.HandleLocalRequest(SecondLimitsOnly);
+		TestEqual(TEXT("Limits-only request succeeds despite unrelated disable preference mismatch"),
+			SecondSynced.Status.Result, ENavigationPolygonRecordingResult::Accepted);
+		TestEqual(TEXT("Limits-only request with mismatch does not report ApplyFailed"),
+			SecondSynced.Status.Reason, ENavigationPolygonRecordingReason::None);
+		TestEqual(TEXT("Limits-only request applies new window limit despite mismatch"),
+			SecondSynced.Status.PolygonWindowTiles, 11);
+		TestTrue(TEXT("Limits-only request still keeps the independently enabled channel on"), Fixture.Channel.bEnabled);
+
+		// Retrying the same accepted limits-only request keeps reporting Accepted, not ApplyFailed.
+		const FPolygonRecordingPublication RetriedSynced = Control.HandleLocalRequest(SecondLimitsOnly);
+		TestEqual(TEXT("Retried limits-only request remains Accepted"),
+			RetriedSynced.Status.Result, ENavigationPolygonRecordingResult::Accepted);
+		TestEqual(TEXT("Retried limits-only request does not report ApplyFailed"),
+			RetriedSynced.Status.Reason, ENavigationPolygonRecordingReason::None);
+
+		const int32 TogglesBeforeStartRetry = Fixture.ToggleCount;
+		TestFalse(TEXT("Startup retry does not publish a result for the older disable"),
+			Control.RecordingStarted(EPolygonRecordingStart::Retry).bValid);
+		TestEqual(TEXT("Startup retry does not toggle the channel"), Fixture.ToggleCount, TogglesBeforeStartRetry);
+		TestTrue(TEXT("Startup retry keeps the independently enabled channel on"), Fixture.Channel.bEnabled);
+		int32 RetryWindow = 0;
+		int32 RetryBytes = 0;
+		GetNavigationTileRecordingLimits(RetryWindow, RetryBytes);
+		TestEqual(TEXT("Startup retry preserves the accepted window limit"), RetryWindow, 11);
+		TestEqual(TEXT("Startup retry preserves the accepted byte limit"), RetryBytes, 262144);
+
+		// A failed explicit disable preserves the previously applied limits on the still-enabled channel.
+		Fixture.bApply = false;
+		FNavigationPolygonRecordingRequestMessage FailedDisable = Fixture.Request(false);
+		FailedDisable.bSetEnabled = true;
+		const FPolygonRecordingPublication Failed = Control.HandleLocalRequest(FailedDisable);
+		TestEqual(TEXT("Failed explicit disable reports ApplyFailed"),
+			Failed.Status.Reason, ENavigationPolygonRecordingReason::ApplyFailed);
+		TestEqual(TEXT("Failed explicit disable preserves active window limit on the still-enabled channel"),
+			Failed.Status.PolygonWindowTiles, 11);
+		Fixture.bApply = true;
+		Control.RecordingStopped(EPolygonRecordingChannelOwner::Rewind);
+		TestTrue(TEXT("Rewind stop leaves the independently enabled channel on"), Fixture.Channel.bEnabled);
+		Control.RecordingStarted();
+		TestFalse(TEXT("The next recording still applies the explicit disable preference"), Fixture.Channel.bEnabled);
+	}
+
 	// CVar = 1 with no mutation: RecordingStopped disables the channel and clears desired.
 	{
 		DefaultVar->ReplaceCurrentPriorityAndTag(1);
@@ -2131,11 +2241,32 @@ bool FNavigationInsightsKillSwitchTest::RunTest(const FString& Parameters)
 		PollNavigationInsightsGates();
 	}
 
-	// The Rewind owner saves no original channel state, so the kill switch turns off every channel it enabled.
+	// The Rewind owner owns core Rewind channels (Object, ObjectProperties, Frame), so the kill switch turns off only navigation channels.
 	{
 		EnabledVar->ReplaceCurrentPriorityAndTag(1);
 		ToggleNavigationEventsChannel(false);
 		ToggleNavigationPathfindingChannel(false);
+		UE::Trace::FChannel* const ObjectChannel = UE::Trace::FindChannel(TEXT("Object"));
+		UE::Trace::FChannel* const ObjectPropertiesChannel = UE::Trace::FindChannel(TEXT("ObjectProperties"));
+		UE::Trace::FChannel* const FrameChannel = UE::Trace::FindChannel(TEXT("Frame"));
+		const bool bWasObjectEnabled = ObjectChannel && ObjectChannel->IsEnabled();
+		const bool bWasObjectPropertiesEnabled = ObjectPropertiesChannel && ObjectPropertiesChannel->IsEnabled();
+		const bool bWasFrameEnabled = FrameChannel && FrameChannel->IsEnabled();
+		ON_SCOPE_EXIT
+		{
+			if (ObjectChannel)
+			{
+				ObjectChannel->Toggle(bWasObjectEnabled);
+			}
+			if (ObjectPropertiesChannel)
+			{
+				ObjectPropertiesChannel->Toggle(bWasObjectPropertiesEnabled);
+			}
+			if (FrameChannel)
+			{
+				FrameChannel->Toggle(bWasFrameEnabled);
+			}
+		};
 		FPolygonControlFixture Fixture;
 		const TSharedRef<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe> Control =
 			MakeShared<FNavigationPolygonRecordingControl, ESPMode::ThreadSafe>(Fixture.MakeOperations());
@@ -2144,11 +2275,35 @@ bool FNavigationInsightsKillSwitchTest::RunTest(const FString& Parameters)
 		PollNavigationInsightsGates();
 		TestTrue(TEXT("Rewind-owned recording activates collection"), IsNavigationInsightsActive());
 		TestTrue(TEXT("Rewind-owned recording enables NavigationEvents"), IsNavigationEventsChannelEnabled());
+		if (ObjectChannel)
+		{
+			TestTrue(TEXT("Object channel is enabled during Rewind-owned recording"), ObjectChannel->IsEnabled());
+		}
+		if (ObjectPropertiesChannel)
+		{
+			TestTrue(TEXT("ObjectProperties channel is enabled during Rewind-owned recording"), ObjectPropertiesChannel->IsEnabled());
+		}
+		if (FrameChannel)
+		{
+			TestTrue(TEXT("Frame channel is enabled during Rewind-owned recording"), FrameChannel->IsEnabled());
+		}
 
 		EnabledVar->ReplaceCurrentPriorityAndTag(0);
 		TestFalse(TEXT("Kill switch stops Rewind-owned collection"), IsNavigationInsightsActive());
 		TestFalse(TEXT("Kill switch turns off Rewind-owned NavigationEvents channel"), IsNavigationEventsChannelEnabled());
 		TestFalse(TEXT("Kill switch turns off Rewind-owned NavigationPathfinding channel"), IsNavigationPathfindingEnabled());
+		if (ObjectChannel)
+		{
+			TestTrue(TEXT("Kill switch leaves Rewind's Object channel enabled"), ObjectChannel->IsEnabled());
+		}
+		if (ObjectPropertiesChannel)
+		{
+			TestTrue(TEXT("Kill switch leaves Rewind's ObjectProperties channel enabled"), ObjectPropertiesChannel->IsEnabled());
+		}
+		if (FrameChannel)
+		{
+			TestTrue(TEXT("Kill switch leaves Rewind's Frame channel enabled"), FrameChannel->IsEnabled());
+		}
 
 		Extension.RecordingStopped();
 		Extension.Shutdown();

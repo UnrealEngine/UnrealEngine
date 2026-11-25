@@ -16,7 +16,7 @@ namespace
 	bool IsEvictablePolygon(const FNavigationDebugRecord& Record)
 	{
 		return Record.Kind == ENavigationDebugRecordKind::Polygon
-			&& Record.Polygon.Kind != ENavigationTileDebugRecordKind::TileRemoved;
+			&& Record.Polygon.Kind == ENavigationTileDebugRecordKind::TileSnapshot;
 	}
 
 	bool IsTombstone(const FNavigationDebugRecord& Record)

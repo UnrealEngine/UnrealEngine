@@ -807,6 +807,35 @@ bool FNavigationDebugRecordQueuePolygonOnlyDropsTest::RunTest(const FString& Par
 	TestTrue(TEXT("Second dequeued record is RowD"), Queue.Dequeue(Out, 100.));
 	TestEqual(TEXT("RowD follows TileRemoved"), Out.Text, FString(TEXT("RowD")));
 
+	// Only TileSnapshot polygon records are evictable; PathTileDropped, ChannelSettings and ViewerWindow survive overflow and age.
+	for (const ENavigationTileDebugRecordKind ProtectedKind : {
+		ENavigationTileDebugRecordKind::PathTileDropped,
+		ENavigationTileDebugRecordKind::ChannelSettings,
+		ENavigationTileDebugRecordKind::ViewerWindow})
+	{
+		Queue.Reset();
+		Queue.SetLimits(5., 2, FNavigationDebugRecordQueue::MaximumBytes);
+		FNavigationDebugRecord Protected;
+		Protected.Owner = Owner;
+		Protected.TimeStamp = 14.;
+		Protected.Kind = ENavigationDebugRecordKind::Polygon;
+		Protected.Polygon.Kind = ProtectedKind;
+		TestTrue(TEXT("Protected non-snapshot polygon record enqueues"), Queue.Enqueue(MoveTemp(Protected), 50.));
+		TestTrue(TEXT("Snapshot enqueues after protected record"), Queue.Enqueue(MakePolygon(15., 64), 50.1));
+		Evicted.Reset();
+		TestTrue(TEXT("Text evicts the TileSnapshot, not the protected record"),
+			Queue.Enqueue(MakeText(16., TEXT("RowE")), 50.2, &Evicted));
+		TestEqual(TEXT("One snapshot evicted while protected record stays"), Evicted.Num(), 1);
+		if (Evicted.Num() == 1)
+		{
+			TestEqual(TEXT("Evicted record is TileSnapshot"), Evicted[0].Polygon.Kind, ENavigationTileDebugRecordKind::TileSnapshot);
+		}
+		TestTrue(TEXT("First dequeued record is the protected kind even past MaxAge"), Queue.Dequeue(Out, 110.));
+		TestEqual(TEXT("Protected record kind matches"), Out.Polygon.Kind, ProtectedKind);
+		TestTrue(TEXT("Second dequeued record is RowE"), Queue.Dequeue(Out, 110.));
+		TestEqual(TEXT("RowE follows protected record"), Out.Text, FString(TEXT("RowE")));
+	}
+
 	return !HasAnyErrors();
 }
 

@@ -1758,6 +1758,7 @@ void SNavigationViewportOverlay::UpdatePathfindInspector(TOptional<double> Curso
 	const bool bCardCurrent = PathfindingCardRevision == View.SelectionRevision
 		&& (PathfindingInspectorTime == Time || bEvidenceCurrent) && PathfindingInspectorWorldId == Model->SelectedWorldId;
 	if (bCardCurrent && PathfindingVerifiedModelRevision == Model->Revision
+		&& PathfindingVerifiedDirtyCacheRevision == View.DirtyCacheRevision
 		&& (PathfindingModelRevision == Model->Revision || FPlatformTime::Seconds() < PathfindingRebuildDueTime))
 	{
 		return;
@@ -1820,10 +1821,11 @@ void SNavigationViewportOverlay::UpdatePathfindInspector(TOptional<double> Curso
 	PathfindingEvidenceBegin = Time;
 	PathfindingEvidenceEnd = Query && !bRecordedLater ?
 		FMath::Min(NextEvidenceTime, View.GetNextEvidenceTime(View.SelectedQuery, Time)) : Time;
-	PathfindingVerifiedModelRevision = Model->Revision;
 	PathfindingVerifyDueTime = FPlatformTime::Seconds() + UE::Navigation::Rewind::GLiveReadSeconds;
 	if (PathfindingCardRevision == View.SelectionRevision && PathfindingEvidenceKey == EvidenceKey)
 	{
+		PathfindingVerifiedModelRevision = Model->Revision;
+		PathfindingVerifiedDirtyCacheRevision = View.DirtyCacheRevision;
 		if (PathfindingModelRevision == Model->Revision)
 		{
 			return;
@@ -1855,6 +1857,9 @@ void SNavigationViewportOverlay::UpdatePathfindInspector(TOptional<double> Curso
 	{
 		return;
 	}
+
+	PathfindingVerifiedModelRevision = Model->Revision;
+	PathfindingVerifiedDirtyCacheRevision = View.DirtyCacheRevision;
 
 	PathfindingRebuildDueTime = -1.;
 	PathfindingLastBuildTime = BuildStartTime;

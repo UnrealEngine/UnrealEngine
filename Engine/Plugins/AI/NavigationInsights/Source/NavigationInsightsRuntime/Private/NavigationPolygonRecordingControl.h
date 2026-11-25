@@ -61,6 +61,12 @@ namespace UE::Navigation
 		Rewind
 	};
 
+	enum class EPolygonRecordingStart : uint8
+	{
+		Initial,
+		Retry
+	};
+
 	/** Preserves an armed preference and endpoint identity without retaining an allocated controller. */
 	struct FPolygonRecordingControlState
 	{
@@ -84,6 +90,7 @@ namespace UE::Navigation
 		bool bDefaultApplied = false;
 		bool bDesiredEnabled = false;
 		bool bHasRecordingLimits = false;
+		bool bPreserveChannelOnStartRetry = false;
 		int32 PolygonWindowTiles = 5;
 		int32 PolygonBytesPerSecond = 262144;
 		bool bShutdown = false;
@@ -109,7 +116,7 @@ namespace UE::Navigation
 		bool KeepViewpoint(const FNavigationPolygonRecordingViewpointMessage& Viewpoint, uint64 ExpectedEndpoint, double Now);
 		bool KeepLocalViewpoint(const FNavigationPolygonRecordingViewpointMessage& Viewpoint, double Now);
 		FPolygonRecordingPublication Clear();
-		FPolygonRecordingPublication RecordingStarted();
+		FPolygonRecordingPublication RecordingStarted(EPolygonRecordingStart Start = EPolygonRecordingStart::Initial);
 		FPolygonRecordingPublication RecordingStopped(
 			EPolygonRecordingChannelOwner ChannelOwner = EPolygonRecordingChannelOwner::Extension);
 		FPolygonRecordingPublication DisableForKillSwitch();
@@ -202,14 +209,15 @@ namespace UE::Navigation
 			Trace::FChannel* Channel = nullptr;
 			bool bOriginalEnabled = false;
 			bool bHasOriginalState = false;
+			bool bNavigationOwned = false;
 		};
 		FRecordingChannelState RecordingChannels[5] =
 		{
-			{TEXT("Object"), nullptr, false, false},
-			{TEXT("ObjectProperties"), nullptr, false, false},
-			{TEXT("Frame"), nullptr, false, false},
-			{TEXT("NavigationEvents"), nullptr, false, false},
-			{TEXT("NavigationPathfinding"), nullptr, false, false}
+			{TEXT("Object"), nullptr, false, false, false},
+			{TEXT("ObjectProperties"), nullptr, false, false, false},
+			{TEXT("Frame"), nullptr, false, false, false},
+			{TEXT("NavigationEvents"), nullptr, false, false, true},
+			{TEXT("NavigationPathfinding"), nullptr, false, false, true}
 		};
 		std::atomic<uint64> StartRevision{0};
 		bool bChannelsResendRequested = false;

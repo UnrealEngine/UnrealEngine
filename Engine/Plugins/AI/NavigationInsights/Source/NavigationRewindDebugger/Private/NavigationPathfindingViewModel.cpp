@@ -101,6 +101,7 @@ void FNavigationPathfindingViewModel::Refresh()
 		QueryDirty.Reset();
 		DirtyQueries.Reset();
 		RepathRowsByQuery.Reset();
+		++DirtyCacheRevision;
 	}
 
 	if (CachedRevision == Model.PathfindingRevision)

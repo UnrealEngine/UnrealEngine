@@ -459,9 +459,10 @@ namespace UE::Navigation
 			const bool bExpired = ActiveRecording->Backlog.IsHeadExpired(Now);
 			const ANavigationData* const Owner = Head->Owner.Get();
 			const bool bPolygon = Head->Kind == ENavigationDebugRecordKind::Polygon;
+			const bool bThrottledSnapshot = bPolygon && Head->Polygon.Kind == ENavigationTileDebugRecordKind::TileSnapshot;
 			const uint64 Bytes = bPolygon ? Head->Polygon.GetSizeBytes() : 0;
 			const bool bNeedsLargerBurst = Bytes > Rate * FMath::Clamp(static_cast<double>(GBacklogSeconds), 0., FNavigationDebugRecordQueue::MaximumAge);
-			if (!bExpired && Owner && bPolygon && IsNavigationTileDebugEnabled()
+			if (!bExpired && Owner && bThrottledSnapshot && IsNavigationTileDebugEnabled()
 				&& ActiveRecording->ByteTokens < Bytes
 				&& !(bNeedsLargerBurst && ActiveRecording->ByteTokens >= 0.))
 			{
@@ -508,7 +509,16 @@ namespace UE::Navigation
 				if (NavMesh && IsNavigationTileDebugEnabled())
 				{
 					WriteNavigationTileDebugRecord(*NavMesh, Record.Polygon);
-					ActiveRecording->ByteTokens -= Bytes;
+					if (bThrottledSnapshot)
+					{
+						ActiveRecording->ByteTokens -= Bytes;
+					}
+					else if (ActiveRecording->ByteTokens > 0.)
+					{
+						// Non-snapshot control records bypass throttling so they never stall behind snapshot debt,
+						// and debit only available tokens so a burst cannot starve or expire later snapshots.
+						ActiveRecording->ByteTokens = FMath::Max(0., ActiveRecording->ByteTokens - Bytes);
+					}
 				}
 #endif
 			}

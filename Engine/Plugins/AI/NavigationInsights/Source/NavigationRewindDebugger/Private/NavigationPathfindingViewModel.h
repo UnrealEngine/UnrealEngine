@@ -228,6 +228,8 @@ public:
 	TSet<uint64> FocusedOwners;
 	uint64 SelectionRevision = 0;
 	uint64 HoverRevision = 0;
+	/** Advances whenever the dirty-relationship and repath caches reset, including after a deferred live refresh. */
+	uint64 DirtyCacheRevision = 0;
 	uint64 GetIndexEpoch() const
 	{
 		return IndexEpoch;
