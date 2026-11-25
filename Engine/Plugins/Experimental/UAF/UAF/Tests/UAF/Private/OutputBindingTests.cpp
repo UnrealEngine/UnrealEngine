@@ -9,6 +9,10 @@
 #include "RigVMCore/RigVM.h"
 #include "Variables/UAFInputVariableContext.h"
 #include "Variables/VariableOverridesCollection.h"
+#include "RigVMCore/RigVMMemoryStorage.h"
+#include "RigVMCore/RigVMTraitScope.h"
+#include "RigVMTrait_OverrideVariables.h"
+#include "VariableOverrides.h"
 #include "InstanceTaskContext.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInitMethod.h"
@@ -87,6 +91,11 @@ struct FOutputBindingTestFixture
 		Asset->VariableScopes.Add(TEXT("Wide"), EUAFVariableScope::Internal);
 		Asset->RebuildVariableNameIndex();
 		return Asset;
+	}
+
+	static void AddVariableStruct(UUAFRigVMAsset* InAsset, const UScriptStruct* InStruct)
+	{
+		InAsset->ReferencedVariableStructs.Add(InStruct);
 	}
 
 	static void InitHosted(FUAFAssetInstance& InInstance, UUAFRigVMAsset* InAsset, const TSharedPtr<FUAFAssetInstance>& InHost)
@@ -196,7 +205,7 @@ TEST_CASE("OutputBinding::WholeWritesMatchVariableSetter", "[UAF][unit][MustPass
 
 TEST_CASE("OutputBinding::InstanceOverridesOnlyReachInternalAndLocal", "[UAF][unit][MustPass]")
 {
-	for (EUAFVariableScope Scope : { EUAFVariableScope::Input, EUAFVariableScope::Output, EUAFVariableScope::Internal, EUAFVariableScope::Local })
+	for (EUAFVariableScope Scope : { EUAFVariableScope::Input, EUAFVariableScope::Output, EUAFVariableScope::Internal, EUAFVariableScope::Local, EUAFVariableScope::Parameter })
 	{
 		CAPTURE(Scope);
 		UUAFSharedVariables* Asset = FOutputBindingTestFixture::CreateAsset(Scope);
@@ -207,7 +216,7 @@ TEST_CASE("OutputBinding::InstanceOverridesOnlyReachInternalAndLocal", "[UAF][un
 		Overrides->Collection.Emplace(Asset, MoveTemp(Values));
 		TUniquePtr<FUAFAssetInstance> Instance;
 		{
-			// Input and Output overrides are rejected with an expected error
+			// Input, Output and Parameter overrides are rejected with an expected error
 			LOG_SCOPE_VERBOSITY_OVERRIDE(LogAnimation, ELogVerbosity::Fatal);
 			Instance = FOutputBindingTestFixture::CreateInstance(Asset, nullptr, Overrides);
 		}
@@ -216,7 +225,7 @@ TEST_CASE("OutputBinding::InstanceOverridesOnlyReachInternalAndLocal", "[UAF][un
 		REQUIRE(Instance->GetVariable(Reference, Value) == EPropertyBagResult::Success);
 		const bool bUsesOverride = Scope == EUAFVariableScope::Internal || Scope == EUAFVariableScope::Local;
 		CHECK(Value == (bUsesOverride ? OverrideValue : 5.0f));
-		if (Scope != EUAFVariableScope::Input)
+		if (IsAnimationWritable(Scope))
 		{
 			REQUIRE(Instance->SetVariable(Reference, 41.0f) == EPropertyBagResult::Success);
 			CHECK(OverrideValue == (bUsesOverride ? 41.0f : 39.0f));
@@ -237,6 +246,76 @@ TEST_CASE("OutputBinding::InputAndForeignLocalAreRejected", "[UAF][unit][MustPas
 	TUniquePtr<FUAFAssetInstance> Referencer = FOutputBindingTestFixture::CreateInstance(Owner, PrivateProvider);
 	Writer.SetBinding(FOutputBindingTestFixture::Bind(PrivateProvider, TEXT("Value")));
 	CHECK_FALSE(Writer.SetValue(Referencer.Get(), 99.0f));
+}
+
+TEST_CASE("OutputBinding::ParameterTargetsAreRejected", "[UAF][unit][MustPass]")
+{
+	UUAFSharedVariables* Asset = FOutputBindingTestFixture::CreateAsset(EUAFVariableScope::Parameter);
+	TUniquePtr<FUAFAssetInstance> Instance = FOutputBindingTestFixture::CreateInstance(Asset);
+
+	// Each refused write logs an expected warning.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogAnimation, ELogVerbosity::Error);
+
+	FBindableOutputFloat Writer;
+	Writer.SetBinding(FOutputBindingTestFixture::Bind(Asset, TEXT("Value")));
+	CHECK_FALSE(Writer.SetValue(Instance.Get(), 99.0f));
+
+	FBindableOutputDouble FieldWriter;
+	FieldWriter.SetBinding(FOutputBindingTestFixture::Bind(Asset, TEXT("Position"), TEXT("X")));
+	CHECK_FALSE(FieldWriter.SetValue(Instance.Get(), 99.0));
+
+	float Value = 0.0f;
+	FVector Position = FVector::ZeroVector;
+	REQUIRE(Instance->GetVariable(FAnimNextVariableReference::FromNameUnqualified("Value", Asset), Value) == EPropertyBagResult::Success);
+	REQUIRE(Instance->GetVariable(FAnimNextVariableReference::FromNameUnqualified("Position", Asset), Position) == EPropertyBagResult::Success);
+	CHECK(Value == 5.0f);
+	CHECK(Position == FVector(2.0, 3.0, 4.0));
+}
+
+TEST_CASE("OutputBinding::OverrideTraitSkipsParameters", "[UAF][unit][MustPass]")
+{
+	for (EUAFVariableScope Scope : { EUAFVariableScope::Internal, EUAFVariableScope::Parameter })
+	{
+		CAPTURE(Scope);
+		UUAFSharedVariables* Asset = FOutputBindingTestFixture::CreateAsset(Scope);
+
+		FRigVMTrait_OverrideVariablesForAsset Trait;
+		Trait.Asset = Asset;
+		Trait.Overrides.Emplace(TEXT("Value"), FAnimNextParamType::GetType<float>(), TEXT("39.0"));
+
+		float OverrideValue = 39.0f;
+		const FPropertyBagPropertyDesc* ValueDesc = Asset->GetInternalVariableDefaults().FindPropertyDescByName(TEXT("Value"));
+		REQUIRE(ValueDesc != nullptr);
+		const FRigVMMemoryHandle Handle(reinterpret_cast<uint8*>(&OverrideValue), ValueDesc->CachedProperty, nullptr);
+		const FRigVMTraitScope TraitScope(&Trait, FRigVMTrait_OverrideVariablesForAsset::StaticStruct(), MakeConstArrayView(&Handle, 1));
+
+		TArray<FVariableOverrides> Overrides;
+		Trait.GenerateOverrides(TraitScope, Overrides);
+		CHECK(Overrides.Num() == (Scope == EUAFVariableScope::Parameter ? 0 : 1));
+	}
+}
+
+TEST_CASE("OutputBinding::ReadVariableReadsBitfieldBools", "[UAF][unit][MustPass]")
+{
+	const UScriptStruct* Struct = FUAFBitfieldBoolTestStruct::StaticStruct();
+	UUAFSharedVariables* Asset = FOutputBindingTestFixture::CreateAsset();
+	FOutputBindingTestFixture::AddVariableStruct(Asset, Struct);
+	TUniquePtr<FUAFAssetInstance> Instance = FOutputBindingTestFixture::CreateInstance(Asset);
+
+	for (const TPair<FName, bool>& Expected : { TPair<FName, bool>(GET_MEMBER_NAME_CHECKED(FUAFBitfieldBoolTestStruct, bFirst), false),
+		TPair<FName, bool>(GET_MEMBER_NAME_CHECKED(FUAFBitfieldBoolTestStruct, bSecond), true) })
+	{
+		CAPTURE(Expected.Key);
+		const FProperty* Property = Struct->FindPropertyByName(Expected.Key);
+		REQUIRE(Property != nullptr);
+
+		bool bValue = !Expected.Value;
+		CHECK(Instance->ReadVariable<bool>(FAnimNextVariableReference::FromProperty(Property, Struct), [&bValue](const bool& bInValue)
+		{
+			bValue = bInValue;
+		}) == EPropertyBagResult::Success);
+		CHECK(bValue == Expected.Value);
+	}
 }
 
 TEST_CASE("OutputBinding::DebugAccessOnlyReachesInternalAndLocal", "[UAF][unit][MustPass]")

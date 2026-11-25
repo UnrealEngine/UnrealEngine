@@ -34,6 +34,7 @@ FUAFAssetInstance* GetFirstUAFAssetInstance(FChooserEvaluationContext& Context)
 
 // Bindables only resolve values for reading.  Parameters which write, or which need the live
 // storage itself, resolve Variable and SubProperty bindings to the bound property here.
+// Every caller writes, so Parameter variables fail to resolve.
 // Function bindings have no storage, so never resolve.
 bool AccessBoundProperty(const FBindableValueBase& Bindable, FUAFAssetInstance* Instance, TFunctionRef<bool(const FProperty*, uint8*)> InFunction)
 {
@@ -44,7 +45,7 @@ bool AccessBoundProperty(const FBindableValueBase& Bindable, FUAFAssetInstance* 
 	}
 
 	bool bResult = false;
-	const EPropertyBagResult Result = Instance->AccessVariableProperty(Binding->SourceVariable,
+	const EPropertyBagResult Result = Instance->WriteVariableProperty(Binding->SourceVariable,
 		[Binding, &InFunction, &bResult](const FProperty* Property, TArrayView<uint8> Data)
 		{
 			if (Binding->SourceType == EUAFBindingSourceType::Variable)
@@ -602,7 +603,7 @@ bool FStructAnimProperty::SetValue(FChooserEvaluationContext& Context, const FIn
 	// Copying through the raw property keeps this to an exact type match.  Writing through
 	// FBindableOutputStruct instead would let a struct which is merely a base of the bound type
 	// through, and copy only that base slice over it, leaving the remainder of it stale.
-	const EPropertyBagResult Result = Instance->AccessVariableProperty(Binding->TargetVariable,
+	const EPropertyBagResult Result = Instance->WriteVariableProperty(Binding->TargetVariable,
 		[Binding, ScriptStruct, &InValue, &bWritten](const FProperty* RootProperty, TArrayView<uint8> Data)
 		{
 			uint8* Address = Data.GetData();

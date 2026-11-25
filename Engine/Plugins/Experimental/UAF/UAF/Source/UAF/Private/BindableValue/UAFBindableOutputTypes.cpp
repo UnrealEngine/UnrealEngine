@@ -25,7 +25,7 @@ EPropertyBagResult FBindableOutputBase::SetValueInternal(FUAFAssetInstance* InIn
 	case EUAFBindingTargetType::SubProperty:
 		{
 			EPropertyBagResult Result = EPropertyBagResult::PropertyNotFound;
-			InInstance->AccessVariableProperty(Destination->TargetVariable, [Destination, &Result, &InType, InValue](const FProperty* Root, TArrayView<uint8> Memory)
+			InInstance->WriteVariableProperty(Destination->TargetVariable, [Destination, &Result, &InType, InValue](const FProperty* Root, TArrayView<uint8> Memory)
 			{
 				uint8* Address = Memory.GetData();
 				if (const FProperty* Leaf = Destination->ResolveTargetProperty(Root, &Address))

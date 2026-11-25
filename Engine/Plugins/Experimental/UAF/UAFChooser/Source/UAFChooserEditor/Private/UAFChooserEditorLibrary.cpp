@@ -494,7 +494,7 @@ bool UUAFChooserEditorLibrary::SetColumnInputVariableBinding(UChooserTable* Choo
 	if (!VariableProperty)
 	{
 		Warn(Chooser, Function, FString::Printf(TEXT("No UAF variable named '%s' found%s"), *VariableName.ToString(),
-			Rules.bOutput ? TEXT(" (output columns can't write Input scope variables)") : TEXT("")));
+			Rules.bOutput ? TEXT(" (output columns can't write Input or Parameter scope variables)") : TEXT("")));
 		return false;
 	}
 	if (MatchingProviders.Num() > 1)
@@ -539,9 +539,9 @@ bool UUAFChooserEditorLibrary::SetColumnInputVariableBinding(UChooserTable* Choo
 		{
 			Reason = TEXT("Local scope variables are private to their asset");
 		}
-		else if (Variable && Rules.bRequireWritableScope && Variable->GetVariableScope() == EUAFVariableScope::Input)
+		else if (Variable && Rules.bRequireWritableScope && UE::UAF::IsReadOnlyInsideUAF(Variable->GetVariableScope()))
 		{
-			Reason = TEXT("UAF can't write Input scope variables");
+			Reason = TEXT("UAF can't write Input or Parameter scope variables");
 		}
 		else
 		{

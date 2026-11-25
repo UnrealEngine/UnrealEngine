@@ -191,7 +191,7 @@ FVariableBagBuilder::FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEdito
 		// A Parameter whose type has no bindable gets no binding row on the nodes that instance the asset.
 		if (UE::UAF::IsParameter(InScope) && UE::UAF::BindableValue::FindBindableStructForType(InType) == nullptr)
 		{
-			InCompileContext.GetAssetCompileContext().VariableWarning(InVariable, LOCTEXT("UnbindableParameterFound", "is a Parameter of type '{0}', which no node can bind, so it behaves as Internal"), FText::FromString(InType.ToString()));
+			InCompileContext.GetAssetCompileContext().VariableWarning(InVariable, LOCTEXT("UnbindableParameterFound", "is a Parameter of type '{0}', which no node can bind, so it always holds its default value"), FText::FromString(InType.ToString()));
 		}
 
 		int32 Index = StructEntryInfos.Add(
@@ -3418,6 +3418,18 @@ bool FUtils::IsInputScopeVariable(const FAnimNextVariableReference& InReference)
 	return VariableInterface->GetVariableScope() == EUAFVariableScope::Input;
 }
 
+bool FUtils::IsReadOnlyScopeVariable(const FAnimNextVariableReference& InReference)
+{
+	if (IsInputScopeVariable(InReference))
+	{
+		return true;
+	}
+
+	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InReference.GetObject());
+	const UUAFRigVMAssetEditorData* ProviderEditorData = ProviderAsset != nullptr ? GetEditorData<const UUAFRigVMAssetEditorData>(ProviderAsset) : nullptr;
+	const IUAFRigVMVariableInterface* VariableInterface = ProviderEditorData != nullptr ? Cast<IUAFRigVMVariableInterface>(ProviderEditorData->FindEntry(InReference.GetName())) : nullptr;
+	return VariableInterface != nullptr && UE::UAF::IsParameter(VariableInterface->GetVariableScope());
+}
 
 bool FUtils::IsOutputScopeVariable(const FAnimNextVariableReference& InReference)
 {

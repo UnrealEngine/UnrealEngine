@@ -5,6 +5,9 @@
 #include "AnimNextRigVMAsset.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "EngineLogs.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
 #include "UAFAssetInstance.h"
@@ -116,10 +119,71 @@ TEST_CASE("AssetParameterBindings::ConstantsAreWrittenPerInstance", "[UAF][UAFAn
 	CHECK(GetVar<float>(InstanceA, Asset, TEXT("Speed")) == 5.0f);
 	CHECK(GetVar<float>(InstanceB, Asset, TEXT("Speed")) == 7.0f);
 
-	// A constant applies once, so a value animation writes later survives the next update.
-	CHECK(InstanceA.SetVariable(FAnimNextVariableReference::FromName(TEXT("Speed"), Asset), 9.0f) == EPropertyBagResult::Success);
+	// A constant applies once, so Update leaves the value Initialize wrote.
+	BindingsA.Bindings.GetValueStruct<FBindableFloat>(TEXT("Speed")).GetValue()->SetConstantValue(11.0f);
 	ApplyA.Update(InstanceA, nullptr);
-	CHECK(GetVar<float>(InstanceA, Asset, TEXT("Speed")) == 9.0f);
+	CHECK(GetVar<float>(InstanceA, Asset, TEXT("Speed")) == 5.0f);
+}
+
+TEST_CASE("AssetParameterBindings::ParametersAreReadOnlyInsideUAF", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	UUAFSharedVariables* Asset = CreateParameterAsset();
+
+	FUAFAssetParameterBindings Bindings;
+	AddBinding<FBindableFloat>(Bindings, TEXT("Speed")).SetConstantValue(5.0f);
+
+	FUAFAssetInstance Instance(Asset, nullptr);
+	FAssetParameterBindingsInstance Apply;
+	Apply.Initialize(Bindings, Instance, nullptr);
+
+	const FAnimNextVariableReference Speed = FAnimNextVariableReference::FromName(TEXT("Speed"), Asset);
+	const FAnimNextVariableReference Hidden = FAnimNextVariableReference::FromName(TEXT("Hidden"), Asset);
+
+	// Each refused write logs an expected warning.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogAnimation, ELogVerbosity::Error);
+
+	SECTION("SetVariable rejects a Parameter")
+	{
+		CHECK(Instance.SetVariable(Speed, 9.0f) == EPropertyBagResult::PropertyNotFound);
+		CHECK(GetVar<float>(Instance, Asset, TEXT("Speed")) == 5.0f);
+	}
+
+	SECTION("AccessVariable rejects a Parameter")
+	{
+		bool bCalled = false;
+		CHECK(Instance.AccessVariable<float>(Speed, [&bCalled](float&) { bCalled = true; }) == EPropertyBagResult::PropertyNotFound);
+		CHECK_FALSE(bCalled);
+	}
+
+	SECTION("WriteVariableProperty rejects a Parameter")
+	{
+		bool bCalled = false;
+		CHECK(Instance.WriteVariableProperty(Speed, [&bCalled](const FProperty*, TArrayView<uint8>) { bCalled = true; }) == EPropertyBagResult::PropertyNotFound);
+		CHECK_FALSE(bCalled);
+	}
+
+	SECTION("ReadVariable reads a Parameter in place")
+	{
+		float Value = 0.0f;
+		CHECK(Instance.ReadVariable<float>(Speed, [&Value](const float& InValue) { Value = InValue; }) == EPropertyBagResult::Success);
+		CHECK(Value == 5.0f);
+	}
+
+	SECTION("A Parameter stays readable")
+	{
+		float Value = 0.0f;
+		CHECK(Instance.AccessVariableProperty(Speed, [&Value](const FProperty*, TArrayView<uint8> InData) { Value = *reinterpret_cast<const float*>(InData.GetData()); }) == EPropertyBagResult::Success);
+		CHECK(Value == 5.0f);
+	}
+
+	SECTION("An Internal variable stays writable")
+	{
+		CHECK(Instance.SetVariable(Hidden, 9.0f) == EPropertyBagResult::Success);
+		CHECK(GetVar<float>(Instance, Asset, TEXT("Hidden")) == 9.0f);
+
+		CHECK(Instance.WriteVariableProperty(Hidden, [](const FProperty*, TArrayView<uint8> InData) { *reinterpret_cast<float*>(InData.GetData()) = 4.0f; }) == EPropertyBagResult::Success);
+		CHECK(GetVar<float>(Instance, Asset, TEXT("Hidden")) == 4.0f);
+	}
 }
 
 TEST_CASE("AssetParameterBindings::BoundEntriesTrackTheirSource", "[UAF][UAFAnimNode][unit][MustPass]")

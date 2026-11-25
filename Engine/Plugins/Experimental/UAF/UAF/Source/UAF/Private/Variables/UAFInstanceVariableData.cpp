@@ -906,6 +906,46 @@ EPropertyBagResult FUAFInstanceVariableData::AccessInternalVariable(
 	return EPropertyBagResult::PropertyNotFound;
 }
 
+EPropertyBagResult FUAFInstanceVariableData::ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+{
+	TArrayView<uint8> Data;
+	EPropertyBagResult Result = EPropertyBagResult::PropertyNotFound;
+
+	FResolvedContainerSlot Slot;
+	if (ResolveContainerSlot(InVariable, Slot))
+	{
+		// A native struct's bool can be a bitfield that shares its byte, so read a copy.
+		if (InType == FAnimNextParamType::GetType<bool>())
+		{
+			if (Slot.Container->GetVariableType(Slot.VariableIndex) != InType)
+			{
+				return EPropertyBagResult::TypeMismatch;
+			}
+
+			bool bValue = false;
+			const TArrayView<uint8> ValueView(reinterpret_cast<uint8*>(&bValue), sizeof(bool));
+			Result = Slot.Container->GetVariable(Slot.VariableIndex, InType, ValueView);
+			if (Result == EPropertyBagResult::Success)
+			{
+				InFunction(ValueView);
+			}
+			return Result;
+		}
+
+		Result = Slot.Container->AccessVariable(Slot.VariableIndex, InType, Data);
+	}
+	else if (IsOutputDomainVariable(InVariable))
+	{
+		Result = AccessOutputVariable(InVariable, InType, Data);
+	}
+
+	if (Result == EPropertyBagResult::Success)
+	{
+		InFunction(Data);
+	}
+	return Result;
+}
+
 EPropertyBagResult FUAFInstanceVariableData::AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult) const
 {
 	using namespace UE::UAF;
@@ -913,6 +953,11 @@ EPropertyBagResult FUAFInstanceVariableData::AccessVariable(const FAnimNextVaria
 	FResolvedContainerSlot Slot;
 	if (ResolveContainerSlot(InVariable, Slot))
 	{
+		if (IsParameter(Slot.Scope))
+		{
+			UE_LOGFMT(LogAnimation, Warning, "AccessVariable: '{Variable}' is a Parameter variable and cannot be accessed for writing from inside UAF", InVariable.GetName());
+			return EPropertyBagResult::PropertyNotFound;
+		}
 		return Slot.Container->AccessVariable(Slot.VariableIndex, InType, OutResult);
 	}
 
@@ -937,6 +982,12 @@ EPropertyBagResult FUAFInstanceVariableData::SetVariable(const FAnimNextVariable
 	FResolvedContainerSlot Slot;
 	if (ResolveContainerSlot(InVariable, Slot))
 	{
+		// Parameter values come from the instancing node's bindings, which write by index.
+		if (IsParameter(Slot.Scope))
+		{
+			UE_LOGFMT(LogAnimation, Warning, "SetVariable: '{Variable}' is a Parameter variable and cannot be written from inside UAF", InVariable.GetName());
+			return EPropertyBagResult::PropertyNotFound;
+		}
 		return Slot.Container->SetVariable(Slot.VariableIndex, InType, InNewValue);
 	}
 
@@ -1169,6 +1220,30 @@ EPropertyBagResult FUAFInstanceVariableData::AccessVariableProperty(const FAnimN
 	if (!ResolveContainerSlot(InVariable, Slot))
 	{
 		return AccessOutputVariableProperty(InVariable, InFunction);
+	}
+
+	const FProperty* Property = nullptr;
+	TArrayView<uint8> Data;
+	Slot.Container->AccessVariableUnchecked(Slot.VariableIndex, Property, Data);
+	InFunction(Property, Data);
+	return EPropertyBagResult::Success;
+}
+
+EPropertyBagResult FUAFInstanceVariableData::WriteVariableProperty(const FAnimNextVariableReference& InVariable,
+	TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction)
+{
+	using namespace UE::UAF;
+
+	FResolvedContainerSlot Slot;
+	if (!ResolveContainerSlot(InVariable, Slot))
+	{
+		return AccessOutputVariableProperty(InVariable, InFunction);
+	}
+
+	if (IsParameter(Slot.Scope))
+	{
+		UE_LOGFMT(LogAnimation, Warning, "WriteVariableProperty: '{Variable}' is a Parameter variable and cannot be written from inside UAF", InVariable.GetName());
+		return EPropertyBagResult::PropertyNotFound;
 	}
 
 	const FProperty* Property = nullptr;

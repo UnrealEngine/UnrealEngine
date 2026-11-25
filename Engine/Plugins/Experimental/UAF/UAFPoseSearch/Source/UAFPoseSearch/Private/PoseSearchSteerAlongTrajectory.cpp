@@ -12,11 +12,11 @@
 namespace UE::UAF::PoseSearch
 {
 	template<typename ValueType>
-	static EPropertyBagResult AccessVariable(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, TFunctionRef<void(ValueType&)> Function)
+	static EPropertyBagResult ReadVariable(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, TFunctionRef<void(const ValueType&)> Function)
 	{
 		while (Instance)
 		{
-			if (EPropertyBagResult::Success == Instance->AccessVariable(Variable, Function))
+			if (EPropertyBagResult::Success == Instance->ReadVariable(Variable, Function))
 			{
 				return EPropertyBagResult::Success;
 			}
@@ -45,15 +45,15 @@ void FEvaluationNotify_PoseSearchSteerAlongTrajectory::Update(UE::UAF::FEvaluati
 			const UNotifyState_PoseSearchSteerAlongTrajectory* SteerAlongTrajectory = CastChecked<UNotifyState_PoseSearchSteerAlongTrajectory>(AnimNotify);
 
 			FVector TrajectoryDirection;
-			auto TransformTrajectoryAccessor = [SteerAlongTrajectory, &TrajectoryDirection](FTransformTrajectory& TransformTrajectory) -> void
+			auto TransformTrajectoryAccessor = [SteerAlongTrajectory, &TrajectoryDirection](const FTransformTrajectory& TransformTrajectory) -> void
 				{
 					const FTransformTrajectorySample A = TransformTrajectory.GetSampleAtTime(SteerAlongTrajectory->StartTrajectorySampleTime, true);
 					const FTransformTrajectorySample B = TransformTrajectory.GetSampleAtTime(SteerAlongTrajectory->EndTrajectorySampleTime, true);
 					TrajectoryDirection = B.Position - A.Position;
 				};
 
-			TFunctionRef<void(FTransformTrajectory&)> TransformTrajectoryAccessorRef = TransformTrajectoryAccessor;
-			if (EPropertyBagResult::Success == AccessVariable(InstanceData.Instance, SteerAlongTrajectory->Trajectory, TransformTrajectoryAccessorRef))
+			TFunctionRef<void(const FTransformTrajectory&)> TransformTrajectoryAccessorRef = TransformTrajectoryAccessor;
+			if (EPropertyBagResult::Success == ReadVariable(InstanceData.Instance, SteerAlongTrajectory->Trajectory, TransformTrajectoryAccessorRef))
 			{
 				if (TrajectoryDirection.Normalize(UE_KINDA_SMALL_NUMBER))
 				{

@@ -1029,7 +1029,7 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidateOutputPropert
 		return Access;
 	}
 	const UObject* TargetProvider = InBinding.TargetVariable.GetObject();
-	if ((Cast<UUAFRigVMAsset>(TargetProvider) || Cast<UScriptStruct>(TargetProvider)) && FUtils::IsInputScopeVariable(InBinding.TargetVariable))
+	if ((Cast<UUAFRigVMAsset>(TargetProvider) || Cast<UScriptStruct>(TargetProvider)) && FUtils::IsReadOnlyScopeVariable(InBinding.TargetVariable))
 	{
 		return EBindingValidationResult::VariableNotWritable;
 	}
@@ -1157,7 +1157,7 @@ FText BindingPropertyUtils::Validation::ResultToText(EBindingValidationResult In
 	    }
 	case EBindingValidationResult::VariableNotWritable:
 		{
-			return LOCTEXT("StatusVariableNotWritable", "Input variables are read-only inside UAF; choose an Output, Internal, or Local destination.");
+			return LOCTEXT("StatusVariableNotWritable", "Input and Parameter variables are read-only inside UAF; choose an Output, Internal, or Local destination.");
 		}
 	case EBindingValidationResult::MissingSharedVariableDependency:
 		{
