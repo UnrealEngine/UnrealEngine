@@ -47,6 +47,9 @@ public:
 	static bool DeserializeV16_18(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader);
 	static bool Deserialize(FUdpDeserializedMessage& DeserializedMessage, const FUdpReassembledMessage& ReassembledMessage);
 
+	/** Returns true if the wire format may be received on protocol 11+. Senders only ever produce CBOR on 11+. */
+	static bool IsSupportedMessageFormat(EUdpMessageFormat MessageFormat);
+
 	template <typename ReturnType>
 	static ReturnType GetMessageType(FMemoryReader& MessageReader);
 };
@@ -356,22 +359,22 @@ bool FUdpDeserializedMessageDetails::DeserializeV11_15(FUdpDeserializedMessage& 
 	}
 
 	// wire format 
-	uint8 FormatId;
+	uint8 FormatId = 0;
 	MessageReader << FormatId;
 	EUdpMessageFormat MessageFormat = (EUdpMessageFormat)FormatId;
-	
+
+	if (MessageReader.IsError() || !IsSupportedMessageFormat(MessageFormat))
+	{
+		UE_LOGF(LogUdpMessaging, Verbose, "Rejected message of type %ls: unsupported wire format %u", *DeserializedMessage.TypeInfo->GetName(), (uint32)FormatId);
+		return false;
+	}
+
 	// create message body
 	DeserializedMessage.MessageData = FMemory::Malloc(DeserializedMessage.TypeInfo->GetStructureSize());
 	DeserializedMessage.TypeInfo->InitializeStruct(DeserializedMessage.MessageData);
 
 	switch (MessageFormat)
 	{
-	case EUdpMessageFormat::Json:
-	{
-		// deserialize json
-		FJsonStructDeserializerBackend Backend(MessageReader);
-		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
-	}
 	case EUdpMessageFormat::CborPlatformEndianness:
 	{
 		// deserialize cbor (using this platform endianness).
@@ -384,15 +387,8 @@ bool FUdpDeserializedMessageDetails::DeserializeV11_15(FUdpDeserializedMessage& 
 		FCborStructDeserializerBackend Backend(MessageReader, ECborEndianness::StandardCompliant, bIsLWCBackwardCompatibilityMode);
 		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
 	}
-	case EUdpMessageFormat::TaggedProperty:
-	{
-		// deserialize message body using tagged property
-		// Hack : this binary serialization should use a more standard protocol, should use cbor
-		DeserializedMessage.TypeInfo->SerializeItem(MessageReader, DeserializedMessage.MessageData, nullptr);
-		return !MessageReader.GetError();
-	}
 	default:
-		// Unsupported format
+		// Unreachable: validated above
 		return false;
 	}
 }
@@ -482,10 +478,16 @@ bool FUdpDeserializedMessageDetails::DeserializeV16_18(FUdpDeserializedMessage& 
 	}
 
 	// wire format 
-	uint8 FormatId;
+	uint8 FormatId = 0;
 	MessageReader << FormatId;
 	EUdpMessageFormat MessageFormat = (EUdpMessageFormat)FormatId;
-	
+
+	if (MessageReader.IsError() || !IsSupportedMessageFormat(MessageFormat))
+	{
+		UE_LOGF(LogUdpMessaging, Verbose, "Rejected message of type %ls: unsupported wire format %u", *DeserializedMessage.TypeInfo->GetName(), (uint32)FormatId);
+		return false;
+	}
+
 	// create message body
 	DeserializedMessage.MessageData = FMemory::Malloc(DeserializedMessage.TypeInfo->GetStructureSize());
 	DeserializedMessage.TypeInfo->InitializeStruct(DeserializedMessage.MessageData);
@@ -493,12 +495,6 @@ bool FUdpDeserializedMessageDetails::DeserializeV16_18(FUdpDeserializedMessage& 
 	constexpr bool bIsLWCBackwardCompatibilityMode = false;
 	switch (MessageFormat)
 	{
-	case EUdpMessageFormat::Json:
-	{
-		// deserialize json
-		FJsonStructDeserializerBackend Backend(MessageReader);
-		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
-	}
 	case EUdpMessageFormat::CborPlatformEndianness:
 	{
 		// deserialize cbor (using this platform endianness).
@@ -511,17 +507,16 @@ bool FUdpDeserializedMessageDetails::DeserializeV16_18(FUdpDeserializedMessage& 
 		FCborStructDeserializerBackend Backend(MessageReader, ECborEndianness::StandardCompliant, bIsLWCBackwardCompatibilityMode);
 		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
 	}
-	case EUdpMessageFormat::TaggedProperty:
-	{
-		// deserialize message body using tagged property
-		// Hack : this binary serialization should use a more standard protocol, should use cbor
-		DeserializedMessage.TypeInfo->SerializeItem(MessageReader, DeserializedMessage.MessageData, nullptr);
-		return !MessageReader.GetError();
-	}
 	default:
-		// Unsupported format
+		// Unreachable: validated above
 		return false;
 	}
+}
+
+bool FUdpDeserializedMessageDetails::IsSupportedMessageFormat(EUdpMessageFormat MessageFormat)
+{
+	return MessageFormat == EUdpMessageFormat::CborPlatformEndianness
+		|| MessageFormat == EUdpMessageFormat::CborStandardEndianness;
 }
 
 FNameOrFTopLevel FUdpDeserializedMessage::PeekMessageTypeInfoName(const FUdpReassembledMessage& PartialMessage)

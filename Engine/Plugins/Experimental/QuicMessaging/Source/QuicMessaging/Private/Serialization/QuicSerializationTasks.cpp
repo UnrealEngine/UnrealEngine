@@ -8,7 +8,6 @@
 #include "Backends/JsonStructSerializerBackend.h"
 #include "Backends/CborStructSerializerBackend.h"
 #include "StructSerializer.h"
-#include "Backends/JsonStructDeserializerBackend.h"
 #include "Backends/CborStructDeserializerBackend.h"
 #include "StructDeserializer.h"
 
@@ -207,9 +206,17 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 	}
 
 	// Wire format 
-	uint8 FormatId;
+	uint8 FormatId = 0;
 	MessageReader << FormatId;
 	EQuicMessageFormat MessageFormat = (EQuicMessageFormat)FormatId;
+
+	// Only CBOR is ever sent; reject anything else before the message struct is created
+	if (MessageReader.IsError()
+		|| (MessageFormat != EQuicMessageFormat::CborPlatformEndianness && MessageFormat != EQuicMessageFormat::CborStandardEndianness))
+	{
+		UE_LOGF(LogQuicMessaging, Verbose, "[DeserializeMessage] Rejected message of type %ls: unsupported wire format %u", *DeserializedMessage->TypeInfo->GetName(), (uint32)FormatId);
+		return false;
+	}
 
 	// Create message body
 	DeserializedMessage->MessageData = FMemory::Malloc(DeserializedMessage->TypeInfo->GetStructureSize());
@@ -217,20 +224,6 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 
 	switch (MessageFormat)
 	{
-
-	case EQuicMessageFormat::Json:
-	{
-		// Deserialize json
-		FJsonStructDeserializerBackend Backend(MessageReader);
-		bool DeserializeResult = FStructDeserializer::Deserialize(DeserializedMessage->MessageData, *DeserializedMessage->TypeInfo, Backend);
-
-		if (!DeserializeResult)
-		{
-			UE_LOGF(LogQuicMessaging, Error, "[DeserializeMessage] Json deserialize result failed");
-		}
-
-		return DeserializeResult;
-	}
 
 	case EQuicMessageFormat::CborPlatformEndianness:
 	{
@@ -260,24 +253,9 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 		return DeserializeResult;
 	}
 
-	case EQuicMessageFormat::TaggedProperty:
-	{
-		// Deserialize message body using tagged property
-		// Hack: this binary serialization should use a more standard protocol, should use cbor
-		DeserializedMessage->TypeInfo->SerializeItem(MessageReader, DeserializedMessage->MessageData, nullptr);
-		bool DeserializeResult = !MessageReader.GetError();
-
-		if (!DeserializeResult)
-		{
-			UE_LOGF(LogQuicMessaging, Error, "[DeserializeMessage] TaggedProperty deserialize result failed");
-		}
-
-		return DeserializeResult;
-	}
-
 	default:
 
-		// Unsupported format
+		// Unreachable: validated above
 		return false;
 		
 	}

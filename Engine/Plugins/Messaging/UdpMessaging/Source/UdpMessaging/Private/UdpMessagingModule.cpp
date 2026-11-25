@@ -729,6 +729,8 @@ void EmptyLinkFunctionForStaticInitializationUdpMessagingTests()
 {
 	// Force references to the object files containing the functions below, to prevent them being
 	// excluded by the linker when the plug-in is compiled into a static library for monolithic builds.
+	extern void EmptyLinkFunctionForStaticInitializationUdpDeserializedMessageTest();
+	EmptyLinkFunctionForStaticInitializationUdpDeserializedMessageTest();
 	extern void EmptyLinkFunctionForStaticInitializationUdpMessageSegmenterTest();
 	EmptyLinkFunctionForStaticInitializationUdpMessageSegmenterTest();
 	extern void EmptyLinkFunctionForStaticInitializationUdpMessageTransportTest();
