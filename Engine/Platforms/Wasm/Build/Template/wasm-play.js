@@ -885,7 +885,16 @@ function reportMessage(text) {
 // section that holds anything but plain elements (a game key with '<' or '>', which the engine writes unescaped) is sent
 // empty. The error message (free text the page itself fills for a trap or a script error) has its frames and the page's URLs
 // reduced (reportMessage), then passes the page's line mask (redactLine), as the log does; the call stack keeps its frames,
-// each URL as its file name (reportStack)
+// each URL as its file name (reportStack). Every other field passes the same reduction and mask (the InfoSec review of web
+// crash reports: a game can write anything in UserActivityHint, BuildURL, GameSessionID or its GameData), unless its value
+// has the form the minimal report lists the field with (reportFields: a GUID or a version label is no free text, and the
+// mask would take a GUID for a token) or it is one of the IDs the report carries as they are (the browser and account IDs,
+// sent only with the player's tick)
+const listedForm = (section, name, value) => {
+  const fields = reportFields[section] || {};
+  const rule = Object.hasOwn(fields, name) ? fields[name] : name.startsWith('MemoryStats.') ? fields['MemoryStats.*'] : null;
+  return rule instanceof RegExp && rule.test(value);
+};
 function standardContext(xml, contact) {
   const internal = /^(true|1)$/i.test(xmlField(xml, 'IsInternalBuild'));
   // (masked as one text, so a key and its value on two lines are masked too)
@@ -915,15 +924,20 @@ function standardContext(xml, contact) {
     const seen = new Set();
     for (const m of body.matchAll(/<([\w.-]+)>([^<]*)<\/\1>/g)) {
       let value = xmlUnescape(m[2]);
+      let done = false;
       if (section === 'RuntimeProperties') {
-        if (Object.hasOwn(set, m[1]) && set[m[1]] !== null) value = set[m[1]];
-        if (m[1] === 'ErrorMessage') value = masked(value);
+        if (Object.hasOwn(set, m[1]) && set[m[1]] !== null) { value = set[m[1]]; done = true; }
         // (a call stack's frames with each URL as its file name, as a minimal report has them: the line mask would mask the
         // page's address in every frame, and the module's file name with it)
-        if (m[1] === 'CallStack') value = reportStack(value);
+        if (m[1] === 'CallStack') { value = reportStack(value); done = true; }
+        // (the portable call stack's frame lines only, as a minimal report has them: the line mask would take a long module
+        // name for a token, and the frame could not be symbolized)
+        if (m[1] === 'PCallStack') { value = reportFields.RuntimeProperties.PCallStack(value); done = true; }
         if (m[1] === 'UserDescription' || m[1] === 'bAllowToBeContacted') continue;
+        if (m[1] === 'MachineId' || m[1] === 'LoginId' || m[1] === 'EpicAccountId') done = true;
         seen.add(m[1]);
       }
+      if (!done && !listedForm(section, m[1], value)) value = masked(value);
       out.push('<' + m[1] + '>' + xmlEscape(value) + '</' + m[1] + '>');
     }
     if (section === 'RuntimeProperties') {
@@ -1169,21 +1183,27 @@ async function crashBuild(url, kind, xml, log) {
     if (withLog) files.push({ name: log.file, data: encode(log.text) });
     body = await zlib(crashContainer(folder, files));
     type = 'application/octet-stream';
-    // FCrashUploadToDataRouter's query: AppID, AppVersion (the engine version), AppEnvironment (Dev for an internal build),
-    // UploadType, UserID (LoginId|EpicAccountId|OperatingSystemId: minimal, each empty, a report carries no id of the player or
-    // browser; standard, the context's LoginId and EpicAccountId as it sends them, so both empty without the player's tick, and
-    // no operating system ID, which the web has none of)
-    // (Data Router refuses a report without an AppVersion: the minimal context the page builds before the engine registered its
-    // crash block has no EngineVersion)
+  }
+  target = crashTarget(url, xml);
+  return { format, kind, guid: crashGuid(xml), target, type, body };
+}
+// Where a report goes, whole (the upload's URL, and what the send dialog's details show): the endpoint without a fragment; the
+// crc format adds FCrashUploadToDataRouter's query: AppID, AppVersion (the engine version), AppEnvironment (Dev for an internal
+// build), UploadType, UserID (LoginId|EpicAccountId|OperatingSystemId: minimal, each empty, a report carries no id of the player
+// or browser; standard, the context's LoginId and EpicAccountId as it sends them, so both empty without the player's tick, and
+// no operating system ID, which the web has none of)
+// (Data Router refuses a report without an AppVersion: the minimal context the page builds before the engine registered its
+// crash block has no EngineVersion)
+function crashTarget(url, xml) {
+  const u = new URL(url);
+  u.hash = '';
+  if (pageMeta('ue-crash-format', 'json') === 'crc') {
     const params = new URLSearchParams({ AppID: 'CrashReporter', AppVersion: xmlField(xml, 'EngineVersion') || 'Wasm-unknown',
       AppEnvironment: /^(true|1)$/i.test(xmlField(xml, 'IsInternalBuild')) ? 'Dev' : 'Release', UploadType: 'crashreports',
       UserID: crashDetail() === 'standard' ? [xmlField(xml, 'LoginId'), xmlField(xml, 'EpicAccountId')].map((v) => v.replace(/[^\w-]/g, '').slice(0, 64)).join('|') + '|' : '||' });
-    const u = new URL(url);
-    u.hash = '';
     params.forEach((v, k) => u.searchParams.set(k, v));
-    target = u.toString();
   }
-  return { format, kind, guid: crashGuid(xml), target, type, body };
+  return u.toString();
 }
 // One upload of a built report (crashBuild); a retry sends the same bytes
 async function crashPost(r) {
@@ -1256,13 +1276,13 @@ function playerContext(prepared, player) {
   return withPlayer(contact && crashDetail() === 'standard' ? leavingContext(prepared.full, true) : prepared.xml, player);
 }
 // What the dialog's "Show details" shows: the files the report is made of, as they leave (the json format's body, or the crc
-// container's files, a standard report's log too), and where they go (the endpoint's origin and path)
+// container's files, a standard report's log too), and where they go (the whole URL the upload uses, its query included)
 function reportPreview(prepared, xml) {
   const format = pageMeta('ue-crash-format', 'json') === 'crc' ? 'crc' : 'json';
   const log = prepared.log;
   const withLog = !!(log && log.file && log.text);
   const report = crashJson(prepared.kind, xml, log);
-  const to = 'POST ' + crashEndpoint(prepared.url) + '\n\n';
+  const to = 'POST ' + crashTarget(prepared.url, xml) + '\n\n';
   return format === 'json' ? to + JSON.stringify({ ...report, context: xml, ...(withLog ? { log_text: log.text } : {}) }, null, 1)
     : to + 'CrashContext.runtime-xml\n' + xml + '\nWasmCrashInfo.json\n' + JSON.stringify(report, null, 1) + (withLog ? '\n' + log.file + '\n' + log.text : '');
 }

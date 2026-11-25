@@ -101,7 +101,10 @@ What CrashReportClient uploads from a desktop game (`FPrimaryCrashProperties::Up
   frames the engine appends to a fatal message (lines in a frame's own form) written as `CallStack`'s are, and any other URL
   of the page's own origin (or a `blob:` URL, parentheses in its path included) reduced to its file name, then passes the
   page's line mask ([PageContract.md](PageContract.md), Log masking) line by line; `CallStack` keeps its frames, each URL as its
-  file name, as in a minimal report (the page's address is in every frame). The engine's `GPUBreadcrumbs` block (a nested
+  file name, as in a minimal report (the page's address is in every frame). Every other field (`UserActivityHint`,
+  `GameSessionID`, a `BuildURL`, a game's `GameData`: a game can write anything there) passes the same reduction and line
+  mask, unless its value has the form the [minimal report](#what-leaves) lists the field with (a GUID, a
+  version label, a number) or it is one of the IDs above, sent as they are. The engine's `GPUBreadcrumbs` block (a nested
   block in `RuntimeProperties`) is left out. A section that holds anything else but plain elements is sent empty, as in a
   minimal report.
 - `<Project>.log` (`crc`; `json`: `log_text`), with `bSendLogFile`: the game's log of this page load from the site's storage
@@ -209,7 +212,8 @@ CrashGUID <guid>: ...`). The endpoint's query is never logged. The error card's 
 Under consent `ask`, "Send a report" opens CrashReportClient's dialog inside the error card (UE-415554; `reportDialog` in
 `Build/Template/wasm-play.js`, built by the page so a project's own template gets it too):
 
-- **Show details** / **Hide details**: the report exactly as Send would upload it now: `POST <endpoint origin and path>`, then
+- **Show details** / **Hide details**: the report exactly as Send would upload it now: `POST <the upload's whole URL>` (the
+  `crc` format's query included, its `UserID` too), then
   the `json` body, or the `crc` container's `CrashContext.runtime-xml` and `WasmCrashInfo.json` (and a standard report's log). It follows the comment and the
   contact as they are typed.
 - **Comment** (optional, at most 4000 characters, CrashReportClient's `UserCommentSizeLimit` default): sent as the context's
@@ -371,7 +375,7 @@ Paths are under `Engine/Platforms/Wasm/`; line numbers as of this writing.
 - `Build/Template/wasm-loader.js:824`: with an endpoint, any unhandled `WebAssembly.RuntimeError` rejection stops the game and is reported, a page script's own wasm module's too; an Emscripten abort with no wasm frames carries no wasm stack. A rejection is taken for a trap only when its stack has `wasm-function[N]` frames or an `Aborted(` message; a browser that names frames `$funcN` (a module with a name section) is not stopped on.
 - `Build/Template/wasm-play.js:365`: the game's module is the first `.wasm` in the stage's file list (a Wasm stage has one).
 - `Build/Template/wasm-play.js` (`crashBuild`): under `Minimal` the `crc` format's `UserID` is `||` (each part empty); CrashReportClient always fills `LoginId`, so a receiver that requires it would refuse a minimal report.
-- `Build/Template/wasm-play.js` (`standardContext`, `crashLogFile`): a standard report sends the engine's context fields as the engine wrote them (`UserActivityHint`, `GameData`, `EngineData` included); only `ErrorMessage` and the log pass the page's line mask, and `CallStack` is reduced to its frames. The log is the last 4 MiB of this page load's log; a log kept in memory is not sent.
+- `Build/Template/wasm-play.js` (`standardContext`, `crashLogFile`): a standard report sends every context field the engine wrote; a field that is not in its minimal-report form passes the page's line mask, as `ErrorMessage` and the log do, and `CallStack` is reduced to its frames. The line mask masks values it recognizes (a query, a key's value, a token-like run); free text without one is sent as written. The log is the last 4 MiB of this page load's log; a log kept in memory is not sent.
 - `Build/Template/wasm-play.js` (`reportStack`): a frame is told by its shape; a line of an exception's message that has a frame's exact shape (`at Name (file.js:1:2)`) is kept as a frame, its URL reduced to the file name.
 - `Build/Template/wasm-play.js:393`: a frame's URL query is removed up to its `:line:column`; a query value that itself ends in `:digits` on a frame without a location keeps those digits.
 - `Build/Template/wasm-play.js:348`: a report waits up to 2 s for the engine's context (a reload in that time loses it); an earlier recorded stop can shorten the wait.
