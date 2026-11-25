@@ -1,14 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // VerseTestIncremental: a persistent console host for the Verse compiler front end.
-//
-// One process holds a build manager and a file system for the whole session and compiles the same on-disk project
-// over and over, on command. Each build recreates the source project from the .vproject file, as the editor does, so
-// anything that is meant to survive between builds has to live in the session, not in the project.
-//
-// The host stops after semantic analysis: it links no engine, no UObject system and no VM.
 
+#include "CompileContext.h"
+#include "CompileFileSystem.h"
+#include "CompileSessionImpl.h"
 #include "CountingFileSystem.h"
+#include "FileQueries.h"
 
 #include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
@@ -18,6 +16,7 @@
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CString.h"
 #include "Misc/CommandLine.h"
@@ -83,6 +82,35 @@ uLang::CUTF8String ToUtf8String(const FString& Text)
 	return uLang::CUTF8String(uLang::CUTF8StringView(reinterpret_cast<const char*>(Converted.Get()), static_cast<size_t>(Converted.Length())));
 }
 
+class FCompileFileSystem final : public ICompileFileSystem
+{
+public:
+	explicit FCompileFileSystem(const uLang::TSRef<uLang::IFileSystem>& InInner)
+		: Inner(InInner)
+	{
+	}
+
+	virtual TValueOrError<TArray<uint8>, FString> ReadFile(const uLang::CUTF8String& Filename) override
+	{
+		// Not called when the file is empty.
+		TArray<uint8> Bytes;
+		const bool bRead = Inner->FileRead(Filename.AsCString(), [&Bytes](size_t NumBytes) -> void*
+		{
+			Bytes.SetNumUninitialized(static_cast<int32>(NumBytes));
+			return Bytes.GetData();
+		});
+
+		if (!bRead)
+		{
+			return MakeError(FString::Printf(TEXT("Could not open `%s`."), *ToFString(Filename.ToStringView())));
+		}
+		return MakeValue(MoveTemp(Bytes));
+	}
+
+private:
+	uLang::TSRef<uLang::IFileSystem> Inner;
+};
+
 struct FBuildRecord
 {
 	int32 Index = 0;
@@ -99,6 +127,8 @@ class FSession
 public:
 	FSession()
 		: FileSystem(uLang::TSRef<FCountingFileSystem>::New(uLang::TSRef<uLang::CFileSystem>::New()))
+		, CompileFileSystem(FileSystem)
+		, CompileSession(CompileFileSystem)
 		, BuildManager(MakeBuildManager())
 	{
 		FindSearchDirectories();
@@ -149,6 +179,10 @@ public:
 				Build();
 			}
 		}
+		else if (Command == TEXT("read"))
+		{
+			Read(Arguments.TrimQuotes());
+		}
 		else if (Command == TEXT("files"))
 		{
 			PrintFiles();
@@ -164,7 +198,6 @@ public:
 		return true;
 	}
 
-	/** Selects the project that later builds compile. Returns false if no project file is found. */
 	bool Open(const FString& PathArgument)
 	{
 		FString Path = PathArgument;
@@ -180,11 +213,7 @@ public:
 			return false;
 		}
 
-		// A project can be named by its .vproject file, by that file without the extension, or by the folder that
-		// holds a .vproject of the same name. An absolute path is used as given. A relative one is looked for in this
-		// program's TestProjects folder first, then under the workspace root, then in the directory the program was
-		// launched from, so `open Basic` finds the same project wherever the program was started.
-		// uLang::CSourceFileProject assumes an absolute path, so every candidate is absolute.
+		// uLang::CSourceFileProject assumes an absolute path.
 		TArray<FString> Candidates;
 		const auto AddCandidatesFor = [&Candidates](const FString& FullPath)
 		{
@@ -199,19 +228,9 @@ public:
 			}
 		};
 
-		if (FPaths::IsRelative(Path))
+		for (const FString& FullPath : GetSearchPaths(Path))
 		{
-			for (const FString* BaseDirectory : {&TestProjectsDirectory, &RootDirectory, &LaunchDirectory})
-			{
-				if (!BaseDirectory->IsEmpty())
-				{
-					AddCandidatesFor(FPaths::ConvertRelativePathToFull(*BaseDirectory, Path));
-				}
-			}
-		}
-		else
-		{
-			AddCandidatesFor(FPaths::ConvertRelativePathToFull(Path));
+			AddCandidatesFor(FullPath);
 		}
 
 		for (const FString& Candidate : Candidates)
@@ -234,7 +253,6 @@ public:
 		return false;
 	}
 
-	/** Says where `open` looks for a relative path, in order, and which test projects exist. */
 	void PrintOpenHelp() const
 	{
 		const auto DirectoryOrNotFound = [](const FString& Directory) -> const TCHAR*
@@ -333,7 +351,6 @@ private:
 			}
 		});
 
-		// A new source project on every build: read the project file, find the source files, create the snippets.
 		uLang::TSRef<uLang::CSourceFileProject> Project = uLang::TSRef<uLang::CSourceFileProject>::New(ProjectFilePath, FileSystem, Diagnostics);
 		Record.NumPackages = Project->_Packages.Num();
 		Record.NumSnippets = Project->GetNumSnippets();
@@ -361,6 +378,53 @@ private:
 		LastProject = Project;
 		Builds.Add(Record);
 		PrintBuild(Record);
+	}
+
+	TArray<FString> GetSearchPaths(const FString& Path) const
+	{
+		TArray<FString> SearchPaths;
+		if (FPaths::IsRelative(Path))
+		{
+			for (const FString* BaseDirectory : {&TestProjectsDirectory, &RootDirectory, &LaunchDirectory})
+			{
+				if (!BaseDirectory->IsEmpty())
+				{
+					SearchPaths.AddUnique(FPaths::ConvertRelativePathToFull(*BaseDirectory, Path));
+				}
+			}
+		}
+		if (SearchPaths.IsEmpty())
+		{
+			SearchPaths.Add(FPaths::ConvertRelativePathToFull(Path));
+		}
+		return SearchPaths;
+	}
+
+	void Read(const FString& Path)
+	{
+		if (Path.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Usage: read <path>");
+			return;
+		}
+
+		// A missing file is still read, so that the query reports the error.
+		const TArray<FString> SearchPaths = GetSearchPaths(Path);
+		const FString* FoundPath = SearchPaths.FindByPredicate([](const FString& SearchPath) { return FPaths::FileExists(SearchPath); });
+		const uLang::CUTF8String FullPath = uLang::FilePathUtils::NormalizePath(ToUtf8String(FoundPath != nullptr ? *FoundPath : SearchPaths[0]));
+
+		const TCompileHandle<FFileContents> Handle = CompileSession.ExecuteEntrypoint(ReadFile, FullPath);
+		CompileSession.Execute();
+		const FFileContents* Contents = Handle.Get();
+
+		if (Contents->bValid)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Read %d bytes from %s (handle %llu)", Contents->Bytes.Num(), FullPath.AsCString(), Handle.HandleId);
+		}
+		else
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "%ls (handle %llu)", *Contents->Error, Handle.HandleId);
+		}
 	}
 
 	static void PrintBuild(const FBuildRecord& Record)
@@ -428,6 +492,7 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  open <project> Select the project to compile: a .vproject path, or the name of a test project.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, shows where it looks and lists the test projects.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  build [count]  Recreate the source project from disk and compile it, count times (default 1).");
+		UE_LOGF(LogVerseTestIncremental, Display, "  read <path>    Read one file through the query based compiler.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  files          List the packages and source files of the last build.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  stats          Show one line per build so far: result and file reads.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  help           Show this list.");
@@ -435,14 +500,19 @@ private:
 	}
 
 	uLang::TSRef<FCountingFileSystem> FileSystem;
+
+	// Live as long as the host, so results survive between commands.
+	FCompileFileSystem CompileFileSystem;
+	FCompileSession CompileSession;
+
 	uLang::TSRef<uLang::CProgramBuildManager> BuildManager;
 
-	// Where `open` looks for a relative path, in this order. Each is absolute, or empty if it could not be found.
+	// Where a relative path is looked for, in this order. Empty if not found.
 	FString TestProjectsDirectory;
 	FString RootDirectory;
 	FString LaunchDirectory;
 
-	// The project file that builds compile, as the absolute path the compiler expects.
+	// Absolute path of the open project file.
 	uLang::CUTF8String ProjectFilePath;
 	uLang::TSPtr<uLang::CSourceFileProject> LastProject;
 	TArray<FBuildRecord> Builds;
@@ -457,9 +527,6 @@ void PrintUsage()
 }
 } // namespace
 
-/**
- * entry point
- */
 AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 {
 	FPlatformMisc::CacheLaunchDir();
@@ -515,7 +582,7 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 
 	if (bHasRunSwitch)
 	{
-		// Scripted session: run the given commands and exit. The exit code says whether every build succeeded.
+		// The exit code says whether every build succeeded.
 		TArray<FString> Commands;
 		Script.ParseIntoArray(Commands, TEXT(";"), /*InCullEmpty =*/true);
 		for (const FString& Command : Commands)
@@ -534,7 +601,6 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 		return Session.HasFailedBuild() ? 1 : 0;
 	}
 
-	// Interactive session: read commands until `exit` or the end of input.
 	UE_LOGF(LogVerseTestIncremental, Display, "VerseTestIncremental. Type `help` for the list of commands.");
 	if (!Session.HasProject())
 	{

@@ -1,0 +1,89 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CompileHandle.h"
+
+#include "Containers/Array.h"
+#include "HAL/Platform.h"
+#include "Templates/Function.h"
+#include "Templates/Tuple.h"
+#include "Templates/UnrealTemplate.h"
+
+#include <type_traits>
+
+class ICompileContext;
+class ICompileFileSystem;
+
+struct FPendingQuery
+{
+	/** The slot the query fills in. */
+	uint64 OutputHandleId = 0;
+
+	/** Must all be filled in before the query can run. */
+	TArray<uint64> InputHandleIds;
+
+	/** Calls the query function with its recorded arguments. */
+	TUniqueFunction<void(ICompileContext&)> Run;
+};
+
+class ICompileSession
+{
+public:
+	virtual ~ICompileSession() = default;
+
+	template <typename TOut, typename... TParams, typename... TArgs>
+	TCompileHandle<TOut> ExecuteEntrypoint(void (*Function)(ICompileContext&, TOutputHandle<TOut>, TParams...), TArgs&&... Args)
+	{
+		return RecordQuery(Function, Forward<TArgs>(Args)...);
+	}
+
+	/** Shared by ExecuteEntrypoint and ICompileContext::Execute. */
+	template <typename TOut, typename... TParams, typename... TArgs>
+	TCompileHandle<TOut> RecordQuery(void (*Function)(ICompileContext&, TOutputHandle<TOut>, TParams...), TArgs&&... Args)
+	{
+		TOutputHandle<TOut> OutHandle;
+		OutHandle.HandleId = CreateDataItemSlot();
+
+		TTuple<std::decay_t<TParams>...> Arguments(Forward<TArgs>(Args)...);
+
+		FPendingQuery Query;
+		Query.OutputHandleId = OutHandle.HandleId;
+		Arguments.ApplyAfter([&Query](const auto&... Argument)
+		{
+			(AddInputHandle(Query, Argument), ...);
+		});
+
+		Query.Run = [Function, OutHandle, Arguments = MoveTemp(Arguments)](ICompileContext& Context)
+		{
+			Arguments.ApplyAfter(Function, Context, OutHandle);
+		};
+
+		EnqueueQuery(MoveTemp(Query));
+
+		return OutHandle;
+	}
+
+	virtual void Execute() = 0;
+
+	virtual ICompileFileSystem& GetFileSystem() = 0;
+
+	virtual uint64 CreateDataItemSlot() = 0;
+
+	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, void (*Destroy)(void*)) = 0;
+
+	virtual void* GetDataItem(uint64 HandleId) = 0;
+
+protected:
+	virtual void EnqueueQuery(FPendingQuery&& Query) = 0;
+
+private:
+	template <typename TArgument>
+	static void AddInputHandle(FPendingQuery& Query, const TArgument& Argument)
+	{
+		if constexpr (std::is_base_of_v<TCompileHandleUntyped, TArgument>)
+		{
+			Query.InputHandleIds.Add(Argument.HandleId);
+		}
+	}
+};
