@@ -159,6 +159,39 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.0f, Envelope.EvaluateGain(4.0f, 4.0f))));
 		}
 
+		TEST_METHOD(ALoopsLaterPassesPlayTheWaveBeforeItsStart)
+		{
+			// A loop of the whole wave plays it from its top on its later passes, so the wave before the start holds the level,
+			// while the window from the start still fades in.
+			FWaveformLaneEnvelope Envelope;
+			Envelope.StartSeconds = 1.0f;
+			Envelope.FadeInSeconds = 1.0f;
+			Envelope.LevelLinear = 0.5f;
+			ASSERT_THAT(IsNear(0.0f, Envelope.EvaluateGain(0.5f, 4.0f), UE_KINDA_SMALL_NUMBER));
+			Envelope.bPlaysBeforeStart = true;
+			ASSERT_THAT(IsNear(0.5f, Envelope.EvaluateGain(0.5f, 4.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.25f, Envelope.EvaluateGain(1.5f, 4.0f), UE_KINDA_SMALL_NUMBER));
+		}
+
+		TEST_METHOD(ALaneWithoutAFadeOutHasNoFadeOutBox)
+		{
+			// The fade out's box sits where its ramp starts, a second before the end of a 4 second wave 400 pixels wide.
+			const FVector2f WaveSize(400.0f, 100.0f);
+			const FVector2f FadeOutBox(300.0f, GetWaveformLaneEnvelopeY(1.0f) * WaveSize.Y);
+			FWaveformLaneEnvelope Envelope;
+			Envelope.FadeOutSeconds = 1.0f;
+			ASSERT_THAT(IsTrue(GetWaveformLaneBoxCenter(EWaveformLaneHandle::FadeOut, Envelope, 4.0f, WaveSize).IsSet()));
+			const TOptional<EWaveformLaneHandle> PressedWithFadeOut = FindWaveformLaneHandleAt(Envelope, 4.0f, FadeOutBox, WaveSize, 5.0f);
+			ASSERT_THAT(IsTrue(PressedWithFadeOut.IsSet() && PressedWithFadeOut.GetValue() == EWaveformLaneHandle::FadeOut));
+
+			// A loop never reaches its window's end, so its lane offers no fade out to grab.
+			Envelope.bHasFadeOut = false;
+			ASSERT_THAT(IsFalse(GetWaveformLaneBoxCenter(EWaveformLaneHandle::FadeOut, Envelope, 4.0f, WaveSize).IsSet()));
+			ASSERT_THAT(IsTrue(GetWaveformLaneBoxCenter(EWaveformLaneHandle::Level, Envelope, 4.0f, WaveSize).IsSet()));
+			const TOptional<EWaveformLaneHandle> Pressed = FindWaveformLaneHandleAt(Envelope, 4.0f, FadeOutBox, WaveSize, 5.0f);
+			ASSERT_THAT(IsFalse(Pressed.IsSet() && Pressed.GetValue() == EWaveformLaneHandle::FadeOut));
+		}
+
 		TEST_METHOD(WindowBoundsStayWithinTheWave)
 		{
 			FWaveformLaneEnvelope Envelope;
@@ -195,6 +228,32 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(IsWaveformBinClipped(0.999f, -0.5f, 0.25f)));
 		}
 
+		// Whether Actual holds Expected's lines, point for point.
+		static bool OutlinesMatch(const TArray<TArray<FVector2f>>& Expected, const TArray<TArray<FVector2f>>& Actual)
+		{
+			if (Expected.Num() != Actual.Num())
+			{
+				return false;
+			}
+
+			for (int32 Line = 0; Line < Expected.Num(); ++Line)
+			{
+				if (Expected[Line].Num() != Actual[Line].Num())
+				{
+					return false;
+				}
+
+				for (int32 Point = 0; Point < Expected[Line].Num(); ++Point)
+				{
+					if (!Actual[Line][Point].Equals(Expected[Line][Point], UE_KINDA_SMALL_NUMBER))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
 		TEST_METHOD(EnvelopeOutlineRampsBetweenFloorAndLevel)
 		{
 			FWaveformLaneEnvelope Envelope;
@@ -202,21 +261,26 @@ namespace UE::Subsonic::Editor::Test
 			Envelope.FadeInSeconds = 0.5f;
 			Envelope.FadeOutSeconds = 1.0f;
 
-			const TArray<FVector2f> Expected = { { 0.0f, 0.0f }, { 0.5f, 0.8f }, { 3.0f, 0.8f }, { 4.0f, 0.0f } };
-			const TArray<FVector2f> Outline = BuildWaveformEnvelopeOutline(Envelope, 4.0f);
-			ASSERT_THAT(AreEqual(Expected.Num(), Outline.Num()));
-			for (int32 Index = 0; Index < Expected.Num(); ++Index)
+			// The fade in, the level and the fade out, each its own line.
+			const TArray<TArray<FVector2f>> Expected =
 			{
-				ASSERT_THAT(IsTrue(Outline[Index].Equals(Expected[Index], UE_KINDA_SMALL_NUMBER)));
-			}
+				{ { 0.0f, 0.0f }, { 0.5f, 0.8f } },
+				{ { 0.5f, 0.8f }, { 3.0f, 0.8f } },
+				{ { 3.0f, 0.8f }, { 4.0f, 0.0f } }
+			};
+			ASSERT_THAT(IsTrue(OutlinesMatch(Expected, BuildWaveformEnvelopeOutline(Envelope, 4.0f))));
 
-			// Without fades the outline still starts and ends on the floor, rising straight up to the level.
+			// Without fades, a window over the whole wave draws only the level, with no edge down to the floor at the wave's
+			// own start or end.
 			Envelope.FadeInSeconds = 0.0f;
 			Envelope.FadeOutSeconds = 0.0f;
-			const TArray<FVector2f> Square = BuildWaveformEnvelopeOutline(Envelope, 4.0f);
-			ASSERT_THAT(AreEqual(4, Square.Num()));
-			ASSERT_THAT(IsTrue(Square[1].Equals(FVector2f(0.0f, 0.8f), UE_KINDA_SMALL_NUMBER)));
-			ASSERT_THAT(IsTrue(Square[2].Equals(FVector2f(4.0f, 0.8f), UE_KINDA_SMALL_NUMBER)));
+			const TArray<TArray<FVector2f>> Level = { { { 0.0f, 0.8f }, { 4.0f, 0.8f } } };
+			ASSERT_THAT(IsTrue(OutlinesMatch(Level, BuildWaveformEnvelopeOutline(Envelope, 4.0f))));
+
+			// A window that starts and ends inside the wave draws only its level too: its bars mark its ends.
+			Envelope.StartSeconds = 1.0f;
+			Envelope.EndSeconds = 3.0f;
+			ASSERT_THAT(IsTrue(OutlinesMatch({ { { 1.0f, 0.8f }, { 3.0f, 0.8f } } }, BuildWaveformEnvelopeOutline(Envelope, 4.0f))));
 
 			ASSERT_THAT(IsTrue(BuildWaveformEnvelopeOutline(Envelope, 0.0f).IsEmpty()));
 		}
@@ -401,23 +465,35 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.5f, DragWaveformLaneHandle(EWaveformLaneHandle::Level, Envelope, 4.0f, 0.0f, -0.2125f), 0.001f)));
 		}
 
-		TEST_METHOD(EnvelopeOutlineFollowsOverlappingFades)
+		TEST_METHOD(OverlappingFadesCrossInAnX)
 		{
-			// The fades overlap across the middle second, where their product stays below the level.
+			// The fades overlap across the middle second: each runs its whole length, crossing the other at 2 s, and no level
+			// line fits between them.
 			FWaveformLaneEnvelope Envelope;
+			Envelope.LevelLinear = 1.0f;
 			Envelope.FadeInSeconds = 2.5f;
 			Envelope.FadeOutSeconds = 2.5f;
-
-			const TArray<FVector2f> Outline = BuildWaveformEnvelopeOutline(Envelope, 4.0f);
-			ASSERT_THAT(IsTrue(Outline.Num() > 4));
-			ASSERT_THAT(IsTrue(Outline[0].Equals(FVector2f(0.0f, 0.0f), UE_KINDA_SMALL_NUMBER)));
-			ASSERT_THAT(IsTrue(Outline.Last().Equals(FVector2f(4.0f, 0.0f), UE_KINDA_SMALL_NUMBER)));
-
-			for (const FVector2f& Point : Outline)
+			const TArray<TArray<FVector2f>> Crossed =
 			{
-				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(Envelope.EvaluateGain(Point.X, 4.0f), Point.Y) || Point.Y == 0.0f));
-				ASSERT_THAT(IsTrue(Point.Y < Envelope.LevelLinear));
-			}
+				{ { 0.0f, 0.0f }, { 2.5f, 1.0f } },
+				{ { 1.5f, 1.0f }, { 4.0f, 0.0f } }
+			};
+			ASSERT_THAT(IsTrue(OutlinesMatch(Crossed, BuildWaveformEnvelopeOutline(Envelope, 4.0f))));
+
+			// A fade longer than the window stops at its far end, at the gain it reaches there; the other fade, of no length,
+			// draws nothing, wherever the window ends.
+			Envelope.FadeInSeconds = 5.0f;
+			Envelope.FadeOutSeconds = 0.0f;
+			ASSERT_THAT(IsTrue(OutlinesMatch({ { { 0.0f, 0.0f }, { 4.0f, 0.8f } } }, BuildWaveformEnvelopeOutline(Envelope, 4.0f))));
+			Envelope.EndSeconds = 3.0f;
+			ASSERT_THAT(IsTrue(OutlinesMatch({ { { 0.0f, 0.0f }, { 3.0f, 0.6f } } }, BuildWaveformEnvelopeOutline(Envelope, 4.0f))));
+
+			Envelope.EndSeconds = -1.0f;
+			Envelope.FadeInSeconds = 0.0f;
+			Envelope.FadeOutSeconds = 5.0f;
+			ASSERT_THAT(IsTrue(OutlinesMatch({ { { 0.0f, 0.8f }, { 4.0f, 0.0f } } }, BuildWaveformEnvelopeOutline(Envelope, 4.0f))));
+			Envelope.StartSeconds = 1.0f;
+			ASSERT_THAT(IsTrue(OutlinesMatch({ { { 1.0f, 0.6f }, { 4.0f, 0.0f } } }, BuildWaveformEnvelopeOutline(Envelope, 4.0f))));
 		}
 	};
 } // namespace UE::Subsonic::Editor::Test

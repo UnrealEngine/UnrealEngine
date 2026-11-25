@@ -3,7 +3,10 @@
 #include "SubsonicSoundContainer.h"
 
 #include "Algo/AllOf.h"
+#include "Containers/Map.h"
+#include "Containers/UnrealString.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/StringBuilder.h"
 #include "Sound/SoundWave.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
@@ -13,6 +16,7 @@
 #include "SubsonicValidation.h"
 #include "Templates/Tuple.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicSoundContainer)
@@ -23,6 +27,14 @@ namespace UE::Subsonic
 	{
 		// Deep enough for any action's layout; stops a struct that holds an instanced struct of its own type.
 		constexpr int32 MaxSearchDepth = 16;
+
+		// Each registered consumer by its action type's path (see SoundContainer::RegisterConsumer), which a type Live Coding
+		// reinstances keeps. Game thread only.
+		TMap<FTopLevelAssetPath, FSoundContainerConsumer>& GetConsumers()
+		{
+			static TMap<FTopLevelAssetPath, FSoundContainerConsumer> Consumers;
+			return Consumers;
+		}
 
 		// The wave Entry names, loaded if it is not yet. Null when it names none or the load fails.
 		USoundWave* LoadEntryWave(const FSoundContainerEntry& Entry)
@@ -375,6 +387,28 @@ namespace UE::Subsonic
 			return GetTypeHash(Entry.SoundWave.ToSoftObjectPath());
 		}
 
+		TOptional<FWindowEndTiming> TimeWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry, float WaveDuration, float Position, float PitchRatio)
+		{
+			const float Duration = FMath::Max(0.0f, WaveDuration);
+			const bool bEndsBeforeTheWave = Entry.StopTime > 0.0f && Entry.StopTime < Duration;
+			if (!bEndsBeforeTheWave && Entry.DecayTime <= 0.0f)
+			{
+				return { };
+			}
+
+			// Along the wave, then in wall seconds at the rate the wave plays.
+			const float EndPosition = bEndsBeforeTheWave ? Entry.StopTime : Duration;
+			const float DecayTime = FMath::Max(0.0f, Entry.DecayTime);
+			const float FadeStart = FMath::Max(EndPosition - DecayTime, Position);
+			const float Rate = FMath::Max(PitchRatio, UE_KINDA_SMALL_NUMBER);
+			return FWindowEndTiming
+			{
+				.FadeDelaySeconds = FMath::Max(0.0f, FadeStart - Position) / Rate,
+				.FadeSeconds = FMath::Max(0.0f, EndPosition - FadeStart) / Rate,
+				.FadeFromLevel = DecayTime > 0.0f ? FMath::Clamp((EndPosition - FadeStart) / DecayTime, 0.0f, 1.0f) : 1.0f
+			};
+		}
+
 		float StackDecibels(float SharedDecibels, float EntryDecibels)
 		{
 			return SharedDecibels + EntryDecibels;
@@ -496,5 +530,86 @@ namespace UE::Subsonic
 			}
 #endif // WITH_EDITORONLY_DATA
 		}
+
+		FName MakeEntryPropertyPath(FName ContainerPath, int32 Index)
+		{
+			TStringBuilder<96> Path;
+			Path << ContainerPath << TEXT('.') << GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData) << TEXT('[') << Index << TEXT(']');
+			return FName(Path);
+		}
+
+		FName MakeWavePropertyPath(FName ContainerPath, int32 Index)
+		{
+			TStringBuilder<128> Path;
+			Path << MakeEntryPropertyPath(ContainerPath, Index) << TEXT('.') << GET_MEMBER_NAME_CHECKED(FSoundContainerEntry, SoundWave);
+			return FName(Path);
+		}
+
+		void RegisterConsumer(const UScriptStruct& ActionStruct, const FSoundContainerConsumer& Consumer)
+		{
+			SoundContainerPrivate::GetConsumers().Add(ActionStruct.GetStructPathName(), Consumer);
+		}
+
+		void UnregisterConsumer(const UScriptStruct& ActionStruct)
+		{
+			SoundContainerPrivate::GetConsumers().Remove(ActionStruct.GetStructPathName());
+		}
+
+		const FSoundContainerConsumer* FindConsumer(const UScriptStruct& ActionStruct)
+		{
+			for (const UStruct* Struct = &ActionStruct; Struct; Struct = Struct->GetSuperStruct())
+			{
+				if (const FSoundContainerConsumer* Consumer = SoundContainerPrivate::GetConsumers().Find(Struct->GetStructPathName()))
+				{
+					return Consumer;
+				}
+			}
+			return nullptr;
+		}
+
+#if WITH_EDITOR
+		bool IsEntryWaveBound(const Core::FSubsonicEventActionBase& Action, FName ContainerPath, int32 EntryIndex)
+		{
+			TStringBuilder<96> EntriesPath;
+			EntriesPath << ContainerPath << TEXT('.') << GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData);
+			return !Action.GetBoundParameterForProperty(MakeWavePropertyPath(ContainerPath, EntryIndex)).IsNone()
+				|| !Action.GetBoundParameterForProperty(MakeEntryPropertyPath(ContainerPath, EntryIndex)).IsNone()
+				|| !Action.GetBoundParameterForProperty(FName(EntriesPath)).IsNone()
+				|| !Action.GetBoundParameterForProperty(ContainerPath).IsNone();
+		}
+
+		bool RemoveBindingsPastEntries(Core::FSubsonicEventActionBase& Action, FName ContainerPath, int32 NumEntries)
+		{
+			// "<ContainerPath>.SoundData[<Index>]" and what follows it.
+			const FString EntryPathPrefix = FString::Printf(TEXT("%s.%s["), *ContainerPath.ToString(), *GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData).ToString());
+
+			TArray<FName> DanglingPaths;
+			for (const TPair<FName, Core::FSubsonicEventActionBoundProperties>& Binding : Action.GetBindings())
+			{
+				for (const FName& Path : Binding.Value.Properties)
+				{
+					const FString PathString = Path.ToString();
+					if (!PathString.StartsWith(EntryPathPrefix, ESearchCase::CaseSensitive))
+					{
+						continue;
+					}
+
+					const int32 CloseIndex = PathString.Find(TEXT("]"), ESearchCase::CaseSensitive, ESearchDir::FromStart, EntryPathPrefix.Len());
+					const FString Digits = CloseIndex == INDEX_NONE ? FString() : PathString.Mid(EntryPathPrefix.Len(), CloseIndex - EntryPathPrefix.Len());
+					if (!Digits.IsEmpty() && Digits.IsNumeric() && FCString::Atoi(*Digits) >= NumEntries)
+					{
+						DanglingPaths.Add(Path);
+					}
+				}
+			}
+
+			for (const FName& Path : DanglingPaths)
+			{
+				Action.RemovePropertyBinding(Path);
+			}
+
+			return !DanglingPaths.IsEmpty();
+		}
+#endif // WITH_EDITOR
 	} // namespace SoundContainer
 } // namespace UE::Subsonic

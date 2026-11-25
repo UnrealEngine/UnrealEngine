@@ -49,6 +49,10 @@ namespace UE::Subsonic::Editor
 				Set("SubsonicEditor.Speaker", new IMAGE_BRUSH_SVG(TEXT("Icons/speaker"), Icon16));
 				Set("SubsonicEditor.Stop.Action", new IMAGE_BRUSH_SVG(TEXT("Icons/stop_action"), Icon16));
 				Set("SubsonicEditor.Shuffle", new IMAGE_BRUSH_SVG(TEXT("Icons/shuffle"), Icon16));
+
+				// The engine's loop icon ("Animation.Loop.Enabled"), dimmed and struck through, for a lane's Loop toggle while
+				// the action plays once.
+				Set("SubsonicEditor.Loop.Off", new IMAGE_BRUSH_SVG(TEXT("Icons/loop_off"), Icon20));
 				Set("SubsonicEditor.Play.Thumbnail", new IMAGE_BRUSH_SVG(TEXT("Icons/play_thumbnail"), Icon64));
 				Set("SubsonicEditor.Play.Thumbnail.Hovered", new IMAGE_BRUSH_SVG(TEXT("Icons/play_thumbnail_hover"), Icon64));
 
@@ -125,6 +129,8 @@ namespace UE::Subsonic::Editor
 				// count of the waves past the first.
 				Set("SubsonicEventCollection.WaveRow", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x16, 0x16, 0x16)), 4.0f, FLinearColor(FColor(0x2C, 0x2C, 0x2C)), 1.0f));
 				Set("SubsonicEventCollection.WaveRow.Expanded", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x18, 0x18, 0x18)), 4.0f, FLinearColor(FColor(0x3D, 0x4A, 0x56)), 1.0f));
+				// Outlines a selector row a dragged wave would replace the wave of.
+				Set("SubsonicEventCollection.WaveRow.DragOver", new FSlateRoundedBoxBrush(FLinearColor::Transparent, 4.0f, FStyleColors::Primary, 2.0f));
 				Set("SubsonicEventCollection.CountBadge", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x2A, 0x2A, 0x2A)), 3.0f));
 
 				Set("SubsonicEditor.WaveformLane", FWaveformLaneStyle());

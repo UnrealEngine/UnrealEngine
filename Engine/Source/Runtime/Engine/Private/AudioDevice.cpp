@@ -5719,7 +5719,12 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 		return;
 	}
 
-	if (Sound->GetDuration() <= FMath::Max(0.0f, SoundDistanceOptimizationLengthCVar))
+	// Only a one-shot can be short, since a loop override can make a short sound loop. If the override forces a sound
+	// set to looping to OneShot instead, then the sound's Duration must be checked, since GetDuration returns INDEFINITELY_LOOPING_DURATION.
+	const float NewSoundDuration = InNewActiveSound.LoopOverride == FActiveSound::ELoopOverride::OneShot
+		? Sound->Duration
+		: Sound->GetDuration();
+	if (InNewActiveSound.IsOneShot() && NewSoundDuration <= FMath::Max(0.0f, SoundDistanceOptimizationLengthCVar))
 	{
 		// TODO: Determine if this check has already been completed at AudioComponent level and skip if so. Also,
 		// unify code paths determining if sound is audible.
@@ -6178,8 +6183,9 @@ void FAudioDevice::ProcessingPendingActiveSoundStops(bool bForceDelete)
 
 				USoundBase* Sound = ActiveSound->GetSound();
 
-				// If the active sound is a one shot, decrement the one shot counter
-				if (Sound && !Sound->IsLooping())
+				// If the active sound is a one shot, decrement the one shot counter. Ask the active sound rather than its
+				// sound, as AddNewActiveSound does when counting, since a loop override can change whether it loops.
+				if (Sound && ActiveSound->IsOneShot())
 				{
 					OneShotCount--;
 				}

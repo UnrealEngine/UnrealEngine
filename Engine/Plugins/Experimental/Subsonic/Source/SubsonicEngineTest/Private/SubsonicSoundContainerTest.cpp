@@ -1,24 +1,47 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ActiveSound.h"
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "AudioThread.h"
+#include "Components/ActorTestSpawner.h"
 #include "CQTest.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "DSP/Dsp.h"
+#include "Internationalization/Text.h"
 #include "MetasoundSource.h"
+#include "Sound/SoundModulationDestination.h"
+#include "Sound/SoundSourceBus.h"
 #include "Sound/SoundWave.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
+#include "StandardDataStores/SubsonicActiveSoundDataStore.h"
+#include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicBuiltInParameters.h"
+#include "SubsonicDeviceUtils.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "SubsonicExecutor.h"
+#include "SubsonicExecutorHost.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicHandles.h"
+#include "SubsonicParameterStore.h"
 #include "SubsonicSoundContainer.h"
+#include "SubsonicValidation.h"
+#include "HAL/PlatformTime.h"
+#include "Templates/Function.h"
 #include "Templates/Tuple.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::Subsonic::Test
@@ -43,6 +66,37 @@ namespace UE::Subsonic::Test
 			return TInstancedStruct<FSoundContainerMode>::Make<ModeType>();
 		}
 
+#if WITH_EDITOR
+		// Play Sound's type is private to SubsonicEngine; tests reach it by name and its container by path.
+		const UScriptStruct* FindPlaySoundStruct()
+		{
+			return FindObject<UScriptStruct>(nullptr, TEXT("/Script/SubsonicEngine.SubsonicEventAction_ActiveSoundPlay"));
+		}
+
+		FSoundContainer* FindContainer(TInstancedStruct<Core::FSubsonicEventActionBase>& Action, const FSoundContainerConsumer& Consumer)
+		{
+			const Core::BindingUtils::FResolvedActionProperty Resolved = Core::BindingUtils::ResolvePropertyByPath(Action.GetMemory(), Action.GetScriptStruct(), Consumer.ContainerPath);
+			const FStructProperty* ContainerProperty = CastField<FStructProperty>(Resolved.Property);
+			return ContainerProperty && ContainerProperty->Struct == FSoundContainer::StaticStruct() ? static_cast<FSoundContainer*>(const_cast<void*>(Resolved.ValueAddress)) : nullptr;
+		}
+
+		// Keys rather than messages, so the checks survive rewording.
+		TArray<FString> ValidateAction(const TInstancedStruct<Core::FSubsonicEventActionBase>& Action)
+		{
+			const Core::FSubsonicEventCollectionDefinition Definition;
+			Core::FSubsonicEvent OwningEvent;
+			TArray<Core::Validation::FSubsonicDataValidationContext> Findings;
+			Action.Get().IsDataValid(Definition, OwningEvent, 0, Findings);
+
+			TArray<FString> Keys;
+			for (const Core::Validation::FSubsonicDataValidationContext& Finding : Findings)
+			{
+				Keys.Add(FTextInspector::GetKey(Finding.Message).Get(FString()));
+			}
+			return Keys;
+		}
+#endif // WITH_EDITOR
+
 		// A consumer that lets a selector pick only plain waves, as Play Source does.
 		FSoundContainerRules MakePlainWaveRules()
 		{
@@ -54,11 +108,199 @@ namespace UE::Subsonic::Test
 				.EntryMetadataType = FSoundContainerEntryPlaybackMetadata::StaticStruct()
 			};
 		}
+
+#if WITH_EDITOR
+		// An engine wave with sound in it, at least MinSeconds long and not looping, for a sound to play and time; null when
+		// the engine has none.
+		USoundWave* FindTimedWave(float MinSeconds)
+		{
+			for (const TCHAR* Path : { TEXT("/Engine/EngineSounds/WhiteNoise.WhiteNoise"), TEXT("/Engine/EngineSounds/1kSineTonePing.1kSineTonePing") })
+			{
+				USoundWave* Wave = LoadObject<USoundWave>(nullptr, Path);
+				if (Wave && !Wave->IsLooping() && Wave->GetDuration() >= MinSeconds && Wave->GetDuration() < INDEFINITELY_LOOPING_DURATION)
+				{
+					return Wave;
+				}
+			}
+			return nullptr;
+		}
+
+		// The sound a test's play started under HandleName on Host's executor, while it plays.
+		TSharedPtr<FSubsonicActiveSoundInstance> FindPlayingSound(FExecutorHost& Host, const FName HandleName)
+		{
+			const Core::FExecutorScopeKey Key(Host.GetExecutor()->GetExecutor());
+			USubsonicActiveSoundDataStore* DataStore = FindDeviceSubsystem<USubsonicActiveSoundDataStore>(Key);
+			const TSharedPtr<FSubsonicActiveSoundInstance> Sound = DataStore ? DataStore->FindActiveSound(Key, HandleName) : nullptr;
+			return Sound && Sound->IsPlaying() ? Sound : nullptr;
+		}
+
+		// What the main device holds of the sound under AudioComponentID, read with the audio thread suspended, which runs the
+		// device's commands, this query included, on the calling thread.
+		struct FDeviceSound
+		{
+			int32 Num = 0;
+			float VolumeMultiplier = 0.0f;
+			float PitchMultiplier = 0.0f;
+			bool bEnableLowPassFilter = false;
+			float LowPassFilterFrequency = 0.0f;
+			bool bIsFadingOut = false;
+			float FaderVolume = 0.0f;
+			EModulationRouting VolumeRouting = EModulationRouting::Inherit;
+			float VolumeModulationValue = 0.0f;
+		};
+
+		FDeviceSound ReadDeviceSound(const uint64 AudioComponentID)
+		{
+			FAudioThreadSuspendContext AudioThreadSuspend;
+			const TSharedRef<FDeviceSound> Read = MakeShared<FDeviceSound>();
+			FAudioDeviceManager::Get()->GetMainAudioDeviceRaw()->SendCommandToActiveSounds(AudioComponentID, [Read](FActiveSound& ActiveSound)
+			{
+				++Read->Num;
+				Read->VolumeMultiplier = ActiveSound.VolumeMultiplier;
+				Read->PitchMultiplier = ActiveSound.GetPitch();
+				Read->bEnableLowPassFilter = ActiveSound.bEnableLowPassFilter;
+				Read->LowPassFilterFrequency = ActiveSound.LowPassFilterFrequency;
+				Read->bIsFadingOut = ActiveSound.FadeOut != FActiveSound::EFadeOut::None;
+				Read->FaderVolume = ActiveSound.ComponentVolumeFader.GetVolume();
+				Read->VolumeRouting = ActiveSound.ModulationRouting.VolumeRouting;
+				Read->VolumeModulationValue = ActiveSound.ModulationRouting.VolumeModulationDestination.Value;
+			});
+			return *Read;
+		}
+
+		// A collection whose event Core::PlayEventName holds one Play Sound under HandleName, playing a container of Wave in
+		// Mode that Author sets values on, and AuthorAction, if set, the rest of the action. Its action is returned in
+		// OutAction too.
+		USubsonicEventCollection* MakePlaySoundCollection(const UScriptStruct& PlaySoundStruct, const FSoundContainerConsumer& Consumer, const FName HandleName, USoundWave& Wave,
+			TInstancedStruct<FSoundContainerMode>&& Mode, TFunctionRef<void(FSoundContainer&)> Author, TInstancedStruct<Core::FSubsonicEventActionBase>& OutAction,
+			const TFunction<void(TInstancedStruct<Core::FSubsonicEventActionBase>&)>& AuthorAction = nullptr)
+		{
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			Definition.AddEvent(Core::PlayEventName);
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.AddAction({ .Collection = Collection->GetHandle(), .EventName = Core::PlayEventName });
+			if (!ActionDefinition || !Consumer.Rules)
+			{
+				return nullptr;
+			}
+
+			OutAction.InitializeAsScriptStruct(&PlaySoundStruct);
+			OutAction.GetMutable().SetAudioHandleName("Handle", HandleName);
+			FSoundContainer* Sounds = FindContainer(OutAction, Consumer);
+			if (!Sounds)
+			{
+				return nullptr;
+			}
+
+			Sounds->SoundData = { MakeEntry(&Wave) };
+			Sounds->SetMode(MoveTemp(Mode), *Consumer.Rules);
+			Author(*Sounds);
+			if (AuthorAction)
+			{
+				AuthorAction(OutAction);
+			}
+			ActionDefinition->SetAction(OutAction);
+			Definition.SyncAudioHandles();
+			return Collection;
+		}
+
+		// The modulation routing a Play Sound action starts its sound with: its Modulation Routing modifier's, added when it
+		// has none. The types are private to SubsonicEngine, and the property system sees each TInstancedStruct as the
+		// FInstancedStruct it wraps.
+		FSoundModulationDefaultRoutingSettings* FindModulationRouting(TInstancedStruct<Core::FSubsonicEventActionBase>& PlayAction)
+		{
+			const UScriptStruct* Struct = PlayAction.GetScriptStruct();
+			const FProperty* ModifiersProperty = Struct ? Struct->FindPropertyByName("Modifiers") : nullptr;
+			TArray<FInstancedStruct>* Modifiers = ModifiersProperty ? ModifiersProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(PlayAction.GetMutableMemory()) : nullptr;
+			const UScriptStruct* RoutingStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/SubsonicEngine.ActiveSoundPlayModifier_ModulationRouting"));
+			if (!Modifiers || !RoutingStruct)
+			{
+				return nullptr;
+			}
+
+			FInstancedStruct* Modifier = Modifiers->FindByPredicate([RoutingStruct](const FInstancedStruct& Candidate)
+			{
+				return Candidate.GetScriptStruct() == RoutingStruct;
+			});
+			if (!Modifier)
+			{
+				Modifier = &Modifiers->AddDefaulted_GetRef();
+				Modifier->InitializeAs(RoutingStruct);
+			}
+
+			const FProperty* RoutingProperty = RoutingStruct->FindPropertyByName("ModulationRouting");
+			return RoutingProperty ? RoutingProperty->ContainerPtrToValuePtr<FSoundModulationDefaultRoutingSettings>(Modifier->GetMutableMemory()) : nullptr;
+		}
+#endif // WITH_EDITOR
 	} // namespace SoundContainerTestPrivate
 
 	TEST_CLASS_WITH_FLAGS(SubsonicSoundContainerTest, "Audio.Subsonic.Engine.SoundContainer",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	{
+		// A world, an executor and its collection that outlive a test method, for a test that waits on the engine's ticks.
+		TUniquePtr<FActorTestSpawner> LatentSpawner;
+		TUniquePtr<FExecutorHost> LatentHost;
+		TStrongObjectPtr<USubsonicEventCollection> LatentCollection;
+
+		AFTER_EACH()
+		{
+			LatentHost.Reset();
+			LatentSpawner.Reset();
+			LatentCollection.Reset();
+		}
+
+		TEST_METHOD(TimeWindowEndFadesOutAlongTheWaveAtItsPitch)
+		{
+			using namespace SoundContainer;
+
+			// A window of a 4 s wave that ends at 2 s, fading out over the 0.5 s before, played from 1 s.
+			FSoundContainerEntryPlaybackMetadata Entry;
+			Entry.StopTime = 2.0f;
+			Entry.DecayTime = 0.5f;
+			TOptional<FWindowEndTiming> Timing = TimeWindowEnd(Entry, 4.0f, 1.0f, 1.0f);
+			ASSERT_THAT(IsTrue(Timing.IsSet()));
+			ASSERT_THAT(IsNear(0.5f, Timing->FadeDelaySeconds, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.5f, Timing->FadeSeconds, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(1.0f, Timing->FadeFromLevel, UE_KINDA_SMALL_NUMBER));
+
+			// An octave up plays the wave twice as fast, so both take half the wall time.
+			Timing = TimeWindowEnd(Entry, 4.0f, 1.0f, 2.0f);
+			ASSERT_THAT(IsTrue(Timing.IsSet()));
+			ASSERT_THAT(IsNear(0.25f, Timing->FadeDelaySeconds, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.25f, Timing->FadeSeconds, UE_KINDA_SMALL_NUMBER));
+
+			// Past where the fade out begins, it begins now, from the level it has reached, and runs out the rest; past the
+			// window's end, the wave stops now.
+			Timing = TimeWindowEnd(Entry, 4.0f, 1.75f, 1.0f);
+			ASSERT_THAT(IsTrue(Timing.IsSet()));
+			ASSERT_THAT(IsNear(0.0f, Timing->FadeDelaySeconds, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.25f, Timing->FadeSeconds, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.5f, Timing->FadeFromLevel, UE_KINDA_SMALL_NUMBER));
+			Timing = TimeWindowEnd(Entry, 4.0f, 2.5f, 1.0f);
+			ASSERT_THAT(IsTrue(Timing.IsSet()));
+			ASSERT_THAT(IsNear(0.0f, Timing->FadeDelaySeconds, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.0f, Timing->FadeSeconds, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.0f, Timing->FadeFromLevel, UE_KINDA_SMALL_NUMBER));
+
+			// A window end with no fade out stops the wave there.
+			Entry.DecayTime = 0.0f;
+			Timing = TimeWindowEnd(Entry, 4.0f, 1.0f, 1.0f);
+			ASSERT_THAT(IsTrue(Timing.IsSet()));
+			ASSERT_THAT(IsNear(1.0f, Timing->FadeDelaySeconds, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.0f, Timing->FadeSeconds, UE_KINDA_SMALL_NUMBER));
+
+			// With no StopTime, or one past the wave's end, the window ends with the wave: only a fade out times an end, over
+			// the wave's last DecayTime, and without one the wave plays to its own end.
+			Entry.StopTime = 0.0f;
+			ASSERT_THAT(IsFalse(TimeWindowEnd(Entry, 4.0f, 1.0f, 1.0f).IsSet()));
+			Entry.StopTime = 5.0f;
+			ASSERT_THAT(IsFalse(TimeWindowEnd(Entry, 4.0f, 1.0f, 1.0f).IsSet()));
+			Entry.DecayTime = 0.5f;
+			Timing = TimeWindowEnd(Entry, 4.0f, 1.0f, 1.0f);
+			ASSERT_THAT(IsTrue(Timing.IsSet()));
+			ASSERT_THAT(IsNear(2.5f, Timing->FadeDelaySeconds, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.5f, Timing->FadeSeconds, UE_KINDA_SMALL_NUMBER));
+		}
 		TEST_METHOD(ModesPickAmongTheEntriesThatHoldAWave)
 		{
 			using namespace SoundContainerTestPrivate;
@@ -547,5 +789,410 @@ namespace UE::Subsonic::Test
 			// An object parameter still drives an object target.
 			ASSERT_THAT(IsTrue(ArePropertiesBindingCompatible(ObjectParameter, ObjectTarget)));
 		}
+
+#if WITH_EDITOR
+		TEST_METHOD(PlaySoundPlaysWhatPlaySourcePlaysUnderItsOwnRules)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			// Play Sound's container is Context.Sounds. Its rules let it play what Play Source plays, a plain wave alone or in a
+			// selector or a MetaSound alone, and apply the window's end and the fade out, which a timer times, but leave out
+			// the release, which Play Source applies.
+			const UScriptStruct* PlaySoundStruct = FindPlaySoundStruct();
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(*PlaySoundStruct);
+			ASSERT_THAT(IsTrue(Consumer && Consumer->Rules));
+			CA_ASSUME(Consumer && Consumer->Rules);
+			ASSERT_THAT(AreEqual(FName("Context.Sounds"), Consumer->ContainerPath));
+			ASSERT_THAT(IsTrue(Consumer->Rules->bAppliesWindowEnd));
+			ASSERT_THAT(IsTrue(Consumer->Rules->bAppliesFadeOut));
+			ASSERT_THAT(IsFalse(Consumer->Rules->bAppliesRelease));
+			const FSoundContainerConsumer* PlaySourceConsumer = SoundContainer::FindConsumer(*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
+			ASSERT_THAT(IsTrue(PlaySourceConsumer && PlaySourceConsumer->Rules && PlaySourceConsumer->Rules->bAppliesWindowEnd && PlaySourceConsumer->Rules->bAppliesFadeOut
+				&& PlaySourceConsumer->Rules->bAppliesRelease));
+
+			// A new action holds Sound mode's one empty entry, with the playback values it reads.
+			TInstancedStruct<Core::FSubsonicEventActionBase> Action;
+			Action.InitializeAsScriptStruct(PlaySoundStruct);
+			FSoundContainer* Sounds = FindContainer(Action, *Consumer);
+			ASSERT_THAT(IsNotNull(Sounds));
+			CA_ASSUME(Sounds);
+			ASSERT_THAT(IsTrue(Sounds->IsMode<FSoundContainerMode_Sound>()));
+			ASSERT_THAT(AreEqual(1, Sounds->SoundData.Num()));
+			ASSERT_THAT(IsNotNull(Sounds->ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>()));
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_NoSound") }, ValidateAction(Action)));
+
+			// Alone: a plain wave and a MetaSound play; a bare procedural wave and another kind of wave, a source bus, do not.
+			Sounds->SoundData = { MakeEntry(MakeWave()) };
+			ASSERT_THAT(AreEqual(0, ValidateAction(Action).Num()));
+			Sounds->SoundData = { MakeEntry(NewObject<UMetaSoundSource>(GetTransientPackage())) };
+			ASSERT_THAT(AreEqual(0, ValidateAction(Action).Num()));
+			Sounds->SoundData = { MakeEntry(NewObject<USoundWaveProcedural>(GetTransientPackage())) };
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_CannotPlayAlone") }, ValidateAction(Action)));
+			Sounds->SoundData = { MakeEntry(NewObject<USoundSourceBus>(GetTransientPackage())) };
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_CannotPlayAlone") }, ValidateAction(Action)));
+
+			// A selector keeps only plain waves: it empties a MetaSound and a procedural wave, as Play Source's does.
+			Sounds->SoundData = { MakeEntry(NewObject<UMetaSoundSource>(GetTransientPackage())), MakeEntry(MakeWave()), MakeEntry(NewObject<USoundWaveProcedural>(GetTransientPackage())) };
+			Sounds->SetMode(MakeMode<FSoundContainerMode_Shuffle>(), *Consumer->Rules);
+			ASSERT_THAT(AreEqual(3, Sounds->SoundData.Num()));
+			ASSERT_THAT(IsTrue(Sounds->SoundData[0].SoundWave.IsNull()));
+			ASSERT_THAT(IsFalse(Sounds->SoundData[1].SoundWave.IsNull()));
+			ASSERT_THAT(IsTrue(Sounds->SoundData[2].SoundWave.IsNull()));
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_EmptyEntries") }, ValidateAction(Action)));
+
+			// An entry whose wave a binding supplies is the play's to judge.
+			Sounds->SoundData = { FSoundContainerEntry() };
+			Action.GetMutable().AddPropertyBinding("Wave", SoundContainer::MakeWavePropertyPath(Consumer->ContainerPath, 0));
+			ASSERT_THAT(AreEqual(0, ValidateAction(Action).Num()));
+		}
+
+		TEST_METHOD(PlaySoundPlaysAPickWithItsStackedValues)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			// The sound plays only on an audio device, and a process run with -nosound has none.
+			const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+			if (!DeviceManager || !DeviceManager->GetMainAudioDeviceHandle().IsValid())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			const UScriptStruct* PlaySoundStruct = FindPlaySoundStruct();
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(*PlaySoundStruct);
+			ASSERT_THAT(IsTrue(Consumer && Consumer->Rules));
+			CA_ASSUME(Consumer && Consumer->Rules);
+
+			// Runs the device's commands here, so the sound the play starts is there to read at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			// A selector of one wave, -6 dB and +12 st shared, with the wave's own -6 dB, -5 st and low pass stacked on them.
+			const FName HandleName = "TestStacked";
+			TInstancedStruct<Core::FSubsonicEventActionBase> Action;
+			USubsonicEventCollection* Collection = MakePlaySoundCollection(*PlaySoundStruct, *Consumer, HandleName, *MakeWave(), MakeMode<FSoundContainerMode_Random>(),
+				[](FSoundContainer& Sounds)
+				{
+					FSoundContainerPlaybackMetadata& Shared = Sounds.ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>();
+					Shared.Volume = -6.0f;
+					Shared.PitchShift = 12.0f;
+					Shared.LowpassCutoff = 8000.0f;
+					if (FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0))
+					{
+						Entry->Volume = -6.0f;
+						Entry->PitchShift = -5.0f;
+						Entry->LowpassCutoff = 2000.0f;
+						Entry->StartTime = 0.25f;
+					}
+				}, Action);
+			ASSERT_THAT(IsNotNull(Collection));
+			CA_ASSUME(Collection);
+
+			FActorTestSpawner Spawner;
+			FExecutorHost Host;
+			ASSERT_THAT(IsTrue(Host.Start(*GetTransientPackage(), Spawner.GetWorld(), *Collection)));
+			ASSERT_THAT(IsTrue(Host.GetExecutor()->ExecuteEvent(Core::PlayEventName, FSubsonicParameterStore())));
+
+			// The device plays the sound with the stacked values: -12 dB, +7 st and the entry's low pass, the lower of the two.
+			const TSharedPtr<FSubsonicActiveSoundInstance> Sound = FindPlayingSound(Host, HandleName);
+			ASSERT_THAT(IsNotNull(Sound));
+			CA_ASSUME(Sound);
+			const FDeviceSound DeviceSound = ReadDeviceSound(Sound->GetAudioComponentID());
+			ASSERT_THAT(AreEqual(1, DeviceSound.Num));
+			ASSERT_THAT(IsNear(::Audio::ConvertToLinear(-12.0f), DeviceSound.VolumeMultiplier, 0.001f));
+			ASSERT_THAT(IsNear(::Audio::GetFrequencyMultiplier(7.0f), DeviceSound.PitchMultiplier, 0.001f));
+			ASSERT_THAT(IsTrue(DeviceSound.bEnableLowPassFilter));
+			ASSERT_THAT(IsNear(2000.0f, DeviceSound.LowPassFilterFrequency, 0.01f));
+			Sound->Stop();
+		}
+
+		TEST_METHOD(PlaySoundHearsALiveEditOfTheValuesItPlaysWith)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			// The sound plays only on an audio device, and a process run with -nosound has none.
+			const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+			if (!DeviceManager || !DeviceManager->GetMainAudioDeviceHandle().IsValid())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			USoundWave* Wave = FindTimedWave(0.2f);
+			if (!Wave)
+			{
+				TestRunner->AddWarning(TEXT("The engine has no wave of a fifth of a second or more that does not loop; skipping."));
+				return;
+			}
+
+			const UScriptStruct* PlaySoundStruct = FindPlaySoundStruct();
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(*PlaySoundStruct);
+			ASSERT_THAT(IsTrue(Consumer && Consumer->Rules && Consumer->PushAuditionValues));
+			CA_ASSUME(Consumer && Consumer->Rules && Consumer->PushAuditionValues);
+
+			// Runs the device's commands here, so the sound the play starts, and each edit sent to it, are there to read at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			// A selector of one wave, -6 dB shared with the wave's own -6 dB stacked on it.
+			const FName HandleName = "TestLive";
+			TInstancedStruct<Core::FSubsonicEventActionBase> Action;
+			USubsonicEventCollection* Collection = MakePlaySoundCollection(*PlaySoundStruct, *Consumer, HandleName, *Wave, MakeMode<FSoundContainerMode_Random>(),
+				[](FSoundContainer& Sounds)
+				{
+					Sounds.ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().Volume = -6.0f;
+					if (FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0))
+					{
+						Entry->Volume = -6.0f;
+					}
+				}, Action);
+			ASSERT_THAT(IsNotNull(Collection));
+			CA_ASSUME(Collection);
+
+			FActorTestSpawner Spawner;
+			FExecutorHost Host;
+			ASSERT_THAT(IsTrue(Host.Start(*GetTransientPackage(), Spawner.GetWorld(), *Collection)));
+			ASSERT_THAT(IsTrue(Host.GetExecutor()->ExecuteEvent(Core::PlayEventName, FSubsonicParameterStore())));
+			const TSharedPtr<FSubsonicActiveSoundInstance> Sound = FindPlayingSound(Host, HandleName);
+			ASSERT_THAT(IsNotNull(Sound));
+			CA_ASSUME(Sound);
+			ASSERT_THAT(IsNear(::Audio::ConvertToLinear(-12.0f), ReadDeviceSound(Sound->GetAudioComponentID()).VolumeMultiplier, 0.001f));
+
+			// A live edit of the shared level reaches the playing sound, the wave's own level still stacked on it.
+			FSoundContainer* Sounds = FindContainer(Action, *Consumer);
+			ASSERT_THAT(IsNotNull(Sounds));
+			CA_ASSUME(Sounds);
+			Sounds->ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().Volume = -3.0f;
+			Consumer->PushAuditionValues(Host.GetExecutor()->GetExecutor(), Action.Get());
+			ASSERT_THAT(IsNear(::Audio::ConvertToLinear(-9.0f), ReadDeviceSound(Sound->GetAudioComponentID()).VolumeMultiplier, 0.001f));
+
+			// A selector can hold the wave in entries with values of their own: the push sends those of the entry the play
+			// picked, here the second, not those of the first entry that holds the wave.
+			const FSoundContainerEntry FirstEntry = Sounds->SoundData[0];
+			Sounds->SoundData.Add(FirstEntry);
+			FSoundContainerEntryPlaybackMetadata* SecondEntry = Sounds->GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(1);
+			ASSERT_THAT(IsNotNull(SecondEntry));
+			CA_ASSUME(SecondEntry);
+			SecondEntry->Volume = -12.0f;
+			Sound->SetContainerEntryIndex(1);
+			Consumer->PushAuditionValues(Host.GetExecutor()->GetExecutor(), Action.Get());
+			ASSERT_THAT(IsNear(::Audio::ConvertToLinear(-15.0f), ReadDeviceSound(Sound->GetAudioComponentID()).VolumeMultiplier, 0.001f));
+
+			// A sound playing a wave the action no longer holds keeps what it has until the event plays again.
+			for (FSoundContainerEntry& Entry : Sounds->SoundData)
+			{
+				Entry.SoundWave = MakeWave();
+			}
+			Sounds->ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().Volume = 0.0f;
+			Consumer->PushAuditionValues(Host.GetExecutor()->GetExecutor(), Action.Get());
+			ASSERT_THAT(IsNear(::Audio::ConvertToLinear(-15.0f), ReadDeviceSound(Sound->GetAudioComponentID()).VolumeMultiplier, 0.001f));
+			Sound->Stop();
+		}
+
+		TEST_METHOD(PlaySoundStartsWithItsModulationRoutingAndHearsALiveEditOfIt)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			// The sound plays only on an audio device, and a process run with -nosound has none.
+			const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+			if (!DeviceManager || !DeviceManager->GetMainAudioDeviceHandle().IsValid())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			const UScriptStruct* PlaySoundStruct = FindPlaySoundStruct();
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(*PlaySoundStruct);
+			ASSERT_THAT(IsTrue(Consumer && Consumer->Rules && Consumer->PushAuditionValues));
+			CA_ASSUME(Consumer && Consumer->Rules && Consumer->PushAuditionValues);
+
+			// Runs the device's commands here, so the sound the play starts, and each edit sent to it, are there to read at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			// Play Sound's Modulation Routing modifier overrides the volume destination with a value of its own, which the sound
+			// starts with, not only the routing.
+			const FName HandleName = "TestRouted";
+			TInstancedStruct<Core::FSubsonicEventActionBase> Action;
+			USubsonicEventCollection* Collection = MakePlaySoundCollection(*PlaySoundStruct, *Consumer, HandleName, *MakeWave(), MakeMode<FSoundContainerMode_Sound>(),
+				[](FSoundContainer& /*Sounds*/) {}, Action,
+				[](TInstancedStruct<Core::FSubsonicEventActionBase>& PlayAction)
+				{
+					if (FSoundModulationDefaultRoutingSettings* Routing = FindModulationRouting(PlayAction))
+					{
+						Routing->VolumeRouting = EModulationRouting::Override;
+						Routing->VolumeModulationDestination.Value = -6.0f;
+					}
+				});
+			ASSERT_THAT(IsNotNull(Collection));
+			CA_ASSUME(Collection);
+
+			FActorTestSpawner Spawner;
+			FExecutorHost Host;
+			ASSERT_THAT(IsTrue(Host.Start(*GetTransientPackage(), Spawner.GetWorld(), *Collection)));
+			ASSERT_THAT(IsTrue(Host.GetExecutor()->ExecuteEvent(Core::PlayEventName, FSubsonicParameterStore())));
+			const TSharedPtr<FSubsonicActiveSoundInstance> Sound = FindPlayingSound(Host, HandleName);
+			ASSERT_THAT(IsNotNull(Sound));
+			CA_ASSUME(Sound);
+			const FDeviceSound Started = ReadDeviceSound(Sound->GetAudioComponentID());
+			ASSERT_THAT(AreEqual(1, Started.Num));
+			ASSERT_THAT(IsTrue(Started.VolumeRouting == EModulationRouting::Override));
+			ASSERT_THAT(IsNear(-6.0f, Started.VolumeModulationValue, 0.001f));
+
+			// A live edit of the value reaches the playing sound.
+			FSoundModulationDefaultRoutingSettings* Routing = FindModulationRouting(Action);
+			ASSERT_THAT(IsNotNull(Routing));
+			CA_ASSUME(Routing);
+			Routing->VolumeModulationDestination.Value = -12.0f;
+			Consumer->PushAuditionValues(Host.GetExecutor()->GetExecutor(), Action.Get());
+			ASSERT_THAT(IsNear(-12.0f, ReadDeviceSound(Sound->GetAudioComponentID()).VolumeModulationValue, 0.001f));
+			Sound->Stop();
+		}
+
+		TEST_METHOD(PlaySoundStartedInItsFadeOutStartsFromTheLevelTheFadeReached)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			// The sound plays only on an audio device, and a process run with -nosound has none.
+			const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+			if (!DeviceManager || !DeviceManager->GetMainAudioDeviceHandle().IsValid())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			// A wave that can seek, so the play starts where its entry says.
+			USoundWave* Wave = FindTimedWave(0.2f);
+			if (!Wave || !Wave->IsSeekable())
+			{
+				TestRunner->AddWarning(TEXT("The engine has no seekable wave of a fifth of a second or more that does not loop; skipping."));
+				return;
+			}
+
+			const UScriptStruct* PlaySoundStruct = FindPlaySoundStruct();
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(*PlaySoundStruct);
+			ASSERT_THAT(IsTrue(Consumer && Consumer->Rules));
+			CA_ASSUME(Consumer && Consumer->Rules);
+
+			// Runs the device's commands here, so the sound the play starts, and the fade sent to it, are there to read at once.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			// A window that ends at eight tenths of the wave, fading out over the four tenths before, played from six tenths:
+			// half way through its fade out, so the sound fades out at once, from half its level.
+			const FName HandleName = "TestInFade";
+			const float Duration = Wave->GetDuration();
+			TInstancedStruct<Core::FSubsonicEventActionBase> Action;
+			USubsonicEventCollection* Collection = MakePlaySoundCollection(*PlaySoundStruct, *Consumer, HandleName, *Wave, MakeMode<FSoundContainerMode_Sound>(),
+				[Duration](FSoundContainer& Sounds)
+				{
+					if (FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0))
+					{
+						Entry->StartTime = 0.6f * Duration;
+						Entry->StopTime = 0.8f * Duration;
+						Entry->DecayTime = 0.4f * Duration;
+					}
+				}, Action);
+			ASSERT_THAT(IsNotNull(Collection));
+			CA_ASSUME(Collection);
+
+			FActorTestSpawner Spawner;
+			FExecutorHost Host;
+			ASSERT_THAT(IsTrue(Host.Start(*GetTransientPackage(), Spawner.GetWorld(), *Collection)));
+			ASSERT_THAT(IsTrue(Host.GetExecutor()->ExecuteEvent(Core::PlayEventName, FSubsonicParameterStore())));
+			const TSharedPtr<FSubsonicActiveSoundInstance> Sound = FindPlayingSound(Host, HandleName);
+			ASSERT_THAT(IsNotNull(Sound));
+			CA_ASSUME(Sound);
+			const FDeviceSound DeviceSound = ReadDeviceSound(Sound->GetAudioComponentID());
+			ASSERT_THAT(AreEqual(1, DeviceSound.Num));
+			ASSERT_THAT(IsTrue(DeviceSound.bIsFadingOut));
+			ASSERT_THAT(IsNear(0.5f, DeviceSound.FaderVolume, 0.01f));
+			Sound->Stop();
+		}
+
+		TEST_METHOD(PlaySoundFadesAWaveOutAtItsWindowsEnd)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			// The sound plays only on an audio device, and a process run with -nosound has none.
+			const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+			if (!DeviceManager || !DeviceManager->GetMainAudioDeviceHandle().IsValid())
+			{
+				TestRunner->AddWarning(TEXT("There is no audio device for Play Sound to play on; skipping."));
+				return;
+			}
+
+			USoundWave* Wave = FindTimedWave(0.3f);
+			if (!Wave)
+			{
+				TestRunner->AddWarning(TEXT("The engine has no wave of three tenths of a second or more that does not loop; skipping."));
+				return;
+			}
+
+			const UScriptStruct* PlaySoundStruct = FindPlaySoundStruct();
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(*PlaySoundStruct);
+			ASSERT_THAT(IsTrue(Consumer && Consumer->Rules));
+			CA_ASSUME(Consumer && Consumer->Rules);
+
+			// A window that ends at eight tenths of the wave, fading out over the four tenths before, so the timer's fade out
+			// begins at four tenths of the wave, well before it would end on its own, and lasts long enough for a frame to see.
+			// An octave down plays the wave at half speed, doubling both in wall time, so a short engine wave still leaves the
+			// frames room to tell them apart.
+			const FName HandleName = "TestTimed";
+			const float Duration = Wave->GetDuration();
+			const float PitchRatio = ::Audio::GetFrequencyMultiplier(-12.0f);
+			TInstancedStruct<Core::FSubsonicEventActionBase> Action;
+			LatentCollection.Reset(MakePlaySoundCollection(*PlaySoundStruct, *Consumer, HandleName, *Wave, MakeMode<FSoundContainerMode_Sound>(),
+				[Duration](FSoundContainer& Sounds)
+				{
+					Sounds.ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().PitchShift = -12.0f;
+					if (FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0))
+					{
+						Entry->StopTime = 0.8f * Duration;
+						Entry->DecayTime = 0.4f * Duration;
+					}
+				}, Action));
+			ASSERT_THAT(IsTrue(LatentCollection.IsValid()));
+
+			LatentSpawner = MakeUnique<FActorTestSpawner>();
+			LatentHost = MakeUnique<FExecutorHost>();
+			ASSERT_THAT(IsTrue(LatentHost->Start(*GetTransientPackage(), LatentSpawner->GetWorld(), *LatentCollection.Get())));
+			const double StartSeconds = FPlatformTime::Seconds();
+			ASSERT_THAT(IsTrue(LatentHost->GetExecutor()->ExecuteEvent(Core::PlayEventName, FSubsonicParameterStore())));
+			const TSharedPtr<FSubsonicActiveSoundInstance> Played = FindPlayingSound(*LatentHost, HandleName);
+			ASSERT_THAT(IsNotNull(Played));
+			CA_ASSUME(Played);
+			const uint64 AudioComponentID = Played->GetAudioComponentID();
+
+			// The engine ticks the timer, which fades the sound out. The fade is seen while it runs, which a timer that stopped
+			// the sound outright would never show, and timed where it is seen rather than once the wait moves on.
+			const TSharedRef<double> FadeSeenSeconds = MakeShared<double>(-1.0);
+			TestCommandBuilder
+				.StartWhen([AudioComponentID, StartSeconds, FadeSeenSeconds]()
+				{
+					if (ReadDeviceSound(AudioComponentID).bIsFadingOut)
+					{
+						*FadeSeenSeconds = FPlatformTime::Seconds() - StartSeconds;
+						return true;
+					}
+					return false;
+				}, FTimespan::FromSeconds(5.0))
+				.Then([this, FadeSeenSeconds, Duration, PitchRatio]()
+				{
+					// After most of the wait for the fade out, at four tenths of the wave in wall time, and before the window's
+					// end, at eight tenths.
+					ASSERT_THAT(IsTrue(*FadeSeenSeconds >= 0.3 * Duration / PitchRatio));
+					ASSERT_THAT(IsTrue(*FadeSeenSeconds < 0.8 * Duration / PitchRatio));
+				});
+		}
+#endif // WITH_EDITOR
 	};
 } // namespace UE::Subsonic::Test

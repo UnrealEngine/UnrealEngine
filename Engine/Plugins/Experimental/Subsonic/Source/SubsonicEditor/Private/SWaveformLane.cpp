@@ -16,6 +16,7 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/WidgetStyle.h"
+#include "Templates/Tuple.h"
 
 namespace UE::Subsonic::Editor
 {
@@ -261,21 +262,19 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace WaveformLanePrivate;
 
-		const TArray<FVector2f> Outline = BuildWaveformEnvelopeOutline(Envelope.Get(FWaveformLaneEnvelope()), DurationSeconds);
-		if (Outline.IsEmpty())
-		{
-			return;
-		}
-
+		// Each line on its own, so overlapping fades cross rather than join.
 		const FVector2f LocalSize = WaveGeometry.GetLocalSize();
-		TArray<FVector2f> LinePoints;
-		LinePoints.Reserve(Outline.Num());
-		for (const FVector2f& Point : Outline)
+		for (const TArray<FVector2f>& Line : BuildWaveformEnvelopeOutline(Envelope.Get(FWaveformLaneEnvelope()), DurationSeconds))
 		{
-			LinePoints.Add(FVector2f(Point.X / DurationSeconds * LocalSize.X, LocalSize.Y * GetWaveformLaneEnvelopeY(Point.Y)));
-		}
+			TArray<FVector2f> LinePoints;
+			LinePoints.Reserve(Line.Num());
+			for (const FVector2f& Point : Line)
+			{
+				LinePoints.Add(FVector2f(Point.X / DurationSeconds * LocalSize.X, LocalSize.Y * GetWaveformLaneEnvelopeY(Point.Y)));
+			}
 
-		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, WaveGeometry.ToPaintGeometry(), MoveTemp(LinePoints), ESlateDrawEffect::None, Style.EnvelopeColor, true, EnvelopeThickness);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, WaveGeometry.ToPaintGeometry(), MoveTemp(LinePoints), ESlateDrawEffect::None, Style.EnvelopeColor, true, EnvelopeThickness);
+		}
 	}
 
 	void SWaveformLane::DrawPlayhead(const FGeometry& WaveGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float DurationSeconds) const
@@ -367,26 +366,68 @@ namespace UE::Subsonic::Editor
 		const FLinearColor BarColor = Style.WaveformColor.CopyWithNewOpacity(Style.WaveformOpacity);
 		const FLinearColor ClippedBarColor = Style.ClipColor.CopyWithNewOpacity(Style.WaveformOpacity);
 
+		// A wave that plays before its window's start, as a loop's later passes play it, draws desaturated there, which sets
+		// the window's start and fade in apart.
+		float PlayedBeforeStartSeconds = 0.0f;
+		if (CurrentEnvelope.bPlaysBeforeStart)
+		{
+			float WindowEndSeconds = 0.0f;
+			GetWaveformLaneWindowBounds(CurrentEnvelope, InData.DurationSeconds, PlayedBeforeStartSeconds, WindowEndSeconds);
+		}
+		// Desaturate fades the alpha out along with the color, so the opacity is set apart: well under the bars' own, as a
+		// full-strength gray beside the coloured bars is hard on the eyes.
+		const FLinearColor BeforeStartBarColor = BarColor.Desaturate(1.0f).CopyWithNewOpacity(BarColor.A * 0.4f);
+
 		for (int32 Band = 0; Band < NumBands; ++Band)
 		{
 			const TArray<FBarPeaks>& Bars = CachedBands[Band];
 			const float BandCenterY = BandHeight * (Band + 0.5f);
 
-			for (int32 Bar = 0; Bar < Bars.Num(); ++Bar)
+			// The top and bottom of the bar at Bar, scaled by Gain, as it draws: at least MinBarHeight, centred on its peaks.
+			const auto GetBarSpan = [&](const int32 Bar, const float Gain)
 			{
-				const float TimeSeconds = InData.DurationSeconds * (static_cast<float>(Bar) / Bars.Num());
-				const float Gain = CurrentEnvelope.EvaluateGain(TimeSeconds, InData.DurationSeconds);
 				const float Top = BandCenterY - FMath::Clamp(Bars[Bar].Max * Gain, -1.0f, 1.0f) * BandPeakHeight;
 				const float Bottom = BandCenterY - FMath::Clamp(Bars[Bar].Min * Gain, -1.0f, 1.0f) * BandPeakHeight;
 				const float Height = FMath::Max(MinBarHeight, Bottom - Top);
+				const float SpanTop = (Top + Bottom - Height) * 0.5f;
+				return FVector2f(SpanTop, SpanTop + Height);
+			};
+
+			const auto DrawSpan = [&](const int32 Bar, const float SpanTop, const float SpanBottom, const FLinearColor& Color)
+			{
+				if (SpanBottom <= SpanTop)
+				{
+					return;
+				}
 
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId,
-					WaveGeometry.ToPaintGeometry(FVector2f(Style.BarWidth, Height), FSlateLayoutTransform(FVector2f(Bar * BarPitch,(Top + Bottom - Height) * 0.5f))),
+					WaveGeometry.ToPaintGeometry(FVector2f(Style.BarWidth, SpanBottom - SpanTop), FSlateLayoutTransform(FVector2f(Bar * BarPitch, SpanTop))),
 					BarBrush,
 					ESlateDrawEffect::None,
-					IsWaveformBinClipped(Bars[Bar].Max, Bars[Bar].Min, Gain) ? ClippedBarColor : BarColor);
+					Color);
+			};
+
+			for (int32 Bar = 0; Bar < Bars.Num(); ++Bar)
+			{
+				const float TimeSeconds = InData.DurationSeconds * (static_cast<float>(Bar) / Bars.Num());
+				const float Gain = CurrentEnvelope.EvaluateGain(TimeSeconds, InData.DurationSeconds);
+				const FVector2f Span = GetBarSpan(Bar, Gain);
+
+				// A loop's later passes play the window at the level, without the first pass's fade in, which a desaturated
+				// ghost of the bar at the level shows. The ghost draws only past the bar's own ends, as the bars are
+				// translucent, so the bar keeps the colour it has everywhere else rather than blending with the ghost.
+				if (CurrentEnvelope.bPlaysBeforeStart && TimeSeconds >= PlayedBeforeStartSeconds && Gain < CurrentEnvelope.LevelLinear)
+				{
+					// Clipping at the level shows on the ghost, as on the wave before the start.
+					const FLinearColor GhostColor = IsWaveformBinClipped(Bars[Bar].Max, Bars[Bar].Min, CurrentEnvelope.LevelLinear) ? ClippedBarColor : BeforeStartBarColor;
+					const FVector2f GhostSpan = GetBarSpan(Bar, CurrentEnvelope.LevelLinear);
+					DrawSpan(Bar, GhostSpan.X, FMath::Min(Span.X, GhostSpan.Y), GhostColor);
+					DrawSpan(Bar, FMath::Max(Span.Y, GhostSpan.X), GhostSpan.Y, GhostColor);
+				}
+
+				DrawSpan(Bar, Span.X, Span.Y, IsWaveformBinClipped(Bars[Bar].Max, Bars[Bar].Min, Gain) ? ClippedBarColor : (TimeSeconds < PlayedBeforeStartSeconds ? BeforeStartBarColor : BarColor));
 			}
 		}
 	}
@@ -410,7 +451,8 @@ namespace UE::Subsonic::Editor
 		const float EndX = WindowEndSeconds * PixelsPerSecond;
 		const FSlateBrush* DimBrush = FAppStyle::Get().GetBrush(TEXT("WhiteBrush"));
 
-		if (StartX > 0.0f)
+		// A wave that plays before the start, as a loop's later passes play it, is desaturated there rather than dimmed.
+		if (StartX > 0.0f && !Envelope.Get(FWaveformLaneEnvelope()).bPlaysBeforeStart)
 		{
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
@@ -439,12 +481,19 @@ namespace UE::Subsonic::Editor
 		TArray<FVector2f> LinePoints;
 		LinePoints.SetNum(2);
 
-		for (const float LineX : { StartX, EndX })
+		// An end the action never applies grays out. Desaturate fades the alpha out along with the color, so the opacity is
+		// set apart.
+		const FLinearColor EndLineColor = Envelope.Get(FWaveformLaneEnvelope()).bHasWindowEnd
+			? Style.WindowLineColor
+			: Style.WindowLineColor.Desaturate(1.0f).CopyWithNewOpacity(Style.WindowLineColor.A * 0.35f);
+		// The start last, so a window of no length shows the start the action applies over a grayed end.
+		const TPair<float, FLinearColor> Lines[] = { { EndX, EndLineColor }, { StartX, Style.WindowLineColor } };
+		for (const TPair<float, FLinearColor>& Line : Lines)
 		{
-			const float ClampedLineX = FMath::Clamp(LineX, HalfThickness, MaxLineX);
+			const float ClampedLineX = FMath::Clamp(Line.Key, HalfThickness, MaxLineX);
 			LinePoints[0] = FVector2f(ClampedLineX, 0.0f);
 			LinePoints[1] = FVector2f(ClampedLineX, LocalSize.Y);
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, WaveGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, Style.WindowLineColor, true, Style.WindowLineThickness);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, WaveGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, Line.Value, true, Style.WindowLineThickness);
 		}
 	}
 
@@ -653,9 +702,10 @@ namespace UE::Subsonic::Editor
 			}
 		}
 
-		// Handled whether or not a handle drag starts: a drag started on the wave must never fall through to the
-		// action row's reorder handler.
-		return FReply::Handled();
+		// A left press is handled whether or not a handle drag starts: a drag started on the wave must never fall through
+		// to the action row's reorder handler. Other buttons are left to the widgets around the lane, such as a selector
+		// row's middle click.
+		return MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton ? FReply::Handled() : FReply::Unhandled();
 	}
 
 	FReply SWaveformLane::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

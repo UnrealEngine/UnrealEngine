@@ -11,6 +11,7 @@
 #include "Misc/StringBuilder.h"
 #include "StandardDataStores/SubsonicGeneratorSourceDataStore.h"
 #include "StandardDataStores/SubsonicSoundContainerDataStore.h"
+#include "SubsonicBuiltInParameters.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicExecutor.h"
@@ -56,37 +57,104 @@ namespace UE::Subsonic
 		{
 			return Context.IsSoundMode<FSoundContainerMode_Sound>() && !Context.Sounds.SoundData.IsEmpty() ? Context.Sounds.SoundData[0].SoundWave.Get() : nullptr;
 		}
+
+		// Play Source's live push (see FSoundContainerConsumer::PushAuditionValues): the set the action plays its sound with,
+		// the built-in values for a selector's waves or a plain wave, the store otherwise. A sound's own values, its window,
+		// fades and release or a MetaSound's inputs, reach it only while the source still plays the sound they are set for.
+		// A selector's waves each play their own, which a push would write over, as their stop and decay are live, and a
+		// sound that started under another setup, such as a selector's wave before a switch to Sound or a sound since
+		// replaced, keeps its own until the event plays again. The shared values reach whatever plays, and the generator
+		// stacks a selector wave's own level, pitch and filters on them.
+		void PushAuditionValues(const Core::FSubsonicExecutor& Executor, const Core::FSubsonicEventActionBase& ActionBase)
+		{
+			const FSubsonicEventAction_GeneratorSourcePlay& PlayAction = static_cast<const FSubsonicEventAction_GeneratorSourcePlay&>(ActionBase);
+			const FName SourceName = PlayAction.GetAudioHandleName(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Handle));
+			if (SourceName.IsNone())
+			{
+				return;
+			}
+
+			const Core::FExecutorScopeKey ScopeKey(Executor);
+			USubsonicGeneratorSourceDataStore* DataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey);
+			if (!DataStore)
+			{
+				return;
+			}
+
+			const FSoundContainer& Sounds = PlayAction.Context.Sounds;
+			const bool bIsSelector = PlayAction.Context.IsSoundMode<FSoundContainerMode_Selector>();
+			const USoundWave* Sound = bIsSelector ? nullptr : PlayAction.Context.GetSound();
+			const bool bPlaysSound = Sound && DataStore->FindPlayingSound(ScopeKey, SourceName) == Sound;
+			FGeneratorSourceParameterStore SourceParameters;
+			if (bIsSelector || IsPlainWave(Sound))
+			{
+				const FSoundContainerPlaybackMetadata* Shared = Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
+				const FSoundContainerEntryPlaybackMetadata* Entry = bPlaysSound ? Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0) : nullptr;
+				SourceParameters = SoundContainer::MakeBuiltInParameterStore(Shared ? *Shared : FSoundContainerPlaybackMetadata(), Entry ? *Entry : FSoundContainerEntryPlaybackMetadata());
+				if (!bPlaysSound)
+				{
+					const FName EntryParameterNames[] =
+					{
+						BuiltInParameters::StartTime,
+						BuiltInParameters::StopTime,
+						BuiltInParameters::AttackTime,
+						BuiltInParameters::DecayTime,
+						BuiltInParameters::ReleaseTime
+					};
+					SourceParameters.GetParameters().RemovePropertiesByName(EntryParameterNames);
+				}
+			}
+			else if (bPlaysSound)
+			{
+				SourceParameters = PlayAction.Context.SourceParameters;
+			}
+			else
+			{
+				// A MetaSound's inputs fit only the MetaSound they are set for.
+				return;
+			}
+
+			DataStore->SetParameters(ScopeKey, SourceName, MoveTemp(SourceParameters));
+		}
 #endif // WITH_EDITOR
 	} // namespace GeneratorSourceActionPrivate
 
-	FGeneratorSourceTrigger FGeneratorSourceTrigger::Make(const USoundWave& Sound, const TInstancedStruct<FGeneratorSourceTriggerMode>& TriggerMode)
+	FGeneratorSourceTrigger FGeneratorSourceTrigger::Make(const USoundWave& Sound, const ESubsonicTriggerMode TriggerMode, const ESubsonicPlaybackMode PlaybackMode, const int32 MaxCount)
 	{
+		// A MetaSound plays as its graph does, so the playback mode is not its to follow. The next play stops one that plays
+		// until stopped, with no limit.
 		if (Sound.IsA<UMetaSoundSource>())
 		{
-			return FGeneratorSourceTrigger{ .bLoop = !Sound.IsOneShot() };
+			if (!Sound.IsOneShot())
+			{
+				return FGeneratorSourceTrigger{ .bStoppedByNextPlay = true };
+			}
+
+			return FGeneratorSourceTrigger{ .bSteal = TriggerMode == ESubsonicTriggerMode::Steal, .MaxCount = FMath::Max(1, MaxCount) };
 		}
 
-		return MakeForPlainWave(TriggerMode);
+		return MakeForPlainWave(TriggerMode, PlaybackMode, MaxCount);
 	}
 
-	FGeneratorSourceTrigger FGeneratorSourceTrigger::MakeForPlainWave(const TInstancedStruct<FGeneratorSourceTriggerMode>& TriggerMode)
+	FGeneratorSourceTrigger FGeneratorSourceTrigger::MakeForPlainWave(const ESubsonicTriggerMode TriggerMode, const ESubsonicPlaybackMode PlaybackMode, const int32 MaxCount)
 	{
-		if (TriggerMode.GetPtr<FGeneratorSourceTriggerMode_Loop>())
+		// A loop never ends, so the next play stops it, with no limit.
+		if (PlaybackMode == ESubsonicPlaybackMode::Loop)
 		{
-			return FGeneratorSourceTrigger{ .bLoop = true };
+			return FGeneratorSourceTrigger{ .bLoop = true, .bStoppedByNextPlay = true };
 		}
 
-		if (const FGeneratorSourceTriggerMode_OneShot* OneShot = TriggerMode.GetPtr<FGeneratorSourceTriggerMode_OneShot>())
-		{
-			return FGeneratorSourceTrigger{ .MaxCount = OneShot->MaxCount };
-		}
-
-		return FGeneratorSourceTrigger{ };
+		return FGeneratorSourceTrigger{ .bSteal = TriggerMode == ESubsonicTriggerMode::Steal, .MaxCount = FMath::Max(1, MaxCount) };
 	}
 
-	bool FGeneratorSourceTrigger::CanPlay(int32 NumPlaying) const
+	bool FGeneratorSourceTrigger::CanPlay(const int32 NumPlaying) const
 	{
-		return MaxCount <= 0 || NumPlaying < MaxCount;
+		return MaxCount <= 0 || bSteal || NumPlaying < MaxCount;
+	}
+
+	int32 FGeneratorSourceTrigger::CountToSteal(const int32 NumPlaying) const
+	{
+		return bSteal && MaxCount > 0 ? FMath::Max(0, NumPlaying - MaxCount + 1) : 0;
 	}
 
 	const FSoundContainerRules& FGeneratorSourcePlayContext::GetSoundRules()
@@ -185,17 +253,17 @@ namespace UE::Subsonic
 		// Picks advance a copy of the shuffle, stored only once a pick plays, so a pick set aside never counts as the entry
 		// that played last, and the next pick still keeps clear of the one that did.
 		TOptional<FSoundContainerShuffle> PickShuffle;
-		const auto GetShuffleState = [GeneratorSourceDataStore, &ScopeKey, &InHandle, &PickShuffle]() -> FSoundContainerShuffle&
+		const auto GetShuffleState = [SoundContainerDataStore, &ScopeKey, &InHandle, &PickShuffle]() -> FSoundContainerShuffle&
 		{
 			if (!PickShuffle.IsSet())
 			{
-				PickShuffle.Emplace(GeneratorSourceDataStore->FindOrAddWaveShuffle(ScopeKey, InHandle));
+				PickShuffle.Emplace(SoundContainerDataStore->FindOrAddShuffle(ScopeKey, InHandle));
 			}
 			return PickShuffle.GetValue();
 		};
 
-		// A selector plays only plain waves, so a name that has as many sounds playing as the trigger mode lets a plain wave
-		// have refuses any pick, and finding that before a pick loads spares a load the play would waste. The count first
+		// A selector plays only plain waves, so under Limit a name that already has Max Count sounds playing refuses any
+		// pick, and finding that before a pick loads spares a load the play would waste. Steal refuses none. The count first
 		// frees the mixer sources of the name's sounds that finished, as a play's does, so the plays after a refusal can
 		// have them. Sound mode's pick can be a MetaSound, which has no such limit, so there the sound decides once it is
 		// loaded. The mode is the resolved container's, the one that picks.
@@ -203,9 +271,9 @@ namespace UE::Subsonic
 		if (bIsSelector)
 		{
 			const int32 NumPlaying = GeneratorSourceDataStore->ReleaseFinishedAndCountPlaying(ScopeKey, HandleName);
-			if (!FGeneratorSourceTrigger::MakeForPlainWave(TriggerMode).CanPlay(NumPlaying))
+			if (!FGeneratorSourceTrigger::MakeForPlainWave(TriggerMode, PlaybackMode, MaxCount).CanPlay(NumPlaying))
 			{
-				UE_LOGF(LogSubsonic, Warning, "Ignoring play on GeneratorSource '%ls': %d of its sounds are playing, which is its One Shot Max Count.",
+				UE_LOGF(LogSubsonic, Warning, "Ignoring play on GeneratorSource '%ls': %d of its sounds are playing, which is its Max Count.",
 					*HandleName.ToString(), NumPlaying);
 				return;
 			}
@@ -269,13 +337,13 @@ namespace UE::Subsonic
 
 		// A pick that starts stays loaded with the executor and moves the shuffle on; one the source refuses, as at its
 		// MaxCount, is neither kept nor counted as played.
-		const FGeneratorSourceTrigger Trigger = FGeneratorSourceTrigger::Make(*Sound, TriggerMode);
+		const FGeneratorSourceTrigger Trigger = FGeneratorSourceTrigger::Make(*Sound, TriggerMode, PlaybackMode, MaxCount);
 		if (GeneratorSourceDataStore->PlaySound(ScopeKey, HandleName, *Sound, SourceParameters, Trigger, StackedValues.GetPtrOrNull()))
 		{
 			SoundContainerDataStore->KeepWave(ScopeKey, *Sound);
 			if (PickShuffle.IsSet())
 			{
-				GeneratorSourceDataStore->FindOrAddWaveShuffle(ScopeKey, InHandle) = MoveTemp(PickShuffle.GetValue());
+				SoundContainerDataStore->FindOrAddShuffle(ScopeKey, InHandle) = MoveTemp(PickShuffle.GetValue());
 			}
 		}
 	}
@@ -292,16 +360,44 @@ namespace UE::Subsonic
 
 	FName FSubsonicEventAction_GeneratorSourcePlay::MakeSoundEntryPropertyPath(int32 Index)
 	{
-		TStringBuilder<96> Path;
-		Path << MakeSoundsPropertyPath() << TEXT('.') << GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData) << TEXT('[') << Index << TEXT(']');
-		return FName(Path);
+		return SoundContainer::MakeEntryPropertyPath(MakeSoundsPropertyPath(), Index);
 	}
 
 	FName FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(int32 Index)
 	{
-		TStringBuilder<128> Path;
-		Path << MakeSoundEntryPropertyPath(Index) << TEXT('.') << GET_MEMBER_NAME_CHECKED(FSoundContainerEntry, SoundWave);
-		return FName(Path);
+		return SoundContainer::MakeWavePropertyPath(MakeSoundsPropertyPath(), Index);
+	}
+
+	const FSoundContainerConsumer& FSubsonicEventAction_GeneratorSourcePlay::GetSoundContainerConsumer()
+	{
+		static const FSoundContainerConsumer Consumer
+		{
+			.ContainerPath = MakeSoundsPropertyPath(),
+			.Rules = &FGeneratorSourcePlayContext::GetSoundRules(),
+#if WITH_EDITOR
+			.RemoveStaleParameters = [](Core::FSubsonicEventActionBase& Action)
+			{
+				return static_cast<FSubsonicEventAction_GeneratorSourcePlay&>(Action).Context.RemoveStaleParameters();
+			},
+			.PushAuditionValues = &GeneratorSourceActionPrivate::PushAuditionValues,
+
+			// A loop plays the whole wave, as Play Sound's does, so it has no window end, or fade out to it.
+			.AppliesEntryValue = [](const Core::FSubsonicEventActionBase& Action, const FName ValueName)
+			{
+				return static_cast<const FSubsonicEventAction_GeneratorSourcePlay&>(Action).PlaybackMode != ESubsonicPlaybackMode::Loop
+					|| (ValueName != GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, StopTime)
+						&& ValueName != GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, DecayTime));
+			},
+
+			// Its later passes play the wave from its top.
+			.PlaysBeforeStart = [](const Core::FSubsonicEventActionBase& Action)
+			{
+				return static_cast<const FSubsonicEventAction_GeneratorSourcePlay&>(Action).PlaybackMode == ESubsonicPlaybackMode::Loop;
+			},
+			.PlaybackModePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, PlaybackMode)
+#endif // WITH_EDITOR
+		};
+		return Consumer;
 	}
 
 #if WITH_EDITOR
@@ -323,22 +419,13 @@ namespace UE::Subsonic
 		const auto IsWaveBound = [this](int32 EntryIndex)
 		{
 			static const FName SoundsPath = MakeSoundsPropertyPath();
-			static const FName EntriesPath = Core::BindingUtils::MakePathName(
-			{
-				GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
-				GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, Sounds),
-				GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData)
-			});
-			return !GetBoundParameterForProperty(MakeSoundPropertyPath(EntryIndex)).IsNone()
-				|| !GetBoundParameterForProperty(MakeSoundEntryPropertyPath(EntryIndex)).IsNone()
-				|| !GetBoundParameterForProperty(EntriesPath).IsNone()
-				|| !GetBoundParameterForProperty(SoundsPath).IsNone();
+			return SoundContainer::IsEntryWaveBound(*this, SoundsPath, EntryIndex);
 		};
 		Context.Sounds.IsDataValid(FGeneratorSourcePlayContext::GetSoundRules(), IsWaveBound, OutValidationContext);
 
 		// The wave player loops only a wave it can seek back to the loop's start; any other plays once.
 		bool bLoopsUnseekableWave = false;
-		if (TriggerMode.GetPtr<FGeneratorSourceTriggerMode_Loop>())
+		if (PlaybackMode == ESubsonicPlaybackMode::Loop)
 		{
 			for (const FSoundContainerEntry& Entry : Context.Sounds.SoundData)
 			{
@@ -357,7 +444,7 @@ namespace UE::Subsonic
 			{
 				.Severity = Core::Validation::ESeverity::Warning,
 				.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourcePlay_LoopNotSeekable",
-					"Play Source's Trigger Mode is Loop, but a SoundWave it plays cannot seek; that wave plays once instead."),
+					"Play Source's Playback Mode is Loop, but a SoundWave it plays cannot seek; that wave plays once instead."),
 				.ProducerId = "ActionConfig"
 			});
 		}
@@ -365,10 +452,21 @@ namespace UE::Subsonic
 
 	bool FSubsonicEventAction_GeneratorSourcePlay::IsPropertyVisible(FName PropertyName) const
 	{
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, TriggerMode))
+		const bool bIsTriggerMode = PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, TriggerMode);
+		const bool bIsMaxCount = PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, MaxCount);
+		const bool bIsPlaybackMode = PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, PlaybackMode);
+		if (bIsTriggerMode || bIsMaxCount || bIsPlaybackMode)
 		{
 			const USoundWave* Sound = GeneratorSourceActionPrivate::GetResidentSound(Context);
-			return !Sound || GeneratorSourceActionPrivate::IsPlainWave(Sound);
+			const bool bIsMetaSound = Sound && Sound->IsA<UMetaSoundSource>();
+			if (bIsPlaybackMode)
+			{
+				return !bIsMetaSound;
+			}
+
+			// Neither mode applies to a sound that plays until stopped, which the next play stops.
+			const bool bPlaysUntilStopped = bIsMetaSound ? !Sound->IsOneShot() : PlaybackMode == ESubsonicPlaybackMode::Loop;
+			return !bPlaysUntilStopped;
 		}
 
 		return Super::IsPropertyVisible(PropertyName);
@@ -381,36 +479,7 @@ namespace UE::Subsonic
 			return false;
 		}
 
-		// "Context.Sounds.SoundData[<Index>]" and what follows it.
-		static const FString EntryPathPrefix = FString::Printf(TEXT("%s.%s["), *MakeSoundsPropertyPath().ToString(), *GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData).ToString());
-
-		const int32 NumEntries = Context.Sounds.SoundData.Num();
-		TArray<FName> DanglingPaths;
-		for (const TPair<FName, Core::FSubsonicEventActionBoundProperties>& Binding : GetBindings())
-		{
-			for (const FName& Path : Binding.Value.Properties)
-			{
-				const FString PathString = Path.ToString();
-				if (!PathString.StartsWith(EntryPathPrefix, ESearchCase::CaseSensitive))
-				{
-					continue;
-				}
-
-				const int32 CloseIndex = PathString.Find(TEXT("]"), ESearchCase::CaseSensitive, ESearchDir::FromStart, EntryPathPrefix.Len());
-				const FString Digits = CloseIndex == INDEX_NONE ? FString() : PathString.Mid(EntryPathPrefix.Len(), CloseIndex - EntryPathPrefix.Len());
-				if (!Digits.IsEmpty() && Digits.IsNumeric() && FCString::Atoi(*Digits) >= NumEntries)
-				{
-					DanglingPaths.Add(Path);
-				}
-			}
-		}
-
-		for (const FName& Path : DanglingPaths)
-		{
-			RemovePropertyBinding(Path);
-		}
-
-		return !DanglingPaths.IsEmpty();
+		return SoundContainer::RemoveBindingsPastEntries(*this, MakeSoundsPropertyPath(), Context.Sounds.SoundData.Num());
 	}
 
 	void FSubsonicEventAction_GeneratorSourcePlay::OnPostLoad()

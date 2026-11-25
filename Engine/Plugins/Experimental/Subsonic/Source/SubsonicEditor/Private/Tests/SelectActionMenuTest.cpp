@@ -49,9 +49,6 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsNotNull(PlayTemplate));
 			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*PlayTemplate), SoundCategory));
 
-			const UScriptStruct* SetModulationRouting = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundSetModulationRouting"));
-			ASSERT_THAT(IsNotNull(SetModulationRouting));
-			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*SetModulationRouting), ModulationCategory));
 		}
 
 		TEST_METHOD(DelayEventActionsAreListedUnderEvent)
@@ -82,6 +79,24 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsFalse(SelectActionMenu::IsListed(*ModifierActionBase)));
 
 			ASSERT_THAT(IsTrue(SelectActionMenu::IsListed(*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct())));
+		}
+
+		TEST_METHOD(SoundOffersNoFadeActionsAndHidesItsFadeAndFinishModifiers)
+		{
+			using namespace SelectActionMenuTestPrivate;
+
+			// Play Sound's Attack fades a sound in and Stop Sound's release fades it out, so no action does either alone.
+			ASSERT_THAT(IsNull(FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundFadeIn"))));
+			ASSERT_THAT(IsNull(FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundFadeOut"))));
+
+			// The modifiers stay, hidden from Modify Sound's modifier menu, as is Execute On Finished for now.
+			for (const TCHAR* StructName : { TEXT("SubsonicEventAction_ActiveSoundModifier_FadeIn"), TEXT("SubsonicEventAction_ActiveSoundModifier_FadeOut"),
+				TEXT("SubsonicEventAction_ActiveSoundModifier_ExecuteOnFinished") })
+			{
+				const UScriptStruct* Modifier = FindEngineAction(StructName);
+				ASSERT_THAT(IsNotNull(Modifier));
+				ASSERT_THAT(IsTrue(Modifier->HasMetaData(TEXT("Hidden"))));
+			}
 		}
 
 		TEST_METHOD(EveryListedStandardActionHasAGroup)
