@@ -50,7 +50,7 @@ namespace UnrealCanvasMediaProbe
 	 *  the size only matters to the scrub band's hit test, which nothing in a probe clicks. */
 	static FGeometry ProbeGeometry()
 	{
-		return FGeometry::MakeRoot(FVector2D(640.f, 360.f), FSlateLayoutTransform());
+		return FGeometry::MakeRoot(FVector2f(640.f, 360.f), FSlateLayoutTransform());
 	}
 
 	static const TCHAR* StateName(EUnrealCanvasMediaPreviewState State)

@@ -114,7 +114,7 @@ FVector2D SUnrealCanvasCompareWiper::ComputeDesiredSize(float LayoutScaleMultipl
 		const TSharedRef<const SWidget> Child = Children.GetChildAt(Index);
 		if (Child->GetVisibility() != EVisibility::Collapsed)
 		{
-			Desired = FVector2D::Max(Desired, Child->GetDesiredSize());
+			Desired = FVector2D::Max(Desired, FVector2D(Child->GetDesiredSize()));
 		}
 	}
 	return Desired;

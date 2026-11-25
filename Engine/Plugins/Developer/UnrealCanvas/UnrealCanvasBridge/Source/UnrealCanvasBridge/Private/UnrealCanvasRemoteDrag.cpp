@@ -45,7 +45,7 @@ namespace UE::UnrealCanvasBridge::RemoteDrag
 	}
 
 	/** The widgets under Point, leaf last; empty where no window of this editor is on top. */
-	FWidgetPath PathAt(const FVector2D& Point)
+	FWidgetPath PathAt(const FVector2f& Point)
 	{
 		if (!IsOnOwnWindow(Point))
 		{
@@ -60,7 +60,7 @@ namespace UE::UnrealCanvasBridge::RemoteDrag
 		// The OS says no offscreen window holds a point; their hit-test grids still do.
 		for (const TSharedRef<SWindow>& Window : AllWindows())
 		{
-			if (Window->GetRectInScreen().ContainsPoint(FVector2f(Point)))
+			if (Window->GetRectInScreen().ContainsPoint(Point))
 			{
 				return FWidgetPath(Window->GetHittestGrid().GetBubblePath(Point, Slate.GetCursorRadius(), false, 0));
 			}
@@ -111,7 +111,7 @@ namespace UE::UnrealCanvasBridge::RemoteDrag
 			return Imports.GetFiles() == InFiles && Imports.GetFolder() == InFolder;
 		}
 
-		FAnswer Over(const FVector2D& Point)
+		FAnswer Over(const FVector2f& Point)
 		{
 			const FWidgetPath Path = PathAt(Point);
 			const FDragDropEvent Event(PointerAt(Point), Operation);
@@ -156,7 +156,7 @@ namespace UE::UnrealCanvasBridge::RemoteDrag
 			return Answer;
 		}
 
-		FAnswer Drop(const FVector2D& Point)
+		FAnswer Drop(const FVector2f& Point)
 		{
 			FAnswer Answer = Over(Point);
 			const FDragDropEvent Event(PointerAt(Point), Operation);
@@ -187,7 +187,7 @@ namespace UE::UnrealCanvasBridge::RemoteDrag
 		double LastReport = 0.0;
 
 	private:
-		static FPointerEvent PointerAt(const FVector2D& Point)
+		static FPointerEvent PointerAt(const FVector2f& Point)
 		{
 			return FPointerEvent(FSlateApplication::CursorPointerIndex, Point, Point, TSet<FKey>({ EKeys::LeftMouseButton }),
 				EKeys::Invalid, 0.0f, FModifierKeysState());
@@ -249,7 +249,7 @@ namespace UE::UnrealCanvasBridge::RemoteDrag
 
 	/** The request's files, folder and point, or the reason it cannot be one. */
 	bool ParseRequest(const TSharedPtr<FJsonObject>& Params, FString& OutPhase, TArray<FString>& OutFiles, FString& OutFolder,
-		FVector2D& OutPoint, FString& OutError)
+		FVector2f& OutPoint, FString& OutError)
 	{
 		double X = 0.0;
 		double Y = 0.0;
@@ -277,12 +277,15 @@ namespace UE::UnrealCanvasBridge::RemoteDrag
 				return false;
 			}
 		}
-		if (!Params->TryGetNumberField(TEXT("x"), X) || !Params->TryGetNumberField(TEXT("y"), Y) || !FMath::IsFinite(X) || !FMath::IsFinite(Y))
+		// Far beyond any desktop, and exact both as a float and as the Windows LONG the point becomes.
+		constexpr double MaxCoordinate = 1.0e6;
+		if (!Params->TryGetNumberField(TEXT("x"), X) || !Params->TryGetNumberField(TEXT("y"), Y) || !FMath::IsFinite(X) || !FMath::IsFinite(Y)
+			|| FMath::Abs(X) > MaxCoordinate || FMath::Abs(Y) > MaxCoordinate)
 		{
 			OutError = TEXT("Say where the cursor is: x and y, in desktop pixels.");
 			return false;
 		}
-		OutPoint = FVector2D(X, Y);
+		OutPoint = FVector2f(static_cast<float>(X), static_cast<float>(Y));
 		return true;
 	}
 
@@ -291,7 +294,7 @@ namespace UE::UnrealCanvasBridge::RemoteDrag
 		FString Phase;
 		TArray<FString> Files;
 		FString Folder;
-		FVector2D Point = FVector2D::ZeroVector;
+		FVector2f Point = FVector2f::ZeroVector;
 		FString Error;
 		if (!FSlateApplication::IsInitialized())
 		{
@@ -342,7 +345,7 @@ namespace UE::UnrealCanvasBridge::RemoteDrag
 
 namespace UE::UnrealCanvasBridge
 {
-	bool IsOnOwnWindow(const FVector2D& ScreenPoint)
+	bool IsOnOwnWindow(const FVector2f& ScreenPoint)
 	{
 		if (!FSlateApplication::IsInitialized())
 		{
@@ -352,7 +355,7 @@ namespace UE::UnrealCanvasBridge
 		{
 			return RemoteDrag::AllWindows().ContainsByPredicate([&ScreenPoint](const TSharedRef<SWindow>& Window)
 			{
-				return Window->GetRectInScreen().ContainsPoint(FVector2f(ScreenPoint));
+				return Window->GetRectInScreen().ContainsPoint(ScreenPoint);
 			});
 		}
 #if PLATFORM_WINDOWS

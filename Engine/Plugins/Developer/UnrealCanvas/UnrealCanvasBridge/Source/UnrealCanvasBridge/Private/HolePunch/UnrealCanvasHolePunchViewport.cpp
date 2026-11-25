@@ -2343,9 +2343,9 @@ FMargin SUnrealCanvasHolePunchViewport::GetRenderInsets() const
 	}
 	const FGeometry& Outer = GetCachedGeometry();
 	const FGeometry& Inner = ViewportWidget->GetCachedGeometry();
-	const FVector2D TopLeft = Outer.AbsoluteToLocal(Inner.GetAbsolutePosition());
-	const FVector2D BottomRight = Outer.AbsoluteToLocal(Inner.GetAbsolutePosition() + Inner.GetAbsoluteSize());
-	const FVector2D Size = Outer.GetLocalSize();
+	const FVector2D TopLeft = FVector2D(Outer.AbsoluteToLocal(Inner.GetAbsolutePosition()));
+	const FVector2D BottomRight = FVector2D(Outer.AbsoluteToLocal(Inner.GetAbsolutePosition() + Inner.GetAbsoluteSize()));
+	const FVector2D Size = FVector2D(Outer.GetLocalSize());
 	return FMargin(
 		FMath::Max(0.0, TopLeft.X), FMath::Max(0.0, TopLeft.Y),
 		FMath::Max(0.0, Size.X - BottomRight.X), FMath::Max(0.0, Size.Y - BottomRight.Y));
