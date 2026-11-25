@@ -5,6 +5,7 @@
 #include "Engine/DeveloperSettings.h"
 #include "InputCoreTypes.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "DataflowSettings.generated.h"
 
@@ -53,7 +54,7 @@ struct FDataflowTemplateSettingsEntry
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY(EditAnywhere, Category = Template)
-	TSubclassOf<UObject> ClassType;
+	TSoftClassPtr<UObject> ClassType;
 
 	UPROPERTY(EditAnywhere, Category = Template, meta = (ContentDir))
 	FDirectoryPath TemplateFolder;
