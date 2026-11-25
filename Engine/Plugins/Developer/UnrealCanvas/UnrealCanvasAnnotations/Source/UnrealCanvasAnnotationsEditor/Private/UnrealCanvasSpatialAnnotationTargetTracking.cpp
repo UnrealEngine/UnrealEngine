@@ -417,7 +417,7 @@ namespace UnrealCanvasSpatialAnnotation
 			AActor* Target = Annotation && Annotation->HasTarget() ? Annotation->GetResolvedTargetActor() : nullptr;
 
 			// A stamp already there belongs to an operation in progress, such as Move To Level.
-			if (!IsInEditorWorld(Target) || IsAnnotationActor(Target) || Target->CopyPasteId != INDEX_NONE)
+			if (!Target || !IsInEditorWorld(Target) || IsAnnotationActor(Target) || Target->CopyPasteId != INDEX_NONE)
 			{
 				continue;
 			}
@@ -521,7 +521,7 @@ namespace UnrealCanvasSpatialAnnotation
 			const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 			UMovieSceneSequence* Sequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
 			UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
-			if (!MovieScene)
+			if (!Sequence || !MovieScene)
 			{
 				continue;
 			}
@@ -647,7 +647,7 @@ namespace UnrealCanvasSpatialAnnotation
 		{
 			// A copy keeps the names of the components it copies. A template is never registered, so it is searched by name.
 			UPrimitiveComponent* Copied = Primitive ? FindObjectFast<UPrimitiveComponent>(&Copy, Primitive->GetFName()) : nullptr;
-			if (!Copied)
+			if (!Primitive || !Copied)
 			{
 				continue;
 			}

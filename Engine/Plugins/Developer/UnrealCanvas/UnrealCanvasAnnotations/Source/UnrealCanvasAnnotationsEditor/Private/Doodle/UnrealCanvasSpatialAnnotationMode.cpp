@@ -978,9 +978,9 @@ TOptional<FVector> FUnrealCanvasSpatialAnnotationMode::FindPlacementLocation(FLe
 {
 	UWorld* World = ViewportClient.GetWorld();
 	const UStaticMeshComponent* Mesh = Preview.Get();
-	const UStaticMesh* StaticMesh = Mesh ? Mesh->GetStaticMesh() : nullptr;
+	const UStaticMesh* StaticMesh = Mesh ? Mesh->GetStaticMesh().Get() : nullptr;
 	// The trace must be in the world the region goes in. During Simulate the viewport shows the play world.
-	if (!World || !ViewportClient.Viewport || !StaticMesh || Mesh->GetWorld() != World)
+	if (!World || !ViewportClient.Viewport || !Mesh || !StaticMesh || Mesh->GetWorld() != World)
 	{
 		return {};
 	}
@@ -1050,7 +1050,7 @@ bool FUnrealCanvasSpatialAnnotationMode::TickPlacement(float InDeltaTime)
 	const TOptional<FIntPoint> Pixel = Viewport && !bCapturing && Content->IsHovered()
 		? GetViewportPixel(*Viewport, Geometry, CursorPosition)
 		: TOptional<FIntPoint>();
-	if (!Pixel.IsSet())
+	if (!Viewport || !Pixel.IsSet())
 	{
 		LastTraceKey = FPlacementTraceKey();
 		Mesh->SetVisibility(false);

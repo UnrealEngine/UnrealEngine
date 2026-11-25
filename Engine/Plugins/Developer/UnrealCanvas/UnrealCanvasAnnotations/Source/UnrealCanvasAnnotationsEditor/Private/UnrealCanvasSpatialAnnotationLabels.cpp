@@ -285,7 +285,7 @@ namespace UnrealCanvasSpatialAnnotation
 				{
 					FViewport* Viewport = Client ? Client->Viewport : nullptr;
 					// Gates the downcast: a high-res screenshot swaps in an FDummyViewport.
-					if (!Viewport || !Viewport->IsSlateViewport() || !ViewportDrawsLabels(*Client))
+					if (!Client || !Viewport || !Viewport->IsSlateViewport() || !ViewportDrawsLabels(*Client))
 					{
 						continue;
 					}

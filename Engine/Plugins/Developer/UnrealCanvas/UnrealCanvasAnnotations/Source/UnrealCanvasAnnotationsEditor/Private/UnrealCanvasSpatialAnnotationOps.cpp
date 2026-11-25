@@ -163,7 +163,7 @@ namespace UnrealCanvasSpatialAnnotation
 	static void LabelAnnotationActor(const UUnrealCanvasSpatialAnnotationComponent* C)
 	{
 		AActor* Owner = C ? C->GetOwner() : nullptr;
-		if (!IsAnnotationActor(Owner))
+		if (!C || !IsAnnotationActor(Owner))
 		{
 			return;
 		}
@@ -297,7 +297,7 @@ namespace UnrealCanvasSpatialAnnotation
 		}
 		// A proxy marks its own mesh with stencil 0, which keeps it clickable while its main pass is off.
 		AActor* Owner = C ? C->GetOwner() : nullptr;
-		if (!Owner)
+		if (!C || !Owner)
 		{
 			return;
 		}
@@ -401,7 +401,7 @@ namespace UnrealCanvasSpatialAnnotation
 	{
 		UWorld* World = Target ? Target->GetWorld() : nullptr;
 		ULevel* Level = Target ? Target->GetLevel() : nullptr;
-		if (!World || !Level)
+		if (!Target || !World || !Level)
 		{
 			return nullptr;
 		}
@@ -1301,7 +1301,7 @@ namespace UnrealCanvasSpatialAnnotation
 		for (UUnrealCanvasSpatialAnnotationComponent* Legacy : All)
 		{
 			AActor* Owner = Legacy ? Legacy->GetOwner() : nullptr;
-			if (!Owner || IsAnnotationActor(Owner) || GSkippedLegacy.Contains(Legacy))
+			if (!Legacy || !Owner || IsAnnotationActor(Owner) || GSkippedLegacy.Contains(Legacy))
 			{
 				continue;
 			}
