@@ -224,3 +224,26 @@ def host_key(address) -> Optional[Union[IPv4Address, IPv6Address, str]]:
 
     name = str(address).strip().lower() if address is not None else ''
     return name or None
+
+
+def python_versions_subdir(versions_text: Optional[str], platform_dir: str) -> list[str]:
+    '''
+    Returns the folders under an engine's Binaries/ThirdParty/Python3 that hold
+    its Python for `platform_dir`, given the text of the engine's
+    Source/ThirdParty/Python3/PythonVersions.txt: the version DEFAULT_<platform>
+    selects, else DEFAULT, in its DIR_<version> folder ("." is the unversioned
+    folder). Returns [platform_dir], the unversioned folder, when there is no
+    text (engines from before PythonVersions.txt) or it selects no folder.
+    '''
+    values = {}
+    for line in (versions_text or '').splitlines():
+        line = line.strip()
+        if line and not line.startswith('#') and '=' in line:
+            key, value = line.split('=', 1)
+            values[key.strip()] = value.strip()
+
+    version = values.get(f'DEFAULT_{platform_dir}') or values.get('DEFAULT')
+    subdir = values.get(f'DIR_{version}') if version else None
+    if not subdir or subdir == '.':
+        return [platform_dir]
+    return [subdir, platform_dir]

@@ -71,5 +71,40 @@ class HostKeyTestCase(unittest.TestCase):
         )
 
 
+class PythonVersionsSubdirTestCase(unittest.TestCase):
+    # As in an engine with one Python version, in its own folder
+    SINGLE = (
+        "# Comment\n"
+        "DIR_3.13=3.13\n"
+        "ABI_3.13=versioned\n"
+        "DEFAULT=3.13\n"
+        "#DEFAULT_Win64=3.13\n"
+    )
+    # As in an engine midway through a side-by-side upgrade
+    SIDE_BY_SIDE = (
+        "DIR_3.11=.\r\n"
+        "DIR_3.13=3.13\r\n"
+        "DEFAULT=3.11\r\n"
+        "DEFAULT_Win64=3.13\r\n"
+    )
+
+    def test_engine_without_file(self):
+        # Engines from before PythonVersions.txt keep Python in the unversioned folder
+        self.assertEqual(sb_utils.python_versions_subdir(None, "Win64"), ["Win64"])
+        self.assertEqual(sb_utils.python_versions_subdir("", "Linux"), ["Linux"])
+
+    def test_default_version(self):
+        self.assertEqual(sb_utils.python_versions_subdir(self.SINGLE, "Win64"), ["3.13", "Win64"])
+        self.assertEqual(sb_utils.python_versions_subdir(self.SINGLE, "Linux"), ["3.13", "Linux"])
+
+    def test_platform_default_wins(self):
+        self.assertEqual(sb_utils.python_versions_subdir(self.SIDE_BY_SIDE, "Win64"), ["3.13", "Win64"])
+        # The unversioned folder for the version DEFAULT names
+        self.assertEqual(sb_utils.python_versions_subdir(self.SIDE_BY_SIDE, "Linux"), ["Linux"])
+
+    def test_unlisted_version(self):
+        self.assertEqual(sb_utils.python_versions_subdir("DEFAULT=3.15\n", "Win64"), ["Win64"])
+
+
 if __name__ == "__main__":
     unittest.main()
