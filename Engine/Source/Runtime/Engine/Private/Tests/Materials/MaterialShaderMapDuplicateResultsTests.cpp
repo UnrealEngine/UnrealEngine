@@ -184,13 +184,15 @@ bool FShaderMapResourceCodeUnreferencedCodeTest::RunTest(const FString& Paramete
 	UTEST_EQUAL(TEXT("Assigning an index twice returns the same index"), Code->AssignShaderResourceIndex(HashC), 0);
 
 	// The drop is reported by a Warning and an ensure. The ensure only fires once per session, and logs its condition, a header, a callstack
-	// and blank lines as errors; Occurrences = -1 accepts any number of each, including none.
+	// and blank lines as errors; Occurrences = -1 accepts any number of each, including none. With -CrashForUAT -stdout, as on the build farm,
+	// it also logs "begin: stack for UAT" and "end: stack for UAT" around the callstack.
 	AddExpectedMessage(TEXT("dropping the unreferenced code"), ELogVerbosity::All, EAutomationExpectedMessageFlags::Contains, -1);
 	AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("stack for UAT"), EAutomationExpectedErrorFlags::Contains, -1);
 	// The ensure also logs the (empty) script stack as a warning.
 	AddExpectedMessage(TEXT("Script Stack"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 
