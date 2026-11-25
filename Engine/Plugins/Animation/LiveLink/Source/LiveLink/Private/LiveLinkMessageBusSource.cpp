@@ -445,11 +445,15 @@ void FLiveLinkMessageBusSource::InitializeAndPushFrameData_AnyThread(FName Subje
 	{
 		// Extract the message from the compressed serialized data.
 		const FLiveLinkSerializedFrameData* SerializedMessage = reinterpret_cast<const FLiveLinkSerializedFrameData*>(Context->GetMessage());
+		// GetPayload only constructs and deserializes types derived from FLiveLinkBaseFrameData;
+		// any other type leaves the payload uninitialized
 		FStructOnScope Payload;
 		SerializedMessage->GetPayload(Payload);
 
-		if (!ensure(Payload.IsValid()))
+		if (!Payload.IsValid())
 		{
+			static const FName NAME_InvalidSerializedFrameData = "LiveLinkMessageBusSource_InvalidSerializedFrameData";
+			FLiveLinkLog::ErrorOnce(NAME_InvalidSerializedFrameData, SubjectKey, TEXT("Unsupported serialized frame data '%s' was provided for '%s' with connection '%s'"), *SerializedMessage->PayloadTypeName.ToString(), *SubjectName.ToString(), *GetSourceMachineName().ToString());
 			return;
 		}
 
@@ -464,8 +468,6 @@ void FLiveLinkMessageBusSource::InitializeAndPushFrameData_AnyThread(FName Subje
 		}
 		else
 		{
-			check(Payload.GetStruct()->IsChildOf<FLiveLinkBaseFrameData>());
-
 			const FLiveLinkBaseFrameData* Message = reinterpret_cast<const FLiveLinkBaseFrameData*>(Payload.GetStructMemory());
 			DataStruct.InitializeWith((UScriptStruct*)Payload.GetStruct(), Message);
 			DataStruct.GetBaseData()->WorldTime = Message->WorldTime.GetOffsettedTime();

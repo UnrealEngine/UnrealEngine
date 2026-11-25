@@ -2,6 +2,7 @@
 
 #include "LiveLinkCompression.h"
 
+#include "LiveLinkTypes.h"
 
 #include "Misc/App.h"
 #include "Misc/Compression.h"
@@ -200,20 +201,22 @@ bool FLiveLinkSerializedFrameData::SetPayload(const UScriptStruct* InPayloadType
 
 bool FLiveLinkSerializedFrameData::GetPayload(FStructOnScope& OutPayload) const
 {
-	UStruct* PayloadType = nullptr;
+	UScriptStruct* PayloadType = nullptr;
 	{
 		FGCScopeGuard Guard;
-		PayloadType = FindObject<UStruct>(nullptr, *PayloadTypeName.ToString());
+		PayloadType = FindObject<UScriptStruct>(nullptr, *PayloadTypeName.ToString());
 	}
 
-	if (PayloadType)
+	// The type name comes from the payload; only ever construct and deserialize Live Link frame data
+	if (PayloadType && PayloadType->IsChildOf(FLiveLinkBaseFrameData::StaticStruct()))
 	{
 		OutPayload.Initialize(PayloadType);
-		const UStruct* PayloadStruct = OutPayload.GetStruct();
-		check(PayloadStruct->IsA<UScriptStruct>());
-		return PayloadDetail::DeserializePreChecks((UScriptStruct*)PayloadStruct, OutPayload.GetStructMemory(), *this)
-			&& PayloadDetail::DeserializeAndDecompress((UScriptStruct*)PayloadStruct, OutPayload.GetStructMemory(), *this);
+		return PayloadDetail::DeserializePreChecks(PayloadType, OutPayload.GetStructMemory(), *this)
+			&& PayloadDetail::DeserializeAndDecompress(PayloadType, OutPayload.GetStructMemory(), *this);
 	}
+
+	// Don't leave a previous payload behind for callers that only check OutPayload.IsValid()
+	OutPayload.Reset();
 	return false;
 }
 
