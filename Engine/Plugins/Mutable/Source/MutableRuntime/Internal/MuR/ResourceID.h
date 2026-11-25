@@ -121,4 +121,27 @@ namespace UE::Mutable::Private
 	typedef TRegistry<FGeneratedAnimClassKey, FGeneratedAnimClassData> FAnimClassIdRegistry;
 
 	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FAnimClassId& Id);
+
+
+	// GameplayTags
+	struct FGeneratedGameplayTagsKey
+	{
+		FOperation::ADDRESS Address = 0;
+
+		TMemoryTrackedArray<uint8> ParameterValuesBlob;
+
+		bool operator==(const FGeneratedGameplayTagsKey&) const = default;
+	};
+
+	struct FGeneratedGameplayTagsData
+	{
+	};
+
+	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedGameplayTagsKey& Key);
+
+	typedef TRegistry<FGeneratedGameplayTagsKey, FGeneratedGameplayTagsData>::FHandle FGameplayTagsId;
+
+	typedef TRegistry<FGeneratedGameplayTagsKey, FGeneratedGameplayTagsData> FGameplayTagsIdRegistry;
+
+	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FGameplayTagsId& Id);
 }

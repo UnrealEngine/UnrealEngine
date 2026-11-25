@@ -85,6 +85,7 @@ namespace UE::Mutable::Private
 		case EOpType::PE_SWITCH:
 		case EOpType::PR_SWITCH:
 		case EOpType::HO_SWITCH:
+		case EOpType::GT_SWITCH:
 			break;
 		default:
 			// Unexpected Type

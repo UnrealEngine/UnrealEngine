@@ -443,6 +443,7 @@ namespace UE::Mutable::Private
 			case EDataType::AnimClass:		StoreAnimClass( cat, LoadAnimClass(rat) ); break;
 			case EDataType::PrimitiveExpr:	GetMemory().StorePrimitiveExpr( cat, GetMemory().LoadPrimitiveExpr(rat) ); break;
 			case EDataType::StrongObject:	StoreObjectFuture( cat, LoadObjectFuture(rat) ); break;
+			case EDataType::GameplayTags:	StoreGameplayTags( cat, LoadGameplayTags(rat) ); break;
             default:
                 // Not implemented
                 check( false );
@@ -506,6 +507,7 @@ namespace UE::Mutable::Private
 				case EDataType::PrimitiveExpr:		GetMemory().StorePrimitiveExpr(Item, MakeManaged<FPrimitiveExpr>()); break;
 				case EDataType::AnimClass:			StoreAnimClass(Item, MakeManaged<FAnimClass>()); break;
 				case EDataType::StrongObject:		StoreObjectFuture(Item, FProgramCache::GetNullObjectFuture()); break;
+				case EDataType::GameplayTags:		StoreGameplayTags(Item, FGameplayTagSet()); break;
 				default:
 					// Not implemented
 					check(false);
@@ -599,6 +601,7 @@ namespace UE::Mutable::Private
 			case EDataType::PrimitiveExpr:		GetMemory().StorePrimitiveExpr(ItemAddress, GetMemory().LoadPrimitiveExpr(ResultAddress)); break;
 			case EDataType::AnimClass:			StoreAnimClass(ItemAddress, LoadAnimClass(ResultAddress)); break;
 			case EDataType::StrongObject:		StoreObjectFuture(ItemAddress, LoadObjectFuture(ResultAddress)); break;
+			case EDataType::GameplayTags:		StoreGameplayTags(ItemAddress, LoadGameplayTags(ResultAddress)); break;
             default:
                 // Not implemented
                 check(false);
@@ -887,6 +890,55 @@ namespace UE::Mutable::Private
 
         		break;
         	}
+
+		case EOpType::IN_ADDGAMEPLAYTAGS:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(IN_ADDGAMEPLAYTAGS);
+
+				FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.instance, Item));
+						break;
+					}
+
+				case 1:
+					{
+						TManagedPtr<const FInstance> InInstance;
+						if (Args.instance)
+						{
+							InInstance = LoadInstance(FCacheAddress(Args.instance, Item));
+						}
+
+						TManagedPtr<FInstance> Instance;
+						if (InInstance)
+						{
+							Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
+						}
+						else
+						{
+							Instance = MakeManaged<FInstance>();
+						}
+
+						if (Args.value)
+						{
+							FGameplayTagsId GameplayTagsId = FSystem::GetGameplayTagsId(Model, *Parameters, Args.value);
+							Instance->SetGameplayTagsId(0, GameplayTagsId);
+						}
+
+						StoreInstance(Item, Instance);
+						break;
+					}
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
         	
 		case EOpType::IN_ADDANIMCLASS:
         	{
@@ -6411,6 +6463,89 @@ namespace UE::Mutable::Private
     }
 
 	//---------------------------------------------------------------------------------------------
+	void CodeRunner::RunCode_GameplayTags(const FScheduledOp& Item)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(RunCode_GameplayTags);
+
+		EOpType Type = Program.GetOpType(Item.At);
+
+		switch (Type)
+		{
+		case EOpType::GT_CONSTANT:
+			{
+				FOperation::FGameplayTagsConstantArgs Args = Program.GetOpArgs<FOperation::FGameplayTagsConstantArgs>(Item.At);
+				if (!Program.ConstantUInt32Lists.IsValidIndex(Args.TagNames))
+				{
+					UE_LOGF(LogMutableCore, Error, "Invalid constant Gameplay Tags found. Using no tags.");
+					StoreGameplayTags(Item, FGameplayTagSet());
+					break;
+				}
+
+				const TArray<FOperation::CONSTANT_NAME>& TagNameIndices = Program.ConstantUInt32Lists[Args.TagNames];
+
+				TArray<FName> TagNames;
+				TagNames.Reserve(TagNameIndices.Num());
+				for (const FOperation::CONSTANT_NAME TagNameIndex : TagNameIndices)
+				{
+					const FName* TagName = Program.ConstantNames.Find(TagNameIndex);
+					if (!TagName)
+					{
+						UE_LOGF(LogMutableCore, Error, "Invalid constant Gameplay Tag name found. Using no tags.");
+						TagNames.Reset();
+						break;
+					}
+
+					TagNames.Add(*TagName);
+				}
+
+				StoreGameplayTags(Item, FGameplayTagSet(MoveTemp(TagNames)));
+				break;
+			}
+
+		case EOpType::GT_PARAMETER:
+			{
+				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
+				StoreGameplayTags(Item, Parameters->GetGameplayTagsValue(Args.variable));
+				break;
+			}
+
+		case EOpType::GT_APPEND:
+			{
+				FOperation::FGameplayTagsAppendArgs Args = Program.GetOpArgs<FOperation::FGameplayTagsAppendArgs>(Item.At);
+
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.A, Item),
+							FScheduledOp(Args.B, Item));
+						break;
+					}
+
+				case 1:
+					{
+						FGameplayTagSet Result = LoadGameplayTags(FCacheAddress(Args.A, Item));
+						Result.Append(LoadGameplayTags(FCacheAddress(Args.B, Item)));
+
+						StoreGameplayTags(Item, Result);
+						break;
+					}
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
+
+		default:
+			check(false);
+			break;
+		}
+	}
+
+	//---------------------------------------------------------------------------------------------
 	void CodeRunner::RunCode_Material(const FScheduledOp& Item)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Material);
@@ -7078,6 +7213,7 @@ namespace UE::Mutable::Private
 		case EOpType::PR_CONDITIONAL:
 		case EOpType::PE_CONDITIONAL:
 		case EOpType::HO_CONDITIONAL:
+		case EOpType::GT_CONDITIONAL:
             RunCode_Conditional(Item);
             break;
 
@@ -7104,6 +7240,7 @@ namespace UE::Mutable::Private
 		case EOpType::PE_SWITCH:
 		case EOpType::PR_SWITCH:
 		case EOpType::HO_SWITCH:
+		case EOpType::GT_SWITCH:
             RunCode_Switch(Item);
             break;
 
@@ -7112,6 +7249,7 @@ namespace UE::Mutable::Private
     	case EOpType::IN_ADDSKELETALMESH:
     	case EOpType::IN_ADDANIMCLASS:
     	case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
+    	case EOpType::IN_ADDGAMEPLAYTAGS:
             RunCode_InstanceAddResource(Item);
             break;
 
@@ -9714,6 +9852,10 @@ namespace UE::Mutable::Private
 
 			case EDataType::Material:
 				RunCode_Material(Item);
+				break;
+
+			case EDataType::GameplayTags:
+				RunCode_GameplayTags(Item);
 				break;
 				
 			default:

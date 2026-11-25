@@ -115,6 +115,9 @@ public:
 	FEdGraphPinReference PostProcessAnimBPPin;
 
 	UPROPERTY()
+	FEdGraphPinReference GameplayTagsPin;
+
+	UPROPERTY()
 	FEdGraphPinReference OverlayMaterialPin;
 	
 	UPROPERTY()

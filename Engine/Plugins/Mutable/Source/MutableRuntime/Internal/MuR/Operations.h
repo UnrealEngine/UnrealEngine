@@ -523,6 +523,9 @@ namespace UE::Mutable::Private
 		/** Add a Post Process Anim Blueprint to an instance. It overrides the one of the skeletal mesh. */
 		IN_ADDPOSTPROCESSANIMCLASS,
 
+		/** Add a set of Gameplay Tags to an instance. */
+		IN_ADDGAMEPLAYTAGS,
+
         //-----------------------------------------------------------------------------------------
         // Layout operations
         //-----------------------------------------------------------------------------------------
@@ -715,14 +718,36 @@ namespace UE::Mutable::Private
 		/** User parameter. The parameter type tells which kind of object is referenced. */
 		SO_PARAMETER,
 
-		SO_RANGE_END,
+		//-----------------------------------------------------------------------------------------
+		// Gameplay Tags operations
+		//-----------------------------------------------------------------------------------------
+
+		/** Constant set of Gameplay Tags. */
+		GT_CONSTANT,
+
+		SO_RANGE_END   = GT_CONSTANT,
+		GT_RANGE_BEGIN = SO_RANGE_END,
+
+		/** User parameter. */
+		GT_PARAMETER,
+
+		/** Select between two sets of Gameplay Tags based on a boolean condition. */
+		GT_CONDITIONAL,
+
+		/** Select a set of Gameplay Tags from a set of options based on an int parameter. */
+		GT_SWITCH,
+
+		/** Appends two sets of Gameplay Tags, without duplicates. */
+		GT_APPEND,
+
+		GT_RANGE_END,
 
         //-----------------------------------------------------------------------------------------
         // Utility values
         //-----------------------------------------------------------------------------------------
 
         /** */
-        COUNT = SO_RANGE_END,
+        COUNT = GT_RANGE_END,
     };
 
 	inline uint32 GetTypeHash(const EOpType& OpType)
@@ -765,6 +790,7 @@ namespace UE::Mutable::Private
 		PrimitiveExpr,
 		StrongObject,
 		SoftObject,
+		GameplayTags,
 
 		// Supporting data types : Never returned as an actual data type for any operation.
 		Shape,
@@ -838,8 +864,11 @@ namespace UE::Mutable::Private
     	uint8 OpSo = static_cast<uint8>(((OpType >= EOpType::SO_RANGE_BEGIN) & (OpType < EOpType::SO_RANGE_END))
 			? EDataType::SoftObject : EDataType::None);
 
+    	uint8 OpGt = static_cast<uint8>(((OpType >= EOpType::GT_RANGE_BEGIN) & (OpType < EOpType::GT_RANGE_END))
+			? EDataType::GameplayTags : EDataType::None);
+
         return static_cast<EDataType>(
-                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc | OpPe | OpHo | OpSo);
+                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc | OpPe | OpHo | OpSo | OpGt);
     }
 
 	FORCEINLINE EExecutionStreamId GetOpTypeExecutionStreamId(EOpType OpType)
@@ -1743,6 +1772,18 @@ namespace UE::Mutable::Private
 			ADDRESS Object;
 		};
 
+		struct FGameplayTagsConstantArgs
+		{
+			/** Tag names, as indices to the program constant names. Sorted lexically and unique. */
+			CONSTANT_LIST_UINT32 TagNames;
+		};
+
+		struct FGameplayTagsAppendArgs
+		{
+			ADDRESS A;
+			ADDRESS B;
+		};
+
 		struct FSkeletalMeshClipMeshWithMeshArgs
 		{
 			ADDRESS Source;
@@ -2023,6 +2064,7 @@ namespace UE::Mutable::Private
 		case EDataType::PrimitiveExpr: return EOpType::PE_SWITCH;
 		case EDataType::Projector: return EOpType::PR_SWITCH;
 		case EDataType::StrongObject: return EOpType::HO_SWITCH;
+		case EDataType::GameplayTags: return EOpType::GT_SWITCH;
 
 		default:
 			check(false);
@@ -2052,6 +2094,7 @@ namespace UE::Mutable::Private
 		case EDataType::Projector: return EOpType::PR_CONDITIONAL;
 		case EDataType::PrimitiveExpr: return EOpType::PE_CONDITIONAL;
 		case EDataType::StrongObject: return EOpType::HO_CONDITIONAL;
+		case EDataType::GameplayTags: return EOpType::GT_CONDITIONAL;
 
 		default:
 			check(false);

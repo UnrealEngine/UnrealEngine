@@ -1025,6 +1025,7 @@ namespace ProgramCacheInternals
 		TOpCacheData<FVector4f> ColorCache;
 		TOpCacheData<FProjector> ProjectorCache;
 		TOpCacheData<FMatrix44f> MatrixCache;
+		TOpCacheData<FGameplayTagSet> GameplayTagsCache;
 
 		TOpCacheData<FExtendedImageDesc> ImageDescCache;
 		
@@ -1120,6 +1121,10 @@ namespace ProgramCacheInternals
 			case EDataType::SoftObject:
 			{
 				return FTypeErasedOpCacheDataRef(Internals->SoftObjectCache);
+			}
+			case EDataType::GameplayTags:
+			{
+				return FTypeErasedOpCacheDataRef(Internals->GameplayTagsCache);
 			}
 			default:
 			{
@@ -1414,6 +1419,14 @@ namespace ProgramCacheInternals
 		check(bSuccess);
 	}
 
+	void FProgramCache::StoreGameplayTags(FCacheAddress Address, const FGameplayTagSet& Value)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::GameplayTags);
+
+		bool bSuccess = GetInternals()->GameplayTagsCache.SetValue(Address, Value);
+		check(bSuccess);
+	}
+
 	bool FProgramCache::GetBoolIfSet(FCacheAddress Address, bool& OutResult)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Bool);
@@ -1656,6 +1669,17 @@ namespace ProgramCacheInternals
 	}
 
 
+	FGameplayTagSet FProgramCache::LoadGameplayTags(FCacheAddress Address)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::GameplayTags);
+
+		FGameplayTagSet Value;
+		GetInternals()->GameplayTagsCache.GetValue(Address, Value);
+
+		return Value;
+	}
+
+
 	void FProgramCache::LoadVoid(FCacheAddress Address)
 	{
 		check(Address.Type !=  static_cast<uint16>(FScheduledOp::EType::Full));
@@ -1687,6 +1711,7 @@ namespace ProgramCacheInternals
 		GetInternals()->ColorCache.Clear(ClearFlags);
 		GetInternals()->ProjectorCache.Clear(ClearFlags);
 		GetInternals()->MatrixCache.Clear(ClearFlags);
+		GetInternals()->GameplayTagsCache.Clear(ClearFlags);
 		
 		GetInternals()->StrongObjectCache.Clear(ClearFlags);
 		GetInternals()->SoftObjectCache.Clear(ClearFlags);
@@ -1823,6 +1848,7 @@ namespace ProgramCacheInternals
 		Result += GetInternals()->ColorCache.CountBytes();
 		Result += GetInternals()->ProjectorCache.CountBytes();
 		Result += GetInternals()->MatrixCache.CountBytes();
+		Result += GetInternals()->GameplayTagsCache.CountBytes();
 
 		Result += GetInternals()->LayoutCache.CountBytes();
 		Result += GetInternals()->InstanceCache.CountBytes();
@@ -1852,6 +1878,7 @@ namespace ProgramCacheInternals
 		Result = Result && GetInternals()->ColorCache.CheckHitCountsCleared();
 		Result = Result && GetInternals()->ProjectorCache.CheckHitCountsCleared();
 		Result = Result && GetInternals()->MatrixCache.CheckHitCountsCleared();
+		Result = Result && GetInternals()->GameplayTagsCache.CheckHitCountsCleared();
 
 		Result = Result && GetInternals()->LayoutCache.CheckHitCountsCleared();
 		Result = Result && GetInternals()->InstanceCache.CheckHitCountsCleared();

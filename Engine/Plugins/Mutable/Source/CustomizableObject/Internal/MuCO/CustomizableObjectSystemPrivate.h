@@ -14,6 +14,7 @@
 
 #include "MuCO/CustomizableObjectInstanceDescriptor.h"
 #include "MuCO/DescriptorWrapper.h"
+#include "MuR/GameplayTagSet.h"
 #include "MuR/GeneratedResourceCache.h"
 #include "MuR/Mesh.h"
 #include "MuR/Parameters.h"
@@ -184,6 +185,9 @@ struct FInstanceUpdateData
 
 		UE::Mutable::Private::FAnimClassId PostProcessAnimClassId;
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> PostProcessAnimClass;
+
+		UE::Mutable::Private::FGameplayTagsId GameplayTagsId;
+		UE::Mutable::Private::FGameplayTagSet GameplayTags;
 		
 		/** Skeletal Mesh with all Materials already set. */
 		TStrongObjectPtr<USkeletalMesh> SkeletalMeshObject;

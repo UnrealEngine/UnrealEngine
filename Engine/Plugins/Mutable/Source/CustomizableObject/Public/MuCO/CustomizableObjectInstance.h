@@ -556,6 +556,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetTransformParameterSelectedOption(const FString& TransformParamName, const FTransform& TransformValue);
 
+	/** Gets the value of a Gameplay Tags parameter with name "GameplayTagsParamName". */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API FGameplayTagContainer GetGameplayTagsParameterSelectedOption(const FString& GameplayTagsParamName) const;
+
+	/** Sets the value "Value" of a Gameplay Tags parameter with name "GameplayTagsParamName". */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API void SetGameplayTagsParameterSelectedOption(const FString& GameplayTagsParamName, const FGameplayTagContainer& Value);
+
 	/** Sets the transform value "TransformValue" of a transform parameter with name "TransformParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName, const TInstancedStruct<FCustomizableObjectPrimitive>& PrimitiveValue);
@@ -704,6 +712,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsTransformParameter(const FString& ParameterName) const;
 
+	/** Return true if the Gameplay Tags Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool ContainsGameplayTagsParameter(const FString& ParameterName) const;
+
 	/** Ranges are no longer supported. Does nothing and returns -1. */
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
@@ -771,6 +783,16 @@ public:
 	/** Return the list of tags for this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API FGameplayTagContainer GetAnimationGameplayTags() const;
+
+	/** Return the union of the Gameplay Tags of all the components of this instance. See GetComponentGameplayTags. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API FGameplayTagContainer GetGameplayTags() const;
+
+	/** Return the Gameplay Tags of a component, set by the Gameplay Tags pin of its Skeletal Mesh Component node.
+	 * Updated on every instance update, including tags-only changes that reuse the generated Skeletal Mesh,
+	 * so read them again in UpdatedNativeDelegate rather than only when the Anim Instances are initialized. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API FGameplayTagContainer GetComponentGameplayTags(const FName& ComponentName) const;
 	
 	/** Serialize the parameter values and state of this instance.
 	 *

@@ -40,6 +40,7 @@
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
 #include "MuT/NodeAnimClassParameter.h"
+#include "MuT/NodeGameplayTagsParameter.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
@@ -620,6 +621,9 @@ struct FMutableGraphGenerationContext
 	
 	/** Key is the Node Uid and the parameter name. */
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassParameter>> GeneratedAnimClassParameters;
+
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeGameplayTagsParameter>> GeneratedGameplayTagsParameters;
 
 	/** Key is the Node Uid and the parameter name. */
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBoolParameter>> GeneratedBoolParameters;

@@ -40,6 +40,7 @@
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuCO/LogBenchmarkUtil.h"
+#include "MuCO/MutableGameplayTagsTypeUtils.h"
 
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Animation/AnimClassInterface.h"
@@ -637,6 +638,7 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 			case EMutableParameterType::InstancedStruct:return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::ExternalTypeParameterValues);
 			case EMutableParameterType::AnimClass:		return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::AnimClassParameterValues);
 			case EMutableParameterType::Primitive:		return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::PrimitiveParameterValues);
+			case EMutableParameterType::GameplayTags:	return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::GameplayTagsParameterValues);
 
 			default:
 				break;
@@ -656,6 +658,7 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::ProjectorParameterValues) ||
 		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::TransformParameterValues) ||
 		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::PrimitiveParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::GameplayTagsParameterValues) ||
 		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::ExternalTypeParameterValues);
 }
 
@@ -1349,6 +1352,9 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		ComponentData.AnimClass = Component->AnimClass;
 		ComponentData.PostProcessAnimClass = Component->PostProcessAnimClass;
 
+		// Stored before UpdateSkeletalMesh sets the mesh on the components, so they are ready when their Anim Instances initialize.
+		ComponentData.GameplayTags = GameplayTagsUtils::MakeGameplayTagContainer(Component->GameplayTags);
+
 		// The mesh's Post Process Anim Blueprint, resolved by SKO_CONVERT, keeps its linked anim classes, which the USkeletalMesh can not store.
 		// A mesh from the resource cache was published with it.
 		using FAnimClassPtr = UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>;
@@ -1781,6 +1787,18 @@ void UCustomizableObjectInstance::SetTransformParameterSelectedOption(const FStr
 	Descriptor.SetTransformParameterSelectedOption(TransformParamName, TransformValue);
 }
 
+
+FGameplayTagContainer UCustomizableObjectInstance::GetGameplayTagsParameterSelectedOption(const FString& GameplayTagsParamName) const
+{
+	return Descriptor.GetGameplayTagsParameterSelectedOption(GameplayTagsParamName);
+}
+
+
+void UCustomizableObjectInstance::SetGameplayTagsParameterSelectedOption(const FString& GameplayTagsParamName, const FGameplayTagContainer& Value)
+{
+	Descriptor.SetGameplayTagsParameterSelectedOption(GameplayTagsParamName, Value);
+}
+
 void UCustomizableObjectInstance::SetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName, const TInstancedStruct<FCustomizableObjectPrimitive>& PrimitiveValue)
 {
 	Descriptor.SetPrimitiveParameterSelectedOption(PrimitiveParamName, PrimitiveValue);
@@ -1998,6 +2016,12 @@ bool UCustomizableObjectInstance::ContainsProjectorParameter(const FString& Para
 bool UCustomizableObjectInstance::ContainsTransformParameter(const FString& ParameterName) const
 {
 	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Transform);
+}
+
+
+bool UCustomizableObjectInstance::ContainsGameplayTagsParameter(const FString& ParameterName) const
+{
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::GameplayTags);
 }
 
 
@@ -4756,6 +4780,26 @@ FGameplayTagContainer UCustomizableObjectInstance::GetAnimationGameplayTags() co
 	}
 	
 	return Container;
+}
+
+
+FGameplayTagContainer UCustomizableObjectInstance::GetGameplayTags() const
+{
+	FGameplayTagContainer Container;
+
+	for (const FCustomizableInstanceComponentData& ComponentData : GetPrivate()->ComponentsData)
+	{
+		Container.AppendTags(ComponentData.GameplayTags);
+	}
+
+	return Container;
+}
+
+
+FGameplayTagContainer UCustomizableObjectInstance::GetComponentGameplayTags(const FName& ComponentName) const
+{
+	const FCustomizableInstanceComponentData* ComponentData = GetPrivate()->GetComponentData(ComponentName);
+	return ComponentData ? ComponentData->GameplayTags : FGameplayTagContainer();
 }
 
 

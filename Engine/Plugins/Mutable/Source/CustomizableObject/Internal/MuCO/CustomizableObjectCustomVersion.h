@@ -334,6 +334,8 @@ struct FCustomizableObjectCustomVersion
 
 		MacroPinsFollowUniqueVariableNames, // The pins of the macro input and output nodes and of the Macro Instance nodes take the variable names made unique by UniqueMacroAndVariableNames.
 
+		SkeletalMeshComponentAddGameplayTagsPin,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

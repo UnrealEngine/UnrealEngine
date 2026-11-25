@@ -228,6 +228,13 @@ namespace UE::Mutable::Private
 			MatrixConditional,
 			MatrixSwitch,
 
+			GameplayTags,
+			GameplayTagsConstant,
+			GameplayTagsParameter,
+			GameplayTagsConditional,
+			GameplayTagsSwitch,
+			GameplayTagsAppend,
+
 			Material,
 			MaterialConstant,
 			MaterialTable,

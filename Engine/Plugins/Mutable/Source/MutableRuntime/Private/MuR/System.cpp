@@ -16,6 +16,7 @@
 #include "Misc/ScopeLock.h"
 #include "MuR/CodeRunner.h"
 #include "MuR/CodeVisitor.h"
+#include "MuR/GameplayTagSet.h"
 #include "MuR/AnimClass.h"
 #include "MuR/Mesh.h"
 #include "MuR/Model.h"
@@ -649,6 +650,20 @@ namespace UE::Mutable::Private
 	}
 
 
+	UE::Tasks::TTask<TGetResult<FGameplayTagSet>> FSystem::GetGameplayTags(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FGameplayTagsId& GameplayTagsId)
+	{
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetGameplayTags);
+
+		if (!GameplayTagsId)
+		{
+			return LaunchResultAfter(TEXT("FSystem::GetGameplayTagsInvalid"), Prerequisite, TGetResult<FGameplayTagSet>());
+		}
+
+		return LaunchGetValue(TEXT("FSystem::GetGameplayTags"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(GameplayTagsId.GetKey()->Address, 0), EDataType::GameplayTags, &FProgramCache::LoadGameplayTags);
+	}
+
+
 	UE::Tasks::TTask<TGetResult<TManagedPtr<const String>>> FSystem::GetString(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
 	{
 		return LaunchGetValue(TEXT("FSystem::GetString"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::String, &FProgramCache::LoadString);
@@ -799,6 +814,7 @@ namespace UE::Mutable::Private
 			case EOpType::MA_PARAMETER:
 			case EOpType::IS_PARAMETER:
 			case EOpType::PE_PARAMETER:
+			case EOpType::GT_PARAMETER:
             {
 				FOperation::ParameterArgs args = Program.GetOpArgs<FOperation::ParameterArgs>(At);
 				FOperation::ADDRESS ParamIndex = args.variable;
@@ -1297,6 +1313,29 @@ namespace UE::Mutable::Private
 				break;
 			}
 
+			case EParameterType::GameplayTags:
+			{
+				const FGameplayTagSet Value = Params.GetGameplayTagsValue(ParamIndex);
+				if (!(Value == DefaultValue.Get<FParamGameplayTagsType>().Get()))
+				{
+					IncludedParameters[IndexIndex] = true;
+
+					// Hash the tag strings: name indices are not stable and a bare concatenation could alias different sets.
+					const TArray<FName>& TagNames = Value.GetTagNames();
+					int32 NumTags = TagNames.Num();
+					ValuesBlob.Serialize(&NumTags, sizeof(int32));
+
+					for (const FName& TagName : TagNames)
+					{
+						FString TagString = TagName.ToString();
+						int32 TagLength = TagString.Len();
+						ValuesBlob.Serialize(&TagLength, sizeof(int32));
+						ValuesBlob.Serialize(GetData(TagString), TagLength * sizeof(FString::ElementType));
+					}
+				}
+				break;
+			}
+
 			default:
 				// unsupported parameter type
 				check(false);
@@ -1377,6 +1416,19 @@ namespace UE::Mutable::Private
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
     	return Model.AnimClassIdRegistry->Add(NewKey, {});
+	}
+
+
+	FGameplayTagsId FSystem::GetGameplayTagsId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	{
+		FGeneratedGameplayTagsKey NewKey;
+		NewKey.Address = RootAt;
+
+		const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
+		const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
+		GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
+
+		return Model.GameplayTagsIdRegistry->Add(NewKey, {});
 	}
 
 

@@ -2970,6 +2970,7 @@ namespace UE::CustomizableObjectScripting::Private
 		Add(Descriptor.AnimClassParameterValues, EMutableParameterType::AnimClass);
 		Add(Descriptor.ExternalTypeParameterValues, EMutableParameterType::InstancedStruct);
 		Add(Descriptor.PrimitiveParameterValues, EMutableParameterType::Primitive);
+		Add(Descriptor.GameplayTagsParameterValues, EMutableParameterType::GameplayTags);
 		Parameters.Sort([](const TPair<FString, EMutableParameterType>& A, const TPair<FString, EMutableParameterType>& B) { return A.Key < B.Key; });
 		return Parameters;
 	}
@@ -3191,6 +3192,7 @@ namespace UE::CustomizableObjectScripting::Private
 	FString ExportValue(const UObject* Value) { return ExportObjectValue(Value); }
 	FString ExportValue(const FInstancedStruct& Value) { return ExportInstancedStructValue(Value); }
 	FString ExportValue(const TInstancedStruct<FCustomizableObjectPrimitive>& Value) { return ExportInstancedStructValue(Value); }
+	FString ExportValue(const FGameplayTagContainer& Value) { return ExportStructValue(Value, FGameplayTagContainer::StaticStruct()); }
 
 
 	/** An instance's value of a parameter, as GetCustomizableObjectInstanceInfo shows it. Empty for types without a setter. */
@@ -3210,6 +3212,7 @@ namespace UE::CustomizableObjectScripting::Private
 		case EMutableParameterType::AnimClass: return ExportValue(Instance.GetAnimClassParameterSelectedOption(Name).Get());
 		case EMutableParameterType::InstancedStruct: return ExportValue(Instance.GetExternalTypeParameterSelectedOption(Name));
 		case EMutableParameterType::Primitive: return ExportValue(Instance.GetPrimitiveParameterSelectedOption(Name));
+		case EMutableParameterType::GameplayTags: return ExportValue(Instance.GetGameplayTagsParameterSelectedOption(Name));
 		default: return FString();
 		}
 	}
@@ -3303,6 +3306,7 @@ namespace UE::CustomizableObjectScripting::Private
 		case EMutableParameterType::AnimClass: return ExportValue(Object.GetAnimClassParameterDefaultValue(Name).Get());
 		case EMutableParameterType::InstancedStruct: return ExportValue(Object.GetExternalTypeParameterDefaultValue(Name));
 		case EMutableParameterType::Primitive: return ExportValue(Object.GetPrimitiveParameterDefaultValue(Name));
+		case EMutableParameterType::GameplayTags: return ExportValue(Object.GetGameplayTagsParameterDefaultValue(Name));
 		default: return FString();
 		}
 	}
@@ -6765,6 +6769,31 @@ TOptional<TInstancedStruct<FCustomizableObjectPrimitive>> UCustomizableObjectScr
 	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::Primitive)
 		? TOptional<TInstancedStruct<FCustomizableObjectPrimitive>>(Instance->GetPrimitiveParameterSelectedOption(ParameterName))
 		: TOptional<TInstancedStruct<FCustomizableObjectPrimitive>>();
+}
+
+
+void UCustomizableObjectScriptingSubsystem::SetGameplayTagsParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FGameplayTagContainer& Value)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	if (ValidateInstance(Instance, /*bWritable*/ true))
+	{
+		// The toolset's JSON conversion fills the explicit tags but not the transient parent tags that hierarchical queries use.
+		FGameplayTagContainer Tags = Value;
+		Tags.FillParentTags();
+
+		ApplyInstanceChange(Instance, LOCTEXT("SetGameplayTagsParameter", "Set Gameplay Tags Parameter"), [&]() { Instance->SetGameplayTagsParameterSelectedOption(ParameterName, Tags); });
+	}
+}
+
+
+TOptional<FGameplayTagContainer> UCustomizableObjectScriptingSubsystem::GetGameplayTagsParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	return ValidateInstance(Instance, /*bWritable*/ false) && ValidateParameterToRead(*Instance, ParameterName, EMutableParameterType::GameplayTags)
+		? TOptional<FGameplayTagContainer>(Instance->GetGameplayTagsParameterSelectedOption(ParameterName))
+		: TOptional<FGameplayTagContainer>();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
+#include "GameplayTagContainer.h"
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
 #include "MuCO/CustomizableObjectInstance.h"
@@ -963,6 +964,23 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
 	UE_API TOptional<TInstancedStruct<FCustomizableObjectPrimitive>> GetPrimitiveParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * Sets the value of a Gameplay Tags parameter of an instance, as one undo step.
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A GameplayTags parameter.
+	 * @param Value The tags, e.g. "(GameplayTags=((TagName=\"Character.Playable\")))". Empty for none.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetGameplayTagsParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FGameplayTagContainer& Value);
+
+	/**
+	 * Returns the value of a Gameplay Tags parameter of an instance, or no value if it raises.
+	 * @param Instance The instance to read.
+	 * @param ParameterName A GameplayTags parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<FGameplayTagContainer> GetGameplayTagsParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
 
 private:
 	/** Makes a change to an instance as one undo step. Does not update it. */

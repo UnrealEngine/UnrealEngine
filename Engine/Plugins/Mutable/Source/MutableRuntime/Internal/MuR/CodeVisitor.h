@@ -274,6 +274,7 @@ namespace UE::Mutable::Private
             case EOpType::IS_CONDITIONAL:
             case EOpType::PE_CONDITIONAL:
             case EOpType::HO_CONDITIONAL:
+            case EOpType::GT_CONDITIONAL:
             	{
             		FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Address);
 
@@ -308,6 +309,7 @@ namespace UE::Mutable::Private
             case EOpType::MA_SWITCH:
             case EOpType::PR_SWITCH:
             case EOpType::HO_SWITCH:
+            case EOpType::GT_SWITCH:
             	{
             		bRecurse = false;
 

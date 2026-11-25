@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuR/GameplayTagSet.h"
 #include "MuR/PrimitiveExpr.h"
 #include "MuR/Serialisation.h"
 #include "MuR/ManagedPointer.h"
@@ -73,6 +74,9 @@ namespace UE::Mutable::Private
 
 		/** An externally provided Anim Class (a UAnimInstance subclass), carried as a passthrough object. */
 		AnimClass,
+
+		/** A set of Gameplay Tags. */
+		GameplayTags,
 
         /** Utility enumeration value, not really a parameter type. */
         Count
@@ -348,6 +352,7 @@ namespace UE::Mutable::Private
 	using FParamMatrixType = TIndirectObject<FMatrix44f>;
 	using FParamInstancedStructType = TManagedPtr<const FInstancedStruct>; // TSharedPtr always valid and FInstancedStruct always initialized to its type.
 	using FParamPrimitiveType = TIndirectObject<FPrimitiveExpr>;
+	using FParamGameplayTagsType = TIndirectObject<FGameplayTagSet>;
 
 	/** Value of every soft object parameter type (\see IsSoftObjectParameterType). The concrete type is
 	  * not part of the value: EParameterType tells the consumers what the referenced object is. */
@@ -363,7 +368,8 @@ namespace UE::Mutable::Private
 		FParamMatrixType,
 		FParamInstancedStructType,
 		FParamPrimitiveType,
-		FParamSoftObjectType>;
+		FParamSoftObjectType,
+		FParamGameplayTagsType>;
 
     // static_assert to track ParameterValue size changes. It is ok to change if needed.
     static_assert(sizeof(FParameterValue) == 64 || sizeof(FParameterValue) == 48, "ParameterValue size has changed.");
@@ -553,6 +559,11 @@ namespace UE::Mutable::Private
 		//! \param Index Index of the parameter from 0 to GetCount()-1
 		//! \param OutValue Primitive where the value will be stored.
 		virtual void GetPrimitiveValue(int32 Index, FPrimitiveExpr& OutValue) const = 0;
+
+		//! Return the value of a Gameplay Tags parameter.
+		//! \pre The parameter specified by index is a EParameterType::GameplayTags.
+		//! \param Index Index of the parameter from 0 to GetCount()-1
+		virtual FGameplayTagSet GetGameplayTagsValue(int32 Index) const = 0;
 
 		/** Return true if the value of the parameter is the default value of the model. */
 		UE_API bool IsDefaultValue(int32 ParamIndex) const;

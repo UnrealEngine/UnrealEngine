@@ -90,6 +90,10 @@ namespace UE::Mutable::Private
 				return ValueA == ValueB;
 			}
 
+			case EParameterType::GameplayTags:
+			{
+				return A.GetGameplayTagsValue(IndexA) == B.GetGameplayTagsValue(IndexB);
+			}
 			default:
 				check(false);
 				return false;
@@ -272,6 +276,10 @@ namespace UE::Mutable::Private
 			return Value == DefaultValue.Get<FParamPrimitiveType>().Get();
 		}
 
+		case EParameterType::GameplayTags:
+		{
+			return GetGameplayTagsValue(ParamIndex) == DefaultValue.Get<FParamGameplayTagsType>().Get();
+		}
 		default:
 			check(false);
 			return false;

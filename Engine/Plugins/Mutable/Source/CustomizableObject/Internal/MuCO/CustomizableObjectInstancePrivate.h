@@ -81,6 +81,9 @@ struct FCustomizableInstanceComponentData
 	UE::Mutable::Private::FSkeletalMeshGeometryId LastSkeletalMeshGeometryId;
 
 	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
+
+	/** Gameplay Tags of the component, set by the Gameplay Tags pin of its Skeletal Mesh Component node. Not stored on the generated Skeletal Mesh. */
+	FGameplayTagContainer GameplayTags;
 	
 	/** Overrides the Post Process Anim Blueprint of the skeletal mesh. */
 	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> PostProcessAnimClass;

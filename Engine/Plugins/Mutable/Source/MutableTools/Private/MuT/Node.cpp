@@ -106,6 +106,12 @@
 #include "MuT/NodeMatrixParameter.h"
 #include "MuT/NodeMatrixConditional.h"
 #include "MuT/NodeMatrixSwitch.h"
+#include "MuT/NodeGameplayTags.h"
+#include "MuT/NodeGameplayTagsConstant.h"
+#include "MuT/NodeGameplayTagsParameter.h"
+#include "MuT/NodeGameplayTagsConditional.h"
+#include "MuT/NodeGameplayTagsSwitch.h"
+#include "MuT/NodeGameplayTagsAppend.h"
 #include "MuT/NodeString.h"
 #include "MuT/NodeStringConstant.h"
 #include "MuT/NodeStringParameter.h"
@@ -371,6 +377,13 @@ namespace UE::Mutable::Private
 	FNodeType NodeMatrixParameter::StaticType = FNodeType(Node::EType::MatrixParameter, Node::GetStaticType());
 	FNodeType NodeMatrixConditional::StaticType = FNodeType(Node::EType::MatrixConditional, NodeMatrix::GetStaticType());
 	FNodeType NodeMatrixSwitch::StaticType = FNodeType(Node::EType::MatrixSwitch, NodeMatrix::GetStaticType());
+
+	FNodeType NodeGameplayTags::StaticType = FNodeType(Node::EType::GameplayTags, Node::GetStaticType());
+	FNodeType NodeGameplayTagsConstant::StaticType = FNodeType(Node::EType::GameplayTagsConstant, NodeGameplayTags::GetStaticType());
+	FNodeType NodeGameplayTagsParameter::StaticType = FNodeType(Node::EType::GameplayTagsParameter, NodeGameplayTags::GetStaticType());
+	FNodeType NodeGameplayTagsConditional::StaticType = FNodeType(Node::EType::GameplayTagsConditional, NodeGameplayTags::GetStaticType());
+	FNodeType NodeGameplayTagsSwitch::StaticType = FNodeType(Node::EType::GameplayTagsSwitch, NodeGameplayTags::GetStaticType());
+	FNodeType NodeGameplayTagsAppend::StaticType = FNodeType(Node::EType::GameplayTagsAppend, NodeGameplayTags::GetStaticType());
 
 	FNodeType NodeString::StaticType = FNodeType(Node::EType::String, Node::GetStaticType());
 	FNodeType NodeStringConstant::StaticType = FNodeType(Node::EType::StringConstant, NodeString::GetStaticType());

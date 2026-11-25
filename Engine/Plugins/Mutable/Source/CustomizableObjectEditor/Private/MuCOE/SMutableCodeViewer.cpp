@@ -1466,6 +1466,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::LD_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::PE_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::HO_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::GT_CONDITIONAL:
 			{
 				uint32 ChildIndex = 0;
 
@@ -1492,6 +1493,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::LD_SWITCH:
 		case UE::Mutable::Private::EOpType::PR_SWITCH:
 		case UE::Mutable::Private::EOpType::HO_SWITCH:
+		case UE::Mutable::Private::EOpType::GT_SWITCH:
 			{
 				uint32 ChildIndex = 0;
 
@@ -1884,6 +1886,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::IN_ADDSKELETALMESH:
 		case UE::Mutable::Private::EOpType::IN_ADDANIMCLASS:
 		case UE::Mutable::Private::EOpType::IN_ADDPOSTPROCESSANIMCLASS:
+		case UE::Mutable::Private::EOpType::IN_ADDGAMEPLAYTAGS:
 			{
 				uint32 ChildIndex = 0;
 
@@ -2201,6 +2204,9 @@ FSlateColor SMutableCodeViewer::GetOperationDataTypeColor(UE::Mutable::Private::
 			break;
 		case UE::Mutable::Private::EDataType::SoftObject:
 			Output = FSlateColor(FLinearColor(0.4f,0.45f,0.4f,1));
+			break;
+		case UE::Mutable::Private::EDataType::GameplayTags:
+			Output = FSlateColor(FLinearColor(0.20f,0.60f,0.60f,1));
 			break;
 		case UE::Mutable::Private::EDataType::Shape:
 			Output = FSlateColor(FLinearColor(1,0.35f,1,1));
@@ -3645,10 +3651,22 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case UE::Mutable::Private::EOpType::MA_PARAMETER:
 	case UE::Mutable::Private::EOpType::IS_PARAMETER:
 	case UE::Mutable::Private::EOpType::SO_PARAMETER:
+	case UE::Mutable::Private::EOpType::GT_PARAMETER:
 	{
 		UE::Mutable::Private::FOperation::ParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ParameterArgs>(MutableOperation);
 		OpName += TEXT(" ");
 		OpName += Program.Parameters[int32(Args.variable)].Name;
+		break;
+	}
+
+	case UE::Mutable::Private::EOpType::GT_CONSTANT:
+	{
+		UE::Mutable::Private::FOperation::FGameplayTagsConstantArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::FGameplayTagsConstantArgs>(MutableOperation);
+		for (const uint32 TagNameIndex : Program.ConstantUInt32Lists[Args.TagNames])
+		{
+			OpName += TEXT(" ");
+			OpName += Program.ConstantNames[TagNameIndex].ToString();
+		}
 		break;
 	}
 

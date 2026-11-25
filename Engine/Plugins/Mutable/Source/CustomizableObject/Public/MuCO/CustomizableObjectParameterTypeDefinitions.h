@@ -35,6 +35,7 @@ enum class EMutableParameterType : uint8
 	InstancedStruct UMETA(DisplayName = "InstancedStruct"),
 	AnimClass		UMETA(DisplayName = "AnimClass"),
 	Primitive		UMETA(DisplayName = "Primitive"),
+	GameplayTags	UMETA(DisplayName = "Gameplay Tags"),
 };
 
 

@@ -4,6 +4,7 @@
 
 #include "MuCO/MultilayerProjector.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
+#include "GameplayTagContainer.h"
 #include "Math/RandomStream.h"
 #include "Misc/Optional.h"
 
@@ -204,6 +205,20 @@ struct FMutableExternalTypeParameterValues
 	FGuid Id;
 };
 
+USTRUCT()
+struct FMutableGameplayTagsParameterValues
+{
+	GENERATED_BODY()
+
+	using ValueType = FGameplayTagContainer;
+
+	UPROPERTY()
+	FGameplayTagContainer Value;
+
+	UPROPERTY()
+	FGuid Id;
+};
+
 
 /** Internal use only! Currently in /Public due to UCustomizableObjectInstance::Descriptor.
  *
@@ -275,6 +290,10 @@ struct FCustomizableObjectInstanceDescriptor
 	UE_API FTransform GetTransformParameterSelectedOption(const FString& TransformParamName) const;
 
 	UE_API void SetTransformParameterSelectedOption(const FString& TransformParamName, const FTransform& TransformValue);
+
+	UE_API FGameplayTagContainer GetGameplayTagsParameterSelectedOption(const FString& GameplayTagsParamName) const;
+
+	UE_API void SetGameplayTagsParameterSelectedOption(const FString& GameplayTagsParamName, const FGameplayTagContainer& GameplayTagsValue);
 
 	UE_API bool GetBoolParameterSelectedOption(const FString& BoolParamName) const;
 
@@ -429,6 +448,9 @@ struct FCustomizableObjectInstanceDescriptor
 
 	UPROPERTY()
 	TMap<FString, FMutableExternalTypeParameterValues> ExternalTypeParameterValues;
+
+	UPROPERTY()
+	TMap<FString, FMutableGameplayTagsParameterValues> GameplayTagsParameterValues;
 
 #if WITH_EDITORONLY_DATA
 	// Deprecated properties. Converted by UCustomizableObjectInstance::Serialize.

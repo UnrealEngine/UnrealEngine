@@ -30,6 +30,7 @@ public:
 	CUSTOMIZABLEOBJECT_API virtual void GetMatrixValue(int32 Index, FMatrix44f& OutValue) const override;
 	CUSTOMIZABLEOBJECT_API virtual UE::Mutable::Private::TManagedPtr<const FInstancedStruct> GetInstancedStructValue(int32 Index) const override;
 	CUSTOMIZABLEOBJECT_API virtual void GetPrimitiveValue(int32 Index, UE::Mutable::Private::FPrimitiveExpr& OutValue) const override;
+	CUSTOMIZABLEOBJECT_API virtual UE::Mutable::Private::FGameplayTagSet GetGameplayTagsValue(int32 Index) const override;
 
 private:
 	/** A UObject so that the UObjects referenced by the descriptor stay reachable for as long as the values can be read. */

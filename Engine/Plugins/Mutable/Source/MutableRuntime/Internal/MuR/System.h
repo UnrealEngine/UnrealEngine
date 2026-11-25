@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuR/GameplayTagSet.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
 #include "MuR/Instance.h"
@@ -450,6 +451,8 @@ namespace UE::Mutable::Private
 
 		UE_API UE::Tasks::TTask<FGetAnimClassResult> GetAnimClass(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FAnimClassId& AnimClassId);
 
+		UE_API UE::Tasks::TTask<TGetResult<FGameplayTagSet>> GetGameplayTags(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FGameplayTagsId& GameplayTagsId);
+
 		UE_API UE::Tasks::TTask<FGetMaterialResult> GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId);
 
 		/**
@@ -492,6 +495,8 @@ namespace UE::Mutable::Private
 		UE_API static FSkeletalMeshGeometryId GetSkeletalMeshGeometryId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
 		UE_API static FAnimClassId GetAnimClassId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+
+		UE_API static FGameplayTagsId GetGameplayTagsId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
         // Prevent copy, move and assignment.
         FSystem( const FSystem& ) = delete;

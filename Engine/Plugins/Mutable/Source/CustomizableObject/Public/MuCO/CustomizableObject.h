@@ -2,6 +2,7 @@
  
 #pragma once
 
+#include "GameplayTagContainer.h"
 #include "RHIDefinitions.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "MuCO/CustomizableObjectUIData.h"
@@ -355,6 +356,12 @@ public:
 	  * @return The default value of the provided parameter name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
 	CUSTOMIZABLEOBJECT_API FTransform GetTransformParameterDefaultValue(const FString& ParameterName) const;
+
+	/** Get the default value of a parameter of type Gameplay Tags.
+	  * @param ParameterName The name of the Gameplay Tags parameter to get the default value of.
+	  * @return The default value of the provided parameter name. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
+	CUSTOMIZABLEOBJECT_API FGameplayTagContainer GetGameplayTagsParameterDefaultValue(const FString& ParameterName) const;
 
 	/** Get the default value of a projector with the provided name
 	  * @param ParameterName The name of the parameter to get the default value of.

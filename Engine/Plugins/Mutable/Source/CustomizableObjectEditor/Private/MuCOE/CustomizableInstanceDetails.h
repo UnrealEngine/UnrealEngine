@@ -16,6 +16,7 @@ class ICustomizableObjectInstanceEditor;
 class IDetailCategoryBuilder;
 class IDetailGroup;
 class IDetailLayoutBuilder;
+class SGameplayTagContainerCombo;
 class SWidget;
 class UCustomizableObject;
 class UCustomizableObjectInstance;
@@ -184,6 +185,24 @@ private:
 
 	/** Value from before an interactive edit started, so the whole drag collapses into a single undo step. */
 	FInstancedStruct InstancedStructSliderStartValue;
+
+	// Gameplay Tags Parameter Functions
+
+	/** State shared by a Gameplay Tags parameter widget and its callbacks. */
+	struct FGameplayTagsParameterEdit
+	{
+		/** Value shown by the widget. Ahead of the instance while the picker is open. */
+		FGameplayTagContainer Tags;
+
+		TWeakPtr<SGameplayTagContainerCombo> Combo;
+	};
+
+	TSharedRef<SWidget> GenerateGameplayTagsWidget(const FString& ParamName);
+	void OnGameplayTagsParameterChanged(const FGameplayTagContainer& Tags, TSharedRef<FGameplayTagsParameterEdit> Edit, FString ParamName);
+	void OnGameplayTagsParameterPickerClosed(const FGameplayTagContainer& Tags, FString ParamName);
+
+	/** Writes the value to the instance and updates it. Does nothing if the value did not change. */
+	void SetGameplayTagsParameter(const FString& ParamName, const FGameplayTagContainer& Tags);
 
 	// Parameter Functions
 	FReply OnCopyAllParameters();

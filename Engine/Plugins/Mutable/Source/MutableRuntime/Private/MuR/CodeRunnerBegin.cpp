@@ -316,6 +316,7 @@ namespace UE::Mutable::Private
 				case EDataType::Matrix:
 				case EDataType::LOD:
 				case EDataType::PrimitiveExpr:
+				case EDataType::GameplayTags:
 					break;
 
 				default:
@@ -341,8 +342,22 @@ namespace UE::Mutable::Private
 			case EOpType::PR_PARAMETER:
 			case EOpType::IS_PARAMETER:
 			case EOpType::PE_PARAMETER:
+			case EOpType::GT_CONSTANT:
+			case EOpType::GT_PARAMETER:
 				{
 					check(!Item.bEvaluate);
+
+					StoreNone(Item);
+					break;
+				}
+
+			case EOpType::GT_APPEND:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FGameplayTagsAppendArgs Args = Program.GetOpArgs<FOperation::FGameplayTagsAppendArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.A, Item));
+					PushOp(FScheduledOpInline(Args.B, Item));
 
 					StoreNone(Item);
 					break;
@@ -512,6 +527,7 @@ namespace UE::Mutable::Private
 			case EOpType::IS_CONDITIONAL:
 			case EOpType::PE_CONDITIONAL:
 			case EOpType::HO_CONDITIONAL:
+			case EOpType::GT_CONDITIONAL:
 				{
 					FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Item.At);
 
@@ -568,6 +584,7 @@ namespace UE::Mutable::Private
 								case EDataType::AnimClass:
 								case EDataType::Matrix:
 								case EDataType::PrimitiveExpr:
+								case EDataType::GameplayTags:
 									StoreNone(Item);
 									break;
 
@@ -622,6 +639,7 @@ namespace UE::Mutable::Private
 			case EOpType::PE_SWITCH:
 			case EOpType::PR_SWITCH:
 			case EOpType::HO_SWITCH:
+			case EOpType::GT_SWITCH:
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
@@ -678,6 +696,7 @@ namespace UE::Mutable::Private
 									case EDataType::SkeletalMesh:
 									case EDataType::PrimitiveExpr:
 									case EDataType::AnimClass:
+									case EDataType::GameplayTags:
 										StoreNone(Item);
 										break;
 
@@ -789,6 +808,7 @@ namespace UE::Mutable::Private
 								case EDataType::SkeletalMesh:
 								case EDataType::AnimClass:
 								case EDataType::PrimitiveExpr:
+								case EDataType::GameplayTags:
 									StoreNone(Item);
 									break;
 
@@ -1275,6 +1295,7 @@ namespace UE::Mutable::Private
 			case EOpType::IN_ADDSKELETALMESH:
 			case EOpType::IN_ADDANIMCLASS:
 			case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
+			case EOpType::IN_ADDGAMEPLAYTAGS:
 				{
 					check(Item.bEvaluate);
 

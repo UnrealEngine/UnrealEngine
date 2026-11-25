@@ -7,6 +7,7 @@
 #include "Containers/SpscQueue.h"
 #include "Misc/Timespan.h"
 #include "MuR/Image.h"
+#include "MuR/GameplayTagSet.h"
 #include "MuR/Layout.h"
 #include "MuR/Operations.h"
 #include "MuR/RefCounted.h"
@@ -218,6 +219,7 @@ namespace  UE::Mutable::Private
         void RunCode_Color(const FScheduledOp&);
         void RunCode_Projector(const FScheduledOp&);
         void RunCode_Matrix(const FScheduledOp&);
+		void RunCode_GameplayTags(const FScheduledOp&);
     	void RunCode_Material(const FScheduledOp&);
 
     	void RunCodeImageDesc(const FScheduledOp&);
@@ -562,6 +564,11 @@ namespace  UE::Mutable::Private
 			return GetMemory().LoadMatrix(From);
 		}
 
+		inline FGameplayTagSet LoadGameplayTags(const FCacheAddress& From)
+		{
+			return GetMemory().LoadGameplayTags(From);
+		}
+
 		inline TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From)
 		{
 			return GetMemory().LoadMaterial(From);
@@ -704,6 +711,11 @@ namespace  UE::Mutable::Private
     	inline void StoreMatrix(const FCacheAddress& To, const FMatrix44f& Value)
 		{
 			GetMemory().StoreMatrix(To, Value);
+		}
+
+		inline void StoreGameplayTags(const FCacheAddress& To, const FGameplayTagSet& Value)
+		{
+			GetMemory().StoreGameplayTags(To, Value);
 		}
 
 		inline void StoreMaterial(const FCacheAddress& To, TManagedPtr<const FMaterial> Value)

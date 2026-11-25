@@ -126,6 +126,9 @@
 #include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "Nodes/CONodeClipSkeletalMeshWithPrimitive.h"
 #include "Nodes/CONodePrimitiveConstant.h"
+#include "Nodes/CONodeGameplayTagsAppend.h"
+#include "Nodes/CONodeGameplayTagsConstant.h"
+#include "Nodes/CONodeGameplayTagsParameter.h"
 #include "Nodes/CONodePrimitiveOp.h"
 #include "Nodes/CONodePrimitiveParameter.h"
 #include "Nodes/CONodePrimitiveUnaryOp.h"
@@ -347,6 +350,7 @@ const FName UEdGraphSchema_CustomizableObject::PC_Transform("transform");
 const FName UEdGraphSchema_CustomizableObject::PC_String("string");
 const FName UEdGraphSchema_CustomizableObject::PC_StaticMesh("staticMesh");
 const FName UEdGraphSchema_CustomizableObject::PC_Primitive("primitive");
+const FName UEdGraphSchema_CustomizableObject::PC_GameplayTags("gameplayTags");
 
 // DO NOT change the values because it will break the external pin nodes!
 const FName UEdGraphSchema_CustomizableObject::PSC_Material_Override("overrideMaterial");
@@ -355,7 +359,7 @@ const FName UEdGraphSchema_CustomizableObject::PSC_Material_Overlay("overlayMate
 
 // Add more pin types to this array if needed
 const TArray<FName> UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes = { PC_Object, PC_Component, PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture,
-	PC_Texture_Object, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_Material_Object, PC_PoseAsset, PC_Transform, PC_String, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_Primitive, PC_Bool };
+	PC_Texture_Object, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_Material_Object, PC_PoseAsset, PC_Transform, PC_String, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_Primitive, PC_Bool, PC_GameplayTags };
 
 
 // Node categories
@@ -639,6 +643,17 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 
 		AddNewNodeCategoryActionsFiltered(AnimClassTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_AnimClass), GeneralGrouping, Filter);
 	}
+
+	{
+		UCustomizableObjectNode* GameplayTagsTemplateNodes[]
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCONodeGameplayTagsConstant>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeGameplayTagsParameter>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeGameplayTagsAppend>(),
+		};
+
+		AddNewNodeCategoryActionsFiltered(GameplayTagsTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_GameplayTags), GeneralGrouping, Filter);
+	}
 	
 	{
 		UCustomizableObjectNode* DeveloperModeMeshTemplateNodes[]
@@ -898,7 +913,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	}
 	
 	{
-		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Object, PC_Material, PC_Material_Object, PC_Component, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_AnimClass, PC_Primitive  });
+		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Object, PC_Material, PC_Material_Object, PC_Component, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_AnimClass, PC_Primitive, PC_GameplayTags });
 		
 		// External Types
 		for (const TTuple<FName, TStrongObjectPtr<const UScriptStruct>>& Pair : ExternalPinTypes)
@@ -1093,6 +1108,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		PinCategoryColors.Add(PC_Transform, FLinearColor(FColorList::Orange)); 
 		PinCategoryColors.Add(PC_String, FLinearColor(0.700000f, 0.010000f, 0.660000f, 1.000000f));
 		PinCategoryColors.Add(PC_Primitive, FLinearColor(0.440000f, 0.540000f, 0.950000f, 1.000000f));
+		PinCategoryColors.Add(PC_GameplayTags, FLinearColor(FColorList::SkyBlue));
 
 		{
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(UMaterialInterface::StaticClass())->GetAssetColor();
@@ -1882,6 +1898,10 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Primitive");
 	}
+	else if (PinCategory == PC_GameplayTags)
+	{
+		return TEXT("Gameplay Tags");
+	}
 	else
 	{
 		for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
@@ -2084,6 +2104,10 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	else if (PinCategory == PC_Primitive)
 	{
 		return LOCTEXT("Primitive_Pin_Category", "Primitive");
+	}
+	else if (PinCategory == PC_GameplayTags)
+	{
+		return LOCTEXT("GameplayTags_Pin_Category", "Gameplay Tags");
 	}
 
 	for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())

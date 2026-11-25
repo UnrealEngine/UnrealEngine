@@ -2069,6 +2069,29 @@ namespace impl
 					LowLevelTasks::ETaskPriority::Inherit));
 				}
 
+				Component->GameplayTagsId = Instance->GetGameplayTagsId(ComponentIndex);
+				if (Component->GameplayTagsId)
+				{
+					UE::Tasks::TTask<UE::Mutable::Private::TGetResult<UE::Mutable::Private::FGameplayTagSet>> GetGameplayTagsTask = OperationData->MutableSystem->GetGameplayTags(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->GameplayTagsId);
+					UE::Tasks::AddNested(GetGameplayTagsTask);
+					LastTask = GetGameplayTagsTask;
+
+					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetGameplayTagsResult"), [=]() mutable
+					{
+						UE::Mutable::Private::TGetResult<UE::Mutable::Private::FGameplayTagSet>& Result = GetGameplayTagsTask.GetResult();
+						if (!Result.bWasOperationSuccessful)
+						{
+							UE_LOGF(LogMutable, Verbose, "Mutable failed to generate the Gameplay Tags of a component, aborting update.");
+							OperationData->bIsUpdateAborted = true;
+							return;
+						}
+
+						Component->GameplayTags = MoveTemp(Result.Value);
+					},
+					GetGameplayTagsTask,
+					LowLevelTasks::ETaskPriority::Inherit));
+				}
+
 				if (UE::Mutable::Private::FMaterialId MaterialId = Instance->GetOverlayMaterialId(ComponentIndex))
 				{
 					Component->OverlayMaterialIndex = OperationData->InstanceUpdateData.Materials.Num();

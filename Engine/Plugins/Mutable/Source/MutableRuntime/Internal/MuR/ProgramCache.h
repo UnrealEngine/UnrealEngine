@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuR/GameplayTagSet.h"
 #include "MuR/SystemTypes.h"
 #include "MuR/ManagedPointer.h"
 #include "MuR/Parameters.h"
@@ -124,6 +125,7 @@ namespace UE::Mutable::Private
 		/** Future of the loaded object. Always valid: a null object is GetNullObjectFuture(). */
 		[[nodiscard]] UE_API UE::Tasks::TTask<TStrongObjectPtr<UObject>> LoadObjectFuture(FCacheAddress Address);
 		[[nodiscard]] UE_API TSoftObjectPtr<UObject> LoadSoftObject(FCacheAddress Address);
+		[[nodiscard]] UE_API FGameplayTagSet LoadGameplayTags(FCacheAddress Address);
 		[[nodiscard]] UE_API FExtendedImageDesc LoadImageDesc(FCacheAddress Address);
 		UE_API void LoadVoid(FCacheAddress Address);
 	
@@ -151,6 +153,7 @@ namespace UE::Mutable::Private
 		/** Completed future without an object, shared by every null object: an unset or invalid soft object, or a missing branch. A failed load is a different, also completed, future. */
 		[[nodiscard]] UE_API static const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& GetNullObjectFuture();
 		UE_API void StoreSoftObject(FCacheAddress Address, const TSoftObjectPtr<UObject>& Value);
+		UE_API void StoreGameplayTags(FCacheAddress Address, const FGameplayTagSet& Value);
 		UE_API void StoreImageDesc(FCacheAddress Address, const FExtendedImageDesc& Value);
 		UE_API void StoreVoid(FCacheAddress Address);
 

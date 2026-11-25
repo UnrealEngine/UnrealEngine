@@ -12,6 +12,7 @@
 #include "MuCO/CustomizableObjectInstanceDescriptor.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/DescriptorWrapper.h"
+#include "MuCO/MutableGameplayTagsTypeUtils.h"
 #include "MuCO/MutablePrimitiveTypeUtils.h"
 #include "MuCO/MutableProjectorTypeUtils.h"
 #include "MuR/Model.h"
@@ -103,6 +104,7 @@ FCustomizableObjectParameters::FCustomizableObjectParameters(const TStrongObject
 		InstanceDescriptor.ProjectorParameterValues.Num() +
 		InstanceDescriptor.TransformParameterValues.Num() +
 		InstanceDescriptor.PrimitiveParameterValues.Num() +
+		InstanceDescriptor.GameplayTagsParameterValues.Num() +
 		InstanceDescriptor.ExternalTypeParameterValues.Num();
 
 	int32 NumFoundParameters = 0;
@@ -257,6 +259,13 @@ FCustomizableObjectParameters::FCustomizableObjectParameters(const TStrongObject
 			}
 			break;
 
+		case UE::Mutable::Private::EParameterType::GameplayTags:
+			if (InstanceDescriptor.GameplayTagsParameterValues.Contains(ParameterDesc.Name))
+			{
+				++NumFoundParameters;
+			}
+			break;
+
 		default:
 			break;
 		}
@@ -318,6 +327,11 @@ FCustomizableObjectParameters::FCustomizableObjectParameters(const TStrongObject
 		for (const TPair<FString, FMutablePrimitiveParameterValues>& PrimitiveParameter : InstanceDescriptor.PrimitiveParameterValues)
 		{
 			LogMismatchedParameter(*CustomizableObject, PrimitiveParameter.Key, EMutableParameterType::Primitive);
+		}
+
+		for (const TPair<FString, FMutableGameplayTagsParameterValues>& GameplayTagsParameter : InstanceDescriptor.GameplayTagsParameterValues)
+		{
+			LogMismatchedParameter(*CustomizableObject, GameplayTagsParameter.Key, EMutableParameterType::GameplayTags);
 		}
 
 		for (const TPair<FString, FMutableExternalTypeParameterValues>& ExternalTypeParameter : InstanceDescriptor.ExternalTypeParameterValues)
@@ -554,3 +568,17 @@ void FCustomizableObjectParameters::GetPrimitiveValue(int32 Index, UE::Mutable::
 	OutValue = ParameterDesc.DefaultValue.Get<UE::Mutable::Private::FParamPrimitiveType>().Get();
 }
 
+
+UE::Mutable::Private::FGameplayTagSet FCustomizableObjectParameters::GetGameplayTagsValue(int32 Index) const
+{
+	const UE::Mutable::Private::FProgram& Program = Model->GetProgram();
+	const UE::Mutable::Private::FParameterDesc& ParameterDesc = Program.Parameters[Index];
+	check(ParameterDesc.Type == UE::Mutable::Private::EParameterType::GameplayTags);
+
+	if (const FGameplayTagContainer* Value = FindValue(Descriptor->Descriptor.GameplayTagsParameterValues, ParameterDesc))
+	{
+		return GameplayTagsUtils::MakeGameplayTagSet(*Value);
+	}
+
+	return ParameterDesc.DefaultValue.Get<UE::Mutable::Private::FParamGameplayTagsType>().Get();
+}

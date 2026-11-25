@@ -101,7 +101,17 @@ namespace UE::Mutable::Private
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
 		case EOpType::SO_CONSTANT:
+		case EOpType::GT_CONSTANT:
+		case EOpType::GT_PARAMETER:
 			break;
+
+		case EOpType::GT_APPEND:
+		{
+			FOperation::FGameplayTagsAppendArgs Args = program.GetOpArgs<FOperation::FGameplayTagsAppendArgs>(at);
+			f(Args.A);
+			f(Args.B);
+			break;
+		}
 
 		case EOpType::HO_LOAD:
 		{
@@ -164,6 +174,7 @@ namespace UE::Mutable::Private
         case EOpType::IS_CONDITIONAL:
 		case EOpType::PE_CONDITIONAL:
 		case EOpType::HO_CONDITIONAL:
+		case EOpType::GT_CONDITIONAL:
         {
 			FOperation::ConditionalArgs args = program.GetOpArgs<FOperation::ConditionalArgs>(at);
             f(args.condition );
@@ -189,6 +200,7 @@ namespace UE::Mutable::Private
 		case EOpType::PE_SWITCH:
 		case EOpType::PR_SWITCH:
 		case EOpType::HO_SWITCH:
+		case EOpType::GT_SWITCH:
         {
 			const uint8* Data = program.GetOpArgsPointer(at);
 			
@@ -1077,6 +1089,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_ADDSKELETALMESH:
         case EOpType::IN_ADDANIMCLASS:
         case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
+        case EOpType::IN_ADDGAMEPLAYTAGS:
         {
         	const FOperation::InstanceAddArgs Args = program.GetOpArgs<FOperation::InstanceAddArgs>(at);
 

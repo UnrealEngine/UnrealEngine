@@ -4,6 +4,7 @@
 
 #include "ASTOpAddOverlayMaterial.h"
 #include "ASTOpAddAnimClass.h"
+#include "ASTOpAddGameplayTags.h"
 #include "ASTOpAddOverrideMaterial.h"
 #include "ASTOpAddSkeletalMesh.h"
 #include "ASTOpEntry.h"
@@ -596,6 +597,14 @@ namespace UE::Mutable::Private
 			PostProcessAnimClassOp = AnimClassResult.AnimClassOp;
 		}
 
+		Ptr<ASTOp> GameplayTagsOp;
+		if (InNode->GameplayTags)
+		{
+			FGameplayTagsGenerationResult GameplayTagsResult;
+			GenerateGameplayTags(GameplayTagsResult, Options, InNode->GameplayTags);
+			GameplayTagsOp = GameplayTagsResult.op;
+		}
+
 		Ptr<ASTOpAddSkeletalMesh> AddSkeletalMeshOp = new ASTOpAddSkeletalMesh();
 		AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
 
@@ -605,7 +614,7 @@ namespace UE::Mutable::Private
 		// There could be more concurrency here, but it doesn't look like it is relevant yet.
 		FComponentTask ComponentTask = LocalPipe.Launch(TEXT("MutableComponentNew"),
 			[
-				LastInstOp, AnimClassOp, PostProcessAnimClassOp, InNode, Options,
+				LastInstOp, AnimClassOp, PostProcessAnimClassOp, GameplayTagsOp, InNode, Options,
 				this
 			]
 			() mutable
@@ -674,6 +683,15 @@ namespace UE::Mutable::Private
 					AddPostProcessAnimClassOp->AnimClass = PostProcessAnimClassOp;
 
 					LastInstOp = AddPostProcessAnimClassOp;
+				}
+
+				if (GameplayTagsOp)
+				{
+					Ptr<ASTOpAddGameplayTags> AddGameplayTagsOp = new ASTOpAddGameplayTags();
+					AddGameplayTagsOp->Instance = LastInstOp;
+					AddGameplayTagsOp->GameplayTags = GameplayTagsOp;
+
+					LastInstOp = AddGameplayTagsOp;
 				}
 
 				Ptr<ASTOpComponentAdd> InstanceOp = new ASTOpComponentAdd();

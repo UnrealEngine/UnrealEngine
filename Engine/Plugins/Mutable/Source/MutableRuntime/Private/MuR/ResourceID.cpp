@@ -93,3 +93,20 @@ uint32 UE::Mutable::Private::GetTypeHashPersistent(const FAnimClassId& Id)
 		return 0;
 	}
 }
+
+uint32 UE::Mutable::Private::GetTypeHash(const FGeneratedGameplayTagsKey& Key)
+{
+	return HashCombineFast(Key.Address, static_cast<uint32>(FXxHash64::HashBuffer(Key.ParameterValuesBlob.GetData(), Key.ParameterValuesBlob.Num()).Hash));
+}
+
+uint32 UE::Mutable::Private::GetTypeHashPersistent(const FGameplayTagsId& Id)
+{
+	if (const FGeneratedGameplayTagsKey* Key = Id.GetKey())
+	{
+		return HashCombine(Key->Address, static_cast<uint32>(FXxHash64::HashBuffer(Key->ParameterValuesBlob.GetData(), Key->ParameterValuesBlob.Num()).Hash));
+	}
+	else
+	{
+		return 0;
+	}
+}

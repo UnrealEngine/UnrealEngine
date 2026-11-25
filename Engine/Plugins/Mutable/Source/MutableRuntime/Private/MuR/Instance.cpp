@@ -70,6 +70,12 @@ namespace UE::Mutable::Private
 		return Components[ComponentIndex].PostProcessAnimClassId;
 	}
 
+
+	FGameplayTagsId FInstance::GetGameplayTagsId(int32 ComponentIndex) const
+	{
+		return Components[ComponentIndex].GameplayTagsId;
+	}
+
 	
 	FMaterialId FInstance::GetOverlayMaterialId(int32 ComponentIndex) const
 	{
@@ -167,6 +173,17 @@ namespace UE::Mutable::Private
 		}
 
 		Components[ComponentIndex].PostProcessAnimClassId = AnimClassId;
+	}
+
+
+	void FInstance::SetGameplayTagsId(int32 ComponentIndex, const FGameplayTagsId& GameplayTagsId)
+	{
+		while (ComponentIndex >= Components.Num())
+		{
+			AddComponent();
+		}
+
+		Components[ComponentIndex].GameplayTagsId = GameplayTagsId;
 	}
 
 

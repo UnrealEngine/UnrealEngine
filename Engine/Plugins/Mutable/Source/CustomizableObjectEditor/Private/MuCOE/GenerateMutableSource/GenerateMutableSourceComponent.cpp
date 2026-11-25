@@ -10,6 +10,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceAnimClass.h"
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceGameplayTags.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 #include "MuCOE/GraphTraversal.h"
@@ -118,6 +119,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		if (const UEdGraphPin* ConnectedPostProcessAnimBPPin = FollowInputPin(*PostProcessAnimBPPin))
 		{
 			NodeComponentNew->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPostProcessAnimBPPin, GenerationContext);
+		}
+
+		if (const UEdGraphPin* GameplayTagsPin = NodeComponentMesh->GameplayTagsPin.Get())
+		{
+			if (const UEdGraphPin* ConnectedGameplayTagsPin = FollowInputPin(*GameplayTagsPin))
+			{
+				NodeComponentNew->GameplayTags = GenerateMutableSourceGameplayTags(ConnectedGameplayTagsPin, GenerationContext);
+			}
 		}
 
 		// Overlay material  (applied to the whole component)

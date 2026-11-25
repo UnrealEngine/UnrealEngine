@@ -92,6 +92,7 @@ void UCONodeComponentSkeletalMesh::AllocateDefaultPins(UCustomizableObjectNodeRe
 	AnimClassPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass);
 	PostProcessAnimBPPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"),
 		LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
+	GameplayTagsPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_GameplayTags);
 	OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material"),
 		LOCTEXT("OverlayMaterial", "Overlay Material"));
 	
@@ -166,6 +167,23 @@ void UCONodeComponentSkeletalMesh::BackwardsCompatibleFixup(int32 CustomizableOb
 		// The Skeletal Mesh Object Make node's MovedSkeletalMeshObjectMakePostProcessAnimBlueprintPin fixup connects it.
 		PostProcessAnimBPPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"),
 			LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"), PinParams);
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshComponentAddGameplayTagsPin)
+	{
+		// Add the pin under the Post Process Anim Blueprint pin, as AllocateDefaultPins does
+		check(GameplayTagsPin.Get() == nullptr);
+
+		const int32 PostProcessAnimBPPinIndex = Pins.IndexOfByKey(PostProcessAnimBPPin.Get());
+		check(PostProcessAnimBPPinIndex != INDEX_NONE);
+
+		FCreatePinParams PinParams;
+		PinParams.Index = PostProcessAnimBPPinIndex + 1;
+
+		const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_GameplayTags);
+		const FText NewPinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(UEdGraphSchema_CustomizableObject::PC_GameplayTags);
+
+		GameplayTagsPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_GameplayTags, NewPinName, NewPinFriendlyName, PinParams);
 	}
 }
 

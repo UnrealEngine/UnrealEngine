@@ -2,6 +2,7 @@
 
 #include "MuCO/DescriptorHash.h"
 
+#include "GameplayTagContainer.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/MutablePrimitiveTypeUtils.h"
 #include "MuR/PrimitiveExpr.h"
@@ -35,6 +36,24 @@ namespace
 			{
 				ParameterHash = HashCombine(ParameterHash, GetTypeHash(GetPathNameSafe(Value.Get())));
 			}
+			else if constexpr (std::is_same_v<ValueType, FGameplayTagContainer>)
+			{
+				// Sorted so the hash does not depend on the tag order. Not XORed, since repeated tags would cancel out.
+				TArray<uint32, TInlineAllocator<16>> TagHashes;
+				TagHashes.Reserve(Value.Num());
+				for (const FGameplayTag& Tag : Value)
+				{
+					TagHashes.Add(GetTypeHash(Tag));
+				}
+
+				TagHashes.Sort();
+
+				ParameterHash = HashCombine(ParameterHash, GetTypeHash(TagHashes.Num()));
+				for (const uint32 TagHash : TagHashes)
+				{
+					ParameterHash = HashCombine(ParameterHash, TagHash);
+				}
+			}
 			else
 			{
 				ParameterHash = HashCombine(ParameterHash, GetTypeHash(Value));
@@ -63,6 +82,7 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 	Hash = HashCombine(Hash, HashDescriptorParameters(Descriptor.VectorParameterValues));
 	Hash = HashCombine(Hash, HashDescriptorParameters(Descriptor.ProjectorParameterValues));
 	Hash = HashCombine(Hash, HashDescriptorParameters(Descriptor.TransformParameterValues));
+	Hash = HashCombine(Hash, HashDescriptorParameters(Descriptor.GameplayTagsParameterValues));
 	Hash = HashCombine(Hash, HashDescriptorParameters(Descriptor.ExternalTypeParameterValues));
 	Hash = HashCombine(Hash, HashDescriptorParameters(Descriptor.MaterialParameterValues));
 	Hash = HashCombine(Hash, HashDescriptorParameters(Descriptor.PrimitiveParameterValues));

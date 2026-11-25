@@ -776,6 +776,21 @@ namespace UE::Mutable::Private
 	}
 
 
+	FGameplayTagSet FModel::GetGameplayTagsDefaultValue(int32 Index) const
+	{
+		check(Program.Parameters.IsValidIndex(Index));
+		check(Program.Parameters[Index].Type == EParameterType::GameplayTags);
+
+		if (!Program.Parameters.IsValidIndex(Index) ||
+			Program.Parameters[Index].Type != EParameterType::GameplayTags)
+		{
+			return FGameplayTagSet();
+		}
+
+		return Program.Parameters[Index].DefaultValue.Get<FParamGameplayTagsType>().Get();
+	}
+
+
 	void FModel::GetProjectorDefaultValue(int32 Index, EProjectorType* OutProjectionType, FVector3f* OutPos,
 	                                     FVector3f* OutDir, FVector3f* OutUp, FVector3f* OutScale, float* OutProjectionAngle) const
 	{

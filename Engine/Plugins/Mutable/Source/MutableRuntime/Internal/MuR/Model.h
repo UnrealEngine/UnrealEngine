@@ -10,6 +10,7 @@
 #include "MuR/Serialisation.h"
 #include "MuR/Operations.h"
 #include "MuR/ExtensionData.h"
+#include "MuR/GameplayTagSet.h"
 #include "MuR/GeneratedResourceCache.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
@@ -515,6 +516,11 @@ namespace UE::Mutable::Private
         //! \param Index Index of the parameter from 0 to GetCount()-1
     	UE_API FMatrix44f GetMatrixDefaultValue(int32 Index) const;
 
+		//! Return the default value of a Gameplay Tags parameter.
+		//! \pre The parameter specified by index is a EParameterType::GameplayTags.
+		//! \param Index Index of the parameter from 0 to GetCount()-1
+		UE_API FGameplayTagSet GetGameplayTagsDefaultValue(int32 Index) const;
+
     	//! Return the default value of a projector parameter, as a 4x4 matrix. The matrix is supposed to be
 		//! a linear transform in column-major.
 		//! \pre The parameter specified by index is a T_PROJECTOR.
@@ -950,6 +956,7 @@ namespace UE::Mutable::Private
 		TSharedRef<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
 		TSharedRef<FSkeletalMeshGeometryIdRegistry> SkeletalMeshGeometryIdRegistry = MakeShared<FSkeletalMeshGeometryIdRegistry>();
 		TSharedRef<FAnimClassIdRegistry> AnimClassIdRegistry = MakeShared<FAnimClassIdRegistry>();
+		TSharedRef<FGameplayTagsIdRegistry> GameplayTagsIdRegistry = MakeShared<FGameplayTagsIdRegistry>();
 
 		/** Skeletal Meshes, Materials and Textures generated from this model, keyed by the ids above. Passthrough
 		  * resources are not contemplated. A resource published here is shared between instances and must not be

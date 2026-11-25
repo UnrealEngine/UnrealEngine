@@ -93,6 +93,11 @@
 #include "MuT/NodeSurfaceConditional.h"
 #include "MuT/NodeMatrixConditional.h"
 #include "MuT/NodeMatrixSwitch.h"
+#include "MuT/NodeGameplayTagsAppend.h"
+#include "MuT/NodeGameplayTagsConditional.h"
+#include "MuT/NodeGameplayTagsConstant.h"
+#include "MuT/NodeGameplayTagsParameter.h"
+#include "MuT/NodeGameplayTagsSwitch.h"
 #include "MuT/NodeSkeletalMeshObjectReference.h"
 #include "MuT/NodeMaterialConvert.h"
 #include "MuT/NodeMaterialObjectParameter.h"
@@ -332,6 +337,13 @@ static const char* MutableNodeNames[] =
 	"MatrixParameter",
 	"MatrixConditional",
 	"MatrixSwitch",
+
+	"GameplayTags",
+	"GameplayTagsConstant",
+	"GameplayTagsParameter",
+	"GameplayTagsConditional",
+	"GameplayTagsSwitch",
+	"GameplayTagsAppend",
 
 	"Material",
 	"MaterialConstant",
@@ -1262,7 +1274,44 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 		break;
 	}
-	
+
+	case UE::Mutable::Private::Node::EType::GameplayTagsParameter:
+	case UE::Mutable::Private::Node::EType::GameplayTagsConstant:
+	{
+		// Nothing to show
+		break;
+	}
+
+	case UE::Mutable::Private::Node::EType::GameplayTagsConditional:
+	{
+		UE::Mutable::Private::NodeGameplayTagsConditional* NodeGameplayTagsConditional = StaticCast<UE::Mutable::Private::NodeGameplayTagsConditional*>(ParentNode);
+		AddChildFunc(NodeGameplayTagsConditional->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(NodeGameplayTagsConditional->True.get(), TEXT("TRUE"));
+		AddChildFunc(NodeGameplayTagsConditional->False.get(), TEXT("FALSE"));
+		break;
+	}
+
+	case UE::Mutable::Private::Node::EType::GameplayTagsSwitch:
+	{
+		UE::Mutable::Private::NodeGameplayTagsSwitch* GameplayTagsSwitch = StaticCast<UE::Mutable::Private::NodeGameplayTagsSwitch*>(ParentNode);
+		AddChildFunc(GameplayTagsSwitch->Parameter.get(), TEXT("PARAM"));
+		for (int32 OptionIndex = 0; OptionIndex < GameplayTagsSwitch->Options.Num(); ++OptionIndex)
+		{
+			AddChildFunc(GameplayTagsSwitch->Options[OptionIndex].get(), FString::Printf(TEXT("OPTION [%d]"), OptionIndex));
+		}
+		break;
+	}
+
+	case UE::Mutable::Private::Node::EType::GameplayTagsAppend:
+	{
+		UE::Mutable::Private::NodeGameplayTagsAppend* GameplayTagsAppend = StaticCast<UE::Mutable::Private::NodeGameplayTagsAppend*>(ParentNode);
+		for (int32 AppendInputIndex = 0; AppendInputIndex < GameplayTagsAppend->Inputs.Num(); ++AppendInputIndex)
+		{
+			AddChildFunc(GameplayTagsAppend->Inputs[AppendInputIndex].get(), FString::Printf(TEXT("INPUT [%d]"), AppendInputIndex));
+		}
+		break;
+	}
+
 	case UE::Mutable::Private::Node::EType::ScalarCurve:
 	{
 		UE::Mutable::Private::NodeScalarCurve* ScalarCurveVar = StaticCast<UE::Mutable::Private::NodeScalarCurve*>(ParentNode);

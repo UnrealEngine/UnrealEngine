@@ -26,6 +26,7 @@
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/ICustomizableObjectModule.h"
+#include "MuCO/MutableGameplayTagsTypeUtils.h"
 #include "MuCO/MutableProjectorTypeUtils.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 #include "MuR/Model.h"
@@ -1277,6 +1278,9 @@ namespace
 		case UE::Mutable::Private::EParameterType::Primitive:
 			return EMutableParameterType::Primitive;
 
+		case UE::Mutable::Private::EParameterType::GameplayTags:
+			return EMutableParameterType::GameplayTags;
+
 		default:
 			// Unhandled type?
 			check(false);
@@ -1616,6 +1620,32 @@ FTransform UCustomizableObject::GetTransformParameterDefaultValue(const FString&
 	const FMatrix44f Matrix = Model->GetMatrixDefaultValue(ParameterIndex);
 
 	return FTransform(FMatrix(Matrix));
+}
+
+
+FGameplayTagContainer UCustomizableObject::GetGameplayTagsParameterDefaultValue(const FString& InParameterName) const
+{
+	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
+	if (ParameterIndex == INDEX_NONE)
+	{
+		UE_LOGF(LogMutable, Error, "Tried to access the default value of the nonexistent Gameplay Tags parameter [%ls] in the CustomizableObject [%ls].", *InParameterName, *GetName());
+		return FGameplayTagContainer();
+	}
+
+	const TSharedPtr<const UE::Mutable::Private::FModel>& Model = GetPrivate()->GetModel();
+	if (!Model)
+	{
+		checkNoEntry();
+		return FGameplayTagContainer();
+	}
+
+	const UE::Mutable::Private::FParameterDesc& ParameterDesc = Model->GetProgram().Parameters[ParameterIndex];
+	if (!ensure(ParameterDesc.Type == UE::Mutable::Private::EParameterType::GameplayTags))
+	{
+		return FGameplayTagContainer();
+	}
+
+	return GameplayTagsUtils::MakeGameplayTagContainer(ParameterDesc.DefaultValue.Get<UE::Mutable::Private::FParamGameplayTagsType>().Get());
 }
 
 
@@ -2042,6 +2072,7 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 			case UE::Mutable::Private::EParameterType::Color:
 			case UE::Mutable::Private::EParameterType::Projector:
 			case UE::Mutable::Private::EParameterType::Primitive:
+			case UE::Mutable::Private::EParameterType::GameplayTags:
 				break;
 			default:
 				unimplemented();

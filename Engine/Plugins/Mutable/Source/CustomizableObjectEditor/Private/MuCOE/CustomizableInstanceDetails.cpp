@@ -49,6 +49,7 @@
 #include "Engine/Texture.h"
 #include "Engine/SkeletalMesh.h"
 #include "Nodes/ExternalTypeCustomization.h"
+#include "SGameplayTagContainerCombo.h"
 #include "MuCOE/MutableInstancedStructParameterValue.h"
 #include "StructUtilsMetadata.h"
 #include "UObject/SoftObjectPath.h"
@@ -1015,6 +1016,65 @@ void FCustomizableInstanceDetails::OnInstancedStructParameterValueChanged(const 
 }
 
 
+TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateGameplayTagsWidget(const FString& ParamName)
+{
+	const TSharedRef<FGameplayTagsParameterEdit> Edit = MakeShared<FGameplayTagsParameterEdit>();
+	Edit->Tags = CustomInstance->GetGameplayTagsParameterSelectedOption(ParamName);
+
+	// The combo reads the value back after every change, so it reads the edited value rather than the instance's,
+	// which only catches up when the picker closes.
+	const TSharedRef<SGameplayTagContainerCombo> Combo = SNew(SGameplayTagContainerCombo)
+		.TagContainer_Lambda([Edit]()
+		{
+			return Edit->Tags;
+		})
+		.OnTagContainerChanged(this, &FCustomizableInstanceDetails::OnGameplayTagsParameterChanged, Edit, ParamName)
+		.OnTagContainerComboClosed(this, &FCustomizableInstanceDetails::OnGameplayTagsParameterPickerClosed, ParamName);
+
+	Edit->Combo = Combo;
+
+	return Combo;
+}
+
+
+void FCustomizableInstanceDetails::OnGameplayTagsParameterChanged(const FGameplayTagContainer& Tags, TSharedRef<FGameplayTagsParameterEdit> Edit, FString ParamName)
+{
+	Edit->Tags = Tags;
+
+	// Updating the instance refreshes the details, which would close the picker after every click. Edits made with
+	// the picker closed (removing a tag from the list, clearing, pasting) are applied right away.
+	const TSharedPtr<SGameplayTagContainerCombo> Combo = Edit->Combo.Pin();
+	if (!Combo || !Combo->IsOpen())
+	{
+		SetGameplayTagsParameter(ParamName, Tags);
+	}
+}
+
+
+void FCustomizableInstanceDetails::OnGameplayTagsParameterPickerClosed(const FGameplayTagContainer& Tags, FString ParamName)
+{
+	SetGameplayTagsParameter(ParamName, Tags);
+}
+
+
+void FCustomizableInstanceDetails::SetGameplayTagsParameter(const FString& ParamName, const FGameplayTagContainer& Tags)
+{
+	if (CustomInstance->GetGameplayTagsParameterSelectedOption(ParamName) == Tags)
+	{
+		return;
+	}
+
+	{
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetGameplayTagsParameter", "Set Parameter: {0}"), FText::FromString(ParamName)));
+
+		CustomInstance->Modify();
+		CustomInstance->SetGameplayTagsParameterSelectedOption(ParamName, Tags);
+	}
+
+	UpdateInstance();
+}
+
+
 IDetailGroup* FCustomizableInstanceDetails::GenerateParameterSection(IDetailCategoryBuilder& DetailsCategory, const UCustomizableObject& CustomizableObject, const FString& ParamName)
 {
 	const FMutableParamUIMetadata UIMetadata = CustomizableObject.GetParameterUIMetadata(ParamName);
@@ -1125,6 +1185,10 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 			// so that the type picker and the selected struct's properties come from the stock instanced struct
 			// widget. Nothing to put beside the parameter name.
 			return SNullWidget::NullWidget;
+		}
+		case EMutableParameterType::GameplayTags:
+		{
+			return GenerateGameplayTagsWidget(ParamName);
 		}
 		case EMutableParameterType::Transform:
 		{

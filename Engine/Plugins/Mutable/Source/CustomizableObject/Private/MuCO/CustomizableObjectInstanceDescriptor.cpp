@@ -186,6 +186,41 @@ namespace
 	}
 
 
+	/** Tags are serialized by name so that the archive does not need to support FName serialization. */
+	void SerializeParameterValue(FArchive& Ar, FGameplayTagContainer& Value)
+	{
+		TArray<FString> TagNames;
+		if (Ar.IsSaving())
+		{
+			TagNames.Reserve(Value.Num());
+			for (const FGameplayTag& Tag : Value)
+			{
+				TagNames.Add(Tag.ToString());
+			}
+		}
+
+		Ar << TagNames;
+
+		if (Ar.IsLoading())
+		{
+			Value.Reset();
+			for (const FString& TagName : TagNames)
+			{
+				// Find, not add: a registered tag name is already in the name table, and adding an over-long name is fatal.
+				const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*TagName, FNAME_Find), false);
+				if (Tag.IsValid())
+				{
+					Value.AddTag(Tag);
+				}
+				else
+				{
+					UE_LOGF(LogMutable, Warning, "Unknown Gameplay Tag [%ls] in a Customizable Object Instance Descriptor. The tag will not be loaded.", *TagName);
+				}
+			}
+		}
+	}
+
+
 	/** Serializes the values set in the map, by name. */
 	template<typename WrapperType>
 	void SerializeParameterMap(FArchive& Ar, TMap<FString, WrapperType>& Parameters)
@@ -320,6 +355,7 @@ void FCustomizableObjectInstanceDescriptor::SerializeParameterValues(FArchive& A
 	SerializeParameterMap(Ar, ProjectorParameterValues);
 	SerializeParameterMap(Ar, TransformParameterValues);
 	SerializeParameterMap(Ar, PrimitiveParameterValues);
+	SerializeParameterMap(Ar, GameplayTagsParameterValues);
 	// External type values are not supported, see SaveDescriptor.
 }
 
@@ -402,6 +438,10 @@ void FCustomizableObjectInstanceDescriptor::SerializeCompactParameterValue(FArch
 		SerializeParameterValue(Ar, PrimitiveParameterValues.FindOrAdd(Name).Value);
 		break;
 
+	case EMutableParameterType::GameplayTags:
+		SerializeParameterValue(Ar, GameplayTagsParameterValues.FindOrAdd(Name).Value);
+		break;
+
 	case EMutableParameterType::InstancedStruct: // External type values are not supported and never saved, see SaveDescriptor.
 	default:
 		// Parameters without a type never have a value, see HasParameterValue.
@@ -436,6 +476,8 @@ bool FCustomizableObjectInstanceDescriptor::HasParameterValue(const FString& Par
 		return ProjectorParameterValues.Contains(ParamName);
 	case EMutableParameterType::Primitive:
 		return PrimitiveParameterValues.Contains(ParamName);
+	case EMutableParameterType::GameplayTags:
+		return GameplayTagsParameterValues.Contains(ParamName);
 	case EMutableParameterType::InstancedStruct:
 		return ExternalTypeParameterValues.Contains(ParamName);
 	default:
@@ -498,6 +540,9 @@ void FCustomizableObjectInstanceDescriptor::AddDefaultValues()
 			break;
 		case EMutableParameterType::Primitive:
 			SetPrimitiveParameterSelectedOption(Name, GetPrimitiveParameterSelectedOption(Name));
+			break;
+		case EMutableParameterType::GameplayTags:
+			SetGameplayTagsParameterSelectedOption(Name, GetGameplayTagsParameterSelectedOption(Name));
 			break;
 		case EMutableParameterType::InstancedStruct:
 			SetExternalTypeParameterSelectedOption(Name, GetExternalTypeParameterSelectedOption(Name));
@@ -590,6 +635,7 @@ void FCustomizableObjectInstanceDescriptor::PruneParameters(const UE::Mutable::P
 	TMap<FString, FMutableProjectorParameterValues> OldProjectorParameterValues = MoveTemp(ProjectorParameterValues);
 	TMap<FString, FMutableTransformParameterValues> OldTransformParameterValues = MoveTemp(TransformParameterValues);
 	TMap<FString, FMutablePrimitiveParameterValues> OldPrimitiveParameterValues = MoveTemp(PrimitiveParameterValues);
+	TMap<FString, FMutableGameplayTagsParameterValues> OldGameplayTagsParameterValues = MoveTemp(GameplayTagsParameterValues);
 
 	const TArray<UE::Mutable::Private::FParameterDesc>& ParameterDescs = Model.GetProgram().Parameters;
 
@@ -702,6 +748,12 @@ void FCustomizableObjectInstanceDescriptor::PruneParameters(const UE::Mutable::P
 		case UE::Mutable::Private::EParameterType::Primitive:
 		{
 			ReloadParameterValue(PrimitiveParameterValues, OldPrimitiveParameterValues, Name, Uid);
+			break;
+		}
+
+		case UE::Mutable::Private::EParameterType::GameplayTags:
+		{
+			ReloadParameterValue(GameplayTagsParameterValues, OldGameplayTagsParameterValues, Name, Uid);
 			break;
 		}
 
@@ -967,6 +1019,29 @@ FTransform FCustomizableObjectInstanceDescriptor::GetTransformParameterSelectedO
 void FCustomizableObjectInstanceDescriptor::SetTransformParameterSelectedOption(const FString& TransformParamName, const FTransform& TransformValue)
 {
 	SetParameterValue(TransformParameterValues, TransformParamName, TransformValue);
+}
+
+
+FGameplayTagContainer FCustomizableObjectInstanceDescriptor::GetGameplayTagsParameterSelectedOption(const FString& ParamName) const
+{
+	if (const FGameplayTagContainer* Value = FindParameterValue(GameplayTagsParameterValues, ParamName))
+	{
+		return *Value;
+	}
+
+	if (IsCompiled(CustomizableObject) && HasParameter(*CustomizableObject, ParamName, EMutableParameterType::GameplayTags))
+	{
+		return CustomizableObject->GetGameplayTagsParameterDefaultValue(ParamName);
+	}
+
+	LogParameterNotFoundWarning(CustomizableObject, ParamName, __FUNCTION__);
+	return FGameplayTagContainer();
+}
+
+
+void FCustomizableObjectInstanceDescriptor::SetGameplayTagsParameterSelectedOption(const FString& ParamName, const FGameplayTagContainer& Value)
+{
+	SetParameterValue(GameplayTagsParameterValues, ParamName, Value);
 }
 
 
@@ -1362,6 +1437,7 @@ void FCustomizableObjectInstanceDescriptor::SetDefaultValue(const FString& Param
 	ProjectorParameterValues.Remove(ParamName);
 	TransformParameterValues.Remove(ParamName);
 	PrimitiveParameterValues.Remove(ParamName);
+	GameplayTagsParameterValues.Remove(ParamName);
 	ExternalTypeParameterValues.Remove(ParamName);
 }
 
@@ -1380,6 +1456,7 @@ void FCustomizableObjectInstanceDescriptor::SetDefaultValues()
 	ProjectorParameterValues.Empty();
 	TransformParameterValues.Empty();
 	PrimitiveParameterValues.Empty();
+	GameplayTagsParameterValues.Empty();
 	ExternalTypeParameterValues.Empty();
 }
 

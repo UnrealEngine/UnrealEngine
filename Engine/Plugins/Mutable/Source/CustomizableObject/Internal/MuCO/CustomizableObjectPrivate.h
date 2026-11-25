@@ -1211,6 +1211,8 @@ enum class ECustomizableObjectVersions : int32
 
 	SK_BAKESKINWEIGHTPROFILE,
 
+	GameplayTagsDataType,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
