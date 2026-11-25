@@ -114,20 +114,18 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 			PathData.ClassSuper = FindHandle(Desc.ClassSuper);
 		}
 
-		ResolveAll(Desc.ReadGrants, PathData.ReadScopeAccessPaths);
-		ResolveAll(Desc.WriteGrants, PathData.WriteScopeAccessPaths);
-		ResolveAll(Desc.ConstructorGrants, PathData.ConstructorScopeAccessPaths);
+		AddScopeAccessPaths(Desc.ReadGrants, PathData.ReadScopeAccessPaths);
+		AddScopeAccessPaths(Desc.WriteGrants, PathData.WriteScopeAccessPaths);
+		AddScopeAccessPaths(Desc.ConstructorGrants, PathData.ConstructorScopeAccessPaths);
 		return PathData;
 	}
 
-	void FFakeVersePathRegistry::ResolveAll(const TArray<FString>& Paths, TArray<FPathHandle>& OutHandles) const
+	void FFakeVersePathRegistry::AddScopeAccessPaths(const TArray<FString>& Paths, TArray<UE::VersePathRegistry::FScopeAccessPath>& OutScopes)
 	{
+		// Like the registry, keep every grant by path, including grants to paths that are not registered.
 		for (const FString& Path : Paths)
 		{
-			if (const FPathHandle Handle = FindHandle(Path); !Handle.IsNull())
-			{
-				OutHandles.Add(Handle);
-			}
+			OutScopes.Emplace(UE::Core::FStrongVersePath(FStringView(Path)));
 		}
 	}
 } // namespace UE::Editor::DataStorage::VersePathSync::Tests
