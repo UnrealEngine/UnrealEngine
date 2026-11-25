@@ -7,6 +7,7 @@
 #include "Containers/ArrayView.h"
 #include "Templates/UniquePtr.h"
 #include <atomic>
+#include <type_traits>
 
 #define UE_API NESSCORE_API
 
@@ -86,19 +87,33 @@ struct FStructDeclaration
 	uint16							NumInnerRanges;
 	uint16							NumInnerIds;
 	EMemberPresence					Occupancy;
+	uint8							MemberMetadataSize;
+	ELeafWidth						MemberMetadataAlignment : 2;
 	FMemberId						MemberNames[0];
 
 	const FInnerId*					GetInnerIds() const			{ return AlignPtr<FInnerId>(MemberNames + NumMembers); }
 	const FMemberType*				GetTypes() const			{ return AlignPtr<FMemberType>(GetInnerIds() + NumInnerIds); }
 	const FMemberType*				GetInnerRangeTypes() const	{ return GetTypes() + NumMembers; }
 	TConstArrayView<FMemberId>		GetMemberOrder() const		{ return MakeArrayView(MemberNames, NumMembers); }
+	bool							HasMetadata() const			{ return MemberMetadataSize != 0; }
 	uint32							CalculateSize() const;
 	
+	template<typename T>
+	TConstArrayView<T>				GetMetadata() const;
+
 	void							AddRef() const				{ RefCount.fetch_add(1, std::memory_order_relaxed);	}
 	UE_API bool						Release() const;
 
 	inline static constexpr uint16 MaxMembers = 0xFFFF;
 };
+
+template<typename T>
+TConstArrayView<T> FStructDeclaration::GetMetadata() const
+{
+	static_assert(std::is_trivially_copyable_v<T>); // Stored as a byte copy
+	check(!HasMetadata() || (MemberMetadataSize == sizeof(T) && SizeOf(MemberMetadataAlignment) == alignof(T)));
+	return HasMetadata() ? MakeConstArrayView(AlignPtr<T>(GetInnerRangeTypes() + NumInnerRanges), NumMembers) : TConstArrayView<T>();
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 

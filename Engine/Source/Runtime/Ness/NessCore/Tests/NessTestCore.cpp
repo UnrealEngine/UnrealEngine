@@ -1808,6 +1808,74 @@ TEST_CASE_NAMED(FNessReadWriteTest, "System::Core::Serialization::Ness::ReadWrit
 
 ////////////////////////////////////////////////////////////////////////////
 
+TEST_CASE_NAMED(FNessDeclareTest, "System::Core::Serialization::Ness::Declare", "[Core][Ness][SmokeFilter]")
+{
+	FScratchAllocator Scratch;
+	FTestBatchBuilder Ids(Scratch);
+	const FMemberId Names[] = { Ids.NameMember("A"), Ids.NameMember("B"), Ids.NameMember("C") };
+	const FMemberSpec Types[] = { SpecS32, SpecBool, SpecF64 };
+	auto DeclareWith = [&](const char* Name, FMemberMetadataSpec Metadata)
+	{
+		const char* Scope = "Test";
+		return Ness::Declare({Ids.IndexDeclId(Ids.MakeType(Scope, Name)), NoId, 0, EMemberPresence::AllowSparse, Names, Types, Metadata});
+	};
+	auto GetEnd = [](const FStructDeclarationPtr& Decl)
+	{
+		return reinterpret_cast<const uint8*>(Decl.GetReference()) + Decl->CalculateSize();
+	};
+
+	SECTION("NoMetadata")
+	{
+		FStructDeclarationPtr Decl = DeclareWith("NoMetadata", {});
+		CHECK(!Decl->HasMetadata());
+		CHECK(Decl->GetMetadata<uint8>().IsEmpty());
+		CHECK(reinterpret_cast<const uint8*>(Decl->GetInnerRangeTypes() + Decl->NumInnerRanges) == GetEnd(Decl));
+	}
+
+	SECTION("Metadata8")
+	{
+		const uint8 Metadata[] = { 1, 0, 2 };
+		FStructDeclarationPtr Decl = DeclareWith("Metadata8", MakeMemberMetadata(MakeConstArrayView(Metadata)));
+		CHECK(Decl->HasMetadata());
+		CHECK(Decl->MemberMetadataSize == 1);
+		CHECK(Decl->MemberMetadataAlignment == ELeafWidth::B8);
+		CHECK(Algo::Compare(Decl->GetMetadata<uint8>(), Metadata));
+		CHECK(reinterpret_cast<const uint8*>(Decl->GetMetadata<uint8>().end()) == GetEnd(Decl));
+	}
+
+	SECTION("Metadata32")
+	{
+		const uint32 Metadata[] = { 0xFEEDF00D, 0, 0xABCD1234 };
+		FStructDeclarationPtr Decl = DeclareWith("Metadata32", MakeMemberMetadata(MakeConstArrayView(Metadata)));
+		CHECK(Decl->HasMetadata());
+		CHECK(Decl->MemberMetadataSize == 4);
+		CHECK(Decl->MemberMetadataAlignment == ELeafWidth::B32);
+		CHECK(IsAligned(Decl->GetMetadata<uint32>().GetData(), alignof(uint32)));
+		CHECK(Algo::Compare(Decl->GetMetadata<uint32>(), Metadata));
+		CHECK(reinterpret_cast<const uint8*>(Decl->GetMetadata<uint32>().end()) == GetEnd(Decl));
+	}
+
+	SECTION("Metadata128")
+	{
+		struct FWide
+		{
+			uint64 Lo;
+			uint64 Hi;
+			bool operator==(const FWide&) const = default;
+		};
+		const FWide Metadata[] = { {1, 2}, {0, 0}, {0xFEEDF00D, 0xABCD1234} };
+		FStructDeclarationPtr Decl = DeclareWith("Metadata128", MakeMemberMetadata(MakeConstArrayView(Metadata)));
+		CHECK(Decl->HasMetadata());
+		CHECK(Decl->MemberMetadataSize == 16);
+		CHECK(Decl->MemberMetadataAlignment == ELeafWidth::B64);
+		CHECK(IsAligned(Decl->GetMetadata<FWide>().GetData(), alignof(FWide)));
+		CHECK(Algo::Compare(Decl->GetMetadata<FWide>(), Metadata));
+		CHECK(reinterpret_cast<const uint8*>(Decl->GetMetadata<FWide>().end()) == GetEnd(Decl));
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////
+
 TEST_CASE_NAMED(FNessLoadSaveTest, "System::Core::Serialization::Ness::LoadSave", "[Core][Ness][SmokeFilter]")
 {
 	SECTION("Leaves")

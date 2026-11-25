@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Memory/MemoryView.h"
 #include "NessDeclare.h"
 #include "NessTypes.h"
+#include <type_traits>
 
 #define UE_API NESSCORE_API
 
@@ -92,6 +94,22 @@ inline FMemberSpec Specify(FEnumId Id)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+struct FMemberMetadataSpec
+{
+	FMemoryView								Data;
+	uint8									MemberSize = 0;
+	ELeafWidth								MemberAlignment = ELeafWidth::B8;
+};
+
+template<typename T>
+FMemberMetadataSpec MakeMemberMetadata(TConstArrayView<T> PerMember)
+{
+	static_assert(sizeof(T) <= 0xFF && alignof(T) <= 8);
+	static_assert(std::is_trivially_copyable_v<T>);				// Stored as a byte copy
+	static_assert(std::has_unique_object_representations_v<T>);	// Validated by byte comparison, padding bytes could differ
+	return { MakeMemoryView(PerMember), static_cast<uint8>(sizeof(T)), WidthOf(alignof(T)) };
+}
+
 // Struct declaration input
 struct FStructSpec
 {
@@ -101,6 +119,7 @@ struct FStructSpec
 	EMemberPresence							Occupancy;
 	TConstArrayView<FMemberId>				MemberNames;
 	TConstArrayView<FMemberSpec>			MemberTypes;
+	FMemberMetadataSpec						Metadata;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

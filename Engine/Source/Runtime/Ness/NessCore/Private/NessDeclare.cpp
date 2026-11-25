@@ -146,6 +146,7 @@ uint32 FStructDeclaration::CalculateSize() const
 	uint64 Out = sizeof(FStructDeclaration) + NumMembers * sizeof(FMemberId);
 	Out = Align(Out + NumInnerIds * sizeof(FInnerId), alignof(FInnerId));
 	Out = Align(Out + (NumMembers + NumInnerRanges) * sizeof(FMemberType), alignof(FMemberType));
+	Out = Align(Out + NumMembers * MemberMetadataSize, SizeOf(MemberMetadataAlignment));
 	return static_cast<uint32>(Out);
 }
 
@@ -160,6 +161,11 @@ bool FStructDeclaration::Release() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
+
+static uint8* GetDeclaredMetadataPtr(const FStructDeclaration& Decl)
+{
+	return Align(reinterpret_cast<uint8*>(const_cast<FMemberType*>(Decl.GetInnerRangeTypes() + Decl.NumInnerRanges)), SizeOf(Decl.MemberMetadataAlignment));
+}
 
 FStructDeclarationPtr Declare(FStructSpec In) 
 {
@@ -181,7 +187,11 @@ FStructDeclarationPtr Declare(FStructSpec In)
 	// Make header and allocate
 	uint16 NumMembers = IntCastChecked<uint16>(In.MemberNames.Num());
 	uint16 NumInnerIds = IntCastChecked<uint16>(InnerIds.Num());
-	FStructDeclaration Header{1, In.Id, In.Super, In.Version, NumMembers, IntCastChecked<uint16>(NumInnerRanges), NumInnerIds, In.Occupancy};
+	const bool bHasMetadata = !In.Metadata.Data.IsEmpty();
+	const uint8 MemberMetadataSize = bHasMetadata ? In.Metadata.MemberSize : 0;
+	const ELeafWidth MemberMetadataAlignment = bHasMetadata ? In.Metadata.MemberAlignment : ELeafWidth::B8;
+	check(In.Metadata.Data.GetSize() == NumMembers * MemberMetadataSize && MemberMetadataSize % SizeOf(MemberMetadataAlignment) == 0);
+	FStructDeclaration Header{1, In.Id, In.Super, In.Version, NumMembers, IntCastChecked<uint16>(NumInnerRanges), NumInnerIds, In.Occupancy, MemberMetadataSize, MemberMetadataAlignment};
 	FStructDeclaration* Out = new (FMemory::Malloc(Header.CalculateSize())) FStructDeclaration;
 	FMemory::Memcpy(Out, &Header, sizeof(Header));
 	
@@ -208,6 +218,10 @@ FStructDeclarationPtr Declare(FStructSpec In)
 	}
 	check(TypeIt == Out->GetInnerRangeTypes());
 	check(RangeIt == Out->GetInnerRangeTypes() + NumInnerRanges);
+	if (bHasMetadata)
+	{
+		FMemory::Memcpy(GetDeclaredMetadataPtr(*Out), In.Metadata.Data.GetData(), NumMembers * MemberMetadataSize);
+	}
 
 	// Make smart pointer
 	return FStructDeclarationPtr(Out, /* bAddRef */ false);	
