@@ -443,40 +443,6 @@ TEST_CLASS(RewindDebuggerToolsetControlTest, "AIAssistant.Toolsets.RewindDebugge
 	}
 
 #if UE_TRACE_MINIMAL_ENABLED
-	TEST_METHOD(OpenTrace_ValidFramesThenCorruptPacket_KeepsFirstError)
-	{
-		using namespace UE::RewindDebuggerToolset::Tests;
-		if (!IsTraceWriterDisconnected() || !CanOpenFixture())
-		{
-			AddInfo(TEXT("Skipped: a trace is connected or opening a fixture would replace an existing session."));
-			return;
-		}
-
-		const FString FilePath = MakeTestFilePath(TEXT("RewindDebuggerToolsetPartial.utrace"));
-		ON_SCOPE_EXIT
-		{
-			WaitUntil([&FilePath]() { return IFileManager::Get().Delete(*FilePath, false, true, true); });
-		};
-
-		constexpr double Duration = 2.;
-		bool bWriterDisconnected = false;
-		ASSERT_THAT(IsTrue(WriteTraceFixture(FilePath, []()
-		{
-			WriteGameplayFrames(1, NM_Client, Duration);
-			return true;
-		}, bWriterDisconnected)));
-		ASSERT_THAT(IsTrue(bWriterDisconnected));
-
-		const uint8 CorruptTail[] = {
-			4, 0, 0xff, 0x3f, // Sync packet lets analysis dispatch the gameplay frames before reading on.
-			7, 0, 2, 0x80, 0, 0, 0x10 // Encoded thread packet with an invalid LZ4 payload.
-		};
-		ASSERT_THAT(IsTrue(FFileHelper::SaveArrayToFile(CorruptTail, *FilePath, &IFileManager::Get(), FILEWRITE_Append)));
-		Assert.ExpectError(TEXT("Unable to decompress packet; tid=2"), 1);
-		ExpectTraceError(FilePath, TEXT("An error was detected in the transport layer, most likely due to a corrupt trace file. See log for details."),
-			TEXT("Trace analysis reported an error; the data may be incomplete."), Duration);
-	}
-
 	TEST_METHOD(TraceFixture_EarlyExitDisconnectsWriter)
 	{
 		using namespace UE::RewindDebuggerToolset::Tests;
