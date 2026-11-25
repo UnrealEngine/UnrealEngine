@@ -76,6 +76,7 @@ public:
 struct FClientPlacementInfo : public IISMPartitionInstanceManager
 {
 	ENGINE_API FClientPlacementInfo();
+	virtual ~FClientPlacementInfo() = default;
 
 	friend FArchive& operator<<(FArchive& Ar, FClientPlacementInfo& PlacementInfo);
 

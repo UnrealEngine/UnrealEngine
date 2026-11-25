@@ -48,6 +48,8 @@ public:
 class INNERuntimeORTDmlImpl : public INNERuntime, public INNERuntimeGPU, public INNERuntimeRDG
 {
 public:
+	virtual ~INNERuntimeORTDmlImpl() = default;
+
 	virtual void Init(TSharedRef<UE::NNERuntimeORT::Private::FEnvironment> InEnvironment, bool bInDirectMLAvailable) = 0;
 };
 
