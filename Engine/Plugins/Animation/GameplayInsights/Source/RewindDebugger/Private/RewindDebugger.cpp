@@ -279,6 +279,7 @@ void FRewindDebugger::Initialize()
 void FRewindDebugger::Shutdown()
 {
 	delete InternalInstance;
+	InternalInstance = nullptr;
 }
 
 void FRewindDebugger::SetTrackListChangedDelegate(const FOnTrackListChanged& InTrackListChangedDelegate)
