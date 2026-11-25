@@ -336,6 +336,17 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	ESoundKind ResolveSoundKind(const USoundWave* Sound);
 
+	// Whether Play Source plays Sound: an exact Sound Wave or a MetaSound. Null, which clears the sound, passes.
+	bool CanPlaySound(const USoundWave* Sound);
+
+	// Makes Sound the one sound of Action, of the type ActionStruct, in Sound mode, keeping the first entry's playback
+	// values, scaled to a new wave's length, then drops parameters its sound no longer offers. Does nothing for an action
+	// without a sound container.
+	void ApplySound(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, USoundWave* Sound);
+
+	// Conforms the sounds of Action, of the type ActionStruct, to their rules and drops parameters its sound no longer offers.
+	void ConformSounds(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct);
+
 	// Stores Value in the knob's field, floored at zero for every field but Volume and PitchShift, as their ClampMin
 	// metadata says. The container or the entry gets its playback metadata first if it holds none, and Sound mode's one
 	// entry is made if there is none. Writes nothing for a time knob without an entry, or an entry index past the others.

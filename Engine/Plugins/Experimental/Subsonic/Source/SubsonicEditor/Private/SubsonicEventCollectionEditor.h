@@ -50,9 +50,6 @@ namespace UE::Subsonic
 			using FAudioHandleSlot = Core::DataStoreNames::FAudioHandleSlot;
 		} // namespace AudioHandleTypes
 
-		// Calls OnPostDuplicate on each action an edit copied into Collection. Call it inside that edit's transaction.
-		void CallOnPostDuplicate(USubsonicEventCollection& Collection, TConstArrayView<Core::FSubsonicEventActionDefinition*> CopiedActions);
-
 		/**
 		 * Asset editor toolkit for a collection: tabs for the event tree, details, variables,
 		 * references, preview viewport and submix analyzer, an audition transport, a cross-collection
@@ -485,9 +482,9 @@ namespace UE::Subsonic
 			void OnActionList_SelectionChanged(TSharedPtr<FHandleVariant> ActionHandle, ESelectInfo::Type SelectInfo);
 
 			// Drops the tree's selection whichever of its lists holds it, and points the Details tab at
-			// nothing. Makes the analyzer tab the foreground tab to ensure it is above the details tab
-			// (as they share the same default stack).
-			void ClearEventTreeSelection();
+			// nothing. A user's clear also makes the analyzer tab the foreground tab to ensure it is above
+			// the details tab (as they share the same default stack); a Direct one leaves the tabs alone.
+			void ClearEventTreeSelection(ESelectInfo::Type SelectInfo = ESelectInfo::OnMouseClick);
 
 			void ExpandAllEvents();
 			void CollapseAllEvents();
@@ -517,6 +514,18 @@ namespace UE::Subsonic
 
 			// Pushes the edited collection's local events, parameters, and references into the editor picker registry.
 			void SyncCollectionToRegistry() const;
+
+			// Refreshes the views after the collection is edited outside this editor, such as from a script.
+			void HandleCollectionEdited(const USubsonicEventCollection& EditedCollection);
+
+			// Rebuilds every view on the next tick, once however many requests arrive before it.
+			void RequestRefreshAllViews();
+
+			// Selects the Inspector's target in the event tree again, after a rebuild dropped the row highlight.
+			void RestoreSelectionFromInspector();
+
+			// Whether the private local event EventName overrides one its parent has private, so it can't be made public.
+			bool IsEventPromotionBlocked(FName EventName) const;
 
 			void RestartAudition(bool bAutoEventsEnabled = true);
 			void StartAudition();
@@ -625,6 +634,9 @@ namespace UE::Subsonic
 			TSharedPtr<ISinglePropertyView> CollectionView;
 
 			FDelegateHandle AncestorSignatureChangedHandle;
+			FDelegateHandle CollectionEditedHandle;
+			bool bIsRefreshAllViewsPending = false;
+			bool bIsSelectionRestorePending = false;
 			FDelegateHandle StaleBindingsDelegateHandle;
 
 			TMap<FName, double> EventExecuteLerpTimes;

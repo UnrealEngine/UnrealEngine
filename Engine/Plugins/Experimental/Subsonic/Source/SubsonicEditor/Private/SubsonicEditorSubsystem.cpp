@@ -8,6 +8,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Containers/Ticker.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
 #include "SubsonicCollectionTags.h"
 #include "SubsonicDataStoreHandle.h"
@@ -108,6 +110,17 @@ namespace UE::Subsonic
 				}
 			}
 		}
+
+		// Whether Candidate is Edited or inherits from it, so an edit to Edited can move what Candidate shows.
+		bool IsSelfOrDescendant(const USubsonicEventCollection& Candidate, const USubsonicEventCollection& Edited)
+		{
+			if (&Candidate == &Edited)
+			{
+				return true;
+			}
+			const TArray<const Core::FSubsonicEventCollectionDefinition*> Ancestors = Candidate.GetDefinition().GetEffectiveAncestors();
+			return Ancestors.Contains(&Edited.GetDefinition());
+		}
 	} // namespace SubsonicEditorSubsystemPrivate
 
 	void USubsonicEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -115,6 +128,7 @@ namespace UE::Subsonic
 		Super::Initialize(Collection);
 
 		FModuleManager::Get().OnModulesChanged().AddUObject(this, &USubsonicEditorSubsystem::HandleModulesChanged);
+		FCoreUObjectDelegates::OnObjectTransacted.AddUObject(this, &USubsonicEditorSubsystem::HandleObjectTransacted);
 
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 		AssetRegistry.OnAssetAdded().AddUObject(this, &USubsonicEditorSubsystem::HandleAssetAdded);
@@ -138,6 +152,7 @@ namespace UE::Subsonic
 	void USubsonicEditorSubsystem::Deinitialize()
 	{
 		FModuleManager::Get().OnModulesChanged().RemoveAll(this);
+		FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 
 		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
 		{
@@ -227,6 +242,99 @@ namespace UE::Subsonic
 	FSimpleMulticastDelegate& USubsonicEditorSubsystem::GetOnCollectionRegistryChangedDelegate()
 	{
 		return OnCollectionRegistryChanged;
+	}
+
+	USubsonicEditorSubsystem::FOnCollectionEdited& USubsonicEditorSubsystem::GetOnCollectionEditedDelegate()
+	{
+		return OnCollectionEdited;
+	}
+
+	void USubsonicEditorSubsystem::SetSelection(const Editor::FEventCollectionEditor& Editor, const USubsonicEventCollection& Collection, const Core::FActionHandle& Selection)
+	{
+		FEditorSelection* Entry = EditorSelections.FindByPredicate([&Editor](const FEditorSelection& Candidate) { return Candidate.Editor == &Editor; });
+		if (!Entry)
+		{
+			Entry = &EditorSelections.AddDefaulted_GetRef();
+			Entry->Editor = &Editor;
+		}
+		Entry->Collection = &Collection;
+		Entry->Snapshot = { .Selection = Selection };
+	}
+
+	Core::FActionHandle USubsonicEditorSubsystem::GetSelection(const Editor::FEventCollectionEditor& Editor) const
+	{
+		const FEditorSelection* Entry = EditorSelections.FindByPredicate([&Editor](const FEditorSelection& Candidate) { return Candidate.Editor == &Editor; });
+		return Entry ? Entry->Snapshot.Selection : Core::FActionHandle();
+	}
+
+	void USubsonicEditorSubsystem::RemoveSelection(const Editor::FEventCollectionEditor& Editor)
+	{
+		EditorSelections.RemoveAll([&Editor](const FEditorSelection& Candidate) { return Candidate.Editor == &Editor; });
+	}
+
+	void USubsonicEditorSubsystem::BeginCollectionEdit(const USubsonicEventCollection& Collection)
+	{
+		using namespace SubsonicEditorSubsystemPrivate;
+
+		for (FEditorSelection& Entry : EditorSelections)
+		{
+			const USubsonicEventCollection* SelectedCollection = Entry.Collection.Get();
+			if (SelectedCollection && IsSelfOrDescendant(*SelectedCollection, Collection))
+			{
+				Entry.Snapshot = Editor::SnapshotSelection(SelectedCollection->GetDefinition(), Entry.Snapshot.Selection);
+			}
+		}
+	}
+
+	void USubsonicEditorSubsystem::EndCollectionEdit(const USubsonicEventCollection& Collection)
+	{
+		using namespace SubsonicEditorSubsystemPrivate;
+
+		for (FEditorSelection& Entry : EditorSelections)
+		{
+			const USubsonicEventCollection* SelectedCollection = Entry.Collection.Get();
+			if (SelectedCollection && IsSelfOrDescendant(*SelectedCollection, Collection))
+			{
+				const Core::FActionHandle Selection = Editor::ResolveSelection(SelectedCollection->GetDefinition(), Entry.Snapshot);
+				Entry.Snapshot = { .Selection = Selection };
+			}
+		}
+	}
+
+	void USubsonicEditorSubsystem::HandleObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionEvent)
+	{
+		if (TransactionEvent.GetEventType() != ETransactionObjectEventType::UndoRedo)
+		{
+			return;
+		}
+
+		const USubsonicEventCollection* Collection = Cast<USubsonicEventCollection>(Object);
+		if (!Collection || !Collection->IsAsset())
+		{
+			return;
+		}
+
+		UpdateCollection(*Collection);
+
+		// Until the registry is populated it is partial, and reconciling against it would drop valid favorites.
+		if (!bIsCollectionRegistryPopulated || bIsFavoritesReconcilePending)
+		{
+			return;
+		}
+
+		// Deferred to the next tick: an undo restores its collections one notification at a time, and reconciling after
+		// the first would judge the rest by their old entries.
+		bIsFavoritesReconcilePending = true;
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEditorSubsystem::ReconcileFavoritesAfterUndo"), 0.0f, [WeakThis = TWeakObjectPtr<USubsonicEditorSubsystem>(this)](float)
+		{
+			USubsonicEditorSubsystem* EditorSubsystem = WeakThis.Get();
+			if (EditorSubsystem)
+			{
+				EditorSubsystem->bIsFavoritesReconcilePending = false;
+				EditorSubsystem->ReconcileFavorites();
+			}
+			return false;
+		});
 	}
 
 	void USubsonicEditorSubsystem::ForEachFavorite(TFunctionRef<void(const FSoftObjectPath&, FName)> Func) const
@@ -464,6 +572,7 @@ namespace UE::Subsonic
 			}
 		}
 
+		bIsCollectionRegistryPopulated = true;
 		OnCollectionRegistryChanged.Broadcast();
 	}
 

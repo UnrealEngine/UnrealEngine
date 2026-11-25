@@ -944,6 +944,76 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		}
 	}
 
+	bool CanPlaySound(const USoundWave* Sound)
+	{
+		return !Sound || ResolveSoundKind(Sound) == ESoundKind::Wave || Sound->IsA<UMetaSoundSource>();
+	}
+
+	void ApplySound(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, USoundWave* Sound)
+	{
+		const FSoundContainerConsumer* Consumer = nullptr;
+		FSoundContainer* Sounds = FindMutableCardSounds(Action, ActionStruct, Consumer);
+		if (!Sounds || !Consumer || !Consumer->Rules)
+		{
+			return;
+		}
+
+		// A clear empties the one entry rather than removing it, so a binding on it keeps an entry to drive, and the entry
+		// keeps the values it played with.
+		FSoundContainerEntry Entry = Sounds->SoundData.IsEmpty() ? FSoundContainerEntry() : Sounds->SoundData[0];
+		const USoundWave* OldWave = Entry.SoundWave.IsNull() ? nullptr : Entry.SoundWave.LoadSynchronous();
+		Entry.SoundWave = Sound;
+		Sounds->Mode.InitializeAs<FSoundContainerMode_Sound>();
+		Sounds->SoundData = { MoveTemp(Entry) };
+		Sounds->Conform(*Consumer->Rules);
+
+		// A wave in place of a wave keeps the window, fades and release where they were in it.
+		const bool bIsWaveForWave = OldWave && Sound && ResolveSoundKind(OldWave) == ESoundKind::Wave && ResolveSoundKind(Sound) == ESoundKind::Wave;
+		if (bIsWaveForWave)
+		{
+			const FCardAction CardAction(Action, ActionStruct, *Sounds, *Consumer);
+			ScaleEntryTimeValues(CardAction, *Sounds, 0, OldWave->Duration, Sound->Duration);
+		}
+		if (Sound)
+		{
+			// As the action's OnPostLoad does: a MetaSound reports its graph's inputs only once initialized, and pruning
+			// against a partial set would drop entries it still exposes.
+			Sound->InitResources();
+		}
+		if (Consumer->RemoveStaleParameters)
+		{
+			Consumer->RemoveStaleParameters(Action);
+		}
+	}
+
+	void ConformSounds(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct)
+	{
+		const FSoundContainerConsumer* Consumer = nullptr;
+		FSoundContainer* Sounds = FindMutableCardSounds(Action, ActionStruct, Consumer);
+		if (!Sounds || !Consumer || !Consumer->Rules)
+		{
+			return;
+		}
+		Sounds->Conform(*Consumer->Rules);
+
+		// As the action's OnPostLoad does: a MetaSound reports its graph's inputs only once initialized.
+		const FCardAction CardAction(Action, ActionStruct, *Sounds, *Consumer);
+		USoundWave* Sound = LoadSound(CardAction);
+		if (Sound)
+		{
+			Sound->InitResources();
+		}
+
+		// A sound that is set but fails to load, or that a binding supplies, reports no parameters here, and pruning against
+		// it would drop every authored one.
+		const bool bIsSoundMode = Sounds->IsMode<FSoundContainerMode_Sound>();
+		const bool bFailedToLoad = !Sound && bIsSoundMode && !Sounds->SoundData.IsEmpty() && !Sounds->SoundData[0].SoundWave.IsNull();
+		if (!bFailedToLoad && !IsSoundBound(CardAction) && Consumer->RemoveStaleParameters)
+		{
+			Consumer->RemoveStaleParameters(Action);
+		}
+	}
+
 	void WriteKnobValue(FSoundContainer& Sounds, const FKnobTarget& Target, float Value)
 	{
 		const PlayActionCardModelPrivate::FKnobField& Field = PlayActionCardModelPrivate::GetKnobField(Target.Knob);

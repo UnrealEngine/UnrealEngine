@@ -51,6 +51,7 @@
 #include "SubsonicEditorUserSettings.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionClipboard.h"
+#include "SubsonicEventCollectionEdits.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionEditorCommands.h"
 #include "SubsonicExecutor.h"
@@ -94,18 +95,6 @@ namespace UE::Subsonic::Editor
 		if (bSyncChanged || Collection.GetDefinition().GetParameters().GetConstParameters().GetPropertyBagStruct() != ParametersLayoutBefore)
 		{
 			Collection.PropagateChangeToLoadedDescendants();
-		}
-	}
-
-	void CallOnPostDuplicate(USubsonicEventCollection& Collection, TConstArrayView<Core::FSubsonicEventActionDefinition*> CopiedActions)
-	{
-		for (Core::FSubsonicEventActionDefinition* CopiedAction : CopiedActions)
-		{
-			Core::FSubsonicEventActionBase* Action = CopiedAction->GetMutableActionBase();
-			if (Action)
-			{
-				Action->OnPostDuplicate(CopiedActions, &Collection);
-			}
 		}
 	}
 
@@ -1066,29 +1055,30 @@ namespace UE::Subsonic::Editor
 			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.IsEnabled(!bIsInherited)
+				.IsEnabled_Lambda([this, HandleRef, bIsInherited]()
+				{
+					return !bIsInherited && !IsEventPromotionBlocked(HandleRef->GetEvent().EventName);
+				})
 				.OnClicked_Lambda([this, HandleRef]()
 				{
 					TransactEventCollection(LOCTEXT("ToggleEventAccessor", "Toggle event accessor"), [&](FSubsonicEventCollectionDefinition& Definition)
 					{
-						FSubsonicEvent* Event = Definition.FindMutableEvent(HandleRef->GetEvent());
+						const FSubsonicEvent* Event = Definition.FindEvent(HandleRef->GetEvent());
 						if (!Event)
 						{
 							return;
 						}
 						const bool bWasPublic = Event->GetAccess() == ESubsonicMemberAccess::Public;
-						Event->SetAccess(bWasPublic ? ESubsonicMemberAccess::Private : ESubsonicMemberAccess::Public);
-						if (bWasPublic)
-						{
-							// Demoting to Private: auto-audition is meaningless for a non-executable event, so clear it.
-							const FName EventName = HandleRef->GetEvent().EventName;
-							Definition.SetAutoAudition(EventName, false);
-						}
+						EventCollectionEdits::SetEventPublic(Definition, HandleRef->GetEvent(), !bWasPublic);
 					});
 					return FReply::Handled();
 				})
 				.ToolTipText_Lambda([this, HandleRef]()
 				{
+					if (IsEventPromotionBlocked(HandleRef->GetEvent().EventName))
+					{
+						return LOCTEXT("IsEventPrivateInParent_Tooltip", "Event is private in the parent collection it overrides, so it stays private here.");
+					}
 					if (const USubsonicEventCollection* Collection = GetEventCollection())
 					{
 						if (const FSubsonicEvent* Event = EventCollectionEditorPrivate::FindEffectiveEvent(*Collection, HandleRef->GetEvent().EventName))
@@ -1312,16 +1302,7 @@ namespace UE::Subsonic::Editor
 					{
 						TransactEventCollection(LOCTEXT("OverrideEventDesc", "Override inherited event"), [&](FSubsonicEventCollectionDefinition& Definition)
 						{
-							const FName EventName = HandleRef->GetEvent().EventName;
-							// Capture inherited auto-audition before AddEvent makes the name local, then re-apply
-							// it: DuplicateEvent no longer carries the flag (it moved off FSubsonicEvent).
-							const bool bInheritedAutoAudition = Definition.GetAutoAudition(EventName);
-							if (const FSubsonicEvent* Inherited = Definition.FindEffectiveEvent(EventName))
-							{
-								Definition.AddEvent(EventName, CollectionUtilities::DuplicateEvent(*Inherited));
-								CallOnPostDuplicate(*GetEventCollection(), EventCollectionEditorPrivate::GetMutableEventActions(Definition, { EventName }));
-							}
-							Definition.SetAutoAudition(EventName, bInheritedAutoAudition);
+							EventCollectionEdits::OverrideInheritedEvent(*GetEventCollection(), Definition, HandleRef->GetEvent().EventName);
 						});
 					}
 					RebuildEventTree(true /* bRebuildListView */);
@@ -1861,7 +1842,7 @@ namespace UE::Subsonic::Editor
 		OnEventTree_RowSelected(ActionHandle, SelectInfo);
 	}
 
-	void FEventCollectionEditor::ClearEventTreeSelection()
+	void FEventCollectionEditor::ClearEventTreeSelection(ESelectInfo::Type SelectInfo)
 	{
 		// A background click drops the event list's own selection but not one held by an action card's
 		// nested list, which the click never reached. Both are swept here rather than reasoning about
@@ -1888,12 +1869,18 @@ namespace UE::Subsonic::Editor
 
 		if (bClearedSelection)
 		{
-			OnEventTree_RowSelected(nullptr, ESelectInfo::OnMouseClick);
+			OnEventTree_RowSelected(nullptr, SelectInfo);
 		}
 	}
 
 	void FEventCollectionEditor::OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo)
 	{
+		// The user's choice wins over a selection still waiting for its row.
+		if (SelectInfo != ESelectInfo::Direct)
+		{
+			PendingActionSelection = { };
+		}
+
 		// The Details panel shows one selection; an event or action takes it back from an audio object.
 		if (HandleVariant.IsValid() && bIsInspectingAudioObject)
 		{
@@ -1923,6 +1910,14 @@ namespace UE::Subsonic::Editor
 			{
 				TreeDetailsView->Event = HandleVariant->GetEvent().EventName;
 				TreeDetailsView->ActionIndex = INDEX_NONE;
+			}
+
+			USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+			const USubsonicEventCollection* Collection = GetEventCollection();
+			if (EditorSubsystem && Collection)
+			{
+				const FActionHandle Selection { .Event = { .Collection = Collection->GetHandle(), .EventName = TreeDetailsView->Event }, .Index = TreeDetailsView->ActionIndex };
+				EditorSubsystem->SetSelection(*this, *Collection, Selection);
 			}
 		}
 
@@ -2460,6 +2455,13 @@ namespace UE::Subsonic::Editor
 
 		UE::Editor::PIE::OnShutdown.Remove(EndPIEHandle);
 
+		USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+		if (EditorSubsystem)
+		{
+			EditorSubsystem->GetOnCollectionEditedDelegate().Remove(CollectionEditedHandle);
+			EditorSubsystem->RemoveSelection(*this);
+		}
+
 		// The analyzer unregisters its patch from a submix on the preview device, so it goes first. The
 		// two resets below only drop this toolkit's own references: the dock tab holds the widget, and
 		// the widget and its viewport client hold the scene, so either may outlive the toolkit briefly.
@@ -2496,17 +2498,19 @@ namespace UE::Subsonic::Editor
 		// outside the originating collection's edit / undo dispatch.
 		USubsonicEventCollection::FOnAncestorSignatureChanged& AncestorDelegate = Collection->GetOnAncestorSignatureChangedDelegate();
 		AncestorDelegate.Remove(AncestorSignatureChangedHandle);
-		AncestorSignatureChangedHandle = AncestorDelegate.AddLambda([WeakThis = TWeakPtr<FEventCollectionEditor>(SharedThis(this))](const USubsonicEventCollection&)
+		AncestorSignatureChangedHandle = AncestorDelegate.AddSPLambda(this, [this](const USubsonicEventCollection&)
 		{
-			FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::RefreshOnAncestorChange"), 0.0f, [WeakThis](float)
-			{
-				if (TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin())
-				{
-					Editor->RefreshAllViews();
-				}
-				return false;
-			});
+			bIsSelectionRestorePending = true;
+			RequestRefreshAllViews();
 		});
+
+		USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+		if (EditorSubsystem)
+		{
+			USubsonicEditorSubsystem::FOnCollectionEdited& EditedDelegate = EditorSubsystem->GetOnCollectionEditedDelegate();
+			EditedDelegate.Remove(CollectionEditedHandle);
+			CollectionEditedHandle = EditedDelegate.AddSP(this, &FEventCollectionEditor::HandleCollectionEdited);
+		}
 
 		// A card edit to a mix, or another subobject of the collection, goes through no action edit, so the row
 		// diagnostics refresh here.
@@ -2692,7 +2696,7 @@ namespace UE::Subsonic::Editor
 			.OnKeyDownHandler(this, &FEventCollectionEditor::HandleEventTreeKeyDown)
 			.OnItemsRebuilt(this, &FEventCollectionEditor::OnEventListRowsGenerated)
 			.SelectionMode(ESelectionMode::Single);
-		EventList->OnBackgroundClicked = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::ClearEventTreeSelection);
+		EventList->OnBackgroundClicked = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::ClearEventTreeSelection, ESelectInfo::OnMouseClick);
 		EventListView = EventList;
 
 		return SNew(SVerticalBox)
@@ -3196,16 +3200,7 @@ namespace UE::Subsonic::Editor
 		{
 			if (FSubsonicEventActionDefinition* NewAction = Definition.AddAction(EventHandle, INDEX_NONE))
 			{
-				TInstancedStruct<FSubsonicEventActionBase> NewConfig;
-				NewConfig.InitializeAsScriptStruct(ActionStruct);
-
-				// An action that uses a handle member is named by the user rather than by default.
-				const bool bUsesName = !AudioHandleTypes::FindUsedAudioHandleSlots(*ActionStruct, NewConfig.Get()).IsEmpty();
-				if (!bUsesName)
-				{
-					FSubsonicEventActionBase::InitializeDefaultActionName(NewConfig, EventHandle);
-				}
-				NewAction->SetAction(MoveTemp(NewConfig));
+				NewAction->SetAction(EventCollectionEdits::MakeDefaultAction(*ActionStruct, EventHandle));
 
 				// Appended, so it's the last action.
 				const FSubsonicEvent* Event = Definition.FindEvent(EventHandle);
@@ -3967,25 +3962,42 @@ namespace UE::Subsonic::Editor
 			}
 
 			Editor->RebuildEventTree(true /* bRebuildListView */);
-
-			// The rebuild allocates fresh handles, which drops the row highlight. Restoring it re-points
-			// and refreshes the Inspector; keyboard focus stays wherever the user is typing.
-			const USubsonicEventTreeDetailsView& Inspected = *Editor->TreeDetailsView;
-			if (Inspected.ActionIndex != INDEX_NONE)
-			{
-				Editor->PendingActionSelection =
-				{
-					.Event = { .Collection = Collection->GetHandle(), .EventName = Inspected.Event },
-					.Index = Inspected.ActionIndex
-				};
-				Editor->SelectPendingActionWhenRealized(false /* bTakeKeyboardFocus */);
-			}
-			else if (!Inspected.Event.IsNone())
-			{
-				Editor->SelectEventInTree(Inspected.Event);
-			}
+			Editor->RestoreSelectionFromInspector();
 			return false;
 		});
+	}
+
+	bool FEventCollectionEditor::IsEventPromotionBlocked(FName EventName) const
+	{
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		const FSubsonicEvent* Event = Collection ? Collection->GetDefinition().FindEvent(EventName) : nullptr;
+		const bool bIsPrivate = Event && Event->GetAccess() == ESubsonicMemberAccess::Private;
+		return bIsPrivate && EventCollectionEdits::IsPrivateInAncestor(Collection->GetDefinition(), EventName);
+	}
+
+	void FEventCollectionEditor::RestoreSelectionFromInspector()
+	{
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection || !TreeDetailsView.IsValid())
+		{
+			return;
+		}
+
+		// Restoring the highlight re-points and refreshes the Inspector; keyboard focus stays wherever the user is typing.
+		const USubsonicEventTreeDetailsView& Inspected = *TreeDetailsView;
+		if (Inspected.ActionIndex != INDEX_NONE)
+		{
+			PendingActionSelection =
+			{
+				.Event = { .Collection = Collection->GetHandle(), .EventName = Inspected.Event },
+				.Index = Inspected.ActionIndex
+			};
+			SelectPendingActionWhenRealized(false /* bTakeKeyboardFocus */);
+		}
+		else if (!Inspected.Event.IsNone())
+		{
+			SelectEventInTree(Inspected.Event);
+		}
 	}
 
 	void FEventCollectionEditor::AddEvent()
@@ -4038,11 +4050,7 @@ namespace UE::Subsonic::Editor
 		{
 			Definition.AddEvent(NewEventName, MoveTemp(Instance));
 			const TArray<FSubsonicEventActionDefinition*> CopiedActions = EventCollectionEditorPrivate::GetMutableEventActions(Definition, { NewEventName });
-			AudioHandleTypes::RebindClashingNames(Definition, CopiedActions);
-
-			// Declared first, so that a copy picking a new name, such as an instanced mix, skips the handles the copies hold.
-			Definition.SyncAudioHandles();
-			CallOnPostDuplicate(*GetEventCollection(), CopiedActions);
+			EventCollectionEdits::AdoptCopiedActions(*GetEventCollection(), Definition, CopiedActions);
 		});
 
 		SyncCollectionToRegistry();
@@ -4077,25 +4085,7 @@ namespace UE::Subsonic::Editor
 		int32 MovedIndex = INDEX_NONE;
 		TransactEventCollection(LOCTEXT("MoveActionDescription", "Move action in Subsonic Event Collection"), [&](FSubsonicEventCollectionDefinition& Definition)
 		{
-			FSubsonicEvent* MutableSourceEvent = Definition.FindMutableEvent(SourceAction.Event);
-			FSubsonicEvent* MutableTargetEvent = Definition.FindMutableEvent(TargetEventHandle);
-			if (!MutableSourceEvent || !MutableTargetEvent)
-			{
-				return;
-			}
-
-			TArray<FSubsonicEventActionDefinition>& SourceActions = MutableSourceEvent->GetMutableActionCollection();
-			if (!SourceActions.IsValidIndex(SourceAction.Index))
-			{
-				return;
-			}
-
-			FSubsonicEventActionDefinition MovedAction = MoveTemp(SourceActions[SourceAction.Index]);
-			SourceActions.RemoveAt(SourceAction.Index);
-
-			TArray<FSubsonicEventActionDefinition>& TargetActions = MutableTargetEvent->GetMutableActionCollection();
-			MovedIndex = FMath::Clamp(InsertAt, 0, TargetActions.Num());
-			TargetActions.Insert(MoveTemp(MovedAction), MovedIndex);
+			MovedIndex = EventCollectionEdits::MoveAction(Definition, SourceAction, TargetEventHandle, InsertAt);
 		});
 
 		if (MovedIndex == INDEX_NONE)
@@ -4574,11 +4564,7 @@ namespace UE::Subsonic::Editor
 			}
 
 			const TArray<FSubsonicEventActionDefinition*> PastedActions = EventCollectionEditorPrivate::GetMutableEventActions(Definition, PastedEventNames);
-			AudioHandleTypes::RebindClashingNames(Definition, PastedActions);
-
-			// Declared first, so that a copy picking a new name, such as an instanced mix, skips the handles the copies hold.
-			Definition.SyncAudioHandles();
-			CallOnPostDuplicate(*Collection, PastedActions);
+			EventCollectionEdits::AdoptCopiedActions(*Collection, Definition, PastedActions);
 			Definition.RemoveStaleBindings(Collection->GetHandle());
 			Definition.BindAllParameters();
 		});
@@ -4644,11 +4630,7 @@ namespace UE::Subsonic::Editor
 					PastedActions.Add(&PastedToActions[PastedIndex]);
 				}
 			}
-			AudioHandleTypes::RebindClashingNames(Definition, PastedActions);
-
-			// Declared first, so that a copy picking a new name, such as an instanced mix, skips the handles the copies hold.
-			Definition.SyncAudioHandles();
-			CallOnPostDuplicate(*Collection, PastedActions);
+			EventCollectionEdits::AdoptCopiedActions(*Collection, Definition, PastedActions);
 
 			Definition.RemoveStaleBindings(Collection->GetHandle());
 			Definition.BindAllParameters();
@@ -4947,6 +4929,25 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::RefreshAllViews()
 	{
+		// The subsystem carried the selection through an edit made outside this editor, to this collection or a parent.
+		// Applied before the Inspector refreshes below, so it never shows the old target.
+		// An audio object in the Details panel keeps it.
+		USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+		const bool bRestoresSelection = bIsSelectionRestorePending && !bIsInspectingAudioObject;
+		bIsSelectionRestorePending = false;
+		if (bRestoresSelection && EditorSubsystem && TreeDetailsView.IsValid())
+		{
+			const FActionHandle Selection = EditorSubsystem->GetSelection(*this);
+			TreeDetailsView->Event = Selection.Event.EventName;
+			TreeDetailsView->ActionIndex = Selection.Index;
+
+			// The selected action may have moved into a collapsed event.
+			if (Selection.Index != INDEX_NONE)
+			{
+				CollapsedEventNames.Remove(Selection.Event.EventName);
+			}
+		}
+
 		RebuildEventTree(true /* bRebuildListView */);
 
 		// The Parameters tab and the event Inspector are property customizations over view objects that
@@ -4972,6 +4973,58 @@ namespace UE::Subsonic::Editor
 		{
 			KnownParameterNames = EventCollectionEditorPrivate::GetLocalParameterNames(Collection->GetDefinition());
 		}
+
+		if (bRestoresSelection)
+		{
+			RestoreSelectionFromInspector();
+		}
+	}
+
+	void FEventCollectionEditor::HandleCollectionEdited(const USubsonicEventCollection& EditedCollection)
+	{
+		if (&EditedCollection != GetEventCollection())
+		{
+			return;
+		}
+
+		// Actions may have moved, so per-action UI state is stale and the rows held before the edit are gone.
+		FSlateApplication::Get().DismissAllMenus();
+		ActionBodyExpansionOverrides.Empty();
+		ActionNameRequest.Reset();
+		PendingActionSelection = { };
+
+		// The subsystem moved the selection along with the edit; clearing the rows resets it, so it is put back.
+		USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+		const FActionHandle Selection = EditorSubsystem ? EditorSubsystem->GetSelection(*this) : FActionHandle();
+		ClearEventTreeSelection(ESelectInfo::Direct);
+		if (EditorSubsystem)
+		{
+			EditorSubsystem->SetSelection(*this, EditedCollection, Selection);
+		}
+
+		bIsSelectionRestorePending = true;
+		RequestRefreshAllViews();
+	}
+
+	void FEventCollectionEditor::RequestRefreshAllViews()
+	{
+		if (bIsRefreshAllViewsPending)
+		{
+			return;
+		}
+
+		bIsRefreshAllViewsPending = true;
+		TWeakPtr<FEventCollectionEditor> WeakThis = SharedThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::RefreshAllViews"), 0.0f, [WeakThis](float)
+		{
+			TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin();
+			if (Editor.IsValid())
+			{
+				Editor->bIsRefreshAllViewsPending = false;
+				Editor->RefreshAllViews();
+			}
+			return false;
+		});
 	}
 
 	void FEventCollectionEditor::PostUndo(bool bSuccess)
@@ -4984,7 +5037,26 @@ namespace UE::Subsonic::Editor
 
 		// The action a name was asked for may be gone, and the edit a decline would undo may no longer be the latest.
 		ActionNameRequest.Reset();
+
+		// The selection a script edit carried over fits the layout this undo just replaced, so the Inspector's stands,
+		// unless its event is gone, as after undoing a rename.
+		bIsSelectionRestorePending = false;
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		const FName TargetEventName = TreeDetailsView.IsValid() ? TreeDetailsView->Event : NAME_None;
+		const Core::FSubsonicEvent* TargetEvent = Collection ? Collection->GetDefinition().FindEffectiveEvent(TargetEventName) : nullptr;
+		if (!TargetEventName.IsNone() && !TargetEvent)
+		{
+			TreeDetailsView->Event = NAME_None;
+			TreeDetailsView->ActionIndex = INDEX_NONE;
+		}
 		RefreshAllViews();
+
+		USubsonicEditorSubsystem* SelectionSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+		if (SelectionSubsystem && Collection && TreeDetailsView.IsValid())
+		{
+			const FActionHandle Selection { .Event = { .Collection = Collection->GetHandle(), .EventName = TreeDetailsView->Event }, .Index = TreeDetailsView->ActionIndex };
+			SelectionSubsystem->SetSelection(*this, *Collection, Selection);
+		}
 		SyncCollectionToRegistry();
 
 		// Favorites are a per-user preference outside the transaction buffer, so undo / redo cannot restore

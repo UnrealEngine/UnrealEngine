@@ -18,6 +18,7 @@
 #include "SubsonicControlBusMixActionEventViewCustomization.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionEditor.h"
+#include "SubsonicEventCollectionEdits.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicPropertyBindingExtension.h"
 #include "Tests/SubsonicEditorTestTransactions.h"

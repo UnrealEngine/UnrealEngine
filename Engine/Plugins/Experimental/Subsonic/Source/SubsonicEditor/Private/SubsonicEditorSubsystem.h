@@ -8,6 +8,7 @@
 #include "EditorSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "SubsonicAudioHandleTypes.h"
+#include "SubsonicEventCollectionEdits.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
@@ -17,6 +18,12 @@
 #include "SubsonicEditorSubsystem.generated.h"
 
 struct FAssetData;
+class FTransactionObjectEvent;
+
+namespace UE::Subsonic::Editor
+{
+	class FEventCollectionEditor;
+}
 
 namespace UE::Subsonic
 {
@@ -73,6 +80,22 @@ namespace UE::Subsonic
 		void UpdateCollection(const USubsonicEventCollection& Collection);
 
 		FSimpleMulticastDelegate& GetOnCollectionRegistryChangedDelegate();
+
+		// Broadcast after a collection is edited outside its asset editor, such as from a script.
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnCollectionEdited, const USubsonicEventCollection& /*Collection*/);
+		FOnCollectionEdited& GetOnCollectionEditedDelegate();
+
+		// Each open Event Collection Editor's selection, held here so an edit made outside the editor can carry it along.
+		void SetSelection(const Editor::FEventCollectionEditor& Editor, const USubsonicEventCollection& Collection, const Core::FActionHandle& Selection);
+		Core::FActionHandle GetSelection(const Editor::FEventCollectionEditor& Editor) const;
+		void RemoveSelection(const Editor::FEventCollectionEditor& Editor);
+
+		// Records what each selection on Collection or a collection inheriting from it points at. Call before an edit made
+		// outside Collection's editor.
+		void BeginCollectionEdit(const USubsonicEventCollection& Collection);
+
+		// Moves each selection recorded by BeginCollectionEdit to where the edit left it (see Editor::ResolveSelection).
+		void EndCollectionEdit(const USubsonicEventCollection& Collection);
 
 		// Per-user event favorites, stored in EditorPerProjectUserSettings (machine-local, never checked
 		// in). Keyed by (authoring collection path, event name).
@@ -133,6 +156,9 @@ namespace UE::Subsonic
 		void HandleFilesLoaded();
 		void HandleModulesChanged(FName ModuleName, EModuleChangeReason ChangeReason);
 
+		// Keeps the registry and favorites current after an undo or redo, including for collections no editor has open.
+		void HandleObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionEvent);
+
 		// Weak: a module's reflected types are destroyed before the unload notification that marks this
 		// stale, so a raw pointer would outlive its class.
 		mutable TArray<TWeakObjectPtr<const UScriptStruct>> ActionStructs;
@@ -145,6 +171,22 @@ namespace UE::Subsonic
 		FSimpleMulticastDelegate OnCollectionRegistryChanged;
 
 		FSimpleMulticastDelegate OnFavoritesChanged;
+
+		FOnCollectionEdited OnCollectionEdited;
+
+		struct FEditorSelection
+		{
+			// Identifies the editor only; it removes its entry when destroyed.
+			const Editor::FEventCollectionEditor* Editor = nullptr;
+
+			TWeakObjectPtr<const USubsonicEventCollection> Collection;
+			Editor::FEventCollectionSelectionSnapshot Snapshot;
+		};
+		TArray<FEditorSelection> EditorSelections;
+
+		// Set once the first full scan has filled the registry.
+		bool bIsCollectionRegistryPopulated = false;
+		bool bIsFavoritesReconcilePending = false;
 
 		Editor::AudioHandleTypes::FNameRecency NameRecency;
 	};

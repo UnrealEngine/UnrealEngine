@@ -244,7 +244,7 @@ namespace UE::Subsonic
 	};
 
 	// USoundWave with assigned, acceptable parameters.
-	USTRUCT(BlueprintType)
+	USTRUCT(MinimalAPI, BlueprintType)
 	struct FGeneratorSourceContext
 	{
 		GENERATED_BODY()

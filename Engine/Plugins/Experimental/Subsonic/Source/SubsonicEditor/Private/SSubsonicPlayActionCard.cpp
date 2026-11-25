@@ -954,9 +954,8 @@ namespace UE::Subsonic::Editor
 		}
 
 		const TArray<FSoundContainerEntry>& Entries = Action->Sounds.SoundData;
-		const bool bIsPlayable = !Sound || ResolveSoundKind(Sound) == ESoundKind::Wave || Sound->IsA<UMetaSoundSource>();
 		const bool bIsHeld = Action->Sounds.IsMode<FSoundContainerMode_Sound>() && Entries.Num() <= 1 && PlayActionCardModel::LoadSound(*Action) == Sound;
-		if (!bIsPlayable || bIsHeld)
+		if (!CanPlaySound(Sound) || bIsHeld)
 		{
 			return;
 		}
@@ -964,28 +963,7 @@ namespace UE::Subsonic::Editor
 		FScopedActionEdit Edit(Context, LOCTEXT("SetSoundTransaction", "Set Sound"), EActionEventViewMutation::Structural);
 		if (const PlayActionCardPrivate::FMutableCardSounds MutableAction = PlayActionCardPrivate::FindMutableCardSounds(Edit, Context))
 		{
-			// A clear empties the one entry rather than removing it, so a binding on it keeps an entry to drive, and the entry
-			// keeps the values it played with.
-			FSoundContainer& Sounds = *MutableAction.Sounds;
-			FSoundContainerEntry Entry = Sounds.SoundData.IsEmpty() ? FSoundContainerEntry() : Sounds.SoundData[0];
-			const USoundWave* OldWave = Entry.SoundWave.IsNull() ? nullptr : Entry.SoundWave.LoadSynchronous();
-			Entry.SoundWave = Sound;
-			Sounds.Mode.InitializeAs<FSoundContainerMode_Sound>();
-			Sounds.SoundData = { MoveTemp(Entry) };
-			Sounds.Conform(*MutableAction.Consumer->Rules);
-
-			// A wave in place of a wave keeps the window, fades and release where they were in it.
-			if (OldWave && Sound && ResolveSoundKind(OldWave) == ESoundKind::Wave && ResolveSoundKind(Sound) == ESoundKind::Wave)
-			{
-				ScaleEntryTimeValues(MutableAction.AsCardAction(), Sounds, 0, OldWave->Duration, Sound->Duration);
-			}
-			if (Sound)
-			{
-				// As the action's OnPostLoad does: a MetaSound reports its graph's inputs only once initialized, and
-				// pruning against a partial set would drop entries it still exposes.
-				Sound->InitResources();
-			}
-			PlayActionCardPrivate::RemoveStaleParameters(MutableAction);
+			ApplySound(*MutableAction.Action, *MutableAction.ActionStruct, Sound);
 		}
 	}
 

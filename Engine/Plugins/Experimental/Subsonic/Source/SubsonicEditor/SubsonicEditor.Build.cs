@@ -23,6 +23,7 @@ public class SubsonicEditor : ModuleRules
 				"ApplicationCore",
 				"AssetDefinition",
 				"AssetRegistry",
+				"AssetTools",
 				"AudioEditor",
 				"AudioExtensions",
 				"AudioMixer",

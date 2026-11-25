@@ -58,7 +58,7 @@ namespace UE::Subsonic
 
 	// What Play Source plays: one sound container, which holds how a play picks a sound and the values it plays it with
 	// (see FSoundContainer), and the parameters set on a MetaSound.
-	USTRUCT()
+	USTRUCT(MinimalAPI)
 	struct FGeneratorSourcePlayContext
 	{
 		GENERATED_BODY()
