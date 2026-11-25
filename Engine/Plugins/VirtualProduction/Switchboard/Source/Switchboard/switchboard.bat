@@ -46,8 +46,9 @@ goto:eof
 ::------------------------------------------------------------------------------
 :main
 
-if not exist "%_venvDir%\Scripts\pythonw.exe" (
-    echo Performing Switchboard first-time setup
+call:check_venv
+if defined _venvSetupReason (
+    echo !_venvSetupReason!
     call "%_enginePythonPlatformDir%\python.exe" "%~dp0\sb_setup.py" install --venv-dir="%_venvDir%"
     if !ERRORLEVEL! NEQ 0 (
         echo Installation failed with non-zero exit code^^^!
@@ -58,6 +59,24 @@ if not exist "%_venvDir%\Scripts\pythonw.exe" (
 
 call:start_sb
 
+goto:eof
+
+::------------------------------------------------------------------------------
+:check_venv
+
+REM Sets _venvSetupReason when the virtual environment needs (re)installing: it is missing, or it
+REM doesn't run the engine's Python version, as when it was made from the Python before an engine
+REM Python upgrade, which it can no longer start once that Python is removed. The environment's own
+REM interpreter answers, which fails when its Python is gone.
+
+set _venvSetupReason=
+if not exist "%_venvDir%\Scripts\pythonw.exe" (
+    set "_venvSetupReason=Performing Switchboard first-time setup"
+    goto:eof
+)
+
+"%_venvDir%\Scripts\python.exe" -c "import sys; sys.exit(not sys.version.startswith('%PYTHON_VERSION%.'))" >nul 2>&1
+if errorlevel 1 set "_venvSetupReason=Reinstalling Switchboard for the engine's Python %PYTHON_VERSION%"
 goto:eof
 
 ::------------------------------------------------------------------------------
