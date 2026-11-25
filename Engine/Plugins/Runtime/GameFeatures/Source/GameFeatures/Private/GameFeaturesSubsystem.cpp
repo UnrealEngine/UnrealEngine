@@ -151,6 +151,13 @@ namespace UE::GameFeatures
 		TEXT("Allow downloading a GFP when requested through LoadBuiltinGameFeaturePlugins after the first time it's set to be downloaded."),
 		ECVF_Default);
 
+	static bool bPredownloadSkipAssetInstallWhenBundlesUnmounted = true;
+	static FAutoConsoleVariableRef CVarPredownloadSkipAssetInstallWhenBundlesUnmounted(
+		TEXT("GameFeaturePlugin.PredownloadSkipAssetInstallWhenBundlesUnmounted"),
+		bPredownloadSkipAssetInstallWhenBundlesUnmounted,
+		TEXT("Predownload doesn't mount content, so skip the on demand asset install of plugins with a dependency bundle that is not mounted. Activation installs them once mounted."),
+		ECVF_Default);
+
 	static FAutoConsoleVariable CVarTrackLoadStats(
 		TEXT("GameFeaturePlugin.TrackLoadStats"),
 		false,
@@ -4521,6 +4528,33 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		}
 	}
 
+	// the install can only resolve imports into mounted containers, and predownload mounts none
+	bool HasUnmountedDependencyBundles(const FGFPData& GFPData) const
+	{
+		TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
+		if (!BundleManager)
+		{
+			return false;
+		}
+
+		TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> MaybeInstallState =
+			BundleManager->GetInstallStateSynchronous(GFPData.ProtocolMetadata.InstallBundles, /*bAddDependencies*/ true);
+		if (MaybeInstallState.HasError())
+		{
+			return false;
+		}
+
+		const FInstallBundleCombinedInstallState& InstallState = MaybeInstallState.GetValue();
+		for (const TPair<FName, EInstallBundleInstallState>& BundleState : InstallState.IndividualBundleStates)
+		{
+			if (!InstallState.MountedBundles.Contains(BundleState.Key))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void OnAllInstallBundlesCompleted()
 	{
 		if (Result.HasError() || !bHasAssetDependencies)
@@ -4535,6 +4569,12 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		{
 			FGFPData& GFPData = Pair.Value;
 
+			if (UE::GameFeatures::bPredownloadSkipAssetInstallWhenBundlesUnmounted && HasUnmountedDependencyBundles(GFPData))
+			{
+				UE_LOGFMT(LogGameFeatures, Log, "GFP Predownload skipping the asset install of {PluginURL}, its dependency bundles are not mounted", ("PluginURL", Pair.Key.GetFullPluginURL()));
+				continue;
+			}
+
 			for (int i = 0; const FName BundleName : GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies)
 			{
 				const EStreamingAssetInstallMode GfpInstallMode = GFPData.BundleInstallModes[i++];
@@ -4547,6 +4587,13 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 					BundleInstallMode = EStreamingAssetInstallMode::Full;
 				}
 			}
+		}
+
+		if (InstallBundlesWithAssetDependencies.IsEmpty())
+		{
+			SetComplete();
+			Cleanup();
+			return;
 		}
 
 		OpenShaderLibrariesAndInstallAssetDependencies();
