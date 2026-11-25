@@ -1656,6 +1656,7 @@ void SMyBlueprint::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 				{
 					if (IAnimClassInterface::IsAnimBlueprintFunction(AnimClassInterface, Function))
 					{
+						FunctionCategory = FText::AsCultureInvariant(Function->GetMetaData(FBlueprintMetadata::MD_FunctionCategory));
 						return true;
 					}
 				}
