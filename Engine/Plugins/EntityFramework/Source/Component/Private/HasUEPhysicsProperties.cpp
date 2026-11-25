@@ -10,6 +10,7 @@
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
+#include "EntityReplicationUtil.h"
 #include "HasCollisionInterface.h"
 #include "MeshEntityComponent.h"
 #include "MeshPart.h"
@@ -154,12 +155,6 @@ namespace verse
 			OnRep_MaxAngularVelocityDegsInternal();
 		}
 
-		if (bPendingSleepTypePhysicsActor)
-		{
-			bPendingSleepTypePhysicsActor = false;
-			OnRep_SleepTypeInternal();
-		}
-
 		if (bPendingUECollisionMaterialPhysicsActor)
 		{
 			bPendingUECollisionMaterialPhysicsActor = false;
@@ -181,7 +176,13 @@ namespace verse
 		GravityEnabledInternal.Set(GetGravityEnabledImpl(), this);
 		GravityGroupIndexInternal.Set(GetGravityGroupIndexImpl(), this);
 		CollisionProfileNameInternal.Set(GetCollisionProfileNameImpl(), this);
-		SleepTypeInternal.Set(GetSleepTypeImpl(), this);
+		// Server only, and never over a creator's value. A client body may carry its own default by now
+		// (FVerseRigidBody::ApplySleepType), and a local write would shadow the server's value, which
+		// replication does not resend while it is unchanged.
+		if (!SleepTypeSetInternal.Get() && UE::Net::EntityReplicationUtil::IsServerWorld(Owner->GetOwner()->GetWorld()))
+		{
+			SleepTypeInternal.Set(GetSleepTypeImpl(), this);
+		}
 		LinearEtherDragInternal.Set(GetLinearEtherDragImpl(), this);
 		StartAwakeInternal.Set(GetStartAwakeImpl(), this);
 		MassOverrideInternal.Set(GetMassOverrideImpl(), this);
@@ -250,11 +251,20 @@ namespace verse
 				if (Chaos::FSingleParticlePhysicsProxy* Proxy = BodyInstance.GetPhysicsActor())
 				{
 					// Keep GetGravityEnabledImpl consistent.
+					const bool bWasGravityEnabled = BodyInstance.bEnableGravity;
 					BodyInstance.bEnableGravity = In;
 
 					// Gravity is a control flag in the proxy's game-thread dynamic-misc data, and nothing syncs it back from the solver.
 					// Without this write, a later dynamic-misc push (linear ether drag, for example) copies the stale flag over the command below.
 					Proxy->GetGameThreadAPI().SetGravityEnabled(In);
+
+					// A sleeping body is not integrated, so gravity turned on while it sleeps would never move it.
+					// Same as FBodyInstance::SetEnableGravity, and like it only on the change, so a repeated call
+					// does not keep a resting body awake.
+					if (In && !bWasGravityEnabled)
+					{
+						BodyInstance.WakeInstance();
+					}
 
 					//Someone triggered a verse mechanic that needs synchronization on a predicts callstack on a client
 					EnqueuePhysicsCommand(Proxy, Owner->GetOwner()->GetWorld(),
@@ -433,8 +443,18 @@ namespace verse
 
 	void has_ue_physics_properties_impl::SetSleepTypeImpl(Eue_phys_sleep_type In)
 	{
+		SleepTypeSetInternal.Set(true, this);
 		SleepTypeInternal.Set(In, this);
 		OnRep_SleepTypeInternal();
+	}
+
+	void has_ue_physics_properties_impl::OnRep_SleepTypeSetInternal()
+	{
+		// An explicit value equal to the default produces no OnRep_SleepTypeInternal of its own.
+		if (SleepTypeSetInternal.Get())
+		{
+			OnRep_SleepTypeInternal();
+		}
 	}
 
 	void has_ue_physics_properties_impl::OnRep_SleepTypeInternal()
@@ -445,26 +465,23 @@ namespace verse
 			return;
 		}
 
+		// Only a value a creator set becomes the body's override. The server's begin-simulation snapshot of its
+		// own default replicates too, and a client that stored it would keep it past a later dynamic transition
+		// instead of taking its own default then. Both machines derive the same default from the CVar.
+		if (!SleepTypeSetInternal.Get())
+		{
+			return;
+		}
+
+		// The body keeps the value and writes it whenever its physics particle is created or becomes dynamic,
+		// after its own default. Sleep type is a per-body value, so the last part to set it wins, as it does
+		// for a direct write.
+		const Chaos::ESleepType SleepType = (SleepTypeInternal.Get() == Eue_phys_sleep_type::NeverSleep) ? Chaos::ESleepType::NeverSleep : Chaos::ESleepType::MaterialSleep;
 		for (FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
 		{
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
-				if (Chaos::FSingleParticlePhysicsProxy* Proxy = Body->GetPhysicsActor())
-				{
-					switch (SleepTypeInternal.Get())
-					{
-					case Eue_phys_sleep_type::MaterialSleep:
-						Proxy->GetGameThreadAPI().SetSleepType(Chaos::ESleepType::MaterialSleep);
-						break;
-					case Eue_phys_sleep_type::NeverSleep:
-						Proxy->GetGameThreadAPI().SetSleepType(Chaos::ESleepType::NeverSleep);
-						break;
-					}
-				}
-				else
-				{
-					bPendingSleepTypePhysicsActor = true;
-				}
+				Body->SetSleepTypeOverride(SleepType);
 			}
 		}
 	}

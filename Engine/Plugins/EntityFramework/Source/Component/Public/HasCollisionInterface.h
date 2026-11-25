@@ -5,6 +5,7 @@
 #include "Collision/CollisionVolume.h"
 #include "Collision/CollisionMaterial.h"
 #include "Collision/CollisionQuery.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "UObject/ObjectKey.h"
 #include "UpdateConnector.h"
 #include "SceneGraph.has_collision.gen.h"
@@ -107,6 +108,12 @@ namespace verse
 			// alive until its exit is built. Reported by reference, so GC nulls them once marked garbage.
 			TObjectPtr<UObject> TargetObject;
 			TObjectPtr<UObject> BodyOwner;
+
+			// The proxies of the contact, kept to ask whether each still is that body and whether the far one
+			// sleeps. A part with several bodies can touch one target from more than one of them. Never
+			// dereferenced here: the scene registries are checked first.
+			TArray<const IPhysicsProxyBase*, TInlineAllocator<2>> SourceProxies;
+			const IPhysicsProxyBase* TargetProxy = nullptr;
 		};
 
 		// Collision event handling

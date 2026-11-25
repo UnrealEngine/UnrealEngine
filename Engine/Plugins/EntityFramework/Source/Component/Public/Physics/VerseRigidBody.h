@@ -6,6 +6,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "Collision/CollisionChannel.h"
 #include "Collision/CollisionQuery.h"
+#include "Misc/Optional.h"
 #include "RigidPhysicsCoreFwd.h"
 #include "Physics/EntityComponentChaosData.h"
 #include "Templates/SharedPointer.h"
@@ -20,6 +21,7 @@ namespace Chaos
 {
 	class FShapeInstanceProxy;
 	struct FCollisionEventData;
+	enum class ESleepType : uint8;
 }
 
 namespace verse
@@ -107,6 +109,11 @@ namespace verse
 
 		UE_API bool GetIsDynamic() const;
 		UE_API void SetIsDynamic(bool bInIsDynamic);
+
+		// A sleep type set from content for this body, applied over the SceneGraph.Physics.DynamicPartsNeverSleep
+		// default now and whenever the physics body is created. Sleep type is a per-body value, so the last caller
+		// wins when several mesh parts share the body.
+		UE_API void SetSleepTypeOverride(Chaos::ESleepType InSleepType);
 		UE_API void SetIsCollidable(bool bInEnabled);
 		UE_API void SetIsQueryable(bool bInEnabled);
 		UE_API void SetIsStrictlyStatic(bool bInStrictlyStatic);
@@ -220,6 +227,10 @@ namespace verse
 		void InitBodyInstance();
 		void TermBodyInstance();
 
+		// Writes SleepTypeOverride, or the SceneGraph.Physics.DynamicPartsNeverSleep default, to the physics body.
+		// Called when the physics body is created and when the override changes.
+		void ApplySleepType();
+
 		TObjectPtr<component> Owner;
 		FVersePhysicsScene* PhysicsScene;
 
@@ -238,6 +249,8 @@ namespace verse
 
 		// The interaction-channel response the collision profile asked for, captured before we override it.
 		ECollisionResponse AuthoredInteractionResponse = ECR_Ignore;
+
+		TOptional<Chaos::ESleepType> SleepTypeOverride;
 
 		bool bInPostPhysicsTick = false;
 		bool bStrictlyStatic = false;

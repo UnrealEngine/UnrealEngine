@@ -102,7 +102,6 @@ namespace verse
 		bool bPendingGravityGroupIndexPhysicsActor = false;
 		bool bPendingLinearEtherDragPhysicsActor = false;
 		bool bPendingMaxAngularVelocityDegsPhysicsActor = false;
-		bool bPendingSleepTypePhysicsActor = false;
 		bool bPendingUECollisionMaterialPhysicsActor = false;
 		bool bPendingUpdateMassPropertiesPhysicsActor = false;
 
@@ -112,6 +111,7 @@ namespace verse
 		UE_API void OnRep_GravityGroupIndexInternal();
 		UE_API void OnRep_CollisionProfileNameInternal();
 		UE_API void OnRep_SleepTypeInternal();
+		UE_API void OnRep_SleepTypeSetInternal();
 		UE_API void OnRep_LinearEtherDragInternal();
 		UE_API void OnRep_StartAwakeInternal();
 		UE_API void OnRep_MassOverrideInternal();
@@ -124,6 +124,9 @@ namespace verse
 		TPtr<int64> GravityGroupIndexInternal;
 		TPtr<string> CollisionProfileNameInternal;
 		TPtr<Eue_phys_sleep_type> SleepTypeInternal;
+		// True once a creator wrote SleepTypeInternal. The value alone cannot tell an explicit MaterialSleep
+		// from the default, and only an explicit value may win over the body's default.
+		TPtr<bool> SleepTypeSetInternal;
 		TPtr<double> LinearEtherDragInternal;
 		TPtr<bool> StartAwakeInternal;
 		TPtr<double> MassOverrideInternal;

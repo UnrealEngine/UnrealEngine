@@ -67,6 +67,7 @@
 #include "Physics/MassEnginePhysicsFragments.h"
 #include "Physics/VersePhysicsScene.h"
 #include "Physics/VerseRigidBody.h"
+#include "PhysicsReplicationEntityComponent.h"
 #include "PhysicsSceneComponent.h"
 #include "ReplicationEntityComponent.h"
 #include "SpatialMath/Transform.h"
@@ -1003,6 +1004,80 @@ namespace FEntityTest
 		return SphereContent->Get();
 	}
 
+	// A dynamic sphere with nothing to move it: gravity is turned off in the same frame it becomes dynamic, so
+	// both reach the solver in one push and it never gains velocity. Must be called inside a SERVER_SCOPE().
+	verse::test_physics_sphere_mesh_component* SpawnRestingDynamicServerSphere()
+	{
+		verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+		if (SphereMesh == nullptr)
+		{
+			return nullptr;
+		}
+
+		TInterfaceInstance<verse::has_dynamics>(SphereMesh->Body)->SetDynamic(verse::FExecutionContext::GetActiveContext(), true);
+		TInterfaceInstance<verse::has_ue_physics_properties>(SphereMesh->Body)->SetGravityEnabled(verse::FExecutionContext::GetActiveContext(), false);
+		return SphereMesh;
+	}
+
+	static bool IsMeshBodySleeping(const verse::mesh_component* MeshComponent)
+	{
+		const verse::FVerseRigidBody* Body = (MeshComponent != nullptr) ? MeshComponent->GetVerseRigidBody() : nullptr;
+		return (Body != nullptr) && Body->IsSleeping();
+	}
+
+	// A dynamic body in the scene that is awake. False for a missing, kinematic or bodiless mesh too, so a
+	// "stays awake" assertion cannot pass on a body that never simulated.
+	static bool IsMeshBodyAwakeAndDynamic(const verse::mesh_component* MeshComponent)
+	{
+		const verse::FVerseRigidBody* Body = (MeshComponent != nullptr) ? MeshComponent->GetVerseRigidBody() : nullptr;
+		return (Body != nullptr) && Body->IsInScene() && Body->HasPhysicsBody() && Body->GetIsDynamic() && !Body->IsSleeping();
+	}
+
+	// Whether the client's last received movement state carries the server's sleeping flag.
+	static bool HasClientReceivedSleepingState(const verse::mesh_component* ClientMeshComponent)
+	{
+		const verse::entity* Entity = (ClientMeshComponent != nullptr) ? ClientMeshComponent->GetEntity() : nullptr;
+		verse::physics_replication_component* Replication = (Entity != nullptr) ? Entity->GetComponentByType<verse::physics_replication_component>() : nullptr;
+		return (Replication != nullptr) && Replication->GetReplicatedMovement().bSimulatedPhysicSleep;
+	}
+
+	// The sleep type the client's part reports from its own body, or unset after logging.
+	TOptional<Eue_phys_sleep_type> GetClientSleepType(verse::test_physics_sphere_mesh_component* ClientSphereMesh)
+	{
+		CLIENT_SCOPE();
+
+		const TIfNoRuntimeError<Eue_phys_sleep_type> SleepType = TInterfaceInstance<verse::has_ue_physics_properties>(ClientSphereMesh->Body)->GetSleepType(verse::FExecutionContext::GetActiveContext());
+		if (!TestTrue(TEXT("GetSleepType should succeed on the client"), SleepType.GetNativeCallResult() == EVerseNativeCallResult::Valid))
+		{
+			return TOptional<Eue_phys_sleep_type>();
+		}
+		return SleepType.GetValue();
+	}
+
+	// Sets SceneGraph.Physics.DynamicPartsNeverSleep for one test, or returns null after logging.
+	IConsoleVariable* FindNeverSleepConsoleVariable()
+	{
+		IConsoleVariable* NeverSleepConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.Physics.DynamicPartsNeverSleep"));
+		TestNotNull(TEXT("SceneGraph.Physics.DynamicPartsNeverSleep should be registered"), NeverSleepConsoleVariable);
+		return NeverSleepConsoleVariable;
+	}
+
+	// The client's copy of a server mesh component, or null after logging.
+	verse::test_physics_sphere_mesh_component* FindClientSphere(const verse::test_physics_sphere_mesh_component* ServerSphereMesh)
+	{
+		CLIENT_SCOPE();
+
+		verse::entity* ClientSphereEntity = Cast<verse::entity>(TestWorld->FindReplicatedObjectOnClient(ServerSphereMesh->GetEntity(), ClientId));
+		if (!TestNotNull(TEXT("Sphere entity should exist on the client"), ClientSphereEntity))
+		{
+			return nullptr;
+		}
+
+		verse::test_physics_sphere_mesh_component* ClientSphereMesh = ClientSphereEntity->GetComponentByType<verse::test_physics_sphere_mesh_component>();
+		TestNotNull(TEXT("Sphere mesh should exist on the client"), ClientSphereMesh);
+		return ClientSphereMesh;
+	}
+
 	// Reads bCanAffectNavigation off the entity's Mass collision settings fragment, which is what navigation
 	// relevance is evaluated against. Unset when the entity has no such fragment.
 	TOptional<bool> GetFragmentCanAffectNavigation(const verse::mesh_component* MeshComponent)
@@ -1630,6 +1705,142 @@ namespace FEntityTest
 
 						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_NoPhysicsBody_UntilCollidable, true, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 1.0f);
+					});
+			});
+
+		// Server bodies were kept awake forever before SceneGraph.Physics.DynamicPartsNeverSleep existed.
+		Describe("sleep", [this]()
+			{
+				It("DynamicPartAtRestSleeps_ServerAndClient", [this]()
+					{
+						IConsoleVariable* NeverSleepConsoleVariable = FindNeverSleepConsoleVariable();
+						if (NeverSleepConsoleVariable == nullptr)
+						{
+							return;
+						}
+						const int32 PreviousNeverSleep = NeverSleepConsoleVariable->GetInt();
+						ON_SCOPE_EXIT{ NeverSleepConsoleVariable->SetWithCurrentPriority(PreviousNeverSleep); };
+						NeverSleepConsoleVariable->SetWithCurrentPriority(0);
+
+						verse::test_physics_sphere_mesh_component* ServerSphereMesh = nullptr;
+						{
+							SERVER_SCOPE();
+							ServerSphereMesh = SpawnRestingDynamicServerSphere();
+						}
+						if (ServerSphereMesh == nullptr)
+						{
+							return;
+						}
+
+						// The default physics material's sleep counter is a handful of frames; the budget leaves room for the
+						// replicated dynamic state to reach the client and its body to settle too.
+						const bool bServerSlept = TestWorld->TickAllUntil([ServerSphereMesh]() { return IsMeshBodySleeping(ServerSphereMesh); }, 0.0166f, 120);
+						TestTrue(TEXT("A dynamic sphere at rest should sleep on the server"), bServerSlept);
+
+						verse::test_physics_sphere_mesh_component* ClientSphereMesh = FindClientSphere(ServerSphereMesh);
+						if (ClientSphereMesh == nullptr)
+						{
+							return;
+						}
+
+						// The client body at rest sleeps by its own material too, so the received state is checked as well:
+						// the server must keep sending while asleep, with the sleeping flag set.
+						const bool bClientSlept = TestWorld->TickAllUntil([ClientSphereMesh]() { return IsMeshBodySleeping(ClientSphereMesh); }, 0.0166f, 120);
+						TestTrue(TEXT("The client sphere should sleep"), bClientSlept);
+
+						const bool bClientReceivedSleep = TestWorld->TickAllUntil([ClientSphereMesh]() { return HasClientReceivedSleepingState(ClientSphereMesh); }, 0.0166f, 30);
+						TestTrue(TEXT("The client should receive the server's sleeping state"), bClientReceivedSleep);
+
+						// The sleeping states that keep arriving must not wake the client body again.
+						TestWorld->TickAll(30);
+						TestTrue(TEXT("The client sphere should stay asleep while sleeping states arrive"), IsMeshBodySleeping(ClientSphereMesh));
+					});
+
+				It("DynamicPartsNeverSleep_KeepsBodiesAwake", [this]()
+					{
+						IConsoleVariable* NeverSleepConsoleVariable = FindNeverSleepConsoleVariable();
+						if (NeverSleepConsoleVariable == nullptr)
+						{
+							return;
+						}
+						const int32 PreviousNeverSleep = NeverSleepConsoleVariable->GetInt();
+						ON_SCOPE_EXIT{ NeverSleepConsoleVariable->SetWithCurrentPriority(PreviousNeverSleep); };
+						NeverSleepConsoleVariable->SetWithCurrentPriority(1);
+
+						verse::test_physics_sphere_mesh_component* ServerSphereMesh = nullptr;
+						{
+							SERVER_SCOPE();
+							ServerSphereMesh = SpawnRestingDynamicServerSphere();
+						}
+						if (ServerSphereMesh == nullptr)
+						{
+							return;
+						}
+
+						TestWorld->TickAll(60);
+						TestTrue(TEXT("A never-sleep sphere at rest should stay awake on the server"), IsMeshBodyAwakeAndDynamic(ServerSphereMesh));
+
+						verse::test_physics_sphere_mesh_component* ClientSphereMesh = FindClientSphere(ServerSphereMesh);
+						if (ClientSphereMesh == nullptr)
+						{
+							return;
+						}
+						TestTrue(TEXT("A never-sleep sphere at rest should stay awake on the client"), IsMeshBodyAwakeAndDynamic(ClientSphereMesh));
+						// Awake alone could come from the server's corrections; the client body must carry the type itself.
+						TestTrue(TEXT("The client body should carry NeverSleep"), GetClientSleepType(ClientSphereMesh) == Eue_phys_sleep_type::NeverSleep);
+
+						// A CCD toggle pushes the game-thread property group that carries the sleep type. A sleep type
+						// written only on the physics thread would be lost here.
+						{
+							SERVER_SCOPE();
+							TInterfaceInstance<verse::has_ue_physics_properties>(ServerSphereMesh->Body)->SetUseCCD(verse::FExecutionContext::GetActiveContext(), true);
+						}
+
+						TestWorld->TickAll(60);
+						TestTrue(TEXT("A never-sleep sphere should stay awake after a property push"), IsMeshBodyAwakeAndDynamic(ServerSphereMesh));
+					});
+
+				It("CreatorSleepTypeWinsOverDefault", [this]()
+					{
+						IConsoleVariable* NeverSleepConsoleVariable = FindNeverSleepConsoleVariable();
+						if (NeverSleepConsoleVariable == nullptr)
+						{
+							return;
+						}
+						const int32 PreviousNeverSleep = NeverSleepConsoleVariable->GetInt();
+						ON_SCOPE_EXIT{ NeverSleepConsoleVariable->SetWithCurrentPriority(PreviousNeverSleep); };
+						NeverSleepConsoleVariable->SetWithCurrentPriority(1);
+
+						verse::test_physics_sphere_mesh_component* ServerSphereMesh = nullptr;
+						{
+							SERVER_SCOPE();
+							ServerSphereMesh = SpawnServerSphere();
+							if (ServerSphereMesh != nullptr)
+							{
+								// Set before the body becomes dynamic, so the body's default write comes after it and must lose.
+								TInterfaceInstance<verse::has_ue_physics_properties>(ServerSphereMesh->Body)->SetSleepType(verse::FExecutionContext::GetActiveContext(), Eue_phys_sleep_type::MaterialSleep);
+								TInterfaceInstance<verse::has_dynamics>(ServerSphereMesh->Body)->SetDynamic(verse::FExecutionContext::GetActiveContext(), true);
+								TInterfaceInstance<verse::has_ue_physics_properties>(ServerSphereMesh->Body)->SetGravityEnabled(verse::FExecutionContext::GetActiveContext(), false);
+							}
+						}
+						if (ServerSphereMesh == nullptr)
+						{
+							return;
+						}
+
+						const bool bServerSlept = TestWorld->TickAllUntil([ServerSphereMesh]() { return IsMeshBodySleeping(ServerSphereMesh); }, 0.0166f, 120);
+						TestTrue(TEXT("An explicit MaterialSleep should win over the never-sleep default on the server"), bServerSlept);
+
+						verse::test_physics_sphere_mesh_component* ClientSphereMesh = FindClientSphere(ServerSphereMesh);
+						if (ClientSphereMesh == nullptr)
+						{
+							return;
+						}
+
+						const bool bClientSlept = TestWorld->TickAllUntil([ClientSphereMesh]() { return IsMeshBodySleeping(ClientSphereMesh); }, 0.0166f, 120);
+						TestTrue(TEXT("An explicit MaterialSleep should reach the client and let its body sleep"), bClientSlept);
+						// Sleep alone could come from the server's sleeping state; the client body must carry the explicit type.
+						TestTrue(TEXT("The client body should carry the explicit MaterialSleep"), GetClientSleepType(ClientSphereMesh) == Eue_phys_sleep_type::MaterialSleep);
 					});
 			});
 

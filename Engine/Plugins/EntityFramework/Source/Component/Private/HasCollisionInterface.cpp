@@ -737,10 +737,29 @@ namespace verse
 		//
 		// NOTE: Since we removed all elements which appeared in both sets, we are guaranteed that
 		// any elements that remain in the prev set will be "lost" contacts.
-		// TODO: no sleeping carry-forward here, unlike FVerseCollisionEventDispatcher: a body that falls
-		// asleep drops out of the collision data and reports an exit.
-		for (const TPair<FCollisionTargetId, FCollision>& PrevCollision : PrevCollisions)
+		//
+		// A sleeping pair produces no collision data, so a contact whose bodies are both still the ones that
+		// entered is kept while either sleeps, as FVerseCollisionEventDispatcher does. It exits once either
+		// body is gone or replaced, or once both are awake and apart. A target left asleep by a teleport or a
+		// filter change exits when it wakes.
+		const bool bOwnBodySleeping = (RigidBody != nullptr) && RigidBody->IsSleeping();
+		for (TPair<FCollisionTargetId, FCollision>& PrevCollision : PrevCollisions)
 		{
+			if (CallbackPhysicsScene != nullptr)
+			{
+				// A source body that is gone cannot still be touching; the contact stays while any recorded one remains.
+				TArray<const IPhysicsProxyBase*, TInlineAllocator<2>>& SourceProxies = PrevCollision.Value.SourceProxies;
+				SourceProxies.RemoveAll([CallbackPhysicsScene](const IPhysicsProxyBase* Proxy) { return !CallbackPhysicsScene->IsValidProxy(Proxy); });
+
+				if (!SourceProxies.IsEmpty()
+					&& IsCollisionTargetUnchanged(*CallbackPhysicsScene, PrevCollision.Value.TargetProxy, PrevCollision.Key)
+					&& (bOwnBodySleeping || IsCollisionTargetBodySleeping(*CallbackPhysicsScene, PrevCollision.Value.TargetProxy)))
+				{
+					CurrCollisions.Add(PrevCollision.Key, MoveTemp(PrevCollision.Value));
+					continue;
+				}
+			}
+
 			SignalCollisionExits(CollisionExitedEventSubscribable, PrevCollision.Key, PrevCollision.Value, HitPlaceholders);
 		}
 
@@ -862,6 +881,8 @@ namespace verse
 					FCollision& CurrCollision = CurrCollisions.FindOrAdd(Target.GetId());
 					CurrCollision.TargetObject = Target.GetReportedObject();
 					CurrCollision.BodyOwner = Target.GetBodyOwner();
+					CurrCollision.SourceProxies.AddUnique(OwnProxy);
+					CurrCollision.TargetProxy = OtherProxy;
 
 					for (int32 HitIndex = 0; HitIndex < CollisionHits.Num(); ++HitIndex)
 					{

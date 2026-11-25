@@ -49,6 +49,17 @@ namespace verse
 			TEXT("SceneGraph.LogEntityInteractCollisionSetup"),
 			bLogInteractCollisionSetup,
 			TEXT("Log every entity rigid body's FCC_Trace_Interaction response as it is applied, at Display."));
+
+		// Rollback for letting dynamic entity bodies sleep. Builds before this change kept server bodies awake
+		// forever, so a sleeping server body is new behaviour for clients that receive its replicated state.
+		int32 DynamicPartsNeverSleep = 0;
+
+		FAutoConsoleVariableRef CVarDynamicPartsNeverSleep(
+			TEXT("SceneGraph.Physics.DynamicPartsNeverSleep"),
+			DynamicPartsNeverSleep,
+			TEXT("1: every entity body is set to never sleep when its physics body is created, on server and client."
+				" 0: bodies sleep by their physics material. A change applies to physics bodies created after it."
+				" A sleep type set through has_ue_physics_properties wins either way."));
 	} // VerseRigidBody::Private
 
 	FShouldEntityBlockInteractionTrace& GetShouldEntityBlockInteractionTraceDelegate()
@@ -450,7 +461,8 @@ namespace verse
 			{
 				UE::SceneGraphAPI::Mass::AddTag<FMassPhysicsDynamicBodyTag>(Entity);
 			}
-			// TODO: Mass-completed bodies raise no BodyInstanceCreated and register no proxy; add both where the Mass processor finishes the body
+			// TODO: Mass-completed bodies raise no BodyInstanceCreated, register no proxy and get no sleep type
+			// (ApplySleepType); add all three where the Mass processor finishes the body
 			return;
 		}
 
@@ -481,8 +493,30 @@ namespace verse
 				PhysicsScene->RegisterProxy(ProxyHandle, this);
 			}
 
+			ApplySleepType();
+
 			// Outside the write lock: listeners may take their own scene lock
 			OnBodyEvent.Broadcast(*this, EVerseRigidBodyEvent::BodyInstanceCreated, ProxyHandle->GetPhysicsObject());
+		}
+	}
+
+	void FVerseRigidBody::SetSleepTypeOverride(Chaos::ESleepType InSleepType)
+	{
+		SleepTypeOverride = InSleepType;
+		ApplySleepType();
+	}
+
+	void FVerseRigidBody::ApplySleepType()
+	{
+		// Written through the game-thread particle so the value travels in the DynamicMisc group the game
+		// thread pushes. A value written on the physics-thread handle alone is replaced by the next push of
+		// that group (gravity, CCD, wake, sleep). Written once per physics body, when it is created, and again
+		// only when the override changes: a sleep type written straight to the proxy by other code (Coronado's
+		// SetSleepingMode) then lasts for the life of the physics body, as it did before this default existed.
+		if (Chaos::FSingleParticlePhysicsProxy* Proxy = GetBodyInstance().GetPhysicsActor())
+		{
+			const Chaos::ESleepType DefaultSleepType = (VerseRigidBody::Private::DynamicPartsNeverSleep != 0) ? Chaos::ESleepType::NeverSleep : Chaos::ESleepType::MaterialSleep;
+			Proxy->GetGameThreadAPI().SetSleepType(SleepTypeOverride.Get(DefaultSleepType));
 		}
 	}
 
@@ -809,7 +843,15 @@ namespace verse
 
 	void FVerseRigidBody::SetGravityGroupIndex(const int64 NewValue)
 	{
-		GetBodyInstance().SetGravityGroupIndex(NewValue);
+		FBodyInstance& BodyInstance = GetBodyInstance();
+		const bool bGroupChanged = (BodyInstance.GravityGroupIndex != NewValue);
+		BodyInstance.SetGravityGroupIndex(NewValue);
+
+		// A sleeping body is not integrated, so a new gravity direction or strength would never move it.
+		if (bGroupChanged && BodyInstance.bSimulatePhysics)
+		{
+			BodyInstance.WakeInstance();
+		}
 	}
 
 	void FVerseRigidBody::SetMaxAngularVelocityInRadians(const double NewValue)

@@ -85,6 +85,9 @@ has_ue_physics_properties<epic_internal><native> := interface<epic_internal>:
             return Part.HasUEPhysicsPropertiesImpl.GetSleepTypeImpl()
         return ue_phys_sleep_type.MaterialSleep
 
+    # Not <predicts> today. Clients take the sleep type from replication, and nothing corrects a client-side write
+    # until the server's value changes. If predicting this is needed, consider carefully: a rejected prediction
+    # needs a rollback that re-derives FVerseRigidBody::SleepTypeOverride from the restored vars.
     SetSleepType<native_callable><epic_internal>(In:ue_phys_sleep_type):void = 
         if:
             Part := mesh_part[Self]
@@ -238,6 +241,11 @@ has_ue_physics_properties_impl<epic_internal><native> := class<final><predicts>(
     @replicated("RepNotify")
     var SleepTypeInternal<private><native>:ue_phys_sleep_type = ue_phys_sleep_type.MaterialSleep
     OnRep_SleepTypeInternal<private><native>():void
+
+    # Set once SetSleepType ran, so an explicit value wins over the body's default sleep type
+    @replicated("RepNotify")
+    var SleepTypeSetInternal<private><native>:logic = false
+    OnRep_SleepTypeSetInternal<private><native>():void
 
     @replicated("RepNotify")
     var LinearEtherDragInternal<private><native>:float = 0.0

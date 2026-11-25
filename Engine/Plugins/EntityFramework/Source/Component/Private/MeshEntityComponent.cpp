@@ -7,7 +7,6 @@
 #include "Assets/MeshPartValidator.h"
 #include "Assets/VerseMeshReflection.h"
 #include "Chaos/PhysicsObjectInterface.h"
-#include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Components/ComponentInterfaces.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Engine/StaticMesh.h"
@@ -30,8 +29,6 @@
 #include "NaniteSceneProxy.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/ReplicatedMovementHandler.h"
-#include "PBDRigidsSolver.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/AggregateGeom.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsReplicationEntityComponent.h"
@@ -52,10 +49,7 @@
 #include "MeshEntityComponentImpl.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/AggregateGeom.h"
-#include "PBDRigidsSolver.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Chaos/PhysicsObjectInterface.h"
-#include "Chaos/PhysicsObjectInternalInterface.h"
 #include "MeshPartPhysicsAssociation.h"
 #include "MeshPart.h"
 #include "Assets/MeshPartAssetUserData.h"
@@ -494,48 +488,18 @@ namespace verse {
 			{
 				PhysRepComponent->UpdateIsDynamic(IsDynamic);
 			}
-			else
+			else if (IsDynamic)
 			{
-				if (IsDynamic)
+				// Not in a scene yet: a component created now could not register its per-frame gather, and its
+				// begin-simulation would see the dynamic flag already recorded and skip it. OnBeginSimulationInternal
+				// creates it from the body's dynamic state once the world exists.
+				if (GetWorld() == nullptr)
 				{
-					if (!GetWorld())
-					{
-						return;
-					}
-
-					if (!GetWorld()->GetPhysicsScene())
-					{
-						return;
-					}
-
-					if (!GetWorld()->GetPhysicsScene()->GetSolver())
-					{
-						return;
-					}
-
-					if (FVerseRigidBody* Body = GetVerseRigidBody())
-					{
-						if (!Body->GetAllPhysicsObjects().IsEmpty())
-						{
-							Chaos::FPhysicsObjectHandle PhysicsObject = Body->GetAllPhysicsObjects()[0];
-							Chaos::FPhysicsSolver* Solver = GetWorld()->GetPhysicsScene()->GetSolver();
-
-							// Set dynamic entities to NeverSleep due to issues with waking up objects on clients during a desync.
-							// For now keep objects as NeverSleep indefinitely if they are ever set to Dynamic
-							Solver->EnqueueCommandScheduled_External(-1, [PhysicsObject]
-								{
-									Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-									if (Chaos::FPBDRigidParticleHandle* Handle = Interface.GetRigidParticle(PhysicsObject))
-									{
-										Handle->SetSleepType(Chaos::ESleepType::NeverSleep);
-									}
-								});
-						}
-					}
-
-					physics_replication_component* PhysRepComp = NewObject<physics_replication_component>(Entity, NAME_None, RF_NoFlags);
-					Entity->AddComponents({ PhysRepComp });
+					return;
 				}
+
+				physics_replication_component* PhysRepComp = NewObject<physics_replication_component>(Entity, NAME_None, RF_NoFlags);
+				Entity->AddComponents({ PhysRepComp });
 			}
 		}
 #endif
