@@ -1705,4 +1705,34 @@ bool FMetaHumanCharacterTargetKeyPointsChangedBroadcastTest::RunTest(const FStri
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterPreviewMaterialNotAddedForEditingTest, "MetaHumanCreator.Regression.PreviewMaterialNotAddedForEditing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterPreviewMaterialNotAddedForEditingTest::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(Subsystem);
+
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
+	Subsystem->InitializeMetaHumanCharacter(Character);
+	UTEST_TRUE_EXPR(Character->IsCharacterValid());
+
+	Character->PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
+
+	AddExpectedError(TEXT("UpdateCharacterPreviewMaterial called with"), EAutomationExpectedErrorFlags::Contains, 2);
+
+	// A character that was never added for editing
+	UTEST_FALSE_EXPR(Subsystem->IsObjectAddedForEditing(Character));
+	Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
+	UTEST_EQUAL("Preview material of a character that is not added for editing", Character->PreviewMaterialType, EMetaHumanCharacterSkinPreviewMaterial::Default);
+
+	// A character that was removed from editing, as when its asset editor is closed
+	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Character));
+	Subsystem->RemoveObjectToEdit(Character);
+	UTEST_FALSE_EXPR(Subsystem->IsObjectAddedForEditing(Character));
+	Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Clay);
+	UTEST_EQUAL("Preview material of a character removed from editing", Character->PreviewMaterialType, EMetaHumanCharacterSkinPreviewMaterial::Default);
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

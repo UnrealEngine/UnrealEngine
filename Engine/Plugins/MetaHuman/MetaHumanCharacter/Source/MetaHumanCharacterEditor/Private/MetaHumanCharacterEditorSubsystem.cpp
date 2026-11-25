@@ -3970,6 +3970,13 @@ int32 UMetaHumanCharacterEditorSubsystem::GetMaxHighFrequencyIndex() const
 
 void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial, bool bWritePersistentState) const
 {
+	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "UpdateCharacterPreviewMaterial called with {Character} that is not added for editing", InCharacter->GetName());
+		return;
+	}
+
 	// When the caller treats this as a transient visualization
 	if (bWritePersistentState)
 	{
@@ -3977,7 +3984,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 		InCharacter->MarkPackageDirty();
 	}
 
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = *CharacterDataPtr;
 
 	const FMetaHumanCharacterSkinSettings& SkinSettingsForPreview = CharacterData->SkinSettings.IsSet() ? CharacterData->SkinSettings.GetValue() : InCharacter->SkinSettings;
 	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial, &SkinSettingsForPreview);
