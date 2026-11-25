@@ -194,7 +194,7 @@ namespace HarmonixMetasound
 	void FMidiClockTimestampTriggerOperator::CalculateTriggerTick()
 	{
 		const ISongMapEvaluator& Map = MidiClockInPin->GetSongMapEvaluator();
-		TriggerTick = Map.CalculateMidiTick(CurrentTimestamp, Quantize);
+		TriggerTick = Map.MusicTimestampToQuantizedTick(CurrentTimestamp, Quantize);
 	}
 
 	void FMidiClockTimestampTriggerOperator::Execute()

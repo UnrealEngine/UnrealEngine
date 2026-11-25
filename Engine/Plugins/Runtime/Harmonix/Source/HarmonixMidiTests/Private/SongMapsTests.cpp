@@ -379,7 +379,7 @@ namespace HarmonixMidiTests::SongMaps
 							const int32 ExpectedBar = FMath::FloorToInt32(double(WholeTick) / MapTicksPerBar);
 							const int32 ExpectedTickInBar = FMath::FloorToInt32((double(Tick) - ExpectedBar * MapTicksPerBar) * MusicalTime::TicksPerQuarterNote / TicksPerQuarterNote);
 
-							const FMusicalTime Actual = SongMaps.GetMusicalTimeAtTick(Tick);
+							const FMusicalTime Actual = SongMaps.TickToMusicalTime(Tick);
 							if (Actual.Bar != ExpectedBar || Actual.TickInBar != ExpectedTickInBar || Actual.TicksPerBar != TicksPerBar || Actual.TicksPerBeat != TicksPerBeat)
 							{
 								AddError(FString::Printf(TEXT("TPQN %d, %d/%d, start bar %d, tick %f: got bar %d tick %d of %d (beat %d), expected bar %d tick %d of %d (beat %d)"),
@@ -393,7 +393,7 @@ namespace HarmonixMidiTests::SongMaps
 
 					// An interpolated position in the last fraction of a tick must stay in its bar.
 					const float JustBeforeBarTwo = SongMaps.TickToFractionalBarIncludingCountIn(MapTicksPerBar - 0.25f);
-					const FMusicalTime EndOfBar = SongMaps.GetMusicalTimeAtFractionalBar(JustBeforeBarTwo);
+					const FMusicalTime EndOfBar = SongMaps.FractionalBarIncludingCountInToMusicalTime(JustBeforeBarTwo);
 					UTEST_EQUAL(*FString::Printf(TEXT("TPQN %d, %d/%d, start bar %d, end of bar Bar"), TicksPerQuarterNote, Numerator, Denominator, StartBar), EndOfBar.Bar, 0);
 					UTEST_TRUE(*FString::Printf(TEXT("TPQN %d, %d/%d, start bar %d, end of bar TickInBar < TicksPerBar"), TicksPerQuarterNote, Numerator, Denominator, StartBar), EndOfBar.TickInBar < EndOfBar.TicksPerBar);
 				}
@@ -431,9 +431,9 @@ namespace HarmonixMidiTests::SongMaps
 					{
 						const FMusicalTime Time(Bar, TickInBar, TicksPerBar, TicksPerBeat);
 						const double ExactTick = double(Bar) * MapTicksPerBar + double(TickInBar) * TicksPerQuarterNote / MusicalTime::TicksPerQuarterNote;
-						const int32 Down = SongMaps.GetTickAtMusicalTime(Time, EMidiFileQuantizeDirection::Down);
-						const int32 Up = SongMaps.GetTickAtMusicalTime(Time, EMidiFileQuantizeDirection::Up);
-						const int32 Nearest = SongMaps.GetTickAtMusicalTime(Time, EMidiFileQuantizeDirection::Nearest);
+						const int32 Down = SongMaps.MusicalTimeToTick(Time, EMidiFileQuantizeDirection::Down);
+						const int32 Up = SongMaps.MusicalTimeToTick(Time, EMidiFileQuantizeDirection::Up);
+						const int32 Nearest = SongMaps.MusicalTimeToTick(Time, EMidiFileQuantizeDirection::Nearest);
 						if (Down != FMath::FloorToInt32(ExactTick) || Up != FMath::CeilToInt32(ExactTick) || Nearest != FMath::FloorToInt32(ExactTick + 0.5))
 						{
 							AddError(FString::Printf(TEXT("TPQN %d, %d/%d, bar %d tick %d (exact %f): got down %d, up %d, nearest %d"),
@@ -441,7 +441,7 @@ namespace HarmonixMidiTests::SongMaps
 							return false;
 						}
 
-						if (TicksPerQuarterNote == MusicalTime::TicksPerQuarterNote && SongMaps.GetMusicalTimeAtTick(Nearest) != Time)
+						if (TicksPerQuarterNote == MusicalTime::TicksPerQuarterNote && SongMaps.TickToMusicalTime(Nearest) != Time)
 						{
 							AddError(FString::Printf(TEXT("%d/%d, bar %d tick %d does not round trip"), Numerator, Denominator, Bar, TickInBar));
 							return false;
@@ -473,7 +473,7 @@ namespace HarmonixMidiTests::SongMaps
 			const FString What = FString::Printf(TEXT("%d/%d"), Meter.Numerator, Meter.Denominator);
 			UTEST_NEARLY_EQUAL(*(What + TEXT(": GetMsPerBeatAtTick")), SongMaps.GetMsPerBeatAtTick(0), MsPerBeat, 0.01f);
 			UTEST_NEARLY_EQUAL(*(What + TEXT(": GetMsPerBarAtTick")), SongMaps.GetMsPerBarAtTick(0.0f), MsPerBeat * Meter.Numerator, 0.01f);
-			UTEST_NEARLY_EQUAL(*(What + TEXT(": GetMsAtBeat(2)")), SongMaps.GetMsAtBeat(2.0f), MsPerBeat * 2.0f, 0.01f);
+			UTEST_NEARLY_EQUAL(*(What + TEXT(": BeatToMs(2)")), SongMaps.BeatToMs(2.0f), MsPerBeat * 2.0f, 0.01f);
 		}
 		return true;
 	}

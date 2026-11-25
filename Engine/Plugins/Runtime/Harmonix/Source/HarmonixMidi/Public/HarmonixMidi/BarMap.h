@@ -380,10 +380,10 @@ public:
 	*
 	* Note: If the returned tick is negative it is BEFORE any authored midi content.
 	* 
-	* @param FractionalBarIndex 0-based fractional bar
+	* @param BarIncludingCountIn 0-based fractional bar
 	* @return The 0-based raw tick
 	*/
-	UE_API float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
+	UE_API float FractionalBarIncludingCountInToTick(float BarIncludingCountIn) const;
 
 	/**
 	* Takes a fractional beat and returns the absolute tick. Note: Beat 0.0 is the beginning
@@ -392,10 +392,10 @@ public:
 	*
 	* Note: If the returned tick is negative it is BEFORE any authored midi content.
 	* 
-	* @param FractionalBeatIndex 0-based fractional bar
+	* @param BeatIncludingCountIn 0-based fractional beat
 	* @return The 0-based raw tick
 	*/
-	UE_API float FractionalBeatIncludingCountInToTick(float FractionalBeatIndex) const;
+	UE_API float FractionalBeatIncludingCountInToTick(float BeatIncludingCountIn) const;
 
 	/**
 	 * Adds a time signature at the specified position, in this case a bar number as one would find

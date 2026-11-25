@@ -157,7 +157,7 @@ void FMidiSongPos::SetByMsAndTick(float InMsIncludingCountIn, float InTick, cons
 	SecondsFromBarOne       = SecondsIncludingCountIn - Map.GetCountInSeconds();
 	TimeSignature           = TimeSig ? *TimeSig : FTimeSignature{};
 	AuthoredTempo           = Map.GetTempoAtTick(int32(InTick));
-	BarsIncludingCountIn    = Map.GetBarIncludingCountInAtTick(InTick);
+	BarsIncludingCountIn    = Map.TickToFractionalBarIncludingCountIn(InTick);
 
 	const FSongSection* SongSection = Map.GetSectionAtTick(int32(InTick));
 	CurrentSongSection = SongSection ? FSongSection(SongSection->Name, SongSection->StartTick, SongSection->LengthTicks) : FSongSection();

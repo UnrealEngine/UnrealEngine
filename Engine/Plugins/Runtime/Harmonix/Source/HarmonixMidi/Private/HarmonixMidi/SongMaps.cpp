@@ -549,18 +549,18 @@ void ISongMapEvaluator::GetTicksForNearestSubdivision(int32 InTick, EMidiClockSu
 	UpperTick = LowerTick + TicksInSubdivision;
 }
 
-FMusicalTime ISongMapEvaluator::GetMusicalTimeAtSeconds(double Seconds) const
+FMusicalTime ISongMapEvaluator::SecondsToMusicalTime(double Seconds) const
 {
 	float InMs = static_cast<float>(Seconds * 1000.0);
-	return GetMusicalTimeAtTick(MsToTick(InMs));
+	return TickToMusicalTime(MsToTick(InMs));
 }
 
-FMusicalTime ISongMapEvaluator::GetMusicalTimeAtFractionalBar(float Bars) const
+FMusicalTime ISongMapEvaluator::FractionalBarIncludingCountInToMusicalTime(float BarIncludingCountIn) const
 {
-	return GetMusicalTimeAtTick(FractionalBarIncludingCountInToTick(Bars));
+	return TickToMusicalTime(FractionalBarIncludingCountInToTick(BarIncludingCountIn));
 }
 
-FMusicalTime ISongMapEvaluator::GetMusicalTimeAtTick(float Tick) const
+FMusicalTime ISongMapEvaluator::TickToMusicalTime(float Tick) const
 {
 	const int32 WholeTick = FMath::FloorToInt32(Tick);
 	int32 OutBarIndex;  // 0 based
@@ -581,7 +581,7 @@ FMusicalTime ISongMapEvaluator::GetMusicalTimeAtTick(float Tick) const
 	return Result;
 }
 
-int32 ISongMapEvaluator::GetTickAtMusicalTime(const FMusicalTime& MusicalTime, EMidiFileQuantizeDirection Rounding) const
+int32 ISongMapEvaluator::MusicalTimeToTick(const FMusicalTime& MusicalTime, EMidiFileQuantizeDirection Rounding) const
 {
 	if (!MusicalTime.IsValid())
 	{
@@ -620,13 +620,13 @@ FString ISongMapEvaluator::GetSongLengthString() const
 
 ///////////////////////////////////////////////////////////////////////////////////
 // TEMPO
-const FTempoInfoPoint* ISongMapEvaluator::GetTempoInfoForMs(float Ms) const
+const FTempoInfoPoint* ISongMapEvaluator::GetTempoInfoAtMs(float Ms) const
 {
 	int32 Tick = int32(MsToTick(Ms));
 	return GetTempoMap().GetTempoPointAtTick(Tick);
 }
 
-const FTempoInfoPoint* ISongMapEvaluator::GetTempoInfoForTick(int32 Tick) const
+const FTempoInfoPoint* ISongMapEvaluator::GetTempoInfoAtTick(int32 Tick) const
 {
 	const FTempoMap& TempoMap = GetTempoMap();
 	if (TempoMap.IsEmpty())
@@ -636,7 +636,7 @@ const FTempoInfoPoint* ISongMapEvaluator::GetTempoInfoForTick(int32 Tick) const
 	return TempoMap.GetTempoPointAtTick(Tick);
 }
 
-int32 ISongMapEvaluator::GetTempoPointIndexForTick(int32 Tick) const
+int32 ISongMapEvaluator::GetTempoPointIndexAtTick(int32 Tick) const
 {
 	const FTempoMap& TempoMap = GetTempoMap();
 	if (TempoMap.IsEmpty())
@@ -714,7 +714,7 @@ const FBeatMapPoint* ISongMapEvaluator::GetBeatAtMs(float Ms) const
 	return BeatMap.GetPointInfoForTick(Tick);
 }
 
-float ISongMapEvaluator::GetMsAtBeat(float Beat) const
+float ISongMapEvaluator::BeatToMs(float Beat) const
 {
 	const FBeatMap& BeatMap = GetBeatMap();
 	const FBarMap& BarMap = GetBarMap();
@@ -950,7 +950,7 @@ const FTimeSignature* ISongMapEvaluator::GetTimeSignatureAtTick(int32 Tick) cons
 	return &BarMap.GetTimeSignatureAtTick(Tick);
 }
 
-int32 ISongMapEvaluator::GetTimeSignaturePointIndexForTick(int32 Tick) const
+int32 ISongMapEvaluator::GetTimeSignaturePointIndexAtTick(int32 Tick) const
 {
 	const FBarMap& BarMap = GetBarMap();
 	if (BarMap.IsEmpty())
@@ -997,18 +997,13 @@ int32 ISongMapEvaluator::GetTimeSignatureChangePointTick(int32 PointIndex)
 	return BarMap.GetTimeSignatureChangePointTick(PointIndex);
 }
 
-float ISongMapEvaluator::GetBarIncludingCountInAtMs(float Ms) const
+float ISongMapEvaluator::MsToBarIncludingCountIn(float Ms) const
 {
 	float Tick = MsToTick(Ms);
-	return GetBarIncludingCountInAtTick(Tick);
+	return TickToFractionalBarIncludingCountIn(Tick);
 }
 
-float ISongMapEvaluator::GetBarIncludingCountInAtTick(float Tick) const
-{
-	return GetBarMap().TickToFractionalBarIncludingCountIn(Tick);
-}
-
-float ISongMapEvaluator::GetMsAtFractionalBarIncludingCountIn(float BarIncludingCountIn) const
+float ISongMapEvaluator::FractionalBarIncludingCountInToMs(float BarIncludingCountIn) const
 {
 	const float Tick = GetBarMap().FractionalBarIncludingCountInToTick(BarIncludingCountIn);
 	return TickToMs(Tick);
@@ -1053,17 +1048,17 @@ int32 ISongMapEvaluator::BarBeatTickIncludingCountInToTick(int32 BarIndex, int32
 	return GetBarMap().BarBeatTickIncludingCountInToTick(BarIndex, BeatInBar, TickInBeat);
 }
 
-float ISongMapEvaluator::FractionalBarIncludingCountInToTick(float FractionalBarIndex) const
+float ISongMapEvaluator::FractionalBarIncludingCountInToTick(float BarIncludingCountIn) const
 {
-	return GetBarMap().FractionalBarIncludingCountInToTick(FractionalBarIndex);
+	return GetBarMap().FractionalBarIncludingCountInToTick(BarIncludingCountIn);
 }
 
-float ISongMapEvaluator::FractionalBeatIncludingCountInToTick(float FractionalBeatIndex) const
+float ISongMapEvaluator::FractionalBeatIncludingCountInToTick(float BeatIncludingCountIn) const
 {
-	return GetBarMap().FractionalBeatIncludingCountInToTick(FractionalBeatIndex);
+	return GetBarMap().FractionalBeatIncludingCountInToTick(BeatIncludingCountIn);
 }
 
-int32 ISongMapEvaluator::TickToBarIncludingCountIn(int32 Tick) const
+int32 ISongMapEvaluator::GetBarIndexIncludingCountInAtTick(int32 Tick) const
 {
 	return GetBarMap().TickToBarIncludingCountIn(Tick);
 }
@@ -1097,14 +1092,14 @@ void FSongMaps::AddTimeSigChange(int32 Tick, int32 InTimeSigNum, int32 InTimeSig
 {
 	// Time signature changes can only happen at the beginning of a bar,
 	// so round up to the next bar boundary...
-	int32 AbsoluteBar = FMath::CeilToInt32(GetBarIncludingCountInAtTick(Tick));
+	int32 AbsoluteBar = FMath::CeilToInt32(TickToFractionalBarIncludingCountIn(Tick));
 	Tick = BarBeatTickIncludingCountInToTick(AbsoluteBar, 1, 0);
 	int32 TimeSigNum = FMath::Clamp(InTimeSigNum, 1, 64);
 	int32 TimeSigDenom = FMath::Clamp(InTimeSigDenom, 1, 64);
 	AddTimeSignatureAtBarIncludingCountIn(AbsoluteBar, TimeSigNum, TimeSigDenom);
 }
 
-int32 ISongMapEvaluator::CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const
+int32 ISongMapEvaluator::MusicTimestampToQuantizedTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const
 {
 	const FBarMap& BarMap = GetBarMap();
 	return BarMap.CalculateMidiTick(Timestamp, Quantize);

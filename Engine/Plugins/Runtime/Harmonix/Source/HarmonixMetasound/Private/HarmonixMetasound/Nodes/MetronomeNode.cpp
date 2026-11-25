@@ -415,7 +415,7 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		CurrentTimeSignature = InTimeSignature;
 		int32 AtTick = GetDrivingMidiClock().GetNextMidiTickToProcess();
 		// round to the next bar boundary, the bar we're actually going to apply the time sig change to
-		int32 AtBar = FMath::CeilToInt32(SongMaps->GetBarIncludingCountInAtTick(AtTick));
+		int32 AtBar = FMath::CeilToInt32(SongMaps->TickToFractionalBarIncludingCountIn(AtTick));
 		int32 NumTimeSigPoints = SongMaps->GetNumTimeSignatureChanges();
 
 		// check if there's already a time signature point at the bar we're trying to update

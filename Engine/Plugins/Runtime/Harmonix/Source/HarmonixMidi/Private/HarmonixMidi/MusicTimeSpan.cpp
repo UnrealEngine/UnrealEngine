@@ -46,7 +46,7 @@ float FMusicalTimeSpan::CalcPositionInSpanWithOffset(const FMidiSongPos& Positio
 	case EMusicTimeSpanOffsetUnits::Beats:
 		{
 			float Beat = Position.BeatsIncludingCountIn - Offset;
-			OffsetPosition.SetByMs(Maps.GetMsAtBeat(Beat), Maps);
+			OffsetPosition.SetByMs(Maps.BeatToMs(Beat), Maps);
 		}
 		break;
 	case EMusicTimeSpanOffsetUnits::ThirtySecondNotes:

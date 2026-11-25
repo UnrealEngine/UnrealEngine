@@ -77,6 +77,15 @@ public:
 	}
 };
 
+/**
+ * Read-only access to a song's tempo, beat, bar, section and chord maps.
+ * It converts between ms, ticks, beats, bars and timestamps, and looks up what the maps hold at a position.
+ * FSongMaps owns its maps, FMidiFileData exposes its song maps, and FSongMapsWithAlternateTempoSource
+ * takes the tempo map from one evaluator and the rest from another.
+ *
+ * XToY converts to a type that converts fully back. Integer ticks count as fully convertible.
+ * Get...At... looks up data stored at a position, or converts in a way that loses information, such as to an integer index.
+ */
 struct ISongMapEvaluator
 {
 public:
@@ -88,9 +97,9 @@ public:
 	UE_API float GetCountInSeconds() const;
 
 	// tempo
-	UE_API const FTempoInfoPoint* GetTempoInfoForMs(float Ms) const;
-	UE_API const FTempoInfoPoint* GetTempoInfoForTick(int32 Tick) const;
-	UE_API int32 GetTempoPointIndexForTick(int32 Tick) const;
+	UE_API const FTempoInfoPoint* GetTempoInfoAtMs(float Ms) const;
+	UE_API const FTempoInfoPoint* GetTempoInfoAtTick(int32 Tick) const;
+	UE_API int32 GetTempoPointIndexAtTick(int32 Tick) const;
 	UE_API const FTempoInfoPoint* GetTempoInfoPoint(int32 PointIndex) const;
 	UE_API int32 GetNumTempoChanges() const;
 	UE_API int32 GetTempoChangePointTick(int32 PointIndex) const;
@@ -100,7 +109,7 @@ public:
 
 	// beats
 	UE_API const FBeatMapPoint* GetBeatAtMs(float Ms) const;
-	UE_API float GetMsAtBeat(float Beat) const; // Beat is zero indexed.
+	UE_API float BeatToMs(float Beat) const; // Beat is zero indexed.
 	UE_API const FBeatMapPoint* GetBeatAtTick(int32 Tick) const;
 	UE_API float GetMsPerBeatAtMs(float Ms) const;
 	UE_API float GetMsPerBeatAtTick(int32 Tick) const;
@@ -123,26 +132,25 @@ public:
 	UE_API int32 GetNumTimeSignatureChanges() const;
 	UE_API const FTimeSignature* GetTimeSignatureAtMs(float Ms) const;
 	UE_API const FTimeSignature* GetTimeSignatureAtTick(int32 Tick) const;
-	UE_API int32 GetTimeSignaturePointIndexForTick(int32 Tick) const;
+	UE_API int32 GetTimeSignaturePointIndexAtTick(int32 Tick) const;
 	UE_API const FTimeSignature* GetTimeSignatureAtBar(int32 Bar) const;
 	UE_API const FTimeSignaturePoint* GetTimeSignaturePointAtTick(int32 Tick) const;
 	UE_API const FTimeSignaturePoint* GetTimeSignaturePoint(int32 PointIndex) const;
 	UE_API int32 GetTimeSignatureChangePointTick(int32 PointIndex);
-	UE_API float GetBarIncludingCountInAtMs(float Ms) const;
-	UE_API float GetBarIncludingCountInAtTick(float Tick) const;
-	UE_API float GetMsAtFractionalBarIncludingCountIn(float BarIncludingCountIn) const; // BarIncludingCountIn is zero based
+	UE_API float MsToBarIncludingCountIn(float Ms) const;
+	UE_API float FractionalBarIncludingCountInToMs(float BarIncludingCountIn) const;
 	UE_API float GetMsPerBarAtMs(float Ms) const;
 	UE_API float GetMsPerBarAtTick(float Tick) const;
 	UE_API bool BarMapIsEmpty() const;
 	UE_API FMusicTimestamp TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar = nullptr) const;
 	UE_API int32 BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 	UE_API int32 BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const;
-	UE_API float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
-	UE_API float FractionalBeatIncludingCountInToTick(float FractionalBeatIndex) const;
-	UE_API int32 TickToBarIncludingCountIn(int32 Tick) const;
+	UE_API float FractionalBarIncludingCountInToTick(float BarIncludingCountIn) const;
+	UE_API float FractionalBeatIncludingCountInToTick(float BeatIncludingCountIn) const;
+	UE_API int32 GetBarIndexIncludingCountInAtTick(int32 Tick) const;
 	UE_API float TickToFractionalBarIncludingCountIn(float Tick) const;
 	UE_API void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
-	UE_API int32 CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const;
+	UE_API int32 MusicTimestampToQuantizedTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const;
 	UE_API int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const;
 	UE_API float MusicTimestampToTick(const FMusicTimestamp& Timestamp) const;
 	UE_API int32 MusicTimestampBarToTick(int32 BarNumber, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
@@ -187,10 +195,10 @@ public:
 	virtual const FSongLengthData& GetSongLengthData() const = 0;
 	
 	// engine level music types
-	UE_API FMusicalTime GetMusicalTimeAtSeconds(double Seconds) const;
-	UE_API FMusicalTime GetMusicalTimeAtFractionalBar(float Bars) const;
-	UE_API FMusicalTime GetMusicalTimeAtTick(float Tick) const;
-	UE_API int32 GetTickAtMusicalTime(const FMusicalTime& MusicalTime, EMidiFileQuantizeDirection Rounding = EMidiFileQuantizeDirection::Nearest) const;
+	UE_API FMusicalTime SecondsToMusicalTime(double Seconds) const;
+	UE_API FMusicalTime FractionalBarIncludingCountInToMusicalTime(float BarIncludingCountIn) const;
+	UE_API FMusicalTime TickToMusicalTime(float Tick) const;
+	UE_API int32 MusicalTimeToTick(const FMusicalTime& MusicalTime, EMidiFileQuantizeDirection Rounding = EMidiFileQuantizeDirection::Nearest) const;
 
 protected:
 	friend struct FSongMaps;

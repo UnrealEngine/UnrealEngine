@@ -53,7 +53,7 @@ void FMidiCursor::SeekToNextTick(int32 NewNextTick, int32 PrerollBars, FReceiver
 
 	if (NewNextTick > 0 && PrerollBars > 0 && PrerollReceiver)
 	{
-		int32 BarIndex = FMath::FloorToInt32(MidiFile->SongMaps.GetBarIncludingCountInAtTick(NewNextTick)) - PrerollBars;
+		int32 BarIndex = FMath::FloorToInt32(MidiFile->SongMaps.TickToFractionalBarIncludingCountIn(NewNextTick)) - PrerollBars;
 		if (BarIndex < 0)
 		{
 			BarIndex = 0;

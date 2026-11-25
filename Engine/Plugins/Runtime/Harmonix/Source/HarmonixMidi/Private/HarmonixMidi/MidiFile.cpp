@@ -801,7 +801,7 @@ void FMidiFileData::PostSerialize(const FArchive& Ar)
 				}
 				else
 				{
-					BarIndex = SongMaps.TickToBarIncludingCountIn(Tick);
+					BarIndex = SongMaps.GetBarIndexIncludingCountInAtTick(Tick);
 				}
 				SongMaps.AddTimeSignatureAtBarIncludingCountIn(BarIndex, Event.GetMsg().GetTimeSigNumerator(), Event.GetMsg().GetTimeSigDenominator());
 			}
@@ -1018,7 +1018,7 @@ void FMidiFileData::AddTimeSigChange(int32 TrackIdx, int32 Tick, int32 InTimeSig
 
 	// Time signature changes can only happen at the beginning of a bar,
 	// so round up to the next bar boundary...
-	int32 AbsoluteBar = FMath::CeilToInt32(SongMaps.GetBarIncludingCountInAtTick(Tick));
+	int32 AbsoluteBar = FMath::CeilToInt32(SongMaps.TickToFractionalBarIncludingCountIn(Tick));
 	Tick = SongMaps.BarBeatTickIncludingCountInToTick(AbsoluteBar, 1, 0);
 	int32 TimeSigNum = FMath::Clamp(InTimeSigNum, 1, 64);
 	int32 TimeSigDenom = FMath::Clamp(InTimeSigDenom, 1, 64);

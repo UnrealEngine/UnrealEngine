@@ -48,7 +48,7 @@ void UHarmonixMusicEnvironmentMetronome::Start(double FromSeconds)
 
 	RebuildMidiFile();
 	SecondsWhenStarted = FromSeconds;
-	MusicalTimeWhenStarted = MidiFile->GetSongMaps()->GetMusicalTimeAtSeconds(FromSeconds);
+	MusicalTimeWhenStarted = MidiFile->GetSongMaps()->SecondsToMusicalTime(FromSeconds);
 	FAudioParameter MidiFileParam(TEXT("MIDI File"), MidiFile);
 	FAudioParameter SeekTargetMs(TEXT("SeekTarget"), static_cast<float>(FromSeconds * 1000.0f));
 	AudioComponent->Activate();

@@ -857,7 +857,7 @@ float UMusicClockComponent::TickToMs(float Tick) const
 
 float UMusicClockComponent::BeatToMs(float Beat) const
 {
-	return GetSongMaps().GetMsAtBeat(Beat);
+	return GetSongMaps().BeatToMs(Beat);
 }
 
 float UMusicClockComponent::MsToBeat(float Ms) const
@@ -1318,7 +1318,7 @@ FMusicalTime UMusicClockComponent::GetPositionMusicalTime() const
 		return FMusicalTime();
 	}
 
-	return GetSongMaps().GetMusicalTimeAtFractionalBar(SongPos->BarsIncludingCountIn);
+	return GetSongMaps().FractionalBarIncludingCountInToMusicalTime(SongPos->BarsIncludingCountIn);
 }
 
 int32 UMusicClockComponent::GetPositionAbsoluteTick() const
@@ -1349,7 +1349,7 @@ FMusicalTime UMusicClockComponent::GetPositionMusicalTime(const FMusicalTime& So
 	float OffsetTick = MapEvaluator.FractionalBarIncludingCountInToTick(static_cast<float>(SourceSpaceOffset.FractionalBar()));
 	float AdjustedTick = CurrentTick - OffsetTick;
 
-	return MapEvaluator.GetMusicalTimeAtTick(AdjustedTick);
+	return MapEvaluator.TickToMusicalTime(AdjustedTick);
 }
 
 int32 UMusicClockComponent::GetPositionAbsoluteTick(const FMusicalTime& SourceSpaceOffset) const
@@ -1374,6 +1374,6 @@ FMusicalTime UMusicClockComponent::Quantize(const FMusicalTime& MusicalTime, int
 	const EMidiFileQuantizeDirection QuantizeDirection = (EMidiFileQuantizeDirection)Direction;
 	// Up returns the next grid line even from a tick on the grid, so rounding a sub-tick input up onto a grid line would skip it.
 	const EMidiFileQuantizeDirection TickRounding = QuantizeDirection == EMidiFileQuantizeDirection::Nearest ? EMidiFileQuantizeDirection::Nearest : EMidiFileQuantizeDirection::Down;
-	int32 QuantizedTick = MapEvaluator.QuantizeTickToNearestSubdivision(MapEvaluator.GetTickAtMusicalTime(MusicalTime, TickRounding), QuantizeDirection, (EMidiClockSubdivisionQuantization) FrameBasedMusicMap::QuantiazationIntervalToQuartz(QuantizationInterval));
-	return MapEvaluator.GetMusicalTimeAtTick(QuantizedTick);
+	int32 QuantizedTick = MapEvaluator.QuantizeTickToNearestSubdivision(MapEvaluator.MusicalTimeToTick(MusicalTime, TickRounding), QuantizeDirection, (EMidiClockSubdivisionQuantization) FrameBasedMusicMap::QuantiazationIntervalToQuartz(QuantizationInterval));
+	return MapEvaluator.TickToMusicalTime(QuantizedTick);
 }
