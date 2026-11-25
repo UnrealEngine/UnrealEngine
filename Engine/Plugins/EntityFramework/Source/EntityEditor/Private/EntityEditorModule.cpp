@@ -1299,7 +1299,7 @@ void FEntityEditorModule::ShutdownModule()
 	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
-	UE::EntityMetaData::Editor::FEntityMetaDataViewerTab::Unregister();
+	UE::EntityMetaData::Editor::Viewer::FEntityMetaDataViewerTab::Unregister();
 
 	if (TedsUiOverrideChangedHandle.IsValid())
 	{
@@ -1617,7 +1617,7 @@ bool FEntityEditorModule::IsClassExemptFromInternalFilters(const UClass* InClass
 
 void FEntityEditorModule::OnPostEngineInit()
 {
-	UE::EntityMetaData::Editor::FEntityMetaDataViewerTab::Register();
+	UE::EntityMetaData::Editor::Viewer::FEntityMetaDataViewerTab::Register();
 
 	USolEditorUserSettings::AddNativeScriptTemplateDirectory(FPaths::Combine(FPaths::EngineDir(), TEXT("Plugins/EntityFramework/Source/Component/ScriptTemplates")));
 

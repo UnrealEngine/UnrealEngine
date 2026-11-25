@@ -21,7 +21,7 @@
 #include "Subsystems/SubsystemCollection.h"
 #include "Widgets/Docking/SDockTab.h"
 
-namespace UE::EntityMetaData::Editor::Tests
+namespace UE::EntityMetaData::Editor::Viewer::Tests
 {
 	static const TCHAR* WorldPackage = TEXT("/Temp/EntityMetaDataViewerTest");
 	static const TCHAR* ExternalPackage = TEXT("/Temp/EntityMetaDataViewerTest/X");
@@ -61,14 +61,6 @@ namespace UE::EntityMetaData::Editor::Tests
 		External.PackageName = FName(ExternalPackage);
 		AddEntity(External, XPath).bExternalPackage = true;
 		return External;
-	}
-
-	static bool HasChild(const FEntityMetaDataTreeItem& Item, const TCHAR* Path)
-	{
-		return Item.FilteredChildren.ContainsByPredicate([Path](const TSharedPtr<FEntityMetaDataTreeItem>& Child)
-		{
-			return Child->Path == FSoftObjectPath(Path);
-		});
 	}
 
 	/** Whether the event has a line about the entity containing the text. */
@@ -130,91 +122,6 @@ namespace UE::EntityMetaData::Editor::Tests
 
 	void FEntityMetaDataViewerSpec::Define()
 	{
-		Describe("FEntityMetaDataTreeModel", [this]()
-		{
-			It("MirrorsTheStoreTree", [this]()
-			{
-				FEntityMetaDataStore Store;
-				Store.ApplyPackage(MakeWorld());
-				Store.ApplyPackage(MakeExternal());
-
-				FEntityMetaDataTreeModel Model;
-				Model.Rebuild(Store);
-				TestEqual(TEXT("One item per entity"), Model.Num(), Store.Num());
-				TestEqual(TEXT("Nothing filtered out"), Model.NumFiltered(), Store.Num());
-				if (!TestEqual(TEXT("The level entity is the only root"), Model.GetFilteredRoots().Num(), 1))
-				{
-					return;
-				}
-
-				const TSharedPtr<FEntityMetaDataTreeItem> A = Model.FindItem(FSoftObjectPath(APath));
-				const TSharedPtr<FEntityMetaDataTreeItem> X = Model.FindItem(FSoftObjectPath(XPath));
-				if (!TestNotNull(TEXT("A"), A.Get()) || !TestNotNull(TEXT("X"), X.Get()))
-				{
-					return;
-				}
-				TestTrue(TEXT("A is under the level entity"), HasChild(*Model.GetFilteredRoots()[0], APath));
-				TestTrue(TEXT("B is under A"), HasChild(*A, BPath));
-				TestTrue(TEXT("X is under A, across packages"), HasChild(*A, XPath));
-				TestTrue(TEXT("X knows its parent"), X->Parent.Pin() == A);
-				TestEqual(TEXT("A's name"), A->Name, FName(TEXT("A")));
-				TestEqual(TEXT("A's class"), A->ClassPath, FTopLevelAssetPath(PrefabClass));
-				TestEqual(TEXT("A's package"), A->PackageName, FName(WorldPackage));
-				TestEqual(TEXT("A's metadata"), A->NumMetadataStructs, 1);
-				TestTrue(TEXT("A owns external children"), A->bHasExternalChildren);
-				TestTrue(TEXT("X is saved externally"), X->bExternalPackage);
-				TestEqual(TEXT("X's package"), X->PackageName, FName(ExternalPackage));
-				TestFalse(TEXT("Read from files, not gathered live"), A->bGatheredLive);
-			});
-
-			It("FiltersByPathOrClassKeepingAncestors", [this]()
-			{
-				FEntityMetaDataStore Store;
-				Store.ApplyPackage(MakeWorld());
-				Store.ApplyPackage(MakeExternal());
-				FEntityMetaDataTreeModel Model;
-				Model.Rebuild(Store);
-
-				Model.SetFilterText(TEXT("A.B"));
-				TestEqual(TEXT("B and its ancestors"), Model.NumFiltered(), 3);
-				const TSharedPtr<FEntityMetaDataTreeItem> A = Model.FindItem(FSoftObjectPath(APath));
-				TestTrue(TEXT("B is kept"), HasChild(*A, BPath));
-				TestFalse(TEXT("X is filtered out"), HasChild(*A, XPath));
-				TestTrue(TEXT("A passes for its descendant"), A->bPassesFilter);
-				TestFalse(TEXT("X is marked hidden"), Model.FindItem(FSoftObjectPath(XPath))->bPassesFilter);
-
-				Model.SetFilterText(TEXT("prefab_c"));
-				TestEqual(TEXT("A by its class, case-insensitively, and the level entity"), Model.NumFiltered(), 2);
-				TestTrue(TEXT("A's children do not match"), A->FilteredChildren.IsEmpty());
-
-				Model.SetFilterText(TEXT("NoSuchEntity"));
-				TestEqual(TEXT("Nothing matches"), Model.NumFiltered(), 0);
-				TestTrue(TEXT("No roots"), Model.GetFilteredRoots().IsEmpty());
-
-				Model.SetFilterText(FString());
-				TestEqual(TEXT("Everything is back"), Model.NumFiltered(), Store.Num());
-				TestTrue(TEXT("X is shown again"), Model.FindItem(FSoftObjectPath(XPath))->bPassesFilter);
-			});
-
-			It("FollowsStoreUpdatesAndKeepsTheFilter", [this]()
-			{
-				FEntityMetaDataStore Store;
-				Store.ApplyPackage(MakeWorld());
-				Store.ApplyPackage(MakeExternal());
-				FEntityMetaDataTreeModel Model;
-				Model.Rebuild(Store);
-				Model.SetFilterText(TEXT(".X"));
-				TestEqual(TEXT("X and its ancestors"), Model.NumFiltered(), 3);
-
-				Store.RemovePackage(FName(ExternalPackage));
-				Model.Rebuild(Store);
-				TestNull(TEXT("X is gone"), Model.FindItem(FSoftObjectPath(XPath)).Get());
-				TestEqual(TEXT("Three entities left"), Model.Num(), 3);
-				TestEqual(TEXT("The filter still applies"), Model.GetFilterText(), FString(TEXT(".X")));
-				TestEqual(TEXT("Nothing matches it anymore"), Model.NumFiltered(), 0);
-			});
-		});
-
 		Describe("FEntityMetaDataEventLog", [this]()
 		{
 			It("DescribesEveryKindOfStoreChange", [this]()

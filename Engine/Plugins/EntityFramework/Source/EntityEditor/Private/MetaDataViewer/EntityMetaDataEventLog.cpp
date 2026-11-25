@@ -12,7 +12,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
-namespace UE::EntityMetaData::Editor
+namespace UE::EntityMetaData::Editor::Viewer
 {
 	namespace Private
 	{

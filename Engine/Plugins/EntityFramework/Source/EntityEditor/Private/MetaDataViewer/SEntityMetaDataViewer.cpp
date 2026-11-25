@@ -11,8 +11,13 @@
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EntityClassMetaData.h"
+#include "EntityMetaDataEnabledForTests.h"
 #include "EntityMetaDataPackageScan.h"
+#include "MetaData/Record/EntityMetaDataRecord.h"
+#include "Read/EntityMetaDataReaders.h"
 #include "EntityWorldMetaData.h"
+#include "EntityWorldMetaDataResolvedTree.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -22,7 +27,10 @@
 #include "IDetailCustomization.h"
 #include "IDetailsView.h"
 #include "IStructureDetailsView.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Paths.h"
 #include "MetaDataViewer/EntityMetaDataViewerEntityInfo.h"
+#include "MetaDataViewer/SEntityMetaDataGrid.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -31,7 +39,12 @@
 #include "UObject/StructOnScope.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -45,222 +58,350 @@
 
 #define LOCTEXT_NAMESPACE "EntityMetaDataViewer"
 
-namespace UE::EntityMetaData::Editor
+namespace UE::EntityMetaData
 {
-	namespace Private
+
+using Editor::Viewer::FEntityMetaDataEvent;
+using Editor::Viewer::FEntityMetaDataEventLine;
+using Editor::Viewer::FEntityMetaDataTreeItem;
+using Editor::Viewer::FEntityMetaDataViewerTab;
+using Editor::Viewer::LexToString;
+using Editor::Viewer::MakeObjectNameText;
+using Editor::Viewer::SEntityMetaDataViewer;
+
+	static const FName ColumnName(TEXT("Name"));
+	static const FName ColumnClass(TEXT("Class"));
+	static const FName ColumnPackage(TEXT("Package"));
+	static const FName ColumnStorage(TEXT("Storage"));
+	static const FName ColumnState(TEXT("State"));
+	static const FName ColumnMetadata(TEXT("Metadata"));
+
+	/** The viewer's settings in the editor's per-user ini (GEditorPerProjectIni). */
+	static const TCHAR* const SettingsSection = TEXT("EntityMetaDataViewer");
+	static const TCHAR* const AutoExpandKey = TEXT("bAutoExpandGrid");
+
+	/** How the entity's record is stored: External, External children, From a save in this editor; and a tooltip explaining each one shown. */
+	static FText GetStorageText(const FEntityMetaDataTreeItem& InItem, FText& OutTooltip)
 	{
-		static const FName ColumnName(TEXT("Name"));
-		static const FName ColumnClass(TEXT("Class"));
-		static const FName ColumnPackage(TEXT("Package"));
-		static const FName ColumnFlags(TEXT("Flags"));
-		static const FName ColumnMetadata(TEXT("Metadata"));
-
-		static FText GetFlagsText(const FEntityMetaDataTreeItem& Item)
+		TArray<FString> Flags;
+		TArray<FString> Lines;
+		if (InItem.bExternalPackage)
 		{
-			TArray<FString> Flags;
-			if (Item.bExternalPackage)
-			{
-				Flags.Add(TEXT("External"));
-			}
-			if (Item.bHasExternalChildren)
-			{
-				Flags.Add(TEXT("External children"));
-			}
-			if (Item.bGatheredLive)
-			{
-				Flags.Add(TEXT("Gathered live"));
-			}
-			return FText::FromString(FString::Join(Flags, TEXT(", ")));
+			Flags.Add(TEXT("External"));
+			Lines.Add(TEXT("External: the entity is saved in a package of its own (one file per entity)"));
 		}
-
-		static FText GetClassText(const FTopLevelAssetPath& ClassPath)
+		if (InItem.bHasExternalChildren)
 		{
-			return ClassPath.IsNull() ? LOCTEXT("UnknownClass", "<unknown>") : FText::FromName(ClassPath.GetAssetName());
+			Flags.Add(TEXT("External children"));
+			Lines.Add(TEXT("External children: some of its child entities are saved in packages of their own"));
 		}
-
-		static UWorld* GetEditorWorld()
+		if (InItem.bGatheredLive)
 		{
-			return GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			Flags.Add(TEXT("From a save in this editor"));
+			Lines.Add(TEXT("From a save in this editor: its package's records were taken from the save that just wrote the package, not read from the file (same contents)"));
 		}
-
-		/** Shows FEntityMetaDataViewerEntityInfo's paths as wrapping text: the default string value box caps its width and truncates them. */
-		class FEntityInfoCustomization : public IDetailCustomization
-		{
-		public:
-			virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
-			{
-				IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("Entity"));
-				TArray<TSharedRef<IPropertyHandle>> Properties;
-				Category.GetDefaultProperties(Properties);
-				for (const TSharedRef<IPropertyHandle>& Property : Properties)
-				{
-					FString Value;
-					Property->GetValue(Value);
-					Category.AddProperty(Property).CustomWidget()
-					.NameContent()
-					[
-						Property->CreatePropertyNameWidget()
-					]
-					.ValueContent()
-					.MaxDesiredWidth(TOptional<float>())
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(Value))
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-						.AutoWrapText(true)
-					];
-				}
-			}
-		};
-
-		class SEntityMetaDataRow : public SMultiColumnTableRow<TSharedPtr<FEntityMetaDataTreeItem>>
-		{
-		public:
-			SLATE_BEGIN_ARGS(SEntityMetaDataRow)
-			{
-			}
-			SLATE_END_ARGS()
-
-			void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, const TSharedPtr<FEntityMetaDataTreeItem>& InItem)
-			{
-				Item = InItem;
-				FSuperRowType::Construct(FSuperRowType::FArguments(), OwnerTable);
-			}
-
-			virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnId) override
-			{
-				if (ColumnId == ColumnName)
-				{
-					return SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						[
-							SNew(SExpanderArrow, SharedThis(this))
-						]
-						+ SHorizontalBox::Slot()
-						.FillWidth(1.0f)
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Text(FText::FromName(Item->Name))
-							.ToolTipText(FText::FromString(Item->Path.ToString()))
-						];
-				}
-				if (ColumnId == ColumnClass)
-				{
-					return SNew(STextBlock)
-						.Text(GetClassText(Item->ClassPath))
-						.ToolTipText(FText::FromString(Item->ClassPath.ToString()));
-				}
-				if (ColumnId == ColumnPackage)
-				{
-					return SNew(STextBlock)
-						.Text(FText::FromName(Item->PackageName))
-						.ToolTipText(FText::FromName(Item->PackageName));
-				}
-				if (ColumnId == ColumnFlags)
-				{
-					return SNew(STextBlock).Text(GetFlagsText(*Item));
-				}
-				if (ColumnId == ColumnMetadata)
-				{
-					return SNew(STextBlock).Text(FText::AsNumber(Item->NumMetadataStructs));
-				}
-				return SNullWidget::NullWidget;
-			}
-
-		private:
-			TSharedPtr<FEntityMetaDataTreeItem> Item;
-		};
-
-		static const FName ColumnTime(TEXT("Time"));
-		static const FName ColumnKind(TEXT("Kind"));
-		static const FName ColumnDescription(TEXT("Description"));
-
-		/** A row of the Events panel: an event (time, kind, summary) or one of its lines. */
-		template <typename ItemType>
-		class SEntityMetaDataEventRow : public SMultiColumnTableRow<TSharedPtr<ItemType>>
-		{
-			using FSuper = SMultiColumnTableRow<TSharedPtr<ItemType>>;
-
-		public:
-			SLATE_BEGIN_ARGS(SEntityMetaDataEventRow)
-			{
-			}
-			SLATE_END_ARGS()
-
-			void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, const TSharedPtr<ItemType>& InItem)
-			{
-				Item = InItem;
-				FSuper::Construct(typename FSuper::FArguments(), OwnerTable);
-			}
-
-			virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnId) override
-			{
-				const FEntityMetaDataEvent& Event = *Item->Event;
-				const bool bIsLine = Item->LineIndex != INDEX_NONE;
-				if (ColumnId == ColumnTime)
-				{
-					return SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						[
-							SNew(SExpanderArrow, this->SharedThis(this))
-						]
-						+ SHorizontalBox::Slot()
-						.FillWidth(1.0f)
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Text(bIsLine ? FText::GetEmpty() : FText::FromString(Event.Time.ToString(TEXT("%H:%M:%S.%s"))))
-						];
-				}
-				if (ColumnId == ColumnKind)
-				{
-					return SNew(STextBlock).Text(bIsLine ? FText::GetEmpty() : FText::FromString(LexToString(Event.Kind)));
-				}
-				if (ColumnId == ColumnDescription)
-				{
-					const FString& Text = bIsLine ? Event.Lines[Item->LineIndex].Text : Event.Summary;
-					return SNew(STextBlock)
-						.Text(FText::FromString(Text))
-						.ToolTipText(FText::FromString(Text));
-				}
-				return SNullWidget::NullWidget;
-			}
-
-		private:
-			TSharedPtr<ItemType> Item;
-		};
-
-		static bool EventMatches(const FEntityMetaDataEvent& Event, const FString& FilterText)
-		{
-			if (FilterText.IsEmpty() || Event.Summary.Contains(FilterText) || FString(LexToString(Event.Kind)).Contains(FilterText))
-			{
-				return true;
-			}
-			return Event.Lines.ContainsByPredicate([&FilterText](const FEntityMetaDataEventLine& Line)
-			{
-				return Line.Text.Contains(FilterText);
-			});
-		}
-
-		static FAutoConsoleCommand CmdOpenViewer(
-			TEXT("SceneGraph.EntityMetaData.Open"),
-			TEXT("Opens the Entity Metadata tab: the entity metadata UEntityWorldMetaData holds for the editor world."),
-			FConsoleCommandDelegate::CreateLambda([]()
-			{
-				if (FSlateApplication::IsInitialized())
-				{
-					FGlobalTabmanager::Get()->TryInvokeTab(FEntityMetaDataViewerTab::TabId);
-				}
-			})
-		);
+		OutTooltip = FText::FromString(FString::Join(Lines, TEXT("\n")));
+		return FText::FromString(FString::Join(Flags, TEXT(", ")));
 	}
 
-	void SEntityMetaDataViewer::Construct(const FArguments& InArgs)
+	/** What loading does with the entity, when it differs from a saved entity: Removed at <level>, Not saved by the map; and a tooltip. */
+	static FText GetStateText(const FEntityMetaDataTreeItem& InItem, FText& OutTooltip)
+	{
+		if (InItem.bRemoved)
+		{
+			OutTooltip = FText::Format(LOCTEXT("StateRemovedTooltip", "Removed at {0}: a level removed this child entity, so loading does not create it"), FText::FromName(InItem.RemovedAt));
+			return FText::Format(LOCTEXT("StateRemoved", "Removed at {0}"), FText::FromName(InItem.RemovedAt));
+		}
+		if (InItem.bNotCreated)
+		{
+			const FString Issues = InItem.NotCreatedIssues != EIssue::None ? LexToString(InItem.NotCreatedIssues) : FString(TEXT("left out by a removal, or under a record loading does not create"));
+			OutTooltip = FText::Format(LOCTEXT("StateNotCreatedTooltip", "Saved, but loading does not create it ({0}): the store holds its record, the resolved tree leaves it out"), FText::FromString(Issues));
+			return FText::Format(LOCTEXT("StateNotCreated", "Not created on load ({0})"), FText::FromString(Issues));
+		}
+		if (InItem.bUnsavedPrefabChild)
+		{
+			OutTooltip = LOCTEXT("StateNotSavedTooltip", "Not saved by the map: a child of a prefab's template that no package of the map saves (for example a child added to the prefab after the map was saved); loading creates it from the prefab");
+			return LOCTEXT("StateNotSaved", "Not saved by the map");
+		}
+		OutTooltip = FText::GetEmpty();
+		return FText::GetEmpty();
+	}
+
+	static FText GetClassText(const FTopLevelAssetPath& InClassPath)
+	{
+		return InClassPath.IsNull() ? LOCTEXT("UnknownClass", "<unknown>") : FText::FromName(InClassPath.GetAssetName());
+	}
+
+	/**
+	 * The details view's icon of an item's row: created at its own level, inherited from a prefab, not created by loading (removed, left out),
+	 * or the alert for a stored entity whose metadata cannot be read.
+	 */
+	static const FSlateBrush* GetRowIcon(const FEntityMetaDataTreeItem& InItem)
+	{
+		return FAppStyle::GetBrush(InItem.bRemoved || InItem.bNotCreated ? TEXT("DetailsView.OverrideRemoved") : InItem.UnreadableIssues != EIssue::None ? TEXT("DetailsView.OverrideAlert") : InItem.bCreatedAtThisLevel ? TEXT("DetailsView.OverrideAdded") : TEXT("DetailsView.OverrideInherited"));
+	}
+
+	static FText GetRowIconTooltip(const FEntityMetaDataTreeItem& InItem)
+	{
+		if (InItem.bRemoved)
+		{
+			return FText::Format(LOCTEXT("TreeRemoved", "Removed at {0}: loading does not create it"), FText::FromName(InItem.RemovedAt));
+		}
+		if (InItem.bNotCreated)
+		{
+			return LOCTEXT("TreeNotCreated", "Saved, but loading does not create it: the store holds its record, the resolved tree leaves it out");
+		}
+		if (InItem.UnreadableIssues != EIssue::None)
+		{
+			return FText::Format(LOCTEXT("TreeUnreadable", "Its metadata cannot be read ({0}): see the grid"), FText::FromString(LexToString(InItem.UnreadableIssues)));
+		}
+		// A stored entity without a saved record: either it is inherited and overrides nothing, or its package's record is missing or unreadable
+		if (!InItem.bUnsavedPrefabChild && !InItem.bHasSavedRecord)
+		{
+			return LOCTEXT("TreeNoRecord", "No record of its own: inherited from a prefab with nothing overridden, or its package's record is missing or could not be read (see the grid)");
+		}
+		return InItem.bCreatedAtThisLevel ? LOCTEXT("TreeCreated", "Created at its own level: its record says so (bCreatedAtThisLevel)") : LOCTEXT("TreeInherited", "Inherited from the prefab its parent is an instance of");
+	}
+
+	static UWorld* GetEditorWorld()
+	{
+		return GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	}
+
+	/** Shows FEntityMetaDataViewerEntityInfo's paths as wrapping text: the default string value box caps its width and truncates them. */
+	class FEntityInfoCustomization : public IDetailCustomization
+	{
+	public:
+		virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override
+		{
+			IDetailCategoryBuilder& Category = InDetailBuilder.EditCategory(TEXT("Entity"));
+			TArray<TSharedRef<IPropertyHandle>> Properties;
+			Category.GetDefaultProperties(Properties);
+			for (const TSharedRef<IPropertyHandle>& Property : Properties)
+			{
+				FString Value;
+				Property->GetValue(Value);
+				Category.AddProperty(Property).CustomWidget()
+				.NameContent()
+				[
+					Property->CreatePropertyNameWidget()
+				]
+				.ValueContent()
+				.MaxDesiredWidth(TOptional<float>())
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(Value))
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.AutoWrapText(true)
+				];
+			}
+		}
+	};
+
+	class SEntityMetaDataRow : public SMultiColumnTableRow<TSharedPtr<FEntityMetaDataTreeItem>>
+	{
+	public:
+		SLATE_BEGIN_ARGS(SEntityMetaDataRow)
+		{
+		}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, const TSharedPtr<FEntityMetaDataTreeItem>& InItem)
+		{
+			Item = InItem;
+			FSuperRowType::Construct(FSuperRowType::FArguments(), InOwnerTable);
+		}
+
+		/**
+		 * Every value a cell shows is read from the item when the cell is drawn: a change set updates a kept item in place
+		 * (FEntityMetaDataTreeModel::ApplyTreeChanges), and the tree view keeps the row of an item it still lists. Only what an item never changes
+		 * is copied: its name, and whether it is removed or not created (a removed item is made again; a not-created item is kept and refilled,
+		 * and stays not created).
+		 */
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnId) override
+		{
+			const TSharedPtr<FEntityMetaDataTreeItem> RowItem = Item;
+			if (InColumnId == ColumnName)
+			{
+				// The name as the Outliner shows it: its unique suffix subdued
+				const TSharedRef<SWidget> NameText = MakeObjectNameText(Item->Name.ToString(), { Item->Name }, Item->bRemoved || Item->bNotCreated ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground());
+				NameText->SetToolTipText(TAttribute<FText>::CreateLambda([RowItem]() { return FText::FromString(RowItem->Path.ToString()); }));
+				return SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SExpanderArrow, SharedThis(this))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+					[
+						SNew(SImage)
+						.Image_Lambda([RowItem]() { return GetRowIcon(*RowItem); })
+						.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
+						.ToolTipText_Lambda([RowItem]() { return GetRowIconTooltip(*RowItem); })
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						NameText
+					];
+			}
+			if (InColumnId == ColumnClass)
+			{
+				// A removed child whose class no prefab level's template gives any more
+				return SNew(STextBlock)
+					.Text_Lambda([RowItem]() { return RowItem->bRemoved && RowItem->ClassPath.IsNull() ? LOCTEXT("RemovedClassNotAvailable", "class not available") : GetClassText(RowItem->ClassPath); })
+					.ToolTipText_Lambda([RowItem]() { return RowItem->bRemoved && RowItem->ClassPath.IsNull() ? LOCTEXT("RemovedClassNotAvailableTooltip", "No prefab level's template has a child of this name any more: its class is not known") : FText::FromString(RowItem->ClassPath.ToString()); });
+			}
+			if (InColumnId == ColumnPackage)
+			{
+				return SNew(STextBlock)
+					.Text_Lambda([RowItem]() { return FText::FromName(RowItem->PackageName); })
+					.ToolTipText_Lambda([RowItem]() { return FText::FromName(RowItem->PackageName); });
+			}
+			if (InColumnId == ColumnStorage)
+			{
+				return SNew(STextBlock)
+					.Text_Lambda([RowItem]()
+					{
+						FText Tooltip;
+						return GetStorageText(*RowItem, Tooltip);
+					})
+					.ToolTipText_Lambda([RowItem]()
+					{
+						FText Tooltip;
+						GetStorageText(*RowItem, Tooltip);
+						return Tooltip;
+					});
+			}
+			if (InColumnId == ColumnState)
+			{
+				FText Tooltip;
+				if (Item->bRemoved)
+				{
+					// "Removed at <level>" shows the level's name as the Outliner shows it
+					const TSharedRef<SWidget> Text = MakeObjectNameText(GetStateText(*Item, Tooltip).ToString(), { Item->RemovedAt }, FSlateColor::UseForeground());
+					Text->SetToolTipText(Tooltip);
+					return Text;
+				}
+				return SNew(STextBlock)
+					.Text_Lambda([RowItem]()
+					{
+						FText StateTooltip;
+						return GetStateText(*RowItem, StateTooltip);
+					})
+					.ToolTipText_Lambda([RowItem]()
+					{
+						FText StateTooltip;
+						GetStateText(*RowItem, StateTooltip);
+						return StateTooltip;
+					});
+			}
+			if (InColumnId == ColumnMetadata)
+			{
+				return SNew(STextBlock).Text_Lambda([RowItem]() { return FText::AsNumber(RowItem->NumMetadataStructs); });
+			}
+			return SNullWidget::NullWidget;
+		}
+
+	private:
+		TSharedPtr<FEntityMetaDataTreeItem> Item;
+	};
+
+	static const FName ColumnTime(TEXT("Time"));
+	static const FName ColumnKind(TEXT("Kind"));
+	static const FName ColumnDescription(TEXT("Description"));
+
+	/** A row of the Events panel: an event (time, kind, summary) or one of its lines. */
+	template <typename ItemType>
+	class SEntityMetaDataEventRow : public SMultiColumnTableRow<TSharedPtr<ItemType>>
+	{
+		using FSuper = SMultiColumnTableRow<TSharedPtr<ItemType>>;
+
+	public:
+		SLATE_BEGIN_ARGS(SEntityMetaDataEventRow)
+		{
+		}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, const TSharedPtr<ItemType>& InItem)
+		{
+			Item = InItem;
+			FSuper::Construct(typename FSuper::FArguments(), InOwnerTable);
+		}
+
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnId) override
+		{
+			const FEntityMetaDataEvent& Event = *Item->Event;
+			const bool bIsLine = Item->LineIndex != INDEX_NONE;
+			if (InColumnId == ColumnTime)
+			{
+				return SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SExpanderArrow, this->SharedThis(this))
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(bIsLine ? FText::GetEmpty() : FText::FromString(Event.Time.ToString(TEXT("%H:%M:%S.%s"))))
+					];
+			}
+			if (InColumnId == ColumnKind)
+			{
+				return SNew(STextBlock).Text(bIsLine ? FText::GetEmpty() : FText::FromString(LexToString(Event.Kind)));
+			}
+			if (InColumnId == ColumnDescription)
+			{
+				const FString& Text = bIsLine ? Event.Lines[Item->LineIndex].Text : Event.Summary;
+				return SNew(STextBlock)
+					.Text(FText::FromString(Text))
+					.ToolTipText(FText::FromString(Text));
+			}
+			return SNullWidget::NullWidget;
+		}
+
+	private:
+		TSharedPtr<ItemType> Item;
+	};
+
+	static bool EventMatches(const FEntityMetaDataEvent& InEvent, const FString& InFilterText)
+	{
+		if (InFilterText.IsEmpty() || InEvent.Summary.Contains(InFilterText) || FString(LexToString(InEvent.Kind)).Contains(InFilterText))
+		{
+			return true;
+		}
+		return InEvent.Lines.ContainsByPredicate([&InFilterText](const FEntityMetaDataEventLine& Line)
+		{
+			return Line.Text.Contains(InFilterText);
+		});
+	}
+
+	static FAutoConsoleCommand CmdOpenViewer(
+		TEXT("SceneGraph.EntityMetaData.Open"),
+		TEXT("Opens the Entity Metadata tab: the entity metadata UEntityWorldMetaData holds for the editor world."),
+		FConsoleCommandDelegate::CreateLambda([]()
+		{
+			if (FSlateApplication::IsInitialized())
+			{
+				FGlobalTabmanager::Get()->TryInvokeTab(FEntityMetaDataViewerTab::TabId);
+			}
+		})
+	);
+
+	void Editor::Viewer::SEntityMetaDataViewer::Construct(const FArguments& InArgs)
 	{
 		MapChangeHandle = FEditorDelegates::MapChange.AddSP(this, &SEntityMetaDataViewer::OnMapChange);
+		if (GConfig != nullptr)
+		{
+			GConfig->GetBool(SettingsSection, AutoExpandKey, bAutoExpandGrid, GEditorPerProjectIni);
+		}
 
 		DetailsBox = SNew(SVerticalBox);
 
@@ -297,6 +438,24 @@ namespace UE::EntityMetaData::Editor
 					.ToolTipText(LOCTEXT("DumpTooltip", "Write the world's entity metadata to Saved/EntityMetaData (SceneGraph.EntityMetaData.Dump)"))
 					.OnClicked(this, &SEntityMetaDataViewer::OnDumpClicked)
 				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					// The options, as the Outliner has them: a gear button with a menu of toggles
+					SNew(SComboButton)
+					.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButtonWithIcon")
+					.HasDownArrow(false)
+					.OnGetMenuContent(this, &SEntityMetaDataViewer::MakeOptionsMenu)
+					.ToolTipText(LOCTEXT("OptionsTooltip", "Options of the tree and the grid"))
+					.ButtonContent()
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
 			]
 			+ SVerticalBox::Slot()
 			.FillHeight(1.0f)
@@ -325,16 +484,17 @@ namespace UE::EntityMetaData::Editor
 
 		EventsChangedHandle = FEntityMetaDataEventLog::Get().OnEventsChanged().AddSP(this, &SEntityMetaDataViewer::OnEventsChanged);
 		WorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddSP(this, &SEntityMetaDataViewer::OnWorldCleanup);
+		EnabledChangedHandle = UE::EntityMetaData::OnEnabledChanged().AddSP(this, &SEntityMetaDataViewer::OnMetaDataEnabledChanged);
 		Rebuild();
 		RebuildEvents();
 	}
 
-	TSharedRef<SWidget> SEntityMetaDataViewer::MakeStorePanel()
+	TSharedRef<SWidget> Editor::Viewer::SEntityMetaDataViewer::MakeStorePanel()
 	{
 		return SNew(SSplitter)
 			.Orientation(Orient_Horizontal)
 			+ SSplitter::Slot()
-			.Value(0.65f)
+			.Value(0.4f)
 			[
 				SAssignNew(TreeView, STreeView<FItemPtr>)
 				.TreeItemsSource(&Model.GetFilteredRoots())
@@ -346,43 +506,117 @@ namespace UE::EntityMetaData::Editor
 				.HeaderRow
 				(
 					SNew(SHeaderRow)
-					+ SHeaderRow::Column(Private::ColumnName)
+					+ SHeaderRow::Column(ColumnName)
 					.DefaultLabel(LOCTEXT("ColumnName", "Entity"))
 					.FillWidth(0.3f)
-					+ SHeaderRow::Column(Private::ColumnClass)
+					+ SHeaderRow::Column(ColumnClass)
 					.DefaultLabel(LOCTEXT("ColumnClass", "Class"))
 					.FillWidth(0.2f)
-					+ SHeaderRow::Column(Private::ColumnPackage)
+					+ SHeaderRow::Column(ColumnPackage)
 					.DefaultLabel(LOCTEXT("ColumnPackage", "Package"))
-					.FillWidth(0.3f)
-					+ SHeaderRow::Column(Private::ColumnFlags)
-					.DefaultLabel(LOCTEXT("ColumnFlags", "Flags"))
-					.FillWidth(0.15f)
-					+ SHeaderRow::Column(Private::ColumnMetadata)
+					.FillWidth(0.25f)
+					+ SHeaderRow::Column(ColumnStorage)
+					.DefaultLabel(LOCTEXT("ColumnStorage", "Storage"))
+					.DefaultTooltip(LOCTEXT("ColumnStorageTooltip", "How the entity's record is stored"))
+					.FillWidth(0.1f)
+					+ SHeaderRow::Column(ColumnState)
+					.DefaultLabel(LOCTEXT("ColumnState", "State"))
+					.DefaultTooltip(LOCTEXT("ColumnStateTooltip", "What loading does with the entity, when it differs from a saved entity: removed by a level, not created on load (the store holds the entity, with or without a record of its own, and loading does not create it), or a child of a prefab's template that no package of the map saves"))
+					.FillWidth(0.1f)
+					+ SHeaderRow::Column(ColumnMetadata)
 					.DefaultLabel(LOCTEXT("ColumnMetadata", "Metadata"))
 					.FillWidth(0.05f)
 				)
 			]
 			+ SSplitter::Slot()
-			.Value(0.35f)
+			.Value(0.6f)
 			[
-				SNew(SScrollBox)
-				+ SScrollBox::Slot()
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(4.0f)
 				[
-					DetailsBox.ToSharedRef()
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						// Filled by RefreshGrid: the line's names as the Outliner shows them
+						SAssignNew(GridHeaderBox, SBox)
+						.ToolTipText(this, &SEntityMetaDataViewer::GetGridHeaderText)
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(4.0f, 0.0f, 4.0f, 4.0f)
+				[
+					// The view switch: one meaning per view, never both in one grid
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SSegmentedControl<EGridView>)
+						.Value_Lambda([this]() { return GetGridView(); })
+						.OnValueChanged_Lambda([this](EGridView View) { SetGridView(View); })
+						+ SSegmentedControl<EGridView>::Slot(EGridView::Result)
+						.Text(LOCTEXT("ViewResult", "Result"))
+						.ToolTip(LOCTEXT("ViewResultTooltip", "What the entity ends up with: the composed value (every level folded, what loading builds), then each level's value with every farther level applied, then the class defaults"))
+						+ SSegmentedControl<EGridView>::Slot(EGridView::SavedRecords)
+						.Text(LOCTEXT("ViewSavedRecords", "Saved records"))
+						.ToolTip(LOCTEXT("ViewSavedRecordsTooltip", "What each level's own record saved, by Verse name: nothing inherited, nothing composed"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SCheckBox)
+						.Visibility_Lambda([this]() { return GetGridView() == EGridView::SavedRecords ? EVisibility::Visible : EVisibility::Collapsed; })
+						.IsChecked_Lambda([this]() { return GetOnlyEntityLevel() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { SetOnlyEntityLevel(State == ECheckBoxState::Checked); })
+						.ToolTipText(LOCTEXT("OnlyEntityLevelTooltip", "Only the entity's own level: what its record in the map saved"))
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("OnlyEntityLevel", "Only this entity's level"))
+						]
+					]
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				[
+					SAssignNew(Grid, SEntityMetaDataGrid)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.MaxHeight(300.0f)
+				.Padding(2.0f)
+				[
+					SNew(SExpandableArea)
+					.AreaTitle(LOCTEXT("OtherMetadata", "Other metadata"))
+					.InitiallyCollapsed(true)
+					.BodyContent()
+					[
+						SNew(SScrollBox)
+						+ SScrollBox::Slot()
+						[
+							DetailsBox.ToSharedRef()
+						]
+					]
 				]
 			];
 	}
 
-	SEntityMetaDataViewer::~SEntityMetaDataViewer()
+	Editor::Viewer::SEntityMetaDataViewer::~SEntityMetaDataViewer()
 	{
 		Unbind();
 		FEditorDelegates::MapChange.Remove(MapChangeHandle);
 		FEntityMetaDataEventLog::Get().OnEventsChanged().Remove(EventsChangedHandle);
 		FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
+		UE::EntityMetaData::OnEnabledChanged().Remove(EnabledChangedHandle);
 	}
 
-	void SEntityMetaDataViewer::AddReferencedObjects(FReferenceCollector& Collector)
+	void Editor::Viewer::SEntityMetaDataViewer::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		for (const TSharedPtr<FStructOnScope>& Struct : DetailsStructs)
 		{
@@ -391,29 +625,54 @@ namespace UE::EntityMetaData::Editor
 				Collector.AddPropertyReferencesWithStructARO(ScriptStruct, Struct->GetStructMemory());
 			}
 		}
+		// The grid's records: copies of composed records, which hold the classes of their components
+		if (LevelsReport.Composed.IsSet())
+		{
+			Collector.AddPropertyReferencesWithStructARO(FEntityMetaDataComposedRecord::StaticStruct(), &LevelsReport.Composed.GetValue());
+		}
+		Collector.AddPropertyReferencesWithStructARO(FEntityMetaDataComposedRecord::StaticStruct(), &LevelsReport.ClassDefaults);
+		for (Read::FEntityInheritanceLevelsReport::FLevel& Level : LevelsReport.Levels)
+		{
+			if (Level.Composed.IsSet())
+			{
+				Collector.AddPropertyReferencesWithStructARO(FEntityMetaDataComposedRecord::StaticStruct(), &Level.Composed.GetValue());
+			}
+		}
 	}
 
-	FString SEntityMetaDataViewer::GetReferencerName() const
+	FString Editor::Viewer::SEntityMetaDataViewer::GetReferencerName() const
 	{
-		return TEXT("UE::EntityMetaData::Editor::SEntityMetaDataViewer");
+		return TEXT("UE::EntityMetaData::Editor::Viewer::SEntityMetaDataViewer");
 	}
 
-	void SEntityMetaDataViewer::Rebuild()
+	void Editor::Viewer::SEntityMetaDataViewer::Rebuild()
 	{
 		bTreeRebuildPending = false;
+		// Every item is made again from the tree and the store as they are now
+		bStoreChangesPending = false;
+		StoreEntitiesChanged.Reset();
 		Bind();
 
 		TSet<FItemPtr> ExpandedItems;
 		TreeView->GetExpandedItems(ExpandedItems);
+		// A store entity loading does not create by its record: another item may have its path
 		TSet<FSoftObjectPath> ExpandedPaths;
+		TArray<TPair<FEntityMetaDataId, FSoftObjectPath>> ExpandedNotCreated;
 		for (const FItemPtr& Item : ExpandedItems)
 		{
-			ExpandedPaths.Add(Item->Path);
+			if (Item->bNotCreated)
+			{
+				ExpandedNotCreated.Emplace(Item->StoreEntityId, Item->Path);
+			}
+			else
+			{
+				ExpandedPaths.Add(Item->Path);
+			}
 		}
 
-		if (const UEntityWorldMetaData* Subsystem = WorldMetaData.Get())
+		if (Read::FResolvedEntityTree* Tree = GetResolvedTree())
 		{
-			Model.Rebuild(Subsystem->GetStore());
+			Model.Build(*Tree, TreeOptions);
 		}
 		else
 		{
@@ -429,6 +688,13 @@ namespace UE::EntityMetaData::Editor
 				TreeView->SetItemExpansion(Item, true);
 			}
 		}
+		for (const TPair<FEntityMetaDataId, FSoftObjectPath>& NotCreated : ExpandedNotCreated)
+		{
+			if (const FItemPtr Item = FindNotCreatedItem(NotCreated.Key, NotCreated.Value))
+			{
+				TreeView->SetItemExpansion(Item, true);
+			}
+		}
 		if (!Model.GetFilterText().IsEmpty())
 		{
 			ExpandAll(Model.GetFilteredRoots());
@@ -437,8 +703,19 @@ namespace UE::EntityMetaData::Editor
 
 		{
 			TGuardValue<bool> RestoringSelection(bRestoringSelection, true);
-			if (const FItemPtr Selected = Model.FindItem(SelectedPath))
+			const FItemPtr Selected = GetSelectedItem();
+			SelectedItem = Selected;
+			if (Selected.IsValid())
 			{
+				SelectedStoreEntityNotCreated = Selected->bNotCreated ? Selected->StoreEntityId : FEntityMetaDataId();
+				bSelectionNotCreated = Selected->bNotCreated;
+				bSelectionRemoved = Selected->bRemoved;
+				bSelectionUnsavedPrefabChild = Selected->bUnsavedPrefabChild;
+				// The tree view drops a selected item it cannot reach on its next tick: an ancestor an option had hidden comes back collapsed
+				for (FItemPtr Parent = Selected->Parent.Pin(); Parent.IsValid(); Parent = Parent->Parent.Pin())
+				{
+					TreeView->SetItemExpansion(Parent, true);
+				}
 				TreeView->SetSelection(Selected, ESelectInfo::Direct);
 			}
 			else
@@ -446,42 +723,126 @@ namespace UE::EntityMetaData::Editor
 				TreeView->ClearSelection();
 			}
 		}
+		bStoreEntityIdsStale = false;
 		RefreshDetails();
 	}
 
-	void SEntityMetaDataViewer::Bind()
+	TSharedPtr<Editor::Viewer::FEntityMetaDataTreeItem> Editor::Viewer::SEntityMetaDataViewer::FindNotCreatedItem(FEntityMetaDataId InStoreEntityId, const FSoftObjectPath& InPath) const
+	{
+		// By its record while the ids are the model's store's, and only when it is still at the path remembered with it: another store reuses ids
+		if (!bStoreEntityIdsStale && InStoreEntityId.IsSet())
+		{
+			if (const FItemPtr NotCreated = Model.FindNotCreatedItem(InStoreEntityId); NotCreated.IsValid() && NotCreated->Path == InPath)
+			{
+				return NotCreated;
+			}
+		}
+		// By path, among the not-created items: another item of the same path (a removed child) may be the one listed there
+		return Model.FindNotCreatedItem(InPath);
+	}
+
+	TSharedPtr<Editor::Viewer::FEntityMetaDataTreeItem> Editor::Viewer::SEntityMetaDataViewer::GetSelectedItem() const
+	{
+		// The item selected while the model still lists it: a change set keeps the item of a kept node, and of a record still not created
+		if (const FItemPtr Item = SelectedItem.Pin(); Model.Contains(Item))
+		{
+			return Item;
+		}
+		// Made again (a rebuild) or taken out: a store entity loading does not create by its record, whose path another item may hold; the rest by path
+		if (bSelectionNotCreated)
+		{
+			if (const FItemPtr NotCreated = FindNotCreatedItem(SelectedStoreEntityNotCreated, SelectedPath))
+			{
+				return NotCreated;
+			}
+			// Hidden by the options: no item (the selection is kept and comes back with the option), not another item of the same path
+			if (!TreeOptions.bShowStoreEntitiesNotCreated)
+			{
+				return nullptr;
+			}
+		}
+		// While an option hides the selected item, a not-created record does not stand in for it when it has its path: the selection is
+		// kept and comes back with the option. Example: the removed child Wheel is selected and "Show removed" is turned off
+		const FItemPtr ByPath = Model.FindItem(SelectedPath);
+		const bool bSelectionHiddenByOption = (bSelectionRemoved && !TreeOptions.bShowRemoved) || (bSelectionUnsavedPrefabChild && !TreeOptions.bShowUnsavedPrefabChildren);
+		return ByPath.IsValid() && ByPath->bNotCreated && !bSelectionNotCreated && bSelectionHiddenByOption ? nullptr : ByPath;
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::Bind()
 	{
 		// The subsystems may have been created since the log started: a test turning SceneGraph.EntityMetaData.Enabled on
 		FEntityMetaDataEventLog::Get().Rebind();
+#if WITH_DEV_AUTOMATION_TESTS
+		if (TreeForTests != nullptr)
+		{
+			if (!TreeChangedHandle.IsValid())
+			{
+				TreeChangedHandle = TreeForTests->OnChanged().AddSP(this, &SEntityMetaDataViewer::OnTreeChanged);
+				TreeRebuiltHandle = TreeForTests->OnRebuilt().AddSP(this, &SEntityMetaDataViewer::OnTreeRebuilt);
+			}
+			return;
+		}
+#endif
 
-		UEntityWorldMetaData* Current = UEntityWorldMetaData::Get(Private::GetEditorWorld());
-		if (Current == WorldMetaData.Get() && (!Current || StoreChangedHandle.IsValid()))
+		UEntityWorldMetaData* Current = UEntityWorldMetaData::Get(GetEditorWorld());
+		UEntityWorldMetaDataResolvedTree* CurrentTree = UEntityWorldMetaDataResolvedTree::Get(GetEditorWorld());
+		if (Current == WorldMetaData.Get() && CurrentTree == ResolvedTree.Get() && (!CurrentTree || TreeChangedHandle.IsValid()))
 		{
 			return;
 		}
 
 		Unbind();
 		WorldMetaData = Current;
-		if (Current)
+		ResolvedTree = CurrentTree;
+		if (Current != nullptr)
 		{
 			StoreChangedHandle = Current->OnStoreChanged().AddSP(this, &SEntityMetaDataViewer::OnStoreChanged);
-			// A store rebuilt without the viewer asking (a world renamed) names other records: the tree is built again
-			Current->OnStoreRebuilt().AddSPLambda(this, [this](const FEntityMetaDataStore& InStore) { RequestDeferredRebuild(/*bTree*/ true, /*bEvents*/ false); });
+		}
+		// The tree is built here if nobody asked for it yet
+		if (Read::FResolvedEntityTree* Tree = GetResolvedTree())
+		{
+			TreeChangedHandle = Tree->OnChanged().AddSP(this, &SEntityMetaDataViewer::OnTreeChanged);
+			TreeRebuiltHandle = Tree->OnRebuilt().AddSP(this, &SEntityMetaDataViewer::OnTreeRebuilt);
 		}
 	}
 
-	void SEntityMetaDataViewer::Unbind()
+	void Editor::Viewer::SEntityMetaDataViewer::Unbind()
 	{
+		// The store the items were made from goes with the tree: its ids name nothing, or another entity, in the next one
+		bStoreEntityIdsStale = true;
+		SelectedStoreEntityNotCreated = FEntityMetaDataId();
+		// A tree removed with its subsystem (the metadata turned off) is out of reach: the bindings went with it when it was destroyed
+		if (Read::FResolvedEntityTree* Tree = GetResolvedTree())
+		{
+			Tree->OnChanged().Remove(TreeChangedHandle);
+			Tree->OnRebuilt().Remove(TreeRebuiltHandle);
+		}
 		if (UEntityWorldMetaData* Subsystem = WorldMetaData.Get())
 		{
 			Subsystem->OnStoreChanged().Remove(StoreChangedHandle);
-			Subsystem->OnStoreRebuilt().RemoveAll(this);
 		}
+		TreeChangedHandle.Reset();
+		TreeRebuiltHandle.Reset();
 		StoreChangedHandle.Reset();
+		bStoreChangesPending = false;
+		StoreEntitiesChanged.Reset();
+		ResolvedTree.Reset();
 		WorldMetaData.Reset();
 	}
 
-	void SEntityMetaDataViewer::OnMapChange(uint32 MapChangeFlags)
+	Read::FResolvedEntityTree* Editor::Viewer::SEntityMetaDataViewer::GetResolvedTree() const
+	{
+#if WITH_DEV_AUTOMATION_TESTS
+		if (TreeForTests != nullptr)
+		{
+			return TreeForTests;
+		}
+#endif
+		UEntityWorldMetaDataResolvedTree* Subsystem = ResolvedTree.Get();
+		return Subsystem != nullptr && Subsystem->HasTree() ? Subsystem->GetTree() : nullptr;
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::OnMapChange(uint32 MapChangeFlags)
 	{
 		// The other flags come with a map teardown or rebuild, which OnWorldCleanup and the store's notifications cover
 		if ((MapChangeFlags & MapChangeEventFlags::NewMap) != 0)
@@ -490,44 +851,189 @@ namespace UE::EntityMetaData::Editor
 		}
 	}
 
-	void SEntityMetaDataViewer::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+	void Editor::Viewer::SEntityMetaDataViewer::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
 	{
-		// The world's subsystems are still initialized: OnWorldCleanup is broadcast before they are
+		// The world's subsystems are still initialized: OnWorldCleanup is broadcast before they are. The editor world counts bound or not: the
+		// copies the side panel and the grid hold outlive the subsystems they were read from (the metadata turned off, then collected)
 		const UEntityWorldMetaData* Subsystem = WorldMetaData.Get();
-		if (!Subsystem || Subsystem->GetWorld() != World)
+		const UEntityWorldMetaDataResolvedTree* TreeSubsystem = ResolvedTree.Get();
+		const bool bBoundToWorld = (Subsystem != nullptr && Subsystem->GetWorld() == World) || (TreeSubsystem != nullptr && TreeSubsystem->GetWorld() == World);
+		if (World == nullptr || (!bBoundToWorld && World != GetEditorWorld()))
 		{
 			return;
 		}
+#if WITH_DEV_AUTOMATION_TESTS
+		// A tree of a hand-made store holds nothing of the world
+		if (TreeForTests != nullptr)
+		{
+			return;
+		}
+#endif
 
-		// Before the garbage collection that checks the world is gone: the details' copies must not keep its objects alive
+		// Before the garbage collection that checks the world is gone: the details' and the grid's copies must not keep the world's objects alive
+		ReleaseTree();
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::ReleaseTree()
+	{
 		Unbind();
 		Model.Reset();
 		TreeView->RequestTreeRefresh();
 		RefreshDetails();
+		LevelsReport = Read::FEntityInheritanceLevelsReport();
 	}
 
-	void SEntityMetaDataViewer::OnStoreChanged(const FEntityMetaDataStore& Store, const FEntityMetaDataChanges& Changes)
+	void Editor::Viewer::SEntityMetaDataViewer::OnMetaDataEnabledChanged(bool bInEnabled)
 	{
+#if WITH_DEV_AUTOMATION_TESTS
+		// A tree of a hand-made store does not depend on the setting
+		if (TreeForTests != nullptr)
+		{
+			return;
+		}
+#endif
+		if (!bInEnabled)
+		{
+			ReleaseTree();
+			return;
+		}
+		// The tree subsystem is created by another listener of the same event, in an order nothing specifies
 		RequestDeferredRebuild(/*bTree*/ true, /*bEvents*/ false);
 	}
 
-	void SEntityMetaDataViewer::OnEventsChanged()
+	void Editor::Viewer::SEntityMetaDataViewer::OnTreeChanged(const Read::FResolvedEntityTree& InTree, const Read::FResolvedEntityTreeChanges& InChanges)
+	{
+		const FItemPtr SelectedBefore = GetSelectedItem();
+		const Read::FResolvedEntityId SelectedNode = SelectedBefore.IsValid() ? SelectedBefore->Node : Read::FResolvedEntityId();
+		// The store changes received since the last change set are shown by this one
+		const TSet<FEntityMetaDataId> StoreEntitiesChangedNow = MoveTemp(StoreEntitiesChanged);
+		StoreEntitiesChanged.Reset();
+		Model.ApplyTreeChanges(InTree, InChanges, TreeOptions);
+
+		// The side panel reads the selected entity again when the change set reaches it: removed, dirty (alone or with an ancestor's subtree),
+		// listed again as another item, or, for a store entity loading does not create, its record changed
+		const FItemPtr SelectedAfter = GetSelectedItem();
+		SelectedItem = SelectedAfter;
+		if (SelectedAfter.IsValid())
+		{
+			SelectedPath = SelectedAfter->Path;
+			SelectedStoreEntityNotCreated = SelectedAfter->bNotCreated ? SelectedAfter->StoreEntityId : FEntityMetaDataId();
+			bSelectionNotCreated = SelectedAfter->bNotCreated;
+			bSelectionRemoved = SelectedAfter->bRemoved;
+			bSelectionUnsavedPrefabChild = SelectedAfter->bUnsavedPrefabChild;
+		}
+		bool bSelectionChanged = SelectedAfter != SelectedBefore;
+		if (SelectedAfter.IsValid() && SelectedAfter->bNotCreated && StoreEntitiesChangedNow.Contains(SelectedAfter->StoreEntityId))
+		{
+			bSelectionChanged = true;
+		}
+		// The tree view drops a selected item it cannot reach on its next tick, and a change set can make the item of any ancestor again,
+		// collapsed, while it keeps the selected item: the ancestors are expanded after every change set, as Rebuild and SelectEntity do
+		if (SelectedAfter.IsValid())
+		{
+			for (FItemPtr Parent = SelectedAfter->Parent.Pin(); Parent; Parent = Parent->Parent.Pin())
+			{
+				TreeView->SetItemExpansion(Parent, true);
+			}
+		}
+		for (const Read::FResolvedEntityUpdated& Updated : InChanges.Updated)
+		{
+			for (Read::FResolvedEntityId Node = SelectedNode; Node.IsSet() && !bSelectionChanged; Node = InTree.GetParent(Node))
+			{
+				bSelectionChanged = Node == Updated.Id && (Updated.bSubtree || Node == SelectedNode);
+			}
+		}
+
+		if (!Model.GetFilterText().IsEmpty())
+		{
+			ExpandAll(Model.GetFilteredRoots());
+		}
+		TreeView->RequestTreeRefresh();
+		if (bSelectionChanged)
+		{
+			{
+				TGuardValue<bool> RestoringSelection(bRestoringSelection, true);
+				if (SelectedAfter.IsValid())
+				{
+					TreeView->SetSelection(SelectedAfter, ESelectInfo::Direct);
+				}
+				else
+				{
+					TreeView->ClearSelection();
+				}
+			}
+			RefreshDetails();
+		}
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::OnTreeRebuilt(const Read::FResolvedEntityTree& InTree, const Read::FResolvedEntityTreeChanges& InChanges)
+	{
+		// A Refresh (the viewer's button, the console command): every entity has a new store entity id; the items are made again, expansion and
+		// selection restored by path
+		bStoreEntityIdsStale = true;
+		SelectedStoreEntityNotCreated = FEntityMetaDataId();
+		Rebuild();
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::OnStoreChanged(const FEntityMetaDataStore& InStore, const FEntityMetaDataChanges& InChanges)
+	{
+		for (const TArray<FEntityMetaDataId>* Ids : { &InChanges.Added, &InChanges.Updated, &InChanges.Reparented, &InChanges.Removed })
+		{
+			StoreEntitiesChanged.Append(*Ids);
+		}
+		bStoreChangesPending = true;
+		RequestDeferredRebuild(/*bTree*/ false, /*bEvents*/ false);
+	}
+
+	bool Editor::Viewer::SEntityMetaDataViewer::ApplyStoreChanges()
+	{
+		Read::FResolvedEntityTree* Tree = GetResolvedTree();
+		if (Tree != nullptr && Tree->IsUpdating())
+		{
+			return false;
+		}
+		bStoreChangesPending = false;
+		if (Tree != nullptr)
+		{
+			// A change set of the tree shows the store changes and takes them (OnTreeChanged), as the items made again do (OnTreeRebuilt)
+			Tree->FlushPendingChanges();
+			// Read again: a listener of the flush that turns the metadata off removes the tree with its subsystem
+			Tree = GetResolvedTree();
+		}
+		// The store changed again during the flush (a listener of the tree saved a prefab): the tree has not applied that change, so the ids are
+		// kept for the next run, which that store change asked for
+		if (Tree != nullptr && Tree->HasPendingChanges())
+		{
+			bStoreChangesPending = true;
+			return false;
+		}
+		// Still there: the tree had no change set, so the store changes reached no node
+		if (Tree != nullptr && !StoreEntitiesChanged.IsEmpty())
+		{
+			OnTreeChanged(*Tree, Read::FResolvedEntityTreeChanges());
+		}
+		StoreEntitiesChanged.Reset();
+		return true;
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::OnEventsChanged()
 	{
 		RequestDeferredRebuild(/*bTree*/ false, /*bEvents*/ true);
 	}
 
-	void SEntityMetaDataViewer::RequestDeferredRebuild(bool bTree, bool bEvents)
+	void Editor::Viewer::SEntityMetaDataViewer::RequestDeferredRebuild(bool bInTree, bool bInEvents)
 	{
-		bTreeRebuildPending |= bTree;
-		bEventsRebuildPending |= bEvents;
+		bTreeRebuildPending |= bInTree;
+		bEventsRebuildPending |= bInEvents;
 		if (!DeferredRebuildTimer.IsValid())
 		{
 			DeferredRebuildTimer = RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SEntityMetaDataViewer::OnDeferredRebuild));
 		}
 	}
 
-	EActiveTimerReturnType SEntityMetaDataViewer::OnDeferredRebuild(double InCurrentTime, float InDeltaTime)
+	EActiveTimerReturnType Editor::Viewer::SEntityMetaDataViewer::OnDeferredRebuild(double InCurrentTime, float InDeltaTime)
 	{
+		const TWeakPtr<FActiveTimerHandle> ThisTimer = DeferredRebuildTimer;
 		DeferredRebuildTimer.Reset();
 		if (bTreeRebuildPending)
 		{
@@ -537,10 +1043,17 @@ namespace UE::EntityMetaData::Editor
 		{
 			RebuildEvents();
 		}
+		if (bStoreChangesPending && !ApplyStoreChanges() && !DeferredRebuildTimer.IsValid())
+		{
+			// The tree is updating (this tick runs inside its flush), or its flush left changes pending: asked again at the next tick, by this
+			// timer unless another was registered since
+			DeferredRebuildTimer = ThisTimer;
+			return EActiveTimerReturnType::Continue;
+		}
 		return EActiveTimerReturnType::Stop;
 	}
 
-	void SEntityMetaDataViewer::OnFilterTextChanged(const FText& Text)
+	void Editor::Viewer::SEntityMetaDataViewer::OnFilterTextChanged(const FText& Text)
 	{
 		Model.SetFilterText(Text.ToString());
 		if (!Model.GetFilterText().IsEmpty())
@@ -550,7 +1063,7 @@ namespace UE::EntityMetaData::Editor
 		TreeView->RequestTreeRefresh();
 	}
 
-	FReply SEntityMetaDataViewer::OnRefreshClicked()
+	FReply Editor::Viewer::SEntityMetaDataViewer::OnRefreshClicked()
 	{
 		Bind();
 		if (UEntityWorldMetaData* Subsystem = WorldMetaData.Get())
@@ -558,61 +1071,77 @@ namespace UE::EntityMetaData::Editor
 			// The event log records the rebuild itself (OnStoreRebuilt)
 			Subsystem->Refresh();
 		}
-		Rebuild();
+		// Read after the refresh: a listener of the rebuild that turns the metadata off removes the tree with its subsystem
+		Read::FResolvedEntityTree* Tree = GetResolvedTree();
+		if (Tree != nullptr)
+		{
+			// The tree binds every node again at once and broadcasts OnRebuilt, which rebuilds the items (OnTreeRebuilt)
+			Tree->FlushPendingChanges();
+		}
+		else
+		{
+			Rebuild();
+		}
 		return FReply::Handled();
 	}
 
-	FReply SEntityMetaDataViewer::OnDumpClicked()
+	FReply Editor::Viewer::SEntityMetaDataViewer::OnDumpClicked()
 	{
-		if (UWorld* World = Private::GetEditorWorld(); World && GEngine)
+		if (UWorld* World = GetEditorWorld(); World && GEngine)
 		{
 			GEngine->Exec(World, TEXT("SceneGraph.EntityMetaData.Dump"));
 		}
 		return FReply::Handled();
 	}
 
-	FText SEntityMetaDataViewer::GetStatusText() const
+	FText Editor::Viewer::SEntityMetaDataViewer::GetStatusText() const
 	{
 		const UEntityWorldMetaData* Subsystem = WorldMetaData.Get();
 		if (!Subsystem)
 		{
 			if (!UE::EntityMetaData::IsEnabled())
 			{
-				return LOCTEXT("MetaDataDisabled", "Entity metadata is off: set SceneGraph.EntityMetaData.Enabled=1 in the [ConsoleVariables] of an ini, then restart the editor");
+				return LOCTEXT("MetaDataDisabled", "Entity metadata is off: set SceneGraph.EntityMetaData.Enabled=1 in the [ConsoleVariables] of an ini or on the command line (-dpcvars), then restart the editor");
 			}
 			return LOCTEXT("NoMetaData", "No entity metadata for the editor world");
 		}
 
 		const FEntityMetaDataStore& Store = Subsystem->GetStore();
+		// Listed only with the option on, as the other counts of the line
+		const int32 NumUnsavedPrefabChildrenListed = TreeOptions.bShowUnsavedPrefabChildren ? Model.NumUnsavedPrefabChildren() : 0;
 		if (Model.GetFilterText().IsEmpty())
 		{
-			return FText::Format(LOCTEXT("Status", "{0} entities, {1} roots"), FText::AsNumber(Store.Num()), FText::AsNumber(Store.NumRoots()));
+			return FText::Format(LOCTEXT("Status", "{0} entities ({1} prefab children the map does not save, {2} removed and {3} entities loading does not create listed), {4} roots"), FText::AsNumber(Model.Num()), FText::AsNumber(NumUnsavedPrefabChildrenListed), FText::AsNumber(Model.NumRemoved()), FText::AsNumber(Model.NumNotCreatedItems()), FText::AsNumber(Store.NumRoots()));
 		}
-		return FText::Format(LOCTEXT("StatusFiltered", "{0} entities, {1} roots, {2} shown"), FText::AsNumber(Store.Num()),
-			FText::AsNumber(Store.NumRoots()), FText::AsNumber(Model.NumFiltered()));
+		return FText::Format(LOCTEXT("StatusFiltered", "{0} entities ({1} prefab children the map does not save, {2} removed and {3} entities loading does not create listed), {4} roots, {5} shown"), FText::AsNumber(Model.Num()), FText::AsNumber(NumUnsavedPrefabChildrenListed), FText::AsNumber(Model.NumRemoved()), FText::AsNumber(Model.NumNotCreatedItems()), FText::AsNumber(Store.NumRoots()), FText::AsNumber(Model.NumFiltered()));
 	}
 
-	TSharedRef<ITableRow> SEntityMetaDataViewer::OnGenerateRow(FItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
+	TSharedRef<ITableRow> Editor::Viewer::SEntityMetaDataViewer::OnGenerateRow(FItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
 	{
-		return SNew(Private::SEntityMetaDataRow, OwnerTable, Item);
+		return SNew(SEntityMetaDataRow, OwnerTable, Item);
 	}
 
-	void SEntityMetaDataViewer::OnGetChildren(FItemPtr Item, TArray<FItemPtr>& OutChildren)
+	void Editor::Viewer::SEntityMetaDataViewer::OnGetChildren(FItemPtr Item, TArray<FItemPtr>& OutChildren)
 	{
 		OutChildren = Item->FilteredChildren;
 	}
 
-	void SEntityMetaDataViewer::OnSelectionChanged(FItemPtr Item, ESelectInfo::Type SelectInfo)
+	void Editor::Viewer::SEntityMetaDataViewer::OnSelectionChanged(FItemPtr InItem, ESelectInfo::Type InSelectInfo)
 	{
 		if (bRestoringSelection)
 		{
 			return;
 		}
-		SelectedPath = Item ? Item->Path : FSoftObjectPath();
+		SelectedPath = InItem ? InItem->Path : FSoftObjectPath();
+		SelectedItem = InItem;
+		SelectedStoreEntityNotCreated = InItem && InItem->bNotCreated ? InItem->StoreEntityId : FEntityMetaDataId();
+		bSelectionNotCreated = InItem && InItem->bNotCreated;
+		bSelectionRemoved = InItem && InItem->bRemoved;
+		bSelectionUnsavedPrefabChild = InItem && InItem->bUnsavedPrefabChild;
 		RefreshDetails();
 	}
 
-	TSharedPtr<SWidget> SEntityMetaDataViewer::OnContextMenuOpening()
+	TSharedPtr<SWidget> Editor::Viewer::SEntityMetaDataViewer::OnContextMenuOpening()
 	{
 		const TArray<FItemPtr> Selection = TreeView->GetSelectedItems();
 		if (Selection.IsEmpty())
@@ -646,24 +1175,24 @@ namespace UE::EntityMetaData::Editor
 		return MenuBuilder.MakeWidget();
 	}
 
-	void SEntityMetaDataViewer::ExpandAll(const TArray<FItemPtr>& Items)
+	void Editor::Viewer::SEntityMetaDataViewer::ExpandAll(const TArray<FItemPtr>& InItems)
 	{
-		for (const FItemPtr& Item : Items)
+		for (const FItemPtr& Item : InItems)
 		{
 			TreeView->SetItemExpansion(Item, true);
 			ExpandAll(Item->FilteredChildren);
 		}
 	}
 
-	void SEntityMetaDataViewer::CopyToClipboard(FString Text) const
+	void Editor::Viewer::SEntityMetaDataViewer::CopyToClipboard(FString InText) const
 	{
-		FPlatformApplicationMisc::ClipboardCopy(*Text);
+		FPlatformApplicationMisc::ClipboardCopy(*InText);
 	}
 
-	void SEntityMetaDataViewer::BrowseToPackage(FName PackageName) const
+	void Editor::Viewer::SEntityMetaDataViewer::BrowseToPackage(FName InPackageName) const
 	{
 		TArray<FAssetData> Assets;
-		IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, Assets, /*bIncludeOnlyOnDiskAssets*/ true);
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(InPackageName, Assets, /*bIncludeOnlyOnDiskAssets*/ true);
 		if (!Assets.IsEmpty())
 		{
 			FContentBrowserModule& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
@@ -671,10 +1200,194 @@ namespace UE::EntityMetaData::Editor
 		}
 	}
 
-	void SEntityMetaDataViewer::RefreshDetails()
+	void Editor::Viewer::SEntityMetaDataViewer::RefreshGrid()
 	{
+		LevelsReport = Read::FEntityInheritanceLevelsReport();
+		GridModel.Reset();
+		GridHeaderText = LOCTEXT("GridNoSelection", "Select an entity to see its values, level by level.");
+		GridHeaderNames.Reset();
+
+		Read::FResolvedEntityTree* Tree = GetResolvedTree();
+		const FItemPtr Item = GetSelectedItem();
+		if (Item.IsValid())
+		{
+			// Every line about the entity starts with its name
+			GridHeaderNames.Add(Item->Name);
+		}
+		else if (!SelectedPath.IsNull())
+		{
+			// The selection is kept while the tree does not list the entity: ticking the option again brings the entity and its selection back
+			GridHeaderText = LOCTEXT("GridNotInTree", "Not in the tree: hidden by the current options, or no longer in the store.");
+		}
+		if (Item.IsValid() && Item->bNotCreated)
+		{
+			// A store entity loading does not create: its levels read from the store by its record, as for a node
+			const FText Issues = Item->NotCreatedIssues != EIssue::None ? FText::FromString(LexToString(Item->NotCreatedIssues)) : LOCTEXT("GridNotCreatedNoIssue", "left out by a removal, or under a record loading does not create");
+			if (Tree != nullptr && Tree->GetStore().IsValid(Item->StoreEntityId))
+			{
+				// As for a node: levels with no composed record still fill the grid
+				Read::GetEntityLevelsReport(Tree->GetStore(), Item->StoreEntityId, Tree->GetClassMetaData(), LevelsReport);
+				if (!LevelsReport.Levels.IsEmpty() || LevelsReport.Composed.IsSet())
+				{
+					GridModel.Build(LevelsReport, GridOptions);
+				}
+			}
+			GridHeaderText = FText::Format(LOCTEXT("GridNotCreated", "{0}: in the store, but loading does not create it ({1})"), FText::FromName(Item->Name), Issues);
+		}
+		else if (Item.IsValid() && Item->bRemoved)
+		{
+			GridHeaderText = FText::Format(LOCTEXT("GridRemoved", "{0}: removed at {1} (loading does not create it: nothing to read)"), FText::FromName(Item->Name), FText::FromName(Item->RemovedAt));
+			GridHeaderNames.Add(Item->RemovedAt);
+		}
+		else if (Tree != nullptr && Item.IsValid())
+		{
+			// Read when selected, for this entity only: each of its levels read again with the inputs compose used (GetEntityLevelsReport)
+			const bool bVisited = Tree->IsValid(Item->Node);
+			if (bVisited)
+			{
+				Read::GetEntityLevelsReport(*Tree, Item->Node, LevelsReport);
+			}
+			if (!bVisited)
+			{
+				GridHeaderText = LOCTEXT("GridEntityGone", "The entity is no longer in the resolved tree.");
+				GridHeaderNames.Reset();
+			}
+			else if (LevelsReport.Levels.IsEmpty() && !LevelsReport.Composed.IsSet())
+			{
+				GridHeaderText = FText::Format(LOCTEXT("GridNotComposed", "{0}: no level records (its store is not composed yet, or no level has a record)"), FText::FromName(Item->Name));
+			}
+			else
+			{
+				GridModel.Build(LevelsReport, GridOptions);
+				GridHeaderText = FText::Format(LOCTEXT("GridHeader", "{0}{1}: {2}"), FText::FromName(Item->Name), Item->bUnsavedPrefabChild ? LOCTEXT("GridUnsavedPrefabChild", " (a prefab child the map does not save)") : FText::GetEmpty(), FText::FromString(LexToString(LevelsReport.EntityReadResult.Status)));
+			}
+		}
+		if (GridHeaderBox.IsValid())
+		{
+			GridHeaderBox->SetContent(MakeObjectNameText(GridHeaderText.ToString(), GridHeaderNames, FSlateColor::UseForeground()));
+		}
+		if (Grid.IsValid())
+		{
+			Grid->SetModel(GridModel, bAutoExpandGrid);
+		}
+	}
+
+	FText Editor::Viewer::SEntityMetaDataViewer::GetGridHeaderText() const
+	{
+		return GridHeaderText;
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::RebuildGridFromLevelsReport()
+	{
+		GridModel.Reset();
+		if (!LevelsReport.Levels.IsEmpty() || LevelsReport.Composed.IsSet())
+		{
+			GridModel.Build(LevelsReport, GridOptions);
+		}
+		if (Grid.IsValid())
+		{
+			Grid->SetModel(GridModel, bAutoExpandGrid);
+		}
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::SetShowInheritedFields(bool bInShow)
+	{
+		GridOptions.bShowInheritedFields = bInShow;
+		RebuildGridFromLevelsReport();
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::SetGridView(EGridView InView)
+	{
+		if (GridOptions.View != InView)
+		{
+			// The tree and its selection are left as they are: only the grid is rebuilt
+			GridOptions.View = InView;
+			RebuildGridFromLevelsReport();
+		}
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::SetOnlyEntityLevel(bool bInOnly)
+	{
+		GridOptions.bOnlyEntityLevel = bInOnly;
+		RebuildGridFromLevelsReport();
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::SetAutoExpand(bool bInAutoExpand)
+	{
+		bAutoExpandGrid = bInAutoExpand;
+		if (GConfig != nullptr)
+		{
+			GConfig->SetBool(SettingsSection, AutoExpandKey, bAutoExpandGrid, GEditorPerProjectIni);
+		}
+		if (Grid.IsValid())
+		{
+			Grid->SetModel(GridModel, bAutoExpandGrid);
+		}
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::SetShowUnsavedPrefabChildren(bool bInShow)
+	{
+		if (TreeOptions.bShowUnsavedPrefabChildren != bInShow)
+		{
+			TreeOptions.bShowUnsavedPrefabChildren = bInShow;
+			Rebuild();
+		}
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::SetShowStoreEntitiesNotCreated(bool bInShow)
+	{
+		if (TreeOptions.bShowStoreEntitiesNotCreated != bInShow)
+		{
+			TreeOptions.bShowStoreEntitiesNotCreated = bInShow;
+			Rebuild();
+		}
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::SetShowRemoved(bool bInShow)
+	{
+		if (TreeOptions.bShowRemoved == bInShow && GridOptions.bShowRemoved == bInShow)
+		{
+			return;
+		}
+		// The tree's removed entities and the grid's removed components follow the one option; Rebuild refreshes the grid too
+		TreeOptions.bShowRemoved = bInShow;
+		GridOptions.bShowRemoved = bInShow;
+		Rebuild();
+	}
+
+	TSharedRef<SWidget> Editor::Viewer::SEntityMetaDataViewer::MakeOptionsMenu()
+	{
+		// Stays open on a toggle, so several options can be changed in a row
+		FMenuBuilder Menu(/*bInShouldCloseWindowAfterMenuSelection*/ false, nullptr);
+		Menu.BeginSection(TEXT("Tree"), LOCTEXT("OptionsTree", "Tree"));
+		Menu.AddMenuEntry(TAttribute<FText>::CreateSP(this, &SEntityMetaDataViewer::GetShowUnsavedPrefabChildrenText), LOCTEXT("ShowUnsavedPrefabChildrenTooltip", "Children a prefab's template has that no package of this map saves (for example a child added to the prefab after the map was saved): loading creates them from the prefab."), FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([this]() { SetShowUnsavedPrefabChildren(!GetShowUnsavedPrefabChildren()); }), FCanExecuteAction(), FIsActionChecked::CreateLambda([this]() { return GetShowUnsavedPrefabChildren(); })), NAME_None, EUserInterfaceActionType::ToggleButton);
+		Menu.AddMenuEntry(LOCTEXT("ShowRemoved", "Show removed"), LOCTEXT("ShowRemovedTooltip", "Keep what a level removed, greyed: the child entities in the tree, the components in the grid"), FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([this]() { SetShowRemoved(!GetShowRemoved()); }), FCanExecuteAction(), FIsActionChecked::CreateLambda([this]() { return GetShowRemoved(); })), NAME_None, EUserInterfaceActionType::ToggleButton);
+		Menu.AddMenuEntry(TAttribute<FText>::CreateSP(this, &SEntityMetaDataViewer::GetShowStoreEntitiesNotCreatedText), LOCTEXT("ShowStoreEntitiesNotCreatedTooltip", "Entities the store holds that loading does not create (their template child is gone, their class is missing, or their parent's level removed them), with every entity the store holds under them, greyed."), FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([this]() { SetShowStoreEntitiesNotCreated(!GetShowStoreEntitiesNotCreated()); }), FCanExecuteAction(), FIsActionChecked::CreateLambda([this]() { return GetShowStoreEntitiesNotCreated(); })), NAME_None, EUserInterfaceActionType::ToggleButton);
+		Menu.EndSection();
+		Menu.BeginSection(TEXT("Grid"), LOCTEXT("OptionsGrid", "Grid"));
+		Menu.AddMenuEntry(LOCTEXT("ShowInherited", "Show inherited fields"), LOCTEXT("ShowInheritedTooltip", "Also list every field of the metadata structs: the ones no level sets are greyed, with their class default"), FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([this]() { SetShowInheritedFields(!GetShowInheritedFields()); }), FCanExecuteAction(), FIsActionChecked::CreateLambda([this]() { return GetShowInheritedFields(); })), NAME_None, EUserInterfaceActionType::ToggleButton);
+		Menu.AddMenuEntry(LOCTEXT("AutoExpand", "Auto-expand"), LOCTEXT("AutoExpandTooltip", "Open every row of the grid when an entity is selected: components, subobjects, structs and metadata structs (the removed components stay closed)"), FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([this]() { SetAutoExpand(!GetAutoExpand()); }), FCanExecuteAction(), FIsActionChecked::CreateLambda([this]() { return GetAutoExpand(); })), NAME_None, EUserInterfaceActionType::ToggleButton);
+		Menu.EndSection();
+		return Menu.MakeWidget();
+	}
+
+	FText Editor::Viewer::SEntityMetaDataViewer::GetShowStoreEntitiesNotCreatedText() const
+	{
+		return FText::Format(LOCTEXT("ShowStoreEntitiesNotCreated", "Show entities loading does not create ({0})"), FText::AsNumber(Model.NumStoreEntitiesNotCreated()));
+	}
+
+	FText Editor::Viewer::SEntityMetaDataViewer::GetShowUnsavedPrefabChildrenText() const
+	{
+		return FText::Format(LOCTEXT("ShowUnsavedPrefabChildren", "Show prefab children the map does not save ({0})"), FText::AsNumber(Model.NumUnsavedPrefabChildren()));
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::RefreshDetails()
+	{
+		RefreshGrid();
 		DetailsBox->ClearChildren();
 		DetailsStructs.Reset();
+		DisplayedLines.Reset();
+		DetailsMessages.Reset();
 
 		// Reuses the views from the previous selection in order, so a column width the user dragged stays: a new view starts at the default
 		int32 NumViewsUsed = 0;
@@ -685,6 +1398,7 @@ namespace UE::EntityMetaData::Editor
 
 		auto AddLine = [this](const FText& Text)
 		{
+			DetailsMessages.Add(Text);
 			DetailsBox->AddSlot()
 			.AutoHeight()
 			.Padding(4.0f, 2.0f)
@@ -695,18 +1409,35 @@ namespace UE::EntityMetaData::Editor
 			];
 		};
 
-		const UEntityWorldMetaData* Subsystem = WorldMetaData.Get();
-		if (!Subsystem || SelectedPath.IsNull())
+#if WITH_DEV_AUTOMATION_TESTS
+		++NumDetailsRefreshesForTests;
+#endif
+		const Read::FResolvedEntityTree* Tree = GetResolvedTree();
+		if (Tree == nullptr || SelectedPath.IsNull())
 		{
 			AddLine(LOCTEXT("NoSelection", "Select an entity to see its metadata."));
 			return;
 		}
 
-		const FEntityMetaDataStore& Store = Subsystem->GetStore();
-		const FEntityMetaDataId Id = Store.FindEntity(SelectedPath);
-		if (!Id.IsSet())
+		// The record through the selected item (its node's binding, or a store entity loading does not create's own id), never by path: a removed
+		// child or a prefab child the map does not save has no record, even where a record of the store has the same path
+		const FEntityMetaDataStore& Store = Tree->GetStore();
+		const FItemPtr Item = GetSelectedItem();
+		const FEntityMetaDataId Id = Item.IsValid() ? FEntityMetaDataTreeModel::GetStoreEntityId(*Tree, *Item) : FEntityMetaDataId();
+		if (!Id.IsSet() || !Store.IsValid(Id))
 		{
-			AddLine(LOCTEXT("EntityGone", "The entity is no longer in the store."));
+			if (Item.IsValid() && Item->bRemoved)
+			{
+				AddLine(FText::Format(LOCTEXT("RemovedEntity", "A child entity removed at {0}: loading does not create it, no package saves it."), FText::FromName(Item->RemovedAt)));
+				return;
+			}
+			if (!Item.IsValid())
+			{
+				// Not listed: an option of the tree hides it (a prefab child the map does not save, a removed child), or it is gone
+				AddLine(LOCTEXT("EntityNotInTree", "Not in the tree: hidden by the current options, or no longer in the store."));
+				return;
+			}
+			AddLine(Item->bUnsavedPrefabChild ? LOCTEXT("UnsavedPrefabChild", "A child of a prefab's template that no package of this map saves: no record of its own in the store, loading creates it from the prefab, every value comes from its prefab levels (the grid).") : LOCTEXT("EntityGone", "The entity is no longer in the store."));
 			return;
 		}
 
@@ -738,7 +1469,7 @@ namespace UE::EntityMetaData::Editor
 			{
 				View->GetDetailsView()->RegisterInstancedCustomPropertyLayout(FEntityMetaDataViewerEntityInfo::StaticStruct(), FOnGetDetailCustomizationInstance::CreateLambda([]()
 				{
-					return MakeShared<Private::FEntityInfoCustomization>();
+					return MakeShared<FEntityInfoCustomization>();
 				}));
 			}
 			View->SetStructureData(Struct);
@@ -750,8 +1481,8 @@ namespace UE::EntityMetaData::Editor
 		const TSharedRef<FStructOnScope> InfoStruct = MakeShared<FStructOnScope>(FEntityMetaDataViewerEntityInfo::StaticStruct());
 		FEntityMetaDataViewerEntityInfo& Info = *reinterpret_cast<FEntityMetaDataViewerEntityInfo*>(InfoStruct->GetStructMemory());
 		const FTopLevelAssetPath& ClassPath = Store.GetClassPath(Id);
-		Info.Entity = SelectedPath.ToString();
-		Info.Class = ClassPath.IsNull() ? Private::GetClassText(ClassPath).ToString() : ClassPath.ToString();
+		Info.Entity = Item->Path.ToString();
+		Info.Class = ClassPath.IsNull() ? GetClassText(ClassPath).ToString() : ClassPath.ToString();
 		Info.Package = Store.GetPackageName(Id).ToString();
 		Info.File = Store.GetPackageFilename(Id);
 		DetailsBox->AddSlot()
@@ -770,25 +1501,61 @@ namespace UE::EntityMetaData::Editor
 
 		for (const FMetadataRef& Ref : Metadata)
 		{
-			const UScriptStruct* Struct = Store.GetMetadataStruct(Ref);
+			// The record is the grid's: each level's values and what each level wrote
+			const UScriptStruct* SavedStruct = Store.GetMetadataStruct(Ref);
+			const UScriptStruct* Struct = SavedStruct;
 			const void* Memory = Store.GetMetadata(Ref);
-			if (!Struct || !Memory)
+			if (!Struct)
 			{
 				continue;
 			}
+			// Skipped before the unresolved object paths below: a saved record holds no hard object reference (its asset references are soft
+			// paths, so that reading metadata loads no asset), so it never has one to show
+			if (Struct == FEntityMetaDataSavedRecord::StaticStruct())
+			{
+				DisplayedLines.Add(
+				{
+					.Label = Struct->GetName(),
+					.Value = FString(TEXT("shown in the grid")),
+					.Tooltip = Struct->GetPathName(),
+				});
+				continue;
+			}
 
-			const TSharedRef<FStructOnScope> Copy = MakeShared<FStructOnScope>(Struct);
-			Struct->CopyScriptStruct(Copy->GetStructMemory(), Memory);
-
-			const TSharedRef<SVerticalBox> Body = SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
+			const TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
+			DisplayedLines.Add(
+			{
+				.Label = Struct->GetName(),
+				.Tooltip = Struct->GetPathName(),
+			});
+			TArray<FDisplayLine> Lines;
+			if (FViewerDisplays::Get().Describe({ .Store = Store, .Struct = *Struct, .Memory = Memory }, Lines))
+			{
+				// Decoded by the struct's display, instead of a details view of its raw fields
+				Body->AddSlot()
+				.AutoHeight()
+				[
+					MakeDisplayLinesWidget(Lines)
+				];
+				for (FDisplayLine& Line : Lines)
+				{
+					++Line.Depth;
+					DisplayedLines.Add(MoveTemp(Line));
+				}
+			}
+			else
+			{
+				const TSharedRef<FStructOnScope> Copy = MakeShared<FStructOnScope>(Struct);
+				Struct->CopyScriptStruct(Copy->GetStructMemory(), Memory);
+				Body->AddSlot()
 				.AutoHeight()
 				[
 					MakeReadOnlyView(Copy)
 				];
+			}
 
 			TArray<FSoftObjectPath> UnresolvedPaths;
-			Store.GetUnresolvedObjectPaths(Id, Struct, UnresolvedPaths);
+			Store.GetUnresolvedObjectPaths(Id, SavedStruct, UnresolvedPaths);
 			for (const FSoftObjectPath& UnresolvedPath : UnresolvedPaths)
 			{
 				Body->AddSlot()
@@ -816,7 +1583,39 @@ namespace UE::EntityMetaData::Editor
 		}
 	}
 
-	void SEntityMetaDataViewer::ReleaseDetails(int32 NumViewsUsed)
+	TSharedRef<SWidget> Editor::Viewer::SEntityMetaDataViewer::MakeDisplayLinesWidget(TConstArrayView<FDisplayLine> InLines) const
+	{
+		const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+		for (const FDisplayLine& Line : InLines)
+		{
+			const FText Tooltip = FText::FromString(Line.Tooltip);
+			Box->AddSlot()
+			.AutoHeight()
+			.Padding(FMargin(4.0f + 16.0f * Line.Depth, 1.0f, 4.0f, 1.0f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.4f)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(Line.Label))
+					.ToolTipText(Tooltip)
+					.Font(Line.Value.IsEmpty() ? FAppStyle::GetFontStyle("BoldFont") : FAppStyle::GetFontStyle("NormalFont"))
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.6f)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(Line.Value))
+					.ToolTipText(Tooltip.IsEmpty() ? FText::FromString(Line.Value) : Tooltip)
+					.AutoWrapText(true)
+				]
+			];
+		}
+		return Box;
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::ReleaseDetails(int32 NumViewsUsed)
 	{
 		for (int32 Index = NumViewsUsed; Index < DetailsViews.Num(); ++Index)
 		{
@@ -824,9 +1623,40 @@ namespace UE::EntityMetaData::Editor
 		}
 	}
 
-	void SEntityMetaDataViewer::SelectEntity(const FSoftObjectPath& Path)
+#if WITH_DEV_AUTOMATION_TESTS
+	void Editor::Viewer::SEntityMetaDataViewer::SetTreeForTests(Read::FResolvedEntityTree* InTree)
 	{
-		const FItemPtr Item = Model.FindItem(Path);
+		// Unbound from the tree shown so far, then bound to the new one (Rebuild binds)
+		Unbind();
+		TreeForTests = InTree;
+		Rebuild();
+	}
+
+	TSharedRef<SWidget> Editor::Viewer::SEntityMetaDataViewer::MakeRowCellForTests(const TSharedPtr<FEntityMetaDataTreeItem>& InItem, FName InColumnId)
+	{
+		const TSharedRef<SEntityMetaDataRow> Row = SNew(SEntityMetaDataRow, TreeView.ToSharedRef(), InItem);
+		return Row->GenerateWidgetForColumn(InColumnId);
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::SelectItemForTests(const TSharedPtr<FEntityMetaDataTreeItem>& InItem)
+	{
+		TreeView->SetSelection(InItem, ESelectInfo::Direct);
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::NotifyStoreChangedForTests(const FEntityMetaDataStore& InStore, const FEntityMetaDataChanges& InChanges)
+	{
+		OnStoreChanged(InStore, InChanges);
+	}
+
+	void Editor::Viewer::SEntityMetaDataViewer::ApplyStoreChangesForTests()
+	{
+		ApplyStoreChanges();
+	}
+#endif
+
+	void Editor::Viewer::SEntityMetaDataViewer::SelectEntity(const FSoftObjectPath& InPath)
+	{
+		const FItemPtr Item = Model.FindItem(InPath);
 		if (!Item)
 		{
 			return;
@@ -844,7 +1674,7 @@ namespace UE::EntityMetaData::Editor
 		TreeView->RequestScrollIntoView(Item);
 	}
 
-	TSharedRef<SWidget> SEntityMetaDataViewer::MakeEventsPanel()
+	TSharedRef<SWidget> Editor::Viewer::SEntityMetaDataViewer::MakeEventsPanel()
 	{
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -898,20 +1728,20 @@ namespace UE::EntityMetaData::Editor
 				.HeaderRow
 				(
 					SNew(SHeaderRow)
-					+ SHeaderRow::Column(Private::ColumnTime)
+					+ SHeaderRow::Column(ColumnTime)
 					.DefaultLabel(LOCTEXT("ColumnTime", "Time"))
 					.FillWidth(0.12f)
-					+ SHeaderRow::Column(Private::ColumnKind)
+					+ SHeaderRow::Column(ColumnKind)
 					.DefaultLabel(LOCTEXT("ColumnKind", "Event"))
 					.FillWidth(0.13f)
-					+ SHeaderRow::Column(Private::ColumnDescription)
+					+ SHeaderRow::Column(ColumnDescription)
 					.DefaultLabel(LOCTEXT("ColumnDescription", "Description"))
 					.FillWidth(0.75f)
 				)
 			];
 	}
 
-	void SEntityMetaDataViewer::RebuildEvents()
+	void Editor::Viewer::SEntityMetaDataViewer::RebuildEvents()
 	{
 		bEventsRebuildPending = false;
 		if (!EventsView)
@@ -937,7 +1767,7 @@ namespace UE::EntityMetaData::Editor
 		for (int32 EventIndex = Events.Num() - 1; EventIndex >= 0; --EventIndex)
 		{
 			const TSharedRef<const FEntityMetaDataEvent>& Event = Events[EventIndex];
-			if (!Private::EventMatches(*Event, EventFilterText))
+			if (!EventMatches(*Event, EventFilterText))
 			{
 				continue;
 			}
@@ -977,19 +1807,19 @@ namespace UE::EntityMetaData::Editor
 		EventsView->RequestTreeRefresh();
 	}
 
-	void SEntityMetaDataViewer::OnEventFilterTextChanged(const FText& Text)
+	void Editor::Viewer::SEntityMetaDataViewer::OnEventFilterTextChanged(const FText& InText)
 	{
-		EventFilterText = Text.ToString();
+		EventFilterText = InText.ToString();
 		RebuildEvents();
 	}
 
-	FReply SEntityMetaDataViewer::OnClearEventsClicked()
+	FReply Editor::Viewer::SEntityMetaDataViewer::OnClearEventsClicked()
 	{
 		FEntityMetaDataEventLog::Get().Clear();
 		return FReply::Handled();
 	}
 
-	FText SEntityMetaDataViewer::GetEventsStatusText() const
+	FText Editor::Viewer::SEntityMetaDataViewer::GetEventsStatusText() const
 	{
 		const int32 NumEvents = FEntityMetaDataEventLog::Get().GetEvents().Num();
 		if (EventFilterText.IsEmpty())
@@ -999,22 +1829,22 @@ namespace UE::EntityMetaData::Editor
 		return FText::Format(LOCTEXT("EventsStatusFiltered", "{0} of {1} events"), FText::AsNumber(EventItems.Num()), FText::AsNumber(NumEvents));
 	}
 
-	TSharedRef<ITableRow> SEntityMetaDataViewer::OnGenerateEventRow(FEventItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
+	TSharedRef<ITableRow> Editor::Viewer::SEntityMetaDataViewer::OnGenerateEventRow(FEventItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
 	{
-		return SNew(Private::SEntityMetaDataEventRow<FEventItem>, OwnerTable, Item);
+		return SNew(SEntityMetaDataEventRow<FEventItem>, OwnerTable, Item);
 	}
 
-	void SEntityMetaDataViewer::OnGetEventChildren(FEventItemPtr Item, TArray<FEventItemPtr>& OutChildren)
+	void Editor::Viewer::SEntityMetaDataViewer::OnGetEventChildren(FEventItemPtr Item, TArray<FEventItemPtr>& OutChildren)
 	{
 		OutChildren = Item->Lines;
 	}
 
-	void SEntityMetaDataViewer::OnEventSelectionChanged(FEventItemPtr Item, ESelectInfo::Type SelectInfo)
+	void Editor::Viewer::SEntityMetaDataViewer::OnEventSelectionChanged(FEventItemPtr InItem, ESelectInfo::Type InSelectInfo)
 	{
 		// A line about an entity the user picks selects it in the tree; not a selection RebuildEvents restores
-		if (Item && Item->LineIndex != INDEX_NONE && SelectInfo != ESelectInfo::Direct)
+		if (InItem && InItem->LineIndex != INDEX_NONE && InSelectInfo != ESelectInfo::Direct)
 		{
-			const FSoftObjectPath& EntityPath = Item->Event->Lines[Item->LineIndex].EntityPath;
+			const FSoftObjectPath& EntityPath = InItem->Event->Lines[InItem->LineIndex].EntityPath;
 			if (!EntityPath.IsNull())
 			{
 				SelectEntity(EntityPath);
@@ -1022,19 +1852,16 @@ namespace UE::EntityMetaData::Editor
 		}
 	}
 
-	const FName FEntityMetaDataViewerTab::TabId(TEXT("EntityMetaDataViewer"));
+	const FName Editor::Viewer::FEntityMetaDataViewerTab::TabId(TEXT("EntityMetaDataViewer"));
 
-	namespace Private
-	{
-		/** The nomad tab has a single instance: the last one spawned, and its viewer. */
-		static TWeakPtr<SDockTab> SpawnedTab;
-		static TWeakPtr<SEntityMetaDataViewer> SpawnedViewer;
+	/** The nomad tab has a single instance: the last one spawned, and its viewer. */
+	static TWeakPtr<SDockTab> SpawnedTab;
+	static TWeakPtr<SEntityMetaDataViewer> SpawnedViewer;
 
-		/** Subscribed from Register to Unregister, so no delegate outlives the module, even with the tab open. */
-		static FDelegateHandle ActiveTabChangedHandle;
-	}
+	/** Subscribed from Register to Unregister, so no delegate outlives the module, even with the tab open. */
+	static FDelegateHandle ActiveTabChangedHandle;
 
-	void FEntityMetaDataViewerTab::Register()
+	void Editor::Viewer::FEntityMetaDataViewerTab::Register()
 	{
 		if (!FSlateApplication::IsInitialized())
 		{
@@ -1047,11 +1874,11 @@ namespace UE::EntityMetaData::Editor
 		// Activating the tab rebuilds it: rescans run from the console and class reads are not broadcast. Not OnTabActivated: it also
 		// fires on each focus change inside the active tab, and a rebuild there destroys the widget being clicked, such as a details
 		// view's column splitter mid-drag.
-		Private::ActiveTabChangedHandle = FGlobalTabmanager::Get()->OnActiveTabChanged_Subscribe(FOnActiveTabChanged::FDelegate::CreateLambda(
+		ActiveTabChangedHandle = FGlobalTabmanager::Get()->OnActiveTabChanged_Subscribe(FOnActiveTabChanged::FDelegate::CreateLambda(
 			[](TSharedPtr<SDockTab> PreviousTab, TSharedPtr<SDockTab> NewTab)
 			{
-				const TSharedPtr<SEntityMetaDataViewer> PinnedViewer = Private::SpawnedViewer.Pin();
-				if (PinnedViewer && NewTab && NewTab == Private::SpawnedTab.Pin())
+				const TSharedPtr<SEntityMetaDataViewer> PinnedViewer = SpawnedViewer.Pin();
+				if (PinnedViewer && NewTab && NewTab == SpawnedTab.Pin())
 				{
 					PinnedViewer->Rebuild();
 				}
@@ -1067,8 +1894,8 @@ namespace UE::EntityMetaData::Editor
 					Viewer
 				];
 
-			Private::SpawnedTab = Tab;
-			Private::SpawnedViewer = Viewer;
+			SpawnedTab = Tab;
+			SpawnedViewer = Viewer;
 			return Tab;
 		}))
 		.SetDisplayName(LOCTEXT("TabTitle", "Entity Metadata"))
@@ -1077,17 +1904,22 @@ namespace UE::EntityMetaData::Editor
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassViewer.TabIcon"));
 	}
 
-	void FEntityMetaDataViewerTab::Unregister()
+	void Editor::Viewer::FEntityMetaDataViewerTab::Unregister()
 	{
 		FEntityMetaDataEventLog::Get().Stop();
 		if (FSlateApplication::IsInitialized())
 		{
-			FGlobalTabmanager::Get()->OnActiveTabChanged_Unsubscribe(Private::ActiveTabChangedHandle);
+			FGlobalTabmanager::Get()->OnActiveTabChanged_Unsubscribe(ActiveTabChangedHandle);
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabId);
 		}
-		Private::ActiveTabChangedHandle.Reset();
-		Private::SpawnedTab.Reset();
-		Private::SpawnedViewer.Reset();
+		ActiveTabChangedHandle.Reset();
+		SpawnedTab.Reset();
+		SpawnedViewer.Reset();
+	}
+
+	TSharedPtr<Editor::Viewer::SEntityMetaDataViewer> Editor::Viewer::FEntityMetaDataViewerTab::FindViewer()
+	{
+		return SpawnedTab.IsValid() ? SpawnedViewer.Pin() : nullptr;
 	}
 }
 

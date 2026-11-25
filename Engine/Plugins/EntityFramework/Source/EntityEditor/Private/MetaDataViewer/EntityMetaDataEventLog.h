@@ -21,7 +21,7 @@ class UEntityClassMetaData;
 class UEntityWorldMetaData;
 class UPackage;
 
-namespace UE::EntityMetaData::Editor
+namespace UE::EntityMetaData::Editor::Viewer
 {
 	enum class EEntityMetaDataEventKind : uint8
 	{
