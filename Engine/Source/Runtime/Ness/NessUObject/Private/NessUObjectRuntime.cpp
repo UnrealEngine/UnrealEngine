@@ -283,7 +283,6 @@ const IDynamicIds& GetUEDynamicIds() { return GUEDynamicIds; }
 FGlobals::FGlobals(const FGlobalIds& Ids)
 : Enums(Ids.Debug)
 , Schemas(Ids.Debug)
-, Metadata(Ids.Debug)
 , Customs(Ids.Debug)
 , Factories(MakeUnique<FPropertyBindingFactories>())
 {}
@@ -297,65 +296,6 @@ FGlobals GUE(GIds);
 FBindContext FDefaultRuntime::MakeBindContext(const FCustomBindings& Customs)
 {
 	return FBindContext{FBindings{GUE.Schemas, Customs}, GUEDynamicIds};
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct FStructMetadata::FEntry
-{
-	bool IsValid() const
-	{
-		return !MemberFlags.IsEmpty();
-	}
-
-	void Reset()
-	{
-		MemberFlags.Empty();
-		StructFlags = CPF_None;
-	}
-
-	EPropertyFlags StructFlags = CPF_None;	// Cached union of MemberFlags
-	TArray<EPropertyFlags> MemberFlags;
-};
-
-FStructMetadata::FStructMetadata(FDebugIds In)
-: Debug(In)
-{}
-
-FStructMetadata::~FStructMetadata() = default;
-
-void FStructMetadata::BindMetadata(FBindId Id, TConstArrayView<EPropertyFlags> Members)
-{
-	if (Id.Idx >= static_cast<uint32>(Entries.Num()))
-	{
-		Entries.SetNum(Id.Idx + 1);
-	}
-	checkf(!Entries[Id.Idx].IsValid(), TEXT("'%s' metadata already bound"), *Debug.Print(Id));
-
-	EPropertyFlags StructFlags = CPF_None;
-	for (EPropertyFlags Flags : Members)
-	{
-		StructFlags |= Flags;
-	}
-	Entries[Id.Idx] = { StructFlags, TArray<EPropertyFlags>(Members) };
-}
-
-void FStructMetadata::DropMetadata(FBindId Id)
-{
-	checkf(Id.Idx < (uint32)Entries.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
-	Entries[Id.Idx].Reset();
-}
-
-EPropertyFlags FStructMetadata::GetStructFlags(FBindId Id) const
-{
-	checkf(Id.Idx < (uint32)Entries.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
-	return Entries[Id.Idx].StructFlags;
-}
-
-TConstArrayView<EPropertyFlags> FStructMetadata::GetMemberFlags(FBindId Id) const
-{
-	checkf(Id.Idx < (uint32)Entries.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
-	return Entries[Id.Idx].MemberFlags;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

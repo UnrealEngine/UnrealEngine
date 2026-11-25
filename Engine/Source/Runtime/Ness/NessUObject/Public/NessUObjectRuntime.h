@@ -55,22 +55,26 @@ private:
 	TSet<FBindId>	Ids;
 };
 
-struct FStructMetadata
+enum class EMemberFlags : uint8
 {
-	explicit FStructMetadata(FDebugIds In);
-	~FStructMetadata();
-
-	void 							BindMetadata(FBindId Id, TConstArrayView<EPropertyFlags> Members);
-	void							DropMetadata(FBindId Id);
-
-	EPropertyFlags					GetStructFlags(FBindId Id) const;
-	TConstArrayView<EPropertyFlags> GetMemberFlags(FBindId Id) const;
-
-private:
-	struct FEntry;
-	TArray<FEntry>	Entries;
-	FDebugIds		Debug;
+	None						= 0,
+	Transient					= 1 << 0,
+	DuplicateTransient			= 1 << 1,
+	NonPIEDuplicateTransient	= 1 << 2,
+	NonTransactional			= 1 << 3,
+	EditorOnly					= 1 << 4,
+	SaveGame					= 1 << 5,
+	NeverOverriden				= 1 << 6,
+	AlwaysOverriden				= 1 << 7,
 };
+ENUM_CLASS_FLAGS(EMemberFlags);
+
+inline EMemberFlags GetMemberFlags(const FStructDeclaration& Declaration, int32 MemberIdx)
+{
+	check(MemberIdx >= 0 && MemberIdx < Declaration.NumMembers);
+	TConstArrayView<EMemberFlags> Flags = Declaration.GetMetadata<EMemberFlags>();
+	return Flags.IsEmpty() ? EMemberFlags::None : Flags[MemberIdx];
+}
 
 struct FPropertyBindingFactories;
 
@@ -81,7 +85,6 @@ struct FGlobals
 
 	FEnumDeclarations			Enums;
 	FSchemaBindings				Schemas;
-	FStructMetadata 			Metadata;
 	FCustomBindingsBottom		Customs;
 	FDefaultStructs				Defaults;
 	FUnsupportedStructIds		UnsupportedStructs;

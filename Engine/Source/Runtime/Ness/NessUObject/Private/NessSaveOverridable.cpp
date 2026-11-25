@@ -115,13 +115,12 @@ static void SaveSchemaBoundStructOverrides(FMemberBuilder& Out, const void* Stru
 	{
 		if (Declaration.Occupancy == EMemberPresence::AllowSparse)
 		{
-			TConstArrayView<EPropertyFlags> MemberFlags = GUE.Metadata.GetMemberFlags(StructId);
 			TConstArrayView<FMemberId> MemberNames = Declaration.GetMemberOrder();
 			for (int32 Index = 0; Index < MemberNames.Num(); ++Index)
 			{
-				EPropertyFlags Flags = MemberFlags[Index];
+				EMemberFlags Flags = GetMemberFlags(Declaration, Index);
 				
-				if ((Flags & CPF_ExperimentalNeverOverriden) != 0)
+				if (EnumHasAnyFlags(Flags, EMemberFlags::NeverOverriden))
 				{
 					It.SkipMember();
 					continue;
@@ -129,7 +128,7 @@ static void SaveSchemaBoundStructOverrides(FMemberBuilder& Out, const void* Stru
 
 				FMemberId Name = MemberNames[Index];
 				const FOverriddenPropertyNode* SubOverride = nullptr;
-				if ((Flags & CPF_ExperimentalAlwaysOverriden) != 0)
+				if (EnumHasAnyFlags(Flags, EMemberFlags::AlwaysOverriden))
 				{
 					SubOverride = &DummyReplaceOverride;
 				}

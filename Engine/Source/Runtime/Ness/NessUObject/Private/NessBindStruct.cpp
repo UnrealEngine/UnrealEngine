@@ -13,6 +13,7 @@
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessVisitMember.h"
+#include "Algo/AnyOf.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
@@ -330,6 +331,22 @@ static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+static EMemberFlags ToMemberFlags(EPropertyFlags In)
+{
+	EMemberFlags Out = EMemberFlags::None;
+	Out |= EnumHasAnyFlags(In, CPF_Transient)					? EMemberFlags::Transient					: EMemberFlags::None;
+	Out |= EnumHasAnyFlags(In, CPF_DuplicateTransient)			? EMemberFlags::DuplicateTransient			: EMemberFlags::None;
+	Out |= EnumHasAnyFlags(In, CPF_NonPIEDuplicateTransient)	? EMemberFlags::NonPIEDuplicateTransient	: EMemberFlags::None;
+	Out |= EnumHasAnyFlags(In, CPF_NonTransactional)			? EMemberFlags::NonTransactional			: EMemberFlags::None;
+	Out |= EnumHasAnyFlags(In, CPF_EditorOnly)					? EMemberFlags::EditorOnly					: EMemberFlags::None;
+	Out |= EnumHasAnyFlags(In, CPF_SaveGame)					? EMemberFlags::SaveGame					: EMemberFlags::None;
+	Out |= EnumHasAnyFlags(In, CPF_ExperimentalNeverOverriden)	? EMemberFlags::NeverOverriden				: EMemberFlags::None;
+	Out |= EnumHasAnyFlags(In, CPF_ExperimentalAlwaysOverriden)	? EMemberFlags::AlwaysOverriden				: EMemberFlags::None;
+	return Out;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FPropertyBinder
 {
 public:
@@ -341,7 +358,6 @@ public:
 	void											BindAllMembers();
 	void											Interlace(TConstArrayView<FAuxMember> Members);
 	TConstArrayView<FMemberBinding>					GetMembers() const { return Members; }
-	TConstArrayView<EPropertyFlags>					GetMembersFlags() const { return MemberFlags; }
 	TConstArrayView<FIndexedEnum>					GetEnumDependencies() const { return EnumDependencies; }
 	TConstArrayView<FIndexedStruct>					GetStructDependencies() const { return StructDependencies; }
 
@@ -363,7 +379,7 @@ private:
 	TArray<FMemberId, TInlineAllocator<64>>			Names;
 	TArray<FMemberBinding, TInlineAllocator<64>>	Members;
 	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
-	TArray<EPropertyFlags, TInlineAllocator<64>>	MemberFlags;
+	TArray<EMemberFlags, TInlineAllocator<64>>		MemberFlags;
 
 	// BPVM only?
 	const FName										VerseFunctionProperty{"VerseFunctionProperty"};
@@ -659,12 +675,14 @@ void FPropertyBinder::BindMember(FProperty* Property)
 	Members.Emplace(BindProperty(Property));
 	Specs.Emplace(ToSpec(Members.Last()));
 	Names.Emplace(GIds.Indexer.NameMember(Property->GetFName()));
-	MemberFlags.Emplace(Property->PropertyFlags);
+	MemberFlags.Emplace(ToMemberFlags(Property->PropertyFlags));
 }
 
 FStructDeclarationPtr FPropertyBinder::Declare() const
 {
-	return Ness::Declare({LowerCast(Owner.Id), Super, 0, Occupancy, Names, {Specs}});
+	const bool bHasMetadata = Algo::AnyOf(MemberFlags, [](EMemberFlags Flags) { return Flags != EMemberFlags::None; });
+	const FMemberMetadataSpec Metadata = bHasMetadata ? MakeMemberMetadata(MakeConstArrayView(MemberFlags)) : FMemberMetadataSpec();
+	return Ness::Declare({LowerCast(Owner.Id), Super, 0, Occupancy, Names, {Specs}, Metadata});
 }
 
 void FPropertyBinder::BindAllMembers()
@@ -783,7 +801,6 @@ bool FStructSchemaBinder::Bind(FIndexedStruct Request)
 	Binder.BindAllMembers();
 
 	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
-	GUE.Metadata.BindMetadata(Id, Binder.GetMembersFlags());
 	AddDynamicStruct(Struct, Id);
 
 	if (IsUnsupported(Struct))
@@ -1148,7 +1165,6 @@ void DropStruct(const UStruct* Struct)
 		UnbindMembers(*Schema, GUE.Schemas.GetDeclaration(Id), Struct);
 
 		GUE.Schemas.DropStruct(Id);
-		GUE.Metadata.DropMetadata(Id);
 
 		if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
 		{
