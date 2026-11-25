@@ -3322,7 +3322,83 @@ namespace UnrealBuildTool
 			internal Task? _vniRun;
 		}
 
+		/// <summary>
+		/// Releases of the code gen mutexes that this process has scheduled, by mutex name
+		/// </summary>
+		private static readonly ConcurrentDictionary<string, Task> s_codeGenMutexReleases = [];
+
+		/// <summary>
+		/// Gets the platform and app name that the generated code folders of a makefile are named after, which name the mutex held while generating that code
+		/// </summary>
+		/// <param name="makefile">The makefile</param>
+		/// <returns>The platform folder and app name, or null if the makefile has no UObject or VNI modules</returns>
+		internal static (string Platform, string AppName)? GetCodeGenMutexKey(TargetMakefile makefile)
+		{
+			DirectoryReference? moduleDirectory = makefile.UObjectModules.FirstOrDefault()?.GeneratedCodeDirectory.Location ?? makefile.VNIModules.FirstOrDefault()?.GeneratedCodeDirectory.Location;
+
+			// Every module generates code in <base>/Intermediate/[External/]Build/<Platform>/<AppName>/Inc/[<BinariesSubFolder>/]<Module>/<UHT or VNI>,
+			// so the platform and app name of any module cover all generated code folders of the makefile
+			for (DirectoryReference? directory = moduleDirectory?.ParentDirectory?.ParentDirectory; directory != null; directory = directory.ParentDirectory)
+			{
+				if (directory.GetDirectoryName().Equals("Inc", StringComparison.OrdinalIgnoreCase) && directory.ParentDirectory is { ParentDirectory: { } platformDirectory } appDirectory)
+				{
+					return (platformDirectory.GetDirectoryName(), appDirectory.GetDirectoryName());
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Acquires the mutex held while generating code for an app, after this process has released it
+		/// </summary>
+		/// <param name="mutexName">Name of the mutex</param>
+		/// <param name="codeGenKey">Platform folder and app name that the code is generated for</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>The acquired mutex</returns>
+		private static IDisposable AcquireCodeGenMutex(string mutexName, (string Platform, string AppName) codeGenKey, ILogger logger)
+		{
+			if (s_codeGenMutexReleases.TryRemove(mutexName, out Task? release))
+			{
+				release.Wait();
+			}
+			if (!SingleInstanceMutex.TryAcquire(mutexName, out IDisposable? mutex))
+			{
+				logger.LogInformation("Waiting for another UnrealBuildTool process to generate code for {AppName} {Platform}", codeGenKey.AppName, codeGenKey.Platform);
+				mutex = SingleInstanceMutex.Acquire(mutexName);
+			}
+			return mutex;
+		}
+
+		/// <summary>
+		/// Runs the code generation of the given targets, holding a mutex for each app until its code generation has finished
+		/// </summary>
+		/// <param name="buildConfiguration">The build configuration</param>
+		/// <param name="contexts">Code gen contexts of the targets</param>
+		/// <param name="logger">Logger for output</param>
 		internal static void RunCodeGen(BuildConfiguration buildConfiguration, List<CodeGenContext> contexts, ILogger logger)
+		{
+			Dictionary<string, (IDisposable Mutex, List<Task> Work)> codeGenMutexes = [];
+			try
+			{
+				RunCodeGenContexts(buildConfiguration, contexts, codeGenMutexes, logger);
+			}
+			finally
+			{
+				foreach ((string mutexName, (IDisposable mutex, List<Task> work)) in codeGenMutexes)
+				{
+					s_codeGenMutexReleases[mutexName] = Task.WhenAll(work).ContinueWith(_ => mutex.Dispose(), TaskScheduler.Default);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Runs the code generation of the given targets
+		/// </summary>
+		/// <param name="buildConfiguration">The build configuration</param>
+		/// <param name="contexts">Code gen contexts of the targets</param>
+		/// <param name="codeGenMutexes">Code gen mutexes acquired by this run, by name, with the code gen tasks to finish before each is released</param>
+		/// <param name="logger">Logger for output</param>
+		private static void RunCodeGenContexts(BuildConfiguration buildConfiguration, List<CodeGenContext> contexts, Dictionary<string, (IDisposable Mutex, List<Task> Work)> codeGenMutexes, ILogger logger)
 		{
 			if (contexts.Count == 0)
 			{
@@ -3334,6 +3410,24 @@ namespace UnrealBuildTool
 
 			string GetTargetName(TargetDescriptor desc) => $"{desc.Name}-{desc.Platform}-{desc.Configuration}";
 
+			Dictionary<CodeGenContext, string> contextMutexNames = [];
+			SortedDictionary<string, (string Platform, string AppName)> codeGenKeys = new(StringComparer.Ordinal);
+			foreach (CodeGenContext context in contexts)
+			{
+				if (GetCodeGenMutexKey(context._makefile) is { } codeGenKey)
+				{
+					string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath($"UnrealBuildTool_CodeGen_{codeGenKey.Platform}_{codeGenKey.AppName}", Unreal.RootDirectory);
+					contextMutexNames.Add(context, mutexName);
+					codeGenKeys.TryAdd(mutexName, codeGenKey);
+				}
+			}
+
+			// Processes that need more than one of these mutexes take them in the same order, so they cannot deadlock
+			foreach ((string mutexName, (string Platform, string AppName) codeGenKey) in codeGenKeys)
+			{
+				codeGenMutexes.Add(mutexName, (AcquireCodeGenMutex(mutexName, codeGenKey, logger), []));
+			}
+
 			foreach (CodeGenContext context in contexts)
 			{
 				// Trace this target's code gen under the target it belongs to. The tasks started below capture
@@ -3342,6 +3436,8 @@ namespace UnrealBuildTool
 				using CurrentSpanScope spanScope = CurrentSpanScope.MakeCurrent(context._codeGenSpan);
 
 				TargetMakefile makefile = context._makefile;
+
+				contextMutexNames.TryGetValue(context, out string? mutexName);
 
 				foreach (GenerateHeaderFunc entry in context._generateHeaderFuncs)
 				{
@@ -3429,20 +3525,31 @@ namespace UnrealBuildTool
 
 				TargetDescriptor descriptor = context._descriptor;
 
-				if (makefile.UObjectModules.Count > 0)
+				try
 				{
-					// Because UHT execution runs alongside building the rest of the makefile, I suspect we need to pre-populate the cache
-					// for the makefile generation to correctly pick up source files.
-					UHTExecution.PrepopulateDirectoryCache(makefile.UObjectModules);
-					(Task? uhtRun, Task? uhtTimestamp) = UHTExecution.ExecuteHeaderToolIfNecessary(buildConfiguration, descriptor.ProjectFile, makefile, context._targetName!, logger);
-					context._uhtRun = uhtRun;
-					context._uhtTimestamp = uhtTimestamp;
-				}
+					if (makefile.UObjectModules.Count > 0)
+					{
+						// Because UHT execution runs alongside building the rest of the makefile, I suspect we need to pre-populate the cache
+						// for the makefile generation to correctly pick up source files.
+						UHTExecution.PrepopulateDirectoryCache(makefile.UObjectModules);
+						(Task? uhtRun, Task? uhtTimestamp) = UHTExecution.ExecuteHeaderToolIfNecessary(buildConfiguration, descriptor.ProjectFile, makefile, context._targetName!, logger);
+						context._uhtRun = uhtRun;
+						context._uhtTimestamp = uhtTimestamp;
+					}
 
-				if (makefile.VNIModules.Count > 0)
+					if (makefile.VNIModules.Count > 0)
+					{
+						VNIExecution.PrepopulateDirectoryCache(makefile);
+						context._vniRun = Task.Run(() => VNIExecution.ExecuteVNITool(makefile, descriptor, logger));
+					}
+				}
+				finally
 				{
-					VNIExecution.PrepopulateDirectoryCache(makefile);
-					context._vniRun = Task.Run(() => VNIExecution.ExecuteVNITool(makefile, descriptor, logger));
+					if (mutexName != null)
+					{
+						Task?[] work = [context._uhtRun, context._uhtTimestamp, context._vniRun];
+						codeGenMutexes[mutexName].Work.AddRange(work.OfType<Task>());
+					}
 				}
 
 				lastRunContext = context;

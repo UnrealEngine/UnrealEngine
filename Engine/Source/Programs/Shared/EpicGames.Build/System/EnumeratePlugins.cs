@@ -163,6 +163,9 @@ namespace UnrealBuildBase
 				// If we have anything left to build, then build it
 				if (notBuilt.Count > 0)
 				{
+					// Other processes in this workspace check and write the same build records
+					using IDisposable buildMutex = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_BuildUbtPlugins", Unreal.RootDirectory));
+
 					if (Unreal.IsEngineInstalled())
 					{
 						buildSuccess = BuildUbtPluginsInternal(PluginSet.EngineOnly, projectFile, built, notBuilt, customGlobalProperties, logger);
