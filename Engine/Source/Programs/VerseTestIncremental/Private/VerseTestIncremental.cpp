@@ -1,0 +1,556 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VerseTestIncremental: a persistent console host for the Verse compiler front end.
+//
+// One process holds a build manager and a file system for the whole session and compiles the same on-disk project
+// over and over, on command. Each build recreates the source project from the .vproject file, as the editor does, so
+// anything that is meant to survive between builds has to live in the session, not in the project.
+//
+// The host stops after semantic analysis: it links no engine, no UObject system and no VM.
+
+#include "CountingFileSystem.h"
+
+#include "AutoRTFM/Defines.h"
+#include "Containers/Array.h"
+#include "Containers/StringConv.h"
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "Logging/LogMacros.h"
+#include "Misc/CString.h"
+#include "Misc/CommandLine.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/OutputDeviceStdOut.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/Boilerplate/ModuleBoilerplate.h"
+#include "Modules/ModuleManager.h"
+
+#include "uLang/Common/Common.h"
+#include "uLang/Common/Text/FilePathUtils.h"
+#include "uLang/Common/Text/UTF8String.h"
+#include "uLang/HostServices/CmdLineUtils.h"
+#include "uLang/HostServices/CoreHelpers.h" // for DefaultAssertHandler()
+#include "uLang/HostServices/FileSystem.h"
+#include "uLang/Parser/ParserPass.h"
+#include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
+#include "uLang/SourceProject/SourceFileProject.h"
+#include "uLang/Toolchain/CommandLine.h"
+#include "uLang/Toolchain/ProgramBuildManager.h"
+
+#include <stdio.h>
+
+DEFINE_LOG_CATEGORY_STATIC(LogVerseTestIncremental, Display, All);
+
+namespace
+{
+
+bool ReadLine(FString& OutLine)
+{
+	TArray<ANSICHAR> Bytes;
+	ANSICHAR Chunk[256];
+	while (::fgets(Chunk, static_cast<int>(sizeof(Chunk)), stdin) != nullptr)
+	{
+		const int32 ChunkLength = FCStringAnsi::Strlen(Chunk);
+		Bytes.Append(Chunk, ChunkLength);
+		if (ChunkLength > 0 && Chunk[ChunkLength - 1] == '\n')
+		{
+			break;
+		}
+	}
+	if (Bytes.IsEmpty())
+	{
+		return false;
+	}
+
+	const FUTF8ToTCHAR Converted(Bytes.GetData(), Bytes.Num());
+	OutLine = FString(FStringView(Converted.Get(), Converted.Length()));
+	OutLine.TrimEndInline();
+	return true;
+}
+
+FString ToFString(const uLang::CUTF8StringView& Text)
+{
+	const FUTF8ToTCHAR Converted(reinterpret_cast<const ANSICHAR*>(Text.Data()), Text.ByteLen());
+	return FString(FStringView(Converted.Get(), Converted.Length()));
+}
+
+uLang::CUTF8String ToUtf8String(const FString& Text)
+{
+	const FTCHARToUTF8 Converted(*Text);
+	return uLang::CUTF8String(uLang::CUTF8StringView(reinterpret_cast<const char*>(Converted.Get()), static_cast<size_t>(Converted.Length())));
+}
+
+struct FBuildRecord
+{
+	int32 Index = 0;
+	bool bSucceeded = false;
+	int32 NumErrors = 0;
+	int32 NumWarnings = 0;
+	int32 NumPackages = 0;
+	int32 NumSnippets = 0;
+	FFileSystemCounters FileSystem;
+};
+
+class FSession
+{
+public:
+	FSession()
+		: FileSystem(uLang::TSRef<FCountingFileSystem>::New(uLang::TSRef<uLang::CFileSystem>::New()))
+		, BuildManager(MakeBuildManager())
+	{
+		FindSearchDirectories();
+	}
+
+	bool Execute(const FString& CommandText)
+	{
+		const FString Line = CommandText.TrimStartAndEnd();
+		if (Line.IsEmpty())
+		{
+			return true;
+		}
+
+		int32 CommandLength = 0;
+		while (CommandLength < Line.Len() && !FChar::IsWhitespace(Line[CommandLength]))
+		{
+			++CommandLength;
+		}
+		const FString Command = Line.Left(CommandLength);
+		const FString Arguments = Line.Mid(CommandLength).TrimStartAndEnd();
+
+		if (Command == TEXT("exit") || Command == TEXT("quit"))
+		{
+			return false;
+		}
+		else if (Command == TEXT("help") || Command == TEXT("?"))
+		{
+			PrintHelp();
+		}
+		else if (Command == TEXT("open"))
+		{
+			Open(Arguments.TrimQuotes());
+		}
+		else if (Command == TEXT("build"))
+		{
+			int32 Count = 1;
+			if (!Arguments.IsEmpty())
+			{
+				Count = FCString::Atoi(*Arguments);
+				if (Count < 1)
+				{
+					UE_LOGF(LogVerseTestIncremental, Display, "Usage: build [count], where count is 1 or more.");
+					return true;
+				}
+			}
+			for (int32 Iteration = 0; Iteration < Count; ++Iteration)
+			{
+				Build();
+			}
+		}
+		else if (Command == TEXT("files"))
+		{
+			PrintFiles();
+		}
+		else if (Command == TEXT("stats"))
+		{
+			PrintStats();
+		}
+		else
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Unknown command `%ls`. Type `help` for the list of commands.", *Command);
+		}
+		return true;
+	}
+
+	/** Selects the project that later builds compile. Returns false if no project file is found. */
+	bool Open(const FString& PathArgument)
+	{
+		FString Path = PathArgument;
+		while (Path.EndsWith(TEXT("/")) || Path.EndsWith(TEXT("\\")))
+		{
+			Path.LeftChopInline(1);
+		}
+
+		if (Path.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Usage: open <project>");
+			PrintOpenHelp();
+			return false;
+		}
+
+		// A project can be named by its .vproject file, by that file without the extension, or by the folder that
+		// holds a .vproject of the same name. An absolute path is used as given. A relative one is looked for in this
+		// program's TestProjects folder first, then under the workspace root, then in the directory the program was
+		// launched from, so `open Basic` finds the same project wherever the program was started.
+		// uLang::CSourceFileProject assumes an absolute path, so every candidate is absolute.
+		TArray<FString> Candidates;
+		const auto AddCandidatesFor = [&Candidates](const FString& FullPath)
+		{
+			if (FullPath.EndsWith(ProjectFileExtension))
+			{
+				Candidates.AddUnique(FullPath);
+			}
+			else
+			{
+				Candidates.AddUnique(FullPath + ProjectFileExtension);
+				Candidates.AddUnique(FullPath / FPaths::GetCleanFilename(FullPath) + ProjectFileExtension);
+			}
+		};
+
+		if (FPaths::IsRelative(Path))
+		{
+			for (const FString* BaseDirectory : {&TestProjectsDirectory, &RootDirectory, &LaunchDirectory})
+			{
+				if (!BaseDirectory->IsEmpty())
+				{
+					AddCandidatesFor(FPaths::ConvertRelativePathToFull(*BaseDirectory, Path));
+				}
+			}
+		}
+		else
+		{
+			AddCandidatesFor(FPaths::ConvertRelativePathToFull(Path));
+		}
+
+		for (const FString& Candidate : Candidates)
+		{
+			if (FPaths::FileExists(Candidate))
+			{
+				ProjectFilePath = uLang::FilePathUtils::NormalizePath(ToUtf8String(Candidate));
+				LastProject.Reset();
+				UE_LOGF(LogVerseTestIncremental, Display, "Opened %s", ProjectFilePath.AsCString());
+				return true;
+			}
+		}
+
+		UE_LOGF(LogVerseTestIncremental, Display, "Could not find a project for `%ls`. Looked for:", *Path);
+		for (const FString& Candidate : Candidates)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "  %ls", *Candidate);
+		}
+		PrintOpenHelp();
+		return false;
+	}
+
+	/** Says where `open` looks for a relative path, in order, and which test projects exist. */
+	void PrintOpenHelp() const
+	{
+		const auto DirectoryOrNotFound = [](const FString& Directory) -> const TCHAR*
+		{
+			return Directory.IsEmpty() ? TEXT("(not found)") : *Directory;
+		};
+		UE_LOGF(LogVerseTestIncremental, Display, "A relative path is looked for in, in order:");
+		UE_LOGF(LogVerseTestIncremental, Display, "  1. Test projects:    %ls", DirectoryOrNotFound(TestProjectsDirectory));
+		UE_LOGF(LogVerseTestIncremental, Display, "  2. Workspace root:   %ls", DirectoryOrNotFound(RootDirectory));
+		UE_LOGF(LogVerseTestIncremental, Display, "  3. Launch directory: %ls", DirectoryOrNotFound(LaunchDirectory));
+
+		if (TestProjectsDirectory.IsEmpty())
+		{
+			return;
+		}
+		UE_LOGF(LogVerseTestIncremental, Display, "Test projects:");
+		IFileManager::Get().IterateDirectory(*TestProjectsDirectory, [](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		{
+			if (bIsDirectory)
+			{
+				const FString Name = FPaths::GetCleanFilename(FilenameOrDirectory);
+				if (FPaths::FileExists(FString(FilenameOrDirectory) / Name + ProjectFileExtension))
+				{
+					UE_LOGF(LogVerseTestIncremental, Display, "  %ls", *Name);
+				}
+			}
+			return true; // continue iteration
+		});
+	}
+
+	bool HasProject() const { return ProjectFilePath.IsFilled(); }
+
+	bool HasFailedBuild() const
+	{
+		for (const FBuildRecord& Record : Builds)
+		{
+			if (!Record.bSucceeded)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+private:
+	static constexpr const TCHAR* ProjectFileExtension = TEXT(".vproject");
+
+	void FindSearchDirectories()
+	{
+		const FString CachedLaunchDirectory = FPaths::LaunchDir();
+		LaunchDirectory = CachedLaunchDirectory.IsEmpty() ? FString() : FPaths::ConvertRelativePathToFull(CachedLaunchDirectory); // also normalizes the slashes
+		RootDirectory = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
+
+		const FString Candidate = FPaths::ConvertRelativePathToFull(FPaths::EngineDir()) / TEXT("Source/Programs/VerseTestIncremental/TestProjects");
+		if (FPaths::DirectoryExists(Candidate))
+		{
+			TestProjectsDirectory = Candidate;
+		}
+	}
+
+	static uLang::TSRef<uLang::CProgramBuildManager> MakeBuildManager()
+	{
+		// Front end only: a parser and a semantic analyzer, and no assembler.
+		const uLang::SBuildManagerParams Params = {
+			._ToolchainOverrides{
+				.Parser = uLang::TSPtr<uLang::IParserPass>(uLang::TSPtr<uLang::CParserPass>::New()),
+				.SemanticAnalyzer = uLang::TSPtr<uLang::ISemanticAnalyzerPass>(uLang::TSPtr<uLang::CSemanticAnalyzerPass>::New())}};
+		return uLang::TSRef<uLang::CProgramBuildManager>::New(Params);
+	}
+
+	void Build()
+	{
+		if (ProjectFilePath.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "No project is open. Use `open <project>` first.");
+			return;
+		}
+
+		FBuildRecord Record;
+		Record.Index = Builds.Num() + 1;
+		UE_LOGF(LogVerseTestIncremental, Display, "Build %d", Record.Index);
+
+		const FFileSystemCounters CountersBefore = FileSystem->GetCounters();
+
+		uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
+		Diagnostics->OnGlitchEvent().Subscribe([](const uLang::TSRef<uLang::SGlitch>& Glitch)
+		{
+			const uLang::CUTF8String Message = Glitch->AsFormattedString();
+			if (Glitch->_Result.IsError())
+			{
+				UE_LOGF(LogVerseTestIncremental, Error, "  %s", Message.AsCString());
+			}
+			else
+			{
+				UE_LOGF(LogVerseTestIncremental, Warning, "  %s", Message.AsCString());
+			}
+		});
+
+		// A new source project on every build: read the project file, find the source files, create the snippets.
+		uLang::TSRef<uLang::CSourceFileProject> Project = uLang::TSRef<uLang::CSourceFileProject>::New(ProjectFilePath, FileSystem, Diagnostics);
+		Record.NumPackages = Project->_Packages.Num();
+		Record.NumSnippets = Project->GetNumSnippets();
+
+		bool bCompiled = false;
+		if (!Diagnostics->HasErrors())
+		{
+			uLang::SBuildParams Params;
+			Params._bSemanticAnalysisOnly = true;
+			Params._bGenerateDigests = false;
+			Params._bGenerateCode = false;
+			Params._LinkType = uLang::SBuildParams::ELinkParam::Skip;
+			Params._TargetVM = uLang::SBuildParams::EWhichVM::VerseVM;
+
+			BuildManager->SetSourceProject(Project);
+			const uLang::SBuildResults Results = BuildManager->Build(Params, Diagnostics);
+			bCompiled = !Results.HasFailure();
+		}
+
+		Record.NumErrors = Diagnostics->GetErrorNum();
+		Record.NumWarnings = Diagnostics->GetWarningNum();
+		Record.bSucceeded = bCompiled && Record.NumErrors == 0;
+		Record.FileSystem = FileSystem->GetCounters() - CountersBefore;
+
+		LastProject = Project;
+		Builds.Add(Record);
+		PrintBuild(Record);
+	}
+
+	static void PrintBuild(const FBuildRecord& Record)
+	{
+		UE_LOGF(LogVerseTestIncremental, Display, "  %s: %d error%s, %d warning%s",
+			Record.bSucceeded ? "SUCCEEDED" : "FAILED",
+			Record.NumErrors, Record.NumErrors == 1 ? "" : "s",
+			Record.NumWarnings, Record.NumWarnings == 1 ? "" : "s");
+		UE_LOGF(LogVerseTestIncremental, Display, "  Project: %d packages, %d source files", Record.NumPackages, Record.NumSnippets);
+		UE_LOGF(LogVerseTestIncremental, Display, "  File system: %llu file reads (%llu bytes), %llu directory scans, %llu existence checks",
+			Record.FileSystem.NumFileReads,
+			Record.FileSystem.NumBytesRead,
+			Record.FileSystem.NumDirectoryScans,
+			Record.FileSystem.NumExistenceChecks);
+	}
+
+	void PrintFiles() const
+	{
+		if (!LastProject)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Nothing has been built yet. Use `build` first.");
+			return;
+		}
+
+		for (const uLang::CSourceProject::SPackage& Package : LastProject->_Packages)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "%s  (%s, %d source files)",
+				Package._Package->GetName().AsCString(),
+				Package._Package->GetSettings()._VersePath.AsCString(),
+				Package._Package->GetNumSnippets());
+			Package._Package->_RootModule->VisitAll([](const uLang::CSourceModule& Module)
+			{
+				for (const uLang::TSRef<uLang::ISourceSnippet>& Snippet : Module._SourceSnippets)
+				{
+					UE_LOGF(LogVerseTestIncremental, Display, "  %s", Snippet->GetPath().AsCString());
+				}
+				return true;
+			});
+		}
+	}
+
+	void PrintStats() const
+	{
+		if (Builds.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Nothing has been built yet. Use `build` first.");
+			return;
+		}
+
+		UE_LOGF(LogVerseTestIncremental, Display, "Build  Result      Files     Reads       Bytes");
+		for (const FBuildRecord& Record : Builds)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "%5d  %-9s  %6d  %8llu  %10llu",
+				Record.Index,
+				Record.bSucceeded ? "succeeded" : "failed",
+				Record.NumSnippets,
+				Record.FileSystem.NumFileReads,
+				Record.FileSystem.NumBytesRead);
+		}
+	}
+
+	static void PrintHelp()
+	{
+		UE_LOGF(LogVerseTestIncremental, Display, "Commands:");
+		UE_LOGF(LogVerseTestIncremental, Display, "  open <project> Select the project to compile: a .vproject path, or the name of a test project.");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, shows where it looks and lists the test projects.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  build [count]  Recreate the source project from disk and compile it, count times (default 1).");
+		UE_LOGF(LogVerseTestIncremental, Display, "  files          List the packages and source files of the last build.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  stats          Show one line per build so far: result and file reads.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  help           Show this list.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  exit           End the session.");
+	}
+
+	uLang::TSRef<FCountingFileSystem> FileSystem;
+	uLang::TSRef<uLang::CProgramBuildManager> BuildManager;
+
+	// Where `open` looks for a relative path, in this order. Each is absolute, or empty if it could not be found.
+	FString TestProjectsDirectory;
+	FString RootDirectory;
+	FString LaunchDirectory;
+
+	// The project file that builds compile, as the absolute path the compiler expects.
+	uLang::CUTF8String ProjectFilePath;
+	uLang::TSPtr<uLang::CSourceFileProject> LastProject;
+	TArray<FBuildRecord> Builds;
+};
+
+void PrintUsage()
+{
+	UE_LOGF(LogVerseTestIncremental, Display, "Usage: VerseTestIncremental [project] [-run=\"command;command;...\"]");
+	UE_LOGF(LogVerseTestIncremental, Display, "");
+	UE_LOGF(LogVerseTestIncremental, Display, "With -run, the commands are executed in order and the program exits. Without it, commands are read from");
+	UE_LOGF(LogVerseTestIncremental, Display, "standard input until `exit`.");
+}
+} // namespace
+
+/**
+ * entry point
+ */
+AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
+{
+	FPlatformMisc::CacheLaunchDir();
+
+	FCommandLine::Set(*FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr));
+
+	GPrintLogCategory = false;
+	GPrintLogVerbosity = false;
+	FOutputDeviceStdOutput StdOutput;
+	GLog->AddOutputDevice(&StdOutput);
+
+	ON_SCOPE_EXIT
+	{
+		GLog->RemoveOutputDevice(&StdOutput);
+
+		if (!IsEngineExitRequested())
+		{
+			RequestEngineExit(TEXT("VerseTestIncremental completed"));
+		}
+	};
+
+	uLang::SSystemParams SystemParams = {ULANG_API_VERSION, &malloc, &realloc, &free, &uLang::DefaultAssertHandler, &uLang::DefaultLogMessage};
+	uLang::Initialize(SystemParams);
+
+	uLang::CommandLine::Init(ArgC, ArgV);
+
+	bool bHasRunSwitch = false;
+	FString Script;
+	for (const uLang::CUTF8String& Switch : uLang::CommandLine::Get()._Switches)
+	{
+		uLang::CUTF8StringView Value;
+		if (Switch == "help" || Switch == "?")
+		{
+			PrintUsage();
+			return 0;
+		}
+		if (uLang::CmdLineUtils::ParseSwitchValue(Switch, "run", Value))
+		{
+			bHasRunSwitch = true;
+			Script = ToFString(Value);
+		}
+	}
+
+	FSession Session;
+
+	if (uLang::CommandLine::Get()._Tokens.Num() > 0)
+	{
+		if (!Session.Open(ToFString(uLang::CommandLine::Get()._Tokens[0])))
+		{
+			return 1;
+		}
+	}
+
+	if (bHasRunSwitch)
+	{
+		// Scripted session: run the given commands and exit. The exit code says whether every build succeeded.
+		TArray<FString> Commands;
+		Script.ParseIntoArray(Commands, TEXT(";"), /*InCullEmpty =*/true);
+		for (const FString& Command : Commands)
+		{
+			const FString CommandText = Command.TrimStartAndEnd();
+			if (CommandText.IsEmpty())
+			{
+				continue;
+			}
+			UE_LOGF(LogVerseTestIncremental, Display, "> %ls", *CommandText);
+			if (!Session.Execute(CommandText))
+			{
+				break;
+			}
+		}
+		return Session.HasFailedBuild() ? 1 : 0;
+	}
+
+	// Interactive session: read commands until `exit` or the end of input.
+	UE_LOGF(LogVerseTestIncremental, Display, "VerseTestIncremental. Type `help` for the list of commands.");
+	if (!Session.HasProject())
+	{
+		Session.PrintOpenHelp();
+	}
+	FString Line;
+	while (ReadLine(Line))
+	{
+		if (!Session.Execute(Line))
+		{
+			break;
+		}
+	}
+	return 0;
+}
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, VerseTestIncremental)
+TCHAR GInternalProjectName[64] = TEXT("VerseTestIncremental");
+IMPLEMENT_FOREIGN_ENGINE_DIR()

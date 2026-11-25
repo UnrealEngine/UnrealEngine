@@ -1,0 +1,41 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+using System.Collections.Generic;
+
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
+public class VerseTestIncrementalTarget : TargetRules
+{
+	public VerseTestIncrementalTarget(TargetInfo Target) : base(Target)
+	{
+		bUsesIntelTBB = false;
+		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
+
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
+
+		Type = TargetType.Program;
+		LinkType = TargetLinkType.Monolithic;
+		bWarningsAsErrors = true;
+
+		bLegalToDistributeBinary = true;
+
+		SolutionDirectory = "Verse";
+		LaunchModuleName = "VerseTestIncremental";
+
+		// Lean and mean
+		bBuildDeveloperTools = false;
+		// Nor editor-only data
+		bBuildWithEditorOnlyData = false;
+
+		// This program hosts only the Verse compiler front end, so it does not link against the engine or the UObject system.
+		bCompileAgainstEngine = false;
+		bCompileAgainstCoreUObject = false;
+
+		// This module has no exports, so no need to verify that a .lib and .exp file was emitted by the linker.
+		bHasExports = false;
+
+		// This is a console application, not a Windows app (sets entry point to main(), instead of WinMain())
+		bIsBuildingConsoleApplication = true;
+	}
+}
