@@ -391,13 +391,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return OnSetGraph.Remove(Handle);
 	}
 
-	void FMetasoundGenerator::SetPendingGraph(MetasoundGeneratorPrivate::FMetasoundGeneratorData&& InData, bool bTriggerGraph)
+	void FMetasoundGenerator::SetPendingGraph(TUniquePtr<MetasoundGeneratorPrivate::FMetasoundGeneratorData>&& InData, bool bTriggerGraph)
 	{
-		using namespace MetasoundGeneratorPrivate;
-
 		FScopeLock SetPendingGraphLock(&PendingGraphMutex);
 		{
-			PendingGraphData = MakeUnique<FMetasoundGeneratorData>(MoveTemp(InData));
+			PendingGraphData = MoveTemp(InData);
 			bPendingGraphTrigger = bTriggerGraph;
 			bIsNewGraphPending = true;
 		}

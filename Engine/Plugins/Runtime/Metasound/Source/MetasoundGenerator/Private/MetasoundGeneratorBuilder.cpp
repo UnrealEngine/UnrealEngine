@@ -48,8 +48,9 @@ namespace Metasound
 				GraphAnalyzer = GeneratorBuilder::BuildGraphAnalyzer(MoveTemp(InBuildResults.InternalDataReferences), InitParams.Environment, Generator->OperatorSettings);
 			}
 	
-			// Collect data for generator
-			FMetasoundGeneratorData GeneratorData = GeneratorBuilder::BuildGeneratorData(Generator->OperatorSettings, InitParams, MoveTemp(InOpAndInputs), MoveTemp(GraphAnalyzer));
+			// Data references are not thread safe and moving a TSharedRef copies it: building from a temporary
+			// releases this thread's copies before the render thread can see the graph.
+			TUniquePtr<FMetasoundGeneratorData> GeneratorData = MakeUnique<FMetasoundGeneratorData>(GeneratorBuilder::BuildGeneratorData(Generator->OperatorSettings, InitParams, MoveTemp(InOpAndInputs), MoveTemp(GraphAnalyzer)));
 
 			Generator->SetPendingGraph(MoveTemp(GeneratorData), bTriggerGenerator);
 		}
@@ -349,8 +350,8 @@ namespace Metasound
 			InGraphOperatorAndInputs.Operator->BindInputs(VertexData.GetInputs());
 			InGraphOperatorAndInputs.Operator->BindOutputs(VertexData.GetOutputs());
 
-			// Replace input data with writable inputs
-			VertexData.GetInputs() = InGraphOperatorAndInputs.Inputs;
+			// Replace input data with writable inputs. Moved so an async builder keeps no input reference after publishing the graph.
+			VertexData.GetInputs() = MoveTemp(InGraphOperatorAndInputs.Inputs);
 
 			// Get inputs
 			FTriggerWriteRef PlayTrigger = VertexData.GetInputs().GetOrCreateDefaultDataWriteReference<FTrigger>(SourceInterface::Inputs::OnPlay, InOperatorSettings);

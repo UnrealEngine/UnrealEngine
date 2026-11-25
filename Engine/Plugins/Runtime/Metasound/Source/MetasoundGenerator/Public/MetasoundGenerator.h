@@ -464,7 +464,7 @@ namespace Metasound
 		 * @param InData - Metasound data of built graph.
 		 * @param bTriggerGraph - If true, "OnPlay" will be triggered on the new graph.
 		 */
-		UE_API void SetPendingGraph(MetasoundGeneratorPrivate::FMetasoundGeneratorData&& InData, bool bTriggerGraph);
+		UE_API void SetPendingGraph(TUniquePtr<MetasoundGeneratorPrivate::FMetasoundGeneratorData>&& InData, bool bTriggerGraph);
 
 		// Advances the end-of-sound finish countdown for a block of InNumSamples interleaved samples that is
 		// about to be emitted, and returns how many of those samples are real audio (always in [0, InNumSamples]).
