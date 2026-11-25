@@ -123,8 +123,8 @@ namespace MockWriteMonitor
 				Result.BytesRemaining = (uint64)(ByteLimit * BytesRemainingFraction);
 				if (WindowRemainingMS > 0)
 				{
-					Result.AdvisedWriteRate = Result.BytesRemaining * 1000 / WindowRemainingMS;
-					Result.MaxWriteRate     = Result.AdvisedWriteRate; // no burst available in the mock provider as there's no real platform feedback
+					Result.AdvisedBytesPerSec = Result.BytesRemaining * 1000 / WindowRemainingMS;
+					Result.MaxBytesPerSec     = Result.AdvisedBytesPerSec; // no burst available in the mock provider as there's no real platform feedback
 				}
 
 				const double BytePercentUsed = BytesUsedFraction * 100.0;
@@ -141,7 +141,7 @@ namespace MockWriteMonitor
 				Result.OpsRemaining = (uint32)(OpsLimit * OpsRemainingFraction);
 				if (WindowRemainingMS > 0)
 				{
-					Result.AdvisedOpsRate = (uint32)(Result.OpsRemaining * 60000ULL / WindowRemainingMS);
+					Result.AdvisedOpsPerMin = (uint32)(Result.OpsRemaining * 60000ULL / WindowRemainingMS);
 				}
 
 				const double OpsPercentUsed = OpsUsedFraction * 100.0;

@@ -125,8 +125,8 @@ void FPlatformWriteMonitorHud::OnDraw(UCanvas* Canvas)
 	const double HardLimitOpsPerMinute   = (WindowMinutes > 0.0) ? double(Info.OpsLimit)  / WindowMinutes : 0.0;
 
 	// The currently advised (throttled) rate, already pulled below the hard limit as usage nears exhaustion.
-	const double AdvisedBytesPerMinute = (Info.AdvisedWriteRate != MAX_uint64) ? double(Info.AdvisedWriteRate) * 60.0 : 0.0;
-	const double AdvisedOpsPerMinute   = double(Info.AdvisedOpsRate);
+	const double AdvisedBytesPerMinute = (Info.AdvisedBytesPerSec != MAX_uint64) ? double(Info.AdvisedBytesPerSec) * 60.0 : 0.0;
+	const double AdvisedOpsPerMinute   = double(Info.AdvisedOpsPerMin);
 
 	// Y-axis max: whichever is larger, the historical peak or 1.5x the limit, so the red line has headroom above it.
 	const uint64 BytesScaleReference = (HardLimitBytesPerMinute > 0.0) ? uint64(HardLimitBytesPerMinute * 1.5) : 0;

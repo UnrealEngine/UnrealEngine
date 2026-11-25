@@ -3552,8 +3552,8 @@ void FOnDemandContentInstaller::UpdateInstallerPressure()
 		// calculate the new pressure. This is a measure of how long it will take to *write* the pending downloads to disk : it does not consider the download time
 		if (PendingDownloadBytes > 0)
 		{
-			const uint64 AdvisedWriteRate = IPlatformWriteMonitorModule::Get().GetLatestWriteInfo().AdvisedWriteRate;
-			const double SecondsToWrite = (AdvisedWriteRate == 0) ? std::numeric_limits<double>::max() : double(PendingDownloadBytes) / double(AdvisedWriteRate); // when the advised rate is 0, we have no write bandwidth available at present
+			const uint64 AdvisedBytesPerSec = IPlatformWriteMonitorModule::Get().GetLatestWriteInfo().AdvisedBytesPerSec;
+			const double SecondsToWrite = (AdvisedBytesPerSec == 0) ? std::numeric_limits<double>::max() : double(PendingDownloadBytes) / double(AdvisedBytesPerSec); // when the advised rate is 0, we have no write bandwidth available at present
 
 			if (CVars::InstallerPressureCriticalThresholdSeconds >= 0 && SecondsToWrite >= double(CVars::InstallerPressureCriticalThresholdSeconds))
 			{

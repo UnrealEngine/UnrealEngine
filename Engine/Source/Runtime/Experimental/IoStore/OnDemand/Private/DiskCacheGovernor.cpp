@@ -269,16 +269,16 @@ FPlatformWriteMonitorGovernor::FPlatformWriteMonitorGovernor()
 	// reads the optional per-subscriber PlatformWriteGov.<SubscriberName>.Fixed* ini overrides into Config
 	auto ReadSubscriberConfig = [](const TCHAR* SubscriberName, IPlatformWriteMonitorModule::FSubscriberConfig& Config)
 	{
-		float FixedWriteRateMiBPerSec = 0.0f;
-		if (GConfig->GetFloat(TEXT("OnDemandInstall"), *FString::Printf(TEXT("PlatformWriteGov.%s.FixedWriteRateMiBPerSec"), SubscriberName), FixedWriteRateMiBPerSec, GEngineIni) && FixedWriteRateMiBPerSec > 0.0f)
+		float FixedWriteRateMiBPerMin = 0.0f;
+		if (GConfig->GetFloat(TEXT("OnDemandInstall"), *FString::Printf(TEXT("PlatformWriteGov.%s.FixedWriteRateMiBPerMin"), SubscriberName), FixedWriteRateMiBPerMin, GEngineIni) && FixedWriteRateMiBPerMin > 0.0f)
 		{
-			Config.FixedWriteRate = uint64(double(FixedWriteRateMiBPerSec) * 1024.0 * 1024.0);
+			Config.FixedWriteBytesPerSec = uint64(double(FixedWriteRateMiBPerMin) * 1024.0 * 1024.0 / 60.0);
 		}
 
 		int32 FixedOpsRatePerMin = 0;
 		if (GConfig->GetInt(TEXT("OnDemandInstall"), *FString::Printf(TEXT("PlatformWriteGov.%s.FixedOpsRatePerMin"), SubscriberName), FixedOpsRatePerMin, GEngineIni) && FixedOpsRatePerMin > 0)
 		{
-			Config.FixedOpsRate = uint32(FixedOpsRatePerMin);
+			Config.FixedOpsPerMin = uint32(FixedOpsRatePerMin);
 		}
 	};
 

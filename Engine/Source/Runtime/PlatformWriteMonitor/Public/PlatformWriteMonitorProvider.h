@@ -30,13 +30,13 @@ struct FPlatformWriteInfo
 	uint32 OpsLimit = 0;
 
 	// Recommended sustained write rate in bytes/second to stay within safe operating margins.
-	uint64 AdvisedWriteRate = MAX_uint64;
+	uint64 AdvisedBytesPerSec = MAX_uint64;
 
 	// Recommended ops rate per minute to avoid hitting the ops limit (0 if ops not tracked).
-	uint32 AdvisedOpsRate = 0;
+	uint32 AdvisedOpsPerMin = 0;
 
 	// Maximum instantaneous write rate in bytes/second before hitting platform write limits (MAX_uint64 if unconstrained).
-	uint64 MaxWriteRate = MAX_uint64;
+	uint64 MaxBytesPerSec = MAX_uint64;
 
 	// Byte quota state as judged by the active platform provider (Normal if not tracked by this platform).
 	EPlatformWriteQuota ByteQuota = EPlatformWriteQuota::Normal;

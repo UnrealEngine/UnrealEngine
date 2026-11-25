@@ -42,6 +42,7 @@ public:
 
 private:
 	void OnGetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages);
+	static FString FormatBytesPerMinRate(double BytesPerSec);
 
 	TUniquePtr<FPlatformWriteMonitorHud> HudPanel;
 	FDelegateHandle OnScreenMessagesHandle;
@@ -141,15 +142,15 @@ static FAutoConsoleCommand CmdDebugAdvisedTest(
 		if (Module)
 		{
 			const FPlatformWriteInfo Info = IPlatformWriteMonitorModule::Get().GetLatestWriteInfo();
-			if (Info.ByteLimit > 0 && Info.AdvisedWriteRate > 0 && Info.AdvisedWriteRate != MAX_uint64)
+			if (Info.ByteLimit > 0 && Info.AdvisedBytesPerSec > 0 && Info.AdvisedBytesPerSec != MAX_uint64)
 			{
 				const float DurationS      = Args.Num() > 0 ? FMath::Max(1.0f, FCString::Atof(*Args[0])) : 30.0f;
-				const float AdvisedMiBPerS = Info.AdvisedWriteRate / (1024.0f * 1024.0f);
+				const float AdvisedMiBPerS = Info.AdvisedBytesPerSec / (1024.0f * 1024.0f);
 
-				if (Info.AdvisedOpsRate > 0 && Info.AdvisedOpsRate != MAX_uint32)
+				if (Info.AdvisedOpsPerMin > 0 && Info.AdvisedOpsPerMin != MAX_uint32)
 				{
 					// ops-constrained: space writes at the advised op rate
-					const int32 NumWrites       = FMath::Max(1, (int32)(DurationS * Info.AdvisedOpsRate / 60.0f));
+					const int32 NumWrites       = FMath::Max(1, (int32)(DurationS * Info.AdvisedOpsPerMin / 60.0f));
 					const float SecondsPerWrite = DurationS / NumWrites;
 					const float MiBPerWrite     = AdvisedMiBPerS * SecondsPerWrite;
 					Module->StartDebugTest(NumWrites, MiBPerWrite, SecondsPerWrite);
@@ -262,6 +263,18 @@ void FPlatformWriteDebugModule::StartDebugTest(int32 NumWrites, float MiBPerWrit
 }
 
 
+FString FPlatformWriteDebugModule::FormatBytesPerMinRate(double BytesPerSec)
+{
+	// Format a bytes/sec rate as a MiB/min or GiB/min string, whichever keeps the number readable.
+	const double BytesPerMin = BytesPerSec * 60.0;
+	if (BytesPerMin >= 1024.0 * 1024.0 * 1024.0)
+	{
+		return FString::Printf(TEXT("%.2f GiB/min"), BytesPerMin / (1024.0 * 1024.0 * 1024.0));
+	}
+	return FString::Printf(TEXT("%.2f MiB/min"), BytesPerMin / (1024.0 * 1024.0));
+}
+
+
 void FPlatformWriteDebugModule::OnGetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages)
 {
 	using ESeverity = FCoreDelegates::EOnScreenMessageSeverity;
@@ -313,25 +326,25 @@ void FPlatformWriteDebugModule::OnGetOnScreenMessages(FCoreDelegates::FSeverityM
 			TStringBuilder<256> Message;
 			Message.Appendf(TEXT("Platform write: %.1f / %.1f MiB (%.1f%%)  Window: %llumin  Advised: "), BytesWrittenMiB, ByteLimitMiB, BytePercent, Info.WindowMS / 60000);
 
-			if (Info.AdvisedWriteRate == MAX_uint64)
+			if (Info.AdvisedBytesPerSec == MAX_uint64)
 			{
 				Message.Append(TEXT("unlimited"));
 			}
 			else
 			{
-				Message.Appendf(TEXT("%.3f MiB/s"), Info.AdvisedWriteRate / (1024.0f * 1024.0f));
+				Message.Append(FormatBytesPerMinRate(double(Info.AdvisedBytesPerSec)));
 			}
 
-			if (Info.MaxWriteRate != Info.AdvisedWriteRate) // don't show Max if it's not relevant
+			if (Info.MaxBytesPerSec != Info.AdvisedBytesPerSec) // don't show Max if it's not relevant
 			{
 				Message.Append(TEXT("  Max: "));
-				if (Info.MaxWriteRate == MAX_uint64)
+				if (Info.MaxBytesPerSec == MAX_uint64)
 				{
 					Message.Append(TEXT("unlimited"));
 				}
 				else
 				{
-					Message.Appendf(TEXT("%.3f MiB/s"), Info.MaxWriteRate / (1024.0f * 1024.0f));
+					Message.Append(FormatBytesPerMinRate(double(Info.MaxBytesPerSec)));
 				}
 			}
 
@@ -349,7 +362,7 @@ void FPlatformWriteDebugModule::OnGetOnScreenMessages(FCoreDelegates::FSeverityM
 		if (bShowInfoLines || Severity != ESeverity::Info)
 		{
 			TStringBuilder<256> Message;
-			Message.Appendf(TEXT("Platform write: %u / %u ops (%.1f%%)  Advised: %u ops/min"), OpsCount, Info.OpsLimit, OpsPercent, Info.AdvisedOpsRate);
+			Message.Appendf(TEXT("Platform write: %u / %u ops (%.1f%%)  Advised: %u ops/min"), OpsCount, Info.OpsLimit, OpsPercent, Info.AdvisedOpsPerMin);
 
 			AppendQuotaText(Message, DebugInfo.OpsQuotaCautionSeconds, DebugInfo.OpsQuotaExceededSeconds, Info.OpsQuota);
 
@@ -390,19 +403,19 @@ void FPlatformWriteDebugModule::OnGetOnScreenMessages(FCoreDelegates::FSeverityM
 			const double NextAllowedSeconds   = (Subscriber.NextAllowedCycles > NowCycles) ? double(Subscriber.NextAllowedCycles - NowCycles) * FPlatformTime::GetSecondsPerCycle64() : 0.0;
 
 			FString RateStr;
-			if (Subscriber.LastWriteRate >= double(MAX_int32))
+			if (Subscriber.LastBytesPerSec >= double(MAX_int32))
 			{
 				RateStr = TEXT("unlimited");
 			}
 			else
 			{
-				RateStr = FString::Printf(TEXT("%.3f MiB/s"), Subscriber.LastWriteRate / MiB);
+				RateStr = FormatBytesPerMinRate(Subscriber.LastBytesPerSec);
 			}
 
 			FString OpsStr;
-			if (Subscriber.LastOpsRate > 0.0)
+			if (Subscriber.LastOpsPerMin > 0.0)
 			{
-				OpsStr = FString::Printf(TEXT("  ops=%.0f/min"), Subscriber.LastOpsRate);
+				OpsStr = FString::Printf(TEXT("  ops=%.0f/min"), Subscriber.LastOpsPerMin);
 			}
 
 			FString WaitStr;

@@ -170,7 +170,7 @@ private:
 
 					TRACE_COUNTER_SET(DiskWriteBytesWritten,    BytesWritten);
 					TRACE_COUNTER_SET(DiskWriteBudgetRemaining, (int64)Info.BytesRemaining);
-					TRACE_COUNTER_SET(DiskWriteAdvisedWriteRate, (int64)Info.AdvisedWriteRate);
+					TRACE_COUNTER_SET(DiskWriteAdvisedWriteRate, (int64)Info.AdvisedBytesPerSec);
 
 					CSV_CUSTOM_STAT_DEFINED(BytesWrittenMiB,    (int32)(BytesWritten / (1024 * 1024)),        ECsvCustomStatOp::Set);
 					CSV_CUSTOM_STAT_DEFINED(BudgetRemainingMiB, (int32)(Info.BytesRemaining / (1024 * 1024)), ECsvCustomStatOp::Set);
@@ -182,7 +182,7 @@ private:
 
 					TRACE_COUNTER_SET(DiskWriteOpsCount,     (int64)OpsCount);
 					TRACE_COUNTER_SET(DiskWriteOpsRemaining, (int64)Info.OpsRemaining);
-					TRACE_COUNTER_SET(DiskWriteAdvisedOpsRate, (int64)Info.AdvisedOpsRate);
+					TRACE_COUNTER_SET(DiskWriteAdvisedOpsRate, (int64)Info.AdvisedOpsPerMin);
 
 					CSV_CUSTOM_STAT_DEFINED(OpsCount,     (int32)OpsCount,            ECsvCustomStatOp::Set);
 					CSV_CUSTOM_STAT_DEFINED(OpsRemaining, (int32)Info.OpsRemaining,   ECsvCustomStatOp::Set);
@@ -267,8 +267,8 @@ private:
 		int64             NextAllowedCycles   = 0;
 		int64             NextLowDemandCycles = 0;
 
-		double            LastWriteRate       = 0.0; // bytes/s
-		double            LastOpsRate         = 0.0; // ops/min
+		double            LastBytesPerSec     = 0.0;
+		double            LastOpsPerMin       = 0.0;
 
 		bool              bIsRegistered       = true;
 
@@ -471,14 +471,14 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	const uint32 EstimatedOps = Provider ? Provider->EstimateOpsForWrite(MaxBytes) : 1;
 
 	FPlatformWriteInfo Info = GetLatestWriteInfo();
-	if (State->Config.FixedWriteRate != MAX_uint64)
+	if (State->Config.FixedWriteBytesPerSec != MAX_uint64)
 	{
-		Info.AdvisedWriteRate = State->Config.FixedWriteRate;
-		Info.MaxWriteRate = Info.AdvisedWriteRate;
+		Info.AdvisedBytesPerSec = State->Config.FixedWriteBytesPerSec;
+		Info.MaxBytesPerSec = Info.AdvisedBytesPerSec;
 	}
-	if (State->Config.FixedOpsRate != MAX_uint32)
+	if (State->Config.FixedOpsPerMin != MAX_uint32)
 	{
-		Info.AdvisedOpsRate = State->Config.FixedOpsRate;
+		Info.AdvisedOpsPerMin = State->Config.FixedOpsPerMin;
 	}
 	const bool bUnthrottled        = State->Urgency == EWriteUrgency::Unthrottled;
 	const bool bByteLimited        = Info.ByteLimit > 0;
@@ -487,17 +487,17 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	// calculate the effective write/ops rate: burst urgency allows writing at Max write rate instead of the Advised
 	double WriteRate = double(MAX_int32);
 	double OpsRate   = double(MAX_int32);
-	if (!bUnthrottled && Info.AdvisedWriteRate != MAX_uint64)
+	if (!bUnthrottled && Info.AdvisedBytesPerSec != MAX_uint64)
 	{
-		WriteRate = double(Info.AdvisedWriteRate);
-		if (State->Urgency == EWriteUrgency::Burst && Info.MaxWriteRate > Info.AdvisedWriteRate && Info.MaxWriteRate != MAX_uint64)
+		WriteRate = double(Info.AdvisedBytesPerSec);
+		if (State->Urgency == EWriteUrgency::Burst && Info.MaxBytesPerSec > Info.AdvisedBytesPerSec && Info.MaxBytesPerSec != MAX_uint64)
 		{
-			WriteRate = double(Info.MaxWriteRate);
+			WriteRate = double(Info.MaxBytesPerSec);
 		}
 	}
 	if (!bUnthrottled)
 	{
-		OpsRate = double(Info.AdvisedOpsRate);
+		OpsRate = double(Info.AdvisedOpsPerMin);
 	}
 
 	// narrow the advised rates returned to the caller
@@ -619,13 +619,13 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	State->NextAllowedCycles = Cycles + int64(FPlatformTime::SecondsToCycles64(WriteIntervalSeconds));
 
 	UE_LOGF(LogPlatformWriteMonitor, Verbose, "TryBeginWrite (%ls). %.2f MiB pending, allowance is %.2f MiB, next write in %.2fs", *State->Name, double(MaxBytes) / MiB, double(WriteAllowance) / MiB, WriteIntervalSeconds);
-	State->LastWriteRate     = WriteRate;
-	State->LastOpsRate       = OpsRate;
+	State->LastBytesPerSec   = WriteRate;
+	State->LastOpsPerMin     = OpsRate;
 
 #if !UE_BUILD_SHIPPING
 	State->DebugInfo.DelayReasonMsg    = nullptr;
-	State->DebugInfo.LastWriteRate     = WriteRate;
-	State->DebugInfo.LastOpsRate       = OpsRate;
+	State->DebugInfo.LastBytesPerSec   = WriteRate;
+	State->DebugInfo.LastOpsPerMin     = OpsRate;
 	State->DebugInfo.LastUrgency       = State->Urgency;
 	State->DebugInfo.LastWriteSeconds  = (float)FPlatformTime::Seconds();
 	State->DebugInfo.NextAllowedCycles = State->NextAllowedCycles;
@@ -692,7 +692,7 @@ uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, ui
 #endif // !UE_BUILD_SHIPPING
 
 	const FPlatformWriteInfo Info = GetLatestWriteInfo();
-	const double ActualIntervalSeconds = ComputeWriteIntervalSeconds(Info, State->LastWriteRate, State->LastOpsRate, RevisedEstimatedOps, ActualBytesWritten);
+	const double ActualIntervalSeconds = ComputeWriteIntervalSeconds(Info, State->LastBytesPerSec, State->LastOpsPerMin, RevisedEstimatedOps, ActualBytesWritten);
 	const uint32 ActualIntervalMs      = uint32(FMath::Min(ActualIntervalSeconds * 1000.0, double(MAX_uint32)));
 
 	const int64 Cycles = FPlatformTime::Cycles64();

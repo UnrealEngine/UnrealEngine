@@ -44,10 +44,10 @@ public:
 	struct FSubscriberConfig
 	{
 		// Throttle this subscriber to this write rate instead of the provider's live advised rate, in bytes/sec. Only affects this subscriber. MAX_uint64 = use the live rate.
-		uint64 FixedWriteRate = MAX_uint64;
+		uint64 FixedWriteBytesPerSec = MAX_uint64;
 
 		// Throttle this subscriber to this ops rate instead of the provider's live advised rate, in ops/min. Only affects this subscriber. MAX_uint32 = use the live rate.
-		uint32 FixedOpsRate = MAX_uint32;
+		uint32 FixedOpsPerMin = MAX_uint32;
 	};
 
 	struct FWritePermission
@@ -97,8 +97,8 @@ public:
 
 		EWriteUrgency LastUrgency       = EWriteUrgency::Normal;
 		uint32        LastWrittenBytes  = 0;
-		double        LastWriteRate     = 0.0; // bytes/s
-		double        LastOpsRate       = 0.0; // ops/min
+		double        LastBytesPerSec   = 0.0;
+		double        LastOpsPerMin     = 0.0;
 		float         LastWriteSeconds  = 0.0f;
 		int64         NextAllowedCycles = 0;
 		const TCHAR*  DelayReasonMsg    = nullptr;
