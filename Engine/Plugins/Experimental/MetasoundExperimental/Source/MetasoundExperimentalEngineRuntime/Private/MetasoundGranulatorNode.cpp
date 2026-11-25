@@ -72,6 +72,9 @@ namespace Metasound
 			EGranularEnvelope Envelope = EGranularEnvelope::Gaussian;
 		};
 
+		// Inline up to 16 channels, more than any discrete bed (7.1.4 is 12), so grains don't allocate.
+		using FChannelGains = TArray<float, TInlineAllocator<16>>;
+
 		// Active grain data for a single grain
 		struct FGrain
 		{
@@ -102,9 +105,9 @@ namespace Metasound
 
 			// Grain panning information
 			float CurrentPanParameter = 0.5f;
-			float LastUpdatePanningFraction = -1.0f;
-			float LastUpdatePrevChannelGain = -1.0f;
-			float LastUpdateNextChannelGain = -1.0f;
+
+			// Per output channel, so each channel's gain ramps from where the last block left it. Empty until the first mix.
+			FChannelGains LastChannelGains;
 
 			// Grain volume information
 			float CurrentVolume = 1.0f;
@@ -127,6 +130,7 @@ namespace Metasound
 		using FGranulatorOperatorData = GranulatorPrivate::FGranulatorOperatorData;
 		using FDecodedDataChunk = GranulatorPrivate::FDecodedDataChunk;
 		using FGrain = GranulatorPrivate::FGrain;
+		using FChannelGains = GranulatorPrivate::FChannelGains;
 		using FSpawnGrainData = GranulatorPrivate::FSpawnGrainData;
 
 		FGranulatorOperator(
@@ -435,93 +439,52 @@ namespace Metasound
 		}
 
 		
-		void GetOutputSpeakerChannelData(FGrain& InGrain, float& OutPanningFraction, Audio::IDiscretePanner::FPanResult& OutPrev, Audio::IDiscretePanner::FPanResult& OutNext)
-		{ 
-			check(InGrain.CurrentPanParameter >= 0.0f && InGrain.CurrentPanParameter < 2.0f);
-			const float AzimuthDegrees = NormalizedAzimuthToDegrees(InGrain.CurrentPanParameter);
-
-			if (Panner)
-			{
-				Audio::IDiscretePanner::FOutputParams OutParams;
-				Panner->ComputeGains( { .AzimuthDegrees = AzimuthDegrees, .ElevationDegrees = 0, .bAllowAzimuthMirroring = true }, OutParams);
-				OutPrev = OutParams.Results[0];
-				OutNext = OutParams.Results[1];
-			}
-			
-#if 0
-			float AzimuthDegrees = FMath::Fmod((InGrain.CurrentPanParameter * 180.0f) + 270.0f, 360.0f);
-			int32 NumOutputChannels = ChannelAzimuthData.Num();
-			for (int32 i = 0; i < NumOutputChannels; ++i)
-			{
-				const FAzimuthalSpeakerData& PrevData = ChannelAzimuthData[i];
-				const FAzimuthalSpeakerData& NextData = ChannelAzimuthData[(i + 1) % NumOutputChannels];
-
-				float AzimuthDelta = FMath::Fmod(NextData.Azimuth - PrevData.Azimuth + 360.0f, 360.0f);
-				float RelAzimuth = FMath::Fmod(AzimuthDegrees - PrevData.Azimuth + 360.0f, 360.0f);
-
-				if (RelAzimuth >= 0.0f && RelAzimuth < AzimuthDelta)
-				{
-					float PanningFraction = AzimuthDelta > KINDA_SMALL_NUMBER ? (RelAzimuth / AzimuthDelta) : 0.0f;
-					OutPrev = PrevData;
-					OutNext = NextData;
-					OutPanningFraction = PanningFraction;
-					return;
-				}
-			}
-#endif //0			
-		}
-		
-
-		//void ComputePanGains(float InPanningFraction, float& OutPrevGain, float& OutNextGain) const
-		//{
-		//	check(InPanningFraction >= 0.0f && InPanningFraction <= 1.0f);
-		//
-		//FMath::SinCos(&OutNextGain, &OutPrevGain, 0.5f * PI * InPanningFraction);
-		//}
-
-		void MixMonoGrainToOutput(TArrayView<float>& InMonoBufferView, FGrain& InGrain)
+		// A panner can return any number of speakers: one on a mono bed, three with height, none if the pan fails.
+		void ComputeChannelGains(const FGrain& InGrain, FChannelGains& OutGains) const
 		{
-			//FAzimuthalSpeakerData PrevData;
-			//FAzimuthalSpeakerData NextData;
-			Audio::IDiscretePanner::FPanResult PrevData;
-			Audio::IDiscretePanner::FPanResult NextData;
-			float PanningFraction = 0.0f;
-			GetOutputSpeakerChannelData(InGrain, PanningFraction, PrevData, NextData);
+			OutGains.Reset();
+			OutGains.SetNumZeroed(OutputAudio->NumChannels());
 
-			if (PrevData.ChannelID.IsNone() || NextData.ChannelID.IsNone())
+			check(InGrain.CurrentPanParameter >= 0.0f && InGrain.CurrentPanParameter < 2.0f);
+			Audio::IDiscretePanner::FOutputParams OutParams;
+			if (!Panner || !Panner->ComputeGains({ .AzimuthDegrees = NormalizedAzimuthToDegrees(InGrain.CurrentPanParameter), .ElevationDegrees = 0, .bAllowAzimuthMirroring = true }, OutParams))
 			{
 				return;
 			}
-			const int32 PrevSpeakerIndex = DiscreteFamily.FindSpeakerIndex(PrevData.ChannelID);
-			check(PrevSpeakerIndex != INDEX_NONE);
 
-			const int32 NextSpeakerIndex = DiscreteFamily.FindSpeakerIndex(NextData.ChannelID);
-			check(NextSpeakerIndex != INDEX_NONE);
+			for (const Audio::IDiscretePanner::FPanResult& Result : OutParams.Results)
+			{
+				const int32 SpeakerIndex = DiscreteFamily.FindSpeakerIndex(Result.ChannelID);
+				if (OutGains.IsValidIndex(SpeakerIndex))
+				{
+					OutGains[SpeakerIndex] += Result.Gain;
+				}
+			}
+		}
 
-			TArrayView<float> PrevChannelOutAudioBufferView = OutputAudio->GetOrCreateChannel(PrevSpeakerIndex);
-			TArrayView<float> NextChannelOutAudioBufferView = OutputAudio->GetOrCreateChannel(NextSpeakerIndex);
+		void MixMonoGrainToOutput(TArrayView<float>& InMonoBufferView, FGrain& InGrain)
+		{
+			FChannelGains TargetGains;
+			ComputeChannelGains(InGrain, TargetGains);
 
-			// We use optimized panning algorithm that interpolates the panning amount through the block
-			float StartingPanningFraction = InGrain.LastUpdatePanningFraction < 0.0f ? PanningFraction : InGrain.LastUpdatePanningFraction;
-			float EndingPanningFraction = PanningFraction;
+			// A new grain starts at its pan rather than ramping in from nothing.
+			if (InGrain.LastChannelGains.Num() != TargetGains.Num())
+			{
+				InGrain.LastChannelGains = TargetGains;
+			}
 
-			// This is the first execute so we haven't yet cached our prev/next channel pans
-			//if (InGrain.LastUpdatePanningFraction < 0.0f)
-			//{
-			//	ComputePanGains(StartingPanningFraction, InGrain.LastUpdatePrevChannelGain, InGrain.LastUpdateNextChannelGain);
-			//}
+			// Ramping every channel, not just the targets, lets a speaker the pan moves away from fade out.
+			for (int32 Channel = 0; Channel < TargetGains.Num(); ++Channel)
+			{
+				const float StartGain = InGrain.LastChannelGains[Channel];
+				const float EndGain = TargetGains[Channel];
+				if (StartGain != 0.0f || EndGain != 0.0f)
+				{
+					Audio::ArrayMixIn(InMonoBufferView, OutputAudio->GetOrCreateChannel(Channel), StartGain, EndGain);
+				}
+			}
 
-			float CurrentPrevChannelGain = PrevData.Gain;
-			float CurrentNextChannelGain = NextData.Gain;
-			//ComputePanGains(EndingPanningFraction, CurrentPrevChannelGain, CurrentNextChannelGain);
-
-			Audio::ArrayMixIn(InMonoBufferView, PrevChannelOutAudioBufferView, InGrain.LastUpdatePrevChannelGain, CurrentPrevChannelGain);
-			Audio::ArrayMixIn(InMonoBufferView, NextChannelOutAudioBufferView, InGrain.LastUpdateNextChannelGain, CurrentNextChannelGain);
-
-			// lerp through the buffer to the target panning amount
-			InGrain.LastUpdatePanningFraction = PanningFraction;
-			InGrain.LastUpdatePrevChannelGain = CurrentPrevChannelGain;
-			InGrain.LastUpdateNextChannelGain = CurrentNextChannelGain;
+			InGrain.LastChannelGains = TargetGains;
 		}
 
 		void GetNewDecodedData(FGrain& InGrain, int32 InFrameOffset)
