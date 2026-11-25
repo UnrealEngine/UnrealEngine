@@ -213,11 +213,12 @@ namespace UnrealBuildTool
 			{
 				Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
 				Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
-				Text.AppendLine("\t<key>UIRequiresFullScreenIgnoredStartingWithVersion</key>");
-				Text.AppendLine("\t<string>27.0</string>");
 			}
+			Text.AppendLine("\t<key>UIRequiresFullScreenIgnoredStartingWithVersion</key>");
+			Text.AppendLine("\t<string>27.0</string>");
 			Text.AppendLine("\t<key>UERequiresFullScreen</key>");
 			Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
+			
 			Text.AppendLine("\t<key>UIViewControllerBasedStatusBarAppearance</key>");
 			Text.AppendLine("\t<false/>");
 			if (!String.IsNullOrEmpty(InterfaceOrientation))
