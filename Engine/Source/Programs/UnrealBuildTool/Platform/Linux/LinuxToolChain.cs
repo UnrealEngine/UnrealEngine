@@ -209,7 +209,9 @@ namespace UnrealBuildTool
 		protected internal virtual string GetDumpEncodeDebugCommand(LinkEnvironment linkEnvironment, FileItem outputFile, Action action)
 		{
 			bool useCmdExe = BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64;
-			string dumpCommand = useCmdExe ? "\"{0}\" \"{1}\" \"{2}\" 2>NUL" : "\"{0}\" -c -o \"{2}\" \"{1}\"";
+			// The shell script runs with errexit, but the batch file has to check each step itself.
+			string failureCheck = useCmdExe ? " || exit 1" : "";
+			string dumpCommand = useCmdExe ? $"\"{{0}}\" \"{{1}}\" \"{{2}}\"{failureCheck}" : "\"{0}\" -c -o \"{2}\" \"{1}\"";
 
 			string NormalizeFileRef(FileSystemReference file)
 			{
@@ -250,7 +252,7 @@ namespace UnrealBuildTool
 				);
 
 				// encode breakpad symbols
-				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.BreakpadEncoder)}\" \"{NormalizeFile(symbolsFile)}\" \"{NormalizeFile(encodedBinarySymbolsFile)}\"");
+				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.BreakpadEncoder)}\" \"{NormalizeFile(symbolsFile)}\" \"{NormalizeFile(encodedBinarySymbolsFile)}\"{failureCheck}");
 
 				if (preservePsym)
 				{
@@ -278,13 +280,11 @@ namespace UnrealBuildTool
 					output.WriteLine($"if %size% LSS {MaxBinarySizeOverrideForObjcopy} (");
 				}
 
-				string objcopyFailureCheck = useCmdExe ? " || exit 1" : "";
-
 				// Extract debug info before stripping the original file in place.
-				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --only-keep-debug \"{NormalizeFile(outputFile)}\" \"{NormalizeFile(debugFile)}\"{objcopyFailureCheck}");
+				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --only-keep-debug \"{NormalizeFile(outputFile)}\" \"{NormalizeFile(debugFile)}\"{failureCheck}");
 
 				// Strip and link the debug file in a single pass.
-				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --strip-all --add-gnu-debuglink=\"{NormalizeFile(debugFile)}\" \"{NormalizeFile(outputFile)}\" \"{NormalizeFile(outputFile)}\"{objcopyFailureCheck}");
+				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --strip-all --add-gnu-debuglink=\"{NormalizeFile(debugFile)}\" \"{NormalizeFile(outputFile)}\" \"{NormalizeFile(outputFile)}\"{failureCheck}");
 
 				if (useCmdExe)
 				{
