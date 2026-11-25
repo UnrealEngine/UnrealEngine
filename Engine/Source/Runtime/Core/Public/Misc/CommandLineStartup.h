@@ -20,6 +20,9 @@ UE_API void AppendEnvironment();
 // Does nothing in shipping builds.
 UE_API void ExpandAliasesAndFiles();
 
+// Finds the project in a command line: -project=, or a first token that is a project file or a game name.
+UE_API bool ParseProject(const TCHAR* CommandLine, FString& OutProjectFilePath, FString& OutProjectName);
+
 // Splits a command line into its tokens. A quoted token keeps its quotes when bRetainQuotes is set, so the tokens can
 // be joined into a command line again.
 UE_API TArray<FString> Tokenize(const TCHAR* CommandLine, bool bRetainQuotes);

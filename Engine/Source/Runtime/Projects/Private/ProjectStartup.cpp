@@ -13,7 +13,6 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "Misc/UProjectInfo.h"
@@ -23,41 +22,6 @@
 
 namespace UE::Projects
 {
-
-bool ParseProjectFromCommandLine(const TCHAR* CommandLine, FString& OutProjectFilePath, FString& OutProjectName)
-{
-	FString ProjectFilePathOption;
-	const bool bHasProjectOption = FParse::Value(CommandLine, TEXT("project="), ProjectFilePathOption);
-	FString FirstToken = FParse::Token(CommandLine, 0);
-
-	// trim any whitespace at edges of string - this can happen if the token was quoted with leading or trailing whitespace
-	// VC++ tends to do this in its "external tools" config
-	FirstToken.TrimStartInline();
-
-	OutProjectFilePath.Reset();
-	OutProjectName.Reset();
-
-	if ((FirstToken.Len() && !FirstToken.StartsWith(TEXT("-"))) || bHasProjectOption)
-	{
-		// The first command line argument could be the project file if it exists or the game name if not launching with a project file
-		FString ProjectFilePath = ProjectFilePathOption.IsEmpty() ? MoveTemp(FirstToken) : MoveTemp(ProjectFilePathOption);
-		if (FPaths::GetExtension(ProjectFilePath) == FProjectDescriptor::GetExtension())
-		{
-			OutProjectName = FPaths::GetBaseFilename(ProjectFilePath);
-			OutProjectFilePath = MoveTemp(ProjectFilePath);
-			return true;
-		}
-		if (FPaths::IsRelative(ProjectFilePath) && !FPlatformProperties::IsMonolithicBuild() && !FPlatformProperties::IsMergedModulesBuild())
-		{
-			// Full game name is assumed to be the first token
-			OutProjectName = MoveTemp(ProjectFilePath);
-			// Derive the project path from the game name. All games must have a uproject file, even if they are in the root folder.
-			OutProjectFilePath = FPaths::Combine(*FPaths::RootDir(), *OutProjectName, *FString(OutProjectName + TEXT(".") + FProjectDescriptor::GetExtension()));
-			return true;
-		}
-	}
-	return false;
-}
 
 #if WITH_EDITOR
 static bool ReadInstalledProjectPath(FString& OutProjectFilePath)

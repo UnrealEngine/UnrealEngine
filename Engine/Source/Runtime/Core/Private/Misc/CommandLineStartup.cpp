@@ -5,6 +5,7 @@
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProperties.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -227,6 +228,37 @@ void ExpandAliasesAndFiles()
 		}
 	}
 #endif
+}
+
+bool ParseProject(const TCHAR* CommandLine, FString& OutProjectFilePath, FString& OutProjectName)
+{
+	const TCHAR* ProjectExtension = TEXT("uproject");
+
+	FString ProjectFilePathOption;
+	const bool bHasProjectOption = FParse::Value(CommandLine, TEXT("project="), ProjectFilePathOption);
+	FString FirstToken = FParse::Token(CommandLine, false);
+	FirstToken.TrimStartInline();
+
+	OutProjectFilePath.Reset();
+	OutProjectName.Reset();
+
+	if ((!FirstToken.IsEmpty() && !FirstToken.StartsWith(TEXT("-"))) || bHasProjectOption)
+	{
+		FString ProjectFilePath = ProjectFilePathOption.IsEmpty() ? MoveTemp(FirstToken) : MoveTemp(ProjectFilePathOption);
+		if (FPaths::GetExtension(ProjectFilePath) == ProjectExtension)
+		{
+			OutProjectName = FPaths::GetBaseFilename(ProjectFilePath);
+			OutProjectFilePath = MoveTemp(ProjectFilePath);
+			return true;
+		}
+		if (FPaths::IsRelative(ProjectFilePath) && !FPlatformProperties::IsMonolithicBuild() && !FPlatformProperties::IsMergedModulesBuild())
+		{
+			OutProjectName = MoveTemp(ProjectFilePath);
+			OutProjectFilePath = FPaths::Combine(FPaths::RootDir(), OutProjectName, OutProjectName + TEXT(".") + ProjectExtension);
+			return true;
+		}
+	}
+	return false;
 }
 
 TArray<FString> Tokenize(const TCHAR* CommandLine, bool bRetainQuotes)

@@ -73,7 +73,7 @@ static void SetProjectStep(FContext& Context)
 {
 	FString ProjectFilePath;
 	FString ProjectName;
-	UE::Projects::ParseProjectFromCommandLine(*Context.CommandLine, ProjectFilePath, ProjectName);
+	UE::CommandLine::ParseProject(*Context.CommandLine, ProjectFilePath, ProjectName);
 	UE::Projects::SetStartupProject(ProjectFilePath, ProjectName);
 }
 

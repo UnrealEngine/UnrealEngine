@@ -616,7 +616,7 @@ void InitializeStdOutDevice()
 
 bool ParseGameProjectFromCommandLine(const TCHAR* InCmdLine, FString& OutProjectFilePath, FString& OutGameName)
 {
-	if (UE::Projects::ParseProjectFromCommandLine(InCmdLine, OutProjectFilePath, OutGameName))
+	if (UE::CommandLine::ParseProject(InCmdLine, OutProjectFilePath, OutGameName))
 	{
 		return true;
 	}

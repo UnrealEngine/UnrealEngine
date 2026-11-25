@@ -31,9 +31,6 @@ enum class EProjectToken
 	None
 };
 
-// Finds the project in a command line: -project=, or a first token that is a project file or a game name.
-UE_API bool ParseProjectFromCommandLine(const TCHAR* CommandLine, FString& OutProjectFilePath, FString& OutProjectName);
-
 // Sets the project name and the project file path of the process. An empty path falls back to the installed project
 // in the editor and to the executable name in game targets. Returns the path as given, before FPaths normalized it.
 UE_API FString SetStartupProject(const FString& ProjectFilePath, const FString& ProjectName);
