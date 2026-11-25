@@ -5018,7 +5018,58 @@ namespace UnrealGameSync
 			_owner.UpdateProgress();
 
 			UpdateStatusPanel();
-			BuildList.Refresh();
+
+			// Only the syncing row changes between ticks; redrawing the whole list on every tick costs a full core
+			if (!Equals(progress, _lastListProgress))
+			{
+				_lastListProgress = progress;
+				if (_pendingChangeItem != null && _pendingChangeItem.ListView == BuildList)
+				{
+					BuildList.Invalidate(_pendingChangeItem.Bounds);
+				}
+			}
+
+			// Catches anything else that changes during the operation. The syncing row is looked up here, not on
+			// every progress change: finding it means going through the whole list.
+			long now = Environment.TickCount64;
+			if (now - _lastListInvalidateTicks >= 1000)
+			{
+				_lastListInvalidateTicks = now;
+				_pendingChangeItem = FindPendingChangeItem();
+				BuildList.Invalidate();
+			}
+		}
+
+		/// <summary>
+		/// The progress last drawn in the changelist list
+		/// </summary>
+		Tuple<string, float>? _lastListProgress;
+
+		/// <summary>
+		/// When the whole changelist list was last invalidated, in milliseconds since the system started
+		/// </summary>
+		long _lastListInvalidateTicks;
+
+		/// <summary>
+		/// The row of the changelist being synced to, as of the last time the whole list was invalidated
+		/// </summary>
+		ListViewItem? _pendingChangeItem;
+
+		/// <summary>
+		/// Finds the row of the changelist being synced to
+		/// </summary>
+		/// <returns>The row, or null if it is not in the list</returns>
+		private ListViewItem? FindPendingChangeItem()
+		{
+			int pendingChangeNumber = _workspace.PendingChangeNumber;
+			foreach (ListViewItem? item in BuildList.Items)
+			{
+				if (item != null && item.Tag is ChangesRecord change && change.Number == pendingChangeNumber)
+				{
+					return item;
+				}
+			}
+			return null;
 		}
 
 		private string? GetDefaultIssueFilter()

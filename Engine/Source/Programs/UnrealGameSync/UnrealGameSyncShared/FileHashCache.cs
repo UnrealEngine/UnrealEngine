@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -20,22 +21,36 @@ namespace UnrealGameSync
 		public long Length { get; }
 		public DateTime LastWriteTimeUtc { get; }
 
-		public FileHashCacheEntry(string relativePath, Md5Hash digest, int revision, long length, DateTime lastWriteTimeUtc)
+		/// <summary>
+		/// Hash of the Perforce server and depot path the digest was recorded for (see <see cref="FileHashCache.HashDepotFile"/>), or 0 if unknown
+		/// </summary>
+		public ulong DepotFileHash { get; }
+
+		/// <summary>
+		/// The Perforce type modifiers of <see cref="Revision"/> (a FileTypeModifiers value), or -1 if unknown
+		/// </summary>
+		public int TypeModifiers { get; }
+
+		public FileHashCacheEntry(string relativePath, Md5Hash digest, int revision, long length, DateTime lastWriteTimeUtc, ulong depotFileHash = 0, int typeModifiers = -1)
 		{
 			RelativePath = relativePath;
 			Digest = digest;
 			Revision = revision;
 			Length = length;
 			LastWriteTimeUtc = lastWriteTimeUtc;
+			DepotFileHash = depotFileHash;
+			TypeModifiers = typeModifiers;
 		}
 
-		internal FileHashCacheEntry(BinaryReader reader)
+		internal FileHashCacheEntry(BinaryReader reader, bool hasDepotInfo)
 		{
 			RelativePath = ReadBoundedString(reader);
 			Digest = new Md5Hash(reader.ReadBytes(Md5Hash.NumBytes));
 			Revision = reader.ReadInt32();
 			Length = reader.ReadInt64();
 			LastWriteTimeUtc = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
+			DepotFileHash = hasDepotInfo ? reader.ReadUInt64() : 0;
+			TypeModifiers = hasDepotInfo ? reader.ReadInt32() : -1;
 		}
 
 		internal void Write(BinaryWriter writer)
@@ -45,6 +60,8 @@ namespace UnrealGameSync
 			writer.Write(Revision);
 			writer.Write(Length);
 			writer.Write(LastWriteTimeUtc.Ticks);
+			writer.Write(DepotFileHash);
+			writer.Write(TypeModifiers);
 		}
 
 		// Generous even for an extended-length Windows path (up to 32,767 UTF-16 chars, ~128KB
@@ -96,7 +113,9 @@ namespace UnrealGameSync
 	/// </summary>
 	public class FileHashCache
 	{
-		const int Signature = ((int)'U' << 24) | ((int)'F' << 16) | ((int)'H' << 8) | 1;
+		// Version 2 adds the depot path hash and type modifiers to each entry
+		const int SignatureV1 = ((int)'U' << 24) | ((int)'F' << 16) | ((int)'H' << 8) | 1;
+		const int Signature = ((int)'U' << 24) | ((int)'F' << 16) | ((int)'H' << 8) | 2;
 
 		// Ordinal (case-sensitive) on Linux, where two relative paths differing only by casing can
 		// legitimately be distinct files on a case-sensitive filesystem (ext4 etc.) -- treating them
@@ -161,12 +180,13 @@ namespace UnrealGameSync
 					// a sibling happened to be reading its cache at the same moment.
 					using FileStream stream = FileReference.Open(cache.File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 					using BinaryReader reader = new BinaryReader(stream, Encoding.UTF8, true);
-					if (reader.ReadInt32() == Signature)
+					int signature = reader.ReadInt32();
+					if (signature == Signature || signature == SignatureV1)
 					{
 						int count = reader.ReadInt32();
 						for (int idx = 0; idx < count; idx++)
 						{
-							cache.AddInternal(new FileHashCacheEntry(reader));
+							cache.AddInternal(new FileHashCacheEntry(reader, signature == Signature));
 						}
 					}
 				}
@@ -235,17 +255,41 @@ namespace UnrealGameSync
 		/// Records (or updates) the digest for a synced file. Call <see cref="Save"/> once after
 		/// a sync completes to persist the accumulated updates.
 		/// </summary>
-		public void Update(string relativePath, Md5Hash digest, int revision, long length, DateTime lastWriteTimeUtc)
+		public void Update(string relativePath, Md5Hash digest, int revision, long length, DateTime lastWriteTimeUtc, ulong depotFileHash = 0, int typeModifiers = -1)
 		{
 			if (_entriesByPath.TryGetValue(relativePath, out FileHashCacheEntry? existing))
 			{
 				RemoveFromDigestIndex(existing);
 			}
 
-			FileHashCacheEntry entry = new FileHashCacheEntry(relativePath, digest, revision, length, lastWriteTimeUtc);
+			FileHashCacheEntry entry = new FileHashCacheEntry(relativePath, digest, revision, length, lastWriteTimeUtc, depotFileHash, typeModifiers);
 			_entriesByPath[relativePath] = entry;
 			AddToDigestIndex(entry);
 			_dirty = true;
+		}
+
+		/// <summary>
+		/// Finds the entry recorded for a workspace-relative path, if any
+		/// </summary>
+		/// <param name="relativePath">Path of the file, relative to <see cref="RootDir"/></param>
+		/// <returns>The entry, or null if there is none</returns>
+		public FileHashCacheEntry? TryGetEntry(string relativePath)
+		{
+			_entriesByPath.TryGetValue(relativePath, out FileHashCacheEntry? entry);
+			return entry;
+		}
+
+		/// <summary>
+		/// Hashes a depot path, with the server it is on, for <see cref="FileHashCacheEntry.DepotFileHash"/>. The same
+		/// depot path and revision on another server can be a different file. Stable across runs, and never 0.
+		/// </summary>
+		/// <param name="serverId">Identity of the Perforce server</param>
+		/// <param name="depotFile">Depot path of the file</param>
+		/// <returns>The hash</returns>
+		public static ulong HashDepotFile(string serverId, string depotFile)
+		{
+			ulong hash = BinaryPrimitives.ReadUInt64LittleEndian(Md5Hash.Compute(Encoding.UTF8.GetBytes($"{serverId}\n{depotFile}")).Span);
+			return (hash == 0) ? 1 : hash;
 		}
 
 		/// <summary>

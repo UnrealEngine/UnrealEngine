@@ -199,5 +199,62 @@ namespace UnrealGameSync.Tests
 			FileHashCache reloaded = FileHashCache.Load(_rootDir);
 			Assert.Equal(2, reloaded.GetCandidatesForDigest(digest).Count());
 		}
+
+		[Fact]
+		public void DepotInfo_RoundTripsThroughDisk()
+		{
+			ulong depotFileHash = FileHashCache.HashDepotFile("ServerA|perforce:1666", "//Depot/Stream/Some/File.bin");
+			Assert.NotEqual(0UL, depotFileHash);
+			Assert.Equal(depotFileHash, FileHashCache.HashDepotFile("ServerA|perforce:1666", "//Depot/Stream/Some/File.bin"));
+			Assert.NotEqual(depotFileHash, FileHashCache.HashDepotFile("ServerA|perforce:1666", "//Depot/Other/Some/File.bin"));
+			Assert.NotEqual(depotFileHash, FileHashCache.HashDepotFile("ServerB|other:1666", "//Depot/Stream/Some/File.bin"));
+
+			FileHashCache cache = FileHashCache.Load(_rootDir);
+			cache.Update("Some/File.bin", MakeDigest(1), 3, 100, DateTime.UtcNow, depotFileHash, 0x8);
+			cache.Update("Some/NoInfo.bin", MakeDigest(2), 4, 200, DateTime.UtcNow);
+			cache.Save();
+
+			FileHashCache reloaded = FileHashCache.Load(_rootDir);
+			FileHashCacheEntry? entry = reloaded.TryGetEntry("Some/File.bin");
+			Assert.NotNull(entry);
+			Assert.Equal(depotFileHash, entry.DepotFileHash);
+			Assert.Equal(0x8, entry.TypeModifiers);
+			Assert.Equal(3, entry.Revision);
+
+			FileHashCacheEntry? noInfo = reloaded.TryGetEntry("Some/NoInfo.bin");
+			Assert.NotNull(noInfo);
+			Assert.Equal(0UL, noInfo.DepotFileHash);
+			Assert.Equal(-1, noInfo.TypeModifiers);
+
+			Assert.Null(reloaded.TryGetEntry("Some/Missing.bin"));
+		}
+
+		[Fact]
+		public void LoadingVersion1Cache_KeepsEntriesWithoutDepotInfo()
+		{
+			Md5Hash digest = MakeDigest(7);
+			FileReference file = FileHashCache.GetFileReference(_rootDir);
+			DirectoryReference.CreateDirectory(file.Directory);
+			using (FileStream stream = FileReference.Open(file, FileMode.Create, FileAccess.Write))
+			using (BinaryWriter writer = new BinaryWriter(stream))
+			{
+				writer.Write(((int)'U' << 24) | ((int)'F' << 16) | ((int)'H' << 8) | 1);
+				writer.Write(1);
+				writer.Write("Old/Entry.bin");
+				writer.Write(digest.Span);
+				writer.Write(9);
+				writer.Write(4321L);
+				writer.Write(DateTime.UtcNow.Ticks);
+			}
+
+			FileHashCache cache = FileHashCache.Load(_rootDir);
+			FileHashCacheEntry? entry = cache.TryGetEntry("Old/Entry.bin");
+			Assert.NotNull(entry);
+			Assert.Equal(digest, entry.Digest);
+			Assert.Equal(9, entry.Revision);
+			Assert.Equal(4321L, entry.Length);
+			Assert.Equal(0UL, entry.DepotFileHash);
+			Assert.Equal(-1, entry.TypeModifiers);
+		}
 	}
 }

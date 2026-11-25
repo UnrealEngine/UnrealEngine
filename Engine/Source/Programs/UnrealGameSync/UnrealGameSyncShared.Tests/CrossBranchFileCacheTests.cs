@@ -139,6 +139,104 @@ namespace UnrealGameSync.Tests
 			Assert.Equal(contents, FileReference.ReadAllBytes(target));
 		}
 
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(4095)]
+		[InlineData(4096)]
+		[InlineData(4097)]
+		[InlineData(1024 * 1024 - 1)]
+		[InlineData(1024 * 1024)]
+		[InlineData(1024 * 1024 + 1)]
+		[InlineData(3 * 1024 * 1024 + 12345)]
+		public async Task TryCopyAndVerifyAsync_CopiesExactBytes_AtBufferAndSectorBoundaries(int size)
+		{
+			byte[] contents = new byte[size];
+			new Random(size).NextBytes(contents);
+			FileReference source = FileReference.Combine(_siblingRootDir, $"Sized_{size}.bin");
+			FileReference.WriteAllBytes(source, contents);
+			FileReference target = FileReference.Combine(_targetRootDir, $"Sized_{size}.bin");
+
+			bool result = await CrossBranchSyncSession.TryCopyAndVerifyAsync(source, target, Md5Hash.Compute(contents), CancellationToken.None);
+
+			Assert.True(result);
+			Assert.Equal(contents, FileReference.ReadAllBytes(target));
+			Assert.False(FileReference.Exists(new FileReference(target.FullName + ".ugstmp")));
+		}
+
+		[Theory]
+		[InlineData(5)]
+		[InlineData(4096)]
+		[InlineData(65535)]
+		[InlineData(65536)]
+		[InlineData(200000)]
+		public void TryCopyAndVerify_WithSizeHint_InstallsReadOnlyCopy(int size)
+		{
+			byte[] contents = new byte[size];
+			new Random(size).NextBytes(contents);
+			FileReference source = FileReference.Combine(_siblingRootDir, $"Hinted_{size}.bin");
+			FileReference.WriteAllBytes(source, contents);
+			FileReference target = FileReference.Combine(_targetRootDir, "NewDir", $"Hinted_{size}.bin");
+			System.Collections.Concurrent.ConcurrentDictionary<string, bool> knownDirectories = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+
+			bool result = CrossBranchSyncSession.TryCopyAndVerify(source, target, Md5Hash.Compute(contents), null, CancellationToken.None, size, true, knownDirectories);
+
+			Assert.True(result);
+			Assert.Equal(contents, FileReference.ReadAllBytes(target));
+			Assert.True(FileReference.GetAttributes(target).HasFlag(FileAttributes.ReadOnly));
+			Assert.False(FileReference.Exists(new FileReference(target.FullName + ".ugstmp")));
+			Assert.True(knownDirectories.ContainsKey(target.Directory.FullName));
+		}
+
+		[Fact]
+		public void TryCopyAndVerify_DoesNotReportInstalling_WhenSourceIsMissing()
+		{
+			FileReference source = FileReference.Combine(_siblingRootDir, "Gone.bin");
+			FileReference target = FileReference.Combine(_targetRootDir, "Gone.bin");
+			int reported = 0;
+
+			bool result = CrossBranchSyncSession.TryCopyAndVerify(source, target, Md5Hash.Compute([1]), _ => reported++, CancellationToken.None, 1, true, null);
+
+			Assert.False(result);
+			Assert.Equal(0, reported);
+			Assert.False(FileReference.Exists(target));
+		}
+
+		[Fact]
+		public void TryCopyAndVerify_LeavesAnExistingReadOnlyFileAtTheTempPathAlone()
+		{
+			byte[] otherContents = [7, 7, 7];
+			byte[] newContents = [4, 5, 6];
+			FileReference source = FileReference.Combine(_siblingRootDir, "Neighbor.bin");
+			FileReference.WriteAllBytes(source, newContents);
+			FileReference target = FileReference.Combine(_targetRootDir, "Neighbor.bin");
+			FileReference other = new FileReference(target.FullName + ".ugstmp");
+			FileReference.WriteAllBytes(other, otherContents);
+			FileReference.SetAttributes(other, FileAttributes.ReadOnly);
+
+			bool result = CrossBranchSyncSession.TryCopyAndVerify(source, target, Md5Hash.Compute(newContents), null, CancellationToken.None, newContents.Length, true, null);
+
+			Assert.False(result);
+			Assert.False(FileReference.Exists(target));
+			Assert.Equal(otherContents, FileReference.ReadAllBytes(other));
+			Assert.True(FileReference.GetAttributes(other).HasFlag(FileAttributes.ReadOnly));
+		}
+
+		[Fact]
+		public void TryCopyAndVerify_ReadOnlyRequested_LeavesNothingBehind_WhenDigestDoesNotMatch()
+		{
+			byte[] contents = [1, 2, 3];
+			FileReference source = FileReference.Combine(_siblingRootDir, "Mismatch.bin");
+			FileReference.WriteAllBytes(source, contents);
+			FileReference target = FileReference.Combine(_targetRootDir, "Mismatch.bin");
+
+			bool result = CrossBranchSyncSession.TryCopyAndVerify(source, target, Md5Hash.Compute([9]), null, CancellationToken.None, contents.Length, true, null);
+
+			Assert.False(result);
+			Assert.False(FileReference.Exists(target));
+			Assert.False(FileReference.Exists(new FileReference(target.FullName + ".ugstmp")));
+		}
+
 		[Fact]
 		public async Task TryCopyAndVerifyAsync_CleansUpTempFileAndReturnsFalse_WhenDigestDoesNotMatch()
 		{
