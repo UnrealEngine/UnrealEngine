@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "NessBindCtti.h"
+#include "NessBindCpp.h"
 #include "Misc/Optional.h"
 
 #define UE_API NESSCORE_API

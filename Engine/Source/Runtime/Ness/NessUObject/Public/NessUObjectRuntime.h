@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "NessBindCtti.h"
+#include "NessBindCpp.h"
 #include "NessDeclare.h"
 #include "NessIndexUE.h"
 #include "NessTypes.h"
@@ -120,36 +120,6 @@ inline FMemberSpec DefaultRangeOf(FMemberSpec Item) { return FMemberSpec(Default
 
 template<uint32 N>
 using TPropertySpecifier = TCustomSpecifier<FIds, N>;
-
-// Default runtime scope to declare a ctti reflected native enum
-template<typename Enum, EEnumMode Mode>
-using TScopedDefaultEnumDeclaration = TScopedEnumDeclaration<Enum, Mode, FDefaultRuntime>;
-
-// Runtime scope to declare and custom bind an override for a schema bound UStruct
-template<class T, class Runtime, typename CustomBinding>
-struct TScopedUStructBinding : TScopedStructBinding<T, Runtime, CustomBinding>
-{
-	TScopedUStructBinding()
-	: TScopedStructBinding<T, Runtime, CustomBinding>(GetStructId<typename Runtime::Ids, T>())
-	{}
-};
-
-// Runtime scope to declare and custom bind an override for a schema bound UClass
-template<class T, class Runtime, typename CustomBinding>
-struct TScopedUClassBinding : TScopedStructBinding<T, Runtime, CustomBinding>
-{
-	TScopedUClassBinding()
-	: TScopedStructBinding<T, Runtime, CustomBinding>(GetStructId<typename Runtime::Ids, T>())
-	{}
-};
-
-// Default runtime scope to declare and custom bind an override for a schema bound UStruct
-template<class T, typename CustomBinding>
-using TScopedDefaultUStructBinding = TScopedUStructBinding<T, FDefaultRuntime, CustomBinding>;
-
-// Default runtime scope to declare and custom bind an override for a schema bound UClass
-template<class T, typename CustomBinding>
-using TScopedDefaultUClassBinding = TScopedUClassBinding<T, FDefaultRuntime, CustomBinding>;
 
 //////////////////////////////////////////////////////////////////////////
 

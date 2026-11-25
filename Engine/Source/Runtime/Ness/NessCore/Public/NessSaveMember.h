@@ -3,7 +3,7 @@
 #pragma once
 
 #include "NessTypes.h"
-#include "NessBindCtti.h"
+#include "NessBindCpp.h"
 #include "NessBuild.h"
 #include "NessDiff.h"
 #include "NessLoadMember.h"

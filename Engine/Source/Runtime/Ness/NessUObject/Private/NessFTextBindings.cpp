@@ -3,7 +3,7 @@
 #include "NessFTextBindings.h"
 
 #include "NessBuild.h"
-#include "NessBindCtti.h"
+#include "NessBindCpp.h"
 #include "NessLoadMember.h"
 #include "NessSave.h"
 #include "Algo/Find.h"
