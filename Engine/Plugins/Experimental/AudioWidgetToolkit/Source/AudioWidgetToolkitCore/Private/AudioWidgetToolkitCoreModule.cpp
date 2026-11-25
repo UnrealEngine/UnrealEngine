@@ -3,17 +3,18 @@
 #include "AudioWidgetToolkitCoreModule.h"
 
 #include "Modules/ModuleManager.h"
+#include "Utils/AudioToolkitCoreStyle.h"
 
 namespace UE::Audio::WidgetToolkit
 {
 	void FAudioWidgetToolkitCoreModule::StartupModule()
 	{
-
+		CoreStyle::Register();
 	}
 
 	void FAudioWidgetToolkitCoreModule::ShutdownModule()
 	{
-
+		CoreStyle::Unregister();
 	}
 }
 
