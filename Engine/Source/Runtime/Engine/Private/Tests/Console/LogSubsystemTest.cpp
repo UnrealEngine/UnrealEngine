@@ -409,6 +409,61 @@ void FLogSubsystemSpec::Define()
 				Logs().GetVerbosity(Category), Original);
 		});
 	});
+
+	Describe(TEXT("GetScreenMessages"), [this]()
+	{
+		It(TEXT("Returns matching messages in draw order, ignoring case"), [this]()
+		{
+			const bool bWasEnabled = GEngine->bEnableOnScreenDebugMessages;
+			GEngine->bEnableOnScreenDebugMessages = true;
+			// Unkeyed messages cannot be removed individually.
+			ON_SCOPE_EXIT
+			{
+				GEngine->ClearOnScreenDebugMessages();
+				GEngine->bEnableOnScreenDebugMessages = bWasEnabled;
+			};
+			constexpr uint64 KeyAbove32Bits = 0x100000000ull + 405180;
+			GEngine->AddOnScreenDebugMessage(KeyAbove32Bits, 30.0f, FColor::Orange, TEXT("LogSubsystem screen keyed"));
+			GEngine->AddOnScreenDebugMessage(405181, 30.0f, FColor::Orange, TEXT("LogSubsystem other"));
+			GEngine->AddOnScreenDebugMessage(INDEX_NONE, 30.0f, FColor::Cyan, TEXT("LogSubsystem screen unkeyed"));
+
+			const TArray<FLogSubsystemScreenMessage> Messages = Logs().GetScreenMessages(TEXT("LOGSUBSYSTEM SCREEN"));
+			if (!TestEqual(TEXT("Only matching messages"), Messages.Num(), 2))
+			{
+				return;
+			}
+			// Unkeyed messages are drawn above keyed ones.
+			TestEqual(TEXT("Unkeyed text"), Messages[0].Text, FString(TEXT("LogSubsystem screen unkeyed")));
+			TestEqual(TEXT("Unkeyed key"), Messages[0].Key, int64(INDEX_NONE));
+			TestEqual(TEXT("Unkeyed color"), Messages[0].Color, FColor::Cyan);
+			TestEqual(TEXT("Keyed text"), Messages[1].Text, FString(TEXT("LogSubsystem screen keyed")));
+			TestEqual(TEXT("Keyed key"), Messages[1].Key, static_cast<int64>(KeyAbove32Bits));
+			TestEqual(TEXT("Keyed color"), Messages[1].Color, FColor::Orange);
+		});
+
+		It(TEXT("Respects MaxMessages limit"), [this]()
+		{
+			const bool bWasEnabled = GEngine->bEnableOnScreenDebugMessages;
+			GEngine->bEnableOnScreenDebugMessages = true;
+			ON_SCOPE_EXIT
+			{
+				GEngine->ClearOnScreenDebugMessages();
+				GEngine->bEnableOnScreenDebugMessages = bWasEnabled;
+			};
+			GEngine->AddOnScreenDebugMessage(INDEX_NONE, 30.0f, FColor::Cyan, TEXT("LogSubsystem max 1"));
+			GEngine->AddOnScreenDebugMessage(INDEX_NONE, 30.0f, FColor::Cyan, TEXT("LogSubsystem max 2"));
+			GEngine->AddOnScreenDebugMessage(INDEX_NONE, 30.0f, FColor::Cyan, TEXT("LogSubsystem max 3"));
+
+			const TArray<FLogSubsystemScreenMessage> Messages = Logs().GetScreenMessages(TEXT("LogSubsystem max"), 2);
+			if (!TestEqual(TEXT("Capped at MaxMessages"), Messages.Num(), 2))
+			{
+				return;
+			}
+			// Newer unkeyed messages are drawn on top, so the cap keeps the newest.
+			TestEqual(TEXT("Top message"), Messages[0].Text, FString(TEXT("LogSubsystem max 3")));
+			TestEqual(TEXT("Second message"), Messages[1].Text, FString(TEXT("LogSubsystem max 2")));
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS && UE_ENABLE_ICU

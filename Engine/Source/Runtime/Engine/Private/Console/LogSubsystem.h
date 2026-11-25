@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Math/Color.h"
 
 #include "Misc/Optional.h"
 #include "Subsystems/EngineSubsystem.h"
@@ -12,6 +13,23 @@
 #include "ToolsetCore/ToolsetRegistration.h"
 
 #include "LogSubsystem.generated.h"
+
+/** An on-screen debug message, as returned by ULogSubsystem::GetScreenMessages. */
+USTRUCT(BlueprintType)
+struct FLogSubsystemScreenMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "LogSubsystem")
+	FString Text;
+
+	/** Key the message was added with; -1 for unkeyed messages, which never replace each other. */
+	UPROPERTY(BlueprintReadOnly, Category = "LogSubsystem")
+	int64 Key = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "LogSubsystem")
+	FColor Color = FColor::White;
+};
 
 /// Provides tools for reading the Unreal Engine output log and controlling
 /// log category verbosity.
@@ -73,6 +91,15 @@ public:
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", PythonCallable), Category = "LogSubsystem")
 	void SetVerbosity(const FString& LogCategory, const FString& Verbosity);
+
+	/**
+	 * Returns the on-screen debug messages (Print String, AddOnScreenDebugMessage) in draw order, top first.
+	 * New messages are dropped while the message system is off (TOGGLEONSCREENDEBUGMESSAGESYSTEM).
+	 * @param Filter If non-empty, only returns messages containing this substring (case-insensitive).
+	 * @param MaxMessages Maximum number of messages to return, taken from the top. Pass 0 for no limit.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogSubsystem")
+	TArray<FLogSubsystemScreenMessage> GetScreenMessages(const FString& Filter = TEXT(""), int32 MaxMessages = 1000);
 
 	//~ Begin IToolsetProvider Interface
 	virtual bool UsesInstanceDispatch() const override;

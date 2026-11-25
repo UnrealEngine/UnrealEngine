@@ -295,6 +295,26 @@ void ULogSubsystem::SetVerbosity(const FString& LogCategory, const FString& Verb
 		nullptr, *FString::Printf(TEXT("log %s %s"), *LogCategory, *Verbosity), Null);
 }
 
+TArray<FLogSubsystemScreenMessage> ULogSubsystem::GetScreenMessages(const FString& Filter, int32 MaxMessages)
+{
+	TArray<FLogSubsystemScreenMessage> Messages;
+	for (const FScreenMessageString& Message : GEngine->GetOnScreenDebugMessages())
+	{
+		if (Message.ScreenMessage.Contains(Filter))
+		{
+			FLogSubsystemScreenMessage& Entry = Messages.AddDefaulted_GetRef();
+			Entry.Text = Message.ScreenMessage;
+			Entry.Key = static_cast<int64>(Message.Key);
+			Entry.Color = Message.DisplayColor;
+			if (Messages.Num() == MaxMessages)
+			{
+				break;
+			}
+		}
+	}
+	return Messages;
+}
+
 FString ULogSubsystem::GetLogFilePathRaw()
 {
 	return FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename());

@@ -2246,6 +2246,9 @@ public:
 	/** Retrieve the message for the given key */
 	ENGINE_API bool OnScreenDebugMessageExists(uint64 Key);
 
+	/** Copy of the on-screen debug messages in draw order, top first: unkeyed messages, then keyed ones. Empty in Test and Shipping builds. */
+	ENGINE_API TArray<FScreenMessageString> GetOnScreenDebugMessages() const;
+
 	/** Clear any existing debug messages */
 	ENGINE_API void ClearOnScreenDebugMessages();
 

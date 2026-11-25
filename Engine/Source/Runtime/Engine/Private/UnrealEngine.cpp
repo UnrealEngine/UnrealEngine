@@ -12635,6 +12635,27 @@ void UEngine::ClearOnScreenDebugMessages()
 #endif // !UE_BUILD_SHIPPING
 }
 
+TArray<FScreenMessageString> UEngine::GetOnScreenDebugMessages() const
+{
+	TArray<FScreenMessageString> Messages;
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	{
+		// Some components add messages from concurrent work.
+		UE::TScopeLock ScopeLock(GOnScreenMessageCS);
+		Messages.Reserve(PriorityScreenMessages.Num() + ScreenMessages.Num());
+		for (int32 PrioIndex = PriorityScreenMessages.Num() - 1; PrioIndex >= 0; PrioIndex--)
+		{
+			Messages.Add(PriorityScreenMessages[PrioIndex]);
+		}
+		for (const TPair<int32, FScreenMessageString>& Message : ScreenMessages)
+		{
+			Messages.Add(Message.Value);
+		}
+	}
+#endif
+	return Messages;
+}
+
 #if !UE_BUILD_SHIPPING
 void UEngine::PerformanceCapture(UWorld* World, const FString& MapName, const FString& SequenceName, float EventTime)
 {
