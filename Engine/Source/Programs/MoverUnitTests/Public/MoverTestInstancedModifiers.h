@@ -3,6 +3,11 @@
 #pragma once
 
 #include "MovementModifierLogic.h"
+#include "MoveProposer.h"
+#include "MoveLibrary/MovementUtilsTypes.h"
+#include "MoverSimulation.h"
+#include "MoverSimulationTypes.h"
+#include "MoverTypes.h"
 #include "MoverTestInstancedModifiers.generated.h"
 
 /**
@@ -129,6 +134,84 @@ public:
 	static float SumMaxSpeedBonus(const FMovementModifierInstanceGroup& Modifiers);
 };
 
+/** Per-activation data for UTestVelocityModifier. */
+USTRUCT(BlueprintType)
+struct FTestVelocityModifierData : public FMovementModifierInstancedData
+{
+	GENERATED_BODY()
+
+	virtual FMovementModifierInstancedData* Clone() const override { return new FTestVelocityModifierData(*this); }
+	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+	virtual bool operator==(const FMovementModifierInstancedData& Other) const override;
+	virtual void NetSerialize(FArchive& Ar) override;
+
+	/** World-space velocity proposed every substep. */
+	UPROPERTY(BlueprintReadWrite, Category = Test)
+	FVector Velocity = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = Test)
+	EMoveMixMode MixMode = EMoveMixMode::AdditiveVelocity;
+
+	UPROPERTY(BlueprintReadWrite, Category = Test)
+	uint8 Priority = 0;
+
+	/** Incremented by the native OnActivated, showing whether it ran for this activation. */
+	UPROPERTY(BlueprintReadWrite, Category = Test)
+	int32 NativeActivationCount = 0;
+};
+
+/**
+ * Test logic that proposes its activation's velocity with its mix mode and priority. Blueprintable and async-capable like a typical
+ * native modifier, so it can also stand in for the native parent of a Blueprint subclass.
+ */
+UCLASS(Blueprintable)
+class UTestVelocityModifier : public UMovementModifierLogic, public IMoveProposer
+{
+	GENERATED_BODY()
+
+public:
+	UTestVelocityModifier();
+
+	virtual bool SupportsAsync() const override { return true; }
+
+	virtual void OnActivated(const FInstancedMovementModifierActivatedParams& Params) override;
+	virtual void OnDeactivated(const FInstancedMovementModifierDeactivatedParams& Params) override;
+
+	virtual bool GenerateMove(const FInstancedMovementModifierGenerateMoveParams& Params, FProposedMove& OutProposedMove) const override;
+	virtual uint8 GetMovePriority() const override;
+
+	/** The reasons the native OnActivated received, in order. */
+	TArray<EMovementModifierActivationReason> NativeActivationReasons;
+
+	/** The reasons the native OnDeactivated received, in order. */
+	TArray<EMovementModifierDeactivationReason> NativeDeactivationReasons;
+};
+
+/** Data derived from FTestVelocityModifierData, for checking that a base logic class reaches its own fields in a derived data type. */
+USTRUCT()
+struct FTestScaledVelocityModifierData : public FTestVelocityModifierData
+{
+	GENERATED_BODY()
+
+	virtual FMovementModifierInstancedData* Clone() const override { return new FTestScaledVelocityModifierData(*this); }
+	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+
+	UPROPERTY()
+	double Scale = 1.0;
+};
+
+/** Proposes UTestVelocityModifier's move, read by the base class from the derived data, scaled by the derived data's Scale. */
+UCLASS()
+class UTestScaledVelocityModifier : public UTestVelocityModifier
+{
+	GENERATED_BODY()
+
+public:
+	UTestScaledVelocityModifier();
+
+	virtual bool GenerateMove(const FInstancedMovementModifierGenerateMoveParams& Params, FProposedMove& OutProposedMove) const override;
+};
+
 /** Test data with a broken Clone() that returns null, for checking that requests carrying it are rejected rather than crashing. */
 USTRUCT()
 struct FTestNullCloneModifierData : public FTestSimpleModifierData
@@ -137,4 +220,117 @@ struct FTestNullCloneModifierData : public FTestSimpleModifierData
 
 	virtual FMovementModifierInstancedData* Clone() const override { return nullptr; }
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+};
+
+/**
+ * Test logic that proposes an empty additive move naming PreferredModeName on every substep, and records the movement mode each
+ * proposal was generated in.
+ */
+UCLASS()
+class UTestPreferredModeModifier : public UMovementModifierLogic, public IMoveProposer
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool GenerateMove(const FInstancedMovementModifierGenerateMoveParams& Params, FProposedMove& OutProposedMove) const override
+	{
+		GenerateMoveModeNames.Add(Params.StartingState.SyncState.MovementMode);
+		OutProposedMove.PreferredMode = PreferredModeName;
+		return true;
+	}
+
+	FName PreferredModeName;
+
+	/** The starting state's movement mode at each GenerateMove call, in order. */
+	mutable TArray<FName> GenerateMoveModeNames;
+};
+
+/** Test logic that proposes an OverrideAll move with a fixed velocity, carrying the Mover.AnimRootMotion tag if bIsAnimRootMotion. */
+UCLASS()
+class UTestOverrideAllModifier : public UMovementModifierLogic, public IMoveProposer
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool GenerateMove(const FInstancedMovementModifierGenerateMoveParams& Params, FProposedMove& OutProposedMove) const override
+	{
+		OutProposedMove.MixMode = EMoveMixMode::OverrideAll;
+		OutProposedMove.LinearVelocity = Velocity;
+		return true;
+	}
+
+	virtual void GetGameplayTags(const FMovementModifierInstancedData& InstanceData, FGameplayTagContainer& InOutTags) const override
+	{
+		if (bIsAnimRootMotion)
+		{
+			InOutTags.AddTag(Mover_AnimRootMotion);
+		}
+	}
+
+	FVector Velocity = FVector::ZeroVector;
+	bool bIsAnimRootMotion = false;
+};
+
+/**
+ * Stands in for a backend that routes effects queued from inside the tick away from the game thread staging queue (as ChaosMover
+ * does), recording them instead.
+ */
+UCLASS()
+class UTestInTickEffectRecordingSimulation : public UMoverSimulation
+{
+	GENERATED_BODY()
+
+public:
+	virtual void QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> Effect) override
+	{
+		InTickEffects.Add(MoveTemp(Effect));
+	}
+
+	TArray<TSharedPtr<FInstantMovementEffect>> InTickEffects;
+};
+
+/** Data for UTestStartingVelocityModifier. */
+USTRUCT()
+struct FTestStartingVelocityModifierData : public FMovementModifierInstancedData
+{
+	GENERATED_BODY()
+
+	virtual FMovementModifierInstancedData* Clone() const override { return new FTestStartingVelocityModifierData(*this); }
+	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+	virtual bool operator==(const FMovementModifierInstancedData& Other) const override;
+
+	/** Whether the activation proposes the starting state's velocity as an override, every substep. */
+	UPROPERTY()
+	bool bProposeStartingVelocity = false;
+
+	/** Whether its deactivation queues a finish velocity effect that sets FinishVelocity. */
+	UPROPERTY()
+	bool bSetVelocityOnDeactivation = false;
+
+	/** Whether its post-movement callback queues the same effect, every substep. */
+	UPROPERTY()
+	bool bSetVelocityOnPostMovement = false;
+
+	UPROPERTY()
+	FVector FinishVelocity = FVector::ZeroVector;
+};
+
+/**
+ * Test logic for the order of a substep's instant effects and move generation: an activation can propose the starting velocity, and
+ * one can set the velocity through an instant effect queued from its deactivation, as a finish velocity does, or from post-movement.
+ */
+UCLASS()
+class UTestStartingVelocityModifier : public UMovementModifierLogic, public IMoveProposer
+{
+	GENERATED_BODY()
+
+public:
+	UTestStartingVelocityModifier();
+
+	virtual void OnDeactivated(const FInstancedMovementModifierDeactivatedParams& Params) override;
+	virtual void OnPostMovement(const FInstancedMovementModifierPostMovementParams& Params) override;
+	virtual bool GenerateMove(const FInstancedMovementModifierGenerateMoveParams& Params, FProposedMove& OutProposedMove) const override;
+
+private:
+	void QueueFinishVelocityEffect(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep) const;
 };

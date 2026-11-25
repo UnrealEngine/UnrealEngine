@@ -24,6 +24,7 @@
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "DefaultMovementSet/MoverMontageSimulationTypes.h"
 #include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
+#include "DefaultMovementSet/MovementModifiers/MontageStateProviderInterface.h"
 #include "Engine/World.h"
 #include "Framework/Threading.h"
 #include "MoveLibrary/FloorQueryUtils.h"
@@ -523,7 +524,7 @@ void UChaosMoverSimulation::OnInit()
 
 bool UChaosMoverSimulation::CanRunModifierLogic(const UMovementModifierLogic& Logic) const
 {
-	return Logic.SupportsAsync();
+	return Logic.CanRunAsync();
 }
 
 void UChaosMoverSimulation::OnDeinit()
@@ -1140,6 +1141,13 @@ void UChaosMoverSimulation::UpdateMontageOutput(const FMoverTimeStep& TimeStep, 
 			Move.AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
 		});
 
+	// Likewise from instanced modifiers whose logic provides montage state
+	UE::Mover::ForEachMontageStateProvider(SyncState.InstancedMovementModifiers, this,
+		[&MontageOutputData, &TimeStep](const IMontageStateProvider& Provider, const FMovementModifierInstancedData& InstanceData)
+		{
+			Provider.AppendMontageOutputEntry(InstanceData, TimeStep, MontageOutputData.MontageStates);
+		});
+
 	// Also collect from the active mode's source. UChaosLayeredMoveSource wraps an
 	// FLayeredMoveBase directly rather than going through FLayeredMoveGroup, so it is
 	// invisible to the ForEachActiveMoveOfType pass above.
@@ -1550,6 +1558,21 @@ void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(TSharedPtr<FInst
 void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack)
 {
 	StateMachine.QueueInstantMovementEffect(FChaosScheduledInstantMovementEffect{ bShouldRollBack, ScheduledInstantMovementEffect });
+}
+
+void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> Effect)
+{
+	// The base version stages the effect for the game thread, which this backend only drains between ticks, turning it into input.
+	// Rolled back because a resimulation runs whatever queued it again. Scheduled for the caller's frame rather than InternalServerFrame,
+	// which a rollback's callbacks run before SimulationTick updates.
+	const FMoverTime CallerTime{ TimeStep.ServerFrame, 0.0 };
+	QueueInstantMovementEffect_Internal(FScheduledInstantMovementEffect{
+									FMoverSchedulingInfo{
+										/* ServerIssuanceTime  = */ CallerTime,
+										/* ServerExecutionTime = */ CallerTime,
+										/* bIsFixedDt          = */ true},
+									MoveTemp(Effect) },
+								/*bShouldRollBack*/ true);
 }
 
 void UChaosMoverSimulation::K2_QueueLayeredMove(const int32& MoveAsRawData)

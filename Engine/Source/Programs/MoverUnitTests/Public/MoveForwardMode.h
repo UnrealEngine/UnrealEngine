@@ -22,3 +22,16 @@ public:
 	virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 };
+
+/**
+ * Test movement mode that keeps the velocity the actor starts each substep with, so changes made to it before the mode's move (e.g.
+ * by instant movement effects) persist and can be observed. Moves like UMoveForwardMode.
+ */
+UCLASS(MinimalAPI, BlueprintType)
+class UCoastMode : public UMoveForwardMode
+{
+	GENERATED_BODY()
+
+public:
+	virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+};

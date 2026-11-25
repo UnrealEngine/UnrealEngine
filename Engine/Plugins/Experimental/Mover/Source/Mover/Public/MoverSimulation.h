@@ -142,6 +142,14 @@ public:
 	/** Queue a scheduled instant movement effect (GT staging, write-locked). */
 	UE_API void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& Effect);
 
+	/**
+	* Queue an instant movement effect from inside the simulation tick (e.g. modifier logic callbacks), to apply in the current substep.
+	* Backends whose state machine doesn't drain the game thread staging queue during the tick override this: ChaosMover sends it to
+	* its state machine, rolled back with the simulation. By default it goes to the staging queue, which the Mover state machine drains
+	* during the tick.
+	*/
+	UE_API virtual void QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> Effect);
+
 	/** Queue an instanced layered move (GT staging, write-locked). */
 	UE_API void QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> MoveInstance);
 
@@ -282,8 +290,8 @@ public:
 	UE_API bool IsModifierLogicClassRegistered(TSubclassOf<UMovementModifierLogic> LogicClass) const;
 
 	/**
-	* Returns the first registered modifier logic object whose class is RequestedClass or a subclass of it, or null if there
-	* is none. An activation queued for RequestedClass is bound to that object.
+	* Returns the registered modifier logic object of exactly RequestedClass if there is one, otherwise the first one whose
+	* class is a subclass of it, or null if there is none. An activation queued for RequestedClass is bound to that object.
 	*/
 	UE_API const UMovementModifierLogic* FindRegisteredModifierLogicObject(TSubclassOf<UMovementModifierLogic> RequestedClass) const;
 
@@ -327,6 +335,13 @@ public:
 	UE_API TArray<TSharedPtr<FMovementModifierInstance>> ConsumeQueuedInstancedMovementModifiers();
 
 	/**
+	* Consume all queued instanced movement modifier activations, and the tag cancellations recorded by
+	* CancelInstancedMovementModifiersWithTag, under one write lock. The cancellations are for active modifiers only: each was
+	* recorded after dropping the matching activations then queued, so none applies to an activation consumed with it.
+	*/
+	UE_API TArray<TSharedPtr<FMovementModifierInstance>> ConsumeQueuedInstancedMovementModifiers(TArray<TPair<FGameplayTag, bool>>& OutTagCancellations);
+
+	/**
 	* Cancels the instanced movement modifier carrying this handle. Safe to call from any thread.
 	*
 	* An activation still waiting in the intake queue is dropped outright, so it never reaches its logic at all.
@@ -357,6 +372,15 @@ public:
 	* affected; cancel them through the simulation's CancelFeaturesWithTag.
 	*/
 	UE_API void CancelQueuedInstancedMovementModifiersWithTag(FGameplayTag TagToCancel, bool bExactMatch);
+
+	/**
+	* Cancels instanced modifiers that report the tag, whether still queued or active. Callable from any thread, with the same known
+	* limitation as HasQueuedInstancedMovementModifierWithTag. Matching activations waiting in the intake queue are dropped, and a
+	* request for active ones is recorded under the same lock, for a simulation that consumes it with
+	* ConsumeQueuedInstancedMovementModifiers(OutTagCancellations). Activations queued afterwards are unaffected, so a feature can be
+	* cancelled and replaced in one go.
+	*/
+	UE_API void CancelInstancedMovementModifiersWithTag(FGameplayTag TagToCancel, bool bExactMatch);
 
 	/**
 	* Attempt to teleport to TargetTransform. The teleport is not guaranteed to happen. This function is meant to be called by an instant movement effect as part of its effect application.
@@ -419,7 +443,7 @@ protected:
 	/**
 	* Returns true if this simulation can run Logic's callbacks. Logic it can't run is refused registration, and MakeInstancedMovementModifier
 	* rejects requests for it, so no handle is handed out for an activation that would be dropped later. Override for simulations with extra requirements, e.g. one
-	* that ticks off the game thread requires SupportsAsync.
+	* that ticks off the game thread requires CanRunAsync.
 	*/
 	virtual bool CanRunModifierLogic(const UMovementModifierLogic& Logic) const { return true; }
 
@@ -488,6 +512,9 @@ private:
 
 	/** Handles of already-active instanced modifiers the GT has asked to cancel, consumed each tick. */
 	TArray<FMoverInstanceHandle> QueuedInstancedModifierCancellations;
+
+	/** Tags of already-active instanced modifiers the GT has asked to cancel, consumed with the activations each tick. */
+	TArray<TPair<FGameplayTag, bool>> QueuedInstancedModifierTagCancellations;
 
 	/** Events accumulated during the current simulation tick. Drained via ConsumeEvents() at end of tick. */
 	TArray<TSharedPtr<FMoverSimulationEventData>> SimEvents;

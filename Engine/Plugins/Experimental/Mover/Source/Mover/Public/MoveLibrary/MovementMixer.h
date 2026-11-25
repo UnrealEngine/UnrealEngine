@@ -32,7 +32,7 @@ struct FMoverFinalMixContext
 
 /**
  * Mixes the moves of each substep, in three stages:
- * 1. Mixes all the layered moves into one stack move.
+ * 1. Mixes all the layered moves, and the moves proposed by instanced movement modifiers, into one stack move.
  * 2. Mixes the stack move into the current mode's move.
  * 3. Runs a final pass on the result (FinalizeMoveMix).
  * The simulation owns the mixer (UMoverSimulation::GetMovementMixer). Its state machine uses it on every substep.
@@ -48,6 +48,13 @@ public:
 
 	/** In charge of mixing Layered Move proposed moves into a cumulative proposed move based on mix mode and priority.*/
 	MOVER_API virtual void MixLayeredMove(const FLayeredMoveInstance& ActiveMove, const FProposedMove& MoveStep, FProposedMove& OutCumulativeMove);
+
+	/**
+	 * Mixes one move of the stack into the cumulative stack move, by its mix mode. Conflicting overrides go to the highest
+	 * Priority, then to the earliest StartSimTimeMs. Both MixLayeredMove overloads mix through this, as do instanced movement
+	 * modifiers that propose moves (IMoveProposer).
+	 */
+	MOVER_API virtual void MixPrioritizedMove(const FProposedMove& MoveStep, uint8 Priority, double StartSimTimeMs, FProposedMove& OutCumulativeMove);
 
 	/** In charge of mixing proposed moves together. Is similar to MixLayeredMove but is only responsible for mixing proposed moves instead of layered moves. */
 	MOVER_API virtual void MixProposedMoves(const FProposedMove& MoveToMix, FVector UpDirection, FProposedMove& OutCumulativeMove);

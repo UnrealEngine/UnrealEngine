@@ -74,15 +74,15 @@ public:
 	/** Queue a layered move to activate on the next simulation tick. */
 	virtual void QueueLayeredMove(const FQueueLayeredMoveParams& Params) {}
 
-	// ── Movement state queries ──────────────────────────────────
-
-	/** Returns the movement mode registered under ModeName, or null if there isn't one. */ 
-	virtual const UBaseMovementMode* FindMovementModeByName(FName ModeName) const { return nullptr; }
-
 	/** Queue an instanced movement modifier activation for the next simulation tick. Returns an invalid handle if the request is rejected. */
 	virtual FMoverInstanceHandle QueueInstancedMovementModifier(const FQueueInstancedMovementModifierParams& Params) { return FMoverInstanceHandle(); }
 
 	/** Cancel a queued or active instanced movement modifier by its activation handle. If active, it deactivates at the next substep boundary. */
 	virtual void CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle) {}
+
+	// ── Movement state queries ──────────────────────────────────
+
+	/** Returns the movement mode registered under ModeName, or null if there isn't one. */ 
+	virtual const UBaseMovementMode* FindMovementModeByName(FName ModeName) const { return nullptr; }
 
 };

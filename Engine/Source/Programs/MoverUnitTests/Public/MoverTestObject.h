@@ -123,6 +123,9 @@ public:
 	/** Turn-input scaling factor, range [-1, 1]. Set before each tick. */
 	float WantsToTurnPct = 0.0f;
 
+	/** When set, input includes FCharacterDefaultInputs with the jump just pressed. Set before each tick. */
+	bool bWantsToJump = false;
+
 	// ── IMoverInputProducerInterface ────────────────────────
 	virtual void ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult);
 	// -- Test Helpers (convenience wrappers, not part of IMoverObjectInterface) --------

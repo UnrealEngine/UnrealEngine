@@ -6,6 +6,7 @@
 #include "MoverComponent.h"
 #include "DefaultMovementSet/LayeredMoves/AnimRootMotionLayeredMove.h"
 #include "DefaultMovementSet/LayeredMoves/AnimRootMotionConsumerLayeredMove.h"
+#include "DefaultMovementSet/MovementModifiers/AnimRootMotionModifier.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayMoverMontageCallbackProxy)
 
@@ -13,6 +14,12 @@ FAutoConsoleVariable CVarMoverUseConsumerForRootMotionMontages(
 	TEXT("mover.anim.UseRootMotionMontageConsumer"),
 	false,
 	TEXT("If enabled, use a consumer-style layered move for root motion montages. If disabled, use the basic extractive style.  Only enable for non-player characters and when animation and movement will tick at the same rate. Corrections will occur otherwise."),
+	ECVF_Cheat);
+
+FAutoConsoleVariable CVarMoverUseModifierForRootMotionMontages(
+	TEXT("mover.anim.UseRootMotionMontageModifier"),
+	false,
+	TEXT("If enabled, root motion montages use instanced movement modifiers instead of layered moves: UAnimRootMotionModifierLogic, UAnimRootMotionSimDrivenModifierLogic with an async backend, or UAnimRootMotionConsumerModifierLogic with mover.anim.UseRootMotionMontageConsumer (ignored with an async backend)."),
 	ECVF_Cheat);
 
 UPlayMoverMontageCallbackProxy::UPlayMoverMontageCallbackProxy(const FObjectInitializer& ObjectInitializer)
@@ -79,7 +86,25 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 
 				const float StartingMontagePosition = MontageInstance->GetPosition();	// position in seconds, disregarding PlayRate
 
-				if (CVarMoverUseConsumerForRootMotionMontages->GetBool())
+				const bool bUseModifier = CVarMoverUseModifierForRootMotionMontages->GetBool();
+
+				// The consumer modifier consumes the mesh's root motion on the game thread, so an async backend keeps using the layered move
+				if (CVarMoverUseConsumerForRootMotionMontages->GetBool() && bUseModifier && !InMoverComponent->IsBackendAsync())
+				{
+					// Usually registered already (UCharacterMoverComponent does so on every machine); a duplicate registration is ignored.
+					// Remote machines must register it themselves to run the activation.
+					InMoverComponent->RegisterModifier<UAnimRootMotionConsumerModifierLogic>();
+
+					TSharedPtr<FAnimRootMotionConsumerModifierData> ModifierData = MakeShared<FAnimRootMotionConsumerModifierData>();
+					ModifierData->MontageState.Montage = MontageToPlay;
+					ModifierData->MontageState.PlayRate = PlayRate;
+					ModifierData->MontageState.StartingMontagePosition = StartingMontagePosition;
+					ModifierData->MontageState.CurrentPosition = StartingMontagePosition;
+					ModifierData->MoveSettings.MixMode = MixMode;
+
+					InMoverComponent->QueueInstancedMovementModifier(FQueueInstancedMovementModifierParams(UAnimRootMotionConsumerModifierLogic::StaticClass(), ModifierData));
+				}
+				else if (CVarMoverUseConsumerForRootMotionMontages->GetBool())
 				{
 					TSharedPtr<FLayeredMove_AnimRootMotionConsumer> ConsumerMove = MakeShared<FLayeredMove_AnimRootMotionConsumer>();
 					ConsumerMove->MontageState.Montage = MontageToPlay;
@@ -93,26 +118,21 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 				}
 				else
 				{
-					// Disable the actual animation-driven root motion, in favor of our own layered move
+					// Disable the actual animation-driven root motion, in favor of our own move (layered move or modifier)
 					MontageInstance->PushDisableRootMotion();
 
-					// Queue a layered move to perform the same anim root motion over the same time span.
-					// Use the async variant when the backend runs on a worker thread so that GenerateMove_Async
-					// is called instead of the game-thread-only GenerateMove.
-					TSharedPtr<FLayeredMove_AnimRootMotion> AnimRootMotionMove = InMoverComponent->IsBackendAsync()
-						? MakeShared<FLayeredMove_AnimRootMotion_SimDriven>()
-						: MakeShared<FLayeredMove_AnimRootMotion>();
-					AnimRootMotionMove->MontageState.Montage = MontageToPlay;
-					AnimRootMotionMove->MontageState.PlayRate = PlayRate;
-					AnimRootMotionMove->MontageState.StartingMontagePosition = StartingMontagePosition;
-					AnimRootMotionMove->MontageState.CurrentPosition = StartingMontagePosition;
-					AnimRootMotionMove->MontageState.BlendOutTimeSeconds = (BlendOutOverride >= 0.f) ? BlendOutOverride : MontageToPlay->GetDefaultBlendOutTime();
+					FMoverAnimMontageState MontageState;
+					MontageState.Montage = MontageToPlay;
+					MontageState.PlayRate = PlayRate;
+					MontageState.StartingMontagePosition = StartingMontagePosition;
+					MontageState.CurrentPosition = StartingMontagePosition;
+					MontageState.BlendOutTimeSeconds = (BlendOutOverride >= 0.f) ? BlendOutOverride : MontageToPlay->GetDefaultBlendOutTime();
 					// Heuristic: auto blend-out is enabled when the last declared section has no outgoing link.
 					// Montages with non-linear section graphs where the terminal section is not the last declared
 					// one will be not blend out. If more control is needed, PlayMontage will have to expose more options.
-					AnimRootMotionMove->MontageState.bEnableAutoBlendOut = MontageToPlay->CompositeSections.IsEmpty() || MontageToPlay->CompositeSections.Last().NextSectionName == NAME_None;
+					MontageState.bEnableAutoBlendOut = MontageToPlay->CompositeSections.IsEmpty() || MontageToPlay->CompositeSections.Last().NextSectionName == NAME_None;
 #if !UE_BUILD_SHIPPING
-					AnimRootMotionMove->MontageState.Debug_MontageName = MontageToPlay->GetFName();
+					MontageState.Debug_MontageName = MontageToPlay->GetFName();
 #endif
 				
 					float RemainingUnscaledMontageSeconds(0.f);
@@ -128,10 +148,43 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 						RemainingUnscaledMontageSeconds = StartingMontagePosition;	
 					}
 
-					AnimRootMotionMove->DurationMs = (RemainingUnscaledMontageSeconds / FMath::Abs(PlayRate)) * (1.0 / MontageToPlay->RateScale) * 1000.f;
-					AnimRootMotionMove->MixMode = MixMode;
+					const float DurationMs = (RemainingUnscaledMontageSeconds / FMath::Abs(PlayRate)) * (1.0 / MontageToPlay->RateScale) * 1000.f;
 
-					InMoverComponent->QueueLayeredMove(FQueueLayeredMoveParams(AnimRootMotionMove));
+					if (bUseModifier)
+					{
+						// The basic modifier samples the mesh on the game thread. An async backend uses the sim-driven one, which doesn't touch the mesh.
+						const bool bIsAsync = InMoverComponent->IsBackendAsync();
+						TSharedPtr<FAnimRootMotionModifierData> ModifierData = bIsAsync
+							? MakeShared<FAnimRootMotionSimDrivenModifierData>()
+							: MakeShared<FAnimRootMotionModifierData>();
+						ModifierData->MontageState = MontageState;
+						ModifierData->DurationMs = DurationMs;
+						ModifierData->MoveSettings.MixMode = MixMode;
+
+						const TSubclassOf<UMovementModifierLogic> LogicClass = bIsAsync
+							? UAnimRootMotionSimDrivenModifierLogic::StaticClass()
+							: UAnimRootMotionModifierLogic::StaticClass();
+
+						// Usually registered already (UCharacterMoverComponent does so on every machine); a duplicate registration is ignored.
+						// Remote machines must register it themselves to run the activation.
+						InMoverComponent->RegisterModifier(LogicClass);
+
+						InMoverComponent->QueueInstancedMovementModifier(FQueueInstancedMovementModifierParams(LogicClass, ModifierData));
+					}
+					else
+					{
+						// Queue a layered move to perform the same anim root motion over the same time span.
+						// Use the async variant when the backend runs on a worker thread so that GenerateMove_Async
+						// is called instead of the game-thread-only GenerateMove.
+						TSharedPtr<FLayeredMove_AnimRootMotion> AnimRootMotionMove = InMoverComponent->IsBackendAsync()
+							? MakeShared<FLayeredMove_AnimRootMotion_SimDriven>()
+							: MakeShared<FLayeredMove_AnimRootMotion>();
+						AnimRootMotionMove->MontageState = MontageState;
+						AnimRootMotionMove->DurationMs = DurationMs;
+						AnimRootMotionMove->MixMode = MixMode;
+
+						InMoverComponent->QueueLayeredMove(FQueueLayeredMoveParams(AnimRootMotionMove));
+					}
 				}
 			}
 		}
