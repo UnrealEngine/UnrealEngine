@@ -128,14 +128,6 @@ namespace UE::Mimalloc
 		return -1;
 	}
 #endif
-
-	// The alignment every allocation of Size gets whatever alignment was requested. mimalloc aligns every block of at
-	// least MI_MAX_ALIGN_SIZE bytes to MI_MAX_ALIGN_SIZE and smaller blocks to the pointer size, so the plain allocation
-	// calls provide it. MiMalloc.c fails the build if either is smaller than assumed here.
-	static uint32 GetMinAlignment(SIZE_T Size)
-	{
-		return Size >= 16 ? 16 : 8;
-	}
 } // namespace UE::Mimalloc
 
 int64 FMallocMimalloc::GetLLMTrackedCommittedBytes()
@@ -201,13 +193,14 @@ void* FMallocMimalloc::TryMalloc( SIZE_T Size, uint32 Alignment )
 
 	void* NewPtr = nullptr;
 
-	if (Alignment <= UE::Mimalloc::GetMinAlignment(Size))
+	if (Alignment != DEFAULT_ALIGNMENT)
 	{
-		NewPtr = mi_malloc(Size);
+		Alignment = FMath::Max(uint32(Size >= 16 ? 16 : 8), Alignment);
+		NewPtr = mi_malloc_aligned(Size, Alignment);
 	}
 	else
 	{
-		NewPtr = mi_malloc_aligned(Size, Alignment);
+		NewPtr = mi_malloc_aligned(Size, uint32(Size >= 16 ? 16 : 8));
 	}
 
 #if UE_BUILD_DEBUG
@@ -267,13 +260,14 @@ void* FMallocMimalloc::TryRealloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 	Alignment = AlignArbitrary(FMath::Max((uint32)16, Alignment), (uint32)16);
 	NewPtr	= mi_realloc_aligned(Ptr, NewSize, Alignment);
 #else
-	if (Alignment <= UE::Mimalloc::GetMinAlignment(NewSize))
+	if (Alignment != DEFAULT_ALIGNMENT)
 	{
-		NewPtr = mi_realloc(Ptr, NewSize);
+		Alignment = FMath::Max(NewSize >= 16 ? (uint32)16 : (uint32)8, Alignment);
+		NewPtr = mi_realloc_aligned(Ptr, NewSize, Alignment);
 	}
 	else
 	{
-		NewPtr = mi_realloc_aligned(Ptr, NewSize, Alignment);
+		NewPtr = mi_realloc(Ptr, NewSize);
 	}
 #endif
 #if UE_BUILD_DEBUG
@@ -334,13 +328,14 @@ void* FMallocMimalloc::TryMallocZeroed(SIZE_T Size, uint32 Alignment)
 
 	void* NewPtr = nullptr;
 
-	if (Alignment <= UE::Mimalloc::GetMinAlignment(Size))
+	if (Alignment != DEFAULT_ALIGNMENT)
 	{
-		NewPtr = mi_zalloc(Size);
+		Alignment = FMath::Max(uint32(Size >= 16 ? 16 : 8), Alignment);
+		NewPtr = mi_zalloc_aligned(Size, Alignment);
 	}
 	else
 	{
-		NewPtr = mi_zalloc_aligned(Size, Alignment);
+		NewPtr = mi_zalloc_aligned(Size, uint32(Size >= 16 ? 16 : 8));
 	}
 
 	return NewPtr;
