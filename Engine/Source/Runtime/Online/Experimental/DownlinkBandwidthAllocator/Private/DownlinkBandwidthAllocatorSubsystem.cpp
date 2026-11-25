@@ -518,7 +518,7 @@ UDownlinkBandwidthAllocatorSubsystem* UDownlinkBandwidthAllocatorSubsystem::Get(
 
 bool UDownlinkBandwidthAllocatorSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
-#if UE_USE_BANDWIDTH_ALLOCATOR
+#if UE_USE_DOWNLINK_BANDWIDTH_TOOLS
 	if (!FApp::CanEverRender() || IsRunningDedicatedServer())
 	{
 		return false;
@@ -535,7 +535,7 @@ bool UDownlinkBandwidthAllocatorSubsystem::ShouldCreateSubsystem(UObject* Outer)
 	return Super::ShouldCreateSubsystem(Outer);
 #else
 	return false;
-#endif // UE_USE_BANDWIDTH_ALLOCATOR
+#endif // UE_USE_DOWNLINK_BANDWIDTH_TOOLS
 }
 
 void UDownlinkBandwidthAllocatorSubsystem::Initialize(FSubsystemCollectionBase& Collection)

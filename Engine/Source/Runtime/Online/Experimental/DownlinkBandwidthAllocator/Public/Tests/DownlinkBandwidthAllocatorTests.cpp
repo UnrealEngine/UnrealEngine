@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
-#if WITH_AUTOMATION_TESTS && UE_USE_BANDWIDTH_ALLOCATOR
+#if WITH_AUTOMATION_TESTS && UE_USE_DOWNLINK_BANDWIDTH_TOOLS
 
 #include "DownlinkBandwidthAllocatorConfig.h"
 #include "DownlinkBandwidthAllocatorInterface.h"
@@ -1295,4 +1295,4 @@ bool FDLBWInterfaceUnregisterRemovesPendingAndTracked::RunTest(const FString& Pa
 	return true;
 }
 
-#endif // WITH_AUTOMATION_TESTS && UE_USE_BANDWIDTH_ALLOCATOR
+#endif // WITH_AUTOMATION_TESTS && UE_USE_DOWNLINK_BANDWIDTH_TOOLS

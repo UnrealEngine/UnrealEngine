@@ -113,8 +113,8 @@
 #endif
 
 // Comes from DownlinkBandwidthAllocator through Engine; programs that include this file without Engine don't get it
-#if !defined(UE_USE_BANDWIDTH_ALLOCATOR)
-#define UE_USE_BANDWIDTH_ALLOCATOR 0
+#if !defined(UE_USE_DOWNLINK_BANDWIDTH_TOOLS)
+#define UE_USE_DOWNLINK_BANDWIDTH_TOOLS 0
 #endif
 
 #include "MainLoopFrame.h"

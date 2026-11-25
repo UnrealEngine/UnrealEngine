@@ -115,8 +115,8 @@
 #endif
 
 // Comes from DownlinkBandwidthAllocator through Engine; programs that include this file without Engine don't get it
-#if !defined(UE_USE_BANDWIDTH_ALLOCATOR)
-#define UE_USE_BANDWIDTH_ALLOCATOR 0
+#if !defined(UE_USE_DOWNLINK_BANDWIDTH_TOOLS)
+#define UE_USE_DOWNLINK_BANDWIDTH_TOOLS 0
 #endif
 
 #if WITH_COREUOBJECT
@@ -2474,14 +2474,11 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	FModuleManager::Get().LoadModule("IoStoreOnDemand");
 #endif // UE_WITH_IOSTOREONDEMAND
 
-// The measurement tool stays loaded in Client and Editor with the allocator off, iax.RunBandwidthTest needs its cvars
-#if UE_CLIENT || UE_EDITOR || UE_USE_BANDWIDTH_ALLOCATOR
+#if UE_USE_DOWNLINK_BANDWIDTH_TOOLS
 	FModuleManager::Get().LoadModule("BandwidthDebugDelegates");
 	FModuleManager::Get().LoadModule("DownlinkBandwidthMeasurementTool");
-#endif // UE_CLIENT || UE_EDITOR || UE_USE_BANDWIDTH_ALLOCATOR
-#if UE_USE_BANDWIDTH_ALLOCATOR
 	FModuleManager::Get().LoadModule("DownlinkBandwidthAllocator");
-#endif // UE_USE_BANDWIDTH_ALLOCATOR
+#endif // UE_USE_DOWNLINK_BANDWIDTH_TOOLS
 
 #endif // USE_IO_DISPATCHER
 

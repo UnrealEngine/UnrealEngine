@@ -893,14 +893,11 @@ static void LoadIoStoreModules(UE::MainLoop::FContext&)
 	FModuleManager::Get().LoadModule("IoStoreOnDemand");
 #endif // UE_WITH_IOSTOREONDEMAND
 
-// The measurement tool stays loaded in Client and Editor with the allocator off, iax.RunBandwidthTest needs its cvars
-#if UE_CLIENT || UE_EDITOR || UE_USE_BANDWIDTH_ALLOCATOR
+#if UE_USE_DOWNLINK_BANDWIDTH_TOOLS
 	FModuleManager::Get().LoadModule("BandwidthDebugDelegates");
 	FModuleManager::Get().LoadModule("DownlinkBandwidthMeasurementTool");
-#endif // UE_CLIENT || UE_EDITOR || UE_USE_BANDWIDTH_ALLOCATOR
-#if UE_USE_BANDWIDTH_ALLOCATOR
 	FModuleManager::Get().LoadModule("DownlinkBandwidthAllocator");
-#endif // UE_USE_BANDWIDTH_ALLOCATOR
+#endif // UE_USE_DOWNLINK_BANDWIDTH_TOOLS
 }
 #endif // USE_IO_DISPATCHER
 
