@@ -28,4 +28,20 @@ namespace UE::StateStream
 			return IsInRenderingThread() || FTaskTagScope::IsCurrentTag(ETaskTag::EParallelRenderingThread);
 		}
 	};
+
+	/** Specialize with DECLARE_STATE_STREAM_SCENE_DATA_ID to have the renderer allocate scene data per entity of EntityType, keyed by
+	 *  that id. Specializations live on the renderer side, so the id type is never visible where the entity is declared.
+	 *  The specialization must be visible wherever the consumer walks that entity type. */
+	template<typename EntityType>
+	struct TEntitySceneDataId
+	{
+	};
 }
+
+/** Binds a scene data id type to an entity type. E.g., DECLARE_STATE_STREAM_SCENE_DATA_ID(UE::StateStream::SkyLight::FEntity, int32); */
+#define DECLARE_STATE_STREAM_SCENE_DATA_ID(EntityType, SceneDataIdType) \
+	template<> \
+	struct UE::StateStream::TEntitySceneDataId<EntityType> \
+	{ \
+		using Type = SceneDataIdType; \
+	}

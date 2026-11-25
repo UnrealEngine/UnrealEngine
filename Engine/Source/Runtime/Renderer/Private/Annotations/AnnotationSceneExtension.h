@@ -54,11 +54,7 @@ namespace SceneData
 /**
  * Set up the state stream consumer ID type association such that it can create a mapping to/from state stream entity ID.
  */
-template<>
-struct UE::StateStream::TEntitySceneDataId<UE::StateStream::Annotation::FAnnotationEntity>
-{
-	using Type = SceneData::FAnnotationId;
-};
+DECLARE_STATE_STREAM_SCENE_DATA_ID(UE::StateStream::Annotation::FAnnotationEntity, SceneData::FAnnotationId);
 
 /**
  * Renderer side of scene annotations.

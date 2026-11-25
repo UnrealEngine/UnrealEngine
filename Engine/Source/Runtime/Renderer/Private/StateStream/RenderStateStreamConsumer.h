@@ -10,14 +10,6 @@
 
 namespace UE::StateStream
 {
-	/** Specialize with `using Type = <scene data id>;` to have the renderer allocate scene data per entity of
-	 *  EntityType, keyed by that id. Lives on the renderer side so the id type never has to be visible where the
-	 *  entity is declared. The specialization must be visible wherever the consumer walks that entity type. */
-	template<typename EntityType>
-	struct TEntitySceneDataId
-	{
-	};
-
 	namespace Private
 	{
 		/** True when TEntitySceneDataId names an id type for EntityType. The gate below and GetSceneDataId() key

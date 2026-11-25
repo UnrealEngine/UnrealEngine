@@ -10,11 +10,7 @@
 class FLightSceneInfo;
 
 /** Each light entity binds its FLightSceneInfo's light id: created walks then see only unbound entities, every other walk only bound ones. */
-template<>
-struct UE::StateStream::TEntitySceneDataId<UE::StateStream::Light::FEntity>
-{
-	using Type = FLightSceneId;
-};
+DECLARE_STATE_STREAM_SCENE_DATA_ID(UE::StateStream::Light::FEntity, FLightSceneId);
 
 /**
  * Runs the scene's light updates from the light state stream, once per scene update.

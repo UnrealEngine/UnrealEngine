@@ -10,11 +10,7 @@
 class FSkyLightSceneProxy;
 
 /** Each sky light entity binds its index in FSkyLightSceneExtension::SkyLights (see FRenderStateStreamConsumer::IsQueryValid for which walks see it). */
-template<>
-struct UE::StateStream::TEntitySceneDataId<UE::StateStream::SkyLight::FEntity>
-{
-	using Type = int32;
-};
+DECLARE_STATE_STREAM_SCENE_DATA_ID(UE::StateStream::SkyLight::FEntity, int32);
 
 /**
  * Runs the scene's sky light updates from the sky light state stream, once per scene update.
