@@ -568,6 +568,19 @@ int SocketGetTcpInfo(Socket s, TcpSocketInfo& out)
 		out.sndWndBytes = ti.tcpi_snd_wnd;
 	out.valid = true;
 	return 0;
+#elif defined(TCP_CONNECTION_INFO) // PLATFORM_MAC
+	tcp_connection_info ti = {};
+	socklen_t len = sizeof(ti);
+	if (getsockopt(ToPlatformSocket(s), IPPROTO_TCP, TCP_CONNECTION_INFO, &ti, &len) != 0)
+		return -1;
+	out.rttUs = ti.tcpi_srtt * 1000; // ms
+	out.mss = ti.tcpi_maxseg;
+	out.cwndBytes = ti.tcpi_snd_cwnd;
+	out.sndWndBytes = ti.tcpi_snd_wnd;
+	out.totalRetrans = ti.tcpi_txretransmitpackets;
+	out.timestampsEnabled = (ti.tcpi_options & TCPCI_OPT_TIMESTAMPS) != 0;
+	out.valid = true;
+	return 0;
 #else
 	(void)s;
 	return -1;

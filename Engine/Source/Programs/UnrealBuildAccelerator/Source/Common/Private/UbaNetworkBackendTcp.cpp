@@ -1880,6 +1880,8 @@ namespace uba
 
 		enum class PollResult { DataReady, PollAgain, Failed };
 
+		u64 firstPollTime = 0; // The timeout callback can shorten the timeout and poll again (keepalive probes), so a timeout's own wait is only the last poll
+
 		auto pollForData = [&]() -> PollResult
 			{
 				u32 timeoutMs = connection.recvTimeoutMs;
@@ -1890,6 +1892,8 @@ namespace uba
 				// We timeout 10 seconds at the time until we reach the "real" timeout
 				u32 timeoutSliceMs = Min(timeoutMs, 10u*1000);
 				u64 startTime = GetTime();
+				if (!firstPollTime)
+					firstPollTime = startTime;
 				while (true)
 				{
 					int revents = 0;
@@ -1927,8 +1931,9 @@ namespace uba
 							tcp.Appendf(TC(" rtt=%uus retrans=%llu snd_wnd=%llu"), info.rttUs, info.totalRetrans, info.sndWndBytes);
 						else
 							tcp.Append(TC(" tcp_info=unavailable"));
-						connection.logger.Info(TC("Receive timeout details: socket=%llu connection=%s stage=%s%s received=%u/%u wait=%ums limit=%ums%s"),
-							socket.internal, GuidToString(connection.uid).str, connection.recvHint, hint, bufferLen - recvLeft, bufferLen, timePassedMs, timeoutMs, tcp.data);
+						u32 totalWaitMs = u32(TimeToMs(now - firstPollTime));
+						connection.logger.Info(TC("Receive timeout details: socket=%llu connection=%s stage=%s%s received=%u/%u wait=%ums lastPoll=%ums/%ums%s"),
+							socket.internal, GuidToString(connection.uid).str, connection.recvHint, hint, bufferLen - recvLeft, bufferLen, totalWaitMs, timePassedMs, timeoutMs, tcp.data);
 						return PollResult::Failed;
 					}
 					if (res < 0)

@@ -50,6 +50,7 @@ namespace uba
 		Atomic<u64> sendBytes = 0;
 		Atomic<u64> recvBytes = 0;
 		Atomic<u64> sendQueuePeakBytes = 0; // worst single-connection handoff queue peak, folded in as connections disconnect
+		Atomic<bool> isLeaving = false;
 		Atomic<const tchar*> name = nullptr; // owned copy (freed in dtor); client-provided hint, set once at connect, stamped into warnings so they stay attributable after the client leaves history
 		Atomic<const tchar*> disconnectReason = nullptr; // owned copy (freed in dtor); first reason wins
 		
@@ -180,6 +181,8 @@ namespace uba
 		Worker(const Worker&) = delete;
 	};
 	thread_local NetworkServer::Worker* t_worker;
+
+	static constexpr u32 KeepAliveLeavingIdleSeconds = 10; // A leaving client that is still healthy keeps talking (pings, returned processes, keepalive replies), so silence means it is gone
 
 	class NetworkServer::Connection
 	{
@@ -543,13 +546,31 @@ namespace uba
 			conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIntervalSeconds*1000, context, KeepAliveRecvTimeout);
 			if (conn.m_recvTimeoutCount < KeepAliveProbeCount)
 				return true;
-			constexpr u32 totalTimeoutSeconds = KeepAliveIdleSeconds + KeepAliveIntervalSeconds*KeepAliveProbeCount;
+			u32 totalTimeoutSeconds = conn.m_keepAliveIdleSeconds + KeepAliveIntervalSeconds*KeepAliveProbeCount;
 			StringBuffer<320> who;
 			conn.AppendClientDesc(who);
+			if (conn.IsClientLeaving())
+			{
+				conn.m_server.m_logger.Info(TC("Connection %u (%s) timed out after %u seconds (%s%s). Client announced it is leaving"), conn.m_id, who.data, totalTimeoutSeconds, recvHint, hint);
+				conn.SetDisconnectReason(TC("Keepalive timeout after leave notification"));
+				return false;
+			}
 			conn.m_server.m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Connection %u (%s) timed out after %u seconds (%s%s)%s"), conn.m_id, who.data, totalTimeoutSeconds, recvHint, hint, IoStallLogSuffix());
 			++conn.m_server.m_timeoutCount;
 			conn.SetDisconnectReason(TC("Keepalive timeout"));
 			return false;
+		}
+
+		bool IsClientLeaving() const
+		{
+			auto c = m_client;
+			return c && c->isLeaving;
+		}
+
+		void SetKeepAliveIdleTimeout()
+		{
+			m_keepAliveIdleSeconds = IsClientLeaving() ? KeepAliveLeavingIdleSeconds : KeepAliveIdleSeconds;
+			m_backend.SetRecvTimeout(m_backendConnection, m_keepAliveIdleSeconds*1000, this, KeepAliveRecvTimeout);
 		}
 
 		static bool ReceiveClientUid(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
@@ -589,7 +610,7 @@ namespace uba
 
 			// If keep alive we change timeout to 60 seconds
 			if (server.m_useKeepAlive)
-				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, &conn, KeepAliveRecvTimeout);
+				conn.SetKeepAliveIdleTimeout();
 
 			Guid cryptoIV;
 			if (conn.m_cryptoKey != InvalidCryptoKey)
@@ -674,10 +695,11 @@ namespace uba
 			if (serviceId >= sizeof(NetworkServer::m_workerFunctions))
 				return conn.m_server.m_logger.Warning(TC("Client %u Got message with service id %u which is out of range. Protocol error?"), conn.m_client->id, serviceId);
 
-			if (conn.m_recvTimeoutCount) // This can only be set if keepalive is enabled.
+			// m_recvTimeoutCount can only be set if keepalive is enabled. A leaving client's connections switch to the short idle on their next message
+			if (conn.m_recvTimeoutCount || (conn.m_server.m_useKeepAlive && conn.m_keepAliveIdleSeconds != KeepAliveLeavingIdleSeconds && conn.IsClientLeaving()))
 			{
 				conn.m_recvTimeoutCount = 0; // Getting any message means we reset the timeout counter and time.
-				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, context, KeepAliveRecvTimeout);
+				conn.SetKeepAliveIdleTimeout();
 			}
 
 			if (serviceId == SystemServiceId && messageType == SystemMessageType_KeepAlive) // Keep alive
@@ -836,6 +858,7 @@ namespace uba
 		Atomic<bool> m_disconnected = false;
 		u32 m_id = 0;
 		u32 m_recvTimeoutCount = 0;
+		u32 m_keepAliveIdleSeconds = KeepAliveIdleSeconds;
 		bool m_shouldDisconnect = false;
 		void* m_backendConnection = nullptr;
 		TString m_connectFor; // Set when we connected out to the peer
@@ -883,6 +906,12 @@ namespace uba
 	{
 		auto& conn = *(NetworkServer::Connection*)internalData;
 		conn.m_client->storageVersion = version;
+	}
+
+	void ConnectionInfo::SetClientLeaving() const
+	{
+		auto& conn = *(NetworkServer::Connection*)internalData;
+		conn.m_client->isLeaving = true;
 	}
 
 	u32 ConnectionInfo::GetStorageVersion() const

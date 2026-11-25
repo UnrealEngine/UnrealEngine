@@ -2789,15 +2789,23 @@ namespace uba
 		if (sessionId == ~0u)
 			return true;
 
+		StringBuffer<1024> str;
+		reader.ReadString(str);
+
+		connectionInfo.SetClientLeaving(); // All notifications mean the client is about to go away
+
+		StringBuffer<128> sessionName;
 		u32 sessionIndex = sessionId - 1;
 		{
 			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
 			if (sessionIndex < m_clientSessions.size())
+			{
 				m_clientSessions[sessionIndex]->hasNotification = true;
+				sessionName.Append(m_clientSessions[sessionIndex]->name);
+			}
 		}
 
-		StringBuffer<1024> str;
-		reader.ReadString(str);
+		m_logger.Debug(TC("Client session %s is leaving: %s"), sessionName.data, str.data);
 		m_trace.SessionNotification(sessionId, str.data);
 		return true;
 	}

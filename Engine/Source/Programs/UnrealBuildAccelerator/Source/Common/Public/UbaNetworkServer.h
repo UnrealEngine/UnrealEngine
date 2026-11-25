@@ -32,6 +32,7 @@ namespace uba
 
 		void SetStorageVersion(u32 version) const;
 		u32 GetStorageVersion() const;
+		void SetClientLeaving() const; // Client announced it is going away (spot interruption etc). Its connections idle out faster and timeouts are not warnings
 
 		void* internalData = nullptr;
 	};
