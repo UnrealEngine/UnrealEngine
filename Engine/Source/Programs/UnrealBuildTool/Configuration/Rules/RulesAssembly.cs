@@ -757,6 +757,13 @@ namespace UnrealBuildTool
 				rules.bOmitPCDebugInfoInDevelopment = false;
 			}
 
+			// Static analysis produces no object files and links nothing, so the merged modules export/link actions have no inputs
+			if (rules.bMergeModules && rules.StaticAnalyzer != StaticAnalyzer.None)
+			{
+				logger.LogDebug("Disabling bMergeModules for {Target} since static analysis is enabled", rules.Name);
+				rules.bMergeModules = false;
+			}
+
 			// If merging modules, force modular and strip exports
 			if (rules.bMergeModules)
 			{
