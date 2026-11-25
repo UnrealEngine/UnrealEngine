@@ -3,6 +3,7 @@
 #include "Modules/ModuleManager.h"
 
 #include "Features/IModularFeatures.h"
+#include "VirtualizationLoreSession.h"
 #include "VirtualizationSourceControlUtilities.h"
 
 #if UE_VA_WITH_SLATE
@@ -27,8 +28,19 @@ public:
 #endif //UE_VA_WITH_SLATE
 	}
 
+	virtual void PreUnloadCallback() override
+	{
+		// A Lore backend loads LoreCore when it is initialised, so LoreCore is shut down before this module. The module
+		// manager calls this on every module before it shuts the first one down: the last point at which the Lore
+		// backend's open sessions can be closed while Lore is still up.
+		ShutdownLore();
+	}
+
 	virtual void ShutdownModule() override
 	{
+		// Already done by PreUnloadCallback when the modules are unloaded at exit; this covers unloading this module alone.
+		ShutdownLore();
+
 #if UE_VA_WITH_SLATE
 		if (FModuleManager::Get().IsModuleLoaded("MessageLog"))
 		{

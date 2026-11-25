@@ -377,6 +377,10 @@ private:
 	/** Backends used for persistent storage operations (must support push operations). */
 	FBackendArray PersistentStorageBackends; 
 
+	/** Backends asked by QueryPayloadStatuses, per hierarchy. Unlike the push arrays these include pull only backends. */
+	FBackendArray CacheQueryBackends;
+	FBackendArray PersistentQueryBackends;
+
 	/** 
 	 * The hierarchy of backends to pull from, this is assumed to be ordered from fastest to slowest
 	 * and can contain a mixture of local cacheable and persistent backends 

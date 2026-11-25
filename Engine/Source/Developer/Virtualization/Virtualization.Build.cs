@@ -9,13 +9,19 @@ public class Virtualization : ModuleRules
 	{
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
-		PrivateIncludePathModuleNames.Add("Analytics");
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"Analytics",
+				"Lore"
+			}
+		);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
 				"CoreUObject",
 				"DerivedDataCache",
+				"LoreCore",
 				"NetworkCacheStores",
 				"Projects",
 				"SourceControl"

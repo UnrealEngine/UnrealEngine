@@ -554,6 +554,8 @@ FVirtualizationManager::~FVirtualizationManager()
 
 	CacheStorageBackends.Empty();
 	PersistentStorageBackends.Empty();
+	CacheQueryBackends.Empty();
+	PersistentQueryBackends.Empty();
 	PullEnabledBackends.Empty();
 
 	AllBackends.Empty(); // This will delete all backends and beyond this point all references to them are invalid
@@ -858,39 +860,67 @@ EQueryResult FVirtualizationManager::QueryPayloadStatuses(TArrayView<const FIoHa
 	}
 
 	FBackendArray& Backends = StorageType == EStorageType::Cache ? CacheStorageBackends : PersistentStorageBackends;
+	FBackendArray& QueryBackends = StorageType == EStorageType::Cache ? CacheQueryBackends : PersistentQueryBackends;
 
+	// Pull only backends can add a hit but never count towards FoundAll, so their lag or failure cannot change the
+	// result for payloads that the push capable backends already have.
 	TArray<int8> HitCount;
+	TArray<int8> PushHitCount;
 	TArray<bool> Results;
 
 	HitCount.SetNum(Ids.Num());
+	PushHitCount.SetNum(Ids.Num());
 	Results.SetNum(Ids.Num());
+
+	int32 NumBackendsAnswered = 0;
+	bool bPullOnlyBackendWithoutAnswer = false;
 
 	{
 		FConditionalScopeLock _(&DebugValues.ForceSingleThreadedCS, DebugValues.bSingleThreaded);
 
-		for (IVirtualizationBackend* Backend : Backends)
+		for (IVirtualizationBackend* Backend : QueryBackends)
 		{
+			const bool bPushCapable = Backends.Contains(Backend);
+
 			if (Backend->TryConnect(bAllowBackendReconnection) != IVirtualizationBackend::EConnectionStatus::Connected)
 			{
 				UE_LOGF(LogVirtualization, Verbose, "Cannot query backend  '%ls' as it was unable to connect", *Backend->GetDebugName());
+				bPullOnlyBackendWithoutAnswer |= !bPushCapable;
 				continue;
 			}
 
 			if (!Backend->DoPayloadsExist(Ids, Results))
 			{
+				if (!bPushCapable)
+				{
+					UE_LOGF(LogVirtualization, Display, "Skipping pull only backend '%ls' as it failed to query payload statuses", *Backend->GetDebugName());
+					bPullOnlyBackendWithoutAnswer = true;
+					continue;
+				}
+
 				// If a backend entirely failed we should early out and report the problem
 				OutStatuses.Reset();
 				return EQueryResult::Failure_Unknown;
 			}
+
+			NumBackendsAnswered++;
 
 			for (int32 Index = 0; Index < Ids.Num(); ++Index)
 			{
 				if (!Ids[Index].IsZero() && Results[Index])
 				{
 					HitCount[Index]++;
+					PushHitCount[Index] += bPushCapable ? 1 : 0;
 				}
 			}
 		}
+	}
+
+	// No backend could answer, so reporting every payload as NotFound would be a guess rather than an answer.
+	if (!QueryBackends.IsEmpty() && NumBackendsAnswered == 0)
+	{
+		OutStatuses.Reset();
+		return EQueryResult::Failure_Unknown;
 	}
 
 	// Now we total up the hit count for each payload to see if it was found in none, all or some of the backends
@@ -900,9 +930,15 @@ EQueryResult FVirtualizationManager::QueryPayloadStatuses(TArrayView<const FIoHa
 		{
 			if (HitCount[Index] == 0)
 			{
+				// The backend that gave no answer may hold the payload, so NotFound would be a guess.
+				if (bPullOnlyBackendWithoutAnswer)
+				{
+					OutStatuses.Reset();
+					return EQueryResult::Failure_Unknown;
+				}
 				OutStatuses[Index] = EPayloadStatus::NotFound;
 			}
-			else if (HitCount[Index] == Backends.Num())
+			else if (PushHitCount[Index] == Backends.Num())
 			{
 				OutStatuses[Index] = EPayloadStatus::FoundAll;
 			}
@@ -1781,6 +1817,12 @@ void FVirtualizationManager::AddBackend(TUniquePtr<IVirtualizationBackend> Backe
 		PushArray.Add(BackendRef);
 	}
 
+	if (BackendRef->IsOperationSupported(IVirtualizationBackend::EOperations::Push) || BackendRef->IsOperationSupported(IVirtualizationBackend::EOperations::Pull))
+	{
+		FBackendArray& QueryArray = &PushArray == &PersistentStorageBackends ? PersistentQueryBackends : CacheQueryBackends;
+		QueryArray.Add(BackendRef);
+	}
+
 	// We immediately try to connect once the backend has been added.
 	// In the future this will be made async to avoid blocking the GameThread on startup
 	if (!bLazyInitConnections)
@@ -1793,7 +1835,8 @@ void FVirtualizationManager::AddBackend(TUniquePtr<IVirtualizationBackend> Backe
 
 bool FVirtualizationManager::IsPersistentBackend(IVirtualizationBackend& Backend)
 {
-	return PersistentStorageBackends.Contains(&Backend);
+	// The query list also holds the pull only backends of the persistent hierarchy; the storage list does not.
+	return PersistentQueryBackends.Contains(&Backend);
 }
 
 void FVirtualizationManager::CachePayloads(TArrayView<FPushRequest> Requests, const IVirtualizationBackend* BackendSource, IVirtualizationBackend::EPushFlags Flags)

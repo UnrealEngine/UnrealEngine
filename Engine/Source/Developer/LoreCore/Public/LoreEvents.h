@@ -350,6 +350,9 @@ public:
 	/** Whether a refresh token is stored for the identity. */
 	bool IsRefreshable() const { return Payload && Payload->refreshable != 0; }
 
+	/** Whether the token has not expired, or has but the stored refresh token can still renew it. */
+	bool IsSessionValid() const { return Payload && Payload->session_valid != 0; }
+
 private:
 	const lore_auth_user_token_event_data_t* Payload = nullptr;
 };

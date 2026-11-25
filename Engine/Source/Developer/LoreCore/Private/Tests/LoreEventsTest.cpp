@@ -979,6 +979,21 @@ bool FLoreAuthViewTest::RunTest(const FString& Parameters)
 			View.IsServiceAccount());
 	}
 
+	// session_valid follows refreshable in the struct, so a getter reading the neighbour would
+	// answer from the wrong field.
+	{
+		lore_auth_user_token_event_data_t Payload{};
+		Payload.refreshable = 1;
+		TestFalse(TEXT("A refreshable token is not a valid session by itself"),
+			FLoreAuthUserTokenEventDataView(Payload).IsSessionValid());
+
+		Payload.refreshable = 0;
+		Payload.session_valid = 1;
+		const FLoreAuthUserTokenEventDataView View(Payload);
+		TestTrue(TEXT("A user token view reports a valid session"), View.IsSessionValid());
+		TestFalse(TEXT("A valid session is not a refresh token"), View.IsRefreshable());
+	}
+
 	{
 		const FLoreAuthUrlEventDataView       UrlView;
 		const FLoreAuthUserTokenEventDataView Token;
@@ -986,6 +1001,7 @@ bool FLoreAuthViewTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("A falsy auth URL view reads no user code"), UrlView.GetUserCode().IsEmpty());
 		TestEqual(TEXT("A falsy user token view reads no refresh expiry"), Token.GetRefreshExpires(), 0ull);
 		TestFalse(TEXT("A falsy user token view reads no refresh flag"), Token.IsRefreshable());
+		TestFalse(TEXT("A falsy user token view reads no valid session"), Token.IsSessionValid());
 	}
 
 	return true;
