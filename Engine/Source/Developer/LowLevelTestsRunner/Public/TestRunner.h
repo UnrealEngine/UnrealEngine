@@ -65,4 +65,4 @@ LLT_MAIN_FUNC \
 #define LLT_MAIN
 #endif
 
-int RunTests(int argc, const char* argv[]);
+LOWLEVELTESTSRUNNER_API int RunTests(int argc, const char* argv[]);

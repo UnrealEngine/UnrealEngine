@@ -2094,6 +2094,10 @@ namespace UnrealBuildTool
 		/// <returns>The app name of the target</returns>
 		internal static string GetAppName(ReadOnlyTargetRules rules)
 		{
+			if (rules.InnerTestTargetRules?.ModuleTestsFamily is string family)
+			{
+				return family;
+			}
 			if (rules.BuildEnvironment != TargetBuildEnvironment.Shared)
 			{
 				return rules.Name;
@@ -2125,6 +2129,10 @@ namespace UnrealBuildTool
 
 		public static string GetAppName(TargetRules rules)
 		{
+			if (rules is TestTargetRules { ModuleTestsFamily: string family })
+			{
+				return family;
+			}
 			if (rules.BuildEnvironment != TargetBuildEnvironment.Shared)
 			{
 				return rules.Name;
@@ -7965,9 +7973,11 @@ namespace UnrealBuildTool
 			globalCompileEnvironment.Definitions.Add("WITH_PERF_AUTOMATION_TESTS=" + (compilePerfTests ? "1" : "0"));
 
 			// Target contains Low Level Tests
-			globalCompileEnvironment.Definitions.Add(String.Format("WITH_LOW_LEVEL_TESTS={0}", Rules.WithLowLevelTests ? "1" : "0"));
+			// The modules of a module tests target are built without, so all module tests share them. Its launch module holds the tests and turns this on for itself.
+			bool withLowLevelTests = Rules.WithLowLevelTests && Rules.InnerTestTargetRules?.ModuleTestsTarget != true;
+			globalCompileEnvironment.Definitions.Add(String.Format("WITH_LOW_LEVEL_TESTS={0}", withLowLevelTests ? "1" : "0"));
 			// Target contains Low Level Tests or Functional Tests
-			globalCompileEnvironment.Definitions.Add(String.Format("WITH_TESTS={0}", Rules.WithLowLevelTests || compileDevTests || compilePerfTests ? "1" : "0"));
+			globalCompileEnvironment.Definitions.Add(String.Format("WITH_TESTS={0}", withLowLevelTests || compileDevTests || compilePerfTests ? "1" : "0"));
 
 			globalCompileEnvironment.Definitions.Add("UNICODE");
 			globalCompileEnvironment.Definitions.Add("_UNICODE");

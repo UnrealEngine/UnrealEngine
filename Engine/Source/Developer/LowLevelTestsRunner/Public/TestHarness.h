@@ -19,14 +19,14 @@
 
 #include <ostream>
 
-std::ostream& operator<<(std::ostream& Stream, const TCHAR* Value);
-std::ostream& operator<<(std::ostream& Stream, const FString& Value);
-std::ostream& operator<<(std::ostream& Stream, const FAnsiStringView& Value);
-std::ostream& operator<<(std::ostream& Stream, const FWideStringView& Value);
-std::ostream& operator<<(std::ostream& Stream, const FUtf8StringView& Value);
-std::ostream& operator<<(std::ostream& Stream, const FAnsiStringBuilderBase& Value);
-std::ostream& operator<<(std::ostream& Stream, const FWideStringBuilderBase& Value);
-std::ostream& operator<<(std::ostream& Stream, const FUtf8StringBuilderBase& Value);
+LOWLEVELTESTSRUNNER_API std::ostream& operator<<(std::ostream& Stream, const TCHAR* Value);
+LOWLEVELTESTSRUNNER_API std::ostream& operator<<(std::ostream& Stream, const FString& Value);
+LOWLEVELTESTSRUNNER_API std::ostream& operator<<(std::ostream& Stream, const FAnsiStringView& Value);
+LOWLEVELTESTSRUNNER_API std::ostream& operator<<(std::ostream& Stream, const FWideStringView& Value);
+LOWLEVELTESTSRUNNER_API std::ostream& operator<<(std::ostream& Stream, const FUtf8StringView& Value);
+LOWLEVELTESTSRUNNER_API std::ostream& operator<<(std::ostream& Stream, const FAnsiStringBuilderBase& Value);
+LOWLEVELTESTSRUNNER_API std::ostream& operator<<(std::ostream& Stream, const FWideStringBuilderBase& Value);
+LOWLEVELTESTSRUNNER_API std::ostream& operator<<(std::ostream& Stream, const FUtf8StringBuilderBase& Value);
 
 enum class ESPMode : uint8;
 template <class ObjectType, ESPMode InMode> class TSharedRef;

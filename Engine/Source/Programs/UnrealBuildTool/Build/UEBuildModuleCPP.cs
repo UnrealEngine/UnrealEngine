@@ -2882,6 +2882,13 @@ namespace UnrealBuildTool
 
 			result.Definitions.AddRange(Rules.PrivateDefinitions);
 
+			// The tests of a module tests target are the only low level test code in it
+			if (Rules.IsTestModule && target.InnerTestTargetRules?.ModuleTestsTarget == true)
+			{
+				result.Definitions.RemoveAll(x => x is "WITH_LOW_LEVEL_TESTS=0" or "WITH_TESTS=0");
+				result.Definitions.AddRange(["WITH_LOW_LEVEL_TESTS=1", "WITH_TESTS=1"]);
+			}
+
 			if (Rules.Name == "BuildSettings")
 			{
 				result.Definitions.Add(String.Format("UE_WITH_DEBUG_INFO={0}", baseCompileEnvironment.CreateDebugInfo ? "1" : "0"));

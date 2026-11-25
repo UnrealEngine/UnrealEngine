@@ -1182,11 +1182,16 @@ namespace
 
 // A module that only this test loads, so a step can load it the way a loading phase loads a plugin module.
 const ANSICHAR TestModule[] = "MainLoopStepsTestModule";
-FStaticallyLinkedModuleRegistrant<FDefaultModuleImpl> GTestModuleRegistrant(TestModule);
 inline constexpr FStepId ModuleStepAtLoad("MainLoopStepsTest.ModuleStepAtLoad");
 
 struct FTestModuleUnloaded
 {
+	// Registered by the first test, since the module manager reads the command line when it is created.
+	FTestModuleUnloaded()
+	{
+		static FStaticallyLinkedModuleRegistrant<FDefaultModuleImpl> Registrant(TestModule);
+	}
+
 	~FTestModuleUnloaded()
 	{
 		FModuleManager::Get().UnloadModule(TestModule);

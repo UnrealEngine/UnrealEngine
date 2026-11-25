@@ -117,6 +117,20 @@ namespace UnrealBuildTool
 				return 0;
 			}
 
+			// A command line that names no platform or configuration builds the host platform in Development
+			if (!arguments.HasValue("-Target=") && !arguments.HasValue("-TargetList="))
+			{
+				string[] names = [.. arguments.GetPositionalArguments().Select(x => x.Split('+')[0])];
+				if (!names.Any(x => UnrealTargetPlatform.TryParse(x, out _)))
+				{
+					arguments = arguments.Append([BuildHostPlatform.Current.Platform.ToString()]);
+				}
+				if (!names.Any(x => Enum.TryParse(x, true, out UnrealTargetConfiguration _)))
+				{
+					arguments = arguments.Append([nameof(UnrealTargetConfiguration.Development)]);
+				}
+			}
+
 			// Parse all the targets being built
 			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 
@@ -126,6 +140,10 @@ namespace UnrealBuildTool
 			}
 
 			TargetDescriptor testTargetDescriptor = targetDescriptors.First();
+
+			// A module name builds the tests of that module, which have no target of their own
+			RulesAssembly targetRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testTargetDescriptor.ProjectFile, testTargetDescriptor.Name, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, buildConfiguration.UsePrecompiled, testTargetDescriptor.ForeignPlugin, testTargetDescriptor.BuildPluginAsLocal, logger);
+			_implicit |= targetRulesAssembly.GetTargetFileName(testTargetDescriptor.Name) == null && targetRulesAssembly.GetModuleFileName(testTargetDescriptor.Name) != null;
 
 			// Analyzing dependency graph before any build commands to automatically set compilation flags.
 			AnalyzeDependencyGraph(testTargetDescriptor, buildConfiguration, logger);

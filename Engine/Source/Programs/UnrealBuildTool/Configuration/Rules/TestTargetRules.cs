@@ -115,6 +115,18 @@ namespace UnrealBuildTool
 		public TargetRules? TestedTarget { get; private set; }
 
 		/// <summary>
+		/// Whether this target builds the tests of one module, named on the command line instead of a target.
+		/// </summary>
+		public bool ModuleTestsTarget => TestedTarget is ModuleTestsTargetRules;
+
+		/// <summary>
+		/// Name the binaries a module tests target shares are built under, or null when it shares none: a monolithic one is built under its own name.
+		/// The targets of a family build every shared module the same way, so there is one family per setting that changes that:
+		/// test mode turns bCompileAgainstEngine on when the tested module depends on Engine.
+		/// </summary>
+		public string? ModuleTestsFamily => !ModuleTestsTarget || LinkType == TargetLinkType.Monolithic ? null : bCompileAgainstEngine ? "EngineModuleTests" : "ModuleTests";
+
+		/// <summary>
 		/// Test target override for bCompileAgainstApplicationCore.
 		/// It is set to true if there is any reference to ApplicationCore in the dependency graph.
 		/// </summary>
@@ -310,7 +322,10 @@ namespace UnrealBuildTool
 
 			TargetFiles = testedTarget.TargetFiles;
 
-			ExeBinariesSubFolder = Name = testedTarget.Name + "Tests";
+			Name = testedTarget.Name + "Tests";
+
+			// Module tests run beside the binaries they share
+			ExeBinariesSubFolder = ModuleTestsTarget ? String.Empty : Name;
 			TargetSourceFile = File = testedTarget.File;
 			if (testedTarget.LaunchModuleName != null)
 			{
@@ -358,7 +373,17 @@ namespace UnrealBuildTool
 
 			Type = TargetType.Program;
 
-			if (requestModularLinking)
+			if (ModuleTestsTarget)
+			{
+				// Only the launch module holds tests: no other module compiles its Tests folder
+				ExclusiveTestModuleNames = [LaunchModuleName!];
+				LinkType = TestedTarget!.LinkType;
+				if (LinkType == TargetLinkType.Modular)
+				{
+					BuildEnvironment = TargetBuildEnvironment.Shared;
+				}
+			}
+			else if (requestModularLinking)
 			{
 				LinkType = TargetLinkType.Modular;
 				bMergeModules = true;

@@ -40,6 +40,7 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"Catch2",
 					"Core"
 				}
 			);
@@ -55,6 +56,8 @@ namespace UnrealBuildTool.Rules
 			if (Target.bCompileAgainstEngine)
 			{
 				PrivateDependencyModuleNames.Add("Engine");
+				PrivateDependencyModuleNames.Add("RenderCore");
+				PrivateDependencyModuleNames.Add("RHI");
 				PrivateDependencyModuleNames.Add("SlateNullRenderer");
 			}
 			if (Target.bCompileAgainstApplicationCore)

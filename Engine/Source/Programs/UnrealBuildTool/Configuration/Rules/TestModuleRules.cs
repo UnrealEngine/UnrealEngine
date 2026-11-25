@@ -31,7 +31,7 @@ namespace UnrealBuildTool
 		/// Check if running in test mode.
 		/// </summary>
 		[SuppressMessage("Usage", "CA2211:Non-constant fields should not be visible", Justification = "Rules API used by Build.cs and Target.cs files")]
-		public static bool InTestMode = Environment.GetCommandLineArgs().Contains("-Mode=Test");
+		public static bool InTestMode = Environment.GetCommandLineArgs().Contains("-Mode=Test", StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Associated tested module of this test module.
@@ -151,6 +151,13 @@ namespace UnrealBuildTool
 			if (System.IO.Directory.Exists(moduleTestsDir))
 			{
 				PrivateIncludePaths.Add(moduleTestsDir);
+			}
+
+			// The tests of a module tests target link the tested module instead of compiling it in, and get their main from the runner
+			if (Target.InnerTestTargetRules?.ModuleTestsTarget == true)
+			{
+				PrivateDependencyModuleNames.Add(TestedModule.Name);
+				ConditionalAddModuleDirectory(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Developer", "LowLevelTestsMain"));
 			}
 
 			TestedModule.PrepareModuleForImplicitTests(this);

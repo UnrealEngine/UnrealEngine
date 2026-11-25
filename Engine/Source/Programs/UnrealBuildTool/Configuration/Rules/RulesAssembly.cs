@@ -481,7 +481,10 @@ namespace UnrealBuildTool
 		/// <returns>Compiled module rule info</returns>
 		public ModuleRules CreateModuleRules(string moduleName, ReadOnlyTargetRules target, ReferenceChain referenceChain, ILogger logger)
 		{
-			if (target.IsTestTarget && !target.ExplicitTestsTarget)
+			// A module tests target builds the tested module as itself, next to the launch module that wraps its tests
+			string requestedName = moduleName;
+			bool isPlainModule = target.InnerTestTargetRules?.ModuleTestsTarget == true && moduleName != target.LaunchModuleName;
+			if (target.IsTestTarget && !target.ExplicitTestsTarget && !isPlainModule)
 			{
 				moduleName = TargetDescriptor.GetTestedName(moduleName);
 			}
@@ -499,7 +502,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					return Parent.CreateModuleRules(moduleName, target, referenceChain, logger);
+					return Parent.CreateModuleRules(requestedName, target, referenceChain, logger);
 				}
 			}
 
@@ -621,7 +624,7 @@ namespace UnrealBuildTool
 				// The precompiled library has the engine target's settings, so compile from source when there is a project and the source is installed
 				rulesObject.bUsePrecompiled = rulesObject.bUsePrecompiled && !(rulesObject.bCompileAsProjectModuleForSharedMonolithic && target.LinkType == TargetLinkType.Monolithic && target.ProjectFile != null && DirectoryReference.EnumerateFiles(rulesObject.Directory, "*.cpp", SearchOption.AllDirectories).Any());
 
-				if (target.IsTestTarget && !rulesObject.IsTestModule)
+				if (target.IsTestTarget && !rulesObject.IsTestModule && !isPlainModule)
 				{
 					if (!target.ExplicitTestsTarget)
 					{
@@ -662,7 +665,9 @@ namespace UnrealBuildTool
 		protected TargetRules? CreateTargetRulesInstance(string typeName, TargetInfo targetInfo, ILogger logger, bool isTestTarget = false, TargetRulesValidationOptions validationOptions = TargetRulesValidationOptions.ValidateTargetAndSDK)
 		{
 			// The build module must define a type named '<TargetName>Target' that derives from our 'TargetRules' type.  
-			Type? baseRulesType = _compiledAssembly?.GetType(typeName);
+			// A module without a target of its name gets the target that builds its tests.
+			bool isModuleTests = !_targetNameToTargetFile.ContainsKey(targetInfo.Name);
+			Type? baseRulesType = isModuleTests ? typeof(ModuleTestsTargetRules) : _compiledAssembly?.GetType(typeName);
 			if (baseRulesType == null)
 			{
 				return null;
@@ -700,7 +705,7 @@ namespace UnrealBuildTool
 
 			// Create an instance of the module's rules object, and set some defaults before calling the constructor.
 			Type rulesType = platformRulesType ?? baseRulesType;
-			FileReference baseFile = _targetNameToTargetFile[targetInfo.Name];
+			FileReference baseFile = isModuleTests ? _moduleNameToModuleFile[targetInfo.Name] : _targetNameToTargetFile[targetInfo.Name];
 			FileReference platformFile = _targetNameToTargetFile.TryGetValue(platformRulesName, out FileReference? platformTargetFile) ? platformTargetFile : baseFile;
 			TargetRules rules = TargetRules.Create(rulesType, targetInfo, baseFile, platformFile, _targetNameToTargetFile.Values, _defaultBuildSettings, logger);
 			bool validateTarget = validationOptions == TargetRulesValidationOptions.ValidateTargetAndSDK || validationOptions == TargetRulesValidationOptions.ValidateTargetOnly;
@@ -959,7 +964,9 @@ namespace UnrealBuildTool
 
 			architectures ??= UnrealArchitectureConfig.ForPlatform(platform).ActiveArchitectures(projectFile, targetName);
 
-			bool foundTargetName = _targetNameToTargetFile.ContainsKey(targetName);
+			// Test mode also takes the name of a module, as long as no target has that name
+			bool foundTargetName = _targetNameToTargetFile.ContainsKey(targetName)
+				|| (TestModuleRules.InTestMode && _moduleNameToModuleFile.ContainsKey(targetName) && GetTargetFileName(targetName) == null);
 			if (foundTargetName == false)
 			{
 				if (Parent == null)
