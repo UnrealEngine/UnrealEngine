@@ -4292,7 +4292,11 @@ void UAssetManager::PostInitialAssetScan()
 	if (bUpdateManagementDatabaseAfterScan)
 	{
 		bUpdateManagementDatabaseAfterScan = false;
-		UpdateManagementDatabase(EUpdateManagementDatabaseFlags::BuildChunkMap | EUpdateManagementDatabaseFlags::ForceRefresh);
+		// In the cookcommandlet the update has to be called later on from the cooker, which provides its ICookInfo.
+		if (!IsRunningCookCommandlet())
+		{
+			UpdateManagementDatabase(nullptr, EUpdateManagementDatabaseFlags::BuildChunkMap | EUpdateManagementDatabaseFlags::ForceRefresh);
+		}
 	}
 #endif
 }
@@ -4661,17 +4665,12 @@ void UAssetManager::OnAssetRegistryFilesLoaded()
 	PostInitialAssetScan();
 }
 
-void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
+void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFlags)
 {
-	EUpdateManagementDatabaseFlags UpdateFlags = EUpdateManagementDatabaseFlags::BuildChunkMap;
-	if (bForceRefresh)
-	{
-		UpdateFlags |= EUpdateManagementDatabaseFlags::ForceRefresh;
-	}
-	UpdateManagementDatabase(UpdateFlags);
+	UpdateManagementDatabase(nullptr, InFlags);
 }
 
-void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFlags)
+void UAssetManager::UpdateManagementDatabase(UE::Cook::ICookInfo* CookInfo, EUpdateManagementDatabaseFlags InFlags)
 {
 	if (!GIsEditor)
 	{
@@ -5032,8 +5031,35 @@ void UAssetManager::HashPrimaryAssetRegistrationState(const FCbFieldViewIterator
 	Context.Update(Utf8.Get(), Utf8.Length());
 }
 
-void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& PackagesToCook, TArray<FName>& PackagesToNeverCook)
+namespace UE::AssetManager::Private
 {
+
+/** Give PackageName the rule CookRule in InOutPackageCookRules. A package that has a NeverCook rule keeps it. */
+static void AddPackageCookRule(TMap<FName, UE::Cook::FPackageCookRule>& InOutPackageCookRules, FName PackageName,
+	UE::Cook::EPackageCookRule CookRule)
+{
+	UE::Cook::FPackageCookRule& Rule = InOutPackageCookRules.FindOrAdd(PackageName);
+	if (Rule.CookRule != UE::Cook::EPackageCookRule::NeverCook)
+	{
+		Rule.PackageName = PackageName;
+		Rule.CookRule = CookRule;
+	}
+}
+
+} // namespace UE::AssetManager::Private
+
+void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& PackagesToCook,
+	TArray<FName>& PackagesToNeverCook)
+{
+}
+
+void UAssetManager::ModifyCook(UE::Cook::ICookInfo& CookInfo, TMap<FName, UE::Cook::FPackageCookRule>& InOutPackageCookRules)
+{
+	using namespace UE::AssetManager::Private;
+	using namespace UE::Cook;
+
+	TArray<const ITargetPlatform*> SessionPlatforms = CookInfo.GetSessionPlatforms();
+	TConstArrayView<const ITargetPlatform*> TargetPlatforms(SessionPlatforms);
 	check(TargetPlatforms.Num() > 0);
 	bTargetPlatformsAllowDevelopmentObjects = TargetPlatforms[0]->AllowsDevelopmentObjects();
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms.Slice(1,TargetPlatforms.Num() - 1))
@@ -5052,7 +5078,7 @@ void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPla
 		}
 	}
 	// Make sure management database is set up
-	UpdateManagementDatabase();
+	UpdateManagementDatabase(&CookInfo);
 
 	// Cook all non-editor types
 	TArray<FPrimaryAssetTypeInfo> TypeList;
@@ -5063,10 +5089,6 @@ void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPla
 
 	// Some primary assets exist in the transient package. No need to include them in the cook since they are transient.
 	FName TransientPackageName = GetTransientPackage()->GetFName();
-
-	// Uniquely append packages we need that are not already in PackagesToCook and PackagesToNeverCook
-	TSet<FName> PackagesToCookSet(PackagesToCook);
-	TSet<FName> PackagesToNeverCookSet(PackagesToNeverCook);
 
 	// Get package names in the libraries that we care about for cooking. Only get ones that are needed in production
 	TArray<FName> AssetPackages;
@@ -5115,22 +5137,12 @@ void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPla
 			if (bAlwaysCook && bCanCook && !TypeInfo.bIsEditorOnly)
 			{
 				// If this is always cook, not excluded, and not editor only, cook it
-				bool bAlreadyInSet;
-				PackagesToCookSet.Add(PackageName, &bAlreadyInSet);
-				if (!bAlreadyInSet)
-				{
-					PackagesToCook.Add(PackageName);
-				}
+				AddPackageCookRule(InOutPackageCookRules, PackageName, EPackageCookRule::AddToCook);
 			}
 			else if (!bCanCook)
 			{
 				// If this package cannot be cooked, add to exclusion list
-				bool bAlreadyInSet;
-				PackagesToNeverCookSet.Add(PackageName, &bAlreadyInSet);
-				if (!bAlreadyInSet)
-				{
-					PackagesToNeverCook.Add(PackageName);
-				}
+				AddPackageCookRule(InOutPackageCookRules, PackageName, EPackageCookRule::NeverCook);
 			}
 		}
 	}
@@ -5139,6 +5151,14 @@ void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPla
 void UAssetManager::ModifyDLCCook(const FString& DLCName, TConstArrayView<const ITargetPlatform*> TargetPlatforms,
 	TArray<FName>& PackagesToCook, TArray<FName>& PackagesToNeverCook)
 {
+}
+
+void UAssetManager::ModifyDLCCook(UE::Cook::ICookInfo& CookInfo, TMap<FName, UE::Cook::FPackageCookRule>& InOutPackageCookRules)
+{
+	using namespace UE::AssetManager::Private;
+	using namespace UE::Cook;
+
+	FString DLCName = CookInfo.GetDLCName();
 	UE_LOGF(LogAssetManager, Display, "ModifyDLCCook: Scanning Plugin Directory %ls for assets, and adding them to the cook list", *DLCName);
 	FString DLCPath;
 	FString ExternalMountPointName;
@@ -5159,7 +5179,7 @@ void UAssetManager::ModifyDLCCook(const FString& DLCName, TConstArrayView<const 
 	for (const FString& CurrentFile : Files)
 	{
 		const FString StdFile = FPaths::CreateStandardFilename(CurrentFile);
-		PackagesToCook.AddUnique(FName(StdFile));
+		AddPackageCookRule(InOutPackageCookRules, FName(StdFile), EPackageCookRule::AddToCook);
 		FString LongPackageName;
 		if (!FPackageName::IsValidLongPackageName(StdFile) && !FPackageName::TryConvertFilenameToLongPackageName(StdFile, LongPackageName))
 		{

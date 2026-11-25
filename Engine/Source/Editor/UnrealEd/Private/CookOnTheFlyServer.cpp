@@ -810,6 +810,7 @@ void UCookOnTheFlyServer::StartCookOnTheFlySessionFromGameThread(ITargetPlatform
 	// performance, but it would also break behavior if we tried to do it during EngineStartup, because it needs all
 	// plugins loaded.
 	BlockOnAssetRegistry(TConstArrayView<FString>());
+	FAssetRegistryGenerator::UpdateAssetManagerDatabase(*this);
 
 	if (bIsFirstPlatform)
 	{
@@ -6545,6 +6546,11 @@ UE::Cook::ECookType UCookOnTheFlyServer::GetCookType() const
 	}
 }
 
+UE::Cook::ERequiredReachability UCookOnTheFlyServer::GetRequiredReachability() const
+{
+	return RequiredReachability;
+}
+
 UE::Cook::ECookingDLC UCookOnTheFlyServer::GetCookingDLC() const
 {
 	using namespace UE::Cook;
@@ -8045,10 +8051,6 @@ void UCookOnTheFlyServer::BlockOnAssetRegistry(TConstArrayView<FString> Commandl
 	}
 #endif
 
-	if (!IsCookWorkerMode())
-	{
-		FAssetRegistryGenerator::UpdateAssetManagerDatabase();
-	}
 	if (bAssetGatherCompleted)
 	{
 		AssetRegistry->ClearGathererCache();
@@ -8327,6 +8329,59 @@ const TCHAR* GCookRequestUsageMessage = TEXT(
 	"		ITargetPlatform::GetExtraPackagesToCook\n"
 	"			// Override this hook on a given TargetPlatform.\n"
 );
+
+namespace UE::Cook
+{
+
+/**
+ * Return an AddToCook rule for each package in PackagesToCook and a NeverCook rule for each package in
+ * PackagesToNeverCook. A package that is in both lists gets the NeverCook rule.
+ */
+static TMap<FName, FPackageCookRule> MakePackageCookRuleMap(TConstArrayView<FName> PackagesToCook,
+	TConstArrayView<FName> PackagesToNeverCook)
+{
+	TMap<FName, FPackageCookRule> CookRules;
+	CookRules.Reserve(PackagesToCook.Num() + PackagesToNeverCook.Num());
+	for (FName PackageName : PackagesToCook)
+	{
+		FPackageCookRule& Rule = CookRules.FindOrAdd(PackageName);
+		Rule.PackageName = PackageName;
+		Rule.CookRule = EPackageCookRule::AddToCook;
+	}
+	for (FName PackageName : PackagesToNeverCook)
+	{
+		FPackageCookRule& Rule = CookRules.FindOrAdd(PackageName);
+		Rule.PackageName = PackageName;
+		Rule.CookRule = EPackageCookRule::NeverCook;
+	}
+	return CookRules;
+}
+
+/** Set the lists to the names of the packages that have an AddToCook rule and a NeverCook rule in CookRules. */
+static void GetPackagesFromCookRuleMap(const TMap<FName, FPackageCookRule>& CookRules, TArray<FName>& OutPackagesToCook,
+	TArray<FName>& OutPackagesToNeverCook)
+{
+	OutPackagesToCook.Reset();
+	OutPackagesToNeverCook.Reset();
+	for (const TPair<FName, FPackageCookRule>& Pair : CookRules)
+	{
+		if (Pair.Key.IsNone())
+		{
+			continue;
+		}
+		if (Pair.Value.CookRule == EPackageCookRule::AddToCook)
+		{
+			OutPackagesToCook.Add(Pair.Key);
+		}
+		else if (Pair.Value.CookRule == EPackageCookRule::NeverCook)
+		{
+			OutPackagesToNeverCook.Add(Pair.Key);
+		}
+	}
+}
+
+} // namespace UE::Cook
+
 void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FName, UE::Cook::FInstigator>& Instigators,
 	const TArray<FString>& CookMaps, const TArray<FString>& InCookDirectories,
 	const TArray<FString> &IniMapSections, ECookByTheBookOptions FilesToCookFlags, const TArrayView<const ITargetPlatform* const>& TargetPlatforms,
@@ -8605,7 +8660,9 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 		TArray<FName> PackagesToNeverCook;
 
 		// allow the AssetManager to fill out the asset registry, as well as get a list of objects to always cook
-		UAssetManager::Get().ModifyCook(TargetPlatforms, FilesInPath, PackagesToNeverCook);
+		TMap<FName, FPackageCookRule> AssetManagerCookRules = MakePackageCookRuleMap(FilesInPath, PackagesToNeverCook);
+		UAssetManager::Get().ModifyCook(*this, AssetManagerCookRules);
+		GetPackagesFromCookRuleMap(AssetManagerCookRules, FilesInPath, PackagesToNeverCook);
 		UpdateInstigators(EInstigator::AssetManagerModifyCook, &NumFilesAddedByCommandLineOrGameCallback);
 
 		if (ModifyCookDelegate.IsBound())
@@ -8668,7 +8725,9 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 	if (IsCookingDLC())
 	{
 		TArray<FName> PackagesToNeverCook;
-		UAssetManager::Get().ModifyDLCCook(CookByTheBookOptions->DlcName, TargetPlatforms, FilesInPath, PackagesToNeverCook);
+		TMap<FName, FPackageCookRule> AssetManagerCookRules = MakePackageCookRuleMap(FilesInPath, PackagesToNeverCook);
+		UAssetManager::Get().ModifyDLCCook(*this, AssetManagerCookRules);
+		GetPackagesFromCookRuleMap(AssetManagerCookRules, FilesInPath, PackagesToNeverCook);
 		UpdateInstigators(EInstigator::AssetManagerModifyDLCCook, &NumFilesAddedByCommandLineOrGameCallback);
 
 		for (FName NeverCookPackage : PackagesToNeverCook)
@@ -11489,6 +11548,11 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	// Initialize systems that need to write files to the sandbox directory, for consumption later in StartCookByTheBook
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
 	BeginCookFinishShaderCodeLibrary(BeginContext);
+
+	// The AssetManager reads the session's settings and platforms from the cooker, so this is called after they are
+	// loaded. It loads packages that have to be recorded as startup packages, so it is called before
+	// BlockOnStartupPackages.
+	FAssetRegistryGenerator::UpdateAssetManagerDatabase(*this);
 
 	// Packages loaded before this point are recorded as startup packages; do it as late as possible to avoid wasting
 	// time. GenerateInitialRequests below consumes the list.

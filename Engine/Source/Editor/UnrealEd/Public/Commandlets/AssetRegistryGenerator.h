@@ -32,6 +32,7 @@ namespace UE::Cook { class FAssetRegistryPackageMessage; }
 namespace UE::Cook { class FAssetRegistryReporterRemote; }
 namespace UE::Cook { class FCookSandbox; }
 namespace UE::Cook { class FCookWorkerClient; }
+namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook { struct FPackageData; }
 
 /**
@@ -281,7 +282,7 @@ public:
 	 * Check config to see whether chunk assignments use the AssetManager. If so, run the once-per-process construction
 	 * of ManageReferences and store them in the global AssetRegistry.
 	 */
-	static void UpdateAssetManagerDatabase();
+	static void UpdateAssetManagerDatabase(UE::Cook::ICookInfo& CookInfo);
 
 	/** Sets the generated pak chunk to be named the given OverrideName rather than the chunkId. This does not update the internal asset registry number only the generated pak chunk file name. */
 	static UNREALED_API void AddChunkIdStringOverride(const int32 ChunkId, const FString& OverrideName);

@@ -23,7 +23,11 @@ class FTimerManager;
 class UAssetManagerSettings;
 class FCbFieldViewIterator;
 namespace UE::AssetRegistry { struct FShouldSetManagerContext; }
-namespace UE::Cook { enum class ECookEvent : uint32; class FCookEventContext; struct FCookDependencyContext; class ICookInfo; }
+namespace UE::Cook { class FCookEventContext; }
+namespace UE::Cook { class ICookInfo; }
+namespace UE::Cook { enum class ECookEvent : uint32; }
+namespace UE::Cook { struct FCookDependencyContext; }
+namespace UE::Cook { struct FPackageCookRule; }
 struct FCompiledAssetManagerSearchRules;
 struct FPrimaryAssetTypeData;
 struct FPrimaryAssetData;
@@ -842,13 +846,25 @@ public:
 #if WITH_EDITOR
 	// EDITOR ONLY FUNCTIONALITY
 
-	/** Gets package names to add to the cook, and packages to never cook even if in startup set memory or referenced */
+	/**
+	 * Specifies packages to add to the cook, and packages to never cook even if in startup set memory or referenced.
+	 * InOutPackageCookRules holds one rule for each package, keyed by package name. On input it holds AddToCook rules
+	 * for the packages the cooker has collected so far and NeverCook rules for its nevercook list. Overrides can add
+	 * rules, change them, and remove them to drop packages from the cook.
+	 */
+	ENGINE_API virtual void ModifyCook(UE::Cook::ICookInfo& CookInfo, TMap<FName, UE::Cook::FPackageCookRule>& InOutPackageCookRules);
+	UE_DEPRECATED(6.0, "Override ModifyCook(UE::Cook::ICookInfo& CookInfo, TMap<FName, UE::Cook::FPackageCookRule>& InOutPackageCookRules) instead.")
 	ENGINE_API virtual void ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& PackagesToCook,
-		TArray<FName>& PackagesToNeverCook);
+		TArray<FName>& PackagesToNeverCook) final;
 
-	/** Gets package names to add to a DLC cook*/
+	/**
+	 * Specifies packages to add to a DLC cook; the DLC being cooked is reported by CookInfo.GetDLCName().
+	 * InOutPackageCookRules is populated on input in the same way as for ModifyCook.
+	 */
+	ENGINE_API virtual void ModifyDLCCook(UE::Cook::ICookInfo& CookInfo, TMap<FName, UE::Cook::FPackageCookRule>& InOutPackageCookRules);
+	UE_DEPRECATED(6.0, "Override ModifyDLCCook(UE::Cook::ICookInfo& CookInfo, TMap<FName, UE::Cook::FPackageCookRule>& InOutPackageCookRules) instead.")
 	ENGINE_API virtual void ModifyDLCCook(const FString& DLCName, TConstArrayView<const ITargetPlatform*> TargetPlatforms,
-		TArray<FName>& PackagesToCook, TArray<FName>& PackagesToNeverCook);
+		TArray<FName>& PackagesToCook, TArray<FName>& PackagesToNeverCook) final;
 
 	/**
 	 * Allows for game code to modify the base packages that have been read in from the DevelopmentAssetRegistry when performing a DLC cook.
@@ -943,10 +959,14 @@ public:
 	/** Resets all asset manager data, called in the editor to reinitialize the config */
 	ENGINE_API virtual void ReinitializeFromConfig();
 
-	/** Updates the asset management database if needed */
-	UE_DEPRECATED(5.6, "UpdateManagementDatabase as been updated to take InFlags instead.")
-	ENGINE_API virtual void UpdateManagementDatabase(bool bForceRefresh);
-	ENGINE_API virtual void UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFlags = EUpdateManagementDatabaseFlags::BuildChunkMap);
+	/**
+	 * Updates the asset management database if needed.
+	 * CookInfo is provided when running in the cookcommandlet, but can be null in other cases.
+	 */
+	ENGINE_API virtual void UpdateManagementDatabase(UE::Cook::ICookInfo* CookInfo = nullptr,
+		EUpdateManagementDatabaseFlags InFlags = EUpdateManagementDatabaseFlags::BuildChunkMap);
+	UE_DEPRECATED(6.0, "Use UpdateManagementDatabase(UE::Cook::ICookInfo* CookInfo, EUpdateManagementDatabaseFlags InFlags) instead.")
+	ENGINE_API virtual void UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFlags) final;
 
 	/** Returns the chunk information map computed during UpdateManagementDatabase */
 	ENGINE_API const TMap<int32, FAssetManagerChunkInfo>& GetChunkManagementMap() const;

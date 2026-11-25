@@ -219,11 +219,11 @@ private:
 //////////////////////////////////////////////////////////////////////////
 // FAssetRegistryGenerator
 
-void FAssetRegistryGenerator::UpdateAssetManagerDatabase()
+void FAssetRegistryGenerator::UpdateAssetManagerDatabase(UE::Cook::ICookInfo& CookInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetRegistryGenerator::UpdateAssetManagerDatabase);
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-	UAssetManager::Get().UpdateManagementDatabase();
+	UAssetManager::Get().UpdateManagementDatabase(&CookInfo);
 }
 
 FAssetRegistryGenerator::FAssetRegistryGenerator(const ITargetPlatform* InPlatform)

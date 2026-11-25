@@ -184,14 +184,14 @@ struct FPackageCookRule
 	/** Name of the subscriber system, for use by cook users debugging why a package was cooked. */
 	FName InstigatorName;
 
-	// TargetPlatform is not yet implemented, coming in a future version. For now, TargetPlatform is ignored and
-	// all rules apply to all platforms.
+	// PlatformOverrides is not yet implemented, coming in a future version. For now, CookRule applies to all
+	// platforms.
 	/**
-	 * For which platforms the behavior change should apply; this is necessary for multiplatform cooks,
-	 * if different platforms can have different values. nullptr indicates it applies to every platform.
-	 * To set different non-defualt cookrules for multiple platforms, use multiple FPackageCookRules.
+	 * The cook rule for individual platforms; this is necessary for multiplatform cooks, if different platforms
+	 * can have different values. A platform that is not listed uses CookRule. To set different non-default
+	 * cookrules for multiple platforms, add an element for each platform.
 	 */
-	//	const ITargetPlatform* TargetPlatform = nullptr;
+	//	TArray<TPair<const ITargetPlatform*, EPackageCookRule>> PlatformOverrides;
 
 	/** The desired cook behavior for the package, @see UE::Cook::EPackageCookRule. */
 	EPackageCookRule CookRule = EPackageCookRule::None;
@@ -214,6 +214,8 @@ public:
 
 	/** The type (e.g. CookByTheBook) of the running cook. This function will not return ECookType::Unknown. */
 	virtual UE::Cook::ECookType GetCookType() const = 0;
+	/** What kind of references the cook follows to decide what gets cooked. @see ERequiredReachability. */
+	virtual UE::Cook::ERequiredReachability GetRequiredReachability() const = 0;
 	/** Whether DLC is being cooked (e.g. via "-dlcname=<PluginName>"). This function will not return ECookingDLC::Unknown. */
 	virtual UE::Cook::ECookingDLC GetCookingDLC() const = 0;
 	/** When DLC is being cooked (@see GetCookingDLC), this will return the name of the DLC plugin. */
@@ -311,6 +313,9 @@ public:
 	 * Gets the current cultures that are being cooked.
 	 */
 	virtual void GetCulturesToCook(TArray<FString>& OutCulturesToCook) const = 0;
+
+protected:
+	~ICookInfo() = default;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FCookInfoEvent, ICookInfo&);

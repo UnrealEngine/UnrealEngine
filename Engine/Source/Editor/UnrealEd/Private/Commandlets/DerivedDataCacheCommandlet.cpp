@@ -11,6 +11,7 @@ DerivedDataCacheCommandlet.cpp: Commandlet for DDC maintenence
 #include "AssetCompilingManager.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
+#include "Cooker/CookInfoStub.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "DerivedDataCache.h"
 #include "DistanceFieldAtlas.h"
@@ -597,10 +598,17 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 			TSet<FName> PrimaryAssetNames;
 			for (const ITargetPlatform* TargetPlatform : Platforms)
 			{
-				TArray<FName> PlatformPrimaryAssets;
-				TArray<FName> Unused;
-				UAssetManager::Get().ModifyCook({ TargetPlatform }, PlatformPrimaryAssets, Unused);
-				PrimaryAssetNames.Append(PlatformPrimaryAssets);
+				UE::Cook::FCookInfoStub CookInfo;
+				CookInfo.SessionPlatforms.Add(TargetPlatform);
+				TMap<FName, UE::Cook::FPackageCookRule> PackageCookRules;
+				UAssetManager::Get().ModifyCook(CookInfo, PackageCookRules);
+				for (const TPair<FName, UE::Cook::FPackageCookRule>& Pair : PackageCookRules)
+				{
+					if (Pair.Value.CookRule == UE::Cook::EPackageCookRule::AddToCook)
+					{
+						PrimaryAssetNames.Add(Pair.Key);
+					}
+				}
 			}
 			for (FName PrimaryAsset : PrimaryAssetNames)
 			{
