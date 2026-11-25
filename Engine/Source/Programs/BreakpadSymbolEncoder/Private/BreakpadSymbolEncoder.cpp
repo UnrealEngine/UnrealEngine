@@ -441,7 +441,7 @@ bool ParseSymbolFile(const std::string& SymbolFile, std::vector<Record>& out_Rec
 	return true;
 }
 
-void EncodeSymbolFile(const std::string& SymbolFile, const std::string& OutputFile)
+bool EncodeSymbolFile(const std::string& SymbolFile, const std::string& OutputFile)
 {
 	std::vector<Record> Records;
 	std::vector<FileWithOffset> FileRecords;
@@ -451,13 +451,13 @@ void EncodeSymbolFile(const std::string& SymbolFile, const std::string& OutputFi
 	if (!ParseSymbolFile(SymbolFile, Records, FileRecords, SymbolNames))
 	{
 		std::cerr << "Failed to parse '" << SymbolFile << "'" << '\n';
-		return;
+		return false;
 	}
 
 	if (SymbolFile.empty() || OutputFile.empty())
 	{
 		std::cerr << "ERROR: Symbol file or Output file is empty '" << SymbolFile << "' '" << OutputFile << "'" << '\n';
-		return;
+		return false;
 	}
 
 	std::sort(Records.begin(), Records.end());
@@ -479,13 +479,13 @@ void EncodeSymbolFile(const std::string& SymbolFile, const std::string& OutputFi
 	if (FilesBytesSize + SymbolBytesSize > std::numeric_limits<uint32_t>::max())
 	{
 		std::cerr << "ERROR: String section larger then the uint32_t::max() cannot encode the offsets" << '\n';
-		return;
+		return false;
 	}
 
 	if (Records.size() > std::numeric_limits<uint32_t>::max())
 	{
 		std::cerr << "ERROR: Record count greater then uint32_t::max() cannot encode the record count" << '\n';
-		return;
+		return false;
 	}
 
 	// Replace all the stored index with relative offsets from the start of the strings section in the output file
@@ -526,6 +526,11 @@ void EncodeSymbolFile(const std::string& SymbolFile, const std::string& OutputFi
 		}
 
 		os.close();
+		if (os.fail())
+		{
+			std::cerr << "ERROR: Failed to write file: " << OutputFile << '\n';
+			return false;
+		}
 
 #if VERBOSE_DEBUG
 		std::cout << "	OutputFile: " << OutputFile << '\n';
@@ -537,7 +542,10 @@ void EncodeSymbolFile(const std::string& SymbolFile, const std::string& OutputFi
 	else
 	{
 		std::cerr << "ERROR: Failed to open file for writing: " << OutputFile << '\n';
+		return false;
 	}
+
+	return true;
 }
 }
 
@@ -552,10 +560,11 @@ int main(int argc, char* argv[])
 		std::cout << "Attempting to read Symbol file: '" << SymbolFile << "'" << '\n';
 #endif
 
-		EncodeSymbolFile(SymbolFile, OutputFile);
+		return EncodeSymbolFile(SymbolFile, OutputFile) ? 0 : 1;
 	}
 	else
 	{
 		std::cerr << "Usage: " << argv[0] << " <path/to/symbol/file> <path/to/output/file>" << '\n';
+		return 1;
 	}
 }
