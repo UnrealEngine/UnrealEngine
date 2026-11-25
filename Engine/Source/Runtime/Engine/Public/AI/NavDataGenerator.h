@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "Containers/Array.h"
-#include "Containers/UnrealString.h"
 #include "EngineDefines.h"
 #include "Templates/SharedPointer.h"
 
@@ -54,22 +52,7 @@ public:
 	virtual uint32 LogMemUsed() const { return 0; }
 
 #if ENABLE_VISUAL_LOG
-	/**
-	 * Writes this generator's navigation data, or the input it is built from, to files whose names start with FileNamePrefix;
-	 * the rest of each name and the format are the generator's. The default writes nothing.
-	 * @param FileNamePrefix path and name stem of the files
-	 * @param OutWrittenFiles the files written, appended
-	 * @return false when the export could not run or a file could not be written in full; OutWrittenFiles then names the files that were
-	 */
-	virtual bool ExportNavigationDataToFiles(const FString& FileNamePrefix, TArray<FString>& OutWrittenFiles) const { return true; }
-
-	UE_DEPRECATED(6.0, "Call or override ExportNavigationDataToFiles instead, which exports this generator's data only and reports the files written.")
-	virtual void ExportNavigationData(const FString& FileName) const final
-	{
-		TArray<FString> WrittenFiles;
-		ExportNavigationDataToFiles(FileName, WrittenFiles);
-	}
-
+	virtual void ExportNavigationData(const FString& FileName) const {}
 	virtual void GrabDebugSnapshot(struct FVisualLogEntry* Snapshot, const FBox& BoundingBox, const FName& CategoryName, ELogVerbosity::Type Verbosity) const {}
 #endif
 };
