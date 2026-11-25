@@ -161,7 +161,8 @@ public:
 
 	const bool bAllowOpacityMicromaps = false;
 
-	// Usage flags of all shaders combined
+	// Usage flags of all shaders combined, from UE::RHICore::GetFlushUsageFlags.
+	// Only for flushing descriptor updates, not for binding.
 	EShaderResourceUsageFlags UsageFlags = EShaderResourceUsageFlags::None;
 
 	TSet<uint64> PipelineShaderHashes;

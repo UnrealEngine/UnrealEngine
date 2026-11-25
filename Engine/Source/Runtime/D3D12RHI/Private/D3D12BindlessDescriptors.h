@@ -13,6 +13,7 @@ class FD3D12SamplerState;
 class FD3D12ShaderResourceView;
 class FD3D12UnorderedAccessView;
 
+class FD3D12Queue;
 struct FD3D12Payload;
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -196,6 +197,12 @@ public:
 	void CloseCommandList(FD3D12CommandContext& Context);
 	void FinalizeContext(FD3D12CommandContext& Context);
 
+	// Updates are applied on the CPU by versioning GPU heaps, so there is no submission-time work.
+	void FinalizePayload(FD3D12Payload& Payload) {}
+	void RetireCpuDescriptorUpdates(FD3D12Queue& Queue) {}
+	bool DelayFree(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask) { return false; }
+	bool UsesLazyUpdates() const { return false; }
+
 	FD3D12DescriptorHeap* GetHeap(ERHIPipeline Pipeline) const;
 	FD3D12DescriptorHeap* GetExplicitHeapForContext(FD3D12CommandContext& Context);
 
@@ -298,6 +305,7 @@ public:
 	}
 
 	void ImmediateFree(FRHIDescriptorHandle InHandle);
+	void ImmediateFree(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask);
 	void DeferredFreeFromDestructor(FRHIDescriptorHandle InHandle);
 
 	void GarbageCollect();

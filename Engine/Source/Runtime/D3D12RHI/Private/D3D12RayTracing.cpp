@@ -24,6 +24,7 @@
 #include "D3D12ExplicitDescriptorCache.h"
 #include "D3D12ResourceCollection.h"
 #include "D3D12DescriptorRange.h"
+#include "RHICore.h"
 #include "RHIRayTracing.h"
 #include "RHIShaderBindingLayout.h"
 #include "RHIUniformBufferUtilities.h"
@@ -2808,7 +2809,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 		RayGenShaderEntries.Add(ShaderCacheEntry);
 		RayGenShaderIndexByHash.Add(Shader->GetHash(), RayGenShaders.Shaders.Num());
 		RayGenShaders.Shaders.Add(Shader);
-		UsageFlags |= Shader->ResourceCounts.UsageFlags;
+		UsageFlags |= UE::RHICore::GetFlushUsageFlags(Shader->ResourceCounts.UsageFlags, Shader->GetFrequency());
 	}
 
 	MaxHitGroupViewDescriptors = 0;
@@ -2836,7 +2837,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 		MissShaderEntries.Add(ShaderCacheEntry);
 		MissShaders.Shaders.Add(Shader);
-		UsageFlags |= Shader->ResourceCounts.UsageFlags;
+		UsageFlags |= UE::RHICore::GetFlushUsageFlags(Shader->ResourceCounts.UsageFlags, Shader->GetFrequency());
 	}
 
 	// Add hit groups
@@ -2859,7 +2860,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 		HitGroupEntries.Add(ShaderCacheEntry);
 		HitGroupShaders.Shaders.Add(Shader);
-		UsageFlags |= Shader->ResourceCounts.UsageFlags;
+		UsageFlags |= UE::RHICore::GetFlushUsageFlags(Shader->ResourceCounts.UsageFlags, Shader->GetFrequency());
 	}
 
 	// Add callable shaders
@@ -2883,7 +2884,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 		CallableShaderEntries.Add(ShaderCacheEntry);
 		CallableShaders.Shaders.Add(Shader);
-		UsageFlags |= Shader->ResourceCounts.UsageFlags;
+		UsageFlags |= UE::RHICore::GetFlushUsageFlags(Shader->ResourceCounts.UsageFlags, Shader->GetFrequency());
 	}
 
 	check(Initializer.GetMaxLocalBindingDataSize() >= MaxLocalRootSignatureSize);

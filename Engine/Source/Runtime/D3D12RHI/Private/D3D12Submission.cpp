@@ -528,6 +528,18 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 		});
 	} while (bProgress);
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	// Every queue, so updates left over by a queue that stops submitting still reach the heap.
+	ForEachQueue([&](FD3D12Queue& CurrentQueue)
+	{
+		FD3D12BindlessResourceManager* BindlessResourceManager = CurrentQueue.Device->GetBindlessDescriptorManager().GetResourceManager();
+		if (BindlessResourceManager && BindlessResourceManager->UsesLazyUpdates())
+		{
+			BindlessResourceManager->RetireCpuDescriptorUpdates(CurrentQueue);
+		}
+	});
+#endif
+
 #if ENABLE_RESIDENCY_MANAGEMENT
 	if (D3D12UseResidencyTracker())
 	{
@@ -643,6 +655,13 @@ uint64 FD3D12Queue::FinalizePayload(bool bRequiresSignal, FD3D12PayloadGroup& Gr
 
 	PayloadToSubmit->CompletionFenceValue = NextCompletionValue;
 	PayloadToSubmit->bAlwaysSignal |= bRequiresSignal;
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (FD3D12BindlessResourceManager* BindlessResourceManager = Device->GetBindlessDescriptorManager().GetResourceManager())
+	{
+		BindlessResourceManager->FinalizePayload(*PayloadToSubmit);
+	}
+#endif
 
 	if (PayloadToSubmit->RequiresQueueFenceSignal())
 	{

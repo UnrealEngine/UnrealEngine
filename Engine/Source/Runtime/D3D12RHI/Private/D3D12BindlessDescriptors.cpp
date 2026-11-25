@@ -854,7 +854,18 @@ void FD3D12BindlessDescriptorManager::Recycle(FD3D12DescriptorHeap* DescriptorHe
 
 void FD3D12BindlessDescriptorManager::ImmediateFree(FRHIDescriptorHandle InHandle)
 {
-	Allocator.FreeDescriptor(InHandle);
+	if (InHandle.IsValid())
+	{
+		ImmediateFree(FRHIDescriptorAllocation(InHandle.GetIndex(), 1), RHIDescriptorTypeMaskFromType(InHandle.GetType()));
+	}
+}
+
+void FD3D12BindlessDescriptorManager::ImmediateFree(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask)
+{
+	if (ResourceManager == nullptr || !ResourceManager->DelayFree(Allocation, TypeMask))
+	{
+		Allocator.FreeDescriptors(Allocation, TypeMask);
+	}
 }
 
 void FD3D12BindlessDescriptorManager::DeferredFreeFromDestructor(FRHIDescriptorHandle InHandle)

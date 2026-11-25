@@ -79,7 +79,14 @@ void FD3D12CommandContext::FlushPendingDescriptorUpdates()
 
 void FD3D12CommandContext::FlushPendingDescriptorUpdates(EShaderResourceUsageFlags UsageFlags, ERHIWorkloadType WorkloadType)
 {
-	FlushPendingDescriptorUpdates();
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	// With lazy updates, only work that reads the bindless resource heap needs the pending updates.
+	const FD3D12BindlessResourceManager* ResourceManager = GetParentDevice()->GetBindlessDescriptorManager().GetResourceManager();
+	if (ResourceManager == nullptr || !ResourceManager->UsesLazyUpdates() || EnumHasAnyFlags(UsageFlags, EShaderResourceUsageFlags::BindlessResources))
+	{
+		FlushPendingDescriptorUpdates();
+	}
+#endif
 }
 
 void FD3D12CommandContext::SetExplicitDescriptorCache(FD3D12ExplicitDescriptorCache& ExplicitDescriptorCache)

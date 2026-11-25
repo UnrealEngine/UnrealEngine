@@ -470,7 +470,8 @@ struct FD3D12GraphicsPipelineState : public FRHIGraphicsPipelineState, FD3D12Pip
 	TStaticArray<uint16, MaxVertexElementCount> StreamStrides;
 	bool bShaderNeedsGlobalConstantBuffer[SF_NumStandardFrequencies];
 
-	// Usage flags of all stages combined
+	// Usage flags of all stages combined, from UE::RHICore::GetFlushUsageFlags.
+	// Only for flushing descriptor updates, not for binding.
 	EShaderResourceUsageFlags UsageFlags = EShaderResourceUsageFlags::None;
 };
 
@@ -483,6 +484,7 @@ struct FD3D12ComputePipelineState : public FRHIComputePipelineState, FD3D12Pipel
 	bool bPSOPrecache : 1;
 	bool bShaderNeedsGlobalConstantBuffer : 1;	
 
+	// Usage flags of the shader, from UE::RHICore::GetFlushUsageFlags. Only for flushing descriptor updates, not for binding.
 	EShaderResourceUsageFlags UsageFlags = EShaderResourceUsageFlags::None;
 };
 

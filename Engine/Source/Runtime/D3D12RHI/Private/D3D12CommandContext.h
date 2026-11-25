@@ -278,6 +278,9 @@ public:
 	bool IsOpen() const { return CommandList != nullptr; }
 	bool IsPendingCommands() const { return IsOpen() || Barriers->GetNumPendingBarriers(); }
 
+	// The payload recorded commands currently go to. Creates one if the context has none yet.
+	FD3D12Payload* GetCurrentPayload() { return GetPayload(CurrentPhase); }
+
 	FD3D12SyncPoint* GetContextSyncPoint()
 	{
 		if (!ContextSyncPoint)
@@ -833,9 +836,10 @@ public:
 		return StaticUniformBuffers;
 	}
 
+	// Called before recording work that can read the bindless heap without known usage flags.
 	void FlushPendingDescriptorUpdates();
 
-	// Called before recording work that runs shaders with UsageFlags.
+	// Called before recording work that runs shaders with UsageFlags. With lazy updates, only flushes for work that reads the bindless resource heap.
 	void FlushPendingDescriptorUpdates(EShaderResourceUsageFlags UsageFlags, ERHIWorkloadType WorkloadType);
 
 	void SetExplicitDescriptorCache(FD3D12ExplicitDescriptorCache& ExplicitDescriptorCache);

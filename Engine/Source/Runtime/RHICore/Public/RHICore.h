@@ -7,6 +7,8 @@
 
 RHICORE_API DECLARE_LOG_CATEGORY_EXTERN(LogRHICore, Log, VeryVerbose);
 
+enum class EShaderResourceUsageFlags : uint8;
+
 namespace UE::RHICore
 {
 
@@ -47,13 +49,32 @@ RHICORE_API bool IsAtomic64RequiredForSM6();
 RHICORE_API ERHIBindlessConfiguration GetBindlessConfigurationOnStartup(EShaderPlatform Platform);
 
 // -ForceBindlessDescriptorManagement: RHIs manage bindless descriptors even when the bindless configuration is Disabled, without binding heaps for shaders.
+// -ForceBindlessDescriptorManagement=<RayTracing|Minimal|All> also emulates the heap readers of that configuration, so lazy descriptor
+// updates flush where they would in it. Minimal is emulated as ray tracing and shader bundle work.
 #if UE_BUILD_SHIPPING
 inline bool IsBindlessDescriptorManagementForced(EShaderPlatform Platform)
 {
 	return false;
 }
+
+inline ERHIBindlessConfiguration GetBindlessReaderConfiguration(ERHIBindlessConfiguration Configuration)
+{
+	return Configuration;
+}
+
+inline EShaderResourceUsageFlags GetFlushUsageFlags(EShaderResourceUsageFlags UsageFlags, EShaderFrequency Frequency)
+{
+	return UsageFlags;
+}
 #else
 RHICORE_API bool IsBindlessDescriptorManagementForced(EShaderPlatform Platform);
+
+// The configuration whose heap readers lazy descriptor updates follow: Configuration, or the emulated one when Configuration is Disabled.
+RHICORE_API ERHIBindlessConfiguration GetBindlessReaderConfiguration(ERHIBindlessConfiguration Configuration);
+
+// Usage flags for deciding whether work reads the bindless heap: UsageFlags, plus the bindless flags the shader would have in the emulated
+// configuration. Never use the result for binding.
+RHICORE_API EShaderResourceUsageFlags GetFlushUsageFlags(EShaderResourceUsageFlags UsageFlags, EShaderFrequency Frequency);
 #endif
 
 } //! UE::RHICore

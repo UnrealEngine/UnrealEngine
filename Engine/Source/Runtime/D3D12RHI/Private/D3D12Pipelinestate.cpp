@@ -8,6 +8,7 @@
 #include "D3D12PipelineState.h"
 #include "D3D12RHIPrivate.h"
 #include "Hash/CityHash.h"
+#include "RHICore.h"
 #include "PipelineStateCache.h"
 
 static TAutoConsoleVariable<float> CVarPSOStallWarningThresholdInMs(
@@ -525,15 +526,15 @@ FD3D12GraphicsPipelineState::FD3D12GraphicsPipelineState(
 	bShaderNeedsGlobalConstantBuffer[SF_Pixel] = GetPixelShader() && GetPixelShader()->UsesGlobalUniformBuffer();
 	bShaderNeedsGlobalConstantBuffer[SF_Geometry] = GetGeometryShader() && GetGeometryShader()->UsesGlobalUniformBuffer();
 
-	auto GetUsageFlags = [](const FD3D12ShaderData* ShaderData)
+	auto GetUsageFlags = [](const FD3D12ShaderData* ShaderData, EShaderFrequency Frequency)
 	{
-		return ShaderData ? ShaderData->ResourceCounts.UsageFlags : EShaderResourceUsageFlags::None;
+		return ShaderData ? UE::RHICore::GetFlushUsageFlags(ShaderData->ResourceCounts.UsageFlags, Frequency) : EShaderResourceUsageFlags::None;
 	};
-	UsageFlags = GetUsageFlags(GetVertexShader())
-		| GetUsageFlags(GetPixelShader())
-		| GetUsageFlags(GetGeometryShader())
-		| GetUsageFlags(GetMeshShader())
-		| GetUsageFlags(GetAmplificationShader());
+	UsageFlags = GetUsageFlags(GetVertexShader(), SF_Vertex)
+		| GetUsageFlags(GetPixelShader(), SF_Pixel)
+		| GetUsageFlags(GetGeometryShader(), SF_Geometry)
+		| GetUsageFlags(GetMeshShader(), SF_Mesh)
+		| GetUsageFlags(GetAmplificationShader(), SF_Amplification);
 
 	// GRHISupportsPipelineStateSortKey
 	SetSortKey(InPipelineState->GetContextSortKey());
@@ -590,7 +591,7 @@ FD3D12ComputePipelineState::FD3D12ComputePipelineState(const FComputePipelineSta
 	FD3D12ComputeShader* D3D12ComputeShader = static_cast<FD3D12ComputeShader*>(InInitializer.ComputeShader);
 	bShaderNeedsGlobalConstantBuffer = D3D12ComputeShader && D3D12ComputeShader->UsesGlobalUniformBuffer();
 	bPSOPrecache = InInitializer.bPSOPrecache;
-	UsageFlags = D3D12ComputeShader ? D3D12ComputeShader->ResourceCounts.UsageFlags : EShaderResourceUsageFlags::None;
+	UsageFlags = D3D12ComputeShader ? UE::RHICore::GetFlushUsageFlags(D3D12ComputeShader->ResourceCounts.UsageFlags, SF_Compute) : EShaderResourceUsageFlags::None;
 }
 
 FD3D12ComputePipelineState::~FD3D12ComputePipelineState()

@@ -8,6 +8,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "RHI.h"
 #include "RHIShaderPlatformConfig.h"
+#include "RHIStrings.h"
+#include "ShaderCore.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, RHICore);
 DEFINE_LOG_CATEGORY(LogRHICore);
@@ -164,10 +166,76 @@ bool UE::RHICore::IsBindlessDescriptorManagementForced(EShaderPlatform Platform)
 
 	if (FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
 	{
-		bForced = FParse::Param(FCommandLine::Get(), TEXT("ForceBindlessDescriptorManagement"));
+		FString EmulatedConfiguration;
+		bForced = FParse::Param(FCommandLine::Get(), TEXT("ForceBindlessDescriptorManagement"))
+			|| FParse::Value(FCommandLine::Get(), TEXT("ForceBindlessDescriptorManagement="), EmulatedConfiguration);
 		UE_CLOGF(bForced, LogRHICore, Display, "Bindless descriptor management forced on.");
 	}
 
 	return bForced;
+}
+
+// The configuration named by -ForceBindlessDescriptorManagement=<Configuration>, when the real one is Disabled.
+static ERHIBindlessConfiguration GetEmulatedBindlessConfiguration()
+{
+	static const ERHIBindlessConfiguration EmulatedConfiguration = []()
+	{
+		ERHIBindlessConfiguration Result = ERHIBindlessConfiguration::Disabled;
+
+		FString Value;
+		if (FDataDrivenShaderPlatformInfo::GetSupportsBindless(GMaxRHIShaderPlatform)
+			&& FParse::Value(FCommandLine::Get(), TEXT("ForceBindlessDescriptorManagement="), Value)
+			&& GetBindlessConfigurationFromString(Value, Result))
+		{
+			if (!IsBindlessDisabled(UE::RHICore::GetBindlessConfigurationOnStartup(GMaxRHIShaderPlatform)))
+			{
+				UE_LOGF(LogRHICore, Display, "Ignoring -ForceBindlessDescriptorManagement=%ls: the bindless configuration isn't Disabled.", *Value);
+				Result = ERHIBindlessConfiguration::Disabled;
+			}
+			else
+			{
+				UE_LOGF(LogRHICore, Display, "Emulating the bindless heap readers of BindlessConfiguration=%ls.", *Value);
+			}
+		}
+
+		return Result;
+	}();
+
+	return EmulatedConfiguration;
+}
+
+ERHIBindlessConfiguration UE::RHICore::GetBindlessReaderConfiguration(ERHIBindlessConfiguration Configuration)
+{
+	return IsBindlessDisabled(Configuration) ? GetEmulatedBindlessConfiguration() : Configuration;
+}
+
+EShaderResourceUsageFlags UE::RHICore::GetFlushUsageFlags(EShaderResourceUsageFlags UsageFlags, EShaderFrequency Frequency)
+{
+	bool bReadsHeap = false;
+
+	switch (GetEmulatedBindlessConfiguration())
+	{
+	case ERHIBindlessConfiguration::All:
+		bReadsHeap = true;
+		break;
+
+	case ERHIBindlessConfiguration::Minimal:
+		bReadsHeap = EnumHasAnyFlags(UsageFlags, EShaderResourceUsageFlags::ShaderBundle) || IsRayTracingShaderFrequency(Frequency);
+		break;
+
+	case ERHIBindlessConfiguration::RayTracing:
+		bReadsHeap = IsRayTracingShaderFrequency(Frequency);
+		break;
+
+	default:
+		break;
+	}
+
+	if (bReadsHeap)
+	{
+		UsageFlags |= EShaderResourceUsageFlags::BindlessResources | EShaderResourceUsageFlags::BindlessSamplers;
+	}
+
+	return UsageFlags;
 }
 #endif
