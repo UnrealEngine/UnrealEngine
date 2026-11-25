@@ -386,6 +386,22 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredWakeByAddressSingle(PVOI
 	FINISH_WINAPI_INSTRUMENTATION();
 }
 
+void (WINAPI* TrueWakeByAddressAll)(PVOID Address) = WakeByAddressAll;
+INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredWakeByAddressAll(PVOID Address)
+{
+	START_WINAPI_INSTRUMENTATION(TrueWakeByAddressAll(Address); return);
+
+	{
+		FLastErrorPreservationScope LastErrorScope;
+		FSyncObjectRef Sync = GetSyncObject(Context, Address);
+		Sync->SyncRelease(Context, []() {}, _ReturnAddress(), Address, TEXT("WakeByAddressAll"));
+		Context.IncrementClock();
+	}
+
+	TrueWakeByAddressAll(Address);
+
+	FINISH_WINAPI_INSTRUMENTATION();
+}
 
 BOOL(WINAPI* TrueTryEnterCriticalSection)(CRITICAL_SECTION* lpCriticalSection) = TryEnterCriticalSection;
 INSTRUMENTATION_FUNCTION_ATTRIBUTES BOOL WINAPI DetouredTryEnterCriticalSection(CRITICAL_SECTION* lpCriticalSection)
@@ -551,6 +567,70 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredReleaseSRWLockExclusive(
 	TrueReleaseSRWLockExclusive(SRWLock);
 
 	FINISH_WINAPI_INSTRUMENTATION();
+}
+
+// Condition variables.
+// Sleeping on a condition variable releases the lock and takes it again before returning, without going
+// through the functions detoured above, so both steps are recorded here.
+INSTRUMENTATION_FUNCTION_ATTRIBUTES void ReleaseLockBeforeSleep(void* Lock, bool bIsShared, void* ReturnAddress, const TCHAR* OpName)
+{
+	START_WINAPI_INSTRUMENTATION(return);
+
+	// The scope is important to make sure the TRefCountPtr is destroyed before we FINISH_WINAPI_INSTRUMENTATION.
+	{
+		FLastErrorPreservationScope LastErrorScope;
+		FSyncObjectRef Sync = GetSyncObject(Context, Lock);
+		if (bIsShared)
+		{
+			Sync->SyncRelease(Context, []() {}, ReturnAddress, Lock, OpName);
+		}
+		else
+		{
+			Sync->SyncReleaseAsSoleOwner(Context, ReturnAddress, Lock, OpName);
+		}
+		Context.IncrementClock();
+	}
+
+	FINISH_WINAPI_INSTRUMENTATION();
+}
+
+INSTRUMENTATION_FUNCTION_ATTRIBUTES void AcquireLockAfterSleep(void* Lock, void* ReturnAddress, const TCHAR* OpName)
+{
+	START_WINAPI_INSTRUMENTATION(return);
+
+	// The scope is important to make sure the TRefCountPtr is destroyed before we FINISH_WINAPI_INSTRUMENTATION.
+	{
+		FLastErrorPreservationScope LastErrorScope;
+		FSyncObjectRef Sync = GetSyncObject(Context, Lock);
+		Sync->SyncAcquireAsSoleOwnerOrReadOwner(Context, ReturnAddress, Lock, OpName);
+		Context.IncrementClock();
+	}
+
+	FINISH_WINAPI_INSTRUMENTATION();
+}
+
+BOOL(WINAPI* TrueSleepConditionVariableSRW)(PCONDITION_VARIABLE ConditionVariable, PSRWLOCK SRWLock, DWORD dwMilliseconds, ULONG Flags) = SleepConditionVariableSRW;
+INSTRUMENTATION_FUNCTION_ATTRIBUTES BOOL WINAPI DetouredSleepConditionVariableSRW(PCONDITION_VARIABLE ConditionVariable, PSRWLOCK SRWLock, DWORD dwMilliseconds, ULONG Flags)
+{
+	ReleaseLockBeforeSleep(SRWLock, (Flags & CONDITION_VARIABLE_LOCKMODE_SHARED) != 0, _ReturnAddress(), TEXT("SleepConditionVariableSRW"));
+
+	BOOL Result = TrueSleepConditionVariableSRW(ConditionVariable, SRWLock, dwMilliseconds, Flags);
+
+	// The lock is held again on return, whether the wait succeeded or timed out.
+	AcquireLockAfterSleep(SRWLock, _ReturnAddress(), TEXT("SleepConditionVariableSRW"));
+	return Result;
+}
+
+BOOL(WINAPI* TrueSleepConditionVariableCS)(PCONDITION_VARIABLE ConditionVariable, PCRITICAL_SECTION CriticalSection, DWORD dwMilliseconds) = SleepConditionVariableCS;
+INSTRUMENTATION_FUNCTION_ATTRIBUTES BOOL WINAPI DetouredSleepConditionVariableCS(PCONDITION_VARIABLE ConditionVariable, PCRITICAL_SECTION CriticalSection, DWORD dwMilliseconds)
+{
+	ReleaseLockBeforeSleep(CriticalSection, false, _ReturnAddress(), TEXT("SleepConditionVariableCS"));
+
+	BOOL Result = TrueSleepConditionVariableCS(ConditionVariable, CriticalSection, dwMilliseconds);
+
+	// The lock is held again on return, whether the wait succeeded or timed out.
+	AcquireLockAfterSleep(CriticalSection, _ReturnAddress(), TEXT("SleepConditionVariableCS"));
+	return Result;
 }
 
 typedef PVOID (STDAPICALLTYPE RTLALLOCATEHEAP)(
@@ -786,6 +866,8 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void PopulateDetouredFunctions()
 	DetouredFunctions.Emplace(&(PVOID&)TrueWaitOnAddress, DetouredWaitOnAddress);
 	TrueWakeByAddressSingle = ::WakeByAddressSingle;
 	DetouredFunctions.Emplace(&(PVOID&)TrueWakeByAddressSingle, DetouredWakeByAddressSingle);
+	TrueWakeByAddressAll = ::WakeByAddressAll;
+	DetouredFunctions.Emplace(&(PVOID&)TrueWakeByAddressAll, DetouredWakeByAddressAll);
 
 	TrueLeaveCriticalSection = ::LeaveCriticalSection;
 	DetouredFunctions.Emplace(&(PVOID&)TrueLeaveCriticalSection, DetouredLeaveCriticalSection);
@@ -806,6 +888,11 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void PopulateDetouredFunctions()
 	DetouredFunctions.Emplace(&(PVOID&)TrueTryAcquireSRWLockExclusive, DetouredTryAcquireSRWLockExclusive);
 	TrueReleaseSRWLockExclusive = ::ReleaseSRWLockExclusive;
 	DetouredFunctions.Emplace(&(PVOID&)TrueReleaseSRWLockExclusive, DetouredReleaseSRWLockExclusive);
+
+	TrueSleepConditionVariableSRW = ::SleepConditionVariableSRW;
+	DetouredFunctions.Emplace(&(PVOID&)TrueSleepConditionVariableSRW, DetouredSleepConditionVariableSRW);
+	TrueSleepConditionVariableCS = ::SleepConditionVariableCS;
+	DetouredFunctions.Emplace(&(PVOID&)TrueSleepConditionVariableCS, DetouredSleepConditionVariableCS);
 
 	// Some allocations go directly through the ansi allocator so we need to instrument them
 	// to avoid false positives.

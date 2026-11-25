@@ -1212,7 +1212,92 @@ namespace UE { namespace TasksTests
 			UE_LOGF(LogTemp, Warning, "UnmapViewShadowCleanup: Could not reclaim VA after %d attempts - test inconclusive", MaxAttempts);
 		}
 	}
-	
+
+	// Runs a waiter that sleeps on a condition variable until the calling thread changes a value, every access being under the lock.
+	// The waiter reads the value before it sleeps and after it wakes up, so both the release and the acquire done by the sleep must be seen.
+	// Returns true when no race was reported.
+	template <typename WaiterLockType, typename WaiterUnlockType, typename WaiterSleepType, typename LockType, typename UnlockType>
+	bool TestConditionVariableSleep(WaiterLockType&& WaiterLock, WaiterUnlockType&& WaiterUnlock, WaiterSleepType&& WaiterSleep, LockType&& Lock, UnlockType&& Unlock)
+	{
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+		ToggleRaceDetection(true);
+
+		CONDITION_VARIABLE ConditionVariable = CONDITION_VARIABLE_INIT;
+		int Value = 0;
+		bool bIsWaiting = false;
+
+		std::thread Waiter([&]()
+		{
+			WaiterLock();
+			bIsWaiting = true;
+			while (Value == 0)
+			{
+				WaiterSleep(&ConditionVariable);
+			}
+			WaiterUnlock();
+		});
+
+		// The waiter holds the lock from the moment it sets the flag until it sleeps: once the flag is seen under the lock, the waiter is asleep.
+		for (bool bIsWaiterAsleep = false; !bIsWaiterAsleep;)
+		{
+			FPlatformProcess::Yield();
+			Lock();
+			bIsWaiterAsleep = bIsWaiting;
+			Unlock();
+		}
+
+		Lock();
+		Value = 1;
+		Unlock();
+		WakeAllConditionVariable(&ConditionVariable);
+
+		Waiter.join();
+		ToggleRaceDetection(false);
+
+		return !Collector.Contains(&Value) && !Collector.Contains(&bIsWaiting);
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorConditionVariableTest, "System::Core::Sanitizer::RaceDetector::ConditionVariable", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		SECTION("SRWLockExclusive")
+		{
+			SRWLOCK SRWLock = SRWLOCK_INIT;
+			CHECK(TestConditionVariableSleep(
+				[&] { AcquireSRWLockExclusive(&SRWLock); },
+				[&] { ReleaseSRWLockExclusive(&SRWLock); },
+				[&](CONDITION_VARIABLE* ConditionVariable) { SleepConditionVariableSRW(ConditionVariable, &SRWLock, INFINITE, 0); },
+				[&] { AcquireSRWLockExclusive(&SRWLock); },
+				[&] { ReleaseSRWLockExclusive(&SRWLock); }));
+		}
+
+		SECTION("SRWLockShared")
+		{
+			SRWLOCK SRWLock = SRWLOCK_INIT;
+			CHECK(TestConditionVariableSleep(
+				[&] { AcquireSRWLockShared(&SRWLock); },
+				[&] { ReleaseSRWLockShared(&SRWLock); },
+				[&](CONDITION_VARIABLE* ConditionVariable) { SleepConditionVariableSRW(ConditionVariable, &SRWLock, INFINITE, CONDITION_VARIABLE_LOCKMODE_SHARED); },
+				[&] { AcquireSRWLockExclusive(&SRWLock); },
+				[&] { ReleaseSRWLockExclusive(&SRWLock); }));
+		}
+
+		SECTION("CriticalSection")
+		{
+			CRITICAL_SECTION CriticalSection;
+			InitializeCriticalSection(&CriticalSection);
+			CHECK(TestConditionVariableSleep(
+				[&] { EnterCriticalSection(&CriticalSection); },
+				[&] { LeaveCriticalSection(&CriticalSection); },
+				[&](CONDITION_VARIABLE* ConditionVariable) { SleepConditionVariableCS(ConditionVariable, &CriticalSection, INFINITE); },
+				[&] { EnterCriticalSection(&CriticalSection); },
+				[&] { LeaveCriticalSection(&CriticalSection); }));
+			DeleteCriticalSection(&CriticalSection);
+		}
+	}
+
 #endif // PLATFORM_WINDOWS
 
 	// =========================================================================
