@@ -25,7 +25,7 @@
 namespace
 {
 	// How long we wait from a FocusOut event to deactivate the application (100ms default)
-	double DeactivationThreadshold = 0.1;
+	double DeactivationThreshold = 0.1;
 
 	// Mask away the higher bits (but preserve negative flags), as SDL uses those as flags
 	// See: SDL_WINDOWPOS_UNDEFINED_MASK & SDL_WINDOWPOS_CENTERED_MASK for context
@@ -361,6 +361,117 @@ TSharedPtr<FGenericWindow> FLinuxApplication::GetWindowUnderCursor()
 	return CurrentUnderCursorWindow;
 }
 
+namespace UE::ApplicationCore::Private
+{
+	/** Progress of a window manager move grab started by a press on one of our title bars. */
+	enum class ETitleBarGrabState : uint8
+	{
+		None,
+		/** A title-bar press was received; the event after it tells whether the window manager started a grab. */
+		Pressed,
+		/** The window manager took the pointer for a move grab and has not given it or keyboard focus back yet. */
+		Grabbed,
+	};
+
+	// There is only one FLinuxApplication, so this state is kept here rather than in the class to leave its layout
+	// unchanged.
+	static ETitleBarGrabState TitleBarGrabState = ETitleBarGrabState::None;
+
+	/** SDL timestamp (ns) of the title-bar press that started TitleBarGrabState. */
+	static uint64 TitleBarPressTimestampNS = 0;
+
+	/** Set when a click on one of our windows reactivated the application, until that click or other input arrives. */
+	static bool bAwaitingActivatingClick = false;
+
+	/** SDL timestamp (ns) of the focus event that set bAwaitingActivatingClick. */
+	static uint64 ActivatingFocusTimestampNS = 0;
+
+	/**
+	 * @return true while a title-bar move grab holds the pointer. The compositor withholds keyboard focus for the whole
+	 * grab, and that focus loss must not deactivate the application.
+	 */
+	static bool IsTitleBarMoveGrabActive()
+	{
+		return TitleBarGrabState == ETitleBarGrabState::Grabbed;
+	}
+
+	/**
+	 * Ends any title-bar grab. Once grabbed, focus can still be on its way back when the pointer returns, so the usual
+	 * grace period restarts instead of deactivating on a timer that ran out during the grab.
+	 */
+	static void EndTitleBarGrab(double& InOutFocusOutDeactivationTime)
+	{
+		if (TitleBarGrabState == ETitleBarGrabState::Grabbed && !FMath::IsNearlyZero(InOutFocusOutDeactivationTime))
+		{
+			InOutFocusOutDeactivationTime = FPlatformTime::Seconds() + DeactivationThreshold;
+		}
+		TitleBarGrabState = ETitleBarGrabState::None;
+	}
+
+	/** @return true for the keys SDL reports as pressed when keyboard focus arrives with them held. */
+	static bool IsModifierKey(SDL_Scancode Scancode)
+	{
+		const SDL_Keycode Key = SDL_GetKeyFromScancode(Scancode, SDL_KMOD_NONE, false);
+		return Key == SDLK_LSHIFT || Key == SDLK_RSHIFT || Key == SDLK_LCTRL || Key == SDLK_RCTRL ||
+			Key == SDLK_LALT || Key == SDLK_RALT || Key == SDLK_LGUI || Key == SDLK_RGUI ||
+			Key == SDLK_MODE || Key == SDLK_LEVEL5_SHIFT;
+	}
+
+	/** Advances TitleBarGrabState and bAwaitingActivatingClick for an event on one of our windows. */
+	static void UpdateTitleBarGrabState(const SDL_Event& Event, double& InOutFocusOutDeactivationTime)
+	{
+		switch (Event.type)
+		{
+		case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+			// The compositor takes the pointer as soon as a title-bar press starts a move grab, before anything else
+			// reaches us. X11 is left out: SDL ignores the focus changes a window manager grab makes, so there is no
+			// focus loss to hold off, and with XWayland nothing reliably reports a release over a Wayland client.
+			if (TitleBarGrabState == ETitleBarGrabState::Pressed && FLinuxPlatformApplicationMisc::IsUsingWayland())
+			{
+				TitleBarGrabState = ETitleBarGrabState::Grabbed;
+			}
+			break;
+
+		case SDL_EVENT_KEY_DOWN:
+			// SDL reports modifiers still held when keyboard focus arrives as new key presses, so they do not count
+			// as input.
+			if (IsModifierKey(Event.key.scancode))
+			{
+				break;
+			}
+			[[fallthrough]];
+		case SDL_EVENT_MOUSE_MOTION:
+		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+		case SDL_EVENT_MOUSE_BUTTON_UP:
+		case SDL_EVENT_MOUSE_WHEEL:
+			// Input after the press means no grab started, and input after a grab means it is over. Input can be
+			// delivered after the press or focus event it preceded, so only input timestamped after that event counts.
+			if (Event.common.timestamp >= ActivatingFocusTimestampNS)
+			{
+				bAwaitingActivatingClick = false;
+			}
+			if (Event.common.timestamp >= TitleBarPressTimestampNS)
+			{
+				EndTitleBarGrab(InOutFocusOutDeactivationTime);
+			}
+			break;
+
+		case SDL_EVENT_WINDOW_MOUSE_ENTER:
+		case SDL_EVENT_WINDOW_FOCUS_GAINED:
+			// Focus moving to the pressed window can arrive after the press itself, so this only ends a grab that has
+			// started.
+			if (TitleBarGrabState == ETitleBarGrabState::Grabbed)
+			{
+				EndTitleBarGrab(InOutFocusOutDeactivationTime);
+			}
+			break;
+
+		default:
+			break;
+		}
+	}
+}
+
 void FLinuxApplication::AddPendingEvent( SDL_Event SDLEvent )
 {
 	if( GPumpingMessagesOutsideOfMainLoop && bAllowedToDeferMessageProcessing )
@@ -460,6 +571,8 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 	{
 		return;
 	}
+
+	UE::ApplicationCore::Private::UpdateTitleBarGrabState(Event, FocusOutDeactivationTime);
 
 	switch(Event.type)
 	{
@@ -1172,11 +1285,16 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				break;
 			}
 			LastHitTestTimestampNS = HitTestEventTimeNS;
+			UE::ApplicationCore::Private::TitleBarGrabState = UE::ApplicationCore::Private::ETitleBarGrabState::Pressed;
+			UE::ApplicationCore::Private::TitleBarPressTimestampNS = HitTestEventTimeNS;
 
 			// The user clicked into the hit test area (Titlebar for example). Is the whole Application active?
-			// If not, first activate (ignore tooltips).
-			const bool bReactivatingApp = !bActivateApp && !CurrentEventWindow->IsTooltipWindow();
-			if (bReactivatingApp)
+			// If not, first activate (ignore tooltips). The window manager focuses the window for the same click
+			// before we see it, so if that focus event reactivated the application and no other input came
+			// between, this is still the activating click.
+			const bool bReactivatingApp = (!bActivateApp || UE::ApplicationCore::Private::bAwaitingActivatingClick) && !CurrentEventWindow->IsTooltipWindow();
+			UE::ApplicationCore::Private::bAwaitingActivatingClick = false;
+			if (bReactivatingApp && !bActivateApp)
 			{
 				ActivateApplication();
 			}
@@ -1261,6 +1379,22 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 
 			CurrentFocusWindow = CurrentEventWindow;
 
+			// Focus coming back to one of our windows means the application is active again, whether the user
+			// switched back without clicking or the window manager returned it, for example after edge tiling.
+			// Otherwise it would stay throttled as a background application until a click. If a button is down,
+			// a click caused this, and its title-bar press may still be on its way.
+			if (!bActivateApp && !CurrentEventWindow->IsTooltipWindow())
+			{
+				ActivateApplication();
+				UE::ApplicationCore::Private::bAwaitingActivatingClick = (SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
+				UE::ApplicationCore::Private::ActivatingFocusTimestampNS = Event.window.timestamp;
+
+				if (CurrentlyActiveWindow != CurrentEventWindow)
+				{
+					ActivateWindow(CurrentEventWindow);
+				}
+			}
+
 			if (NotificationWindows.Num() > 0)
 			{
 				RaiseNotificationWindows(CurrentEventWindow);
@@ -1284,7 +1418,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				// Only do if the application is active.
 				if(bActivateApp)
 				{
-					FocusOutDeactivationTime = FPlatformTime::Seconds() + DeactivationThreadshold;
+					FocusOutDeactivationTime = FPlatformTime::Seconds() + DeactivationThreshold;
 				}
 			}
 			CurrentFocusWindow = nullptr;
@@ -1473,7 +1607,7 @@ void FLinuxApplication::CheckIfApplicatioNeedsDeactivation()
 		// (non-focusable) tooltip drops menu focus, which would otherwise collapse it mid-reach.
 		else if (!CurrentFocusWindow.IsValid() && !bIsDragWindowButtonPressed)
 		{
-			if (!IsInteractiveTooltipActive())
+			if (!IsInteractiveTooltipActive() && !UE::ApplicationCore::Private::IsTitleBarMoveGrabActive())
 			{
 				DeactivateApplication();
 
@@ -1481,9 +1615,9 @@ void FLinuxApplication::CheckIfApplicatioNeedsDeactivation()
 			}
 			else
 			{
-				// An interactive tooltip is suppressing deactivation. Leave the timer armed so a
-				// later tick deactivates once the tooltip ends, instead of cancelling the timer and
-				// leaving the app stuck active.
+				// An interactive tooltip or a title-bar move grab is suppressing deactivation. Leave
+				// the timer armed so a later tick deactivates once it ends, instead of cancelling the
+				// timer and leaving the app stuck active.
 			}
 		}
 		else
@@ -2190,7 +2324,7 @@ void FLinuxApplication::ClearWindowPropertiesAfterEventLoop(void)
 		// (non-focusable) tooltip drops menu focus, which would otherwise collapse it mid-reach.
 		else if (!CurrentFocusWindow.IsValid() && !bIsDragWindowButtonPressed)
 		{
-			if (!IsInteractiveTooltipActive())
+			if (!IsInteractiveTooltipActive() && !UE::ApplicationCore::Private::IsTitleBarMoveGrabActive())
 			{
 				DeactivateApplication();
 
@@ -2198,9 +2332,9 @@ void FLinuxApplication::ClearWindowPropertiesAfterEventLoop(void)
 			}
 			else
 			{
-				// An interactive tooltip is suppressing deactivation. Leave the timer armed so a
-				// later tick deactivates once the tooltip ends, instead of cancelling the timer and
-				// leaving the app stuck active.
+				// An interactive tooltip or a title-bar move grab is suppressing deactivation. Leave
+				// the timer armed so a later tick deactivates once it ends, instead of cancelling the
+				// timer and leaving the app stuck active.
 			}
 		}
 		else
