@@ -34,7 +34,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialSourceTemplate.h"
-#include "Materials/Translation/VirtualTextureTranslation.h"
+#include "Materials/MaterialToMIRVirtualTexture.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialGraph.h"
@@ -63,7 +63,7 @@
 #include "ShaderCompiler.h"
 #include "ShaderPlatformConfig.h"
 
-namespace MaterialTranslation::Private
+namespace UE::MaterialTranslatorMIR
 {
 
 // Returns the settings the module of Params.Material is generated with: the effective settings of the material and the
@@ -267,9 +267,9 @@ static bool BuildMaterialExpressionsToIRGraph(FTranslation& T)
 		T.Graph->ResetToRootScope();
 		PushRootExpressionDependencies(T);
 	}
-	while (!T.Frontend.HasErrors() && !T.Graph->ExpressionStack.IsEmpty());
+	while (T.Module->IsValid() && !T.Graph->ExpressionStack.IsEmpty());
 
-	return !T.Frontend.HasErrors();
+	return T.Module->IsValid();
 }
 
 // Builds the expressions the given inputs, read from the material root scope, depend on.
@@ -296,7 +296,7 @@ static void BuildRootInputs(FTranslation& T, TConstArrayView<const FExpressionIn
 
 		bPending &= bQueued || NumPerOutputExpressions != T.Graph->PerOutputExpressions.Num();
 	}
-	while (bPending && !T.Frontend.HasErrors());
+	while (bPending && T.Module->IsValid());
 
 	// Building leaves the emitter in the scope of the last-built expression.
 	T.Graph->ResetToRootScope();
@@ -307,8 +307,8 @@ static bool EmitMaterialCacheOutputs(FTranslation& T)
 {
 	// Emissions in this step are synthesized by the translator; attribute them at root.
 	T.Graph->ResetToRootScope();
-	MaterialTranslation::PostBuildVirtualTextures(T.Emitter, *T.Module);
-	return !T.Frontend.HasErrors();
+	MaterialToMIR::VirtualTexture::PostBuild(T.Emitter, *T.Module);
+	return T.Module->IsValid();
 }
 
 // Material bakes and Lightmass exports render a single material property through the emissive output, which the
@@ -629,7 +629,7 @@ static void EmitMaterialAttributesCustomOutputs(FTranslation& T, MIR::FValue* Ma
 
 		// Defer to dedicated UMaterialExpression*CustomOutput nodes if they already emitted this group.
 		bool bAlreadyEmitted = false;
-		for (FMaterialEmitter::FCustomOutputGroup const& Existing : MaterialTranslation::GetCustomOutputGroups(*T.Module))
+		for (FMaterialEmitter::FCustomOutputGroup const& Existing : FMaterialEmitter::GetCustomOutputGroups(*T.Module))
 		{
 			if (Existing.Name == GroupName)
 			{
@@ -695,7 +695,7 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 
 		if (!MaterialAttributesValue->Type.IsPoison() && !T.Emitter.IsMaterialAttributes(MaterialAttributesValue->Type))
 		{
-			T.Frontend.AddError(T.Frontend.GetCurrentSource(), FString::Printf(TEXT("Expression connected to the MaterialAttributes material output is not a MaterialAttributes value (it is a '%s' instead)."), *MaterialAttributesValue->Type.GetSpelling()));
+			T.Module->AddError(T.Emitter.GetCurrentSource(), FString::Printf(TEXT("Expression connected to the MaterialAttributes material output is not a MaterialAttributes value (it is a '%s' instead)."), *MaterialAttributesValue->Type.GetSpelling()));
 		}
 
 		// Push insight for the MaterialAttributes connection itself so the edge colorizes.
@@ -708,9 +708,9 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 
 	// The front material of a material translating with Substrate is its Substrate tree, which reads its own inputs.
 	TArray<const FExpressionInput*> SubstrateInputs;
-	MaterialTranslation::GetSubstrateFrontMaterialInputs(T.Emitter, SubstrateInputs);
+	GetSubstrateFrontMaterialInputs(T.Emitter, SubstrateInputs);
 	BuildRootInputs(T, SubstrateInputs);
-	if (T.Frontend.HasErrors())
+	if (!T.Module->IsValid())
 	{
 		return false;
 	}
@@ -721,7 +721,7 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 		return false;
 	}
 
-	MIR::FValue* const SubstrateFrontMaterial = MaterialTranslation::EmitSubstrateFrontMaterial(T.Emitter, MaterialAttributesValue);
+	MIR::FValue* const SubstrateFrontMaterial = EmitSubstrateFrontMaterial(T.Emitter, MaterialAttributesValue);
 
 	for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 	{
@@ -793,9 +793,9 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			// If this property is the emissive color and we're previewing the material, apply gamma correction to the previewed value.
 			if (Property == MP_EmissiveColor && T.PreviewInput.IsConnected())
 			{
-				if (MaterialTranslation::IsSubstrateData(PropertyValue->Type))
+				if (IsSubstrateData(PropertyValue->Type))
 				{
-					PropertyValue = MaterialTranslation::EmitSubstratePreviewColor(T.Emitter);
+					PropertyValue = EmitSubstratePreviewColor(T.Emitter);
 				}
 
 				MIR::FValue* Zero = T.Emitter.ConstantZero(MIR::EScalarKind::Float);
@@ -827,8 +827,8 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			}
 			else if (Property == MP_FrontMaterial)
 			{
-				// FrontMaterial must receive a SubstrateData value. Poison values already reported their error.
-				if (!MaterialTranslation::IsSubstrateData(PropertyValue->Type) && !PropertyValue->Type.IsPoison())
+				// FrontMaterial must receive a SubstrateData value.
+				if (!IsSubstrateData(PropertyValue->Type))
 				{
 					PropertyValue = T.Emitter.Error(PropertyValue, TEXT("FrontMaterial must receive a SubstrateData value. Connect a Substrate BSDF node to this input."));
 				}
@@ -870,7 +870,7 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 		}
 		
 		// Quit if some error occurred in the operations above.
-		if (T.Frontend.HasErrors())
+		if (!T.Module->IsValid())
 		{
 			return false;
 		}
@@ -916,7 +916,7 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 		}
 		
 		// Quit if some error occurred in the operations above.
-		if (T.Frontend.HasErrors())
+		if (!T.Module->IsValid())
 		{
 			return false;
 		}
@@ -937,13 +937,14 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 		EmitMaterialAttributesCustomOutputs(T, MaterialAttributesValue);
 	}
 
-	return !T.Frontend.HasErrors();
+	return T.Module->IsValid();
 }
 
 // Builds the IR graph implementing the material: crawls its expression graph from the material outputs, calling Build()
 // on each expression, then emits the material outputs. Returns whether the module is still valid.
 static bool BuildMaterialModule(FTranslation& T)
 {
+	T.Emitter.Frontend = &T.Frontend;
 	T.Emitter.Initialize(T.Params, T.BuildUserData);
 
 	FMemMark MemMark { FMemStack::Get() };
@@ -951,12 +952,12 @@ static bool BuildMaterialModule(FTranslation& T)
 	T.Emitter.SetGraph(&T.Graph.GetValue());
 	ON_SCOPE_EXIT
 	{
-		T.Frontend.SetCurrentSource(nullptr);
+		T.Emitter.SetCurrentSource(nullptr);
 		T.Emitter.SetGraph(nullptr);
 	};
 
 	InitializeBuild(T);
-	MaterialTranslation::InitializeSubstrateTranslation(T.Emitter, T.Params);
+	InitializeSubstrateTranslation(T.Emitter, T.Params);
 
 	if (!BuildMaterialExpressionsToIRGraph(T))
 	{
@@ -973,17 +974,21 @@ static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
 	TEXT("visualization to '{SavedDir}/Materials/IRDumpUseGraph.html' every time a material is built."),
 	ECVF_RenderThreadSafe);
 
-// Reports an error on the source that emitted Value. The frontend dedups it, as outputs shared by several entry points
-// are checked once per entry point.
+// Reports an error attributed to the source that emitted Value, once: outputs several entry points share (e.g. the pixel
+// and the compute stages) are checked once per entry point.
 static void ReportError(FTranslation& T, const MIR::FValue* Value, FString Message)
 {
-	T.Frontend.AddError(T.Frontend.FindSource(Value), Message);
+	const MIR::FValueSource* Source = T.Frontend.FindSource(Value);
+	if (!T.Module->GetErrors().ContainsByPredicate([Source, &Message](const MIR::FModule::FError& Error) { return Error.Source == Source && Error.Message == Message; }))
+	{
+		T.Module->AddError(Source, MoveTemp(Message));
+	}
 }
 
 // Validates a root output of the entry point with given index and records the value of the material property it sets.
 static void CheckRootOutput(FTranslation& T, MIR::FRootOutput* SetMaterialOutput, int32 CurrentEntryPointIndex)
 {
-	const FMaterialEmitter::FOutputInfo* OutputInfo = MaterialTranslation::FindOutputInfo(*T.Module, SetMaterialOutput);
+	const FMaterialEmitter::FOutputInfo* OutputInfo = FMaterialEmitter::FindOutputInfo(*T.Module, SetMaterialOutput);
 	if (!OutputInfo)
 	{
 		return;
@@ -1039,7 +1044,7 @@ static void ValidateEnvironmentDefines(FTranslation& T)
 
 		if (T.Params.MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(T.Params.BlendMode))
 		{
-			T.Frontend.AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
+			T.Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
 		}
 	}
 
@@ -1109,7 +1114,7 @@ static void FinishSetupMaterialCompilationOutput(FTranslation& T, const MIR::FMo
 	const bool bPixelDepthOffsetAllowed = AllowPixelDepthOffset(T.Params.ShaderPlatform) && T.Params.bAllowPixelDepthOffset;
 	CompilationOutput.bUsesPixelDepthOffset = bPixelDepthOffsetAllowed && MaterialPropertyHasNonZeroValue(T, MP_PixelDepthOffset);
 
-	MaterialTranslation::UpdateSubstrateAnisotropy(T.BuildUserData, CompilationOutput.bUsesAnisotropy);
+	UpdateSubstrateAnisotropy(T.BuildUserData, CompilationOutput.bUsesAnisotropy);
 
 	// Check if displacement is actually used (disable if it was left at the default, out-of-range negative sentinel).
 	// An unconnected pin resolves to the negative sentinel emitted by EmitMaterialAttributeDefaultValue, while any
@@ -1138,7 +1143,7 @@ static void FinishSetupMaterialCompilationOutput(FTranslation& T, const MIR::FMo
 
 	for (const FString& ValidationError : ValidationErrors)
 	{
-		T.Frontend.AddError(nullptr, ValidationError);
+		T.Module->AddError(nullptr, *ValidationError);
 	}
 }
 
@@ -1164,11 +1169,11 @@ static bool CompleteMaterialData(FTranslation& T, const MIR::FModuleAnalysisResu
 	int32 NumPostProcessInputs = T.ModuleData.CompilationOutput.GetNumPostProcessInputsUsed();
 	if (NumPostProcessInputs > kPostProcessMaterialInputCountMax)
 	{
-		T.Frontend.AddError(nullptr, FString::Printf(TEXT("Maximum Scene Texture post process inputs exceeded (%d > %d), between SceneTexture nodes with PostProcessInputs or UserSceneTexture nodes."), NumPostProcessInputs, kPostProcessMaterialInputCountMax));
+		T.Module->AddError(nullptr, FString::Printf(TEXT("Maximum Scene Texture post process inputs exceeded (%d > %d), between SceneTexture nodes with PostProcessInputs or UserSceneTexture nodes."), NumPostProcessInputs, kPostProcessMaterialInputCountMax));
 	}
 
 	// Generate specific code and define.
-	MaterialTranslation::GenerateSubstrateMaterialCompilationOutputAndDefines(*T.Module, T.BuildUserData, T.Params);
+	GenerateSubstrateMaterialCompilationOutputAndDefines(*T.Module, T.BuildUserData, T.Params);
 
 	// Validate environment defines
 	ValidateEnvironmentDefines(T);
@@ -1186,7 +1191,7 @@ static bool CompleteMaterialData(FTranslation& T, const MIR::FModuleAnalysisResu
 	// Complete the setup of the MaterialCompilationOutput instance
 	FinishSetupMaterialCompilationOutput(T, Result);
 
-	return !T.Frontend.HasErrors();
+	return T.Module->IsValid();
 }
 
 // Records the preshader buffer layout in the compilation output.
@@ -1303,15 +1308,15 @@ static void GenerateDebugInsights(FTranslation& T, const MIR::FModuleAnalysisRes
 	}
 }
 
-MIR::FModuleAnalysisParams MakeModuleAnalysisParams(FTranslation& T)
+// Returns the settings the module of T is analyzed with.
+MIR::FModuleAnalyzerSettings MakeModuleAnalyzerSettings(FTranslation& T)
 {
 	UMaterial const* Material = T.Params.MaterialInterface->GetMaterial();
 	T.bDefaultUniformsHalf = Material && Material->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters;
 
 	return {
-		.Module = T.Module,
-		.Frontend = &T.Frontend,
 		.ShaderPlatform = T.Params.ShaderPlatform,
+		.Frontend = &T.Frontend,
 		.BuildUserData = &T.BuildUserData,
 		.bDefaultUniformsHalf = T.bDefaultUniformsHalf,
 		.NumVertexInterpolatorSlotsPerPage = FMaterialIRToHLSLTranslation::NumVertexInterpolatorSlotsPerPage,
@@ -1326,18 +1331,18 @@ MIR::FModuleAnalysisParams MakeModuleAnalysisParams(FTranslation& T)
 static bool AnalyzeMaterialModule(FTranslation& T)
 {
 	FMemMark MemMark { FMemStack::Get() };
-	const MIR::FModuleAnalysisParams AnalysisParams = MakeModuleAnalysisParams(T);
+	const MIR::FModuleAnalyzerSettings Settings = MakeModuleAnalyzerSettings(T);
 
 	MIR::FModuleAnalysisResult Result;
-	if (!MIR::AnalyzeModule(AnalysisParams, Result))
+	if (!MIR::AnalyzeModule(*T.Module, Settings, Result))
 	{
 		return false;
 	}
 
-	MaterialTranslation::RegisterMaterialUniforms(*T.Module, Result, T.Frontend);
+	RegisterMaterialUniforms(*T.Module, Result, T.Frontend);
 
 	CheckRootOutputs(T);
-	if (T.Frontend.HasErrors())
+	if (!T.Module->IsValid())
 	{
 		return false;
 	}
@@ -1360,14 +1365,14 @@ static void AppendSubgraphCallstack(const FMaterialSubgraphContext* Subgraph, FS
 		return;
 	}
 	OutString.Append(TEXT("\n  Called from: "));
-	OutString.Append(MaterialTranslation::FormatSubgraphCallChain(Subgraph));
+	OutString.Append(FormatSubgraphCallChain(Subgraph));
 }
 
 // Formats a module error for presentation, prefixing the class of the source expression and appending the subgraph
 // callstack it was built in. Also returns the source expression, if any.
-static FString FormatMaterialError(const FMaterialFrontend::FError& Error, UMaterialExpression*& OutExpression)
+static FString FormatMaterialError(const MIR::FModule::FError& Error, UMaterialExpression*& OutExpression)
 {
-	const FMaterialValueSource* Source = Error.Source;
+	const FMaterialValueSource* Source = static_cast<const FMaterialValueSource*>(Error.Source);
 	OutExpression = Source ? Source->Expression : nullptr;
 
 	FString Message = Error.Message;
@@ -1388,7 +1393,7 @@ static FString FormatMaterialError(const FMaterialFrontend::FError& Error, UMate
 }
 
 // Forwards the errors of a failed module generation to the given arrays, when not null, and to the expressions they come from.
-void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions, const FMaterialFrontend& Frontend)
+void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions, const MIR::FModule& OutModule)
 {
 	struct FFormattedError
 	{
@@ -1398,8 +1403,8 @@ void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UM
 	};
 
 	TArray<FFormattedError> FormattedErrors;
-	FormattedErrors.Reserve(Frontend.GetErrors().Num());
-	for (const FMaterialFrontend::FError& Error : Frontend.GetErrors())
+	FormattedErrors.Reserve(OutModule.GetErrors().Num());
+	for (const MIR::FModule::FError& Error : OutModule.GetErrors())
 	{
 		FFormattedError& Formatted = FormattedErrors.AddDefaulted_GetRef();
 		Formatted.Message = FormatMaterialError(Error, Formatted.Expression);
@@ -1474,12 +1479,12 @@ static void EmitDebugInfoComment(const FMaterialInsights& Insights, FString& Sha
 	ShaderCode.Append("*/\n");
 }
 
-} // namespace MaterialTranslation::Private
+} // namespace UE::MaterialTranslatorMIR
 
 // The pipeline: builds the module of the material, then analyzes it.
-bool MaterialTranslation::TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule& OutModule, FMaterialCompilationOutput& OutCompilationOutput)
+bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule& OutModule, FMaterialCompilationOutput& OutCompilationOutput)
 {
-	using namespace MaterialTranslation::Private;
+	using namespace UE::MaterialTranslatorMIR;
 
 	if (Params.OutCompileErrors) { Params.OutCompileErrors->Empty(); }
 	if (Params.OutErrorExpressions) { Params.OutErrorExpressions->Empty(); }
@@ -1489,9 +1494,12 @@ bool MaterialTranslation::TranslateMaterialToMIR(const FTranslateMaterialParams&
 
 	if (!BuildMaterialModule(T))
 	{
-		ForwardModuleErrors(Params.OutCompileErrors, Params.OutErrorExpressions, T.Frontend);
+		ForwardModuleErrors(Params.OutCompileErrors, Params.OutErrorExpressions, OutModule);
 		return false;
 	}
+
+	// Values emitted from here on are not part of the material graph.
+	T.Emitter.Frontend = nullptr;
 
 	// The graph is now complete enough to visualize, whether the analysis below succeeds or fails.
 	ON_SCOPE_EXIT
@@ -1504,12 +1512,12 @@ bool MaterialTranslation::TranslateMaterialToMIR(const FTranslateMaterialParams&
 
 	if (!AnalyzeMaterialModule(T))
 	{
-		ForwardModuleErrors(Params.OutCompileErrors, Params.OutErrorExpressions, T.Frontend);
+		ForwardModuleErrors(Params.OutCompileErrors, Params.OutErrorExpressions, OutModule);
 		return false;
 	}
 
 	// Record virtual texture feedback and lookup counts from the analyzed graph.
-	MaterialTranslation::PostAnalyzeVirtualTextures(OutModule);
+	MaterialToMIR::VirtualTexture::PostAnalysis(OutModule);
 
 	OutCompilationOutput = T.ModuleData.CompilationOutput;
 	return true;
@@ -1519,7 +1527,7 @@ bool MaterialTranslation::TranslateMaterialToMIR(const FTranslateMaterialParams&
 // resolves them into the material template, and registers the result for shader compilation.
 bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment, bool& bOutWasCacheHit)
 {
-	using namespace MaterialTranslation::Private;
+	using namespace UE::MaterialTranslatorMIR;
 
 	bOutWasCacheHit = false;
 
@@ -1532,12 +1540,12 @@ bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMateri
 	STAT(double DDCRequestSerializeTime = 0.0);
 
 	// Validation mode output differs from a normal translation under the same key.
-	bool const bDisableDDC = Params.bForceDisableTranslationDDC || Params.bValidationMode || !MaterialTranslation::IsMIRTranslationDDCAllowed(*Material);
+	bool const bDisableDDC = Params.bForceDisableTranslationDDC || Params.bValidationMode || !IsMIRTranslationDDCAllowed(*Material);
 
 	// Diagnostic translation logging, gated by the same flag as the legacy translator (HLSLMaterialTranslator.cpp:1188).
 	static bool const bVerbose = FParse::Param(FCommandLine::Get(), TEXT("verbosematerialtranslation"));
 
-	FIoHash const DDCKeyHash = MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Material, *Params.ShaderMapId);
+	FIoHash const DDCKeyHash = FindOrComputeMIRTranslationDDCKeyHash(*Material, *Params.ShaderMapId);
 
 	if (bVerbose)
 	{
@@ -1573,7 +1581,7 @@ bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMateri
 		bool bPrefetched = false;
 		double DeserializeSeconds = 0.0;
 
-		const bool bDDCHit = MaterialTranslation::GetMIRTranslationFromDDC(DDCKeyHash, *Material, Params.TargetPlatform, DDCCompilationOutput, DDCShaderStringParameters, DDCEnvironment, bPrefetched, DeserializeSeconds);
+		const bool bDDCHit = GetMIRTranslationFromDDC(DDCKeyHash, *Material, Params.TargetPlatform, DDCCompilationOutput, DDCShaderStringParameters, DDCEnvironment, bPrefetched, DeserializeSeconds);
 		STAT(DDCRequestSerializeTime = DeserializeSeconds);
 
 		if (bVerbose)
@@ -1604,7 +1612,7 @@ bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMateri
 
 	// Build MIR first. OutCompilationOutput and error arrays are populated by TranslateMaterialToMIR before we touch HLSL.
 	MIR::FModule Module;
-	if (!MaterialTranslation::TranslateMaterialToMIR(Params, Module, OutCompilationOutput))
+	if (!TranslateMaterialToMIR(Params, Module, OutCompilationOutput))
 	{
 		return false;
 	}
@@ -1632,7 +1640,7 @@ bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMateri
 	// ----- DDC PUT -----
 	if (!bDisableDDC)
 	{
-		MaterialTranslation::PutMIRTranslationToDDC(DDCKeyHash, *Material, OutCompilationOutput, ShaderStringParameters, *OutMaterialEnvironment);
+		PutMIRTranslationToDDC(DDCKeyHash, *Material, OutCompilationOutput, ShaderStringParameters, *OutMaterialEnvironment);
 	}
 
 	// LineNumber is where material code starts in the template, needed to remap shader compiler error line numbers back to the source.

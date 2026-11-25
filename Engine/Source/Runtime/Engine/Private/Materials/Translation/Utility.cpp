@@ -5,13 +5,11 @@
 #if WITH_EDITOR
 
 #include "AssetRegistry/IAssetRegistry.h"
-#include "DataDrivenShaderPlatformInfo.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpression.h"
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRValues.h"
 #include "Misc/PackageName.h"
-#include "RenderUtils.h"
 #include "UObject/Package.h"
 
 // Finds the expression input index. Although the implementation has O(n) complexity, it is only used for error reporting.
@@ -27,7 +25,7 @@ static int32 SlowFindExpressionInputIndex(UMaterialExpression* Expression, const
 	return -1;
 }
 
-FName MaterialTranslation::SlowFindInputName(UMaterialExpression* Expression, const FExpressionInput* InInput)
+FName SlowFindInputName(UMaterialExpression* Expression, const FExpressionInput* InInput)
 {
 	if (!Expression)
 	{
@@ -37,7 +35,7 @@ FName MaterialTranslation::SlowFindInputName(UMaterialExpression* Expression, co
 	return InputIndex != INDEX_NONE ? Expression->GetInputName(InputIndex) : FName{};
 }
 
-void MaterialTranslation::AppendMissingPackageDependencies(const UObject* Object, FString& InOutMessage)
+void AppendMissingPackageDependencies(const UObject* Object, FString& InOutMessage)
 {
 	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 	if (!Object || !AssetRegistry)
@@ -68,7 +66,7 @@ void MaterialTranslation::AppendMissingPackageDependencies(const UObject* Object
 	}
 }
 
-void MaterialTranslation::RequestMaterialPropertyPrecision(MIR::FValueRef Value, EMaterialProperty Property)
+void RequestMaterialPropertyPrecision(MIR::FValueRef Value, EMaterialProperty Property)
 {
 	// Precision must not propagate backwards onto uniforms.
 	if (!Value.IsValid() || Value->HasFlags(MIR::EValueFlags::Uniform) || Property >= MP_MaterialAttributes)
@@ -93,30 +91,6 @@ void MaterialTranslation::RequestMaterialPropertyPrecision(MIR::FValueRef Value,
 		default:
 			break;
 	}
-}
-
-ERHIFeatureLevel::Type MaterialTranslation::GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
-{
-	// Preview platforms use their parent's material logic.
-	if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform))
-	{
-		return FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(ShaderPlatform));
-	}
-	return FeatureLevel;
-}
-
-ERHIShadingPath::Type MaterialTranslation::GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
-{
-	// Ignore out of range overrides: the result indexes the Shading Path Switch inputs.
-	if (const int32 Override = GetMaterialShadingPathNodeOverride(ShaderPlatform); Override >= 0 && Override < ERHIShadingPath::Num)
-	{
-		return ERHIShadingPath::Type(Override);
-	}
-	if (IsForwardShadingEnabled(ShaderPlatform))
-	{
-		return ERHIShadingPath::Forward;
-	}
-	return FeatureLevel < ERHIFeatureLevel::SM5 ? ERHIShadingPath::Mobile : ERHIShadingPath::Deferred;
 }
 
 #endif // WITH_EDITOR

@@ -33,7 +33,7 @@
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x801CAC00, 0xA90E4F94, 0xA6D6B7AA, 0xB57962FE);
+static FGuid const GMaterialIRTranslationDDCVersion(0x3B61AE86, 0x9E6242B7, 0xB1BF0C22, 0x06DD10C0);
 
 static UE::DerivedData::FCacheBucket const GMaterialIRTranslationDDCBucket = UE::DerivedData::FCacheBucket(TEXT("MaterialIRTranslation"));
 static UE::DerivedData::FValueId const GMaterialIRCompilationOutputId      = UE::DerivedData::FValueId::FromName("FMaterialIR_CompilationOutput");
@@ -47,7 +47,7 @@ static TAutoConsoleVariable<bool> CVarPrefetchTranslationDDC(
 	TEXT("as one batched request, instead of blocking on one round trip per material."),
 	ECVF_Default);
 
-void MaterialTranslation::AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen)
+void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen)
 {
 	KeyGen.AppendDebugText(TEXT("_MIRVer_"));
 	KeyGen.Append(GMaterialIRTranslationDDCVersion);
@@ -55,7 +55,7 @@ void MaterialTranslation::AppendMaterialIRTranslationVersion(FShaderKeyGenerator
 }
 
 // Same policy as the legacy translator (HLSLMaterialTranslator.cpp:1200-1208).
-bool MaterialTranslation::IsMIRTranslationDDCAllowed(const FMaterial& Material)
+bool IsMIRTranslationDDCAllowed(const FMaterial& Material)
 {
 	static bool const bNoMaterialTranslationDDC = FParse::Param(FCommandLine::Get(), TEXT("nomaterialtranslationddc"));
 	return !bNoMaterialTranslationDDC && !Material.IsPreview() && Material.IsPersistent();
@@ -319,7 +319,7 @@ static bool IsMaterialTranslationPrefetchEnabled()
 	return IsInGameThread() && FPlatformProcess::SupportsMultithreading() && CVarPrefetchTranslationDDC.GetValueOnGameThread();
 }
 
-void MaterialTranslation::CacheWithMaterialTranslationPrefetch(int32 NumOwners, int32 NumLeadingOwners, TFunctionRef<void(int32 OwnerIndex)> BeginOwner, TFunctionRef<void(int32 OwnerIndex)> FinishOwner)
+void CacheWithMaterialTranslationPrefetch(int32 NumOwners, int32 NumLeadingOwners, TFunctionRef<void(int32 OwnerIndex)> BeginOwner, TFunctionRef<void(int32 OwnerIndex)> FinishOwner)
 {
 	// Leading owners, or every owner when the prefetch is off, are cached completely one at a time before the rest begin.
 	const int32 NumSerialOwners = IsMaterialTranslationPrefetchEnabled() ? FMath::Clamp(NumLeadingOwners, 0, NumOwners) : NumOwners;
@@ -348,10 +348,10 @@ void MaterialTranslation::CacheWithMaterialTranslationPrefetch(int32 NumOwners, 
 	});
 }
 
-void MaterialTranslation::QueueMaterialTranslationPrefetch(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId)
+void QueueMaterialTranslationPrefetch(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId)
 {
 	FMaterialTranslationPrefetchBatch* const Batch = IsInGameThread() ? GActiveTranslationPrefetch : nullptr;
-	if (!Batch || Batch->bDispatched || Batch->CurrentOwner == INDEX_NONE || !ShaderMapId.bUsingNewHLSLGenerator || !MaterialTranslation::IsMIRTranslationDDCAllowed(Material))
+	if (!Batch || Batch->bDispatched || Batch->CurrentOwner == INDEX_NONE || !ShaderMapId.bUsingNewHLSLGenerator || !IsMIRTranslationDDCAllowed(Material))
 	{
 		return;
 	}
@@ -419,7 +419,7 @@ static EPrefetchedTranslationLookup TakePrefetchedTranslationLookup(const FIoHas
 	return EPrefetchedTranslationLookup::Hit;
 }
 
-FIoHash MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId)
+FIoHash FindOrComputeMIRTranslationDDCKeyHash(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId)
 {
 	FConservativeShaderParameters ShaderParameters(&Material);
 
@@ -433,7 +433,7 @@ FIoHash MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(const FMateri
 	return ComputeMIRTranslationDDCKeyHash(ShaderMapId, ShaderParameters, Material.GetShaderPlatform());
 }
 
-bool MaterialTranslation::GetMIRTranslationFromDDC(
+bool GetMIRTranslationFromDDC(
 	const FIoHash& KeyHash,
 	const FMaterial& Material,
 	const ITargetPlatform* TargetPlatform,
@@ -482,7 +482,7 @@ bool MaterialTranslation::GetMIRTranslationFromDDC(
 	return bDecoded;
 }
 
-void MaterialTranslation::PutMIRTranslationToDDC(
+void PutMIRTranslationToDDC(
 	const FIoHash& KeyHash,
 	const FMaterial& Material,
 	FMaterialCompilationOutput& CompilationOutput,

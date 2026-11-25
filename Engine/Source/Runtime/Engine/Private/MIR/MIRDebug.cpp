@@ -118,12 +118,7 @@ static FString BuildUniformName(const FValue* Uniform, uint32 Id, const IFronten
 static FString BuildValueName(const FValue* Value, const IFrontend* Frontend)
 {
 	FString Result;
-	const FConstant* C = Value->As<FConstant>();
-	if (C && C->Type.IsString())
-	{
-		Result = FString::Printf(TEXT("\"%.*s\""), C->String.Len, C->String.Ptr);
-	}
-	else if (C)
+	if (const FConstant* C = Value->As<FConstant>())
 	{
 		switch (C->Type.GetPrimitive().ScalarKind)
 		{
@@ -872,11 +867,7 @@ struct FDebugDumpIRState
 		}
 		else if (const FConstant* Constant = Value->As<FConstant>())
 		{
-			if (Constant->Type.IsString())
-			{
-				Out.Appendf(TEXT("\"%.*s\""), Constant->String.Len, Constant->String.Ptr);
-			}
-			else if (Constant->Type.IsBoolScalar())
+			if (Constant->Type.IsBoolScalar())
 			{
 				Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false"));
 			}

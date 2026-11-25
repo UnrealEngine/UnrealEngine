@@ -161,6 +161,13 @@ enum class EPrecisionFlags : uint8
 
 ENUM_CLASS_FLAGS(EPrecisionFlags);
 
+// Frontend description of where values and errors come from, for example the source graph node and the scope it was
+// instantiated in. MIR hands it to the frontend and records it on errors without interpreting it. Frontends derive
+// from it and cast it back when presenting diagnostics (see IFrontend).
+struct FValueSource
+{
+};
+
 // Specifies the axis for computing screen-space derivatives.
 //
 // This enum is used to indicate whether a partial derivative should be taken

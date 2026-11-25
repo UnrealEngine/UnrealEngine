@@ -308,20 +308,6 @@ inline FString GetMaterialCacheAttributePinSpaceSuffix(const FMaterialCacheTagLa
 	return FString();
 }
 
-/** Whether Layout stores a world space normal, whose layer also packs the geometric normal's plane axis */
-inline bool HasMaterialCacheGeometricNormal(const FMaterialCacheTagLayout& Layout)
-{
-	for (const FMaterialCacheLayer& Layer : Layout.Layers)
-	{
-		if (Layer.bWorldSpaceNormals && Layer.Attributes.ContainsByPredicate([](const FMaterialCacheAttributeDecl& Declaration) { return Declaration.Attribute == EMaterialCacheAttribute::Normal; }))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
 inline bool IsMaterialCacheAttributeDerived(EMaterialCacheAttribute Attribute)
 {
 	switch (Attribute)

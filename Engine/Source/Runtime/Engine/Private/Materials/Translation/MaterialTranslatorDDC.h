@@ -13,9 +13,6 @@ class FMaterialShaderMapId;
 class ITargetPlatform;
 struct FShaderCompilerEnvironment;
 
-namespace MaterialTranslation
-{
-
 // Whether MIR translations of Material are read from and written to the DDC. Preview and transient materials never are.
 bool IsMIRTranslationDDCAllowed(const FMaterial& Material);
 
@@ -56,7 +53,5 @@ void CacheWithMaterialTranslationPrefetch(
 // Called by FMaterial::BeginCacheShaders when the resource will be translated rather than served by a registered or DDC loaded
 // shader map. Queues its translation lookup for the current owner of an active CacheWithMaterialTranslationPrefetch, if there is one.
 void QueueMaterialTranslationPrefetch(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId);
-
-} // namespace MaterialTranslation
 
 #endif // WITH_EDITOR

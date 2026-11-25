@@ -42,7 +42,6 @@
 #include "Materials/MaterialLayerSignature.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionUtils.h"
-#include "Materials/Translation/Utility.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Engine/TextureCube.h"
 #include "Engine/Texture2DArray.h"
@@ -3453,7 +3452,129 @@ bool UMaterialExpressionRuntimeVirtualTextureSample::ValidateVirtualTextureParam
 
 bool UMaterialExpressionRuntimeVirtualTextureSample::GetRVTUnpackProperties(int32 OutputIndex, bool bIsVirtualTextureValid, FRuntimeVirtualTextureUnpackProperties& Output) const
 {
-	return MaterialExpressionUtils::GetRuntimeVirtualTextureUnpackProperties(MaterialType, OutputIndex, bIsVirtualTextureValid, Output);
+	Output = FRuntimeVirtualTextureUnpackProperties{};
+
+	switch (MaterialType)
+	{
+	case ERuntimeVirtualTextureMaterialType::BaseColor: Output.bIsBaseColorValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsRoughnessValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.bIsRoughnessValid = Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsSpecularValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: Output.bIsRoughnessValid = Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsSpecularValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.bIsRoughnessValid = Output.bIsBaseColorValid = Output.bIsNormalValid = Output.bIsSpecularValid = Output.bIsMaskValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::Mask4: Output.bIsMask4Valid = true; break;
+	case ERuntimeVirtualTextureMaterialType::WorldHeight: Output.bIsWorldHeightValid = true; break;
+	case ERuntimeVirtualTextureMaterialType::Displacement: Output.bIsDisplacementValid = true; break;
+	}
+
+	switch (OutputIndex)
+	{
+	case 0:
+		if (bIsVirtualTextureValid && Output.bIsBaseColorValid)
+		{
+			switch (MaterialType)
+			{
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackType = EVirtualTextureUnpackType::BaseColorYCoCg; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.UnpackType = EVirtualTextureUnpackType::BaseColorSRGB; break;
+			default: Output.UnpackTarget = 0; Output.UnpackMask = 0x7; break;
+			}
+		}
+		else
+		{
+			Output.ConstantVector = { 0.f, 0.f, 0.f };
+		}
+		break;
+	case 1:
+		if (bIsVirtualTextureValid && Output.bIsSpecularValid)
+		{
+			switch (MaterialType)
+			{
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.UnpackTarget = 1; Output.UnpackMask = 0x1; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackTarget = 2; Output.UnpackMask = 0x1; break;
+			}
+		}
+		else
+		{
+			Output.ConstantVector = { 0.5f };
+		}
+		break;
+	case 2:
+		if (bIsVirtualTextureValid && Output.bIsRoughnessValid)
+		{
+			switch (MaterialType)
+			{
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.UnpackTarget = 1; Output.UnpackMask = 0x2; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.UnpackTarget = 1; Output.UnpackMask = 0x2; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackTarget = 2; Output.UnpackMask = 0x2; break;
+			}
+		}
+		else
+		{
+			Output.ConstantVector = { 0.5f };
+		}
+		break;
+	case 3:
+		if (bIsVirtualTextureValid && Output.bIsNormalValid)
+		{
+			switch (MaterialType)
+			{
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness: Output.UnpackType = EVirtualTextureUnpackType::NormalBGR565; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular: Output.UnpackType = EVirtualTextureUnpackType::NormalBC3BC3; break;
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg: [[fallthrough]];
+			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg: Output.UnpackType = EVirtualTextureUnpackType::NormalBC5BC1; break;
+			}
+		}
+		else
+		{
+			Output.ConstantVector = { 0.f, 0.f, 1.f };
+		}
+		break;
+	case 4:
+		if (bIsVirtualTextureValid && Output.bIsWorldHeightValid)
+		{
+			Output.UnpackType = EVirtualTextureUnpackType::HeightR16;
+		}
+		else
+		{
+			Output.ConstantVector = { 0.f };
+		}
+		break;
+	case 5:
+		if (bIsVirtualTextureValid && Output.bIsMaskValid)
+		{
+			Output.UnpackTarget = 2; Output.UnpackMask = 0x8;
+		}
+		else
+		{
+			Output.ConstantVector = { 1.f };
+		}
+		break;
+	case 6:
+		if (bIsVirtualTextureValid && Output.bIsDisplacementValid)
+		{
+			Output.UnpackType = EVirtualTextureUnpackType::DisplacementR16;
+		}
+		else
+		{
+			Output.ConstantVector = { 0.f };
+		}
+		break;
+	case 7:
+		if (bIsVirtualTextureValid && Output.bIsMask4Valid)
+		{
+			Output.UnpackTarget = 0; Output.UnpackMask = 0xf;
+		}
+		else
+		{
+			Output.ConstantVector = { 0.f, 0.f, 0.f, 0.f };
+		}
+		break;
+	default:
+		return false;
+	}
+	return true;
 }
 
 int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -9741,7 +9862,16 @@ FSubstrateOperator* UMaterialExpressionQualitySwitch::SubstrateGenerateMaterialT
 #if WITH_EDITOR
 ERHIFeatureLevel::Type UMaterialExpressionFeatureLevelSwitch::GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
 {
-	const ERHIFeatureLevel::Type FeatureLevelToCompile = MaterialTranslation::GetFeatureLevelToCompile(ShaderPlatform, FeatureLevel);
+	ERHIFeatureLevel::Type FeatureLevelToCompile = FeatureLevel;
+
+	// PreviewPlatform can have a different feature level in order to support previewing the platform
+	// But we still want to respect the material logic of the parent platform
+	if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform))
+	{
+		const EShaderPlatform ParentShaderPlatform = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(ShaderPlatform);
+		FeatureLevelToCompile = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ParentShaderPlatform);
+	}
+
 	check(FeatureLevelToCompile < UE_ARRAY_COUNT(Inputs));
 	return FeatureLevelToCompile;
 }
@@ -10388,7 +10518,27 @@ bool UMaterialExpressionRequiredSamplersSwitch::IsResultMaterialAttributes(int32
 #if WITH_EDITOR
 ERHIShadingPath::Type UMaterialExpressionShadingPathSwitch::GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type MaterialQualityLevel)
 {
-	const ERHIShadingPath::Type ShadingPathToCompile = MaterialTranslation::GetShadingPathToCompile(ShaderPlatform, FeatureLevel);
+	ERHIShadingPath::Type ShadingPathToCompile = ERHIShadingPath::Deferred;
+
+	static_assert(int(ERHIShadingPath::Deferred) == 0);
+
+	int32 ShadingPathNodeOverride = GetMaterialShadingPathNodeOverride(ShaderPlatform);
+	if (ShadingPathNodeOverride != -1)
+	{
+		ShadingPathToCompile = ERHIShadingPath::Type(ShadingPathNodeOverride);
+	}
+	else
+	{
+		if (IsForwardShadingEnabled(ShaderPlatform))
+		{
+			ShadingPathToCompile = ERHIShadingPath::Forward;
+		}
+		else if (FeatureLevel < ERHIFeatureLevel::SM5)
+		{
+			ShadingPathToCompile = ERHIShadingPath::Mobile;
+		}
+	}
+
 	check(ShadingPathToCompile < UE_ARRAY_COUNT(Inputs));
 	return ShadingPathToCompile;
 }
@@ -12636,7 +12786,31 @@ int32 UMaterialExpressionFontSample::Compile(class FMaterialCompiler* Compiler, 
 
 TTuple<bool, UTexture*, EMaterialSamplerType, FString> UMaterialExpressionFontSample::ValidateAndGetTextureSampler(EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform)
 {
-	return MaterialExpressionUtils::GetFontPageTexture(Font, FontTexturePage, ShaderPlatform, TargetPlatform);
+	UTexture* Texture = Font->Textures[FontTexturePage];
+	if (!Texture)
+	{
+		UE_LOGF(LogMaterial, Log, "Invalid font texture. Using default texture");
+		Texture = GEngine->DefaultTexture;
+	}
+	check(Texture);
+
+	EMaterialSamplerType ExpectedSamplerType;
+	if (Texture->CompressionSettings == TC_DistanceFieldFont)
+	{
+		ExpectedSamplerType = SAMPLERTYPE_DistanceFieldFont;
+	}
+	else
+	{
+		ExpectedSamplerType = Texture->SRGB ? SAMPLERTYPE_Color : SAMPLERTYPE_LinearColor;
+	}
+
+	FString SamplerTypeError;
+	if (!MaterialExpressionUtils::VerifySamplerType(ShaderPlatform, TargetPlatform, Texture, ExpectedSamplerType, SamplerTypeError))
+	{
+		return { false, nullptr, SAMPLERTYPE_MAX, SamplerTypeError };
+	}
+
+	return { true, Texture, ExpectedSamplerType, FString() };
 }
 
 int32 UMaterialExpressionFontSample::GetWidth() const
@@ -20248,7 +20422,25 @@ void UMaterialExpressionMaterialCache::RefreshFromTag()
 
 void UMaterialExpressionMaterialCache::ConstructLayout()
 {
-	UMaterialCacheVirtualTextureTag::GetLayout(Tag, TagAttributes, TagLayout);
+	// If there's a tag, assume its layers, otherwise default
+	if (Tag)
+	{
+		TagAttributes = Tag->GetResolvedAttributes();
+		TagLayout = Tag->GetRuntimeLayout();
+	}
+	else
+	{
+		TagAttributes.Reset();
+		TagAttributes.Append(DefaultMaterialCacheAttributes, UE_ARRAY_COUNT(DefaultMaterialCacheAttributes));
+
+		TagLayout.Guid = FGuid();
+		TagLayout.Layers.Reset();
+
+		// Resolve the names in place
+		ResolveMaterialCacheAttributeNames(TagAttributes);
+
+		PackMaterialCacheAttributeLayers(TConstArrayView<FMaterialCacheAttributeDecl>(TagAttributes), TagLayout.Layers);
+	}
 }
 
 void UMaterialExpressionMaterialCache::ConstructOutputs()
@@ -20280,7 +20472,15 @@ void UMaterialExpressionMaterialCache::ConstructOutputs()
 
 bool UMaterialExpressionMaterialCache::HasGeometricNormalOutput() const
 {
-	return HasMaterialCacheGeometricNormal(TagLayout);
+	for (const FMaterialCacheLayer& Layer : TagLayout.Layers)
+	{
+		if (Layer.bWorldSpaceNormals && Layer.Attributes.ContainsByPredicate([](const FMaterialCacheAttributeDecl& Declaration) { return Declaration.Attribute == EMaterialCacheAttribute::Normal; }))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 TArray<FExpressionOutput>& UMaterialExpressionMaterialCache::GetOutputs()

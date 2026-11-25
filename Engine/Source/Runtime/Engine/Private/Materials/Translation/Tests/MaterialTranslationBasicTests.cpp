@@ -5,32 +5,21 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Engine/Engine.h"
-#include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
-#include "Materials/MaterialExpressionCustom.h"
-#include "Materials/MaterialExpressionFontSampleParameter.h"
-#include "Materials/MaterialExpressionFunctionOutput.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureProperty.h"
 #include "Materials/MaterialExpressionTextureSample.h"
-#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
-#include "Materials/MaterialFunction.h"
-#include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialInsights.h"
-#include "Materials/MaterialInstance.h"
 #include "MIR/MIRValues.h"
-#include "UObject/Package.h"
-#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
 // BaseColor = float3 constant + vector parameter.
@@ -241,150 +230,6 @@ bool FMaterialTranslationPartialUniformInCompositeTest::RunTest(const FString& P
 		UTEST_TRUE(*FString::Printf(TEXT("%s: the pixel inputs read the component where it is in the buffer, as '%s'"), Variant, *Expected), PixelInputs && PixelInputs->Contains(Expected, ESearchCase::CaseSensitive));
 	}
 
-	return true;
-}
-
-
-// A Custom expression whose code reads a scene texture translates, the texture marked used like by a Scene Texture
-// expression.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationCustomSceneTextureTest,
-	"System.Engine.Materials.Translation.Basic.CustomSceneTexture",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FMaterialTranslationCustomSceneTextureTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MaterialTranslationTests;
-
-	const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(EMaterialTranslatorProfile::Standard);
-	Material->MaterialDomain = MD_PostProcess;
-
-	UMaterialExpressionCustom* Custom = AddExpression<UMaterialExpressionCustom>(*Material);
-	Custom->OutputType = CMOT_Float3;
-	Custom->Code = TEXT("return SceneTextureLookup(GetDefaultSceneTextureUV(Parameters, PPI_CustomDepth), PPI_CustomDepth, false).rgb;");
-
-	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Custom);
-	Material->UpdateCachedExpressionData();
-
-	FTranslation Translation;
-	if (!Translation.TranslateOrError(*this, *Material))
-	{
-		return false;
-	}
-	const FString HLSL = Translation.TranslateToHLSL();
-	TestTrue(TEXT("The code of the Custom expression reads the scene texture"), HLSL.Contains(TEXT("SceneTextureLookup(")));
-	TestTrue(TEXT("The scene texture the code reads is used"), Translation.CompilationOutput.IsSceneTextureUsed(PPI_CustomDepth));
-	return true;
-}
-
-// A texture parameter of a material function takes the texture a function instance overrides it with and keeps its own
-// when the override has none. A font parameter takes no override, like the legacy translator.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationFunctionParameterOverridesTest,
-	"System.Engine.Materials.Translation.Basic.FunctionParameterOverrides",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FMaterialTranslationFunctionParameterOverridesTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MaterialTranslationTests;
-
-	auto MakeFunction = [](TFunctionRef<UMaterialExpression*(UMaterialFunction&)> AddValue)
-	{
-		TStrongObjectPtr<UMaterialFunction> Function(NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient));
-		UMaterialExpressionFunctionOutput* Output = AddExpression<UMaterialExpressionFunctionOutput>(*Function);
-		Output->OutputName = TEXT("Result");
-		Output->A.Connect(0, AddValue(*Function));
-		Output->ConditionallyGenerateId(true);
-		return Function;
-	};
-
-	auto MakeInstance = [](UMaterialFunction& Function)
-	{
-		TStrongObjectPtr<UMaterialFunctionInstance> Instance(NewObject<UMaterialFunctionInstance>(GetTransientPackage(), NAME_None, RF_Transient));
-		Instance->SetParent(&Function);
-		return Instance;
-	};
-
-	// Returns the uniform textures of a material calling Function.
-	auto TranslateTextures = [this](UMaterialFunctionInterface& Function, TArray<UObject*>& OutTextures)
-	{
-		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial();
-		UMaterialExpressionMaterialFunctionCall* Call = AddExpression<UMaterialExpressionMaterialFunctionCall>(*Material);
-		Call->SetMaterialFunction(&Function);
-		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Call);
-		Material->UpdateCachedExpressionData();
-
-		FTranslation Translation;
-		if (!Translation.TranslateOrError(*this, *Material))
-		{
-			return false;
-		}
-		for (const MIR::FValue* Value : Translation.Module.GetValues())
-		{
-			if (const MIR::FTextureUniform* Uniform = Value->As<MIR::FTextureUniform>())
-			{
-				OutTextures.AddUnique(Uniform->Texture);
-			}
-		}
-		return true;
-	};
-
-	// Texture parameter.
-	{
-		const TStrongObjectPtr<UTexture2D> DefaultTexture(NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient));
-		const TStrongObjectPtr<UTexture2D> OverrideTexture(NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient));
-		const TStrongObjectPtr<UMaterialFunction> Function = MakeFunction([&DefaultTexture](UMaterialFunction& InFunction) -> UMaterialExpression*
-		{
-			UMaterialExpressionTextureSampleParameter2D* Sample = AddExpression<UMaterialExpressionTextureSampleParameter2D>(InFunction);
-			Sample->ParameterName = TEXT("Tex");
-			Sample->Texture = DefaultTexture.Get();
-			Sample->AutoSetSampleType();
-			return Sample;
-		});
-
-		TArray<UObject*> Textures;
-		if (TranslateTextures(*Function, Textures))
-		{
-			TestTrue(TEXT("Without override, the parameter reads its own texture"), Textures.Num() == 1 && Textures[0] == DefaultTexture.Get());
-		}
-
-		const TStrongObjectPtr<UMaterialFunctionInstance> Overriding = MakeInstance(*Function);
-		Overriding->TextureParameterValues.Emplace(FMaterialParameterInfo(TEXT("Tex")), OverrideTexture.Get());
-		Textures.Reset();
-		if (TranslateTextures(*Overriding, Textures))
-		{
-			TestTrue(TEXT("The parameter reads the texture the function instance overrides it with"), Textures.Num() == 1 && Textures[0] == OverrideTexture.Get());
-		}
-
-		const TStrongObjectPtr<UMaterialFunctionInstance> OverridingWithNone = MakeInstance(*Function);
-		OverridingWithNone->TextureParameterValues.Emplace(FMaterialParameterInfo(TEXT("Tex")), nullptr);
-		Textures.Reset();
-		if (TranslateTextures(*OverridingWithNone, Textures))
-		{
-			TestTrue(TEXT("An override without a texture keeps the texture of the parameter"), Textures.Num() == 1 && Textures[0] == DefaultTexture.Get());
-		}
-	}
-
-	// Font parameter, of fonts with one page each.
-	auto MakeFont = []()
-	{
-		TStrongObjectPtr<UFont> Font(NewObject<UFont>(GetTransientPackage(), NAME_None, RF_Transient));
-		Font->Textures.Add(NewObject<UTexture2D>(Font.Get(), NAME_None, RF_Transient));
-		return Font;
-	};
-	const TStrongObjectPtr<UFont> DefaultFont = MakeFont();
-	const TStrongObjectPtr<UFont> OverrideFont = MakeFont();
-	const TStrongObjectPtr<UMaterialFunction> FontFunction = MakeFunction([&DefaultFont](UMaterialFunction& InFunction) -> UMaterialExpression*
-	{
-		UMaterialExpressionFontSampleParameter* Sample = AddExpression<UMaterialExpressionFontSampleParameter>(InFunction);
-		Sample->ParameterName = TEXT("Glyphs");
-		Sample->Font = DefaultFont.Get();
-		Sample->FontTexturePage = 0;
-		return Sample;
-	});
-	const TStrongObjectPtr<UMaterialFunctionInstance> OverridingFont = MakeInstance(*FontFunction);
-	OverridingFont->FontParameterValues.Emplace(FMaterialParameterInfo(TEXT("Glyphs")), OverrideFont.Get(), 0);
-	TArray<UObject*> FontTextures;
-	if (TranslateTextures(*OverridingFont, FontTextures))
-	{
-		TestTrue(TEXT("A font parameter keeps its font whatever the function instance says"), FontTextures.Num() == 1 && FontTextures[0] == DefaultFont->Textures[0].Get());
-	}
 	return true;
 }
 

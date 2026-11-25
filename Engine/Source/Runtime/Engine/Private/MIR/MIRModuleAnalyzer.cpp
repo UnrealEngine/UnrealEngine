@@ -273,7 +273,7 @@ static float GetConstantMaxMagnitude(const MIR::FValue* Value)
 		return MaxMagnitude;
 	}
 
-	if (const MIR::FConstant* Constant = Value->As<MIR::FConstant>(); Constant && Constant->Type.IsPrimitive())
+	if (const MIR::FConstant* Constant = Value->As<MIR::FConstant>())
 	{
 		switch (Constant->Type.GetPrimitive().ScalarKind)
 		{
@@ -389,7 +389,7 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultUniformsHa
 	// Unbounded flag propagation. The flag is OR'd from any Unbounded operand onto this value, then cleared
 	// (and Analysis_BoundedOutput set instead) when this value is a bounded-output op like sin/cos/frac/fmod.
 	// Leaf sources (time, world position) set Unbounded directly on their emitted FExtern in
-	// the material emitter, which is why we also include this value's own pre-existing Unbounded
+	// MaterialToMIR.cpp, which is why we also include this value's own pre-existing Unbounded
 	// flag in the initial state.  Note this runs for LWC (double) values too, and not just floats, to support
 	// world position getting demoted in precision by an LWC bounded output op (WSCos, WSSaturateDemote, etc).
 	// All bounded output LWC functions implicitly demote to float, so further demotion to half precision will
@@ -774,14 +774,15 @@ static void BackwardPass_SeedTexCoordFull(MIR::FValue* Value)
 // property upstream.
 struct MIR::Internal::FModuleAnalyzer
 {
-	FModuleAnalysisParams Params;
+	// Settings this analysis was started with.
+	FModuleAnalyzerSettings Params;
 
 	// The module being analyzed.
 	MIR::FModule* Module{};
 
-	explicit FModuleAnalyzer(const FModuleAnalysisParams& InParams)
+	FModuleAnalyzer(const FModuleAnalyzerSettings& InParams, FModule& InModule)
 		: Params(InParams)
-		, Module(InParams.Module)
+		, Module(&InModule)
 	{
 	}
 
@@ -836,29 +837,28 @@ struct MIR::Internal::FModuleAnalyzer
 	// nothing analyzed after an owner depends on the values it scopes, until the owner is visited again for new components.
 	uint32 ClosedScopeBits{ 0 };
 
-	bool bFailed = false;
-
-	// Reports each error once per value.
-	TSet<TTuple<const FValue*, FString>> ReportedErrors;
-
-	// Fails the analysis and hands the error to the frontend. Value may be null.
-	void ReportError(const FValue* Value, FString Message, uint32 ReportIndex = MAX_uint32)
+	// Returns the frontend source Value was first emitted from, null if unknown.
+	const FValueSource* FindSource(const FValue* Value) const
 	{
-		bFailed = true;
+		return Params.Frontend && Value ? Params.Frontend->FindSource(Value) : nullptr;
+	}
+
+	// Reports an error attributed to the frontend source that emitted Value.
+	void ReportError(const FValue* Value, FString Message)
+	{
+		const FValueSource* Source = FindSource(Value);
 
 		// A value analyzed again for new components may find the same error again.
-		bool bAlreadyReported = false;
-		ReportedErrors.Add({ Value, Message }, &bAlreadyReported);
-		if (bAlreadyReported)
+		if (Module->GetErrors().ContainsByPredicate([Source, &Message](const FModule::FError& Error) { return Error.Source == Source && Error.Message.Contains(Message); }))
 		{
 			return;
 		}
-		Params.Frontend->ReportError(Message, Value, ReportIndex);
+		Module->AddError(Source, MoveTemp(Message));
 	}
 
 	void AnalysisError_Analyze(MIR::FAnalysisError* AnalysisError)
 	{
-		ReportError(AnalysisError, FString(AnalysisError->Message.ToView()), AnalysisError->ReportIndex);
+		Module->AddError(AnalysisError->Source, AnalysisError->Message.ToString(), AnalysisError->ReportIndex);
 	}
 
 	// Adds an output to the given entry point, which must not be analyzed yet.
@@ -1423,7 +1423,7 @@ struct MIR::Internal::FModuleAnalyzer
 
 		if (TopValue->IsInvalid())
 		{
-			ReportError(nullptr, TEXT("Internal translator error: FInvalid reached IR-graph analysis. The material could not be translated."));
+			Module->AddError(nullptr, TEXT("Internal translator error: FInvalid reached IR-graph analysis. The material could not be translated."));
 			DependencyStack.Reset();
 			return;
 		}
@@ -1475,18 +1475,6 @@ struct MIR::Internal::FModuleAnalyzer
 			const MIR::FComponentMask UseComponentsNeeded = TopValue->MapComponentsToUse(UseIndex, NewComponentsToVisit);
 			if (UseComponentsNeeded == 0)
 			{
-				continue;
-			}
-
-			// Strings only exist while the module is built, so a live use would reach generated code. A poison value only
-			// keeps its operands for the errors they carry, and a nop for their analysis: neither is generated. The string
-			// itself has nothing to analyze, so the other uses still are.
-			if (UseValue->Type.IsString())
-			{
-				if (!TopValue->Type.IsPoison() && TopValue->Kind != MIR::EValueKind::VK_Nop)
-				{
-					ReportError(TopValue, TEXT("A string has no value in generated code: it can only be read while the module is built."));
-				}
 				continue;
 			}
 
@@ -1643,7 +1631,7 @@ struct MIR::Internal::FModuleAnalyzer
 	// Analyzes the live values the outputs of the given entry point depend on.
 	bool AnalyzeEntryPoint(int32 EntryPointIndex)
 	{
-		if (bFailed)
+		if (!Module->IsValid())
 		{
 			return false;
 		}
@@ -1693,7 +1681,7 @@ struct MIR::Internal::FModuleAnalyzer
 			}
 		}
 
-		return !bFailed;
+		return Module->IsValid();
 	}
 
 	// Estimates the number of texture samples each stage consumes from the analyzed texture reads and externs.
@@ -2195,7 +2183,7 @@ struct MIR::Internal::FModuleAnalyzer
 		// every pass that can move Analysis_Half, and before the flag's consumers (e.g. the HLSL translator).
 		CountPrecisionUsage(OrderedValues);
 
-		return !bFailed;
+		return Module->IsValid();
 	}
 
 	// Calls InFunc(UseIndex, UseInstr) for every use of InInstr that linking places: used in the entry point stage and read by the
@@ -2425,27 +2413,27 @@ struct MIR::Internal::FModuleAnalyzer
 	// Runs after LinkInstructions because GPU-visible slots are allocated in shader body first use order.
 	bool FixupPreshader()
 	{
-		bFailed |= !Preshader.PreshaderFixup(Result.Preshader, Module, Params.ShaderPlatform, Params.Frontend);
+		Preshader.PreshaderFixup(Result.Preshader, Module, Params.ShaderPlatform);
 		Result.NumPreshaderFloat4s = Preshader.PreshaderFloat4s;
 		Result.NumPreshaderHalfHeadFloat4s = Preshader.HalfHeadFloat4s;
 		Result.NumPreshaderHalfTailFloat4s = Preshader.HalfTailFloat4s;
 		Result.NumVSPreshaderFloat4s = Preshader.VSPreshaderFloat4s;
 		Result.NumPreshaderOutputs = Preshader.OutputCount;
-		return !bFailed;
+		return Module->IsValid();
 	}
 
 	bool Run()
 	{
 		if (Params.NumVertexInterpolatorSlotsPerPage <= 0 || Params.MaxNumVertexInterpolatorPages <= 0 || Params.MaxNumVertexInterpolatorPages > 32)
 		{
-			ReportError(nullptr, TEXT("Invalid vertex interpolator layout: slot and page counts must be positive, and the page count must fit the TexCoord occupancy mask."));
+			Module->AddError(nullptr, TEXT("Invalid vertex interpolator layout: slot and page counts must be positive, and the page count must fit the TexCoord occupancy mask."));
 			return false;
 		}
 
 		// Entry points are tracked in 64 bit masks.
 		if (Module->GetNumEntryPoints() > 64)
 		{
-			ReportError(nullptr, FString::Printf(TEXT("The module has %d entry points, more than the 64 supported."), Module->GetNumEntryPoints()));
+			Module->AddError(nullptr, FString::Printf(TEXT("The module has %d entry points, more than the 64 supported."), Module->GetNumEntryPoints()));
 			return false;
 		}
 
@@ -2487,7 +2475,7 @@ struct MIR::Internal::FModuleAnalyzer
 
 void FExternAnalysisContext::Error(FString Message)
 {
-	Analyzer_Internal->ReportError(Extern_Internal, MoveTemp(Message));
+	Module->AddError(Analyzer_Internal->FindSource(Extern_Internal), MoveTemp(Message));
 }
 
 void FExternAnalysisContext::MarkLive(FRootOutput* Output)
@@ -2501,10 +2489,9 @@ void FExternAnalysisContext::ReserveVertexInterpolatorPage(int32 PageIndex)
 	Analyzer_Internal->ReservedVertexInterpolatorPagesMask |= 1u << PageIndex;
 }
 
-bool AnalyzeModule(const FModuleAnalysisParams& Params, FModuleAnalysisResult& OutResult)
+bool AnalyzeModule(FModule& Module, const FModuleAnalyzerSettings& Settings, FModuleAnalysisResult& OutResult)
 {
-	check(Params.Module && Params.Frontend);
-	Internal::FModuleAnalyzer Analyzer{ Params };
+	Internal::FModuleAnalyzer Analyzer{ Settings, Module };
 	const bool bValid = Analyzer.Run();
 	OutResult = MoveTemp(Analyzer.Result);
 	return bValid;

@@ -4,8 +4,8 @@
 
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Containers/StaticArray.h"
-#include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialGraph.h"
+#include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialModuleData.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Algo/AnyOf.h"
@@ -16,7 +16,7 @@
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/Translation/SubstrateTranslation.h"
 #include "MaterialExpressionIO.h"
-#include "Materials/Translation/VirtualTextureTranslation.h"
+#include "Materials/MaterialToMIRVirtualTexture.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"
 #include "MIR/MIRExtern.h"
@@ -25,17 +25,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
-#include "ColorManagement/ColorSpace.h"
-#include "Materials/MaterialExpressionSamplePhysicsField.h"
-#include "Materials/MaterialExpressionPathTracingBufferTexture.h"
-#include "Materials/Translation/DistanceFieldTranslation.h"
-#include "Materials/Translation/NoiseTranslation.h"
-#include "Materials/Translation/SceneTextureTranslation.h"
-#include "Materials/Translation/SparseVolumeTextureTranslation.h"
-#include "Materials/Translation/TransformTranslation.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
-#include "Engine/Font.h"
-#include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
@@ -43,12 +33,6 @@
 #include "UObject/Package.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
-#include "Curves/CurveLinearColorAtlas.h"
-#include "RenderUtils.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "Shader/Preshader2.h"
-#include "SparseVolumeTexture/SparseVolumeTexture.h"
-#include "VT/RuntimeVirtualTexture.h"
 #include "MaterialShared.h"
 #include "ParameterCollection.h"
 #include "SceneTypes.h"
@@ -59,8 +43,8 @@
 /*                                                  FMaterialEmitter                                                */
 /*------------------------------------------------------------------------------------------------------------------*/
 
-FMaterialEmitter::FMaterialEmitter(MIR::FModule& InModule, MIR::IFrontend& InFrontend)
-	: MIR::FEmitter({ .Module = &InModule, .Frontend = &InFrontend })
+FMaterialEmitter::FMaterialEmitter(MIR::FModule& InModule)
+	: MIR::FEmitter(InModule)
 {
 }
 
@@ -99,7 +83,7 @@ static MIR::FRootOutput* EmitMaterialRootOutput(FMaterialEmitter& Em, FStringVie
 		Arg = Arg.To(Arg->GetStageValue(Stage));
 	}
 
-	MaterialTranslation::RequestMaterialPropertyPrecision(Arg, Property);
+	RequestMaterialPropertyPrecision(Arg, Property);
 
 	const int32 Priority = IsMaterialPropertyEvaluatedFirst(Property) ? 0 	// Normal goes first
 		: Property == MP_CustomOutput ? 2 								// Custom outputs go last
@@ -173,7 +157,7 @@ void FMaterialEmitter::EmitCustomOutputs(FStringView Name, TConstArrayView<MIR::
 	// compiled custom outputs, so this matches its behavior).
 	auto ReportStructuralError = [this](FString&& Message)
 	{
-		GetFrontend()->ReportError(Message, nullptr, MAX_uint32);
+		Module->AddError(GetCurrentSource(), MoveTemp(Message));
 		State = EState::Error;
 	};
 
@@ -265,22 +249,22 @@ void FMaterialEmitter::EmitCustomOutputs(FStringView Name, TConstArrayView<MIR::
 	}
 }
 
-const FMaterialEmitter::FOutputInfo* MaterialTranslation::FindOutputInfo(const MIR::FModule& InModule, const MIR::FInstruction* Output)
+const FMaterialEmitter::FOutputInfo* FMaterialEmitter::FindOutputInfo(const MIR::FModule& InModule, const MIR::FInstruction* Output)
 {
 	const FMaterialOutputsData* OutputsData = InModule.UserData().Get<FMaterialOutputsData>();
 	return OutputsData ? OutputsData->Infos.Find(Output) : nullptr;
 }
 
-TConstArrayView<FMaterialEmitter::FCustomOutputGroup> MaterialTranslation::GetCustomOutputGroups(const MIR::FModule& InModule)
+TConstArrayView<FMaterialEmitter::FCustomOutputGroup> FMaterialEmitter::GetCustomOutputGroups(const MIR::FModule& InModule)
 {
 	const FMaterialOutputsData* OutputsData = InModule.UserData().Get<FMaterialOutputsData>();
-	return OutputsData ? TConstArrayView<FMaterialEmitter::FCustomOutputGroup>(OutputsData->CustomOutputGroups) : TConstArrayView<FMaterialEmitter::FCustomOutputGroup>();
+	return OutputsData ? TConstArrayView<FCustomOutputGroup>(OutputsData->CustomOutputGroups) : TConstArrayView<FCustomOutputGroup>();
 }
 
-TConstArrayView<FMaterialEmitter::FCustomOutput> MaterialTranslation::GetCustomOutputs(const MIR::FModule& InModule)
+TConstArrayView<FMaterialEmitter::FCustomOutput> FMaterialEmitter::GetCustomOutputs(const MIR::FModule& InModule)
 {
 	const FMaterialOutputsData* OutputsData = InModule.UserData().Get<FMaterialOutputsData>();
-	return OutputsData ? TConstArrayView<FMaterialEmitter::FCustomOutput>(OutputsData->CustomOutputs) : TConstArrayView<FMaterialEmitter::FCustomOutput>();
+	return OutputsData ? TConstArrayView<FCustomOutput>(OutputsData->CustomOutputs) : TConstArrayView<FCustomOutput>();
 }
 
 void FMaterialEmitter::Initialize(const FMaterialModuleParams& Params, MIR::FUserData& UserData)
@@ -327,19 +311,6 @@ const UMaterialExpression* FMaterialEmitter::GetCurrentExpression() const
 	return Graph->Current.Expression;
 }
 
-MIR::FValueRef FMaterialEmitter::ErrorAt(MIR::FValueRef Node, FStringView Message)
-{
-	FMaterialFrontend& MaterialFrontend = *Graph->Frontend;
-	const FMaterialValueSource* const Current = MaterialFrontend.GetCurrentSource();
-	if (const FMaterialValueSource* Source = Node ? MaterialFrontend.FindSource(Node) : nullptr)
-	{
-		MaterialFrontend.SetCurrentSource(Source);
-	}
-	const MIR::FValueRef Result = Error(Message);
-	MaterialFrontend.SetCurrentSource(Current);
-	return Result;
-}
-
 uint64 FMaterialEmitter::GetVariant() const
 {
 	return Graph->Current.Variant;
@@ -383,15 +354,10 @@ MIR::FValueRef FMaterialEmitter::ResolveRequestedInput(const FExpressionInput* I
 	return Ref;
 }
 
-bool FMaterialEmitter::IsValueMissing(const FExpressionInput* InInput, MIR::FValueRef Value) const
-{
-	return !Value && IsCompatibilityMode() && IsInputConnected(InInput);
-}
-
 // Compatibility mode: like legacy, only a disconnected input takes the default.
 static bool UseInputDefault(const FMaterialEmitter& Em, const FExpressionInput* Input, MIR::FValueRef Value)
 {
-	return !Value && !Em.IsValueMissing(Input, Value);
+	return !Value && !(Em.IsCompatibilityMode() && Em.IsInputConnected(Input));
 }
 
 MIR::FValueRef FMaterialEmitter::Input(const FExpressionInput* InInput)
@@ -404,7 +370,7 @@ MIR::FValueRef FMaterialEmitter::Input(const FExpressionInput* InInput, uint64 I
 	MIR::FValueRef Value = TryInput(InInput, InVariant);
 	if (UseInputDefault(*this, InInput, Value))
 	{
-		return Value.To(Errorf(TEXT("Missing '%s' input value."), *MaterialTranslation::SlowFindInputName(Graph->Current.Expression, InInput).ToString()));
+		return Value.To(Errorf(TEXT("Missing '%s' input value."), *SlowFindInputName(Graph->Current.Expression, InInput).ToString()));
 	}
 	return Value;
 }
@@ -877,8 +843,11 @@ static MIR::FValueRef FindOrDeclareUniform(FMaterialEmitter& Em, const FMaterial
 	FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Em.GetModule()).UniformSources;
 	if (MIR::FValue* Uniform = UniformSources.FindUniform(Source))
 	{
-		// The reuse is an emission of the uniform.
-		Em.GetFrontend()->OnValueEmitted(Uniform);
+		// The reuse is an emission of the uniform from the current source.
+		if (Em.Frontend)
+		{
+			Em.Frontend->OnValueEmitted(Uniform, Em.GetCurrentSource());
+		}
 		return Uniform;
 	}
 
@@ -944,7 +913,7 @@ MIR::FValueRef FMaterialEmitter::UserTypeTextureUniform(FName Name, UObject* Tex
 	return EmitTextureUniform(Name, TextureObject, Type, SamplerType);
 }
 
-MIR::FValueRef FMaterialEmitter::UserTypeTextureCollectionUniform(FName Name, UTextureCollection* Texture, MIR::FType Type)
+MIR::FValueRef FMaterialEmitter::UserTypeTextureCollection(FName Name, UTextureCollection* Texture, MIR::FType Type)
 {
 	check(Type.IsUserType());
 	return EmitTextureCollectionUniform(Name, Texture, Type);
@@ -962,7 +931,7 @@ MIR::FValueRef FMaterialEmitter::EmitTextureUniform(FName Name, UObject* Texture
 EMaterialSamplerType FMaterialEmitter::GetTextureSamplerType(MIR::FValueRef Texture) const
 {
 	// The texture value can be wrapped in side effects.
-	const MIR::FValueRef Uniform = MaterialTranslation::GetTextureUniformValue(Texture);
+	const MIR::FValueRef Uniform = GetTextureUniformValue(Texture);
 	const MIR::FTextureUniform* TextureUniform = Uniform ? Uniform->GetTextureUniform() : nullptr;
 	return TextureUniform ? FMaterialModuleData::Get(GetModule()).UniformSources.GetSamplerType(TextureUniform) : SAMPLERTYPE_MAX;
 }
@@ -971,7 +940,7 @@ MIR::FValueRef FMaterialEmitter::EmitTextureCollectionUniform(FName Name, UTextu
 {
 	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureCollection }, [this, Type, TextureCollection]()
 	{
-		return MIR::FEmitter::TextureCollectionUniform(Type, TextureCollection);
+		return TextureCollectionUniform(Type, TextureCollection);
 	});
 }
 
@@ -1054,233 +1023,6 @@ struct FParameterCollectionVectorExtern
 MIR::FValueRef FMaterialEmitter::ParameterCollectionVector(UMaterialParameterCollection* Collection, int32 VectorIndex)
 {
 	return Extern<FParameterCollectionVectorExtern>({ .Collection = Collection, .AnalysisCollectionIndex = INDEX_NONE }, ConstantInt(VectorIndex));
-}
-
-
-// The type of frontend objects of a kind, e.g. FMaterialCacheTag. They have no value in the generated code.
-struct FMaterialObjectType final : MIR::TUserType<FMaterialObjectType>
-{
-	const TCHAR* Spelling;
-
-	explicit FMaterialObjectType(const TCHAR* InSpelling)
-		: Spelling(InSpelling)
-	{
-	}
-
-	virtual FString GetSpelling() const override
-	{
-		return Spelling;
-	}
-
-	virtual FStringView GetHLSLSpelling() const override
-	{
-		return TEXTVIEW("int");
-	}
-};
-
-MIR::FType MaterialTranslation::GetObjectType(EMaterialObject Kind)
-{
-	static const FMaterialObjectType Types[] =
-	{
-		FMaterialObjectType(TEXT("FParameterCollection")),
-		FMaterialObjectType(TEXT("FMaterialCacheTag")),
-		FMaterialObjectType(TEXT("FRuntimeVirtualTexture")),
-		FMaterialObjectType(TEXT("FCurveAtlasRow")),
-	};
-	static_assert(UE_ARRAY_COUNT(Types) == static_cast<int32>(EMaterialObject::CurveAtlasRow) + 1);
-	return MIR::FType::MakeUserType(&Types[static_cast<int32>(Kind)]);
-}
-
-// A frontend object. Only its members are read: reaching the generated code is an error.
-struct FMaterialObjectExtern
-{
-	FMaterialObject Object;
-
-	MIR::FExternInfo GetInfo() const
-	{
-		return { .Name = TEXTVIEW("MaterialObject"), .Type = MaterialTranslation::GetObjectType(Object.Kind), .Flags = MIR::EExternFlags::Pure };
-	}
-
-	void Analyze(MIR::FExternAnalysisContext& Context)
-	{
-		const FString Name = !Object.ParameterName.IsNone() ? Object.ParameterName.ToString() : GetNameSafe(Object.Asset);
-		switch (Object.Kind)
-		{
-			case EMaterialObject::ParameterCollection:
-				Context.Errorf(TEXT("Material parameter collection '%s' has no value; read one of its parameters."), *Name);
-				break;
-			case EMaterialObject::MaterialCacheTag:
-				Context.Errorf(TEXT("Material cache tag '%s' has no value; sample it, e.g. '%s.Sample(UV)'."), *Name, *Name);
-				break;
-			case EMaterialObject::RuntimeVirtualTexture:
-				Context.Errorf(TEXT("Runtime virtual texture '%s' has no value; sample it, e.g. '%s.Sample(UV)'."), *Name, *Name);
-				break;
-			case EMaterialObject::CurveAtlasRow:
-				Context.Errorf(TEXT("Curve atlas row '%s' has no value; sample it, e.g. '%s.Sample(Time)'."), *Name, *Name);
-				break;
-		}
-	}
-
-	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-	{
-		checkNoEntry();
-	}
-
-	void CopyTo(FMaterialObjectExtern& Other) const
-	{
-		Other.Object = Object;
-	}
-};
-
-MIR::FValueRef FMaterialEmitter::Object(const FMaterialObject& InObject)
-{
-	check(InObject.Asset || InObject.Kind == EMaterialObject::MaterialCacheTag);
-	return Extern<FMaterialObjectExtern>({ .Object = InObject });
-}
-
-const FMaterialObject* MaterialTranslation::GetObject(MIR::FValueRef Value, EMaterialObject Kind)
-{
-	const FMaterialObjectExtern* Definition = Value && Value->Type == GetObjectType(Kind) ? Value->AsExternDefinition<FMaterialObjectExtern>() : nullptr;
-	return Definition ? &Definition->Object : nullptr;
-}
-
-static UObject* GetParameterValueObject(const FMaterialParameterValue& Value)
-{
-	switch (Value.Type)
-	{
-		case EMaterialParameterType::Texture:               return Value.Texture;
-		case EMaterialParameterType::Font:                  return Value.Font.Value;
-		case EMaterialParameterType::RuntimeVirtualTexture: return Value.RuntimeVirtualTexture;
-		case EMaterialParameterType::SparseVolumeTexture:   return Value.SparseVolumeTexture;
-		case EMaterialParameterType::TextureCollection:     return Value.TextureCollection;
-		case EMaterialParameterType::ParameterCollection:   return Value.ParameterCollection;
-		default:                                            return nullptr;
-	}
-}
-
-MIR::FValueRef FMaterialEmitter::Parameter(FName Name, const FMaterialParameterMetadata& Metadata)
-{
-	return Parameter(Name, Metadata, FParameterParams());
-}
-
-MIR::FValueRef FMaterialEmitter::Parameter(FName Name, const FMaterialParameterMetadata& Metadata, const FParameterParams& Params)
-{
-	FMaterialParameterMetadata Overridden = Metadata;
-	ApplyParameterOverrides(Name, Overridden);
-
-	const FMaterialParameterValue& Value = Overridden.Value;
-	const bool bUseCustomPrimitiveData = Overridden.PrimitiveDataIndex != INDEX_NONE;
-	switch (Value.Type)
-	{
-		case EMaterialParameterType::Scalar:
-			return bUseCustomPrimitiveData
-				? CustomPrimitiveDataFloat1(Overridden.PrimitiveDataIndex, Params.SourceExpression)
-				: NamedPrimitiveUniform(Name, ConstantFloat(Value.AsScalar()));
-
-		case EMaterialParameterType::Vector:
-		{
-			if (bUseCustomPrimitiveData)
-			{
-				return CustomPrimitiveDataFloat4(Overridden.PrimitiveDataIndex, Params.SourceExpression);
-			}
-			const FLinearColor Color = Value.AsLinearColor();
-			return NamedPrimitiveUniform(Name, ConstantFloat4(UE::Math::TVector4<float>{ Color.R, Color.G, Color.B, Color.A }));
-		}
-
-		case EMaterialParameterType::DoubleVector:
-			return bUseCustomPrimitiveData
-				? Error(TEXT("DoubleVector material parameters do not support custom primitive data."))
-				: NamedPrimitiveUniform(Name, ConstantDouble4(Value.AsVector4d()));
-
-		case EMaterialParameterType::StaticSwitch:
-		{
-			const MIR::FValueRef Constant = ConstantBool(Value.AsStaticSwitch());
-			return IsStaticSwitchBranchDynamic(Name, Overridden.bDynamicSwitchParameter) ? NamedPrimitiveUniform(Name, Constant) : Constant;
-		}
-
-		case EMaterialParameterType::StaticComponentMask:
-			return ConstantBool4(Value.Bool[0], Value.Bool[1], Value.Bool[2], Value.Bool[3]);
-
-		case EMaterialParameterType::Texture:
-			return Value.Texture
-				? TextureUniform(Name, Value.Texture, Params.SamplerType)
-				: Errorf(TEXT("Parameter '%s' has no texture."), *Name.ToString());
-
-		case EMaterialParameterType::Font:
-			return FontTextureUniform(Name, Value.Font.Value, Value.Font.Page);
-
-		case EMaterialParameterType::SparseVolumeTexture:
-			return Value.SparseVolumeTexture
-				? TextureUniform(Name, Value.SparseVolumeTexture, SAMPLERTYPE_LinearColor)
-				: Errorf(TEXT("Parameter '%s' has no sparse volume texture."), *Name.ToString());
-
-		case EMaterialParameterType::TextureCollection:
-			return Value.TextureCollection
-				? TextureCollectionUniform(Name, Value.TextureCollection)
-				: Errorf(TEXT("Parameter '%s' has no texture collection."), *Name.ToString());
-
-		case EMaterialParameterType::ParameterCollection:
-			return Value.ParameterCollection
-				? Object({ .Kind = EMaterialObject::ParameterCollection, .Asset = Value.ParameterCollection })
-				: Errorf(TEXT("Parameter '%s' has no parameter collection."), *Name.ToString());
-
-		case EMaterialParameterType::ToonProfile:
-			// A toon profile id is a float bound to a toon profile parameter. The id of the default toon profile is zero.
-			return NamedPrimitiveUniform(Name, ConstantFloat(0.0f), EMaterialParameterType::ToonProfile);
-
-		case EMaterialParameterType::MaterialCacheField:
-			return MaterialCacheFieldUniform(Name);
-
-		case EMaterialParameterType::RuntimeVirtualTexture:
-			return Value.RuntimeVirtualTexture
-				? Object({ .Kind = EMaterialObject::RuntimeVirtualTexture, .Asset = Value.RuntimeVirtualTexture, .ParameterName = Name })
-				: Errorf(TEXT("Parameter '%s' has no runtime virtual texture."), *Name.ToString());
-
-		default:
-			return Errorf(TEXT("Parameter '%s' has a type with no value."), *Name.ToString());
-	}
-}
-
-MIR::FValueRef FMaterialEmitter::ParameterCollectionMember(UMaterialParameterCollection* Collection, const FGuid& ParameterId)
-{
-	if (!Collection)
-	{
-		return Error(TEXT("Missing material parameter collection."));
-	}
-
-	int32 ParameterIndex = INDEX_NONE;
-	int32 ComponentIndex = INDEX_NONE;
-	Collection->GetParameterIndex(ParameterId, ParameterIndex, ComponentIndex);
-	if (ParameterIndex == INDEX_NONE)
-	{
-		return Errorf(TEXT("Material parameter collection '%s' has no parameter with id %s."), *Collection->GetName(), *ParameterId.ToString());
-	}
-
-	// Material bakes read the default value, including the overrides of derived collections.
-	if (IsMaterialExport())
-	{
-		const FName ParameterName = Collection->GetParameterName(ParameterId);
-		bool bParameterFound = false;
-		const float ScalarDefaultValue = Collection->GetScalarParameterDefaultValue(ParameterName, bParameterFound);
-		if (bParameterFound)
-		{
-			return ConstantFloat(ScalarDefaultValue);
-		}
-		const FLinearColor VectorDefaultValue = Collection->GetVectorParameterDefaultValue(ParameterName, bParameterFound);
-		if (bParameterFound)
-		{
-			return ConstantFloat4(FVector4f(VectorDefaultValue));
-		}
-	}
-
-	// Scalars are packed four per vector.
-	const MIR::FValueRef Vector = ParameterCollectionVector(Collection, ParameterIndex);
-	return ComponentIndex != INDEX_NONE ? Subscript(Vector, ComponentIndex % 4) : Vector;
-}
-
-MIR::FValueRef FMaterialEmitter::MaterialCacheFieldUniform(FName Name)
-{
-	return MaterialTranslation::EmitMaterialCacheFieldParameter(*this, Name);
 }
 
 
@@ -1392,15 +1134,6 @@ MIR::FValueRef FMaterialEmitter::ObjectLocalBoundsMax()
 	return ExternFromMaterialDecl(Name);
 }
 
-MIR::FValueRef FMaterialEmitter::ObjectLocalBoundsUVW()
-{
-	const MIR::FValueRef AbsoluteWorldPosition = WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
-	const MIR::FValueRef LocalPosition = TransformVector(AbsoluteWorldPosition, MCB_World, MCB_Local, /*bIsPositionTransform=*/true);
-	const MIR::FValueRef BoundsMin = ObjectLocalBoundsMin();
-	const MIR::FValueRef BoundsMax = ObjectLocalBoundsMax();
-	return Saturate(Divide(Subtract(LocalPosition, BoundsMin), Subtract(BoundsMax, BoundsMin)));
-}
-
 MIR::FValueRef FMaterialEmitter::PreSkinnedLocalBoundsHalf()
 {
 	static const FName Name(TEXT("PreSkinnedLocalBoundsHalf"));
@@ -1463,6 +1196,344 @@ MIR::FValueRef FMaterialEmitter::ParticleSubUVLerp()
 {
 	static const FName Name(TEXT("ParticleSubUVLerp"));
 	return ExternFromMaterialDecl(Name);
+}
+
+static bool IsConstFloatOfPow2Expression(MIR::FValueRef TileScaleIndexValue)
+{
+	using namespace UE::MaterialTranslatorUtils;
+	if (MIR::FConstant* ConstIndex = TileScaleIndexValue->As<MIR::FConstant>())
+	{
+		return IsFloatPowerOfTwo(ConstIndex->Float);
+	}
+	else if (MIR::FComposite* Composite = TileScaleIndexValue->As<MIR::FComposite>())
+	{
+		for (MIR::FValue* Component : Composite->GetComponents())
+		{
+			MIR::FConstant* ConstComponent = Component->As<MIR::FConstant>();
+			if (!ConstComponent || !IsFloatPowerOfTwo(ConstComponent->Float))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
+static MIR::FValueRef EmitPeriodicWorldPositionOrigin(FMaterialEmitter& Em, MIR::FValueRef TileScaleIndexValue)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, IsConstFloatOfPow2Expression(TileScaleIndexValue) ? TEXT("GetPeriodicWorldOrigin_Pow2($0)") : TEXT("GetPeriodicWorldOrigin($0)") }, TileScaleIndexValue);
+}
+
+static MIR::FValueRef EmitMatrixCastTo3x3(FMaterialEmitter& Em, MIR::FValueRef MatrixValue)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3x3, MatrixValue->Type.IsDouble() ? TEXT("DFToFloat3x3($0)") : TEXT("(float3x3)$0") }, MatrixValue);
+}
+
+static MIR::FValueRef EmitMatrixMultiply(FMaterialEmitter& Em, MIR::FValueRef VectorValue, MIR::FValueRef MatrixValue, bool bHasWComponent)
+{
+	if (bHasWComponent)
+	{
+		// mul(Float4(V, 1.0), M).xyz
+		MIR::FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(Vector4Value, MatrixValue), MIR::FSwizzleMask::XYZ());
+	}
+	return Em.MatrixMultiply(VectorValue, EmitMatrixCastTo3x3(Em, MatrixValue)); // mul(V, (Float3x3)M)
+}
+
+static MIR::FValueRef EmitMultiplyTransposeMatrix(FMaterialEmitter& Em, MIR::FValueRef MatrixValue, MIR::FValueRef VectorValue, bool bHasWComponent)
+{
+	// TODO: this should be removed when the Transpose operator is added to the translator.
+	if (bHasWComponent)
+	{
+		// mul(M, Float4(V, 1.0)).xyz
+		MIR::FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(MatrixValue, Vector4Value), MIR::FSwizzleMask::XYZ());
+	}
+	return Em.MatrixMultiply(EmitMatrixCastTo3x3(Em, MatrixValue), VectorValue); // mul((Float3x3)M, V)
+}
+
+static MIR::FValueRef EmitMultiplyTranslatedMatrix(FMaterialEmitter& Em, MIR::FValueRef VectorValue, MIR::FValueRef MatrixPreTranslation, bool bHasWComponent)
+{
+	if (bHasWComponent)
+	{
+		// mul(Float4(V, 1.0), DFFastToTranslatedWorld(M, ResolvedView.PreViewTranslation)).xyz
+		MatrixPreTranslation = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4x4, TEXT("DFFastToTranslatedWorld($0, ResolvedView.<PREV>PreViewTranslation)") }, MatrixPreTranslation);
+		MIR::FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(Vector4Value, MatrixPreTranslation), MIR::FSwizzleMask::XYZ());
+	}
+	else
+	{
+		// mul(V, DFToFloat3x3(M))
+		return Em.MatrixMultiply(VectorValue, EmitMatrixCastTo3x3(Em, MatrixPreTranslation));
+	}
+}
+
+static MIR::FValueRef EmitMultiplyLWCMatrix(FMaterialEmitter& Em, MIR::FValueRef VectorValue, MIR::FValueRef MatrixValue, bool bHasWComponent, bool bDemote)
+{
+	static const FMaterialEmitter::FExternInlineDeclaration DeclA{ .Type = MIR::FType::MakeFloatVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("WSMultiplyDemote($0, $1)") };
+	static const FMaterialEmitter::FExternInlineDeclaration DeclB{ .Type = MIR::FType::MakeDoubleVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("WSMultiply($0, $1)") };
+	static const FMaterialEmitter::FExternInlineDeclaration DeclC{ .Type = MIR::FType::MakeFloatVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("WSMultiplyVector($0, $1)") };
+
+	const FMaterialEmitter::FExternInlineDeclaration& Decl = bHasWComponent ? ( bDemote ? DeclA : DeclB ) : DeclC;
+	const bool bRequiresVectorDouble = (bHasWComponent && bDemote);
+
+	if (VectorValue->Type.IsDouble() != bRequiresVectorDouble)
+	{
+		VectorValue = Em.CastToScalarKind(VectorValue, bRequiresVectorDouble ? MIR::EScalarKind::Double : MIR::EScalarKind::Float);
+	}
+
+	return Em.Extern<FMaterialEmitter::FExternFromInlineDecl>(&Decl, VectorValue, MatrixValue);
+}
+
+MIR::FValueRef FMaterialEmitter::TransformVector(MIR::FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
+	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue)
+{
+	FMaterialEmitter& Em = *this;
+
+	// Lightmass has no transforms and passes the input through untouched, like the legacy translator.
+	if (Em.IsLightmassExport())
+	{
+		return InputValue;
+	}
+
+	// Construct float3(0,0,x) out of the input if it is a scalar
+	// This way artists can plug in a scalar and it will be treated as height, or a vector displacement
+	if (TransformSourceBasis == MCB_Tangent && InputValue->Type.IsScalar())
+	{
+		MIR::FValueRef Zero = Em.ConstantZero(MIR::EScalarKind::Float);
+		InputValue = Em.Vector3(Zero, Zero, InputValue);
+	}
+	
+	// Cast the input value to a 3 component vector then make sure it's valid.
+	InputValue = Em.CastToVector(InputValue, 3);
+	if (!InputValue.IsValid())
+	{
+		return InputValue.ToInvalid();
+	}
+
+	// Only world space position transforms keep LWC precision. 
+	// Every other basis is single-precision, so demote LWC inputs to float before the transform.
+	const bool bKeepLWC = (TransformSourceBasis == MCB_World && bIsPositionTransform);
+	InputValue = Em.CastToScalarKind(InputValue, bKeepLWC ? MIR::EScalarKind::Double : MIR::EScalarKind::Float);
+	if (!InputValue.IsValid())
+	{
+		return InputValue.ToInvalid();
+	}
+
+	MIR::FType ResultType = (TransformDestBasis == MCB_World && bIsPositionTransform) ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3);
+
+	EMaterialCommonBasis IntermediaryBasis = MCB_World;
+
+	switch (TransformSourceBasis)
+	{
+		case MCB_Tangent:
+			check(!bIsPositionTransform);
+			if (TransformDestBasis == MCB_World)
+			{
+				return Em.MatrixMultiply(InputValue, Em.TangentToWorld());
+			}
+			// else use MCB_World as intermediary basis
+			break;
+
+		case MCB_Local:
+			switch (TransformDestBasis)
+			{
+				case MCB_World:
+				{
+					return Em.Extern<MIR::FExternSimpleHLSL>(
+						{
+							bIsPositionTransform ? MIR::EExternSimpleType::Double3 : MIR::EExternSimpleType::Float3,
+							bIsPositionTransform ? TEXT("TransformLocalPositionTo<PREV>World(Parameters, $0)") : TEXT("TransformLocalVectorTo<PREV>World(Parameters, $0)")
+						}, InputValue);
+				}
+
+				case MCB_TranslatedWorld:
+					if (bIsPositionTransform)
+					{
+						return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.GetLocalToWorldDF(), bIsPositionTransform);
+					}
+					break;
+
+				case MCB_PeriodicWorld:
+				case MCB_FirstPerson:
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+
+				default:
+					// else use MCB_World as intermediary basis
+					break;
+			}
+			break;
+
+		case MCB_TranslatedWorld:
+			switch (TransformDestBasis)
+			{
+				case MCB_World:
+					// Use Negate then Add to avoid Subtract behavior which assumes we want a relative offset demotes to float.
+					return bIsPositionTransform
+						? Em.Add(Em.Negate(Em.GetPreViewTranslation()), InputValue)
+						: InputValue;
+
+				case MCB_Camera:
+					return EmitMatrixMultiply(Em, InputValue, Em.TranslatedWorldToCameraView(), bIsPositionTransform);
+
+				case MCB_View:
+					return EmitMatrixMultiply(Em, InputValue, Em.TranslatedWorldToView(), bIsPositionTransform);
+
+				case MCB_Tangent:
+					return EmitMultiplyTransposeMatrix(Em, Em.TangentToWorld(), InputValue, bIsPositionTransform);
+
+				case MCB_Local:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.GetWorldToLocalDF(), bIsPositionTransform);
+
+				case MCB_MeshParticle:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.WorldToParticle(), bIsPositionTransform);
+
+				case MCB_Instance:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.GetWorldToInstanceDF(), bIsPositionTransform);
+
+				case MCB_PeriodicWorld:
+					if (!PeriodicWorldTileSizeValue.IsValid())
+					{
+						return Em.Error(TEXT("Missing periodic world tile size"));
+					}
+					return Em.Subtract(InputValue, EmitPeriodicWorldPositionOrigin(Em, PeriodicWorldTileSizeValue));
+
+				case MCB_FirstPerson:
+				{
+					if (!FirstPersonInterpolationAlphaValue.IsValid())
+					{
+						return Em.Error(TEXT("Missing first person interpolation alpha"));
+					}
+					// The first person transform is actually a 3x3 matrix and can therefore be used for derivatives as well.
+					MIR::FValueRef LerpAlphaClampedIndexValue = Em.Saturate(Em.CastToFloat(FirstPersonInterpolationAlphaValue, 1));
+					return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("TransformTo<PREVIOUS>FirstPerson($0, $1)") }, InputValue, LerpAlphaClampedIndexValue);
+				}
+
+				default:
+					break; // else use MCB_World as intermediary basis
+			}
+			break;
+
+		case MCB_World:
+			switch (TransformDestBasis)
+			{
+				case MCB_Tangent:
+					return EmitMultiplyTransposeMatrix(Em, Em.TangentToWorld(), InputValue, bIsPositionTransform);
+
+				case MCB_Local:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetWorldToLocal(), bIsPositionTransform, true);
+
+				case MCB_TranslatedWorld:
+					return bIsPositionTransform
+						? Em.Add(InputValue, Em.GetPreViewTranslation())
+						: InputValue;
+
+				case MCB_MeshParticle:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetWorldToParticle(), bIsPositionTransform, true);
+
+				case MCB_Instance:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetWorldToInstance(), bIsPositionTransform, true);
+
+				default:
+					// else use MCB_TranslatedWorld as intermediary basis
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+			}
+			break;
+
+		case MCB_Camera:
+			if (TransformDestBasis == MCB_TranslatedWorld)
+			{
+				return EmitMatrixMultiply(Em, InputValue, Em.CameraViewToTranslatedWorld(), bIsPositionTransform);
+			}
+			
+			// else use MCB_TranslatedWorld as intermediary basis
+			IntermediaryBasis = MCB_TranslatedWorld;
+			break;
+
+		case MCB_View:
+			if (TransformDestBasis == MCB_TranslatedWorld)
+			{
+				return EmitMatrixMultiply(Em, InputValue, Em.ViewToTranslatedWorld(), bIsPositionTransform);
+			}
+
+			// else use MCB_TranslatedWorld as intermediary basis
+			IntermediaryBasis = MCB_TranslatedWorld;
+			break;
+
+		case MCB_MeshParticle:
+			switch (TransformDestBasis)
+			{
+				case MCB_World:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetParticleToWorld(), bIsPositionTransform, false);
+
+				case MCB_TranslatedWorld:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.ParticleToWorld(), bIsPositionTransform);
+
+				case MCB_PeriodicWorld:
+				case MCB_FirstPerson:
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+
+				default:
+					break; // use World as an intermediary base
+			}
+			break;
+
+		case MCB_Instance:
+			switch(TransformDestBasis)
+			{
+				case MCB_World:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetInstanceToWorld(), bIsPositionTransform, false);
+
+				case MCB_TranslatedWorld:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.GetInstanceToWorldDF(), bIsPositionTransform);
+
+				case MCB_PeriodicWorld:
+				case MCB_FirstPerson:
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+
+				default:
+					break; // use World as an intermediary base
+			}
+			break;
+
+		case MCB_PeriodicWorld:
+			switch (TransformDestBasis)
+			{
+				case MCB_TranslatedWorld:
+					if (!PeriodicWorldTileSizeValue.IsValid())
+					{
+						return Em.Error(TEXT("Missing periodic world tile size"));
+					}
+					return Em.Add(InputValue, EmitPeriodicWorldPositionOrigin(Em, PeriodicWorldTileSizeValue));
+
+				default:
+					// else use MCB_TranslatedWorld as intermediary basis
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+			}
+			break;
+
+		case MCB_FirstPerson:
+			UE_MIR_UNREACHABLE(); // MCB_FirstPerson is not supported as a source basis. This should've been caught earlier in validation.
+
+		default:
+			UE_MIR_UNREACHABLE();
+	}
+
+	// Check intermediary basis so we don't have infinite recursion
+	check(IntermediaryBasis != TransformSourceBasis);
+	check(IntermediaryBasis != TransformDestBasis);
+
+	// Use intermediary basis
+	MIR::FValueRef IntermediaryBasisA = TransformVector(InputValue, TransformSourceBasis, IntermediaryBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
+	MIR::FValueRef IntermediaryBasisB = TransformVector(IntermediaryBasisA, IntermediaryBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
+
+	return IntermediaryBasisB;
 }
 
 MIR::FValueRef FMaterialEmitter::TangentToWorld()
@@ -1567,19 +1638,13 @@ MIR::FValueRef FMaterialEmitter::GetInstanceToWorld()
 	return ExternFromMaterialDecl(Name);
 }
 
-MIR::FValueRef FMaterialEmitter::TransformVector(MIR::FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
-	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue)
-{
-	return MaterialTranslation::EmitTransformVector(*this, InputValue, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
-}
-
 MIR::FType FMaterialEmitter::TypeFromMaterialValue(EMaterialValueType Type)
 {
 	switch (Type)
 	{
-		case MCT_TextureVirtual: return MaterialTranslation::GetVirtualTextureType();
-		case MCT_TextureMeshPaint: return MaterialTranslation::GetMeshPaintVirtualTextureType();
-		case MCT_MaterialCacheField: return MaterialTranslation::GetMaterialCacheFieldType();
+		case MCT_TextureVirtual: return MaterialToMIR::VirtualTexture::GetType();
+		case MCT_TextureMeshPaint: return MaterialToMIR::VirtualTexture::GetMeshPaintType();
+		case MCT_MaterialCacheField: return MaterialToMIR::VirtualTexture::GetMaterialCacheFieldType();
 		case MCT_MaterialAttributes: return GetMaterialAttributesType();
 		case MCT_VoidStatement: return MIR::FType::MakeVoid();
 		case MCT_Float: return MIR::FType::MakeFloatScalar(); // MCT_Float represents any scalar or vector, but GetMaterialTypeFromInputType() maps FunctionInput_Scalar to MCT_Float instead of MCT_Float1, so interpret it as a scalar here
@@ -1611,7 +1676,7 @@ MIR::FType FMaterialEmitter::TypeFromMaterialValue(EMaterialValueType Type)
 		case MCT_Float3x3: return MIR::FType::MakeFloat(3, 3);
 		case MCT_Float4x4: return MIR::FType::MakeFloat(4, 4);
 		case MCT_LWCMatrix: return MIR::FType::MakeDouble(4, 4);
-		case MCT_Substrate: return MaterialTranslation::GetSubstrateDataType();
+		case MCT_Substrate: return GetSubstrateDataType();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -1684,7 +1749,7 @@ static MIR::FType GetAggregateAttributeType(FMaterialEmitter& Em, const UMateria
 		case EMaterialAggregateAttributeType::Float3: return MIR::FType::MakeFloatVector(3);
 		case EMaterialAggregateAttributeType::Float4: return MIR::FType::MakeFloatVector(4);
 		case EMaterialAggregateAttributeType::MaterialAttributes: return Em.GetMaterialAttributesType();
-		case EMaterialAggregateAttributeType::SubstrateData: return MaterialTranslation::GetSubstrateDataType();
+		case EMaterialAggregateAttributeType::SubstrateData: return GetSubstrateDataType();
 		case EMaterialAggregateAttributeType::Aggregate:
 		{
 			if (!Attribute.Aggregate)
@@ -1700,54 +1765,10 @@ static MIR::FType GetAggregateAttributeType(FMaterialEmitter& Em, const UMateria
 	}
 }
 
-MIR::FValueRef FMaterialEmitter::ConstantPrimitive(MIR::FType Type, const FVector4f& Components)
-{
-	const MIR::FPrimitive Primitive = Type.GetPrimitive();
-	check(!Primitive.IsMatrix());
-	MIR::FValueRef Values[4];
-	for (int32 Index = 0; Index < Primitive.NumComponents(); ++Index)
-	{
-		Values[Index] = ConstantScalar(Primitive.ScalarKind, Components[Index]);
-	}
-	return Primitive.IsScalar() ? Values[0] : Vector(Values[0], Values[1], Values[2], Values[3]);
-}
-
-// What a material aggregate's constructor reads. Kept in the module user data, as the aggregate is.
-struct FMaterialAggregateConstructorContext
-{
-	// The asset giving the primitive attributes their defaults.
-	const UMaterialAggregate* Source = nullptr;
-
-	// Optional. The constructor of the aggregate tried first.
-	MIR::FAggregateConstructor Special = nullptr;
-};
-
-// Constructs the attributes of a material aggregate left unassigned: with the special constructor of the aggregate, if
-// any, then with the default the asset gives a primitive attribute.
-static MIR::FValueRef ConstructMaterialAggregateAttribute(MIR::FEmitter& Em, const MIR::FAggregate& Declared, int32 AttributeIndex)
-{
-	const FMaterialAggregateConstructorContext& Context = *static_cast<const FMaterialAggregateConstructorContext*>(Declared.ConstructorContext);
-	if (Context.Special)
-	{
-		if (const MIR::FValueRef Value = Context.Special(Em, Declared, AttributeIndex))
-		{
-			return Value;
-		}
-	}
-
-	// Nested aggregates and matrices get their zero value from MIR.
-	const MIR::FType Type = Declared.Attributes[AttributeIndex].Type;
-	if (!Type.IsPrimitive() || Type.GetPrimitive().IsMatrix())
-	{
-		return {};
-	}
-	return static_cast<FMaterialEmitter&>(Em).ConstantPrimitive(Type, Context.Source->Attributes[AttributeIndex].DefaultValue);
-}
-
 // Creates the MIR aggregate of a material aggregate and its attributes in the module user data, declaring the nested
 // aggregates its attributes reference. Returns null and sets OutError if an attribute references a missing or cyclic
 // nested aggregate.
-static const MIR::FAggregate* CreateMaterialAggregateDeclaration(FMaterialEmitter& Em, const UMaterialAggregate* Aggregate, MIR::FAggregateConstructor Special, MIR::FValueRef& OutError)
+static const MIR::FAggregate* CreateMaterialAggregateDeclaration(FMaterialEmitter& Em, const UMaterialAggregate* Aggregate, MIR::FAggregateConstructor Constructor, MIR::FValueRef& OutError)
 {
 	TArrayView<MIR::FAggregateAttribute> Attributes = Em.ModuleUserData().NewArray<MIR::FAggregateAttribute>(Aggregate->Attributes.Num());
 	for (int32 i = 0; i < Attributes.Num(); ++i)
@@ -1762,12 +1783,12 @@ static const MIR::FAggregate* CreateMaterialAggregateDeclaration(FMaterialEmitte
 		Attributes[i] = {
 			.Name = Attribute.Name,
 			.Type = Type,
+			.DefaultValue = Attribute.DefaultValue,
 			.Flags = GetAggregateAttributeFlags(Aggregate, i),
 		};
 	}
 
-	const FMaterialAggregateConstructorContext* Context = Em.ModuleUserData().New<FMaterialAggregateConstructorContext>(FMaterialAggregateConstructorContext{ .Source = Aggregate, .Special = Special });
-	return Em.ModuleUserData().New<MIR::FAggregate>(MIR::FAggregate::Declare(Aggregate->GetFName(), Attributes, ConstructMaterialAggregateAttribute, Context));
+	return Em.ModuleUserData().New<MIR::FAggregate>(MIR::FAggregate::Declare(Aggregate->GetFName(), Attributes, Constructor));
 }
 
 // Records Declared as the MIR equivalent of the given material aggregate in the module user data.
@@ -1784,7 +1805,7 @@ static const MIR::FAggregate* FindDeclaredMaterialAggregate(FMaterialEmitter& Em
 	return Em.ModuleUserData().GetOrSetNew<FMaterialAggregateDeclarations>().Aggregates.FindRef(Aggregate);
 }
 
-const MIR::FAggregate* FMaterialEmitter::DeclareMaterialAggregate(const UMaterialAggregate* Aggregate, MIR::FValueRef& OutError)
+const MIR::FAggregate* FMaterialEmitter::DeclareMaterialAggregate(const UMaterialAggregate* Aggregate, MIR::FValueRef& OutError, MIR::FAggregateConstructor Constructor)
 {
 	check(Aggregate);
 	if (const MIR::FAggregate* Declared = FindDeclaredMaterialAggregate(*this, Aggregate))
@@ -1804,13 +1825,13 @@ const MIR::FAggregate* FMaterialEmitter::DeclareMaterialAggregate(const UMateria
 		return nullptr;
 	}
 
-	const MIR::FAggregate* Declared = CreateMaterialAggregateDeclaration(*this, Aggregate, &MaterialTranslation::ConstructSubstrateAggregateAttribute, OutError);
+	const MIR::FAggregate* Declared = CreateMaterialAggregateDeclaration(*this, Aggregate, Constructor ? Constructor : &ConstructSubstrateAggregateAttribute, OutError);
 	ModuleUserData().GetOrSetNew<FMaterialAggregateDeclarations>().InProgress.Remove(Aggregate);
 	return Declared ? RecordMaterialAggregate(*this, Aggregate, *Declared) : nullptr;
 }
 
 // Emits the value of a MaterialAttributes attribute left unassigned. A few properties have legacy defaults that don't
-// follow from the attribute type; the others get the default of the asset.
+// follow from the attribute type.
 static MIR::FValueRef ConstructMaterialAttribute(MIR::FEmitter& InEm, const MIR::FAggregate& Aggregate, int32 AttributeIndex)
 {
 	// The MaterialAttributes aggregate is only declared on material emitters.
@@ -1849,11 +1870,10 @@ static MIR::FValueRef ConstructMaterialAttribute(MIR::FEmitter& InEm, const MIR:
 			return Em.ConstantFloat(-1.0f);
 
 		case MP_SubsurfaceColor:
-			// The attribute is a float4: the color, with the w of the registered default.
-			return Em.Vector4(Em.SubsurfaceColorDefault(), Em.ConstantFloat(0.0f));
+			return Em.SubsurfaceColorDefault();
 
 		default:
-			return MaterialTranslation::ConstructSubstrateAggregateAttribute(Em, Aggregate, AttributeIndex);
+			return ConstructSubstrateAggregateAttribute(Em, Aggregate, AttributeIndex);
 	}
 }
 
@@ -1863,7 +1883,7 @@ const MIR::FAggregate* FMaterialEmitter::DeclareMaterialAttributesAggregate()
 	checkf(!FindDeclaredMaterialAggregate(*this, MaterialAttributes), TEXT("The MaterialAttributes aggregate is already declared."));
 
 	MIR::FValueRef Error;
-	const MIR::FAggregate* Created = CreateMaterialAggregateDeclaration(*this, MaterialAttributes, ConstructMaterialAttribute, Error);
+	const MIR::FAggregate* Created = CreateMaterialAggregateDeclaration(*this, MaterialAttributes, &ConstructMaterialAttribute, Error);
 	check(Created);
 
 	const MIR::FAggregate* Declared = RecordMaterialAggregate(*this, MaterialAttributes, *Created);
@@ -1883,7 +1903,7 @@ const MIR::FAggregate* FMaterialEmitter::GetMaterialAttributesAggregate()
 	return FindMaterialAttributesAggregate(ModuleUserData());
 }
 
-const MIR::FAggregate* MaterialTranslation::GetMaterialAttributesAggregate(const MIR::FModule& Module)
+const MIR::FAggregate* FMaterialEmitter::GetMaterialAttributesAggregate(const MIR::FModule& Module)
 {
 	return FindMaterialAttributesAggregate(Module.UserData());
 }
@@ -1925,7 +1945,7 @@ static MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(FMaterialEmitter
 	const FMaterialExternalCodeDeclaration* Declaration = MaterialExternalCodeRegistry::Get().FindExternalCode(Name);
 	if (Declaration && Declaration->GetReturnTypeValue() == MCT_TextureMeshPaint)
 	{
-		return MaterialTranslation::EmitMeshPaintVirtualTexture(Em);
+		return MaterialToMIR::VirtualTexture::EmitMeshPaintTexture(Em);
 	}
 	return {};
 }
@@ -2111,105 +2131,6 @@ MIR::FValueRef FMaterialEmitter::ExternFromMaterialDecl(FName ExternName, TConst
 	}
 }
 
-// True in the code computing the previous frame, false otherwise.
-struct FPreviousFrameSwitchExtern
-{
-	MIR::FExternInfo GetInfo() const
-	{
-		return {
-			.Name  = TEXTVIEW("PreviousFrameExtern"),
-			.Type  = MIR::FType::MakeBoolScalar(),
-			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
-		};
-	}
-
-	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-	{
-		Printer << (Printer.bIsPreviousFrame ? TEXTVIEW("true") : TEXTVIEW("false"));
-	}
-};
-
-MIR::FValueRef FMaterialEmitter::IsPreviousFrame()
-{
-	return Extern<FPreviousFrameSwitchExtern>({});
-}
-
-MIR::FValueRef FMaterialEmitter::IsRayTracingQuality()
-{
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracing(GetShaderPlatform()))
-	{
-		return ConstantFalse();
-	}
-	return Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Bool1, TEXT("GetRayTracingQualitySwitch()") });
-}
-
-MIR::FValueRef FMaterialEmitter::IsPathTracingQuality()
-{
-	return Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Bool1, TEXT("GetPathTracingQualitySwitch()") });
-}
-
-MIR::FValueRef FMaterialEmitter::IsPathTracingRayType(EPathTracingRayType Type)
-{
-	auto IsRay = [this](const TCHAR* Predicate)
-	{
-		return Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Bool1, Predicate });
-	};
-	switch (Type)
-	{
-		case EPathTracingRayType::Shadow:           return IsRay(TEXT("GetPathTracingIsShadow()"));
-		case EPathTracingRayType::IndirectDiffuse:  return IsRay(TEXT("GetPathTracingIsIndirectDiffuse()"));
-		case EPathTracingRayType::IndirectSpecular: return IsRay(TEXT("GetPathTracingIsIndirectSpecular()"));
-		case EPathTracingRayType::IndirectVolume:   return IsRay(TEXT("GetPathTracingIsIndirectVolume()"));
-		default:
-			break;
-	}
-	MIR::FValueRef IsOther = IsPathTracingRayType(EPathTracingRayType::Shadow);
-	for (const EPathTracingRayType Other : { EPathTracingRayType::IndirectDiffuse, EPathTracingRayType::IndirectSpecular, EPathTracingRayType::IndirectVolume })
-	{
-		IsOther = Or(IsOther, IsPathTracingRayType(Other));
-	}
-	return Not(IsOther);
-}
-
-MIR::FValueRef FMaterialEmitter::StageSwitch(MIR::FValueRef VertexValue, MIR::FValueRef PixelValue)
-{
-	if (MIR::FValueRef ErrorValue = Check(VertexValue, PixelValue))
-	{
-		return ErrorValue;
-	}
-	if (!PixelValue && !VertexValue)
-	{
-		return {};
-	}
-
-	MIR::FType CommonType;
-	if (PixelValue && VertexValue)
-	{
-		if (MIR::FValueRef ErrorValue = GetCommonType(PixelValue->Type, VertexValue->Type, CommonType))
-		{
-			return ErrorValue;
-		}
-		PixelValue = Cast(PixelValue, CommonType);
-		VertexValue = Cast(VertexValue, CommonType);
-	}
-	else
-	{
-		CommonType = PixelValue ? PixelValue->Type : VertexValue->Type;
-	}
-
-	static_assert(MIR::EStage::NumStages == 3);
-	TStaticArray<MIR::FValueRef, MIR::EStage::NumStages> ValuePerStage;
-	ValuePerStage[MIR::EStage::Stage_Vertex] = VertexValue;
-	ValuePerStage[MIR::EStage::Stage_Pixel] = PixelValue;
-	ValuePerStage[MIR::EStage::Stage_Compute] = PixelValue;
-	return StageSwitch(CommonType, ValuePerStage);
-}
-
-MIR::FValueRef FMaterialEmitter::VertexInterpolator(MIR::FValueRef VertexValue)
-{
-	return IsLightmassExport() ? VertexValue : MIR::FEmitter::VertexInterpolator(VertexValue);
-}
-
 bool FMaterialEmitter::IsLightmassExport() const
 {
 	return ModuleParams->ShaderMapId && EMaterialShaderMapUsage::IsLightmassExport(ModuleParams->ShaderMapId->Usage);
@@ -2265,13 +2186,6 @@ MIR::FValueRef FMaterialEmitter::TryEmitBakeReplacement(FName Name)
 		return {};
 	}
 
-	// Lightmass renders the input of the Lightmass Replace expression, which the code reads with this declaration.
-	static const FName NAME_LightmassReplace("LightmassReplace");
-	if (bIsLightmassExport && Name == NAME_LightmassReplace)
-	{
-		return ConstantBool(true);
-	}
-
 	const FBakeConstant* Constant = ParticleConstants.Find(Name);
 	if (!Constant && bIsLightmassExport)
 	{
@@ -2305,16 +2219,16 @@ static MIR::FValueRef MaterialBakingWorldPosition(FMaterialEmitter& Em)
 	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Double3, TEXT("TransformLocalPositionTo<PREV>World(Parameters, $0)") }, LocalPosition);
 }
 
-EMaterialValueType MaterialTranslation::MaterialValueTypeFromMIRType(MIR::FType Type)
+EMaterialValueType FMaterialEmitter::MaterialValueTypeFromMIRType(MIR::FType Type)
 {
 	using namespace MIR;
-	if (MaterialTranslation::IsSubstrateData(Type))
+	if (IsSubstrateData(Type))
 	{
 		return MCT_Substrate;
 	}
 	if (Type.IsUserType())
 	{
-		return MaterialTranslation::GetVirtualTextureMaterialValueType(Type);
+		return MaterialToMIR::VirtualTexture::GetMaterialValueType(Type);
 	}
 
 	switch (Type.GetKind())
@@ -2376,40 +2290,40 @@ EMaterialValueType MaterialTranslation::MaterialValueTypeFromMIRType(MIR::FType 
 	return MCT_Unknown;
 }
 
-EMaterialValueType MaterialTranslation::GetTextureMaterialValueType(const UObject* TextureObject)
+EMaterialValueType FMaterialEmitter::GetTextureMaterialValueType(const UObject* TextureObject)
 {
-	return MaterialTranslation::GetVirtualTextureMaterialValueType(TextureObject);
+	return MaterialToMIR::VirtualTexture::GetTextureMaterialValueType(TextureObject);
 }
 
-MIR::FValueRef MaterialTranslation::GetTextureUniformValue(MIR::FValueRef Value)
+MIR::FValueRef FMaterialEmitter::GetTextureUniformValue(MIR::FValueRef Value)
 {
-	if (Value && MaterialTranslation::IsVirtualTextureType(Value->Type))
+	if (Value && MaterialToMIR::VirtualTexture::IsType(Value->Type))
 	{
-		return MaterialTranslation::GetVirtualTextureUniformValue(Value);
+		return MaterialToMIR::VirtualTexture::GetTextureUniformValue(Value);
 	}
 	return Value;
 }
 
 MIR::FValueRef FMaterialEmitter::EmitTextureUniformValue(MIR::FValueRef Value)
 {
-	if (Value && MaterialTranslation::IsVirtualTextureType(Value->Type))
+	if (Value && MaterialToMIR::VirtualTexture::IsType(Value->Type))
 	{
-		return MaterialTranslation::GetVirtualTextureUniformValue(*this, Value);
+		return MaterialToMIR::VirtualTexture::GetTextureUniformValue(*this, Value);
 	}
 	return Value;
 }
 
-UObject* MaterialTranslation::GetTextureObject(MIR::FValueRef Value)
+UObject* FMaterialEmitter::GetTextureObject(MIR::FValueRef Value)
 {
-	MIR::FValueRef Uniform = MaterialTranslation::GetTextureUniformValue(Value);
+	MIR::FValueRef Uniform = FMaterialEmitter::GetTextureUniformValue(Value);
 	return Uniform ? Uniform->GetTextureObject() : nullptr;
 }
 
-int32 MaterialTranslation::GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value)
+int32 FMaterialEmitter::GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value)
 {
-	if (Value && MaterialTranslation::IsVirtualTextureType(Value->Type))
+	if (Value && MaterialToMIR::VirtualTexture::IsType(Value->Type))
 	{
-		return MaterialTranslation::GetVirtualTextureReferenceIndex(Module, Value);
+		return MaterialToMIR::VirtualTexture::GetTextureReferenceIndex(Module, Value);
 	}
 	UObject* TextureObject = Value ? Value->GetTextureObject() : nullptr;
 	return TextureObject ? FMaterialModuleData::Get(Module).FindTextureIndex(TextureObject) : INDEX_NONE;
@@ -2421,7 +2335,7 @@ MIR::FValueRef FMaterialEmitter::TextureUniform(FName Name, UTexture* Texture, E
 	const EMaterialValueType MaterialType = Texture->GetMaterialType();
 	if (MaterialType == MCT_TextureVirtual)
 	{
-		return MaterialTranslation::EmitVirtualTextureUniform(*this, Name, Texture, SamplerType);
+		return MaterialToMIR::VirtualTexture::EmitTextureUniform(*this, Name, Texture, SamplerType);
 	}
 	return TextureUniform(Name, Texture, TypeFromMaterialValue(MaterialType), SamplerType);
 }
@@ -2452,204 +2366,6 @@ static MIR::FTextureSampleAttributes GetRegularTextureSampleAttributes(const FMa
 	return Result;
 }
 
-static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
-{
-	switch (Mode)
-	{
-		case TGM_Red: return MIR::ETextureReadMode::GatherRed;
-		case TGM_Green: return MIR::ETextureReadMode::GatherGreen;
-		case TGM_Blue: return MIR::ETextureReadMode::GatherBlue;
-		case TGM_Alpha: return MIR::ETextureReadMode::GatherAlpha;
-		default: UE_MIR_UNREACHABLE();
-	}
-}
-
-// Texture streaming analysis markup, read by the texture streaming build and the DVSM_MaterialTextureScaleAccuracy view
-// mode when TEX_COORD_SCALE_ANALYSIS is enabled.
-struct FTextureStreamingMarkup
-{
-	// Prints "<FunctionName>(Parameters, <Arg0>, <TextureReferenceIndex>)", the index being Arg(1)'s among the material's
-	// referenced textures. Prints nothing without one, as the streaming build couldn't attribute the sample.
-	static void PrintStreamingMarkup(MIR::FExternPrinterHLSL& Printer, TCHAR const* FunctionName)
-	{
-		MIR::FValue const* Texture = Printer.Arg(1);
-		const int32 TextureReferenceIndex = MaterialTranslation::GetTextureReferenceIndex(*Printer.Module, Texture);
-		if (TextureReferenceIndex == INDEX_NONE)
-		{
-			return;
-		}
-
-		Printer << FunctionName << TEXT("(Parameters, ") << Printer.Arg(0) << TEXT(", ") << TextureReferenceIndex << TEXT(")");
-	}
-
-	struct FStoreTexCoordScaleExtern
-	{
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name  = TEXT("StoreTexCoordScale"),
-				.Type  = MIR::FType::MakeVoid(),
-				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
-			};
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			PrintStreamingMarkup(Printer, TEXT("MaterialStoreTexCoordScale"));
-		}
-	};
-
-	// Emits MaterialStoreTexSample() after the sample.
-	struct FStoreTexSampleExtern
-	{
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name  = TEXT("StoreTexSample"),
-				.Type  = MIR::FType::MakeVoid(),
-				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
-			};
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			PrintStreamingMarkup(Printer, TEXT("MaterialStoreTexSample"));
-		}
-	};
-
-	// Wraps TextureRead with the streaming markup, in the pixel stage only.
-	static MIR::FValueRef Emit(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoords, MIR::FValueRef TextureRead)
-	{
-		if (!Texture || !TexCoords || !TextureRead || !MaterialTranslation::GetTextureObject(Texture))
-		{
-			return TextureRead;
-		}
-
-		const MIR::FValueRef FloatUV = Em.CastToFloatKind(TexCoords);
-		const MIR::FValueRef PreSampleStore = Em.Extern<FStoreTexCoordScaleExtern>({}, FloatUV, Texture);
-		const MIR::FValueRef PostSampleStore = Em.Extern<FStoreTexSampleExtern>({}, TextureRead, Texture);
-		const MIR::FValueRef Wrapped = Em.SideEffect(Em.SideEffect(TextureRead, PreSampleStore), PostSampleStore);
-
-		return Em.StageSwitch(TextureRead->Type, /*Vertex*/ TextureRead, /*Pixel*/ Wrapped, /*Compute*/ TextureRead);
-	}
-};
-
-MIR::FValueRef FMaterialEmitter::SampleTexture(MIR::FValueRef Texture, MIR::FValueRef TexCoords, const FTextureSampleParams& Params)
-{
-	if (!Texture || !TexCoords)
-	{
-		return {};
-	}
-
-	const EMaterialSamplerType SamplerType = Params.SamplerType == SAMPLERTYPE_MAX ? GetTextureSamplerType(Texture) : Params.SamplerType;
-
-	// Compatibility mode skips this check at the uniform, so verify at the sample, like legacy.
-	if (IsCompatibilityMode())
-	{
-		MIR::FValueRef Uniform = MaterialTranslation::GetTextureUniformValue(Texture);
-		MIR::FTextureUniform const* UniformValue = Uniform ? Uniform->GetTextureUniform() : nullptr;
-		UTexture const* SampledTexture = UniformValue ? ::Cast<UTexture>(UniformValue->Texture) : nullptr;
-		FString SamplerTypeError;
-		if (SampledTexture && !MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), SampledTexture, SamplerType, SamplerTypeError))
-		{
-			return Errorf(TEXT("%s"), *SamplerTypeError);
-		}
-	}
-
-	MIR::FTextureSampleAttributes Attrs{ Params.Precision, Params.SamplerSourceMode };
-	Attrs.SamplerType = SamplerType;
-	UObject* TextureObject = MaterialTranslation::GetTextureObject(Texture);
-	if (!TextureObject)
-	{
-		// Externs (e.g. mesh-paint VT) have no sampler asset, so SSM_FromTextureAsset falls back to a shared sampler.
-		if (Attrs.SamplerSourceMode == SSM_FromTextureAsset && Texture->IsA(MIR::VK_Extern) && !MaterialTranslation::IsTextureFromVirtualCollection(Texture))
-		{
-			Attrs.SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
-		}
-	}
-
-	MIR::FValueRef Read;
-	if (Params.GatherMode != TGM_None)
-	{
-		if (Params.Mip.Mode != TMVM_None)
-		{
-			return Errorf(TEXT("Texture gather does not support mipmap overrides (it implicitly accesses a specific mip)."));
-		}
-
-		Read = TextureGather(Texture, TexCoords, TextureGatherModeToMIR(Params.GatherMode), Attrs);
-	}
-	else
-	{
-		// Automatic view mip bias is not supported on mobile or non-2D textures, and only on surface/decal materials.
-		const EMaterialValueType TextureType = TextureObject ? MaterialTranslation::GetTextureMaterialValueType(TextureObject) : MaterialTranslation::MaterialValueTypeFromMIRType(Texture->Type);
-		const EMaterialDomain MaterialDomain = GetMaterialDomain();
-		const bool bAutomaticViewMipBias = Params.bAutomaticViewMipBias
-			&& GetFeatureLevel() >= ERHIFeatureLevel::SM5
-			&& (TextureType & (MCT_Texture2D | MCT_TextureVirtual | MCT_TextureMeshPaint))
-			&& (MaterialDomain == MD_Surface || MaterialDomain == MD_DeferredDecal);
-
-		switch (Params.Mip.Mode)
-		{
-			case TMVM_None:
-				Read = TextureSample(Texture, TexCoords, bAutomaticViewMipBias, Attrs);
-				break;
-
-			case TMVM_MipBias:
-				Read = TextureSampleBias(Texture, TexCoords, Params.Mip.Value, bAutomaticViewMipBias, Attrs);
-				break;
-
-			case TMVM_MipLevel:
-				Read = TextureSampleLevel(Texture, TexCoords, Params.Mip.Value, bAutomaticViewMipBias, Attrs);
-				break;
-
-			case TMVM_Derivative:
-			{
-				const MIR::FValueRef TexCoordsDdx = CastToFloatKind(Cast(Params.Mip.Ddx, TexCoords->Type));
-				const MIR::FValueRef TexCoordsDdy = CastToFloatKind(Cast(Params.Mip.Ddy, TexCoords->Type));
-				if (!TexCoordsDdx || !TexCoordsDdy)
-				{
-					return {};
-				}
-				Read = TextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, Attrs);
-				break;
-			}
-
-			default:
-				UE_MIR_UNREACHABLE();
-		}
-	}
-
-	return FTextureStreamingMarkup::Emit(*this, Texture, TexCoords, Read);
-}
-
-MIR::FValueRef FMaterialEmitter::TextureStreamingCoordinates(MIR::FValueRef Texture, MIR::FValueRef TexCoords)
-{
-	return Extern<FTextureStreamingMarkup::FStoreTexCoordScaleExtern>({}, TexCoords, Texture);
-}
-
-MIR::FValueRef FMaterialEmitter::FontTextureUniform(FName Name, UFont* Font, int32 Page)
-{
-	if (!Font)
-	{
-		return Error(TEXT("Missing input Font"));
-	}
-	if (Font->FontCacheType == EFontCacheType::Runtime)
-	{
-		return Errorf(TEXT("Font '%s' is runtime cached, but only offline cached fonts can be sampled"), *Font->GetName());
-	}
-	if (!Font->Textures.IsValidIndex(Page))
-	{
-		return Errorf(TEXT("Invalid font page %d. Max allowed is %d"), Page, Font->Textures.Num());
-	}
-
-	auto [bSuccess, Texture, SamplerType, ErrorOutput] = MaterialExpressionUtils::GetFontPageTexture(Font, Page, GetShaderPlatform(), GetTargetPlatform());
-	if (!bSuccess)
-	{
-		return Errorf(TEXT("%s"), *ErrorOutput);
-	}
-	return TextureUniform(Name, Texture, SamplerType);
-}
-
 MIR::FValueRef FMaterialEmitter::TextureGather(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
 {
 	if (!Texture || !TexCoord)
@@ -2660,9 +2376,9 @@ MIR::FValueRef FMaterialEmitter::TextureGather(MIR::FValueRef Texture, MIR::FVal
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (MaterialToMIR::VirtualTexture::IsType(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureGather(*this, Texture, TexCoord, GatherMode, Attributes, bEnableFeedback);
+		return MaterialToMIR::VirtualTexture::EmitTextureGather(*this, Texture, TexCoord, GatherMode, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureGather(Texture, TexCoord, GatherMode, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
@@ -2677,9 +2393,9 @@ MIR::FValueRef FMaterialEmitter::TextureSample(MIR::FValueRef Texture, MIR::FVal
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (MaterialToMIR::VirtualTexture::IsType(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureSample(*this, Texture, TexCoord, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+		return MaterialToMIR::VirtualTexture::EmitTextureSample(*this, Texture, TexCoord, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureSample(Texture, TexCoord, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
@@ -2694,9 +2410,9 @@ MIR::FValueRef FMaterialEmitter::TextureSampleLevel(MIR::FValueRef Texture, MIR:
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (MaterialToMIR::VirtualTexture::IsType(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureSampleLevel(*this, Texture, TexCoord, MipLevel, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+		return MaterialToMIR::VirtualTexture::EmitTextureSampleLevel(*this, Texture, TexCoord, MipLevel, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureSampleLevel(Texture, TexCoord, MipLevel, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
@@ -2711,9 +2427,9 @@ MIR::FValueRef FMaterialEmitter::TextureSampleBias(MIR::FValueRef Texture, MIR::
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (MaterialToMIR::VirtualTexture::IsType(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureSampleBias(*this, Texture, TexCoord, MipBias, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+		return MaterialToMIR::VirtualTexture::EmitTextureSampleBias(*this, Texture, TexCoord, MipBias, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureSampleBias(Texture, TexCoord, MipBias, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
@@ -2728,23 +2444,23 @@ MIR::FValueRef FMaterialEmitter::TextureSampleGrad(MIR::FValueRef Texture, MIR::
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (MaterialToMIR::VirtualTexture::IsType(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureSampleGrad(*this, Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+		return MaterialToMIR::VirtualTexture::EmitTextureSampleGrad(*this, Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureSampleGrad(Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::CustomHLSLTextureInput(MIR::FValueRef Value)
 {
-	return MaterialTranslation::EmitVirtualTextureCustomHLSLInput(*this, Value);
+	return MaterialToMIR::VirtualTexture::EmitCustomHLSLTextureInput(*this, Value);
 }
 
-MIR::FValueRef FMaterialEmitter::TextureCollectionUniform(FName Name, UTextureCollection* TextureCollection)
+MIR::FValueRef FMaterialEmitter::TextureCollection(FName Name, UTextureCollection* TextureCollection)
 {
 	if (TextureCollection && TextureCollection->IsVirtualCollection())
 	{
-		return MaterialTranslation::EmitVirtualTextureCollection(*this, Name, TextureCollection);
+		return MaterialToMIR::VirtualTexture::EmitTextureCollection(*this, Name, TextureCollection);
 	}
 	return EmitTextureCollectionUniform(Name, TextureCollection, MIR::FType::MakeTextureCollection());
 }
@@ -2759,168 +2475,25 @@ MIR::FValueRef FMaterialEmitter::TextureFromCollection(MIR::FValueRef Collection
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureCollectionType(Collection->Type))
+	if (MaterialToMIR::VirtualTexture::IsCollectionType(Collection->Type))
 	{
-		return MaterialTranslation::EmitTextureFromVirtualCollection(*this, Collection, Index, MemberType);
+		return MaterialToMIR::VirtualTexture::EmitTextureFromCollection(*this, Collection, Index, MemberType);
 	}
 	return MIR::FEmitter::TextureFromCollection(Collection, Index, MemberType);
 }
 
 MIR::FValueRef FMaterialEmitter::TextureCollectionCount(MIR::FValueRef Collection)
 {
-	if (Collection && MaterialTranslation::IsVirtualTextureCollectionType(Collection->Type))
+	if (Collection && MaterialToMIR::VirtualTexture::IsCollectionType(Collection->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureCollectionCount(*this, Collection);
+		return MaterialToMIR::VirtualTexture::EmitTextureCollectionCount(*this, Collection);
 	}
 	return MIR::FEmitter::TextureCollectionCount(Collection);
 }
 
-enum class ETextureProperty : uint8
-{
-	Size,
-	TexelSize,
-	ResidentSize,
-};
-
-static MIR::FValueRef EmitTextureProperty(FMaterialEmitter& Em, MIR::FValueRef TextureValue, ETextureProperty Property)
-{
-	if (MIR::FValueRef ErrorValue = Em.Check(TextureValue))
-	{
-		return ErrorValue;
-	}
-	if (!TextureValue)
-	{
-		return {};
-	}
-
-	const bool bTexelSizeInUVSpace = Property == ETextureProperty::TexelSize;
-	const EPreshader2Opcode PreshaderOpcode = bTexelSizeInUVSpace ? EPreshader2Opcode::TexelSize : EPreshader2Opcode::TextureSize;
-
-	UObject* SourceParameterTexture = MaterialTranslation::GetTextureObject(TextureValue);
-	if (MaterialTranslation::IsTextureFromVirtualCollection(TextureValue))
-	{
-		return Em.Errorf(TEXT("Texture size is not available for virtual texture collections."));
-	}
-
-	if (TextureValue->IsA(MIR::VK_TextureFromCollection))
-	{
-		const TCHAR* TextureSizeCode = nullptr;
-		MIR::EExternSimpleType ResultType = MIR::EExternSimpleType::Float3;
-
-		switch (TextureValue->Type.GetKind())
-		{
-			case MIR::ETypeKind::Texture2D:
-				TextureSizeCode = TEXT("TextureSizeFromCollection_Texture2D($0)");
-				ResultType = MIR::EExternSimpleType::Float2;
-				break;
-
-			case MIR::ETypeKind::Texture2DArray:
-				TextureSizeCode = TEXT("TextureSizeFromCollection_Texture2DArray($0)");
-				break;
-
-			case MIR::ETypeKind::Texture3D:
-				TextureSizeCode = TEXT("TextureSizeFromCollection_Texture3D($0)");
-				break;
-
-			default:
-				return Em.Errorf(TEXT("Texture size is only available for Texture2D, Texture2DArray and VolumeTexture collections."));
-		}
-
-		MIR::FValueRef SizeValue = Em.Extern<MIR::FExternSimpleHLSL>({ ResultType, TextureSizeCode }, TextureValue);
-		return bTexelSizeInUVSpace ? Em.Extern<MIR::FExternSimpleHLSL>({ ResultType, TEXT("(1.0f / $0)") }, SizeValue) : SizeValue;
-	}
-
-	if (Property == ETextureProperty::ResidentSize)
-	{
-		const MIR::ETypeKind TextureKind = TextureValue->Type.GetKind();
-		if (TextureKind != MIR::ETypeKind::Texture2D && TextureKind != MIR::ETypeKind::Texture2DArray && TextureKind != MIR::ETypeKind::Texture3D)
-		{
-			return Em.Errorf(TEXT("Resident texture size is only available for Texture2D, Texture2DArray and VolumeTexture."));
-		}
-
-		const MIR::EExternSimpleType ResultType = TextureKind == MIR::ETypeKind::Texture2D ? MIR::EExternSimpleType::Float2 : MIR::EExternSimpleType::Float3;
-		return Em.Extern<MIR::FExternSimpleHLSL>({ ResultType, TEXT("GetTextureResidentSize($0)") }, TextureValue);
-	}
-
-	if (!SourceParameterTexture)
-	{
-		return Em.Errorf(TEXT("Missing default texture from source parameter"));
-	}
-
-	const EMaterialValueType TextureType = MaterialTranslation::GetTextureMaterialValueType(SourceParameterTexture);
-	const EMaterialValueType PropertyType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
-
-	return Em.TextureValueUniform(Em.TypeFromMaterialValue(PropertyType), PreshaderOpcode, Em.EmitTextureUniformValue(TextureValue));
-}
-
-MIR::FValueRef FMaterialEmitter::TextureSize(MIR::FValueRef Texture)
-{
-	return EmitTextureProperty(*this, Texture, ETextureProperty::Size);
-}
-
-MIR::FValueRef FMaterialEmitter::TextureTexelSize(MIR::FValueRef Texture)
-{
-	return EmitTextureProperty(*this, Texture, ETextureProperty::TexelSize);
-}
-
-MIR::FValueRef FMaterialEmitter::TextureResidentSize(MIR::FValueRef Texture)
-{
-	return EmitTextureProperty(*this, Texture, ETextureProperty::ResidentSize);
-}
-
-MIR::FValueRef FMaterialEmitter::SampleCurveAtlas(UCurveLinearColorAtlas* Atlas, MIR::FValueRef Row, MIR::FValueRef Time, MIR::EPrecisionFlags Precision)
-{
-	// The atlas may be a virtual texture, so route it through the frontend.
-	const MIR::FValueRef AtlasTexture = TextureUniform(NAME_None, Atlas, SAMPLERTYPE_LinearColor);
-
-	const MIR::FValueRef AtlasSize = TextureValueUniform(MIR::FType::MakeFloatVector(2), EPreshader2Opcode::TextureSize, EmitTextureUniformValue(AtlasTexture));
-	const MIR::FValueRef AtlasWidth = Subscript(AtlasSize, 0);
-	const MIR::FValueRef AtlasHeight = Subscript(AtlasSize, 1);
-
-	// Maps [0, 1] to the centers of the first and last pixels of the row: (t * (width - 1) + 0.5) / width. The atlas has
-	// no mips, so that's exact.
-	const MIR::FValueRef U = Divide(Add(Multiply(CastToFloat(Time, 1), Subtract(AtlasWidth, ConstantFloat(1.0f))), ConstantFloat(0.5f)), AtlasWidth);
-
-	const MIR::FValueRef V = Divide(Add(Row, ConstantFloat(0.5f)), AtlasHeight);
-
-	return TextureSample(AtlasTexture, Vector2(U, V), false, {
-		.Precision = Precision,
-		.SamplerSourceMode = SSM_Clamp_WorldGroupSettings,
-		.SamplerType = SAMPLERTYPE_LinearColor,
-	});
-}
-
-MIR::FValueRef FMaterialEmitter::SampleRuntimeVirtualTexture(const FRuntimeVirtualTextureSampleParams& Params)
-{
-	return MaterialTranslation::EmitRuntimeVirtualTextureSample(*this, Params);
-}
-
-MIR::FValueRef FMaterialEmitter::SampleSparseVolumeTexture(MIR::FValueRef Texture, MIR::FValueRef UVW, const FTextureSampleMip& Mip, int32 AttributeSet, ESamplerSourceMode SamplerSourceMode)
-{
-	return MaterialTranslation::EmitSparseVolumeTextureSample(*this, Texture, UVW, Mip, AttributeSet, SamplerSourceMode);
-}
-
-MIR::FValueRef FMaterialEmitter::MaterialCacheSource(EMaterialCacheSource Kind, MIR::FValueRef Value)
-{
-	return MaterialTranslation::EmitMaterialCacheSource(*this, Kind, Value);
-}
-
-MIR::FValueRef FMaterialEmitter::SetMaterialCacheSampleSource(FMaterialCacheSampleParams& Params, MIR::FValueRef Source, MIR::FValueRef Options)
-{
-	return MaterialTranslation::SetMaterialCacheSampleSource(*this, Params, Source, Options);
-}
-
-MIR::FValueRef FMaterialEmitter::SampleMaterialCache(const FMaterialCacheSampleParams& Params)
-{
-	return MaterialTranslation::EmitMaterialCacheSample(*this, Params);
-}
-
 MIR::FValueRef FMaterialEmitter::TexCoord(int32 Index)
 {
-	if (Index < 0)
-	{
-		return Errorf(TEXT("Texture coordinate %d out of bounds (minimum index is 0)"), Index);
-	}
+	check(Index >= 0);
 	if (Index >= 8)
 	{
 		return Errorf(TEXT("Texture coordinate %d out of bounds (maximum index is 7)"), Index);
@@ -3358,432 +2931,6 @@ MIR::FValueRef FMaterialEmitter::ViewProperty(EMaterialExposedViewProperty Prope
 	return Result;
 }
 
-// The fade of the primitive culled by distance, which makes the material read it.
-struct FDistanceCullFadeExtern
-{
-	MIR::FExternInfo GetInfo() const
-	{
-		return {
-			.Name = TEXTVIEW("DistanceCullFade"),
-			.Type = MIR::FType::MakeFloatScalar(),
-			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
-		};
-	}
-
-	void Analyze(MIR::FExternAnalysisContext& Context)
-	{
-		FMaterialModuleData::Get(*Context.Module).CompilationOutput.bUsesDistanceCullFade = true;
-	}
-
-	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-	{
-		Printer << TEXTVIEW("GetDistanceCullFade()");
-	}
-};
-
-MIR::FValueRef FMaterialEmitter::Noise(MIR::FValueRef WorldPosition, MIR::FValueRef FilterWidth, const FNoiseParams& Params)
-{
-	return MaterialTranslation::EmitNoise(*this, WorldPosition, FilterWidth, Params);
-}
-
-MIR::FValueRef FMaterialEmitter::Noise(MIR::FValueRef WorldPosition, MIR::FValueRef FilterWidth, MIR::FValueRef Options)
-{
-	return MaterialTranslation::EmitNoise(*this, WorldPosition, FilterWidth, Options);
-}
-
-MIR::FValueRef FMaterialEmitter::VectorNoise(MIR::FValueRef Position, EVectorNoiseFunction Function, int32 Quality, bool bTiling, float TileSize)
-{
-	return MaterialTranslation::EmitVectorNoise(*this, Position, Function, Quality, bTiling, TileSize);
-}
-
-MIR::FValueRef FMaterialEmitter::Sobol(MIR::FValueRef Cell, MIR::FValueRef Index, MIR::FValueRef Seed)
-{
-	return MaterialTranslation::EmitSobol(*this, Cell, Index, Seed);
-}
-
-MIR::FValueRef FMaterialEmitter::TemporalSobol(MIR::FValueRef Index, MIR::FValueRef Seed)
-{
-	return MaterialTranslation::EmitTemporalSobol(*this, Index, Seed);
-}
-
-MIR::FValueRef FMaterialEmitter::SRGBColorToWorkingColorSpace(MIR::FValueRef Color)
-{
-	Color = CheckIsVector(Color, 3, 4);
-	if (Color.IsNullOrPoison() || UE::Color::FColorSpace::GetWorking().IsSRGB())
-	{
-		return Color;
-	}
-
-	const UE::Color::FColorSpaceTransform& Transform = UE::Color::FColorSpaceTransform::GetSRGBToWorkingColorSpace();
-	const MIR::FValueRef R = Dot(Color, ConstantFloat3({ (float)Transform.M[0][0], (float)Transform.M[1][0], (float)Transform.M[2][0] }));
-	const MIR::FValueRef G = Dot(Color, ConstantFloat3({ (float)Transform.M[0][1], (float)Transform.M[1][1], (float)Transform.M[2][1] }));
-	const MIR::FValueRef B = Dot(Color, ConstantFloat3({ (float)Transform.M[0][2], (float)Transform.M[1][2], (float)Transform.M[2][2] }));
-
-	return Color->Type.IsVector(4) ? Vector4(R, G, B, Subscript(Color, 3)) : Vector3(R, G, B);
-}
-
-const MIR::FAggregate* MaterialTranslation::GetHairAttributesAggregate()
-{
-	static MIR::FAggregateAttribute Attributes[] =
-	{
-		{ .Name = TEXT("U"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("V"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("Length"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("Radius"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("Seed"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("Tangent"), .Type = MIR::FType::MakeFloatVector(3) },
-		{ .Name = TEXT("RootUV"), .Type = MIR::FType::MakeFloatVector(2) },
-		{ .Name = TEXT("BaseColor"), .Type = MIR::FType::MakeFloatVector(3) },
-		{ .Name = TEXT("Roughness"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("Depth"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("Coverage"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("AuxilaryData"), .Type = MIR::FType::MakeFloatVector(4) },
-		{ .Name = TEXT("AtlasUVs"), .Type = MIR::FType::MakeFloatVector(2) },
-		{ .Name = TEXT("GroupIndex"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("AO"), .Type = MIR::FType::MakeFloatScalar() },
-		{ .Name = TEXT("ClumpID"), .Type = MIR::FType::MakeFloatScalar() },
-	};
-	static const MIR::FAggregate Aggregate = MIR::FAggregate::Declare(TEXT("FHairAttributes"), Attributes);
-	return &Aggregate;
-}
-
-MIR::FValueRef FMaterialEmitter::HairAttributes(bool bTangentSpace)
-{
-	auto Read = [this](MIR::EExternSimpleType Type, const TCHAR* Code, MIR::FValueRef Argument = {})
-	{
-		return Argument ? Extern<MIR::FExternSimpleHLSL>({ Type, Code }, Argument) : Extern<MIR::FExternSimpleHLSL>({ Type, Code });
-	};
-	const MIR::FValueRef UV = Read(MIR::EExternSimpleType::Float2, TEXT("MaterialExpressionGetHairUV(Parameters)"));
-	const MIR::FValueRef Dimensions = Read(MIR::EExternSimpleType::Float2, TEXT("MaterialExpressionGetHairDimensions(Parameters)"));
-	const MIR::FValueRef Values[] =
-	{
-		Subscript(UV, 0),
-		Subscript(UV, 1),
-		Subscript(Dimensions, 0),
-		Subscript(Dimensions, 1),
-		Read(MIR::EExternSimpleType::Float1, TEXT("MaterialExpressionGetHairSeed(Parameters)")),
-		Read(MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionGetHairTangent(Parameters, $0)"), ConstantBool(bTangentSpace)),
-		Read(MIR::EExternSimpleType::Float2, TEXT("MaterialExpressionGetHairRootUV(Parameters)")),
-		Read(MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionGetHairBaseColor(Parameters)")),
-		Read(MIR::EExternSimpleType::Float1, TEXT("MaterialExpressionGetHairRoughness(Parameters)")),
-		Read(MIR::EExternSimpleType::Float1, TEXT("MaterialExpressionGetHairDepth(Parameters)")),
-		Read(MIR::EExternSimpleType::Float1, TEXT("MaterialExpressionGetHairCoverage(Parameters)")),
-		Read(MIR::EExternSimpleType::Float4, TEXT("MaterialExpressionGetHairAuxilaryData(Parameters)")),
-		Read(MIR::EExternSimpleType::Float2, TEXT("MaterialExpressionGetAtlasUVs(Parameters)")),
-		Read(MIR::EExternSimpleType::Float1, TEXT("MaterialExpressionGetHairGroupIndex(Parameters)")),
-		Read(MIR::EExternSimpleType::Float1, TEXT("MaterialExpressionGetHairAO(Parameters)")),
-		Subscript(Read(MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionGetHairClumpID(Parameters)")), 0),
-	};
-	return Aggregate(MaterialTranslation::GetHairAttributesAggregate(), {}, Values);
-}
-
-MIR::FValueRef FMaterialEmitter::HairColor(MIR::FValueRef Melanin, MIR::FValueRef Redness, MIR::FValueRef DyeColor)
-{
-	return Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionGetHairColorFromMelanin($0, $1, $2)") },
-		CastToFloat(Melanin, 1), CastToFloat(Redness, 1), CastToFloat(DyeColor, 3));
-}
-
-MIR::FValueRef FMaterialEmitter::PostVolumeUserFlagTest(MIR::FValueRef BitIndex)
-{
-	BitIndex = CastToInt(BitIndex, 1);
-	if (BitIndex.IsNullOrPoison())
-	{
-		return BitIndex;
-	}
-	if (const TOptional<MIR::TInteger> Constant = BitIndex->TryGetConstantInteger(); Constant && *Constant < 0)
-	{
-		return Error(TEXT("Invalid constant bit index provided."));
-	}
-	return Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("PostVolumeUserFlagTest($0)") }, BitIndex);
-}
-
-MIR::FValueRef FMaterialEmitter::MapARPassthroughCameraUV(MIR::FValueRef UV)
-{
-	UV = CastToFloat(UV, 2);
-	if (UV.IsNullOrPoison())
-	{
-		return UV;
-	}
-	const MIR::FValueRef UVPair0 = Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("ResolvedView.XRPassthroughCameraUVs[0]") });
-	const MIR::FValueRef UVPair1 = Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("ResolvedView.XRPassthroughCameraUVs[1]") });
-	const MIR::FValueRef ULerp = Lerp(UVPair0, UVPair1, Subscript(UV, 0));
-	return Lerp(Swizzle(ULerp, MIR::FSwizzleMask::XY()), Swizzle(ULerp, MIR::FSwizzleMask::ZW()), Subscript(UV, 1));
-}
-
-static MIR::FValueRef EmitPhysicsField(FMaterialEmitter& Em, MIR::FValueRef InWorldPosition, EFieldOutputType OutputType, int32 Target, bool bSample)
-{
-	// TODO: add physics field sampling to mobile
-	if (Em.GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
-	{
-		return OutputType == Field_Output_Vector ? Em.ConstantFloat3({ 0.0f, 0.0f, 0.0f }) : Em.ConstantFloat(0.0f);
-	}
-	if (const MIR::FValueRef Error = Em.CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::SM5))
-	{
-		return Error;
-	}
-
-	// LWC_TODO: LWC aware physics field
-	const MIR::FValueRef Position = Em.Cast(InWorldPosition ? InWorldPosition : Em.WorldPosition(WPT_Default), MIR::FType::MakeFloatVector(3));
-	const TCHAR* Code = OutputType == Field_Output_Vector
-		? (bSample ? TEXT("MatPhysicsField_SamplePhysicsVectorField($0, $1)") : TEXT("MatPhysicsField_EvalPhysicsVectorField($0, $1)"))
-		: OutputType == Field_Output_Scalar
-		? (bSample ? TEXT("MatPhysicsField_SamplePhysicsScalarField($0, $1)") : TEXT("MatPhysicsField_EvalPhysicsScalarField($0, $1)"))
-		: (bSample ? TEXT("MatPhysicsField_SamplePhysicsIntegerField($0, $1)") : TEXT("MatPhysicsField_EvalPhysicsIntegerField($0, $1)"));
-	const MIR::EExternSimpleType Type = OutputType == Field_Output_Vector ? MIR::EExternSimpleType::Float3 : MIR::EExternSimpleType::Float1;
-	return Em.Extern<MIR::FExternSimpleHLSL>({ Type, Code }, Position, Em.ConstantInt(Target));
-}
-
-MIR::FValueRef FMaterialEmitter::PhysicsField(MIR::FValueRef InWorldPosition, EFieldVectorType Target, bool bSample)
-{
-	return EmitPhysicsField(*this, InWorldPosition, Field_Output_Vector, Target, bSample);
-}
-
-MIR::FValueRef FMaterialEmitter::PhysicsField(MIR::FValueRef InWorldPosition, EFieldScalarType Target, bool bSample)
-{
-	return EmitPhysicsField(*this, InWorldPosition, Field_Output_Scalar, Target, bSample);
-}
-
-MIR::FValueRef FMaterialEmitter::PhysicsField(MIR::FValueRef InWorldPosition, EFieldIntegerType Target, bool bSample)
-{
-	return EmitPhysicsField(*this, InWorldPosition, Field_Output_Integer, Target, bSample);
-}
-
-struct FSpeedTreeExtern
-{
-	bool bAccurateWindVelocities;
-
-	MIR::FExternInfo GetInfo() const
-	{
-		return
-		{
-			.Name = TEXT("SpeedTree"),
-			.Type = MIR::FType::MakeFloatVector(3),
-			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
-		};
-	}
-
-	void Analyze(MIR::FExternAnalysisContext& Context)
-	{
-		FMaterialModuleData::Get(*Context.Module).EnvironmentDefines.Add(TEXT("USES_SPEEDTREE"));
-	}
-
-	void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
-	{
-		Context.CheckStage(Stage, MIR::EStageMask::Vertex, TEXT("MaterialExpressionSpeedTree"));
-		int32& NumVertexTexCoords = FMaterialModuleData::Get(*Context.Module).NumVertexTexCoords;
-		NumVertexTexCoords = FMath::Max(NumVertexTexCoords, 8);
-	}
-
-	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-	{
-		// Only generate previous frame's computations if required and opted-in
-		Printer << (bAccurateWindVelocities
-			? TEXTVIEW("GetSpeedTreeVertexOffset(Parameters, $0, $1, $2, $3, $4, $5)")
-			: TEXTVIEW("Get<PREV>SpeedTreeVertexOffset(Parameters, $0, $1, $2, $3, $4, $5)"));
-	}
-};
-
-MIR::FValueRef FMaterialEmitter::SpeedTree(MIR::FValueRef Geometry, MIR::FValueRef Wind, MIR::FValueRef LOD, float BillboardThreshold, bool bUseExtraBend, MIR::FValueRef ExtraBend, bool bAccurateWindVelocities)
-{
-	if (GetMaterialInterface()->GetUsageByFlag(MATUSAGE_SkeletalMesh))
-	{
-		return Error(TEXT("SpeedTree node not currently supported for Skeletal Meshes, please disable usage flag."));
-	}
-	return Extern<FSpeedTreeExtern>({ bAccurateWindVelocities },
-		CastToInt(Geometry, 1),
-		CastToInt(Wind, 1),
-		CastToInt(LOD, 1),
-		ConstantFloat(BillboardThreshold),
-		ConstantBool(bUseExtraBend),
-		ExtraBend ? CastToVector(ExtraBend, 3) : ConstantFloat3({ 0.0f, 0.0f, 0.0f }));
-}
-
-struct FShadingModelExtern
-{
-	EMaterialShadingModel Id;
-
-	MIR::FExternInfo GetInfo() const
-	{
-		return {
-			.Name  = TEXTVIEW("ShadingModel"),
-			.Type  = MIR::FType::MakeIntScalar(),
-			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
-		};
-	}
-
-	void Analyze(MIR::FExternAnalysisContext& Context)
-	{
-		check(Id < MSM_NUM);
-		FMaterialModuleData::Get(*Context.Module).AddShadingModel(Id);
-	}
-
-	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-	{
-		// Analysis may have collapsed the set to a single model. Emit that one rather than this one, so the value written
-		// to the GBuffer matches the compiled permutation.
-		const FMaterialShadingModelField CompiledShadingModels = FMaterialModuleData::Get(*Printer.Module).ShadingModelsFromCompilation;
-		const EMaterialShadingModel EmittedId = CompiledShadingModels.CountShadingModels() == 1
-			? CompiledShadingModels.GetFirstShadingModel()
-			: Id;
-		Printer << (uint32)EmittedId;
-	}
-};
-
-MIR::FValueRef FMaterialEmitter::ShadingModel(EMaterialShadingModel Model)
-{
-	if ((uint32)Model >= MSM_NUM)
-	{
-		return Errorf(TEXT("Shading model %d is not one."), (int32)Model);
-	}
-
-	// A shading model the platform masks out falls back to the default lit one.
-	if ((GetPlatformShadingModelsMask(GetShaderPlatform()) & (1u << (uint32)Model)) == 0)
-	{
-		MaterialTranslation::SetSubstrateShadingModelOverriddenToDefaultLit(*this);
-		Model = MSM_DefaultLit;
-	}
-	return Extern<FShadingModelExtern>({ Model });
-}
-
-MIR::FValueRef FMaterialEmitter::SceneTexture(ESceneTextureId Id)
-{
-	return MaterialTranslation::EmitSceneTexture(*this, Id);
-}
-
-MIR::FValueRef FMaterialEmitter::UserSceneTexture(FName Name)
-{
-	return MaterialTranslation::EmitUserSceneTexture(*this, Name);
-}
-
-MIR::FValueRef FMaterialEmitter::SampleSceneTexture(MIR::FValueRef SceneTexture, MIR::FValueRef UV, bool bFiltered, bool bClamped)
-{
-	return MaterialTranslation::EmitSceneTextureSample(*this, SceneTexture, UV, bFiltered, bClamped);
-}
-
-MIR::FValueRef FMaterialEmitter::SceneTextureViewSize(MIR::FValueRef SceneTexture)
-{
-	return MaterialTranslation::EmitSceneTextureViewSize(*this, SceneTexture);
-}
-
-MIR::FValueRef FMaterialEmitter::SceneColor(MIR::FValueRef UV, bool bOffsetFraction)
-{
-	return MaterialTranslation::EmitSceneColorSample(*this, UV, bOffsetFraction);
-}
-
-MIR::FValueRef FMaterialEmitter::SceneDepth(MIR::FValueRef UV, bool bOffsetFraction)
-{
-	return MaterialTranslation::EmitSceneDepthSample(*this, UV, bOffsetFraction);
-}
-
-MIR::FValueRef FMaterialEmitter::SceneDepthWithoutWater(MIR::FValueRef UV, bool bOffsetFraction, MIR::FValueRef FallbackDepth)
-{
-	return MaterialTranslation::EmitSceneDepthWithoutWaterSample(*this, UV, bOffsetFraction, FallbackDepth);
-}
-
-MIR::FValueRef FMaterialEmitter::SampleDBufferTexture(EDBufferTextureId Id, MIR::FValueRef UV)
-{
-	return MaterialTranslation::EmitDBufferTextureSample(*this, Id, UV);
-}
-
-MIR::FValueRef FMaterialEmitter::SamplePathTracingBufferTexture(EPathTracingBufferTextureId Id, MIR::FValueRef UV)
-{
-	return MaterialTranslation::EmitPathTracingBufferTextureSample(*this, Id, UV);
-}
-
-ERHIFeatureLevel::Type FMaterialEmitter::GetFeatureLevelToCompile() const
-{
-	return MaterialTranslation::GetFeatureLevelToCompile(GetShaderPlatform(), GetFeatureLevel());
-}
-
-ERHIShadingPath::Type FMaterialEmitter::GetShadingPathToCompile() const
-{
-	return MaterialTranslation::GetShadingPathToCompile(GetShaderPlatform(), GetFeatureLevel());
-}
-
-bool FMaterialEmitter::IsDistanceFieldsEnabled() const
-{
-	return MaterialTranslation::IsDistanceFieldsEnabled(GetShaderPlatform());
-}
-
-MIR::FValueRef FMaterialEmitter::DistanceCullFade()
-{
-	// Bakes render the material fully faded in.
-	if (IsMaterialExport() || IsLightmassExport())
-	{
-		return ConstantFloat(1.0f);
-	}
-	return Extern<FDistanceCullFadeExtern>({});
-}
-
-struct FDynamicParameterExtern
-{
-	FVector4f Default;
-	uint32 ParameterIndex;
-
-	MIR::FExternInfo GetInfo() const
-	{
-		return {
-			.Name = TEXTVIEW("DynamicParameter"),
-			.Type = MIR::FType::MakeFloatVector(4),
-			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
-		};
-	}
-
-	void Analyze(MIR::FExternAnalysisContext& Context)
-	{
-		TMap<FName, int32>& IntegerEnvironmentDefines = FMaterialModuleData::Get(*Context.Module).IntegerEnvironmentDefines;
-		IntegerEnvironmentDefines.Add(TEXT("USE_DYNAMIC_PARAMETERS"), 1);
-		IntegerEnvironmentDefines.FindOrAdd(TEXT("DYNAMIC_PARAMETERS_MASK")) |= 1 << ParameterIndex;
-	}
-
-	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-	{
-		if (Printer.Differential != MIR::EExternDifferential::None)
-		{
-			Printer << TEXT("0");
-			return;
-		}
-		Printer << TEXTVIEW("GetDynamicParameter(Parameters.Particle, MaterialFloat4(")
-			    << Default.X << TEXTVIEW(", ") << Default.Y << TEXTVIEW(", ") << Default.Z << TEXTVIEW(", ") << Default.W << TEXTVIEW("), ")
-			    << ParameterIndex << TEXTVIEW(")");
-	}
-
-	void EmitDebugInfo(FString& Out) const
-	{
-		Out.Appendf(TEXT("Default=(%f, %f, %f, %f) ParameterIndex=%d"), Default.X, Default.Y, Default.Z, Default.W, ParameterIndex);
-	}
-
-	void CopyTo(FDynamicParameterExtern& Other) const
-	{
-		Other.Default = Default;
-		Other.ParameterIndex = ParameterIndex;
-	}
-};
-
-MIR::FValueRef FMaterialEmitter::DynamicParameter(int32 Index, const FVector4f& Default)
-{
-	if (Index < 0 || Index > 3)
-	{
-		return Errorf(TEXT("The index of a dynamic parameter is from 0 to 3, got %d."), Index);
-	}
-	return Extern<FDynamicParameterExtern>({ Default, static_cast<uint32>(Index) });
-}
-
-MIR::FValueRef FMaterialEmitter::DistanceToNearestSurface(MIR::FValueRef WorldPosition)
-{
-	return MaterialTranslation::EmitDistanceToNearestSurface(*this, WorldPosition);
-}
-
-MIR::FValueRef FMaterialEmitter::DistanceFieldGradient(MIR::FValueRef WorldPosition)
-{
-	return MaterialTranslation::EmitDistanceFieldGradient(*this, WorldPosition);
-}
-
-MIR::FValueRef FMaterialEmitter::DistanceFieldApproxAO(MIR::FValueRef WorldPosition, MIR::FValueRef Normal, MIR::FValueRef BaseDistance, MIR::FValueRef Radius, uint32 NumSteps, float StepScale)
-{
-	return MaterialTranslation::EmitDistanceFieldApproxAO(*this, WorldPosition, Normal, BaseDistance, Radius, NumSteps, StepScale);
-}
-
 MIR::FValueRef FMaterialEmitter::GameTime()
 {
 	// Lightmass renders a single still frame.
@@ -3927,10 +3074,7 @@ MIR::FValueRef FMaterialEmitter::CustomPrimitiveDataFloat1(int32 Index, const UM
 		return Error(TEXT("Custom Primitive Data cannot be usd in materials with the UI domain."));
 	}
 
-	if (Index < 0)
-	{
-		return Errorf(TEXT("Custom primitive data index %d is negative."), Index);
-	}
+	check(Index >= 0);
 	return Extern<FCustomPrimitiveExtern>({ Index });
 }
 
@@ -3943,23 +3087,22 @@ MIR::FValueRef FMaterialEmitter::CustomPrimitiveDataFloat4(int32 Index, const UM
 		CustomPrimitiveDataFloat1(Index + 3, SourceExpression));
 }
 
-bool FMaterialEmitter::IsStaticSwitchBranchDynamic(FName ParameterName, bool bDynamicBranch) const
+bool FMaterialEmitter::IsStaticSwitchBranchDynamic(const UMaterialExpressionStaticBoolParameter* Parameter)
 {
-	if (bDynamicBranch)
+	if (Parameter->DynamicBranch)
 	{
 		return true;
 	}
 
-	const UMaterial* Material = GetBaseMaterial();
 	const FStaticParameterSet* StaticParameters = GetStaticParameterSet();
-	if (!Material || !StaticParameters)
+	if (!BaseMaterial || !StaticParameters)
 	{
 		return false;
 	}
 
 	// The id's switches are the set's switches minus the forced-dynamic ones, so equal counts mean none is forced. Without
 	// an id the override registry decides, and it forces nothing while no overrides exist.
-	const FMaterialShaderMapId* ShaderMapId = GetShaderMapId();
+	const FMaterialShaderMapId* ShaderMapId = ModuleParams->ShaderMapId;
 	const bool bNoneForced = ShaderMapId
 		? ShaderMapId->GetStaticSwitchParameters().Num() == StaticParameters->StaticSwitchParameters.Num()
 		: !UMaterialStaticSwitchBranchOverrideRegistry::MayHaveOverrides();
@@ -3970,7 +3113,7 @@ bool FMaterialEmitter::IsStaticSwitchBranchDynamic(FName ParameterName, bool bDy
 
 	// Resolves the parameter owner the same way the static switch value lookup does.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(ParameterName);
+	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(Parameter->GetParameterName());
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const auto MatchesParameter = [&ParameterInfo](const FStaticSwitchParameter& Candidate) { return Candidate.ParameterInfo == ParameterInfo; };
 	if (!StaticParameters->StaticSwitchParameters.ContainsByPredicate(MatchesParameter))
@@ -3984,61 +3127,7 @@ bool FMaterialEmitter::IsStaticSwitchBranchDynamic(FName ParameterName, bool bDy
 	{
 		return !ShaderMapId->GetStaticSwitchParameters().ContainsByPredicate(MatchesParameter);
 	}
-	return Material->IsStaticSwitchForcedDynamic(ParameterInfo.Name, GetShaderPlatform());
-}
-
-void FMaterialEmitter::ApplyParameterOverrides(FName ParameterName, FMaterialParameterMetadata& InOutMetadata) const
-{
-	// Function or layer overrides. An override without an asset keeps the default one; fonts take none (legacy parity).
-	const FMaterialParameterValue DefaultValue = InOutMetadata.Value;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(ParameterName);
-	if (DefaultValue.Type != EMaterialParameterType::Font)
-	{
-		ApplySubgraphParameterOverride(ParameterName, InOutMetadata);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	if (!GetParameterValueObject(InOutMetadata.Value) && GetParameterValueObject(DefaultValue))
-	{
-		InOutMetadata.Value = DefaultValue;
-	}
-
-	const FStaticParameterSet* StaticParameters = GetStaticParameterSet();
-	if (!StaticParameters)
-	{
-		return;
-	}
-
-	switch (InOutMetadata.Value.Type)
-	{
-		case EMaterialParameterType::StaticSwitch:
-			for (const FStaticSwitchParameter& Param : StaticParameters->GetRuntime().StaticSwitchParameters)
-			{
-				if (Param.ParameterInfo == ParameterInfo)
-				{
-					InOutMetadata.Value.Bool[0] = Param.Value;
-					break;
-				}
-			}
-			break;
-
-		case EMaterialParameterType::StaticComponentMask:
-			for (const FStaticComponentMaskParameter& Param : StaticParameters->EditorOnly.StaticComponentMaskParameters)
-			{
-				if (Param.ParameterInfo == ParameterInfo)
-				{
-					InOutMetadata.Value.Bool[0] = Param.R;
-					InOutMetadata.Value.Bool[1] = Param.G;
-					InOutMetadata.Value.Bool[2] = Param.B;
-					InOutMetadata.Value.Bool[3] = Param.A;
-					break;
-				}
-			}
-			break;
-
-		default:
-			break;
-	}
+	return BaseMaterial->IsStaticSwitchForcedDynamic(ParameterInfo.Name, GetShaderPlatform());
 }
 
 #endif // WITH_EDITOR

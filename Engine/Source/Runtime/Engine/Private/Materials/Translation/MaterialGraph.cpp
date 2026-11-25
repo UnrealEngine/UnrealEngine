@@ -33,7 +33,7 @@ static FMaterialSubgraphContext* CreateSubgraphContext(FMemStackBase& Allocator,
 	return Ctx;
 }
 
-FString MaterialTranslation::FormatSubgraphCallChain(const FMaterialSubgraphContext* Subgraph)
+FString FormatSubgraphCallChain(const FMaterialSubgraphContext* Subgraph)
 {
 	// Collect the subgraph calls inner-most first, then print them in reverse to get the call sequence.
 	TArray<const FMaterialSubgraphContext*, TInlineAllocator<8>> Chain;
@@ -67,7 +67,7 @@ static FMaterialGraph::FOutputKey MakeOutputKey(const FExpressionOutput* Output,
 static void EnterExpression(FMaterialGraph& Graph, const FMaterialGraph::FExpressionKey& Build)
 {
 	Graph.Current = Build;
-	Graph.Frontend->SetCurrentSource(Graph.Frontend->FindOrAddSource(Build.Expression, Build.Context));
+	Graph.Emitter.SetCurrentSource(Graph.Frontend->FindOrAddSource(Build.Expression, Build.Context));
 }
 
 // Compatibility mode only: honor the legacy connection-mask form.
@@ -187,7 +187,7 @@ static FString FormatCycle(const FMaterialGraph& Graph, const FMaterialGraph::FE
 			Line.Appendf(TEXT(" [Output %d]"), Key.RequestedOutput);
 		}
 
-		const FString CallChain = MaterialTranslation::FormatSubgraphCallChain(Key.Context);
+		const FString CallChain = FormatSubgraphCallChain(Key.Context);
 		if (!CallChain.IsEmpty())
 		{
 			Line.Appendf(TEXT(" (CalledFrom: %s)"), *CallChain);
@@ -467,7 +467,7 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 	if (!Output && Expression->GetOutputs().IsEmpty())
 	{
 		FString Message = FString::Printf(TEXT("Input is connected to '%s', which has no outputs (Missing Material Function?)."), *Expression->GetName());
-		MaterialTranslation::AppendMissingPackageDependencies(Expression, Message);
+		AppendMissingPackageDependencies(Expression, Message);
 		MIR::FValue* Error = Emitter.Error(Message);
 		return Error;
 	}
@@ -482,7 +482,7 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 			// Subgraph scope exists but output index is out of range, stale connection.
 			// Builder-level resolution: no value slot to flow a deferred error through, so
 			// report unconditionally in every profile, like the cycle error below.
-			Frontend->AddError(Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Subgraph expression '%s': invalid output index %d."), *Expression->GetName(), CurrentOutputIndex));
+			Module->AddError(Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Subgraph expression '%s': invalid output index %d."), *Expression->GetName(), CurrentOutputIndex));
 			break;
 		}
 		const FMaterialSubgraphOutputMapping& OutputMapping = SubgraphCtx->Outputs[CurrentOutputIndex];
@@ -517,7 +517,7 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 			{
 				return {};
 			}
-			Frontend->AddError(Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(*this, Key)));
+			Module->AddError(Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(*this, Key)));
 			return MIR::FInvalid::Get();
 
 		case EPushResult::Built:
@@ -588,11 +588,11 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestSubgraphInputValue(int32 InputInd
 	}
 
 	// Request the value in the parent scope, where errors and values the request emits belong too.
-	const FMaterialValueSource* InnerSource = Frontend->GetCurrentSource();
+	const MIR::FValueSource* InnerSource = Emitter.GetCurrentSource();
 	Current.Context = SubgraphCtx->Parent;
-	Frontend->SetCurrentSource(Frontend->FindOrAddSource(Current.Expression, SubgraphCtx->Parent));
+	Emitter.SetCurrentSource(Frontend->FindOrAddSource(Current.Expression, SubgraphCtx->Parent));
 	TOptional<MIR::FValue*> Result = RequestInputValue(SubgraphInput, Variant);
-	Frontend->SetCurrentSource(InnerSource);
+	Emitter.SetCurrentSource(InnerSource);
 	Current.Context = SubgraphCtx;
 
 	// Push a parent-side connection insight so the edge into the subgraph expression gets colored.

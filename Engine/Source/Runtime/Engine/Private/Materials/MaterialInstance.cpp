@@ -7557,7 +7557,7 @@ void UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(bool bUpdat
 	TArray<FMaterialResourceDeferredDeletionArray> ResourcesToFree;
 	ResourcesToFree.SetNum(MaterialInstanceArray.Num());
 
-	MaterialTranslation::CacheMaterialsForBulkRecompile(MaterialInstanceArray.Num(), 0,
+	CacheMaterialsForBulkRecompile(MaterialInstanceArray.Num(), 0,
 		[&MaterialInstanceArray, &ResourcesToFree, PrecompileMode](int32 InstanceIndex)
 		{
 			((UMaterialInstance*)MaterialInstanceArray[InstanceIndex])->BeginCacheResourceShadersForRendering(PrecompileMode, ResourcesToFree[InstanceIndex]);

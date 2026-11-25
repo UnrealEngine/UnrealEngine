@@ -55,24 +55,6 @@ TArray<FMaterialCacheAttributeDecl> UMaterialCacheVirtualTextureTag::GetResolved
 	return Out;
 }
 
-void UMaterialCacheVirtualTextureTag::GetLayout(UMaterialCacheVirtualTextureTag* Tag, TArray<FMaterialCacheAttributeDecl>& OutAttributes, FMaterialCacheTagLayout& OutLayout)
-{
-	if (Tag)
-	{
-		OutAttributes = Tag->GetResolvedAttributes();
-		OutLayout = Tag->GetRuntimeLayout();
-		return;
-	}
-
-	OutAttributes.Reset();
-	OutAttributes.Append(DefaultMaterialCacheAttributes, UE_ARRAY_COUNT(DefaultMaterialCacheAttributes));
-	ResolveMaterialCacheAttributeNames(OutAttributes);
-
-	OutLayout.Guid = FGuid();
-	OutLayout.Layers.Reset();
-	PackMaterialCacheAttributeLayers(TConstArrayView<FMaterialCacheAttributeDecl>(OutAttributes), OutLayout.Layers);
-}
-
 void UMaterialCacheVirtualTextureTag::PostLoad()
 {
 	Super::PostLoad();

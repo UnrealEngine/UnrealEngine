@@ -67,7 +67,7 @@ struct FMaterialLayerTest : public FGCObject
 			.QualityLevel = EMaterialQualityLevel::High,
 			.OutCompileErrors = &Errors,
 		};
-		return MaterialTranslation::TranslateMaterialLayer(Params, Translation);
+		return TranslateMaterialLayer(Params, Translation);
 	}
 
 	bool TranslateOrError(FAutomationTestBase& Test, UMaterialFunctionInterface& InLayerRoot)

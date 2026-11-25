@@ -57,13 +57,8 @@ struct FMaterialSubgraphContext
 	FMaterialSubgraphOutputMapping Outputs[];
 };
 
-namespace MaterialTranslation
-{
-
 // Returns the "outer -> ... -> inner" chain of the subgraph calls Subgraph was instantiated through, empty at root.
 FString FormatSubgraphCallChain(const FMaterialSubgraphContext* Subgraph);
-
-} // namespace MaterialTranslation
 
 // The state of a material expression graph build: the values bound to expression outputs, the subgraph instances, the
 // build stack, and the scope (expression, subgraph instance, variant and requested output) the

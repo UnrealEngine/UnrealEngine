@@ -3436,7 +3436,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 			// Nothing in memory and no full shader map load, so FinishCacheShaders will translate. Lets a bulk recompile overlap the lookup.
 			if (!ShaderMap && !CacheShadersPending.IsValid() && !FPlatformProperties::RequiresCookedData() && !IsUsedForMaterialStats())
 			{
-				MaterialTranslation::QueueMaterialTranslationPrefetch(*this, ShaderMapId);
+				QueueMaterialTranslationPrefetch(*this, ShaderMapId);
 			}
 
 			if (IsUsedForMaterialStats())
@@ -4042,7 +4042,7 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStat
 		Params.TargetInsights = MaterialInsights.Get();
 	}
 
-	return MaterialTranslation::TranslateMaterialToHLSL(Params, OutCompilationOutput, OutMaterialEnvironment);
+	return TranslateMaterialToHLSL(Params, OutCompilationOutput, OutMaterialEnvironment);
 }
 
 /**
@@ -5323,7 +5323,7 @@ bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 				LegacyParams.StaticParameters = &StaticParameterSet;
 				LegacyParams.ShaderMapId = &ShaderMapId;
 				LegacyParams.bAllowPixelDepthOffset = AllowPixelDepthOffset();
-				MaterialTranslation::TranslateMaterialToHLSL(LegacyParams, LegacyNewCompilationOutput, LegacyMaterialEnvironment);
+				TranslateMaterialToHLSL(LegacyParams, LegacyNewCompilationOutput, LegacyMaterialEnvironment);
 			}
 
 			if (CVarMaterialEdPreshaderDumpToHLSL.GetValueOnGameThread())
@@ -6042,7 +6042,7 @@ void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* Mat
 	Params.bForceDisableTranslationDDC = true;
 	Params.bForceLegacyCompatibilityValidation = true;
 
-	OutResult.bTranslationSuccess = MaterialTranslation::TranslateMaterialToHLSL(Params, TempOutput, MaterialEnvironment);
+	OutResult.bTranslationSuccess = TranslateMaterialToHLSL(Params, TempOutput, MaterialEnvironment);
 	OutResult.EstimatedNumTextureSamplesVS = TempOutput.EstimatedNumTextureSamplesVS;
 	OutResult.EstimatedNumTextureSamplesPS = TempOutput.EstimatedNumTextureSamplesPS;
 
@@ -8265,7 +8265,7 @@ public:
 			TranslateParams.OutCompileErrors = OutErrors;
 
 			MIR::FModule Module;
-			return MaterialTranslation::TranslateMaterialToMIR(TranslateParams, Module, OutCompilationOutput);
+			return TranslateMaterialToMIR(TranslateParams, Module, OutCompilationOutput);
 		}
 		else
 		{

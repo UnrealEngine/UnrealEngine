@@ -18,7 +18,6 @@ class UMaterialExpression;
 namespace MIR
 {
 	class FModule;
-	struct IFrontend;
 };
 
 // This limitation is required so that the operator array is never reallocated, invalidating references to it while parsing the Substrate tree within SubstrateGenerateMaterialTopologyTree for instance.
@@ -231,13 +230,12 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	FSubstrateTranslatorData();
 	virtual ~FSubstrateTranslatorData();
 
-	/** The legacy translator passes its compiler, the new one its module, frontend and target quality level instead. */
+	/** The legacy translator gives its compiler. The new translator gives its module instead, and the quality level it targets. */
 	void Initialize(
 		UMaterialInterface* MaterialInterface,
 		FMaterialCompilationOutput& MaterialCompilationOutput,
 		FMaterialCompiler* CompilerLegacy,
 		MIR::FModule* CompilerNewModule = nullptr,
-		MIR::IFrontend* CompilerNewFrontend = nullptr,
 		EMaterialQualityLevel::Type CompilerNewQualityLevel = EMaterialQualityLevel::Num);
 
 	EShaderPlatform GetShaderPlatform();
@@ -324,7 +322,6 @@ private:
 	FMaterialCompilationOutput*		MaterialCompilationOutput;
 	FMaterialCompiler*				CompilerLegacy;
 	MIR::FModule*					CompilerNewModule;
-	MIR::IFrontend*					CompilerNewFrontend;
 
 	EMaterialQualityLevel::Type		CookTargetedMaterialQualityLevel; // the cook targeted material quality level
 

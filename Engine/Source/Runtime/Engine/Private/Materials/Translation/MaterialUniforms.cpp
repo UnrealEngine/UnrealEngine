@@ -162,10 +162,16 @@ struct FMaterialUniformRegistrar
 	{
 	}
 
-	// A texture is registered once for itself and once for each value read from it: the frontend drops the repeated errors.
-	void ReportError(const MIR::FValue* Uniform, FStringView Message)
+	void ReportError(const MIR::FValue* Uniform, FString Message)
 	{
-		Frontend.AddError(Frontend.FindSource(Uniform), Message);
+		const MIR::FValueSource* Source = Frontend.FindSource(Uniform);
+
+		// A texture is registered once for itself and once for each value read from it.
+		if (Module.GetErrors().ContainsByPredicate([Source, &Message](const MIR::FModule::FError& Error) { return Error.Source == Source && Error.Message == Message; }))
+		{
+			return;
+		}
+		Module.AddError(Source, MoveTemp(Message));
 	}
 
 	void RegisterPrimitiveUniform(const MIR::FPrimitiveUniform* Uniform)
@@ -333,7 +339,7 @@ struct FMaterialUniformRegistrar
 
 } // namespace
 
-void MaterialTranslation::RegisterMaterialUniforms(MIR::FModule& Module, const MIR::FModuleAnalysisResult& Analysis, FMaterialFrontend& Frontend)
+void RegisterMaterialUniforms(MIR::FModule& Module, const MIR::FModuleAnalysisResult& Analysis, FMaterialFrontend& Frontend)
 {
 	FMaterialUniformRegistrar Registrar(Module, Frontend);
 	Registrar.RegisterUniforms(Analysis);

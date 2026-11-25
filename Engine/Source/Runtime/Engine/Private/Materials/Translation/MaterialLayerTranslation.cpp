@@ -14,7 +14,7 @@
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
-#include "Materials/Translation/VirtualTextureTranslation.h"
+#include "Materials/MaterialToMIRVirtualTexture.h"
 #include "Materials/Translation/MaterialTranslator_MIR.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/SubstrateTranslation.h"
@@ -23,7 +23,7 @@
 #include "MIR/MIRValues.h"
 #include "Misc/ScopeExit.h"
 
-namespace MaterialTranslation::Private
+namespace UE::MaterialTranslatorMIR
 {
 
 // Returns the settings the module of a layer root is generated with: the translation target of InParams, and the
@@ -55,6 +55,7 @@ static FMaterialModuleParams MakeLayerModuleParams(FTranslateMaterialLayerParams
 // nothing the host material would add to its outputs. Returns whether the module is still valid.
 static bool BuildLayerModule(FTranslation& T, UMaterialFunctionInterface& InLayerRoot, FExpressionInput& OutLayerRootInput)
 {
+	T.Emitter.Frontend = &T.Frontend;
 	T.Emitter.Initialize(T.Params, T.BuildUserData);
 
 	FMemMark MemMark { FMemStack::Get() };
@@ -62,19 +63,19 @@ static bool BuildLayerModule(FTranslation& T, UMaterialFunctionInterface& InLaye
 	T.Emitter.SetGraph(&T.Graph.GetValue());
 	ON_SCOPE_EXIT
 	{
-		T.Frontend.SetCurrentSource(nullptr);
+		T.Emitter.SetCurrentSource(nullptr);
 		T.Emitter.SetGraph(nullptr);
 	};
 
 	InitializeBuild(T);
-	MaterialTranslation::InitializeSubstrateTranslation(T.Emitter, T.Params);
+	InitializeSubstrateTranslation(T.Emitter, T.Params);
 
 	TArray<FFunctionExpressionInput> FunctionInputs;
 	TArray<FFunctionExpressionOutput> FunctionOutputs;
 	InLayerRoot.GetInputsAndOutputs(FunctionInputs, FunctionOutputs);
 	if (FunctionOutputs.Num() != 1)
 	{
-		T.Frontend.AddError(nullptr, FString::Printf(TEXT("Layer root '%s' must have exactly one output (it has %d)."), *InLayerRoot.GetName(), FunctionOutputs.Num()));
+		T.Module->AddError(nullptr, FString::Printf(TEXT("Layer root '%s' must have exactly one output (it has %d)."), *InLayerRoot.GetName(), FunctionOutputs.Num()));
 		return false;
 	}
 
@@ -91,32 +92,32 @@ static bool BuildLayerModule(FTranslation& T, UMaterialFunctionInterface& InLaye
 		T.Graph->ResetToRootScope();
 		RootValue = T.Graph->RequestInputValue(&OutLayerRootInput);
 	}
-	while (!T.Frontend.HasErrors() && !T.Graph->ExpressionStack.IsEmpty());
+	while (T.Module->IsValid() && !T.Graph->ExpressionStack.IsEmpty());
 
-	if (T.Frontend.HasErrors())
+	if (!T.Module->IsValid())
 	{
 		return false;
 	}
 
 	// The Material Cache tag and field stacks, and the outputs its write nodes defer, belong to the material being
 	// rendered, a palette has no way to merge them across layers yet.
-	if (MaterialTranslation::UsesMaterialCache(*T.Module))
+	if (MaterialToMIR::VirtualTexture::UsesMaterialCache(*T.Module))
 	{
-		T.Frontend.AddError(nullptr, FString::Printf(TEXT("Layer root '%s' uses the Material Cache, which layers do not support."), *InLayerRoot.GetName()));
+		T.Module->AddError(nullptr, FString::Printf(TEXT("Layer root '%s' uses the Material Cache, which layers do not support."), *InLayerRoot.GetName()));
 		return false;
 	}
 
 	MIR::FValue* const MaterialAttributesValue = RootValue.Get(nullptr);
 	if (!MaterialAttributesValue)
 	{
-		T.Frontend.AddError(nullptr, FString::Printf(TEXT("Layer root '%s' has no value connected to its output."), *InLayerRoot.GetName()));
+		T.Module->AddError(nullptr, FString::Printf(TEXT("Layer root '%s' has no value connected to its output."), *InLayerRoot.GetName()));
 		return false;
 	}
 
 	// A poison value carries its own deferred error, which reports when the root outputs are analyzed.
 	if (!MaterialAttributesValue->Type.IsPoison() && !T.Emitter.IsMaterialAttributes(MaterialAttributesValue->Type))
 	{
-		T.Frontend.AddError(nullptr, FString::Printf(TEXT("The output of layer root '%s' is not a MaterialAttributes value (it is a '%s' instead)."), *InLayerRoot.GetName(), *MaterialAttributesValue->Type.GetSpelling()));
+		T.Module->AddError(nullptr, FString::Printf(TEXT("The output of layer root '%s' is not a MaterialAttributes value (it is a '%s' instead)."), *InLayerRoot.GetName(), *MaterialAttributesValue->Type.GetSpelling()));
 		return false;
 	}
 
@@ -135,12 +136,12 @@ static bool BuildLayerModule(FTranslation& T, UMaterialFunctionInterface& InLaye
 		for (const MIR::EStage Stage : { MIR::Stage_Pixel, MIR::Stage_Compute })
 		{
 			const MIR::FValueRef StageValue = AttributeValue.IsValid() ? AttributeValue.To(AttributeValue->GetStageValue(Stage)) : AttributeValue;
-			MaterialTranslation::RequestMaterialPropertyPrecision(StageValue, Property);
+			RequestMaterialPropertyPrecision(StageValue, Property);
 			T.Emitter.RootOutput(T.ModuleData.EntryPoints.GetStageEntryPoint(Stage), Name, StageValue);
 		}
 	}
 
-	return !T.Frontend.HasErrors();
+	return T.Module->IsValid();
 }
 
 // Analyzes the IR graph built for the layer with the MIR module analyzer, and collects what the analysis found into
@@ -153,30 +154,30 @@ static bool AnalyzeLayerModule(FTranslation& T, FMaterialLayerTranslation& OutTr
 	// The layer owns its texture index space: the textures of its uniforms are appended as they resolve.
 	T.ModuleData.OwnedReferencedTextures.Emplace();
 
-	const MIR::FModuleAnalysisParams AnalysisParams = MakeModuleAnalysisParams(T);
+	const MIR::FModuleAnalyzerSettings Settings = MakeModuleAnalyzerSettings(T);
 
 	MIR::FModuleAnalysisResult Result;
-	const bool bAnalyzed = MIR::AnalyzeModule(AnalysisParams, Result);
+	const bool bAnalyzed = MIR::AnalyzeModule(*T.Module, Settings, Result);
 
 	// A layer has no vertex stage to write interpolators from.
 	if (Result.bUsesVertexInterpolator)
 	{
-		T.Frontend.AddError(nullptr, TEXT("A layer cannot use vertex interpolators, it is only evaluated in the pixel and the compute stage."));
+		T.Module->AddError(nullptr, TEXT("A layer cannot use vertex interpolators, it is only evaluated in the pixel and the compute stage."));
 	}
 
-	if (!bAnalyzed || T.Frontend.HasErrors())
+	if (!bAnalyzed || !T.Module->IsValid())
 	{
 		return false;
 	}
 
-	MaterialTranslation::RegisterMaterialUniforms(*T.Module, Result, T.Frontend);
-	if (T.Frontend.HasErrors())
+	RegisterMaterialUniforms(*T.Module, Result, T.Frontend);
+	if (!T.Module->IsValid())
 	{
 		return false;
 	}
 
 	// Record virtual texture feedback counts from the analyzed graph.
-	MaterialTranslation::PostAnalyzeVirtualTextures(*T.Module);
+	MaterialToMIR::VirtualTexture::PostAnalysis(*T.Module);
 
 	FMaterialCompilationOutput& CompilationOutput = T.ModuleData.CompilationOutput;
 	CompilationOutput.UniformExpressionSet.SetParameterCollections(T.ModuleData.ParameterCollections);
@@ -189,11 +190,11 @@ static bool AnalyzeLayerModule(FTranslation& T, FMaterialLayerTranslation& OutTr
 	return true;
 }
 
-} // namespace MaterialTranslation::Private
+} // namespace UE::MaterialTranslatorMIR
 
-bool MaterialTranslation::TranslateMaterialLayer(FTranslateMaterialLayerParams const& InParams, FMaterialLayerTranslation& OutTranslation)
+bool TranslateMaterialLayer(FTranslateMaterialLayerParams const& InParams, FMaterialLayerTranslation& OutTranslation)
 {
-	using namespace MaterialTranslation::Private;
+	using namespace UE::MaterialTranslatorMIR;
 
 	check(IsInGameThread());
 	check(InParams.LayerRoot);
@@ -219,13 +220,16 @@ bool MaterialTranslation::TranslateMaterialLayer(FTranslateMaterialLayerParams c
 	FExpressionInput LayerRootInput;
 	if (!BuildLayerModule(T, *InParams.LayerRoot, LayerRootInput))
 	{
-		ForwardModuleErrors(InParams.OutCompileErrors, InParams.OutErrorExpressions, T.Frontend);
+		ForwardModuleErrors(InParams.OutCompileErrors, InParams.OutErrorExpressions, Module);
 		return false;
 	}
 
+	// Values emitted from here on are not part of the layer graph.
+	T.Emitter.Frontend = nullptr;
+
 	if (!AnalyzeLayerModule(T, Translation))
 	{
-		ForwardModuleErrors(InParams.OutCompileErrors, InParams.OutErrorExpressions, T.Frontend);
+		ForwardModuleErrors(InParams.OutCompileErrors, InParams.OutErrorExpressions, Module);
 		return false;
 	}
 

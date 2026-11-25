@@ -78,13 +78,8 @@ private:
 	TMap<const MIR::FValue*, int32> UniformIndices;
 };
 
-namespace MaterialTranslation
-{
-
 // Registers the live uniforms of an analyzed module with the uniform expression set of its compilation output,
 // along with the preshader buffer layout and bytecode. Uniforms the material has no value for are module errors.
 void RegisterMaterialUniforms(MIR::FModule& Module, const MIR::FModuleAnalysisResult& Analysis, FMaterialFrontend& Frontend);
-
-} // namespace MaterialTranslation
 
 #endif // WITH_EDITOR

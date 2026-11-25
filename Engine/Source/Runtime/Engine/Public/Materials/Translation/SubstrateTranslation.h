@@ -26,9 +26,6 @@ namespace MIR { struct FValueRef; }
 
 /*------------------------------------------ Substrate materials as values -------------------------------------------*/
 
-namespace MaterialTranslation
-{
-
 // Returns the type of a Substrate material, FSubstrateData in shaders.
 UE_API MIR::FType GetSubstrateDataType();
 
@@ -76,8 +73,6 @@ void UpdateSubstrateAnisotropy(MIR::FUserData& BuildUserData, bool bUsesAnisotro
 
 // Records that a shading model the platform does not support was replaced by default lit.
 void SetSubstrateShadingModelOverriddenToDefaultLit(FMaterialEmitter& Em);
-
-} // namespace MaterialTranslation
 
 #undef UE_API
 

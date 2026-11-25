@@ -19,7 +19,6 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		CASE(Aggregate)
 		CASE(Tuple)
 		CASE(UserType)
-		CASE(String)
 		CASE(Texture2D)
 		CASE(TextureCube)
 		CASE(Texture2DArray)
@@ -209,13 +208,6 @@ FType FType::MakeTextureCollection()
 	return Type;
 }
 
-FType FType::MakeString()
-{
-	FType Type{};
-	Type.Kind = ETypeKind::String;
-	return Type;
-}
-
 FString FType::GetSpelling() const
 {
 	if (AsPrimitive())
@@ -281,10 +273,6 @@ FString FType::GetSpelling() const
 	else if (const FUserType* UserTypeDescriptor = AsUserType())
 	{
 		return UserTypeDescriptor->GetSpelling();
-	}
-	else if (IsString())
-	{
-		return TEXT("string");
 	}
 
 	return TypeKindToString(Kind);
@@ -476,9 +464,9 @@ uint32 GetTypeHash(const FType& T)
 	return Hash;
 }
 
-FAggregate FAggregate::Declare(FName Name, TArrayView<FAggregateAttribute> Attributes, FAggregateConstructor Constructor, const void* ConstructorContext)
+FAggregate FAggregate::Declare(FName Name, TArrayView<FAggregateAttribute> Attributes, FAggregateConstructor Constructor)
 {
-	FAggregate Aggregate{ .Name = Name, .Attributes = Attributes, .Constructor = Constructor, .ConstructorContext = ConstructorContext };
+	FAggregate Aggregate{ .Name = Name, .Attributes = Attributes, .Constructor = Constructor };
 	Aggregate.Validate();
 
 	for (int32 AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)

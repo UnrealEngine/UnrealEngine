@@ -2,7 +2,6 @@
 
 #include "MIR/MIRValues.h"
 
-#include "Algo/AllOf.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRTypes.h"
 #include "Misc/MemStack.h"
@@ -710,33 +709,9 @@ bool FValue::IsConstant() const
 	}
 	if (const FComposite* AsComposite = As<FComposite>())
 	{
-		return Algo::AllOf(AsComposite->GetComponents(), [](const FValue* Component) { return !Component || Component->IsConstant(); });
+		return AsComposite->AreComponentsConstant();
 	}
 	return false;
-}
-
-TOptional<bool> FValue::TryGetConstantBool() const
-{
-	const FConstant* Constant = As<FConstant>();
-	return Constant && Type.IsBoolScalar() ? Constant->Boolean : TOptional<bool>{};
-}
-
-TOptional<TInteger> FValue::TryGetConstantInteger() const
-{
-	const FConstant* Constant = As<FConstant>();
-	return Constant && Type.IsInteger() && Type.IsScalar() ? Constant->Integer : TOptional<TInteger>{};
-}
-
-TOptional<TFloat> FValue::TryGetConstantFloat() const
-{
-	const FConstant* Constant = As<FConstant>();
-	return Constant && Type.IsFloat() && Type.IsScalar() ? Constant->Float : TOptional<TFloat>{};
-}
-
-TOptional<FStringView> FValue::TryGetConstantString() const
-{
-	const FConstant* Constant = As<FConstant>();
-	return Constant && Type.IsString() ? Constant->String.ToView() : TOptional<FStringView>{};
 }
 
 bool FValue::IsIntegralConstant() const
@@ -790,8 +765,7 @@ bool FValue::Equals(const FValue* Other) const
 	}
 
 	// A block-scoped value (e.g. a loop iteration value) is only equal to itself, as the values of distinct blocks have the same bytes.
-	// So is an impure one, as identical impure values are distinct emissions that each run.
-	if (const FInstruction* Instr = AsInstruction(this); Instr && (Instr->IsBlockScoped() || !Instr->IsPure()))
+	if (const FInstruction* Instr = AsInstruction(this); Instr && Instr->IsBlockScoped())
 	{
 		return false;
 	}
@@ -1095,17 +1069,13 @@ bool FInstruction::HasDivergentScopes() const
 	return Loop && Loop->ConditionArg;
 }
 
-bool FValue::IsPure() const
+bool FInstruction::IsPure() const
 {
 	if (const FExtern* Extern = As<FExtern>())
 	{
 		return EnumHasAnyFlags(Extern->GetInfo().Flags, EExternFlags::Pure);
 	}
-	if (const FCall* Call = As<FCall>())
-	{
-		return Call->Function->bPure;
-	}
-	return true;
+	return Kind != VK_Call;
 }
 
 bool FInstruction::UsesScreenSpaceDerivatives() const
@@ -1358,7 +1328,6 @@ bool FFunction::Equals(const FFunction* Other) const
 		&& NumInputOnlyParams == Other->NumInputOnlyParams
 		&& NumInputAndOutputParams == Other->NumInputAndOutputParams
 		&& NumParameters == Other->NumParameters
-		&& bPure == Other->bPure
 		&& CompareItems(Parameters, Other->Parameters, NumParameters);
 }
 
@@ -1370,7 +1339,6 @@ uint32 GetTypeHash(const FFunction& F)
 	Hash = HashCombine(Hash, ::GetTypeHash(F.NumInputAndOutputParams));
 	Hash = HashCombine(Hash, ::GetTypeHash(F.NumParameters));
 	Hash = HashCombine(Hash, GetTypeHash(F.ReturnType));
-	Hash = HashCombine(Hash, ::GetTypeHash(F.bPure));
 	Hash = HashCombine(Hash, ArrayViewHash(TConstArrayView<FFunctionParameter>{ F.Parameters, F.NumParameters }));
 	return Hash;
 }

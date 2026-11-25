@@ -724,10 +724,10 @@ MIR::FValueRef BlendMany(
 
 		return Em.Aggregate(MaterialAggregate, {}, AttributeValues);
 	}
-	else if (MaterialTranslation::IsSubstrateData(InCommonType))
+	else if (IsSubstrateData(InCommonType))
 	{
 		// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
-		return MaterialTranslation::EmitSubstrateDefaultSlab(Em);
+		return EmitSubstrateDefaultSlab(Em);
 	}
 	else
 	{
@@ -923,10 +923,10 @@ void UMaterialExpressionLandscapeLayerBlend::Build(FMaterialEmitter& Em)
 				}
 			}
 		}
-		else if (MaterialTranslation::IsSubstrateData(CommonType))
+		else if (IsSubstrateData(CommonType))
 		{
 			// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
-			DefaultValueRef = MaterialTranslation::EmitSubstrateDefaultSlab(Em);
+			DefaultValueRef = EmitSubstrateDefaultSlab(Em);
 		}
 		else
 		{

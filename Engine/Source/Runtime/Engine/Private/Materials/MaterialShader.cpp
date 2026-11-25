@@ -385,7 +385,7 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 
 		if (ShaderMapId.bUsingNewHLSLGenerator)
 		{
-			MaterialTranslation::AppendMaterialIRTranslationVersion(KeyGen);
+			AppendMaterialIRTranslationVersion(KeyGen);
 
 			// Loop iterations are validated against this setting, so whether a translation succeeds depends on it.
 			KeyGen.AppendDebugText(TEXTVIEW("_MaxLoopIterations_"));
