@@ -165,8 +165,100 @@ public class DataStoreReplicationMetricsTests : FunctionalTestBase
 		handler.VerifyRequest(Url(segment), Times.Exactly(2));
 	}
 
-	private DataStoreReplicator CreateReplicator(Mock<HttpMessageHandler> handler, DataStoreReplicationMode mode, Meter meter)
-		=> ActivatorUtilities.CreateInstance<DataStoreReplicator>(_host!.Services, new ReplicatorSettings
+	[TestMethod]
+	[DataRow(DataStoreReplicationMode.Merge, 7)]
+	[DataRow(DataStoreReplicationMode.Seed, 7)]
+	[DataRow(DataStoreReplicationMode.Merge, 3)]
+	[DataRow(DataStoreReplicationMode.Seed, 3)]
+	public async Task SkipsSegmentsOutsideTheConfiguredAgeWindowAsync(DataStoreReplicationMode mode, int maxAgeDays)
+	{
+		using Meter meter = new(nameof(DataStoreReplicationMetricsTests));
+		ConcurrentQueue<Measurement> measurements = new();
+		ConcurrentDictionary<string, double> gauges = new();
+		using MeterListener listener = Listen(meter, measurements, gauges);
+		ManualTimeProvider clock = new();
+		byte[] bytes = DataStoreSegmentTestData.CreateEmptySegmentBytes();
+		int maxAgeSeconds = maxAgeDays * 24 * 60 * 60;
+		DataStoreSegmentReplicationLogEvent expired = Segment(bytes, maxAgeSeconds + 1, clock.Now);
+		DataStoreSegmentReplicationLogEvent boundary = Segment(bytes, maxAgeSeconds, clock.Now);
+		DataStoreSegmentReplicationLogEvent recent = Segment(bytes, maxAgeSeconds - 1, clock.Now);
+		Mock<HttpMessageHandler> handler = Handler(bytes, expired, boundary, recent);
+		Assert.AreEqual(TimeSpan.FromDays(7), new ReplicatorSettings().MaxSegmentAge);
+		using DataStoreReplicator replicator = CreateReplicator(handler, mode, meter, clock, maxAgeDays == 7 ? null : TimeSpan.FromDays(maxAgeDays));
+
+		Assert.IsTrue(await replicator.TriggerNewReplicationsAsync());
+		AssertMeasurements(measurements, 2);
+		Assert.IsFalse(await replicator.TriggerNewReplicationsAsync());
+		AssertMeasurements(measurements, 2);
+		handler.VerifyRequest(Url(expired), Times.Never());
+		handler.VerifyRequest(Url(boundary), Times.Once());
+		handler.VerifyRequest(Url(recent), Times.Once());
+		listener.RecordObservableInstruments();
+		Assert.AreEqual(0, gauges[Lag]);
+		Assert.AreEqual(1, gauges[Coverage]);
+	}
+
+	[TestMethod]
+	[DataRow(DataStoreReplicationMode.Merge)]
+	[DataRow(DataStoreReplicationMode.Seed)]
+	public async Task RechecksSegmentAgeDuringTheSweepAsync(DataStoreReplicationMode mode)
+	{
+		using Meter meter = new(nameof(DataStoreReplicationMetricsTests));
+		ConcurrentQueue<Measurement> measurements = new();
+		ConcurrentDictionary<string, double> gauges = new();
+		using MeterListener listener = Listen(meter, measurements, gauges);
+		ManualTimeProvider clock = new();
+		byte[] bytes = DataStoreSegmentTestData.CreateEmptySegmentBytes();
+		DataStoreSegmentReplicationLogEvent first = Segment(bytes, 6 * 24 * 60 * 60, clock.Now);
+		DataStoreSegmentReplicationLogEvent second = Segment(bytes, 5 * 24 * 60 * 60, clock.Now);
+		Mock<HttpMessageHandler> handler = Handler(bytes, first, second);
+		handler.SetupRequest(Url(first)).Returns((HttpRequestMessage request, CancellationToken token) =>
+		{
+			clock.Now += TimeSpan.FromDays(3);
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+		});
+		using DataStoreReplicator replicator = CreateReplicator(handler, mode, meter, clock);
+
+		Assert.IsTrue(await replicator.TriggerNewReplicationsAsync());
+		AssertMeasurements(measurements, 1);
+		handler.VerifyRequest(Url(first), Times.Once());
+		handler.VerifyRequest(Url(second), Times.Never());
+		listener.RecordObservableInstruments();
+		Assert.AreEqual(0, gauges[Lag]);
+		Assert.AreEqual(1, gauges[Coverage]);
+	}
+
+	[TestMethod]
+	[DataRow(DataStoreReplicationMode.Merge)]
+	[DataRow(DataStoreReplicationMode.Seed)]
+	public async Task RetiresFailedSegmentsWhenTheyAgeOutAsync(DataStoreReplicationMode mode)
+	{
+		using Meter meter = new(nameof(DataStoreReplicationMetricsTests));
+		ConcurrentQueue<Measurement> measurements = new();
+		ConcurrentDictionary<string, double> gauges = new();
+		using MeterListener listener = Listen(meter, measurements, gauges);
+		ManualTimeProvider clock = new();
+		byte[] bytes = DataStoreSegmentTestData.CreateEmptySegmentBytes();
+		DataStoreSegmentReplicationLogEvent segment = Segment(bytes, 6 * 24 * 60 * 60, clock.Now);
+		Mock<HttpMessageHandler> handler = Handler(bytes, segment);
+		handler.SetupRequest(Url(segment)).ReturnsResponse(HttpStatusCode.NotFound);
+		using DataStoreReplicator replicator = CreateReplicator(handler, mode, meter, clock);
+
+		Assert.IsFalse(await replicator.TriggerNewReplicationsAsync());
+		listener.RecordObservableInstruments();
+		Assert.AreEqual(TimeSpan.FromDays(6).TotalSeconds, gauges[Lag]);
+		clock.Now += TimeSpan.FromDays(2);
+		Assert.IsFalse(await replicator.TriggerNewReplicationsAsync());
+		AssertMeasurements(measurements, 0);
+		handler.VerifyRequest(Url(segment), Times.Once());
+		listener.RecordObservableInstruments();
+		Assert.AreEqual(0, gauges[Lag]);
+		Assert.AreEqual(1, gauges[Coverage]);
+	}
+
+	private DataStoreReplicator CreateReplicator(Mock<HttpMessageHandler> handler, DataStoreReplicationMode mode, Meter meter, TimeProvider? clock = null, TimeSpan? maxSegmentAge = null)
+	{
+		ReplicatorSettings settings = new()
 		{
 			ConnectionString = "http://localhost",
 			NamespaceToReplicate = Namespace,
@@ -175,10 +267,22 @@ public class DataStoreReplicationMetricsTests : FunctionalTestBase
 			DataStoreReplicationMode = mode,
 			DataStoreTableTypes = new[] { "Cid" },
 			MaxParallelReplications = 2,
-		}, new ClusterSettings(), handler.CreateClientFactory(), meter);
+		};
+		if (maxSegmentAge.HasValue)
+		{
+			settings.MaxSegmentAge = maxSegmentAge.Value;
+		}
+		return ActivatorUtilities.CreateInstance<DataStoreReplicator>(_host!.Services, settings, new ClusterSettings(), handler.CreateClientFactory(), meter, clock ?? TimeProvider.System);
+	}
 
-	private static DataStoreSegmentReplicationLogEvent Segment(byte[] bytes, int ageSeconds)
-		=> new(new KeyspaceId("default"), TableType.Cid, "ab", new DataStoreSegmentId(0, (uint)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1_609_459_200 - ageSeconds), 0, 0), bytes.LongLength);
+	private static DataStoreSegmentReplicationLogEvent Segment(byte[] bytes, int ageSeconds, DateTimeOffset? now = null)
+		=> new(new KeyspaceId("default"), TableType.Cid, "ab", new DataStoreSegmentId(0, (uint)((now ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds() - 1_609_459_200 - ageSeconds), 0, 0), bytes.LongLength);
+
+	private sealed class ManualTimeProvider : TimeProvider
+	{
+		public DateTimeOffset Now { get; set; } = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+		public override DateTimeOffset GetUtcNow() => Now;
+	}
 
 	private static string Url(DataStoreSegmentReplicationLogEvent segment)
 		=> $"http://localhost/api/v1/replication-log/datastore/Cid/default/ab/{segment.SegmentId}";

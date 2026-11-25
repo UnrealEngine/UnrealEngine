@@ -96,6 +96,12 @@ namespace Jupiter
 		public DataStoreReplicationMode DataStoreReplicationMode { get; set; } = DataStoreReplicationMode.Merge;
 
 		/// <summary>
+		/// For DataStore replication in Seed or Merge mode: skip source segments older than this age, based on their segment id.
+		/// Must be positive. This limits backfill history without changing destination retention.
+		/// </summary>
+		public TimeSpan MaxSegmentAge { get; set; } = TimeSpan.FromDays(7);
+
+		/// <summary>
 		/// For the DataStore replicator only: restricts which data store table types are replicated.
 		/// Leave null or empty to replicate all tables whose records support merging.
 		/// </summary>

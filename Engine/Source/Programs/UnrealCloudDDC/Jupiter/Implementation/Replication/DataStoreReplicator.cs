@@ -45,6 +45,7 @@ namespace Jupiter.Implementation
 		private readonly DataStoreMergeImporter _mergeImporter;
 		private readonly IDataStoreObjectStore _objectStore;
 		private readonly DataStoreReplicationMode _mode;
+		private readonly TimeProvider _clock;
 		private readonly string _source;
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private CancellationTokenSource _replicationTokenSource = new CancellationTokenSource();
@@ -56,12 +57,17 @@ namespace Jupiter.Implementation
 
 		private static readonly JsonSerializerOptions DefaultSerializerSettings = ConfigureJsonOptions();
 
-		public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter, INamespacePolicyResolver namespacePolicyResolver, IDataStoreObjectStore objectStore)
+		public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter, INamespacePolicyResolver namespacePolicyResolver, IDataStoreObjectStore objectStore, TimeProvider? clock = null)
 		{
 			if (!Enum.IsDefined(replicatorSettings.DataStoreReplicationMode))
 			{
 				throw new ArgumentException("Unknown DataStore replication mode.", nameof(replicatorSettings));
 			}
+			if (replicatorSettings.MaxSegmentAge <= TimeSpan.Zero)
+			{
+				throw new ArgumentOutOfRangeException(nameof(replicatorSettings), "MaxSegmentAge must be positive.");
+			}
+			_clock = clock ?? TimeProvider.System;
 			_mode = replicatorSettings.DataStoreReplicationMode;
 			_objectStore = objectStore;
 			_name = replicatorSettings.ReplicatorName;
@@ -115,7 +121,7 @@ namespace Jupiter.Implementation
 
 			_replicationCompleted = meter.CreateCounter<long>("datastore-replication.completed", description: "Newly completed DataStore segment imports or seed copies.");
 			s_replicationAttempts ??= meter.CreateCounter<long>("datastore-replication.attempts");
-			_progress = new(meter, _name, _namespace.ToString(), _tableTypes.Where(_mergeImporter.SupportsTable));
+			_progress = new(meter, _name, _namespace.ToString(), _tableTypes.Where(_mergeImporter.SupportsTable), _clock);
 		}
 
 		private static JsonSerializerOptions ConfigureJsonOptions()
@@ -224,7 +230,7 @@ namespace Jupiter.Implementation
 		private async Task<(int, long)> ReplicateTableTypeAsync(TableType type, CancellationToken replicationToken)
 		{
 			LogReplicationHeartbeat();
-			DateTimeOffset discoveryStarted = DateTimeOffset.UtcNow;
+			DateTimeOffset discoveryStarted = _clock.GetUtcNow();
 			DataStoreReplicationPartitions discovery = await DiscoverRemotePartitionsAsync(type, replicationToken);
 			if (discovery.Partitions == null)
 			{
@@ -251,7 +257,7 @@ namespace Jupiter.Implementation
 				{
 					try
 					{
-						DateTimeOffset inventoryStarted = DateTimeOffset.UtcNow;
+						DateTimeOffset inventoryStarted = _clock.GetUtcNow();
 						DataStoreSegmentReplicationLogEvents inventory = await GetRemoteReplicationLogEventsAsync(type, partition, cancellationToken);
 						if (inventory.Events == null || inventory.Events.Any(segment => segment == null || segment.Type != type || segment.Keyspace != partition.Keyspace || segment.Prefix != partition.Prefix))
 						{
@@ -268,12 +274,21 @@ namespace Jupiter.Implementation
 						_progress.BeginInventory(type, partition, inventory.Events, inventoryStarted);
 						foreach (DataStoreSegmentReplicationLogEvent segment in inventory.Events.OrderBy(segment => segment.SegmentId))
 						{
+							cancellationToken.ThrowIfCancellationRequested();
+							LogReplicationHeartbeat();
 							long observed = segment.SegmentId.AsTimeOffset().ToUnixTimeSeconds();
 							long previous;
 							do
 							{
 								previous = Interlocked.Read(ref newest);
 							} while (observed > previous && Interlocked.CompareExchange(ref newest, observed, previous) != previous);
+							// Check each segment when it is reached: a long sweep can outlive the remaining age window.
+							if (_clock.GetUtcNow() - segment.SegmentId.AsTimeOffset() > _replicatorSettings.MaxSegmentAge)
+							{
+								// This segment is outside the replication window, including any failure from an earlier sweep.
+								_progress.FinishSegment(segment, complete: true);
+								continue;
+							}
 							bool complete = false;
 							bool downloadStarted = false;
 							Task<bool> DownloadAsync(FileInfo file, CancellationToken downloadToken)
@@ -284,7 +299,6 @@ namespace Jupiter.Implementation
 							}
 							try
 							{
-								LogReplicationHeartbeat();
 								bool replicated = _mode == DataStoreReplicationMode.Seed
 									? await SeedSegmentAsync(segment, existingSegments, DownloadAsync, cancellationToken)
 									: await _mergeImporter.ImportAsync(_source, segment, DownloadAsync, cancellationToken);
