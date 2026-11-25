@@ -69,6 +69,11 @@ namespace MeshReflection
 
 #if WITH_VERSE_COMPILER
 
+	bool IsPropertyNamedMeshFilteredOut()
+	{
+		return bFilterOutPropertyNamedMesh;
+	}
+
 	bool bUseMeshReflectionCache = true;
 	FAutoConsoleVariableRef CVarUseMeshReflectionCache(
 		TEXT("Verse.MeshReflection.UseReflectionCache"),

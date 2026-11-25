@@ -54,6 +54,11 @@ FAutoConsoleVariableRef CVarEnableBareSkeletalMeshComponentReflection(
 
 #if WITH_VERSE_COMPILER
 
+bool AreSkeletalMeshDefaultModifiersEnabled()
+{
+	return bEnableSkeletalMeshDefaultModifiers;
+}
+
 SkeletalMeshInstancedReflection::SkeletalMeshInstancedReflection(const FString& AssetTypeName)
 	: MeshReflection::MeshInstancedReflection(AssetTypeName)
 {

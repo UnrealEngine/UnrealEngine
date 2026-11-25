@@ -14,7 +14,10 @@ namespace verse
 
 namespace MeshReflection
 {
+
 #if WITH_VERSE_COMPILER
+UE_API bool IsPropertyNamedMeshFilteredOut();
+
 using namespace IPropertyReflection;
 struct MeshInstancedReflection : public IPropertyReflection::InstancedReflection
 {

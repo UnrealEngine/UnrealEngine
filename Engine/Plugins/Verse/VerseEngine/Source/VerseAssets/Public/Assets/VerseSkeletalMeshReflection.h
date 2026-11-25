@@ -12,6 +12,8 @@ namespace verse
 namespace MeshReflection
 {
 #if WITH_VERSE_COMPILER
+	VERSEASSETS_API bool AreSkeletalMeshDefaultModifiersEnabled();
+
 	using namespace IPropertyReflection;
 	struct SkeletalMeshInstancedReflection : public MeshReflection::MeshInstancedReflection
 	{
