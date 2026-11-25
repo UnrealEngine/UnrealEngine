@@ -309,6 +309,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("If true, this component will be visible in hardware ray tracing effects (ray traced reflections, shadows, hardware Lumen and the path tracer). Software Lumen and screen space effects ignore this flag")
     @category("Epic Internal")
     var VisibleInRayTracing<native><epic_internal>:logic = true
