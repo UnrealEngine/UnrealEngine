@@ -3,17 +3,15 @@
 #include "RenderGraphTrackDrawHelper.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
-#include "Insights/ViewModels/ITimingViewDrawHelper.h"
 #include "Styling/CoreStyle.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
-
-// TraceInsights
-#include "Insights/ViewModels/BaseTimingTrack.h"
-#include "Insights/ViewModels/TimingEvent.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewDrawHelper.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 
 namespace UE { namespace RenderGraphInsights {
 

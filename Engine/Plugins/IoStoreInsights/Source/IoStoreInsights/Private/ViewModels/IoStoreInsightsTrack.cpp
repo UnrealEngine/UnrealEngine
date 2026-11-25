@@ -7,8 +7,8 @@
 #include "Algo/BinarySearch.h"
 #include "TraceServices/Model/Callstack.h"
 #include "InsightsCore/Common/TimeUtils.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 #include "IO/IoChunkId.h"
 
 namespace UE::IoStoreInsights

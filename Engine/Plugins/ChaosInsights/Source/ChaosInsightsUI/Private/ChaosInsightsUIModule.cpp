@@ -3,7 +3,7 @@
 #include "ChaosInsightsUIModule.h"
 #include "Modules/ModuleManager.h"
 #include "Features/IModularFeatures.h"
-#include "Insights/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 
 namespace ChaosInsights 
 {

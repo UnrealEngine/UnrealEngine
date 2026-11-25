@@ -7,7 +7,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Hash/Fnv.h"
 #include "IObjectTrackingProvider.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 #include "Spatial/PointHashGrid3.h"
 #include "UObject/Class.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"

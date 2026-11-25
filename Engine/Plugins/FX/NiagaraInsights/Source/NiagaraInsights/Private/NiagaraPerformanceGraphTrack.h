@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Insights/ViewModels/GraphTrack.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrack.h"
 
 class FGraphSeries;
 

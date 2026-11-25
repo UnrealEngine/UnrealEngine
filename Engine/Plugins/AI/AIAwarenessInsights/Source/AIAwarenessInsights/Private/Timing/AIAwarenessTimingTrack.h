@@ -4,7 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "Insights/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 #include "Timing/AIAwarenessTrackEvents.h"
 
 namespace TraceServices

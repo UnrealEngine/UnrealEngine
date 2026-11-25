@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Insights/ViewModels/TimingEventsTrack.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 #include "Trace/ProtocolMultiEndpointProvider.h"
 
 namespace UE::ConcertInsightsVisualizer

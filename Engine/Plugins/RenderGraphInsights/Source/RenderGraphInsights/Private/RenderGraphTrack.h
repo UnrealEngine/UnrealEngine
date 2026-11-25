@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Insights/ViewModels/BaseTimingTrack.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 #include "RenderGraphProvider.h"
 
 namespace UE::RenderGraphInsights { class FRenderGraphTrackDrawStateBuilder; }

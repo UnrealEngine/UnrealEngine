@@ -6,7 +6,7 @@
 #include "Track/ProtocolTrack.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Modules/ModuleManager.h"
 #include "Trace/ProtocolMultiEndpointProvider.h"

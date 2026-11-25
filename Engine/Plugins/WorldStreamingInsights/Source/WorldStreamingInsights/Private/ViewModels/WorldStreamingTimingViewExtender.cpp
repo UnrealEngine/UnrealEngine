@@ -4,7 +4,7 @@
 
 #include "ViewModels/WorldStreamingTrack.h"
 
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "Insights/SpatialProfiler/ISpatialPlotViewExtender.h"
 
 void FWorldStreamingTimingViewExtender::OnBeginSession(UE::Insights::Timing::ITimingViewSession& InSession)

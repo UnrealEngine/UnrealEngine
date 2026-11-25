@@ -4,7 +4,7 @@
 
 #include "AIAwarenessInsightsLog.h"
 #include "Features/IModularFeatures.h"
-#include "Insights/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 #include "Insights/SpatialProfiler/ISpatialPlotViewExtender.h"
 #include "Modules/ModuleManager.h"
 #include "TraceServices/ModuleService.h"

@@ -10,7 +10,7 @@
 #include "Modules/ModuleManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/Common/ColorMapUtils.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SWorldStreamingFilterPanel.h"
 

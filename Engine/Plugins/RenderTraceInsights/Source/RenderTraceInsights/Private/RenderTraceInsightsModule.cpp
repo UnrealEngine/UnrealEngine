@@ -5,7 +5,7 @@
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Docking/TabManager.h"
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "RenderTraceExportCommand.h"
 #include "SRenderTraceMaterialProxyView.h"

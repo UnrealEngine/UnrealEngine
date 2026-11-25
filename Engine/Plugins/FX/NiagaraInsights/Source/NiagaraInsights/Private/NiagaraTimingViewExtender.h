@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Insights/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 #include "NiagaraTimingViewSession.h"
 
 namespace UE::Insights::Timing { class ITimingViewSession; }

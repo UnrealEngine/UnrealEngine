@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Insights/ITimingViewExtender.h"
-#include "Insights/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 #include "ChaosInsightsAnalysis/Model/LockRegions.h"
 
 namespace ChaosInsights

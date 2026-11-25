@@ -22,8 +22,8 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Widgets/Docking/SDockTab.h"
 
-// TraceInsights
-#include "Insights/ITimingViewSession.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 #if WITH_EDITOR
 #include "EditorViewportClient.h"

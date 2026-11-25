@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "Insights/ViewModels/TimingEventsTrack.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
-#include "Insights/ViewModels/ITimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/ViewModels/ITimingEvent.h"
 #include "IRenderTraceProvider.h"
 
 class FMenuBuilder;

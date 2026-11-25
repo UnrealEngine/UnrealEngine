@@ -2,7 +2,7 @@
 
 #include "AnimationProvider.h"
 #include "GameplayProvider.h"
-#include "Insights/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 #include "AnimationAnalyzer.h"
 
 namespace TraceServices

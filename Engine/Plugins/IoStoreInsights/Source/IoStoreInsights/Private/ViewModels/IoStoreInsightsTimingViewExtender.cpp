@@ -7,7 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Common/TimeUtils.h"
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "IoStoreInsightsModule.h"
 

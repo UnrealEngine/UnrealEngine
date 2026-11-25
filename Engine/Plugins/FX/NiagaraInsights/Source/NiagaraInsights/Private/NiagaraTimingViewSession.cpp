@@ -7,7 +7,7 @@
 #include "NiagaraProvider.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraTimingViewSession"
 

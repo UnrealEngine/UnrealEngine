@@ -25,10 +25,8 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/TimeUtils.h"
-
-// TraceInsights
-#include "Insights/ITimingViewSession.h"
-#include "Insights/ViewModels/ITimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/ITimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 #define LOCTEXT_NAMESPACE "SSlateFrameSchematicView"
 

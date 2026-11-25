@@ -2,7 +2,7 @@
 
 #include "UdpMessagingTimingViewExtender.h"
 #include "UdpMessagingTimingViewSession.h"
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "Insights/IUnrealInsightsModule.h"
 
 

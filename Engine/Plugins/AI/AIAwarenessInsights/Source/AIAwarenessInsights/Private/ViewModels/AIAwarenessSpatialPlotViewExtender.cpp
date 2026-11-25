@@ -6,7 +6,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IObjectTrackingProvider.h"
 #include "Insights/IUnrealInsightsModule.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 #include "Modules/ModuleManager.h"
 #include "Math/Color.h"
 #include "Model/AIAwarenessViewFilter.h"

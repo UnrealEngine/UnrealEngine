@@ -3,8 +3,8 @@
 #pragma once
 
 #include "GameplayTrack.h"
-#include "Insights/ViewModels/GraphTrack.h"
-#include "Insights/ViewModels/GraphSeries.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrack.h"
+#include "InsightsCore/Timing/ViewModels/GraphSeries.h"
 
 class FTimingEventSearchParameters;
 class FGameplayGraphTrack;

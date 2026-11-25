@@ -15,13 +15,11 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/TimeUtils.h"
-
-// TraceInsights
-#include "Insights/ViewModels/ITimingViewDrawHelper.h"
-#include "Insights/ViewModels/TimingEvent.h"
-#include "Insights/ViewModels/TimingEventSearch.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewDrawHelper.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventSearch.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 #if WITH_ENGINE
 #include "Animation/AnimTrace.h"

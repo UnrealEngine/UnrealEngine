@@ -4,7 +4,7 @@
 
 #include "Fonts/SlateFontInfo.h"
 
-#include "Insights/ViewModels/TimingViewLayout.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewLayout.h"
 
 class ITimingViewDrawHelper;
 

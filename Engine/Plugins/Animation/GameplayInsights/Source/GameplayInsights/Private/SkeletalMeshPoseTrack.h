@@ -3,7 +3,7 @@
 #pragma once
 
 #include "GameplayTrack.h"
-#include "Insights/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 
 #if WITH_ENGINE
 #include "UObject/GCObject.h"

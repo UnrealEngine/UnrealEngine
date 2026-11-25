@@ -4,9 +4,9 @@
 
 #include "Containers/Array.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "Insights/SpatialProfiler/ISpatialPlotViewExtender.h"
-#include "Insights/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 #include "Model/AIAwarenessViewFilter.h"
 #include "Model/AIAwarenessProvider.h"
 #include "Templates/Tuple.h"

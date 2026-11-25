@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Insights/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 
 class ITimingTrackUpdateContext;
 

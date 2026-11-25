@@ -6,7 +6,7 @@
 
 #include "EditorWidgetsModule.h"
 #include "Modules/ModuleManager.h"
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "TraceServices/Model/Frames.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "GameplaySharedData.h"

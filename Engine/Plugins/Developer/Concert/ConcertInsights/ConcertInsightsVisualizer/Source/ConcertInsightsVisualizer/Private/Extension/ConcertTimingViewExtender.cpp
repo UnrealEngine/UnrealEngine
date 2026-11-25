@@ -2,7 +2,7 @@
 
 #include "ConcertTimingViewExtender.h"
 
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "Insights/IUnrealInsightsModule.h"
 
 namespace UE::ConcertInsightsVisualizer

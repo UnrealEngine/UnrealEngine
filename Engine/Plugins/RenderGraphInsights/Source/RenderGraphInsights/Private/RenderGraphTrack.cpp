@@ -11,10 +11,8 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
-
-// TraceInsights
-#include "Insights/ITimingViewSession.h"
-#include "Insights/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 
 #define LOCTEXT_NAMESPACE "RenderGraphTrack"
 

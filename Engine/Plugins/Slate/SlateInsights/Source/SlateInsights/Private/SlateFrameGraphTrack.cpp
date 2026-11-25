@@ -10,11 +10,9 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
-
-// TraceInsights
-#include "Insights/ViewModels/GraphTrackBuilder.h"
-#include "Insights/ViewModels/ITimingViewDrawHelper.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrackBuilder.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewDrawHelper.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 
 
 #define LOCTEXT_NAMESPACE "SlateFrameGraphTrack"

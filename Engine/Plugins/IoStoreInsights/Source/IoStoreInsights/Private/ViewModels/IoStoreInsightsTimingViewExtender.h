@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Templates/SharedPointer.h"
-#include "Insights/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 
 namespace TraceServices
 { 

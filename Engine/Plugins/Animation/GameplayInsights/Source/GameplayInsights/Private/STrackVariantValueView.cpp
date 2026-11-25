@@ -6,9 +6,9 @@
 #include "GameplayTrack.h"
 #include "GameplayGraphTrack.h"
 
-// TraceInsights
-#include "Insights/ViewModels/BaseTimingTrack.h"
-#include "Insights/ITimingViewSession.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 void STrackVariantValueView::Construct(const FArguments& InArgs, const TSharedRef<FBaseTimingTrack>& InTimingTrack, UE::Insights::Timing::ITimingViewSession& InTimingViewSession, const TraceServices::IAnalysisSession& InAnalysisSession)
 {

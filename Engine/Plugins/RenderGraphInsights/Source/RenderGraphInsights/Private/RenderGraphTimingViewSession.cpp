@@ -2,7 +2,7 @@
 
 #include "RenderGraphTimingViewSession.h"
 
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 #include "RenderGraphTrack.h"
 

@@ -11,8 +11,8 @@
 // TraceServices
 #include "TraceServices/Model/AnalysisSession.h"
 
-// TraceInsights
-#include "Insights/ITimingViewSession.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 #include "GameplayInsightsModule.h"
 #include "GameplayProvider.h"

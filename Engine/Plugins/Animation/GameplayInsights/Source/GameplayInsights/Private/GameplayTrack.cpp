@@ -17,11 +17,9 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
-
-// TraceInsights
-#include "Insights/ViewModels/ITimingViewDrawHelper.h"
-#include "Insights/ViewModels/TimingEventsTrack.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewDrawHelper.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 
 INSIGHTS_IMPLEMENT_RTTI(FGameplayTimingEventsTrack);
 

@@ -6,10 +6,10 @@
 #include "NiagaraProvider.h"
 #include "NiagaraTimingViewSession.h"
 
-#include "Insights/ViewModels/GraphTrackBuilder.h"
-#include "Insights/ViewModels/GraphTrackEvent.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrackBuilder.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrackEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraPerformanceGraphTrack"
 

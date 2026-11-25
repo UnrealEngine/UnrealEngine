@@ -5,7 +5,7 @@
 #include "ConcertInsightsStyle.h"
 
 #include "Features/IModularFeatures.h"
-#include "Insights/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 
 #define LOCTEXT_NAMESPACE "FConcertInsightsVisualizerModule"
 

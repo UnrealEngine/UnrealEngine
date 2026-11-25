@@ -10,8 +10,8 @@
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "InsightsCore/Common/TimeUtils.h"
-#include "Insights/ITimingViewSession.h"
-#include "Insights/ViewModels/ITimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingEvent.h"
 #include "IO/IoChunkId.h"
 
 #define LOCTEXT_NAMESPACE "SIoStoreAnalysisTab"

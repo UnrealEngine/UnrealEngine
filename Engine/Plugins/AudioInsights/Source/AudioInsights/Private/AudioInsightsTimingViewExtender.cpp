@@ -5,7 +5,7 @@
 #include "AudioInsightsSettings.h"
 #include "AudioInsightsTraceModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
 #if !WITH_EDITOR

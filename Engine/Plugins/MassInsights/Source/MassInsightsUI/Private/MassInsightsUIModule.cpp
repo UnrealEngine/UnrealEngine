@@ -3,7 +3,7 @@
 
 #include "Modules/ModuleManager.h"
 #include "Features/IModularFeatures.h"
-#include "Insights/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "MassInsightsUI/MassInsightsStyle.h"
 #include "MassInsightsUI/Widgets/SFragmentTableView.h"

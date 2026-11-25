@@ -5,8 +5,8 @@
 #include "Math/Range.h"
 #include "Misc/Optional.h"
 
-#include "Insights/ITimingViewExtender.h"
-#include "Insights/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 #define UE_API AUDIOINSIGHTS_API
 
