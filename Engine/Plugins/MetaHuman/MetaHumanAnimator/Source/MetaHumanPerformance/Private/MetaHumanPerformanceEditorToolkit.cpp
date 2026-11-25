@@ -1424,15 +1424,20 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(c
 		// The rig has to match the skeleton of the mesh it keys, so the body mesh's own rig comes first
 		FControlRigAssetStrongReference BodyControlRigAssetReference;
 
-		if (const USkeletalMeshComponent* BodySkeletalMeshComponent = GetBodySkeletalMeshComponent())
+		const USkeletalMeshComponent* BodySkeletalMeshComponent = GetBodySkeletalMeshComponent();
+
+		if (BodySkeletalMeshComponent)
 		{
 			BodyControlRigAssetReference = FControlRigAssetStrongReference(BodySkeletalMeshComponent->GetDefaultAnimatingRig().LoadSynchronous());
 		}
 
 		if (!BodyControlRigAssetReference.IsValid())
 		{
+			// The Default Animating Rig is editor only data, so a cooked mesh never has one. The body tracker then
+			// has to pick the rig that suits the mesh's skeleton, as it does the retargeter.
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
-			BodyControlRigAssetReference = FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, *BodyTracker.GetBodyControlRigAssetPath()));
+			const USkeletalMesh* BodyMesh = BodySkeletalMeshComponent ? BodySkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
+			BodyControlRigAssetReference = FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, *BodyTracker.GetBodyControlRigAssetPath(BodyMesh)));
 		}
 
 		PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, BodyControlRigAssetReference, RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable
