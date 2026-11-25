@@ -4,6 +4,7 @@
 #include "Containers/Ticker.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeExit.h"
@@ -70,10 +71,14 @@ int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV)
 	StartWebSocketServer(8001);
 
 	const float TickInterval = 1.0f / 60.0f;
+	double LastTickTime = FPlatformTime::Seconds();
 	while (!IsEngineExitRequested())
 	{
 		FlushDeferredResponses();
-		FTSTicker::GetCoreTicker().Tick(TickInterval);
+		// A loop iteration takes longer than the sleep, so the measured time keeps the server's timeouts accurate.
+		const double CurrentTime = FPlatformTime::Seconds();
+		FTSTicker::GetCoreTicker().Tick(static_cast<float>(CurrentTime - LastTickTime));
+		LastTickTime = CurrentTime;
 		FPlatformProcess::SleepNoStats(TickInterval);
 	}
 

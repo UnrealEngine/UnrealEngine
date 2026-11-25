@@ -420,18 +420,26 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteBodyStream
 
 bool FHttpConnectionResponseWriteContext::WriteRemainingBytes(const TArray<uint8>& Buffer, int32& InOutBytesWritten)
 {
-	if (InOutBytesWritten >= Buffer.Num())
+	// Some platforms accept a non-blocking send of any size while the socket send buffer has room, which reports a
+	// large body as written while most of it is still queued for a slow client. Bounded sends make the socket push
+	// back, so the write only completes, and the keep-alive timeout only starts, once the client has nearly all of it.
+	constexpr int32 MaxBytesPerSend = 64 * 1024;
+
+	while (InOutBytesWritten < Buffer.Num())
 	{
-		return true;
+		const uint8* DataOffset = Buffer.GetData() + InOutBytesWritten;
+		const int32 DataLen = FMath::Min(Buffer.Num() - InOutBytesWritten, MaxBytesPerSend);
+		int32 BytesWritten = 0;
+		if (!WriteBytes(DataOffset, DataLen, BytesWritten))
+		{
+			return false;
+		}
+		InOutBytesWritten += BytesWritten;
+		if (BytesWritten < DataLen)
+		{
+			break;
+		}
 	}
-	const uint8* DataOffset = Buffer.GetData() + InOutBytesWritten;
-	const int32 DataLen = Buffer.Num() - InOutBytesWritten;
-	int32 BytesWritten = 0;
-	if (!WriteBytes(DataOffset, DataLen, BytesWritten))
-	{
-		return false;
-	}
-	InOutBytesWritten += BytesWritten;
 	return true;
 }
 
