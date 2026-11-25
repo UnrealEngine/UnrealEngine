@@ -821,7 +821,7 @@ bool FStructSchemaBinder::Bind(FIndexedStruct Request)
 	return true;
 }
 
-// Drop declarations that have gone stale due to renames of data defined structs.
+// Drop bindings that have gone stale due to renames of data defined structs.
 // Owner is the current registred owner of the requested id.
 // See DropStaleDeclarations for UEnum.
 static void DropStaleBindings(const UStruct* Struct, const UStruct* Owner)

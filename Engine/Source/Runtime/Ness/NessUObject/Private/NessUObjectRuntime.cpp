@@ -215,23 +215,18 @@ private:
 
 void FGlobalDynamicIds::AddEnum(const UEnum* Enum, FEnumId Id)
 {
-	if (const FEnumId* OldId = Enums.Find(Enum))
-	{
-		EnumOwners.Remove(*OldId);
-	}
+	checkf(!Enums.Contains(Enum), TEXT("'%s' already has a dynamic id"), *Enum->GetPathName());
+	checkf(!EnumOwners.Contains(Id), TEXT("'%s' takes the id of '%s'"), *Enum->GetPathName(), *EnumOwners.FindChecked(Id)->GetPathName());
 	Enums.Add(Enum, Id);
 	EnumOwners.Add(Id, Enum);
 }
 
 void FGlobalDynamicIds::AddStruct(const UStruct* Struct, FBindId Id)
 {
-	// Don't store the new id when adding a duplicated schema for a nested schema struct a in custom binding.
-	// Todo: Can be cleaned up when interleaving custom binding members with schema members.
-	if (!Structs.Contains(Struct))
-	{
-		Structs.Add(Struct, FDualStructId(Id));
-		StructOwners.Add(Id, Struct);
-	}
+	checkf(!Structs.Contains(Struct), TEXT("'%s' already has a dynamic id"), *Struct->GetPathName());
+	checkf(!StructOwners.Contains(Id), TEXT("'%s' takes the id of '%s'"), *Struct->GetPathName(), *StructOwners.FindChecked(Id)->GetPathName());
+	Structs.Add(Struct, FDualStructId(Id));
+	StructOwners.Add(Id, Struct);
 }
 
 FEnumId FGlobalDynamicIds::GetEnum(const UEnum* Enum) const
