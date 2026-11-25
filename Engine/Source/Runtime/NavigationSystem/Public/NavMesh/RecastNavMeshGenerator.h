@@ -943,7 +943,14 @@ public:
 	NAVIGATIONSYSTEM_API virtual bool ShouldGenerateGeometryForOctreeElement(const FNavigationOctreeElement& Element, const FNavDataConfig& NavDataConfig) const;
 	
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && ENABLE_VISUAL_LOG
-	NAVIGATIONSYSTEM_API virtual void ExportNavigationData(const FString& FileName) const override;
+	/**
+	 * Writes the input geometry and generator settings of this generator's navmesh to <FileNamePrefix>_<time>.obj.
+	 * The octree elements are gathered within this generator's navigation bounds with its geometry filter; level static navigable geometry goes in whole.
+	 * A generator without valid navigation bounds (no bounds volume serves its agent) writes nothing, logs a warning and returns true.
+	 * @return false when the world has no navigation octree or the file could not be written in full
+	 */
+	NAVIGATIONSYSTEM_API virtual bool ExportNavigationDataToFiles(const FString& FileNamePrefix, TArray<FString>& OutWrittenFiles) const override;
+
 	NAVIGATIONSYSTEM_API virtual void GrabDebugSnapshot(struct FVisualLogEntry* Snapshot, const FBox& BoundingBox, const FName& CategoryName, ELogVerbosity::Type Verbosity) const override;
 #endif
 
