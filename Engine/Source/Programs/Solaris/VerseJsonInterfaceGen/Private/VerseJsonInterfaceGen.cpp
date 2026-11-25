@@ -603,7 +603,15 @@ private:
 		Writer.Key("enclosing");
 		Writer.Uint(GetID(ModuleAlias._EnclosingScope, false));
 		Writer.Key("module");
-		Writer.Uint(GetID(*ModuleAlias.Module(), false));
+		// Null when the import failed, which can happen now that this runs after errors.
+		if (const uLang::CModule* Module = ModuleAlias.Module())
+		{
+			Writer.Uint(GetID(*Module, false));
+		}
+		else
+		{
+			Writer.Null();
+		}
 		Writer.EndObject();
 		Writer.EndObject();
 	}

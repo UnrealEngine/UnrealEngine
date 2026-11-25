@@ -43,6 +43,38 @@ namespace Private_ToolchainImpl
         return bHalt;
     }
 
+    // Same as InvokeApiInjections, but once the build has errors only injections that opt in with RunsWithErrors() run.
+    bool InvokeIntraSemAnalysisInjections(const TSRefArray<IIntraSemAnalysisInjection>& ToolchainInjections, const TSRefArray<IIntraSemAnalysisInjection>& BuildInjections, const SBuildContext& BuildContext, const SIntraSemInjectArgs& Args, const SProgramContext& ProgramContext)
+    {
+        const bool bHasErrors = BuildContext._Diagnostics->HasErrors();
+        bool bHalt = false;
+        for (const TSRef<IIntraSemAnalysisInjection>& Injection : ToolchainInjections)
+        {
+            if (bHasErrors && !Injection->RunsWithErrors())
+            {
+                continue;
+            }
+            bHalt = Injection->Ingest(Args, ProgramContext, BuildContext);
+            if (bHalt)
+            {
+                break;
+            }
+        }
+        for (const TSRef<IIntraSemAnalysisInjection>& Injection : BuildInjections)
+        {
+            if (bHasErrors && !Injection->RunsWithErrors())
+            {
+                continue;
+            }
+            bHalt = Injection->Ingest(Args, ProgramContext, BuildContext);
+            if (bHalt)
+            {
+                break;
+            }
+        }
+        return bHalt;
+    }
+
     template<class InjectionType, class PassType, typename... ArgsType>
     ECompilerResult RunCompilerPrePass(TOptional<TSRef<PassType>> Pass, const TSRefArray<InjectionType>& ToolchainInjections, const TSRefArray<InjectionType>& BuildInjections, const SBuildContext& BuildContext, ArgsType&&... Args)
     {
@@ -665,7 +697,7 @@ ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>
         {
             OutProgram = SemanticAnalyzer->ProcessVst(*Vst, static_cast<ESemanticPass>(SemaPass));
             SemaInjectionArgs._InjectionPass = static_cast<ESemanticPass>(SemaPass);
-            if (!BuildContext._Diagnostics->HasErrors() && InvokeApiInjections(_Params.LayerInjections._IntraSemAnalysisInjections, BuildContext._AddedInjections._IntraSemAnalysisInjections, BuildContext, SemaInjectionArgs, ProgramContext))
+            if (InvokeIntraSemAnalysisInjections(_Params.LayerInjections._IntraSemAnalysisInjections, BuildContext._AddedInjections._IntraSemAnalysisInjections, BuildContext, SemaInjectionArgs, ProgramContext))
             {
                 Result |= ECompilerResult::Compile_SkippedByInjection;
                 break;
