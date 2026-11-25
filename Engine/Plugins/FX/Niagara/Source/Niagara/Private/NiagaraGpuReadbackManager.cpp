@@ -29,7 +29,7 @@ void FNiagaraGpuReadbackManager::TickInternal(FRHICommandListImmediate& RHICmdLi
 	while (FPendingReadback * Readback = PendingReadbacks.Peek())
 	{
 		// When we hit the first incomplete readback the rest will also be incomplete as we assume chronological insertion order
-		if (!bAssumeGpuIdle && !Readback->Fence->Poll())
+		if (!bAssumeGpuIdle && (!Readback->RecordTask.IsCompleted() || !Readback->Fence->Poll()))
 		{
 			break;
 		}
@@ -92,7 +92,7 @@ void FNiagaraGpuReadbackManager::EnqueueReadback(FRDGBuilder& GraphBuilder, FRDG
 		}
 	);
 
-	PendingReadbacks.Enqueue(Readback);
+	EnqueueAfterExecute(GraphBuilder, MoveTemp(Readback));
 }
 
 void FNiagaraGpuReadbackManager::EnqueueReadbacks(FRDGBuilder& GraphBuilder, TConstArrayView<FRDGBufferRef> Buffers, FCompletionCallback Callback)
@@ -127,7 +127,7 @@ void FNiagaraGpuReadbackManager::EnqueueReadbacks(FRDGBuilder& GraphBuilder, TCo
 		);
 	}
 
-	PendingReadbacks.Enqueue(Readback);
+	EnqueueAfterExecute(GraphBuilder, MoveTemp(Readback));
 }
 
 void FNiagaraGpuReadbackManager::EnqueueReadbacks(FRDGBuilder& GraphBuilder, TConstArrayView<FRDGBufferRequest> BufferRequests, FCompletionCallback Callback)
@@ -164,7 +164,65 @@ void FNiagaraGpuReadbackManager::EnqueueReadbacks(FRDGBuilder& GraphBuilder, TCo
 		);
 	}
 
-	PendingReadbacks.Enqueue(Readback);
+	EnqueueAfterExecute(GraphBuilder, MoveTemp(Readback));
+}
+
+void FNiagaraGpuReadbackManager::EnqueueReadbacks(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, TConstArrayView<FBufferRequest> BufferRequests, TConstArrayView<FRHITransitionInfo> TransitionsBefore, TConstArrayView<FRHITransitionInfo> TransitionsAfter, FCompletionCallback Callback)
+{
+	check(IsInRenderingThread());
+
+	FPendingReadback Readback;
+	Readback.Fence = RHICreateGPUFence(FenceName);
+	Readback.Fence->Clear();
+	Readback.Callback = MoveTemp(Callback);
+
+	TArrayView<FBufferRequest> Requests = GraphBuilder.AllocPODArrayView<FBufferRequest>(BufferRequests.Num());
+	TArrayView<FRHIStagingBuffer*> StagingBuffers = GraphBuilder.AllocPODArrayView<FRHIStagingBuffer*>(BufferRequests.Num());
+	for (int32 RequestIndex = 0; RequestIndex < BufferRequests.Num(); ++RequestIndex)
+	{
+		const FBufferRequest& BufferRequest = BufferRequests[RequestIndex];
+		check(BufferRequest.Size > 0);
+
+		const TPair<FStagingBufferRHIRef, uint32>& StagingBuffer = Readback.StagingBuffers.Emplace_GetRef(RHICreateStagingBuffer(), BufferRequest.Size);
+		Requests[RequestIndex] = BufferRequest;
+		StagingBuffers[RequestIndex] = StagingBuffer.Key;
+	}
+
+	TArrayView<FRHITransitionInfo> Before = GraphBuilder.AllocPODArrayView<FRHITransitionInfo>(TransitionsBefore.Num());
+	FMemory::Memcpy(Before.GetData(), TransitionsBefore.GetData(), TransitionsBefore.NumBytes());
+
+	TArrayView<FRHITransitionInfo> After = GraphBuilder.AllocPODArrayView<FRHITransitionInfo>(TransitionsAfter.Num());
+	FMemory::Memcpy(After.GetData(), TransitionsAfter.GetData(), TransitionsAfter.NumBytes());
+
+	AddPass(
+		GraphBuilder, MoveTemp(PassName),
+		[Requests, StagingBuffers, Before, After, Fence=Readback.Fence.GetReference()](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			RHICmdList.Transition(Before);
+			for (int32 RequestIndex = 0; RequestIndex < Requests.Num(); ++RequestIndex)
+			{
+				const FBufferRequest& Request = Requests[RequestIndex];
+				RHICmdList.CopyToStagingBuffer(Request.Buffer, StagingBuffers[RequestIndex], Request.Offset, Request.Size);
+			}
+
+			RHICmdList.WriteGPUFence(Fence);
+			RHICmdList.Transition(After);
+		}
+	);
+
+	EnqueueAfterExecute(GraphBuilder, MoveTemp(Readback));
+}
+
+void FNiagaraGpuReadbackManager::EnqueueAfterExecute(FRDGBuilder& GraphBuilder, FPendingReadback&& Readback)
+{
+	FPendingReadback* GraphReadback = GraphBuilder.AllocObject<FPendingReadback>(MoveTemp(Readback));
+	GraphBuilder.AddPostExecuteCallback(
+		[this, GraphReadback]()
+		{
+			GraphReadback->RecordTask = FRDGBuilder::GetAsyncExecuteTask();
+			PendingReadbacks.Enqueue(MoveTemp(*GraphReadback));
+		}
+	);
 }
 
 void FNiagaraGpuReadbackManager::EnqueueReadback(FRHICommandList& RHICmdList, FRHIBuffer* Buffer, FCompletionCallback Callback)

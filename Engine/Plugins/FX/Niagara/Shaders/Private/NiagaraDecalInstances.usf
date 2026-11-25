@@ -18,16 +18,13 @@ uint PackedInstanceSceneDataFlags;
 uint NumInstances;
 
 uint ParticleCpuCount;
+uint FirstParticle;
 uint ParticleGpuCountOffset;
 Buffer<uint> ParticleCountBuffer;
 
 uint UseIDToIndexTable;
 uint NumParticleIDs;
 Buffer<int> ParticleIDToIndexTable;
-
-uint UseSortedParticles;
-uint SortedParticleOffset;
-Buffer<uint> SortedParticles;
 
 uint ParticleFloatDataStride;
 uint ParticleIntDataStride;
@@ -101,10 +98,9 @@ void WriteDecalInstancesCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Grou
 		HideDecalInstance(PrimitiveId, InstanceSceneDataOffset, InstanceIndex);
 		return;
 	}
-	else if (UseSortedParticles != 0)
+	else
 	{
-		// CPU simulations: the visible particles in draw order, visibility is already applied.
-		ParticleIndex = SortedParticles[SortedParticleOffset + InstanceIndex];
+		ParticleIndex = FirstParticle + InstanceIndex;
 	}
 
 	// Visibility as the CPU path: the visible flag (FNiagaraBool, 0 is false) and the renderer visibility tag.

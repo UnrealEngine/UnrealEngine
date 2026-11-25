@@ -34,12 +34,7 @@ public:
 	virtual void InitModulesAndAttributes() override;
 
 	virtual bool HasComputeShader() const override;
-	virtual FRHIComputeShader* GetComputeShaderRHI() const override;
-	virtual void DispatchCompute(
-		FRHIComputeCommandList& RHICmdList,
-		const FShaderParametersMetadata* ParametersMetadata,
-		const void* ParametersData,
-		FIntVector GroupCount) const override;
+	virtual TShaderRef<FShader> GetComputeShader() const override;
 
 #if WITH_EDITOR
 	// Compile messages from the most recent live kernel compile. Null if no resource exists.

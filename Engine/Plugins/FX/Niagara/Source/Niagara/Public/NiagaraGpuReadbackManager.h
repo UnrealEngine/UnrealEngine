@@ -4,19 +4,22 @@
 
 #include "Containers/Queue.h"
 #include "RenderGraphResources.h"
+#include "Tasks/Task.h"
 
 class FRDGBuilder;
 
 class FNiagaraGpuReadbackManager
 {
-protected:
+public:
 	typedef TFunction<void(TConstArrayView<TPair<void*, uint32>>)> FCompletionCallback;
-		
+
+protected:
 	struct FPendingReadback
 	{
 		TArray<TPair<FStagingBufferRHIRef, uint32>, TInlineAllocator<1>>	StagingBuffers;
 		FGPUFenceRHIRef														Fence;
 		FCompletionCallback													Callback;
+		UE::Tasks::FTask													RecordTask;
 	};
 
 public:
@@ -63,19 +66,21 @@ public:
 	NIAGARA_API void EnqueueReadbacks(FRDGBuilder& GraphBuilder, TConstArrayView<FRDGBufferRef> Buffers, FCompletionCallback Callback);
 	NIAGARA_API void EnqueueReadbacks(FRDGBuilder& GraphBuilder, TConstArrayView<FRDGBufferRequest> BufferRequest, FCompletionCallback Callback);
 
-	//-TODO:RDG:Deprecate these calls
-	//UE_DEPRECATED(5.1, "Support for legacy shaders bindings will be removed in a future release, please upgrade your data interface.")
-	NIAGARA_API void EnqueueReadback(FRHICommandList& RHICmdList, FRHIBuffer* Buffer, FCompletionCallback Callback);
-	//UE_DEPRECATED(5.1, "Support for legacy shaders bindings will be removed in a future release, please upgrade your data interface.")
-	NIAGARA_API void EnqueueReadback(FRHICommandList& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 NumBytes, FCompletionCallback Callback);
+	/**
+	 * Enqueue a readback of non graph buffers, recorded by a pass of GraphBuilder between TransitionsBefore and TransitionsAfter.
+	 * The requested buffers must stay alive until the graph has executed.
+	 */
+	NIAGARA_API void EnqueueReadbacks(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, TConstArrayView<FBufferRequest> BufferRequests, TConstArrayView<FRHITransitionInfo> TransitionsBefore, TConstArrayView<FRHITransitionInfo> TransitionsAfter, FCompletionCallback Callback);
 
-	//-TODO:RDG:Deprecate these calls
-	//UE_DEPRECATED(5.1, "Support for legacy shaders bindings will be removed in a future release, please upgrade your data interface.")
+	// Enqueue a readback recorded on RHICmdList now, render thread only
+	NIAGARA_API void EnqueueReadback(FRHICommandList& RHICmdList, FRHIBuffer* Buffer, FCompletionCallback Callback);
+	NIAGARA_API void EnqueueReadback(FRHICommandList& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 NumBytes, FCompletionCallback Callback);
 	NIAGARA_API void EnqueueReadbacks(FRHICommandList& RHICmdList, TConstArrayView<FRHIBuffer*> Buffers, FCompletionCallback Callback);
-	//UE_DEPRECATED(5.1, "Support for legacy shaders bindings will be removed in a future release, please upgrade your data interface.")
 	NIAGARA_API void EnqueueReadbacks(FRHICommandList& RHICmdList, TConstArrayView<FBufferRequest> BufferRequest, FCompletionCallback Callback);
 
 private:
+	void EnqueueAfterExecute(FRDGBuilder& GraphBuilder, FPendingReadback&& Readback);
+
 	TQueue<FPendingReadback> PendingReadbacks;
 
 	static const FName FenceName;

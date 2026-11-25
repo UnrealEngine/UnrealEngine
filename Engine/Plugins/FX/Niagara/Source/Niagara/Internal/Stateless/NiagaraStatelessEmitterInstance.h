@@ -40,7 +40,6 @@ namespace NiagaraStateless
 		FShaderParametersPtr									ShaderParameters;
 
 		mutable TArray<uint8>									DynamicBufferData;
-		mutable FByteAddressBuffer								DynamicBuffer;
 
 		// Begin: INiagaraComputeDataBufferInterface
 		virtual bool HasTranslucentDataToRender() const override { return false; }

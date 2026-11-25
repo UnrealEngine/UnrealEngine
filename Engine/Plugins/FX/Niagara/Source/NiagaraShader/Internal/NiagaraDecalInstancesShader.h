@@ -27,16 +27,13 @@ class FNiagaraDecalInstancesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32,			NumInstances)
 
 		SHADER_PARAMETER(uint32,			ParticleCpuCount)
+		SHADER_PARAMETER(uint32,			FirstParticle)
 		SHADER_PARAMETER(uint32,			ParticleGpuCountOffset)
 		SHADER_PARAMETER_SRV(Buffer<uint>,	ParticleCountBuffer)
 
 		SHADER_PARAMETER(uint32,			UseIDToIndexTable)
 		SHADER_PARAMETER(uint32,			NumParticleIDs)
 		SHADER_PARAMETER_SRV(Buffer<int>,	ParticleIDToIndexTable)
-
-		SHADER_PARAMETER(uint32,			UseSortedParticles)
-		SHADER_PARAMETER(uint32,			SortedParticleOffset)
-		SHADER_PARAMETER_SRV(Buffer<uint>,	SortedParticles)
 
 		SHADER_PARAMETER(uint32,			ParticleFloatDataStride)
 		SHADER_PARAMETER(uint32,			ParticleIntDataStride)

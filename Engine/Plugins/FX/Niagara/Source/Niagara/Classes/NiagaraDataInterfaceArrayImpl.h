@@ -461,41 +461,35 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 			FRHITransitionInfo(InstanceData_RT->ArrayBuffer, ERHIAccess::CopySrc, ERHIAccess::UAVCompute),
 		};
 
-		AddPass(
+		ReadbackManager->EnqueueReadbacks(
 			Context.GetGraphBuilder(),
 			RDG_EVENT_NAME("NDIArrayReadback"),
-			[BufferRequests, TransitionsBefore, TransitionsAfter, SystemInstanceID=Context.GetSystemInstanceID(), WeakOwner=TWeakObjectPtr(Owner), Proxy=this, ReadbackManager](FRHICommandListImmediate& RHICmdList)
+			BufferRequests,
+			TransitionsBefore,
+			TransitionsAfter,
+			[SystemInstanceID=Context.GetSystemInstanceID(), WeakOwner=TWeakObjectPtr(Owner), Proxy=this](TConstArrayView<TPair<void*, uint32>> ReadbackData)
 			{
-				RHICmdList.Transition(TransitionsBefore);
-				ReadbackManager->EnqueueReadbacks(
-					RHICmdList,
-					BufferRequests,
-					[SystemInstanceID, WeakOwner, Proxy](TConstArrayView<TPair<void*, uint32>> ReadbackData)
+				const int32 NumElements = *reinterpret_cast<const uint32*>(ReadbackData[0].Key);
+				TArray<TArrayType> ArrayData;
+				if ( NumElements > 0 )
+				{
+					ArrayData.AddUninitialized(NumElements);
+					FNDIArrayImplHelper<TArrayType>::CopyGpuToCpuMemory(ArrayData.GetData(), reinterpret_cast<const TVMArrayType*>(ReadbackData[1].Key), NumElements);
+				}
+
+				AsyncTask(
+					ENamedThreads::GameThread,
+					[SystemInstanceID, ArrayData=MoveTemp(ArrayData), WeakOwner, Proxy]()
 					{
-						const int32 NumElements = *reinterpret_cast<const uint32*>(ReadbackData[0].Key);
-						TArray<TArrayType> ArrayData;
-						if ( NumElements > 0 )
+						// If this is nullptr the proxy is no longer valid so discard
+						if ( WeakOwner.Get() == nullptr )
 						{
-							ArrayData.AddUninitialized(NumElements);
-							FNDIArrayImplHelper<TArrayType>::CopyGpuToCpuMemory(ArrayData.GetData(), reinterpret_cast<const TVMArrayType*>(ReadbackData[1].Key), NumElements);
+							return;
 						}
 
-						AsyncTask(
-							ENamedThreads::GameThread,
-							[SystemInstanceID, ArrayData=MoveTemp(ArrayData), WeakOwner, Proxy]()
-							{
-								// If this is nullptr the proxy is no longer valid so discard
-								if ( WeakOwner.Get() == nullptr )
-								{
-									return;
-								}
-
-								Proxy->SetInstanceArrayData(SystemInstanceID, ArrayData);
-							}
-						);
+						Proxy->SetInstanceArrayData(SystemInstanceID, ArrayData);
 					}
 				);
-				RHICmdList.Transition(TransitionsAfter);
 			}
 		);
 	}

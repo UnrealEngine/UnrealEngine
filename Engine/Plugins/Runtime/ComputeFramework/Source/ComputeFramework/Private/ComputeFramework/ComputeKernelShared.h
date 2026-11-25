@@ -205,8 +205,8 @@ public:
 	void Register(EShaderPlatform InShaderPlatform);
 
 	// Reference counting.
-	void AddRef();
-	void Release();
+	COMPUTEFRAMEWORK_API void AddRef();
+	COMPUTEFRAMEWORK_API void Release();
 
 #if WITH_EDITOR
 	/** Removes a kernel from ComputeKernelShaderMapsBeingCompiled. */

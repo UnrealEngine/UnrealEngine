@@ -14,6 +14,7 @@
 #include "RHI.h"
 #include "ShaderParameterStruct.h"
 #include "RenderGraphUtils.h"
+#include "RenderingThread.h"
 
 #if WITH_EDITOR
 #include "ComputeFramework/ComputeKernelCompileResult.h"
@@ -27,6 +28,30 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessEmitterTemplateAsset)
 
+namespace NiagaraStatelessEmitterTemplateAssetLocal
+{
+	static void ReleaseAfterAsyncRenderGraphWork(TRefCountPtr<FComputeKernelShaderMap> ShaderMap, TSharedPtr<FShaderParametersMetadata> ShaderParametersMetadata)
+	{
+		if (!ShaderMap && !ShaderParametersMetadata)
+		{
+			return;
+		}
+
+		ENQUEUE_RENDER_COMMAND(NiagaraStatelessReleaseKernel)(
+			[ShaderMap, ShaderParametersMetadata](FRHICommandListImmediate&)
+			{
+				UE::Tasks::Launch(
+					UE_SOURCE_LOCATION,
+					[ShaderMap, ShaderParametersMetadata]()
+					{
+					},
+					FRDGBuilder::GetAsyncExecuteTask()
+				);
+			}
+		);
+	}
+}
+
 void UNiagaraStatelessEmitterTemplateAsset::PostLoad()
 {
 	Super::PostLoad();
@@ -34,10 +59,15 @@ void UNiagaraStatelessEmitterTemplateAsset::PostLoad()
 
 void UNiagaraStatelessEmitterTemplateAsset::InitModulesAndAttributes()
 {
+	TSharedPtr<FShaderParametersMetadata> PreviousShaderParametersMetadata = ShaderParametersMetadata;
+	TRefCountPtr<FComputeKernelShaderMap> PreviousShaderMap = KernelResource ? KernelResource->GetGameThreadShaderMap() : nullptr;
+
 	Super::InitModulesAndAttributes();
 #if WITH_EDITOR
 	RebuildLiveKernelResource();
 #endif
+
+	NiagaraStatelessEmitterTemplateAssetLocal::ReleaseAfterAsyncRenderGraphWork(MoveTemp(PreviousShaderMap), MoveTemp(PreviousShaderParametersMetadata));
 }
 
 void UNiagaraStatelessEmitterTemplateAsset::Serialize(FArchive& Ar)
@@ -117,6 +147,10 @@ void UNiagaraStatelessEmitterTemplateAsset::BeginDestroy()
 	}
 #endif
 #endif
+
+	TRefCountPtr<FComputeKernelShaderMap> ShaderMap = KernelResource ? KernelResource->GetGameThreadShaderMap() : nullptr;
+	NiagaraStatelessEmitterTemplateAssetLocal::ReleaseAfterAsyncRenderGraphWork(MoveTemp(ShaderMap), ShaderParametersMetadata);
+
 	Super::BeginDestroy();
 }
 
@@ -207,39 +241,14 @@ bool UNiagaraStatelessEmitterTemplateAsset::HasComputeShader() const
 	return bBuildComputeShader && KernelResource && KernelResource->GetShaderGameThread(0).IsValid();
 }
 
-FRHIComputeShader* UNiagaraStatelessEmitterTemplateAsset::GetComputeShaderRHI() const
+TShaderRef<FShader> UNiagaraStatelessEmitterTemplateAsset::GetComputeShader() const
 {
 	if (!bBuildComputeShader || !KernelResource)
 	{
-		return nullptr;
+		return TShaderRef<FShader>();
 	}
 
-	const TShaderRef<FComputeKernelShader> Shader = KernelResource->GetShader(0);
-	return Shader.IsValid() ? Shader.GetComputeShader() : nullptr;
-}
-
-void UNiagaraStatelessEmitterTemplateAsset::DispatchCompute(
-	FRHIComputeCommandList& RHICmdList,
-	const FShaderParametersMetadata* ParametersMetadata,
-	const void* ParametersData,
-	FIntVector GroupCount) const
-{
-	if (!bBuildComputeShader || !KernelResource)
-	{
-		return;
-	}
-
-	const TShaderRef<FComputeKernelShader> Shader = KernelResource->GetShader(0);
-	if (!Shader.IsValid())
-	{
-		return;
-	}
-
-	FRHIComputeShader* ShaderRHI = Shader.GetComputeShader();
-	SetComputePipelineState(RHICmdList, FComputePipelineStateInitializer(ShaderRHI, Shader.GetSpecializationConstants()));
-	::SetShaderParameters(RHICmdList, ShaderRHI, Shader->Bindings, ParametersMetadata, ParametersData);
-	RHICmdList.DispatchComputeShader(GroupCount.X, GroupCount.Y, GroupCount.Z);
-	UnsetShaderUAVs(RHICmdList, Shader, ShaderRHI);
+	return KernelResource->GetShader(0);
 }
 
 #if WITH_EDITOR

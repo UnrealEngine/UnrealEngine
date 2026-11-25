@@ -24,6 +24,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
+#include "RHIUtilities.h"
 #include "SceneInterface.h"
 #include "SceneProxies/DecalSceneProxy.h"
 
@@ -256,7 +257,6 @@ namespace NiagaraRendererDecalsLocal
 		InOutParameters->ParticleHalfData = InOutParameters->ParticleHalfData ? InOutParameters->ParticleHalfData : FNiagaraRenderer::GetDummyHalfBuffer();
 		InOutParameters->ParticleIntData = InOutParameters->ParticleIntData ? InOutParameters->ParticleIntData : FNiagaraRenderer::GetDummyIntBuffer();
 		InOutParameters->ParticleIDToIndexTable = InOutParameters->ParticleIDToIndexTable ? InOutParameters->ParticleIDToIndexTable : FNiagaraRenderer::GetDummyIntBuffer();
-		InOutParameters->SortedParticles = InOutParameters->SortedParticles ? InOutParameters->SortedParticles : FNiagaraRenderer::GetDummyUIntBuffer();
 
 		TShaderMapRef<FNiagaraDecalInstancesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		FComputeShaderUtils::AddPass(
@@ -336,21 +336,141 @@ namespace NiagaraRendererDecalsLocal
 		FVector CpuInstanceOrigin = FVector::ZeroVector;
 	};
 
-	/** Particle data of one CPU emitter update, uploaded once for all the primitives of the emitter. */
+	struct FCpuParticleBuffer;
+
+	/** Particle data of one CPU emitter update, shared by the primitives of the emitter. */
 	struct FCpuParticleUpload
 	{
 		FNiagaraDataBufferRef ParticleData;
 		FNiagaraRendererLayout const* Layout = nullptr;
 		/** Visible particle indices in draw order. */
 		TArray<uint32> SortedParticles;
-
-		bool bUploaded = false;
-		FParticleRenderData RenderData;
-		FGlobalDynamicReadBuffer::FAllocation SortedParticleIndices;
+		TSharedPtr<FCpuParticleBuffer> Buffer;
 	};
 
-	static TGlobalResource<FGlobalDynamicReadBuffer> GParticleReadBuffer;
-	static bool GParticleReadBufferNeedsCommit = false;
+	/** The CPU particle data of an emitter, one dynamic buffer per stream, holding the last uploaded update. Render thread only. */
+	struct FCpuParticleBuffer
+	{
+		FDynamicReadBuffer FloatData;
+		FDynamicReadBuffer HalfData;
+		TWeakPtr<FCpuParticleUpload> CurrentUpload;
+		uint32 NumParticles = 0;
+	};
+
+	template <typename ElementType>
+	static void GatherParticleComponent(const uint8* InComponent, TConstArrayView<uint32> InParticles, ElementType* OutValues)
+	{
+		const ElementType* Component = reinterpret_cast<const ElementType*>(InComponent);
+		for (const uint32 ParticleIndex : InParticles)
+		{
+			*OutValues = Component[ParticleIndex];
+			++OutValues;
+		}
+	}
+
+	/** Allocates InOutStream for at least InNumElements, with slack, when it is smaller. */
+	static void ReserveCpuParticleStream(FRHICommandListBase& RHICmdList, const TCHAR* InName, const uint32 InBytesPerElement, const EPixelFormat InFormat, const uint32 InNumComponents, const uint32 InNumParticles, FDynamicReadBuffer& InOutStream)
+	{
+		if (InOutStream.NumBytes >= InBytesPerElement * InNumComponents * InNumParticles)
+		{
+			return;
+		}
+
+		InOutStream.Release();
+		InOutStream.Initialize(RHICmdList, InName, InBytesPerElement, InNumComponents * uint32(AlignCapacity(int32(InNumParticles))), InFormat, BUF_Dynamic);
+	}
+
+	/**
+	 * Binds the particles of InUpload, so instance I of the range starting at OutParameters.FirstParticle reads particle FirstParticle + I.
+	 * The first primitive of the update writes all of them into the emitter buffers in draw order. Each write renames the buffers,
+	 * passes recorded before it keep reading the previous update.
+	 */
+	static void BindCpuParticles(FRHICommandListBase& RHICmdList, TSharedRef<FCpuParticleUpload> const& InUpload, FNiagaraDecalInstancesCS::FParameters& InOutParameters)
+	{
+		FCpuParticleUpload& Upload = *InUpload;
+		FCpuParticleBuffer& Buffer = *Upload.Buffer;
+		FNiagaraRendererLayout const& Layout = *Upload.Layout;
+		const uint32 NumFloatComponents = Layout.GetTotalFloatComponents_RenderThread();
+		const uint32 NumHalfComponents = Layout.GetTotalHalfComponents_RenderThread();
+
+		if (!Buffer.CurrentUpload.HasSameObject(&Upload))
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NiagaraDecals::UploadCpuParticles);
+			FNiagaraDataBuffer const& ParticleData = *Upload.ParticleData;
+			const TConstArrayView<uint32> Particles = Upload.SortedParticles;
+			const uint32 NumParticles = uint32(Particles.Num());
+			check(NumParticles > 0);
+
+			float* FloatData = nullptr;
+			if (NumFloatComponents > 0)
+			{
+				ReserveCpuParticleStream(RHICmdList, TEXT("NiagaraDecalParticleFloatData"), sizeof(float), PF_R32_FLOAT, NumFloatComponents, NumParticles, Buffer.FloatData);
+				Buffer.FloatData.Lock(RHICmdList);
+				FloatData = reinterpret_cast<float*>(Buffer.FloatData.MappedBuffer);
+			}
+
+			FFloat16* HalfData = nullptr;
+			if (NumHalfComponents > 0)
+			{
+				ReserveCpuParticleStream(RHICmdList, TEXT("NiagaraDecalParticleHalfData"), sizeof(FFloat16), PF_R16F, NumHalfComponents, NumParticles, Buffer.HalfData);
+				Buffer.HalfData.Lock(RHICmdList);
+				HalfData = reinterpret_cast<FFloat16*>(Buffer.HalfData.MappedBuffer);
+			}
+
+			for (FNiagaraRendererVariableInfo const& VarInfo : Layout.GetVFVariables_RenderThread())
+			{
+				const int32 GpuOffset = VarInfo.GetRawGPUOffset();
+				if (GpuOffset == INDEX_NONE || !VarInfo.ShouldUpload())
+				{
+					continue;
+				}
+
+				for (int32 ComponentIndex = 0; ComponentIndex < VarInfo.GetNumComponents(); ++ComponentIndex)
+				{
+					const int32 SourceComponent = VarInfo.GetRawDatasetOffset() + ComponentIndex;
+					const uint32 DestinationOffset = uint32(GpuOffset + ComponentIndex) * NumParticles;
+					if (VarInfo.IsHalfType())
+					{
+						GatherParticleComponent(ParticleData.GetComponentPtrHalf(SourceComponent), Particles, HalfData + DestinationOffset);
+					}
+					else
+					{
+						GatherParticleComponent(ParticleData.GetComponentPtrFloat(SourceComponent), Particles, FloatData + DestinationOffset);
+					}
+				}
+			}
+
+			if (FloatData)
+			{
+				Buffer.FloatData.Unlock(RHICmdList);
+			}
+
+			if (HalfData)
+			{
+				Buffer.HalfData.Unlock(RHICmdList);
+			}
+
+			Buffer.CurrentUpload = InUpload;
+			Buffer.NumParticles = NumParticles;
+			Upload.ParticleData.SafeRelease();
+			Upload.SortedParticles.Empty();
+		}
+
+		check(InOutParameters.FirstParticle + InOutParameters.ParticleCpuCount <= Buffer.NumParticles);
+
+		if (NumFloatComponents > 0)
+		{
+			InOutParameters.ParticleFloatData = Buffer.FloatData.SRV;
+		}
+
+		if (NumHalfComponents > 0)
+		{
+			InOutParameters.ParticleHalfData = Buffer.HalfData.SRV;
+		}
+
+		SetLayoutOffsets(InOutParameters, Layout);
+		InOutParameters.ParticleFloatDataStride = Buffer.NumParticles;
+	}
 
 #if WITH_NIAGARA_RENDERER_DEBUGDRAW
 	void DrawDebugDecals(UWorld* World, TArray<TPair<FTransform, FLinearColor>>&& InDecals)
@@ -393,6 +513,7 @@ namespace NiagaraRendererDecalsLocal
 
 FNiagaraRendererDecals::FNiagaraRendererDecals(ERHIFeatureLevel::Type FeatureLevel, const UNiagaraRendererProperties *InProps, const FNiagaraEmitterInstance* Emitter)
 	: FNiagaraRenderer(FeatureLevel, InProps, Emitter)
+	, CpuParticleBuffer(MakeShared<NiagaraRendererDecalsLocal::FCpuParticleBuffer>())
 {
 	using namespace NiagaraRendererDecalsLocal;
 
@@ -409,32 +530,6 @@ FNiagaraRendererDecals::~FNiagaraRendererDecals()
 	// The render state is destroyed before the renderer, releasing here is a safety net (the removal moves to the game thread).
 	ensureMsgf(DecalPrimitives.IsEmpty(), TEXT("Niagara decal primitive still in the scene when its renderer is deleted"));
 	ReleaseAllDecals();
-}
-
-void FNiagaraRendererDecals::UploadCpuParticles(FRDGBuilder& InOutGraphBuilder, NiagaraRendererDecalsLocal::FCpuParticleUpload& InOutUpload)
-{
-	using namespace NiagaraRendererDecalsLocal;
-
-	if (InOutUpload.bUploaded)
-	{
-		return;
-	}
-	InOutUpload.bUploaded = true;
-
-	InOutUpload.RenderData = TransferDataToGPU(InOutGraphBuilder.RHICmdList, GParticleReadBuffer, InOutUpload.Layout, TConstArrayView<uint32>(), InOutUpload.ParticleData.GetReference());
-	InOutUpload.SortedParticleIndices = GParticleReadBuffer.AllocateUInt32(InOutUpload.SortedParticles.Num());
-	FMemory::Memcpy(InOutUpload.SortedParticleIndices.Buffer, InOutUpload.SortedParticles.GetData(), InOutUpload.SortedParticles.NumBytes());
-
-	// A commit invalidates on the next allocation, so one commit per graph, when it executes and every writer has allocated.
-	if (!GParticleReadBufferNeedsCommit)
-	{
-		GParticleReadBufferNeedsCommit = true;
-		AddPass(InOutGraphBuilder, RDG_EVENT_NAME("NiagaraDecalCommitParticles"), [](FRHICommandListImmediate& RHICmdList)
-		{
-			GParticleReadBuffer.Commit(RHICmdList);
-			GParticleReadBufferNeedsCommit = false;
-		});
-	}
 }
 
 void FNiagaraRendererDecals::ReleaseAllDecals() const
@@ -749,6 +844,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererDecals::GenerateDynamicData(const FNiag
 			CpuUpload->ParticleData = DataSet.GetCurrentData();
 			CpuUpload->Layout = RendererLayout;
 			CpuUpload->SortedParticles = MoveTemp(VisibleParticles);
+			CpuUpload->Buffer = CpuParticleBuffer;
 		}
 
 		// Visibility already applied.
@@ -783,7 +879,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererDecals::GenerateDynamicData(const FNiag
 		FNiagaraDecalInstancesCS::FParameters Constants = InConstants;
 		Constants.NumInstances = uint32(InOutPrimitive.GetCapacity());
 		Constants.ParticleCpuCount = uint32(InRange.Count);
-		Constants.SortedParticleOffset = uint32(InRange.Offset);
+		Constants.FirstParticle = uint32(InRange.Offset);
 		InOutPrimitive.WriteGPUInstances(FGPUSceneWriteDelegate::CreateLambda(
 			[Constants, InUpload](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
 			{
@@ -792,13 +888,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererDecals::GenerateDynamicData(const FNiag
 
 				if (InUpload.IsValid() && PassParameters->ParticleCpuCount > 0)
 				{
-					UploadCpuParticles(GraphBuilder, *InUpload);
-					SetLayoutOffsets(*PassParameters, *InUpload->Layout);
-					PassParameters->ParticleFloatData = FNiagaraRenderer::GetSrvOrDefaultFloat(InUpload->RenderData.FloatData);
-					PassParameters->ParticleHalfData = FNiagaraRenderer::GetSrvOrDefaultHalf(InUpload->RenderData.HalfData);
-					PassParameters->ParticleFloatDataStride = uint32(FMath::Max(InUpload->RenderData.FloatStride / sizeof(float), InUpload->RenderData.HalfStride / sizeof(FFloat16)));
-					PassParameters->UseSortedParticles = 1;
-					PassParameters->SortedParticles = InUpload->SortedParticleIndices.SRV;
+					BindCpuParticles(GraphBuilder.RHICmdList, InUpload.ToSharedRef(), *PassParameters);
 				}
 				NiagaraRendererDecalsLocal::AddWriteDecalInstancesPass(GraphBuilder, Params, PassParameters);
 			}));

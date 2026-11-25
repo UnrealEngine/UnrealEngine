@@ -52,9 +52,7 @@ public:
 
 	virtual bool HasComputeShader() const { return !GetSimulationShader().IsNull(); }
 
-	virtual FRHIComputeShader* GetComputeShaderRHI() const { return nullptr; }
-
-	NIAGARA_API virtual void DispatchCompute(FRHIComputeCommandList& RHICmdList, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData, FIntVector GroupCount) const;
+	virtual TShaderRef<FShader> GetComputeShader() const { return GetSimulationShader(); }
 
 protected:
 	NIAGARA_API void BuildVariables();

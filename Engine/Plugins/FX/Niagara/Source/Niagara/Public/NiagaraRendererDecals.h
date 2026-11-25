@@ -3,16 +3,16 @@
 #pragma once
 
 #include "NiagaraRenderer.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
-class FRDGBuilder;
 class UWorld;
 struct FNiagaraRendererLayout;
 
 namespace NiagaraRendererDecalsLocal
 {
 	class FDecalPrimitive;
-	struct FCpuParticleUpload;
+	struct FCpuParticleBuffer;
 }
 
 /**
@@ -44,12 +44,12 @@ public:
 	int32 GetNumDecalPrimitiveAdds() const { return NumPrimitiveAdds; }
 
 private:
-	static void UploadCpuParticles(FRDGBuilder& InOutGraphBuilder, NiagaraRendererDecalsLocal::FCpuParticleUpload& InOutUpload);
-
 	mutable TWeakObjectPtr<UWorld> WeakWorld;
 	/** One per sort order. */
 	mutable TArray<TUniquePtr<NiagaraRendererDecalsLocal::FDecalPrimitive>> DecalPrimitives;
 	mutable int32 NumPrimitiveAdds = 0;
+	/** CPU particle data of the decal primitives, contents owned by the render thread. */
+	const TSharedRef<NiagaraRendererDecalsLocal::FCpuParticleBuffer> CpuParticleBuffer;
 
 	FNiagaraRendererLayout const* RendererLayout = nullptr;
 

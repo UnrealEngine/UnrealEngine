@@ -197,16 +197,6 @@ void UNiagaraStatelessEmitterTemplate::SetShaderParameters(uint8* ShaderParamete
 	}
 }
 
-void UNiagaraStatelessEmitterTemplate::DispatchCompute(FRHIComputeCommandList& RHICmdList, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData, FIntVector GroupCount) const
-{
-	const TShaderRef<NiagaraStateless::FSimulationShader> Shader = GetSimulationShader();
-	if (!Shader.IsValid())
-	{
-		return;
-	}
-	FComputeShaderUtils::Dispatch(RHICmdList, Shader, ParametersMetadata, *reinterpret_cast<const NiagaraStateless::FSimulationShader::FParameters*>(ParametersData), GroupCount);
-}
-
 void UNiagaraStatelessEmitterTemplate::BuildVariables()
 {
 #if WITH_EDITORONLY_DATA

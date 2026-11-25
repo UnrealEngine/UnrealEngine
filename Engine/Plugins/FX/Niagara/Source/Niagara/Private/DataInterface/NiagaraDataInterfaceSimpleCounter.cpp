@@ -98,54 +98,55 @@ struct FNDISimpleCounterProxy : public FNiagaraDataInterfaceProxyRW
 
 	virtual void PostSimulate(const FNDIGpuComputePostSimulateContext& Context) override
 	{
-		if (FNiagaraUtilities::ShouldSyncGpuToCpu(GpuSyncMode) && Context.IsFinalPostSimulate())
+		if (!FNiagaraUtilities::ShouldSyncGpuToCpu(GpuSyncMode) || !Context.IsFinalPostSimulate())
 		{
-			FNiagaraSystemInstanceID SystemInstanceID = Context.GetSystemInstanceID();
-			if (FNDISimpleCounterInstanceData_RenderThread* InstanceData = PerInstanceData_RenderThread.Find(SystemInstanceID))
+			return;
+		}
+
+		const FNiagaraSystemInstanceID SystemInstanceID = Context.GetSystemInstanceID();
+		const FNDISimpleCounterInstanceData_RenderThread* InstanceData = PerInstanceData_RenderThread.Find(SystemInstanceID);
+		if (InstanceData == nullptr)
+		{
+			return;
+		}
+
+		const FNiagaraGpuComputeDispatch& ComputeDispatch = static_cast<const FNiagaraGpuComputeDispatch&>(Context.GetComputeDispatchInterface());
+		const FNiagaraGPUInstanceCountManager& CountManager = ComputeDispatch.GetGPUInstanceCounterManager();
+		FNiagaraGpuReadbackManager* ReadbackManager = ComputeDispatch.GetGpuReadbackManager();
+
+		const ERHIAccess CountRHIAccess = ComputeDispatch.IsExecutingLastDispatchGroup() ? FNiagaraGPUInstanceCountManager::kCountBufferDefaultState : ERHIAccess::UAVCompute;
+		FRHIBuffer* CountBuffer = CountManager.GetInstanceCountBuffer().Buffer;
+		const FNiagaraGpuReadbackManager::FBufferRequest BufferRequest(CountBuffer, InstanceData->CountOffset * sizeof(uint32), sizeof(uint32));
+		const FRHITransitionInfo TransitionBefore(CountBuffer, CountRHIAccess, ERHIAccess::CopySrc);
+		const FRHITransitionInfo TransitionAfter(CountBuffer, ERHIAccess::CopySrc, CountRHIAccess);
+
+		ReadbackManager->EnqueueReadbacks(
+			Context.GetGraphBuilder(),
+			RDG_EVENT_NAME("NiagaraSimpleCounter::PostStage"),
+			MakeArrayView(&BufferRequest, 1),
+			MakeArrayView(&TransitionBefore, 1),
+			MakeArrayView(&TransitionAfter, 1),
+			[SystemInstanceID, WeakOwner=WeakOwner, Proxy=this](TConstArrayView<TPair<void*, uint32>> ReadbackData)
 			{
-				//-TODO:RDG: This should be done using the graph builder
-				const FNiagaraGpuComputeDispatch& ComputeDispatch = static_cast<const FNiagaraGpuComputeDispatch&>(Context.GetComputeDispatchInterface());
-				const FNiagaraGPUInstanceCountManager& CountManager = ComputeDispatch.GetGPUInstanceCounterManager();
-				FNiagaraGpuReadbackManager* ReadbackManager = ComputeDispatch.GetGpuReadbackManager();
-
-				const ERHIAccess CountRHIAccess = ComputeDispatch.IsExecutingLastDispatchGroup() ? FNiagaraGPUInstanceCountManager::kCountBufferDefaultState : ERHIAccess::UAVCompute;
-
-				AddPass(
-					Context.GetGraphBuilder(),
-					RDG_EVENT_NAME("NiagaraSimpleCounter::PostStage"),
-					[InstanceData, SystemInstanceID, ReadbackManager, CountBuffer=CountManager.GetInstanceCountBuffer().Buffer, CountRHIAccess, Proxy=this](FRHICommandListImmediate& RHICmdList)
+				const int32 CounterValue = *reinterpret_cast<const int32*>(ReadbackData[0].Key);
+				FNiagaraWorldManager::EnqueueGlobalDeferredCallback(
+					[SystemInstanceID, CounterValue, WeakOwner, Proxy]()
 					{
-						RHICmdList.Transition(FRHITransitionInfo(CountBuffer, CountRHIAccess, ERHIAccess::CopySrc));
-						ReadbackManager->EnqueueReadback(
-							RHICmdList,
-							CountBuffer,
-							InstanceData->CountOffset * sizeof(uint32), sizeof(uint32),
-							[SystemInstanceID, WeakOwner=Proxy->WeakOwner, Proxy](TConstArrayView<TPair<void*, uint32>> ReadbackData)
-							{
-								const int32 CounterValue = *reinterpret_cast<const int32*>(ReadbackData[0].Key);
-								FNiagaraWorldManager::EnqueueGlobalDeferredCallback(
-									[SystemInstanceID, CounterValue, WeakOwner, Proxy]()
-									{
-										TRACE_CPUPROFILER_EVENT_SCOPE(NDISimpleCounterGTCallback);
+						TRACE_CPUPROFILER_EVENT_SCOPE(NDISimpleCounterGTCallback);
 
-										// FNiagaraDataInterfaceProxy do not outlive UNiagaraDataInterface so if our Object is valid so is the proxy
-										// Equally because we do not share instance IDs (monotonically increasing number) we won't ever stomp something that has 'gone away'
-										if ( WeakOwner.Get() )
-										{
-											if ( FNDISimpleCounterInstanceData_GameThread* InstanceData_GT = Proxy->PerInstanceData_GameThread.FindRef(SystemInstanceID) )
-											{
-												InstanceData_GT->Counter = CounterValue;
-											}
-										}
-									}
-								);
+						// FNiagaraDataInterfaceProxy do not outlive UNiagaraDataInterface so if our Object is valid so is the proxy
+						// Equally because we do not share instance IDs (monotonically increasing number) we won't ever stomp something that has 'gone away'
+						if ( WeakOwner.Get() )
+						{
+							if ( FNDISimpleCounterInstanceData_GameThread* InstanceData_GT = Proxy->PerInstanceData_GameThread.FindRef(SystemInstanceID) )
+							{
+								InstanceData_GT->Counter = CounterValue;
 							}
-						);
-						RHICmdList.Transition(FRHITransitionInfo(CountBuffer, ERHIAccess::CopySrc, CountRHIAccess));
+						}
 					}
 				);
 			}
-		}
+		);
 	}
 
 	TWeakObjectPtr<UNiagaraDataInterfaceSimpleCounter> WeakOwner;
