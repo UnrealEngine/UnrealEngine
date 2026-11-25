@@ -105,7 +105,7 @@ FNextSharedBuffer Writer_NextSharedBuffer(FSharedBuffer* Buffer, int32 RegionSta
 		}
 
 #if TRACE_PRIVATE_STATISTICS
-		AtomicAddRelaxed(&GTraceStatistics.BytesEmitted, uint64(-Buffer->Cursor >> FSharedBuffer::CursorShift));
+		AtomicAddRelaxed(&GTraceStatistics.BytesEmitted, uint64(-AtomicLoadRelaxed(&(Buffer->Cursor)) >> FSharedBuffer::CursorShift));
 #endif
 		AtomicAddRelease(&(Buffer->Cursor), int32(FSharedBuffer::RefBit));
 
