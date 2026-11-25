@@ -17,12 +17,12 @@
 #include "NavMeshSuiteTestWorld.h"
 #include "NavMeshTestWorld.h"
 
+namespace UE::Navigation::DebugObserverTest
+{
+
 using UE::Navigation::NavMeshTestUtils::ESuiteWorldRequest;
 using UE::Navigation::NavMeshTestUtils::FNavMeshSuiteTestWorld;
 using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
-
-namespace UE::Navigation::DebugObserverTest
-{
 
 FNavMeshSuiteTestWorld SuiteWorld(TEXT("System.Navigation.DebugObserver."));
 
@@ -855,7 +855,7 @@ bool FNavigationDebugObserver_DefaultBodies::RunTest(const FString& Parameters)
 
 	Environment->NavMesh->RebuildTile(MakeTileElements({GetOriginTile(*Environment)}));
 	Generator->EnsureBuildCompletion();
-	TestTrue(TEXT("An observer with one override receives its event"), Observer.NumAdded > 0);
+	TestTrue(TEXT("An observer with one override receives its event"), Observer.NumAdded > 0); //-V547 OnTileAdded increments NumAdded through the registered observer.
 	return !HasAnyErrors();
 }
 
