@@ -50,6 +50,14 @@ uint32 GSwapBufferTime = 0;
 FCoreRenderDelegates::FOnFlushRenderingCommandsStart FCoreRenderDelegates::OnFlushRenderingCommandsStart;
 FCoreRenderDelegates::FOnFlushRenderingCommandsEnd FCoreRenderDelegates::OnFlushRenderingCommandsEnd;
 
+#if WITH_EDITOR
+FCoreRenderDelegates::FOnRenderingAvailable& FCoreRenderDelegates::GetOnRenderingAvailable()
+{
+	static FOnRenderingAvailable OnRenderingAvailable;
+	return OnRenderingAvailable;
+}
+#endif // WITH_EDITOR
+
 UE_TRACE_CHANNEL_DEFINE(RenderCommandsChannel, "Render thread command execution and synchronization.");
 
 bool GIsThreadedRendering = false;

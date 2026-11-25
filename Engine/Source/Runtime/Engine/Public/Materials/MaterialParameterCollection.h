@@ -17,6 +17,7 @@
 
 class FShaderParametersMetadata;
 struct FPropertyChangedEvent;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 
 /** Base struct for collection parameters */
 USTRUCT()
@@ -243,6 +244,10 @@ private:
 #if WITH_EDITOR
 	/** Delegate for when the collection changes and consummers may need to be updated */
 	mutable FOnCollectionChanged CollectionChangedDelegate;
+
+	/** Creates the default resources of collections loaded while the process could not render. */
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
 #endif
 
 	void CreateBufferStruct();

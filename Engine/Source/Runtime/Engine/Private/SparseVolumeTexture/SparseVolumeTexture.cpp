@@ -20,6 +20,7 @@
 #include "SparseVolumeTexture/SparseVolumeTextureUtility.h"
 #include "SparseVolumeTexture/ISparseVolumeTextureStreamingManager.h"
 #include "ContentStreaming.h"
+#include "RenderingAvailable.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Misc/ScopedSlowTask.h"
@@ -1508,6 +1509,31 @@ void UStreamableSparseVolumeTexture::PostLoad()
 #endif
 	}
 }
+
+#if WITH_EDITOR
+static UE::RenderCore::FOnRenderingAvailableRegistration GSparseVolumeTexturesRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	UE::RenderCore::RedoForAllObjects<UStreamableSparseVolumeTexture>([](UStreamableSparseVolumeTexture& Texture)
+	{
+		// A texture whose frames had no render resources was never added to the streaming manager either.
+		bool bCreatedFrameResources = false;
+		for (int32 FrameIndex = 0; FrameIndex < Texture.GetNumFrames(); ++FrameIndex)
+		{
+			USparseVolumeTextureFrame* Frame = Texture.GetFrame(FrameIndex);
+			if (!Frame)
+			{
+				// Only a texture being deleted has null frames, and the streaming manager reads every frame.
+				return;
+			}
+			bCreatedFrameResources |= Frame->CreateTextureRenderResources();
+		}
+		if (bCreatedFrameResources)
+		{
+			UE::SVT::GetStreamingManager().Add_GameThread(&Texture);
+		}
+	});
+});
+#endif // WITH_EDITOR
 
 void UStreamableSparseVolumeTexture::FinishDestroy()
 {

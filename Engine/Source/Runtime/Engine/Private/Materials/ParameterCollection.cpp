@@ -3,6 +3,7 @@
 #include "ParameterCollection.h"
 #include "Materials/ParameterCollectionBufferStore.h"
 #include "UObject/UObjectIterator.h"
+#include "RenderingAvailable.h"
 #include "RenderingThread.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
@@ -1058,6 +1059,28 @@ void UMaterialParameterCollection::GetParameterData(TArray<FVector4f>& Parameter
 	}
 }
 
+#if WITH_EDITOR
+UE::RenderCore::FOnRenderingAvailableRegistration UMaterialParameterCollection::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &UMaterialParameterCollection::HandleRenderingAvailable);
+
+void UMaterialParameterCollection::HandleRenderingAvailable()
+{
+	UE::RenderCore::RedoForAllObjects<UMaterialParameterCollection>([](UMaterialParameterCollection& Collection)
+	{
+		// A cooked process that could not render skipped the uniform buffer struct in PostLoad too.
+		if (!Collection.HasValidUniformBufferStruct())
+		{
+			Collection.CreateBufferStruct();
+		}
+		if (!Collection.DefaultResource)
+		{
+			// Belongs to no scene, so it is filled now.
+			Collection.DefaultResource = new FMaterialParameterCollectionInstanceResource();
+			Collection.UpdateDefaultResource(/*bCreating*/ true);
+		}
+	});
+}
+#endif // WITH_EDITOR
+
 void UMaterialParameterCollection::UpdateDefaultResource(bool bCreating)
 {
 	if (UNLIKELY(!FApp::CanEverRender()))
@@ -1087,6 +1110,29 @@ void UMaterialParameterCollectionInstance::PostInitProperties()
 		Resource = new FMaterialParameterCollectionInstanceResource();
 	}
 }
+
+#if WITH_EDITOR
+UE::RenderCore::FOnRenderingAvailableRegistration UMaterialParameterCollectionInstance::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &UMaterialParameterCollectionInstance::HandleRenderingAvailable);
+
+// Values are pushed again only if the world has a scene: its push came before the instance had a resource. A world without
+// one pushes them when it creates it, and pushing now would send them to the collection's default store.
+void UMaterialParameterCollectionInstance::HandleRenderingAvailable()
+{
+	UE::RenderCore::RedoForAllObjects<UMaterialParameterCollectionInstance>([](UMaterialParameterCollectionInstance& Instance)
+	{
+		// One the world replaced is left to GC: pushing its values would overwrite the current instance's for the same collection.
+		if (Instance.Resource || !Instance.World.IsValid() || Instance.World->GetParameterCollectionInstance(Instance.GetCollection()) != &Instance)
+		{
+			return;
+		}
+		Instance.Resource = new FMaterialParameterCollectionInstanceResource();
+		if (Instance.World->Scene)
+		{
+			Instance.UpdateRenderState(/*bCreating*/ true);
+		}
+	});
+}
+#endif // WITH_EDITOR
 
 void UMaterialParameterCollectionInstance::SetCollection(UMaterialParameterCollection* InCollection, UWorld* InWorld)
 {

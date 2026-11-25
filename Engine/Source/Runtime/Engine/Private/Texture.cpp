@@ -29,6 +29,7 @@
 #include "ObjectCacheContext.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Rendering/StreamableTextureResource.h"
+#include "RenderingAvailable.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "Interfaces/ITextureFormat.h"
@@ -328,6 +329,45 @@ void UTexture::ReleaseResource()
 		});
 	}
 }
+
+#if WITH_EDITOR
+// Textures loaded while the process could not render initialized neither their texture reference nor a resource.
+// Every reference goes first: creating one texture's resource can finish another's build, which creates its resource then.
+static UE::RenderCore::FOnRenderingAvailableRegistration GTexturesRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	TSet<const UTexture*> TexturesWithUnboundResources;
+	UE::RenderCore::RedoForAllObjects<UTexture>([&TexturesWithUnboundResources](UTexture& Texture)
+	{
+		if (!Texture.TextureReference.IsInitialized_GameThread())
+		{
+			Texture.TextureReference.BeginInit_GameThread();
+		}
+		else if (!Texture.TextureReference.IsInitialized())
+		{
+			// Marked initialized before the RHI existed, so its queued initialization may never have run.
+			// Queueing it again does nothing for one that did.
+			BeginInitResource(&Texture.TextureReference);
+		}
+		else
+		{
+			return;
+		}
+		if (Texture.GetResource())
+		{
+			// Created before the reference was initialized, so it resolved the reference to nothing.
+			TexturesWithUnboundResources.Add(&Texture);
+		}
+	});
+
+	UE::RenderCore::RedoForAllObjects<UTexture>([&TexturesWithUnboundResources](UTexture& Texture)
+	{
+		if (!Texture.GetResource() || TexturesWithUnboundResources.Contains(&Texture))
+		{
+			Texture.UpdateResource();
+		}
+	});
+});
+#endif // WITH_EDITOR
 
 void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {

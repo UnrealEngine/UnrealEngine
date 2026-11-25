@@ -111,6 +111,19 @@ extern RENDERCORE_API void FlushRenderingCommands();
 extern RENDERCORE_API void StartRenderCommandFenceBundler();
 extern RENDERCORE_API void StopRenderCommandFenceBundler();
 
+#if WITH_EDITOR
+/** The steps of FCoreRenderDelegates::GetOnRenderingAvailable, broadcast in this order. */
+enum class ERenderingAvailablePhase : uint8
+{
+	/** Create the render data and resources an object skipped while the process could not render. */
+	Resources,
+	/** Create resources built from other objects' resources, such as texture collections. */
+	DerivedResources,
+	/** Work that reads other objects' render resources, such as material uniform expressions binding textures. */
+	Dependents,
+};
+#endif // WITH_EDITOR
+
 class FCoreRenderDelegates
 {
 public:
@@ -119,6 +132,15 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE(FOnFlushRenderingCommandsEnd);
 	static RENDERCORE_API FOnFlushRenderingCommandsEnd OnFlushRenderingCommandsEnd;
+
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRenderingAvailable, ERenderingAvailablePhase /*Phase*/);
+	/**
+	 * Broadcast on the game thread, once per phase, by a host that brings rendering up after content has loaded in a
+	 * process that could not render (FApp::CanEverRender() was false).
+	 */
+	static RENDERCORE_API FOnRenderingAvailable& GetOnRenderingAvailable();
+#endif // WITH_EDITOR
 };
 
 ////////////////////////////////////

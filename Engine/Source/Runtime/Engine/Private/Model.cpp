@@ -7,6 +7,7 @@
 #include "Model.h"
 
 #include "Containers/TransArray.h"
+#include "RenderingAvailable.h"
 #include "EngineUtils.h"
 #include "Engine/Polys.h"
 #include "Hash/Blake3.h"
@@ -864,6 +865,18 @@ void UModel::ShrinkModel()
 	if( Polys     ) Polys    ->Element.Shrink();
 	LeafHulls	.Shrink();
 }
+
+// Models loaded while the process could not render never filled their vertex buffers; scene proxies create their resources.
+static UE::RenderCore::FOnRenderingAvailableRegistration GModelsRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	UE::RenderCore::RedoForAllObjects<UModel>([](UModel& Model)
+	{
+		if (Model.VertexBuffer.Buffers.PositionVertexBuffer.GetNumVertices() == 0)
+		{
+			Model.UpdateVertices();
+		}
+	});
+});
 
 #endif // WITH_EDITOR
 

@@ -5,6 +5,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "MassRenderStateTeardown.generated.h"
 
+enum class ERenderingAvailablePhase : uint8;
 struct FMassEntityManager;
 
 namespace UE::MassEngine::Mesh
@@ -33,6 +34,14 @@ namespace UE::MassEngine::Mesh
 	 * The removals go to the world's current scene, so run it before UWorld::RecreateScene releases the old one as well as after.
 	 */
 	void RefreshAllRenderStateEntities(FMassEntityManager& EntityManager);
+
+#if WITH_EDITOR
+	/**
+	 * Calls FMassRenderStateHelper::OnRenderingAvailable on every entity holding render state of any kind,
+	 * so the next create pass adds the proxies skipped while the process could not render.
+	 */
+	void RetrySkippedRenderStateEntities(FMassEntityManager& EntityManager);
+#endif // WITH_EDITOR
 }
 
 /**
@@ -60,6 +69,8 @@ namespace UE::MassEngine::Mesh
  * - Scene recreation: OnPreRecreateScene runs the refresh against the old scene, so every Mass proxy is out before UWorld::RecreateScene releases it.
  *   The Destroyed-delegate refresh cannot stand in for it: removing a proxy from the next scene goes through a scene-info pointer into the deleted one.
  *   A purged scene is a placeholder with no render scene, which UMassCreateRenderStateProcessor skips through UE::MassEngine::IsScenePurged.
+ * - Rendering coming up late: a host that brings rendering up after content loaded broadcasts FCoreRenderDelegates::GetOnRenderingAvailable.
+ *   Entities set up before then were tagged created without a proxy, so RetrySkippedRenderStateEntities sends them back to the create pass.
  */
 UCLASS()
 class UMassRenderStateTeardownSubsystem : public UWorldSubsystem
@@ -82,6 +93,9 @@ protected:
 	FDelegateHandle PreRecreateSceneHandle;
 
 #if WITH_EDITOR
+	void OnRenderingAvailable(ERenderingAvailablePhase Phase);
+
+	FDelegateHandle RenderingAvailableHandle;
 	FDelegateHandle GlobalReregisterCreatedHandle;
 	FDelegateHandle GlobalRecreateRenderStateCreatedHandle;
 #endif // WITH_EDITOR

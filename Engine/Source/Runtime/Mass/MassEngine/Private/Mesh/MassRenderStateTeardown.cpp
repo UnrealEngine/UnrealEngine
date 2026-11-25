@@ -19,6 +19,7 @@
 #include "Misc/NotNull.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHIDefinitions.h"
+#include "RenderingThread.h"
 #include "StructUtils/StructView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRenderStateTeardown)
@@ -124,6 +125,22 @@ namespace UE::MassEngine::Mesh
 			InvalidateAllRenderState(EntityManager, Binding, BatchingContext.GetPtrOrNull());
 		}
 	}
+
+#if WITH_EDITOR
+	void RetrySkippedRenderStateEntities(FMassEntityManager& EntityManager)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassEngine::RetrySkippedRenderStateEntities);
+
+		for (const FMassRenderStateBinding& Binding : UE::MassEngine::RenderState::GetBindings())
+		{
+			for (const FMassEntityHandle& Entity : GatherRenderStateEntities(EntityManager, Binding.RenderStateFragmentType))
+			{
+				const FStructView RenderStateFragment = EntityManager.GetFragmentDataStruct(Entity, Binding.RenderStateFragmentType);
+				RenderStateFragment.Get<FMassRenderStateFragmentBase>().GetRenderStateHelper().OnRenderingAvailable();
+			}
+		}
+	}
+#endif // WITH_EDITOR
 }
 
 bool UMassRenderStateTeardownSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -155,6 +172,7 @@ void UMassRenderStateTeardownSubsystem::Initialize(FSubsystemCollectionBase& Col
 		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidation);
 	GlobalRecreateRenderStateCreatedHandle = FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextCreated().AddUObject(this
 		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidation);
+	RenderingAvailableHandle = FCoreRenderDelegates::GetOnRenderingAvailable().AddUObject(this, &UMassRenderStateTeardownSubsystem::OnRenderingAvailable);
 #endif // WITH_EDITOR
 }
 
@@ -165,6 +183,8 @@ void UMassRenderStateTeardownSubsystem::PreDeinitialize()
 	GlobalReregisterDestroyedHandle.Reset();
 	GlobalRecreateRenderStateDestroyedHandle.Reset();
 #if WITH_EDITOR
+	FCoreRenderDelegates::GetOnRenderingAvailable().Remove(RenderingAvailableHandle);
+	RenderingAvailableHandle.Reset();
 	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextCreated().Remove(GlobalReregisterCreatedHandle);
 	FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextCreated().Remove(GlobalRecreateRenderStateCreatedHandle);
 	GlobalReregisterCreatedHandle.Reset();
@@ -204,6 +224,21 @@ void UMassRenderStateTeardownSubsystem::OnPostWorldCleanup(UWorld* World, bool b
 		UE::MassEngine::Mesh::DestroyAllRenderStateEntities(EntitySubsystem->GetMutableEntityManager());
 	}
 }
+
+#if WITH_EDITOR
+void UMassRenderStateTeardownSubsystem::OnRenderingAvailable(const ERenderingAvailablePhase Phase)
+{
+	if (Phase != ERenderingAvailablePhase::Resources)
+	{
+		return;
+	}
+
+	if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(GetWorld()))
+	{
+		UE::MassEngine::Mesh::RetrySkippedRenderStateEntities(EntitySubsystem->GetMutableEntityManager());
+	}
+}
+#endif // WITH_EDITOR
 
 void UMassRenderStateTeardownSubsystem::OnPreRecreateScene(UWorld* World)
 {

@@ -15,6 +15,7 @@ struct FCollectionScalarParameter;
 struct FCollectionVectorParameter;
 class FMaterialParameterCollectionInstanceResource;
 class UMaterialParameterCollection;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 
 /** 
  * Class that stores per-world instance parameter data for a given UMaterialParameterCollection resource. 
@@ -116,6 +117,13 @@ protected:
 	
 	/** Tracks whether this instance needs to update the render state from the game thread */
 	bool bNeedsRenderStateUpdate;
+
+private:
+#if WITH_EDITOR
+	/** Creates the resources of instances made while the process could not render. */
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+#endif
 };
 
 

@@ -3,6 +3,7 @@
 #include "Engine/TextureCollection.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
+#include "RenderingAvailable.h"
 #include "RenderingThread.h"
 #include "ShaderPlatformConfig.h"
 #include "TextureResource.h"
@@ -85,6 +86,18 @@ void UTextureCollection::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 {
 	UpdateResource();
 }
+
+// The collection resource captures its member textures' resources when it is created.
+static UE::RenderCore::FOnRenderingAvailableRegistration GTextureCollectionsRenderingAvailable(ERenderingAvailablePhase::DerivedResources, []()
+{
+	UE::RenderCore::RedoForAllObjects<UTextureCollection>([](UTextureCollection& Collection)
+	{
+		if (!Collection.GetResource())
+		{
+			Collection.UpdateResource(false);
+		}
+	});
+});
 #endif // WITH_EDITOR
 
 void UTextureCollection::PostLoad()

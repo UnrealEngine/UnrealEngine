@@ -318,6 +318,14 @@ public:
 	 */
 	UE_API virtual void OnReleased();
 
+#if WITH_EDITOR
+	/**
+	 * Called when rendering comes up after this render state was set up (FCoreRenderDelegates::GetOnRenderingAvailable).
+	 * The default clears the created tag if there is no proxy, so the next create pass retries. Kinds caching the rendering check re-derive it first.
+	 */
+	UE_API virtual void OnRenderingAvailable();
+#endif // WITH_EDITOR
+
 	UE_API virtual UWorld* GetWorld() const;
 	UE_API virtual FSceneInterface* GetScene() const;
 

@@ -15,10 +15,6 @@
 #include "EngineModule.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
-#include "Engine/SkeletalMesh.h"
-#include "Engine/StaticMesh.h"
-#include "Engine/Texture.h"
-#include "RenderResource.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -26,7 +22,6 @@
 #include "HAL/PlatformTime.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialInstance.h"
 #include "MeshCardBuild.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
@@ -39,7 +34,6 @@
 #include "PixelFormat.h"
 #include "RHI.h"
 #include "RHIStrings.h"
-#include "Rendering/SkeletalMeshRenderData.h"
 #include "RenderUtils.h"
 #include "Scalability.h"
 #include "RendererInterface.h"
@@ -52,7 +46,6 @@
 #include "ShaderCompiler.h"
 #include "ShaderCore.h"
 #include "ShaderParameterMetadata.h"
-#include "StaticMeshResources.h"
 #include "Stats/Stats.h"
 #include "SystemSettings.h"
 #include "UObject/ObjectKey.h"
@@ -253,68 +246,15 @@ namespace UE::UnrealConsole
 			IStreamingManager::Get().Tick(/*DeltaTime*/ 0.0f);
 		}
 
-		// Materials loaded before now cached their shaders for the placeholder platform, and textures initialized
-		// neither their texture reference nor a resource, because the process could not render.
+		// Content loaded while the process could not render skipped its render setup. Each type redoes its own on the broadcast.
 		void CreateResourcesForLoadedContent()
 		{
-			UMaterialInterface::InitDefaultMaterials();
-			UMaterial::AllMaterialsCacheResourceShadersForRendering();
-			UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
+			FCoreRenderDelegates::GetOnRenderingAvailable().Broadcast(ERenderingAvailablePhase::Resources);
+			FCoreRenderDelegates::GetOnRenderingAvailable().Broadcast(ERenderingAvailablePhase::DerivedResources);
+			FCoreRenderDelegates::GetOnRenderingAvailable().Broadcast(ERenderingAvailablePhase::Dependents);
 
-			// References first, for every texture: a texture whose build finishes while another's resource is created
-			// creates its own resource then. A reference marked initialized before the RHI existed can have had its
-			// initialization queued and never run; queueing it again does nothing for one that did run.
-			for (TObjectIterator<UTexture> It; It; ++It)
-			{
-				if (It->IsTemplate())
-				{
-					continue;
-				}
-				if (!It->TextureReference.IsInitialized_GameThread())
-				{
-					It->TextureReference.BeginInit_GameThread();
-				}
-				else if (!It->TextureReference.IsInitialized())
-				{
-					BeginInitResource(&It->TextureReference);
-				}
-			}
-			int32 NumTextures = 0;
-			for (TObjectIterator<UTexture> It; It; ++It)
-			{
-				if (!It->IsTemplate() && !It->GetResource())
-				{
-					It->UpdateResource();
-					++NumTextures;
-				}
-			}
-			UE_LOGF(LogUnrealConsole, Display, "Rendering bring-up: created render resources for %d textures loaded before it", NumTextures);
-
+			// So the first frame draws re-cached materials rather than their fallbacks.
 			GShaderCompilingManager->FinishAllCompilation();
-			FAssetCompilingManager::Get().FinishAllCompilation();
-			// A mesh still loading initializes its resources at the end of its own PostLoad.
-			FlushAsyncLoading();
-
-			// Meshes create their render resources at the end of PostLoad or of a build, only when the process can render.
-			// Builds that finished above already could.
-			int32 NumMeshes = 0;
-			for (TObjectIterator<UStaticMesh> It; It; ++It)
-			{
-				if (!It->IsTemplate() && It->GetRenderData() && !It->GetRenderData()->IsInitialized())
-				{
-					It->InitResources();
-					++NumMeshes;
-				}
-			}
-			for (TObjectIterator<USkeletalMesh> It; It; ++It)
-			{
-				if (!It->IsTemplate() && It->GetResourceForRendering() && !It->GetResourceForRendering()->IsInitialized())
-				{
-					It->InitResources();
-					++NumMeshes;
-				}
-			}
-			UE_LOGF(LogUnrealConsole, Display, "Rendering bring-up: created render resources for %d meshes loaded before it", NumMeshes);
 		}
 
 		bool IsLiveWorld(const UWorld* World)
@@ -617,6 +557,13 @@ namespace UE::UnrealConsole
 
 		RestoreDefaultMaterials();
 		LogStep(TEXT("default materials restored"), StepStart);
+		StepStart = FPlatformTime::Seconds();
+
+		// Finished while the process still cannot render, so the broadcast redoes their render setup with the rest.
+		// One finishing after the switch would do only half, such as a texture resource bound to an uninitialized reference.
+		FAssetCompilingManager::Get().FinishAllCompilation();
+		FlushAsyncLoading();
+		LogStep(TEXT("builds and loads finished"), StepStart);
 		StepStart = FPlatformTime::Seconds();
 
 		// Both gate FApp::CanEverRender, which RHIInit reads. The engine only sets the commandlet one from

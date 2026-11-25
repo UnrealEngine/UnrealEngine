@@ -6,6 +6,7 @@
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "EngineModule.h"
 #include "RendererInterface.h"
+#include "RenderingAvailable.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "Shader/ShaderTypes.h"
@@ -656,6 +657,23 @@ void URuntimeVirtualTexture::InitNullResource()
 		Resource->Init(Producer, ProducerDesc, InitDesc);
 	}
 }
+
+#if WITH_EDITOR
+UE::RenderCore::FOnRenderingAvailableRegistration URuntimeVirtualTexture::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &URuntimeVirtualTexture::HandleRenderingAvailable);
+
+// Scene proxies initialize the resource the constructor creates, which it skipped while the process could not render.
+void URuntimeVirtualTexture::HandleRenderingAvailable()
+{
+	UE::RenderCore::RedoForAllObjects<URuntimeVirtualTexture>([](URuntimeVirtualTexture& Texture)
+	{
+		if (!Texture.Resource)
+		{
+			Texture.Resource = new FRuntimeVirtualTextureRenderResource;
+			Texture.InitNullResource();
+		}
+	});
+}
+#endif // WITH_EDITOR
 
 void URuntimeVirtualTexture::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {

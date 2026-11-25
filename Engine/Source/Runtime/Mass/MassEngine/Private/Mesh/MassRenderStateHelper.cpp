@@ -122,6 +122,16 @@ void FMassRenderStateHelper::OnReleased()
 {
 }
 
+#if WITH_EDITOR
+void FMassRenderStateHelper::OnRenderingAvailable()
+{
+	if (!IsRenderStateCreated())
+	{
+		RemoveSceneProxyCreatedTag();
+	}
+}
+#endif // WITH_EDITOR
+
 FSceneInterface* FMassRenderStateHelper::GetScene() const
 {
 	if (const UWorld* World = GetWorld())

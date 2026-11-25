@@ -18,6 +18,7 @@
 #include "UObject/Package.h"
 #include "Materials/MaterialInstance.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "RenderingAvailable.h"
 #include "EngineUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -1873,6 +1874,19 @@ void UGeometryCollection::InitResources()
 		RenderData->InitResources(*this);
 	}
 }
+
+#if WITH_EDITOR
+static UE::RenderCore::FOnRenderingAvailableRegistration GGeometryCollectionsRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	UE::RenderCore::RedoForAllObjects<UGeometryCollection>([](UGeometryCollection& Collection)
+	{
+		if (Collection.RenderData && !Collection.RenderData->IsInitialized())
+		{
+			Collection.InitResources();
+		}
+	});
+});
+#endif // WITH_EDITOR
 
 void UGeometryCollection::ReleaseResources()
 {

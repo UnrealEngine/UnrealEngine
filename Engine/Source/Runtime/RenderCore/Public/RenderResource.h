@@ -387,7 +387,7 @@ public:
 
 private:
 	/** True if the texture reference has been initialized from the game thread. */
-	bool bInitialized_GameThread;
+	bool bInitialized_GameThread = false;
 
 public:
 	/** Default constructor. */

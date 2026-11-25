@@ -7,6 +7,7 @@
 #include "Engine/SkeletalMesh.h"
 
 #include "Containers/Ticker.h"
+#include "RenderingAvailable.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SkeletalMeshSampling.h"
@@ -1213,6 +1214,20 @@ bool USkeletalMesh::NeedCPUData(int32 LODIndex) const
 {
 	return GetSamplingInfo().IsSamplingEnabled(this, LODIndex);
 }
+
+#if WITH_EDITOR
+// Meshes create their render resources at the end of PostLoad or of a build, only when the process can render.
+static UE::RenderCore::FOnRenderingAvailableRegistration GSkeletalMeshesRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	UE::RenderCore::RedoForAllObjects<USkeletalMesh>([](USkeletalMesh& Mesh)
+	{
+		if (Mesh.GetResourceForRendering() && !Mesh.GetResourceForRendering()->IsInitialized())
+		{
+			Mesh.InitResources();
+		}
+	});
+});
+#endif // WITH_EDITOR
 
 void USkeletalMesh::InitResources()
 {

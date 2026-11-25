@@ -10,6 +10,7 @@
 #include "Serialization/MemoryHasher.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "Misc/ConfigCacheIni.h"
+#include "RenderingAvailable.h"
 #include "Misc/EnumClassFlags.h"
 #include "EngineLogs.h"
 #include "Misc/ScopedSlowTask.h"
@@ -5568,6 +5569,20 @@ void UStaticMesh::PostInitProperties()
 
 	Super::PostInitProperties();
 }
+
+#if WITH_EDITOR
+// Meshes create their render resources at the end of PostLoad or of a build, only when the process can render.
+static UE::RenderCore::FOnRenderingAvailableRegistration GStaticMeshesRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	UE::RenderCore::RedoForAllObjects<UStaticMesh>([](UStaticMesh& Mesh)
+	{
+		if (Mesh.GetRenderData() && !Mesh.GetRenderData()->IsInitialized())
+		{
+			Mesh.InitResources();
+		}
+	});
+});
+#endif // WITH_EDITOR
 
 /**
  * Initializes the static mesh's render resources.

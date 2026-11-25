@@ -106,6 +106,11 @@ private:
 	 * The scene owns the proxy from the moment the entity carries it, so nothing is deleted here.
 	 */
 	virtual void ReleaseRenderState(FMassDestroyRenderStateContext* Context) override;
+
+#if WITH_EDITOR
+	virtual void OnRenderingAvailable() override;
+#endif // WITH_EDITOR
+
 	//~ End FMassRenderStateHelper interface
 
 	/** The authored light fragments of the entity, read by handle. */

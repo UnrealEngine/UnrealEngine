@@ -20,7 +20,9 @@
 #include "UObject/UObjectAnnotation.h"
 #include "UObject/LinkerLoad.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "RenderingAvailable.h"
 #include "UnrealEngine.h"
 
 #include "Materials/MaterialExpressionCustomOutput.h"
@@ -756,6 +758,34 @@ void UMaterialInterface::ReinitializeDefaultMaterials()
 		UMaterial::GetDefaultMaterial(EMaterialDomain(Domain));
 	}
 }
+
+#if WITH_EDITOR
+// Materials and instances loaded while the process could not render cached no shaders for it.
+static UE::RenderCore::FOnRenderingAvailableRegistration GMaterialShadersRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	UMaterial::AllMaterialsCacheResourceShadersForRendering();
+	UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
+});
+
+// Uniform expressions bind a texture or texture collection only once it has a resource. The layout is unchanged, so buffers update in place.
+// A material caches only its own proxy: in the editor UMaterial::RecacheUniformExpressions would also redo every instance.
+static UE::RenderCore::FOnRenderingAvailableRegistration GMaterialUniformExpressionsRenderingAvailable(ERenderingAvailablePhase::Dependents, []()
+{
+	// UMaterial::RecacheUniformExpressions, bypassed below, loads it before caching.
+	UMaterial::GetDefaultMaterial(MD_Surface);
+	UE::RenderCore::RedoForAllObjects<UMaterialInterface>([](UMaterialInterface& Material)
+	{
+		if (!Material.IsA<UMaterial>())
+		{
+			Material.RecacheUniformExpressions(/*bRecreateUniformBuffer*/ false);
+		}
+		else if (FMaterialRenderProxy* RenderProxy = Material.GetRenderProxy())
+		{
+			RenderProxy->CacheUniformExpressions_GameThread(/*bRecreateUniformBuffer*/ false);
+		}
+	});
+});
+#endif // WITH_EDITOR
 
 void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 {

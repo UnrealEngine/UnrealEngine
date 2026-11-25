@@ -208,3 +208,15 @@ TNotNull<const UScriptStruct*> FMassLightRenderStateHelper::GetSceneProxyCreated
 {
 	return FMassLightSceneProxyCreatedTag::StaticStruct();
 }
+
+#if WITH_EDITOR
+void FMassLightRenderStateHelper::OnRenderingAvailable()
+{
+	// The desc's bShouldCreateRenderState cached FApp::CanEverRender() from before rendering came up.
+	if (GetEntityManager().GetFragmentDataPtr<FMassLightFragment>(EntityHandle))
+	{
+		RefreshDesc(ReadAuthoredFragments());
+	}
+	Super::OnRenderingAvailable();
+}
+#endif // WITH_EDITOR

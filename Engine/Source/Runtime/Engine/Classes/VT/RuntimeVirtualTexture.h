@@ -11,6 +11,7 @@
 
 enum EShaderPlatform : uint16;
 namespace UE { namespace Shader	{ enum class EValueType : uint8; } }
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 
 /** Runtime virtual texture UObject */
 UCLASS(ClassGroup = Rendering, BlueprintType, MinimalAPI)
@@ -212,6 +213,12 @@ protected:
 	//~ End UObject Interface.
 
 private:
+#if WITH_EDITOR
+	/** Creates the render resources of virtual textures made while the process could not render. */
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+#endif
+
 	/** Render thread resource container. */
 	class FRuntimeVirtualTextureRenderResource* Resource;
 
