@@ -3061,6 +3061,23 @@ static FHashedName GetPreprocessedSourceKey(const FVertexFactoryType* VertexFact
 	}
 }
 
+/**
+ * Adds the code of a finished job to the map's code if the job's shader is in the map.
+ * A map can receive several results for one shader and keeps the first. In the exceptional case that the code
+ * of a later result differs from an already present one, we do not add it and just log it.
+ */
+static void AddShaderCode(FShaderMapResourceCode& Code, const FShaderCompileJob& Job, const FShader& KeptShader, const TCHAR* ShaderMapName)
+{
+	if (KeptShader.GetOutputHash() == Job.Output.OutputHash)
+	{
+		Code.AddShaderCompilerOutput(Job.Output, Job.Key, Job.Input.GenerateDebugInfo());
+	}
+	else
+	{
+		UE_LOGF(LogMaterial, Log, "%ls: discarded a compile result for %ls whose code differs from the shader the map already has", ShaderMapName, *Job.Key.ToString());
+	}
+}
+
 FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, uint64 MaterialShaderMapHash)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::ProcessCompilationResultsForSingleJob);
@@ -3072,8 +3089,6 @@ FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompil
 		*CurrentJob.Input.ShaderName,
 		*LexToString(CurrentJob.Input.Target.GetPlatform()),
 		*LexToString(GetShaderPlatform()));
-
-	GetResourceCode()->AddShaderCompilerOutput(CurrentJob.Output, CurrentJob.Key, SingleJob->Input.GenerateDebugInfo());
 
 #if ALLOW_SHADERMAP_DEBUG_DATA
 	CompileTime += SingleJob->Output.CompileTime;
@@ -3108,6 +3123,12 @@ FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompil
 			//check(!GetContent()->HasShader(MaterialShaderType, CurrentJob.PermutationId));
 			Shader = GetMutableContent()->FindOrAddShader(MaterialShaderType->GetHashedName(), CurrentJob.Key.PermutationId, Shader);
 		}
+	}
+
+	// A pipeline stage's code is added by the caller, once the pipeline has kept or discarded the stage.
+	if (!ShaderPipeline)
+	{
+		AddShaderCode(*GetResourceCode(), CurrentJob, *Shader, GetFriendlyName());
 	}
 
 	// add shader source
@@ -3214,6 +3235,7 @@ void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCom
 				SingleJob = CurrentJob.StageJobs[Index]->GetSingleShaderJob();
 				FShader* Shader = ProcessCompilationResultsForSingleJob(SingleJob, PipelineJob->Key.ShaderPipeline, MaterialShaderMapHash);
 				Shader = ShaderPipeline->FindOrAddShader(Shader, SingleJob->Key.PermutationId);
+				AddShaderCode(*GetResourceCode(), *SingleJob, *Shader, GetFriendlyName());
 				check(VertexFactoryType == CurrentJob.StageJobs[Index]->GetSingleShaderJob()->Key.VFType);
 			}
 			ShaderPipeline->Validate(CurrentJob.Key.ShaderPipeline);
