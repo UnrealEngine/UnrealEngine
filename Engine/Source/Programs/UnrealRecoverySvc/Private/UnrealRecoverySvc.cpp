@@ -6,6 +6,9 @@
 
 #include "Misc/CommandLine.h"
 #include "RequiredProgramMainCPPInclude.h"
+#include "UObject/Class.h"
+#include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
 
 IMPLEMENT_APPLICATION(UnrealRecoverySvc, "UnrealRecoverySvc");
 
@@ -41,6 +44,24 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 			return nullptr;
 		}
 
+		// The UDP message tunnel re-sends traffic from remote peers on the local network, from a local address, which would defeat
+		// the local-only filter. Disaster recovery never needs it. Read the settings object that the transport uses rather than the
+		// config: the transport imports the value with FBoolProperty::ImportText, which accepts values that GConfig::GetBool reads as
+		// false (such as "True ; comment"). Looked up by name so that this module does not depend on UdpMessaging, which is loaded
+		// before this function runs.
+		const UClass* UdpMessagingSettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/UdpMessaging.UdpMessagingSettings"));
+		const FBoolProperty* EnableTunnelProperty = UdpMessagingSettingsClass ? FindFProperty<FBoolProperty>(UdpMessagingSettingsClass, TEXT("EnableTunnel")) : nullptr;
+		if (!EnableTunnelProperty)
+		{
+			UE_LOGF(LogSyncServer, Error, "UdpMessagingSettings.EnableTunnel not found, cannot verify that the UDP message tunnel is disabled. Cannot continue!");
+			return nullptr;
+		}
+		if (EnableTunnelProperty->GetPropertyValue_InContainer(UdpMessagingSettingsClass->GetDefaultObject()))
+		{
+			UE_LOGF(LogSyncServer, Error, "The UDP message tunnel is enabled (UdpMessagingSettings.EnableTunnel). Disaster recovery only accepts local traffic and cannot run with the tunnel. Cannot continue!");
+			return nullptr;
+		}
+
 		UConcertServerConfig* ServerConfig = IConcertSyncServerModule::Get().ParseServerSettings(FCommandLine::Get());
 		ServerConfig->bAutoArchiveOnReboot = false; // Skip archiving, this can takes several minutes. It is more efficient to leave the live session as it and 'copy' it on demand (to restore).
 		ServerConfig->bAutoArchiveOnShutdown = false; // Skip archiving, this can takes several minutes. It is more efficient to leave the live session as it and 'copy' it on demand (to restore).
@@ -60,5 +81,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		return true;
 	});
 
-	return ConcertSyncServerLoop(*FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr), ServerLoopInitArgs);
+	// Disaster recovery only serves the editor that spawned it on this machine. Drop packets from other machines in the UDP transport,
+	// before they reach the message bus: the server name used as client key is visible on the network and is not a secret. The switch
+	// is placed first so that it takes precedence over any value passed on the command line.
+	const FString CommandLine = FString(TEXT("-UDPMESSAGING_TRANSPORT_LOCAL_ONLY=true ")) + FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr);
+	return ConcertSyncServerLoop(*CommandLine, ServerLoopInitArgs);
 }

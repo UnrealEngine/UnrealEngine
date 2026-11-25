@@ -606,8 +606,12 @@ public:
 						// Enable the file sharing service.
 						Client->FileSharingService->SetEnabled(true);
 
-						// Clean-up the challenge file we originally generated when we joined the session.
-						Client->FileSharingService->Delete(SessionInfoResponse.FileShare.Challenge.Path);
+						// Clean-up the challenge file we originally generated when we joined the session. Use our own copy of the path, not the one echoed
+						// by the server, and only if we actually created one: an empty path would resolve to the process base directory.
+						if (Request.FileShare.bFileShareEnabled && !Request.FileShare.Challenge.Path.IsEmpty())
+						{
+							Client->FileSharingService->Delete(Request.FileShare.Challenge.Path);
+						}
 					}
 
 					// If CreateClientSession() returns a failure, it is because the server did not reply to the 'join session' event and the endpoint timed out or the connection was canceled/aborted (for which there is a special message already).
@@ -651,8 +655,12 @@ public:
 						// Enable the file sharing service.
 						Client->FileSharingService->SetEnabled(true);
 
-						// Clean-up the challenge file we originally generated when we joined the session.
-						Client->FileSharingService->Delete(SessionInfoResponse.FileShare.Challenge.Path);
+						// Clean-up the challenge file we originally generated when we joined the session. Use our own copy of the path, not the one echoed
+						// by the server, and only if we actually created one: an empty path would resolve to the process base directory.
+						if (Request.FileShare.bFileShareEnabled && !Request.FileShare.Challenge.Path.IsEmpty())
+						{
+							Client->FileSharingService->Delete(Request.FileShare.Challenge.Path);
+						}
 					}
 
 					// If CreateClientSession() returns a failure, it is because the server did not reply to the 'join session' event and the endpoint timed out or the connection was canceled/aborted (for which there is a special message already).

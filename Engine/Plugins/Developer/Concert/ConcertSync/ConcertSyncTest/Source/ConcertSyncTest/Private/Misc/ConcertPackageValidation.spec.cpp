@@ -297,8 +297,10 @@ namespace UE::ConcertSyncTests
 					return;
 				}
 
-				AddExpectedMessage(TEXT("Rejected reader"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+				AddExpectedMessage(TEXT("Rejected reader"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 6);
 				FString TraversalTargetFile;
+				FString NonGuidShareFile;
+				FString NestedGuidShareFile;
 				{
 					FConcertLocalFileSharingService FileSharingService(TEXT("ConcertPackageValidationTest"));
 
@@ -312,6 +314,20 @@ namespace UE::ConcertSyncTests
 					TestFalse(TEXT("Reader for an absolute path outside of the share"), FileSharingService.CreateReader(OutsideFile).IsValid());
 					TestFalse(TEXT("Reader for <share>/.. traversal"), FileSharingService.CreateReader(FileSharingService.GetPath() / TEXT("../TraversalTarget.bin")).IsValid());
 
+					// The reported exploit sends a path such as C:/Windows/Temp/test.txt; it must be rejected however the platform resolves it.
+					TestFalse(TEXT("Reader for the reported exploit path"), FileSharingService.CreateReader(TEXT("C:/Windows/Temp/test.txt")).IsValid());
+
+					// Files inside the share that the service did not create, such as its own process list, must not be consumed (and deleted) either.
+					NonGuidShareFile = FileSharingService.GetPath() / TEXT("NotAGuid.bin");
+					NestedGuidShareFile = FileSharingService.GetPath() / TEXT("Nested") / FGuid::NewGuid().ToString();
+					if (TestTrue(TEXT("Created the non-GUID share file"), FFileHelper::SaveStringToFile(TEXT("keep me"), *NonGuidShareFile))
+						&& TestTrue(TEXT("Created the nested GUID share file"), FFileHelper::SaveStringToFile(TEXT("keep me"), *NestedGuidShareFile)))
+					{
+						TestFalse(TEXT("Reader for a non-GUID file in the share"), FileSharingService.CreateReader(NonGuidShareFile).IsValid());
+						TestFalse(TEXT("Reader for a GUID file in a sub-directory of the share"), FileSharingService.CreateReader(NestedGuidShareFile).IsValid());
+						TestFalse(TEXT("Reader for the active process list"), FileSharingService.CreateReader(FileSharingService.GetPath() / TEXT("ActiveProcesses.json")).IsValid());
+					}
+
 					FString PublishedFileId;
 					FString PublishedText = TEXT("shared");
 					TArray<uint8> PublishedBytes;
@@ -321,10 +337,25 @@ namespace UE::ConcertSyncTests
 					{
 						TestTrue(TEXT("Reader for a file inside the share"), FileSharingService.CreateReader(PublishedFileId).IsValid());
 					}
+
+					// Unlike Publish(FArchive&), CreateWriter returns an id that is not converted to a full path.
+					FString WrittenFileId;
+					bool bCreatedWrittenFile = false;
+					{
+						TSharedPtr<FArchive> Writer = FileSharingService.CreateWriter(WrittenFileId);
+						bCreatedWrittenFile = Writer.IsValid();
+					}
+					if (TestTrue(TEXT("Created a file with CreateWriter"), bCreatedWrittenFile))
+					{
+						TestTrue(TEXT("Reader for a file created by CreateWriter"), FileSharingService.CreateReader(WrittenFileId).IsValid());
+						TestFalse(TEXT("The file created by CreateWriter was consumed"), IFileManager::Get().FileExists(*WrittenFileId));
+					}
 				}
 
 				TestTrue(TEXT("The outside file still exists"), IFileManager::Get().FileExists(*OutsideFile));
 				TestTrue(TEXT("The traversal target file still exists"), IFileManager::Get().FileExists(*TraversalTargetFile));
+				TestTrue(TEXT("The non-GUID share file still exists"), IFileManager::Get().FileExists(*NonGuidShareFile));
+				TestTrue(TEXT("The nested GUID share file still exists"), IFileManager::Get().FileExists(*NestedGuidShareFile));
 			});
 		});
 
@@ -339,7 +370,7 @@ namespace UE::ConcertSyncTests
 				}
 
 				AddExpectedMessage(TEXT("Rejected reader"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
-				AddExpectedMessage(TEXT("Refused to delete"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				AddExpectedMessage(TEXT("Refused to delete"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 
 				FConcertCloudFileSharingService FileSharingService(TEXT("ConcertPackageValidationTest"));
 				FileSharingService.SetPath(TestRoot / TEXT("CloudShare"));
@@ -349,6 +380,22 @@ namespace UE::ConcertSyncTests
 				TestFalse(TEXT("Reader for <share>/.. traversal"), FileSharingService.CreateReader(FileSharingService.GetPath() / TEXT("../") + FPaths::GetCleanFilename(OutsideFile)).IsValid());
 				FileSharingService.Delete(OutsideFile);
 				TestTrue(TEXT("The outside file still exists"), IFileManager::Get().FileExists(*OutsideFile));
+
+				// A server-supplied path inside the share must not wipe a directory tree (e.g. every published package under <share>/Game).
+				const FString ShareSubDirFile = FileSharingService.GetPath() / TEXT("Game/Published.uasset");
+				if (TestTrue(TEXT("Created a published file in a share sub-directory"), FFileHelper::SaveStringToFile(TEXT("keep me"), *ShareSubDirFile)))
+				{
+					FileSharingService.Delete(FPaths::GetPath(ShareSubDirFile));
+					TestTrue(TEXT("The share sub-directory file still exists"), IFileManager::Get().FileExists(*ShareSubDirFile));
+				}
+
+				// A challenge file (a single file inside the share) can still be deleted.
+				FString ChallengeFileId;
+				if (TestTrue(TEXT("Created a challenge file"), FileSharingService.CreateWriter(ChallengeFileId).IsValid()))
+				{
+					FileSharingService.Delete(ChallengeFileId);
+					TestFalse(TEXT("The challenge file was deleted"), IFileManager::Get().FileExists(*ChallengeFileId));
+				}
 
 				FString PublishedFileId;
 				TArray<uint8> PublishedBytes;

@@ -116,25 +116,45 @@ bool FConcertLocalFileSharingService::Publish(FArchive& SrcAr, int64 Size, FStri
 	return false;
 }
 
-TSharedPtr<FArchive> FConcertLocalFileSharingService::CreateReader(const FString& InFileId)
+bool FConcertLocalFileSharingService::IsValidFileId(const FString& InFileId) const
 {
-	// The file id arrives from a remote endpoint and the reader deletes the file once consumed, so only accept files in the share.
+	// Only accept ids that Publish()/CreateWriter() could have produced: a file named after a GUID, directly in the share.
 	if (!UE::ConcertSyncCore::PackageValidation::IsPathUnderDirectory(InFileId, SharedRootPathname))
 	{
-		UE_LOGF(LogConcert, Warning, "LocalFileSharingService - Rejected reader for '%ls': it is not under '%ls'.", *InFileId.ReplaceCharWithEscapedChar(), *SharedRootPathname);
+		return false;
+	}
+
+	const FString FullFileId = FPaths::ConvertRelativePathToFull(InFileId);
+	if (!FPaths::IsSamePath(FPaths::GetPath(FullFileId), FPaths::ConvertRelativePathToFull(SharedRootPathname)))
+	{
+		return false;
+	}
+
+	FGuid FileGuid;
+	return FGuid::ParseExact(FPaths::GetCleanFilename(FullFileId), EGuidFormats::Digits, FileGuid);
+}
+
+TSharedPtr<FArchive> FConcertLocalFileSharingService::CreateReader(const FString& InFileId)
+{
+	// The file id arrives from a remote endpoint and the reader deletes the file once consumed, so only accept files this service creates.
+	if (!IsValidFileId(InFileId))
+	{
+		UE_LOGF(LogConcert, Warning, "LocalFileSharingService - Rejected reader for '%ls': it is not a shared file id under '%ls'.", *InFileId.ReplaceCharWithEscapedChar(), *SharedRootPathname);
 		return nullptr;
 	}
 
-	if (IFileManager::Get().FileExists(*InFileId))
+	// Open and delete the validated, normalized path rather than the raw id.
+	const FString FullFileId = FPaths::ConvertRelativePathToFull(InFileId);
+	if (IFileManager::Get().FileExists(*FullFileId))
 	{
 		// Delete the files when the archive goes out of scope, so that consumed files don't use too much space.
-		auto Deleter = [InFileId](FArchive* Ar)
+		auto Deleter = [FullFileId](FArchive* Ar)
 		{
 			delete Ar;
-			IFileManager::Get().Delete(*InFileId);
+			IFileManager::Get().Delete(*FullFileId);
 		};
 
-		return MakeShareable(IFileManager::Get().CreateFileReader(*InFileId), MoveTemp(Deleter));
+		return MakeShareable(IFileManager::Get().CreateFileReader(*FullFileId), MoveTemp(Deleter));
 	}
 
 	return nullptr; // File not found.

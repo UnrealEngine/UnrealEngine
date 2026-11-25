@@ -6,8 +6,14 @@
 
 #include "Common/UdpSocketBuilder.h"
 #include "Common/UdpSocketReceiver.h"
+#include "HAL/PlatformTime.h"
 #include "IMessageTransportHandler.h"
+#include "IPAddress.h"
 #include "Async/Async.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeLock.h"
+#include "SocketSubsystem.h"
 
 #include "Shared/UdpMessagingSettings.h"
 #include "Tasks/Task.h"
@@ -287,6 +293,18 @@ void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& Mu
 bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 {
 	const UUdpMessagingSettings* CurrentSettings = GetDefault<UUdpMessagingSettings>();
+
+	// Latch the local-only filter before the processor thread starts calling HandleProcessorEndpointCheck. The command line is read
+	// here rather than written into the settings object, which the module may save to the user's config.
+	bool bLocalOnly = CurrentSettings->bOnlyAcceptLocalEndpoints;
+	FParse::Bool(FCommandLine::Get(), TEXT("-UDPMESSAGING_TRANSPORT_LOCAL_ONLY="), bLocalOnly);
+	bOnlyAcceptLocalEndpoints = bLocalOnly;
+	if (bLocalOnly)
+	{
+		FScopeLock ScopeLock(&LocalAddressesLock);
+		RefreshLocalAdapterAddresses();
+		UE_LOGF(LogUdpMessaging, Display, "UDP transport only accepts endpoints on this machine (loopback and %d local adapter address(es)).", LocalAdapterAddresses.Num());
+	}
 
 	// Set the handler even if initialization fails. This allows tries for reinitialization using the same handler.
 	TransportHandler = &Handler;
@@ -629,8 +647,74 @@ bool FUdpMessageTransport::MatchesEndpoint(const FString& SourceEndpoint, const 
 		&& MatchesIPv4Address(IpPortTokens[0], TargetEndpoint.Address);
 }
 
+bool FUdpMessageTransport::IsLocalAddress(const FIPv4Address& Address, const TSet<FIPv4Address>& InLocalAdapterAddresses)
+{
+	return Address.IsLoopbackAddress() || (Address != FIPv4Address::Any && InLocalAdapterAddresses.Contains(Address));
+}
+
+void FUdpMessageTransport::RefreshLocalAdapterAddresses()
+{
+	LastLocalAdapterAddressesRefreshTime = FPlatformTime::Seconds();
+	LocalAdapterAddresses.Reset();
+
+	// Same adapter list the multicast group is joined on (some platforms skip adapter types such as tunnels). A sender on a skipped
+	// adapter is dropped, not accepted.
+	TArray<TSharedPtr<FInternetAddr>> Addresses;
+	if (SocketSubsystem && SocketSubsystem->GetLocalAdapterAddresses(Addresses))
+	{
+		for (const TSharedPtr<FInternetAddr>& Address : Addresses)
+		{
+			if (Address.IsValid() && Address->GetProtocolType() == FNetworkProtocolTypes::IPv4)
+			{
+				const FIPv4Address AdapterAddress = FIPv4Endpoint(Address).Address;
+				if (AdapterAddress != FIPv4Address::Any)
+				{
+					LocalAdapterAddresses.Add(AdapterAddress);
+				}
+			}
+		}
+	}
+}
+
+bool FUdpMessageTransport::IsLocalSender(const FIPv4Endpoint& SenderEndpoint)
+{
+	FScopeLock ScopeLock(&LocalAddressesLock);
+
+	// The adapter addresses can change while the transport runs (DHCP, VPN), both ways: a released address may be handed to another
+	// host. Re-read them periodically, whether or not the sender matches, but not on every packet. A changed address can therefore be
+	// trusted or rejected for up to the refresh interval.
+	constexpr double RefreshIntervalSeconds = 5.0;
+	if (FPlatformTime::Seconds() - LastLocalAdapterAddressesRefreshTime >= RefreshIntervalSeconds)
+	{
+		RefreshLocalAdapterAddresses();
+	}
+
+	if (IsLocalAddress(SenderEndpoint.Address, LocalAdapterAddresses))
+	{
+		return true;
+	}
+
+	constexpr int32 MaxReportedRejectedAddresses = 32;
+	if (RejectedNonLocalAddresses.Num() < MaxReportedRejectedAddresses && !RejectedNonLocalAddresses.Contains(SenderEndpoint.Address))
+	{
+		RejectedNonLocalAddresses.Add(SenderEndpoint.Address);
+		UE_LOGF(LogUdpMessaging, Warning, "Dropping messages from '%ls': this transport only accepts endpoints on this machine.", *SenderEndpoint.ToString());
+	}
+	return false;
+}
+
 bool FUdpMessageTransport::HandleProcessorEndpointCheck(const FGuid& EndpointNodeId, const FIPv4Endpoint& SenderEndpoint)
 {
+	// The sender address comes from the socket, not from the packet payload, so a remote host cannot claim to be local by
+	// reusing the node id or message address of a local endpoint. This is a source address filter: it does not authenticate
+	// a host that can forge the IP source address of this machine on the local network. It also cannot tell traffic that a local
+	// process relays for remote peers, such as the UDP message tunnel, from local traffic: processes that rely on this filter must
+	// refuse to run alongside the tunnel.
+	if (bOnlyAcceptLocalEndpoints && !IsLocalSender(SenderEndpoint))
+	{
+		return false;
+	}
+
 	if (CVarEndpointDenyListEnabled.GetValueOnAnyThread())
 	{
 		if (!UE::UdpMessageTransport::Private::GlobalDenyCandidateTable.ShouldAllowEndpoint(EndpointNodeId))

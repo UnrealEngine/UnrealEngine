@@ -70,9 +70,18 @@ FString FConcertCloudFileSharingService::GetPath() const
 
 void FConcertCloudFileSharingService::Delete(const FString& InFileOrDirectory)
 {
+	// An empty path or share root would resolve to the process base directory and pass the share root comparison below.
+	if (InFileOrDirectory.IsEmpty() || SharedRootPathname.IsEmpty())
+	{
+		UE_LOGF(LogConcert, Warning, "ConcertCloudFileSharingService - Refused to delete '%ls': no file sharing path is set.", *InFileOrDirectory.ReplaceCharWithEscapedChar());
+		return;
+	}
+
 	FString FileOrDirectory = FPaths::ConvertRelativePathToFull(InFileOrDirectory);
-	// The challenge file path is supplied by the server, so only delete the share itself or something strictly inside it.
-	if (!(FPaths::IsSamePath(FileOrDirectory, SharedRootPathname) || UE::ConcertSyncCore::PackageValidation::IsPathUnderDirectory(InFileOrDirectory, SharedRootPathname)))
+	// Only delete the share itself (local session clean up) or a single file strictly inside it (challenge files). Never delete a
+	// directory tree other than the share root, since a path inside the share may still come from a remote endpoint.
+	const bool bIsShareRoot = FPaths::IsSamePath(FileOrDirectory, SharedRootPathname);
+	if (!(bIsShareRoot || UE::ConcertSyncCore::PackageValidation::IsPathUnderDirectory(InFileOrDirectory, SharedRootPathname)))
 	{
 		UE_LOGF(LogConcert, Warning, "ConcertCloudFileSharingService - Refused to delete '%ls': it is not under '%ls'.", *InFileOrDirectory.ReplaceCharWithEscapedChar(), *SharedRootPathname);
 		return;
@@ -81,6 +90,11 @@ void FConcertCloudFileSharingService::Delete(const FString& InFileOrDirectory)
 	FFileStatData StatData = IPlatformFile::GetPlatformPhysical().GetStatData(*FileOrDirectory);
 	if (StatData.bIsValid && StatData.bIsDirectory)
 	{
+		if (!bIsShareRoot)
+		{
+			UE_LOGF(LogConcert, Warning, "ConcertCloudFileSharingService - Refused to delete '%ls': only files can be deleted inside '%ls'.", *InFileOrDirectory.ReplaceCharWithEscapedChar(), *SharedRootPathname);
+			return;
+		}
 		IPlatformFile::GetPlatformPhysical().DeleteDirectoryRecursively(*FileOrDirectory);
 	}
 	else if (StatData.bIsValid)

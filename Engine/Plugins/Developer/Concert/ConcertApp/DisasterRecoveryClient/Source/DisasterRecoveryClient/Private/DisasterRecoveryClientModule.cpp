@@ -22,6 +22,9 @@
 #include "Editor/UnrealEdEngine.h"
 #include "IPackageAutoSaver.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "UObject/Class.h"
+#include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
 	#include "ISettingsModule.h"
@@ -60,6 +63,28 @@ FString GetDisasterRecoveryServiceExeName()
 	{
 		return TEXT("UnrealRecoverySvc");
 	}
+}
+
+/**
+ * Returns whether the UDP message tunnel of this process is enabled. Reads the UdpMessaging settings object rather than the config:
+ * the transport imports the value with FBoolProperty::ImportText, which accepts values that GConfig::GetBool reads as false (such
+ * as "True ; comment"), and the object also reflects changes made in the settings UI. Looked up by name so that this module does
+ * not depend on UdpMessaging, which loads in an earlier phase.
+ */
+static bool IsUdpMessageTunnelEnabled()
+{
+	const UClass* SettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/UdpMessaging.UdpMessagingSettings"));
+	if (!SettingsClass)
+	{
+		return false; // UdpMessaging is not loaded, so this process has no tunnel.
+	}
+
+	const FBoolProperty* EnableTunnelProperty = FindFProperty<FBoolProperty>(SettingsClass, TEXT("EnableTunnel"));
+	if (!ensureMsgf(EnableTunnelProperty, TEXT("UdpMessagingSettings.EnableTunnel not found, assuming the tunnel is enabled.")))
+	{
+		return true;
+	}
+	return EnableTunnelProperty->GetPropertyValue_InContainer(SettingsClass->GetDefaultObject());
 }
 
 }
@@ -315,6 +340,14 @@ private:
 		if (DisasterRecoveryServiceHandle.IsValid())
 		{
 			return true; // Already running.
+		}
+
+		// The service only accepts traffic from this machine, but the UDP message tunnel re-sends traffic from remote peers on the
+		// local network from a local address. Disaster recovery never needs the tunnel, so do not expose the service while it is on.
+		if (DisasterRecoveryUtil::IsUdpMessageTunnelEnabled())
+		{
+			UE_LOGF(LogDisasterRecovery, Warning, "The UDP message tunnel is enabled (UdpMessagingSettings.EnableTunnel). Recovery Hub will be disabled! Disable the tunnel and restart the editor to use disaster recovery.");
+			return false;
 		}
 
 		// Find the service path that will host the sync server

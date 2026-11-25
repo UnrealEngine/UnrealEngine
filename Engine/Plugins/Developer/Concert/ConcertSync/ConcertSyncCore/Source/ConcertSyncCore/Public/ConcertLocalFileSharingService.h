@@ -50,11 +50,18 @@ public:
 	/** Copies the content of the archive in the service storage and return a unique ID required to consume it back. The stored file expires in 1 hour. */
 	UE_API virtual bool Publish(FArchive& SrcAr, int64 Size, FString& OutFileId) override;
 
-	/** Consumes a file corresponding to the unique file ID, if available. The file is deleted from the service storage when the shared pointer goes out of scope. */
+	/**
+	 * Consumes a file corresponding to the unique file ID, if available. The file is deleted from the service storage when the shared pointer goes out of scope.
+	 * The id comes from a remote endpoint, so it is rejected unless it names a GUID-named file directly in the shared directory (see IsValidFileId).
+	 */
 	UE_API virtual TSharedPtr<FArchive> CreateReader(const FString& InFileId) override;
 
 	/** Opens a file for writing. The file id is provided as a return argument. */
 	UE_API virtual TSharedPtr<FArchive> CreateWriter(FString& OutFileId) override;
+
+	/** Returns true if InFileId names a file this service could have created: a GUID-named file directly in the shared directory, after collapsing '..'. */
+	UE_API bool IsValidFileId(const FString& InFileId) const;
+
 private:
 	/** Load the list of concurrent file sharing service running across all processes. */
 	UE_API void LoadActiveServices(TArray<uint32>& OutPids);

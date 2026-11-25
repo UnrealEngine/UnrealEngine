@@ -131,6 +131,26 @@ bool FUdpMessageTransportTestExclusionList::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUdpMessageTransportTestLocalAddress, "System.Core.Messaging.Transports.Udp.UdpMessageTransportLocalAddress", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FUdpMessageTransportTestLocalAddress::RunTest(const FString& Parameters)
+{
+	const TSet<FIPv4Address> LocalAdapterAddresses = { FIPv4Address(192, 168, 10, 120), FIPv4Address(10, 0, 0, 5) };
+
+	TestTrue(TEXT("127.0.0.1 is local"), FUdpMessageTransport::IsLocalAddress(FIPv4Address(127, 0, 0, 1), LocalAdapterAddresses));
+	TestTrue(TEXT("Any 127.0.0.0/8 address is local"), FUdpMessageTransport::IsLocalAddress(FIPv4Address(127, 1, 2, 3), LocalAdapterAddresses));
+	TestTrue(TEXT("A local adapter address is local"), FUdpMessageTransport::IsLocalAddress(FIPv4Address(192, 168, 10, 120), LocalAdapterAddresses));
+	TestTrue(TEXT("Another local adapter address is local"), FUdpMessageTransport::IsLocalAddress(FIPv4Address(10, 0, 0, 5), LocalAdapterAddresses));
+	TestTrue(TEXT("Loopback is local without adapters"), FUdpMessageTransport::IsLocalAddress(FIPv4Address(127, 0, 0, 1), TSet<FIPv4Address>()));
+
+	TestFalse(TEXT("A host on the same subnet is not local"), FUdpMessageTransport::IsLocalAddress(FIPv4Address(192, 168, 10, 121), LocalAdapterAddresses));
+	TestFalse(TEXT("A remote host is not local"), FUdpMessageTransport::IsLocalAddress(FIPv4Address(8, 8, 8, 8), LocalAdapterAddresses));
+	TestFalse(TEXT("The any address is not local"), FUdpMessageTransport::IsLocalAddress(FIPv4Address::Any, LocalAdapterAddresses));
+	TestFalse(TEXT("A multicast group is not local"), FUdpMessageTransport::IsLocalAddress(FIPv4Address(230, 0, 0, 1), LocalAdapterAddresses));
+	TestFalse(TEXT("Nothing but loopback is local without adapters"), FUdpMessageTransport::IsLocalAddress(FIPv4Address(192, 168, 10, 120), TSet<FIPv4Address>()));
+	return true;
+}
+
 static bool TestTransportNodeDiscovery(FAutomationTestBase& Test, FUdpMessageTransportTestState& Transport1, FUdpMessageTransportTestState& Transport2)
 {
 	if (!Test.TestTrue(TEXT("The first transport must start"), Transport1.Start()))

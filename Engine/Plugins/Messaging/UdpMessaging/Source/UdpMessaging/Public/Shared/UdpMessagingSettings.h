@@ -179,6 +179,16 @@ public:
 	TArray<FString> ExcludedEndpoints;
 
 	/**
+	 * Whether to only accept packets sent from this machine (a loopback address or an address of a local network adapter).
+	 * Packets from any other address are dropped before they reach the message bus. Meant for processes that only talk to
+	 * other processes on the same machine, such as the disaster recovery service.
+	 * Traffic relayed by a local process for remote peers (such as the UDP tunnel, EnableTunnel) comes from a local address and is accepted.
+	 * Can be specified on the command line with `-UDPMESSAGING_TRANSPORT_LOCAL_ONLY=`
+	 */
+	UPROPERTY(config, EditAnywhere, Category=Transport, AdvancedDisplay)
+	bool bOnlyAcceptLocalEndpoints = false;
+
+	/**
 	 * Whether to share our list of known endpoints with those endpoints.  This allows message processors to completely mesh their networks.
 	 */
 	UPROPERTY(config, EditAnywhere, Category=Transport, AdvancedDisplay)

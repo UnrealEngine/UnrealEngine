@@ -6,10 +6,15 @@
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 
 #include "Async/Future.h"
+#include "Containers/Set.h"
 #include "Containers/Ticker.h"
+#include "HAL/CriticalSection.h"
+#include "Interfaces/IPv4/IPv4Address.h"
 #include "Misc/Guid.h"
 #include "Templates/UniquePtr.h"
 #include "Tasks/TaskConcurrencyLimiter.h"
+
+#include <atomic>
 
 struct FMessageTransportStatistics;
 
@@ -69,6 +74,12 @@ public:
 	 */
 	static bool MatchesEndpoint(const FString& SourceEndpoint, const FIPv4Endpoint& TargetEndpoint);
 
+	/**
+	 * Returns true if Address belongs to this machine: a loopback address (127.0.0.0/8) or one of InLocalAdapterAddresses.
+	 * Used to drop packets from other machines when UUdpMessagingSettings::bOnlyAcceptLocalEndpoints is set.
+	 */
+	static bool IsLocalAddress(const FIPv4Address& Address, const TSet<FIPv4Address>& InLocalAdapterAddresses);
+
 public:
 	/**
 	 * Add a static endpoint to the transport
@@ -120,6 +131,12 @@ private:
 
 	/** Returns true if we can add this endpoint to the list of nodes we communicate with. */
 	bool HandleProcessorEndpointCheck(const FGuid& EndpointNodeId, const FIPv4Endpoint& SenderIpAddress);
+
+	/** Returns true if the sender is on this machine. Refreshes the local adapter addresses (rate limited) when the sender is not found. Called from the processor thread. */
+	bool IsLocalSender(const FIPv4Endpoint& SenderEndpoint);
+
+	/** Re-reads the IPv4 addresses of the local network adapters. The caller must hold LocalAddressesLock. */
+	void RefreshLocalAdapterAddresses();
 
 	/** Handle endpoint communication error. */
 	void HandleEndpointCommunicationError(const FGuid& EndpointId, const FIPv4Endpoint& EndpointIdAddress);
@@ -189,6 +206,21 @@ private:
 
 	/** Excluded list of IP addresses as string value (can contain wildcards) not allowed to talk to UDP processor */
 	TArray<FString> ExcludedEndpoints;
+
+	/** Whether only senders on this machine are accepted. Latched from the settings when the transport starts, read on the processor thread. */
+	std::atomic<bool> bOnlyAcceptLocalEndpoints = false;
+
+	/** Guards LocalAdapterAddresses, LastLocalAdapterAddressesRefreshTime and RejectedNonLocalAddresses. */
+	FCriticalSection LocalAddressesLock;
+
+	/** IPv4 addresses of the local network adapters, used when bOnlyAcceptLocalEndpoints is set. */
+	TSet<FIPv4Address> LocalAdapterAddresses;
+
+	/** Time (FPlatformTime::Seconds) of the last LocalAdapterAddresses refresh. */
+	double LastLocalAdapterAddressesRefreshTime = 0.0;
+
+	/** Non-local addresses already reported in the log, bounded so a flood of senders cannot grow it without limit. */
+	TSet<FIPv4Address> RejectedNonLocalAddresses;
 
 	/** Async task queue for running deserialization of reassembled messages. */
 	TUniquePtr<UE::Tasks::FTaskConcurrencyLimiter> DeserializationTasks;
