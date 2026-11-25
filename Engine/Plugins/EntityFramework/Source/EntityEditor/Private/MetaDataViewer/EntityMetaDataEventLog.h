@@ -89,6 +89,7 @@ namespace UE::EntityMetaData::Editor
 		/** The store's notifications; public so a hand-made store can be fed to a log of its own. */
 		void HandleStoreChanging(const FEntityMetaDataStore& Store, const FEntityMetaDataPendingChanges& Pending);
 		void HandleStoreChanged(const FEntityMetaDataStore& Store, const FEntityMetaDataChanges& Changes);
+		void HandleStoreRebuilt(const FEntityMetaDataStore& Store);
 
 		/** Records that the store was read again, with its size; Store may be null when the world has no metadata. */
 		void RecordStoreRebuilt(const FString& Reason, const FEntityMetaDataStore* Store);
@@ -136,6 +137,7 @@ namespace UE::EntityMetaData::Editor
 		TWeakObjectPtr<UEntityWorldMetaData> WorldMetaData;
 		FDelegateHandle StoreChangingHandle;
 		FDelegateHandle StoreChangedHandle;
+		FDelegateHandle StoreRebuiltHandle;
 		FDelegateHandle PackageSavedHandle;
 		FDelegateHandle PackageDeletedHandle;
 		FDelegateHandle MapChangeHandle;

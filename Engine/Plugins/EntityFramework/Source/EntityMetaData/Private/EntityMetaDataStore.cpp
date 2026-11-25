@@ -2,12 +2,18 @@
 
 #include "EntityMetaDataStore.h"
 
+#include "Algo/Count.h"
 #include "Algo/Sort.h"
 #include "Algo/StableSort.h"
 #include "Algo/Unique.h"
 #include "Containers/Set.h"
+#include "MetaData/GeneratedStructs/EntityMetaDataGeneratedStructs.h"
+#include "EntityMetaDataLog.h"
+#include "MetaData/Record/EntityMetaDataRecord.h"
+#include "Entity.h"
 #include "Misc/EditorPathHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/LazyObjectPtr.h"
 #include "UObject/PropertyPortFlags.h"
@@ -19,21 +25,43 @@
 namespace UE::EntityMetaData
 {
 
+FString LexToString(EIssue InIssues)
+{
+	TStringBuilder<128> Out;
+
+	auto Append = [&Out, InIssues](EIssue Flag, const TCHAR* Name)
+	{
+		if (!EnumHasAnyFlags(InIssues, Flag))
+		{
+			return;
+		}
+		if (Out.Len() > 0)
+		{
+			Out << TEXT(", ");
+		}
+		Out << Name;
+	};
+
+	Append(EIssue::BaseUnavailable, TEXT("BaseUnavailable"));
+	Append(EIssue::DuplicateMetadata, TEXT("DuplicateMetadata"));
+	Append(EIssue::NotRepresentable, TEXT("NotRepresentable"));
+	Append(EIssue::StaleRecord, TEXT("StaleRecord"));
+	Append(EIssue::TemplateChildMissing, TEXT("TemplateChildMissing"));
+	Append(EIssue::InheritsStaleRecord, TEXT("InheritsStaleRecord"));
+	Append(EIssue::RecordMissing, TEXT("RecordMissing"));
+	Append(EIssue::ClassMissing, TEXT("ClassMissing"));
+	Append(EIssue::PlaceholderClass, TEXT("PlaceholderClass"));
+	Append(EIssue::MeshNotFromAsset, TEXT("MeshNotFromAsset"));
+	Append(EIssue::RecordMappingDrift, TEXT("RecordMappingDrift"));
+	Append(EIssue::RecordRulesRefused, TEXT("RecordRulesRefused"));
+	Append(EIssue::UnrecordedValueSet, TEXT("UnrecordedValueSet"));
+	Append(EIssue::MetaDataUnreadable, TEXT("MetaDataUnreadable"));
+
+	return Out.Len() > 0 ? FString(Out.ToString()) : FString(TEXT("None"));
+}
+
 namespace Private
 {
-	/** Last segment of an object path: the sub-object name, or the asset name for a top-level asset. */
-	static FName GetLeafName(const FSoftObjectPath& Path)
-	{
-		// The stored UTF-8 subpath: the FString accessor converts on every call
-		const FUtf8StringView SubPath = Path.GetSubPathUtf8String();
-		if (SubPath.IsEmpty())
-		{
-			return Path.GetAssetFName();
-		}
-		int32 LastDot = INDEX_NONE;
-		return FName(SubPath.FindLastChar('.', LastDot) ? SubPath.RightChop(LastDot + 1) : SubPath);
-	}
-
 	/** One object reference of a metadata struct, as VisitReferences reports it. */
 	struct FMetadataReference
 	{
@@ -228,6 +256,12 @@ namespace Private
 		});
 	}
 
+	/**
+	 * Cleans a change set before it is reported, so each entity is listed once, in the list that describes it best.
+	 * An entity added and removed in the same update is dropped from both lists: its id is no longer valid, and there is nothing to report.
+	 * Removed keeps each id once. Updated and Reparented drop the ids that are no longer valid, the ids already in Added (a listener reads an
+	 * added entity whole), and duplicates. An entity can still be in both Updated and Reparented.
+	 */
 	static void NormalizeChanges(FEntityMetaDataChanges& Changes, const FEntityMetaDataStore& Store)
 	{
 		TSet<FEntityMetaDataId> Removed(Changes.Removed);
@@ -247,12 +281,50 @@ namespace Private
 		Normalize(Changes.Updated, Store, Added);
 		Normalize(Changes.Reparented, Store, Added);
 	}
+
+	/**
+	 * Whether a package's recorded removal placeholders (null when none) are the ones the package now holds, in any order: the same entries,
+	 * each as many times. The lists hold one or two removals, so the quadratic compare costs nothing.
+	 */
+	static bool HasSameRemovalPlaceholders(const TArray<FEntityRemovalPlaceholder>* InCurrent, const TArray<FEntityRemovalPlaceholder>& InNext)
+	{
+		if (InCurrent == nullptr)
+		{
+			return InNext.IsEmpty();
+		}
+		if (InCurrent->Num() != InNext.Num())
+		{
+			return false;
+		}
+		for (const FEntityRemovalPlaceholder& Entry : *InCurrent)
+		{
+			auto IsEntry = [&Entry](const FEntityRemovalPlaceholder& Other) { return Other.Owner == Entry.Owner && Other.RemovedPath == Entry.RemovedPath; };
+			if (Algo::CountIf(*InCurrent, IsEntry) != Algo::CountIf(InNext, IsEntry))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** A removal list when not empty, else null. */
+	static const TArray<FName>* NullWhenEmpty(const TArray<FName>& InRemovals)
+	{
+		return !InRemovals.IsEmpty() ? &InRemovals : nullptr;
+	}
+}
+
+UScriptStruct* Read::FindComposedStruct(const UScriptStruct* InStruct)
+{
+	return InStruct == FEntityMetaDataSavedRecord::StaticStruct() ? FEntityMetaDataComposedRecord::StaticStruct() : nullptr;
 }
 
 FMetadataPool::FMetadataPool(UScriptStruct* InStruct)
 	: Struct(InStruct)
+	, ComposedStruct(Read::FindComposedStruct(InStruct))
 {
 	checkf(InStruct->GetMinAlignment() <= 16, TEXT("%s requires an alignment above 16 and cannot be pooled"), *InStruct->GetName());
+	checkf(ComposedStruct == nullptr || ComposedStruct->GetMinAlignment() <= 16, TEXT("%s requires an alignment above 16 and cannot be pooled"), *GetNameSafe(ComposedStruct));
 }
 
 FMetadataPool::FMetadataPool(FMetadataPool&& Other)
@@ -260,8 +332,12 @@ FMetadataPool::FMetadataPool(FMetadataPool&& Other)
 	, Storage(MoveTemp(Other.Storage))
 	, Owners(MoveTemp(Other.Owners))
 	, Count(Other.Count)
+	, ComposedStruct(Other.ComposedStruct)
+	, ComposedStorage(MoveTemp(Other.ComposedStorage))
+	, NumComposed(Other.NumComposed)
 {
 	Other.Count = 0;
+	Other.NumComposed = 0;
 }
 
 FMetadataPool& FMetadataPool::operator=(FMetadataPool&& Other)
@@ -273,7 +349,11 @@ FMetadataPool& FMetadataPool::operator=(FMetadataPool&& Other)
 		Storage = MoveTemp(Other.Storage);
 		Owners = MoveTemp(Other.Owners);
 		Count = Other.Count;
+		ComposedStruct = Other.ComposedStruct;
+		ComposedStorage = MoveTemp(Other.ComposedStorage);
+		NumComposed = Other.NumComposed;
 		Other.Count = 0;
+		Other.NumComposed = 0;
 	}
 	return *this;
 }
@@ -303,6 +383,16 @@ void* FMetadataPool::AddDefaulted(int32 Owner)
 	Struct->InitializeStruct(Element);
 	Owners.Add(Owner);
 	++Count;
+
+	// Once composed, every element has a composed value at its own index; a new one starts default until the next compose. A pool emptied
+	// by RemoveAtSwap or Reset is uncomposed again (NumComposed 0): its new elements have no composed value until the next compose
+	if (HasComposedValues())
+	{
+		const int32 ComposedSize = ComposedStruct->GetStructureSize();
+		ComposedStorage.AddUninitialized(ComposedSize);
+		ComposedStruct->InitializeStruct(ComposedStorage.GetData() + static_cast<SIZE_T>(NumComposed) * ComposedSize);
+		++NumComposed;
+	}
 	return Element;
 }
 
@@ -320,6 +410,21 @@ int32 FMetadataPool::RemoveAtSwap(int32 Index)
 	}
 	Owners.Pop(EAllowShrinking::No);
 	Storage.SetNum(Storage.Num() - Size, EAllowShrinking::No);
+
+	// The composed values move with their elements, so each stays at its element's index
+	if (HasComposedValues())
+	{
+		check(NumComposed == Count);
+		const int32 ComposedSize = ComposedStruct->GetStructureSize();
+		ComposedStruct->DestroyStruct(GetComposed(Index));
+		if (Index != Last)
+		{
+			// Bitwise relocation, the same assumption TArray makes about every element type
+			FMemory::Memcpy(GetComposed(Index), GetComposed(Last), ComposedSize);
+		}
+		ComposedStorage.SetNum(ComposedStorage.Num() - ComposedSize, EAllowShrinking::No);
+		--NumComposed;
+	}
 	--Count;
 	return Index != Last ? Last : INDEX_NONE;
 }
@@ -330,14 +435,160 @@ void FMetadataPool::Reset()
 	{
 		Struct->DestroyStruct(Storage.GetData(), Count);
 	}
+	if (HasComposedValues())
+	{
+		ComposedStruct->DestroyStruct(ComposedStorage.GetData(), NumComposed);
+	}
 	Storage.Reset();
 	Owners.Reset();
 	Count = 0;
+	ComposedStorage.Reset();
+	NumComposed = 0;
+}
+
+const void* FMetadataPool::GetComposed(int32 InIndex) const
+{
+	check(InIndex >= 0 && InIndex < Count);
+	if (ComposedStruct == nullptr)
+	{
+		// A whole-value struct: its composed value is the nearest level that has it, the element's own level
+		return Get(InIndex);
+	}
+	// Never the element in a composing pool: the element is another type. Not composed yet: null
+	return InIndex < NumComposed ? ComposedStorage.GetData() + static_cast<SIZE_T>(InIndex) * ComposedStruct->GetStructureSize() : nullptr;
+}
+
+void* FMetadataPool::GetComposed(int32 InIndex)
+{
+	return const_cast<void*>(static_cast<const FMetadataPool*>(this)->GetComposed(InIndex));
+}
+
+void* FMetadataPool::GetMutableComposed(int32 InIndex)
+{
+	check(InIndex >= 0 && InIndex < Count && ComposedStruct != nullptr);
+	const int32 Size = ComposedStruct->GetStructureSize();
+	if (NumComposed < Count)
+	{
+		// Sized to every element at once, so a compose grows it once rather than once per element.
+		ComposedStorage.AddUninitialized((Count - NumComposed) * Size);
+		ComposedStruct->InitializeStruct(ComposedStorage.GetData() + static_cast<SIZE_T>(NumComposed) * Size, Count - NumComposed);
+		NumComposed = Count;
+	}
+	return ComposedStorage.GetData() + static_cast<SIZE_T>(InIndex) * Size;
+}
+
+const FEntityMetaDataSavedRecord* FMetadataPool::GetSavedRecord(int32 InIndex) const
+{
+	if (!ensureMsgf(Struct == FEntityMetaDataSavedRecord::StaticStruct(), TEXT("A saved record asked of a pool of %s"), *GetNameSafe(Struct)))
+	{
+		return nullptr;
+	}
+	return static_cast<const FEntityMetaDataSavedRecord*>(Get(InIndex));
+}
+
+const FEntityMetaDataComposedRecord* FMetadataPool::GetComposedRecord(int32 InIndex) const
+{
+	if (!ensureMsgf(ComposedStruct == FEntityMetaDataComposedRecord::StaticStruct(), TEXT("A composed record asked of a pool whose composed values are %s"), *GetNameSafe(ComposedStruct)))
+	{
+		return nullptr;
+	}
+	return static_cast<const FEntityMetaDataComposedRecord*>(GetComposed(InIndex));
+}
+
+FEntityMetaDataComposedRecord& FMetadataPool::GetMutableComposedRecord(int32 InIndex)
+{
+	check(ComposedStruct == FEntityMetaDataComposedRecord::StaticStruct());
+	return *static_cast<FEntityMetaDataComposedRecord*>(GetMutableComposed(InIndex));
 }
 
 FEntityMetaDataStore::FEntityMetaDataStore()
 {
 	Reset();
+}
+
+void FEntityMetaDataStore::CollectRemovedEntityOwners(FName InPackageName, const TArray<FEntityRemovalPlaceholder>* InRemovalPlaceholders, TSet<int32>& OutOwners) const
+{
+	auto AddOwners = [this, &OutOwners](const TArray<FEntityRemovalPlaceholder>& Removals)
+	{
+		for (const FEntityRemovalPlaceholder& Removal : Removals)
+		{
+			if (const int32* Slot = IndexByPath.Find(Removal.Owner))
+			{
+				OutOwners.Add(*Slot);
+			}
+		}
+	};
+	if (const TArray<FEntityRemovalPlaceholder>* Current = RemovalPlaceholdersByPackage.Find(InPackageName))
+	{
+		AddOwners(*Current);
+	}
+	if (InRemovalPlaceholders)
+	{
+		AddOwners(*InRemovalPlaceholders);
+	}
+}
+
+void FEntityMetaDataStore::CollectRemovalPlaceholderOwners(FName InPackageName, TArray<FEntityMetaDataId>& OutOwners) const
+{
+	TSet<int32> Slots;
+	CollectRemovedEntityOwners(InPackageName, nullptr, Slots);
+	for (const int32 Slot : Slots)
+	{
+		OutOwners.Add(MakeId(Slot));
+	}
+}
+
+void FEntityMetaDataStore::CollectChangedRemovalOwners(FName InPackageName, const TArray<FEntityRemovalPlaceholder>& InRemovalPlaceholders, TSet<int32>& OutOwners) const
+{
+	if (!Private::HasSameRemovalPlaceholders(RemovalPlaceholdersByPackage.Find(InPackageName), InRemovalPlaceholders))
+	{
+		CollectRemovedEntityOwners(InPackageName, &InRemovalPlaceholders, OutOwners);
+	}
+}
+
+void FEntityMetaDataStore::AddRemovalOwnersToPending(const TSet<int32>& InOwners, const TSet<int32>& InRemoving, FEntityMetaDataPendingChanges& OutPending) const
+{
+	// An owner the same change removes is announced as removed only
+	for (const int32 Slot : InOwners)
+	{
+		if (!InRemoving.Contains(Slot))
+		{
+			OutPending.Updating.Add(MakeId(Slot));
+		}
+	}
+}
+
+void FEntityMetaDataStore::SetPackageRemovalPlaceholders(FName InPackageName, const TArray<FEntityRemovalPlaceholder>& InRemovalPlaceholders, TArray<int32>& OutChangedOwners)
+{
+	const TArray<FEntityRemovalPlaceholder>* Current = RemovalPlaceholdersByPackage.Find(InPackageName);
+	if (Private::HasSameRemovalPlaceholders(Current, InRemovalPlaceholders))
+	{
+		return;
+	}
+
+	TSet<int32> Owners;
+	CollectRemovedEntityOwners(InPackageName, &InRemovalPlaceholders, Owners);
+	OutChangedOwners.Append(Owners.Array());
+
+	if (InRemovalPlaceholders.IsEmpty())
+	{
+		RemovalPlaceholdersByPackage.Remove(InPackageName);
+	}
+	else
+	{
+		RemovalPlaceholdersByPackage.Add(InPackageName, InRemovalPlaceholders);
+	}
+
+	RemovedPathsByOwner.Reset();
+	RemovalPackagesByOwner.Reset();
+	for (const TPair<FName, TArray<FEntityRemovalPlaceholder>>& Pair : RemovalPlaceholdersByPackage)
+	{
+		for (const FEntityRemovalPlaceholder& Removal : Pair.Value)
+		{
+			RemovedPathsByOwner.FindOrAdd(Removal.Owner).AddUnique(Removal.RemovedPath);
+			RemovalPackagesByOwner.FindOrAdd(Removal.Owner).AddUnique(Pair.Key);
+		}
+	}
 }
 
 FSoftObjectPath FEntityMetaDataStore::GetOuterPath(const FSoftObjectPath& Path)
@@ -356,16 +607,47 @@ FSoftObjectPath FEntityMetaDataStore::GetOuterPath(const FSoftObjectPath& Path)
 	return FSoftObjectPath::ConstructFromAssetPath(Path.GetAssetPath());
 }
 
+FSoftObjectPath FEntityMetaDataStore::MakeChildPath(const FSoftObjectPath& Path, FName ChildName)
+{
+	// The stored UTF-8 subpath: the FString accessor converts on every call
+	const FUtf8StringView SubPath = Path.GetSubPathUtf8String();
+	TUtf8StringBuilder<256> ChildSubPath;
+	if (!SubPath.IsEmpty())
+	{
+		ChildSubPath << SubPath << '.';
+	}
+	ChildName.AppendString(ChildSubPath);
+	return FSoftObjectPath(Path.GetAssetPath(), FUtf8String(ChildSubPath.ToView()));
+}
+
+FName FEntityMetaDataStore::GetLeafName(const FSoftObjectPath& Path)
+{
+	// The stored UTF-8 subpath: the FString accessor converts on every call
+	const FUtf8StringView SubPath = Path.GetSubPathUtf8String();
+	if (SubPath.IsEmpty())
+	{
+		return Path.GetAssetFName();
+	}
+	int32 LastDot = INDEX_NONE;
+	return FName(SubPath.FindLastChar('.', LastDot) ? SubPath.RightChop(LastDot + 1) : SubPath);
+}
+
 void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntityMetaDataChanges* OutChanges)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FEntityMetaDataStore::ApplyPackage);
 
+	// Stores are read and changed on the game thread only, as every reader of entity metadata
+	check(IsInGameThread());
+	if (!ensureMsgf(!bBroadcastingChanging, TEXT("FEntityMetaDataStore::ApplyPackage of '%s' from an OnChanging listener: refused (the change being announced has not been made yet)"), *Contents.PackageName.ToString()))
+	{
+		return;
+	}
 	const uint32 PackageIndex = Packages.AddRef(Contents.PackageName);
 
-	TSet<int32> Stale;
+	TSet<int32> Removing;
 	if (const TSet<int32>* Owned = RecordsByPackage.Find(PackageIndex))
 	{
-		Stale.Append(*Owned);
+		Removing.Append(*Owned);
 	}
 
 	// A parent shares its children's asset path and its subpath is a strict prefix of theirs: shorter subpaths first adds parents
@@ -430,18 +712,24 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 			FPlannedEntity& Planned = Plan.Add_GetRef(FPlannedEntity{ EntityIdx, *Found });
 			// Saved by another package until now (externalized or internalized): this package takes it over
 			Planned.bTransfer = Record.PackageIndex != PackageIndex;
-			Stale.Remove(*Found);
+			Removing.Remove(*Found);
 			const uint32* ClassIndex = Classes.IndexByValue.Find(Entity.ClassPath);
 			Planned.bMetadataChanged = !HasSameMetadata(*Found, Entity.Metadata);
 			Planned.bChanged = Planned.bTransfer || Planned.bMetadataChanged || !ClassIndex || *ClassIndex != Record.ClassIndex
-				|| Record.bExternalPackage != Entity.bExternalPackage || Record.bHasExternalChildren != Entity.bHasExternalChildren;
+				|| Record.bExternalPackage != Entity.bExternalPackage || Record.bHasExternalChildren != Entity.bHasExternalChildren || Record.bRenamedOnLoad != Entity.bRenamedOnLoad || Record.bStaleContents
+				|| (Record.Issues & ScanTimeIssues) != Entity.Issues;
 		}
 	}
+
+	// Owners whose removal placeholders this package adds or drops are updated too: what they enumerate changes
+	TSet<int32> RemovalOwners;
+	CollectChangedRemovalOwners(Contents.PackageName, Contents.RemovalPlaceholders, RemovalOwners);
 
 	if (ChangingEvent.IsBound())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FEntityMetaDataStore::ApplyPackage_NotifyChanging);
 		FEntityMetaDataPendingChanges Pending;
+		AddRemovalOwnersToPending(RemovalOwners, Removing, Pending);
 		TSet<int32> Reparenting;
 		for (const FPlannedEntity& Planned : Plan)
 		{
@@ -456,7 +744,7 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 				Pending.Updating.Add(MakeId(Planned.Slot));
 			}
 		}
-		for (const int32 Slot : Stale)
+		for (const int32 Slot : Removing)
 		{
 			Pending.Removing.Add(MakeId(Slot));
 			for (int32 Child = Records[Slot].FirstChild; Child != INDEX_NONE; Child = Records[Child].NextSibling)
@@ -466,14 +754,14 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 		}
 		for (const int32 Slot : Reparenting)
 		{
-			if (!Stale.Contains(Slot))
+			if (!Removing.Contains(Slot))
 			{
 				Pending.Reparenting.Add(MakeId(Slot));
 			}
 		}
 		if (!Pending.IsEmpty())
 		{
-			ChangingEvent.Broadcast(*this, Pending);
+			BroadcastChanging(Pending);
 		}
 	}
 
@@ -508,10 +796,14 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 			Record.ClassIndex = ClassIndex;
 			Record.bExternalPackage = Entity.bExternalPackage;
 			Record.bHasExternalChildren = Entity.bHasExternalChildren;
+			Record.bRenamedOnLoad = Entity.bRenamedOnLoad;
+			Record.bStaleContents = false;
 			if (Planned.bMetadataChanged)
 			{
 				SetMetadata(Slot, Entity.Metadata);
 			}
+			SetScanTimeIssues(Slot, Entity.Issues);
+			MarkComposeDirtySlot(Slot);
 
 			if (OutChanges)
 			{
@@ -521,10 +813,24 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 	}
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FEntityMetaDataStore::ApplyPackage_RemoveStale);
-		for (const int32 Slot : Stale)
+		TRACE_CPUPROFILER_EVENT_SCOPE(FEntityMetaDataStore::ApplyPackage_Remove);
+		for (const int32 Slot : Removing)
 		{
 			RemoveRecord(Slot, OutChanges);
+		}
+	}
+
+	TArray<int32> ChangedOwners;
+	SetPackageRemovalPlaceholders(Contents.PackageName, Contents.RemovalPlaceholders, ChangedOwners);
+	for (const int32 Slot : ChangedOwners)
+	{
+		if (Records.IsValidIndex(Slot) && Records[Slot].Serial != 0)
+		{
+			MarkComposeDirtySlot(Slot);
+			if (OutChanges)
+			{
+				OutChanges->Updated.Add(MakeId(Slot));
+			}
 		}
 	}
 
@@ -550,29 +856,63 @@ void FEntityMetaDataStore::RemovePackage(FName PackageName, FEntityMetaDataChang
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FEntityMetaDataStore::RemovePackage);
 
-	const uint32* PackageIndex = Packages.IndexByValue.Find(PackageName);
-	const TSet<int32>* Owned = PackageIndex ? RecordsByPackage.Find(*PackageIndex) : nullptr;
-	if (!Owned)
+	// Stores are read and changed on the game thread only, as every reader of entity metadata
+	check(IsInGameThread());
+	if (!ensureMsgf(!bBroadcastingChanging, TEXT("FEntityMetaDataStore::RemovePackage of '%s' from an OnChanging listener: refused (the change being announced has not been made yet)"), *PackageName.ToString()))
 	{
 		return;
 	}
+	const uint32* PackageIndex = Packages.IndexByValue.Find(PackageName);
+	const TSet<int32>* Owned = PackageIndex ? RecordsByPackage.Find(*PackageIndex) : nullptr;
+	const TArray<int32> Slots = Owned ? Owned->Array() : TArray<int32>();
+	const TSet<int32> Removing(Slots);
 
-	const TArray<int32> Slots = Owned->Array();
+	// A removal placeholder package owns no record: deleting the placeholder brings back the child its owner had removed, so the
+	// placeholder's owners are updated.
+	// Everything is announced while the records and the removals still hold their old values, as ApplyPackage does.
+	TSet<int32> RemovalOwners;
+	CollectChangedRemovalOwners(PackageName, TArray<FEntityRemovalPlaceholder>(), RemovalOwners);
 	if (ChangingEvent.IsBound())
 	{
 		FEntityMetaDataPendingChanges Pending;
+		AddRemovalOwnersToPending(RemovalOwners, Removing, Pending);
 		for (const int32 Slot : Slots)
 		{
 			Pending.Removing.Add(MakeId(Slot));
 			for (int32 Child = Records[Slot].FirstChild; Child != INDEX_NONE; Child = Records[Child].NextSibling)
 			{
-				if (!Owned->Contains(Child))
+				if (!Removing.Contains(Child))
 				{
 					Pending.Reparenting.Add(MakeId(Child));
 				}
 			}
 		}
-		ChangingEvent.Broadcast(*this, Pending);
+		if (!Pending.IsEmpty())
+		{
+			BroadcastChanging(Pending);
+		}
+	}
+
+	{
+		TArray<int32> ChangedOwners;
+		SetPackageRemovalPlaceholders(PackageName, TArray<FEntityRemovalPlaceholder>(), ChangedOwners);
+		for (const int32 Slot : ChangedOwners)
+		{
+			MarkComposeDirtySlot(Slot);
+			if (OutChanges)
+			{
+				OutChanges->Updated.Add(MakeId(Slot));
+			}
+		}
+	}
+
+	if (Slots.IsEmpty())
+	{
+		if (OutChanges)
+		{
+			Private::NormalizeChanges(*OutChanges, *this);
+		}
+		return;
 	}
 
 	for (const int32 Slot : Slots)
@@ -595,6 +935,10 @@ void FEntityMetaDataStore::ReplaceObjectReferences(const TMap<UObject*, UObject*
 	{
 		return;
 	}
+	if (!ensureMsgf(!bBroadcastingChanging, TEXT("FEntityMetaDataStore::ReplaceObjectReferences from an OnChanging listener: refused (the change being announced has not been made yet)")))
+	{
+		return;
+	}
 
 	// Only the records referencing a replaced object, and those of the pools that are not indexed, can be affected
 	TSet<int32> CandidateSlots;
@@ -612,7 +956,22 @@ void FEntityMetaDataStore::ReplaceObjectReferences(const TMap<UObject*, UObject*
 	{
 		CandidateSlots.Append(MetadataPools[PoolIdx].Owners);
 	}
-	if (CandidateSlots.IsEmpty())
+
+	// The records whose composed values reference a replaced object, such as the class of a component that no saved value names: their
+	// composed values are not replaced, so they are composed again
+	IndexWrittenComposedValues();
+	TSet<int32> ComposedReferencerSlots;
+	if (!ComposedReferencersByObject.IsEmpty())
+	{
+		for (const TPair<UObject*, UObject*>& Replacement : ReplacementMap)
+		{
+			if (const TSet<int32>* Referencers = ComposedReferencersByObject.Find(Replacement.Key))
+			{
+				ComposedReferencerSlots.Append(*Referencers);
+			}
+		}
+	}
+	if (CandidateSlots.IsEmpty() && ComposedReferencerSlots.IsEmpty())
 	{
 		return;
 	}
@@ -645,12 +1004,21 @@ void FEntityMetaDataStore::ReplaceObjectReferences(const TMap<UObject*, UObject*
 			AffectedRecords.Add(FAffectedRecord{ Slot, *First });
 		}
 	}
-	if (AffectedRecords.IsEmpty())
+
+	// The records to compose again whose saved values do not change, by slot
+	for (const FAffectedRecord& Affected : AffectedRecords)
+	{
+		ComposedReferencerSlots.Remove(Affected.Slot);
+	}
+	TArray<int32> RecomposedSlots = ComposedReferencerSlots.Array();
+	RecomposedSlots.Sort();
+
+	if (AffectedRecords.IsEmpty() && RecomposedSlots.IsEmpty())
 	{
 		return;
 	}
 
-	// Reported in the order a walk of the pools finds them
+	// Reported in the order a walk of the pools finds them, then the records only composed again
 	AffectedRecords.Sort([&IsBefore](const FAffectedRecord& A, const FAffectedRecord& B)
 	{
 		return IsBefore(A.First, B.First);
@@ -663,38 +1031,64 @@ void FEntityMetaDataStore::ReplaceObjectReferences(const TMap<UObject*, UObject*
 		{
 			Pending.Updating.Add(MakeId(Affected.Slot));
 		}
-		ChangingEvent.Broadcast(*this, Pending);
+		for (const int32 Slot : RecomposedSlots)
+		{
+			Pending.Updating.Add(MakeId(Slot));
+		}
+		BroadcastChanging(Pending);
 	}
 
 	for (const FAffectedRecord& Affected : AffectedRecords)
 	{
-		UnindexReferences(Affected.Slot);
+		UnindexReferences(Affected.Slot, EMetadataValue::Saved);
 		for (const FMetadataRef& Ref : Records[Affected.Slot].Metadata)
 		{
 			FMetadataPool& Pool = MetadataPools[Ref.Pool];
 			Private::ReplaceReferences(Pool.Struct, Pool.Get(Ref.Index), ReplacementMap);
 		}
-		IndexReferences(Affected.Slot);
-	}
-
-	if (OutChanges)
-	{
-		for (const FAffectedRecord& Affected : AffectedRecords)
+		IndexReferences(Affected.Slot, EMetadataValue::Saved);
+		MarkComposeDirtySlot(Affected.Slot);
+		if (OutChanges)
 		{
 			OutChanges->Updated.Add(MakeId(Affected.Slot));
 		}
+	}
+	for (const int32 Slot : RecomposedSlots)
+	{
+		MarkComposeDirtySlot(Slot);
+		if (OutChanges)
+		{
+			OutChanges->Updated.Add(MakeId(Slot));
+		}
+	}
+	if (OutChanges)
+	{
 		Private::NormalizeChanges(*OutChanges, *this);
 	}
 }
 
 void FEntityMetaDataStore::MarkUpdated(TConstArrayView<FEntityMetaDataId> Ids, FEntityMetaDataChanges* OutChanges)
 {
+	// Stores are read and changed on the game thread only, as every reader of entity metadata
+	check(IsInGameThread());
+	if (!ensureMsgf(!bBroadcastingChanging, TEXT("FEntityMetaDataStore::MarkUpdated from an OnChanging listener: refused (the change being announced has not been made yet)")))
+	{
+		return;
+	}
+	// Deduplicated in a set: a whole-store update lists every entity
 	FEntityMetaDataPendingChanges Pending;
+	TSet<FEntityMetaDataId> Listed;
+	Listed.Reserve(Ids.Num());
 	for (const FEntityMetaDataId Id : Ids)
 	{
 		if (IsValid(Id))
 		{
-			Pending.Updating.AddUnique(Id);
+			bool bAlreadyListed = false;
+			Listed.Add(Id, &bAlreadyListed);
+			if (!bAlreadyListed)
+			{
+				Pending.Updating.Add(Id);
+			}
 		}
 	}
 	if (Pending.IsEmpty())
@@ -702,13 +1096,85 @@ void FEntityMetaDataStore::MarkUpdated(TConstArrayView<FEntityMetaDataId> Ids, F
 		return;
 	}
 
-	ChangingEvent.Broadcast(*this, Pending);
+	BroadcastChanging(Pending);
+
+	for (const FEntityMetaDataId Id : Pending.Updating)
+	{
+		MarkComposeDirtySlot(Id.Index);
+	}
 
 	if (OutChanges)
 	{
 		OutChanges->Updated.Append(Pending.Updating);
 		Private::NormalizeChanges(*OutChanges, *this);
 	}
+}
+
+void FEntityMetaDataStore::NormalizeChanges(FEntityMetaDataChanges& InOutChanges) const
+{
+	Private::NormalizeChanges(InOutChanges, *this);
+}
+
+void FEntityMetaDataStore::BroadcastChanging(const FEntityMetaDataPendingChanges& InPending)
+{
+	TGuardValue<bool> Broadcasting(bBroadcastingChanging, true);
+	ChangingEvent.Broadcast(*this, InPending);
+}
+
+void FEntityMetaDataStore::MarkComposeDirtySlot(int32 InSlot)
+{
+	FEntityRecord& Record = Records[InSlot];
+	if (Record.bComposeDirty)
+	{
+		// Every descendant of a dirty entity is dirty already: whatever marks an entity marks its subtree, and composing clears an entity
+		// only after its dirty ancestors
+		return;
+	}
+	Record.bComposeDirty = true;
+	++NumComposeDirtyEntities;
+	ComposeDirtySlots.Add(InSlot);
+	for (int32 Child = Record.FirstChild; Child != INDEX_NONE; Child = Records[Child].NextSibling)
+	{
+		MarkComposeDirtySlot(Child);
+	}
+}
+
+void FEntityMetaDataStore::MarkAllComposeDirty()
+{
+	for (int32 Slot = 0; Slot < Records.Num(); ++Slot)
+	{
+		FEntityRecord& Record = Records[Slot];
+		if (Record.Serial != 0 && !Record.bComposeDirty)
+		{
+			Record.bComposeDirty = true;
+			++NumComposeDirtyEntities;
+			ComposeDirtySlots.Add(Slot);
+		}
+	}
+}
+
+void FEntityMetaDataStore::ClearComposeDirty(FEntityMetaDataId InId)
+{
+	if (IsValid(InId) && Records[InId.Index].bComposeDirty)
+	{
+		Records[InId.Index].bComposeDirty = false;
+		--NumComposeDirtyEntities;
+	}
+}
+
+void FEntityMetaDataStore::TakeEntitiesToCompose(TArray<FEntityMetaDataId>& OutIds)
+{
+	OutIds.Reset(NumComposeDirtyEntities);
+	for (const int32 Slot : ComposeDirtySlots)
+	{
+		// A slot stays listed when its entity is removed, and is listed again when it is marked again after being composed (both entries are
+		// then given: composing the second one finds the entity composed)
+		if (Records.IsValidIndex(Slot) && Records[Slot].Serial != 0 && Records[Slot].bComposeDirty)
+		{
+			OutIds.Add(MakeId(Slot));
+		}
+	}
+	ComposeDirtySlots.Reset();
 }
 
 int32 FEntityMetaDataStore::AddRecord(const FPackageEntity& Entity, uint32 PackageIndex, FEntityMetaDataChanges* OutChanges)
@@ -734,19 +1200,23 @@ int32 FEntityMetaDataStore::AddRecord(const FPackageEntity& Entity, uint32 Packa
 		NextSerial = 1;
 	}
 	Record.Path = Entity.Path;
-	Record.Name = Private::GetLeafName(Entity.Path);
+	Record.Name = GetLeafName(Entity.Path);
 	Record.ClassIndex = Classes.AddRef(Entity.ClassPath);
 	Record.bExternalPackage = Entity.bExternalPackage;
 	Record.bHasExternalChildren = Entity.bHasExternalChildren;
+	Record.bRenamedOnLoad = Entity.bRenamedOnLoad;
 	IndexByPath.Add(Entity.Path, Slot);
 	SetOwner(Slot, PackageIndex);
 	SetMetadata(Slot, Entity.Metadata);
+	SetScanTimeIssues(Slot, Entity.Issues);
 
 	// One walk up the outers finds the parent and the absent ancestors below it
 	TArray<FSoftObjectPath, TInlineAllocator<4>> AbsentAncestors;
 	const int32 Parent = FindNearestAncestor(Entity.Path, AbsentAncestors);
 	Link(Parent, Slot, AbsentAncestors);
 	AdoptDescendants(Slot, OutChanges);
+	// Together with the records the new entity adopted, which are now its descendants
+	MarkComposeDirtySlot(Slot);
 
 	if (OutChanges)
 	{
@@ -760,19 +1230,26 @@ void FEntityMetaDataStore::RemoveRecord(int32 Slot, FEntityMetaDataChanges* OutC
 	check(Records.IsValidIndex(Slot) && Records[Slot].Serial != 0);
 	const FEntityMetaDataId Id = MakeId(Slot);
 
-	// Children saved by other packages stay: they hang under the nearest remaining ancestor until their own package reports
+	// Children saved by other packages stay: they hang under the nearest remaining ancestor until their own package reports. In a world's
+	// store that is within the same update: the packages whose owner left are removed with it
+	// (UEntityWorldMetaData::RemoveOwnedPackagesNoLongerExternal)
 	const int32 Parent = Records[Slot].Parent;
 	while (Records[Slot].FirstChild != INDEX_NONE)
 	{
 		const int32 Child = Records[Slot].FirstChild;
 		Unlink(Child);
 		Link(Parent, Child);
+		MarkComposeDirtySlot(Child);
 		if (OutChanges)
 		{
 			OutChanges->Reparented.Add(MakeId(Child));
 		}
 	}
 
+	if (Records[Slot].bComposeDirty)
+	{
+		--NumComposeDirtyEntities;
+	}
 	Unlink(Slot);
 	IndexByPath.Remove(Records[Slot].Path);
 	ClearMetadata(Slot);
@@ -891,10 +1368,10 @@ void FEntityMetaDataStore::Unlink(int32 Slot)
 void FEntityMetaDataStore::ForEachAbsentAncestor(int32 Slot, TFunctionRef<void(const FSoftObjectPath& AncestorPath)> Visitor) const
 {
 	const FEntityRecord& Record = Records[Slot];
-	const FSoftObjectPath* ParentPath = Record.Parent != INDEX_NONE ? &Records[Record.Parent].Path : nullptr;
+	const FSoftObjectPath* ParentEntityPath = Record.Parent != INDEX_NONE ? &Records[Record.Parent].Path : nullptr;
 	for (FSoftObjectPath OuterPath = GetOuterPath(Record.Path); !OuterPath.IsNull(); OuterPath = GetOuterPath(OuterPath))
 	{
-		if (ParentPath && OuterPath == *ParentPath)
+		if (ParentEntityPath && OuterPath == *ParentEntityPath)
 		{
 			break;
 		}
@@ -1006,12 +1483,18 @@ void FEntityMetaDataStore::SetMetadata(int32 Slot, const TArray<FPackageMetadata
 		}
 	}
 
-	IndexReferences(Slot);
+	IndexReferences(Slot, EMetadataValue::Saved);
 }
 
 void FEntityMetaDataStore::ClearMetadata(int32 Slot)
 {
-	UnindexReferences(Slot);
+	UnindexReferences(Slot, EMetadataValue::Saved);
+	// The composed values go with their elements (FMetadataPool::RemoveAtSwap). A record handed out for writing (GetMutableComposedRecord) has
+	// none indexed until IndexWrittenComposedValues: it only leaves that list
+	if (ComposedWriteSlots.Remove(Slot) == 0)
+	{
+		UnindexReferences(Slot, EMetadataValue::Composed);
+	}
 
 	// Read the refs back each time: removing an element can move another element of this record into its place
 	FEntityRecord& Record = Records[Slot];
@@ -1049,52 +1532,99 @@ uint16 FEntityMetaDataStore::FindOrAddPool(UScriptStruct* Struct)
 	return Index;
 }
 
-void FEntityMetaDataStore::GatherReferencedObjects(int32 Slot, TArray<const UObject*, TInlineAllocator<8>>& OutObjects)
+void FEntityMetaDataStore::ForEachValue(int32 InSlot, EMetadataValue InWhich, TFunctionRef<void(const FMetadataRef& Ref, UScriptStruct* Struct, void* Memory)> InVisitor)
 {
-	for (const FMetadataRef& Ref : Records[Slot].Metadata)
+	for (const FMetadataRef& Ref : Records[InSlot].Metadata)
 	{
 		FMetadataPool& Pool = MetadataPools[Ref.Pool];
-		if (Private::CollectReferences(Pool.Struct, Pool.Get(Ref.Index), OutObjects))
+		if (InWhich == EMetadataValue::Saved)
+		{
+			InVisitor(Ref, Pool.Struct, Pool.Get(Ref.Index));
+		}
+		// Only a pool with composed values of their own, once composed: the composed value of a whole-value struct is its element
+		else if (Pool.ComposedStruct != nullptr)
+		{
+			if (void* Composed = Pool.GetComposed(Ref.Index))
+			{
+				InVisitor(Ref, Pool.ComposedStruct, Composed);
+			}
+		}
+	}
+}
+
+void FEntityMetaDataStore::GatherReferencedObjects(int32 InSlot, EMetadataValue InWhich, TArray<const UObject*, TInlineAllocator<8>>& OutObjects)
+{
+	ForEachValue(InSlot, InWhich, [this, InWhich, &OutObjects](const FMetadataRef& Ref, UScriptStruct* Struct, void* Memory)
+	{
+		// Whether a composed value holds a soft pointer does not matter: composed values are not replaced, and soft pointers are not released
+		if (Private::CollectReferences(Struct, Memory, OutObjects) && InWhich == EMetadataValue::Saved)
 		{
 			UnindexedPools.Add(Ref.Pool);
 		}
-	}
+	});
 	// By pointer: TArray::Sort would dereference the objects and compare their names
 	Algo::Sort(OutObjects);
 	OutObjects.SetNum(Algo::Unique(OutObjects));
 }
 
-void FEntityMetaDataStore::IndexReferences(int32 Slot)
+void FEntityMetaDataStore::IndexReferences(int32 InSlot, EMetadataValue InWhich)
 {
+	TMap<const UObject*, TSet<int32>>& Referencers = InWhich == EMetadataValue::Saved ? ReferencersByObject : ComposedReferencersByObject;
 	TArray<const UObject*, TInlineAllocator<8>> Objects;
-	GatherReferencedObjects(Slot, Objects);
+	GatherReferencedObjects(InSlot, InWhich, Objects);
 	for (const UObject* Object : Objects)
 	{
-		ReferencersByObject.FindOrAdd(Object).Add(Slot);
+		Referencers.FindOrAdd(Object).Add(InSlot);
 	}
 }
 
-void FEntityMetaDataStore::UnindexReferences(int32 Slot)
+/** Takes InSlot out of the index entries of InObjects, and removes the entries left empty. */
+static void RemoveSlotFromIndex(TMap<const UObject*, TSet<int32>>& InOutIndex, TConstArrayView<const UObject*> InObjects, int32 InSlot)
 {
-	if (ReferencersByObject.IsEmpty())
+	for (const UObject* Object : InObjects)
+	{
+		// Absent for a weakly referenced object that ReleaseUnreachableReferences already dropped
+		if (TSet<int32>* Referencers = InOutIndex.Find(Object))
+		{
+			Referencers->Remove(InSlot);
+			if (Referencers->IsEmpty())
+			{
+				InOutIndex.Remove(Object);
+			}
+		}
+	}
+}
+
+void FEntityMetaDataStore::UnindexReferences(int32 InSlot, EMetadataValue InWhich)
+{
+	TMap<const UObject*, TSet<int32>>& Referencers = InWhich == EMetadataValue::Saved ? ReferencersByObject : ComposedReferencersByObject;
+	if (Referencers.IsEmpty())
 	{
 		return;
 	}
 
 	TArray<const UObject*, TInlineAllocator<8>> Objects;
-	GatherReferencedObjects(Slot, Objects);
-	for (const UObject* Object : Objects)
+	GatherReferencedObjects(InSlot, InWhich, Objects);
+	RemoveSlotFromIndex(Referencers, Objects, InSlot);
+}
+
+void FEntityMetaDataStore::IndexWrittenComposedValues()
+{
+	for (const int32 Slot : ComposedWriteSlots)
 	{
-		// Absent for a weakly referenced object that ReleaseUnreachableReferences already dropped
-		if (TSet<int32>* Referencers = ReferencersByObject.Find(Object))
+		// A record removed since left the list (ClearMetadata): checked all the same, as the slot is read below
+		if (Records.IsValidIndex(Slot) && Records[Slot].Serial != 0)
 		{
-			Referencers->Remove(Slot);
-			if (Referencers->IsEmpty())
-			{
-				ReferencersByObject.Remove(Object);
-			}
+			IndexReferences(Slot, EMetadataValue::Composed);
 		}
 	}
+	ComposedWriteSlots.Reset();
+}
+
+int32 FEntityMetaDataStore::NumComposedReferencedObjects()
+{
+	IndexWrittenComposedValues();
+	return ComposedReferencersByObject.Num();
 }
 
 void FEntityMetaDataStore::GetReferencers(const UObject* Object, TArray<FEntityMetaDataId>& OutIds) const
@@ -1148,6 +1678,71 @@ const void* FEntityMetaDataStore::GetMetadata(const FMetadataRef& Ref) const
 	return MetadataPools[Ref.Pool].Get(Ref.Index);
 }
 
+const void* FEntityMetaDataStore::GetComposedMetaData(const FMetadataRef& InRef) const
+{
+	return MetadataPools[InRef.Pool].GetComposed(InRef.Index);
+}
+
+const UScriptStruct* FEntityMetaDataStore::GetComposedMetaDataStruct(const FMetadataRef& InRef) const
+{
+	const FMetadataPool& Pool = MetadataPools[InRef.Pool];
+	return Pool.ComposedStruct != nullptr ? Pool.ComposedStruct : Pool.Struct;
+}
+
+FEntityMetaDataComposedRecord& FEntityMetaDataStore::GetMutableComposedRecord(const FMetadataRef& InRef)
+{
+	// The record's composed values leave the index while they still hold what was indexed: what is written through the reference is
+	// indexed again before the index is next visited
+	const int32 Slot = MetadataPools[InRef.Pool].Owners[InRef.Index];
+	if (!ComposedWriteSlots.Contains(Slot))
+	{
+		UnindexReferences(Slot, EMetadataValue::Composed);
+		ComposedWriteSlots.Add(Slot);
+	}
+	return MetadataPools[InRef.Pool].GetMutableComposedRecord(InRef.Index);
+}
+
+const FMetadataRef* FEntityMetaDataStore::FindSavedRecordRef(FEntityMetaDataId InId) const
+{
+	if (!IsValid(InId))
+	{
+		return nullptr;
+	}
+	for (const FMetadataRef& Ref : GetMetadataRefs(InId))
+	{
+		if (MetadataPools[Ref.Pool].Struct == FEntityMetaDataSavedRecord::StaticStruct())
+		{
+			return &Ref;
+		}
+	}
+	return nullptr;
+}
+
+const FEntityMetaDataSavedRecord* FEntityMetaDataStore::GetSavedRecord(const FMetadataRef& InRef) const
+{
+	return MetadataPools[InRef.Pool].GetSavedRecord(InRef.Index);
+}
+
+const FEntityMetaDataComposedRecord* FEntityMetaDataStore::FindComposedRecord(const FMetadataRef& InRef) const
+{
+	const FEntityMetaDataComposedRecord* Composed = MetadataPools[InRef.Pool].GetComposedRecord(InRef.Index);
+	// See FindComposedRecord(FEntityMetaDataId): a store read and not composed
+	ensureMsgf(Composed != nullptr, TEXT("Entity metadata: a composed record was asked for before its store was composed; null is returned"));
+	return Composed;
+}
+
+const FEntityMetaDataComposedRecord* FEntityMetaDataStore::FindComposedRecord(FEntityMetaDataId InId) const
+{
+	const FMetadataRef* Ref = FindSavedRecordRef(InId);
+	return Ref != nullptr ? FindComposedRecord(*Ref) : nullptr;
+}
+
+const FEntityMetaDataComposedRecord* FEntityMetaDataStore::FindComposedRecordIfComposed(FEntityMetaDataId InId) const
+{
+	const FMetadataRef* Ref = FindSavedRecordRef(InId);
+	return Ref != nullptr ? MetadataPools[Ref->Pool].GetComposedRecord(Ref->Index) : nullptr;
+}
+
 const UScriptStruct* FEntityMetaDataStore::GetMetadataStruct(const FMetadataRef& Ref) const
 {
 	return MetadataPools[Ref.Pool].Struct;
@@ -1163,6 +1758,156 @@ const void* FEntityMetaDataStore::FindMetadata(FEntityMetaDataId Id, const UScri
 		}
 	}
 	return nullptr;
+}
+
+const void* FEntityMetaDataStore::FindComposedMetaData(FEntityMetaDataId InId, const UScriptStruct* InStruct, bool* bOutOwned) const
+{
+	if (bOutOwned != nullptr)
+	{
+		*bOutOwned = false;
+	}
+	for (const FMetadataRef& Ref : GetMetadataRefs(InId))
+	{
+		const FMetadataPool& Pool = MetadataPools[Ref.Pool];
+		if (GetComposedMetaDataStruct(Ref) == InStruct)
+		{
+			if (bOutOwned != nullptr)
+			{
+				*bOutOwned = true;
+			}
+			return Pool.GetComposed(Ref.Index);
+		}
+		if (Pool.ComposedStruct != nullptr && Pool.Struct == InStruct)
+		{
+			ensureMsgf(false, TEXT("FindComposedMetaData asked for %s, whose composed value is a %s"), *InStruct->GetName(), *Pool.ComposedStruct->GetName());
+			return nullptr;
+		}
+	}
+	return nullptr;
+}
+
+const TArray<FName>* FEntityMetaDataStore::FindOwnRemovedComponents(FEntityMetaDataId InId) const
+{
+	// Null until the store is composed, as the removals are decoded by composing: no ensure, as readers (Read::Private::GetComposedRemovedSubObjects)
+	// ask before the first compose too (an entity with no composed record has no removal to give)
+	const FEntityMetaDataComposedRecord* Composed = FindComposedRecordIfComposed(InId);
+	return Composed != nullptr ? Private::NullWhenEmpty(Composed->RemovedComponents) : nullptr;
+}
+
+const TArray<FName>* FEntityMetaDataStore::FindOwnRemovedEntities(FEntityMetaDataId InId) const
+{
+	if (!IsValid(InId))
+	{
+		return nullptr;
+	}
+	const FEntityMetaDataSavedRecord* OwnRecord = FindMetadata<FEntityMetaDataSavedRecord>(InId);
+	const TArray<FName>* OwnRemovals = OwnRecord != nullptr ? Private::NullWhenEmpty(OwnRecord->Decoded.RemovedEntities) : nullptr;
+	// An owner that saves its owned entities in their own packages saves no removal with them, only the Externalized marker:
+	// loading takes its removals from the placeholders alone, matched by archetype path (FindRemovalPlaceholderPaths), on an
+	// instance as on a prefab's template entity
+	bool bIgnoreOwnRemovals = GetRecord(InId).bHasExternalChildren;
+	return bIgnoreOwnRemovals ? nullptr : OwnRemovals;
+}
+
+const TArray<FSoftObjectPath>* FEntityMetaDataStore::FindRemovalPlaceholderPaths(FEntityMetaDataId InId) const
+{
+	if (!IsValid(InId))
+	{
+		return nullptr;
+	}
+	// Same gate as FindOwnRemovedEntities: an owner that stopped saving its owned entities in their own packages leaves its
+	// placeholders on disk, and loading ignores them (KEB_RemovalPlaceholderCountsOnlyWhenExternal in EntityMetaDataKnownEngineBehaviors.h)
+	const FEntityRecord& Owner = GetRecord(InId);
+	if (!Owner.bHasExternalChildren)
+	{
+		return nullptr;
+	}
+	return RemovedPathsByOwner.Find(Owner.Path);
+}
+
+void FEntityMetaDataStore::MarkContentsStale(FEntityMetaDataId InId)
+{
+	if (IsValid(InId))
+	{
+		Records[InId.Index].bStaleContents = true;
+	}
+}
+
+void FEntityMetaDataStore::AddEntityIssue(FEntityMetaDataId InId, EIssue InIssue)
+{
+	if (IsValid(InId))
+	{
+		AddIssues(InId.Index, InIssue);
+	}
+}
+
+void FEntityMetaDataStore::ClearEntityIssues(FEntityMetaDataId InId, EIssue InMask)
+{
+	if (IsValid(InId))
+	{
+		Records[InId.Index].Issues &= ~InMask;
+	}
+}
+
+void FEntityMetaDataStore::SetScanTimeIssues(int32 InSlot, EIssue InIssues)
+{
+	Records[InSlot].Issues &= ~ScanTimeIssues;
+	AddIssues(InSlot, InIssues & ScanTimeIssues);
+}
+
+void FEntityMetaDataStore::AddIssues(int32 InSlot, EIssue InIssues)
+{
+	// Only what this call actually adds, so the log line below is not written again while the entity keeps the issue. A compose-time issue
+	// is cleared before each compose of the entity (ComposeEntityAndParents) and added again, so it is logged each time the entity is composed again.
+	FEntityRecord& Record = Records[InSlot];
+	const EIssue Added = InIssues & ~Record.Issues;
+	if (Added == EIssue::None)
+	{
+		return;
+	}
+
+	Record.Issues |= Added;
+
+	// A child whose template child is gone is the normal state of a map saved before its prefab changed: loading drops that
+	// child the same way, so there is nothing to fix. Everything else says the metadata cannot be trusted.
+	if (Added == EIssue::TemplateChildMissing)
+	{
+		UE_LOGF(LogEntityMetaData, Verbose, "Entity metadata of '%ls' is not usable: %ls", *Record.Path.ToString(), *LexToString(Added));
+		return;
+	}
+
+	// A missing class is reported once, on the entity whose class is missing; that entity's descendants only follow
+	if (Added == EIssue::ClassMissing && Records.IsValidIndex(Record.Parent) && EnumHasAnyFlags(Records[Record.Parent].Issues, EIssue::ClassMissing))
+	{
+		UE_LOGF(LogEntityMetaData, Verbose, "Entity metadata of '%ls' is not usable: %ls", *Record.Path.ToString(), *LexToString(Added));
+		return;
+	}
+
+	// Metadata the scan could not use is reported where the scan finds it, once per package or payload: a package saved without entity
+	// metadata, which every package is with entity metadata off, at Verbose; a record of another format version at Log; an unreadable
+	// index, table entry or payload with a Warning
+	// So is what follows from it alone, which compose adds in one call: an entity whose own record or whose parent's record the scan could
+	// not use, of which compose cannot tell whether loading creates it (BaseUnavailable), as every entity a level added in a package saved
+	// with entity metadata off; and an entity whose own record the scan could not use, for which no level has a record (RecordMissing)
+	const bool bOwnUnreadable = EnumHasAnyFlags(Record.Issues, EIssue::MetaDataUnreadable);
+	const bool bParentEntityUnreadable = Records.IsValidIndex(Record.Parent) && EnumHasAnyFlags(Records[Record.Parent].Issues, EIssue::MetaDataUnreadable);
+	EIssue ScanReported = EIssue::MetaDataUnreadable;
+	if (bOwnUnreadable || bParentEntityUnreadable)
+	{
+		ScanReported |= EIssue::BaseUnavailable;
+	}
+	if (bOwnUnreadable)
+	{
+		ScanReported |= EIssue::RecordMissing;
+	}
+	const bool bScanReported = !EnumHasAnyFlags(Added, ~ScanReported);
+	if (bScanReported)
+	{
+		UE_LOGF(LogEntityMetaData, Verbose, "Entity metadata of '%ls' is not usable: %ls", *Record.Path.ToString(), *LexToString(Added));
+		return;
+	}
+
+	UE_LOGF(LogEntityMetaData, Warning, "Entity metadata of '%ls' is not usable: %ls", *Record.Path.ToString(), *LexToString(Added));
 }
 
 void FEntityMetaDataStore::GetUnresolvedObjectPaths(FEntityMetaDataId Id, const UScriptStruct* Struct, TArray<FSoftObjectPath>& OutPaths) const
@@ -1191,6 +1936,101 @@ FEntityMetaDataId FEntityMetaDataStore::FindEntity(const FSoftObjectPath& Entity
 {
 	const int32* Found = IndexByPath.Find(EntityPath);
 	return Found ? MakeId(*Found) : FEntityMetaDataId();
+}
+
+bool FEntityMetaDataStore::IsExternalOwner(const FSoftObjectPath& InOwnerPath) const
+{
+	const int32* Slot = InOwnerPath.IsNull() ? nullptr : IndexByPath.Find(InOwnerPath);
+	return Slot != nullptr && Records[*Slot].bHasExternalChildren;
+}
+
+bool FEntityMetaDataStore::IsExternalEntityPackage(const FPackageContents& InContents) const
+{
+	for (const FPackageEntity& Entity : InContents.Entities)
+	{
+		if (Entity.bExternalPackage && IsExternalOwner(FEntityMetaDataStore::GetOuterPath(Entity.Path)))
+		{
+			return true;
+		}
+	}
+	for (const FEntityRemovalPlaceholder& Removal : InContents.RemovalPlaceholders)
+	{
+		if (IsExternalOwner(Removal.Owner))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FEntityMetaDataStore::IsStoredExternalEntityPackage(FName InPackageName) const
+{
+	// The same rule as IsExternalEntityPackage, over the package's records instead of its contents
+	bool bExternal = false;
+	ForEachEntityInPackage(InPackageName, [this, &bExternal](FEntityMetaDataId Id)
+	{
+		const FEntityRecord& Record = GetRecord(Id);
+		bExternal = bExternal || (Record.bExternalPackage && IsExternalOwner(FEntityMetaDataStore::GetOuterPath(Record.Path)));
+	});
+	if (const TArray<FEntityRemovalPlaceholder>* Removals = bExternal ? nullptr : RemovalPlaceholdersByPackage.Find(InPackageName))
+	{
+		bExternal = Removals->ContainsByPredicate([this](const FEntityRemovalPlaceholder& Removal) { return IsExternalOwner(Removal.Owner); });
+	}
+	return bExternal;
+}
+
+void FEntityMetaDataStore::CollectEntityPackagesInSubtree(FEntityMetaDataId InOwner, TSet<FName>& OutPackages) const
+{
+	ForEachInSubtree(InOwner, [this, InOwner, &OutPackages](FEntityMetaDataId Id)
+	{
+		const FEntityRecord& Record = GetRecord(Id);
+		// The owner's own package is the package that changed the owner, not one of the owner's owned packages
+		if (Record.bExternalPackage && Id != InOwner)
+		{
+			OutPackages.Add(Packages.Values[Record.PackageIndex]);
+		}
+		if (const TArray<FName>* Placeholders = RemovalPackagesByOwner.Find(Record.Path))
+		{
+			OutPackages.Append(*Placeholders);
+		}
+	});
+}
+
+int32 FEntityMetaDataStore::RemoveNoLongerExternalPackages(const TSet<FName>& InCandidates, FEntityMetaDataChanges* InOutChanges)
+{
+	// Stores are read and changed on the game thread only, as every reader of entity metadata
+	check(IsInGameThread());
+	TArray<FName> Remaining = InCandidates.Array();
+	int32 NumRemoved = 0;
+	bool bRemovedAny = true;
+	while (bRemovedAny)
+	{
+		bRemovedAny = false;
+		for (int32 Index = Remaining.Num() - 1; Index >= 0; --Index)
+		{
+			const FName PackageName = Remaining[Index];
+			const bool bHeld = HasPackage(PackageName) || HasRemovedEntities(PackageName);
+			if (bHeld && IsStoredExternalEntityPackage(PackageName))
+			{
+				// Checked again after the next removal, which can remove this package's owner too
+				continue;
+			}
+			Remaining.RemoveAtSwap(Index, EAllowShrinking::No);
+			if (bHeld)
+			{
+				UE_LOGF(LogEntityMetaData, Verbose, "Package '%ls' is no longer an external entity package of the store: removed", *PackageName.ToString());
+				RemovePackage(PackageName, InOutChanges);
+				++NumRemoved;
+				bRemovedAny = true;
+			}
+		}
+	}
+	return NumRemoved;
+}
+
+bool FEntityMetaDataStore::HasRemovedEntities(FName InPackageName) const
+{
+	return RemovalPlaceholdersByPackage.Contains(InPackageName);
 }
 
 bool FEntityMetaDataStore::HasPackage(FName PackageName) const
@@ -1226,10 +2066,23 @@ void FEntityMetaDataStore::ForEachRoot(TFunctionRef<void(FEntityMetaDataId Id)> 
 
 void FEntityMetaDataStore::ForEachChild(FEntityMetaDataId Id, TFunctionRef<void(FEntityMetaDataId Child)> Visitor) const
 {
+	ForEachChildBreakable(Id, [&Visitor](FEntityMetaDataId Child)
+	{
+		Visitor(Child);
+		return true;
+	});
+}
+
+bool FEntityMetaDataStore::ForEachChildBreakable(FEntityMetaDataId Id, TFunctionRef<bool(FEntityMetaDataId Child)> Visitor) const
+{
 	for (int32 Slot = GetRecord(Id).FirstChild; Slot != INDEX_NONE; Slot = Records[Slot].NextSibling)
 	{
-		Visitor(MakeId(Slot));
+		if (!Visitor(MakeId(Slot)))
+		{
+			return false;
+		}
 	}
+	return true;
 }
 
 void FEntityMetaDataStore::ForEachEntity(TFunctionRef<void(FEntityMetaDataId Id)> Visitor) const
@@ -1289,49 +2142,108 @@ void FEntityMetaDataStore::AddReferencedObjects(FReferenceCollector& Collector, 
 	for (FMetadataPool& Pool : MetadataPools)
 	{
 		Collector.AddReferencedObject(Pool.Struct, Owner);
+		if (Pool.ComposedStruct == nullptr)
+		{
+			continue;
+		}
+		Collector.AddReferencedObject(Pool.ComposedStruct, Owner);
+		if (Pool.ComposedStruct != FEntityMetaDataComposedRecord::StaticStruct())
+		{
+			continue;
+		}
+		// And the generated payload struct of every composed component. Generated structs dropped (InvalidateGeneratedStructs) are kept only
+		// by the values still of them: a composed record is made again from the new types only when its store composes again, not inside the
+		// drop (a world store told of the drop while it cannot change composes later), and a garbage collection can run in between. Without
+		// this, the collection frees the type and destroying or reading the old payload uses the freed type
+		const UScriptStruct* LastReported = nullptr;
+		auto ReportPayloadType = [&Collector, Owner, &LastReported](const TMap<FName, FEntityMetaDataComposedComponent>& InComponents)
+		{
+			for (const TPair<FName, FEntityMetaDataComposedComponent>& Pair : InComponents)
+			{
+				const UScriptStruct* Type = Pair.Value.Payload.GetScriptStruct();
+				// Most components of a store share a few types: a repeat of the last one reported adds nothing
+				if (Type != nullptr && Type != LastReported)
+				{
+					LastReported = Type;
+					TObjectPtr<const UScriptStruct> Reported = Type;
+					Collector.AddReferencedObject(Reported, Owner);
+				}
+			}
+		};
+		for (int32 Index = 0; Index < FMath::Min(Pool.NumComposed, Pool.Count); ++Index)
+		{
+			if (const FEntityMetaDataComposedRecord* Composed = Pool.GetComposedRecord(Index))
+			{
+				ReportPayloadType(Composed->Components);
+				ReportPayloadType(Composed->ShadowedComponents);
+			}
+		}
 	}
 }
 
-void FEntityMetaDataStore::ReleaseUnreachableReferences()
+void FEntityMetaDataStore::ReleaseUnreachableReferences(TArray<FEntityMetaDataId>* OutComposeStale)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FEntityMetaDataStore::ReleaseUnreachableReferences);
 
-	// The index goes first: these objects are about to be destroyed, and weak references to them clear themselves
-	TArray<int32> Slots;
-	for (auto It = ReferencersByObject.CreateIterator(); It; ++It)
-	{
-		if (It.Key()->IsUnreachable())
-		{
-			Slots.Append(It.Value().Array());
-			It.RemoveCurrent();
-		}
-	}
-	if (Slots.IsEmpty())
-	{
-		return;
-	}
+	// The written composed values are indexed first, so that the index holds every reference
+	IndexWrittenComposedValues();
 
-	Slots.Sort();
-	Slots.SetNum(Algo::Unique(Slots));
+	// The index goes first: these objects are about to be destroyed, and weak references to them clear themselves
+	auto TakeUnreachable = [](TMap<const UObject*, TSet<int32>>& InOutReferencers, TArray<int32>& OutSlots)
+	{
+		for (auto It = InOutReferencers.CreateIterator(); It; ++It)
+		{
+			if (It.Key()->IsUnreachable())
+			{
+				OutSlots.Append(It.Value().Array());
+				It.RemoveCurrent();
+			}
+		}
+		OutSlots.Sort();
+		OutSlots.SetNum(Algo::Unique(OutSlots));
+	};
+	TArray<int32> Slots;
+	TakeUnreachable(ReferencersByObject, Slots);
+	TArray<int32> ComposedSlots;
+	TakeUnreachable(ComposedReferencersByObject, ComposedSlots);
 
 	TArray<FSoftObjectPath> ReleasedPaths;
 	for (const int32 Slot : Slots)
 	{
-		for (const FMetadataRef& Ref : Records[Slot].Metadata)
+		ForEachValue(Slot, EMetadataValue::Saved, [this, Slot, &ReleasedPaths](const FMetadataRef& Ref, UScriptStruct* Struct, void* Memory)
 		{
-			FMetadataPool& Pool = MetadataPools[Ref.Pool];
 			ReleasedPaths.Reset();
-			Private::ReleaseUnreachableReferences(Pool.Struct, Pool.Get(Ref.Index), ReleasedPaths);
+			Private::ReleaseUnreachableReferences(Struct, Memory, ReleasedPaths);
 			for (FSoftObjectPath& Path : ReleasedPaths)
 			{
 				UnresolvedObjectPaths.Add(Slot, TPair<uint16, FSoftObjectPath>(Ref.Pool, MoveTemp(Path)));
 			}
+		});
+	}
+
+	// The composed values are rebuilt from the records and the class metadata, which keep the paths: only their references go, and no path is
+	// kept for them (UnresolvedObjectPaths holds what the entity's own package read gave, which HasSameMetadata compares with the next read).
+	// Every entity whose composed values referenced an unreachable object is reported, a weak reference that clears itself included
+	for (const int32 Slot : ComposedSlots)
+	{
+		ForEachValue(Slot, EMetadataValue::Composed, [&ReleasedPaths](const FMetadataRef& Ref, UScriptStruct* Struct, void* Memory)
+		{
+			ReleasedPaths.Reset();
+			Private::ReleaseUnreachableReferences(Struct, Memory, ReleasedPaths);
+		});
+		if (OutComposeStale != nullptr)
+		{
+			OutComposeStale->Add(MakeId(Slot));
 		}
 	}
 }
 
 void FEntityMetaDataStore::Reset()
 {
+	if (!ensureMsgf(!bBroadcastingChanging, TEXT("FEntityMetaDataStore::Reset from an OnChanging listener: refused (the change being announced has not been made yet)")))
+	{
+		return;
+	}
 	Records.Reset();
 	FreeSlots.Reset();
 	NumRecords = 0;
@@ -1347,8 +2259,16 @@ void FEntityMetaDataStore::Reset()
 	IndexByPath.Reset();
 	RecordsByAbsentAncestor.Reset();
 	UnresolvedObjectPaths.Reset();
+	RemovalPlaceholdersByPackage.Reset();
+	RemovedPathsByOwner.Reset();
+	RemovalPackagesByOwner.Reset();
+	ComposeDirtySlots.Reset();
+	NumComposeDirtyEntities = 0;
+	ComposeInputsHash = 0;
 	ReferencersByObject.Reset();
 	UnindexedPools.Reset();
+	ComposedReferencersByObject.Reset();
+	ComposedWriteSlots.Reset();
 
 	// Index 0 of the class table is the unknown class, referenced forever
 	Classes.AddRef(FTopLevelAssetPath());
@@ -1359,8 +2279,13 @@ SIZE_T FEntityMetaDataStore::GetAllocatedSize() const
 	SIZE_T Size = Records.GetAllocatedSize() + FreeSlots.GetAllocatedSize() + Packages.GetAllocatedSize() + Classes.GetAllocatedSize()
 		+ RecordsByPackage.GetAllocatedSize() + LivePackages.GetAllocatedSize() + MetadataPools.GetAllocatedSize() + PoolByStruct.GetAllocatedSize()
 		+ IndexByPath.GetAllocatedSize() + RecordsByAbsentAncestor.GetAllocatedSize() + UnresolvedObjectPaths.GetAllocatedSize()
-		+ ReferencersByObject.GetAllocatedSize() + UnindexedPools.GetAllocatedSize();
+		+ RemovalPlaceholdersByPackage.GetAllocatedSize() + RemovedPathsByOwner.GetAllocatedSize() + RemovalPackagesByOwner.GetAllocatedSize() + ComposeDirtySlots.GetAllocatedSize()
+		+ ReferencersByObject.GetAllocatedSize() + UnindexedPools.GetAllocatedSize() + ComposedReferencersByObject.GetAllocatedSize() + ComposedWriteSlots.GetAllocatedSize();
 	for (const TPair<const UObject*, TSet<int32>>& Pair : ReferencersByObject)
+	{
+		Size += Pair.Value.GetAllocatedSize();
+	}
+	for (const TPair<const UObject*, TSet<int32>>& Pair : ComposedReferencersByObject)
 	{
 		Size += Pair.Value.GetAllocatedSize();
 	}
@@ -1374,7 +2299,7 @@ SIZE_T FEntityMetaDataStore::GetAllocatedSize() const
 	}
 	for (const FMetadataPool& Pool : MetadataPools)
 	{
-		Size += Pool.Storage.GetAllocatedSize() + Pool.Owners.GetAllocatedSize();
+		Size += Pool.Storage.GetAllocatedSize() + Pool.Owners.GetAllocatedSize() + Pool.ComposedStorage.GetAllocatedSize();
 	}
 	return Size;
 }

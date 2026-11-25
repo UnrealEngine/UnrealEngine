@@ -449,12 +449,15 @@ namespace UE::EntityMetaData::Private
 	}
 
 	/**
-	 * Writes the entity, then its template in the prefab it belongs to, then the template that one builds on in the parent prefab,
-	 * and so on: the prefab chain that decides the entity's values. At each level the owner is the nearest entity at or above
-	 * the current one whose class is a prefab (the placed instance, or a nested prefab instance in a template tree); the
-	 * template has the same path relative to that prefab's class default object. A class default object builds on the templates
-	 * of its parent class. The chain ends at a class that is not a prefab, or at a level the entity is absent from (the level
-	 * below added it).
+	 * Writes the entity, then its counterpart template entity in the prefab of the innermost prefab instance around it, then that template
+	 * entity's counterpart in the parent prefab, and so on. At each step the owner is the nearest entity whose class is a prefab, the current
+	 * one or one of its ancestors in the tree (the placed instance, or a nested prefab instance in a template tree); the counterpart has the
+	 * same path relative to that prefab's class default object. A class default object builds on the template entities of its parent class.
+	 * The chain ends at a class that is not a prefab, or at a prefab that has no counterpart for the entity (the previous, nearer level added
+	 * it).
+	 *
+	 * Known limit: for an entity inside a nested prefab instance, loading's direct archetype is in the outermost instance's prefab
+	 * (Compose::Private::FPrefabInheritanceChain::LevelPaths), which this walk skips: the chain shows the innermost prefab's levels only.
 	 */
 	static void LogPrefabChain(const FEntityMetaDataStore& Read, const FEntityMetaDataStore& Loaded, const FSoftObjectPath& EntityPath, bool bEntityDiffers, FPrefabChainContext& Prefabs, FStringBuilderBase& Report)
 	{
@@ -509,7 +512,7 @@ namespace UE::EntityMetaData::Private
 			const bool bInRead = Prefab->Read.FindEntity(Path).IsSet();
 			if (!bInRead && !Prefab->Loaded.FindEntity(Path).IsSet())
 			{
-				Report.Appendf(TEXT("    end of chain: absent from %s, the level below added it\n"), *Prefab->ClassPath.ToString());
+				Report.Appendf(TEXT("    end of chain: absent from %s, the previous level added it\n"), *Prefab->ClassPath.ToString());
 				return;
 			}
 			Store = bInRead ? &Prefab->Read : &Prefab->Loaded;

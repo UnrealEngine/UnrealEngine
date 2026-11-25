@@ -14,7 +14,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
-					"EditorSubsystem",
+					"EditorSubsystem", // UEditorSubsystem, the base of UEntityClassMetaData
 					"Entity",
 					"VerseNative", // Entity's public headers expand Verse interop macros that call VERSENATIVE_API functions
 				});
@@ -23,8 +23,36 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"AssetRegistry", // FPackageReader, used to read package headers without loading them
+					// MeshComponentMetaData.h, the mesh component readers (EntityMetaDataReaders, EntityMetaDataResolve)
+					"Component",
+					// GEditor and UEditorEngine::Save (EntityClassMetaData, the verify commandlet), the editor delegates the package watcher
+					// binds to (FPackageWatcher)
 					"UnrealEd",
+					// IPluginManager: a plugin mounted while editing may register redirects (UEntityWorldMetaData); also whether the test plugin
+					// whose classes a test uses is enabled
+					"Projects",
 				});
+
+			// The entity metadata tests (Private/Tests, compiled with the automation tests): the content they build and edit (levels,
+			// prefabs, Verse types and materials), the Verse rebuilds of the tests that change Verse code, and the source control provider
+			// set to None while a test saves its temporary content (and Projects, above). None of these modules depends on EntityMetaData.
+			if (Target.WithAutomationTests)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"AssetTools", // asset duplicates, renames and moves
+						"BlueprintGraph", // FKismetEditorUtilities::CompileBlueprint, which a structural edit to a prefab template goes through
+						"EntityLevel", // SceneGraphUtil, ALevelEntity
+						"MaterialEditor", // UMaterialEditingLibrary: the graph of the test material
+						"Solaris", // ISolarisModule: the Verse package list, gathered again after a test changes a setting Solaris reads when gathering it
+						"SolarisLoadCompiler", // Verse rebuilds
+						"SourceControl",
+						"VerseAssets",
+						"VerseAssetsEditor", // UE::VerseAssetsEditor: material slot and parameter edits as the details panel makes them
+						"VerseColors",
+					});
+			}
 		}
 	}
 }

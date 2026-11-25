@@ -465,6 +465,8 @@ namespace UE::EntityMetaData::Editor
 		if (Current)
 		{
 			StoreChangedHandle = Current->OnStoreChanged().AddSP(this, &SEntityMetaDataViewer::OnStoreChanged);
+			// A store rebuilt without the viewer asking (a world renamed) names other records: the tree is built again
+			Current->OnStoreRebuilt().AddSPLambda(this, [this](const FEntityMetaDataStore& InStore) { RequestDeferredRebuild(/*bTree*/ true, /*bEvents*/ false); });
 		}
 	}
 
@@ -473,6 +475,7 @@ namespace UE::EntityMetaData::Editor
 		if (UEntityWorldMetaData* Subsystem = WorldMetaData.Get())
 		{
 			Subsystem->OnStoreChanged().Remove(StoreChangedHandle);
+			Subsystem->OnStoreRebuilt().RemoveAll(this);
 		}
 		StoreChangedHandle.Reset();
 		WorldMetaData.Reset();
@@ -552,8 +555,8 @@ namespace UE::EntityMetaData::Editor
 		Bind();
 		if (UEntityWorldMetaData* Subsystem = WorldMetaData.Get())
 		{
+			// The event log records the rebuild itself (OnStoreRebuilt)
 			Subsystem->Refresh();
-			FEntityMetaDataEventLog::Get().RecordStoreRebuilt(TEXT("Refresh"), &Subsystem->GetStore());
 		}
 		Rebuild();
 		return FReply::Handled();

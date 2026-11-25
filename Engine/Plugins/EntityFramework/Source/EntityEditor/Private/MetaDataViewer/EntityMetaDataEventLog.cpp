@@ -215,8 +215,8 @@ namespace UE::EntityMetaData::Editor
 
 	void FEntityMetaDataEventLog::HandleStoreChanging(const FEntityMetaDataStore& Store, const FEntityMetaDataPendingChanges& Pending)
 	{
-		// Copies left by an announcement no change followed (a rescan applies packages without OnStoreChanged) are dropped here
-		Snapshots.Reset();
+		// One change set can follow several announcements (a saved package, then the packages of its owned entities, then the packages it takes
+		// out): the copies of earlier announcements are kept until the change set comes; a rebuild drops them (HandleStoreRebuilt)
 		for (const TArray<FEntityMetaDataId>* Ids : { &Pending.Updating, &Pending.Reparenting, &Pending.Removing })
 		{
 			for (const FEntityMetaDataId Id : *Ids)
@@ -344,6 +344,13 @@ namespace UE::EntityMetaData::Editor
 		Add(MoveTemp(Event));
 	}
 
+	void FEntityMetaDataEventLog::HandleStoreRebuilt(const FEntityMetaDataStore& Store)
+	{
+		// The rescan announces changes that no change set follows; the copies taken for them name records of the rebuilt store, so
+		// RecordStoreRebuilt drops them
+		RecordStoreRebuilt(TEXT("Refresh"), &Store);
+	}
+
 	void FEntityMetaDataEventLog::RecordStoreRebuilt(const FString& Reason, const FEntityMetaDataStore* Store)
 	{
 		Snapshots.Reset();
@@ -428,6 +435,7 @@ namespace UE::EntityMetaData::Editor
 		{
 			StoreChangingHandle = Current->OnStoreChanging().AddRaw(this, &FEntityMetaDataEventLog::HandleStoreChanging);
 			StoreChangedHandle = Current->OnStoreChanged().AddRaw(this, &FEntityMetaDataEventLog::HandleStoreChanged);
+			StoreRebuiltHandle = Current->OnStoreRebuilt().AddRaw(this, &FEntityMetaDataEventLog::HandleStoreRebuilt);
 		}
 	}
 
@@ -437,9 +445,11 @@ namespace UE::EntityMetaData::Editor
 		{
 			Subsystem->OnStoreChanging().Remove(StoreChangingHandle);
 			Subsystem->OnStoreChanged().Remove(StoreChangedHandle);
+			Subsystem->OnStoreRebuilt().Remove(StoreRebuiltHandle);
 		}
 		StoreChangingHandle.Reset();
 		StoreChangedHandle.Reset();
+		StoreRebuiltHandle.Reset();
 		WorldMetaData.Reset();
 		Snapshots.Reset();
 	}

@@ -11,13 +11,18 @@
 #include "EntityClassMetaData.h"
 #include "EntityMetaDataCompare.h"
 #include "EntityMetaDataDump.h"
+#include "EntityMetaDataEnabledForTests.h"
 #include "EntityMetaDataPackageScan.h"
 #include "EntityMetaDataStore.h"
-#include "EntityTransformMetadata.h"
+#include "EntityMetaDataStoreTestTypes.h"
+#include "EntityMetaDataTestHooksPrivate.h"
+#include "EntityMetaDataTestUtils.h"
 #include "EntityWorldMetaData.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Read/EntityMetaDataResolve.h"
+#include "Compose/EntityMetaDataCompose.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "Tests/EntityMetaDataTestTypes.h"
 #include "UObject/Package.h"
@@ -70,11 +75,11 @@ namespace EntityMetaDataTests
 		return FTransform(FVector(X, 0.0, 0.0));
 	}
 
-	static FEntityTransformMetadata MakeTransformMetadata(const FTransform& LocalTransform, UObject* Origin = nullptr)
+	static FEntityMetaDataStoreTestValue MakeTransformMetadata(const FTransform& InLocalTransform, UObject* InOrigin = nullptr)
 	{
-		FEntityTransformMetadata MetadataStruct;
-		MetadataStruct.LocalTransform = LocalTransform;
-		MetadataStruct.Origin = Origin;
+		FEntityMetaDataStoreTestValue MetadataStruct;
+		MetadataStruct.LocalTransform = InLocalTransform;
+		MetadataStruct.Origin = InOrigin;
 		return MetadataStruct;
 	}
 
@@ -98,7 +103,7 @@ namespace EntityMetaDataTests
 
 	static double GetTranslation(const FEntityMetaDataStore& Store, FEntityMetaDataId Id)
 	{
-		const FEntityTransformMetadata* Transform = Store.FindMetadata<FEntityTransformMetadata>(Id);
+		const FEntityMetaDataStoreTestValue* Transform = Store.FindMetadata<FEntityMetaDataStoreTestValue>(Id);
 		return Transform ? Transform->LocalTransform.GetTranslation().X : -1.0;
 	}
 
@@ -128,12 +133,9 @@ namespace EntityMetaDataTests
 			return;
 		}
 
+		// Creates the subsystems (UE::EntityMetaData::OnEnabledChanged)
 		EnabledCVar->Set(true, ECVF_SetByCode);
 		bSubsystemsEnabledByTest = true;
-
-		// The class metadata first: the world metadata subscribes to it when it initializes
-		FSubsystemCollectionBase::ActivateExternalSubsystem(UEntityClassMetaData::StaticClass());
-		FSubsystemCollectionBase::ActivateExternalSubsystem(UEntityWorldMetaData::StaticClass());
 	}
 
 	void FEntityMetaDataTestFixture::DisableSubsystems()
@@ -144,13 +146,11 @@ namespace EntityMetaDataTests
 		}
 
 		bSubsystemsEnabledByTest = false;
+		// Removes the subsystems (UE::EntityMetaData::OnEnabledChanged)
 		if (IConsoleVariable* EnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.EntityMetaData.Enabled")))
 		{
 			EnabledCVar->Unset(ECVF_SetByCode);
 		}
-
-		FSubsystemCollectionBase::DeactivateExternalSubsystem(UEntityWorldMetaData::StaticClass());
-		FSubsystemCollectionBase::DeactivateExternalSubsystem(UEntityClassMetaData::StaticClass());
 	}
 
 	void FEntityMetaDataTestFixture::TestStoreInvariants(const FEntityMetaDataStore& Store)
@@ -400,6 +400,60 @@ namespace EntityMetaDataTests
 			});
 		});
 
+		// SceneGraph.EntityMetaData.Enabled set at run time creates and removes the subsystems (UE::EntityMetaData::OnEnabledChanged). A subsystem
+		// made on top of the world metadata tests its own part with its own code
+		Describe("Enabled", [this]()
+		{
+			// Turned on: the class metadata and the world metadata of every editor world, each world read once. Turned off: the listeners hear it
+			// while the world metadata still exists, and both are gone
+			It("CreatesAndRemovesTheSubsystemsAtRunTime", [this]()
+			{
+				UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+				if (!TestNotNull(TEXT("Editor world"), EditorWorld))
+				{
+					return;
+				}
+				UE::EntityMetaData::Tests::Utils::FScopedBoolCVar Enabled(UE::EntityMetaData::Tests::Utils::SettingNames::MetaDataEnabled, false);
+				if (!Enabled.CheckApplied(*this))
+				{
+					return;
+				}
+				TestNull(TEXT("Off: no class metadata"), UEntityClassMetaData::Get());
+				TestNull(TEXT("Off: no world metadata"), UEntityWorldMetaData::Get(EditorWorld));
+
+				int32 NumEnabledEvents = 0;
+				int32 NumDisabledEvents = 0;
+				bool bWorldMetaDataWhenDisabled = false;
+				const FDelegateHandle EnabledHandle = OnEnabledChanged().AddLambda([&NumEnabledEvents, &NumDisabledEvents, &bWorldMetaDataWhenDisabled, EditorWorld](bool bInEnabled)
+				{
+					++(bInEnabled ? NumEnabledEvents : NumDisabledEvents);
+					bWorldMetaDataWhenDisabled = bWorldMetaDataWhenDisabled || (!bInEnabled && UEntityWorldMetaData::Get(EditorWorld) != nullptr);
+				});
+				ON_SCOPE_EXIT
+				{
+					OnEnabledChanged().Remove(EnabledHandle);
+				};
+
+				const int64 RefreshesBefore = UE::EntityMetaData::Tests::Hooks::GetWorkCounts().NumWorldRefreshes;
+				Enabled.Variable->Set(true, ECVF_SetByCode);
+				TestEqual(TEXT("On: one OnEnabledChanged"), NumEnabledEvents, 1);
+				TestNotNull(TEXT("On: the class metadata"), UEntityClassMetaData::Get());
+				TestNotNull(TEXT("On: the world metadata"), UEntityWorldMetaData::Get(EditorWorld));
+				int32 NumWorldMetaData = 0;
+				for (const FWorldContext& Context : GEditor->GetWorldContexts())
+				{
+					NumWorldMetaData += UEntityWorldMetaData::Get(Context.World()) != nullptr ? 1 : 0;
+				}
+				TestEqual(TEXT("On: each world metadata read its world once"), UE::EntityMetaData::Tests::Hooks::GetWorkCounts().NumWorldRefreshes - RefreshesBefore, int64(NumWorldMetaData));
+
+				Enabled.Variable->Set(false, ECVF_SetByCode);
+				TestEqual(TEXT("Off: one OnEnabledChanged"), NumDisabledEvents, 1);
+				TestTrue(TEXT("Off: the listeners heard it while the world metadata existed"), bWorldMetaDataWhenDisabled);
+				TestNull(TEXT("Off: no class metadata again"), UEntityClassMetaData::Get());
+				TestNull(TEXT("Off: no world metadata again"), UEntityWorldMetaData::Get(EditorWorld));
+			});
+		});
+
 		// A saved package is gathered from its objects: the entities and metadata a read of its file would give
 		// Stores are built from hand-made package contents, so the cases are independent of any file on disk
 		Describe("FEntityMetaDataStore", [this]()
@@ -633,6 +687,193 @@ namespace EntityMetaDataTests
 				}
 			});
 
+			// Record ids follow object paths: an entity whose path changes inside its package is a new record, whatever moved it
+			It("GivesNewIdsToAReparentedSubtreeOfOnePackage", [this]()
+			{
+				// A.B (with its child A.B.C) is moved under N in the same package: B and C get new paths
+				static const TCHAR* const CUnderAPath = TEXT("/Temp/EntityMetaDataTest.EntityMetaDataTest:PersistentLevel.LevelEntity.A.B.C");
+				static const TCHAR* const BUnderNPath = TEXT("/Temp/EntityMetaDataTest.EntityMetaDataTest:PersistentLevel.LevelEntity.N.B");
+				static const TCHAR* const CUnderNPath = TEXT("/Temp/EntityMetaDataTest.EntityMetaDataTest:PersistentLevel.LevelEntity.N.B.C");
+				FPackageContents Before = MakeContents(WorldPackage);
+				for (const TCHAR* Path : { LevelPath, APath, BPath, CUnderAPath, NPath })
+				{
+					AddEntity(Before, Path);
+				}
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(Before);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const FEntityMetaDataId B = Store.FindEntity(FSoftObjectPath(BPath));
+				const FEntityMetaDataId C = Store.FindEntity(FSoftObjectPath(CUnderAPath));
+
+				FPackageContents After = MakeContents(WorldPackage);
+				for (const TCHAR* Path : { LevelPath, APath, NPath, BUnderNPath, CUnderNPath })
+				{
+					AddEntity(After, Path);
+				}
+				FEntityMetaDataChanges Changes;
+				Store.ApplyPackage(After, &Changes);
+				const FEntityMetaDataId NewB = Store.FindEntity(FSoftObjectPath(BUnderNPath));
+				const FEntityMetaDataId NewC = Store.FindEntity(FSoftObjectPath(CUnderNPath));
+				TestTrue(TEXT("B and C are removed under their old ids"), Changes.Removed.Num() == 2 && Changes.Removed.Contains(B) && Changes.Removed.Contains(C));
+				TestTrue(TEXT("B and C are added under new ids"), Changes.Added.Num() == 2 && Changes.Added.Contains(NewB) && Changes.Added.Contains(NewC) && NewB != B && NewC != C);
+				TestTrue(TEXT("Nothing is reported reparented or updated"), Changes.Reparented.IsEmpty() && Changes.Updated.IsEmpty());
+				TestTrue(TEXT("The old ids are invalid"), !Store.IsValid(B) && !Store.IsValid(C));
+				TestTrue(TEXT("A, which did not move, keeps its id"), Store.IsValid(A) && Store.FindEntity(FSoftObjectPath(APath)) == A);
+				TestStoreInvariants(Store);
+			});
+
+			It("GivesNewIdsToARenamedSubtreeOfOnePackage", [this]()
+			{
+				// A (with its child A.B) is renamed A2: both get new paths
+				static const TCHAR* const A2Path = TEXT("/Temp/EntityMetaDataTest.EntityMetaDataTest:PersistentLevel.LevelEntity.A2");
+				static const TCHAR* const BUnderA2Path = TEXT("/Temp/EntityMetaDataTest.EntityMetaDataTest:PersistentLevel.LevelEntity.A2.B");
+				FPackageContents Before = MakeContents(WorldPackage);
+				for (const TCHAR* Path : { LevelPath, APath, BPath })
+				{
+					AddEntity(Before, Path);
+				}
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(Before);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const FEntityMetaDataId B = Store.FindEntity(FSoftObjectPath(BPath));
+
+				FPackageContents After = MakeContents(WorldPackage);
+				for (const TCHAR* Path : { LevelPath, A2Path, BUnderA2Path })
+				{
+					AddEntity(After, Path);
+				}
+				FEntityMetaDataChanges Changes;
+				Store.ApplyPackage(After, &Changes);
+				const FEntityMetaDataId A2 = Store.FindEntity(FSoftObjectPath(A2Path));
+				const FEntityMetaDataId NewB = Store.FindEntity(FSoftObjectPath(BUnderA2Path));
+				TestTrue(TEXT("A and A.B are removed under their old ids"), Changes.Removed.Num() == 2 && Changes.Removed.Contains(A) && Changes.Removed.Contains(B));
+				TestTrue(TEXT("A2 and A2.B are added under new ids"), Changes.Added.Num() == 2 && Changes.Added.Contains(A2) && Changes.Added.Contains(NewB) && A2 != A && NewB != B);
+				TestTrue(TEXT("Nothing is reported reparented or updated"), Changes.Reparented.IsEmpty() && Changes.Updated.IsEmpty());
+				TestTrue(TEXT("The old ids are invalid"), !Store.IsValid(A) && !Store.IsValid(B));
+				TestStoreInvariants(Store);
+			});
+
+			// A record removed with its package and added again by the same package is a new record: its slot may be reused, never its serial
+			It("GivesANewIdToAPackageRemovedThenAppliedAgain", [this]()
+			{
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddEntity(World, APath);
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId Level = Store.FindEntity(FSoftObjectPath(LevelPath));
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+
+				Store.RemovePackage(FName(WorldPackage));
+				FEntityMetaDataChanges Changes;
+				Store.ApplyPackage(World, &Changes);
+				const FEntityMetaDataId NewLevel = Store.FindEntity(FSoftObjectPath(LevelPath));
+				const FEntityMetaDataId NewA = Store.FindEntity(FSoftObjectPath(APath));
+				TestTrue(TEXT("Both are added again under new ids"), Changes.Added.Num() == 2 && NewLevel != Level && NewA != A);
+				TestTrue(TEXT("The old ids stay invalid"), !Store.IsValid(Level) && !Store.IsValid(A));
+				// The two slots the removal freed are the ones the two records added again take
+				const TSet<int32> SlotsBefore = { Level.Index, A.Index };
+				const TSet<int32> SlotsAfter = { NewLevel.Index, NewA.Index };
+				TestTrue(TEXT("The freed slots are reused"), SlotsBefore.Num() == 2 && SlotsAfter.Num() == 2 && SlotsAfter.Includes(SlotsBefore));
+				const auto SerialBefore = [&Level, &A](int32 InSlot) { return InSlot == Level.Index ? Level.Serial : A.Serial; };
+				TestTrue(TEXT("The level entity's reused slot has a new serial"), NewLevel.Serial != SerialBefore(NewLevel.Index));
+				TestTrue(TEXT("A's reused slot has a new serial"), NewA.Serial != SerialBefore(NewA.Index));
+				TestStoreInvariants(Store);
+			});
+
+			// Bringing an external entity back into the world package: whether its id survives depends on which change reaches the store first
+			It("KeepsTheIdOfAnInternalizedEntityOnlyWhenTheWorldPackageArrivesFirst", [this]()
+			{
+				for (const bool bWorldFirst : { true, false })
+				{
+					const FString Label = bWorldFirst ? TEXT("World package first") : TEXT("Deletion first");
+					FPackageContents World = MakeContents(WorldPackage);
+					AddEntity(World, LevelPath);
+					AddEntity(World, APath);
+					FPackageContents External = MakeContents(ExternalPackage);
+					AddEntity(External, XPath, /*bExternalPackage*/ true);
+					FEntityMetaDataStore Store;
+					Store.ApplyPackage(World);
+					Store.ApplyPackage(External);
+					const FEntityMetaDataId X = Store.FindEntity(FSoftObjectPath(XPath));
+
+					// The world package now saves X itself; X's own package is deleted
+					AddEntity(World, XPath);
+					FEntityMetaDataChanges First;
+					FEntityMetaDataChanges Second;
+					if (bWorldFirst)
+					{
+						Store.ApplyPackage(World, &First);
+						Store.RemovePackage(FName(ExternalPackage), &Second);
+						TestEqual(*(Label + TEXT(": X is updated in place")), First.Updated, TArray<FEntityMetaDataId>{ X });
+						TestTrue(*(Label + TEXT(": the deletion finds nothing left in X's old package")), Second.IsEmpty());
+						TestTrue(*(Label + TEXT(": X keeps its id")), Store.IsValid(X) && Store.FindEntity(FSoftObjectPath(XPath)) == X);
+					}
+					else
+					{
+						Store.RemovePackage(FName(ExternalPackage), &First);
+						Store.ApplyPackage(World, &Second);
+						const FEntityMetaDataId NewX = Store.FindEntity(FSoftObjectPath(XPath));
+						TestEqual(*(Label + TEXT(": the deletion removes X")), First.Removed, TArray<FEntityMetaDataId>{ X });
+						TestEqual(*(Label + TEXT(": the world package adds X again")), Second.Added, TArray<FEntityMetaDataId>{ NewX });
+						TestTrue(*(Label + TEXT(": under a new id")), NewX.IsSet() && NewX != X && !Store.IsValid(X));
+					}
+					const FEntityMetaDataId FinalX = Store.FindEntity(FSoftObjectPath(XPath));
+					if (TestTrue(*(Label + TEXT(": X is in the store")), Store.IsValid(FinalX)))
+					{
+						TestEqual(*(Label + TEXT(": X is owned by the world package")), Store.GetPackageName(FinalX), FName(WorldPackage));
+					}
+					TestStoreInvariants(Store);
+				}
+			});
+
+			// A reset clears the records but keeps the store's serial counter, so an id taken before it never names a record after it
+			It("InvalidatesIdsTakenBeforeAReset", [this]()
+			{
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddEntity(World, APath);
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+
+				Store.Reset();
+				TestFalse(TEXT("After the reset, A's id is invalid"), Store.IsValid(A));
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId NewA = Store.FindEntity(FSoftObjectPath(APath));
+				TestTrue(TEXT("The same package read again: A has a new id"), NewA.IsSet() && NewA != A);
+				TestFalse(TEXT("The id taken before the reset is still invalid, its slot reused or not"), Store.IsValid(A));
+				TestStoreInvariants(Store);
+			});
+
+			// An entity moved to its own package, the old package applied first: removed in one change set, added in a later one, a new id
+			It("GivesANewIdToAMovedEntityWhenTheOldPackageArrivesFirst", [this]()
+			{
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddEntity(World, APath);
+				AddEntity(World, XPath);
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId X = Store.FindEntity(FSoftObjectPath(XPath));
+
+				World.Entities.RemoveAt(2);
+				FPackageContents External = MakeContents(ExternalPackage);
+				AddEntity(External, XPath, /*bExternalPackage*/ true);
+				FEntityMetaDataChanges OldPackage;
+				Store.ApplyPackage(World, &OldPackage);
+				TestEqual(TEXT("The old package's change set removes X"), OldPackage.Removed, TArray<FEntityMetaDataId>{ X });
+				TestTrue(TEXT("and adds nothing"), OldPackage.Added.IsEmpty());
+				TestFalse(TEXT("X is absent between the two"), Store.FindEntity(FSoftObjectPath(XPath)).IsSet());
+				FEntityMetaDataChanges NewPackage;
+				Store.ApplyPackage(External, &NewPackage);
+				const FEntityMetaDataId NewX = Store.FindEntity(FSoftObjectPath(XPath));
+				TestEqual(TEXT("The new package's change set adds X"), NewPackage.Added, TArray<FEntityMetaDataId>{ NewX });
+				TestTrue(TEXT("and removes nothing"), NewPackage.Removed.IsEmpty());
+				TestTrue(TEXT("X has a new id"), NewX.IsSet() && NewX != X && !Store.IsValid(X));
+				TestStoreInvariants(Store);
+			});
+
 			It("KeepsMetadataRightThroughPoolCompaction", [this]()
 			{
 				// Entity Index carries a transform translated by Index + Offset and a second metadata struct of another type
@@ -791,6 +1032,62 @@ namespace EntityMetaDataTests
 				TestEqual(TEXT("Reported as updated"), Changes.Updated, TArray<FEntityMetaDataId>{ A });
 			});
 
+			// An OnChanging listener that resets the store or composes it is refused, with an ensure (met once per session): the store stays as it
+			// was, so the announced change is made on the records it announced. Class metadata exists, so that a refused compose is told apart
+			// from one that finds no class metadata: nothing is composed during the broadcast
+			It("RefusesResetAndComposeFromOnChanging", [this]()
+			{
+				const UE::EntityMetaData::Tests::Utils::FScopedMetaDataEnabled MetaDataEnabled;
+				if (!MetaDataEnabled.CheckApplied(*this) || !TestNotNull(TEXT("Class metadata"), UEntityClassMetaData::Get()))
+				{
+					return;
+				}
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddEntity(World, APath);
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const int32 NumBefore = Store.Num();
+				int32 NumWhenAnnounced = -1;
+				bool bBroadcastingWhenAnnounced = false;
+				int32 NumComposeDirtyBefore = -1;
+				int32 NumComposeDirtyAfter = -1;
+				int64 NumComposeCallsDuringBroadcast = -1;
+				Store.OnChanging().AddLambda([this, &Store, A, &NumWhenAnnounced, &bBroadcastingWhenAnnounced, &NumComposeDirtyBefore, &NumComposeDirtyAfter, &NumComposeCallsDuringBroadcast](const FEntityMetaDataStore& InStore, const FEntityMetaDataPendingChanges& Pending)
+				{
+					bBroadcastingWhenAnnounced = InStore.IsBroadcastingChanging();
+					{
+						UE::EntityMetaData::Tests::FExpectedEnsureScope ExpectedEnsure(*this, TEXT("FEntityMetaDataStore::Reset from an OnChanging listener"));
+						Store.Reset();
+					}
+					NumComposeDirtyBefore = InStore.NumComposeDirty();
+					const UE::EntityMetaData::Tests::Hooks::FWorkCounts& Counts = UE::EntityMetaData::Tests::Hooks::GetWorkCounts();
+					const int64 CallsBefore = Counts.NumComposeCalls + Counts.NumComposeBatches;
+					{
+						UE::EntityMetaData::Tests::FExpectedEnsureScope ExpectedEnsure(*this, TEXT("Compose::ComposeDirtyEntities from an OnChanging listener"));
+						UE::EntityMetaData::Compose::ComposeDirtyEntities(UEntityClassMetaData::Get(), Store);
+					}
+					{
+						UE::EntityMetaData::Tests::FExpectedEnsureScope ExpectedEnsure(*this, TEXT("Tests::Hooks::ComposeEntity from an OnChanging listener"));
+						UE::EntityMetaData::Tests::Hooks::ComposeEntity(A, UEntityClassMetaData::Get(), Store);
+					}
+					NumComposeCallsDuringBroadcast = Counts.NumComposeCalls + Counts.NumComposeBatches - CallsBefore;
+					NumComposeDirtyAfter = InStore.NumComposeDirty();
+					NumWhenAnnounced = InStore.Num();
+				});
+				FEntityMetaDataChanges Changes;
+				Store.MarkUpdated({ A }, &Changes);
+				TestTrue(TEXT("The store says it is broadcasting OnChanging"), bBroadcastingWhenAnnounced);
+				TestFalse(TEXT("Not broadcasting after"), Store.IsBroadcastingChanging());
+				TestTrue(TEXT("The store had records to compose during the broadcast"), NumComposeDirtyBefore > 0);
+				TestEqual(TEXT("ComposeDirtyEntities and ComposeEntity refused: nothing composed during the broadcast"), NumComposeCallsDuringBroadcast, int64(0));
+				TestEqual(TEXT("ComposeDirtyEntities and ComposeEntity refused: every record still to compose"), NumComposeDirtyAfter, NumComposeDirtyBefore);
+				TestEqual(TEXT("Reset refused: every record kept during the broadcast"), NumWhenAnnounced, NumBefore);
+				TestEqual(TEXT("Every record kept after"), Store.Num(), NumBefore);
+				TestTrue(TEXT("The announced change is made"), Store.IsValid(A) && Changes.Updated == TArray<FEntityMetaDataId>{ A });
+			});
+
 			It("ReplacesObjectReferences", [this]()
 			{
 				UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -813,7 +1110,7 @@ namespace EntityMetaDataTests
 				const UObject* OriginWhenAnnounced = nullptr;
 				Store.OnChanging().AddLambda([&OriginWhenAnnounced, A](const FEntityMetaDataStore& InStore, const FEntityMetaDataPendingChanges& Pending)
 				{
-					OriginWhenAnnounced = InStore.FindMetadata<FEntityTransformMetadata>(A)->Origin.Get();
+					OriginWhenAnnounced = InStore.FindMetadata<FEntityMetaDataStoreTestValue>(A)->Origin.Get();
 				});
 
 				TMap<UObject*, UObject*> ReplacementMap;
@@ -823,8 +1120,8 @@ namespace EntityMetaDataTests
 
 				TestEqual(TEXT("Only A referenced the replaced object"), Changes.Updated, TArray<FEntityMetaDataId>{ A });
 				TestTrue(TEXT("Announced with the old reference"), OriginWhenAnnounced == Cube);
-				TestTrue(TEXT("A now references the replacement"), Store.FindMetadata<FEntityTransformMetadata>(A)->Origin.Get() == Sphere);
-				TestTrue(TEXT("B is untouched"), Store.FindMetadata<FEntityTransformMetadata>(B)->Origin.Get() == Sphere);
+				TestTrue(TEXT("A now references the replacement"), Store.FindMetadata<FEntityMetaDataStoreTestValue>(A)->Origin.Get() == Sphere);
+				TestTrue(TEXT("B is untouched"), Store.FindMetadata<FEntityMetaDataStoreTestValue>(B)->Origin.Get() == Sphere);
 			});
 
 			It("IndexesTheObjectsItsMetadataReferences", [this]()
@@ -887,7 +1184,7 @@ namespace EntityMetaDataTests
 				Changes.Reset();
 				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
 				TestEqual(TEXT("Slot reuse: only N is updated"), Changes.Updated, TArray<FEntityMetaDataId>{ N });
-				TestTrue(TEXT("Slot reuse: N references the replacement"), Store.FindMetadata<FEntityTransformMetadata>(N)->Origin.Get() == Sphere);
+				TestTrue(TEXT("Slot reuse: N references the replacement"), Store.FindMetadata<FEntityMetaDataStoreTestValue>(N)->Origin.Get() == Sphere);
 
 				Store.RemovePackage(FName(WorldPackage));
 				TestEqual(TEXT("Removed package: nothing is referenced"), Store.NumReferencedObjects(), 0);
@@ -920,7 +1217,7 @@ namespace EntityMetaDataTests
 				});
 
 				// Sphere set behind the store's back: only a visit of B's metadata could find it
-				FEntityTransformMetadata* BTransform = const_cast<FEntityTransformMetadata*>(Store.FindMetadata<FEntityTransformMetadata>(B));
+				FEntityMetaDataStoreTestValue* BTransform = const_cast<FEntityMetaDataStoreTestValue*>(Store.FindMetadata<FEntityMetaDataStoreTestValue>(B));
 				BTransform->Origin = Sphere;
 
 				TMap<UObject*, UObject*> ReplacementMap;
@@ -932,7 +1229,7 @@ namespace EntityMetaDataTests
 				TestTrue(TEXT("Nothing reported"), Changes.IsEmpty());
 				TestEqual(TEXT("Nothing announced"), NumAnnounced, 0);
 				TestTrue(TEXT("B's metadata was not visited"), BTransform->Origin.Get() == Sphere);
-				TestTrue(TEXT("A is untouched"), Store.FindMetadata<FEntityTransformMetadata>(A)->Origin.Get() == Cube);
+				TestTrue(TEXT("A is untouched"), Store.FindMetadata<FEntityMetaDataStoreTestValue>(A)->Origin.Get() == Cube);
 				TestEqual(TEXT("The index is untouched"), GetReferencers(Store, Cube), TArray<FEntityMetaDataId>{ A });
 				BTransform->Origin = nullptr;
 			});
@@ -1167,7 +1464,7 @@ namespace EntityMetaDataTests
 				TArray<FSoftObjectPath> Unresolved;
 				Store.GetUnresolvedObjectPaths(A, FAssetCompileData::StaticStruct(), Unresolved);
 				TestTrue(TEXT("A weak reference leaves no unresolved path"), Unresolved.IsEmpty());
-				Store.GetUnresolvedObjectPaths(B, FEntityTransformMetadata::StaticStruct(), Unresolved);
+				Store.GetUnresolvedObjectPaths(B, FEntityMetaDataStoreTestValue::StaticStruct(), Unresolved);
 				TestEqual(TEXT("The hard reference leaves its path"), Unresolved, TArray<FSoftObjectPath>{ HardOriginPath });
 				TestEqual(TEXT("Nothing is referenced"), Store.NumReferencedObjects(), 0);
 
@@ -1198,7 +1495,7 @@ namespace EntityMetaDataTests
 				TestEqual(TEXT("A is updated"), Changes.Updated, TArray<FEntityMetaDataId>{ A });
 
 				TArray<FSoftObjectPath> Unresolved;
-				Store.GetUnresolvedObjectPaths(A, FEntityTransformMetadata::StaticStruct(), Unresolved);
+				Store.GetUnresolvedObjectPaths(A, FEntityMetaDataStoreTestValue::StaticStruct(), Unresolved);
 				TestEqual(TEXT("A has the new unresolved path"), Unresolved, TArray<FSoftObjectPath>{ FSoftObjectPath(TEXT("/Temp/OriginB.OriginB")) });
 			});
 
@@ -1231,11 +1528,11 @@ namespace EntityMetaDataTests
 				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 				TestFalse(TEXT("The store did not keep the origin alive"), WeakOrigin.IsValid());
-				TestNull(TEXT("A's origin is cleared"), Store.FindMetadata<FEntityTransformMetadata>(A)->Origin.Get());
+				TestNull(TEXT("A's origin is cleared"), Store.FindMetadata<FEntityMetaDataStoreTestValue>(A)->Origin.Get());
 				TArray<FSoftObjectPath> Unresolved;
-				Store.GetUnresolvedObjectPaths(A, FEntityTransformMetadata::StaticStruct(), Unresolved);
+				Store.GetUnresolvedObjectPaths(A, FEntityMetaDataStoreTestValue::StaticStruct(), Unresolved);
 				TestEqual(TEXT("A keeps the origin's path"), Unresolved, TArray<FSoftObjectPath>{ OriginPath });
-				TestTrue(TEXT("B keeps its reachable origin"), Store.FindMetadata<FEntityTransformMetadata>(B)->Origin.Get() == GetTransientPackage());
+				TestTrue(TEXT("B keeps its reachable origin"), Store.FindMetadata<FEntityMetaDataStoreTestValue>(B)->Origin.Get() == GetTransientPackage());
 				TestEqual(TEXT("Only the reachable origin is still indexed"), Store.NumReferencedObjects(), 1);
 				TestEqual(TEXT("B references it"), GetReferencers(Store, GetTransientPackage()), TArray<FEntityMetaDataId>{ B });
 
@@ -1250,7 +1547,7 @@ namespace EntityMetaDataTests
 				TestTrue(TEXT("B references the reachable origin"), GetReferencers(Store, GetTransientPackage()).Contains(B));
 				TestTrue(TEXT("N references the reachable origin"), GetReferencers(Store, GetTransientPackage()).Contains(N));
 				Unresolved.Reset();
-				Store.GetUnresolvedObjectPaths(N, FEntityTransformMetadata::StaticStruct(), Unresolved);
+				Store.GetUnresolvedObjectPaths(N, FEntityMetaDataStoreTestValue::StaticStruct(), Unresolved);
 				TestTrue(TEXT("N has no unresolved path"), Unresolved.IsEmpty());
 				Store.RemovePackage(FName(WorldPackage));
 				TestEqual(TEXT("Removed package: nothing is referenced"), Store.NumReferencedObjects(), 0);
@@ -1382,11 +1679,11 @@ namespace EntityMetaDataTests
 				TestNotNull(TEXT("Entity on the loaded side only"), FindDiff(EEntityMetaDataDiffKind::OnlyLoaded, NPath, TEXT("")));
 				TestNotNull(TEXT("Class"), FindDiff(EEntityMetaDataDiffKind::Class, APath, TEXT("OtherPrefab_C")));
 				TestNotNull(TEXT("Transform field"),
-					FindDiff(EEntityMetaDataDiffKind::StructValue, APath, TEXT("/Script/Entity.EntityTransformMetadata.LocalTransform")));
+					FindDiff(EEntityMetaDataDiffKind::StructValue, APath, TEXT("/Script/EntityMetaData.EntityMetaDataStoreTestValue.LocalTransform")));
 				TestNotNull(TEXT("Bitfield"),
 					FindDiff(EEntityMetaDataDiffKind::StructValue, APath, TEXT("MeshBuildSettings.bRecomputeNormals")));
 				TestNotNull(TEXT("Metadata on one side only"),
-					FindDiff(EEntityMetaDataDiffKind::StructCount, BPath, TEXT("/Script/Entity.EntityTransformMetadata: read 0, loaded 1")));
+					FindDiff(EEntityMetaDataDiffKind::StructCount, BPath, TEXT("/Script/EntityMetaData.EntityMetaDataStoreTestValue: read 0, loaded 1")));
 				TestEqual(TEXT("Nothing else"), Diffs.Num(), 6);
 
 				for (int32 Index = 1; Index < Diffs.Num(); ++Index)
