@@ -5,6 +5,7 @@
 #include "GPUTextureTransfer.h"
 #include "RenderingThread.h"
 #include "SSE2MemCpy.h"
+#include <algorithm>
 #include <stdlib.h>
 
 DECLARE_FLOAT_COUNTER_STAT(TEXT("AJA Audio Delay (s)"), STAT_AjaMediaCapture_Audio_Delay, STATGROUP_Media);
@@ -774,12 +775,28 @@ namespace AJA
 			}
 
 
+			if (!bDMABuffersRegistered)
+			{
+				// The device thread allocates the frame buffers under FrameLock when it configures the video, which can be after the first frames arrive.
+				// All the buffers are registered at once, before any frame is output.
+				bool bBuffersAllocated = false;
+				{
+					AJAAutoLock AutoLock(&FrameLock);
+					bBuffersAllocated = std::all_of(AllFrames.cbegin(), AllFrames.cend(), [](const Frame* InFrame) { return InFrame->VideoBuffer != nullptr; });
+				}
+				if (!bBuffersAllocated)
+				{
+					UE_LOGF(LogAjaCore, Error, "SetVideoFrameData: Can't set the video. The buffer is invalid or the buffer size is not the same as the AJA Video Format for output channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					return false;
+				}
+			}
+
 			Frame* AvailableWritingFrame = FetchAvailableWritingFrame(InFrameData);
 			if (!AvailableWritingFrame)
 			{
 				return false;
 			}
-			 
+
 			// Todo jroy: Verify if Width needs to be fixed, by using the GPUTextureTransfer register struct directly, same for pixel format.
 			const ULWord Stride = FormatDescriptor.GetBytesPerRow();
 			ULWord Width = Stride / 4;
