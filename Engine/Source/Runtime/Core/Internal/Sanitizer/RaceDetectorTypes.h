@@ -488,9 +488,9 @@ namespace UE::Sanitizer::RaceDetector {
 		FClock StandbyClock;
 		// Each thread holds a bank of clocks to synchronize with every other context.
 		FClockBank ClockBank;
-		// Hazard pointer used between GetSyncObject and ResetShadow
-		FSyncObjectBank* BankHazard = nullptr;
-		// We need to keep the callstack for each thread 
+		// Set while the thread is inside GetSyncObject, ResetShadow waits for it to clear.
+		bool bIsInGetSyncObject = false;
+		// We need to keep the callstack for each thread
 		uint16 CurrentCallstackSize = 0;
 		// We use this to pass thread arguments to functions that dont have parameters (i.e. ExitThread).
 		void* ThreadArgs = nullptr;

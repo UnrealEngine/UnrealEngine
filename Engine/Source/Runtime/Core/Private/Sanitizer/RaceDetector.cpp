@@ -169,9 +169,14 @@ namespace UE::Sanitizer::RaceDetector {
 	// after InstrumentationDepth should work but are not optimal.
 	volatile uint64 RaceDetectorActive = 0;
 
+	// Set while ResetShadow waits for the threads that are inside GetSyncObject or hold a sync object reference.
+	// bIsResettingShadow is only set once they are gone: it makes threads wait in the allocator and in the shadow
+	// exception handler, and a thread that waits there while holding a reference would never let the reset proceed.
+	static volatile bool bIsDrainingSyncObjects = false;
+
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool ShouldInstrument(FContext& Context)
 	{
-		return !!RaceDetectorActive && !Context.WinInstrumentationDepth && !Context.InstrumentationDepth && !bIsResettingShadow;
+		return !!RaceDetectorActive && !Context.WinInstrumentationDepth && !Context.InstrumentationDepth && !bIsResettingShadow && !bIsDrainingSyncObjects;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void* GetTlsValueFast(uint32 Value)
@@ -390,47 +395,71 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectRef GetSyncObject(FContext& Context, void* SyncAddr)
 	{
-		FShadowClockBankSlot* ClockBankSlot = GetShadowClockBank((UPTRINT)SyncAddr);
-		const UPTRINT Index = UPTRINT(SyncAddr) & 7;
-		RACEDETECTOR_CHECK(Context.BankHazard == nullptr);
+		RACEDETECTOR_CHECK(!Context.bIsInGetSyncObject);
 
-		// This can race with ResetShadow so use Hazard Pointer mechanism to avoid
-		// the object bank from being decommitted while we're creating an FSyncObjectRef to it.
+		// Mark the thread for the whole lookup, which reads the shadow and can allocate a bank and a sync object.
+		// ResetShadow only unmaps the shadow and decommits the allocator once it has raised bIsResettingShadow and still
+		// sees no marked thread: either it sees this one and waits, or this thread sees the flag and waits for the reset
+		// to end. Unhooking the instrumentation is not enough, a thread can already be past the hooks.
+		// ResetShadow finds the marked threads through ContextMapping. A thread can get here before its context is
+		// registered (InstrumentedStartThread): it holds an allocator reference instead, which is too costly for every call.
+		const bool bIsRegistered = Context.ContextId != 0;
 		while (true)
 		{
-			FSyncObjectBank* LocalBank = ClockBankSlot->SyncObjectBank;
+			if (bIsRegistered)
+			{
+				Context.bIsInGetSyncObject = true;
+				Platform::AsymmetricThreadFenceLight();
+			}
+			else
+			{
+				Platform::SyncObjectAllocatorAddRef();
+			}
+
+			if (!bIsResettingShadow || ResettingShadowThreadId == Platform::GetCurrentThreadId())
+			{
+				break;
+			}
+
+			if (bIsRegistered)
+			{
+				Context.bIsInGetSyncObject = false;
+			}
+			else
+			{
+				Platform::SyncObjectAllocatorRelease();
+			}
+			Platform::ThrottleMemoryAccessesDuringShadowReset();
+		}
+
+		FShadowClockBankSlot* ClockBankSlot = GetShadowClockBank((UPTRINT)SyncAddr);
+		const UPTRINT Index = UPTRINT(SyncAddr) & 7;
+
+		FSyncObjectBank* LocalBank = ClockBankSlot->SyncObjectBank;
+		if (LocalBank == nullptr)
+		{
+			FSyncObjectBank* NewObjectBank = new FSyncObjectBank();
+
+			LocalBank = (FSyncObjectBank*)FPlatformAtomics::InterlockedCompareExchangePointer((void**)&ClockBankSlot->SyncObjectBank, NewObjectBank, nullptr);
 			if (LocalBank == nullptr)
 			{
-				FSyncObjectBank* NewObjectBank = new FSyncObjectBank();
-
-				FSyncObjectBank* OldObjectBank = (FSyncObjectBank*)FPlatformAtomics::InterlockedCompareExchangePointer((void**)&ClockBankSlot->SyncObjectBank, NewObjectBank, nullptr);
-				if (OldObjectBank == nullptr)
-				{
-					// We published successfully. No hazard pointer handling needed since
-					// we own the bank and nobody else can see it yet.
-					LocalBank = NewObjectBank;
-					FSyncObjectRef Result = FSyncObjectRef(LocalBank, LocalBank->GetSyncObject(Index));
-					Context.BankHazard = nullptr;
-					return MoveTemp(Result);
-				}
-
-				// Another thread won the race — our bank is wasted but this is very rare.
-				// The linear allocator will reclaim it on the next reset.
-				LocalBank = OldObjectBank;
+				LocalBank = NewObjectBank;
 			}
-
-			Context.BankHazard = LocalBank;
-			Platform::AsymmetricThreadFenceLight();
-
-			// Confirm that the entry is still in the shadow slot, otherwise we iterate again as our
-			// hazard pointer protection wouldn't be guaranteed.
-			if (LocalBank == ClockBankSlot->SyncObjectBank)
-			{
-				FSyncObjectRef Result = FSyncObjectRef(LocalBank, LocalBank->GetSyncObject(Index));
-				Context.BankHazard = nullptr;
-				return MoveTemp(Result);
-			}
+			// Otherwise another thread won the race — our bank is wasted but this is very rare.
+			// The linear allocator will reclaim it on the next reset.
 		}
+
+		// From here the returned reference keeps ResetShadow waiting.
+		FSyncObjectRef Result = FSyncObjectRef(LocalBank, LocalBank->GetSyncObject(Index));
+		if (bIsRegistered)
+		{
+			Context.bIsInGetSyncObject = false;
+		}
+		else
+		{
+			Platform::SyncObjectAllocatorRelease();
+		}
+		return MoveTemp(Result);
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void FreeMemoryRange(void* Ptr, uint64 Size)
@@ -850,7 +879,7 @@ namespace UE::Sanitizer::RaceDetector {
 			// We can find false positives when the race detector is shutting down or during shadow resets
 			// because some function will stop instrumenting before others, etc...
 			// Just ignore any race we have found if anything seems incoherent.
-			if (bWonReportingRace && RaceDetectorActive && Epoch == GlobalEpoch && !bIsResettingShadow)
+			if (bWonReportingRace && RaceDetectorActive && Epoch == GlobalEpoch && !bIsResettingShadow && !bIsDrainingSyncObjects)
 			{
 				ReportRace(Context, Ptr, CurrentAccess, PreviousAccess);
 			}
@@ -1000,24 +1029,24 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void UnhookInstrumentation();
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void HookInstrumentation();
-		
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES TSet<FSyncObjectBank*> GatherBankHazards()
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 CountThreadsInGetSyncObject()
 	{
-		// Make sure all threads have published their BankHazard
+		// Make sure all threads have published their bIsInGetSyncObject
 		Platform::AsymmetricThreadFenceHeavy();
 
-		TSet<FSyncObjectBank*> Hazards;
+		int32 Count = 0;
 		TReadScopeLock Scope(ContextMappingLock);
 		for (auto& Pair : ContextMapping)
 		{
-			if (FSyncObjectBank* BankHazard = Pair.Value->BankHazard)
+			if (Pair.Value->bIsInGetSyncObject)
 			{
-				Hazards.Add(BankHazard);
+				++Count;
 			}
 		}
-		return Hazards;
+		return Count;
 	}
-	
+
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ResetShadow()
 	{
@@ -1037,37 +1066,46 @@ namespace UE::Sanitizer::RaceDetector {
 
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Reset Shadow Memory Started\n"), Platform::GetCurrentThreadId());
 
-		FPlatformAtomics::InterlockedExchange((volatile int8*)&bIsResettingShadow, (int8)1);
 		ResettingShadowThreadId = Platform::GetCurrentThreadId();
+		bIsDrainingSyncObjects = true;
 
 		if (RaceDetectorActive)
 		{
 			UnhookInstrumentation();
 		}
 
-		ResetShadowMemory();
-
-		// Wait for all hazard pointers to clear (threads finishing GetSyncObject).
-		// Since instrumentation is stopped, no new hazards will be created.
 		while (true)
 		{
-			TSet<FSyncObjectBank*> Hazards = GatherBankHazards();
-			if (Hazards.Num() == 0)
+			// Wait for the threads inside GetSyncObject to leave it.
+			while (int32 NumThreads = CountThreadsInGetSyncObject())
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Waiting for %d threads to leave GetSyncObject\n"), Platform::GetCurrentThreadId(), NumThreads);
+				FPlatformProcess::Yield();
+			}
+
+			// Wait for all outstanding FSyncObjectRef instances to be released.
+			// These are very short-lived (stack-scoped in InstrumentAtomicAccess),
+			// so this should drain almost immediately after instrumentation is stopped.
+			while (Platform::SyncObjectAllocatorGetRefCount() > 0)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Waiting for %d sync object refs to drain\n"), Platform::GetCurrentThreadId(), Platform::SyncObjectAllocatorGetRefCount());
+				FPlatformProcess::Yield();
+			}
+
+			// From here GetSyncObject waits for the reset to end. A thread that entered it just before the flag was set
+			// is still using the shadow and the allocator: let it finish and drain again. The reference is taken before
+			// the thread leaves GetSyncObject, so the threads have to be checked first.
+			FPlatformAtomics::InterlockedExchange((volatile int8*)&bIsResettingShadow, (int8)1);
+			if (CountThreadsInGetSyncObject() == 0 && Platform::SyncObjectAllocatorGetRefCount() == 0)
 			{
 				break;
 			}
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Waiting for %d hazard pointers to clear\n"), Platform::GetCurrentThreadId(), Hazards.Num());
-			FPlatformProcess::Yield();
+			bIsResettingShadow = false;
 		}
 
-		// Wait for all outstanding FSyncObjectRef instances to be released.
-		// These are very short-lived (stack-scoped in InstrumentAtomicAccess),
-		// so this should drain almost immediately after instrumentation is stopped.
-		while (Platform::SyncObjectAllocatorGetRefCount() > 0)
-		{
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Waiting for %d sync object refs to drain\n"), Platform::GetCurrentThreadId(), Platform::SyncObjectAllocatorGetRefCount());
-			FPlatformProcess::Yield();
-		}
+		// No thread is inside GetSyncObject anymore: one that was could otherwise publish a bank in the fresh shadow,
+		// which would be left dangling by the decommit below.
+		ResetShadowMemory();
 
 		// Decommit all sync object memory in a single syscall
 		Platform::SyncObjectAllocatorReset();
@@ -1083,6 +1121,7 @@ namespace UE::Sanitizer::RaceDetector {
 			HookInstrumentation();
 		}
 		bIsResettingShadow = false;
+		bIsDrainingSyncObjects = false;
 		ResettingShadowThreadId = 0;
 	}
 
