@@ -97,13 +97,25 @@ namespace
 	{
 		UnrealCanvasSpatialAnnotation::WriteAnnotationCoreJson(C, OutObj);
 
-		if (const AActor* Owner = C->GetOwner())
+		// An annotation on a scene actor sits where it was created, so its target's location is the useful one.
+		const AActor* LocationActor = C->HasTarget() ? C->GetResolvedTargetActor() : C->GetOwner();
+		if (LocationActor)
 		{
-			const FVector Loc = Owner->GetActorLocation();
+			const FVector Loc = LocationActor->GetActorLocation();
 			FJsonDomBuilder::FArray LocArr;
 			LocArr.Add(Loc.X); LocArr.Add(Loc.Y); LocArr.Add(Loc.Z);
 			OutObj.Set(TEXT("location"), LocArr);
+		}
+		if (const AActor* Owner = C->GetOwner())
+		{
 			OutObj.Set(TEXT("actorPath"), Owner->GetPathName());
+		}
+		if (C->HasTarget())
+		{
+			TStringBuilder<256> Locator;
+			C->Target.ToString(Locator);
+			OutObj.Set(TEXT("target"), Locator.ToString());
+			OutObj.Set(TEXT("resolved"), C->GetResolvedTarget() != nullptr);
 		}
 		OutObj.Set(TEXT("renderPath"),
 			C->RenderPath == EUnrealCanvasAnnotationRenderPath::ProxyPass ? TEXT("proxy") : TEXT("scene_stencil"));
@@ -161,11 +173,13 @@ namespace
 FString FUnrealCanvasPlaceAnnotationTool::GetDescription() const
 {
 	return TEXT("Automation helper: spawn a proxy cube carrying a 3D annotation into the "
-	            "open editor world (the user-facing path is the editor viewport panel). The cube saves "
+	            "open editor world (users place regions with the Spatial Annotation Doodle mode in the "
+	            "viewport, and review them in the Annotations list). The cube saves "
 	            "with the level unless the user turned off Persist New Annotations To Level, in which "
 	            "case it is RF_Transient and never saved. 'prompt' is required. Optional 'group' "
-	            "(integer 1-8; the annotation's colour group — 1 red, 2 blue, 3 green, 4 orange, "
-	            "5 pink, 6 purple, 7 cyan, 8 lime; defaults to the panel's active group), 'location' "
+	            "(integer 1-8; the annotation's colour group: 1 red, 2 blue, 3 green, 4 orange, "
+	            "5 pink, 6 purple, 7 cyan, 8 lime; defaults to the active group, which the Spatial "
+	            "Annotation mode's Group menu sets), 'location' "
 	            "[x,y,z], 'rotation' [pitch,yaw,roll], 'scale' (cm). Without 'location' the cube "
 	            "spawns in front of the active perspective camera. Returns { id, objectId, actorPath }.");
 }
@@ -199,7 +213,7 @@ TSharedPtr<FJsonObject> FUnrealCanvasPlaceAnnotationTool::GetInputJsonSchema() c
 
 	FJsonDomBuilder::FObject Properties;
 	Properties.Set(TEXT("prompt"), PromptProp);
-	Properties.Set(TEXT("group"), MakeGroupSchemaProp(TEXT(" Defaults to the panel's active group.")));
+	Properties.Set(TEXT("group"), MakeGroupSchemaProp(TEXT(" Defaults to the active group, which the Spatial Annotation mode's Group menu sets.")));
 	Properties.Set(TEXT("location"), LocationProp);
 	Properties.Set(TEXT("rotation"), RotationProp);
 	Properties.Set(TEXT("scale"), ScaleProp);
@@ -277,7 +291,10 @@ FModelContextProtocolToolResult FUnrealCanvasPlaceAnnotationTool::Run(const TSha
 FString FUnrealCanvasListAnnotationsTool::GetDescription() const
 {
 	return TEXT("List every 3D annotation in the open editor world (placed proxies and annotated "
-	            "existing actors) with id, objectId, prompt, color, world location, and render path. "
+	            "existing actors) with id, objectId, prompt, color, world location, render path and "
+	            "'actorPath' (the annotation's own hidden actor). An annotation on an existing actor also "
+	            "carries 'target' (a Universal Object Locator string) and 'resolved' (false while the "
+	            "target is not loaded or no longer exists). "
 	            "This is the read-only feed Unreal Canvas gathers; it does not author annotations.");
 }
 
@@ -318,7 +335,7 @@ FModelContextProtocolToolResult FUnrealCanvasListAnnotationsTool::Run(const TSha
 FString FUnrealCanvasUpdateAnnotationTool::GetDescription() const
 {
 	return TEXT("Update a 3D annotation by id. Optional 'prompt' (string) and 'group' (integer 1-8; "
-	            "the colour group — 1 red, 2 blue, 3 green, 4 orange, 5 pink, 6 purple, 7 cyan, 8 lime). "
+	            "the colour group: 1 red, 2 blue, 3 green, 4 orange, 5 pink, 6 purple, 7 cyan, 8 lime). "
 	            "Returns the updated annotation.");
 }
 
@@ -396,8 +413,8 @@ FModelContextProtocolToolResult FUnrealCanvasUpdateAnnotationTool::Run(const TSh
 
 FString FUnrealCanvasRemoveAnnotationTool::GetDescription() const
 {
-	return TEXT("Remove a 3D annotation by id. Destroys the proxy actor for placed annotations; "
-	            "detaches the annotation component for annotated existing actors (leaving the actor).");
+	return TEXT("Remove a 3D annotation by id. Destroys the annotation's own hidden actor; an annotated "
+	            "existing actor stays and loses its matte marking.");
 }
 
 TSharedPtr<FJsonObject> FUnrealCanvasRemoveAnnotationTool::GetInputJsonSchema() const
@@ -471,11 +488,12 @@ FModelContextProtocolToolResult FUnrealCanvasRemoveAnnotationTool::Run(const TSh
 
 FString FUnrealCanvasRemoveSelectedAnnotationsTool::GetDescription() const
 {
-	return TEXT("Remove every annotation carried by the actors currently selected in the editor -- the "
-	            "inverse of annotating a selection. A custom-placed annotation takes its proxy actor with "
-	            "it; an annotation added to a pre-existing actor is stripped off and the actor stays. "
+	return TEXT("Remove the selected annotations and every annotation of the actors currently selected in "
+	            "the editor -- the inverse of annotating a selection. Each annotation's own hidden actor is "
+	            "destroyed; selected scene actors stay. "
 	            "Returns 'removed' (count). Use Remove3DAnnotation when you have a specific annotation id. "
-	            "Whole-scene removal is the annotation panel's Clear All button; ClearAllStencils only "
+	            "Whole-scene removal is the Clear All command of the Spatial Annotation Doodle mode, and "
+	            "the Annotations list removes the annotations selected in it. ClearAllStencils only "
 	            "clears stencil state and removes no annotations.");
 }
 

@@ -2,8 +2,10 @@
 
 #include "UnrealCanvasSpatialAnnotationsEditorModule.h"
 
+#include "CoreGlobals.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Misc/ConfigUtilities.h"
 #include "Misc/CoreDelegates.h"
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
@@ -14,50 +16,93 @@
 #include "PropertyEditorModule.h"
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolTool.h"
+#include "IUniversalObjectLocatorEditorModule.h"
 #include "ToolsetCore/ToolsetRegistration.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "UnrealCanvasSpatialAnnotationEditorSubsystem.h"
 #include "UnrealCanvasSpatialAnnotationTools.h"
 #include "UnrealCanvasSpatialAnnotationToolset.h"
-#include "UnrealCanvasSpatialAnnotationViewportUI.h"
 #include "UnrealCanvasSpatialAnnotationLabels.h"
 #include "UnrealCanvasSpatialAnnotationActorDetails.h"
 #include "UnrealCanvasSpatialAnnotationActor.h"
+#include "UnrealCanvasSpatialAnnotationTargetActor.h"
+#include "SUnrealCanvasSpatialAnnotationList.h"
 #include "UnrealCanvasSpatialAnnotationOps.h"
+#include "UnrealCanvasSpatialAnnotationTargetTracking.h"
 #include "UnrealCanvasProxyTypes.h"
 #include "UnrealCanvasSpatialAnnotationsSettings.h"
+#include "UnrealCanvasSpatialAnnotationCommands.h"
+#include "UnrealCanvasSpatialAnnotationStyle.h"
+#include "UnrealCanvasAnnotationSpawnableLocatorEditor.h"
+#include "UnrealCanvasAnnotationSpawnableLocatorFragment.h"
 
 #include "SceneCaptureService.h"
 #include "UnrealCanvasGBufferCapture.h"
 #include "HAL/IConsoleManager.h"
+
+#include "Doodle/UnrealCanvasSpatialAnnotationMode.h"
+#include "Doodle/UnrealCanvasSpatialAnnotationShareTargets.h"
+#include "Modes/DoodleEditorModeRegistry.h"
+#include "Styling/SlateStyleRegistry.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealCanvasSpatialAnnotations, Log, All);
 
 namespace
 {
 	constexpr double GAnnotationGatherIntervalSec = 0.1;
+
+	/** Tracker that keeps target annotations with their targets through duplicate, paste, delete, Move To Level and rename. */
+	UnrealCanvasSpatialAnnotation::FTargetTracking GTargetTracking;
+
+	/** Display state of the viewports at the last gather, as GetDisplayState returns it */
+	uint32 GLastDisplayState = 0;
+
+	/** Returns the display state: one bit per visible group, then one for the labels and one for the overlay */
+	uint32 GetDisplayState(const FSceneCaptureService& InCaptureService)
+	{
+		uint32 State = 0;
+		const UnrealCanvasSpatialAnnotation::FGroupState& Groups = UnrealCanvasSpatialAnnotation::GroupState();
+		for (int32 GroupIndex = 0; GroupIndex < UnrealCanvasAnnotationGroups::Count; ++GroupIndex)
+		{
+			State |= Groups.Visible[GroupIndex] ? 1u << GroupIndex : 0u;
+		}
+		State |= UnrealCanvasSpatialAnnotation::AreLabelsVisible() ? 1u << UnrealCanvasAnnotationGroups::Count : 0u;
+		State |= InCaptureService.IsShowAnnotationsInViewport() ? 1u << (UnrealCanvasAnnotationGroups::Count + 1) : 0u;
+		return State;
+	}
 }
 
 void FUnrealCanvasSpatialAnnotationsEditorModule::StartupModule()
 {
-	UnrealCanvasSpatialAnnotation::RegisterViewportToolbar();
+	// The settings object reads these console variables back when it is created, after this. Only keys that name a
+	// console variable are set, because the section also holds plain settings.
+	UE::ConfigUtilities::ForEachCVarInSectionFromIni(TEXT("/Script/UnrealCanvasAnnotationsEditor.UnrealCanvasSpatialAnnotationsSettings"), *GEditorPerProjectIni,
+		[](IConsoleVariable* CVar, const FString& /*Key*/, const FString& Value)
+		{
+			CVar->Set(*Value, ECVF_SetByProjectSetting);
+		});
+
+	FSlateStyleRegistry::RegisterSlateStyle(FUnrealCanvasSpatialAnnotationStyle::Get());
+	UE::Doodle::FModeRegistry::Get().RegisterMode<FUnrealCanvasSpatialAnnotationMode>();
+	UnrealCanvasSpatialAnnotation::RegisterDoodleShareTargets();
+
 	UnrealCanvasSpatialAnnotation::RegisterLabelDrawing();
 
 	GatherTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateRaw(this, &FUnrealCanvasSpatialAnnotationsEditorModule::TickGather), 0.0f);
 
-	// Transient annotations must survive a level save without appearing in it, so they are lifted off
-	// their owners for the duration of one. External (One File Per Actor) saves never reach the world
-	// delegates, so both pairs are needed to cover a World Partition level.
+	// The annotation stencil on a target must not be saved with it, so it is lifted off for the duration
+	// of a save. External (One File Per Actor) saves never reach the world delegates, so both pairs are
+	// needed to cover a World Partition level.
 	OnPreSaveWorldHandle = UE::Editor::World::OnPreSave.AddLambda(
-		[](UWorld* World, FObjectPreSaveContext) { UnrealCanvasSpatialAnnotation::ScrubTransientAnnotationsForSave(World); });
+		[](UWorld* World, FObjectPreSaveContext) { UnrealCanvasSpatialAnnotation::ScrubAnnotationsForSave(World); });
 	OnPostSaveWorldHandle = FEditorDelegates::PostSaveWorldWithContext.AddLambda(
-		[](UWorld*, FObjectPostSaveContext) { UnrealCanvasSpatialAnnotation::RestoreTransientAnnotationsAfterSave(); });
+		[](UWorld*, FObjectPostSaveContext) { UnrealCanvasSpatialAnnotation::RestoreAnnotationsAfterSave(); });
 	OnPreSaveExternalActorsHandle = FEditorDelegates::PreSaveExternalActors.AddStatic(
-		&UnrealCanvasSpatialAnnotation::ScrubTransientAnnotationsForSave);
+		&UnrealCanvasSpatialAnnotation::ScrubAnnotationsForSave);
 	OnPostSaveExternalActorsHandle = FEditorDelegates::PostSaveExternalActors.AddLambda(
-		[](UWorld*) { UnrealCanvasSpatialAnnotation::RestoreTransientAnnotationsAfterSave(); });
+		[](UWorld*) { UnrealCanvasSpatialAnnotation::RestoreAnnotationsAfterSave(); });
 
 	OnEngineInitCompleteHandle = FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(
 		this, &FUnrealCanvasSpatialAnnotationsEditorModule::LateStartup);
@@ -111,11 +156,26 @@ void FUnrealCanvasSpatialAnnotationsEditorModule::LateStartup()
 	// Slate does not exist at StartupModule, so the label click handler is installed here.
 	UnrealCanvasSpatialAnnotation::RegisterLabelClickHandling();
 
+	// Not at PostConfigInit: the first command registered loads and caches every user key binding.
+	FUnrealCanvasSpatialAnnotationCommands::Register();
+
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-	PropertyEditor.RegisterCustomClassLayout(
-		AUnrealCanvasSpatialAnnotationActor::StaticClass()->GetFName(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FUnrealCanvasSpatialAnnotationActorDetails::MakeInstance));
+	for (const UClass* AnnotationActorClass : { AUnrealCanvasSpatialAnnotationActor::StaticClass(), AUnrealCanvasSpatialAnnotationTargetActor::StaticClass() })
+	{
+		PropertyEditor.RegisterCustomClassLayout(
+			AnnotationActorClass->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FUnrealCanvasSpatialAnnotationActorDetails::MakeInstance));
+	}
 	PropertyEditor.NotifyCustomizationModuleChanged();
+
+	UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule& LocatorEditorModule =
+		FModuleManager::LoadModuleChecked<UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule>("UniversalObjectLocatorEditor");
+	LocatorEditorModule.RegisterLocatorEditor(FUnrealCanvasAnnotationSpawnableLocatorFragment::GetPrimaryEditorType(), MakeShared<FUnrealCanvasAnnotationSpawnableLocatorEditor>());
+
+	SUnrealCanvasSpatialAnnotationList::RegisterTabSpawner();
+
+	// GEngine, which the tracking listens to for new actors, is not up at PostConfigInit.
+	GTargetTracking.Register();
 }
 
 void FUnrealCanvasSpatialAnnotationsEditorModule::RegisterTools()
@@ -207,6 +267,11 @@ bool FUnrealCanvasSpatialAnnotationsEditorModule::TickGather(float /*DeltaTime*/
 	}
 
 	UnrealCanvasSpatialAnnotation::ReconcileAbandonedSaveScrub();
+	GTargetTracking.Tick();
+
+	// Those annotation actors are locked, so the gizmo would move nothing. This tick runs after the selection changes and
+	// before the next viewport draw.
+	UnrealCanvasSpatialAnnotation::HideGizmoForTargetAnnotations();
 
 	FSceneCaptureService& CaptureService = FSceneCaptureService::Get();
 
@@ -216,6 +281,16 @@ bool FUnrealCanvasSpatialAnnotationsEditorModule::TickGather(float /*DeltaTime*/
 	// Collect once per tick and reuse the list for every op below.
 	TArray<UUnrealCanvasSpatialAnnotationComponent*> AnnotationComponents;
 	UnrealCanvasSpatialAnnotation::CollectAnnotations(World, AnnotationComponents);
+
+	// Checked on the list above, as old annotations also arrive through World Partition loads, level instance
+	// edits and pastes, without a map open or level added event. Not in PIE: a conversion dirties packages,
+	// which the user expects only from edits. Not in commandlets: a build must not change content.
+	if (!GEditor->PlayWorld && !IsRunningCommandlet()
+		&& UnrealCanvasSpatialAnnotation::ConvertLegacyAnnotations(AnnotationComponents) > 0)
+	{
+		AnnotationComponents.Reset();
+		UnrealCanvasSpatialAnnotation::CollectAnnotations(World, AnnotationComponents);
+	}
 	SET_DWORD_STAT(STAT_UnrealCanvasAnnotationsFound, AnnotationComponents.Num());
 
 	UnrealCanvasSpatialAnnotation::EnsureObjectIdsAssigned(AnnotationComponents);
@@ -242,32 +317,29 @@ bool FUnrealCanvasSpatialAnnotationsEditorModule::TickGather(float /*DeltaTime*/
 	CaptureService.SetClientGate(Overlay, ECaptureGate::Stencil,    bHaveMatte);
 	CaptureService.SetClientGate(Overlay, ECaptureGate::StencilIds, bHaveStencil);
 
-	const bool bHaveAnnotations = (Proxies.Num() > 0 || AnnotationColorMap.Num() > 0);
-	const bool bHaveContent     = (Proxies.Num() > 0 || bHaveMatte);
-	if (bHaveContent && !bCaptureRefHeld)
+	if (bHaveMatte && !bCaptureRefHeld)
 	{
 		bCaptureRefHeld = true;
 		CaptureService.AddCaptureRef(FSceneCaptureService::ECaptureClient::EditorOverlay);
 	}
-	else if (!bHaveContent && bCaptureRefHeld)
+	else if (!bHaveMatte && bCaptureRefHeld)
 	{
 		bCaptureRefHeld = false;
 		CaptureService.ReleaseCaptureRef(FSceneCaptureService::ECaptureClient::EditorOverlay);
 	}
 
-	if (bHaveAnnotations && !bDisplayAutoStarted)
+	// Turns the overlay on the first time there is something to show. Only the user turns it off.
+	if (bHaveMatte && !bDisplayAutoStarted)
 	{
 		bDisplayAutoStarted = true;
 		CaptureService.SetShowAnnotationsInViewport(true);
 	}
-	else if (!bHaveAnnotations && bDisplayAutoStarted)
-	{
-		bDisplayAutoStarted = false;
-		CaptureService.SetShowAnnotationsInViewport(false);
-	}
 
-	const bool bWantContinuousRedraw = bHaveContent
+	const bool bWantContinuousRedraw = bHaveMatte
 		&& (UnrealCanvasSpatialAnnotation::AreLabelsVisible() || CaptureService.IsShowAnnotationsInViewport());
+	const uint32 DisplayState = GetDisplayState(CaptureService);
+	const bool bDisplayChanged = DisplayState != GLastDisplayState;
+	GLastDisplayState = DisplayState;
 	{
 		FLevelEditorViewportClient* ChosenViewportClient = nullptr;
 		if (FLevelEditorViewportClient* Active = GCurrentLevelEditingViewportClient;
@@ -287,7 +359,8 @@ bool FUnrealCanvasSpatialAnnotationsEditorModule::TickGather(float /*DeltaTime*/
 			{
 				ChosenViewportClient = ViewportClient;
 			}
-			if (bWantContinuousRedraw && !ViewportClient->IsRealtime())
+			// Invalidated viewports draw even while Slate throttles, as with a menu open
+			if (bDisplayChanged || (bWantContinuousRedraw && !ViewportClient->IsRealtime()))
 			{
 				ViewportClient->Invalidate(/*bInvalidateChildViews*/ false, /*bInvalidateHitProxies*/ false);
 			}
@@ -317,6 +390,15 @@ bool FUnrealCanvasSpatialAnnotationsEditorModule::TickGather(float /*DeltaTime*/
 
 void FUnrealCanvasSpatialAnnotationsEditorModule::ShutdownModule()
 {
+	UnrealCanvasSpatialAnnotation::UnregisterDoodleShareTargets();
+	if (UE::Doodle::FModeRegistry* ModeRegistry = UE::Doodle::FModeRegistry::GetPtr())
+	{
+		ModeRegistry->UnregisterMode<FUnrealCanvasSpatialAnnotationMode>();
+	}
+	FUnrealCanvasSpatialAnnotationCommands::Unregister();
+	FSlateStyleRegistry::UnRegisterSlateStyle(FUnrealCanvasSpatialAnnotationStyle::Get());
+	FUnrealCanvasSpatialAnnotationStyle::TearDown();
+
 	if (GatherTickerHandle.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(GatherTickerHandle);
@@ -366,13 +448,23 @@ void FUnrealCanvasSpatialAnnotationsEditorModule::ShutdownModule()
 		OnPostSaveExternalActorsHandle.Reset();
 	}
 
-	UnrealCanvasSpatialAnnotation::ShutdownViewportToolbar();
 	UnrealCanvasSpatialAnnotation::UnregisterLabelDrawing();
 
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")) && UObjectInitialized() && !IsEngineExitRequested())
 	{
 		FPropertyEditorModule& PropertyEditor = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 		PropertyEditor.UnregisterCustomClassLayout(AUnrealCanvasSpatialAnnotationActor::StaticClass()->GetFName());
+		PropertyEditor.UnregisterCustomClassLayout(AUnrealCanvasSpatialAnnotationTargetActor::StaticClass()->GetFName());
+	}
+	if (bLateStartupDone)
+	{
+		if (UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule* LocatorEditorModule =
+			FModuleManager::GetModulePtr<UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule>("UniversalObjectLocatorEditor"))
+		{
+			LocatorEditorModule->UnregisterLocatorEditor(FUnrealCanvasAnnotationSpawnableLocatorFragment::GetPrimaryEditorType());
+		}
+		SUnrealCanvasSpatialAnnotationList::UnregisterTabSpawner();
+		GTargetTracking.Unregister();
 	}
 	bLateStartupDone = false;
 

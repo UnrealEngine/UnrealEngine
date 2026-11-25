@@ -31,6 +31,7 @@ namespace UnrealCanvasSpatialAnnotation
 		}
 
 #if WITH_EDITOR
+		/** Builds the same graph as the M_AnnotationProxy asset, for when the asset is missing. */
 		UMaterialInterface* BuildProgrammaticMaterial()
 		{
 			UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
@@ -78,15 +79,20 @@ namespace UnrealCanvasSpatialAnnotation
 			return GCachedBaseMaterial.Get();
 		}
 
-		UMaterialInterface* Result = nullptr;
+		// The saved asset keeps one DDC key, so its shaders load from the cache instead of compiling each session.
+		UMaterialInterface* Result = LoadObject<UMaterialInterface>(nullptr, TEXT("/UnrealCanvasAnnotations/Materials/M_AnnotationProxy.M_AnnotationProxy"), nullptr, LOAD_NoWarn);
+
 #if WITH_EDITOR
-		Result = BuildProgrammaticMaterial();
+		if (!Result)
+		{
+			Result = BuildProgrammaticMaterial();
+		}
 #endif
 		if (!Result)
 		{
 			Result = LoadFallback();
 			UE_LOGF(LogUnrealCanvasAnnotationMaterial, Warning,
-				"[UnrealCanvasSpatialAnnotation] Programmatic annotation material unavailable; using BasicShapeMaterial fallback (cube renders opaque/untinted).");
+				"[UnrealCanvasSpatialAnnotation] Annotation material unavailable; using BasicShapeMaterial fallback (cube renders opaque/untinted).");
 		}
 
 		GCachedBaseMaterial.Reset(Result);

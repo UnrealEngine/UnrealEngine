@@ -5,9 +5,12 @@
 #include "UnrealCanvasSpatialAnnotationComponent.h"
 #include "UnrealCanvasSpatialAnnotationRegistry.h"
 #include "UnrealCanvasSpatialAnnotationsSettings.h"
+#include "UnrealCanvasSpatialAnnotationTargetActor.h"
 
 #include "Editor.h"
+#include "EditorModeManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "LevelEditorViewport.h"
 #include "GameFramework/Actor.h"
@@ -29,6 +32,8 @@
 #include "Misc/ScopeExit.h"
 
 #define LOCTEXT_NAMESPACE "UnrealCanvasSpatialAnnotation"
+
+DEFINE_LOG_CATEGORY_STATIC(LogUnrealCanvasAnnotationOps, Log, All);
 
 DEFINE_STAT(STAT_UnrealCanvasAnnotationTickGather);
 DEFINE_STAT(STAT_UnrealCanvasAnnotationGather);
@@ -154,6 +159,22 @@ namespace UnrealCanvasSpatialAnnotation
 		EnsureObjectIdsAssigned(All);
 	}
 
+	/** Labels the annotation's actor after its ObjectId. Sequencer names the actor's binding after its label. */
+	static void LabelAnnotationActor(const UUnrealCanvasSpatialAnnotationComponent* C)
+	{
+		AActor* Owner = C ? C->GetOwner() : nullptr;
+		if (!C || !IsAnnotationActor(Owner))
+		{
+			return;
+		}
+		const FString Label = FString::Printf(TEXT("3D Annotation #%d"), C->ObjectId);
+		if (Owner->GetActorLabel() != Label)
+		{
+			// Never dirties the level on its own; the label saves with the actor's next change.
+			Owner->SetActorLabel(Label, /*bMarkDirty*/ false);
+		}
+	}
+
 	void EnsureObjectIdsAssigned(const TArray<UUnrealCanvasSpatialAnnotationComponent*>& All)
 	{
 		TSet<int32> Used;
@@ -175,13 +196,14 @@ namespace UnrealCanvasSpatialAnnotation
 				}
 				C->ObjectId = Next;
 				Used.Add(Next);
+				LabelAnnotationActor(C);
 			}
 		}
 	}
 
-	FVector DefaultSpawnLocation(FLevelEditorViewportClient* ViewportClient)
+	FVector DefaultSpawnLocation()
 	{
-		FLevelEditorViewportClient* VC = ViewportClient ? ViewportClient : GCurrentLevelEditingViewportClient;
+		const FLevelEditorViewportClient* VC = GCurrentLevelEditingViewportClient;
 		if (VC && VC->IsPerspective())
 		{
 			return VC->GetViewLocation() + VC->GetViewRotation().Vector() * 300.0f;
@@ -189,10 +211,93 @@ namespace UnrealCanvasSpatialAnnotation
 		return FVector::ZeroVector;
 	}
 
+	bool IsAnnotationActor(const AActor* Actor)
+	{
+		return Actor && (Actor->IsA<AUnrealCanvasSpatialAnnotationActor>() || Actor->IsA<AUnrealCanvasSpatialAnnotationTargetActor>());
+	}
+
+	bool IsProxyAnnotation(const UUnrealCanvasSpatialAnnotationComponent* C)
+	{
+		const AActor* Owner = C ? C->GetOwner() : nullptr;
+		return Owner && Owner->IsA<AUnrealCanvasSpatialAnnotationActor>();
+	}
+
+	bool IsInReadOnlyLevelInstance(const AActor* Actor)
+	{
+		return Actor && Actor->IsInLevelInstance() && !Actor->IsInEditLevelInstance();
+	}
+
+	bool CanAnnotateActor(const AActor* Actor)
+	{
+		if (!Actor || IsAnnotationActor(Actor) || IsInReadOnlyLevelInstance(Actor))
+		{
+			return false;
+		}
+		// An actor without a primitive component has nothing to mark in the matte.
+		TInlineComponentArray<UPrimitiveComponent*> Primitives(Actor);
+		return !Primitives.IsEmpty();
+	}
+
+	UUnrealCanvasSpatialAnnotationComponent* FindAnnotationForTarget(UWorld* World, AActor* Actor)
+	{
+		if (!Actor)
+		{
+			return nullptr;
+		}
+		TArray<UUnrealCanvasSpatialAnnotationComponent*> All;
+		CollectAnnotations(World, All);
+		for (UUnrealCanvasSpatialAnnotationComponent* C : All)
+		{
+			if (C && C->HasTarget() && C->GetResolvedTarget() == Actor)
+			{
+				return C;
+			}
+		}
+		return nullptr;
+	}
+
+	void FindAnnotationsTargeting(UWorld* World, const AActor* Actor, TArray<UUnrealCanvasSpatialAnnotationComponent*>& Out)
+	{
+		if (!World || !World->IsInitialized())
+		{
+			return;
+		}
+		if (UUnrealCanvasSpatialAnnotationRegistry* Registry = World->GetSubsystem<UUnrealCanvasSpatialAnnotationRegistry>())
+		{
+			Registry->FindAnnotationsTargeting(Actor, Out);
+		}
+	}
+
+	FBox GetAnnotationBounds(UUnrealCanvasSpatialAnnotationComponent* C)
+	{
+		if (!C)
+		{
+			return FBox(ForceInit);
+		}
+		if (C->HasTarget())
+		{
+			UObject* Resolved = C->GetResolvedTarget();
+			if (const UPrimitiveComponent* Component = Cast<UPrimitiveComponent>(Resolved))
+			{
+				return Component->Bounds.GetBox();
+			}
+			const AActor* TargetActor = Cast<AActor>(Resolved);
+			return TargetActor ? TargetActor->GetComponentsBoundingBox(true) : FBox(ForceInit);
+		}
+		const AActor* Owner = C->GetOwner();
+		return Owner ? Owner->GetComponentsBoundingBox(true) : FBox(ForceInit);
+	}
+
 	void AssignStencilId(UUnrealCanvasSpatialAnnotationComponent* C)
 	{
+		if (C && C->HasTarget())
+		{
+			C->RefreshTargetMarking();
+			return;
+		}
+		// A proxy marks its own mesh with stencil 0, which keeps it clickable while its main pass is off.
 		AActor* Owner = C ? C->GetOwner() : nullptr;
-		if (!Owner)
+		if (!C || !Owner)
 		{
 			return;
 		}
@@ -292,85 +397,115 @@ namespace UnrealCanvasSpatialAnnotation
 		}
 	}
 
-	UUnrealCanvasSpatialAnnotationComponent* AnnotateExistingActor(AActor* Target, const FString& Prompt, const FLinearColor& Color, bool bShowLabel)
+	UUnrealCanvasSpatialAnnotationComponent* SpawnTargetAnnotation(AActor* Target, const FString& ComponentName, bool bPersist)
 	{
-		if (!Target)
+		UWorld* World = Target ? Target->GetWorld() : nullptr;
+		ULevel* Level = Target ? Target->GetLevel() : nullptr;
+		if (!Target || !World || !Level)
 		{
 			return nullptr;
 		}
-
-		UUnrealCanvasSpatialAnnotationComponent* C = Target->FindComponentByClass<UUnrealCanvasSpatialAnnotationComponent>();
-		// Re-annotating keeps the persistence the annotation was created with; only a new one reads the setting.
-		const bool bPersist = C ? !IsAnnotationTransient(C) : ShouldPersistNewAnnotations();
-
-		// A scratch annotation must leave the level it is borrowing clean, undirtied included.
-		Target->Modify(/*bAlwaysMarkDirty*/ bPersist);
-
-		if (!C)
+		FActorSpawnParameters SpawnParams;
+		// Same level as the target, so the locator resolves through the streaming level, level instances included.
+		SpawnParams.OverrideLevel = Level;
+		if (!bPersist)
 		{
-			C = NewObject<UUnrealCanvasSpatialAnnotationComponent>(
-				Target, NAME_None, bPersist ? RF_Transactional : (RF_Transactional | RF_Transient));
-			if (!C)
-			{
-				return nullptr;
-			}
-			if (USceneComponent* Root = Target->GetRootComponent())
-			{
-				C->SetupAttachment(Root);
-			}
-			C->RegisterComponent();
-			if (!Target->GetInstanceComponents().Contains(C))
-			{
-				Target->AddInstanceComponent(C);
-			}
+			SpawnParams.ObjectFlags |= RF_Transient;
 		}
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SpawnParams.bHideFromSceneOutliner = true;
 
-		// The actor's Modify above does not snapshot the component, so re-annotating would not undo.
-		C->Modify(/*bAlwaysMarkDirty*/ bPersist);
-		C->Prompt      = Prompt;
-		C->bShowLabel  = bShowLabel;
-		C->Group      = GroupState().ActiveGroup;
-		C->ApplyGroupColor();
-		C->RenderPath = EUnrealCanvasAnnotationRenderPath::SceneStencil;
-		if (C->ObjectId <= 0)
+		AUnrealCanvasSpatialAnnotationTargetActor* AnnotationActor = World->SpawnActor<AUnrealCanvasSpatialAnnotationTargetActor>(
+			AUnrealCanvasSpatialAnnotationTargetActor::StaticClass(), Target->GetActorLocation(), FRotator::ZeroRotator, SpawnParams);
+		if (!AnnotationActor || !AnnotationActor->Annotation)
 		{
-			C->ObjectId = AllocateObjectId(Target->GetWorld());
+			return nullptr;
 		}
-		AssignStencilId(C);
-
+		UUnrealCanvasSpatialAnnotationComponent* C = AnnotationActor->Annotation;
+		C->ObjectId = AllocateObjectId(World);
+		LabelAnnotationActor(C);
+		C->SetTarget(Target, ComponentName);
 		if (bPersist)
 		{
-			Target->MarkPackageDirty();
+			AnnotationActor->MarkPackageDirty();
 		}
 		return C;
 	}
 
-	static int32 ApplyToSelectedActors(const FString& Prompt, bool bShowLabel, const FText& TransactionLabel)
+	UUnrealCanvasSpatialAnnotationComponent* AnnotateExistingActor(AActor* Target, const FString& Prompt, bool bShowLabel)
 	{
-		if (!GEditor)
+		UWorld* World = Target ? Target->GetWorld() : nullptr;
+		ULevel* Level = Target ? Target->GetLevel() : nullptr;
+		if (!World || !Level || !CanAnnotateActor(Target))
 		{
-			return 0;
+			return nullptr;
 		}
-		USelection* Selection = GEditor->GetSelectedActors();
-		if (!Selection)
+
+		// SpawnActor only records the level when a transaction is open, so the spawn would not undo.
+		const FScopedTransaction Transaction(LOCTEXT("AnnotateActorTx", "Annotate Actor"));
+
+		UUnrealCanvasSpatialAnnotationComponent* C = FindAnnotationForTarget(World, Target);
+		// Re-annotating keeps the persistence the annotation was created with; only a new one reads the setting.
+		const bool bPersist = C ? !IsAnnotationTransient(C) : ShouldPersistNewAnnotations();
+		if (C)
 		{
-			return 0;
-		}
-		TArray<AActor*> Selected;
-		Selection->GetSelectedObjects<AActor>(Selected);
-		if (Selected.Num() == 0)
-		{
-			return 0;
-		}
-		const FScopedTransaction Transaction(TransactionLabel);
-		int32 Count = 0;
-		for (AActor* A : Selected)
-		{
-			if (!A || A->IsA(AUnrealCanvasSpatialAnnotationActor::StaticClass()))
+			C->Modify(/*bAlwaysMarkDirty*/ bPersist);
+			if (AActor* AnnotationActor = C->GetOwner())
 			{
-				continue;
+				AnnotationActor->Modify(/*bAlwaysMarkDirty*/ bPersist);
 			}
-			if (AnnotateExistingActor(A, Prompt, FLinearColor::White, bShowLabel))
+		}
+		else
+		{
+			C = SpawnTargetAnnotation(Target, FString(), bPersist);
+			if (!C)
+			{
+				return nullptr;
+			}
+		}
+
+		C->Prompt     = Prompt;
+		C->bShowLabel = bShowLabel;
+		C->Group      = GroupState().ActiveGroup;
+		C->ApplyGroupColor();
+		if (C->ObjectId <= 0)
+		{
+			C->ObjectId = AllocateObjectId(World);
+		}
+		AssignStencilId(C);
+		return C;
+	}
+
+	int32 TagActors(TConstArrayView<AActor*> Actors)
+	{
+		TArray<AActor*> Targets;
+		for (AActor* A : Actors)
+		{
+			if (A && !IsAnnotationActor(A))
+			{
+				Targets.Add(A);
+			}
+		}
+		if (Targets.IsEmpty())
+		{
+			return 0;
+		}
+
+		const EUnrealCanvasAnnotationGroup Group = GroupState().ActiveGroup;
+		const FScopedTransaction Transaction(LOCTEXT("TagActors", "Tag Actors"));
+		int32 Count = 0;
+		for (AActor* A : Targets)
+		{
+			// Tagging must not wipe a prompt the user typed.
+			if (UUnrealCanvasSpatialAnnotationComponent* Existing = FindAnnotationForTarget(A->GetWorld(), A))
+			{
+				if (Existing->Group != Group)
+				{
+					UpdateAnnotation(Existing, {}, Group);
+				}
+				++Count;
+			}
+			else if (AnnotateExistingActor(A, FString()))
 			{
 				++Count;
 			}
@@ -382,14 +517,35 @@ namespace UnrealCanvasSpatialAnnotation
 		return Count;
 	}
 
-	int32 AnnotateSelectedActors(UWorld* World, const FString& Prompt, const FLinearColor& Color)
+	int32 TagSelectedActors()
 	{
-		return ApplyToSelectedActors(Prompt, /*bShowLabel*/ true, LOCTEXT("AnnotateSelected", "Annotate Selected Actors"));
+		USelection* Selection = GEditor ? GEditor->GetSelectedActors() : nullptr;
+		if (!Selection)
+		{
+			return 0;
+		}
+		TArray<AActor*> Selected;
+		Selection->GetSelectedObjects<AActor>(Selected);
+		return TagActors(Selected);
 	}
 
-	int32 TagSelectedActors(UWorld* World)
+	void HideGizmoForTargetAnnotations()
 	{
-		return ApplyToSelectedActors(FString(), /*bShowLabel*/ false, LOCTEXT("TagSelected", "Tag Selected Actors"));
+		USelection* Selection = GEditor ? GEditor->GetSelectedActors() : nullptr;
+		FEditorModeTools& ModeTools = GLevelEditorModeTools();
+		if (!Selection || !ModeTools.SelectionHasSceneComponent())
+		{
+			return;
+		}
+		for (FSelectionIterator It(*Selection); It; ++It)
+		{
+			const AActor* Actor = Cast<AActor>(*It);
+			if (Actor && !Actor->IsA<AUnrealCanvasSpatialAnnotationTargetActor>() && Actor->FindComponentByClass<USceneComponent>())
+			{
+				return;
+			}
+		}
+		ModeTools.SetSelectionHasSceneComponent(false);
 	}
 
 	bool RemoveAnnotation(UUnrealCanvasSpatialAnnotationComponent* C)
@@ -411,17 +567,17 @@ namespace UnrealCanvasSpatialAnnotation
 			}
 		};
 
-		// A custom-placed annotation owns its actor; one on an existing actor must undo its stencil.
-		if (AUnrealCanvasSpatialAnnotationActor* Proxy = Cast<AUnrealCanvasSpatialAnnotationActor>(C->GetOwner()))
+		// An annotation owns its actor; a component saved on a scene actor must undo its stencil.
+		if (AActor* AnnotationActor = C->GetOwner(); IsAnnotationActor(AnnotationActor))
 		{
-			Proxy->SetFlags(RF_Transactional);
-			Proxy->Modify(/*bAlwaysMarkDirty*/ bPersisted);
+			AnnotationActor->SetFlags(RF_Transactional);
+			AnnotationActor->Modify(/*bAlwaysMarkDirty*/ bPersisted);
 			// Destroy() does not deselect, and a second Remove Selected would report them removed again.
 			if (GEditor)
 			{
-				GEditor->SelectActor(Proxy, /*bInSelected*/ false, /*bNotify*/ false);
+				GEditor->SelectActor(AnnotationActor, /*bInSelected*/ false, /*bNotify*/ false);
 			}
-			return Proxy->Destroy();
+			return AnnotationActor->Destroy();
 		}
 		if (AActor* Owner = C->GetOwner())
 		{
@@ -463,26 +619,70 @@ namespace UnrealCanvasSpatialAnnotation
 		return Count;
 	}
 
-	static int32 RemoveAnnotationsFromActors(UWorld* World, TConstArrayView<AActor*> Actors, const FText& TransactionLabel)
+	/**
+	 * Appends the annotations of Actors in World, in actor order and each once. An annotation actor gives its own
+	 * annotation, and a scene actor gives the annotations that mark it. Actors outside World give nothing.
+	 */
+	static void CollectAnnotationsOfActors(UWorld* World, TConstArrayView<AActor*> Actors, TArray<UUnrealCanvasSpatialAnnotationComponent*>& Out)
 	{
-		// Gather first: removing a proxy destroys the actor being iterated, and may destroy a sibling.
-		TArray<TWeakObjectPtr<UUnrealCanvasSpatialAnnotationComponent>> Doomed;
-		for (AActor* A : Actors)
+		// A null World collects nothing, not everything.
+		if (!World || Actors.IsEmpty())
 		{
-			// A null World removes nothing, not everything.
-			if (!A || !World || A->GetWorld() != World)
+			return;
+		}
+
+		// One pass over the annotations, so many actors cost no more than a few.
+		TArray<UUnrealCanvasSpatialAnnotationComponent*> All;
+		CollectAnnotations(World, All);
+		TMap<const AActor*, TArray<UUnrealCanvasSpatialAnnotationComponent*>> ByTarget;
+		for (UUnrealCanvasSpatialAnnotationComponent* C : All)
+		{
+			if (const AActor* Target = C && C->HasTarget() ? C->GetResolvedTargetActor() : nullptr)
+			{
+				ByTarget.FindOrAdd(Target).Add(C);
+			}
+		}
+
+		TSet<UUnrealCanvasSpatialAnnotationComponent*> Added;
+		const auto AddOnce = [&Out, &Added](UUnrealCanvasSpatialAnnotationComponent* C)
+		{
+			bool bAlreadyAdded = false;
+			Added.Add(C, &bAlreadyAdded);
+			if (!bAlreadyAdded)
+			{
+				Out.Add(C);
+			}
+		};
+		for (AActor* Actor : Actors)
+		{
+			if (!Actor || Actor->GetWorld() != World)
 			{
 				continue;
 			}
-			TInlineComponentArray<UUnrealCanvasSpatialAnnotationComponent*> Components(A);
-			for (UUnrealCanvasSpatialAnnotationComponent* C : Components)
+			if (const TArray<UUnrealCanvasSpatialAnnotationComponent*>* Marking = IsAnnotationActor(Actor) ? nullptr : ByTarget.Find(Actor))
+			{
+				for (UUnrealCanvasSpatialAnnotationComponent* C : *Marking)
+				{
+					AddOnce(C);
+				}
+			}
+			TInlineComponentArray<UUnrealCanvasSpatialAnnotationComponent*> Owned(Actor);
+			for (UUnrealCanvasSpatialAnnotationComponent* C : Owned)
 			{
 				if (C)
 				{
-					Doomed.Add(C);
+					AddOnce(C);
 				}
 			}
 		}
+	}
+
+	static int32 RemoveAnnotationsFromActors(UWorld* World, TConstArrayView<AActor*> Actors, const FText& TransactionLabel)
+	{
+		TArray<UUnrealCanvasSpatialAnnotationComponent*> Found;
+		CollectAnnotationsOfActors(World, Actors, Found);
+		// Gathered first, and weak: removing a proxy destroys its actor, and may destroy a sibling.
+		const TArray<TWeakObjectPtr<UUnrealCanvasSpatialAnnotationComponent>> Doomed(Found);
 		if (Doomed.Num() == 0)
 		{
 			return 0;
@@ -555,13 +755,12 @@ namespace UnrealCanvasSpatialAnnotation
 				continue;
 			}
 
-			if (AUnrealCanvasSpatialAnnotationActor* Proxy = Cast<AUnrealCanvasSpatialAnnotationActor>(Owner))
+			if (IsAnnotationActor(Owner))
 			{
-				Proxy->Modify();
-				Proxy->ClearFlags(RF_Transient);
-				Proxy->SetFlags(RF_Transactional);
-				Proxy->SetListedInSceneOutliner(true);
-				TInlineComponentArray<UActorComponent*> Comps(Proxy);
+				Owner->Modify();
+				Owner->ClearFlags(RF_Transient);
+				Owner->SetFlags(RF_Transactional);
+				TInlineComponentArray<UActorComponent*> Comps(Owner);
 				for (UActorComponent* Comp : Comps)
 				{
 					if (Comp)
@@ -570,7 +769,13 @@ namespace UnrealCanvasSpatialAnnotation
 						Comp->SetFlags(RF_Transactional);
 					}
 				}
-				Proxy->MarkPackageDirty();
+				// A transient spawn gets no actor package, so a One File Per Actor level would never save it.
+				const ULevel* Level = Owner->GetLevel();
+				if (Level && Level->IsUsingExternalActors() && Owner->SupportsExternalPackaging())
+				{
+					Owner->SetPackageExternal(true);
+				}
+				Owner->MarkPackageDirty();
 			}
 			else
 			{
@@ -605,8 +810,8 @@ namespace UnrealCanvasSpatialAnnotation
 		{
 			return false;
 		}
-		// A proxy is transient with the actor it owns; on an existing actor only the component is ours.
-		return Owner->IsA<AUnrealCanvasSpatialAnnotationActor>()
+		// An annotation is transient with the actor it owns; on a scene actor only the component is ours.
+		return IsAnnotationActor(Owner)
 			? Owner->HasAnyFlags(RF_Transient)
 			: C->HasAnyFlags(RF_Transient);
 	}
@@ -631,11 +836,11 @@ namespace UnrealCanvasSpatialAnnotation
 		return GTransientAnnotationCount;
 	}
 
-	// Components lifted off their owners by the last Scrub, in the order they were lifted.
+	// Annotations whose target stencil the last Scrub lifted, in the order they were lifted.
 	static TArray<TWeakObjectPtr<UUnrealCanvasSpatialAnnotationComponent>> GScrubbedForSave;
 	static int32 GScrubDepth = 0;
 
-	void ScrubTransientAnnotationsForSave(UWorld* World)
+	void ScrubAnnotationsForSave(UWorld* World)
 	{
 		// A One File Per Actor save brackets the world save inside itself, so restoring on the inner
 		// pair would put the stencil back before the actor packages are written. Only the outermost wins.
@@ -652,21 +857,17 @@ namespace UnrealCanvasSpatialAnnotation
 		CollectAnnotations(World, All);
 		for (UUnrealCanvasSpatialAnnotationComponent* C : All)
 		{
-			AActor* Owner = C ? C->GetOwner() : nullptr;
-			// A transient proxy actor is skipped by the save wholesale, so only annotated actors need this.
-			if (!Owner || !IsAnnotationTransient(C) || Owner->IsA<AUnrealCanvasSpatialAnnotationActor>())
+			// bRenderCustomDepth/CustomDepthStencilValue live on the target's own meshes, so a save of the
+			// target's package would otherwise record the stencil. Scratch annotation actors skip the save on their own.
+			if (C && C->HasTarget())
 			{
-				continue;
+				C->RestoreTargetMarking();
+				GScrubbedForSave.Add(C);
 			}
-			Owner->RemoveInstanceComponent(C);
-			// bRenderCustomDepth/CustomDepthStencilValue live on the SAVED actor's meshes, so a scratch
-			// annotation would otherwise leave its stencil baked into the level.
-			ClearStencilId(Owner);
-			GScrubbedForSave.Add(C);
 		}
 	}
 
-	void RestoreTransientAnnotationsAfterSave()
+	void RestoreAnnotationsAfterSave()
 	{
 		GScrubDepth = FMath::Max(0, GScrubDepth - 1);
 		if (GScrubDepth > 0)
@@ -677,14 +878,10 @@ namespace UnrealCanvasSpatialAnnotation
 		// PERSISTENT world, so a world check here would skip -- and then discard -- every entry.
 		for (const TWeakObjectPtr<UUnrealCanvasSpatialAnnotationComponent>& Weak : GScrubbedForSave)
 		{
-			UUnrealCanvasSpatialAnnotationComponent* C = Weak.Get();
-			AActor* Owner = C ? C->GetOwner() : nullptr;
-			if (!Owner)
+			if (UUnrealCanvasSpatialAnnotationComponent* C = Weak.Get())
 			{
-				continue;
+				C->RefreshTargetMarking();
 			}
-			Owner->AddInstanceComponent(C);
-			AssignStencilId(C);
 		}
 		GScrubbedForSave.Reset();
 	}
@@ -699,7 +896,7 @@ namespace UnrealCanvasSpatialAnnotation
 			return;
 		}
 		GScrubDepth = 1;
-		RestoreTransientAnnotationsAfterSave();
+		RestoreAnnotationsAfterSave();
 	}
 
 	void CollectProxyInstances(UWorld* World, TArray<FUnrealCanvasProxyInstance>& Out, bool bShowInViewport)
@@ -833,7 +1030,8 @@ namespace UnrealCanvasSpatialAnnotation
 		bool bSelect,
 		EUnrealCanvasAnnotationShape Shape)
 	{
-		if (!World)
+		// A play world (PIE or Simulate) is thrown away when play ends, and its actors are never saved.
+		if (!World || World->IsGameWorld())
 		{
 			return nullptr;
 		}
@@ -850,6 +1048,7 @@ namespace UnrealCanvasSpatialAnnotation
 			SpawnParams.ObjectFlags |= RF_Transient;
 		}
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SpawnParams.bHideFromSceneOutliner = true;
 
 		AUnrealCanvasSpatialAnnotationActor* Actor = World->SpawnActor<AUnrealCanvasSpatialAnnotationActor>(
 			AUnrealCanvasSpatialAnnotationActor::StaticClass(), Location, Rotation, SpawnParams);
@@ -868,6 +1067,7 @@ namespace UnrealCanvasSpatialAnnotation
 		UUnrealCanvasSpatialAnnotationComponent* C = Actor->Annotation;
 		C->Prompt     = Prompt;
 		C->ObjectId   = AllocateObjectId(World);
+		LabelAnnotationActor(C);
 		C->RenderPath = EUnrealCanvasAnnotationRenderPath::ProxyPass;
 		C->Group      = GroupState().ActiveGroup;
 		C->ApplyGroupColor();
@@ -882,14 +1082,7 @@ namespace UnrealCanvasSpatialAnnotation
 
 		if (bPersist)
 		{
-			// The outliner filters on this flag when OnLevelActorAdded fires, which SpawnActor already
-			// broadcast -- so setting it now needs its own refresh or the actor never shows up.
-			Actor->SetListedInSceneOutliner(true);
 			Actor->MarkPackageDirty();
-			if (GEngine)
-			{
-				GEngine->BroadcastLevelActorListChanged();
-			}
 		}
 
 		if (bSelect && GEditor)
@@ -946,31 +1139,27 @@ namespace UnrealCanvasSpatialAnnotation
 
 	void UpdateAnnotation(UUnrealCanvasSpatialAnnotationComponent* C, const TOptional<FString>& Prompt, TOptional<EUnrealCanvasAnnotationGroup> Group)
 	{
-		if (!C)
-		{
-			return;
-		}
-		// Editing a persisted annotation has to dirty the level, or the change is lost on reload.
-		const bool bPersist = !IsAnnotationTransient(C);
-		const FScopedTransaction Transaction(LOCTEXT("UpdateAnnotationTx", "Update Unreal Canvas Annotation"));
-		AActor* Owner = C->GetOwner();
-		C->Modify(/*bAlwaysMarkDirty*/ bPersist);
-		if (Owner)
-		{
-			Owner->Modify(/*bAlwaysMarkDirty*/ bPersist);
-		}
-		if (Prompt.IsSet())
-		{
-			C->Prompt = Prompt.GetValue();
-		}
-		if (Group.IsSet())
-		{
-			ApplyGroup(C, Group.GetValue());
-		}
-		if (bPersist && Owner)
-		{
-			Owner->MarkPackageDirty();
-		}
+		EditAnnotation(C, LOCTEXT("UpdateAnnotationTx", "Update Unreal Canvas Annotation"),
+			[&Prompt, &Group](UUnrealCanvasSpatialAnnotationComponent& Annotation)
+			{
+				if (Prompt.IsSet())
+				{
+					Annotation.Prompt = Prompt.GetValue();
+				}
+				if (Group.IsSet())
+				{
+					ApplyGroup(&Annotation, Group.GetValue());
+				}
+			});
+	}
+
+	/** Runs Edit on a placed proxy in one undo step. Only a persisted proxy dirties the level. */
+	static void EditProxy(AUnrealCanvasSpatialAnnotationActor& Proxy, const FText& TransactionLabel, TFunctionRef<void()> Edit)
+	{
+		const FScopedTransaction Transaction(TransactionLabel);
+		// The actor's Modify also snapshots ProxyMesh, its root component.
+		Proxy.Modify(/*bAlwaysMarkDirty*/ !Proxy.HasAnyFlags(RF_Transient));
+		Edit();
 	}
 
 	bool SetAnnotationShape(UUnrealCanvasSpatialAnnotationComponent* C, EUnrealCanvasAnnotationShape Shape)
@@ -980,16 +1169,190 @@ namespace UnrealCanvasSpatialAnnotation
 		{
 			return false;
 		}
-		const bool bPersist = !IsAnnotationTransient(C);
-		const FScopedTransaction Transaction(LOCTEXT("SetAnnotationShapeTx", "Change Unreal Canvas Annotation Shape"));
-		Proxy->Modify(/*bAlwaysMarkDirty*/ bPersist);
-		Proxy->ProxyMesh->Modify(/*bAlwaysMarkDirty*/ bPersist);
-		Proxy->SetShapeMesh(Shape);
-		if (bPersist)
-		{
-			Proxy->MarkPackageDirty();
-		}
+		EditProxy(*Proxy, LOCTEXT("SetAnnotationShapeTx", "Change Unreal Canvas Annotation Shape"),
+			[Proxy, Shape]()
+			{
+				Proxy->SetShapeMesh(Shape);
+			});
 		return true;
+	}
+
+	bool SetAnnotationMesh(UUnrealCanvasSpatialAnnotationComponent* C, UStaticMesh* Mesh)
+	{
+		AUnrealCanvasSpatialAnnotationActor* Proxy = C ? Cast<AUnrealCanvasSpatialAnnotationActor>(C->GetOwner()) : nullptr;
+		if (!Proxy || !Proxy->ProxyMesh || !Mesh)
+		{
+			return false;
+		}
+		EditProxy(*Proxy, LOCTEXT("SetAnnotationMeshTx", "Change Unreal Canvas Annotation Mesh"),
+			[Proxy, Mesh]()
+			{
+				Proxy->SetProxyMesh(Mesh);
+			});
+		return true;
+	}
+
+	bool SetAnnotationTransform(UUnrealCanvasSpatialAnnotationComponent* C, const FTransform& Transform)
+	{
+		AUnrealCanvasSpatialAnnotationActor* Proxy = C ? Cast<AUnrealCanvasSpatialAnnotationActor>(C->GetOwner()) : nullptr;
+		if (!Proxy)
+		{
+			return false;
+		}
+		EditProxy(*Proxy, LOCTEXT("SetAnnotationTransformTx", "Move Unreal Canvas Annotation"),
+			[Proxy, &Transform]()
+			{
+				Proxy->SetActorTransform(Transform);
+			});
+		return true;
+	}
+
+	void EditAnnotation(UUnrealCanvasSpatialAnnotationComponent* C, const FText& TransactionLabel, TFunctionRef<void(UUnrealCanvasSpatialAnnotationComponent&)> Edit)
+	{
+		if (!C)
+		{
+			return;
+		}
+		// Editing a persisted annotation has to dirty the level, or the change is lost on reload.
+		const bool bPersist = !IsAnnotationTransient(C);
+		const FScopedTransaction Transaction(TransactionLabel);
+		C->Modify(/*bAlwaysMarkDirty*/ bPersist);
+		if (AActor* Owner = C->GetOwner())
+		{
+			Owner->Modify(/*bAlwaysMarkDirty*/ bPersist);
+		}
+		Edit(*C);
+	}
+
+	void SetAnnotationTarget(UUnrealCanvasSpatialAnnotationComponent* C, AActor* Actor)
+	{
+		EditAnnotation(C, LOCTEXT("SetAnnotationTargetTx", "Change Unreal Canvas Annotation Target"),
+			[Actor](UUnrealCanvasSpatialAnnotationComponent& Annotation)
+			{
+				Annotation.SetTarget(Actor);
+				Annotation.RefreshTargetMarking();
+			});
+	}
+
+	void CollectSelectedAnnotations(UWorld* World, TArray<UUnrealCanvasSpatialAnnotationComponent*>& Out)
+	{
+		Out.Reset();
+		USelection* Selection = GEditor ? GEditor->GetSelectedActors() : nullptr;
+		if (!Selection)
+		{
+			return;
+		}
+		TArray<AActor*> Actors;
+		Selection->GetSelectedObjects<AActor>(Actors);
+		CollectAnnotationsOfActors(World, Actors, Out);
+	}
+
+	void SelectAnnotations(TConstArrayView<UUnrealCanvasSpatialAnnotationComponent*> Annotations)
+	{
+		if (!GEditor)
+		{
+			return;
+		}
+		const FScopedTransaction Transaction(LOCTEXT("SelectAnnotationsTx", "Select Unreal Canvas Annotations"));
+		GEditor->SelectNone(/*bNoteSelectionChange*/ false, /*bDeselectBSPSurfs*/ true);
+		for (UUnrealCanvasSpatialAnnotationComponent* C : Annotations)
+		{
+			if (AActor* Owner = C ? C->GetOwner() : nullptr)
+			{
+				GEditor->SelectActor(Owner, /*bInSelected*/ true, /*bNotify*/ false);
+			}
+		}
+		GEditor->NoteSelectionChange();
+	}
+
+	int32 MoveSelectedAnnotationsToGroup(EUnrealCanvasAnnotationGroup Group)
+	{
+		TArray<UUnrealCanvasSpatialAnnotationComponent*> Selected;
+		CollectSelectedAnnotations(GetEditorWorld(), Selected);
+		Selected.RemoveAll([Group](const UUnrealCanvasSpatialAnnotationComponent* C)
+			{
+				return C->Group == Group;
+			});
+		if (Selected.IsEmpty())
+		{
+			return 0;
+		}
+		const FScopedTransaction Transaction(LOCTEXT("MoveToGroupTx", "Move Unreal Canvas Annotations To Group"));
+		for (UUnrealCanvasSpatialAnnotationComponent* C : Selected)
+		{
+			UpdateAnnotation(C, {}, Group);
+		}
+		return Selected.Num();
+	}
+
+	int32 ConvertLegacyAnnotations(const TArray<UUnrealCanvasSpatialAnnotationComponent*>& All)
+	{
+		// Warned once each, or the gather tick would repeat the warning every frame.
+		static TSet<TWeakObjectPtr<UUnrealCanvasSpatialAnnotationComponent>> GSkippedLegacy;
+		for (auto It = GSkippedLegacy.CreateIterator(); It; ++It)
+		{
+			if (!It->IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		TMap<FString, int32> ConvertedPerLevel;
+		for (UUnrealCanvasSpatialAnnotationComponent* Legacy : All)
+		{
+			AActor* Owner = Legacy ? Legacy->GetOwner() : nullptr;
+			if (!Legacy || !Owner || IsAnnotationActor(Owner) || GSkippedLegacy.Contains(Legacy))
+			{
+				continue;
+			}
+			ULevel* Level = Owner->GetLevel();
+			if (!Level)
+			{
+				continue;
+			}
+			const bool bReadOnly = IsInReadOnlyLevelInstance(Owner);
+			if (bReadOnly || !Owner->GetInstanceComponents().Contains(Legacy))
+			{
+				GSkippedLegacy.Add(Legacy);
+				UE_LOGF(LogUnrealCanvasAnnotationOps, Warning, "Can't convert the annotation on '%ls': %ls",
+					*Owner->GetActorNameOrLabel(),
+					bReadOnly
+						? TEXT("it is in a level instance that is not being edited.")
+						: TEXT("it comes from a Blueprint. Remove it from the Blueprint and annotate the actor again."));
+				continue;
+			}
+
+			const bool bPersist = !Legacy->HasAnyFlags(RF_Transient) && !Owner->HasAnyFlags(RF_Transient);
+			UUnrealCanvasSpatialAnnotationComponent* Converted = SpawnTargetAnnotation(Owner, FString(), bPersist);
+			if (!Converted)
+			{
+				continue;
+			}
+			Converted->Id          = Legacy->Id;
+			Converted->ObjectId    = Legacy->ObjectId;
+			LabelAnnotationActor(Converted);
+			Converted->Prompt      = Legacy->Prompt;
+			Converted->Group       = Legacy->Group;
+			Converted->FillOpacity = Legacy->FillOpacity;
+			Converted->DepthMode   = Legacy->DepthMode;
+			Converted->bShowLabel  = Legacy->bShowLabel;
+			Converted->ApplyGroupColor();
+
+			Owner->Modify(/*bAlwaysMarkDirty*/ bPersist);
+			// The old form saved its stencil into the owner's package.
+			ClearStencilId(Owner);
+			Owner->RemoveInstanceComponent(Legacy);
+			Legacy->DestroyComponent();
+			++ConvertedPerLevel.FindOrAdd(Level->GetOutermost()->GetName());
+		}
+
+		int32 Total = 0;
+		for (const TPair<FString, int32>& Pair : ConvertedPerLevel)
+		{
+			UE_LOGF(LogUnrealCanvasAnnotationOps, Log, "Converted %d annotations in %ls.", Pair.Value, *Pair.Key);
+			Total += Pair.Value;
+		}
+		return Total;
 	}
 
 	static FString DescribeScreenRegion_Local(float X, float Y)
@@ -1098,7 +1461,6 @@ namespace UnrealCanvasSpatialAnnotation
 			{
 				continue;
 			}
-			AActor* Owner = C->GetOwner();
 
 			FJsonDomBuilder::FObject AnnotationObj;
 			WriteAnnotationCoreJson(C, AnnotationObj);
@@ -1106,10 +1468,10 @@ namespace UnrealCanvasSpatialAnnotation
 			const FString ColorName = UnrealCanvasAnnotationGroups::GroupName(C->Group);
 
 			bool bInView = false;
-			if (View && Owner && FrameSize.X > 0 && FrameSize.Y > 0)
+			if (View && FrameSize.X > 0 && FrameSize.Y > 0)
 			{
 				FBox2D PixelRect(ForceInit);
-				if (ProjectBoxToScreen(View, Owner->GetComponentsBoundingBox(true), PixelRect))
+				if (ProjectBoxToScreen(View, GetAnnotationBounds(C), PixelRect))
 				{
 					const float NormMinX = PixelRect.Min.X / FrameSize.X, NormMinY = PixelRect.Min.Y / FrameSize.Y;
 					const float NormMaxX = PixelRect.Max.X / FrameSize.X, NormMaxY = PixelRect.Max.Y / FrameSize.Y;
