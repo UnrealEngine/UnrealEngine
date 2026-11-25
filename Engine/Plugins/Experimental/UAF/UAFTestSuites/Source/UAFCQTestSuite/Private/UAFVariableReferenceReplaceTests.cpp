@@ -606,6 +606,42 @@ TEST_CLASS(FVariableReferenceReplaceTests, "Animation.UAF.Functional")
 			});
 	}
 
+	// A loaded asset without editor data (as left by undoing its creation) yields no exports instead of asserting.
+	TEST_METHOD(AssetExports_LoadedAssetWithoutEditorData_ReturnsFalse)
+	{
+		using namespace UE::UAF::UncookedOnly;
+		UUAFSharedVariables* AssetWithoutEditorData = NewObject<UUAFSharedVariables>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UUAFSharedVariables::StaticClass(), TEXT("NoEditorDataSharedVariables")));
+		ASSERT_THAT(IsNotNull(AssetWithoutEditorData));
+
+		const FAssetData AssetData(AssetWithoutEditorData);
+		FAnimNextAssetRegistryExports Exports;
+		ASSERT_THAT(IsFalse(FUtils::GetAssetExportsAtVersion(AssetData, FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeBindables, false, Exports)));
+		ASSERT_THAT(IsTrue(Exports.Exports.IsEmpty()));
+	}
+
+	// A loaded asset marked for GC (IsValid() == false, as left by undoing its creation) yields no exports, even though it still has editor data.
+	TEST_METHOD(AssetExports_LoadedAssetMarkedAsGarbage_ReturnsFalse)
+	{
+		using namespace UE::UAF::UncookedOnly;
+		UUAFSharedVariables* GarbageAsset = nullptr;
+		CreateSharedVariables(TEXT("GarbageSharedVariables"), TEXT("GarbageVar"), GarbageAsset);
+		ASSERT_THAT(IsNotNull(FUtils::GetEditorData(GarbageAsset)));
+
+		// No AR tags, so the cached-exports fallback can't answer and only the loaded (live) asset path is exercised.
+		const FAssetData TaggedData(GarbageAsset);
+		const FAssetData AssetData(TaggedData.PackageName, TaggedData.PackagePath, TaggedData.AssetName, TaggedData.AssetClassPath);
+		FAnimNextAssetRegistryExports LiveExports;
+		ASSERT_THAT(IsTrue(FUtils::GetAssetExportsAtVersion(AssetData, FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeBindables, false, LiveExports)));
+
+		GarbageAsset->MarkAsGarbage();
+		ASSERT_THAT(IsFalse(IsValid(GarbageAsset)));
+		ASSERT_THAT(IsTrue(AssetData.IsAssetLoaded()));
+
+		FAnimNextAssetRegistryExports Exports;
+		ASSERT_THAT(IsFalse(FUtils::GetAssetExportsAtVersion(AssetData, FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeBindables, false, Exports)));
+		ASSERT_THAT(IsTrue(Exports.Exports.IsEmpty()));
+	}
+
 protected:
 	// The variable name a variable node currently references (None if the node is missing / not a variable node).
 	FName NodeVariableName(const FString& InNodeName)

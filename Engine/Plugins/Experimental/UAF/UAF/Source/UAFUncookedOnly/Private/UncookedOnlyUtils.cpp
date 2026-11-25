@@ -3170,8 +3170,9 @@ bool FUtils::GetAssetExportsAtVersion(const FAssetData& InAssetData, FUAFAssetRe
 	auto RegenerateFromLive = [&OutExports](const UObject* InLoadedAsset) -> bool
 	{
 		const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InLoadedAsset);
-		const UUAFRigVMAssetEditorData* EditorData = Asset ? GetEditorData(Asset) : nullptr;
-		if (EditorData == nullptr)
+		// Ignore any editor-data marked as unreachable
+		const UUAFRigVMAssetEditorData* EditorData = IsValid(Asset) ? Cast<UUAFRigVMAssetEditorData>(Asset->EditorData) : nullptr;
+		if (!IsValid(EditorData))
 		{
 			return false;
 		}
@@ -3262,9 +3263,9 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 		// Confirmed to reference the variable with current-format data; load (may already be loaded) to replace live.
 		if (AssetData.IsAssetLoaded() || (bForceLoadAssets && AssetData.GetAsset()))
 		{
-			if (UUAFRigVMAsset* RigVMAsset = Cast<UUAFRigVMAsset>(AssetData.GetAsset()))
+			if (UUAFRigVMAsset* RigVMAsset = Cast<UUAFRigVMAsset>(AssetData.GetAsset()); IsValid(RigVMAsset))
 			{
-				if (UUAFRigVMAssetEditorData* EditorData = GetEditorData(RigVMAsset))
+				if (UUAFRigVMAssetEditorData* EditorData = Cast<UUAFRigVMAssetEditorData>(RigVMAsset->EditorData))
 				{
 					EditorDataRequiringReplacing.Add(EditorData);
 				}
