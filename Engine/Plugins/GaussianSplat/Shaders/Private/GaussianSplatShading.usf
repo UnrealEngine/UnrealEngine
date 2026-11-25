@@ -50,6 +50,9 @@ float4x4 WorldToLocal;
 // Buffer
 int NumSplats;
 uint SplatIndexOffset;
+uint EnableTile;
+float4 TilePixelRect;
+uint2 TileSortKeys;
 ByteAddressBuffer GaussianSplatBuffer;
 
 // Compression
@@ -93,16 +96,7 @@ uint GetSortKeySentinel()
 
 uint ComputeSortKey(float4 ClipPosition, float ViewZ)
 {
-	if (SortKeyBits >= 32u)
-	{
-		return SortKeyFrontToBack ? asuint(ViewZ) : ~asuint(ViewZ);
-	}
-
-	const uint MaxValue = GetSortKeySentinel() - 1u;
-	const float DeviceZ = saturate(ClipPosition.z / ClipPosition.w);
-	const float Dist01 = 1.0f - DeviceZ;
-	const uint QuantizedValue = min((uint) (Dist01 * (float) MaxValue + 0.5f), MaxValue);
-	return SortKeyFrontToBack ? QuantizedValue : (MaxValue - QuantizedValue);
+	return ComputeGaussianSplatSortKey(ClipPosition, ViewZ, SortKeyBits, SortKeyFrontToBack);
 }
 
 // Cluster dispatch
@@ -214,6 +208,15 @@ bool ProjectGaussianSplat(
 	}
 
 	return false;
+}
+
+bool IntersectsTile(FShadedGaussianSplatData ShadedSplatData)
+{
+	const FPackedShadedGaussianSplatData Packed = PackShadedGaussianSplat(ShadedSplatData);
+	const float2 Center = (GaussianSplatUnpackHalf2(Packed.NDC) * float2(0.5f, -0.5f) + 0.5f) * PrimaryView.ViewSizeAndInvSize.xy + PrimaryView.ViewRectMin.xy;
+	const float2 Extent = GAUSSIAN_SPLAT_RADIUS * (abs(GaussianSplatUnpackHalf2(Packed.Axes.x)) + abs(GaussianSplatUnpackHalf2(Packed.Axes.y))) + 1.0f;
+	const uint Key = ComputeSortKey(ShadedSplatData.Position, Packed.ViewZ);
+	return all(Center + Extent >= TilePixelRect.xy) && all(Center - Extent < TilePixelRect.zw) && (Key >= TileSortKeys.x) && (Key <= TileSortKeys.y);
 }
 
 float3 CalculateColor(uint Index, float3 Direction)
@@ -332,7 +335,14 @@ void MainCS(
 	{
 		return;
 	}
-	const FGaussianSplatCluster Cluster = ClusterBuffer[ClusterIndexBuffer[ClusterIndex]];
+
+	const uint SelectedClusterIndex = ClusterIndexBuffer[ClusterIndex];
+	if (SelectedClusterIndex == ~0u)
+	{
+		return;
+	}
+
+	const FGaussianSplatCluster Cluster = ClusterBuffer[SelectedClusterIndex];
 	const uint NumSplatBatches = DivideAndRoundUp(Cluster.SplatCount, (uint) THREADGROUP_SIZE_1D);
 
 	for (uint SplatBatchIndex = 0; SplatBatchIndex < NumSplatBatches; ++SplatBatchIndex)
@@ -367,6 +377,11 @@ void MainCS(
 				SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
 
 				bVisible = ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw);
+				if (bVisible && EnableTile != 0u)
+				{
+					bVisible = IntersectsTile(ShadedSplatData);
+				}
+
 				if (bVisible)
 				{
 					float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);

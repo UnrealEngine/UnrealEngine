@@ -4,6 +4,20 @@
 
 #include "/Plugin/GaussianSplat/Shared/GaussianSplatDefinitions.h"
 
+uint ComputeGaussianSplatSortKey(float4 ClipPosition, float ViewZ, uint SortKeyBits, uint SortKeyFrontToBack)
+{
+	if (SortKeyBits >= 32u)
+	{
+		return SortKeyFrontToBack ? asuint(ViewZ) : ~asuint(ViewZ);
+	}
+
+	const uint MaxValue = (1u << SortKeyBits) - 2u;
+	const float DeviceZ = saturate(ClipPosition.z / ClipPosition.w);
+	const float Dist01 = 1.0f - DeviceZ;
+	const uint QuantizedValue = min((uint) (Dist01 * (float) MaxValue + 0.5f), MaxValue);
+	return SortKeyFrontToBack ? QuantizedValue : (MaxValue - QuantizedValue);
+}
+
 struct FShadedGaussianSplatData
 {
 	float4 Position;
