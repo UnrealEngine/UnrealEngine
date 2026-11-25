@@ -31,6 +31,8 @@
 #include "MuCO/MutableStreamableManager.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 #include <atomic>
 
@@ -311,14 +313,14 @@ public:
 	/** Passthrough object loads returned by the FSystem Get results. They are the prerequisites of Task_Game_ConvertResources. */
 	TArray<UE::Tasks::FTask> PassthroughLoadEvents;
 
-	/** The Get result tasks can complete concurrently. */
-	FCriticalSection PassthroughLoadEventsLock;
+	/** The Get result tasks can complete concurrently. Transactionally safe as the context can be created inside an AutoRTFM transaction. */
+	FTransactionallySafeCriticalSection PassthroughLoadEventsLock;
 
 	void AddPassthroughLoadEvents(TArray<UE::Tasks::FTask>&& EndEvents)
 	{
 		if (!EndEvents.IsEmpty())
 		{
-			FScopeLock ScopeLock(&PassthroughLoadEventsLock);
+			UE::TScopeLock ScopeLock(PassthroughLoadEventsLock);
 			PassthroughLoadEvents.Append(MoveTemp(EndEvents));
 		}
 	}

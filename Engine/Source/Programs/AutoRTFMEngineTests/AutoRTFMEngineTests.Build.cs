@@ -17,6 +17,7 @@ public class AutoRTFMEngineTests : ModuleRules
 				"AutomationController",
 				"AutomationWorker",
 				"Core",
+				"CustomizableObject",
 				"Engine",
 				"MainLoop",
 				"GeometryCore",
@@ -56,6 +57,10 @@ public class AutoRTFMEngineTests : ModuleRules
 			PrivateDependencyModuleNames.Add("ContentBrowserAssetDataSource");
 			PrivateDependencyModuleNames.Add("Niagara");
 			PrivateDependencyModuleNames.Add("GLTFExporter");
+
+			// With the editor, CustomizableObject reaches for this module from code that runs in
+			// transactions, so the tests must be able to load it before entering one.
+			PrivateDependencyModuleNames.Add("CustomizableObjectEditor");
 		}
 	}
 }
