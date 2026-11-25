@@ -32,20 +32,64 @@ FCompileSession::~FCompileSession()
 
 void FCompileSession::Execute()
 {
-	while (!PendingQueries.IsEmpty())
+	StartReadyPendingQueries();
+
+	while (!ReadyToExecute.IsEmpty())
 	{
-		const int32 ReadyIndex = PendingQueries.IndexOfByPredicate([this](const FPendingQuery& Query) { return AreInputsFilled(Query); });
-		checkf(ReadyIndex != INDEX_NONE, TEXT("%d queries are pending and none can run: each waits for an input that nothing fills in."), PendingQueries.Num());
+		TUniquePtr<FExecutingQuery> Executing = MoveTemp(ReadyToExecute[0]);
+		ReadyToExecute.RemoveAt(0);
 
-		// Removed before it runs: a running query can add to PendingQueries.
-		FPendingQuery Query = MoveTemp(PendingQueries[ReadyIndex]);
-		PendingQueries.RemoveAt(ReadyIndex);
+		Executing->Context.WaitingOnHandleId = 0;
+		Executing->Context.FilledHandleIds.Reset();
 
-		FCompileContext Context(*this);
-		TGuardValue<ICompileContext*> CurrentContextGuard(GCurrentCompileContext, &Context);
-		Query.Run(Context);
+		{
+			TGuardValue<ICompileContext*> CurrentContextGuard(GCurrentCompileContext, &Executing->Context);
+			Executing->Fiber.Resume();
+		}
 
-		checkf(GetDataItem(Query.OutputHandleId) != nullptr, TEXT("A query returned without allocating its output."));
+		WakeWaitingQueries(Executing->Context.FilledHandleIds);
+		StartReadyPendingQueries();
+
+		if (!Executing->Fiber.IsFinished())
+		{
+			checkf(Executing->Context.WaitingOnHandleId != 0, TEXT("A query suspended without a handle to wait on."));
+			checkf(GetDataItem(Executing->Context.WaitingOnHandleId) == nullptr, TEXT("A query suspended on a handle that is already filled."));
+			WaitingForDependency.Add(MoveTemp(Executing));
+		}
+	}
+
+	checkf(PendingQueries.IsEmpty() && WaitingForDependency.IsEmpty(), TEXT("%d pending and %d suspended queries, and none can run: each waits for a handle that nothing fills in."), PendingQueries.Num(), WaitingForDependency.Num());
+}
+
+void FCompileSession::StartReadyPendingQueries()
+{
+	for (int32 Index = 0; Index < PendingQueries.Num();)
+	{
+		if (AreInputsFilled(PendingQueries[Index]))
+		{
+			ReadyToExecute.Add(MakeUnique<FExecutingQuery>(MoveTemp(PendingQueries[Index]), *this));
+			PendingQueries.RemoveAt(Index);
+		}
+		else
+		{
+			++Index;
+		}
+	}
+}
+
+void FCompileSession::WakeWaitingQueries(const TArray<uint64>& FilledHandleIds)
+{
+	for (int32 Index = 0; Index < WaitingForDependency.Num();)
+	{
+		if (FilledHandleIds.Contains(WaitingForDependency[Index]->Context.WaitingOnHandleId))
+		{
+			ReadyToExecute.Add(MoveTemp(WaitingForDependency[Index]));
+			WaitingForDependency.RemoveAt(Index);
+		}
+		else
+		{
+			++Index;
+		}
 	}
 }
 

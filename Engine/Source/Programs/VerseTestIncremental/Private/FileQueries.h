@@ -16,4 +16,4 @@ struct FFileContents
 	FString Error;
 };
 
-void ReadFile(ICompileContext& Context, TOutputHandle<FFileContents> OutHandle, uLang::CUTF8String Path);
+void ReadFileQuery(ICompileContext& Context, TOutputHandle<FFileContents> OutHandle, uLang::CUTF8String Path);

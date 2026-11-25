@@ -2,6 +2,14 @@
 
 #pragma once
 
+#include "CompileContext.h"
+#include "CompileFileSystem.h"
+#include "FileQueries.h"
+
+#include "Containers/StringConv.h"
+#include "HAL/UnrealMemory.h"
+#include "Misc/AssertionMacros.h"
+
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/SourceProject/IFileSystem.h"
@@ -25,10 +33,10 @@ struct FFileSystemCounters
 	}
 };
 
-class FCountingFileSystem final : public uLang::IFileSystem
+class FCompileFileSystem final : public uLang::IFileSystem, public ICompileFileSystem
 {
 public:
-	explicit FCountingFileSystem(const uLang::TSRef<uLang::IFileSystem>& InInner)
+	explicit FCompileFileSystem(const uLang::TSRef<uLang::IFileSystem>& InInner)
 		: Inner(InInner)
 	{
 	}
@@ -44,14 +52,45 @@ public:
 		return Inner->IterateDirectory(Directory, bRecurse, Visitor, bIsVisitorThreadSafe);
 	}
 
+	// Runs a ReadFileQuery sub-query
 	virtual bool FileRead(const char* FilePath, const CFileMemAllocator& Allocator) override
 	{
-		++NumFileReads;
-		return Inner->FileRead(FilePath, [this, &Allocator](size_t NeededByteSize) -> void*
+		checkf(GCurrentCompileContext != nullptr, TEXT("FCompileFileSystem::FileRead called outside a query."));
+
+		const TCompileHandle<FFileContents> Handle = GCurrentCompileContext->Execute(ReadFileQuery, uLang::CUTF8String(FilePath));
+		const FFileContents* Contents = Handle.Get();
+		if (!Contents->bValid)
 		{
-			NumBytesRead += NeededByteSize;
-			return Allocator(NeededByteSize);
+			return false;
+		}
+
+		if (!Contents->Bytes.IsEmpty())
+		{
+			FMemory::Memcpy(Allocator(static_cast<size_t>(Contents->Bytes.Num())), Contents->Bytes.GetData(), Contents->Bytes.Num());
+		}
+		return true;
+	}
+
+	// The actual read, used by ReadFileQuery
+	virtual TValueOrError<TArray<uint8>, FString> ReadFile(const uLang::CUTF8String& Filename) override
+	{
+		++NumFileReads;
+
+		// Not called when the file is empty.
+		TArray<uint8> Bytes;
+		const bool bRead = Inner->FileRead(Filename.AsCString(), [&Bytes](size_t NumBytes) -> void*
+		{
+			Bytes.SetNumUninitialized(static_cast<int32>(NumBytes));
+			return Bytes.GetData();
 		});
+
+		if (!bRead)
+		{
+			return MakeError(FString::Printf(TEXT("Could not open `%s`."), UTF8_TO_TCHAR(Filename.AsCString())));
+		}
+
+		NumBytesRead += static_cast<uint64>(Bytes.Num());
+		return MakeValue(MoveTemp(Bytes));
 	}
 
 	virtual bool FileWrite(const char* FilePath, const char* Output, const size_t ByteSize, const EWriteFlags WriteFlags = EWriteFlags::None) override

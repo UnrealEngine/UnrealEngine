@@ -1,0 +1,37 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Templates/Function.h"
+
+class FFiber
+{
+public:
+	explicit FFiber(TUniqueFunction<void()>&& InBody);
+	~FFiber();
+
+	FFiber(const FFiber&) = delete;
+	FFiber& operator=(const FFiber&) = delete;
+
+	void Resume();
+
+	static void Suspend();
+
+	bool IsFinished() const { return bFinished; }
+
+private:
+	static void FiberMain(void* Parameter);
+
+	TUniqueFunction<void()> Body;
+
+	// OS fiber
+	void* Handle = nullptr;
+
+	// OS fiber that called Resume
+	void* ResumedFrom = nullptr;
+
+	// Fiber running when Resume was called
+	FFiber* PreviousFiber = nullptr;
+
+	bool bFinished = false;
+};

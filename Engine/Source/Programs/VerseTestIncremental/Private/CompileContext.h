@@ -19,14 +19,32 @@ class ICompileContext
 public:
 	virtual ~ICompileContext() = default;
 
+	template <typename T>
+	TOutputHandle<T> CreateOutputHandle()
+	{
+		return GetSession().template CreateOutputHandle<T>();
+	}
+
 	/** Queues a sub-query. It runs after the calling query returns or suspends. */
 	template <typename TOut, typename... TParams, typename... TArgs>
 	TCompileHandle<TOut> Execute(void (*Function)(ICompileContext&, TOutputHandle<TOut>, TParams...), TArgs&&... Args)
 	{
-		return GetSession().RecordQuery(Function, Forward<TArgs>(Args)...);
+		TOutputHandle<TOut> OutHandle = CreateOutputHandle<TOut>();
+		GetSession().RecordQuery(Function, OutHandle, Forward<TArgs>(Args)...);
+		return OutHandle;
+	}
+
+	template <typename TOut, typename... TParams, typename... TArgs>
+	void ExecuteInto(TOutputHandle<TOut> OutHandle, void (*Function)(ICompileContext&, TOutputHandle<TOut>, TParams...), TArgs&&... Args)
+	{
+		GetSession().RecordQuery(Function, OutHandle, Forward<TArgs>(Args)...);
 	}
 
 	virtual ICompileFileSystem& GetFileSystem() = 0;
 
 	virtual ICompileSession& GetSession() = 0;
+
+	virtual void NotifyHandleFilled(uint64 HandleId) = 0;
+
+	virtual void Suspend(const TCompileHandleUntyped& WaitingOnHandle) = 0;
 };

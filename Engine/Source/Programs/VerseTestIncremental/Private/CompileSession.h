@@ -32,19 +32,25 @@ class ICompileSession
 public:
 	virtual ~ICompileSession() = default;
 
+	template <typename T>
+	TOutputHandle<T> CreateOutputHandle()
+	{
+		TOutputHandle<T> OutHandle;
+		OutHandle.HandleId = CreateDataItemSlot();
+		return OutHandle;
+	}
+
 	template <typename TOut, typename... TParams, typename... TArgs>
 	TCompileHandle<TOut> ExecuteEntrypoint(void (*Function)(ICompileContext&, TOutputHandle<TOut>, TParams...), TArgs&&... Args)
 	{
-		return RecordQuery(Function, Forward<TArgs>(Args)...);
+		TOutputHandle<TOut> OutHandle = CreateOutputHandle<TOut>();
+		RecordQuery(Function, OutHandle, Forward<TArgs>(Args)...);
+		return OutHandle;
 	}
 
-	/** Shared by ExecuteEntrypoint and ICompileContext::Execute. */
 	template <typename TOut, typename... TParams, typename... TArgs>
-	TCompileHandle<TOut> RecordQuery(void (*Function)(ICompileContext&, TOutputHandle<TOut>, TParams...), TArgs&&... Args)
+	void RecordQuery(void (*Function)(ICompileContext&, TOutputHandle<TOut>, TParams...), TOutputHandle<TOut> OutHandle, TArgs&&... Args)
 	{
-		TOutputHandle<TOut> OutHandle;
-		OutHandle.HandleId = CreateDataItemSlot();
-
 		TTuple<std::decay_t<TParams>...> Arguments(Forward<TArgs>(Args)...);
 
 		FPendingQuery Query;
@@ -60,8 +66,6 @@ public:
 		};
 
 		EnqueueQuery(MoveTemp(Query));
-
-		return OutHandle;
 	}
 
 	virtual void Execute() = 0;

@@ -2,12 +2,31 @@
 
 #pragma once
 
+#include "CompileContextImpl.h"
 #include "CompileSession.h"
+#include "Fiber.h"
 
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
+#include "Templates/UniquePtr.h"
 
 class ICompileFileSystem;
+
+struct FExecutingQuery
+{
+	FExecutingQuery(FPendingQuery&& InQuery, ICompileSession& Session)
+		: Query(MoveTemp(InQuery))
+		, Context(Session)
+		, Fiber([this]() { Query.Run(Context); })
+	{
+	}
+
+	FPendingQuery Query;
+
+	FCompileContext Context;
+
+	FFiber Fiber;
+};
 
 class FCompileSession final : public ICompileSession
 {
@@ -34,6 +53,12 @@ protected:
 private:
 	bool AreInputsFilled(const FPendingQuery& Query);
 
+	// PendingQueries -> ReadyToExecute, for those with all inputs filled
+	void StartReadyPendingQueries();
+
+	// WaitingForDependency -> ReadyToExecute, for those waiting on one of the handles
+	void WakeWaitingQueries(const TArray<uint64>& FilledHandleIds);
+
 	struct FDataItem
 	{
 		void* Memory = nullptr;
@@ -47,4 +72,10 @@ private:
 
 	/** Recorded but not yet run. */
 	TArray<FPendingQuery> PendingQueries;
+
+	// Suspended until WaitingOnHandleId is filled
+	TArray<TUniquePtr<FExecutingQuery>> WaitingForDependency;
+
+	// Can be resumed now
+	TArray<TUniquePtr<FExecutingQuery>> ReadyToExecute;
 };

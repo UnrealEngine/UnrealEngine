@@ -3,9 +3,8 @@
 // VerseTestIncremental: a persistent console host for the Verse compiler front end.
 
 #include "CompileContext.h"
-#include "CompileFileSystem.h"
+#include "CompileFileSystemImpl.h"
 #include "CompileSessionImpl.h"
-#include "CountingFileSystem.h"
 #include "FileQueries.h"
 
 #include "AutoRTFM/Defines.h"
@@ -82,35 +81,6 @@ uLang::CUTF8String ToUtf8String(const FString& Text)
 	return uLang::CUTF8String(uLang::CUTF8StringView(reinterpret_cast<const char*>(Converted.Get()), static_cast<size_t>(Converted.Length())));
 }
 
-class FCompileFileSystem final : public ICompileFileSystem
-{
-public:
-	explicit FCompileFileSystem(const uLang::TSRef<uLang::IFileSystem>& InInner)
-		: Inner(InInner)
-	{
-	}
-
-	virtual TValueOrError<TArray<uint8>, FString> ReadFile(const uLang::CUTF8String& Filename) override
-	{
-		// Not called when the file is empty.
-		TArray<uint8> Bytes;
-		const bool bRead = Inner->FileRead(Filename.AsCString(), [&Bytes](size_t NumBytes) -> void*
-		{
-			Bytes.SetNumUninitialized(static_cast<int32>(NumBytes));
-			return Bytes.GetData();
-		});
-
-		if (!bRead)
-		{
-			return MakeError(FString::Printf(TEXT("Could not open `%s`."), *ToFString(Filename.ToStringView())));
-		}
-		return MakeValue(MoveTemp(Bytes));
-	}
-
-private:
-	uLang::TSRef<uLang::IFileSystem> Inner;
-};
-
 struct FBuildRecord
 {
 	int32 Index = 0;
@@ -126,9 +96,8 @@ class FSession
 {
 public:
 	FSession()
-		: FileSystem(uLang::TSRef<FCountingFileSystem>::New(uLang::TSRef<uLang::CFileSystem>::New()))
-		, CompileFileSystem(FileSystem)
-		, CompileSession(CompileFileSystem)
+		: FileSystem(uLang::TSRef<FCompileFileSystem>::New(uLang::TSRef<uLang::CFileSystem>::New()))
+		, CompileSession(*FileSystem)
 		, BuildManager(MakeBuildManager())
 	{
 		FindSearchDirectories();
@@ -331,7 +300,23 @@ private:
 			return;
 		}
 
+		const TCompileHandle<FBuildRecord> Handle = CompileSession.ExecuteEntrypoint(&FSession::BuildQuery, this);
+		CompileSession.Execute();
+
+		const FBuildRecord& Record = *Handle.Get();
+		Builds.Add(Record);
+		PrintBuild(Record);
+	}
+
+	static void BuildQuery(ICompileContext& Context, TOutputHandle<FBuildRecord> OutHandle, FSession* Session)
+	{
 		FBuildRecord Record;
+		Session->RunBuild(Record);
+		*OutHandle.Allocate() = Record;
+	}
+
+	void RunBuild(FBuildRecord& Record)
+	{
 		Record.Index = Builds.Num() + 1;
 		UE_LOGF(LogVerseTestIncremental, Display, "Build %d", Record.Index);
 
@@ -376,8 +361,6 @@ private:
 		Record.FileSystem = FileSystem->GetCounters() - CountersBefore;
 
 		LastProject = Project;
-		Builds.Add(Record);
-		PrintBuild(Record);
 	}
 
 	TArray<FString> GetSearchPaths(const FString& Path) const
@@ -413,7 +396,7 @@ private:
 		const FString* FoundPath = SearchPaths.FindByPredicate([](const FString& SearchPath) { return FPaths::FileExists(SearchPath); });
 		const uLang::CUTF8String FullPath = uLang::FilePathUtils::NormalizePath(ToUtf8String(FoundPath != nullptr ? *FoundPath : SearchPaths[0]));
 
-		const TCompileHandle<FFileContents> Handle = CompileSession.ExecuteEntrypoint(ReadFile, FullPath);
+		const TCompileHandle<FFileContents> Handle = CompileSession.ExecuteEntrypoint(ReadFileQuery, FullPath);
 		CompileSession.Execute();
 		const FFileContents* Contents = Handle.Get();
 
@@ -499,10 +482,9 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  exit           End the session.");
 	}
 
-	uLang::TSRef<FCountingFileSystem> FileSystem;
+	uLang::TSRef<FCompileFileSystem> FileSystem;
 
-	// Live as long as the host, so results survive between commands.
-	FCompileFileSystem CompileFileSystem;
+	// Lives as long as the host, so results survive between commands.
 	FCompileSession CompileSession;
 
 	uLang::TSRef<uLang::CProgramBuildManager> BuildManager;
