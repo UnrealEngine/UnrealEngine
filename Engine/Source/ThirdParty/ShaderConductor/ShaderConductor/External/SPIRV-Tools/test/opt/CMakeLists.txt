@@ -30,6 +30,7 @@ add_spvtools_unittest(TARGET opt
        cfg_test.cpp
        code_sink_test.cpp
        combine_access_chains_test.cpp
+       coop_matrix_decode_vector_opt_test.cpp
        compact_ids_test.cpp
        constants_test.cpp
        constant_manager_test.cpp
@@ -52,6 +53,9 @@ add_spvtools_unittest(TARGET opt
        eliminate_dead_output_stores_test.cpp
        feature_manager_test.cpp
        fix_func_call_arguments_test.cpp
+# UE Change Begin: Fix invalid OpPhi of OpTypeImage
+       fix_image_phi_test.cpp
+# UE Change End: Fix invalid OpPhi of OpTypeImage
 # UE Change Begin: Fix invalid OpStore to an object of type OpTypeImage
        fix_image_texel_pointer_test.cpp
 # UE Change End: Fix invalid OpStore to an object of type OpTypeImage
