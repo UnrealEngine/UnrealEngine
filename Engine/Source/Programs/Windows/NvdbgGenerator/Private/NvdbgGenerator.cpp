@@ -5,6 +5,7 @@
 // pair with Aftermath GPU crash dumps in NSight Graphics.
 
 
+#include "Containers/UnrealString.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
@@ -12,8 +13,11 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "RHIDefinitions.h"
+#include "Memory/SharedBuffer.h"
 #include "ShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderLibraryInput.h"
 #include "Templates/UniquePtr.h"
+#include "ZenShaderLibraryInput.h"
 #include "NvdbgGeneratorShaderUtils.h"
 
 #include "D3D12ShaderUtils.h"
@@ -37,15 +41,28 @@ namespace
 	struct FGeneratorOptions
 	{
 		FString ShaderCodeDir;
+		FString ProjectStore;
 		FString OutputDir;
 		TArray<FString> ShaderHashes;
 	};
 
+	// Outlives all generation: indexed entries read their bodies through these readers.
+	struct FZenSource
+	{
+		TArray<TPair<FString, TUniquePtr<IShaderLibraryInput>>> Inputs;
+		int64 NumEligibleEntries = 0;
+		int64 NumPresentEntries = 0;
+		int64 NumIndexBodiesRead = 0;
+		int64 NumGenerationBodiesRead = 0;
+	};
+
 	struct FIndexedShader
 	{
-		FString          ArchivePath;
+		// Real archive path for ordinary entries, logical Stage label for Zen entries.
+		FString          SourceName;
+		int32            ZenSourceIndex = INDEX_NONE;
 		int32            ShaderIndex = INDEX_NONE;
-		int64            ArchiveDataOffset = 0;
+		int64            ArchiveDataOffset = 0; // ordinary entries only
 		uint32           CompressedSize = 0;
 		uint32           UncompressedSize = 0;
 		bool             bCompressed = false;
@@ -55,9 +72,77 @@ namespace
 
 	using FPdbIndex = TMap<FString, TArray<FIndexedShader>>;
 
-	bool LoadBytecode(const FIndexedShader& Shader, TArray<uint8>& OutBlob)
+	// Decompression lands in DecompressedScratch; an uncompressed body is referenced in place.
+	bool ExtractPdbIdentity(const FShaderCodeEntry& Entry, const uint8* StoredBytes, TArray<uint8>& DecompressedScratch,
+		const uint8*& OutBlobPtr, uint32& OutBlobSize, FString& OutPdbHashHex)
 	{
-		TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Shader.ArchivePath));
+		OutBlobPtr = StoredBytes;
+		OutBlobSize = Entry.Size;
+		if (Entry.IsCompressed())
+		{
+			const uint32 UncompressedSize = Entry.GetUncompressedSize();
+			DecompressedScratch.SetNumUninitialized(UncompressedSize, EAllowShrinking::No);
+			ShaderCodeArchive::DecompressShaderWithOodle(
+				DecompressedScratch.GetData(), UncompressedSize,
+				StoredBytes, Entry.Size);
+			OutBlobPtr = DecompressedScratch.GetData();
+			OutBlobSize = UncompressedSize;
+		}
+
+		const uint8* BytecodePtr = nullptr;
+		uint32 BytecodeSize = 0;
+		return SliceNativeBytecode(OutBlobPtr, static_cast<int32>(OutBlobSize), BytecodePtr, BytecodeSize) &&
+			ExtractShaderDebugHash(BytecodePtr, BytecodeSize, OutPdbHashHex);
+	}
+
+	FIndexedShader MakeIndexedShader(const FString& SourceName, int32 ShaderIndex, const FShaderCodeEntry& Entry, const FString& PdbHashHex)
+	{
+		FIndexedShader Indexed;
+		Indexed.SourceName = SourceName;
+		Indexed.ShaderIndex = ShaderIndex;
+		Indexed.CompressedSize = Entry.Size;
+		Indexed.UncompressedSize = Entry.GetUncompressedSize();
+		Indexed.bCompressed = Entry.IsCompressed();
+		Indexed.Frequency = Entry.GetFrequency();
+		Indexed.PdbHashHex = PdbHashHex;
+		return Indexed;
+	}
+
+	bool LoadBytecode(const FIndexedShader& Shader, FZenSource& Zen, TArray<uint8>& OutBlob)
+	{
+		if (Shader.ZenSourceIndex != INDEX_NONE)
+		{
+			IShaderLibraryInput& ZenReader = *Zen.Inputs[Shader.ZenSourceIndex].Value;
+			const FShaderCodeEntry& Entry = ZenReader.GetMetadata().ShaderEntries[Shader.ShaderIndex];
+			const int32 ShaderIndices[] = { Shader.ShaderIndex };
+			TArray<FSharedBuffer> Code;
+			FString Error;
+			++Zen.NumGenerationBodiesRead;
+			if (!ZenReader.ReadShaderCode(ShaderIndices, Code, Error) || Code.Num() != 1 || Code[0].IsNull())
+			{
+				UE_LOGF(LogNvdbgGenerator, Error, "%ls: failed to read shader %d: %ls", *Shader.SourceName, Shader.ShaderIndex, *Error);
+				return false;
+			}
+
+			const uint8* BlobPtr = nullptr;
+			uint32 BlobSize = 0;
+			FString PdbHashHex;
+			if (!ExtractPdbIdentity(Entry, static_cast<const uint8*>(Code[0].GetData()), OutBlob, BlobPtr, BlobSize, PdbHashHex) ||
+				PdbHashHex != Shader.PdbHashHex)
+			{
+				UE_LOGF(LogNvdbgGenerator, Error, "%ls: shader %d identity %ls does not match indexed identity %ls",
+					*Shader.SourceName, Shader.ShaderIndex, *PdbHashHex, *Shader.PdbHashHex);
+				return false;
+			}
+			if (BlobPtr != OutBlob.GetData())
+			{
+				OutBlob.Reset();
+				OutBlob.Append(BlobPtr, BlobSize);
+			}
+			return true;
+		}
+
+		TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Shader.SourceName));
 		if (!Reader)
 		{
 			return false;
@@ -137,40 +222,16 @@ namespace
 				continue;
 			}
 
-			const uint8* BlobPtr = CompressedScratch.GetData();
-			uint32 BlobSize = Entry.Size;
-			if (Entry.IsCompressed())
-			{
-				Decompressed.SetNumUninitialized(UncompressedSize, EAllowShrinking::No);
-				ShaderCodeArchive::DecompressShaderWithOodle(
-					Decompressed.GetData(), UncompressedSize,
-					CompressedScratch.GetData(), Entry.Size);
-				BlobPtr = Decompressed.GetData();
-				BlobSize = UncompressedSize;
-			}
-
-			const uint8* BytecodePtr = nullptr;
-			uint32 BytecodeSize = 0;
-			if (!SliceNativeBytecode(BlobPtr, static_cast<int32>(BlobSize), BytecodePtr, BytecodeSize))
-			{
-				continue;
-			}
-
+			const uint8* BlobPtr = nullptr;
+			uint32 BlobSize = 0;
 			FString PdbHashHex;
-			if (!ExtractShaderDebugHash(BytecodePtr, BytecodeSize, PdbHashHex))
+			if (!ExtractPdbIdentity(Entry, CompressedScratch.GetData(), Decompressed, BlobPtr, BlobSize, PdbHashHex))
 			{
 				continue;
 			}
 
-			FIndexedShader Indexed;
-			Indexed.ArchivePath = Path;
-			Indexed.ShaderIndex = i;
+			FIndexedShader Indexed = MakeIndexedShader(Path, i, Entry, PdbHashHex);
 			Indexed.ArchiveDataOffset = HeaderEnd + static_cast<int64>(Entry.Offset);
-			Indexed.CompressedSize = Entry.Size;
-			Indexed.UncompressedSize = UncompressedSize;
-			Indexed.bCompressed = Entry.IsCompressed();
-			Indexed.Frequency = Entry.GetFrequency();
-			Indexed.PdbHashHex = PdbHashHex;
 			InOutIndex.FindOrAdd(Indexed.PdbHashHex).Add(MoveTemp(Indexed));
 			++LocalAdded;
 		}
@@ -220,6 +281,149 @@ namespace
 		return Base.Split(TEXT("-"), &Left, &Platform, ESearchCase::IgnoreCase, ESearchDir::FromEnd) ? Platform : Base;
 	}
 
+	bool OpenZenSource(const FString& ProjectStore, FZenSource& OutZen)
+	{
+		const double StartTime = FPlatformTime::Seconds();
+		FString Error;
+		if (!OpenZenShaderLibraryInputs(ProjectStore, OutZen.Inputs, Error))
+		{
+			UE_LOGF(LogNvdbgGenerator, Error, "Cannot initialize selected ProjectStore: %ls", *Error);
+			return false;
+		}
+		if (OutZen.Inputs.IsEmpty())
+		{
+			UE_LOGF(LogNvdbgGenerator, Error, "Selected ProjectStore has no live shader libraries");
+			return false;
+		}
+		UE_LOGF(LogNvdbgGenerator, Display, "Zen source: %d shader view(s) opened in %.1f seconds",
+			OutZen.Inputs.Num(), FPlatformTime::Seconds() - StartTime);
+		return true;
+	}
+
+	bool IndexZenView(FZenSource& Zen, int32 SourceIndex, FPdbIndex& InOutIndex, int64& OutShadersAdded)
+	{
+		const FString& Label = Zen.Inputs[SourceIndex].Key;
+		IShaderLibraryInput& Reader = *Zen.Inputs[SourceIndex].Value;
+		const FSerializedShaderArchive& Serialized = Reader.GetMetadata();
+
+		TArray<int32> Eligible;
+		Eligible.Reserve(Serialized.ShaderEntries.Num());
+		for (int32 i = 0; i < Serialized.ShaderEntries.Num(); ++i)
+		{
+			const FShaderCodeEntry& Entry = Serialized.ShaderEntries[i];
+			if (Entry.GetUncompressedSize() != 0 && !IsRayTracingShaderFrequency(Entry.GetFrequency()))
+			{
+				Eligible.Add(i);
+			}
+		}
+		Zen.NumEligibleEntries += Eligible.Num();
+
+		constexpr int32 MaxBatchIndices = 256;
+		TArray<FSharedBuffer> Code;
+		TArray<uint8> Decompressed;
+		// The DXIL/DXBC HASH digest is 16 bytes; a published hash of another size is not a PDB name.
+		constexpr uint8 PdbHashSize = 16;
+		TArray<FShaderLibraryPlatformHash> PlatformHashes;
+		TArray<int32> UnknownIndices;
+		for (int32 First = 0; First < Eligible.Num(); First += MaxBatchIndices)
+		{
+			const TConstArrayView<int32> Batch = MakeArrayView(Eligible).Mid(First, MaxBatchIndices);
+			PlatformHashes.Reset();
+			UnknownIndices.Reset();
+			for (const int32 ShaderIndex : Batch)
+			{
+				const FShaderLibraryPlatformHash& PlatformHash = PlatformHashes.Add_GetRef(Reader.GetShaderPlatformHash(ShaderIndex));
+				if (PlatformHash.Size != PdbHashSize)
+				{
+					UnknownIndices.Add(ShaderIndex);
+				}
+			}
+
+			Code.Reset();
+			if (!UnknownIndices.IsEmpty())
+			{
+				FString Error;
+				if (!Reader.ReadShaderCode(UnknownIndices, Code, Error) || Code.Num() != UnknownIndices.Num())
+				{
+					UE_LOGF(LogNvdbgGenerator, Error, "%ls: failed to read shader bodies: %ls", *Label, *Error);
+					return false;
+				}
+				Zen.NumIndexBodiesRead += UnknownIndices.Num();
+			}
+
+			int32 UnknownSlot = 0;
+			for (int32 Slot = 0; Slot < Batch.Num(); ++Slot)
+			{
+				const FShaderCodeEntry& Entry = Serialized.ShaderEntries[Batch[Slot]];
+				FString PdbHashHex;
+				if (PlatformHashes[Slot].Size == PdbHashSize)
+				{
+					PdbHashHex = BytesToHex(PlatformHashes[Slot].Bytes, PdbHashSize);
+					++Zen.NumPresentEntries;
+				}
+				else
+				{
+					const FSharedBuffer& Body = Code[UnknownSlot++];
+					if (Body.IsNull())
+					{
+						UE_LOGF(LogNvdbgGenerator, Error, "%ls: shader %d body is missing", *Label, Batch[Slot]);
+						return false;
+					}
+
+					const uint8* BlobPtr = nullptr;
+					uint32 BlobSize = 0;
+					if (!ExtractPdbIdentity(Entry, static_cast<const uint8*>(Body.GetData()), Decompressed, BlobPtr, BlobSize, PdbHashHex))
+					{
+						continue;
+					}
+				}
+
+				FIndexedShader Indexed = MakeIndexedShader(Label, Batch[Slot], Entry, PdbHashHex);
+				Indexed.ZenSourceIndex = SourceIndex;
+				InOutIndex.FindOrAdd(Indexed.PdbHashHex).Add(MoveTemp(Indexed));
+				++OutShadersAdded;
+			}
+		}
+		return true;
+	}
+
+	bool BuildZenPdbIndex(FZenSource& Zen, FPdbIndex& OutIndex)
+	{
+		const double StartTime = FPlatformTime::Seconds();
+		TArray<int32> D3DViews;
+		for (int32 SourceIndex = 0; SourceIndex < Zen.Inputs.Num(); ++SourceIndex)
+		{
+			const FString& Label = Zen.Inputs[SourceIndex].Key;
+			if (GetArchiveShaderPlatform(Label).StartsWith(TEXT("PCD3D_")))
+			{
+				D3DViews.Add(SourceIndex);
+			}
+			else
+			{
+				UE_LOGF(LogNvdbgGenerator, Display, "Skipping non-D3D shader view '%ls'", *Label);
+			}
+		}
+		if (D3DViews.IsEmpty())
+		{
+			UE_LOGF(LogNvdbgGenerator, Error, "Selected ProjectStore has no usable PCD3D shader inputs");
+			return false;
+		}
+
+		int64 TotalAdded = 0;
+		for (const int32 SourceIndex : D3DViews)
+		{
+			if (!IndexZenView(Zen, SourceIndex, OutIndex, TotalAdded))
+			{
+				return false;
+			}
+		}
+
+		UE_LOGF(LogNvdbgGenerator, Display,
+			"Zen PDB index: %d D3D view(s); %lld eligible entries (%lld present, %lld unknown), %lld bodies fetched; %lld shader entries indexed across %d unique PDB hashes in %.1f seconds",
+			D3DViews.Num(), Zen.NumEligibleEntries, Zen.NumPresentEntries, Zen.NumEligibleEntries - Zen.NumPresentEntries, Zen.NumIndexBodiesRead, TotalAdded, OutIndex.Num(), FPlatformTime::Seconds() - StartTime);
+		return true;
+	}
+
 	// A PS must pair with a same-platform VS: a cross-platform pair fails PSO creation
 	// before the driver compiles either stage, so Aftermath never fires.
 	void CollectGlobalVertexShadersByPlatform(const FPdbIndex& PdbIndex, TMap<FString, const FIndexedShader*>& OutByPlatform)
@@ -229,9 +433,9 @@ namespace
 			for (const FIndexedShader& Shader : Pair.Value)
 			{
 				if (Shader.Frequency == SF_Vertex &&
-					Shader.ArchivePath.Contains(TEXT("ShaderArchive-Global-")))
+					Shader.SourceName.Contains(TEXT("ShaderArchive-Global-")))
 				{
-					const FString Platform = GetArchiveShaderPlatform(Shader.ArchivePath);
+					const FString Platform = GetArchiveShaderPlatform(Shader.SourceName);
 					if (!OutByPlatform.Contains(Platform))
 					{
 						OutByPlatform.Add(Platform, &Shader);
@@ -524,7 +728,11 @@ namespace
 		UE_LOGF(LogNvdbgGenerator, Display, "NvdbgGenerator - force-compile shaders to generate NVIDIA Aftermath .nvdbg files");
 		UE_LOGF(LogNvdbgGenerator, Display, "");
 		UE_LOGF(LogNvdbgGenerator, Display, "Required arguments:");
+		UE_LOGF(LogNvdbgGenerator, Display, "Exactly one shader source:");
 		UE_LOGF(LogNvdbgGenerator, Display, "-ShaderCodeDir=<dir>  Directory of .ushaderbytecode files");
+		UE_LOGF(LogNvdbgGenerator, Display, "-ProjectStore=<file>  ue.projectstore of a cook with Zen shader libraries");
+		UE_LOGF(LogNvdbgGenerator, Display, "");
+		UE_LOGF(LogNvdbgGenerator, Display, "Other required arguments:");
 		UE_LOGF(LogNvdbgGenerator, Display, "-Hashes=<hex>,<hex>   Comma-separated 32-hex shader PDB hashes");
 		UE_LOGF(LogNvdbgGenerator, Display, "-OutputDir=<dir>      Directory where the resulting .nvdbg files and shader bytecode .bin files are written");
 	}
@@ -534,13 +742,21 @@ namespace
 		FString HashesList;
 
 		const TCHAR* CommandLine = FCommandLine::Get();
-		FParse::Value(CommandLine, TEXT("-ShaderCodeDir="), Out.ShaderCodeDir);
+		const bool bHasShaderCodeDir = FParse::Value(CommandLine, TEXT("-ShaderCodeDir="), Out.ShaderCodeDir);
+		const bool bHasProjectStore = FParse::Value(CommandLine, TEXT("-ProjectStore="), Out.ProjectStore);
 		FParse::Value(CommandLine, TEXT("-OutputDir="), Out.OutputDir);
 		FParse::Value(CommandLine, TEXT("-Hashes="), HashesList, false);
 
-		if (Out.ShaderCodeDir.IsEmpty() || Out.OutputDir.IsEmpty() || HashesList.IsEmpty())
+		const bool bExplicitlyEmptySource = (bHasShaderCodeDir && Out.ShaderCodeDir.IsEmpty()) ||
+			(bHasProjectStore && Out.ProjectStore.IsEmpty());
+		const bool bValidShaderSource = !bExplicitlyEmptySource && Out.ShaderCodeDir.IsEmpty() != Out.ProjectStore.IsEmpty();
+		if (!bValidShaderSource || Out.OutputDir.IsEmpty() || HashesList.IsEmpty())
 		{
 			PrintHelp();
+			if (!bValidShaderSource)
+			{
+				UE_LOGF(LogNvdbgGenerator, Error, "Specify exactly one non-empty -ShaderCodeDir or -ProjectStore.");
+			}
 			return false;
 		}
 
@@ -568,8 +784,16 @@ int32 RunGenerator()
 
 	IFileManager::Get().MakeDirectory(*Options.OutputDir, true);
 
+	FZenSource Zen;
 	FPdbIndex Index;
-	if (!BuildPdbIndex(Options.ShaderCodeDir, Index))
+	if (Options.ProjectStore.IsEmpty())
+	{
+		if (!BuildPdbIndex(Options.ShaderCodeDir, Index))
+		{
+			return 1;
+		}
+	}
+	else if (!OpenZenSource(Options.ProjectStore, Zen) || !BuildZenPdbIndex(Zen, Index))
 	{
 		return 1;
 	}
@@ -583,7 +807,9 @@ int32 RunGenerator()
 		return 1;
 	}
 
+	const double GenerationStartTime = FPlatformTime::Seconds();
 	int32 NumSkipped = 0;
+	bool bZenReadFailed = false;
 	UE_LOGF(LogNvdbgGenerator, Display, "Num target PDB hashes: %d", Options.ShaderHashes.Num());
 	for (const FString& Hash : Options.ShaderHashes)
 	{
@@ -597,12 +823,17 @@ int32 RunGenerator()
 		const FIndexedShader& MatchedShader = (*Matches)[0];
 		UE_LOGF(LogNvdbgGenerator, Display, "Building PSO for shader hash %ls (freq=%d, %ls / shader %d)",
 			*Hash, static_cast<int32>(MatchedShader.Frequency),
-			*FPaths::GetBaseFilename(MatchedShader.ArchivePath), MatchedShader.ShaderIndex);
+			*FPaths::GetBaseFilename(MatchedShader.SourceName), MatchedShader.ShaderIndex);
 
 		TArray<uint8> Blob;
-		if (!LoadBytecode(MatchedShader, Blob))
+		if (!LoadBytecode(MatchedShader, Zen, Blob))
 		{
 			UE_LOGF(LogNvdbgGenerator, Error, "Failed to load shader bytecode for hash %ls", *Hash);
+			if (MatchedShader.ZenSourceIndex != INDEX_NONE)
+			{
+				bZenReadFailed = true;
+				break;
+			}
 			++NumSkipped;
 			continue;
 		}
@@ -617,7 +848,7 @@ int32 RunGenerator()
 		}
 		else if (MatchedShader.Frequency == SF_Pixel)
 		{
-			const FString Platform = GetArchiveShaderPlatform(MatchedShader.ArchivePath);
+			const FString Platform = GetArchiveShaderPlatform(MatchedShader.SourceName);
 			const FIndexedShader* const* Found = GlobalVsByPlatform.Find(Platform);
 			const FIndexedShader* VsPeer = Found ? *Found : nullptr;
 			if (!VsPeer)
@@ -628,9 +859,14 @@ int32 RunGenerator()
 			}
 			UE_LOGF(LogNvdbgGenerator, Display, "Paired with %ls", *VsPeer->PdbHashHex);
 			TArray<uint8> VsBlob;
-			if (!LoadBytecode(*VsPeer, VsBlob))
+			if (!LoadBytecode(*VsPeer, Zen, VsBlob))
 			{
 				UE_LOGF(LogNvdbgGenerator, Error, "Failed to load peer bytecode");
+				if (VsPeer->ZenSourceIndex != INDEX_NONE)
+				{
+					bZenReadFailed = true;
+					break;
+				}
 				++NumSkipped;
 				continue;
 			}
@@ -654,6 +890,18 @@ int32 RunGenerator()
 	UE_LOGF(LogNvdbgGenerator, Display,
 		"Processed %d target hash(es), %d skipped; %d unique .nvdbg file(s) (%d Aftermath callback(s)) written to '%ls'",
 		Options.ShaderHashes.Num(), NumSkipped, NumNvdbg, NumCallbacks, *Options.OutputDir);
+
+	if (!Options.ProjectStore.IsEmpty())
+	{
+		UE_LOGF(LogNvdbgGenerator, Display, "Zen generation: %lld shader bodies read in %.1f seconds",
+			Zen.NumGenerationBodiesRead, FPlatformTime::Seconds() - GenerationStartTime);
+	}
+
+	if (bZenReadFailed)
+	{
+		UE_LOGF(LogNvdbgGenerator, Error, "Zen shader read failed; result is incomplete");
+		return 1;
+	}
 
 	int32 RetCode = NumNvdbg > 0 ? 0 : 2;
 	return RetCode;

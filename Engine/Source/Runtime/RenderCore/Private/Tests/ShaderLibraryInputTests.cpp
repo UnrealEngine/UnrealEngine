@@ -76,6 +76,7 @@ bool FShaderLibraryInputTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("Metadata maps remain resident"), Input->GetMetadata().GetNumShaderMaps(), 1);
 	TestEqual(TEXT("Metadata shader hashes remain resident"), Input->GetMetadata().GetNumShaders(), 3);
+	TestFalse(TEXT("Ordinary input keeps the default unknown platform hash"), Input->GetShaderPlatformHash(0).IsKnown());
 	TestEqual(TEXT("Metadata map membership preserves semantic slot zero"), Input->GetMetadata().GetShaderIndices()[0], uint32(1));
 	TestEqual(TEXT("Metadata map lookup survives roundtrip"), Input->GetMetadata().FindShaderMap(MapHash), 0);
 	TestEqual(TEXT("Sorted metadata remaps first semantic shader"),

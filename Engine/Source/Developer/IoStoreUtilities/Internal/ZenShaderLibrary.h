@@ -14,7 +14,7 @@
 class FCbPackage;
 
 // Bump when publication input encoding or the output recipe changes.
-inline constexpr uint32 ZenShaderLibraryInputRecipe = 2;
+inline constexpr uint32 ZenShaderLibraryInputRecipe = 3;
 
 struct FZenShaderLibraryOutput
 {

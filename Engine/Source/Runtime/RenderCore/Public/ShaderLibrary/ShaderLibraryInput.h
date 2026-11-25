@@ -10,12 +10,31 @@
 
 class FSerializedShaderArchive;
 
+/**
+ * Hash the platform compiler embedded in a shader's code (see IShaderFormat::GetPlatformShaderHash), published for a shader row.
+ * Size 0 is unknown and never proves the shader has no platform hash; consumers must inspect the shader body. Bytes past Size are zero.
+ */
+struct FShaderLibraryPlatformHash
+{
+	static constexpr uint8 MaxSize = 16;
+
+	uint8 Size = 0;
+	uint8 Bytes[MaxSize] = {};
+
+	bool IsKnown() const
+	{
+		return Size != 0;
+	}
+};
+
 /** Resident metadata snapshot with explicit code reads. Keep the input and its source alive and unchanged during reads. */
 class IShaderLibraryInput
 {
 public:
 	virtual ~IShaderLibraryInput() = default;
 	virtual const FSerializedShaderArchive& GetMetadata() const = 0;
+	/** Resident metadata lookup; never reads shader code. Readers without published platform hashes keep this default. */
+	virtual FShaderLibraryPlatformHash GetShaderPlatformHash(int32 ShaderIndex) const { return FShaderLibraryPlatformHash(); }
 	/**
 	 * Concurrent reads are supported; each call must use separate output arguments.
 	 * OutCode has one slot per requested index, in request order. On failure, completed reads

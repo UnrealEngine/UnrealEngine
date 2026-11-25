@@ -54,6 +54,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "ShaderLibrary/ShaderLibraryInstance.h"
 #include "ShaderLibrary/ZenShaderCodeArchive.h"
 #include "ShaderLibrary/ShaderLibraryCookData.h"
+#include "String/HexToBytes.h"
 #include "String/ParseTokens.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
@@ -947,6 +948,7 @@ struct FShaderLibrarySelectedResource
 {
 	FShaderLibraryResourceDescriptor Descriptor;
 	FSharedBuffer OriginalHeader;
+	FShaderLibraryPlatformHash PlatformHash;
 };
 
 static void WriteCookResourceAnnotation(FCbWriter& Writer, const FShaderLibrarySelectedResource& Selected)
@@ -958,6 +960,10 @@ static void WriteCookResourceAnnotation(FCbWriter& Writer, const FShaderLibraryS
 	Writer << "csize" << Selected.Descriptor.CompressedSize;
 	Writer << "frequency" << Selected.Descriptor.Frequency;
 	Writer.AddBinary("header", Selected.OriginalHeader.GetView());
+	if (Selected.PlatformHash.IsKnown())
+	{
+		Writer.AddBinary("platformhash", Selected.PlatformHash.Bytes, Selected.PlatformHash.Size);
+	}
 	Writer.EndObject();
 }
 
@@ -1034,6 +1040,12 @@ static bool AdoptCookResourceAnnotations(FCbFieldView Field, int32 FirstNewShade
 			return false;
 		}
 		Association.OriginalHeader = FSharedBuffer::Clone(Header);
+		const FMemoryView PlatformHash = Row["platformhash"].AsBinaryView();
+		if (!PlatformHash.IsEmpty() && PlatformHash.GetSize() <= FShaderLibraryPlatformHash::MaxSize)
+		{
+			Association.PlatformHash.Size = static_cast<uint8>(PlatformHash.GetSize());
+			FMemory::Memcpy(Association.PlatformHash.Bytes, PlatformHash.GetData(), PlatformHash.GetSize());
+		}
 	}
 	for (int32 Index = FirstNewShaderIndex; Index < Selected.Num(); ++Index)
 	{
@@ -1043,6 +1055,46 @@ static bool AdoptCookResourceAnnotations(FCbFieldView Field, int32 FirstNewShade
 		}
 	}
 	return true;
+}
+
+// Formats whose PlatformHash statistic is known to equal the hash embedded in the shader code.
+static bool CapturesPlatformHash(FName ShaderFormat)
+{
+	return ShaderFormat.ToString().StartsWith(TEXT("PCD3D_"));
+}
+
+static FShaderLibraryPlatformHash GetCompilerPlatformHash(const FShaderMapResourceCode& Code, int32 Index)
+{
+	// Producer: UE::ShaderCompilerCommon::kPlatformHashStatName, set in D3DShaderCompilerDXC.cpp. RenderCore cannot depend on ShaderCompilerCommon.
+	static const FName PlatformHashStatName(TEXT("PlatformHash"));
+	FShaderLibraryPlatformHash PlatformHash;
+	if (!Code.ShaderEditorOnlyDataEntries.IsValidIndex(Index))
+	{
+		return PlatformHash;
+	}
+	for (const FGenericShaderStat& Stat : Code.ShaderEditorOnlyDataEntries[Index].ShaderStatistics)
+	{
+		if (Stat.StatName != PlatformHashStatName)
+		{
+			continue;
+		}
+		const FString* Hex = Stat.Value.TryGet<FString>();
+		if (Hex && Hex->Len() % 2 == 0 && Hex->Len() <= 2 * FShaderLibraryPlatformHash::MaxSize)
+		{
+			bool bAllHex = true;
+			for (int32 CharIndex = 0; CharIndex < Hex->Len(); ++CharIndex)
+			{
+				bAllHex &= FChar::IsHexDigit((*Hex)[CharIndex]);
+			}
+			if (bAllHex)
+			{
+				UE::String::HexToBytes(FStringView(*Hex), PlatformHash.Bytes);
+				PlatformHash.Size = static_cast<uint8>(Hex->Len() / 2);
+			}
+		}
+		break;
+	}
+	return PlatformHash;
 }
 #endif
 
@@ -1064,10 +1116,19 @@ static FShaderLibraryMetadataState FilterShaderLibraryMetadata(const FShaderLibr
 	Filtered.Metadata.CreateFromFilteredAssets(Parent.Metadata, NewToOld, KeepAsset, ExcludeMap);
 	check(NewToOld.Num() == Filtered.Metadata.GetNumShaders());
 	check(Parent.SelectedResources.Num() == Parent.Metadata.GetNumShaders());
+	check(Parent.PlatformHashes.IsEmpty() || Parent.PlatformHashes.Num() == Parent.SelectedResources.Num());
 	Filtered.SelectedResources.Reserve(NewToOld.Num());
 	for (int32 OldIndex : NewToOld)
 	{
 		Filtered.SelectedResources.Add(Parent.SelectedResources[OldIndex]);
+	}
+	if (!Parent.PlatformHashes.IsEmpty())
+	{
+		Filtered.PlatformHashes.Reserve(NewToOld.Num());
+		for (int32 OldIndex : NewToOld)
+		{
+			Filtered.PlatformHashes.Add(Parent.PlatformHashes[OldIndex]);
+		}
 	}
 	return Filtered;
 }
@@ -1112,6 +1173,9 @@ public:
 				Scalar(Entry.Packed);
 				Scalar(Entry.IsPartOfLibrary() ? Entry.GetLibraryIndex() : Entry.GetUncompressedSize());
 				if (bStoredLayout) { Scalar(Entry.Offset); }
+				const FShaderLibraryPlatformHash PlatformHash = State.GetPlatformHash(Index);
+				Scalar(PlatformHash.Size);
+				Append(PlatformHash.Bytes, sizeof(PlatformHash.Bytes));
 				const auto& Resource = State.SelectedResources[Index];
 				Scalar(Resource.ShaderHash.Hash);
 				Append(Resource.RawHash.GetBytes(), sizeof(FIoHash));
@@ -1255,6 +1319,16 @@ static void SortShaderLibraryMetadata(FShaderLibraryMetadataState& State,
 			Sorted.Add(State.SelectedResources[OldIndex]);
 		}
 		State.SelectedResources = MoveTemp(Sorted);
+		if (!State.PlatformHashes.IsEmpty())
+		{
+			TArray<FShaderLibraryPlatformHash> SortedHashes;
+			SortedHashes.Reserve(NewToOld.Num());
+			for (int32 OldIndex : NewToOld)
+			{
+				SortedHashes.Add(State.PlatformHashes[OldIndex]);
+			}
+			State.PlatformHashes = MoveTemp(SortedHashes);
+		}
 	}
 }
 
@@ -2574,6 +2648,7 @@ public:
 		// Hash the exact original representation once per contribution, before taking the
 		// archive lock. The same descriptors serve package capture and genuinely installed slots.
 		TArray<FShaderLibraryResourceDescriptor> Descriptors;
+		const bool bCapturePlatformHash = bWithoutCodeFiles && CapturesPlatformHash(FDataDrivenShaderPlatformInfo::GetShaderFormat(Platform));
 		if (bWithoutCodeFiles)
 		{
 			Descriptors.Reserve(Code->ShaderCodeResources.Num());
@@ -2626,6 +2701,11 @@ public:
 					// Own only the small, exact header beside the unchanged code buffer.
 					const FCompositeBuffer Original = Code->ShaderCodeResources[Index].GetCacheBuffer();
 					Association.OriginalHeader = FSharedBuffer::Clone(Original.GetSegments()[0].GetView());
+					// The first contribution decides: a later duplicate never fills in an unknown hash, and readers then use the shader body.
+					if (bCapturePlatformHash)
+					{
+						Association.PlatformHash = GetCompilerPlatformHash(*Code, Index);
+					}
 					MaxSelectedAnnotationSize[Platform] = FMath::Max(MaxSelectedAnnotationSize[Platform],
 						MeasureCookResourceAnnotation(Association));
 				}
@@ -2822,6 +2902,8 @@ public:
 				{
 					return false; // Missing or incompatible published input is not an empty library.
 				}
+				// Other formats keep the platform hash array empty, which means every row is unknown.
+				const bool bCapturesPlatformHash = CapturesPlatformHash(ShaderFormatName);
 				if (!EffectiveMetadata[Platform])
 				{
 					TUniquePtr<FShaderLibraryEffectiveState> Effective = MakeUnique<FShaderLibraryEffectiveState>();
@@ -2832,6 +2914,10 @@ public:
 						return false;
 					}
 					Effective->Reusable.SelectedResources.Reserve(CurrentSelected.Num() + Published->Reusable.SelectedResources.Num());
+					if (bCapturesPlatformHash)
+					{
+						Effective->Reusable.PlatformHashes.Reserve(CurrentSelected.Num() + Published->Reusable.SelectedResources.Num());
+					}
 					for (const FShaderLibrarySelectedResource& Selection : CurrentSelected)
 					{
 						const uint32 HeaderSize = Selection.OriginalHeader.GetSize();
@@ -2841,6 +2927,10 @@ public:
 						}
 						Effective->ResourceHeaderSize = HeaderSize;
 						Effective->Reusable.SelectedResources.Add(Selection.Descriptor);
+						if (bCapturesPlatformHash)
+						{
+							Effective->Reusable.PlatformHashes.Add(Selection.PlatformHash);
+						}
 					}
 					EffectiveMetadata[Platform] = MoveTemp(Effective);
 				}
@@ -2854,6 +2944,10 @@ public:
 					Effective.ResourceHeaderSize = Published->ResourceHeaderSize;
 				}
 				Effective.Reusable.SelectedResources.Reserve(Effective.Reusable.SelectedResources.Num() + Published->Reusable.SelectedResources.Num());
+				if (bCapturesPlatformHash)
+				{
+					Effective.Reusable.PlatformHashes.Reserve(Effective.Reusable.PlatformHashes.Num() + Published->Reusable.SelectedResources.Num());
+				}
 				TArray<TPair<int32, int32>> Installed;
 				for (int32 MapIndex = 0; MapIndex < Published->Reusable.Metadata.GetNumShaderMaps(); ++MapIndex)
 				{
@@ -2870,6 +2964,10 @@ public:
 					{
 						check(Effective.Reusable.SelectedResources.Num() == Pair.Value);
 						Effective.Reusable.SelectedResources.Add(Published->Reusable.SelectedResources[Pair.Key]);
+						if (bCapturesPlatformHash)
+						{
+							Effective.Reusable.PlatformHashes.Add(Published->Reusable.GetPlatformHash(Pair.Key));
+						}
 					}
 				}
 				Effective.RetainedStagesByTarget.FindOrAdd(TargetPlatform) = MoveTemp(Published->StageViews);

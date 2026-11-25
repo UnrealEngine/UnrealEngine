@@ -7,6 +7,7 @@
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Compression/CompressedBuffer.h"
+#include "Logging/LogMacros.h"
 #include "Memory/CompositeBuffer.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -31,6 +32,11 @@ TRACE_DECLARE_INT_COUNTER(ZenShaderOpReadyResourceRawBytesPrepared, TEXT("Cook/Z
 TRACE_DECLARE_INT_COUNTER(ZenShaderOpLastRetainedResourceHashes, TEXT("Cook/ZenShaders/LastRetainedResourceHashes"));
 
 using namespace UE::ShaderLibrary::Zen;
+
+DEFINE_LOG_CATEGORY_STATIC(LogZenShaderLibrary, Log, All);
+
+// Row: hash size (0 is unknown), then the hash padded with zeros to MaxSize.
+constexpr uint64 PlatformHashWireSize = 1 + FShaderLibraryPlatformHash::MaxSize;
 
 class FZenWireWriter
 {
@@ -128,6 +134,20 @@ void SaveArchiveState(FCbWriter& Writer, const FShaderLibraryMetadataState& Stat
 		SaveDescriptor(Writer, Descriptor);
 	}
 	Writer.EndArray();
+	if (State.PlatformHashes.ContainsByPredicate([](const FShaderLibraryPlatformHash& Hash) { return Hash.IsKnown(); }))
+	{
+		check(State.PlatformHashes.Num() == State.SelectedResources.Num());
+		TArray<uint8> HashBytes;
+		HashBytes.Reserve(IntCastChecked<int32>(State.PlatformHashes.Num() * PlatformHashWireSize));
+		FZenWireWriter HashWriter(HashBytes);
+		for (const FShaderLibraryPlatformHash& Hash : State.PlatformHashes)
+		{
+			check(Hash.Size <= FShaderLibraryPlatformHash::MaxSize);
+			HashWriter.U8(Hash.Size);
+			HashWriter.Raw(Hash.Bytes, sizeof(Hash.Bytes));
+		}
+		Writer.AddBinary("platformhashes", FMemoryView(HashBytes.GetData(), HashBytes.Num()));
+	}
 	Writer.EndObject();
 }
 
@@ -186,6 +206,31 @@ bool LoadArchiveState(FCbFieldView Field, FShaderLibraryMetadataState& Out)
 			Descriptor.Frequency != static_cast<uint8>(Entry.GetFrequency()))
 		{
 			return false;
+		}
+	}
+	// Optional acceleration data: a malformed field discards the index, never the library.
+	if (FCbFieldView HashField = Field["platformhashes"]; HashField.HasValue())
+	{
+		const FMemoryView HashBytes = HashField.AsBinaryView();
+		bool bValid = HashField.IsBinary() &&
+			HashBytes.GetSize() % PlatformHashWireSize == 0 &&
+			HashBytes.GetSize() / PlatformHashWireSize == static_cast<uint64>(Out.SelectedResources.Num());
+		const uint8* Bytes = static_cast<const uint8*>(HashBytes.GetData());
+		for (int32 Index = 0; bValid && Index < Out.SelectedResources.Num(); ++Index)
+		{
+			bValid = Bytes[Index * PlatformHashWireSize] <= FShaderLibraryPlatformHash::MaxSize;
+		}
+		if (!bValid)
+		{
+			UE_LOGF(LogZenShaderLibrary, Warning, "Ignoring malformed shader platform hash index");
+			return true;
+		}
+		Out.PlatformHashes.SetNum(Out.SelectedResources.Num());
+		for (FShaderLibraryPlatformHash& Hash : Out.PlatformHashes)
+		{
+			Hash.Size = *Bytes;
+			FMemory::Memcpy(Hash.Bytes, Bytes + 1, Hash.Size);
+			Bytes += PlatformHashWireSize;
 		}
 	}
 	return true;

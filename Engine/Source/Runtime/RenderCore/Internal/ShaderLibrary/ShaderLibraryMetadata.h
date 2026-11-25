@@ -20,6 +20,7 @@ struct FShaderLibraryResourceDescriptor
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "ShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderLibraryInput.h"
 #include "UObject/NameTypes.h"
 
 /** Complete metadata and exact selected identities of one effective library or Stage view. */
@@ -27,6 +28,13 @@ struct FShaderLibraryMetadataState
 {
 	FSerializedShaderArchive Metadata;
 	TArray<FShaderLibraryResourceDescriptor> SelectedResources;
+	// Empty means every row is unknown; otherwise exactly one entry per selected resource, permuted with them.
+	TArray<FShaderLibraryPlatformHash> PlatformHashes;
+
+	FShaderLibraryPlatformHash GetPlatformHash(int32 Index) const
+	{
+		return PlatformHashes.IsEmpty() ? FShaderLibraryPlatformHash() : PlatformHashes[Index];
+	}
 };
 
 struct FShaderLibraryStageMetadata

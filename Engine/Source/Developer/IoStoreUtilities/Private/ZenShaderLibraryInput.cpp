@@ -31,6 +31,11 @@ public:
 
 	virtual const FSerializedShaderArchive& GetMetadata() const override { return State.Metadata; }
 
+	virtual FShaderLibraryPlatformHash GetShaderPlatformHash(int32 ShaderIndex) const override
+	{
+		return State.PlatformHashes.IsValidIndex(ShaderIndex) ? State.PlatformHashes[ShaderIndex] : FShaderLibraryPlatformHash();
+	}
+
 	virtual bool ReadShaderCode(TConstArrayView<int32> ShaderIndices,
 		TArray<FSharedBuffer>& OutCode, FString& OutError) override
 	{

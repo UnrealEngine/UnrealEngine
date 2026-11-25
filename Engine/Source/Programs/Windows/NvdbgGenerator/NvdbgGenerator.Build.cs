@@ -19,6 +19,7 @@ public class NvdbgGenerator : ModuleRules
 			"Core",
 			"CoreUObject",
 			"D3D12RHI",
+			"IoStoreUtilities",
 			"MainLoop",
 			"NVAftermath",
 			"Projects",

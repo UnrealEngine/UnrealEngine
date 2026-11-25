@@ -15,6 +15,7 @@
 #include "ShaderCore.h"
 #include "ShaderLibrary/ShaderLibraryInput.h"
 #include "ShaderLibrary/ZenShaderLibraryFormat.h"
+#include "Templates/Function.h"
 #include "ZenShaderLibrary.h"
 #include "ZenShaderLibraryInputInternal.h"
 #include "ZenStoreHttpClient.h"
@@ -349,6 +350,206 @@ static bool TestZenSameLogicalRaw(FAutomationTestBase& Test)
 	return true;
 }
 
+static bool PlatformHashEquals(const FShaderLibraryPlatformHash& A, const FShaderLibraryPlatformHash& B)
+{
+	return A.Size == B.Size && FMemory::Memcmp(A.Bytes, B.Bytes, sizeof(A.Bytes)) == 0;
+}
+
+static void AppendPlatformHashRow(TArray<uint8>& Bytes, uint8 Size, const FShaderLibraryPlatformHash& Hash)
+{
+	Bytes.Add(Size);
+	Bytes.Append(Hash.Bytes, sizeof(Hash.Bytes));
+}
+
+// Replaces only the reusable state's optional "platformhashes" field, keeping every other field byte-for-byte.
+static bool LoadWithReusablePlatformHashField(const FSharedBuffer& Metadata, TFunctionRef<void(FCbWriter&)> WriteField,
+	FZenShaderLibraryOutput& OutLoaded)
+{
+	FCbWriter Writer;
+	Writer.BeginObject();
+	for (FCbFieldView Field : FCbFieldView(Metadata.GetData()).AsObjectView())
+	{
+		if (!Field.GetName().Equals(UTF8TEXT("reusable")))
+		{
+			Writer.AddField(Field.GetName(), Field);
+			continue;
+		}
+		Writer.BeginObject(Field.GetName());
+		for (FCbFieldView Inner : Field.AsObjectView())
+		{
+			if (!Inner.GetName().Equals(UTF8TEXT("platformhashes")))
+			{
+				Writer.AddField(Inner.GetName(), Inner);
+			}
+		}
+		WriteField(Writer);
+		Writer.EndObject();
+	}
+	Writer.EndObject();
+	const FCbObject Rewritten = Writer.Save().AsObject();
+	const FSharedBuffer Bytes = Rewritten.GetBuffer().ToShared();
+	FString Error;
+	return LoadZenShaderLibraryMetadata(Bytes.GetView(), OutLoaded, Error);
+}
+
+static bool TestZenPlatformHash(FAutomationTestBase& Test)
+{
+	const FCompositeBuffer RuntimeResource = MakeOriginalResource(0x31, 11);
+	const FCompositeBuffer StageResource = MakeOriginalResource(0x71, 22);
+	FZenShaderLibraryOutput Output = MakePublicationFixture(RuntimeResource, StageResource, 22);
+	FShaderHash UnusedMapHash;
+	AddSelectedShader(Output.Reusable, 12, FIoHash::HashBuffer("reusable-b", 10), 4, false, UnusedMapHash);
+	AddSelectedShader(Output.Reusable, 13, FIoHash::HashBuffer("reusable-c", 10), 4, false, UnusedMapHash);
+
+	FShaderLibraryPlatformHash Full16;
+	Full16.Size = FShaderLibraryPlatformHash::MaxSize;
+	for (int32 Index = 0; Index < FShaderLibraryPlatformHash::MaxSize; ++Index)
+	{
+		Full16.Bytes[Index] = static_cast<uint8>(0xA0 + Index);
+	}
+	FShaderLibraryPlatformHash Short4;
+	Short4.Size = 4;
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		Short4.Bytes[Index] = static_cast<uint8>(0xC0 + Index);
+	}
+	FShaderLibraryPlatformHash ZeroKnown;
+	ZeroKnown.Size = FShaderLibraryPlatformHash::MaxSize;
+	const FShaderLibraryPlatformHash Unknown;
+
+	FString Error;
+	bool bUnchanged = false;
+	FCbPackage Baseline;
+	if (!Test.TestTrue(TEXT("Baseline without platform hashes builds"),
+		BuildZenShaderLibraryOp(Output, nullptr, Baseline, bUnchanged, Error)))
+	{
+		Test.AddError(Error);
+		return false;
+	}
+	const FCbObject& BaselineOp = Baseline.GetObject();
+
+	// An explicit all-unknown array is the same logical state as an empty one.
+	Output.Reusable.PlatformHashes = {Unknown, Unknown, Unknown};
+	Output.StageViews[0].State.PlatformHashes = {Unknown};
+	FCbPackage ExplicitUnknown;
+	Test.TestTrue(TEXT("All-unknown arrays build"), BuildZenShaderLibraryOp(Output, nullptr, ExplicitUnknown, bUnchanged, Error));
+	Test.TestTrue(TEXT("All-unknown arrays publish the same metadata as empty arrays"),
+		ExplicitUnknown.GetObject()["metadata"].AsBinaryAttachment() == BaselineOp["metadata"].AsBinaryAttachment());
+
+	Output.Reusable.PlatformHashes = {Full16, Unknown, Short4};
+	Output.StageViews[0].State.PlatformHashes = {ZeroKnown};
+	FCbPackage WithHashes;
+	if (!Test.TestTrue(TEXT("Mixed platform hashes build"), BuildZenShaderLibraryOp(Output, nullptr, WithHashes, bUnchanged, Error)))
+	{
+		Test.AddError(Error);
+		return false;
+	}
+	const FCbObject& HashOp = WithHashes.GetObject();
+	Test.TestTrue(TEXT("Platform-hash-only change leaves the runtime header unchanged"),
+		HashOp["header"].AsBinaryAttachment() == BaselineOp["header"].AsBinaryAttachment());
+	Test.TestTrue(TEXT("Platform-hash-only change leaves chunk IDs and resource bodies unchanged"),
+		HashOp["bulkdata"].GetHash() == BaselineOp["bulkdata"].GetHash() &&
+		HashOp["resources"].GetHash() == BaselineOp["resources"].GetHash());
+	Test.TestTrue(TEXT("Platform-hash-only change alters the metadata"),
+		HashOp["metadata"].AsBinaryAttachment() != BaselineOp["metadata"].AsBinaryAttachment());
+	CheckOriginalAttachment(Test, WithHashes, RuntimeResource);
+	CheckOriginalAttachment(Test, WithHashes, StageResource);
+
+	FCbPackage Repeated;
+	Test.TestTrue(TEXT("Identical platform hashes reuse the published operation"),
+		BuildZenShaderLibraryOp(Output, &HashOp, Repeated, bUnchanged, Error) && bUnchanged);
+	Output.Reusable.PlatformHashes[1] = Full16;
+	FCbPackage Enriched;
+	Test.TestTrue(TEXT("Unknown to known change builds"), BuildZenShaderLibraryOp(Output, &HashOp, Enriched, bUnchanged, Error));
+	Test.TestFalse(TEXT("Unknown to known change cannot take the unchanged path"), bUnchanged);
+	Test.TestTrue(TEXT("Unknown to known change alters the metadata"),
+		Enriched.GetObject()["metadata"].AsBinaryAttachment() != HashOp["metadata"].AsBinaryAttachment());
+	Output.Reusable.PlatformHashes[1] = Unknown;
+
+	const FCbAttachment* BaselineMetadata = Baseline.FindAttachment(BaselineOp["metadata"].AsBinaryAttachment());
+	const FCbAttachment* HashMetadata = WithHashes.FindAttachment(HashOp["metadata"].AsBinaryAttachment());
+	if (!BaselineMetadata || !HashMetadata)
+	{
+		Test.AddError(TEXT("Metadata attachments are missing"));
+		return false;
+	}
+	const FSharedBuffer BaselineBytes = BaselineMetadata->AsCompressedBinary().Decompress();
+	const FSharedBuffer HashBytes = HashMetadata->AsCompressedBinary().Decompress();
+
+	FZenShaderLibraryOutput Loaded;
+	FZenShaderLibraryOutput Full;
+	FZenShaderLibraryOutput StageOnly;
+	const bool bBaselineLoaded = Test.TestTrue(TEXT("Library without the optional field loads"), LoadZenShaderLibraryMetadata(BaselineBytes.GetView(), Loaded, Error));
+	const bool bFullLoaded = Test.TestTrue(TEXT("Full load accepts platform hashes"), LoadZenShaderLibraryMetadata(HashBytes.GetView(), Full, Error));
+	const bool bStageOnlyLoaded = Test.TestTrue(TEXT("Stage-only load accepts platform hashes"), LoadZenShaderLibraryStageMetadata(HashBytes.GetView(), StageOnly, Error));
+	if (!bBaselineLoaded || !bFullLoaded || !bStageOnlyLoaded ||
+		!Test.TestTrue(TEXT("Every load keeps the Stage view"), Loaded.StageViews.Num() == 1 && Full.StageViews.Num() == 1 && StageOnly.StageViews.Num() == 1))
+	{
+		return false;
+	}
+	Test.TestTrue(TEXT("Absent field loads as empty arrays"),
+		Loaded.Reusable.PlatformHashes.IsEmpty() && Loaded.StageViews[0].State.PlatformHashes.IsEmpty());
+
+	if (Test.TestEqual(TEXT("Reusable platform hashes are row aligned"), Full.Reusable.PlatformHashes.Num(), 3))
+	{
+		Test.TestTrue(TEXT("Full-size row keeps its hash"), PlatformHashEquals(Full.Reusable.PlatformHashes[0], Full16));
+		Test.TestTrue(TEXT("Unknown row stays unknown with zero bytes"), PlatformHashEquals(Full.Reusable.PlatformHashes[1], Unknown));
+		Test.TestTrue(TEXT("Short row keeps its size and hash"), PlatformHashEquals(Full.Reusable.PlatformHashes[2], Short4));
+	}
+	if (Test.TestEqual(TEXT("Stage platform hashes are row aligned"), Full.StageViews[0].State.PlatformHashes.Num(), 1))
+	{
+		Test.TestTrue(TEXT("All-zero hash with a size stays known"), PlatformHashEquals(Full.StageViews[0].State.PlatformHashes[0], ZeroKnown));
+	}
+	if (Test.TestEqual(TEXT("Stage-only load retains Stage platform hashes"), StageOnly.StageViews[0].State.PlatformHashes.Num(), 1))
+	{
+		Test.TestTrue(TEXT("Stage row survives Stage-only load"), PlatformHashEquals(StageOnly.StageViews[0].State.PlatformHashes[0], ZeroKnown));
+	}
+	Test.TestTrue(TEXT("Platform hashes do not change selected resources"),
+		Full.Reusable.SelectedResources.Num() == 3 && Full.Reusable.SelectedResources[0].RawHash == Output.Reusable.SelectedResources[0].RawHash);
+
+	// Only the first Size bytes of a row are the hash; padding is not loaded.
+	TArray<uint8> Rows;
+	AppendPlatformHashRow(Rows, 4, Full16);
+	AppendPlatformHashRow(Rows, 0, Full16);
+	AppendPlatformHashRow(Rows, FShaderLibraryPlatformHash::MaxSize, ZeroKnown);
+	FZenShaderLibraryOutput Padded;
+	Test.TestTrue(TEXT("Nonzero padding does not fail the load"),
+		LoadWithReusablePlatformHashField(HashBytes, [&Rows](FCbWriter& Writer) { Writer.AddBinary("platformhashes", FMemoryView(Rows.GetData(), Rows.Num())); }, Padded));
+	if (Test.TestEqual(TEXT("Padded rows keep the array"), Padded.Reusable.PlatformHashes.Num(), 3))
+	{
+		FShaderLibraryPlatformHash Truncated;
+		Truncated.Size = 4;
+		FMemory::Memcpy(Truncated.Bytes, Full16.Bytes, 4);
+		Test.TestTrue(TEXT("Short row loads only its hash bytes"), PlatformHashEquals(Padded.Reusable.PlatformHashes[0], Truncated));
+		Test.TestTrue(TEXT("Size zero loads unknown whatever its padding"), PlatformHashEquals(Padded.Reusable.PlatformHashes[1], Unknown));
+		Test.TestTrue(TEXT("Other rows stay intact"), PlatformHashEquals(Padded.Reusable.PlatformHashes[2], ZeroKnown));
+	}
+
+	// Wrong type, total length or row size discards the state's index, never the library.
+	TArray<uint8> ShortRows(Rows.GetData(), 2 * 17);
+	TArray<uint8> LongRows = Rows;
+	AppendPlatformHashRow(LongRows, FShaderLibraryPlatformHash::MaxSize, Full16);
+	TArray<uint8> OversizedRow = Rows;
+	OversizedRow[17] = FShaderLibraryPlatformHash::MaxSize + 1;
+	TArray<uint8> Malformed[] = {TArray<uint8>(), TArray<uint8>(Rows.GetData(), 16), ShortRows, LongRows, OversizedRow};
+	Test.AddExpectedMessagePlain(TEXT("Ignoring malformed shader platform hash index"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, static_cast<int32>(UE_ARRAY_COUNT(Malformed)) + 1);
+	for (const TArray<uint8>& Bytes : Malformed)
+	{
+		FZenShaderLibraryOutput Discarded;
+		Test.TestTrue(TEXT("Malformed platform hash field does not fail the library load"),
+			LoadWithReusablePlatformHashField(HashBytes, [&Bytes](FCbWriter& Writer) { Writer.AddBinary("platformhashes", FMemoryView(Bytes.GetData(), Bytes.Num())); }, Discarded));
+		Test.TestTrue(TEXT("Malformed platform hash field discards the index"),
+			Discarded.Reusable.PlatformHashes.IsEmpty() && Discarded.Reusable.SelectedResources.Num() == 3);
+	}
+	FZenShaderLibraryOutput WrongType;
+	Test.TestTrue(TEXT("Wrong-type platform hash field does not fail the library load"),
+		LoadWithReusablePlatformHashField(HashBytes, [](FCbWriter& Writer) { Writer.AddString("platformhashes", "not-binary"); }, WrongType));
+	Test.TestTrue(TEXT("Wrong-type platform hash field discards the index"),
+		WrongType.Reusable.PlatformHashes.IsEmpty() && WrongType.Reusable.SelectedResources.Num() == 3);
+	return true;
+}
+
 static bool TestZenAssignmentParity(FAutomationTestBase& Test)
 {
 	// Deliberately store shaders in hash order while the first map visits them 30,10.
@@ -604,6 +805,9 @@ bool FZenShaderPublicationPreparationTest::RunTest(const FString& Parameters)
 	PopContext();
 	PushContext(TEXT("ZenSameLogicalRaw"));
 	bOk &= TestZenSameLogicalRaw(*this);
+	PopContext();
+	PushContext(TEXT("ZenPlatformHash"));
+	bOk &= TestZenPlatformHash(*this);
 	PopContext();
 	PushContext(TEXT("ZenAssignmentParity"));
 	bOk &= TestZenAssignmentParity(*this);
