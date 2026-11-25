@@ -325,6 +325,19 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 	s_TileBitmask[LinearIndex] = GroupTileBitmask;
 
 	GroupMemoryBarrierWithGroupSync();
+#if SUBSTRATE_CLASSIFICATION_TILE_SIZE_16
+	// 16x16 tiles: reduce the 256 entries down to 64 first
+	if (LinearIndex < 128)
+	{
+		s_TileBitmask[LinearIndex] = s_TileBitmask[LinearIndex] | s_TileBitmask[LinearIndex + 128];
+	}
+	GroupMemoryBarrierWithGroupSync();
+	if (LinearIndex < 64)
+	{
+		s_TileBitmask[LinearIndex] = s_TileBitmask[LinearIndex] | s_TileBitmask[LinearIndex + 64];
+	}
+	GroupMemoryBarrierWithGroupSync();
+#endif
 	if (LinearIndex < 32)
 	{
 		s_TileBitmask[LinearIndex] = s_TileBitmask[LinearIndex] | s_TileBitmask[LinearIndex + 32];
