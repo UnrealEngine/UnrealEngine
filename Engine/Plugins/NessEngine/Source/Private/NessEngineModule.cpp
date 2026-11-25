@@ -2,51 +2,25 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
-#include "NessRoundtripTest.h"
+#include "NessEngineLog.h"
 #include "NessUObjectBindingsInternal.h"
+#include "NiagaraTypes.h"
 #include "UObject/UObjectGlobals.h"
+
+DEFINE_LOG_CATEGORY(LogNessEngine);
 
 namespace Ness::UE
 {
-
-////////////////////////////////////////////////////////////////////////////////
-NESSUOBJECT_API EBindMode		GetBindModeFromCommandLine();
-void							PreCustomBindEngineTypes();
-void							PreCustomBindNiagaraTypes();
-void							CustomBindEngineTypes(EBindMode);
-void							CustomBindAnimationTypes(EBindMode);
-void							CustomBindNiagaraTypes(EBindMode);
-void							CustomBindBlueprintTypes(EBindMode);
-void							CustomBindStateTreeTypes(EBindMode Mode);
-void							CustomBindRigVMTypes(EBindMode Mode);
-void							CustomBindCommonUITypes(EBindMode Mode);
-void							CustomBindTestTypes(EBindMode);
 
 ////////////////////////////////////////////////////////////////////////////////
 
 static void PreBindAllEngineTypes()
 {
 	BindUObjectModuleOnce();
-	PreCustomBindEngineTypes();
-	PreCustomBindNiagaraTypes();
-}
 
-static void BindAllEngineTypes()
-{
-	EBindMode Mode = GetBindModeFromCommandLine();
-	if (Mode == EBindMode::None)
-	{
-		return;
-	}
-
-	CustomBindEngineTypes(Mode);
-	CustomBindAnimationTypes(Mode);
-	CustomBindNiagaraTypes(Mode);
-	CustomBindBlueprintTypes(Mode);
-	CustomBindStateTreeTypes(Mode);
-	CustomBindRigVMTypes(Mode);
-	CustomBindCommonUITypes(Mode);
-	CustomBindTestTypes(Mode);
+	// FNiagaraTypeDefinitionHandle is saved and loaded via the type registry, which loads data enums.
+	// Must happen after UUserDefinedEnum is bound, i.e. after static registrations are bound above.
+	FNiagaraTypeDefinition::Init();
 }
 
 static FDelegateHandle GBindEngineHandle;
@@ -58,8 +32,6 @@ static void BindEngine(FName Name, ECompiledInUObjectsRegisteredStatus Status)
 	}
 	else if (Status == ECompiledInUObjectsRegisteredStatus::PostCDO)
 	{
-		BindAllEngineTypes();
-
 		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(GBindEngineHandle);
 		GBindEngineHandle.Reset();
 	}

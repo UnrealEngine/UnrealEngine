@@ -1,243 +1,82 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessEngineBindings.h"
-#include "NessUObjectRuntime.h"
-#include "NessRoundtripTest.h" // EBindMode
-#include "NessBind.h"
-#include "NessDiff.h"
-#include "NessLoad.h"
-#include "NessSave.h"
-#include "NessInternalPrivateMemberPtr.h"
-#include "Algo/IndexOf.h"
+#include "NessBindUE.h"
 #include "Animation/AnimData/AttributeIdentifier.h"
 #include "Animation/AttributeCurve.h"
 #include "Animation/AttributeTypes.h"
-#include "Misc/CoreMiscDefines.h"
-#include "StructUtils/InstancedStruct.h"
 
-// Temp hacks for non-intrusive prototype
-NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FAnimationAttributeIdentifier_Private)
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAnimationAttributeIdentifier, Name,					FName);
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAnimationAttributeIdentifier, BoneName,				FName);
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAnimationAttributeIdentifier, BoneIndex,				int32);
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAnimationAttributeIdentifier, ScriptStruct,			TObjectPtr<UScriptStruct>);
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAnimationAttributeIdentifier, ScriptStructPath,		FSoftObjectPath);
-NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
-
-NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FAttributeCurve_Private)
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeKey,				Value,						FInstancedStruct);
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			Keys,						TArray<FAttributeKey>);	
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			ScriptStructPath,			FSoftObjectPath);
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			ScriptStruct,				TObjectPtr<UScriptStruct>);
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			bShouldInterpolate,			bool);
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FAttributeCurve,			Operator,					const ::UE::Anim::IAttributeBlendOperator*);
-NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
-
-namespace Ness::UE::Animation
+struct FAnimationAttributeIdentifier::FSerializer
 {
+UE_NESS_BEGIN_MEMBERS(FAnimationAttributeIdentifier)
+	UE_NESS_MEMBER(Name)
+	UE_NESS_MEMBER(BoneName)
+	UE_NESS_MEMBER(BoneIndex)
+	UE_NESS_MEMBER(ScriptStructPath)
+UE_NESS_END_MEMBERS()
 
-static FScopeId GetAnimationScope()
-{
-	return GIds.Scopes.Engine;
-}
-
-struct FAnimationAttributeIdentifierBinding : ICustomBinding
-{
-	using Type = FAnimationAttributeIdentifier;
-	using Ids = FIds;
-
-	const FMemberId MemberIds[4];
-	
-	FAnimationAttributeIdentifierBinding(TPropertySpecifier<4>& Spec)
-	: MemberIds{Ids::IndexMember("Name"), Ids::IndexMember("BoneName"), Ids::IndexMember("BoneIndex"), Ids::IndexMember("ScriptStructPath")}
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)
 	{
-		Spec.Members[0] = GIds.Structs.Name;
-		Spec.Members[1] = GIds.Structs.Name;
-		Spec.Members[2] = Specify<int32>();
-		Spec.Members[3] = GIds.Structs.SoftObjectPath;
-	}
-
-	void Save(FMemberBuilder& Dst, const FAnimationAttributeIdentifier& Src, const FAnimationAttributeIdentifier* Default, const FSaveContext& Ctx) const
-	{
-		using namespace FAnimationAttributeIdentifier_Private;
-
-		Dst.AddStruct(MemberIds[0], GIds.Structs.Name, SaveStruct(&(Src.*_Name), GIds.Structs.Name, Ctx));
-		Dst.AddStruct(MemberIds[1], GIds.Structs.Name, SaveStruct(&(Src.*_BoneName), GIds.Structs.Name, Ctx));
-		Dst.Add(MemberIds[2], Src.*_BoneIndex);
-		Dst.AddStruct(MemberIds[3], GIds.Structs.SoftObjectPath, SaveStruct(&(Src.*_ScriptStructPath), GIds.Structs.SoftObjectPath, Ctx));
-	}
-
-	void Load(FAnimationAttributeIdentifier& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		using namespace FAnimationAttributeIdentifier_Private;
-
-		FMemberLoader It(Src);
-		LoadStruct(&(Dst.*_Name), It.GrabStruct());
-		LoadStruct(&(Dst.*_BoneName), It.GrabStruct());
-		Dst.*_BoneIndex = It.GrabLeaf().As<int32>();
-		LoadStruct(&(Dst.*_ScriptStructPath), It.GrabStruct());
-		Dst.*_ScriptStruct = Cast<UScriptStruct>((Dst.*_ScriptStructPath).ResolveObject());
-	}
-
-	inline static bool Diff(const FAnimationAttributeIdentifier& A, const FAnimationAttributeIdentifier& B, const FBindContext&)
-	{
-		return A != B;
+		Op.Dst.ScriptStruct = Cast<UScriptStruct>(Op.Dst.ScriptStructPath.ResolveObject());
 	}
 };
+UE_NESS_REBIND_DENSE_STRUCT(FAnimationAttributeIdentifier::FSerializer); // Rebind to omit ScriptStruct
 
-struct FAttributeCurveBinding : ICustomBinding
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FAttributeCurve::FSerializer
 {
-	using Type = FAttributeCurve;
-	using Ids = FIds;
+UE_NESS_BEGIN_MEMBERS(FAttributeCurve)
+	UE_NESS_MEMBER(Keys)
+	UE_NESS_MEMBER(ScriptStructPath)
+	UE_NESS_SYNTHETIC_MEMBER(Values, TDefaultRange<FDynamicStruct>)
+UE_NESS_END_MEMBERS()
 
-	const FDualStructId AttributeKeyId;
-	const FMemberId MemberIds[3];
-	
-	FAttributeCurveBinding(TPropertySpecifier<3>& Spec)
-	: AttributeKeyId(GetStructId<Ids, FAttributeKey>())
-	, MemberIds{Ids::IndexMember("Keys"), Ids::IndexMember("ScriptStructPath"), Ids::IndexMember("DynamicKeys")}
+	static bool DiffValues(const TArray<FAttributeKey>& A, const TArray<FAttributeKey>& B, const UScriptStruct* ScriptStruct, const Ness::FBindContext& Ctx)
 	{
-		Spec.Members[0] = DefaultRangeOf(AttributeKeyId);
-		Spec.Members[1] = GIds.Structs.SoftObjectPath;
-		Spec.Members[2] = DefaultRangeOf(SpecDynamicStruct);
-	}
-
-	static FTypedRange SaveKeysStatic(FBindId Id, TConstArrayView<FAttributeKey> Keys, const FSaveContext& Ctx)
-	{
-		FStructRangeSaver Out(Ctx.Scratch, Keys.Num());
-		for (const FAttributeKey& Key : Keys)
-		{
-			Out.AddItem(SaveStruct(&Key, Id, Ctx));
-		}
-		return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
-	}
-
-	static FTypedRange SaveKeysDynamic(FBindId Id, TConstArrayView<FAttributeKey> Keys, const FSaveContext& Ctx)
-	{
-		using namespace FAttributeCurve_Private;
-
-		FStructRangeSaver Out(Ctx.Scratch, Keys.Num());
-		for (const FAttributeKey& Key : Keys)
-		{
-			Out.AddItem(SaveStruct((Key.*_Value).GetMemory(), Id, Ctx));
-		}
-		return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
-	}
-
-	void Save(FMemberBuilder& Dst, const FAttributeCurve& Src, const FAttributeCurve* Default, const FSaveContext& Ctx) const
-	{
-		using namespace FAttributeCurve_Private;
-
-		Dst.AddRange(MemberIds[0], SaveKeysStatic(AttributeKeyId, Src.*_Keys, Ctx));
-		Dst.AddStruct(MemberIds[1], GIds.Structs.SoftObjectPath, SaveStruct(&(Src.*_ScriptStructPath), GIds.Structs.SoftObjectPath, Ctx));
-		FBindId DynamicKeyId = Ctx.DynamicIds.GetStruct(Src.*_ScriptStruct);
-		Dst.AddRange(MemberIds[2], SaveKeysDynamic(DynamicKeyId, Src.*_Keys, Ctx));
-	}
-
-	static void LoadKeysStatic(TArray<FAttributeKey>& Dst, FStructRangeLoadView Src)
-	{
-		Dst.SetNum(static_cast<int32>(Src.Num()));
-		FAttributeKey* DstIt = Dst.GetData();
-		for (FStructLoadView SrcIt : Src)
-		{
-			LoadStruct(DstIt++, SrcIt);
-		}
-	}
-
-	static void LoadKeysDynamic(UScriptStruct* ScriptStruct, TArray<FAttributeKey>& Dst, FStructRangeLoadView Src)
-	{
-		using namespace FAttributeCurve_Private;
-
-		check(Dst.Num() == Src.Num());
-		FAttributeKey* DstIt = Dst.GetData();
-		for (FStructLoadView SrcIt : Src)
-		{
-			FAttributeKey& Item = *DstIt++;
-			(Item.*_Value).InitializeAs(ScriptStruct);
-			LoadStruct((Item.*_Value).GetMutableMemory(), SrcIt);
-		}
-	}
-
-	void Load(FAttributeCurve& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		using namespace FAttributeCurve_Private;
-
-		FMemberLoader It(Src);
-		LoadKeysStatic(Dst.*_Keys, It.GrabRange().AsStructs());
-		LoadStruct(&(Dst.*_ScriptStructPath), It.GrabStruct());
-		UScriptStruct* ScriptStruct = Cast<UScriptStruct>((Dst.*_ScriptStructPath).ResolveObject());
-		LoadKeysDynamic(ScriptStruct, Dst.*_Keys, It.GrabRange().AsStructs());
-		Dst.*_ScriptStruct = ScriptStruct;
-		Dst.*_Operator = ::UE::Anim::AttributeTypes::GetTypeOperator(ScriptStruct);
-		Dst.*_bShouldInterpolate = ::UE::Anim::AttributeTypes::CanInterpolateType(ScriptStruct);
-	}
-
-	bool Diff(const FAttributeCurve& A, const FAttributeCurve& B, const FBindContext& Ctx) const
-	{
-		using namespace FAttributeCurve_Private;
-
-		if (A.*_ScriptStructPath != B.*_ScriptStructPath)
+		if (A.Num() != B.Num())
 		{
 			return true;
 		}
-		check(A.*_ScriptStruct == B.*_ScriptStruct);
-		if (A.*_Operator != B.*_Operator)
+		else if (const int32 Num = A.Num())
 		{
-			return true;
-		}
-		if (A.*_bShouldInterpolate != B.*_bShouldInterpolate)
-		{
-			return true;
-		}
-		const TArray<FAttributeKey>& KeysA = A.*_Keys;
-		const TArray<FAttributeKey>& KeysB = B.*_Keys;
-		if (KeysA.Num() != KeysB.Num())
-		{
-			return true;
-		}
-		if (KeysA.IsEmpty())
-		{
-			return false;
-		}
-
-		const FBindId DynamicKeyId = Ctx.DynamicIds.GetStruct(A.*_ScriptStruct);
-		for (int32 I = 0, Num = KeysA.Num(); I < Num; ++I)
-		{
-			// compare the reflected properties
-			if (DiffStructs(&KeysA[I], &KeysB[I], AttributeKeyId, Ctx))
+			const Ness::FBindId Id = Ctx.DynamicIds.GetStruct(ScriptStruct);
+			for (int32 Idx = 0; Idx < Num; ++Idx)
 			{
-				return true;
-			}
-			// compare the non-reflected dynamic struct properties
-			if (DiffStructs((KeysA[I].*_Value).GetMemory(), (KeysB[I].*_Value).GetMemory(), DynamicKeyId, Ctx))
-			{
-				return true;
+				if (DiffStructs(A[Idx].Value.GetMemory(), B[Idx].Value.GetMemory(), Id, Ctx))
+				{
+					return true;
+				}
 			}
 		}
 		return false;
 	}
+
+	static bool Diff(Values, FDiffScope& Op)
+	{
+		return Op.A.ScriptStruct != Op.B.ScriptStruct || DiffValues(Op.A.Keys, Op.B.Keys, Op.A.ScriptStruct, Op.Ctx);
+	}
+	static void Save(Values, TOutRange<FDynamicStruct> Out, FSaveScope& Op)
+	{
+		const Ness::FBindId Id = Op.Ctx.DynamicIds.GetStruct(Op.Src.ScriptStruct);
+		Out.SaveAllFull(Op.Src.Keys, Id, [](const FAttributeKey& Key) -> const void* { return Key.Value.GetMemory(); });
+	}
+	static void Load(Values, TInRange<FDynamicStruct> In, FLoadScope& Op)
+	{
+		// The preceding Keys member created the keys, create their values like FAttributeCurve::Serialize() does
+		const UScriptStruct* ValueStruct = Cast<UScriptStruct>(Op.Dst.ScriptStructPath.ResolveObject());
+		In.LoadInto(Op.Dst.Keys, [ValueStruct](FAttributeKey& Key) -> void*
+		{
+			Key.Value.InitializeAs(ValueStruct);
+			return Key.Value.GetMutableMemory();
+		});
+	}
+
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)
+	{
+		FAttributeCurve& Dst = Op.Dst;
+		Dst.ScriptStruct = Cast<UScriptStruct>(Dst.ScriptStructPath.ResolveObject());
+		Dst.Operator = ::UE::Anim::AttributeTypes::GetTypeOperator(Dst.ScriptStruct);
+		Dst.bShouldInterpolate = ::UE::Anim::AttributeTypes::CanInterpolateType(Dst.ScriptStruct);
+	}
 };
-
-} // namespace Ness::UE::Animation
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-namespace Ness::UE
-{
-void CustomBindAnimationTypes(EBindMode Mode)
-{
-	using namespace Animation;
-	// Todo: Ownership / memory leak
-	new TScopedDefaultUStructBinding<FAnimationAttributeIdentifier, FAnimationAttributeIdentifierBinding>();
-	new TScopedDefaultUStructBinding<FAttributeCurve, FAttributeCurveBinding>();
-}
-} // namespace Ness::UE
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-namespace Ness
-{
-template<> struct TOccupancyOf<FAnimationAttributeIdentifier> : FRequireAll {};
-template<> struct TOccupancyOf<FAttributeKey> : FRequireAll {};
-template<> struct TOccupancyOf<FAttributeCurve> : FRequireAll {};
-}  // namespace Ness
+UE_NESS_REBIND_DENSE_STRUCT(FAttributeCurve::FSerializer); // Rebind to omit ScriptStruct

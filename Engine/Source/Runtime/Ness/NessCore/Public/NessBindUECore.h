@@ -1426,6 +1426,12 @@ struct TCustomBind<TVariant<Ts...>>
 	using Type = Ness::UE::TVariantBinding<Ts...>;
 };
 
+template<typename T>
+struct TCustomBind<TRange<T>>
+{
+	using Type = Ness::UE::TRangeCustomBinding<T>;
+};
+
 } // namespace Ness
 
 #undef UE_API

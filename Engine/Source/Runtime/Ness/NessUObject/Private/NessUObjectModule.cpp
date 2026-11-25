@@ -5,6 +5,7 @@
 #include "NessBindStruct.h"
 #include "NessFTextBindings.h"
 #include "NessLog.h"
+#include "NessRegister.h"
 #include "NessRoundtripTest.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectMetaBindingsInternal.h"
@@ -105,6 +106,7 @@ public:
 
 protected:
 	void					OnNewCompiledInTypes();
+	void					BindStaticRegistrations();
 
 private:
 	void					OnNewEnums(TConstArrayView<const UEnum*> NewEnums);
@@ -120,8 +122,21 @@ FNessBindingCapture::FNessBindingCapture()
 {
 	auto CompiledInThunk = [this] (FName, ECompiledInUObjectsRegisteredStatus Status)
 	{
-		if (Status == ECompiledInUObjectsRegisteredStatus::PreCDO)	return OnNewCompiledInTypes();
-		if (Status == ECompiledInUObjectsRegisteredStatus::PostCDO)	return DispatchDefaultBinds();
+		// Reflected types of a delayed module aren't registered yet, a later notification covers them and their custom bindings
+		if (Status == ECompiledInUObjectsRegisteredStatus::Delayed)
+		{
+			return;
+		}
+
+		// Schema bind new reflected types before statically registered custom bindings replace or extend some of them.
+		// PreCDO is only broadcast for modules with reflected classes, others can have reflected structs and custom bindings too.
+		OnNewCompiledInTypes();
+		BindStaticRegistrations();
+
+		if (Status == ECompiledInUObjectsRegisteredStatus::PostCDO)
+		{
+			DispatchDefaultBinds();
+		}
 	};
 	PostCDODelegateHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddLambda(CompiledInThunk);
 
@@ -288,6 +303,12 @@ void FNessBindingCapture::OnNewCompiledInTypes()
 	OnNewStructs(NewStructs);
 }
 
+void FNessBindingCapture::BindStaticRegistrations()
+{
+	const uint32 Num = Ness::DrainAndBind(GStaticRegistrations);
+	UE_LOGFMT(LogNessUObject, Verbose, "Bound {Num} statically registered enums and structs", Num);
+}
+
 void FNessBindingCapture::DispatchDefaultBinds()
 {
 	TArray<FIndexedStruct> DefaultBinds;
@@ -370,6 +391,7 @@ struct FNessBindingScope
 		GUE.Defaults.BindStatic(GIds.Properties.ReferenceProperty, &DefaultProperty);
 
 		OnNewCompiledInTypes();
+		BindStaticRegistrations();
 	}
 
 	~FNessBindingScope()

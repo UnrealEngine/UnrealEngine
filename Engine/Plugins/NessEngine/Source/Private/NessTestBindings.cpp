@@ -1,77 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessTestBindings.h"
+#include "NessTestTypes.h"
 
 #if WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)
 
-#include "NessTestTypes.h"
-#include "NessUObjectRuntime.h"
+#include "NessBindUE.h"
 
-namespace Ness::UE
+// Custom binding for FNessInstancedStructTestCustomBound, used to exercise the
+// FInstancedStruct binding when the inner struct itself has a custom binding
+struct FNessInstancedStructTestCustomBoundSerializer
 {
-
-namespace NessTestWithCustomBinding
-{
-
-/** 
- *  Custom Ness::UE binding for FNessInstancedStructTestCustomBound — serializes members explicitly by name.
- *  Used to exercise the FInstancedStruct binding when the inner struct itself has a custom binding. 
- * 
- *  todo: once custom binding can forward to schema simplify this implementation to avoid having to keep it in sync to avoid diffs. 
- */
-struct FCustomBinding : ICustomBinding
-{
-	using Type = FNessInstancedStructTestCustomBound;
-	
-	static constexpr int32 MemberCount = 2;
-	const FMemberId MemberIds[MemberCount];
-
-	template<class Ids>
-	FCustomBinding(TCustomSpecifier<Ids, MemberCount>& Spec)
-	: MemberIds{Ids::IndexMember("bValue"), Ids::IndexMember("Id")}
-	{
-		Spec.Members[0] = Specify<bool>();
-		Spec.Members[1] = Specify<int32>();
-	}
-
-	void Save(FMemberBuilder& Dst, const Type& Src, const Type* /*Default*/, const FSaveContext&) const
-	{
-		Dst.Add(MemberIds[0], Src.bValue);
-		Dst.Add(MemberIds[1], Src.Id);
-	}
-
-	void Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod /*Method*/) const
-	{
-		FMemberLoader Members(Src);
-		Dst.bValue = Members.GrabLeaf().AsBool();
-		Dst.Id = Members.GrabLeaf().AsS32();
-	}
-
-	static bool Diff(const Type& A, const Type& B, const FBindContext&)
-	{
-		return !(A == B);
-	}
+UE_NESS_BEGIN_MEMBERS(FNessInstancedStructTestCustomBound)
+	UE_NESS_MEMBER(bValue) // Inherited
+	UE_NESS_MEMBER(Id)
+UE_NESS_END_MEMBERS()
 };
-
-} // namespace NessTestWithCustomBinding
-
-void CustomBindTestTypes(EBindMode Mode)
-{
-	// Todo: Ownership / memory leak
-	new TScopedDefaultUStructBinding<FNessInstancedStructTestCustomBound, NessTestWithCustomBinding::FCustomBinding>();
-}
-
-} // namespace Ness::UE
-
-#else
-
-namespace Ness::UE
-{
-
-void CustomBindTestTypes(EBindMode)
-{
-}
-
-} // namespace Ness::UE
+UE_NESS_REBIND_DENSE_STRUCT(FNessInstancedStructTestCustomBoundSerializer);
 
 #endif // WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)

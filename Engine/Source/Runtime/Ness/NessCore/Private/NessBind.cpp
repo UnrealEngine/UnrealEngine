@@ -142,6 +142,18 @@ FInnerId FMemberVisitor::GrabInnerId()
 	return Schema.GetInnerIds()[InnerIdIdx++];
 }
 
+FNamedMemberVisitor::FNamedMemberVisitor(const FSchemaBinding& InSchema, TConstArrayView<FMemberId> InNames)
+: FMemberVisitor(InSchema)
+, Names(InNames.GetData())
+, NumSupers(InSchema.HasSuper())
+{
+	check(InNames.Num() == NumMembers - NumSupers);
+	if (NumSupers)
+	{
+		(void)GrabSuper();
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FRangeBinding::FRangeBinding(const IItemRangeBinding& Binding, ESizeType SizeType)

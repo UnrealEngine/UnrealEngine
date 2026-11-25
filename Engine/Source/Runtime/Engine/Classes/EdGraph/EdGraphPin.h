@@ -64,6 +64,8 @@ private:
 	/** The pin's unique ID. Updated at Set and Save time. */
 	UPROPERTY()
 	FGuid PinId;
+
+	friend struct FPinResolveId;
 };
 
 #if WITH_EDITORONLY_DATA
@@ -290,7 +292,7 @@ public:
 	ENGINE_API static void Purge();
 
 	/** Destructor */
-	~UEdGraphPin();
+	ENGINE_API ~UEdGraphPin();
 
 	/** This needs to be called if you want to use pin data within PostEditUndo */
 	ENGINE_API static void ResolveAllPinReferences();
@@ -298,9 +300,11 @@ public:
 	ENGINE_API static bool AreOrphanPinsEnabled();
 
 	ENGINE_API static void SanitizePinsPostUndoRedo();
+
+	struct FSerializer;
 private:
 	/** Private Constructor. Create pins using CreatePin since all pin instances are managed by TSharedPtr. */
-	UEdGraphPin(UEdGraphNode* InOwningNode, const FGuid& PinGuid);
+	ENGINE_API UEdGraphPin(UEdGraphNode* InOwningNode, const FGuid& PinGuid);
 
 	/** Backward compatibility code to populate this pin with data from the supplied deprecated UEdGraphPin. */
 	void InitFromDeprecatedPin(class UEdGraphPin_Deprecated* DeprecatedPin);

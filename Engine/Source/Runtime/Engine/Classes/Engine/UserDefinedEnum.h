@@ -24,6 +24,7 @@ UCLASS(MinimalAPI)
 class UUserDefinedEnum : public UEnum
 {
 	GENERATED_UCLASS_BODY()
+	struct FSerializer;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

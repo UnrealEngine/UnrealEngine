@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessDiff.h"
+#include "NessDiffMember.h"
 #include "NessBind.h"
 #include "NessBuild.h"
 #include "NessInternalBind.h"
@@ -42,30 +43,6 @@ inline bool DiffMember(FLeafMemberBinding Member, const void* OwnerA, const void
 	}
 	return false;
 }
-
-template<typename ContextType>
-struct TLastSiblingScope
-{
-	TLastSiblingScope(ContextType& InCtx) : Ctx(InCtx)
-	{
-		if constexpr (std::is_same_v<ContextType, FDiffContext>)
-		{
-			OldLastSibling = InCtx.LastSibling;
-			InCtx.LastSibling = INDEX_NONE;
-		}
-	}
-
-	~TLastSiblingScope()
-	{
-		if constexpr (std::is_same_v<ContextType, FDiffContext>)
-		{
-			Ctx.LastSibling = OldLastSibling;
-		}
-	}
-
-	ContextType& Ctx;
-	int32 OldLastSibling;
-};
 
 template<typename ContextType>
 bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* OwnerB, ContextType& Ctx, FOptionalMemberId Name)
@@ -176,7 +153,7 @@ bool DiffMembers(const FSchemaBinding& Schema, const FStructDeclaration& Declara
 		}
 	}
 
-	TLastSiblingScope ScopeLastSibling(Ctx);
+	Private::FDiffSiblingScope ScopeLastSibling(Ctx);
 
 	for (FMemberId Name : Declaration.GetMemberOrder())
 	{
@@ -219,6 +196,43 @@ bool DiffStructs(const void* A, const void* B, FBindId Id, FDiffContext& Ctx)
 		return true;
 	}
 	return false;
+}
+
+bool DiffMemberStructs(const void* A, const void* B, FBindId Id, const FBindContext& Ctx)
+{
+	return DiffStruct(Id, A, B, Ctx);
+}
+
+bool DiffMemberStructs(const void* A, const void* B, FBindId Id, FDiffContext& Ctx)
+{
+	return DiffStruct(Id, A, B, Ctx);
+}
+
+// Mirrors the member loop in DiffMembers()
+template<typename ContextType>
+static bool DiffNamedMembers(const void* A, const void* B, FNamedMemberVisitor& It, uint16 End, ContextType& Ctx)
+{
+	bool bDiff = false;
+	while (It.GetNamedIndex() < End)
+	{
+		const FMemberId Name = It.PeekName();
+		if (DiffMember(/* in-out */ static_cast<FMemberVisitor&>(It), A, B, Ctx, Name))
+		{
+			bDiff = true;
+			if (StopOnFirstDiff(Ctx)) { return true; }
+		}
+	}
+	return bDiff;
+}
+
+bool DiffSchemaMembers(const void* A, const void* B, FNamedMemberVisitor& It, uint16 End, const FBindContext& Ctx)
+{
+	return DiffNamedMembers(A, B, It, End, Ctx);
+}
+
+bool DiffSchemaMembers(const void* A, const void* B, FNamedMemberVisitor& It, uint16 End, FDiffContext& Ctx)
+{
+	return DiffNamedMembers(A, B, It, End, Ctx);
 }
 
 bool DiffLeaves(float A, float B)

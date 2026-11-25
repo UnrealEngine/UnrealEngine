@@ -1,64 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessUObjectRuntime.h"
-#include "NessBind.h"
+#include "NessBindUE.h"
 #include "StateTreeInstanceData.h"
 
-namespace Ness::UE::StateTree
+struct FStateTreeInstanceDataSerializer
 {
+UE_NESS_BEGIN_MEMBERS(FStateTreeInstanceData)
+	UE_NESS_SYNTHETIC_MEMBER(Storage, FStateTreeInstanceStorage)
+UE_NESS_END_MEMBERS()
 
-struct FStateTreeInstanceDataBinding : ICustomBinding
-{
-	using Type = FStateTreeInstanceData;
-	using Ids = FIds;
-
-	const FDualStructId StorageId;
-	const FMemberId MemberIds[1];
-
-	FStateTreeInstanceDataBinding(TPropertySpecifier<1>& Spec)
-	: StorageId(GetStructId<Ids, FStateTreeInstanceStorage>())
-	, MemberIds{Ids::IndexMember("Storage")}
+	static bool Diff(Storage, FDiffScope& Op)
 	{
-		Spec.Members[0] = StorageId;
+		return !Op.A.Identical(&Op.B, 0);
 	}
-
-	void Save(FMemberBuilder& Dst, const FStateTreeInstanceData& Src,
-	          const FStateTreeInstanceData* Default, const FSaveContext& Ctx) const
+	static void Save(Storage, TOut<FStateTreeInstanceStorage> Out, FSaveScope& Op)
 	{
-		FBuiltStruct* BuiltStorage = SaveStruct(&Src.GetStorage(), StorageId, Ctx);
-		Dst.AddStruct(MemberIds[0], StorageId, BuiltStorage);
+		Out.SaveDelta(Op.Src.GetStorage(), Op.Base ? &Op.Base->GetStorage() : nullptr);
 	}
-
-	void Load(FStateTreeInstanceData& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	static void Load(Storage, TIn<FStateTreeInstanceStorage> In, FLoadScope& Op)
 	{
-		LoadSoleStruct(&Dst.GetMutableStorage(), Src);
-	}
-
-	static bool Diff(const FStateTreeInstanceData& A, const FStateTreeInstanceData& B, const FBindContext&)
-	{
-		return !A.Identical(&B, 0);
+		In.Load(Op.Dst.GetMutableStorage());
 	}
 };
-
-} // namespace Ness::UE::StateTree
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-namespace Ness::UE
-{
-
-enum class EBindMode : uint8;
-
-void CustomBindStateTreeTypes(EBindMode Mode)
-{
-	new TScopedDefaultUStructBinding<FStateTreeInstanceData, StateTree::FStateTreeInstanceDataBinding>();
-}
-
-} // namespace Ness::UE
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-namespace Ness
-{
-template<> struct TOccupancyOf<FStateTreeInstanceData> : FRequireAll {};
-} // namespace Ness
+UE_NESS_REBIND_DENSE_STRUCT(FStateTreeInstanceDataSerializer);

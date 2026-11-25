@@ -670,6 +670,7 @@ USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraTypeDefinition
 {
 	GENERATED_USTRUCT_BODY()
+	struct FSerializer;
 
 	enum FUnderlyingType : uint16
 	{

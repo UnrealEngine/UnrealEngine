@@ -97,7 +97,8 @@ USTRUCT(BlueprintType)
 struct FAttributeCurve : public FIndexedCurve
 {
 	GENERATED_USTRUCT_BODY()
-public:
+	struct FSerializer;
+
 	FAttributeCurve() : ScriptStruct(nullptr), bShouldInterpolate(false), Operator(nullptr) {}
 	FAttributeCurve(UScriptStruct* InScriptStruct) : ScriptStructPath(InScriptStruct), ScriptStruct(InScriptStruct), bShouldInterpolate(false), Operator(nullptr) {}
 

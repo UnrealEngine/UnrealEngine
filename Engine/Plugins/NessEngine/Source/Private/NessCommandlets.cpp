@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessCommandlets.h"
-#include "NessEngineBindings.h"
+#include "NessEngineLog.h"
 #include "NessRoundtripTest.h"
-#include "NessTestBindings.h"
 #include "NessTestAssets.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
@@ -12,6 +11,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "IPlatformFileSandboxWrapper.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"

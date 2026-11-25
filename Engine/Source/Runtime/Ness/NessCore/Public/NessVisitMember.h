@@ -42,7 +42,22 @@ protected: // for unit tests
 	UE_API FInnerId					GrabInnerId();
 	UE_API FBindId					GrabStructSchema(FStructType Type);
 	UE_API FOptionalInnerId			GrabRangeSchema(FMemberType InnermostType);
-	FEnumId					GrabEnumSchema()		{ return GrabInnerId().AsEnum(); }
+	FEnumId							GrabEnumSchema()		{ return GrabInnerId().AsEnum(); }
+};
+
+// Iterates over named member bindings, i.e. all members except any super, together with their declared names
+class FNamedMemberVisitor : public FMemberVisitor
+{
+public:
+	UE_API FNamedMemberVisitor(const FSchemaBinding& InSchema, TConstArrayView<FMemberId> InNames);
+
+	uint16						NumNamed() const		{ return static_cast<uint16>(NumMembers - NumSupers); }
+	uint16						GetNamedIndex() const	{ return static_cast<uint16>(MemberIdx - NumSupers); }	// Index among named members
+	FMemberId					PeekName() const		{ return Names[MemberIdx - NumSupers]; }				// @pre HasMore()
+
+private:
+	const FMemberId*			Names;
+	const uint16				NumSupers;
 };
 
 } // namespace Ness

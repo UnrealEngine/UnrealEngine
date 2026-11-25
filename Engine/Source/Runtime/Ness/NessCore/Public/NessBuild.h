@@ -118,9 +118,13 @@ inline uint64 ValueCast(uint32 Value)		{ return Value; }
 inline uint64 ValueCast(uint64 Value)		{ return Value; }
 UE_API uint64 ValueCast(float Value);
 UE_API uint64 ValueCast(double Value);
+inline uint64 ValueCast(char Value)			{ return static_cast<uint8>(Value); }
 inline uint64 ValueCast(char8_t Value)		{ return static_cast<uint8>(Value); }
 inline uint64 ValueCast(char16_t Value)		{ return static_cast<uint16>(Value); }
 inline uint64 ValueCast(char32_t Value)		{ return static_cast<uint32>(Value); }
+
+template<Enumeration E>
+inline uint64 ValueCast(E Value)			{ return ValueCast(static_cast<__underlying_type(E)>(Value)); }
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -232,7 +236,7 @@ public:
 	template<Enumeration T>
 	void AddEnum(FMemberId Name, FEnumId Id, T Value)
 	{
-		AddLeaf(Name, ReflectEnum<T>, ToOptional(Id), ValueCast(static_cast<__underlying_type(T)>(Value)));
+		AddLeaf(Name, ReflectEnum<T>, ToOptional(Id), ValueCast(Value));
 	}
 	
 	template<UnsignedIntegral T>

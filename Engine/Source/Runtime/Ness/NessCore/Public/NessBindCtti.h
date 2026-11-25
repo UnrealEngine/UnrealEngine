@@ -15,6 +15,28 @@
 namespace Ness
 {
 
+struct FResidentEnum;
+struct FResidentStruct;
+struct FUnloadableEnum;
+struct FUnloadableStruct;
+
+// Linked lists of enums and structs that registered themselves during static init, see NessRegister.h
+//
+// Each runtime exposes one via Runtime::GetStaticRegistrations() and consumes it after static module init to declare and bind them
+//
+// Instances must be constinit, nodes link themselves during static init and a later dynamic initialization would drop them
+//
+// Switch to std::atomic if linked nodes are consumed concurrently with loading modules
+struct FStaticRegistrations
+{
+	FResidentEnum*				ResidentEnums = nullptr;
+	FResidentStruct*			ResidentStructs = nullptr;
+	FUnloadableEnum*			UnloadableEnums = nullptr;
+	FUnloadableStruct*			UnloadableStructs = nullptr;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 template<typename CustomBinding>
 consteval EMemberPresence GetOccupancyOf()
 {
@@ -185,21 +207,54 @@ inline FMemberBindType BindInnerLeaf(FOptionalInnerId& OutId, FMemberSpec& OutSp
 }
 
 template<typename Struct, class Ids>
-FMemberBindType BindInnermostType(FOptionalInnerId& OutBindId, FMemberSpec& OutSpec)
+FMemberBindType GetInnermostBindType(FOptionalInnerId& OutBindId, FMemberSpec& OutSpec)
 {
 	return BindInnerStruct(OutBindId, OutSpec, GetStructId<Ids, Struct>());
 }
 
 template<Arithmetic Type, class Ids>
-FMemberBindType BindInnermostType(FOptionalInnerId& OutId, FMemberSpec& OutSpec)
+FMemberBindType GetInnermostBindType(FOptionalInnerId& OutId, FMemberSpec& OutSpec)
 {
 	return BindInnerLeaf(OutId, OutSpec, ReflectArithmetic<Type>, NoId);
 }
 
 template<Enumeration Enum, class Ids>
-FMemberBindType BindInnermostType(FOptionalInnerId& OutId, FMemberSpec& OutSpec)
+FMemberBindType GetInnermostBindType(FOptionalInnerId& OutId, FMemberSpec& OutSpec)
 {
 	return BindInnerLeaf(OutId, OutSpec, ReflectEnum<Enum>, GetEnumId<Ids, Enum>());
+}
+
+template<typename Type, class Runtime>
+FMemberBindType BindInnermostType(FOptionalInnerId& OutId, FMemberSpec& OutSpec)
+{
+	using Ids = typename Runtime::Ids;
+	if constexpr (LeafType<Type>)
+	{
+		return GetInnermostBindType<Type, Ids>(OutId, OutSpec);
+	}
+	else if constexpr (StaticArray<Type>)
+	{
+		static TScopedStructBinding<Type, Runtime, void> ArrayBinding;
+		return BindInnerStruct(OutId, OutSpec, ArrayBinding);
+	}
+	else
+	{
+		using CustomBinding = typename Runtime::template CustomBindings<Type>::Type;
+		if constexpr (std::is_void_v<CustomBinding>)
+		{
+			return GetInnermostBindType<Type, Ids>(OutId, OutSpec);
+		}
+		else if constexpr (TExternallyBound<Type, Runtime>::value)
+		{
+			const FSplitStructId Both = GetStructId<Ids, Type>();
+			check(Runtime::GetCustoms().FindStruct(Both.BindId) != nullptr);
+			return BindInnerStruct(OutId, OutSpec, Both);
+		}
+		else
+		{
+			return BindInnerStruct(OutId, OutSpec, BindCustomStructOnce<Type, CustomBinding, Runtime>());
+		}
+	}
 }
 
 template<typename RangeBinding>
@@ -275,20 +330,15 @@ template<LeafType Type, class Runtime>
 FMemberBinding BindMember(int64 Offset, FMemberSpec& OutSpec)
 {
 	FMemberBinding Out(Offset);
-	Out.InnermostType = BindInnermostType<Type, typename Runtime::Ids>(Out.InnermostId, OutSpec);
+	Out.InnermostType = BindInnermostType<Type, Runtime>(Out.InnermostId, OutSpec);
 	return Out;
 }
 
 template<StaticArray Array, class Runtime>
 FMemberBinding BindMember(int64 Offset, FMemberSpec& OutSpec)
 {
-	static TScopedStructBinding<Array, Runtime, void> ArrayBinding;
-
-	OutSpec = FMemberSpec(ArrayBinding.DeclId);
-
 	FMemberBinding Out(Offset);
-	Out.InnermostType = DefaultStructBindType;
-	Out.InnermostId = FInnerId(ArrayBinding.BindId);
+	Out.InnermostType = BindInnermostType<Array, Runtime>(Out.InnermostId, OutSpec);
 	return Out;
 }
 
@@ -297,43 +347,29 @@ FMemberBinding BindMember(int64 Offset, FMemberSpec& OutSpec)
 {
 	using Ids = typename Runtime::Ids;
 	using CustomBinding = typename Runtime::template CustomBindings<Type>::Type;
+	using RangeBinding = RangeBind<Type>;
 
 	FMemberBinding Out(Offset);
 	if constexpr (!std::is_void_v<CustomBinding>)
 	{
-		FSplitStructId Both;  
-		if constexpr (TExternallyBound<Type, Runtime>::value)
+		Out.InnermostType = BindInnermostType<Type, Runtime>(Out.InnermostId, OutSpec);
+	}
+	else if constexpr (!std::is_void_v<RangeBinding>)
+	{
+		constexpr uint32 NumRangeBindings = CountRangeBindings<RangeBinding>();
+		using InnermostType = typename TInnermostType<RangeBinding, NumRangeBindings>::Type;
+
+		Out.RangeBindings = GetRangeBindings<RangeBinding, Ids, NumRangeBindings>();
+		Out.InnermostType = BindInnermostType<InnermostType, Runtime>(Out.InnermostId, OutSpec);
+
+		for (FRangeBinding Range : Out.RangeBindings)
 		{
-			Both = GetStructId<Ids, Type>();
-			check(Runtime::GetCustoms().FindStruct(Both.BindId) != nullptr);
+			OutSpec.RangeWrap(Range.GetSizeType());
 		}
-		else
-		{
-			Both = BindCustomStructOnce<Type, CustomBinding, Runtime>();
-		}
-		Out.InnermostType = BindInnerStruct(Out.InnermostId, OutSpec, Both);
 	}
 	else
 	{
-		using RangeBinding = RangeBind<Type>;
-		if constexpr (!std::is_void_v<RangeBinding>)
-		{
-			constexpr uint32 NumRangeBindings = CountRangeBindings<RangeBinding>();
-			using InnermostType = typename TInnermostType<RangeBinding, NumRangeBindings>::Type;
-
-			Out.RangeBindings = GetRangeBindings<RangeBinding, Ids, NumRangeBindings>();
-			Out.InnermostType = BindInnermostType<InnermostType, Ids>(Out.InnermostId, OutSpec);
-			
-			for (FRangeBinding Range : Out.RangeBindings)
-			{
-				OutSpec.RangeWrap(Range.GetSizeType());
-			}
-		}
-		else
-		{
-			FSplitStructId Both = GetStructId<Ids, Type>();
-			Out.InnermostType = BindInnerStruct(Out.InnermostId, OutSpec, Both);
-		}
+		Out.InnermostType = BindInnermostType<Type, Runtime>(Out.InnermostId, OutSpec);
 	}
 	
 	return Out;
@@ -419,10 +455,11 @@ void BindNativeArray(FSchemaBindings& Out, FSplitStructId Both)
 	MemberSpecs.Init(ElementSpec, N);
 	MemberBindings.Init(ElementBinding, N);
 	
-	// Space out bindings
+	// Space out bindings, TStaticArray elements with explicit alignment are padded
+	static_assert(sizeof(Array) % N == 0);
 	for (int32 I = 1; I < N; ++I)
 	{
-		MemberBindings[I].Offset = I * sizeof(T);
+		MemberBindings[I].Offset = I * (sizeof(Array) / N);
 	}
 	
 	// IndexNumerals after BindMember since the returned range isn't stable

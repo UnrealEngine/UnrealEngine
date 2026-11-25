@@ -289,6 +289,8 @@ FGlobals::FGlobals(const FGlobalIds& Ids)
 
 FGlobals::~FGlobals() = default;
 
+constinit FStaticRegistrations GStaticRegistrations = {};
+
 // Keep these definitions together so the global ids outlive the global runtime bindings
 FGlobalIds GIds;
 FGlobals GUE(GIds);

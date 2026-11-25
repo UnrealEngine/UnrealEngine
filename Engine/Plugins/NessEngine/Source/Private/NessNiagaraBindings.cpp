@@ -1,141 +1,48 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessEngineBindings.h"
-#include "NessUObjectRuntime.h"
-#include "NessRoundtripTest.h" // EBindMode
-#include "NessBind.h"
-#include "NessLoad.h"
-#include "NessSave.h"
-#include "NessVisualize.h"
-#include "NessInternalPrivateMemberPtr.h"
+#include "NessBindUE.h"
 #include "NiagaraTypes.h"
 
-// Temp hacks for non-intrusive prototype
-NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FNiagaraTypeDefinition_Private)
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FNiagaraTypeDefinition,		Flags,						uint8);	
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FNiagaraTypeDefinition,		RegisteredTypeDefIndex,		int32);	
-NESS_DEFINE_PRIVATE_MEMBER_PTR(FNiagaraTypeDefinition,		GeneratePathNameHash,		void());	
-NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
-
-NESS_REFLECT_ENUM(FNiagaraTypeDefinition, FUnderlyingType, UT_None, UT_Class, UT_Struct, UT_Enum);
-// The last two constants in FNiagaraTypeDefinition::FTypeFlags TF_SerializedAsLWC and TF_AllowLWC_DEPRECATED should be unused,
-// leaving them out will cause a runtime assert if this is not the case.
-NESS_REFLECT_ENUM(FNiagaraTypeDefinition, FTypeFlags, TF_None, TF_Static);
-
-namespace Ness
-{
-inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FUnderlyingType>)		{ return Ness::UE::FIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
-inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FTypeFlags>)			{ return Ness::UE::FIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
-
-template<> struct TOccupancyOf<FNiagaraTypeDefinition> : FRequireAll {};
-template<> struct TOccupancyOf<FNiagaraTypeDefinitionHandle> : FRequireAll {};
-} // namespace Ness
+UE_NESS_BIND_NESTED_FLAT_ENUM(, FNiagaraTypeDefinition, FUnderlyingType, UT_None, UT_Class, UT_Struct, UT_Enum);
+UE_NESS_BIND_NESTED_FLAG_ENUM(, FNiagaraTypeDefinition, FTypeFlags, TF_None, TF_Static); // TF_SerializedAsLWC and TF_AllowLWC_DEPRECATED should be unused
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace Ness::UE::Niagara
+struct FNiagaraTypeDefinition::FSerializer
 {
+UE_NESS_BEGIN_MEMBERS(FNiagaraTypeDefinition)
+	UE_NESS_MEMBER(ClassStructOrEnum)
+	UE_NESS_RETYPED_MEMBER(UnderlyingType, FUnderlyingType)
+	UE_NESS_RETYPED_MEMBER(Flags, FTypeFlags)
+UE_NESS_END_MEMBERS()
 
-// Custom bind FNiagaraTypeDefinition to modify the property values on Save and Load,
-// could use a schema binding for actual serialization.
-struct FNiagaraTypeDefinitionBinding : ICustomBinding
+UE_NESS_FINISH_LOAD(FLoadScope& Op)
 {
-	using Type = FNiagaraTypeDefinition;
-	using Ids = FIds;
-	using FUnderlyingType = FNiagaraTypeDefinition::FUnderlyingType;
-	using FTypeFlags = FNiagaraTypeDefinition::FTypeFlags;
-
-	const FEnumId UnderlyingTypeId;
-	const FEnumId TypeFlagsId;
-	const FMemberId MemberIds[3];
-	
-	FNiagaraTypeDefinitionBinding(TPropertySpecifier<3>& Spec)
-	: UnderlyingTypeId(GetEnumId<Ids, FUnderlyingType>())
-	, TypeFlagsId(GetEnumId<Ids, FTypeFlags>())
-	, MemberIds{Ids::IndexMember("ClassStructOrEnum"), Ids::IndexMember("UnderlyingType"), Ids::IndexMember("Flags")}
-	{
-		Spec.Members[0] = GIds.Structs.ObjectPtr;
-		Spec.Members[1] = Specify<FUnderlyingType>(UnderlyingTypeId);
-		Spec.Members[2] = Specify<FTypeFlags>(TypeFlagsId);
-	}
-
-	void Save(FMemberBuilder& Dst, const FNiagaraTypeDefinition& Src, const FNiagaraTypeDefinition* Default, const FSaveContext& Ctx) const
-	{
-		using namespace FNiagaraTypeDefinition_Private;
-
-		FBuiltStruct* ClassStructOrEnum = SaveStruct(&Src.ClassStructOrEnum, GIds.Structs.ObjectPtr, Ctx);
-		FUnderlyingType UnderlyingType = static_cast<FUnderlyingType>(Src.UnderlyingType);
-		FTypeFlags Flags = static_cast<FTypeFlags>(Src.GetFlags());
-
-		Dst.AddStruct(MemberIds[0], GIds.Structs.ObjectPtr, ClassStructOrEnum);
-		Dst.AddEnum(MemberIds[1], UnderlyingTypeId, UnderlyingType);
-		Dst.AddEnum(MemberIds[2], TypeFlagsId, Flags);
-	}
-
-	void Load(FNiagaraTypeDefinition& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		using namespace FNiagaraTypeDefinition_Private;
-
-		FMemberLoader It(Src);
-		Dst.*_RegisteredTypeDefIndex = INDEX_NONE; // note: the private InvalidateCachedIndex() is not exported
-		LoadStruct(&Dst.ClassStructOrEnum, It.GrabStruct());
-		Dst.UnderlyingType = It.GrabLeaf().AsUnderlyingValue<uint16>();
-		Dst.*_Flags = It.GrabLeaf().AsUnderlyingValue<uint8>();
-		(Dst.*_GeneratePathNameHash)();
-	}
-
-	inline static bool Diff(FNiagaraTypeDefinition A, FNiagaraTypeDefinition B, const FBindContext&) { return A != B; }
+	Op.Dst.RegisteredTypeDefIndex = INDEX_NONE;  // InvalidateCachedIndex() isn't exported
+	Op.Dst.GeneratePathNameHash();
+}
 };
-
-// Custom bind FNiagaraTypeDefinitionHandle to Save and Load as a FNiagaraTypeDefinition
-struct FNiagaraTypeDefinitionHandleBinding : ICustomBinding
-{
-	using Ids = FIds;
-	using Type = FNiagaraTypeDefinitionHandle;
-	const FDualStructId NiagaraTypeDefinitionId;
-	const FMemberId MemberIds[1];
-	
-	FNiagaraTypeDefinitionHandleBinding(TPropertySpecifier<1>& Spec)
-	: NiagaraTypeDefinitionId(GetStructId<Ids, FNiagaraTypeDefinition>())
-	, MemberIds{Ids::IndexMember("TypeDef")}
-	{
-		Spec.Members[0] = NiagaraTypeDefinitionId;
-	}
-
-	void Save(FMemberBuilder& Dst, const FNiagaraTypeDefinitionHandle& Src, const FNiagaraTypeDefinitionHandle* Default, const FSaveContext& Ctx) const
-	{
-		FNiagaraTypeDefinition TypeDef = *Src;
-		FBuiltStruct* BuiltStruct = SaveStruct(&TypeDef, NiagaraTypeDefinitionId, Ctx);
-		Dst.AddStruct(MemberIds[0], NiagaraTypeDefinitionId, BuiltStruct);
-	}
-
-	void Load(FNiagaraTypeDefinitionHandle& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FNiagaraTypeDefinition TypeDef;
-		LoadSoleStruct(&TypeDef, Src);
-		Dst = FNiagaraTypeDefinitionHandle(TypeDef);
-	}
-
-	inline static bool Diff(FNiagaraTypeDefinitionHandle A, FNiagaraTypeDefinitionHandle B, const FBindContext&) { return A != B; }
-};
-
-} // namespace Ness::UE::Niagara
+UE_NESS_REBIND_DENSE_STRUCT(FNiagaraTypeDefinition::FSerializer);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-namespace Ness::UE
+struct FNiagaraTypeDefinitionHandleSerializer
 {
-void PreCustomBindNiagaraTypes()
-{
-	FNiagaraTypeDefinition::Init();
-}
+UE_NESS_BEGIN_MEMBERS(FNiagaraTypeDefinitionHandle)
+	UE_NESS_SYNTHETIC_MEMBER(TypeDef, FNiagaraTypeDefinition)
+UE_NESS_END_MEMBERS()
 
-void CustomBindNiagaraTypes(EBindMode Mode)
-{
-	// Todo: Ownership / memory leak
-	new TScopedDefaultEnumDeclaration<FNiagaraTypeDefinition::FUnderlyingType, EEnumMode::Flat>();
-	new TScopedDefaultEnumDeclaration<FNiagaraTypeDefinition::FTypeFlags, EEnumMode::Flag>();
-	new TScopedDefaultUStructBinding<FNiagaraTypeDefinition, Niagara::FNiagaraTypeDefinitionBinding>();
-	new TScopedDefaultUStructBinding<FNiagaraTypeDefinitionHandle, Niagara::FNiagaraTypeDefinitionHandleBinding>();
-}
-} // namespace Ness::UE
+	static bool Diff(TypeDef, FDiffScope& Op)
+	{
+		return Op.A != Op.B;
+	}
+	static void Save(TypeDef, TOut<FNiagaraTypeDefinition> Out, FSaveScope& Op)
+	{
+		Out.SaveFull(*Op.Src);
+	}
+	static void Load(TypeDef, TIn<FNiagaraTypeDefinition> In, FLoadScope& Op)
+	{
+		Op.Dst = FNiagaraTypeDefinitionHandle(In.Load());
+	}
+};
+UE_NESS_REBIND_DENSE_STRUCT(FNiagaraTypeDefinitionHandleSerializer);

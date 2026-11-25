@@ -102,6 +102,7 @@ UCLASS(abstract, MinimalAPI)
 class UK2Node_EditablePinBase : public UK2Node
 {
 	GENERATED_UCLASS_BODY()
+	struct FSerializer;
 
 	/** Whether or not this entry node should be user-editable with the function editor */
 	UPROPERTY()

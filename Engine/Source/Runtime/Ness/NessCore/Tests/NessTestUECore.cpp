@@ -19,6 +19,7 @@
 #include "NessSave.h"
 #include "NessVisualize.h"
 #include "NessWrite.h"
+#include "NessBindMember.h"
 #include "NessBindUECore.h"
 #include "Algo/Compare.h"
 #include "Containers/StringConv.h"
@@ -40,6 +41,7 @@ static FDebugIds					GDebug(GNames);
 static FEnumDeclarations			GEnums(GDebug);
 static FSchemaBindings				GSchemas(GDebug);
 static FCustomBindingsBottom		GCustoms(GDebug);
+static FTestDefaultStructs			GDefaults;
 
 struct FIds
 {
@@ -68,6 +70,8 @@ struct FDefaultRuntime
 	static FEnumDeclarations&		GetEnums()			{ return GEnums; }
 	static FSchemaBindings&			GetSchemas()		{ return GSchemas; }
 	static FCustomBindings&			GetCustoms()		{ return GCustoms; }
+	static IDefaultStructs*			GetDefaults()		{ return &GDefaults; }
+	static FTestDefaultStructs*		EditDefaults()		{ return &GDefaults; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -131,6 +135,8 @@ public:
 
 	TArray64<uint8>				Write(TArray<FStructId>* OutMemoryIds) const;
 
+	IDefaultStructs*			Defaults = nullptr;
+
 private:
 	using IdBuiltStructPair = TPair<FStructId, const FBuiltStruct*>;
 	TArray<IdBuiltStructPair>	SavedObjects;
@@ -149,14 +155,14 @@ template<class T>
 void FBatchSaver::Save(T&& Object) 
 {
 	FDualStructId Id = IndexStruct<FIds, std::remove_reference_t<T>>();
-	SavedObjects.Emplace(Id, SaveStruct(&Object, Id, {FBindContext{{GSchemas, Customs}, GNoDynamicIds}, Scratch}));
+	SavedObjects.Emplace(Id, SaveStruct(&Object, Id, {FBindContext{{GSchemas, Customs}, GNoDynamicIds}, Scratch, Defaults}));
 }
 
 template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
 	FDualStructId Id = IndexStruct<FIds, std::remove_reference_t<T>>();
-	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, FBaseline(&Default), Id, {FBindContext{{GSchemas, Customs}, GNoDynamicIds}, Scratch}))
+	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, FBaseline(&Default), Id, {FBindContext{{GSchemas, Customs}, GNoDynamicIds}, Scratch, Defaults}))
 	{
 		SavedObjects.Emplace(Id, MoveTemp(Delta));
 		return true;
@@ -1192,7 +1198,6 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 
 	SECTION("TOptional")
 	{
-		TScopedDefaultStructBinding<FNDC> NDC;
 		TScopedDefaultStructBinding<FNDCIntrusive> NDCI;
 		TScopedDefaultStructBinding<FOpts> Opts;
 		Run([](FBatchSaver& Batch)
@@ -1322,7 +1327,6 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 	SECTION("TMap")
 	{
 		TScopedDefaultStructBinding<FInt> Int;
-		TScopedDefaultStructBinding<FNDC> NDC;
 		TScopedDefaultStructBinding<FMaps> Maps;
 		// Todo: Recursive auto-bind mechanism?
 		TScopedDefaultStructBinding<TPair<bool, bool>> BoolBoolPair;
@@ -1413,7 +1417,6 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 	SECTION("TMapDelta")
 	{
 		TScopedDefaultStructBinding<FInt> Int;
-		TScopedDefaultStructBinding<FNDC> NDC;
 		// Todo: Recursive auto-bind mechanism?
 		TScopedDefaultStructBinding<TPair<bool, bool>> BoolBoolPair;
 		TScopedDefaultStructBinding<TPair<int, TArray<char>>> IntStringPair;
@@ -1471,7 +1474,6 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 	SECTION("TVariant")
 	{
 		TScopedDefaultStructBinding<FInt> Int;
-		TScopedDefaultStructBinding<FNDC> NDC;
 		TScopedDefaultStructBinding<FEmptyVariantState> EmptyVariantState;
 		TScopedDefaultStructBinding<TVariant<int32, FNDC>> InnerVariant;
 		TScopedDefaultStructBinding<FVariants> Variants;
@@ -1632,6 +1634,731 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 		GSchemas.DropStruct(IntAndArray);
 	}
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+// Memberwise bindings, see NessBindMember.h
+
+// Test stand-ins for the member macros that list members as tag types
+#define NESS_TEST_BEGIN_MEMBERS(S, SaveState, LoadState) \
+	using this_t = S; \
+	using FDiffScope = TDiffScope<this_t>; \
+	using FSaveScope = TSaveScope<this_t, SaveState>; \
+	using FLoadScope = TLoadScope<this_t, LoadState>; \
+	using FRuntime = FDefaultRuntime; \
+	static constexpr uint64 kBaseCount = __COUNTER__ + 1;
+
+#define NESS_TEST_INDEX_MEMBER(M) \
+	static M MemberAt(TMemberIndex<__COUNTER__ - kBaseCount>);
+
+#define NESS_TEST_MEMBER(M) \
+	struct M : TRegularMember<decltype(this_t::M), FRuntime> \
+	{ \
+		static constexpr char Name_[] = #M; \
+		static constexpr auto Pointer_ = &this_t::M; \
+	}; \
+	NESS_TEST_INDEX_MEMBER(M)
+
+#define NESS_TEST_RETYPED_MEMBER(M, T) \
+	struct M : TRegularMember<T, FRuntime> \
+	{ \
+		static constexpr char Name_[] = #M; \
+		static constexpr auto Pointer_ = &this_t::M; \
+	}; \
+	NESS_TEST_INDEX_MEMBER(M)
+
+#define NESS_TEST_CUSTOM_MEMBER(M, ...) \
+	struct M : TSpecialMember<__VA_ARGS__> \
+	{ \
+		static constexpr char Name_[] = #M; \
+		static constexpr auto Pointer_ = &this_t::M; \
+	}; \
+	NESS_TEST_INDEX_MEMBER(M)
+
+#define NESS_TEST_SYNTHETIC_MEMBER(M, ...) \
+	struct M : TSpecialMember<__VA_ARGS__> \
+	{ \
+		static constexpr char Name_[] = #M; \
+	}; \
+	NESS_TEST_INDEX_MEMBER(M)
+
+#define NESS_TEST_SUPER_MEMBER(SuperType) \
+	struct Super_ : TSuperMember<SuperType, FRuntime> {}; \
+	NESS_TEST_INDEX_MEMBER(Super_)
+
+#define NESS_TEST_END_MEMBERS() \
+	static constexpr uint16 kMemberCount = __COUNTER__ - kBaseCount; \
+	template <uint16 I> using TMemberAt = decltype(MemberAt(TMemberIndex<I>{}));
+
+template<class T>
+using TDefaultRange = TMemberSpec<T, ESizeType::S32>;
+
+// Binds a TDenseMemberwiseBinding or TSparseMemberwiseBinding for the duration of a test
+template<class Binding>
+struct TScopedMemberwiseBinding
+{
+	static constexpr bool					bSparse = Binding::Occupancy == EMemberPresence::AllowSparse;
+
+	FSplitStructId							Id;
+	TCustomSpecifier<FIds, Binding::NumNamed>		Spec;
+	Binding									Instance;
+	const typename Binding::Type			Default{}; // Only bound by sparse bindings
+
+	TScopedMemberwiseBinding()
+	: Id(IndexStruct<FIds, typename Binding::Type>())
+	, Instance(Spec)
+	{
+		FStructSpec Decl = { Id.DeclId, Spec.Super, Spec.Version, Binding::Occupancy, MakeArrayView(Instance.MemberIds.data(), Binding::NumNamed), MakeArrayView(Spec.Members.data(), Binding::NumNamed) };
+		GCustoms.BindStruct(Id.BindId, Instance, Decl, Spec.LoweredInners);
+
+		// Sparse bindings always register a default instance, like BindMemberwise() and reflected types do
+		if constexpr (bSparse)
+		{
+			GDefaults.BindStatic(Id.BindId, &Default);
+		}
+	}
+
+	~TScopedMemberwiseBinding()
+	{
+		if constexpr (bSparse)
+		{
+			GDefaults.Drop(Id.BindId);
+		}
+		GCustoms.DropStruct(Id.BindId);
+	}
+};
+
+struct FMemberwise
+{
+	// Plain members
+	int32						Int = 0;
+	EFlat1						Enum = EFlat1::A;
+	FInt						Struct = {0};
+	TArray<int32>				Ints;
+	TArray<FInt>				Structs;
+	TArray<TArray<int32>>		NestedInts;
+	int32						Fixed[3] = {};	// Saved as a struct with members 0, 1 and 2
+
+	// Retyped member, saved as EFlat2
+	uint8						RawEnum = 0;
+
+	// Custom members
+	int32						Biased = 0;		// Saved as Biased + 1
+	TUniquePtr<FInt>			Unique;			// Saved as FInt, never null
+	TArray<TUniquePtr<FInt>>	Uniques;		// Saved as FInt range
+	TArray<int32>				Halves;			// Saved as range of doubled values
+	TArray<bool>				Bits;			// Saved and loaded as is, bulk copied
+
+	// Only saved via synthetic members
+	int32						Width = 0;		// Saved as number of items in each row of Rows
+	TArray<int32>				Grid;			// Saved as Rows, a nested range
+	FInt						Dynamic = {0};	// Saved as dynamic struct
+	TArray<FInt>				Dynamics;		// Saved as dynamic struct range
+
+	// Never saved, set when loading from synthetic Sum member
+	int32						Checksum = 0;
+
+	bool operator==(const FMemberwise& O) const
+	{
+		auto SameUniques = [](const TArray<TUniquePtr<FInt>>& A, const TArray<TUniquePtr<FInt>>& B)
+		{
+			return Algo::Compare(A, B, [](const TUniquePtr<FInt>& X, const TUniquePtr<FInt>& Y) { return *X == *Y; });
+		};
+
+		return	Int == O.Int && Enum == O.Enum && Struct == O.Struct &&
+				Ints == O.Ints && Structs == O.Structs && NestedInts == O.NestedInts && Algo::Compare(Fixed, O.Fixed) && RawEnum == O.RawEnum &&
+				Biased == O.Biased && *Unique == *O.Unique && SameUniques(Uniques, O.Uniques) && Halves == O.Halves &&
+				Bits == O.Bits &&
+				Width == O.Width && Grid == O.Grid && Dynamic == O.Dynamic && Dynamics == O.Dynamics && Checksum == O.Checksum;
+	}
+};
+NESS_NAME_STRUCT(Ness::Test, FMemberwise);
+
+static FMemberwise MakeEmptyMemberwise()
+{
+	FMemberwise Out;
+	Out.Unique = MakeUnique<FInt>(FInt{0});
+	return Out;
+}
+
+static FMemberwise MakeFullMemberwise()
+{
+	FMemberwise Out;
+	Out.Int = -5;
+	Out.Enum = EFlat1::B;
+	Out.Struct = {7};
+	Out.Ints = {1, 2, 3};
+	Out.Structs = {{4}, {5}};
+	Out.NestedInts = {{}, {6}, {7, 8}};
+	Out.Fixed[0] = 19;
+	Out.Fixed[2] = 20;
+	Out.RawEnum = static_cast<uint8>(EFlat2::B);
+	Out.Biased = 100;
+	Out.Unique = MakeUnique<FInt>(FInt{9});
+	Out.Uniques.Add(MakeUnique<FInt>(FInt{10}));
+	Out.Uniques.Add(MakeUnique<FInt>(FInt{11}));
+	Out.Halves = {12, 13, 14};
+	Out.Bits = {true, false, true, true, false, false, true, false, true};
+	Out.Width = 2;
+	Out.Grid = {1, 2, 3, 4, 5, 6};
+	Out.Dynamic = {15};
+	Out.Dynamics = {{16}, {17}, {18}};
+	Out.Checksum = Out.Int + Out.Biased;
+	return Out;
+}
+
+struct FMemberwiseSerializer
+{
+	struct FSaveState { int32 NumBiasedSaved = -1; };
+	struct FLoadState { int32 Sum = 0; bool bPrepared = false; };
+
+NESS_TEST_BEGIN_MEMBERS(FMemberwise, FSaveState, FLoadState)
+	NESS_TEST_MEMBER(Int)
+	NESS_TEST_MEMBER(Enum)
+	NESS_TEST_MEMBER(Struct)
+	NESS_TEST_MEMBER(Ints)
+	NESS_TEST_MEMBER(Structs)
+	NESS_TEST_MEMBER(NestedInts)
+	NESS_TEST_MEMBER(Fixed)
+	NESS_TEST_RETYPED_MEMBER(RawEnum, EFlat2)
+	NESS_TEST_CUSTOM_MEMBER(Biased, int32)
+	NESS_TEST_CUSTOM_MEMBER(Unique, FInt)
+	NESS_TEST_CUSTOM_MEMBER(Uniques, TDefaultRange<FInt>)
+	NESS_TEST_CUSTOM_MEMBER(Halves, TDefaultRange<int32>)
+	NESS_TEST_CUSTOM_MEMBER(Bits, TDefaultRange<bool>)
+	NESS_TEST_SYNTHETIC_MEMBER(Rows, TMemberSpec<int32, ESizeType::S32, ESizeType::S32>)
+	NESS_TEST_SYNTHETIC_MEMBER(DynamicStruct, FDynamicStruct)
+	NESS_TEST_SYNTHETIC_MEMBER(DynamicStructs, TDefaultRange<FDynamicStruct>)
+	NESS_TEST_SYNTHETIC_MEMBER(Sum, int32)
+NESS_TEST_END_MEMBERS()
+
+	using FUniques = TArray<TUniquePtr<FInt>>;
+
+	// Custom leaf
+	static bool Diff(Biased, int32 A, int32 B, FDiffScope&)								{ return A != B; }
+	static void Save(Biased, TOut<int32> Out, int32 In, FSaveScope& Op)					{ Out = In + 1; ++Op.State.NumBiasedSaved; }
+	static void Load(Biased, int32& Out, TIn<int32> In, FLoadScope&)					{ Out = In - 1; }
+
+	// Custom struct
+	static bool Diff(Unique, const TUniquePtr<FInt>& A, const TUniquePtr<FInt>& B, FDiffScope&)		{ return !(*A == *B); }
+	static void Save(Unique, TOut<FInt> Out, const TUniquePtr<FInt>& In, FSaveScope&)				{ Out.SaveFull(*In); }
+	static void Load(Unique, TUniquePtr<FInt>& Out, TIn<FInt> In, FLoadScope&)						{ Out = MakeUnique<FInt>(In.Load()); }
+
+	// Custom struct range, saved and loaded with projections
+	static bool Diff(Uniques, const FUniques& A, const FUniques& B, FDiffScope&)
+	{
+		return !Algo::Compare(A, B, [](const TUniquePtr<FInt>& X, const TUniquePtr<FInt>& Y) { return *X == *Y; });
+	}
+	static void Save(Uniques, TOutRange<FInt> Out, const FUniques& In, FSaveScope&)
+	{
+		Out.SaveAllFull(In, [](const TUniquePtr<FInt>& Ptr) -> const FInt& { return *Ptr; });
+	}
+	static void Load(Uniques, FUniques& Out, TInRange<FInt> In, FLoadScope&)
+	{
+		In.LoadAll(Out, [](TIn<FInt> Item) { return MakeUnique<FInt>(Item.Load()); });
+	}
+
+	// Custom leaf range, saved by filling in allocated items
+	static bool Diff(Halves, const TArray<int32>& A, const TArray<int32>& B, FDiffScope&)	{ return A != B; }
+	static void Save(Halves, TOutRange<int32> Out, const TArray<int32>& In, FSaveScope&)
+	{
+		auto Items = Out.New(In.Num());
+		uint64 Idx = 0;
+		for (int32 Half : In)
+		{
+			Items[Idx++] = Half * 2;
+		}
+	}
+	static void Load(Halves, TArray<int32>& Out, TInRange<int32> In, FLoadScope&)
+	{
+		In.LoadAll(Out, [](int32 Doubled) { return Doubled / 2; });
+	}
+
+	// Custom leaf range, saved and loaded as is
+	static bool Diff(Bits, const TArray<bool>& A, const TArray<bool>& B, FDiffScope&)		{ return A != B; }
+	static void Save(Bits, TOutRange<bool> Out, const TArray<bool>& In, FSaveScope&)		{ Out.SaveAll(In); }
+	static void Load(Bits, TArray<bool>& Out, TInRange<bool> In, FLoadScope&)				{ In.LoadAll(Out); }
+
+	// Synthetic nested range
+	static bool Diff(Rows, FDiffScope& Op)
+	{
+		return Op.A.Width != Op.B.Width || Op.A.Grid != Op.B.Grid;
+	}
+	static void Save(Rows, TOutRange<int32, 2> Out, FSaveScope& Op)
+	{
+		const int32 Width = Op.Src.Width;
+		const int32 NumRows = Width ? Op.Src.Grid.Num() / Width : 0;
+		TFiller<int32, 2> Filler(Out.New(NumRows));
+		for (int32 Row = 0; Row < NumRows; ++Row)
+		{
+			Filler.AddRange().SaveAll(MakeArrayView(Op.Src.Grid.GetData() + Row * Width, Width));
+		}
+	}
+	static void Load(Rows, TInRange<int32, 2> In, FLoadScope& Op)
+	{
+		Op.Dst.Width = 0;
+		Op.Dst.Grid.Reset();
+		for (TInRange<int32> Row : In)
+		{
+			Op.Dst.Width = static_cast<int32>(Row.Num());
+			for (int32 Value : Row)
+			{
+				Op.Dst.Grid.Add(Value);
+			}
+		}
+	}
+
+	// Synthetic dynamic struct
+	static bool Diff(DynamicStruct, FDiffScope& Op)										{ return !(Op.A.Dynamic == Op.B.Dynamic); }
+	static void Save(DynamicStruct, TOut<FDynamicStruct> Out, FSaveScope& Op)			{ Out.SaveFull(&Op.Src.Dynamic, IndexStruct<FIds, FInt>()); }
+	static void Load(DynamicStruct, TIn<FDynamicStruct> In, FLoadScope& Op)				{ In.Load(&Op.Dst.Dynamic); }
+
+	// Synthetic dynamic struct range, loaded into items that are created up front
+	static bool Diff(DynamicStructs, FDiffScope& Op)									{ return Op.A.Dynamics != Op.B.Dynamics; }
+	static void Save(DynamicStructs, TOutRange<FDynamicStruct> Out, FSaveScope& Op)
+	{
+		Out.SaveAllFull(Op.Src.Dynamics, IndexStruct<FIds, FInt>(), [](const FInt& Item) -> const void* { return &Item; });
+	}
+	static void Load(DynamicStructs, TInRange<FDynamicStruct> In, FLoadScope& Op)
+	{
+		Op.Dst.Dynamics.SetNum(static_cast<int32>(In.Num()));
+		In.LoadInto(Op.Dst.Dynamics, [](FInt& Item) -> void* { return &Item; });
+	}
+
+	// Synthetic leaf that passes state from load to FinishLoad
+	static bool Diff(Sum, FDiffScope& Op)												{ return Op.A.Int + Op.A.Biased != Op.B.Int + Op.B.Biased; }
+	static void Save(Sum, TOut<int32> Out, FSaveScope& Op)								{ Out = Op.Src.Int + Op.Src.Biased; }
+	static void Load(Sum, TIn<int32> In, FLoadScope& Op)								{ Op.State.Sum = In; }
+
+	static FSaveState PrepareSave(const this_t&, const FSaveContext&)					{ return {.NumBiasedSaved = 0}; }
+	static void FinishSave(FSaveScope& Op)												{ CHECK(Op.State.NumBiasedSaved == 1); }
+	static FLoadState PrepareLoad(this_t&)												{ return {.bPrepared = true}; }
+	static void FinishLoad(FLoadScope& Op)												{ CHECK(Op.State.bPrepared); Op.Dst.Checksum = Op.State.Sum; }
+};
+
+struct FSparseBase
+{
+	int32 A = 1;
+	int32 B = 2;
+	bool operator==(const FSparseBase&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Test, FSparseBase, void, A, B);
+
+struct FSparseDerived : FSparseBase
+{
+	int32			C = 3;
+	FInt			D = {4};
+	TArray<int32>	E;
+	int32			F = 6;	// Custom, saved as F + 1
+	bool operator==(const FSparseDerived&) const = default;
+};
+NESS_NAME_STRUCT(Ness::Test, FSparseDerived);
+
+struct FSparseDerivedSerializer
+{
+NESS_TEST_BEGIN_MEMBERS(FSparseDerived, FNoState, FNoState)
+	NESS_TEST_SUPER_MEMBER(FSparseBase)
+	NESS_TEST_MEMBER(C)
+	NESS_TEST_MEMBER(D)
+	NESS_TEST_MEMBER(E)
+	NESS_TEST_CUSTOM_MEMBER(F, int32)
+NESS_TEST_END_MEMBERS()
+
+	static bool Diff(F, int32 A, int32 B, FDiffScope&)									{ return A != B; }
+	static void Save(F, TOut<int32> Out, int32 In, FSaveScope&)							{ Out = In + 1; }
+	static void Load(F, int32& Out, TIn<int32> In, FLoadScope&)							{ Out = In - 1; }
+};
+
+// Has a memberwise-bound super that in turn has a schema-bound super
+struct FSparseTop : FSparseDerived
+{
+	int32 G = 7;
+	bool operator==(const FSparseTop&) const = default;
+};
+NESS_NAME_STRUCT(Ness::Test, FSparseTop);
+
+struct FSparseTopSerializer
+{
+NESS_TEST_BEGIN_MEMBERS(FSparseTop, FNoState, FNoState)
+	NESS_TEST_SUPER_MEMBER(FSparseDerived)
+	NESS_TEST_MEMBER(G)
+NESS_TEST_END_MEMBERS()
+};
+
+static FSparseTop MakeSparseTop(int32 A, int32 C, int32 G)
+{
+	FSparseTop Out;
+	Out.A = A;
+	Out.C = C;
+	Out.G = G;
+	return Out;
+}
+
+// Dense struct, i.e. all its members are saved whenever it is saved
+struct FDensePoint
+{
+	int32 X = 0;
+	int32 Y = 0;
+	bool operator==(const FDensePoint&) const = default;
+};
+NESS_NAME_STRUCT(Ness::Test, FDensePoint);
+
+struct FDensePointSerializer
+{
+NESS_TEST_BEGIN_MEMBERS(FDensePoint, FNoState, FNoState)
+	NESS_TEST_MEMBER(X)
+	NESS_TEST_MEMBER(Y)
+NESS_TEST_END_MEMBERS()
+};
+
+// Sparse struct with a dense struct member
+struct FPointHolder
+{
+	FDensePoint	Point;
+	int32		Int = 0;
+	bool operator==(const FPointHolder&) const = default;
+};
+NESS_NAME_STRUCT(Ness::Test, FPointHolder);
+
+struct FPointHolderSerializer
+{
+NESS_TEST_BEGIN_MEMBERS(FPointHolder, FNoState, FNoState)
+	NESS_TEST_MEMBER(Point)
+	NESS_TEST_MEMBER(Int)
+NESS_TEST_END_MEMBERS()
+};
+
+// Only has a super, i.e. zero named members
+struct FSuperOnly : FSparseBase
+{
+	bool operator==(const FSuperOnly&) const = default;
+};
+NESS_NAME_STRUCT(Ness::Test, FSuperOnly);
+
+struct FSuperOnlySerializer
+{
+NESS_TEST_BEGIN_MEMBERS(FSuperOnly, FNoState, FNoState)
+	NESS_TEST_SUPER_MEMBER(FSparseBase)
+NESS_TEST_END_MEMBERS()
+};
+
+// Saves a range of sparse structs that are delta-saved from the context default, if any
+struct FSparseItems
+{
+	TArray<FSparseBase> Items;
+};
+NESS_NAME_STRUCT(Ness::Test, FSparseItems);
+
+struct FSparseItemsSerializer
+{
+NESS_TEST_BEGIN_MEMBERS(FSparseItems, FNoState, FNoState)
+	NESS_TEST_CUSTOM_MEMBER(Items, TDefaultRange<FSparseBase>)
+NESS_TEST_END_MEMBERS()
+
+	static bool Diff(Items, const TArray<FSparseBase>& A, const TArray<FSparseBase>& B, FDiffScope&)	{ return A != B; }
+	static void Save(Items, TOutRange<FSparseBase> Out, const TArray<FSparseBase>& In, FSaveScope&)		{ Out.SaveAllDelta(In); }
+	static void Load(Items, TArray<FSparseBase>& Out, TInRange<FSparseBase> In, FLoadScope&)			{ In.LoadAll(Out); }
+};
+
+static FSparseDerived MakeSparse(int32 A, int32 B, int32 C, int32 D, TArray<int32> E, int32 F)
+{
+	FSparseDerived Out;
+	Out.A = A;
+	Out.B = B;
+	Out.C = C;
+	Out.D = {D};
+	Out.E = MoveTemp(E);
+	Out.F = F;
+	return Out;
+}
+
+static bool HasDiffNamed(const FDiffContext& Ctx, FAnsiStringView Name)
+{
+	const FOptionalMemberId Id = FIds::IndexMember(Name);
+	return Ctx.Diffs.ContainsByPredicate([Id](const FDiffNode& Node) { return Node.Name == Id; });
+}
+
+TEST_CASE_NAMED(FNessMemberwiseTest, "System::Core::Serialization::Ness::Memberwise", "[Core][Ness][SmokeFilter]")
+{
+	DbgVis::FIdScope _(GNames, "SensName");
+
+	SECTION("MemberwiseDense")
+	{
+		TScopedDefaultEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
+		TScopedDefaultEnumDeclaration<EFlat2, EEnumMode::Flat> Flat2;
+		TScopedDefaultStructBinding<FInt> Int;
+		TScopedMemberwiseBinding<TDenseMemberwiseBinding<FMemberwiseSerializer>> Memberwise;
+
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(MakeEmptyMemberwise());
+				Batch.Save(MakeFullMemberwise());
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FMemberwise>() == MakeEmptyMemberwise());
+				CHECK(Batch.Load<FMemberwise>() == MakeFullMemberwise());
+			});
+	}
+
+	SECTION("MemberwiseDenseDiff")
+	{
+		TScopedDefaultEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
+		TScopedDefaultEnumDeclaration<EFlat2, EEnumMode::Flat> Flat2;
+		TScopedDefaultStructBinding<FInt> Int;
+		TScopedMemberwiseBinding<TDenseMemberwiseBinding<FMemberwiseSerializer>> Memberwise;
+		const FBindId Id = Memberwise.Id.BindId;
+		const FBindContext BindCtx{{GSchemas, GCustoms}, GNoDynamicIds};
+
+		const FMemberwise Full = MakeFullMemberwise();
+		CHECK(!DiffStructs(&Full, &Full, Id, BindCtx));
+
+		// Different kinds of members are diffed
+		auto DiffsFull = [&](void (*Change)(FMemberwise&))
+		{
+			FMemberwise Changed = MakeFullMemberwise();
+			Change(Changed);
+			return DiffStructs(&Full, &Changed, Id, BindCtx);
+		};
+		CHECK(DiffsFull([](FMemberwise& X) { X.Struct.X++; }));
+		CHECK(DiffsFull([](FMemberwise& X) { X.NestedInts[2][1]++; }));
+		CHECK(DiffsFull([](FMemberwise& X) { X.RawEnum = 0; }));
+		CHECK(DiffsFull([](FMemberwise& X) { X.Uniques[0]->X++; }));
+		CHECK(DiffsFull([](FMemberwise& X) { X.Grid[5]++; }));
+		CHECK(DiffsFull([](FMemberwise& X) { X.Dynamics[2].X++; }));
+		CHECK(!DiffsFull([](FMemberwise& X) { X.Checksum++; })); // Not a member
+
+		// Tracking diffs stop at the first diffing member by default or gather all of them
+		FMemberwise Changed = MakeFullMemberwise();
+		Changed.Int++;			// Also changes synthetic Sum
+		Changed.Ints.Add(0);
+		Changed.Struct.X++;
+		Changed.Unique->X++;
+		Changed.Grid[0]++;		// Synthetic range diffs aren't tracked
+
+		FDiffContext FirstCtx{BindCtx};
+		CHECK(DiffStructs(&Full, &Changed, Id, FirstCtx));
+		CHECK(HasDiffNamed(FirstCtx, "Int"));
+		CHECK(!HasDiffNamed(FirstCtx, "Struct"));
+		CHECK(!HasDiffNamed(FirstCtx, "Ints"));
+
+		FDiffContext AllCtx{BindCtx};
+		AllCtx.GatherMode = EDiffGather::All;
+		CHECK(DiffStructs(&Full, &Changed, Id, AllCtx));
+		CHECK(HasDiffNamed(AllCtx, "Int"));
+		CHECK(HasDiffNamed(AllCtx, "Struct"));
+		CHECK(HasDiffNamed(AllCtx, "Ints"));
+		CHECK(HasDiffNamed(AllCtx, "Unique"));
+		CHECK(HasDiffNamed(AllCtx, "Sum"));
+		CHECK(!HasDiffNamed(AllCtx, "Rows"));
+		CHECK(!HasDiffNamed(AllCtx, "Enum"));
+	}
+
+	SECTION("MemberwiseSparse")
+	{
+		TScopedDefaultStructBinding<FInt> Int;
+		TScopedDefaultStructBinding<FSparseBase> Base;
+		TScopedMemberwiseBinding<TSparseMemberwiseBinding<FSparseDerivedSerializer>> Derived;
+
+		Run([](FBatchSaver& Batch)
+			{
+				const FSparseDerived Default;
+				CHECK(!Batch.SaveDelta(Default, Default));
+
+				// Without a baseline everything is saved, including super
+				Batch.Save(MakeSparse(10, 20, 30, 40, {50}, 60));
+
+				// Only the super, the custom member or a regular member differs from the baseline
+				CHECK(Batch.SaveDelta(MakeSparse(1, 9, 3, 4, {}, 6), Default));
+				CHECK(Batch.SaveDelta(MakeSparse(1, 2, 3, 4, {}, 9), Default));
+				CHECK(Batch.SaveDelta(MakeSparse(1, 2, 9, 4, {}, 6), Default));
+			},
+			[](FBatchLoader& Batch)
+			{
+				const FSparseDerived Default;
+				CHECK(Batch.Load<FSparseDerived>() == MakeSparse(10, 20, 30, 40, {50}, 60));
+
+				CHECK(Batch.Load(Default) == MakeSparse(1, 9, 3, 4, {}, 6));
+				CHECK(Batch.Load(Default) == MakeSparse(1, 2, 3, 4, {}, 9));
+
+				// Loading into something else than the baseline only overwrites the saved member
+				CHECK(Batch.Load(MakeSparse(-1, -2, -3, -4, {-5}, -6)) == MakeSparse(-1, -2, 9, -4, {-5}, -6));
+			});
+	}
+
+	SECTION("MemberwiseSuperChain")
+	{
+		TScopedDefaultStructBinding<FInt> Int;
+		TScopedDefaultStructBinding<FSparseBase> Base;
+		TScopedMemberwiseBinding<TSparseMemberwiseBinding<FSparseDerivedSerializer>> Derived;
+		TScopedMemberwiseBinding<TSparseMemberwiseBinding<FSparseTopSerializer>> Top;
+
+		Run([](FBatchSaver& Batch)
+			{
+				const FSparseTop Default;
+				CHECK(!Batch.SaveDelta(Default, Default));
+
+				// Without a baseline everything is saved, including both supers
+				Batch.Save(MakeSparseTop(10, 30, 70));
+
+				// Only the super's super differs, the unchanged super in between is skipped
+				CHECK(Batch.SaveDelta(MakeSparseTop(9, 3, 7), Default));
+				// Only the named member differs, both supers are omitted
+				CHECK(Batch.SaveDelta(MakeSparseTop(1, 3, 9), Default));
+			},
+			[](FBatchLoader& Batch)
+			{
+				const FSparseTop Default;
+				CHECK(Batch.Load<FSparseTop>() == MakeSparseTop(10, 30, 70));
+				CHECK(Batch.Load(Default) == MakeSparseTop(9, 3, 7));
+				CHECK(Batch.Load(Default) == MakeSparseTop(1, 3, 9));
+			});
+	}
+
+	SECTION("MemberwiseSuperOnly")
+	{
+		TScopedDefaultStructBinding<FSparseBase> Base;
+		TScopedMemberwiseBinding<TSparseMemberwiseBinding<FSuperOnlySerializer>> SuperOnly;
+
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FSuperOnly{{7, 8}});
+				CHECK(!Batch.SaveDelta(FSuperOnly{}, FSuperOnly{}));
+				CHECK(Batch.SaveDelta(FSuperOnly{{1, 9}}, FSuperOnly{}));
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FSuperOnly>() == FSuperOnly{{7, 8}});
+				CHECK(Batch.Load(FSuperOnly{}) == FSuperOnly{{1, 9}});
+			});
+	}
+
+	SECTION("BindMemberwise")
+	{
+		TScopedDefaultStructBinding<FInt> Int;
+		TScopedDefaultStructBinding<FSparseBase> Base;
+
+		// What struct registrations do once static init is over
+		TOptional<TSparseMemberwiseBinding<FSparseDerivedSerializer>> Derived;
+		TOptional<TDenseMemberwiseBinding<FSparseItemsSerializer>> Items;
+		const FBindId DerivedId = BindMemberwise<TSparseMemberwiseBinding<FSparseDerivedSerializer>, FDefaultRuntime, true>(Derived);
+		const FBindId ItemsId = BindMemberwise<TDenseMemberwiseBinding<FSparseItemsSerializer>, FDefaultRuntime, true>(Items);
+		CHECK(Derived.IsSet());
+		CHECK(Items.IsSet());
+
+		// A default-constructed FSparseDerived isn't all zeroes and is kept as default instance
+		const void* DerivedDefault = FDefaultRuntime::GetDefaults()->Find(DerivedId);
+		REQUIRE(DerivedDefault);
+		CHECK(*static_cast<const FSparseDerived*>(DerivedDefault) == FSparseDerived());
+
+		// An empty array is all zeroes
+		const void* ItemsDefault = FDefaultRuntime::GetDefaults()->Find(ItemsId);
+		REQUIRE(ItemsDefault);
+		CHECK(FMemory::MemIsZero(ItemsDefault, sizeof(FSparseItems)));
+
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(MakeSparse(10, 20, 30, 40, {50}, 60));
+				Batch.Save(FSparseItems{{{5, 6}}});
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FSparseDerived>() == MakeSparse(10, 20, 30, 40, {50}, 60));
+				CHECK(Batch.Load<FSparseItems>().Items == TArray<FSparseBase>{{5, 6}});
+			});
+
+		FDefaultRuntime::EditDefaults()->Drop(ItemsId);
+		FDefaultRuntime::EditDefaults()->Drop(DerivedId);
+		GCustoms.DropStruct(ItemsId);
+		GCustoms.DropStruct(DerivedId);
+	}
+
+	SECTION("MemberwiseRangeItemDefaults")
+	{
+		TScopedDefaultStructBinding<FSparseBase> Base;
+		TScopedMemberwiseBinding<TDenseMemberwiseBinding<FSparseItemsSerializer>> Items;
+
+		// Differs from a default-constructed FSparseBase {1,2} to reveal which members were saved
+		static const FSparseBase ItemDefault = {1, 99};
+		FDefaultRuntime::EditDefaults()->BindStatic(Base.BindId, &ItemDefault);
+
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FSparseItems{{{5, 99}, {1, 99}, {7, 8}}});
+				Batch.Defaults = FDefaultRuntime::GetDefaults();
+				Batch.Save(FSparseItems{{{5, 99}, {1, 99}, {7, 8}}});
+				Batch.Save(FSparseItems{});
+			},
+			[](FBatchLoader& Batch)
+			{
+				// Without context defaults all item members are saved
+				CHECK(Batch.Load<FSparseItems>().Items == TArray<FSparseBase>{{5, 99}, {1, 99}, {7, 8}});
+
+				// With context defaults only item members that differ from the default are saved
+				CHECK(Batch.Load<FSparseItems>().Items == TArray<FSparseBase>{{5, 2}, {1, 2}, {7, 8}});
+				CHECK(Batch.Load<FSparseItems>().Items.IsEmpty());
+			});
+
+		FDefaultRuntime::EditDefaults()->Drop(Base.BindId);
+	}
+
+	SECTION("MemberwiseSparseDefault")
+	{
+		TScopedMemberwiseBinding<TDenseMemberwiseBinding<FDensePointSerializer>> Point;
+		TScopedMemberwiseBinding<TSparseMemberwiseBinding<FPointHolderSerializer>> Holder;
+
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FPointHolder{{0, 0}, 6});
+				Batch.Defaults = FDefaultRuntime::GetDefaults();
+				Batch.Save(FPointHolder{{0, 0}, 6});
+				Batch.Save(FPointHolder{{4, 0}, 0});
+			},
+			[](FBatchLoader& Batch)
+			{
+				// Without context defaults and baseline all members are saved
+				CHECK(Batch.Load(FPointHolder{{-1, -2}, -3}) == FPointHolder{{0, 0}, 6});
+
+				// With context defaults only members that differ from the registered default instance are saved
+				CHECK(Batch.Load(FPointHolder{{-1, -2}, -3}) == FPointHolder{{-1, -2}, 6});
+				CHECK(Batch.Load(FPointHolder{{-1, -2}, -3}) == FPointHolder{{4, 0}, -3});
+			});
+	}
+
+	SECTION("MemberwiseSparseDiff")
+	{
+		TScopedDefaultStructBinding<FInt> Int;
+		TScopedDefaultStructBinding<FSparseBase> Base;
+		TScopedMemberwiseBinding<TSparseMemberwiseBinding<FSparseDerivedSerializer>> Derived;
+		const FBindId Id = Derived.Id.BindId;
+		const FBindContext BindCtx{{GSchemas, GCustoms}, GNoDynamicIds};
+
+		const FSparseDerived Default;
+		const FSparseDerived SuperChanged = MakeSparse(1, 9, 3, 4, {}, 6);
+		const FSparseDerived CustomChanged = MakeSparse(1, 2, 3, 4, {}, 9);
+		CHECK(!DiffStructs(&Default, &Default, Id, BindCtx));
+		CHECK(DiffStructs(&Default, &SuperChanged, Id, BindCtx));
+		CHECK(DiffStructs(&Default, &CustomChanged, Id, BindCtx));
+
+		FDiffContext SuperCtx{BindCtx};
+		CHECK(DiffStructs(&Default, &SuperChanged, Id, SuperCtx));
+		CHECK(HasDiffNamed(SuperCtx, "B"));
+		CHECK(!HasDiffNamed(SuperCtx, "F"));
+
+		FDiffContext CustomCtx{BindCtx};
+		CHECK(DiffStructs(&Default, &CustomChanged, Id, CustomCtx));
+		CHECK(HasDiffNamed(CustomCtx, "F"));
+		CHECK(!HasDiffNamed(CustomCtx, "B"));
+	}
+}
+
+#undef NESS_TEST_BEGIN_MEMBERS
+#undef NESS_TEST_INDEX_MEMBER
+#undef NESS_TEST_MEMBER
+#undef NESS_TEST_RETYPED_MEMBER
+#undef NESS_TEST_CUSTOM_MEMBER
+#undef NESS_TEST_SYNTHETIC_MEMBER
+#undef NESS_TEST_SUPER_MEMBER
+#undef NESS_TEST_END_MEMBERS
 
 } // namespace Ness::Test
 

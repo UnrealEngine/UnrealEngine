@@ -201,7 +201,7 @@ FBoolPropertyBinding::FBoolPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 void FBoolPropertyBinding::Save(FMemberBuilder& Dst, const FBoolProperty& Src, const FBoolProperty* Default, const FSaveContext& Ctx) const
 {
 	using namespace FBoolProperty_Private;
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
 	Dst.Add(MemberIds[M::FieldSize], Src.*_FieldSize);
 	Dst.Add(MemberIds[M::ByteOffset], Src.*_ByteOffset);
 	Dst.Add(MemberIds[M::ByteMask], Src.*_ByteMask);
@@ -228,7 +228,7 @@ FStructPropertyBinding::FStructPropertyBinding(TPropertySpecifier<NumMembers>& S
 
 void FStructPropertyBinding::Save(FMemberBuilder& Dst, const FStructProperty& Src, const FStructProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Struct], GIds.Structs.ObjectPtr, SaveStruct(&Src.Struct, GIds.Structs.ObjectPtr, Ctx));
 }
 
@@ -248,7 +248,7 @@ FClassPropertyBinding::FClassPropertyBinding(TPropertySpecifier<NumMembers>& Spe
 
 void FClassPropertyBinding::Save(FMemberBuilder& Dst, const FClassProperty& Src, const FClassProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Properties.ObjectPropertyBase, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Properties.ObjectPropertyBase, Ctx);
 	Dst.AddStruct(MemberIds[M::MetaClass], GIds.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GIds.Structs.ObjectPtr, Ctx));
 }
 
@@ -275,7 +275,7 @@ FInterfacePropertyBinding::FInterfacePropertyBinding(TPropertySpecifier<NumMembe
 
 void FInterfacePropertyBinding::Save(FMemberBuilder& Dst, const FInterfaceProperty& Src, const FInterfaceProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::InterfaceClass], GIds.Structs.ObjectPtr, SaveStruct(&Src.InterfaceClass, GIds.Structs.ObjectPtr, Ctx));
 }
 
@@ -295,7 +295,7 @@ FObjectPropertyBaseBinding::FObjectPropertyBaseBinding(TPropertySpecifier<NumMem
 
 void FObjectPropertyBaseBinding::Save(FMemberBuilder& Dst, const FObjectPropertyBase& Src, const FObjectPropertyBase* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::PropertyClass], GIds.Structs.ObjectPtr, SaveStruct(&Src.PropertyClass, GIds.Structs.ObjectPtr, Ctx));
 }
 
@@ -315,7 +315,7 @@ FSoftClassPropertyBinding::FSoftClassPropertyBinding(TPropertySpecifier<NumMembe
 
 void FSoftClassPropertyBinding::Save(FMemberBuilder& Dst, const FSoftClassProperty& Src, const FSoftClassProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Properties.SoftObjectProperty, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Properties.SoftObjectProperty, Ctx);
 	Dst.AddStruct(MemberIds[M::MetaClass], GIds.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GIds.Structs.ObjectPtr, Ctx));
 }
 
@@ -399,7 +399,7 @@ FVerseStringPropertyBinding::FVerseStringPropertyBinding(TPropertySpecifier<NumM
 
 void FVerseStringPropertyBinding::Save(FMemberBuilder& Dst, const FVerseStringProperty& Src, const FVerseStringProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
 	const FName InnerClass = Src.Inner->GetClass()->GetFName();
 	Dst.AddStruct(MemberIds[M::InnerClass], GIds.Structs.Name, SaveStruct(&InnerClass, GIds.Structs.Name, Ctx));
 	const FDualStructId InnerId = GUE.Factories->Fields.Get(Src.Inner);
@@ -452,7 +452,7 @@ FVerseClassPropertyBinding::FVerseClassPropertyBinding(TPropertySpecifier<NumMem
 void FVerseClassPropertyBinding::Save(FMemberBuilder& Dst, const FVerseClassProperty& Src, const FVerseClassProperty* Default, const FSaveContext& Ctx) const
 {
 	using namespace FVerseClassProperty_Private;
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Properties.ClassProperty, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Properties.ClassProperty, Ctx);
 	Dst.Add(MemberIds[M::bRequiresConcrete], Src.*_bRequiresConcrete);
 	Dst.Add(MemberIds[M::bRequiresCastable], Src.*_bRequiresCastable);
 }
@@ -480,7 +480,7 @@ void FArrayPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBa
 {
 	const FArrayProperty& Property = *static_cast<const FArrayProperty*>(Src);
 	const FArrayProperty* Default = static_cast<const FArrayProperty*>(Base.Get());
-	SaveSuperDelta(Dst, &Property, Base.Super(), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Property, Base.Super(), GIds.Properties.Property, Ctx);
 	// Todo: Replace with new SaveMemberDelta api
 	Dst.AddStruct(MemberIds[M::Inner], Inner.Id,
 		SaveStructDelta(Property.Inner, FBaseline{Default ? Default->Inner : nullptr}, Inner.Id, Ctx));
@@ -511,7 +511,7 @@ void FSetPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBase
 {
 	const FSetProperty& Property = *static_cast<const FSetProperty*>(Src);
 	const FSetProperty* Default = static_cast<const FSetProperty*>(Base.Get());
-	SaveSuperDelta(Dst, &Property, Base.Super(), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Property, Base.Super(), GIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Element], Element.Id,
 		SaveStructDelta(Property.ElementProp, FBaseline{Default ? Default->ElementProp : nullptr}, Element.Id, Ctx));
 }
@@ -542,7 +542,7 @@ void FMapPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBase
 {
 	const FMapProperty& Property = *static_cast<const FMapProperty*>(Src);
 	const FMapProperty* Default = static_cast<const FMapProperty*>(Base.Get());
-	SaveSuperDelta(Dst, &Property, Base.Super(), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Property, Base.Super(), GIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Key], Key.Id,
 		SaveStructDelta(Property.KeyProp, FBaseline{Default ? Default->KeyProp : nullptr}, Key.Id, Ctx));
 	Dst.AddStruct(MemberIds[M::Value], Value.Id,
@@ -578,7 +578,7 @@ void FOptionalPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, 
 {
 	const FOptionalProperty& Property = *static_cast<const FOptionalProperty*>(Src);
 	const FOptionalProperty* Default = static_cast<const FOptionalProperty*>(Base.Get());
-	SaveSuperDelta(Dst, &Property, Base.Super(), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Property, Base.Super(), GIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Value], Value.Id,
 		SaveStructDelta(Property.GetValueProperty(), FBaseline{Default ? Default->GetValueProperty() : nullptr}, Value.Id, Ctx));
 }
@@ -605,7 +605,7 @@ FBytePropertyBinding::FBytePropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 
 void FBytePropertyBinding::Save(FMemberBuilder& Dst, const FByteProperty& Src, const FByteProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Enum], GIds.Structs.ObjectPtr, SaveStruct(&Src.Enum, GIds.Structs.ObjectPtr, Ctx));
 }
 
@@ -861,7 +861,7 @@ void UClassBinding::LoadInterfacesStatic(TArray<FImplementedInterface>& Interfac
 
 void UClassBinding::Save(FMemberBuilder& Dst, const UClass& Src, const UClass* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Structs.Struct, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Structs.Struct, Ctx);
 	EClassFlags SavedClassFlags = Src.ClassFlags & ~CLASS_ShouldNeverBeLoaded;
 	Dst.AddEnum(MemberIds[M::ClassFlags], ClassFlagsId, SavedClassFlags);
 	Dst.AddStruct(MemberIds[M::ClassWithin], GIds.Structs.ObjectPtr, SaveStruct(&Src.ClassWithin, GIds.Structs.ObjectPtr, Ctx));
@@ -935,7 +935,7 @@ UFunctionBinding::UFunctionBinding(TPropertySpecifier<NumMembers>& Spec)
 
 void UFunctionBinding::Save(FMemberBuilder& Dst, const UFunction& Src, const UFunction* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Structs.Struct, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Structs.Struct, Ctx);
 	Dst.AddEnum(MemberIds[M::FunctionFlags], FunctionFlagsId, Src.FunctionFlags);
 	Dst.AddStruct(MemberIds[M::EventGraphFunction], GIds.Structs.ObjectPtr, SaveStruct(&Src.EventGraphFunction, GIds.Structs.ObjectPtr, Ctx));
 	Dst.Add(MemberIds[M::EventGraphCallOffset], Src.EventGraphCallOffset);
@@ -961,7 +961,7 @@ UScriptStructBinding::UScriptStructBinding(TPropertySpecifier<NumMembers>& Spec)
 
 void UScriptStructBinding::Save(FMemberBuilder& Dst, const UScriptStruct& Src, const UScriptStruct* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Structs.Struct, Ctx);
+	SaveSuperDeltaIfDiff(Dst, &Src, FBaseline(Default), GIds.Structs.Struct, Ctx);
 	EStructFlags SavedStructFlags = EStructFlags(Src.StructFlags & ~STRUCT_ComputedFlags);
 	Dst.AddEnum(MemberIds[M::StructFlags], StructFlagsId, SavedStructFlags);
 }

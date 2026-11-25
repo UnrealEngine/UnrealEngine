@@ -94,6 +94,9 @@ struct FGlobals
 };
 UE_API extern FGlobals GUE;
 
+// Linked during static init of any module, i.e. possibly before GUE is constructed, see NessRegister.h
+UE_API extern FStaticRegistrations GStaticRegistrations;
+
 struct FDefaultRuntime
 {
 	using Ids = FIds;
@@ -102,9 +105,11 @@ struct FDefaultRuntime
 	static FEnumDeclarations&	GetEnums()			{ return GUE.Enums; }
 	static FSchemaBindings&		GetSchemas()		{ return GUE.Schemas; }
 	static FCustomBindings&		GetCustoms()		{ return GUE.Customs; }
-	static IDefaultStructs*		GetDefaults()		{ return nullptr; }
+	static IDefaultStructs*		GetDefaults()		{ return &GUE.Defaults; }
+	static FDefaultStructs*		EditDefaults()		{ return &GUE.Defaults; }
 	static FBindContext			MakeBindContext()	{ return MakeBindContext(GetCustoms()); }
 	UE_API static FBindContext	MakeBindContext(const FCustomBindings& Customs);
+	static FStaticRegistrations& GetStaticRegistrations() { return GStaticRegistrations; }
 };
 
 //////////////////////////////////////////////////////////////////////////

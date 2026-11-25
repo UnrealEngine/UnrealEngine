@@ -37,6 +37,7 @@ static FDebugIds				GDebug(GIds);
 static FEnumDeclarations		GEnums(GDebug);
 static FSchemaBindings			GSchemas(GDebug);
 static FCustomBindingsBottom	GCustoms(GDebug);
+static FTestDefaultStructs		GDefaults;
 static FCustomBindingsOverlay	GDeltaCustoms(GCustoms);
 static FBindDeclarations		GDeltaDeclarations(GEnums, {GSchemas, GDeltaCustoms});
 
@@ -71,6 +72,8 @@ struct FDefaultRuntime
 	static FEnumDeclarations&		GetEnums()			{ return GEnums; }
 	static FSchemaBindings&			GetSchemas()		{ return GSchemas; }
 	static FCustomBindings&			GetCustoms()		{ return GCustoms; }
+	static IDefaultStructs*			GetDefaults()		{ return &GDefaults; }
+	static FTestDefaultStructs*		EditDefaults()		{ return &GDefaults; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

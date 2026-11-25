@@ -215,7 +215,7 @@ struct FPinResolveId
 	TWeakObjectPtr<UEdGraphNode> OwningNode;
 
 	FPinResolveId() {}
-
+	FPinResolveId(const FEdGraphPinReference& Ref) : FPinResolveId(Ref.PinId, Ref.OwningNode) {}
 	FPinResolveId(const FGuid& InPinGuid, const TWeakObjectPtr<UEdGraphNode>& InOwningNode)
 		: PinGuid(InPinGuid), OwningNode(InOwningNode)
 	{}
@@ -340,11 +340,12 @@ namespace UE::Private::EdGraphPinHelpers
  * The internal use case is to enable blueprints in the new serialization stack.
  */
 
-UE_INTERNAL ENGINE_API void AddUnresolvedPin(UEdGraphPin& RequestingPin, TWeakObjectPtr<UEdGraphNode> OwningNode, const FGuid& PinGuid, EPinResolveType ResolveType, int32 ArrayIdx)
+UE_INTERNAL ENGINE_API void AddUnresolvedPin(UEdGraphPin& RequestingPin, const FEdGraphPinReference& Ref, EPinResolveType ResolveType, int32 ArrayIdx)
 {
-	if (UEdGraphNode* TargetNode = OwningNode.Get())
+	FPinResolveId Id(Ref);
+	if (UEdGraphNode* TargetNode = Id.OwningNode.Get())
 	{
-		FEdGraphNodePendingPinReferences::AddReferenceToPin(*TargetNode, PinGuid, FUnresolvedPinData(&RequestingPin, ResolveType, ArrayIdx));
+		FEdGraphNodePendingPinReferences::AddReferenceToPin(*TargetNode, Id.PinGuid, FUnresolvedPinData(&RequestingPin, ResolveType, ArrayIdx));
 	}
 }
 

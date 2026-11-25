@@ -124,7 +124,7 @@ public:
 	: TRangeSerializer(Init)
 	{
 		FMemberSpec Spec;
-		BindTypes[NumRanges].Value = BindInnermostType<InnermostType, Ids>(/* out */ InnermostId, /* out */ Spec);
+		BindTypes[NumRanges].Value = GetInnermostBindType<InnermostType, Ids>(/* out */ InnermostId, /* out */ Spec);
 		InnermostSpecId = FMemberSpecView(Spec).InnermostId;
 
 		if constexpr (!LeafType<InnermostType>)
@@ -481,6 +481,18 @@ UE_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId 
 //////////////////////////////////////////////////////////////////////////
 
 [[nodiscard]] UE_API FMemberDeclaration	CreateRangeDeclaration(FScratchAllocator& Scratch, FRangeMemberBinding Member);
+
+//////////////////////////////////////////////////////////////////////////
+
+// Save struct members into Out as a delta from Base, if any, and return the declaration to build Out with
+const FStructDeclaration&			SaveStructDelta(FMemberBuilder& Out, const void* Struct, FBaseline Base, FBindId Id, const FSaveContext& Ctx);
+
+// Save all struct members into Out without looking up the context default of Id. Nested structs are saved like elsewhere.
+const FStructDeclaration&			SaveStructFull(FMemberBuilder& Out, const void* Struct, FBindId Id, const FSaveContext& Ctx);
+void								SaveStructFull(FMemberBuilder& Out, const void* Struct, FBindId Id, FStructBinding Binding, const FStructDeclaration& Declaration, const FSaveContext& Ctx);
+
+// Save struct range item members into Out, as a delta from Default if it isn't null
+void								SaveStructRangeItem(FMemberBuilder& Out, const void* Struct, const void* Default, FBindId Id, FStructBinding Binding, const FStructDeclaration& Declaration, const FSaveContext& Ctx);
 
 } // namespace Ness
 
