@@ -249,6 +249,7 @@ void VNativeStruct::SerializeLayout(FAllocationContext Context, VNativeStruct*& 
 	Visitor.Visit(bHasDestructor, TEXT("HasDestructor"));
 	if (Visitor.IsLoading())
 	{
+		// The class isn't known yet, so SerializeImpl initializes the struct.
 		This = new (AllocateCell(Context, Size, bHasDestructor)) VNativeStruct(Context);
 	}
 }
@@ -263,7 +264,14 @@ void VNativeStruct::SerializeImpl(FAllocationContext Context, FStructuredArchive
 	}
 
 	Visitor.Visit(reinterpret_cast<VCell*&>(Class), TEXT("Class"));
-	Class->GetUETypeChecked<UScriptStruct>()->SerializeItem(Visitor.Slot(TEXT("Fields")), GetStruct(), nullptr);
+	UScriptStruct* ScriptStruct = Class->GetUETypeChecked<UScriptStruct>();
+	if (Visitor.IsLoading())
+	{
+		// SerializeItem expects a default-initialized struct even when loading.
+		// SerializeLayout didn't know the type yet to initialize it.
+		InitializeStruct(Context, ScriptStruct);
+	}
+	ScriptStruct->SerializeItem(Visitor.Slot(TEXT("Fields")), GetStruct(), nullptr);
 	if (Visitor.IsLoading())
 	{
 		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);

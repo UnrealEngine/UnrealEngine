@@ -18,6 +18,7 @@
 #include "VVMULangUtils.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMEnumerationInline.h"
+#include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/Inline/VVMPackageInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMAccessor.h"
@@ -605,7 +606,10 @@ struct AUTORTFM_DISABLE FExportFinder : public FReferenceCollector
 	virtual void VisitAuxNonNull(void*, const TCHAR*) override {}
 	virtual bool IsMarked(Verse::VCell*, const TCHAR*) override { return true; }
 	virtual void ReportNativeBytes(size_t) override {}
-	virtual void MarkNativeStructAsReachable(Verse::VNativeStruct*) override {}
+	virtual void MarkNativeStructAsReachable(Verse::VNativeStruct* NativeStruct) override
+	{
+		AddPropertyReferencesWithStructARO(Verse::VNativeStruct::GetUScriptStruct(*NativeStruct->GetEmergentType()), NativeStruct->GetStruct());
+	}
 	// End Verse::FAbstractVisitor interface
 #endif
 

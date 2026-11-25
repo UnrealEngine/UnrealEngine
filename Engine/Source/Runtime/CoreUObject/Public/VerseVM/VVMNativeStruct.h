@@ -45,6 +45,9 @@ protected:
 	VNativeStruct(FAllocationContext Context);
 	~VNativeStruct();
 
+	/// Initialize the struct storage, which must not already hold a constructed struct.
+	void InitializeStruct(FAllocationContext Context, UScriptStruct* ScriptStruct);
+
 	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();
 	VValue MeltImpl(FAllocationContext Context);

@@ -84,9 +84,12 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	: VObject(Context, InEmergentType)
 {
 	SetIsStruct();
+	InitializeStruct(Context, GetUScriptStruct(InEmergentType));
+}
 
-	UScriptStruct* ScriptStruct = GetUScriptStruct(InEmergentType);
-	void* Data = GetData(*InEmergentType.CppClassInfo);
+inline void VNativeStruct::InitializeStruct(FAllocationContext Context, UScriptStruct* ScriptStruct)
+{
+	void* Data = GetStruct();
 
 	// If the constructor below is rolled back, the struct must remain legible to the GC.
 	FMemory::Memzero(Data, ScriptStruct->GetStructureSize());

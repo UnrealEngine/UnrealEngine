@@ -2,6 +2,9 @@
 
 #include "VNITests.h"
 #include "Misc/Paths.h"
+#include "Serialization/Formatters/BinaryArchiveFormatter.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "TestHelpers.h"
 #include "ULangUEUtils.h"
 #include "VNITestHelper.h"
@@ -10,6 +13,7 @@
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
+#include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMBytecode.h"
@@ -27,6 +31,7 @@
 #include "VerseVM/VVMProgram.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"
 #include "uLang/Common/Common.h"
@@ -57,6 +62,28 @@ namespace verse
 uint32 FNativeStructBase::ConstructCount = 0;
 std::atomic_uint FNativeStructBase::DestructCount = 0;
 } // namespace verse
+
+namespace
+{
+// Serializes references as raw pointers, to round-trip a single cell within the process.
+template <typename TArchive>
+struct TPointerArchive : TArchive
+{
+	using TArchive::TArchive;
+	using TArchive::operator<<;
+	virtual FArchive& operator<<(Verse::VCell*& Value) override { return SerializePointer(Value); }
+	virtual FArchive& operator<<(UObject*& Value) override { return SerializePointer(Value); }
+
+	template <typename T>
+	FArchive& SerializePointer(T*& Value)
+	{
+		uint64 Bits = reinterpret_cast<uint64>(Value);
+		*this << Bits;
+		Value = reinterpret_cast<T*>(Bits);
+		return *this;
+	}
+};
+} // namespace
 
 namespace verse
 {
@@ -1305,6 +1332,36 @@ void FVerseVMVNITestFixture::Define()
 
 			// After garbage collection, we should be back at equilibrium
 			check(verse::my_native_struct::ConstructCount == verse::my_native_struct::DestructCount.load());
+		});
+
+		It("`VNativeStruct`s should be constructed before their fields are loaded", [this]() {
+			FRunningContext Context = FRunningContextPromise{};
+
+			verse::my_native_box_class* Box = NewObject<verse::my_native_box_class>(GetTransientPackage());
+			Box->MyVValue.Init(FVerseValue::EConstruct::UninitializedValue, Box);
+			VCell* Original = &StaticVClass<verse::my_native_aro_struct>().NewNativeStruct(Context, verse::my_native_aro_struct(Box));
+
+			TArray<uint8> Buffer;
+			{
+				TPointerArchive<FMemoryWriter> Writer(Buffer);
+				FBinaryArchiveFormatter Formatter(Writer);
+				FStructuredArchive StructuredArchive(Formatter);
+				FStructuredArchiveVisitor Visitor(Context, StructuredArchive.Open().EnterRecord());
+				VNativeStruct::StaticCppClassInfo.SerializeLayout(Context, Original, Visitor);
+				Original->Serialize(Context, Visitor);
+			}
+
+			TPointerArchive<FMemoryReader> Reader(Buffer);
+			FBinaryArchiveFormatter Formatter(Reader);
+			FStructuredArchive StructuredArchive(Formatter);
+			FStructuredArchiveVisitor Visitor(Context, StructuredArchive.Open().EnterRecord());
+			VCell* Loaded = nullptr;
+			VNativeStruct::StaticCppClassInfo.SerializeLayout(Context, Loaded, Visitor);
+			const uint32 ConstructCount = verse::my_native_aro_struct::ConstructCount;
+			Loaded->Serialize(Context, Visitor);
+
+			check(verse::my_native_aro_struct::ConstructCount == ConstructCount + 1);
+			check(Loaded->StaticCast<VNativeStruct>().GetStruct<verse::my_native_aro_struct>().MyBox.Get() == Box);
 		});
 
 		It("`MaybeMakeImportedStruct()`/`GetIntFromImportedStruct()` should yield the expected value", [this]() {
