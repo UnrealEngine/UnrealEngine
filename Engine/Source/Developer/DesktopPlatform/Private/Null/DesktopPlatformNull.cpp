@@ -228,8 +228,9 @@ FString FDesktopPlatformNull::GetUserTempPath()
 }
 
 FString FDesktopPlatformNull::GetOidcTokenExecutableFilename(const FString& RootDir) const
-{	
-	return "";
+{
+	const FDesktopPlatform NativePlatform;
+	return static_cast<const IDesktopPlatform&>(NativePlatform).GetOidcTokenExecutableFilename(RootDir);
 }
 
 #undef LOCTEXT_NAMESPACE
