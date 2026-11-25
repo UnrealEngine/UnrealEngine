@@ -166,6 +166,52 @@ TEST_CASE("Mover::InstancedMovementModifier::GroupCopy", "[Mover][InstancedMovem
 	CHECK_FALSE(Copy.HasSameContents(Original));
 }
 
+TEST_CASE("Mover::InstancedMovementModifier::ShouldReconcileComparesStructureOnly", "[Mover][InstancedMovementModifier]")
+{
+	UTestSimpleModifier* SimpleLogic = NewObject<UTestSimpleModifier>(GetTransientPackage());
+	UTestSpeedModifier* SpeedLogic = NewObject<UTestSpeedModifier>(GetTransientPackage());
+	REQUIRE(SimpleLogic != nullptr);
+	REQUIRE(SpeedLogic != nullptr);
+
+	FMoverSimContext SimContext;
+	FMoverTimeStep TimeStep;
+	FMoverTickStartData StartingState;
+	FMoverSyncState SyncState;
+	FMoverAuxStateContext AuxState;
+
+	auto MakeGroup = [&](TArray<TSharedPtr<FMovementModifierInstance>> ModifiersToActivate)
+		{
+			FMovementModifierInstanceGroup Group;
+			Group.ActivateModifiers(ModifiersToActivate, SimContext, TimeStep, StartingState, SyncState, AuxState);
+			REQUIRE(Group.GetActiveModifiers().Num() == ModifiersToActivate.Num());
+			return Group;
+		};
+
+	TSharedRef<FTestSimpleModifierData> PredictedData = MakeShared<FTestSimpleModifierData>();
+	PredictedData->StartSimTimeMs = 518289.0;
+	const FMovementModifierInstanceGroup Predicted = MakeGroup({ MakeShared<FMovementModifierInstance>(PredictedData, SimpleLogic) });
+
+	// Machines ticking independently start the same activation at different sim times, and per-instance state can drift too.
+	// Neither is a divergence.
+	TSharedRef<FTestSimpleModifierData> AuthorityData = MakeShared<FTestSimpleModifierData>();
+	AuthorityData->StartSimTimeMs = 427730.0;
+	AuthorityData->PreMovementTickCount = 3;
+	const FMovementModifierInstanceGroup SameStructure = MakeGroup({ MakeShared<FMovementModifierInstance>(AuthorityData, SimpleLogic) });
+	REQUIRE(SameStructure != Predicted);
+	CHECK_FALSE(Predicted.ShouldReconcile(SameStructure));
+
+	// A different data type, a different logic class, or a different number of activations is a divergence.
+	const FMovementModifierInstanceGroup DifferentDataType = MakeGroup({ MakeShared<FMovementModifierInstance>(MakeShared<FTestDerivedModifierData>(), SimpleLogic) });
+	CHECK(Predicted.ShouldReconcile(DifferentDataType));
+
+	const FMovementModifierInstanceGroup DifferentLogic = MakeGroup({ MakeShared<FMovementModifierInstance>(MakeShared<FTestSpeedModifierData>(), SpeedLogic) });
+	CHECK(Predicted.ShouldReconcile(DifferentLogic));
+
+	const FMovementModifierInstanceGroup Empty;
+	CHECK(Predicted.ShouldReconcile(Empty));
+	CHECK(Empty.ShouldReconcile(Predicted));
+}
+
 TEST_CASE("Mover::InstancedMovementModifier::QueueValidation", "[Mover][InstancedMovementModifier]")
 {
 	FInstancedModifierTestFixture Fixture;
@@ -254,6 +300,93 @@ TEST_CASE("Mover::InstancedMovementModifier::QueuedModifierDroppedIfLogicUnregis
 	}
 	CHECK(Fixture.Logic->CallLog->ActivationCount == 0);
 	CHECK(Fixture.LastModifiers().FindActiveModifier(Handle) == nullptr);
+}
+
+TEST_CASE("Mover::InstancedMovementModifier::RegisteredSubclassDoesNotStandInForParent", "[Mover][InstancedMovementModifier]")
+{
+	FInstancedModifierTestFixture Fixture;
+	REQUIRE(Fixture.Simulation != nullptr);
+
+	// Only the subclass is registered.
+	UTestAsyncModifier* SubclassLogic = NewObject<UTestAsyncModifier>(GetTransientPackage());
+	Fixture.Simulation->UnregisterModifierLogicClass(UTestSimpleModifier::StaticClass());
+	Fixture.Simulation->RegisterModifierLogicObject(SubclassLogic);
+	Fixture.Liaison->Tick(0.1f);
+	REQUIRE_FALSE(Fixture.Simulation->IsModifierLogicClassRegistered(UTestSimpleModifier::StaticClass()));
+	REQUIRE(Fixture.Simulation->IsModifierLogicClassRegistered(UTestAsyncModifier::StaticClass()));
+
+	CHECK(Fixture.Simulation->FindRegisteredModifierLogicObject(UTestSimpleModifier::StaticClass()) == nullptr);
+	CHECK(Fixture.Simulation->FindRegisteredModifierLogicObject(UTestAsyncModifier::StaticClass()) == SubclassLogic);
+
+	FMoverInstanceHandle ParentHandle;
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Fatal);
+		ParentHandle = Fixture.Queue(Fixture.MakeData(250.0));
+	}
+	CHECK_FALSE(ParentHandle.IsValid());
+
+	const FMoverInstanceHandle SubclassHandle = Fixture.TestObject->QueueInstancedMovementModifier(
+		FQueueInstancedMovementModifierParams(UTestAsyncModifier::StaticClass(), Fixture.MakeData(250.0)));
+	REQUIRE(SubclassHandle.IsValid());
+
+	Fixture.Liaison->Tick(0.1f);
+
+	// Only the subclass request activated, and it ran the subclass logic.
+	CHECK(SubclassLogic->CallLog->ActivationCount == 1);
+	CHECK(Fixture.Logic->CallLog->ActivationCount == 0);
+	const TArray<TSharedPtr<FMovementModifierInstance>>& ActiveModifiers = Fixture.LastModifiers().GetActiveModifiers();
+	REQUIRE(ActiveModifiers.Num() == 1);
+	CHECK(ActiveModifiers[0]->GetHandle() == SubclassHandle);
+	CHECK(ActiveModifiers[0]->GetLogicObject() == SubclassLogic);
+}
+
+TEST_CASE("Mover::InstancedMovementModifier::QueueBindsExactClassWhateverTheRegistrationOrder", "[Mover][InstancedMovementModifier]")
+{
+	FInstancedModifierTestFixture Fixture;
+	REQUIRE(Fixture.Simulation != nullptr);
+	Fixture.Liaison->Tick(0.1f);
+	REQUIRE(Fixture.Logic->CallLog->RegisteredCount == 1);
+
+	UTestAsyncModifier* SubclassLogic = NewObject<UTestAsyncModifier>(GetTransientPackage());
+
+	SECTION("Parent registered first")
+	{
+		Fixture.Simulation->RegisterModifierLogicObject(SubclassLogic);
+	}
+
+	SECTION("Subclass registered first")
+	{
+		// Re-registering the parent after the subclass puts the subclass ahead of it in the registry.
+		Fixture.Simulation->UnregisterModifierLogicClass(UTestSimpleModifier::StaticClass());
+		Fixture.Simulation->RegisterModifierLogicObject(SubclassLogic);
+		Fixture.Simulation->RegisterModifierLogicObject(Fixture.Logic);
+	}
+
+	// Checked both while the registrations are staged and after the tick applies them.
+	CHECK(Fixture.Simulation->FindRegisteredModifierLogicObject(UTestSimpleModifier::StaticClass()) == Fixture.Logic);
+	CHECK(Fixture.Simulation->FindRegisteredModifierLogicObject(UTestAsyncModifier::StaticClass()) == SubclassLogic);
+	Fixture.Liaison->Tick(0.1f);
+	REQUIRE(Fixture.Simulation->CopyRegisteredModifierLogicObjects().Num() == 2);
+	CHECK(Fixture.Simulation->FindRegisteredModifierLogicObject(UTestSimpleModifier::StaticClass()) == Fixture.Logic);
+	CHECK(Fixture.Simulation->FindRegisteredModifierLogicObject(UTestAsyncModifier::StaticClass()) == SubclassLogic);
+
+	const FMoverInstanceHandle ParentHandle = Fixture.Queue(Fixture.MakeData(250.0));
+	const FMoverInstanceHandle SubclassHandle = Fixture.TestObject->QueueInstancedMovementModifier(
+		FQueueInstancedMovementModifierParams(UTestAsyncModifier::StaticClass(), Fixture.MakeData(250.0)));
+	REQUIRE(ParentHandle.IsValid());
+	REQUIRE(SubclassHandle.IsValid());
+
+	Fixture.Liaison->Tick(0.1f);
+
+	CHECK(Fixture.Logic->CallLog->ActivationCount == 1);
+	CHECK(SubclassLogic->CallLog->ActivationCount == 1);
+
+	const FMovementModifierInstance* ParentModifier = Fixture.LastModifiers().FindActiveModifier(ParentHandle);
+	const FMovementModifierInstance* SubclassModifier = Fixture.LastModifiers().FindActiveModifier(SubclassHandle);
+	REQUIRE(ParentModifier != nullptr);
+	REQUIRE(SubclassModifier != nullptr);
+	CHECK(ParentModifier->GetLogicObject() == Fixture.Logic);
+	CHECK(SubclassModifier->GetLogicObject() == SubclassLogic);
 }
 
 TEST_CASE("Mover::InstancedMovementModifier::CancelQueued", "[Mover][InstancedMovementModifier]")
@@ -588,6 +721,46 @@ TEST_CASE("Mover::InstancedMovementModifier::CancelFeaturesWithTagDeactivatesAct
 	Fixture.Liaison->Tick(0.1f);
 	CHECK(Fixture.Logic->CallLog->DeactivationCount == 1);
 	CHECK(Fixture.LastModifiers().FindActiveModifier(SwimmingHandle) != nullptr);
+}
+
+TEST_CASE("Mover::InstancedMovementModifier::CancelFeaturesWithTagSparesLaterActivation", "[Mover][InstancedMovementModifier]")
+{
+	// Cancel-then-replace, as PlayMoverMontage does: an activation queued after the cancel request must survive it, even when both
+	// reach the same tick.
+	FInstancedModifierTestFixture Fixture;
+	REQUIRE(Fixture.Simulation != nullptr);
+
+	TSharedRef<FTestSimpleModifierData> FirstData = Fixture.MakeData(100000.0);
+	FirstData->GrantedTag = Mover_IsFlying;
+	const FMoverInstanceHandle FirstHandle = Fixture.Queue(FirstData);
+	REQUIRE(FirstHandle.IsValid());
+
+	Fixture.Liaison->Tick(0.1f);
+	REQUIRE(Fixture.LastModifiers().FindActiveModifier(FirstHandle) != nullptr);
+
+	Fixture.Simulation->CancelFeaturesWithTag(Mover_IsFlying, /*bRequireExactMatch*/ true);
+	TSharedRef<FTestSimpleModifierData> ReplacementData = Fixture.MakeData(100000.0);
+	ReplacementData->GrantedTag = Mover_IsFlying;
+	const FMoverInstanceHandle ReplacementHandle = Fixture.Queue(ReplacementData);
+	REQUIRE(ReplacementHandle.IsValid());
+
+	Fixture.Liaison->Tick(0.1f);
+	CHECK(Fixture.LastModifiers().FindActiveModifier(FirstHandle) == nullptr);
+	CHECK(Fixture.LastModifiers().FindActiveModifier(ReplacementHandle) != nullptr);
+	CHECK(Fixture.Logic->CallLog->ActivationCount == 2);
+	CHECK(Fixture.Logic->CallLog->DeactivationCount == 1);
+
+	// Nothing active with the tag: the replacement still starts.
+	FInstancedModifierTestFixture FreshFixture;
+	REQUIRE(FreshFixture.Simulation != nullptr);
+	FreshFixture.Simulation->CancelFeaturesWithTag(Mover_IsFlying, /*bRequireExactMatch*/ true);
+	TSharedRef<FTestSimpleModifierData> FreshData = FreshFixture.MakeData(100000.0);
+	FreshData->GrantedTag = Mover_IsFlying;
+	const FMoverInstanceHandle FreshHandle = FreshFixture.Queue(FreshData);
+	REQUIRE(FreshHandle.IsValid());
+
+	FreshFixture.Liaison->Tick(0.1f);
+	CHECK(FreshFixture.LastModifiers().FindActiveModifier(FreshHandle) != nullptr);
 }
 
 namespace UE::Mover::Test

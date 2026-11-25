@@ -76,7 +76,7 @@ namespace UE::ChaosMover
 
 		/**
 		 * Queues an instanced movement modifier activation to start at the next substep, binding it to the simulation's registered logic.
-		 * Activations whose logic isn't registered or doesn't SupportsAsync are dropped with a warning. Simulation thread only. Rolled back
+		 * Activations whose logic isn't registered or fails CanRunAsync are dropped with a warning. Simulation thread only. Rolled back
 		 * with the simulation, like QueueMovementModifier.
 		 * @return true if the activation was queued, false if it was dropped.
 		 */

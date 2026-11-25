@@ -39,6 +39,7 @@
 #include "MotionWarpingComponent.h"
 #include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
 #include "MoverSchedulingUtils.h"
+#include "MoverWildcardThunkUtils.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -2080,6 +2081,78 @@ void UMoverComponent::CancelInstancedMovementModifier(const FMoverInstanceHandle
 	{
 		Simulation->CancelInstancedMovementModifier(Handle);
 	}
+}
+
+FMoverInstanceHandle UMoverComponent::K2_QueueInstancedMovementModifier(TSubclassOf<UMovementModifierLogic> LogicClass)
+{
+	return QueueInstancedMovementModifier(FQueueInstancedMovementModifierParams(LogicClass));
+}
+
+FMoverInstanceHandle UMoverComponent::K2_QueueInstancedMovementModifierWithData(TSubclassOf<UMovementModifierLogic> LogicClass, const int32& InstanceDataAsRawData)
+{
+	// Never called: the custom thunk below runs instead.
+	checkNoEntry();
+	return FMoverInstanceHandle();
+}
+
+DEFINE_FUNCTION(UMoverComponent::execK2_QueueInstancedMovementModifierWithData)
+{
+	P_GET_OBJECT(UClass, LogicClass);
+
+	UE::Mover::Private::StepWildcardParameter(Stack);
+
+	const FStructProperty* InstanceDataProperty = CastField<FStructProperty>(Stack.MostRecentProperty);
+	const uint8* InstanceDataPtr = Stack.MostRecentPropertyAddress;
+
+	P_FINISH;
+
+	const UScriptStruct* InstanceDataType = InstanceDataProperty ? InstanceDataProperty->Struct.Get() : nullptr;
+	if (!InstanceDataPtr || !InstanceDataType || !InstanceDataType->IsChildOf(FMovementModifierInstancedData::StaticStruct()))
+	{
+		FBlueprintExceptionInfo ExceptionInfo(
+			EBlueprintExceptionType::AbortExecution,
+			LOCTEXT("MoverComponent_QueueInstancedMovementModifierWithData_BadType", "Queue Instanced Movement Modifier With Data: Instance Data must be a struct derived from FMovementModifierInstancedData. No modifier was queued.")
+		);
+
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+		*static_cast<FMoverInstanceHandle*>(RESULT_PARAM) = FMoverInstanceHandle();
+		return;
+	}
+
+	P_NATIVE_BEGIN;
+	*static_cast<FMoverInstanceHandle*>(RESULT_PARAM) = P_THIS->QueueInstancedMovementModifierWithReflectedData(LogicClass, InstanceDataType, InstanceDataPtr);
+	P_NATIVE_END;
+}
+
+FMoverInstanceHandle UMoverComponent::QueueInstancedMovementModifierWithReflectedData(TSubclassOf<UMovementModifierLogic> LogicClass, const UScriptStruct* InstanceDataType, const void* InstanceData)
+{
+	if (!InstanceData || !InstanceDataType || !InstanceDataType->IsChildOf(FMovementModifierInstancedData::StaticStruct()))
+	{
+		UE_LOGF(LogMover, Error, "%ls: instance data of type %ls is not derived from FMovementModifierInstancedData. No modifier was queued.",
+			*GetNameSafe(GetOwner()),
+			*GetNameSafe(InstanceDataType));
+
+		return FMoverInstanceHandle();
+	}
+
+	// Only the memory and its reflected type are known here, so the copy is made through reflection.
+	const TSharedPtr<FMovementModifierInstancedData> InstanceDataCopy = FMovementModifierInstancedData::MakeDefaultInstance(InstanceDataType);
+	if (!InstanceDataCopy.IsValid())
+	{
+		UE_LOGF(LogMover, Error, "%ls: could not create instance data of type %ls. No modifier was queued.",
+			*GetNameSafe(GetOwner()),
+			*InstanceDataType->GetName());
+
+		return FMoverInstanceHandle();
+	}
+
+	InstanceDataType->CopyScriptStruct(InstanceDataCopy.Get(), InstanceData);
+	return QueueInstancedMovementModifier(FQueueInstancedMovementModifierParams(LogicClass, InstanceDataCopy));
+}
+
+void UMoverComponent::K2_CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle)
+{
+	CancelInstancedMovementModifier(Handle);
 }
 
 const FMovementModifierInstance* UMoverComponent::FindInstancedMovementModifier(const FMoverInstanceHandle& Handle) const

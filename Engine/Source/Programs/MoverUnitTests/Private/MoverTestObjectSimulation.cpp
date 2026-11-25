@@ -106,7 +106,7 @@ TArray<FMoverInstanceHandle> UMoverTestObjectSimulation::ConsumeQueuedInstancedM
 
 bool UMoverTestObjectSimulation::CanRunModifierLogic(const UMovementModifierLogic& Logic) const
 {
-	return !bRequireAsyncModifierLogic || Logic.SupportsAsync();
+	return !bRequireAsyncModifierLogic || Logic.CanRunAsync();
 }
 
 void UMoverTestObjectSimulation::Uninit()

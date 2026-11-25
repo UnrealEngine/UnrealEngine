@@ -25,7 +25,7 @@ The MoverExamples plugin provides a collection of maps and actor examples, using
 Maps of interest:
 
 - **L_CharacterMovementBasics** has a variety of terrain features and movement examples.
-- **L_LayeredMoves** is focused on demonstrating many layered move types, with varying options.
+- **L_ModifierMoves** is focused on demonstrating many modifier move types, with varying options.
 - **L_PathfindingMovement** is focused on demonstrating Mover and different AI-driven movement with pathfinding including NavWalking mode.
 - **L_PhysicallyBasedCharacter** has an example of a physics-based pawn using ChaosMover and Chaos Networked Physics. See section below for more details.
 
@@ -51,15 +51,26 @@ There is always one and only one mode active a time.
 
 The default movement set includes modes: Walking, Falling, Flying, Swimming, and NavWalking. Async variants (AsyncWalking, AsyncFalling, AsyncFlying, AsyncNavWalking) are available for use when configured for multi-threaded movement simulation.
 
+### Movement Modifiers
+
+**Movement Modifiers** are used to apply changes that *indirectly influence* the movement simulation, in sync with the simulation. Common uses would be for movement "stance" changes like crouching, stealth, etc. or other mechanics requiring a number of settings to change together.
+
+Modifiers can also optionally *contribute movement*. A modifier whose logic implements the `IMoveProposer` interface generates a proposed move that is mixed with the active movement mode's move, and relies on the mode to execute it. For example, a constant force briefly launching up into the air, a homing force that moves you towards an enemy, or even animation-driven root motion.
+
+Instanced movement modifiers separate logic and data: a stateless logic UObject (`UMovementModifierLogic`) and a networked data UStruct (`FMovementModifierInstancedData`). Modifier logic can be extended in Blueprints via `UBlueprintMovementModifierLogic`. Multiple modifiers can be active at a time, including more than one of the same type.
+
+**Retirement notice:** The existing struct-based Movement Modifiers (`FMovementModifierBase`), struct-based Layered Moves (`FLayeredMoveBase`), and instanced Layered Moves (`ULayeredMoveLogic`) are all being retired in favor of instanced movement modifiers, which can optionally contribute movement. New work should use instanced movement modifiers.
+
+
 ### Layered Moves
+
+**Layered moves are being retired** in favor of instanced movement modifiers that contribute movement. See the Movement Modifiers section above.
 
 **Layered moves** (`FLayeredMoveBase`) represent temporary additional movement. For example, a constant force briefly launching up into the air, a homing force that moves you towards an enemy, or even animation-driven root motion.
 
 They only generate a proposed move, and rely on the active movement mode to execute it. 
 
 Multiple layered moves can be active at a time, and their moves can be mixed with other influences. Their lifetime can have a duration or be instantaneous, as well as surviving transitions between modes.
-
-There is an alternative version of "instanced" layered moves in-progress that will replace the existing ones. The major difference is that the existing layered moves combine logic and data on the same UStruct type. The new version will separate logic and data into a stateless 'logic' UObject, and a data UStruct. This will allow Blueprint extensions and provide a cleaner separation of networked data.
 
 ### Instant Movement Effects
 
@@ -69,11 +80,6 @@ Multiple instant effects can be queued and will be executed sequentially as soon
 
 This could be used for teleporting, applying instantaneous launch velocities, or forcing a movement mode change. 
 
-### Movement Modifiers
-
-**Movement Modifiers** (`FMovementModifierBase`) are used to apply changes that *indirectly influence* the movement simulation, without proposing or executing any movement, but still in sync with the simulation.
-
-Common uses would be for movement "stance" changes like crouching, stealth, etc. or other mechanics requiring a number of settings to change together.
 
 ### Transitions
 
@@ -117,11 +123,10 @@ Included backend liaisons:
 ## Comparing with Character Movement Component (CMC)
 
 - **Movement Modes** are very similar in both systems, but modular in Mover
-- **Layered Moves** are similar to Root Motion Sources (RMS)
 - **Instant Effects** are a new concept, and are used to implement CMC features like launching and teleporting
-- **Movement Modifiers** are a new concept, and are used to implement CMC features like crouching
+- **Movement Modifiers** are a new concept, and are used to implement CMC features like crouching. Modifiers that contribute movement can behave similarly to Root Motion Sources (RMS)
 - **Transitions** are a new concept, as a modular way to drive mode-changing evaluation logic
-- Movement from modes and layered moves can be mixed together
+- Movement from modes and movement modifiers can be mixed together
 - It is easier to add custom movement modes, even from plugins and at runtime
 - The DefaultMovementSet in Mover is similar to the modes built in to CharacterMovementComponent (Walking, Falling, Flying, Swimming, NavWalking, etc.)
 
@@ -139,7 +144,7 @@ Networking Model:
 - In CMC, owning clients send a combination of inputs and state as a "move" at the client's frame rate. The server receives them and performs the same move immediately, then compares state to decide if a correction is needed and replies with either an acknowledgement of the move or a block of corrective state data. 
 - In Mover / Network Prediction, all clients and server are attempting to simulate on a shared timeline, with clients running predictively ahead of the server by a small amount of time. Clients author inputs for a specific simulation time/frame, and that is all they send to the server. The server buffers these inputs until their simulation time comes. After performing all movement updates, the server broadcasts state to all clients and the clients decide whether a correction (rollback + resim) is needed.
 
-Unlike CMC, the state of the Mover actor is not directly modifiable externally at any time. For example, there is no Velocity property to directly manipulate. Instead, developers must make use of modes and layered moves to affect change during the next available simulation tick.  Additionally, player-provided inputs such as move input and button presses must be combined into a single Input Command for the movement simulation tick, rather than immediately affecting the Mover actor's state.  Depending on your project settings, you may have player input from several frames contributing to a single movement simulation tick.
+Unlike CMC, the state of the Mover actor is not directly modifiable externally at any time. For example, there is no Velocity property to directly manipulate. Instead, developers must make use of modes and movement modifiers to affect change during the next available simulation tick.  Additionally, player-provided inputs such as move input and button presses must be combined into a single Input Command for the movement simulation tick, rather than immediately affecting the Mover actor's state.  Depending on your project settings, you may have player input from several frames contributing to a single movement simulation tick.
 
 
 ## Debugging
@@ -194,8 +199,6 @@ Notes:
 
 Additionally, when the simulation runs at a lower rate than rendering, the result is rough-looking movement that is unacceptable for most projects. Visual smoothing options are available when using Network Prediction. Set Project Settings' "Network Prediction / Enable Fixed Tick Smoothing" to true, and set your MoverComponent's "Smoothing Mode" to "Visual Component Offset".
 
-**Blueprinting Support:** While Blueprint support has been significantly expanded to include movement modes and custom input & state data, it isn't 100% complete yet. There are certain things that still require native C++ code, or are clunky to implement in Blueprints.
-
 **Instanced Subobjects:** There are known issues with removing and replacing elements of the movement mode map on instanced actors placed in a level, potentially preventing them from moving. Consider other workflows that avoid this kind of customization on level-placed instances.
 
 **Alternate Collision Shapes in the Default Movement Set:** The core MoverComponent tries to make as few requirements as possible on the composition of the actor, but the default movement set has more rigid assumptions. A root shape other than a capsule should work reasonably well, as long as it's symmetrical in the horizontal plane. 
@@ -205,7 +208,5 @@ Additionally, when the simulation runs at a lower rate than rendering, the resul
 **MoverComponent Defaults Are Currently Focused on Characters:** The current component has more API and data than would be required for Mover actors that are not Character-like. Our goal is to make a minimalist base component with slimmer API and property set, with a specialization for Character-like actors implemented separately as part of the default movement set. 
 
 **Sim Blackboard vs Rollback Blackboard:** Mover is replacing the SimBlackboard in favor of a Rollback-aware Blackboard that will restore prior data as rollbacks occur. It is best practice for movement logic to not assume there's always a valid entry and should have a fallback.
-
-**Multiple Modifiers of the Same Type:** Currently Mover expects there to be only one modifier of a given type active at a time. This can be worked around by overriding the Matches function and using more criteria than just the type, as long as that criteria is reflected by data included in the NetSerialize function.
 
 **Absolute Timestamps in Blackboard (prior to 5.7):** Timestamps were originally kept as single-precision floats, and later updated to double-precision. FMoverTimeStep::BaseSimTimeMs is an example. If you had been storing any timestamps in a Mover blackboard, be aware that inconsistent use of float and double as the element type can lead to reading bad data. If you 'Set' a blackboard item using a double, you need to 'Get' it as a double as well.

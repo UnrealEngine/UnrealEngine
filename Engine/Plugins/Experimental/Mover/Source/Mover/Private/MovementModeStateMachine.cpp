@@ -28,6 +28,24 @@ namespace MoverComponentCVars
 
 } // end MoverComponentCVars
 
+namespace UE::Mover::Private
+{
+	/**
+	 * Some modes handle vertical movement themselves (e.g. falling) during animation root motion. For those, an override proposed by a
+	 * root motion feature (a layered move or instanced modifier) keeps the mode's vertical velocity.
+	 */
+	template <typename FeatureType>
+	void ExcludeVerticalFromAnimRootMotionOverride(const FeatureType& Feature, const FMoverSyncState& SyncState, const UBaseMovementMode* CurrentMode, FProposedMove& InOutMove)
+	{
+		if (InOutMove.MixMode == EMoveMixMode::OverrideAll
+			&& Feature.HasGameplayTag(Mover_AnimRootMotion, /*bExactMatch*/ false)
+			&& HasGameplayTagInSyncState(SyncState, CurrentMode, Mover_SkipVerticalAnimRootMotion, /*bExactMatch*/ false))
+		{
+			InOutMove.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
+		}
+	}
+}
+
 UMovementModeStateMachine::UMovementModeStateMachine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -248,7 +266,9 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 		TArray<TSharedPtr<FMovementModifierInstance>> DrainedInstancedModifiers;
 		if (!TimeStep.bIsResimulating && TimeStep.StepMs > 0.0f)
 		{
-			DrainedInstancedModifiers = SimContext.Simulation->ConsumeQueuedInstancedMovementModifiers();
+			TArray<TPair<FGameplayTag, bool>> DrainedTagCancellations;
+			DrainedInstancedModifiers = SimContext.Simulation->ConsumeQueuedInstancedMovementModifiers(DrainedTagCancellations);
+			QueuedInstancedModifierTagCancellations.Append(MoveTemp(DrainedTagCancellations));
 			QueuedInstancedModifierCancellations.Append(SimContext.Simulation->ConsumeQueuedInstancedModifierCancellations());
 		}
 
@@ -319,8 +339,7 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 		SubTimeStep.StepMs = TimeStep.StepMs - TotalUsedMs;		// TODO: convert this to an overridable function that can support MaxStepTime, MaxIterations, etc.
 
 		// Process any cancellation requests first, so we can catch any queued features before they're activated
-		TArray<TPair<FGameplayTag, bool>> InstancedModifierTagCancellations;
-		FlushTagCancellationsToSyncState(WorkingSubstepStartData.SyncState, InstancedModifierTagCancellations);
+		FlushTagCancellationsToSyncState(WorkingSubstepStartData.SyncState);
 
 		// Transfer any queued moves into the starting state. They'll be started during the move generation.
 		FlushQueuedMovesToGroup(TimeStep, WorkingSubstepStartData.SyncState.LayeredMoves);
@@ -372,15 +391,13 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 				});
 			CurrentInstancedModifiers.CancelModifiers(CancellationsToApply, SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
 		}
-		for (const TPair<FGameplayTag, bool>& TagCancellation : InstancedModifierTagCancellations)
+		// Active modifiers only: matching activations queued before the request were dropped when it was made, and those pending here
+		// were queued after it, so a feature can be cancelled and replaced in one go.
+		const TArray<TPair<FGameplayTag, bool>> TagCancellationsToApply = MoveTemp(QueuedInstancedModifierTagCancellations);
+		QueuedInstancedModifierTagCancellations.Reset();
+		for (const TPair<FGameplayTag, bool>& TagCancellation : TagCancellationsToApply)
 		{
 			CurrentInstancedModifiers.CancelModifiersWithTag(TagCancellation.Key, TagCancellation.Value, SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
-
-			// Like the other features, a matching activation that hasn't started yet is cancelled too.
-			QueuedInstancedModifiers.RemoveAll([&TagCancellation](const TSharedPtr<FMovementModifierInstance>& Modifier)
-				{
-					return Modifier.IsValid() && Modifier->HasGameplayTag(TagCancellation.Key, TagCancellation.Value);
-				});
 		}
 		// Like finished layered moves, finished modifiers are kept through a fully refunded substep's re-run: one started in it, like
 		// a zero-duration modifier, would test as finished against its own start time and lose its effect for this frame.
@@ -409,8 +426,15 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 			OutputState.SyncState
 		};
 		
+		// Take effects the instanced modifier callbacks above queued (e.g. a finish velocity), so they apply before any move is generated
+		// from the starting state. Otherwise a modifier proposing from it would see the state those effects are about to replace.
+		if (SimContext.Simulation)
+		{
+			QueueInstantMovementEffects(SimContext.Simulation->ConsumeQueuedInstantMovementEffects());
+		}
+
 		bool bModeSetFromInstantEffect = false;
-		// Apply any instant effects that were queued up between ticks
+		// Apply any instant effects that were queued up between ticks, or by the instanced modifier callbacks above
 		if (ApplyInstantEffects(EffectParams))
 		{
 			bModeSetFromInstantEffect = UpdateWorkingStateFromSyncState(OutputState.SyncState);
@@ -470,16 +494,31 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 					MoveStep.PreferredMode = NAME_None;
 				}
 
-				// Some modes may handle vertical movement themselves (e.g. falling) during anim root motion
-				if (MoveStep.MixMode == EMoveMixMode::OverrideAll
-					&& ActiveMove->HasGameplayTag(Mover_AnimRootMotion, /*exact?*/false)
-					&& UE::Mover::HasGameplayTagInSyncState(WorkingSubstepStartData.SyncState, FindMovementMode(WorkingSubstepStartData.SyncState.MovementMode), Mover_SkipVerticalAnimRootMotion, /*exact?*/false))
-				{
-					MoveStep.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
-				}
+				UE::Mover::Private::ExcludeVerticalFromAnimRootMotionOverride(*ActiveMove, WorkingSubstepStartData.SyncState, FindMovementMode(WorkingSubstepStartData.SyncState.MovementMode), MoveStep);
 				
 				bHasLayeredMoveContributions = true;
 				MovementMixer.MixLayeredMove(*ActiveMove, MoveStep, CombinedLayeredMove);
+			}
+		}
+
+		// Instanced modifiers that propose moves join the layered moves in the stack that is mixed with the mode's move.
+		const FInstancedMovementModifierGenerateMoveParams ModifierGenerateMoveParams{ SimContext, SubTimeStep, WorkingSubstepStartData };
+		for (const TSharedPtr<FMovementModifierInstance>& Modifier : CurrentInstancedModifiers.GetActiveModifiers())
+		{
+			FProposedMove MoveStep;
+			uint8 Priority = 0;
+			if (Modifier.IsValid() && Modifier->GenerateMove(ModifierGenerateMoveParams, MoveStep, Priority))
+			{
+				// Like the layered moves above, no preferred mode when re-running a fully refunded substep.
+				if (!bRemoveFinishedLayeredMoves)
+				{
+					MoveStep.PreferredMode = NAME_None;
+				}
+
+				UE::Mover::Private::ExcludeVerticalFromAnimRootMotionOverride(*Modifier, WorkingSubstepStartData.SyncState, FindMovementMode(WorkingSubstepStartData.SyncState.MovementMode), MoveStep);
+
+				bHasLayeredMoveContributions = true;
+				MovementMixer.MixPrioritizedMove(MoveStep, Priority, Modifier->GetData()->StartSimTimeMs, CombinedLayeredMove);
 			}
 		}
 
@@ -690,6 +729,13 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 
 		bIsWorkingStartStateReady = false;
 		++SubStepCount;
+	}
+
+	// Take the effects the last substep's post-movement callbacks queued, so they wait for the next tick in this queue, which is rolled
+	// back, rather than the simulation's, which isn't: a resimulation would apply them too early and its callbacks would queue them again.
+	if (SimContext.Simulation)
+	{
+		QueueInstantMovementEffects(SimContext.Simulation->ConsumeQueuedInstantMovementEffects());
 	}
 }
 
@@ -936,10 +982,11 @@ void UMovementModeStateMachine::CancelFeaturesWithTag(FGameplayTag TagToCancel, 
 			});
 	}
 
-	// Instanced modifier activations wait in the simulation's intake queue rather than here.
+	// Instanced modifier activations wait in the simulation's intake queue rather than here, and the simulation also orders the request
+	// for active ones against them.
 	if (Simulation)
 	{
-		Simulation->CancelQueuedInstancedMovementModifiersWithTag(TagToCancel, bRequireExactMatch);
+		Simulation->CancelInstancedMovementModifiersWithTag(TagToCancel, bRequireExactMatch);
 	}
 
 	// TODO: also support cancellation of queued instant effects if they end up supporting gameplay tags
@@ -1138,12 +1185,9 @@ void UMovementModeStateMachine::FlushModifierCancellationsToGroup(FMovementModif
 	ModifiersToCancel.Empty();
 }
 
-void UMovementModeStateMachine::FlushTagCancellationsToSyncState(FMoverSyncState& SyncState, TArray<TPair<FGameplayTag, bool>>& OutInstancedModifierTagCancellations)
+void UMovementModeStateMachine::FlushTagCancellationsToSyncState(FMoverSyncState& SyncState)
 {
 	UE::TRWScopeLock QueueLock(TagCancellationRequestsLock, SLT_Write);
-
-	// Instanced modifiers need tick context for their deactivation callbacks, so they're cancelled later in the substep.
-	OutInstancedModifierTagCancellations = TagCancellationRequests;
 
 	for (TPair<FGameplayTag, bool> TagCancelRequest : TagCancellationRequests)
 	{
