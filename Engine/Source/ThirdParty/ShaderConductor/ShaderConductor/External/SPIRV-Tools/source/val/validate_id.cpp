@@ -133,10 +133,11 @@ bool InstructionCanHaveTypeOperand(const Instruction* inst) {
   const auto opcode = inst->opcode();
   bool type_instruction = spvOpcodeGeneratesType(opcode);
   bool debug_instruction = spvOpcodeIsDebug(opcode) || inst->IsDebugInfo();
-  bool coop_matrix_spec_constant_op_length =
+  bool spec_constant_op_with_type_operand =
       (opcode == spv::Op::OpSpecConstantOp) &&
       (spv::Op(inst->word(3)) == spv::Op::OpCooperativeMatrixLengthNV ||
-       spv::Op(inst->word(3)) == spv::Op::OpCooperativeMatrixLengthKHR);
+       spv::Op(inst->word(3)) == spv::Op::OpCooperativeMatrixLengthKHR ||
+       spvOpcodeGeneratesUntypedPointer(spv::Op(inst->word(3))));
   return type_instruction || debug_instruction || inst->IsNonSemantic() ||
          // UE Change Begin: replace static unordered_set with array to fix shutdown alloc/free mismatch due to custom alloc hooks being unregistered
          spvOpcodeIsDecoration(opcode) ||
@@ -145,7 +146,7 @@ bool InstructionCanHaveTypeOperand(const Instruction* inst) {
                    opcode) != std::end(instruction_allow_set) ||
          // UE Change End: replace static unordered_set with array to fix shutdown alloc/free mismatch due to custom alloc hooks being unregistered
          spvOpcodeGeneratesUntypedPointer(opcode) ||
-         coop_matrix_spec_constant_op_length;
+         spec_constant_op_with_type_operand;
 }
 
 bool InstructionRequiresTypeOperand(const Instruction* inst) {
