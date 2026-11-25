@@ -42,6 +42,12 @@ TAutoConsoleVariable<bool> CVarLoreRevisionControlForceCheckInEnable(
 	gForceCheckInEnable,
 	TEXT("Enables committing on check-in when none of the files changed, as Perforce submits unchanged files."));
 
+static bool gInitialScanEnable = false;
+TAutoConsoleVariable<bool> CVarLoreRevisionControlInitialScanEnable(
+	TEXT("Lore.InitialScan.Enable"),
+	gInitialScanEnable,
+	TEXT("Enables scanning the whole repository for changes on disk in the initial status, instead of only reporting the staged and dirty files."));
+
 static bool gOptimizeParallelOperations = true;
 TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeParallelOperations(
 	TEXT("Lore.Optimize.ParallelOperations"),

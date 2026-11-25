@@ -864,6 +864,7 @@ void FLoreSourceControlProvider::Tick()
 				{
 					TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FUpdateStatus>();
 					Operation->SetForceUpdate(true);
+					Operation->SetCheckingAllFiles(LoreSourceControlCVars::CVarLoreRevisionControlInitialScanEnable.GetValueOnGameThread());
 
 					if (Execute(Operation, Entry.Value, EConcurrency::Asynchronous) == ECommandResult::Succeeded)
 					{

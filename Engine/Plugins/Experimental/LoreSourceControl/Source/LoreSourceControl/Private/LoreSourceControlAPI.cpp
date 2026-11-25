@@ -6380,6 +6380,7 @@ bool RunRepositoryStatus(
 
 	const bool bSkipLockStatus = InParameters.Contains(TEXT("--skip-lock-status"));
 	const bool bSkipHeadStatus = InParameters.Contains(TEXT("--skip-head-status"));
+	const bool bScan = InParameters.Contains(TEXT("--scan"));
 
 	const FDateTime DateTimeNow = FDateTime::Now();
 
@@ -6479,7 +6480,7 @@ bool RunRepositoryStatus(
 			FLoreRepositoryStatusArgs Args{};
 			Args
 				.SetStaged(true)
-				.SetScan(true)
+				.SetScan(bScan)
 				.SetSyncPoint(LoreSourceControlCached::GetBranchCategory(InRepositoryRoot) == ID_BranchCategory_Personal)
 				.SetPaths(RepositoryFiles);
 

@@ -26,6 +26,9 @@ extern TAutoConsoleVariable<bool> CVarLoreRevisionControlTrackDirectoriesEnable;
 // Is committing on check-in when none of the files changed enabled or not?
 extern TAutoConsoleVariable<bool> CVarLoreRevisionControlForceCheckInEnable;
 
+// Is scanning the whole repository for changes on disk in the initial status enabled or not?
+extern TAutoConsoleVariable<bool> CVarLoreRevisionControlInitialScanEnable;
+
 // Is the support for parallel SCC operations enabled or not?
 extern TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeParallelOperations;
 

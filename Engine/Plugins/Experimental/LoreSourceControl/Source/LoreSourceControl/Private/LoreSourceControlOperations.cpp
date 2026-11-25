@@ -777,6 +777,7 @@ static void CleanupMergeConflictData(const FString& InRepositoryRoot)
 static TArray<FString> DefaultStatusParameters(const FString& InRepositoryRoot, uint64 InRevisionNumber = 0)
 {
 	TArray<FString> Parameters;
+	Parameters.Add(TEXT("--scan"));
 
 	const FString CurrentRevisionId = LoreSourceControlCached::GetCurrentRevisionId(InRepositoryRoot);
 	const uint64  CurrentRevisionNumber = LoreSourceControlCached::GetRevisionNumber(CurrentRevisionId);
@@ -2538,6 +2539,7 @@ bool FLoreCheckOutWorker::ExecuteRepository(const FRepositoryInputContext& InCon
 		if (OutContext.AffectedFiles.Num() > 0)
 		{
 			TArray<FString> Parameters;
+			Parameters.Add(TEXT("--scan"));
 			Parameters.Add(TEXT("--skip-lock-status"));
 
 			if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
@@ -2768,7 +2770,7 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	}
 
 	// TODO: Once lock checking happens on the server, this can be removed.
-	if (!LoreSourceControlAPI::RunRepositoryStatus(InContext.RepositoryRoot, TArray<FString>(), InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States))
+	if (!LoreSourceControlAPI::RunRepositoryStatus(InContext.RepositoryRoot, TArray<FString>{ TEXT("--scan") }, InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States))
 	{
 		OutContext.bCommandSuccessful = false;
 		return OutContext.bCommandSuccessful;
@@ -3115,6 +3117,7 @@ bool FLoreMarkForAddWorker::ExecuteRepository(const FRepositoryInputContext& InC
 	if (OutContext.AffectedFiles.Num() > 0)
 	{
 		TArray<FString> Parameters;
+		Parameters.Add(TEXT("--scan"));
 		Parameters.Add(TEXT("--skip-lock-status"));
 		Parameters.Add(TEXT("--skip-head-status"));
 
@@ -3439,6 +3442,7 @@ bool FLoreRevertUnchangedWorker::ExecuteRepository(const FRepositoryInputContext
 	if (LockedByYou.Num() > 0)
 	{
 		TArray<FString> Parameters;
+		Parameters.Add(TEXT("--scan"));
 		Parameters.Add(TEXT("--skip-lock-status"));
 		Parameters.Add(TEXT("--skip-head-status"));
 
@@ -4052,9 +4056,6 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 	if (bCheckAllFiles)
 	{
 		RequestedDirectories.Add(InContext.RepositoryRoot);
-
-		InputFiles.Empty();
-		InputFiles.Add(InContext.RepositoryRoot);
 	}
 	else
 	{
@@ -4074,6 +4075,39 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 		}
 	}
 
+	// Opened files are the staged ones; request them explicitly so they get scanned.
+	if (Operation->ShouldGetOpenedOnly())
+	{
+		// All staged files.
+		{
+			TSet<FString> StagedFiles;
+			if (!LoreSourceControlAPI::RunRepositoryStatusStaged(InContext.RepositoryRoot, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, StagedFiles))
+			{
+				OutContext.bCommandSuccessful = false;
+				return OutContext.bCommandSuccessful;
+			}
+
+			RequestedFiles.Append(StagedFiles);
+		}
+
+		// All changed files on the personal branch.
+		if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
+		{
+			const FString BranchPoint = LoreSourceControlCached::GetBranchPoint(InContext.RepositoryRoot);
+			const FString BranchHeadIdLocal = LoreSourceControlCached::GetBranchHeadIdLocal(InContext.RepositoryRoot);
+
+			TArray<FString> BranchFiles;
+			TArray<FString> BranchActions;
+			if (!LoreSourceControlAPI::RunRevisionDiff(InContext.RepositoryRoot, BranchPoint, BranchHeadIdLocal, TArray<FString>{ TEXT("--raw") }, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, BranchFiles, BranchActions))
+			{
+				OutContext.bCommandSuccessful = false;
+				return OutContext.bCommandSuccessful;
+			}
+
+			RequestedFiles.Append(BranchFiles);
+		}
+	}
+
 	// Avoid unintentional repository wide status scan.
 	if (!bCheckAllFiles && RequestedDirectories.IsEmpty() && RequestedFiles.IsEmpty())
 	{
@@ -4089,7 +4123,6 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 		TSet<FString> LocalFileChanges;
 		if (LoreSourceControlCached::GetLocalFileChanges(InContext.RepositoryRoot, LocalFileChanges) > 0)
 		{
-			InputFiles.Reserve(InputFiles.Num() + LocalFileChanges.Num());
 			RequestedFiles.Reserve(RequestedFiles.Num() + LocalFileChanges.Num());
 
 			for (const FString& File : LocalFileChanges)
@@ -4098,7 +4131,6 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 				{
 					if (FPathViews::IsParentPathOf(Directory, File))
 					{
-						InputFiles.Add(File);
 						RequestedFiles.Add(File);
 						break;
 					}
@@ -4116,34 +4148,67 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 		Parameters.Add(TEXT("--skip-lock-status"));
 	}
 
+	// Directories are not scanned, as that would walk every file below them; only their staged and dirty files are reported.
+	// Checking all files is an explicit request for a scan of the whole repository, so it does scan.
+	// Files, including the known modified files below the requested directories, are scanned.
+	TArray<FString> ParametersForFiles = Parameters;
+	TArray<FString> ParametersForDirectories = Parameters;
+
+	TArray<FLoreSourceControlState> FileStatesFromDirectories;
+	TArray<FLoreSourceControlState> FileStates;
+
+	bool bDirectoriesSuccessful = true;
+	bool bFilesSuccessful = true;
+	
+	if (!bCheckAllFiles)
+	{
+		ParametersForDirectories.Remove(TEXT("--scan"));
+	}
+
 	if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
 	{
-		if (RequestedDirectories.Num() == 0)
+		if (RequestedDirectories.Num() > 0)
 		{
-			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, Parameters, RequestedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+			bDirectoriesSuccessful = LoreSourceControlAPI::RunBranchStatus(InContext.RepositoryRoot, ParametersForDirectories, RequestedDirectories.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, FileStatesFromDirectories);
 		}
-		else if (RequestedFiles.Num() == 0)
+		if (RequestedFiles.Num() > 0)
 		{
-			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunBranchStatus(InContext.RepositoryRoot, Parameters, RequestedDirectories.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+			bFilesSuccessful = LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, ParametersForFiles, RequestedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, FileStates);
 		}
-		else if (InputFiles.Num() > 0)
-		{
-			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunBranchStatus(InContext.RepositoryRoot, Parameters, InputFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
-		}
+		OutContext.bCommandSuccessful = bDirectoriesSuccessful && bFilesSuccessful;
 	}
 	else
 	{
-		if (RequestedDirectories.Num() == 0)
+		if (RequestedDirectories.Num() > 0)
 		{
-			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, Parameters, RequestedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+			bDirectoriesSuccessful = LoreSourceControlAPI::RunRepositoryStatus(InContext.RepositoryRoot, ParametersForDirectories, RequestedDirectories.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, FileStatesFromDirectories);
 		}
-		else if (RequestedFiles.Num() == 0)
+		if (RequestedFiles.Num() > 0)
 		{
-			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRepositoryStatus(InContext.RepositoryRoot, Parameters, RequestedDirectories.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+			bFilesSuccessful = LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, ParametersForFiles, RequestedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, FileStates);
 		}
-		else if (InputFiles.Num() > 0)
+		OutContext.bCommandSuccessful = bDirectoriesSuccessful && bFilesSuccessful;
+	}
+
+	// A file reported by both queries keeps its scanned state.
+	{
+		TSet<FString> ScannedFiles;
+		ScannedFiles.Reserve(FileStates.Num());
+		for (const FLoreSourceControlState& State : FileStates)
 		{
-			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRepositoryStatus(InContext.RepositoryRoot, Parameters, InputFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+			ScannedFiles.Add(State.GetFilename());
+		}
+
+		// Add files.
+		OutContext.States = MoveTemp(FileStates);
+		
+		// Add files gathered via directories.
+		for (FLoreSourceControlState& State : FileStatesFromDirectories)
+		{
+			if (!ScannedFiles.Contains(State.GetFilename()))
+			{
+				OutContext.States.Emplace(MoveTemp(State));
+			}
 		}
 	}
 
@@ -6838,11 +6903,11 @@ bool FLoreBranchCreateWorker::ExecuteRepository(const FRepositoryInputContext& I
 	{
 		if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
 		{
-			LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, TArray<FString>(), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+			LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, TArray<FString>{ TEXT("--scan") }, OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 		}
 		else
 		{
-			LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, TArray<FString>(), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+			LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, TArray<FString>{ TEXT("--scan") }, OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 		}
 	}
 
@@ -6965,6 +7030,7 @@ bool FLoreBranchSwitchWorker::ExecuteRepository(const FRepositoryInputContext& I
 	if (Files.Num() > 0)
 	{
 		TArray<FString> Parameters;
+		Parameters.Add(TEXT("--scan"));
 		Parameters.Add(TEXT("--skip-lock-status"));
 
 		if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
