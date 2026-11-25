@@ -24,23 +24,23 @@ incremental_compilation
                 Field<private>:int = 0
     build_packages{}
     expected_rebuild_set := array{ "P0" }
-    assert_package_private{ "P0", "A.c", false }
-    assert_package_private{ "P0", "A.c.PrivateField", true }
-    assert_package_private{ "P0", "A.c.PublicField", false }
-    assert_package_private{ "P0", "A.c.ProtectedField", false }
-    assert_package_private{ "P0", "A.c.InternalField", false }
-    assert_package_private{ "P0", "A.c.PrivateFunction", true }
-    assert_package_private{ "P0", "A.c.PrivateOverloads", true }
-    assert_package_private{ "P0", "A.c.MixedOverloads", false }
-    assert_package_private{ "P0", "A.toggled", false }
-    assert_package_private{ "P0", "A.toggled.Field", true }
+    assert_package_private{ "P0", "c", false }
+    assert_package_private{ "P0", "c.PrivateField", true }
+    assert_package_private{ "P0", "c.PublicField", false }
+    assert_package_private{ "P0", "c.ProtectedField", false }
+    assert_package_private{ "P0", "c.InternalField", false }
+    assert_package_private{ "P0", "c.PrivateFunction", true }
+    assert_package_private{ "P0", "c.PrivateOverloads", true }
+    assert_package_private{ "P0", "c.MixedOverloads", false }
+    assert_package_private{ "P0", "toggled", false }
+    assert_package_private{ "P0", "toggled.Field", true }
 
     # No source change: P0 is skipped, and the registry keeps what its last compile recorded
     build_packages{}
     expected_rebuild_set := array{ }
-    assert_package_private{ "P0", "A.c.PrivateField", true }
-    assert_package_private{ "P0", "A.c.PublicField", false }
-    assert_package_private{ "P0", "A.toggled.Field", true }
+    assert_package_private{ "P0", "c.PrivateField", true }
+    assert_package_private{ "P0", "c.PublicField", false }
+    assert_package_private{ "P0", "toggled.Field", true }
 
     # Recompiling replaces the record: a definition made public is no longer package-private
     vpackage(P0, /A, ?Scope:=InternalUser):
@@ -59,12 +59,12 @@ incremental_compilation
                 Field<public>:int = 0
     build_packages{}
     expected_rebuild_set := array{ "P0" }
-    assert_package_private{ "P0", "A.c.PrivateField", true }
-    assert_package_private{ "P0", "A.toggled.Field", false }
+    assert_package_private{ "P0", "c.PrivateField", true }
+    assert_package_private{ "P0", "toggled.Field", false }
 
     # A cold process boot drops the registry, so the recompile has to repopulate it
     build_packages{simulate_process_restart}
     expected_rebuild_set := array{ "P0" }
-    assert_package_private{ "P0", "A.c.PrivateField", true }
-    assert_package_private{ "P0", "A.toggled.Field", false }
+    assert_package_private{ "P0", "c.PrivateField", true }
+    assert_package_private{ "P0", "toggled.Field", false }
 }

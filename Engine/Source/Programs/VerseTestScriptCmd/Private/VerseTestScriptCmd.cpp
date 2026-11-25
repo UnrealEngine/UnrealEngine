@@ -4232,9 +4232,11 @@ AUTORTFM_DISABLE void CheckPersistentWeakMapsMatchRecord(const FIncrementalScope
     }
 }
 
-// Confirms whether the asset usage graph records the package's definition at the verse path ("domain.scope.path") as
-// unlinkable from other packages. A package absent from that build, or a path with no usage node, is a test-authoring
-// error. Reports on mismatch.
+/**
+ * Confirms whether the asset usage graph records the package's definition at the package-relative path ("scope.path")
+ * as unlinkable from other packages.  A package absent from that build, or a path with no usage node, is a
+ * test-authoring error.  Reports on mismatch.
+ */
 AUTORTFM_DISABLE void CheckPackagePrivate(const FIncrementalScope& Scope,
                                           const FString& PackageName,
                                           const FString& VersePath,

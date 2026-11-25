@@ -100,24 +100,25 @@ AUTORTFM_DISABLE bool IsPackagePrivate(const CDefinition& Definition)
 	return false;
 }
 
-// The verse path a definition's node is keyed by.  The reference viewer's class lookup
-// (FCompiledPackageRegistry::FindClassNode) currently depends on this format.
+// The path a definition's node is keyed by.  The definition must be in a package.  A class's path has to be its
+// UVerseClass::PackageRelativeVersePath under VersePathUtils::ReplaceSeparators: FCompiledPackageRegistry::FindClassNode
+// depends on it.
 AUTORTFM_DISABLE CUTF8String GetDefinitionPath(const CDefinition& Definition)
 {
 	CUTF8StringBuilder Builder;
 	switch (Definition.GetKind())
 	{
 	case CDefinition::EKind::Function:
-		Definition.AsChecked<CFunction>().GetScopePath(Builder);
+		Definition.AsChecked<CFunction>().GetScopePath(Builder, '.', EPathMode::PackageRelative);
 		break;
 	case CDefinition::EKind::Data:
-		Definition.AsChecked<CDataDefinition>().GetScopePath(Builder);
+		Definition.AsChecked<CDataDefinition>().GetScopePath(Builder, '.', EPathMode::PackageRelative);
 		break;
 	case CDefinition::EKind::Class:
-		Definition.AsChecked<CClass>().GetScopePath(Builder);
+		Definition.AsChecked<CClass>().GetScopePath(Builder, '.', EPathMode::PackageRelative);
 		break;
 	case CDefinition::EKind::TypeAlias:
-		Definition.AsChecked<CTypeAlias>().GetPath(Builder, '.', EPathMode::Default);
+		Definition.AsChecked<CTypeAlias>().GetPath(Builder, '.', EPathMode::PackageRelative);
 		break;
 	default:
 		break;
@@ -609,15 +610,17 @@ void FAssetUsageVisitor::AddEdge(const CDefinition& Target)
 
 	const CDefinition& Normalized = NormalizeTarget(Target);
 
+	// Checked first: GetUsagePath needs a package.
+	const CAstPackage* TargetPackage = Normalized._EnclosingScope.GetPackage();
+	if (!TargetPackage)
+	{
+		return;
+	}
+
 	// Non-pathable targets are locals of the definition being visited: their own assets already land in the current
 	// node, because the walk passes through their definitions.
 	const CUTF8String& Path = GetUsagePath(Normalized);
 	if (Path.IsEmpty())
-	{
-		return;
-	}
-	const CAstPackage* TargetPackage = Normalized._EnclosingScope.GetPackage();
-	if (!TargetPackage)
 	{
 		return;
 	}
@@ -680,6 +683,7 @@ bool FAssetUsageVisitor::IdentifySoftObjectPaths(const CAstNode& AstNode)
 		if (DefinitionPackage && DefinitionPackage->_bEnableAssetRedirectorReflection && DeprecatedAttrClass && DataDefinition.HasAttributeClass(DeprecatedAttrClass, Program))
 		{
 			CUTF8StringBuilder RelativePathBuilder;
+			DataDefinition._EnclosingScope.GetScopePath(RelativePathBuilder, '/', EPathMode::PackageRelative);
 			DataDefinition._EnclosingScope.GetScopePath(RelativePathBuilder, '/', EPathMode::PackageRelative);
 
 			FString AssetName = FULangConversionUtils::ULangStrToFString(DataDefinition.AsNameCString());

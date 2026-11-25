@@ -82,7 +82,7 @@ public:
 	/** The node-index of the definition at VersePath, or an invalid one if the compile recorded none. */
 	virtual FAssetUsageNodeIndex FindNode(const uLang::CUTF8String& VersePath) const = 0;
 
-	/** The definition's path ("domain.module.name").  Empty for the package root. */
+	/** The definition's package-relative path ("module.class.Function").  Empty for the package root. */
 	virtual const uLang::CUTF8String& GetVersePath(FAssetUsageNodeIndex Node) const = 0;
 
 	/**

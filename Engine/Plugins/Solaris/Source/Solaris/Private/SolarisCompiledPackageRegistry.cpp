@@ -12,6 +12,7 @@
 #include "UObject/MetaData.h"
 #include "UObject/ObjectKey.h"
 #include "ULangUEUtils.h"
+#include "uLang/Semantics/VersePathUtils.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseDigest.h"
@@ -66,6 +67,34 @@ namespace
 	 */
 	FTransactionallySafeMutex StagedDigestPreloadsMutex;
 	TMap<FObjectKey, TArray<FPreloadAssetSet>> StagedDigestPreloads;
+
+	/**
+	 * The prefix node paths had before they became package-relative (e.g. "Fortnite.com.Devices." for a package at
+	 * "/Fortnite.com/Devices").  Empty if Package has no Verse class to read its Verse path from.
+	 */
+	FString GetLegacyNodePathPrefix(const UPackage& Package)
+	{
+		FString Prefix;
+		ForEachObjectWithOuterBreakable(&Package, [&Prefix](UObject* Object)
+		{
+			const UVerseClass* Class = Cast<UVerseClass>(Object);
+			if (!Class || Class->MangledPackageVersePath.IsNone())
+			{
+				return true;
+			}
+			Prefix = Verse::Names::Private::UnmangleCasedName(Class->MangledPackageVersePath);
+			return false;
+		}, EGetObjectsFlags::None);
+
+		if (Prefix.IsEmpty())
+		{
+			return Prefix;
+		}
+		Prefix.RemoveFromStart(TEXT("/"));
+		Prefix.ReplaceInline(TEXT("/"), TEXT("."));
+		Prefix += TEXT('.');
+		return Prefix;
+	}
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -90,6 +119,14 @@ void FCompiledPackageRegistry::Register(FName VersePackageName, FCompiledPackage
 			TArray<FPreloadAssetSet> PreloadableAssets;
 			if (TakeStagedDigestPreloads(*Digest, PreloadableAssets))
 			{
+				// Temporary: upgrades digests cooked before node paths became package-relative, for internal development
+				// that reuses such a cook.  Shipped projects are recooked with every UEFN release.
+				const FString LegacyPathPrefix = GetLegacyNodePathPrefix(*Digest->GetPackage());
+				for (FPreloadAssetSet& PreloadSet : PreloadableAssets)
+				{
+					PreloadSet.VersePath.RemoveFromStart(LegacyPathPrefix, ESearchCase::CaseSensitive);
+				}
+
 				FAssetUsageNodeMap Nodes;
 				Nodes.Reserve(PreloadableAssets.Num());
 				for (FPreloadAssetSet& PreloadSet : PreloadableAssets)
@@ -1010,34 +1047,27 @@ const UE::VersePackage::FAssetUsageNode* FCompiledPackageRegistry::FindClassNode
 {
 	using namespace UE::VersePackage;
 
-	if (!VerseClass)
+	const UVerseClass* const Class = Cast<UVerseClass>(VerseClass);
+	if (!Class)
 	{
 		return nullptr;
 	}
 
-	const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(VerseClass->GetOutermost()->GetFName());
+	const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(Class->GetOutermost()->GetFName());
 	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
 	if (!CompiledPackage)
 	{
 		return nullptr;
 	}
 
-	// GetVersePath() gives "/domain/scope/path"; the node keys are the compiler's "domain.scope.path". Strip the
-	// leading '/' and swap '/'->'.' to align them. Compare case-insensitively: GetVersePath lowercases the domain
-	// segment (e.g. "unrealengine.com" vs the key's "UnrealEngine.com") while everything after it matches case-exactly.
-	FString ClassScopePath = VerseClass->GetVersePath().ToString();
-	ClassScopePath.RemoveFromStart(TEXT("/"));
-	ClassScopePath.ReplaceInline(TEXT("/"), TEXT("."));
-
-	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : CompiledPackage->AssetUsage->GetNodes())
+	uLang::CUTF8String ClassPath = uLang::VersePathUtils::ReplaceSeparators(
+		FULangConversionUtils::FStringToULangStr(Class->PackageRelativeVersePath).ToStringView(), '/', '.');
+	const FAssetUsageNode* Node = CompiledPackage->AssetUsage->GetNodes().Find(ClassPath);
+	if (Node)
 	{
-		if (ClassScopePath.Equals(FULangConversionUtils::ULangStrToFString(Node.Key), ESearchCase::IgnoreCase))
-		{
-			OutKey = FAssetUsageNodeKey(VersePackageName, Node.Key);
-			return &Node.Value;
-		}
+		OutKey = FAssetUsageNodeKey(VersePackageName, MoveTemp(ClassPath));
 	}
-	return nullptr;
+	return Node;
 }
 
 bool FCompiledPackageRegistry::GetVerseClassAssetDependencies(const UClass* VerseClass, TSet<FName>& OutAssetPackages) const

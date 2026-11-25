@@ -24,6 +24,7 @@ public class SolarisReferenceViewerExtension : ModuleRules
 				"VerseNative",  // ISolarisRuntime + FVersePathAssetPathMap
 				"uLangCore",    // uLang::CUTF8String operations (allocator -> uLang::GSystemParams)
 				"uLangUE",      // FULangConversionUtils::ULangStrToFString (scope-path CUTF8String -> FString)
+				"VerseCompiler", // uLang::VersePathUtils
 			}
 		);
 	}

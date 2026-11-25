@@ -11,7 +11,9 @@
 #include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
 #include "ULangUEUtils.h"
+#include "uLang/Semantics/VersePathUtils.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseClass.h"
 #include "Logging/LogMacros.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleInterface.h"
@@ -219,7 +221,8 @@ namespace UE::SolarisReferenceViewerExtension::Private
 		{
 			const FString AstPackageName = Ref.Key.ToString();
 			const FString UPackagePath = FString(Verse::Names::GetUPackagePath(FStringView(AstPackageName)));
-			const FString ScopePath = FULangConversionUtils::ULangStrToFString(Ref.Value);
+			const FString ClassRelativePath = FULangConversionUtils::ULangStrToFString(
+				uLang::VersePathUtils::ReplaceSeparators(Ref.Value.ToStringView(), '.', '/'));
 
 			UPackage* VersePackage = FindPackage(nullptr, *UPackagePath);
 			if (!VersePackage)
@@ -227,27 +230,17 @@ namespace UE::SolarisReferenceViewerExtension::Private
 				continue;
 			}
 
-			// Resolve the scope-path key back to its UClass the same way the forward query matches
-			// (GetVerseClassAssetDependencies): a class's GetVersePath() is "/domain/scope/path"; strip the
-			// leading '/', swap '/'->'.', and compare case-insensitively (GetVersePath lowercases the domain
-			// segment while everything after it matches case-exactly).
 			const UClass* VerseClass = nullptr;
 			ForEachObjectWithOuter(VersePackage,
-				[&VerseClass, &ScopePath](UObject* Obj)
+				[&VerseClass, &ClassRelativePath](UObject* Obj)
 				{
 					if (VerseClass)
 					{
 						return;
 					}
-					const UClass* Candidate = Cast<UClass>(Obj);
-					if (!Candidate)
-					{
-						return;
-					}
-					FString ClassScopePath = Candidate->GetVersePath().ToString();
-					ClassScopePath.RemoveFromStart(TEXT("/"));
-					ClassScopePath.ReplaceInline(TEXT("/"), TEXT("."));
-					if (ClassScopePath.Equals(ScopePath, ESearchCase::IgnoreCase))
+					const UVerseClass* Candidate = Cast<UVerseClass>(Obj);
+					if (Candidate &&
+						Candidate->PackageRelativeVersePath.Equals(ClassRelativePath, ESearchCase::CaseSensitive))
 					{
 						VerseClass = Candidate;
 					}

@@ -161,8 +161,8 @@ public:
 
 	/**
 	 * Every verse class that, by itself or through any of its members, (transitively) reaches the given UPackage, as
-	 * (Verse package name, class verse path) pairs: the reverse of GetVerseClassAssetDependencies.  Returns `true` if
-	 * any were found.
+	 * (Verse package name, package-relative class path) pairs: the reverse of GetVerseClassAssetDependencies.  Returns
+	 * `true` if any were found.
 	 */
 	virtual bool GetVerseClassesReferencingAsset(const FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) = 0;
 
