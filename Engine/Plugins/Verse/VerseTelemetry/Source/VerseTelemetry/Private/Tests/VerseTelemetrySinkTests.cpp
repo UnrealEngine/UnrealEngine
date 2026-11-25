@@ -96,6 +96,9 @@ bool FVerseTelemetryFileSinkSessionsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("File holds the session's records"), LoadLines(ClosedFiles[0].Filename).Num(), 2);
 	}
 
+	// Warned once per ended session, so a script that keeps recording after its session ends doesn't flood the log
+	AddExpectedMessage(TEXT("after its telemetry session ended"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	Sink->RecordTelemetry(MakeCounterRecord(3));
 	Sink->RecordTelemetry(MakeCounterRecord(3));
 	Sink->BeginSession(TEXT("session-b"));
 	Sink->BeginSession(TEXT("session-c"));

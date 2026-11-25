@@ -122,10 +122,17 @@ private:
 	// AsyncWriter writes to FileArchive, so must be destroyed first
 	TUniquePtr<FArchive> FileArchive;
 	TUniquePtr<FAsyncWriter> AsyncWriter;
+	
+	// Set to false when BeginSession is called, set in EndSession.
+	bool bSessionEnded = false;
 
 	// Set when the file could not be opened, the session reached MaxBytesPerSession or the session has ended, after which records are
 	// discarded until the next session begins
 	bool bStopped = false;
+
+	// Set by EndSession until the next session begins, so that the first record discarded after it logs a warning. The other reasons for
+	// stopping log when they happen, but a record that arrives after its session ended would otherwise vanish without a trace.
+	bool bWarnOfRecordAfterEnd = false;
 };
 
 #undef UE_API

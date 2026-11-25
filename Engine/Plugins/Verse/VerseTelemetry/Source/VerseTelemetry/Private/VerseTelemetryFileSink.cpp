@@ -12,6 +12,7 @@
 #include "OpenTelemetry/OTelJsonUtils.h"
 #include "OpenTelemetry/OTelTimeUtils.h"
 #include "VerseTelemetryLogging.h"
+#include "VerseTelemetryRecord.h"
 
 namespace UE::VerseTelemetry::Private
 {
@@ -54,6 +55,8 @@ void UVerseTelemetryFileSink::Initialize()
 	SessionBytesWritten = 0;
 	Serializer.BeginSession(UE::OpenTelemetry::DateTimeNowToUnixNano());
 	bStopped = false;
+	bWarnOfRecordAfterEnd = false;
+	bSessionEnded = false;
 }
 
 void UVerseTelemetryFileSink::Deinitialize()
@@ -67,6 +70,13 @@ void UVerseTelemetryFileSink::RecordTelemetry(const FVerseTelemetryRecord& Recor
 
 	if (bStopped)
 	{
+		if (bWarnOfRecordAfterEnd)
+		{
+			UE_LOGF(LogVerseTelemetry, Warning,
+				"%ls was recorded after its telemetry session ended, so it was discarded, as are any later records until the next session begins.",
+				*Record.InstrumentName);
+			bWarnOfRecordAfterEnd = false;
+		}
 		return;
 	}
 
@@ -117,6 +127,8 @@ void UVerseTelemetryFileSink::BeginSession(FStringView InSessionId)
 		SessionBytesWritten = 0;
 		Serializer.BeginSession(UE::OpenTelemetry::DateTimeNowToUnixNano());
 		bStopped = false;
+		bWarnOfRecordAfterEnd = false;
+		bSessionEnded = false;
 	}
 
 	BroadcastFileClosed(ClosedFile);
@@ -127,7 +139,16 @@ void UVerseTelemetryFileSink::EndSession()
 	TOptional<FClosedFile> ClosedFile;
 	{
 		UE::TUniqueLock Lock(Mutex);
+
+		if (bSessionEnded)
+		{
+			UE_LOGF(LogVerseTelemetry, Verbose, "Repeat call to EndSession. Ignoring.");
+			return;
+		}
+		
 		bStopped = true;
+		bWarnOfRecordAfterEnd = true;
+		bSessionEnded = true;
 		ClosedFile = CloseFile();
 	}
 
