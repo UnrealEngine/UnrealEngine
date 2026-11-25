@@ -40,6 +40,13 @@ public:
 	static UE_API UVerseSimulationSubsystem* GetFromWorld(const UWorld* World);
 
 	UE_API verse::agent* GetOrCreateAgentFromController(AController* Controller);
+
+	/**
+	 * Returns the agent already created for Controller, or nullptr. Never creates an agent, so it does not keep one alive for a
+	 * transient controller. Finds the agents GetOrCreateAgentFromController finds, but does not refresh the controller the agent caches.
+	 */
+	UE_API verse::agent* GetAgentFromController(AController* Controller) const;
+
 	UE_API verse::agent* GetOrCreateAgentFromUniqueNetId(const FUniqueNetIdRepl& UniqueId);
 
 	/**

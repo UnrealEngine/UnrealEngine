@@ -392,6 +392,44 @@ verse::agent* UVerseSimulationSubsystem::GetOrCreateAgentFromController(AControl
 	return nullptr;
 }
 
+verse::agent* UVerseSimulationSubsystem::GetAgentFromController(AController* Controller) const
+{
+	if (!Controller)
+	{
+		return nullptr;
+	}
+	
+	if (const TObjectPtr<UBaseEntity>* AgentByController = TrackedAgents.Find(Controller))
+	{
+		return CastChecked<verse::agent>(*AgentByController);
+	}
+
+	const FUniqueNetIdRepl UniqueId = Controller->PlayerState ? Controller->PlayerState->GetUniqueId() : FUniqueNetIdRepl();
+
+	// A client only finds the agents replicated into the root simulation. FixupAgentController is skipped: it only repairs the
+	// controller that the found agent caches, and GetOrCreateAgentFromController still does it.
+	const UWorld* World = GetWorld();
+	if (CVar_ReplicateAgents && World && World->IsNetMode(NM_Client))
+	{
+		return TryFindAgentInRootSimulation(UniqueId, Controller);
+	}
+
+	if (CVar_BlockAgentIfNoNetId && Cast<APlayerController>(Controller) != nullptr && !UniqueId.IsValid())
+	{
+		return nullptr;
+	}
+
+	if (CVar_AttemptToFindExistingAgents)
+	{
+		if (const TObjectPtr<UBaseEntity>* AgentById = TrackedAgentsByID.Find(UniqueId))
+		{
+			return CastChecked<verse::agent>(*AgentById);
+		}
+	}
+
+	return nullptr;
+}
+
 verse::agent* UVerseSimulationSubsystem::GetOrCreateAgentFromUniqueNetId(const FUniqueNetIdRepl& UniqueId)
 {
 	if (!UniqueId.IsValid())
