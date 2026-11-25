@@ -134,6 +134,7 @@ void AddSubstrateOpaqueRoughRefractionPasses(
 		Substrate::FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
 		VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableDebug >(false);
 		VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableTexCoordScreenVector >(false);
+		VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FClassificationTileSize16 >(Substrate::UseTileSize16());
 		TShaderMapRef<Substrate::FSubstrateTilePassVS> TileVertexShader(View.ShaderMap, VSPermutationVector);
 
 		EPrimitiveType PrimitiveType = PT_TriangleList;
@@ -192,6 +193,7 @@ void AddSubstrateOpaqueRoughRefractionPasses(
 		Substrate::FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
 		VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableDebug >(false);
 		VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableTexCoordScreenVector >(false);
+		VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FClassificationTileSize16 >(Substrate::UseTileSize16());
 		TShaderMapRef<Substrate::FSubstrateTilePassVS> TileVertexShader(View.ShaderMap, VSPermutationVector);
 
 		EPrimitiveType PrimitiveType = PT_TriangleList;
@@ -251,6 +253,7 @@ void AddSubstrateOpaqueRoughRefractionPasses(
 		Substrate::FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
 		VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableDebug >(false);
 		VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableTexCoordScreenVector >(false);
+		VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FClassificationTileSize16 >(Substrate::UseTileSize16());
 		TShaderMapRef<Substrate::FSubstrateTilePassVS> TileVertexShader(View.ShaderMap, VSPermutationVector);
 
 		EPrimitiveType PrimitiveType = PT_TriangleList;

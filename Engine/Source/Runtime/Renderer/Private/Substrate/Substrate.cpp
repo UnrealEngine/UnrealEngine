@@ -1107,7 +1107,8 @@ class FSubstrateDBufferPassCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FSubstrateDBufferPassCS, FGlobalShader);
 
 	class FTileType : SHADER_PERMUTATION_INT("PERMUTATION_TILETYPE", 3);
-	using FPermutationDomain = TShaderPermutationDomain<FTileType>;
+	class FClassificationTileSize16 : SHADER_PERMUTATION_BOOL("SUBSTRATE_CLASSIFICATION_TILE_SIZE_16");
+	using FPermutationDomain = TShaderPermutationDomain<FTileType, FClassificationTileSize16>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(FIntPoint, ViewResolution)
@@ -1963,6 +1964,7 @@ void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& Sc
 
 				FSubstrateDBufferPassCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FSubstrateDBufferPassCS::FTileType>(TilePermutation);
+				PermutationVector.Set<FSubstrateDBufferPassCS::FClassificationTileSize16>(Substrate::UseTileSize16());
 
 				TShaderMapRef<FSubstrateDBufferPassCS> ComputeShader(View.ShaderMap, PermutationVector);
 				FSubstrateDBufferPassCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubstrateDBufferPassCS::FParameters>();

@@ -253,6 +253,7 @@ static void InternalAddClusteredDeferredShadingPass(
 		Substrate::FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
 		VSPermutationVector.Set<Substrate::FSubstrateTilePassVS::FEnableDebug>(false);
 		VSPermutationVector.Set<Substrate::FSubstrateTilePassVS::FEnableTexCoordScreenVector>(true);
+		VSPermutationVector.Set<Substrate::FSubstrateTilePassVS::FClassificationTileSize16>(Substrate::UseTileSize16());
 		TShaderMapRef<Substrate::FSubstrateTilePassVS> TileVertexShader(View.ShaderMap, VSPermutationVector);
 
 		FClusteredShadingPS::FPermutationDomain PermutationVector;

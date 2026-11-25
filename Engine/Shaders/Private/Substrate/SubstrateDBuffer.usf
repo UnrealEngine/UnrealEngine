@@ -19,6 +19,12 @@
 #define SUBSTRATE_INLINE_SHADING 0
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
 #include "/Engine/Private/Substrate/Substrate.ush"
+#if SUBSTRATE_CLASSIFICATION_TILE_SIZE_16
+#undef SUBSTRATE_TILE_SIZE
+#undef SUBSTRATE_TILE_SIZE_DIV_AS_SHIFT
+#define SUBSTRATE_TILE_SIZE							16
+#define SUBSTRATE_TILE_SIZE_DIV_AS_SHIFT			4
+#endif
 #include "SubstrateTile.ush"
 
 
