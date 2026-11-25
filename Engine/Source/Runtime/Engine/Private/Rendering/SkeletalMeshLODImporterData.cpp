@@ -2897,8 +2897,8 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 	//////////////////////////////////////////////////////////////////////////
 	// Copy the triangles
 	
-	SkelMeshImportData.Faces.SetNumZeroed(InMeshDescription.Triangles().GetArraySize());
-	int32 WedgeIndex = 0;
+	SkelMeshImportData.Faces.SetNumZeroed(InMeshDescription.Triangles().Num());
+	int32 FaceIndex = 0, WedgeIndex = 0;
 	
 	for (FTriangleID TriangleID : InMeshDescription.Triangles().GetElementIDs())
 	{
@@ -2906,7 +2906,7 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 		TArrayView<const FVertexInstanceID> VertexInstances = InMeshDescription.GetTriangleVertexInstances(TriangleID);
 		int32 TriangleIndex = TriangleID.GetValue();
 		
-		SkeletalMeshImportData::FTriangle& Face = SkelMeshImportData.Faces[TriangleIndex];
+		SkeletalMeshImportData::FTriangle& Face = SkelMeshImportData.Faces[FaceIndex++];
 		Face.MatIndex = PolygonGroupToMaterialIndex.FindChecked(PolygonGroupID);
 		Face.SmoothingGroups = 0;
 		Face.PolygonId = SkelMeshImportData.bHasPolygons ? InMeshDescription.GetTrianglePolygon(TriangleID).GetValue() : INDEX_NONE;
