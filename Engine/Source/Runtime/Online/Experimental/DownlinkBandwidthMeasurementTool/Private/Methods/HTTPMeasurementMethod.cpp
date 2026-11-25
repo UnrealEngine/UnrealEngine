@@ -52,7 +52,7 @@ FHttpMeasurementMethod::~FHttpMeasurementMethod()
 
 FName FHttpMeasurementMethod::GetName() const
 {
-	return TEXT("Http");
+	return BWMT::MethodNames::Http;
 }
 
 float FHttpMeasurementMethod::GetTimeNeeded() const

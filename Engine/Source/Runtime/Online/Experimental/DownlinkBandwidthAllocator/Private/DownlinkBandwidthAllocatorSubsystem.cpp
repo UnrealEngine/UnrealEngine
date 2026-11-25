@@ -422,7 +422,7 @@ namespace DLBW
 			}),
 		ECVF_Cheat);
 
-	// a temporary cvar to assist with testing until the final conversion for the system has occured
+	// a temporary cvar to assist with testing until the final conversion for the system has occurred
 	static bool GAddTestConfigurationForIAX = false;
 	static FAutoConsoleVariableRef CVarAddTestConfigurationForIAX(
 		TEXT("net.BA.AddTestingIAXService"),
@@ -835,7 +835,7 @@ FBandwidthAllocatorTelemetry UDownlinkBandwidthAllocatorSubsystem::GetTelemetryS
 	IBandwidthMeasurementToolFeature* MeasurementTool = GetMeasurementToolFeature();
 	if (LastMeasurementTimeSec > 0.0 && MeasurementTool)
 	{
-		const FBandwidthSnapshotData& MeasurementData = MeasurementTool->GetTelemetryData();
+		const FBandwidthTelemetrySnapshot MeasurementData = MeasurementTool->GetTelemetrySnapshot();
 
 		Telemetry.bMeasurementSuccess = (MeasurementData.RecentMeasurementInBps > 0);
 		Telemetry.MeasurementResult = Telemetry.bMeasurementSuccess ? TEXT("Success") : TEXT("Failed");

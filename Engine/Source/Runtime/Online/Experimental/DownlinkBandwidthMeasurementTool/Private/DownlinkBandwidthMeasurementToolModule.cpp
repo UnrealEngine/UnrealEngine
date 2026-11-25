@@ -3,8 +3,8 @@
 #include "Modules/ModuleManager.h"
 
 // DownlinkBandwidthMeasurementTool module
-// Hosts a game-instance-scoped owner of downlink bandwidth measurement.
-// All lifecycle work lives in UDownlinkBandwidthMeasurementToolSubsystem::Initialize/Deinitialize,
+// Hosts UDownlinkBandwidthMeasurementToolSubsystem, a process-wide engine subsystem that owns
+// downlink bandwidth measurement. All lifecycle work lives in its Initialize/Deinitialize,
 // so the module itself needs no startup behaviour.
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, DownlinkBandwidthMeasurementTool)

@@ -3,7 +3,7 @@
 #include "BandwidthMeasurementToolFeature.h"
 #include "Containers/Map.h"
 #include "HAL/IConsoleManager.h"
-#include "Subsystems/GameInstanceSubsystem.h"
+#include "Subsystems/EngineSubsystem.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -13,18 +13,38 @@
 
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogDownlinkBandwidthMeasurementTool, Log, All);
 
-class IBandwidthMeasurementMethod;
-class FHttpMeasurementMethod;
 struct FBandwidthMeasurementResult;
+class FHttpMeasurementMethod;
+class IBandwidthMeasurementMethod;
+class UGameInstance;
+
+namespace BWMT
+{
+	enum class EBWMTProcessRole : uint8
+	{
+		Client,
+		DedicatedServer
+	};
+
+	// Values returned by IBandwidthMeasurementMethod::GetName(). Public so game overrides of
+	// IsMethodAllowed can compare against them without including Private headers.
+	namespace MethodNames
+	{
+		inline const FName Http(TEXT("Http"));
+	}
+}
+
 
 /**
  * UDownlinkBandwidthMeasurementToolSubsystem
  *
- * Performs a CDN file download and uses it to measure bandwidth throughput.
+ * Process-wide engine subsystem that measures downlink bandwidth. Owns the measurement methods
+ * (HTTP/CDN today), per-method history, telemetry and console commands. Game subclasses supply
+ * policy through ShouldAutoConfigureOnInitialization() and IsMethodAllowed().
  * Implements IBandwidthMeasurementToolFeature so other systems can access it with minimal dependencies
  */
 UCLASS(MinimalAPI)
-class UDownlinkBandwidthMeasurementToolSubsystem : public UGameInstanceSubsystem, public IBandwidthMeasurementToolFeature
+class UDownlinkBandwidthMeasurementToolSubsystem : public UEngineSubsystem, public IBandwidthMeasurementToolFeature
 {
 	GENERATED_BODY()
 
@@ -61,24 +81,44 @@ public:
 	UE_API float GetTimeNeededForMeasurement() const override;
 
 	// Returns Telemetry Data for reporting
-	UE_API const FBandwidthSnapshotData& GetTelemetryData() const override;
+	UE_API FBandwidthTelemetrySnapshot GetTelemetrySnapshot() const override;
+
+	// Returns the given Client/DS role of the subsystem
+	BWMT::EBWMTProcessRole GetRole() const { return Role; }
 
 	// --- Utility Functions ---
 	void ClearHistory();
 
 	void Log(bool bPrint);
 
+protected:
+	// --- Configuration Functions ---
+
+	// Primarily in place to allow licensees to determine if they wish to auto configure at initialization
+	virtual bool ShouldAutoConfigureOnInitialization() const { return true; }
+
+	// A Check to see if a provided measurement method can be run on the provided world
+	UE_API virtual bool IsMethodAllowed(FName MethodName, const UWorld* World) const;
+
 private:
 	// --- Internal Functions ---
 	
-	// Queue up bandwidth history and return the average
-	uint64 RecordAndAverageHistory(const FName MethodName, const uint64 CalculatedBytesPerSecond);
+	// Records the result in history and telemetry under HistoryMutex, and returns the new average
+	uint64 SetTelemetryAndGetAverageBandwidth(const FBandwidthMeasurementResult& Result, const uint64 CalculatedBytesPerSecond);
 
 	// Apply any alterations to average throughput on case basis, maybe? Think platform needs
 	void AugmentBandwidthMeasurement(uint64& MeasurementToAlterInBytes) const;
 
 	// Manages measuring tools response after bandwidth measurement method has completed
 	void HandleMethodDone(const FBandwidthMeasurementResult& Result);
+
+	// Manages any cleanup the system needs when UWorld is terminated
+	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+
+#if WITH_EDITOR
+	void HandlePIEEnded(UGameInstance* GameInstance);
+	FDelegateHandle PIEEndedHandle;
+#endif
 
 	// --- Internal Members ---
 
@@ -105,11 +145,19 @@ private:
 	// Reference Pointer for HTTP method of measurement
 	TSharedPtr<FHttpMeasurementMethod, ESPMode::ThreadSafe> HttpMethod;
 
+	// Method of the last recorded telemetry result, this selects the history to use for the snapshot.
+	FName LastResultMethod;
+
 	// Current measurement method for bandwidth
 	IBandwidthMeasurementMethod* ActiveMethod = nullptr;
 
 	// Mutex to keep data consistent across multiple potential thread executions
 	mutable FTransactionallySafeCriticalSection HistoryMutex;
+
+	// Role label set at initialization to determine if this system is running on a client or the DS
+	BWMT::EBWMTProcessRole Role = BWMT::EBWMTProcessRole::Client;
+	// Delegate handle to track cleanup from UWorld termination
+	FDelegateHandle WorldCleanupHandle;
 
 public:
 	// Computes quality stats from recent measurement history. Returns empty if insufficient data.

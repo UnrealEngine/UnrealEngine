@@ -24,11 +24,24 @@ struct FBandwidthSnapshotData
 	std::atomic<uint64> FinishRequestCount = 0;
 	std::atomic<uint64> CompleteRequestCount = 0;
 	std::atomic<uint64> PostWarmupCompleteRequestCount = 0;
-	std::atomic<uint64> RecentReportedBytesReceived = 0;
-	std::atomic<double> RecentMeasurementTime = 0;
-	std::atomic<uint64> RecentMeasurementInBps = 0;
-	std::atomic<uint64> RecentMeasurementCount = 0;
-	std::atomic<uint64> RecentAverageInBps = 0;
+	uint64 RecentReportedBytesReceived = 0;
+	double RecentMeasurementTime = 0.0;
+	uint64 RecentMeasurementInBps = 0;
+	uint64 RecentMeasurementCount = 0;
+	uint64 RecentAverageInBps = 0;
+};
+
+// Copy of the telemetry, taken under the implementation's lock. Safe to keep and to read on any thread.
+struct FBandwidthTelemetrySnapshot
+{
+	uint64 FinishRequestCount = 0;
+	uint64 CompleteRequestCount = 0;
+	uint64 PostWarmupCompleteRequestCount = 0;
+	uint64 RecentReportedBytesReceived = 0;
+	double RecentMeasurementTime = 0.0;
+	uint64 RecentMeasurementInBps = 0;
+	uint64 RecentMeasurementCount = 0;
+	uint64 RecentAverageInBps = 0;
 	TArray<uint64> RecentHistory;
 };
 
@@ -67,8 +80,8 @@ public:
 	// Get delay time needed for measurement
 	virtual float GetTimeNeededForMeasurement() const = 0;
 
-	// Get the bandwidth measurement data for telemetry reporting
-	virtual const FBandwidthSnapshotData& GetTelemetryData() const = 0;
+	// Returns a consistent copy of the telemetry data. Safe to call from any thread.
+	virtual FBandwidthTelemetrySnapshot GetTelemetrySnapshot() const = 0;
 
 	// Computes quality stats from recent measurement history. Returns empty if insufficient data.
 	virtual TOptional<FMeasurementQualityStats> ComputeMeasurementQuality() const = 0;
