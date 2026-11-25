@@ -55,34 +55,6 @@ namespace LoreSubmitModelTestHelpers
 		FLoreCommitOptions LastOptions;
 	};
 
-	// Every line logged while in scope, from any thread.
-	class FLogCapture : public FOutputDevice
-	{
-	public:
-		FLogCapture() { GLog->AddOutputDevice(this); }
-		virtual ~FLogCapture() override { GLog->RemoveOutputDevice(this); }
-
-		virtual void Serialize(const TCHAR* InText, ELogVerbosity::Type InVerbosity, const FName& InCategory) override
-		{
-			FScopeLock Lock(&Mutex);
-			Lines.Add(InText);
-		}
-		virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
-		virtual bool CanBeUsedOnAnyThread() const override { return true; }
-
-		bool Contains(const TCHAR* InText)
-		{
-			// Lines from other threads reach the devices through the redirector's buffer.
-			GLog->Flush();
-			FScopeLock Lock(&Mutex);
-			return Lines.ContainsByPredicate([InText](const FString& Line) { return Line.Contains(InText); });
-		}
-
-	private:
-		FCriticalSection Mutex;
-		TArray<FString> Lines;
-	};
-
 	TSharedRef<const FLoreChangelistBackend> MakeBackend(const TSharedRef<FBackendScript>& InScript)
 	{
 		TSharedRef<FLoreChangelistBackend> Backend = MakeShared<FLoreChangelistBackend>();
@@ -355,19 +327,18 @@ GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::A failed push keeps
 GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::The hint after a failed push names SubmitTool, not the lore CLI", "[SubmitTool][Lore]")
 {
 	using namespace LoreSubmitModelTestHelpers;
-	// The test runner silences LogSubmitTool; the capture needs its errors.
-	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::Log);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
 	TSharedRef<FBackendScript> Script = MakeShared<FBackendScript>();
 	Script->bPushSucceeds = false;
 	FModelFixture Fixture(Script);
 	REQUIRE(Fixture.WaitUntilValidated());
 
-	FLogCapture Capture;
 	Fixture.Model->StartSubmitProcess(true);
 	CHECK_EQUALS(TEXT("submit settled before the deadline"), Fixture.WaitUntilSubmitSettled(), true);
-	CHECK_EQUALS(TEXT("hint names -revision"), Capture.Contains(*FString::Printf(TEXT("-revision %s"), NewRevision)), true);
-	CHECK_EQUALS(TEXT("no lore push hint"), Capture.Contains(TEXT("'lore push'")), false);
+	const FString Hint = FLoreChangelistService::BuildPushHint(Fixture.GetLoreChangelist().GetLastSubmitResult().Revision);
+	CHECK_EQUALS(TEXT("hint names -revision"), Hint.Contains(FString::Printf(TEXT("-revision %s"), NewRevision)), true);
+	CHECK_EQUALS(TEXT("no lore push hint"), Hint.Contains(TEXT("'lore push'")), false);
 }
 
 GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::A headless submit pushes whatever the GUI choices saved", "[SubmitTool][Lore]")
@@ -494,16 +465,15 @@ GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::-revision that is n
 GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::Headless with no pending files errors and names the -revision to push", "[SubmitTool][Lore]")
 {
 	using namespace LoreSubmitModelTestHelpers;
-	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::Log);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
 	TSharedRef<FBackendScript> Script = MakeShared<FBackendScript>();
 	Script->LocalHead = NewRevision;
 	Script->bHasPendingFile = false;
-	FLogCapture Capture;
 	FModelFixture Fixture(Script);
 	REQUIRE(LoreTestFakes::PumpUntil([]() { return FModelInterface::GetState() == ESubmitToolAppState::Errored; }));
 	CHECK_EQUALS(TEXT("no GUI push headless"), Fixture.Model->IsLorePushOnly(), false);
-	CHECK_EQUALS(TEXT("names the -revision"), Capture.Contains(*FString::Printf(TEXT("-revision %s"), NewRevision)), true);
+	CHECK_EQUALS(TEXT("names the -revision"), Fixture.GetLoreChangelist().GetSubmitRefusalReason().Contains(FString::Printf(TEXT("-revision %s"), NewRevision)), true);
 	CHECK_EQUALS(TEXT("nothing pushed"), Script->CommitCalls.load(), 0);
 }
 

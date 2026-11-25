@@ -483,9 +483,12 @@ GROUP_TEST_CASE("LoreSafetyPolicy", "SubmitTool::Lore::Config::The Lore layer fa
 	CHECK_EQUALS(TEXT("no root on missing"), LayerRoot.IsEmpty(), true);
 	CHECK_EQUALS(TEXT("no install dir"), FLoreWorkspace::SelectLayerRoot(Workspace.Path, FString(), LayerRoot) == ELoreLayerRoot::Missing, true);
 
+	// The installed layer sits in SubmitTool's config dir, not under an Engine tree.
 	FFileHelper::SaveStringToFile(TEXT("; layer\n"), *FLoreWorkspace::GetPublicLayerFile(Install.Path));
+	CHECK_EQUALS(TEXT("workspace-shaped install"), FLoreWorkspace::SelectLayerRoot(Workspace.Path, Install.Path, LayerRoot) == ELoreLayerRoot::Missing, true);
+	FFileHelper::SaveStringToFile(TEXT("; layer\n"), *FLoreWorkspace::GetConfigDirLayerFile(Install.Path));
 	CHECK_EQUALS(TEXT("install copy"), FLoreWorkspace::SelectLayerRoot(Workspace.Path, Install.Path, LayerRoot) == ELoreLayerRoot::Install, true);
-	CHECK_EQUALS_SENSITIVE(TEXT("install root"), LayerRoot, Install.Path);
+	CHECK_EQUALS_SENSITIVE(TEXT("install config dir"), LayerRoot, Install.Path);
 
 	FFileHelper::SaveStringToFile(TEXT("; layer\n"), *FLoreWorkspace::GetPublicLayerFile(Workspace.Path));
 	CHECK_EQUALS(TEXT("workspace wins"), FLoreWorkspace::SelectLayerRoot(Workspace.Path, Install.Path, LayerRoot) == ELoreLayerRoot::Workspace, true);

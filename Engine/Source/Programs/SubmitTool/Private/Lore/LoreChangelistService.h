@@ -19,6 +19,9 @@ struct FLoreBranchSync
 	// and holds the branch.
 	FString LocalHeadRevision;
 	FString RemoteHeadRevision;
+	// The revision this instance sits on. Instances sharing a store share LocalHeadRevision, so another
+	// instance's commit leaves this one behind it.
+	FString CurrentRevision;
 	// The remote was reachable and the identity authorized, which is what makes its answer count.
 	bool bRemoteAnswered = false;
 	bool bRemoteBranchExists = false;
@@ -269,10 +272,15 @@ public:
 
 	// The decision of GetSubmitRefusalReason for a given state.
 	static FString EvaluateSubmitRefusal(const FLoreSubmitGate& InGate, const FLoreParameters& InParameters);
+	// How to publish a committed revision that was not pushed.
+	static FString BuildPushHint(const FString& InRevision);
 	// Why the branch cannot be pushed now, or empty when it can. A push publishes every local revision of
 	// the branch the remote lacks, and a branch not on the remote yet is created by it. A remote that did
 	// not answer, or that is ahead, is refused: the push would fail and leave the commit local.
 	static FString EvaluateUnpushedRevisions(const FLoreBranchSync& InSync);
+	// Why a commit must not run because this instance is not at the branch's local head (Lore refuses it),
+	// or empty when it is or either revision is unknown.
+	static FString EvaluateInstanceAtLocalHead(const FLoreBranchSync& InSync);
 	// Why commit and push must not run because no depot root is known for the current branch, or empty
 	// when they may: only with bRequireOfficialDepotRoot, an empty DepotPathPrefix and no root in InOfficial.
 	static FString EvaluateOfficialDepotRoot(const FLoreParameters& InParameters, const FLoreOfficialBranch& InOfficial);
@@ -329,11 +337,19 @@ public:
 	// Whether a status file entry with this lore_file_action_t belongs to the change: changed tracked files, and new files
 	// once staged, or unstaged too with bInStageUntrackedFiles.
 	static bool IsPendingFile(int32 InAction, bool bInDirty, bool bInStaged, bool bInStageUntrackedFiles);
-	// Maps one status event onto InOutState: the branch and sync fields, and one file per changed file entry.
+	// Maps one status event onto InOutState: the branch and sync fields, and the files of each changed file entry (AddFiles).
 	static void ApplyStatusEvent(FLoreEventView InEvent, const FString& InRootDir, const FLoreParameters& InParameters, FLoreWorkingState& InOutState);
 	// Maps one revision info event onto InOutState (revision, changed file, commit message); the relative
 	// path of each file added to InOutState.Files is appended to InOutRelativePaths.
 	static void ApplyRevisionInfoEvent(FLoreEventView InEvent, const FString& InRootDir, const FLoreParameters& InParameters, FLoreWorkingState& InOutState, TArray<FString>& InOutRelativePaths);
+	// Adds the files of one changed Lore node with this lore_file_action_t. Lore records a move as one node;
+	// it is listed as an add of the new path (moved from the old one) and a delete of the old path, as
+	// Perforce lists move/add and move/delete, so path-based validators see both. Returns the relative
+	// paths added.
+	// The paths CommitAndPush stages for InFiles: every file but the delete half of a move, whose old
+	// path lore stage refuses ("Invalid path"); staging the new path keeps a staged move.
+	static TArray<FString> MakeStagePaths(const TArray<FSCFileRef>& InFiles);
+	static TArray<FString, TInlineAllocator<2>> AddFiles(const FString& InRootDir, const FLoreParameters& InParameters, const FString& InRelativePath, int32 InAction, const FString& InFromPath, TArray<FSCFileRef>& InOutFiles);
 
 	// The backend of the services constructed from now on; null restores the LoreCore backend. A service
 	// keeps the backend it was constructed with.
@@ -352,7 +368,7 @@ public:
 	// The status options of QueryScannedPaths: exactly InRelativePaths, scanned whatever bScanWorkingTree
 	// and StatusPaths say, so edits that were never marked dirty are reported.
 	static FLoreParameters MakeScannedPathsParameters(const FLoreParameters& InParameters, const TArray<FString>& InRelativePaths);
-	// Same paths with the same states, in any order.
+	// Same paths (case-sensitive) with the same states and move sources, in any order.
 	static bool HasSameFiles(const TArray<FSCFileRef>& InA, const TArray<FSCFileRef>& InB);
 	// Reads a -description-file: UTF-8 text with the title on the first line; line endings become "\n"
 	// and trailing whitespace is dropped. StdInDescriptionPath reads standard input instead.

@@ -153,6 +153,31 @@ GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Lore::SubmitGate::Unpushed local 
 	CHECK_FALSE(FLoreChangelistService::EvaluateSubmitRefusal(Gate, Policy).IsEmpty());
 }
 
+GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Lore::SubmitGate::A commit from an instance behind its branch's local head is refused", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitGateTestHelpers;
+	const FLoreParameters Policy;
+
+	FLoreSubmitGate Gate = MakeReadyGate();
+	Gate.Sync.CurrentRevision = Gate.Sync.LocalHeadRevision;
+	CHECK_EQUALS(TEXT("at the local head"), FLoreChangelistService::EvaluateSubmitRefusal(Gate, Policy), FString());
+	Gate.Sync.CurrentRevision = Gate.Sync.LocalHeadRevision.ToUpper();
+	CHECK_EQUALS(TEXT("hash case ignored"), FLoreChangelistService::EvaluateSubmitRefusal(Gate, Policy), FString());
+
+	// Another instance on the same store committed and pushed: local and remote heads agree, this instance is behind.
+	Gate.Sync.CurrentRevision = TEXT("9999");
+	const FString Reason = FLoreChangelistService::EvaluateSubmitRefusal(Gate, Policy);
+	CHECK_MESSAGE(*Reason, Reason.Contains(TEXT("Sync first")) && Reason.Contains(TEXT("9999")) && Reason.Contains(TEXT("aaaa")));
+	Gate.bPush = false;
+	CHECK_EQUALS(TEXT("a local commit is refused too"), FLoreChangelistService::EvaluateSubmitRefusal(Gate, Policy).Contains(TEXT("Sync first")), true);
+
+	Gate.Sync.CurrentRevision.Reset();
+	CHECK_EQUALS(TEXT("unknown instance revision"), FLoreChangelistService::EvaluateInstanceAtLocalHead(Gate.Sync), FString());
+	Gate.Sync.CurrentRevision = TEXT("9999");
+	Gate.Sync.LocalHeadRevision.Reset();
+	CHECK_EQUALS(TEXT("unknown local head"), FLoreChangelistService::EvaluateInstanceAtLocalHead(Gate.Sync), FString());
+}
+
 GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Lore::SubmitGate::Unpushed revisions decision table", "[SubmitTool][Lore]")
 {
 	// One row per remote situation. Refused rows name the text of the reason.

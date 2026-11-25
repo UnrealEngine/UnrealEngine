@@ -14,6 +14,7 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Logging/SubmitToolLog.h"
 #include "Lore/LoreChangelistService.h"
+#include "LoreCoreAPI.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
@@ -150,6 +151,60 @@ GROUP_TEST_CASE("LoreChangelistService", "SubmitTool::Lore::Changelist::Same fil
 	};
 	CHECK(FLoreChangelistService::HasSameFiles({ MakeMove(TEXT("/ws/Old.txt")) }, { MakeMove(TEXT("/ws/Old.txt")) }));
 	CHECK_FALSE(FLoreChangelistService::HasSameFiles({ MakeMove(TEXT("/ws/Old.txt")) }, { MakeMove(TEXT("/ws/Other.txt")) }));
+
+	// A case-only rename lists both spellings, which FString keys would merge.
+	const TArray<FSCFileRef> CaseRename = { MakeShared<FSCFile, ESPMode::ThreadSafe>(TEXT("/ws/New.txt"), FString(), ESCFileState::Add, FString(), TEXT("/ws/new.txt")), MakeFile(TEXT("/ws/new.txt"), ESCFileState::Delete) };
+	CHECK(FLoreChangelistService::HasSameFiles(CaseRename, { CaseRename[1], CaseRename[0] }));
+	CHECK_FALSE(FLoreChangelistService::HasSameFiles({ MakeFile(TEXT("/ws/A.txt"), ESCFileState::Edit) }, { MakeFile(TEXT("/ws/a.txt"), ESCFileState::Edit) }));
+}
+
+GROUP_TEST_CASE("LoreChangelistService", "SubmitTool::Lore::Changelist::A move lists its destination as an add and its source as a delete", "[SubmitTool][Lore]")
+{
+	FLoreParameters Parameters;
+	Parameters.DepotPathPrefix = TEXT("//Depot/Main/");
+
+	TArray<FSCFileRef> Files;
+	const auto Added = FLoreChangelistService::AddFiles(TEXT("/ws"), Parameters, TEXT("Dir/To.md"), LORE_FILE_ACTION_MOVE, TEXT("Build/From.md"), Files);
+	REQUIRE(Files.Num() == 2);
+	CHECK_EQUALS_SENSITIVE(TEXT("destination"), Files[0]->GetFilename(), FString(TEXT("/ws/Dir/To.md")));
+	CHECK_EQUALS(TEXT("destination is an add"), Files[0]->IsAdded(), true);
+	CHECK_EQUALS_SENSITIVE(TEXT("destination keeps its source"), Files[0]->GetMovedFile(), FString(TEXT("/ws/Build/From.md")));
+	CHECK_EQUALS_SENSITIVE(TEXT("source"), Files[1]->GetFilename(), FString(TEXT("/ws/Build/From.md")));
+	CHECK_EQUALS_SENSITIVE(TEXT("source depot path"), Files[1]->GetDepotPath(), FString(TEXT("//Depot/Main/Build/From.md")));
+	CHECK_EQUALS(TEXT("source is a delete"), Files[1]->IsDeleted(), true);
+	CHECK_EQUALS(TEXT("both relative paths"), Added.Num() == 2 && Added[0] == TEXT("Dir/To.md") && Added[1] == TEXT("Build/From.md"), true);
+
+	Files.Reset();
+	FLoreChangelistService::AddFiles(TEXT("/ws"), Parameters, TEXT("Dir/To.md"), LORE_FILE_ACTION_MOVE, FString(), Files);
+	CHECK_EQUALS(TEXT("move without a source"), Files.Num(), 1);
+	Files.Reset();
+	FLoreChangelistService::AddFiles(TEXT("/ws"), Parameters, TEXT("Dir/Copy.md"), LORE_FILE_ACTION_COPY, TEXT("Build/From.md"), Files);
+	CHECK_EQUALS(TEXT("a copy keeps its source"), Files.Num() == 1 && Files[0]->IsAdded(), true);
+	Files.Reset();
+	FLoreChangelistService::AddFiles(TEXT("/ws"), Parameters, TEXT("Dir/Edit.md"), LORE_FILE_ACTION_KEEP, FString(), Files);
+	CHECK_EQUALS(TEXT("an edit"), Files.Num() == 1 && !Files[0]->IsAdded() && !Files[0]->IsDeleted(), true);
+}
+
+GROUP_TEST_CASE("LoreChangelistService", "SubmitTool::Lore::Changelist::The commit stages a move by its new path only", "[SubmitTool][Lore]")
+{
+	const FLoreParameters Parameters;
+	TArray<FSCFileRef> Files;
+	FLoreChangelistService::AddFiles(TEXT("/ws"), Parameters, TEXT("Dir/To.md"), LORE_FILE_ACTION_MOVE, TEXT("Build/From.md"), Files);
+	FLoreChangelistService::AddFiles(TEXT("/ws"), Parameters, TEXT("Dir/Edit.md"), LORE_FILE_ACTION_KEEP, FString(), Files);
+	FLoreChangelistService::AddFiles(TEXT("/ws"), Parameters, TEXT("Dir/Gone.md"), LORE_FILE_ACTION_DELETE, FString(), Files);
+	// Case-only rename: the old path differs from the new one by case only.
+	FLoreChangelistService::AddFiles(TEXT("/ws"), Parameters, TEXT("Dir/Case.md"), LORE_FILE_ACTION_MOVE, TEXT("Dir/case.md"), Files);
+	REQUIRE(Files.Num() == 6);
+
+	const TArray<FString> Paths = FLoreChangelistService::MakeStagePaths(Files);
+	CHECK_EQUALS(TEXT("stage path count"), Paths.Num(), 4);
+	const auto Has = [&Paths](const TCHAR* InPath) { return Paths.ContainsByPredicate([InPath](const FString& P) { return P.Equals(InPath, ESearchCase::CaseSensitive); }); };
+	CHECK_EQUALS(TEXT("move destination staged"), Has(TEXT("/ws/Dir/To.md")), true);
+	CHECK_EQUALS(TEXT("move source not staged"), Has(TEXT("/ws/Build/From.md")), false);
+	CHECK_EQUALS(TEXT("edit staged"), Has(TEXT("/ws/Dir/Edit.md")), true);
+	CHECK_EQUALS(TEXT("plain delete staged"), Has(TEXT("/ws/Dir/Gone.md")), true);
+	CHECK_EQUALS(TEXT("case-only rename destination staged"), Has(TEXT("/ws/Dir/Case.md")), true);
+	CHECK_EQUALS(TEXT("case-only rename source not staged"), Has(TEXT("/ws/Dir/case.md")), false);
 }
 
 GROUP_TEST_CASE("LoreChangelistService", "SubmitTool::Lore::Changelist::Description file is read and normalized", "[SubmitTool][Lore]")

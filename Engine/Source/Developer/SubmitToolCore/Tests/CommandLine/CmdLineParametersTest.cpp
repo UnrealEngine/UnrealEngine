@@ -177,6 +177,15 @@ GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters:
 	FCommandLine::Set(TEXT("-events-file -jira-login"));
 	CHECK_FALSE(FCmdLineParameters::Get().GetValue(TEXT("events-file"), Value));
 
+	FCommandLine::Set(TEXT("-validate -description-file - -events-file e.jsonl"));
+	CHECK(FCmdLineParameters::Get().GetValue(TEXT("description-file"), Value));
+	CHECK_EQUALS(TEXT("A lone '-' is a value"), Value, TEXT("-"));
+	CHECK(FCmdLineParameters::Get().GetValue(TEXT("events-file"), Value));
+	CHECK_EQUALS(TEXT("The next switch still reads"), Value, TEXT("e.jsonl"));
+
+	FCommandLine::Set(TEXT("-cl - -validate"));
+	CHECK_FALSE(FCmdLineParameters::Get().GetValue(TEXT("cl"), Value));
+
 	FCommandLine::Set(TEXT("-server -client mycomputer -user testuser -server perforce:1666"));
 	CHECK(FCmdLineParameters::Get().GetValue(TEXT("server"), Value));
 	CHECK_EQUALS(TEXT("A later -server value is read"), Value, TEXT("perforce:1666"));

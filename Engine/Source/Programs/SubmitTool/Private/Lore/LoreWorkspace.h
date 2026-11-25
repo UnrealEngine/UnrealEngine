@@ -13,7 +13,7 @@ enum class ELoreLayerRoot : uint8
 {
 	// The workspace given with -root-dir holds the public Lore layer.
 	Workspace,
-	// The workspace has none (it predates the layer); the copy next to the running SubmitTool is used.
+	// The workspace has none (it predates the layer); the one in SubmitTool's own config dir is used.
 	Install,
 	// Neither has it.
 	Missing,
@@ -34,12 +34,16 @@ public:
 	// strings are allocated here and never freed: the hierarchy is read for the lifetime of the process config.
 	static void AppendConfigLayers(const FString& InRootDir, TArray<FConfigLayer>& InOutHierarchy);
 
-	// The root the Lore layers are read under: InRootDir when it holds the public Lore layer file, else
-	// InInstallRootDir when that does, else Missing (OutLayerRoot empty).
-	static ELoreLayerRoot SelectLayerRoot(const FString& InRootDir, const FString& InInstallRootDir, FString& OutLayerRoot);
+	// Where the Lore layers are read from: InRootDir when it holds the public Lore layer file, else
+	// InInstallConfigDir (SubmitTool's own config dir) when it holds the Lore layer, else Missing (OutLayerRoot empty).
+	static ELoreLayerRoot SelectLayerRoot(const FString& InRootDir, const FString& InInstallConfigDir, FString& OutLayerRoot);
 
 	// The public Lore layer file under InRootDir, the one SelectLayerRoot looks for.
 	static FString GetPublicLayerFile(const FString& InRootDir);
+
+	// The Lore layer file under a SubmitTool config dir. A staged build keeps it in its pak, so InConfigDir
+	// stays relative (FPaths::ProjectConfigDir) for the lookup.
+	static FString GetConfigDirLayerFile(const FString& InConfigDir);
 
 	// [SubmitTool.Lore] from the Lore layer files (the root SelectLayerRoot picks) and InIniFile only, in
 	// that order. The startup print runs before the full hierarchy is loaded, and it must not read the

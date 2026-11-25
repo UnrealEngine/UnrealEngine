@@ -796,7 +796,8 @@ bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncreme
 	OutbIsIncrementalSkip = false;
 	FString Filename = InFile->GetFilename();
 	FPaths::NormalizeFilename(Filename);
-	uint32 FileHash = GetTypeHash(Filename);
+	// The filename hash ignores case, so a case-only rename's add and delete share it; the result depends on the delete.
+	uint32 FileHash = HashCombine(GetTypeHash(Filename), GetTypeHash(InFile->IsDeleted()));
 
 	if (FileHashes.Contains(FileHash))
 	{

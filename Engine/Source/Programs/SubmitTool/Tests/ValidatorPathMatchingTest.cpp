@@ -183,4 +183,19 @@ GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FVa
 		OptedIn.TestAppliesToFile(MakeFile(TEXT("D:/l/Engine/Source/Programs/Shared/L.cs"), TEXT("//Depot/Main/Engine/Source/Programs/Shared/L.cs"), ESCFileState::Delete)), true);
 }
 
+GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FValidatorBase::AppliesToFile::CaseOnlyRenameKeepsAddAndDeleteApart", "[SubmitTool][Logic][Validators][FValidatorBase]")
+{
+	const FString Body = FString::Printf(TEXT("AppliesToCLRegex=\"%s\""), *DotSeparatorRegex);
+	const FSCFileRef Added = MakeFile(TEXT("D:/n/Engine/Source/Programs/Shared/N.cs"), TEXT("//Depot/Main/Engine/Source/Programs/Shared/N.cs"), ESCFileState::Add);
+	const FSCFileRef Deleted = MakeFile(TEXT("D:/n/Engine/Source/Programs/Shared/n.cs"), TEXT("//Depot/Main/Engine/Source/Programs/Shared/n.cs"), ESCFileState::Delete);
+
+	const FPathMatchingTestHelper AddFirst(MakeDefinition(Body));
+	CHECK_EQUALS(TEXT("The add applies"), AddFirst.TestAppliesToFile(Added), true);
+	CHECK_EQUALS(TEXT("The delete after it is still excluded"), AddFirst.TestAppliesToFile(Deleted), false);
+
+	const FPathMatchingTestHelper DeleteFirst(MakeDefinition(Body));
+	CHECK_EQUALS(TEXT("The delete is excluded"), DeleteFirst.TestAppliesToFile(Deleted), false);
+	CHECK_EQUALS(TEXT("The add after it still applies"), DeleteFirst.TestAppliesToFile(Added), true);
+}
+
 #endif

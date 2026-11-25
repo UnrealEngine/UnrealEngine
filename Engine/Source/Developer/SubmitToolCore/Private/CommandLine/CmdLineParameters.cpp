@@ -560,7 +560,8 @@ bool FCmdLineParameters::GetValue(const FString& InKey, FString& OutValue) const
 			{
 				OutValue = TEXT("true");
 			}
-			else if (Tokens[i + 1].IsEmpty() || Tokens[i + 1].StartsWith(TEXT("-")))
+			// A lone '-' means standard input, which only the description file reads; numeric checks accept a lone sign.
+			else if (Tokens[i + 1].IsEmpty() || (Tokens[i + 1].StartsWith(TEXT("-")) && (Tokens[i + 1] != TEXT("-") || Definition->Key != FSubmitToolCmdLine::DescriptionFile)))
 			{
 				continue;
 			}

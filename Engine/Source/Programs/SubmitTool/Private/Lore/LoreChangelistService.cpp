@@ -406,23 +406,29 @@ bool FLoreChangelistService::HasSameFiles(const TArray<FSCFileRef>& InA, const T
 		return false;
 	}
 
-	TMap<FString, FSCFileRef> Expected;
-	for (const FSCFileRef& File : InA)
+	// Sorted keys, not a TMap: FString keys ignore case, and a case-only rename lists both spellings.
+	const auto MakeKeys = [](const TArray<FSCFileRef>& InFiles)
 	{
-		Expected.Add(File->GetFilename(), File);
-	}
-	TSet<FString> Seen;
-	for (const FSCFileRef& File : InB)
+		TArray<FString> Keys;
+		Keys.Reserve(InFiles.Num());
+		for (const FSCFileRef& File : InFiles)
+		{
+			// Length-prefixed so a '|' inside a path cannot shift the field boundaries.
+			Keys.Add(FString::Printf(TEXT("%d|%s|%d|%s"), File->GetFilename().Len(), *File->GetFilename(), static_cast<int32>(File->GetState()), *File->GetMovedFile()));
+		}
+		Keys.Sort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::CaseSensitive) < 0; });
+		return Keys;
+	};
+	const TArray<FString> KeysA = MakeKeys(InA);
+	const TArray<FString> KeysB = MakeKeys(InB);
+	for (int32 Index = 0; Index < KeysA.Num(); ++Index)
 	{
-		const FSCFileRef* Match = Expected.Find(File->GetFilename());
-		bool bAlreadySeen = false;
-		Seen.Add(File->GetFilename(), &bAlreadySeen);
-		if (Match == nullptr || (*Match)->GetState() != File->GetState() || !(*Match)->GetMovedFile().Equals(File->GetMovedFile(), ESearchCase::CaseSensitive) || bAlreadySeen)
+		if (!KeysA[Index].Equals(KeysB[Index], ESearchCase::CaseSensitive))
 		{
 			return false;
 		}
 	}
-	return Expected.Num() == InB.Num();
+	return true;
 }
 
 FString FLoreChangelistService::EvaluateUnpushedRevisions(const FLoreBranchSync& InSync)
@@ -447,6 +453,16 @@ FString FLoreChangelistService::EvaluateUnpushedRevisions(const FLoreBranchSync&
 			LocalHead, InSync.RemoteHeadRevision.IsEmpty() ? TEXT("(unknown)") : *InSync.RemoteHeadRevision);
 	}
 	return FString();
+}
+
+FString FLoreChangelistService::EvaluateInstanceAtLocalHead(const FLoreBranchSync& InSync)
+{
+	if (InSync.CurrentRevision.IsEmpty() || InSync.LocalHeadRevision.IsEmpty() || InSync.CurrentRevision.Equals(InSync.LocalHeadRevision, ESearchCase::IgnoreCase))
+	{
+		return FString();
+	}
+	return FString::Printf(TEXT("this workspace is at revision %s, behind the branch's local head %s (another workspace on the same store committed to the branch). Sync first (lore sync), validate again, then submit"),
+		*InSync.CurrentRevision, *InSync.LocalHeadRevision);
 }
 
 bool FLoreChangelistService::HasLocalRevisionsToPush(const FLoreBranchSync& InSync)
@@ -717,6 +733,7 @@ void FLoreChangelistService::ApplyStatusEvent(FLoreEventView InEvent, const FStr
 		InOutState.BaseRevision = Revision.GetRevision().ToString();
 		FLoreBranchSync& Sync = InOutState.Sync;
 		Sync.LocalHeadRevision = Revision.GetRevisionLocal().IsZero() ? FString() : Revision.GetRevisionLocal().ToString();
+		Sync.CurrentRevision = Revision.GetRevision().IsZero() ? FString() : InOutState.BaseRevision;
 		// The remote head counts only when the remote answered with authority and holds the branch.
 		Sync.bRemoteAnswered = Revision.IsRemoteAvailable() && Revision.IsRemoteAuthorized();
 		Sync.bRemoteBranchExists = Sync.bRemoteAnswered && Revision.IsRemoteBranchExist();
@@ -737,8 +754,46 @@ void FLoreChangelistService::ApplyStatusEvent(FLoreEventView InEvent, const FStr
 			return;
 		}
 
-		InOutState.Files.Add(LoreChangelistServicePrivate::MakeFile(InRootDir, InParameters, File.GetPath().ToString(), Action, File.GetFromPath().ToString()));
+		AddFiles(InRootDir, InParameters, File.GetPath().ToString(), Action, File.GetFromPath().ToString(), InOutState.Files);
 	}
+}
+
+TArray<FString> FLoreChangelistService::MakeStagePaths(const TArray<FSCFileRef>& InFiles)
+{
+	TArray<FString> MoveSources;
+	for (const FSCFileRef& File : InFiles)
+	{
+		if (!File->GetMovedFile().IsEmpty())
+		{
+			MoveSources.Add(File->GetMovedFile());
+		}
+	}
+
+	TArray<FString> Paths;
+	Paths.Reserve(InFiles.Num());
+	for (const FSCFileRef& File : InFiles)
+	{
+		// Case-sensitive: in a case-only rename the source and the destination differ only by case.
+		const bool bMoveSource = File->IsDeleted() && MoveSources.ContainsByPredicate([&File](const FString& InSource) { return InSource.Equals(File->GetFilename(), ESearchCase::CaseSensitive); });
+		if (!bMoveSource)
+		{
+			Paths.Add(File->GetFilename());
+		}
+	}
+	return Paths;
+}
+
+TArray<FString, TInlineAllocator<2>> FLoreChangelistService::AddFiles(const FString& InRootDir, const FLoreParameters& InParameters, const FString& InRelativePath, int32 InAction, const FString& InFromPath, TArray<FSCFileRef>& InOutFiles)
+{
+	const lore_file_action_t Action = static_cast<lore_file_action_t>(InAction);
+	TArray<FString, TInlineAllocator<2>> Added = { InRelativePath };
+	InOutFiles.Add(LoreChangelistServicePrivate::MakeFile(InRootDir, InParameters, InRelativePath, Action, InFromPath));
+	if (Action == LORE_FILE_ACTION_MOVE && !InFromPath.IsEmpty())
+	{
+		Added.Add(InFromPath);
+		InOutFiles.Add(LoreChangelistServicePrivate::MakeFile(InRootDir, InParameters, InFromPath, LORE_FILE_ACTION_DELETE, FString()));
+	}
+	return Added;
 }
 
 void FLoreChangelistService::ApplyRevisionInfoEvent(FLoreEventView InEvent, const FString& InRootDir, const FLoreParameters& InParameters, FLoreWorkingState& InOutState, TArray<FString>& InOutRelativePaths)
@@ -757,8 +812,7 @@ void FLoreChangelistService::ApplyRevisionInfoEvent(FLoreEventView InEvent, cons
 			return;
 		}
 
-		InOutRelativePaths.Add(Delta.GetPath().ToString());
-		InOutState.Files.Add(LoreChangelistServicePrivate::MakeFile(InRootDir, InParameters, InOutRelativePaths.Last(), Action, Delta.GetFromPath().ToString()));
+		InOutRelativePaths.Append(AddFiles(InRootDir, InParameters, Delta.GetPath().ToString(), Action, Delta.GetFromPath().ToString(), InOutState.Files));
 	}
 	else if (FLoreMetadataEventDataView Metadata = InEvent.AsMetadata())
 	{
@@ -912,11 +966,20 @@ bool FLoreChangelistService::QueryCommittedEntries(const FString& InRootDir, con
 			}
 			const FString RelativePath = Delta.GetPath().ToString();
 			const FString FromPath = Delta.GetFromPath().ToString();
+			const bool bMoveWithSource = Action == LORE_FILE_ACTION_MOVE && !FromPath.IsEmpty();
 			FLoreCommittedEntry& Entry = OutEntries.AddDefaulted_GetRef();
 			Entry.Path = FPaths::Combine(InRootDir, RelativePath);
-			Entry.MovedFrom = Action == LORE_FILE_ACTION_MOVE && !FromPath.IsEmpty() ? FPaths::Combine(InRootDir, FromPath) : FString();
+			Entry.MovedFrom = bMoveWithSource ? FPaths::Combine(InRootDir, FromPath) : FString();
 			Entry.State = LoreChangelistServicePrivate::ToFileState(Action);
 			Entry.bIsFile = Delta.IsFile();
+			// The delete half AddFiles lists for a validated move.
+			if (bMoveWithSource && Entry.bIsFile)
+			{
+				FLoreCommittedEntry& Source = OutEntries.AddDefaulted_GetRef();
+				Source.Path = FPaths::Combine(InRootDir, FromPath);
+				Source.State = ESCFileState::Delete;
+				Source.bIsFile = true;
+			}
 		}
 	};
 
@@ -1057,6 +1120,15 @@ FLoreSubmitResult FLoreChangelistService::CommitAndPush(const FString& InRootDir
 		Output.Errors.Add(FString::Printf(TEXT("the pending files changed after validation (%d validated, %d now); validate again"), InExpectedFiles.Num(), Fresh.Files.Num()));
 		return Output;
 	}
+	if (InOptions.bCommit)
+	{
+		const FString Behind = EvaluateInstanceAtLocalHead(Fresh.Sync);
+		if (!Behind.IsEmpty())
+		{
+			Output.Errors.Add(Behind);
+			return Output;
+		}
+	}
 	if (InOptions.bPush)
 	{
 		const FString Unpushed = EvaluateUnpushedRevisions(Fresh.Sync);
@@ -1132,18 +1204,8 @@ FLoreSubmitResult FLoreChangelistService::CommitAndPush(const FString& InRootDir
 
 	Output.Failure = ELoreSubmitFailure::Commit;
 	{
-		TArray<FString> Paths;
-		for (const FSCFileRef& File : InExpectedFiles)
-		{
-			Paths.Add(File->GetFilename());
-			if (!File->GetMovedFile().IsEmpty())
-			{
-				Paths.AddUnique(File->GetMovedFile());
-			}
-		}
-
 		FLoreFileStageArgs Args;
-		Args.SetPaths(Paths);
+		Args.SetPaths(MakeStagePaths(InExpectedFiles));
 		FLoreEventCallbackConfig Callback([](FLoreEventView, uint64) {}, 0, ELoreFoldChannels::Errors | ELoreFoldChannels::Warnings);
 		FLoreResult Result = LoreCore::LoreFileStage(Globals, Args, Callback);
 		if (!Result.IsSuccess())
@@ -1492,6 +1554,12 @@ bool FLoreChangelistService::IsPushOnly() const
 	return bAllowPushWithoutChanges && bHasState && State.bIsValid && State.Files.IsEmpty() && HasLocalRevisionsToPush(State.Sync);
 }
 
+FString FLoreChangelistService::BuildPushHint(const FString& InRevision)
+{
+	return FString::Printf(TEXT("push it from SubmitTool: Push (shown while there are no pending files), or -%s -%s -%s %s"),
+		*FSubmitToolCmdLine::Validate, *FSubmitToolCmdLine::AutoSubmit, *FSubmitToolCmdLine::LoreRevision, *InRevision);
+}
+
 FString FLoreChangelistService::EvaluateSubmitRefusal(const FLoreSubmitGate& InGate, const FLoreParameters& InParameters)
 {
 	if (!InGate.RequestedRevision.IsEmpty() && !InGate.bPushOnly)
@@ -1524,6 +1592,15 @@ FString FLoreChangelistService::EvaluateSubmitRefusal(const FLoreSubmitGate& InG
 	if (!NoDepotRoot.IsEmpty())
 	{
 		return NoDepotRoot;
+	}
+
+	if (!InGate.bPushOnly)
+	{
+		const FString Behind = EvaluateInstanceAtLocalHead(InGate.Sync);
+		if (!Behind.IsEmpty())
+		{
+			return Behind;
+		}
 	}
 
 	if (InGate.bPush || InGate.bPushOnly)
@@ -1641,8 +1718,7 @@ void FLoreChangelistService::OnCommitAndPushFinished(FLoreSubmitResult&& InResul
 	{
 		UE_LOGF(LogSubmitTool, Warning, "Lore: revision %ls: %ls", *LastSubmit.Revision, *Warning);
 	}
-	const FString PushHint = FString::Printf(TEXT("push it from SubmitTool: Push (shown while there are no pending files), or -%s -%s -%s %s"),
-		*FSubmitToolCmdLine::Validate, *FSubmitToolCmdLine::AutoSubmit, *FSubmitToolCmdLine::LoreRevision, *LastSubmit.Revision);
+	const FString PushHint = BuildPushHint(LastSubmit.Revision);
 
 	if (!bInPush && Stage == ELoreSubmitStage::CommittedNotPushed && LastSubmit.Errors.IsEmpty())
 	{
