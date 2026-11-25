@@ -104,6 +104,9 @@ namespace UE::GPUTextureTransfer::Private
 				void* Handle = nullptr;
 				int Fd;
 			} External; // D3D12 and Vulkan only
+
+			/** Captures can share a texture; it stays registered until each one that registered it has unregistered it. */
+			int32 NumRegistrations = 0;
 		};
 
 	protected:
