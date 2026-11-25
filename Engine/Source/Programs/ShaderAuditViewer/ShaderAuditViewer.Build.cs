@@ -8,6 +8,9 @@ public class ShaderAuditViewer : ModuleRules
 	{
 		PublicIncludePathModuleNames.Add("Launch");
 
+		// The Mac entry point includes MacProgramDelegate.h, which needs the Cocoa headers of the platform SDK.
+		bRequiresPlatformSDK = true;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ApplicationCore",

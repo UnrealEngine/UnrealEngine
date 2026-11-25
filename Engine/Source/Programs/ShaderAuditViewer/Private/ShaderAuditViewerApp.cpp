@@ -38,6 +38,10 @@
 
 #include "TreeMapStyle.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacProgramDelegate.h"
+#endif
+
 #include "RequiredProgramMainCPPInclude.h"
 
 #define LOCTEXT_NAMESPACE "ShaderAuditViewer"
@@ -562,7 +566,53 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 
 #undef LOCTEXT_NAMESPACE
 
+#if PLATFORM_MAC
+// AppKit only delivers input while the main thread runs the NSApp loop. MacProgramDelegate runs that loop and
+// starts the viewer on a game thread; a viewer running on the main thread draws its windows but never responds.
+static TArray<FString> GMacArguments;
+static int32 GMacExitCode = 0;
+
+@interface FShaderAuditViewerAppDelegate : MacProgramDelegate
+@end
+
+@implementation FShaderAuditViewerAppDelegate
+- (void)applicationWillTerminate:(NSNotification*)Notification
+{
+	[super applicationWillTerminate:Notification];
+	// NSApp exits with code 0 after this returns, and headless runs report failure through the exit code.
+	if (GMacExitCode != 0)
+	{
+		exit(GMacExitCode);
+	}
+}
+@end
+
+static int32 RunShaderAuditViewerOnGameThread(const TCHAR*)
+{
+	// The game thread starts with the static-init task tag, which FTaskTagScope(EGameThread) must not see.
+	FTaskTagScope::SetTagNone();
+	TArray<TCHAR*> Pointers;
+	for (FString& Argument : GMacArguments)
+	{
+		Pointers.Add(Argument.GetCharArray().GetData());
+	}
+	GMacExitCode = RunShaderAuditViewer(Pointers.Num(), Pointers.GetData());
+	return GMacExitCode;
+}
+
+int main(int argc, char* argv[])
+{
+	// The viewer selects its project from argv, so it takes these instead of the delegate's joined command line.
+	for (int32 Index = 0; Index < argc; ++Index)
+	{
+		GMacArguments.Add(UTF8_TO_TCHAR(argv[Index]));
+	}
+	FShaderAuditViewerAppDelegate* Delegate = [[FShaderAuditViewerAppDelegate alloc] initWithProgramMain:RunShaderAuditViewerOnGameThread programExit:FEngineLoop::AppExit];
+	return [MacProgramDelegate mainWithArgc:argc argv:argv existingDelegate:Delegate];
+}
+#else
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 	return RunShaderAuditViewer(ArgC, ArgV);
 }
+#endif

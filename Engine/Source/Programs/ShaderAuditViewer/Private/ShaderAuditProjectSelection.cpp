@@ -186,7 +186,16 @@ namespace UE::ShaderAudit
 					]
 				]
 				.Buttons({ OpenButton, SCustomDialog::FButton(LOCTEXT("CancelProject", "Cancel")) });
+			// The modal loop keeps running through an exit request (Quit from the menu or Dock, SIGTERM), so close the picker.
+			const FDelegateHandle ExitHandle = FSlateApplication::Get().GetOnModalLoopTickEvent().AddLambda([Dialog](float)
+			{
+				if (IsEngineExitRequested())
+				{
+					Dialog->RequestDestroyWindow();
+				}
+			});
 			const int32 Choice = Dialog->ShowModal();
+			FSlateApplication::Get().GetOnModalLoopTickEvent().Remove(ExitHandle);
 			State->Combo.Reset();
 			if (Choice != 0 || !State->Selected)
 			{
