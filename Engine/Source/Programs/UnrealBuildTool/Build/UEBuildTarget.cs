@@ -8523,7 +8523,8 @@ namespace UnrealBuildTool
 
 			// If compiling with the AutoRTFM compiler, implicitly depend on the AutoRTFM runtime.
 			// Exclude Instrumentation to avoid circular dependency (Instrumentation -> AutoRTFM -> Instrumentation).
-			if (Rules.bUseAutoRTFMCompiler && moduleName != "AutoRTFM" && moduleName != "Instrumentation")
+			// Exclude external modules to avoid circular dependency in test targets (AutoRTFM -> Catch2 -> AutoRTFM).
+			if (Rules.bUseAutoRTFMCompiler && moduleName != "AutoRTFM" && moduleName != "Instrumentation" && rulesObject.Type != ModuleRules.ModuleType.External)
 			{
 				rulesObject.PrivateDependencyModuleNames.Add("AutoRTFM");
 			}
