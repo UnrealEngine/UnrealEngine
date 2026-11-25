@@ -655,6 +655,16 @@ TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatformsAny(
 	case EDiscoveredPlatformSet::CopyFromInstigator:
 		OutBuffer.Reset();
 		check(Instigator);
+		// ReachablePlatforms for legacy reasons (architecture before TargetPlatform required reachability) attempt
+		// to encode the intersection of the instigator's reachability with the edge's reachability. But when using
+		// TargetPlatform reachability, the instigator reachability is measured separately on read by
+		// CookRequestCluster. A setting of CopyFromInstigator implies that the edge's reachability property is
+		// TargetAll, so interpret TargetStaged reachability as TargetAll reachability when the caller asks for
+		// TargetStaged reachability only and the ReachablePlatforms list is CopyFromInstigator.
+		if (Reachability == EReachability::TargetStaged)
+		{
+			Reachability = EReachability::TargetAll;
+		}
 		FPackageData::GetReachablePlatformsForInstigatorAny(Reachability, COTFS, Instigator->Referencer, OutBuffer);
 		return OutBuffer;
 	default:

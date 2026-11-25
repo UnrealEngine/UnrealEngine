@@ -303,12 +303,16 @@ void FRequestCluster::PullDiscoveryQueue(TRingBuffer<FDiscoveryQueueElement>& Di
 			{
 				ImmediateAddPlatforms.Add(TargetPlatform);
 			}
-			else if (Discovery->Urgency > PackageData.GetUrgency())
+			else if (Discovery->Urgency > PackageData.GetUrgency()
+				|| Discovery->Instigator.Category == EInstigator::GeneratedPackage)
 			{
 				// For urgent requests, also add them immediately as TargetCooked reachable. Urgency greater than
 				// normal can only be set from saved packages that were hence already TargetCooked reachable; we
 				// currently rely on this so that we don't have to make another message type for them and can
 				// process them here in the DiscoveryQueue.
+				// Generated packages are added the same way. They have to be saved while their generator's
+				// FGenerationHelper is still available, and it can be released if they wait for the generator
+				// to become TargetStaged reachable.
 				// If this cluster is a TargetStaged reachability cluster, we need to add urgent cook requests
 				// as a special case in the cluster that only sets TargetCooked rather than TargetStaged.
 				if (ClusterReachability == EReachability::TargetStaged)
