@@ -17,6 +17,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/Package.h"
 
@@ -127,7 +128,10 @@ namespace NiagaraSystemUpdateContextTestsLocal
  * FNiagaraSystemUpdateContext on live instances in a simulating game world: Add(System, bReInit) followed by CommitUpdate
  * rebuilds (bReInit) or restarts (reset only) the running instances of that system, and only of that system. Catches stale
  * instances surviving a reinitialisation (they keep running against data the edit or compile replaced), a reset that does
- * not restart, and a context that disturbs instances of unrelated systems. Simulation needs a renderer, hence NonNullRHI.
+ * not restart, and a context that disturbs instances of unrelated systems. RequestCompile(bForce, UpdateContext) hands
+ * the compiled system to the caller's context instead of committing its own, so the caller's commit must rebuild the
+ * live instances; catches a compile path that leaves them running on the replaced data until something else resets them.
+ * Simulation needs a renderer, hence NonNullRHI.
  */
 BEGIN_DEFINE_SPEC(FNiagaraSystemUpdateContextSpec, "Niagara.Runtime.SystemUpdateContext",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
@@ -230,6 +234,72 @@ void FNiagaraSystemUpdateContextSpec::Define()
 
 		TestWorld.Destroy(false);
 	});
+
+#if WITH_EDITORONLY_DATA
+	It("receives the system from RequestCompile and on commit gives the system's live instances new instances built against the compiled data", [this]()
+	{
+		if (!TargetSystem.IsValid() || !OtherSystem.IsValid())
+		{
+			return;
+		}
+		// A duplicate, so the forced compile and the reinit touch no shared plugin asset.
+		TStrongObjectPtr<UNiagaraSystem> CompiledSystem(DuplicateObject<UNiagaraSystem>(TargetSystem.Get(), GetTransientPackage()));
+		if (!TestTrue(TEXT("Fixture: the template duplicates"), CompiledSystem.IsValid()))
+		{
+			return;
+		}
+		CompiledSystem->SetFlags(RF_Transient);
+		ON_SCOPE_EXIT
+		{
+			CompiledSystem->MarkAsGarbage();
+		};
+		CompiledSystem->RequestCompile(/*bForce*/ false);
+		CompiledSystem->WaitForCompilationComplete(true, false);
+		if (!TestTrue(TEXT("Fixture: the duplicate compiles and is ready to run"), CompiledSystem->IsReadyToRun()))
+		{
+			return;
+		}
+
+		FNiagaraRuntimeTestWorld TestWorld(EWorldType::Game);
+		FUpdateContextScene Scene;
+		if (!Scene.Create(*this, TestWorld, CompiledSystem.Get(), OtherSystem.Get()))
+		{
+			return;
+		}
+		const FInstanceSnapshot BeforeA = FInstanceSnapshot::Take(Scene.TargetA);
+		const FInstanceSnapshot BeforeB = FInstanceSnapshot::Take(Scene.TargetB);
+		const FInstanceSnapshot BeforeOther = FInstanceSnapshot::Take(Scene.Other);
+		const uint32 RevisionBefore = CompiledSystem->GetInstanceRevision();
+
+		FNiagaraSystemUpdateContext UpdateContext;
+		TestTrue(TEXT("The forced request launches compilation"), CompiledSystem->RequestCompile(/*bForce*/ true, &UpdateContext));
+		const FInstanceSnapshot PendingA = FInstanceSnapshot::Take(Scene.TargetA);
+		const FInstanceSnapshot PendingB = FInstanceSnapshot::Take(Scene.TargetB);
+		TestTrue(TEXT("RequestCompile preserves the first live instance until the caller commits"), PendingA.bValid && PendingA.Id == BeforeA.Id);
+		TestTrue(TEXT("RequestCompile preserves the second live instance until the caller commits"), PendingB.bValid && PendingB.Id == BeforeB.Id);
+		TestEqual(TEXT("RequestCompile preserves the revision until the caller commits"), CompiledSystem->GetInstanceRevision(), RevisionBefore);
+		TestTrue(TEXT("RequestCompile adds the compiled system to the given context for a reinit"), UpdateContext.IsSystemAdded(CompiledSystem.Get(), /*bReInit*/ true));
+		UpdateContext.CommitUpdate();
+
+		const FInstanceSnapshot AfterA = FInstanceSnapshot::Take(Scene.TargetA);
+		const FInstanceSnapshot AfterB = FInstanceSnapshot::Take(Scene.TargetB);
+		const FInstanceSnapshot AfterOther = FInstanceSnapshot::Take(Scene.Other);
+		TestTrue(TEXT("The commit gives the first component of the compiled system a new instance"), AfterA.bValid && AfterA.Id != BeforeA.Id);
+		TestTrue(TEXT("The commit gives the second component of the compiled system a new instance"), AfterB.bValid && AfterB.Id != BeforeB.Id);
+		TestTrue(TEXT("The commit and compilation advance the system's instance revision"), CompiledSystem->GetInstanceRevision() != RevisionBefore);
+		TestTrue(TEXT("The commit keeps the instance of a component on another system"), AfterOther.bValid && AfterOther.Id == BeforeOther.Id);
+		TestEqual(TEXT("The commit does not restart the instance of a component on another system"), AfterOther.Age, BeforeOther.Age);
+
+		CompiledSystem->WaitForCompilationComplete(true, false);
+		TestWorld.Tick(3.0f * TickStep, TickStep);
+		FNiagaraSystemInstance* Rebuilt = GetInstance(Scene.TargetA);
+		TestTrue(TEXT("Once the compile lands the compiled system is ready to run"), CompiledSystem->IsReadyToRun());
+		TestTrue(TEXT("After the compile lands the component runs an instance built against the current compiled data"),
+			Scene.TargetA->IsActive() && Rebuilt != nullptr && !Rebuilt->IsBuiltAgainstStaleSystem() && Rebuilt->GetAge() > 0.0f);
+
+		TestWorld.Destroy(false);
+	});
+#endif
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
