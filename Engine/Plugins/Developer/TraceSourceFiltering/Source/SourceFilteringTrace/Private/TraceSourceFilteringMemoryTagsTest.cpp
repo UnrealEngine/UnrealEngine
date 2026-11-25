@@ -144,7 +144,7 @@ namespace UE::TraceSourceFiltering::Tests
 	{
 		if (!FLowLevelMemTracker::IsEnabled() && !IsMemoryTraceTaggingAllocations())
 		{
-			Test.AddWarning(TEXT("LLM and memory tracing are disabled. Run with -llm or -trace=memory to validate the SourceFilteringTrace memory tag scopes."));
+			Test.AddInfo(TEXT("Skipped: LLM and memory tracing are both disabled. Run with -llm or -trace=memory to validate the SourceFilteringTrace memory tag scopes."));
 			return false;
 		}
 		return true;
@@ -154,7 +154,7 @@ namespace UE::TraceSourceFiltering::Tests
 	{
 		if (!FLowLevelMemTracker::IsEnabled())
 		{
-			Test.AddWarning(TEXT("LLM is disabled, run with -llm to validate the memory attributed to the SourceFilteringTrace memory tag."));
+			Test.AddInfo(TEXT("Skipped: LLM is disabled. Run with -llm to validate the memory attributed to the SourceFilteringTrace memory tag."));
 			return false;
 		}
 		return true;
