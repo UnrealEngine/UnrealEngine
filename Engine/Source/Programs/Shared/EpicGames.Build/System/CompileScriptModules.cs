@@ -64,7 +64,16 @@ namespace UnrealBuildBase
 			private readonly ILogger _logger;
 			private readonly ConcurrentDictionary<string, DateTime> _writeTimes = [];
 			private readonly ConcurrentDictionary<string, ulong> _fileHashes = [];
-			private readonly string _buildRecordDirectory;
+			/// <summary>
+			/// Gets the directory holding the build records of the projects under a base directory
+			/// </summary>
+			private readonly Func<DirectoryReference, DirectoryReference> _getBuildRecordDirectory;
+
+			/// <summary>
+			/// Gets the hash of the deps.json of the host whose assemblies a project's build leaves out, if any
+			/// </summary>
+			private readonly Func<FileReference, ulong?> _getHostDepsFileHash;
+
 			private Dictionary<FileReference, CsProjBuildRecordEntry> _validBuildRecords = [];
 			private Dictionary<FileReference, CsProjBuildRecordEntry> _reusableBuildRecords = [];
 			private Dictionary<FileReference, CsProjBuildRecordEntry> _invalidBuildRecords = [];
@@ -84,17 +93,35 @@ namespace UnrealBuildBase
 			public Hook(ILogger inLogger, Rules.RulesFileType inRulesFileType)
 			{
 				_logger = inLogger;
+				string buildRecordDirectory;
 				switch (inRulesFileType)
 				{
 					case Rules.RulesFileType.AutomationModule:
-						_buildRecordDirectory = "ScriptModules";
+						buildRecordDirectory = "ScriptModules";
 						break;
 					case Rules.RulesFileType.UbtPlugin:
-						_buildRecordDirectory = "ScriptModules.UBT";
+						buildRecordDirectory = "ScriptModules.UBT";
 						break;
 					default:
 						throw new ArgumentException("Unexpected rules file type");
 				}
+				_getBuildRecordDirectory = basePath => DirectoryReference.Combine(basePath, "Intermediate", buildRecordDirectory);
+				_getHostDepsFileHash = GetPluginHostDepsFileHash;
+			}
+
+			/// <summary>
+			/// Initializes a new instance of the <see cref="Hook"/> class for projects built outside a script module
+			/// build, whose build records are all in one directory.
+			/// </summary>
+			/// <param name="logger">Logger for output</param>
+			/// <param name="buildRecordDirectory">Directory holding the build records</param>
+			public Hook(ILogger logger, DirectoryReference buildRecordDirectory)
+			{
+				_logger = logger;
+				_getBuildRecordDirectory = _ => buildRecordDirectory;
+
+				// Only a script module build gives UnrealEngine.CSharp.targets a host whose assemblies to leave out
+				_getHostDepsFileHash = _ => null;
 			}
 
 			public DateTime GetLastWriteTime(DirectoryReference basePath, string relativeFilePath)
@@ -122,6 +149,16 @@ namespace UnrealBuildBase
 
 			public ulong? GetHostDepsFileHash(FileReference projectFile)
 			{
+				return _getHostDepsFileHash(projectFile);
+			}
+
+			/// <summary>
+			/// Gets the hash of the running host's deps.json for a project a script module build builds as a plugin.
+			/// </summary>
+			/// <param name="projectFile">The project file</param>
+			/// <returns>The hash, or null if the project isn't a plugin or the host has no deps.json</returns>
+			private static ulong? GetPluginHostDepsFileHash(FileReference projectFile)
+			{
 				// The projects UnrealEngine.CSharp.targets marks IsUnrealPluginProject, the ones it leaves the host's assemblies out of
 				bool isPluginProject = projectFile.FullName.EndsWith(".automation.csproj", StringComparison.OrdinalIgnoreCase)
 					|| projectFile.FullName.EndsWith(".ubtplugin.csproj", StringComparison.OrdinalIgnoreCase);
@@ -130,7 +167,7 @@ namespace UnrealBuildBase
 
 			public DirectoryReference GetBuildRecordDirectory(DirectoryReference basePath)
 			{
-				return DirectoryReference.Combine(basePath, "Intermediate", _buildRecordDirectory);
+				return _getBuildRecordDirectory(basePath);
 			}
 
 			public void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords, IReadOnlyCollection<FileReference> projectPaths)
@@ -466,6 +503,92 @@ namespace UnrealBuildBase
 		}
 
 		/// <summary>
+		/// Writes the build records of a project about to be built outside a script module build, and of every project
+		/// it references, describing what the build will read, for <see cref="CompleteBuildRecords"/> to finish once
+		/// the build succeeds.
+		/// </summary>
+		/// <param name="projectFile">Project about to be built</param>
+		/// <param name="pendingDirectory">Directory to write the build records to until the build succeeds</param>
+		/// <param name="globalProperties">Global properties the project is built with, such as Configuration</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>
+		/// True if a record was written for the project and every project it references, false if one couldn't be
+		/// evaluated, which has been logged
+		/// </returns>
+		public static bool WritePendingBuildRecords(
+			FileReference projectFile,
+			DirectoryReference pendingDirectory,
+			IReadOnlyDictionary<string, string> globalProperties,
+			ILogger logger)
+		{
+			if (DirectoryReference.Exists(pendingDirectory))
+			{
+				DirectoryReference.Delete(pendingDirectory, true);
+			}
+			return CsProjBuilder.WritePendingBuildRecords([projectFile], pendingDirectory, globalProperties, new Hook(logger, pendingDirectory), logger);
+		}
+
+		/// <summary>
+		/// Finishes the build records <see cref="WritePendingBuildRecords"/> wrote once the project has been built
+		/// successfully, and moves them to the directory <see cref="FindOutOfDateReason"/> checks.
+		/// </summary>
+		/// <param name="projectFile">Project that was built</param>
+		/// <param name="pendingDirectory">Directory holding the pending build records, which is deleted</param>
+		/// <param name="buildRecordDirectory">Directory to write the finished build records to</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>True if there is a record for the project and every project it references</returns>
+		public static bool CompleteBuildRecords(
+			FileReference projectFile,
+			DirectoryReference pendingDirectory,
+			DirectoryReference buildRecordDirectory,
+			ILogger logger)
+		{
+			Dictionary<FileReference, CsProjBuildRecordEntry> pendingRecords = [];
+			LoadBuildRecords(pendingDirectory, pendingRecords, logger);
+			bool complete = CsProjBuilder.CompleteBuildRecords(pendingRecords, [projectFile], buildRecordDirectory, new Hook(logger, buildRecordDirectory), logger);
+			if (DirectoryReference.Exists(pendingDirectory))
+			{
+				DirectoryReference.Delete(pendingDirectory, true);
+			}
+			return complete;
+		}
+
+		/// <summary>
+		/// Checks whether a project built outside a script module build, and every project it references, are still
+		/// built from what the records <see cref="CompleteBuildRecords"/> wrote say. The records don't keep the global
+		/// properties the build had, so builds with different ones need separate directories.
+		/// </summary>
+		/// <param name="projectFile">Project to check</param>
+		/// <param name="buildRecordDirectory">Directory holding the build records</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>
+		/// Why the project is out of date, or null if it isn't. In an installed engine, the records of projects under
+		/// the engine directory are taken to be valid without being checked, as they are for script modules.
+		/// </returns>
+		public static string? FindOutOfDateReason(FileReference projectFile, DirectoryReference buildRecordDirectory, ILogger logger)
+		{
+			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = [];
+			LoadBuildRecords(buildRecordDirectory, buildRecords, logger);
+			ValidateBuildRecords(buildRecords, [projectFile], new Hook(logger, buildRecordDirectory), logger);
+
+			if (!buildRecords.TryGetValue(projectFile, out CsProjBuildRecordEntry? entry))
+			{
+				return $"{projectFile.GetFileName()} has no build record";
+			}
+			if (entry.Status == CsProjBuildRecordStatus.Valid)
+			{
+				return null;
+			}
+
+			// A record that fails its own checks is why those referencing it are out of date
+			CsProjBuildRecordEntry cause = buildRecords.Values
+				.Where(x => x.Status == CsProjBuildRecordStatus.Invalid)
+				.OrderBy(x => x.ProjectFile.FullName, StringComparer.Ordinal)
+				.FirstOrDefault() ?? entry;
+			return $"{cause.ProjectFile.GetFileName()}: {cause.InvalidReason}";
+		}
+
+		/// <summary>
 		/// Locates script modules, builds them if necessary, returns set of .dll files
 		/// </summary>
 		/// <param name="rulesFileType"></param>
@@ -614,45 +737,57 @@ namespace UnrealBuildBase
 
 			foreach (DirectoryReference directory in baseDirectories)
 			{
-				DirectoryReference intermediateDirectory = hook.GetBuildRecordDirectory(directory);
-				if (!DirectoryReference.Exists(intermediateDirectory))
-				{
-					continue;
-				}
-
-				foreach (FileReference jsonFile in DirectoryReference.EnumerateFiles(intermediateDirectory, "*.json"))
-				{
-					CsProjBuildRecord? buildRecord = default;
-
-					// filesystem errors or json parsing might result in an exception. If that happens, we fall back to the
-					// slower path - if compiling, buildrecord files will be re-generated; other filesystem errors may persist
-					try
-					{
-						buildRecord = JsonSerializer.Deserialize(FileReference.ReadAllText(jsonFile), CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord);
-						logger.LogTrace("Loaded script module build record {JsonFile}", jsonFile);
-					}
-					catch (Exception ex)
-					{
-						logger.LogWarning(ex, "[{JsonFile}] Failed to load build record: {Message}", jsonFile, ex.Message);
-					}
-
-					if (buildRecord != null && buildRecord.ProjectPath != null)
-					{
-						CsProjBuildRecordEntry entry = new(
-							new(Path.GetFullPath(buildRecord.ProjectPath, jsonFile.Directory.FullName)),
-							jsonFile,
-							buildRecord);
-						loadedBuildRecords.Add(entry.ProjectFile, entry);
-					}
-					else
-					{
-						// Delete the invalid build record
-						logger.LogWarning("Deleting invalid build record {JsonFile}", jsonFile);
-					}
-				}
+				LoadBuildRecords(hook.GetBuildRecordDirectory(directory), loadedBuildRecords, logger);
 			}
 
 			return loadedBuildRecords;
+		}
+
+		/// <summary>
+		/// Loads the build record .json files in a directory, if it exists
+		/// </summary>
+		/// <param name="buildRecordDirectory">Directory holding the build records</param>
+		/// <param name="loadedBuildRecords">
+		/// Build records loaded so far, keyed by project file, to which these are added
+		/// </param>
+		/// <param name="logger">Logger for output</param>
+		private static void LoadBuildRecords(DirectoryReference buildRecordDirectory, Dictionary<FileReference, CsProjBuildRecordEntry> loadedBuildRecords, ILogger logger)
+		{
+			if (!DirectoryReference.Exists(buildRecordDirectory))
+			{
+				return;
+			}
+
+			foreach (FileReference jsonFile in DirectoryReference.EnumerateFiles(buildRecordDirectory, "*.json"))
+			{
+				CsProjBuildRecord? buildRecord = default;
+
+				// filesystem errors or json parsing might result in an exception. If that happens, we fall back to the
+				// slower path - if compiling, buildrecord files will be re-generated; other filesystem errors may persist
+				try
+				{
+					buildRecord = JsonSerializer.Deserialize(FileReference.ReadAllText(jsonFile), CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord);
+					logger.LogTrace("Loaded script module build record {JsonFile}", jsonFile);
+				}
+				catch (Exception ex)
+				{
+					logger.LogWarning(ex, "[{JsonFile}] Failed to load build record: {Message}", jsonFile, ex.Message);
+				}
+
+				if (buildRecord != null && buildRecord.ProjectPath != null)
+				{
+					CsProjBuildRecordEntry entry = new(
+						new(Path.GetFullPath(buildRecord.ProjectPath, jsonFile.Directory.FullName)),
+						jsonFile,
+						buildRecord);
+					loadedBuildRecords.Add(entry.ProjectFile, entry);
+				}
+				else
+				{
+					// Delete the invalid build record
+					logger.LogWarning("Deleting invalid build record {JsonFile}", jsonFile);
+				}
+			}
 		}
 
 		/// <summary>

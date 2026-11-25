@@ -9,6 +9,7 @@ using System.IO;
 using System.IO.Hashing;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -78,45 +79,105 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
-		/// Builds multiple projects.  This is the internal implementation invoked after the MS build path is set
+		/// Writes build records of projects about to be built some other way than <see cref="Build"/>, and of every
+		/// project they reference, for <see cref="CompleteBuildRecords"/> to finish once they are built. As
+		/// <see cref="Build"/> does, the projects are evaluated before the build, so that a file added or removed
+		/// during the build differs from the records; so are the hashes of their dependencies, so that one changed
+		/// after its project's target was written does too.
 		/// </summary>
-		/// <param name="foundProjects">Collection of project to be built</param>
-		/// <param name="forceCompile">If true, force the compilation of the projects</param>
-		/// <param name="buildSuccess">Set to true/false depending on if all projects compiled or are up-to-date</param>
+		/// <param name="projects">Projects about to be built</param>
+		/// <param name="pendingDirectory">Directory to write the records to until the build succeeds</param>
+		/// <param name="globalProperties">Global properties the projects are built with</param>
 		/// <param name="hook">Interface to fetch data about the building environment</param>
-		/// <param name="baseDirectories">Base directories of the engine and project</param>
-		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building projects. Each value is joined into a semicolon-delimited property value.</param>
 		/// <param name="logger">Destination logger</param>
-		private static Dictionary<FileReference, CsProjBuildRecordEntry> BuildInternal(HashSet<FileReference> foundProjects,
-			bool forceCompile, out bool buildSuccess, ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
-			IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties, ILogger logger)
+		/// <returns>
+		/// True if a record was written for every project and every project it references, false if one couldn't be
+		/// evaluated, which has been logged
+		/// </returns>
+		public static bool WritePendingBuildRecords(
+			IReadOnlyCollection<FileReference> projects,
+			DirectoryReference pendingDirectory,
+			IReadOnlyDictionary<string, string> globalProperties,
+			ICsProjBuildHook hook,
+			ILogger logger)
 		{
-			Stopwatch stopwatch = Stopwatch.StartNew();
-			Dictionary<string, string> globalProperties = CreateGlobalProperties(hook, customGlobalProperties);
+			MsBuildSupport.RegisterMsBuildPath(hook);
+			return WritePendingBuildRecordsInternal(projects, pendingDirectory, globalProperties, hook, logger);
+		}
 
-			ConcurrentDictionary<FileReference, CsProjBuildRecordEntry> buildRecords = new(hook.ValidBuildRecords);
-
-			// Projects that are invalid only because a referenced project is stale have an unchanged csproj;
-			// reuse their existing build record instead of paying for an msbuild evaluation. They are still
-			// rebuilt below, and their records are refreshed and rewritten after the build.
-			foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> reusable in hook.ReusableBuildRecords)
+		/// <summary>
+		/// Finishes build records from <see cref="WritePendingBuildRecords"/> once their projects have been built
+		/// successfully, with what the build wrote, and writes them to the directory they are checked in
+		/// </summary>
+		/// <param name="pendingRecords">
+		/// The pending records, keyed by project file, which are moved to the new directory
+		/// </param>
+		/// <param name="projects">Projects that were built</param>
+		/// <param name="buildRecordDirectory">Directory to write the finished records to</param>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		/// <param name="logger">Destination logger</param>
+		/// <returns>True if there is a record for every project and every project it references</returns>
+		public static bool CompleteBuildRecords(
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> pendingRecords,
+			IReadOnlyCollection<FileReference> projects,
+			DirectoryReference buildRecordDirectory,
+			ICsProjBuildHook hook,
+			ILogger logger)
+		{
+			DirectoryReference.CreateDirectory(buildRecordDirectory);
+			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = [];
+			foreach (CsProjBuildRecordEntry pending in pendingRecords.Values)
 			{
-				buildRecords.TryAdd(reusable.Key, reusable.Value);
+				pending.BuildRecord.ProjectPath = ToRecordPath(Path.GetRelativePath(buildRecordDirectory.FullName, pending.ProjectFile.FullName));
+				FileReference buildRecordFile = FileReference.Combine(buildRecordDirectory, pending.ProjectFile.GetFileName()).ChangeExtension(".json");
+				buildRecords.Add(pending.ProjectFile, new CsProjBuildRecordEntry(pending.ProjectFile, buildRecordFile, pending.BuildRecord));
 			}
 
-			// Projects referenced by reused records must still be considered for evaluation - they are what
-			// invalidated the reused records in the first place and will not be discovered by loading
-			IEnumerable<FileReference> reusableReferences = hook.ReusableBuildRecords.Values
-				.SelectMany(x => x.BuildRecord.DirectProjectReferences
-					.Select(r => new FileReference(Path.GetFullPath(r, x.ProjectFile.Directory.FullName))));
+			// The dependency hashes from before the build are kept
+			UpdateTargetTimesAndHashes(buildRecords.Values);
+			RecordSuccessfulBuild(buildRecords, hook);
+			WriteBuildRecordFiles(buildRecords.Values, logger);
+			return AreAllRecorded(projects, buildRecords);
+		}
 
-			IEnumerable<FileReference> outOfDateProjects = foundProjects.Except(buildRecords.Keys).Distinct();
+		/// <summary>
+		/// Projects evaluated by <see cref="CreateBuildRecords"/>
+		/// </summary>
+		/// <param name="All">Every project evaluated</param>
+		/// <param name="PlatformSpecific">Those with a platform-specific target framework</param>
+		/// <param name="Skipped">Those whose target framework isn't built directly</param>
+		private readonly record struct EvaluatedProjects(
+			ICollection<FileReference> All,
+			IReadOnlyCollection<FileReference> PlatformSpecific,
+			IReadOnlyCollection<FileReference> Skipped);
 
+		/// <summary>
+		/// Evaluates projects, and every project they reference that has no build record, and generates a build record
+		/// for each
+		/// </summary>
+		/// <param name="projectsToLoad">Projects to evaluate, other than those with a build record</param>
+		/// <param name="buildRecords">
+		/// Build records of the projects not to evaluate, to which the generated records are added
+		/// </param>
+		/// <param name="globalProperties">Global properties to evaluate the projects with</param>
+		/// <param name="getBuildRecordFile">Gets the file a project's build record is written to</param>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		/// <param name="logger">Destination logger</param>
+		/// <returns>The projects evaluated</returns>
+		private static EvaluatedProjects CreateBuildRecords(
+			IEnumerable<FileReference> projectsToLoad,
+			ConcurrentDictionary<FileReference, CsProjBuildRecordEntry> buildRecords,
+			Dictionary<string, string> globalProperties,
+			Func<FileReference, FileReference> getBuildRecordFile,
+			ICsProjBuildHook hook,
+			ILogger logger)
+		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
 			using ProjectCollection projectCollection = new(globalProperties);
 			ConcurrentDictionary<FileReference, Project> projects = new();
 			ConcurrentDictionary<Project, ProbeRecordingFileSystem> evaluationProbes = new(ReferenceEqualityComparer.Instance);
 			ConcurrentBag<FileReference> platformSpecificProjects = [];
-			
+
 			// Projects whose TargetFramework we don't build directly (e.g. netstandard2.0
 			// Roslyn analyzers, or platform-restricted frameworks on the wrong host). We
 			// still load and generate build records for these so that consumers' build
@@ -125,11 +186,9 @@ namespace EpicGames.MsBuild
 			// dependencies automatically.
 			// @todo Should we really be skipping netstandard projects in all cases?
 			ConcurrentBag<FileReference> skippedProjects = [];
-			logger.LogDebug("Setup {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, stopwatch.Elapsed.TotalSeconds);
 
-			stopwatch.Restart();
 			// Load all found projects
-			IEnumerable<FileReference> toProcess = outOfDateProjects.Concat(reusableReferences).Except(buildRecords.Keys).Distinct();
+			IEnumerable<FileReference> toProcess = projectsToLoad.Except(buildRecords.Keys).Distinct();
 			while (toProcess.Any())
 			{
 				ConcurrentBag<FileReference> referencedProjects = [];
@@ -197,9 +256,9 @@ namespace EpicGames.MsBuild
 			}
 			logger.LogDebug("Load {Count} projects time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
 
-			// generate a BuildRecord for each loaded project - the gathered information will be used to determine if the project is
-			// out of date, and if building this project can be skipped. It is also used to populate Intermediate/ScriptModules after the
-			// build completes
+			// generate a BuildRecord for each loaded project - the gathered information will be used to determine if
+			// the project is out of date, and if building this project can be skipped. It is also what is written to
+			// the project's build record file once the project is built
 			stopwatch.Restart();
 			Parallel.ForEach(projects.Values, (project) =>
 			{
@@ -210,7 +269,7 @@ namespace EpicGames.MsBuild
 				string targetPath = ToRecordPath(Path.GetRelativePath(project.DirectoryPath, project.ExpandString(project.GetPropertyValue("TargetPath"))));
 
 				FileReference projectPath = new(project.FullPath);
-				FileReference buildRecordPath = ConstructBuildRecordPath(hook, projectPath, baseDirectories);
+				FileReference buildRecordPath = getBuildRecordFile(projectPath);
 
 				// The obj/.../ref copy that referencing projects compile against, rewritten only when the public API changes
 				// (CopyRefAssembly); empty for a project that produces no reference assembly
@@ -225,19 +284,6 @@ namespace EpicGames.MsBuild
 					IsPluginProject = String.Equals(project.GetPropertyValue("IsUnrealPluginProject"), "true", StringComparison.OrdinalIgnoreCase),
 					ProjectPath = ToRecordPath(Path.GetRelativePath(buildRecordPath.Directory.FullName, project.FullPath))
 				};
-
-				// A plugin's existing deps.json has no record to vouch for it any more, and the SDK only writes one that is missing
-				// or older than its inputs, so it's deleted for the build to write it again: the fresh record has no deps.json hash,
-				// so it never validates and the project is built. Projects skipped for their framework aren't built, so keep theirs.
-				if (buildRecord.IsPluginProject && !skippedProjects.Contains(projectPath))
-				{
-					FileReference depsFile = FileReference.Combine(projectPath.Directory, Path.ChangeExtension(targetPath, ".deps.json"));
-					if (FileReference.Exists(depsFile))
-					{
-						logger.LogDebug("Deleting \"{DepsFile}\", which no build record vouches for", depsFile);
-						FileReference.Delete(depsFile);
-					}
-				}
 
 				// the .csproj
 				buildRecord.Dependencies.Add(ToRecordPath(Path.GetRelativePath(project.DirectoryPath, project.FullPath)));
@@ -321,6 +367,63 @@ namespace EpicGames.MsBuild
 			UpdateAllProjectReferences(buildRecords);
 
 			logger.LogDebug("Generate {Count} projects build records time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
+			return new EvaluatedProjects(projects.Keys, platformSpecificProjects, skippedProjects);
+		}
+
+		/// <summary>
+		/// Builds multiple projects.  This is the internal implementation invoked after the MS build path is set
+		/// </summary>
+		/// <param name="foundProjects">Collection of project to be built</param>
+		/// <param name="forceCompile">If true, force the compilation of the projects</param>
+		/// <param name="buildSuccess">Set to true/false depending on if all projects compiled or are up-to-date</param>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		/// <param name="baseDirectories">Base directories of the engine and project</param>
+		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building projects. Each value is joined into a semicolon-delimited property value.</param>
+		/// <param name="logger">Destination logger</param>
+		private static Dictionary<FileReference, CsProjBuildRecordEntry> BuildInternal(HashSet<FileReference> foundProjects,
+			bool forceCompile, out bool buildSuccess, ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
+			IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties, ILogger logger)
+		{
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			Dictionary<string, string> globalProperties = CreateGlobalProperties(hook, customGlobalProperties);
+
+			ConcurrentDictionary<FileReference, CsProjBuildRecordEntry> buildRecords = new(hook.ValidBuildRecords);
+
+			// Projects that are invalid only because a referenced project is stale have an unchanged csproj;
+			// reuse their existing build record instead of paying for an msbuild evaluation. They are still
+			// rebuilt below, and their records are refreshed and rewritten after the build.
+			foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> reusable in hook.ReusableBuildRecords)
+			{
+				buildRecords.TryAdd(reusable.Key, reusable.Value);
+			}
+
+			// Projects referenced by reused records must still be considered for evaluation - they are what
+			// invalidated the reused records in the first place and will not be discovered by loading
+			IEnumerable<FileReference> reusableReferences = hook.ReusableBuildRecords.Values
+				.SelectMany(x => x.BuildRecord.DirectProjectReferences
+					.Select(r => new FileReference(Path.GetFullPath(r, x.ProjectFile.Directory.FullName))));
+
+			IEnumerable<FileReference> outOfDateProjects = foundProjects.Except(buildRecords.Keys).Distinct();
+			logger.LogDebug("Setup {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, stopwatch.Elapsed.TotalSeconds);
+
+			EvaluatedProjects evaluatedProjects = CreateBuildRecords(
+				outOfDateProjects.Concat(reusableReferences), buildRecords, globalProperties, x => ConstructBuildRecordPath(hook, x, baseDirectories), hook, logger);
+
+			// A plugin's existing deps.json has no record to vouch for it any more, and the SDK only writes one that is missing
+			// or older than its inputs, so it's deleted for the build to write it again: the fresh record has no deps.json hash,
+			// so it never validates and the project is built. Projects skipped for their framework aren't built, so keep theirs.
+			foreach (FileReference projectPath in evaluatedProjects.All.Except(evaluatedProjects.Skipped))
+			{
+				if (buildRecords.TryGetValue(projectPath, out CsProjBuildRecordEntry? loadedEntry) && loadedEntry.BuildRecord is { IsPluginProject: true, TargetPath: string targetPath })
+				{
+					FileReference depsFile = FileReference.Combine(projectPath.Directory, Path.ChangeExtension(targetPath, ".deps.json"));
+					if (FileReference.Exists(depsFile))
+					{
+						logger.LogDebug("Deleting \"{DepsFile}\", which no build record vouches for", depsFile);
+						FileReference.Delete(depsFile);
+					}
+				}
+			}
 
 			// Ensure no projects are set to the same OutputPath, as this will cause build issues with multiprocess compiling
 			{
@@ -344,12 +447,12 @@ namespace EpicGames.MsBuild
 			if (forceCompile)
 			{
 				logger.LogDebug("Script modules will build: '-Compile' on command line");
-				outOfDateProjects = projects.Keys;
+				outOfDateProjects = evaluatedProjects.All;
 			}
 			else
 			{
 				stopwatch.Restart();
-				hook.ValidateRecursively(buildRecords.ToDictionary(), [.. projects.Keys]);
+				hook.ValidateRecursively(buildRecords.ToDictionary(), [.. evaluatedProjects.All]);
 
 				// Projects whose previously recorded state was invalid must be rebuilt even when their freshly
 				// generated record validates: a fresh record is derived from the current on-disk state and
@@ -387,7 +490,7 @@ namespace EpicGames.MsBuild
 						}
 					}
 				}
-				logger.LogDebug("Validate {Count} projects time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
+				logger.LogDebug("Validate {Count} projects time: {TimeSeconds:0.00} s", evaluatedProjects.All.Count, stopwatch.Elapsed.TotalSeconds);
 
 				// Select the projects that have been found to be out of date, including reused records that
 				// only need rebuilding because a referenced project changed
@@ -400,11 +503,11 @@ namespace EpicGames.MsBuild
 			// we try to rebuild it the result is that skipped project failing to build, and
 			// projects that depend on the skipped project will be recompiled when they didn't
 			// need to be.
-			outOfDateProjects = outOfDateProjects.Except(skippedProjects);
+			outOfDateProjects = outOfDateProjects.Except(evaluatedProjects.Skipped);
 
 			if (outOfDateProjects.Any())
 			{
-				IEnumerable<FileReference> singleBuildProjects = outOfDateProjects.Intersect(platformSpecificProjects);
+				IEnumerable<FileReference> singleBuildProjects = outOfDateProjects.Intersect(evaluatedProjects.PlatformSpecific);
 				List<FileReference> wrapperProjects = [.. outOfDateProjects.Except(singleBuildProjects)];
 				List<FileReference> changedProjects = [.. wrapperProjects.Where(x => buildRecords.TryGetValue(x, out CsProjBuildRecordEntry? entry) && entry.Status == CsProjBuildRecordStatus.Invalid)];
 
@@ -491,10 +594,72 @@ namespace EpicGames.MsBuild
 				buildSuccess = true;
 			}
 
-			bool buildSuccessLocal = buildSuccess;
-			Parallel.ForEach(buildRecords.Values, entry =>
+			UpdateTargetTimesAndHashes(buildRecords.Values);
+			if (buildSuccess)
 			{
-				// Update the target times and hashes
+				RecordSuccessfulBuild(buildRecords, hook);
+			}
+			WriteBuildRecordFiles(buildRecords.Values, logger);
+
+			// todo: re-verify build records after a build to verify that everything is actually up to date
+
+			// even if only a subset was built, this function returns the full list of target assembly paths
+			return buildRecords.Where(x => foundProjects.Contains(x.Key)).ToDictionary();
+		}
+
+		/// <summary>
+		/// Writes build records of projects about to be built. This is the implementation invoked after the MS build
+		/// path is set, and isn't inlined, since MSBuild's assemblies can only load once it is.
+		/// </summary>
+		/// <param name="projects">Projects about to be built</param>
+		/// <param name="pendingDirectory">Directory to write the records to until the build succeeds</param>
+		/// <param name="globalProperties">Global properties the projects are built with</param>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		/// <param name="logger">Destination logger</param>
+		/// <returns>
+		/// True if a record was written for every project and every project it references, false if one couldn't be
+		/// evaluated, which has been logged
+		/// </returns>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static bool WritePendingBuildRecordsInternal(
+			IReadOnlyCollection<FileReference> projects,
+			DirectoryReference pendingDirectory,
+			IReadOnlyDictionary<string, string> globalProperties,
+			ICsProjBuildHook hook,
+			ILogger logger)
+		{
+			DirectoryReference.CreateDirectory(pendingDirectory);
+			ConcurrentDictionary<FileReference, CsProjBuildRecordEntry> buildRecords = new();
+			CreateBuildRecords(projects, buildRecords, new Dictionary<string, string>(globalProperties), x => FileReference.Combine(pendingDirectory, x.GetFileName()).ChangeExtension(".json"), hook, logger);
+
+			// Unlike Build's, these records are only finished after a successful build, so hashing now can't make a
+			// record vouch for sources a failed build never compiled
+			Parallel.ForEach(buildRecords.Values, entry => RecordDependencyHashes(entry, hook));
+			WriteBuildRecordFiles(buildRecords.Values, logger);
+			return AreAllRecorded(projects, buildRecords);
+		}
+
+		/// <summary>
+		/// Whether there is a build record for every project and every project it references. A project that failed to
+		/// load has none, though those referencing it still list it.
+		/// </summary>
+		/// <param name="projects">Projects to look for</param>
+		/// <param name="buildRecords">Build records, keyed by project file</param>
+		/// <returns>True if every record is there</returns>
+		private static bool AreAllRecorded(IEnumerable<FileReference> projects, IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords)
+		{
+			return projects.All(project => buildRecords.TryGetValue(project, out CsProjBuildRecordEntry? entry)
+				&& entry.BuildRecord.AllProjectReferences.All(x => buildRecords.ContainsKey(FileReference.Combine(project.Directory, x.ProjectPath))));
+		}
+
+		/// <summary>
+		/// Updates each build record with the write time and content hash of its project's target, as built
+		/// </summary>
+		/// <param name="entries">Build records of the built projects and of everything they reference</param>
+		private static void UpdateTargetTimesAndHashes(IEnumerable<CsProjBuildRecordEntry> entries)
+		{
+			Parallel.ForEach(entries, entry =>
+			{
 				FileReference fullPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath!);
 				DateTime targetWriteTime = FileReference.GetLastWriteTime(fullPath);
 				if (entry.BuildRecord.TargetHash == null || entry.BuildRecord.TargetBuildTime != targetWriteTime)
@@ -503,83 +668,101 @@ namespace EpicGames.MsBuild
 					entry.BuildRecord.TargetHash = HashFile(fullPath);
 				}
 				entry.BuildRecord.TargetBuildTime = targetWriteTime;
+			});
+		}
 
-				// Record content hashes for all dependencies so a future run can accept files whose
-				// timestamp changed but whose content did not (e.g. a re-sync or touch). This must only
-				// happen after a successful build: hashing at evaluation time (or after a failed build)
-				// would make a freshly generated record self-consistent and mask sources that still need
-				// to be compiled.
-				if (buildSuccessLocal && entry.BuildRecord.DependencyHashes.Count == 0)
+		/// <summary>
+		/// Records in each build record what its project was built from and against. Only after a successful build, so
+		/// that a project that failed to build still looks out of date and is built again next time.
+		/// </summary>
+		/// <param name="buildRecords">Build records of the built projects and of everything they reference</param>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		private static void RecordSuccessfulBuild(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords, ICsProjBuildHook hook)
+		{
+			Parallel.ForEach(buildRecords.Values, entry =>
+			{
+				// This must only happen after a successful build: hashing at evaluation time (or after a failed build)
+				// would make a freshly generated record self-consistent and mask sources that still need to be
+				// compiled. A record that already has hashes keeps them.
+				if (entry.BuildRecord.DependencyHashes.Count == 0)
 				{
-					foreach (string dependency in entry.BuildRecord.Dependencies)
-					{
-						if (File.Exists(Path.GetFullPath(dependency, entry.ProjectFile.Directory.FullName)))
-						{
-							entry.BuildRecord.DependencyHashes[dependency] = hook.GetFileHash(entry.ProjectFile.Directory.FullName, dependency);
-						}
-					}
+					RecordDependencyHashes(entry, hook);
 				}
 
-				// Which host's assemblies a plugin left out and the environment a project read, also only after a successful
-				// build, so that a project that failed to build for a changed host or environment is built again
-				if (buildSuccessLocal)
+				// Which host's assemblies a plugin left out and the environment a project read, so that a project that
+				// failed to build for a changed host or environment is built again
+				entry.BuildRecord.HostDepsFileHash = hook.GetHostDepsFileHash(entry.ProjectFile);
+
+				// Computed directly, like the target's, since the hook's cache may hold the hash of a deps.json the
+				// build replaced
+				FileReference? depsFile = entry.BuildRecord is { IsPluginProject: true, TargetPath: string targetPath }
+					? FileReference.Combine(entry.ProjectFile.Directory, targetPath).ChangeExtension(".deps.json")
+					: null;
+				entry.BuildRecord.DepsFileHash = HashFile(depsFile);
+
+				foreach (string name in entry.BuildRecord.EnvironmentVariables.Keys.ToList())
 				{
-					entry.BuildRecord.HostDepsFileHash = hook.GetHostDepsFileHash(entry.ProjectFile);
-
-					// Computed directly, like the target's, since the hook's cache may hold the hash of a deps.json the build replaced
-					FileReference depsFile = fullPath.ChangeExtension(".deps.json");
-					entry.BuildRecord.DepsFileHash = entry.BuildRecord.IsPluginProject && FileReference.Exists(depsFile) ? HashFile(depsFile) : null;
-
-					foreach (string name in entry.BuildRecord.EnvironmentVariables.Keys.ToList())
-					{
-						entry.BuildRecord.EnvironmentVariables[name] = CsProjBuildRecord.GetEnvironmentVariable(name);
-					}
+					entry.BuildRecord.EnvironmentVariables[name] = CsProjBuildRecord.GetEnvironmentVariable(name);
 				}
 			});
 
-			// Record what each project is now built against. Only after a successful build, so that a project that failed to
-			// build still looks out of date against its references and is built again next time
-			if (buildSuccess)
+			// Record what each project is now built against. A reference assembly only changes when its project's
+			// assembly is rewritten, so only those are hashed
+			Dictionary<FileReference, ulong?> refAssemblyHashes = [];
+			foreach (CsProjBuildRecordEntry entry in buildRecords.Values)
 			{
-				// A reference assembly only changes when its project's assembly is rewritten, so only those are hashed
-				Dictionary<FileReference, ulong?> refAssemblyHashes = [];
-				foreach (CsProjBuildRecordEntry entry in buildRecords.Values)
+				foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.AllProjectReferences)
 				{
-					foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.AllProjectReferences)
+					FileReference refProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath!, entry.ProjectFile.Directory.FullName));
+					if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry? refEntry))
 					{
-						FileReference refProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath!, entry.ProjectFile.Directory.FullName));
-						if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry? refEntry))
+						if (referencedProject.RefAssemblyHash == null || referencedProject.TargetBuildTime != refEntry.BuildRecord.TargetBuildTime)
 						{
-							if (referencedProject.RefAssemblyHash == null || referencedProject.TargetBuildTime != refEntry.BuildRecord.TargetBuildTime)
+							if (!refAssemblyHashes.TryGetValue(refProjectPath, out ulong? refAssemblyHash))
 							{
-								if (!refAssemblyHashes.TryGetValue(refProjectPath, out ulong? refAssemblyHash))
-								{
-									refAssemblyHash = HashFile(GetRefAssemblyFile(refEntry));
-									refAssemblyHashes.Add(refProjectPath, refAssemblyHash);
-								}
-								referencedProject.RefAssemblyHash = refAssemblyHash;
+								refAssemblyHash = HashFile(GetRefAssemblyFile(refEntry));
+								refAssemblyHashes.Add(refProjectPath, refAssemblyHash);
 							}
-							referencedProject.TargetBuildTime = refEntry.BuildRecord.TargetBuildTime;
-							referencedProject.TargetHash = refEntry.BuildRecord.TargetHash;
+							referencedProject.RefAssemblyHash = refAssemblyHash;
 						}
+						referencedProject.TargetBuildTime = refEntry.BuildRecord.TargetBuildTime;
+						referencedProject.TargetHash = refEntry.BuildRecord.TargetHash;
 					}
 				}
 			}
+		}
 
-			// write all build records
-			Parallel.ForEach(buildRecords.Values, entry =>
+		/// <summary>
+		/// Records the content hash of each of a project's dependencies, so that a later run can accept a file whose
+		/// write time changed but whose content did not, as after a re-sync or touch
+		/// </summary>
+		/// <param name="entry">Build record of the project</param>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		private static void RecordDependencyHashes(CsProjBuildRecordEntry entry, ICsProjBuildHook hook)
+		{
+			foreach (string dependency in entry.BuildRecord.Dependencies)
 			{
-				// write all build records
+				if (File.Exists(Path.GetFullPath(dependency, entry.ProjectFile.Directory.FullName)))
+				{
+					entry.BuildRecord.DependencyHashes[dependency] = hook.GetFileHash(entry.ProjectFile.Directory.FullName, dependency);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Writes build records to their files, leaving each file whose content is unchanged alone
+		/// </summary>
+		/// <param name="entries">Build records to write</param>
+		/// <param name="logger">Destination logger</param>
+		private static void WriteBuildRecordFiles(IEnumerable<CsProjBuildRecordEntry> entries, ILogger logger)
+		{
+			Parallel.ForEach(entries, entry =>
+			{
 				if (FileReference.WriteAllTextIfDifferent(entry.BuildRecordFile, JsonSerializer.Serialize(entry.BuildRecord, CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord)))
 				{
 					logger.LogTrace("Wrote script module build record to {BuildRecordPath}", entry.BuildRecordFile);
 				}
 			});
-
-			// todo: re-verify build records after a build to verify that everything is actually up to date
-
-			// even if only a subset was built, this function returns the full list of target assembly paths
-			return buildRecords.Where(x => foundProjects.Contains(x.Key)).ToDictionary();
 		}
 
 		/// <summary>

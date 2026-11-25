@@ -3,8 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Hashing;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using EpicGames.Core;
 using Microsoft.Build.Evaluation;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -453,6 +455,74 @@ public sealed class CsProjBuilderTests
 		Assert.IsTrue(importGlobs.SequenceEqual(["obj*.props"]));
 	}
 
+	[TestMethod]
+	public void CompletedRecordsDescribeBuiltProjectAndItsReference()
+	{
+		FileReference app = WriteBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />");
+		WriteBuiltProject("Library", "");
+
+		Assert.IsTrue(CsProjBuilder.WritePendingBuildRecords([app], PendingDirectory, new Dictionary<string, string>(), new FileSystemBuildHook(), NullLogger.Instance));
+
+		// Rewritten by the build
+		FileReference libraryTarget = FileReference.Combine(_tempDirectory, "Library", "bin", "Library.dll");
+		FileReference.WriteAllText(libraryTarget, "Library, rebuilt");
+		File.SetLastWriteTime(libraryTarget.FullName, DateTime.Now.AddMinutes(1));
+		Assert.IsTrue(CsProjBuilder.CompleteBuildRecords(ReadBuildRecords(PendingDirectory), [app], RecordDirectory, new FileSystemBuildHook(), NullLogger.Instance));
+
+		CsProjBuildRecord appRecord = ReadBuildRecord(RecordDirectory, "App");
+		CsProjBuildRecord libraryRecord = ReadBuildRecord(RecordDirectory, "Library");
+		Assert.AreEqual("../App/App.csproj", appRecord.ProjectPath);
+		Assert.IsTrue(appRecord.Dependencies.Order(StringComparer.Ordinal).SequenceEqual(["App.cs", "App.csproj"]));
+		Assert.IsTrue(appRecord.DependencyHashes.Keys.Order(StringComparer.Ordinal).SequenceEqual(["App.cs", "App.csproj"]));
+		Assert.AreEqual(HashOf("App/bin/App.dll"), appRecord.TargetHash);
+		Assert.AreEqual(FileReference.GetLastWriteTime(libraryTarget), libraryRecord.TargetBuildTime);
+		Assert.AreEqual(HashOf("Library/bin/Library.dll"), libraryRecord.TargetHash);
+		CsProjBuildRecordRef reference = appRecord.AllProjectReferences.Single();
+		Assert.AreEqual("../Library/Library.csproj", reference.ProjectPath);
+		Assert.AreEqual(libraryRecord.TargetBuildTime, reference.TargetBuildTime);
+		Assert.AreEqual(HashOf("Library/bin/Library.dll"), reference.TargetHash);
+	}
+
+	[TestMethod]
+	public void CompletedRecordsKeepDependencyHashesFromBeforeTheBuild()
+	{
+		FileReference app = WriteBuiltProject("App", "");
+		ulong hashBeforeBuild = HashOf("App/App.cs");
+		Assert.IsTrue(CsProjBuilder.WritePendingBuildRecords([app], PendingDirectory, new Dictionary<string, string>(), new FileSystemBuildHook(), NullLogger.Instance));
+
+		// Changed after the build read it
+		FileReference.WriteAllText(FileReference.Combine(_tempDirectory, "App", "App.cs"), "class App { int _field; }");
+		Assert.IsTrue(CsProjBuilder.CompleteBuildRecords(ReadBuildRecords(PendingDirectory), [app], RecordDirectory, new FileSystemBuildHook(), NullLogger.Instance));
+
+		Assert.AreEqual(hashBeforeBuild, ReadBuildRecord(RecordDirectory, "App").DependencyHashes["App.cs"]);
+	}
+
+	[TestMethod]
+	public void RecordsOfAPluginLeaveItsDepsFileAlone()
+	{
+		FileReference plugin = WriteBuiltProject("Plugin", "", "<IsUnrealPluginProject>true</IsUnrealPluginProject>");
+		WriteFile("Plugin/bin/Plugin.deps.json");
+		ulong depsFileHash = HashOf("Plugin/bin/Plugin.deps.json");
+
+		Assert.IsTrue(CsProjBuilder.WritePendingBuildRecords([plugin], PendingDirectory, new Dictionary<string, string>(), new FileSystemBuildHook(), NullLogger.Instance));
+		Assert.IsTrue(CsProjBuilder.CompleteBuildRecords(ReadBuildRecords(PendingDirectory), [plugin], RecordDirectory, new FileSystemBuildHook(), NullLogger.Instance));
+
+		CsProjBuildRecord record = ReadBuildRecord(RecordDirectory, "Plugin");
+		Assert.IsTrue(record.IsPluginProject);
+		Assert.AreEqual(depsFileHash, HashOf("Plugin/bin/Plugin.deps.json"));
+		Assert.AreEqual(depsFileHash, record.DepsFileHash);
+	}
+
+	[TestMethod]
+	public void WritingRecordsFailsIfAReferenceCannotBeEvaluated()
+	{
+		FileReference app = WriteBuiltProject("App", "<ProjectReference Include=\"../Broken/Broken.csproj\" />");
+		WriteFile("Broken/Broken.csproj");
+
+		Assert.IsFalse(CsProjBuilder.WritePendingBuildRecords([app], PendingDirectory, new Dictionary<string, string>(), new FileSystemBuildHook(), NullLogger.Instance));
+		Assert.IsTrue(FileReference.Exists(FileReference.Combine(PendingDirectory, "App.json")));
+	}
+
 	private readonly Dictionary<FileReference, CsProjBuildRecordEntry> _records = [];
 
 	private DirectoryReference _tempDirectory = null!;
@@ -551,11 +621,95 @@ public sealed class CsProjBuilderTests
 	}
 
 	/// <summary>
+	/// Writes a project as its build would leave it: the project file, which compiles every .cs file beside it, a
+	/// source file, and the assembly it builds, under bin. Registers MSBuild for evaluating it.
+	/// </summary>
+	/// <param name="name">Name of the project, and of its directory under the temp directory</param>
+	/// <param name="items">Other items of the project, such as project references</param>
+	/// <param name="properties">Other properties of the project</param>
+	/// <returns>The project file</returns>
+	private FileReference WriteBuiltProject(string name, string items, string properties = "")
+	{
+		// A target framework that is built directly, since the references of a project that isn't are left to its build
+		FileReference projectFile = WriteProject($"{name}/{name}.csproj", $"""
+			<Project>
+			  <PropertyGroup>
+			    <TargetFramework>net10.0</TargetFramework>
+			    <TargetPath>$(MSBuildProjectDirectory)/bin/{name}.dll</TargetPath>
+			    {properties}
+			  </PropertyGroup>
+			  <ItemGroup>
+			    <Compile Include="*.cs" />
+			    {items}
+			  </ItemGroup>
+			</Project>
+			""");
+		FileReference.WriteAllText(FileReference.Combine(projectFile.Directory, $"{name}.cs"), $"class {name} {{ }}");
+		FileReference target = FileReference.Combine(projectFile.Directory, "bin", $"{name}.dll");
+		DirectoryReference.CreateDirectory(target.Directory);
+		FileReference.WriteAllText(target, name);
+		return projectFile;
+	}
+
+	private DirectoryReference PendingDirectory => DirectoryReference.Combine(_tempDirectory, "Pending");
+
+	private DirectoryReference RecordDirectory => DirectoryReference.Combine(_tempDirectory, "Records");
+
+	/// <summary>
+	/// Reads a build record written by <see cref="CsProjBuilder.WritePendingBuildRecords"/> or
+	/// <see cref="CsProjBuilder.CompleteBuildRecords"/>.
+	/// </summary>
+	/// <param name="recordDirectory">Directory the records were written to</param>
+	/// <param name="name">Name of the project</param>
+	/// <returns>The build record</returns>
+	private static CsProjBuildRecord ReadBuildRecord(DirectoryReference recordDirectory, string name)
+	{
+		string json = FileReference.ReadAllText(FileReference.Combine(recordDirectory, $"{name}.json"));
+		return JsonSerializer.Deserialize(json, CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord)
+			?? throw new InvalidOperationException($"The build record of {name} is empty");
+	}
+
+	/// <summary>
+	/// Reads every build record in a directory, as the tools that check them load them.
+	/// </summary>
+	/// <param name="recordDirectory">Directory the records were written to</param>
+	/// <returns>The build records, keyed by project file</returns>
+	private static Dictionary<FileReference, CsProjBuildRecordEntry> ReadBuildRecords(DirectoryReference recordDirectory)
+	{
+		Dictionary<FileReference, CsProjBuildRecordEntry> records = [];
+		foreach (FileReference file in DirectoryReference.EnumerateFiles(recordDirectory, "*.json"))
+		{
+			CsProjBuildRecord record = ReadBuildRecord(recordDirectory, file.GetFileNameWithoutExtension());
+			FileReference projectFile = FileReference.Combine(recordDirectory, record.ProjectPath ?? throw new InvalidOperationException($"{file} names no project"));
+			records.Add(projectFile, new CsProjBuildRecordEntry(projectFile, file, record));
+		}
+		return records;
+	}
+
+	/// <summary>
+	/// Hashes a file in the temp directory as build records do.
+	/// </summary>
+	/// <param name="path">Path of the file under the temp directory</param>
+	/// <returns>The file's XxHash3</returns>
+	private ulong HashOf(string path)
+	{
+		return XxHash3.HashToUInt64(File.ReadAllBytes(FileReference.Combine(_tempDirectory, path).FullName));
+	}
+
+	/// <summary>
 	/// Writes a project file in the temp directory, and registers MSBuild for evaluating it.
 	/// </summary>
 	/// <param name="projectXml">Contents of the project file</param>
 	/// <returns>The project file</returns>
-	private FileReference WriteProject(string projectXml)
+	private FileReference WriteProject(string projectXml) => WriteProject("Project.csproj", projectXml);
+
+	/// <summary>
+	/// Writes a project file in the temp directory, and registers MSBuild for evaluating it.
+	/// </summary>
+	/// <param name="path">Path of the project file under the temp directory</param>
+	/// <param name="projectXml">Contents of the project file</param>
+	/// <returns>The project file</returns>
+	private FileReference WriteProject(string path, string projectXml)
 	{
 		RunningDotnet dotnet = new();
 		DirectoryReference sdkDirectory = DirectoryReference.Combine(dotnet.DotnetDirectory, "sdk");
@@ -566,7 +720,8 @@ public sealed class CsProjBuilderTests
 		}
 		MsBuildSupport.RegisterMsBuildPath(dotnet);
 
-		FileReference projectFile = FileReference.Combine(_tempDirectory, "Project.csproj");
+		FileReference projectFile = FileReference.Combine(_tempDirectory, path);
+		DirectoryReference.CreateDirectory(projectFile.Directory);
 		FileReference.WriteAllText(projectFile, projectXml);
 		return projectFile;
 	}

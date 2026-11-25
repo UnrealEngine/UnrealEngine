@@ -161,8 +161,138 @@ public sealed class CompileScriptModulesTests
 		Assert.AreEqual(CsProjBuildRecordStatus.Valid, _records[app].Status);
 	}
 
+	[TestMethod]
+	public void ProjectIsUpToDateRightAfterItsRecordsAreCompleted()
+	{
+		FileReference app = AddBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />");
+		AddBuiltProject("Library", "");
+
+		Assert.IsTrue(CompileScriptModule.WritePendingBuildRecords(app, PendingDirectory, new Dictionary<string, string>(), NullLogger.Instance));
+		Assert.IsTrue(CompileScriptModule.CompleteBuildRecords(app, PendingDirectory, RecordDirectory, NullLogger.Instance));
+
+		Assert.IsNull(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, NullLogger.Instance));
+		Assert.IsFalse(DirectoryReference.Exists(PendingDirectory));
+	}
+
+	[TestMethod]
+	public void ChangedSourceOfReferenceIsWhyProjectIsOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />");
+		AddBuiltProject("Library", "");
+		RecordBuild(app, () => { });
+
+		// Written after the build, as an edit would be
+		FileReference source = FileReference.Combine(_scratchDir, "Library", "LibrarySource.cs");
+		FileReference.WriteAllText(source, "class Library { int _field; }");
+		File.SetLastWriteTime(source.FullName, DateTime.Now.AddMinutes(1));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, NullLogger.Instance), "Library.csproj", "LibrarySource.cs");
+	}
+
+	[TestMethod]
+	public void SourceChangedDuringTheBuildMakesProjectOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+
+		// After the build wrote the assembly
+		RecordBuild(app, () =>
+		{
+			FileReference source = FileReference.Combine(_scratchDir, "App", "AppSource.cs");
+			FileReference.WriteAllText(source, "class App { int _field; }");
+			File.SetLastWriteTime(source.FullName, DateTime.Now.AddMinutes(1));
+		});
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, NullLogger.Instance), "App.csproj", "AppSource.cs");
+	}
+
+	[TestMethod]
+	public void SourceAddedDuringTheBuildMakesProjectOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+
+		RecordBuild(app, () => AddFile("App/Added.cs"));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, NullLogger.Instance), "App.csproj", "Added.cs");
+	}
+
+	[TestMethod]
+	public void SourceDeletedDuringTheBuildMakesProjectOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		AddFile("App/Deleted.cs");
+
+		RecordBuild(app, () => FileReference.Delete(FileReference.Combine(_scratchDir, "App", "Deleted.cs")));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, NullLogger.Instance), "App.csproj", "Deleted.cs");
+	}
+
+	[TestMethod]
+	public void MissingRecordOfAReferenceMakesProjectOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />");
+		AddBuiltProject("Library", "");
+		RecordBuild(app, () => { });
+
+		FileReference.Delete(FileReference.Combine(RecordDirectory, "Library.json"));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, NullLogger.Instance), "App.csproj", "Library.csproj");
+	}
+
+	[TestMethod]
+	public void ProjectWithoutRecordIsOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, NullLogger.Instance), "App.csproj");
+	}
+
 	private readonly DirectoryReference _scratchDir = new(Path.Combine(Path.GetTempPath(), $"CompileScriptModulesTests-{Guid.NewGuid():N}"));
 	private readonly Dictionary<FileReference, CsProjBuildRecordEntry> _records = [];
+
+	private DirectoryReference PendingDirectory => DirectoryReference.Combine(_scratchDir, "Pending");
+
+	private DirectoryReference RecordDirectory => DirectoryReference.Combine(_scratchDir, "Records");
+
+	/// <summary>
+	/// Writes a project's build records as the scripts do around a build: pending ones before it, completed after it.
+	/// </summary>
+	/// <param name="project">The project file</param>
+	/// <param name="duringBuild">What changes while the project is built</param>
+	private void RecordBuild(FileReference project, Action duringBuild)
+	{
+		Assert.IsTrue(CompileScriptModule.WritePendingBuildRecords(project, PendingDirectory, new Dictionary<string, string>(), NullLogger.Instance));
+		duringBuild();
+		Assert.IsTrue(CompileScriptModule.CompleteBuildRecords(project, PendingDirectory, RecordDirectory, NullLogger.Instance));
+	}
+
+	/// <summary>
+	/// Writes a project as its build would leave it: the project file, which compiles every .cs file beside it, a
+	/// source file named after the project, such as AppSource.cs, and the assembly it builds, under bin.
+	/// </summary>
+	/// <param name="name">Name of the project, and of its directory under the scratch directory</param>
+	/// <param name="items">Other items of the project, such as project references</param>
+	/// <returns>The project file</returns>
+	private FileReference AddBuiltProject(string name, string items)
+	{
+		// A target framework that is built directly, since the references of a project that isn't are left to its build
+		FileReference project = FileReference.Combine(_scratchDir, name, $"{name}.csproj");
+		DirectoryReference.CreateDirectory(project.Directory);
+		FileReference.WriteAllText(project, $"""
+			<Project>
+			  <PropertyGroup>
+			    <TargetFramework>net10.0</TargetFramework>
+			    <TargetPath>$(MSBuildProjectDirectory)/bin/{name}.dll</TargetPath>
+			  </PropertyGroup>
+			  <ItemGroup>
+			    <Compile Include="*.cs" />
+			    {items}
+			  </ItemGroup>
+			</Project>
+			""");
+		FileReference.WriteAllText(FileReference.Combine(project.Directory, $"{name}Source.cs"), $"class {name} {{ }}");
+		AddFile($"{name}/bin/{name}.dll");
+		return project;
+	}
 
 	/// <summary>
 	/// Adds the build record of a project whose target is built and which has nothing else to check.
@@ -206,6 +336,21 @@ public sealed class CompileScriptModulesTests
 		FileReference file = FileReference.Combine(_scratchDir, path);
 		DirectoryReference.CreateDirectory(file.Directory);
 		FileReference.WriteAllText(file, path);
+	}
+
+	/// <summary>
+	/// Checks that there is a reason a project is out of date, and that it names each of the given files, without
+	/// depending on how it is worded.
+	/// </summary>
+	/// <param name="reason">The reason</param>
+	/// <param name="names">Files, or paths of files, the reason must name</param>
+	private static void AssertReasonNames(string? reason, params string[] names)
+	{
+		Assert.IsNotNull(reason);
+		foreach (string name in names)
+		{
+			StringAssert.Contains(reason, name, StringComparison.Ordinal);
+		}
 	}
 
 	/// <summary>
