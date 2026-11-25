@@ -16,6 +16,7 @@
 #include "ShaderCompileJobManager.h"
 #include "ShaderCompiler/ShaderCompilerInternal.h"
 #include "ShaderCore.h"
+#include "ShaderFormatRegistry.h"
 #include "ShaderGenerationUtil.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "StereoRenderUtils.h"
@@ -879,7 +880,7 @@ void GlobalBeginCompileShader(
 	}
 
 	static const auto CVarViewHasTileOffsetData = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ViewHasTileOffsetData"));
-	const bool bViewHasTileOffsetData = CVarViewHasTileOffsetData->GetValueOnAnyThread() != 0;
+	const bool bViewHasTileOffsetData = CVarViewHasTileOffsetData && CVarViewHasTileOffsetData->GetValueOnAnyThread() != 0;
 	SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, VIEW_HAS_TILEOFFSET_DATA, bViewHasTileOffsetData);
 
 	SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, PRIMITIVE_HAS_TILEOFFSET_DATA, GPrimitiveHasTileOffsetData);
@@ -1132,8 +1133,7 @@ void GlobalBeginCompileShader(
 			
 			
 			// Check whether we can compile metal shaders to bytecode - avoids poisoning the DDC
-			static ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
-			const IShaderFormat* Compiler = TPM.FindShaderFormat(ShaderFormatName);
+			const IShaderFormat* Compiler = UE::ShaderFormats::Find(ShaderFormatName);
 			const bool bCanCompileOfflineMetalShaders = Compiler && Compiler->CanCompileBinaryShaders();
 			if (!bCanCompileOfflineMetalShaders)
 			{
@@ -1554,7 +1554,7 @@ void GlobalBeginCompileShader(
 
 	{
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Deferred.SupportPrimitiveAlphaHoldout"));
-		const bool bDeferredSupportPrimitiveAlphaHoldout = CVar->GetBool();
+		const bool bDeferredSupportPrimitiveAlphaHoldout = CVar && CVar->GetBool();
 
 		SET_SHADER_DEFINE(Input.Environment, SUPPORT_PRIMITIVE_ALPHA_HOLDOUT, bDeferredSupportPrimitiveAlphaHoldout ? 1 : 0);
 	}
@@ -1697,7 +1697,7 @@ void GlobalBeginCompileShader(
 	}
 
 	// Allow the target shader format to modify the shader input before we add it as a job
-	const IShaderFormat* Format = GetTargetPlatformManagerRef().FindShaderFormat(ShaderFormatName);
+	const IShaderFormat* Format = UE::ShaderFormats::Find(ShaderFormatName);
 	checkf(Format, TEXT("Shader format %s cannot be found"), *ShaderFormatName.ToString());
 	Format->ModifyShaderCompilerInput(Input);
 

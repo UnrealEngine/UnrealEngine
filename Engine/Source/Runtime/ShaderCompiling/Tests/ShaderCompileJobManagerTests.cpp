@@ -1,21 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_LOW_LEVEL_TESTS
+// These tests compile shaders in the process ShaderCompilingTestSetup.cpp starts, so they exist in ShaderCompilingTests only.
+
+#if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
-#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Interfaces/IShaderFormat.h"
-#include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "ShaderCompileJobManager.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
+#include "ShaderFormatRegistry.h"
 #include "TestHarness.h"
 
 namespace UE::ShaderCompilingTests
@@ -34,6 +33,9 @@ class FBrokenPS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FBrokenPS);
 	FBrokenPS() = default;
 	FBrokenPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FGlobalShader(Initializer) {}
+
+	// Only the tests that ask for it compile it, so the global shader map stays complete.
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters&) { return false; }
 };
 IMPLEMENT_GLOBAL_SHADER(FBrokenPS, "/ShaderCompilingTests/Broken.usf", "MainPS", SF_Pixel);
 
@@ -42,6 +44,9 @@ class FMissingIncludePS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMissingIncludePS);
 	FMissingIncludePS() = default;
 	FMissingIncludePS(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FGlobalShader(Initializer) {}
+
+	// Only the tests that ask for it compile it, so the global shader map stays complete.
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters&) { return false; }
 };
 IMPLEMENT_GLOBAL_SHADER(FMissingIncludePS, "/ShaderCompilingTests/MissingInclude.usf", "MainPS", SF_Pixel);
 
@@ -57,34 +62,10 @@ IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(GValidPipeline, FValidVS, FValidPS, true);
 
 static const EShaderPlatform GPlatform = SP_PCD3D_SM6;
 
-// The sources live in a directory of their own, so the tests do not depend on what the engine shaders contain
-// beyond the platform header every shader has to include.
-static void MapTestShaders()
-{
-	if (AllShaderSourceDirectoryMappings().Contains("/ShaderCompilingTests"))
-	{
-		return;
-	}
-	const FString Directory = FPaths::EngineIntermediateDir() / "ShaderCompilingTests";
-	IFileManager::Get().MakeDirectory(*Directory, true);
-	const TCHAR* Header = TEXT("#include \"/Engine/Public/Platform.ush\"\n");
-	verify(FFileHelper::SaveStringToFile(FString(Header)
-		+ TEXT("void MainVS(in float4 InPosition : ATTRIBUTE0, out float4 OutPosition : SV_POSITION) { OutPosition = InPosition; }\n")
-		+ TEXT("void MainPS(out float4 OutColor : SV_Target0) { OutColor = 1; }\n"), *(Directory / "Valid.usf")));
-	verify(FFileHelper::SaveStringToFile(FString(Header) + TEXT("#include \"/ShaderCompilingTests/Missing.ush\"\n"), *(Directory / "MissingInclude.usf")));
-	verify(FFileHelper::SaveStringToFile(FString(Header) + TEXT("void MainPS(out float4 OutColor : SV_Target0) { OutColor = Undeclared; }\n"), *(Directory / "Broken.usf")));
-	AddShaderSourceDirectoryMapping("/ShaderCompilingTests", Directory);
-}
-
 // A manager that keeps the finished jobs instead of building shader maps from them.
 class FTestManager : public FShaderCompileJobManager
 {
 public:
-	FTestManager()
-	{
-		MapTestShaders();
-	}
-
 	// The part of GlobalBeginCompileShader a global shader without parameters needs.
 	static void FillInput(FShaderCompilerInput& Input, const FShaderType& Type)
 	{
@@ -99,7 +80,7 @@ public:
 		SET_SHADER_DEFINE(Input.Environment, PIXELSHADER, Type.GetFrequency() == SF_Pixel);
 		SET_SHADER_DEFINE(Input.Environment, VERTEXSHADER, Type.GetFrequency() == SF_Vertex);
 		SET_SHADER_DEFINE(Input.Environment, COMPILER_DEFINE, TEXT("#define"));
-		GetTargetPlatformManagerRef().FindShaderFormat(Input.ShaderFormat)->ModifyShaderCompilerInput(Input);
+		UE::ShaderFormats::Find(Input.ShaderFormat)->ModifyShaderCompilerInput(Input);
 	}
 
 	FShaderCommonCompileJobPtr Prepare(uint32 Id, const FShaderType& Type, EShaderCompileJobPriority Priority = EShaderCompileJobPriority::Normal)
@@ -424,4 +405,4 @@ TEST_CASE("Shaders::ShaderCompiling::Manager::Stats", "[ShaderCompiling]")
 
 } // namespace UE::ShaderCompilingTests
 
-#endif // WITH_LOW_LEVEL_TESTS
+#endif // WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION

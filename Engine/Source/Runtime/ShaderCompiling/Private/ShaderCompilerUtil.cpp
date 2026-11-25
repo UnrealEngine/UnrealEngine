@@ -9,13 +9,12 @@
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/IShaderFormat.h"
-#include "Interfaces/ITargetPlatform.h"
-#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Serialization/MemoryWriter.h"
 #include "ShaderDiagnostics.h"
+#include "ShaderFormatRegistry.h"
 
 void FShaderCompileJobUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob& Job)
 {
@@ -23,9 +22,8 @@ void FShaderCompileJobUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob
 
 	check(Job.GetStatus() != EShaderCompileJobStatus::Completed);
 
-	static ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
 	auto* SingleJob = Job.GetSingleShaderJob();
-	const TArray<const IShaderFormat*> ShaderFormats = TPM.GetShaderFormats();
+	const TArray<const IShaderFormat*>& ShaderFormats = UE::ShaderFormats::GetAll();
 	if (SingleJob)
 	{
 		const FName Format = (SingleJob->Input.ShaderFormat != NAME_None) ? SingleJob->Input.ShaderFormat : LegacyShaderPlatformToShaderFormat(EShaderPlatform(SingleJob->Input.Target.Platform));

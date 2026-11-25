@@ -8,7 +8,6 @@
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/CookStats.h"
@@ -16,6 +15,7 @@
 #include "ShaderCompileJobManager.h"
 #include "ShaderCompiler/ShaderCompilerInternal.h"
 #include "ShaderCore.h"
+#include "ShaderFormatRegistry.h"
 #include "GlobalBeginCompileShader.h"
 #include "GlobalShaderCache.h"
 #include "Logging/StructuredLog.h"
@@ -236,7 +236,7 @@ FUtf8String GetGlobalShaderMapKeyString(const FGlobalShaderMapId& ShaderMapId, E
 	Builder << '_';
 	Builder << Format;
 	Builder << '_';
-	Builder << int32(GetTargetPlatformManagerRef().ShaderFormatVersion(Format));
+	Builder << int32(UE::ShaderFormats::GetVersion(Format));
 	Builder << '_';
 	ShaderMapAppendKeyString(Platform, Builder);
 	ShaderMapId.AppendKeyString(Builder, Dependencies);
@@ -942,7 +942,9 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 	LLM_SCOPE_RENDER_RESOURCE(TEXT("GlobalShaderMap"));
 
 	// No global shaders needed on dedicated server or clients that use NullRHI. Note that cook commandlet needs to have them, even if it is not allowed to render otherwise.
-	if (FPlatformProperties::IsServerOnly() || (!IsRunningCommandlet() && !FApp::CanEverRender()))
+	// A program with editor code and no Engine never renders either: nothing asks for the map at startup there, so its caller is producing shaders.
+	const bool bProducesShaders = IsRunningCommandlet() || (WITH_EDITOR && !WITH_ENGINE);
+	if (FPlatformProperties::IsServerOnly() || (!bProducesShaders && !FApp::CanEverRender()))
 	{
 		if (!GGlobalShaderMap[Platform])
 		{
@@ -989,7 +991,7 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 		// Try to load the global shaders from a local cache file if it exists
 		// We always try this first, even when running in the editor or if shader compiler is enabled
 		// It's always possible we'll find a cooked local cache
-		SlowTask.EnterProgressFrame(50);
+		SlowTask.EnterProgressFrame(25);
 		const bool bLoadedFromCacheFile = TryLoadCookedGlobalShaderMap(Platform);
 #if WITH_EDITOR
 		const bool bAllowShaderCompiling = !FPlatformProperties::RequiresCookedData() && AllowShaderCompiling();
@@ -1008,9 +1010,6 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 			// If we didn't find cooked shaders, we can try loading from the DDC or compiling them if supported by the current configuration
 			FGlobalShaderMapId ShaderMapId(Platform, TargetPlatform);
 
-			const int32 ShaderFilenameNum = ShaderMapId.GetShaderFilenameToDependeciesMap().Num();
-			const float ProgressStep = 25.0f / ShaderFilenameNum;
-
 			// If NoShaderDDC then don't check for a material the first time we encounter it to simulate
 			// a cold DDC
 			static bool bNoShaderDDC =
@@ -1026,7 +1025,7 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 				TArray<FCacheGetRequest> Requests;
 
 				// Submit DDC requests.
-				SlowTask.EnterProgressFrame(ProgressStep, LOCTEXT("SubmitDDCRequests", "Submitting global shader DDC Requests..."));
+				SlowTask.EnterProgressFrame(12.5f, LOCTEXT("SubmitDDCRequests", "Submitting global shader DDC Requests..."));
 				for (const auto& ShaderFilenameDependencies : ShaderMapId.GetShaderFilenameToDependeciesMap())
 				{
 					FCacheGetRequest& Request = Requests.AddDefaulted_GetRef();
@@ -1056,7 +1055,7 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 				int32 DDCMisses = 0;
 
 				// Process finished DDC requests.
-				SlowTask.EnterProgressFrame(ProgressStep, LOCTEXT("ProcessDDCRequests", "Processing global shader DDC requests..."));
+				SlowTask.EnterProgressFrame(12.5f, LOCTEXT("ProcessDDCRequests", "Processing global shader DDC requests..."));
 				TArray<FShaderCacheLoadContext> GlobalShaderMapLoads;
 				GlobalShaderMapLoads.Reserve(Requests.Num());
 				const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(Platform);

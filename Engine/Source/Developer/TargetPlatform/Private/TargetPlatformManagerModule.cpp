@@ -8,6 +8,7 @@
 #include "Misc/Paths.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "ShaderCompilerCore.h"
+#include "ShaderFormatRegistry.h"
 #include "Stats/Stats.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/MonitoredProcess.h"
@@ -22,7 +23,6 @@
 #include "Interfaces/IAudioFormat.h"
 #include "Interfaces/IAudioFormatModule.h"
 #include "Interfaces/IShaderFormat.h"
-#include "Interfaces/IShaderFormatModule.h"
 #include "Interfaces/ITextureFormat.h"
 #include "Interfaces/ITextureFormatManagerModule.h"
 #include "Interfaces/ITextureFormatModule.h"
@@ -632,6 +632,9 @@ public:
 		if (bIsInitialized)
 		{
 			FModuleManager::Get().OnModulesChanged().RemoveAll(this);
+#if WITH_ENGINE
+			UE::ShaderFormats::SetHintSource(nullptr);
+#endif
 		}
 	}
 
@@ -652,6 +655,24 @@ public:
 		SDKSetup();
 
 		TextureFormatManager = FModuleManager::LoadModulePtr<ITextureFormatManagerModule>("TextureFormat");
+
+#if WITH_ENGINE
+		UE::ShaderFormats::SetHintSource([this](TArray<FName>& OutModuleHints, TArray<FName>& OutRequiredFormats)
+		{
+			TArray<FName> Names;
+			for (ITargetPlatform* Platform : GetTargetPlatforms())
+			{
+				Names.Reset();
+				Platform->GetShaderFormatModuleHints(Names);
+				OutModuleHints.Append(Names);
+				OutModuleHints.Add("ShaderFormatVectorVM");
+
+				Names.Reset();
+				Platform->GetAllTargetedShaderFormats(Names);
+				OutRequiredFormats.Append(Names);
+			}
+		});
+#endif
 
 		Invalidate();
 
@@ -925,33 +946,6 @@ public:
 #endif
 	};
 
-	struct FShaderHintHelper
-	{
-		static IShaderFormat* GetFormatFromModule(IShaderFormatModule* Module)
-		{
-			return Module->GetShaderFormat();
-		}
-		static const TCHAR* GetAllModuleWildcard()
-		{
-			return SHADERFORMAT_MODULE_WILDCARD;
-		}
-		static const TCHAR* GetFormatDesc()
-		{
-			return TEXT("shader");
-		}
-#if WITH_ENGINE 
-		static void GetHintedModules(ITargetPlatform* Platform, TArray<FName>& Hints)
-		{
-			Platform->GetShaderFormatModuleHints(Hints);
-			Hints.Add(TEXT("ShaderFormatVectorVM"));
-		}
-		static void GetRequiredFormats(ITargetPlatform* Platform, TArray<FName>& RequiredFormats)
-		{
-			Platform->GetAllTargetedShaderFormats(RequiredFormats);
-		}
-#endif
-	};
-
 	virtual const TArray<const IAudioFormat*>& GetAudioFormats() override
 	{
 		return GetFormatsWithHints<IAudioFormat, IAudioFormatModule, FAudioHintHelper>();
@@ -986,47 +980,17 @@ public:
 
 	virtual const TArray<const IShaderFormat*>& GetShaderFormats() override
 	{
-		//if (!AllowShaderCompiling())
-		//{
-		//	static TArray<const IShaderFormat*> Empty;
-		//	return Empty;
-		//}
-
-		return GetFormatsWithHints<IShaderFormat, IShaderFormatModule, FShaderHintHelper>();
+		return UE::ShaderFormats::GetAll();
 	}
 
 	virtual const IShaderFormat* FindShaderFormat(FName Name) override
 	{
-		return ::FindShaderFormat(Name, GetShaderFormats());
+		return UE::ShaderFormats::Find(Name);
 	}
 
 	virtual uint32 ShaderFormatVersion(FName Name) override
 	{
-		static bool bInitialized = false;
-		static FRWLock InitializedLock;
-		static TMap<FName, uint32> FormatVersionCache;
-
-		// Check if result is already initialized with lightweight read-only lock
-		{
-			FRWScopeLock InitializedLockGuard(InitializedLock, FRWScopeLockType::SLT_ReadOnly);
-			if (bInitialized && !bForceCacheUpdate)
-			{
-				return FindShaderFormatVersion(FormatVersionCache, Name);
-			}
-		}
-
-		// Initialize the result now
-		{
-			FRWScopeLock InitializedLockGuard(InitializedLock, FRWScopeLockType::SLT_Write);
-			// Check if another thread initialized the result before this thread received the write lock
-			if (!bInitialized || bForceCacheUpdate)
-			{
-				InitializeShaderFormatVersions(FormatVersionCache);
-				bInitialized = true;
-			}
-		}
-
-		return FindShaderFormatVersion(FormatVersionCache, Name);
+		return UE::ShaderFormats::GetVersion(Name);
 	}
 
 	virtual const TArray<const IPhysXCooking*>& GetPhysXCooking() override
@@ -1765,32 +1729,6 @@ private:
 				}
 			}
 		}
-	}
-
-	void InitializeShaderFormatVersions(TMap<FName, uint32>& OutFormatVersionCache)
-	{
-		OutFormatVersionCache.Reset();
-
-		for (const IShaderFormat* SF : GetShaderFormats())
-		{
-			TArray<FName> Formats;
-			SF->GetSupportedFormats(Formats);
-			for (FName FormatName : Formats)
-			{
-				OutFormatVersionCache.FindOrAdd(FormatName, SF->GetVersion(FormatName));
-			}
-		}
-	}
-
-	uint32 FindShaderFormatVersion(const TMap<FName, uint32>& FormatVersionCache, FName Name) const
-	{
-		const uint32* Result = FormatVersionCache.Find(Name);
-		if (!Result)
-		{
-			UE_LOGF(LogTargetPlatformManager, Fatal, "ShaderFormat not found for %ls!  Dynamically loaded shader formats require invalidation of FormatVersionCache.", *Name.ToString());
-			return INDEX_NONE;
-		}
-		return *Result;
 	}
 
 	static FString SDKStatusMessage;

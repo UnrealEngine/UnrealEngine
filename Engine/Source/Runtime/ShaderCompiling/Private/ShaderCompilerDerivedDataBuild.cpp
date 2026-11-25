@@ -22,7 +22,6 @@
 #include "DerivedDataValue.h"
 #include "DerivedDataValueId.h"
 #include "HAL/PlatformProcess.h"
-#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -30,6 +29,7 @@
 #include "ShaderBuildSchema.h"
 #include "ShaderCompiler/ShaderCompilerInternal.h"
 #include "ShaderCompilerJobTypes.h"
+#include "ShaderFormatRegistry.h"
 #include "ShaderParameterMetadata.h"
 
 namespace UE
@@ -208,7 +208,7 @@ static bool TryCreateBuild(
 		return false;
 	}
 
-	const uint32 FormatVersion = GetTargetPlatformManagerRef().ShaderFormatVersion(Format);
+	const uint32 FormatVersion = UE::ShaderFormats::GetVersion(Format);
 
 	IBuild& Build = GetBuild();
 	const FSharedString Name = MakeBuildName(Job);
@@ -255,7 +255,7 @@ static bool TryCreateBuild(
 		}
 	}
 
-	const uint32 FormatVersion = GetTargetPlatformManagerRef().ShaderFormatVersion(Format);
+	const uint32 FormatVersion = UE::ShaderFormats::GetVersion(Format);
 
 	IBuild& Build = GetBuild();
 	const FSharedString Name = MakeBuildName(Job);
