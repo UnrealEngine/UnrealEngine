@@ -319,7 +319,7 @@ float SubstrateTransitionGlintToGGX(float GlintValue)
 #endif
 }
 
-float Substrate_D_Glint(FSubstrateBSDFContext BSDFContext, float SafeRoughness, float GGX_D)
+float Substrate_D_Glint(FSubstrateBSDFContext BSDFContext, float2 SafeRoughnessXY, float GGX_D)
 {
 	float OutD = GGX_D;
 
@@ -327,8 +327,8 @@ float Substrate_D_Glint(FSubstrateBSDFContext BSDFContext, float SafeRoughness, 
 	BRANCH
 	if (BSDF_GETHASGLINT(BSDFContext.BSDF))
 	{
-		FBeckmannDesc Beckmann = GGXToBeckmann(SafeRoughness);
-		const float Glint_D = f_P(BSDFContext.TangentV, BSDFContext.TangentL, float3(Beckmann.Sigma.xx, Beckmann.Rho), SLAB_GLINT_VALUE(BSDFContext.BSDF), SLAB_GLINT_UV(BSDFContext.BSDF), SLAB_GLINT_UVDDX(BSDFContext.BSDF), SLAB_GLINT_UVDDY(BSDFContext.BSDF));
+		FBeckmannDesc Beckmann = GGXToBeckmann(SafeRoughnessXY);
+		const float Glint_D = f_P(BSDFContext.TangentV, BSDFContext.TangentL, float3(Beckmann.Sigma, Beckmann.Rho), SLAB_GLINT_VALUE(BSDFContext.BSDF), SLAB_GLINT_UV(BSDFContext.BSDF), SLAB_GLINT_UVDDX(BSDFContext.BSDF), SLAB_GLINT_UVDDY(BSDFContext.BSDF));
 
 		// Transition from Glint to GGX
 		OutD = lerp(Glint_D, GGX_D, SubstrateTransitionGlintToGGX(SLAB_GLINT_VALUE(BSDFContext.BSDF)));
@@ -696,7 +696,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 
 						// Glint shading only in the complex path
 						{
-							D = Substrate_D_Glint(BSDFContext, SafeRoughness, D);
+							D = Substrate_D_Glint(BSDFContext, sqrt(AlphaXY), D);
 						}
 
 						Vis = Substrate_Vis_GGX_Aniso(AlphaXY.x, AlphaXY.y, BSDFContext.Context.NoV, AreaLight.NoL, BSDFContext.Context.XoV, BSDFContext.Context.XoL, BSDFContext.Context.YoV, BSDFContext.Context.YoL);
