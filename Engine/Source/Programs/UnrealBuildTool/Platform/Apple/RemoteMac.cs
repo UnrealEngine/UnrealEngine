@@ -523,7 +523,7 @@ namespace UnrealBuildTool
 				remoteArguments.Add("-NoUBTMakefiles");
 
 				// Get the provisioning data for this project
-				IOSProvisioningData provisioningData = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(targetDesc.Platform)).ReadProvisioningData(targetDesc.ProjectFile, targetDesc.AdditionalArguments.HasOption("-distribution"), _iniBundleIdentifier);
+				IOSProvisioningData provisioningData = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(targetDesc.Platform)).ReadProvisioningData(targetDesc.ProjectFile, targetDesc.AdditionalArguments.IsSwitchOn("-distribution"), _iniBundleIdentifier);
 				if (provisioningData == null || provisioningData.MobileProvisionFile == null)
 				{
 					throw new BuildException("Unable to find mobile provision for {0}. See log for more information.", targetDesc.Name);

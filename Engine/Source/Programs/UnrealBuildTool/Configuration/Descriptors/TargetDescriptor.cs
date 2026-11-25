@@ -258,10 +258,11 @@ namespace UnrealBuildTool
 					HotReloadModuleNameToSuffix[moduleName] = suffix;
 				}
 
-				// Pull out all the arguments that haven't been used so far
+				// Pull out all the arguments that haven't been used so far. Switches turned off with "=false" are kept as well: the target rules
+				// can hold the same setting, which a config file may have turned on (-ForceUnity=false for bForceUnityBuild).
 				for (int idx = 0; idx < arguments.Count; idx++)
 				{
-					if (!arguments.HasBeenUsed(idx))
+					if (!arguments.HasBeenUsed(idx) || arguments[idx].EndsWith("=false", StringComparison.OrdinalIgnoreCase))
 					{
 						additionalArguments.Add(arguments[idx]);
 					}

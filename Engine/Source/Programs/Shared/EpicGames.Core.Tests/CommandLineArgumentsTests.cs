@@ -83,6 +83,13 @@ public class CommandLineArgumentsTests
 		public bool bLiveCoding = false;
 	}
 
+	private class HotReloadTarget
+	{
+		[CommandLine("-NoHotReload", Value = nameof(TestEnum.Alpha))]
+		[CommandLine("-LiveCoding", Value = nameof(TestEnum.Gamma))]
+		public TestEnum Mode = TestEnum.Beta;
+	}
+
 	private class PropertyTarget
 	{
 		[CommandLine("-PropValue=")]
@@ -233,6 +240,75 @@ public class CommandLineArgumentsTests
 		Assert.AreEqual(9, target.NumServers);
 		CollectionAssert.AreEqual(new[] { "first", "second" }, target.Items);
 		Assert.AreEqual(0, logger.WarningCount);
+	}
+
+	[TestMethod]
+	public void ApplyTo_BoolSwitchTakesTrueOrFalse()
+	{
+		// A config file may have turned the setting on before the command line is applied
+		FieldTarget target = new() { EnableASan = true };
+		CapturingLogger logger = new();
+		new CommandLineArguments(["-EnableASan=false", "-ForceApk=true"]).ApplyTo(target, logger);
+		Assert.IsFalse(target.EnableASan);
+		Assert.IsTrue(target.ForceApk);
+		Assert.AreEqual(0, logger.WarningCount);
+
+		// "=false" inverts a switch with a fixed value, so a negative switch turns its setting back on
+		PairTarget pair = new();
+		new CommandLineArguments(["-NoLiveCoding=false"]).ApplyTo(pair, logger);
+		Assert.IsTrue(pair.bLiveCoding);
+
+		// Anything else after a bool switch stays an unknown argument, and a switch that takes a value is unaffected
+		(FieldTarget other, CapturingLogger otherLogger) = Apply<FieldTarget>(["-EnableASan=maybe", "-ForceDontBundle=false"]);
+		Assert.IsFalse(other.EnableASan);
+		Assert.IsTrue(other.ForceDontBundle.HasValue && !other.ForceDontBundle.Value);
+		Assert.AreEqual(0, otherLogger.WarningCount);
+	}
+
+	[TestMethod]
+	public void ApplyTo_BoolSwitchFormsApplyInCommandLineOrder()
+	{
+		// The switch alone and its "=true" or "=false" form conflict like any repeated argument: the first on the command line wins
+		(FieldTarget offFirst, CapturingLogger offFirstLogger) = Apply<FieldTarget>(["-EnableASan=false", "-EnableASan"]);
+		Assert.IsFalse(offFirst.EnableASan);
+		Assert.AreEqual(1, offFirstLogger.WarningCount);
+
+		(FieldTarget onFirst, CapturingLogger onFirstLogger) = Apply<FieldTarget>(["-EnableASan", "-EnableASan=false"]);
+		Assert.IsTrue(onFirst.EnableASan);
+		Assert.AreEqual(1, onFirstLogger.WarningCount);
+	}
+
+	[TestMethod]
+	public void ApplyTo_FixedValueSwitchTakesTrue()
+	{
+		// "=true" applies the switch's value like the switch alone; "=false" has no value to apply, so it is left for another object
+		CommandLineArguments onArguments = new(["-LiveCoding=true"]);
+		HotReloadTarget on = new();
+		onArguments.ApplyTo(on, new CapturingLogger());
+		Assert.AreEqual(TestEnum.Gamma, on.Mode);
+		Assert.IsTrue(onArguments.HasBeenUsed(0));
+
+		CommandLineArguments offArguments = new(["-LiveCoding=false"]);
+		HotReloadTarget off = new();
+		offArguments.ApplyTo(off, new CapturingLogger());
+		Assert.AreEqual(TestEnum.Beta, off.Mode);
+		Assert.IsFalse(offArguments.HasBeenUsed(0));
+
+		PairTarget pair = new() { bLiveCoding = true };
+		offArguments.ApplyTo(pair, new CapturingLogger());
+		Assert.IsFalse(pair.bLiveCoding);
+	}
+
+	[TestMethod]
+	public void IsSwitchOn_ReadsTheSwitchLikeABoolField()
+	{
+		Assert.IsTrue(new CommandLineArguments(["-distribution"]).IsSwitchOn("-distribution"));
+		Assert.IsTrue(new CommandLineArguments(["-Distribution=true"]).IsSwitchOn("-distribution"));
+		Assert.IsFalse(new CommandLineArguments(["-distribution=false"]).IsSwitchOn("-distribution"));
+		Assert.IsFalse(new CommandLineArguments(["-distribution=false", "-distribution"]).IsSwitchOn("-distribution"));
+		Assert.IsTrue(new CommandLineArguments(["-distribution", "-distribution=false"]).IsSwitchOn("-distribution"));
+		Assert.IsFalse(new CommandLineArguments(["-distribution=maybe"]).IsSwitchOn("-distribution"));
+		Assert.IsFalse(new CommandLineArguments(["-other"]).IsSwitchOn("-distribution"));
 	}
 
 	[TestMethod]

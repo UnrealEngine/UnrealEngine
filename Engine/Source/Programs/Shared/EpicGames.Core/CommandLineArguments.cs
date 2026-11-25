@@ -274,6 +274,35 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Checks if a switch without a value (eg. "-Foo") is on: given alone or as "-Foo=true", and the first of those forms on the command line
+		/// isn't "-Foo=false". This matches how a bool field with a [CommandLine("-Foo")] attribute reads the switch.
+		/// </summary>
+		/// <param name="option">The switch to look for</param>
+		/// <returns>True if the switch is on, false otherwise</returns>
+		public bool IsSwitchOn(string option)
+		{
+			int bareIndex = _argumentToFirstIndex.TryGetValue(option, out int index) ? index : -1;
+			for (index = _argumentToFirstIndex.TryGetValue(option + "=", out index) ? index : -1; index != -1; index = _nextArgumentIndex[index])
+			{
+				if (bareIndex != -1 && bareIndex < index)
+				{
+					break;
+				}
+				if (Boolean.TryParse(_arguments[index].AsSpan(option.Length + 1), out bool enable))
+				{
+					_usedArguments.Set(index, true);
+					return enable;
+				}
+			}
+			if (bareIndex != -1)
+			{
+				_usedArguments.Set(bareIndex, true);
+				return true;
+			}
+			return false;
+		}
+
+		/// <summary>
 		/// Checks for an argument prefixed with the given string is present.
 		/// </summary>
 		/// <param name="prefix">The argument prefix (eg. "-Foo="). Must end with an '=' character.</param>
@@ -722,6 +751,49 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Whether a switch without a value, such as -ForceUnity, -NoPCH or -LiveCoding, also takes "=true" or "=false" (see GetSwitchValueText).
+		/// It doesn't when the same target has an attribute for the switch with a value, which reads those arguments instead.
+		/// </summary>
+		private static bool TakesSwitchValue(ArgumentTarget target, CommandLineAttribute attribute, string prefix)
+		{
+			if (attribute.Positional || attribute.ListSeparator != 0 || prefix.EndsWith('=') || prefix.EndsWith(':'))
+			{
+				return false;
+			}
+			if (IsBoolType(target.ValueType) ? attribute.Value != null && !Boolean.TryParse(attribute.Value, out _) : attribute.Value == null)
+			{
+				return false;
+			}
+			string valuePrefix = prefix + "=";
+			return !target.Attributes.Any(x => !x.Positional && String.Equals(GetArgumentPrefix(target, x), valuePrefix, StringComparison.OrdinalIgnoreCase));
+		}
+
+		/// <summary>
+		/// The value a switch without a value applies when given "=true" or "=false", or null to leave the argument alone. A bool switch takes
+		/// both, so a command line can turn off a setting that a config file turned on: "=false" applies the opposite of the switch alone, which
+		/// also works for negative switches (-NoPCH=false turns PCH back on). A switch that sets another fixed value, such as -LiveCoding on an
+		/// enum, takes "=true" as the switch alone, and leaves "=false" unused for another object that reads the same switch as a bool.
+		/// </summary>
+		private static string? GetSwitchValueText(ArgumentTarget target, CommandLineAttribute attribute, ReadOnlySpan<char> valueText)
+		{
+			if (!Boolean.TryParse(valueText, out bool enable))
+			{
+				return null;
+			}
+			if (IsBoolType(target.ValueType))
+			{
+				bool switchValue = attribute.Value == null || Boolean.Parse(attribute.Value);
+				return enable == switchValue ? "true" : "false";
+			}
+			return enable ? attribute.Value : null;
+		}
+
+		private static bool IsBoolType(Type valueType)
+		{
+			return (Nullable.GetUnderlyingType(valueType) ?? valueType) == typeof(bool);
+		}
+
+		/// <summary>
 		/// Applies these arguments to fields with the [CommandLine] attribute in the given object.
 		/// </summary>
 		/// <param name="targetObject">The object to configure</param>
@@ -769,12 +841,36 @@ namespace EpicGames.Core
 					// Get the appropriate prefix for this attribute
 					string prefix = GetArgumentPrefix(target, attribute);
 
-					// Get the value with the correct prefix
-					int firstIndex;
-					if (_argumentToFirstIndex.TryGetValue(prefix, out firstIndex))
+					// Get the values with the correct prefix, and the "=true" or "=false" forms of a switch, in command-line order, so the first one wins
+					// whichever form it takes
+					int bareIndex = _argumentToFirstIndex.TryGetValue(prefix, out int firstIndex) ? firstIndex : -1;
+					int switchIndex = TakesSwitchValue(target, attribute, prefix) && _argumentToFirstIndex.TryGetValue(prefix + "=", out firstIndex) ? firstIndex : -1;
+					while (bareIndex != -1 || switchIndex != -1)
 					{
-						for (int index = firstIndex; index != -1; index = _nextArgumentIndex[index])
+						if (switchIndex != -1 && (bareIndex == -1 || switchIndex < bareIndex))
 						{
+							int index = switchIndex;
+							switchIndex = _nextArgumentIndex[index];
+
+							string argument = _arguments[index];
+							string? switchValueText = GetSwitchValueText(target, attribute, argument.AsSpan(prefix.Length + 1));
+							if (switchValueText != null)
+							{
+								if (ApplyArgument(targetObject, target, argument, switchValueText, assignedArgument, logger))
+								{
+									assignedArgument = argument;
+								}
+								if (attribute.MarkUsed)
+								{
+									_usedArguments.Set(index, true);
+								}
+							}
+						}
+						else
+						{
+							int index = bareIndex;
+							bareIndex = _nextArgumentIndex[index];
+
 							// Get the argument text
 							string argument = _arguments[index];
 
