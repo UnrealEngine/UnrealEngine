@@ -56,6 +56,9 @@ private:
 	void OnHotKeyPressed();
 	void StartListenerThread();
 	bool Activate(bool bRequestReload, bool bShowBroker);
+	void RunAfterAutoStartPrompt(TUniqueFunction<void(FLiveCodingModule&)>&& Action);
+	bool ShouldShowAutoStartPrompt();
+	void ShowAutoStartPrompt();
 	void EnsureTicking();
 	void StopTicking();
 	void ProcessBrokerActivationResults();
@@ -76,6 +79,8 @@ private:
 	bool bEnabledForSession = false;
 	bool bEnableRequested = false;
 	bool bListenForHotKey = false;
+	/** Set once the first-use prompt to enable automatic startup was shown or ruled out for this session. */
+	bool bAutoStartPromptHandled = false;
 
 	TAtomic<bool> bPendingBrokerActivation = false;
 	TAtomic<bool> bPendingReloadRequest = false;

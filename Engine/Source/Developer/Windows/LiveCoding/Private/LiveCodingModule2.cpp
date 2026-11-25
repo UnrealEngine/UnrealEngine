@@ -19,6 +19,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/FileHelper.h"
+#include "Misc/MessageDialog.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -903,7 +904,9 @@ static BOOL CALLBACK ShowBrokerWindow(HWND Window, LPARAM BrokerPid)
 	const int32 ClassNameLength = GetClassNameW(Window, ClassName, UE_ARRAY_COUNT(ClassName));
 	if (FStringView(ClassName, ClassNameLength).EndsWith(TEXTVIEW("QWindowIcon")))
 	{
-		ShowWindow(Window, IsIconic(Window) ? SW_RESTORE : SW_SHOW);
+		// SW_SHOWNORMAL restores the window if it is minimized or maximized; the Broker then applies its own "initial window
+		// state" preference when it sees the window shown (MainWindow::ShowAndBringToFront).
+		ShowWindow(Window, SW_SHOWNORMAL);
 		SetForegroundWindow(Window);
 		return false;
 	}
@@ -1021,7 +1024,10 @@ void FLiveCodingModule::OnHotKeyPressed()
 	{
 		if (FLiveCodingModule* Module = GLiveCodingModule.Load())
 		{
-			Module->Activate(true, GetDefault<ULiveCodingSettings>()->bOpenWindowOnCompile);
+			Module->RunAfterAutoStartPrompt([](FLiveCodingModule& M)
+			{
+				M.Activate(true, GetDefault<ULiveCodingSettings>()->bOpenWindowOnCompile);
+			});
 		}
 	});
 }
@@ -1065,6 +1071,8 @@ void FLiveCodingModule::StartupModule()
 		}
 		else if (bForceStart)
 		{
+			// Started from the command line, so there is no first-use cost to warn about.
+			bAutoStartPromptHandled = true;
 			Activate(false, false);
 		}
 	}
@@ -1231,12 +1239,19 @@ bool FLiveCodingModule::HasStarted() const
 
 void FLiveCodingModule::ShowConsole()
 {
-	Activate(false, true);
+	RunAfterAutoStartPrompt([](FLiveCodingModule& M)
+	{
+		M.Activate(false, true);
+	});
 }
 
 void FLiveCodingModule::Compile()
 {
-	Compile(ELiveCodingCompileFlags::None, nullptr);
+	// This overload is what the editor's compile button calls, so it is treated as a user action.
+	RunAfterAutoStartPrompt([](FLiveCodingModule& M)
+	{
+		M.Compile(ELiveCodingCompileFlags::None, nullptr);
+	});
 }
 
 bool FLiveCodingModule::Compile(ELiveCodingCompileFlags CompileFlags, ELiveCodingCompileResult* Result)
@@ -1333,6 +1348,87 @@ bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 	OnActivatedDelegate.Broadcast();
 
 	return true;
+}
+
+void FLiveCodingModule::RunAfterAutoStartPrompt(TUniqueFunction<void(FLiveCodingModule&)>&& Action)
+{
+	check(IsInGameThread());
+	if (!ShouldShowAutoStartPrompt())
+	{
+		Action(*this);
+		return;
+	}
+
+	// Shown from a game thread task, so the modal dialog never runs inside the caller. Live Coding is started after the
+	// answer, so the Broker window does not take the focus from the dialog.
+	AsyncTask(ENamedThreads::GameThread, [Action = MoveTemp(Action)]() mutable
+	{
+		FLiveCodingModule* Module = GLiveCodingModule.Load();
+		if (Module == nullptr || Module->bShuttingDown.Load())
+		{
+			return;
+		}
+		Module->ShowAutoStartPrompt();
+		Action(*Module);
+	});
+}
+
+bool FLiveCodingModule::ShouldShowAutoStartPrompt()
+{
+#if WITH_EDITOR
+	// Live Coding starts on first use, which makes the first compile of each session slower.
+	// The first time a user starts it (hot key, compile button or console), offer to start it automatically with the editor instead.
+	// Only asked for those user actions, so tools that compile or enable Live Coding through the API are never blocked by the modal dialog.
+	if (bAutoStartPromptHandled)
+	{
+		return false;
+	}
+	bAutoStartPromptHandled = true;
+
+	// Not asked when Activate() is going to refuse anyway.
+	const ULiveCodingSettings* Settings = GetDefault<ULiveCodingSettings>();
+	return GIsEditor && !IsRunningCommandlet() && !FApp::IsUnattended() && !GIsRunningUnattendedScript && !GIsAutomationTesting && !Settings->bAutoStartPromptShown
+		&& !(Settings->bEnabled && Settings->Startup != ELiveCodingStartupMode::Manual) && CanEnableForSession();
+#else
+	return false;
+#endif
+}
+
+void FLiveCodingModule::ShowAutoStartPrompt()
+{
+#if WITH_EDITOR
+	check(IsInGameThread());
+
+	// FMessageDialog returns the default without asking in unattended runs, so do not record an answer then.
+	if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+	{
+		return;
+	}
+
+	// FMessageDialog is in Core, so the module needs no UI dependencies for it.
+	const FText Title = LOCTEXT("AutoStartPromptTitle", "Start Live Coding Automatically?");
+	const FText Message = LOCTEXT("AutoStartPromptMessage",
+		"If you use Live Coding often, starting it with the editor makes your first compile faster. The console stays hidden until you compile.\n\n"
+		"Start Live Coding automatically? You can change this in Editor Preferences > Live Coding.");
+	const EAppReturnType::Type Answer = FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, Message, Title);
+
+	// Saved whatever the answer, so the prompt is only shown once.
+	ULiveCodingSettings* MutableSettings = GetMutableDefault<ULiveCodingSettings>();
+	MutableSettings->bAutoStartPromptShown = true;
+	if (Answer == EAppReturnType::Yes)
+	{
+		MutableSettings->bEnabled = true;
+		MutableSettings->Startup = ELiveCodingStartupMode::AutomaticButHidden;
+	}
+	if (SettingsSection.IsValid())
+	{
+		SettingsSection->Save();
+	}
+	else
+	{
+		MutableSettings->SaveConfig();
+	}
+#endif
 }
 
 void FLiveCodingModule::EnsureTicking()

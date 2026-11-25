@@ -50,5 +50,9 @@ public:
     UPROPERTY(config, EditAnywhere, Category="Modules (Live Coding 1 only)", Meta=(ConfigRestartRequired=true, EditCondition="bEnabled", DisplayName="Names of modules, without target prefix, to always preload.  Wildcards are supported"))
     TArray<FName> PreloadNamedModules; 
 
+	/** Set once the user was asked whether to start Live Coding automatically, so the first-use prompt is only shown once. Not shown in the settings. */
+	UPROPERTY(config)
+	bool bAutoStartPromptShown = false;
+
 	ULiveCodingSettings(const FObjectInitializer& Initializer);
 };
