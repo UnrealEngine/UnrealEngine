@@ -188,7 +188,8 @@ namespace verse
 			}
 			if (X == 0.0)
 			{
-				return std::numeric_limits<double>::denorm_min();
+				// The smallest subnormal has encoding 1. Not denorm_min(): standard libraries that report no subnormals return the smallest normal from it.
+				return FMath::AsFloat(uint64(1));
 			}
 
 			// Adjacent floats of the same sign have adjacent encodings, so step the magnitude away from or towards zero.
