@@ -9,7 +9,6 @@ public class RivermaxSync : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"DisplayCluster",
-				"DisplayClusterConfiguration",
 				"DisplayClusterMedia",
 				"RivermaxCore",
 				"StageDataCore",

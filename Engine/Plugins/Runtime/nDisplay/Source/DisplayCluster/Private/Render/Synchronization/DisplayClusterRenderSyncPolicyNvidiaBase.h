@@ -29,9 +29,10 @@ public:
 
 public:
 	//~ Begin IDisplayClusterRenderSyncPolicy interface
+
+	/** Initialization */
 	virtual bool Initialize() override;
-	virtual bool CanProvideSyncFrameRate() const override;
-	virtual TOptional<FFrameRate> GetSyncFrameRate() const override;
+
 	//~ End IDisplayClusterRenderSyncPolicy interface
 
 protected:
