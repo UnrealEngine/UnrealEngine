@@ -115,9 +115,22 @@ namespace UE::Audio::WidgetToolkit
 		// An empty range is the plain receiver's full-window sentinel.
 		const FAudioToolkitViewRange ResolvedRange = InRange.Length() <= 0.0 ? GetRequiredViewRange() : InRange;
 
+		// No receiver reaches further back than MaxWindowMs, so the end offset and the window share that span.
+		const double MaxWindowMs = AudioToolkitSamplesDataProviderPrivate::MaxWindowMs;
+		const double EndOffsetMs = FMath::Clamp(-ResolvedRange.Max, 0.0, MaxWindowMs);
+		const double WindowMs = FMath::Min(ResolvedRange.Length(), MaxWindowMs - EndOffsetMs);
+
+		// A range wholly older than MaxWindowMs overlaps nothing captured: an empty window delivers the format with no samples, as MakeWindowView does.
+		if (WindowMs <= 0.0)
+		{
+			// The one-frame end offset only keeps the inbox's ring non-empty, which SetWindow requires; a zero window delivers no samples whatever the offset.
+			InInbox.SetWindow(0, NumChannels, static_cast<uint32>(NumChannels), static_cast<uint32>(SampleRate));
+			return;
+		}
+
 		// Each count is rounded once here and the inbox slices by exactly these values, so sizing and reader can never disagree.
-		const int32 WindowSamples = ComputeWindowSizeSamples(ResolvedRange.Length());
-		const int32 EndOffsetSamples = FMath::Max(0, FMath::RoundToInt32(-ResolvedRange.Max * 0.001 * SampleRate)) * NumChannels;
+		const int32 WindowSamples = ComputeWindowSizeSamples(WindowMs);
+		const int32 EndOffsetSamples = FMath::RoundToInt32(EndOffsetMs * 0.001 * SampleRate) * NumChannels;
 
 		InInbox.SetWindow(WindowSamples, EndOffsetSamples, static_cast<uint32>(NumChannels), static_cast<uint32>(SampleRate));
 	}

@@ -7,6 +7,7 @@
 #include "DataSources/AudioToolkitFixedSampledSequenceView.h"
 #include "DSP/MultithreadedPatching.h"
 #include "HAL/UnrealMemory.h"
+#include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/SharedPointer.h"
@@ -82,8 +83,6 @@ namespace UE::Audio::WidgetToolkit
 	class TAudioDataChannel<FAudioToolkitFixedSampledSequenceView>
 	{
 	public:
-		static constexpr int32 MaxCapacitySamples = 1 << 22;
-
 		// Allocates once for the largest window this inbox will ever need, so later sizing is a no-op.
 		// Call from a non-realtime thread before the provider starts.
 		// On a locked inbox this is a no-op; later SetWindow calls still re-stamp geometry within the reservation.
@@ -115,12 +114,18 @@ namespace UE::Audio::WidgetToolkit
 		// Counts must be whole numbers of frames; the reader stays channel-aligned only by that induction.
 		bool SetWindow(const int32 InWindowSamples, const int32 InEndOffsetSamples, const uint32 InNumDimensions, const uint32 InSampleRate)
 		{
-			const int32 TotalSamples = InWindowSamples + InEndOffsetSamples;
+			const int64 RequestedTotalSamples = static_cast<int64>(InWindowSamples) + InEndOffsetSamples;
+			// The ring's read index can sit near its end and advance by one total before wrapping.
+			const int64 MaxTotalSamples = TNumericLimits<int32>::Max() / (RingSlackFactor + 1);
 
-			if (!ensureMsgf(InWindowSamples > 0 && InEndOffsetSamples >= 0 && TotalSamples <= MaxCapacitySamples, TEXT("Inbox window request %d with end offset %d is outside (0, %d] and was rejected."), InWindowSamples, InEndOffsetSamples, MaxCapacitySamples))
+			const bool bRingWouldOverflow = RequestedTotalSamples > MaxTotalSamples;
+
+			if (!ensureMsgf(InWindowSamples >= 0 && InEndOffsetSamples >= 0 && RequestedTotalSamples > 0 && !bRingWouldOverflow, TEXT("Inbox window request %d with end offset %d totals outside (0, %lld] samples and was rejected."), InWindowSamples, InEndOffsetSamples, MaxTotalSamples))
 			{
 				return false;
 			}
+
+			const int32 TotalSamples = static_cast<int32>(RequestedTotalSamples);
 
 			if (!ensureMsgf(InNumDimensions > 0 && InSampleRate > 0, TEXT("SetWindow requested with num dimensions %d and sample rate %d - rejected as both should be greater than 0."), InNumDimensions, InSampleRate))
 			{
