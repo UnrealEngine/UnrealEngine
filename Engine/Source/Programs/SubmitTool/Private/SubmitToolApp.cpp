@@ -46,6 +46,10 @@
 #include "Version/AppVersion.h"
 
 #include "Configuration/Configuration.h"
+#include "Containers/Ticker.h"
+#include "GenericPlatform/GenericWindow.h"
+#include "Utils/SubmitToolInstanceRegistry.h"
+#include "Widgets/SWindow.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Tests/RPCLibrary.h"
@@ -67,6 +71,10 @@ public:
 		, CommandList(MakeShared<FUICommandList>())
 	{ }
 	void Build(FSubmitToolUserPrefs* UserPrefs, TSharedPtr<FSubmitToolOutputLogHistory> InLogHistory);
+	TSharedPtr<SWindow> GetMainWindow() const
+	{
+		return Tab.IsValid() ? Tab->GetParentWindow() : nullptr;
+	}
 
 private:
 
@@ -79,6 +87,189 @@ private:
 	TSharedPtr<SWidget> MenuWidget;
 	TSharedPtr<SDockTab> Tab;
 };
+
+/** Keeps one SubmitTool window per changelist when the user pref bReuseOpenReview is on. */
+class FSubmitToolInstanceGuard
+{
+public:
+	/** bInAllowForward is false for launches whose own arguments must take effect (-from-editor, -enablelocks): they keep their own window but still register it. */
+	FSubmitToolInstanceGuard(FString InServer, FString InClient, const FString& InChangelist, bool bInAllowForward);
+	~FSubmitToolInstanceGuard();
+
+	FSubmitToolInstanceGuard(const FSubmitToolInstanceGuard&) = delete;
+	FSubmitToolInstanceGuard& operator=(const FSubmitToolInstanceGuard&) = delete;
+
+	/** True when another live instance owns this changelist and its window was brought to the front; the caller then exits. Otherwise claims the changelist for this process. Always false when forwarding is not allowed. */
+	bool ForwardToOpenInstance();
+	/** Records this instance's window and numeric changelist once both exist; the changelist can arrive late with -cl=default. */
+	void StartTracking(TWeakPtr<SWindow> InWindow, TFunction<FString()> InGetChangelist);
+
+private:
+	bool TickTracking(float InDeltaTime);
+
+	FSubmitToolInstanceRegistry Registry;
+	FString Server;
+	FString Client;
+	FString Key;
+	uint32 ProcessId = 0;
+	bool bAllowForward = true;
+	bool bRegistered = false;
+	bool bLoggedRegisterFailure = false;
+	TWeakPtr<SWindow> Window;
+	TFunction<FString()> GetChangelist;
+	FTSTicker::FDelegateHandle TickHandle;
+};
+
+FSubmitToolInstanceGuard::FSubmitToolInstanceGuard(FString InServer, FString InClient, const FString& InChangelist, bool bInAllowForward)
+	: Registry(FSubmitToolInstanceRegistry::GetDefaultFilePath())
+	, Server(MoveTemp(InServer))
+	, Client(MoveTemp(InClient))
+	, ProcessId(FPlatformProcess::GetCurrentProcessId())
+	, bAllowForward(bInAllowForward)
+{
+	Key = FSubmitToolInstanceRegistry::MakeKey(Server, Client, InChangelist);
+}
+
+FSubmitToolInstanceGuard::~FSubmitToolInstanceGuard()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	if (bRegistered)
+	{
+		Registry.Unregister(ProcessId);
+	}
+}
+
+bool FSubmitToolInstanceGuard::ForwardToOpenInstance()
+{
+	if (!bAllowForward)
+	{
+		// Still registered, so a later P4V launch for this changelist focuses this window.
+		if (!Key.IsEmpty())
+		{
+			Registry.Register({ Key, ProcessId, 0 });
+			bRegistered = true;
+		}
+		UE_LOGF(LogSubmitTool, Log, "Launched from the editor or with -enablelocks; opening a separate SubmitTool window even if this changelist is already open.");
+		return false;
+	}
+
+	if (Key.IsEmpty())
+	{
+		return false;
+	}
+
+	TOptional<FSubmitToolInstanceEntry> Found = Registry.FindOrClaim(Key, ProcessId);
+	if (!Found.IsSet())
+	{
+		bRegistered = true;
+		return false;
+	}
+
+	// The owner claimed the changelist but has no window yet; wait for it rather than open a second one.
+	// The wait is bounded on purpose: the owner can hang or fail before it shows a window, and this process
+	// has no UI yet. After the timeout a second window is the lesser problem than a launch that never appears.
+	constexpr double PendingWaitSeconds = 15.0;
+	const double WaitStart = FPlatformTime::Seconds();
+	while (Found.IsSet() && Found->WindowHandle == 0 && FPlatformTime::Seconds() - WaitStart < PendingWaitSeconds)
+	{
+		FPlatformProcess::Sleep(0.25f);
+		Found = Registry.Find(Key, ProcessId);
+	}
+
+	if (Found.IsSet() && Found->WindowHandle != 0 && FSubmitToolInstanceRegistry::BringToFront(*Found))
+	{
+		UE_LOGF(LogSubmitTool, Log, "Changelist %ls is already open in SubmitTool (process %u); brought its window to the front.", *Key, Found->ProcessId);
+		return true;
+	}
+
+	Registry.Register({ Key, ProcessId, 0 });
+	bRegistered = true;
+	UE_LOGF(LogSubmitTool, Log, "No open SubmitTool window was found for changelist %ls; starting normally.", *Key);
+	return false;
+}
+
+void FSubmitToolInstanceGuard::StartTracking(TWeakPtr<SWindow> InWindow, TFunction<FString()> InGetChangelist)
+{
+	Window = MoveTemp(InWindow);
+	GetChangelist = MoveTemp(InGetChangelist);
+	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSubmitToolInstanceGuard::TickTracking), 0.5f);
+}
+
+bool FSubmitToolInstanceGuard::TickTracking(float InDeltaTime)
+{
+	if (IsEngineExitRequested())
+	{
+		return false;
+	}
+
+	uint64 WindowHandle = 0;
+	if (const TSharedPtr<SWindow> PinnedWindow = Window.Pin())
+	{
+		if (const TSharedPtr<FGenericWindow> NativeWindow = PinnedWindow->GetNativeWindow())
+		{
+			WindowHandle = static_cast<uint64>(reinterpret_cast<UPTRINT>(NativeWindow->GetOSWindowHandle()));
+		}
+	}
+
+	const FString NewKey = FSubmitToolInstanceRegistry::MakeKey(Server, Client, GetChangelist ? GetChangelist() : FString());
+	if (WindowHandle == 0 || NewKey.IsEmpty())
+	{
+		return true;
+	}
+
+	// A -cl=default launch only learns its changelist number here. It registers without checking for another
+	// instance of the same changelist: the changelist did not exist at startup, and closing an open window
+	// now would lose the user's work. A duplicate entry is harmless, because a later launch focuses either live window.
+	Key = NewKey;
+	bRegistered = true;
+	if (!Registry.Register({ Key, ProcessId, WindowHandle }))
+	{
+		UE_CLOGF(!bLoggedRegisterFailure, LogSubmitTool, Warning, "Could not record the SubmitTool window for changelist %ls; retrying.", *Key);
+		bLoggedRegisterFailure = true;
+		return true;
+	}
+	return false;
+}
+
+static TUniquePtr<FSubmitToolInstanceGuard> MakeInstanceGuard(const FSubmitToolUserPrefs& InUserPrefs, bool bInHeadlessValidate)
+{
+	const FCmdLineParameters& CmdLineParameters = FCmdLineParameters::Get();
+	if (!FSubmitToolInstanceRegistry::IsSupported()
+		|| !InUserPrefs.bReuseOpenReview
+		|| bInHeadlessValidate
+		|| CmdLineParameters.Contains(FSubmitToolCmdLine::TestMode)
+		|| CmdLineParameters.Contains(FSubmitToolCmdLine::AutoSubmit))
+	{
+		return nullptr;
+	}
+
+	FString Server;
+	FString Client;
+	FString Changelist;
+	CmdLineParameters.GetValue(FSubmitToolCmdLine::P4Server, Server);
+	CmdLineParameters.GetValue(FSubmitToolCmdLine::P4Client, Client);
+	CmdLineParameters.GetValue(FSubmitToolCmdLine::P4ChangeList, Changelist);
+	// A forwarded launch would drop its own arguments: the editor watches the process it launched, and -enablelocks lockdown IDs apply only to this process.
+	FString EnableLocks;
+	CmdLineParameters.GetValue(FSubmitToolCmdLine::EnableLocks, EnableLocks);
+	const bool bAllowForward = !CmdLineParameters.Contains(FSubmitToolCmdLine::EditorFlag) && EnableLocks.TrimStartAndEnd().IsEmpty();
+	return MakeUnique<FSubmitToolInstanceGuard>(MoveTemp(Server), MoveTemp(Client), Changelist, bAllowForward);
+}
+
+static void ShutdownSubmitTool()
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Shutdown();
+	}
+	
+	// The model and its Lore tasks are gone by now.
+	FLoreRuntime::Shutdown();
+
+	FEngineLoop::AppPreExit();
+	FModuleManager::Get().UnloadModulesAtShutdown();
+	FEngineLoop::AppExit();
+}
 
 TUniquePtr<FSlateUI> MakeSlateUI(FModelInterface* ModelInterface)
 {
@@ -355,6 +546,18 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		// Loading them after the launch let the task win the race on a slow prefs load and dereference a null instance.
 		TUniquePtr<FSubmitToolUserPrefs> UserPrefs = FSubmitToolUserPrefs::Initialize(GetUserPrefsPath());
 
+		// One window per changelist: hand the launch to the open window before syncing config or building the UI.
+		TUniquePtr<FSubmitToolInstanceGuard> InstanceGuard = MakeInstanceGuard(*UserPrefs, bHeadlessValidate);
+		if (InstanceGuard.IsValid() && InstanceGuard->ForwardToOpenInstance())
+		{
+			InstanceGuard.Reset();
+			FSubmitToolUserPrefs::DiscardWithoutSaving(MoveTemp(UserPrefs));
+			// Without an exit request, a check fails during static destruction and the exit code becomes 777006.
+			RequestEngineExit(TEXT("SubmitTool: changelist already open in another instance"));
+			ShutdownSubmitTool();
+			return 0;
+		}
+
 		// Sync up the config as early as possible
 		UE::Tasks::TTask<TUniquePtr<FModelInterface>> InitializeTask = SyncConfigAndInitializeModelInterface();
 
@@ -388,6 +591,11 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		{
 			SlateUI = MakeSlateUI(ModelInterface.Get());
 			SlateUI->Build(UserPrefs.Get(), MoveTemp(LogHistory));
+
+			if (InstanceGuard.IsValid())
+			{
+				InstanceGuard->StartTracking(SlateUI->GetMainWindow(), [Model = ModelInterface.Get()]() { return Model->GetCLID(); });
+			}
 		}
 		else
 		{
@@ -450,17 +658,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Shutdown);
-	if (FSlateApplication::IsInitialized())
-	{
-		FSlateApplication::Shutdown();
-	}
-
-	// The model and its Lore tasks are gone by now.
-	FLoreRuntime::Shutdown();
-
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
+	ShutdownSubmitTool();
 
 	// Only the headless modes carry a verdict; the GUI path returns 0.
 	return ExitCode;

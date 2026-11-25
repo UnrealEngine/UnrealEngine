@@ -44,6 +44,15 @@ void FSubmitToolUserPrefs::Save()
 	}
 }
 
+void FSubmitToolUserPrefs::DiscardWithoutSaving(TUniquePtr<FSubmitToolUserPrefs> InPrefs)
+{
+	// The destructor saves only the live instance.
+	if (Instance == InPrefs.Get())
+	{
+		Instance = nullptr;
+	}
+}
+
 void FSubmitToolUserPrefs::AddPropertyRedirects()
 {
 	static bool bAdded = false;

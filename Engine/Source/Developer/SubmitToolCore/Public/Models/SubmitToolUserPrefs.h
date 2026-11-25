@@ -87,7 +87,11 @@ struct FSubmitToolUserPrefs
 	UPROPERTY()
 	bool bAutoUpdate = true;
 	SUBMITTOOL_USERPREF_INFO(bAutoUpdate, "Application", "Install new SubmitTool versions automatically on startup. Takes effect on the next launch.");
-	
+
+	UPROPERTY()
+	bool bReuseOpenReview = true;
+	SUBMITTOOL_USERPREF_INFO(bReuseOpenReview, "Application", "When SubmitTool is launched for a changelist that already has a SubmitTool window open, bring that window to the front instead of opening a second one. Windows only. Takes effect on the next launch.");
+
 	UPROPERTY()
 	bool bAppendAtForP4Users = true;
 	SUBMITTOOL_USERPREF_INFO(bAppendAtForP4Users, "Description", "Prefix users picked from the user selector with @ so Perforce notifies them of the review.");
@@ -131,6 +135,9 @@ struct FSubmitToolUserPrefs
 
 	/** Writes the live instance to disk. */
 	static void Save();
+
+	/** Destroys InPrefs without writing it to disk, for a process that exits before the user could change anything; another instance may have saved newer prefs since InPrefs was loaded. */
+	static void DiscardWithoutSaving(TUniquePtr<FSubmitToolUserPrefs> InPrefs);
 
 	private:
 	static void AddPropertyRedirects();
