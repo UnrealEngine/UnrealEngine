@@ -11,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "MaterialDomain.h"
+#include "Misc/AssetRegistryInterface.h"
 #include "Misc/Crc.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -21,6 +22,7 @@
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "ULangUEUtils.h"
 #include "UObject/NameTypes.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "VerseAssetsConfig.h"
 #include "VerseAssetReflection.h"
@@ -104,10 +106,20 @@ namespace MeshReflection
 			(bInspectMeshesForVersePartReflection		? 1u << 2 : 0u) |
 			(bFilterOutPropertyNamedMesh				? 1u << 3 : 0u);
 		// A slot without a material reflects the default surface material, which engine configuration selects and no package
-		// in the cache key names.
-		const UMaterial* DefaultSurfaceMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-		// Hashed as a string: an FName hash differs between processes.
-		const uint32 DefaultSurfaceMaterialHash = DefaultSurfaceMaterial ? FCrc::StrCrc32(*DefaultSurfaceMaterial->GetPathName()) : 0;
+		// in the cache key names: its path, as a string since an FName hash differs between processes, and its saved content.
+		uint32 DefaultSurfaceMaterialHash = 0;
+		if (const UMaterial* DefaultSurfaceMaterial = UMaterial::GetDefaultMaterial(MD_Surface))
+		{
+			DefaultSurfaceMaterialHash = FCrc::StrCrc32(*DefaultSurfaceMaterial->GetPathName());
+#if WITH_EDITORONLY_DATA
+			FAssetPackageData PackageData;
+			const IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();
+			if (AssetRegistry && AssetRegistry->TryGetAssetPackageData(DefaultSurfaceMaterial->GetPackage()->GetFName(), PackageData) == UE::AssetRegistry::EExists::Exists)
+			{
+				DefaultSurfaceMaterialHash = HashCombine(DefaultSurfaceMaterialHash, GetTypeHash(PackageData.GetPackageSavedHash()));
+			}
+#endif
+		}
 		return HashCombine(HashCombine(IPropertyReflection::InstancedReflection::GetReflectionConfigHash(), MeshConfigBits), DefaultSurfaceMaterialHash);
 	}
 
