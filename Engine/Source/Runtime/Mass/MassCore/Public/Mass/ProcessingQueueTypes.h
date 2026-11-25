@@ -432,8 +432,13 @@ namespace UE::Mass
 			Completed,
 			MAX
 		};
-		/** Current state in the execution pipeline */
-		EState State = EState::MAX;
+		/**
+		 * Current state in the execution pipeline.
+		 * Atomic because it is the handoff between threads: the thread finishing the last dependency stores Ready, and a runner
+		 * scanning on another thread loads it to claim the processor. That release store and acquire load are the only edge
+		 * ordering the dependent's execution after its dependencies' writes.
+		 */
+		std::atomic<EState> State{ EState::MAX };
 
 		TNotNull<UMassProcessor*> Processor;
 

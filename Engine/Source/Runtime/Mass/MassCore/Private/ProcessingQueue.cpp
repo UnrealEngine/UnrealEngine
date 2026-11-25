@@ -394,7 +394,8 @@ namespace UE::Mass
 		for (int32 QueueIndex : InOutRemainingIndices)
 		{
 			FQueuedProcessor& QueuedProcessor = ProcessorQueue[QueueIndex];
-			if (QueuedProcessor.State == FQueuedProcessor::EState::Ready)
+			// Pairs with the release store of Ready in ProcessorFinished, which can run on any thread.
+			if (QueuedProcessor.State.load(std::memory_order_acquire) == FQueuedProcessor::EState::Ready)
 			{
 				if (!ActiveContentionTracker.TryActivate(QueuedProcessor.ContentionIndex))
 				{
@@ -403,7 +404,9 @@ namespace UE::Mass
 
 				FChangeScope QueueChange(QueueChangeTracker);
 
-				QueuedProcessor.State = FQueuedProcessor::EState::Running;
+				// Relaxed: claims from one list are serialized (the main-thread list has a single claimer, the shared lists
+				// take SharedIndicesCriticalSection), and the index leaves the list below, so no other runner loads it again.
+				QueuedProcessor.State.store(FQueuedProcessor::EState::Running, std::memory_order_relaxed);
 
 #if MASS_CONCURRENCY_STATS
 				const int32 QueueActive = ++ActiveProcessorCount;
@@ -459,16 +462,19 @@ namespace UE::Mass
 		const int32 GlobalActive = --GActiveMassProcessorCount;
 		TRACE_COUNTER_SET(MassProcessing_ActiveProcessors, GlobalActive);
 #endif
-		CompletedProcessor.State = FQueuedProcessor::EState::Completed;
+		CompletedProcessor.State.store(FQueuedProcessor::EState::Completed, std::memory_order_relaxed);
 
 		if (CompletedProcessor.DependentProcessorIndices.Num() > 0)
 		{
 			for (int32 DependentProcessorIndex : CompletedProcessor.DependentProcessorIndices)
 			{
-				if (ProcessorQueue[DependentProcessorIndex].RemainingDependencyCount.fetch_sub(1) == 1)
+				FQueuedProcessor& DependentProcessor = ProcessorQueue[DependentProcessorIndex];
+				// The acq_rel decrement chains every other dependency's completion into this thread, so the release
+				// store below publishes all of them to the runner that claims the dependent.
+				if (DependentProcessor.RemainingDependencyCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
 				{
-					check(ProcessorQueue[DependentProcessorIndex].State == FQueuedProcessor::EState::WaitingForDependencies);
-					ProcessorQueue[DependentProcessorIndex].State = FQueuedProcessor::EState::Ready;
+					check(DependentProcessor.State.load(std::memory_order_relaxed) == FQueuedProcessor::EState::WaitingForDependencies);
+					DependentProcessor.State.store(FQueuedProcessor::EState::Ready, std::memory_order_release);
 				}
 			}
 		}

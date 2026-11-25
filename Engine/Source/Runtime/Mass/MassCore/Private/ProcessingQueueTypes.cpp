@@ -172,7 +172,7 @@ namespace UE::Mass
 	void FQueuedProcessor::PrepareForExecute()
 	{
 		RemainingDependencyCount.store(DependencyCount);
-		State = DependencyCount == 0 ? EState::Ready : EState::WaitingForDependencies;
+		State.store(DependencyCount == 0 ? EState::Ready : EState::WaitingForDependencies, std::memory_order_relaxed);
 		CurrentQueryIndex = QueryCount > 0 ? 0 : INDEX_NONE;
 	}
 

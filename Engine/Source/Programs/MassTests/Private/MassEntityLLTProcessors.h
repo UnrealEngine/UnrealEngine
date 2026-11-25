@@ -40,6 +40,7 @@ public:
 
 	void SetShouldAllowMultipleInstances(const bool bInShouldAllowDuplicated) { bAllowMultipleInstances = bInShouldAllowDuplicated; }
 	void SetExecutionFlags(const EProcessorExecutionFlags InExecutionFlags) { ExecutionFlags = static_cast<uint8>(InExecutionFlags); }
+	void SetRequiresGameThread(const bool bInRequiresGameThread) { bRequiresGameThreadExecution = bInRequiresGameThread; }
 	/** Direct field write: the public setter is CDO-only and, in editor builds, persists the value to DefaultMass.ini. */
 	void SetAutoRegisterForTests(const bool bAutoRegister) { bAutoRegisterWithProcessingPhases = bAutoRegister; }
 	void SetUseParallelForEachEntityChunk(bool bEnable);
