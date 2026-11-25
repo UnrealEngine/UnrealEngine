@@ -253,6 +253,15 @@ public sealed class UhtVerseClass : UhtVerseType
 		return ueSourceName;
 	}
 
+	/// <summary>
+	/// Return a default source name for this type
+	/// </summary>
+	/// <returns>A full path for the source name</returns>
+	public override string? GetDefaultUEBindingSourceName()
+	{
+		return TypeKind == UhtVerseTypeKind.Interface ? $"verse::U{Name}" : $"verse::{Name}";
+	}
+
 	/// <inheritdoc/>
 	public override void PopulateSymbolTable(IUhtVerseSymbolTable verseSymbolTable)
 	{

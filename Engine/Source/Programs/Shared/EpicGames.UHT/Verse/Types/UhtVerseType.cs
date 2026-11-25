@@ -718,7 +718,7 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 			}
 		}
 
-		if (phase == UhtResolvePhase.Bases)
+		if (phase == UhtResolvePhase.Properties)
 		{
 			BindToUEType();
 		}
@@ -745,18 +745,26 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	}
 
 	/// <summary>
+	/// Return a default source name for this type
+	/// </summary>
+	/// <returns>A full path for the source name</returns>
+	public virtual string? GetDefaultUEBindingSourceName()
+	{
+		return null;
+	}
+
+	/// <summary>
 	/// Return existing binding name or a default binding name
 	/// </summary>
 	/// <returns>The type's binding name</returns>
 	public string GetUEBindingSourceNameOrDefault()
 	{
-		string? name = GetUEBindingSourceName();
-		if (name != null)
+		string? name = GetUEBindingSourceName() ?? GetDefaultUEBindingSourceName();
+		if (name == null)
 		{
-			return name;
+			throw new UhtIceException("Attempt to fetch Verse's default binding name for a type that doesn't have one");
 		}
-		
-		return TypeKind == UhtVerseTypeKind.Interface ? $"verse::U{Name}" : $"verse::{Name}";
+		return name;
 	}
 
 	/// <summary>
@@ -766,8 +774,18 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	{
 		const UhtFindOptions FindOptions = UhtFindOptions.SelfOnly | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum;
 
-		// Get the source name.  If there is none, then skip for now
+		// Get the source name.
 		string? ueSourceName = GetUEBindingSourceName();
+
+		// If no source name was found on the verse declaration, then if this module has VNI disable and this is 
+		// a native type, use the default verse name.  In theory, when Verse types use the VNI name, no @cpp_type
+		// needs to be added to the Verse definition
+		if (ueSourceName == null && !Module.Module.VerseEnableVNI && this.IsNative)
+		{
+			ueSourceName = GetDefaultUEBindingSourceName();
+		}
+
+		// If we still don't have anything, then this isn't a verse type we are concerned about.
 		if (String.IsNullOrEmpty(ueSourceName))
 		{
 			return;
