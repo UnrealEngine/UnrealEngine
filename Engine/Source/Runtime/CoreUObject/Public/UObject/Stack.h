@@ -227,9 +227,15 @@ public:
 	FORCEINLINE_DEBUGGABLE void StepCompiledIn(void* Result);
 	FORCEINLINE_DEBUGGABLE void StepCompiledIn(void* Result, const FFieldClass* ExpectedPropertyType);
 
+	/** Untyped body of StepCompiledIn<TProperty>, kept out of line because every parameter of every native exec thunk reads through it. */
+	COREUOBJECT_API FORCENOINLINE void StepCompiledInInternal(void* Result);
+
 	/** Replacement for Step that checks the for byte code, and if none exists, then PropertyChainForCompiledIn is used. Also, makes an effort to verify that the params are in the correct order and the types are compatible. **/
 	template<class TProperty, typename TNativeType>
 	FORCEINLINE_DEBUGGABLE TNativeType& StepCompiledInRef(void*const TemporaryBuffer);
+
+	/** Untyped body of StepCompiledInRef: steps the next parameter and returns MostRecentPropertyAddress or TemporaryBuffer. */
+	COREUOBJECT_API FORCENOINLINE void* StepCompiledInRefInternal(void* const TemporaryBuffer);
 
 	COREUOBJECT_API virtual void Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category ) override;
 	
@@ -505,7 +511,8 @@ FORCEINLINE_DEBUGGABLE bool FFrame::StepAndCheckMostRecentProperty(UObject* Cont
 template<class TProperty>
 FORCEINLINE_DEBUGGABLE void FFrame::StepCompiledIn(void* Result)
 {
-	StepCompiledIn(Result, TProperty::StaticClass());
+	checkSlow(Code || (PropertyChainForCompiledIn && PropertyChainForCompiledIn->IsA(TProperty::StaticClass())));
+	StepCompiledInInternal(Result);
 }
 
 FORCEINLINE_DEBUGGABLE void FFrame::StepCompiledIn(void* Result, const FFieldClass* ExpectedPropertyType)
@@ -527,20 +534,6 @@ FORCEINLINE_DEBUGGABLE void FFrame::StepCompiledIn(void* Result, const FFieldCla
 template<class TProperty, typename TNativeType>
 FORCEINLINE_DEBUGGABLE TNativeType& FFrame::StepCompiledInRef(void*const TemporaryBuffer)
 {
-	MostRecentPropertyAddress = nullptr;
-	MostRecentPropertyContainer = nullptr;
-
-	if (Code)
-	{
-		Step(Object, TemporaryBuffer);
-	}
-	else
-	{
-		checkSlow(CastField<TProperty>(PropertyChainForCompiledIn) && CastField<FProperty>(PropertyChainForCompiledIn));
-		TProperty* Property = (TProperty*)PropertyChainForCompiledIn;
-		PropertyChainForCompiledIn = Property->Next;
-		StepExplicitProperty(TemporaryBuffer, Property);
-	}
-
-	return (MostRecentPropertyAddress != NULL) ? *(TNativeType*)(MostRecentPropertyAddress) : *(TNativeType*)TemporaryBuffer;
+	checkSlow(Code || (CastField<TProperty>(PropertyChainForCompiledIn) && CastField<FProperty>(PropertyChainForCompiledIn)));
+	return *(TNativeType*)StepCompiledInRefInternal(TemporaryBuffer);
 }

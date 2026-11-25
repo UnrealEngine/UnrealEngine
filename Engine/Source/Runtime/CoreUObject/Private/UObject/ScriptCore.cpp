@@ -598,6 +598,39 @@ void FFrame::Step(UObject* Context, RESULT_DECL)
 	(GNatives[B])(Context,*this,RESULT_PARAM);
 }
 
+void FFrame::StepCompiledInInternal(void* Result)
+{
+	if (Code)
+	{
+		Step(Object, Result);
+	}
+	else
+	{
+		FProperty* Property = (FProperty*)PropertyChainForCompiledIn;
+		PropertyChainForCompiledIn = Property->Next;
+		StepExplicitProperty(Result, Property);
+	}
+}
+
+void* FFrame::StepCompiledInRefInternal(void* const TemporaryBuffer)
+{
+	MostRecentPropertyAddress = nullptr;
+	MostRecentPropertyContainer = nullptr;
+
+	if (Code)
+	{
+		Step(Object, TemporaryBuffer);
+	}
+	else
+	{
+		FProperty* Property = (FProperty*)PropertyChainForCompiledIn;
+		PropertyChainForCompiledIn = Property->Next;
+		StepExplicitProperty(TemporaryBuffer, Property);
+	}
+
+	return MostRecentPropertyAddress != nullptr ? MostRecentPropertyAddress : TemporaryBuffer;
+}
+
 void FFrame::StepExplicitProperty(void*const Result, FProperty* Property)
 {
 	checkSlow(Result != NULL);
