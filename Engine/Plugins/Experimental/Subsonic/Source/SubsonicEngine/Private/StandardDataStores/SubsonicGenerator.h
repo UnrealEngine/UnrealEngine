@@ -52,8 +52,8 @@ namespace UE::Subsonic
 	 * the window's end under a steady pitch, stacked or not. A PitchShift write takes the new ratio at
 	 * once while the resampler ramps to it over 64 frames, so a cut in the block of such a write lands
 	 * up to half the ramp early when the pitch rises, and late when it falls: about 97 frames for two
-	 * octaves down. A looping wave plays the whole wave, going back from its end to its top until it is
-	 * stopped, so StartTime applies to the first pass only and the loop has no window end, decay or cut.
+	 * octaves down. A looping wave goes back from the window's end to StartTime until it is stopped, so
+	 * it has no decay and no cut.
 	 * StartTime and AttackTime are ignored once the first graph-ready block renders, so a live write
 	 * cannot seek or restart the ramp under a playing sound. A MetaSound has no timeline to seek and
 	 * no end known ahead, so the MetaSound path has no window and no decay. ReleaseTime is ignored
@@ -246,8 +246,8 @@ namespace UE::Subsonic
 		// Set by the first graph-ready block, after which StartTime and AttackTime are ignored. Render thread only.
 		bool bHasOnsetStarted = false;
 
-		// Wave path only, set at construction: the whole wave loops from the onset on. The onset clears it for a wave that
-		// cannot loop, which then plays once with its window and decay. Render thread only after construction.
+		// Wave path only, set at construction: the wave loops over the window from the onset on. The onset clears it for a
+		// wave that cannot loop, which then plays once with its window and decay. Render thread only after construction.
 		bool bLoop = false;
 
 		// Non-owning pointer to the associated GeneratorSource. Set on the game thread

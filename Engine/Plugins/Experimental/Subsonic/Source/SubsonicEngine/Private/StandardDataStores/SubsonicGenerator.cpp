@@ -220,8 +220,13 @@ namespace UE::Subsonic
 
 	void FSubsonicGenerator::SetStopTime(float Seconds)
 	{
-		// A loop plays the whole wave, so it never reaches the window's end.
 		StopTimeSec = FMath::Max(0.0f, Seconds);
+
+		// Before the onset, the onset sets the loop.
+		if (bLoop && bHasOnsetStarted)
+		{
+			WaveGenerator->SetLoopWindow(StartTimeSec, StopTimeSec);
+		}
 	}
 
 	void FSubsonicGenerator::SetAttackTime(float Seconds)
@@ -425,10 +430,9 @@ namespace UE::Subsonic
 					WaveGenerator->SeekToSeconds(StartTimeSec);
 				}
 
-				// A loop plays the whole wave, from its top on every pass after the first, as Play Sound's does.
 				if (bLoop)
 				{
-					bLoop = WaveGenerator->SetLoopWindow(0.0f, 0.0f);
+					bLoop = WaveGenerator->SetLoopWindow(StartTimeSec, StopTimeSec);
 				}
 			}
 			bHasOnsetStarted = true;

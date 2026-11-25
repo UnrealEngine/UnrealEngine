@@ -373,10 +373,9 @@ namespace UE::Subsonic
 			// transaction, so everything it touches lands in the same undo entry.
 			void HandleActionEventViewMutated(const Core::FActionHandle& ActionHandle, EActionEventViewMutation Mutation);
 
-			// Sends a local action's authored values to the running audition, through the hook its consumer registration
-			// names (see FSoundContainerConsumer::PushAuditionValues): Play Source's shared values to whatever its source
-			// plays and a sound's own values only while the source plays that sound, and Play Sound's to the
-			// sound its handle names while it plays one of the action's waves.
+			// Sends a local Play action's source parameters to the running audition: the shared values to whatever its
+			// source plays, and a sound's own values only while the source plays that sound (see
+			// USubsonicGeneratorSourceDataStore::FindPlayingSound).
 			void PushActionParametersToAudition(const Core::FActionHandle& ActionHandle);
 
 			// Runs the edited local action's OnPostEditChange, rebuilding its rows when the action asks.

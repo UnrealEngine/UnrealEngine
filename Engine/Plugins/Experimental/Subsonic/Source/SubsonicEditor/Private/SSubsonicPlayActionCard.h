@@ -25,13 +25,12 @@ struct FPointerEvent;
 
 namespace UE::Subsonic
 {
-	enum class ESubsonicPlaybackMode : uint8;
+	struct FSubsonicEventAction_GeneratorSourcePlay;
 }
 
 namespace UE::Subsonic::Editor::PlayActionCardModel
 {
 	enum class EKnob : uint8;
-	struct FCardAction;
 	struct FKnobSpec;
 	struct FKnobTarget;
 }
@@ -41,8 +40,7 @@ namespace UE::Subsonic::Editor
 	enum class EWaveformLaneHandle : uint8;
 
 	/**
-	 * Body of the card of an action that plays from a sound container (see PlayActionCardModel::FCardAction): Play Source's,
-	 * and Play Sound's. In Sound mode, the wave's lane, or a slot taking a dropped or picked sound while there
+	 * Body of the Play Source card. In Sound mode, the wave's lane, or a slot taking a dropped or picked sound while there
 	 * is none, beside a knob for each playback value: the shared level, pitch and filters, and the one entry's window,
 	 * fades and release. In Selector mode, a row per wave above a slot adding more, beside a square of knobs for the
 	 * shared level, pitch and filters. A row opens, one at a time, to show the wave's lane beside a knob for each of its
@@ -54,9 +52,6 @@ namespace UE::Subsonic::Editor
 	 * is bound, which keeps the button in view. A bound knob shows the parameter's default, which the binding copies into
 	 * the value, and its tooltip names the parameter and whether the Event or the Collection defines it; a bound box reads
 	 * the parameter's name.
-	 *
-	 * A value the action does not apply (see PlayActionCardModel::IsKnobApplied), as Play Sound's release, has no knob,
-	 * and its lane bar or box neither drags nor binds.
 	 *
 	 * Empty while the action has no card (see PlayActionCardModel::HasCard). Built over the action as it stood at
 	 * construction, and rebuilt by the Structural refresh that follows a change of mode or sounds; the lanes and knobs
@@ -101,28 +96,17 @@ namespace UE::Subsonic::Editor
 		static void SetKnobValue(const FActionEventViewContext& Context, const PlayActionCardModel::FKnobTarget& Target, const PlayActionCardModel::FKnobSpec& Spec, float Value);
 
 		// Sets Sound mode and the action's sound, as the wave of the only entry, in one Structural edit, pruning the
-		// parameter store as a Details edit of the sound does. The entry keeps its playback values, its window, fades and
-		// release scaled to the new wave's length when a wave replaces a wave (see PlayActionCardModel::ScaleEntryTimeValues).
-		// Null leaves the entry empty, so a binding on it keeps an entry to drive. A sound other than a plain wave or a
-		// MetaSound, or the one a Sound mode action already holds, writes nothing.
+		// parameter store as a Details edit of the sound does. The entry keeps its playback values. Null leaves the entry
+		// empty, so a binding on it keeps an entry to drive. A sound other than a plain wave or a MetaSound, or the one a
+		// Sound mode action already holds, writes nothing.
 		static void SetSound(const FActionEventViewContext& Context, USoundWave* Sound);
 
 		// Gives the action a new mode of ModeType, a concrete FSoundContainerMode subtype such as a selection rule, in one
-		// edit: the entries are conformed to it under the action's rules (see FSoundContainer::SetMode), and the parameter
-		// store pruned. One selection rule for another is a Value edit, unless conforming empties entries the card has rows
-		// for; any other change is Structural. A mode of that type already set writes nothing, nor does a selector for a
+		// edit: the entries are conformed to it (see FGeneratorSourcePlayContext::SetSoundMode), and the parameter store
+		// pruned. One selection rule for another is a Value edit, unless conforming empties entries the card has rows for;
+		// any other change is Structural. A mode of that type already set writes nothing, nor does a selector for a
 		// Sound mode action whose Sound a binding drives, and an abstract one, with an ensure, nothing either.
 		static void SetSoundMode(const FActionEventViewContext& Context, const UScriptStruct& ModeType);
-
-		// Puts Wave in place of the wave of a selector's entry at Index, as a drop on its row does, in one Structural edit.
-		// The entry keeps its values, its window, fades and release scaled to the new wave's length (see
-		// PlayActionCardModel::ScaleEntryTimeValues). A wave the selector does not pick, the entry's own, or an entry whose
-		// wave a binding drives writes nothing.
-		static void ReplaceWave(const FActionEventViewContext& Context, int32 Index, USoundWave* Wave);
-
-		// Sets the action's playback mode, as its lanes' Loop toggle does, in one Value edit (see
-		// PlayActionCardModel::GetPlaybackMode). The mode already set writes nothing, nor does an action without one.
-		static void SetPlaybackMode(const FActionEventViewContext& Context, ESubsonicPlaybackMode Mode);
 
 		// SWidget
 		virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
@@ -150,7 +134,7 @@ namespace UE::Subsonic::Editor
 		TSharedRef<SWidget> BuildKnob(const PlayActionCardModel::FKnobTarget& Target);
 		TSharedRef<SWidget> BuildKnobBank(EKnobBank Bank, int32 EntryIndex = INDEX_NONE);
 		TSharedRef<SWidget> BuildLane(const USoundWave& Wave);
-		TSharedRef<SWidget> BuildSelector(const PlayActionCardModel::FCardAction& Action);
+		TSharedRef<SWidget> BuildSelector(const FSubsonicEventAction_GeneratorSourcePlay& Action);
 
 		// Wave is the entry's, loaded, which may be of a class a selector does not play; null for an empty entry.
 		TSharedRef<SWidget> BuildSelectorRow(int32 Index, const USoundWave* Wave);
@@ -206,7 +190,7 @@ namespace UE::Subsonic::Editor
 		bool bIsAcceptingSoundDrag = false;
 	};
 
-	// Header summary of a collapsed card: the first wave's lane and name, a count of any other waves, or
+	// Header summary of a collapsed Play Source card: the first wave's lane and name, a count of any other waves, or
 	// a hint when there is no wave to show.
 	class SSubsonicPlayActionCardSummary : public SCompoundWidget
 	{

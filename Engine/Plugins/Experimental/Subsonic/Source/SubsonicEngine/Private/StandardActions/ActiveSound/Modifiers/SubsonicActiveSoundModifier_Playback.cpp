@@ -55,15 +55,6 @@ namespace UE::Subsonic
 		ActiveSound.AdjustVolume(ResolvedDuration, ResolvedVolumeLevel, static_cast<::Audio::EFaderCurve>(Curve));
 	}
 
-#if WITH_EDITOR
-	FText FSubsonicEventAction_ActiveSoundModifier_SetPaused::GetHeaderValue() const
-	{
-		return bPaused
-			? NSLOCTEXT("SubsonicEngine", "ActiveSoundSetPaused_True", "true")
-			: NSLOCTEXT("SubsonicEngine", "ActiveSoundSetPaused_False", "false");
-	}
-#endif // WITH_EDITOR
-
 	void FSubsonicEventAction_ActiveSoundModifier_SetPaused::Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const
 	{
 		static const FName PausedPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModifier_SetPaused, bPaused);

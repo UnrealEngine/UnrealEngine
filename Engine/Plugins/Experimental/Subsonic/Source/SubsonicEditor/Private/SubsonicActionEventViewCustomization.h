@@ -97,20 +97,6 @@ namespace UE::Subsonic::Editor
 
 			return nullptr;
 		}
-
-		// The action, whatever its type, resolved as FindAction resolves it. Null when the handle resolves nothing.
-		const TInstancedStruct<Core::FSubsonicEventActionBase>* FindActionStruct() const
-		{
-			if (const USubsonicEventCollection* ResolvedCollection = Collection.Get())
-			{
-				if (const Core::FSubsonicEventActionDefinition* Definition = FindEffectiveAction(*ResolvedCollection, ActionHandle))
-				{
-					return &Definition->GetAction();
-				}
-			}
-
-			return nullptr;
-		}
 	};
 
 	/**
@@ -139,11 +125,9 @@ namespace UE::Subsonic::Editor
 		// Whether a transaction is open, i.e. whether a write through this scope will land.
 		bool IsValid() const;
 
-		// As GetMutableAction, for an action whose type is ActionStruct or one of its subtypes, for a caller that cannot
-		// name the type.
+	private:
 		Core::FSubsonicEventActionBase* GetMutableActionBase(const UScriptStruct& ActionStruct);
 
-	private:
 		FActionEventViewContext Context;
 		EActionEventViewMutation Mutation;
 		TUniquePtr<FScopedTransaction> Transaction;

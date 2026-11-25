@@ -37,10 +37,6 @@ namespace UE::Subsonic
 	{
 		TSharedPtr<::Audio::IAudioMixerGeneratorSource> Source;
 		TSharedPtr<FSubsonicGenerator> Generator;
-
-		// Whether it was sent a Stop. A stopped source plays until its release ends, but no longer counts toward Max Count,
-		// and Steal cannot pick it again.
-		bool bStopped = false;
 	};
 
 	struct FInstanceSources
@@ -48,8 +44,7 @@ namespace UE::Subsonic
 		// Currently addressable generator source via handle
 		TSharedPtr<::Audio::IAudioMixerGeneratorSource> ActiveSource;
 
-		// Sources no longer addressable from actions but actively playing, in the order they were released, which is the
-		// order they started, so Steal finds the oldest first.
+		// Sources no longer addressable from actions but actively playing.
 		TArray<FReleasedSource> ReleasedSources;
 
 		// The active generator, shared with the relay command queue so that built-in DSP
@@ -74,9 +69,8 @@ namespace UE::Subsonic
 		// Local source parameter store housing all mutable source parameters.
 		FGeneratorSourceParameterStore ParameterStore;
 
-		// Whether the next play stops ActiveSource as it releases it: one the play's trigger stops by next play (see
-		// FGeneratorSourceTrigger::bStoppedByNextPlay), or one a Steal picked. Read only while ActiveSource is set.
-		bool bActiveSourceStoppedByNextPlay = false;
+		// Whether ActiveSource never ends by itself (see FGeneratorSourceTrigger::bLoop). Read only while ActiveSource is set.
+		bool bActiveSourceLoops = false;
 
 		// Splits ParameterStore into DSP entries (built-in handler names not overridden by a
 		// MetaSound graph input) and graph-input entries; dispatches each bucket to its
@@ -107,24 +101,23 @@ namespace UE::Subsonic
 		virtual const UScriptStruct* GetAudioHandleType() const override;
 
 		virtual void OnCollectionRegistered(const FCollectionHandle& InEvent) override;
+		virtual void OnCollectionUnregistered(const FCollectionHandle& InEvent) override;
 
 		virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override;
 		virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
 
-		// Makes Sound the name's addressable sound. The one it displaces is stopped if the next play stops it (see
-		// FGeneratorSourceTrigger::bStoppedByNextPlay), and otherwise left to play out. When the name already has Trigger's
-		// MaxCount sounds playing, Steal stops its oldest once the new sound is sure to start, and Limit plays nothing, with
-		// a warning. A set StackedValues gives the sound level, pitch and filter values of its own, which every value Params
-		// or a later SetParameters writes stacks with (see FSubsonicGenerator::SetStackedValues). Returns whether the sound
-		// started: false when Limit refuses it, or when no device, generator or free mixer generator source can play it,
-		// which leaves the name's sounds as they were.
+		// Makes Sound the name's addressable sound. The one it displaces is released if it loops, and otherwise left to play
+		// out. Nothing plays, with a warning, while the name already has Trigger's MaxCount sounds playing. A set
+		// StackedValues gives the sound level, pitch and filter values of its own, which every value Params or a later
+		// SetParameters writes stacks with (see FSubsonicGenerator::SetStackedValues). Returns whether the sound started:
+		// false while the name has Trigger's MaxCount sounds playing, or when no device, generator or free mixer generator
+		// source can play it, which leaves the name's sound as it was.
 		UE_INTERNAL bool PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger, const FSoundContainerEntryPlaybackMetadata* StackedValues = nullptr);
 
 		UE_INTERNAL UE_API void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params);
 
 		// Frees the mixer generator sources of the name's sounds that finished, as PlaySound does before it counts, and
-		// returns how many it has still playing, addressable or released: what Trigger's MaxCount bounds in PlaySound. A
-		// sound already stopped is left out, as is one the next play stops.
+		// returns how many it has still playing, addressable or released: what Trigger's MaxCount bounds in PlaySound.
 		UE_INTERNAL UE_API int32 ReleaseFinishedAndCountPlaying(const FExecutorScopeKey& InKey, FName Name);
 
 		// The sound the name's addressable source plays, the one SetParameters reaches; null while it has none.
@@ -132,6 +125,10 @@ namespace UE::Subsonic
 
 		// A set ReleaseTime replaces the release the source was played with, for this stop only.
 		UE_INTERNAL void StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime = { });
+
+		// Where Action's Shuffle stands within the executor InKey. Dropped when that executor or the action's
+		// collection unregisters.
+		UE_INTERNAL FSoundContainerShuffle& FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action);
 
 		// FTickableGameObject interface
 		virtual void Tick(float DeltaTime) override;
@@ -150,6 +147,24 @@ namespace UE::Subsonic
 		TSharedRef<FSubsonicRelay> Relay;
 
 		Core::TDataStoreMap<FInstanceSources> Sources;
+
+		struct FWaveShuffleKey
+		{
+			FExecutorScopeKey Executor;
+			Core::FActionHandle Action;
+
+			friend uint32 GetTypeHash(const FWaveShuffleKey& Key)
+			{
+				return HashCombineFast(GetTypeHash(Key.Executor), GetTypeHash(Key.Action));
+			}
+
+			friend bool operator==(const FWaveShuffleKey& A, const FWaveShuffleKey& B)
+			{
+				return A.Executor == B.Executor && A.Action == B.Action;
+			}
+		};
+
+		TMap<FWaveShuffleKey, FSoundContainerShuffle> WaveShuffles;
 	};
 } // namespace UE::Subsonic
 #undef UE_API

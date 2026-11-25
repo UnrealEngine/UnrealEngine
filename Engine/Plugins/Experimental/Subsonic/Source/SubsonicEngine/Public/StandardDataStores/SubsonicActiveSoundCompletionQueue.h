@@ -28,57 +28,26 @@ namespace UE::Subsonic
 
 		/**
 		 * Hands every completion recorded so far to Settle, in the order they were recorded.
-		 * One recorded while settling waits for the next call rather than joining this one. Those still to settle stay
-		 * counted by Num while Settle runs, as a listener a settled completion raises may count what is still to come.
+		 * One recorded while settling waits for the next call rather than joining this one.
 		 */
 		void SettleAll(TFunctionRef<void(uint64 AudioComponentID, bool bFailedToStart)> Settle)
 		{
-			// A call from inside Settle leaves the rest to the call under way.
-			if (!Settling.IsEmpty())
+			TArray<FPendingCompletion> Completions = MoveTemp(Pending);
+			for (const FPendingCompletion& Completion : Completions)
 			{
-				return;
-			}
-
-			Settling = MoveTemp(Pending);
-			for (NumSettled = 0; NumSettled < Settling.Num();)
-			{
-				const FPendingCompletion Completion = Settling[NumSettled++];
 				Settle(Completion.AudioComponentID, Completion.bFailedToStart);
 			}
-			Settling.Reset();
-			NumSettled = 0;
 		}
 
-		/**
-		 * Drops every recorded completion, for an owner whose sounds are all gone, including those a SettleAll under way has
-		 * yet to settle.
-		 */
+		/** Drops every recorded completion, for an owner whose sounds are all gone. */
 		void Reset()
 		{
 			Pending.Reset();
-			Settling.Reset();
-			NumSettled = 0;
 		}
 
-		/** The completions recorded that have not been settled yet. */
 		int32 Num() const
 		{
-			return Pending.Num() + Settling.Num() - NumSettled;
-		}
-
-		/** The completions recorded under AudioComponentID that have not been settled yet. */
-		int32 Num(const uint64 AudioComponentID) const
-		{
-			int32 NumForID = 0;
-			for (const FPendingCompletion& Completion : Pending)
-			{
-				NumForID += Completion.AudioComponentID == AudioComponentID ? 1 : 0;
-			}
-			for (int32 Index = NumSettled; Index < Settling.Num(); ++Index)
-			{
-				NumForID += Settling[Index].AudioComponentID == AudioComponentID ? 1 : 0;
-			}
-			return NumForID;
+			return Pending.Num();
 		}
 
 	private:
@@ -89,9 +58,5 @@ namespace UE::Subsonic
 		};
 
 		TArray<FPendingCompletion> Pending;
-
-		// The completions a SettleAll under way settles, of which the first NumSettled are settled.
-		TArray<FPendingCompletion> Settling;
-		int32 NumSettled = 0;
 	};
 } // namespace UE::Subsonic

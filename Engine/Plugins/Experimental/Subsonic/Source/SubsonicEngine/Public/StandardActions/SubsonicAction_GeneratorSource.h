@@ -11,7 +11,6 @@
 #include "SubsonicExecutor.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicParameterStore.h"
-#include "SubsonicPlayModes.h"
 #include "SubsonicSoundContainer.h"
 #include "Templates/Function.h"
 #include "UObject/ObjectPtr.h"
@@ -24,35 +23,51 @@ struct FSlateBrush;
 
 namespace UE::Subsonic
 {
-	// What a play does to the name it plays on, resolved from the sound and the action's trigger and playback modes.
+	// How Play Source plays a plain wave on a name that may still be playing earlier sounds. A MetaSound ignores it (see
+	// FGeneratorSourceTrigger).
+	USTRUCT(MinimalAPI)
+	struct FGeneratorSourceTriggerMode
+	{
+		GENERATED_BODY()
+	};
+
+	// Loops the wave from StartTime to StopTime, or to its end, until a Stop Source. Playing the name again releases the
+	// loop over its ReleaseTime and starts another. A wave that cannot seek plays once instead, with a warning.
+	USTRUCT(MinimalAPI, DisplayName = "Loop")
+	struct FGeneratorSourceTriggerMode_Loop : public FGeneratorSourceTriggerMode
+	{
+		GENERATED_BODY()
+	};
+
+	// Plays the wave once. Playing the name again leaves the earlier waves to play out.
+	USTRUCT(MinimalAPI, DisplayName = "One Shot")
+	struct FGeneratorSourceTriggerMode_OneShot : public FGeneratorSourceTriggerMode
+	{
+		GENERATED_BODY()
+
+		// The most sounds the name may have playing, addressable or released. A play that would exceed it is ignored, with
+		// a warning. Zero is no limit.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ClampMin = "0"))
+		int32 MaxCount = 4;
+	};
+
+	// What a play does to the name it plays on, resolved from the sound and the action's trigger mode.
 	struct FGeneratorSourceTrigger
 	{
-		// A USoundWave follows both modes. A UMetaSoundSource plays as its graph does: one that declares the OneShot
-		// interface follows TriggerMode, and any other plays until stopped, so the next play stops it.
-		UE_INTERNAL UE_API static FGeneratorSourceTrigger Make(const USoundWave& Sound, ESubsonicTriggerMode TriggerMode, ESubsonicPlaybackMode PlaybackMode, int32 MaxCount);
+		// A USoundWave follows TriggerMode, a UMetaSoundSource ignores it; a MetaSound continue playing procedurally
+		// unless it declares the OneShot interface.
+		UE_INTERNAL UE_API static FGeneratorSourceTrigger Make(const USoundWave& Sound, const TInstancedStruct<FGeneratorSourceTriggerMode>& TriggerMode);
 
-		// What the modes make of any plain wave, known before the wave loads.
-		UE_INTERNAL UE_API static FGeneratorSourceTrigger MakeForPlainWave(ESubsonicTriggerMode TriggerMode, ESubsonicPlaybackMode PlaybackMode, int32 MaxCount);
+		// What TriggerMode makes of any plain wave, the one class it applies to, known before the wave loads.
+		UE_INTERNAL UE_API static FGeneratorSourceTrigger MakeForPlainWave(const TInstancedStruct<FGeneratorSourceTriggerMode>& TriggerMode);
 
-		// Whether the play may start while the name has NumPlaying sounds playing, addressable or released. Only Limit
-		// refuses a play, once NumPlaying reaches MaxCount.
+		// Whether the play may start while the name has NumPlaying sounds playing, addressable or released.
 		UE_INTERNAL UE_API bool CanPlay(int32 NumPlaying) const;
 
-		// How many of the name's NumPlaying sounds the play stops, oldest first, to make room for itself. Under Steal, that is
-		// enough to leave MaxCount - 1 playing, and otherwise none.
-		UE_INTERNAL UE_API int32 CountToSteal(int32 NumPlaying) const;
-
-		// The wave loops until it is stopped.
+		// The sound never ends by itself, so a later play on the name releases it rather than leaving it to play out.
 		bool bLoop = false;
 
-		// The next play on the name stops the sound rather than leaving it to play out: a loop, or a MetaSound that plays until
-		// stopped, since nothing would address it again once released.
-		bool bStoppedByNextPlay = false;
-
-		// A play at MaxCount stops the name's oldest sound (Steal) rather than being ignored (Limit).
-		bool bSteal = false;
-
-		// The most sounds the name may have playing. Zero, as for a sound the next play stops, is no limit.
+		// Zero is no limit.
 		int32 MaxCount = 0;
 	};
 
@@ -116,8 +131,8 @@ namespace UE::Subsonic
 
 	// Plays a sound on a named GeneratorSource: in Sound mode, a plain wave played with Context's playback values, or a
 	// MetaSound with the parameters Context's store sets on it; in Selector mode, one of several plain waves, picked each
-	// play and played with the container's playback values and the wave's own, stacked on them. Under Limit, a selector
-	// plays nothing, and loads no pick, while its name has as many sounds playing as its Max Count allows.
+	// play and played with the container's playback values and the wave's own, stacked on them. A selector plays nothing,
+	// and loads no pick, while its name has as many sounds playing as its One Shot Max Count allows.
 	USTRUCT(MinimalAPI, DisplayName = "Play Source", meta = (Category = "Generator Source"))
 	struct FSubsonicEventAction_GeneratorSourcePlay : public Core::FSubsonicEventActionBase
 	{
@@ -136,18 +151,12 @@ namespace UE::Subsonic
 		// Action-relative binding path of the wave of the entry at Index, "Context.Sounds.SoundData[Index].SoundWave".
 		UE_INTERNAL UE_API static FName MakeSoundPropertyPath(int32 Index);
 
-		// Where the action's sound container is and what it plays from it, as the engine module registers them (see
-		// SoundContainer::RegisterConsumer).
-		UE_INTERNAL UE_API static const FSoundContainerConsumer& GetSoundContainerConsumer();
-
 #if WITH_EDITOR
 		virtual const FSlateBrush* GetEditorIcon() const override;
 
 		virtual void IsDataValid(const Core::FSubsonicEventCollectionDefinition& Definition, const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 
-		// Shows PlaybackMode unless Sound mode's sound is a MetaSound, which plays as its graph does, and TriggerMode and
-		// MaxCount unless the sound plays until stopped, which the next play stops: a looping wave, or a MetaSound that does
-		// not declare the OneShot interface.
+		// Shows TriggerMode unless Sound mode's sound is set and is not a plain wave.
 		virtual bool IsPropertyVisible(FName PropertyName) const override;
 
 		virtual void OnPostLoad() override;
@@ -159,31 +168,17 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 	public:
-		// The generator source this plays on, by name, by which later actions address it. Shown as "Name", as the card picks
-		// the sound.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, DisplayName = "Name"))
+		// The generator source this plays on.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FGeneratorSourceHandle Handle;
-
-		// What a play does when the name already has MaxCount sounds playing: Steal stops the oldest, and Limit ignores the
-		// play. The next play stops a sound that plays until stopped instead, as nothing would address it again otherwise: a
-		// looping wave, or a MetaSound that does not declare the OneShot interface.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		ESubsonicTriggerMode TriggerMode = ESubsonicTriggerMode::Limit;
-
-		// The most sounds the name may have playing, addressable or released. Under Steal, a Max Count of 1 plays one sound
-		// at a time.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, ClampMin = "1", UIMin = "1"))
-		int32 MaxCount = 4;
-
-		// Whether a wave plays once or loops until a Stop Source. A loop plays the whole wave, as Play Sound's does: its
-		// entry's StartTime applies to the first pass only, and it has no window end. A wave that cannot seek plays once
-		// instead, with a warning. A MetaSound plays as its graph does.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		ESubsonicPlaybackMode PlaybackMode = ESubsonicPlaybackMode::OneShot;
 
 		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a plain wave.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (SourceParametersSoundClass = "/Script/MetasoundEngine.MetaSoundSource"))
 		FGeneratorSourcePlayContext Context;
+
+		// How a plain wave plays, in either mode, while the name may still be playing earlier sounds. A MetaSound ignores it.
+		UPROPERTY(EditAnywhere, NoClear, Category = "Subsonic", meta = (NoBinding, ExcludeBaseStruct))
+		TInstancedStruct<FGeneratorSourceTriggerMode> TriggerMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_OneShot>();
 	};
 
 	USTRUCT(MinimalAPI, DisplayName = "Set Parameters", meta = (Category = "Generator Source"))

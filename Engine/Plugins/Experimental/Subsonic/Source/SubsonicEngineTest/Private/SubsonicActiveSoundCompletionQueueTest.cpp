@@ -76,28 +76,6 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(AreEqual(0, Queue.Num()));
 		}
 
-		TEST_METHOD(CompletionsStillToSettleAreCountedWhileEarlierOnesSettle)
-		{
-			FActiveSoundCompletionQueue Queue;
-			Queue.Record(1, false);
-			Queue.Record(2, false);
-			Queue.Record(1, false);
-			ASSERT_THAT(AreEqual(2, Queue.Num(1)));
-			ASSERT_THAT(AreEqual(1, Queue.Num(2)));
-
-			// A listener a settled completion raises counts what the tick has yet to settle, as a One Shot play does.
-			TArray<TPair<int32, int32>> Counted;
-			Queue.SettleAll([&Queue, &Counted](const uint64 /*AudioComponentID*/, const bool /*bFailedToStart*/)
-			{
-				Counted.Emplace(Queue.Num(1), Queue.Num(2));
-			});
-			ASSERT_THAT(AreEqual(3, Counted.Num()));
-			ASSERT_THAT(IsTrue(Counted[0] == TPair<int32, int32>(1, 1)));
-			ASSERT_THAT(IsTrue(Counted[1] == TPair<int32, int32>(1, 0)));
-			ASSERT_THAT(IsTrue(Counted[2] == TPair<int32, int32>(0, 0)));
-			ASSERT_THAT(AreEqual(0, Queue.Num()));
-		}
-
 		TEST_METHOD(ResetDropsEveryRecordedCompletion)
 		{
 			FActiveSoundCompletionQueue Queue;

@@ -117,7 +117,7 @@ namespace UE::Subsonic
 			Instance->Builder->SetTemplate(InAction.Template);
 		}
 
-		const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = AddActiveSound(InExecutor, HandleName);
+		const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = AccessActiveSound(InExecutor, ESubsonicActiveSoundAccess::Add, HandleName);
 		if (!ActiveSound)
 		{
 			return;

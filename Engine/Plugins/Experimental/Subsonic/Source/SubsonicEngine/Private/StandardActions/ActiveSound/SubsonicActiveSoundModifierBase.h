@@ -15,6 +15,20 @@ namespace UE::Subsonic
 	// Forward Declarations
 	class FSubsonicActiveSoundInstance;
 
+	UENUM()
+	enum class ESubsonicActiveSoundAccess : uint8
+	{
+		// Adds a new sound, releasing any existing sound under the given name.
+		// Stops the existing sound if it is not one-shot.
+		Add,
+
+		// Finds the existing sound with the given name, or creates a new one.
+		FindOrAdd,
+
+		// Ignores the request if no sound with the given name exists yet.
+		Find
+	};
+
 	// Per-modifier execution context. Carries the inputs the modifier base's parameter helpers
 	// need to walk the owning action's binding map and the executor's parameter stores. Fields
 	// are private so an implementing modifier struct only ever sees the context as a token to
@@ -78,15 +92,6 @@ namespace UE::Subsonic
 		virtual ~FSubsonicEventAction_ActiveSoundModifierBase() = default;
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const { }
-
-#if WITH_EDITOR
-		// The value a Modify Sound row header shows in parentheses after the modifier's name, as authored, such as Set
-		// Paused's true or false. None by default.
-		virtual FText GetHeaderValue() const
-		{
-			return FText::GetEmpty();
-		}
-#endif // WITH_EDITOR
 
 	protected:
 		// Resolves a modifier UPROPERTY through the owning action's binding map (if any
@@ -217,8 +222,8 @@ namespace UE::Subsonic
 		}
 	};
 
-	// Top-level action that runs a single embedded modifier on the sound its handle names, while one is there: like every
-	// Sound action but Play Sound, it never starts a sound of its own. An operation's parameters and body are therefore
+	// Top-level action that resolves the addressed sound (Name/Access) and runs
+	// a single embedded modifier against it. An operation's parameters and body are therefore
 	// authored once on the modifier and reuseable. Its Category groups every shell in the Add Action
 	// menu, which reads the nearest one up the hierarchy.
 	USTRUCT(MinimalAPI, meta = (Abstract, Hidden, Category = "Sound"))
@@ -239,19 +244,22 @@ namespace UE::Subsonic
 		// to return the address of its "Modifier" member.
 		virtual const FSubsonicEventAction_ActiveSoundModifierBase* GetModifier() const { return nullptr; }
 
-		// The sound the modifier applies to: the last one Play Sound started under the handle.
+		// The sound the modifier applies to.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FActiveSoundHandle Handle;
+
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		ESubsonicActiveSoundAccess Access = ESubsonicActiveSoundAccess::FindOrAdd;
 	};
 
 	namespace ActiveSoundPrivate
 	{
-		// A new sound under the executor's name, releasing the one there, for a play to start. Held for as long as the sound
-		// is used, since starting it can drop it from the data store (see USubsonicActiveSoundDataStore::AddActiveSound).
-		TSharedPtr<FSubsonicActiveSoundInstance> AddActiveSound(const Core::FSubsonicExecutor& InExecutor, FName Name);
+		// Resolves the executor's named sound per the requested access mode, creating one when the mode
+		// permits. Shared by the top-level access actions and the modifier-action shell. Held for as long as the sound is
+		// used, since starting it can drop it from the data store (see USubsonicActiveSoundDataStore::AddActiveSound).
+		TSharedPtr<FSubsonicActiveSoundInstance> AccessActiveSound(const Core::FSubsonicExecutor& InExecutor, ESubsonicActiveSoundAccess Access, FName Name);
 
-		// The executor's named sound, which every Sound action but a play addresses, or null. Never creates one. Held as
-		// AddActiveSound's is.
+		// Finds the executor's named sound without creating one.
 		TSharedPtr<FSubsonicActiveSoundInstance> FindActiveSound(const Core::FExecutorScopeKey& InKey, FName Name);
 	} // namespace ActiveSoundPrivate
 } // namespace UE::Subsonic

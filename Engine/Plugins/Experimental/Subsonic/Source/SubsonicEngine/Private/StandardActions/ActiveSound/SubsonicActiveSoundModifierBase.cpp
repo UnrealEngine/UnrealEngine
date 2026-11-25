@@ -68,13 +68,26 @@ namespace UE::Subsonic::ActiveSoundPrivate
 		return nullptr;
 	}
 
-	TSharedPtr<FSubsonicActiveSoundInstance> AddActiveSound(const Core::FSubsonicExecutor& InExecutor, FName Name)
+	TSharedPtr<FSubsonicActiveSoundInstance> AccessActiveSound(const Core::FSubsonicExecutor& InExecutor, ESubsonicActiveSoundAccess Access, FName Name)
 	{
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
 		USubsonicActiveSoundDataStore* ActiveSoundDataStore = FindDeviceSubsystem<USubsonicActiveSoundDataStore>(ScopeKey);
 		if (!ActiveSoundDataStore)
 		{
 			return nullptr;
+		}
+
+		if (Access == ESubsonicActiveSoundAccess::Find || Access == ESubsonicActiveSoundAccess::FindOrAdd)
+		{
+			if (TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = ActiveSoundDataStore->FindActiveSound(ScopeKey, Name))
+			{
+				return ActiveSound;
+			}
+
+			if (Access == ESubsonicActiveSoundAccess::Find)
+			{
+				return nullptr;
+			}
 		}
 
 		// The new sound follows the executor's parent, in its world, and reports the parent's actor as its owner. A parent
@@ -106,7 +119,7 @@ namespace UE::Subsonic
 			return;
 		}
 
-		if (const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = ActiveSoundPrivate::FindActiveSound(Core::FExecutorScopeKey(InExecutor), HandleName))
+		if (const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = ActiveSoundPrivate::AccessActiveSound(InExecutor, Access, HandleName))
 		{
 			// Path prefix matches the embedded member name so a binding authored on an inner
 			// field resolves against the same "Modifier.<Field>" path the editor produces.

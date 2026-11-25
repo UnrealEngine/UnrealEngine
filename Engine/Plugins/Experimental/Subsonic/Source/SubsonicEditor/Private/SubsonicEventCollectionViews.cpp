@@ -28,12 +28,8 @@
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
-#include "SubsonicEditorUserSettings.h"
-#include "SubsonicGeneratorSourceContextCustomization.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicParameterStoreCustomization.h"
-#include "SubsonicPlayActionEventViewCustomization.h"
-#include "SubsonicSoundContainer.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
@@ -159,42 +155,7 @@ namespace UE::Subsonic::Editor
 			return !Action || Action->IsPropertyVisible(PropertyName);
 		}
 
-		// Whether the card edits the member PropertyName of the action ActionHandle holds in place of the Inspector, as a
-		// lane's Loop toggle edits the playback mode (see FSoundContainerConsumer::PlaybackModePath) while the card has a lane
-		// and the action's type is not viewed in the Details panel.
-		bool IsActionPropertyOnCard(const IPropertyHandle& ActionHandle, FName PropertyName)
-		{
-			void* ActionData = nullptr;
-			if (PropertyName.IsNone() || !ActionHandle.IsValidHandle() || ActionHandle.GetValueData(ActionData) != FPropertyAccess::Success || !ActionData)
-			{
-				return false;
-			}
-
-			const FInstancedStruct& ActionInstance = *static_cast<const FInstancedStruct*>(ActionData);
-			const UScriptStruct* ActionStruct = ActionInstance.GetScriptStruct();
-			const UE::Subsonic::Core::FSubsonicEventActionBase* Action = ActionInstance.GetPtr<UE::Subsonic::Core::FSubsonicEventActionBase>();
-			const TOptional<PlayActionCardModel::FCardAction> CardAction = ActionStruct && Action
-				? PlayActionCardModel::FindCardAction(*Action, *ActionStruct)
-				: TOptional<PlayActionCardModel::FCardAction>();
-			return CardAction && CardAction->Consumer.PlaybackModePath == PropertyName && PlayActionCardModel::HasLane(*CardAction)
-				&& !GetDefault<USubsonicEditorUserSettings>()->AdvancedActionEventViewStructs.Contains(CardAction->ActionStruct.GetFName());
-		}
-
-		// Whether a binding drives the whole member PropertyName of the action ActionHandle holds.
-		bool IsActionPropertyBound(const IPropertyHandle& ActionHandle, FName PropertyName)
-		{
-			void* ActionData = nullptr;
-			if (!ActionHandle.IsValidHandle() || ActionHandle.GetValueData(ActionData) != FPropertyAccess::Success || !ActionData)
-			{
-				return false;
-			}
-
-			const UE::Subsonic::Core::FSubsonicEventActionBase* Action = static_cast<const FInstancedStruct*>(ActionData)->GetPtr<UE::Subsonic::Core::FSubsonicEventActionBase>();
-			return Action && !Action->GetBoundParameterForProperty(PropertyName).IsNone();
-		}
-
-		void AddActionProperties(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, TSharedRef<IPropertyHandleArray> ActionArrayHandle, uint32 ActionIndex, bool bEnabled
-			, TArray<TSharedRef<IPropertyTypeCustomization>>& OutInlineCustomizations)
+		void AddActionProperties(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, TSharedRef<IPropertyHandleArray> ActionArrayHandle, uint32 ActionIndex, bool bEnabled)
 		{
 			using namespace UE::Subsonic::Core;
 
@@ -243,17 +204,15 @@ namespace UE::Subsonic::Editor
 					return &FieldRow;
 				};
 
-				// Asks the action whether it shows MemberName, and leaves a member the card edits to the card. A flattened
-				// shell's fields ask about the shell member they came from, so hiding the member hides all of them.
+				// Asks the action whether it shows MemberName. A flattened shell's fields ask about the shell
+				// member they came from, so hiding the member hides all of them.
 				auto BindMemberVisibility = [ActionHandle](IDetailPropertyRow* Row, FName MemberName)
 				{
 					if (Row)
 					{
 						Row->Visibility(TAttribute<EVisibility>::CreateLambda([ActionHandle, MemberName]()
 						{
-							return IsActionPropertyVisible(*ActionHandle, MemberName) && !IsActionPropertyOnCard(*ActionHandle, MemberName)
-								? EVisibility::Visible
-								: EVisibility::Collapsed;
+							return IsActionPropertyVisible(*ActionHandle, MemberName) ? EVisibility::Visible : EVisibility::Collapsed;
 						}));
 					}
 				};
@@ -268,18 +227,6 @@ namespace UE::Subsonic::Editor
 				{
 					if (!MemberHandle.IsValid())
 					{
-						continue;
-					}
-
-					// A play context lays its rows out as the action's own, with no row of its own. An inherited action's keeps
-					// its row, disabled with everything under it, as the context's custom rows have no enabled state of their own,
-					// and so does a context a binding drives whole, whose row offers the binding to change or remove.
-					if (bEnabled && FGeneratorSourceContextCustomization::IsPlayContext(*MemberHandle)
-						&& !IsActionPropertyBound(*ActionHandle, MemberHandle->GetProperty()->GetFName()))
-					{
-						const TSharedRef<FGeneratorSourceContextCustomization> InlineContext = MakeShared<FGeneratorSourceContextCustomization>();
-						InlineContext->AddInlineRows(MemberHandle.ToSharedRef(), LayoutBuilder, CategoryBuilder);
-						OutInlineCustomizations.Add(InlineContext);
 						continue;
 					}
 
@@ -383,8 +330,7 @@ namespace UE::Subsonic::Editor
 			return Scope;
 		}
 
-		void AddEventDetailRows(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, UObject& OwningObject, const USubsonicEventTreeDetailsView& View, bool bEnabled
-			, TArray<TSharedRef<IPropertyTypeCustomization>>& OutInlineCustomizations)
+		void AddEventDetailRows(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, UObject& OwningObject, const USubsonicEventTreeDetailsView& View, bool bEnabled)
 		{
 			using namespace UE::Subsonic::Core;
 
@@ -445,7 +391,7 @@ namespace UE::Subsonic::Editor
 							uint32 NumActions = 0;
 							if (ArrayHandle->GetNumElements(NumActions) == FPropertyAccess::Success && static_cast<int32>(NumActions) > View.ActionIndex)
 							{
-								AddActionProperties(LayoutBuilder, CategoryBuilder, ArrayHandle.ToSharedRef(), View.ActionIndex, bEnabled, OutInlineCustomizations);
+								AddActionProperties(LayoutBuilder, CategoryBuilder, ArrayHandle.ToSharedRef(), View.ActionIndex, bEnabled);
 							}
 						}
 					}
@@ -1077,8 +1023,6 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace UE::Subsonic::Core;
 
-		InlineCustomizations.Reset();
-
 		USubsonicEventTreeDetailsView* View = Cast<USubsonicEventTreeDetailsView>(GetViewFromBuilder(LayoutBuilder));
 		if (!View)
 		{
@@ -1104,14 +1048,14 @@ namespace UE::Subsonic::Editor
 		if (bIsLocal)
 		{
 			// Local selection: handle-driven rows bound to this collection's own data, editable.
-			CollectionViewsPrivate::AddEventDetailRows(LayoutBuilder, CategoryBuilder, *Collection, *View, /*bEnabled=*/true, InlineCustomizations);
+			CollectionViewsPrivate::AddEventDetailRows(LayoutBuilder, CategoryBuilder, *Collection, *View, /*bEnabled=*/true);
 		}
 		else if (UObject* SourceObject = Collection->GetDefinition().FindEffectiveEventSourceObject(View->Event))
 		{
 			// Inherited selection: the event / action lives in an ancestor asset. Bind the same property
 			// handles into that authoring collection and render them disabled, so an inherited row looks
 			// exactly like a local one but is non-interactive. Override it in the Event Tree to edit.
-			CollectionViewsPrivate::AddEventDetailRows(LayoutBuilder, CategoryBuilder, *SourceObject, *View, /*bEnabled=*/false, InlineCustomizations);
+			CollectionViewsPrivate::AddEventDetailRows(LayoutBuilder, CategoryBuilder, *SourceObject, *View, /*bEnabled=*/false);
 		}
 
 		// Auto-audition is no longer a child of FSubsonicEvent, so add it as a custom checkbox for an

@@ -95,11 +95,6 @@ namespace UE::Subsonic::Editor
 		float EffectiveEndSeconds = 0.0f;
 		GetWaveformLaneWindowBounds(*this, DurationSeconds, WindowStartSeconds, EffectiveEndSeconds);
 
-		if (bPlaysBeforeStart && TimeSeconds < WindowStartSeconds)
-		{
-			return LevelLinear;
-		}
-
 		if (TimeSeconds < WindowStartSeconds || TimeSeconds > EffectiveEndSeconds)
 		{
 			return 0.0f;
@@ -128,41 +123,38 @@ namespace UE::Subsonic::Editor
 		return Gain;
 	}
 
-	TArray<TArray<FVector2f>> BuildWaveformEnvelopeOutline(const FWaveformLaneEnvelope& Envelope, float DurationSeconds)
+	TArray<FVector2f> BuildWaveformEnvelopeOutline(const FWaveformLaneEnvelope& Envelope, float DurationSeconds)
 	{
-		TArray<TArray<FVector2f>> Lines;
+		TArray<FVector2f> Points;
 		if (DurationSeconds <= 0.0f)
 		{
-			return Lines;
+			return Points;
 		}
 
 		float StartSeconds = 0.0f;
 		float EndSeconds = 0.0f;
 		GetWaveformLaneWindowBounds(Envelope, DurationSeconds, StartSeconds, EndSeconds);
-		const float FadeInSeconds = FMath::Max(0.0f, Envelope.FadeInSeconds);
-		const float FadeOutSeconds = FMath::Max(0.0f, Envelope.FadeOutSeconds);
+		const float FadeInEndSeconds = FMath::Min(StartSeconds + FMath::Max(0.0f, Envelope.FadeInSeconds), EndSeconds);
+		const float FadeOutStartSeconds = FMath::Max(EndSeconds - FMath::Max(0.0f, Envelope.FadeOutSeconds), StartSeconds);
 
-		// A fade longer than the window stops at the window's far end, at the gain it reaches there. A fade of no length
-		// draws no line: the window's bar marks where the sound starts or stops, so the level runs to it without dropping
-		// to the floor.
-		const float FadeInEndSeconds = FMath::Min(StartSeconds + FadeInSeconds, EndSeconds);
-		const float FadeOutStartSeconds = FMath::Max(EndSeconds - FadeOutSeconds, StartSeconds);
-		if (FadeInSeconds > 0.0f)
+		Points.Add(FVector2f(StartSeconds, 0.0f));
+		if (FadeInEndSeconds <= FadeOutStartSeconds)
 		{
-			const float FadeInEndGain = Envelope.LevelLinear * (FadeInEndSeconds - StartSeconds) / FadeInSeconds;
-			Lines.Add({ FVector2f(StartSeconds, 0.0f), FVector2f(FadeInEndSeconds, FadeInEndGain) });
+			Points.Add(FVector2f(FadeInEndSeconds, Envelope.EvaluateGain(FadeInEndSeconds, DurationSeconds)));
+			Points.Add(FVector2f(FadeOutStartSeconds, Envelope.EvaluateGain(FadeOutStartSeconds, DurationSeconds)));
 		}
-		if (FadeInEndSeconds < FadeOutStartSeconds)
+		else
 		{
-			Lines.Add({ FVector2f(FadeInEndSeconds, Envelope.LevelLinear), FVector2f(FadeOutStartSeconds, Envelope.LevelLinear) });
+			constexpr int32 NumSegments = 32;
+			for (int32 Segment = 0; Segment <= NumSegments; ++Segment)
+			{
+				const float TimeSeconds = FMath::Lerp(StartSeconds, EndSeconds, static_cast<float>(Segment) / NumSegments);
+				Points.Add(FVector2f(TimeSeconds, Envelope.EvaluateGain(TimeSeconds, DurationSeconds)));
+			}
 		}
-		if (FadeOutSeconds > 0.0f)
-		{
-			const float FadeOutStartGain = Envelope.LevelLinear * (EndSeconds - FadeOutStartSeconds) / FadeOutSeconds;
-			Lines.Add({ FVector2f(FadeOutStartSeconds, FadeOutStartGain), FVector2f(EndSeconds, 0.0f) });
-		}
+		Points.Add(FVector2f(EndSeconds, 0.0f));
 
-		return Lines;
+		return Points;
 	}
 
 	float GetWaveformLaneEnvelopeY(float LevelLinear)
@@ -225,8 +217,7 @@ namespace UE::Subsonic::Editor
 
 	TOptional<FVector2f> GetWaveformLaneBoxCenter(EWaveformLaneHandle Handle, const FWaveformLaneEnvelope& Envelope, float DurationSeconds, FVector2f WaveSize)
 	{
-		if (DurationSeconds <= 0.0f || Handle == EWaveformLaneHandle::WindowStart || Handle == EWaveformLaneHandle::WindowEnd
-			|| (Handle == EWaveformLaneHandle::FadeOut && !Envelope.bHasFadeOut))
+		if (DurationSeconds <= 0.0f || Handle == EWaveformLaneHandle::WindowStart || Handle == EWaveformLaneHandle::WindowEnd)
 		{
 			return { };
 		}
@@ -272,13 +263,7 @@ namespace UE::Subsonic::Editor
 			float NearestDistanceSquared = TNumericLimits<float>::Max();
 			for (const EWaveformLaneHandle Box : { EWaveformLaneHandle::FadeIn, EWaveformLaneHandle::Level, EWaveformLaneHandle::FadeOut })
 			{
-				const TOptional<FVector2f> Center = GetWaveformLaneBoxCenter(Box, Envelope, DurationSeconds, WaveSize);
-				if (!Center.IsSet())
-				{
-					continue;
-				}
-
-				const FVector2f Offset = LocalPosition - Center.GetValue();
+				const FVector2f Offset = LocalPosition - GetWaveformLaneBoxCenter(Box, Envelope, DurationSeconds, WaveSize).GetValue();
 				if (FMath::Abs(Offset.X) <= ReachPixels && FMath::Abs(Offset.Y) <= ReachPixels && Offset.SizeSquared() < NearestDistanceSquared)
 				{
 					NearestBox = Box;

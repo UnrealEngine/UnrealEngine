@@ -535,44 +535,7 @@ namespace UE::Subsonic::Editor
 		{
 			return RowWeak.IsValid() && RowWeak.Pin()->IsHovered();
 		};
-		TSharedRef<SWidget> RowContent = BuildRowContent(HandleVariant.ToSharedRef(), bIsInherited, bIsOverridden, MoveTemp(IsRowHovered));
-
-		// A middle click on a local action's header deletes the action, as its trash button does, and as a middle click on a
-		// selector's wave row removes the wave. It works as a button does: the header takes the mouse as it goes down, and
-		// deletes only if it comes up over the header again.
-		if (HandleVariant->IsAction() && !bIsInherited)
-		{
-			const TSharedRef<TWeakPtr<SWidget>> HeaderWidget = MakeShared<TWeakPtr<SWidget>>();
-			const TSharedRef<SBorder> HeaderBorder = SNew(SBorder)
-				.BorderImage(FAppStyle::GetNoBrush())
-				.Padding(0.0f)
-				.OnMouseButtonDown_Lambda([HeaderWidget](const FGeometry&, const FPointerEvent& MouseEvent)
-				{
-					const TSharedPtr<SWidget> PressedHeader = HeaderWidget->Pin();
-					return MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton && PressedHeader.IsValid()
-						? FReply::Handled().CaptureMouse(PressedHeader.ToSharedRef())
-						: FReply::Unhandled();
-				})
-				.OnMouseButtonUp_Lambda([this, HeaderWidget, HandleRef = HandleVariant.ToSharedRef()](const FGeometry& HeaderGeometry, const FPointerEvent& MouseEvent)
-				{
-					const TSharedPtr<SWidget> ReleasedHeader = HeaderWidget->Pin();
-					if (MouseEvent.GetEffectingButton() != EKeys::MiddleMouseButton || !ReleasedHeader.IsValid() || !ReleasedHeader->HasMouseCapture())
-					{
-						return FReply::Unhandled();
-					}
-
-					if (HeaderGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
-					{
-						DeleteHandle(*HandleRef);
-					}
-					return FReply::Handled().ReleaseMouseCapture();
-				})
-				[
-					RowContent
-				];
-			*HeaderWidget = HeaderBorder;
-			RowContent = HeaderBorder;
-		}
+		const TSharedRef<SWidget> RowContent = BuildRowContent(HandleVariant.ToSharedRef(), bIsInherited, bIsOverridden, MoveTemp(IsRowHovered));
 
 		const TSharedPtr<ISubsonicActionEventViewCustomization>& Customization = HandleVariant->GetCustomization();
 		if (!Customization.IsValid())
@@ -1352,7 +1315,7 @@ namespace UE::Subsonic::Editor
 				})
 				.ToolTipText(HandleRef->IsEvent()
 					? FText::Format(LOCTEXT("DeleteEventToolTip_Format", "Delete event '{0}' from Subsonic Event Collection"), FText::FromName(HandleRef->GetEvent().EventName))
-					: LOCTEXT("DeleteActionToolTip_Format", "Delete action from event (or middle-click its header)"))
+					: LOCTEXT("DeleteActionToolTip_Format", "Delete action from event"))
 				.ForegroundColor(FSlateColor::UseForeground())
 				.ContentPadding(0)
 				.Visibility_Lambda([IsHovered]() { return IsHovered() ? EVisibility::Visible : EVisibility::Hidden; })
@@ -3887,15 +3850,66 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		// The action's own hook sends what its sound takes live (see FSoundContainerConsumer::PushAuditionValues).
 		const FSubsonicEventActionDefinition* ActionDef = Collection->GetDefinition().FindAction(ActionHandle);
-		const FSubsonicEventActionBase* Action = ActionDef ? ActionDef->GetAction().GetPtr() : nullptr;
-		const UScriptStruct* ActionStruct = ActionDef ? ActionDef->GetAction().GetScriptStruct() : nullptr;
-		const FSoundContainerConsumer* Consumer = ActionStruct ? SoundContainer::FindConsumer(*ActionStruct) : nullptr;
-		if (Action && Consumer && Consumer->PushAuditionValues)
+		const FSubsonicEventAction_GeneratorSourcePlay* PlayAction = ActionDef ? ActionDef->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>() : nullptr;
+		if (!PlayAction)
 		{
-			Consumer->PushAuditionValues(PreviewExecutor->GetExecutor(), *Action);
+			return;
 		}
+
+		const FName SourceName = PlayAction->GetAudioHandleName(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Handle));
+		if (SourceName.IsNone())
+		{
+			return;
+		}
+
+		const FExecutorScopeKey ScopeKey(PreviewExecutor->GetExecutor());
+		USubsonicGeneratorSourceDataStore* DataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey);
+		if (!DataStore)
+		{
+			return;
+		}
+
+		// The set the action plays its sound with: the built-in values for a selector's waves or a plain wave, the store
+		// otherwise. A sound's own values, its window, fades and release or a MetaSound's inputs, reach it only while the
+		// source still plays the sound they are set for. A selector's waves each play their own, which a push would write
+		// over, as their stop and decay are live, and a sound that started under another setup, such as a selector's wave
+		// before a switch to Sound or a sound since replaced, keeps its own until the event plays again. The shared values
+		// reach whatever plays, and the generator stacks a selector wave's own level, pitch and filters on them.
+		const FSoundContainer& Sounds = PlayAction->Context.Sounds;
+		const bool bIsSelector = PlayAction->Context.IsSoundMode<FSoundContainerMode_Selector>();
+		const USoundWave* Sound = bIsSelector ? nullptr : PlayAction->Context.GetSound();
+		const bool bPlaysSound = Sound && DataStore->FindPlayingSound(ScopeKey, SourceName) == Sound;
+		FGeneratorSourceParameterStore SourceParameters;
+		if (bIsSelector || (Sound && Sound->GetClass() == USoundWave::StaticClass()))
+		{
+			const FSoundContainerPlaybackMetadata* Shared = Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
+			const FSoundContainerEntryPlaybackMetadata* Entry = bPlaysSound ? Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0) : nullptr;
+			SourceParameters = SoundContainer::MakeBuiltInParameterStore(Shared ? *Shared : FSoundContainerPlaybackMetadata(), Entry ? *Entry : FSoundContainerEntryPlaybackMetadata());
+			if (!bPlaysSound)
+			{
+				const FName EntryParameterNames[] =
+				{
+					BuiltInParameters::StartTime,
+					BuiltInParameters::StopTime,
+					BuiltInParameters::AttackTime,
+					BuiltInParameters::DecayTime,
+					BuiltInParameters::ReleaseTime
+				};
+				SourceParameters.GetParameters().RemovePropertiesByName(EntryParameterNames);
+			}
+		}
+		else if (bPlaysSound)
+		{
+			SourceParameters = PlayAction->Context.SourceParameters;
+		}
+		else
+		{
+			// A MetaSound's inputs fit only the MetaSound they are set for.
+			return;
+		}
+
+		DataStore->SetParameters(ScopeKey, SourceName, MoveTemp(SourceParameters));
 	}
 
 	void FEventCollectionEditor::NotifyActionEdited(const FActionHandle& ActionHandle, bool bIsInteractive)
@@ -4191,8 +4205,8 @@ namespace UE::Subsonic::Editor
 				MenuBuilder.BeginSection("SubsonicEventTreeView", LOCTEXT("EventTreeViewSection", "View"));
 				{
 					MenuBuilder.AddMenuEntry(
-						LOCTEXT("ViewActionAsSimple", "View as Lane Editor"),
-						LOCTEXT("ViewActionAsSimple_Tooltip", "Edit actions of this type in the lane editor under their row."),
+						LOCTEXT("ViewActionAsSimple", "View as Simple"),
+						LOCTEXT("ViewActionAsSimple_Tooltip", "Edit actions of this type in the card under their row."),
 						FSlateIcon(),
 						FUIAction(
 							FExecuteAction::CreateSP(this, &FEventCollectionEditor::SetActionEventViewMode, ActionStructName, ESubsonicActionEventViewMode::Simple),
@@ -4205,8 +4219,8 @@ namespace UE::Subsonic::Editor
 						EUserInterfaceActionType::RadioButton);
 
 					MenuBuilder.AddMenuEntry(
-						FText::Format(LOCTEXT("ViewActionAsAdvanced", "View in Details Panel (all '{0}' actions)"), ActionStruct->GetDisplayNameText()),
-						LOCTEXT("ViewActionAsAdvanced_Tooltip", "Edit actions of this type in the Details panel, with every property exposed."),
+						FText::Format(LOCTEXT("ViewActionAsAdvanced", "View as Advanced (all '{0}' actions)"), ActionStruct->GetDisplayNameText()),
+						LOCTEXT("ViewActionAsAdvanced_Tooltip", "Edit actions of this type in the Details tab, with every property exposed."),
 						FSlateIcon(),
 						FUIAction(
 							FExecuteAction::CreateSP(this, &FEventCollectionEditor::SetActionEventViewMode, ActionStructName, ESubsonicActionEventViewMode::Advanced),

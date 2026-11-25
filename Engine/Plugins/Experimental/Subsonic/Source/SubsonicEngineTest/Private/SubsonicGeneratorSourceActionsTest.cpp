@@ -251,7 +251,7 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsTrue(Release.ValueAddress == &Context.Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(2)->ReleaseTime));
 		}
 
-		TEST_METHOD(TheModesDecideWhetherASoundLoopsWhatTheNextPlayStopsAndHowManyMayPlay)
+		TEST_METHOD(TriggerModeDecidesWhetherAWaveLoopsAndHowManyMayPlay)
 		{
 			using namespace GeneratorSourceActionsTestPrivate;
 
@@ -259,46 +259,37 @@ namespace UE::Subsonic::Test
 
 			// A new action plays a wave once, up to four at a time.
 			const FActionStruct Action = MakePlayAction(Wave);
-			const FSubsonicEventAction_GeneratorSourcePlay& Play = Action.Get<FSubsonicEventAction_GeneratorSourcePlay>();
-			const FGeneratorSourceTrigger Default = FGeneratorSourceTrigger::Make(*Wave, Play.TriggerMode, Play.PlaybackMode, Play.MaxCount);
+			const FGeneratorSourceTrigger Default = FGeneratorSourceTrigger::Make(*Wave, Action.Get<FSubsonicEventAction_GeneratorSourcePlay>().TriggerMode);
 			ASSERT_THAT(IsFalse(Default.bLoop));
-			ASSERT_THAT(IsFalse(Default.bStoppedByNextPlay));
-			ASSERT_THAT(IsFalse(Default.bSteal));
 			ASSERT_THAT(AreEqual(4, Default.MaxCount));
 
-			// Limit lets Max Count sounds play, and a Max Count below one is one.
-			const FGeneratorSourceTrigger Limited = FGeneratorSourceTrigger::Make(*Wave, ESubsonicTriggerMode::Limit, ESubsonicPlaybackMode::OneShot, 2);
+			TInstancedStruct<FGeneratorSourceTriggerMode> OneShotMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_OneShot>();
+			OneShotMode.GetMutable<FGeneratorSourceTriggerMode_OneShot>().MaxCount = 2;
+			const FGeneratorSourceTrigger Limited = FGeneratorSourceTrigger::Make(*Wave, OneShotMode);
 			ASSERT_THAT(IsTrue(Limited.CanPlay(1)));
 			ASSERT_THAT(IsFalse(Limited.CanPlay(2)));
-			const FGeneratorSourceTrigger AtLeastOne = FGeneratorSourceTrigger::Make(*Wave, ESubsonicTriggerMode::Limit, ESubsonicPlaybackMode::OneShot, 0);
-			ASSERT_THAT(IsTrue(AtLeastOne.CanPlay(0)));
-			ASSERT_THAT(IsFalse(AtLeastOne.CanPlay(1)));
-			ASSERT_THAT(AreEqual(0, Limited.CountToSteal(2)));
 
-			// Steal lets every play start, stopping the oldest sounds first to leave Max Count - 1 playing. At a Max Count of
-			// 1, it plays one sound at a time.
-			const FGeneratorSourceTrigger Stealing = FGeneratorSourceTrigger::Make(*Wave, ESubsonicTriggerMode::Steal, ESubsonicPlaybackMode::OneShot, 2);
-			ASSERT_THAT(IsFalse(Stealing.bLoop));
-			ASSERT_THAT(IsFalse(Stealing.bStoppedByNextPlay));
-			ASSERT_THAT(IsTrue(Stealing.bSteal));
-			ASSERT_THAT(IsTrue(Stealing.CanPlay(100)));
-			ASSERT_THAT(AreEqual(0, Stealing.CountToSteal(1)));
-			ASSERT_THAT(AreEqual(1, Stealing.CountToSteal(2)));
-			ASSERT_THAT(AreEqual(3, Stealing.CountToSteal(4)));
-			ASSERT_THAT(AreEqual(1, FGeneratorSourceTrigger::Make(*Wave, ESubsonicTriggerMode::Steal, ESubsonicPlaybackMode::OneShot, 1).CountToSteal(1)));
+			// A Max Count of zero is no limit.
+			TInstancedStruct<FGeneratorSourceTriggerMode> UnlimitedMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_OneShot>();
+			UnlimitedMode.GetMutable<FGeneratorSourceTriggerMode_OneShot>().MaxCount = 0;
+			const FGeneratorSourceTrigger Unlimited = FGeneratorSourceTrigger::Make(*Wave, UnlimitedMode);
+			ASSERT_THAT(IsFalse(Unlimited.bLoop));
+			ASSERT_THAT(IsTrue(Unlimited.CanPlay(100)));
 
-			// A loop never ends, so the next play stops it, whatever the trigger mode, with no limit.
-			const FGeneratorSourceTrigger Loop = FGeneratorSourceTrigger::Make(*Wave, ESubsonicTriggerMode::Limit, ESubsonicPlaybackMode::Loop, 2);
+			// A loop has no limit, and neither has an empty mode, which plays the wave once.
+			const TInstancedStruct<FGeneratorSourceTriggerMode> LoopMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_Loop>();
+			const FGeneratorSourceTrigger Loop = FGeneratorSourceTrigger::Make(*Wave, LoopMode);
 			ASSERT_THAT(IsTrue(Loop.bLoop));
-			ASSERT_THAT(IsTrue(Loop.bStoppedByNextPlay));
 			ASSERT_THAT(IsTrue(Loop.CanPlay(100)));
-			ASSERT_THAT(AreEqual(0, FGeneratorSourceTrigger::Make(*Wave, ESubsonicTriggerMode::Steal, ESubsonicPlaybackMode::Loop, 2).CountToSteal(100)));
 
-			// A MetaSound that does not declare the OneShot interface plays until stopped, so the next play stops it, with no
-			// limit, whatever the modes; the playback mode never loops a MetaSound.
-			const FGeneratorSourceTrigger MetaSound = FGeneratorSourceTrigger::Make(*NewObject<UMetaSoundSource>(GetTransientPackage()), ESubsonicTriggerMode::Limit, ESubsonicPlaybackMode::Loop, 2);
-			ASSERT_THAT(IsFalse(MetaSound.bLoop));
-			ASSERT_THAT(IsTrue(MetaSound.bStoppedByNextPlay));
+			const FGeneratorSourceTrigger Empty = FGeneratorSourceTrigger::Make(*Wave, TInstancedStruct<FGeneratorSourceTriggerMode>());
+			ASSERT_THAT(IsFalse(Empty.bLoop));
+			ASSERT_THAT(IsTrue(Empty.CanPlay(100)));
+
+			// A MetaSound ignores the mode and has no limit. It loops unless it declares the OneShot interface, as what a
+			// source builder builds does.
+			const FGeneratorSourceTrigger MetaSound = FGeneratorSourceTrigger::Make(*NewObject<UMetaSoundSource>(GetTransientPackage()), OneShotMode);
+			ASSERT_THAT(IsTrue(MetaSound.bLoop));
 			ASSERT_THAT(IsTrue(MetaSound.CanPlay(100)));
 
 			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
@@ -308,22 +299,12 @@ namespace UE::Subsonic::Test
 			// Distinct names: a MetaSound built under the builder's own name would collide with the builder in the transient
 			// package, which is fatal.
 			const UMetaSoundSourceBuilder* Builder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder(
-				MakeUniqueObjectName(GetTransientPackage(), UMetaSoundSourceBuilder::StaticClass(), "SubsonicOneShotTestBuilder"),
-				OnPlayOutput, OnFinishedInput, AudioOutInputs, Result, EMetaSoundOutputAudioFormat::Mono, true);
+				"SubsonicOneShotTestBuilder", OnPlayOutput, OnFinishedInput, AudioOutInputs, Result, EMetaSoundOutputAudioFormat::Mono, true);
 			ASSERT_THAT(IsNotNull(Builder));
-			const UMetaSoundSource* OneShotMetaSound = Cast<UMetaSoundSource>(Builder->BuildNewMetaSound(
-				MakeUniqueObjectName(GetTransientPackage(), UMetaSoundSource::StaticClass(), "SubsonicOneShotTestSource")).GetObject());
+			const UMetaSoundSource* OneShotMetaSound = Cast<UMetaSoundSource>(Builder->BuildNewMetaSound("SubsonicOneShotTestSource").GetObject());
 			ASSERT_THAT(IsNotNull(OneShotMetaSound));
-
-			// One that declares it follows the trigger mode as a wave does, but never loops.
-			const FGeneratorSourceTrigger LimitedMetaSound = FGeneratorSourceTrigger::Make(*OneShotMetaSound, ESubsonicTriggerMode::Limit, ESubsonicPlaybackMode::Loop, 2);
-			ASSERT_THAT(IsFalse(LimitedMetaSound.bLoop));
-			ASSERT_THAT(IsFalse(LimitedMetaSound.bStoppedByNextPlay));
-			ASSERT_THAT(IsTrue(LimitedMetaSound.CanPlay(1)));
-			ASSERT_THAT(IsFalse(LimitedMetaSound.CanPlay(2)));
-			ASSERT_THAT(IsTrue(FGeneratorSourceTrigger::Make(*OneShotMetaSound, ESubsonicTriggerMode::Steal, ESubsonicPlaybackMode::OneShot, 2).bSteal));
+			ASSERT_THAT(IsFalse(FGeneratorSourceTrigger::Make(*OneShotMetaSound, LoopMode).bLoop));
 		}
-
 
 		// Validation, Inspector visibility and load fixups are editor-only hooks.
 #if WITH_EDITOR
@@ -347,7 +328,7 @@ namespace UE::Subsonic::Test
 			// platform's runtime format, which only a context that renders audio has, so a transient wave seeks with an audio
 			// device and not under -nosound; the warning follows it either way.
 			FActionStruct LoopAction = MakePlayAction(MakeWave());
-			LoopAction.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().PlaybackMode = ESubsonicPlaybackMode::Loop;
+			LoopAction.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().TriggerMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_Loop>();
 			const bool bIsSeekable = LoopAction.Get<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds.SoundData[0].SoundWave->IsSeekable();
 			const TArray<FString> LoopFindings = bIsSeekable ? TArray<FString>() : TArray<FString>{ TEXT("GeneratorSourcePlay_LoopNotSeekable") };
 			ASSERT_THAT(AreEqual(LoopFindings, ValidateAction(LoopAction)));
@@ -358,52 +339,16 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_ExtraSounds") }, ValidateAction(Action)));
 		}
 
-		TEST_METHOD(PlaySourceShowsTheModesItsSoundFollows)
+		TEST_METHOD(PlaySourceShowsItsTriggerModeUnlessItsSoundIsAMetaSound)
 		{
 			using namespace GeneratorSourceActionsTestPrivate;
 
 			const FName TriggerModeName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, TriggerMode);
-			const FName MaxCountName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, MaxCount);
-			const FName PlaybackModeName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, PlaybackMode);
 			ASSERT_THAT(IsTrue(MakePlayAction(nullptr).Get().IsPropertyVisible(TriggerModeName)));
+			ASSERT_THAT(IsTrue(MakePlayAction(MakeWave()).Get().IsPropertyVisible(TriggerModeName)));
 
-			// A wave shows every mode, Max Count under either trigger mode, and neither while it loops, as the next play stops
-			// a loop.
-			FActionStruct PlayWave = MakePlayAction(MakeWave());
-			ASSERT_THAT(IsTrue(PlayWave.Get().IsPropertyVisible(TriggerModeName)));
-			ASSERT_THAT(IsTrue(PlayWave.Get().IsPropertyVisible(MaxCountName)));
-			ASSERT_THAT(IsTrue(PlayWave.Get().IsPropertyVisible(PlaybackModeName)));
-			PlayWave.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().TriggerMode = ESubsonicTriggerMode::Steal;
-			ASSERT_THAT(IsTrue(PlayWave.Get().IsPropertyVisible(TriggerModeName)));
-			ASSERT_THAT(IsTrue(PlayWave.Get().IsPropertyVisible(MaxCountName)));
-			PlayWave.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().TriggerMode = ESubsonicTriggerMode::Limit;
-			PlayWave.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().PlaybackMode = ESubsonicPlaybackMode::Loop;
-			ASSERT_THAT(IsFalse(PlayWave.Get().IsPropertyVisible(TriggerModeName)));
-			ASSERT_THAT(IsFalse(PlayWave.Get().IsPropertyVisible(MaxCountName)));
-			ASSERT_THAT(IsTrue(PlayWave.Get().IsPropertyVisible(PlaybackModeName)));
-
-			// A MetaSound that declares the OneShot interface follows the trigger mode, so it shows it, but plays as its graph
-			// does, so it shows no playback mode.
-			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
-			FMetaSoundBuilderNodeOutputHandle OnPlayOutput;
-			FMetaSoundBuilderNodeInputHandle OnFinishedInput;
-			TArray<FMetaSoundBuilderNodeInputHandle> AudioOutInputs;
-			const UMetaSoundSourceBuilder* Builder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder(
-				MakeUniqueObjectName(GetTransientPackage(), UMetaSoundSourceBuilder::StaticClass(), "SubsonicVisibleTriggerTestBuilder"),
-				OnPlayOutput, OnFinishedInput, AudioOutInputs, Result, EMetaSoundOutputAudioFormat::Mono, true);
-			ASSERT_THAT(IsNotNull(Builder));
-			UMetaSoundSource* OneShotMetaSound = Cast<UMetaSoundSource>(Builder->BuildNewMetaSound(
-				MakeUniqueObjectName(GetTransientPackage(), UMetaSoundSource::StaticClass(), "SubsonicVisibleTriggerTestSource")).GetObject());
-			ASSERT_THAT(IsNotNull(OneShotMetaSound));
-			const FActionStruct PlayOneShotMetaSound = MakePlayAction(OneShotMetaSound);
-			ASSERT_THAT(IsTrue(PlayOneShotMetaSound.Get().IsPropertyVisible(TriggerModeName)));
-			ASSERT_THAT(IsFalse(PlayOneShotMetaSound.Get().IsPropertyVisible(PlaybackModeName)));
-
-			// Any other plays until stopped, so the next play stops it: it shows neither.
 			FActionStruct PlayMetaSound = MakePlayAction(NewObject<UMetaSoundSource>(GetTransientPackage()));
 			ASSERT_THAT(IsFalse(PlayMetaSound.Get().IsPropertyVisible(TriggerModeName)));
-			ASSERT_THAT(IsFalse(PlayMetaSound.Get().IsPropertyVisible(MaxCountName)));
-			ASSERT_THAT(IsFalse(PlayMetaSound.Get().IsPropertyVisible(PlaybackModeName)));
 			ASSERT_THAT(IsTrue(PlayMetaSound.Get().IsPropertyVisible(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context))));
 
 			// Selector mode plays only waves.
@@ -913,7 +858,7 @@ namespace UE::Subsonic::Test
 			Play.SetAudioHandleName(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Handle), SourceName);
 			Play.Context.SetSoundMode(MakeMode<FSoundContainerMode_Random>());
 			Play.Context.Sounds.LoadBehavior = ESubsonicSoundContainerLoadBehavior::OnExecution;
-			Play.MaxCount = 1;
+			Play.TriggerMode.GetMutable<FGeneratorSourceTriggerMode_OneShot>().MaxCount = 1;
 			Play.AddPropertyBinding("Wave", FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(0));
 			ActionDefinition->SetAction(MoveTemp(PlayAction));
 			Definition.SyncAudioHandles();
@@ -938,76 +883,9 @@ namespace UE::Subsonic::Test
 			FSubsonicParameterStore Parameters;
 			Parameters.GetParameters().AddProperty("Wave", EPropertyBagPropertyType::SoftObject, USoundWave::StaticClass());
 			ASSERT_THAT(IsTrue(Parameters.GetParameters().SetValueSoftPath("Wave", UnloadedPath) == EPropertyBagResult::Success));
-			TestRunner->AddExpectedMessagePlain(TEXT("which is its Max Count"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			TestRunner->AddExpectedMessagePlain(TEXT("its One Shot Max Count"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 			Host.GetExecutor()->ExecuteEvent(EventName, Parameters);
 			ASSERT_THAT(IsNull(UnloadedPath.ResolveObject()));
-			ASSERT_THAT(AreEqual(1, DataStore->ReleaseFinishedAndCountPlaying(ScopeKey, SourceName)));
-		}
-
-		TEST_METHOD(StealStopsTheOldestSourcesToMakeRoom)
-		{
-			using namespace GeneratorSourceActionsTestPrivate;
-
-			// A play reaches a generator source only on an audio device, and a process run with -nosound has none.
-			const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
-			if (!DeviceManager || !DeviceManager->GetMainAudioDeviceHandle().IsValid())
-			{
-				TestRunner->AddWarning(TEXT("There is no audio device for Play Source to play on; skipping."));
-				return;
-			}
-
-			// Two events play the same wave once on one name under Steal: Fill at a Max Count of 2, and Steal at 1.
-			USoundWave* Wave = LoadObject<USoundWave>(nullptr, TEXT("/Engine/EngineSounds/1kSineTonePing.1kSineTonePing"));
-			ASSERT_THAT(IsNotNull(Wave));
-			const FName SourceName = "StealSource";
-			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
-			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
-			const auto AddStealPlay = [Collection, Wave, SourceName, &Definition](const FName EventName, const int32 MaxCount)
-			{
-				Definition.AddEvent(EventName);
-				Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.AddAction({ .Collection = Collection->GetHandle(), .EventName = EventName });
-				if (!ActionDefinition)
-				{
-					return false;
-				}
-
-				FActionStruct PlayAction = MakePlayAction(Wave);
-				FSubsonicEventAction_GeneratorSourcePlay& Play = PlayAction.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>();
-				Play.SetAudioHandleName(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Handle), SourceName);
-				Play.TriggerMode = ESubsonicTriggerMode::Steal;
-				Play.MaxCount = MaxCount;
-				ActionDefinition->SetAction(MoveTemp(PlayAction));
-				return true;
-			};
-			ASSERT_THAT(IsTrue(AddStealPlay("Fill", 2)));
-			ASSERT_THAT(IsTrue(AddStealPlay("Steal", 1)));
-			Definition.SyncAudioHandles();
-
-			FActorTestSpawner Spawner;
-			FExecutorHost Host;
-			ASSERT_THAT(IsTrue(Host.Start(*GetTransientPackage(), Spawner.GetWorld(), *Collection)));
-			const Core::FExecutorScopeKey ScopeKey(Host.GetExecutor()->GetExecutor());
-			USubsonicGeneratorSourceDataStore* DataStore = FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey);
-			ASSERT_THAT(IsNotNull(DataStore));
-			CA_ASSUME(DataStore);
-
-			// Two plays fill the name.
-			Host.GetExecutor()->ExecuteEvent("Fill", FSubsonicParameterStore());
-			Host.GetExecutor()->ExecuteEvent("Fill", FSubsonicParameterStore());
-			if (DataStore->ReleaseFinishedAndCountPlaying(ScopeKey, SourceName) != 2)
-			{
-				TestRunner->AddWarning(TEXT("The audio device started fewer generator sources than Play Source asked for; skipping."));
-				return;
-			}
-
-			// A third stops the oldest and plays, so two still play. A stopped source no longer counts while its release
-			// plays out.
-			Host.GetExecutor()->ExecuteEvent("Fill", FSubsonicParameterStore());
-			ASSERT_THAT(AreEqual(2, DataStore->ReleaseFinishedAndCountPlaying(ScopeKey, SourceName)));
-
-			// A play at a Max Count of 1 stops both and plays. Limit would have ignored it, leaving two, and a play that stopped
-			// nothing would leave three.
-			Host.GetExecutor()->ExecuteEvent("Steal", FSubsonicParameterStore());
 			ASSERT_THAT(AreEqual(1, DataStore->ReleaseFinishedAndCountPlaying(ScopeKey, SourceName)));
 		}
 

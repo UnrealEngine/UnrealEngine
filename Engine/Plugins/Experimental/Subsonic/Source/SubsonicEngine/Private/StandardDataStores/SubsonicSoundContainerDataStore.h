@@ -6,8 +6,6 @@
 #include "Engine/StreamableManager.h"
 #include "StandardDataStores/SubsonicDataStoreBase.h"
 #include "SubsonicExecutor.h"
-#include "SubsonicHandles.h"
-#include "SubsonicSoundContainer.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectPtr.h"
 
@@ -18,6 +16,8 @@ struct FStreamableHandle;
 
 namespace UE::Subsonic
 {
+	struct FSoundContainer;
+
 	/**
 	 * Loads the waves of sound containers (see SubsonicSoundContainer.h) for the executors that play them, and keeps them
 	 * loaded while those executors are registered.
@@ -27,9 +27,6 @@ namespace UE::Subsonic
 	 * action holding a container is covered. LoadWave gives a play its pick, loading it then if no request has, and
 	 * KeepWave keeps the pick that plays with the executor. Both let go of the waves as the executor unregisters. A playing
 	 * wave decodes through its own proxy, so letting go never cuts a sound that is still playing.
-	 *
-	 * It also keeps where each action's Shuffle stands, per executor (FindOrAddShuffle), for every action that picks from a
-	 * container, until that executor or the action's collection unregisters.
 	 */
 	UCLASS()
 	class USubsonicSoundContainerDataStore final : public USubsonicDataStoreBase
@@ -41,7 +38,6 @@ namespace UE::Subsonic
 		virtual void Deinitialize() override;
 		//~ End USubsystem interface
 
-		virtual void OnCollectionUnregistered(const Core::FCollectionHandle& InHandle) override;
 		virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override;
 		virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
 
@@ -55,9 +51,6 @@ namespace UE::Subsonic
 
 		// Keeps Wave, the pick a play of the executor InKey plays, loaded while that executor is registered.
 		UE_INTERNAL void KeepWave(const Core::FExecutorScopeKey& InKey, USoundWave& Wave);
-
-		// Where Action's Shuffle stands within the executor InKey.
-		UE_INTERNAL FSoundContainerShuffle& FindOrAddShuffle(const Core::FExecutorScopeKey& InKey, const Core::FActionHandle& Action);
 
 	private:
 		// Lets go of a preload request: cancelled while it still loads, released once it has.
@@ -74,23 +67,5 @@ namespace UE::Subsonic
 
 		FStreamableManager StreamableManager;
 		TMap<Core::FExecutorScopeKey, FExecutorWaves> ExecutorWaves;
-
-		struct FShuffleKey
-		{
-			Core::FExecutorScopeKey Executor;
-			Core::FActionHandle Action;
-
-			friend uint32 GetTypeHash(const FShuffleKey& Key)
-			{
-				return HashCombineFast(GetTypeHash(Key.Executor), GetTypeHash(Key.Action));
-			}
-
-			friend bool operator==(const FShuffleKey& A, const FShuffleKey& B)
-			{
-				return A.Executor == B.Executor && A.Action == B.Action;
-			}
-		};
-
-		TMap<FShuffleKey, FSoundContainerShuffle> Shuffles;
 	};
 } // namespace UE::Subsonic

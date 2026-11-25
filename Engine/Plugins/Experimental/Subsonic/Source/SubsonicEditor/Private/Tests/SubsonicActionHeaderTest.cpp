@@ -83,13 +83,13 @@ namespace UE::Subsonic::Editor::Test
 
 			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | on | {Handle}")), GetSegmentsString(*FSubsonicEventAction_GeneratorSourceSetParameters::StaticStruct())));
 
-			const UScriptStruct* SetSound = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundSetSound"));
-			ASSERT_THAT(IsNotNull(SetSound));
-			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | of | {Handle} | to | {Modifier.Sound}")), GetSegmentsString(*SetSound)));
+			const UScriptStruct* SetAttenuation = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundSetAttenuation"));
+			ASSERT_THAT(IsNotNull(SetAttenuation));
+			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | of | {Handle} | to | {Modifier.Attenuation}")), GetSegmentsString(*SetAttenuation)));
 
-			const UScriptStruct* PlaySound = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundPlay"));
-			ASSERT_THAT(IsNotNull(PlaySound));
-			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | {Handle}")), GetSegmentsString(*PlaySound)));
+			const UScriptStruct* PlayComponent = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundPlay"));
+			ASSERT_THAT(IsNotNull(PlayComponent));
+			ASSERT_THAT(AreEqual(FString(TEXT("{Type} | {Handle} | with | {Context.Sound}")), GetSegmentsString(*PlayComponent)));
 		}
 
 		TEST_METHOD(EveryActionHeaderArgumentShowsAWidget)
@@ -127,17 +127,12 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace ActionHeaderTestPrivate;
 
-			// Play Sound's Concurrency modifier holds a set of concurrency assets.
-			const UScriptStruct* ConcurrencyModifier = FindEngineAction(TEXT("ActiveSoundPlayModifier_Concurrency"));
-			ASSERT_THAT(IsNotNull(ConcurrencyModifier));
-			FInstancedStruct Modifier;
-			Modifier.InitializeAs(ConcurrencyModifier);
-			ASSERT_THAT(IsTrue(ActionHeader::GetArgumentKind(*ConcurrencyModifier, Modifier.GetMemory(), "Concurrency") == ActionHeader::EArgumentKind::Asset));
-
-			const UScriptStruct* PlaySound = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundPlay"));
-			ASSERT_THAT(IsNotNull(PlaySound));
-			const TInstancedStruct<Core::FSubsonicEventActionBase> Action = MakeAction(*PlaySound);
-			ASSERT_THAT(IsTrue(ActionHeader::GetArgumentKind(*PlaySound, Action.GetMemory(), "Handle") == ActionHeader::EArgumentKind::Handle));
+			const UScriptStruct* SetConcurrency = FindEngineAction(TEXT("SubsonicEventAction_ActiveSoundSetConcurrency"));
+			ASSERT_THAT(IsNotNull(SetConcurrency));
+			const TInstancedStruct<Core::FSubsonicEventActionBase> Action = MakeAction(*SetConcurrency);
+			ASSERT_THAT(IsTrue(ActionHeader::GetArgumentKind(*SetConcurrency, Action.GetMemory(), "Modifier.Concurrency") == ActionHeader::EArgumentKind::Asset));
+			ASSERT_THAT(IsTrue(ActionHeader::GetArgumentKind(*SetConcurrency, Action.GetMemory(), "Handle") == ActionHeader::EArgumentKind::Handle));
+			ASSERT_THAT(IsTrue(ActionHeader::GetArgumentKind(*SetConcurrency, Action.GetMemory(), "Access") == ActionHeader::EArgumentKind::None));
 		}
 	};
 } // namespace UE::Subsonic::Editor::Test

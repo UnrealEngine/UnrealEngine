@@ -1,17 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "ActiveSound.h"
 #include "Audio/ActiveSoundCompletion.h"
 #include "AudioDeviceHandle.h"
 #include "AudioParameter.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
-#include "Containers/Ticker.h"
 #include "DSP/VolumeFader.h"
 #include "Math/Transform.h"
-#include "Misc/Optional.h"
 #include "Sound/SoundModulationDestination.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectPtr.h"
@@ -34,13 +31,6 @@ class UWorld;
 
 namespace UE::Subsonic
 {
-	struct FSoundContainerEntryPlaybackMetadata;
-
-	namespace SoundContainer
-	{
-		struct FWindowEndTiming;
-	}
-
 	/**
 	 * One named Subsonic sound: an FActiveSound the audio device plays under an audio component id of its own, with no
 	 * UAudioComponent behind it.
@@ -67,8 +57,7 @@ namespace UE::Subsonic
 	 * the device, and it settles as a start the device rejected. Once the data store releases the instance, it never
 	 * starts a sound again, since nothing would address that sound.
 	 *
-	 * The sound defaults to a non-spatialized UI sound until SetSpatialization gives it a position, as Play Sound does for
-	 * the attenuation it holds.
+	 * The sound defaults to a non-spatialized UI sound until a Set Attenuation action gives it a position.
 	 */
 	class UE_INTERNAL FSubsonicActiveSoundInstance : public TSharedFromThis<FSubsonicActiveSoundInstance>
 	{
@@ -138,8 +127,8 @@ namespace UE::Subsonic
 
 		/**
 		 * Whether the sound is placed in the world and reverberates, and whether it is exempt from the gating that
-		 * silences game sounds outside a game world. Set together because the attenuation a sound plays with decides all
-		 * three, and read when the sound starts.
+		 * silences game sounds outside a game world. Set together because an attenuation action decides all three, and
+		 * read when the sound starts.
 		 */
 		UE_API void SetSpatialization(bool bInAllowSpatialization, bool bInReverb, bool bInIsUISound);
 
@@ -148,63 +137,9 @@ namespace UE::Subsonic
 		UE_API void SetLowPassFilter(bool bInEnabled, float InFrequency);
 		UE_API void SetHighPassFilter(bool bInEnabled, float InFrequency);
 
-		/**
-		 * Replaces the modulation routing: each destination's value, whether it is modulated, its modulators and how they
-		 * combine with the sound's own. A playing sound takes it over at once.
-		 */
-		UE_API void SetModulationRouting(const FSoundModulationDefaultRoutingSettings& InModulationRouting);
-
-		/**
-		 * Whether the next start loops the sound's waves or plays them once, whether or not they loop by themselves, as a
-		 * playback mode asks, or leaves them as the sound says (FActiveSound::LoopOverride). A loop plays the whole wave: a
-		 * start time applies to the first pass only.
-		 */
-		void SetLoopOverride(const FActiveSound::ELoopOverride InLoopOverride)
-		{
-			LoopOverride = InLoopOverride;
-		}
-
-		/**
-		 * Whether the next sound started under the instance's name stops this one: one that loops, since it would never end,
-		 * and nothing would address it again once released.
-		 */
-		bool IsReplacedByNextPlay() const
-		{
-			return IsLooping();
-		}
-
-		/**
-		 * Ends the sound now playing at Entry's window. A sound cannot end a wave at a point in it, so a timer follows where
-		 * it is along its wave, from Entry's StartTime (the top, for a wave that cannot seek) at GetPlaybackRate, and ends it
-		 * where the window ends (SoundContainer::TimeWindowEnd): fading it out over the window's fade out, from the level
-		 * that fade has reached, or stopping it when the window has none, whatever other fade is running. A pause holds the
-		 * timer and a pitch set here retimes it; the start and a stop drop it. Does nothing for a sound with no timeline to
-		 * time, a MetaSound or another procedural wave, or one that loops.
-		 */
-		UE_API void StartWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry);
-
-		/**
-		 * Retimes the window end for Entry's values, from where the wave is, as a live edit reaches it. Does nothing once the
-		 * window has begun ending the sound, or for a play StartWindowEnd does not follow.
-		 */
-		UE_API void UpdateWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry);
-
-		/**
-		 * The rate the sound's wave plays at against wall time: the pitch set here times the sound's own pitch multiplier.
-		 * Pitch from elsewhere, such as a sound class, modulation or the game's time dilation, is not counted.
-		 */
-		UE_API float GetPlaybackRate() const;
-
-		/** The container entry the sound plays, as the play that started it picked it, which a live edit finds it by. */
-		void SetContainerEntryIndex(const int32 InEntryIndex)
-		{
-			ContainerEntryIndex = InEntryIndex;
-		}
-
-		int32 GetContainerEntryIndex() const
-		{
-			return ContainerEntryIndex;
-		}
+		/** Replaces the routing of one modulation destination, as UAudioComponent::SetModulationRouting does. */
+		UE_API void SetModulationRouting(const TSet<TObjectPtr<USoundModulatorBase>>& InModulators, EModulationDestination InDestination
+			, EModulationRouting InRoutingMethod);
 
 		/** Merges the given values over the ones already authored, so a value not listed keeps what it had. */
 		UE_API void SetParameters(TArray<FAudioParameter>&& InParameters);
@@ -271,20 +206,6 @@ namespace UE::Subsonic
 			return HasLivePlayback();
 		}
 
-		/**
-		 * Whether NumCompletions completions the device reported under the id, which the data store has not settled yet,
-		 * finish the sound once settled.
-		 */
-		bool IsFinishedAfter(const int32 NumCompletions) const
-		{
-			return LivePlaybackCount <= NumCompletions;
-		}
-
-		/**
-		 * Whether the sound loops, and so never ends by itself: as SetLoopOverride asks, or else as the sound says.
-		 */
-		UE_API bool IsLooping() const;
-
 		/** The authored playback state, which is what a sound this instance started is doing unless the device has ended it. */
 		bool IsPlaying() const
 		{
@@ -293,7 +214,7 @@ namespace UE::Subsonic
 
 		/**
 		 * Whether the sound is placed in the world, and so attenuated by whatever attenuation settings apply.
-		 * The authored flag: a playing sound keeps the one it started with, which only differs after a SetSpatialization
+		 * The authored flag: a playing sound keeps the one it started with, which only differs after a Set Attenuation
 		 * applied to a sound already playing.
 		 */
 		bool IsSpatialized() const
@@ -301,7 +222,7 @@ namespace UE::Subsonic
 			return bAllowSpatialization;
 		}
 
-		/** Whether an attenuated sound has anything to attenuate against. */
+		/** Whether a Set Attenuation action has anything to attenuate against. */
 		bool HasTransformSource() const
 		{
 			return TransformSource.IsValid();
@@ -363,21 +284,6 @@ namespace UE::Subsonic
 		 */
 		void AbandonStart();
 
-		/** Moves the window end's anchor to now, along the wave as far as it played since, which is nowhere while held. */
-		void ReanchorWindowEnd();
-
-		/** The window end's timing from where the wave is now. */
-		TOptional<SoundContainer::FWindowEndTiming> TimeWindowEndFromNow() const;
-
-		/** Times the end of the window StartWindowEnd follows, from where its wave is now, unless the sound is held. */
-		void ScheduleWindowEnd();
-
-		/** Ends the window as Timing says, from now: stopping the sound, or fading it out to stop by the window's end. */
-		void EndWindow(const SoundContainer::FWindowEndTiming& Timing);
-
-		/** Drops the window end of the play under the id, as its stop or a later start does. */
-		void ClearWindowEnd();
-
 		/** Ramps the volume the way UAudioComponent::AdjustVolumeInternal does, which both fading out and adjusting go through. */
 		void AdjustVolumeInternal(float Duration, float VolumeLevel, bool bIsFadeOut, ::Audio::EFaderCurve Curve);
 
@@ -402,26 +308,6 @@ namespace UE::Subsonic
 		bool bIsPaused = false;
 		bool bIsPlaying = false;
 		bool bReleased = false;
-		FActiveSound::ELoopOverride LoopOverride = FActiveSound::ELoopOverride::None;
-
-		/** A play StartWindowEnd follows: its window, where its wave is, at what rate, and the timer that ends it. */
-		struct FWindowEnd
-		{
-			float WaveDuration = 0.0f;
-			float StopTime = 0.0f;
-			float DecayTime = 0.0f;
-
-			// The position along the wave as of AnchorSeconds, which advances at PlaybackRate from there unless the sound is
-			// held.
-			double AnchorSeconds = 0.0;
-			float AnchorPosition = 0.0f;
-			float PlaybackRate = 1.0f;
-
-			FTSTicker::FDelegateHandle Timer;
-		};
-		TOptional<FWindowEnd> WindowEnd;
-
-		int32 ContainerEntryIndex = INDEX_NONE;
 
 		/** Playbacks started under the id that the device has not reported a completion for yet. */
 		int32 LivePlaybackCount = 0;
