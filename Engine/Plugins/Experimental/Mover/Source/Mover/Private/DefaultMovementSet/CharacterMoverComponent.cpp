@@ -28,6 +28,18 @@ FAutoConsoleVariable CVarLogSimProxyMontageReplication(
 	ECVF_Cheat);
 #endif	// !UE_BUILD_SHIPPING
 
+namespace UE::Mover::CharacterMoverComponent::Private
+{
+	// The data is read through FStanceModifierData, so its type is checked rather than assumed.
+	const FStanceModifierData* GetStanceData(const FMovementModifierInstance* StanceModifier)
+	{
+		const FMovementModifierInstancedData* ModifierData = StanceModifier ? StanceModifier->GetData() : nullptr;
+		return (ModifierData && ModifierData->GetScriptStruct()->IsChildOf(FStanceModifierData::StaticStruct()))
+			? static_cast<const FStanceModifierData*>(ModifierData)
+			: nullptr;
+	}
+}
+
 UCharacterMoverComponent::UCharacterMoverComponent()
 {
 	// Default movement modes
@@ -57,6 +69,18 @@ void UCharacterMoverComponent::BeginPlay()
 	OnHandlerSettingChanged();
 
 	OnPostFinalize.AddDynamic(this, &UCharacterMoverComponent::OnMoverPostFinalize);
+}
+
+void UCharacterMoverComponent::OnPreSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData)
+{
+	// OnPreSimulationTick listeners run first, so jump and stance handling act on intent they set from this tick's input. Acting on the
+	// previous tick's intent loops forever when a listener feeds OnStanceChanged back into its input, as the MoverExamples pawns do.
+	Super::OnPreSimulate(TimeStep, StartingData);
+
+	if (bHandleJump || bHandleStanceChanges)
+	{
+		OnMoverPreSimulationTick(TimeStep, StartingData.InputCmd);
+	}
 }
 
 bool UCharacterMoverComponent::GetHandleJump() const
@@ -181,7 +205,9 @@ void UCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& Ti
 		}
 	}
 	
-	if (bHandleStanceChanges)
+	// Crouch intent is local and not replicated, so a simulated proxy would cancel the stance it receives from the server on every tick.
+	// Its stance follows the replicated state instead, reported in OnMoverPostFinalize.
+	if (bHandleStanceChanges && GetOwnerRole() != ROLE_SimulatedProxy)
 	{
 		const FMovementModifierInstance* StanceModifier = FindInstancedMovementModifier(StanceModifierHandle);
 		// Fail safe in case the handle is stale, e.g. after a correction replaced the activation: find one by logic class.
@@ -189,11 +215,7 @@ void UCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& Ti
 		{
 			StanceModifier = FindInstancedMovementModifierByLogicClass<UStanceModifierLogic>();
 		}
-		// The data is read through FStanceModifierData, so its type is checked rather than assumed.
-		const FMovementModifierInstancedData* ModifierData = StanceModifier ? StanceModifier->GetData() : nullptr;
-		const FStanceModifierData* StanceData = (ModifierData && ModifierData->GetScriptStruct()->IsChildOf(FStanceModifierData::StaticStruct()))
-			? static_cast<const FStanceModifierData*>(ModifierData)
-			: nullptr;
+		const FStanceModifierData* StanceData = UE::Mover::CharacterMoverComponent::Private::GetStanceData(StanceModifier);
 
 		const EStanceMode OldActiveStance = StanceData ? StanceData->ActiveStance : EStanceMode::Invalid;
 		EStanceMode NewActiveStance = OldActiveStance;
@@ -232,6 +254,8 @@ void UCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& Ti
 
 		if (OldActiveStance != NewActiveStance)
 		{
+			// Kept current so a later switch to simulated proxy doesn't report this change again.
+			LastReportedStance = NewActiveStance;
 			OnStanceChanged.Broadcast(OldActiveStance, NewActiveStance);
 		}
 	}
@@ -240,6 +264,20 @@ void UCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& Ti
 void UCharacterMoverComponent::OnMoverPostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
 	UpdateSyncedMontageState(GetLastTimeStep(), SyncState, AuxState);
+
+	if (bHandleStanceChanges && GetOwnerRole() == ROLE_SimulatedProxy)
+	{
+		const FMovementModifierInstance* StanceModifier = SyncState.InstancedMovementModifiers.FindActiveModifierByLogicClass(UStanceModifierLogic::StaticClass());
+		const FStanceModifierData* StanceData = UE::Mover::CharacterMoverComponent::Private::GetStanceData(StanceModifier);
+		const EStanceMode NewStance = StanceData ? StanceData->ActiveStance : EStanceMode::Invalid;
+
+		if (NewStance != LastReportedStance)
+		{
+			const EStanceMode OldStance = LastReportedStance;
+			LastReportedStance = NewStance;
+			OnStanceChanged.Broadcast(OldStance, NewStance);
+		}
+	}
 }
 
 void UCharacterMoverComponent::OnHandlerSettingChanged()
@@ -248,17 +286,6 @@ void UCharacterMoverComponent::OnHandlerSettingChanged()
 	if (bHandleStanceChanges && HasBegunPlay())
 	{
 		RegisterModifier<UStanceModifierLogic>();
-	}
-
-	const bool bIsHandlingAnySettings = bHandleJump || bHandleStanceChanges;
-
-	if (bIsHandlingAnySettings)
-	{
-		OnPreSimulationTick.AddUniqueDynamic(this, &UCharacterMoverComponent::OnMoverPreSimulationTick);
-	}
-	else
-	{
-		OnPreSimulationTick.RemoveDynamic(this, &UCharacterMoverComponent::OnMoverPreSimulationTick);
 	}
 }
 

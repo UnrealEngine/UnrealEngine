@@ -658,6 +658,55 @@ TEST_CASE("Mover::InstancedMovementModifier::UnregisteredLogicStaysAliveWhileMod
 	CHECK(CallLog->PreMovementCount == PreMovementCountBeforeTick + 1);
 }
 
+TEST_CASE("Mover::InstancedMovementModifier::UnregisteredLogicStaysAliveForSyncStateHistory", "[Mover][InstancedMovementModifier]")
+{
+	FInstancedModifierTestFixture Fixture;
+	REQUIRE(Fixture.Simulation != nullptr);
+	const TWeakObjectPtr<UTestSimpleModifier> WeakLogic(Fixture.Logic);
+
+	REQUIRE(Fixture.Queue(Fixture.MakeData(150.0)).IsValid());
+	Fixture.Liaison->Tick(0.1f);
+	REQUIRE(Fixture.LastModifiers().GetActiveModifiers().Num() == 1);
+
+	// A copy that no GC-visible property holds, like prediction history or the component's cached sync state.
+	const FMovementModifierInstanceGroup History = Fixture.LastModifiers();
+
+	// Once the modifier finishes, no reported state references the unregistered logic anymore.
+	Fixture.Simulation->UnregisterModifierLogicClass(UTestSimpleModifier::StaticClass());
+	for (int32 TickIndex = 0; TickIndex < 5 && !Fixture.LastModifiers().GetActiveModifiers().IsEmpty(); ++TickIndex)
+	{
+		Fixture.Liaison->Tick(0.1f);
+	}
+	REQUIRE(Fixture.Simulation->CopyRegisteredModifierLogicObjects().IsEmpty());
+	REQUIRE(Fixture.LastModifiers().GetActiveModifiers().IsEmpty());
+
+	Fixture.Logic = nullptr;
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+	REQUIRE(WeakLogic.IsValid());
+	REQUIRE(History.GetActiveModifiers().Num() == 1);
+	CHECK(History.GetActiveModifiers()[0]->GetLogicObject() == WeakLogic.Get());
+	CHECK_FALSE(History.HasActiveModifierWithTag(Mover_IsFlying, /*bExactMatch*/ true));
+}
+
+TEST_CASE("Mover::InstancedMovementModifier::LogicUnregisteredInItsRegistrationBatchIsNotRetained", "[Mover][InstancedMovementModifier]")
+{
+	FInstancedModifierTestFixture Fixture;
+	REQUIRE(Fixture.Simulation != nullptr);
+	const TWeakObjectPtr<UTestSimpleModifier> WeakLogic(Fixture.Logic);
+
+	// The fixture's registration is still staged, so the two cancel out before anything can bind to the logic.
+	Fixture.Simulation->UnregisterModifierLogicClass(UTestSimpleModifier::StaticClass());
+	Fixture.Liaison->Tick(0.1f);
+	REQUIRE(Fixture.Simulation->CopyRegisteredModifierLogicObjects().IsEmpty());
+	CHECK(Fixture.Logic->CallLog->RegisteredCount == 0);
+
+	Fixture.Logic = nullptr;
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+	CHECK_FALSE(WeakLogic.IsValid());
+}
+
 TEST_CASE("Mover::InstancedMovementModifier::CancelFeaturesWithTagDropsQueuedModifier", "[Mover][InstancedMovementModifier]")
 {
 	FInstancedModifierTestFixture Fixture;
