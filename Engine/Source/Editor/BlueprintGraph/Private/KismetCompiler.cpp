@@ -824,8 +824,7 @@ void FKismetCompilerContext::SaveSubObjectsFromCleanAndSanitizeClass(FSubobjectC
 	{
 		SubObjectsToSave.AddObject(Blueprint->InheritableComponentHandler);
 		TArray<UActorComponent*> AllTemplates;
-		const bool bIncludeTransientTemplates = true;
-		Blueprint->InheritableComponentHandler->GetAllTemplates(AllTemplates, bIncludeTransientTemplates);
+		Blueprint->InheritableComponentHandler->GetAllTemplates(AllTemplates);
 		SubObjectsToSave.AddObjects(AllTemplates);
 	}
 }

@@ -156,18 +156,19 @@ public:
 		return Records.CreateIterator();
 	}
 
-	void GetAllTemplates(TArray<UActorComponent*>& OutArray, bool bIncludeTransientTemplates = false) const
+	void GetAllTemplates(TArray<UActorComponent*>& OutArray) const
 	{
-		OutArray.Reserve(OutArray.Num() + Records.Num() + (bIncludeTransientTemplates ? UnnecessaryComponents.Num() : 0));
+		OutArray.Reserve(OutArray.Num() + Records.Num());
 		for (const FComponentOverrideRecord& Record : Records)
 		{
 			OutArray.Add(Record.ComponentTemplate);
 		}
+	}
 
-		if (bIncludeTransientTemplates)
-		{
-			OutArray.Append(UnnecessaryComponents);
-		}
+	UE_DEPRECATED(6.0, "bIncludeTransientTemplates has no effect: the handler no longer holds transient templates. Call GetAllTemplates(OutArray) instead.")
+	void GetAllTemplates(TArray<UActorComponent*>& OutArray, bool bIncludeTransientTemplates) const
+	{
+		GetAllTemplates(OutArray);
 	}
 
 private:
@@ -181,8 +182,4 @@ private:
 	/** All component records */
 	UPROPERTY()
 	TArray<FComponentOverrideRecord> Records;
-
-	/** List of components that were marked unnecessary, need to keep these around so it doesn't regenerate them when a child asks for one */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UActorComponent>> UnnecessaryComponents;
 };

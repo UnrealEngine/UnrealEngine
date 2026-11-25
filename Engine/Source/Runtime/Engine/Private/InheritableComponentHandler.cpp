@@ -142,11 +142,10 @@ UActorComponent* UInheritableComponentHandler::CreateOverridenComponentTemplate(
 	UObject* ExistingObj = FindObjectFast<UObject>(GetOuter(), NewComponentTemplateName);
 	if (ExistingObj && (!ExistingObj->GetClass()->IsChildOf(BestArchetype->GetClass()) || ExistingObj->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad)))
 	{
-		// If this isn't an unnecessary component there is something else we need to investigate
-		// but if it is, just consign it to oblivion as its purpose is no longer required with the allocation
-		// of an object of the same name
+		// An object of another class or one not yet loaded is only expected under this name in a package loaded for diffing:
+		// ValidateTemplates renames the templates it removes out of the class.
 		UActorComponent* ExistingComp = Cast<UActorComponent>(ExistingObj);
-		if (ensure(ExistingComp) && ensure(UnnecessaryComponents.RemoveSwap(ExistingComp) > 0 || GetPackage()->HasAnyPackageFlags(PKG_ForDiffing)))
+		if (ensure(ExistingComp) && ensure(GetPackage()->HasAnyPackageFlags(PKG_ForDiffing)))
 		{
 			ExistingObj->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 			ExistingObj->MarkAsGarbage();
@@ -166,23 +165,6 @@ UActorComponent* UInheritableComponentHandler::CreateOverridenComponentTemplate(
 		// No good can come of replacing references to BestArchetype with references to NewComponentTemplate
 		CopyParams.bNotifyObjectReplacement = false;
 		UEngine::CopyPropertiesForUnrelatedObjects(BestArchetype, NewComponentTemplate, CopyParams);
-	}
-
-	// Clear transient flag if it was transient before and re copy off archetype
-	if (NewComponentTemplate->HasAnyFlags(RF_Transient))
-	{
-		const int32 ComponentIndex = UnnecessaryComponents.Find(NewComponentTemplate);
-		if (ComponentIndex != INDEX_NONE)
-		{
-			NewComponentTemplate->ClearFlags(RF_Transient);
-			UnnecessaryComponents.RemoveAtSwap(ComponentIndex);
-
-			UEngine::FCopyPropertiesForUnrelatedObjectsParams CopyParams;
-			CopyParams.bDoDelta = false;
-			// No good can come of replacing references to BestArchetype with references to NewComponentTemplate
-			CopyParams.bNotifyObjectReplacement = false;
-			UEngine::CopyPropertiesForUnrelatedObjects(BestArchetype, NewComponentTemplate, CopyParams);
-		}
 	}
 
 	FComponentOverrideRecord NewRecord;
@@ -252,7 +234,6 @@ void UInheritableComponentHandler::ValidateTemplates()
 					if (Record.ComponentTemplate)
 					{
 						Record.ComponentTemplate->SetFlags(RF_Transient);
-						UnnecessaryComponents.AddUnique(Record.ComponentTemplate);
 					}
 
 					UE_LOGF(LogBlueprint, Log, "ValidateTemplates '%ls': overridden template is unnecessary and will be removed - component '%ls' from '%ls'",
