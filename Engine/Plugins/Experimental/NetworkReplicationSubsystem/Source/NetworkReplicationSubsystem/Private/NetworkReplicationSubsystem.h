@@ -361,9 +361,12 @@ public:
 	 * Adds metrics listeners to a driver, one per distinct listener class in Configs, each reporting every IntervalSeconds.
 	 * Fails as a whole, adding nothing, if any row is invalid. Unlike ini config, a row whose EnableMode excludes this driver is an
 	 * error rather than skipped. Stats are collected on the driver while it has runtime listeners.
+	 * A NetworkMetricsLog listener prints at Log verbosity to the LogNetworkMetrics category, which defaults to Error, so it prints nothing
+	 * until the category is raised, e.g. with Engine.LogSubsystem.SetVerbosity or the console command "Log LogNetworkMetrics Log".
 	 * @param World World from ListNetDrivers.
 	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
 	 * @param Configs Rows that each give a metric, a mutator or both, and a loaded, concrete listener class such as NetworkMetricsLog.
+	 *        NetworkMetricsLog prints nothing until LogNetworkMetrics is raised to Log verbosity.
 	 * @param IntervalSeconds Seconds between reports. 0 reports every frame.
 	 * @return The new listeners, to pass to RemoveMetricsListener.
 	 */
