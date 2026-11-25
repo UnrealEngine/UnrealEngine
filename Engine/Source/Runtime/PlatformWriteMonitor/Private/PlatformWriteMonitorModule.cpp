@@ -479,12 +479,13 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	if (State->Config.FixedOpsPerMin != MAX_uint32)
 	{
 		Info.AdvisedOpsPerMin = State->Config.FixedOpsPerMin;
+		Info.MaxOpsPerMin = Info.AdvisedOpsPerMin;
 	}
 	const bool bUnthrottled        = State->Urgency == EWriteUrgency::Unthrottled;
 	const bool bByteLimited        = Info.ByteLimit > 0;
 	const bool bOpsLimited         = Info.OpsLimit > 0;
 
-	// calculate the effective write/ops rate: burst urgency allows writing at Max write rate instead of the Advised
+	// calculate the effective write/ops rate: burst urgency allows writing at the Max write/ops rates instead of the Advised
 	double WriteRate = double(MAX_int32);
 	double OpsRate   = double(MAX_int32);
 	if (!bUnthrottled && Info.AdvisedBytesPerSec != MAX_uint64)
@@ -498,6 +499,11 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	if (!bUnthrottled)
 	{
 		OpsRate = double(Info.AdvisedOpsPerMin);
+		if (State->Urgency == EWriteUrgency::Burst && Info.MaxOpsPerMin > Info.AdvisedOpsPerMin)
+		{
+			// the ops rate sets a floor on the interval between writes, so a byte-only burst cannot drain a buffer faster than one write per ops interval
+			OpsRate = double(Info.MaxOpsPerMin);
+		}
 	}
 
 	// narrow the advised rates returned to the caller
@@ -583,7 +589,9 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	uint32 WriteAllowance = MaxBytes;
 	if (WriteRate > 0.0 && WriteIntervalSeconds > 0.0)
 	{
-		WriteAllowance = FMath::Min(WriteAllowance, uint32(WriteRate * WriteIntervalSeconds));
+		// cap in double before the cast, as a burst rate over a long ops interval can exceed uint32.
+		// Round, since an interval set by MaxBytes / WriteRate can multiply back to just under MaxBytes.
+		WriteAllowance = uint32(FMath::Min(double(WriteAllowance), FMath::RoundToDouble(WriteRate * WriteIntervalSeconds)));
 	}
 	if (bByteLimited)
 	{

@@ -38,6 +38,9 @@ struct FPlatformWriteInfo
 	// Maximum instantaneous write rate in bytes/second before hitting platform write limits (MAX_uint64 if unconstrained).
 	uint64 MaxBytesPerSec = MAX_uint64;
 
+	// Maximum ops rate per minute that a Burst write may use (0 if ops are not tracked or the platform offers no burst above AdvisedOpsPerMin).
+	uint32 MaxOpsPerMin = 0;
+
 	// Byte quota state as judged by the active platform provider (Normal if not tracked by this platform).
 	EPlatformWriteQuota ByteQuota = EPlatformWriteQuota::Normal;
 
