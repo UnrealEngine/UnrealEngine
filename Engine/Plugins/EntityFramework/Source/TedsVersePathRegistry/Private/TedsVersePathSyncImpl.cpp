@@ -141,7 +141,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PromoteRow(
 	const FPathData& PathData,
 	FPathHandle Handle)
 {
-	// The row was interned by a previous writer, for example, from EnsureStubRow
+	// The row was interned by a previous writer, for example, from FindOrAddStubRow
 	const bool bNeedsReadAccess =
 		PathData.Kind == EPathKind::Module
 		|| PathData.Kind == EPathKind::Class
@@ -377,7 +377,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::EnsureVersePathChildOfRelations
 		// Normalize before slicing so every ancestor stub inherits the canonical key form.
 		const FString LeafPath = UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(Pair.Value.Path.ToString()));
 		VersePathRowUtils::EnsureAncestorChain(
-			Storage, VersePathDomainTable, VersePathChildOfRelation, LeafPath, LeafRow);
+			Storage, VersePathDomainTable, VersePathModuleTable, VersePathChildOfRelation, LeafPath, LeafRow);
 	}
 }
 

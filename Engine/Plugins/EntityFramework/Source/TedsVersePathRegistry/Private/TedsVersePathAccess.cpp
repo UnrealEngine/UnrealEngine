@@ -43,7 +43,7 @@ namespace UE::Editor::DataStorage::VersePathAccess::Private
 		return MakeValue();
 	}
 
-	// Only a module or a domain can be granted access. Stub rows for paths no compile has seen yet are domains.
+	// Only a module or a domain can be granted access.
 	bool IsGrantableScopeRow(ICoreProvider& Storage, RowHandle Row)
 	{
 		return Storage.HasColumns<FVersePathKindModuleTag>(Row) || Storage.HasColumns<FVersePathKindDomainTag>(Row);
@@ -220,9 +220,10 @@ namespace UE::Editor::DataStorage
 		}
 
 		const TableHandle DomainTable = Storage.FindTable(VersePathDomainTableName);
+		const TableHandle ModuleTable = Storage.FindTable(VersePathModuleTableName);
 		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
 		const RelationTypeHandle GrantRelation = VersePathAccess::Private::FindGrantRelation(Storage, Setting);
-		if (DomainTable == InvalidTableHandle || ChildOfRelation == InvalidRelationTypeHandle
+		if (DomainTable == InvalidTableHandle || ModuleTable == InvalidTableHandle || ChildOfRelation == InvalidRelationTypeHandle
 			|| GrantRelation == InvalidRelationTypeHandle)
 		{
 			return MakeError(VersePathRegistry::RegistryNotReady());
@@ -251,8 +252,8 @@ namespace UE::Editor::DataStorage
 			RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizedGrantPath));
 			if (!Storage.IsRowAvailable(GranteeRow))
 			{
-				GranteeRow = VersePathRowUtils::EnsureStubRow(Storage, DomainTable, NormalizedGrantPath);
-				VersePathRowUtils::EnsureAncestorChain(Storage, DomainTable, ChildOfRelation, NormalizedGrantPath, GranteeRow);
+				GranteeRow = VersePathRowUtils::FindOrAddStubRow(Storage, DomainTable, ModuleTable, NormalizedGrantPath);
+				VersePathRowUtils::EnsureAncestorChain(Storage, DomainTable, ModuleTable, ChildOfRelation, NormalizedGrantPath, GranteeRow);
 			}
 
 			if (GranteeRow == InvalidRowHandle || !VersePathAccess::Private::IsGrantableScopeRow(Storage, GranteeRow))

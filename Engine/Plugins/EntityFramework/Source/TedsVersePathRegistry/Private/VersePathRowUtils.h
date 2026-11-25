@@ -77,17 +77,24 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 	// Finds the root, creating it in the Verse path table if it doesn't exist yet.
 	RowHandle EnsureRootRow(ICoreProvider& Storage);
 
-	// Finds the live row for NormalizedPath, creating it in StubTable when absent. NormalizedPath must already be in
-	// NormalizeVersePathForLookup form. A top-level row in an Epic domain is tagged Epic-internal.
-	RowHandle EnsureStubRow(ICoreProvider& Storage, TableHandle StubTable, FStringView NormalizedPath);
+	// A stub row is a placeholder for a domain or module path that no Verse compile has registered yet. It has no registry handle until a
+	// compile, or a class row created for the same path, takes it over.
+
+	// Returns the row at NormalizedPath, of any kind, or adds a stub: a domain for a top-level path, otherwise a module.
+	// NormalizedPath must be in NormalizeVersePathForLookup form. A top-level stub in an Epic domain is tagged Epic-internal.
+	RowHandle FindOrAddStubRow(ICoreProvider& Storage, TableHandle DomainTable, TableHandle ModuleTable, FStringView NormalizedPath);
+
+	// True when Row is a live domain, module or undetermined row with no registry handle, so no compile or class row has taken it over.
+	bool IsStubRow(ICoreProvider& Storage, RowHandle Row);
 
 	// IsEpicInternalAccessAllowed for the row NormalizedPath has or would have, whether or not that row or its ancestors exist yet.
 	bool IsEpicInternalAccessAllowedForPath(ICoreProvider& Storage, FStringView NormalizedPath);
 
-	// Mints any missing ancestor rows of NormalizedPath and wires the VersePathChildOf chain down to LeafRow.
+	// Creates any missing ancestor rows of NormalizedPath with FindOrAddStubRow and wires the VersePathChildOf chain down to LeafRow.
 	void EnsureAncestorChain(
 		ICoreProvider& Storage,
-		TableHandle StubTable,
+		TableHandle DomainTable,
+		TableHandle ModuleTable,
 		RelationTypeHandle ChildOfRelation,
 		FStringView NormalizedPath,
 		RowHandle LeafRow);

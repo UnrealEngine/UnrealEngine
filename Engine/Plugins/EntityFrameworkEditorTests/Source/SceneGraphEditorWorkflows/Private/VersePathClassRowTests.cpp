@@ -17,6 +17,7 @@
 #include "TransformEntityComponent.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "DataStorage/Features.h"
+#include "IVerseAccessSpecifierProvider.h"
 #include "TedsVersePathAccess.h"
 #include "TedsVersePathClassRow.h"
 #include "TedsVersePathRegistry.h"
@@ -51,10 +52,13 @@ namespace FVersePathClassRowTests
 		}
 
 		/** Creates a prefab under a Verse-path-bearing plugin mount and tracks it for cleanup. */
-		UEntityPrefab* CreateTestPrefabOfType(TSubclassOf<verse::entity> BaseType, FString Name)
+		UEntityPrefab* CreateTestPrefabOfType(
+			TSubclassOf<verse::entity> BaseType,
+			FString Name,
+			const FString& PackagePath = TEXT("/SceneGraphTests"))
 		{
 			FString PackageName;
-			MakeGloballyUniqueTestAssetPathName(TEXT("/SceneGraphTests"), PackageName, Name);
+			MakeGloballyUniqueTestAssetPathName(PackagePath, PackageName, Name);
 
 			// Plain AddError instead of the ENTITY_TEST_* macros: those expand to a bare `return;`
 			// on failure, which does not compile in a pointer-returning helper.
@@ -117,6 +121,16 @@ namespace FVersePathClassRowTests
 		RowHandle LookupRow(const FString& NormalizedPath) const
 		{
 			return ResolveVersePathRow(*Storage, NormalizedPath).GetValueOr(FTedsRowHandle{});
+		}
+
+		void RemoveTestRow(const FString& NormalizedPath)
+		{
+			const RowHandle Row = LookupRow(NormalizedPath);
+			RemoveVersePathRowMappingForTesting(*Storage, NormalizedPath);
+			if (Row != InvalidRowHandle && Storage->IsRowAvailable(Row))
+			{
+				Storage->RemoveRow(Row);
+			}
 		}
 
 	END_DEFINE_SPEC(FVersePathClassRowTestFixture)
@@ -408,6 +422,103 @@ namespace FVersePathClassRowTests
 			// The stub is a sibling of the class row, so removing the class row leaves it behind.
 			RemoveVersePathRowMappingForTesting(*Storage, StubPath);
 			Storage->RemoveRow(StubRow);
+		});
+
+		It("CreateMakesItsFolderStubsModules", [this]()
+		{
+			const FString OuterFolder = TEXT("Outer") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+			const FString InnerFolder = TEXT("Inner") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+			const FString PackagePath = FPaths::Combine(TEXT("/SceneGraphTests"), OuterFolder, InnerFolder);
+			UEntityPrefab* Prefab = CreateTestPrefabOfType(verse::entity::StaticClass(), TEXT("FolderClass"), PackagePath);
+			if (!Prefab)
+			{
+				return;
+			}
+
+			FVersePathClassRowParams Params;
+			Params.ReadAccess = EVerseAccessLevel::Internal;
+			Params.bAuthored = true;
+			const RowHandle ClassRow = CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params).GetValueOr(InvalidRowHandle);
+			ENTITY_TEST_TRUE(TEXT("Expecting the class row to be created."), Storage->IsRowAvailable(ClassRow));
+
+			const FString ClassPath = NormalizedPathFor(*Prefab);
+			const FString InnerPath = GetParentVersePath(ClassPath);
+			const FString OuterPath = GetParentVersePath(InnerPath);
+			const RowHandle InnerRow = LookupRow(InnerPath);
+			const RowHandle OuterRow = LookupRow(OuterPath);
+			ENTITY_TEST_TRUE(TEXT("Expecting both folder rows to exist."), Storage->IsRowAvailable(InnerRow) && Storage->IsRowAvailable(OuterRow));
+			const RowHandle InnerParentRow = GetVersePathParentRow(*Storage, InnerRow).GetValueOr(FTedsRowHandle{});
+			ENTITY_TEST_EQUAL(TEXT("Expecting the inner folder to sit under the outer folder."), InnerParentRow, OuterRow);
+
+			// Otherwise access checks would treat the class as part of the module above.
+			for (const RowHandle FolderRow : {InnerRow, OuterRow})
+			{
+				ENTITY_TEST_TRUE(TEXT("Expecting the folder to be a module before any compile."),
+					GetVersePathKind(*Storage, FolderRow).GetValueOr(EVersePathKind::Undetermined) == EVersePathKind::Module);
+
+				// An unset level reads back as Internal, so Public means the stub set it.
+				const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> FolderAccess =
+					GetVersePathAccess(*Storage, FolderRow, EVersePathAccessSetting::Read);
+				ENTITY_TEST_TRUE(TEXT("Expecting the folder to have a read access level."), FolderAccess.HasValue());
+				ENTITY_TEST_EQUAL(TEXT("Expecting the folder stub to default to public."), FolderAccess.GetValue(), EVerseAccessLevel::Public);
+			}
+
+			RemoveVersePathClassRow(*Storage, ClassPath);
+			RemoveTestRow(InnerPath);
+			RemoveTestRow(OuterPath);
+		});
+
+		It("InternalClassInAnUncompiledFolderIsHiddenFromTheParentModule", [this]()
+		{
+			// Verse shows an internal definition only to its own module and modules nested in it. Folders are modules even before a compile.
+			IVerseAccessSpecifierProvider* AccessProvider = GetVerseAccessSpecifierProvider();
+			ENTITY_TEST_NOT_NULL(TEXT("Expecting the access provider to be available."), AccessProvider);
+
+			const FString OuterFolder = TEXT("Outer") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+			const FString InnerFolder = TEXT("Inner") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+			const FString PackagePath = FPaths::Combine(TEXT("/SceneGraphTests"), OuterFolder, InnerFolder);
+			UEntityPrefab* InternalPrefab = CreateTestPrefabOfType(verse::entity::StaticClass(), TEXT("InternalClass"), PackagePath);
+			UEntityPrefab* PublicPrefab = CreateTestPrefabOfType(verse::entity::StaticClass(), TEXT("PublicClass"), PackagePath);
+			if (!InternalPrefab || !PublicPrefab)
+			{
+				return;
+			}
+
+			FVersePathClassRowParams InternalParams;
+			InternalParams.ReadAccess = EVerseAccessLevel::Internal;
+			InternalParams.bAuthored = true;
+			const RowHandle InternalRow =
+				CreateVersePathClassRow(*Storage, *InternalPrefab->GeneratedClass.Get(), InternalParams).GetValueOr(InvalidRowHandle);
+
+			FVersePathClassRowParams PublicParams;
+			PublicParams.ReadAccess = EVerseAccessLevel::Public;
+			PublicParams.bAuthored = true;
+			const RowHandle PublicRow =
+				CreateVersePathClassRow(*Storage, *PublicPrefab->GeneratedClass.Get(), PublicParams).GetValueOr(InvalidRowHandle);
+			ENTITY_TEST_TRUE(TEXT("Expecting both class rows to be created."),
+				Storage->IsRowAvailable(InternalRow) && Storage->IsRowAvailable(PublicRow));
+
+			const FString InnerPath = GetParentVersePath(NormalizedPathFor(*InternalPrefab));
+			const FString OuterPath = GetParentVersePath(InnerPath);
+			const RowHandle InnerRow = LookupRow(InnerPath);
+			const RowHandle OuterRow = LookupRow(OuterPath);
+
+			auto CanRead = [this, AccessProvider](RowHandle ScopeRow, RowHandle TargetRow) -> bool
+			{
+				const FVerseAccessResult Result = AccessProvider->CanRead(*Storage, ScopeRow, TargetRow);
+				return Result.HasValue() && Result.GetValue().bAllowed;
+			};
+			ENTITY_TEST_TRUE(TEXT("Expecting the internal class to be readable from its own folder."), CanRead(InnerRow, InternalRow));
+			ENTITY_TEST_FALSE(TEXT("Expecting the internal class to be hidden from the parent folder."), CanRead(OuterRow, InternalRow));
+
+			// Rules out the folders themselves hiding the class.
+			ENTITY_TEST_TRUE(TEXT("Expecting a public class in the same folder to be readable from the parent folder."),
+				CanRead(OuterRow, PublicRow));
+
+			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*InternalPrefab));
+			RemoveVersePathClassRow(*Storage, NormalizedPathFor(*PublicPrefab));
+			RemoveTestRow(InnerPath);
+			RemoveTestRow(OuterPath);
 		});
 
 		It("ForceDeletingThePrefabRemovesTheRow", [this]()

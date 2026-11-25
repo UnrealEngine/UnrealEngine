@@ -162,7 +162,7 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 		}
 	}
 
-	RowHandle EnsureStubRow(ICoreProvider& Storage, TableHandle StubTable, FStringView NormalizedPath)
+	RowHandle FindOrAddStubRow(ICoreProvider& Storage, TableHandle DomainTable, TableHandle ModuleTable, FStringView NormalizedPath)
 	{
 		RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizedPath));
 		if (Storage.IsRowAvailable(Row))
@@ -175,11 +175,19 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 			Storage.RemoveRowMapping(VersePathMappingDomain, FMapKeyView(NormalizedPath));
 		}
 
+		// Only a top-level row is a domain; anything deeper is almost always a folder module.
+		const bool bIsDomainRow = FindLastVersePathSeparator(NormalizedPath) == 0;
+		const TableHandle StubTable = bIsDomainRow ? DomainTable : ModuleTable;
+		if (StubTable == InvalidTableHandle)
+		{
+			return InvalidRowHandle;
+		}
+
 		Row = Storage.AddRow(StubTable);
 		if (GTedsVprLogPathInterning != 0)
 		{
 			UE_LOGF(LogTedsVersePathSync, Log,
-				"Intern[EnsureStubRow]: path='%ls' len=%d",
+				"Intern[FindOrAddStubRow]: path='%ls' len=%d",
 				*FString(NormalizedPath), NormalizedPath.Len());
 		}
 		Storage.MapRow(VersePathMappingDomain, FMapKey(FString(NormalizedPath)), Row);
@@ -187,13 +195,22 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 		const FStringView Segment = GetVersePathLastSegment(NormalizedPath);
 		Storage.AddColumn(Row, FVersePathNameSegmentColumn{.NameSegment = FName(Segment)});
 
-		// Only a top-level row is a domain; a deeper row with the same name, such as a user module called Script, is not.
-		const bool bIsDomainRow = FindLastVersePathSeparator(NormalizedPath) == 0;
+		// A deeper row with an Epic domain's name, such as a user module called Script, is not that domain.
 		if (bIsDomainRow && Private::IsEpicInternalScopeDomain(Segment))
 		{
 			Storage.AddColumn<FVersePathEpicInternalTag>(Row);
 		}
 		return Row;
+	}
+
+	bool IsStubRow(ICoreProvider& Storage, RowHandle Row)
+	{
+		if (!Storage.IsRowAvailable(Row) || HasVersePathRegistryHandle(Storage, Row))
+		{
+			return false;
+		}
+		return Storage.HasColumns<FVersePathKindDomainTag>(Row) || Storage.HasColumns<FVersePathKindModuleTag>(Row)
+			|| Storage.HasColumns<FVersePathKindUndeterminedTag>(Row);
 	}
 
 	bool IsEpicInternalAccessAllowedForPath(ICoreProvider& Storage, FStringView NormalizedPath)
@@ -245,7 +262,8 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 
 	void EnsureAncestorChain(
 		ICoreProvider& Storage,
-		TableHandle StubTable,
+		TableHandle DomainTable,
+		TableHandle ModuleTable,
 		RelationTypeHandle ChildOfRelation,
 		FStringView NormalizedPath,
 		RowHandle LeafRow)
@@ -270,7 +288,7 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 		// Ensure all ancestor stub rows exist, from root toward leaf.
 		for (const FString& AncPath : AncestorPaths)
 		{
-			EnsureStubRow(Storage, StubTable, AncPath);
+			FindOrAddStubRow(Storage, DomainTable, ModuleTable, AncPath);
 		}
 
 		// Wire ChildOf relations from leaf up through ancestors.

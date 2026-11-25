@@ -3095,18 +3095,22 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			// A Domain-table row is what EnsureStubRow leaves for a path the compiler hasn't registered
-			const RowHandle StubRow = AddPathRow(EVersePathKind::Domain, MakeSyntheticPath(TEXT("module_a/uncompiled")), ModuleARow);
-			const RowHandle ClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/uncompiled/StubbedClass")), StubRow);
+			// A nested Domain row has no read access, so it reads as Internal.
+			const RowHandle NoReadAccessRow = AddPathRow(EVersePathKind::Domain, MakeSyntheticPath(TEXT("module_a/uncompiled")), ModuleARow);
+			const RowHandle ClassRow =
+				AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/uncompiled/EnclosedClass")), NoReadAccessRow);
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
-			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> StubAccess =
-				GetVersePathAccess(*Storage, StubRow, EVersePathAccessSetting::Read);
-			TestTrue(TEXT("The stub row has no access level."),
-				StubAccess.HasError() && StubAccess.GetError() == VersePathRegistry::NoAccessLevel);
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> EnclosingAccess =
+				GetVersePathAccess(*Storage, NoReadAccessRow, EVersePathAccessSetting::Read);
+			TestTrue(TEXT("The enclosing row has no access level."),
+				EnclosingAccess.HasError() && EnclosingAccess.GetError() == VersePathRegistry::NoAccessLevel);
 
-			ExpectReadNoVisibleType(TEXT("A stub enclosing row hides its class from outside its parent module"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
-			ExpectReadNoVisibleType(TEXT("A stub enclosing row allows its parent module"), ModuleARow, ClassRow, EExpectedAccess::Allowed);
-			ExpectConstructNoVisibleType(TEXT("A stub enclosing row allows construction from its parent module"), ModuleARow, ClassRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("An enclosing row without read access hides its class from outside its parent module"),
+				ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("An enclosing row without read access allows its parent module"),
+				ModuleARow, ClassRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("An enclosing row without read access allows construction from its parent module"),
+				ModuleARow, ClassRow, EExpectedAccess::Allowed);
 
 			// DomainRow is a top-level stub too, and like a VersePath-implied module it must not hide anything
 			const RowHandle TopLevelClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_b/TopLevelClass")), ModuleBRow);

@@ -612,7 +612,13 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 				{
 					return;
 				}
-				TestKindTag(TEXT("Stub kind"), StubRow, FVersePathKindDomainTag::StaticStruct());
+				// A nested stub starts as a module.
+				TestKindTag(TEXT("Stub kind"), StubRow, FVersePathKindModuleTag::StaticStruct());
+				const FVersePathReadAccessColumn* StubReadColumn = Storage->GetColumn<FVersePathReadAccessColumn>(StubRow);
+				if (TestNotNull(TEXT("Stub read column"), StubReadColumn))
+				{
+					TestAccessLevel(TEXT("Stub read access"), StubReadColumn->ReadAccess, EVerseAccessLevel::Public);
+				}
 
 				const FPathHandle Mod = Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Internal});
 				Fire();

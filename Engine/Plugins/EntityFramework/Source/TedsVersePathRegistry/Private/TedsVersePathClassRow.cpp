@@ -186,10 +186,11 @@ namespace UE::Editor::DataStorage
 		// The field table is checked too, so the member sync at the end can't fail after the row is made.
 		const TableHandle ClassTable = Storage.FindTable(VersePathClassTableName);
 		const TableHandle DomainTable = Storage.FindTable(VersePathDomainTableName);
+		const TableHandle ModuleTable = Storage.FindTable(VersePathModuleTableName);
 		const TableHandle FieldTable = Storage.FindTable(VersePathFieldTableName);
 		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
-		if (ClassTable == InvalidTableHandle || DomainTable == InvalidTableHandle || FieldTable == InvalidTableHandle
-			|| ChildOfRelation == InvalidRelationTypeHandle)
+		if (ClassTable == InvalidTableHandle || DomainTable == InvalidTableHandle || ModuleTable == InvalidTableHandle
+			|| FieldTable == InvalidTableHandle || ChildOfRelation == InvalidRelationTypeHandle)
 		{
 			return MakeError(VersePathRegistry::RegistryNotReady());
 		}
@@ -212,14 +213,15 @@ namespace UE::Editor::DataStorage
 					return MakeValue(Row);
 				}
 			}
-			else if (Storage.HasColumns<FVersePathKindDomainTag>(Row) || Storage.HasColumns<FVersePathKindUndeterminedTag>(Row))
+			else if (VersePathRowUtils::IsStubRow(Storage, Row))
 			{
-				// A stub's table has neither access column, so add them before flipping the kind tag.
+				// A stub may lack either access column, so add both before changing its kind.
 				Storage.AddColumn(Row, FVersePathReadAccessColumn{.ReadAccess = Params.ReadAccess});
 				Storage.AddColumn(Row, FVersePathConstructorAccessColumn{.ConstructorAccess = Params.ConstructorAccess});
 
 				const UScriptStruct* ToAdd[] = {FVersePathKindClassTag::StaticStruct()};
-				const UScriptStruct* ToRemove[] = {FVersePathKindDomainTag::StaticStruct(), FVersePathKindUndeterminedTag::StaticStruct()};
+				const UScriptStruct* ToRemove[] = {
+					FVersePathKindDomainTag::StaticStruct(), FVersePathKindModuleTag::StaticStruct(), FVersePathKindUndeterminedTag::StaticStruct()};
 				Storage.AddRemoveColumns(Row, ToAdd, ToRemove);
 			}
 			else
@@ -269,7 +271,7 @@ namespace UE::Editor::DataStorage
 		}
 
 		// The ancestor chain has to exist before the Epic internal check walks it.
-		VersePathRowUtils::EnsureAncestorChain(Storage, DomainTable, ChildOfRelation, NormalizedPath, Row);
+		VersePathRowUtils::EnsureAncestorChain(Storage, DomainTable, ModuleTable, ChildOfRelation, NormalizedPath, Row);
 
 		// Re-evaluated rather than only added, because a promoted stub may carry a tag that no longer holds.
 		if (OwningPluginIsInternalUser(Class) || HasEpicInternalAncestor(Storage, ChildOfRelation, Row))
@@ -420,8 +422,9 @@ namespace UE::Editor::DataStorage
 		using namespace VersePathClassRow::Private;
 
 		const TableHandle DomainTable = Storage.FindTable(VersePathDomainTableName);
+		const TableHandle ModuleTable = Storage.FindTable(VersePathModuleTableName);
 		const RelationTypeHandle ChildOfRelation = Storage.FindRelationType(VersePathChildOfRelationName);
-		if (DomainTable == InvalidTableHandle || ChildOfRelation == InvalidRelationTypeHandle)
+		if (DomainTable == InvalidTableHandle || ModuleTable == InvalidTableHandle || ChildOfRelation == InvalidRelationTypeHandle)
 		{
 			return MakeError(VersePathRegistry::RegistryNotReady());
 		}
@@ -474,7 +477,7 @@ namespace UE::Editor::DataStorage
 		{
 			NameSegment->NameSegment = FName(VersePathRowUtils::GetVersePathLastSegment(NewPath));
 		}
-		VersePathRowUtils::EnsureAncestorChain(Storage, DomainTable, ChildOfRelation, NewPath, SourceRow);
+		VersePathRowUtils::EnsureAncestorChain(Storage, DomainTable, ModuleTable, ChildOfRelation, NewPath, SourceRow);
 
 		// A cross plugin move can change the owning plugin's Verse scope in either direction.
 		if (OwningPluginIsInternalUser(Class) || HasEpicInternalAncestor(Storage, ChildOfRelation, SourceRow))
