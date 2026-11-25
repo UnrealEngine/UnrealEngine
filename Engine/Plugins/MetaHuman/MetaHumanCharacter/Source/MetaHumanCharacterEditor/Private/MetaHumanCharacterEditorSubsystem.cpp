@@ -46,6 +46,7 @@
 #include "Engine/AssetManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture.h"
+#include "TextureCompiler.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GroomComponent.h"
 #include "Materials/MaterialInstance.h"
@@ -1296,6 +1297,27 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 	{
 		// High rez textures may have been loaded late so re-apply here
 		ApplySkinSettings(InCharacter, InCharacter->SkinSettings);
+
+		// The textures were just created from source with async builds that still read that source,
+		// so the builds must finish before the source is removed or they fail with no payload
+		TArray<UTexture*> TexturesToFinish;
+		for (const TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& Pair : InCharacter->SynthesizedFaceTextures)
+		{
+			if (Pair.Value && Pair.Value->Source.IsValid())
+			{
+				TexturesToFinish.Add(Pair.Value);
+			}
+		}
+
+		for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& Pair : InCharacter->BodyTextures)
+		{
+			if (Pair.Value && Pair.Value->Source.IsValid())
+			{
+				TexturesToFinish.Add(Pair.Value);
+			}
+		}
+
+		FTextureCompilingManager::Get().FinishCompilation(TexturesToFinish);
 
 		// Remove any texture object sources since these are preview data and will not get cooked
 		for (const TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& Pair : InCharacter->SynthesizedFaceTextures)
