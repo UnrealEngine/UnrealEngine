@@ -343,6 +343,25 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	JobRequest.ConfigFilePaths = GatherTextConfigPaths;
 	JobRequest.AdditionalStepArguments = MoveTemp(GeneratedParamsAndSwitches);
 	JobRequest.WorkspaceRevision = WorkspaceRevision;
+
+	// A monolithic config declares every step in one file, so a caller asking for only some cannot select within it
+	// the way it can with modular configs, and an Import would run its gather steps too. Only the names are taken
+	// here; the job does the filtering.
+	if (const FString* LocalizationStepsParamPtr = ParamVals.Find(TEXT("LocalizationSteps")))
+	{
+		TArray<FString> StepNames;
+		LocalizationStepsParamPtr->ParseIntoArray(StepNames, TEXT(","));
+
+		for (FString& StepName : StepNames)
+		{
+			StepName.TrimStartAndEndInline();
+			if (!StepName.IsEmpty())
+			{
+				JobRequest.RequestedStepNames.Add(MoveTemp(StepName));
+			}
+		}
+	}
+
 	JobRequest.DefaultCopyrightNotice = GetDefault<UGeneralProjectSettings>()->CopyrightNotice;
 	JobRequest.bIsRunningDryRun = bRunningDryRun;
 	// The job schedules the steps, so the cleanup is its own when this commandlet runs on its own. Run by a scheduler of

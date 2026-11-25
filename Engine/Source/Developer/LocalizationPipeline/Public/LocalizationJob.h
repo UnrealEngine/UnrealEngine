@@ -58,6 +58,10 @@ struct FJobRequest
 	/** Localization config files to run, in the order they were given. */
 	TArray<FString> ConfigFilePaths;
 
+	/** Steps the caller asked for, by name. Empty means run everything each config declares - a monolithic config
+	 * declares every step it could ever run, so without this an import-only run would also perform its gather. */
+	TArray<FString> RequestedStepNames;
+
 	/** Extra arguments to pass through to steps the host supplies as commandlets. Those take everything from their
 	 * command line, so anything they need, such as -WorkspaceRevision, has to be in here: the fields below are only
 	 * given to the job's own steps. */
@@ -162,7 +166,8 @@ private:
 	FJobRequest Request;
 	FPhase Phases[(int32)EStepPhase::NumPhases];
 
-	/** The steps a dry run skipped, kept until the job ends so that no step created later can take one's address. */
+	/** The steps the job skipped (in a dry run, or not requested), kept until it ends so that no step created later can
+	 * take one's address. */
 	TArray<TUniquePtr<IStep>> SkippedSteps;
 
 	bool bHasRun = false;

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 
 #define UE_API LOCALIZATIONPIPELINE_API
@@ -76,6 +77,19 @@ enum class EStepPhase : uint8
 };
 
 UE_API const TCHAR* LexToString(EStepPhase Phase);
+
+/** Which localization step a phase belongs to, or nullptr for Initialize and Finalize. Those two are lifecycle
+ * phases, not content work, so a caller filtering by requested step must never drop them. */
+UE_API const TCHAR* GetLocalizationStepForPhase(EStepPhase Phase);
+
+/** Whether a step name selects config-driven steps - Gather, Import, Export or Compile. Download and Upload are
+ * vendor exchanges with no config of their own. */
+UE_API bool IsConfigDrivenStep(const FString& StepName);
+
+/** Which localization step a config's CommandletClass belongs to, or nullptr if unknown. A gather step cannot be
+ * created without an editor, so a monolithic config declaring one has to be recognised by name instead. The report
+ * step belongs to GenerateReports, which a requested Gather includes. */
+UE_API const TCHAR* GetLocalizationStepForCommandletClass(const FString& CommandletClassName);
 
 }
 

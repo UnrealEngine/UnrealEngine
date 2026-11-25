@@ -115,7 +115,8 @@ bool FLocalizationJob::Run()
 		return false;
 	}
 
-	// Deletes real per-platform files, which a dry run must not
+	// Deletes real per-platform files, which a dry run must not. Also when the requested steps left nothing to run: it only
+	// removes the platform folders the configs' split settings no longer want, so it deletes exactly what a full run would.
 	if (!Request.bIsRunningDryRun)
 	{
 		CleanupStalePlatformData();
@@ -285,6 +286,32 @@ bool FLocalizationJob::ScheduleConfig(const FString& ConfigFilePath)
 			Timestamp = ParsedTimestamp;
 		}
 	}
+
+	// Conflicts are recorded as the gather steps run, so when a run skips a config's gather steps, its conflict report
+	// would come out empty: the report step is told, and leaves it as it is
+	bool bHasGatheredText = true;
+	if (!Request.RequestedStepNames.IsEmpty() && !Request.RequestedStepNames.Contains(TEXT("Gather")))
+	{
+		for (const FString& StepName : StepNames)
+		{
+			FString CommandletClassName;
+			GConfig->GetString(*StepName, TEXT("CommandletClass"), CommandletClassName, ConfigFilePath);
+			if (const TCHAR* KnownStep = GetLocalizationStepForCommandletClass(CommandletClassName + TEXT("Commandlet"));
+				KnownStep && FCString::Strcmp(KnownStep, TEXT("Gather")) == 0)
+			{
+				bHasGatheredText = false;
+				break;
+			}
+		}
+	}
+
+	// A gather writes the reports too, so asking for it asks for them, as a split target's _Gather config ends with them
+	auto IsStepRequested = [this](const TCHAR* InStepName)
+	{
+		return Request.RequestedStepNames.Contains(InStepName)
+			|| (FCString::Strcmp(InStepName, TEXT("GenerateReports")) == 0 && Request.RequestedStepNames.Contains(TEXT("Gather")));
+	};
+
 	EStepPhase PreviousStepPhase = EStepPhase::FirstPhase;
 	bool bPreviousStepWasParallel = false;
 	for (const FString& StepName : StepNames)
@@ -294,6 +321,18 @@ bool FLocalizationJob::ScheduleConfig(const FString& ConfigFilePath)
 		FString CommandletClassName;
 		GConfig->GetString(*StepName, TEXT("CommandletClass"), CommandletClassName, ConfigFilePath);
 		CommandletClassName += TEXT("Commandlet");
+
+		// A step declares its own phase, but not until it exists - and a gather step cannot be created without an
+		// editor. A monolithic config declares its gather alongside the rest, so an import-only run would fail on it.
+		if (!Request.RequestedStepNames.IsEmpty())
+		{
+			if (const TCHAR* KnownStep = GetLocalizationStepForCommandletClass(CommandletClassName);
+				KnownStep && !IsStepRequested(KnownStep))
+			{
+				UE_LOGF(LogGatherTextCommandlet, Display, "Skipping %ls: %ls. Its '%ls' step was not requested.", *StepName, *CommandletClassName, KnownStep);
+				continue;
+			}
+		}
 
 		TUniquePtr<IStep> Step = FStepRegistry::Create(*CommandletClassName);
 		if (!Step)
@@ -312,6 +351,7 @@ bool FLocalizationJob::ScheduleConfig(const FString& ConfigFilePath)
 		Context->bIsRunningDryRun = Request.bIsRunningDryRun;
 		Context->WorkspaceRevision = Request.WorkspaceRevision;
 		Context->Timestamp = Timestamp;
+		Context->bHasGatheredText = bHasGatheredText;
 		// The separator is added here rather than assumed of the caller: without it the section name runs
 		// into the next argument, and -Section=GatherTextStep0-SomethingElse=1 parses as a section called
 		// that, which no config file has.
@@ -389,6 +429,20 @@ bool FLocalizationJob::ScheduleConfig(const FString& ConfigFilePath)
 
 			bPreviousStepWasParallel = bParallelStep;
 			PreviousStepPhase = StepPhase;
+		}
+
+		// Filtered after the sequencing above has seen this step, so the Undefined-phase fallback chain
+		// stays intact for whatever follows it. A section that both imports and exports takes the Import phase: configs keep
+		// the two in separate sections, which this relies on.
+		if (!Request.RequestedStepNames.IsEmpty())
+		{
+			if (const TCHAR* RequiredStep = GetLocalizationStepForPhase(StepPhase);
+				RequiredStep && !Request.RequestedStepNames.Contains(RequiredStep))
+			{
+				UE_LOGF(LogGatherTextCommandlet, Display, "Skipping %ls: %ls. Its '%ls' step was not requested.", *StepName, *CommandletClassName, RequiredStep);
+				SkippedSteps.Add(MoveTemp(Step));
+				continue;
+			}
 		}
 
 		check(StepPhase < EStepPhase::NumPhases);
