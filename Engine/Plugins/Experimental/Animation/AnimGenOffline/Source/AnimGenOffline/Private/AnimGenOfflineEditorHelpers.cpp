@@ -19,7 +19,7 @@
 #include "AnimGenOfflineEditorSettings.h"
 #include "AnimGenOfflineGenerationManager.h"
 #include "AnimGenOfflineGeneratorSection.h"
-#include "AnimGenOfflineGeneratorSwitchReport.h"
+#include "AnimGenOfflineGeneratorChangeReport.h"
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineGeneratorTrack.h"
 #include "Misc/StringBuilder.h"
@@ -1070,7 +1070,7 @@ namespace UE::AnimGenOffline
 		const FAnimGenOfflineTargetPoseData& StoredTargets = Section.GetTargetPoseData();
 		if (!StoredTargets.BoneNames.IsEmpty() && !DoTargetPosesMatchCharacter(StoredTargets, *NewMesh))
 		{
-			Section.DropPoseTargets(EAnimGenOfflineSwitchDropReason::CharacterMeshChanged);
+			Section.DropPoseTargets(EAnimGenOfflineGeneratorChangeDropReason::CharacterMeshChanged);
 		}
 
 		// Flush cached evaluation state that still references the old skeleton.
@@ -1080,25 +1080,25 @@ namespace UE::AnimGenOffline
 	}
 
 	// The words a notification uses for one input a pose generator switch dropped.
-	static FText MakeGeneratorSwitchDropText(const FAnimGenOfflineSwitchEntry& Entry)
+	static FText MakeGeneratorSwitchDropText(const FAnimGenOfflineGeneratorChangeEntry& Entry)
 	{
 		switch (Entry.Item)
 		{
-		case EAnimGenOfflineSwitchItem::AnimDescriptionText:
+		case EAnimGenOfflineGeneratorChangeItem::AnimDescriptionText:
 			return LOCTEXT("SwitchDropDescriptionText", "the anim description text");
-		case EAnimGenOfflineSwitchItem::AnimDescriptionKeys:
-			return Entry.DropReason == EAnimGenOfflineSwitchDropReason::AdoptedAsText
+		case EAnimGenOfflineGeneratorChangeItem::AnimDescriptionKeys:
+			return Entry.DropReason == EAnimGenOfflineGeneratorChangeDropReason::AdoptedAsText
 				? FText::Format(LOCTEXT("SwitchDropDescriptionKeysAdopted", "{0} anim description {0}|plural(one=key,other=keys) (the text at the section start is the description now)"), Entry.NumItems)
 				: FText::Format(LOCTEXT("SwitchDropDescriptionKeys", "{0} anim description {0}|plural(one=key,other=keys)"), Entry.NumItems);
-		case EAnimGenOfflineSwitchItem::MovementSource:
+		case EAnimGenOfflineGeneratorChangeItem::MovementSource:
 			return LOCTEXT("SwitchDropMovementSource", "the Generated Animation movement source");
-		case EAnimGenOfflineSwitchItem::PoseTargetKeys:
+		case EAnimGenOfflineGeneratorChangeItem::PoseTargetKeys:
 			return FText::Format(LOCTEXT("SwitchDropPoseTargetKeys", "{0} {1} target {0}|plural(one=key,other=keys)"), Entry.NumItems, FText::FromName(Entry.ChannelId));
-		case EAnimGenOfflineSwitchItem::TargetTransformKeys:
+		case EAnimGenOfflineGeneratorChangeItem::TargetTransformKeys:
 			return FText::Format(LOCTEXT("SwitchDropTargetTransformKeys", "{0} target transform {0}|plural(one=key,other=keys)"), Entry.NumItems);
-		case EAnimGenOfflineSwitchItem::TargetPoses:
+		case EAnimGenOfflineGeneratorChangeItem::TargetPoses:
 			return FText::Format(LOCTEXT("SwitchDropTargetPoses", "{0} stored target {0}|plural(one=pose,other=poses)"), Entry.NumItems);
-		case EAnimGenOfflineSwitchItem::TargetTransforms:
+		case EAnimGenOfflineGeneratorChangeItem::TargetTransforms:
 			return FText::Format(LOCTEXT("SwitchDropTargetTransforms", "{0} stored target {0}|plural(one=transform,other=transforms)"), Entry.NumItems);
 		default:
 			return FText::GetEmpty();
@@ -1106,7 +1106,7 @@ namespace UE::AnimGenOffline
 	}
 
 	void FAnimGenOfflineEditorHelpers::ReportGeneratorSwitch(const UAnimGenOfflineGeneratorSection& Section,
-	                                                         const FAnimGenOfflineGeneratorSwitchReport& Report,
+	                                                         const FAnimGenOfflineGeneratorChangeReport& Report,
 	                                                         bool bShowNotification)
 	{
 		if (Report.Entries.IsEmpty())
@@ -1118,9 +1118,9 @@ namespace UE::AnimGenOffline
 		TStringBuilder<512> DroppedList;
 		TArray<FText> DroppedTexts;
 		DroppedTexts.Reserve(Report.Entries.Num());
-		for (const FAnimGenOfflineSwitchEntry& Entry : Report.Entries)
+		for (const FAnimGenOfflineGeneratorChangeEntry& Entry : Report.Entries)
 		{
-			const bool bIsDrop = Entry.DropReason != EAnimGenOfflineSwitchDropReason::None;
+			const bool bIsDrop = Entry.DropReason != EAnimGenOfflineGeneratorChangeDropReason::None;
 			FStringBuilderBase& List = bIsDrop ? DroppedList : CarriedList;
 			if (List.Len() > 0)
 			{

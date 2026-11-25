@@ -8,7 +8,7 @@
 #include "AnimGenOfflineEditorHelpers.h"
 #include "AnimGenOfflineAnimDescription.h"
 #include "AnimGenOfflineGeneratorSection.h"
-#include "AnimGenOfflineGeneratorSwitchReport.h"
+#include "AnimGenOfflineGeneratorChangeReport.h"
 #include "AnimGenOfflineGeneratorTrack.h"
 #include "AnimGenOfflineGeneratorTrackEditor.h"
 #include "AnimGenOfflineHelpers.h"
@@ -1825,7 +1825,7 @@ namespace UE::AnimGenOffline::Scripting::SectionHelpers
 		NotifySectionEdited(Sequencer, Section, true);
 
 		// The report is complete once the character mesh is handled, since a mesh swap drops pose targets.
-		FAnimGenOfflineEditorHelpers::ReportGeneratorSwitch(Section, Section.GetLastGeneratorSwitchReport(), false);
+		FAnimGenOfflineEditorHelpers::ReportGeneratorSwitch(Section, Section.GetLastGeneratorChangeReport(), false);
 		return NewGenerator;
 	}
 
@@ -1834,7 +1834,7 @@ namespace UE::AnimGenOffline::Scripting::SectionHelpers
 	TSharedRef<FJsonObject> MakeGeneratorSwitchJson(const UAnimGenOfflineGeneratorSection& Section, const UMovieScene* MovieScene,
 		const USkeletalMesh* PendingMesh, bool bCharacterMeshUpdated)
 	{
-		const FAnimGenOfflineGeneratorSwitchReport& Report = Section.GetLastGeneratorSwitchReport();
+		const FAnimGenOfflineGeneratorChangeReport& Report = Section.GetLastGeneratorChangeReport();
 		const UAnimGenOfflinePoseGenerator* Generator = Section.GetPoseGenerator();
 
 		const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
@@ -1862,9 +1862,9 @@ namespace UE::AnimGenOffline::Scripting::SectionHelpers
 		const TSharedRef<FJsonObject> CarriedPoseKeysJson = MakeShared<FJsonObject>();
 		TArray<TSharedPtr<FJsonValue>> DroppedValues;
 		DroppedValues.Reserve(Report.Entries.Num());
-		for (const FAnimGenOfflineSwitchEntry& Entry : Report.Entries)
+		for (const FAnimGenOfflineGeneratorChangeEntry& Entry : Report.Entries)
 		{
-			if (Entry.DropReason != EAnimGenOfflineSwitchDropReason::None)
+			if (Entry.DropReason != EAnimGenOfflineGeneratorChangeDropReason::None)
 			{
 				const TSharedRef<FJsonObject> DroppedJson = MakeShared<FJsonObject>();
 				DroppedJson->SetStringField(TEXT("item"), LexToString(Entry.Item));
@@ -1884,25 +1884,25 @@ namespace UE::AnimGenOffline::Scripting::SectionHelpers
 			}
 			switch (Entry.Item)
 			{
-			case EAnimGenOfflineSwitchItem::AnimDescriptionText:
+			case EAnimGenOfflineGeneratorChangeItem::AnimDescriptionText:
 				bCarriedText = true;
 				break;
-			case EAnimGenOfflineSwitchItem::AnimDescriptionKeys:
+			case EAnimGenOfflineGeneratorChangeItem::AnimDescriptionKeys:
 				NumCarriedDescriptionKeys += Entry.NumItems;
 				break;
-			case EAnimGenOfflineSwitchItem::MovementSource:
+			case EAnimGenOfflineGeneratorChangeItem::MovementSource:
 				bCarriedMovementSource = true;
 				break;
-			case EAnimGenOfflineSwitchItem::PoseTargetKeys:
+			case EAnimGenOfflineGeneratorChangeItem::PoseTargetKeys:
 				CarriedPoseKeysJson->SetNumberField(Entry.ChannelId.ToString(), Entry.NumItems);
 				break;
-			case EAnimGenOfflineSwitchItem::TargetTransformKeys:
+			case EAnimGenOfflineGeneratorChangeItem::TargetTransformKeys:
 				NumCarriedTransformKeys += Entry.NumItems;
 				break;
-			case EAnimGenOfflineSwitchItem::TargetPoses:
+			case EAnimGenOfflineGeneratorChangeItem::TargetPoses:
 				NumCarriedPoses += Entry.NumItems;
 				break;
-			case EAnimGenOfflineSwitchItem::TargetTransforms:
+			case EAnimGenOfflineGeneratorChangeItem::TargetTransforms:
 				NumCarriedTransforms += Entry.NumItems;
 				break;
 			default:

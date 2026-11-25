@@ -17,7 +17,7 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "AnimGenOfflineVersion.h"
-#include "AnimGenOfflineGeneratorSwitchReport.h"
+#include "AnimGenOfflineGeneratorChangeReport.h"
 #include "AnimGenOfflineHelpers.h"
 #include "AnimGenOfflineMovementSource.h"
 #include "Channels/MovieSceneAudioTriggerChannel.h"
@@ -1063,7 +1063,7 @@ void UAnimGenOfflineGeneratorSection::SetTrajectoryGenerator(UAnimGenOfflineTraj
 
 namespace UE::AnimGenOffline::GeneratorSwitch
 {
-	using FLostTicks = TMap<FFrameNumber, EAnimGenOfflineSwitchDropReason>;
+	using FLostTicks = TMap<FFrameNumber, EAnimGenOfflineGeneratorChangeDropReason>;
 
 	// The frame grid of a generator over a section, which snaps key ticks to model frames.
 	struct FSwitchGrid
@@ -1093,7 +1093,7 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 	struct FDroppedTarget
 	{
 		FFrameNumber KeyTick;
-		EAnimGenOfflineSwitchDropReason DropReason = EAnimGenOfflineSwitchDropReason::NotSupported;
+		EAnimGenOfflineGeneratorChangeDropReason DropReason = EAnimGenOfflineGeneratorChangeDropReason::NotSupported;
 	};
 
 	// Arrays the key removal reuses for every channel.
@@ -1107,10 +1107,10 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 	};
 
 	// Adds an entry to a switch report. A reason other than None marks a drop. NumItems is the number of ticks.
-	FAnimGenOfflineSwitchEntry& AddSwitchEntry(FAnimGenOfflineGeneratorSwitchReport& Report, EAnimGenOfflineSwitchItem Item,
-		EAnimGenOfflineSwitchDropReason DropReason, FName ChannelId, TConstArrayView<FFrameNumber> Ticks)
+	FAnimGenOfflineGeneratorChangeEntry& AddSwitchEntry(FAnimGenOfflineGeneratorChangeReport& Report, EAnimGenOfflineGeneratorChangeItem Item,
+		EAnimGenOfflineGeneratorChangeDropReason DropReason, FName ChannelId, TConstArrayView<FFrameNumber> Ticks)
 	{
-		FAnimGenOfflineSwitchEntry& Entry = Report.Entries.AddDefaulted_GetRef();
+		FAnimGenOfflineGeneratorChangeEntry& Entry = Report.Entries.AddDefaulted_GetRef();
 		Entry.Item = Item;
 		Entry.DropReason = DropReason;
 		Entry.ChannelId = ChannelId;
@@ -1120,22 +1120,22 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 	}
 
 	// Adds an entry for an input that has no keys, such as the description text or the movement source.
-	void AddSingleEntry(FAnimGenOfflineGeneratorSwitchReport& Report, EAnimGenOfflineSwitchItem Item, EAnimGenOfflineSwitchDropReason DropReason)
+	void AddSingleEntry(FAnimGenOfflineGeneratorChangeReport& Report, EAnimGenOfflineGeneratorChangeItem Item, EAnimGenOfflineGeneratorChangeDropReason DropReason)
 	{
 		AddSwitchEntry(Report, Item, DropReason, NAME_None, TConstArrayView<FFrameNumber>()).NumItems = 1;
 	}
 
 	// Adds one drop entry per reason for the stored targets a switch removed.
-	void AddDroppedTargetEntries(FAnimGenOfflineGeneratorSwitchReport& Report, EAnimGenOfflineSwitchItem Item,
+	void AddDroppedTargetEntries(FAnimGenOfflineGeneratorChangeReport& Report, EAnimGenOfflineGeneratorChangeItem Item,
 		TConstArrayView<FDroppedTarget> DroppedTargets, TArray<FFrameNumber>& TicksScratch)
 	{
-		static const EAnimGenOfflineSwitchDropReason DropReasons[] = {
-			EAnimGenOfflineSwitchDropReason::NotSupported,
-			EAnimGenOfflineSwitchDropReason::NoGenerator,
-			EAnimGenOfflineSwitchDropReason::OutsideGrid,
-			EAnimGenOfflineSwitchDropReason::SameFrame,
-			EAnimGenOfflineSwitchDropReason::CharacterMeshChanged};
-		for (const EAnimGenOfflineSwitchDropReason DropReason : DropReasons)
+		static const EAnimGenOfflineGeneratorChangeDropReason DropReasons[] = {
+			EAnimGenOfflineGeneratorChangeDropReason::NotSupported,
+			EAnimGenOfflineGeneratorChangeDropReason::NoGenerator,
+			EAnimGenOfflineGeneratorChangeDropReason::OutsideGrid,
+			EAnimGenOfflineGeneratorChangeDropReason::SameFrame,
+			EAnimGenOfflineGeneratorChangeDropReason::CharacterMeshChanged};
+		for (const EAnimGenOfflineGeneratorChangeDropReason DropReason : DropReasons)
 		{
 			TicksScratch.Reset();
 			for (const FDroppedTarget& DroppedTarget : DroppedTargets)
@@ -1166,12 +1166,12 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 	}
 
 	// The reason the first of the ticks lost its key, or the fallback when none of them is known as lost.
-	EAnimGenOfflineSwitchDropReason FindLostReason(const FLostTicks& LostTicks, TConstArrayView<FFrameNumber> Ticks,
-		EAnimGenOfflineSwitchDropReason Fallback)
+	EAnimGenOfflineGeneratorChangeDropReason FindLostReason(const FLostTicks& LostTicks, TConstArrayView<FFrameNumber> Ticks,
+		EAnimGenOfflineGeneratorChangeDropReason Fallback)
 	{
 		for (const FFrameNumber& Tick : Ticks)
 		{
-			if (const EAnimGenOfflineSwitchDropReason* LostReason = LostTicks.Find(Tick))
+			if (const EAnimGenOfflineGeneratorChangeDropReason* LostReason = LostTicks.Find(Tick))
 			{
 				return *LostReason;
 			}
@@ -1182,7 +1182,7 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 	// Carries a description text over, and its keys when the new generator can key them. A generator that only takes
 	// a text gets the text the keys hold at the section start while it has none. PreviousKeys may be null.
 	void CarryOverAnimDescription(const FString& PreviousText, const FMovieSceneStringChannel* PreviousKeys, UAnimGenOfflinePoseGenerator* NewGenerator,
-		EAnimGenOfflineSwitchDropReason MissingReason, FAnimGenOfflineGeneratorSwitchReport& Report)
+		EAnimGenOfflineGeneratorChangeDropReason MissingReason, FAnimGenOfflineGeneratorChangeReport& Report)
 	{
 		const bool bNewTakesText = NewGenerator != nullptr && NewGenerator->GetSupportsAnimDescription();
 		if (NewGenerator != nullptr && bNewTakesText)
@@ -1191,8 +1191,8 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 		}
 		if (!PreviousText.IsEmpty())
 		{
-			AddSingleEntry(Report, EAnimGenOfflineSwitchItem::AnimDescriptionText,
-				bNewTakesText ? EAnimGenOfflineSwitchDropReason::None : MissingReason);
+			AddSingleEntry(Report, EAnimGenOfflineGeneratorChangeItem::AnimDescriptionText,
+				bNewTakesText ? EAnimGenOfflineGeneratorChangeDropReason::None : MissingReason);
 		}
 
 		if (PreviousKeys == nullptr)
@@ -1207,12 +1207,12 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 			*NewKeys = *PreviousKeys;
 			if (!KeyTimes.IsEmpty())
 			{
-				AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::AnimDescriptionKeys, EAnimGenOfflineSwitchDropReason::None, NAME_None, KeyTimes);
+				AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::AnimDescriptionKeys, EAnimGenOfflineGeneratorChangeDropReason::None, NAME_None, KeyTimes);
 			}
 			return;
 		}
 
-		EAnimGenOfflineSwitchDropReason KeysDropReason = MissingReason;
+		EAnimGenOfflineGeneratorChangeDropReason KeysDropReason = MissingReason;
 		if (NewGenerator != nullptr && bNewTakesText)
 		{
 			const bool bTextWasEmpty = NewGenerator->GetAnimDescription().IsEmpty();
@@ -1220,18 +1220,18 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 			NewGenerator->AdoptAnimDescriptionFromKeys(KeysCopy);
 			if (bTextWasEmpty && !NewGenerator->GetAnimDescription().IsEmpty())
 			{
-				KeysDropReason = EAnimGenOfflineSwitchDropReason::AdoptedAsText;
+				KeysDropReason = EAnimGenOfflineGeneratorChangeDropReason::AdoptedAsText;
 			}
 		}
 		if (!KeyTimes.IsEmpty())
 		{
-			AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::AnimDescriptionKeys, KeysDropReason, NAME_None, KeyTimes);
+			AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::AnimDescriptionKeys, KeysDropReason, NAME_None, KeyTimes);
 		}
 	}
 
 	// Carries the movement source over when both generators can choose it. Only a lost GeneratedAnimation mode is a drop.
 	void CarryOverMovementSource(const UAnimGenOfflinePoseGenerator& Previous, UAnimGenOfflinePoseGenerator* NewGenerator,
-		EAnimGenOfflineSwitchDropReason MissingReason, FAnimGenOfflineGeneratorSwitchReport& Report)
+		EAnimGenOfflineGeneratorChangeDropReason MissingReason, FAnimGenOfflineGeneratorChangeReport& Report)
 	{
 		if (!Previous.GetSupportsMovementSource())
 		{
@@ -1241,19 +1241,19 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 		if (NewGenerator != nullptr && NewGenerator->GetSupportsMovementSource())
 		{
 			NewGenerator->SetMovementSource(PreviousSource);
-			AddSingleEntry(Report, EAnimGenOfflineSwitchItem::MovementSource, EAnimGenOfflineSwitchDropReason::None);
+			AddSingleEntry(Report, EAnimGenOfflineGeneratorChangeItem::MovementSource, EAnimGenOfflineGeneratorChangeDropReason::None);
 			return;
 		}
 		if (PreviousSource == EAnimGenOfflineMovementSource::GeneratedAnimation)
 		{
-			AddSingleEntry(Report, EAnimGenOfflineSwitchItem::MovementSource, MissingReason);
+			AddSingleEntry(Report, EAnimGenOfflineGeneratorChangeItem::MovementSource, MissingReason);
 		}
 	}
 
 	// Assigns every pose target channel with keys to the channel of the new generator that has its id. Keys without such a
 	// channel are reported as dropped and their ticks are remembered with the reason.
 	void CarryOverPoseTargetKeys(UAnimGenOfflinePoseGenerator& Previous, TArrayView<FSwitchPoseChannel> NewPoseChannels,
-		EAnimGenOfflineSwitchDropReason MissingReason, FAnimGenOfflineGeneratorSwitchReport& Report, FLostTicks& OutLostTicks)
+		EAnimGenOfflineGeneratorChangeDropReason MissingReason, FAnimGenOfflineGeneratorChangeReport& Report, FLostTicks& OutLostTicks)
 	{
 		TArray<FAnimGenOfflinePoseTargetChannel> PreviousChannels;
 		Previous.GetPoseTargetChannels(PreviousChannels);
@@ -1276,7 +1276,7 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 				continue;
 			}
 			const TArrayView<const FFrameNumber> KeyTimes = PreviousChannel.Channel->GetTimes();
-			AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::PoseTargetKeys, MissingReason, PreviousId, KeyTimes);
+			AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::PoseTargetKeys, MissingReason, PreviousId, KeyTimes);
 			for (const FFrameNumber& KeyTime : KeyTimes)
 			{
 				OutLostTicks.Add(KeyTime, MissingReason);
@@ -1287,7 +1287,7 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 	// Assigns the target transform keys to the channel of the new generator. Returns whether keys were carried. Keys the new
 	// generator has no channel for are reported as dropped and their ticks are remembered with the reason.
 	bool CarryOverTargetTransformKeys(UAnimGenOfflinePoseGenerator& Previous, FMovieSceneAudioTriggerChannel* NewTransformChannel,
-		EAnimGenOfflineSwitchDropReason MissingReason, FAnimGenOfflineGeneratorSwitchReport& Report, FLostTicks& OutLostTicks)
+		EAnimGenOfflineGeneratorChangeDropReason MissingReason, FAnimGenOfflineGeneratorChangeReport& Report, FLostTicks& OutLostTicks)
 	{
 		const FMovieSceneAudioTriggerChannel* PreviousTransformChannel = Previous.GetTargetTransformChannel();
 		if (PreviousTransformChannel == nullptr || PreviousTransformChannel->GetNumKeys() == 0)
@@ -1300,7 +1300,7 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 			return true;
 		}
 		const TArrayView<const FFrameNumber> KeyTimes = PreviousTransformChannel->GetTimes();
-		AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::TargetTransformKeys, MissingReason, NAME_None, KeyTimes);
+		AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::TargetTransformKeys, MissingReason, NAME_None, KeyTimes);
 		for (const FFrameNumber& KeyTime : KeyTimes)
 		{
 			OutLostTicks.Add(KeyTime, MissingReason);
@@ -1310,8 +1310,8 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 
 	// Deletes the keys of a channel that snap outside the grid, and those that snap to the frame of the key before them.
 	// Reports both kinds and remembers their ticks with the reason.
-	void RemoveKeysOffGrid(FMovieSceneAudioTriggerChannel& Channel, const FSwitchGrid& Grid, EAnimGenOfflineSwitchItem Item, FName ChannelId,
-		FAnimGenOfflineGeneratorSwitchReport& Report, FLostTicks& OutLostTicks, FKeyScratch& Scratch)
+	void RemoveKeysOffGrid(FMovieSceneAudioTriggerChannel& Channel, const FSwitchGrid& Grid, EAnimGenOfflineGeneratorChangeItem Item, FName ChannelId,
+		FAnimGenOfflineGeneratorChangeReport& Report, FLostTicks& OutLostTicks, FKeyScratch& Scratch)
 	{
 		Scratch.KeyTimes.Reset();
 		Scratch.KeyHandles.Reset();
@@ -1328,14 +1328,14 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 			{
 				Scratch.FirstTicks.Add(KeyTime);
 				Scratch.HandlesToDelete.Add(Scratch.KeyHandles[KeyIndex]);
-				OutLostTicks.Add(KeyTime, EAnimGenOfflineSwitchDropReason::OutsideGrid);
+				OutLostTicks.Add(KeyTime, EAnimGenOfflineGeneratorChangeDropReason::OutsideGrid);
 				continue;
 			}
 			if (FrameIndex == PreviousFrameIndex)
 			{
 				Scratch.SecondTicks.Add(KeyTime);
 				Scratch.HandlesToDelete.Add(Scratch.KeyHandles[KeyIndex]);
-				OutLostTicks.Add(KeyTime, EAnimGenOfflineSwitchDropReason::SameFrame);
+				OutLostTicks.Add(KeyTime, EAnimGenOfflineGeneratorChangeDropReason::SameFrame);
 				continue;
 			}
 			PreviousFrameIndex = FrameIndex;
@@ -1347,17 +1347,17 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 		Channel.DeleteKeys(Scratch.HandlesToDelete);
 		if (!Scratch.FirstTicks.IsEmpty())
 		{
-			AddSwitchEntry(Report, Item, EAnimGenOfflineSwitchDropReason::OutsideGrid, ChannelId, Scratch.FirstTicks);
+			AddSwitchEntry(Report, Item, EAnimGenOfflineGeneratorChangeDropReason::OutsideGrid, ChannelId, Scratch.FirstTicks);
 		}
 		if (!Scratch.SecondTicks.IsEmpty())
 		{
-			AddSwitchEntry(Report, Item, EAnimGenOfflineSwitchDropReason::SameFrame, ChannelId, Scratch.SecondTicks);
+			AddSwitchEntry(Report, Item, EAnimGenOfflineGeneratorChangeDropReason::SameFrame, ChannelId, Scratch.SecondTicks);
 		}
 	}
 
 	// Deletes the keys of a channel that lie on one of the ticks and reports them as dropped for the reason.
-	void RemoveKeysOnTicks(FSwitchPoseChannel& PoseChannel, TConstArrayView<FFrameNumber> Ticks, EAnimGenOfflineSwitchDropReason DropReason,
-		FAnimGenOfflineGeneratorSwitchReport& Report, FKeyScratch& Scratch)
+	void RemoveKeysOnTicks(FSwitchPoseChannel& PoseChannel, TConstArrayView<FFrameNumber> Ticks, EAnimGenOfflineGeneratorChangeDropReason DropReason,
+		FAnimGenOfflineGeneratorChangeReport& Report, FKeyScratch& Scratch)
 	{
 		if (PoseChannel.Channel == nullptr)
 		{
@@ -1381,7 +1381,7 @@ namespace UE::AnimGenOffline::GeneratorSwitch
 			return;
 		}
 		PoseChannel.Channel->DeleteKeys(Scratch.HandlesToDelete);
-		AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::PoseTargetKeys, DropReason, PoseChannel.Id, Scratch.FirstTicks);
+		AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::PoseTargetKeys, DropReason, PoseChannel.Id, Scratch.FirstTicks);
 	}
 
 	// Brings a stored pose in line with the keys that still flag it. The stored bones and the anchor are not touched.
@@ -1440,7 +1440,7 @@ void UAnimGenOfflineGeneratorSection::SwitchPoseGenerator(UAnimGenOfflinePoseGen
 	SetPoseGenerator(NewGenerator, true);
 }
 
-const FAnimGenOfflineGeneratorSwitchReport& UAnimGenOfflineGeneratorSection::GetLastGeneratorSwitchReport() const
+const FAnimGenOfflineGeneratorChangeReport& UAnimGenOfflineGeneratorSection::GetLastGeneratorChangeReport() const
 {
 	return LastGeneratorSwitchReport;
 }
@@ -1482,17 +1482,17 @@ void UAnimGenOfflineGeneratorSection::ClearHeldAnimDescription()
 	HeldAnimDescriptionStart = FFrameNumber(0);
 }
 
-void UAnimGenOfflineGeneratorSection::DropPoseTargets(EAnimGenOfflineSwitchDropReason Reason)
+void UAnimGenOfflineGeneratorSection::DropPoseTargets(EAnimGenOfflineGeneratorChangeDropReason Reason)
 {
 	using namespace UE::AnimGenOffline::GeneratorSwitch;
 
 	Modify();
 
 	// What the switch report listed as carried is dropped now, so those entries make way for the drops.
-	LastGeneratorSwitchReport.Entries.RemoveAll([](const FAnimGenOfflineSwitchEntry& Entry)
+	LastGeneratorSwitchReport.Entries.RemoveAll([](const FAnimGenOfflineGeneratorChangeEntry& Entry)
 		{
-			return Entry.DropReason == EAnimGenOfflineSwitchDropReason::None
-				&& (Entry.Item == EAnimGenOfflineSwitchItem::PoseTargetKeys || Entry.Item == EAnimGenOfflineSwitchItem::TargetPoses);
+			return Entry.DropReason == EAnimGenOfflineGeneratorChangeDropReason::None
+				&& (Entry.Item == EAnimGenOfflineGeneratorChangeItem::PoseTargetKeys || Entry.Item == EAnimGenOfflineGeneratorChangeItem::TargetPoses);
 		});
 
 	if (PoseGenerator)
@@ -1505,7 +1505,7 @@ void UAnimGenOfflineGeneratorSection::DropPoseTargets(EAnimGenOfflineSwitchDropR
 			{
 				continue;
 			}
-			AddSwitchEntry(LastGeneratorSwitchReport, EAnimGenOfflineSwitchItem::PoseTargetKeys, Reason, TargetChannel.Id,
+			AddSwitchEntry(LastGeneratorSwitchReport, EAnimGenOfflineGeneratorChangeItem::PoseTargetKeys, Reason, TargetChannel.Id,
 				TargetChannel.Channel->GetTimes());
 			TargetChannel.Channel->Reset();
 		}
@@ -1513,7 +1513,7 @@ void UAnimGenOfflineGeneratorSection::DropPoseTargets(EAnimGenOfflineSwitchDropR
 
 	if (!TargetPoseData.PoseKeyframes.IsEmpty())
 	{
-		FAnimGenOfflineSwitchEntry& Entry = AddSwitchEntry(LastGeneratorSwitchReport, EAnimGenOfflineSwitchItem::TargetPoses, Reason, NAME_None,
+		FAnimGenOfflineGeneratorChangeEntry& Entry = AddSwitchEntry(LastGeneratorSwitchReport, EAnimGenOfflineGeneratorChangeItem::TargetPoses, Reason, NAME_None,
 			TConstArrayView<FFrameNumber>());
 		Entry.NumItems = TargetPoseData.PoseKeyframes.Num();
 		Entry.Ticks.Reserve(TargetPoseData.PoseKeyframes.Num());
@@ -1541,7 +1541,7 @@ void UAnimGenOfflineGeneratorSection::CarryOverFromPreviousPoseGenerator()
 	bHasPoseGeneratorBeforeChange = false;
 
 	// A change that replaces no generator leaves an empty report, so the report of an earlier switch is never read as its result.
-	FAnimGenOfflineGeneratorSwitchReport& Report = LastGeneratorSwitchReport;
+	FAnimGenOfflineGeneratorChangeReport& Report = LastGeneratorSwitchReport;
 	Report.Reset();
 	if (!bReplacesGenerator)
 	{
@@ -1549,9 +1549,9 @@ void UAnimGenOfflineGeneratorSection::CarryOverFromPreviousPoseGenerator()
 	}
 	Report.PreviousClass = PreviousGenerator != nullptr ? PreviousGenerator->GetClass() : nullptr;
 	Report.NewClass = NewGenerator != nullptr ? NewGenerator->GetClass() : nullptr;
-	const EAnimGenOfflineSwitchDropReason MissingReason = NewGenerator != nullptr
-		? EAnimGenOfflineSwitchDropReason::NotSupported
-		: EAnimGenOfflineSwitchDropReason::NoGenerator;
+	const EAnimGenOfflineGeneratorChangeDropReason MissingReason = NewGenerator != nullptr
+		? EAnimGenOfflineGeneratorChangeDropReason::NotSupported
+		: EAnimGenOfflineGeneratorChangeDropReason::NoGenerator;
 
 	// The pose target channels of the new generator with what their keys constrain, by the channel ids of the framework.
 	TArray<FSwitchPoseChannel> NewPoseChannels;
@@ -1603,11 +1603,11 @@ void UAnimGenOfflineGeneratorSection::CarryOverFromPreviousPoseGenerator()
 			HeldAnimDescriptionStart = HasStartFrame() ? GetInclusiveStartFrame() : FFrameNumber(0);
 			if (!PreviousText.IsEmpty())
 			{
-				AddSingleEntry(Report, EAnimGenOfflineSwitchItem::AnimDescriptionText, EAnimGenOfflineSwitchDropReason::None);
+				AddSingleEntry(Report, EAnimGenOfflineGeneratorChangeItem::AnimDescriptionText, EAnimGenOfflineGeneratorChangeDropReason::None);
 			}
 			if (HeldAnimDescriptionKeys.GetNumKeys() > 0)
 			{
-				AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::AnimDescriptionKeys, EAnimGenOfflineSwitchDropReason::None, NAME_None,
+				AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::AnimDescriptionKeys, EAnimGenOfflineGeneratorChangeDropReason::None, NAME_None,
 					HeldAnimDescriptionKeys.GetTimes());
 			}
 		}
@@ -1655,13 +1655,13 @@ void UAnimGenOfflineGeneratorSection::CarryOverFromPreviousPoseGenerator()
 		{
 			if (NewPoseChannel.Channel != nullptr)
 			{
-				RemoveKeysOffGrid(*NewPoseChannel.Channel, Grid, EAnimGenOfflineSwitchItem::PoseTargetKeys, NewPoseChannel.Id, Report,
+				RemoveKeysOffGrid(*NewPoseChannel.Channel, Grid, EAnimGenOfflineGeneratorChangeItem::PoseTargetKeys, NewPoseChannel.Id, Report,
 					LostPoseTicks, Scratch);
 			}
 		}
 		if (NewTransformChannel != nullptr)
 		{
-			RemoveKeysOffGrid(*NewTransformChannel, Grid, EAnimGenOfflineSwitchItem::TargetTransformKeys, NAME_None, Report,
+			RemoveKeysOffGrid(*NewTransformChannel, Grid, EAnimGenOfflineGeneratorChangeItem::TargetTransformKeys, NAME_None, Report,
 				LostTransformTicks, Scratch);
 		}
 	}
@@ -1770,7 +1770,7 @@ void UAnimGenOfflineGeneratorSection::CarryOverFromPreviousPoseGenerator()
 			{
 				LoserTicks.AddUnique(SourceKeyTick);
 			}
-			DroppedPoses.Add({LoserPose.KeyTick, EAnimGenOfflineSwitchDropReason::SameFrame});
+			DroppedPoses.Add({LoserPose.KeyTick, EAnimGenOfflineGeneratorChangeDropReason::SameFrame});
 			if (bLaterWins)
 			{
 				WinnerIndex = PoseIndex;
@@ -1780,7 +1780,7 @@ void UAnimGenOfflineGeneratorSection::CarryOverFromPreviousPoseGenerator()
 		{
 			for (FSwitchPoseChannel& NewPoseChannel : NewPoseChannels)
 			{
-				RemoveKeysOnTicks(NewPoseChannel, LoserTicks, EAnimGenOfflineSwitchDropReason::SameFrame, Report, Scratch);
+				RemoveKeysOnTicks(NewPoseChannel, LoserTicks, EAnimGenOfflineGeneratorChangeDropReason::SameFrame, Report, Scratch);
 			}
 			int32 NumKeptPoses = 0;
 			for (int32 PoseIndex = 0; PoseIndex < KeptPoses.Num(); ++PoseIndex)
@@ -1825,13 +1825,13 @@ void UAnimGenOfflineGeneratorSection::CarryOverFromPreviousPoseGenerator()
 	{
 		if (NewPoseChannel.bWasCarried && NewPoseChannel.Channel != nullptr && NewPoseChannel.Channel->GetNumKeys() > 0)
 		{
-			AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::PoseTargetKeys, EAnimGenOfflineSwitchDropReason::None, NewPoseChannel.Id,
+			AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::PoseTargetKeys, EAnimGenOfflineGeneratorChangeDropReason::None, NewPoseChannel.Id,
 				NewPoseChannel.Channel->GetTimes());
 		}
 	}
 	if (bCarriedTransformKeys && NewTransformChannel != nullptr && NewTransformChannel->GetNumKeys() > 0)
 	{
-		AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::TargetTransformKeys, EAnimGenOfflineSwitchDropReason::None, NAME_None,
+		AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::TargetTransformKeys, EAnimGenOfflineGeneratorChangeDropReason::None, NAME_None,
 			NewTransformChannel->GetTimes());
 	}
 	if (!KeptPoses.IsEmpty())
@@ -1841,7 +1841,7 @@ void UAnimGenOfflineGeneratorSection::CarryOverFromPreviousPoseGenerator()
 		{
 			ReportTicks.Add(KeptPose.KeyTick);
 		}
-		AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::TargetPoses, EAnimGenOfflineSwitchDropReason::None, NAME_None, ReportTicks);
+		AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::TargetPoses, EAnimGenOfflineGeneratorChangeDropReason::None, NAME_None, ReportTicks);
 	}
 	if (!KeptTransforms.IsEmpty())
 	{
@@ -1850,10 +1850,10 @@ void UAnimGenOfflineGeneratorSection::CarryOverFromPreviousPoseGenerator()
 		{
 			ReportTicks.Add(KeptTransform.KeyTick);
 		}
-		AddSwitchEntry(Report, EAnimGenOfflineSwitchItem::TargetTransforms, EAnimGenOfflineSwitchDropReason::None, NAME_None, ReportTicks);
+		AddSwitchEntry(Report, EAnimGenOfflineGeneratorChangeItem::TargetTransforms, EAnimGenOfflineGeneratorChangeDropReason::None, NAME_None, ReportTicks);
 	}
-	AddDroppedTargetEntries(Report, EAnimGenOfflineSwitchItem::TargetPoses, DroppedPoses, ReportTicks);
-	AddDroppedTargetEntries(Report, EAnimGenOfflineSwitchItem::TargetTransforms, DroppedTransforms, ReportTicks);
+	AddDroppedTargetEntries(Report, EAnimGenOfflineGeneratorChangeItem::TargetPoses, DroppedPoses, ReportTicks);
+	AddDroppedTargetEntries(Report, EAnimGenOfflineGeneratorChangeItem::TargetTransforms, DroppedTransforms, ReportTicks);
 
 	TargetPoseData.PoseKeyframes = MoveTemp(KeptPoses);
 	TargetPoseData.TransformKeyframes = MoveTemp(KeptTransforms);

@@ -38,7 +38,7 @@ class UAnimGenOfflinePoseGenerator;
 class UControlRig;
 class UMovieSceneControlRigParameterSection;
 class UMovieSceneControlRigParameterTrack;
-struct FAnimGenOfflineGeneratorSwitchReport;
+struct FAnimGenOfflineGeneratorChangeReport;
 struct FAnimGenOfflineTargetPoseKeyframe;
 struct FAnimGenOfflineFrameData;
 struct FMovieSceneChannel;
@@ -189,7 +189,7 @@ namespace UE::AnimGenOffline
 		// Logs what a pose generator switch carried over and dropped. With bShowNotification a switch that dropped
 		// something also shows one notification that lists the drops.
 		UE_API static void ReportGeneratorSwitch(const UAnimGenOfflineGeneratorSection& Section,
-		                                         const FAnimGenOfflineGeneratorSwitchReport& Report,
+		                                         const FAnimGenOfflineGeneratorChangeReport& Report,
 		                                         bool bShowNotification);
 
 		/**
