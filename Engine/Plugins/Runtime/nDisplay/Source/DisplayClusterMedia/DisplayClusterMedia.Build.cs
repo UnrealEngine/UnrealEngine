@@ -21,7 +21,6 @@ public class DisplayClusterMedia : ModuleRules
 			new string[] {
 				"DisplayCluster",
 				"DisplayClusterShaders",
-				"DisplayClusterTimeManagement",
 				"OpenColorIO",
 				"Renderer",
 				"RenderCore",

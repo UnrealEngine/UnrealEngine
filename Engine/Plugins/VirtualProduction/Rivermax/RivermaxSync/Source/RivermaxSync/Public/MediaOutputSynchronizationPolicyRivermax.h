@@ -34,16 +34,8 @@ public:
 	/** Returns true if specified media capture type can be synchonized by the policy implementation */
 	virtual bool IsCaptureTypeSupported(UMediaCapture* MediaCapture) const override;
 
-	/**
-	 * Returns whether this synchronization policy operates at a fixed synchronization frame rate.
-	 * If true, the frame rate can be queried via GetSyncFrameRate().
-	 */
-	virtual bool DoesProvideSyncFrameRate() const override;
-
-	/** Returns output synchronization frame rate. */
-	virtual TOptional<FFrameRate> GetSyncFrameRate() const override;
-
 protected:
+
 	/** Holds data provided to server by each node when joining the barrier */
 	struct FMediaSyncBarrierData
 	{

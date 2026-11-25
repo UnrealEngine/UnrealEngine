@@ -84,41 +84,6 @@ bool FMediaOutputSynchronizationPolicyRivermaxHandler::IsCaptureTypeSupported(UM
 	return false;
 }
 
-bool FMediaOutputSynchronizationPolicyRivermaxHandler::DoesProvideSyncFrameRate() const
-{
-	return true;
-}
-
-TOptional<FFrameRate> FMediaOutputSynchronizationPolicyRivermaxHandler::GetSyncFrameRate() const
-{
-	// Current media capture device
-	URivermaxMediaCapture* const RmaxCapture = Cast<URivermaxMediaCapture>(CapturingDevice);
-	if (!IsValid(RmaxCapture))
-	{
-		return { };
-	}
-
-	// Is capturing currently?
-	if (RmaxCapture->GetState() != EMediaCaptureState::Capturing)
-	{
-		return { };
-	}
-
-	// Get frame rate from the output stream
-	{
-		using namespace UE::RivermaxCore;
-
-		FRivermaxOutputOptions Options = RmaxCapture->GetOutputOptions();
-		const TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::ST2110_20);
-		if (!VideoOptions.IsValid())
-		{
-			return { };
-		}
-
-		return VideoOptions->FrameRate;
-	}
-}
-
 void FMediaOutputSynchronizationPolicyRivermaxHandler::Synchronize()
 {
 	{

@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "Cluster/DisplayClusterClusterEvent.h"
 #include "Cluster/IDisplayClusterClusterManager.h"
-#include "Misc/FrameRate.h"
 #include "UObject/Object.h"
 
 #include "DisplayClusterScriptTypes.generated.h"
@@ -20,13 +19,6 @@ struct DISPLAYCLUSTER_API FDisplayClusterSyncStatus
 	/** Render sync policy in use on this node (e.g. "ethernet", "nvidia_pb", "none" when headless). Empty outside a cluster session. */
 	UPROPERTY(BlueprintReadOnly, Category = "NDisplay")
 	FString PolicyType;
-
-	UPROPERTY(BlueprintReadOnly, Category = "NDisplay")
-	bool bCanProvideSyncFrameRate = false;
-
-	/** Frame rate the policy synchronizes to; 0 when unavailable. */
-	UPROPERTY(BlueprintReadOnly, Category = "NDisplay")
-	FFrameRate SyncFrameRate = FFrameRate(0, 1);
 
 	UPROPERTY(BlueprintReadOnly, Category = "NDisplay")
 	bool bIsVblankMonitoring = false;
