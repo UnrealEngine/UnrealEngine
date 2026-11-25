@@ -29,6 +29,10 @@ namespace UE { namespace TasksTests
 	// The stress tests and benchmarks stop when they have run for this long.
 	constexpr double TimeBudgetSeconds = 5.0;
 
+	// How long a wait that must succeed is given. It is only spent when the test fails, so it is large enough for the
+	// slowdown of the race detector.
+	constexpr double CompletionTimeoutSeconds = 10.0;
+
 	void DummyFunc()
 	{
 	}
@@ -132,7 +136,7 @@ namespace UE { namespace TasksTests
 			FTask EmptyPrereq;
 			FTask NonEmptyPrereq = Launch(UE_SOURCE_LOCATION, [] {});
 			FTask Task = Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(EmptyPrereq, NonEmptyPrereq));
-			check(Task.Wait(FTimespan::FromMilliseconds(100)));
+			check(Task.Wait(FTimespan::FromSeconds(CompletionTimeoutSeconds)));
 		}
 
 		{	// check that movable-only result types are supported, that only single instance of result is created and that it's destroyed
@@ -714,7 +718,7 @@ namespace UE { namespace TasksTests
 			check(!Pipe.WaitUntilEmpty(FTimespan::FromMilliseconds(100)));
 
 			FTask Task2{ Pipe.Launch(UE_SOURCE_LOCATION, [] {}) };
-			check(Task2.Wait(FTimespan::FromMilliseconds(100)));
+			check(Task2.Wait(FTimespan::FromSeconds(CompletionTimeoutSeconds)));
 
 			check(!Pipe.WaitUntilEmpty(FTimespan::FromMilliseconds(100)));
 
@@ -723,7 +727,7 @@ namespace UE { namespace TasksTests
 
 			Prereq.Trigger();
 
-			check(Pipe.WaitUntilEmpty(FTimespan::FromMilliseconds(100)));
+			check(Pipe.WaitUntilEmpty(FTimespan::FromSeconds(CompletionTimeoutSeconds)));
 			check(Task1.IsCompleted());
 			check(Task2.IsCompleted());
 		}
@@ -1044,7 +1048,7 @@ namespace UE { namespace TasksTests
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(WaitingUntilAllWorkersBlocked);
-		check(AllWorkersBlocked.WaitFor(UE::FMonotonicTimeSpan::FromSeconds(1)));
+		check(AllWorkersBlocked.WaitFor(UE::FMonotonicTimeSpan::FromSeconds(CompletionTimeoutSeconds)));
 
 		return WorkerBlockers;
 	}
@@ -1452,7 +1456,7 @@ namespace UE { namespace TasksTests
 		FPipe Pipe{ UE_SOURCE_LOCATION };
 		Pipe.Launch(UE_SOURCE_LOCATION, [] {});
 		FTask FinalTask = Pipe.Launch(UE_SOURCE_LOCATION, [] {});
-		check(FinalTask.Wait(FTimespan::FromMilliseconds(100)));
+		check(FinalTask.Wait(FTimespan::FromSeconds(CompletionTimeoutSeconds)));
 		Pipe.WaitUntilEmpty();
 
 	}
