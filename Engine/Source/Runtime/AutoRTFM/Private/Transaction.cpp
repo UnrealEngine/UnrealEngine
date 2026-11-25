@@ -248,7 +248,7 @@ void FTransaction::CommitNested()
 	Parent->PreAbortTasks.AddAll(std::move(PreAbortTasks));
 	Parent->AbortTasks.AddAll(std::move(AbortTasks));
 
-	Parent->NewMemoryTracker.Merge(NewMemoryTracker);
+	Parent->NewMemoryTracker.MergeAndReset(NewMemoryTracker);
 }
 
 void FTransaction::CommitOuterNest()
