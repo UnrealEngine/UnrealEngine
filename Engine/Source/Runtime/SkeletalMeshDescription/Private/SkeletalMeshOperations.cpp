@@ -2062,7 +2062,11 @@ void FSkeletalMeshOperations::PartitionByMaximumUniqueBoneIndexCount(
 	{
 		GroupedTriangles[PolygonGroupID] = InOutMeshDescription.GetPolygonGroupTriangles(PolygonGroupID);
 	}
-	
+
+	// The edge indexer is otherwise built by the first lookup of the triangles connected to an edge, which the polygon groups
+	// below do at the same time.
+	InOutMeshDescription.BuildEdgeIndexers();
+
 	// Traverse neighboring triangles, of all the same polygon group, and add them to the same triangle patch
 	// until we exceed the list of unique bone indices for that patch, then start a new patch for the same polygon group.
 	ParallelFor(InOutMeshDescription.PolygonGroups().GetArraySize(), [&TrianglePatchGroups, &GroupedTriangles, &Mesh=InOutMeshDescription, &SkinWeightAttributes, InMaxBoneCount](int32 InGroupIndex) -> void
