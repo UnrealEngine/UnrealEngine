@@ -43,6 +43,7 @@ namespace UnrealBuildTool.Rules
 			new string[] {
 				"MassCommon",
 				"MassGameplayDebug",
+				"MassSimulation",
 				"RenderCore",
 				"GraphEditor",
 				"KismetWidgets",
