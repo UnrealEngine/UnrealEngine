@@ -24,6 +24,11 @@
 
 #include "Dom/JsonObject.h"
 
+#include "Engine/Engine.h"
+#include "Engine/EngineCustomTimeStep.h"
+
+#include "HAL/PlatformTime.h"
+
 #include "Misc/App.h"
 #include "Misc/DisplayClusterAppExit.h"
 #include "Misc/DisplayClusterGlobals.h"
@@ -37,6 +42,7 @@
 #include "UObject/Interface.h"
 
 #include "DisplayClusterConfigurationTypes.h"
+#include "DisplayClusterConfigurationTypes_TimeManagement.h"
 #include "IDisplayClusterCallbacks.h"
 
 
@@ -656,9 +662,24 @@ void FDisplayClusterClusterManager::ExportTimeData(double& OutDeltaTime, double&
 
 void FDisplayClusterClusterManager::ImportTimeData(const double& InDeltaTime, const double& InGameTime, const TOptional<FQualifiedFrameTime>& InFrameTime)
 {
-	// LastTime has already been recalculated before synchronizing the time data.
-	// All that remains is to recalculate CurrentTime relative to the updated LastTime.
-	const double NewCurrentTime = FApp::GetLastTime() + InDeltaTime;
+	// Only the nDisplay time step pulls a drifting timeline back to real time. Without it, time the engine dropped (a load
+	// hitch, for one) would never be won back, and engine time would trail the platform clock that stamps tracking and
+	// media samples for the rest of the session, so every node rebases on its local clock instead.
+	const UEngineCustomTimeStep* const CustomTimeStep = GEngine->GetCustomTimeStep();
+	const bool bAdvanceFromLastTime = CustomTimeStep != nullptr && CustomTimeStep->IsA<UDisplayClusterCustomTimeStepBase>();
+
+	double NewCurrentTime = 0.0;
+	if (bAdvanceFromLastTime)
+	{
+		// LastTime has already been recalculated before synchronizing the time data
+		NewCurrentTime = FApp::GetLastTime() + InDeltaTime;
+	}
+	else
+	{
+		NewCurrentTime = FPlatformTime::Seconds();
+		FApp::SetCurrentTime(NewCurrentTime - InDeltaTime);
+		FApp::UpdateLastTime();
+	}
 
 	// Store new data
 	FApp::SetCurrentTime(NewCurrentTime);
