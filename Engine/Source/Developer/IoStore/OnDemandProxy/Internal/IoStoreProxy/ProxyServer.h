@@ -20,7 +20,7 @@ struct FProxyConfig
 	/** Default port */
 	uint16 Port = 24930;
 
-	/** Listen on every interface so consoles on the LAN can connect. Otherwise listen on 127.0.0.1 only. */
+	/** Listen on every interface so other devices on the LAN can connect. Otherwise listen on 127.0.0.1 only. */
 	bool bAllowLan = false;
 };
 
