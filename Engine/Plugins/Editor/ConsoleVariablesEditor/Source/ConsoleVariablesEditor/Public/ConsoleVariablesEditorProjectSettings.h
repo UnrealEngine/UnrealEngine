@@ -75,4 +75,21 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category="Console Variables Editor")
 	TSet<FString> ChangedConsoleVariableSkipList;
+
+	/**
+	 * Console variables that are never applied when received from another Multi-User client.
+	 * A trailing '*' matches any console variable starting with the given prefix (case-insensitive).
+	 * This list extends a built-in deny list that is always enforced (variables whose value is executed as a command,
+	 * that open command or remote control channels, or that relax editor security gates).
+	 * Remote Multi-User changes are only ever applied to registered console variables; console commands are never executed.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Console Variables Editor|Multi-User")
+	TSet<FString> MultiUserRemoteDeniedConsoleVariables;
+
+	/**
+	 * If true, cheat-flagged (ECVF_Cheat) console variables received from another Multi-User client are applied.
+	 * Off by default. Read-only console variables are never applied remotely.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Console Variables Editor|Multi-User")
+	bool bAllowMultiUserRemoteCheatConsoleVariables = false;
 };

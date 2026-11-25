@@ -8,6 +8,7 @@
 #include "ConsoleVariablesEditorProjectSettings.h"
 #include "ConsoleVariablesEditorStyle.h"
 #include "HAL/IConsoleManager.h"
+#include "MultiUser/ConsoleVariableRemotePolicy.h"
 #include "MultiUser/ConsoleVariableSync.h"
 #include "MultiUser/ConsoleVariableSyncData.h"
 #include "Views/MainPanel/ConsoleVariablesEditorMainPanel.h"
@@ -292,18 +293,22 @@ void FConsoleVariablesEditorModule::OnRemoteCvarChanged(ERemoteCVarChangeType In
 		!CheckIsRunningPieAndWarnSyncDisabledInPie() &&
 		GetDefault<UConcertCVarSynchronization>()->bSyncCVarTransactions)
 	{
+		// Changes received from the session are never executed as console commands: only registered console variables
+		// that pass the remote policy are set. Rejected changes are also kept out of the editing preset, since rebuilding
+		// the preset list executes its entries.
+		using namespace UE::ConsoleVariables::MultiUser::Private;
+		ERemoteConsoleVariableVerdict Verdict = ERemoteConsoleVariableVerdict::NotAConsoleVariable;
+		IConsoleVariable* ConsoleVariable = FRemoteConsoleVariablePolicy::FromProjectSettings().ResolveAllowedVariable(InName, Verdict);
+		if (!ConsoleVariable)
+		{
+			UE_LOGF(LogConsoleVariablesEditor, Warning,
+				"Multi-user: ignored remote console variable change '%ls': %ls.", *SanitizeRemoteNameForLog(InName), LexToString(Verdict));
+			return;
+		}
+
 		FScopeMultiUserReceiveCVar CVarChange(*InName, CommandsReceivedFromMultiUser);
 
-		FConsoleVariablesEditorCommandInfo Info(InName);
-		if (IConsoleVariable* AsVariable = Info.GetConsoleVariablePtr())
-		{
-			AsVariable->Set(*InValue, (EConsoleVariableFlags)(InFlags & ECVF_SetByMask));
-		}
-		else
-		{
-			GEngine->Exec(FConsoleVariablesEditorCommandInfo::GetCurrentWorld(),
-					  *FString::Printf(TEXT("%s %s"), *InName, *InValue));
-		}
+		ConsoleVariable->Set(*InValue, (EConsoleVariableFlags)(InFlags & ECVF_SetByMask));
 
 		if (InChangeType == ERemoteCVarChangeType::Remove)
 		{

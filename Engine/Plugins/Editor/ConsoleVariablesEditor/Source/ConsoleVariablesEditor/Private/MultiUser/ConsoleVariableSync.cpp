@@ -12,6 +12,7 @@
 #include "IConcertSessionHandler.h"
 #include "IConcertSyncClientModule.h"
 
+#include "MultiUser/ConsoleVariableRemotePolicy.h"
 #include "MultiUser/ConsoleVariableSyncData.h"
 #include "MultiUser/ConcertConsoleVariableSessionCustomization.h"
 #include "MultiUser/ConcertConsoleVariableSyncCustomization.h"
@@ -334,6 +335,21 @@ struct FManagerImpl
 		}
 	}
 
+	/** Returns a description of the client that sent the given message, for logging. */
+	FString GetSenderDisplayString(const FConcertSessionContext& Context) const
+	{
+		FConcertSessionClientInfo SenderInfo;
+		const TSharedPtr<IConcertClientSession> Session = WeakSession.Pin();
+		if (Session.IsValid() && Session->FindSessionClient(Context.SourceEndpointId, SenderInfo))
+		{
+			return FString::Printf(TEXT("'%s' (user '%s' on '%s', endpoint %s)"),
+				*SanitizeRemoteNameForLog(SenderInfo.ClientInfo.DisplayName), *SanitizeRemoteNameForLog(SenderInfo.ClientInfo.UserName),
+				*SanitizeRemoteNameForLog(SenderInfo.ClientInfo.DeviceName),
+				*Context.SourceEndpointId.ToString());
+		}
+		return FString::Printf(TEXT("unknown client (endpoint %s)"), *Context.SourceEndpointId.ToString());
+	}
+
 	void HandleCVarSet(const FConcertSessionContext& Context, const FConcertSetConsoleVariableEvent& InEvent)
 	{
 		// Ignore this message if we generated it
@@ -347,6 +363,17 @@ struct FManagerImpl
 
 		if (CanReceiveConsoleVariable())
 		{
+			// Remote changes may only target registered, writable, non-denied console variables. Anything else (console
+			// commands, Exec handlers such as "py", read-only / cheat / denied variables) is dropped here.
+			const ERemoteConsoleVariableVerdict Verdict = FRemoteConsoleVariablePolicy::FromProjectSettings().Evaluate(InEvent.Variable);
+			if (Verdict != ERemoteConsoleVariableVerdict::Allowed)
+			{
+				UE_LOGF(LogConsoleVariablesEditor, Warning,
+					"Multi-user: ignored remote console variable change '%ls' from %ls: %ls.",
+					*SanitizeRemoteNameForLog(InEvent.Variable), *GetSenderDisplayString(Context), LexToString(Verdict));
+				return;
+			}
+
 			EConsoleVariableFlags Flags = static_cast<EConsoleVariableFlags>(InEvent.Flags);
 			RemoteCVarChanged.Broadcast(ConvertChangeType(InEvent.ChangeType), InEvent.Variable, InEvent.Value, Flags);
 		}
@@ -443,6 +470,13 @@ struct FManagerImpl
 		if (bRenderThreadVersion)
 		{
 			// The receiver is never dealing with the render thread version of the CVar thus should not be applied to remote callers.
+			return;
+		}
+
+		if (!IConsoleManager::Get().FindConsoleVariable(*InName))
+		{
+			// Receivers only apply registered console variables; console commands are not sent to the session.
+			UE_LOGF(LogConsoleVariablesEditor, Verbose, "Multi-user: not sending '%ls' to the session, it is not a console variable.", *InName);
 			return;
 		}
 
