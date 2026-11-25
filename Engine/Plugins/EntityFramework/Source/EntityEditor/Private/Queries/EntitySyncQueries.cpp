@@ -20,7 +20,6 @@
 #include "LevelEntity.h"
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
-#include "SimulationEntity.h"
 #include "MeshEntityComponent.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsAlerts.h"
@@ -595,33 +594,6 @@ void UEntitySyncQueries::SetupQueries_AddPrefabInfoIfApplicable(UE::Editor::Data
 void UEntitySyncQueries::SetupQueries_AddEntityTagsIfApplicable(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Add simulation/level entity tag to entity"),
-			FObserver::OnAdd<FTypedElementUObjectColumn>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
-			{
-				if (const verse::entity* Entity = CastChecked<verse::entity>(ObjectColumn.Object.Get(), ECastCheckedType::NullAllowed))
-				{
-					if (Cast<verse::simulation_entity>(Entity))
-					{
-						Context.AddColumns<FSimulationEntityTag>(Row);
-					}
-					else if (Cast<verse::level_entity>(Entity))
-					{
-						Context.AddColumns<FLevelEntityTag>(Row);
-					}
-
-					if (EntitySyncQueriesLocals::ShouldHideBecauseEntityIsRoot(Entity))
-					{
-						Context.AddColumns<FHideRowFromUITag>(Row);
-					}
-				}
-			})
-		.Where()
-			.All<FEntityTag>()
-		.Compile());
 
 	DataStorage.RegisterQuery(
 		Select(
