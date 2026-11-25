@@ -13,7 +13,7 @@ class UPrimitiveComponent;
 class UMoverComponent;
 
 
-UENUM()
+UENUM(BlueprintType)
 enum class EMoveMixMode : uint8
 {
 	/** Velocity (linear and angular) is intended to be added with other sources */

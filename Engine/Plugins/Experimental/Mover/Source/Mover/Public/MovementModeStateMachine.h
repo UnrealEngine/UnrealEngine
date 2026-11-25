@@ -129,6 +129,12 @@ protected:
  	/** Handles of active instanced modifiers awaiting cancellation at the next substep boundary. Simulation thread only. */
  	TArray<FMoverInstanceHandle> QueuedInstancedModifierCancellations;
 
+	/**
+	 * Tags of active instanced modifiers awaiting cancellation at the next substep boundary, drained from the simulation together with
+	 * the activations in QueuedInstancedModifiers, which they don't apply to. Simulation thread only.
+	 */
+	TArray<TPair<FGameplayTag, bool>> QueuedInstancedModifierTagCancellations;
+
  	/** Modifiers that are to be canceled at the start of the next sim subtick.  Access covered by lock. */
  	TArray<FMovementModifierHandle> ModifiersToCancel;
  	
@@ -155,8 +161,8 @@ private:
  	void ActivateQueuedMoves(FLayeredMoveInstanceGroup& Group);
  	void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
  	void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
-	/** Applies queued tag cancellations to SyncState's features, and hands the consumed requests back for instanced modifiers. */
-	void FlushTagCancellationsToSyncState(FMoverSyncState& SyncState, TArray<TPair<FGameplayTag, bool>>& OutInstancedModifierTagCancellations);
+	/** Applies queued tag cancellations to SyncState's features. Instanced modifiers take theirs from the simulation instead. */
+	void FlushTagCancellationsToSyncState(FMoverSyncState& SyncState);
  	void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& RollbackTimeStep);
 	void RollBackQueuedInstantMovementEffects(const FMoverTimeStep& NewBaseTimeStep);
 	void RollBackQueuedLayeredMoves(const FMoverTimeStep& NewBaseTimeStep);

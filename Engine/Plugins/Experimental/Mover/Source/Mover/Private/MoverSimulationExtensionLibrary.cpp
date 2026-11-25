@@ -4,6 +4,8 @@
 
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "MoverSimulationExtension.h"
+#include "MoverSimulationTypes.h"
+#include "MoverWildcardThunkUtils.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UserDefinedStructSupport.h"
 
@@ -41,10 +43,12 @@ namespace UE::Mover::Private
 		case EMoverSimulationStepData::SyncState:
 			if (ActiveStep.Pre) { return &ActiveStep.Pre->SyncState.SyncStateCollection; }
 			if (ActiveStep.Post) { return &ActiveStep.Post->SyncState.SyncStateCollection; }
+			if (ActiveStep.Modifier) { return &ActiveStep.Modifier->SyncState.SyncStateCollection; }
 			break;
 		case EMoverSimulationStepData::AuxState:
 			if (ActiveStep.Pre) { return &ActiveStep.Pre->AuxState.AuxStateCollection; }
 			if (ActiveStep.Post) { return &ActiveStep.Post->AuxState.AuxStateCollection; }
+			if (ActiveStep.Modifier) { return &ActiveStep.Modifier->AuxState.AuxStateCollection; }
 			break;
 		case EMoverSimulationStepData::AdditionalOutputData:
 			if (ActiveStep.Pre) { return &ActiveStep.Pre->AdditionalOutputData; }
@@ -54,12 +58,18 @@ namespace UE::Mover::Private
 			if (ActiveStep.Pre) { return &ActiveStep.Pre->ExtensionData; }
 			if (ActiveStep.Post) { return &ActiveStep.Post->ExtensionData; }
 			break;
+		case EMoverSimulationStepData::InputCmd:
+			if (ActiveStep.Pre) { return &ActiveStep.Pre->InputCmd.InputCollection; }
+			if (ActiveStep.Modifier) { return &ActiveStep.Modifier->InputCmd.InputCollection; }
+
+			break;
 		}
 		return nullptr;
 	}
 
 	// Returns the collection selected by SimulationStepData for the active step, for writing. Returns null if it cannot
-	// be written in this hook. The extension data is always read-only.
+	// be written in this hook. The extension data and the input are always read-only. A modifier event can only write
+	// the state its native callback can, which is set only in On Post Movement.
 	static FMoverDataCollection* WriteCollection(const FActiveStep& ActiveStep, EMoverSimulationStepData SimulationStepData)
 	{
 		switch (SimulationStepData)
@@ -67,16 +77,19 @@ namespace UE::Mover::Private
 		case EMoverSimulationStepData::SyncState:
 			if (ActiveStep.Pre) { return &ActiveStep.Pre->SyncState.SyncStateCollection; }
 			if (ActiveStep.Post) { return &ActiveStep.Post->SyncState.SyncStateCollection; }
+			if (ActiveStep.Modifier && ActiveStep.Modifier->OutSyncState) { return &ActiveStep.Modifier->OutSyncState->SyncStateCollection; }
 			break;
 		case EMoverSimulationStepData::AuxState:
 			if (ActiveStep.Pre) { return &ActiveStep.Pre->AuxState.AuxStateCollection; }
 			if (ActiveStep.Post) { return &ActiveStep.Post->AuxState.AuxStateCollection; }
+			if (ActiveStep.Modifier && ActiveStep.Modifier->OutAuxState) { return &ActiveStep.Modifier->OutAuxState->AuxStateCollection; }
 			break;
 		case EMoverSimulationStepData::AdditionalOutputData:
 			if (ActiveStep.Pre) { return &ActiveStep.Pre->AdditionalOutputData; }
 			if (ActiveStep.Post) { return &ActiveStep.Post->AdditionalOutputData; }
 			break;
 		case EMoverSimulationStepData::ExtensionData:
+		case EMoverSimulationStepData::InputCmd:
 			break;
 		}
 		return nullptr;
@@ -182,6 +195,15 @@ FMoverSimulationStepScope::FMoverSimulationStepScope(FMoverPostStepContext& Cont
 	GActiveStep = FActiveStep{ Handle, nullptr, &Context };
 }
 
+FMoverSimulationStepScope::FMoverSimulationStepScope(const FMoverModifierStepContext& Context)
+	: Previous(UE::Mover::Private::GActiveStep)
+{
+	using namespace UE::Mover::Private;
+	Handle.Serial = NextStepSerial();
+	Handle.Hook = EMoverSimulationStepHook::ModifierEvent;
+	GActiveStep = FActiveStep{ Handle, nullptr, nullptr, &Context };
+}
+
 FMoverSimulationStepScope::~FMoverSimulationStepScope()
 {
 	// Restore the step that was active before, so that a scope opened inside another one hands control back to the
@@ -208,6 +230,7 @@ FName UMoverSimulationExtensionLibrary::GetMovementMode(FMoverSimulationStepHand
 	}
 	if (ActiveStep->Pre) { return ActiveStep->Pre->SyncState.MovementMode; }
 	if (ActiveStep->Post) { return ActiveStep->Post->SyncState.MovementMode; }
+	if (ActiveStep->Modifier) { return ActiveStep->Modifier->SyncState.MovementMode; }
 	return NAME_None;
 }
 
@@ -246,9 +269,7 @@ namespace UE::Mover::Private
 	// exception and returns false.
 	static bool StepWildcardStruct(FFrame& Stack, UObject* Context, const TCHAR* FunctionName, void*& OutData, const UScriptStruct*& OutType)
 	{
-		Stack.MostRecentPropertyAddress = nullptr;
-		Stack.MostRecentPropertyContainer = nullptr;
-		Stack.StepCompiledIn<FStructProperty>(nullptr);
+		UE::Mover::Private::StepWildcardParameter(Stack);
 		OutData = Stack.MostRecentPropertyAddress;
 		const FStructProperty* StructProp = CastField<FStructProperty>(Stack.MostRecentProperty);
 		OutType = StructProp ? StructProp->Struct.Get() : nullptr;
@@ -318,6 +339,7 @@ MOVER_STEP_SET_THUNK(K2_SetAuxStateData, EMoverSimulationStepData::AuxState)
 MOVER_STEP_GET_THUNK(K2_GetAdditionalOutputData, EMoverSimulationStepData::AdditionalOutputData)
 MOVER_STEP_SET_THUNK(K2_SetAdditionalOutputData, EMoverSimulationStepData::AdditionalOutputData)
 MOVER_STEP_GET_THUNK(K2_GetExtensionData, EMoverSimulationStepData::ExtensionData)
+MOVER_STEP_GET_THUNK(K2_GetInputCmdData, EMoverSimulationStepData::InputCmd)
 
 #undef MOVER_STEP_GET_THUNK
 #undef MOVER_STEP_SET_THUNK

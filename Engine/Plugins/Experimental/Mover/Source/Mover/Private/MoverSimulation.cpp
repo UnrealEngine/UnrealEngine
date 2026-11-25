@@ -512,6 +512,15 @@ void UMoverSimulation::QueueInstantMovementEffect(const FScheduledInstantMovemen
 	QueuedInstantMovementEffects.Add(Effect);
 }
 
+void UMoverSimulation::QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> Effect)
+{
+	// Scheduled for this substep. There is no backend here to ask whether time advances in fixed frames, so a valid frame number
+	// stands in for it.
+	const FMoverTime Now(TimeStep.ServerFrame, TimeStep.BaseSimTimeMs);
+	const bool bIsFixedDt = TimeStep.ServerFrame != INDEX_NONE;
+	QueueInstantMovementEffect(FScheduledInstantMovementEffect(FMoverSchedulingInfo(Now, Now, bIsFixedDt), MoveTemp(Effect)));
+}
+
 void UMoverSimulation::QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> MoveInstance)
 {
 	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
@@ -607,6 +616,11 @@ TSharedPtr<FMovementModifierInstance> UMoverSimulation::MakeInstancedMovementMod
 
 			return nullptr;
 		}
+
+		// A new activation is stamped when it starts. Data copied from a running activation (e.g. Get Active Modifier Data) still
+		// carries that activation's start time, which would make the new one look already started: ending early and dropping its
+		// first-substep preferred mode.
+		InstanceData->StartSimTimeMs = FMovementModifierInstancedData().StartSimTimeMs;
 	}
 	else
 	{
@@ -631,6 +645,13 @@ TSharedPtr<FMovementModifierInstance> UMoverSimulation::MakeInstancedMovementMod
 TArray<TSharedPtr<FMovementModifierInstance>> UMoverSimulation::ConsumeQueuedInstancedMovementModifiers()
 {
 	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	return MoveTemp(QueuedInstancedMovementModifiers);
+}
+
+TArray<TSharedPtr<FMovementModifierInstance>> UMoverSimulation::ConsumeQueuedInstancedMovementModifiers(TArray<TPair<FGameplayTag, bool>>& OutTagCancellations)
+{
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	OutTagCancellations = MoveTemp(QueuedInstancedModifierTagCancellations);
 	return MoveTemp(QueuedInstancedMovementModifiers);
 }
 
@@ -679,6 +700,25 @@ void UMoverSimulation::CancelQueuedInstancedMovementModifiersWithTag(FGameplayTa
 		{
 			return MatchingModifiers.Contains(Modifier);
 		});
+}
+
+void UMoverSimulation::CancelInstancedMovementModifiersWithTag(FGameplayTag TagToCancel, bool bExactMatch)
+{
+	const TArray<TSharedPtr<FMovementModifierInstance>> MatchingModifiers = FindQueuedInstancedModifiersWithTag(TagToCancel, bExactMatch);
+
+	// Dropping the matches and recording the request under one lock, which the simulation also holds while consuming both, orders the
+	// request against the activations: one consumed with it was queued after it. A match drained since the search is consumed before
+	// the request, so it's active when the request applies.
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	if (!MatchingModifiers.IsEmpty())
+	{
+		QueuedInstancedMovementModifiers.RemoveAll([&MatchingModifiers](const TSharedPtr<FMovementModifierInstance>& Modifier)
+			{
+				return MatchingModifiers.Contains(Modifier);
+			});
+	}
+
+	QueuedInstancedModifierTagCancellations.Add(TPair<FGameplayTag, bool>(TagToCancel, bExactMatch));
 }
 
 TArray<TSharedPtr<FMovementModifierInstance>> UMoverSimulation::FindQueuedInstancedModifiersWithTag(FGameplayTag TagToMatch, bool bExactMatch) const
@@ -957,17 +997,9 @@ const UMovementModifierLogic* UMoverSimulation::FindRegisteredModifierLogicObjec
 
 	UE::TRWScopeLock Lock(RegistrationLock, SLT_ReadOnly);
 
-	// Same search order as FindRegisteredMoveLogicObject: registered logic that survives staged changes, then staged
-	// registrations that take effect, in the order they were made.
-	TArray<TObjectPtr<UMovementModifierLogic>> EffectiveLogicObjects;
-	CollectRegisteredModifierLogicObjects(EffectiveLogicObjects);
-
-	const TObjectPtr<UMovementModifierLogic>* Found = EffectiveLogicObjects.FindByPredicate([&RequestedClass](const TObjectPtr<UMovementModifierLogic>& LogicObject)
-		{
-			return LogicObject->GetClass()->IsChildOf(RequestedClass);
-		});
-
-	return Found ? Found->Get() : nullptr;
+	// Exact class only, matching how logic is registered: one object per class. A registered subclass (e.g. a Blueprint
+	// extending native logic) never stands in for its parent.
+	return FindRegisteredModifierObjectOfExactClass(RequestedClass);
 }
 
 void UMoverSimulation::RegisterMissingModifierLogicObjects(TConstArrayView<TObjectPtr<UMovementModifierLogic>> LogicObjects)

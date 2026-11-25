@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoverTestObject.h"
+#include "MoverDataModelTypes.h"
 #include "MoverTestTypes.h"
 #include "MoveForwardMode.h"
 #include "TurnClockwiseMode.h"
@@ -26,4 +27,11 @@ void UMoverTestObject::ProduceInput_Implementation(int32 SimTimeMs, FMoverInputC
 	FTestMoveInputs& MoveInputs = InputCmdResult.InputCollection.FindOrAddMutableDataByType<FTestMoveInputs>();
 	MoveInputs.WantsToMovePct = WantsToMovePct;
 	MoveInputs.WantsToTurnPct = WantsToTurnPct;
+
+	if (bWantsToJump)
+	{
+		FCharacterDefaultInputs& CharacterInputs = InputCmdResult.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
+		CharacterInputs.bIsJumpPressed = true;
+		CharacterInputs.bIsJumpJustPressed = true;
+	}
 }

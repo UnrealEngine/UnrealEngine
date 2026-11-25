@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovementModifierLogic.h"
+#include "Blueprint/BlueprintExceptionInfo.h"
+#include "MoveLibrary/MovementUtilsTypes.h"
+#include "MoveProposer.h"
 #include "MoverLog.h"
 #include "MoverSimulationTypes.h"
+#include "MoverWildcardThunkUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovementModifierLogic)
 
@@ -64,12 +68,304 @@ bool UMovementModifierLogic::IsFinished(const FMoverTimeStep& TimeStep) const
 		&& CurrentInstancedData->StartSimTimeMs + CurrentInstancedData->DurationMs <= TimeStep.BaseSimTimeMs;
 }
 
+UWorld* UMovementModifierLogic::GetWorld() const
+{
+	// Blueprint editors call GetWorld() on the class default object to decide whether world context nodes (traces, timers,
+	// Print String) can be used in a logic graph. Overriding it, and returning null for templates, is what enables them.
+	if (IsTemplate())
+	{
+		return nullptr;
+	}
+
+	const UObject* Outer = GetOuter();
+	return Outer ? Outer->GetWorld() : nullptr;
+}
+
 bool UMovementModifierLogic::HasGameplayTag(const FMovementModifierInstancedData& InstanceData, FGameplayTag TagToFind, bool bExactMatch) const
 {
 	FGameplayTagContainer Tags;
 	GetGameplayTags(InstanceData, Tags);
 	return bExactMatch ? Tags.HasTagExact(TagToFind) : Tags.HasTag(TagToFind);
 }
+
+#define LOCTEXT_NAMESPACE "MovementModifierLogic"
+
+void UMovementModifierLogic::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Event overrides live on a Blueprint's generated class. Native classes have none, so they skip the lookups.
+	const UClass* Class = GetClass();
+	if (Class->IsNative())
+	{
+		return;
+	}
+
+	const auto AddIfImplementedInScript = [this, Class](FName EventName, EMovementModifierScriptEvents Event)
+	{
+		if (Class->IsFunctionImplementedInScript(EventName))
+		{
+			ScriptDispatchedEvents |= Event;
+		}
+	};
+
+	AddIfImplementedInScript(GET_FUNCTION_NAME_CHECKED(UMovementModifierLogic, K2_OnActivated), EMovementModifierScriptEvents::OnActivated);
+	AddIfImplementedInScript(GET_FUNCTION_NAME_CHECKED(UMovementModifierLogic, K2_OnDeactivated), EMovementModifierScriptEvents::OnDeactivated);
+	AddIfImplementedInScript(GET_FUNCTION_NAME_CHECKED(UMovementModifierLogic, K2_OnPreMovement), EMovementModifierScriptEvents::OnPreMovement);
+	AddIfImplementedInScript(GET_FUNCTION_NAME_CHECKED(UMovementModifierLogic, K2_OnPostMovement), EMovementModifierScriptEvents::OnPostMovement);
+	AddIfImplementedInScript(GET_FUNCTION_NAME_CHECKED(UMovementModifierLogic, K2_IsFinished), EMovementModifierScriptEvents::IsFinished);
+	AddIfImplementedInScript(GET_FUNCTION_NAME_CHECKED(UMovementModifierLogic, K2_GenerateMove), EMovementModifierScriptEvents::GenerateMove);
+}
+
+void UMovementModifierLogic::DispatchOnActivated(const FInstancedMovementModifierActivatedParams& Params)
+{
+	if (EnumHasAnyFlags(ScriptDispatchedEvents, EMovementModifierScriptEvents::OnActivated))
+	{
+		TGuardValue<const FInstancedMovementModifierActivatedParams*> ParamsGuard(DispatchingActivatedParams, &Params);
+		const FMoverModifierStepContext StepContext{ Params.StartingState.InputCmd, Params.SyncState, Params.AuxState };
+		const FMoverSimulationStepScope StepScope(StepContext);
+		K2_OnActivated(Params.TimeStep, StepScope.GetHandle(), Params.Reason);
+	}
+	else
+	{
+		OnActivated(Params);
+	}
+}
+
+void UMovementModifierLogic::DispatchOnDeactivated(const FInstancedMovementModifierDeactivatedParams& Params)
+{
+	if (EnumHasAnyFlags(ScriptDispatchedEvents, EMovementModifierScriptEvents::OnDeactivated))
+	{
+		TGuardValue<const FInstancedMovementModifierDeactivatedParams*> ParamsGuard(DispatchingDeactivatedParams, &Params);
+		const FMoverModifierStepContext StepContext{ Params.StartingState.InputCmd, Params.SyncState, Params.AuxState };
+		const FMoverSimulationStepScope StepScope(StepContext);
+		K2_OnDeactivated(Params.TimeStep, StepScope.GetHandle(), Params.Reason);
+	}
+	else
+	{
+		OnDeactivated(Params);
+	}
+}
+
+void UMovementModifierLogic::DispatchOnPreMovement(const FInstancedMovementModifierPreMovementParams& Params)
+{
+	if (EnumHasAnyFlags(ScriptDispatchedEvents, EMovementModifierScriptEvents::OnPreMovement))
+	{
+		TGuardValue<const FInstancedMovementModifierPreMovementParams*> ParamsGuard(DispatchingPreMovementParams, &Params);
+		const FMoverModifierStepContext StepContext{ Params.StartingState.InputCmd, Params.SyncState, Params.AuxState };
+		const FMoverSimulationStepScope StepScope(StepContext);
+		K2_OnPreMovement(Params.TimeStep, StepScope.GetHandle());
+	}
+	else
+	{
+		OnPreMovement(Params);
+	}
+}
+
+void UMovementModifierLogic::DispatchOnPostMovement(const FInstancedMovementModifierPostMovementParams& Params)
+{
+	if (EnumHasAnyFlags(ScriptDispatchedEvents, EMovementModifierScriptEvents::OnPostMovement))
+	{
+		TGuardValue<const FInstancedMovementModifierPostMovementParams*> ParamsGuard(DispatchingPostMovementParams, &Params);
+		// The only event whose native callback can change the state, so the only one given somewhere to write.
+		const FMoverModifierStepContext StepContext{ Params.StartingState.InputCmd, Params.OutSyncState, Params.OutAuxState, &Params.OutSyncState, &Params.OutAuxState };
+		const FMoverSimulationStepScope StepScope(StepContext);
+		K2_OnPostMovement(Params.TimeStep, StepScope.GetHandle());
+	}
+	else
+	{
+		OnPostMovement(Params);
+	}
+}
+
+bool UMovementModifierLogic::DispatchIsFinished(const FMoverTimeStep& TimeStep) const
+{
+	if (EnumHasAnyFlags(ScriptDispatchedEvents, EMovementModifierScriptEvents::IsFinished))
+	{
+		return K2_IsFinished(TimeStep);
+	}
+
+	return IsFinished(TimeStep);
+}
+
+bool UMovementModifierLogic::DispatchGenerateMove(const IMoveProposer& MoveProposer, const FInstancedMovementModifierGenerateMoveParams& Params, FProposedMove& OutProposedMove) const
+{
+	if (EnumHasAnyFlags(ScriptDispatchedEvents, EMovementModifierScriptEvents::GenerateMove))
+	{
+		TGuardValue<const FInstancedMovementModifierGenerateMoveParams*> ParamsGuard(DispatchingGenerateMoveParams, &Params);
+		const FMoverModifierStepContext StepContext{ Params.StartingState.InputCmd, Params.StartingState.SyncState, Params.StartingState.AuxState };
+		const FMoverSimulationStepScope StepScope(StepContext);
+		return K2_GenerateMove(Params.TimeStep, StepScope.GetHandle(), OutProposedMove);
+	}
+
+	return MoveProposer.GenerateMove(Params, OutProposedMove);
+}
+
+void UMovementModifierLogic::K2_OnActivated_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle, EMovementModifierActivationReason Reason)
+{
+	if (ensureMsgf(DispatchingActivatedParams, TEXT("%s: On Activated's parent call ran outside a dispatch."), *GetName()))
+	{
+		OnActivated(*DispatchingActivatedParams);
+	}
+}
+
+void UMovementModifierLogic::K2_OnDeactivated_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle, EMovementModifierDeactivationReason Reason)
+{
+	if (ensureMsgf(DispatchingDeactivatedParams, TEXT("%s: On Deactivated's parent call ran outside a dispatch."), *GetName()))
+	{
+		OnDeactivated(*DispatchingDeactivatedParams);
+	}
+}
+
+void UMovementModifierLogic::K2_OnPreMovement_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle)
+{
+	if (ensureMsgf(DispatchingPreMovementParams, TEXT("%s: On Pre Movement's parent call ran outside a dispatch."), *GetName()))
+	{
+		OnPreMovement(*DispatchingPreMovementParams);
+	}
+}
+
+void UMovementModifierLogic::K2_OnPostMovement_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle)
+{
+	if (ensureMsgf(DispatchingPostMovementParams, TEXT("%s: On Post Movement's parent call ran outside a dispatch."), *GetName()))
+	{
+		OnPostMovement(*DispatchingPostMovementParams);
+	}
+}
+
+bool UMovementModifierLogic::K2_IsFinished_Implementation(const FMoverTimeStep& TimeStep) const
+{
+	return IsFinished(TimeStep);
+}
+
+bool UMovementModifierLogic::K2_GenerateMove_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle, FProposedMove& OutProposedMove) const
+{
+	const IMoveProposer* MoveProposer = Cast<IMoveProposer>(this);
+	if (!MoveProposer || !ensureMsgf(DispatchingGenerateMoveParams, TEXT("%s: Generate Move's parent call ran outside a dispatch."), *GetName()))
+	{
+		return false;
+	}
+
+	return MoveProposer->GenerateMove(*DispatchingGenerateMoveParams, OutProposedMove);
+}
+
+bool UMovementModifierLogic::CanAccessActiveModifierDataAs(const UScriptStruct* DataType, FText& OutError) const
+{
+	const FMovementModifierInstancedData* ActiveData = TryAccessExecutionData();
+	if (!ActiveData)
+	{
+		OutError = LOCTEXT("NoActiveModifier", "Active modifier data is only available inside the modifier logic's events.");
+		return false;
+	}
+
+	// Copying through DataType touches only the part of the active data that DataType describes, which is safe when DataType is the
+	// active data's type or a parent of it.
+	const UScriptStruct* ActiveDataType = ActiveData->GetScriptStruct();
+	if (!DataType || !ActiveDataType || !ActiveDataType->IsChildOf(DataType))
+	{
+		OutError = FText::Format(LOCTEXT("MismatchedModifierDataType", "Active modifier data is of type {0}, which can't be accessed as {1}."),
+			FText::FromString(GetNameSafe(ActiveDataType)),
+			FText::FromString(GetNameSafe(DataType)));
+		return false;
+	}
+
+	return true;
+}
+
+bool UMovementModifierLogic::ReadActiveModifierData(const UScriptStruct* DataType, void* OutData) const
+{
+	FText Error;
+	if (!OutData || !CanAccessActiveModifierDataAs(DataType, Error))
+	{
+		return false;
+	}
+
+	DataType->CopyScriptStruct(OutData, TryAccessExecutionData());
+	return true;
+}
+
+bool UMovementModifierLogic::WriteActiveModifierData(const UScriptStruct* DataType, const void* InData) const
+{
+	FText Error;
+	if (!InData || !CanAccessActiveModifierDataAs(DataType, Error))
+	{
+		return false;
+	}
+
+	// The start time is stamped by the simulation and identifies the activation across the network, so a copy made before the
+	// activation started (or from a fresh struct) mustn't overwrite it.
+	FMovementModifierInstancedData* ActiveData = TryAccessExecutionData();
+	const double StartSimTimeMs = ActiveData->StartSimTimeMs;
+	DataType->CopyScriptStruct(ActiveData, InData);
+	ActiveData->StartSimTimeMs = StartSimTimeMs;
+	return true;
+}
+
+bool UMovementModifierLogic::K2_GetActiveModifierData(int32& OutData) const
+{
+	// Never called: the custom thunk below runs instead.
+	checkNoEntry();
+	return false;
+}
+
+DEFINE_FUNCTION(UMovementModifierLogic::execK2_GetActiveModifierData)
+{
+	UE::Mover::Private::StepWildcardParameter(Stack);
+
+	const FStructProperty* DataProperty = CastField<FStructProperty>(Stack.MostRecentProperty);
+	uint8* OutDataPtr = Stack.MostRecentPropertyAddress;
+
+	P_FINISH;
+
+	const UScriptStruct* DataType = DataProperty ? DataProperty->Struct.Get() : nullptr;
+	FText Error;
+	if (!OutDataPtr || !P_THIS->CanAccessActiveModifierDataAs(DataType, Error))
+	{
+		const FBlueprintExceptionInfo ExceptionInfo(EBlueprintExceptionType::AbortExecution,
+			FText::Format(LOCTEXT("GetActiveModifierDataFailed", "Get Active Modifier Data: {0}"), Error));
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+		*static_cast<bool*>(RESULT_PARAM) = false;
+		return;
+	}
+
+	P_NATIVE_BEGIN;
+	*static_cast<bool*>(RESULT_PARAM) = P_THIS->ReadActiveModifierData(DataType, OutDataPtr);
+	P_NATIVE_END;
+}
+
+bool UMovementModifierLogic::K2_SetActiveModifierData(const int32& InData) const
+{
+	// Never called: the custom thunk below runs instead.
+	checkNoEntry();
+	return false;
+}
+
+DEFINE_FUNCTION(UMovementModifierLogic::execK2_SetActiveModifierData)
+{
+	UE::Mover::Private::StepWildcardParameter(Stack);
+
+	const FStructProperty* DataProperty = CastField<FStructProperty>(Stack.MostRecentProperty);
+	const uint8* InDataPtr = Stack.MostRecentPropertyAddress;
+
+	P_FINISH;
+
+	const UScriptStruct* DataType = DataProperty ? DataProperty->Struct.Get() : nullptr;
+	FText Error;
+	if (!InDataPtr || !P_THIS->CanAccessActiveModifierDataAs(DataType, Error))
+	{
+		const FBlueprintExceptionInfo ExceptionInfo(EBlueprintExceptionType::AbortExecution,
+			FText::Format(LOCTEXT("SetActiveModifierDataFailed", "Set Active Modifier Data: {0}"), Error));
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+		*static_cast<bool*>(RESULT_PARAM) = false;
+		return;
+	}
+
+	P_NATIVE_BEGIN;
+	*static_cast<bool*>(RESULT_PARAM) = P_THIS->WriteActiveModifierData(DataType, InDataPtr);
+	P_NATIVE_END;
+}
+
+#undef LOCTEXT_NAMESPACE
 
 class FScopedMovementModifierLogicContext
 {
@@ -190,7 +486,7 @@ void FMovementModifierInstance::OnActivated(const FInstancedMovementModifierActi
 		}
 
 		FScopedMovementModifierLogicContext Context(*Logic, Data);
-		Logic->OnActivated(Params);
+		Logic->DispatchOnActivated(Params);
 	}
 }
 
@@ -199,7 +495,7 @@ void FMovementModifierInstance::OnDeactivated(const FInstancedMovementModifierDe
 	if (ensure(HasValidLogicAndData()))
 	{
 		FScopedMovementModifierLogicContext Context(*Logic, Data);
-		Logic->OnDeactivated(Params);
+		Logic->DispatchOnDeactivated(Params);
 	}
 }
 
@@ -208,7 +504,7 @@ void FMovementModifierInstance::OnPreMovement(const FInstancedMovementModifierPr
 	if (ensure(HasValidLogicAndData()))
 	{
 		FScopedMovementModifierLogicContext Context(*Logic, Data);
-		Logic->OnPreMovement(Params);
+		Logic->DispatchOnPreMovement(Params);
 	}
 }
 
@@ -217,7 +513,7 @@ void FMovementModifierInstance::OnPostMovement(const FInstancedMovementModifierP
 	if (ensure(HasValidLogicAndData()))
 	{
 		FScopedMovementModifierLogicContext Context(*Logic, Data);
-		Logic->OnPostMovement(Params);
+		Logic->DispatchOnPostMovement(Params);
 	}
 }
 
@@ -229,7 +525,32 @@ bool FMovementModifierInstance::IsFinished(const FMoverTimeStep& TimeStep) const
 	}
 
 	FScopedMovementModifierLogicContext Context(*Logic, Data);
-	return Logic->IsFinished(TimeStep);
+	return Logic->DispatchIsFinished(TimeStep);
+}
+
+bool FMovementModifierInstance::GenerateMove(const FInstancedMovementModifierGenerateMoveParams& Params, FProposedMove& OutProposedMove, uint8& OutPriority) const
+{
+	const IMoveProposer* MoveProposer = Cast<IMoveProposer>(Logic);
+	if (!MoveProposer || !ensure(HasValidLogicAndData()))
+	{
+		return false;
+	}
+
+	FScopedMovementModifierLogicContext Context(*Logic, Data);
+	if (!Logic->DispatchGenerateMove(*MoveProposer, Params, OutProposedMove))
+	{
+		return false;
+	}
+
+	// As with layered moves, a preferred mode is only proposed on the activation's first substep. Proposed every substep, it would
+	// pull the simulation back into that mode after any transition out of it.
+	if (Data->StartSimTimeMs < Params.TimeStep.BaseSimTimeMs)
+	{
+		OutProposedMove.PreferredMode = NAME_None;
+	}
+
+	OutPriority = MoveProposer->GetMovePriority();
+	return true;
 }
 
 FMovementModifierInstance FMovementModifierInstance::Clone() const
@@ -413,7 +734,7 @@ void FMovementModifierInstanceGroup::DeactivateFinishedModifiers(const FMoverSim
 			return true;
 		});
 
-	const FInstancedMovementModifierDeactivatedParams DeactivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState };
+	const FInstancedMovementModifierDeactivatedParams DeactivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState, EMovementModifierDeactivationReason::Finished };
 	for (const TSharedPtr<FMovementModifierInstance>& Modifier : FinishedModifiers)
 	{
 		Modifier->OnDeactivated(DeactivationParams);
@@ -427,7 +748,7 @@ int32 FMovementModifierInstanceGroup::CancelModifiers(TArrayView<const FMoverIns
 		return 0;
 	}
 
-	const FInstancedMovementModifierDeactivatedParams DeactivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState };
+	const FInstancedMovementModifierDeactivatedParams DeactivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState, EMovementModifierDeactivationReason::Cancelled };
 	return CancelMatchingModifiers([&HandlesToCancel](const FMovementModifierInstance& Modifier)
 		{
 			return Modifier.GetHandle().IsValid() && HandlesToCancel.Contains(Modifier.GetHandle());
@@ -437,7 +758,7 @@ int32 FMovementModifierInstanceGroup::CancelModifiers(TArrayView<const FMoverIns
 
 int32 FMovementModifierInstanceGroup::CancelModifiersWithTag(FGameplayTag TagToCancel, bool bExactMatch, const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingState, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
-	const FInstancedMovementModifierDeactivatedParams DeactivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState };
+	const FInstancedMovementModifierDeactivatedParams DeactivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState, EMovementModifierDeactivationReason::Cancelled };
 	return CancelMatchingModifiers([TagToCancel, bExactMatch](const FMovementModifierInstance& Modifier)
 		{
 			return Modifier.HasGameplayTag(TagToCancel, bExactMatch);
@@ -686,10 +1007,10 @@ void FMovementModifierInstanceGroup::ApplyActivationChanges(const FMovementModif
 	StartingState.SyncState = SyncState;
 	StartingState.AuxState = AuxState;
 
-	const FInstancedMovementModifierDeactivatedParams DeactivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState };
+	const FInstancedMovementModifierDeactivatedParams DeactivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState, EMovementModifierDeactivationReason::StateApplied };
 	auto CanRunCallbacks = [bAsyncOnly](const FMovementModifierInstance& Modifier)
 		{
-			return Modifier.HasValidLogicAndData() && (!bAsyncOnly || Modifier.GetLogicObject()->SupportsAsync());
+			return Modifier.HasValidLogicAndData() && (!bAsyncOnly || Modifier.GetLogicObject()->CanRunAsync());
 		};
 
 	for (const TSharedPtr<FMovementModifierInstance>& Modifier : EndedModifiers)
@@ -700,7 +1021,7 @@ void FMovementModifierInstanceGroup::ApplyActivationChanges(const FMovementModif
 		}
 	}
 
-	const FInstancedMovementModifierActivatedParams ActivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState };
+	const FInstancedMovementModifierActivatedParams ActivationParams{ SimContext, TimeStep, StartingState, SyncState, AuxState, EMovementModifierActivationReason::StateApplied };
 	for (const TSharedPtr<FMovementModifierInstance>& Modifier : StartedModifiers)
 	{
 		if (CanRunCallbacks(*Modifier))
@@ -715,7 +1036,7 @@ void FMovementModifierInstanceGroup::RemoveModifiersWithoutAsyncSupport()
 	ActiveModifiers.RemoveAll([](const TSharedPtr<FMovementModifierInstance>& Modifier)
 		{
 			const UMovementModifierLogic* Logic = Modifier.IsValid() ? Modifier->GetLogicObject() : nullptr;
-			if (!Logic || Logic->SupportsAsync())
+			if (!Logic || Logic->CanRunAsync())
 			{
 				return false;
 			}
@@ -783,7 +1104,41 @@ bool FMovementModifierInstanceGroup::HasSameContents(const FMovementModifierInst
 
 bool FMovementModifierInstanceGroup::ShouldReconcile(const FMovementModifierInstanceGroup& AuthorityGroup) const
 {
-	return *this != AuthorityGroup;
+	// Only which modifiers are active is compared, not their data, matching legacy modifiers (layered moves aren't compared at all).
+	// Data holds absolute sim times, which differ between machines under independent ticking, so comparing it would correct every
+	// frame of an activation.
+	// TODO: Revisit reconciliation of modifier data. A restored authority state still carries the authority's start times, so a
+	// correction during an activation can end it early on the client. Storing elapsed time instead would let data be compared.
+	if (ActiveModifiers.Num() != AuthorityGroup.ActiveModifiers.Num())
+	{
+		return true;
+	}
+
+	for (int32 Index = 0; Index < ActiveModifiers.Num(); ++Index)
+	{
+		const FMovementModifierInstance* Modifier = ActiveModifiers[Index].Get();
+		const FMovementModifierInstance* AuthorityModifier = AuthorityGroup.ActiveModifiers[Index].Get();
+		if (!Modifier || !AuthorityModifier)
+		{
+			if (Modifier != AuthorityModifier)
+			{
+				return true;
+			}
+
+			continue;
+		}
+
+		const FMovementModifierInstancedData* Data = Modifier->GetData();
+		const FMovementModifierInstancedData* AuthorityData = AuthorityModifier->GetData();
+		const UScriptStruct* DataType = Data ? Data->GetScriptStruct() : nullptr;
+		const UScriptStruct* AuthorityDataType = AuthorityData ? AuthorityData->GetScriptStruct() : nullptr;
+		if (Modifier->GetLogicClass() != AuthorityModifier->GetLogicClass() || DataType != AuthorityDataType)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void FMovementModifierInstanceGroup::NetSerialize(FArchive& Ar, uint8 MaxNumModifiersToSerialize)

@@ -7,6 +7,9 @@
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DefaultMovementSet/InstantMovementEffects/BasicInstantMovementEffects.h"
+#include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
+#include "DefaultMovementSet/MovementModifiers/AnimRootMotionModifier.h"
+#include "DefaultMovementSet/MovementModifiers/MontageStateProviderInterface.h"
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "DefaultMovementSet/Modes/FlyingMode.h"
 #include "DefaultMovementSet/Modes/WalkingMode.h"
@@ -38,6 +41,18 @@ UCharacterMoverComponent::UCharacterMoverComponent()
 void UCharacterMoverComponent::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Registered on every machine, because simulated proxies receive activations queued elsewhere (see PlayMoverMontage) and can only
+	// run them with the logic registered. The basic and consumer logics use the mesh on the game thread, so an async backend can't run them.
+	if (IsBackendAsync())
+	{
+		RegisterModifier<UAnimRootMotionSimDrivenModifierLogic>();
+	}
+	else
+	{
+		RegisterModifier<UAnimRootMotionModifierLogic>();
+		RegisterModifier<UAnimRootMotionConsumerModifierLogic>();
+	}
 
 	OnHandlerSettingChanged();
 
@@ -253,15 +268,26 @@ void UCharacterMoverComponent::UpdateSyncedMontageState(const FMoverTimeStep& Ti
 	{
 		const FLayeredMove_MontageStateProvider* MontageStateProvider = static_cast<const FLayeredMove_MontageStateProvider*>(SyncState.LayeredMoves.FindActiveMove(FLayeredMove_MontageStateProvider::StaticStruct()));
 
+		// The montage may instead come from an instanced modifier whose logic provides montage state
+		FMoverAnimMontageState ModifierMontageState;
+		const bool bHasModifierMontageState = !MontageStateProvider
+			&& UE::Mover::FindModifierMontageState(SyncState.InstancedMovementModifiers, Simulation, ModifierMontageState);
+
+		const bool bHasMontageState = MontageStateProvider || bHasModifierMontageState;
+		auto GetMontageState = [MontageStateProvider, &ModifierMontageState]()
+			{
+				return MontageStateProvider ? MontageStateProvider->GetMontageState() : ModifierMontageState;
+			};
+
 		bool bShouldStopSyncedMontage = false;
 		bool bShouldStartNewMontage = false;
 		FMoverAnimMontageState NewMontageState;
 
 		if (SyncedMontageState.Montage)
 		{
-			if (MontageStateProvider)
+			if (bHasMontageState)
 			{
-				NewMontageState = MontageStateProvider->GetMontageState();
+				NewMontageState = GetMontageState();
 
 				if (NewMontageState.Montage != SyncedMontageState.Montage)
 				{
@@ -299,10 +325,10 @@ void UCharacterMoverComponent::UpdateSyncedMontageState(const FMoverTimeStep& Ti
 		}
 		else // We aren't actively syncing a montage state yet
 		{
-			if (MontageStateProvider)
+			if (bHasMontageState)
 			{
 				// We have just received a montage state to sync against
-				NewMontageState = MontageStateProvider->GetMontageState();
+				NewMontageState = GetMontageState();
 				bShouldStartNewMontage = true;
 			}
 		}

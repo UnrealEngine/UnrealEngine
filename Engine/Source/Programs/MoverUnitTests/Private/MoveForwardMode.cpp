@@ -56,3 +56,11 @@ void UMoveForwardMode::SimulationTick_Implementation(const FSimulationTickParams
 		Params.ProposedMove.LinearVelocity,
 		FVector::ZeroVector);	// no angular velocity
 }
+
+void UCoastMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+{
+	if (const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+	{
+		OutProposedMove.LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
+	}
+}

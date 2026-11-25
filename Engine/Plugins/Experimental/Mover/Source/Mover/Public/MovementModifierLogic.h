@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "MoveLibrary/MovementUtilsTypes.h"
+#include "MoverSimulationExtensionLibrary.h"
 #include "MoverTypes.h"
 #include "Templates/SubclassOf.h"
 #include "MovementModifierLogic.generated.h"
@@ -11,6 +13,7 @@
 #define UE_API MOVER_API
 
 class FScopedMovementModifierLogicContext;
+class IMoveProposer;
 struct FMoverSimContext;
 struct FMoverTimeStep;
 struct FMoverTickStartData;
@@ -23,10 +26,24 @@ struct FInstancedMovementModifierRegistrationParams
 	const FMoverSimContext& SimContext;
 };
 
+/** Why a modifier instance was activated. */
+UENUM(BlueprintType)
+enum class EMovementModifierActivationReason : uint8
+{
+	/** It was queued and started during a simulation tick. */
+	Started,
+	/**
+	 * It is present in state applied from outside the simulation tick (a rollback to the authority's state, or a replicated update on
+	 * an interpolated proxy) but wasn't active before. It may have started earlier, and whatever its activation did to movement and to
+	 * its data is already in that state, so don't do it again (e.g. by queueing an instant movement effect or resetting its data).
+	 */
+	StateApplied,
+};
+
 /**
  * Parameters used when a modifier instance becomes active. The state is read-only: activation runs before this substep's
  * movement, which generates from the starting state, so writes here wouldn't affect it. To change position, orientation or
- * velocity before movement, queue an instant movement effect.
+ * velocity before movement, queue an instant movement effect, unless Reason is StateApplied.
  */
 struct FInstancedMovementModifierActivatedParams
 {
@@ -35,9 +52,29 @@ struct FInstancedMovementModifierActivatedParams
 	const FMoverTickStartData& StartingState;
 	const FMoverSyncState& SyncState;
 	const FMoverAuxStateContext& AuxState;
+	EMovementModifierActivationReason Reason = EMovementModifierActivationReason::Started;
 };
 
-/** Parameters used when a modifier instance is deactivated. */
+/** Why a modifier instance was deactivated. */
+UENUM(BlueprintType)
+enum class EMovementModifierDeactivationReason : uint8
+{
+	/** Its IsFinished returned true during a simulation tick. */
+	Finished,
+	/** It was cancelled, by handle or by tag, during a simulation tick. */
+	Cancelled,
+	/**
+	 * It is absent from state applied from outside the simulation tick: a rollback to the authority's state, or a replicated update
+	 * on an interpolated proxy. Whatever its deactivation did to movement is already in that state, so don't do it again (e.g. by
+	 * queueing an instant movement effect).
+	 */
+	StateApplied,
+};
+
+/**
+ * Parameters used when a modifier instance is deactivated. Like activation, this runs before the substep's movement: to change
+ * position, orientation or velocity before it, queue an instant movement effect, unless Reason is StateApplied.
+ */
 struct FInstancedMovementModifierDeactivatedParams
 {
 	const FMoverSimContext& SimContext;
@@ -45,6 +82,7 @@ struct FInstancedMovementModifierDeactivatedParams
 	const FMoverTickStartData& StartingState;
 	const FMoverSyncState& SyncState;
 	const FMoverAuxStateContext& AuxState;
+	EMovementModifierDeactivationReason Reason = EMovementModifierDeactivationReason::Finished;
 };
 
 /**
@@ -60,6 +98,17 @@ struct FInstancedMovementModifierPreMovementParams
 	const FMoverAuxStateContext& AuxState;
 };
 
+/**
+ * Parameters used when a modifier whose logic implements IMoveProposer proposes a move. Like the movement mode's move, it is generated
+ * from the substep's starting state, which already reflects this substep's set of active modifiers.
+ */
+struct FInstancedMovementModifierGenerateMoveParams
+{
+	const FMoverSimContext& SimContext;
+	const FMoverTimeStep& TimeStep;
+	const FMoverTickStartData& StartingState;
+};
+
 /** Parameters used after movement has been executed. */
 struct FInstancedMovementModifierPostMovementParams
 {
@@ -70,8 +119,22 @@ struct FInstancedMovementModifierPostMovementParams
 	FMoverAuxStateContext& OutAuxState;
 };
 
+/** The UMovementModifierLogic callbacks that can be dispatched to their Blueprint events. */
+enum class EMovementModifierScriptEvents : uint8
+{
+	None = 0,
+	OnActivated = 1 << 0,
+	OnDeactivated = 1 << 1,
+	OnPreMovement = 1 << 2,
+	OnPostMovement = 1 << 3,
+	IsFinished = 1 << 4,
+	GenerateMove = 1 << 5,
+	All = OnActivated | OnDeactivated | OnPreMovement | OnPostMovement | IsFinished | GenerateMove
+};
+ENUM_CLASS_FLAGS(EMovementModifierScriptEvents);
+
 /** Base per-activation state for an instanced movement modifier. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMovementModifierInstancedData
 {
 	GENERATED_BODY()
@@ -93,10 +156,15 @@ struct FMovementModifierInstancedData
 	 */
 	static UE_API TSharedPtr<FMovementModifierInstancedData> MakeDefaultInstance(const UScriptStruct* DataType);
 
-	UPROPERTY()
+	/**
+	 * The simulation time the activation started at, in milliseconds, stamped by the simulation; negative until then. Logic can derive
+	 * the elapsed time from it and the time step. Ignored when queueing and kept when the data is written, so it can't be set.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = Mover)
 	double StartSimTimeMs = -UE_BIG_NUMBER;
 
-	UPROPERTY()
+	/** How long the activation lasts, in milliseconds. Negative means it lasts until cancelled. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	double DurationMs = -1.0;
 };
 
@@ -121,9 +189,18 @@ struct TStructOpsTypeTraits<FMovementModifierInstancedData> : public TStructOpsT
  * wrong one on remote machines and in corrections (a warning is logged). Avoid starting such activations in the same substep, or
  * give them distinct data types. See FMovementModifierInstanceGroup::ApplyActivationChanges.
  *
- * TODO: blueprint support. Native only for now: the class is NotBlueprintable and its callbacks are C++ virtuals, 
- * so modifier logic can't yet be implemented or extended in Blueprint. Blueprint extension support will be added 
- * in a later change.
+ * Blueprint: this class is NotBlueprintable. A native subclass opts in to Blueprint extension with UCLASS(Blueprintable), and logic
+ * written entirely in Blueprint derives from UBlueprintMovementModifierLogic. A Blueprint overrides the K2_ events. A callback is
+ * dispatched to its event only when the Blueprint implements that event, so native logic keeps plain virtual calls. An event's parent
+ * call runs the native callback with the original parameters. Logic with any Blueprint-implemented event reports that it can't run
+ * off the game thread (see CanRunAsync), and simulations that always tick off it (ChaosMover) refuse it. A standalone Mover
+ * whose simulation tick is allowed on worker threads (bUseAsyncMovementSimulationTick) doesn't check: like its movement modes and
+ * transitions, its modifier logic must then be thread safe.
+ *
+ * Callbacks may change the activation's data, but a callback can run more than once for the same simulation time: a substep whose
+ * time is fully refunded (e.g. by a mode transition) is re-run without restoring the data. Write values derived from the callback's
+ * inputs rather than accumulating onto the previous data, e.g. compute elapsed time from the time step and StartSimTimeMs instead of
+ * summing delta times.
  */
 UCLASS(MinimalAPI, Abstract, NotBlueprintable)
 class UMovementModifierLogic : public UObject
@@ -165,6 +242,17 @@ public:
 	virtual bool SupportsAsync() const { return false; }
 
 	/**
+	 * Returns true if this logic may run off the game thread: it SupportsAsync and no callback is dispatched to a Blueprint event.
+	 * Simulations that tick off the game thread check this rather than SupportsAsync.
+	 */
+	bool CanRunAsync() const { return ScriptDispatchedEvents == EMovementModifierScriptEvents::None && SupportsAsync(); }
+
+	UE_API virtual void PostInitProperties() override;
+
+	/** Returns the world of the object that owns this logic (e.g. the Mover component that registered it). */
+	UE_API virtual UWorld* GetWorld() const override;
+
+	/**
 	 * Adds the gameplay tags carried by the activation described by InstanceData to InOutTags. This is the tag set a
 	 * sync state's collected tags (UE::Mover::CollectGameplayTagsFromSyncState) report for the activation.
 	 *
@@ -184,20 +272,155 @@ public:
 protected:
 	void SetInstancedDataType(UScriptStruct* InDataType) { InstancedDataStructType = InDataType; }
 
+	/** The data of the activation in scope, as DataType or a type it derives from, so base logic classes can reach their own fields. */
 	template <typename DataType = FMovementModifierInstancedData>
 	DataType& AccessExecutionData() const
 	{
 		check(CurrentInstancedData.IsValid());
-		check(InstancedDataStructType == DataType::StaticStruct());
+		check(CurrentInstancedData->GetScriptStruct()->IsChildOf(DataType::StaticStruct()));
 		return static_cast<DataType&>(*CurrentInstancedData);
 	}
+
+	/** The data of the activation in scope, whatever its type, or null outside an activation callback. */
+	FMovementModifierInstancedData* TryAccessExecutionData() const { return CurrentInstancedData.Get(); }
+
+	// Blueprint events. Instead of copies of the substep's state, they receive a step handle, valid only during the event, through which
+	// UMoverSimulationExtensionLibrary's nodes (Get StepHandle Input Data, Get / Set StepHandle Sync State Data, ...) copy just the structs a
+	// Blueprint asks for. The handle reaches the state the native callback receives, with the same access: read-only, except in On Post
+	// Movement. Native callbacks keep their parameter structs.
+
+	/**
+	 * Called when an activation starts, before this substep's movement. When Reason is State Applied, the activation is present in
+	 * state applied from outside the simulation tick, which already includes whatever its activation did: skip side effects such as
+	 * queueing instant movement effects or initializing its data. The parent call always receives the dispatch's own reason.
+	 * @param StepHandle	Pass to Get StepHandle Input Data, Get StepHandle Sync State Data and Get StepHandle Aux State Data to read
+	 *						this substep's input and starting state. Read-only here: only On Post Movement can set state. Valid only
+	 *						during this event.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = Mover, DisplayName = "On Activated")
+	UE_API void K2_OnActivated(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle, EMovementModifierActivationReason Reason);
+
+	/**
+	 * Called when an activation ends. When Reason is State Applied, the activation is absent from state applied from outside the
+	 * simulation tick, which already includes whatever its deactivation did: skip side effects such as queueing instant movement
+	 * effects. The parent call always receives the dispatch's own reason.
+	 * @param StepHandle	Pass to Get StepHandle Input Data, Get StepHandle Sync State Data and Get StepHandle Aux State Data to read
+	 *						this substep's input and starting state. Read-only here: only On Post Movement can set state. Valid only
+	 *						during this event.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = Mover, DisplayName = "On Deactivated")
+	UE_API void K2_OnDeactivated(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle, EMovementModifierDeactivationReason Reason);
+
+	/**
+	 * Called each substep before movement is generated.
+	 * @param StepHandle	Pass to Get StepHandle Input Data, Get StepHandle Sync State Data and Get StepHandle Aux State Data to read
+	 *						this substep's input and starting state. Read-only here: only On Post Movement can set state. Valid only
+	 *						during this event.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = Mover, DisplayName = "On Pre Movement")
+	UE_API void K2_OnPreMovement(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle);
+
+	/**
+	 * Called each substep after movement. The step handle's sync and aux state are the state movement produced, and this is the only
+	 * event that can change them, with Set StepHandle Sync State Data and Set StepHandle Aux State Data. Those replace single structs
+	 * in the state's collections, so the modifier group calling this event is never touched.
+	 * @param StepHandle	Pass to Get StepHandle Input Data, Get StepHandle Sync State Data and Get StepHandle Aux State Data to read
+	 *						the input and the state movement produced, and to Set StepHandle Sync State Data and Set StepHandle Aux
+	 *						State Data to change that state. Valid only during this event.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = Mover, DisplayName = "On Post Movement")
+	UE_API void K2_OnPostMovement(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle);
+
+	/** Returns true when the activation should end. By default, an activation ends once its DurationMs has elapsed. */
+	UFUNCTION(BlueprintNativeEvent, Category = Mover, DisplayName = "Is Finished")
+	UE_API bool K2_IsFinished(const FMoverTimeStep& TimeStep) const;
+
+	/**
+	 * Proposes this activation's move for the substep, generated from the starting state. Set OutProposedMove's Mix Mode to choose how
+	 * it combines with the other moves. Its Preferred Mode is only honored on the activation's first substep. Return false to propose
+	 * nothing. Only called for logic that implements IMoveProposer. The step handle reads the substep's starting state. May call Set
+	 * Active Modifier Data, but must not accumulate onto the data: see Set Active Modifier Data.
+	 * @param StepHandle	Pass to Get StepHandle Input Data, Get StepHandle Sync State Data and Get StepHandle Aux State Data to read
+	 *						this substep's input and starting state. Read-only here: only On Post Movement can set state. Valid only
+	 *						during this event.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = Mover, DisplayName = "Generate Move")
+	UE_API bool K2_GenerateMove(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle, UPARAM(ref) FProposedMove& OutProposedMove) const;
+
+	// The parent implementations run the native callbacks with the parameters of the dispatch in progress.
+	UE_API virtual void K2_OnActivated_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle, EMovementModifierActivationReason Reason);
+	UE_API virtual void K2_OnDeactivated_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle, EMovementModifierDeactivationReason Reason);
+	UE_API virtual void K2_OnPreMovement_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle);
+	UE_API virtual void K2_OnPostMovement_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle);
+	UE_API virtual bool K2_IsFinished_Implementation(const FMoverTimeStep& TimeStep) const;
+	UE_API virtual bool K2_GenerateMove_Implementation(const FMoverTimeStep& TimeStep, FMoverSimulationStepHandle StepHandle, FProposedMove& OutProposedMove) const;
+
+	/**
+	 * Copies the data of the activation being called back into OutData. Only valid inside this logic's events. The output must be
+	 * the activation's data type or one of its parent types. Const, so the const events (Generate Move, Is Finished) can call it.
+	 * @return false if no activation is in scope or the output type doesn't match.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, DisplayName = "Get Active Modifier Data", meta = (BlueprintProtected, CustomStructureParam = "OutData"))
+	UE_API bool K2_GetActiveModifierData(int32& OutData) const;
+	DECLARE_FUNCTION(execK2_GetActiveModifierData);
+
+	/**
+	 * Overwrites the data of the activation being called back with InData. Only valid inside this logic's events. The input must be the
+	 * activation's data type or one of its parent types. The activation's start time is kept, since the simulation owns it.
+	 *
+	 * Const so every event can call it, including Generate Move and Is Finished. Events can run more than once for the same simulation
+	 * time (a substep whose time is fully refunded, e.g. by a mode transition, is re-run without restoring the data), so write values
+	 * derived from the event's inputs rather than accumulating onto the previous data: no summing delta times, counting calls or
+	 * adding offsets. Derive elapsed time from the time step and the activation's StartSimTimeMs instead.
+	 * BlueprintPure = false because const callables otherwise default to pure, and a pure setter only runs when its return value is
+	 * read, once per read.
+	 * @return false if no activation is in scope or the input type doesn't match.
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, CustomThunk, Category = Mover, DisplayName = "Set Active Modifier Data", meta = (BlueprintProtected, CustomStructureParam = "InData"))
+	UE_API bool K2_SetActiveModifierData(const int32& InData) const;
+	DECLARE_FUNCTION(execK2_SetActiveModifierData);
+
+	/** Native counterpart of Get Active Modifier Data, for callers that only know the output's reflected type. */
+	UE_API bool ReadActiveModifierData(const UScriptStruct* DataType, void* OutData) const;
+
+	/** Native counterpart of Set Active Modifier Data, for callers that only know the input's reflected type. */
+	UE_API bool WriteActiveModifierData(const UScriptStruct* DataType, const void* InData) const;
 
 	UPROPERTY(EditDefaultsOnly, NoClear, Category = Mover, meta = (MetaStruct = "/Script/Mover.MovementModifierInstancedData"))
 	TObjectPtr<UScriptStruct> InstancedDataStructType;
 
+	/**
+	 * The callbacks dispatched to their Blueprint events instead of straight to the native virtuals. PostInitProperties adds every
+	 * event a Blueprint class implements. A native subclass may also set flags in its constructor, to route a natively implemented
+	 * event through the same ProcessEvent path a Blueprint takes (used to test that path without a Blueprint compiler).
+	 */
+	EMovementModifierScriptEvents ScriptDispatchedEvents = EMovementModifierScriptEvents::None;
+
 private:
 	friend class FScopedMovementModifierLogicContext;
+	friend struct FMovementModifierInstance;
+
+	// Called by FMovementModifierInstance inside the activation's execution scope. Each calls the Blueprint event if it is dispatched
+	// there, otherwise the native virtual.
+	void DispatchOnActivated(const FInstancedMovementModifierActivatedParams& Params);
+	void DispatchOnDeactivated(const FInstancedMovementModifierDeactivatedParams& Params);
+	void DispatchOnPreMovement(const FInstancedMovementModifierPreMovementParams& Params);
+	void DispatchOnPostMovement(const FInstancedMovementModifierPostMovementParams& Params);
+	bool DispatchIsFinished(const FMoverTimeStep& TimeStep) const;
+	bool DispatchGenerateMove(const IMoveProposer& MoveProposer, const FInstancedMovementModifierGenerateMoveParams& Params, FProposedMove& OutProposedMove) const;
+
+	/** Returns true if data of DataType can be read from or written to the activation in scope. Sets OutError otherwise. */
+	bool CanAccessActiveModifierDataAs(const UScriptStruct* DataType, FText& OutError) const;
+
 	TSharedPtr<FMovementModifierInstancedData> CurrentInstancedData;
+
+	// The parameters of the Blueprint dispatch in progress, for the events' parent implementations. Only set on the game thread, since
+	// logic with dispatched events never runs elsewhere.
+	const FInstancedMovementModifierActivatedParams* DispatchingActivatedParams = nullptr;
+	const FInstancedMovementModifierDeactivatedParams* DispatchingDeactivatedParams = nullptr;
+	const FInstancedMovementModifierPreMovementParams* DispatchingPreMovementParams = nullptr;
+	const FInstancedMovementModifierPostMovementParams* DispatchingPostMovementParams = nullptr;
+	mutable const FInstancedMovementModifierGenerateMoveParams* DispatchingGenerateMoveParams = nullptr;
 };
 
 /**
@@ -251,6 +474,14 @@ struct FMovementModifierInstance
 	UE_API void OnPreMovement(const FInstancedMovementModifierPreMovementParams& Params) const;
 	UE_API void OnPostMovement(const FInstancedMovementModifierPostMovementParams& Params) const;
 	UE_API bool IsFinished(const FMoverTimeStep& TimeStep) const;
+
+	/**
+	 * Has the logic propose this activation's move, if the logic implements IMoveProposer.
+	 * @param OutPriority The proposer's priority, for resolving conflicting overrides. Set only when a move is proposed.
+	 * @return true if a move was proposed. False if the logic isn't a proposer, or proposes nothing this substep.
+	 */
+	UE_API bool GenerateMove(const FInstancedMovementModifierGenerateMoveParams& Params, FProposedMove& OutProposedMove, uint8& OutPriority) const;
+
 	UE_API FMovementModifierInstance Clone() const;
 
 	/**
@@ -408,7 +639,7 @@ struct FMovementModifierInstanceGroup
 	/** Compares which modifiers are present and their per-instance data, so an in-place data change counts as a change. */
 	UE_API bool HasSameContents(const FMovementModifierInstanceGroup& Other) const;
 
-	/** True when this group differs from the authority enough to warrant a correction. */
+	/** True when this group differs from the authority enough to warrant a correction: which modifiers are active, not their data. */
 	UE_API bool ShouldReconcile(const FMovementModifierInstanceGroup& AuthorityGroup) const;
 
 	UE_API void NetSerialize(FArchive& Ar, uint8 MaxNumModifiersToSerialize = MAX_uint8);
