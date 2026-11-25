@@ -107,8 +107,14 @@ public:
 	 *   weights.
 	 * - Otherwise the lexically-first translator-authored animation targeting the actor's skeleton.
 	 * - Otherwise the skeleton's scene pose, if "Import Scene Pose" produced one.
+	 *
+	 * Only an animation the animation pipeline created an AnimSequence factory node for counts. It creates none for a
+	 * clip it rejects, for example one that is not frame-aligned at the import frame rate while Frame Alignment is None,
+	 * and such a clip is passed over for the next one in this order. An animation already on the scene node stays final
+	 * even if rejected. The choice is made while the pipelines run, before any asset exists, so an AnimSequence whose
+	 * asset then fails to import is not replaced.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (DisplayName = "Assign Animations to Skeletal Mesh Actors"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (DisplayName = "Assign Fallback Animations to Skeletal Mesh Actors", ToolTip = "If enabled, assign an imported animation to each skeletal mesh actor that has no animation set up by the source file. This only fills a gap; it never replaces an animation that was already provided."))
 	bool bAssignAnimationsToSkeletalMeshActors = false;
 
 	/* If enabled, animations assigned to skeletal-mesh actors during a scene import start playing at runtime. Whether they loop follows the animation pipeline's Loop option. */

@@ -46,8 +46,9 @@ namespace UE::Interchange::PipelineHelper
 	 * differs: the level pipeline puts the result on an actor factory node, the scene graph pipeline on a mesh entity
 	 * component factory node.
 	 *
-	 * Default-constructed means "no assignment available", which is what a pipeline whose assign option is off should
-	 * hold: Resolve is total and then simply returns what the scene node already carried.
+	 * A default-constructed resolver has indexed no tracks, so it never picks an animation of its own: Resolve then only
+	 * returns the AnimSequence of an animation already on the scene node (one the translator bound, or a morph pose), or
+	 * null. A pipeline whose assign option is off holds one of these, so those existing animations still reach the mesh.
 	 */
 	struct FAnimationAssignmentResolver
 	{
@@ -56,34 +57,37 @@ namespace UE::Interchange::PipelineHelper
 		/**
 		 * Indexes every animation track in the container. Which indexes come out non-empty follows from the import
 		 * context, because the animation pipeline only synthesizes some of the track kinds in each: a scene import has
-		 * no rigid-converted track, so RigidAnimatedSceneNodeToTrackUid stays empty there without the caller saying so.
+		 * no rigid-converted track, so RigidAnimatedSceneNodeToTrackUids stays empty there without the caller saying so.
 		 */
 		INTERCHANGEPIPELINES_API explicit FAnimationAssignmentResolver(const UInterchangeBaseNodeContainer& InNodeContainer);
 
 		/**
-		 * Returns the translated animation-track uid the mesh should play, empty for none.
+		 * Returns the AnimSequence factory node the mesh should play, or null for none.
+		 *
+		 * Candidate tracks are tried in precedence order, and the first one with an AnimSequence factory node for
+		 * MeshFactoryNode's skeleton occurrence wins (see FindAnimSequenceFactoryNodeForMesh). A track can have none,
+		 * because the animation pipeline creates none for a clip it rejects, so this only finds anything once that
+		 * pipeline has run. Whether the factory then manages to create the asset is not known yet.
 		 *
 		 * bOutAssigned, when asked for, is true only where the result replaced what SceneNode carried. That is what a
 		 * caller needs to tell an animation it chose from one the translator bound itself, before stamping anything of
 		 * its own onto it.
 		 */
-		INTERCHANGEPIPELINES_API FString Resolve(const UInterchangeSceneNode& SceneNode, const UInterchangeBaseNode& TranslatedAssetNode, bool* bOutAssigned = nullptr) const;
+		INTERCHANGEPIPELINES_API const UInterchangeAnimSequenceFactoryNode* Resolve(const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeSceneNode& SceneNode, const UInterchangeBaseNode& TranslatedAssetNode, const UInterchangeFactoryBaseNode* MeshFactoryNode, bool* bOutAssigned = nullptr) const;
 
 	private:
-		const UInterchangeBaseNodeContainer* NodeContainer = nullptr;
-
-		/** Skeleton root joint uid -> lexically-first translator-authored animation track targeting it. */
-		TMap<FString, FString> SkeletonToFirstAnimationTrackUid;
+		/** Skeleton root joint uid -> translator-authored animation tracks targeting it, in lexical order. */
+		TMap<FString, TArray<FString>> SkeletonToAnimationTrackUids;
 
 		/** Skeleton root joint uid -> its synthesized scene-pose clip, the fallback when no real animation targets it. */
 		TMap<FString, FString> SkeletonToScenePoseTrackUid;
 
 		/**
-		 * Animated scene node uid -> rigid-converted animation track uid, for meshes promoted to skeletal by
-		 * bConvertStaticsWithAnimatedTransformToSkeletals. Those carry no skeleton dependency to key the map above
-		 * with, so they are matched on the animation instead.
+		 * Animated scene node uid -> rigid-converted animation tracks animating it, in lexical order, for meshes promoted
+		 * to skeletal by bConvertStaticsWithAnimatedTransformToSkeletals. Those carry no skeleton dependency to key the
+		 * map above with, so they are matched on the animation instead.
 		 */
-		TMap<FString, FString> RigidAnimatedSceneNodeToTrackUid;
+		TMap<FString, TArray<FString>> RigidAnimatedSceneNodeToTrackUids;
 	};
 
 	void ShowModalDialog(TSharedRef<SInterchangeBaseConflictWidget> ConflictWidget, const FText& Title, const FVector2D& WindowSize);

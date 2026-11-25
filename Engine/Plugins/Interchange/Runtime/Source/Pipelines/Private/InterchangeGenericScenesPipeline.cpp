@@ -803,29 +803,21 @@ void UInterchangeGenericLevelPipeline::SetUpActorFactoryNode(UInterchangeActorFa
 			}
 
 			bool bAnimationAssigned = false;
-			const FString AnimationAssetUidToPlay = AnimationAssignment.Resolve(*SceneNode, *TranslatedAssetNode, &bAnimationAssigned);
-
-			if (!AnimationAssetUidToPlay.IsEmpty())
+			if (const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = AnimationAssignment.Resolve(*BaseNodeContainer, *SceneNode, *TranslatedAssetNode, AssetFactoryNode, &bAnimationAssigned))
 			{
-				//AnimationAssetUidToPlay is a *translated* skeletal-animation-track uid. Resolve it to the AnimSequence
-				//factory node here and store that uid instead, so the factory node never carries a translated uid and
-				//the consumer does not have to rebuild the factory uid itself.
-				if (const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = UE::Interchange::PipelineHelper::FindAnimSequenceFactoryNodeForMesh(*BaseNodeContainer, AnimationAssetUidToPlay, AssetFactoryNode))
+				const FString AnimSequenceFactoryNodeUid = AnimSequenceFactoryNode->GetUniqueID();
+				MeshActorFactoryNode->SetCustomAnimationAssetUidToPlay(AnimSequenceFactoryNodeUid);
+
+				//The consumer loads the UAnimSequence through that factory node's ReferenceObject, so declare the
+				//ordering instead of relying on the PreCompletion barrier to make it accidentally true.
+				//The AnimSequence already depends on the skeletal mesh and the skeleton, so this stays acyclic.
+				MeshActorFactoryNode->AddFactoryDependencyUid(AnimSequenceFactoryNodeUid);
+
+				//Only for an animation we assigned: one the translator bound itself keeps its paused, pre-existing
+				//play state.
+				if (bAnimationAssigned)
 				{
-					const FString AnimSequenceFactoryNodeUid = AnimSequenceFactoryNode->GetUniqueID();
-					MeshActorFactoryNode->SetCustomAnimationAssetUidToPlay(AnimSequenceFactoryNodeUid);
-
-					//The consumer loads the UAnimSequence through that factory node's ReferenceObject, so declare the
-					//ordering instead of relying on the PreCompletion barrier to make it accidentally true.
-					//The AnimSequence already depends on the skeletal mesh and the skeleton, so this stays acyclic.
-					MeshActorFactoryNode->AddFactoryDependencyUid(AnimSequenceFactoryNodeUid);
-
-					//Only for an animation we assigned: one the translator bound itself keeps its paused, pre-existing
-					//play state.
-					if (bAnimationAssigned)
-					{
-						MeshActorFactoryNode->SetCustomAutoPlayAnimation(bAutoPlayAssignedAnimations);
-					}
+					MeshActorFactoryNode->SetCustomAutoPlayAnimation(bAutoPlayAssignedAnimations);
 				}
 			}
 

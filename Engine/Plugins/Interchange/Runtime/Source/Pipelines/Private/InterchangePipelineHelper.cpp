@@ -68,13 +68,6 @@ namespace UE::Interchange::PipelineHelper
 			return nullptr;
 		}
 
-		//A single occurrence needs no disambiguation, which also covers the tracks that never went through the
-		//per-skeleton loop and so carry no SkeletonFactoryNodeUid to match on.
-		if (Candidates.Num() == 1)
-		{
-			return Candidates[0];
-		}
-
 		//The mesh declares its skeleton as a factory dependency; that is the only place the pairing is recorded.
 		FString MeshSkeletonFactoryNodeUid;
 		if (MeshFactoryNode)
@@ -93,15 +86,29 @@ namespace UE::Interchange::PipelineHelper
 			}
 		}
 
+		//Without a known skeleton there is nothing to match on, so only an unambiguous single occurrence is taken.
 		if (MeshSkeletonFactoryNodeUid.IsEmpty())
 		{
-			return nullptr;
+			return Candidates.Num() == 1 ? Candidates[0] : nullptr;
 		}
 
+		//A single occurrence still has to be built for this mesh's skeleton. A rigid-converted track takes the skeleton of
+		//its first animated node, but is indexed for every node it animates, and those can sit in another hierarchy with
+		//a skeleton of its own.
 		for (UInterchangeAnimSequenceFactoryNode* Candidate : Candidates)
 		{
 			FString CandidateSkeletonFactoryNodeUid;
-			if (Candidate->GetCustomSkeletonFactoryNodeUid(CandidateSkeletonFactoryNodeUid) && CandidateSkeletonFactoryNodeUid == MeshSkeletonFactoryNodeUid)
+			if (!Candidate->GetCustomSkeletonFactoryNodeUid(CandidateSkeletonFactoryNodeUid))
+			{
+				//Tracks that never went through the per-skeleton loop carry no uid to match on.
+				if (Candidates.Num() == 1)
+				{
+					return Candidate;
+				}
+				continue;
+			}
+
+			if (CandidateSkeletonFactoryNodeUid == MeshSkeletonFactoryNodeUid)
 			{
 				return Candidate;
 			}
@@ -111,7 +118,6 @@ namespace UE::Interchange::PipelineHelper
 	}
 
 	FAnimationAssignmentResolver::FAnimationAssignmentResolver(const UInterchangeBaseNodeContainer& InNodeContainer)
-		: NodeContainer(&InNodeContainer)
 	{
 		InNodeContainer.IterateNodesOfType<UInterchangeSkeletalAnimationTrackNode>(
 			[this](const FString& NodeUid, UInterchangeSkeletalAnimationTrackNode* TrackNode)
@@ -133,15 +139,11 @@ namespace UE::Interchange::PipelineHelper
 					TrackNode->GetSceneNodeAnimationPayloadKeys(AnimatedSceneNodePayloadKeyUids, AnimatedSceneNodePayloadKeyTypes);
 
 					//One converted track covers every transform track of its set, so many scene nodes share one track uid.
-					//That is the intent - a single AnimSequence for the whole rigid hierarchy - and the tie-break only
-					//matters if two separate track sets animate the same node.
+					//That is the intent - a single AnimSequence for the whole rigid hierarchy. A node only collects several
+					//tracks when separate track sets animate it.
 					for (const TPair<FString, FString>& AnimatedSceneNodePayloadKeyUid : AnimatedSceneNodePayloadKeyUids)
 					{
-						FString& BestTrackUid = RigidAnimatedSceneNodeToTrackUid.FindOrAdd(AnimatedSceneNodePayloadKeyUid.Key);
-						if (BestTrackUid.IsEmpty() || TrackUid < BestTrackUid)
-						{
-							BestTrackUid = TrackUid;
-						}
+						RigidAnimatedSceneNodeToTrackUids.FindOrAdd(AnimatedSceneNodePayloadKeyUid.Key).Add(TrackUid);
 					}
 					return;
 				}
@@ -168,59 +170,78 @@ namespace UE::Interchange::PipelineHelper
 					return;
 				}
 
-				FString& BestTrackUid = SkeletonToFirstAnimationTrackUid.FindOrAdd(SkeletonRootUid);
-				if (BestTrackUid.IsEmpty() || TrackUid < BestTrackUid)
-				{
-					BestTrackUid = TrackUid;
-				}
+				SkeletonToAnimationTrackUids.FindOrAdd(SkeletonRootUid).Add(TrackUid);
 			});
+
+		//Lexical order is the tie-break between candidates of equal precedence, so it does not depend on the container's
+		//iteration order.
+		for (TPair<FString, TArray<FString>>& SkeletonAndTrackUids : SkeletonToAnimationTrackUids)
+		{
+			SkeletonAndTrackUids.Value.Sort();
+		}
+		for (TPair<FString, TArray<FString>>& SceneNodeAndTrackUids : RigidAnimatedSceneNodeToTrackUids)
+		{
+			SceneNodeAndTrackUids.Value.Sort();
+		}
 	}
 
-	FString FAnimationAssignmentResolver::Resolve(const UInterchangeSceneNode& SceneNode, const UInterchangeBaseNode& TranslatedAssetNode, bool* bOutAssigned) const
+	const UInterchangeAnimSequenceFactoryNode* FAnimationAssignmentResolver::Resolve(const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeSceneNode& SceneNode, const UInterchangeBaseNode& TranslatedAssetNode, const UInterchangeFactoryBaseNode* MeshFactoryNode, bool* bOutAssigned) const
 	{
 		if (bOutAssigned)
 		{
 			*bOutAssigned = false;
 		}
 
-		FString AnimationAssetUidToPlay;
-		if (!SceneNode.GetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay))
-		{
-			AnimationAssetUidToPlay.Reset();
-		}
-
 		//Whatever already sits on the scene node wins outright: either the translator bound it, which is not ours to
-		//second-guess, or it is the morph pose the animation pipeline put there, which outranks everything below.
-		if (!AnimationAssetUidToPlay.IsEmpty())
+		//second-guess, or it is the morph pose the animation pipeline put there, which outranks everything below. That
+		//holds even when the animation pipeline rejected its clip, since filling the gap would replace an animation that
+		//was provided.
+		FString AnimationAssetUidToPlay;
+		if (SceneNode.GetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay) && !AnimationAssetUidToPlay.IsEmpty())
 		{
-			return AnimationAssetUidToPlay;
-		}
-
-		if (!NodeContainer)
-		{
-			//Default-constructed: nothing to assign from.
-			return {};
+			return FindAnimSequenceFactoryNodeForMesh(NodeContainer, AnimationAssetUidToPlay, MeshFactoryNode);
 		}
 
 		const UInterchangeMeshBaseNode* MeshNode = Cast<UInterchangeMeshBaseNode>(&TranslatedAssetNode);
 		if (!MeshNode)
 		{
-			return {};
+			return nullptr;
 		}
 
-		const FString* TrackUidToAssign = nullptr;
+		//A candidate only counts if the animation pipeline created an AnimSequence factory node for it. It creates none
+		//for a clip it rejects (e.g. one that is not frame-aligned while Frame Alignment is None).
+		auto FindFirstWithFactoryNode = [&NodeContainer, MeshFactoryNode](TConstArrayView<FString> TrackUids) -> const UInterchangeAnimSequenceFactoryNode*
+			{
+				for (const FString& TrackUid : TrackUids)
+				{
+					if (const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = FindAnimSequenceFactoryNodeForMesh(NodeContainer, TrackUid, MeshFactoryNode))
+					{
+						return AnimSequenceFactoryNode;
+					}
+				}
+				return nullptr;
+			};
+
+		const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNodeToAssign = nullptr;
 
 		FString SkeletonDependencyUid;
 		if (MeshNode->GetSkeletonDependencyUid(SkeletonDependencyUid) && !SkeletonDependencyUid.IsEmpty())
 		{
 			//A real animation for this skeleton, or failing that the pose the mesh was authored in.
-			TrackUidToAssign = SkeletonToFirstAnimationTrackUid.Find(SkeletonDependencyUid);
-			if (!TrackUidToAssign)
+			if (const TArray<FString>* TrackUids = SkeletonToAnimationTrackUids.Find(SkeletonDependencyUid))
 			{
-				TrackUidToAssign = SkeletonToScenePoseTrackUid.Find(SkeletonDependencyUid);
+				AnimSequenceFactoryNodeToAssign = FindFirstWithFactoryNode(*TrackUids);
+			}
+
+			if (!AnimSequenceFactoryNodeToAssign)
+			{
+				if (const FString* ScenePoseTrackUid = SkeletonToScenePoseTrackUid.Find(SkeletonDependencyUid))
+				{
+					AnimSequenceFactoryNodeToAssign = FindAnimSequenceFactoryNodeForMesh(NodeContainer, *ScenePoseTrackUid, MeshFactoryNode);
+				}
 			}
 		}
-		else if (!RigidAnimatedSceneNodeToTrackUid.IsEmpty())
+		else if (!RigidAnimatedSceneNodeToTrackUids.IsEmpty())
 		{
 			//No skeleton on the translated mesh. Usually a plain static mesh, but it is also how an animated static mesh
 			//promoted by bConvertStaticsWithAnimatedTransformToSkeletals looks: the promotion happens in the mesh
@@ -233,31 +254,28 @@ namespace UE::Interchange::PipelineHelper
 			//
 			//Skipped entirely when no rigid-converted track exists, which is every scene import: otherwise each plain
 			//static mesh would walk its whole ancestry to find nothing.
+			//
+			//An ancestor whose clips were all rejected does not end the walk: an animated ancestor further up moves this
+			//mesh too.
 			for (FString AncestorUid = SceneNode.GetUniqueID();
-				!AncestorUid.IsEmpty() && !AncestorUid.Equals(UInterchangeBaseNode::InvalidNodeUid());)
+				!AnimSequenceFactoryNodeToAssign && !AncestorUid.IsEmpty() && !AncestorUid.Equals(UInterchangeBaseNode::InvalidNodeUid());)
 			{
-				if (const FString* RigidTrackUid = RigidAnimatedSceneNodeToTrackUid.Find(AncestorUid))
+				if (const TArray<FString>* RigidTrackUids = RigidAnimatedSceneNodeToTrackUids.Find(AncestorUid))
 				{
-					TrackUidToAssign = RigidTrackUid;
-					break;
+					AnimSequenceFactoryNodeToAssign = FindFirstWithFactoryNode(*RigidTrackUids);
 				}
 
-				const UInterchangeBaseNode* AncestorNode = NodeContainer->GetNode(AncestorUid);
+				const UInterchangeBaseNode* AncestorNode = NodeContainer.GetNode(AncestorUid);
 				AncestorUid = AncestorNode ? AncestorNode->GetParentUid() : FString();
 			}
 		}
 
-		if (!TrackUidToAssign)
-		{
-			//Genuinely a static mesh, or a skeleton with nothing targeting it and no pose clip of its own.
-			return {};
-		}
-
-		if (bOutAssigned)
+		//Null here is genuinely a static mesh, or a skeleton with no accepted clip targeting it and no pose clip of its own.
+		if (AnimSequenceFactoryNodeToAssign && bOutAssigned)
 		{
 			*bOutAssigned = true;
 		}
-		return *TrackUidToAssign;
+		return AnimSequenceFactoryNodeToAssign;
 	}
 
 	void ShowModalDialog(TSharedRef<SInterchangeBaseConflictWidget> ConflictWidget, const FText& Title, const FVector2D& WindowSize)
