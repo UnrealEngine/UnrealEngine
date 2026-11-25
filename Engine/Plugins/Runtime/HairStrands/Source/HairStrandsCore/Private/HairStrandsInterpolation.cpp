@@ -155,7 +155,8 @@ FGroomCacheResources CreateGroomCacheBuffer(FRDGBuilder& GraphBuilder, FGroomCac
 				InVertexData.PointsPosition.GetData(),
 				DataSizeInBytes,
 				ERDGInitialDataFlags::None);
-			GraphBuilder.QueueBufferExtraction(PositionBuffer, &InVertexData.PositionBuffer);
+			// Not QueueBufferExtraction: it writes at graph execution, after the caller released the cache lock and the frame may be unmapped
+			InVertexData.PositionBuffer = GraphBuilder.ConvertToExternalBuffer(PositionBuffer);
 		}
 		else
 		{
@@ -178,7 +179,7 @@ FGroomCacheResources CreateGroomCacheBuffer(FRDGBuilder& GraphBuilder, FGroomCac
 				InVertexData.PointsRadius.GetData(),
 				RadiusDataSizeInBytes,
 				ERDGInitialDataFlags::None);
-			GraphBuilder.QueueBufferExtraction(RadiusBuffer, &InVertexData.RadiusBuffer);
+			InVertexData.RadiusBuffer = GraphBuilder.ConvertToExternalBuffer(RadiusBuffer);
 		}
 		else
 		{
@@ -1980,8 +1981,15 @@ void CreateHairStrandsDebugAttributeBuffer(FRDGBuilder& GraphBuilder, FRDGExtern
 
 EGroomCacheType GetHairInstanceCacheType(const FHairGroupInstance* Instance)
 {
-	const bool bHasValidGroomCacheBuffers = Instance->Debug.GroomCacheBuffers.IsValid() && 
-		Instance->Debug.GroomCacheBuffers->GetCurrentFrameBuffer().GroupsData.IsValidIndex(Instance->Debug.GroupIndex) && 
-		Instance->Debug.GroomCacheBuffers->GetNextFrameBuffer().GroupsData.IsValidIndex(Instance->Debug.GroupIndex);
+	IGroomCacheBuffers* Buffers = Instance->Debug.GroomCacheBuffers.Get();
+	if (!Buffers)
+	{
+		return EGroomCacheType::None;
+	}
+	// The game thread unmaps the frames under this lock (FGroomCacheStreamedBuffers). Recursive: callers using the frames hold it too.
+	FScopeLock Lock(Buffers->GetCriticalSection());
+	const bool bHasValidGroomCacheBuffers =
+		Buffers->GetCurrentFrameBuffer().GroupsData.IsValidIndex(Instance->Debug.GroupIndex) &&
+		Buffers->GetNextFrameBuffer().GroupsData.IsValidIndex(Instance->Debug.GroupIndex);
 	return bHasValidGroomCacheBuffers ? Instance->Debug.GroomCacheType : EGroomCacheType::None;
 }
