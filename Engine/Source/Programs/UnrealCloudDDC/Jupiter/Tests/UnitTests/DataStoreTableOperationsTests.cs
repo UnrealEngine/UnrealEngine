@@ -179,7 +179,7 @@ public class DataStoreTableOperationsTests
 		public Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
 			=> throw new NotSupportedException();
 
-		public Task<bool> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken)
+		public Task<DataStoreMergeOutcome> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken)
 			=> throw new NotSupportedException();
 	}
 }

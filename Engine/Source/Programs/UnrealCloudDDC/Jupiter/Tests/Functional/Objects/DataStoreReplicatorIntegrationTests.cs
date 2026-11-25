@@ -169,7 +169,7 @@ namespace Jupiter.FunctionalTests.Replication
 				entered.SetResult();
 				await release.Task.WaitAsync(token);
 				return true;
-			}, default);
+			}, null, default);
 			IConnectionMultiplexer redis = Server.Services.GetRequiredService<IConnectionMultiplexer>();
 			ProfilingSession profiling = new();
 			try
@@ -322,7 +322,7 @@ namespace Jupiter.FunctionalTests.Replication
 			{
 				await File.WriteAllBytesAsync(file.FullName, bytes, token);
 				return true;
-			}, default);
+			}, null, default);
 
 		[TestMethod]
 		public async Task LegacyRedisAppendAcknowledgesAtomicExpiryBeforeRecentPublicationAsync()

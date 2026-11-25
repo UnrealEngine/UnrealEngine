@@ -4,12 +4,14 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Serialization;
 using Jupiter.Controllers;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
@@ -29,6 +31,7 @@ namespace Jupiter.FunctionalTests.Replication;
 [DoNotParallelize]
 public class DataStoreReplicationMetricsTests : FunctionalTestBase
 {
+	private const string MergeRecords = "datastore-replication.merge.records";
 	private const string Lag = "datastore-replication.oldest-outstanding-age";
 	private const string Age = "datastore-replication.inventory-age";
 	private const string Coverage = "datastore-replication.inventory-coverage";
@@ -256,7 +259,129 @@ public class DataStoreReplicationMetricsTests : FunctionalTestBase
 		Assert.AreEqual(1, gauges[Coverage]);
 	}
 
-	private DataStoreReplicator CreateReplicator(Mock<HttpMessageHandler> handler, DataStoreReplicationMode mode, Meter meter, TimeProvider? clock = null, TimeSpan? maxSegmentAge = null)
+	[TestMethod]
+	[DataRow(DataStoreReplicationMode.Merge)]
+	[DataRow(DataStoreReplicationMode.Seed)]
+	public async Task CountsRecordOutcomesOnlyForMergeModeAsync(DataStoreReplicationMode mode)
+	{
+		using Meter meter = new(nameof(DataStoreReplicationMetricsTests));
+		ConcurrentQueue<Measurement> measurements = new();
+		using MeterListener listener = Listen(meter, measurements, new(), MergeRecords);
+		byte[] bytes = CidSegment(malformed: false);
+		DataStoreSegmentReplicationLogEvent segment = Segment(bytes, 180);
+		Mock<HttpMessageHandler> handler = Handler(bytes, segment);
+		using DataStoreReplicator replicator = CreateReplicator(handler, mode, meter);
+		Assert.IsTrue(await replicator.TriggerNewReplicationsAsync());
+		Assert.IsFalse(await replicator.TriggerNewReplicationsAsync());
+		if (mode == DataStoreReplicationMode.Seed)
+		{
+			Assert.HasCount(0, measurements);
+		}
+		else
+		{
+			AssertMergeMeasurements(measurements, TableType.Cid, "inserted", "noop");
+		}
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task CompletesMergeAndReceiptWhenMetricListenerThrowsAsync(bool cancellationException)
+	{
+		using Meter meter = new(nameof(DataStoreReplicationMetricsTests));
+		ConcurrentQueue<Measurement> measurements = new();
+		using MeterListener listener = Listen(meter, measurements, new(), MergeRecords);
+		listener.SetMeasurementEventCallback<long>((instrument, value, tags, state) =>
+		{
+			measurements.Enqueue(new(instrument, value, tags.ToArray()));
+			throw cancellationException ? new OperationCanceledException("Metric listener failed.") : new InvalidOperationException("Metric listener failed.");
+		});
+		byte[] bytes = CidSegment(malformed: false);
+		DataStoreSegmentReplicationLogEvent segment = Segment(bytes, 180);
+		Mock<HttpMessageHandler> handler = Handler(bytes, segment);
+		using DataStoreReplicator replicator = CreateReplicator(handler, DataStoreReplicationMode.Merge, meter);
+
+		Assert.IsTrue(await replicator.TriggerNewReplicationsAsync());
+		AssertMergeMeasurements(measurements, TableType.Cid, "inserted", "noop");
+		Assert.IsFalse(await replicator.TriggerNewReplicationsAsync());
+		AssertMergeMeasurements(measurements, TableType.Cid, "inserted", "noop");
+		handler.VerifyRequest(Url(segment), Times.Once());
+	}
+
+	[TestMethod]
+	public async Task ReportsRecordsBeforeALaterRecordFailsAsync()
+	{
+		using Meter meter = new(nameof(DataStoreReplicationMetricsTests));
+		ConcurrentQueue<Measurement> measurements = new();
+		using MeterListener listener = Listen(meter, measurements, new(), MergeRecords);
+		byte[] bytes = CidSegment(malformed: true);
+		DataStoreSegmentReplicationLogEvent segment = Segment(bytes, 180);
+		Mock<HttpMessageHandler> handler = Handler(bytes, segment);
+		using DataStoreReplicator replicator = CreateReplicator(handler, DataStoreReplicationMode.Merge, meter);
+		Assert.IsFalse(await replicator.TriggerNewReplicationsAsync());
+		AssertMergeMeasurements(measurements, TableType.Cid, "inserted");
+		Assert.IsFalse(await replicator.TriggerNewReplicationsAsync());
+		AssertMergeMeasurements(measurements, TableType.Cid, "inserted", "noop");
+	}
+
+	[TestMethod]
+	public async Task CountsRefInsertionUpdateAndNoOpAsync()
+	{
+		using Meter meter = new(nameof(DataStoreReplicationMetricsTests));
+		ConcurrentQueue<Measurement> measurements = new();
+		using MeterListener listener = Listen(meter, measurements, new(), MergeRecords);
+		DataStoreRefRecord original = new(BlobId.FromBlob(new byte[] { 1 }), new byte[] { 1 })
+		{
+			Metadata = new(CbObjectId.Parse("000000000000000000000001"), DateTime.UtcNow.Ticks, false, false),
+		};
+		DataStoreRefRecord updated = original with { Metadata = original.Metadata with { IsFinalized = true } };
+		byte[] bytes = RecordSegment(DataStoreRefRecord.Serialize(original), DataStoreRefRecord.Serialize(updated), DataStoreRefRecord.Serialize(updated));
+		DataStoreSegmentReplicationLogEvent segment = Segment(bytes, 180);
+		segment.Type = TableType.Ref;
+		segment.Keyspace = new KeyspaceId(Namespace);
+		Mock<HttpMessageHandler> handler = Handler(bytes, segment);
+		using DataStoreReplicator replicator = CreateReplicator(handler, DataStoreReplicationMode.Merge, meter, tableType: TableType.Ref);
+		Assert.IsTrue(await replicator.TriggerNewReplicationsAsync());
+		AssertMergeMeasurements(measurements, TableType.Ref, "inserted", "updated", "noop");
+	}
+
+	private static byte[] CidSegment(bool malformed)
+	{
+		byte[] payload = DataStoreCidRecord.Serialize(new(BlobId.FromBlob(new byte[] { 1 })));
+		return RecordSegment(payload, malformed ? new byte[1] : payload);
+	}
+
+	private static byte[] RecordSegment(params byte[][] records)
+	{
+		using MemoryStream stream = new();
+		new CbObjectStreamHeader().WriteToStream(stream);
+		using BinaryWriter writer = new(stream);
+		foreach (byte[] record in records)
+		{
+			writer.Write(new byte[20]);
+			writer.Write(record.Length);
+			writer.Write(record);
+		}
+		return stream.ToArray();
+	}
+
+	private static void AssertMergeMeasurements(ConcurrentQueue<Measurement> measurements, TableType tableType, params string[] outcomes)
+	{
+		AssertMeasurements(measurements, outcomes.Length);
+		int index = 0;
+		foreach (Measurement measurement in measurements)
+		{
+			Assert.AreEqual(MergeRecords, measurement.Instrument.Name);
+			Assert.AreEqual("{record}", measurement.Instrument.Unit);
+			Dictionary<string, object?> tags = measurement.Tags.ToDictionary(tag => tag.Key, tag => tag.Value);
+			Assert.HasCount(5, tags);
+			Assert.AreEqual(tableType.ToString(), tags["datastore.table_type"]);
+			Assert.AreEqual(tableType == TableType.Ref ? Namespace : "default", tags["keyspace"]);
+			Assert.AreEqual(outcomes[index++], tags["outcome"]);
+		}
+	}
+
+	private DataStoreReplicator CreateReplicator(Mock<HttpMessageHandler> handler, DataStoreReplicationMode mode, Meter meter, TimeProvider? clock = null, TimeSpan? maxSegmentAge = null, TableType tableType = TableType.Cid)
 	{
 		ReplicatorSettings settings = new()
 		{
@@ -265,7 +390,7 @@ public class DataStoreReplicationMetricsTests : FunctionalTestBase
 			ReplicatorName = ReplicatorName,
 			Version = ReplicatorVersion.DataStore,
 			DataStoreReplicationMode = mode,
-			DataStoreTableTypes = new[] { "Cid" },
+			DataStoreTableTypes = new[] { tableType.ToString() },
 			MaxParallelReplications = 2,
 		};
 		if (maxSegmentAge.HasValue)
@@ -285,14 +410,14 @@ public class DataStoreReplicationMetricsTests : FunctionalTestBase
 	}
 
 	private static string Url(DataStoreSegmentReplicationLogEvent segment)
-		=> $"http://localhost/api/v1/replication-log/datastore/Cid/default/ab/{segment.SegmentId}";
+		=> $"http://localhost/api/v1/replication-log/datastore/{segment.Type}/{segment.Keyspace}/{segment.Prefix}/{segment.SegmentId}";
 
 	private static Mock<HttpMessageHandler> Handler(byte[] bytes, params DataStoreSegmentReplicationLogEvent[] segments)
 	{
 		Mock<HttpMessageHandler> handler = new();
-		handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/Cid/prefixes?namespace={Namespace}")
-			.ReturnsResponse(JsonSerializer.Serialize(new DataStoreReplicationPartitions(new List<DataStoreReplicationPartition> { new(new KeyspaceId("default"), "ab") })), "application/json");
-		handler.SetupRequest("http://localhost/api/v1/replication-log/datastore/Cid/default/ab/segments")
+		handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{segments[0].Type}/prefixes?namespace={Namespace}")
+			.ReturnsResponse(JsonSerializer.Serialize(new DataStoreReplicationPartitions(new List<DataStoreReplicationPartition> { new(segments[0].Keyspace, segments[0].Prefix) })), "application/json");
+		handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{segments[0].Type}/{segments[0].Keyspace}/{segments[0].Prefix}/segments")
 			.ReturnsResponse(JsonSerializer.Serialize(new DataStoreSegmentReplicationLogEvents(segments.ToList())), "application/json");
 		foreach (DataStoreSegmentReplicationLogEvent segment in segments)
 		{
@@ -301,12 +426,12 @@ public class DataStoreReplicationMetricsTests : FunctionalTestBase
 		return handler;
 	}
 
-	private static MeterListener Listen(Meter meter, ConcurrentQueue<Measurement> measurements, ConcurrentDictionary<string, double> gauges)
+	private static MeterListener Listen(Meter meter, ConcurrentQueue<Measurement> measurements, ConcurrentDictionary<string, double> gauges, string counter = "datastore-replication.completed")
 	{
 		MeterListener listener = new();
 		listener.InstrumentPublished = (instrument, subscriber) =>
 		{
-			if (instrument.Meter.Name == meter.Name && (instrument.Name == "datastore-replication.completed" || instrument is ObservableGauge<double>))
+			if (instrument.Meter.Name == meter.Name && (instrument.Name == counter || instrument is ObservableGauge<double>))
 			{
 				subscriber.EnableMeasurementEvents(instrument);
 			}

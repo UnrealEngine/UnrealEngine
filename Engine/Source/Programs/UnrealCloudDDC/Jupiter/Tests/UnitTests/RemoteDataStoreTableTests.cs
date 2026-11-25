@@ -219,6 +219,135 @@ public class RemoteDataStoreTableTests
 	}
 
 	[TestMethod]
+	[DataRow(false, null, DataStoreMergeOutcome.NoOp)]
+	[DataRow(true, null, DataStoreMergeOutcome.Changed)]
+	[DataRow(false, false, DataStoreMergeOutcome.NoOp)]
+	[DataRow(true, false, DataStoreMergeOutcome.Updated)]
+	[DataRow(true, true, DataStoreMergeOutcome.Inserted)]
+	public async Task MergeClassifiesNewAndLegacyResponsesAsync(bool changed, bool? inserted, DataStoreMergeOutcome expected)
+	{
+		using Handler handler = new((_, _) => Task.FromResult(ModelResponse(new DataStoreMergeResponse
+		{
+			Changed = [changed], Inserted = inserted.HasValue ? [inserted.Value] : null,
+		})));
+		Assert.AreEqual(expected, await Table(handler).MergeAsync(s_keyspace, "ab", s_key, s_record, default));
+	}
+
+	[TestMethod]
+	[DataRow(false, DataStoreMergeOutcome.NoOp)]
+	[DataRow(true, DataStoreMergeOutcome.Changed)]
+	public async Task MergeAcceptsLegacyResponseWithoutInsertedFieldAsync(bool changed, DataStoreMergeOutcome expected)
+	{
+		CbWriter writer = new();
+		writer.BeginObject();
+		writer.BeginArray("changed");
+		writer.WriteBoolValue(changed);
+		writer.EndArray();
+		writer.EndObject();
+		byte[] bytes = writer.ToByteArray();
+		Assert.IsFalse(new CbObject(bytes)["inserted"].HasValue());
+		using Handler handler = new((_, _) => Task.FromResult(CompactBinaryResponse(bytes)));
+		Assert.AreEqual(expected, await Table(handler).MergeAsync(s_keyspace, "ab", s_key, s_record, default));
+	}
+
+	[TestMethod]
+	[DataRow("changed", false, false)]
+	[DataRow("changed", false, true)]
+	[DataRow("inserted", false, false)]
+	[DataRow("inserted", false, true)]
+	[DataRow("inserted", true, false)]
+	[DataRow("inserted", true, true)]
+	public async Task MergeRejectsDuplicateResultFieldsAsync(string fieldName, bool firstNull, bool secondMalformed)
+	{
+		CbWriter writer = new();
+		writer.BeginObject();
+		if (fieldName != "changed")
+		{
+			writer.BeginArray("changed");
+			writer.WriteBoolValue(true);
+			writer.EndArray();
+		}
+		if (firstNull)
+		{
+			writer.WriteNull(fieldName);
+		}
+		else
+		{
+			writer.BeginArray(fieldName);
+			writer.WriteBoolValue(true);
+			writer.EndArray();
+		}
+		writer.BeginArray(fieldName);
+		if (secondMalformed)
+		{
+			writer.WriteIntegerValue(1);
+		}
+		else
+		{
+			writer.WriteBoolValue(false);
+		}
+		writer.EndArray();
+		writer.EndObject();
+		using Handler handler = new((_, _) => Task.FromResult(CompactBinaryResponse(writer.ToByteArray())));
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler).MergeAsync(s_keyspace, "ab", s_key, s_record, default));
+	}
+
+	[TestMethod]
+	[DataRow("changed", "uniform_trailing")]
+	[DataRow("inserted", "uniform_trailing")]
+	[DataRow("changed", "uniform_empty")]
+	[DataRow("inserted", "uniform_empty")]
+	[DataRow("changed", "count_zero")]
+	[DataRow("inserted", "count_zero")]
+	[DataRow("changed", "count_two")]
+	[DataRow("inserted", "count_two")]
+	[DataRow("changed", "missing_value")]
+	[DataRow("inserted", "missing_value")]
+	[DataRow("changed", "extra_value")]
+	[DataRow("inserted", "extra_value")]
+	[DataRow("changed", "not_boolean")]
+	[DataRow("inserted", "not_boolean")]
+	public async Task MergeRejectsInvalidOrUnsupportedResultArraysAsync(string fieldName, string encoding)
+	{
+		CbWriter writer = new();
+		writer.BeginObject();
+		if (fieldName != "changed")
+		{
+			writer.BeginArray("changed");
+			writer.WriteBoolValue(true);
+			writer.EndArray();
+		}
+		byte[] payload = encoding switch
+		{
+			"uniform_trailing" => [3, 1, (byte)CbFieldType.BoolTrue, 0],
+			"uniform_empty" => [2, 1, (byte)CbFieldType.BoolTrue],
+			"count_zero" => [2, 0, (byte)CbFieldType.BoolTrue],
+			"count_two" => [2, 2, (byte)CbFieldType.BoolTrue],
+			"missing_value" => [1, 1],
+			"extra_value" => [3, 1, (byte)CbFieldType.BoolTrue, (byte)CbFieldType.BoolFalse],
+			"not_boolean" => [3, 1, (byte)CbFieldType.IntegerPositive, 1],
+			_ => throw new ArgumentOutOfRangeException(nameof(encoding)),
+		};
+		CbFieldType type = encoding.StartsWith("uniform", StringComparison.Ordinal) ? CbFieldType.UniformArray : CbFieldType.Array;
+		payload.CopyTo(writer.WriteField(type, fieldName, payload.Length));
+		writer.EndObject();
+		using Handler handler = new((_, _) => Task.FromResult(CompactBinaryResponse(writer.ToByteArray())));
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler).MergeAsync(s_keyspace, "ab", s_key, s_record, default));
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task MergeRejectsInconsistentInsertionResultsAsync(bool wrongLength)
+	{
+		using Handler handler = new((_, _) => Task.FromResult(ModelResponse(new DataStoreMergeResponse
+		{
+			Changed = [false], Inserted = wrongLength ? [] : [true],
+		})));
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler).MergeAsync(s_keyspace, "ab", s_key, s_record, default));
+	}
+
+	[TestMethod]
 	public async Task MergeRequiresExactlyOneResultAsync()
 	{
 		using Handler handler = new Handler((_, _) => Task.FromResult(ModelResponse(new DataStoreMergeResponse { Changed = Array.Empty<bool>() })));
@@ -316,8 +445,11 @@ public class RemoteDataStoreTableTests
 	}
 
 	private static HttpResponseMessage ModelResponse<T>(T model)
+		=> CompactBinaryResponse(CbSerializer.Serialize(model).GetView().ToArray());
+
+	private static HttpResponseMessage CompactBinaryResponse(byte[] bytes)
 	{
-		ByteArrayContent content = new ByteArrayContent(CbSerializer.Serialize(model).GetView().ToArray());
+		ByteArrayContent content = new ByteArrayContent(bytes);
 		content.Headers.ContentType = new MediaTypeHeaderValue("application/x-ue-cb");
 		return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
 	}

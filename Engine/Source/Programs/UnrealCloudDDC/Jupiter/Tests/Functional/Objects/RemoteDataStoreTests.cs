@@ -128,8 +128,8 @@ public class RemoteDataStoreTests : FunctionalTestBase
 		Assert.IsFalse((await remoteRefs.FindAsync(keyspace, "legacy", key)).Found);
 
 		int callbacks = _apiResolver.Calls;
-		Assert.IsTrue(await remoteRefs.MergeAsync(keyspace, "imports", key, finalized, default));
-		Assert.IsFalse(await remoteRefs.MergeAsync(keyspace, "imports", key, finalized, default));
+		Assert.AreEqual(DataStoreMergeOutcome.Inserted, await remoteRefs.MergeAsync(keyspace, "imports", key, finalized, default));
+		Assert.AreEqual(DataStoreMergeOutcome.NoOp, await remoteRefs.MergeAsync(keyspace, "imports", key, finalized, default));
 		Assert.AreEqual(callbacks, _apiResolver.Calls);
 		(await remoteRefs.FindAsync(keyspace, "imports", key)).AsObject(out DataStoreRefRecord imported);
 		Assert.AreEqual(finalized.Metadata, imported.Metadata);
@@ -153,12 +153,12 @@ public class RemoteDataStoreTests : FunctionalTestBase
 		await table.InsertAsync(keyspace, s_bucket.ToString(), key, native, false, default);
 		Assert.IsFalse((await table.FindAsync(keyspace, s_bucket.ToString(), key)).IsFinalized);
 		int callbacks = _workerResolver.Calls + _apiResolver.Calls;
-		Assert.IsTrue(await table.MergeAsync(keyspace, s_bucket.ToString(), key, legacy, default));
+		Assert.AreEqual(DataStoreMergeOutcome.Updated, await table.MergeAsync(keyspace, s_bucket.ToString(), key, legacy, default));
 		DataStoreRecordView result = await table.FindAsync(keyspace, s_bucket.ToString(), key);
 		Assert.IsTrue(result.IsFinalized);
 		result.AsObject(out DataStoreRefRecord merged);
 		Assert.AreEqual(native.Metadata with { IsFinalized = true }, merged.Metadata);
-		Assert.IsFalse(await table.MergeAsync(keyspace, s_bucket.ToString(), key, legacy, default));
+		Assert.AreEqual(DataStoreMergeOutcome.NoOp, await table.MergeAsync(keyspace, s_bucket.ToString(), key, legacy, default));
 		Assert.AreEqual(callbacks, _workerResolver.Calls + _apiResolver.Calls, "Typed imports must not run ordinary-use callbacks.");
 	}
 

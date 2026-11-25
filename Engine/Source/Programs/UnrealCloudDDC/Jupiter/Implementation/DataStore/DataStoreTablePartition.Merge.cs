@@ -25,7 +25,7 @@ internal partial class DataStoreTablePartition<TObjectType>
 		return retained;
 	}
 
-	internal async Task<bool> MergeAsync(DataStorePartitionKey key, TObjectType incoming, CancellationToken token)
+	internal async Task<DataStoreMergeOutcome> MergeAsync(DataStorePartitionKey key, TObjectType incoming, CancellationToken token)
 	{
 		if (TObjectType.MergeCapabilities == DataStoreMergeCapabilities.None)
 		{
@@ -57,7 +57,7 @@ internal partial class DataStoreTablePartition<TObjectType>
 		DataStoreMergeResult<TObjectType> merged = TObjectType.Merge(current, incoming);
 		if (!combinedWriteRequired && !merged.WriteRequired)
 		{
-			return false;
+			return DataStoreMergeOutcome.NoOp;
 		}
 		byte[] payload = TObjectType.Serialize(merged.Record);
 		bool finalized = TObjectType.ReadStorageState(payload, true).IsFinalized;
@@ -65,6 +65,6 @@ internal partial class DataStoreTablePartition<TObjectType>
 		await InsertIntoLogAsync(key, payload, token);
 		// Imports preserve source use evidence. Dependency keepalive belongs to genuine local use.
 		UpsertRecord(key, new DataStorePartitionValue(payload, finalized), admission: admission);
-		return true;
+		return current.HasValue ? DataStoreMergeOutcome.Updated : DataStoreMergeOutcome.Inserted;
 	}
 }

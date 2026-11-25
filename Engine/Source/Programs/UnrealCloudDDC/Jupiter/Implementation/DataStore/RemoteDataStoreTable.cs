@@ -2,7 +2,6 @@
 
 using System;
 using System.IO;
-using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -74,7 +73,7 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 	public async Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
 		=> await ExecuteAsync("refresh", HttpMethod.Post, keyspace, prefix, FormatKey(key) + "/refresh", null, HttpStatusCode.NoContent, (_, _) => true, cancellationToken);
 
-	public Task<bool> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken)
+	public Task<DataStoreMergeOutcome> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken)
 		=> ExecuteAsync("merge", HttpMethod.Post, keyspace, prefix, "merge", () => Content(new DataStoreMergeRequest
 		{
 			Records = [new DataStoreMergeEntry { Key = FormatKey(key), Payload = T.Serialize(record) }],
@@ -85,7 +84,16 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 			{
 				throw new InvalidDataException("Expected one remote merge result.");
 			}
-			return result.Changed[0];
+			if (result.Inserted == null)
+			{
+				return result.Changed[0] ? DataStoreMergeOutcome.Changed : DataStoreMergeOutcome.NoOp;
+			}
+			if (result.Inserted.Length != 1 || (result.Inserted[0] && !result.Changed[0]))
+			{
+				throw new InvalidDataException("Invalid remote merge insertion result.");
+			}
+			return !result.Changed[0] ? DataStoreMergeOutcome.NoOp :
+				result.Inserted[0] ? DataStoreMergeOutcome.Inserted : DataStoreMergeOutcome.Updated;
 		}, cancellationToken);
 
 	private async Task<TResult> ExecuteAsync<TResult>(string operation, HttpMethod method, KeyspaceId keyspace, string prefix, string suffix,
@@ -190,13 +198,65 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 			{
 				throw new InvalidDataException("Missing native record storage metadata.");
 			}
-			if (typeof(TModel) == typeof(DataStoreMergeResponse) && (!obj["changed"].IsArray() || obj["changed"].AsArray().Any(field => !field.IsBool())))
+			if (typeof(TModel) == typeof(DataStoreMergeResponse))
 			{
-				throw new InvalidDataException("Invalid remote merge results.");
+				ValidateMergeResults(obj);
 			}
 			return CbSerializer.Deserialize<TModel>(obj);
 		}
 		throw new InvalidDataException($"Unsupported remote DataStore response media type '{mediaType ?? "<missing>"}'.");
+	}
+
+	private static void ValidateMergeResults(CbObject obj)
+	{
+		CbField changed = CbField.Empty;
+		CbField inserted = CbField.Empty;
+		foreach (CbField field in obj)
+		{
+			if (field.Memory.IsEmpty || !field.HasName())
+			{
+				throw new InvalidDataException("Invalid remote merge result field.");
+			}
+			if (field.Name.Span.SequenceEqual("changed"u8))
+			{
+				if (changed.HasValue())
+				{
+					throw new InvalidDataException("Duplicate remote merge results.");
+				}
+				changed = field;
+			}
+			else if (field.Name.Span.SequenceEqual("inserted"u8))
+			{
+				if (inserted.HasValue())
+				{
+					throw new InvalidDataException("Duplicate remote merge insertion results.");
+				}
+				inserted = field;
+			}
+		}
+		ValidateMergeResultArray(changed);
+		if (inserted.HasValue() && !inserted.IsNull())
+		{
+			ValidateMergeResultArray(inserted);
+		}
+	}
+
+	private static void ValidateMergeResultArray(CbField field)
+	{
+		// MergeAsync sends one record. Bound validation before deserializing untrusted arrays.
+		if (!field.IsArray() || field.AsArray().Count != 1)
+		{
+			throw new InvalidDataException("Expected one remote merge result.");
+		}
+		CbFieldIterator iterator = field.CreateIterator();
+		if (!iterator.IsValid() || !iterator.Current.IsBool() || iterator.Current.HasName() || iterator.Current.Memory.IsEmpty)
+		{
+			throw new InvalidDataException("Invalid remote merge result array.");
+		}
+		if (iterator.MoveNext())
+		{
+			throw new InvalidDataException("Expected one remote merge result.");
+		}
 	}
 
 	private static ProblemDetails? ReadProblem(HttpResponseMessage response, byte[] bytes)

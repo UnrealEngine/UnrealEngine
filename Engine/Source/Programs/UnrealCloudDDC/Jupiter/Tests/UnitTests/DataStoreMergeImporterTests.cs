@@ -96,6 +96,65 @@ public class DataStoreMergeImporterTests
 		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
 	}
 
+	[TestMethod]
+	public async Task MergeOutcomesSurviveReceiptFailureButExcludeReceiptSkipsAsync()
+	{
+		await using Fixture fixture = new(1);
+		DataStoreRefRecord updated = Record(2);
+		byte[] bytes = Segment(DataStoreRefRecord.Serialize(Record(1)), DataStoreRefRecord.Serialize(updated), DataStoreRefRecord.Serialize(updated));
+		DataStoreSegmentReplicationLogEvent source = Event(bytes);
+		List<DataStoreMergeOutcome> outcomes = new();
+		fixture.ReceiptFailure = true;
+		await Assert.ThrowsExactlyAsync<IOException>(() => fixture.ImportAsync(source, bytes, onRecordMerged: outcomes.Add));
+		CollectionAssert.AreEqual(new[] { DataStoreMergeOutcome.Inserted, DataStoreMergeOutcome.Updated, DataStoreMergeOutcome.NoOp }, outcomes);
+		Assert.AreEqual(0, fixture.ReceiptAppends);
+		fixture.ReceiptFailure = false;
+		outcomes.Clear();
+		Assert.IsTrue(await fixture.ImportAsync(source, bytes, onRecordMerged: outcomes.Add));
+		CollectionAssert.AreEqual(new[] { DataStoreMergeOutcome.NoOp, DataStoreMergeOutcome.NoOp, DataStoreMergeOutcome.NoOp }, outcomes);
+		outcomes.Clear();
+		Assert.IsFalse(await fixture.ImportAsync(source, bytes, onRecordMerged: outcomes.Add));
+		Assert.HasCount(0, outcomes);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ReplacingTombstoneCountsAsUpdateAsync(bool recentOnly)
+	{
+		await using Fixture fixture = new(1);
+		DataStoreRefRecord deleted = Record(1) with { BlobHash = default, Blob = Array.Empty<byte>(), Metadata = Record(1).Metadata with { IsDeleted = true } };
+		byte[] tombstone = DataStoreRefRecord.Serialize(deleted);
+		if (recentOnly)
+		{
+			fixture.RefLog.Recent[Key] = tombstone;
+		}
+		else
+		{
+			fixture.RefLog.Seed(tombstone);
+		}
+		byte[] bytes = Segment(DataStoreRefRecord.Serialize(Record(2)));
+		List<DataStoreMergeOutcome> outcomes = new();
+		Assert.IsTrue(await fixture.ImportAsync(Event(bytes), bytes, onRecordMerged: outcomes.Add));
+		CollectionAssert.AreEqual(new[] { DataStoreMergeOutcome.Updated }, outcomes);
+	}
+
+	[TestMethod]
+	public async Task CanceledImportOnlyReportsAcknowledgedRecordsAsync()
+	{
+		await using Fixture fixture = new(1);
+		byte[] bytes = Segment(DataStoreRefRecord.Serialize(Record(1)), DataStoreRefRecord.Serialize(Record(2)));
+		List<DataStoreMergeOutcome> outcomes = new();
+		using CancellationTokenSource cancellation = new();
+		await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.ImportAsync(Event(bytes), bytes, onRecordMerged: outcome =>
+		{
+			outcomes.Add(outcome);
+			cancellation.Cancel();
+		}, token: cancellation.Token));
+		CollectionAssert.AreEqual(new[] { DataStoreMergeOutcome.Inserted }, outcomes);
+		Assert.AreEqual(0, fixture.ReceiptAppends);
+	}
+
 	private static DataStoreSegmentReplicationLogEvent CidEvent(byte[] bytes)
 		=> new(Keyspace, TableType.Cid, "bucket", DataStoreSegmentId.NewId(), bytes.Length);
 
@@ -438,7 +497,7 @@ public class DataStoreMergeImporterTests
 		fixture.RefLog.AfterAppend = null;
 		fixture.Leader = true;
 		using DataStoreMergeImporter successor = new(fixture.Tables);
-		Assert.IsTrue(await successor.ImportAsync("source", source, (file, token) => fixture.DownloadAsync(file, bytes, token), default));
+		Assert.IsTrue(await successor.ImportAsync("source", source, (file, token) => fixture.DownloadAsync(file, bytes, token), null, default));
 		Assert.AreEqual(2, fixture.RefLog.Appends);
 	}
 
@@ -454,14 +513,14 @@ public class DataStoreMergeImporterTests
 			entered.SetResult();
 			await release.Task.WaitAsync(token);
 			return await fixture.DownloadAsync(file, bytes, token);
-		}, default);
+		}, null, default);
 		await entered.Task.WaitAsync(Timeout);
 		int secondEntered = 0;
 		Task<bool> second = fixture.Importer.ImportAsync("second", Event(bytes), (file, token) =>
 		{
 			Interlocked.Increment(ref secondEntered);
 			return fixture.DownloadAsync(file, bytes, token);
-		}, default);
+		}, null, default);
 		try
 		{
 			Assert.IsTrue(await fixture.ImportAsync(Event(bytes, "other"), bytes).WaitAsync(Timeout));
@@ -689,8 +748,8 @@ public class DataStoreMergeImporterTests
 			Importer = new(Tables, election.Object);
 		}
 		private Log GetLog(KeyspaceId keyspace, TableType type, string prefix) => Logs.GetOrAdd((type, keyspace, prefix), _ => new(this, keyspace, type, prefix));
-		public Task<bool> ImportAsync(DataStoreSegmentReplicationLogEvent source, byte[] bytes, string origin = "source", CancellationToken token = default)
-			=> Importer.ImportAsync(origin, source, (file, cancellation) => DownloadAsync(file, bytes, cancellation), token);
+		public Task<bool> ImportAsync(DataStoreSegmentReplicationLogEvent source, byte[] bytes, string origin = "source", Action<DataStoreMergeOutcome>? onRecordMerged = null, CancellationToken token = default)
+			=> Importer.ImportAsync(origin, source, (file, cancellation) => DownloadAsync(file, bytes, cancellation), onRecordMerged, token);
 		public async Task<bool> DownloadAsync(FileInfo file, byte[] bytes, CancellationToken token)
 		{
 			Downloads++;

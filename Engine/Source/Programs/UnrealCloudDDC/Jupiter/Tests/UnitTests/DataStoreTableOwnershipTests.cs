@@ -169,7 +169,7 @@ public class DataStoreTableOwnershipTests
 		}));
 		using ServiceProvider provider = services.BuildServiceProvider();
 		IDataStoreTableService tables = provider.GetRequiredService<IDataStoreTableService>();
-		Assert.IsTrue(await tables.MergeAsync(TableType.Cid, keyspace, "ab", key, DataStoreCidRecord.Serialize(record), default));
+		Assert.AreEqual(DataStoreMergeOutcome.Changed, await tables.MergeAsync(TableType.Cid, keyspace, "ab", key, DataStoreCidRecord.Serialize(record), default));
 		Assert.AreEqual(1, merges);
 		Assert.ThrowsExactly<NotSupportedException>(() => tables.GetLocalTableByType<DataStoreCidRecord>());
 	}

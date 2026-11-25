@@ -55,6 +55,10 @@ public sealed class DataStoreMergeResponse
 {
 	[CbField("changed"), JsonPropertyName("changed"), JsonRequired]
 	public bool[] Changed { get; init; } = [];
+
+	/// <summary>Per-record insertion flags; absent on older APIs which only report whether a write occurred.</summary>
+	[CbField("inserted"), JsonPropertyName("inserted")]
+	public bool[]? Inserted { get; init; }
 }
 
 /// <summary>A complete native record or a header projection, with its storage finalization and full length.</summary>

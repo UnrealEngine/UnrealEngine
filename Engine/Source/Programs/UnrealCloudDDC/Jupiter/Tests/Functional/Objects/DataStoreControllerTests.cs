@@ -148,7 +148,7 @@ public class DataStoreControllerTests : FunctionalTestBase
 		});
 		Assert.AreEqual(HttpStatusCode.OK, imported.StatusCode, await imported.Content.ReadAsStringAsync());
 		CollectionAssert.AreEqual(new[] { true }, (await ReadAsync<DataStoreMergeResponse>(imported, "application/json")).Changed);
-		Assert.IsFalse(await Local<DataStoreRefRecord>().MergeAsync(keyspace, "replica", NativeKey(), live, default));
+		Assert.AreEqual(DataStoreMergeOutcome.NoOp, await Local<DataStoreRefRecord>().MergeAsync(keyspace, "replica", NativeKey(), live, default));
 		using HttpResponseMessage missing = await _client.GetAsync(new Uri(PathFor("ref", "replica"), UriKind.Relative));
 		await AssertProblemAsync(missing, HttpStatusCode.NotFound, "record_not_found");
 	}

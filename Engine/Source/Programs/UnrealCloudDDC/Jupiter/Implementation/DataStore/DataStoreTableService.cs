@@ -67,7 +67,7 @@ public interface IDataStoreTableService
 	bool SupportsMerging(TableType type);
 
 	/// <summary>Decode and merge an imported record through its registered table and normal regional log.</summary>
-	Task<bool> MergeAsync(TableType type, KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token);
+	Task<DataStoreMergeOutcome> MergeAsync(TableType type, KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token);
 
 	/// <summary>
 	/// Returns all known table types
@@ -135,7 +135,7 @@ public class DataStoreTableService : IDataStoreTableService
 	private IBlobService? _blobService = null;
 
 	private sealed record TableRegistration(object Table, bool IsLocal, DataStoreMergeCapabilities MergeCapabilities,
-		Func<KeyspaceId, string, DataStorePartitionKey, byte[], CancellationToken, Task<bool>> Merge);
+		Func<KeyspaceId, string, DataStorePartitionKey, byte[], CancellationToken, Task<DataStoreMergeOutcome>> Merge);
 
 	public DataStoreTableService(IServiceProvider provider)
 	{
@@ -508,7 +508,7 @@ public class DataStoreTableService : IDataStoreTableService
 	public bool SupportsMerging(TableType type)
 		=> _tables.TryGetValue(type, out TableRegistration? table) && table.MergeCapabilities != DataStoreMergeCapabilities.None;
 
-	public Task<bool> MergeAsync(TableType type, KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token)
+	public Task<DataStoreMergeOutcome> MergeAsync(TableType type, KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token)
 	{
 		if (!SupportsMerging(type))
 		{

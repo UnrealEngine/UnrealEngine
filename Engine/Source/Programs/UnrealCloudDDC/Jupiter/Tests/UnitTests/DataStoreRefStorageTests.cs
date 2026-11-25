@@ -300,7 +300,7 @@ public class DataStoreRefStorageTests
 			callbacks++;
 			return Task.CompletedTask;
 		};
-		Assert.IsFalse(await fixture.Partition.MergeAsync(Key, original, default));
+		Assert.AreEqual(DataStoreMergeOutcome.NoOp, await fixture.Partition.MergeAsync(Key, original, default));
 		Assert.AreEqual(0, callbacks);
 		Assert.AreEqual(0, fixture.Appends.Count);
 		await fixture.ReadAsync();
@@ -311,7 +311,7 @@ public class DataStoreRefStorageTests
 		await fixture.ReadAsync();
 		Assert.AreEqual(1, callbacks, "A fresh record must not repeat dependency keepalive.");
 		DataStoreRefRecord replacement = original with { Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow, isFinalized: true) };
-		Assert.IsTrue(await fixture.Partition.MergeAsync(Key, replacement, default));
+		Assert.AreEqual(DataStoreMergeOutcome.Updated, await fixture.Partition.MergeAsync(Key, replacement, default));
 		Assert.AreEqual(1, callbacks, "A changed import must not run genuine-use dependency callbacks either.");
 		Assert.AreEqual(replacement.Metadata, fixture.LastRecord().Metadata);
 	}

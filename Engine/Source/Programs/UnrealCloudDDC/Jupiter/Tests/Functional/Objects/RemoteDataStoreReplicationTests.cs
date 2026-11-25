@@ -488,7 +488,7 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 			_temporaryFiles.Enqueue(file.FullName);
 			await File.WriteAllBytesAsync(file.FullName, bytes, token);
 			return true;
-		}, cancellationToken);
+		}, null, cancellationToken);
 
 	private DataStoreReplicator Replicator(SourceHandler source, TableType type, DataStoreReplicationMode mode = DataStoreReplicationMode.Merge)
 		=> ActivatorUtilities.CreateInstance<DataStoreReplicator>(_worker!.Services,

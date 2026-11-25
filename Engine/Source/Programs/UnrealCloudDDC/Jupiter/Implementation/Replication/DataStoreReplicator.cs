@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.IO;
 using System.Linq;
@@ -52,6 +53,7 @@ namespace Jupiter.Implementation
 		private bool _disposed = false;
 
 		private readonly Counter<long> _replicationCompleted;
+		private readonly Counter<long> _mergeRecords;
 		private readonly DataStoreReplicationProgress _progress;
 		private static Counter<long>? s_replicationAttempts;
 
@@ -120,6 +122,8 @@ namespace Jupiter.Implementation
 			Info = new ReplicatorInfo(replicatorSettings.ReplicatorName, _namespace, _replicationState);
 
 			_replicationCompleted = meter.CreateCounter<long>("datastore-replication.completed", description: "Newly completed DataStore segment imports or seed copies.");
+			_mergeRecords = meter.CreateCounter<long>("datastore-replication.merge.records", "{record}",
+				"Acknowledged record merges by outcome; changed denotes an older remote API without insertion details. Retries count again; receipt skips and Seed copies are excluded.");
 			s_replicationAttempts ??= meter.CreateCounter<long>("datastore-replication.attempts");
 			_progress = new(meter, _name, _namespace.ToString(), _tableTypes.Where(_mergeImporter.SupportsTable), _clock);
 		}
@@ -272,6 +276,31 @@ namespace Jupiter.Implementation
 							}
 						}
 						_progress.BeginInventory(type, partition, inventory.Events, inventoryStarted);
+						TagList mergeTags = new()
+						{
+							{ "replicator", _name }, { "namespace", _namespace.ToString() },
+							{ "datastore.table_type", type.ToString() }, { "keyspace", partition.Keyspace.ToString() },
+						};
+						void RecordMerge(DataStoreMergeOutcome outcome)
+						{
+							TagList tags = mergeTags;
+							tags.Add("outcome", outcome switch
+							{
+								DataStoreMergeOutcome.Inserted => "inserted",
+								DataStoreMergeOutcome.Updated => "updated",
+								DataStoreMergeOutcome.NoOp => "noop",
+								DataStoreMergeOutcome.Changed => "changed",
+								_ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown merge outcome."),
+							});
+							try
+							{
+								_mergeRecords.Add(1, in tags);
+							}
+							catch (Exception exception)
+							{
+								_logger.LogWarning(exception, "Failed to record datastore-replication.merge.records telemetry for {Name}", _name);
+							}
+						}
 						foreach (DataStoreSegmentReplicationLogEvent segment in inventory.Events.OrderBy(segment => segment.SegmentId))
 						{
 							cancellationToken.ThrowIfCancellationRequested();
@@ -301,7 +330,7 @@ namespace Jupiter.Implementation
 							{
 								bool replicated = _mode == DataStoreReplicationMode.Seed
 									? await SeedSegmentAsync(segment, existingSegments, DownloadAsync, cancellationToken)
-									: await _mergeImporter.ImportAsync(_source, segment, DownloadAsync, cancellationToken);
+									: await _mergeImporter.ImportAsync(_source, segment, DownloadAsync, RecordMerge, cancellationToken);
 								// A false result without a download is an already-completed segment, not a missing download.
 								complete = replicated || !downloadStarted;
 								if (replicated)

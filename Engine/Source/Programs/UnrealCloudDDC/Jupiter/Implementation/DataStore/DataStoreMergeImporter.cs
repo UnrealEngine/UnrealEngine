@@ -27,8 +27,9 @@ public sealed class DataStoreMergeImporter : IDisposable
 	internal bool SupportsTable(TableType type) => _tables.SupportsMerging(type);
 
 	/// <summary>Returns true only for a newly completed segment, including one containing only merge no-ops.</summary>
+	/// <remarks>The callback runs after each acknowledged merge, before the receipt, while holding the partition lease. It must not reenter this importer.</remarks>
 	public async Task<bool> ImportAsync(string source, DataStoreSegmentReplicationLogEvent segment,
-		Func<FileInfo, CancellationToken, Task<bool>> download, CancellationToken cancellationToken)
+		Func<FileInfo, CancellationToken, Task<bool>> download, Action<DataStoreMergeOutcome>? onRecordMerged, CancellationToken cancellationToken)
 	{
 		ArgumentException.ThrowIfNullOrEmpty(source);
 		if (!SupportsTable(segment.Type))
@@ -67,7 +68,8 @@ public sealed class DataStoreMergeImporter : IDisposable
 			await foreach ((DataStorePartitionKey key, byte[] payload) in reader.GetCompleteObjectBuffersAsync(cancellationToken))
 			{
 				CheckLeadership(cancellationToken);
-				await _tables.MergeAsync(segment.Type, segment.Keyspace, segment.Prefix, key, payload, cancellationToken);
+				DataStoreMergeOutcome outcome = await _tables.MergeAsync(segment.Type, segment.Keyspace, segment.Prefix, key, payload, cancellationToken);
+				onRecordMerged?.Invoke(outcome);
 			}
 			CheckLeadership(cancellationToken);
 			// Each merge awaited its normal log/Redis acknowledgement. No object-store flush barrier is required.

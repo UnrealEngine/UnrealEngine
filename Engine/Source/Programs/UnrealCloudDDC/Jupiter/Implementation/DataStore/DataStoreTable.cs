@@ -45,7 +45,7 @@ public class DataStoreTable<TObjectType> : IDataStoreTable<TObjectType> where TO
 		await partition.InsertAsync(key, record, isFinalized, cancellationToken);
 	}
 
-	public async Task<bool> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, TObjectType record, CancellationToken cancellationToken)
+	public async Task<DataStoreMergeOutcome> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, TObjectType record, CancellationToken cancellationToken)
 	{
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
 		return await partition.MergeAsync(key, TObjectType.WithStorageState(record, true), cancellationToken);

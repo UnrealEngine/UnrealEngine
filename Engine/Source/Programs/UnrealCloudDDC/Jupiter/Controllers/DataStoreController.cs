@@ -331,12 +331,15 @@ public class DataStoreController : ControllerBase
 		}
 		DataStoreTable<T> local = _tables.GetLocalTableByType<T>();
 		bool[] changed = new bool[records.Length];
+		bool[] inserted = new bool[records.Length];
 		for (int index = 0; index < records.Length; index++)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			changed[index] = await local.MergeAsync(new KeyspaceId(keyspace), prefix, keys[index], T.WithStorageState(records[index], true), cancellationToken);
+			DataStoreMergeOutcome outcome = await local.MergeAsync(new KeyspaceId(keyspace), prefix, keys[index], T.WithStorageState(records[index], true), cancellationToken);
+			changed[index] = outcome != DataStoreMergeOutcome.NoOp;
+			inserted[index] = outcome == DataStoreMergeOutcome.Inserted;
 		}
-		return Ok(new DataStoreMergeResponse { Changed = changed });
+		return Ok(new DataStoreMergeResponse { Changed = changed, Inserted = inserted });
 	}
 
 	private IActionResult? Decode<T>(ReadOnlyMemory<byte> payload, bool import, out T record) where T : struct, IDataStoreTableObject<T>
