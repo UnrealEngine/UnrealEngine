@@ -42,6 +42,51 @@ FText USoundNodeQualityLevel::GetInputPinName(int32 PinIndex) const
 {
 	return GetDefault<UAudioSettings>()->GetQualityLevelSettings(PinIndex).DisplayName;
 }
+
+// Parallel cook saves can read a cue from another thread while Serialize swaps ChildNodes, so the aggregate readers
+// take the serializer's lock. They only lock downward, so nested quality nodes cannot deadlock. Other ChildNodes
+// walkers are not covered.
+float USoundNodeQualityLevel::GetDuration()
+{
+	FScopeLock Lock(&EditorOnlyCs);
+	return Super::GetDuration();
+}
+
+float USoundNodeQualityLevel::GetMaxDistance() const
+{
+	FScopeLock Lock(&EditorOnlyCs);
+	return Super::GetMaxDistance();
+}
+
+bool USoundNodeQualityLevel::HasDelayNode() const
+{
+	FScopeLock Lock(&EditorOnlyCs);
+	return Super::HasDelayNode();
+}
+
+bool USoundNodeQualityLevel::HasConcatenatorNode() const
+{
+	FScopeLock Lock(&EditorOnlyCs);
+	return Super::HasConcatenatorNode();
+}
+
+bool USoundNodeQualityLevel::HasAttenuationNode() const
+{
+	FScopeLock Lock(&EditorOnlyCs);
+	return Super::HasAttenuationNode();
+}
+
+bool USoundNodeQualityLevel::IsPlayWhenSilent() const
+{
+	FScopeLock Lock(&EditorOnlyCs);
+	return Super::IsPlayWhenSilent();
+}
+
+bool USoundNodeQualityLevel::HasResolvedWaveReferences() const
+{
+	FScopeLock Lock(&EditorOnlyCs);
+	return Super::HasResolvedWaveReferences();
+}
 #endif
 
 void USoundNodeQualityLevel::PostLoad()

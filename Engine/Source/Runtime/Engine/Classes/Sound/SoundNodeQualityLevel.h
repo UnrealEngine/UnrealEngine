@@ -40,6 +40,13 @@ public:
 
 #if WITH_EDITOR
 	virtual FText GetInputPinName(int32 PinIndex) const override;
+	virtual float GetDuration() override;
+	virtual float GetMaxDistance() const override;
+	virtual bool HasDelayNode() const override;
+	virtual bool HasConcatenatorNode() const override;
+	virtual bool HasAttenuationNode() const override;
+	virtual bool IsPlayWhenSilent() const override;
+	virtual bool HasResolvedWaveReferences() const override;
 #endif
 	//~ End USoundNode Interface.
 
@@ -50,8 +57,8 @@ public:
 #if WITH_EDITOR
 	void ReconcileNode(bool bReconstructNode);
 
-	// Critical section to protect Child nodes array while serializing
-	FCriticalSection EditorOnlyCs;
+	// Guards ChildNodes while a cook save swaps them out. Mutable so the const readers can take it too.
+	mutable FCriticalSection EditorOnlyCs;
 #endif
 
 private:
