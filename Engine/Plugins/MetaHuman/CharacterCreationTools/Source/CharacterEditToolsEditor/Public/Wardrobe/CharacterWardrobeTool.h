@@ -9,6 +9,7 @@
 #include "Internationalization/Text.h"
 #include "Misc/NotNull.h"
 #include "Math/Color.h"
+#include "StructUtils/PropertyBag.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
@@ -277,6 +278,36 @@ public:
 	 */
 	UE_API void RefreshFromCollection();
 
+	//~Scripting: item parameters
+	//
+	// A worn item's parameters, such as a groom's color, for an item named by slot and ID as WearItem takes it and
+	// GetWornItemIds gives it. They are read from the preview, which the host builds on its next tick after an item is
+	// worn, so until then these functions raise a script error that says to retry in the next call. A default is the
+	// item's assembly default, which the wardrobe panel resets to.
+
+	/**
+	 * For scripts: the worn item's parameter values, typed. From Python, values.get_property_descs() gives every
+	 * parameter's name and type, and values.get_property_metadata(name, key) gives what is authored for it, such as
+	 * ClampMin and ClampMax. Raises a script error when the slot or item is unknown, the item isn't worn, or its preview
+	 * isn't built yet.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
+	UE_API FInstancedPropertyBag GetItemValues(FName SlotName, const FString& ItemId) const;
+
+	/** For scripts: the worn item's default parameter values, typed as GetItemValues gives them. Raises a script error as GetItemValues does. */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
+	UE_API FInstancedPropertyBag GetItemDefaultValues(FName SlotName, const FString& ItemId) const;
+
+	/**
+	 * For scripts: sets the parameters Values holds, typed, on the worn item as one undoable edit, as the wardrobe panel
+	 * sets them. Values may hold only the parameters to set, or a whole bag from GetItemValues: a parameter whose value
+	 * equals the current one is left as it is. Returns the item's values as stored. Raises a script error and changes
+	 * nothing when GetItemValues would, or when a parameter is unknown, has another type, or is outside its ClampMin and
+	 * ClampMax.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
+	UE_API FInstancedPropertyBag SetItemValues(FName SlotName, const FString& ItemId, const FInstancedPropertyBag& Values);
+
 public:
 
 	/** Per-item editable parameter states for the details panel. */
@@ -300,6 +331,27 @@ private:
 		UMetaHumanWardrobeItem* InWardrobeItem,
 		const TCHAR* InOperationName,
 		const FString& InUnknownItemError);
+
+	/**
+	 * For the item parameter functions: the path of the item InItemId names in the slot, which must be worn and built in
+	 * the preview its parameters are read from. Raises a script error for InOperationName and returns false otherwise.
+	 */
+	bool FindScriptItemPath(
+		const TCHAR* InOperationName,
+		FName InSlotName,
+		const FString& InItemId,
+		FMetaHumanPaletteItemPath& OutItemPath) const;
+
+	/**
+	 * For SetItemValues: overrides the item's parameters that InEditedValues changes from
+	 * InCurrentValues, as one undoable edit through ApplyInstanceParameterOverride; does nothing when it changes none.
+	 * Raises a script error for InOperationName and returns false when the Instance stores nothing.
+	 */
+	bool ApplyScriptItemValues(
+		const TCHAR* InOperationName,
+		const FMetaHumanPaletteItemPath& InItemPath,
+		const FInstancedPropertyBag& InCurrentValues,
+		const FInstancedPropertyBag& InEditedValues);
 
 	FMaterialEditConfigResolverDelegate ResolveMaterialEditConfig;
 

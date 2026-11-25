@@ -613,30 +613,30 @@ bool FCharacterMaterialEditToolScriptParametersTest::RunTest(const FString& Para
 	TestEqual(TEXT("Edited configs are listed"), Tool->GetParameterConfigNames(), TArray<FName>({ TEXT("Skin") }));
 	TestTrue(TEXT("Edited config resolves"), Tool->GetConfig(TEXT("Skin")) == SkinConfig);
 	// Script calls need the tool attached to an asset, as the editor attaches it to the edited character.
-	TestTrue(TEXT("A detached tool refuses script calls"), Tool->GetFields(TEXT("Skin")).IsEmpty());
+	TestFalse(TEXT("A detached tool refuses script calls"), Tool->GetValues(TEXT("Skin")).IsValid());
 	const TSharedRef<FCharacterEditAssetLock> AssetLock = MakeShared<FCharacterEditAssetLock>(ConfigSet.Get());
 	Tool->SetAssetLock(AssetLock);
 
-	const TArray<FCharacterMaterialEditField> Fields = Tool->GetFields(TEXT("Skin"));
-	TestEqual(TEXT("Fields are listed"), Fields.Num(), 2);
-	TestTrue(TEXT("A float field reports its type"), Fields.Num() == 2 && Fields[0].Name == TEXT("Gloss") && Fields[0].Type == TEXT("Float"));
-
-	const TArray<FCharacterMaterialEditField> SetFields = Tool->SetFieldValues(TEXT("Skin"), { { TEXT("Gloss"), TEXT("0.25") } });
-	TestEqual(TEXT("Field text commits once"), Commits, 1);
-	TestTrue(TEXT("Set fields are returned as stored"), SetFields.Num() == 1 && SetFields[0].Value == TEXT("0.25"));
+	FInstancedPropertyBag Values = Tool->GetValues(TEXT("Skin"));
+	TestEqual(TEXT("Values hold every field"), Values.GetNumPropertiesInBag(), 2);
+	Values.SetValueFloat(TEXT("Gloss"), 0.25f);
+	Tool->SetValues(TEXT("Skin"), Values);
+	TestEqual(TEXT("A typed value commits once"), Commits, 1);
 	TestTrue(TEXT("Committed values are typed"), FMath::IsNearlyEqual(Tool->GetValues(TEXT("Skin")).GetValueFloat(TEXT("Gloss")).GetValue(), 0.25f));
 
-	TestTrue(TEXT("Partially parsed text is rejected"), Tool->SetFieldValues(TEXT("Skin"), { { TEXT("Gloss"), TEXT("0.5abc") } }).IsEmpty());
-	TestEqual(TEXT("Rejected text commits nothing"), Commits, 1);
+	FInstancedPropertyBag MistypedValues;
+	MistypedValues.AddProperty(TEXT("Gloss"), EPropertyBagPropertyType::String);
+	TestFalse(TEXT("A value of another type is rejected"), Tool->SetValues(TEXT("Skin"), MistypedValues).IsValid());
+	TestEqual(TEXT("A rejected value commits nothing"), Commits, 1);
 
-	FInstancedPropertyBag Values = Tool->GetValues(TEXT("Skin"));
+	Values = Tool->GetValues(TEXT("Skin"));
 	Values.SetValueString(TEXT("Label"), TEXT("Freckles"));
 	const FInstancedPropertyBag Stored = Tool->SetValues(TEXT("Skin"), Values);
 	TestEqual(TEXT("Typed values commit once"), Commits, 2);
 	TestEqual(TEXT("Stored values are returned"), Stored.GetValueString(TEXT("Label")).GetValue(), FString(TEXT("Freckles")));
 	TestTrue(TEXT("Default values come from the config"), Tool->GetDefaultValues(TEXT("Skin")).GetValueString(TEXT("Label")).GetValue().IsEmpty());
 
-	TestTrue(TEXT("Unknown configs are rejected"), Tool->SetFieldValues(TEXT("Eyes"), { { TEXT("Gloss"), TEXT("1") } }).IsEmpty());
+	TestFalse(TEXT("Unknown configs are rejected"), Tool->SetValues(TEXT("Eyes"), Values).IsValid());
 
 	// A state whose Gloss is a string, not the config's float, must not replace the working state.
 	FInstancedPropertyBag MismatchedBag;
@@ -723,11 +723,9 @@ bool FCharacterMaterialEditToolScriptValueChecksTest::RunTest(const FString& Par
 	TestFalse(TEXT("An unsigned 64-bit value above its clamp is refused"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
 	TestEqual(TEXT("A refused unsigned value commits nothing"), Commits, 1);
 
-	TestTrue(TEXT("A repeated struct member is refused"),
-		Tool->SetFieldValues(TEXT("Skin"), { { TEXT("Tint"), TEXT("(R=0.1,R=0.9,G=0.2,B=0.3,A=1)") } }).IsEmpty());
-	TestEqual(TEXT("A refused struct commits nothing"), Commits, 1);
-	TestEqual(TEXT("A struct with each member once is set"),
-		Tool->SetFieldValues(TEXT("Skin"), { { TEXT("Tint"), TEXT("(R=0.1,G=0.2,B=0.3,A=1)") } }).Num(), 1);
+	Values = Tool->GetValues(TEXT("Skin"));
+	Values.SetValueStruct(TEXT("Tint"), FLinearColor(0.1f, 0.2f, 0.3f, 1.0f));
+	TestTrue(TEXT("A struct value is set"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
 	TestEqual(TEXT("A set struct commits once"), Commits, 2);
 
 	Tool->SetAssetLock(nullptr);

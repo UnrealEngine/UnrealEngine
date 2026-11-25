@@ -52,7 +52,10 @@ struct FCharacterCameraFrame
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	FVector Offset = FVector::ZeroVector;
 
-	/** World-space view rotation applied when framing this frame (set to zero for no rotation change). */
+	/**
+	 * Orbit rotation applied when framing this frame. The viewport reads it as its orbit camera does
+	 * (FViewportCameraTransform::ComputeOrbitMatrix), so it is not the rendered view rotation: a yaw of 180 looks along -Y.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	FRotator Rotation = FRotator(0.0, 180.0, 0.0);
 };

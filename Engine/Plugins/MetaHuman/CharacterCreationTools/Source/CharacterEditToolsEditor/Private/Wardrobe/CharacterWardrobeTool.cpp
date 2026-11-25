@@ -18,11 +18,14 @@
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanInstance.h"
 #include "MetaHumanPaletteItemPath.h"
+#include "MetaHumanPipelineBuiltDataCollection.h"
 #include "MetaHumanPipelineSlotSelection.h"
 #include "MetaHumanWardrobeItem.h"
 #include "UObject/SoftObjectPath.h"
 #include "StructUtils/PropertyBag.h"
+#include "Templates/Casts.h"
 #include "Tools/CharacterEditAssetLock.h"
+#include "Tools/CharacterEditPropertyBag.h"
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -259,11 +262,24 @@ int32 UCharacterWardrobeTool::RemoveItems(TConstArrayView<FMetaHumanPaletteItemK
 		return 0;
 	}
 
-	MarkModified();
-
 	int32 NumRemoved = 0;
+	bool bMarkedModified = false;
+
 	for (const FMetaHumanPaletteItemKey& Key : Keys)
 	{
+		// Checked here rather than left to TryRemoveItem, so that keys that aren't in the Collection don't mark the
+		// asset modified for an edit that changes nothing.
+		if (!Collection->ContainsItem(Key))
+		{
+			continue;
+		}
+
+		if (!bMarkedModified)
+		{
+			MarkModified();
+			bMarkedModified = true;
+		}
+
 		if (Collection->TryRemoveItem(Key))
 		{
 			++NumRemoved;
@@ -273,6 +289,11 @@ int32 UCharacterWardrobeTool::RemoveItems(TConstArrayView<FMetaHumanPaletteItemK
 	// Broadcast (and repaint / persist) only once, and only if something actually changed.
 	if (NumRemoved > 0)
 	{
+		// Removing an item clears the Collection's built data, but only a selection change clears the Instance's
+		// assembly output. Without this, removing an unworn item leaves the Instance looking assembled over invalid
+		// built data, so the host skips the rebuild and parameter previews stop working.
+		Collection->GetMutableDefaultInstance()->ClearAssemblyOutput();
+
 		NotifyCommitted();
 	}
 
@@ -903,6 +924,156 @@ TArray<FString> UCharacterWardrobeTool::GetCatalogItemIds(const FName SlotName) 
 {
 	const bool bIsAttached = CheckScriptAttached(TEXT("GetCatalogItemIds"));
 	return bIsAttached ? UE::CharacterEditTools::WardrobeTool::Private::GetItemIds(GetDefaultItemsForSlot(SlotName)) : TArray<FString>();
+}
+
+bool UCharacterWardrobeTool::FindScriptItemPath(
+	const TCHAR* InOperationName,
+	const FName InSlotName,
+	const FString& InItemId,
+	FMetaHumanPaletteItemPath& OutItemPath) const
+{
+	using namespace UE::CharacterEditTools::WardrobeTool::Private;
+
+	const TArray<FName> Slots = GetVisibleSlots();
+	if (!Slots.Contains(InSlotName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: no wardrobe slot named '%s'; valid slots: %s."),
+			InOperationName, *InSlotName.ToString(), *FString::JoinBy(Slots, TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return false;
+	}
+
+	const TArray<FMetaHumanCharacterPaletteItem> SlotItems = GetSlotItems(InSlotName);
+	const FMetaHumanCharacterPaletteItem* Item = FindItemById(SlotItems, InItemId);
+	if (!Item)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: '%s' is not in the Collection for slot '%s'; use one from get_worn_item_ids."),
+			InOperationName, *InItemId, *InSlotName.ToString()));
+		return false;
+	}
+	if (!IsWorn(InSlotName, Item->GetItemKey()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: '%s' is not worn in slot '%s', and only a worn item has parameters; use one from get_worn_item_ids."),
+			InOperationName, *InItemId, *InSlotName.ToString()));
+		return false;
+	}
+
+	// The parameters come from the item's built data, which the host builds on its next tick after the item is worn.
+	const FMetaHumanPaletteItemPath ItemPath(Item->GetItemKey());
+	const FMetaHumanCollectionBuiltData& BuiltData = Collection->GetBuiltData();
+	const bool bIsBuilt = BuiltData.IsValid() && BuiltData.PaletteBuiltData.ItemBuiltData.View().Find(ItemPath) != nullptr;
+	if (!bIsBuilt)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: the preview of '%s' is not built yet, as it isn't until the call that wears an item returns; retry in the next call."),
+			InOperationName, *InItemId));
+		return false;
+	}
+
+	OutItemPath = ItemPath;
+	return true;
+}
+
+FInstancedPropertyBag UCharacterWardrobeTool::GetItemValues(const FName SlotName, const FString& ItemId) const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetItemValues"));
+	if (!bIsAttached)
+	{
+		return FInstancedPropertyBag();
+	}
+	FMetaHumanPaletteItemPath ItemPath;
+	const bool bIsFound = FindScriptItemPath(TEXT("GetItemValues"), SlotName, ItemId, ItemPath);
+	return bIsFound ? GetCharacterInstance()->GetCurrentInstanceParametersForItem(ItemPath) : FInstancedPropertyBag();
+}
+
+FInstancedPropertyBag UCharacterWardrobeTool::GetItemDefaultValues(const FName SlotName, const FString& ItemId) const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetItemDefaultValues"));
+	if (!bIsAttached)
+	{
+		return FInstancedPropertyBag();
+	}
+	FMetaHumanPaletteItemPath ItemPath;
+	const bool bIsFound = FindScriptItemPath(TEXT("GetItemDefaultValues"), SlotName, ItemId, ItemPath);
+	if (!bIsFound)
+	{
+		return FInstancedPropertyBag();
+	}
+
+	const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> AssemblyParameters = GetCharacterInstance()->GetAssemblyParameters();
+	const FInstancedPropertyBag* Defaults = AssemblyParameters.Find(ItemPath);
+	return Defaults ? *Defaults : FInstancedPropertyBag();
+}
+
+FInstancedPropertyBag UCharacterWardrobeTool::SetItemValues(const FName SlotName, const FString& ItemId, const FInstancedPropertyBag& Values)
+{
+	const FCharacterEditOperation Operation = BeginScriptOperation(TEXT("SetItemValues"));
+	if (!Operation.IsAcquired())
+	{
+		return FInstancedPropertyBag();
+	}
+	FMetaHumanPaletteItemPath ItemPath;
+	const bool bIsFound = FindScriptItemPath(TEXT("SetItemValues"), SlotName, ItemId, ItemPath);
+	if (!bIsFound)
+	{
+		return FInstancedPropertyBag();
+	}
+
+	const FInstancedPropertyBag Current = GetCharacterInstance()->GetCurrentInstanceParametersForItem(ItemPath);
+	FInstancedPropertyBag Edited = Current;
+	const TValueOrError<void, FString> Merged = UE::CharacterEditTools::PropertyBag::MergeChangedValues(Values, Current, Edited);
+	if (Merged.HasError())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetItemValues: %s"), *Merged.GetError()));
+		return FInstancedPropertyBag();
+	}
+
+	const bool bIsApplied = ApplyScriptItemValues(TEXT("SetItemValues"), ItemPath, Current, Edited);
+	return bIsApplied ? GetCharacterInstance()->GetCurrentInstanceParametersForItem(ItemPath) : FInstancedPropertyBag();
+}
+
+bool UCharacterWardrobeTool::ApplyScriptItemValues(
+	const TCHAR* InOperationName,
+	const FMetaHumanPaletteItemPath& InItemPath,
+	const FInstancedPropertyBag& InCurrentValues,
+	const FInstancedPropertyBag& InEditedValues)
+{
+	// Only the changed parameters are overridden, so that the others keep following the item's defaults.
+	TArray<FPropertyBagPropertyDesc> ChangedDescs;
+	if (const UPropertyBag* BagStruct = InEditedValues.GetPropertyBagStruct())
+	{
+		for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+		{
+			const void* CurrentValue = Desc.CachedProperty->ContainerPtrToValuePtr<void>(InCurrentValues.GetValue().GetMemory());
+			const void* EditedValue = Desc.CachedProperty->ContainerPtrToValuePtr<void>(InEditedValues.GetValue().GetMemory());
+			if (!Desc.CachedProperty->Identical(CurrentValue, EditedValue))
+			{
+				ChangedDescs.Add(Desc);
+			}
+		}
+	}
+	if (ChangedDescs.IsEmpty())
+	{
+		return true;
+	}
+
+	FInstancedPropertyBag Overrides;
+	const EPropertyBagAlterationResult AddResult = Overrides.AddProperties(ChangedDescs);
+	if (AddResult != EPropertyBagAlterationResult::Success)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: the parameters could not be set."), InOperationName));
+		return false;
+	}
+	Overrides.CopyMatchingValuesByName(InEditedValues);
+
+	// As the wardrobe panel's final change: one transaction around the tool's write path. The tool records itself and its
+	// character, and the host's persist on commit records the character's internal Collection and its Instance.
+	FScopedTransaction Transaction(LOCTEXT("SetItemValues", "Set Wardrobe Parameters"));
+	const EMetaHumanInstanceParameterOverrideResult Result = ApplyInstanceParameterOverride(InItemPath, Overrides);
+	if (Result == EMetaHumanInstanceParameterOverrideResult::NoParametersWereModified)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: the parameters could not be set."), InOperationName));
+		return false;
+	}
+	return true;
 }
 
 namespace UE::CharacterEditTools::WardrobeTool::Private
