@@ -928,10 +928,10 @@ protected:
 	// Clear the error info for all EdGraphNodes
 	UE_API void ClearErrorInfoForAllEdGraphs();
 
-	// Reports a compile error for each Set node writing a read-only Input-scope variable.
+	// Reports a compile error for each Set node writing a read-only Input or Parameter variable.
 	// InProgrammaticGraphs are extra compiler-only graphs (not in the client model set) to scan
 	// alongside this asset's models.
-	UE_API void ValidateInputVariableWrites(TConstArrayView<URigVMGraph*> InProgrammaticGraphs) const;
+	UE_API void ValidateReadOnlyVariableWrites(TConstArrayView<URigVMGraph*> InProgrammaticGraphs) const;
 
 	// Handle compiler reporting
 	UE_API void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const;

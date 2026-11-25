@@ -6,6 +6,7 @@
 #include "VariableOverridesCollection.h"
 #include "Variables/StructDataCache.h"
 #include "Variables/UAFNativeInputVariables.h"
+#include "Variables/UAFVariableScope.h"
 
 #if WITH_EDITOR
 #include "ContentBrowserModule.h"
@@ -120,7 +121,8 @@ TArray<FRigVMUserWorkflow> FRigUnit_OverrideVariables::GetSupportedWorkflows(con
 									const void* ContainerPtr = VariableDefaults.GetValue().GetMemory();
 									for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
 									{
-										if (Desc.CachedProperty->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic))
+										// Parameters are set by the nodes that instance the asset, not by overrides.
+										if (Desc.CachedProperty->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic) && !UE::UAF::IsParameter(Asset->GetVariableScope(Desc.Name)))
 										{
 											const void* ValuePtr = Desc.CachedProperty->ContainerPtrToValuePtr<void>(ContainerPtr);
 											FString PropertyDefaultValue;

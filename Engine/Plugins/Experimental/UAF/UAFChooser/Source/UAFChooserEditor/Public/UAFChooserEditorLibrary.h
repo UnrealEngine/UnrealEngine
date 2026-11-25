@@ -73,7 +73,7 @@ public:
 	 * Bind a column's input to a UAF variable (or a member of a struct variable), like picking the variable in the column's binding menu.
 	 * The column's input is set to the UAF parameter type for the column (eg "Bool Anim Param", or a UAF output parameter for output columns).
 	 * The same rules as the binding menu apply: the variable must be of a type the column supports and must not be Local scope, output columns
-	 * can't write Input scope variables, and members can only be reached through single value struct properties.
+	 * can't write Input or Parameter scope variables, and members can only be reached through single value struct properties.
 	 * @param VariableName		name of the variable, from the chooser's UAF Shared Variables (or the variable sources they reference)
 	 * @param SubPropertyPath	optional path to a member of a struct variable, eg ["X"] for a Vector variable
 	 * @param VariableSource	the Shared Variables asset (or native variables struct) declaring the variable.  Only needed if several declare

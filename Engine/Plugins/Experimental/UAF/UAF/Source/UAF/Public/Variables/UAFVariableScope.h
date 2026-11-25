@@ -26,7 +26,7 @@ enum class EUAFVariableScope : uint8
 	// Animation writes; gameplay reads the last completed evaluation. Resets with the running System.
 	Output UMETA(DisplayName = "Output"),
 
-	// Like Internal, but also exposed as a bindable input on the nodes that instance this asset, so each node can give its instance its own value.
+	// Set by the nodes that instance this asset, which can give each instance its own value. Read-only inside UAF.
 	Parameter UMETA(DisplayName = "Parameter"),
 };
 
@@ -54,12 +54,19 @@ inline bool IsExternallyWritable(EUAFVariableScope InScope)
 
 inline bool IsAnimationWritable(EUAFVariableScope InScope)
 {
-	return InScope == EUAFVariableScope::Output || InScope == EUAFVariableScope::Internal || InScope == EUAFVariableScope::Local || InScope == EUAFVariableScope::Parameter;
+	return InScope == EUAFVariableScope::Output || InScope == EUAFVariableScope::Internal || InScope == EUAFVariableScope::Local;
+}
+
+// True if UAF graphs, bindings and tasks can read the scope but not write it.
+inline bool IsReadOnlyInsideUAF(EUAFVariableScope InScope)
+{
+	return InScope == EUAFVariableScope::Input || InScope == EUAFVariableScope::Parameter;
 }
 
 /**
  * True if the scope is exposed as a bindable input on the nodes that instance the defining asset.
- * In every other respect a Parameter behaves as Internal.
+ * Only that binding writes a Parameter.
+ * Other assets in the tree can read it, as they read Internal.
  */
 inline bool IsParameter(EUAFVariableScope InScope)
 {

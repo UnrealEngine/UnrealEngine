@@ -173,7 +173,7 @@ namespace UE::UAF::ChooserEditor
 						return false;
 					}
 
-					if (bRequireWritableScope && Scope == EUAFVariableScope::Input)
+					if (bRequireWritableScope && UE::UAF::IsReadOnlyInsideUAF(Scope))
 					{
 						return false;
 					}
@@ -262,8 +262,8 @@ namespace UE::UAF::ChooserEditor
 
 		TConstArrayView<FParameterBindingRules> GetParameterBindingRules()
 		{
-			// bRequireWritableScope filters out Input scope variables, for write only parameters.  UAF
-			// can not write Input scope storage, so such a binding would never resolve at runtime.
+			// bRequireWritableScope filters out Input and Parameter scope variables for write-only chooser parameters.
+			// UAF can't write those scopes, so such a binding would never resolve at runtime.
 			static const FParameterBindingRules Rules[] =
 			{
 				{ FChooserParameterFloatBase::StaticStruct(), FFloatAnimProperty::StaticStruct(), TEXT("double"), false, FUAFFloatOutputParameter::StaticStruct(), TEXT("double") },

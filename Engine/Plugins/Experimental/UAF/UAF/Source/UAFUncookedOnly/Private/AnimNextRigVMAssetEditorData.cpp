@@ -58,6 +58,10 @@
 #include "RigVMModel/RigVMNotifications.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
+#include "RigVMModel/Nodes/RigVMLibraryNode.h"
+#include "RigVMModel/Nodes/RigVMRerouteNode.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "AnimNextSharedVariableNode.h"
 #include "IAnimNextUncookedOnlyModule.h"
@@ -2029,7 +2033,7 @@ void UUAFRigVMAssetEditorData::RecompileVM()
 			OnPreCompileProcessGraphs(Settings, ProcessGraphCompileContext);
 		}
 
-		ValidateInputVariableWrites(CompileContext.ProgrammaticGraphs);
+		ValidateReadOnlyVariableWrites(CompileContext.ProgrammaticGraphs);
 
 		// Errors skip bytecode generation; the VM stays in its reset no-op state.
 		if(!bErrorsDuringCompilation && CompileContext.AllGraphs.Num() > 0)
@@ -4447,18 +4451,159 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 	}
 }
 
-// Input variable storage is written from outside UAF; a graph Set node would corrupt it.
-// Reports each Set on an Input variable as a compile error.
-void UUAFRigVMAssetEditorData::ValidateInputVariableWrites(TConstArrayView<URigVMGraph*> InProgrammaticGraphs) const
+namespace UE::UAF::UncookedOnly::Private
 {
+	// True if a pin linked from InPin, or from one of its sub-pins, changes its value in place.
+	static bool FeedsInPlaceWrite(const URigVMPin* InPin)
+	{
+		if (InPin == nullptr)
+		{
+			return false;
+		}
+
+		for (const URigVMPin* TargetPin : InPin->GetLinkedTargetPins(true))
+		{
+			if (TargetPin == nullptr || TargetPin->IsExecuteContext() || TargetPin->GetDirection() != ERigVMPinDirection::IO)
+			{
+				continue;
+			}
+
+			// A reroute's pin only forwards the value, so check where the reroute leads.
+			if (TargetPin->GetNode()->IsA<URigVMRerouteNode>())
+			{
+				if (FeedsInPlaceWrite(TargetPin))
+				{
+					return true;
+				}
+				continue;
+			}
+			return true;
+		}
+		return false;
+	}
+
+	// True if InName names a local variable or an argument of InGraph or a graph that contains it.
+	// These hide asset variables of the same name.
+	static bool IsLocalOrArgumentName(const URigVMGraph* InGraph, FName InName)
+	{
+		for (const URigVMGraph* Graph = InGraph; Graph != nullptr; Graph = Graph->GetParentGraph())
+		{
+			const URigVMFunctionEntryNode* EntryNode = Graph->GetEntryNode();
+			if (EntryNode != nullptr && EntryNode->FindRootPinByName(InName) != nullptr)
+			{
+				return true;
+			}
+
+			for (const FRigVMGraphVariableDescription& Variable : Graph->GetLocalVariables())
+			{
+				if (Variable.Name == InName)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	// True if a pin of InNode that changes its value in place is bound to the variable InName.
+	static bool BindsInPlaceWrite(const URigVMNode& InNode, FName InName)
+	{
+		for (const URigVMPin* Pin : InNode.GetAllPinsRecursively())
+		{
+			if (Pin->GetDirection() == ERigVMPinDirection::IO && Pin->IsBoundToVariable() && FName(Pin->GetBoundVariableName()) == InName)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// True if the variable node reads or writes an argument of the function that contains it.
+	static bool IsFunctionArgument(const URigVMVariableNode& InVariableNode)
+	{
+		const URigVMGraph* Graph = InVariableNode.GetGraph();
+		const URigVMFunctionEntryNode* EntryNode = Graph != nullptr ? Graph->GetEntryNode() : nullptr;
+		return EntryNode != nullptr && EntryNode->FindRootPinByName(InVariableNode.GetVariableName()) != nullptr;
+	}
+
+	static bool DoesGraphWriteVariable(const URigVMGraph* InGraph, FName InName, int32 InDepth);
+
+	// True if InFunctionReference binds InName to an input variable that the called function writes.
+	static bool DoesFunctionWriteBoundVariable(const URigVMFunctionReferenceNode& InFunctionReference, FName InName, int32 InDepth)
+	{
+		for (const URigVMPin* Pin : InFunctionReference.GetPins())
+		{
+			if (!Pin->IsDefinedAsInputVariable() || FName(Pin->GetBoundVariableName()) != InName)
+			{
+				continue;
+			}
+
+			const URigVMLibraryNode* Function = InFunctionReference.LoadReferencedNode();
+			if (Function != nullptr && DoesGraphWriteVariable(Function->GetContainedGraph(), Pin->GetFName(), InDepth + 1))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// True if InGraph, a graph it contains, or a function it calls writes the variable InName.
+	// A write is a Set node, a getter feeding a pin that changes its value in place, a bound pin that does, or a call that writes a bound input variable.
+	static bool DoesGraphWriteVariable(const URigVMGraph* InGraph, FName InName, int32 InDepth)
+	{
+		// Bounds recursive function calls.
+		constexpr int32 MaxDepth = 16;
+		if (InGraph == nullptr || InDepth > MaxDepth)
+		{
+			return false;
+		}
+
+		TArray<URigVMGraph*> Graphs = InGraph->GetContainedGraphs(true);
+		Graphs.Add(const_cast<URigVMGraph*>(InGraph));
+		for (const URigVMGraph* Graph : Graphs)
+		{
+			for (const URigVMNode* Node : Graph->GetNodes())
+			{
+				if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
+				{
+					if (VariableNode->GetVariableName() == InName && !VariableNode->IsLocalVariable()
+						&& (!VariableNode->IsGetter() || FeedsInPlaceWrite(VariableNode->GetValuePin())))
+					{
+						return true;
+					}
+					continue;
+				}
+
+				if (BindsInPlaceWrite(*Node, InName))
+				{
+					return true;
+				}
+
+				const URigVMFunctionReferenceNode* FunctionReference = Cast<URigVMFunctionReferenceNode>(Node);
+				if (FunctionReference != nullptr && DoesFunctionWriteBoundVariable(*FunctionReference, InName, InDepth))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+}
+
+// Input and Parameter values are set from outside the graph, so graph writes would overwrite them.
+// Reports each write to an Input or Parameter variable as a compile error.
+void UUAFRigVMAssetEditorData::ValidateReadOnlyVariableWrites(TConstArrayView<URigVMGraph*> InProgrammaticGraphs) const
+{
+	using namespace UE::UAF::UncookedOnly::Private;
+
 	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
 	if (Asset == nullptr)
 	{
 		return;
 	}
 
-	// Programmatic graphs are not in the client model set; scan them too. Not covered: Set
-	// nodes inside another asset's function graphs - model iteration does not descend into them.
+	// Programmatic graphs are not in the client model set; scan them too.
+	// Functions from other assets are checked where this asset calls them.
 	TArray<URigVMGraph*> GraphsToScan = GetRigVMClient()->GetAllModels(true, true);
 	for (URigVMGraph* ProgrammaticGraph : InProgrammaticGraphs)
 	{
@@ -4468,6 +4613,52 @@ void UUAFRigVMAssetEditorData::ValidateInputVariableWrites(TConstArrayView<URigV
 			GraphsToScan.Append(ProgrammaticGraph->GetContainedGraphs(true));
 		}
 	}
+
+	// A lambda's closure class is not the friend, so VariableScopes is read here.
+	// This asset's declarations win over referenced ones.
+	TMap<FName, EUAFVariableScope> DeclaredScopes = Asset->VariableScopes;
+	for (const UUAFRigVMAsset* ReferencedAsset : Asset->GetReferencedVariableAssets())
+	{
+		if (ReferencedAsset != nullptr)
+		{
+			for (const TPair<FName, EUAFVariableScope>& ReferencedScope : ReferencedAsset->VariableScopes)
+			{
+				if (!DeclaredScopes.Contains(ReferencedScope.Key))
+				{
+					DeclaredScopes.Add(ReferencedScope.Key, ReferencedScope.Value);
+				}
+			}
+		}
+	}
+
+	auto FindReadOnlyScope = [&DeclaredScopes, Asset](FName InName) -> TOptional<EUAFVariableScope>
+	{
+		if (const EUAFVariableScope* Scope = DeclaredScopes.Find(InName))
+		{
+			return UE::UAF::IsReadOnlyInsideUAF(*Scope) ? TOptional<EUAFVariableScope>(*Scope) : TOptional<EUAFVariableScope>();
+		}
+
+		for (const UScriptStruct* ReferencedStruct : Asset->GetReferencedVariableStructs())
+		{
+			if (ReferencedStruct != nullptr && UE::UAF::FStructDataCache::GetStructInfo(ReferencedStruct)->GetVariableScope(InName) == EUAFVariableScope::Input)
+			{
+				return EUAFVariableScope::Input;
+			}
+		}
+		return TOptional<EUAFVariableScope>();
+	};
+
+	// Errors go through the compiler report so the compile fails.
+	// A direct log error shows but leaves the compile button green.
+	auto ReportError = [this](const URigVMNode* InNode, const FString& InMessage)
+	{
+		HandleReportFromCompiler(EMessageSeverity::Error, const_cast<URigVMNode*>(InNode), InMessage);
+	};
+
+	auto GetScopeName = [](EUAFVariableScope InScope)
+	{
+		return InScope == EUAFVariableScope::Input ? TEXT("Input") : TEXT("Parameter");
+	};
 
 	for (URigVMGraph* Graph : GraphsToScan)
 	{
@@ -4487,53 +4678,87 @@ void UUAFRigVMAssetEditorData::ValidateInputVariableWrites(TConstArrayView<URigV
 
 		for (URigVMNode* Node : Graph->GetNodes())
 		{
-			const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node);
-			if (VariableNode == nullptr || VariableNode->IsGetter())
+			if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
+			{
+				// Local variables are separate storage whatever their name, and arguments are checked where the function is called.
+				if (VariableNode->IsLocalVariable() || IsFunctionArgument(*VariableNode))
+				{
+					continue;
+				}
+
+				const FName VariableName = VariableNode->GetVariableName();
+				const TOptional<EUAFVariableScope> Scope = FindReadOnlyScope(VariableName);
+				if (!Scope.IsSet())
+				{
+					continue;
+				}
+
+				if (!VariableNode->IsGetter())
+				{
+					if (Scope.GetValue() == EUAFVariableScope::Input)
+					{
+						ReportError(VariableNode, FString::Printf(TEXT("Variable Node @@ writes to '%s', which has Input scope. Input variables are set from outside UAF (e.g. gameplay) and are read-only inside UAF; only Get nodes are allowed. Remove this node, or change the variable's scope to Internal or Local."), *VariableName.ToString()));
+					}
+					else
+					{
+						ReportError(VariableNode, FString::Printf(TEXT("Variable Node @@ writes to '%s', which has Parameter scope. Parameter variables are set by the nodes that play their asset and are read-only inside UAF; only Get nodes are allowed. Remove this node, or change the variable's scope to Internal or Local."), *VariableName.ToString()));
+					}
+				}
+				else if (FeedsInPlaceWrite(VariableNode->GetValuePin()))
+				{
+					ReportError(VariableNode, FString::Printf(TEXT("Variable Node @@ passes '%s' to a pin that changes it in place, but '%s' has %s scope and is read-only inside UAF. Copy it into a local variable first, or change the variable's scope to Internal or Local."),
+						*VariableName.ToString(), *VariableName.ToString(), GetScopeName(Scope.GetValue())));
+				}
+				continue;
+			}
+
+			for (const URigVMPin* Pin : Node->GetAllPinsRecursively())
+			{
+				if (Pin->GetDirection() != ERigVMPinDirection::IO || !Pin->IsBoundToVariable())
+				{
+					continue;
+				}
+
+				const FString BoundName = Pin->GetBoundVariableName();
+				if (IsLocalOrArgumentName(Graph, FName(BoundName)))
+				{
+					continue;
+				}
+
+				if (const TOptional<EUAFVariableScope> Scope = FindReadOnlyScope(FName(BoundName)); Scope.IsSet())
+				{
+					ReportError(Node, FString::Printf(TEXT("Node @@ binds '%s' to pin '%s', which changes it in place, but '%s' has %s scope and is read-only inside UAF. Bind a local variable instead, or change the variable's scope to Internal or Local."),
+						*BoundName, *Pin->GetName(), *BoundName, GetScopeName(Scope.GetValue())));
+				}
+			}
+
+			const URigVMFunctionReferenceNode* FunctionReference = Cast<URigVMFunctionReferenceNode>(Node);
+			if (FunctionReference == nullptr)
 			{
 				continue;
 			}
 
-			const FName VariableName = VariableNode->GetVariableName();
-
-			// A lambda's closure class is not the friend; VariableScopes lookups must stay in
-			// this member body.
-			const EUAFVariableScope* Scope = Asset->VariableScopes.Find(VariableName);
-			if (Scope == nullptr)
+			for (const URigVMPin* Pin : FunctionReference->GetPins())
 			{
-				for (const UUAFRigVMAsset* ReferencedAsset : Asset->GetReferencedVariableAssets())
+				if (!Pin->IsDefinedAsInputVariable())
 				{
-					if (ReferencedAsset != nullptr)
-					{
-						Scope = ReferencedAsset->VariableScopes.Find(VariableName);
-						if (Scope != nullptr)
-						{
-							break;
-						}
-					}
+					continue;
 				}
-			}
 
-			bool bIsNativeInput = false;
-			if (Scope == nullptr)
-			{
-				for (const UScriptStruct* ReferencedStruct : Asset->GetReferencedVariableStructs())
+				const FString BoundName = Pin->GetBoundVariableName();
+				const bool bBindsAssetVariable = !BoundName.IsEmpty() && !IsLocalOrArgumentName(Graph, FName(BoundName));
+				const TOptional<EUAFVariableScope> Scope = bBindsAssetVariable ? FindReadOnlyScope(FName(BoundName)) : TOptional<EUAFVariableScope>();
+				if (!Scope.IsSet())
 				{
-					if (ReferencedStruct != nullptr && UE::UAF::FStructDataCache::GetStructInfo(ReferencedStruct)->GetVariableScope(VariableName) == EUAFVariableScope::Input)
-					{
-						bIsNativeInput = true;
-						break;
-					}
+					continue;
 				}
-			}
 
-			if (bIsNativeInput || (Scope != nullptr && *Scope == EUAFVariableScope::Input))
-			{
-				// HandleReportFromCompiler sets bErrorsDuringCompilation and drives CompilationState.
-				// A direct Log.Error shows the error but leaves the compile button green.
-				HandleReportFromCompiler(
-					EMessageSeverity::Error,
-					const_cast<URigVMVariableNode*>(VariableNode),
-					FString::Printf(TEXT("Variable Node @@ writes to '%s', which has Input scope. Input variables are set from outside UAF (e.g. gameplay) and are read-only inside UAF; only Get nodes are allowed. Remove this node, or change the variable's scope to Internal or Local."), *VariableName.ToString()));
+				const URigVMLibraryNode* Function = FunctionReference->LoadReferencedNode();
+				if (Function != nullptr && DoesGraphWriteVariable(Function->GetContainedGraph(), Pin->GetFName(), 1))
+				{
+					ReportError(FunctionReference, FString::Printf(TEXT("Function Node @@ writes '%s' through its input variable '%s', but '%s' has %s scope and is read-only inside UAF. Make the function only read '%s', or change the variable's scope to Internal or Local."),
+						*BoundName, *Pin->GetName(), *BoundName, GetScopeName(Scope.GetValue()), *Pin->GetName()));
+				}
 			}
 		}
 	}
@@ -4686,7 +4911,7 @@ EUAFVariableScope UUAFRigVMAssetEditorData::GetClosestDeclarableVariableScope(EU
 		return InScope;
 	}
 
-	// Parameter is Internal with a node-side binding, and sits outside the access ordering below.
+	// Parameter sits outside the access ordering below, so it falls back to Internal, then Local.
 	if (InScope == EUAFVariableScope::Parameter)
 	{
 		return CanDeclareVariableScope(EUAFVariableScope::Internal) ? EUAFVariableScope::Internal : EUAFVariableScope::Local;

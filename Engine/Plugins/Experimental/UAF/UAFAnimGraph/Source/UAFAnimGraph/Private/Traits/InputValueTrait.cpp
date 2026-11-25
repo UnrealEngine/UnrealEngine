@@ -44,7 +44,7 @@ namespace UE::UAF
 	void FInputValueTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		const FInstanceData* InstanceData = UpdateInstanceData(Binding);
-		InstanceData->GraphInstance->AccessVariable<FUAFValueBundle>(InstanceData->VariableReference, [&Context, &Binding, &TraitState](FUAFValueBundle& InValueBundle)
+		InstanceData->GraphInstance->ReadVariable<FUAFValueBundle>(InstanceData->VariableReference, [&Context, &Binding, &TraitState](const FUAFValueBundle& InValueBundle)
 		{
 			if (const IVirtualValueBundle* Impl = InValueBundle.GetImpl())
 			{
@@ -60,7 +60,7 @@ namespace UE::UAF
 	{
 		bool bEvaluated = false;
 		const FInstanceData* InstanceData = UpdateInstanceData(Binding);
-		InstanceData->GraphInstance->AccessVariable<FUAFValueBundle>(InstanceData->VariableReference, [&bEvaluated, &Context, &Binding](FUAFValueBundle& InValueBundle)
+		InstanceData->GraphInstance->ReadVariable<FUAFValueBundle>(InstanceData->VariableReference, [&bEvaluated, &Context, &Binding](const FUAFValueBundle& InValueBundle)
 		{
 			if (const IVirtualValueBundle* Impl = InValueBundle.GetImpl())
 			{
@@ -95,7 +95,7 @@ namespace UE::UAF
 	void FInputValueTrait::QueueChildrenForTraversal(FUpdateTraversalContext& Context, const TTraitBinding<IUpdateTraversal>& Binding, const FTraitUpdateState& TraitState, FUpdateTraversalQueue& TraversalQueue) const
 	{
 		const FInstanceData* InstanceData = UpdateInstanceData(Binding);
-		InstanceData->GraphInstance->AccessVariable<FUAFValueBundle>(InstanceData->VariableReference, [&Context, &Binding, &TraitState, &TraversalQueue](FUAFValueBundle& InValueBundle)
+		InstanceData->GraphInstance->ReadVariable<FUAFValueBundle>(InstanceData->VariableReference, [&Context, &Binding, &TraitState, &TraversalQueue](const FUAFValueBundle& InValueBundle)
 		{
 			if (const IVirtualValueBundle* Impl = InValueBundle.GetImpl())
 			{
@@ -125,7 +125,7 @@ namespace UE::UAF
 	{
 		uint32 NumChildren = 0;
 		const FInstanceData* InstanceData = UpdateInstanceData(Binding);
-		InstanceData->GraphInstance->AccessVariable<FUAFValueBundle>(InstanceData->VariableReference, [&Context, &Binding, &NumChildren](FUAFValueBundle& InValueBundle)
+		InstanceData->GraphInstance->ReadVariable<FUAFValueBundle>(InstanceData->VariableReference, [&Context, &Binding, &NumChildren](const FUAFValueBundle& InValueBundle)
 		{
 			if (const IVirtualValueBundle* Impl = InValueBundle.GetImpl())
 			{
@@ -153,7 +153,7 @@ namespace UE::UAF
 	void FInputValueTrait::GetChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding, FChildrenArray& Children) const
 	{
 		const FInstanceData* InstanceData = UpdateInstanceData(Binding);
-		InstanceData->GraphInstance->AccessVariable<FUAFValueBundle>(InstanceData->VariableReference, [&Context, &Binding, &Children](FUAFValueBundle& InValueBundle)
+		InstanceData->GraphInstance->ReadVariable<FUAFValueBundle>(InstanceData->VariableReference, [&Context, &Binding, &Children](const FUAFValueBundle& InValueBundle)
 		{
 			if (const IVirtualValueBundle* Impl = InValueBundle.GetImpl())
 			{

@@ -102,6 +102,25 @@ struct FUAFNameFirstTestStruct
 	int32 Value = 0;
 };
 
+/** Struct whose bool variables are bitfields that share a byte. */
+USTRUCT()
+struct FUAFBitfieldBoolTestStruct
+{
+	GENERATED_BODY()
+
+	FUAFBitfieldBoolTestStruct()
+		: bFirst(false)
+		, bSecond(true)
+	{
+	}
+
+	UPROPERTY()
+	uint8 bFirst : 1;
+
+	UPROPERTY()
+	uint8 bSecond : 1;
+};
+
 /** Nested struct for FBindableStruct SubProperty binding tests. */
 USTRUCT()
 struct FUAFNestedTestStruct

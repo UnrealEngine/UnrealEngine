@@ -599,9 +599,10 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 	}
 
 	check(PinnedOverrides->Collection.IsValidIndex(OverridesIndex));
-	
 
-	ResolvedOverrides.SetNumZeroed(NumVariables, EAllowShrinking::No);
+	// Clear every slot, so a migrate drops overrides that no longer resolve.
+	ResolvedOverrides.Reset(NumVariables);
+	ResolvedOverrides.SetNumZeroed(NumVariables);
 
 	switch (AssetOrStructData.GetIndex())
 	{
@@ -615,7 +616,8 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 			for (int32 OverrideIndex = 0; OverrideIndex < NumOverrides; ++OverrideIndex)
 			{
 				const FVariableOverrides::FOverride& Override = OverridesView[OverrideIndex];
-				if (IsExternallyAccessible(Asset->GetVariableScope(Override.Name)))
+				const EUAFVariableScope Scope = Asset->GetVariableScope(Override.Name);
+				if (IsExternallyAccessible(Scope) || IsParameter(Scope))
 				{
 					UE_LOGF(LogAnimation, Error, "Variable '%ls' cannot be overridden per instance; only Internal/Local storage accepts overrides.", *Override.Name.ToString());
 					continue;

@@ -26,7 +26,7 @@ namespace UE::UAF::ChooserEditor
 		const UScriptStruct* ParameterType = nullptr;
 		// Which variable types can be bound (same format as the chooser BindingType metadata)
 		FString TypeFilter;
-		// Filters out Input scope variables, which UAF can not write
+		// Filters out Input and Parameter scope variables, which UAF can't write
 		bool bRequireWritableScope = false;
 		// ParameterType writes its value (holds an FBindableOutputBase), rather than reading it (holds an FBindableValueBase)
 		bool bOutput = false;

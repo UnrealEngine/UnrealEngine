@@ -85,7 +85,13 @@ private:
 	// Gets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
 	UAF_API EPropertyBagResult GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty = nullptr) const;
 
-	// Access mutable Internal/Local/Output memory during UAF execution. Inputs are read-only.
+	// Read Internal/Local/Parameter/Output memory in place during UAF execution.
+	// Type must match strictly, no conversions are performed. Bools are read through a copy, because they can be bitfields.
+	// Input variables return PropertyNotFound, because only a copy can leave Input storage.
+	UAF_API EPropertyBagResult ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
+
+	// Access mutable Internal/Local/Output memory during UAF execution.
+	// Inputs and Parameters are read-only.
 	// Type must match strictly, no conversions are performed.
 	UAF_API EPropertyBagResult AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult) const;
 
@@ -96,6 +102,7 @@ private:
 		TArrayView<uint8>& OutResult) const;
 
 	// Sets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
+	// Input and Parameter variables are read-only inside UAF.
 	UAF_API EPropertyBagResult SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const;
 
 #if UAF_VARIABLE_OVERRIDES_ENABLED
@@ -140,8 +147,14 @@ private:
 	 */
 	UAF_API void AccessVariablePropertiesByIndex(TConstArrayView<int32> InIndices, TFunctionRef<void(int32, const FProperty*, TArrayView<uint8>)> InFunction);
 
-	// Access a variable via a FAnimNextVariableReference
+	// Access a variable's property to read it.
+	// Parameter memory is not guarded against writes.
 	UAF_API EPropertyBagResult AccessVariableProperty(const FAnimNextVariableReference& InVariable, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction);
+
+	// Access a variable's property to write it.
+	// Input and Parameter variables are read-only inside UAF and return PropertyNotFound.
+	UAF_API EPropertyBagResult WriteVariableProperty(const FAnimNextVariableReference& InVariable,
+		TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction);
 
 	// Variable containers owned by the containing instance
 	TArray<TSharedRef<FUAFInstanceVariableContainer>> OwnedVariableContainers;

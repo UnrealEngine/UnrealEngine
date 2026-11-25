@@ -3,6 +3,7 @@
 #include "RigVMTrait_OverrideVariables.h"
 #include "VariableOverrides.h"
 #include "AnimNextRigVMAsset.h"
+#include "Variables/UAFVariableScope.h"
 
 #if WITH_EDITOR
 #include "RigVMModel/RigVMPin.h"
@@ -74,7 +75,9 @@ void FRigVMTrait_OverrideVariablesForAsset::GenerateOverrides(const FRigVMTraitS
 		{
 			const FAnimNextVariableOverrideInfo& OverrideInfo = Overrides[VariableIndex];
 			const FRigVMMemoryHandle& MemoryHandle = MemoryHandles[VariableIndex];
-			if (const FPropertyBagPropertyDesc* Desc = PropertyBag.FindPropertyDescByName(OverrideInfo.Name))
+			// Parameter values come from the instancing node, so overrides of them are ignored.
+			const FPropertyBagPropertyDesc* Desc = PropertyBag.FindPropertyDescByName(OverrideInfo.Name);
+			if (Desc != nullptr && !UE::UAF::IsParameter(Asset->GetVariableScope(OverrideInfo.Name)))
 			{
 				check(OverrideInfo.Type == FAnimNextParamType::FromProperty(Desc->CachedProperty));
 				check(OverrideInfo.Type == FAnimNextParamType::FromProperty(MemoryHandle.GetProperty()));

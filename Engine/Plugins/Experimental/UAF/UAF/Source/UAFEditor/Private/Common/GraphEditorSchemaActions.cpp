@@ -274,26 +274,37 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 		if (UUAFSharedVariables* VariableOwningRigVMAsset = Cast<UUAFSharedVariables>(SourceObject))
 		{
-			// Satisfy host dependency
 			UUAFRigVMAsset* UsingRigVMAsset = ParentGraph->GetTypedOuter<UUAFRigVMAsset>();
-			if (UsingRigVMAsset && UsingRigVMAsset != VariableOwningRigVMAsset)
+			const bool bIsCrossAsset = UsingRigVMAsset && UsingRigVMAsset != VariableOwningRigVMAsset;
+			if (!bIsGetter)
 			{
-				if (UUAFRigVMAssetEditorData* VariableOwnerEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset))
+				const UUAFRigVMAssetEditorData* VariableOwnerEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset);
+				const IUAFRigVMVariableInterface* VariableInterface = VariableOwnerEditorData != nullptr ? Cast<IUAFRigVMVariableInterface>(VariableOwnerEditorData->FindEntry(InName)) : nullptr;
+				const EUAFVariableScope Scope = VariableInterface != nullptr ? VariableInterface->GetVariableScope() : EUAFVariableScope::Internal;
+				if (bIsCrossAsset && Scope == EUAFVariableScope::Input)
 				{
-					if (IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(VariableOwnerEditorData->FindEntry(InName)))
-					{
-						if (VariableInterface->GetVariableScope() == EUAFVariableScope::Input && !bIsGetter)
-						{
-							Controller->CancelUndoBracket();
+					Controller->CancelUndoBracket();
 
-							FNotificationInfo Info(LOCTEXT("InputVariableSetRejected", "'Set' is not allowed on Input variables - they are read-only inside UAF (set from outside UAF).\nUse a 'Get' node, or change the variable's scope to Internal or Local."));
-							Info.ExpireDuration = 5.0f;
-							FSlateNotificationManager::Get().AddNotification(Info);
-							return nullptr;
-						}
-					}
+					FNotificationInfo Info(LOCTEXT("InputVariableSetRejected", "'Set' is not allowed on Input variables - they are read-only inside UAF (set from outside UAF).\nUse a 'Get' node, or change the variable's scope to Internal or Local."));
+					Info.ExpireDuration = 5.0f;
+					FSlateNotificationManager::Get().AddNotification(Info);
+					return nullptr;
 				}
 
+				if (UE::UAF::IsParameter(Scope))
+				{
+					Controller->CancelUndoBracket();
+
+					FNotificationInfo Info(LOCTEXT("ParameterVariableSetRejected", "'Set' is not allowed on Parameter variables - they are read-only inside UAF (set by the nodes that play their asset).\nUse a 'Get' node, or change the variable's scope to Internal or Local."));
+					Info.ExpireDuration = 5.0f;
+					FSlateNotificationManager::Get().AddNotification(Info);
+					return nullptr;
+				}
+			}
+
+			// Satisfy host dependency
+			if (bIsCrossAsset)
+			{
 				UE::UAF::UncookedOnly::FUtils::EnsureVariableIsPublic(UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset), InName);
 				UE::UAF::UncookedOnly::FUtils::EnsureSharedVariableDependency(UE::UAF::UncookedOnly::FUtils::GetEditorData(UsingRigVMAsset), VariableOwningRigVMAsset);
 			}
@@ -378,7 +389,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 						FCanExecuteAction()
 					));
 
-				// Input-scope variables are read-only inside UAF.
+				// Input and Parameter variables are read-only inside UAF.
 				bool bAllowSet = true;
 				if (!Context->SourceObjectPath.IsEmpty())
 				{
@@ -392,7 +403,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 						if (const UUAFRigVMAssetEditorData* SourceEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(SourceAsset))
 						{
 							const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(SourceEditorData->FindEntry(Context->Name));
-							bAllowSet = Variable == nullptr || Variable->GetVariableScope() != EUAFVariableScope::Input;
+							bAllowSet = Variable == nullptr || !UE::UAF::IsReadOnlyInsideUAF(Variable->GetVariableScope());
 						}
 					}
 				}

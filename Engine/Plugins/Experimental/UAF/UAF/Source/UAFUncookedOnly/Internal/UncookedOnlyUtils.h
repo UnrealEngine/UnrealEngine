@@ -438,6 +438,13 @@ struct FUtils
 	 */
 	static UE_API bool IsInputScopeVariable(const FAnimNextVariableReference& InReference);
 
+	/**
+	 * True unless UAF can write the variable the reference resolves to.
+	 * Input and Parameter variables are read-only.
+	 * Unloaded or unresolvable references count as read-only.
+	 */
+	static UE_API bool IsReadOnlyScopeVariable(const FAnimNextVariableReference& InReference);
+
 	/** True unless the reference resolves to a non-Output variable. */
 	static UE_API bool IsOutputScopeVariable(const FAnimNextVariableReference& InReference);
 

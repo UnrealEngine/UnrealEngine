@@ -92,6 +92,21 @@ struct FUAFAssetInstance
 	FUAFInstanceVariableData& GetVariables() { return Variables;};
 	const FUAFInstanceVariableData& GetVariables() const { return Variables;};
 
+	// Read a variable's value in place, without a copy.
+	// Type must match strictly, no conversions are performed.
+	// Reaches Parameter variables, but not Input variables, which GetVariable reads.
+	// @param	InVariable			The variable to read
+	// @param	InFunction			Function that will be called if no errors occur
+	// @return see EPropertyBagResult
+	template<typename ValueType>
+	EPropertyBagResult ReadVariable(const FAnimNextVariableReference& InVariable, TFunctionRef<void(const ValueType&)> InFunction) const
+	{
+		return Variables.ReadVariable(InVariable, FAnimNextParamType::GetType<ValueType>(), [&InFunction](TConstArrayView<uint8> InData)
+		{
+			InFunction(*reinterpret_cast<const ValueType*>(InData.GetData()));
+		});
+	}
+
 	// Access a variable's value given its name.
 	// Type must match strictly, no conversions are performed.
 	// @param	InVariable			The variable to get the value of
@@ -109,13 +124,24 @@ struct FUAFAssetInstance
 		return Result;
 	}
 
-	// Access a variable's property given its name.
+	// Access a variable's property to read it.
+	// Parameter memory is not guarded, so callers that write use the write accessor.
 	// @param	InVariable			The variable to get the property of
 	// @param	InFunction			Function that will be called if no errors occur
 	// @return see EPropertyBagResult
 	EPropertyBagResult AccessVariableProperty(const FAnimNextVariableReference& InVariable, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction)
 	{
 		return Variables.AccessVariableProperty(InVariable, InFunction);
+	}
+
+	// Access a variable's property to write it.
+	// Fails for Input and Parameter variables, which are read-only inside UAF.
+	// @param	InVariable			The variable to write
+	// @param	InFunction			Function that will be called if no errors occur
+	// @return see EPropertyBagResult
+	EPropertyBagResult WriteVariableProperty(const FAnimNextVariableReference& InVariable, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction)
+	{
+		return Variables.WriteVariableProperty(InVariable, InFunction);
 	}
 	
 	// Set a variable's value given a reference.

@@ -57,6 +57,7 @@
 #include "Common/AssetPreview/IUAFAssetPreview.h"
 #include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "Variables/UAFVariableScope.h"
 #include "Notify/UAFNotifyHandler.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Entries/AnimNextEventGraphEntry.h"
@@ -1309,9 +1310,9 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				}
 			}
 
-			// Input-scope variables are read-only inside UAF: offer only a Get node, not Set.
+			// Input and Parameter variables are read-only inside UAF: offer only a Get node, not Set.
 			TArray<TSharedRef<FAnimNextSchemaAction_Variable>, TInlineAllocator<2>> VariableActions;
-			if (VariableInfo.Scope != EUAFVariableScope::Input)
+			if (!UE::UAF::IsReadOnlyInsideUAF(VariableInfo.Scope))
 			{
 				VariableActions.Add(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
 			}
@@ -1371,8 +1372,8 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 									}
 								}
 
-								// Input-scope variables are read-only inside UAF: offer only a Get node.
-								const bool bAllowSet = VariableInfo.Scope != EUAFVariableScope::Input;
+								// Input and Parameter variables are read-only inside UAF: offer only a Get node.
+								const bool bAllowSet = !UE::UAF::IsReadOnlyInsideUAF(VariableInfo.Scope);
 								TSharedRef<FAnimNextSchemaAction_Variable> GetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get);
 								TSharedPtr<FAnimNextSchemaAction_Variable> SetAction;
 								if (bAllowSet)
