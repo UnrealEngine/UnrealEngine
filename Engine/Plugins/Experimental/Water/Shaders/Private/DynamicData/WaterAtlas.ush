@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "/Plugin/Water/Shared/WaterViewDataDefinitions.h"
+
 struct FWaterAtlasPageData
 {
 	float2 PositionXYTranslatedSpace;
@@ -10,18 +12,18 @@ struct FWaterAtlasPageData
 	uint LodIndex;
 };
 
-// Atlas texture resolution in texels for a grid of (Cols x Rows) pages of InPageResTotal texels each.
-float2 GetWaterAtlasResolution(float InPageResTotal, uint InAtlasNumCols, uint InAtlasNumRows)
+// Atlas texture resolution in texels; width is fixed and storage grows by whole rows.
+float2 GetWaterAtlasResolution(float InPageResTotal, uint InAtlasNumRows)
 {
-	return InPageResTotal * float2(InAtlasNumCols, InAtlasNumRows);
+	return InPageResTotal * float2(WATER_ATLAS_WIDTH_PAGES, InAtlasNumRows);
 }
 
 // Map an intra-page UV to an atlas UV for sampling. InPageResUsable is the page resolution minus the
 // gutter texels (shape pages reserve 3 for filtering plus derivatives, oct-normal pages reserve 1 for
 // bilinear only); the +0.5 places UV 0 on the first usable texel center.
-float2 GetWaterAtlasPageUVToAtlasUV(uint InPageIndex, float2 InPageUV, float InPageResTotal, float InPageResUsable, uint InAtlasNumCols, uint InAtlasNumRows)
+float2 GetWaterAtlasPageUVToAtlasUV(uint InPageIndex, float2 InPageUV, float InPageResTotal, float InPageResUsable, uint InAtlasNumRows)
 {
-	const float2 PageOrigin = float2(InPageIndex % InAtlasNumCols, InPageIndex / InAtlasNumCols) * InPageResTotal;
+	const float2 PageOrigin = float2(InPageIndex % WATER_ATLAS_WIDTH_PAGES, InPageIndex / WATER_ATLAS_WIDTH_PAGES) * InPageResTotal;
 	const float2 TexelIndex = PageOrigin + InPageUV * InPageResUsable + 0.5;
-	return TexelIndex / GetWaterAtlasResolution(InPageResTotal, InAtlasNumCols, InAtlasNumRows);
+	return TexelIndex / GetWaterAtlasResolution(InPageResTotal, InAtlasNumRows);
 }

@@ -17,8 +17,9 @@ RWStructuredBuffer<uint4> OutHashTablePayload;
 RWBuffer<uint>            OutSlotToAtlasPage;   // [HT_SIZE]: slot -> atlas page index
 RWBuffer<uint>            OutAtlasPageToSlot;   // [AtlasPageCapacity]: atlas page index -> slot
 
-// Persistent writer view key included in page identity so overlapping views allocate distinct pages.
+// Persistent identity stays in the payload; the compact index belongs to this atlas snapshot's page keys.
 uint InOwnerViewKey;
+uint InOwnerViewIndex;
 
 // This atlas's page pool capacity; pages beyond it get a hash slot but no atlas page (overflow).
 uint  InAtlasPageCapacity;
@@ -121,20 +122,14 @@ bool ThreadIndexToPage(uint InThreadIndex, float4 InLadderGridAnchors[WATER_MAX_
 }
 
 // Insert a page that passed culling into this atlas's hash table under its zone, allocate an atlas page from the shared pool and append it to the
-// zone's page list. The absolute tile coordinate is pure integer math off the CPU anchors, so insert and lookup keys agree exactly.
+// zone's page list. Grid-local coordinates identify the page; absolute tile coordinates remain in the generation payload.
 void WaterCullInsertPage(FWaterAtlasPageData InPageData, float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS], float InPageAnchorExtent, uint InClipmapRes, uint InPageKind, uint InZoneIndex)
 {
-	if (InZoneIndex >= WATER_MAX_ZONES)
-	{
-		return;
-	}
-
-	const float TileExtentXY = InPageAnchorExtent * float(1u << InPageData.LodIndex);
 	const int2 GridCenterTile = asint(InLadderGridAnchors[InPageData.LodIndex].zw) & ~1;
 	const int2 AbsTileCoord = GridCenterTile + int2(InPageData.PageCoords) - int(InClipmapRes) / 2;
-	const uint Key = WaterTileHashKey(AbsTileCoord, TileExtentXY, InZoneIndex, InOwnerViewKey);
+	const uint Key = WaterPageKey(InPageData.PageCoords, InPageData.LodIndex, InZoneIndex, InOwnerViewIndex);
 
-	// WaterHashTableAdd reserves the zero sentinel internally and returns true on first insert. HashIndex starts as the initial probe slot and is updated to the final claimed slot.
+	// HashIndex starts at the mixed bucket and is updated to the claimed slot. Only the first insert allocates a page.
 	uint HashIndex = WaterHashInitialIndex(Key, HashTableSize);
 	if (WaterHashTableAdd(RWHashTable, Key, HashIndex, HashTableSize))
 	{

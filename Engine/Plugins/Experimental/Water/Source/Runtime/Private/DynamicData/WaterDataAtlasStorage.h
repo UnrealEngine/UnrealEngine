@@ -94,6 +94,7 @@ public:
 	FWaterDataAtlasRDGSRVs GetRDGSRVs_RenderThread(FRDGBuilder& GraphBuilder) const;
 
 	// SRVs of the previous frame's set; fallbacks when single-buffered (RT).
+	// Allocated SRVs do not imply valid history. Before sampling, callers must verify that the previous set was populated under the current allocation epoch.
 	FWaterDataAtlasSRVs GetPrevFrameSRVs_RenderThread() const;
 
 	// Flips the write set so the other set holds the previous frame; no-op when single-buffered (RT).

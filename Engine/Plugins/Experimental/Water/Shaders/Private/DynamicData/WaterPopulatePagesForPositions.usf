@@ -37,6 +37,7 @@ uint                       InZonePageListStride;
 
 // Primary writer's persistent view key; requested pages belong to the view used by query consumers.
 uint InOwnerViewKey;
+uint InOwnerViewIndex;
 
 [numthreads(64, 1, 1)]
 void MainCS(uint ThreadIndex : SV_DispatchThreadID)
@@ -63,9 +64,8 @@ void MainCS(uint ThreadIndex : SV_DispatchThreadID)
     }
     const uint LOD = Address.LOD;
     const int2 AbsTileCoord = Address.AbsTileCoord;
-    const float PageExtent = Address.PageExtent;
 
-    uint Key = WaterTileHashKey(AbsTileCoord, PageExtent, ZoneIndex, InOwnerViewKey);
+    uint Key = WaterPageKey(Address.GridCoord, LOD, ZoneIndex, InOwnerViewIndex);
     uint HashIndex = WaterHashInitialIndex(Key, HashTableSize);
     if (WaterHashTableAdd(RWHashTable, Key, HashIndex, HashTableSize))
     {

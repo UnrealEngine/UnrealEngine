@@ -7,8 +7,19 @@
 // Anchor LOD count per ladder.
 #define WATER_MAX_ANCHOR_LODS 16
 
+// Packed identity: grid-local X/Y (7 bits each), LOD (4), zone (4), snapshot-local writer index (8).
+#define WATER_PAGE_KEY_MAX_GRID_RES 128u
+#define WATER_PAGE_KEY_MAX_VIEWS 256u
+
+#if WATER_MAX_ANCHOR_LODS > 16
+#error Water page keys reserve four bits for LOD.
+#endif
+
 // Shape ladder pages per ring side.
 #define WATER_SHAPE_PAGES_PER_RING_SIDE 16
+#if WATER_SHAPE_PAGES_PER_RING_SIDE > WATER_PAGE_KEY_MAX_GRID_RES
+#error Shape grid exceeds the packed page coordinate range.
+#endif
 
 // Atlas texture width in pages; atlases grow by whole rows.
 #define WATER_ATLAS_WIDTH_PAGES 64u
@@ -42,6 +53,9 @@
 // Zone indices come from FWaterBodyManager (lowest free index), so they stay compact. Indices at or above
 // WATER_MAX_ZONES are not generated. The per-zone page counters and lists are sized by this.
 #define WATER_MAX_ZONES 16
+#if WATER_MAX_ZONES > 16
+#error Water page keys reserve four bits for the water zone.
+#endif
 // Hash payload .z layout: bits [0, 8) ring LOD, bits [8, 16) zone index, bit 31 page kind.
 #define WATER_PAYLOAD_LOD_MASK 0xFFu
 #define WATER_PAYLOAD_ZONE_SHIFT 8u

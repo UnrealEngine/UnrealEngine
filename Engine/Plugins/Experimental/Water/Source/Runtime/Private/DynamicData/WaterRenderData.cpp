@@ -67,8 +67,7 @@ namespace WaterAtlasLayout
 	}
 
 	// Rungs per octave of the normals anchor's quantization ladder (absolute, base 1 cm). Quantization
-	// exists purely for stability - the page hash key includes the extent, so every anchor change rekeys
-	// all normals pages (a full normals regen that frame). More rungs track the PixelsPerTexel target
+	// exists purely for stability - each frame regenerates normals pages against its own ladder. More rungs track the PixelsPerTexel target
 	// tighter (less overshoot) but re-anchor more often as the viewer's height changes.
 	static constexpr float NormalsAnchorStepsPerOctave = 2.0f;
 
@@ -124,10 +123,10 @@ namespace WaterAtlasLayout
 		// Screen px per texel at a ring's outer edge = ScreenWidth / (ClipmapRes * Usable * TanHalfFovH).
 		const float IdealClipmapRes = ScreenWidth / (PixelsPerTexel * NormalsUsableTexels * FMath::Max(0.01f, TanHalfFovH));
 		// Ceil like the original scheme, so the delivered density is never below the request.
-		Config.ClipmapRes = (uint32)FMath::Clamp(FMath::DivideAndRoundUp(FMath::CeilToInt(IdealClipmapRes), 4) * 4, 8, 128);
+		Config.ClipmapRes = (uint32)FMath::Clamp(FMath::DivideAndRoundUp(FMath::CeilToInt(IdealClipmapRes), 4) * 4, 8, (int32)WATER_PAGE_KEY_MAX_GRID_RES);
 
 		// Anchor: the refinement floor near the viewer - the PPT target at the closest visible water (distance ~= height; finer would be subpixel), floored by MinTexelSizeFloorWorld (folded into the target).
-		// Quantized DOWN (never coarser than the budget) onto a fixed rung ladder for stability: the page hash key includes the extent, so a re-anchor rekeys every normals page.
+		// Quantized DOWN (never coarser than the budget) onto a fixed rung ladder for stability; each frame's table uses that frame's anchor.
 		// Deliberately NO relation to the shape ladder and NO disable heuristics: normals pages carry full-band world normals (including content vertex normals cannot represent, e.g. breaking-wave curls),
 		// so they exist wherever water is visible; only EnableNormalsPages turns them off.
 		const float Height = FMath::Max((float)FMath::Abs(Context.ObserverZ - Context.WaterLevelZ), 1.0f);
@@ -205,6 +204,27 @@ namespace WaterAtlasLayout
 		// 2x for a healthy hash table size to minimize collisions.
 		return ActiveAtlasPageCapacity * 2u;
 	}
+}
+
+uint32 FWaterAtlasViewIndices::Add(uint32 ViewKey)
+{
+	const int32 ExistingIndex = ViewKeys.Find(ViewKey);
+	if (ExistingIndex != INDEX_NONE)
+	{
+		return static_cast<uint32>(ExistingIndex);
+	}
+
+	if (ViewKeys.Num() >= WATER_PAGE_KEY_MAX_VIEWS)
+	{
+		return UINT32_MAX;
+	}
+
+	return static_cast<uint32>(ViewKeys.Add(ViewKey));
+}
+
+uint32 FWaterAtlasViewIndices::Find(uint32 ViewKey) const
+{
+	return static_cast<uint32>(ViewKeys.Find(ViewKey));
 }
 
 void SetWaterLadderGridAnchorParameters(FWaterLadderGridAnchorParameters& OutParameters, const WaterAtlasLayout::FWaterLadderGridAnchors& InGridAnchors)

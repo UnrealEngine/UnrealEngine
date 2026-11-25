@@ -2,12 +2,14 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/StaticArray.h"
 #include "CoreMinimal.h"
 #include "PixelFormat.h"
 #include "RenderGraphFwd.h"
 #include "RHI.h"
 #include "ShaderParameterMacros.h"
+#include "Templates/SharedPointer.h"
 #include "WaterViewDataDefinitions.h"
 
 enum class EWaterPageKind : uint32
@@ -83,7 +85,7 @@ namespace WaterAtlasLayout
 	FLadderConfig GetShapeLadderConfig(const FLadderContext& Context);
 
 	// Normals ladder derivation for one view. The anchor is driven purely by the PixelsPerTexel target, quantized to a fixed rung ladder for stability:
-	// the page hash key includes the page extent, so any anchor change rekeys (fully regenerates) every normals page.
+	// each frame rebuilds its table against its own ladder, including when the anchor changes.
 	FLadderConfig GetNormalsLadderConfig(const FLadderContext& Context);
 
 	// Per-LOD observer grid anchors computed in double/int64. PerLOD[L].xy = grid center in translated world space,
@@ -122,11 +124,31 @@ namespace WaterAtlasLayout
 	uint32 RoundUpToAtlasRows(uint32 PageCount);
 }
 
-// Per-frame state of one data atlas: transient RDG resources (atlas texture, hash table, slot mappings) plus derived layout values. One per atlas.
+// Render-thread registry shared by one atlas frame's view snapshots. Indices never move or get reused within that frame.
+class FWaterAtlasViewIndices
+{
+public:
+	// Returns the existing/new compact index, or UINT32_MAX when the packed key's writer capacity is exhausted. Render thread only.
+	uint32 Add(uint32 ViewKey);
+
+	// Returns UINT32_MAX for an unregistered writer; readers must not create new writers. Render thread only.
+	uint32 Find(uint32 ViewKey) const;
+
+private:
+	TArray<uint32, TInlineAllocator<4>> ViewKeys;
+};
+
+// Per-frame atlas resources and layout. Per-view copies retain the shared resources and writer registry.
 struct FWaterDataAtlasData
 {
 	// Persistent writer identity; query consumers use the primary writer snapshot.
 	uint32 OwnerViewKey = 0;
+
+	// Shared by this frame's view snapshots. New frames get fresh registries; retained snapshots keep their original mapping.
+	TSharedRef<FWaterAtlasViewIndices> ViewIndices = MakeShared<FWaterAtlasViewIndices>();
+
+	// Bind with this snapshot's anchors/buffers for page lookups. Preserve the index with previous-frame sampling constants.
+	uint32 GetOwnerViewIndex() const { return ViewIndices->Find(OwnerViewKey); }
 
 	/** Args for dispatch that populates the atlas. First value is the page-pool counter. */
 	FRDGBufferRef ArgsBuffer = nullptr;
@@ -166,7 +188,7 @@ struct FWaterDataAtlasData
 	FRDGTextureRef AtlasRDGTexture = nullptr;
 	FRDGTextureUAVRef AtlasRDGTextureUAV = nullptr;
 
-	// Hash page table. All transient RDG - populated fresh each frame.
+	// Graph-local handles to persistent pooled buffers. The current frame's contents are rebuilt; double-buffered keys and slot mappings retain history.
 	FRDGBufferRef HashTableBuffer = nullptr;           // Buffer<uint>  [GetHashTableSize()]
 	FRDGBufferUAVRef HashTableUAV = nullptr;
 	FRDGBufferRef HashTablePayloadBuffer = nullptr;    // StructuredBuffer<uint4> [GetHashTableSize()] - tile identity per slot

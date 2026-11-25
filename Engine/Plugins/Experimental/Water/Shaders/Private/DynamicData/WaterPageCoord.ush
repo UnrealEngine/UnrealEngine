@@ -15,7 +15,8 @@
 
 struct FWaterPageAddress
 {
-	int2   AbsTileCoord;  // world-absolute integer tile (hash identity)
+	int2   AbsTileCoord;  // world-absolute integer tile for generation
+	uint2  GridCoord;     // tile within this snapshot's LOD grid (packed identity)
 	uint   LOD;
 	float2 PageUV;
 	float  PageExtent;
@@ -27,7 +28,7 @@ struct FWaterPageAddress
 // Home LOD lower bound: ring centers sit within (-2, 0] tiles of the observer (even snap), so LOD L is impossible once DeltaTiles >> L reaches Res/2;
 // The delta uses the translated grid center and the observer tile's parity to account for the even-snapped grid placement.
 // The walk is exact because each ring's interior hole equals the finer ring's coverage.
-// The hash tile derives from the in-range ring coords and the even-snapped observer tile, never a re-floor of the position that could differ by one ulp.
+// Key coordinates come directly from the in-range ring coords, matching cull enumeration without re-flooring the absolute world position.
 FWaterPageAddress WaterComputePageAddress(
 	float2 InPosTranslated,
 	float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS],
@@ -72,6 +73,7 @@ FWaterPageAddress WaterComputePageAddress(
 
 	const int2 ObserverTile = asint(InLadderGridAnchors[min(LOD, MaxAnchorIndex)].zw);
 	const int2 RingCoord = clamp(int2(floor(Coords)), 0, int(InClipmapRes) - 1);
+	Address.GridCoord = uint2(RingCoord);
 	Address.AbsTileCoord = (ObserverTile & ~1) + RingCoord - int(InClipmapRes) / 2;
 	Address.LOD = LOD;
 	Address.PageUV = Coords - float2(RingCoord);
@@ -87,7 +89,7 @@ FWaterPageAddress WaterComputePageAddress(
 bool WaterResolvePageAddress(
 	FWaterPageAddress InAddress,
 	uint InZoneIndex,
-	uint InOwnerViewKey,
+	uint InOwnerViewIndex,
 	Buffer<uint> InHashTable,
 	Buffer<uint> InSlotToAtlasPage,
 	uint InHashTableSize,
@@ -102,7 +104,7 @@ bool WaterResolvePageAddress(
 		return false;
 	}
 
-	const uint HashKey = WaterTileHashKey(InAddress.AbsTileCoord, InAddress.PageExtent, InZoneIndex, InOwnerViewKey);
+	const uint HashKey = WaterPageKey(InAddress.GridCoord, InAddress.LOD, InZoneIndex, InOwnerViewIndex);
 	uint HashIndex = WaterHashInitialIndex(HashKey, InHashTableSize);
 	if (!WaterHashTableFind(InHashTable, HashKey, HashIndex, InHashTableSize))
 	{
@@ -119,7 +121,7 @@ bool WaterResolvePageAddress(
 bool WaterAtlasFindPage(
 	float2 InPosTranslated,
 	uint InZoneIndex,
-	uint InOwnerViewKey,
+	uint InOwnerViewIndex,
 	float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS],
 	float InPageAnchorExtent,
 	uint InClipmapRes,
@@ -130,5 +132,5 @@ bool WaterAtlasFindPage(
 	out float2 OutPageUV)
 {
 	const FWaterPageAddress Address = WaterComputePageAddress(InPosTranslated, InLadderGridAnchors, InPageAnchorExtent, InClipmapRes);
-	return WaterResolvePageAddress(Address, InZoneIndex, InOwnerViewKey, InHashTable, InSlotToAtlasPage, InHashTableSize, OutPageIndex, OutPageUV);
+	return WaterResolvePageAddress(Address, InZoneIndex, InOwnerViewIndex, InHashTable, InSlotToAtlasPage, InHashTableSize, OutPageIndex, OutPageUV);
 }

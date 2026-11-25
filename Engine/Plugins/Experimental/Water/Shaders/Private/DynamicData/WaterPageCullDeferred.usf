@@ -26,9 +26,10 @@ float4 InNormalsLadderGridAnchors[WATER_MAX_ANCHOR_LODS];
 // Shape-atlas sampling (mirrors the WaterQuery.usf binding set).
 float InPageExtentLOD0; // shape ladder anchor
 uint  InPageResTotal;
-uint  InShapeAtlasNumCols;
 uint  InShapeAtlasNumRows;
 uint  InShapeHashTableSize;
+// Current view's compact index for shape-page lookups; each atlas assigns indices independently, so this may differ from the normals InOwnerViewIndex.
+uint  InShapeOwnerViewIndex;
 Buffer<uint> InShapeHashTable;
 Buffer<uint>           InShapeSlotToAtlasPage;
 // Shape atlas per-zone page counters: a zone without resident shape pages cannot get normals pages.
@@ -60,13 +61,13 @@ bool SampleShapeDisplacement(float2 InPosTranslated, uint InZoneIndex, out float
 
 	uint PageIndex;
 	float2 PageUV;
-	if (!WaterAtlasFindPage(InPosTranslated, InZoneIndex, InOwnerViewKey, InLadderGridAnchors, InPageExtentLOD0, WATER_SHAPE_PAGES_PER_RING_SIDE,
+	if (!WaterAtlasFindPage(InPosTranslated, InZoneIndex, InShapeOwnerViewIndex, InLadderGridAnchors, InPageExtentLOD0, WATER_SHAPE_PAGES_PER_RING_SIDE,
 		InShapeHashTable, InShapeSlotToAtlasPage, InShapeHashTableSize, PageIndex, PageUV))
 	{
 		return false;
 	}
 
-	const float2 AtlasUV = GetWaterAtlasPageUVToAtlasUV(PageIndex, PageUV, float(InPageResTotal), float(InPageResTotal) - (float)WATER_SHAPE_PAGE_GUTTER, InShapeAtlasNumCols, InShapeAtlasNumRows);
+	const float2 AtlasUV = GetWaterAtlasPageUVToAtlasUV(PageIndex, PageUV, float(InPageResTotal), float(InPageResTotal) - (float)WATER_SHAPE_PAGE_GUTTER, InShapeAtlasNumRows);
 
 	OutDisplacement = InShapeAtlas.SampleLevel(InShapeAtlasSampler, AtlasUV, 0.0).xyz;
 	return true;
@@ -111,7 +112,7 @@ void MainCS(uint ThreadIndex : SV_DispatchThreadID)
 	float3 ShapeDisplacement;
 	if (!SampleShapeDisplacement(PageCenterTranslated, ZoneIndex, ShapeDisplacement))
 	{
-		// No resident shape page here (culled, pool overflow, or hash collision): cull the normals page
+		// No resident shape page here (culled or pool overflow): cull the normals page
 		// too. A bit severe - a conservative fallback would keep it - but it makes any shape-coverage
 		// issue visible instead of papering over it with unbudgeted pages.
 		return;

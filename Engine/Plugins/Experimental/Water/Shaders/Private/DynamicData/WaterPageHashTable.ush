@@ -16,37 +16,27 @@
 // Hash table helpers
 //--------------------------------------------------------------------------------------------------
 
-// Compute a uint hash key for an absolute tile coordinate + tile extent + water zone + writer view. AbsTileCoord = floor(TileWorldCenter / TileExtent), observer-independent. Each atlas has its own
-// hash table, so the page kind is not part of the identity. The zone is: zones overlapping in XY hold separate pages for the same tile.
-//
-// TODO: (AbsTileCoord, rung) fully identifies a tile; bit-packing into a uint64 (6 bits rung + 29 bits each for X/Y) would give a perfect, collision-free key.
-// The Murmur hash risks silently aliasing two tiles: birthday bound (n^2/2^33) gives ~0.2% at ~4k resident pages, persisting until a ladder re-anchor rerolls the keys.
+// Callers supply a nonzero table size; disabled sampling uses a one-slot fallback table.
 
-// World-meaningful integer extent rung: float exponent plus top two mantissa bits. Adjacent codes span at most a 1.25 ratio, so half-octave-separated ladder rungs
-// (shape anchors step in octaves, normals in half-octaves, including per-view divergence under the shared table) always land on distinct integers.
-uint WaterTileExtentRung(float TileExtent)
+// Exact identity within one atlas snapshot. Its writer index selects one immutable ladder/grid; the atlas selects the page kind.
+// Previous-frame readers must use that snapshot's grid coordinates and writer mapping too.
+// Callers guarantee in-range grid coordinates and LOD. Zero denotes empty slots and invalid zone/view indices.
+// The 30-bit packed identity leaves room for the sentinel offset.
+uint WaterPageKey(uint2 GridCoord, uint LOD, uint ZoneIndex, uint OwnerViewIndex)
 {
-	// Drop all but the top 2 of the 23 mantissa bits, keeping the exponent plus a 4-bucket subdivision of each binade.
-	return asuint(TileExtent) >> 21;
+	if (ZoneIndex >= WATER_MAX_ZONES || OwnerViewIndex >= WATER_PAGE_KEY_MAX_VIEWS)
+	{
+		return WATER_HASH_EMPTY_SLOT;
+	}
+
+	return (GridCoord.x | (GridCoord.y << 7u) | (LOD << 14u) | (ZoneIndex << 18u) | (OwnerViewIndex << 22u)) + 1u;
 }
 
-uint WaterTileHashKey(int2 AbsTileCoord, float TileExtent, uint ZoneIndex, uint OwnerViewKey)
-{
-	uint H = 0u;
-	H = MurmurAdd(H, asuint(AbsTileCoord.x));
-	H = MurmurAdd(H, asuint(AbsTileCoord.y));
-	H = MurmurAdd(H, WaterTileExtentRung(TileExtent));
-	H = MurmurAdd(H, ZoneIndex);
-	H = MurmurAdd(H, OwnerViewKey);
-
-	return MurmurMix(H);
-}
-
-// Map a hash key to an initial slot index. WaterHashTableAdd / WaterHashTableFind both accept an inout Index and will probe from there,
-// but they also do '% HashTableSize' internally, so passing Key directly is safe.
+// Mix only bucket selection: nearby coordinates and high-bit view/zone fields distribute across the table.
+// The stored key is exact, so probing resolves bucket collisions without aliasing tile identities.
 uint WaterHashInitialIndex(uint Key, uint InHashTableSize)
 {
-	return Key % InHashTableSize;
+	return MurmurMix(Key) % InHashTableSize;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -63,7 +53,7 @@ struct FWaterHashPagePayload
 	uint Zone; // water zone index the page belongs to (part of the page identity)
 };
 
-// Pack into a uint4 for storage in a StructuredBuffer<uint3>. .z: LOD in the low byte, zone in the next byte, kind in the top bit
+// Pack into a uint4 for storage in a StructuredBuffer<uint4>. .z: LOD in the low byte, zone in the next byte, kind in the top bit
 // .w holds the persistent writer view key.
 // (WATER_PAYLOAD_* in WaterViewDataDefinitions.h; mirrored by the CPU debug readback).
 uint4 PackWaterHashPayload(FWaterHashPagePayload In)
@@ -89,8 +79,10 @@ FWaterHashPagePayload UnpackWaterHashPayload(uint4 In)
 // Explicit resource parameters keep compute-only global bindings out of this header, which is also used by vertex/pixel shaders.
 bool WaterHashTableAdd(RWBuffer<uint> InHashTable, uint Key, inout uint Index, uint InHashTableSize)
 {
-	// Reserve zero as empty without wrapping the maximum key.
-	Key = min(Key, 0xFFFFFFFEu) + 1u;
+	if (Key == WATER_HASH_EMPTY_SLOT)
+	{
+		return false;
+	}
 
 	Index = Index % InHashTableSize;
 
@@ -151,8 +143,10 @@ void WaterAppendZonePage(RWBuffer<uint> InOutZonePageCount, RWBuffer<uint> InOut
 // Keep probing consistent with insertion; a full table with no matching key must still report a miss.
 bool WaterHashTableFind(Buffer<uint> InHashTable, uint Key, inout uint Index, uint InHashTableSize)
 {
-	// Reserve zero as empty without wrapping the maximum key.
-	Key = min(Key, 0xFFFFFFFEu) + 1u;
+	if (Key == WATER_HASH_EMPTY_SLOT)
+	{
+		return false;
+	}
 
 	Index = Index % InHashTableSize;
 

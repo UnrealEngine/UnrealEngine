@@ -135,6 +135,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FWaterPageCullCommonParameters, )
 	SHADER_PARAMETER(uint32, HashTableSize)
 	SHADER_PARAMETER(uint32, InAtlasPageCapacity)
 	SHADER_PARAMETER(uint32, InOwnerViewKey)
+	SHADER_PARAMETER(uint32, InOwnerViewIndex)
 	SHADER_PARAMETER(uint32, InNumZones)
 	SHADER_PARAMETER_ARRAY(FUintVector4, InZoneIndices, [WATER_MAX_ZONES])
 	SHADER_PARAMETER_ARRAY(FVector4f, InZoneBoundsTranslatedXY, [WATER_MAX_ZONES])
@@ -177,9 +178,9 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FWaterPageCullCommonParameters, Common)
 		SHADER_PARAMETER(uint32, InPageResTotal)
-		SHADER_PARAMETER(uint32, InShapeAtlasNumCols)
 		SHADER_PARAMETER(uint32, InShapeAtlasNumRows)
 		SHADER_PARAMETER(uint32, InShapeHashTableSize)
+		SHADER_PARAMETER(uint32, InShapeOwnerViewIndex)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InShapeHashTable)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InShapeSlotToAtlasPage)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InShapeZonePageCount)
@@ -229,6 +230,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, InOwnerViewKey)
+		SHADER_PARAMETER(uint32, InOwnerViewIndex)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, InPositions)
 		SHADER_PARAMETER(uint32, InNumPositions)
 		SHADER_PARAMETER(float, InPageExtentLOD0)
@@ -260,6 +262,8 @@ static void SetPageCullCommonParameters(
 	const FWaterDataAtlasData& InLadderData)
 {
 	OutCommon.InOwnerViewKey = InView.GetViewKey();
+	OutCommon.InOwnerViewIndex = InAtlasData.ViewIndices->Add(OutCommon.InOwnerViewKey);
+	ensureMsgf(OutCommon.InOwnerViewIndex < WATER_PAGE_KEY_MAX_VIEWS, TEXT("Water atlas writer capacity exceeded"));
 	OutCommon.View = GetShaderBinding(InView.ViewUniformBuffer);
 	check(OutCommon.View);
 	OutCommon.RWHashTable = InAtlasData.HashTableUAV;
@@ -421,7 +425,7 @@ void FWaterDataAtlasStorage::Initialize_RenderThread(const FAllocationParams& In
 			continue;
 		}
 
-		const FRHITextureCreateDesc AtlasDesc = FRHITextureCreateDesc::Create2D(Names.GetAtlasName(SetIndex), AtlasResolutionX, AtlasResolutionY, AllocatedParams_RT.Format) .SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
+		const FRHITextureCreateDesc AtlasDesc = FRHITextureCreateDesc::Create2D(Names.GetAtlasName(SetIndex), AtlasResolutionX, AtlasResolutionY, AllocatedParams_RT.Format) .SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
 		FTextureRHIRef Atlas = RHICmdList.CreateTexture(AtlasDesc);
 		AtlasTextures[SetIndex] = Atlas;
@@ -440,7 +444,7 @@ void FWaterDataAtlasStorage::Initialize_RenderThread(const FAllocationParams& In
 		}
 	}
 
-	// Payload: (AbsTileX, AbsTileY, LOD) per slot — lets generation shaders reconstruct world position.
+	// Per-slot tile coordinates, LOD, zone, page kind and persistent writer key for generation and debug readback.
 	{
 		PageHashTablePayloadPooled = AllocatePooledBuffer(FRDGBufferDesc::CreateStructuredDesc(4 * sizeof(uint32), AllocatedHashTableSize), Names.HashTablePayload);
 	}
@@ -580,6 +584,7 @@ FWaterDataAtlasData FWaterDataAtlasStorage::GetData(FRDGBuilder& InGraphBuilder,
 
 	FWaterDataAtlasData Data;
 	Data.OwnerViewKey = InView.GetViewKey();
+	Data.ViewIndices->Add(Data.OwnerViewKey);
 	Data.ObserverPositionWorldSpace = -InView.ViewMatrices.GetPreViewTranslation();
 	Data.PageResTotal = AllocatedParams_RT.PageResTotal;
 	Data.UsableRes = AllocatedParams_RT.PageResTotal - AllocatedParams_RT.GutterTexels;
@@ -751,9 +756,9 @@ void FWaterDataAtlasStorage::PopulatePagesForViewDeferred_RenderThread(FRDGBuild
 	}
 
 	PassParameters->InPageResTotal = InShapeAtlasData.PageResTotal;
-	PassParameters->InShapeAtlasNumCols = InShapeAtlasData.AtlasNumCols;
 	PassParameters->InShapeAtlasNumRows = InShapeAtlasData.AtlasNumRows;
 	PassParameters->InShapeHashTableSize = InShapeAtlasData.GetHashTableSize();
+	PassParameters->InShapeOwnerViewIndex = InShapeAtlasData.ViewIndices->Find(InView.GetViewKey());
 	PassParameters->InShapeHashTable = InGraphBuilder.CreateSRV(FRDGBufferSRVDesc(InShapeAtlasData.HashTableBuffer, PF_R32_UINT));
 	PassParameters->InShapeSlotToAtlasPage = InShapeAtlasData.SlotToAtlasPageSRV;
 	PassParameters->InShapeZonePageCount = InGraphBuilder.CreateSRV(FRDGBufferSRVDesc(InShapeAtlasData.ZonePageCountBuffer, PF_R32_UINT));
@@ -908,10 +913,16 @@ void FWaterDataAtlasStorage::FlipSets_RenderThread()
 
 void FWaterDataAtlasStorage::PopulatePagesForPositions_RenderThread(FRDGBuilder& InGraphBuilder, const FWaterDataAtlasData& InAtlasData, FRDGBufferSRVRef InPositionsSRV, uint32 InNumPositions)
 {
+	if (!InAtlasData.Ladder.IsEnabled())
+	{
+		return;
+	}
+
 	TShaderMapRef<FWaterPopulatePagesForPositionsCS> CS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	FWaterPopulatePagesForPositionsCS::FParameters* Params = InGraphBuilder.AllocParameters<FWaterPopulatePagesForPositionsCS::FParameters>();
 	Params->InOwnerViewKey = InAtlasData.OwnerViewKey;
+	Params->InOwnerViewIndex = InAtlasData.GetOwnerViewIndex();
 	Params->InPositions = InPositionsSRV;
 	Params->InNumPositions = InNumPositions;
 	Params->InPageExtentLOD0 = InAtlasData.Ladder.AnchorPageExtent;
