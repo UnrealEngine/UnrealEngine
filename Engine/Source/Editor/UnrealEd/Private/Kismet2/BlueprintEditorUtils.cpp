@@ -4293,7 +4293,7 @@ void FBlueprintEditorUtils::SetAnimationGraphLayerGroup(UEdGraph* InGraph, const
 {
 	if(InGraph->GetSchema()->IsA(UAnimationGraphSchema::StaticClass()))
 	{
-		const FName NewGroup = InGroupName.IsEmpty() ? NAME_None : FName(*InGroupName.ToString());
+		const FName NewGroup = InGroupName.IsEmpty() ? NAME_None : FName(*InGroupName.BuildSourceString());
 		UAnimGraphNode_Root* Root = GetAnimGraphRoot(InGraph);
 		if(NewGroup != Root->Node.GetGroup())
 		{
