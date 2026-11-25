@@ -72,10 +72,10 @@ FMidiSongPos UMidiSongPosFunctionLibrary::LerpSongPos(const FMidiSongPos& A, con
 	return FMidiSongPos::Lerp(A, B, Alpha);
 }
 
-FMidiSongPos UMidiSongPosFunctionLibrary::MakeSongPosFromTime(float TimeMs, float BeatsPerMinute, const FTimeSignature& TimeSignature, int32 StartBar /*= 1*/)
+FMidiSongPos UMidiSongPosFunctionLibrary::MakeSongPosFromMs(float TimeMs, float BeatsPerMinute, const FTimeSignature& TimeSignature, int32 StartBar /*= 1*/)
 {
 	FMidiSongPos Result;
-	Result.SetByTime(TimeMs, BeatsPerMinute, TimeSignature, StartBar);
+	Result.SetByMs(TimeMs, BeatsPerMinute, TimeSignature, StartBar);
 	return Result;
 }
 

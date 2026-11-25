@@ -98,8 +98,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Midi", meta = (DisplayName = "Lerp (MIDI Song Position)"))
 	static UE_API FMidiSongPos LerpSongPos(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
 
-	UFUNCTION(BlueprintPure, Category="Midi", meta=(NativeMakeFunc, DisplayName = "Make MIDI Song Position from Time", AutoCreateRefTerm = "TimeSignature"))
-	static UE_API FMidiSongPos MakeSongPosFromTime(float TimeMs, float BeatsPerMinute, const FTimeSignature& TimeSignature, int32 StartBar = 1);
+	/** TimeMs counts from the start of the count-in, not from bar 1. */
+	UFUNCTION(BlueprintPure, Category="Midi", meta=(NativeMakeFunc, DisplayName = "Make MIDI Song Position from Ms", AutoCreateRefTerm = "TimeSignature"))
+	static UE_API FMidiSongPos MakeSongPosFromMs(float TimeMs, float BeatsPerMinute, const FTimeSignature& TimeSignature, int32 StartBar = 1);
 
 	/** How far the position is past the start of its beat, in beats from 0 up to but not including 1. 0.25 is a quarter of the way into the beat. */
 	UFUNCTION(BlueprintPure, Category = "Midi")

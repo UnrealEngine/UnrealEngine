@@ -168,7 +168,7 @@ void FMusicClockDriverBase::SetCurrentSongPosByTime(ECalibratedMusicTimebase Tim
 	{
 		SongPos.Emplace();
 	}
-	SongPos->SetByTime(InElapsedSeconds * 1000.0f, GetCurrentSongMapEvaluator(), InSpeed);
+	SongPos->SetByMs(InElapsedSeconds * 1000.0f, GetCurrentSongMapEvaluator(), InSpeed);
 }
 
 void FMusicClockDriverBase::SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick, float InSpeed)

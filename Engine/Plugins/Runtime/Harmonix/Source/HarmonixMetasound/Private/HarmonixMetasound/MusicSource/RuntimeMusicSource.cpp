@@ -296,7 +296,7 @@ void URuntimeMusicSource::Update()
 	float SourceTimeMs = static_cast<float>(SourceTimeSeconds * 1000.0);
 
 	CurrentPos.Emplace();
-	CurrentPos->SetByTime(SourceTimeMs, *Maps, GetCurrentSpeed());
+	CurrentPos->SetByMs(SourceTimeMs, *Maps, GetCurrentSpeed());
 }
 
 #if !UE_BUILD_SHIPPING

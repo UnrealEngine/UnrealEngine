@@ -72,19 +72,19 @@ public:
 	// This version is for use when song maps are unavailable. StartBar can be used if you know the content
 	// has, or will have, etc. a pickup or count-in. So for example... 
 	// If tempo = 60 bpm, time signature = 4/4, and StartBar = -1 (two bars or count-in, bars -1 and 0), then...
-	//     InElapsedMs = 0000.0 --> Seconds = -8, ElapsedBars = 0.00, MusicPosition.Bar = -1, MusicPosition.Beat = 1
-	//     InElapsedMs = 1000.0 --> Seconds = -7, ElapsedBars = 0.25, MusicPosition.Bar = -1, MusicPosition.Beat = 2
-	//     InElapsedMs = 2000.0 --> Seconds = -6, ElapsedBars = 0.50, MusicPosition.Bar = -1, MusicPosition.Beat = 3
-	//     InElapsedMs = 3000.0 --> Seconds = -5, ElapsedBars = 0.75, MusicPosition.Bar = -1, MusicPosition.Beat = 4
-	//     InElapsedMs = 4000.0 --> Seconds = -4, ElapsedBars = 1.00, MusicPosition.Bar =  0, MusicPosition.Beat = 1
-	//     InElapsedMs = 5000.0 --> Seconds = -3, ElapsedBars = 1.25, MusicPosition.Bar =  0, MusicPosition.Beat = 2
-	//     InElapsedMs = 6000.0 --> Seconds = -2, ElapsedBars = 1.50, MusicPosition.Bar =  0, MusicPosition.Beat = 3
-	//     InElapsedMs = 7000.0 --> Seconds = -1, ElapsedBars = 1.75, MusicPosition.Bar =  0, MusicPosition.Beat = 4
-	//     InElapsedMs = 8000.0 --> Seconds =  0, ElapsedBars = 2.00, MusicPosition.Bar =  1, MusicPosition.Beat = 1
+	//     InMsIncludingCountIn = 0000.0 --> Seconds = -8, ElapsedBars = 0.00, MusicPosition.Bar = -1, MusicPosition.Beat = 1
+	//     InMsIncludingCountIn = 1000.0 --> Seconds = -7, ElapsedBars = 0.25, MusicPosition.Bar = -1, MusicPosition.Beat = 2
+	//     InMsIncludingCountIn = 2000.0 --> Seconds = -6, ElapsedBars = 0.50, MusicPosition.Bar = -1, MusicPosition.Beat = 3
+	//     InMsIncludingCountIn = 3000.0 --> Seconds = -5, ElapsedBars = 0.75, MusicPosition.Bar = -1, MusicPosition.Beat = 4
+	//     InMsIncludingCountIn = 4000.0 --> Seconds = -4, ElapsedBars = 1.00, MusicPosition.Bar =  0, MusicPosition.Beat = 1
+	//     InMsIncludingCountIn = 5000.0 --> Seconds = -3, ElapsedBars = 1.25, MusicPosition.Bar =  0, MusicPosition.Beat = 2
+	//     InMsIncludingCountIn = 6000.0 --> Seconds = -2, ElapsedBars = 1.50, MusicPosition.Bar =  0, MusicPosition.Beat = 3
+	//     InMsIncludingCountIn = 7000.0 --> Seconds = -1, ElapsedBars = 1.75, MusicPosition.Bar =  0, MusicPosition.Beat = 4
+	//     InMsIncludingCountIn = 8000.0 --> Seconds =  0, ElapsedBars = 2.00, MusicPosition.Bar =  1, MusicPosition.Beat = 1
 	// etc.
-	UE_API void SetByTime(float InElapsedMs, float Bpm, const FTimeSignature& InTimeSignature = {}, int32 StartBar = 1);
+	UE_API void SetByMs(float InMsIncludingCountIn, float Bpm, const FTimeSignature& InTimeSignature = {}, int32 StartBar = 1);
 
-	UE_API void SetByTime(float InElapsedMs, const ISongMapEvaluator& Map, float InSpeed = 1.0f);
+	UE_API void SetByMs(float InMsIncludingCountIn, const ISongMapEvaluator& Map, float InSpeed = 1.0f);
 
 	// Low-level version for midi players / parsers that use the low-level
 	// "midi tick system" for advancing song position.
@@ -143,7 +143,16 @@ public:
 
 	static UE_API FMidiSongPos Lerp(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
 
-	UE_API void SetByTimeAndTick(float Ms, float Tick, const ISongMapEvaluator& Map, float InSpeed = 1.0f);
+	UE_API void SetByMsAndTick(float InMsIncludingCountIn, float InTick, const ISongMapEvaluator& Map, float InSpeed = 1.0f);
+
+	UE_DEPRECATED(6.0, "Use SetByMs.")
+	void SetByTime(float InMsIncludingCountIn, float Bpm, const FTimeSignature& InTimeSignature = {}, int32 StartBar = 1) { SetByMs(InMsIncludingCountIn, Bpm, InTimeSignature, StartBar); }
+
+	UE_DEPRECATED(6.0, "Use SetByMs.")
+	void SetByTime(float InMsIncludingCountIn, const ISongMapEvaluator& Map, float InSpeed = 1.0f) { SetByMs(InMsIncludingCountIn, Map, InSpeed); }
+
+	UE_DEPRECATED(6.0, "Use SetByMsAndTick.")
+	void SetByTimeAndTick(float InMsIncludingCountIn, float InTick, const ISongMapEvaluator& Map, float InSpeed = 1.0f) { SetByMsAndTick(InMsIncludingCountIn, InTick, Map, InSpeed); }
 
 private:
 	static float Reciprocal(float Rate) { return Rate != 0.0f ? 1.0f / Rate : 0.0f; }

@@ -33,7 +33,7 @@ float FMusicalTimeSpan::CalcPositionInSpanWithOffset(const FMidiSongPos& Positio
 	{
 	case EMusicTimeSpanOffsetUnits::Ms:
 		{
-			OffsetPosition.SetByTime(Position.SecondsIncludingCountIn * 1000.0f - Offset, Maps);
+			OffsetPosition.SetByMs(Position.SecondsIncludingCountIn * 1000.0f - Offset, Maps);
 		}
 		break;
 	case EMusicTimeSpanOffsetUnits::Bars:
@@ -46,7 +46,7 @@ float FMusicalTimeSpan::CalcPositionInSpanWithOffset(const FMidiSongPos& Positio
 	case EMusicTimeSpanOffsetUnits::Beats:
 		{
 			float Beat = Position.BeatsIncludingCountIn - Offset;
-			OffsetPosition.SetByTime(Maps.GetMsAtBeat(Beat), Maps);
+			OffsetPosition.SetByMs(Maps.GetMsAtBeat(Beat), Maps);
 		}
 		break;
 	case EMusicTimeSpanOffsetUnits::ThirtySecondNotes:
@@ -120,7 +120,7 @@ float FMusicalTimeSpan::CalcPositionInSpanNoOffset(const FMidiSongPos& Position,
 float FMusicalTimeSpan::CalcPositionInSpan(float Ms, const ISongMapEvaluator& Maps) const
 {
 	FMidiSongPos Position;
-	Position.SetByTime(Ms, Maps);
+	Position.SetByMs(Ms, Maps);
 	return CalcPositionInSpan(Position, Maps);
 }
 

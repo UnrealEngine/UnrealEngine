@@ -176,7 +176,7 @@ TOptional<FMidiSongPos> FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopi
 		NewPositionTick = CurrentMapChain->SongMaps->MsToTick(AbsoluteMs);
 	}
 
-	OutSongPos.SetByTimeAndTick(AbsoluteMs, NewPositionTick, *(CurrentMapChain->SongMaps));
+	OutSongPos.SetByMsAndTick(AbsoluteMs, NewPositionTick, *(CurrentMapChain->SongMaps));
 	SeekDetected = CheckForSeek(PositionTick, NewPositionTick, OutSongPos.AuthoredTempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 	if (SeekDetected)
 	{
@@ -530,7 +530,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromWallClock()
 
 	// Free running, the raw and smoothed audio render positions are the same.
 	FMidiSongPos AudioRenderSongPos;
-	AudioRenderSongPos.SetByTime(AudioRenderMs, DefaultMaps, FreeRunSpeed);
+	AudioRenderSongPos.SetByMs(AudioRenderMs, DefaultMaps, FreeRunSpeed);
 	SetCurrentSongPos(ECalibratedMusicTimebase::RawAudioRenderTime, AudioRenderSongPos);
 	SetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime, AudioRenderSongPos);
 	SetCurrentSongPosByTime(ECalibratedMusicTimebase::ExperiencedTime, (AudioRenderMs - FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs()) / 1000.0f, FreeRunSpeed);

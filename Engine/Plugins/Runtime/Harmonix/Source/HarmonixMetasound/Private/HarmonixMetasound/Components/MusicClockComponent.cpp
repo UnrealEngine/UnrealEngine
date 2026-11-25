@@ -574,12 +574,12 @@ FMidiSongPos UMusicClockComponent::CalculateSongPosWithOffset(float SongTimeOffs
 	FMidiSongPos Result;
 	if (const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase))
 	{
-		Result.SetByTime((SongPos->SecondsIncludingCountIn * 1000.0f) + SongTimeOffsetMs, GetSongMaps(), SongPos->Speed);
+		Result.SetByMs((SongPos->SecondsIncludingCountIn * 1000.0f) + SongTimeOffsetMs, GetSongMaps(), SongPos->Speed);
 		return Result;
 	}
 
 	// With no position, the offset counts from zero on our song maps copy.
-	Result.SetByTime(SongTimeOffsetMs, DefaultMaps);
+	Result.SetByMs(SongTimeOffsetMs, DefaultMaps);
 	return Result;
 }
 

@@ -558,7 +558,7 @@ TOptional<FMidiSongPos> UMusicClock::ComputeSongPosAtRealTimeOffset(const IMusic
 	}
 
 	FMidiSongPos Result;
-	Result.SetByTime(SongMs, *Maps, ParentPos.Speed);
+	Result.SetByMs(SongMs, *Maps, ParentPos.Speed);
 	return Result;
 }
 

@@ -25,7 +25,7 @@ bool FWallClockMusicClockDriver::RefreshCurrentSongPos()
 
 	// The raw and smoothed audio render positions are the same.
 	FMidiSongPos AudioRenderSongPos;
-	AudioRenderSongPos.SetByTime(AudioRenderMs, Maps);
+	AudioRenderSongPos.SetByMs(AudioRenderMs, Maps);
 	SetCurrentSongPosByTime(ECalibratedMusicTimebase::ExperiencedTime, ExperiencedMs / 1000.0f);
 	SetCurrentSongPos(ECalibratedMusicTimebase::RawAudioRenderTime, AudioRenderSongPos);
 	SetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime, AudioRenderSongPos);

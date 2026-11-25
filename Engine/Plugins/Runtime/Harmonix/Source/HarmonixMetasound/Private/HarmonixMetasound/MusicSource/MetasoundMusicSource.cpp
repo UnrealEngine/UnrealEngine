@@ -528,7 +528,7 @@ FMidiSongPos UMetasoundMusicSource::CalculateSongPosForLoopingOrMonotonic(const 
 	}
 
 	FMidiSongPos OutSongPos;
-	OutSongPos.SetByTimeAndTick(AbsoluteMs, NewPositionTick, Maps);
+	OutSongPos.SetByMsAndTick(AbsoluteMs, NewPositionTick, Maps);
 	if (bInferJumps)
 	{
 		OutSeekDetected = CheckForSeek(InOutPositionTick, NewPositionTick, OutSongPos.AuthoredTempo, Maps.GetTicksPerQuarterNote());
