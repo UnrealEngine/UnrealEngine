@@ -96,6 +96,8 @@ public:
 			// Remove undo delegate
 			GEditor->UnregisterForUndo(this);
 		}
+
+		FWorldDelegates::OnWorldCleanup.Remove(OnWorldCleanupHandle);
 	}
 
 	virtual const TCHAR* GetToolName() const override { return TEXT("Splines"); }
@@ -1743,6 +1745,16 @@ public:
 		}
 	}
 
+	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+	{
+		if (SplineSelection && (World == EdMode->GetWorld()))
+		{
+			SplineSelection->ResetNavigationPath();
+			SplineSelection->ClearSelection();
+			DraggingTangent_Segment = nullptr;
+		}
+	}
+
 	/** Whether the selection contains elements that couldn't be selected now (see CanEditTargetSplineOwner) */
 	bool HasNonEditableSplineSelection() const
 	{
@@ -1799,12 +1811,17 @@ public:
 				}
 			});
 		}
+
+		OnWorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddRaw(this, &FLandscapeToolSplines::OnWorldCleanup);
 	}
 
 	virtual void ExitTool() override
 	{
 		FEdModeLandscape::TargetsListUpdated.RemoveAll(this);
 		FWorldDelegates::PreLevelRemovedFromWorld.RemoveAll(this);
+
+		FWorldDelegates::OnWorldCleanup.Remove(OnWorldCleanupHandle);
+		OnWorldCleanupHandle.Reset();
 
 		SplineSelection->UpdatePropertiesWindows();
 
@@ -2267,6 +2284,8 @@ protected:
 	TObjectPtr<ULandscapeSplineSelection> SplineSelection;
 	/** Set when the selection may have become non-editable, so that it's checked on the next tick */
 	uint32 bRevalidateSplineSelection : 1;
+
+	FDelegateHandle OnWorldCleanupHandle;
 
 	TObjectPtr<ULandscapeSplineSegment> DraggingTangent_Segment;
 	float DraggingTangent_Length;
