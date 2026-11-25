@@ -619,8 +619,8 @@ namespace UE { namespace TasksTests
 		class FDerived : public FBase
 		{
 		public:
-			virtual void Function() {}
-			virtual ~FDerived() {}
+			virtual void Function() override {}
+			virtual ~FDerived() override {}
 		};
 
 		FBase* Base = new FDerived; 
