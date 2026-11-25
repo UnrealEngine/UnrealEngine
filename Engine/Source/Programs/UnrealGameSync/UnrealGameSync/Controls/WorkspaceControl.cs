@@ -1079,8 +1079,7 @@ namespace UnrealGameSync
 
 		public bool CanClose()
 		{
-			CancelWorkspaceUpdate();
-			return !_workspace.IsBusy();
+			return CancelWorkspaceUpdate() && !_workspace.IsBusy();
 		}
 
 		private void StreamChanged()
@@ -2253,9 +2252,15 @@ namespace UnrealGameSync
 
 		#endregion
 
-		void CancelWorkspaceUpdate()
+		// Returns false if the user chose to let the operation carry on. The operation can finish while the prompt is open, so callers can't tell from IsBusy() afterwards.
+		bool CancelWorkspaceUpdate()
 		{
-			if (_workspace != null && _workspace.IsBusy() && MessageBox.Show("Are you sure you want to cancel the current operation?", "Cancel operation", MessageBoxButtons.YesNo) == DialogResult.Yes)
+			if (_workspace == null || !_workspace.IsBusy())
+			{
+				return true;
+			}
+
+			if (MessageBox.Show("Are you sure you want to cancel the current operation?", "Cancel operation", MessageBoxButtons.YesNo) == DialogResult.Yes)
 			{
 				_workspace.CancelUpdate();
 
@@ -2263,7 +2268,7 @@ namespace UnrealGameSync
 				if (_workspace.CurrentOperation != null)
 				{
 					UpdateStatusPanel();
-					return;
+					return true;
 				}
 
 				if (_updateCallback != null)
@@ -2279,7 +2284,9 @@ namespace UnrealGameSync
 				UpdateStatusPanel();
 				DesiredTaskbarState = Tuple.Create(TaskbarState.NoProgress, 0.0f);
 				_owner.UpdateProgress();
+				return true;
 			}
+			return false;
 		}
 
 		void StateChangedCallback(ReadOnlyWorkspaceState state)

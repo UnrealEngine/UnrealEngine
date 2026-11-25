@@ -685,7 +685,8 @@ namespace UnrealGameSync
 
 		bool TabControl_OnTabCloseRequested(object tabData, string tabName)
 		{
-			if (!_settings.ConfirmCloseTab)
+			// A busy tab already asks whether to cancel its operation when it closes
+			if (!_settings.ConfirmCloseTab || (tabData is IMainWindowTabPanel tabPanel && tabPanel.IsBusy()))
 			{
 				return true;
 			}

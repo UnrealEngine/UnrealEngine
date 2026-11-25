@@ -695,8 +695,11 @@ first column, so there is no native way to edit a second one.
 # Confirm Before Closing a Workspace
 
 Clicking a tab's close button, or middle-clicking a tab, asks before closing it. Closing a tab drops
-the workspace from the open tabs, and on a tab that is syncing it also cancels the sync, so a stray
-click while switching tabs is easy to make and annoying to undo.
+the workspace from the open tabs, so a stray click while switching tabs is easy to make and annoying
+to undo.
+
+A tab that is busy, such as one that is syncing, skips this prompt: closing it already asks whether
+to cancel the current operation, and answering **No** there keeps the tab open.
 
 - The prompt names the tab and defaults to **No**, so pressing Enter keeps the tab open
 - A closed workspace can be reopened from right-click a tab > **Recent Projects**
