@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Streaming/EntityStreamingContext.h"
+#include "EntityStreamingLog.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
@@ -96,10 +97,7 @@ void FEntityStreamingContext::MakeProgress(FLoadPackageAsyncProgressParams& InPa
 
 		if (!--NumSerializeRequests)
 		{
-			if (SerializedDelegate)
-			{
-				SerializedDelegate->Delegate.Execute(Result);
-			}
+			NotifySerialized();
 		}
 
 		break;
@@ -110,27 +108,7 @@ void FEntityStreamingContext::MakeProgress(FLoadPackageAsyncProgressParams& InPa
 
 		if (!--NumLoadingRequests && (AsyncLoadRequests.IsEmpty() || (Result != EResult::Succeeded)))
 		{
-			bIsCompleted = true;
-
-			if (CompletionDelegate)
-			{
-				if (IsInGameThread())
-				{
-					CompletionDelegate->Delegate.Execute(Result);
-				}
-				else
-				{
-					check(!MakeProgressHandle.IsValid());
-
-					MakeProgressHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("FEntityStreamingContext"), 0.0f,
-						[this](float)
-						{
-							CompletionDelegate->Delegate.Execute(Result);
-							MakeProgressHandle.Reset();
-							return false;
-						});
-				}
-			}
+			NotifyCompleted();
 		}
 
 		break;
@@ -139,11 +117,61 @@ void FEntityStreamingContext::MakeProgress(FLoadPackageAsyncProgressParams& InPa
 		check(NumLoadingRequests);
 		NumLoadingRequests--;
 		SetResult(EResult::Failed);
+
+		UE_LOGF(LogEntityStreaming, Error, "%ls: package %ls failed to load", *ContextName, *InParams.PackageName.ToString());
+
+		if (!NumLoadingRequests)
+		{
+			NotifyCompleted();
+		}
 		break;
 
 	default:
 		checkf(0, TEXT("Unexpected async loading progress type '%d'"), EnumToUnderlyingType(InParams.ProgressType));
 		break;
+	}
+}
+
+void FEntityStreamingContext::NotifySerialized()
+{
+	if (!bSerializedNotified.exchange(true) && SerializedDelegate)
+	{
+		SerializedDelegate->Delegate.Execute(Result);
+	}
+}
+
+void FEntityStreamingContext::NotifyCompleted()
+{
+	bIsCompleted = true;
+
+	// A failed request may never be serialized: the owner still gets its serialized notification, once.
+	NotifySerialized();
+
+	if (CompletionDelegate)
+	{
+		// The delegate may destroy this context (a failed or canceled load sends the cell back to Unloaded): keep it alive past the call and touch nothing after it.
+		auto ExecuteCompletionDelegate = [this]()
+		{
+			const TUniquePtr<FAsyncLoadCompletionDelegate> Delegate = MoveTemp(CompletionDelegate);
+			Delegate->Delegate.Execute(Result);
+		};
+
+		if (IsInGameThread())
+		{
+			ExecuteCompletionDelegate();
+		}
+		else
+		{
+			check(!MakeProgressHandle.IsValid());
+
+			MakeProgressHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("FEntityStreamingContext"), 0.0f,
+				[this, ExecuteCompletionDelegate](float)
+				{
+					MakeProgressHandle.Reset();
+					ExecuteCompletionDelegate();
+					return false;
+				});
+		}
 	}
 }
 

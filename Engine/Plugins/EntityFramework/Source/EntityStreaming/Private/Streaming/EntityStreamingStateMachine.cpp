@@ -30,6 +30,15 @@ namespace UE::EntityStreaming::Config
 		MaxConcurrentEntityAsyncLoadRequests,
 		TEXT("Maximum number of concurrent entity streaming requests allowed at a single time."),
 		ECVF_Default);
+
+#if !UE_BUILD_SHIPPING
+	static int32 DebugMissingCellPackageEvery = 0;
+	static FAutoConsoleVariableRef CVarDebugMissingCellPackageEvery(
+		TEXT("Entity.Streaming.Debug.MissingCellPackageEvery"),
+		DebugMissingCellPackageEvery,
+		TEXT("Testing: when N > 0, one streaming cell out of N (by GUID hash) requests a package that does not exist."),
+		ECVF_Default);
+#endif // !UE_BUILD_SHIPPING
 };
 
 FEntityStreamingStateMachine::FEntityStreamingStateMachine(ULevel* InLevel)
@@ -339,6 +348,11 @@ void FEntityStreamingStateMachine::UpdateStreamingState_TaskThread(uint32 InUpda
 		// Trigger async loads for unloaded entities
 		for (FStreamingCellInstance* IntersectingCell : InUnloadedIntersectingSet)
 		{
+			if (IntersectingCell->bLoadFailed)
+			{
+				continue;
+			}
+
 			// Handle throttling concurrent async load requests
 			check(NumConcurrentEntityAsyncLoadRequests <= UE::EntityStreaming::Config::MaxConcurrentEntityAsyncLoadRequests);
 			if (NumConcurrentEntityAsyncLoadRequests == UE::EntityStreaming::Config::MaxConcurrentEntityAsyncLoadRequests)
@@ -377,6 +391,15 @@ void FEntityStreamingStateMachine::UpdateStreamingState_TaskThread(uint32 InUpda
 			});
 #endif // WITH_EDITOR
 
+#if !UE_BUILD_SHIPPING
+			// Read once: the cvar can change under this task.
+			const int32 DebugMissingCellPackageEvery = UE::EntityStreaming::Config::DebugMissingCellPackageEvery;
+			if (DebugMissingCellPackageEvery > 0 && !AsyncLoadRequests.IsEmpty() && (GetTypeHash(IntersectingCell->StreamingCell.Guid) % DebugMissingCellPackageEvery) == 0)
+			{
+				AsyncLoadRequests.Last().PackageToLoad = FName(*(AsyncLoadRequests.Last().PackageToLoad.ToString() + TEXT("_DebugMissing")));
+			}
+#endif // !UE_BUILD_SHIPPING
+
 			for (int32 CellAssetIndex = 0; CellAssetIndex < IntersectingCell->StreamingCell.Assets.Num(); CellAssetIndex++)
 			{
 				AsyncLoadRequests.Add(
@@ -414,9 +437,12 @@ void FEntityStreamingStateMachine::UpdateStreamingState_TaskThread(uint32 InUpda
 									break;
 
 								case FEntityStreamingContext::EResult::Canceled:
-									[[fallthrough]];
+									SetStreamingCellState(IntersectingCell, FStreamingCellInstance::EState::Unloaded);
+									break;
 
 								case FEntityStreamingContext::EResult::Failed:
+									UE_LOGF(LogEntityStreaming, Error, "Streaming cell '%ls' failed to load; it and the cells that depend on it will not stream", *IntersectingCell->StreamingCell.Guid.ToString(EGuidFormats::Base36Encoded));
+									IntersectingCell->bLoadFailed = true;
 									SetStreamingCellState(IntersectingCell, FStreamingCellInstance::EState::Unloaded);
 									break;
 

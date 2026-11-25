@@ -60,6 +60,9 @@ struct FStreamingCellInstance
 	/** True when this cell is counted in NumTransitioningCells. */
 	bool bIsTransitioning = false;
 
+	/** True when the cell package failed to load: the cell is not requested again. Set on the game thread, read by the streaming task. */
+	std::atomic<bool> bLoadFailed = false;
+
 	TUniquePtr<FEntityStreamingContext> StreamingContext;
 
 	UEntityStreamingAssetUserData* AssetUserData = nullptr;

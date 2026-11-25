@@ -91,7 +91,11 @@ public:
 
 private:
 	void MakeProgress(FLoadPackageAsyncProgressParams& InParams);
-	
+
+	void NotifySerialized();
+
+	void NotifyCompleted();
+
 	bool KickNextLoadingRequest();
 
 	void SetResult(EResult InResult);
@@ -119,7 +123,10 @@ private:
 	/** Number of in-flight loading requests for serialization. Will be mainly accessed on the loading and potentially game thread. */
 	std::atomic<int32> NumSerializeRequests = 0;
 
-	/** Result of the streaming context when done, canceled or aborted du to errors. */
+	/** True once the serialized delegate was invoked. */
+	std::atomic<bool> bSerializedNotified = false;
+
+	/** Result of the streaming context when done,canceled or aborted du to errors. */
 	std::atomic<EResult> Result = EResult::Succeeded;
 
 	/** The instancing context used when loading entities (assets are never instanced). */
