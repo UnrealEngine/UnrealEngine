@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Module/SystemReference.h"
 #include "Module/UAFWeakSystemReference.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/NonNullPointer.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtr.h"
@@ -43,13 +46,39 @@ namespace UE::EntitySkeletalAnimation
 class FActorPosePublisher
 {
 public:
+	// Shapes the graph a publisher builds on its target. The defaults publish the source pose unchanged.
+	struct FGraphOptions
+	{
+		// Modifiers wrapped around the published pose, in FUAFAnimNodeDescEx order (index 0 wraps the pose first).
+		// Each must consume and produce one pose, e.g. RigLogic.
+		TArray<TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>> Modifiers;
+	};
+
+	// Shapes how the actor-source overload reads its source. The defaults publish the source mesh's bones only.
+	struct FActorSourceOptions
+	{
+		// Initialized here, not by a default member initializer: TryCreate's "= {}" default argument is parsed inside
+		// FActorPosePublisher, where clang cannot use a nested class's default member initializers yet.
+		FActorSourceOptions()
+			: CurveSourceMesh(nullptr)
+		{
+		}
+
+		// Opts into curves: the published pose also carries this component's curves, e.g. a head part whose Animation
+		// Blueprint converts the source's facial curves into RigLogic controls. Pass the source mesh for its own curves.
+		// The curves are copied on the game thread each time it finalizes a pose, the read waits for its tick, and
+		// IsValid() turns false once it dies.
+		USkeletalMeshComponent* CurveSourceMesh;
+	};
+
 	// Returns null while creation is not possible yet (the target's skinned implementation appears only once its
 	// mesh asset resolves) or if system creation fails. Owners retry every frame until creation succeeds. Bones
-	// only until the UAF value runtime carries curves/attributes, and the source pose is read a frame late on any
-	// tick group that evaluates after PrePhysics. The target renders at the source component's world transform, since
-	// the pose is relative to it; the target entity's own transform is left untouched.
+	// only until the UAF value runtime carries curves/attributes (InSourceOptions can opt into curves), and the
+	// source pose is read a frame late on any tick group that evaluates after PrePhysics. The target renders at the
+	// source component's world transform, since the pose is relative to it; the target entity's own transform is left
+	// untouched. InGraphOptions applies to every overload.
 	UE_EXPERIMENTAL(5.8, "FActorPosePublisher is a temporary single-consumer seam. It may change or be removed without deprecation.")
-	[[nodiscard]] static UE_API TUniquePtr<FActorPosePublisher> TryCreate(TNonNullPtr<USkeletalMeshComponent> InSourceMesh, TNonNullPtr<verse::mesh_component> InTargetMesh);
+	[[nodiscard]] static UE_API TUniquePtr<FActorPosePublisher> TryCreate(TNonNullPtr<USkeletalMeshComponent> InSourceMesh, TNonNullPtr<verse::mesh_component> InTargetMesh, const FGraphOptions& InGraphOptions = {}, const FActorSourceOptions& InSourceOptions = {});
 
 	// Same as above with another UAF system as the source. InSourceOutputEventName is the source event after which
 	// its output pose is final for the frame (typically its last user event), and orders the read after it so the
@@ -58,7 +87,7 @@ public:
 	// freed. Pass NAME_None to add no edge: the pose is then read a frame late, but the source may die freely.
 	// Returns null if the source is not alive.
 	UE_EXPERIMENTAL(5.8, "FActorPosePublisher is a temporary single-consumer seam. It may change or be removed without deprecation.")
-	[[nodiscard]] static UE_API TUniquePtr<FActorPosePublisher> TryCreate(const FUAFWeakSystemReference& InSourceSystem, FName InSourceOutputEventName, TNonNullPtr<verse::mesh_component> InTargetMesh);
+	[[nodiscard]] static UE_API TUniquePtr<FActorPosePublisher> TryCreate(const FUAFWeakSystemReference& InSourceSystem, FName InSourceOutputEventName, TNonNullPtr<verse::mesh_component> InTargetMesh, const FGraphOptions& InGraphOptions = {});
 
 	// Same as above with another scene-graph mesh as the source: republishes whatever that mesh currently renders
 	// from, a publisher installed on it first (e.g. a body driven from an actor pose, so parts chain off it), else
@@ -68,7 +97,7 @@ public:
 	// tear this publisher down before that one (parts before body); a stack top entry is replaced whenever the
 	// stack changes and could be freed with an edge still on it, so it gets no edge and is read a frame late.
 	UE_EXPERIMENTAL(5.8, "FActorPosePublisher is a temporary single-consumer seam. It may change or be removed without deprecation.")
-	[[nodiscard]] static UE_API TUniquePtr<FActorPosePublisher> TryCreate(TNonNullPtr<verse::mesh_component> InSourceMesh, TNonNullPtr<verse::mesh_component> InTargetMesh);
+	[[nodiscard]] static UE_API TUniquePtr<FActorPosePublisher> TryCreate(TNonNullPtr<verse::mesh_component> InSourceMesh, TNonNullPtr<verse::mesh_component> InTargetMesh, const FGraphOptions& InGraphOptions = {});
 
 	// Same as above with no source. The system outputs the target's reference pose. Use it when an owner replaces the
 	// output of the system a mesh renders from (UE::UAF::AddSystemOutputFilter) and the mesh renders from none.
@@ -109,15 +138,19 @@ private:
 
 	FActorPosePublisher() = default;
 
-	// Builds the passthrough system hosted on InHostObject and installs it as InTargetMesh's external render
+	// Builds the system hosted on InHostObject and installs it as InTargetMesh's external render
 	// output. The returned publisher still has to have its InputPose aimed at a source and be tick-ordered after it.
-	static TUniquePtr<FActorPosePublisher> CreateForTarget(TNonNullPtr<UObject> InHostObject, TNonNullPtr<verse::mesh_component> InTargetMesh);
+	static TUniquePtr<FActorPosePublisher> CreateForTarget(TNonNullPtr<UObject> InHostObject, TNonNullPtr<verse::mesh_component> InTargetMesh, const FGraphOptions& InGraphOptions = {});
 
 	// At most one of SourceMesh and SourceSystem is set, selecting which dependency the destructor unhooks. Neither is
 	// set for a sourceless publisher (bHasSource false).
 	TWeakObjectPtr<USkeletalMeshComponent> SourceMesh;
 	FUAFWeakSystemReference SourceSystem;
 	FName SourceOutputEventName;
+
+	// Optional, alongside SourceMesh: FActorSourceOptions::CurveSourceMesh, and the hook that copies its curves.
+	TWeakObjectPtr<USkeletalMeshComponent> CurveSourceMesh;
+	FDelegateHandle CurveSourceFinalizedHandle;
 
 	// Set alongside SourceSystem by the mesh-to-mesh path. IsValid() then also requires SourceSystem to still be
 	// what this mesh renders from.
