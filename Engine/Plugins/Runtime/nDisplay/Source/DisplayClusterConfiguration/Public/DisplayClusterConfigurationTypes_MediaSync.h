@@ -4,7 +4,6 @@
 
 #include "CoreTypes.h"
 
-#include "Misc/FrameRate.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/ObjectMacros.h"
@@ -35,23 +34,6 @@ public:
 
 	/** Returns the policy config class used to create this policy handler. */
 	virtual TSubclassOf<UDisplayClusterMediaOutputSynchronizationPolicy> GetPolicyClass() const = 0;
-
-	/**
-	 * Returns whether this synchronization policy operates at a fixed synchronization frame rate.
-	 * If true, the frame rate can be queried via GetSyncFrameRate().
-	 */
-	virtual bool DoesProvideSyncFrameRate() const
-	{
-		return false;
-	}
-
-	/**
-	 * Returns output synchronization frame rate.
-	 */
-	virtual TOptional<FFrameRate> GetSyncFrameRate() const
-	{
-		return { };
-	}
 };
 
 /*

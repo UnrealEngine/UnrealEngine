@@ -4,11 +4,6 @@
 
 #include "Render/Synchronization/IDisplayClusterRenderSyncPolicy.h"
 
-namespace UE::nDisplay::TimeManagement
-{
-	struct FDCFrameRateDetectionInfo;
-}
-
 
 /**
  * Base synchronization policy
@@ -21,7 +16,7 @@ public:
 		: Parameters(InParameters)
 	{ }
 
-	virtual ~FDisplayClusterRenderSyncPolicyBase();
+	virtual ~FDisplayClusterRenderSyncPolicyBase() = default;
 
 public:
 	//~ Begin IDisplayClusterRenderSyncPolicy interface
@@ -46,15 +41,6 @@ public:
 	}
 
 protected:
-
-	/** Initializes the frame rate detection pipeline */
-	void InitializeFrameRateProvider();
-
-	/** Releases the frame rate detection pipeline */
-	void ReleaseFrameRateProvider();
-
-protected:
-
 	/** Wait for frame rendering completion using a GPU fence */
 	virtual void WaitForFrameCompletion(FRHIViewport* ViewportRHI);
 
@@ -65,15 +51,6 @@ protected:
 	bool SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency);
 
 private:
-
-	/** Handles requests to detect the synchronization frame rate */
-	void OnFrameRateRequested(struct UE::nDisplay::TimeManagement::FDCFrameRateDetectionInfo& FrameRateInfo);
-
-private:
-
 	/** Sync policy configuration parameters */
 	TMap<FString, FString> Parameters;
-
-	/** Whether frame rate detection delegate is set */
-	bool bProvidesSyncFrameRate = false;
 };

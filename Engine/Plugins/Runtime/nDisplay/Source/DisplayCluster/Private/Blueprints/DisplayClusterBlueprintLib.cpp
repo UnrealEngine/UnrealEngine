@@ -354,17 +354,6 @@ FDisplayClusterSyncStatus UDisplayClusterBlueprintLib::GetSyncStatus()
 	if (const TSharedPtr<IDisplayClusterRenderSyncPolicy> SyncPolicy = RenderMgr->GetCurrentSynchronizationPolicy())
 	{
 		Status.PolicyType = SyncPolicy->GetName().ToString();
-
-		Status.bCanProvideSyncFrameRate = SyncPolicy->CanProvideSyncFrameRate();
-		if (Status.bCanProvideSyncFrameRate)
-		{
-			const TOptional<FFrameRate> SyncFrameRate = SyncPolicy->GetSyncFrameRate();
-			if (SyncFrameRate.IsSet())
-			{
-				Status.SyncFrameRate = SyncFrameRate.GetValue();
-			}
-		}
-
 		Status.bHasPresentBarrierStats = SyncPolicy->GetPresentBarrierStats(Status.PresentCount, Status.PresentInSyncCount, Status.FlipInSyncCount, Status.RefreshCount);
 	}
 

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "IDisplayClusterTimeManagementModule.h"
-#include "TimeManagement/DisplayClusterTimeManagementFacade.h"
 
 
 /**
@@ -19,15 +18,4 @@ public:
 
 	/** Default destructor */
 	virtual ~FDisplayClusterTimeManagementModule() = default;
-
-public:
-
-	//~ Begin IDisplayClusterTimeManagementModule
-	virtual UE::nDisplay::TimeManagement::IDisplayClusterTimeManagementFacade& GetTimeManagementFacade() override;
-	//~ End IDisplayClusterTimeManagementModule
-
-private:
-
-	/** Time management facade instance */
-	UE::nDisplay::TimeManagement::FDisplayClusterTimeManagementFacade TimeManagementFacade;
 };
