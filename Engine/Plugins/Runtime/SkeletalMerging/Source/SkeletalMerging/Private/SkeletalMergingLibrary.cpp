@@ -89,11 +89,14 @@ namespace UE
 
 USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& Params)
 {
-	// List of unique skeletons generated from input parameters
+	// List of unique skeletons generated from input parameters, skipping null entries
 	TArray<TObjectPtr<USkeleton>> ToMergeSkeletons;
 	for ( TObjectPtr<USkeleton> SkeletonPtr : Params.SkeletonsToMerge)
 	{
-		ToMergeSkeletons.AddUnique(SkeletonPtr);
+		if (SkeletonPtr)
+		{
+			ToMergeSkeletons.AddUnique(SkeletonPtr);
+		}
 	}
 
 	// Ensure we have at least one valid Skeleton to merge
