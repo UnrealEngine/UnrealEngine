@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using EpicGames.Core;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace UnrealBuildTool.Tests;
+
+/// <summary>
+/// Tests for the options of Rider project generation
+/// </summary>
+[TestClass]
+public class RiderProjectFileGeneratorTests
+{
+	/// <summary>
+	/// Checks that -Game makes Rider generate the project files of a single game, without the engine programs
+	/// </summary>
+	[TestMethod]
+	public void TestGameArgumentGeneratesGameProjectFiles()
+	{
+		TestRiderProjectFileGenerator generator = new(s_gameProject);
+		generator.ConfigureProjectFileGeneration(["-Rider", "-Game"]);
+		Assert.IsTrue(generator.GeneratingGameProjectFiles);
+		Assert.IsFalse(generator.IncludesEnginePrograms);
+	}
+
+	/// <summary>
+	/// Checks that Rider generates the project files of every game and the engine programs without -Game
+	/// </summary>
+	[TestMethod]
+	public void TestNoGameArgumentGeneratesAllProjectFiles()
+	{
+		TestRiderProjectFileGenerator generator = new(s_gameProject);
+		generator.ConfigureProjectFileGeneration(["-Rider"]);
+		Assert.IsFalse(generator.GeneratingGameProjectFiles);
+		Assert.IsTrue(generator.IncludesEnginePrograms);
+	}
+
+	/// <summary>
+	/// Checks that -Game without a game project is an error
+	/// </summary>
+	[TestMethod]
+	public void TestGameArgumentRequiresGameProject()
+	{
+		TestRiderProjectFileGenerator generator = new(null);
+		Assert.ThrowsExactly<BuildException>(() => generator.ConfigureProjectFileGeneration(["-Rider", "-Game"]));
+	}
+
+	private static readonly FileReference s_gameProject = new("/NotARealPath/Game/Game.uproject");
+
+	/// <summary>
+	/// Rider project generator that shows whether the engine programs are included
+	/// </summary>
+	/// <param name="gameProject">Game project to generate project files for, or null</param>
+	private sealed class TestRiderProjectFileGenerator(FileReference? gameProject)
+		: RiderProjectFileGenerator(gameProject, new CSharpProjectCache(NullLogger.Instance), new CommandLineArguments([]))
+	{
+		/// <summary>
+		/// Whether the engine programs are included
+		/// </summary>
+		public bool IncludesEnginePrograms => IncludeEnginePrograms;
+	}
+}

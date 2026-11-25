@@ -76,7 +76,11 @@ namespace UnrealBuildTool
 			DirectoryReference.Delete(inPrimaryProjectDirectory);
 		}
 
-		private void ConfigureProjectFileGeneration()
+		/// <summary>
+		/// Sets the options of Rider project generation, and applies -Game
+		/// </summary>
+		/// <param name="arguments">Command-line arguments</param>
+		internal void ConfigureProjectFileGeneration(string[] arguments)
 		{
 			IncludeConfigFiles = true;
 			IncludeEngineSource = true;
@@ -86,6 +90,17 @@ namespace UnrealBuildTool
 			IncludeTemplateFiles = false;
 			IncludeTestAndShippingConfigurations = true;
 			IncludeEnginePrograms = true; // It's true by default, but I like to have things explicit
+
+			if (arguments.Any(x => x.Equals("-Game", StringComparison.OrdinalIgnoreCase)))
+			{
+				if (OnlyGameProject == null)
+				{
+					throw new BuildException("A game project path was not specified, which is required when passing -game on the command line");
+				}
+
+				IncludeEnginePrograms = false;
+				GeneratingGameProjectFiles = true;
+			}
 		}
 
 		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
@@ -429,7 +444,7 @@ namespace UnrealBuildTool
 
 		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, ILogger logger)
 		{
-			ConfigureProjectFileGeneration();
+			ConfigureProjectFileGeneration(arguments);
 
 			if (GeneratingGameProjectFiles)
 			{
