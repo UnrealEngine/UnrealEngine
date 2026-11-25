@@ -60,8 +60,16 @@ namespace UnrealGameSync
 
 		public List<string> FileNames = new List<string>();
 
+		/// <summary>
+		/// Initializes a new instance of the <see cref="FindFoldersToCleanTask"/> class.
+		/// </summary>
+		/// <param name="inPerforceSettings">Settings for connecting to the workspace's server.</param>
+		/// <param name="inRootFolderToClean">The local branch folder to scan.</param>
+		/// <param name="inClientRootPath">The branch root in client syntax (//ClientName/BranchPath).</param>
+		/// <param name="inSyncPaths">The client syntax paths a sync covers, each under the branch root.</param>
 		/// <param name="inSyncFilter">The user's combined sync filter lines, as passed to a sync. Have-table files it excludes are
 		/// listed for removal; null skips the check.</param>
+		/// <param name="logger">Logger for the scan's progress.</param>
 		public FindFoldersToCleanTask(IPerforceSettings inPerforceSettings, FolderToClean inRootFolderToClean, string inClientRootPath, IReadOnlyList<string> inSyncPaths, IReadOnlyList<string>? inSyncFilter, ILogger logger)
 		{
 			_perforceSettings = inPerforceSettings;
@@ -366,7 +374,7 @@ namespace UnrealGameSync
 			}
 
 			// Wait to finish scanning the directory
-			_finishedScan.WaitOne();
+			await _finishedScan.WaitOneAsync(CancellationToken.None);
 
 			// Check if there was an error
 			if (_scanError != null)

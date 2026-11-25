@@ -1046,6 +1046,11 @@ namespace UnrealGameSync
 				_badgeFont.Dispose();
 				_badgeFont = null!;
 			}
+			if (_buildListToolTipFont != null)
+			{
+				_buildListToolTipFont.Dispose();
+				_buildListToolTipFont = null;
+			}
 
 			base.Dispose(disposing);
 		}

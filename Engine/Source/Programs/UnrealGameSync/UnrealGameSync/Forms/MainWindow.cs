@@ -1480,7 +1480,12 @@ namespace UnrealGameSync
 			}
 		}
 
+		/// <summary>
+		/// Gets the name of a workspace's tab, as the tab label setting selects.
+		/// </summary>
+		/// <param name="workspace">The workspace the tab shows.</param>
 		/// <param name="toolTip">The full name when the returned name is shortened, otherwise null.</param>
+		/// <returns>The tab name, or the workspace's client name when the setting gives an empty one.</returns>
 		string GetTabName(WorkspaceControl workspace, out string? toolTip)
 		{
 			toolTip = null;
