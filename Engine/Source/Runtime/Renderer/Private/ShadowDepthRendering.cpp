@@ -1431,6 +1431,7 @@ void FProjectedShadowInfo::RenderDepth(
 			CSMDepthReuseRef.ResolutionY = ResolutionY;
 			CSMDepthReuseRef.BorderSize = BorderSize;
 			CSMDepthReuseRef.FrozenRenderedRadius = CSMReuseRenderedRadius;
+			CSMDepthReuseRef.FrozenNeededRadius = CSMReuseNeededRadius;
 			// Normalized for the cosine test in the validity branch; interval mode ignores it.
 			CSMDepthReuseRef.FrozenLightDirection = GetLightSceneInfo().Proxy->GetDirection().GetSafeNormal();
 			CSMDepthReuseRef.StateIndex = GetCSMDepthReuseStateIndex();

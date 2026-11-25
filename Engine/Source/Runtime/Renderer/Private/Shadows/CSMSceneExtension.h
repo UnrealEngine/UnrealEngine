@@ -139,6 +139,8 @@ public:
 	FVector FrozenViewOrigin;
 	FVector FrozenViewForward;
 	float FrozenRenderedRadius;
+	// Needed (unexpanded) footprint radius at capture; follows the camera FOV.
+	float FrozenNeededRadius;
 	FVector FrozenLightDirection;
 	int32 StateIndex;
 	// Real time this slot last had a cascade's depth pass mapped to it; drives the LRU release of slots the layout has orphaned.
@@ -167,6 +169,7 @@ public:
 		, FrozenViewOrigin(FVector::ZeroVector)
 		, FrozenViewForward(FVector::ZeroVector)
 		, FrozenRenderedRadius(0.0f)
+		, FrozenNeededRadius(0.0f)
 		, FrozenLightDirection(FVector::ZeroVector)
 		, StateIndex(0)
 		, LastUsedTime(0.0f)

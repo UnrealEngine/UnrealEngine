@@ -606,6 +606,13 @@ static TAutoConsoleVariable<float> CVarFarShadowDistanceOverride(
 	TEXT("Overriding far shadow distance for all directional lighst"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+static TAutoConsoleVariable<float> CVarFarShadowMinBoundsRadius(
+	TEXT("r.Shadow.FarShadow.MinBoundsRadius"),
+	0.0f,
+	TEXT("Static primitives with a bounds sphere radius >= this value (world units) render into far shadow cascades even without the CastFarShadow flag.\n")
+	TEXT("Movable and Stationary primitives are never added. 0 = off, CastFarShadow flag only (default)."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 static TAutoConsoleVariable<float> CVarRtdfFarTransitionScale(
 	TEXT("r.DFFarTransitionScale"),
 	1.0f,
@@ -2776,7 +2783,7 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(const FShadowRenderingStaticMeshC
 	bool bWasAdded = false;
 	if (!ReceiverPrimitives.Contains(PrimitiveSceneInfo)
 		// Far cascade only casts from primitives marked for it
-		&& TestPrimitiveFarCascadeConditions(PrimitiveSceneInfo->Proxy->CastsFarShadow(), PrimitiveSceneInfo->Proxy->GetBounds()))
+		&& TestPrimitiveFarCascadeConditions(PrimitiveSceneInfo->Proxy, PrimitiveSceneInfo->Proxy->GetBounds()))
 	{
 		const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
 
@@ -2939,11 +2946,22 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(const FShadowRenderingStaticMeshC
 	return bWasAdded;
 }
 
-bool FProjectedShadowInfo::TestPrimitiveFarCascadeConditions(bool bPrimitiveCastsFarShadow, const FBoxSphereBounds& Bounds) const
+// Movable and Stationary stay out: a frozen far capture must not hold geometry that can move.
+// Static primitives with animated WPO (foliage wind) are accepted: their far shadow freezes between re-renders, as with distance field shadows.
+static bool PassesFarShadowBoundsRule(const FPrimitiveSceneProxy* Proxy, const FBoxSphereBounds& Bounds)
 {
+	const float MinRadius = CVarFarShadowMinBoundsRadius.GetValueOnAnyThread();
+	return MinRadius > 0.0f
+		&& Bounds.SphereRadius >= MinRadius
+		&& !Proxy->IsMovable();
+}
+
+bool FProjectedShadowInfo::TestPrimitiveFarCascadeConditions(const FPrimitiveSceneProxy* Proxy, const FBoxSphereBounds& Bounds) const
+{
+	// Far cascade: the CastFarShadow flag or the bounds rule.
 	if (CascadeSettings.bFarShadowCascade)
 	{
-		return bPrimitiveCastsFarShadow;
+		return Proxy->CastsFarShadow() || PassesFarShadowBoundsRule(Proxy, Bounds);
 	}
 
 	if (bVSM && IsWholeSceneDirectionalShadow() && MaxNonFarCascadeDistance > 0.0f)
@@ -2954,7 +2972,7 @@ bool FProjectedShadowInfo::TestPrimitiveFarCascadeConditions(bool bPrimitiveCast
 		float ViewDistance = (Bounds.Origin - ViewOrigin) | DependentView->GetViewDirection();
 		if (ViewDistance - Bounds.SphereRadius > MaxNonFarCascadeDistance)
 		{
-			return bPrimitiveCastsFarShadow;
+			return Proxy->CastsFarShadow();
 		}
 	}
 	return true;
@@ -2991,7 +3009,7 @@ uint64 FProjectedShadowInfo::AddSubjectPrimitive_AnyThread(
 
 	if (!ReceiverPrimitives.Contains(PrimitiveSceneInfo)
 		// Far cascade only casts from primitives marked for it
-		&& TestPrimitiveFarCascadeConditions(PrimitiveSceneInfoCompact.Proxy->CastsFarShadow(), FBoxSphereBounds(PrimitiveSceneInfoCompact.Bounds)))
+		&& TestPrimitiveFarCascadeConditions(PrimitiveSceneInfoCompact.Proxy, FBoxSphereBounds(PrimitiveSceneInfoCompact.Bounds)))
 	{
 		FViewInfo* CurrentView;
 		const bool bWholeSceneDirectionalShadow = IsWholeSceneDirectionalShadow();

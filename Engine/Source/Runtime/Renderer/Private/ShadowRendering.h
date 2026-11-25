@@ -1139,7 +1139,7 @@ private:
 
 	void SetupProjectionStencilMaskForHair(FRHICommandList& RHICmdList, const FViewInfo* View) const;
 
-	FORCEINLINE bool TestPrimitiveFarCascadeConditions(bool bPrimitiveCastsFarShadow, const FBoxSphereBounds& Bounds) const;
+	FORCEINLINE bool TestPrimitiveFarCascadeConditions(const FPrimitiveSceneProxy* Proxy, const FBoxSphereBounds& Bounds) const;
 
 	friend class FShadowDepthVS;
 	friend class FShadowDepthBasePS;

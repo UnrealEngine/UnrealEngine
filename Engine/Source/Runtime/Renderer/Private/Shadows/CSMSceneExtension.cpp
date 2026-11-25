@@ -87,6 +87,13 @@ TAutoConsoleVariable<float> CVarCSMShadowDepthReuseLightMoveThreshold(
 	TEXT("Cosine tolerance for light-direction change in ValidityMode. Reuse invalidates when dot(currentLightDir, frozenLightDir) < 1 - threshold."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<float> CVarCSMShadowDepthReuseFootprintRadiusTolerance(
+	TEXT("r.Shadow.CSMShadowDepthReuse.FootprintRadiusTolerance"),
+	0.05f,
+	TEXT("ValidityMode: re-render when the cascade's needed footprint radius differs from the frozen one by more than this fraction.\n")
+	TEXT("The radius follows the camera FOV (skydive, zoom, vehicles). Default 0.05."),
+	ECVF_RenderThreadSafe);
+
 // Bumped when a layout-affecting cvar changes; FCSMDepthReuse entries with a stale StateIndex are treated as invalid.
 static FThreadSafeCounter GCSMDepthReuseStateIndex(1);
 int32 GetCSMDepthReuseStateIndex() { return GCSMDepthReuseStateIndex.GetValue(); }
@@ -106,6 +113,7 @@ static void CSMDepthReuseCVarSinkFunction()
 		float FarFrustumExpansion = 0.0f;
 		int32 MaxShadowCascades = 0;
 		int32 MaxNumFarShadowCascades = 0;
+		float FarShadowMinBoundsRadius = 0.0f;
 		bool bInitialised = false;
 
 		bool operator!=(const FCachedValues& Other) const
@@ -117,13 +125,15 @@ static void CSMDepthReuseCVarSinkFunction()
 				|| FrustumExpansion != Other.FrustumExpansion
 				|| FarFrustumExpansion != Other.FarFrustumExpansion
 				|| MaxShadowCascades != Other.MaxShadowCascades
-				|| MaxNumFarShadowCascades != Other.MaxNumFarShadowCascades;
+				|| MaxNumFarShadowCascades != Other.MaxNumFarShadowCascades
+				|| FarShadowMinBoundsRadius != Other.FarShadowMinBoundsRadius;
 		}
 	};
 	static FCachedValues Cached;
 
 	const IConsoleVariable* MaxShadowCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.CSM.MaxCascades"));
 	const IConsoleVariable* MaxFarCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.MaxNumFarShadowCascades"));
+	const IConsoleVariable* MinBoundsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.FarShadow.MinBoundsRadius"));
 
 	FCachedValues Current;
 	// The enable cvar and ValidityMode both gate GetCSMReuseFootprintExpansion, so changing either changes the rasterized footprint.
@@ -135,6 +145,8 @@ static void CSMDepthReuseCVarSinkFunction()
 	Current.FarFrustumExpansion = CVarCSMShadowDepthReuseFarFrustumExpansion.GetValueOnGameThread();
 	Current.MaxShadowCascades = MaxShadowCVar ? MaxShadowCVar->GetInt() : 0;
 	Current.MaxNumFarShadowCascades = MaxFarCVar ? MaxFarCVar->GetInt() : 0;
+	// Changes the far-cascade caster set, so a frozen far capture must be dropped when it changes.
+	Current.FarShadowMinBoundsRadius = MinBoundsCVar ? MinBoundsCVar->GetFloat() : 0.0f;
 	Current.bInitialised = true;
 
 	if (!Cached.bInitialised)
@@ -246,6 +258,16 @@ bool FCSMDepthReuse::ShouldRenderDepthThisFrame(const FCSMDepthReuseFrameState& 
 
 		const float Tolerance = FMath::Clamp(CVarCSMShadowDepthReuseLightMoveThreshold.GetValueOnRenderThread(), 0.0f, 1.0f);
 		if (FVector::DotProduct(Current.LightDirection, FrozenLightDirection) < 1.0f - Tolerance)
+		{
+			return true;
+		}
+
+		// Footprint radius follows the camera FOV: a capture made with a wide FOV would pass the containment test below long after its content stopped matching.
+		// Per cascade, like the containment and depth tests of this function: each of them can already refresh one cascade while a neighbour stays
+		// reused, so this test adds no new kind of coverage gap. The gap between a refreshed cascade's live splits and a reused neighbour's reprojected
+		// frozen splits is a property of the reprojection, bounded by MaxReuseFrames when set.
+		const float RadiusTolerance = FMath::Max(CVarCSMShadowDepthReuseFootprintRadiusTolerance.GetValueOnRenderThread(), 0.0f);
+		if (FrozenNeededRadius > 0.0f && FMath::Abs(static_cast<float>(Current.NeededRadius) - FrozenNeededRadius) > FrozenNeededRadius * RadiusTolerance)
 		{
 			return true;
 		}
