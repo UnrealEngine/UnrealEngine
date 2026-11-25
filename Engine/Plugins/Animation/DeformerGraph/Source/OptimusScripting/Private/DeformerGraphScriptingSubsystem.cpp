@@ -3022,13 +3022,14 @@ void UDeformerGraphScriptingSubsystem::SetVariableDefaultValue(UOptimusDeformer*
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetVariableDefaultValue", "Set Deformer Graph Variable Default Value"));
-	Variable->Modify();
-	if (Variable->DefaultValueStruct.Value.SetValueSerializedString(FOptimusValueContainerStruct::ValuePropertyName, DefaultValue) != EPropertyBagResult::Success)
+	EnsureUndoable(Deformer);
+
+	// go through the deformer so the edit is recorded as an action resolved by name, otherwise undoing and
+	// redoing the add that created the variable leaves the value on the old detached description (UE-414260)
+	if (!Deformer->SetVariableDefaultValue(Variable, DefaultValue))
 	{
 		RaiseError(ErrorCode::InvalidArgument, TEXT("DefaultValue"), FString::Printf(TEXT("'%s' is not a valid value of type '%s'."), *DefaultValue, *Variable->DataType.TypeName.ToString()));
-		return;
 	}
-	(void)Variable->MarkPackageDirty();
 }
 
 
@@ -4181,22 +4182,15 @@ void UDeformerGraphScriptingSubsystem::SetResourceComponentBinding(UOptimusDefor
 	{
 		return;
 	}
-	FProperty* BindingProperty = FindFProperty<FProperty>(UOptimusResourceDescription::StaticClass(), GET_MEMBER_NAME_CHECKED(UOptimusResourceDescription, ComponentBinding));
-	if (!ensure(BindingProperty))
-	{
-		RaiseError(ErrorCode::OperationFailed, TEXT("ResourceName"), TEXT("The resource layout is not the expected one."));
-		return;
-	}
-
 	FScopedTransaction Transaction(LOCTEXT("SetResourceComponentBinding", "Set Deformer Graph Resource Component Binding"));
 	EnsureUndoable(Deformer);
 
-	// The resource derives its data domain and data interface settings from the binding in PostEditChangeProperty.
-	Resource->PreEditChange(BindingProperty);
-	Resource->Modify();
-	Resource->ComponentBinding = Binding;
-	FPropertyChangedEvent Event(BindingProperty, EPropertyChangeType::ValueSet);
-	Resource->PostEditChangeProperty(Event);
+	// go through the deformer so the edit is recorded as an action resolved by name, otherwise undoing and
+	// redoing the add that created the resource leaves the binding on the old detached description (UE-414260)
+	if (!Deformer->SetResourceComponentBinding(Resource, Binding))
+	{
+		RaiseError(ErrorCode::OperationFailed, TEXT("ResourceName"), FString::Printf(TEXT("Failed to set the component binding of resource '%s'."), *ResourceName));
+	}
 }
 
 

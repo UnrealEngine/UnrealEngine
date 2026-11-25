@@ -225,6 +225,50 @@ bool FOptimusVariableAction_SetDataType::SetDataType(
 		return false;
 	}
 	UOptimusDeformer* Deformer = Variable->GetOwningDeformer();
-	
+
 	return Deformer && Deformer->SetVariableDataTypeDirect(Variable, InDataType);
+}
+
+
+FOptimusVariableAction_SetDefaultValue::FOptimusVariableAction_SetDefaultValue(
+	UOptimusVariableDescription* InVariable,
+	const FString& InDefaultValue
+	)
+{
+	if (ensure(InVariable))
+	{
+		VariableName = InVariable->GetFName();
+		NewDefaultValue = InDefaultValue;
+		OldDefaultValue = InVariable->DefaultValueStruct.GetValueAsString();
+
+		SetTitlef(TEXT("Set Variable Default Value"));
+	}
+}
+
+
+bool FOptimusVariableAction_SetDefaultValue::Do(IOptimusPathResolver* InRoot)
+{
+	return SetDefaultValue(InRoot, NewDefaultValue);
+}
+
+
+bool FOptimusVariableAction_SetDefaultValue::Undo(IOptimusPathResolver* InRoot)
+{
+	return SetDefaultValue(InRoot, OldDefaultValue);
+}
+
+
+bool FOptimusVariableAction_SetDefaultValue::SetDefaultValue(
+	IOptimusPathResolver* InRoot,
+	const FString& InDefaultValue
+	) const
+{
+	UOptimusVariableDescription* Variable = InRoot->ResolveVariable(VariableName);
+	if (!Variable)
+	{
+		return false;
+	}
+	UOptimusDeformer* Deformer = Variable->GetOwningDeformer();
+
+	return Deformer && Deformer->SetVariableDefaultValueDirect(Variable, InDefaultValue);
 }
