@@ -159,7 +159,6 @@ void FRuntimeClusterScriptSpec::Define()
 			const FDisplayClusterSyncStatus Status = CallWithoutRaising<FDisplayClusterSyncStatus>(TEXT("GetSyncStatus"));
 			TestTrue(TEXT("GetSyncStatus has no policy type"), Status.PolicyType.IsEmpty());
 			TestFalse(TEXT("GetSyncStatus has no present barrier stats"), Status.bHasPresentBarrierStats);
-			TestTrue(TEXT("GetSyncStatus has no sync frame rate"), Status.SyncFrameRate.Numerator == 0);
 		});
 
 		It("lists the sync policy types", [this]()

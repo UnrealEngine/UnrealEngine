@@ -13,18 +13,12 @@ class ADisplayClusterRootActor;
 class FDisplayClusterMediaCaptureBase;
 class FDisplayClusterMediaInputBase;
 class FSceneViewFamilyContext;
-class IDisplayClusterMediaOutputSynchronizationPolicyHandler;
 class UDisplayClusterConfigurationClusterNode;
 class UDisplayClusterConfigurationViewport;
 class UDisplayClusterICVFXCameraComponent;
 class UMediaSource;
 struct FDisplayClusterConfigurationMediaOutputGroup;
 struct FDisplayClusterConfiguration_BloomSettings;
-
-namespace UE::nDisplay::TimeManagement
-{
-	struct FDCFrameRateDetectionInfo;
-}
 
 
 /**
@@ -111,22 +105,7 @@ private:
 		const FString& RootActorName,
 		const FString& ClusterNodeId);
 
-	/** Conditionally initializes an internal pipeline that provides current output synchronization frame rate */
-	void InitializeFrameRateProviderPipeline();
-
-	/** Releases the frame rate provider pipeline, if this module set it up */
-	void ReleaseFrameRateProviderPipeline();
-
-	/** Whether any synchronized output has a sync policy that provides a fixed frame rate */
-	bool HasSyncFrameRateProvider() const;
-
-	/** Calls Visitor for each synchronized output sync policy that provides a fixed frame rate, until it returns false */
-	void ForEachSyncFrameRateProvider(TFunctionRef<bool(IDisplayClusterMediaOutputSynchronizationPolicyHandler&)> Visitor) const;
-
 private:
-
-	/** Handles requests to detect the synchronization frame rate */
-	void OnFrameRateRequested(UE::nDisplay::TimeManagement::FDCFrameRateDetectionInfo& FrameRateInfo);
 
 	/** PreSubmitViewFamilies event handler. It's used to initialize media on start. */
 	void OnPreSubmitViewFamilies(TArray<FSceneViewFamilyContext*>&);
@@ -156,21 +135,6 @@ private:
 
 	/** Owner of each capture and input device, by media id */
 	TMap<FString, FDeviceOwner> DeviceOwners;
-
-private:
-
-	/**
-	 * Capture devices that are using any synchronization policy.
-	 * 
-	 * @note
-	 * Currently, only backbuffer output is supported. If additional synchronized media
-	 * outputs are supported in the future, this will likely need to be replaced with a
-	 * more suitable container, such as a TMap.
-	 */
-	TArray<TSharedPtr<FDisplayClusterMediaCaptureBase>> SynchronizedOutputDevices;
-
-	/** Whether a frame rate detection delegate has been set by this module implementation. */
-	bool bSetFrameRateDetectionDelegate = false;
 
 private:
 

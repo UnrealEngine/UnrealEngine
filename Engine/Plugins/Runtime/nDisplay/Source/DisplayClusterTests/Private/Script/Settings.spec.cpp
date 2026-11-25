@@ -512,14 +512,14 @@ void FSettingsScriptSpec::Define()
 			}
 		});
 
-		It("lets scripts set the nDisplay timestep's explicit frame rate as an attribute", [this]()
+		It("lets scripts set the nDisplay timestep's frame rate as an attribute", [this]()
 		{
-			ExpectPython(TEXT("use_explicit_frame_rate is writable as an attribute"),
-				TEXT("(lambda t: (setattr(t, 'use_explicit_frame_rate', True), t.use_explicit_frame_rate)[1])(__import__('unreal').DisplayClusterCustomTimeStep())"),
-				TEXT("True"));
+			ExpectPython(TEXT("frame_rate defaults to 24 fps"),
+				TEXT("(lambda t: (t.frame_rate.numerator, t.frame_rate.denominator))(__import__('unreal').DisplayClusterCustomTimeStep())"),
+				TEXT("(24, 1)"));
 
-			ExpectPython(TEXT("explicit_frame_rate is writable as an attribute"),
-				TEXT("(lambda u: (lambda t: (setattr(t, 'explicit_frame_rate', u.FrameRate(50, 1)), t.explicit_frame_rate.numerator)[1])(u.DisplayClusterCustomTimeStep()))(__import__('unreal'))"),
+			ExpectPython(TEXT("frame_rate is writable as an attribute"),
+				TEXT("(lambda u: (lambda t: (setattr(t, 'frame_rate', u.FrameRate(50, 1)), t.frame_rate.numerator)[1])(u.DisplayClusterCustomTimeStep()))(__import__('unreal'))"),
 				TEXT("50"));
 		});
 

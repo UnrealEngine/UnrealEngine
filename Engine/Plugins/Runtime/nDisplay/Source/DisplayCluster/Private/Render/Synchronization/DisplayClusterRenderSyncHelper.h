@@ -4,8 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "RHIFwd.h"
-#include "Misc/FrameRate.h"
-
 
 /**
  * RHI agnostic helper interface
@@ -34,18 +32,6 @@ public:
 	virtual bool SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency)
 	{
 		return false;
-	}
-
-	/** Whether a platform helper implementation provides the desired sync frame rate */
-	virtual bool DoesProvideSyncFrameRate() const
-	{
-		return false;
-	}
-
-	/** Returns desired sync frame rate */
-	virtual TOptional<FFrameRate> GetSyncFrameRate() const
-	{
-		return { };
 	}
 };
 
@@ -77,8 +63,6 @@ private:
 		virtual bool IsWaitForVBlankSupported() override;
 		virtual bool GetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32& OutMaximumFrameLatency) override;
 		virtual bool SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency) override;
-		virtual bool DoesProvideSyncFrameRate() const override;
-		virtual TOptional<FFrameRate> GetSyncFrameRate() const override;
 	};
 #endif
 

@@ -10,7 +10,6 @@
 #include "IDisplayClusterCallbacks.h"
 #include "DisplayClusterEnums.h"
 #include "DisplayClusterRootActor.h"
-#include "IDisplayClusterTimeManagementModule.h"
 #include "DisplayClusterConfigurationTypes.h"
 
 #include "Components/DisplayClusterICVFXCameraComponent.h"
@@ -31,8 +30,6 @@
 #include "Input/DisplayClusterMediaInputCameraTile.h"
 #include "Input/DisplayClusterMediaInputViewportFull.h"
 #include "Input/DisplayClusterMediaInputViewportTile.h"
-
-#include "TimeManagement/IDisplayClusterTimeManagementFacade.h"
 
 #include "IMediaModule.h"
 #include "MediaOutput.h"
@@ -60,9 +57,6 @@ void FDisplayClusterMediaModule::ShutdownModule()
 
 	// We should already be unsubscribed from it but do it in case the callback has never been called.
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreSubmitViewFamilies().RemoveAll(this);
-
-	// Normally released on engine pre-exit, but the module may be unloaded before that
-	ReleaseFrameRateProviderPipeline();
 
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 }
@@ -151,9 +145,6 @@ void FDisplayClusterMediaModule::InitializeMedia()
 			InitializeBloomMap(RootActor, RootActorName, ClusterNodeId);
 		}
 	}
-
-	// Conditionally expose the synchronized output frame rate
-	InitializeFrameRateProviderPipeline();
 }
 
 void FDisplayClusterMediaModule::ReleaseMedia()
@@ -166,9 +157,6 @@ void FDisplayClusterMediaModule::ReleaseMedia()
 	DeviceOwners.Reset();
 
 	FrameQueue->Release();
-
-	ReleaseFrameRateProviderPipeline();
-	SynchronizedOutputDevices.Empty();
 }
 
 void FDisplayClusterMediaModule::StartCapture()
@@ -233,12 +221,6 @@ void FDisplayClusterMediaModule::InitializeBackbufferFullFrameOutput(const UDisp
 						MediaOutputItem.MediaOutput,
 						MediaOutputItem.OutputSyncPolicy);
 
-					// If sync policy is valid, remember this device as a sync'ed one
-					if (IsValid(NewNodeCapture->GetSyncPolicy()))
-					{
-						SynchronizedOutputDevices.Add(NewNodeCapture);
-					}
-
 					CaptureDevices.Emplace(MediaCaptureId, MoveTemp(NewNodeCapture));
 					DeviceOwners.Emplace(MediaCaptureId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::Backbuffer, ClusterNodeId, FIntPoint(-1, -1) });
 
@@ -292,12 +274,6 @@ void FDisplayClusterMediaModule::InitializeBackbufferUniformTilesOutput(const UD
 						MediaOutputTile.Position,
 						MediaOutputTile.MediaOutput,
 						MediaOutputTile.OutputSyncPolicy);
-
-					// If sync policy is valid, remember this device as a sync'ed one
-					if (IsValid(NewNodeCapture->GetSyncPolicy()))
-					{
-						SynchronizedOutputDevices.Add(NewNodeCapture);
-					}
 
 					CaptureDevices.Emplace(MediaCaptureId, NewNodeCapture);
 					DeviceOwners.Emplace(MediaCaptureId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::Backbuffer, ClusterNodeId, MediaOutputTile.Position });
@@ -625,102 +601,6 @@ void FDisplayClusterMediaModule::InitializeBloomMapMedia(
 
 		InputDevices.Emplace(MediaInputId, MoveTemp(NewBloomMapInput));
 		DeviceOwners.Emplace(MediaInputId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::BloomMap, CameraId, FIntPoint(-1, -1) });
-	}
-}
-
-void FDisplayClusterMediaModule::InitializeFrameRateProviderPipeline()
-{
-	// Nothing to do unless a synchronized output provides a fixed frame rate
-	if (!HasSyncFrameRateProvider())
-	{
-		return;
-	}
-
-	using namespace UE::nDisplay::TimeManagement;
-
-	// Make sure the time management module is up and running
-	if (!IDisplayClusterTimeManagementModule::IsAvailable())
-	{
-		return;
-	}
-
-	// A delegate has already been assigned. Preserve the existing delegate instead of setting a new one.
-	FFrameRateDetectionDelegate& Delegate = IDisplayClusterTimeManagementModule::Get().GetTimeManagementFacade().GetFrameRateDetectionDelegate(EFrameRateDetectorType::Media);
-	if (Delegate.IsBound())
-	{
-		return;
-	}
-
-	// Set up our frame rate detection delegate
-	Delegate.BindRaw(this, &FDisplayClusterMediaModule::OnFrameRateRequested);
-	bSetFrameRateDetectionDelegate = true;
-}
-
-void FDisplayClusterMediaModule::ReleaseFrameRateProviderPipeline()
-{
-	if (!bSetFrameRateDetectionDelegate)
-	{
-		return;
-	}
-
-	using namespace UE::nDisplay::TimeManagement;
-
-	if (IDisplayClusterTimeManagementModule::IsAvailable())
-	{
-		FFrameRateDetectionDelegate& Delegate = IDisplayClusterTimeManagementModule::Get().GetTimeManagementFacade().GetFrameRateDetectionDelegate(EFrameRateDetectorType::Media);
-		if (Delegate.IsBoundToObject(this))
-		{
-			Delegate.Unbind();
-		}
-	}
-
-	bSetFrameRateDetectionDelegate = false;
-}
-
-void FDisplayClusterMediaModule::OnFrameRateRequested(UE::nDisplay::TimeManagement::FDCFrameRateDetectionInfo& FrameRateInfo)
-{
-	// Conceptually, there is no reason for synchronized output devices to run at different frame rates,
-	// so the first one that can report its rate right now is used.
-	FrameRateInfo.FrameRate.Reset();
-	ForEachSyncFrameRateProvider([&FrameRateInfo](IDisplayClusterMediaOutputSynchronizationPolicyHandler& Provider)
-	{
-		FrameRateInfo.FrameRate = Provider.GetSyncFrameRate();
-		return !FrameRateInfo.FrameRate.IsSet();
-	});
-}
-
-bool FDisplayClusterMediaModule::HasSyncFrameRateProvider() const
-{
-	bool bFound = false;
-	ForEachSyncFrameRateProvider([&bFound](IDisplayClusterMediaOutputSynchronizationPolicyHandler&)
-	{
-		bFound = true;
-		return false;
-	});
-
-	return bFound;
-}
-
-void FDisplayClusterMediaModule::ForEachSyncFrameRateProvider(TFunctionRef<bool(IDisplayClusterMediaOutputSynchronizationPolicyHandler&)> Visitor) const
-{
-	for (const TSharedPtr<FDisplayClusterMediaCaptureBase>& SyncedOutput : SynchronizedOutputDevices)
-	{
-		if (!SyncedOutput.IsValid())
-		{
-			continue;
-		}
-
-		UDisplayClusterMediaOutputSynchronizationPolicy* const SyncPolicy = SyncedOutput->GetSyncPolicy();
-		if (!IsValid(SyncPolicy))
-		{
-			continue;
-		}
-
-		const TSharedPtr<IDisplayClusterMediaOutputSynchronizationPolicyHandler> SyncPolicyHandler = SyncPolicy->GetHandler();
-		if (SyncPolicyHandler.IsValid() && SyncPolicyHandler->DoesProvideSyncFrameRate() && !Visitor(*SyncPolicyHandler))
-		{
-			return;
-		}
 	}
 }
 

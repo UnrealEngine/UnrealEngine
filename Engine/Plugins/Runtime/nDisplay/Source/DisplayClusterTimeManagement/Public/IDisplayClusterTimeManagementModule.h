@@ -6,11 +6,6 @@
 #include "Modules/ModuleInterface.h"
 
 
-namespace UE::nDisplay::TimeManagement
-{
-	class IDisplayClusterTimeManagementFacade;
-}
-
 /**
  * Public module interface
  */
@@ -48,11 +43,4 @@ public:
 	{
 		return FModuleManager::Get().IsModuleLoaded(IDisplayClusterTimeManagementModule::ModuleName);
 	}
-
-public:
-
-	/**
-	 * Returns time management facade interface.
-	 */
-	virtual UE::nDisplay::TimeManagement::IDisplayClusterTimeManagementFacade& GetTimeManagementFacade() = 0;
 };

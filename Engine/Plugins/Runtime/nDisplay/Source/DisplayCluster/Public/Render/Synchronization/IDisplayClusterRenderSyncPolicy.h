@@ -5,9 +5,6 @@
 #include "CoreMinimal.h"
 #include "RHIFwd.h"
 
-#include "Misc/FrameRate.h"
-
-
 /**
  * Public render synchronization policy interface
  */
@@ -59,26 +56,6 @@ public:
 	virtual bool WaitForVBlank(FRHIViewport* Viewport)
 	{
 		return false;
-	}
-
-	/**
-	 * Whether the sync policy implementation can provide the target frame rate
-	 * 
-	 * @return true if can detect and provide the synchronization frame rate; otherwise false
-	 */
-	virtual bool CanProvideSyncFrameRate() const
-	{
-		return false;
-	}
-
-	/**
-	 * Retrieves the synchronization frame rate
-	 *
-	 * @return Current synchronization frame rate
-	 */
-	virtual TOptional<FFrameRate> GetSyncFrameRate() const
-	{
-		return { };
 	}
 
 	/**
