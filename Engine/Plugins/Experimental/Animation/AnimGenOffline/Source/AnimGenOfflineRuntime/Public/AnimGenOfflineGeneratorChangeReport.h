@@ -12,7 +12,7 @@
 class UClass;
 
 // The kinds of input a pose generator switch carries over or drops.
-enum class EAnimGenOfflineSwitchItem : uint8
+enum class EAnimGenOfflineGeneratorChangeItem : uint8
 {
 	AnimDescriptionText,
 	AnimDescriptionKeys,
@@ -24,7 +24,7 @@ enum class EAnimGenOfflineSwitchItem : uint8
 };
 
 // Why a pose generator switch dropped an input.
-enum class EAnimGenOfflineSwitchDropReason : uint8
+enum class EAnimGenOfflineGeneratorChangeDropReason : uint8
 {
 	None,
 	NotSupported,
@@ -36,14 +36,14 @@ enum class EAnimGenOfflineSwitchDropReason : uint8
 };
 
 // The name a switch report uses for an item, such as pose_target_keys, and for a drop reason, such as not_supported.
-ANIMGENOFFLINERUNTIME_API const TCHAR* LexToString(EAnimGenOfflineSwitchItem Item);
-ANIMGENOFFLINERUNTIME_API const TCHAR* LexToString(EAnimGenOfflineSwitchDropReason DropReason);
+ANIMGENOFFLINERUNTIME_API const TCHAR* LexToString(EAnimGenOfflineGeneratorChangeItem Item);
+ANIMGENOFFLINERUNTIME_API const TCHAR* LexToString(EAnimGenOfflineGeneratorChangeDropReason DropReason);
 
 // One entry of a switch report. A reason other than None marks a drop. Ticks are the key ticks it covers.
-struct FAnimGenOfflineSwitchEntry
+struct FAnimGenOfflineGeneratorChangeEntry
 {
-	EAnimGenOfflineSwitchItem Item = EAnimGenOfflineSwitchItem::AnimDescriptionText;
-	EAnimGenOfflineSwitchDropReason DropReason = EAnimGenOfflineSwitchDropReason::None;
+	EAnimGenOfflineGeneratorChangeItem Item = EAnimGenOfflineGeneratorChangeItem::AnimDescriptionText;
+	EAnimGenOfflineGeneratorChangeDropReason DropReason = EAnimGenOfflineGeneratorChangeDropReason::None;
 
 	// The id of the pose target channel for pose target keys, None for every other item.
 	FName ChannelId;
@@ -54,11 +54,11 @@ struct FAnimGenOfflineSwitchEntry
 };
 
 // What the last pose generator switch of a section carried over and dropped.
-struct FAnimGenOfflineGeneratorSwitchReport
+struct FAnimGenOfflineGeneratorChangeReport
 {
 	TWeakObjectPtr<UClass> PreviousClass;
 	TWeakObjectPtr<UClass> NewClass;
-	TArray<FAnimGenOfflineSwitchEntry> Entries;
+	TArray<FAnimGenOfflineGeneratorChangeEntry> Entries;
 
 	// The number of entries that are drops.
 	ANIMGENOFFLINERUNTIME_API int32 GetNumDropped() const;
