@@ -27,6 +27,8 @@
 #include "MockAssets.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/OutputDeviceStdOut.h"
+#include "Misc/ScopeExit.h"
+#include "Sanitizer/RaceDetector.h"
 
 #if WITH_AUTOMATION_WORKER
 namespace AutoRTFM
@@ -86,6 +88,14 @@ AUTORTFM_DISABLE void ShutdownThreadPool()
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
+#if USING_INSTRUMENTATION
+	UE::Sanitizer::RaceDetector::Initialize();
+	ON_SCOPE_EXIT
+	{
+		UE::Sanitizer::RaceDetector::Shutdown();
+	};
+#endif
+
     AutoRTFM::Testing::PrintCallstackOnCrash(/* 30 min timeout */ 60 * 30);
 
 	FString OriginalCmdLine;

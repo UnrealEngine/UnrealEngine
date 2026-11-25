@@ -9,9 +9,11 @@
 #include "Misc/LazySingleton.h"
 #include "Misc/CString.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Sanitizer/RaceDetector.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/GCObject.h"
 #include "UObject/UObjectGlobals.h"
@@ -224,6 +226,14 @@ int RunTests(int ArgC, const char* ArgV[])
 
 AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 {
+#if USING_INSTRUMENTATION
+	UE::Sanitizer::RaceDetector::Initialize();
+	ON_SCOPE_EXIT
+	{
+		UE::Sanitizer::RaceDetector::Shutdown();
+	};
+#endif
+
 #if AUTORTFM_ENABLE_TEST_UTILS
     AutoRTFM::Testing::PrintCallstackOnCrash(/* 30 min timeout */ 60 * 30);
 
