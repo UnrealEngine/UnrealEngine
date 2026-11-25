@@ -322,7 +322,7 @@ void FModelContextProtocolTasksTests::Define()
 	It("makes the task queryable before the creation callback returns", [this]()
 	{
 		bool bQueried = false;
-		OnResponse = [this, &bQueried](const auto& Message)
+		OnResponse = [this, &bQueried](const auto& Message) //-V1047 - One-shot callback, cleared before it runs and in AfterEach
 		{
 			const FString TaskId = GetReplyObject(Message, TEXT("result"))->GetStringField(TEXT("taskId"));
 			TestEqual(TEXT("Reentrant polling sees the accepted task"), GetReplyObject(Get(TaskId), TEXT("result"))->GetStringField(TEXT("status")), FString(TEXT("working")));
@@ -736,7 +736,10 @@ void FModelContextProtocolTasksTests::Define()
 	It("does not cancel work completed by another shutdown cancellation callback", [this]()
 	{
 		Tool->bDeferCompletion = true;
-		if (!Create().IsValid() || !Create().IsValid()) { return; }
+		const auto First = Create();
+		if (!First.IsValid()) { return; }
+		const auto Second = Create();
+		if (!Second.IsValid()) { return; }
 		FServerAccessor::Tick(*Server, 0.016f);
 		if (!TestEqual(TEXT("Both task invocations started"), Tool->DeferredCompletions.Num(), 2)) { return; }
 		Tool->CancelFunction = [this](const auto&) { ++Cancellations; Tool->CompleteAllDeferred(); };
@@ -789,7 +792,7 @@ void FModelContextProtocolTasksTests::Define()
 	{
 		auto& Module = IModelContextProtocolModule::GetChecked();
 		FString ReentrantTaskId;
-		Tool->RunFunction = [this, &Module, &ReentrantTaskId](const auto&)
+		Tool->RunFunction = [this, &Module, &ReentrantTaskId](const auto&) //-V1047 - Only called by ticks within this test
 		{
 			++Executions;
 			if (Executions == 1)
@@ -1313,7 +1316,7 @@ void FModelContextProtocolTasksTests::Define()
 		const FString OldTaskId = GetReplyObject(Created, TEXT("result"))->GetStringField(TEXT("taskId"));
 		FServerAccessor::Tick(*Server, 0.016f);
 		TSharedPtr<FArchive, ESPMode::ThreadSafe> PollingReader;
-		OnTransportResponse = [this, &PollingReader](const FHttpServerResponse& Response)
+		OnTransportResponse = [this, &PollingReader](const FHttpServerResponse& Response) //-V1047 - One-shot callback, cleared before it runs and in AfterEach
 		{
 			TestTrue(TEXT("Polling uses the existing HTTP archive interface"), Response.BodyStream.IsValid());
 			TestTrue(TEXT("Polling does not flatten the result into the HTTP body"), Response.Body.IsEmpty());

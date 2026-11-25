@@ -2361,7 +2361,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 		Tool->bDeferCompletion = true;
 		Tool->bCompleteOnCancel = false;
 		int32 Cancellations = 0;
-		Tool->CancelFunction = [&Cancellations](const auto&) { ++Cancellations; };
+		Tool->CancelFunction = [&Cancellations](const auto&) { ++Cancellations; }; //-V1047 - Cleared on every exit from this test
 		auto ToolParams = MakeShared<FJsonObject>();
 		ToolParams->SetStringField(TEXT("name"), Tool->Name);
 		ToolParams->SetObjectField(TEXT("arguments"), MakeShared<FJsonObject>());
