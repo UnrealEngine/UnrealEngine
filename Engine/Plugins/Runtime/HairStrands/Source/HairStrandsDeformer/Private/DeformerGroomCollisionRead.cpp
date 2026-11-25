@@ -176,33 +176,24 @@ void FOptimusGroomCollisionReadDataProviderProxy::AllocateResources(FRDGBuilder&
 			if(const USkinnedMeshComponent* SkinnedMeshComponent = Cast<const USkinnedMeshComponent>(CollisionComponent.Key))
 			{
 				const FSkeletalMeshObject* MeshObject = UE::Groom::Private::GetCollisionMeshObject(*SkinnedMeshComponent);
-				const FSkinnedGeometry SkinnedGeometry = UE::SkinnedGeometry::GetSkinnedGeometry(GraphBuilder, SkinnedMeshComponent->GetScene(), MeshObject);
-
-				if (SkinnedGeometry.IsValid())
+				if (!MeshObject)
 				{
-					const FSkeletalMeshLODRenderData& LODData = MeshObject->GetSkeletalMeshRenderData().LODRenderData[SkinnedGeometry.LODIndex];
-					const UE::SkinnedGeometry::FShaderParameters SkinnedGeometryParameters = UE::SkinnedGeometry::GetShaderParameters(GraphBuilder, SkinnedGeometry);
-
-					for (const FSkelMeshRenderSection& RenderSection : LODData.RenderSections)
-					{
-						FCollisionResources& CollisionResource = CollisionResources.AddDefaulted_GetRef();
-						CollisionResource.VertexPositions = GNullVertexBuffer.VertexBufferSRV.GetReference();
-						CollisionResource.TriangleIndices = LODData.MultiSizeIndexContainer.GetIndexBuffer()->GetSRV();
-						CollisionResource.NumTriangles = RenderSection.NumTriangles;
-						CollisionResource.NumVertices = RenderSection.NumVertices;
-						CollisionResource.TriangleOffset = RenderSection.BaseIndex;
-						CollisionResource.VertexOffset = RenderSection.BaseVertexIndex;
-						CollisionResource.SkinnedGeometry = SkinnedGeometryParameters;
-					}
+					continue;
 				}
-				else if (MeshObject)
+
+				const FSkinnedGeometry SkinnedGeometry = UE::SkinnedGeometry::GetSkinnedGeometry(GraphBuilder, SkinnedMeshComponent->GetScene(), MeshObject);
+				const bool bHasSkinnedGeometry = SkinnedGeometry.IsValid();
+				FCachedGeometry CachedGeometry;
+				if (!bHasSkinnedGeometry)
 				{
-					FCachedGeometry CachedGeometry;
 					MeshObject->GetCachedGeometry(GraphBuilder, CachedGeometry);
+				}
 
-					const FSkeletalMeshRenderData& MeshRenderData = MeshObject->GetSkeletalMeshRenderData();
-					check(CachedGeometry.Sections.Num() == MeshRenderData.LODRenderData[MeshObject->GetLOD()].RenderSections.Num());
-
+				const int32 LODIndex = bHasSkinnedGeometry ? SkinnedGeometry.LODIndex : MeshObject->GetLOD();
+				const FSkeletalMeshLODRenderData& LODData = MeshObject->GetSkeletalMeshRenderData().LODRenderData[LODIndex];
+				const bool bHasCachedGeometry = !CachedGeometry.Sections.IsEmpty() && (CachedGeometry.Sections.Num() == LODData.RenderSections.Num());
+				if (bHasCachedGeometry)
+				{
 					for(int32 SectionIndex = 0; SectionIndex < CachedGeometry.Sections.Num(); ++SectionIndex)
 					{
 						FCollisionResources& CollisionResource = CollisionResources.AddDefaulted_GetRef();
@@ -215,7 +206,23 @@ void FOptimusGroomCollisionReadDataProviderProxy::AllocateResources(FRDGBuilder&
 						CollisionResource.VertexOffset = CachedGeometry.Sections[SectionIndex].VertexBaseIndex;
 						CollisionResource.SkinnedGeometry = NoSkinnedGeometry;
 					}
-				} 
+
+					continue;
+				}
+
+				const UE::SkinnedGeometry::FShaderParameters SkinnedGeometryParameters = UE::SkinnedGeometry::GetShaderParameters(GraphBuilder, SkinnedGeometry);
+				for (const FSkelMeshRenderSection& RenderSection : LODData.RenderSections)
+				{
+					FCollisionResources& CollisionResource = CollisionResources.AddDefaulted_GetRef();
+					CollisionResource.VertexPositions = GNullVertexBuffer.VertexBufferSRV.GetReference();
+					CollisionResource.TriangleIndices = LODData.MultiSizeIndexContainer.GetIndexBuffer()->GetSRV();
+					CollisionResource.NumTriangles = RenderSection.NumTriangles;
+					CollisionResource.NumVertices = RenderSection.NumVertices;
+					CollisionResource.TriangleOffset = RenderSection.BaseIndex;
+					CollisionResource.VertexOffset = RenderSection.BaseVertexIndex;
+					CollisionResource.SkinnedGeometry = SkinnedGeometryParameters;
+					CollisionResource.bHasGeometry = bHasSkinnedGeometry;
+				}
 			}
 			else if(const UStaticMeshComponent* StaticMeshComponent = Cast<const UStaticMeshComponent>(CollisionComponent.Key))
 			{
@@ -266,14 +273,14 @@ void FOptimusGroomCollisionReadDataProviderProxy::GatherDispatchData(FDispatchDa
 		Parameters.TriangleOffset = CollisionResource.TriangleOffset;
 		Parameters.TriangleVertexIndices = CollisionResource.TriangleIndices;
 		Parameters.VertexGlobalPositions = CollisionResource.VertexPositions;
-		Parameters.NumTriangles = CollisionResource.NumTriangles;
-		Parameters.NumVertices =  CollisionResource.NumVertices;
+		Parameters.NumTriangles = CollisionResource.bHasGeometry ? CollisionResource.NumTriangles : 0;
+		Parameters.NumVertices = CollisionResource.bHasGeometry ? CollisionResource.NumVertices : 0;
 		Parameters.SkinnedGeometry = CollisionResource.SkinnedGeometry;
 		Parameters.BaseTriangleIndex = TotalNumTriangles;
 		Parameters.BaseVertexIndex = TotalNumVertices;
 
-		TotalNumVertices += CollisionResource.NumVertices;
-		TotalNumTriangles += CollisionResource.NumTriangles;
+		TotalNumVertices += Parameters.NumVertices;
+		TotalNumTriangles += Parameters.NumTriangles;
 	}
 
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)

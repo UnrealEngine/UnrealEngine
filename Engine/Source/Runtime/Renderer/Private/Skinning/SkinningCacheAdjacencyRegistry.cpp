@@ -4,6 +4,17 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "RenderUtils.h"
+#include "SkinningCacheDefinitions.h"
+
+bool UE::SkinningCache::RecomputeTangents::IsWithinTypedViewLimit(uint32 NumVertices, uint32 NumTriangles, uint32 NumTexCoords)
+{
+	const uint64 NumAdjacencyElements = UE::HLSL::GetSkinningCacheNumAdjacencyWords(NumVertices, NumTriangles);
+	const uint64 NumTexCoordElements = uint64(NumVertices) * NumTexCoords;
+	const uint64 NumDuplicateRangeElements = uint64(NumVertices) * 2;
+	const uint64 NumTypedViewElements = FMath::Max3(NumAdjacencyElements, NumTexCoordElements, NumDuplicateRangeElements);
+	return NumTypedViewElements <= UE::SkinningCache::GetMaxTypedViewElements();
+}
 
 UE::SkinningCache::RecomputeTangents::FLODBits UE::SkinningCache::RecomputeTangents::GetRecomputedLODs(const FSkeletalMeshRenderData& RenderData, EMode Mode)
 {
@@ -143,11 +154,19 @@ void UE::SkinningCache::RecomputeTangents::FAdjacencyRegistry::Update()
 		for (FLODBits Build = Changes.Build; Build != 0; Build &= Build - 1)
 		{
 			const int32 LODIndex = int32(FMath::CountTrailingZeros(Build));
+			const FLODBits LODBit = FLODBits(1) << LODIndex;
 			const FSource Source = MakeSource(Asset.RenderData->LODRenderData[LODIndex]);
+			if (!IsWithinTypedViewLimit(Source.NumVertices, Source.NumTriangles, Source.NumTexCoords))
+			{
+				Changes.Build &= ~LODBit;
+				Asset.RecomputedLODs &= ~LODBit;
+				continue;
+			}
+
 			const bool bIsBuildable = Source.Indices && Source.TexCoords && (Source.NumTriangles > 0);
 			if (!bIsBuildable)
 			{
-				Changes.Build &= ~(FLODBits(1) << LODIndex);
+				Changes.Build &= ~LODBit;
 				Asset.FirstResidentLOD = INDEX_NONE;
 			}
 		}

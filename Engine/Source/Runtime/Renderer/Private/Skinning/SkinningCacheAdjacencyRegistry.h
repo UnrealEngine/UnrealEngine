@@ -34,6 +34,9 @@ namespace UE::SkinningCache::RecomputeTangents
 	/** The LODs whose sections recompute under Mode. */
 	FLODBits GetRecomputedLODs(const FSkeletalMeshRenderData& RenderData, EMode Mode);
 
+	/** Whether a LOD's adjacency, texture coordinate and duplicate range views fit the device's typed view limit. */
+	bool IsWithinTypedViewLimit(uint32 NumVertices, uint32 NumTriangles, uint32 NumTexCoords);
+
 	/** The LODs from FirstResidentLOD on that recompute; none when the asset has no registered primitive. */
 	FLODBits GetNeededLODs(int32 FirstResidentLOD, FLODBits RecomputedLODs, bool bHasPrimitives);
 

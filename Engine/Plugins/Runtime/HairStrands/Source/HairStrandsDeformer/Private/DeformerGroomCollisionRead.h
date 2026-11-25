@@ -92,6 +92,7 @@ private:
 		int32 NumVertices = 0;
 		int32 NumTriangles = 0;
 		UE::SkinnedGeometry::FShaderParameters SkinnedGeometry;
+		bool bHasGeometry = true;
 	};
 	
 	/**List of collision resources per invocations */

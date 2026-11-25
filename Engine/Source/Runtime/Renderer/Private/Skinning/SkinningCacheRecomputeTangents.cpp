@@ -308,6 +308,7 @@ FRDGBufferRef UE::SkinningCache::RecomputeTangents::AddBuildAdjacencyPasses(
 	uint32 NumTriangles)
 {
 	check(NumVertices > 0 && NumTriangles > 0);
+	check(UE::HLSL::GetSkinningCacheNumAdjacencyWords(NumVertices, NumTriangles) <= UE::SkinningCache::GetMaxTypedViewElements());
 	RDG_EVENT_SCOPE(GraphBuilder, "BuildAdjacency (%u vertices, %u triangles)", NumVertices, NumTriangles);
 
 	FRDGBufferDesc AdjacencyDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), UE::HLSL::GetSkinningCacheNumAdjacencyWords(NumVertices, NumTriangles));

@@ -54,26 +54,31 @@ FSkinnedGeometry FSkinningSceneExtension::GetSkinnedGeometry(FRDGBuilder& GraphB
 		return {};
 	}
 
-	const bool bIsCacheServed = bIsRegistered
+	const bool bIsCacheLOD = bIsRegistered
 		&& SkinningCacheScheduler
 		&& PrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster)
 		&& PrivateData.IsRasterCacheLOD(LODIndex);
 
+	if (bIsCacheLOD)
+	{
+		ensureMsgf(!SkinningCacheScheduler->IsDispatchPending(GraphBuilder), TEXT("Skinning cache: skinned geometry was requested before this graph dispatched the cache."));
+		UE::SkinningCache::GetPlanTask(GraphBuilder).Wait();
+	}
+
+	const FSkinningCache* Cache = bIsCacheLOD ? &SkinningCacheScheduler->GetCache() : nullptr;
+	const bool bIsCacheServed = Cache != nullptr && Cache->IsRasterFromCache(PrimitiveIndex);
 	if (!bIsCacheServed)
 	{
 		return FSkeletalMeshDeformerHelpers::GetSkinnedGeometry(GraphBuilder, &MeshObject);
 	}
-
-	ensureMsgf(!SkinningCacheScheduler->IsDispatchPending(GraphBuilder), TEXT("Skinning cache: skinned geometry was requested before this graph dispatched the cache."));
 
 	using UE::SkinnedGeometry::Private::FCacheViews;
 
 	const FCacheViews* CacheViews = GraphBuilder.Blackboard.Get<FCacheViews>();
 	if (!CacheViews)
 	{
-		const FSkinningCache& Cache = SkinningCacheScheduler->GetCache();
-		FRDGBufferRef Vertices = Cache.RegisterVertexBuffer(GraphBuilder);
-		const FSkinningCacheInstances::FStateBuffers States = Cache.GetInstances().GetStateBuffers(GraphBuilder);
+		FRDGBufferRef Vertices = Cache->RegisterVertexBuffer(GraphBuilder);
+		const FSkinningCacheInstances::FStateBuffers States = Cache->GetInstances().GetStateBuffers(GraphBuilder);
 		if (!Vertices || !States.InstanceStates)
 		{
 			return {};
