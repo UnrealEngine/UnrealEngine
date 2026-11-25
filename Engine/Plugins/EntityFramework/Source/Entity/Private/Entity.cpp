@@ -4972,6 +4972,22 @@ bool UE::SceneGraphAPI::AddEntity(TNotNull<verse::entity*> Entity, TNotNull<vers
 #if WITH_EDITOR
 	if (SceneGraphUtil::IsAuthoringEntityData(Entity))
 	{
+		const verse::entity* PreviousOuter = Cast<verse::entity>(EntityToAdd->GetOuter());
+		if (PreviousOuter && PreviousOuter != Entity)
+		{
+			// Only RemoveEntity calls NotifyRemove, a move does not: release the external packages of the subtree the same way, while the hierarchy
+			// and the paths are still the old ones. NotifyAdd recreates them at the new paths.
+			FForEachEntityHelper::ForEachEntityAndDescendants(EntityToAdd, [](TNotNull<verse::entity*> OwnedEntity)
+			{
+				if (OwnedEntity->GetSaveOwnedEntitiesAsExternalFiles())
+				{
+					FEntityExternalObjectsOverrideHelper Helper(OwnedEntity);
+					Helper.RemoveExternalPackages(true);
+				}
+				return true;
+			}, true);
+		}
+
 		UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(Entity);
 
 		FArrayProperty* OwnedEntitiesArrayProperty = CastFieldChecked<FArrayProperty>(verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName()));
