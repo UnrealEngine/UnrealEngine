@@ -5,11 +5,13 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Components/SceneComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/PlatformProcess.h"
 #include "NiagaraSoloReasonEnum.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "RenderingThread.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
@@ -167,6 +169,93 @@ namespace NiagaraComponentLifecycleTestsLocal
 		}
 		return Count;
 	}
+
+	/**
+	 * Game world created without an FX system, so FNiagaraGpuComputeDispatchInterface::Get returns null and
+	 * UNiagaraComponent::IsWorldReadyToRun() is false: the state a world is in before its scene has the GPU compute dispatch
+	 * that system instances need. MakeReady() creates the FX system the same way UWorld::RecreateScene does.
+	 */
+	class FNotReadyTestWorld
+	{
+	public:
+		FNotReadyTestWorld()
+		{
+			const UWorld::InitializationValues InitValues = UWorld::InitializationValues()
+				.CreateFXSystem(false)
+				.CreatePhysicsScene(true)
+				.ShouldSimulatePhysics(false)
+				.EnableTraceCollision(true)
+				.CreateNavigation(false)
+				.CreateAISystem(false);
+			World = UWorld::CreateWorld(EWorldType::Game, false, MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("NiagaraNotReadyTestWorld")),
+				nullptr, true, SP_NumPlatforms, &InitValues);
+			if (World == nullptr)
+			{
+				return;
+			}
+			// Actor destruction during world cleanup looks the world up by context.
+			if (GEngine)
+			{
+				GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+				bHasWorldContext = true;
+			}
+			FURL URL;
+			World->InitializeActorsForPlay(URL);
+			World->BeginPlay();
+		}
+
+		~FNotReadyTestWorld()
+		{
+			if (World != nullptr)
+			{
+				World->DestroyWorld(false);
+				if (bHasWorldContext && GEngine)
+				{
+					GEngine->DestroyWorldContext(World);
+				}
+			}
+		}
+
+		FNotReadyTestWorld(const FNotReadyTestWorld&) = delete;
+		FNotReadyTestWorld& operator=(const FNotReadyTestWorld&) = delete;
+
+		UWorld* GetWorld() const
+		{
+			return World;
+		}
+
+		void MakeReady()
+		{
+			World->CreateFXSystem();
+		}
+
+		/**
+		 * Ticks NumTicks engine subframes as FNiagaraRuntimeTestWorld::Tick does. The world's tick does
+		 * not run component tick functions here, so each frame also ticks the given components the way the tick task manager
+		 * would: only those whose tick is enabled.
+		 */
+		void Tick(int32 NumTicks, TConstArrayView<UNiagaraComponent*> Components)
+		{
+			const double SavedDeltaTime = FApp::GetDeltaTime();
+			for (int32 TickIndex = 0; TickIndex < NumTicks; ++TickIndex)
+			{
+				UEngine::AdvanceEngineSubFrame(TickStep, false);
+				World->Tick(LEVELTICK_All, TickStep);
+				for (UNiagaraComponent* Component : Components)
+				{
+					if (IsValid(Component) && Component->IsComponentTickEnabled())
+					{
+						Component->TickComponent(TickStep, LEVELTICK_All, &Component->PrimaryComponentTick);
+					}
+				}
+			}
+			FAppTime::SetDeltaTime(SavedDeltaTime);
+		}
+
+	private:
+		UWorld* World = nullptr;
+		bool bHasWorldContext = false;
+	};
 
 	/** Every CPU execution store and GPU parameter store of the instance's emitters. */
 	TArray<const FNiagaraParameterStore*> GetEmitterExecutionStores(FNiagaraSystemInstance& Instance)
@@ -750,6 +839,81 @@ void FNiagaraComponentLifecycleSpec::Define()
 				TargetStore->GetParameterValue<float>(UserFloat), NewValue);
 
 			TestWorld.Destroy(false);
+		});
+	});
+
+	Describe("Activation while the world is not ready to run", [this]()
+	{
+		// Catches: a component deactivated while it waits to activate that keeps waiting, keeps its tick, or starts anyway once
+		// the world (GPU compute dispatch, PSOs) becomes ready, which plays an effect the caller already stopped.
+		It("waits on Activate; Deactivate ends the wait, and the component neither ticks nor activates once the world is ready", [this]()
+		{
+			if (!Template.IsValid())
+			{
+				return;
+			}
+			FNiagaraScopedConsoleVariable DisableTickOnDeactivate(TEXT("fx.Niagara.Rollback.DisableTickOnDeactivateWhileAwaiting"), TEXT("1"));
+			if (!TestTrue(TEXT("Fixture: waiting deactivation disables ticking"), DisableTickOnDeactivate.IsValid()))
+			{
+				return;
+			}
+			FNotReadyTestWorld TestWorld;
+			if (!TestNotNull(TEXT("Fixture: the world without an FX system is created"), TestWorld.GetWorld()))
+			{
+				return;
+			}
+			UNiagaraComponent* Stopped = SpawnInactive(TestWorld.GetWorld(), Template.Get());
+			UNiagaraComponent* Waiting = SpawnInactive(TestWorld.GetWorld(), Template.Get());
+			if (!TestNotNull(TEXT("Fixture: the component to deactivate is created"), Stopped) || !TestNotNull(TEXT("Fixture: the control component is created"), Waiting))
+			{
+				return;
+			}
+			if (!TestFalse(TEXT("Fixture: a world without an FX system is not ready to run"), Stopped->IsWorldReadyToRun()))
+			{
+				return;
+			}
+
+			UNiagaraComponent* const Components[] = { Stopped, Waiting };
+			Stopped->Activate();
+			Waiting->Activate();
+			TestWorld.Tick(3, Components);
+			TestFalse(TEXT("Activate in a world that is not ready does not activate the component"), Stopped->IsActive());
+			TestFalse(TEXT("Activate in a world that is not ready creates no system instance"), Stopped->GetSystemInstanceController().IsValid());
+			TestTrue(TEXT("A component waiting for the world keeps its tick enabled so it can retry"), Stopped->IsComponentTickEnabled());
+			TestTrue(TEXT("A component waiting for the world counts as active for update contexts"), Stopped->IsActiveForUpdateContext());
+
+			Stopped->Deactivate();
+			TestFalse(TEXT("Deactivate while waiting disables the component tick"), Stopped->IsComponentTickEnabled());
+			TestFalse(TEXT("Deactivate while waiting ends the wait: the component no longer counts as active for update contexts"), Stopped->IsActiveForUpdateContext());
+			TestFalse(TEXT("Deactivate while waiting leaves the component inactive"), Stopped->IsActive());
+
+			TestWorld.MakeReady();
+			if (!TestTrue(TEXT("Fixture: the world is ready to run once it has an FX system"), Stopped->IsWorldReadyToRun()))
+			{
+				return;
+			}
+
+			// The control shows the wait does end when the world becomes ready, so the deactivated component staying inactive
+			// below is caused by Deactivate and not by a world that never becomes ready.
+			int32 NumTicks = 0;
+			for (; NumTicks < MaxCompletionTicks && !Waiting->IsActive(); ++NumTicks)
+			{
+				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+				FlushRenderingCommands();
+				FPlatformProcess::Sleep(0.001f);
+				TestWorld.Tick(1, Components);
+			}
+			TestTrue(*FString::Printf(TEXT("Fixture: a component still waiting activates within %d ticks of the world becoming ready"), MaxCompletionTicks), Waiting->IsActive());
+
+			TestFalse(TEXT("A component deactivated while waiting does not activate when the world becomes ready"), Stopped->IsActive());
+			TestFalse(TEXT("A component deactivated while waiting creates no system instance when the world becomes ready"), Stopped->GetSystemInstanceController().IsValid());
+			TestFalse(TEXT("A component deactivated while waiting does not re-enable its tick when the world becomes ready"), Stopped->IsComponentTickEnabled());
+
+			// Code outside the component can enable its tick again (the replay net driver does); a component that no longer
+			// waits must then not finish the activation it was waiting for.
+			Stopped->SetComponentTickEnabled(true);
+			TestWorld.Tick(3, Components);
+			TestFalse(TEXT("A component deactivated while waiting does not activate when its tick runs after the world is ready"), Stopped->IsActive());
 		});
 	});
 }
