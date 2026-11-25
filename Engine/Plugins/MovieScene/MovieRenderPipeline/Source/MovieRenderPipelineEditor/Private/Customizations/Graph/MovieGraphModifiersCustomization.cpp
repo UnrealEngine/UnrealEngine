@@ -10,6 +10,7 @@
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
 #include "Graph/Nodes/MovieGraphModifierNode.h"
+#include "IDetailPropertyRow.h"
 #include "Widgets/Graph/SModifierCollectionsHeader.h"
 #include "Widgets/Graph/SMovieGraphModifierCollectionsList.h"
 
@@ -53,6 +54,7 @@ void FMovieGraphModifiersCustomization::CustomizeDetails(IDetailLayoutBuilder& I
 	];
 
 	// For all modifiers added to the node, add a category for each, and add each modifier's EditAnywhere properties to the category
+	const UMovieGraphModifierNode* ModifierRuntimeNode = Cast<UMovieGraphModifierNode>(ModifierNode.GetObject());
 	for (UMovieGraphModifierBase* Modifier : ModifierNode->GetAllModifiers())
 	{
 		if (!Modifier)
@@ -60,7 +62,7 @@ void FMovieGraphModifiersCustomization::CustomizeDetails(IDetailLayoutBuilder& I
 			continue;
 		}
 		
-		const UClass* ModifierClass = Modifier->GetClass();
+		UClass* ModifierClass = Modifier->GetClass();
 		const FText DisplayName = Modifier->GetModifierName();
 
 		// Add category as "Uncommon" to display after the general modifier properties
@@ -72,7 +74,15 @@ void FMovieGraphModifiersCustomization::CustomizeDetails(IDetailLayoutBuilder& I
 			const FProperty* ModifierProperty = *PropertyIterator;
 			if (ModifierProperty && ModifierProperty->HasAnyPropertyFlags(CPF_Edit) && !ModifierProperty->HasMetaData(TEXT("InlineEditConditionToggle")))
 			{
-				Category.AddExternalObjectProperty({Modifier}, ModifierProperty->GetFName());
+				IDetailPropertyRow* PropertyRow = Category.AddExternalObjectProperty({Modifier}, ModifierProperty->GetFName());
+
+				// Modifier properties can be promoted to pins on the node. These rows aren't node properties, so they aren't reached by
+				// ApplyConnectedPinLockToNodeProperties() above.
+				const FName PinName = ModifierRuntimeNode ? ModifierRuntimeNode->GetModifierPropertyPinNameOnNode(Modifier, ModifierProperty) : NAME_None;
+				if (PropertyRow && !PinName.IsNone())
+				{
+					UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToRow(*PropertyRow, ModifierRuntimeNode, PinName);
+				}
 			}
 		}
 	}

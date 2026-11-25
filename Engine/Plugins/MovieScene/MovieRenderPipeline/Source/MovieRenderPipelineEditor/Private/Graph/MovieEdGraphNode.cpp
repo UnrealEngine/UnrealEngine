@@ -365,17 +365,7 @@ void UMoviePipelineEdGraphNode::AllocateDefaultPins()
 {
 	if (RuntimeNode)
 	{
-		for(const UMovieGraphPin* InputPin : RuntimeNode->GetInputPins())
-		{
-			UEdGraphPin* NewPin = CreatePin(EGPD_Input, GetPinType(InputPin), InputPin->Properties.Label);
-			NewPin->PinToolTip = GetPinTooltip(InputPin);
-		}
-		
-		for(const UMovieGraphPin* OutputPin : RuntimeNode->GetOutputPins())
-		{
-			UEdGraphPin* NewPin = CreatePin(EGPD_Output, GetPinType(OutputPin), OutputPin->Properties.Label);
-			NewPin->PinToolTip = GetPinTooltip(OutputPin);
-		}
+		CreatePins(RuntimeNode->GetInputPins(), RuntimeNode->GetOutputPins());
 	}
 }
 
@@ -603,6 +593,7 @@ void UMoviePipelineEdGraphNodeBase::CreatePins(const TArray<UMovieGraphPin*>& In
 {
 	bool bHasAdvancedPin = false;
 
+	const TArray<FMovieGraphPropertyInfo> ExposedProperties = RuntimeNode ? RuntimeNode->GetExposedProperties() : TArray<FMovieGraphPropertyInfo>();
 	for (const UMovieGraphPin* InputPin : InInputPins)
 	{
 		if (!ShouldCreatePin(InputPin))
@@ -612,6 +603,7 @@ void UMoviePipelineEdGraphNodeBase::CreatePins(const TArray<UMovieGraphPin*>& In
 
 		UEdGraphPin* Pin = CreatePin(EGPD_Input, GetPinType(InputPin), InputPin->Properties.Label);
 		Pin->PinToolTip = GetPinTooltip(InputPin);
+		Pin->PinFriendlyName = GetInputPinFriendlyName(InputPin, ExposedProperties);
 		// Pin->bAdvancedView = InputPin->Properties.bAdvancedPin;
 		bHasAdvancedPin |= Pin->bAdvancedView;
 	}
@@ -680,6 +672,22 @@ FString UMoviePipelineEdGraphNodeBase::GetPinTooltip(const UMovieGraphPin* InPin
 		: FText::Format(PinTooltipFormat, NamedArgs);
 
 	return PinTooltip.ToString();
+}
+
+FText UMoviePipelineEdGraphNodeBase::GetInputPinFriendlyName(const UMovieGraphPin* InPin, TConstArrayView<FMovieGraphPropertyInfo> InExposedProperties)
+{
+	if (InPin)
+	{
+		for (const FMovieGraphPropertyInfo& ExposedPropertyInfo : InExposedProperties)
+		{
+			if (ExposedPropertyInfo.Name == InPin->Properties.Label)
+			{
+				return ExposedPropertyInfo.ContextMenuName;
+			}
+		}
+	}
+
+	return FText::GetEmpty();
 }
 
 void UMoviePipelineEdGraphNodeBase::AutowireNewNode(UEdGraphPin* FromPin)

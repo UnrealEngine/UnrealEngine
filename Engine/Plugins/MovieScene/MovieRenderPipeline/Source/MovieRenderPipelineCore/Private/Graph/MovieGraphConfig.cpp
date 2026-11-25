@@ -35,19 +35,6 @@
 
 namespace
 {
-	void ReportGraphError(const FString& ErrorMessage)
-	{
-#if WITH_EDITOR
-		if (FFrame::GetThreadLocalTopStackFrame())
-		{
-			UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-			return;
-		}
-#endif
-		// RaiseScriptError cannot report native failures or non-editor Test/Shipping errors.
-		FFrame::KismetExecutionMessage(*ErrorMessage, ELogVerbosity::Error);
-	}
-
 	void RecurseUpGlobalsBranchToFindOutputDirectory_Internal(const UMovieGraphConfig* InGraph, const UMovieGraphNode* InNode, FString& OutOutputDirectory, TArray<const UMovieGraphConfig*>& VisitedGraphStack, TSet<const UMovieGraphNode*>& VisitedNodes)
 	{
 		// If there's no Node, or we've already visited this node, there is no way to continue so we early out.
@@ -821,7 +808,7 @@ bool UMovieGraphConfig::AddLabeledEdge(UMovieGraphNode* FromNode, const FName& F
 	const FPinConnectionResponse ConnectionResponse = FromPin->CanCreateConnection_PinConnectionResponse(ToPin);
 	if (ConnectionResponse.Response == CONNECT_RESPONSE_DISALLOW)
 	{
-		ReportGraphError(FString::Printf(
+		UE::MovieGraph::ReportScriptError(FString::Printf(
 			TEXT("%hs: FromNode %s's pin %s cannot be connected to ToNode %s's pin %s: %s"), __FUNCTION__,
 			*FromNode->GetName(), *FromPinLabel.ToString(), *ToNode->GetName(), *ToPinLabel.ToString(), *ConnectionResponse.Message.ToString()));
 		return false;
@@ -839,7 +826,7 @@ bool UMovieGraphConfig::AddLabeledEdge(UMovieGraphNode* FromNode, const FName& F
 	// AddEdgeTo() also returns false when the pins are already connected, which leaves the requested edge in place.
 	if (!FromPin->AddEdgeTo(ToPin) && !FromPin->GetAllConnectedPins().Contains(ToPin))
 	{
-		ReportGraphError(FString::Printf(
+		UE::MovieGraph::ReportScriptError(FString::Printf(
 			TEXT("%hs: Could not connect FromNode %s's pin %s to ToNode %s's pin %s"), __FUNCTION__,
 			*FromNode->GetName(), *FromPinLabel.ToString(), *ToNode->GetName(), *ToPinLabel.ToString()));
 		return false;
@@ -2427,6 +2414,13 @@ void UMovieGraphConfig::CopyOverriddenProperties(UMovieGraphNode* FromNode, UMov
 		return;
 	}
 
+	// This must happen before the property loop below. Values written here are marked as overridden on ToNode, so they take priority over
+	// FromNode's own (details panel) values when FromNode's properties are copied/merged, just like native properties with a connected pin.
+	if (const UMovieGraphSettingNode* FromSettingNode = Cast<UMovieGraphSettingNode>(FromNode))
+	{
+		FromSettingNode->ApplyExposedSubObjectPropertiesForFlattening(CastChecked<UMovieGraphSettingNode>(ToNode), InEvaluationContext);
+	}
+
 	for (const FProperty* DestNodeProperty : ToNode->GetAllOverrideableProperties())
 	{
 		if (!DestNodeProperty)
@@ -2481,33 +2475,22 @@ void UMovieGraphConfig::CopyOverriddenProperties(UMovieGraphNode* FromNode, UMov
 		// If this property (dynamic or not) has been exposed, attempt to get its value via the connection to it (if any)
 		if (bIsExposed)
 		{
-			if (UMovieGraphPin* InputPin = FromNode->GetInputPin(PropertyName))
+			FString ResolvedValue;
+			if (UE::MovieGraph::ResolveExposedPinValue(FromNode, PropertyName, InEvaluationContext, ResolvedValue))
 			{
-				TArray<UMovieGraphPin*> ConnectionPath;
-				
-				// Iterate up the connection chain and find all pins which might have a value that can be resolved.
-				FMovieGraphEvaluationContext ValueConnectionContext = InEvaluationContext;
-				ValueConnectionContext.PinBeingFollowed = InputPin;
-				TArray<UMovieGraphPin*> ConnectedValuePins = InputPin->Node->EvaluatePinsToFollow(ValueConnectionContext);
-
-				FString ResolvedValue;
-				const bool bFoundResolvedValue = UE::MovieGraph::ResolveConnectedPinValue(InputPin, ConnectedValuePins, ValueConnectionContext, ResolvedValue);
-				if (bFoundResolvedValue)
+				if (bIsDynamic)
 				{
-					if (bIsDynamic)
-					{
-						ToNode->SetDynamicPropertyValue(PropertyName, ResolvedValue);
-						ToNode->SetDynamicPropertyOverridden(PropertyName, true);
-					}
-					else
-					{
-						DestNodeProperty->ImportText_Direct(*ResolvedValue, DestNodeProperty->ContainerPtrToValuePtr<uint8>(ToNode), nullptr, PPF_None);
-						EditConditionProperty->SetPropertyValue_InContainer(ToNode, true);
-					}
-
-					// The property value was set via a connected pin; move on to the next property
-					continue;
+					ToNode->SetDynamicPropertyValue(PropertyName, ResolvedValue);
+					ToNode->SetDynamicPropertyOverridden(PropertyName, true);
 				}
+				else
+				{
+					DestNodeProperty->ImportText_Direct(*ResolvedValue, DestNodeProperty->ContainerPtrToValuePtr<uint8>(ToNode), nullptr, PPF_None);
+					EditConditionProperty->SetPropertyValue_InContainer(ToNode, true);
+				}
+
+				// The property value was set via a connected pin; move on to the next property
+				continue;
 			}
 		}
 

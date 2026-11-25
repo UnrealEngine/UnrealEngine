@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/ObjectPtr.h"
 
 // Forward declares
 class FAudioDevice;
@@ -68,6 +69,22 @@ namespace UE::MovieGraph
 	 * separated by '|' or as a number. Returns false if the value isn't a value of InEnum.
 	 */
 	bool ParseEnum(const FString& InValue, const UEnum* InEnum, int64& OutValue);
+
+	/**
+	 * Resolves the value supplied to InNode's exposed input pin named InPinName (by following the pin's connection). The resolved value is
+	 * provided in OutResolvedValue as the serialized representation. Returns true if a value could be resolved, else false (eg, if the node
+	 * has no such pin, or the pin is not connected).
+	 */
+	bool ResolveExposedPinValue(const UMovieGraphNode* InNode, const FName& InPinName, const FMovieGraphEvaluationContext& InEvaluationContext, FString& OutResolvedValue);
+
+	/** Gets the graph value type that corresponds to InSourceProperty (and the associated enum/struct/class, if any). */
+	EMovieGraphValueType GetValueTypeFromProperty(const FProperty* InSourceProperty, TObjectPtr<const UObject>& OutValueTypeObject);
+
+	/**
+	 * Reports an error to the calling script with RaiseScriptError(). RaiseScriptError() only reports errors raised from a script in the
+	 * editor, so in other cases (eg, native callers, or non-editor builds) the error is logged instead.
+	 */
+	void ReportScriptError(const FString& InErrorMessage);
 
 	namespace Audio
 	{

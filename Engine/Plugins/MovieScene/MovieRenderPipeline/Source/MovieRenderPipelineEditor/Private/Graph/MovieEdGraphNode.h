@@ -69,6 +69,13 @@ protected:
 	/** Gets the tooltip for the given pin. */
 	virtual FString GetPinTooltip(const UMovieGraphPin* InPin) const;
 
+	/**
+	 * Gets the label shown for the given input pin, or empty text to show the pin's name. Pins for exposed properties are named after the
+	 * property's (stable) identifier, which isn't always readable (eg, properties on sub-objects, or dynamic properties), so they show the
+	 * property's context menu name (from InExposedProperties, the runtime node's exposed properties) instead, if there is one.
+	 */
+	static FText GetInputPinFriendlyName(const UMovieGraphPin* InPin, TConstArrayView<FMovieGraphPropertyInfo> InExposedProperties);
+
 	/** Recreate the pins on this node, discarding all existing pins. */
 	void ReconstructPins();
 

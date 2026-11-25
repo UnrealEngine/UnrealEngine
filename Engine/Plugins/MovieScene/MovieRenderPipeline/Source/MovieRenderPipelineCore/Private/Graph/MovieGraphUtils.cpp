@@ -14,6 +14,7 @@
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/Text.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Char.h"
 #include "Misc/CString.h"
@@ -21,6 +22,9 @@
 #include "MovieRenderPipelineCoreModule.h"
 #include "String/ParseTokens.h"
 #include "UObject/Class.h"
+#include "UObject/Stack.h"
+#include "UObject/TextProperty.h"
+#include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
 #include "Engine/RendererSettings.h"
@@ -336,6 +340,118 @@ namespace UE::MovieGraph
 		}
 
 		return OutValue != INDEX_NONE;
+	}
+
+	bool ResolveExposedPinValue(const UMovieGraphNode* InNode, const FName& InPinName, const FMovieGraphEvaluationContext& InEvaluationContext, FString& OutResolvedValue)
+	{
+		UMovieGraphPin* InputPin = InNode ? InNode->GetInputPin(InPinName) : nullptr;
+		if (!InputPin)
+		{
+			return false;
+		}
+
+		// Iterate up the connection chain and find all pins which might have a value that can be resolved.
+		FMovieGraphEvaluationContext ValueConnectionContext = InEvaluationContext;
+		ValueConnectionContext.PinBeingFollowed = InputPin;
+		const TArray<UMovieGraphPin*> ConnectedValuePins = InputPin->Node->EvaluatePinsToFollow(ValueConnectionContext);
+
+		return ResolveConnectedPinValue(InputPin, ConnectedValuePins, ValueConnectionContext, OutResolvedValue);
+	}
+
+	EMovieGraphValueType GetValueTypeFromProperty(const FProperty* InSourceProperty, TObjectPtr<const UObject>& OutValueTypeObject)
+	{
+		if (CastField<FBoolProperty>(InSourceProperty))
+		{
+			return EMovieGraphValueType::Bool;
+		}
+		if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InSourceProperty))
+		{
+			if (ByteProperty->IsEnum())
+			{
+				OutValueTypeObject = ByteProperty->Enum.Get();
+				return EMovieGraphValueType::Enum;
+			}
+
+			return EMovieGraphValueType::Byte;
+		}
+		if (CastField<FIntProperty>(InSourceProperty))
+		{
+			return EMovieGraphValueType::Int32;
+		}
+		if (CastField<FInt64Property>(InSourceProperty))
+		{
+			return EMovieGraphValueType::Int64;
+		}
+		if (CastField<FFloatProperty>(InSourceProperty))
+		{
+			return EMovieGraphValueType::Float;
+		}
+		if (CastField<FDoubleProperty>(InSourceProperty))
+		{
+			return EMovieGraphValueType::Double;
+		}
+		if (CastField<FNameProperty>(InSourceProperty))
+		{
+			return EMovieGraphValueType::Name;
+		}
+		if (CastField<FStrProperty>(InSourceProperty))
+		{
+			return EMovieGraphValueType::String;
+		}
+		if (CastField<FTextProperty>(InSourceProperty))
+		{
+			return EMovieGraphValueType::Text;
+		}
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InSourceProperty))
+		{
+			OutValueTypeObject = EnumProperty->GetEnum();
+			return EMovieGraphValueType::Enum;
+		}
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(InSourceProperty))
+		{
+			OutValueTypeObject = StructProperty->Struct.Get();
+			return EMovieGraphValueType::Struct;
+		}
+		if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InSourceProperty))
+		{
+			OutValueTypeObject = ObjectProperty->PropertyClass.Get();
+			return EMovieGraphValueType::Object;
+		}
+		if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(InSourceProperty))
+		{
+			OutValueTypeObject = SoftObjectProperty->PropertyClass.Get();
+			return EMovieGraphValueType::SoftObject;
+		}
+		if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InSourceProperty))
+		{
+			OutValueTypeObject = ClassProperty->PropertyClass.Get();
+			return EMovieGraphValueType::Class;
+		}
+		if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(InSourceProperty))
+		{
+			OutValueTypeObject = SoftClassProperty->PropertyClass.Get();
+			return EMovieGraphValueType::SoftClass;
+		}
+
+		// Handle array property
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
+		{
+			return GetValueTypeFromProperty(ArrayProperty->Inner, OutValueTypeObject);
+		}
+
+		return EMovieGraphValueType::None;
+	}
+
+	void ReportScriptError(const FString& InErrorMessage)
+	{
+#if WITH_EDITOR
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(InErrorMessage);
+			return;
+		}
+#endif
+		FFrame::KismetExecutionMessage(*InErrorMessage, ELogVerbosity::Error);
 	}
 
 	namespace Audio

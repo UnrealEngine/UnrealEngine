@@ -618,6 +618,14 @@ public:
 	virtual void PrepareForFlattening(const UMovieGraphSettingNode* InSourceNode) { }
 
 	/**
+	 * Called during graph flattening, immediately before this node's overridden properties are copied into InFlattenedNode (a node of the same
+	 * class). Nodes whose promotable properties do not live directly on the node (eg, properties on instanced sub-objects, which the generic
+	 * property copy cannot see) should resolve their exposed pins here and write the resolved values into InFlattenedNode, marking them as
+	 * overridden. Values that InFlattenedNode already has marked as overridden should be left alone (a downstream node has priority).
+	 */
+	MOVIERENDERPIPELINECORE_API virtual void ApplyExposedSubObjectPropertiesForFlattening(UMovieGraphSettingNode* InFlattenedNode, const FMovieGraphEvaluationContext& InEvaluationContext) const;
+
+	/**
 	 * Whether this node can take part in a render of the editor world. That world has no game instance, player, or
 	 * game viewport, and gameplay does not run. Nodes that depend on any of those return false.
 	 */

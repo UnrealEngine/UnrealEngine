@@ -23,6 +23,17 @@ public:
 	// ~IMovieGraphTraversableObject interface
 
 private:
+	friend class UMovieGraphModifierNode;
+
+	/**
+	 * Gets the modifier of the given class. If this container does not have one yet, a new one (with none of its properties marked as
+	 * overridden) is added and returned. Used when merging into a flattened Modifier node, which only starts out with the default modifiers.
+	 */
+	UMovieGraphCollectionModifier* FindOrAddModifierForMerge(UClass* InModifierClass);
+
+	/** Gets the modifier of the given class, or nullptr if this container does not have one. */
+	UMovieGraphCollectionModifier* FindModifier(const UClass* InModifierClass) const;
+
 	void MergeProperties(const TObjectPtr<UMovieGraphCollectionModifier>& InDestModifier, const TObjectPtr<UMovieGraphCollectionModifier>& InSourceModifier);
 
 public:
@@ -127,9 +138,15 @@ public:
 	//~ End UObject interface
 #endif
 
+	//~ Begin UMovieGraphNode interface
+	UE_API virtual TArray<FMovieGraphPropertyInfo> GetOverrideablePropertyInfo() const override;
+	UE_API virtual bool GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const override;
+	//~ End UMovieGraphNode interface
+
 	//~ Begin UMovieGraphSettingNode interface
 	UE_API virtual FString GetNodeInstanceName() const override;
 	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void ApplyExposedSubObjectPropertiesForFlattening(UMovieGraphSettingNode* InFlattenedNode, const FMovieGraphEvaluationContext& InEvaluationContext) const override;
 	//~ End UMovieGraphSettingNode interface
 
 	//~ Begin IMovieGraphModifierNodeInterface
@@ -157,13 +174,39 @@ public:
 	 *
 	 * Every new modifier node already has a Render Property modifier and a Material modifier, so adding either of those types returns
 	 * nullptr; use GetModifier() to retrieve them.
+	 *
+	 * Like node properties, only the modifier's properties that have a bOverride_ counterpart are merged when the graph is evaluated; its
+	 * other properties have the modifier class's default values in the evaluated graph.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
 	UE_API UMovieGraphCollectionModifier* AddModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType);
 
-	/** Removes the modifier of the specified type. Returns true on success, or false if a modifier of the specified type does not exist on the node. */
+	/**
+	 * Removes the modifier of the specified type. Returns true on success, or false if a modifier of the specified type does not exist on the node.
+	 * Any of the modifier's properties that were promoted to pins are unpromoted (and their pins are disconnected).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
 	UE_API bool RemoveModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType);
+
+	/**
+	 * Gets the name used to promote/expose the given modifier property as a pin on a Modifier node (eg, with PromotePropertyToPin()). The name
+	 * has the form "{ModifierClassName}_{PropertyName}" (eg, "MovieGraphRenderPropertyModifier_bIsHidden"). InPropertyName is the C++ property
+	 * name (eg, "bIsHidden"). Promotable modifier properties are the ones that are editable and have a bOverride_ counterpart.
+	 *
+	 * Underscores in class and property names can make two modifier properties share a name (eg, class Foo with property Bar_Baz, and class
+	 * Foo_Bar with property Baz). Only the first of those modifiers on a node can have the property promoted; a warning is logged for the other.
+	 *
+	 * Python scripting: if the property exists on the modifier class and is promotable, returns the pin name; otherwise, returns None.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Modifiers")
+	static UE_API FName GetModifierPropertyPinName(TSubclassOf<UMovieGraphCollectionModifier> InModifierClass, const FName& InPropertyName);
+
+	/**
+	 * Gets the pin name for InProperty of InModifier (a modifier on this node), or NAME_None if the property can't be promoted on this node:
+	 * if it is not a promotable modifier property, or if another modifier property on this node already uses the same pin name (see
+	 * GetModifierPropertyPinName()).
+	 */
+	UE_API FName GetModifierPropertyPinNameOnNode(const UMovieGraphModifierBase* InModifier, const FProperty* InProperty) const;
 
 	/** Gets all collections that will be affected by the modifiers on this node. */
 	UE_DEPRECATED(5.7, "Use GetAllCollections() instead.")
@@ -174,11 +217,32 @@ public:
 	UPROPERTY()
 	uint8 bOverride_ModifierName : 1 = 1;	// Always merge the modifier name, no need for the user to do this explicitly
 
-	/** The name of this modifier. */
+	/**
+	 * The name of this modifier. Modifier nodes with the same name in a branch are merged together. If this property is promoted to a pin,
+	 * the value supplied to the pin does not change which Modifier nodes are merged together.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modifier")
 	FString ModifierName;
 
 private:
+	/**
+	 * Gets the pin name for InProperty on InModifierClass (see GetModifierPropertyPinName()), or NAME_None if the property is not a promotable
+	 * modifier property. Unlike GetModifierPropertyPinName(), no error is reported.
+	 */
+	static FName GetModifierPropertyPinNameIfPromotable(UClass* InModifierClass, const FProperty* InProperty);
+
+	/**
+	 * Finds the modifier on this node, and the modifier's property, that InPinName refers to (see GetModifierPropertyPinName()). Returns
+	 * false if InPinName does not refer to a promotable property of a modifier on this node.
+	 */
+	bool ParseModifierPropertyPinName(const FName& InPinName, UMovieGraphCollectionModifier*& OutModifier, const FProperty*& OutProperty) const;
+
+	/**
+	 * Calls InFunction with each promotable property of each modifier on this node, along with its pin name (see GetModifierPropertyPinName()),
+	 * until InFunction returns false. If two properties have the same pin name, only the first one is visited (and a warning is logged).
+	 */
+	void ForEachPromotableModifierProperty(TFunctionRef<bool(UMovieGraphCollectionModifier* InModifier, const FProperty* InProperty, const FName InPinName)> InFunction) const;
+
 	// These private override properties exist so that the associated non-override properties are merged properly
 	// by UMovieGraphMergeableModifierContainer
 	UPROPERTY()

@@ -50,24 +50,111 @@ namespace UE::MovieRenderPipelineEditor
 			return false;
 		}
 
+		/** Builds an attribute that is true while InNode's input pin named InPinName is connected (see IsPinPropertyLockedByConnection()). */
+		TAttribute<bool> MakePinLockAttribute(const UMovieGraphNode* InNode, const FName InPinName)
+		{
+			const TWeakObjectPtr<const UMovieGraphNode> WeakNode(InNode);
+			return TAttribute<bool>::CreateLambda([WeakNode, InPinName]()
+			{
+				return IsPinPropertyLockedByConnection(WeakNode.Get(), InPinName);
+			});
+		}
+
+		/** Builds an attribute that is true (enabled) while InLockedByConnectedPin is false. */
+		TAttribute<bool> MakeNotLockedAttribute(const TAttribute<bool>& InLockedByConnectedPin)
+		{
+			return TAttribute<bool>::CreateLambda([InLockedByConnectedPin]()
+			{
+				return !InLockedByConnectedPin.Get(false);
+			});
+		}
+
 		/**
 		 * Builds an attribute that is true while the property's corresponding input pin is connected on its owning node.
 		 * Constant-false when the node or pin cannot be resolved (including multi-select, to match the node-level behavior).
 		 */
 		TAttribute<bool> MakeConnectedPinLockAttribute(const TSharedRef<IPropertyHandle>& InPropertyHandle)
 		{
-			const FName PinPropertyName = ResolvePinPropertyName(InPropertyHandle->GetProperty());
-
 			TArray<UObject*> OuterObjects;
 			InPropertyHandle->GetOuterObjects(OuterObjects);
 
 			// Only resolve a node when the property has a single owner; multi-select disables the lock to match the node-level behavior.
-			const TWeakObjectPtr<const UMovieGraphNode> WeakNode = (OuterObjects.Num() == 1) ? Cast<UMovieGraphNode>(OuterObjects[0]) : nullptr;
+			const UMovieGraphNode* Node = (OuterObjects.Num() == 1) ? Cast<UMovieGraphNode>(OuterObjects[0]) : nullptr;
+			return MakePinLockAttribute(Node, ResolvePinPropertyName(InPropertyHandle->GetProperty()));
+		}
 
-			return TAttribute<bool>::CreateLambda([WeakNode, PinPropertyName]()
+		/**
+		 * Wraps the row's name and value widgets so that, while InLockedByConnectedPin is true, the inline edit-condition toggle and the value are
+		 * hidden and a connection icon is shown to the left of the name.
+		 */
+		void AddConnectedPinIconToRow(IDetailPropertyRow& InPropertyRow, const TAttribute<bool>& InLockedByConnectedPin)
+		{
+			// Reuse any name/value widget already set up by a more-derived customization so its custom UI is preserved (and wrapped),
+			// rather than replaced. Fall back to the default widgets when the row has not been customized.
+			TSharedPtr<SWidget> NameWidget;
+			TSharedPtr<SWidget> ValueWidget;
+			if (FDetailWidgetDecl* ExistingNameWidget = InPropertyRow.CustomNameWidget();
+				ExistingNameWidget && (ExistingNameWidget->Widget->GetType() != FName(TEXT("SInvalidDetailWidget"))))
 			{
-				return IsPinPropertyLockedByConnection(WeakNode.Get(), PinPropertyName);
-			});
+				NameWidget = ExistingNameWidget->Widget;
+			}
+			if (FDetailWidgetDecl* ExistingValueWidget = InPropertyRow.CustomValueWidget();
+				ExistingValueWidget && (ExistingValueWidget->Widget->GetType() != FName(TEXT("SInvalidDetailWidget"))))
+			{
+				ValueWidget = ExistingValueWidget->Widget;
+			}
+
+			if (!NameWidget.IsValid() || !ValueWidget.IsValid())
+			{
+				InPropertyRow.GetDefaultWidgets(NameWidget, ValueWidget, /* bAddWidgetDecoration= */ true);
+			}
+
+			const bool bHasValidNameWidget = NameWidget.IsValid() && (NameWidget->GetType() != FName(TEXT("SInvalidDetailWidget")));
+			if (bHasValidNameWidget && ValueWidget.IsValid())
+			{
+				InPropertyRow.CustomWidget(/* bShowChildren= */ true)
+				.EditConditionToggleVisibility(TAttribute<EVisibility>::CreateLambda([InLockedByConnectedPin]()
+				{
+					// While the pin is connected, hide the override checkbox so the connection icon (added to the name content below) takes its place.
+					return InLockedByConnectedPin.Get(false) ? EVisibility::Collapsed : EVisibility::Visible;
+				}))
+				.NameContent()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(2.0f, 0.0f, 5.0f, 0.0f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Graph.Pin.Connected_VarA"))
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.ToolTipText(LOCTEXT("ConnectedPinPropertyHint_Tooltip", "This property is disabled because its pin is connected in the graph."))
+						.Visibility(TAttribute<EVisibility>::CreateLambda([InLockedByConnectedPin]()
+						{
+							return InLockedByConnectedPin.Get(false) ? EVisibility::Visible : EVisibility::Collapsed;
+						}))
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						NameWidget.ToSharedRef()
+					]
+				]
+				.ValueContent()
+				[
+					// While the pin is connected, the value comes from the connection, so hide the value widget entirely.
+					SNew(SBox)
+					.Visibility(TAttribute<EVisibility>::CreateLambda([InLockedByConnectedPin]()
+					{
+						return InLockedByConnectedPin.Get(false) ? EVisibility::Collapsed : EVisibility::Visible;
+					}))
+					[
+						ValueWidget.ToSharedRef()
+					]
+				];
+			}
 		}
 	}
 
@@ -84,16 +171,8 @@ namespace UE::MovieRenderPipelineEditor
 		check(Node);
 
 		// A connected pin should disable the property and all of its child rows, so recurse to cover struct/array children too.
-		auto ApplyConnectedPinLockToPropertyAndChildren = [&InDetailBuilder](const auto& Self, const TSharedRef<IPropertyHandle>& InPropertyHandle, const TAttribute<bool>& InLockedByConnectedPin) -> void
+		auto ApplyConnectedPinLockToChildren = [&InDetailBuilder](const auto& Self, const TSharedRef<IPropertyHandle>& InPropertyHandle, const TAttribute<bool>& InEnabled) -> void
 		{
-			if (IDetailPropertyRow* ChildPropertyRow = InDetailBuilder.EditDefaultProperty(InPropertyHandle))
-			{
-				ChildPropertyRow->IsEnabled(TAttribute<bool>::CreateLambda([InLockedByConnectedPin]()
-				{
-					return !InLockedByConnectedPin.Get(false);
-				}));
-			}
-
 			uint32 NumChildren = 0;
 			if (InPropertyHandle->GetNumChildren(NumChildren) == FPropertyAccess::Success)
 			{
@@ -101,7 +180,12 @@ namespace UE::MovieRenderPipelineEditor
 				{
 					if (TSharedPtr<IPropertyHandle> ChildHandle = InPropertyHandle->GetChildHandle(ChildIndex))
 					{
-						Self(Self, ChildHandle.ToSharedRef(), InLockedByConnectedPin);
+						if (IDetailPropertyRow* ChildPropertyRow = InDetailBuilder.EditDefaultProperty(ChildHandle))
+						{
+							ChildPropertyRow->IsEnabled(InEnabled);
+						}
+
+						Self(Self, ChildHandle.ToSharedRef(), InEnabled);
 					}
 				}
 			}
@@ -124,101 +208,37 @@ namespace UE::MovieRenderPipelineEditor
 
 			for (const TSharedRef<IPropertyHandle>& CategoryProperty : CategoryProperties)
 			{
-				const FName PinPropertyName = ResolvePinPropertyName(CategoryProperty->GetProperty());
-
 				if (IDetailPropertyRow* PropertyRow = InDetailBuilder.EditDefaultProperty(CategoryProperty))
 				{
-					const TWeakObjectPtr<const UMovieGraphNode> WeakNode(Node);
-					const TAttribute<bool> LockedByConnectedPin = TAttribute<bool>::CreateLambda([WeakNode, PinPropertyName]()
-					{
-						return IsPinPropertyLockedByConnection(WeakNode.Get(), PinPropertyName);
-					});
-
-					ApplyConnectedPinLockToPropertyAndChildren(ApplyConnectedPinLockToPropertyAndChildren, CategoryProperty, LockedByConnectedPin);
-
-					// Add a per-row icon immediately to the left of the property name text for pins that can be connected.
-					if (const UMovieGraphPin* Pin = Node->GetInputPin(PinPropertyName);
-						Pin && !Pin->Properties.bIsBranch)
-					{
-						// Reuse any name/value widget already set up by a more-derived customization so its custom UI is preserved (and wrapped),
-						// rather than replaced. Fall back to the default widgets when the row has not been customized.
-						TSharedPtr<SWidget> NameWidget;
-						TSharedPtr<SWidget> ValueWidget;
-						if (FDetailWidgetDecl* ExistingNameWidget = PropertyRow->CustomNameWidget();
-							ExistingNameWidget && (ExistingNameWidget->Widget->GetType() != FName(TEXT("SInvalidDetailWidget"))))
-						{
-							NameWidget = ExistingNameWidget->Widget;
-						}
-						if (FDetailWidgetDecl* ExistingValueWidget = PropertyRow->CustomValueWidget();
-							ExistingValueWidget && (ExistingValueWidget->Widget->GetType() != FName(TEXT("SInvalidDetailWidget"))))
-						{
-							ValueWidget = ExistingValueWidget->Widget;
-						}
-
-						if (!NameWidget.IsValid() || !ValueWidget.IsValid())
-						{
-							PropertyRow->GetDefaultWidgets(NameWidget, ValueWidget, /* bAddWidgetDecoration= */ true);
-						}
-
-						const bool bHasValidNameWidget = NameWidget.IsValid() && (NameWidget->GetType() != FName(TEXT("SInvalidDetailWidget")));
-						if (bHasValidNameWidget && ValueWidget.IsValid())
-						{
-							PropertyRow->CustomWidget(/* bShowChildren= */ true)
-							.EditConditionToggleVisibility(TAttribute<EVisibility>::CreateLambda([LockedByConnectedPin]()
-							{
-								// While the pin is connected, hide the override checkbox so the connection icon (added to the name content below) takes its place.
-								return LockedByConnectedPin.Get(false) ? EVisibility::Collapsed : EVisibility::Visible;
-							}))
-							.NameContent()
-							[
-								SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								.Padding(2.0f, 0.0f, 5.0f, 0.0f)
-								[
-									SNew(SImage)
-									.Image(FAppStyle::GetBrush("Graph.Pin.Connected_VarA"))
-									.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-									.ToolTipText(LOCTEXT("ConnectedPinPropertyHint_Tooltip", "This property is disabled because its pin is connected in the graph."))
-									.Visibility(TAttribute<EVisibility>::CreateLambda([LockedByConnectedPin]()
-									{
-										return LockedByConnectedPin.Get(false) ? EVisibility::Visible : EVisibility::Collapsed;
-									}))
-								]
-								+ SHorizontalBox::Slot()
-								.FillWidth(1.0f)
-								.VAlign(VAlign_Center)
-								[
-									NameWidget.ToSharedRef()
-								]
-							]
-							.ValueContent()
-							[
-								// While the pin is connected, the value comes from the connection, so hide the value widget entirely.
-								SNew(SBox)
-								.Visibility(TAttribute<EVisibility>::CreateLambda([LockedByConnectedPin]()
-								{
-									return LockedByConnectedPin.Get(false) ? EVisibility::Collapsed : EVisibility::Visible;
-								}))
-								[
-									ValueWidget.ToSharedRef()
-								]
-							];
-						}
-					}
+					const FName PinPropertyName = ResolvePinPropertyName(CategoryProperty->GetProperty());
+					ApplyConnectedPinLockToChildren(ApplyConnectedPinLockToChildren, CategoryProperty, MakeNotLockedAttribute(MakePinLockAttribute(Node, PinPropertyName)));
+					ApplyConnectedPinLockToRow(*PropertyRow, Node, PinPropertyName);
 				}
 			}
 		}
 	}
 
+	void ApplyConnectedPinLockToRow(IDetailPropertyRow& InPropertyRow, const UMovieGraphNode* InNode, const FName InPinName)
+	{
+		if (!InNode || InPinName.IsNone())
+		{
+			return;
+		}
+
+		const TAttribute<bool> LockedByConnectedPin = MakePinLockAttribute(InNode, InPinName);
+		InPropertyRow.IsEnabled(MakeNotLockedAttribute(LockedByConnectedPin));
+
+		// Add a per-row icon immediately to the left of the property name text for pins that can be connected.
+		if (const UMovieGraphPin* Pin = InNode->GetInputPin(InPinName);
+			Pin && !Pin->Properties.bIsBranch)
+		{
+			AddConnectedPinIconToRow(InPropertyRow, LockedByConnectedPin);
+		}
+	}
+
 	TAttribute<bool> MakeConnectedPinEnabledAttribute(const TSharedRef<IPropertyHandle>& InPropertyHandle)
 	{
-		const TAttribute<bool> LockedByConnectedPin = MakeConnectedPinLockAttribute(InPropertyHandle);
-		return TAttribute<bool>::CreateLambda([LockedByConnectedPin]()
-		{
-			return !LockedByConnectedPin.Get(false);
-		});
+		return MakeNotLockedAttribute(MakeConnectedPinLockAttribute(InPropertyHandle));
 	}
 
 	TAttribute<EVisibility> MakeConnectedPinVisibilityAttribute(const TSharedRef<IPropertyHandle>& InPropertyHandle)

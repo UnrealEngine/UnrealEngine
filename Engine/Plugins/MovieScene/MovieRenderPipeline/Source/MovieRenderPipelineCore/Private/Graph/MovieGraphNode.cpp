@@ -4,11 +4,10 @@
 
 #include "Graph/IMovieGraphEditorBridge.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphUtils.h"
 #include "Graph/MovieGraphValueContainer.h"
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "UObject/Stack.h"
-#include "UObject/TextProperty.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphNode)
 
@@ -79,93 +78,6 @@ namespace
 		}
 
 		return PropertiesToMigrate;
-	}
-}
-
-namespace UE::MovieGraph::Private
-{
-	EMovieGraphValueType GetValueTypeFromProperty(const FProperty* InSourceProperty, TObjectPtr<const UObject>& OutValueTypeObject)
-	{
-		if (CastField<FBoolProperty>(InSourceProperty))
-		{
-			return EMovieGraphValueType::Bool;
-		}
-		if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InSourceProperty))
-		{
-			if (ByteProperty->IsEnum())
-			{
-				OutValueTypeObject = ByteProperty->Enum.Get();
-				return EMovieGraphValueType::Enum;
-			}
-			
-			return EMovieGraphValueType::Byte;
-		}
-		if (CastField<FIntProperty>(InSourceProperty))
-		{
-			return EMovieGraphValueType::Int32;
-		}
-		if (CastField<FInt64Property>(InSourceProperty))
-		{
-			return EMovieGraphValueType::Int64;
-		}
-		if (CastField<FFloatProperty>(InSourceProperty))
-		{
-			return EMovieGraphValueType::Float;
-		}
-		if (CastField<FDoubleProperty>(InSourceProperty))
-		{
-			return EMovieGraphValueType::Double;
-		}
-		if (CastField<FNameProperty>(InSourceProperty))
-		{
-			return EMovieGraphValueType::Name;
-		}
-		if (CastField<FStrProperty>(InSourceProperty))
-		{
-			return EMovieGraphValueType::String;
-		}
-		if (CastField<FTextProperty>(InSourceProperty))
-		{
-			return EMovieGraphValueType::Text;
-		}
-		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InSourceProperty))
-		{
-			OutValueTypeObject = EnumProperty->GetEnum();
-			return EMovieGraphValueType::Enum;
-		}
-		if (const FStructProperty* StructProperty = CastField<FStructProperty>(InSourceProperty))
-		{
-			OutValueTypeObject = StructProperty->Struct.Get();
-			return EMovieGraphValueType::Struct;
-		}
-		if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InSourceProperty))
-		{
-			OutValueTypeObject = ObjectProperty->PropertyClass.Get();
-			return EMovieGraphValueType::Object;
-		}
-		if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(InSourceProperty))
-		{
-			OutValueTypeObject = SoftObjectProperty->PropertyClass.Get();
-			return EMovieGraphValueType::SoftObject;
-		}
-		if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InSourceProperty))
-		{
-			OutValueTypeObject = ClassProperty->PropertyClass.Get();
-			return EMovieGraphValueType::Class;
-		}
-		if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(InSourceProperty))
-		{
-			OutValueTypeObject = SoftClassProperty->PropertyClass.Get();
-			return EMovieGraphValueType::SoftClass;
-		}
-
-		// Handle array property
-		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
-		{
-			return GetValueTypeFromProperty(ArrayProperty->Inner, OutValueTypeObject);	
-		}
-
-		return EMovieGraphValueType::None;
 	}
 }
 
@@ -247,20 +159,8 @@ void UMovieGraphNode::PromotePropertyToPin(const FName& PropertyName)
 		}
 #endif
 
-		// They requested a property that didn't exist, so throw a script exception so scripts can know. RaiseScriptError() only reports errors
-		// raised from a script in the editor, so other callers log the error instead.
-		bool bRaisedScriptError = false;
-#if WITH_EDITOR
-		if (FFrame::GetThreadLocalTopStackFrame())
-		{
-			UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-			bRaisedScriptError = true;
-		}
-#endif
-		if (!bRaisedScriptError)
-		{
-			FFrame::KismetExecutionMessage(*ErrorMessage, ELogVerbosity::Error);
-		}
+		// They requested a property that didn't exist, so throw a script exception so scripts can know.
+		UE::MovieGraph::ReportScriptError(ErrorMessage);
 	}
 	
 	UpdatePins();
@@ -797,7 +697,7 @@ TArray<FMovieGraphPropertyInfo> UMovieGraphNode::GetOverrideablePropertyInfo() c
 			FMovieGraphPropertyInfo Info;
 			Info.Name = PropertyIterator->GetFName();
 			Info.bIsDynamicProperty = false;
-			Info.ValueType = UE::MovieGraph::Private::GetValueTypeFromProperty(*PropertyIterator, Info.ValueTypeObject);
+			Info.ValueType = UE::MovieGraph::GetValueTypeFromProperty(*PropertyIterator, Info.ValueTypeObject);
 			
 			OverrideableProperties.Add(MoveTemp(Info));
 		}
@@ -915,6 +815,10 @@ void UMovieGraphNode::CreateNewGuid()
 }
 
 void UMovieGraphSettingNode::PrepareForEvaluation()
+{
+}
+
+void UMovieGraphSettingNode::ApplyExposedSubObjectPropertiesForFlattening(UMovieGraphSettingNode* InFlattenedNode, const FMovieGraphEvaluationContext& InEvaluationContext) const
 {
 }
 

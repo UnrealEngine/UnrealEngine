@@ -3,28 +3,64 @@
 #include "Graph/Nodes/MovieGraphModifierNode.h"
 
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphPin.h"
+#include "Graph/MovieGraphUtils.h"
 #include "MoviePipelineTelemetry.h"
+#include "MovieRenderPipelineCoreModule.h"
 #include "Styling/AppStyle.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphModifierNode)
 
 #define LOCTEXT_NAMESPACE "MovieGraph"
+
+namespace UE::MovieGraph::Private
+{
+	namespace
+	{
+		void ReportModifierPinNameCollision(const FName InPinName, const UClass* InModifierClass, const FProperty* InModifierProperty)
+		{
+			// The property info is queried often (eg, by the editor UI), so only warn once per pin name. Only the game thread is tracked, which
+			// is where the editor and graph evaluation query it.
+			if (!IsInGameThread())
+			{
+				return;
+			}
+
+			static TSet<FName> ReportedPinNames;
+			bool bIsAlreadyReported = false;
+			ReportedPinNames.Add(InPinName, &bIsAlreadyReported);
+			if (!bIsAlreadyReported)
+			{
+				UE_LOGF(LogMovieRenderPipeline, Warning,
+					"Modifier property '%ls.%ls' can't be promoted to a pin: its pin name '%ls' is already used by another property on the same Modifier node.",
+					*InModifierClass->GetName(), *InModifierProperty->GetName(), *InPinName.ToString());
+			}
+		}
+	}
+}
 
 void UMovieGraphMergeableModifierContainer::Merge(const IMovieGraphTraversableObject* InSourceObject)
 {
 	const UMovieGraphMergeableModifierContainer* InSourceModifiers = Cast<UMovieGraphMergeableModifierContainer>(InSourceObject);
 	checkf(InSourceModifiers, TEXT("UMovieGraphMergeableModifierContainer cannot merge with null or an object of another type."));
 
+	// Modifiers that only exist on the source (eg, custom modifiers added with AddModifier()) need to be added to this container, otherwise
+	// they would be dropped. The default modifiers already exist on every container.
+	for (const TObjectPtr<UMovieGraphCollectionModifier>& SourceModifier : InSourceModifiers->Modifiers)
+	{
+		if (SourceModifier)
+		{
+			FindOrAddModifierForMerge(SourceModifier->GetClass());
+		}
+	}
+
 	for (TObjectPtr<UMovieGraphCollectionModifier>& ModifierInstance : Modifiers)
 	{
 		// Find the equivalent modifier in the source modifier container
-		for (const TObjectPtr<UMovieGraphCollectionModifier>& SourceModifier : InSourceModifiers->Modifiers)
+		if (UMovieGraphCollectionModifier* SourceModifier = ModifierInstance ? InSourceModifiers->FindModifier(ModifierInstance->GetClass()) : nullptr)
 		{
-			if (ModifierInstance && SourceModifier && (ModifierInstance->GetClass() == SourceModifier->GetClass()))
-			{
-				MergeProperties(ModifierInstance, SourceModifier);
-				break;
-			}
+			MergeProperties(ModifierInstance, SourceModifier);
 		}
 	}
 }
@@ -62,6 +98,45 @@ TArray<TPair<FString, FString>> UMovieGraphMergeableModifierContainer::GetMerged
 	}
 	
 	return MergedProperties;
+}
+
+UMovieGraphCollectionModifier* UMovieGraphMergeableModifierContainer::FindOrAddModifierForMerge(UClass* InModifierClass)
+{
+	if (!InModifierClass || !InModifierClass->IsChildOf<UMovieGraphCollectionModifier>() || InModifierClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return nullptr;
+	}
+
+	if (UMovieGraphCollectionModifier* ExistingModifier = FindModifier(InModifierClass))
+	{
+		return ExistingModifier;
+	}
+
+	// Modifiers are owned by the node (see UMovieGraphModifierNode::AddModifier()), which is this container's outer
+	UMovieGraphCollectionModifier* NewModifier = NewObject<UMovieGraphCollectionModifier>(GetOuter(), InModifierClass);
+
+	// The class defaults may mark properties as overridden. Clear them so that a property is only marked as overridden once a value has been
+	// merged into it (the same as how flattened nodes are initialized).
+	for (TFieldIterator<FProperty> PropertyIterator(InModifierClass); PropertyIterator; ++PropertyIterator)
+	{
+		if (const FBoolProperty* OverrideProperty = UMovieGraphConfig::FindOverridePropertyForRealProperty(InModifierClass, *PropertyIterator))
+		{
+			OverrideProperty->SetPropertyValue_InContainer(NewModifier, false);
+		}
+	}
+
+	Modifiers.Add(NewModifier);
+	return NewModifier;
+}
+
+UMovieGraphCollectionModifier* UMovieGraphMergeableModifierContainer::FindModifier(const UClass* InModifierClass) const
+{
+	const TObjectPtr<UMovieGraphCollectionModifier>* FoundModifier = Modifiers.FindByPredicate([InModifierClass](const TObjectPtr<UMovieGraphCollectionModifier>& Modifier)
+	{
+		return Modifier && (Modifier->GetClass() == InModifierClass);
+	});
+
+	return FoundModifier ? *FoundModifier : nullptr;
 }
 
 void UMovieGraphMergeableModifierContainer::MergeProperties(const TObjectPtr<UMovieGraphCollectionModifier>& InDestModifier, const TObjectPtr<UMovieGraphCollectionModifier>& InSourceModifier)
@@ -164,15 +239,258 @@ void UMovieGraphModifierNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry*
 	InTelemetry->bUsesModifier = true;
 }
 
+TArray<FMovieGraphPropertyInfo> UMovieGraphModifierNode::GetOverrideablePropertyInfo() const
+{
+	TArray<FMovieGraphPropertyInfo> PropertyInfo = Super::GetOverrideablePropertyInfo();
+
+	TSet<FName> PinNames;
+	PinNames.Reserve(PropertyInfo.Num());
+	for (const FMovieGraphPropertyInfo& Info : PropertyInfo)
+	{
+		PinNames.Add(Info.Name);
+	}
+
+	// The modifier properties live on instanced sub-objects, so they are not found by the base implementation. Expose each promotable property
+	// of each modifier, keyed by modifier class and property name (only one modifier of each class can be on the node).
+	ForEachPromotableModifierProperty([&PropertyInfo, &PinNames](UMovieGraphCollectionModifier* InModifier, const FProperty* InProperty, const FName InPinName)
+	{
+		// A node property with the same name keeps its pin
+		bool bIsAlreadyListed = false;
+		PinNames.Add(InPinName, &bIsAlreadyListed);
+		if (bIsAlreadyListed)
+		{
+			UE::MovieGraph::Private::ReportModifierPinNameCollision(InPinName, InModifier->GetClass(), InProperty);
+			return true;
+		}
+
+		FMovieGraphPropertyInfo& Info = PropertyInfo.AddDefaulted_GetRef();
+		Info.Name = InPinName;
+		Info.bIsDynamicProperty = true;
+		Info.ValueType = UE::MovieGraph::GetValueTypeFromProperty(InProperty, Info.ValueTypeObject);
+
+#if WITH_EDITOR
+		// These need to be deterministic (no instance data, and the same in every editor language), since the editor compares the saved
+		// exposed property info with the overrideable property info for equality
+		const FText ModifierDisplayName = InModifier->GetModifierName();
+		const FText PropertyDisplayName = InProperty->GetDisplayNameText();
+		Info.ContextMenuName = FText::Format(LOCTEXT("ModifierPropertyContextMenuName", "[{0}] {1}"), ModifierDisplayName, PropertyDisplayName);
+
+		FString PromotionName = ModifierDisplayName.BuildSourceString() + PropertyDisplayName.BuildSourceString();
+		PromotionName.RemoveSpacesInline();
+		Info.PromotionName = FName(PromotionName);
+#endif
+		return true;
+	});
+
+	return PropertyInfo;
+}
+
+bool UMovieGraphModifierNode::GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const
+{
+	UMovieGraphCollectionModifier* Modifier = nullptr;
+	const FProperty* ModifierProperty = nullptr;
+	if (ParseModifierPropertyPinName(InPropertyInfo.Name, Modifier, ModifierProperty))
+	{
+		// Promote with the modifier's current value, the same as native properties. If the property isn't overridden, connecting the pin starts
+		// overriding it (with this value, until the variable is changed).
+		OutSerializedValue.Reset();
+		ModifierProperty->ExportTextItem_InContainer(OutSerializedValue, Modifier, nullptr, Modifier, PPF_None);
+		return true;
+	}
+
+	return Super::GetCustomPromotionDefaultValue(InPropertyInfo, OutSerializedValue);
+}
+
+void UMovieGraphModifierNode::ApplyExposedSubObjectPropertiesForFlattening(UMovieGraphSettingNode* InFlattenedNode, const FMovieGraphEvaluationContext& InEvaluationContext) const
+{
+	Super::ApplyExposedSubObjectPropertiesForFlattening(InFlattenedNode, InEvaluationContext);
+
+	UMovieGraphModifierNode* FlattenedModifierNode = CastChecked<UMovieGraphModifierNode>(InFlattenedNode);
+
+	for (const FMovieGraphPropertyInfo& ExposedInfo : ExposedPropertyInfo)
+	{
+		UMovieGraphCollectionModifier* SourceModifier = nullptr;
+		const FProperty* ModifierProperty = nullptr;
+		if (!ParseModifierPropertyPinName(ExposedInfo.Name, SourceModifier, ModifierProperty))
+		{
+			continue;
+		}
+
+		UClass* ModifierClass = SourceModifier->GetClass();
+		const FBoolProperty* OverrideProperty = UMovieGraphConfig::FindOverridePropertyForRealProperty(ModifierClass, ModifierProperty);
+		UMovieGraphCollectionModifier* DestModifier = FlattenedModifierNode->ModifiersContainer->FindOrAddModifierForMerge(ModifierClass);
+		if (!OverrideProperty || !DestModifier)
+		{
+			continue;
+		}
+
+		// The graph is evaluated in reverse (Outputs to Inputs), so if the property is already overridden, a downstream node has priority
+		if (OverrideProperty->GetPropertyValue_InContainer(DestModifier))
+		{
+			continue;
+		}
+
+		// If the pin is not connected (or its value can't be resolved), this node's own value (if overridden) is merged in as usual
+		FString ResolvedValue;
+		if (!UE::MovieGraph::ResolveExposedPinValue(this, ExposedInfo.Name, InEvaluationContext, ResolvedValue))
+		{
+			continue;
+		}
+
+		if (ModifierProperty->ImportText_InContainer(*ResolvedValue, DestModifier, DestModifier, PPF_None))
+		{
+			// The merge for this node runs after this, and skips properties that are already overridden, so the pin value wins over this node's
+			// own value
+			OverrideProperty->SetPropertyValue_InContainer(DestModifier, true);
+		}
+		else
+		{
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Modifier node '%ls': could not apply the value '%ls' supplied to pin '%ls'.",
+				*ModifierName, *ResolvedValue, *ExposedInfo.Name.ToString());
+		}
+	}
+}
+
+FName UMovieGraphModifierNode::GetModifierPropertyPinName(TSubclassOf<UMovieGraphCollectionModifier> InModifierClass, const FName& InPropertyName)
+{
+	UClass* ModifierClass = InModifierClass.Get();
+	if (!ModifierClass)
+	{
+		UE::MovieGraph::ReportScriptError(FString::Printf(TEXT("%hs: No modifier class was provided."), __FUNCTION__));
+		return NAME_None;
+	}
+
+	const FProperty* ModifierProperty = FindFProperty<FProperty>(ModifierClass, InPropertyName);
+	const FName PinName = GetModifierPropertyPinNameIfPromotable(ModifierClass, ModifierProperty);
+	if (PinName.IsNone())
+	{
+		UE::MovieGraph::ReportScriptError(FString::Printf(
+			TEXT("%hs: '%s' is not a promotable property of modifier class '%s'. Promotable properties are editable and have a bOverride_ property. Use the C++ property name (eg, 'bIsHidden')."),
+			__FUNCTION__, *InPropertyName.ToString(), *ModifierClass->GetName()));
+	}
+
+	return PinName;
+}
+
+FName UMovieGraphModifierNode::GetModifierPropertyPinNameIfPromotable(UClass* InModifierClass, const FProperty* InProperty)
+{
+	if (!InModifierClass || !InProperty || !InModifierClass->IsChildOf<UMovieGraphCollectionModifier>())
+	{
+		return NAME_None;
+	}
+
+	// The same rules as for properties on the node (see UMovieGraphNode::GetOverrideablePropertyInfo()). Arrays and fixed-size arrays are
+	// excluded because pins carry a single value (GetValueTypeFromProperty() maps an array to its element type, and rejects sets and maps).
+	if (!InProperty->HasAnyPropertyFlags(CPF_Edit) || InProperty->HasAnyPropertyFlags(CPF_EditConst) || (InProperty->ArrayDim != 1)
+		|| InProperty->IsA<FArrayProperty>())
+	{
+		return NAME_None;
+	}
+
+	if (!UMovieGraphConfig::FindOverridePropertyForRealProperty(InModifierClass, InProperty))
+	{
+		return NAME_None;
+	}
+
+	TObjectPtr<const UObject> ValueTypeObject;
+	if (UE::MovieGraph::GetValueTypeFromProperty(InProperty, ValueTypeObject) == EMovieGraphValueType::None)
+	{
+		return NAME_None;
+	}
+
+	// This format is saved in graphs (exposed property info, pins, and edges), so it must not change
+	return FName(FString::Printf(TEXT("%s_%s"), *InModifierClass->GetName(), *InProperty->GetName()));
+}
+
+bool UMovieGraphModifierNode::ParseModifierPropertyPinName(const FName& InPinName, UMovieGraphCollectionModifier*& OutModifier, const FProperty*& OutProperty) const
+{
+	OutModifier = nullptr;
+	OutProperty = nullptr;
+
+	if (InPinName.IsNone())
+	{
+		return false;
+	}
+
+	// Match against the modifiers on this node, rather than splitting the name, since class and property names can contain underscores
+	ForEachPromotableModifierProperty([&InPinName, &OutModifier, &OutProperty](UMovieGraphCollectionModifier* InModifier, const FProperty* InProperty, const FName InCandidatePinName)
+	{
+		if (InCandidatePinName != InPinName)
+		{
+			return true;
+		}
+
+		OutModifier = InModifier;
+		OutProperty = InProperty;
+		return false;
+	});
+
+	return OutModifier != nullptr;
+}
+
+void UMovieGraphModifierNode::ForEachPromotableModifierProperty(TFunctionRef<bool(UMovieGraphCollectionModifier* InModifier, const FProperty* InProperty, const FName InPinName)> InFunction) const
+{
+	// Underscores in class and property names can make two pin names identical (eg, class Foo with property Bar_Baz, and class Foo_Bar with
+	// property Baz). The first one keeps the pin, so a pin never drives a different property than the one listed for it.
+	TSet<FName> VisitedPinNames;
+	for (const TObjectPtr<UMovieGraphCollectionModifier>& Modifier : ModifiersContainer->Modifiers)
+	{
+		if (!Modifier)
+		{
+			continue;
+		}
+
+		UClass* ModifierClass = Modifier->GetClass();
+		for (TFieldIterator<FProperty> PropertyIterator(ModifierClass); PropertyIterator; ++PropertyIterator)
+		{
+			const FProperty* ModifierProperty = *PropertyIterator;
+			const FName PinName = GetModifierPropertyPinNameIfPromotable(ModifierClass, ModifierProperty);
+			if (PinName.IsNone())
+			{
+				continue;
+			}
+
+			bool bIsAlreadyVisited = false;
+			VisitedPinNames.Add(PinName, &bIsAlreadyVisited);
+			if (bIsAlreadyVisited)
+			{
+				UE::MovieGraph::Private::ReportModifierPinNameCollision(PinName, ModifierClass, ModifierProperty);
+				continue;
+			}
+
+			if (!InFunction(Modifier, ModifierProperty, PinName))
+			{
+				return;
+			}
+		}
+	}
+}
+
+FName UMovieGraphModifierNode::GetModifierPropertyPinNameOnNode(const UMovieGraphModifierBase* InModifier, const FProperty* InProperty) const
+{
+	FName FoundPinName = NAME_None;
+	if (!InModifier || !InProperty)
+	{
+		return FoundPinName;
+	}
+
+	ForEachPromotableModifierProperty([InModifier, InProperty, &FoundPinName](UMovieGraphCollectionModifier* InCandidateModifier, const FProperty* InCandidateProperty, const FName InPinName)
+	{
+		if ((InCandidateModifier != InModifier) || (InCandidateProperty != InProperty))
+		{
+			return true;
+		}
+
+		FoundPinName = InPinName;
+		return false;
+	});
+
+	return FoundPinName;
+}
+
 UMovieGraphCollectionModifier* UMovieGraphModifierNode::GetModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType) const
 {
-	const TObjectPtr<UMovieGraphCollectionModifier>* FoundModifier =
-		ModifiersContainer->Modifiers.FindByPredicate([&ModifierType](const TObjectPtr<UMovieGraphCollectionModifier>& Modifier)
-        {
-           	return Modifier && (Modifier->GetClass() == ModifierType);
-        });
-
-	return (FoundModifier == nullptr) ? nullptr : *FoundModifier;
+	return ModifiersContainer->FindModifier(ModifierType);
 }
 
 const TArray<UMovieGraphCollectionModifier*>& UMovieGraphModifierNode::GetModifiers() const
@@ -197,20 +515,16 @@ TArray<UMovieGraphModifierBase*> UMovieGraphModifierNode::GetAllModifiers() cons
 
 UMovieGraphCollectionModifier* UMovieGraphModifierNode::AddModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType)
 {
-	const TObjectPtr<UMovieGraphCollectionModifier>* FoundModifier =
-		ModifiersContainer->Modifiers.FindByPredicate([&ModifierType](const TObjectPtr<UMovieGraphCollectionModifier>& Modifier)
-		{
-			return Modifier && (Modifier->GetClass() == ModifierType);
-		});
-
 	// Don't add duplicate modifiers
-	if (FoundModifier != nullptr)
+	if (ModifiersContainer->FindModifier(ModifierType))
 	{
 		return nullptr;
 	}
 
 #if WITH_EDITOR
+	// The container is modified too, so that undo restores the modifiers along with the node's pins
 	Modify();
+	ModifiersContainer->Modify();
 #endif
 
 	if (const UClass* ModifierClass = ModifierType.Get())
@@ -227,13 +541,50 @@ UMovieGraphCollectionModifier* UMovieGraphModifierNode::AddModifier(TSubclassOf<
 bool UMovieGraphModifierNode::RemoveModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType)
 {
 #if WITH_EDITOR
+	// The container is modified too, so that undo restores the modifiers along with the node's pins
 	Modify();
+	ModifiersContainer->Modify();
 #endif
-	
+
+	// Find the modifier's promoted properties before the modifier is removed (pin names are matched against the modifiers on the node)
+	TArray<FName> PinNamesToUnpromote;
+	ForEachPromotableModifierProperty([this, &ModifierType, &PinNamesToUnpromote](UMovieGraphCollectionModifier* InModifier, const FProperty* InProperty, const FName InPinName)
+	{
+		const bool bIsExposed = ExposedPropertyInfo.ContainsByPredicate([&InPinName](const FMovieGraphPropertyInfo& ExposedInfo)
+		{
+			return ExposedInfo.Name == InPinName;
+		});
+
+		if ((InModifier->GetClass() == ModifierType) && bIsExposed)
+		{
+			PinNamesToUnpromote.Add(InPinName);
+		}
+
+		return true;
+	});
+
 	const int32 NumRemoved = ModifiersContainer->Modifiers.RemoveAll([&ModifierType](const TObjectPtr<UMovieGraphCollectionModifier>& Modifier)
 	{
 		return Modifier && (Modifier->GetClass() == ModifierType);
 	});
+
+	if (!PinNamesToUnpromote.IsEmpty())
+	{
+		for (const FName& PinName : PinNamesToUnpromote)
+		{
+			if (UMovieGraphPin* Pin = GetInputPin(PinName))
+			{
+				Pin->BreakAllEdges();
+			}
+
+			ExposedPropertyInfo.RemoveAll([&PinName](const FMovieGraphPropertyInfo& ExposedInfo)
+			{
+				return ExposedInfo.Name == PinName;
+			});
+		}
+
+		UpdatePins();
+	}
 
 	return NumRemoved > 0;
 }
