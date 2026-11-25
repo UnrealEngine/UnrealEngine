@@ -818,12 +818,13 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				BRANCH
 				if (bHazeHasAnisotropy)
 				{
-					float2 HazeAlpha = 0;
-					GetAnisotropicRoughness(HazeSafeRoughness, SLAB_ANISOTROPY(BSDFContext.BSDF), HazeAlpha.x, HazeAlpha.y);
-
-					HazeD   = Substrate_D_GGX_Aniso(HazeAlpha.x, HazeAlpha.y, BSDFContext.Context.NoH, BSDFContext.Context.XoH, BSDFContext.Context.YoH);
-					HazeVis = Substrate_Vis_GGX_Aniso(HazeAlpha.x, HazeAlpha.y, BSDFContext.Context.NoV, BSDFContext.Context.NoL, BSDFContext.Context.XoV, BSDFContext.Context.XoL, BSDFContext.Context.YoV, BSDFContext.Context.YoL);
-					const float H_PDF = VisibleGGXPDF_aniso(BSDFContext.TangentV, BSDFContext.TangentH, HazeAlpha);
+					float  HazeAlpha  = Square(HazeSafeRoughness);
+					float2 HazeAlphaXY = 0;
+					GetAnisotropicRoughness(HazeAlpha, SLAB_ANISOTROPY(BSDFContext.BSDF), HazeAlphaXY.x, HazeAlphaXY.y);
+				
+					HazeD   = Substrate_D_GGX_Aniso(HazeAlphaXY.x, HazeAlphaXY.y, BSDFContext.Context.NoH, BSDFContext.Context.XoH, BSDFContext.Context.YoH);
+					HazeVis = Substrate_Vis_GGX_Aniso(HazeAlphaXY.x, HazeAlphaXY.y, BSDFContext.Context.NoV, AreaLight.NoL, BSDFContext.Context.XoV, BSDFContext.Context.XoL, BSDFContext.Context.YoV, BSDFContext.Context.YoL);
+					const float H_PDF = VisibleGGXPDF_aniso(BSDFContext.TangentV, BSDFContext.TangentH, HazeAlphaXY);
 					HazePDF = RayPDFToReflectionRayPDF(BSDFContext.Context.VoH, H_PDF);
 				}
 				else
