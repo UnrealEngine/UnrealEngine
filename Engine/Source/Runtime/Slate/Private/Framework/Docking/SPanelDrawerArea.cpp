@@ -167,8 +167,9 @@ void SPanelDrawerArea::SetupAnimationLayout()
 	[
 		SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
+		// The drawer slot sizes to content, so any positive value fills the rest. A saved main content coefficient of 0 makes SSplitter divide by zero.
 		+ SSplitter::Slot()
-		.Value(bIsOpen ? 1.f : PanelDrawerData->Size.MainContentCoefficient)
+		.Value(1.f)
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
