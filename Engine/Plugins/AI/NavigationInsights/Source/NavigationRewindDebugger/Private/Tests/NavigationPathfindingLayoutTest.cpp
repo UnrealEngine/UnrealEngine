@@ -574,7 +574,7 @@ bool FNavigationPathfindingBrowserLargeRangeTest::RunTest(const FString& Paramet
 	for (int32 LiveIndex = 0; LiveIndex < 10; ++LiveIndex)
 	{
 		UE::Navigation::FPathfindingRecord Query;
-		Query.Id = static_cast<uint64>(TotalQueries + 1 + LiveIndex);
+		Query.Id = static_cast<uint64>(TotalQueries) + 1 + static_cast<uint64>(LiveIndex);
 		Query.OwnerId = static_cast<uint64>((LiveIndex % 16) + 1);
 		Query.RecordingTime = static_cast<double>(TotalQueries + LiveIndex) * 0.01;
 		FNavigationStateEvent Event;

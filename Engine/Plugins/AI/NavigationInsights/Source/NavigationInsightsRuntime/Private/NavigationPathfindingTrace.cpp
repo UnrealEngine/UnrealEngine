@@ -390,9 +390,14 @@ namespace UE::Navigation
 
 	bool ReadPathfindingPoint(const FPathfindingRecord& Record, int32 Index, FPathfindingPoint& OutPoint)
 	{
+		if (Index < 0)
+		{
+			return false;
+		}
+
 		if (!Record.IsPointsPacked())
 		{
-			if (!Record.Points.IsValidIndex(Index))
+			if (Index >= Record.Points.Num())
 			{
 				return false;
 			}
@@ -400,7 +405,7 @@ namespace UE::Navigation
 			return true;
 		}
 
-		if (Index < 0 || Index >= Record.PackedPointCount)
+		if (Index >= Record.PackedPointCount)
 		{
 			return false;
 		}
@@ -496,9 +501,14 @@ namespace UE::Navigation
 
 	bool ReadPathfindingPointLocation(const FPathfindingRecord& Record, int32 Index, FVector& OutLocation)
 	{
+		if (Index < 0)
+		{
+			return false;
+		}
+
 		if (!Record.IsPointsPacked())
 		{
-			if (!Record.Points.IsValidIndex(Index))
+			if (Index >= Record.Points.Num())
 			{
 				return false;
 			}
@@ -507,7 +517,7 @@ namespace UE::Navigation
 		}
 
 		const int32 Count = Record.PackedPointCount;
-		if (Index < 0 || Index >= Count)
+		if (Index >= Count)
 		{
 			return false;
 		}
