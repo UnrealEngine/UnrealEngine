@@ -190,10 +190,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Returns the suffix appended to the target name when sanitizers are enabled (e.g. "ASan" gives "MyGame-ASan"), or null if none.
+		/// Returns the suffix appended to the target name when sanitizers or AutoRTFM instrumentation modes are enabled (e.g. "ASan"
+		/// gives "MyGame-ASan"), or null if none.
 		/// Tools that locate build products by target name (e.g. staging in UAT) must apply the same suffix.
 		/// </summary>
-		public string? GetSanitizerTargetNameSuffix()
+		/// <param name="bAutoRTFMCoverage">The target's TargetRules.bAutoRTFMCoverage</param>
+		/// <param name="bAutoRTFMEarlyInstrumentation">The target's TargetRules.bAutoRTFMEarlyInstrumentation</param>
+		/// <returns>The suffix, or null if neither a sanitizer nor an AutoRTFM instrumentation mode is enabled</returns>
+		public string? GetSanitizerTargetNameSuffix(bool bAutoRTFMCoverage, bool bAutoRTFMEarlyInstrumentation)
 		{
 			string? sanitizerSuffix = null;
 
@@ -220,6 +224,14 @@ namespace UnrealBuildTool
 			if (bEnableLibFuzzer)
 			{
 				sanitizerSuffix += "LibFuzzer";
+			}
+			if (bAutoRTFMCoverage)
+			{
+				sanitizerSuffix += "AutoRTFMCoverage";
+			}
+			else if (bAutoRTFMEarlyInstrumentation)
+			{
+				sanitizerSuffix += "AutoRTFMEarly";
 			}
 
 			return sanitizerSuffix;
@@ -388,7 +400,7 @@ namespace UnrealBuildTool
 			// These need to be promoted to higher level concepts vs this hacky solution
 			if (!target.IsNameOverriden() && !String.IsNullOrEmpty(target.BuildVersion) && target.Type != TargetType.Editor)
 			{
-				string? sanitizerSuffix = target.LinuxPlatform.GetSanitizerTargetNameSuffix();
+				string? sanitizerSuffix = target.LinuxPlatform.GetSanitizerTargetNameSuffix(target.bAutoRTFMCoverage, target.bAutoRTFMEarlyInstrumentation);
 				if (!String.IsNullOrEmpty(sanitizerSuffix))
 				{
 					target.Name = target.Name + "-" + sanitizerSuffix;

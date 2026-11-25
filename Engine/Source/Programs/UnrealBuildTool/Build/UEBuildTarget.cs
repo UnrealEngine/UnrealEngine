@@ -3740,6 +3740,37 @@ namespace UnrealBuildTool
 				buildProducts.AddRange(binaryBuildProducts);
 			}
 
+			if (AutoRTFMCoverageIndex.IsEnabled(Rules))
+			{
+				if (!globalCompileEnvironment.CreateDebugInfo)
+				{
+					throw new BuildLogEventException(
+						"{0} is built with bAutoRTFMCoverage, which requires debug information. Pass -ForceDebugInfo, or set bForceDebugInfo = true in {0}.Target.cs.",
+						TargetName);
+				}
+
+				// A sample-based PGO profile build links DWARF debug information into the image rather than writing a PDB,
+				// so the image has no PDB 7.0 record to give it a linker build id, and there is no PDB to index.
+				if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Rules.WindowsPlatform.bSampleBasedPGO && Rules.bPGOProfile)
+				{
+					throw new BuildLogEventException(
+						"{0} is built with bAutoRTFMCoverage, which cannot be combined with a sample-based PGO profile build. Turn off WindowsPlatform.bSampleBasedPGO or bAutoRTFMCoverage in {0}.Target.cs.",
+						TargetName);
+				}
+
+				// A plugin precompiled on its own keeps only the plugin's outputs, which are filtered above, and the coverage
+				// archive would pull every binary of the target back into the build.
+				if (!Rules.bDisableLinking && ForeignPlugin == null)
+				{
+					FileReference? coverageArchive = AutoRTFMCoverageIndex.AddActions(Rules, targetToolChain, makefileBuilder, Binaries,
+						ProjectIntermediateDirectory, globalLinkEnvironment.CreateDebugInfo);
+					if (coverageArchive != null)
+					{
+						buildProducts.Add(new KeyValuePair<FileReference, BuildProductType>(coverageArchive, BuildProductType.SymbolFile));
+					}
+				}
+			}
+
 			{
 				UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
 				string dynamicLinkLibraryExt = buildPlatform.GetBinaryExtension(UEBuildBinaryType.DynamicLinkLibrary);

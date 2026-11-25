@@ -10,6 +10,7 @@
 #error AutoRTFM coverage supports Windows and Linux only. Add Private/<Platform>/CoveragePlatform.cpp to support another.
 #endif
 
+#include "BuildSettings.h"
 #include "CoveragePlatform.h"
 #include "Utils.h"
 
@@ -18,17 +19,8 @@
 #include <cstring>
 #include <mutex>
 
-#ifndef AUTORTFM_COVERAGE_BUILD_VERSION
-#define AUTORTFM_COVERAGE_BUILD_VERSION ""
-#endif
 #ifndef AUTORTFM_COVERAGE_TARGET_ID
 #define AUTORTFM_COVERAGE_TARGET_ID ""
-#endif
-#ifndef AUTORTFM_COVERAGE_BUILD_URL
-#define AUTORTFM_COVERAGE_BUILD_URL ""
-#endif
-#ifndef AUTORTFM_COVERAGE_CHANGELIST
-#define AUTORTFM_COVERAGE_CHANGELIST 0
 #endif
 
 namespace AutoRTFM::Coverage
@@ -129,6 +121,77 @@ AUTORTFM_DISABLE void CopyString(char* Destination, size_t Capacity, const char*
 
 	const size_t Length = std::strlen(Source);
 	std::memcpy(Destination, Source, Length < Capacity - 1 ? Length : Capacity - 1);
+}
+
+// Copies a TCHAR string from BuildSettings into Destination as UTF-8, which is
+// how rtfmcov writes the same labels into the coverage index, cutting it short
+// at a whole character so that it fits with its terminator. TCHAR holds UTF-16
+// on the platforms that record coverage, and an unpaired surrogate is written
+// as U+FFFD.
+AUTORTFM_DISABLE void CopyLabel(char* Destination, size_t Capacity, const TCHAR* Source)
+{
+	if (Capacity == 0)
+	{
+		return;
+	}
+
+	std::memset(Destination, 0, Capacity);
+
+	if (!Source)
+	{
+		return;
+	}
+
+	size_t Length = 0;
+	for (const TCHAR* Cursor = Source; *Cursor; ++Cursor)
+	{
+		uint32_t CodePoint = static_cast<uint32_t>(*Cursor);
+		if (CodePoint >= 0xD800 && CodePoint < 0xDC00 && Cursor[1] >= 0xDC00 && Cursor[1] < 0xE000)
+		{
+			++Cursor;
+			CodePoint = 0x10000 + ((CodePoint - 0xD800) << 10) + (static_cast<uint32_t>(*Cursor) - 0xDC00);
+		}
+		else if (CodePoint >= 0xD800 && CodePoint < 0xE000)
+		{
+			CodePoint = 0xFFFD;
+		}
+
+		char Encoded[4];
+		size_t EncodedLength;
+		if (CodePoint < 0x80)
+		{
+			Encoded[0] = static_cast<char>(CodePoint);
+			EncodedLength = 1;
+		}
+		else if (CodePoint < 0x800)
+		{
+			Encoded[0] = static_cast<char>(0xC0 | (CodePoint >> 6));
+			Encoded[1] = static_cast<char>(0x80 | (CodePoint & 0x3F));
+			EncodedLength = 2;
+		}
+		else if (CodePoint < 0x10000)
+		{
+			Encoded[0] = static_cast<char>(0xE0 | (CodePoint >> 12));
+			Encoded[1] = static_cast<char>(0x80 | ((CodePoint >> 6) & 0x3F));
+			Encoded[2] = static_cast<char>(0x80 | (CodePoint & 0x3F));
+			EncodedLength = 3;
+		}
+		else
+		{
+			Encoded[0] = static_cast<char>(0xF0 | (CodePoint >> 18));
+			Encoded[1] = static_cast<char>(0x80 | ((CodePoint >> 12) & 0x3F));
+			Encoded[2] = static_cast<char>(0x80 | ((CodePoint >> 6) & 0x3F));
+			Encoded[3] = static_cast<char>(0x80 | (CodePoint & 0x3F));
+			EncodedLength = 4;
+		}
+
+		if (Length + EncodedLength > Capacity - 1)
+		{
+			return;
+		}
+		std::memcpy(Destination + Length, Encoded, EncodedLength);
+		Length += EncodedLength;
+	}
 }
 
 // Whether Path names a place on its own, rather than one to be reached from
@@ -378,10 +441,10 @@ AUTORTFM_DISABLE void FillHeader(FFileHeader& Header, const autortfm_coverage_im
 	Header.LinkerBuildIdSize = Info.BuildIdSize;
 	std::memcpy(Header.LinkerBuildId, Info.BuildId, sizeof(Header.LinkerBuildId));
 
-	Header.Changelist = AUTORTFM_COVERAGE_CHANGELIST;
-	CopyString(Header.BuildVersion, sizeof(Header.BuildVersion), AUTORTFM_COVERAGE_BUILD_VERSION);
+	Header.Changelist = BuildSettings::GetCurrentChangelist();
+	CopyLabel(Header.BuildVersion, sizeof(Header.BuildVersion), BuildSettings::GetBuildVersion());
 	CopyString(Header.TargetId, sizeof(Header.TargetId), AUTORTFM_COVERAGE_TARGET_ID);
-	CopyString(Header.BuildURL, sizeof(Header.BuildURL), AUTORTFM_COVERAGE_BUILD_URL);
+	CopyLabel(Header.BuildURL, sizeof(Header.BuildURL), BuildSettings::GetBuildURL());
 	CopyString(Header.ImageName, sizeof(Header.ImageName), Info.Name);
 	CopyString(Header.RunKind, sizeof(Header.RunKind), GRunKind);
 	Header.SentinelFlag = static_cast<uint64_t>(Image.Sentinel - Image.Start);

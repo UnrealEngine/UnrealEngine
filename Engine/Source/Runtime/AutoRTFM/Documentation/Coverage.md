@@ -1,6 +1,6 @@
 # Closed-Function Coverage
 
-Last updated: 2026-11-18
+Last updated: 2026-11-24
 
 A target built with `bAutoRTFMCoverage` records which AutoRTFM-enabled functions
 actually executed in closed (transactional) context. The point is triage rather
@@ -14,6 +14,14 @@ the build when it is not. A Windows image without it has no linker build id,
 so it records no coverage (see [The coverage file](#the-coverage-file)), and on
 every platform the coverage index is built from it. A build that turns debug
 information off can pass `-ForceDebugInfo` to turn it back on.
+
+On Windows, UnrealBuildTool also keeps debug information for every module and
+for generated code of such a target, even where the target turns it off for
+some of them, because a PE image names its internal-linkage flags only through
+debug information (see [The coverage file](#the-coverage-file)). A Windows
+sample-based PGO profile build links DWARF debug information rather than writing
+a PDB, so its images have no linker build id, and UnrealBuildTool refuses to
+build one with coverage.
 
 The compiler side is described in
 `Engine/Source/Programs/EpicClang/Docs/AutoRTFM.md`, under Closed-Function
@@ -42,11 +50,11 @@ allocation and works before `autortfm_initialize` has run.
 The runtime keeps the list of registered images, writes each one's coverage file,
 and nothing else.
 
-It has no dependency on Core. The build identity in the coverage file comes from
-preprocessor definitions that `AutoRTFM.Build.cs` injects from the same
-UnrealBuildTool values `BuildSettings.Build.cs` uses for `BUILD_VERSION`, so a
-coverage file names its build the way the rest of the build system does without
-this module having to ask anyone at runtime.
+It has no dependency on Core. A coverage build makes it depend on the
+`BuildSettings` module, which has none either, and a coverage file takes its
+build version, changelist and build URL from `BuildSettings`, so it names its
+build the way the rest of the engine does. `BuildSettings` has no target
+identity, so `AutoRTFM.Build.cs` passes that in a preprocessor definition.
 
 | File | Contents |
 |---|---|
@@ -56,12 +64,13 @@ this module having to ask anyone at runtime.
 | `Private/Windows/CoveragePlatform.cpp` | The Windows implementation. |
 | `Private/Linux/CoveragePlatform.cpp` | The Linux implementation. |
 
-Windows and Linux are the supported platforms. Anything else fails at a `#error`
-in `Coverage.cpp` when coverage is enabled, rather than failing to link against
-an implementation that does not exist. Adding a platform means adding one
-`Private/<Platform>/CoveragePlatform.cpp`, which UnrealBuildTool compiles only
-for that platform. The compiler already brackets a MachO section, so a Mac
-runtime would only need the file.
+`bAutoRTFMCoverage` takes effect only on a platform that builds with the
+AutoRTFM compiler. Windows and Linux are the platforms the runtime supports.
+Anything else fails at a `#error` in `Coverage.cpp` when coverage is enabled,
+rather than failing to link against an implementation that does not exist.
+Adding a platform means adding one `Private/<Platform>/CoveragePlatform.cpp`,
+which UnrealBuildTool compiles only for that platform. The compiler already
+brackets a MachO section, so a Mac runtime would only need the file.
 
 ## When an image is exported
 

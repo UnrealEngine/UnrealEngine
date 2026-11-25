@@ -2092,6 +2092,8 @@ namespace UnrealBuildTool
 			compileEnvironment.EnableAutoRTFMVerification = moduleCompileEnvironment.EnableAutoRTFMVerification;
 			compileEnvironment.AutoRTFMVerify = moduleCompileEnvironment.AutoRTFMVerify;
 			compileEnvironment.AutoRTFMClosedStaticLinkage = moduleCompileEnvironment.AutoRTFMClosedStaticLinkage;
+			compileEnvironment.AutoRTFMCoverage = moduleCompileEnvironment.AutoRTFMCoverage;
+			compileEnvironment.AutoRTFMEarlyInstrumentation = moduleCompileEnvironment.AutoRTFMEarlyInstrumentation;
 			compileEnvironment.AutoRTFMRedirectionInstrumentation = moduleCompileEnvironment.AutoRTFMRedirectionInstrumentation;
 			compileEnvironment.ValidateFormatStrings = moduleCompileEnvironment.ValidateFormatStrings;
 			compileEnvironment.ValidateInternalApi = moduleCompileEnvironment.ValidateInternalApi;
@@ -2784,6 +2786,8 @@ namespace UnrealBuildTool
 				result.EnableAutoRTFMVerification = target.bUseAutoRTFMVerifier;
 				result.AutoRTFMVerify = target.bAutoRTFMVerify;
 				result.AutoRTFMClosedStaticLinkage = target.bAutoRTFMClosedStaticLinkage;
+				result.AutoRTFMCoverage = target.bAutoRTFMCoverage;
+				result.AutoRTFMEarlyInstrumentation = target.bAutoRTFMEarlyInstrumentation;
 				result.AutoRTFMRedirectionInstrumentation = target.bAutoRTFMRedirectionInstrumentation;
 			}
 

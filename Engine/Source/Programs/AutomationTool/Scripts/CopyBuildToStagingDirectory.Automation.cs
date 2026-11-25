@@ -7335,6 +7335,24 @@ namespace AutomationScripts
 		}
 
 		/// <summary>
+		/// The TargetRules settings, other than the sanitizers in LinuxTargetRules, that change the Linux target name.
+		/// </summary>
+		private class AutoRTFMInstrumentationSettings
+		{
+			/// <summary>
+			/// TargetRules.bAutoRTFMCoverage
+			/// </summary>
+			[CommandLine("-AutoRTFMCoverage", Value = "true")]
+			public bool bAutoRTFMCoverage { get; set; } = false;
+
+			/// <summary>
+			/// TargetRules.bAutoRTFMEarlyInstrumentation
+			/// </summary>
+			[CommandLine("-AutoRTFMEarlyInstrumentation", Value = "true")]
+			public bool bAutoRTFMEarlyInstrumentation { get; set; } = false;
+		}
+
+		/// <summary>
 		/// Returns the receipt UBT wrote for a target. On Linux, UBT appends a sanitizer suffix to the target name (e.g. "MyGame-ASan")
 		/// when a sanitizer is enabled by the target rules or by the UBT command line (e.g. -ubtargs=-EnableASan), see
 		/// LinuxPlatform.ValidateTarget. The unsuffixed receipt is used when the suffixed one doesn't exist, e.g. because
@@ -7354,8 +7372,10 @@ namespace AutomationScripts
 				return ReceiptFileName;
 			}
 
-			// UBT applies its command line on top of the target rules. BuildProjectCommand passes UbtArgs to game targets but not to programs.
+			// UBT applies its command line on top of the target rules. BuildProjectCommand passes AdditionalBuildOptions to every target,
+			// and UbtArgs to game targets but not to programs.
 			LinuxTargetRules LinuxRules = new LinuxTargetRules();
+			AutoRTFMInstrumentationSettings AutoRTFMSettings = new AutoRTFMInstrumentationSettings();
 			if (Rules != null)
 			{
 				LinuxRules.bEnableAddressSanitizer = Rules.LinuxPlatform.bEnableAddressSanitizer;
@@ -7364,13 +7384,26 @@ namespace AutomationScripts
 				LinuxRules.bEnableMemorySanitizer = Rules.LinuxPlatform.bEnableMemorySanitizer;
 				LinuxRules.bEnableAutoRTFMSanitizer = Rules.LinuxPlatform.bEnableAutoRTFMSanitizer;
 				LinuxRules.bEnableLibFuzzer = Rules.LinuxPlatform.bEnableLibFuzzer;
+				AutoRTFMSettings.bAutoRTFMCoverage = Rules.bAutoRTFMCoverage;
+				AutoRTFMSettings.bAutoRTFMEarlyInstrumentation = Rules.bAutoRTFMEarlyInstrumentation;
+			}
+			List<string> UbtCommandLines = new List<string>();
+			if (!String.IsNullOrEmpty(Params.AdditionalBuildOptions))
+			{
+				UbtCommandLines.Add(Params.AdditionalBuildOptions);
 			}
 			if (!String.IsNullOrEmpty(Params.UbtArgs) && !Params.ProgramTargets.Contains(TargetName))
 			{
-				new CommandLineArguments(CommandLineArguments.Split(Params.UbtArgs.Trim('"'))).ApplyTo(LinuxRules);
+				UbtCommandLines.Add(Params.UbtArgs.Trim('"'));
+			}
+			foreach (string UbtCommandLine in UbtCommandLines)
+			{
+				CommandLineArguments UbtArguments = new CommandLineArguments(CommandLineArguments.Split(UbtCommandLine));
+				UbtArguments.ApplyTo(LinuxRules);
+				UbtArguments.ApplyTo(AutoRTFMSettings);
 			}
 
-			string SanitizerSuffix = LinuxRules.GetSanitizerTargetNameSuffix();
+			string SanitizerSuffix = LinuxRules.GetSanitizerTargetNameSuffix(AutoRTFMSettings.bAutoRTFMCoverage, AutoRTFMSettings.bAutoRTFMEarlyInstrumentation);
 			if (!String.IsNullOrEmpty(SanitizerSuffix))
 			{
 				FileReference SuffixedReceiptFileName = TargetReceipt.GetDefaultPath(BaseDir, TargetName + "-" + SanitizerSuffix, Platform, Configuration, Architecture);

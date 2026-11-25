@@ -398,6 +398,16 @@ namespace UnrealBuildTool
 		public bool AutoRTFMClosedStaticLinkage = false;
 
 		/// <summary>
+		/// Whether we should record which AutoRTFM-enabled functions execute in closed context.
+		/// </summary>
+		public bool AutoRTFMCoverage = false;
+
+		/// <summary>
+		/// Whether we should clone and instrument the AutoRTFM closed variants before optimization.
+		/// </summary>
+		public bool AutoRTFMEarlyInstrumentation = false;
+
+		/// <summary>
 		/// Whether we should instrument all memory accesses for redirection
 		/// </summary>
 		public bool AutoRTFMRedirectionInstrumentation = false;
@@ -972,6 +982,8 @@ namespace UnrealBuildTool
 			AutoRTFMModuleDefaultsFile = other.AutoRTFMModuleDefaultsFile;
 			AutoRTFMVerify = other.AutoRTFMVerify;
 			AutoRTFMClosedStaticLinkage = other.AutoRTFMClosedStaticLinkage;
+			AutoRTFMCoverage = other.AutoRTFMCoverage;
+			AutoRTFMEarlyInstrumentation = other.AutoRTFMEarlyInstrumentation;
 			AutoRTFMRedirectionInstrumentation = other.AutoRTFMRedirectionInstrumentation;
 			CodeCoverage = other.CodeCoverage;
 			CodeCoverageFilterFilesListPath = other.CodeCoverageFilterFilesListPath;

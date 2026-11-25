@@ -582,6 +582,16 @@ namespace UnrealBuildTool
 				arguments.Add("-Xclang -mllvm -Xclang -autortfm-closed-static-linkage");
 			}
 
+			if (compileEnvironment.AutoRTFMCoverage)
+			{
+				arguments.Add("-Xclang -mllvm -Xclang -autortfm-coverage");
+			}
+
+			if (compileEnvironment.AutoRTFMEarlyInstrumentation)
+			{
+				arguments.Add("-Xclang -mllvm -Xclang -autortfm-early-instrumentation");
+			}
+
 			if (compileEnvironment.AutoRTFMRedirectionInstrumentation)
 			{
 				arguments.Add("-Xclang -mllvm -Xclang -autortfm-enable-redirection-instrumentation");

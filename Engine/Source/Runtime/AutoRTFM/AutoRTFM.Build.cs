@@ -16,6 +16,16 @@ namespace UnrealBuildTool.Rules
 			);
 			PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 
+			// Closed-function coverage, see Documentation/Coverage.md. The coverage files take the build version,
+			// changelist and build URL from BuildSettings, and the target identity, which BuildSettings does not
+			// have, from a definition.
+			if (AutoRTFMCoverageIndex.IsEnabled(Target))
+			{
+				PrivateDependencyModuleNames.Add("BuildSettings");
+				PrivateDefinitions.Add("AUTORTFM_COVERAGE=1");
+				PrivateDefinitions.Add($"AUTORTFM_COVERAGE_TARGET_ID=\"{AutoRTFMCoverageIndex.GetTargetId(Target)}\"");
+			}
+
 			AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/Internal.aem");
 			AutoRTFM.ExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Common.aem");
 

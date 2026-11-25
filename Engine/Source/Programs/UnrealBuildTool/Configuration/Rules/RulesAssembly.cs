@@ -757,6 +757,17 @@ namespace UnrealBuildTool
 				rules.bOmitPCDebugInfoInDevelopment = false;
 			}
 
+			// A PE image names its internal-linkage AutoRTFM coverage flags only through the debug information of the translation
+			// unit that defines them, so a coverage build keeps debug information for every module and for generated code. A target
+			// with no debug information at all is refused when it is built.
+			if (rules.bAutoRTFMCoverage && rules.bUseAutoRTFMCompiler && rules.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && rules.DebugInfo != DebugInfoMode.None)
+			{
+				rules.DebugInfo = DebugInfoMode.Full;
+				rules.DisableDebugInfoModules.Clear();
+				rules.DisableDebugInfoPlugins.Clear();
+				rules.bDisableDebugInfoForGeneratedCode = false;
+			}
+
 			// Static analysis produces no object files and links nothing, so the merged modules export/link actions have no inputs
 			if (rules.bMergeModules && rules.StaticAnalyzer != StaticAnalyzer.None)
 			{

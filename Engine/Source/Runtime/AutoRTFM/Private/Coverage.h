@@ -75,13 +75,11 @@ struct FFileHeader final
 	uint32_t LinkerBuildIdSize;
 	uint8_t LinkerBuildId[32];
 
-	// The build identity, injected as preprocessor definitions by
-	// AutoRTFM.Build.cs from the same UnrealBuildTool values that
-	// BuildSettings.Build.cs uses. They are compiled in rather than queried so
-	// that this module keeps its complete independence from Core. None of them
-	// identifies a coverage file, which LinkerBuildId does. They are labels, so
-	// that a coverage file can be described to a person without anything else
-	// having to be consulted.
+	// The build identity. The changelist, build version and build URL come from
+	// BuildSettings, and the target identity from a preprocessor definition
+	// that AutoRTFM.Build.cs injects. None of them identifies a coverage file,
+	// which LinkerBuildId does. They are labels, so that a coverage file can be
+	// described to a person without anything else having to be consulted.
 	int32_t Changelist;
 
 	// Target.BuildVersion, which names the build a person would ask for.

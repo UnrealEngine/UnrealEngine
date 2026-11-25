@@ -629,6 +629,34 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Returns the images that are linked for this binary.
+		/// </summary>
+		/// <remarks>
+		/// An executable built only as a console app is linked as its -Cmd executable alone, and one built with an
+		/// additional console app is linked as both. Every other binary is linked as its output files.
+		/// </remarks>
+		/// <returns>The path of each linked image</returns>
+		public IEnumerable<FileReference> GetLinkedImagePaths()
+		{
+			bool isExecutable = Type == UEBuildBinaryType.Executable;
+			foreach (FileReference outputFile in OutputFilePaths)
+			{
+				if (isExecutable && BuildConsoleAppOnly)
+				{
+					yield return GetAdditionalConsoleAppPath(outputFile);
+					continue;
+				}
+
+				yield return outputFile;
+
+				if (isExecutable && BuildAdditionalConsoleApp)
+				{
+					yield return GetAdditionalConsoleAppPath(outputFile);
+				}
+			}
+		}
+
+		/// <summary>
 		/// Checks whether the binary output paths are appropriate for the distribution
 		/// level of its direct module dependencies
 		/// </summary>

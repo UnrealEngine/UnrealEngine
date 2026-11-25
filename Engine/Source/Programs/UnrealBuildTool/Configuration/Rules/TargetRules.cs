@@ -1110,6 +1110,25 @@ namespace UnrealBuildTool
 		public bool bAutoRTFMClosedStaticLinkage { get; set; } = false;
 
 		/// <summary>
+		/// Whether to record which AutoRTFM-enabled functions execute in closed context.
+		/// This takes effect only on platforms that build with the AutoRTFM compiler, and the AutoRTFM runtime records coverage on
+		/// Windows and Linux. See Engine/Source/Runtime/AutoRTFM/Documentation/Coverage.md.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-AutoRTFMCoverage", Value = "true")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bAutoRTFMCoverage { get; set; } = false;
+
+		/// <summary>
+		/// Whether to clone and instrument the AutoRTFM closed variants before optimization rather than after it.
+		/// bAutoRTFMCoverage implies this. This takes effect only on platforms that build with the AutoRTFM compiler.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-AutoRTFMEarlyInstrumentation", Value = "true")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bAutoRTFMEarlyInstrumentation { get; set; } = false;
+
+		/// <summary>
 		/// Whether to instrument all memory accesses for redirection.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
