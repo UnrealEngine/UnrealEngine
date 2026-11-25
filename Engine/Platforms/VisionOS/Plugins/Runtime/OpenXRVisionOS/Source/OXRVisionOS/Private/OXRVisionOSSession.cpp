@@ -1,28 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OXRVisionOSSession.h"
+
+#include <mach/mach_time.h>
+
+#include "CoreGlobals.h"
+#include "HAL/RunnableThread.h"
+#include "MetalRHIVisionOSBridge.h"
 #include "OXRVisionOSAction.h"
 #include "OXRVisionOSActionSet.h"
+#include "OXRVisionOSAppDelegate.h"
 #include "OXRVisionOSController.h"
 #include "OXRVisionOSInstance.h"
 #include "OXRVisionOSPlatformUtils.h"
-#include "OXRVisionOS_RenderBridge.h"
 #include "OXRVisionOSRuntimeSettings.h"
 #include "OXRVisionOSSettingsTypes.h"
 #include "OXRVisionOSSpace.h"
 #include "OXRVisionOSSwapchain.h"
 #include "OXRVisionOSTracker.h"
+#include "OXRVisionOS_RenderBridge.h"
 #include "OXRVisionOS_openxr_platform.h"
-#include "OXRVisionOSAppDelegate.h"
 #include "PixelFormat.h"
-#include "StereoRenderTargetManager.h"
-#include "HAL/RunnableThread.h"
-
-#include "RenderingThread.h"
-
-#include "CoreGlobals.h"
 #include "RHICommandList.h"
-#include "MetalRHIVisionOSBridge.h"
+#include "RenderingThread.h"
+#include "StereoRenderTargetManager.h"
+
 
 #define CHECK_API_RET_CREATE_FAIL(___function) {int __ret = RESULT_OK; __ret = (___function); if(__ret < RESULT_OK) { UE_LOGF(LogOXRVisionOS, Warning, "Call to " #___function " failed, returned %d 0x%x", __ret, __ret); UE_DEBUG_BREAK(); bCreateFailed = true; return; }}
 #define CHECK_API_RET_RETURN_FAIL(___function) {int __ret = RESULT_OK; __ret = (___function); if(__ret < RESULT_OK) { UE_LOGF(LogOXRVisionOS, Warning, "Call to " #___function " failed, returned %d 0x%x", __ret, __ret); UE_DEBUG_BREAK(); return XrResult::XR_ERROR_RUNTIME_FAILURE; }}
