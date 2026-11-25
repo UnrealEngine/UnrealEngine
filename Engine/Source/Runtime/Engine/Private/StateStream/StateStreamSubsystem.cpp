@@ -8,9 +8,18 @@
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "RenderingAvailable.h"
 #include "StateStream/StateStreamTypes.h"
+#include "Subsystems/SubsystemCollection.h"
 
 bool UE::StateStream::FSceneUpdateScope::bActive = false;
+
+#if WITH_EDITOR
+static UE::RenderCore::FOnRenderingAvailableRegistration GStateStreamRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	FSubsystemCollectionBase::ActivateExternalSubsystem(UStateStreamSubsystem::StaticClass());
+});
+#endif
 
 bool UStateStreamSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
