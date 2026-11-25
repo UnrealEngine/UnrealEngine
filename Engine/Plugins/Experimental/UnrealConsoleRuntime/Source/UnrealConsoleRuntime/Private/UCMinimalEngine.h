@@ -57,7 +57,8 @@ public:
 	 * Does not call Super. Brings up the UnrealEd editor providers, the engine-loop back pointer, the engine's typed
 	 * elements, FURL statics, the rendering CVar cache, the root-set entry, the engine and editor subsystem collections,
 	 * an EWorldType::Editor world context holding a rooted, uninitialized UWorld, a core ticker that services that
-	 * world's level instances, and the first-save hook that loads WorldPartitionEditor. Sets GIsRunning.
+	 * world's level instances, and the first-save hooks that load WorldPartitionEditor and initialize virtualization.
+	 * Sets GIsRunning.
 	 *
 	 * Note the global side effects: this registers a world context on the engine and overwrites GWorld,
 	 * because the editor scripting path reads both, and registers the editor providers, because
@@ -67,7 +68,7 @@ public:
 
 	/**
 	 * Does not call Super. Flushes async loading, broadcasts OnEditorPreExit and OnEnginePreExit, removes the
-	 * level-instance ticker and the first-save hook, cleans up the editor world, tears down both subsystem collections,
+	 * level-instance ticker and the first-save hooks, cleans up the editor world, tears down both subsystem collections,
 	 * and unregisters the editor providers. Must run before the exit purge.
 	 *
 	 * Not a full reversal of Init, by design: the engine object and the editor world stay rooted, the
@@ -115,8 +116,11 @@ private:
 	/** Services the editor world's level-instance load and unload queue, which UWorld::Tick drives in a normal editor */
 	void TickEditorWorldLevelInstances();
 
-	/** OnObjectPreSave handler that loads WorldPartitionEditor on the first world or actor save, CDOs included */
-	void LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext);
+	/**
+	 * OnObjectPreSave handler that sets up what saving needs on first use: the virtualization system on the first save of
+	 * anything, and WorldPartitionEditor on the first world or actor save, CDOs included. Unbinds once both are done.
+	 */
+	void SetupPreSaveFunctionality(UObject* InObject, FObjectPreSaveContext InSaveContext);
 
 	/**
 	 * Loads the default physical material, which UEngine::InitializeObjectReferences would have loaded at boot, and
@@ -153,8 +157,14 @@ private:
 	/** Core-ticker registration for TickEditorWorldLevelInstances, from Init to PreExit */
 	FTSTicker::FDelegateHandle LevelInstanceTickHandle;
 
-	/** OnObjectPreSave binding for LoadWorldPartitionEditorOnFirstLevelSave, from Init to the first level save or PreExit */
-	FDelegateHandle WorldPartitionEditorPreSaveHandle;
+	/** OnObjectPreSave binding for SetupPreSaveFunctionality, from Init until both setups are done or PreExit */
+	FDelegateHandle PreSaveHandle;
+
+	/** Set by SetupPreSaveFunctionality once it has initialized virtualization */
+	bool bVirtualizationSetUpForSave = false;
+
+	/** Set by SetupPreSaveFunctionality once it has loaded WorldPartitionEditor */
+	bool bWorldPartitionEditorSetUpForSave = false;
 
 	/** FPhysicsDelegates::OnPhysSceneInit binding for PreloadDefaultPhysMaterial, from Init until it has loaded or PreExit */
 	FDelegateHandle DefaultPhysMaterialPhysSceneInitHandle;

@@ -174,6 +174,11 @@ namespace UE::UnrealConsole
 			{
 				GShaderCompilingManager = new FShaderCompilingManager();
 			}
+			// Shader compilation needs it, starting with the shader path fixups in InitializeShaderTypes below
+			if (AllowShaderCompiling())
+			{
+				InitializeShaderHashCache();
+			}
 
 			EShaderPermutationFlags PermutationFlags = EShaderPermutationFlags::None;
 			bool bSupportCookedEditor = false;

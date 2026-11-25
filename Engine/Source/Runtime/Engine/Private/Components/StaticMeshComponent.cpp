@@ -780,8 +780,16 @@ void UStaticMeshComponent::NotifyIfStaticMeshChanged()
 
 		FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(GetStaticMeshComponentInterface());
 
-		// Update this component streaming data.
-		IStreamingManager::Get().NotifyPrimitiveUpdated(this);
+		// Update this component streaming data. Async loading gets here off the game thread, where the streaming
+		// manager must not be created: its constructor reads game-thread console variables.
+		if (IsInGameThread())
+		{
+			IStreamingManager::Get().NotifyPrimitiveUpdated(this);
+		}
+		else if (FStreamingManagerCollection* StreamingManager = IStreamingManager::Get_Concurrent())
+		{
+			StreamingManager->NotifyPrimitiveUpdated(this);
+		}
 	}
 #endif // WITH_EDITOR
 }

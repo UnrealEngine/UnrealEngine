@@ -543,8 +543,9 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			}
 			else
 			{
-				// Create and initialize the FinishBuildInternalData, use the class default object to call the virtual function
-				ContextPtr->FinishBuildMorphTargetData = UMorphTarget::StaticClass()->GetDefaultObject<UMorphTarget>()->CreateFinishBuildMorphTargetData();
+				// What UMorphTarget::CreateFinishBuildMorphTargetData makes, without asking its class default object:
+				// this runs on build workers, and creating a default object there is not thread-safe
+				ContextPtr->FinishBuildMorphTargetData = MakeUnique<FFinishBuildMorphTargetData>();
 			}
 			check(ContextPtr->FinishBuildMorphTargetData);
 			ContextPtr->FinishBuildMorphTargetData->LoadFromMemoryArchive(Ar);

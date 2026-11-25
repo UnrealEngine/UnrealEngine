@@ -8,6 +8,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeLock.h"
 
+#include <atomic>
+
 // Can be defined as 1 by programs target.cs files to disable the virtualization system
 // entirely. This could be removed in the future if we move the virtualization module
 // to be a plugin
@@ -166,6 +168,11 @@ public:
 };
 
 TUniquePtr<IVirtualizationSystem> GVirtualizationSystem = nullptr;
+// The same system, published once it is fully set up: IsInitialized and Get read this without taking the
+// initialization lock, possibly while another thread initializes the system
+std::atomic<IVirtualizationSystem*> GPublishedVirtualizationSystem = nullptr;
+// Serializes Initialize and Shutdown, so a system is never published while it is being torn down
+FCriticalSection GVirtualizationInitCS;
 FName GVirtualizationSystemName;
 
 /**
@@ -306,9 +313,7 @@ void Initialize(const FInitParams& InitParams, EInitializationFlags Flags)
 	}
 
 	// Only allow one thread to initialize the system at a time
-	static FCriticalSection InitCS;
-
-	FScopeLock _(&InitCS);
+	FScopeLock _(&GVirtualizationInitCS);
 	
 	if (IVirtualizationSystem::IsInitialized())
 	{
@@ -352,6 +357,8 @@ void Initialize(const FInitParams& InitParams, EInitializationFlags Flags)
 		check(!IVirtualizationSystem::IsInitialized());
 		GVirtualizationSystem = MoveTemp(NullSystem);
 	}
+
+	GPublishedVirtualizationSystem.store(GVirtualizationSystem.Get(), std::memory_order_release);
 }
 
 bool ShouldInitializePreSlate()
@@ -364,6 +371,8 @@ bool ShouldInitializePreSlate()
 
 void Shutdown()
 {
+	FScopeLock _(&GVirtualizationInitCS);
+	GPublishedVirtualizationSystem.store(nullptr, std::memory_order_release);
 	GVirtualizationSystem.Reset();
 	UE_LOGF(LogVirtualization, Verbose, "UE::Virtualization was shutdown");
 }
@@ -376,7 +385,7 @@ FAnalyticsRecordEvent& GetAnalyticsRecordEvent()
 
 bool IVirtualizationSystem::IsInitialized()
 {
-	return GVirtualizationSystem != nullptr;
+	return GPublishedVirtualizationSystem.load(std::memory_order_acquire) != nullptr;
 }
 
 FName IVirtualizationSystem::GetSystemName()
@@ -387,14 +396,16 @@ FName IVirtualizationSystem::GetSystemName()
 IVirtualizationSystem& IVirtualizationSystem::Get()
 {
 	// For now allow Initialize to be called directly if it was not called explicitly.
-	if (!IsInitialized())
+	IVirtualizationSystem* System = GPublishedVirtualizationSystem.load(std::memory_order_acquire);
+	if (System == nullptr)
 	{
 		// We need to ForceInitialize at this point to make sure any lazy init flags are ignored
 		UE::Virtualization::Initialize(EInitializationFlags::ForceInitialize);
-		check(IsInitialized());
+		System = GPublishedVirtualizationSystem.load(std::memory_order_acquire);
+		check(System != nullptr);
 	}
 
-	return *GVirtualizationSystem;
+	return *System;
 }
 
 } // namespace UE::Virtualization

@@ -26,6 +26,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "Virtualization/VirtualizationSystem.h"
 
 extern ENGINE_API void InitializeRenderingCVarsCaching();
 
@@ -107,7 +108,7 @@ void UUnrealConsoleMinimalEngine::Init(IEngineLoop* InEngineLoop)
 			return true;
 		});
 
-	WorldPartitionEditorPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UUnrealConsoleMinimalEngine::LoadWorldPartitionEditorOnFirstLevelSave);
+	PreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UUnrealConsoleMinimalEngine::SetupPreSaveFunctionality);
 
 	// UEngine::InitializeObjectReferences loads the default physical material at boot. Here GetDefaultPhysMaterial loads
 	// it on the first game thread call instead, but physics state creation also reads it on parallel game thread work,
@@ -129,26 +130,41 @@ void UUnrealConsoleMinimalEngine::Init(IEngineLoop* InEngineLoop)
 	GIsRunning = true;
 }
 
-// Saving level content or an actor Blueprint reads the world partition class descriptor registry (UWorld,
-// external actor and actor Blueprint GetAssetRegistryTags build actor descriptors - for a Blueprint, from its
-// actor CDO - which assert IsInitialized()). WorldPartitionEditor owns it: its StartupModule initializes it
-// unconditionally and its ShutdownModule tears it down after the exit purge. So this host loads that module rather
-// than initializing the registry itself - loading a partitioned map loads the module anyway, and a registry
-// already initialized here would trip its Initialize. Loading it costs ~190ms (mostly RegisterClasses), so it is
-// deferred to the first world or actor PreSave, CDOs included, instead of every boot.
+// Systems a normal editor sets up at boot and that saving needs, set up here on the first save that needs each.
 // OnObjectPreSave rather than UPackage::PreSavePackageWithContextEvent: only UEditorEngine::SavePackage
-// broadcasts the latter, and saves here don't all go through it.
-void UUnrealConsoleMinimalEngine::LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext)
+// broadcasts the latter, and saves here don't all go through it. PreSave runs before any of the package is serialized.
+void UUnrealConsoleMinimalEngine::SetupPreSaveFunctionality(UObject* InObject, FObjectPreSaveContext InSaveContext)
 {
-	if (!InObject->IsA<UWorld>() && !InObject->IsA<AActor>())
+	// FEngineLoop initializes virtualization at boot; here it waits for its first consumer. A payload pull creates it
+	// through IVirtualizationSystem::Get, from any thread. Saving only asks it which payloads to filter if it already
+	// exists (FEditorBulkData::SerializeToPackageTrailer), so a save would otherwise skip the project's filters.
+	if (!bVirtualizationSetUpForSave)
 	{
-		return;
+		bVirtualizationSetUpForSave = true;
+
+		// Forced, as IVirtualizationSystem::Get does: a lazy-init setting would otherwise leave this save without filters.
+		// Initialize checks again under its own lock, so a payload pull initializing it at the same time is fine.
+		UE::Virtualization::Initialize(UE::Virtualization::EInitializationFlags::ForceInitialize);
 	}
 
-	FCoreUObjectDelegates::OnObjectPreSave.Remove(WorldPartitionEditorPreSaveHandle);
-	WorldPartitionEditorPreSaveHandle.Reset();
+	// Saving level content or an actor Blueprint reads the world partition class descriptor registry (UWorld,
+	// external actor and actor Blueprint GetAssetRegistryTags build actor descriptors - for a Blueprint, from its
+	// actor CDO - which assert IsInitialized()). WorldPartitionEditor owns it: its StartupModule initializes it
+	// unconditionally and its ShutdownModule tears it down after the exit purge. So this host loads that module rather
+	// than initializing the registry itself - loading a partitioned map loads the module anyway, and a registry
+	// already initialized here would trip its Initialize. Loading it costs ~190ms (mostly RegisterClasses), so it
+	// waits for the first world or actor save, CDOs included.
+	if (!bWorldPartitionEditorSetUpForSave && (InObject->IsA<UWorld>() || InObject->IsA<AActor>()))
+	{
+		bWorldPartitionEditorSetUpForSave = true;
+		FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("WorldPartitionEditor"));
+	}
 
-	FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("WorldPartitionEditor"));
+	if (bVirtualizationSetUpForSave && bWorldPartitionEditorSetUpForSave)
+	{
+		FCoreUObjectDelegates::OnObjectPreSave.Remove(PreSaveHandle);
+		PreSaveHandle.Reset();
+	}
 }
 
 void UUnrealConsoleMinimalEngine::PreloadDefaultPhysMaterial()
@@ -265,8 +281,8 @@ void UUnrealConsoleMinimalEngine::PreExit()
 	FTSTicker::GetCoreTicker().RemoveTicker(LevelInstanceTickHandle);
 	LevelInstanceTickHandle.Reset();
 
-	FCoreUObjectDelegates::OnObjectPreSave.Remove(WorldPartitionEditorPreSaveHandle);
-	WorldPartitionEditorPreSaveHandle.Reset();
+	FCoreUObjectDelegates::OnObjectPreSave.Remove(PreSaveHandle);
+	PreSaveHandle.Reset();
 
 	RemoveDefaultPhysMaterialTrigger();
 
