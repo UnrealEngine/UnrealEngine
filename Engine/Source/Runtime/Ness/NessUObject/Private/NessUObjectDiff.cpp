@@ -947,7 +947,7 @@ bool DiffProperties(const void* A, const void* B, const FProperty* Property, FDi
 
 bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjectContext& Ctx)
 {
-	const static FName ClassDefaultObject{"ClassDefaultObject"};
+	const static FName ClassDefaultObjectName{"ClassDefaultObjectPrivate"};
 	for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
 		const bool bShouldCompareProperty = Property->ShouldPort(Ctx.PortFlags);
@@ -956,7 +956,7 @@ bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjec
 			continue;
 		}
 		// don't compare the CDO property for classes to prevent infinite recursion
-		if (Property->GetFName() == ClassDefaultObject && Struct->IsChildOf<UClass>())
+		if (Property->GetFName() == ClassDefaultObjectName && Struct->IsChildOf<UClass>())
 		{
 			continue;
 		}

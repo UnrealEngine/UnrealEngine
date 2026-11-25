@@ -3257,7 +3257,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 	
 	// Now we can update templates and archetypes - note that we don't look for direct references to archetypes - doing
 	// so is very expensive and it will be much faster to directly update anything that cares to cache direct references
-	// to an archetype here (e.g. a UClass::ClassDefaultObject member):
+	// to an archetype here (e.g. a UClass CDO pointer):
 	TArray<FReinstancingJob*> ReinstancersPtr;
 	ReinstancersPtr.Reset(Reinstancers.Num());
 	TMap<UClass*, FReinstancingJob*> OldClassToReinstancingJob;
@@ -3950,9 +3950,10 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 		{
 			CompilerContext.ValidateVariableNames();
 		}
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		CompilerContext.CleanAndSanitizeClass(Ret, MutableView(Ret->ClassDefaultObject));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		// The skeleton class doesn't copy values from its old CDO, so the out param can be discarded:
+		// CleanAndSanitizeClass moves the old CDO to the transient package and PurgeClass clears the class's CDO pointer
+		UObject* OldCDO = nullptr;
+		CompilerContext.CleanAndSanitizeClass(Ret, OldCDO);
 	}
 	
 	Ret->ClassGeneratedBy = BP;

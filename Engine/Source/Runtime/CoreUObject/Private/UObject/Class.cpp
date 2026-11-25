@@ -5112,7 +5112,6 @@ void UClass::GetDefaultObjectSubobjects(TArray<UObject*>& OutDefaultSubobjects)
  */
 void UClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UClass* This = CastChecked<UClass>(InThis);
 	for (FImplementedInterface& Inter : This->Interfaces)
 	{
@@ -5132,12 +5131,12 @@ void UClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 
 	if ( !Collector.IsIgnoringArchetypeRef() )
 	{
-		Collector.AddStableReference( &This->ClassDefaultObject );
+		Collector.AddStableReference( &This->ClassDefaultObjectPrivate );
 	}
-	else if( This->ClassDefaultObject != NULL)
+	else if( This->ClassDefaultObjectPrivate)
 	{
 		// Get the ARO function pointer from the CDO class (virtual functions using static function pointers).
-		This->CallAddReferencedObjects(This->ClassDefaultObject, Collector);
+		This->CallAddReferencedObjects(This->ClassDefaultObjectPrivate, Collector);
 	}
 
 #if UE_WITH_IMMUTABLE_CDO
@@ -5153,7 +5152,6 @@ void UClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 	}
 
 	Super::AddReferencedObjects( This, Collector );
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 /**
@@ -5169,7 +5167,7 @@ class FRestoreClassInfo: public FRestoreForUObjectOverwrite
 	/** Saved ClassGeneratedBy */
 	UObject*		GeneratedBy;
 #endif
-	/** Saved ClassDefaultObject **/
+	/** Saved ClassDefaultObjectPrivate **/
 	UObject*		DefaultObject;
 	/** Saved ClassFlags **/
 	EClassFlags		Flags;
@@ -5213,9 +5211,7 @@ public:
 #if WITH_EDITORONLY_DATA
 		Target->ClassGeneratedBy = GeneratedBy;
 #endif
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Target->ClassDefaultObject = DefaultObject;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		Target->ClassDefaultObjectPrivate = DefaultObject;
 		Target->ClassFlags |= Flags;
 		Target->ClassCastFlags |= CastFlags;
 		Target->ClassConstructor = Constructor;
@@ -5242,8 +5238,7 @@ FRestoreForUObjectOverwrite* UClass::GetRestoreForUObjectOverwrite()
 **/
 UObject* UClass::CreateDefaultObject()
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if ( ClassDefaultObject == NULL )
+	if ( !ClassDefaultObjectPrivate )
 	{
 #if UE_WITH_CONSTINIT_UOBJECT
 		checkfSlow(!HasAnyFlags(RF_NeedInitialization), TEXT("Class %s trying to create its default object when it still needs initialization"), *GetPathName());
@@ -5251,18 +5246,18 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ensureMsgf(!bLayoutChanging, TEXT("Class named %s creating its CDO while changing its layout"), *GetName());
 
 		UClass* ParentClass = GetSuperClass();
-		UObject* ParentDefaultObject = NULL;
-		if ( ParentClass != NULL )
+		UObject* ParentDefaultObject = nullptr;
+		if ( ParentClass )
 		{
 			UObjectForceRegistration(ParentClass);
 			ParentDefaultObject = ParentClass->GetDefaultObject(); // Force the default object to be constructed if it isn't already
 			check(GConfig);
 		}
 
-		if ( (ParentDefaultObject != NULL) || (this == UObject::StaticClass()) )
+		if ( (ParentDefaultObject != nullptr) || (this == UObject::StaticClass()) )
 		{
 			// If this is a class that can be regenerated, it is potentially not completely loaded.  Preload and Link here to ensure we properly zero memory and read in properties for the CDO
-			if( HasAnyClassFlags(CLASS_CompiledFromBlueprint) && (PropertyLink == NULL) && !GIsDuplicatingClassForReinstancing)
+			if( HasAnyClassFlags(CLASS_CompiledFromBlueprint) && !PropertyLink && !GIsDuplicatingClassForReinstancing)
 			{
 				auto ClassLinker = GetLinker();
 				if (ClassLinker)
@@ -5281,15 +5276,15 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 			// in the case of cyclic dependencies, the above Preload() calls could end up
 			// invoking this method themselves... that means that once we're done with
-			// all the Preload() calls we have to make sure ClassDefaultObject is still
+			// all the Preload() calls we have to make sure ClassDefaultObjectPrivate is still
 			// NULL (so we don't invalidate one that has already been setup)
-			if (ClassDefaultObject == NULL)
+			if (!ClassDefaultObjectPrivate)
 			{
 				// RF_ArchetypeObject flag is often redundant to RF_ClassDefaultObject, but we need to tag
 				// the CDO as RF_ArchetypeObject in order to propagate that flag to any default sub objects.
 				UObject* NewClassDefaultObject = StaticAllocateObject(this, GetOuter(), NAME_None, EObjectFlags(RF_Public | RF_ClassDefaultObject | RF_ArchetypeObject));
 				// Make sure all memory writes that happened during static allocate objects are visible
-				// to a thread that would try to access it once stored in ClassDefaultObject.
+				// to a thread that would try to access it once stored in ClassDefaultObjectPrivate.
 				// This is particularly important for asset registry that can try to read RF_NeedInitialization
 				// do determine if the class is ready.
 				std::atomic_thread_fence(std::memory_order_release);
@@ -5297,14 +5292,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				// Any pointer would do as the fence is global, but needs to be paired with TSAN_AFTER
 				// on the same pointer before consuming any object properties.
 				TSAN_BEFORE(NewClassDefaultObject);
-				ClassDefaultObject = NewClassDefaultObject;
-				check(ClassDefaultObject);
+				ClassDefaultObjectPrivate = NewClassDefaultObject;
+				check(ClassDefaultObjectPrivate);
 				// Register the offsets of any sparse delegates this class introduces with the sparse delegate storage
 				for (TFieldIterator<FMulticastSparseDelegateProperty> SparseDelegateIt(this, EFieldIteratorFlags::ExcludeSuper, EFieldIteratorFlags::ExcludeDeprecated); SparseDelegateIt; ++SparseDelegateIt)
 				{
-					const FSparseDelegate& SparseDelegate = SparseDelegateIt->GetPropertyValue_InContainer(ClassDefaultObject);
+					const FSparseDelegate& SparseDelegate = SparseDelegateIt->GetPropertyValue_InContainer(ClassDefaultObjectPrivate);
 					USparseDelegateFunction* SparseDelegateFunction = CastChecked<USparseDelegateFunction>(SparseDelegateIt->SignatureFunction);
-					FSparseDelegateStorage::RegisterDelegateOffset(ClassDefaultObject, SparseDelegateFunction->DelegateName, (size_t)&SparseDelegate - (size_t)ClassDefaultObject.Get());
+					FSparseDelegateStorage::RegisterDelegateOffset(ClassDefaultObjectPrivate, SparseDelegateFunction->DelegateName, (size_t)&SparseDelegate - (size_t)ClassDefaultObjectPrivate.Get());
 				}
 				EObjectInitializerOptions InitOptions = EObjectInitializerOptions::None;
 				if (!HasAnyClassFlags(CLASS_Native | CLASS_Intrinsic))
@@ -5312,17 +5307,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					// Blueprint CDOs have their properties always initialized.
 					InitOptions |= EObjectInitializerOptions::InitializeProperties;
 				}
-				(*ClassConstructor)(FObjectInitializer(ClassDefaultObject, ParentDefaultObject, InitOptions));
+				(*ClassConstructor)(FObjectInitializer(ClassDefaultObjectPrivate, ParentDefaultObject, InitOptions));
 				if (GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn) && !GetOutermost()->HasAnyPackageFlags(PKG_RuntimeGenerated))
 				{
-					NotifyRegistrationEvent(ClassDefaultObject);
+					NotifyRegistrationEvent(ClassDefaultObjectPrivate);
 				}
-				ClassDefaultObject->PostCDOContruct();
+				ClassDefaultObjectPrivate->PostCDOContruct();
 			}
 		}
 	}
-	return ClassDefaultObject;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return ClassDefaultObjectPrivate;
 }
 
 class FFeedbackContextImportDefaults final : public FFeedbackContext
@@ -5374,13 +5368,11 @@ bool UClass::Rename( const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags 
 {
 	bool bSuccess = Super::Rename( InName, NewOuter, Flags );
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// If we have a default object, rename that to the same package as the class, and rename so it still matches the class name (Default__ClassName)
-	if(bSuccess && (ClassDefaultObject != nullptr))
+	if(bSuccess && ClassDefaultObjectPrivate)
 	{
-		bSuccess &= ClassDefaultObject->Rename(*GetDefaultObjectName().ToString(), NewOuter, Flags);
+		bSuccess &= ClassDefaultObjectPrivate->Rename(*GetDefaultObjectName().ToString(), NewOuter, Flags);
 	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Now actually rename the class
 	return bSuccess;
@@ -5389,13 +5381,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UClass::TagSubobjects(EObjectFlags NewFlags)
 {
 	Super::TagSubobjects(NewFlags);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (ClassDefaultObject && !ClassDefaultObject->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) && !ClassDefaultObject->IsRooted())
+	if (ClassDefaultObjectPrivate && !ClassDefaultObjectPrivate->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) && !ClassDefaultObjectPrivate->IsRooted())
 	{
-		ClassDefaultObject->SetFlags(NewFlags);
-		ClassDefaultObject->TagSubobjects(NewFlags);
+		ClassDefaultObjectPrivate->SetFlags(NewFlags);
+		ClassDefaultObjectPrivate->TagSubobjects(NewFlags);
 	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 /**
@@ -5519,9 +5509,7 @@ void UClass::FinishDestroy()
 	NetFields.Empty();
 	ClassReps.Empty();
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ClassDefaultObject = nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	ClassDefaultObjectPrivate = nullptr;
 
 	CleanupSparseClassData();
 	SparseClassDataStruct = nullptr;
@@ -5966,9 +5954,8 @@ void UClass::InternalCreateImmutableDefaultObject() const
 
 void UClass::SetDefaultObject(UObject* InClassDefaultObject)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #if UE_WITH_IMMUTABLE_CDO
-	if (InClassDefaultObject != ClassDefaultObject && ImmutableDefaultObject)
+	if (InClassDefaultObject != ClassDefaultObjectPrivate && ImmutableDefaultObject)
 	{
 		ImmutableDefaultObject->ClearFlags(RF_ClassDefaultObject | RF_ImmutableDefaultObject | RF_ArchetypeObject);
 		ImmutableDefaultObject->RemoveFromRoot();
@@ -5976,8 +5963,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ImmutableDefaultObject = nullptr;
 	}
 #endif
-	ClassDefaultObject = InClassDefaultObject;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	ClassDefaultObjectPrivate = InClassDefaultObject;
 }
 
 void UClass::PostLoadDefaultObject(UObject* Object)
@@ -6072,9 +6058,7 @@ void UClass::SetSuperStruct(UStruct* NewSuperStruct)
 
 bool UClass::IsStructTrashed() const
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return Children == nullptr && ChildProperties == nullptr && ClassDefaultObject == nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return Children == nullptr && ChildProperties == nullptr && ClassDefaultObjectPrivate == nullptr;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -6253,8 +6237,6 @@ void UClass::SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, 
 
 void UClass::Serialize( FArchive& Ar )
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 	if ( Ar.IsLoading() || (Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving()) )
 	{
 		// Rehash since SuperStruct will be serialized in UStruct::Serialize
@@ -6427,7 +6409,7 @@ void UClass::Serialize( FArchive& Ar )
 		// record the current CDO, as it stands, so we can compare against it
 		// after we've serialized in the new CDO (to detect if, as a side-effect
 		// of the serialization, a different CDO was generated)
-		UObject* const OldCDO = ClassDefaultObject;
+		UObject* const OldCDO = ClassDefaultObjectPrivate;
 
 		// serialize in the CDO, but first store it here (in a temporary var) so
 		// we can check to see if it should be the authoritative CDO (a newer
@@ -6436,7 +6418,7 @@ void UClass::Serialize( FArchive& Ar )
 		// @TODO: for USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING, do we need to
 		//        defer this serialization (should we just save off the tagged
 		//        serialization data for later use)?
-		UObject* PerspectiveNewCDO = NULL;
+		UObject* PerspectiveNewCDO = nullptr;
 		Ar << PerspectiveNewCDO;
 
 		// Blueprint class regeneration could cause the class's CDO to be set.
@@ -6445,41 +6427,41 @@ void UClass::Serialize( FArchive& Ar )
 		// the time it returns. So we only want to set the CDO here (to what was
 		// serialized in) if it hasn't already changed (else, the serialized
 		// version could be stale). See: TTP #343166
-		if (ClassDefaultObject == OldCDO)
+		if (ClassDefaultObjectPrivate == OldCDO)
 		{
-			ClassDefaultObject = PerspectiveNewCDO;
+			ClassDefaultObjectPrivate = PerspectiveNewCDO;
 		}
 		// if we reach this point, then the CDO was regenerated as a side-effect
 		// of the serialization... let's log if the regenerated CDO (what's
 		// already been set) is not the same as what was returned from the
 		// serialization (could mean the CDO was regenerated multiple times?)
-		else if (PerspectiveNewCDO != ClassDefaultObject)
+		else if (PerspectiveNewCDO != ClassDefaultObjectPrivate)
 		{
 			UE_LOGF(LogClass, Log, "CDO was changed while class serialization.\n\tOld: '%ls'\n\tSerialized: '%ls'\n\tActual: '%ls'"
 				, OldCDO ? *OldCDO->GetFullName() : TEXT("NULL")
 				, PerspectiveNewCDO ? *PerspectiveNewCDO->GetFullName() : TEXT("NULL")
-				, ClassDefaultObject ? *ClassDefaultObject->GetFullName() : TEXT("NULL"));
+				, ClassDefaultObjectPrivate ? *ClassDefaultObjectPrivate->GetFullName() : TEXT("NULL"));
 		}
 		ClassUnique = 0;
 	}
 	else
 	{
-		check(!ClassDefaultObject || GetDefaultsCount()==GetPropertiesSize());
+		check(!ClassDefaultObjectPrivate || GetDefaultsCount()==GetPropertiesSize());
 
 		// only serialize the class default object if the archive allows serialization of ObjectArchetype
-		// otherwise, serialize the properties that the ClassDefaultObject references
+		// otherwise, serialize the properties that the CDO references
 		// The logic behind this is the assumption that the reason for not serializing the ObjectArchetype
 		// is because we are performing some actions on objects of this class and we don't want to perform
-		// that action on the ClassDefaultObject.  However, we do want to perform that action on objects that
-		// the ClassDefaultObject is referencing, so we'll serialize it's properties instead of serializing
+		// that action on the CDO.  However, we do want to perform that action on objects that
+		// the CDO is referencing, so we'll serialize it's properties instead of serializing
 		// the object itself
 		if ( !Ar.IsIgnoringArchetypeRef() )
 		{
-			Ar << ClassDefaultObject;
+			Ar << ClassDefaultObjectPrivate;
 		}
-		else if( (ClassDefaultObject != nullptr && !Ar.HasAnyPortFlags(PPF_DuplicateForPIE|PPF_Duplicate)) || ClassDefaultObject != nullptr )
+		else if( (ClassDefaultObjectPrivate && !Ar.HasAnyPortFlags(PPF_DuplicateForPIE|PPF_Duplicate)) || ClassDefaultObjectPrivate )
 		{
-			ClassDefaultObject->Serialize(Ar);
+			ClassDefaultObjectPrivate->Serialize(Ar);
 		}
 	}
 
@@ -6498,14 +6480,14 @@ void UClass::Serialize( FArchive& Ar )
 
 	if( Ar.IsLoading() )
 	{
-		if (ClassDefaultObject == nullptr)
+		if (!ClassDefaultObjectPrivate)
 		{
 			check(GConfig);
 			if (Ar.IsLoadingFromCookedPackage())
 			{
-				ClassDefaultObject = GetDefaultObject();
+				ClassDefaultObjectPrivate = GetDefaultObject();
 				// we do this later anyway, once we find it and set it in the export table.
-				// ClassDefaultObject->SetFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
+				// ClassDefaultObjectPrivate->SetFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
 			}
 			else if( !Ar.HasAnyPortFlags(PPF_DuplicateForPIE|PPF_Duplicate) )
 			{
@@ -6519,14 +6501,13 @@ void UClass::Serialize( FArchive& Ar )
 #endif	// USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 				{
 					UE_LOGF(LogClass, Error, "CDO for class %ls did not load!", *GetPathName());
-					ensure(ClassDefaultObject != nullptr);
-					ClassDefaultObject = GetDefaultObject();
+					ensure(ClassDefaultObjectPrivate != nullptr);
+					ClassDefaultObjectPrivate = GetDefaultObject();
 					Ar.ForceBlueprintFinalization();
 				}
 			}
 		}
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UClass::ImplementsInterface( const class UClass* SomeInterface ) const
@@ -6699,9 +6680,7 @@ void UClass::PurgeClass(bool bRecompilingOnLoad)
 	}
 #endif
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ClassDefaultObject = nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	ClassDefaultObjectPrivate = nullptr;
 
 	Interfaces.Empty();
 	NativeFunctionLookupTable.Empty();
@@ -6834,9 +6813,7 @@ UClass::UClass(const FObjectInitializer& ObjectInitializer)
 ,	ClassGeneratedBy(nullptr)
 ,	PropertiesPendingDestruction(nullptr)
 #endif
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-,	ClassDefaultObject(nullptr)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+,	ClassDefaultObjectPrivate(nullptr)
 ,	SparseClassData(nullptr)
 ,	SparseClassDataStruct(nullptr)
 {
@@ -6861,9 +6838,7 @@ UClass::UClass(const FObjectInitializer& ObjectInitializer, UClass* InBaseClass)
 ,	ClassGeneratedBy(nullptr)
 ,	PropertiesPendingDestruction(nullptr)
 #endif
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-,	ClassDefaultObject(nullptr)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+,	ClassDefaultObjectPrivate(nullptr)
 ,	SparseClassData(nullptr)
 ,	SparseClassDataStruct(nullptr)
 {
@@ -6924,9 +6899,7 @@ UClass::UClass
 #endif
 ,	ClassConfigName			(InConfigName)
 ,	NetFields				()
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-,	ClassDefaultObject		( nullptr )
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+,	ClassDefaultObjectPrivate	( nullptr )
 ,	SparseClassData			( nullptr )
 ,	SparseClassDataStruct	( nullptr )
 {

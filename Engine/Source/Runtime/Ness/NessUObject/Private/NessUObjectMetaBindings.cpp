@@ -24,7 +24,7 @@ UE_DEFINE_PRIVATE_MEMBER_PTR(TObjectPtr<UStruct>, GSuperStruct, UStruct, SuperSt
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(UClass_Private)
-NESS_DEFINE_PRIVATE_MEMBER_PTR(UClass, ClassDefaultObject, TObjectPtr<UObject>);
+NESS_DEFINE_PRIVATE_MEMBER_PTR(UClass, ClassDefaultObjectPrivate, TObjectPtr<UObject>);
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 #if WITH_METADATA
@@ -1371,7 +1371,7 @@ FClassDefaultInstanceBinding::FClassDefaultInstanceBinding(TPropertySpecifier<Nu
 void FClassDefaultInstanceBinding::Save(FMemberBuilder& Dst, const UClass& Src, const UClass* Default, const FSaveContext& Ctx) const
 {
 	using namespace UClass_Private;
-	Dst.AddStruct(MemberIds[M::ClassDefaultObject], ObjectPtrId, SaveStruct(&(Src.*_ClassDefaultObject), ObjectPtrId, Ctx));
+	Dst.AddStruct(MemberIds[M::ClassDefaultObject], ObjectPtrId, SaveStruct(&(Src.*_ClassDefaultObjectPrivate), ObjectPtrId, Ctx));
 }
 
 void FClassDefaultInstanceBinding::Load(UClass& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -1381,7 +1381,7 @@ void FClassDefaultInstanceBinding::Load(UClass& Dst, FStructLoadView Src, ECusto
 	check(Members.PeekName() == MemberIds[M::ClassDefaultObject]);
 
 	using namespace UClass_Private;
-	LoadStruct(&(Dst.*_ClassDefaultObject), Members.GrabStruct());
+	LoadStruct(&(Dst.*_ClassDefaultObjectPrivate), Members.GrabStruct());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

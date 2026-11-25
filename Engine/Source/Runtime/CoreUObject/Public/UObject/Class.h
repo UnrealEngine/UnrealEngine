@@ -4099,10 +4099,10 @@ public:
 	}
 #endif
 
-	/** The class default object; used for delta serialization and object initialization */
-	UE_DEPRECATED(5.6, "ClassDefaultObject will be made private in the next release. For general purpose access to the CDO consider using the global GetDefault<>() or GetMutableDefault<>() functions.")
+private:
+	/** The class default object; used for delta serialization and object initialization. Use GetDefaultObject() or SetDefaultObject() to access it. */
 	UPROPERTY(SkipSerialization)
-	TObjectPtr<UObject> ClassDefaultObject;
+	TObjectPtr<UObject> ClassDefaultObjectPrivate;
 
 protected:
 #if UE_WITH_IMMUTABLE_CDO
@@ -4544,9 +4544,7 @@ public:
 	/** Returns amount of memory used by default object */
 	int32 GetDefaultsCount()
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ClassDefaultObject != nullptr ? GetPropertiesSize() : 0;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return ClassDefaultObjectPrivate != nullptr ? GetPropertiesSize() : 0;
 	}
 
 	/**
@@ -4556,14 +4554,12 @@ public:
 	 */
 	UObject* GetDefaultObject(bool bCreateIfNeeded = true) const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (ClassDefaultObject == nullptr && bCreateIfNeeded)
+		if (!ClassDefaultObjectPrivate && bCreateIfNeeded)
 		{
 			InternalCreateDefaultObjectWrapper();
 		}
 
-		return ClassDefaultObject;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return ClassDefaultObjectPrivate;
 	}
 
 	/**
@@ -4596,17 +4592,14 @@ public:
 	 */
 	inline bool CheckDefaultObjectIsValidLowLevelFast(const int32 AlignmentCheck) const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 		// a null CDO is a valid case when PreCreateCompiledInClassDefaultObjects is false, and we only
 		// need to check the flag when CDO is null (which should be rare in the normal case). We do not want
 		// to mass create the CDOs just for this check during a GC
-		if (ClassDefaultObject == nullptr)
+		if (!ClassDefaultObjectPrivate)
 		{
 			return !GetPreCreateCompiledInClassDefaultObjects();
 		}
-		return ((UPTRINT)ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObject) & AlignmentCheck) == 0;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return ((UPTRINT)ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObjectPrivate) & AlignmentCheck) == 0;
 	}
 
 	/**

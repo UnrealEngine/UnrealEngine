@@ -46,7 +46,7 @@ struct FReplaceInstancesOfClassParameters
 	UE_DEPRECATED(5.2, "This member is no longer in use.")
 	UClass* NewClass = nullptr;
 
-	/** OriginalCDO, use if OldClass->ClassDefaultObject has been overwritten (non-batch only, legacy) */
+	/** OriginalCDO, use if the CDO of OldClass has been overwritten (non-batch only, legacy) */
 	UObject* OriginalCDO = nullptr;
 
 	/* Mapping of all the replaced CDOs and archetypes*/

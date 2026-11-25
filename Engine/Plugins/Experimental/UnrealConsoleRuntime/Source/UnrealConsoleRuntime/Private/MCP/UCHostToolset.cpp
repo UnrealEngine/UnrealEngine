@@ -56,7 +56,7 @@ void UUnrealConsoleHostToolset::EnableGarbageCollectionForLongLivedSession()
 	// loaded (they reach for absent content or unloaded modules and crash). CDOs stay lazy and are
 	// created on first GetDefault<T>(), after the boot set was rooted, so nothing roots them
 	// directly. They stay reachable from their UClass, which is a GC root by construction
-	// (RF_MarkAsRootSet, see ConstructUClassNoInitHelper) and reports ClassDefaultObject from
+	// (RF_MarkAsRootSet, see ConstructUClassNoInitHelper) and reports its CDO from
 	// AddReferencedObjects. No Slate/DDC pre-init or out-of-lock pre-assembly is needed here
 	// anymore precisely because no constructors run.
 	GUObjectArray.CloseDisregardForGC();
