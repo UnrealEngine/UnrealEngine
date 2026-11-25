@@ -169,6 +169,8 @@ private:
 	 * Extra data about a package owned or referenced by the cluster that is needed for the lifetime of the cluster.
 	 * FVertexDatas are never deallocated while async operations are active, they can only be deallocated after all
 	 * async operations are complete, and all FVertexDatas are deallocated together.
+	 * Destructors run concurrently on task threads; a destructor must not touch other vertices or scheduler-thread
+	 * state.
 	 */
 	struct FVertexData
 	{
@@ -523,6 +525,8 @@ private:
 		TMap<FPackageData*, TArray<FPackageData*>> GraphEdges;
 		/** Reusable scratch list of vertices drained from AsyncQueueResults during one TickExploration drain pass. */
 		TArray<FVertexData*> ReadyVerticesScratch;
+		/** Native class paths whose digest is known to be cached in the EditorDomain. */
+		TSet<FString> PrewarmedClassPaths;
 		TSet<FVertexData*> VisitVertexQueue;
 		TSet<FVertexData*> PendingTransitiveBuildDependencyVertices;
 		/** Vertices queued for async processing that are not yet numerous enough to fill a batch. */

@@ -176,12 +176,20 @@ void FRequestCluster::EmptyClusterPackages()
 {
 	// Call the FVertexData destructors, but do not bother calling DeleteElement or Free on the VertexAllocator
 	// since we are destructing the VertexAllocator.
-	for (TPair<FName, FVertexData*>& VertexPair : ClusterPackages)
-	{
-		check(VertexPair.Value);
-		FVertexData& Vertex = *VertexPair.Value;
-		Vertex.~FVertexData();
-	}
+	// A vertex owns the cook attachments fetched for it, and freeing those is most of the cost of destroying a
+	// large cluster. A destructor reads no other vertex: the pointers it holds to other vertices are not dereferenced.
+	constexpr int32 MinVerticesPerBatch = 256;
+	ParallelFor(TEXT("CookDestroyClusterVertices"), ClusterPackages.GetMaxIndex(), MinVerticesPerBatch,
+		[this](int32 Index)
+		{
+			const FSetElementId ElementId = FSetElementId::FromInteger(Index);
+			if (ClusterPackages.IsValidId(ElementId))
+			{
+				FVertexData* Vertex = ClusterPackages.Get(ElementId).Value;
+				check(Vertex);
+				Vertex->~FVertexData();
+			}
+		});
 	ClusterPackages.Empty();
 	// Empty frees the struct memory for each FVertexData we allocated, but it does not call the destructor.
 	VertexAllocator.Empty();
@@ -1304,8 +1312,17 @@ void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayVi
 						}
 						break;
 					case ECookDependency::NativeClass:
-						UE::EditorDomain::TryGetClassDigest(FTopLevelAssetPath(Dependency.GetClassPath()));
+					{
+						// Only a cached digest is remembered, so a class that is not available yet is retried.
+						const FStringView ClassPath = Dependency.GetClassPath();
+						const uint32 ClassPathHash = GetTypeHash(ClassPath);
+						if (!PrewarmedClassPaths.ContainsByHash(ClassPathHash, ClassPath)
+							&& UE::EditorDomain::TryGetClassDigest(FTopLevelAssetPath(ClassPath)).IsSet())
+						{
+							PrewarmedClassPaths.AddByHash(ClassPathHash, FString(ClassPath));
+						}
 						break;
+					}
 					default:
 						break;
 					}
