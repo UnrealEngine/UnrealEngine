@@ -1928,7 +1928,7 @@ public:
 				VTupleType* TupleType = Config.TupleTypeCache.FindRef(&IrType);
 				if (!TupleType)
 				{
-					uLang::CUTF8String MangledNameString = Private::GenerateValidFNameStringFromType(&IrType);
+					uLang::CUTF8String MangledNameString = Private::GenerateQualifiedFNameStringFromType(&IrType);
 					VUniqueString& MangledName = VUniqueString::New(Config.Context, FULangConversionUtils::ULangStrToFUtf8StringView(MangledNameString));
 					bool bNew = false;
 					TupleType = &VTupleType::New(Config.Context, Config.OutProgram, MangledName, IrType.Num(), bNew);
