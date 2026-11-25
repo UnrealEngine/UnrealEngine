@@ -38,6 +38,7 @@ inline void VMapBase::AddTransactionally(FAllocationContext Context, VValue Key,
 inline VMapBase::VMapBase(FAllocationContext Context, uint32 InitialCapacity, VEmergentType* Type)
 	: VHeapValue(Context, Type)
 	, NumElements(0)
+	, SequenceLength(0)
 	, Capacity(0)
 {
 	SetIsDeeplyMutable();
@@ -48,6 +49,7 @@ template <typename GetEntryByIndex>
 inline VMapBase::VMapBase(FAllocationContext Context, uint32 MaxNumEntries, const GetEntryByIndex& GetEntry, VEmergentType* Type)
 	: VHeapValue(Context, Type)
 	, NumElements(0)
+	, SequenceLength(0)
 	, Capacity(0)
 {
 	SetIsDeeplyMutable();
@@ -67,6 +69,7 @@ inline VMapBase::VMapBase(FAllocationContext Context, uint32 MaxNumEntries, cons
 			// If GetEntry returns an uninitialized VValue, immediately stop processing and jettison all data.
 			// The returned map will have no elements or capacity, and should be discarded.
 			NumElements = 0;
+			SequenceLength = 0;
 			Capacity = 0;
 			Data.Set(Context, TAux<PairType>());
 			SequenceData.Set(Context, TAux<SequenceType>());
@@ -81,13 +84,13 @@ inline VMapBase::VMapBase(FAllocationContext Context, uint32 MaxNumEntries, cons
 		{
 			SequenceType* SequenceTable = GetSequenceTable();
 			uint32 SeqIdx = 0;
-			while (SeqIdx < NumElements)
+			while (SeqIdx < SequenceLength)
 			{
 				if (SequenceTable[SeqIdx] == Slot)
 				{
 					// if we've overwritten a value, we need to change the sequence table so the new slot is at the end.
-					FMemory::Memmove(SequenceTable + SeqIdx, SequenceTable + SeqIdx + 1, sizeof(SequenceTable[0]) * (NumElements - SeqIdx - 1));
-					SequenceTable[NumElements - 1] = Slot;
+					FMemory::Memmove(SequenceTable + SeqIdx, SequenceTable + SeqIdx + 1, sizeof(SequenceTable[0]) * (SequenceLength - SeqIdx - 1));
+					SequenceTable[SequenceLength - 1] = Slot;
 					break;
 				}
 				++SeqIdx;

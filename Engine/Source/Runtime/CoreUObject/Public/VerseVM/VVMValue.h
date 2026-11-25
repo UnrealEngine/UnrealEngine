@@ -342,7 +342,7 @@ public:
 	// 0x0001... \
 	// ...        float
 	// 0xfffc... /
-	// 0xfffd... unused
+	// 0xfffd... VMapBase::RemovedMarker, never a live value
 	// 0xfffe... unused
 	// 0xffff... int32
 
@@ -368,6 +368,8 @@ public:
 	static constexpr uint64 FloatOffset = 0x0001'0000'0000'0000ull;
 	static constexpr uint64 MaxPureNaN = 0xfffb'ffff'ffff'ffffull;
 	static constexpr uint64 MaxFloatTag = 0xfffc'0000'0000'0000ull;
+	// In the float range by its bits, but never a real value: marks a removed map slot
+	static constexpr uint64 RemovedMarkerValue = 0xfffd'0000'0000'0000ull;
 
 	// Non-number related constants
 	static constexpr uint64 NumLowerEncodingBits = 4;

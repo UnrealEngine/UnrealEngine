@@ -37,10 +37,13 @@ void VMapBase::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.VisitAux(SequenceData.Get().GetPtr(), TEXT("SequenceData"));
 
 	// Visit elements without RangedForIterator. The iterator follows placeholders, but the GC needs to mark them.
-	for (int32 Index = 0; Index < NumElements; ++Index)
+	for (uint32 Index = 0; Index < SequenceLength; ++Index)
 	{
 		PairType& Pair = GetPairTable()[GetSequenceTable()[Index]];
-		Visitor.Visit(Pair, TEXT(""));
+		if (!IsRemoved(Pair))
+		{
+			Visitor.Visit(Pair, TEXT(""));
+		}
 	}
 }
 
@@ -57,17 +60,17 @@ ECompares VMapBase::EqualImpl(FAllocationContext Context, VCell* Other, const TF
 		return ECompares::Neq;
 	}
 
-	for (int32 i = 0; i < Num(); ++i)
+	// Walk both in order with iterators rather than by index, since either map may have removed
+	// entries in its sequence table
+	for (RangedForIterator It0 = begin(), It1 = OtherMap.begin(); It0 != end(); ++It0, ++It1)
 	{
-		VValue K0 = GetKey(i);
-		VValue K1 = OtherMap.GetKey(i);
-		VValue V0 = GetValue(i);
-		VValue V1 = OtherMap.GetValue(i);
-		if (ECompares CmpKey = VValue::Equal(Context, K0, K1, HandlePlaceholder); CmpKey != ECompares::Eq)
+		TPair<VValue, VValue> P0 = *It0;
+		TPair<VValue, VValue> P1 = *It1;
+		if (ECompares CmpKey = VValue::Equal(Context, P0.Key, P1.Key, HandlePlaceholder); CmpKey != ECompares::Eq)
 		{
 			return CmpKey;
 		}
-		if (ECompares CmpVal = VValue::Equal(Context, V0, V1, HandlePlaceholder); CmpVal != ECompares::Eq)
+		if (ECompares CmpVal = VValue::Equal(Context, P0.Value, P1.Value, HandlePlaceholder); CmpVal != ECompares::Eq)
 		{
 			return CmpVal;
 		}
@@ -194,13 +197,20 @@ void VMapBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 		FCellUniqueLock Lock(Mutex);
 		PairType* PairTable = GetPairTable();
 		SequenceType* SequenceTable = GetSequenceTable();
-		for (int32 Index = 0; Index < Elements.Num() && Index < static_cast<int32>(NumElements); ++Index)
+		// The copy only holds live pairs, but the sequence table still has removed slots.
+		// Skip those while walking the sequence table so each live slot lines up with its copy.
+		for (uint32 Index = 0, LiveIndex = 0; Index < SequenceLength && LiveIndex < static_cast<uint32>(Elements.Num()); ++Index)
 		{
 			PairType& StoredPair = PairTable[SequenceTable[Index]];
-			if (StoredPair.Value.Follow() == OldElements[Index].Value)
+			if (IsRemoved(StoredPair))
 			{
-				StoredPair.Value.Set(Context, Elements[Index].Value);
+				continue;
 			}
+			if (StoredPair.Value.Follow() == OldElements[LiveIndex].Value)
+			{
+				StoredPair.Value.Set(Context, Elements[LiveIndex].Value);
+			}
+			++LiveIndex;
 		}
 	}
 	else
@@ -218,6 +228,12 @@ AUTORTFM_DISABLE inline VValue FindInPairDataByHashWithSlot(FAllocationContext C
 	uint32 LoopCount = 0;
 	while (!PairData[Slot].Key.Get().IsUninitialized() && LoopCount++ < Capacity)
 	{
+		// A removed slot still belongs to the collision chain, so keep walking past it
+		if (VMapBase::IsRemoved(PairData[Slot]))
+		{
+			Slot = (Slot + 1) & HashMask;
+			continue;
+		}
 		if (ECompares Cmp = VValue::Equal(Context, PairData[Slot].Key.Get(), Key, [](VValue Left, VValue Right) {}); Cmp == ECompares::Eq)
 		{
 			*OutSlot = Slot;
@@ -239,8 +255,13 @@ void VMapBase::Reserve(FAllocationContext Context, uint32 InCapacity)
 	uint32 NewCapacity = FMath::RoundUpToPowerOfTwo(InCapacity < 8 ? 8 : InCapacity);
 	if (NewCapacity <= Capacity)
 	{
-		return; // should we support shrinking?
+		return;
 	}
+	Rehash(Context, NewCapacity);
+}
+
+void VMapBase::Rehash(FAllocationContext Context, uint32 NewCapacity)
+{
 	TAux<PairType> NewData = TAux<PairType>(Context.AllocateAuxCell(GetPairTableSizeForCapacity(NewCapacity)));
 	TAux<SequenceType> NewSequenceData = TAux<SequenceType>(Context.AllocateAuxCell(GetSequenceTableSizeForCapacity(NewCapacity)));
 
@@ -256,9 +277,13 @@ void VMapBase::Reserve(FAllocationContext Context, uint32 InCapacity)
 
 		int32 NumElementsInsertedIntoNewData = 0;
 
-		for (int32 ElemIdx = 0; ElemIdx < NumElements; ++ElemIdx)
+		for (uint32 ElemIdx = 0; ElemIdx < SequenceLength; ++ElemIdx)
 		{
 			PairType* OldPair = OldPairTable + OldSequenceTable[ElemIdx];
+			if (IsRemoved(*OldPair))
+			{
+				continue; // Rebuilding is where removed slots are reclaimed
+			}
 			uint32 NewSlot;
 			VValue ExistingValInNewTable = FindInPairDataByHashWithSlot(Context, NewPairTable, NewCapacity, GetTypeHash(OldPair->Key), OldPair->Key.Get(), &NewSlot);
 			check(ExistingValInNewTable.IsUninitialized()); // duplicate keys should be impossible since we're building from an existing set of data
@@ -269,10 +294,12 @@ void VMapBase::Reserve(FAllocationContext Context, uint32 InCapacity)
 			NewPairTable[NewSlot] = {OldPair->Key, OldPair->Value};
 			NewSequenceTable[NumElementsInsertedIntoNewData++] = NewSlot;
 		}
+		check(NumElementsInsertedIntoNewData == NumElements);
 	}
 
 	Data.Set(Context, NewData);
 	SequenceData.Set(Context, NewSequenceData);
+	SequenceLength = NumElements;
 	Capacity = NewCapacity;
 }
 
@@ -281,22 +308,34 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 	checkSlow(!Key.IsUninitialized());
 	checkSlow(!Value.IsUninitialized());
 
-	bool bGrewCapacity = false;
+	bool bRehashed = false;
 	uint32 OldCapacity;
 	TAux<PairType> OldData;
 	TAux<SequenceType> OldSequenceData;
+	const uint32 OldNumElements = NumElements;
+	const uint32 OldSequenceLength = SequenceLength;
 
-	if (2 * NumElements >= Capacity) // NumElements >= Capacity/2
+	// Removed slots still take up room in the pair table, so they count toward the load factor.
+	// When most of the occupied slots are removed ones, rebuilding at the same capacity reclaims
+	// them instead of growing
+	if (2 * SequenceLength >= Capacity) // occupied slots >= Capacity/2
 	{
 		if (bTransactional)
 		{
-			bGrewCapacity = true;
+			bRehashed = true;
 			OldCapacity = Capacity;
 			OldData = Data.Get();
 			OldSequenceData = SequenceData.Get();
 		}
 
-		Reserve(Context, Capacity * 2);
+		if (4 * NumElements < Capacity)
+		{
+			Rehash(Context, Capacity);
+		}
+		else
+		{
+			Reserve(Context, Capacity * 2);
+		}
 	}
 
 	bool bAddedNewEntry = false;
@@ -306,7 +345,9 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 
 	if (ExistingVal.IsUninitialized())
 	{
-		GetSequenceTable()[NumElements++] = Slot;
+		// Never reuses a removed slot: its old sequence entry still points at it
+		GetSequenceTable()[SequenceLength++] = Slot;
+		++NumElements;
 		bAddedNewEntry = true;
 	}
 
@@ -329,10 +370,10 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 		}
 	}
 
-	if (bTransactional && (bGrewCapacity || bAddedNewEntry))
+	if (bTransactional && (bRehashed || bAddedNewEntry))
 	{
 		// TODO: Check that `this` always lives long enough!
-		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
+		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, bRehashed, OldCapacity, OldData, OldSequenceData, OldNumElements, OldSequenceLength] {
 			// It's safe to do this in a different critical section to reverting the
 			// stores to key/value because the pair table is zero initialized. The
 			// GC is guaranteed to visit valid VValues even if we race with it. It
@@ -340,12 +381,10 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 			// are valid VValues.
 			FCellUniqueLock Lock(Mutex);
 
-			if (bAddedNewEntry)
-			{
-				--NumElements;
-			}
+			NumElements = OldNumElements;
+			SequenceLength = OldSequenceLength;
 
-			if (bGrewCapacity)
+			if (bRehashed)
 			{
 				FRunningContext CurrentContext = FRunningContext(FRunningContextPromise());
 				Capacity = OldCapacity;
@@ -370,45 +409,47 @@ bool VMapBase::RemoveTransactionally(FAllocationContext Context, VValue Key)
 		return false; // Absent key is a no-op
 	}
 
-	// Snapshot for rollback
-	const uint32 OldCapacity = Capacity;
+	PairType& Pair = GetPairTable()[Slot];
 	const uint32 OldNumElements = NumElements;
+	const uint32 OldSequenceLength = SequenceLength;
+	const uint32 OldCapacity = Capacity;
 	const TAux<PairType> OldData = Data.Get();
 	const TAux<SequenceType> OldSequenceData = SequenceData.Get();
 
-	// Rebuild into a fresh map, skipping the removed key
-	VMutableMap& Rebuilt = VMapBase::New<VMutableMap>(Context, NumElements);
+	// Mark the slot removed instead of clearing it. Its sequence entry
+	// stays where it is and iteration skips it
+	Pair.Get<0>().SetTransactionally(Context, RemovedMarker());
+	Pair.Get<1>().SetTransactionally(Context, RemovedMarker());
+	--NumElements;
 
-	const PairType* OldPairTable = GetPairTable();
-	const SequenceType* OldSequenceTable = GetSequenceTable();
-	for (uint32 I = 0, Last = NumElements; I != Last; ++I)
+	// Removed slots make lookups walk further, since a probe only stops at an empty slot. Once there
+	// are at least half as many removed slots as live keys, rebuild to drop them. The rebuild is O(n),
+	// but it needs O(n) removals since the last one, so removal stays O(1) on average. The floor of 8
+	// removed slots keeps a small map from rebuilding on almost every removal. Rebuilding at 4x the live
+	// count, but never above the current capacity, lets a map that lost most of its keys shrink, while
+	// leaving room before the next growth
+	const uint32 NumRemoved = SequenceLength - NumElements;
+	bool bRehashed = false;
+	if (NumRemoved >= 8 && 2 * NumRemoved >= NumElements)
 	{
-		const PairType& Pair = OldPairTable[OldSequenceTable[I]];
-		VValue PairKey = Pair.Key.Get();
-		if (ECompares::Eq == VValue::Equal(Context, PairKey, Key, [](VValue, VValue) {}))
-		{
-			continue; // do not add the key-to-remove
-		}
-		Rebuilt.AddWithoutLocking(Context, GetTypeHash(PairKey), PairKey, Pair.Value.Get());
+		const uint32 NewCapacity = FMath::Min(Capacity, FMath::RoundUpToPowerOfTwo(FMath::Max(8u, 4 * NumElements)));
+		Rehash(Context, NewCapacity);
+		bRehashed = true;
 	}
 
-	// re-set the two tables
-	Data.Set(Context, Rebuilt.Data.Get());
-	SequenceData.Set(Context, Rebuilt.SequenceData.Get());
-	Capacity = Rebuilt.Capacity;
-	NumElements = Rebuilt.NumElements;
-
-	if (AutoRTFM::IsTransactional())
-	{
-		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, OldCapacity, OldNumElements, OldData, OldSequenceData] {
-			FCellUniqueLock Lock(Mutex);
+	AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, bRehashed, OldNumElements, OldSequenceLength, OldCapacity, OldData, OldSequenceData] {
+		FCellUniqueLock Lock(Mutex);
+		NumElements = OldNumElements;
+		SequenceLength = OldSequenceLength;
+		if (bRehashed)
+		{
+			// The marker written into the old table is undone by the transaction itself
 			FRunningContext CurrentContext = FRunningContext(FRunningContextPromise());
 			Capacity = OldCapacity;
-			NumElements = OldNumElements;
 			Data.Set(CurrentContext, OldData);
 			SequenceData.Set(CurrentContext, OldSequenceData);
-		});
-	}
+		}
+	});
 
 	return true;
 }
@@ -418,9 +459,13 @@ void VMapBase::ForEachImpl(FunctionType F)
 {
 	PairType* PairTable = GetPairTable();
 	SequenceType* SequenceTable = GetSequenceTable();
-	for (uint32 I = 0, Last = NumElements; I != Last; ++I)
+	for (uint32 I = 0, Last = SequenceLength; I != Last; ++I)
 	{
-		F(PairTable[SequenceTable[I]]);
+		PairType& Pair = PairTable[SequenceTable[I]];
+		if (!IsRemoved(Pair))
+		{
+			F(Pair);
+		}
 	}
 }
 

@@ -44,11 +44,27 @@ struct AUTORTFM_DISABLE VMapBase : VHeapValue
 	using PairType = TPair<KeyType, ValType>;
 	using SequenceType = uint32;
 
+	// Removing a key leaves this in its slot instead of clearing it, so probes for keys further
+	// along the same collision chain keep walking past it, and so iteration knows to skip the
+	// slot's sequence entry. It's an encoding no real value uses (see VValue::RemovedMarkerValue).
+	// Removed slots are reclaimed the next time the tables are rebuilt
+	static VValue RemovedMarker()
+	{
+		return VValue::Decode(VValue::RemovedMarkerValue);
+	}
+	static bool IsRemoved(const PairType& Pair)
+	{
+		return Pair.Key.Get() == RemovedMarker();
+	}
+
 	struct RangedForIterator
 	{
 		RangedForIterator(const VMapBase* Map, uint32 Index)
 			: Map(Map)
-			, Index(Index) {}
+			, Index(Index)
+		{
+			SkipRemoved();
+		}
 		TPair<VValue, VValue> operator*() const
 		{
 			const PairType& Pair = Map->GetPairTable()[Map->GetSequenceTable()[Index]];
@@ -59,11 +75,21 @@ struct AUTORTFM_DISABLE VMapBase : VHeapValue
 		RangedForIterator& operator++()
 		{
 			++Index;
+			SkipRemoved();
 			return *this;
 		}
 
 		const VMapBase* Map;
 		uint32 Index;
+
+	private:
+		void SkipRemoved()
+		{
+			while (Index < Map->SequenceLength && IsRemoved(Map->GetPairTable()[Map->GetSequenceTable()[Index]]))
+			{
+				++Index;
+			}
+		}
 	};
 
 protected:
@@ -103,6 +129,7 @@ public:
 	VValue GetKey(uint32 Index)
 	{
 		check(Index < Capacity);
+		check(SequenceLength == NumElements);
 		PairType* PairTable = GetPairTable();
 		SequenceType* SequenceTable = GetSequenceTable();
 		return PairTable[SequenceTable[Index]].Key.Follow();
@@ -111,6 +138,7 @@ public:
 	VValue GetValue(uint32 Index)
 	{
 		check(Index < Capacity);
+		check(SequenceLength == NumElements);
 		PairType* PairTable = GetPairTable();
 		SequenceType* SequenceTable = GetSequenceTable();
 		return PairTable[SequenceTable[Index]].Value.Follow();
@@ -123,6 +151,9 @@ public:
 	void AddTransactionally(FAllocationContext Context, VValue Key, VValue Value);
 
 	COREUOBJECT_API void Reserve(FAllocationContext Context, uint32 InCapacity);
+
+	// Rebuilds both tables at NewCapacity from the live entries, dropping removed slots
+	void Rehash(FAllocationContext Context, uint32 NewCapacity);
 
 	size_t GetPairTableSizeForCapacity(uint32 InCapacity) const
 	{
@@ -211,13 +242,14 @@ public:
 
 	RangedForIterator end() const
 	{
-		RangedForIterator it(this, NumElements);
+		RangedForIterator it(this, SequenceLength);
 		return it;
 	}
 
 	TWriteBarrier<TAux<PairType>> Data;
 	TWriteBarrier<TAux<SequenceType>> SequenceData; // initial insert sequence only.  Overwritten values will stay in their original sequence
-	uint32 NumElements;
+	uint32 NumElements;    // Live keys
+	uint32 SequenceLength; // Sequence table entries, including ones whose slot was removed
 	uint32 Capacity;
 };
 
