@@ -97,6 +97,7 @@ public class Engine : ModuleRules
 				"EngineSettings",
 				"SynthBenchmark",
 				"PacketHandler",
+				"RenderScene",
 				"AudioPlatformConfiguration",
 				"MeshDescription",
 				"StaticMeshDescription",
@@ -117,6 +118,7 @@ public class Engine : ModuleRules
 		// Dependents of Engine keep linking what moved to these modules.
 		PublicLinkDependencyModuleNames.AddRange([
 			"EngineCore",
+			"RenderScene",
 			"ShaderCompiling",
 		]);
 

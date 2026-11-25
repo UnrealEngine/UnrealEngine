@@ -1,0 +1,37 @@
+---
+name: 'RenderScene'
+purpose: 'The render side''s types for scene content: what the game side fills in and the renderer draws.'
+status: 'experimental'
+status_remark: 'new: holds the view uniform buffers, grows as scene types move down from Engine and RenderCore'
+---
+
+## Purpose
+
+RenderScene is what a scene is to the renderer. The game side creates and updates these types, the renderer reads
+them, and shaders are written against them. It is types and the code that implements them; nothing here draws.
+
+Today it holds the `View` and `InstancedView` uniform buffers, so shaders can be compiled without Engine.
+
+## Where we are going
+
+- From RenderCore: scene data, primitive and light ids, GBuffer info, distance field support.
+- From Engine: the core of the scene view (matrices, rects, filling the view buffer), mesh render resources,
+  vertex factories, and the uniform buffers Engine fills and Renderer reads.
+- The interface the game side uses to hand a frame to a renderer.
+
+## Dependencies
+
+- Core, RHI and RenderCore. It must not depend on Renderer, EngineCore or Engine.
+- EngineCore (game side) and Renderer (render side) both depend on it and not on each other.
+
+## Adding new code
+
+- Is it a UObject or does it reference one? Then it belongs on the game side, in EngineCore or above.
+- Does it draw or own a render pass? Then it belongs in Renderer.
+- Is it useful without a scene? Then it belongs in RenderCore.
+
+## See also
+
+- `../RenderCore/README.md` - how to render.
+- `../Renderer/README.md` - the scene renderer.
+- `../EngineCore` - the game side driving rendering.

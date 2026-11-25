@@ -64,9 +64,6 @@ uint32 FTesselatedScreenRectangleIndexBuffer::NumPrimitives() const
 /** We don't need a vertex buffer as we can compute the vertex attributes in the VS */
 static TGlobalResource<FTesselatedScreenRectangleIndexBuffer> GTesselatedScreenRectangleIndexBuffer;
 
-
-IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDrawRectangleParameters, "DrawRectangleParameters");
-
 static TAutoConsoleVariable<int32> CVarDrawRectangleOptimization(
 	TEXT("r.DrawRectangleOptimization"),
 	1,
