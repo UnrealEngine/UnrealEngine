@@ -4,7 +4,7 @@
 
 #include "Misc/Build.h"
 
-#if WITH_AUTOMATION_WORKER && WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Assets/VerseMaterialReflection.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -1099,4 +1099,4 @@ inline void GetUnscannedLevelPackages(const UEntityWorldMetaData& InWorldMetaDat
 #endif
 #define UE_ENTITY_METADATA_SAVING_TEST_SETTINGS() UE_ENTITY_METADATA_SAVING_TEST_SETTINGS_WITH(true, true)
 
-#endif // WITH_AUTOMATION_WORKER && WITH_EDITOR
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
