@@ -70,7 +70,17 @@ void FPossessableComponentBridge::HandlePawnControllerChanged(APawn* OwnerPawn, 
 	ensure(Pawn == OwnerPawn);
 	if (OwnerPawn && OldController && PossessableComponent.IsValid())
 	{
-		if (verse::agent* OldAgent = verse::agent::GetAgentForController(OwnerPawn->GetWorld(), OldController))
+		verse::agent* OldAgent = verse::agent::GetAgentForController(OwnerPawn->GetWorld(), OldController);
+		if (OldAgent == nullptr)
+		{
+			// An agent that no longer maps to its controller, such as a player who left, still possesses the entity.
+			const TOptional<TNonNullPtr<verse::agent>>& PossessingAgent = PossessableComponent->GetPossessingAgent();
+			if (PossessingAgent.IsSet() && IsValid(PossessingAgent.GetValue().Get()))
+			{
+				OldAgent = PossessingAgent.GetValue().Get();
+			}
+		}
+		if (OldAgent)
 		{
 			if (verse::possessor_component* PossessorComponent = OldAgent->GetComponentByType<verse::possessor_component>())
 			{
