@@ -4,20 +4,26 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AssetOperations/NiagaraScriptAssetOperations.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Templates/UnrealTemplate.h"
 #include "EdGraphSchema_Niagara.h"
+#include "Misc/ScopeExit.h"
+#include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
+#include "NiagaraNodeParameterMapSet.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraTypes.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UpgradeNiagaraScriptResults.h"
+#include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
 /**
@@ -130,6 +136,95 @@ void FNiagaraFunctionCallNodeSpec::Define()
 			TestTrue(TEXT("The kept parameter map output pin stays linked to the stack chain"), NewOutputPin->LinkedTo.Contains(OutputMapPin));
 			TestTrue(TEXT("The downstream pin links back to the kept output pin"), OutputMapPin->LinkedTo.Contains(NewOutputPin));
 		}
+	});
+
+	/**
+	 * When the called script no longer has an input, updating the node's override pins removes the obsolete override and
+	 * the nodes that fed it. A removed data interface input must be announced through OnDataInterfacesRemoved, once, with
+	 * the owning graph and only the removed data interfaces, so that open views (curve selection and other shared-input
+	 * users) drop their references to the removed objects instead of keeping stale ones.
+	 */
+	It(TEXT("ObsoleteDataInterfaceInputRemovalNotifies"), [this]()
+	{
+		TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+		UNiagaraNodeOutput* CalleeOutputNode = nullptr;
+		CalleeScript.Reset(CreateModuleScript(CalleeOutputNode));
+		UNiagaraNodeOutput* CallerOutputNode = nullptr;
+		CallerScript.Reset(CreateModuleScript(CallerOutputNode));
+		UNiagaraGraph* CallerGraph = CastChecked<UNiagaraScriptSource>(CallerScript->GetLatestSource())->NodeGraph;
+
+		// Caller graph: input map -> function call (module script without inputs) -> output map, as in a script stack.
+		UEdGraphPin* OutputMapPin = FNiagaraStackGraphUtilities::GetParameterMapInputPin(*CallerOutputNode);
+		if (!TestNotNull(TEXT("The caller output node has a parameter map input"), OutputMapPin) ||
+			!TestEqual(TEXT("The caller output node is linked to the input node"), OutputMapPin->LinkedTo.Num(), 1))
+		{
+			return;
+		}
+		UEdGraphPin* InputMapPin = OutputMapPin->LinkedTo[0];
+		OutputMapPin->BreakAllPinLinks();
+
+		FGraphNodeCreator<UNiagaraNodeFunctionCall> CallNodeCreator(*CallerGraph);
+		UNiagaraNodeFunctionCall* CallNode = CallNodeCreator.CreateNode();
+		CallNode->FunctionScript = CalleeScript.Get();
+		CallNodeCreator.Finalize();
+
+		UEdGraphPin* CallInputPin = FindLiveParameterMapPin(*CallNode, EGPD_Input);
+		UEdGraphPin* CallOutputPin = FindLiveParameterMapPin(*CallNode, EGPD_Output);
+		if (!TestNotNull(TEXT("The call node gets a parameter map input from its module script"), CallInputPin) ||
+			!TestNotNull(TEXT("The call node gets a parameter map output from its module script"), CallOutputPin))
+		{
+			return;
+		}
+		CallInputPin->MakeLinkTo(InputMapPin);
+		CallOutputPin->MakeLinkTo(OutputMapPin);
+
+		// Overrides left behind for inputs the script no longer has: a curve data interface and a plain float.
+		const FNiagaraParameterHandle CurveHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle(TEXT("ObsoleteCurve")), CallNode);
+		UEdGraphPin& CurveOverridePin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(
+			*CallNode, CurveHandle, FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), FGuid(), FGuid());
+		UNiagaraDataInterface* CurveDataInterface = nullptr;
+		FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(CurveOverridePin, UNiagaraDataInterfaceCurve::StaticClass(), TEXT("ObsoleteCurve"), CurveDataInterface);
+		const FNiagaraParameterHandle FloatHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle(TEXT("ObsoleteFloat")), CallNode);
+		FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*CallNode, FloatHandle, FNiagaraTypeDefinition::GetFloatDef(), FGuid(), FGuid());
+
+		UNiagaraNodeInput* CurveInputNode = CurveDataInterface != nullptr ? Cast<UNiagaraNodeInput>(CurveDataInterface->GetOuter()) : nullptr;
+		UNiagaraNodeParameterMapSet* OverrideNode = FNiagaraStackGraphUtilities::GetStackFunctionOverrideNode(*CallNode);
+		if (!TestNotNull(TEXT("The curve override has a data interface"), CurveDataInterface) ||
+			!TestNotNull(TEXT("The curve data interface belongs to an input node"), CurveInputNode) ||
+			!TestTrue(TEXT("The curve input node is in the caller graph"), CallerGraph->Nodes.Contains(CurveInputNode)) ||
+			!TestNotNull(TEXT("The call node has an override node"), OverrideNode))
+		{
+			return;
+		}
+
+		int32 Notifications = 0;
+		const UNiagaraGraph* NotifiedGraph = nullptr;
+		TArray<UNiagaraDataInterface*> NotifiedDataInterfaces;
+		bool bInputNodeGoneAtNotification = false;
+		const FDelegateHandle RemovalHandle = UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddLambda(
+			[&Notifications, &NotifiedGraph, &NotifiedDataInterfaces, &bInputNodeGoneAtNotification, CallerGraph, CurveInputNode](const UNiagaraGraph& ChangedGraph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces)
+			{
+				++Notifications;
+				NotifiedGraph = &ChangedGraph;
+				NotifiedDataInterfaces = RemovedDataInterfaces;
+				bInputNodeGoneAtNotification = !CallerGraph->Nodes.Contains(CurveInputNode);
+			});
+		ON_SCOPE_EXIT
+		{
+			UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Remove(RemovalHandle);
+		};
+
+		CallNode->UpdateOverridePins(FNiagaraScriptVersionUpgradeContext());
+
+		TestFalse(TEXT("The obsolete curve input node is removed from the graph"), CallerGraph->Nodes.Contains(CurveInputNode));
+		TestEqual(TEXT("Removing the obsolete data interface input notifies exactly once"), Notifications, 1);
+		TestTrue(TEXT("The notification names the caller graph"), NotifiedGraph == CallerGraph);
+		TestTrue(TEXT("The notification lists only the removed curve data interface"), NotifiedDataInterfaces == TArray<UNiagaraDataInterface*>{ CurveDataInterface });
+		TestTrue(TEXT("The notification follows the removal of the input node"), bInputNodeGoneAtNotification);
 	});
 }
 
