@@ -1814,6 +1814,7 @@ void FScene::SetSceneUniformsNoRenderer(const FScene* Scene, FSceneUniformBuffer
 	SceneUniforms.Set(SceneUB::PhysicsField, FPhysicsFieldSceneExtension::GetSceneParameters(Scene));
 	SceneUniforms.Set(SceneUB::SkyLight, FReflectionEnvironmentSceneExtension::GetSceneParameters(Scene));
 	SceneUniforms.Set(SceneUB::DirectionalLight, FDirectionalLightSceneExtension::GetSceneParameters(Scene));
+	SceneUniforms.Set(SceneUB::VolumetricLightmap, FVolumetricLightmapSceneExtension::GetSceneParameters(Scene));
 }
 
 void FScene::AddHairStrands(FHairStrandsInstance* Proxy)

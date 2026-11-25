@@ -4,9 +4,99 @@
 
 #include "RenderingThread.h"
 #include "Rendering/StaticLightingSystemInterface.h"
+#include "RHIStaticStates.h"
 #include "ScenePrivate.h"
+#include "TextureFallbacks.h"
 
 IMPLEMENT_SCENE_EXTENSION(FVolumetricLightmapSceneExtension);
+
+static void GetDefaultVolumetricLightmapSceneParameters(FVolumetricLightmapSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
+{
+	OutParameters = FVolumetricLightmapSceneExtension::GetSceneParameters(nullptr);
+}
+
+IMPLEMENT_SCENE_UB_STRUCT(FVolumetricLightmapSceneParameters, VolumetricLightmap, GetDefaultVolumetricLightmapSceneParameters);
+
+ISceneExtensionRenderer* FVolumetricLightmapSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	return new FRenderer(InSceneRenderer);
+}
+
+FVolumetricLightmapSceneParameters FVolumetricLightmapSceneExtension::GetSceneParameters(const FScene* InScene)
+{
+	FVolumetricLightmapSceneParameters Parameters;
+
+	FRHISamplerState* BilinearClampSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	Parameters.BrickAmbientVectorSampler = BilinearClampSampler;
+	Parameters.TextureSampler0 = BilinearClampSampler;
+	Parameters.TextureSampler1 = BilinearClampSampler;
+	Parameters.TextureSampler2 = BilinearClampSampler;
+	Parameters.TextureSampler3 = BilinearClampSampler;
+	Parameters.TextureSampler4 = BilinearClampSampler;
+	Parameters.TextureSampler5 = BilinearClampSampler;
+	Parameters.SkyBentNormalTextureSampler = BilinearClampSampler;
+	Parameters.DirectionalLightShadowingTextureSampler = BilinearClampSampler;
+
+	const FVolumetricLightmapSceneExtension* Extension = InScene ? &InScene->GetExtension<FVolumetricLightmapSceneExtension>() : nullptr;
+	if (!Extension || !Extension->HasData())
+	{
+		FRHITexture* BlackVolume = OrBlack3DIfNull(nullptr);
+
+		Parameters.IndirectionTexture = OrBlack3DUintIfNull(nullptr);
+		Parameters.BrickAmbientVector = BlackVolume;
+		Parameters.BrickSHCoefficients0 = BlackVolume;
+		Parameters.BrickSHCoefficients1 = BlackVolume;
+		Parameters.BrickSHCoefficients2 = BlackVolume;
+		Parameters.BrickSHCoefficients3 = BlackVolume;
+		Parameters.BrickSHCoefficients4 = BlackVolume;
+		Parameters.BrickSHCoefficients5 = BlackVolume;
+		Parameters.SkyBentNormalBrickTexture = BlackVolume;
+		Parameters.DirectionalLightShadowingBrickTexture = BlackVolume;
+
+		Parameters.WorldToUVScale = FVector3f::ZeroVector;
+		Parameters.WorldToUVAdd = FVector3f::ZeroVector;
+		Parameters.IndirectionTextureSize = FVector3f::ZeroVector;
+		Parameters.BrickSize = 0;
+		Parameters.BrickTexelSize = FVector3f::ZeroVector;
+		return Parameters;
+	}
+
+	const FPrecomputedVolumetricLightmap* LevelVolumetricLightmap = Extension->GetLevelVolumetricLightmap();
+	const FPrecomputedVolumetricLightmapData* VolumetricLightmapData = LevelVolumetricLightmap->Data;
+
+	// The editor's lighting preview lightmap has its own bricks; the level lightmaps share the brick atlas.
+	const bool bHasOwnBricks = LevelVolumetricLightmap != &Extension->GlobalVolumetricLightmap;
+	const FVolumetricLightmapBasicBrickDataLayers& OwnBrickData = VolumetricLightmapData->BrickData;
+	const FVolumetricLightmapBasicBrickDataLayers& AtlasBrickData = GVolumetricLightmapBrickAtlas.TextureSet;
+	const FVolumetricLightmapBasicBrickDataLayers& BrickData = bHasOwnBricks ? OwnBrickData : AtlasBrickData;
+	const FVector BrickDimensions = bHasOwnBricks ? FVector(VolumetricLightmapData->BrickDataDimensions) : FVector(GVolumetricLightmapBrickAtlas.TextureSet.BrickDataDimensions);
+
+	Parameters.IndirectionTexture = OrBlack3DUintIfNull(VolumetricLightmapData->IndirectionTexture.Texture);
+	Parameters.BrickAmbientVector = OrBlack3DIfNull(BrickData.AmbientVector.Texture);
+	Parameters.BrickSHCoefficients0 = OrBlack3DIfNull(BrickData.SHCoefficients[0].Texture);
+	Parameters.BrickSHCoefficients1 = OrBlack3DIfNull(BrickData.SHCoefficients[1].Texture);
+	Parameters.BrickSHCoefficients2 = OrBlack3DIfNull(BrickData.SHCoefficients[2].Texture);
+	Parameters.BrickSHCoefficients3 = OrBlack3DIfNull(BrickData.SHCoefficients[3].Texture);
+	Parameters.BrickSHCoefficients4 = OrBlack3DIfNull(BrickData.SHCoefficients[4].Texture);
+	Parameters.BrickSHCoefficients5 = OrBlack3DIfNull(BrickData.SHCoefficients[5].Texture);
+	Parameters.SkyBentNormalBrickTexture = OrBlack3DIfNull(BrickData.SkyBentNormal.Texture);
+	Parameters.DirectionalLightShadowingBrickTexture = OrBlack3DIfNull(BrickData.DirectionalLightShadowing.Texture);
+
+	const FBox VolumeBounds = VolumetricLightmapData->GetBounds();
+	const FVector InvVolumeSize = VolumeBounds.GetSize().Reciprocal();
+
+	Parameters.WorldToUVScale = (FVector3f)InvVolumeSize;
+	Parameters.WorldToUVAdd = FVector3f(-VolumeBounds.Min * InvVolumeSize);
+	Parameters.IndirectionTextureSize = FVector3f(VolumetricLightmapData->IndirectionTextureDimensions);
+	Parameters.BrickSize = VolumetricLightmapData->BrickSize;
+	Parameters.BrickTexelSize = (FVector3f)BrickDimensions.Reciprocal();
+	return Parameters;
+}
+
+void FVolumetricLightmapSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
+{
+	SceneUniforms.Set(SceneUB::VolumetricLightmap, GetSceneParameters(&Scene));
+}
 
 void FVolumetricLightmapSceneExtension::AddLevelVolume(FRHICommandListImmediate& RHICmdList, const FPrecomputedVolumetricLightmap* InVolume, EShadingPath ShadingPath, bool bIsPersistentLevel)
 {

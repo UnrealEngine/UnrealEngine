@@ -272,6 +272,7 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, ProbeValid)
 
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionsParameters)
 		SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCaptureData)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
@@ -392,6 +393,7 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	ParametersPS->VirtualVoxel = VirtualVoxelResources.UniformBuffer;
 	ParametersPS->HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 	ParametersPS->ViewUniformBuffer = View.ViewUniformBuffer;
+	ParametersPS->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 	ParametersPS->ReflectionCaptureData = View.ReflectionCaptureUniformBuffer;
 	ParametersPS->ReflectionsParameters = CreateReflectionUniformBuffer(GraphBuilder, View);
 	ParametersPS->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;

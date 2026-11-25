@@ -51,6 +51,7 @@ TGlobalResource<FSpriteIndexBuffer<GQuadsPerVisualizeInstance>> GVisualizeQuadIn
 
 BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeVolumetricLightmapParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER(FVector3f, DiffuseColor)
 	SHADER_PARAMETER(float, VisualizationRadiusScale)
 	SHADER_PARAMETER(float, VisualizationMinScreenFraction)
@@ -101,7 +102,7 @@ void FVolumetricLightmapSceneExtension::RenderVisualization(
 	const FSceneViewFamily& ViewFamily,
 	const FSceneTextures& SceneTextures) const
 {
-	if (!ViewFamily.EngineShowFlags.VisualizeVolumetricLightmap)
+	if (!ViewFamily.EngineShowFlags.VisualizeVolumetricLightmap || !ViewFamily.EngineShowFlags.VolumetricLightmap)
 	{
 		return;
 	}
@@ -133,6 +134,7 @@ void FVolumetricLightmapSceneExtension::RenderVisualization(
 		}
 
 		PassParameters->Common.View = View.ViewUniformBuffer;
+		PassParameters->Common.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		PassParameters->Common.VisualizationRadiusScale = GVolumetricLightmapVisualizationRadiusScale;
 		PassParameters->Common.VisualizationMinScreenFraction = GVolumetricLightmapVisualizationMinScreenFraction;
 

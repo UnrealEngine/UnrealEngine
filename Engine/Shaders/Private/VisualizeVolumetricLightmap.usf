@@ -29,25 +29,25 @@ void VisualizeVolumetricLightmapVS(
 {
 	uint EffectiveInstanceId = InstanceId * QUADS_PER_INSTANCE + VertexId / 4;
 
-	uint3 NumHighestDensityCells = View.VolumetricLightmapIndirectionTextureSize * View.VolumetricLightmapBrickSize;
+	uint3 NumHighestDensityCells = Scene.VolumetricLightmap.IndirectionTextureSize * Scene.VolumetricLightmap.BrickSize;
 
 	uint3 CellVector = uint3(
 		EffectiveInstanceId % NumHighestDensityCells.x,
 		(EffectiveInstanceId / NumHighestDensityCells.x) % NumHighestDensityCells.y,
 		EffectiveInstanceId / (NumHighestDensityCells.x * NumHighestDensityCells.y));
 
-	float3 IndirectionTextureTexelCoordinate = CellVector / View.VolumetricLightmapBrickSize;
-	float4 BrickOffsetAndSize = View.VolumetricLightmapIndirectionTexture.Load(int4(IndirectionTextureTexelCoordinate, 0));
+	float3 IndirectionTextureTexelCoordinate = CellVector / Scene.VolumetricLightmap.BrickSize;
+	float4 BrickOffsetAndSize = Scene.VolumetricLightmap.IndirectionTexture.Load(int4(IndirectionTextureTexelCoordinate, 0));
 
-	float PaddedBrickSize = View.VolumetricLightmapBrickSize + 1;
-	float3 LocalCellPosition = frac(IndirectionTextureTexelCoordinate / BrickOffsetAndSize.w) * View.VolumetricLightmapBrickSize;
-	Output.BrickUVs = (BrickOffsetAndSize.xyz * PaddedBrickSize + LocalCellPosition + .5f) * View.VolumetricLightmapBrickTexelSize;
+	float PaddedBrickSize = Scene.VolumetricLightmap.BrickSize + 1;
+	float3 LocalCellPosition = frac(IndirectionTextureTexelCoordinate / BrickOffsetAndSize.w) * Scene.VolumetricLightmap.BrickSize;
+	Output.BrickUVs = (BrickOffsetAndSize.xyz * PaddedBrickSize + LocalCellPosition + .5f) * Scene.VolumetricLightmap.BrickTexelSize;
 
 	float3 GridLocalCellPosition = round(LocalCellPosition);
 	bool bValidCell = all(abs(LocalCellPosition - GridLocalCellPosition) < .01f);
 
-	Output.CellSphere.xyz = (CellVector / (float3)NumHighestDensityCells - View.VolumetricLightmapWorldToUVAdd) / View.VolumetricLightmapWorldToUVScale;
-	float DetailVoxelWorldSize = 1.0f / ((float)View.VolumetricLightmapIndirectionTextureSize.x * View.VolumetricLightmapWorldToUVScale.x);
+	Output.CellSphere.xyz = (CellVector / (float3)NumHighestDensityCells - Scene.VolumetricLightmap.WorldToUVAdd) / Scene.VolumetricLightmap.WorldToUVScale;
+	float DetailVoxelWorldSize = 1.0f / ((float)Scene.VolumetricLightmap.IndirectionTextureSize.x * Scene.VolumetricLightmap.WorldToUVScale.x);
 	// Set visualization sphere radius as a fraction of the corresponding brick's world space size
 	Output.CellSphere.w = BrickOffsetAndSize.w * DetailVoxelWorldSize * VisualizationRadiusScale;
 	

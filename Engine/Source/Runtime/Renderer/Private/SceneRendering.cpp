@@ -1252,64 +1252,6 @@ void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShade
 	check(ViewUniformShaderParameters.SobolSamplingTexture);
 }
 
-void SetupPrecomputedVolumetricLightmapUniformBufferParameters(const FScene* Scene, FEngineShowFlags EngineShowFlags, FViewUniformShaderParameters& ViewUniformShaderParameters)
-{
-	const FVolumetricLightmapSceneExtension* VolumetricLightmapExtension = Scene ? &Scene->GetExtension<FVolumetricLightmapSceneExtension>() : nullptr;
-	if (VolumetricLightmapExtension && VolumetricLightmapExtension->HasData() && EngineShowFlags.VolumetricLightmap)
-	{
-		const FPrecomputedVolumetricLightmapData* VolumetricLightmapData = VolumetricLightmapExtension->GetLevelVolumetricLightmap()->Data;
-
-		FVector BrickDimensions;
-		const FVolumetricLightmapBasicBrickDataLayers* BrickData = nullptr;
-
-#if WITH_EDITOR
-		if (FStaticLightingSystemInterface::GetPrecomputedVolumetricLightmap(Scene->GetWorld()))
-		{
-			BrickDimensions = FVector(VolumetricLightmapData->BrickDataDimensions);
-			BrickData = &VolumetricLightmapData->BrickData;
-		}
-		else
-#endif
-		{
-			BrickDimensions = FVector(GVolumetricLightmapBrickAtlas.TextureSet.BrickDataDimensions);
-			BrickData = &GVolumetricLightmapBrickAtlas.TextureSet;
-		}
-
-		ViewUniformShaderParameters.VolumetricLightmapIndirectionTexture = OrBlack3DUintIfNull(VolumetricLightmapData->IndirectionTexture.Texture);
-		ViewUniformShaderParameters.VolumetricLightmapBrickAmbientVector = OrBlack3DIfNull(BrickData->AmbientVector.Texture);
-		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients0 = OrBlack3DIfNull(BrickData->SHCoefficients[0].Texture);
-		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients1 = OrBlack3DIfNull(BrickData->SHCoefficients[1].Texture);
-		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients2 = OrBlack3DIfNull(BrickData->SHCoefficients[2].Texture);
-		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients3 = OrBlack3DIfNull(BrickData->SHCoefficients[3].Texture);
-		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients4 = OrBlack3DIfNull(BrickData->SHCoefficients[4].Texture);
-		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients5 = OrBlack3DIfNull(BrickData->SHCoefficients[5].Texture);
-		ViewUniformShaderParameters.SkyBentNormalBrickTexture = OrBlack3DIfNull(BrickData->SkyBentNormal.Texture);
-		ViewUniformShaderParameters.DirectionalLightShadowingBrickTexture = OrBlack3DIfNull(BrickData->DirectionalLightShadowing.Texture);
-
-		const FBox VolumeBounds = VolumetricLightmapData->GetBounds();
-		const FVector VolumeSize = VolumeBounds.GetSize();
-		const FVector InvVolumeSize = VolumeSize.Reciprocal();
-
-		const FVector InvBrickDimensions = BrickDimensions.Reciprocal();
-
-		ViewUniformShaderParameters.VolumetricLightmapWorldToUVScale = (FVector3f)InvVolumeSize;
-		ViewUniformShaderParameters.VolumetricLightmapWorldToUVAdd = FVector3f(-VolumeBounds.Min * InvVolumeSize);
-		ViewUniformShaderParameters.VolumetricLightmapIndirectionTextureSize = FVector3f(VolumetricLightmapData->IndirectionTextureDimensions);
-		ViewUniformShaderParameters.VolumetricLightmapBrickSize = VolumetricLightmapData->BrickSize;
-		ViewUniformShaderParameters.VolumetricLightmapBrickTexelSize = (FVector3f)InvBrickDimensions;
-	}
-	else
-	{
-		// Resources are initialized in FViewUniformShaderParameters ctor, only need to set defaults for non-resource types
-
-		ViewUniformShaderParameters.VolumetricLightmapWorldToUVScale = FVector3f::ZeroVector;
-		ViewUniformShaderParameters.VolumetricLightmapWorldToUVAdd = FVector3f::ZeroVector;
-		ViewUniformShaderParameters.VolumetricLightmapIndirectionTextureSize = FVector3f::ZeroVector;
-		ViewUniformShaderParameters.VolumetricLightmapBrickSize = 0;
-		ViewUniformShaderParameters.VolumetricLightmapBrickTexelSize = FVector3f::ZeroVector;
-	}
-}
-
 FIntPoint FViewInfo::GetSecondaryViewRectSize() const
 {
 	return FIntPoint(
@@ -1523,6 +1465,7 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 	const FSceneTexturesConfig& SceneTexturesConfig = GetSceneTexturesConfig();
 
 	ViewUniformShaderParameters.IndirectLightingCacheShowFlag = Family->EngineShowFlags.IndirectLightingCache;
+	ViewUniformShaderParameters.VolumetricLightmapShowFlag = Family->EngineShowFlags.VolumetricLightmap;
 
 	FScene* Scene = nullptr;
 
@@ -1794,9 +1737,25 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 
 	SetupVolumetricFogUniformBufferParameters(ViewUniformShaderParameters);
 
-	SetupPrecomputedVolumetricLightmapUniformBufferParameters(Scene, Family->EngineShowFlags, ViewUniformShaderParameters);
-
 	{
+		const FScene* VolumetricLightmapScene = Family->EngineShowFlags.VolumetricLightmap ? Scene : nullptr;
+		const FVolumetricLightmapSceneParameters VolumetricLightmap = FVolumetricLightmapSceneExtension::GetSceneParameters(VolumetricLightmapScene);
+		ViewUniformShaderParameters.VolumetricLightmapWorldToUVScale = VolumetricLightmap.WorldToUVScale;
+		ViewUniformShaderParameters.VolumetricLightmapWorldToUVAdd = VolumetricLightmap.WorldToUVAdd;
+		ViewUniformShaderParameters.VolumetricLightmapIndirectionTextureSize = VolumetricLightmap.IndirectionTextureSize;
+		ViewUniformShaderParameters.VolumetricLightmapBrickSize = VolumetricLightmap.BrickSize;
+		ViewUniformShaderParameters.VolumetricLightmapBrickTexelSize = VolumetricLightmap.BrickTexelSize;
+		ViewUniformShaderParameters.VolumetricLightmapIndirectionTexture = VolumetricLightmap.IndirectionTexture;
+		ViewUniformShaderParameters.VolumetricLightmapBrickAmbientVector = VolumetricLightmap.BrickAmbientVector;
+		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients0 = VolumetricLightmap.BrickSHCoefficients0;
+		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients1 = VolumetricLightmap.BrickSHCoefficients1;
+		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients2 = VolumetricLightmap.BrickSHCoefficients2;
+		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients3 = VolumetricLightmap.BrickSHCoefficients3;
+		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients4 = VolumetricLightmap.BrickSHCoefficients4;
+		ViewUniformShaderParameters.VolumetricLightmapBrickSHCoefficients5 = VolumetricLightmap.BrickSHCoefficients5;
+		ViewUniformShaderParameters.SkyBentNormalBrickTexture = VolumetricLightmap.SkyBentNormalBrickTexture;
+		ViewUniformShaderParameters.DirectionalLightShadowingBrickTexture = VolumetricLightmap.DirectionalLightShadowingBrickTexture;
+
 		const FDirectionalLightSceneParameters DirectionalLight = FDirectionalLightSceneExtension::GetSceneParameters(Scene);
 		ViewUniformShaderParameters.DirectionalLightColor = DirectionalLight.Color;
 		ViewUniformShaderParameters.DirectionalLightDirection = DirectionalLight.Direction;

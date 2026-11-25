@@ -242,6 +242,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER(uint32, NumLightDirectionData)
 		SHADER_PARAMETER(uint32, SkyLightMode)
 		SHADER_PARAMETER(float, CapsuleIndirectConeAngle)
@@ -1087,6 +1088,7 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 
 			FComputeLightDirectionFromVolumetricLightmapCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComputeLightDirectionFromVolumetricLightmapCS::FParameters>();
 			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 			PassParameters->NumLightDirectionData = NumLightDataElements;
 			PassParameters->SkyLightMode = SkyLightMode;
 			PassParameters->CapsuleIndirectConeAngle = GCapsuleIndirectConeAngle;

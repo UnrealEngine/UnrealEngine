@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "PrecomputedVolumetricLightmap.h"
 #include "SceneExtensions.h"
+#include "SceneUniformBuffer.h"
+#include "ShaderParameterMacros.h"
 
 class FRDGBuilder;
 class FRHICommandListImmediate;
@@ -26,6 +28,40 @@ public:
 	uint32 LastUsedSceneFrameNumber;
 };
 
+/**
+ * Scene UB block of the scene's volumetric lightmap (Scene.VolumetricLightmap.*).
+ * Black textures and zero constants when the scene has no lightmap data.
+ * The block is the same for every view of the scene, including views that hide the volumetric lightmap.
+ */
+BEGIN_SHADER_PARAMETER_STRUCT(FVolumetricLightmapSceneParameters, RENDERER_API)
+	SHADER_PARAMETER(FVector3f, WorldToUVScale)
+	SHADER_PARAMETER(FVector3f, WorldToUVAdd)
+	SHADER_PARAMETER(FVector3f, IndirectionTextureSize)
+	SHADER_PARAMETER(float, BrickSize)
+	SHADER_PARAMETER(FVector3f, BrickTexelSize)
+	SHADER_PARAMETER_TEXTURE(Texture3D<uint4>, IndirectionTexture)
+	SHADER_PARAMETER_TEXTURE(Texture3D, BrickAmbientVector)
+	SHADER_PARAMETER_TEXTURE(Texture3D, BrickSHCoefficients0)
+	SHADER_PARAMETER_TEXTURE(Texture3D, BrickSHCoefficients1)
+	SHADER_PARAMETER_TEXTURE(Texture3D, BrickSHCoefficients2)
+	SHADER_PARAMETER_TEXTURE(Texture3D, BrickSHCoefficients3)
+	SHADER_PARAMETER_TEXTURE(Texture3D, BrickSHCoefficients4)
+	SHADER_PARAMETER_TEXTURE(Texture3D, BrickSHCoefficients5)
+	SHADER_PARAMETER_TEXTURE(Texture3D, SkyBentNormalBrickTexture)
+	SHADER_PARAMETER_TEXTURE(Texture3D, DirectionalLightShadowingBrickTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, BrickAmbientVectorSampler)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler0)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler1)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler2)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler3)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler4)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler5)
+	SHADER_PARAMETER_SAMPLER(SamplerState, SkyBentNormalTextureSampler)
+	SHADER_PARAMETER_SAMPLER(SamplerState, DirectionalLightShadowingTextureSampler)
+END_SHADER_PARAMETER_STRUCT()
+
+DECLARE_SCENE_UB_STRUCT(FVolumetricLightmapSceneParameters, VolumetricLightmap, RENDERER_API)
+
 /** The precomputed volumetric lightmaps of a scene's levels. */
 class FVolumetricLightmapSceneExtension final : public ISceneExtension
 {
@@ -35,6 +71,10 @@ public:
 	FVolumetricLightmapSceneExtension(FScene& InScene);
 
 	static bool ShouldCreateExtension(FScene& InScene) { return true; }
+
+	//~ Begin ISceneExtension Interface.
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+	//~ End ISceneExtension Interface.
 
 	/** Game thread: the level volume is added / removed on the render thread. */
 	void AddPrecomputedVolumetricLightmap(const FPrecomputedVolumetricLightmap* Volume, bool bIsPersistentLevel);
@@ -47,6 +87,9 @@ public:
 	/** Whether the scene has volumetric lightmap data; tolerates a null scene. */
 	static bool HasVolumetricLightmap(const FScene* InScene);
 
+	/** The VolumetricLightmap block values of the scene's lightmap data; black textures and zero constants when the scene is null or has no data. */
+	static FVolumetricLightmapSceneParameters GetSceneParameters(const FScene* InScene);
+
 	/** Render thread. Every 10th scene frame, drops the interpolations unused for 100 frames. */
 	void TrimCPUInterpolationCache();
 
@@ -56,6 +99,21 @@ public:
 	TMap<FVector, FVolumetricLightmapInterpolation> CPUInterpolationCache;
 
 private:
+	class FRenderer final : public ISceneExtensionRenderer
+	{
+		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FVolumetricLightmapSceneExtension);
+
+	public:
+		FRenderer(FSceneRendererBase& InSceneRenderer)
+			: ISceneExtensionRenderer(InSceneRenderer)
+		{
+		}
+
+		//~ Begin ISceneExtensionRenderer Interface.
+		virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) override;
+		//~ End ISceneExtensionRenderer Interface.
+	};
+
 	void AddLevelVolume   (FRHICommandListImmediate& RHICmdList, const class FPrecomputedVolumetricLightmap* InVolume, EShadingPath ShadingPath, bool bIsPersistentLevel);
 	void RemoveLevelVolume(FRHICommandListImmediate& RHICmdList, const class FPrecomputedVolumetricLightmap* InVolume);
 
