@@ -274,7 +274,11 @@ TArray<const UClass*> Rules::GetComponentRecordRulesClasses()
 	TArray<const UClass*> Classes;
 	for (const TUniquePtr<Rules::FComponentRulesEntry>& Entry : GetComponentRules())
 	{
-		if (const UClass* RegisteredClass = Entry->GetComponentClass ? Entry->GetComponentClass() : nullptr)
+		if (!Entry->GetComponentClass)
+		{
+			continue;
+		}
+		if (const UClass* RegisteredClass = Entry->GetComponentClass())
 		{
 			Classes.AddUnique(RegisteredClass);
 		}

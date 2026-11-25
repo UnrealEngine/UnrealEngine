@@ -150,7 +150,7 @@ static bool IsValueSetAtLevel(const Record::FComponentLevel& InComponentLevel, c
 		}
 		// A struct on the way, not set whole: go down into it
 		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		Struct = StructProperty != nullptr ? StructProperty->Struct : nullptr;
+		Struct = StructProperty != nullptr ? StructProperty->Struct.Get() : nullptr;
 	}
 	return false;
 }
