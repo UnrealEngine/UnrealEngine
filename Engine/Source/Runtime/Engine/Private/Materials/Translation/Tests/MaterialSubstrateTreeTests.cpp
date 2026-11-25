@@ -4,6 +4,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Containers/ArrayView.h"
+#include "Engine/SpecularProfile.h"
+#include "Engine/SubsurfaceProfile.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
@@ -12,6 +15,7 @@
 #include "Materials/MaterialExpressionStaticSwitch.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "RenderUtils.h"
+#include "UObject/Package.h"
 
 // Tests of the Substrate tree the translator builds from the Substrate nodes the expressions emit: each builds a front
 // material by hand and checks the Substrate calls the tree of each compilation context translates to.
@@ -20,6 +24,17 @@ namespace UE::MaterialSubstrateTreeTests
 	using namespace UE::MaterialTranslationTests;
 
 	static const EMaterialTranslatorProfile GProfiles[] = { EMaterialTranslatorProfile::Standard, EMaterialTranslatorProfile::Compatibility };
+
+	// Returns the translator profiles to test, none when Substrate is disabled: the test is then skipped.
+	static TConstArrayView<EMaterialTranslatorProfile> GetProfilesIfSubstrateEnabled(FAutomationTestBase& Test)
+	{
+		if (!Substrate::IsSubstrateEnabled())
+		{
+			Test.AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+			return {};
+		}
+		return GProfiles;
+	}
 
 	static int32 CountOccurrences(const FString& Text, const TCHAR* SubString)
 	{
@@ -50,7 +65,29 @@ namespace UE::MaterialSubstrateTreeTests
 		// Number of closures of the default tree. The translator blends the parameters of the operators of a tree whose
 		// closures don't fit the budget of the platform, down to a single closure.
 		int32 NumClosures = 0;
+
+		// The uniforms of the material.
+		FUniformExpressionSet Uniforms;
 	};
+
+	// Returns the default value of each scalar parameter of the given name.
+	static TArray<float> GetScalarParameterDefaults(const FUniformExpressionSet& Uniforms, FName Name)
+	{
+		// The set has no numeric parameter count accessor. Adding a parameter no material has to a copy returns the count.
+		FUniformExpressionSet CountProbe = Uniforms;
+		const int32 NumNumericParameters = CountProbe.FindOrAddNumericParameter(EMaterialParameterType::Scalar, FMaterialParameterInfo(TEXT("__MaterialSubstrateTreeTestCountProbe__")), MAX_uint32);
+
+		TArray<float> Defaults;
+		for (int32 ParameterIndex = 0; ParameterIndex < NumNumericParameters; ++ParameterIndex)
+		{
+			const FMaterialNumericParameterInfo& Parameter = Uniforms.GetNumericParameter(ParameterIndex);
+			if (Parameter.ParameterType == EMaterialParameterType::Scalar && Parameter.ParameterInfo.GetName() == Name)
+			{
+				Defaults.Add(Uniforms.GetDefaultParameterValue(Parameter.ParameterType, Parameter.DefaultValueOffset).AsFloatScalar());
+			}
+		}
+		return Defaults;
+	}
 
 	// Connects the front material and translates the material.
 	static FFrontMaterialTranslation TranslateFrontMaterial(FAutomationTestBase& Test, UMaterial& Material, UMaterialExpression* FrontMaterial)
@@ -67,6 +104,7 @@ namespace UE::MaterialSubstrateTreeTests
 			Translation.TranslateToHLSL();
 			Result.HLSL = Translation.ShaderParameters.FindRef(TEXT("calc_pixel_material_inputs_other_inputs"));
 			Result.NumClosures = Translation.CompilationOutput.SubstrateMaterialCompilationOutput.SubstrateClosureCount;
+			Result.Uniforms = Translation.CompilationOutput.UniformExpressionSet;
 		}
 		return Result;
 	}
@@ -80,13 +118,7 @@ bool FMaterialSubstrateTreeSingleSlabTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::MaterialSubstrateTreeTests;
 
-	if (!Substrate::IsSubstrateEnabled())
-	{
-		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
-		return true;
-	}
-
-	for (EMaterialTranslatorProfile Profile : GProfiles)
+	for (EMaterialTranslatorProfile Profile : GetProfilesIfSubstrateEnabled(*this))
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
 		const FString HLSL = TranslateFrontMaterial(*this, *Material, AddSlab(*Material, FLinearColor::Red)).HLSL;
@@ -110,13 +142,7 @@ bool FMaterialSubstrateTreeHorizontalMixTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::MaterialSubstrateTreeTests;
 
-	if (!Substrate::IsSubstrateEnabled())
-	{
-		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
-		return true;
-	}
-
-	for (EMaterialTranslatorProfile Profile : GProfiles)
+	for (EMaterialTranslatorProfile Profile : GetProfilesIfSubstrateEnabled(*this))
 	{
 		for (const bool bUseParameterBlending : { false, true })
 		{
@@ -151,13 +177,7 @@ bool FMaterialSubstrateTreeSharedNodeTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::MaterialSubstrateTreeTests;
 
-	if (!Substrate::IsSubstrateEnabled())
-	{
-		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
-		return true;
-	}
-
-	for (EMaterialTranslatorProfile Profile : GProfiles)
+	for (EMaterialTranslatorProfile Profile : GetProfilesIfSubstrateEnabled(*this))
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
 
@@ -185,13 +205,7 @@ bool FMaterialSubstrateTreeVerticalThicknessTest::RunTest(const FString& Paramet
 {
 	using namespace UE::MaterialSubstrateTreeTests;
 
-	if (!Substrate::IsSubstrateEnabled())
-	{
-		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
-		return true;
-	}
-
-	for (EMaterialTranslatorProfile Profile : GProfiles)
+	for (EMaterialTranslatorProfile Profile : GetProfilesIfSubstrateEnabled(*this))
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
 
@@ -229,45 +243,36 @@ bool FMaterialSubstrateTreeNodePreviewTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::MaterialSubstrateTreeTests;
 
-	enum class EPreviewedNode
-	{
-		Slab,
-		StaticSwitch,
-		StaticSwitchWithOneInput,
-		QualitySwitchWithDefaultOnly,
-	};
-	static const EPreviewedNode PreviewedNodes[] = { EPreviewedNode::Slab, EPreviewedNode::StaticSwitch, EPreviewedNode::StaticSwitchWithOneInput, EPreviewedNode::QualitySwitchWithDefaultOnly };
-
 	for (EMaterialTranslatorProfile Profile : GProfiles)
 	{
-		for (EPreviewedNode PreviewedNode : PreviewedNodes)
+		// One material holds every previewed node: a preview only translates the node it is rooted at.
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+		UMaterialExpressionSubstrateSlabBSDF* Slab = AddSlab(*Material, FLinearColor::Red);
+
+		UMaterialExpressionStaticSwitch* Switch = AddExpression<UMaterialExpressionStaticSwitch>(*Material);
+		Switch->DefaultValue = true;
+		Switch->A.Connect(0, Slab);
+		Switch->B.Connect(0, AddSlab(*Material, FLinearColor::Green));
+
+		UMaterialExpressionStaticSwitch* SwitchWithOneInput = AddExpression<UMaterialExpressionStaticSwitch>(*Material);
+		SwitchWithOneInput->DefaultValue = true;
+		SwitchWithOneInput->A.Connect(0, Slab);
+
+		UMaterialExpressionQualitySwitch* QualitySwitchWithDefaultOnly = AddExpression<UMaterialExpressionQualitySwitch>(*Material);
+		QualitySwitchWithDefaultOnly->Default.Connect(0, Slab);
+
+		Material->UpdateCachedExpressionData();
+		Material->RebuildShadingModelField();
+
+		UMaterialExpression* const PreviewedNodes[] = { Slab, Switch, SwitchWithOneInput, QualitySwitchWithDefaultOnly };
+		for (int32 NodeIndex = 0; NodeIndex < UE_ARRAY_COUNT(PreviewedNodes); ++NodeIndex)
 		{
-			const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
-			UMaterialExpression* Previewed = AddSlab(*Material, FLinearColor::Red);
-			if (PreviewedNode == EPreviewedNode::StaticSwitch || PreviewedNode == EPreviewedNode::StaticSwitchWithOneInput)
-			{
-				UMaterialExpressionStaticSwitch* Switch = AddExpression<UMaterialExpressionStaticSwitch>(*Material);
-				Switch->DefaultValue = true;
-				Switch->A.Connect(0, Previewed);
-				if (PreviewedNode == EPreviewedNode::StaticSwitch)
-				{
-					Switch->B.Connect(0, AddSlab(*Material, FLinearColor::Green));
-				}
-				Previewed = Switch;
-			}
-			else if (PreviewedNode == EPreviewedNode::QualitySwitchWithDefaultOnly)
-			{
-				UMaterialExpressionQualitySwitch* Switch = AddExpression<UMaterialExpressionQualitySwitch>(*Material);
-				Switch->Default.Connect(0, Previewed);
-				Previewed = Switch;
-			}
-			Material->UpdateCachedExpressionData();
-			Material->RebuildShadingModelField();
+			UMaterialExpression* Previewed = PreviewedNodes[NodeIndex];
 
 			FTranslation Translation;
 			Translation.PreviewExpression = Previewed;
 			const bool bTranslated = Translation.Translate(*Material);
-			const FString Case = FString::Printf(TEXT("[node %d, profile %d]"), (int32)PreviewedNode, (int32)Profile);
+			const FString Case = FString::Printf(TEXT("[node %d, profile %d]"), NodeIndex, (int32)Profile);
 
 			// The material is set to translate with Substrate before its expressions are built, from what they tell.
 			const bool bTranslatesWithSubstrate = Substrate::IsSubstrateEnabled()
@@ -306,6 +311,115 @@ bool FMaterialSubstrateTreeNodePreviewTest::RunTest(const FString& Parameters)
 		UTEST_TRUE(TEXT("The expression tells the node outputs a Substrate material"), SetAttributes->IsResultSubstrateMaterial(0, {}));
 		UTEST_TRUE(TEXT("The preview of material attributes translates"), Translation.TranslateOrError(*this, *Material));
 		UTEST_TRUE(TEXT("The tree is a default slab"), Translation.TranslateToHLSL().Contains(TEXT("GetInitialisedSubstrateData()"), ESearchCase::CaseSensitive));
+	}
+	return true;
+}
+
+// Front material = simple clear coat. The layer under the clear coat has its own normal only when the bottom normal is
+// connected to another value than the normal of the clear coat.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeClearCoatBottomNormalTest,
+	"System.Engine.Materials.Substrate.Tree.ClearCoatBottomNormal",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeClearCoatBottomNormalTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	for (EMaterialTranslatorProfile Profile : GetProfilesIfSubstrateEnabled(*this))
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+
+		UMaterialExpressionConstant3Vector* Normal = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
+		Normal->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
+		// The other normal has a component no other value of the material has, which tells whether the slabs read it.
+		UMaterialExpressionConstant3Vector* OtherNormal = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
+		OtherNormal->Constant = FLinearColor(0.0f, 0.625f, 0.0f);
+
+		UMaterialExpressionSubstrateSimpleClearCoatBSDF* ClearCoat = AddExpression<UMaterialExpressionSubstrateSimpleClearCoatBSDF>(*Material);
+		ClearCoat->Normal.Connect(0, Normal);
+
+		// The bottom normal is left unconnected, then connected to the normal, then to another value.
+		UMaterialExpression* const BottomNormals[] = { nullptr, Normal, OtherNormal };
+		for (UMaterialExpression* BottomNormal : BottomNormals)
+		{
+			if (BottomNormal)
+			{
+				ClearCoat->BottomNormal.Connect(0, BottomNormal);
+			}
+
+			const FString HLSL = TranslateFrontMaterial(*this, *Material, ClearCoat).HLSL;
+			const TCHAR* BottomNormalName = !BottomNormal ? TEXT("unconnected") : BottomNormal == Normal ? TEXT("the normal") : TEXT("another value");
+			const FString Case = FString::Printf(TEXT("[bottom normal %s, profile %d]"), BottomNormalName, (int32)Profile);
+			const bool bHasBottomNormal = BottomNormal == OtherNormal;
+
+			// Each compilation context has its slab.
+			UTEST_EQUAL(*(Case + TEXT(" Slabs with their own bottom normal")), CountOccurrences(HLSL, TEXT("/*ClearCoatUseSecondNormal*/ 1.")), bHasBottomNormal ? 2 : 0);
+			UTEST_EQUAL(*(Case + TEXT(" Slabs without their own bottom normal")), CountOccurrences(HLSL, TEXT("/*ClearCoatUseSecondNormal*/ 0.")), bHasBottomNormal ? 0 : 2);
+			UTEST_EQUAL(*(Case + TEXT(" Slabs with no bottom normal value")), CountOccurrences(HLSL, TEXT("/*ClearCoatBottomNormal*/ (float3)0.")), bHasBottomNormal ? 0 : 2);
+			UTEST_EQUAL(*(Case + TEXT(" The slabs read the other normal")), HLSL.Contains(TEXT("0.62500000f"), ESearchCase::CaseSensitive), bHasBottomNormal);
+		}
+	}
+	return true;
+}
+
+// Front material = eye. The eye reads the id of its subsurface profile from the uniforms of the material: a parameter
+// of the profile set on the node, the parameter of the profile of the material otherwise. Like legacy, the parameters
+// default to 1 and the material has each once.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeEyeSubsurfaceProfileTest,
+	"System.Engine.Materials.Substrate.Tree.EyeSubsurfaceProfile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeEyeSubsurfaceProfileTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	const TArray<float> OneParameterDefaultingToOne = { 1.0f };
+	const TStrongObjectPtr<USubsurfaceProfile> EyeProfile(NewObject<USubsurfaceProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+
+	for (EMaterialTranslatorProfile Profile : GetProfilesIfSubstrateEnabled(*this))
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+		UMaterialExpressionSubstrateEyeBSDF* EyeBSDF = AddExpression<UMaterialExpressionSubstrateEyeBSDF>(*Material);
+
+		for (const bool bHasProfile : { false, true })
+		{
+			EyeBSDF->SubsurfaceProfile = bHasProfile ? EyeProfile.Get() : nullptr;
+			const FFrontMaterialTranslation Translation = TranslateFrontMaterial(*this, *Material, EyeBSDF);
+
+			UTEST_EQUAL(TEXT("Eyes, one per compilation context"), CountOccurrences(Translation.HLSL, TEXT("GetSubstrateEyeBSDF(")), 2);
+			UTEST_EQUAL(TEXT("Eyes reading the id of their subsurface profile from the uniforms"), CountOccurrences(Translation.HLSL, TEXT("ExtractSubsurfaceProfileInt(__Material_UB__.Preshader")), 2);
+
+			UTEST_TRUE(TEXT("The parameter of the profile of the material"), GetScalarParameterDefaults(Translation.Uniforms, SubsurfaceProfile::GetSubsurfaceProfileParameterName()) == OneParameterDefaultingToOne);
+			if (bHasProfile)
+			{
+				UTEST_TRUE(TEXT("The parameter of the profile of the eye"), GetScalarParameterDefaults(Translation.Uniforms, SubsurfaceProfile::CreateSubsurfaceProfileParameterName(EyeProfile.Get())) == OneParameterDefaultingToOne);
+			}
+		}
+	}
+	return true;
+}
+
+// Front material = slab with a subsurface and a specular profile. Like legacy, the parameter the slab reads the id of
+// each profile from defaults to 1.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeSlabProfilesTest,
+	"System.Engine.Materials.Substrate.Tree.SlabProfiles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeSlabProfilesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	const TArray<float> OneParameterDefaultingToOne = { 1.0f };
+	const TStrongObjectPtr<USubsurfaceProfile> SlabSubsurfaceProfile(NewObject<USubsurfaceProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+	const TStrongObjectPtr<USpecularProfile> SlabSpecularProfile(NewObject<USpecularProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+
+	for (EMaterialTranslatorProfile Profile : GetProfilesIfSubstrateEnabled(*this))
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+		UMaterialExpressionSubstrateSlabBSDF* Slab = AddSlab(*Material, FLinearColor::Red);
+		Slab->SubsurfaceProfile = SlabSubsurfaceProfile.Get();
+		Slab->SpecularProfile = SlabSpecularProfile.Get();
+
+		const FUniformExpressionSet Uniforms = TranslateFrontMaterial(*this, *Material, Slab).Uniforms;
+		UTEST_TRUE(TEXT("The parameter of the subsurface profile"), GetScalarParameterDefaults(Uniforms, SubsurfaceProfile::CreateSubsurfaceProfileParameterName(SlabSubsurfaceProfile.Get())) == OneParameterDefaultingToOne);
+		UTEST_TRUE(TEXT("The parameter of the specular profile"), GetScalarParameterDefaults(Uniforms, SpecularProfile::CreateSpecularProfileParameterName(SlabSpecularProfile.Get())) == OneParameterDefaultingToOne);
 	}
 	return true;
 }

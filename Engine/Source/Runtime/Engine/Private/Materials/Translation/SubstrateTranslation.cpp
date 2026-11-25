@@ -700,10 +700,16 @@ static FValueRef CompileWithDefaultTangentWS(FMaterialEmitter& Em, FExpressionIn
 	return CompileWithDefaultDirectionWS(Em, TangentInput, ESubstrateDefaultDirection::Tangent);
 }
 
+// Emits the id of a subsurface or specular profile: a parameter the material sets to the id of its profile when
+// rendering. Like legacy, it defaults to 1, a profile not in use.
+static FValueRef EmitProfileIdParameter(FMaterialEmitter& Em, FName ParameterName)
+{
+	return Em.CastToFloat(Em.NamedPrimitiveUniform(ParameterName, Em.ConstantFloat(1.0f)), 1);
+}
+
 static FValueRef EmitSubsurfaceProfileParameter(FMaterialEmitter& Em, const USubsurfaceProfile* Profile)
 {
-	const FName ParameterName = Profile ? SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Profile) : SubsurfaceProfile::GetSubsurfaceProfileParameterName();
-	return Em.CastToFloat(Em.NamedPrimitiveUniform(ParameterName, Em.ConstantFloat(0.0f)), 1);
+	return EmitProfileIdParameter(Em, Profile ? SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Profile) : SubsurfaceProfile::GetSubsurfaceProfileParameterName());
 }
 
 // Shading models of a material instance overriding the single shading model of its base material, unset otherwise. From
@@ -798,7 +804,6 @@ static FSubstrateArguments MakeSubstrateSlabArguments(FMaterialEmitter& Em, cons
 	Argument(ESubstrateSlabArgument::SecondRoughness) = Zero;
 	Argument(ESubstrateSlabArgument::SecondRoughnessWeight) = Zero;
 	Argument(ESubstrateSlabArgument::SecondRoughnessAsSimpleClearCoat) = Zero;
-	// SUBSTRATE_TODO: clear coat bottom normal.
 	Argument(ESubstrateSlabArgument::ClearCoatUseSecondNormal) = Zero;
 	Argument(ESubstrateSlabArgument::ClearCoatBottomNormal) = Zero3;
 	Argument(ESubstrateSlabArgument::FuzzAmount) = Zero;
@@ -886,7 +891,7 @@ void UMaterialExpressionSubstrateSlabBSDF::Build(FMaterialEmitter& Em)
 	Argument(ESubstrateSlabArgument::GlintUV) = CompileWithDefaultFloat2(Em, GlintUV, 0.0f, 0.0f);
 	if (SpecularProfile)
 	{
-		Argument(ESubstrateSlabArgument::SpecularProfileId) = Em.CastToFloat(Em.NamedPrimitiveUniform(SpecularProfile::CreateSpecularProfileParameterName(SpecularProfile), Em.ConstantFloat(0.0f)), 1);
+		Argument(ESubstrateSlabArgument::SpecularProfileId) = EmitProfileIdParameter(Em, SpecularProfile::CreateSpecularProfileParameterName(SpecularProfile));
 	}
 
 	// The default tangent cannot be left out either: the tangent basis SubstrateGetBSDFSharedBasis derives from the
@@ -924,6 +929,17 @@ void UMaterialExpressionSubstrateSimpleClearCoatBSDF::Build(FMaterialEmitter& Em
 	Argument(ESubstrateSlabArgument::SecondRoughness) = CompileWithDefaultFloat1(Em, ClearCoatRoughness, 0.1f);
 	Argument(ESubstrateSlabArgument::SecondRoughnessWeight) = CompileWithDefaultFloat1(Em, ClearCoatCoverage, 1.0f);
 	Argument(ESubstrateSlabArgument::SecondRoughnessAsSimpleClearCoat) = Em.ConstantFloat(1.0f);
+
+	// The layer under the clear coat has its own normal when the one connected is not the normal of the clear coat.
+	if (BottomNormal.IsConnected())
+	{
+		const FValueRef BottomNormalArg = CompileWithDefaultNormalWS(Em, BottomNormal);
+		if (BottomNormalArg != Argument(ESubstrateSlabArgument::Normal))
+		{
+			Argument(ESubstrateSlabArgument::ClearCoatUseSecondNormal) = Em.ConstantFloat(1.0f);
+			Argument(ESubstrateSlabArgument::ClearCoatBottomNormal) = BottomNormalArg;
+		}
+	}
 
 	UE_MIR_CHECK(Em);
 	Em.Output(0, EmitSubstrateBSDF(Em, BSDF, Arguments));
@@ -1270,8 +1286,7 @@ void UMaterialExpressionSubstrateEyeBSDF::Build(FMaterialEmitter& Em)
 		CompileWithDefaultFloat1(Em, IrisDistance, 0.0f),
 		CompileWithDefaultNormalWS(Em, IrisNormal),
 		CompileWithDefaultNormalWS(Em, IrisPlaneNormal),
-		// SUBSTRATE_TODO: subsurface profile.
-		Em.ConstantFloat(0.0f),
+		EmitSubsurfaceProfileParameter(Em, SubsurfaceProfile),
 		CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f),
 		// Like legacy, the cornea normal defaults to the vertex tangent.
 		CompileWithDefaultTangentWS(Em, CorneaNormal),
