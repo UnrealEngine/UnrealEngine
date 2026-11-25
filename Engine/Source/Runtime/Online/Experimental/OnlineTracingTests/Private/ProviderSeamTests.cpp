@@ -1,0 +1,664 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Async/Async.h"
+#include "Async/Future.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
+#include "ContractFactories.h"
+#include "FakeTraceProvider.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/Optional.h"
+#include "Online/Trace/AttributeKey.h"
+#include "Online/Trace/OnlineTracingConfig.h"
+#include "Online/Trace/OnlineTracingMacros.h"
+#include "Online/Trace/Span.h"
+#include "Online/Trace/SpanActivation.h"
+#include "Online/Trace/SpanContext.h"
+#include "Online/Trace/SpanHandle.h"
+#include "Online/Trace/SpanName.h"
+#include "Online/Trace/SpanRecorder.h"
+#include "Online/Trace/TraceProvider.h"
+#include "Online/Trace/TraceScope.h"
+#include "Online/Trace/TraceTypes.h"
+#include "SpanTestUtils.h"
+#include "TestDeclarations.h"
+#include "TestHarness.h"
+#include "TestMacros/Assertions.h"
+#include "Tests/EnsureScope.h"
+#include "UObject/NameTypes.h"
+
+#include <atomic>
+#include <concepts>
+
+namespace UE::Online::Trace
+{
+
+namespace
+{
+	constinit FTraceScope LateScope("OnlineTracing.Late");
+
+	/** Calls back into the scope registry from inside a registry callback, which the registry refuses. */
+	class FReentrantProvider final : public ITraceProvider
+	{
+	public:
+		virtual bool ShouldEnableScope(const FTraceScope& Scope) const override
+		{
+			RefreshTraceScopes();
+			return false;
+		}
+
+		virtual FSpanHandle StartSpan(const FSpanStartRequest& Request) override
+		{
+			return MakeSpanHandle(Request.Parent);
+		}
+	};
+
+	constinit FTraceScope RegisteredFromCallbackScope("OnlineTracing.RegisteredFromCallback");
+
+	/** Registers a scope from inside ShouldEnableScope, which the registry refuses. */
+	class FRegisteringProvider final : public ITraceProvider
+	{
+	public:
+		virtual bool ShouldEnableScope(const FTraceScope& Scope) const override
+		{
+			if (!LateRegistration.IsSet())
+			{
+				LateRegistration.Emplace(RegisteredFromCallbackScope);
+			}
+			return true;
+		}
+
+		virtual FSpanHandle StartSpan(const FSpanStartRequest& Request) override
+		{
+			return MakeSpanHandle(Request.Parent);
+		}
+
+		/** The registration made during the callback, which the registry refused. */
+		mutable TOptional<Private::FTraceScopeRegistration> LateRegistration;
+	};
+
+	int32 CountListed(const FTraceScope& Wanted)
+	{
+		int32 Count = 0;
+		ForEachTraceScope([&Wanted, &Count](const FTraceScope& Scope)
+		{
+			Count += &Scope == &Wanted ? 1 : 0;
+		});
+		return Count;
+	}
+
+	/** Answers every start with a handle the seam must report: recorded without a context, or with the parent's own context. */
+	class FMisbehavingProvider final : public ITraceProvider, public ISpanRecorder
+	{
+	public:
+		enum class EMode : uint8
+		{
+			RecordedWithoutContext,
+			ParentsOwnContext,
+		};
+
+		explicit FMisbehavingProvider(const EMode InMode)
+			: Mode(InMode)
+		{
+		}
+
+		virtual bool ShouldEnableScope(const FTraceScope& Scope) const override
+		{
+			return true;
+		}
+
+		virtual FSpanHandle StartSpan(const FSpanStartRequest& Request) override
+		{
+			switch (Mode)
+			{
+			case EMode::RecordedWithoutContext:
+				return MakeSpanHandle(FSpanContext(), *this, FSpanRecordId());
+			case EMode::ParentsOwnContext:
+			default:
+				return MakeSpanHandle(Request.Parent);
+			}
+		}
+
+		virtual bool IsRecording(const FSpanRecordId Id) const override
+		{
+			return false;
+		}
+
+		virtual void SetStatus(const FSpanRecordId Id, const ESpanStatus Status, const FAnsiStringView ErrorCode) override
+		{
+		}
+
+		virtual void End(const FSpanRecordId Id) override
+		{
+		}
+
+	private:
+		// Private, as ISpanRecorder requires, so only the write path reaches them.
+		virtual void SetAttribute(const FSpanRecordId Id, const FSpanAttribute& Attribute) override
+		{
+		}
+
+		virtual void AddEvent(const FSpanRecordId Id, const FSpanName Name, const TConstArrayView<FSpanAttribute> Attributes) override
+		{
+		}
+
+		EMode Mode;
+	};
+
+	/** Answers every start with a context in a trace of its own, breaking the parent's trace. */
+	class FTraceBreakingProvider final : public ITraceProvider
+	{
+	public:
+		virtual bool ShouldEnableScope(const FTraceScope& Scope) const override
+		{
+			return true;
+		}
+
+		virtual FSpanHandle StartSpan(const FSpanStartRequest& Request) override
+		{
+			return MakeSpanHandle(TestUtils::MakeContext(99, ETraceFlags::Sampled));
+		}
+	};
+
+	/** Enables only the test scope, from the moment it is installed, and counts the spans that reach it. */
+	class FCountingProvider final : public ITraceProvider
+	{
+	public:
+		virtual bool ShouldEnableScope(const FTraceScope& Scope) const override
+		{
+			return &Scope == &OnlineTracingTestScope;
+		}
+
+		virtual FSpanHandle StartSpan(const FSpanStartRequest& Request) override
+		{
+			NumStarted.fetch_add(1, std::memory_order_relaxed);
+			return MakeSpanHandle(TestUtils::MakeContext(40, ETraceFlags::None));
+		}
+
+		std::atomic<int32> NumStarted = 0;
+	};
+
+	/** Declares its write overrides public, which reopens them through its own type: the control for the checks below. */
+	class FPublicWritesRecorder final : public ISpanRecorder
+	{
+	public:
+		virtual bool IsRecording(const FSpanRecordId Id) const override
+		{
+			return false;
+		}
+
+		virtual void SetAttribute(const FSpanRecordId Id, const FSpanAttribute& Attribute) override
+		{
+		}
+
+		virtual void AddEvent(const FSpanRecordId Id, const FSpanName Name, const TConstArrayView<FSpanAttribute> Attributes) override
+		{
+		}
+
+		virtual void SetStatus(const FSpanRecordId Id, const ESpanStatus Status, const FAnsiStringView ErrorCode) override
+		{
+		}
+
+		virtual void End(const FSpanRecordId Id) override
+		{
+		}
+	};
+
+	// Only the write path calls a recorder's SetAttribute and AddEvent, so a named FSpanAttribute built from a temporary
+	// string cannot reach a recorder in a later statement, through the interface or through a test recorder's own type.
+	static_assert(!Contract::CSetAttributeCallableOutsideWritePath<ISpanRecorder>);
+	static_assert(!Contract::CAddEventCallableOutsideWritePath<ISpanRecorder>);
+	static_assert(!Contract::CSetAttributeCallableOutsideWritePath<Test::FFakeTraceProvider>);
+	static_assert(!Contract::CAddEventCallableOutsideWritePath<Test::FFakeTraceProvider>);
+	static_assert(!Contract::CSetAttributeCallableOutsideWritePath<FMisbehavingProvider>);
+	static_assert(!Contract::CAddEventCallableOutsideWritePath<FMisbehavingProvider>);
+	static_assert(Contract::CRecorderWritesArePrivate<Test::FFakeTraceProvider> && Contract::CRecorderWritesArePrivate<FMisbehavingProvider>);
+	static_assert(Contract::CSetAttributeCallableOutsideWritePath<FPublicWritesRecorder> && Contract::CAddEventCallableOutsideWritePath<FPublicWritesRecorder>);
+	static_assert(!Contract::CRecorderWritesArePrivate<FPublicWritesRecorder>);
+
+	// Only a provider can make a span handle, so only a handle a provider made can reach a recorder.
+	template <typename ProviderType>
+	concept CUnrecordedHandleCanBeMade = requires(const FSpanContext& Context) { ProviderType::MakeSpanHandle(Context); };
+	template <typename ProviderType>
+	concept CRecordedHandleCanBeMade = requires(const FSpanContext& Context, ISpanRecorder& Recorder) { ProviderType::MakeSpanHandle(Context, Recorder, FSpanRecordId()); };
+
+	/** Asks from inside a provider whether both kinds of handle can be made there: the control for the checks below. */
+	class FHandleMakingProvider final : public ITraceProvider
+	{
+	public:
+		template <typename ProviderType, typename RecorderType>
+		static constexpr bool bCanMakeHandles = requires(const FSpanContext& Context, RecorderType& Recorder)
+		{
+			{ ProviderType::MakeSpanHandle(Context) } -> std::same_as<FSpanHandle>;
+			{ ProviderType::MakeSpanHandle(Context, Recorder, FSpanRecordId()) } -> std::same_as<FSpanHandle>;
+		};
+
+		virtual bool ShouldEnableScope(const FTraceScope& Scope) const override
+		{
+			return false;
+		}
+
+		virtual FSpanHandle StartSpan(const FSpanStartRequest& Request) override
+		{
+			return MakeSpanHandle(Request.Parent);
+		}
+	};
+
+	// A provider may hand out a recorder that is not itself a provider, such as one whose write overrides are public.
+	static_assert(FHandleMakingProvider::bCanMakeHandles<ITraceProvider, ISpanRecorder>);
+	static_assert(FHandleMakingProvider::bCanMakeHandles<FHandleMakingProvider, FPublicWritesRecorder>);
+	static_assert(!CUnrecordedHandleCanBeMade<ITraceProvider> && !CRecordedHandleCanBeMade<ITraceProvider>);
+	static_assert(!CUnrecordedHandleCanBeMade<FHandleMakingProvider> && !CRecordedHandleCanBeMade<FHandleMakingProvider>);
+	static_assert(!CUnrecordedHandleCanBeMade<Test::FFakeTraceProvider> && !CRecordedHandleCanBeMade<Test::FFakeTraceProvider>);
+}
+
+TEST_CASE("Provider seam - installing returns the previous provider and removing restores it", "[OnlineTracing][Provider]")
+{
+	REQUIRE(GetTraceProvider() == nullptr);
+	{
+		Test::FFakeTraceProvider Outer;
+		CHECK(Outer.GetPreviousProvider() == nullptr);
+		CHECK(GetTraceProvider() == &Outer);
+		{
+			Test::FFakeTraceProvider Inner;
+			CHECK(Inner.GetPreviousProvider() == &Outer);
+			CHECK(GetTraceProvider() == &Inner);
+		}
+		CHECK(GetTraceProvider() == &Outer);
+	}
+	CHECK(GetTraceProvider() == nullptr);
+}
+
+TEST_CASE("Provider seam - scopes are enabled only as the installed provider decides", "[OnlineTracing][Provider]")
+{
+	REQUIRE_FALSE(OnlineTracingTestScope.IsEnabled());
+	{
+		Test::FFakeTraceProvider Provider;
+		CHECK_FALSE(OnlineTracingTestScope.IsEnabled());
+
+		Provider.EnableScope(OnlineTracingTestScope);
+		CHECK(OnlineTracingTestScope.IsEnabled());
+		CHECK_FALSE(OnlineTracingOtherTestScope.IsEnabled());
+
+		{
+			Test::FFakeTraceProvider Replacement;
+			CHECK_FALSE(OnlineTracingTestScope.IsEnabled());
+		}
+		CHECK(OnlineTracingTestScope.IsEnabled());
+	}
+	CHECK_FALSE(OnlineTracingTestScope.IsEnabled());
+}
+
+TEST_CASE("Provider seam - a scope listed while a provider is installed is enabled as it decides", "[OnlineTracing][Provider]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(LateScope);
+	CHECK_FALSE(LateScope.IsEnabled());
+	{
+		const Private::FTraceScopeRegistration Registration(LateScope);
+		CHECK(LateScope.IsEnabled());
+
+		int32 NumFound = 0;
+		ForEachTraceScope([&NumFound](const FTraceScope& Scope)
+		{
+			NumFound += &Scope == &LateScope ? 1 : 0;
+		});
+		CHECK(NumFound == 1);
+	}
+	CHECK_FALSE(LateScope.IsEnabled());
+
+	int32 NumFoundAfter = 0;
+	ForEachTraceScope([&NumFoundAfter](const FTraceScope& Scope)
+	{
+		NumFoundAfter += &Scope == &LateScope ? 1 : 0;
+	});
+	CHECK(NumFoundAfter == 0);
+}
+
+TEST_CASE("Provider seam - a span started once its scope reads enabled reaches the first provider, installed on another thread", "[OnlineTracing][Provider]")
+{
+	REQUIRE(GetTraceProvider() == nullptr);
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		SKIP("This platform runs no other threads.");
+	}
+
+	// Only weakly ordered hardware could start such a span without the provider; x86 never does, fenced or not.
+	constexpr int32 NumInstalls = 16;
+	FCountingProvider Provider;
+	int32 NumReachedProvider = 0;
+	for (int32 Install = 0; Install < NumInstalls; ++Install)
+	{
+		REQUIRE_FALSE(OnlineTracingTestScope.IsEnabled());
+		TFuture<void> Installed = Async(EAsyncExecution::Thread, [&Provider]()
+		{
+			SetTraceProvider(&Provider);
+		});
+		const double GiveUpAt = FPlatformTime::Seconds() + TestUtils::MaxWait.GetTotalSeconds();
+		while (!OnlineTracingTestScope.IsEnabled() && FPlatformTime::Seconds() < GiveUpAt)
+		{
+			FPlatformProcess::Yield();
+		}
+		{
+			const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Seam.FirstInstall", { .Parent = FSpanParent::Root() });
+			NumReachedProvider += Span.GetContext().IsValid() ? 1 : 0;
+		}
+		TestUtils::RequireFinished(Installed);
+		SetTraceProvider(nullptr);
+	}
+	CHECK(NumReachedProvider == NumInstalls);
+	CHECK(Provider.NumStarted.load(std::memory_order_relaxed) == NumInstalls);
+}
+
+TEST_CASE("Provider seam - a start request carries the scope, name, kind and resolved parent", "[OnlineTracing][Provider]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+
+	SECTION("The current span, a literal name and the default kind.")
+	{
+		const FSpanContext Current = TestUtils::MakeContext(1, ETraceFlags::Sampled);
+		const FSpanActivation Activation(Current);
+		const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Seam.Current");
+
+		REQUIRE(Provider.GetNumStarted() == 1);
+		const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
+		CHECK(Started.ScopeName.Equals(TEXT("OnlineTracing.Test"), ESearchCase::CaseSensitive));
+		CHECK(Started.Name.Equals(TEXT("Seam.Current"), ESearchCase::CaseSensitive));
+		CHECK(Started.Kind == ESpanKind::Internal);
+		CHECK(TestUtils::IsSameContext(Started.Parent, Current));
+		CHECK(TestUtils::IsSameContext(Span.GetContext(), Started.Context));
+	}
+
+	SECTION("An explicit remote parent, an FName and a kind.")
+	{
+		const FSpanContext Remote = TestUtils::MakeContext(2, ETraceFlags::None, ESpanContextOrigin::UntrustedRemote);
+		const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, FSpanName(FName("Seam.Named")), { .Kind = ESpanKind::Server, .Parent = Remote });
+
+		REQUIRE(Provider.GetNumStarted() == 1);
+		const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
+		CHECK(Started.Name.Equals(TEXT("Seam.Named"), ESearchCase::CaseSensitive));
+		CHECK(Started.Kind == ESpanKind::Server);
+		CHECK(TestUtils::IsSameContext(Started.Parent, Remote));
+	}
+
+	SECTION("Root() hides the current span.")
+	{
+		const FSpanActivation Activation(TestUtils::MakeContext(3, ETraceFlags::Sampled));
+		const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Seam.Root", { .Parent = FSpanParent::Root() });
+
+		REQUIRE(Provider.GetNumStarted() == 1);
+		CHECK_FALSE(Provider.GetStarted(0).Parent.IsValid());
+	}
+
+	SECTION("A disabled scope never reaches the provider.")
+	{
+		const FSpanContext Parent = TestUtils::MakeContext(4, ETraceFlags::Sampled);
+		const FOwnedSpan Span = StartSpan(OnlineTracingOtherTestScope, "Seam.Disabled", { .Parent = Parent });
+		CHECK(Provider.GetNumStarted() == 0);
+		CHECK(TestUtils::IsSameContext(Span.GetContext(), Parent));
+	}
+}
+
+TEST_CASE("Provider seam - a recording scoped span is current until it leaves scope, then ends", "[OnlineTracing][Provider]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+
+	const FSpanContext Outer = TestUtils::MakeContext(5, ETraceFlags::Sampled);
+	const FSpanActivation Activation(Outer);
+	{
+		const FScopedSpan Span(OnlineTracingTestScope, "Seam.Scoped", ESpanKind::Client);
+		CHECK(Span.IsRecording());
+		CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Span.GetContext()));
+		CHECK(TestUtils::IsSameContext(Span.GetHandle().GetContext(), Span.GetContext()));
+
+		const FOwnedSpan Child = StartSpan(OnlineTracingTestScope, "Seam.ScopedChild");
+		REQUIRE(Provider.GetNumStarted() == 2);
+		CHECK(TestUtils::IsSameContext(Provider.GetStarted(1).Parent, Span.GetContext()));
+		CHECK(Provider.GetStarted(0).Kind == ESpanKind::Client);
+	}
+	CHECK(Provider.GetStarted(0).bEnded);
+	CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Outer));
+}
+
+} // UE::Online::Trace
+
+namespace UE::Online::Trace
+{
+
+TEST_CASE("Provider seam - a provider callback that calls back into the registry is refused", "[OnlineTracing][Provider]")
+{
+	REQUIRE(GetTraceProvider() == nullptr);
+	FReentrantProvider Reentrant;
+	{
+		TOptional<Test::FScopedProviderInstall> Install;
+		ResetEnsureState();
+		CHECK_ENSURE(Install.Emplace(Reentrant));
+		CHECK(GetTraceProvider() == &Reentrant);
+		CHECK_FALSE(OnlineTracingTestScope.IsEnabled());
+	}
+	CHECK(GetTraceProvider() == nullptr);
+
+	// The registry still works once the callback has returned.
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+	CHECK(OnlineTracingTestScope.IsEnabled());
+}
+
+TEST_CASE("Provider seam - a scope visitor that installs a provider is refused and changes nothing", "[OnlineTracing][Provider]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+	REQUIRE(OnlineTracingTestScope.IsEnabled());
+
+	int32 NumVisited = 0;
+	ITraceProvider* Returned = nullptr;
+	const auto Visitor = [&NumVisited, &Returned](const FTraceScope& Scope)
+	{
+		if (NumVisited++ == 0)
+		{
+			Returned = SetTraceProvider(nullptr);
+		}
+	};
+	ResetEnsureState();
+	CHECK_ENSURE(ForEachTraceScope(Visitor));
+
+	CHECK(NumVisited > 1);
+	CHECK(Returned == &Provider);
+	CHECK(GetTraceProvider() == &Provider);
+	CHECK(OnlineTracingTestScope.IsEnabled());
+}
+
+TEST_CASE("Provider seam - a scope registered from a provider callback is refused and stays unlisted", "[OnlineTracing][Provider]")
+{
+	REQUIRE(GetTraceProvider() == nullptr);
+	FRegisteringProvider Registering;
+	{
+		TOptional<Test::FScopedProviderInstall> Install;
+		ResetEnsureState();
+		CHECK_ENSURE(Install.Emplace(Registering));
+		REQUIRE(Registering.LateRegistration.IsSet());
+		CHECK(CountListed(RegisteredFromCallbackScope) == 0);
+		CHECK_FALSE(RegisteredFromCallbackScope.IsEnabled());
+		// The scopes that were listed are enabled as the provider decided.
+		CHECK(OnlineTracingTestScope.IsEnabled());
+	}
+	// The refused registration owns nothing, so destroying it changes nothing.
+	Registering.LateRegistration.Reset();
+	CHECK(CountListed(RegisteredFromCallbackScope) == 0);
+	CHECK(CountListed(OnlineTracingTestScope) == 1);
+}
+
+TEST_CASE("Provider seam - a provider whose span leaves the parent's trace is reported", "[OnlineTracing][Provider]")
+{
+	FTraceBreakingProvider Breaking;
+	const Test::FScopedProviderInstall Install(Breaking);
+	REQUIRE(OnlineTracingTestScope.IsEnabled());
+
+	const FSpanContext Parent = TestUtils::MakeContext(23, ETraceFlags::Sampled);
+	ResetEnsureState();
+	CHECK_ENSURE(StartSpan(OnlineTracingTestScope, "Seam.Broken", { .Parent = Parent }));
+
+	// A root may start any trace.
+	ResetEnsureState();
+	FEnsureScope Ensures;
+	const FOwnedSpan Root = StartSpan(OnlineTracingTestScope, "Seam.Root", { .Parent = FSpanParent::Root() });
+	CHECK(Ensures.GetCount() == 0);
+	CHECK(Root.IsValid());
+}
+
+TEST_CASE("Provider seam - a recorded span without a context is reported", "[OnlineTracing][Provider]")
+{
+	FMisbehavingProvider Misbehaving(FMisbehavingProvider::EMode::RecordedWithoutContext);
+	const Test::FScopedProviderInstall Install(Misbehaving);
+	REQUIRE(OnlineTracingTestScope.IsEnabled());
+
+	ResetEnsureState();
+	CHECK_ENSURE(StartSpan(OnlineTracingTestScope, "Seam.NoContext", { .Parent = FSpanParent::Root() }));
+}
+
+TEST_CASE("Provider seam - a span given its parent's span id is reported, naming the scope and the span", "[OnlineTracing][Provider]")
+{
+#if DO_ENSURE
+	FMisbehavingProvider Misbehaving(FMisbehavingProvider::EMode::ParentsOwnContext);
+	const Test::FScopedProviderInstall Install(Misbehaving);
+	REQUIRE(OnlineTracingTestScope.IsEnabled());
+
+	const FSpanContext Parent = TestUtils::MakeContext(28, ETraceFlags::Sampled);
+	ResetEnsureState();
+	FString Message;
+	FEnsureScope Ensures([&Message](const FEnsureHandlerArgs& Args)
+	{
+		Message = Args.Message;
+		return true;
+	});
+	{
+		const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Seam.ParentsId", { .Parent = Parent });
+	}
+	CHECK(Ensures.GetCount() == 1);
+	CHECK(Message.Contains(TEXT("OnlineTracing.Test"), ESearchCase::CaseSensitive));
+	CHECK(Message.Contains(TEXT("Seam.ParentsId"), ESearchCase::CaseSensitive));
+#else
+	SKIP("Only builds with ensures report what a provider returned.");
+#endif
+}
+
+TEST_CASE("Provider seam - nested fake providers never give a child its parent's span id", "[OnlineTracing][Provider]")
+{
+	Test::FFakeTraceProvider Outer;
+	Outer.EnableScope(OnlineTracingTestScope);
+	FOwnedSpan Parent = StartSpan(OnlineTracingTestScope, "Seam.OuterParent");
+	REQUIRE(Parent.IsRecording());
+	{
+		Test::FFakeTraceProvider Inner;
+		Inner.EnableScope(OnlineTracingTestScope);
+		ResetEnsureState();
+		FEnsureScope Ensures;
+		const FOwnedSpan Child = StartSpan(OnlineTracingTestScope, "Seam.InnerChild", { .Parent = Parent });
+		CHECK(Ensures.GetCount() == 0);
+		CHECK(Child.GetContext().GetTraceId() == Parent.GetContext().GetTraceId());
+		CHECK_FALSE(Child.GetContext().GetSpanId() == Parent.GetContext().GetSpanId());
+	}
+	Parent.End();
+}
+
+TEST_CASE("Provider seam - a fake made after 255 others still gives a child its own span id", "[OnlineTracing][Provider]")
+{
+	Test::FFakeTraceProvider Outer;
+	Outer.EnableScope(OnlineTracingTestScope);
+	FOwnedSpan Parent = StartSpan(OnlineTracingTestScope, "Seam.LongLivedParent");
+	REQUIRE(Parent.IsRecording());
+	// Enough fakes come and go that a one-byte instance number would come round to the outer fake's again.
+	for (int32 Index = 0; Index < 255; ++Index)
+	{
+		const Test::FFakeTraceProvider Passing;
+	}
+	{
+		Test::FFakeTraceProvider Inner;
+		Inner.EnableScope(OnlineTracingTestScope);
+		ResetEnsureState();
+		FEnsureScope Ensures;
+		const FOwnedSpan Child = StartSpan(OnlineTracingTestScope, "Seam.LateChild", { .Parent = Parent });
+		CHECK(Ensures.GetCount() == 0);
+		CHECK_FALSE(Child.GetContext().GetSpanId() == Parent.GetContext().GetSpanId());
+	}
+	Parent.End();
+}
+
+TEST_CASE("Provider seam - the fake provider enables scopes by name, not by address", "[OnlineTracing][Provider]")
+{
+	Test::FFakeTraceProvider Provider;
+	{
+		FTraceScope Gone("OnlineTracing.ByName");
+		const Private::FTraceScopeRegistration Registration(Gone);
+		Provider.EnableScope(Gone);
+		CHECK(Gone.IsEnabled());
+	}
+	// A later scope with that name is enabled and one with another name is not, wherever either one lives.
+	FTraceScope SameName("OnlineTracing.ByName");
+	FTraceScope OtherName("OnlineTracing.NotByName");
+	const Private::FTraceScopeRegistration SameNameRegistration(SameName);
+	const Private::FTraceScopeRegistration OtherNameRegistration(OtherName);
+	CHECK(SameName.IsEnabled());
+	CHECK_FALSE(OtherName.IsEnabled());
+}
+
+TEST_CASE("Provider seam - the fake provider tells close double values apart", "[OnlineTracing][Provider]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+	{
+		FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Seam.Doubles");
+		UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Ratio, 1.0000001);
+		UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Ratio, 1.0000002);
+		UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Ratio, 0.5);
+	}
+	REQUIRE(Provider.GetNumStarted() == 1);
+	const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
+	REQUIRE(Started.Writes.Num() == 3);
+	CHECK_FALSE(Started.Writes[0].Equals(Started.Writes[1], ESearchCase::CaseSensitive));
+	CHECK(Started.Writes[2].Equals(TEXT("attr test.ratio=0.5"), ESearchCase::CaseSensitive));
+}
+
+TEST_CASE("Provider seam - the fake provider counts calls for spans it never started and refuses to go with any", "[OnlineTracing][Provider]")
+{
+	TOptional<Test::FFakeTraceProvider> Fake;
+	Fake.Emplace();
+	{
+		// Scoped, so no handle to the fake outlives it.
+		const FSpanHandle Stranger = Fake->MakeHandleToUnstartedSpan(TestUtils::MakeContext(29, ETraceFlags::Sampled), FSpanRecordId{ 7, 1 });
+		CHECK_FALSE(Stranger.IsRecording());
+		Stranger.End();
+	}
+	CHECK(Fake->GetNumUnknownIdCalls() == 2);
+	REQUIRE_CHECK(Fake.Reset());
+	CHECK(GetTraceProvider() == nullptr);
+}
+
+TEST_CASE("Provider seam - the fake provider gives every span its own id and names FName events", "[OnlineTracing][Provider]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+
+	constexpr int32 NumSpans = 300;
+	TSet<FString> SpanIds;
+	for (int32 Index = 0; Index < NumSpans; ++Index)
+	{
+		FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Seam.Many");
+		REQUIRE(Span.IsValid());
+		SpanIds.Add(LexToString(Span.GetContext().GetSpanId()));
+		UE_ONLINE_TRACE_ADD_EVENT(Span, FSpanName(FName("Seam.NamedEvent")));
+	}
+	CHECK(SpanIds.Num() == NumSpans);
+	REQUIRE(Provider.GetNumStarted() == NumSpans);
+	const Test::FFakeTraceProvider::FStartedSpan Last = Provider.GetStarted(NumSpans - 1);
+	REQUIRE(Last.Writes.Num() == 1);
+	CHECK(Last.Writes[0].Equals(TEXT("event Seam.NamedEvent"), ESearchCase::CaseSensitive));
+}
+
+} // UE::Online::Trace

@@ -1,0 +1,454 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Containers/StringConv.h"
+#include "Containers/UnrealString.h"
+#include "FakeTraceProvider.h"
+#include "Online/Trace/OnlineTracingMacros.h"
+#include "Online/Trace/Span.h"
+#include "Online/Trace/SpanActivation.h"
+#include "Online/Trace/SpanHandle.h"
+#include "Online/Trace/TraceProvider.h"
+#include "SpanTestUtils.h"
+#include "TestDeclarations.h"
+#include "TestHarness.h"
+
+namespace UE::Online::Trace
+{
+
+namespace
+{
+	/** Counts how often the macros evaluate the expressions they are given. */
+	struct FEvaluationCounter
+	{
+		int32 NumValues = 0;
+		int32 NumSpans = 0;
+
+		int64 Value(const int64 Result)
+		{
+			++NumValues;
+			return Result;
+		}
+
+		const ANSICHAR* Code(const ANSICHAR* Result)
+		{
+			++NumValues;
+			return Result;
+		}
+
+		template <typename SpanType>
+		SpanType& Span(SpanType& Result)
+		{
+			++NumSpans;
+			return Result;
+		}
+	};
+
+	/** Calls each write macro, ADD_EVENT with and without attributes, and IS_RECORDING once on Span, counting what each evaluates. */
+	template <typename SpanType>
+	void WriteEverything(SpanType& Span, FEvaluationCounter& Counter)
+	{
+		UE_ONLINE_TRACE_SET_ATTR(Counter.Span(Span), TestAttributes::Count, Counter.Value(1));
+		UE_ONLINE_TRACE_SET_ATTR_SAMPLED(Counter.Span(Span), TestAttributes::Count, Counter.Value(2));
+		UE_ONLINE_TRACE_ADD_EVENT(Counter.Span(Span), "macro.event");
+		UE_ONLINE_TRACE_ADD_EVENT(Counter.Span(Span), "macro.event_with_attributes", { TestAttributes::Count, Counter.Value(3) }, { TestAttributes::Flag, Counter.Value(4) > 0 });
+		UE_ONLINE_TRACE_SET_ERROR(Counter.Span(Span), Counter.Code("macro.error"));
+		UE_ONLINE_TRACE_SET_OK(Counter.Span(Span));
+		const bool bRecording = UE_ONLINE_TRACE_IS_RECORDING(Counter.Span(Span));
+		CHECK(bRecording == Span.IsRecording());
+	}
+
+	constexpr int32 NumMacroCallsPerPass = 7;
+	constexpr int32 NumValuesPerRecordingPass = 5;
+
+	bool IsText(const FString& Actual, const TCHAR* const Expected)
+	{
+		return Actual.Equals(Expected, ESearchCase::CaseSensitive);
+	}
+}
+
+TEST_CASE("Macros - without a provider no value, event argument or error code is evaluated", "[OnlineTracing][Macro]")
+{
+	REQUIRE(GetTraceProvider() == nullptr);
+
+	SECTION("A Null owned span.")
+	{
+		FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Null");
+		FEvaluationCounter Counter;
+		WriteEverything(Span, Counter);
+		CHECK(Counter.NumValues == 0);
+		CHECK(Counter.NumSpans == NumMacroCallsPerPass);
+	}
+
+	SECTION("A pass-through owned span and its handle.")
+	{
+		const FSpanContext Parent = TestUtils::MakeContext(1, ETraceFlags::Sampled);
+		FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.PassThrough", { .Parent = Parent });
+		REQUIRE(Span.IsValid());
+		FEvaluationCounter Counter;
+		WriteEverything(Span, Counter);
+		const FSpanHandle Handle = Span.GetHandle();
+		WriteEverything(Handle, Counter);
+		CHECK(Counter.NumValues == 0);
+		CHECK(Counter.NumSpans == 2 * NumMacroCallsPerPass);
+	}
+
+	SECTION("A scoped span.")
+	{
+		UE_ONLINE_TRACE_SCOPED_SPAN(Span, OnlineTracingTestScope, "Macro.Scoped");
+		FEvaluationCounter Counter;
+		WriteEverything(Span, Counter);
+		CHECK(Counter.NumValues == 0);
+		CHECK(Counter.NumSpans == NumMacroCallsPerPass);
+	}
+}
+
+TEST_CASE("Macros - a recording span evaluates each value once and receives each write", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+
+	{
+		FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Recording", { .Kind = ESpanKind::Client });
+		REQUIRE(Span.IsRecording());
+		REQUIRE(Span.IsSampled());
+		FEvaluationCounter Counter;
+		WriteEverything(Span, Counter);
+		CHECK(Counter.NumValues == NumValuesPerRecordingPass);
+		CHECK(Counter.NumSpans == NumMacroCallsPerPass);
+	}
+
+	REQUIRE(Provider.GetNumStarted() == 1);
+	const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
+	CHECK(Started.Kind == ESpanKind::Client);
+	CHECK(Started.bEnded);
+	REQUIRE(Started.Writes.Num() == 6);
+	CHECK(IsText(Started.Writes[0], TEXT("attr test.count=1")));
+	CHECK(IsText(Started.Writes[1], TEXT("attr test.count=2")));
+	CHECK(IsText(Started.Writes[2], TEXT("event macro.event")));
+	CHECK(IsText(Started.Writes[3], TEXT("event macro.event_with_attributes test.count=3 test.flag=true")));
+	CHECK(IsText(Started.Writes[4], TEXT("status Error macro.error")));
+	CHECK(IsText(Started.Writes[5], TEXT("status Ok")));
+}
+
+TEST_CASE("Macros - SET_ATTR_SAMPLED writes only to sampled spans", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+
+	const FSpanContext UnsampledParent = TestUtils::MakeContext(2, ETraceFlags::None);
+	FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Unsampled", { .Parent = UnsampledParent });
+	REQUIRE(Span.IsRecording());
+	REQUIRE_FALSE(Span.IsSampled());
+
+	FEvaluationCounter Counter;
+	UE_ONLINE_TRACE_SET_ATTR_SAMPLED(Span, TestAttributes::Count, Counter.Value(1));
+	UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Count, Counter.Value(2));
+	CHECK(Counter.NumValues == 1);
+	Span.End();
+
+	REQUIRE(Provider.GetNumStarted() == 1);
+	REQUIRE(Provider.GetStarted(0).Writes.Num() == 1);
+	CHECK(IsText(Provider.GetStarted(0).Writes[0], TEXT("attr test.count=2")));
+}
+
+TEST_CASE("Macros - writes after End() evaluate nothing", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+
+	FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Ended");
+	Span.End();
+	FEvaluationCounter Counter;
+	WriteEverything(Span, Counter);
+	CHECK(Counter.NumValues == 0);
+	REQUIRE(Provider.GetNumStarted() == 1);
+	CHECK(Provider.GetStarted(0).Writes.IsEmpty());
+	CHECK(Provider.GetStarted(0).NumWritesAfterEnd == 0);
+}
+
+TEST_CASE("Macros - start options and parents are evaluated once, even without a provider", "[OnlineTracing][Macro]")
+{
+	const FSpanContext Parent = TestUtils::MakeContext(3, ETraceFlags::Sampled);
+	int32 NumOptionEvaluations = 0;
+	const FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Options", { .Kind = ESpanKind::Producer, .Parent = (++NumOptionEvaluations, Parent) });
+	CHECK(NumOptionEvaluations == 1);
+	CHECK(TestUtils::IsSameContext(Span.GetContext(), Parent));
+}
+
+TEST_CASE("Macros - string values and converted error codes", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+	{
+		UE_ONLINE_TRACE_SCOPED_SPAN(Span, OnlineTracingTestScope, "Macro.Strings");
+		const FString Label(TEXT("label"));
+		const FString ErrorCode(TEXT("converted.error"));
+		UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Label, Label);
+		UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Label, "narrow");
+		UE_ONLINE_TRACE_SET_ERROR(Span, StringCast<ANSICHAR>(*ErrorCode));
+	}
+	REQUIRE(Provider.GetNumStarted() == 1);
+	const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
+	REQUIRE(Started.Writes.Num() == 3);
+	CHECK(IsText(Started.Writes[0], TEXT("attr test.label=label")));
+	CHECK(IsText(Started.Writes[1], TEXT("attr test.label=narrow")));
+	CHECK(IsText(Started.Writes[2], TEXT("status Error converted.error")));
+}
+
+namespace
+{
+	FString MakeTemporaryText(const TCHAR* const Text, int32& NumCalls)
+	{
+		++NumCalls;
+		return FString(Text);
+	}
+}
+
+TEST_CASE("Macros - SET_ATTR and ADD_EVENT take temporary strings, which the provider copies", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+	int32 NumCalls = 0;
+	{
+		FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Temporaries");
+		REQUIRE(Span.IsRecording());
+		UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Label, MakeTemporaryText(TEXT("from.set_attr"), NumCalls));
+		UE_ONLINE_TRACE_ADD_EVENT(Span, "macro.temporaries", { TestAttributes::Label, MakeTemporaryText(TEXT("from.add_event"), NumCalls) }, { TestAttributes::Count, 3 });
+		Span.End();
+	}
+
+	// Each temporary string died at the end of its write's statement; what is read here is the provider's copy.
+	CHECK(NumCalls == 2);
+	REQUIRE(Provider.GetNumStarted() == 1);
+	const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
+	REQUIRE(Started.Writes.Num() == 2);
+	CHECK(IsText(Started.Writes[0], TEXT("attr test.label=from.set_attr")));
+	CHECK(IsText(Started.Writes[1], TEXT("event macro.temporaries test.label=from.add_event test.count=3")));
+}
+
+// A named attribute cannot reach a write. An event's list would have to copy or move it, which FSpanAttribute refuses,
+// and SET_ATTR takes a key and a value, not an attribute. Only an attribute built inside the write's own braces, which
+// ends with the write, reaches the provider.
+template <typename AttributeType>
+concept CEventTakesAttribute = requires(const FSpanHandle& Span, const FSpanName& Name, AttributeType&& Attribute)
+{
+	Private::FSpanAccess::AddEvent(Span, Name, { Forward<AttributeType>(Attribute) });
+};
+template <typename AttributeType>
+concept CSetAttributeTakesAttribute = requires(const FSpanHandle& Span, AttributeType&& Attribute)
+{
+	Private::FSpanAccess::SetAttribute(Span, TestAttributes::Label, Forward<AttributeType>(Attribute));
+};
+template <typename KeyType, typename ValueType>
+concept CEventTakesKeyAndValue = requires(const FSpanHandle& Span, const FSpanName& Name, const KeyType& Key, ValueType&& Value)
+{
+	Private::FSpanAccess::AddEvent(Span, Name, { { Key, Forward<ValueType>(Value) } });
+};
+
+static_assert(!CEventTakesAttribute<FSpanAttribute&> && !CEventTakesAttribute<const FSpanAttribute&> && !CEventTakesAttribute<FSpanAttribute>);
+static_assert(!CSetAttributeTakesAttribute<FSpanAttribute&> && !CSetAttributeTakesAttribute<FSpanAttribute>);
+// Positive controls: the braced pairs the macro passes, with a temporary string and with a number.
+static_assert(CEventTakesKeyAndValue<decltype(TestAttributes::Label), FString> && CEventTakesKeyAndValue<decltype(TestAttributes::Count), int32>);
+
+// The write macros' own handle has a name no caller expression spells, so a caller may name a variable after its prefix.
+TEST_CASE("Macros - a caller's variable named OnlineTracePrivateSpan is the one a write reads", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+
+	SECTION("A sampled span of that name, read in another span's writes and written to.")
+	{
+		{
+			FOwnedSpan OnlineTracePrivateSpan = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.CallerSpan");
+			FOwnedSpan Target = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Target", { .Parent = TestUtils::MakeContext(4, ETraceFlags::None) });
+			REQUIRE(OnlineTracePrivateSpan.IsSampled());
+			REQUIRE(Target.IsRecording());
+			REQUIRE_FALSE(Target.IsSampled());
+			UE_ONLINE_TRACE_SET_ATTR(Target, TestAttributes::Flag, OnlineTracePrivateSpan.IsSampled());
+			UE_ONLINE_TRACE_ADD_EVENT(Target, "macro.caller_span", { TestAttributes::Flag, OnlineTracePrivateSpan.IsSampled() });
+			UE_ONLINE_TRACE_SET_ATTR_SAMPLED(OnlineTracePrivateSpan, TestAttributes::Count, 7);
+			UE_ONLINE_TRACE_SET_OK(OnlineTracePrivateSpan);
+		}
+
+		REQUIRE(Provider.GetNumStarted() == 2);
+		const Test::FFakeTraceProvider::FStartedSpan CallerSpan = Provider.GetStarted(0);
+		const Test::FFakeTraceProvider::FStartedSpan TargetSpan = Provider.GetStarted(1);
+		CHECK(IsText(CallerSpan.Name, TEXT("Macro.CallerSpan")));
+		REQUIRE(CallerSpan.Writes.Num() == 2);
+		CHECK(IsText(CallerSpan.Writes[0], TEXT("attr test.count=7")));
+		CHECK(IsText(CallerSpan.Writes[1], TEXT("status Ok")));
+		CHECK(IsText(TargetSpan.Name, TEXT("Macro.Target")));
+		REQUIRE(TargetSpan.Writes.Num() == 2);
+		CHECK(IsText(TargetSpan.Writes[0], TEXT("attr test.flag=true")));
+		CHECK(IsText(TargetSpan.Writes[1], TEXT("event macro.caller_span test.flag=true")));
+	}
+
+	SECTION("A value of that name, as an attribute value, an event argument and an error code.")
+	{
+		{
+			FOwnedSpan Target = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Target");
+			REQUIRE(Target.IsRecording());
+			const ANSICHAR* const OnlineTracePrivateSpan = "macro.caller_value";
+			UE_ONLINE_TRACE_SET_ATTR(Target, TestAttributes::Label, OnlineTracePrivateSpan);
+			UE_ONLINE_TRACE_ADD_EVENT(Target, "macro.event", { TestAttributes::Label, OnlineTracePrivateSpan });
+			UE_ONLINE_TRACE_SET_ERROR(Target, OnlineTracePrivateSpan);
+		}
+
+		REQUIRE(Provider.GetNumStarted() == 1);
+		const Test::FFakeTraceProvider::FStartedSpan TargetSpan = Provider.GetStarted(0);
+		REQUIRE(TargetSpan.Writes.Num() == 3);
+		CHECK(IsText(TargetSpan.Writes[0], TEXT("attr test.label=macro.caller_value")));
+		CHECK(IsText(TargetSpan.Writes[1], TEXT("event macro.event test.label=macro.caller_value")));
+		CHECK(IsText(TargetSpan.Writes[2], TEXT("status Error macro.caller_value")));
+	}
+}
+
+TEST_CASE("Macros - two writes on one line, side by side or one inside the other's value, reach their own spans", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+	int32 NumInnerWrites = 0;
+	{
+		FOwnedSpan First = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.First");
+		FOwnedSpan Second = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Second");
+		REQUIRE(First.IsSampled());
+		REQUIRE(Second.IsSampled());
+		// Each pair of writes is on one line, so the handles the macros declare get their names from the same line.
+		UE_ONLINE_TRACE_SET_ATTR(First, TestAttributes::Count, 1); UE_ONLINE_TRACE_SET_ATTR(Second, TestAttributes::Count, 2);
+		UE_ONLINE_TRACE_SET_ATTR(First, TestAttributes::Count, [&Second, &NumInnerWrites]() { UE_ONLINE_TRACE_SET_ATTR_SAMPLED(Second, TestAttributes::Count, ++NumInnerWrites + 3); return 3; }());
+	}
+
+	CHECK(NumInnerWrites == 1);
+	REQUIRE(Provider.GetNumStarted() == 2);
+	const Test::FFakeTraceProvider::FStartedSpan FirstSpan = Provider.GetStarted(0);
+	const Test::FFakeTraceProvider::FStartedSpan SecondSpan = Provider.GetStarted(1);
+	CHECK(IsText(FirstSpan.Name, TEXT("Macro.First")));
+	REQUIRE(FirstSpan.Writes.Num() == 2);
+	CHECK(IsText(FirstSpan.Writes[0], TEXT("attr test.count=1")));
+	CHECK(IsText(FirstSpan.Writes[1], TEXT("attr test.count=3")));
+	CHECK(IsText(SecondSpan.Name, TEXT("Macro.Second")));
+	REQUIRE(SecondSpan.Writes.Num() == 2);
+	CHECK(IsText(SecondSpan.Writes[0], TEXT("attr test.count=2")));
+	CHECK(IsText(SecondSpan.Writes[1], TEXT("attr test.count=4")));
+}
+
+namespace
+{
+	/** Writes __FUNCTION__ and __func__ to Span through the macros, and returns __FUNCTION__ as this function sees it. */
+	FString WriteEnclosingFunctionName(const FSpanHandle& Span)
+	{
+		UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Label, __FUNCTION__);
+		UE_ONLINE_TRACE_ADD_EVENT(Span, "macro.function", { TestAttributes::Label, __func__ });
+		return FString(__FUNCTION__);
+	}
+}
+
+TEST_CASE("Macros - __FUNCTION__ and __func__ in a write name the enclosing function", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+	FString Expected;
+	{
+		const FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.FunctionName");
+		REQUIRE(Span.IsRecording());
+		Expected = WriteEnclosingFunctionName(Span.GetHandle());
+	}
+
+	CHECK(Expected.EndsWith(TEXT("WriteEnclosingFunctionName"), ESearchCase::CaseSensitive));
+	REQUIRE(Provider.GetNumStarted() == 1);
+	const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
+	REQUIRE(Started.Writes.Num() == 2);
+	INFO("Expected __FUNCTION__: " << TCHAR_TO_UTF8(*Expected));
+	INFO("Recorded: " << TCHAR_TO_UTF8(*Started.Writes[0]) << " | " << TCHAR_TO_UTF8(*Started.Writes[1]));
+	CHECK(IsText(Started.Writes[0], *(FString(TEXT("attr test.label=")) + Expected)));
+	CHECK(IsText(Started.Writes[1], TEXT("event macro.function test.label=WriteEnclosingFunctionName")));
+}
+
+TEST_CASE("Macros - SPAN and SCOPED_SPAN are current in their scope; ACTIVATE restores at scope exit", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+
+	const FSpanContext Outer = TestUtils::MakeContext(4, ETraceFlags::Sampled);
+	{
+		UE_ONLINE_TRACE_ACTIVATE(Outer);
+		CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Outer));
+		{
+			UE_ONLINE_TRACE_SPAN(OnlineTracingTestScope, "Macro.Anonymous");
+			REQUIRE(Provider.GetNumStarted() == 1);
+			CHECK(TestUtils::IsSameContext(Provider.GetStarted(0).Parent, Outer));
+			CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Provider.GetStarted(0).Context));
+			{
+				UE_ONLINE_TRACE_SCOPED_SPAN(Inner, OnlineTracingTestScope, "Macro.Named");
+				CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Inner.GetContext()));
+				REQUIRE(Provider.GetNumStarted() == 2);
+				CHECK(TestUtils::IsSameContext(Provider.GetStarted(1).Parent, Provider.GetStarted(0).Context));
+			}
+			CHECK(Provider.GetStarted(1).bEnded);
+			CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Provider.GetStarted(0).Context));
+		}
+		CHECK(Provider.GetStarted(0).bEnded);
+		CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Outer));
+	}
+	CHECK_FALSE(GetCurrentSpanContext().IsValid());
+}
+
+// A temporary owning span ends with its statement, so neither its handle nor its context can be taken from it: a
+// write through the handle would be dropped, an activation would make an ended span current, and a reference to the
+// context would dangle.
+template <typename SpanType>
+concept CHandleCanBeTaken = requires(SpanType&& Span) { Forward<SpanType>(Span).GetHandle(); };
+template <typename SpanType>
+concept CContextCanBeTaken = requires(SpanType&& Span) { Forward<SpanType>(Span).GetContext(); };
+template <typename ScopeType>
+concept CStartedSpanHandleCanBeTaken = requires(const ScopeType& Scope) { StartSpan(Scope, "Macro.Temporary").GetHandle(); };
+template <typename ScopeType>
+concept CStartedSpanCanBeQueried = requires(const ScopeType& Scope) { StartSpan(Scope, "Macro.Temporary").IsValid(); };
+
+static_assert(CHandleCanBeTaken<FOwnedSpan&> && CHandleCanBeTaken<const FOwnedSpan&> && CHandleCanBeTaken<const FScopedSpan&>);
+static_assert(!CHandleCanBeTaken<FOwnedSpan> && !CHandleCanBeTaken<const FOwnedSpan> && !CHandleCanBeTaken<FScopedSpan>);
+static_assert(CContextCanBeTaken<const FOwnedSpan&> && CContextCanBeTaken<const FScopedSpan&>);
+static_assert(!CContextCanBeTaken<FOwnedSpan> && !CContextCanBeTaken<const FOwnedSpan> && !CContextCanBeTaken<FScopedSpan>);
+static_assert(CStartedSpanCanBeQueried<FTraceScope> && !CStartedSpanHandleCanBeTaken<FTraceScope>);
+
+// A temporary handle's context is refused too: the reference would dangle once the statement ends. Name the handle
+// first, then take its context.
+template <typename ProviderType>
+concept CStartedHandleContextCanBeTaken = requires(ProviderType& Provider, const FSpanStartRequest& Request) { Provider.StartSpan(Request).GetContext(); };
+template <typename ProviderType>
+concept CStartedHandleCanBeQueried = requires(ProviderType& Provider, const FSpanStartRequest& Request) { Provider.StartSpan(Request).IsValid(); };
+
+static_assert(!CContextCanBeTaken<FSpanHandle> && !CContextCanBeTaken<const FSpanHandle> && !CStartedHandleContextCanBeTaken<Test::FFakeTraceProvider>);
+// Positive controls: a named handle, through any reference, still gives its context, and a temporary can be queried.
+static_assert(CContextCanBeTaken<FSpanHandle&> && CContextCanBeTaken<const FSpanHandle&> && CStartedHandleCanBeQueried<Test::FFakeTraceProvider>);
+
+TEST_CASE("Macros - ACTIVATE of a temporary invalid context leaves nothing current", "[OnlineTracing][Macro]")
+{
+	const FSpanContext Outer = TestUtils::MakeContext(6, ETraceFlags::Sampled);
+	UE_ONLINE_TRACE_ACTIVATE(Outer);
+	{
+		UE_ONLINE_TRACE_ACTIVATE(FSpanContext());
+		CHECK_FALSE(GetCurrentSpanContext().IsValid());
+	}
+	{
+		UE_ONLINE_TRACE_ACTIVATE(FSpanHandle());
+		CHECK_FALSE(GetCurrentSpanContext().IsValid());
+	}
+	CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Outer));
+}
+
+TEST_CASE("Macros - SPAN without a provider leaves the current context alone", "[OnlineTracing][Macro]")
+{
+	REQUIRE(GetTraceProvider() == nullptr);
+	const FSpanContext Outer = TestUtils::MakeContext(5, ETraceFlags::Sampled);
+	UE_ONLINE_TRACE_ACTIVATE(Outer);
+	{
+		UE_ONLINE_TRACE_SPAN(OnlineTracingTestScope, "Macro.Anonymous");
+		CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Outer));
+		const FOwnedSpan Child = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Child");
+		CHECK(TestUtils::IsSameContext(Child.GetContext(), Outer));
+	}
+	CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Outer));
+}
+
+} // UE::Online::Trace

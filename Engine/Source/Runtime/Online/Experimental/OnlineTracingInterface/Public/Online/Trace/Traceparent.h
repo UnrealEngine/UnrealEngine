@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
+#include "Misc/StringBuilder.h"
+#include "Online/Trace/OnlineTracingConfig.h"
 #include "Online/Trace/SpanContext.h"
 
 namespace UE::Online::Trace
@@ -24,5 +27,28 @@ ONLINETRACINGINTERFACE_API void FormatTraceparent(const FSpanContext& Context, F
  * Allocates nothing.
  */
 [[nodiscard]] ONLINETRACINGINTERFACE_API FSpanContext ParseTraceparent(FStringView Value, EPeerTrust PeerTrust);
+
+inline namespace UE_ONLINE_TRACE_ENABLED_NAMESPACE
+{
+
+/**
+ * Sets the traceparent header on Request, any type with SetHeader(Name, Value) taking FString or FStringView,
+ * such as IHttpRequest. Sets nothing for an invalid context, or when tracing is compiled out, so a request that is
+ * reused keeps the traceparent it was last given.
+ */
+template <typename RequestType>
+void InjectTraceparent(RequestType& Request, const FSpanContext& Context)
+{
+#if UE_ONLINE_TRACING_ENABLED
+	if (Context.IsValid())
+	{
+		TStringBuilder<64> Value;
+		FormatTraceparent(Context, Value);
+		Request.SetHeader(FString(TEXT("traceparent")), FString(Value.ToView()));
+	}
+#endif
+}
+
+} // UE_ONLINE_TRACE_ENABLED_NAMESPACE
 
 } // UE::Online::Trace
