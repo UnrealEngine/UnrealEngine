@@ -4,6 +4,7 @@
 #include "AutoRTFM/AutoRTFMTestingUE.h"
 #include "AutoRTFM/AutoRTFMUE.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "HostProperties.h"
 #include "ISolarisIde.h"
 #include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
@@ -8005,8 +8006,7 @@ static bool IsTestDisabled(const CUTF8StringView& SourceFilePath)
     }
 
     // Allocates 4 GiB.
-    bRet |= SourceFilePath.EndsWith("FORT-555213-DontSignedInt32OverflowInArrayBytes.versetest") &&
-            FPlatformMemory::GetConstants().TotalPhysical < (uint64(8) << 30);
+    bRet |= SourceFilePath.EndsWith("FORT-555213-DontSignedInt32OverflowInArrayBytes.versetest") && !FHostProperties::SupportsLargeAllocations();
 
     return bRet;
 }

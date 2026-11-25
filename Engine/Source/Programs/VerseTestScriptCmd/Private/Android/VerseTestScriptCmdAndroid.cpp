@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/StringConv.h"
+#include "HostProperties.h"
 
 #include <jni.h>
 #include <android/asset_manager.h>
@@ -111,6 +112,9 @@ extern "C"
 		{
 			return 1;
 		}
+
+		// The allocator asserts on a single multi-GiB block (MallocBinned3.cpp), even on phones with more than 8 GB.
+		FHostProperties::DisableLargeAllocations();
 
 		TArray<TCHAR*> ArgV;
 		for (FString& Arg : Args)
