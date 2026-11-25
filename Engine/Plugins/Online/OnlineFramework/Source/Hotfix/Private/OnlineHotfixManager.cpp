@@ -1373,6 +1373,20 @@ bool UOnlineHotfixManager::HotfixIniFile(const FString& FileName, const FString&
 
 				TArray<TPair<FString, FString>>& HotfixesForTag = DynamicHotfixContents.FindOrAdd(*HotfixTag);
 				HotfixesForTag.Add(TPair<FString, FString>(FileName, IniData));
+
+				// A plugin with no Config dir skips its config step on activation, and with it HotfixDynamicBranch, so mark
+				// it as having configs. Which known branch the tag ends in isn't known here, so mark every possible plugin name.
+				const auto MarkPluginForBranch = [&HotfixTag](const TCHAR* BranchName)
+				{
+					const int32 BranchNameLen = FCString::Strlen(BranchName);
+					if (HotfixTag.Len() > BranchNameLen && HotfixTag.EndsWith(BranchName))
+					{
+						FConfigCacheIni::MarkPluginAsHavingConfigs(FName(HotfixTag.LeftChop(BranchNameLen)));
+					}
+				};
+#define MARK_PLUGIN_FOR_BRANCH(BranchName) MarkPluginForBranch(TEXT(#BranchName));
+				ENUMERATE_KNOWN_INI_FILES(MARK_PLUGIN_FOR_BRANCH);
+#undef MARK_PLUGIN_FOR_BRANCH
 			}
 		});
 		

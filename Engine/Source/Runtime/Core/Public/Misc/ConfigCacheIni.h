@@ -2250,6 +2250,13 @@ public:
 	 */
 	static CORE_API bool DoesRegisteredPluginHaveConfigs(FName PluginName);
 
+	/**
+	 * Makes DoesRegisteredPluginHaveConfigs return true for the plugin even when it has no Config dir, for config that
+	 * comes from somewhere else, such as a hotfix waiting for the plugin to activate. Can be called before the plugin is
+	 * registered. The mark is never removed: a plugin that no longer needs it only loses the no-config shortcut.
+	 */
+	static CORE_API void MarkPluginAsHavingConfigs(FName PluginName);
+
 	static CORE_API void AddPluginToAllBranches(FName PluginName, FConfigModificationTracker* ModificationTracker=nullptr);
 	static CORE_API void AddMultiplePluginsToAllBranches(const TArray<FName>& PluginName, FConfigModificationTracker* ModificationTracker=nullptr);
 	static CORE_API void RemoveTagFromAllBranches(FName Tag, FConfigModificationTracker* ModificationTracker=nullptr);
@@ -2329,6 +2336,8 @@ private:
 		uint8 bHasAnyConfigDir : 1;
 	};
 	static TMap<FName, FPluginInfo*> RegisteredPlugins;
+	// Kept apart from FPluginInfo so a mark made before RegisterPlugin survives it
+	static TSet<FName> PluginsMarkedAsHavingConfigs;
 	TArray<FName> PendingModificationPlugins;
 	static FTransactionallySafeCriticalSection RegisteredPluginsLock;
 

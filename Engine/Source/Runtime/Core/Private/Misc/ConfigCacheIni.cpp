@@ -7670,6 +7670,7 @@ FCriticalSection FConfigCacheIni::ConfigForPlatformLock;
 #endif
 
 TMap<FName, FConfigCacheIni::FPluginInfo*> FConfigCacheIni::RegisteredPlugins;
+TSet<FName> FConfigCacheIni::PluginsMarkedAsHavingConfigs;
 FTransactionallySafeCriticalSection FConfigCacheIni::RegisteredPluginsLock;
 
 FTransactionallySafeRWLock FConfigFile::ConfigFileMapLock;
@@ -8067,14 +8068,25 @@ bool FConfigCacheIni::DoesRegisteredPluginHaveConfigs(FName PluginName)
 		return true;
 	}
 
-	// if the plugin was registered, then check the flag
 	UE::TScopeLock Lock(RegisteredPluginsLock);
+	if (PluginsMarkedAsHavingConfigs.Contains(PluginName))
+	{
+		return true;
+	}
+
+	// if the plugin was registered, then check the flag
 	if (const FPluginInfo* const* InfoPtr = RegisteredPlugins.Find(PluginName))
 	{
 		return (*InfoPtr)->bHasAnyConfigDir != 0;
 	}
 	// if not registered — return true to make caller perform operations
 	return true;
+}
+
+void FConfigCacheIni::MarkPluginAsHavingConfigs(FName PluginName)
+{
+	UE::TScopeLock Lock(RegisteredPluginsLock);
+	PluginsMarkedAsHavingConfigs.Add(PluginName);
 }
 
 

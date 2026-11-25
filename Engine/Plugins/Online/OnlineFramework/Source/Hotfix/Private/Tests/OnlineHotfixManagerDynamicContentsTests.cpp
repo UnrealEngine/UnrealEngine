@@ -9,6 +9,8 @@
 #include "Interfaces/OnlineTitleFileInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopedCVar.h"
 #include "UObject/Package.h"
 
@@ -417,6 +419,42 @@ bool FHotfixDynamicContentsReplaceDisabledKeepsAppendingTest::RunTest(const FStr
 
 	Access.RunRevertPass({ FileName });
 	TestNotNull(TEXT("Removed-only pass leaves the pending copies in place"), Access.FindStash(PluginName));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHotfixDynamicContentsMarksPluginWithoutConfigTest, "System.Engine.Online.Hotfix.DynamicContents.MarksPluginWithoutConfig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHotfixDynamicContentsMarksPluginWithoutConfigTest::RunTest(const FString& Parameters)
+{
+	// Registrations and marks can't be undone, so each run uses names no earlier run has marked
+	const FString RunSuffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString HotfixedPluginName = TEXT("HotfixDynamicContentsNoConfigTestPlugin") + RunSuffix;
+	const FString UnhotfixedPluginName = TEXT("HotfixDynamicContentsNoConfigOtherTestPlugin") + RunSuffix;
+	const FString MissingPluginDir = FPaths::ProjectIntermediateDir() / TEXT("HotfixDynamicContentsNoConfigTest");
+
+	FScopedCVar<int32> ForceConfigOperations(TEXT("ini.ForcePluginConfigOperations"), 0);
+	const IConsoleVariable* ForceConfigOperationsVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.ForcePluginConfigOperations"));
+	const bool bForcingConfigOperations = ForceConfigOperationsVariable && ForceConfigOperationsVariable->GetInt() != 0;
+
+	FHotfixDynamicContentsTestAccess Access;
+	Access.RunPass({ { Access.DefaultIni(*HotfixedPluginName), OnlineHotfixManagerDynamicContentsTests::MakeEntriesIni({ TEXT("A") }) } });
+	TestNotNull(TEXT("Plugin ini is pending"), Access.FindStash(*HotfixedPluginName));
+
+	// Registered after the hotfix arrived, as a GFP that activates later would be
+	FConfigCacheIni::RegisterPlugin(FName(HotfixedPluginName), MissingPluginDir, TArray<FString>(), DynamicLayerPriority::GameFeature, false);
+	FConfigCacheIni::RegisterPlugin(FName(UnhotfixedPluginName), MissingPluginDir, TArray<FString>(), DynamicLayerPriority::GameFeature, false);
+
+	TestTrue(TEXT("Plugin with a pending hotfix and no Config dir still has configs"), FConfigCacheIni::DoesRegisteredPluginHaveConfigs(FName(HotfixedPluginName)));
+
+	// A value set at a higher priority than the scoped override (from the console, say) keeps every plugin reporting configs
+	if (bForcingConfigOperations)
+	{
+		AddInfo(TEXT("ini.ForcePluginConfigOperations is forced on at a higher priority; skipping the no-hotfix check"));
+	}
+	else
+	{
+		TestFalse(TEXT("Plugin with no Config dir and no hotfix has no configs"), FConfigCacheIni::DoesRegisteredPluginHaveConfigs(FName(UnhotfixedPluginName)));
+	}
 
 	return true;
 }
