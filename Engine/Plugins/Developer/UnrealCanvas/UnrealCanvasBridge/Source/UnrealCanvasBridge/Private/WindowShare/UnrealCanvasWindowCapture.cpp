@@ -74,6 +74,10 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		FIntPoint Size = FIntPoint::ZeroValue;
 		/** When the copy they came from was queued. */
 		double CopyTime = 0.0;
+		/** The plan of the tick that copy was made in (FSlot::Plan): where the windows were. */
+		FUnrealCanvasWindowCapture::FPlan Plan;
+		/** Whether that copy composites its share's frame (FSlot::bComposites). */
+		bool bComposites = false;
 	};
 
 	static bool IsSameLayers(TConstArrayView<FUnrealCanvasWindowCapture::FLayer> A, TConstArrayView<FUnrealCanvasWindowCapture::FLayer> B)
@@ -134,9 +138,11 @@ struct FUnrealCanvasWindowCapture::FShared : public TSharedFromThis<FUnrealCanva
 		/** Copied and not yet mapped. */
 		bool bCopyPending = false;
 		double CopyTime = 0.0;
-		/** The share frame this copy is composited into once converted: every host copy, and a popup's while its host
-		 *  is not being drawn. */
-		TOptional<FPlan> CompositePlan;
+		/** The plan of the tick the copy was made in, without its SharedOutput. */
+		FPlan Plan;
+		/** Whether the copy composites its share's frame by that plan once converted: every host copy, and a popup's while
+		 *  its host is not being drawn. */
+		bool bComposites = false;
 	};
 
 	struct FRing
@@ -208,6 +214,22 @@ struct FUnrealCanvasWindowCapture::FShared : public TSharedFromThis<FUnrealCanva
 	/** What the last composite with more than the host did with each layer, for the log. Under PixelsLock. */
 	FString LastLayerReport;
 
+	/** One share's composites. One worker at a time composites a share's frames and takes the newest plan asked for
+	 *  meanwhile next, so the frames go out in plan order with every window's pixels no older than in the frame before,
+	 *  and no worker waits for another. */
+	struct FCompositeOrder
+	{
+		/** The plan of the last frame composited. */
+		uint64 PlanSeq = 0;
+		/** Whether a worker is compositing the share's frames. */
+		bool bRunning = false;
+		/** The newest plan asked for while that worker ran, and the copy time it came with. */
+		TOptional<FPlan> Pending;
+		double PendingCopyTime = 0.0;
+	};
+	/** By share, under PixelsLock; dropped once the share has left the plans and no worker composites it. */
+	TMap<uint32, FCompositeOrder> CompositeOrders;
+
 	// Set on the game thread before the renderer is listened to, read by worker tasks.
 	FOnFrame OnFrame;
 
@@ -240,8 +262,10 @@ struct FUnrealCanvasWindowCapture::FShared : public TSharedFromThis<FUnrealCanva
 	void SubmitIfStalled();
 	std::atomic<uint64> StallSubmits{0};
 	void SetPlans_RenderThread(TArray<FPlan>&& InPlans);
-	/** Composites the plan's windows from their latest pixels; nothing until the host has some. */
+	/** Composites the plan's windows from their latest pixels, or leaves it to the worker compositing the share. */
 	void Composite(const FPlan& Plan, double CopyTime);
+	/** Composites one frame and hands it to OnFrame; nothing until the host has pixels, or once a newer plan's is out. */
+	void CompositeFrame(const FPlan& Plan, double CopyTime);
 
 	void CompositeGpu_RenderThread(FRHICommandListImmediate& RHICmdList);
 	/** Draws the plan's layer textures into a new texture the host's size, the host opaque and each popup over it with
@@ -316,6 +340,14 @@ void FUnrealCanvasWindowCapture::FShared::SetPlans_RenderThread(TArray<FPlan>&& 
 	for (auto It = LastHostDrawTime.CreateIterator(); It; ++It)
 	{
 		if (!IsPlanned(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = CompositeOrders.CreateIterator(); It; ++It)
+	{
+		// Kept while a worker composites the share, so that one back in the plans by then keeps its order.
+		if (!IsPlanned(It.Key()) && !It.Value().bRunning)
 		{
 			It.RemoveCurrent();
 		}
@@ -458,16 +490,10 @@ void FUnrealCanvasWindowCapture::FShared::OnBackBufferReady(SWindow& Window, ISl
 	Free->bCopyPending = true;
 	PendingCopies.fetch_add(1, std::memory_order_relaxed);
 	Free->CopyTime = FPlatformTime::Seconds();
-	if (bComposites)
-	{
-		Free->CompositePlan = *OwningPlan;
-		// The worker composite has no use for it, and the output's capture objects must be let go on the game thread.
-		Free->CompositePlan->SharedOutput.Reset();
-	}
-	else
-	{
-		Free->CompositePlan.Reset();
-	}
+	Free->Plan = *OwningPlan;
+	// The worker composite has no use for it, and the output's capture objects must be let go on the game thread.
+	Free->Plan.SharedOutput.Reset();
+	Free->bComposites = bComposites;
 	Copies.fetch_add(1, std::memory_order_relaxed);
 	CopyMicros.fetch_add(MicrosSince(Start), std::memory_order_relaxed);
 }
@@ -520,13 +546,15 @@ void FUnrealCanvasWindowCapture::FShared::PollReadbacks()
 			FSlot* SlotPtr = &Slot;
 			UE::Tasks::Launch(TEXT("UnrealCanvasWindowShareConvert"),
 				[Shared = AsShared(), SlotPtr, Serial, Mapped, PitchBytes, Format = Slot.Format, Size = Slot.Size,
-					CopyTime = Slot.CopyTime, CompositePlan = Slot.CompositePlan]()
+					CopyTime = Slot.CopyTime, Plan = Slot.Plan, bComposites = Slot.bComposites]()
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(UnrealCanvas::WindowShareConvert);
 					const double ConvertStart = FPlatformTime::Seconds();
 					TSharedRef<FPixels, ESPMode::ThreadSafe> Pixels = MakeShared<FPixels, ESPMode::ThreadSafe>();
 					Pixels->Size = Size;
 					Pixels->CopyTime = CopyTime;
+					Pixels->Plan = Plan;
+					Pixels->bComposites = bComposites;
 					Pixels->Pixels.SetNumUninitialized(Size.X * Size.Y);
 					const bool bConverted = ConvertRAWSurfaceDataToFColor(Format, Size.X, Size.Y, const_cast<uint8*>(Mapped), PitchBytes,
 						Pixels->Pixels.GetData(), FReadSurfaceDataFlags());
@@ -548,7 +576,8 @@ void FUnrealCanvasWindowCapture::FShared::PollReadbacks()
 					{
 						return;
 					}
-					bool bLatest = false;
+					// The copy whose plan and copy time this conversion composites by, if it composites.
+					TSharedPtr<const FPixels, ESPMode::ThreadSafe> CompositeBy;
 					{
 						// Conversions finish out of order: an older copy does not take the place of a newer one.
 						FScopeLock Lock(&Shared->PixelsLock);
@@ -556,13 +585,23 @@ void FUnrealCanvasWindowCapture::FShared::PollReadbacks()
 						if (!Latest.IsValid() || Latest->CopyTime <= Pixels->CopyTime)
 						{
 							Latest = Pixels;
-							bLatest = true;
+							if (bComposites)
+							{
+								CompositeBy = Pixels;
+							}
+						}
+						else if (bComposites && !Latest->bComposites)
+						{
+							// The newer copy composites nothing (a popup's on a tick without a readback), so this composite
+							// shows it rather than the next readback, by the plan of the tick it was copied in when that
+							// plan is this share's (a popup can be over two shares' hosts).
+							CompositeBy = Latest->Plan.ShareId == Pixels->Plan.ShareId ? TSharedPtr<const FPixels, ESPMode::ThreadSafe>(Latest)
+								: TSharedPtr<const FPixels, ESPMode::ThreadSafe>(Pixels);
 						}
 					}
-					// Nor does its composite, which would lay the newer pixels out by its older plan: a later one shows them.
-					if (bLatest && CompositePlan.IsSet())
+					if (CompositeBy.IsValid())
 					{
-						Shared->Composite(CompositePlan.GetValue(), CopyTime);
+						Shared->Composite(CompositeBy->Plan, CompositeBy->CopyTime);
 					}
 				});
 		}
@@ -571,19 +610,63 @@ void FUnrealCanvasWindowCapture::FShared::PollReadbacks()
 
 void FUnrealCanvasWindowCapture::FShared::Composite(const FPlan& Plan, double CopyTime)
 {
+	{
+		FScopeLock Lock(&PixelsLock);
+		FCompositeOrder& Order = CompositeOrders.FindOrAdd(Plan.ShareId);
+		if (Order.bRunning)
+		{
+			if (!Order.Pending.IsSet() || Order.Pending->Seq <= Plan.Seq)
+			{
+				Order.Pending = Plan;
+				Order.PendingCopyTime = CopyTime;
+			}
+			return;
+		}
+		Order.bRunning = true;
+	}
+	CompositeFrame(Plan, CopyTime);
+	for (;;)
+	{
+		TOptional<FPlan> Next;
+		double NextCopyTime = 0.0;
+		{
+			FScopeLock Lock(&PixelsLock);
+			FCompositeOrder& Order = CompositeOrders.FindChecked(Plan.ShareId);
+			if (!Order.Pending.IsSet())
+			{
+				Order.bRunning = false;
+				return;
+			}
+			Next = MoveTemp(Order.Pending);
+			Order.Pending.Reset();
+			NextCopyTime = Order.PendingCopyTime;
+		}
+		CompositeFrame(Next.GetValue(), NextCopyTime);
+	}
+}
+
+void FUnrealCanvasWindowCapture::FShared::CompositeFrame(const FPlan& Plan, double CopyTime)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(UnrealCanvas::WindowShareComposite);
 	using namespace UE::UnrealCanvasBridge::WindowShare;
-	const double Start = FPlatformTime::Seconds();
 
 	TSharedPtr<FPixels, ESPMode::ThreadSafe> HostPixels;
 	{
 		FScopeLock Lock(&PixelsLock);
+		FCompositeOrder& Order = CompositeOrders.FindChecked(Plan.ShareId);
+		if (Plan.Seq < Order.PlanSeq)
+		{
+			// A newer plan's frame is out, with pixels as new as any this one would read.
+			return;
+		}
 		HostPixels = LatestPixels.FindRef(Plan.Layers[0].Serial);
+		if (!HostPixels.IsValid())
+		{
+			return;
+		}
+		Order.PlanSeq = Plan.Seq;
 	}
-	if (!HostPixels.IsValid())
-	{
-		return;
-	}
+	const double Start = FPlatformTime::Seconds();
 	const FPixels& Host = *HostPixels;
 
 	TSharedRef<FUnrealCanvasWindowFrame, ESPMode::ThreadSafe> Frame = MakeShared<FUnrealCanvasWindowFrame, ESPMode::ThreadSafe>();
@@ -594,7 +677,6 @@ void FUnrealCanvasWindowCapture::FShared::Composite(const FPlan& Plan, double Co
 	Frame->AppliedSeq = Plan.AppliedSeq;
 	Frame->AppliedTime = Plan.AppliedTime;
 	Frame->CopyTime = CopyTime;
-	Frame->NewestCopyTime = Host.CopyTime;
 	Frame->Cursor = Plan.Cursor;
 	Frame->Layers = 1;
 
@@ -613,20 +695,30 @@ void FUnrealCanvasWindowCapture::FShared::Composite(const FPlan& Plan, double Co
 	FString LayerReport;
 	for (int32 LayerIndex = 1; LayerIndex < Plan.Layers.Num(); ++LayerIndex)
 	{
-		const FLayer& Layer = Plan.Layers[LayerIndex];
-		if (Layer.Opacity <= 0.0f)
-		{
-			LayerReport += FString::Printf(TEXT(" [%d: opacity 0]"), LayerIndex);
-			continue;
-		}
+		const FLayer& Planned = Plan.Layers[LayerIndex];
 		TSharedPtr<FPixels, ESPMode::ThreadSafe> Popup;
 		{
 			FScopeLock Lock(&PixelsLock);
-			Popup = LatestPixels.FindRef(Layer.Serial);
+			Popup = LatestPixels.FindRef(Planned.Serial);
 		}
 		if (!Popup.IsValid())
 		{
 			LayerReport += FString::Printf(TEXT(" [%d: no pixels]"), LayerIndex);
+			continue;
+		}
+		// The plan says which popups show, but a popup's latest pixels can come from a newer or older tick than the plan.
+		// They are placed where the popup was on that tick, or the frame would show it where it never was. That offset is
+		// from the host of the share the copy was made for: a popup over two shares' hosts is placed by this plan in the
+		// other share.
+		const FLayer* Copied = Popup->Plan.ShareId != Plan.ShareId ? nullptr
+			: Popup->Plan.Layers.FindByPredicate([&Planned](const FLayer& Candidate)
+			{
+				return Candidate.Serial == Planned.Serial;
+			});
+		const FLayer& Layer = Copied != nullptr ? *Copied : Planned;
+		if (Layer.Opacity <= 0.0f)
+		{
+			LayerReport += FString::Printf(TEXT(" [%d: opacity 0]"), LayerIndex);
 			continue;
 		}
 		{
@@ -639,7 +731,6 @@ void FUnrealCanvasWindowCapture::FShared::Composite(const FPlan& Plan, double Co
 				Layer.Offset.X, Layer.Offset.Y, Layer.Opacity, Popup->Pixels.Num() > 0 ? double(AlphaSum) / Popup->Pixels.Num() : 0.0);
 		}
 		++Frame->Layers;
-		Frame->NewestCopyTime = FMath::Max(Frame->NewestCopyTime, Popup->CopyTime);
 		const int32 X0 = FMath::Max(0, Layer.Offset.X);
 		const int32 Y0 = FMath::Max(0, Layer.Offset.Y);
 		const int32 X1 = FMath::Min(Host.Size.X, Layer.Offset.X + Popup->Size.X);

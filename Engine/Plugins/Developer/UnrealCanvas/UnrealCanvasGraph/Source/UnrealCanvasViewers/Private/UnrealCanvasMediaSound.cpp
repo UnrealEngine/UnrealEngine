@@ -54,8 +54,8 @@ namespace UnrealCanvasMediaSound
 		{
 			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("UnrealCanvasGraph"));
 			const FString Dir = Plugin.IsValid() ? Plugin->GetBaseDir() / TEXT("Resources/Icons") : FString();
-			On = MakeUnique<FSlateVectorImageBrush>(Dir / TEXT("SpeakerOn.svg"), FVector2D(14.0, 14.0));
-			Off = MakeUnique<FSlateVectorImageBrush>(Dir / TEXT("SpeakerOff.svg"), FVector2D(14.0, 14.0));
+			On = MakeUnique<FSlateVectorImageBrush>(Dir / TEXT("SpeakerOn.svg"), FVector2f(14.f, 14.f));
+			Off = MakeUnique<FSlateVectorImageBrush>(Dir / TEXT("SpeakerOff.svg"), FVector2f(14.f, 14.f));
 		}
 		return bMuted ? Off.Get() : On.Get();
 	}

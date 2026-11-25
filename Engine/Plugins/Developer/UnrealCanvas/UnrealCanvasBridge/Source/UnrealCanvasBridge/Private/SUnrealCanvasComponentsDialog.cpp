@@ -105,7 +105,7 @@ FUnrealCanvasComponentsAnswer SUnrealCanvasComponentsDialog::Ask(
 	const TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("Title", "Download additional Unreal Canvas components"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(820.0f, 440.0f))
+		.ClientSize(FVector2f(820.0f, 440.0f))
 		.SupportsMinimize(false)
 		.SupportsMaximize(false);
 

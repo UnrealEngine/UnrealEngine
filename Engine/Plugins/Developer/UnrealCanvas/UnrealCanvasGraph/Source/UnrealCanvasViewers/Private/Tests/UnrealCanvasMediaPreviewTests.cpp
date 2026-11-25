@@ -218,12 +218,12 @@ bool FUnrealCanvasTransportBarTest::RunTest(const FString& Parameters)
 
 	// ── Where a click lands ────────────────────────────────────────────────────
 	Bar->SlatePrepass(1.f);
-	const FGeometry Root = FGeometry::MakeRoot(FVector2D(200.f, 24.f), FSlateLayoutTransform());
+	const FGeometry Root = FGeometry::MakeRoot(FVector2f(200.f, 24.f), FSlateLayoutTransform());
 
 	auto EventAt = [](float X)
 	{
 		return FPointerEvent(
-			0, FVector2D(X, 12.f), FVector2D(X, 12.f), TSet<FKey>(), EKeys::LeftMouseButton, 0.f,
+			0, FVector2f(X, 12.f), FVector2f(X, 12.f), TSet<FKey>(), EKeys::LeftMouseButton, 0.f,
 			FModifierKeysState());
 	};
 

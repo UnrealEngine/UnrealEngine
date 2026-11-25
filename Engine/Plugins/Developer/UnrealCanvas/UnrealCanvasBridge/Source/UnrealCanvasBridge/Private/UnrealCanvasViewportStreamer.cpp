@@ -724,11 +724,14 @@ void FUnrealCanvasViewportStreamer::UpdateHiddenViewport(FLevelEditorViewportCli
 		ViewportClient.Tick(DeltaTime);
 	}
 
+	const double FrameInterval = MinFrameInterval.load(std::memory_order_relaxed);
+	// A frame rate raised since the last draw brings the next draw forward, rather than it waiting out the old interval.
+	NextHiddenDrawSeconds = FMath::Min(NextHiddenDrawSeconds, NowSeconds + FrameInterval);
 	if (NowSeconds >= NextHiddenDrawSeconds)
 	{
 		// Due times step from the last one, not from this tick, or a tick that lands a little early at the editor's
 		// own frame rate would skip a frame.
-		NextHiddenDrawSeconds = FMath::Max(NextHiddenDrawSeconds + MinFrameInterval.load(std::memory_order_relaxed), NowSeconds);
+		NextHiddenDrawSeconds = FMath::Max(NextHiddenDrawSeconds + FrameInterval, NowSeconds);
 		GEditor->UpdateSingleViewportClient(&ViewportClient, /*bInAllowNonRealtimeViewportToDraw*/ true, /*bLinkedOrthoMovement*/ false);
 	}
 }
@@ -782,7 +785,7 @@ void FUnrealCanvasViewportStreamer::UpdateViewportSize(FLevelEditorViewportClien
 		return;
 	}
 
-	const FVector2D WindowExtent = Window->GetSizeInScreen();
+	const FVector2D WindowExtent = FVector2D(Window->GetSizeInScreen());
 	const FIntPoint WindowSize(FMath::RoundToInt32(WindowExtent.X), FMath::RoundToInt32(WindowExtent.Y));
 	const FIntPoint NextSize(
 		NextWindowExtent(ViewportSizeTarget.X, WindowSize.X, ViewportSize.X, SizingWindow.X, SizingViewport.X),
@@ -791,7 +794,7 @@ void FUnrealCanvasViewportStreamer::UpdateViewportSize(FLevelEditorViewportClien
 	SizingViewport = ViewportSize;
 	SizingStepTime = Now;
 	++SizingSteps;
-	Window->ReshapeWindow(Window->GetPositionInScreen(), FVector2D(NextSize));
+	Window->ReshapeWindow(Window->GetPositionInScreen(), FVector2f(NextSize));
 }
 
 void FUnrealCanvasViewportStreamer::ApplyPendingNavigation(FLevelEditorViewportClient* ViewportClient)

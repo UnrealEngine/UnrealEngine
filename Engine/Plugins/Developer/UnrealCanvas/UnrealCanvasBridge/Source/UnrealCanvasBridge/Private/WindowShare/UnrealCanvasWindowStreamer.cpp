@@ -406,15 +406,14 @@ void FUnrealCanvasWindowStreamer::Publish(const TSharedRef<FUnrealCanvasWindowFr
 		return;
 	}
 	FPublished& Published = Frames.FindOrAdd(Frame->ShareId);
-	// Composites run on worker tasks and can finish out of order. A frame goes out only when it is no older than the one
-	// already out both ways: its plan, which lays the windows out (where the popups are, the cursor), and the newest copy
-	// in it, the pixels. One older either way would show the past again. The last composite is the newest both ways, so
-	// the latest picture always goes out.
-	if (Published.Frame.IsValid()
-		&& (Frame->PlanSeq < Published.Frame->PlanSeq || Frame->NewestCopyTime < Published.Frame->NewestCopyTime))
+	// The capture composites a share's frames one at a time and in plan order. A frame of an older plan is refused here
+	// as well, against the newest plan offered even when its frame showed nothing new: it would put the popups back where
+	// they were.
+	if (Frame->PlanSeq < Published.PlanSeq)
 	{
 		return;
 	}
+	Published.PlanSeq = Frame->PlanSeq;
 	const bool bSamePicture = Published.Frame.IsValid() && Published.Frame->Hash == Frame->Hash
 		&& Published.Frame->Width == Frame->Width && Published.Frame->Height == Frame->Height;
 	if (bSamePicture && Published.Frame->Cursor == Frame->Cursor)
