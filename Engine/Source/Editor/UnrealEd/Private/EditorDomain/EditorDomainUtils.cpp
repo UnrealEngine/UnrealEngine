@@ -30,6 +30,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "IO/IoHash.h"
 #include "Memory/SharedBuffer.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -39,6 +40,7 @@
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackagePath.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
@@ -549,7 +551,7 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 	return Result;
 }
 
-static const FBlake3Hash* GetClassDigestInternal(FTopLevelAssetPath ClassPath, FClassDigestMap& ClassDigests)
+static bool GetClassDigestInternal(FTopLevelAssetPath ClassPath, FClassDigestMap& ClassDigests, FBlake3Hash& OutHash)
 {
 	// Caller has read-locked ClassDigests.Lock.
 
@@ -558,7 +560,7 @@ static const FBlake3Hash* GetClassDigestInternal(FTopLevelAssetPath ClassPath, F
 	{
 		if (!IsInGameThread() || UE::IsSavingPackage())
 		{
-			return nullptr;
+			return false;
 		}
 
 		// PrecacheClassDigest will try to acquire a write lock. It can't upgrade a read lock to a write lock. That's why
@@ -572,7 +574,7 @@ static const FBlake3Hash* GetClassDigestInternal(FTopLevelAssetPath ClassPath, F
 		ExistingData = ClassDigests.Map.Find(ClassPath);
 		if (!ExistingData)
 		{
-			return nullptr;
+			return false;
 		}
 	}
 
@@ -585,7 +587,19 @@ static const FBlake3Hash* GetClassDigestInternal(FTopLevelAssetPath ClassPath, F
 	}
 	checkf(NativeData->bNative, TEXT("NativeData isn't native. Class: %s"), *ClassPath.ToString());
 
-	return &NativeData->InclusiveSchemaHash;
+	OutHash = NativeData->InclusiveSchemaHash;
+	// A class path that CoreRedirects to another class is a distinct dependency from that class under its own name:
+	// packages that recorded the old path still spell it in their cooked bytes, so the digest carries the path.
+	if (ExistingData->bIsRedirected)
+	{
+		FBlake3 Hasher;
+		Hasher.Update(&OutHash, sizeof(OutHash));
+		TStringBuilder<256> ClassPathText;
+		ClassPath.AppendString(ClassPathText);
+		Hasher.Update(ClassPathText.GetData(), ClassPathText.Len() * sizeof(TCHAR));
+		OutHash = Hasher.Finalize();
+	}
+	return true;
 }
 
 bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependencies, FBlake3& Writer,
@@ -605,8 +619,8 @@ bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependen
 			continue;
 		}
 
-		const FBlake3Hash* Hash = GetClassDigestInternal(ClassPath, ClassDigests);
-		if (!Hash)
+		FBlake3Hash Hash;
+		if (!GetClassDigestInternal(ClassPath, ClassDigests, Hash))
 		{
 			Context.LogError(FString::Printf(TEXT("%s is not a valid class."), *ClassPath.ToString()));
 			return false;
@@ -614,9 +628,9 @@ bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependen
 
 		if (bUpdateValues)
 		{
-			ClassDependency.SetValue(*Hash);
+			ClassDependency.SetValue(Hash);
 		}
-		Writer.Update(&Hash->GetBytes(), sizeof(Hash->GetBytes()));
+		Writer.Update(&Hash.GetBytes(), sizeof(Hash.GetBytes()));
 	}
 
 	return true;
@@ -632,8 +646,12 @@ TOptional<FBlake3Hash> TryGetClassDigest(FTopLevelAssetPath ClassPath)
 	FClassDigestMap& ClassDigests = GetClassDigests();
 	FReadScopeLock ClassDigestsScopeLock(ClassDigests.Lock);
 
-	const FBlake3Hash* Hash = GetClassDigestInternal(ClassPath, ClassDigests);
-	return Hash ? TOptional<FBlake3Hash>(*Hash) : TOptional<FBlake3Hash>();
+	FBlake3Hash Hash;
+	if (!GetClassDigestInternal(ClassPath, ClassDigests, Hash))
+	{
+		return TOptional<FBlake3Hash>();
+	}
+	return Hash;
 }
 
 /**
@@ -2702,4 +2720,34 @@ void FConstructionDuringUpgradeTracker::OnEnginePreExit()
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 }
 #endif // CONSTRUCTION_DURING_UPGRADE_TRACKER_ENABLED
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditorDomainClassDigestRedirectedClassPathTest,
+	"System.Core.Cooker.EditorDomain.ClassDigest.RedirectedClassPathDiffers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEditorDomainClassDigestRedirectedClassPathTest::RunTest(const FString& Parameters)
+{
+	const FTopLevelAssetPath TargetPath(UObject::StaticClass());
+	const FTopLevelAssetPath OldPath(TEXT("/Script/CoreUObject"),
+		TEXT("EditorDomainClassDigestRedirectedClassPathTest"));
+	const FString SourceString(TEXT("EditorDomainClassDigestRedirectedClassPathTest"));
+	const FCoreRedirect Redirect(ECoreRedirectFlags::Type_Class, OldPath.ToString(), TargetPath.ToString());
+	TArray<FCoreRedirect> Redirects = { Redirect };
+	FCoreRedirects::AddRedirectList(Redirects, SourceString);
+	ON_SCOPE_EXIT{ FCoreRedirects::RemoveRedirectList(Redirects, SourceString); };
+
+	const TOptional<FBlake3Hash> TargetDigest = UE::EditorDomain::TryGetClassDigest(TargetPath);
+	const TOptional<FBlake3Hash> OldDigest = UE::EditorDomain::TryGetClassDigest(OldPath);
+	if (!TestTrue(TEXT("target digest"), TargetDigest.IsSet())
+		|| !TestTrue(TEXT("redirected digest"), OldDigest.IsSet()))
+	{
+		return false;
+	}
+	TestNotEqual(TEXT("redirected path digest differs from the target's"), *OldDigest, *TargetDigest);
+	TestEqual(TEXT("redirected path digest is stable"), *UE::EditorDomain::TryGetClassDigest(OldPath), *OldDigest);
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
 
