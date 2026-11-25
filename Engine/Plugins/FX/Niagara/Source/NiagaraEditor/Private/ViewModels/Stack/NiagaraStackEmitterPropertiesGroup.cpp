@@ -10,6 +10,7 @@
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraScriptSource.h"
 #include "ScopedTransaction.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
@@ -92,7 +93,7 @@ void FNiagaraStackEmitterStageAddUtilities::ExecuteAddAction(TSharedRef<INiagara
 	UNiagaraSimulationStageBase* AddedSimulationStage = nullptr;
 	if (AddEmitterStageAction->AddMode == EStageAddMode::Event)
 	{
-		UNiagaraScript* EventScript = UE::Niagara::AssetOperations::AddEventHandler(VersionedEmitter);
+		UNiagaraScript* EventScript = UE::Niagara::AssetOperations::CreateEventHandler(FNiagaraEmitterHandle(VersionedEmitter)).GetScript();
 		if (EventScript == nullptr)
 		{
 			return;

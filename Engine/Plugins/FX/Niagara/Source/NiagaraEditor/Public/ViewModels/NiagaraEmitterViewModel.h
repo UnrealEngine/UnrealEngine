@@ -9,6 +9,7 @@
 #include "IAssetTypeActions.h"
 #include "NiagaraEmitterEditorData.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEventHandlerHandle.h"
 
 class UNiagaraEmitter;
 class UNiagaraScript;
@@ -125,8 +126,7 @@ public:
 
 	void GetEmitterMessageStores(TArray<FNiagaraMessageSourceAndStore>& OutMessageStores);
 
-	/** Add an event script to the owned emitter. Sets the Usage, UsageID and Source of the EventScriptProperties. */
-	NIAGARAEDITOR_API void AddEventHandler(FNiagaraEventScriptProperties& EventScriptProperties);
+	NIAGARAEDITOR_API FNiagaraEventHandlerHandle CreateEventHandler(const FNiagaraEventScriptProperties& Properties = FNiagaraEventScriptProperties());
 
 	void Cleanup();
 

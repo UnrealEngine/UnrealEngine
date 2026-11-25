@@ -4,6 +4,7 @@
 
 #include "EditApi/NiagaraEditApiCodeModules.h"
 #include "EditApi/NiagaraEditApiCompilation.h"
+#include "EditApi/NiagaraEditApiEventHandlers.h"
 #include "EditApi/NiagaraEditApiLightweight.h"
 #include "EditApi/NiagaraEditApiLiterals.h"
 #include "EditApi/NiagaraEditApiParameterBindings.h"
@@ -18,6 +19,7 @@ void UNiagaraEditApiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	CodeModules = NewObject<UNiagaraEditApiCodeModules>(this);
 	Compilation = NewObject<UNiagaraEditApiCompilation>(this);
+	EventHandlers = NewObject<UNiagaraEditApiEventHandlers>(this);
 	Lightweight = NewObject<UNiagaraEditApiLightweight>(this);
 	Literals = NewObject<UNiagaraEditApiLiterals>(this);
 	ParameterBindings = NewObject<UNiagaraEditApiParameterBindings>(this);

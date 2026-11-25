@@ -70,8 +70,8 @@ void UNiagaraStackEventWrapper::PostEditChangeProperty(FPropertyChangedEvent& Pr
 		return;
 	}
 
-	UNiagaraScript& Script = *EventHandlerScriptProps[0].Script;
-	const TConstStructView<FNiagaraEventScriptProperties> Current = UE::Niagara::AssetOperations::GetEventHandlerProperties(Script);
+	const FNiagaraEventHandlerHandle EventHandler(*EventHandlerScriptProps[0].Script);
+	const TConstStructView<FNiagaraEventScriptProperties> Current = EventHandler.GetProperties();
 	if (!Current.IsValid())
 	{
 		RefreshFromEmitter();
@@ -93,7 +93,7 @@ void UNiagaraStackEventWrapper::PostEditChangeProperty(FPropertyChangedEvent& Pr
 		return;
 	}
 
-	UE::Niagara::AssetOperations::SetEventHandlerProperties(Script, Properties, false);
+	UE::Niagara::AssetOperations::SetEventHandlerProperties(EventHandler, Properties, false);
 	RefreshFromEmitter();
 }
 
@@ -168,7 +168,7 @@ void UNiagaraStackEventHandlerPropertiesItem::ResetToBase()
 		FNiagaraEventScriptProperties* Handler = EmitterWeakPtr.GetEmitterData()->GetEventHandlerByIdUnsafe(EventScriptUsageId);
 		if (Handler != nullptr && Handler->Script != nullptr)
 		{
-			UE::Niagara::AssetOperations::ResetEventHandlerToBase(*Handler->Script);
+			UE::Niagara::AssetOperations::ResetEventHandlerToBase(FNiagaraEventHandlerHandle(*Handler->Script));
 		}
 
 		RefreshChildren();
@@ -396,7 +396,7 @@ void UNiagaraStackEventScriptItemGroup::Delete()
 	FNiagaraEventScriptProperties* Handler = EmitterData ? EmitterData->GetEventHandlerByIdUnsafe(GetScriptUsageId()) : nullptr;
 	if (Handler != nullptr && Handler->Script != nullptr)
 	{
-		UE::Niagara::AssetOperations::RemoveEventHandler(*Handler->Script);
+		UE::Niagara::AssetOperations::RemoveEventHandler(FNiagaraEventHandlerHandle(*Handler->Script));
 	}
 }
 

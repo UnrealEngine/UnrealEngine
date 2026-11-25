@@ -7,6 +7,7 @@
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraEmitterInstanceImpl.h"
 #include "NiagaraScriptSourceBase.h"
@@ -382,9 +383,9 @@ void FNiagaraEmitterViewModel::GetEmitterMessageStores(TArray<FNiagaraMessageSou
 	}
 }
 
-void FNiagaraEmitterViewModel::AddEventHandler(FNiagaraEventScriptProperties& EventScriptProperties)
+FNiagaraEventHandlerHandle FNiagaraEmitterViewModel::CreateEventHandler(const FNiagaraEventScriptProperties& Properties)
 {
-	EventScriptProperties.Script = UE::Niagara::AssetOperations::AddEventHandler(GetEmitter(), EventScriptProperties);
+	return UE::Niagara::AssetOperations::CreateEventHandler(FNiagaraEmitterHandle(GetEmitter()), Properties);
 }
 
 void FNiagaraEmitterViewModel::OnGPUCompiled(FVersionedNiagaraEmitter InEmitter)

@@ -554,8 +554,7 @@ void UCascadeConvEmitterContext::InternalFinalizeEvents(UCascadeConvSystemContex
 			}
 		}
 
-		FNiagaraEventScriptProperties EventScriptProps = EventHandlerAddAction.GetEventScriptProperties();
-		EmitterViewModel->AddEventHandler(EventScriptProps);
+		EmitterViewModel->CreateEventHandler(EventHandlerAddAction.GetEventScriptProperties());
 		EmitterHandleViewModel->GetEmitterStackViewModel()->GetRootEntry()->RefreshChildren();
 	}
 }

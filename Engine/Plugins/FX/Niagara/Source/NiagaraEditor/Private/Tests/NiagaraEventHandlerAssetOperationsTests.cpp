@@ -24,6 +24,7 @@
 #include "NiagaraScriptSource.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -134,7 +135,7 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		BaseEmitter.Reset(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
 		FNiagaraEventScriptProperties Properties;
 		Properties.SpawnNumber = 1;
-		UNiagaraScript* BaseScript = AddEventHandler(FVersionedNiagaraEmitter(BaseEmitter.Get(), BaseEmitter->GetExposedVersion().VersionGuid), Properties);
+		UNiagaraScript* BaseScript = CreateEventHandler(FNiagaraEmitterHandle(*BaseEmitter, BaseEmitter->GetExposedVersion().VersionGuid), Properties).GetScript();
 		if (TestNotNull(TEXT("Create the inherited handler"), BaseScript))
 		{
 			InheritedUsageId = BaseScript->GetUsageId();
@@ -172,7 +173,8 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		Properties.ExecutionMode = EScriptExecutionMode::SpawnedParticles;
 		Properties.SpawnNumber = 2;
 		Properties.SourceEventName = "Collision";
-		UNiagaraScript* Script = AddEventHandler(Emitter, Properties);
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0], Properties);
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Created handler script"), Script))
 		{
 			return;
@@ -181,7 +183,7 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		const FGuid UsageId = Script->GetUsageId();
 		TestTrue(TEXT("The script resolves its owning version"), Script->GetOuterEmitter() == Emitter);
 		TestNotNull(TEXT("The handler has a graph output"), Graph->FindOutputNode(ENiagaraScriptUsage::ParticleEventScript, UsageId));
-		TestEqual(TEXT("Initial settings reach the handler"), GetEventHandlerProperties(*Script)->SpawnNumber, 2u);
+		TestEqual(TEXT("Initial settings reach the handler"), Handler.GetProperties()->SpawnNumber, 2u);
 		TestTrue(TEXT("Undo add"), GEditor->UndoTransaction());
 		TestNull(TEXT("Undo removes the handler"), FindScript(UsageId));
 		TestNull(TEXT("Undo removes the graph output"), Graph->FindOutputNode(ENiagaraScriptUsage::ParticleEventScript, UsageId));
@@ -192,7 +194,8 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 
 	It("removes only the selected handler and its modules and supports undo and redo", [this]()
 	{
-		UNiagaraScript* Script = AddEventHandler(Emitter);
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0]);
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Created handler"), Script))
 		{
 			return;
@@ -206,8 +209,8 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		}
 
 		UNiagaraNodeAssignment* Module = FNiagaraStackGraphUtilities::AddParameterModuleToStack({FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), "Particles.EventValue")}, *Output, INDEX_NONE, {TEXT("1.0")});
-		TestTrue(TEXT("Remove local handler"), RemoveEventHandler(*Script));
-		TestFalse(TEXT("Removed script is no longer a handler"), GetEventHandlerProperties(*Script).IsValid());
+		TestTrue(TEXT("Remove local handler"), RemoveEventHandler(Handler));
+		TestFalse(TEXT("Removed script is no longer a handler"), Handler.GetProperties().IsValid());
 		TestNull(TEXT("Output removed"), Graph->FindOutputNode(ENiagaraScriptUsage::ParticleEventScript, UsageId));
 		TestFalse(TEXT("Owned module removed"), Graph->Nodes.Contains(Module));
 		TestNotNull(TEXT("Sibling handler survives"), FindScript(InheritedUsageId));
@@ -218,38 +221,150 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		TestNull(TEXT("Handler removed again"), FindScript(UsageId));
 	});
 
+	It("retains handler identity across sibling edits removal undo and redo", [this]()
+	{
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0]);
+		if (!TestTrue(TEXT("Created handler is valid"), Handler.IsValid()))
+		{
+			return;
+		}
+
+		UNiagaraScript* Script = Handler.GetScript();
+		const FNiagaraEventHandlerHandle Sibling = CreateEventHandler(System->GetEmitterHandles()[0]);
+		TestTrue(TEXT("Discovery returns the same handler identity"), System->GetEmitterHandles()[0].GetEventHandlers().Contains(Handler));
+		TestTrue(TEXT("Remove sibling"), RemoveEventHandler(Sibling));
+		TestEqual(TEXT("Sibling edits preserve the selected script"), Handler.GetScript(), Script);
+		TestTrue(TEXT("Remove selected handler"), RemoveEventHandler(Handler));
+		TestFalse(TEXT("Retained handle no longer resolves"), Handler.IsValid());
+		TestFalse(TEXT("Different removed handlers retain distinct identities"), Handler == Sibling);
+		TestFalse(TEXT("Removed handle cannot read properties"), Handler.GetProperties().IsValid());
+		TestFalse(TEXT("Removed handle cannot edit properties"), SetEventHandlerProperties(Handler, FNiagaraEventScriptProperties()));
+		TestTrue(TEXT("Undo selected removal"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Retained handle resolves the restored script"), Handler.GetScript(), Script);
+		TestTrue(TEXT("Restored discovery preserves identity"), System->GetEmitterHandles()[0].GetEventHandlers().Contains(Handler));
+		TestFalse(TEXT("Sibling remains removed"), Sibling.IsValid());
+		TestTrue(TEXT("Redo selected removal"), GEditor->RedoTransaction());
+		TestFalse(TEXT("Redo invalidates the retained handle again"), Handler.IsValid());
+	});
+
+	It("resolves a replacement script through the same handler identity and undo redo", [this]()
+	{
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0]);
+		UNiagaraScript* OriginalScript = Handler.GetScript();
+		if (!TestNotNull(TEXT("Created handler"), OriginalScript))
+		{
+			return;
+		}
+
+		UNiagaraScript* ReplacementScript = DuplicateObject<UNiagaraScript>(OriginalScript, Emitter.Emitter, MakeUniqueObjectName(Emitter.Emitter, UNiagaraScript::StaticClass(), "ReplacementEventScript"));
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraEventHandlerTests", "ReplaceHandlerScript", "Replace handler script"));
+			Emitter.Emitter->Modify();
+			Emitter.GetEmitterData()->GetEventHandlerByIdUnsafe(OriginalScript->GetUsageId())->Script = ReplacementScript;
+		}
+
+		TestTrue(TEXT("Replacement is a different script object"), ReplacementScript != OriginalScript);
+		TestEqual(TEXT("Retained handle resolves the replacement"), Handler.GetScript(), ReplacementScript);
+		TestTrue(TEXT("Replacement preserves logical identity"), Handler == FNiagaraEventHandlerHandle(*ReplacementScript));
+		TestTrue(TEXT("Discovery preserves the retained identity"), System->GetEmitterHandles()[0].GetEventHandlers().Contains(Handler));
+		TestTrue(TEXT("Undo replacement"), GEditor->UndoTransaction());
+		TestEqual(TEXT("The same handle resolves the original after undo"), Handler.GetScript(), OriginalScript);
+		TestTrue(TEXT("Redo replacement"), GEditor->RedoTransaction());
+		if (!TestEqual(TEXT("The same handle resolves the replacement after redo"), Handler.GetScript(), ReplacementScript))
+		{
+			return;
+		}
+
+		FNiagaraEventScriptProperties Properties = Handler.GetProperties().Get();
+		Properties.SpawnNumber = 8;
+		TestTrue(TEXT("Existing handle edits the replacement handler"), SetEventHandlerProperties(Handler, Properties));
+		TestEqual(TEXT("Replacement receives the settings"), FNiagaraEventHandlerHandle(*ReplacementScript).GetProperties()->SpawnNumber, 8u);
+	});
+
+	It("distinguishes matching usage IDs in different emitters and versions", [this]()
+	{
+		BaseEmitter->EnableVersioning();
+		const FGuid OriginalVersion = BaseEmitter->GetExposedVersion().VersionGuid;
+		const FGuid OtherVersion = BaseEmitter->AddNewVersion(1, 1);
+		const FVersionedNiagaraEmitterData* ParentData = BaseEmitter->GetEmitterData(OriginalVersion);
+		const FVersionedNiagaraEmitterData* OtherVersionData = BaseEmitter->GetEmitterData(OtherVersion);
+		if (!TestNotNull(TEXT("Original version exists"), ParentData) || !TestNotNull(TEXT("Copied version exists"), OtherVersionData))
+		{
+			return;
+		}
+
+		if (!TestEqual(TEXT("Original version contains its handler"), ParentData->GetEventHandlers().Num(), 1) || !TestEqual(TEXT("Copied version contains its handler"), OtherVersionData->GetEventHandlers().Num(), 1))
+		{
+			return;
+		}
+
+		UNiagaraScript* ParentScript = ParentData->GetEventHandlers()[0].Script;
+		UNiagaraScript* OtherVersionScript = OtherVersionData->GetEventHandlers()[0].Script;
+		UNiagaraScript* ChildScript = FindScript(InheritedUsageId);
+		if (!TestNotNull(TEXT("Original handler script"), ParentScript) || !TestNotNull(TEXT("Copied handler script"), OtherVersionScript) || !TestNotNull(TEXT("Inherited handler"), ChildScript))
+		{
+			return;
+		}
+
+		const FNiagaraEventHandlerHandle ParentHandler(*ParentScript);
+		const FNiagaraEventHandlerHandle OtherVersionHandler(*OtherVersionScript);
+		const FNiagaraEventHandlerHandle ChildHandler(*ChildScript);
+		if (!TestTrue(TEXT("Original handler resolves"), ParentHandler.IsValid()) || !TestTrue(TEXT("Copied handler resolves"), OtherVersionHandler.IsValid()) || !TestTrue(TEXT("Inherited handler resolves"), ChildHandler.IsValid()))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Inherited copy shares the usage ID"), ChildScript->GetUsageId(), ParentScript->GetUsageId());
+		TestEqual(TEXT("Version copy shares the usage ID"), OtherVersionScript->GetUsageId(), ParentScript->GetUsageId());
+		TestFalse(TEXT("Emitter ownership distinguishes inherited handlers"), ParentHandler == ChildHandler);
+		TestFalse(TEXT("Version distinguishes handlers within one emitter"), ParentHandler == OtherVersionHandler);
+		FNiagaraEventScriptProperties Properties = OtherVersionHandler.GetProperties().Get();
+		Properties.SpawnNumber = 9;
+		TestTrue(TEXT("Edit the selected version"), SetEventHandlerProperties(OtherVersionHandler, Properties));
+		TestEqual(TEXT("Selected version changes"), OtherVersionHandler.GetProperties()->SpawnNumber, 9u);
+		TestEqual(TEXT("Original version stays unchanged"), ParentHandler.GetProperties()->SpawnNumber, 1u);
+		TestEqual(TEXT("Inherited copy stays unchanged"), ChildHandler.GetProperties()->SpawnNumber, 1u);
+		BaseEmitter->DeleteVersion(OtherVersion);
+		TestFalse(TEXT("Deleted version invalidates its handle"), OtherVersionHandler.IsValid());
+		TestTrue(TEXT("Original version remains available"), ParentHandler.IsValid());
+		BaseEmitter->DisableVersioning(OriginalVersion);
+		TestFalse(TEXT("An old version handle cannot fall back to unversioned data"), OtherVersionHandler.IsValid());
+	});
+
 	It("edits authored settings without replacing script or generated dataset data", [this]()
 	{
-		UNiagaraScript* Script = AddEventHandler(Emitter);
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0]);
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Created handler"), Script))
 		{
 			return;
 		}
 
-		const FNiagaraEventScriptProperties Before = GetEventHandlerProperties(*Script).Get();
+		const FNiagaraEventScriptProperties Before = Handler.GetProperties().Get();
 		FNiagaraEventScriptProperties Properties = Before;
 		Properties.Script = Emitter.GetEmitterData()->SpawnScriptProps.Script;
 		Properties.EventReceivers.Emplace("UnexpectedReceiver", NAME_None, NAME_None);
 		Properties.EventGenerators.AddDefaulted();
 		Properties.SpawnNumber = 8;
 		Properties.MaxEventsPerFrame = 11;
-		TestTrue(TEXT("Set authored settings"), SetEventHandlerProperties(*Script, Properties));
-		const TConstStructView<FNiagaraEventScriptProperties> Changed = GetEventHandlerProperties(*Script);
+		TestTrue(TEXT("Set authored settings"), SetEventHandlerProperties(Handler, Properties));
+		const TConstStructView<FNiagaraEventScriptProperties> Changed = Handler.GetProperties();
 		TestEqual(TEXT("Script identity preserved"), Changed->Script.Get(), Script);
 		TestEqual(TEXT("Receiver cache preserved"), Changed->EventReceivers.Num(), Before.EventReceivers.Num());
 		TestEqual(TEXT("Generator cache preserved"), Changed->EventGenerators.Num(), Before.EventGenerators.Num());
 		TestEqual(TEXT("Spawn count changed"), Changed->SpawnNumber, 8u);
 		TestTrue(TEXT("Undo settings"), GEditor->UndoTransaction());
-		TestEqual(TEXT("Undo restores the old value"), GetEventHandlerProperties(*Script)->SpawnNumber, Before.SpawnNumber);
+		TestEqual(TEXT("Undo restores the old value"), Handler.GetProperties()->SpawnNumber, Before.SpawnNumber);
 		TestTrue(TEXT("Redo settings"), GEditor->RedoTransaction());
-		TestEqual(TEXT("Redo restores the new value"), GetEventHandlerProperties(*Script)->MaxEventsPerFrame, 11u);
+		TestEqual(TEXT("Redo restores the new value"), Handler.GetProperties()->MaxEventsPerFrame, 11u);
 	});
 
 	It("compiles native creation execution mode and initial value edits without an editor model", [this]()
 	{
 		FNiagaraEventScriptProperties Properties;
 		Properties.ExecutionMode = EScriptExecutionMode::EveryParticle;
-		UNiagaraScript* Script = AddEventHandler(Emitter, Properties);
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0], Properties);
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Created handler"), Script))
 		{
 			return;
@@ -259,12 +374,12 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		TestTrue(TEXT("Native creation compiles the new script"), Script->AreScriptAndSourceSynchronized());
 		TestFalse(TEXT("Every-particle bytecode has no event-spawn define"), Script->GetVMExecutableDataCompilationId().AdditionalDefines.Contains(FNiagaraCompileOptions::EventSpawnDefine));
 		Properties.ExecutionMode = EScriptExecutionMode::SpawnedParticles;
-		TestTrue(TEXT("Change execution mode"), SetEventHandlerProperties(*Script, Properties));
+		TestTrue(TEXT("Change execution mode"), SetEventHandlerProperties(Handler, Properties));
 		System->WaitForCompilationComplete(false, false);
 		TestTrue(TEXT("Compiled bytecode uses event spawning"), Script->GetVMExecutableDataCompilationId().AdditionalDefines.Contains(FNiagaraCompileOptions::EventSpawnDefine));
 		TestTrue(TEXT("Compiled bytecode writes initial attributes"), Script->GetVMExecutableDataCompilationId().AdditionalDefines.Contains(FNiagaraCompileOptions::EventSpawnInitialAttribWritesDefine));
 		Properties.UpdateAttributeInitialValues = false;
-		TestTrue(TEXT("Disable initial attribute writes"), SetEventHandlerProperties(*Script, Properties));
+		TestTrue(TEXT("Disable initial attribute writes"), SetEventHandlerProperties(Handler, Properties));
 		System->WaitForCompilationComplete(false, false);
 		TestFalse(TEXT("Compiled bytecode stops writing initial attributes"), Script->GetVMExecutableDataCompilationId().AdditionalDefines.Contains(FNiagaraCompileOptions::EventSpawnInitialAttribWritesDefine));
 		TestTrue(TEXT("Undo initial attribute edit"), GEditor->UndoTransaction());
@@ -299,9 +414,11 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 			return;
 		}
 
-		FNiagaraEventScriptProperties Properties = GetEventHandlerProperties(*Script).Get();
+		const FNiagaraEventHandlerHandle Handler(*Script);
+
+		FNiagaraEventScriptProperties Properties = Handler.GetProperties().Get();
 		Properties.ExecutionMode = EScriptExecutionMode::SpawnedParticles;
-		TestTrue(TEXT("Change handler execution mode"), SetEventHandlerProperties(*Script, Properties));
+		TestTrue(TEXT("Change handler execution mode"), SetEventHandlerProperties(Handler, Properties));
 		System->WaitForCompilationComplete(false, false);
 		TestTrue(TEXT("Changed mode is compiled"), Script->GetVMExecutableDataCompilationId().AdditionalDefines.Contains(FNiagaraCompileOptions::EventSpawnDefine));
 		TestTrue(TEXT("Undo with an editor model"), GEditor->UndoTransaction());
@@ -415,7 +532,8 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 
 	It("recovers an event graph edit without an emitter property transaction", [this]()
 	{
-		UNiagaraScript* Script = AddEventHandler(Emitter);
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0]);
+		UNiagaraScript* Script = Handler.GetScript();
 		if (TestNotNull(TEXT("Local handler"), Script))
 		{
 			VerifyGraphUndoRedo(*Script, "Particles.UndoValue");
@@ -430,29 +548,39 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 			return;
 		}
 
-		const FNiagaraEventScriptProperties Before = GetEventHandlerProperties(*Script).Get();
+		const FNiagaraEventHandlerHandle Handler(*Script);
+
+		const FNiagaraEventScriptProperties Before = Handler.GetProperties().Get();
 		FNiagaraEventScriptProperties Properties = Before;
 		Properties.ExecutionMode = static_cast<EScriptExecutionMode>(StaticEnum<EScriptExecutionMode>()->GetMaxEnumValue());
-		TestNull(TEXT("Sentinel cannot create a handler"), AddEventHandler(Emitter, Properties));
-		TestFalse(TEXT("Sentinel cannot configure a handler"), SetEventHandlerProperties(*Script, Properties));
+		TestFalse(TEXT("Sentinel cannot create a handler"), CreateEventHandler(System->GetEmitterHandles()[0], Properties).IsValid());
+		TestFalse(TEXT("Sentinel cannot configure a handler"), SetEventHandlerProperties(Handler, Properties));
 		TestEqual(TEXT("The handler list is unchanged"), Emitter.GetEmitterData()->GetEventHandlers().Num(), 1);
-		TestTrue(TEXT("The execution mode is unchanged"), GetEventHandlerProperties(*Script)->ExecutionMode == Before.ExecutionMode);
+		TestTrue(TEXT("The execution mode is unchanged"), Handler.GetProperties()->ExecutionMode == Before.ExecutionMode);
 	});
 
-	It("rejects removed scripts and scripts outside the event handler list", [this]()
+	It("rejects invalid emitter handles and scripts outside the event handler list", [this]()
 	{
-		UNiagaraScript* Script = AddEventHandler(Emitter);
+		TestFalse(TEXT("An empty emitter handle cannot create a handler"), CreateEventHandler(FNiagaraEmitterHandle()).IsValid());
+		UNiagaraStatelessEmitter* StatelessEmitter = NewObject<UNiagaraStatelessEmitter>(System.Get());
+		TestFalse(TEXT("A stateless emitter cannot create a handler"), CreateEventHandler(FNiagaraEmitterHandle(*StatelessEmitter)).IsValid());
+		TestEqual(TEXT("Refused creation preserves the standard emitter's handlers"), Emitter.GetEmitterData()->GetEventHandlers().Num(), 1);
+
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0]);
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Created handler"), Script))
 		{
 			return;
 		}
 
-		TestTrue(TEXT("Remove handler"), RemoveEventHandler(*Script));
+		TestTrue(TEXT("Remove handler"), RemoveEventHandler(Handler));
 		FNiagaraEventScriptProperties Properties;
 		Properties.SpawnNumber = 99;
-		TestFalse(TEXT("Removed script cannot be configured"), SetEventHandlerProperties(*Script, Properties));
-		TestFalse(TEXT("Removed script cannot be removed twice"), RemoveEventHandler(*Script));
-		TestFalse(TEXT("Spawn script cannot be removed as a handler"), RemoveEventHandler(*Emitter.GetEmitterData()->SpawnScriptProps.Script));
+		TestFalse(TEXT("Removed script cannot be configured"), SetEventHandlerProperties(Handler, Properties));
+		TestFalse(TEXT("Removed script cannot be removed twice"), RemoveEventHandler(Handler));
+		TestFalse(TEXT("Removed script cannot produce a new valid handle"), FNiagaraEventHandlerHandle(*Script).IsValid());
+		TestFalse(TEXT("Spawn script cannot produce an event handler handle"), FNiagaraEventHandlerHandle(*Emitter.GetEmitterData()->SpawnScriptProps.Script).IsValid());
+		TestFalse(TEXT("Spawn script cannot be removed as a handler"), RemoveEventHandler(FNiagaraEventHandlerHandle(*Emitter.GetEmitterData()->SpawnScriptProps.Script)));
 		TestNotNull(TEXT("Inherited handler remains"), FindScript(InheritedUsageId));
 		TestNotNull(TEXT("Particle spawn output remains"), Graph->FindOutputNode(ENiagaraScriptUsage::ParticleSpawnScript));
 	});
@@ -465,18 +593,20 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 			return;
 		}
 
-		FNiagaraEventScriptProperties Properties = GetEventHandlerProperties(*Script).Get();
+		const FNiagaraEventHandlerHandle Handler(*Script);
+
+		FNiagaraEventScriptProperties Properties = Handler.GetProperties().Get();
 		Properties.SpawnNumber = 7;
 		Properties.UpdateAttributeInitialValues = false;
-		TestTrue(TEXT("Handler is inherited"), IsEventHandlerInherited(*Script));
-		TestFalse(TEXT("Inherited handler cannot be deleted"), RemoveEventHandler(*Script));
-		TestTrue(TEXT("Inherited settings can be overridden"), SetEventHandlerProperties(*Script, Properties));
-		TestTrue(TEXT("Reset handler"), ResetEventHandlerToBase(*Script));
-		TestEqual(TEXT("Parent spawn count restored"), GetEventHandlerProperties(*Script)->SpawnNumber, 1u);
-		TestTrue(TEXT("Parent initial-value setting restored"), GetEventHandlerProperties(*Script)->UpdateAttributeInitialValues);
+		TestTrue(TEXT("Handler is inherited"), IsEventHandlerInherited(Handler));
+		TestFalse(TEXT("Inherited handler cannot be deleted"), RemoveEventHandler(Handler));
+		TestTrue(TEXT("Inherited settings can be overridden"), SetEventHandlerProperties(Handler, Properties));
+		TestTrue(TEXT("Reset handler"), ResetEventHandlerToBase(Handler));
+		TestEqual(TEXT("Parent spawn count restored"), Handler.GetProperties()->SpawnNumber, 1u);
+		TestTrue(TEXT("Parent initial-value setting restored"), Handler.GetProperties()->UpdateAttributeInitialValues);
 		TestTrue(TEXT("Undo reset"), GEditor->UndoTransaction());
-		TestEqual(TEXT("Override restored"), GetEventHandlerProperties(*Script)->SpawnNumber, 7u);
-		TestFalse(TEXT("Initial-value override restored"), GetEventHandlerProperties(*Script)->UpdateAttributeInitialValues);
+		TestEqual(TEXT("Override restored"), Handler.GetProperties()->SpawnNumber, 7u);
+		TestFalse(TEXT("Initial-value override restored"), Handler.GetProperties()->UpdateAttributeInitialValues);
 	});
 
 	It("updates source execution order before notifying and resets it to the parent", [this]()
@@ -488,7 +618,9 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 			return;
 		}
 
-		FNiagaraEventScriptProperties Properties = GetEventHandlerProperties(*Script).Get();
+		const FNiagaraEventHandlerHandle Handler(*Script);
+
+		FNiagaraEventScriptProperties Properties = Handler.GetProperties().Get();
 		Properties.SourceEmitterID = Producer.GetId();
 		Properties.SourceEventName = "Collision";
 		bool bObservedProducerFirst = false;
@@ -501,10 +633,10 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		{
 			Emitter.Emitter->OnPropertiesChanged().Remove(Handle);
 		};
-		TestTrue(TEXT("Configure event source"), SetEventHandlerProperties(*Script, Properties));
+		TestTrue(TEXT("Configure event source"), SetEventHandlerProperties(Handler, Properties));
 		TestTrue(TEXT("Observers see the producer before its consumer"), bObservedProducerFirst);
-		TestTrue(TEXT("Reset source to parent"), ResetEventHandlerToBase(*Script));
-		TestFalse(TEXT("Self source restored"), GetEventHandlerProperties(*Script)->SourceEmitterID.IsValid());
+		TestTrue(TEXT("Reset source to parent"), ResetEventHandlerToBase(Handler));
+		TestFalse(TEXT("Self source restored"), Handler.GetProperties()->SourceEmitterID.IsValid());
 		const TConstArrayView<FNiagaraEmitterExecutionIndex> Order = System->GetEmitterExecutionOrder();
 		if (TestEqual(TEXT("Both emitters remain in execution order"), Order.Num(), 2))
 		{
@@ -519,7 +651,8 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 
 	It("merges a UI field edit with newer API settings and leaves other handlers alone", [this]()
 	{
-		UNiagaraScript* Script = AddEventHandler(Emitter);
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0]);
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Created handler"), Script))
 		{
 			return;
@@ -527,9 +660,9 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 
 		TStrongObjectPtr<UNiagaraStackEventWrapper> Wrapper(NewObject<UNiagaraStackEventWrapper>(GetTransientPackage(), NAME_None, RF_Transactional));
 		Wrapper->Initialize(Emitter.ToWeakPtr(), Script->GetUsageId());
-		FNiagaraEventScriptProperties Properties = GetEventHandlerProperties(*Script).Get();
+		FNiagaraEventScriptProperties Properties = Handler.GetProperties().Get();
 		Properties.MaxEventsPerFrame = 6;
-		TestTrue(TEXT("API changes an independent setting"), SetEventHandlerProperties(*Script, Properties));
+		TestTrue(TEXT("API changes an independent setting"), SetEventHandlerProperties(Handler, Properties));
 		{
 			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraEventHandlerTests", "PanelEdit", "Edit handler spawn count"));
 			Wrapper->Modify();
@@ -538,25 +671,31 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 			Wrapper->PostEditChangeProperty(Change);
 		}
 
-		TestEqual(TEXT("UI field is committed"), GetEventHandlerProperties(*Script)->SpawnNumber, 9u);
-		TestEqual(TEXT("Newer API field survives"), GetEventHandlerProperties(*Script)->MaxEventsPerFrame, 6u);
-		TestEqual(TEXT("Sibling handler is untouched"), GetEventHandlerProperties(*FindScript(InheritedUsageId))->SpawnNumber, 1u);
+		TestEqual(TEXT("UI field is committed"), Handler.GetProperties()->SpawnNumber, 9u);
+		TestEqual(TEXT("Newer API field survives"), Handler.GetProperties()->MaxEventsPerFrame, 6u);
+		TestEqual(TEXT("Sibling handler is untouched"), FNiagaraEventHandlerHandle(*FindScript(InheritedUsageId)).GetProperties()->SpawnNumber, 1u);
 		TestTrue(TEXT("Undo UI edit"), GEditor->UndoTransaction());
-		TestEqual(TEXT("UI edit undone"), GetEventHandlerProperties(*Script)->SpawnNumber, 0u);
-		TestEqual(TEXT("Earlier API edit survives undo"), GetEventHandlerProperties(*Script)->MaxEventsPerFrame, 6u);
+		TestEqual(TEXT("UI edit undone"), Handler.GetProperties()->SpawnNumber, 0u);
+		TestEqual(TEXT("Earlier API edit survives undo"), Handler.GetProperties()->MaxEventsPerFrame, 6u);
 		TestTrue(TEXT("Redo UI edit"), GEditor->RedoTransaction());
-		TestEqual(TEXT("UI edit restored"), GetEventHandlerProperties(*Script)->SpawnNumber, 9u);
+		TestEqual(TEXT("UI edit restored"), Handler.GetProperties()->SpawnNumber, 9u);
 	});
 
-	It("keeps an existing editor model current after native add settings and remove", [this]()
+	It("keeps an existing editor model current after view-model creation and native settings and removal", [this]()
 	{
 		CreateModel();
-		UNiagaraScript* Script = AddEventHandler(Emitter);
+		FNiagaraEventScriptProperties InitialProperties;
+		InitialProperties.SpawnNumber = 3;
+		InitialProperties.SourceEventName = "Collision";
+		const FNiagaraEventHandlerHandle Handler = Model->GetEmitterHandleViewModelById(EmitterId)->GetEmitterViewModel()->CreateEventHandler(InitialProperties);
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Created handler"), Script))
 		{
 			return;
 		}
 
+		TestEqual(TEXT("View-model creation uses initial settings"), Handler.GetProperties()->SpawnNumber, 3u);
+		TestEqual(TEXT("View-model creation uses the source event"), Handler.GetProperties()->SourceEventName, FName("Collision"));
 		const FGuid UsageId = Script->GetUsageId();
 		TestTrue(TEXT("Stack receives the new handler"), GetStackHandlers().Contains(UsageId));
 		TArray<UNiagaraStackEventHandlerPropertiesItem*> Items;
@@ -577,11 +716,11 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 			return;
 		}
 
-		FNiagaraEventScriptProperties Properties = GetEventHandlerProperties(*Script).Get();
+		FNiagaraEventScriptProperties Properties = Handler.GetProperties().Get();
 		Properties.SpawnNumber = 4;
-		TestTrue(TEXT("Native settings edit"), SetEventHandlerProperties(*Script, Properties));
+		TestTrue(TEXT("Native settings edit"), SetEventHandlerProperties(Handler, Properties));
 		TestEqual(TEXT("Existing details draft sees the edit"), Wrapper->EventHandlerScriptProps[0].SpawnNumber, 4u);
-		TestTrue(TEXT("Native removal"), RemoveEventHandler(*Script));
+		TestTrue(TEXT("Native removal"), RemoveEventHandler(Handler));
 		TestFalse(TEXT("Stack drops the removed handler"), GetStackHandlers().Contains(UsageId));
 		TestTrue(TEXT("Stack retains the inherited handler"), GetStackHandlers().Contains(InheritedUsageId));
 	});
@@ -592,7 +731,8 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		const FGuid OriginalVersion = BaseEmitter->GetExposedVersion().VersionGuid;
 		const FGuid OtherVersion = BaseEmitter->AddNewVersion(1, 1);
 		const FVersionedNiagaraEmitter Other(BaseEmitter.Get(), OtherVersion);
-		UNiagaraScript* Script = AddEventHandler(Other);
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(FNiagaraEmitterHandle(Other));
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Handler in another version"), Script))
 		{
 			return;
@@ -600,10 +740,10 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 
 		TestTrue(TEXT("Script resolves the correct version"), Script->GetOuterEmitter() == Other);
 		TestEqual(TEXT("Original version retains its one handler"), BaseEmitter->GetEmitterData(OriginalVersion)->GetEventHandlers().Num(), 1);
-		FNiagaraEventScriptProperties Properties = GetEventHandlerProperties(*Script).Get();
+		FNiagaraEventScriptProperties Properties = Handler.GetProperties().Get();
 		Properties.SpawnNumber = 12;
-		TestTrue(TEXT("Configure selected version"), SetEventHandlerProperties(*Script, Properties));
-		TestEqual(TEXT("Selected version changed"), GetEventHandlerProperties(*Script)->SpawnNumber, 12u);
+		TestTrue(TEXT("Configure selected version"), SetEventHandlerProperties(Handler, Properties));
+		TestEqual(TEXT("Selected version changed"), Handler.GetProperties()->SpawnNumber, 12u);
 		TestEqual(TEXT("Original version settings unchanged"), BaseEmitter->GetEmitterData(OriginalVersion)->GetEventHandlers()[0].SpawnNumber, 1u);
 	});
 
@@ -623,7 +763,8 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		Emitter = CopiedHandle->GetInstance();
 		CreateModel();
 		const FVersionedNiagaraEmitter ResolvedEmitter(Emitter.Emitter, Emitter.Emitter->GetExposedVersion().VersionGuid);
-		UNiagaraScript* Script = AddEventHandler(ResolvedEmitter);
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(FNiagaraEmitterHandle(ResolvedEmitter));
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Add to resolved non-versioned data"), Script))
 		{
 			return;
@@ -636,7 +777,7 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		{
 			return Candidate.Script == Script;
 		}));
-		TestTrue(TEXT("Remove copied emitter handler"), RemoveEventHandler(*Script));
+		TestTrue(TEXT("Remove copied emitter handler"), RemoveEventHandler(Handler));
 		TestFalse(TEXT("Stack removes copied emitter handler"), GetStackHandlers().Contains(UsageId));
 		TestFalse(TEXT("Script model removes the handler"), ScriptModel->GetScripts().ContainsByPredicate([Script](const FVersionedNiagaraScriptWeakPtr& Candidate)
 		{
@@ -649,7 +790,8 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		FNiagaraEventScriptProperties Properties;
 		Properties.SourceEventName = "Collision";
 		Properties.SpawnNumber = 3;
-		UNiagaraScript* Script = AddEventHandler(Emitter, Properties);
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0], Properties);
+		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Created handler"), Script))
 		{
 			return;

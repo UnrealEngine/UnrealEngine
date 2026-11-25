@@ -94,13 +94,14 @@ FOnEventHandlerListChanged& OnEventHandlerListChanged()
 	return Delegate;
 }
 
-UNiagaraScript* AddEventHandler(const FVersionedNiagaraEmitter& Emitter, const FNiagaraEventScriptProperties& Properties, bool bShouldTransact)
+FNiagaraEventHandlerHandle CreateEventHandler(const FNiagaraEmitterHandle& EmitterHandle, const FNiagaraEventScriptProperties& Properties, bool bShouldTransact)
 {
-	FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
+	const FVersionedNiagaraEmitter Emitter = EmitterHandle.GetInstance();
+	FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
 	UNiagaraScriptSource* Source = EmitterData ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
 	if (Emitter.Emitter == nullptr || Source == nullptr || Source->NodeGraph == nullptr || !Private::IsActiveEmitter(Emitter) || !Private::HasValidExecutionMode(Properties))
 	{
-		return nullptr;
+		return {};
 	}
 
 	if (const UNiagaraSystem* System = Emitter.Emitter->GetTypedOuter<UNiagaraSystem>())
@@ -125,16 +126,22 @@ UNiagaraScript* AddEventHandler(const FVersionedNiagaraEmitter& Emitter, const F
 
 	UNiagaraSystem::RequestCompileForEmitter(Emitter);
 	OnEventHandlerListChanged().Broadcast(Emitter);
-	return Handler.Script;
+	return FNiagaraEventHandlerHandle(*Handler.Script);
 }
 
-bool RemoveEventHandler(UNiagaraScript& Script, bool bShouldTransact)
+bool RemoveEventHandler(const FNiagaraEventHandlerHandle& EventHandler, bool bShouldTransact)
 {
-	const TConstStructView<FNiagaraEventScriptProperties> Handler = GetEventHandlerProperties(Script);
+	const TConstStructView<FNiagaraEventScriptProperties> Handler = EventHandler.GetProperties();
+	if (!Handler.IsValid())
+	{
+		return false;
+	}
+
+	UNiagaraScript& Script = *Handler->Script;
 	const FVersionedNiagaraEmitter Emitter = Script.GetOuterEmitter();
 	FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
 	UNiagaraScriptSource* Source = EmitterData ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
-	if (!Handler.IsValid() || Source == nullptr || Source->NodeGraph == nullptr || IsEventHandlerInherited(Script))
+	if (Source == nullptr || Source->NodeGraph == nullptr || IsEventHandlerInherited(EventHandler))
 	{
 		return false;
 	}
@@ -170,15 +177,10 @@ bool RemoveEventHandler(UNiagaraScript& Script, bool bShouldTransact)
 	return true;
 }
 
-TConstStructView<FNiagaraEventScriptProperties> GetEventHandlerProperties(const UNiagaraScript& Script)
+bool SetEventHandlerProperties(const FNiagaraEventHandlerHandle& EventHandler, const FNiagaraEventScriptProperties& Properties, bool bShouldTransact)
 {
-	const FNiagaraEventScriptProperties* Handler = Private::FindEventHandler(Script);
-	return Handler ? TConstStructView<FNiagaraEventScriptProperties>(*Handler) : TConstStructView<FNiagaraEventScriptProperties>();
-}
-
-bool SetEventHandlerProperties(UNiagaraScript& Script, const FNiagaraEventScriptProperties& Properties, bool bShouldTransact)
-{
-	FNiagaraEventScriptProperties* Handler = Private::FindEventHandler(Script);
+	UNiagaraScript* Script = EventHandler.GetScript();
+	FNiagaraEventScriptProperties* Handler = Script ? Private::FindEventHandler(*Script) : nullptr;
 	if (Handler == nullptr || !Private::HasValidExecutionMode(Properties))
 	{
 		return false;
@@ -189,7 +191,7 @@ bool SetEventHandlerProperties(UNiagaraScript& Script, const FNiagaraEventScript
 		return true;
 	}
 
-	const FVersionedNiagaraEmitter Emitter = Script.GetOuterEmitter();
+	const FVersionedNiagaraEmitter Emitter = Script->GetOuterEmitter();
 	const bool bSourceChanged = Handler->SourceEmitterID != Properties.SourceEmitterID;
 	const bool bCompileSettingsChanged = Handler->ExecutionMode != Properties.ExecutionMode || Handler->UpdateAttributeInitialValues != Properties.UpdateAttributeInitialValues;
 	const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("SetEventHandlerProperties", "Set event handler properties"), Emitter.Emitter, FText::FromName(Handler->SourceEventName)), bShouldTransact);
@@ -206,22 +208,24 @@ bool SetEventHandlerProperties(UNiagaraScript& Script, const FNiagaraEventScript
 	return true;
 }
 
-bool IsEventHandlerInherited(const UNiagaraScript& Script)
+bool IsEventHandlerInherited(const FNiagaraEventHandlerHandle& EventHandler)
 {
-	return GetEventHandlerProperties(Script).IsValid() && Private::FindBaseEventHandler(Script) != nullptr;
+	const UNiagaraScript* Script = EventHandler.GetScript();
+	return Script != nullptr && Private::FindBaseEventHandler(*Script) != nullptr;
 }
 
-bool ResetEventHandlerToBase(UNiagaraScript& Script, bool bShouldTransact)
+bool ResetEventHandlerToBase(const FNiagaraEventHandlerHandle& EventHandler, bool bShouldTransact)
 {
-	const FNiagaraEventScriptProperties* BaseHandler = Private::FindBaseEventHandler(Script);
-	if (!GetEventHandlerProperties(Script).IsValid() || BaseHandler == nullptr)
+	const UNiagaraScript* Script = EventHandler.GetScript();
+	const FNiagaraEventScriptProperties* BaseHandler = Script ? Private::FindBaseEventHandler(*Script) : nullptr;
+	if (BaseHandler == nullptr)
 	{
 		return false;
 	}
 
-	const FVersionedNiagaraEmitter Emitter = Script.GetOuterEmitter();
+	const FVersionedNiagaraEmitter Emitter = Script->GetOuterEmitter();
 	const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("ResetEventHandlerToBase", "Reset event handler to base"), Emitter.Emitter, FText()), bShouldTransact);
-	return SetEventHandlerProperties(Script, *BaseHandler, false);
+	return SetEventHandlerProperties(EventHandler, *BaseHandler, false);
 }
 
 }

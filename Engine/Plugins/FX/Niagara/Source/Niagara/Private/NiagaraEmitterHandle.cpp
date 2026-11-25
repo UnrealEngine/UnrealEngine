@@ -290,6 +290,27 @@ FVersionedNiagaraEmitterData* FNiagaraEmitterHandle::GetEmitterData() const
 	return EmitterMode == ENiagaraEmitterMode::Standard	? VersionedInstance.GetEmitterData() : nullptr;
 }
 
+TArray<FNiagaraEventHandlerHandle> FNiagaraEmitterHandle::GetEventHandlers() const
+{
+	TArray<FNiagaraEventHandlerHandle> Handlers;
+	if (const FVersionedNiagaraEmitterData* EmitterData = GetEmitterData())
+	{
+		for (const FNiagaraEventScriptProperties& Properties : EmitterData->GetEventHandlers())
+		{
+			if (Properties.Script != nullptr)
+			{
+				const FNiagaraEventHandlerHandle Handler(*Properties.Script);
+				if (Handler.IsValid())
+				{
+					Handlers.Add(Handler);
+				}
+			}
+		}
+	}
+
+	return Handlers;
+}
+
 UNiagaraEmitterBase* FNiagaraEmitterHandle::GetEmitterBase() const
 {
 	return EmitterMode == ENiagaraEmitterMode::Stateless ? StaticCast<UNiagaraEmitterBase*>(StatelessEmitter.Get()) : StaticCast<UNiagaraEmitterBase*>(VersionedInstance.Emitter.Get());

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
 #include "NiagaraTypes.h"
+#include "NiagaraEventHandlerHandle.h"
 #include "NiagaraEmitterHandle.generated.h"
 
 struct FNiagaraPlatformSet;
@@ -88,6 +89,7 @@ public:
 	NIAGARA_API void SetInstanceVersion(const FGuid& InVersion);
 
 	NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
+	NIAGARA_API TArray<FNiagaraEventHandlerHandle> GetEventHandlers() const;
 
 	NIAGARA_API UNiagaraEmitterBase* GetEmitterBase() const;
 

@@ -2055,8 +2055,7 @@ void UNiagaraEmitterConversionContext::InternalFinalizeEvents(UNiagaraSystemConv
 		}
 
 		// Add the event handler category to the stack.
-		FNiagaraEventScriptProperties EventScriptProps = EventHandlerAddAction.GetEventScriptProperties();
-		EmitterViewModel->AddEventHandler(EventScriptProps);
+		EmitterViewModel->CreateEventHandler(EventHandlerAddAction.GetEventScriptProperties());
 
 		// Force refresh the stack so that the stack item group for events is generated and may be referenced when pasting modules during InternalFinalizeStackEntryAddActions().
 		EmitterHandleViewModel->GetEmitterStackViewModel()->GetRootEntry()->RefreshChildren();

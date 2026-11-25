@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "NiagaraEventHandlerHandle.h"
 #include "NiagaraEmitter.h"
-#include "StructUtils/StructView.h"
 
-class UNiagaraScript;
+struct FNiagaraEmitterHandle;
 
 namespace UE::Niagara::AssetOperations
 {
@@ -16,20 +16,17 @@ namespace UE::Niagara::AssetOperations
 	FOnEventHandlerListChanged& OnEventHandlerListChanged();
 
 	/** Creates the script and output graph. Only authored settings are copied from Properties. */
-	UNiagaraScript* AddEventHandler(const FVersionedNiagaraEmitter& Emitter, const FNiagaraEventScriptProperties& Properties = FNiagaraEventScriptProperties(), bool bShouldTransact = true);
+	FNiagaraEventHandlerHandle CreateEventHandler(const FNiagaraEmitterHandle& EmitterHandle, const FNiagaraEventScriptProperties& Properties = FNiagaraEventScriptProperties(), bool bShouldTransact = true);
 
 	/** Removes the handler and its graph traversal; inherited and detached scripts are refused. */
-	bool RemoveEventHandler(UNiagaraScript& Script, bool bShouldTransact = true);
-
-	/** Borrowed until the emitter's handlers change; empty for a script outside its owner's handler list. */
-	TConstStructView<FNiagaraEventScriptProperties> GetEventHandlerProperties(const UNiagaraScript& Script);
+	bool RemoveEventHandler(const FNiagaraEventHandlerHandle& EventHandler, bool bShouldTransact = true);
 
 	/** Writes authored settings, preserving the script and generated dataset information. */
-	bool SetEventHandlerProperties(UNiagaraScript& Script, const FNiagaraEventScriptProperties& Properties, bool bShouldTransact = true);
+	bool SetEventHandlerProperties(const FNiagaraEventHandlerHandle& EventHandler, const FNiagaraEventScriptProperties& Properties, bool bShouldTransact = true);
 
-	bool IsEventHandlerInherited(const UNiagaraScript& Script);
+	bool IsEventHandlerInherited(const FNiagaraEventHandlerHandle& EventHandler);
 
 	/** Restores the parent handler's settings without replacing the child's script or modules. */
-	bool ResetEventHandlerToBase(UNiagaraScript& Script, bool bShouldTransact = true);
+	bool ResetEventHandlerToBase(const FNiagaraEventHandlerHandle& EventHandler, bool bShouldTransact = true);
 
 }
