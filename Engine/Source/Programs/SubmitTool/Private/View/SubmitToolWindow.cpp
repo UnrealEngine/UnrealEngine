@@ -2,6 +2,7 @@
 
 #include "SubmitToolWindow.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/AutoUpdateWidget.h"
 #include "Widgets/SubmitToolWidget.h"
 #include "Widgets/SWindow.h"
@@ -23,11 +24,37 @@ TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParent
 		.TabRole(ETabRole::MajorTab)
 		.OnCanCloseTab(SDockTab::FCanCloseTab::CreateRaw(this, &SubmitToolWindow::OnCanCloseTab))
 		.OnTabClosed_Lambda([](TSharedRef<SDockTab> Tab){
-							if(!Tab->GetParentWindow()->IsWindowMaximized())
+							const TSharedPtr<SWindow> Window = Tab->GetParentWindow();
+							FSubmitToolUserPrefs* Prefs = FSubmitToolUserPrefs::Get();
+							if (!Window.IsValid() || Prefs == nullptr)
 							{
-								FSubmitToolUserPrefs::Get()->WindowPosition = FVector2D(Tab->GetParentWindow()->GetPositionInScreen());
-								FSubmitToolUserPrefs::Get()->WindowSize = FVector2D(Tab->GetParentWindow()->GetClientSizeInScreen());
-								FSubmitToolUserPrefs::Get()->bWindowMaximized = Tab->GetParentWindow()->IsWindowMaximized();
+								return;
+							}
+
+							Prefs->bWindowMaximized = Window->IsWindowMaximized();
+							// Only Windows reports the restored placement; Mac and Linux return the current bounds.
+							const bool bHasRestoredPlacement = PLATFORM_WINDOWS && (Prefs->bWindowMaximized || Window->IsWindowMinimized());
+							if (bHasRestoredPlacement)
+							{
+								// Save the restored placement, not the maximized or minimized one.
+								FSlateRect RestoredRect = Window->GetNonMaximizedRectInScreen();
+								Prefs->WindowPosition = FVector2D(RestoredRect.Left, RestoredRect.Top);
+								if (!Window->HasOSWindowBorder())
+								{
+									// WindowSize is a client size: strip the border and title bar Slate draws.
+									// Use the scale at the restored position, as Resize() does on the next launch.
+									const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(RestoredRect.Left, RestoredRect.Top);
+									const FOptionalSize TitleBarSize = Window->GetTitleBarSize();
+									RestoredRect = RestoredRect.InsetBy(Window->GetNonMaximizedWindowBorderSize() * DPIScale)
+										.InsetBy(FMargin(0.0f, (TitleBarSize.IsSet() ? TitleBarSize.Get() : 0.0f) * DPIScale, 0.0f, 0.0f));
+								}
+								Prefs->WindowSize = FVector2D(RestoredRect.GetSize());
+							}
+							else if (!Prefs->bWindowMaximized)
+							{
+								// A maximized window without a restored placement keeps the last saved one.
+								Prefs->WindowPosition = FVector2D(Window->GetPositionInScreen());
+								Prefs->WindowSize = FVector2D(Window->GetClientSizeInScreen());
 							}
 						})
 		.Label_Lambda([&ModelInterface = ModelInterface]()
