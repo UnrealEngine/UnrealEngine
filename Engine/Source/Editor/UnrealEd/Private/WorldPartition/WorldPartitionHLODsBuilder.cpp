@@ -1638,7 +1638,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir
 	}
 
 	// Revert any file changes
-	if (ISourceControlModule::Get().IsEnabled())
+	if (SourceControlHelpers::IsEnabled())
 	{
 		bool bRet = USourceControlHelpers::RevertFiles(Files.GetAllFiles());
 		if (!bRet)
@@ -1783,7 +1783,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 				return false;
 			}
 
-			if (ISourceControlModule::Get().IsEnabled())
+			if (SourceControlHelpers::IsEnabled())
 			{
 				bRet = USourceControlHelpers::MarkFilesForAdd(ToAdd);
 				if (!bRet)
@@ -1797,7 +1797,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 	    // Delete
 	    if (!FilesToDelete.IsEmpty())
 	    {
-			if (ISourceControlModule::Get().IsEnabled())
+			if (SourceControlHelpers::IsEnabled())
 			{
 				bRet = USourceControlHelpers::MarkFilesForDelete(FilesToDelete);
 				if (!bRet)
@@ -1825,7 +1825,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 	    // Edit
 	    if (!FilesToEdit.IsEmpty())
 	    {
-		    if (ISourceControlModule::Get().IsEnabled())
+		    if (SourceControlHelpers::IsEnabled())
 		    {
 				bRet = USourceControlHelpers::CheckOutFiles(ToEdit);
 				if (!bRet)
