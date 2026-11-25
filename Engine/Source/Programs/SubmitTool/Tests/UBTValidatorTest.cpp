@@ -47,14 +47,14 @@ public:
 		return FilterFiles(InFiles, InDirectory, InExcludedDirectories);
 	}
 
-	void TestBuildTargetLines(const TArray<FString>& InFiles, const TArray<FString>& InTargetTypes, TArray<FUBTTargetLine>& OutLines, TArray<FString>& OutUnassignedFiles)
+	void TestBuildTargetLines(const TArray<FString>& InFiles, const TArray<FString>& InTargetTypes, TArray<FUBTTargetLine>& OutLines, TArray<FString>& OutUnassignedFiles, const TCHAR* InArguments = TEXT("-HostArgs"))
 	{
 		FUBTTargetSelection Selection;
 		Selection.EngineDir = TEXT("/d/root/Engine");
 		Selection.Platform = TEXT("Win64");
 		Selection.Configuration = TEXT("Development");
 		Selection.TargetTypes = InTargetTypes;
-		Selection.Arguments = TEXT("-HostArgs");
+		Selection.Arguments = InArguments;
 		Selection.PlatformArguments = TEXT("-PlatformArgs");
 		BuildTargetLines(InFiles, Selection, OutLines, OutUnassignedFiles);
 	}
@@ -475,6 +475,29 @@ GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidato
 	Helper.TestBuildTargetLinesForPlatform(Files, TEXT("Win64"), Lines, Unassigned);
 	CHECK_MESSAGE(TEXT("Program line on a desktop platform"), Lines.ContainsByPredicate([](const FUBTTargetLine& Line) { return Line.Target == TEXT("Worker"); }));
 	CHECK_MESSAGE(TEXT("Nothing unsupported on desktop"), Helper.GetUnsupportedProgramFiles().IsEmpty());
+}
+
+GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::BuildTargetLines::ProgramLineHasNoAllModules", "[SubmitTool][Logic][Validators][FUBTValidator]")
+{
+	FUBTValidatorTestHelper Helper;
+	const FString ProgramDir = TEXT("/d/root/Engine/Source/Programs/Tool");
+	Helper.AddFakeFile(ProgramDir, TEXT("Tool.Build.cs"));
+	Helper.AddFakeFile(ProgramDir, TEXT("Tool.Target.cs"));
+	Helper.SetFakeTargetSource(ProgramDir / TEXT("Tool.Target.cs"), TEXT("public class ToolTarget : TargetRules\n{\n}\n"));
+	Helper.AddFakeFile(TEXT("/d/root/Engine/Source/Runtime/Core"), TEXT("Core.Build.cs"));
+
+	const TArray<FString> Files = { ProgramDir / TEXT("Private/Tool.cpp"), TEXT("/d/root/Engine/Source/Runtime/Core/Private/Core.cpp") };
+	TArray<FUBTTargetLine> Lines;
+	TArray<FString> Unassigned;
+	const FString Arguments = TEXT("-NoPCH -allmodules \"-AllModules\" -Define:\"A=1  -AllModules\" \"-Log=C:/My Logs/x.txt\" -NoLink");
+	Helper.TestBuildTargetLines(Files, { TEXT("Editor") }, Lines, Unassigned, *Arguments);
+
+	const FUBTTargetLine* ProgramLine = Lines.FindByPredicate([](const FUBTTargetLine& Line) { return Line.Target == TEXT("Tool"); });
+	const FUBTTargetLine* EngineLine = Lines.FindByPredicate([](const FUBTTargetLine& Line) { return Line.Target.IsEmpty() && Line.TargetType == TEXT("Editor"); });
+	// The quoted switch is removed too; -AllModules inside another quoted argument and spaces in quotes are kept as they are.
+	CHECK_EQUALS(TEXT("Program line drops -AllModules"), ProgramLine ? ProgramLine->Arguments : FString(),
+		FString(TEXT("-NoPCH -Define:\"A=1  -AllModules\" \"-Log=C:/My Logs/x.txt\" -NoLink")));
+	CHECK_EQUALS(TEXT("Engine line keeps -AllModules"), EngineLine ? EngineLine->Arguments : FString(), Arguments);
 }
 
 GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::BuildTargetLines::ProgramModuleWithoutTargetIsUnassigned", "[SubmitTool][Logic][Validators][FUBTValidator]")

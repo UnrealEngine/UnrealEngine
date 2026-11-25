@@ -22,6 +22,50 @@
 
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::UBTValidator, FUBTValidator)
 
+namespace UBTValidatorPrivate
+{
+	/**
+	 * InArguments without the switch InArgument. Arguments are split at whitespace outside double quotes, as the command line is,
+	 * and compared without their quotes and case-insensitively, as UBT does. Kept arguments are copied verbatim, quotes included.
+	 */
+	static FString RemoveArgument(const FString& InArguments, const TCHAR* InArgument)
+	{
+		FString Result;
+		const int32 Length = InArguments.Len();
+		int32 Index = 0;
+		while (Index < Length)
+		{
+			if (FChar::IsWhitespace(InArguments[Index]))
+			{
+				++Index;
+				continue;
+			}
+
+			const int32 Start = Index;
+			bool bInQuotes = false;
+			while (Index < Length && (bInQuotes || !FChar::IsWhitespace(InArguments[Index])))
+			{
+				if (InArguments[Index] == TCHAR('"'))
+				{
+					bInQuotes = !bInQuotes;
+				}
+				++Index;
+			}
+
+			const FString Argument = InArguments.Mid(Start, Index - Start);
+			if (!Argument.Replace(TEXT("\""), TEXT("")).Equals(InArgument, ESearchCase::IgnoreCase))
+			{
+				if (!Result.IsEmpty())
+				{
+					Result += TCHAR(' ');
+				}
+				Result += Argument;
+			}
+		}
+		return Result;
+	}
+}
+
 FUBTValidator::FUBTValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	FValidatorRunExecutable(InNameId, InParameters, InServiceProvider, InDefinition)
 {
@@ -439,7 +483,9 @@ void FUBTValidator::BuildTargetLines(const TArray<FString>& InFiles, const FUBTT
 		Line.Target = ProgramFileList.Key;
 		Line.Platform = InSelection.Platform;
 		Line.Configuration = InSelection.Configuration;
-		Line.Arguments = InSelection.Arguments;
+		// A program's files are in its own modules, which UBT builds anyway. -AllModules would add every engine module, and a
+		// program built without Engine (bCompileAgainstEngine = false) then fails in UHT on the Engine headers.
+		Line.Arguments = UBTValidatorPrivate::RemoveArgument(InSelection.Arguments, TEXT("-AllModules"));
 		Line.Files = ProgramFileList.Value;
 
 		TSet<FString> ProgramProjectFiles = ExtractUprojectFiles(ProgramFileList.Value);
