@@ -13,12 +13,17 @@
 #include "NiagaraCompileHash.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraEditorUtilities.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraEmitterFactoryNew.h"
 #include "NiagaraGraph.h"
+#include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeParameterMapSet.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
+#include "NiagaraSystem.h"
+#include "NiagaraSystemFactoryNew.h"
 #include "NiagaraTypes.h"
 #include "ShaderCompilerCore.h"
 #include "Tests/NiagaraCompileIdTestTypes.h"
@@ -38,7 +43,7 @@ BEGIN_DEFINE_SPEC(FNiagaraCompileIdSpec, "Niagara.Editor.Compilation.CompileId",
 	UNiagaraNodeParameterMapSet* SetNode = nullptr;
 	UEdGraphPin* ValuePin = nullptr;
 
-	/** RebuildCachedCompileIds does nothing without shader compiling (for example under -nullrhi), so nothing can be checked. */
+	/** RebuildCachedCompileIds does nothing when the process cannot compile shaders, so nothing can be checked. */
 	bool SkipWithoutShaderCompiling()
 	{
 		if (!AllowShaderCompiling())
@@ -62,6 +67,60 @@ BEGIN_DEFINE_SPEC(FNiagaraCompileIdSpec, "Niagara.Editor.Compilation.CompileId",
 		Visitor.AddDebugInfo();
 		FNiagaraEditorUtilities::NestedPropertiesAppendCompileHash(&Data, FNiagaraCompileIdTestMapData::StaticStruct(), EFieldIteratorFlags::IncludeSuper, TEXT("Data"), &Visitor);
 		return FNiagaraCompileHash(HashBuilder);
+	}
+
+	/** An emitter made like a new editor emitter, in a system, as the VM compilation id reads both the emitter and its owning system. */
+	TStrongObjectPtr<UNiagaraSystem> VMSystem;
+	FVersionedNiagaraEmitter VMEmitter;
+
+	bool BuildVMFixture()
+	{
+		UNiagaraEmitter* Emitter = NewObject<UNiagaraEmitter>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+		UNiagaraEmitterFactoryNew::InitializeEmitter(Emitter, true);
+		VMSystem.Reset(NewObject<UNiagaraSystem>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional));
+		UNiagaraSystemFactoryNew::InitializeSystem(VMSystem.Get(), true);
+		FNiagaraEditorUtilities::AddEmitterToSystem(*VMSystem, *Emitter, Emitter->GetExposedVersion().VersionGuid);
+		if (!TestEqual(TEXT("The VM id fixture system has one emitter"), VMSystem->GetEmitterHandles().Num(), 1))
+		{
+			return false;
+		}
+		VMEmitter = VMSystem->GetEmitterHandle(0).GetInstance();
+		return TestNotNull(TEXT("The VM id fixture emitter has a particle update script"), GetParticleUpdateScript())
+			&& TestNotNull(TEXT("The VM id fixture emitter has a particle update output node"), GetParticleUpdateOutput());
+	}
+
+	UNiagaraScript* GetParticleUpdateScript() const
+	{
+		FVersionedNiagaraEmitterData* EmitterData = VMEmitter.GetEmitterData();
+		return EmitterData != nullptr ? EmitterData->GetScript(ENiagaraScriptUsage::ParticleUpdateScript, FGuid()) : nullptr;
+	}
+
+	UNiagaraNodeOutput* GetParticleUpdateOutput() const
+	{
+		FVersionedNiagaraEmitterData* EmitterData = VMEmitter.GetEmitterData();
+		UNiagaraScriptSource* Source = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
+		return Source != nullptr ? Source->NodeGraph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript) : nullptr;
+	}
+
+	FNiagaraVMExecutableDataId ComputeVMId() const
+	{
+		FNiagaraVMExecutableDataId Id;
+		GetParticleUpdateScript()->ComputeVMCompilationId(Id, FGuid(), nullptr);
+		return Id;
+	}
+
+	/**
+	 * The graph part of the VM id comes from the cached compile ids, which are only built when the process can compile shaders. A test
+	 * that needs it fails here rather than passing without checking anything.
+	 */
+	bool RequireGraphCompileIds()
+	{
+		if (!AllowShaderCompiling())
+		{
+			AddError(TEXT("The VM compilation id has no graph hash in a process that cannot compile shaders; the graph edit cannot be checked."));
+			return false;
+		}
+		return true;
 	}
 END_DEFINE_SPEC(FNiagaraCompileIdSpec)
 
@@ -186,6 +245,118 @@ void FNiagaraCompileIdSpec::Define()
 		const FNiagaraCompileHash ForwardHash = HashMapData(Forward);
 		TestNotEqual(TEXT("A different map value gives a different hash, so the map contents are hashed at all"), HashMapData(DifferentValue).GetHash(), ForwardHash.GetHash());
 		TestEqual(TEXT("The same map contents inserted in a different order give the same hash (else cooks are not deterministic)"), HashMapData(Reversed).GetHash(), ForwardHash.GetHash());
+	});
+	Describe(TEXT("VMCompilationId"), [this]()
+	{
+		AfterEach([this]()
+		{
+			VMEmitter = FVersionedNiagaraEmitter();
+			VMSystem.Reset();
+		});
+
+		It(TEXT("IsStableWithoutEdits"), [this]()
+		{
+			TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+			TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+			TestBuffer->Initialize(1024 * 1024);
+			TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+			TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+			if (RequireGraphCompileIds() == false || BuildVMFixture() == false)
+			{
+				return;
+			}
+			const FNiagaraVMExecutableDataId First = ComputeVMId();
+			TestTrue(TEXT("The VM compilation id has a valid base script compile hash"), First.BaseScriptCompileHash.IsValid());
+			TestTrue(TEXT("Computing the VM compilation id twice with no edit gives the same id (else every load recompiles)"), ComputeVMId() == First);
+		});
+
+		It(TEXT("EmitterSimulationSettingsChangeIt"), [this]()
+		{
+			TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+			TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+			TestBuffer->Initialize(1024 * 1024);
+			TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+			TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+			if (RequireGraphCompileIds() == false || BuildVMFixture() == false)
+			{
+				return;
+			}
+			FVersionedNiagaraEmitterData* EmitterData = VMEmitter.GetEmitterData();
+			const bool bOriginalLocalSpace = EmitterData->bLocalSpace;
+			const FNiagaraVMExecutableDataId Before = ComputeVMId();
+
+			EmitterData->bLocalSpace = !bOriginalLocalSpace;
+			const FNiagaraVMExecutableDataId LocalSpaceToggled = ComputeVMId();
+			TestFalse(TEXT("Toggling emitter local space changes the VM compilation id (else stale world/local space bytecode is reused)"), LocalSpaceToggled == Before);
+			EmitterData->bLocalSpace = bOriginalLocalSpace;
+			TestTrue(TEXT("Restoring emitter local space restores the VM compilation id"), ComputeVMId() == Before);
+
+			EmitterData->bDeterminism = !EmitterData->bDeterminism;
+			TestFalse(TEXT("Toggling emitter determinism changes the VM compilation id"), ComputeVMId() == Before);
+		});
+
+		It(TEXT("ModuleAddedToTheStackChangesIt"), [this]()
+		{
+			TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+			TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+			TestBuffer->Initialize(1024 * 1024);
+			TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+			TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+			if (RequireGraphCompileIds() == false || BuildVMFixture() == false)
+			{
+				return;
+			}
+			const FNiagaraVMExecutableDataId Before = ComputeVMId();
+			const FNiagaraVariable Target(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.VMCompileIdTestValue"));
+			if (!TestNotNull(TEXT("A set-parameters module is added to particle update"), FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Target }, *GetParticleUpdateOutput(), INDEX_NONE, { TEXT("1.0") })))
+			{
+				return;
+			}
+			const FNiagaraVMExecutableDataId After = ComputeVMId();
+			TestNotEqual(TEXT("Adding a module to particle update changes the VM base script compile hash"), After.BaseScriptCompileHash.ToString(), Before.BaseScriptCompileHash.ToString());
+			TestFalse(TEXT("Adding a module to particle update changes the VM compilation id (else the stale bytecode is reused)"), After == Before);
+		});
+
+		It(TEXT("CosmeticEditsKeepIt"), [this]()
+		{
+			TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+			TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+			TestBuffer->Initialize(1024 * 1024);
+			TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+			TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+			if (RequireGraphCompileIds() == false || BuildVMFixture() == false)
+			{
+				return;
+			}
+			const FNiagaraVMExecutableDataId Before = ComputeVMId();
+
+			UNiagaraNodeOutput* OutputNode = GetParticleUpdateOutput();
+			TArray<FNiagaraStackGraphUtilities::FStackNodeGroup> StackGroups;
+			FNiagaraStackGraphUtilities::GetStackNodeGroups(*OutputNode, StackGroups);
+			UEdGraphNode* Module = nullptr;
+			for (const FNiagaraStackGraphUtilities::FStackNodeGroup& StackGroup : StackGroups)
+			{
+				if (StackGroup.EndNode != nullptr && StackGroup.EndNode != OutputNode && StackGroup.EndNode->IsA<UNiagaraNodeFunctionCall>())
+				{
+					Module = StackGroup.EndNode;
+					break;
+				}
+			}
+			if (!TestNotNull(TEXT("The new emitter has a module in particle update"), Module))
+			{
+				return;
+			}
+			Module->NodePosX += 320;
+			Module->NodePosY -= 160;
+			Module->NodeComment = TEXT("A comment does not change what the script computes");
+			OutputNode->NodePosX += 64;
+			Cast<UNiagaraGraph>(OutputNode->GetGraph())->MarkGraphRequiresSynchronization(TEXT("Test"));
+			VMEmitter.GetEmitterData()->FixedBounds = FBox(FVector(-10.0), FVector(10.0));
+
+			const FNiagaraVMExecutableDataId After = ComputeVMId();
+			TestEqual(TEXT("Moving and commenting nodes keeps the VM base script compile hash"), After.BaseScriptCompileHash.ToString(), Before.BaseScriptCompileHash.ToString());
+			TestTrue(TEXT("Moving and commenting nodes and changing the fixed bounds keep the VM compilation id (else cosmetic edits force recompiles)"), After == Before);
+		});
 	});
 }
 

@@ -5,15 +5,24 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterInheritanceTestFixture.h"
+#include "NiagaraGraph.h"
+#include "NiagaraLightRendererProperties.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraNodeFunctionCall.h"
+#include "NiagaraNodeOutput.h"
+#include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptMergeManager.h"
+#include "NiagaraScriptSource.h"
+#include "NiagaraSimulationStageBase.h"
+#include "NiagaraSpriteRendererProperties.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace NiagaraEmitterInheritanceTestsPrivate
@@ -28,6 +37,132 @@ namespace NiagaraEmitterInheritanceTestsPrivate
 		int32 AddedOverrides = 0;
 		int32 ModifiedOverrides = 0;
 	};
+
+	/** Fixed usage ids, so that the same event handler or simulation stage is found by id in every variant and in the merge result. */
+	const FGuid BaseUsageId(0x7A1E0001, 0x00000000, 0x00000000, 0x00000001);
+	const FGuid ParentAddedUsageId(0x7A1E0001, 0x00000000, 0x00000000, 0x00000002);
+	const FGuid ChildAddedUsageId(0x7A1E0001, 0x00000000, 0x00000000, 0x00000003);
+
+	UNiagaraGraph* GetEmitterGraph(UNiagaraEmitter& Emitter)
+	{
+		FVersionedNiagaraEmitterData* EmitterData = Emitter.GetLatestEmitterData();
+		UNiagaraScriptSource* Source = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
+		return Source != nullptr ? Source->NodeGraph : nullptr;
+	}
+
+	FNiagaraEventScriptProperties* FindEventHandler(UNiagaraEmitter& Emitter, const FGuid& UsageId)
+	{
+		FVersionedNiagaraEmitterData* EmitterData = Emitter.GetLatestEmitterData();
+		if (EmitterData == nullptr)
+		{
+			return nullptr;
+		}
+		return EmitterData->EventHandlerScriptProps.FindByPredicate(
+			[&UsageId](const FNiagaraEventScriptProperties& EventHandler) { return EventHandler.Script != nullptr && EventHandler.Script->GetUsageId() == UsageId; });
+	}
+
+	/** Adds an event handler the way the stack does: properties with an event script, and an output node for its usage id in the emitter graph. */
+	FNiagaraEventScriptProperties* AddEventHandler(UNiagaraEmitter& Emitter, const FGuid& UsageId, FName EventName, uint32 SpawnNumber)
+	{
+		UNiagaraGraph* Graph = GetEmitterGraph(Emitter);
+		if (Graph == nullptr)
+		{
+			return nullptr;
+		}
+		const FVersionedNiagaraEmitter Versioned = UE::Niagara::EmitterInheritanceTest::FFixture::Versioned(&Emitter);
+		FNiagaraEventScriptProperties EventHandler;
+		EventHandler.Script = NewObject<UNiagaraScript>(&Emitter, MakeUniqueObjectName(&Emitter, UNiagaraScript::StaticClass(), "EventScript"), RF_Transactional);
+		EventHandler.Script->SetUsage(ENiagaraScriptUsage::ParticleEventScript);
+		EventHandler.Script->SetUsageId(UsageId);
+		EventHandler.Script->SetLatestSource(Versioned.GetEmitterData()->GraphSource);
+		EventHandler.SourceEventName = EventName;
+		EventHandler.SpawnNumber = SpawnNumber;
+		Emitter.AddEventHandler(EventHandler, Versioned.Version);
+		FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::ParticleEventScript, UsageId);
+		return FindEventHandler(Emitter, UsageId);
+	}
+
+	/** Removes an event handler the way the stack does: its properties, and the graph nodes of its event script. */
+	bool RemoveEventHandler(UNiagaraEmitter& Emitter, const FGuid& UsageId)
+	{
+		UNiagaraGraph* Graph = GetEmitterGraph(Emitter);
+		if (Graph == nullptr || FindEventHandler(Emitter, UsageId) == nullptr)
+		{
+			return false;
+		}
+		TArray<UNiagaraNode*> EventNodes;
+		Graph->BuildTraversal(EventNodes, ENiagaraScriptUsage::ParticleEventScript, UsageId);
+		Emitter.RemoveEventHandlerByUsageId(UsageId, UE::Niagara::EmitterInheritanceTest::FFixture::Versioned(&Emitter).Version);
+		for (UNiagaraNode* Node : EventNodes)
+		{
+			Node->DestroyNode();
+		}
+		return FindEventHandler(Emitter, UsageId) == nullptr;
+	}
+
+	/** Adds a generic simulation stage the way the stack does: a stage object with its script, and an output node for its usage id. */
+	UNiagaraSimulationStageBase* AddSimulationStage(UNiagaraEmitter& Emitter, const FGuid& UsageId, FName StageName)
+	{
+		UNiagaraGraph* Graph = GetEmitterGraph(Emitter);
+		if (Graph == nullptr)
+		{
+			return nullptr;
+		}
+		const FVersionedNiagaraEmitter Versioned = UE::Niagara::EmitterInheritanceTest::FFixture::Versioned(&Emitter);
+		UNiagaraSimulationStageBase* Stage = NewObject<UNiagaraSimulationStageGeneric>(&Emitter, NAME_None, RF_Transactional);
+		Stage->SimulationStageName = StageName;
+		Stage->Script = NewObject<UNiagaraScript>(Stage, MakeUniqueObjectName(Stage, UNiagaraScript::StaticClass(), "SimulationStage"), RF_Transactional);
+		Stage->Script->SetUsage(ENiagaraScriptUsage::ParticleSimulationStageScript);
+		Stage->Script->SetUsageId(UsageId);
+		Stage->Script->SetLatestSource(Versioned.GetEmitterData()->GraphSource);
+		Emitter.AddSimulationStage(Stage, Versioned.Version);
+		FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::ParticleSimulationStageScript, UsageId);
+		return Stage;
+	}
+
+	int32 FindSimulationStageIndex(UNiagaraEmitter& Emitter, const FGuid& UsageId)
+	{
+		FVersionedNiagaraEmitterData* EmitterData = Emitter.GetLatestEmitterData();
+		if (EmitterData != nullptr)
+		{
+			const TArray<UNiagaraSimulationStageBase*>& Stages = EmitterData->GetSimulationStages();
+			for (int32 Index = 0; Index < Stages.Num(); ++Index)
+			{
+				if (Stages[Index] != nullptr && Stages[Index]->Script != nullptr && Stages[Index]->Script->GetUsageId() == UsageId)
+				{
+					return Index;
+				}
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	UNiagaraSimulationStageGeneric* FindSimulationStage(UNiagaraEmitter& Emitter, const FGuid& UsageId)
+	{
+		const int32 Index = FindSimulationStageIndex(Emitter, UsageId);
+		return Index != INDEX_NONE ? Cast<UNiagaraSimulationStageGeneric>(Emitter.GetLatestEmitterData()->GetSimulationStages()[Index]) : nullptr;
+	}
+
+	template<typename TRendererType>
+	TRendererType* AddRenderer(UNiagaraEmitter& Emitter, int32 SortOrderHint)
+	{
+		TRendererType* Renderer = NewObject<TRendererType>(&Emitter, NAME_None, RF_Transactional);
+		Renderer->SortOrderHint = SortOrderHint;
+		Emitter.AddRenderer(Renderer, Emitter.GetExposedVersion().VersionGuid);
+		return Renderer;
+	}
+
+	UNiagaraRendererProperties* FindRenderer(UNiagaraEmitter& Emitter, const FGuid& MergeId)
+	{
+		FVersionedNiagaraEmitterData* EmitterData = Emitter.GetLatestEmitterData();
+		if (EmitterData == nullptr)
+		{
+			return nullptr;
+		}
+		UNiagaraRendererProperties* const* Found = EmitterData->GetRenderers().FindByPredicate(
+			[&MergeId](const UNiagaraRendererProperties* Renderer) { return Renderer != nullptr && Renderer->GetMergeId() == MergeId; });
+		return Found != nullptr ? *Found : nullptr;
+	}
 }
 
 BEGIN_DEFINE_SPEC(FNiagaraEmitterInheritanceSpec, "Niagara.Editor.Inheritance", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -108,15 +243,21 @@ BEGIN_DEFINE_SPEC(FNiagaraEmitterInheritanceSpec, "Niagara.Editor.Inheritance", 
 		return Results;
 	}
 
-	/** Merges the parent's changes into the instance and returns the merged copy, or null if the merge did not apply differences. */
-	UNiagaraEmitter* Merge(UNiagaraEmitter* Parent, UNiagaraEmitter* ParentAtLastMerge, UNiagaraEmitter* Instance)
+	/**
+	 * Merges the parent's changes into the instance and returns the merged copy, or null if the merge did not apply differences.
+	 * Property-only cases leave graph bookkeeping unconstrained; forcing instance change ids can still mark the graph modified.
+	 */
+	UNiagaraEmitter* Merge(UNiagaraEmitter* Parent, UNiagaraEmitter* ParentAtLastMerge, UNiagaraEmitter* Instance, bool bRequireModifiedGraph = true)
 	{
 		using namespace UE::Niagara::EmitterInheritanceTest;
 		INiagaraMergeManager::FMergeEmitterResults Results = FNiagaraScriptMergeManager::Get()->MergeEmitter(FFixture::Versioned(Parent), FFixture::Versioned(ParentAtLastMerge), FFixture::Versioned(Instance));
 		Fixture->Track(Results.MergedInstance);
 		const bool bApplied = TestTrue(FString::Printf(TEXT("The merge applies the differences: %s"), *Results.GetErrorMessagesString()),
 			Results.MergeResult == INiagaraMergeManager::EMergeEmitterResult::SucceededDifferencesApplied);
-		TestTrue(TEXT("The merge reports a modified graph"), Results.bModifiedGraph);
+		if (bRequireModifiedGraph)
+		{
+			TestTrue(TEXT("The merge reports a modified graph"), Results.bModifiedGraph);
+		}
 		return bApplied && TestNotNull(TEXT("The merge returns the merged instance"), Results.MergedInstance) ? Results.MergedInstance : nullptr;
 	}
 END_DEFINE_SPEC(FNiagaraEmitterInheritanceSpec)
@@ -476,6 +617,289 @@ void FNiagaraEmitterInheritanceSpec::Define()
 			const TOptional<float> MinimumB = Fixture->GetNestedLocalValue(*Merged, ENiagaraScriptUsage::ParticleUpdateScript, ModuleId, TEXT("Particles.InheritanceDuplicateB"), TEXT("Minimum"));
 			TestEqual(TEXT("The merged first input keeps the child's Minimum"), MinimumA.Get(-1.0f), InstanceDuplicateMinimumA);
 			TestEqual(TEXT("The merged second input keeps the child's Minimum"), MinimumB.Get(-1.0f), InstanceDuplicateMinimumB);
+		}
+	});
+
+	It("Merge emitter with renderer changes", [this]()
+	{
+		// Merging parent changes keeps the renderers the child added and the child's edits to inherited renderers, and takes the parent's
+		// own renderer additions, removals and edits. A lost child renderer or edit silently changes how every inheriting emitter draws.
+		using namespace NiagaraEmitterInheritanceTestsPrivate;
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		if (Fixture->IsValid() == false)
+		{
+			return;
+		}
+		const FGuid ParentEditedId = AddRenderer<UNiagaraSpriteRendererProperties>(*Base, 0)->GetMergeId();
+		const FGuid ChildEditedId = AddRenderer<UNiagaraSpriteRendererProperties>(*Base, 0)->GetMergeId();
+		const FGuid ParentRemovedId = AddRenderer<UNiagaraRibbonRendererProperties>(*Base, 0)->GetMergeId();
+
+		// Every variant, including the parent at the last merge, is a duplicate, as the child's copy of its parent is; a duplicate
+		// rebinds its renderers to its own emitter, so only duplicates compare equal to each other.
+		UNiagaraEmitter* ParentAtLastMerge = Fixture->Duplicate(*Base);
+		UNiagaraEmitter* NewSource = Fixture->Duplicate(*Base);
+		UNiagaraRendererProperties* NewSourceEdited = FindRenderer(*NewSource, ParentEditedId);
+		UNiagaraRendererProperties* NewSourceRemoved = FindRenderer(*NewSource, ParentRemovedId);
+		UNiagaraEmitter* Instance = Fixture->Duplicate(*Base);
+		UNiagaraRendererProperties* InstanceEdited = FindRenderer(*Instance, ChildEditedId);
+		if (!TestNotNull(TEXT("The duplicated parent keeps the renderer it edits"), NewSourceEdited)
+			|| !TestNotNull(TEXT("The duplicated parent keeps the renderer it removes"), NewSourceRemoved)
+			|| !TestNotNull(TEXT("The duplicated child keeps the renderer it edits"), InstanceEdited))
+		{
+			return;
+		}
+		NewSourceEdited->SortOrderHint = 3;
+		NewSource->RemoveRenderer(NewSourceRemoved, FFixture::Versioned(NewSource).Version);
+		const FGuid ParentAddedId = AddRenderer<UNiagaraLightRendererProperties>(*NewSource, 0)->GetMergeId();
+		InstanceEdited->SortOrderHint = 9;
+		const FGuid ChildAddedId = AddRenderer<UNiagaraSpriteRendererProperties>(*Instance, 7)->GetMergeId();
+
+		if (UNiagaraEmitter* Merged = Merge(NewSource, ParentAtLastMerge, Instance, false))
+		{
+			TestEqual(TEXT("The merged emitter has the inherited, parent-added and child-added renderers"), Merged->GetLatestEmitterData()->GetRenderers().Num(), 4);
+			const UNiagaraRendererProperties* MergedParentEdited = FindRenderer(*Merged, ParentEditedId);
+			if (TestNotNull(TEXT("The renderer the parent edited is in the merge"), MergedParentEdited))
+			{
+				TestEqual(TEXT("The renderer the parent edited has the parent's value"), MergedParentEdited->SortOrderHint, 3);
+			}
+			const UNiagaraRendererProperties* MergedChildEdited = FindRenderer(*Merged, ChildEditedId);
+			if (TestNotNull(TEXT("The renderer the child edited is in the merge"), MergedChildEdited))
+			{
+				TestEqual(TEXT("The renderer the child edited keeps the child's value"), MergedChildEdited->SortOrderHint, 9);
+			}
+			TestNull(TEXT("The renderer the parent removed is not in the merge"), FindRenderer(*Merged, ParentRemovedId));
+			const UNiagaraRendererProperties* MergedParentAdded = FindRenderer(*Merged, ParentAddedId);
+			TestTrue(TEXT("The renderer the parent added is in the merge"), MergedParentAdded != nullptr && MergedParentAdded->IsA<UNiagaraLightRendererProperties>());
+			const UNiagaraRendererProperties* MergedChildAdded = FindRenderer(*Merged, ChildAddedId);
+			if (TestNotNull(TEXT("The renderer the child added is in the merge"), MergedChildAdded))
+			{
+				TestEqual(TEXT("The renderer the child added keeps its value"), MergedChildAdded->SortOrderHint, 7);
+				TestTrue(TEXT("The renderer the child added is owned by the merged emitter"), MergedChildAdded->GetOuter() == Merged);
+			}
+		}
+	});
+
+	It("Merge emitter with event handler changes", [this]()
+	{
+		// Merging parent changes keeps the event handlers the child added, with their properties and output nodes, and the child's edits
+		// to inherited handlers, and takes the handlers the parent added.
+		using namespace NiagaraEmitterInheritanceTestsPrivate;
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		if (Fixture->IsValid() == false || !TestNotNull(TEXT("The base emitter gets an event handler"), AddEventHandler(*Base, BaseUsageId, FName("BaseEvent"), 1)))
+		{
+			return;
+		}
+		UNiagaraEmitter* NewSource = Fixture->Duplicate(*Base);
+		UNiagaraEmitter* Instance = Fixture->Duplicate(*Base);
+		FNiagaraEventScriptProperties* InstanceInherited = FindEventHandler(*Instance, BaseUsageId);
+		if (!TestNotNull(TEXT("The parent gets an event handler"), AddEventHandler(*NewSource, ParentAddedUsageId, FName("ParentEvent"), 2))
+			|| !TestNotNull(TEXT("The duplicated child keeps the inherited event handler"), InstanceInherited))
+		{
+			return;
+		}
+		InstanceInherited->SpawnNumber = 5;
+		if (!TestNotNull(TEXT("The child gets an event handler"), AddEventHandler(*Instance, ChildAddedUsageId, FName("ChildEvent"), 4)))
+		{
+			return;
+		}
+
+		if (UNiagaraEmitter* Merged = Merge(NewSource, Base, Instance))
+		{
+			TestEqual(TEXT("The merged emitter has the inherited, parent-added and child-added event handlers"), Merged->GetLatestEmitterData()->GetEventHandlers().Num(), 3);
+			const FNiagaraEventScriptProperties* MergedInherited = FindEventHandler(*Merged, BaseUsageId);
+			if (TestNotNull(TEXT("The inherited event handler is in the merge"), MergedInherited))
+			{
+				TestEqual(TEXT("The inherited event handler keeps the child's spawn number"), MergedInherited->SpawnNumber, 5u);
+			}
+			const FNiagaraEventScriptProperties* MergedParentAdded = FindEventHandler(*Merged, ParentAddedUsageId);
+			if (TestNotNull(TEXT("The event handler the parent added is in the merge"), MergedParentAdded))
+			{
+				TestEqual(TEXT("The event handler the parent added keeps its event name"), MergedParentAdded->SourceEventName, FName("ParentEvent"));
+			}
+			const FNiagaraEventScriptProperties* MergedChildAdded = FindEventHandler(*Merged, ChildAddedUsageId);
+			if (TestNotNull(TEXT("The event handler the child added is in the merge"), MergedChildAdded))
+			{
+				TestEqual(TEXT("The event handler the child added keeps its event name"), MergedChildAdded->SourceEventName, FName("ChildEvent"));
+				TestEqual(TEXT("The event handler the child added keeps its spawn number"), MergedChildAdded->SpawnNumber, 4u);
+				TestTrue(TEXT("The event handler the child added has an event script owned by the merged emitter"), MergedChildAdded->Script->GetOuter() == Merged);
+			}
+			UNiagaraGraph* MergedGraph = GetEmitterGraph(*Merged);
+			if (TestNotNull(TEXT("The merged emitter has a graph"), MergedGraph))
+			{
+				TestNotNull(TEXT("The event handler the child added has an output node in the merged graph"), MergedGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleEventScript, ChildAddedUsageId));
+			}
+		}
+	});
+
+	It("Merge emitter with simulation stage changes", [this]()
+	{
+		// Merging parent changes keeps the simulation stages the child added, at the child's stage index and with their output nodes,
+		// and the child's edits to inherited stages, and takes the stages the parent added.
+		using namespace NiagaraEmitterInheritanceTestsPrivate;
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		if (Fixture->IsValid() == false || !TestNotNull(TEXT("The base emitter gets a simulation stage"), AddSimulationStage(*Base, BaseUsageId, FName("BaseStage"))))
+		{
+			return;
+		}
+		UNiagaraEmitter* NewSource = Fixture->Duplicate(*Base);
+		UNiagaraEmitter* Instance = Fixture->Duplicate(*Base);
+		UNiagaraSimulationStageGeneric* InstanceInherited = FindSimulationStage(*Instance, BaseUsageId);
+		if (!TestNotNull(TEXT("The parent gets a simulation stage"), AddSimulationStage(*NewSource, ParentAddedUsageId, FName("ParentStage")))
+			|| !TestNotNull(TEXT("The duplicated child keeps the inherited simulation stage"), InstanceInherited))
+		{
+			return;
+		}
+		InstanceInherited->ExecuteBehavior = ENiagaraSimStageExecuteBehavior::OnSimulationReset;
+		if (!TestNotNull(TEXT("The child gets a simulation stage"), AddSimulationStage(*Instance, ChildAddedUsageId, FName("ChildStage"))))
+		{
+			return;
+		}
+
+		if (UNiagaraEmitter* Merged = Merge(NewSource, Base, Instance))
+		{
+			TestEqual(TEXT("The merged emitter has the inherited, parent-added and child-added simulation stages"), Merged->GetLatestEmitterData()->GetSimulationStages().Num(), 3);
+			const UNiagaraSimulationStageGeneric* MergedInherited = FindSimulationStage(*Merged, BaseUsageId);
+			if (TestNotNull(TEXT("The inherited simulation stage is in the merge"), MergedInherited))
+			{
+				TestEqual(TEXT("The inherited simulation stage keeps the child's execute behavior"), MergedInherited->ExecuteBehavior, ENiagaraSimStageExecuteBehavior::OnSimulationReset);
+			}
+			const UNiagaraSimulationStageBase* MergedParentAdded = FindSimulationStage(*Merged, ParentAddedUsageId);
+			if (TestNotNull(TEXT("The simulation stage the parent added is in the merge"), MergedParentAdded))
+			{
+				TestEqual(TEXT("The simulation stage the parent added keeps its name"), MergedParentAdded->SimulationStageName, FName("ParentStage"));
+			}
+			const UNiagaraSimulationStageBase* MergedChildAdded = FindSimulationStage(*Merged, ChildAddedUsageId);
+			if (TestNotNull(TEXT("The simulation stage the child added is in the merge"), MergedChildAdded))
+			{
+				TestEqual(TEXT("The simulation stage the child added keeps its name"), MergedChildAdded->SimulationStageName, FName("ChildStage"));
+				TestEqual(TEXT("The simulation stage the child added keeps the child's stage index"), FindSimulationStageIndex(*Merged, ChildAddedUsageId), 1);
+				TestTrue(TEXT("The simulation stage the child added is owned by the merged emitter"), MergedChildAdded->GetOuter() == Merged);
+			}
+			UNiagaraGraph* MergedGraph = GetEmitterGraph(*Merged);
+			if (TestNotNull(TEXT("The merged emitter has a graph"), MergedGraph))
+			{
+				TestNotNull(TEXT("The simulation stage the child added has an output node in the merged graph"), MergedGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleSimulationStageScript, ChildAddedUsageId));
+			}
+		}
+	});
+
+	It("Merge emitter keeps the parent's edit and removal of inherited event handlers", [this]()
+	{
+		// A parent's edit to an inherited event handler and its removal of one must reach every inheriting emitter on the next merge,
+		// as long as the child did not touch them. A merge that treats every inherited handler as changed by the child overwrites the
+		// parent's edit with the stale value; one that treats them as added by the child brings the removed handler back.
+		using namespace NiagaraEmitterInheritanceTestsPrivate;
+		const FGuid ParentEditedUsageId(0x7A1E0001, 0x00000000, 0x00000001, 0x00000001);
+		const FGuid ParentRemovedUsageId(0x7A1E0001, 0x00000000, 0x00000001, 0x00000002);
+		const FGuid ChildEditedUsageId(0x7A1E0001, 0x00000000, 0x00000001, 0x00000003);
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		if (Fixture->IsValid() == false
+			|| !TestNotNull(TEXT("The base emitter gets the event handler the parent edits"), AddEventHandler(*Base, ParentEditedUsageId, FName("ParentEditedEvent"), 1))
+			|| !TestNotNull(TEXT("The base emitter gets the event handler the parent removes"), AddEventHandler(*Base, ParentRemovedUsageId, FName("ParentRemovedEvent"), 1))
+			|| !TestNotNull(TEXT("The base emitter gets the event handler the child edits"), AddEventHandler(*Base, ChildEditedUsageId, FName("ChildEditedEvent"), 1)))
+		{
+			return;
+		}
+
+		// The parent at the last merge is a duplicate, as the child's stored copy of its parent is, so the child's diff against it
+		// reports only the child's own edit.
+		UNiagaraEmitter* ParentAtLastMerge = Fixture->Duplicate(*Base);
+		UNiagaraEmitter* NewSource = Fixture->Duplicate(*Base);
+		UNiagaraEmitter* Instance = Fixture->Duplicate(*Base);
+		FNiagaraEventScriptProperties* NewSourceEdited = FindEventHandler(*NewSource, ParentEditedUsageId);
+		FNiagaraEventScriptProperties* InstanceEdited = FindEventHandler(*Instance, ChildEditedUsageId);
+		if (!TestNotNull(TEXT("The duplicated parent keeps the event handler it edits"), NewSourceEdited)
+			|| !TestNotNull(TEXT("The duplicated child keeps the event handler it edits"), InstanceEdited))
+		{
+			return;
+		}
+		NewSourceEdited->SpawnNumber = 6;
+		if (!TestTrue(TEXT("The parent removes an inherited event handler"), RemoveEventHandler(*NewSource, ParentRemovedUsageId)))
+		{
+			return;
+		}
+		InstanceEdited->SpawnNumber = 8;
+
+		if (UNiagaraEmitter* Merged = Merge(NewSource, ParentAtLastMerge, Instance, false))
+		{
+			TestEqual(TEXT("The merged emitter has the two event handlers the parent kept"), Merged->GetLatestEmitterData()->GetEventHandlers().Num(), 2);
+			const FNiagaraEventScriptProperties* MergedParentEdited = FindEventHandler(*Merged, ParentEditedUsageId);
+			if (TestNotNull(TEXT("The event handler the parent edited is in the merge"), MergedParentEdited))
+			{
+				TestEqual(TEXT("The event handler the parent edited has the parent's spawn number"), MergedParentEdited->SpawnNumber, 6u);
+			}
+			TestNull(TEXT("The event handler the parent removed is not in the merge"), FindEventHandler(*Merged, ParentRemovedUsageId));
+			UNiagaraGraph* MergedGraph = GetEmitterGraph(*Merged);
+			if (TestNotNull(TEXT("The merged emitter has a graph"), MergedGraph))
+			{
+				TestNull(TEXT("The event handler the parent removed has no output node in the merged graph"), MergedGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleEventScript, ParentRemovedUsageId));
+			}
+			const FNiagaraEventScriptProperties* MergedChildEdited = FindEventHandler(*Merged, ChildEditedUsageId);
+			if (TestNotNull(TEXT("The event handler the child edited is in the merge"), MergedChildEdited))
+			{
+				TestEqual(TEXT("The event handler the child edited keeps the child's spawn number"), MergedChildEdited->SpawnNumber, 8u);
+			}
+		}
+	});
+
+	It("Merge emitter keeps the parent's edit and removal of inherited simulation stages", [this]()
+	{
+		// A parent's edit to an inherited simulation stage and its removal of one must reach every inheriting emitter on the next merge,
+		// as long as the child did not touch them. A merge that treats every inherited stage as changed by the child overwrites the
+		// parent's edit with the stale value; one that treats them as added by the child brings the removed stage back.
+		using namespace NiagaraEmitterInheritanceTestsPrivate;
+		const FGuid ParentEditedUsageId(0x7A1E0001, 0x00000000, 0x00000002, 0x00000001);
+		const FGuid ParentRemovedUsageId(0x7A1E0001, 0x00000000, 0x00000002, 0x00000002);
+		const FGuid ChildEditedUsageId(0x7A1E0001, 0x00000000, 0x00000002, 0x00000003);
+		UNiagaraEmitter* Base = Fixture->CreateBase();
+		if (Fixture->IsValid() == false
+			|| !TestNotNull(TEXT("The base emitter gets the simulation stage the parent edits"), AddSimulationStage(*Base, ParentEditedUsageId, FName("ParentEditedStage")))
+			|| !TestNotNull(TEXT("The base emitter gets the simulation stage the parent removes"), AddSimulationStage(*Base, ParentRemovedUsageId, FName("ParentRemovedStage")))
+			|| !TestNotNull(TEXT("The base emitter gets the simulation stage the child edits"), AddSimulationStage(*Base, ChildEditedUsageId, FName("ChildEditedStage"))))
+		{
+			return;
+		}
+
+		// The parent at the last merge is a duplicate, as the child's stored copy of its parent is, so the child's diff against it
+		// reports only the child's own edit.
+		UNiagaraEmitter* ParentAtLastMerge = Fixture->Duplicate(*Base);
+		UNiagaraEmitter* NewSource = Fixture->Duplicate(*Base);
+		UNiagaraEmitter* Instance = Fixture->Duplicate(*Base);
+		UNiagaraSimulationStageGeneric* NewSourceEdited = FindSimulationStage(*NewSource, ParentEditedUsageId);
+		UNiagaraSimulationStageGeneric* NewSourceRemoved = FindSimulationStage(*NewSource, ParentRemovedUsageId);
+		UNiagaraSimulationStageGeneric* InstanceEdited = FindSimulationStage(*Instance, ChildEditedUsageId);
+		if (!TestNotNull(TEXT("The duplicated parent keeps the simulation stage it edits"), NewSourceEdited)
+			|| !TestNotNull(TEXT("The duplicated parent keeps the simulation stage it removes"), NewSourceRemoved)
+			|| !TestNotNull(TEXT("The duplicated child keeps the simulation stage it edits"), InstanceEdited))
+		{
+			return;
+		}
+		NewSourceEdited->ExecuteBehavior = ENiagaraSimStageExecuteBehavior::OnSimulationReset;
+		if (!TestTrue(TEXT("The parent removes an inherited simulation stage"), UE::Niagara::AssetOperations::RemoveSimulationStage(*NewSourceRemoved, false)))
+		{
+			return;
+		}
+		InstanceEdited->ExecuteBehavior = ENiagaraSimStageExecuteBehavior::NotOnSimulationReset;
+
+		if (UNiagaraEmitter* Merged = Merge(NewSource, ParentAtLastMerge, Instance, false))
+		{
+			TestEqual(TEXT("The merged emitter has the two simulation stages the parent kept"), Merged->GetLatestEmitterData()->GetSimulationStages().Num(), 2);
+			const UNiagaraSimulationStageGeneric* MergedParentEdited = FindSimulationStage(*Merged, ParentEditedUsageId);
+			if (TestNotNull(TEXT("The simulation stage the parent edited is in the merge"), MergedParentEdited))
+			{
+				TestEqual(TEXT("The simulation stage the parent edited has the parent's execute behavior"), MergedParentEdited->ExecuteBehavior, ENiagaraSimStageExecuteBehavior::OnSimulationReset);
+			}
+			TestEqual(TEXT("The simulation stage the parent removed is not in the merge"), FindSimulationStageIndex(*Merged, ParentRemovedUsageId), INDEX_NONE);
+			UNiagaraGraph* MergedGraph = GetEmitterGraph(*Merged);
+			if (TestNotNull(TEXT("The merged emitter has a graph"), MergedGraph))
+			{
+				TestNull(TEXT("The simulation stage the parent removed has no output node in the merged graph"), MergedGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleSimulationStageScript, ParentRemovedUsageId));
+			}
+			const UNiagaraSimulationStageGeneric* MergedChildEdited = FindSimulationStage(*Merged, ChildEditedUsageId);
+			if (TestNotNull(TEXT("The simulation stage the child edited is in the merge"), MergedChildEdited))
+			{
+				TestEqual(TEXT("The simulation stage the child edited keeps the child's execute behavior"), MergedChildEdited->ExecuteBehavior, ENiagaraSimStageExecuteBehavior::NotOnSimulationReset);
+			}
 		}
 	});
 }
