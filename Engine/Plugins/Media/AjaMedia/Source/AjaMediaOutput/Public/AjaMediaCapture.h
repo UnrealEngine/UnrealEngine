@@ -9,6 +9,8 @@
 #include "MediaIOCoreEncodeTime.h"
 #include "Misc/FrameRate.h"
 
+#include <atomic>
+
 #include "AjaMediaCapture.generated.h"
 
 
@@ -147,4 +149,7 @@ private:
 	mutable int32 AudioSamplesSentLastFrame = 0;
 
 	TSharedPtr<UE::GPUTextureTransfer::ITextureTransfer> TextureTransfer;
+
+	/** Whether this capture uses GPUDirect, decided when it starts. Changing MediaIO.EnableGPUDirect affects the next start. */
+	std::atomic<bool> bUseGPUDirect = false;
 };

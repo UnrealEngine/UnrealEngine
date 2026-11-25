@@ -264,12 +264,17 @@ bool UAjaMediaCapture::InitializeCapture()
 {
 	UAjaMediaOutput* AjaMediaSource = CastChecked<UAjaMediaOutput>(MediaOutput);
 
-	if (FGPUTextureTransferModule::Get().IsEnabled() && !FGPUTextureTransferModule::Get().IsInitialized())
+	// Whether the capture uses GPUDirect is decided once, here: the output channel is set up for one path,
+	// and MediaIO.EnableGPUDirect can change while the capture runs.
+	// TextureTransfer is only ever set, never cleared: a previous run's sync thread can still be reading it.
+	const bool bGPUDirectEnabled = FGPUTextureTransferModule::Get().IsEnabled();
+	if (bGPUDirectEnabled && !TextureTransfer)
 	{
-		// This will trigger an initialization of GPUDirect.
+		// Initializes GPUDirect if it isn't yet.
 		TextureTransfer = FGPUTextureTransferModule::Get().GetTextureTransfer();
 	}
-	
+	bUseGPUDirect = bGPUDirectEnabled && TextureTransfer.IsValid();
+
 	const bool bResult = InitAJA(AjaMediaSource);
 
 	if (GEngine)
@@ -334,12 +339,13 @@ TFuture<void> UAjaMediaCapture::StopCapture_Future()
 		if (TexturesToRelease.Num())
 		{
 			ENQUEUE_RENDER_COMMAND(AjaMediaCaptureInitialize)(
-			[this, TexturesToUnregister = TexturesToRelease](FRHICommandListImmediate& RHICmdList) mutable
+			[TextureTransferPtr = TextureTransfer, TexturesToUnregister = TexturesToRelease](FRHICommandListImmediate& RHICmdList) mutable
 			{
 				// Unregistering them from the game thread would cause a crash in the GPUDirect SDK.
+				// The capture's TextureTransfer can change before this runs if the capture restarts.
 				for (FTextureRHIRef& Texture : TexturesToUnregister)
 				{
-					TextureTransfer->UnregisterTexture(Texture->GetTexture2D());
+					TextureTransferPtr->UnregisterTexture(Texture->GetTexture2D());
 				}
 			});
 
@@ -359,7 +365,7 @@ TFuture<void> UAjaMediaCapture::StopCapture_Future()
 
 bool UAjaMediaCapture::ShouldCaptureRHIResource() const
 {
-	return TextureTransfer && FGPUTextureTransferModule::Get().IsEnabled();
+	return bUseGPUDirect;
 }
 
 bool UAjaMediaCapture::ShouldCaptureThisFrame(const FCaptureBaseData& InBaseData) const
@@ -512,7 +518,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 		if (InAjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard != EMediaIOStandardType::Progressive)
 		{
 			UE_LOGF(LogAjaMediaOutput, Warning, "GPU DMA is not supported with interlaced, defaulting to regular path.");
-			TextureTransfer.Reset();
+			bUseGPUDirect = false;
 		}
 	}
 
