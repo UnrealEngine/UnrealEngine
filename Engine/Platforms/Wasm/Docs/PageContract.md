@@ -126,7 +126,8 @@ device the page completes the context for is `CrashType` `GPUCrash`. `-nocrashre
 `.js.symbols` in `Wasm-Debug` (every configuration) reads the upload body, its `CrashContext.runtime-xml` or the JSON.
 
 **Log masking:** one line mask (`redactLine`) covers every line the page writes out of what the engine or the page printed:
-the error card's fatal line, the debug panel's engine lines, the report's reduced `ErrorMessage`, and every part of the error
+the error card's fatal line, the debug panel's engine lines, the report's reduced `ErrorMessage` (and, in a standard report,
+every context field not in its minimal-report form), and every part of the error
 card's "Download the log" file (its first line, the card's message and the game's log line by line, the page's log entry by
 entry; the page address without its query). The download holds only this page load's game log: the file the engine named in
 this load (`globalThis.ueLogFile`, which the engine sets when it picks its log at start-up), read from OPFS only when this
