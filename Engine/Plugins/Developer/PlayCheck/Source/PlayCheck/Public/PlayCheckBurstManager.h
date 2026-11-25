@@ -1814,6 +1814,11 @@ private:
 	// One bit per frame-limit cvar already warned about this run, so a game that keeps re-applying its
 	// cap is reported once.
 	uint32 FrameLimitDriftWarnedMask = 0;
+	// One bit per frame-limit cvar held at console priority at another value this run, found at Begin or set while the run
+	// films. Never set again this run: the console manager refuses and logs every attempt.
+	uint32 FrameLimitConsoleHeldMask = 0;
+	// Each of those as "name=value" as it was found, for the manifest's frame_limits_held.
+	TArray<FString> FrameLimitsHeldByConsole;
 	// One bit per frame-limit cvar already set at temporary priority by someone else before this run.
 	uint32 FrameLimitPriorTempMask = 0;
 	// Each frame-limit cvar's value at Begin, by its index in the cvar table, for a restore that finds the

@@ -244,7 +244,7 @@ static constexpr FPlayCheckFrameLimitCVar PlayCheckFrameLimitCVars[] =
 	{ TEXT("r.VSync"), TEXT("0") },
 	{ TEXT("r.VSyncEditor"), TEXT("0") },
 };
-static_assert(UE_ARRAY_COUNT(PlayCheckFrameLimitCVars) <= 32, "FrameLimitDriftWarnedMask holds one bit per frame-limit cvar");
+static_assert(UE_ARRAY_COUNT(PlayCheckFrameLimitCVars) <= 32, "the frame-limit masks hold one bit per frame-limit cvar");
 
 // Each stamp worker holds a decoded frame and its re-encoded copy at once, about 70 MB at 4K, so the
 // pass is spread over about this many workers rather than all of them (ParallelFor's minimum batch
@@ -558,6 +558,17 @@ static TArray<TSharedPtr<FJsonValue>> MakeOtherPlayersJson(const TArray<FPlayChe
 		OtherPlayersArray.Add(MakeShared<FJsonValueObject>(OtherPlayerObj));
 	}
 	return OtherPlayersArray;
+}
+
+// frame_limits_held: each frame-rate limit the console held above the capture's own, as "name=value"; empty when none was.
+static TArray<TSharedPtr<FJsonValue>> MakeFrameLimitsHeldJson(const TArray<FString>& FrameLimitsHeld)
+{
+	TArray<TSharedPtr<FJsonValue>> HeldArray;
+	for (const FString& Held : FrameLimitsHeld)
+	{
+		HeldArray.Add(MakeShared<FJsonValueString>(Held));
+	}
+	return HeldArray;
 }
 
 // Out-of-line so the public header can forward-declare FPlayCheckRealtimeRecorder rather than pull the
@@ -2024,6 +2035,8 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 	// owned by code.
 	FrameLimitCVarSummary.Reset();
 	FrameLimitDriftWarnedMask = 0;
+	FrameLimitConsoleHeldMask = 0;
+	FrameLimitsHeldByConsole.Reset();
 	FrameLimitPriorTempMask = 0;
 	FrameLimitPriorValues.Reset();
 	FrameLimitPriorValues.SetNum(UE_ARRAY_COUNT(PlayCheckFrameLimitCVars));
@@ -2041,10 +2054,17 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 			FrameLimitPriorTempMask |= 1u << LimitIndex;
 		}
 		FrameLimitPriorValues[LimitIndex] = CVar->GetString();
-		CVar->Set(Limit.Value, ECVF_SetByTemp, ThrottleCVarTag);
-		FrameLimitCVarSummary += FString::Printf(TEXT(" %s=%s->%s"), Limit.Name, *FrameLimitPriorValues[LimitIndex], *CVar->GetString());
-		if (CVar->GetFloat() != FCString::Atof(Limit.Value))
+		// The console outranks the override, so a set would only be refused and logged.
+		const bool bHeldByConsole = (CVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole;
+		if (!bHeldByConsole)
 		{
+			CVar->Set(Limit.Value, ECVF_SetByTemp, ThrottleCVarTag);
+		}
+		FrameLimitCVarSummary += FString::Printf(TEXT(" %s=%s->%s"), Limit.Name, *FrameLimitPriorValues[LimitIndex], *CVar->GetString());
+		if (bHeldByConsole && CVar->GetFloat() != FCString::Atof(Limit.Value))
+		{
+			FrameLimitConsoleHeldMask |= 1u << LimitIndex;
+			FrameLimitsHeldByConsole.Add(FString::Printf(TEXT("%s=%s"), Limit.Name, *CVar->GetString()));
 			UE_LOGF(LogPlayCheck, Warning,
 				"FPlayCheckBurstManager: %ls=%ls is held at console priority, so the capture cannot set it to %ls -- the run films under that limit",
 				Limit.Name, *CVar->GetString(), Limit.Value);
@@ -6428,27 +6448,36 @@ void FPlayCheckBurstManager::ReassertFrameLimits()
 {
 	for (int32 LimitIndex = 0; LimitIndex < UE_ARRAY_COUNT(PlayCheckFrameLimitCVars); ++LimitIndex)
 	{
+		const uint32 LimitBit = 1u << LimitIndex;
+		if ((FrameLimitConsoleHeldMask & LimitBit) != 0)
+		{
+			continue;
+		}
 		const FPlayCheckFrameLimitCVar& Limit = PlayCheckFrameLimitCVars[LimitIndex];
 		IConsoleVariable* const CVar = IConsoleManager::Get().FindConsoleVariable(Limit.Name);
 		if (CVar == nullptr || CVar->GetFloat() == FCString::Atof(Limit.Value))
 		{
 			continue;
 		}
+		const FString DriftedValue = CVar->GetString();
+		// Set at console priority while the run films (typed at the console, or written by a game over an earlier console
+		// value): it outranks the override for the rest of the run, and a set would only be refused and logged.
+		if ((CVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole)
+		{
+			FrameLimitConsoleHeldMask |= LimitBit;
+			FrameLimitsHeldByConsole.Add(FString::Printf(TEXT("%s=%s"), Limit.Name, *DriftedValue));
+			UE_LOGF(LogPlayCheck, Warning,
+				"FPlayCheckBurstManager: %ls was set to %ls at console priority while the capture films, which outranks the capture's %ls -- the rest of the run films under that limit (token %llu)",
+				Limit.Name, *DriftedValue, Limit.Value, ActiveRunToken);
+			continue;
+		}
 		// Something wrote the limit back while the run films -- game settings applying a frame cap, or a
 		// frame-locked sequence, write at the priority the variable already holds. Re-setting under PlayCheck's tag moves its
 		// entry to the end of that priority's list, which is the one that wins.
-		const FString DriftedValue = CVar->GetString();
 		CVar->Set(Limit.Value, ECVF_SetByTemp, ThrottleCVarTag);
-		const uint32 LimitBit = 1u << LimitIndex;
-		// A value the set could not move is held at console priority, which Begin already reported.
-		const bool bSetBack = CVar->GetFloat() == FCString::Atof(Limit.Value);
 		if ((FrameLimitDriftWarnedMask & LimitBit) == 0)
 		{
 			FrameLimitDriftWarnedMask |= LimitBit;
-			if (!bSetBack)
-			{
-				continue;
-			}
 			UE_LOGF(LogPlayCheck, Warning,
 				"FPlayCheckBurstManager: %ls was changed to %ls while the capture films; set back to %ls (now %ls, token %llu; said once per run)",
 				Limit.Name, *DriftedValue, Limit.Value, *CVar->GetString(), ActiveRunToken);
@@ -8062,6 +8091,7 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 	if (!bBackfillRun)
 	{
 		JsonObj->SetObjectField(TEXT("log_summary"), MakeLogSummaryJson());
+		JsonObj->SetArrayField(TEXT("frame_limits_held"), MakeFrameLimitsHeldJson(FrameLimitsHeldByConsole));
 	}
 
 	// A backfill's options say how to rebuild the sheets and the mp4, not how the frames were filmed,
@@ -8071,7 +8101,7 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 		static const TCHAR* const FilmingFields[] = {
 			TEXT("label"), TEXT("interval_render_frames"), TEXT("warmup_frames"), TEXT("show_ui"), TEXT("timecode"),
 			TEXT("timecode_scale"), TEXT("camera_telemetry"), TEXT("requested_frames"), TEXT("input_data"), TEXT("input"),
-			TEXT("input_burn_in"), TEXT("input_burn_in_status"), TEXT("log_summary"),
+			TEXT("input_burn_in"), TEXT("input_burn_in_status"), TEXT("log_summary"), TEXT("frame_limits_held"),
 			TEXT("gpu_recorder"), TEXT("capture_encoder_waits"), TEXT("capture_encoder_longest_wait_ms"),
 		};
 		int32 FieldsKept = 0;
@@ -8337,6 +8367,7 @@ bool FPlayCheckBurstManager::WriteMultiClientManifest(const FString& FailureReas
 
 	// The log is the process's, not a client's, so this is the same record each client's manifest carries.
 	JsonObj->SetObjectField(TEXT("log_summary"), MakeLogSummaryJson());
+	JsonObj->SetArrayField(TEXT("frame_limits_held"), MakeFrameLimitsHeldJson(FrameLimitsHeldByConsole));
 
 	JsonObj->SetArrayField(TEXT("other_players"), MakeOtherPlayersJson(CollectPlayersAtBeginExcept(CollectFilmedPlayerNumbers())));
 
@@ -9838,10 +9869,16 @@ void FPlayCheckBurstManager::TakeRecorderMp4(FPlayCheckFilmedClient& FilmedClien
 			const int32 RecordFps = FMath::Max(1, ActiveOptions.RecordFps);
 			if (FilmedClient.RealtimeDeliveredFps < RealtimeDeliveredFpsWarnFraction * RecordFps)
 			{
+				// A frame-rate limit the console held caps the rate as surely as a shared GPU, so it is named first when there is one.
+				const FString HeldLimits = FString::Join(FrameLimitsHeldByConsole, TEXT(", "));
+				const FString LikelyCause = HeldLimits.IsEmpty()
+					? FString(TEXT("typically because other editors or processes share the GPU"))
+					: FString::Printf(TEXT("under %s held at console priority (frame_limits_held), or because other editors or processes share the GPU"), *HeldLimits);
+				const TCHAR* const Remedy = HeldLimits.IsEmpty() ? TEXT("Close other editors") : TEXT("Set those limits back in the console, close other editors");
 				UE_LOGF(LogPlayCheck, Warning,
-					"FPlayCheckBurstManager: player %d's Realtime mp4 averaged %.1f fps against record_fps %d (%d frames over %.2f s) -- the editor rendered no faster, typically because other editors or processes share the GPU; events shorter than %.0f ms can fall between frames. Close other editors, or film with Fixed or Dilation timing, whose frames do not depend on the frame rate (token %llu)",
-					FilmedClient.Player.Number, FilmedClient.RealtimeDeliveredFps, RecordFps, Mp4FrameCount, Mp4WallSpan,
-					1000.0 / FilmedClient.RealtimeDeliveredFps, ActiveRunToken);
+					"FPlayCheckBurstManager: player %d's Realtime mp4 averaged %.1f fps against record_fps %d (%d frames over %.2f s) -- the editor rendered no faster, %ls; events shorter than %.0f ms can fall between frames. %ls, or film with Fixed or Dilation timing, whose frames do not depend on the frame rate (token %llu)",
+					FilmedClient.Player.Number, FilmedClient.RealtimeDeliveredFps, RecordFps, Mp4FrameCount, Mp4WallSpan, *LikelyCause,
+					1000.0 / FilmedClient.RealtimeDeliveredFps, Remedy, ActiveRunToken);
 			}
 		}
 	}

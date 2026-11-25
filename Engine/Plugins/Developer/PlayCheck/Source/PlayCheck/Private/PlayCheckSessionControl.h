@@ -13,6 +13,7 @@ class SWindow;
 class UGameViewportClient;
 struct FPlayCheckPlayer;
 struct FWorldContext;
+namespace UE::PlayCheckScene { class FLogSubscription; }
 
 // Starts and stops play sessions for agents, adds late-joining clients and places client windows: the editor plumbing
 // behind UE::PlayCheck::StartSession, StopSession, AddClient, DescribeDesktop and ArrangeWindows.
@@ -106,6 +107,10 @@ public:
 	// How long after a preset's last Headless window was minimized at creation it is minimized again if it came back up.
 	static constexpr float PresetReminimizeDelaySeconds = 1.0f;
 
+	// The most lines of each kind a failed StartSession quotes from the log (the latest), and the most characters of each.
+	static constexpr int32 MaxQuotedLogLines = 8;
+	static constexpr int32 MaxQuotedLogChars = 400;
+
 private:
 	// A placed window whose viewport has not yet been measured at its rect's size.
 	struct FWindowSizeCorrection
@@ -148,6 +153,15 @@ private:
 		// passed, and completes only once that settle has run its frames. A client losing readiness clears it, so the
 		// settle runs again after the new warmup.
 		bool bSettleRequested = false;
+		// The warnings and errors logged while the request waits. A plugin that refuses play -- Verse's unresolved script
+		// errors, for one -- only logs why (on LogPlayLevel, the script errors as errors of their own) and cancels the request.
+		TSharedPtr<UE::PlayCheckScene::FLogSubscription> Log;
+		// Drained from Log every tick: the latest MaxQuotedLogLines of the editor's play warnings and errors, and of every
+		// other error, how many older ones were let go, and how many lines Log dropped.
+		TArray<FString> QuotedPlayLines;
+		TArray<FString> QuotedErrorLines;
+		int32 UnquotedCount = 0;
+		int64 DroppedCount = 0;
 	};
 
 	struct FStopRequest
@@ -188,6 +202,13 @@ private:
 	bool TickAddClient(float DeltaSeconds);
 	bool TickRemoveClient(float DeltaSeconds);
 	void CompleteStart(const FPlayCheckSessionResult& Result, const FString& Error);
+
+	// Moves the lines Request's log holds into its quoted lines.
+	static void DrainStartLog(FStartRequest& Request);
+
+	// Error for a session that ended before it was ready, followed by the lines quoted from Request's log: the editor's play
+	// warnings and errors, then every other error. Ends the request's log.
+	static FString ExplainEndedStart(FStartRequest& Request, const TCHAR* Error);
 	void CompleteAddClient(const FPlayCheckSessionResult& Result, const FString& Error);
 	void CompleteRemoveClient(const FPlayCheckSessionResult& Result, const FString& Error);
 

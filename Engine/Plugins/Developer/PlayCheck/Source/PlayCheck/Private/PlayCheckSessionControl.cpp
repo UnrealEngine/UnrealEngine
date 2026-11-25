@@ -21,6 +21,7 @@
 #include "PlayCheckModule.h"
 #include "PlayCheckPlayers.h"
 #include "PlayCheckRenderModes.h"
+#include "PlayCheckSceneLogCapture.h"
 #include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
 #include "Widgets/SWindow.h"
@@ -342,6 +343,7 @@ void FPlayCheckSessionControl::StartSession(const FPlayCheckSessionOptions& Opti
 	StartRequest->OnDone = MoveTemp(OnDone);
 	StartRequest->RequestSeconds = FPlatformTime::Seconds();
 	StartRequest->PhaseStartSeconds = StartRequest->RequestSeconds;
+	StartRequest->Log = UE::PlayCheckScene::FLogCapture::Get().Subscribe(INDEX_NONE, ELogVerbosity::Warning);
 	bPostStartedFired = false;
 	StartTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPlayCheckSessionControl::TickStart));
 	UE_LOGF(LogPlayCheck, Log, "StartSession: requesting %ls with NumClients %d, %ls, %ls, %d client setup(s), warmup %.1f s, timeout %.0f s",
@@ -1055,6 +1057,7 @@ bool FPlayCheckSessionControl::TickStart(const float /*DeltaSeconds*/)
 	check(StartRequest.IsSet());
 	check(GEditor);
 	FStartRequest& Request = StartRequest.GetValue();
+	DrainStartLog(Request);
 	const double NowSeconds = FPlatformTime::Seconds();
 	const double ElapsedSeconds = NowSeconds - Request.RequestSeconds;
 	if (Request.Phase == EStartPhase::EndingMismatched)
@@ -1092,7 +1095,7 @@ bool FPlayCheckSessionControl::TickStart(const float /*DeltaSeconds*/)
 		}
 		else if (!GEditor->IsPlaySessionInProgress())
 		{
-			CompleteStart(FPlayCheckSessionResult(), TEXT("the play session ended before it started (it was cancelled or failed to start)"));
+			CompleteStart(FPlayCheckSessionResult(), ExplainEndedStart(Request, TEXT("the play session ended before it started (it was cancelled or failed to start)")));
 			return false;
 		}
 		else if (ElapsedSeconds > Request.Options.TimeoutSeconds)
@@ -1107,7 +1110,7 @@ bool FPlayCheckSessionControl::TickStart(const float /*DeltaSeconds*/)
 	}
 	if (!GEditor->IsPlayingSessionInEditor())
 	{
-		CompleteStart(FPlayCheckSessionResult(), TEXT("the play session ended before every client was ready"));
+		CompleteStart(FPlayCheckSessionResult(), ExplainEndedStart(Request, TEXT("the play session ended before every client was ready")));
 		return false;
 	}
 	const int32 ReadyCount = CountReadyClients();
@@ -1231,6 +1234,7 @@ void FPlayCheckSessionControl::CompleteStart(const FPlayCheckSessionResult& Resu
 {
 	check(StartRequest.IsSet());
 	const TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone = MoveTemp(StartRequest->OnDone);
+	UE::PlayCheckScene::FLogCapture::Get().Unsubscribe(StartRequest->Log);
 	StartRequest.Reset();
 	StartTickHandle.Reset();
 	if (!Error.IsEmpty())
@@ -1243,6 +1247,57 @@ void FPlayCheckSessionControl::CompleteStart(const FPlayCheckSessionResult& Resu
 		}
 	}
 	OnDone(Result, Error);
+}
+
+void FPlayCheckSessionControl::DrainStartLog(FStartRequest& Request)
+{
+	static const FName PlayLevelCategory(TEXT("LogPlayLevel"));
+	int64 DroppedCount = 0;
+	for (const UE::PlayCheckScene::FCapturedLogLineRef& Line : Request.Log->Drain(DroppedCount))
+	{
+		const bool bPlayLine = Line->Category == PlayLevelCategory;
+		if (!bPlayLine && Line->Verbosity != ELogVerbosity::Error && Line->Verbosity != ELogVerbosity::Fatal)
+		{
+			continue;
+		}
+		// The latest lines are the ones that say why the session ended.
+		TArray<FString>& Quoted = bPlayLine ? Request.QuotedPlayLines : Request.QuotedErrorLines;
+		if (Quoted.Num() == MaxQuotedLogLines)
+		{
+			Quoted.RemoveAt(0);
+			++Request.UnquotedCount;
+		}
+		FString Message = Line->Message.Left(MaxQuotedLogChars).Replace(TEXT("\r"), TEXT("")).Replace(TEXT("\n"), TEXT(" "));
+		if (Line->bTruncated || Line->Message.Len() > MaxQuotedLogChars)
+		{
+			Message += TEXT("...");
+		}
+		Quoted.Add(FString::Printf(TEXT("%s: %s"), *Line->Category.ToString(), *Message));
+	}
+	Request.DroppedCount += DroppedCount;
+}
+
+FString FPlayCheckSessionControl::ExplainEndedStart(FStartRequest& Request, const TCHAR* const Error)
+{
+	// Unsubscribed first, so a line another thread logged meanwhile is in the drain.
+	UE::PlayCheckScene::FLogCapture::Get().Unsubscribe(Request.Log);
+	DrainStartLog(Request);
+	TArray<FString> Quoted = Request.QuotedPlayLines;
+	Quoted.Append(Request.QuotedErrorLines);
+	FString Explained = Error;
+	if (!Quoted.IsEmpty())
+	{
+		Explained += FString::Printf(TEXT(" -- the editor logged: %s"), *FString::Join(Quoted, TEXT(" | ")));
+	}
+	if (Request.UnquotedCount > 0)
+	{
+		Explained += FString::Printf(TEXT(" (and %d earlier)"), Request.UnquotedCount);
+	}
+	if (Request.DroppedCount > 0)
+	{
+		Explained += FString::Printf(TEXT(" (%lld lines were lost from the log capture)"), Request.DroppedCount);
+	}
+	return Explained;
 }
 
 bool FPlayCheckSessionControl::TickAddClient(const float /*DeltaSeconds*/)
