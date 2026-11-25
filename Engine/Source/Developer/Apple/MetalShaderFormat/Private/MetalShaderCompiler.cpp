@@ -238,6 +238,49 @@ static const int32 Str##PrefixLen = FCStringAnsi::Strlen(Str##Prefix)
 }
 
 /**
+ * Writes a fixed value for the one field of Metal Shader Converter's reflection JSON that is not stable between compiles.
+ *
+ * With an explicit root signature the converter reports a "ResourceCount" that changes from one compile of the same
+ * DXIL to the next. The JSON is serialized into the vertex shader header, which is part of the shader output hash, so
+ * leaving the value in stops identical vertex shaders from sharing one entry in the shader library. The JSON is only
+ * read back to synthesize the stage-in function, which does not depend on this value.
+ */
+static void StabilizeIRConverterReflectionJSON(FString& InOutJSON)
+{
+	static const FStringView Key = TEXTVIEW("\"ResourceCount\":");
+
+	const int32 KeyIndex = InOutJSON.Find(Key, ESearchCase::CaseSensitive);
+	if (KeyIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	int32 ValueStart = KeyIndex + Key.Len();
+	while (ValueStart < InOutJSON.Len() && FChar::IsWhitespace(InOutJSON[ValueStart]))
+	{
+		++ValueStart;
+	}
+
+	int32 ValueEnd = ValueStart;
+	if (ValueEnd < InOutJSON.Len() && InOutJSON[ValueEnd] == TEXT('-'))
+	{
+		++ValueEnd;
+	}
+	const int32 DigitsStart = ValueEnd;
+	while (ValueEnd < InOutJSON.Len() && FChar::IsDigit(InOutJSON[ValueEnd]))
+	{
+		++ValueEnd;
+	}
+
+	// Leave anything that is not a plain integer alone.
+	if (ValueEnd > DigitsStart)
+	{
+		InOutJSON.RemoveAt(ValueStart, ValueEnd - ValueStart, EAllowShrinking::No);
+		InOutJSON.InsertAt(ValueStart, TEXT('0'));
+	}
+}
+
+/**
  * Construct the final microcode from the compiled and verified shader source.
  * @param ShaderOutput - Where to store the microcode and parameter map.
  * @param InShaderSource - Metal source with input/output signature.
@@ -525,6 +568,7 @@ void BuildMetalShaderOutput(
         {
             Header.Bindings.IRConverterReflectionJSON = FString(Params.ShaderReflectionJSON);
 			check(Params.ShaderReflectionJSON && Header.Bindings.IRConverterReflectionJSON.Len() > 0);
+			StabilizeIRConverterReflectionJSON(Header.Bindings.IRConverterReflectionJSON);
         }
         else
         {
