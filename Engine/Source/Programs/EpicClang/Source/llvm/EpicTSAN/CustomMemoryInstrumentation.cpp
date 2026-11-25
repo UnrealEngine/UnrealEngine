@@ -1069,8 +1069,7 @@ bool CustomMemoryInstrumentationPass::instrumentStore(StoreInst *Inst,
     return false;
   }
 
-  return instrumentMemoryInst(Builder, Inst->getDebugLoc(), Ptr, Size,
-                              StoreInstrumentFunction);
+  return instrumentMemoryInst(Builder, Ptr, Size, StoreInstrumentFunction);
 }
 
 bool CustomMemoryInstrumentationPass::instrumentLoad(LoadInst *Inst,
@@ -1112,8 +1111,7 @@ bool CustomMemoryInstrumentationPass::instrumentLoad(LoadInst *Inst,
     return false;
   }
 
-  return instrumentMemoryInst(Builder, Inst->getDebugLoc(), Ptr, Size,
-                              LoadInstrumentFunction);
+  return instrumentMemoryInst(Builder, Ptr, Size, LoadInstrumentFunction);
 }
 
 bool CustomMemoryInstrumentationPass::instrumentCompareExchange(
@@ -1164,8 +1162,8 @@ bool CustomMemoryInstrumentationPass::instrumentRMW(AtomicRMWInst *Inst) {
 }
 
 bool CustomMemoryInstrumentationPass::instrumentMemoryInst(
-    InstrumentationIRBuilder &Builder, const DebugLoc &DebugLoc, Value *Ptr,
-    uint32_t Size, FunctionCallee &InstrumentFunction) {
+    InstrumentationIRBuilder &Builder, Value *Ptr, uint32_t Size,
+    FunctionCallee &InstrumentFunction) {
   Builder.CreateCall(InstrumentFunction,
                      {Ptr, ConstantInt::get(Builder.getInt32Ty(), Size)});
   return true;
@@ -1175,8 +1173,6 @@ bool CustomMemoryInstrumentationPass::instrumentAtomicMemoryInst(
     InstrumentationIRBuilder &Builder, Instruction *Inst, Value *Ptr,
     Value *ValIfStore, Value *MemoryOrder, FunctionCallee &InstrumentFunction,
     Value *Sret) {
-  const DebugLoc &DebugLoc = Inst->getDebugLoc();
-
   CallInst *CallInstruction = nullptr;
   Value *Ret = nullptr;
   if (ValIfStore) {
@@ -1185,11 +1181,9 @@ bool CustomMemoryInstrumentationPass::instrumentAtomicMemoryInst(
         InstrumentFunction.getFunctionType()->getFunctionParamType(1));
     CallInstruction =
         Builder.CreateCall(InstrumentFunction, {Ptr, Val, MemoryOrder});
-    CallInstruction->setDebugLoc(DebugLoc);
   } else {
     CallInstruction =
         Builder.CreateCall(InstrumentFunction, {Ptr, MemoryOrder});
-    CallInstruction->setDebugLoc(DebugLoc);
   }
   if (Sret) {
     Ret = Builder.CreateStore(CallInstruction, Sret);
@@ -1209,8 +1203,6 @@ bool CustomMemoryInstrumentationPass::instrumentAtomicCompareExchangeMemoryInst(
     Value *Expected, Value *Val, Value *SuccessMemoryOrder,
     Value *FailureMemoryOrder, FunctionCallee &InstrumentFunction,
     bool ExpectedIsAddress) {
-  const DebugLoc &DebugLoc = Inst->getDebugLoc();
-
   Value *ExpectedVal = nullptr;
   Value *ExpectedPtr = nullptr;
   if (ExpectedIsAddress) {
@@ -1218,18 +1210,15 @@ bool CustomMemoryInstrumentationPass::instrumentAtomicCompareExchangeMemoryInst(
     ExpectedVal = Builder.CreateLoad(Val->getType(), Expected);
   } else {
     ExpectedVal = Expected;
-
-    // Insert alloca at the beginning of the function.
-    auto CurrentInsertPoint = Builder.GetInsertPoint();
-    Builder.SetInsertPoint(
-        &*Inst->getFunction()->getEntryBlock().getFirstInsertionPt());
-
-    AllocaInst *ExpectedPtrAlloca = Builder.CreateAlloca(Val->getType());
-    ExpectedPtrAlloca->setAlignment(llvm::Align(MAX_ATOMIC_SIZE));
-    ExpectedPtr = ExpectedPtrAlloca;
-
-    Builder.SetInsertPoint(Inst->getParent(), CurrentInsertPoint);
-    Builder.CreateStore(ExpectedVal, ExpectedPtrAlloca);
+    {
+      IRBuilderBase::InsertPointGuard Guard(Builder);
+      Builder.SetInsertPoint(
+          &*Inst->getFunction()->getEntryBlock().getFirstInsertionPt());
+      AllocaInst *ExpectedSlot = Builder.CreateAlloca(Val->getType());
+      ExpectedSlot->setAlignment(llvm::Align(MAX_ATOMIC_SIZE));
+      ExpectedPtr = ExpectedSlot;
+    }
+    Builder.CreateStore(ExpectedVal, ExpectedPtr);
   }
 
   Value *Ret = nullptr;
@@ -1239,7 +1228,6 @@ bool CustomMemoryInstrumentationPass::instrumentAtomicCompareExchangeMemoryInst(
   Value *PrevVal = Builder.CreateCall(
       InstrumentFunction,
       {Ptr, ExpectedPtr, StoreVal, SuccessMemoryOrder, FailureMemoryOrder});
-  dyn_cast<CallInst>(PrevVal)->setDebugLoc(DebugLoc);
 
   // Compare bytes (reinterpret value as integer bytes).
   Value *Success = Builder.CreateICmpEQ(
@@ -1272,10 +1260,10 @@ bool CustomMemoryInstrumentationPass::instrumentMemTransfer(
     MemTransferInst *Inst) {
   InstrumentationIRBuilder Builder(Inst);
 
-  instrumentMemoryInstRange(Builder, Inst->getDebugLoc(), Inst->getSource(),
-                            Inst->getLength(), LoadRangeInstrumentFunction);
-  instrumentMemoryInstRange(Builder, Inst->getDebugLoc(), Inst->getDest(),
-                            Inst->getLength(), StoreRangeInstrumentFunction);
+  instrumentMemoryInstRange(Builder, Inst->getSource(), Inst->getLength(),
+                            LoadRangeInstrumentFunction);
+  instrumentMemoryInstRange(Builder, Inst->getDest(), Inst->getLength(),
+                            StoreRangeInstrumentFunction);
 
   return true;
 }
@@ -1283,19 +1271,17 @@ bool CustomMemoryInstrumentationPass::instrumentMemTransfer(
 bool CustomMemoryInstrumentationPass::instrumentMemSet(MemSetInst *Inst) {
   InstrumentationIRBuilder Builder(Inst);
 
-  return instrumentMemoryInstRange(Builder, Inst->getDebugLoc(),
-                                   Inst->getDest(), Inst->getLength(),
+  return instrumentMemoryInstRange(Builder, Inst->getDest(), Inst->getLength(),
                                    StoreRangeInstrumentFunction);
 }
 
 bool CustomMemoryInstrumentationPass::instrumentMemoryInstRange(
-    InstrumentationIRBuilder &Builder, const DebugLoc &DebugLoc, Value *Ptr,
-    Value *Length, FunctionCallee &InstrumentFunction) {
+    InstrumentationIRBuilder &Builder, Value *Ptr, Value *Length,
+    FunctionCallee &InstrumentFunction) {
   Value *Addr = Builder.CreatePtrToInt(Ptr, Builder.getInt64Ty());
   Value *Size = Builder.CreateIntCast(Length, Builder.getInt32Ty(), false);
 
-  CallInst *Call = Builder.CreateCall(InstrumentFunction, {Addr, Size});
-  Call->setDebugLoc(DebugLoc);
+  Builder.CreateCall(InstrumentFunction, {Addr, Size});
 
   return true;
 }

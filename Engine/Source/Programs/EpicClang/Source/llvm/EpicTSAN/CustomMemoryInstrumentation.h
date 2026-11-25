@@ -187,9 +187,8 @@ private:
   bool instrumentCompareExchange(AtomicCmpXchgInst *Inst);
   bool instrumentRMW(AtomicRMWInst *Inst);
 
-  bool instrumentMemoryInst(InstrumentationIRBuilder &Builder,
-                            const DebugLoc &DebugLoc, Value *Ptr, uint32_t Size,
-                            FunctionCallee &InstrumentFunction);
+  bool instrumentMemoryInst(InstrumentationIRBuilder &Builder, Value *Ptr,
+                            uint32_t Size, FunctionCallee &InstrumentFunction);
   bool instrumentAtomicMemoryInst(InstrumentationIRBuilder &Builder,
                                   Instruction *Inst, Value *Ptr,
                                   Value *ValIfStore, Value *MemoryOrder,
@@ -204,8 +203,7 @@ private:
   bool instrumentMemTransfer(MemTransferInst *Inst);
   bool instrumentMemSet(MemSetInst *Inst);
 
-  bool instrumentMemoryInstRange(InstrumentationIRBuilder &Builder,
-                                 const DebugLoc &DebugLoc, Value *Ptr,
+  bool instrumentMemoryInstRange(InstrumentationIRBuilder &Builder, Value *Ptr,
                                  Value *Length,
                                  FunctionCallee &InstrumentFunction);
 
