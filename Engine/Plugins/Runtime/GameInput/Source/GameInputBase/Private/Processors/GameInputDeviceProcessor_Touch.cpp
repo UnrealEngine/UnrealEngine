@@ -30,18 +30,27 @@ bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 	// touch processor compiling against GameInput headers (e.g. the NuGet "v3" header) that no longer
 	// declare touch, and degrades to an empty read when the touch interface isn't available on the machine.
 	TArray<UE::GameInput::FGameInputTouchPoint> InputTouchData;
-	const int32 TouchCount = UE::GameInput::ReadTouchPoints(Params.Reading, InputTouchData);
+	UE::GameInput::ReadTouchPoints(Params.Reading, InputTouchData);
 
+	return ProcessTouchPoints(InputTouchData, Params.MessageHandler, Params.PlatformUserId, Params.InputDeviceId);
+}
+
+bool FGameInputTouchDeviceProcessor::ProcessTouchPoints(
+	TConstArrayView<UE::GameInput::FGameInputTouchPoint> TouchPoints,
+	const TSharedPtr<FGenericApplicationMessageHandler>& MessageHandler,
+	FPlatformUserId PlatformUserId,
+	FInputDeviceId InputDeviceId)
+{
 	// no new touch events and we dont have any previous inputs
-	if (TouchCount == 0 && ActiveTouchPoints == 0)
+	if (TouchPoints.IsEmpty() && ActiveTouchPoints == 0)
 	{
 		return false;
 	}
 
 	// We can't tell slate about input messages from an invalid platform user
-	if (!Params.PlatformUserId.IsValid())
+	if (!PlatformUserId.IsValid())
 	{
-		UE_LOGF(LogGameInput, Verbose, "[FGameInputTouchDeviceProcessor::EvaluateButtonStates] Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent.", Params.PlatformUserId.GetInternalId());
+		UE_LOGF(LogGameInput, Verbose, "[FGameInputTouchDeviceProcessor::EvaluateButtonStates] Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent.", PlatformUserId.GetInternalId());
 		return false;
 	}
 
@@ -69,7 +78,7 @@ bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 	}
 
 	// process all previous frame events and check if there are in list of new events for this frame
-	for (const UE::GameInput::FGameInputTouchPoint& InputTouch : InputTouchData)
+	for (const UE::GameInput::FGameInputTouchPoint& InputTouch : TouchPoints)
 	{
 		// search for the same touchId in the new events list
 		int32 Index = FindOrAddTouch(PreviousTouchData, InputTouch);
@@ -90,7 +99,7 @@ bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 
 		if (TouchState.TouchId == INDEX_NONE)
 		{
-			Params.MessageHandler->OnTouchStarted(nullptr, NewPosition, NewTouchPressure, Index, Params.PlatformUserId, Params.InputDeviceId);
+			MessageHandler->OnTouchStarted(nullptr, NewPosition, NewTouchPressure, Index, PlatformUserId, InputDeviceId);
 			TouchState.TouchId = InputTouch.TouchId;
 			ActiveTouchPoints++;
 		}
@@ -98,18 +107,18 @@ bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 		{
 			if (!TouchState.bHasMoved)
 			{
-				Params.MessageHandler->OnTouchFirstMove(NewPosition, NewTouchPressure, Index, Params.PlatformUserId, Params.InputDeviceId);
+				MessageHandler->OnTouchFirstMove(NewPosition, NewTouchPressure, Index, PlatformUserId, InputDeviceId);
 				TouchState.bHasMoved = true;
 			}
 			else
 			{
-				Params.MessageHandler->OnTouchMoved(NewPosition, NewTouchPressure, Index, Params.PlatformUserId, Params.InputDeviceId);
+				MessageHandler->OnTouchMoved(NewPosition, NewTouchPressure, Index, PlatformUserId, InputDeviceId);
 			}
 		}
 
 		if (TouchState.Pressure != NewTouchPressure)
 		{
-			Params.MessageHandler->OnTouchForceChanged(NewPosition, NewTouchPressure, Index, Params.PlatformUserId, Params.InputDeviceId);
+			MessageHandler->OnTouchForceChanged(NewPosition, NewTouchPressure, Index, PlatformUserId, InputDeviceId);
 		}
 
 		TouchState.Pressure = NewTouchPressure;
@@ -123,7 +132,7 @@ bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 		FTouchData& TouchData = PreviousTouchData[Index];
 		if (!TouchData.bIsActive && TouchData.TouchId != INDEX_NONE)
 		{
-			Params.MessageHandler->OnTouchEnded(TouchData.Position, Index, Params.PlatformUserId, Params.InputDeviceId);
+			MessageHandler->OnTouchEnded(TouchData.Position, Index, PlatformUserId, InputDeviceId);
 			TouchData = FTouchData();
 			ActiveTouchPoints--;
 		}
@@ -143,4 +152,3 @@ GameInputKind FGameInputTouchDeviceProcessor::GetSupportedReadingKind() const
 {
 	return static_cast<GameInputKind>(UE::GameInput::TouchReadingKindV0);
 }
-

@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
+#include "Templates/Function.h"
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 #include "Microsoft/COMPointer.h"
@@ -55,4 +57,33 @@ namespace UE::GameInput
 	 * @param OutTouchPoints	Filled with the active contacts for this reading.
 	 */
 	GAMEINPUTUTILITIES_API int32 ReadTouchPoints(IUnknown* Reading, TArray<FGameInputTouchPoint>& OutTouchPoints);
+
+	/**
+	 * Reads touch through its own GDK "v0" IGameInput client. The GameInput runtime filters readings by the
+	 * API version a client was created with, and the newer versions do not define touch. A client created
+	 * through a newer header therefore never receives touch readings, not even through a "v0" interface
+	 * queried from it. A client created through the "v0" GameInputCreate does receive them.
+	 */
+	class FGameInputTouchReaderV0
+	{
+	public:
+		/** Creates the "v0" IGameInput client, on platforms that link the "v0" GameInputCreate. */
+		GAMEINPUTUTILITIES_API FGameInputTouchReaderV0();
+
+		/**
+		 * Calls Visitor once for each touch reading that arrived since the previous call, oldest first, with the
+		 * active contacts of that reading. The first call after construction or Reset visits only the current reading.
+		 */
+		GAMEINPUTUTILITIES_API void ReadNewTouchReadings(TFunctionRef<void(TConstArrayView<FGameInputTouchPoint>)> Visitor);
+
+		/** Forgets the last visited reading, so the next ReadNewTouchReadings starts from the current reading. */
+		GAMEINPUTUTILITIES_API void Reset();
+
+	private:
+		/** The "v0" IGameInput, held as IUnknown so the "v0" GameInput header does not leak to callers. */
+		TComPtr<IUnknown> GameInputV0;
+
+		/** The newest "v0" IGameInputReading already visited. Null before the first read and after Reset. */
+		TComPtr<IUnknown> LastReading;
+	};
 }

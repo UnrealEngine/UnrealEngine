@@ -22,6 +22,8 @@ THIRD_PARTY_INCLUDES_END
 static_assert(UE::GameInput::TouchReadingKindV0 == static_cast<uint32>(GameInputKindTouch), "TouchReadingKindV0 must match the GDK v0 GameInputKindTouch bit");
 static_assert(UE::GameInput::MotionReadingKindV0 == static_cast<uint32>(GameInputKindMotion), "MotionReadingKindV0 must match the GDK v0 GameInputKindMotion bit");
 
+DEFINE_LOG_CATEGORY_STATIC(LogGameInputTouch, Log, All);
+
 namespace UE::GameInput
 {
 	int32 ReadTouchPoints(IUnknown* Reading, TArray<FGameInputTouchPoint>& OutTouchPoints)
@@ -66,5 +68,87 @@ namespace UE::GameInput
 		}
 
 		return OutTouchPoints.Num();
+	}
+
+	FGameInputTouchReaderV0::FGameInputTouchReaderV0()
+	{
+		// The "v0" GameInputCreate is exported by the GDK platform library, but not by the NuGet GameInput
+		// library that Windows links, so there is no "v0" client on Windows.
+#if !PLATFORM_WINDOWS
+		TComPtr<IGameInput> CreatedGameInput;
+		const HRESULT CreateResult = GameInputCreate(&CreatedGameInput);
+		if (SUCCEEDED(CreateResult))
+		{
+			GameInputV0 = CreatedGameInput.Get();
+		}
+		UE_LOGF(LogGameInputTouch, Log,"[FGameInputTouchReaderV0] Created a GDK \"v0\" IGameInput to read touch (HRESULT 0x%08X).", static_cast<uint32>(CreateResult));
+#endif	// !PLATFORM_WINDOWS
+	}
+
+	void FGameInputTouchReaderV0::ReadNewTouchReadings(TFunctionRef<void(TConstArrayView<FGameInputTouchPoint>)> Visitor)
+	{
+		if (!GameInputV0.IsValid())
+		{
+			return;
+		}
+
+		// GameInputV0 was created through the "v0" GameInputCreate, so it is a "v0" IGameInput.
+		IGameInput* GameInputInterface = static_cast<IGameInput*>(GameInputV0.Get());
+
+		// A null device reads the newest touch reading of any device.
+		TComPtr<IGameInputReading> CurrentReading;
+		if (FAILED(GameInputInterface->GetCurrentReading(GameInputKindTouch, nullptr, &CurrentReading)) || !CurrentReading.IsValid())
+		{
+			return;
+		}
+
+		const uint64 CurrentTimestamp = CurrentReading->GetTimestamp();
+		TArray<FGameInputTouchPoint> TouchPoints;
+
+		if (IGameInputReading* PreviousReading = static_cast<IGameInputReading*>(LastReading.Get()))
+		{
+			// Readings can share a timestamp, so identity decides whether the current reading was already visited.
+			if (PreviousReading == CurrentReading.Get() || PreviousReading->GetTimestamp() > CurrentTimestamp)
+			{
+				return;
+			}
+
+			// Visit every reading after the last visited one, so a contact that starts and ends between two
+			// calls still sends its events.
+			TComPtr<IGameInputReading> ReferenceReading(PreviousReading);
+			while (true)
+			{
+				// GetNextReading does not accept a null device, so use the device that produced the reference reading.
+				TComPtr<IGameInputDevice> ReadingDevice;
+				ReferenceReading->GetDevice(&ReadingDevice);
+
+				TComPtr<IGameInputReading> NextReading;
+				if (FAILED(GameInputInterface->GetNextReading(ReferenceReading.Get(), GameInputKindTouch, ReadingDevice.Get(), &NextReading)) || !NextReading.IsValid())
+				{
+					break;
+				}
+
+				ReadTouchPoints(NextReading.Get(), TouchPoints);
+				Visitor(TouchPoints);
+
+				ReferenceReading = NextReading.Get();
+				if (ReferenceReading.Get() == CurrentReading.Get() || ReferenceReading->GetTimestamp() > CurrentTimestamp)
+				{
+					LastReading = ReferenceReading.Get();
+					return;
+				}
+			}
+		}
+
+		// There was no previous reading, or it is no longer in the reading history of the runtime.
+		// Continue from the current reading.
+		ReadTouchPoints(CurrentReading.Get(), TouchPoints);
+		Visitor(TouchPoints);
+		LastReading = CurrentReading.Get();
+	}
+
+	void FGameInputTouchReaderV0::Reset()
+	{
+		LastReading.Reset();
 	}
 }
