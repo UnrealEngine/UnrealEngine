@@ -224,6 +224,15 @@ void UCommonButtonInternalBase::SetInteractionEnabled(bool bInIsInteractionEnabl
 	}
 }
 
+void UCommonButtonInternalBase::SetPlaySoundOnDirectFocus(bool bInPlayHoverSoundOnDirectFocus)
+{
+	bPlayHoverSoundOnDirectFocus = bInPlayHoverSoundOnDirectFocus;
+	if (MyCommonButton.IsValid())
+	{
+		MyCommonButton->SetPlaySoundOnDirectFocus(bInPlayHoverSoundOnDirectFocus);
+	}
+}
+
 bool UCommonButtonInternalBase::IsHovered() const
 {
 	if (MyCommonButton.IsValid())
@@ -296,6 +305,7 @@ TSharedRef<SWidget> UCommonButtonInternalBase::RebuildWidget()
 		.IsFocusable(GetIsFocusable())
 		.IsButtonEnabled(bButtonEnabled)
 		.IsInteractionEnabled(bInteractionEnabled)
+		.PlayHoverSoundOnDirectFocus(bPlayHoverSoundOnDirectFocus)
 		.OnReceivedFocus(BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleOnReceivedFocus))
 		.OnLostFocus(BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleOnLostFocus));
 
@@ -496,6 +506,7 @@ bool UCommonButtonBase::Initialize()
 		RootButtonRaw->SetButtonFocusable(GetDesiredFocusWidgetName().IsNone() && IsFocusable());
 		RootButtonRaw->SetButtonEnabled(bButtonEnabled);
 		RootButtonRaw->SetInteractionEnabled(bInteractionEnabled);
+		RootButtonRaw->SetPlaySoundOnDirectFocus(bPlayHoverSoundOnDirectFocus);
 		RootButton = RootButtonRaw;
 
 		if (WidgetTree->RootWidget)
@@ -2427,6 +2438,16 @@ void UCommonButtonBase::SetIsFocusable(bool bInIsFocusable)
 bool UCommonButtonBase::GetIsFocusable() const
 {
 	return IsFocusable();
+}
+
+void UCommonButtonBase::SetPlaySoundOnDirectFocus(bool bInPlayHoverSoundOnDirectFocus)
+{
+	bPlayHoverSoundOnDirectFocus = bInPlayHoverSoundOnDirectFocus;
+
+	if (RootButton.IsValid())
+	{
+		RootButton->SetPlaySoundOnDirectFocus(bInPlayHoverSoundOnDirectFocus);
+	}
 }
 
 void UCommonButtonBase::HandleImplicitFocusLost()

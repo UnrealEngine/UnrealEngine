@@ -81,7 +81,25 @@ void SCommonButton::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEven
 		// SButton won't be able to correctly detect hover changes since we manually set hover, do our own detection
 		if (!bWasHovered && IsHovered())
 		{
-			ExecuteHoverStateChanged(true);
+			// Only focus set directly is skipped, as navigation is the player's own move.
+			bool bIsDirectFocusHover = false;
+			if (!bPlayHoverSoundOnDirectFocus)
+			{
+				const uint32 UserIndex = InPointerEvent.GetUserIndex();
+				TOptional<EFocusCause> FocusCause = HasUserFocus(UserIndex);
+
+				// A button with DesiredFocusWidgetName hands its focus to a child, so the cause lives there.
+				// Focus held by an ancestor, such as a list whose rows can't take focus, isn't read, so that hover still plays.
+				if (!FocusCause.IsSet() && HasUserFocusedDescendants(UserIndex))
+				{
+					if (const TSharedPtr<SWidget> FocusedChild = FSlateApplication::Get().GetUserFocusedWidget(UserIndex))
+					{
+						FocusCause = FocusedChild->HasUserFocus(UserIndex);
+					}
+				}
+				bIsDirectFocusHover = FocusCause.Get(EFocusCause::Cleared) == EFocusCause::SetDirectly;
+			}
+			ExecuteHoverStateChanged(!bIsDirectFocusHover);
 		}
 	}
 }
@@ -187,6 +205,11 @@ void SCommonButton::SetIsInteractionEnabled(bool bInIsInteractionEnabled)
 		SetHover(bIsHoveredNow);
 		ExecuteHoverStateChanged(false);
 	}
+}
+
+void SCommonButton::SetPlaySoundOnDirectFocus(bool bInPlayHoverSoundOnDirectFocus)
+{
+	bPlayHoverSoundOnDirectFocus = bInPlayHoverSoundOnDirectFocus;
 }
 
 bool SCommonButton::IsInteractable() const

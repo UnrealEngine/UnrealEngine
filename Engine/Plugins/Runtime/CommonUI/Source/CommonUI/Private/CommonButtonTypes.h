@@ -30,6 +30,7 @@ public:
 		, _TouchMethod(EButtonTouchMethod::DownAndUp)
 		, _PressMethod(EButtonPressMethod::DownAndUp)
 		, _IsFocusable(true)
+		, _PlayHoverSoundOnDirectFocus(true)
 		, _IsInteractionEnabled(true)
 	{}
 	SLATE_DEFAULT_SLOT(FArguments, Content)
@@ -49,6 +50,7 @@ public:
 		SLATE_ARGUMENT(EButtonTouchMethod::Type, TouchMethod)
 		SLATE_ARGUMENT(EButtonPressMethod::Type, PressMethod)
 		SLATE_ARGUMENT(bool, IsFocusable)
+		SLATE_ARGUMENT(bool, PlayHoverSoundOnDirectFocus)
 		SLATE_EVENT(FSimpleDelegate, OnReceivedFocus)
 		SLATE_EVENT(FSimpleDelegate, OnLostFocus)
 
@@ -91,6 +93,7 @@ public:
 
 		bIsButtonEnabled = InArgs._IsButtonEnabled;
 		bIsInteractionEnabled = InArgs._IsInteractionEnabled;
+		bPlayHoverSoundOnDirectFocus = InArgs._PlayHoverSoundOnDirectFocus;
 		bHovered = false;
 	}
 
@@ -114,6 +117,8 @@ public:
 
 	UE_API void SetIsButtonFocusable(bool bInIsButtonFocusable);
 
+	UE_API void SetPlaySoundOnDirectFocus(bool bInPlayHoverSoundOnDirectFocus);
+
 	UE_API void SetIsInteractionEnabled(bool bInIsInteractionEnabled);
 
 	UE_API bool IsInteractable() const override;
@@ -135,6 +140,8 @@ private:
 
 	/** True if mouse over the widget */
 	bool bHovered;
+
+	bool bPlayHoverSoundOnDirectFocus = true;
 };
 
 #undef UE_API

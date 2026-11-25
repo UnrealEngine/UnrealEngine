@@ -247,6 +247,8 @@ class UCommonButtonInternalBase : public UButton
 public:
 	COMMONUI_API void SetButtonEnabled(bool bInIsButtonEnabled);
 	COMMONUI_API void SetInteractionEnabled(bool bInIsInteractionEnabled);
+	COMMONUI_API void SetPlaySoundOnDirectFocus(bool bInPlayHoverSoundOnDirectFocus);
+	bool GetPlaySoundOnDirectFocus() const { return bPlayHoverSoundOnDirectFocus; }
 
 	/** Updates the IsFocusable flag and updates the bIsFocusable flag of the underlying slate button widget */
 	COMMONUI_API void SetButtonFocusable(bool bInIsButtonFocusable);
@@ -310,6 +312,9 @@ protected:
 	/** If true, this button can be interacted with it normally. Otherwise, it will not react to being hovered or clicked. */
 	UPROPERTY()
 	bool bInteractionEnabled;
+
+	UPROPERTY()
+	bool bPlayHoverSoundOnDirectFocus = true;
 
 	/** Cached pointer to the underlying slate button owned by this UWidget */
 	TSharedPtr<SBox> MyBox;
@@ -510,6 +515,10 @@ public:
 	/** Gets the bIsFocusable flag */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Getters")
 	COMMONUI_API bool GetIsFocusable() const;
+
+	COMMONUI_API void SetPlaySoundOnDirectFocus(bool bInPlayHoverSoundOnDirectFocus);
+
+	bool GetPlaySoundOnDirectFocus() const { return bPlayHoverSoundOnDirectFocus; }
 
 	/** Returns the dynamic instance of the material being used for this button, if it is using a single material style. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Common Button|Getters")
@@ -878,6 +887,10 @@ protected:
 	/** Optional override for the sound to play when this button is hovered while Locked */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Setter, Category = Sound, meta = (DisplayName = "Locked Hovered Sound Override"))
 	FSlateSound LockedHoveredSlateSoundOverride;
+
+	/** Off skips the hover sound when any pointer enters this button while its focus was set directly, mouse included. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter = "SetPlaySoundOnDirectFocus", Getter = "GetPlaySoundOnDirectFocus", Category = Sound)
+	bool bPlayHoverSoundOnDirectFocus = true;
 
 	/** The type of mouse action required by the user to trigger the button's 'Click' */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Style, meta = (ExposeOnSpawn = true))
