@@ -1469,6 +1469,10 @@ namespace UnrealBuildTool
 			// Only execute linking on the local PC.
 			linkAction.CanExecuteRemotely = false;
 
+			// The link script stops at the first step that fails, which can leave symbols from an earlier link that are
+			// newer than the prerequisites, so the failed action would look up to date. Delete every output first.
+			linkAction.DeleteItems.UnionWith(linkAction.ProducedItems);
+
 			return realOutputFile;
 		}
 
