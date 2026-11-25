@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AutoRTFM/Defines.h"
+#include "Containers/ArrayView.h"
 #include "Containers/VersePath.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
@@ -131,7 +132,13 @@ public:
 
 	virtual UObject* GetInstantiationOuter() const = 0;
 	virtual EObjectFlags GetInstantiationFlags() const = 0;
-	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void ReleasePackage(FName VersePackageName) = 0;
+
+	/**
+	* Releases a collection of packages together. Pass every package that goes away at the same time in one call rather than
+	* releasing them one at a time, since they may depend on each other (e.g. packages released when unmounting a plugin).
+	* A single package can be passed as { VersePackageName }.
+	*/
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void ReleasePackage(TConstArrayView<FName> VersePackageNames) = 0;
 
 #if WITH_EDITORONLY_DATA && WITH_VERSE_BPVM
 	AUTORTFM_DISABLE virtual void GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const = 0;

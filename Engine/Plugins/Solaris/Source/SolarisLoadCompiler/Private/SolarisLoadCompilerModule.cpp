@@ -1588,14 +1588,13 @@ void FSolarisLoadCompilerModule::OnNewPluginMounted(IPlugin& Plugin)
 
 void FSolarisLoadCompilerModule::OnVersePluginDismounted(const IPlugin& InPlugin)
 {
-	// A Verse plugin is being unloaded, purge compiled Verse code
-	TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
-	Runtime->ReleasePackage(*InPlugin.GetName());
-
+	// A Verse plugin is being unloaded, purge compiled Verse code. Its content package can refer to its assets package, so
+	// they are released together.
 	TStringBuilder<256> StringBuilder;
 	StringBuilder << InPlugin.GetName() << "/" << Verse::Names::GetAssetsSubPathForPackageName<TCHAR>();
-	
-	Runtime->ReleasePackage(StringBuilder.ToString());
+
+	const FName VersePackageNames[] = { FName(*InPlugin.GetName()), FName(StringBuilder.ToString()) };
+	ISolarisModule::Get().GetRuntime()->ReleasePackage(VersePackageNames);
 }
 
 TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RunRecompileIncremental()

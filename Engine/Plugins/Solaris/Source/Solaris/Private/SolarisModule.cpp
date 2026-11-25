@@ -149,6 +149,9 @@ void USolarisGameFeatureObserver::OnGameFeatureUnregistering(const UGameFeatureD
 	TSharedRef<ISolarisRuntime> SolarisRuntime = ISolarisModule::Get().GetRuntime();
 	FStringView PluginNameView(PluginName);
 
+	// The plugin's content package can refer to its VNI and assets packages, so they are all released together
+	TArray<FName, TInlineAllocator<4>> VersePackageNames;
+
 	// TODO: Should VerseNative be responsible for this, or should Solaris be more responsible for VNI?
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(*PluginName);
 	if (Plugin.IsValid())
@@ -159,16 +162,18 @@ void USolarisGameFeatureObserver::OnGameFeatureUnregistering(const UGameFeatureD
 				GetVersePackageNameForVni(PluginNameView, FStringView(Module.Name.ToString()));
 			if (VersePackageModuleName.Len() > 0)
 			{
-				SolarisRuntime->ReleasePackage(FName(VersePackageModuleName));
+				VersePackageNames.Emplace(VersePackageModuleName);
 			}
 		}
 	}
 
-	SolarisRuntime->ReleasePackage(FName(GetVersePackageNameForContent(PluginNameView)));
+	VersePackageNames.Emplace(GetVersePackageNameForContent(PluginNameView));
 
 	// NOTE: We make sure that we also unload the other corresponding package so that
 	// we don't trip the `ensure` in `GameFeaturePluginStateMachine` when its update loop calls `VerifyAssetsUnloaded`.
-	SolarisRuntime->ReleasePackage(FName(GetVersePackageNameForAssets(PluginNameView)));
+	VersePackageNames.Emplace(GetVersePackageNameForAssets(PluginNameView));
+
+	SolarisRuntime->ReleasePackage(VersePackageNames);
 }
 #endif
 
@@ -3879,7 +3884,7 @@ void FSolarisModule::PurgeVniPackage(const FVniPackageDesc* VniPackage)
 
 	FName PackageName(GetVersePackageNameForVni(
 		FStringView(VniPackage->Name.MountPointName), FStringView(VniPackage->Name.CppModuleName)));
-	SolRuntime->ReleasePackage(PackageName);
+	SolRuntime->ReleasePackage({ PackageName });
 }
 
 bool FSolarisModule::IsValidVerseDirectory(const FString& DirectoryPath) const

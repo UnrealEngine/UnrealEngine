@@ -4,6 +4,7 @@
 
 #include "AutoRTFM.h"
 #include "BenchmarkProject.h"
+#include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -200,10 +201,8 @@ AUTORTFM_DISABLE bool RunBuild(FBenchSession& Session, const FStepDefinition& St
 		Session.Ide.Reset();
 		Session.Ide = SolarisModule.MakeDevEnvironment(MakeIdeConfig());
 		// Release only source packages so the cold build recompiles them; external (digest) packages stay resident.
-		for (const FName& SourceName : Session.Project.GetSourcePackageNames())
-		{
-			SolarisModule.GetRuntime()->ReleasePackage(SourceName);
-		}
+		const TArray<FName> SourcePackageNames = Session.Project.GetSourcePackageNames().Array();
+		SolarisModule.GetRuntime()->ReleasePackage(SourcePackageNames);
 	}
 
 	FSolIdeBuildSettings Settings;

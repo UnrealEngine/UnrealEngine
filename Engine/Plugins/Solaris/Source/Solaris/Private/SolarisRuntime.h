@@ -76,7 +76,7 @@ public:
 
 	virtual UObject* GetInstantiationOuter() const override;
 	virtual EObjectFlags GetInstantiationFlags() const override;
-	AUTORTFM_DISABLE virtual void ReleasePackage(FName VersePackageName) override;
+	AUTORTFM_DISABLE virtual void ReleasePackage(TConstArrayView<FName> VersePackageNames) override;
 	void SetGeneratedTypes(FName VersePackageName, const TArray<TObjectPtr<UObject>>& Types, const TArray<FCoreRedirect>& Redirects);
 #if WITH_EDITORONLY_DATA
 	void AddRedirects(FName VersePackageName, const TArray<FCoreRedirect>& Redirects);

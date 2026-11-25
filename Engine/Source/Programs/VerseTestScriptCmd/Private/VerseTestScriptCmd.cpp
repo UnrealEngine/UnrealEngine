@@ -233,6 +233,10 @@ struct SState
     // The current Solaris VST package
     uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> FloatingVSTPackages;
 
+    // Packages declared by the current test script's top-level `vpackage` macros. Later scripts reuse their names, so they
+    // are released together when the script ends.
+    ::TArray<FName> ScriptPackageNames;
+
     // The source code locations for the 'assert' commands in the script that is currently being processed.
     TArray<SAssert> Asserts;
 
@@ -2392,12 +2396,13 @@ AUTORTFM_DISABLE bool AnalyzeAssertValidOrInvalid(const Verse::SLocus& AssertLoc
         // Release any packages created by this assert so incremental compilation cannot re-use them
         // The children before `UserCodeStart` are shared built-in packages and must stay registered
         TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
-        Runtime->ReleasePackage(FULangConversionUtils::ULangStrToFName(AssertPackage->_Name));
+        ::TArray<FName> AssertPackageNames{FULangConversionUtils::ULangStrToFName(AssertPackage->_Name)};
         for (int32 Index = UserCodeStart; Index < AssertProject->GetChildCount(); ++Index)
         {
-            Runtime->ReleasePackage(
+            AssertPackageNames.Add(
                 FULangConversionUtils::ULangStrToFName(AssertProject->GetChildren()[Index].As<Package>()->_Name));
         }
+        Runtime->ReleasePackage(AssertPackageNames);
         if (LinkerResult > ELinkerResult::Link_Success)
         {
             Runtime->DeleteAllLinkTasks();
@@ -3297,10 +3302,12 @@ AUTORTFM_DISABLE bool CompileAssertProject(FVerseProjectContainer& ProjectContai
     // Release any packages created by this assert so incremental compilation cannot re-use them
     ON_SCOPE_EXIT
     {
+        ::TArray<FName> PackageNames;
         for (const FVersePackageContainer& Package : ProjectContainer.Packages)
         {
-            SolarisModule.GetRuntime()->ReleasePackage(FName(Package.Name));
+            PackageNames.Emplace(Package.Name);
         }
+        SolarisModule.GetRuntime()->ReleasePackage(PackageNames);
 
         TraceLog("TRACE: Calling CollectGarbage with non-incremental purge.");
         CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
@@ -3649,14 +3656,16 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
     // Build a fresh project container from the cumulative source. On the cold build, release any previously-compiled
     // packages so the first build genuinely compiles everything.
     FVerseProjectContainer ProjectContainer;
+    ::TArray<FName> PreviouslyCompiledPackageNames;
     for (const FVersePackageContainer& Pkg : Scope.CumulativePackages)
     {
         ProjectContainer.Packages.Add(Pkg);
         if (Scope.BuildCount == 0)
         {
-            SolarisModule.GetRuntime()->ReleasePackage(FName(Pkg.Name));
+            PreviouslyCompiledPackageNames.Emplace(Pkg.Name);
         }
     }
+    SolarisModule.GetRuntime()->ReleasePackage(PreviouslyCompiledPackageNames);
 
     FSolIdeBuildSettings Settings;
     Settings.bQualifyIdentifiers = GState.bQualifyIdentifiers;
@@ -6079,12 +6088,13 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 ON_SCOPE_EXIT
                 {
                     TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
-                    Runtime->ReleasePackage(FULangConversionUtils::ULangStrToFName(AssertPackage->_Name));
+                    ::TArray<FName> AssertPackageNames{FULangConversionUtils::ULangStrToFName(AssertPackage->_Name)};
                     for (int32 Index = UserCodeStart; Index < AssertProject->GetChildCount(); ++Index)
                     {
-                        Runtime->ReleasePackage(FULangConversionUtils::ULangStrToFName(
+                        AssertPackageNames.Add(FULangConversionUtils::ULangStrToFName(
                             AssertProject->GetChildren()[Index].As<Verse::Vst::Package>()->_Name));
                     }
+                    Runtime->ReleasePackage(AssertPackageNames);
 
                     TraceLog("TRACE: Calling CollectGarbage with non-incremental purge.");
                     CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
@@ -7356,6 +7366,18 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 FIncrementalScope Scope(
                     ISolarisModule::Get().MakeDevEnvironment(GetDefaultIdeConfig(ESolIdeFlags::WithAssetUsage)));
 
+                // Release the scope's packages when it ends. A later scope can reuse their names, and a package it
+                // leaves out would otherwise stay compiled and registered, referring to the packages it rebuilds.
+                ON_SCOPE_EXIT
+                {
+                    ::TArray<FName> PackageNames;
+                    for (const FVersePackageContainer& Pkg : Scope.CumulativePackages)
+                    {
+                        PackageNames.Emplace(Pkg.Name);
+                    }
+                    ISolarisModule::Get().GetRuntime()->ReleasePackage(PackageNames);
+                };
+
                 for (FIncrementalStep& Step : Steps)
                 {
                     bool bAbortScope = false;
@@ -7729,7 +7751,18 @@ void CTestScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet
     }
 
     // Also look for module definitions and extract those
+    const int32 ScriptPackagesStart = SnippetProject ? SnippetProject->GetChildCount() : 0;
     ProcessTopLevelModules(*VstSnippet, BuildContext);
+    if (SnippetProject)
+    {
+        for (int32 Index = ScriptPackagesStart; Index < SnippetProject->GetChildCount(); ++Index)
+        {
+            if (const TNodeRef<Node>& Child = SnippetProject->GetChildren()[Index]; Child->IsA<Package>())
+            {
+                GState.ScriptPackageNames.AddUnique(FULangConversionUtils::ULangStrToFName(Child->As<Package>()._Name));
+            }
+        }
+    }
     if (_bPrintVst)
     {
         AlwaysLog("%s", Verse::PrettyPrintVst(VstSnippet).AsCString());
@@ -9101,7 +9134,9 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
 
     // Make sure the Unreal objects created by building/running the tests are cleaned up between test scripts.
     verse::ResetPersistenceRecordedUpdates();
-    ISolarisModule::Get().GetRuntime()->ReleasePackage(FName(TEXT("SolIdeDataSources")));
+    ::TArray<FName> ScriptPackageNames = MoveTemp(GState.ScriptPackageNames);
+    ScriptPackageNames.Add(FName(TEXT("SolIdeDataSources")));
+    ISolarisModule::Get().GetRuntime()->ReleasePackage(ScriptPackageNames);
     ISolarisModule::Get().ResetPersistence();
 #if !WITH_VERSE_BPVM
     if (Verse::FSamplingProfiler* Sampler = Verse::GetSamplingProfiler())

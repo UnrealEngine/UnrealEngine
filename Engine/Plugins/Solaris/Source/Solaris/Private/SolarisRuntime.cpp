@@ -30,6 +30,7 @@
 #include "UObject/Package.h"
 #include "UObject/MetaData.h"
 #include "VerseVM/VVMInstantiationContext.h"
+#include "Verse/VersePathRegistry.h"
 
 #include "Modules/ModuleManager.h"
 #include "AssetRegistry/AssetData.h"
@@ -278,28 +279,50 @@ EObjectFlags FSolarisRuntime::GetInstantiationFlags() const
 	return verse::GetInstantiationFlags();
 }
 
-void FSolarisRuntime::ReleasePackage(FName VersePackageName)
+void FSolarisRuntime::ReleasePackage(TConstArrayView<FName> VersePackageNames)
 {
-	UE_LOGF(LogSolarisRuntime, Verbose, "Releasing Verse package %ls.", *WriteToString<32>(VersePackageName));
+	if (VersePackageNames.IsEmpty())
+	{
+		return;
+	}
+
+	for (const FName VersePackageName : VersePackageNames)
+	{
+		UE_LOGF(LogSolarisRuntime, Verbose, "Releasing Verse package %ls.", *WriteToString<32>(VersePackageName));
 
 #if WITH_VERSE_BPVM
-	if (DebugDatabase)
-	{
-		// The VersePackageName of content packages is simply the name of the mount point
-		DebugDatabase->ReleasePackage(VersePackageName);
+		if (DebugDatabase)
+		{
+			// The VersePackageName of content packages is simply the name of the mount point
+			DebugDatabase->ReleasePackage(VersePackageName);
+		}
+
+		if (CompiledPackageRegistry)
+		{
+			CompiledPackageRegistry->ReleasePackage(VersePackageName);
+		}
+#else
+		if (Verse::GlobalProgram)
+		{
+			TUtf8StringBuilder<128> VersePackageNameUtf8;
+			VersePackageName.AppendString(VersePackageNameUtf8);
+			Verse::GlobalProgram->RemovePackage(Verse::FRunningContext(Verse::FRunningContextPromise{}), VersePackageNameUtf8);
+		}
+#endif
 	}
 
-	if (CompiledPackageRegistry)
+#if WITH_EDITORONLY_DATA
+	// Packages compiled from source have transient payloads that never unregister their paths, so a process that compiles
+	// unregisters them on release. Cooked processes leave unregistering to the loaded UVersePathRegistryPayload instead.
+	// The packages leave in one batch, so none is left referring to another's freed paths.
+	TArray<FName, TInlineAllocator<4>> PackagePaths;
+	for (const FName VersePackageName : VersePackageNames)
 	{
-		CompiledPackageRegistry->ReleasePackage(VersePackageName);
-	}
-#else
-	if (Verse::GlobalProgram)
-	{
-		TUtf8StringBuilder<128> VersePackageNameUtf8;
+		TUtf8StringBuilder<256> VersePackageNameUtf8;
 		VersePackageName.AppendString(VersePackageNameUtf8);
-		Verse::GlobalProgram->RemovePackage(Verse::FRunningContext(Verse::FRunningContextPromise{}), VersePackageNameUtf8);
+		PackagePaths.Emplace(Verse::Names::GetUPackagePath(VersePackageNameUtf8.ToView()));
 	}
+	UE::VersePathRegistry::FVersePathRegistry::Get().UnregisterPackagePaths(PackagePaths);
 #endif
 }
 
@@ -927,7 +950,7 @@ void FSolarisRuntime::OnContentPathDismounted(const FString& RootPath, const FSt
 	// Attempt to remove any potentially existing debug data for this mount point
 	FName MountPointName(RootPath.StartsWith(TEXT("/")) ? RootPath.Mid(1, RootPath.Len() - 2) : RootPath);
 
-	ReleasePackage(MountPointName);
+	ReleasePackage({ MountPointName });
 }
 
 void FSolarisRuntime::EnsureCompiledPackageRegistryExists()

@@ -646,6 +646,9 @@ public:
 	 */
 	void BuildScriptsOnAssetRegistryVerseFileAction(const FString& VerseFilePath, const EVerseFileAction Action);
 
+	/** Releases the Verse packages whose last Verse file was deleted. Call once a full build succeeded without them. */
+	void ReleaseRemovedVersePackages();
+
 	bool CanBuildScripts() const;
 	void OpenVSCode();
 	
@@ -672,6 +675,10 @@ private:
 	bool IsRelevantAsset(const struct FAssetData& AssetData, FStringView ObjectPath) const;
 
 	FText GetVerseButtonTooltip() const;
+
+	// Verse packages whose last Verse file was deleted. A package that refers to one keeps its compiled types and Verse paths
+	// until a build rebuilds it without them, so they are only released once a full build succeeds.
+	TSet<FName> RemovedVersePackageNames;
 
 	FDelegateHandle BuildOnVerseFileAddedHandle;
 	FDelegateHandle BuildOnVerseFileRemovedHandle;
@@ -1831,6 +1838,28 @@ void FSolarisEditor::BuildScripts(const ISolarisEditorModule::EBuildScriptsInsti
 	ISolarisEditorModule::Get().BuildScripts(BuildInstigator);
 }
 
+// Whether the content directory of the Verse package still contains `.verse/.vmodule` files
+static bool HasVerseFiles(const FName VersePackageName)
+{
+	const FString ContentDir = FPackageName::GetContentPathForPackageRoot(WriteToString<64>("/", VersePackageName, "/"));
+	return ISolarisModule::Get().IsValidVerseDirectory(ContentDir);
+}
+
+void FSolarisEditor::ReleaseRemovedVersePackages()
+{
+	// A package that got Verse files back is part of the build again
+	TArray<FName> VersePackageNames;
+	for (const FName VersePackageName : RemovedVersePackageNames)
+	{
+		if (!HasVerseFiles(VersePackageName))
+		{
+			VersePackageNames.Add(VersePackageName);
+		}
+	}
+	RemovedVersePackageNames.Reset();
+	ISolarisModule::Get().GetRuntime()->ReleasePackage(VersePackageNames);
+}
+
 void FSolarisEditor::BuildScriptsOnAssetRegistryVerseFileAction(const FString& VerseFilePath, const EVerseFileAction Action)
 {
 	FString VerseFileLongPackageName;
@@ -1851,14 +1880,14 @@ void FSolarisEditor::BuildScriptsOnAssetRegistryVerseFileAction(const FString& V
 					// Check whether the content directory contains no `.verse/.vmodule` files. 
 					// If none are found, release the corresponding verse package to clear any user-generated types 
 					// left around as they are not cleared in the case the last `.verse` file is deleted (FORT-632573).
+					// The release waits for the build to succeed, as a package that refers to it must be rebuilt without it
+					// first, and a package that fails to rebuild keeps referring to it.
 					//
 					// Note: The verse package name in the runtime corresponds to the root of the LongPackageName.
-					FStringView VersePackageName = FPackageName::SplitPackageNameRoot(VerseFileLongPackageName, nullptr);
-					const FString ContentDir = FPackageName::GetContentPathForPackageRoot(WriteToString<64>("/", VersePackageName, "/"));
-					ISolarisModule& SolarisModule = ISolarisModule::Get();
-					if (!SolarisModule.IsValidVerseDirectory(ContentDir))
+					const FName VersePackageName(FPackageName::SplitPackageNameRoot(VerseFileLongPackageName, nullptr));
+					if (!HasVerseFiles(VersePackageName))
 					{
-						SolarisModule.GetRuntime()->ReleasePackage(FName(VersePackageName));
+						RemovedVersePackageNames.Add(VersePackageName);
 					}
 				}
 				BuildScripts();
@@ -2425,14 +2454,17 @@ void FSolarisEditorModule::OnUnloadPackages(const TSet<UPackage*> PackagesToUnlo
 	{
 		return;
 	}
+	// Packages unloaded together can refer to each other, so they are released together
+	TArray<FName> VersePackageNames;
 	for (const UPackage* PackageToUnload : PackagesToUnload)
 	{
 		if (const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(PackageToUnload->GetFName()); VersePackageName != NAME_None)
 		{
-			Runtime->ReleasePackage(VersePackageName);
-			Runtime->ReleasePackage(FName(GetVersePackageNameForAssets(FStringView(PackageToUnload->GetName()))));
+			VersePackageNames.Add(VersePackageName);
+			VersePackageNames.Emplace(GetVersePackageNameForAssets(FStringView(PackageToUnload->GetName())));
 		}
 	}
+	Runtime->ReleasePackage(VersePackageNames);
 }
 
 void FSolarisEditorModule::ShutdownModule()
@@ -4352,6 +4384,11 @@ void FSolarisEditorModule::OnScriptBuildComplete(const TSharedRef<FSolBuildResul
 
 	const bool bBuildHasErrors = BuildResults->HasBuildFailures();
 	const bool bBuildAssetsDigestHasErrors = BuildResults->HasBuildAssetsDigestFailures();
+
+	if (BuildResults->BuildRequestType == ESolBuildRequestType::Build && BuildResults->bSuccess && !bBuildHasErrors && !bBuildAssetsDigestHasErrors)
+	{
+		SolarisEditor->ReleaseRemovedVersePackages();
+	}
 
 	if ( bBuildHasErrors || bBuildAssetsDigestHasErrors )
 	{
