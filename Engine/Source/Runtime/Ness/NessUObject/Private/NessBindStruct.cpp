@@ -897,7 +897,7 @@ void BindStructSchemas(TConstArrayView<const UStruct*> NewStructs, TArray<FIndex
 	OutBoundStructs.Append(Binder.BindSchemas());
 }
 
-void BindStructDefaults(FBindId Id, const UStruct* Struct)
+static void BindStructDefaults(FBindId Id, const UStruct* Struct)
 {
 	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers
 	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
@@ -906,14 +906,19 @@ void BindStructDefaults(FBindId Id, const UStruct* Struct)
 	}
 }
 
+void BindStructDefaults(TConstArrayView<FIndexedStruct> Structs)
+{
+	for (FIndexedStruct Struct : Structs)
+	{
+		BindStructDefaults(Struct.Id, Struct.Struct);
+	}
+}
+
 void BindStruct(FBindId Id, const UStruct* Struct)
 {
 	FStructSchemaBinder Binder;
 	Binder.Request({ Id, Struct });
-	for (FIndexedStruct BoundStruct : Binder.BindSchemas())
-	{
-		BindStructDefaults(BoundStruct.Id, BoundStruct.Struct);
-	}
+	BindStructDefaults(Binder.BindSchemas());
 }
 
 FBindId BindStruct(const UStruct* Struct)
@@ -921,6 +926,13 @@ FBindId BindStruct(const UStruct* Struct)
 	const FBindId Id = GIds.Indexer.IndexBindId(IndexType(Struct));
 	BindStruct(Id, Struct);
 	return Id;
+}
+
+void BindStructs(TConstArrayView<const UStruct*> Structs)
+{
+	TArray<FIndexedStruct> Bound;
+	BindStructSchemas(Structs, Bound);
+	BindStructDefaults(Bound);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

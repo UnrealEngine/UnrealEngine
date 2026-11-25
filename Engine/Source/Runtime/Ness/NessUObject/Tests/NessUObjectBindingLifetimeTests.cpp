@@ -1106,7 +1106,7 @@ TEST_CASE_NAMED(FNessUObjectBindQueueTest, "System::Core::Serialization::Ness::U
 			CHECK(FindDynamicStruct(BoundStruct.Struct) == FOptionalBindId(BoundStruct.Id));
 			CHECK(GUE.Schemas.FindStruct(BoundStruct.Id) != nullptr);
 			CHECK(GUE.Defaults.Find(BoundStruct.Id) == nullptr);
-			BindStructDefaults(BoundStruct.Id, BoundStruct.Struct);
+			BindStructDefaults({ BoundStruct });
 			CHECK(GUE.Defaults.Find(BoundStruct.Id) != nullptr);
 		}
 

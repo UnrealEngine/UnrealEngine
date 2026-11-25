@@ -313,10 +313,7 @@ void FNessBindingCapture::DispatchDefaultBinds()
 {
 	TArray<FIndexedStruct> DefaultBinds;
 	Swap(DefaultBinds, PendingDefaultBinds);
-	for (FIndexedStruct DefaultBind : DefaultBinds)
-	{
-		BindStructDefaults(DefaultBind.Id, DefaultBind.Struct);
-	}
+	BindStructDefaults(DefaultBinds);
 }
 
 
