@@ -1568,6 +1568,12 @@ void UMediaCapture::OnBeginFrame_GameThread()
 
 void UMediaCapture::OnViewportRendered_GameThread(FViewport* Viewport)
 {
+	// Like OnEndFrame_GameThread for the other sources: while the capture is preparing, the output isn't ready to receive frames.
+	if (GetState() != EMediaCaptureState::Capturing && GetState() != EMediaCaptureState::StopRequested)
+	{
+		return;
+	}
+
 	if (CaptureSource.IsValid() && CaptureSource->GetSceneViewport().Get() == Viewport)
 	{
 		ProcessCapture_GameThread();
