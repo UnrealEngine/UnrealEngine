@@ -43,6 +43,7 @@ private:
 	NIAGARAEDITOR_API void EmitterArraysChanged();
 	NIAGARAEDITOR_API void OnSummaryViewStateChanged();
 	void OnSimulationStageListChanged(const FVersionedNiagaraEmitter& ChangedEmitter);
+	void OnEventHandlerListChanged(const FVersionedNiagaraEmitter& ChangedEmitter);
 
 	void RefreshSystemChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren);
 	void RefreshEmitterFullChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel);

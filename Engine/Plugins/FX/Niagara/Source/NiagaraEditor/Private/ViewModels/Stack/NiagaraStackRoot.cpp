@@ -2,6 +2,7 @@
 
 #include "ViewModels/Stack/NiagaraStackRoot.h"
 
+#include "AssetOperations/NiagaraEventHandlerAssetOperations.h"
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -45,6 +46,7 @@ void UNiagaraStackRoot::Initialize(FRequiredEntryData InRequiredEntryData, bool 
 	{
 		GetEmitterViewModel()->GetEditorData().OnSummaryViewStateChanged().AddUObject(this, &UNiagaraStackRoot::OnSummaryViewStateChanged);
 		UE::Niagara::AssetOperations::OnSimulationStageListChanged().AddUObject(this, &UNiagaraStackRoot::OnSimulationStageListChanged);
+		UE::Niagara::AssetOperations::OnEventHandlerListChanged().AddUObject(this, &UNiagaraStackRoot::OnEventHandlerListChanged);
 	}
 }
 
@@ -57,6 +59,7 @@ void UNiagaraStackRoot::FinalizeInternal()
 		GetEmitterViewModel()->GetEditorData().OnSummaryViewStateChanged().RemoveAll(this);
 	}
 	UE::Niagara::AssetOperations::OnSimulationStageListChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnEventHandlerListChanged().RemoveAll(this);
 	Super::FinalizeInternal();
 }
 
@@ -434,7 +437,6 @@ UNiagaraStackEntry* UNiagaraStackRoot::CreateEventScriptGroup(
 		FExecutionCategoryNames::Particle, FExecutionSubcategoryNames::Event,
 		InStackEditorData);
 	EventHandlerGroup->Initialize(RequiredEntryData, GetEmitterViewModel()->GetSharedScriptViewModel(), ENiagaraScriptUsage::ParticleEventScript, InScriptUsageId, SourceEmitterId);
-	EventHandlerGroup->SetOnModifiedEventHandlers(UNiagaraStackEventScriptItemGroup::FOnModifiedEventHandlers::CreateUObject(this, &UNiagaraStackRoot::EmitterArraysChanged));
 	return EventHandlerGroup;
 }
 
@@ -469,6 +471,14 @@ void UNiagaraStackRoot::OnSimulationStageListChanged(const FVersionedNiagaraEmit
 		{
 			OnRequestFullRefreshDeferred().Broadcast();
 		}
+	}
+}
+
+void UNiagaraStackRoot::OnEventHandlerListChanged(const FVersionedNiagaraEmitter& ChangedEmitter)
+{
+	if (!IsFinalized() && GetEmitterViewModel() && GetEmitterViewModel()->GetEmitter().Emitter == ChangedEmitter.Emitter && GetEmitterViewModel()->GetEmitter().GetEmitterData() == ChangedEmitter.GetEmitterData())
+	{
+		RefreshChildren();
 	}
 }
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "EditorUndoClient.h"
 #include "IMovieScenePlayer.h"
 #include "ISequencer.h"
@@ -558,6 +559,14 @@ private:
 
 	void TickCompileStatus();
 
+	void PostUndoRedo(TConstArrayView<UObject*> Objects);
+
+	void RefreshEditorState();
+	void RequestCompileSystem();
+	bool TickCompileRequest(float DeltaTime);
+	void CancelRequestReset();
+	bool TickResetRequest(float DeltaTime);
+
 	/** Sets up the preview component and System instance. */
 	void SetupPreviewComponentAndInstance();
 
@@ -615,9 +624,9 @@ private:
 
 	/** Updates the current simulation for a parameter changing, based on the current simulation options. */
 	void UpdateSimulationFromParameterChange();
+	bool ResetSimulationTime(ETimeResetMode TimeResetMode);
 
-	/** Called when a script is compiled */
-	void ScriptCompiled(UNiagaraScript* InScript, const FGuid& ScriptVersion);
+	void SystemCompiled(UNiagaraSystem* CompiledSystem);
 
 	/** Called when the sequencer movie scene object is changed. */
 	void SequencerMovieSceneModified(const UMovieScene* MovieScene);
@@ -744,9 +753,6 @@ private:
 	/** Whether or not the system represented by this view model can be automatically compiled. */
 	bool bCanAutoCompile;
 
-	/** Whether or not the system requires a compilation*/
-	bool bForceAutoCompileOnce;
-
 	/** Whether or not the system represented by this view model can be simulated. */
 	bool bCanSimulate;
 
@@ -828,8 +834,8 @@ private:
 	/** A handle to the on parameter changed delegate for the user parameter store. */
 	FDelegateHandle UserParameterStoreChangedHandle;
 
-	/** A flag indicating that a reset has been request on the next tick */
-	bool bResetRequestPending;
+	FTSTicker::FDelegateHandle CompileTickerHandle;
+	FTSTicker::FDelegateHandle ResetTickerHandle;
 
 	/** While true defer expensive per change work until later. */
 	bool bDeferModelUpdates = false;
@@ -838,9 +844,6 @@ private:
 	
 	/** The system toolkit commands. */
 	TWeakPtr<class FUICommandList> ToolkitCommands;
-
-	/** A flag which indicates that a compile has been requested, but has not completed. */
-	bool bCompilePendingCompletion;
 
 	/** The cache of stack module data for each emitter and for the system */
 	TMap<FGuid, TArray<FNiagaraStackModuleData>> GuidToCachedStackModuleData;
@@ -889,9 +892,6 @@ private:
 
 	/** Specifies that this view model is for data processing only and will not be displayed in the UI. */
 	bool bIsForDataProcessingOnly;
-
-	/** Set while rebuilding after an undo on a data processing view model, where recompiling and reinitializing live instances would be unwanted side effects. */
-	bool bSuppressRefreshCompileAndReset = false;
 
 	bool bIsReadOnly = false;
 

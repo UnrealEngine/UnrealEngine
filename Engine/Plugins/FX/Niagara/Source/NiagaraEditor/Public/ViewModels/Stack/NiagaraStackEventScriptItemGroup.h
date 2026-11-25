@@ -24,9 +24,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Events")
 	TArray<FNiagaraEventScriptProperties> EventHandlerScriptProps;
 
-	FVersionedNiagaraEmitterWeakPtr EmitterWeakPtr;
-
+	void Initialize(FVersionedNiagaraEmitterWeakPtr InEmitter, FGuid InEventScriptUsageId);
+	void RefreshFromEmitter();
 	NIAGARAEDITOR_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+private:
+	FVersionedNiagaraEmitterWeakPtr EmitterWeakPtr;
+	FGuid EventScriptUsageId;
 };
 
 UCLASS(MinimalAPI)
@@ -84,17 +88,12 @@ class UNiagaraStackEventScriptItemGroup : public UNiagaraStackScriptItemGroup
 	GENERATED_BODY()
 
 public:
-	DECLARE_DELEGATE(FOnModifiedEventHandlers);
-
-public:
 	NIAGARAEDITOR_API void Initialize(
 		FRequiredEntryData InRequiredEntryData,
 		TSharedRef<FNiagaraScriptViewModel> InScriptViewModel,
 		ENiagaraScriptUsage InScriptUsage,
 		FGuid InScriptUsageId,
 		FGuid InEventSourceEmitterId);
-
-	NIAGARAEDITOR_API void SetOnModifiedEventHandlers(FOnModifiedEventHandlers OnModifiedEventHandlers);
 
 	virtual bool SupportsDelete() const override { return true; }
 	NIAGARAEDITOR_API virtual bool TestCanDeleteWithMessage(FText& OutCanDeleteMessage) const override;
@@ -108,8 +107,6 @@ public:
 	FGuid GetEventSourceEmitterId() const {return EventSourceEmitterId; };
 
 protected:
-	FOnModifiedEventHandlers OnModifiedEventHandlersDelegate;
-
 	NIAGARAEDITOR_API virtual void RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues) override;
 
 	virtual bool SupportsSummaryView() const override { return true; }

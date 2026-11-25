@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraSystemEditorData.h"
+#include "Editor.h"
 #include "NiagaraStackEditorData.h"
 #include "NiagaraCustomVersion.h"
 #include "NiagaraSystem.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEmitterBase.h"
 #include "NiagaraEmitterEditorData.h"
 #include "NiagaraOverviewNode.h"
 #include "NiagaraNode.h"
 #include "EdGraphSchema_NiagaraSystemOverview.h"
 #include "NiagaraConstants.h"
 #include "NiagaraScriptSource.h"
+#include "NiagaraScript.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSettings.h"
 #include "EdGraph/EdGraph.h"
@@ -83,10 +86,55 @@ UNiagaraSystemEditorData::UNiagaraSystemEditorData(const FObjectInitializer& Obj
 void UNiagaraSystemEditorData::PostInitProperties()
 {
 	Super::PostInitProperties();
+	if (!IsTemplate())
+	{
+		FEditorDelegates::PostUndoRedo.AddUObject(this, &UNiagaraSystemEditorData::PostUndoRedo);
+	}
+
 	if (HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad) == false)
 	{
 		SystemOverviewGraph = NewObject<UEdGraph>(this, "NiagaraOverview", RF_Transactional);
 		SystemOverviewGraph->Schema = UEdGraphSchema_NiagaraSystemOverview::StaticClass();
+	}
+}
+
+void UNiagaraSystemEditorData::BeginDestroy()
+{
+	FEditorDelegates::PostUndoRedo.RemoveAll(this);
+	Super::BeginDestroy();
+}
+
+void UNiagaraSystemEditorData::PostUndoRedo(TConstArrayView<UObject*> Objects)
+{
+	UNiagaraSystem* System = GetTypedOuter<UNiagaraSystem>();
+	if (System == nullptr || System->GetEditorData() != this)
+	{
+		return;
+	}
+
+	for (UObject* Object : Objects)
+	{
+		UObject* Asset = nullptr;
+		for (UObject* Outer = Object; Outer != nullptr; Outer = Outer->GetOuter())
+		{
+			if (Outer->IsA<UNiagaraSystem>() || Outer->IsA<UNiagaraEmitterBase>() || Outer->IsA<UNiagaraScript>())
+			{
+				Asset = Outer;
+			}
+		}
+
+		UNiagaraEmitterBase* Emitter = Cast<UNiagaraEmitterBase>(Asset);
+		if (Asset == System || (Emitter != nullptr && System->GetEmitterHandles().ContainsByPredicate([Emitter](const FNiagaraEmitterHandle& Handle)
+		{
+			return Handle.GetEmitterBase() == Emitter;
+		})))
+		{
+			FNiagaraSystemUpdateContext UpdateContext(System, true);
+			System->KillAllActiveCompilations();
+			System->ComputeEmittersExecutionOrder();
+			System->RequestCompile(false, &UpdateContext);
+			return;
+		}
 	}
 }
 

@@ -127,7 +127,6 @@ FNiagaraSystemViewModel::FNiagaraSystemViewModel()
 	, SystemInstance(nullptr)
 	, NiagaraSequence(nullptr)
 	, bSettingSequencerTimeDirectly(false)
-	, bForceAutoCompileOnce(false)
 	, bSupportCompileForEdit(false)
 	, bUpdatingEmittersFromSequencerDataChange(false)
 	, bUpdatingSequencerFromEmitterDataChange(false)
@@ -135,8 +134,6 @@ FNiagaraSystemViewModel::FNiagaraSystemViewModel()
 	, bUpdatingSequencerSelectionFromSystem(false)
 	, bResettingSequencerTracks(false)
 	, EditorSettings(GetMutableDefault<UNiagaraEditorSettings>())
-	, bResetRequestPending(false)
-	, bCompilePendingCompletion(false)
 	, SystemStackViewModel(nullptr)
 	, EditorDocumentsViewModel(nullptr)
 	, SelectionViewModel(nullptr)
@@ -183,6 +180,8 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	{
 		GEditor->RegisterForUndo(this);
 	}
+
+	FEditorDelegates::PostUndoRedo.AddSP(this, &FNiagaraSystemViewModel::PostUndoRedo);
 
 	SystemChangedDelegateHandle = System->OnSystemPostEditChange().AddSP(this, &FNiagaraSystemViewModel::SystemChanged);
 	// Every view model subscribes, including data processing ones: AddEmitter dereferences the handle view model it
@@ -268,10 +267,16 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 		}
 	});
 	
+	System->OnSystemCompiled().AddSP(this, &FNiagaraSystemViewModel::SystemCompiled);
+	if (InOptions.bSkipCompileAndResetOnInitialize)
 	{
-		TGuardValue<bool> SuppressRefreshSideEffects(bSuppressRefreshCompileAndReset, InOptions.bSkipCompileAndResetOnInitialize);
+		RefreshEditorState();
+	}
+	else
+	{
 		RefreshAll();
 	}
+
 	AddSystemEventHandlers();
 	UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraSystemViewModel::GraphChanged);
 	UE::Niagara::AssetOperations::OnModuleRemoved().AddSP(this, &FNiagaraSystemViewModel::OnModuleRemoved);
@@ -357,6 +362,8 @@ void FNiagaraSystemViewModel::Cleanup()
 		GEditor->UnregisterForUndo(this);
 	}
 
+	FEditorDelegates::PostUndoRedo.RemoveAll(this);
+
 	if (System)
 	{
 		if (bSupportCompileForEdit && bIsCompileForEdit && !IsEngineExitRequested())
@@ -368,6 +375,7 @@ void FNiagaraSystemViewModel::Cleanup()
 			System->RequestCompile(false);
 		}
 		System->OnSystemPostEditChange().Remove(SystemChangedDelegateHandle);
+		System->OnSystemCompiled().RemoveAll(this);
 		UE::Niagara::AssetOperations::OnEmitterListChanged().RemoveAll(this);
 		UE::Niagara::AssetOperations::OnStatelessEmitterChanged().RemoveAll(this);
 	}
@@ -384,7 +392,6 @@ void FNiagaraSystemViewModel::Cleanup()
 		HandleRef->OnPropertyChanged().RemoveAll(this);
 		HandleRef->OnNameChanged().RemoveAll(this);
 		HandleRef->GetEmitterViewModel()->OnPropertyChanged().RemoveAll(this);
-		HandleRef->GetEmitterViewModel()->OnScriptCompiled().RemoveAll(this);
 		HandleRef->GetEmitterViewModel()->OnScriptParameterStoreChanged().RemoveAll(this);
 		HandleRef->GetEmitterStackViewModel()->OnStructureChanged().RemoveAll(this);
 		HandleRef->Cleanup();
@@ -473,6 +480,9 @@ void FNiagaraSystemViewModel::Cleanup()
 
 	FNiagaraEditorModule::Get().OnScriptApplied().Remove(OnScriptAppliedDelegateHandle);
 
+	FTSTicker::RemoveTicker(CompileTickerHandle);
+	CompileTickerHandle.Reset();
+	CancelRequestReset();
 	System = nullptr;
 }
 
@@ -562,10 +572,11 @@ void FNiagaraSystemViewModel::CompileSystem(bool bForce)
 	}
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_SystemViewModel_CompileSystem);
 	check(SystemScriptViewModel.IsValid());
+	FTSTicker::RemoveTicker(CompileTickerHandle);
+	CompileTickerHandle.Reset();
 	UE_TRACE_METADATA_SCOPE_ASSET(System, System->GetClass());
 
 	SystemScriptViewModel->CompileSystem(bForce);
-	bCompilePendingCompletion = true;
 	InvalidateCachedCompileStatus();
 
 	if (SystemStackViewModel)
@@ -728,7 +739,7 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmitter(U
 	SelectedStackEntries.Add(NewEmitterHandleViewModel->GetEmitterStackViewModel()->GetRootEntry());
 	SelectionViewModel->UpdateSelectedEntries(SelectedStackEntries, TArray<UNiagaraStackEntry*>(), true);
 
-	bForceAutoCompileOnce = true;
+	RequestCompileSystem();
 
 	return NewEmitterHandleViewModel;
 }
@@ -844,7 +855,7 @@ void FNiagaraSystemViewModel::DuplicateEmitters(TArray<FEmitterHandleToDuplicate
 		}
 	}
 	UE::Niagara::AssetOperations::FinishEmitterListChange(GetSystem());
-	bForceAutoCompileOnce = true;
+	RequestCompileSystem();
 
 	if(RenamedUserParameters.Num() > 0)
 	{
@@ -973,7 +984,7 @@ void FNiagaraSystemViewModel::DeleteEmitters(TSet<FGuid> EmitterHandleIdsToDelet
 		// Reset view models before modifying the emitter handle list to prevent accessing deleted data.
 		ResetEmitterHandleViewModelsAndTracks();
 		FNiagaraEditorUtilities::RemoveEmittersFromSystemByEmitterHandleId(GetSystem(), EmitterHandleIdsToDelete);
-		bForceAutoCompileOnce = true;
+		RequestCompileSystem();
 	}
 }
 
@@ -1096,16 +1107,42 @@ bool FNiagaraSystemViewModel::MatchesContext(const FTransactionContext& InContex
 
 void FNiagaraSystemViewModel::PostUndo(bool bSuccess)
 {
-	// Reset system stack and emitter handle view models to prevent accessing invalid data if they were in the undo operation.
-	System->KillAllActiveCompilations();
-
-	// ResetStack() refreshes through RefreshAll(), which would otherwise compile and reinitialize every live instance of the system.
-	TGuardValue<bool> SuppressRefreshSideEffects(bSuppressRefreshCompileAndReset, bIsForDataProcessingOnly);
-	ResetStack();
+	RefreshEditorState();
 
 	if (bIsForDataProcessingOnly == false)
 	{
-		System->RequestCompile(false);
+		ResetSimulationTime(ETimeResetMode::AllowResetTime);
+	}
+}
+
+void FNiagaraSystemViewModel::PostUndoRedo(TConstArrayView<UObject*> Objects)
+{
+	if (SystemInstance == nullptr || NiagaraSequence == nullptr)
+	{
+		return;
+	}
+
+	bool bSequenceChanged = false;
+	for (UObject* Object : Objects)
+	{
+		for (UObject* Outer = Object; Outer != nullptr; Outer = Outer->GetOuter())
+		{
+			if (Outer == System || System->GetEmitterHandles().ContainsByPredicate([Outer](const FNiagaraEmitterHandle& Handle)
+			{
+				return Handle.GetInstance().Emitter == Outer;
+			}))
+			{
+				// System editor data reinitializes simulations for asset changes after Undo completes.
+				return;
+			}
+
+			bSequenceChanged |= Outer == NiagaraSequence;
+		}
+	}
+
+	if (bSequenceChanged)
+	{
+		SystemInstanceInitialized();
 	}
 }
 
@@ -1130,12 +1167,6 @@ void FNiagaraSystemViewModel::Tick(float DeltaTime)
 
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/ViewModels"), FName("FNiagaraSystemViewModel"), TraceAssetPackageName);
 
-	if (bCompilePendingCompletion && GetSystem().HasOutstandingCompilationRequests() == false)
-	{
-		bCompilePendingCompletion = false;
-		OnSystemCompiled().Broadcast();
-	}
-
 	if (!SystemScriptViewModel.IsValid())
 	{
 		return;
@@ -1144,15 +1175,9 @@ void FNiagaraSystemViewModel::Tick(float DeltaTime)
 	TickCompileStatus();
 
 	bool bAutoCompileThisFrame = GetDefault<UNiagaraEditorSettings>()->GetAutoCompile() && bCanAutoCompile && GetLatestCompileStatus() == ENiagaraScriptCompileStatus::NCS_Dirty;
-	if ((bForceAutoCompileOnce || bAutoCompileThisFrame) && !WaitingOnCompilation())
+	if (bAutoCompileThisFrame && !WaitingOnCompilation())
 	{
 		CompileSystem(false);
-		bForceAutoCompileOnce = false;
-	}
-
-	if (bResetRequestPending)
-	{
-		ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 	}
 
 	if (EmitterIdsRequiringSequencerTrackUpdate.Num() > 0)
@@ -2131,16 +2156,20 @@ void FNiagaraSystemViewModel::RefreshAll()
 		<< NiagaraSystemViewModel_RefreshAll.EmitterCount(EmitterHandleViewModels.Num());
 #endif
 
-	if (bSuppressRefreshCompileAndReset == false)
+	RefreshEditorState();
+	if (GetSystem().HasOutstandingCompilationRequests() == false)
 	{
-		if (GetSystem().HasOutstandingCompilationRequests() == false)
-		{
-			// Data changes which require full refreshes can cause stability problems when resetting the accompanying system, especially
-			// when used in conjunction with warm up.  This is a temporary fix for these crashes.
-			CompileSystem(false);
-		}
-		ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
+		// Compile before resetting instances so warm-up does not run against stale script data.
+		CompileSystem(false);
 	}
+
+	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
+}
+
+void FNiagaraSystemViewModel::RefreshEditorState()
+{
+	SystemStackViewModel->Reset();
+	ResetEmitterHandleViewModelsAndTracks();
 	RefreshEmitterHandleViewModels();
 	RefreshSequencerTracks();
 	ClearSystemStats();
@@ -2153,16 +2182,14 @@ void FNiagaraSystemViewModel::RefreshAll()
 	// clean invalid tabs has to be called after view models have refreshed as invalid tabs can be determined by view model state
 	EditorDocumentsViewModel->CleanInvalidTabs();
 	bPendingAssetMessagesChanged = true;
+	GetDefault<UEdGraphSchema_NiagaraSystemOverview>()->ForceVisualizationCacheClear();
 }
 
 void FNiagaraSystemViewModel::ResetStack()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::ResetStack, NiagaraChannel);
 
-	SystemStackViewModel->Reset();
-	ResetEmitterHandleViewModelsAndTracks();
 	RefreshAll();
-	GetDefault<UEdGraphSchema_NiagaraSystemOverview>()->ForceVisualizationCacheClear();
 }
 
 void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode,
@@ -2539,7 +2566,6 @@ void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 	for (i = 0; i < GetSystem().GetNumEmitters(); ++i)
 	{
 		FNiagaraEmitterHandle* EmitterHandle = &GetSystem().GetEmitterHandle(i);
-		FNiagaraEmitterInstancePtr Simulation = SystemInstance ? SystemInstance->GetSimulationForHandle(*EmitterHandle) : nullptr;
 		ValidEmitterHandleIds.Add(EmitterHandle->GetId());
 
 		TSharedPtr<FNiagaraEmitterHandleViewModel> ViewModel;
@@ -2551,7 +2577,6 @@ void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 			ViewModel = MakeShared<FNiagaraEmitterHandleViewModel>(bIsForDataProcessingOnly);
 			ViewModel->OnNameChanged().AddRaw(this, &FNiagaraSystemViewModel::EmitterHandleNameChanged);
 			ViewModel->GetEmitterViewModel()->OnPropertyChanged().AddRaw(this, &FNiagaraSystemViewModel::EmitterPropertyChanged);
-			ViewModel->GetEmitterViewModel()->OnScriptCompiled().AddRaw(this, &FNiagaraSystemViewModel::ScriptCompiled);
 			ViewModel->GetEmitterViewModel()->OnScriptParameterStoreChanged().AddRaw(this, &FNiagaraSystemViewModel::EmitterParameterStoreChanged);
 			ViewModel->GetEmitterStackViewModel()->OnStructureChanged().AddRaw(this, &FNiagaraSystemViewModel::StackViewModelStructureChanged);
 		}
@@ -2567,7 +2592,7 @@ void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 		ViewModel->OnPropertyChanged().AddRaw(this, &FNiagaraSystemViewModel::EmitterHandlePropertyChanged, EmitterHandle->GetId());
 
 		EmitterHandleViewModels.Add(ViewModel.ToSharedRef());
-		ViewModel->Initialize(this->AsShared(), i, Simulation);
+		ViewModel->Initialize(this->AsShared(), i, {});
 	}
 
 	check(EmitterHandleViewModels.Num() == GetSystem().GetNumEmitters());
@@ -2579,7 +2604,6 @@ void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 		ViewModel->OnPropertyChanged().RemoveAll(this);
 		ViewModel->OnNameChanged().RemoveAll(this);
 		ViewModel->GetEmitterViewModel()->OnPropertyChanged().RemoveAll(this);
-		ViewModel->GetEmitterViewModel()->OnScriptCompiled().RemoveAll(this);
 		ViewModel->GetEmitterViewModel()->OnScriptParameterStoreChanged().RemoveAll(this);
 		ViewModel->GetEmitterStackViewModel()->OnStructureChanged().RemoveAll(this);
 		ViewModel->Reset();
@@ -2871,36 +2895,15 @@ void FNiagaraSystemViewModel::ResetSystem(ETimeResetMode TimeResetMode, EMultiRe
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::ResetSystem, NiagaraChannel);
 
-	// During deferred bulk editing, coalesce every reset into a single pending one (flushed by SetDeferModelUpdates(false) or the next tick) rather than reinitializing the whole system on each change.
 	if (bDeferModelUpdates)
 	{
-		bResetRequestPending = true;
+		RequestResetSystem();
 		return;
 	}
 
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/SimulationReset"), FName("FNiagaraSystemViewModel"), TraceAssetPackageName);
 
-	bool bResetAge = false;
-	if (Sequencer.IsValid())
-	{
-		// important to note here that EMovieScenePlayerStatus::Stopped means the simulation is *paused* in sequencer.
-		bResetAge = TimeResetMode == ETimeResetMode::AllowResetTime && (Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing || (Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Stopped && EditorSettings->GetResimulateOnChangeWhilePaused() == false));
-		if (bResetAge)
-		{
-			TGuardValue<bool> Guard(bSettingSequencerTimeDirectly, true);
-			if (Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
-			{
-				Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Paused);
-				Sequencer->SetGlobalTime(0);
-				Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
-			}
-			else
-			{
-				Sequencer->SetGlobalTime(0);
-				Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
-			}
-		}
-	}
+	const bool bResetAge = ResetSimulationTime(TimeResetMode);
 
 	FNiagaraSystemUpdateContext UpdateContext;
 
@@ -2937,12 +2940,79 @@ void FNiagaraSystemViewModel::ResetSystem(ETimeResetMode TimeResetMode, EMultiRe
 	}
 
 	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
-	bResetRequestPending = false;
+	CancelRequestReset();
+}
+
+bool FNiagaraSystemViewModel::ResetSimulationTime(ETimeResetMode TimeResetMode)
+{
+	bool bResetAge = false;
+	if (Sequencer.IsValid())
+	{
+		// Stopped means paused in the Niagara timeline.
+		bResetAge = TimeResetMode == ETimeResetMode::AllowResetTime && (Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing || (Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Stopped && EditorSettings->GetResimulateOnChangeWhilePaused() == false));
+		if (bResetAge)
+		{
+			TGuardValue<bool> Guard(bSettingSequencerTimeDirectly, true);
+			if (Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
+			{
+				Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Paused);
+				Sequencer->SetGlobalTime(0);
+				Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+			}
+			else
+			{
+				Sequencer->SetGlobalTime(0);
+				Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+			}
+		}
+	}
+
+	return bResetAge;
 }
 
 void FNiagaraSystemViewModel::RequestResetSystem()
 {
-	bResetRequestPending = true;
+	if (!ResetTickerHandle.IsValid())
+	{
+		ResetTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &FNiagaraSystemViewModel::TickResetRequest));
+	}
+}
+
+void FNiagaraSystemViewModel::CancelRequestReset()
+{
+	FTSTicker::RemoveTicker(ResetTickerHandle);
+	ResetTickerHandle.Reset();
+}
+
+bool FNiagaraSystemViewModel::TickResetRequest(float DeltaTime)
+{
+	if (bDeferModelUpdates || GIsTransacting)
+	{
+		return true;
+	}
+
+	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
+	return false;
+}
+
+void FNiagaraSystemViewModel::RequestCompileSystem()
+{
+	if (!CompileTickerHandle.IsValid())
+	{
+		CompileTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &FNiagaraSystemViewModel::TickCompileRequest));
+	}
+}
+
+bool FNiagaraSystemViewModel::TickCompileRequest(float DeltaTime)
+{
+	if (WaitingOnCompilation() || GIsTransacting)
+	{
+		return true;
+	}
+
+	CompileTickerHandle.Reset();
+	CompileSystem(false);
+	return false;
 }
 
 void FNiagaraSystemViewModel::SetDeferModelUpdates(bool bInDeferModelUpdates)
@@ -2954,8 +3024,7 @@ void FNiagaraSystemViewModel::SetDeferModelUpdates(bool bInDeferModelUpdates)
 
 	bDeferModelUpdates = bInDeferModelUpdates;
 
-	// On disable, flush the single coalesced reset that the deferred window accumulated.
-	if (!bDeferModelUpdates && bResetRequestPending)
+	if (!bDeferModelUpdates && ResetTickerHandle.IsValid())
 	{
 		ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 	}
@@ -3077,19 +3146,20 @@ void FNiagaraSystemViewModel::EmitterHandleNameChanged()
 
 void FNiagaraSystemViewModel::EmitterPropertyChanged()
 {
-	// Mid-transaction graph pin links are unresolved, so defer the reset to the next tick.
 	if (GIsTransacting)
 	{
-		RequestResetSystem();
 		return;
 	}
+
 	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 }
 
-void FNiagaraSystemViewModel::ScriptCompiled(UNiagaraScript*, const FGuid&)
+void FNiagaraSystemViewModel::SystemCompiled(UNiagaraSystem* CompiledSystem)
 {
-	bCompilePendingCompletion = true;
-	//ReInitializeSystemInstances();
+	if (!CompiledSystem->HasOutstandingCompilationRequests())
+	{
+		OnSystemCompiled().Broadcast();
+	}
 }
 
 void FNiagaraSystemViewModel::SystemParameterStoreChanged(const FNiagaraParameterStore* ChangedParameterStore, const UNiagaraScript* OwningScript)
@@ -3161,6 +3231,11 @@ void FNiagaraSystemViewModel::EmitterParameterStoreChanged(const FNiagaraParamet
 
 void FNiagaraSystemViewModel::UpdateSimulationFromParameterChange()
 {
+	if (GIsTransacting)
+	{
+		return;
+	}
+
 	if (EditorSettings->GetResetSimulationOnChange())
 	{
 		/* Calling RequestResetSystem here avoids reentrancy into ResetSystem() when we edit the system parameter store on
@@ -3830,9 +3905,7 @@ void FNiagaraSystemViewModel::EmitterListChanged(UNiagaraSystem& ChangedSystem)
 	{
 		return;
 	}
-	// Each emitter view model holds a raw handle pointer and an index into the handle array, so growing that array
-	// leaves them addressing the wrong entry or none at all. They have to be rebuilt, not just redrawn.
-	ResetEmitterHandleViewModelsAndTracks();
+
 	RefreshAll();
 }
 

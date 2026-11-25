@@ -2,6 +2,7 @@
 
 #include "ViewModels/NiagaraEmitterViewModel.h"
 
+#include "AssetOperations/NiagaraEventHandlerAssetOperations.h"
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -67,6 +68,7 @@ void FNiagaraEmitterViewModel::Cleanup()
 		EmitterWeakPtr.Emitter->OnPropertiesChanged().RemoveAll(this);
 	}
 	UE::Niagara::AssetOperations::OnSimulationStageListChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnEventHandlerListChanged().RemoveAll(this);
 
 	if (SharedScriptViewModel.IsValid())
 	{
@@ -140,6 +142,7 @@ void FNiagaraEmitterViewModel::SetEmitter(FVersionedNiagaraEmitter InEmitter)
 
 	RemoveScriptEventHandlers();
 	UE::Niagara::AssetOperations::OnSimulationStageListChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnEventHandlerListChanged().RemoveAll(this);
 
 	EmitterWeakPtr = InEmitter.ToWeakPtr();
 
@@ -149,6 +152,7 @@ void FNiagaraEmitterViewModel::SetEmitter(FVersionedNiagaraEmitter InEmitter)
 		EmitterWeakPtr.Emitter->OnPropertiesChanged().AddSP(this, &FNiagaraEmitterViewModel::OnEmitterPropertiesChanged);
 		EmitterWeakPtr.Emitter->OnEmitterGPUCompiled().AddSP(this, &FNiagaraEmitterViewModel::OnGPUCompiled);
 		UE::Niagara::AssetOperations::OnSimulationStageListChanged().AddSP(this, &FNiagaraEmitterViewModel::OnSimulationStageListChanged);
+		UE::Niagara::AssetOperations::OnEventHandlerListChanged().AddSP(this, &FNiagaraEmitterViewModel::OnEventHandlerListChanged);
 	}
 
 	AddScriptEventHandlers();
@@ -378,17 +382,9 @@ void FNiagaraEmitterViewModel::GetEmitterMessageStores(TArray<FNiagaraMessageSou
 	}
 }
 
-void FNiagaraEmitterViewModel::AddEventHandler(FNiagaraEventScriptProperties& EventScriptProperties, bool bResetGraphForOutput /*= false*/)
+void FNiagaraEmitterViewModel::AddEventHandler(FNiagaraEventScriptProperties& EventScriptProperties)
 {
-	EventScriptProperties.Script = NewObject<UNiagaraScript>(GetEmitter().Emitter, MakeUniqueObjectName(GetEmitter().Emitter, UNiagaraScript::StaticClass(), "EventScript"), EObjectFlags::RF_Transactional);
-	EventScriptProperties.Script->SetUsage(ENiagaraScriptUsage::ParticleEventScript);
-	EventScriptProperties.Script->SetUsageId(FGuid::NewGuid());
-	EventScriptProperties.Script->SetLatestSource(GetSharedScriptViewModel()->GetGraphViewModel()->GetScriptSource());
-	EmitterWeakPtr.Emitter->AddEventHandler(EventScriptProperties, EmitterWeakPtr.Version);
-	if (bResetGraphForOutput)
-	{
-		FNiagaraStackGraphUtilities::ResetGraphForOutput(*GetSharedScriptViewModel()->GetGraphViewModel()->GetGraph(), ENiagaraScriptUsage::ParticleEventScript, EventScriptProperties.Script->GetUsageId());
-	}
+	EventScriptProperties.Script = UE::Niagara::AssetOperations::AddEventHandler(GetEmitter(), EventScriptProperties);
 }
 
 void FNiagaraEmitterViewModel::OnGPUCompiled(FVersionedNiagaraEmitter InEmitter)
@@ -607,6 +603,16 @@ void FNiagaraEmitterViewModel::OnSimulationStageListChanged(const FVersionedNiag
 	if (EmitterWeakPtr.ResolveWeakPtr() == ChangedEmitter)
 	{
 		RemoveScriptEventHandlers();
+		AddScriptEventHandlers();
+	}
+}
+
+void FNiagaraEmitterViewModel::OnEventHandlerListChanged(const FVersionedNiagaraEmitter& ChangedEmitter)
+{
+	if (EmitterWeakPtr.Emitter == ChangedEmitter.Emitter && EmitterWeakPtr.GetEmitterData() == ChangedEmitter.GetEmitterData() && SharedScriptViewModel.IsValid())
+	{
+		RemoveScriptEventHandlers();
+		SharedScriptViewModel->SetScripts(ChangedEmitter);
 		AddScriptEventHandlers();
 	}
 }

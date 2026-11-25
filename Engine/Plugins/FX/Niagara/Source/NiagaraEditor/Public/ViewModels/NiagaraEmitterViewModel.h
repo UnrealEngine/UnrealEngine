@@ -126,7 +126,7 @@ public:
 	void GetEmitterMessageStores(TArray<FNiagaraMessageSourceAndStore>& OutMessageStores);
 
 	/** Add an event script to the owned emitter. Sets the Usage, UsageID and Source of the EventScriptProperties. */
-	NIAGARAEDITOR_API void AddEventHandler(FNiagaraEventScriptProperties& EventScriptProperties, bool bResetGraphForOutput = false);
+	NIAGARAEDITOR_API void AddEventHandler(FNiagaraEventScriptProperties& EventScriptProperties);
 
 	void Cleanup();
 
@@ -152,6 +152,7 @@ private:
 	void OnEmitterPropertiesChanged();
 
 	void OnSimulationStageListChanged(const FVersionedNiagaraEmitter& ChangedEmitter);
+	void OnEventHandlerListChanged(const FVersionedNiagaraEmitter& ChangedEmitter);
 
 	void OnSummaryViewHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload);
 

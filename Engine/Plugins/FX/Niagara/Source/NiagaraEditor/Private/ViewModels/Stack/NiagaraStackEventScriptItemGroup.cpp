@@ -2,6 +2,7 @@
 
 #include "ViewModels/Stack/NiagaraStackEventScriptItemGroup.h"
 
+#include "AssetOperations/NiagaraEventHandlerAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEditorUtilities.h"
@@ -29,15 +30,71 @@
 
 #define LOCTEXT_NAMESPACE "UNiagaraStackEventScriptItemGroup"
 
+void UNiagaraStackEventWrapper::Initialize(FVersionedNiagaraEmitterWeakPtr InEmitter, FGuid InEventScriptUsageId)
+{
+	EmitterWeakPtr = InEmitter;
+	EventScriptUsageId = InEventScriptUsageId;
+	RefreshFromEmitter();
+}
+
+void UNiagaraStackEventWrapper::RefreshFromEmitter()
+{
+	const FVersionedNiagaraEmitterData* EmitterData = EmitterWeakPtr.GetEmitterData();
+	const FNiagaraEventScriptProperties* Handler = EmitterData ? EmitterData->GetEventHandlers().FindByPredicate([this](const FNiagaraEventScriptProperties& Candidate)
+	{
+		return Candidate.Script != nullptr && Candidate.Script->GetUsageId() == EventScriptUsageId;
+	}) : nullptr;
+	if (Handler != nullptr)
+	{
+		EventHandlerScriptProps.SetNum(1);
+		EventHandlerScriptProps[0] = *Handler;
+	}
+	else
+	{
+		EventHandlerScriptProps.Reset();
+	}
+}
+
 void UNiagaraStackEventWrapper::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	UObject::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (FVersionedNiagaraEmitterData* EmitterData = EmitterWeakPtr.GetEmitterData())
+	if (GIsTransacting)
 	{
-		EmitterData->EventHandlerScriptProps = EventHandlerScriptProps;
-		EmitterWeakPtr.Emitter->PostEditChangeVersionedProperty(PropertyChangedEvent, EmitterWeakPtr.Version);
+		RefreshFromEmitter();
+		return;
 	}
+
+	if (EventHandlerScriptProps.Num() != 1 || EventHandlerScriptProps[0].Script == nullptr)
+	{
+		return;
+	}
+
+	UNiagaraScript& Script = *EventHandlerScriptProps[0].Script;
+	const TConstStructView<FNiagaraEventScriptProperties> Current = UE::Niagara::AssetOperations::GetEventHandlerProperties(Script);
+	if (!Current.IsValid())
+	{
+		RefreshFromEmitter();
+		return;
+	}
+
+	FNiagaraEventScriptProperties Properties = Current.Get();
+	FProperty* ChangedProperty = PropertyChangedEvent.Property;
+	if (ChangedProperty != nullptr && ChangedProperty->GetOwnerStruct() == FNiagaraEventScriptProperties::StaticStruct())
+	{
+		ChangedProperty->CopyCompleteValue_InContainer(&Properties, &EventHandlerScriptProps[0]);
+	}
+	else if (ChangedProperty != nullptr && ChangedProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraStackEventWrapper, EventHandlerScriptProps))
+	{
+		Properties = EventHandlerScriptProps[0];
+	}
+	else
+	{
+		return;
+	}
+
+	UE::Niagara::AssetOperations::SetEventHandlerProperties(Script, Properties, false);
+	RefreshFromEmitter();
 }
 
 void UNiagaraStackEventHandlerPropertiesItem::Initialize(FRequiredEntryData InRequiredEntryData, FGuid InEventScriptUsageId)
@@ -108,18 +165,12 @@ void UNiagaraStackEventHandlerPropertiesItem::ResetToBase()
 	FText Unused;
 	if (TestCanResetToBaseWithMessage(Unused) && EmitterWeakPtr.IsValid())
 	{
-		FVersionedNiagaraEmitter BaseEmitter = GetEmitterViewModel()->GetParentEmitter();
-		FVersionedNiagaraEmitter VersionedEmitter = EmitterWeakPtr.ResolveWeakPtr();
-		TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-		const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("ResetEventHandlerToBase", "Reset event handler to base"), VersionedEmitter.Emitter, FText()));
-		VersionedEmitter.Emitter->Modify();
-		MergeManager->ResetEventHandlerPropertySetToBase(VersionedEmitter, BaseEmitter, EventScriptUsageId);
-		// The details panel edits the wrapper's copy and writes all of it back, so it has to see the reset.
-		if (EventWrapper != nullptr && VersionedEmitter.GetEmitterData() != nullptr)
+		FNiagaraEventScriptProperties* Handler = EmitterWeakPtr.GetEmitterData()->GetEventHandlerByIdUnsafe(EventScriptUsageId);
+		if (Handler != nullptr && Handler->Script != nullptr)
 		{
-			EventWrapper->Modify();
-			EventWrapper->EventHandlerScriptProps = VersionedEmitter.GetEmitterData()->EventHandlerScriptProps;
+			UE::Niagara::AssetOperations::ResetEventHandlerToBase(*Handler->Script);
 		}
+
 		RefreshChildren();
 	}
 }
@@ -131,8 +182,7 @@ void UNiagaraStackEventHandlerPropertiesItem::RefreshChildrenInternal(const TArr
 	if (EmitterObject == nullptr && EmitterWeakPtr.GetEmitterData())
 	{
 		EventWrapper = NewObject<UNiagaraStackEventWrapper>(this, NAME_None, RF_Transactional);
-		EventWrapper->EventHandlerScriptProps = EmitterWeakPtr.GetEmitterData()->EventHandlerScriptProps;
-		EventWrapper->EmitterWeakPtr = EmitterWeakPtr;
+		EventWrapper->Initialize(EmitterWeakPtr, EventScriptUsageId);
 
 		EmitterObject = NewObject<UNiagaraStackObject>(this);
 		bool bIsTopLevelObject = true;
@@ -194,6 +244,10 @@ FHierarchyElementIdentity UNiagaraStackEventHandlerPropertiesItem::DetermineSumm
 void UNiagaraStackEventHandlerPropertiesItem::EventHandlerPropertiesChanged()
 {
 	bCanResetToBaseCache.Reset();
+	if (EventWrapper != nullptr)
+	{
+		EventWrapper->RefreshFromEmitter();
+	}
 }
 
 TSharedPtr<IDetailTreeNode> GetEventHandlerArrayPropertyNode(const TArray<TSharedRef<IDetailTreeNode>>& Nodes)
@@ -336,47 +390,14 @@ void UNiagaraStackEventScriptItemGroup::Delete()
 	{
 		return;
 	}
-	TSharedPtr<FNiagaraScriptViewModel> ScriptViewModelPinned = ScriptViewModel.Pin();
-	checkf(ScriptViewModelPinned.IsValid(), TEXT("Can not delete when the script view model has been deleted."));
 
 	FVersionedNiagaraEmitter VersionedEmitter = GetEmitterViewModel()->GetEmitter();
 	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
-	UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(EmitterData->GraphSource);
-
-	if (!Source || !Source->NodeGraph)
+	FNiagaraEventScriptProperties* Handler = EmitterData ? EmitterData->GetEventHandlerByIdUnsafe(GetScriptUsageId()) : nullptr;
+	if (Handler != nullptr && Handler->Script != nullptr)
 	{
-		return;
+		UE::Niagara::AssetOperations::RemoveEventHandler(*Handler->Script);
 	}
-
-	//Need to tear down existing systems now.
-	FNiagaraSystemUpdateContext UpdateCtx;
-	UpdateCtx.SetDestroyOnAdd(true);
-	UpdateCtx.Add(VersionedEmitter, true);
-
-	FScopedTransaction Transaction(FText::Format(LOCTEXT("DeleteEventHandler", "Deleted {0}"), GetDisplayName()));
-	VersionedEmitter.Emitter->Modify();
-	Source->NodeGraph->Modify();
-	TArray<UNiagaraNode*> EventIndexNodes;
-	Source->NodeGraph->BuildTraversal(EventIndexNodes, GetScriptUsage(), GetScriptUsageId());
-	for (UNiagaraNode* Node : EventIndexNodes)
-	{
-		Node->Modify();
-	}
-	
-	// First, remove the event handler script properties object.
-	VersionedEmitter.Emitter->RemoveEventHandlerByUsageId(GetScriptUsageId(), VersionedEmitter.Version);
-	
-	// Now remove all graph nodes associated with the event script index.
-	for (UNiagaraNode* Node : EventIndexNodes)
-	{
-		Node->DestroyNode();
-	}
-
-	// Set the emitter here to that the internal state of the view model is updated.
-	// TODO: Move the logic for managing event handlers into the emitter view model or script view model.
-	ScriptViewModelPinned->SetScripts(VersionedEmitter);
-	
-	OnModifiedEventHandlersDelegate.ExecuteIfBound();
 }
 
 bool UNiagaraStackEventScriptItemGroup::GetIsInherited() const
@@ -411,11 +432,6 @@ bool UNiagaraStackEventScriptItemGroup::HasBaseEventHandler() const
 		}
 	}
 	return bHasBaseEventHandlerCache.GetValue();
-}
-
-void UNiagaraStackEventScriptItemGroup::SetOnModifiedEventHandlers(FOnModifiedEventHandlers OnModifiedEventHandlers)
-{
-	OnModifiedEventHandlersDelegate = OnModifiedEventHandlers;
 }
 
 #undef LOCTEXT_NAMESPACE

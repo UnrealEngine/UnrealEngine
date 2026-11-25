@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetOperations/NiagaraRendererAssetOperations.h"
+#include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "EditApi/NiagaraEditApiLightweight.h"
 #include "EditApi/NiagaraEditApiRenderers.h"
@@ -597,9 +598,12 @@ void FNiagaraEditApiRenderersSpec::Define()
 	{
 		UNiagaraEmitter* Emitter = Handle().GetInstance().Emitter;
 		const FGuid EmitterVersion = Handle().GetInstance().Version;
-		UNiagaraSimulationStageGeneric* Stage = NewObject<UNiagaraSimulationStageGeneric>(Emitter, NAME_None, RF_Transactional);
-		Stage->Script = NewObject<UNiagaraScript>(Stage, NAME_None, RF_Transactional);
-		Emitter->AddSimulationStage(Stage, EmitterVersion);
+		UNiagaraSimulationStageBase* Stage = UE::Niagara::AssetOperations::AddSimulationStage(Handle().GetInstance(), UNiagaraSimulationStageGeneric::StaticClass());
+		if (!TestNotNull(TEXT("A simulation stage is added"), Stage))
+		{
+			return;
+		}
+
 		const TFunction<bool()> ScriptChangeChangesEmitterId = [Stage, Emitter]()
 		{
 			const FGuid ChangeIdBefore = Emitter->GetChangeId();

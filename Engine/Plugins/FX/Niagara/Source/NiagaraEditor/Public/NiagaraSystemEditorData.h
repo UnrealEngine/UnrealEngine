@@ -122,6 +122,7 @@ public:
 	NIAGARAEDITOR_API UNiagaraSystemEditorData(const FObjectInitializer& ObjectInitializer);
 
 	NIAGARAEDITOR_API virtual void PostInitProperties() override;
+	NIAGARAEDITOR_API virtual void BeginDestroy() override;
 
 	NIAGARAEDITOR_API virtual void PostLoadFromOwner(UObject* InOwner) override;
 #if WITH_EDITORONLY_DATA
@@ -205,6 +206,8 @@ public:
 private:
 	NIAGARAEDITOR_API void UpdatePlaybackRangeFromEmitters(UNiagaraSystem& OwnerSystem);
 	void PostLoad_TransferModuleStackNotesToNewFormat(UObject* InOwner);
+	void PostUndoRedo(TConstArrayView<UObject*> Objects);
+
 private:
 	UPROPERTY(Instanced)
 	TObjectPtr<UNiagaraSystemEditorFolder> RootFolder;

@@ -81,8 +81,6 @@ protected:
 
 	TArray<FName> GetEventNames(const FVersionedNiagaraEmitter& Emitter) const;
 
-	void OnUpdateInitialValuesChanged();
-
 private:
 	TSharedPtr<IPropertyHandle> HandleSrcID;
 	TSharedPtr<IPropertyHandle> HandleEventName;
@@ -95,6 +93,7 @@ private:
 
 	TWeakObjectPtr<UNiagaraSystem> System;
 	FVersionedNiagaraEmitterWeakPtr Emitter;
+	FDelegateHandle EmitterPropertiesChangedHandle;
 
 	FName CachedEmitterName;
 	EVisibility CachedVisibility;

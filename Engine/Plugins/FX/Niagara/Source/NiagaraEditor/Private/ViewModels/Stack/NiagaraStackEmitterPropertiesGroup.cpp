@@ -2,6 +2,7 @@
 
 #include "ViewModels/Stack/NiagaraStackEmitterPropertiesGroup.h"
 
+#include "AssetOperations/NiagaraEventHandlerAssetOperations.h"
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -91,30 +92,13 @@ void FNiagaraStackEmitterStageAddUtilities::ExecuteAddAction(TSharedRef<INiagara
 	UNiagaraSimulationStageBase* AddedSimulationStage = nullptr;
 	if (AddEmitterStageAction->AddMode == EStageAddMode::Event)
 	{
-		// since this is potentially modifying live data we need to kill off any existing instances that might be in flight before we make
-		// the change.
-		if (const UNiagaraSystem* EmitterSystem = Cast<UNiagaraSystem>(Emitter->GetOuter()))
+		UNiagaraScript* EventScript = UE::Niagara::AssetOperations::AddEventHandler(VersionedEmitter);
+		if (EventScript == nullptr)
 		{
-			FNiagaraEditorUtilities::KillSystemInstances(*EmitterSystem);
+			return;
 		}
 
-		FScopedTransaction ScopedTransaction(LOCTEXT("AddNewEventHandlerTransaction", "Add new event handler"));
-
-		Emitter->Modify();
-		FNiagaraEventScriptProperties EventScriptProperties;
-		EventScriptProperties.Script = NewObject<UNiagaraScript>(Emitter, MakeUniqueObjectName(Emitter, UNiagaraScript::StaticClass(), "EventScript"), EObjectFlags::RF_Transactional);
-		EventScriptProperties.Script->SetUsage(ENiagaraScriptUsage::ParticleEventScript);
-		EventScriptProperties.Script->SetUsageId(FGuid::NewGuid());
-		EventScriptProperties.Script->SetLatestSource(Source);
-		Emitter->AddEventHandler(EventScriptProperties, VersionedEmitter.Version);
-		FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::ParticleEventScript, EventScriptProperties.Script->GetUsageId());
-		AddedEventHandlerId = EventScriptProperties.Script->GetUsageId();
-
-		// Set the emitter here so that the internal state of the view model is updated.
-		// TODO: Move the logic for managing additional scripts into the emitter view model or script view model.
-		TWeakPtr<FNiagaraEmitterInstance, ESPMode::ThreadSafe> Simulation = EmitterViewModel->GetSimulation();
-		EmitterViewModel->Reset();
-		EmitterViewModel->Initialize(VersionedEmitter, Simulation);
+		AddedEventHandlerId = EventScript->GetUsageId();
 	}
 	else if (AddEmitterStageAction->AddMode == EStageAddMode::SimulationStage && AddEmitterStageAction->SimulationStageClass != nullptr)
 	{
@@ -197,7 +181,10 @@ void UNiagaraStackEmitterPropertiesGroup::RefreshChildrenInternal(const TArray<U
 
 void UNiagaraStackEmitterPropertiesGroup::ItemAddedFromUtilities(FGuid AddedEventHandlerId, UNiagaraSimulationStageBase* AddedSimulationStage)
 {
-	OnRequestFullRefresh().Broadcast();
+	if (!AddedEventHandlerId.IsValid())
+	{
+		OnRequestFullRefresh().Broadcast();
+	}
 
 	GetSystemViewModel()->GetSelectionViewModel()->EmptySelection();
 	if (AddedEventHandlerId.IsValid())

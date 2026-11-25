@@ -16,6 +16,7 @@
 #include "NiagaraEditorUtilities.h"
 #include "Editor.h"
 #include "IDetailChildrenBuilder.h"
+#include "IPropertyUtilities.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEventScriptPropertiesCustomization)
 
@@ -34,6 +35,11 @@ FNiagaraEventScriptPropertiesCustomization::FNiagaraEventScriptPropertiesCustomi
 
 FNiagaraEventScriptPropertiesCustomization::~FNiagaraEventScriptPropertiesCustomization()
 {
+	if (Emitter.Emitter.IsValid())
+	{
+		Emitter.Emitter->OnPropertiesChanged().Remove(EmitterPropertiesChangedHandle);
+	}
+
 	GEditor->UnregisterForUndo(this);
 }
 
@@ -51,6 +57,12 @@ void FNiagaraEventScriptPropertiesCustomization::CustomizeHeader(TSharedRef<IPro
 
 void FNiagaraEventScriptPropertiesCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
+	if (Emitter.Emitter.IsValid())
+	{
+		Emitter.Emitter->OnPropertiesChanged().Remove(EmitterPropertiesChangedHandle);
+		EmitterPropertiesChangedHandle = Emitter.Emitter->OnPropertiesChanged().AddSP(StructCustomizationUtils.GetPropertyUtilities().ToSharedRef(), &IPropertyUtilities::RequestRefresh);
+	}
+
 	HandleSrcID = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FNiagaraEventScriptProperties, SourceEmitterID));
 	HandleEventName = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FNiagaraEventScriptProperties, SourceEventName));
 	HandleSpawnNumber = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FNiagaraEventScriptProperties, SpawnNumber));
@@ -192,9 +204,6 @@ void FNiagaraEventScriptPropertiesCustomization::CustomizeChildren(TSharedRef<IP
 		TAttribute<bool> EnabledAttribute(this, &FNiagaraEventScriptPropertiesCustomization::GetUpdateInitialValuesEnabled);
 		InitialValuesRow.IsEnabled(EnabledAttribute);
 
-		FSimpleDelegate OnUpdateInitialValuesChangedDelegate = FSimpleDelegate::CreateSP(this, &FNiagaraEventScriptPropertiesCustomization::OnUpdateInitialValuesChanged);
-		HandleUpdateInitialValues->SetOnPropertyValueChanged(OnUpdateInitialValuesChangedDelegate);
-
 		InitialValuesRow.NameWidget
 			[
 				HandleUpdateInitialValues->CreatePropertyNameWidget()
@@ -315,11 +324,6 @@ bool FNiagaraEventScriptPropertiesCustomization::GetUpdateInitialValuesEnabled()
 		return true;
 	}
 	return false;
-}
-
-void FNiagaraEventScriptPropertiesCustomization::OnUpdateInitialValuesChanged()
-{
-	UNiagaraSystem::RequestCompileForEmitter(Emitter.ResolveWeakPtr());
 }
 
 void FNiagaraEventScriptPropertiesCustomization::ResolveEmitterName()
