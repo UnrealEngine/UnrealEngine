@@ -166,6 +166,18 @@ public:
 		return bProcessingListeners;
 	}
 
+	/** Set the object whose metrics this database holds, such as a net driver. Listeners use it to say where their metrics come from. */
+	void SetOwner(UObject* InOwner)
+	{
+		Owner = InOwner;
+	}
+
+	/** The object set with SetOwner(), or null if it's gone or was never set. */
+	UObject* GetOwner() const
+	{
+		return Owner.Get();
+	}
+
 private:
 	/** Process a registered listener's first NumMutators mutators, then report to it if its interval has passed. */
 	void ProcessListener(UNetworkMetricsBaseListener& Listener, const TWeakObjectPtr<UNetworkMetricsBaseListener>& ListenerKey, int32 NumMutators,
@@ -201,6 +213,9 @@ private:
 	/** Listeners created by AddOwnedListeners() that are still registered. Only changed on the game thread, outside NetworkMetricLock. */
 	UPROPERTY()
 	TArray<TObjectPtr<UNetworkMetricsBaseListener>> OwnedListeners;
+
+	/** The object whose metrics this database holds, such as a net driver. Held weakly, so a listener, which keeps its database alive through its outer, doesn't keep the owner alive. */
+	TWeakObjectPtr<UObject> Owner;
 
 #if UE_SUPPORT_PARALLEL_IRIS
 	mutable FTransactionallySafeRWLock NetworkMetricLock;
@@ -255,6 +270,9 @@ private:
  * 
  * [/Script/Engine.NetworkMetricsMyListener]
  * IntervalSeconds=1
+ *
+ * Some net driver metrics, such as InRate and Ping, only update while the driver collects net stats, and listeners from the ini
+ * config don't turn collection on. Until something does, they report 0 or stale values; see UNetDriver::IsCollectingNetStats().
  */
 UCLASS(MinimalAPI, abstract, Config=Engine)
 class UNetworkMetricsBaseListener : public UObject
@@ -309,6 +327,8 @@ private:
 
 /** 
  * A metrics listener that prints stats to a log statement at a fixed frequency to the LogNetworkMetrics log category.
+ * Each line names the net driver and world the metrics come from, so lines from different worlds/PIE instances can be told apart.
+ * Rates, packet loss and ping print 0 or stale values while net stats aren't collected; see UNetDriver::IsCollectingNetStats().
  *
  * To use UNetworkMetricsLog in a configuration file, the class must be used when registering a listener:
  * 

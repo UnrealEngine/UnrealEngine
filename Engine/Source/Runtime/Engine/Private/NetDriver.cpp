@@ -1882,6 +1882,7 @@ bool UNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FU
 void UNetDriver::SetupNetworkMetrics()
 {
 	NetworkMetricsDatabase = NewObject<UNetworkMetricsDatabase>();
+	NetworkMetricsDatabase->SetOwner(this);
 
 	// The total number of connections added since the driver was started.
 	GetMetrics()->CreateInt(UE::Net::Metric::AddedConnections, 0);

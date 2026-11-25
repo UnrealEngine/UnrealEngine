@@ -1728,7 +1728,13 @@ public:
 
 	/**
 	 * Returns true if the network stats updated every StatPeriod are being collected: by bCollectNetStats, net.EnableNetStats,
-	 * the Stats system, or a listener owned by the metrics database. Only drivers that ShouldUpdateStats() update them.
+	 * the Stats system (e.g. "stat net"), or a listener owned by the metrics database, such as one added with AddNetworkMetricsListeners().
+	 * Listeners from the ini config (UNetworkMetricsConfig) don't turn collection on.
+	 *
+	 * While it's false, these metrics aren't updated, so listeners read 0 or stale values:
+	 * - The metrics updated every StatPeriod (1 second by default), such as InRate, OutRate, InPackets, OutPackets, InPacketsLost,
+	 *   OutPacketsLost and Ping. Only drivers that ShouldUpdateStats() update them, and the NumStatPeriodUpdates metric counts their updates.
+	 * - In builds without STATS or server perf counters (e.g. Test clients), the per-frame metrics too, such as InPacketsPerFrame.
 	 */
 	ENGINE_API bool IsCollectingNetStats() const;
 

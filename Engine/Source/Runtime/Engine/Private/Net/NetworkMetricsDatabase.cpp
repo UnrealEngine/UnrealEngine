@@ -3,10 +3,14 @@
 #include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsConfig.h"
 #include "Net/NetworkMetricsMutators.h"
+#include "Engine/Engine.h"
+#include "Engine/NetDriver.h"
+#include "Engine/World.h"
 #include "EngineLogs.h"
 #include "EngineStats.h"
 #include "Iris/IrisConfig.h"
 #include "Logging/LogMacros.h"
+#include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/UnrealTemplate.h"
@@ -38,6 +42,46 @@ static bool HasMutatorNamed(const UNetworkMetricsBaseListener& Listener, const F
 	}
 
 	return false;
+}
+
+/**
+ * Append where a listener's metrics come from, e.g. "server GameNetDriver in /Game/Maps/UEDPIE_0_Map.Map", or
+ * "client PendingNetDriver in PIE instance 1" for a PIE client's pending driver, which has no world yet.
+ * The world's path name and NetDriverName are what NetworkReplicationSubsystem's ListNetDrivers reports, so tools can match the two.
+ * Ini listeners have the driver as outer, and listeners the database owns have the database, which knows its driver through GetOwner().
+ */
+static void AppendListenerSource(FStringBuilderBase& Out, const UNetworkMetricsBaseListener& Listener)
+{
+	const UObject* Source = Listener.GetOuter();
+	if (const UNetworkMetricsDatabase* Database = Cast<UNetworkMetricsDatabase>(Source))
+	{
+		if (const UObject* DatabaseOwner = Database->GetOwner())
+		{
+			Source = DatabaseOwner;
+		}
+	}
+
+	if (const UNetDriver* Driver = Cast<UNetDriver>(Source))
+	{
+		Out << (Driver->IsServer() ? TEXT("server ") : TEXT("client ")) << Driver->NetDriverName;
+		if (const UWorld* World = Driver->GetWorld())
+		{
+			Out << TEXT(" in ");
+			World->GetPathName(nullptr, Out);
+		}
+		else if (const FWorldContext* PendingContext = GEngine ? GEngine->GetWorldContextFromPendingNetGameNetDriver(Driver) : nullptr)
+		{
+			// A pending driver gets its world once the map loads, so until then tell PIE clients that are connecting at once apart by instance.
+			if (PendingContext->PIEInstance != INDEX_NONE)
+			{
+				Out << TEXT(" in PIE instance ") << PendingContext->PIEInstance;
+			}
+		}
+
+		return;
+	}
+
+	Out << GetNameSafe(Source);
 }
 
 } // namespace UE::Net::Private
@@ -738,19 +782,28 @@ void UNetworkMetricsBaseListener::ResetMutators()
 
 void UNetworkMetricsLog::Report(const UE::Net::FNetworkMetricSnapshot& Snapshot)
 {
-	FString MetricsStr;
-
-	for (const UE::Net::FNetworkMetric<int64>& Metric : Snapshot.MetricInts)
+	// LogNetworkMetrics defaults to Error, so skip building a line nothing would print.
+	if (UE_LOG_ACTIVE(LogNetworkMetrics, Log) && (!Snapshot.MetricInts.IsEmpty() || !Snapshot.MetricFloats.IsEmpty()))
 	{
-		MetricsStr += FString::Printf(TEXT("%s=%lld "), *Metric.Name.ToString(), Metric.Value);
-	}
+		TStringBuilder<512> Line;
+		Line << TEXT("Network Metrics: ");
+		UE::Net::Private::AppendListenerSource(Line, *this);
+		Line << TEXT(": ");
 
-	for (const UE::Net::FNetworkMetric<float>& Metric : Snapshot.MetricFloats)
-	{
-		MetricsStr += FString::Printf(TEXT("%s=%2.2f "), *Metric.Name.ToString(), Metric.Value);
-	}
+		for (const UE::Net::FNetworkMetric<int64>& Metric : Snapshot.MetricInts)
+		{
+			Line << Metric.Name;
+			Line.Appendf(TEXT("=%lld "), Metric.Value);
+		}
 
-	UE_CLOGF(!MetricsStr.IsEmpty(), LogNetworkMetrics, Log, "Network Metrics: %ls", *MetricsStr);
+		for (const UE::Net::FNetworkMetric<float>& Metric : Snapshot.MetricFloats)
+		{
+			Line << Metric.Name;
+			Line.Appendf(TEXT("=%2.2f "), Metric.Value);
+		}
+
+		UE_LOGF(LogNetworkMetrics, Log, "%ls", *Line);
+	}
 
 	ResetMutators();
 }
@@ -812,6 +865,21 @@ void UNetworkMetricsPerfCounters::Report(const UE::Net::FNetworkMetricSnapshot& 
 		for (const UE::Net::FNetworkMetric<float>& Metric : Snapshot.MetricFloats)
 		{
 			PerfCounters->Set(Metric.Name.ToString(), Metric.Value);
+		}
+	}
+	else
+	{
+		// Only servers that call IPerfCountersModule::CreatePerformanceCounters() have them, but BaseEngine.ini
+		// registers PerfCounters listeners on every game net driver, so this is the normal state in the editor.
+		// Only a line that was printed counts, so raising LogNet's verbosity later still shows it.
+		static bool bLoggedMissingPerfCounters = false;
+		if (!bLoggedMissingPerfCounters && UE_LOG_ACTIVE(LogNet, Log))
+		{
+			TStringBuilder<256> Source;
+			UE::Net::Private::AppendListenerSource(Source, *this);
+			UE_LOGF(LogNet, Log, "UNetworkMetricsPerfCounters for %ls: No performance counters exist (IPerfCountersModule::CreatePerformanceCounters() wasn't called), so its metrics aren't reported. Logged once.",
+				*Source);
+			bLoggedMissingPerfCounters = true;
 		}
 	}
 #endif
