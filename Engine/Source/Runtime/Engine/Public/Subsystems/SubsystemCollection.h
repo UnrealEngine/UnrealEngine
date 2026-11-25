@@ -5,6 +5,7 @@
 #include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/GCObject.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include <type_traits>
 
@@ -150,10 +151,11 @@ protected:
 	ENGINE_API void RemoveAndDeinitializeSubsystem(USubsystem* Subsystem);
 
 	/* Hooks for subclasses such as FWorldSubsystemCollection */
-	// Called after a subsystem has been initialized and added to the collection
+	// Called after a subsystem has been initialized and added to the collection, once the outermost add that created it is done.
+	// A subsystem removed while this call is still pending, or from inside its own Initialize, gets neither it nor OnPreRemoveSubsystem.
 	ENGINE_API virtual void OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem);
 
-	// Called before a subsystem is de-initialized and remove from the collection 
+	// Called before a subsystem is de-initialized and remove from the collection, only for a subsystem that got OnSubsystemAdded.
 	ENGINE_API virtual void OnPreRemoveSubsystem(TNonNullPtr<USubsystem> Subsystem);
 
 private:
@@ -183,6 +185,25 @@ private:
 
 	/** For a class which has already been validated as something we should create, initialize the subsystem and add it to the collection */
 	USubsystem* AddAndInitializeValidatedSubsystem(UClass* SubsystemClass);
+
+	/**
+	 * Calls OnSubsystemAdded on the subsystems added since the populating scope opened, in the order their Initialize returned.
+	 * A dependency therefore comes before the subsystem that pulled it in.
+	 * Does nothing while a populating scope is open, so the outermost add makes the calls, once every subsystem of the add is initialized.
+	 */
+	void NotifySubsystemsAdded();
+
+	/**
+	 * The subsystems OnSubsystemAdded has not been called for yet, in the order their Initialize returned.
+	 * An entry is cleared when its call is made or its subsystem is removed, and one that SubsystemMap no longer holds is skipped.
+	 */
+	TArray<TWeakObjectPtr<USubsystem>> AddedSubsystems;
+
+	/** How many leading entries of AddedSubsystems the NotifySubsystemsAdded calls on the stack are going through. */
+	int32 NumSubsystemsBeingNotified = 0;
+
+	/** The subsystems whose Initialize is on the stack, compared by address only. */
+	TArray<const USubsystem*> InitializingSubsystems;
 
 	/**
 	 * Ask a subsystem class whether it wants to be created for this collection's outer.

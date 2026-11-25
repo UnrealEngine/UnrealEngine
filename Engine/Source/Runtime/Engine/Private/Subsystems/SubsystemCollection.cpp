@@ -16,6 +16,7 @@
 #include "Logging/StructuredLog.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "Clang/ClangPlatformCompilerPreSetup.h"
 
 DEFINE_LOG_CATEGORY(LogSubsystemCollection);
@@ -548,10 +549,18 @@ void FSubsystemCollectionBase::AddAndInitializeSubsystems(TConstArrayView<UClass
 			}
 		}
 	}
+
+	NotifySubsystemsAdded();
 }
 
 USubsystem* FSubsystemCollectionBase::AddAndInitializeSubsystem(UClass* SubsystemClass)
 {
+	// Declared ahead of the guard, so it runs once the guard has restored the populating scope.
+	ON_SCOPE_EXIT
+	{
+		NotifySubsystemsAdded();
+	};
+
 	FSubsystemCollectionInitialization TempInitialization;
 	TGuardValue PopulatingGuard(Initialization, Initialization ? Initialization : &TempInitialization);
 
@@ -597,8 +606,16 @@ USubsystem* FSubsystemCollectionBase::AddAndInitializeValidatedSubsystem(UClass*
 	USubsystem* Subsystem = NewObject<USubsystem>(Outer, SubsystemClass);
 	SubsystemMap.Add(SubsystemClass,Subsystem);
 	Subsystem->InternalOwningSubsystem = this;
+	InitializingSubsystems.Add(Subsystem);
 	Subsystem->Initialize(*this);
-	
+	InitializingSubsystems.RemoveSingleSwap(Subsystem);
+
+	// A subsystem removed from inside its own Initialize is no longer part of the collection.
+	if (SubsystemMap.FindRef(SubsystemClass) != Subsystem)
+	{
+		return nullptr;
+	}
+
 	// Add this new subsystem to any existing maps of base classes to lists of subsystems
 	// Not calling FatalErrorIfIteratingSubsystems because adding to the end of the array is safe for index-based iteration
 	for (TPair<UClass*, TUniquePtr<FSubsystemArray>>& Pair : SubsystemArrayMap)
@@ -611,9 +628,37 @@ USubsystem* FSubsystemCollectionBase::AddAndInitializeValidatedSubsystem(UClass*
 		}
 	}
 
-	OnSubsystemAdded(Subsystem);
+	// OnSubsystemAdded waits for the populating scope to close, so that it finds every subsystem of the add initialized.
+	AddedSubsystems.Add(Subsystem);
 
 	return Subsystem;
+}
+
+void FSubsystemCollectionBase::NotifySubsystemsAdded()
+{
+	// Subsystems added inside an open populating scope stay queued until the outermost add closes it.
+	if (Initialization != nullptr)
+	{
+		return;
+	}
+
+	// OnSubsystemAdded can add subsystems, and that add notifies them before it returns.
+	// The entries below FirstIndex belong to the calls further up the stack, which go on with them afterwards.
+	const int32 FirstIndex = NumSubsystemsBeingNotified;
+	const int32 EndIndex = AddedSubsystems.Num();
+	TGuardValue NotifyingGuard(NumSubsystemsBeingNotified, EndIndex);
+	for (int32 Index = FirstIndex; Index < EndIndex; ++Index)
+	{
+		USubsystem* Subsystem = AddedSubsystems[Index].Get(/*bEvenIfPendingKill*/ true);
+		AddedSubsystems[Index] = nullptr;
+		if (Subsystem != nullptr && SubsystemMap.FindRef(Subsystem->GetClass()) == Subsystem)
+		{
+			UE_SCOPED_ENGINE_ACTIVITY(TEXT("Initializing Subsystem %s"), *Subsystem->GetClass()->GetName());
+			UE_LOG_CONTEXT("SubsystemBeingInitialized", FTopLevelAssetPath(Subsystem->GetClass()));
+			OnSubsystemAdded(Subsystem);
+		}
+	}
+	AddedSubsystems.SetNum(FirstIndex);
 }
 
 void FSubsystemCollectionBase::RemoveAndDeinitializeSubsystem(USubsystem* Subsystem)
@@ -621,12 +666,29 @@ void FSubsystemCollectionBase::RemoveAndDeinitializeSubsystem(USubsystem* Subsys
 	ensureMsgf(!bDeinitComplete, TEXT("FSubsystemCollectionBase::RemoveAndDeinitializeSubsystem was called on an already Deinitialized SubsystemCollection. Subsystem: (%s)"), *GetPathNameSafe(Subsystem));
 	check(Subsystem);
 	check(!bIterating);
+
+	// OnPreRemoveSubsystem is only for a subsystem that got OnSubsystemAdded.
+	// One removed while that call is still pending, or from inside its own Initialize, gets neither.
+	const int32 PendingIndex = AddedSubsystems.IndexOfByPredicate([Subsystem](const TWeakObjectPtr<USubsystem>& Pending)
+	{
+		return Pending.Get(/*bEvenIfPendingKill*/ true) == Subsystem;
+	});
+	const bool bIsPendingAdded = PendingIndex != INDEX_NONE;
+	if (bIsPendingAdded)
+	{
+		AddedSubsystems[PendingIndex] = nullptr;
+	}
+	const bool bWasNotified = !bIsPendingAdded && !InitializingSubsystems.Contains(Subsystem);
+
 	USubsystem* SubsystemFound = SubsystemMap.FindAndRemoveChecked(Subsystem->GetClass());
 	check(Subsystem == SubsystemFound);
 
 	const UClass* SubsystemClass = Subsystem->GetClass();
 
-	OnPreRemoveSubsystem(Subsystem);
+	if (bWasNotified)
+	{
+		OnPreRemoveSubsystem(Subsystem);
+	}
 
 	TArray<UClass*> ClassesToRemove;
 
