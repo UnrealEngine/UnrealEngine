@@ -2,6 +2,7 @@
 
 #include "NessUObjectRuntime.h"
 #include "NessBindEnum.h"
+#include "NessBindStruct.h"
 #include "NessLog.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessUObjectDynamicIdsInternal.h"
@@ -194,8 +195,7 @@ struct FGlobalDynamicIds final : IDynamicIds
 	FEnumId			GetEnum(const UEnum* Enum) const;
 	FDualStructId	GetStruct(const UStruct* Struct) const;
 
-	FOptionalBindId	DropStruct(const UStruct* Struct);
-	FOptionalEnumId	DropEnum(const UEnum* Enum);
+	void			DropTypes(TConstArrayView<const UStruct*> InStructs, TConstArrayView<const UEnum*> InEnums, TArray<FIndexedStruct>& OutStructs, TArray<FEnumId>& OutEnums);
 
 	FOptionalBindId	FindStruct(const UStruct* Struct) const;
 	FOptionalEnumId	FindEnum(const UEnum* Enum) const;
@@ -239,26 +239,27 @@ FDualStructId FGlobalDynamicIds::GetStruct(const UStruct* Struct) const
 	return Structs.FindChecked(Struct);
 }
 
-FOptionalBindId FGlobalDynamicIds::DropStruct(const UStruct* Struct)
+void FGlobalDynamicIds::DropTypes(TConstArrayView<const UStruct*> InStructs, TConstArrayView<const UEnum*> InEnums, TArray<FIndexedStruct>& OutStructs, TArray<FEnumId>& OutEnums)
 {
-	FDualStructId Id(FStructId{});
-	if (Structs.RemoveAndCopyValue(Struct, Id))
+	for (const UEnum* Enum : InEnums)
 	{
-		StructOwners.Remove(Id);
-		return FBindId(Id);
+		FEnumId Id;
+		if (Enums.RemoveAndCopyValue(Enum, Id))
+		{
+			EnumOwners.Remove(Id);
+			OutEnums.Add(Id);
+		}
 	}
-	return NoId;
-}
 
-FOptionalEnumId FGlobalDynamicIds::DropEnum(const UEnum* Enum)
-{
-	FEnumId Id;
-	if (Enums.RemoveAndCopyValue(Enum, Id))
+	for (const UStruct* Struct : InStructs)
 	{
-		EnumOwners.Remove(Id);
-		return Id;
+		FDualStructId Id(FStructId{});
+		if (Structs.RemoveAndCopyValue(Struct, Id))
+		{
+			StructOwners.Remove(Id);
+			OutStructs.Add({ FBindId(Id), Struct });
+		}
 	}
-	return NoId;
 }
 
 FOptionalBindId FGlobalDynamicIds::FindStruct(const UStruct* Struct) const
@@ -302,13 +303,12 @@ FEnumId FGlobalDynamicIds::GetEnum(const void* Enum) const
 static FGlobalDynamicIds GUEDynamicIds;
 
 void			AddDynamicEnum(const UEnum* Enum, FEnumId Id) { GUEDynamicIds.AddEnum(Enum, Id); }
-FOptionalEnumId	DropDynamicEnum(const UEnum* Enum) { return GUEDynamicIds.DropEnum(Enum); }
 FOptionalEnumId	FindDynamicEnum(const UEnum* Enum) { return GUEDynamicIds.FindEnum(Enum); }
 const UEnum*	FindDynamicEnumOwner(FEnumId Id) { return GUEDynamicIds.FindEnumOwner(Id); }
 void			AddDynamicStruct(const UStruct* Struct, FBindId Id) { GUEDynamicIds.AddStruct(Struct, Id); }
-FOptionalBindId	DropDynamicStruct(const UStruct* Struct) { return GUEDynamicIds.DropStruct(Struct); }
 FOptionalBindId	FindDynamicStruct(const UStruct* Struct) { return GUEDynamicIds.FindStruct(Struct); }
 const UStruct*	FindDynamicStructOwner(FBindId Id) { return GUEDynamicIds.FindStructOwner(Id); }
+void			DropDynamicTypes(TConstArrayView<const UStruct*> Structs, TConstArrayView<const UEnum*> Enums, TArray<FIndexedStruct>& OutStructs, TArray<FEnumId>& OutEnums) { GUEDynamicIds.DropTypes(Structs, Enums, OutStructs, OutEnums); }
 
 const IDynamicIds& GetUEDynamicIds() { return GUEDynamicIds; }
 

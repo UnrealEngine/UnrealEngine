@@ -1065,6 +1065,30 @@ TEST_CASE_NAMED(FNessUObjectTypeUnregisterTest, "System::Core::Serialization::Ne
 		DropEnum(Enum);
 		Enum->MarkAsGarbage();
 	}
+
+	SECTION("OverlappingTypesAreDroppedTogether")
+	{
+		UEnum* Enum = NewTransientEnum({TEXT("A"), TEXT("B")});
+		FPropertyBagPropertyDesc EnumDesc(MakeUniqueMemberName(TEXT("BatchEnum")), EPropertyBagPropertyType::Enum, Enum);
+		const UPropertyBag* Leaf = UPropertyBag::GetOrCreateFromDescs({EnumDesc});
+		FPropertyBagPropertyDesc RootDesc(MakeUniqueMemberName(TEXT("BatchRoot")), EPropertyBagPropertyType::Struct, Leaf);
+		const UPropertyBag* Root = UPropertyBag::GetOrCreateFromDescs({RootDesc});
+		const FBindId RootId = BindStruct(Root);
+		const FEnumId EnumId = GIds.Indexer.IndexEnum(IndexType(Enum));
+		REQUIRE(GUE.Enums.Find(EnumId) != nullptr);
+
+		const UStruct* Structs[] = { Root, Leaf, Root };
+		const UEnum* Enums[] = { Enum };
+		DropTypes(Structs, Enums);
+		CHECK(!FindDynamicStruct(Root));
+		CHECK(!FindDynamicStruct(Leaf));
+		CHECK(!FindDynamicEnum(Enum));
+		CHECK(GUE.Schemas.FindStruct(RootId) == nullptr);
+		CHECK(GUE.Enums.Find(EnumId) == nullptr);
+
+		DropTypes(Structs, Enums);
+		Enum->MarkAsGarbage();
+	}
 }
 
 static const UPropertyBag* MakeIntBag(const TCHAR* MemberBase)

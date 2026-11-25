@@ -8,6 +8,7 @@
 
 class FProperty;
 class UClass;
+class UEnum;
 class UStruct;
 
 namespace Ness::UE
@@ -35,6 +36,7 @@ void			BindStructSchemas(TConstArrayView<const UStruct*> NewStructs, TArray<FInd
 void			BindStructDefaults(TConstArrayView<FIndexedStruct> Structs);
 // Drops what Struct is bound as, looked up by pointer rather than by its current name. No-op if it isn't bound
 void			DropStruct(const UStruct* Struct);
+void			DropTypes(TConstArrayView<const UStruct*> Structs, TConstArrayView<const UEnum*> Enums);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Flush operations

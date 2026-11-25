@@ -1832,21 +1832,24 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 {
 	UE_LOGFMT(LogNessUObject, Display, "Dropping schemas for {Num} packages...", Packages.Num());
 	// Drop schemas only for the saved packages.
+	TArray<const UStruct*> Structs;
+	TArray<const UEnum*> Enums;
 	for (UPackage* Package : Packages)
 	{
-		ForEachObjectWithPackage(Package, [](UObject* Object)
+		ForEachObjectWithPackage(Package, [&Structs, &Enums](UObject* Object)
 		{
 			if(const UStruct* Struct = Cast<UStruct>(Object))
 			{
-				DropStruct(Struct);
+				Structs.Add(Struct);
 			}
 			else if (const UEnum* Enum = Cast<UEnum>(Object))
 			{
-				DropEnum(Enum);
+				Enums.Add(Enum);
 			}
 			return true;
 		});
 	}
+	DropTypes(Structs, Enums);
 
 	// Drop all blueprints to not have any old ones lingering aobut, but keep their schemas.
 	// Blueprint dependencies will be reloaded from disk using the legacy path.

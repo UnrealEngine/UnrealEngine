@@ -77,11 +77,7 @@ static bool FitsInWidth(int64 Value, ELeafWidth Width)
 
 void DropEnum(const UEnum* Enum)
 {
-	if (FOptionalEnumId Id = DropDynamicEnum(Enum))
-	{
-		GUE.Enums.Drop(Id.Get());
-		FreeDroppedBindings();
-	}
+	DropTypes({}, MakeArrayView(&Enum, 1));
 }
 
 FEnumId DeclareEnum(const UEnum* Enum)
@@ -114,14 +110,10 @@ static void DropStaleDeclarations(const UEnum* Enum, const UEnum* Owner)
 
 	check(Owner != Enum);
 
-	if (Owner)
-	{
-		// Retirement rename: a replaced enum was renamed away from this name but still holds its id
-		DropEnum(Owner);
-	}
-
+	// Retirement rename: a replaced enum was renamed away from this name but still holds its id, no-op if Owner is null
 	// Normal rename: this enum was renamed or moved but may still hold the id of its old name, no-op if undeclared
-	DropEnum(Enum);
+	const UEnum* Enums[] = { Owner, Enum };
+	DropTypes({}, Enums);
 }
 
 bool DeclareEnum(FEnumId Id, const UEnum* Enum)

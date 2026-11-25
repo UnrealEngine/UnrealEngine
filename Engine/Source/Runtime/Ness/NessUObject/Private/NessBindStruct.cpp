@@ -829,14 +829,10 @@ static void DropStaleBindings(const UStruct* Struct, const UStruct* Owner)
 	checkSlow(!Struct->IsNative());
 	checkSlow(Owner != Struct);
 
-	if (Owner)
-	{
-		// Retirement rename: a replaced struct was renamed away from this name (e.g. by BP compilation) but still holds its id
-		DropStruct(Owner);
-	}
-
+	// Retirement rename: a replaced struct was renamed away from this name (e.g. by BP compilation) but still holds its id, no-op if Owner is null
 	// Normal rename: this struct was renamed or moved but may still hold the id of its old name, no-op if unbound
-	DropStruct(Struct);
+	const UStruct* Structs[] = { Owner, Struct };
+	DropTypes(Structs, {});
 }
 
 // Transitively request dependencies, then drop stale struct bindings, then declare enums
@@ -1161,16 +1157,9 @@ static void UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration
 	}
 }
 
-void DropStruct(const UStruct* Struct)
+static void DropStructBinding(FBindId Id, const UStruct* Struct)
 {
-	FOptionalBindId OptionalId = DropDynamicStruct(Struct);
-	if (!OptionalId)
-	{
-		return;
-	}
-
-	// Todo: Drop Defaults, Drop non native inner ids
-	FBindId Id = OptionalId.Get();
+	// Todo: Drop non native inner ids
 	if (const FSchemaBinding* Schema = GUE.Schemas.FindStruct(Id))
 	{
 		UE_LOGFMT(LogNessUObject, Verbose, " Dropping loaded dynamic class {BindId}", GIds.Debug.Print(Id));
@@ -1185,9 +1174,35 @@ void DropStruct(const UStruct* Struct)
 				GUE.Defaults.Drop(Id);
 			}
 		}
-
-		FreeDroppedBindings();
 	}
+}
+
+void DropTypes(TConstArrayView<const UStruct*> Structs, TConstArrayView<const UEnum*> Enums)
+{
+	TArray<FIndexedStruct> DroppedStructs;
+	TArray<FEnumId> DroppedEnums;
+	DropDynamicTypes(Structs, Enums, DroppedStructs, DroppedEnums);
+	if (DroppedStructs.IsEmpty() && DroppedEnums.IsEmpty())
+	{
+		return;
+	}
+
+	for (FEnumId Id : DroppedEnums)
+	{
+		GUE.Enums.Drop(Id);
+	}
+
+	for (FIndexedStruct Dropped : DroppedStructs)
+	{
+		DropStructBinding(Dropped.Id, Dropped.Struct);
+	}
+
+	FreeDroppedBindings();
+}
+
+void DropStruct(const UStruct* Struct)
+{
+	DropTypes(MakeArrayView(&Struct, 1), {});
 }
 
 } // namespace Ness::UE
