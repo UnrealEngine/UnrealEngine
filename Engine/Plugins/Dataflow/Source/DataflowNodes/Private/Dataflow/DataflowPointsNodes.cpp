@@ -9,10 +9,11 @@
 #include "GeometryCollection/Facades/PointsFacade.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
+#include "Async/ParallelFor.h"
 #include "Containers/Array.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "Sampling/MeshSurfacePointSampling.h"
-#include "Spatial/PointHashGrid3.h"
+#include "Spatial/SparseDynamicPointOctree3.h"
 #include "VectorUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowPointsNodes)
@@ -244,6 +245,48 @@ void FDataflowSamplerToPointsNode::Evaluate(UE::Dataflow::FContext& Context, con
 
 namespace UE::Dataflow::Private
 {
+	/** Number of points below which gathering an attribute is not worth spreading over several threads */
+	static constexpr int32 MinAttributeGatherBatchSize = 1024;
+
+	/**
+	* Gather one vertex attribute onto the generated points
+	* a point made from a vertex takes its value as is, a point scattered on a face interpolates the three corners
+	* the gather only reads the collection and writes one point each, so it splits across threads as is
+	* Interpolate runs on every worker at once and is taken by const reference so that a stateful one fails to compile
+	*/
+	template<typename AttributeType, typename InterpolateType>
+	static TArray<AttributeType> GatherVertexAttributeToPoints(
+		const TManagedArray<AttributeType>& VertexValues,
+		const TArray<int32>& VertexIndices,
+		const TArray<FIntVector>& FaceIndices,
+		const TArray<FVector3f>& BarycentricCoords,
+		const InterpolateType& Interpolate)
+	{
+		const int32 NumVertexPoints = VertexIndices.Num();
+
+		TArray<AttributeType> PointValues;
+		PointValues.SetNumUninitialized(NumVertexPoints + FaceIndices.Num());
+
+		ParallelFor(TEXT("GatherVertexAttributeToPoints.Vertices"), NumVertexPoints, MinAttributeGatherBatchSize,
+			[&PointValues, &VertexValues, &VertexIndices](const int32 Index)
+			{
+				const int32 VertexIndex = VertexIndices[Index];
+				PointValues[Index] = VertexValues.IsValidIndex(VertexIndex) ? VertexValues[VertexIndex] : AttributeType(0);
+			});
+
+		ParallelFor(TEXT("GatherVertexAttributeToPoints.Faces"), FaceIndices.Num(), MinAttributeGatherBatchSize,
+			[&PointValues, &VertexValues, &FaceIndices, &BarycentricCoords, &Interpolate, NumVertexPoints](const int32 Index)
+			{
+				const FIntVector Corners = FaceIndices[Index];
+				PointValues[NumVertexPoints + Index] =
+					(VertexValues.IsValidIndex(Corners[0]) && VertexValues.IsValidIndex(Corners[1]) && VertexValues.IsValidIndex(Corners[2])) ?
+					Interpolate(VertexValues[Corners[0]], VertexValues[Corners[1]], VertexValues[Corners[2]], BarycentricCoords[Index]) :
+					AttributeType(0);
+			});
+
+		return PointValues;
+	}
+
 	/**
 	* Copy the vertex attributes of the collection over to the generated points
 	* a point made from a vertex takes its value as is, a point scattered on a face interpolates the three corners
@@ -271,33 +314,11 @@ namespace UE::Dataflow::Private
 			{
 				const TManagedArray<float>& FloatAttr = InCollection.GetAttribute<float>(Attr, FGeometryCollection::VerticesGroup);
 
-				TArray<float> PointFloatAttributes;
-				PointFloatAttributes.Reserve(VertexIndices.Num() + FaceIndices.Num());
-
-				for (int32 Index = 0; Index < VertexIndices.Num(); ++Index)
-				{
-					float FloatValue = 0.0f;
-					if (FloatAttr.IsValidIndex(VertexIndices[Index]))
+				const TArray<float> PointFloatAttributes = GatherVertexAttributeToPoints(FloatAttr, VertexIndices, FaceIndices, BarycentricCoords,
+					[](float Value0, float Value1, float Value2, const FVector3f& Bary)
 					{
-						FloatValue = FloatAttr[VertexIndices[Index]];
-					}
-					PointFloatAttributes.Add(FloatValue);
-				}
-
-				for (int32 Index = 0; Index < FaceIndices.Num(); ++Index)
-				{
-					float FloatValue = 0.0f;
-					const FIntVector Indices = FaceIndices[Index];
-					if (FloatAttr.IsValidIndex(Indices[0]) && FloatAttr.IsValidIndex(Indices[1]) && FloatAttr.IsValidIndex(Indices[2]))
-					{
-						const float Value0 = FloatAttr[Indices[0]];
-						const float Value1 = FloatAttr[Indices[1]];
-						const float Value2 = FloatAttr[Indices[2]];
-						const FVector3f Bary = BarycentricCoords[Index];
-						FloatValue = (Value0 * Bary.X + Value1 * Bary.Y + Value2 * Bary.Z);
-					}
-					PointFloatAttributes.Add(FloatValue);
-				}
+						return Value0 * Bary.X + Value1 * Bary.Y + Value2 * Bary.Z;
+					});
 
 				if (!PointFacadeOutPoints.AddFloatAttribute(Attr, PointFloatAttributes))
 				{
@@ -308,33 +329,11 @@ namespace UE::Dataflow::Private
 			{
 				const TManagedArray<int32>& IntAttr = InCollection.GetAttribute<int32>(Attr, FGeometryCollection::VerticesGroup);
 
-				TArray<int32> PointInt32Attributes;
-				PointInt32Attributes.Reserve(VertexIndices.Num() + FaceIndices.Num());
-
-				for (int32 Index = 0; Index < VertexIndices.Num(); ++Index)
-				{
-					int32 Int32Value = 0;
-					if (IntAttr.IsValidIndex(VertexIndices[Index]))
+				const TArray<int32> PointInt32Attributes = GatherVertexAttributeToPoints(IntAttr, VertexIndices, FaceIndices, BarycentricCoords,
+					[](int32 Value0, int32 Value1, int32 Value2, const FVector3f& Bary)
 					{
-						Int32Value = IntAttr[VertexIndices[Index]];
-					}
-					PointInt32Attributes.Add(Int32Value);
-				}
-
-				for (int32 Index = 0; Index < FaceIndices.Num(); ++Index)
-				{
-					int32 Int32Value = 0;
-					const FIntVector Indices = FaceIndices[Index];
-					if (IntAttr.IsValidIndex(Indices[0]) && IntAttr.IsValidIndex(Indices[1]) && IntAttr.IsValidIndex(Indices[2]))
-					{
-						const int32 Value0 = IntAttr[Indices[0]];
-						const int32 Value1 = IntAttr[Indices[1]];
-						const int32 Value2 = IntAttr[Indices[2]];
-						const FVector3f Bary = BarycentricCoords[Index];
-						Int32Value = int32(Value0 * Bary.X + Value1 * Bary.Y + Value2 * Bary.Z);
-					}
-					PointInt32Attributes.Add(Int32Value);
-				}
+						return int32(Value0 * Bary.X + Value1 * Bary.Y + Value2 * Bary.Z);
+					});
 
 				if (!PointFacadeOutPoints.AddIntAttribute(Attr, PointInt32Attributes))
 				{
@@ -345,33 +344,14 @@ namespace UE::Dataflow::Private
 			{
 				const TManagedArray<bool>& BoolAttr = InCollection.GetAttribute<bool>(Attr, FGeometryCollection::VerticesGroup);
 
-				TArray<bool> PointBoolAttributes;
-				PointBoolAttributes.Reserve(VertexIndices.Num() + FaceIndices.Num());
-
-				for (int32 Index = 0; Index < VertexIndices.Num(); ++Index)
-				{
-					bool BoolValue = false;
-					if (BoolAttr.IsValidIndex(VertexIndices[Index]))
+				const TArray<bool> PointBoolAttributes = GatherVertexAttributeToPoints(BoolAttr, VertexIndices, FaceIndices, BarycentricCoords,
+					[](bool bValue0, bool bValue1, bool bValue2, const FVector3f& Bary)
 					{
-						BoolValue = BoolAttr[VertexIndices[Index]];
-					}
-					PointBoolAttributes.Add(BoolValue);
-				}
-
-				for (int32 Index = 0; Index < FaceIndices.Num(); ++Index)
-				{
-					bool BoolValue = false;
-					const FIntVector Indices = FaceIndices[Index];
-					if (BoolAttr.IsValidIndex(Indices[0]) && BoolAttr.IsValidIndex(Indices[1]) && BoolAttr.IsValidIndex(Indices[2]))
-					{
-						const float Value0 = BoolAttr[Indices[0]] ? 1.0f : 0.0f;
-						const float Value1 = BoolAttr[Indices[1]] ? 1.0f : 0.0f;
-						const float Value2 = BoolAttr[Indices[2]] ? 1.0f : 0.0f;
-						const FVector3f Bary = BarycentricCoords[Index];
-						BoolValue = ((Value0 * Bary.X + Value1 * Bary.Y + Value2 * Bary.Z) >= 0.5f);
-					}
-					PointBoolAttributes.Add(BoolValue);
-				}
+						const float Value0 = bValue0 ? 1.0f : 0.0f;
+						const float Value1 = bValue1 ? 1.0f : 0.0f;
+						const float Value2 = bValue2 ? 1.0f : 0.0f;
+						return ((Value0 * Bary.X + Value1 * Bary.Y + Value2 * Bary.Z) >= 0.5f);
+					});
 
 				if (!PointFacadeOutPoints.AddBoolAttribute(Attr, PointBoolAttributes))
 				{
@@ -382,33 +362,11 @@ namespace UE::Dataflow::Private
 			{
 				const TManagedArray<FVector3f>& VectorAttr = InCollection.GetAttribute<FVector3f>(Attr, FGeometryCollection::VerticesGroup);
 
-				TArray<FVector3f> PointVec3fAttributes;
-				PointVec3fAttributes.Reserve(VertexIndices.Num() + FaceIndices.Num());
-
-				for (int32 Index = 0; Index < VertexIndices.Num(); ++Index)
-				{
-					FVector3f Vec3fValue(0);
-					if (VectorAttr.IsValidIndex(VertexIndices[Index]))
+				const TArray<FVector3f> PointVec3fAttributes = GatherVertexAttributeToPoints(VectorAttr, VertexIndices, FaceIndices, BarycentricCoords,
+					[](const FVector3f& Value0, const FVector3f& Value1, const FVector3f& Value2, const FVector3f& Bary)
 					{
-						Vec3fValue = VectorAttr[VertexIndices[Index]];
-					}
-					PointVec3fAttributes.Add(Vec3fValue);
-				}
-
-				for (int32 Index = 0; Index < FaceIndices.Num(); ++Index)
-				{
-					FVector3f Vec3fValue(0);
-					const FIntVector Indices = FaceIndices[Index];
-					if (VectorAttr.IsValidIndex(Indices[0]) && VectorAttr.IsValidIndex(Indices[1]) && VectorAttr.IsValidIndex(Indices[2]))
-					{
-						const FVector3f Value0 = VectorAttr[Indices[0]];
-						const FVector3f Value1 = VectorAttr[Indices[1]];
-						const FVector3f Value2 = VectorAttr[Indices[2]];
-						const FVector3f Bary = BarycentricCoords[Index];
-						Vec3fValue = (Value0 * Bary.X + Value1 * Bary.Y + Value2 * Bary.Z);
-					}
-					PointVec3fAttributes.Add(Vec3fValue);
-				}
+						return Value0 * Bary.X + Value1 * Bary.Y + Value2 * Bary.Z;
+					});
 
 				if (!PointFacadeOutPoints.AddVector3Attribute(Attr, PointVec3fAttributes))
 				{
@@ -681,6 +639,7 @@ void FDataflowCollectionVerticesToPointsNode_v2::Evaluate(UE::Dataflow::FContext
 					float TotalScatterWeight = 0.f;
 					double TotalWeightedArea = 0.0;
 					double TotalScatterArea = 0.0;
+					UE::Geometry::FAxisAlignedBox3d ScatterBounds = UE::Geometry::FAxisAlignedBox3d::Empty();
 
 					const TManagedArray<FTransform3f>& BoneTransforms = InCollection.GetAttribute<FTransform3f>(FGeometryCollection::TransformAttribute, FGeometryCollection::TransformGroup);
 					for (int32 Idx = 0; Idx < BoneTransforms.Num(); ++Idx)
@@ -720,6 +679,11 @@ void FDataflowCollectionVerticesToPointsNode_v2::Evaluate(UE::Dataflow::FContext
 									TotalScatterWeight += float(AreaTriangleABC) * MaxWeight;
 									TotalWeightedArea += AreaTriangleABC * double((CornerWeights.X + CornerWeights.Y + CornerWeights.Z) / 3.f);
 									TotalScatterArea += AreaTriangleABC;
+
+									// only the triangles we can really scatter on, so the bounds cover where the points will land
+									ScatterBounds.Contain(VertexA);
+									ScatterBounds.Contain(VertexB);
+									ScatterBounds.Contain(VertexC);
 								}
 							}
 						}
@@ -751,12 +715,42 @@ void FDataflowCollectionVerticesToPointsNode_v2::Evaluate(UE::Dataflow::FContext
 						BarycentricCoords.Reserve(NumPointsToScatter);
 
 						// spacing we would get if the points were perfectly spread over the surface
-						// it sizes the grid cells and bounds how far we bother looking for a neighbour
+						// it sizes the octree leaves and bounds how far we bother looking for a neighbour
 						// this comes from the area we actually scatter on and not from the weighted one,
 						// a map that is dark everywhere lowers the weighted area and the point count together and the points end up further apart, not closer
 						const double IdealSpacing = (NumPointsToScatter > 0 && TotalScatterArea > 0.0) ? FMath::Sqrt(TotalScatterArea / double(NumPointsToScatter)) : 1.0;
-						const float SearchRadius = float(3.0 * IdealSpacing);
-						UE::Geometry::TPointHashGrid3f<int32> PointGrid(float(IdealSpacing), INDEX_NONE);
+						const double SearchRadius = 3.0 * IdealSpacing;
+
+						// a sparse octree rather than a uniform grid: the points land on a surface, so most of a query ball is empty space,
+						// and a grid charges for every cell the ball covers whether or not anything is in it. the octree only holds cells that
+						// exist and drops a whole subtree as soon as its box is further away than the nearest point found so far
+						//
+						// we fill it one point at a time, so cells have to split as they fill. the depth is only a floor on how small
+						// a cell may get, the point budget is what the leaves actually settle on
+						//
+						// the budget trades the two halves of a query against each other: a smaller one leaves more cells to reject
+						// by their box, a larger one leaves more points to measure once a cell is kept. rejecting boxes measured as
+						// the heavier half, so the leaves are deliberately fatter than one point
+						UE::Geometry::FSparseDynamicPointOctree3 PointOctree;
+						PointOctree.MaxTreeDepth = 6;
+						PointOctree.MaxPointsPerCell = 16;
+
+						// a root cell is addressed by an int32, and a point past that range is clamped onto the last index
+						// rather than rejected, which later leaves the range walk in a loop it cannot come out of
+						//
+						// the index is taken from the absolute coordinate, so the octree is fed positions measured from the middle
+						// of the scatter bounds: what it has to index is then the size of the region, never how far it sits from
+						// the origin. distances are handed back in collection space, which translating cannot change
+						const FVector3d OctreeOrigin = ScatterBounds.Center();
+
+						// the region can still be wide next to a spacing a density map has driven right down, so put a floor
+						// under the root size as well. between the two the root index stays six orders inside the type
+						const double MaxScatterExtent = ScatterBounds.MaxDim();
+						const double MinRootDimension = (MaxScatterExtent > 0.0) ? MaxScatterExtent / 1.0e6 : 0.0;
+						PointOctree.RootDimension = FMath::Max(IdealSpacing * 8.0, MinRootDimension);
+
+						// handed to every query so the traversal queue is allocated once instead of once per candidate
+						TArray<const UE::Geometry::FSparsePointOctreeCell*> OctreeQueryBuffer;
 
 						int32 IdxDraw = 0;
 						while (IdxDraw < MaxDraws && FacePoints.Num() < NumPointsToScatter)
@@ -805,12 +799,19 @@ void FDataflowCollectionVerticesToPointsNode_v2::Evaluate(UE::Dataflow::FContext
 								bool bHasNeighbour = false;
 								if (FacePoints.Num() > 0)
 								{
-									const TPair<int32, float> Nearest = PointGrid.FindNearestInRadius(CandidatePoint, SearchRadius,
-										[&FacePoints, &CandidatePoint](const int32& PointIndex) { return FVector3f::DistSquared(FacePoints[PointIndex], CandidatePoint); });
-									if (Nearest.Key != INDEX_NONE)
+									// the distance itself stays in float so the score ranks candidates exactly as the hash grid did,
+									// only the octree's own cell pruning runs in double
+									const auto DistanceSqFunc = [&FacePoints, &CandidatePoint](int32 PointIndex) -> double
+									{
+										return double(FVector3f::DistSquared(FacePoints[PointIndex], CandidatePoint));
+									};
+
+									const int32 NearestIndex = PointOctree.FindClosestPoint(FVector3d(CandidatePoint) - OctreeOrigin, SearchRadius,
+										[](int32) { return true; }, DistanceSqFunc, &OctreeQueryBuffer);
+									if (NearestIndex != INDEX_NONE)
 									{
 										bHasNeighbour = true;
-										DistanceSq = Nearest.Value;
+										DistanceSq = FVector3f::DistSquared(FacePoints[NearestIndex], CandidatePoint);
 									}
 								}
 
@@ -839,7 +840,10 @@ void FDataflowCollectionVerticesToPointsNode_v2::Evaluate(UE::Dataflow::FContext
 							BarycentricCoords.Add(BestBary);
 							FaceIndices.Add(BestTriangle);
 							const int32 NewPointIndex = FacePoints.Add(BestPoint);
-							PointGrid.InsertPointUnsafe(NewPointIndex, BestPoint);
+							// _DynamicExpand and not InsertPoint: the plain insert only ever descends one level, so filling the tree
+							// point by point leaves everything added early sitting in a coarse cell that every later query has to walk
+							PointOctree.InsertPoint_DynamicExpand(NewPointIndex,
+								[&FacePoints, &OctreeOrigin](int32 PointIndex) { return FVector3d(FacePoints[PointIndex]) - OctreeOrigin; });
 						}
 					}
 				}
