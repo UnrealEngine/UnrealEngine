@@ -85,6 +85,7 @@
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
+#include "MetaData/Write/EntityMetaDataRecordWriter.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #endif
 
@@ -147,7 +148,7 @@ namespace UE::EntityConfig
 	static bool bPackageStructuredMetadataEnabled = false;
 	static FAutoConsoleVariableRef CVarPackageStructuredMetadataEnabled(
 		TEXT("Entity.PackageStructuredMetadataEnabled"), bPackageStructuredMetadataEnabled,
-		TEXT("Whether saving an entity stores what its components contribute (for now the local transform) in the package structured metadata."));
+		TEXT("Whether saving an entity also stores its entity metadata (what editor tools need to show it without loading its package) in the package's structured metadata."));
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -4276,35 +4277,22 @@ void entity::GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Con
 
 	const entity* Entity = CastChecked<entity>(Context.GetObject());
 
-	// A saved entity is not necessarily initialized (prefab CDOs, archetypes), so its serialized list can still hold what
-	// entity::Initialize removes: invalid entries, reinstanced classes, repeats and several components of one key type, of which
-	// Initialize keeps the last. Filter the same way, so each component the loaded entity keeps contributes once. Transient components
-	// (e.g. an injected replication_component) are not saved, so the loaded entity does not have them either.
-	TArray<const component*, TInlineAllocator<16>> Contributors;
-	TMap<const UClass*, int32, TInlineSetAllocator<16>> ContributorIndexByKeyType;
-	FEntitySerializedDataAccess::ForEachComponent(Entity, [&Contributors, &ContributorIndexByKeyType](component* Component)
+	// Entity metadata is written on the game thread only: the override record reads the entity's components and archetype chain, which the
+	// game thread owns, and calls into Verse and uses caches, game thread only. UPackage::SaveAsync harvests a package without a map on a
+	// task worker, so none of its entity packages gets metadata (map packages are harvested on the game thread). UPackage::SaveConcurrent
+	// harvests in a ParallelFor, on workers and on the game thread for the iterations it runs itself, so it writes the metadata of some of its
+	// entity packages and not of the others. A package saved without it has no package marker, so the scan flags its entities
+	// MetaDataUnreadable and they read Unavailable rather than as inheriting everything.
+	// No editor workflow saves entity packages off the game thread.
+	// @todo_sg_metadata Saves off the game thread write no entity metadata: support them before the feature is enabled by default. The save queries exist only inside this hook and on its thread, so build the record on the game thread before the harvest (PreSave) and only check it against the queries and add it here.
+	if (!IsInGameThread())
 	{
-		if (IsValid(Component) && Component->IsA<component>() && !Component->HasAnyFlags(RF_Transient)
-			&& !Component->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
-		{
-			const UClass* KeyType = Component->GetComponentKeyType();
-			if (const int32* Index = ContributorIndexByKeyType.Find(KeyType))
-			{
-				Contributors[*Index] = Component;
-			}
-			else
-			{
-				ContributorIndexByKeyType.Add(KeyType, Contributors.Add(Component));
-			}
-		}
-		return EIteration::Continue;
-	}, /*bSkipValidCheck*/ true);
-
-	// Each component adds what it needs to be represented without loading the package
-	for (const component* Component : Contributors)
-	{
-		Component->GetEntityPackageStructuredMetadata(Context);
+		UE_LOGF(LogEntity, Warning, "Package '%ls' was saved off the game thread, so it holds no entity metadata: its entities read Unavailable until it is saved on the game thread.", *Context.GetPackage()->GetName());
+		return;
 	}
+
+	// The entity's metadata: its override record, and the package marker on the package's outermost entities (UE::EntityMetaData::Write::ContributeEntityMetaData)
+	UE::EntityMetaData::Write::ContributeEntityMetaData(*Entity, Context);
 }
 
 /**

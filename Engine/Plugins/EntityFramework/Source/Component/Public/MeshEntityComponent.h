@@ -263,6 +263,7 @@ namespace verse {
 		/////////////////////////////////////////////////////////////////////////////////
 		// FN1 Internal Extensions BEGIN
 
+		// Mirrored by FEntityMetaDataMeshComponentValues (MeshComponentMetaData.h): logic added to one of these getters must be added there too.
 		int64 GetTranslucencySortPriority() const { return TranslucencySortPriority.Get(); }
 		bool GetAffectDynamicIndirectLighting() const { return AffectDynamicIndirectLighting.Get(); }
 		bool GetAffectIndirectLightingWhileHidden() const { return AffectIndirectLightingWhileHidden.Get(); }
@@ -284,6 +285,7 @@ namespace verse {
 		bool GetVisibleInReflections() const { return VisibleInReflections.Get(); }
 		bool GetVisibleInRayTracing() const { return VisibleInRayTracing.Get(); }
 		Edetail_mode GetDetailMode() const { return DetailMode.Get(); }
+		/** The saved Enabled (Enable, Disable): whether the mesh may be added to the world (UE::SceneGraph::MeshVisualization::ShouldAddToWorld). */
 		bool GetEnabled() const { return Enabled.Get(); }
 
 		UE_API void SetTranslucencySortPriority(int64 InTranslucencySortPriority);
@@ -534,6 +536,10 @@ namespace verse {
 	private:
 		// Reaches the private material cache helper below on behalf of the implementations, through its protected forwarder.
 		friend struct ::FMeshEntityComponentBaseImpl;
+		// Builds this component's entity metadata payload mappings. Only VisibleInternal, which is not public, is named with
+		// GET_MEMBER_NAME_CHECKED, so its name is checked at compile time; every field, VisibleInternal included, matches a property of the
+		// same name, which the mapping's record validation checks.
+		friend struct FMeshComponentRecordMappings;
 
 		TVal<::FBoundedBox> CachedLocalBounds;
 

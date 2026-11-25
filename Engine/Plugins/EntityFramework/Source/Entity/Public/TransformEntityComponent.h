@@ -179,11 +179,29 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/**
-	 * Adds the entity's LOCAL transform as an FEntityTransformMetadata, with the origin entity it is relative to when it has one. Local, unlike
-	 * the world-space fragment staged on the Mass entity, so the entry stays valid when a parent or origin entity is moved and resaved in another
-	 * package: readers recompose the world transform from the entity it is relative to. Origins that are not entities are baked (see the struct).
+	 * The Verse-declared name of the property holding the entity's LOCAL transform, which entity metadata records for this component (see
+	 * TransformComponentMetaData.h).
+	 *
+	 * Results:
+	 *   - the Verse name, not the reflected one (a Verse property is reflected under a mangled name), so FindPropertyByName finds nothing;
+	 *   - resolve it with UE::EntityMetaData::Rules::FindPropertyByVerseName;
+	 *   - compare it with a record key through UE::EntityMetaData::Rules::GetVerseNameOfRecordKey.
+	 *
+	 * Why local: unlike the world-space fragment staged on the Mass entity, the metadata stays valid when a parent is moved and resaved in
+	 * another package: readers recompose the world transform from the parent chain.
 	 */
-	ENTITY_API virtual void GetEntityPackageStructuredMetadata(FPackageStructuredMetadataContext& Context) const override;
+	ENTITY_API static FName GetLocalTransformVerseName();
+
+	/**
+	 * The Verse-declared name of the property holding the entity's origin. Entity metadata does not record the origin, only whether a level
+	 * saved a value for it (FEntityMetaDataComposedComponent::IsUnrecordedValueSet).
+	 *
+	 * Results:
+	 *   - the Verse name, not the reflected one (a Verse property is reflected under a mangled name), so FindPropertyByName finds nothing;
+	 *   - resolve it with UE::EntityMetaData::Rules::FindPropertyByVerseName;
+	 *   - compare it with a record key through UE::EntityMetaData::Rules::GetVerseNameOfRecordKey.
+	 */
+	ENTITY_API static FName GetOriginVerseName();
 #endif // WITH_EDITORONLY_DATA
 
 	ENTITY_API FTransform GetDependentTransform() const;

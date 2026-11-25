@@ -8,8 +8,9 @@
 #include "EntityTransformMetadata.generated.h"
 
 /**
- * An entity's transform in its package structured metadata (see transform_component::GetEntityPackageStructuredMetadata): enough to
- * recompose its world transform without loading it, as LocalTransform * the world transform it is relative to.
+ * An entity's transform in its package structured metadata, as transform_component used to write it: enough to recompose its world
+ * transform without loading it, as LocalTransform * the world transform it is relative to. No longer written: the entity's override record
+ * holds the transform (MakeTransformComponentRecordRules); kept only for its remaining readers.
  * - Origin set (entity_origin): relative to the world transform of Origin's relevant transform component, resolved like the parent's:
  *   Origin's own entry, or its nearest ancestor's when Origin has no transform component.
  * - Origin null: relative to the world transform of the parent's relevant transform component (the nearest ancestor with a

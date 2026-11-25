@@ -275,13 +275,9 @@ void UEntityWorldMetaData::ApplySavedPackage(FName PackageName, const FString& F
 	UE::EntityMetaData::FScanOptions Options;
 	Options.ClassProvider = UEntityClassMetaData::Get();
 
-	// The objects that were just saved are what the file holds; the file is read only when the package is no longer clean
+	// What the file holds: the file the save wrote is read (ReadPackageContents waits for the save's pending asynchronous writes)
 	UE::EntityMetaData::FPackageContents Contents;
-	if (const UPackage* SavedPackage = UE::EntityMetaData::FindCleanLoadedPackage(PackageName))
-	{
-		UE::EntityMetaData::GatherLivePackageContents(*SavedPackage, PackageName, Options, Contents);
-	}
-	else if (!UE::EntityMetaData::ReadPackageContents(Filename, PackageName, Options, Contents))
+	if (!UE::EntityMetaData::ReadPackageContents(Filename, PackageName, Options, Contents))
 	{
 		return;
 	}

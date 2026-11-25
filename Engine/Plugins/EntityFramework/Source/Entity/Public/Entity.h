@@ -665,10 +665,13 @@ public:
 #if WITH_EDITORONLY_DATA
 public:
 	/**
-	 * Stores what is needed to represent this entity without loading its package: whatever each component contributes through
-	 * component::GetEntityPackageStructuredMetadata, for example the FEntityTransformMetadata of the transform component.
-	 * Writes nothing unless Entity.PackageStructuredMetadataEnabled is set. Static hook dispatched through
-	 * UClass::CallGetPackageStructuredMetadata; the entity is Context.GetObject().
+	 * Stores this entity's entity metadata (what editor tools need to show it without loading its package) in the package's structured metadata:
+	 * its override record and the package marker (UE::EntityMetaData::Write::ContributeEntityMetaData). The record says what this inheritance
+	 * level added, removed and overrode on its components and child entities, including the transform component's local transform and the
+	 * mesh component's materials and visualization; the marker goes on the package's outermost entities.
+	 *
+	 * Writes nothing unless Entity.PackageStructuredMetadataEnabled is set, nor off the game thread (SaveConcurrent / SaveAsync; a warning
+	 * names each package skipped). Static hook dispatched through UClass::CallGetPackageStructuredMetadata; the entity is Context.GetObject().
 	 */
 	ENTITY_API static void GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context);
 

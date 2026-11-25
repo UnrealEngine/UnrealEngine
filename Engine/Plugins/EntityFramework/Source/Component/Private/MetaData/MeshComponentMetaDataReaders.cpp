@@ -1,0 +1,309 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// The readers of the entity metadata a mesh_component writes on save (record rules in MeshComponentMetaData.cpp, material readers in
+// MeshComponentMetaDataMaterials.cpp). Editor only.
+//   - what a consumer reads from a composed record without the component loaded;
+//   - the component's entries in the component reader registry.
+
+#include "MetaData/MeshComponentMetaDataReaders.h"
+#include "MetaData/MeshComponentMetaData.h"
+#include "MetaData/MeshComponentMetaDataInternal.h"
+
+#if WITH_EDITORONLY_DATA
+
+#include "Assets/AssetTypes.h"
+#include "MetaData/Record/EntityMetaDataRecord.h"
+#include "MetaData/GeneratedStructs/EntityMetaDataGeneratedStructs.h"
+#include "MetaData/Read/EntityMetaDataComponentReaders.h"
+#include "MetaData/Read/EntityMetaDataReadResult.h"
+#include "MetaData/Rules/EntityMetaDataPayloadMapping.h"
+#include "MetaData/Rules/EntityMetaDataRecordRules.h"
+#include "MetaData/MeshComponentMetaDataMaterials.h"
+#include "MetaData/MeshComponentMetaDataMaterialsInternal.h"
+#include "MetaData/Record/EntityMetaDataAssetPaths.h"
+#include "MeshEntityComponent.h"
+
+namespace UE::EntityMetaData
+{
+
+/** Whether the mesh component class whose default object is InDefaults draws the asset of its Mesh wrapper (mesh_component::DrawsMeshAsset). */
+static bool DoesClassDrawMeshAsset(const verse::mesh_component& InDefaults)
+{
+	return InDefaults.DrawsMeshAsset();
+}
+
+bool Read::DrawsMeshAsset(const FEntityMetaDataComposedRecord& InRecord)
+{
+	// Asked of the class default object: a per-class declaration, which needs no initialized component and loads nothing
+	const FEntityMetaDataComposedComponent* Component = InRecord.FindComponentOfKeyType<verse::mesh_component>();
+	const verse::mesh_component* Defaults = Component != nullptr && Component->Class != nullptr ? Cast<verse::mesh_component>(Component->Class->GetDefaultObject()) : nullptr;
+	return Defaults == nullptr || DoesClassDrawMeshAsset(*Defaults);
+}
+
+void Read::ReadLiveMeshComponentValues(const verse::mesh_component& InComponent, FEntityMetaDataMeshComponentValues& Out)
+{
+	// Through the getters the live component's rendering reads: a separate path, so a test comparing the metadata with a live component
+	// does not compare the payload mapping with itself
+	Out.Enabled = InComponent.GetEnabled();
+	Out.TranslucencySortPriority = InComponent.GetTranslucencySortPriority();
+	Out.HiddenInGame = InComponent.GetHiddenInGame();
+	Out.CastShadow = InComponent.GetCastShadow();
+	Out.CastShadowAsTwoSided = InComponent.GetCastShadowAsTwoSided();
+	Out.CastHiddenShadow = InComponent.GetCastHiddenShadow();
+	Out.CastFarShadow = InComponent.GetCastFarShadow();
+	Out.CastInsetShadow = InComponent.GetCastInsetShadow();
+	Out.CastContactShadow = InComponent.GetCastContactShadow();
+	Out.AffectDynamicIndirectLighting = InComponent.GetAffectDynamicIndirectLighting();
+	Out.AffectIndirectLightingWhileHidden = InComponent.GetAffectIndirectLightingWhileHidden();
+	Out.ReceivesDecals = InComponent.GetReceivesDecals();
+	Out.NeverDistanceCull = InComponent.GetNeverDistanceCull();
+	Out.RenderCustomDepth = InComponent.GetRenderCustomDepth();
+	Out.CustomDepthStencilValue = InComponent.GetCustomDepthStencilValue();
+	Out.AffectedByLightingChannel0 = InComponent.GetAffectedByLightingChannel0();
+	Out.AffectedByLightingChannel1 = InComponent.GetAffectedByLightingChannel1();
+	Out.AffectedByLightingChannel2 = InComponent.GetAffectedByLightingChannel2();
+	Out.VisibleInReflections = InComponent.GetVisibleInReflections();
+	Out.VisibleInRayTracing = InComponent.GetVisibleInRayTracing();
+	// By value: detail_mode's values equal EDetailMode's (pinned in MeshMassVisualization.h)
+	Out.DetailMode = static_cast<EDetailMode>(InComponent.GetDetailMode());
+	Out.VisibleInternal = InComponent.IsVisible();
+}
+
+void Read::SetMeshNotFromAsset(Read::FReadResult& OutResult)
+{
+	OutResult.Status = Read::EReadStatus::Unavailable;
+	OutResult.Issues |= EIssue::MeshNotFromAsset;
+	OutResult.ResetStaleEntries();
+}
+
+bool Read::BuildMeshComponentValues(const FEntityMetaDataComposedRecord& InRecord, FEntityMetaDataMeshComponentValues& Out, TArray<FName>* OutStaleSources)
+{
+	const FEntityMetaDataComposedComponent* Component = InRecord.FindComponentOfKeyType<verse::mesh_component>();
+	const verse::mesh_component* Defaults = Component != nullptr && Component->Class != nullptr ? Cast<verse::mesh_component>(Component->Class->GetDefaultObject()) : nullptr;
+	// No mesh component, or its class is not in memory: no class defaults to seed the values from
+	if (Defaults == nullptr)
+	{
+		return false;
+	}
+	// A mapping that no longer fits would leave a field at its seed
+	if (!Rules::IsMeshVisualizationMappingUsable())
+	{
+		return false;
+	}
+
+	// A component whose values could not be read (no payload, FEntityMetaDataComposedComponent::Header unset): nothing describes it
+	const UScriptStruct* PayloadStruct = Component->Payload.GetScriptStruct();
+	const UE::EntityMetaData::Rules::FPayloadMapping* Mapping = UE::EntityMetaData::Rules::FindPayloadMapping(UE::EntityMetaData::Rules::GetMeshVisualizationMappingName());
+	if (PayloadStruct == nullptr || Mapping == nullptr)
+	{
+		return false;
+	}
+
+	// The seed is the component's value with no override at any inheritance level: its generated class's defaults, which Verse derived
+	// from the mesh asset.
+	//   - the payload holds the complete value of every source it has a field for;
+	//   - built aside so the output stays untouched when nothing can be applied.
+	FEntityMetaDataMeshComponentValues Values;
+	ReadLiveMeshComponentValues(*Defaults, Values);
+	const UE::EntityMetaData::Rules::FPayloadMappingApplyResult Applied = Mapping->ApplyTo(*PayloadStruct, Component->Payload.GetMemory(), Values);
+	if (Applied.bNotApplied)
+	{
+		return false;
+	}
+	if (OutStaleSources != nullptr)
+	{
+		for (const FName Source : Applied.FailedSources)
+		{
+			OutStaleSources->AddUnique(Source);
+		}
+	}
+	// Empty for a class that draws a mesh of its own (DrawsMeshAsset false): its wrapper's asset is not what it draws. The other values are
+	// what the record holds; the "Mesh" reader reads such a class Unavailable before this runs (SetMeshNotFromAsset)
+	Values.MeshAsset = UE::EntityMetaData::Read::GetMeshAssetPathFromRecord(InRecord);
+	Out = MoveTemp(Values);
+	return true;
+}
+
+FSoftObjectPath Read::GetMeshAssetPathFromRecord(const FEntityMetaDataComposedRecord& InRecord)
+{
+	// The mesh follows from the component's class: Verse generates one class per mesh asset and Mesh is not a var, so no level can change
+	// it in place; replacing the mesh replaces the component.
+	//   - read as the path the class default's mesh wrapper stands for, without loading the mesh (GetUEAsset would, UVerseAssetPtr::Get);
+	//   - a class drawing a mesh of its own (DrawsMeshAsset) has no asset path: its wrapper's asset is not what it draws.
+	// @todo_sg_metadata
+	// An instance holding a mesh wrapper of its own (not its class default's) reads its class default's asset, or none: the rules do not
+	// record Mesh, and the record cannot tell that instance from a component of the same class that draws no mesh.
+	const FEntityMetaDataComposedComponent* Component = InRecord.FindComponentOfKeyType<verse::mesh_component>();
+	const verse::mesh_component* Defaults = Component != nullptr && Component->Class != nullptr ? Cast<verse::mesh_component>(Component->Class->GetDefaultObject()) : nullptr;
+	if (Defaults == nullptr || !DoesClassDrawMeshAsset(*Defaults) || !Defaults->Mesh.Get().IsInitialized())
+	{
+		return FSoftObjectPath();
+	}
+	return Record::GetEffectiveAssetPath(Defaults->Mesh.Get().Get());
+}
+
+/**
+ * Where the FEntityMetaDataMeshComponentValues field InField is read from.
+ *
+ * Results:
+ *   - OutSources: the mesh_component property of the field's name, which the "MeshComponentVisualization" payload mapping copies;
+ *   - bOutFromClass: for a field the mapping excludes (MeshAsset), read from the component's class.
+ */
+static void GetMeshFieldSources(FStringView InField, TArray<FName>& OutSources, bool& bOutFromClass)
+{
+	OutSources.Reset();
+	bOutFromClass = false;
+	const FName FieldName(InField);
+	if (const Rules::FPayloadMapping* Mapping = Rules::FindPayloadMapping(Rules::GetMeshVisualizationMappingName()))
+	{
+		if (Mapping->ExcludedFields.Contains(FieldName))
+		{
+			bOutFromClass = true;
+			return;
+		}
+	}
+	OutSources.Add(FieldName);
+}
+
+/**
+ * The "Mesh" component reader's own rules (FComponentReader::RefineStatus).
+ *
+ * Steps, in this order:
+ *   - Unavailable with MeshNotFromAsset for a class that draws a mesh of its own (SetMeshNotFromAsset);
+ *   - Unavailable with RecordMappingDrift when the "MeshComponentVisualization" mapping no longer fits FEntityMetaDataMeshComponentValues or
+ *     the component (IsMeshVisualizationMappingUsable): a field could keep its seed.
+ */
+static void RefineMeshStatus(const FEntityMetaDataComposedRecord& InRecord, const FEntityMetaDataComposedComponent&, Read::FReadResult& InOutResult)
+{
+	if (!Read::DrawsMeshAsset(InRecord))
+	{
+		Read::SetMeshNotFromAsset(InOutResult);
+		return;
+	}
+	if (!Rules::IsMeshVisualizationMappingUsable())
+	{
+		// A field could keep its seed
+		InOutResult.Status = Read::EReadStatus::Unavailable;
+		InOutResult.Issues |= EIssue::RecordMappingDrift;
+		InOutResult.ResetStaleEntries();
+	}
+}
+
+/**
+ * The "MeshMaterials" component reader's own rules (FComponentReader::RefineStatus).
+ *
+ * Steps, in this order:
+ *   - Unavailable with MeshNotFromAsset for a class that draws a mesh of its own (SetMeshNotFromAsset);
+ *   - Unavailable with UnrecordedValueSet, each record path "<SlotField>.<BundleField>" in UnavailableFields, when a slot's wrapper holds a property
+ *     bundle.
+ *
+ * Why the bundle rule: the runtime sets its members on the slot's MID, but the record does not hold them, so the slot's values would lack
+ * them (GetUnrecordedMaterialParameterFields, KEB_MaterialBundleMembersNotRecorded).
+ */
+static void RefineMeshMaterialsStatus(const FEntityMetaDataComposedRecord& InRecord, const FEntityMetaDataComposedComponent&, Read::FReadResult& InOutResult)
+{
+	if (!Read::DrawsMeshAsset(InRecord))
+	{
+		Read::SetMeshNotFromAsset(InOutResult);
+		return;
+	}
+	TArray<FEntityMetaDataRecordPath> Unrecorded;
+	Read::GetUnrecordedMaterialParameterFields(InRecord, Unrecorded);
+	if (!Unrecorded.IsEmpty())
+	{
+		InOutResult.Status = Read::EReadStatus::Unavailable;
+		InOutResult.Issues |= EIssue::UnrecordedValueSet;
+		InOutResult.ResetStaleEntries();
+		InOutResult.UnavailableFields.Append(Unrecorded);
+	}
+}
+
+/**
+ * The "Mesh" component reader, of FEntityMetaDataMeshComponentValues.
+ *
+ * Results:
+ *   - FindComponent: the record's mesh component (FindComponentOfKeyType of verse::mesh_component);
+ *   - Read: BuildMeshComponentValues, with the stale sources it reports;
+ *   - GetFieldSources: each field from the sources the "MeshComponentVisualization" payload mapping gives it, MeshAsset from the
+ *     component's class (GetMeshFieldSources);
+ *   - IsFieldUsed: the visualization fields (IsMeshVisualizationField);
+ *   - RefineStatus: SetMeshNotFromAsset for a class that draws a mesh of its own, then RecordMappingDrift when the mapping no longer fits (RefineMeshStatus).
+ *
+ * Who calls each member:
+ *   - ReadComponentValues: GetValuesStruct, FindComponent, IsFieldUsed, RefineStatus, Read;
+ *   - the viewer's grid: GetFieldSources, and GetValuesStruct, FindComponent, Read for the values of each level;
+ *   - tools and dumps (the dev commands, the resolved tree dump, the tests' store descriptions): Name, and GetValuesStruct, FindComponent,
+ *     Read;
+ *   - RegisterComponentReader: Name, to replace the reader of that name (a module reloaded).
+ *
+ * Why only the "Mesh" reader has GetFieldSources: BuildMeshComponentValues is the only read that reports sources whose values may differ
+ * from loading.
+ */
+static Read::FComponentReader MakeMeshReader()
+{
+	Read::FComponentReader MeshReader;
+	MeshReader.Name = FName(TEXT("Mesh"));
+	MeshReader.GetValuesStruct = &FEntityMetaDataMeshComponentValues::StaticStruct;
+	MeshReader.FindComponent = [](const FEntityMetaDataComposedRecord& InRecord)
+	{
+		return InRecord.FindComponentOfKeyType<verse::mesh_component>();
+	};
+	MeshReader.Read = [](const FEntityMetaDataComposedRecord& InRecord, void* OutValues, TArray<FName>* OutStaleSources)
+	{
+		return Read::BuildMeshComponentValues(InRecord, *static_cast<FEntityMetaDataMeshComponentValues*>(OutValues), OutStaleSources);
+	};
+	MeshReader.GetFieldSources = &GetMeshFieldSources;
+	MeshReader.IsFieldUsed = [](const UClass&, FName InField)
+	{
+		return Read::IsMeshVisualizationField(InField);
+	};
+	MeshReader.RefineStatus = &RefineMeshStatus;
+	return MeshReader;
+}
+
+/**
+ * The "MeshMaterials" component reader, of FEntityMetaDataMeshComponentMaterials.
+ *
+ * Results:
+ *   - FindComponent: the record's mesh component (FindComponentOfKeyType of verse::mesh_component);
+ *   - Read: BuildMeshComponentMaterials;
+ *   - no GetFieldSources, as its read reports no stale source;
+ *   - IsFieldUsed: the material slot fields (IsMeshMaterialField);
+ *   - RefineStatus: SetMeshNotFromAsset for a class that draws a mesh of its own, then UnrecordedValueSet for a wrapper holding a property bundle (RefineMeshMaterialsStatus).
+ *
+ * Who calls each member:
+ *   - ReadComponentValues: GetValuesStruct, FindComponent, IsFieldUsed, RefineStatus, Read;
+ *   - the viewer's grid: GetValuesStruct, FindComponent, Read for the values of each level;
+ *   - tools and dumps (the dev commands, the resolved tree dump, the tests' store descriptions): Name, and GetValuesStruct, FindComponent,
+ *     Read;
+ *   - RegisterComponentReader: Name, to replace the reader of that name (a module reloaded).
+ */
+static Read::FComponentReader MakeMaterialsReader()
+{
+	Read::FComponentReader MaterialsReader;
+	MaterialsReader.Name = FName(TEXT("MeshMaterials"));
+	MaterialsReader.GetValuesStruct = &FEntityMetaDataMeshComponentMaterials::StaticStruct;
+	MaterialsReader.FindComponent = [](const FEntityMetaDataComposedRecord& InRecord)
+	{
+		return InRecord.FindComponentOfKeyType<verse::mesh_component>();
+	};
+	MaterialsReader.Read = [](const FEntityMetaDataComposedRecord& InRecord, void* OutValues, TArray<FName>* OutStaleSources)
+	{
+		return Read::BuildMeshComponentMaterials(InRecord, *static_cast<FEntityMetaDataMeshComponentMaterials*>(OutValues));
+	};
+	MaterialsReader.IsFieldUsed = &Read::IsMeshMaterialField;
+	MaterialsReader.RefineStatus = &RefineMeshMaterialsStatus;
+	return MaterialsReader;
+}
+
+/** The mesh component's entries in the registry of component readers, at the module's static initialization. */
+static const bool bComponentReadersRegistered = []()
+{
+	Read::RegisterComponentReader(MakeMeshReader());
+	Read::RegisterComponentReader(MakeMaterialsReader());
+	return true;
+}();
+
+} // namespace UE::EntityMetaData
+
+#endif // WITH_EDITORONLY_DATA
