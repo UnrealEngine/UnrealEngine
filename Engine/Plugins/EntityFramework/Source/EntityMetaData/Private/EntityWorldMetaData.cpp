@@ -11,7 +11,6 @@
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityClassMetaData.h"
-#include "EntityMetaDataDump.h"
 #include "EntityMetaDataEnabledForTests.h"
 #include "EntityMetaDataLog.h"
 #include "EntityMetaDataPackageScan.h"
@@ -37,35 +36,6 @@
 
 namespace UE::EntityMetaData::Private
 {
-	static void DumpWorldMetaData(const TArray<FString>& Args, UWorld* World)
-	{
-		const UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(World);
-		if (!MetaData)
-		{
-			LogNoWorldMetaData(World);
-			return;
-		}
-
-		const UE::EntityMetaData::FEntityMetaDataStore& Store = MetaData->GetStore();
-		TStringBuilder<4096> Text;
-		DumpStore(Store, GetPathNameSafe(World), Text);
-		const FString Filename = WriteDumpFile(GetNameSafe(World), Text);
-		UE_LOGF(LogEntityMetaData, Display, "Entity metadata of '%ls': %d entities, dumped to '%ls'",
-			*GetNameSafe(World), Store.Num(), Filename.IsEmpty() ? TEXT("<failed to write>") : *Filename);
-
-		if (Args.Contains(TEXT("-log")))
-		{
-			LogStore(Store, FString::Printf(TEXT("Entity metadata of %s"), *GetNameSafe(World)));
-		}
-	}
-
-	static FAutoConsoleCommandWithWorldAndArgs CmdDumpWorldMetaData(
-		TEXT("SceneGraph.EntityMetaData.Dump"),
-		TEXT("Writes the entity metadata UEntityWorldMetaData holds for the world to Saved/EntityMetaData: every entity sorted by path with its")
-		TEXT(" parent, package, class, flags and metadata, and the source of each package. -log also logs the entity tree."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&DumpWorldMetaData)
-	);
-
 	static void RefreshWorldMetaData(UWorld* World)
 	{
 		UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(World);
