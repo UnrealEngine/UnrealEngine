@@ -49,6 +49,9 @@ public:
 		_PhaseCount = 1;
 		_RenderOnPhase = true;
 		_RenderOnInvalidation = false;
+#if WITH_EDITOR
+		_bWarnOnInvalidSize = true;
+#endif
 	}
 	SLATE_DEFAULT_SLOT(FArguments, Content)
 		SLATE_ARGUMENT(bool, RenderOnPhase)

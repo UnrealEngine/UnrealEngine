@@ -85,6 +85,7 @@ public:
 	SLATE_BEGIN_ARGS(SObjectTableRow<ItemType>)
 		:_bAllowDragging(true)
 		,_bAllowDragDrop(false)
+		,_bAllowKeepPreselectedItems(true)
 	{}
 		SLATE_ARGUMENT(bool, bAllowDragging)
 		SLATE_ARGUMENT(bool, bAllowDragDrop)
@@ -924,10 +925,10 @@ private:
 	bool bAllowKeepPreselectedItems = true;
 
 	/** Whether to allow dragging of this item */
-	bool bAllowDragging;
+	bool bAllowDragging = true;
 
 	/** Whether to allow drag drop operations to be performed on the list */
-	bool bAllowDragDrop;
+	bool bAllowDragDrop = false;
 
 	/** Whether or not drag was detected */
 	bool bDragWasDetected = false;

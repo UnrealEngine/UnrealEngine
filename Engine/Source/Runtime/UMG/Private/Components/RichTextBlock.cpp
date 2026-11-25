@@ -63,6 +63,7 @@ void URichTextBlock::ReleaseSlateResources(bool bReleaseChildren)
 	MyRichTextBlock.Reset();
 	StyleInstance.Reset();
 	InstanceDecorators.Empty();
+	ReplacedInstanceDecorators.Empty();
 }
 
 TSharedRef<SWidget> URichTextBlock::RebuildWidget()
@@ -148,7 +149,7 @@ void URichTextBlock::RebuildStyleInstance()
 {
 	StyleInstance = MakeShareableDeferredCleanup(new FSlateStyleSet(TEXT("RichTextStyle")));
 
-	if (TextStyleSet && TextStyleSet->GetRowStruct()->IsChildOf(FRichTextStyleRow::StaticStruct()))
+	if (TextStyleSet && TextStyleSet->GetRowStruct() && TextStyleSet->GetRowStruct()->IsChildOf(FRichTextStyleRow::StaticStruct()))
 	{
 		for (const auto& Entry : TextStyleSet->GetRowMap())
 		{
@@ -273,7 +274,7 @@ void URichTextBlock::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) co
 {
 	Super::ValidateCompiledDefaults(CompileLog);
 
-	if (TextStyleSet && !TextStyleSet->GetRowStruct()->IsChildOf(FRichTextStyleRow::StaticStruct()))
+	if (TextStyleSet && (!TextStyleSet->GetRowStruct() || !TextStyleSet->GetRowStruct()->IsChildOf(FRichTextStyleRow::StaticStruct())))
 	{
 		CompileLog.Warning(FText::Format(
 			LOCTEXT("RichTextBlock_InvalidTextStyle", "{0} Text Style Set property expects a Data Table with a Rich Text Style Row structure (currently set to {1})."), 
@@ -342,6 +343,14 @@ void URichTextBlock::SetDecorators(const TArray<TSubclassOf<URichTextBlockDecora
 {
 	DecoratorClasses = InDecoratorClasses;
 
+	// UpdateStyleData only appends decorator instances, so remove the previous ones to replace them.
+	// The text layout of a live Slate widget can use them until it is regenerated, which can be after several calls,
+	// so keep every replaced set alive until the Slate widget is released.
+	if (MyRichTextBlock.IsValid())
+	{
+		ReplacedInstanceDecorators.Append(MoveTemp(InstanceDecorators));
+	}
+	InstanceDecorators.Reset();
 	StyleInstance.Reset();
 	UpdateStyleData();
 

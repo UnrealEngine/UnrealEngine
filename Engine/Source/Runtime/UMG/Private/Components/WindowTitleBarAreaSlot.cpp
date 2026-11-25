@@ -42,7 +42,11 @@ FMargin UWindowTitleBarAreaSlot::GetPadding() const
 void UWindowTitleBarAreaSlot::SetPadding(FMargin InPadding)
 {
 	Padding = InPadding;
-	CastChecked<UWindowTitleBarArea>(Parent)->SetPadding(InPadding);
+	// Parent is null once the slot has been removed from its panel (or before it is added to one).
+	if (UWindowTitleBarArea* TitleBarArea = Cast<UWindowTitleBarArea>(Parent))
+	{
+		TitleBarArea->SetPadding(InPadding);
+	}
 }
 
 EHorizontalAlignment UWindowTitleBarAreaSlot::GetHorizontalAlignment() const
@@ -53,7 +57,11 @@ EHorizontalAlignment UWindowTitleBarAreaSlot::GetHorizontalAlignment() const
 void UWindowTitleBarAreaSlot::SetHorizontalAlignment(EHorizontalAlignment InHorizontalAlignment)
 {
 	HorizontalAlignment = InHorizontalAlignment;
-	CastChecked<UWindowTitleBarArea>(Parent)->SetHorizontalAlignment(InHorizontalAlignment);
+	// Parent is null once the slot has been removed from its panel (or before it is added to one).
+	if (UWindowTitleBarArea* TitleBarArea = Cast<UWindowTitleBarArea>(Parent))
+	{
+		TitleBarArea->SetHorizontalAlignment(InHorizontalAlignment);
+	}
 }
 
 EVerticalAlignment UWindowTitleBarAreaSlot::GetVerticalAlignment() const
@@ -64,7 +72,11 @@ EVerticalAlignment UWindowTitleBarAreaSlot::GetVerticalAlignment() const
 void UWindowTitleBarAreaSlot::SetVerticalAlignment(EVerticalAlignment InVerticalAlignment)
 {
 	VerticalAlignment = InVerticalAlignment;
-	CastChecked<UWindowTitleBarArea>(Parent)->SetVerticalAlignment(InVerticalAlignment);
+	// Parent is null once the slot has been removed from its panel (or before it is added to one).
+	if (UWindowTitleBarArea* TitleBarArea = Cast<UWindowTitleBarArea>(Parent))
+	{
+		TitleBarArea->SetVerticalAlignment(InVerticalAlignment);
+	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

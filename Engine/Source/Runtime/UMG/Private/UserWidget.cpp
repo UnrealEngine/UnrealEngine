@@ -2848,7 +2848,7 @@ void UUserWidget::UpdateCanTick()
 			{
 				for(UUserWidgetExtension* Extension : Extensions)
 				{
-					if (Extension->RequiresTick())
+					if (Extension && Extension->RequiresTick())
 					{
 						bCanTick = true;
 						break;
@@ -3410,7 +3410,7 @@ TArray<UUserWidgetExtension*> UUserWidget::GetExtensions(TSubclassOf<UUserWidget
 	TArray<UUserWidgetExtension*> Result;
 	for (UUserWidgetExtension* Extension : Extensions)
 	{
-		if (Extension->IsA(InExtensionType))
+		if (Extension && Extension->IsA(InExtensionType))
 		{
 			Result.Add(Extension);
 		}
@@ -3420,6 +3420,13 @@ TArray<UUserWidgetExtension*> UUserWidget::GetExtensions(TSubclassOf<UUserWidget
 
 UUserWidgetExtension* UUserWidget::AddExtension(TSubclassOf<UUserWidgetExtension> InExtensionType)
 {
+	// This is Blueprint callable: NewObject asserts on a null or abstract class, so fail gracefully instead.
+	if (!InExtensionType || InExtensionType->HasAnyClassFlags(CLASS_Abstract))
+	{
+		UE_LOGF(LogUMG, Warning, "AddExtension called on '%ls' with a null or abstract extension class '%ls'.", *GetName(), *GetNameSafe(InExtensionType.Get()));
+		return nullptr;
+	}
+
 	UUserWidgetExtension* Extension = NewObject<UUserWidgetExtension>(this, InExtensionType);
 	Extensions.Add(Extension);
 	if (bInitialized)
@@ -3479,11 +3486,15 @@ void UUserWidget::RemoveExtensions(TSubclassOf<UUserWidgetExtension> InExtension
 	for (int32 Index = Extensions.Num() - 1; Index >= 0; --Index)
 	{
 		UUserWidgetExtension* Extension = Extensions[Index];
-		if (Extension->IsA(InExtensionType))
+		// Extensions are UPROPERTY references and can be nulled by GC; drop those entries too.
+		if (Extension == nullptr)
+		{
+			Extensions.RemoveAtSwap(Index);
+		}
+		else if (Extension->IsA(InExtensionType))
 		{
 			LocalExtensions.Add(Extension);
 			Extensions.RemoveAtSwap(Index);
-
 		}
 	}
 

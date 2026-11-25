@@ -233,8 +233,11 @@ public:
 	{
 		for (UWidgetBlueprintGeneratedClassExtension* Extension : Extensions)
 		{
-			check(Extension);
-			Pred(Extension);
+			// The serialized array can hold a null entry, for example when the extension's class is no longer loaded.
+			if (Extension != nullptr)
+			{
+				Pred(Extension);
+			}
 		}
 		if (bIncludeSuper)
 		{

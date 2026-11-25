@@ -53,14 +53,17 @@ TSharedRef<SWidget> UWindowTitleBarArea::RebuildWidget()
 {
 	MyWindowTitleBarArea = SNew(SWindowTitleBarArea);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (bDoubleClickTogglesFullscreen)
-	{
-		WindowActionNotificationHandle = FSlateApplication::Get().RegisterOnWindowActionNotification(BIND_UOBJECT_DELEGATE(FOnWindowAction, HandleWindowAction));
-	}
-	else if (WindowActionNotificationHandle.IsValid())
+	// Always drop any previous registration first; registering twice would leave a stale handler that queues
+	// a second TOGGLE_FULLSCREEN for the same window action, cancelling out the first one.
+	if (WindowActionNotificationHandle.IsValid())
 	{
 		FSlateApplication::Get().UnregisterOnWindowActionNotification(WindowActionNotificationHandle);
 		WindowActionNotificationHandle.Reset();
+	}
+
+	if (bDoubleClickTogglesFullscreen)
+	{
+		WindowActionNotificationHandle = FSlateApplication::Get().RegisterOnWindowActionNotification(BIND_UOBJECT_DELEGATE(FOnWindowAction, HandleWindowAction));
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	MyWindowTitleBarArea->SetRequestToggleFullscreenCallback(BIND_UOBJECT_DELEGATE(FSimpleDelegate, RequestToggleFullscreen));
@@ -150,14 +153,17 @@ void UWindowTitleBarArea::SetDoubleClickTogglesFullscreen(bool InDoubleClickTogg
 {
 	bDoubleClickTogglesFullscreen = InDoubleClickTogglesFullscreen;
 
-	if (bDoubleClickTogglesFullscreen)
-	{
-		WindowActionNotificationHandle = FSlateApplication::Get().RegisterOnWindowActionNotification(BIND_UOBJECT_DELEGATE(FOnWindowAction, HandleWindowAction));
-	}
-	else if (WindowActionNotificationHandle.IsValid())
+	// Always drop any previous registration first; registering twice would leave a stale handler that queues
+	// a second TOGGLE_FULLSCREEN for the same window action, cancelling out the first one.
+	if (WindowActionNotificationHandle.IsValid())
 	{
 		FSlateApplication::Get().UnregisterOnWindowActionNotification(WindowActionNotificationHandle);
 		WindowActionNotificationHandle.Reset();
+	}
+
+	if (bDoubleClickTogglesFullscreen)
+	{
+		WindowActionNotificationHandle = FSlateApplication::Get().RegisterOnWindowActionNotification(BIND_UOBJECT_DELEGATE(FOnWindowAction, HandleWindowAction));
 	}
 }
 
@@ -180,9 +186,15 @@ void UWindowTitleBarArea::PostLoad()
 			if (WindowTitleBarAreaSlot == NULL)
 			{
 				WindowTitleBarAreaSlot = NewObject<UWindowTitleBarAreaSlot>(this);
+				WindowTitleBarAreaSlot->Parent = this;
 				WindowTitleBarAreaSlot->Content = GetContentSlot()->Content;
 				WindowTitleBarAreaSlot->Content->Slot = WindowTitleBarAreaSlot;
 				Slots[0] = WindowTitleBarAreaSlot;
+			}
+			else if (WindowTitleBarAreaSlot->Parent == nullptr)
+			{
+				// Slots converted by older versions of this code were saved without a Parent, so their setters could not reach the live layout.
+				WindowTitleBarAreaSlot->Parent = this;
 			}
 		}
 	}

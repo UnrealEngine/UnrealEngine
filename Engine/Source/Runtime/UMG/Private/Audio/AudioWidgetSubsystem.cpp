@@ -90,8 +90,10 @@ const TArray<FAssetData> UAudioWidgetSubsystem::GetBlueprintAssetData(UClass* In
 bool UAudioWidgetSubsystem::ImplementsInterface(const FAssetData& InAssetData, UClass* InInterfaceClass)
 {
 	UClass* NativeClass = UAssetRegistryHelpers::FindAssetNativeClass(InAssetData);
-	// Native interfaces can't use the BP tag system
-	if (InAssetData.GetClass()->ImplementsInterface(InInterfaceClass))
+	// Native interfaces can't use the BP tag system.
+	// GetClass() returns null when the asset's class is not loaded (e.g. its module is not loaded).
+	UClass* AssetClass = InAssetData.GetClass();
+	if (AssetClass && AssetClass->ImplementsInterface(InInterfaceClass))
 	{
 		return true;
 	}

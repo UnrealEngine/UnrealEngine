@@ -55,7 +55,9 @@ FAutoConsoleCommand GDumpTemplateSizesCommand(
 			}
 
 #if WITH_EDITOR
-			if (Cast<UBlueprint>(WidgetClass->ClassGeneratedBy)->SkeletonGeneratedClass == WidgetClass)
+			// ClassGeneratedBy is null for cooked classes loaded in an editor build.
+			const UBlueprint* GeneratedByBlueprint = Cast<UBlueprint>(WidgetClass->ClassGeneratedBy);
+			if (GeneratedByBlueprint && GeneratedByBlueprint->SkeletonGeneratedClass == WidgetClass)
 			{
 				continue;
 			}
@@ -309,7 +311,7 @@ void UWidgetBlueprintGeneratedClass::BindAnimationsStatic(UUserWidget* Instance,
 
 	for (UWidgetAnimation* Animation : InAnimations)
 	{
-		if (Animation->GetMovieScene())
+		if (Animation && Animation->GetMovieScene())
 		{
 			// Find property with the same name as the animation and assign the animation to it.
 			if (FObjectPropertyBase*const* PropPtr = InPropertyMap.Find(Animation->GetMovieScene()->GetFName()))
@@ -481,7 +483,7 @@ void UWidgetBlueprintGeneratedClass::GetNamedSlotArchetypeContent(TFunctionRef<v
 		while (BPGClass)
 		{
 			UWidgetTree* Tree = BPGClass->GetWidgetTreeArchetype();
-			if (UWidget* ContentInSlot = Tree->GetContentForSlot(SlotName))
+			if (UWidget* ContentInSlot = Tree ? Tree->GetContentForSlot(SlotName) : nullptr)
 			{
 				// Report the content in the slot, and break so we can test the next slot.
 				Predicate(SlotName, ContentInSlot);
@@ -567,7 +569,7 @@ UWidgetBlueprintGeneratedClassExtension* UWidgetBlueprintGeneratedClass::GetExte
 {
 	for (UWidgetBlueprintGeneratedClassExtension* Extension : Extensions)
 	{
-		if (Extension->IsA(InExtensionType))
+		if (Extension && Extension->IsA(InExtensionType))
 		{
 			return Extension;
 		}
@@ -593,7 +595,7 @@ void UWidgetBlueprintGeneratedClass::GetExtensions(TArray<UWidgetBlueprintGenera
 {
 	for (UWidgetBlueprintGeneratedClassExtension* Extension : Extensions)
 	{
-		if (Extension->IsA(InExtensionType))
+		if (Extension && Extension->IsA(InExtensionType))
 		{
 			OutExtensions.Add(Extension);
 		}

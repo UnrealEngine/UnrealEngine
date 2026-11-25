@@ -130,6 +130,12 @@ void UUIComponentWidgetBlueprintGeneratedClassExtension::PreConstruct(UUserWidge
 	{
 		// Set the component object in the corresponding property on the userwidget.
 		ComponentContainer->ForEachComponentTarget([UserWidgetExtension, UserWidget](const FUIComponentTarget& ComponentTarget) {
+			// The instanced component can be null, e.g. when its class failed to load; there is nothing to assign then.
+			if (ComponentTarget.GetComponent() == nullptr)
+			{
+				return;
+			}
+
 			FName ComponentPropertyName = UUIComponentContainer::GetPropertyNameForComponent(ComponentTarget.GetComponent(), ComponentTarget.GetTargetName());
 
 			FObjectPropertyBase* FoundPanelObjectProperty = FindFProperty<FObjectPropertyBase>(UserWidget->GetClass(), ComponentPropertyName);

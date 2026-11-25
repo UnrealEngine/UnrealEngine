@@ -382,7 +382,7 @@ void USpinBox::ClearMaxValue()
 // MIN SLIDER VALUE
 float USpinBox::GetMinSliderValue() const
 {
-	float ReturnVal = TNumericLimits<float>::Min();
+	float ReturnVal = TNumericLimits<float>::Lowest();
 
 	if (bOverride_MinSliderValue)
 	{

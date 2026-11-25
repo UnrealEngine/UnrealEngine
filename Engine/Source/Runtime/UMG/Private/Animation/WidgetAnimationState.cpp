@@ -321,7 +321,7 @@ void FWidgetAnimationState::OnStopped()
 	if (SharedPlaybackState)
 	{
 		TSharedPtr<FMovieSceneEntitySystemRunner> EntitySystemRunner = SharedPlaybackState->GetRunner();
-		const bool bNeedsFinalFlush = EntitySystemRunner->QueueFinalUpdate(SharedPlaybackState->GetRootInstanceHandle());
+		const bool bNeedsFinalFlush = EntitySystemRunner && EntitySystemRunner->QueueFinalUpdate(SharedPlaybackState->GetRootInstanceHandle());
 
 		// Even if our request to Finish the instance was queued, we can wait until the next flush for those effects to be seen
 		// This will most likely happen immediately anyway since the runner will keep looping until its queue is empty,
@@ -579,6 +579,10 @@ void FWidgetAnimationState::Stop()
 		return;
 	}
 
+	// OnStopped can run synchronously below and call game code that tears down the animations (e.g. TearDownAnimations),
+	// releasing the last owner of this state while Stop and OnStopped still use it.
+	const TSharedRef<FWidgetAnimationState> KeepAlive = AsShared();
+
 	PlaybackManager.SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
 
 	PlaybackManager.SetCurrentTimeOffset(0);
@@ -589,11 +593,11 @@ void FWidgetAnimationState::Stop()
 	{
 		const FRootInstanceHandle& RootInstanceHandle = SharedPlaybackState->GetRootInstanceHandle();
 		UMovieSceneEntitySystemLinker* Linker = SharedPlaybackState->GetLinker();
-		const FSequenceInstance& RootInstance = Linker->GetInstanceRegistry()->GetInstance(RootInstanceHandle);
-		if (RootInstance.HasEverUpdated())
+		// The shared playback state only references the linker weakly, so the linker (and therefore the runner) may no longer
+		// be valid while this state is still alive. In that case, stop immediately without evaluating.
+		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = SharedPlaybackState->GetRunner();
+		if (Linker && Runner && Linker->GetInstanceRegistry()->GetInstance(RootInstanceHandle).HasEverUpdated())
 		{
-			TSharedPtr<FMovieSceneEntitySystemRunner> Runner = SharedPlaybackState->GetRunner();
-
 			const FMovieSceneContext ReturnToStartContext = PlaybackManager.UpdateAtCurrentTime();
 			Runner->QueueUpdate(
 					ReturnToStartContext,
@@ -640,13 +644,14 @@ void FWidgetAnimationState::Pause()
 	// pauses correctly. (ie. audio sounds should stop/pause)
 	if (TSharedPtr<FSharedPlaybackState> SharedPlaybackState = WeakPlaybackState.Pin())
 	{
-		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = SharedPlaybackState->GetRunner();
-
-		const FMovieSceneContext PauseContext = PlaybackManager.UpdateAtCurrentTime();
-		Runner->QueueUpdate(
-				PauseContext,
-				SharedPlaybackState->GetRootInstanceHandle(),
-				ERunnerUpdateFlags::Flush);
+		if (TSharedPtr<FMovieSceneEntitySystemRunner> Runner = SharedPlaybackState->GetRunner())
+		{
+			const FMovieSceneContext PauseContext = PlaybackManager.UpdateAtCurrentTime();
+			Runner->QueueUpdate(
+					PauseContext,
+					SharedPlaybackState->GetRootInstanceHandle(),
+					ERunnerUpdateFlags::Flush);
+		}
 	}
 
 #if !NO_LOGGING
@@ -671,9 +676,10 @@ void FWidgetAnimationState::RemoveEvaluationData()
 {
 	using namespace UE::MovieScene;
 
-	if (TSharedPtr<const FSharedPlaybackState> SharedPlaybackState = WeakPlaybackState.Pin())
+	TSharedPtr<const FSharedPlaybackState> SharedPlaybackState = WeakPlaybackState.Pin();
+	UMovieSceneEntitySystemLinker* Linker = SharedPlaybackState ? SharedPlaybackState->GetLinker() : nullptr;
+	if (Linker)
 	{
-		UMovieSceneEntitySystemLinker* Linker = SharedPlaybackState->GetLinker();
 		FRootInstanceHandle RootInstanceHandle = SharedPlaybackState->GetRootInstanceHandle();
 		FSequenceInstance& RootInstance = Linker->GetInstanceRegistry()->MutateInstance(RootInstanceHandle);
 

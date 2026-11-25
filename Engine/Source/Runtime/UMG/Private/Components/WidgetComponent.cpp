@@ -304,6 +304,35 @@ private:
 	mutable FHitResult CachedHitResult;
 };
 
+namespace UE::UMG::Private
+{
+	/**
+	 * Hit test paths created by widget components. Other systems (e.g. the ViewportWidgetOverlay plugin) can install their own
+	 * ICustomHitTestPath on the game viewport, so the viewport's path can only be treated as an FWidget3DHitTester if it is listed here.
+	 * Game thread only.
+	 */
+	static TArray<TWeakPtr<ICustomHitTestPath>>& GetWidget3DHitTesters()
+	{
+		static TArray<TWeakPtr<ICustomHitTestPath>> Widget3DHitTesters;
+		return Widget3DHitTesters;
+	}
+
+	static bool IsWidget3DHitTester(const TSharedPtr<ICustomHitTestPath>& CustomHitTestPath)
+	{
+		if (!CustomHitTestPath.IsValid())
+		{
+			return false;
+		}
+
+		TArray<TWeakPtr<ICustomHitTestPath>>& Widget3DHitTesters = GetWidget3DHitTesters();
+		Widget3DHitTesters.RemoveAllSwap([](const TWeakPtr<ICustomHitTestPath>& WeakHitTester) { return !WeakHitTester.IsValid(); });
+		return Widget3DHitTesters.ContainsByPredicate([&CustomHitTestPath](const TWeakPtr<ICustomHitTestPath>& WeakHitTester)
+		{
+			return WeakHitTester.Pin() == CustomHitTestPath;
+		});
+	}
+}
+
 
 
 /** Represents a billboard sprite to the scene manager. */
@@ -1173,7 +1202,13 @@ void UWidgetComponent::RegisterHitTesterWithViewport(TSharedPtr<SViewport> Viewp
 		if ( !CustomHitTestPath.IsValid() )
 		{
 			CustomHitTestPath = MakeShareable(new FWidget3DHitTester(GetWorld()));
+			UE::UMG::Private::GetWidget3DHitTesters().Add(CustomHitTestPath);
 			ViewportWidget->SetCustomHitTestPath(CustomHitTestPath);
+		}
+		else if ( !UE::UMG::Private::IsWidget3DHitTester(CustomHitTestPath) )
+		{
+			// Another system owns the viewport's custom hit test path; it is not an FWidget3DHitTester, so it must not be cast to one.
+			return;
 		}
 
 		TSharedPtr<FWidget3DHitTester> Widget3DHitTester = StaticCastSharedPtr<FWidget3DHitTester>(CustomHitTestPath);
@@ -1192,7 +1227,8 @@ void UWidgetComponent::UnregisterHitTesterWithViewport(TSharedPtr<SViewport> Vie
 	if ( CanReceiveHardwareInput() )
 	{
 		TSharedPtr<ICustomHitTestPath> CustomHitTestPath = ViewportWidget->GetCustomHitTestPath();
-		if ( CustomHitTestPath.IsValid() )
+		// Only touch the path if it was created by a widget component; another system may own the viewport's hit test path.
+		if ( UE::UMG::Private::IsWidget3DHitTester(CustomHitTestPath) )
 		{
 			TSharedPtr<FWidget3DHitTester> WidgetHitTestPath = StaticCastSharedPtr<FWidget3DHitTester>(CustomHitTestPath);
 
@@ -2225,7 +2261,7 @@ void UWidgetComponent::GetLocalHitLocation(FVector WorldHitLocation, FVector2D& 
 	OutLocalWidgetHitLocation.X += HitGridSize.X * Pivot.X;
 	OutLocalWidgetHitLocation.Y += HitGridSize.Y * Pivot.Y;
 
-	// Apply the parabola distortion
+	// Normalize and re-scale Y; there is no distortion applied for planar widgets.
 	FVector2D NormalizedLocation = OutLocalWidgetHitLocation / FVector2D(HitGridSize);
 
 	OutLocalWidgetHitLocation.Y = HitGridSize.Y * NormalizedLocation.Y;
@@ -2244,8 +2280,9 @@ TOptional<double> FindLineSphereIntersection(const FVector& Start, const FVector
 	const double c = FVector::DotProduct(Start,Start) - Radius*Radius;
 
 	const double Discriminant = b*b - 4 * a * c;
-	
-	if (Discriminant >= 0)
+
+	// A zero-length direction (e.g. a ray parallel to the cylinder axis) has no intersection and would divide by zero below.
+	if (Discriminant >= 0 && a > 0.0)
 	{
 		const double SqrtDiscr = FMath::Sqrt(Discriminant);
 		const double Soln1 = (-b + SqrtDiscr) / (2 * a);

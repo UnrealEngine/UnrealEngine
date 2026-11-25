@@ -178,7 +178,8 @@ TArray<UUIComponent*> UUIComponentUserWidgetExtension::GetComponentsFor(UWidget*
 	ensure(Target);
 
 	TArray<UUIComponent*> Components;
-	if(Target)
+	// ComponentContainer stays null until InitializeContainer is called, e.g. on a manually duplicated widget.
+	if(Target && ComponentContainer)
 	{
 		ComponentContainer->ForEachComponent([Target, &Components](UUIComponent* Component){			
 			if(ensure(Component) && Component->GetOwner() == Target)			

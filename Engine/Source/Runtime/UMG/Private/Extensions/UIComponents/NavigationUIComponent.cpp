@@ -100,6 +100,12 @@ void UNavigationUIComponent::OnConstruct()
 		return;
 	}
 
+	// Construct can run again on the same Slate widget; keep our entry in place, as Slate only notifies the first FNavigationTransitionMetadata.
+	if (NavigationTransitionMetadata.IsValid() && Content->GetAllMetaData<FNavigationTransitionMetadata>().Contains(NavigationTransitionMetadata.ToSharedRef()))
+	{
+		return;
+	}
+
 	NavigationTransitionMetadata = MakeShared<FNavigationTransitionMetadata>();
 	NavigationTransitionMetadata->OnNavigationTransition.BindUObject(this, &UNavigationUIComponent::HandleNavigationTransition);
 

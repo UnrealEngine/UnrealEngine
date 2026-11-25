@@ -672,7 +672,10 @@ void UWidgetBlueprintLibrary::GetSafeZonePaddingInUnits(const UObject* WorldCont
 	FSlateApplication::Get().GetSafeZoneSize(PaddingSize, FVector2f(ViewportSize));
 
 	FVector2D MaxPadding(FMath::Max(PaddingSize.Right, PaddingSize.Left), FMath::Max(PaddingSize.Bottom, PaddingSize.Top));
-	OutSafePaddingScale = MaxPadding / ViewportSize;
+	// The viewport size is zero while the window is minimized; avoid producing NaN/Inf.
+	OutSafePaddingScale = FVector2D(
+		FMath::IsNearlyZero(ViewportSize.X) ? 0.0 : MaxPadding.X / ViewportSize.X,
+		FMath::IsNearlyZero(ViewportSize.Y) ? 0.0 : MaxPadding.Y / ViewportSize.Y);
 
 	if (Units == ESafeZonePaddingUnits::SlateUnits)
 	{
@@ -747,11 +750,14 @@ static void OnGameWindowCloseButtonClickedSimpleDelegate()
 	}
 	else
 	{
-		UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
-		TSharedPtr<SWindow> GameViewportWindow = GameEngine->GameViewportWindow.Pin();
-		if (GameViewportWindow.IsValid())
+		// GEngine is not a UGameEngine in editor builds (PIE), so the cast can fail.
+		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
 		{
-			GameViewportWindow->RequestDestroyWindow();
+			TSharedPtr<SWindow> GameViewportWindow = GameEngine->GameViewportWindow.Pin();
+			if (GameViewportWindow.IsValid())
+			{
+				GameViewportWindow->RequestDestroyWindow();
+			}
 		}
 	}
 }
