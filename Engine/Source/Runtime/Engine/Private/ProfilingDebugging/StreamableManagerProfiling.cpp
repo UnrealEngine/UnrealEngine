@@ -75,7 +75,7 @@ void FStreamableManagerProfiling::TryInitialize()
 	}
 }
 
-void FStreamableManagerProfiling::OnStreamableQueuedForAsyncLoad()
+void FStreamableManagerProfiling::OnStreamableQueueingForAsyncLoad()
 {
 	if (bIsInitialized)
 	{

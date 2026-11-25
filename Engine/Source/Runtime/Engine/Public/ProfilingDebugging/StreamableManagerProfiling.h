@@ -18,7 +18,7 @@ class FStreamableManagerProfiling
 public:
 	static void TryInitialize();
 
-	static void OnStreamableQueuedForAsyncLoad();
+	static void OnStreamableQueueingForAsyncLoad();
 	static void OnStreamableCompleted(double Time);
 	static void OnStreamablesCancelled(int32 NumCancelled);
 	static void OnJITLoaderCreated();
