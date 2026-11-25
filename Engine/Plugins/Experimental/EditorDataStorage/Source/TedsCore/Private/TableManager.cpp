@@ -7,6 +7,7 @@
 #include "DataStorage/Debug/Log.h"
 #include "DynamicColumnGenerator.h"
 #include "EditorDataStorageSettings.h"
+#include "Elements/Columns/ActivityColumns.h"
 #include "Elements/Columns/StatColumns.h"
 #include "Elements/Columns/TableColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -104,6 +105,11 @@ namespace UE::Editor::DataStorage
 		CountedTableCount = 0;
 		TedsBookkeepingMemory = 0;
 		NextStatsStep = EStatsStep::ForgetRemovedStats;
+		StatsStepsUntilSynced = 0;
+		// Forgotten rather than removed, like the info rows, as the rows are cleared alongside this manager.
+		TableInfoRowsActivity = InvalidRowHandle;
+		StatsActivity = InvalidRowHandle;
+		WrittenTableInfoRowCount = 0;
 		TableInfoAllocatedSize = 0;
 		RegistryAllocatedSize = 0;
 	}
@@ -150,6 +156,12 @@ namespace UE::Editor::DataStorage
 		if (bIsMirroringTables != IsTableMirroringEnabled() || bIsTrackingTableMemory != IsTableMemoryTrackingEnabled())
 		{
 			RebuildTableInfoRows();
+			// The rebuild queues every table again, so rows written for the previous pass no longer count as progress.
+			WrittenTableInfoRowCount = 0;
+			// The steps up to the start of the next cycle plus a full cycle, as a step relies on what earlier steps in the same cycle
+			// set up.
+			const int32 StatsStepCount = static_cast<int32>(EStatsStep::Count);
+			StatsStepsUntilSynced = (StatsStepCount - static_cast<int32>(NextStatsStep)) % StatsStepCount + StatsStepCount;
 		}
 
 		if (HasTableInfoRows() && !PendingTableInfoRows.IsEmpty() && FPlatformTime::Seconds() < EndTime)
@@ -169,9 +181,12 @@ namespace UE::Editor::DataStorage
 				++Iterator;
 			}
 			while (Iterator && FPlatformTime::Seconds() < EndTime);
+			WrittenTableInfoRowCount += Iterator.GetIndex();
 			PendingTableInfoRows.Append(MakeArrayView(InProgressTableInfoRows).RightChop(Iterator.GetIndex()));
 			InProgressTableInfoRows.Reset();
 		}
+
+		UpdateTableInfoRowsActivity();
 	}
 
 	bool FTableManager::IsTableValid(TableHandle Table) const
@@ -1116,8 +1131,11 @@ namespace UE::Editor::DataStorage
 		{
 			RunStatsStep(NextStatsStep);
 			NextStatsStep = static_cast<EStatsStep>((static_cast<int32>(NextStatsStep) + 1) % static_cast<int32>(EStatsStep::Count));
+			StatsStepsUntilSynced = FMath::Max(StatsStepsUntilSynced - 1, 0);
 		}
 		while (NextStatsStep != FirstStep && FPlatformTime::Seconds() < EndTime);
+
+		UpdateStatsActivity();
 	}
 
 	void FTableManager::RunStatsStep(EStatsStep Step)
@@ -1246,6 +1264,76 @@ namespace UE::Editor::DataStorage
 			+ MassLookup.GetAllocatedSize()
 			+ PendingTableInfoRows.GetAllocatedSize()
 			+ InProgressTableInfoRows.GetAllocatedSize();
+	}
+
+	void FTableManager::UpdateTableInfoRowsActivity()
+	{
+		if (HasTableInfoRows() && !PendingTableInfoRows.IsEmpty())
+		{
+			// Added again if something other than this manager removed it.
+			if (TableInfoRowsActivity == InvalidRowHandle || !DataStorage.IsRowAssigned(TableInfoRowsActivity))
+			{
+				static const FText Description = LOCTEXT("TableInfoRowsActivity", "Mirroring tables");
+				TableInfoRowsActivity = AddActivity(Description, true);
+			}
+			if (FActivityProgressColumn* Progress = DataStorage.GetColumn<FActivityProgressColumn>(TableInfoRowsActivity))
+			{
+				Progress->Completed = WrittenTableInfoRowCount;
+				// The pending list holds duplicates until it's worked through, so the total is an estimate that settles over time.
+				Progress->Total = WrittenTableInfoRowCount + PendingTableInfoRows.Num();
+			}
+		}
+		else
+		{
+			RemoveActivity(TableInfoRowsActivity);
+			WrittenTableInfoRowCount = 0;
+		}
+	}
+
+	void FTableManager::UpdateStatsActivity()
+	{
+		if (StatsStepsUntilSynced > 0)
+		{
+			// Added again if something other than this manager removed it.
+			if (StatsActivity == InvalidRowHandle || !DataStorage.IsRowAssigned(StatsActivity))
+			{
+				static const FText Description = LOCTEXT("StatsActivity", "Updating table statistics");
+				StatsActivity = AddActivity(Description, false);
+			}
+		}
+		else
+		{
+			RemoveActivity(StatsActivity);
+		}
+	}
+
+	RowHandle FTableManager::AddActivity(const FText& Description, bool bWithProgress)
+	{
+		RowHandle Row = InvalidRowHandle;
+		const TableHandle ActivityTable = Find(DebugActivityTableName);
+		if (IsTableValid(ActivityTable))
+		{
+			Row = DataStorage.AddRow(ActivityTable);
+			if (FTypedElementLabelColumn* Label = DataStorage.GetColumn<FTypedElementLabelColumn>(Row))
+			{
+				Label->Label = Description.ToString();
+			}
+			if (bWithProgress)
+			{
+				DataStorage.ChangeColumns(Row).AddZeroed<FActivityProgressColumn>().Commit();
+			}
+		}
+		return Row;
+	}
+
+	void FTableManager::RemoveActivity(RowHandle& Activity)
+	{
+		if (Activity != InvalidRowHandle)
+		{
+			// Removing a row that's already gone does nothing.
+			DataStorage.BatchRemoveRows(TConstArrayView<RowHandle>(&Activity, 1));
+			Activity = InvalidRowHandle;
+		}
 	}
 
 	int32 FTableManager::ConvertTableHandleToIndex(const TableHandle InTableHandle) const

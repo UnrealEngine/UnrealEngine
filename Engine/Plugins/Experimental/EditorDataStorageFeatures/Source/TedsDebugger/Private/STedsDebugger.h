@@ -41,7 +41,7 @@ namespace UE::Editor::DataStorage
 		private:
 			QueryEditor::FTedsQueryEditorModel* FindQueryEditorModel(const EQueryEditorTabs QueryTabIdentifier);
 			static FName GetQueryTabName(const EQueryEditorTabs QueryTabIdentifier);
-			TSharedRef<SDockTab> SpawnToolbar(const FSpawnTabArgs& Args);
+			TSharedRef<SWidget> CreateToolbar();
 			TSharedRef<SDockTab> SpawnQueryEditorTab(const FSpawnTabArgs& Args, const EQueryEditorTabs QueryTabIdentifier);
 			TSharedRef<SDockTab> SpawnTableTab(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnStatsTab(const FSpawnTabArgs& Args);

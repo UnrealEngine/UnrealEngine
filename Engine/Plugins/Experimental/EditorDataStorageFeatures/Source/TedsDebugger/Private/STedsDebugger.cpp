@@ -16,6 +16,8 @@
 #include "QueryEditor/TedsQueryEditor.h"
 #include "TedsOutlinerModule.h"
 #include "TedsOutlinerMode.h"
+#include "Composites/SBackgroundActivityIndicator.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SScopeHierarchyTab.h"
 #include "Widgets/STedsDiscoveryDebugger.h"
 #include "Widgets/STedsStatsDebugger.h"
@@ -28,7 +30,6 @@ namespace UE::Editor::DataStorage::Debug
 {
 	namespace Private
 	{
-		const FName ToolbarTabName = TEXT("TEDS Debugger Toolbar");
 		const FName TableTabName = TEXT("Tables");
 		const FName StatsTabName = TEXT("Statistics");
 		const FName DiscoveryTabName = TEXT("Discover");
@@ -133,17 +134,11 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 	MainStack->SetHideTabWell(false);
 	MainStack->SetForegroundTab(GetQueryTabName(EQueryEditorTabs::QueryEditorOne));
 
-	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.6")
+	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.7")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
 		->SetOrientation(Orient_Vertical)
-		->Split
-		(
-			FTabManager::NewStack()
-			->AddTab(Private::ToolbarTabName, ETabState::OpenedTab)
-			->SetHideTabWell(true)
-		)
 		->Split
 		(
 			FTabManager::NewSplitter()
@@ -154,9 +149,20 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 
 	Layout = FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Layout);
 
+	// The toolbar sits outside the docking layout, so it can't be undocked, closed or docked into.
 	ChildSlot
 	[
-		TabManager->RestoreFrom(Layout, ConstructUnderWindow).ToSharedRef()
+		SNew(SVerticalBox)
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			CreateToolbar()
+		]
+		+SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		[
+			TabManager->RestoreFrom(Layout, ConstructUnderWindow).ToSharedRef()
+		]
 	];
 
 	TabManager->SetOnPersistLayout(
@@ -216,17 +222,13 @@ FName STedsDebugger::GetQueryTabName(const EQueryEditorTabs QueryTabIdentifier)
 	return FName(TEXT("QueryEditorTab"), static_cast<int32>(QueryTabIdentifier));
 }
 
-TSharedRef<SDockTab> STedsDebugger::SpawnToolbar(const FSpawnTabArgs& Args)
+TSharedRef<SWidget> STedsDebugger::CreateToolbar()
 {
-	// The toolbar is currently empty but can be used to house tools that are not specific to a specific tab in the debugger
+	// Houses tools that are not specific to a specific tab in the debugger.
 	FSlimHorizontalToolBarBuilder ToolBarBuilder(nullptr, FMultiBoxCustomization::None);
-
-	return SNew(SDockTab)
-		.TabRole(ETabRole::PanelTab)
-		.ShouldAutosize(true)
-		[
-			ToolBarBuilder.MakeWidget()
-		];
+	ToolBarBuilder.AddWidget(SNew(SBackgroundActivityIndicator)
+		.ActivityTable(DebugActivityTableName));
+	return ToolBarBuilder.MakeWidget();
 }
 
 TSharedRef<SDockTab> STedsDebugger::SpawnQueryEditorTab(const FSpawnTabArgs& Args, const EQueryEditorTabs QueryTabIdentifier)
@@ -312,13 +314,6 @@ void STedsDebugger::RegisterTabSpawners()
 	const TSharedRef<FWorkspaceItem> AppMenuGroup =
 		TabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("TedsDebuggerGroupName", "Teds Debugger"));
 	const FText QueryEditorTooltip = LOCTEXT("TedsDebugger_QueryEditorToolTip", "Open a Query Editor tab. Use this to create and view individual queries.");
-	
-	TabManager->RegisterTabSpawner(
-		Private::ToolbarTabName,
-		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnToolbar))
-		.SetGroup(AppMenuGroup)
-		.SetDisplayName(LOCTEXT("TedsDebugger_ToolbarDisplayName", "Toolbar"))
-		.SetAutoGenerateMenuEntry(false);
 	
 	TabManager->RegisterTabSpawner(
 		GetQueryTabName(EQueryEditorTabs::QueryEditorOne),

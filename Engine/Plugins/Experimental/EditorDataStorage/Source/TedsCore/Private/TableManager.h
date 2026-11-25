@@ -244,6 +244,15 @@ namespace UE::Editor::DataStorage
 		void WriteSyncedStats();
 		void RefreshRegistryAllocatedSize();
 
+		/**
+		 * Adds or removes the activity rows that tell debug tooling the info rows or statistics are still catching up, and refreshes
+		 * the progress of the info rows.
+		 */
+		void UpdateTableInfoRowsActivity();
+		void UpdateStatsActivity();
+		RowHandle AddActivity(const FText& Description, bool bWithProgress);
+		void RemoveActivity(RowHandle& Activity);
+
 		int32 ConvertTableHandleToIndex(const TableHandle InTableHandle) const;
 		int32 GetTableChunkSize(const FName& TableName) const;
 		void RemoveTableIdTag(FMassArchetypeCompositionDescriptor& Composition);
@@ -273,6 +282,13 @@ namespace UE::Editor::DataStorage
 		int32 CountedTableCount = 0;
 		// The step the next call to UpdateStats starts at.
 		EStatsStep NextStatsStep = EStatsStep::ForgetRemovedStats;
+		// The steps UpdateStats has left to run before it has completed a full cycle since the options last changed.
+		int32 StatsStepsUntilSynced = 0;
+		// Rows in the debug activity table reporting the work above while it's ongoing. Invalid at all other times.
+		RowHandle TableInfoRowsActivity = InvalidRowHandle;
+		RowHandle StatsActivity = InvalidRowHandle;
+		// The info rows written since TableInfoRowsActivity was added.
+		int32 WrittenTableInfoRowCount = 0;
 		// Totalled by the last pass of the sync queries, which run their chunks in parallel.
 		std::atomic<int64> SyncedRowCount = 0;
 		std::atomic<uint64> SyncedTotalMemory = 0;
