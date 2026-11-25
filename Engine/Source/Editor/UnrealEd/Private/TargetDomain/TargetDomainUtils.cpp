@@ -18,8 +18,11 @@
 #include "Misc/App.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Optional.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/StringBuilder.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "UObject/CoreRedirects.h"
@@ -34,6 +37,33 @@ static bool IsClassKnownMissing(const FTopLevelAssetPath& ClassPath)
 	const FCoreRedirectObjectName ClassName(ClassPath);
 	return FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class, ClassName)
 		|| FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, ClassName);
+}
+
+/**
+ * True if the native type cannot exist in this process and nothing replaces it: no CoreRedirect maps it to another
+ * type, and either its module is loaded without it or no module provides its script package. False for a type whose
+ * module exists but has not loaded yet, since that type can still appear and change the cooked output.
+ */
+static bool IsNativeTypeAbsentFromCode(const FTopLevelAssetPath& ClassPath)
+{
+	if (FindObject<UStruct>(ClassPath) != nullptr)
+	{
+		return false;
+	}
+	const FCoreRedirectObjectName ClassName(ClassPath);
+	if (FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Struct, ClassName) != ClassName
+		|| FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, ClassName) != ClassName)
+	{
+		return false;
+	}
+	TStringBuilder<256> ScriptPackageName(InPlace, ClassPath.GetPackageName());
+	FStringView ModuleName;
+	if (!FPackageName::TryConvertScriptPackageNameToModuleName(ScriptPackageName.ToView(), ModuleName))
+	{
+		return false;
+	}
+	const FModuleManager& ModuleManager = FModuleManager::Get();
+	return ModuleManager.IsModuleLoaded(FName(ModuleName)) || !ModuleManager.ModuleExists(*WriteToString<256>(ModuleName));
 }
 
 bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
@@ -156,6 +186,11 @@ bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 				// not skipped and falls through to the denial below, so a behavioural change to it still forces a
 				// full recook.
 				if (ClassPath.IsValid() && IsClassKnownMissing(ClassPath) && FindObject<UStruct>(ClassPath) == nullptr)
+				{
+					continue;
+				}
+				// A type that is absent from code without a redirect is dropped by the loader in the same way.
+				if (ExistingData == DataToRead && ClassPath.IsValid() && IsNativeTypeAbsentFromCode(ClassPath))
 				{
 					continue;
 				}
