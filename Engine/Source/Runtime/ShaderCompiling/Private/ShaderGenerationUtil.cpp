@@ -434,7 +434,7 @@ static FShaderGlobalDefines FetchShaderGlobalDefines(EShaderPlatform TargetPlatf
 
 	{
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Deferred.SupportPrimitiveAlphaHoldout"));
-		Ret.SUPPORT_PRIMITIVE_ALPHA_HOLDOUT = CVar->GetBool();
+		Ret.SUPPORT_PRIMITIVE_ALPHA_HOLDOUT = CVar && CVar->GetBool();
 	}
 
 	Ret.PLATFORM_SUPPORTS_SHADER_ROOT_CONSTANTS = RHISupportsShaderRootConstants(EShaderPlatform(TargetPlatform)) ? 1 : 0;
@@ -2169,7 +2169,8 @@ FGBufferParams FShaderCompileUtilities::FetchGBufferParamsPipeline(EShaderPlatfo
 
 	{
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GBufferFormat"));
-		Ret.LegacyFormatIndex = CVar->GetInt();
+		// The renderer owns the variable, and 1 is its default.
+		Ret.LegacyFormatIndex = CVar ? CVar->GetInt() : 1;
 	}
 #else
 	// this function should never be called in a non-editor build
@@ -2197,7 +2198,7 @@ FGBufferParams FShaderCompileUtilities::FetchGBufferParamsRuntime(EShaderPlatfor
 	Ret.bUsesVelocityDepth = NeedsVelocityDepth(Platform);
 
 	static const auto CVarFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.GBufferFormat"));
-	Ret.LegacyFormatIndex = CVarFormat->GetValueOnAnyThread();
+	Ret.LegacyFormatIndex = CVarFormat ? CVarFormat->GetValueOnAnyThread() : 1;
 
 	// This should match with SINGLE_LAYER_WATER_SEPARATED_MAIN_LIGHT
 	Ret.bHasSingleLayerWaterSeparatedMainLight = IsWaterSeparateMainDirLightEnabled(Platform);

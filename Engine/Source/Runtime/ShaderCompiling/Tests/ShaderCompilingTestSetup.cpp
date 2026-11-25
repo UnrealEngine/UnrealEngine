@@ -12,6 +12,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Shader.h"
 #include "ShaderCompileJobManager.h"
 #include "ShaderCore.h"
@@ -73,6 +74,8 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 	IFileManager::Get().MakeDirectory(*AutogenDirectory, true);
 	AddShaderSourceDirectoryMapping("/ShaderAutogen", AutogenDirectory);
 	MapTestShaders();
+	// The engine shaders include the view uniform buffers.
+	FModuleManager::Get().LoadModuleChecked("RenderScene");
 	FShaderParametersMetadataRegistration::CommitAll();
 	FShaderTypeRegistration::CommitAll();
 	FShaderParametersMetadata::InitializeAllUniformBufferStructs();

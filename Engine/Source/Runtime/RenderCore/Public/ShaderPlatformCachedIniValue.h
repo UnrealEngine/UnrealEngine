@@ -211,7 +211,13 @@ private:
 
 		if (bIsCurrentPlatform)
 		{
-			checkf(CVar != nullptr, TEXT("Failed to find CVar %s when getting current value for FTargetPlatformCachedIniValue"), *CVarName);
+			// As in FShaderPlatformCachedIniValue: the cvar's module is not linked on a dedicated server or in a target without Engine.
+			if (CVar == nullptr)
+			{
+				checkf(!WITH_ENGINE || FPlatformProperties::IsServerOnly(), TEXT("Failed to find CVar %s when getting current value for FTargetPlatformCachedIniValue"), *CVarName);
+				return Value;
+			}
+
 			CVar->GetValue(Value);
 			return Value;
 		}

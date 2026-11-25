@@ -631,6 +631,12 @@ void UE::ShaderParameters::AddUniformBufferIncludesToEnvironment(FShaderCompiler
 
 	FString& GeneratedUniformBuffersInclude = OutEnvironment.IncludeVirtualPathToContentsMap.FindOrAdd("/Engine/Generated/GeneratedUniformBuffers.ush");
 	GeneratedUniformBuffersInclude.Append(UniformBufferIncludes);
+
+	// The preprocessor rejects an empty include, and a shader need not reference any uniform buffer.
+	if (GeneratedUniformBuffersInclude.IsEmpty())
+	{
+		GeneratedUniformBuffersInclude = HLSL_LINE_TERMINATOR;
+	}
 }
 
 void FShaderType::AddUniformBufferIncludesToEnvironment(FShaderCompilerEnvironment& OutEnvironment, EShaderPlatform Platform) const

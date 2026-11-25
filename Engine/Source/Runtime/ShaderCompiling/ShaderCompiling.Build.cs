@@ -41,9 +41,16 @@ public class ShaderCompiling : ModuleRules
 		TestModule.PrivateDependencyModuleNames.AddRange([
 			"ApplicationCore",
 			"MainLoop",
+			"RenderScene",
 			"ShaderFormatD3D",
 			"ShaderPreprocessor",
 			"TargetPlatform",
 		]);
+
+		// The global shader map is compiled for the running target platform
+		if (Target.bCompileAgainstEditor && Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			TestModule.PrivateDependencyModuleNames.Add("WindowsTargetPlatform");
+		}
 	}
 }
