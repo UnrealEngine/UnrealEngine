@@ -43,6 +43,8 @@ namespace UnrealBuildTool
 		public override bool ShouldGenerateIntelliSenseData() => true;
 		public override bool ShouldGenerateIntelliSenseCompileEnvironments() => false;
 		public override bool ShouldTargetRulesTogglePlugins() => false;
+		/// <inheritdoc/>
+		public override bool CanRunConcurrently => true;
 
 		protected override void AddTargetForIntellisense(UEBuildTarget target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> modules, ILogger logger)
 		{
@@ -71,6 +73,9 @@ namespace UnrealBuildTool
 		{
 			// Prep system - does a lot more than is needed for a .vproject
 			base.ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
+
+			// Verse workspaces use no C# projects, and writing the shared rules projects would race with the other generators
+			IncludeDotNetPrograms = false;
 		}
 
 		enum VersePackageRole

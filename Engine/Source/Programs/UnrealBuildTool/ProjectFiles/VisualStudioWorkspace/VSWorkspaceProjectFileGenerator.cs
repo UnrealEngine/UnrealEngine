@@ -31,12 +31,6 @@ namespace UnrealBuildTool
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
-		/// Platforms to generate project files for
-		/// </summary>
-		[CommandLine("-Platforms=", ListSeparator = '+')]
-		HashSet<UnrealTargetPlatform> _platforms = [];
-
-		/// <summary>
 		/// Target types to generate project files for
 		/// </summary>
 		[CommandLine("-TargetTypes=", ListSeparator = '+')]
@@ -85,6 +79,9 @@ namespace UnrealBuildTool
 
 		public override bool ShouldGenerateIntelliSenseData() => true;
 
+		/// <inheritdoc/>
+		internal override bool RunsSharedGenerationSteps => false;
+
 		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName,
 			DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
@@ -118,15 +115,15 @@ namespace UnrealBuildTool
 			int totalProjectFileCount = projectsToGenerate.Count;
 
 			HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
-			if (_platforms.Count != 0)
+			if (ProjectPlatforms.Count != 0)
 			{
-				platformsToGenerate.IntersectWith(_platforms);
+				platformsToGenerate.IntersectWith(ProjectPlatforms);
 			}
 
 			List<UnrealTargetPlatform> filteredPlatforms = [.. platformsToGenerate.Where(platform =>
 			{
-				// Skip deprecated unless explicitly specified in the command line.
-				return (!_deprecatedPlatforms.Contains(platform) || _platforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
+				// Skip deprecated unless explicitly listed in the Platforms setting or on the command line.
+				return (!_deprecatedPlatforms.Contains(platform) || ProjectPlatforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
 			})];
 
 			HashSet<UnrealTargetConfiguration> configurationsToGenerate = [.. SupportedConfigurations];
@@ -180,8 +177,8 @@ namespace UnrealBuildTool
 			HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
 			List<UnrealTargetPlatform> filteredPlatforms = [.. platformsToGenerate.Where(platform =>
 			{
-				// Skip deprecated unless explicitly specified in the command line.
-				return (!_deprecatedPlatforms.Contains(platform) || _platforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
+				// Skip deprecated unless explicitly listed in the Platforms setting or on the command line.
+				return (!_deprecatedPlatforms.Contains(platform) || ProjectPlatforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
 			})];
 
 			for (int projectFileIndex = 0; projectFileIndex < GeneratedProjectFiles.Count; ++projectFileIndex)
@@ -226,11 +223,11 @@ namespace UnrealBuildTool
 
 			if (GeneratingGameProjectFiles || Unreal.IsEngineInstalled())
 			{
-				PrimaryProjectPath = OnlyGameProject!.Directory;
+				PrimaryProjectDirectory = OnlyGameProject!.Directory;
 				PrimaryProjectName = OnlyGameProject.GetFileNameWithoutExtension();
 
-				IntermediateProjectFilesPath =
-					DirectoryReference.Combine(PrimaryProjectPath, "Intermediate", "ProjectFiles");
+				IntermediateProjectFilesDirectory =
+					DirectoryReference.Combine(PrimaryProjectDirectory, "Intermediate", "ProjectFiles");
 			}
 
 			SetupSupportedPlatformsAndConfigurations(includeAllPlatforms: true, logger, out string supportedPlatformNames);

@@ -203,7 +203,8 @@ namespace UnrealBuildBase
 		public static void InvalidateRulesFileCache(string directoryPath)
 		{
 			DirectoryReference dirRef = new(directoryPath);
-			lock (s_root)
+			s_rootLock.EnterWriteLock();
+			try
 			{
 				Directory? dir = FindDirectory(dirRef, false);
 				if (dir != null)
@@ -212,6 +213,10 @@ namespace UnrealBuildBase
 					dir._files = null;
 					dir._subDirectories = null;
 				}
+			}
+			finally
+			{
+				s_rootLock.ExitWriteLock();
 			}
 			DirectoryLookupCache.InvalidateCachedDirectory(dirRef);
 		}

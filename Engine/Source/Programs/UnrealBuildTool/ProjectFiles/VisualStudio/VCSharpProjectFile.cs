@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Xml;
 using EpicGames.Core;
@@ -144,20 +145,23 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	/// </summary>
 	public IDotnetProjectInfo GetProjectInfo(UnrealTargetConfiguration inConfiguration)
 	{
-		if (CachedProjectInfo.TryGetValue(inConfiguration, out IDotnetProjectInfo? value))
-		{
-			return value;
-		}
+		return CachedProjectInfo.GetOrAdd(inConfiguration, ReadProjectInfo);
+	}
 
+	/// <summary>
+	/// Read information from the csproj file for the supplied configuration
+	/// </summary>
+	/// <param name="inConfiguration">Configuration to read</param>
+	/// <returns>Information about the project</returns>
+	IDotnetProjectInfo ReadProjectInfo(UnrealTargetConfiguration inConfiguration)
+	{
 		Dictionary<string, string> properties = [];
 		properties.Add("Platform", "AnyCPU");
 		properties.Add("Configuration", inConfiguration.ToString());
 		properties.Add("EngineDir", Unreal.EngineDirectory.FullName);
 		properties.Add("EnginePath", Unreal.EngineDirectory.FullName);
 
-		DotnetProjectInfo info = DotnetProjectInfo.Read(ProjectFilePath, properties);
-		CachedProjectInfo.Add(inConfiguration, info);
-		return info;
+		return DotnetProjectInfo.Read(ProjectFilePath, properties);
 	}
 
 	/// <summary>
@@ -250,5 +254,5 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	private readonly HashSet<string> _configurations = [];
 
 	/// Cache of parsed info about this project
-	protected readonly Dictionary<UnrealTargetConfiguration, IDotnetProjectInfo> CachedProjectInfo = [];
+	protected readonly ConcurrentDictionary<UnrealTargetConfiguration, IDotnetProjectInfo> CachedProjectInfo = [];
 }

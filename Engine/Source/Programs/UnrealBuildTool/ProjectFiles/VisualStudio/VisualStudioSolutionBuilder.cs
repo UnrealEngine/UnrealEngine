@@ -229,18 +229,37 @@ internal sealed class PrimaryVisualStudioSolutionBuilder : VisualStudioSolutionB
 
 }
 
-internal sealed class AutomationVisualStudioSolutionBuilder(
+/// <summary>
+/// Builds a solution that holds only C# projects
+/// </summary>
+/// <param name="solutionDirectory">Directory of the solution</param>
+/// <param name="rootFolder">Root folder of the solution's project tree</param>
+/// <param name="solutionProjectParams">Parameters of each project in the solution</param>
+/// <param name="debugPredicate">Returns true for projects that build in Debug under every solution configuration</param>
+/// <param name="logger">Logger for output</param>
+internal sealed class DotNetVisualStudioSolutionBuilder(
 	DirectoryReference solutionDirectory,
 	PrimaryProjectFolder rootFolder,
 	IReadOnlyList<VisualStudioSolutionProjectParams> solutionProjectParams,
+	Predicate<MSBuildProjectFile> debugPredicate,
 	ILogger logger
 ) : VisualStudioSolutionBuilder<VisualStudioSolutionProjectParams>(solutionDirectory, rootFolder, solutionProjectParams, logger)
 {
+	/// <inheritdoc/>
+	protected override void AdjustProjectContext(MSBuildProjectContext projectContext, MSBuildProjectFile projectFile)
+	{
+		if (debugPredicate(projectFile))
+		{
+			projectContext.ConfigurationName = "Debug";
+		}
+	}
+
+	/// <inheritdoc/>
 	protected override MSBuildProjectContext? GetContextForProject(MSBuildProjectFile projectFile, VisualStudioSolutionProjectParams projectParams)
 	{
 		if (projectFile is not VCSharpProjectFile csharpProjectFile)
 		{
-			throw new ArgumentException($"{nameof(AutomationVisualStudioSolutionBuilder)} only supports C# projects.");
+			throw new ArgumentException($"{nameof(DotNetVisualStudioSolutionBuilder)} only supports C# projects.");
 		}
 
 		return csharpProjectFile.GetMatchingProjectContextForCSharp(preferBuildByDefault: true, projectParams.SolutionConfiguration);

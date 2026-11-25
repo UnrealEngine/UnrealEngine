@@ -89,6 +89,13 @@ namespace UnrealBuildTool
 		public bool WriteVsConfigFile = true;
 
 		/// <summary>
+		/// Whether to write only the .slnx file, without the .sln file, for the primary, Automation and DotNet solutions in the Visual Studio 2026 format. The Visual Studio 2022 format always writes both.
+		/// </summary>
+		[XmlConfigFile(Category = "VCProjectFileGenerator", Name = "bWriteOnlySlnxForVisualStudio2026")]
+		[CommandLine("-SlnxOnly")]
+		public bool WriteOnlySlnxForVisualStudio2026 = false;
+
+		/// <summary>
 		/// Forces UBT to be built in debug configuration, regardless of the solution configuration
 		/// </summary>
 		[XmlConfigFile(Category = "VCProjectFileGenerator", Name = "bBuildUBTInDebug")]
@@ -167,6 +174,7 @@ namespace UnrealBuildTool
 			: base(inOnlyGameProject, csharpProjCache)
 		{
 			XmlConfig.ApplyTo(Settings);
+			inArguments.ApplyTo(Settings);
 
 			if (inProjectFileFormat != VCProjectFileFormat.Default)
 			{
@@ -205,6 +213,11 @@ namespace UnrealBuildTool
 			{
 				FileReference.Delete(primaryProjDeleteFilename);
 			}
+			primaryProjDeleteFilename = primaryProjectFile + ".slnx";
+			if (FileReference.Exists(primaryProjDeleteFilename))
+			{
+				FileReference.Delete(primaryProjDeleteFilename);
+			}
 			primaryProjDeleteFilename = primaryProjectFile + ".sdf";
 			if (FileReference.Exists(primaryProjDeleteFilename))
 			{
@@ -229,6 +242,20 @@ namespace UnrealBuildTool
 			if (FileReference.Exists(primaryProjDeleteFilename))
 			{
 				FileReference.Delete(primaryProjDeleteFilename);
+			}
+			FileReference[] dotNetSolutionFiles =
+			[
+				FileReference.Combine(inPrimaryProjectDirectory, $"DotNet_{inPrimaryProjectName}.sln"),
+				FileReference.Combine(inPrimaryProjectDirectory, $"DotNet_{inPrimaryProjectName}.slnx"),
+				FileReference.Combine(inPrimaryProjectDirectory, $"Automation_{inPrimaryProjectName}.sln"),
+				FileReference.Combine(inPrimaryProjectDirectory, $"Automation_{inPrimaryProjectName}.slnx"),
+			];
+			foreach (FileReference dotNetSolutionFile in dotNetSolutionFiles)
+			{
+				if (FileReference.Exists(dotNetSolutionFile))
+				{
+					FileReference.Delete(dotNetSolutionFile);
+				}
 			}
 
 			// Delete the project files folder
@@ -463,27 +490,27 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// Whether to write a .sln file next to the .slnx file.
+		/// </summary>
+		/// <param name="projectFileFormat">The project file format being generated</param>
+		/// <param name="writeOnlySlnxForVisualStudio2026">Whether only the .slnx is requested for the Visual Studio 2026 format</param>
+		/// <returns>True to write the .sln file</returns>
+		public static bool ShouldWriteSln(VCProjectFileFormat projectFileFormat, bool writeOnlySlnxForVisualStudio2026)
+		{
+			// Formats before Visual Studio 2026 always get the .sln, since UBT cannot tell which Visual Studio 2022 versions open .slnx files.
+			return projectFileFormat < VCProjectFileFormat.VisualStudio2026 || !writeOnlySlnxForVisualStudio2026;
+		}
+
 		protected override void GenerateAutomationProjectFiles(
 			List<FileReference> allGameProjects,
 			PlatformProjectGeneratorCollection platformProjectGenerators,
 			ILogger logger)
 		{
-			if (Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2022)
+			string solutionName = $"Automation_{PrimaryProjectName}";
+			if (!CanWriteDotNetSolution(solutionName, logger))
 			{
-				logger.LogInformation(
-					"Visual Studio 2022 does not support .NET 10.0 C# projects, and the current dotnet runtime version is '{Version}'. Compiling with an older dotnet SDK from Visual Studio can cause errors.",
-					System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
-
-				// Some users can't use VS2026 yet (certain platforms are VS2022 only) so we should accomodate for them by generating the Automation solution for 2026 if available.
-				if (WindowsPlatform.HasCompiler(WindowsCompiler.VisualStudio2026, UnrealArch.X64, logger))
-				{
-					logger.LogInformation("The {SolutionName} solution will be generated for Visual Studio 2026.", $"Automation_{PrimaryProjectName}");
-				}
-				else
-				{
-					logger.LogInformation("The {SolutionName} solution will not be generated.", $"Automation_{PrimaryProjectName}");
-					return;
-				}
+				return;
 			}
 
 			// We expect this to be called as part of a call that also writes a C++ solution too, so we have to make sure to put
@@ -504,40 +531,7 @@ namespace UnrealBuildTool
 
 				using (UbtTracer.StartActiveSpan("Writing automation project files"))
 				{
-					// All projects must be C# here - if they're not, this is a bug and should be fixed.
-					IEnumerable<VCSharpProjectFile> csharpProjects = AllProjectFiles.Cast<VCSharpProjectFile>();
-					List<string> solutionConfigurations =
-					[.. csharpProjects
-						.SelectMany(x => x.Configurations)
-						.Distinct(StringComparer.OrdinalIgnoreCase)
-						// VS will order the solution configurations alphabetically
-						.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
-					];
-					List<VisualStudioSolutionProjectParams> solutionCombinations =
-					[..
-						solutionConfigurations.Select(x => new VisualStudioSolutionProjectParams(x, "Any CPU"))
-					];
-					string solutionFileName = $"Automation_{PrimaryProjectName}.sln";
-					FileReference slnFilePath = FileReference.Combine(PrimaryProjectPath, solutionFileName);
-					FileReference slnxFilePath = slnFilePath.ChangeExtension(".slnx");
-
-					AutomationVisualStudioSolutionBuilder builder = new(slnFilePath.Directory, RootFolder, solutionCombinations, logger);
-					string slnContents = builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: false);
-					string slnxContents = builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: true);
-
-					logger.LogInformation("Writing '{SolutionPath}'...", slnFilePath);
-					_ = WriteFileIfChanged(slnFilePath.FullName, slnContents, logger);
-					logger.LogInformation("Writing '{SolutionPath}'...", slnxFilePath);
-					_ =WriteFileIfChanged(slnxFilePath.FullName, slnxContents, logger);
-
-					// Save a solution config file which selects the development configuration by default.
-					// .suo file writable only on Windows, requires ole32
-					const string DefaultAutomationConfiguration = "Development";
-					if (Settings.WriteSolutionOptionFile && OperatingSystem.IsWindows() &&
-						solutionConfigurations.Contains(DefaultAutomationConfiguration, StringComparer.OrdinalIgnoreCase))
-					{
-						WriteSolutionOptionFile(solutionFileName, $"{DefaultAutomationConfiguration}|Any CPU", startupProject: null);
-					}
+					_ = WriteDotNetSolution(solutionName, RootFolder, ShouldWriteSln(Settings.ProjectFileFormat, Settings.WriteOnlySlnxForVisualStudio2026), static _ => false, logger);
 				}
 			}
 			finally
@@ -551,6 +545,89 @@ namespace UnrealBuildTool
 				OtherProjectFiles.AddRange(originalOtherProjectFiles);
 				AllProjectFilesModified = true;
 			}
+		}
+
+		/// <summary>
+		/// Returns whether a solution of C# projects can be generated for the current project file format.
+		/// </summary>
+		/// <param name="solutionName">Solution name, without extension</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>True if the solution should be written</returns>
+		private bool CanWriteDotNetSolution(string solutionName, ILogger logger)
+		{
+			if (Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2022)
+			{
+				logger.LogInformation(
+					"Visual Studio 2022 does not support .NET 10.0 C# projects, and the current dotnet runtime version is '{Version}'. Compiling with an older dotnet SDK from Visual Studio can cause errors.",
+					System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
+
+				// Some users can't use VS2026 yet (certain platforms are VS2022 only) so we should accomodate for them by generating the C# solutions for 2026 if available.
+				if (WindowsPlatform.HasCompiler(WindowsCompiler.VisualStudio2026, UnrealArch.X64, logger))
+				{
+					logger.LogInformation("The {SolutionName} solution will be generated for Visual Studio 2026.", solutionName);
+				}
+				else
+				{
+					logger.LogInformation("The {SolutionName} solution will not be generated.", solutionName);
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// Writes a solution of C# projects with one "Any CPU" solution configuration per project configuration, and its solution options file.
+		/// </summary>
+		/// <param name="solutionName">Solution name, without extension</param>
+		/// <param name="rootFolder">Root folder of the solution. Every project under it must be a C# project.</param>
+		/// <param name="writeSln">Whether to write the .sln next to the .slnx. If false, a stale .sln at the same path is deleted.</param>
+		/// <param name="debugPredicate">Returns true for projects that build in Debug under every solution configuration</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>True if the solution files were written</returns>
+		private bool WriteDotNetSolution(string solutionName, PrimaryProjectFolder rootFolder, bool writeSln, Predicate<MSBuildProjectFile> debugPredicate, ILogger logger)
+		{
+			// All projects must be C# here - if they're not, this is a bug and should be fixed.
+			IEnumerable<VCSharpProjectFile> csharpProjects = rootFolder.EnumerateAllDescendantProjects().Cast<VCSharpProjectFile>();
+			List<string> solutionConfigurations =
+			[.. csharpProjects
+				.SelectMany(x => x.Configurations)
+				.Distinct(StringComparer.OrdinalIgnoreCase)
+				// VS will order the solution configurations alphabetically
+				.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+			];
+			List<VisualStudioSolutionProjectParams> solutionCombinations =
+			[..
+				solutionConfigurations.Select(x => new VisualStudioSolutionProjectParams(x, "Any CPU"))
+			];
+			FileReference slnFilePath = FileReference.Combine(PrimaryProjectPath, solutionName + ".sln");
+			FileReference slnxFilePath = slnFilePath.ChangeExtension(".slnx");
+
+			DotNetVisualStudioSolutionBuilder builder = new(slnFilePath.Directory, rootFolder, solutionCombinations, debugPredicate, logger);
+			bool success = true;
+			if (writeSln)
+			{
+				string slnContents = builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: false);
+				logger.LogInformation("Writing '{SolutionPath}'...", slnFilePath);
+				success = WriteFileIfChanged(slnFilePath.FullName, slnContents, logger);
+			}
+			else
+			{
+				DeleteStaleGeneratedFile(slnFilePath, logger);
+			}
+			string slnxContents = builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: true);
+			logger.LogInformation("Writing '{SolutionPath}'...", slnxFilePath);
+			success &= WriteFileIfChanged(slnxFilePath.FullName, slnxContents, logger);
+
+			// Save a solution config file which selects the development configuration by default.
+			// .suo file writable only on Windows, requires ole32
+			const string DefaultDotNetConfiguration = "Development";
+			if (Settings.WriteSolutionOptionFile && OperatingSystem.IsWindows() &&
+				solutionConfigurations.Contains(DefaultDotNetConfiguration, StringComparer.OrdinalIgnoreCase))
+			{
+				WriteSolutionOptionFile(solutionName, $"{DefaultDotNetConfiguration}|Any CPU", startupProject: null);
+			}
+
+			return success;
 		}
 
 		/// <summary>
@@ -830,10 +907,8 @@ namespace UnrealBuildTool
 
 			bool success = true;
 
-			string solutionFileName = PrimaryProjectName + ".sln";
-
 			// Clone the root folder as we want to add visualizers to it for VS specifically.
-			PrimaryProjectFolder rootFolderClone = new(RootFolder);
+			PrimaryProjectFolder rootFolderClone = SplitDotNetSolution ? RootFolder.CloneWhere(x => x is not VCSharpProjectFile) : new(RootFolder);
 
 			// Get the path to the visualizers file. Try to make it relative to the solution directory, but fall back to a full path if it's a foreign project.
 			FileReference visualizersFile = FileReference.Combine(Unreal.EngineDirectory, "Extras", "VisualStudioDebugging", "Unreal.natvis");
@@ -857,7 +932,7 @@ namespace UnrealBuildTool
 			bool DebugPredicate(MSBuildProjectFile project) => Settings.BuildUBTInDebug && project == ubtProject;
 
 			// Save the solution file
-			FileReference slnFilePath = FileReference.Combine(PrimaryProjectPath, solutionFileName);
+			FileReference slnFilePath = FileReference.Combine(PrimaryProjectPath, PrimaryProjectName + ".sln");
 			FileReference slnxFilePath = slnFilePath.ChangeExtension(".slnx");
 			PrimaryVisualStudioSolutionBuilder builder = new(
 				slnFilePath.Directory,
@@ -869,11 +944,17 @@ namespace UnrealBuildTool
 				logger
 			);
 
-			string slnContents = builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: false);
+			if (ShouldWriteSln(Settings.ProjectFileFormat, Settings.WriteOnlySlnxForVisualStudio2026))
+			{
+				string slnContents = builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: false);
+				logger.LogInformation("Writing '{SolutionPath}'...", slnFilePath);
+				success &= WriteFileIfChanged(slnFilePath.FullName, slnContents, logger);
+			}
+			else
+			{
+				DeleteStaleGeneratedFile(slnFilePath, logger);
+			}
 			string slnxContents = builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: true);
-
-			logger.LogInformation("Writing '{SolutionPath}'...", slnFilePath);
-			success &= WriteFileIfChanged(slnFilePath.FullName, slnContents, logger);
 			logger.LogInformation("Writing '{SolutionPath}'...", slnxFilePath);
 			success &= WriteFileIfChanged(slnxFilePath.FullName, slnxContents, logger);
 
@@ -886,12 +967,26 @@ namespace UnrealBuildTool
 					x.ProjectPlatform == UnrealTargetPlatform.Win64 &&
 					(x.ProjectArchitecture == null || x.ProjectArchitecture == UnrealArch.X64) &&
 					(MakeProjectPerTarget || x.ProjectTargetType == TargetType.Editor));
-				WriteSolutionOptionFile(solutionFileName, defaultConfig?.SolutionConfigurationAndPlatform, DefaultProject);
+				WriteSolutionOptionFile(PrimaryProjectName, defaultConfig?.SolutionConfigurationAndPlatform, DefaultProject);
 			}
 
 			if (success && Settings.WriteVsConfigFile && OperatingSystem.IsWindows())
 			{
 				success = WriteVsConfigFile(logger);
+			}
+
+			if (SplitDotNetSolution)
+			{
+				string dotNetSolutionName = $"DotNet_{PrimaryProjectName}";
+				PrimaryProjectFolder dotNetRootFolder = RootFolder.CloneWhere(x => x is VCSharpProjectFile);
+				if (!dotNetRootFolder.EnumerateAllDescendantProjects().Any())
+				{
+					logger.LogInformation("The {SolutionName} solution will not be generated as there are no C# projects.", dotNetSolutionName);
+				}
+				else if (CanWriteDotNetSolution(dotNetSolutionName, logger))
+				{
+					success &= WriteDotNetSolution(dotNetSolutionName, dotNetRootFolder, ShouldWriteSln(Settings.ProjectFileFormat, Settings.WriteOnlySlnxForVisualStudio2026), DebugPredicate, logger);
+				}
 			}
 
 			return success;
@@ -901,17 +996,17 @@ namespace UnrealBuildTool
 		/// Writes a solution options (.suo) file for the given solution, selecting the given configuration and startup project by default.
 		/// Does nothing if the file already exists, since it stores the user's preferences.
 		/// </summary>
-		/// <param name="solutionFileName">File name of the solution, relative to the primary project path</param>
+		/// <param name="solutionName">Name of the solution without extension; the .sln and .slnx files share it</param>
 		/// <param name="activeConfiguration">Solution configuration and platform to select by default (eg. "Development Editor|Win64"), or null to leave it unset</param>
 		/// <param name="startupProject">Project to set as the startup project, or null to leave it unset. Ignored if ActiveConfiguration is null.</param>
 		[SupportedOSPlatform("windows")]
-		private void WriteSolutionOptionFile(string solutionFileName, string? activeConfiguration, ProjectFile? startupProject)
+		private void WriteSolutionOptionFile(string solutionName, string? activeConfiguration, ProjectFile? startupProject)
 		{
 			// Figure out the filename for the SUO file. VS will automatically import the options from earlier versions if necessary.
 			FileReference solutionOptionsFileName = Settings.ProjectFileFormat switch
 			{
-				VCProjectFileFormat.VisualStudio2022 => FileReference.Combine(PrimaryProjectPath, ".vs", Path.GetFileNameWithoutExtension(solutionFileName), "v17", ".suo"),
-				VCProjectFileFormat.VisualStudio2026 => FileReference.Combine(PrimaryProjectPath, ".vs", Path.GetFileNameWithoutExtension(solutionFileName), "v18", ".suo"),
+				VCProjectFileFormat.VisualStudio2022 => FileReference.Combine(PrimaryProjectPath, ".vs", solutionName, "v17", ".suo"),
+				VCProjectFileFormat.VisualStudio2026 => FileReference.Combine(PrimaryProjectPath, ".vs", solutionName, "v18", ".suo"),
 				_ => throw new BuildException("Unsupported Visual Studio version"),
 			};
 

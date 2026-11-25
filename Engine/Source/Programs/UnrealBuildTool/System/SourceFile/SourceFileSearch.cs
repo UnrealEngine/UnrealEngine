@@ -23,6 +23,9 @@ namespace UnrealBuildTool
 			".userprefs",			// MonoDevelop project settings
 			".ds_store",			// Mac Desktop Services Store hidden files
 			".bin",					// Binary files
+			"-verse.code-workspace",	// VProject Verse workspaces (<ProjectName>-Verse.code-workspace, All-Verse.code-workspace)
+			".automation.csproj.props",	// Engine directory props file written next to automation projects
+			".ubtplugin.csproj.props",	// Engine directory props file written next to UBT plugin projects
 			Path.DirectorySeparatorChar + "do_not_delete.txt",		// Perforce placeholder file
 		];
 
@@ -78,6 +81,56 @@ namespace UnrealBuildTool
 				FindFilesInternal(directoryToSearch, foundFiles, searchedDirectories);
 			}
 			return foundFiles;
+		}
+
+		/// <summary>
+		/// Gets the names of the files that project generators write into the folder of a primary project. Hand-written files can share their extensions, so the names are exact.
+		/// </summary>
+		/// <param name="primaryProjectNames">Names the primary project can have in this folder</param>
+		/// <param name="directoryName">Name of the folder</param>
+		/// <returns>Set of file names, compared case-insensitively</returns>
+		public static HashSet<string> GetGeneratedPrimaryProjectFileNames(IEnumerable<string> primaryProjectNames, string directoryName)
+		{
+			HashSet<string> fileNames = new(FileSystemReference.Comparer)
+			{
+				".vsconfig",				// Visual Studio and Visual Studio workspace component list
+				".ignore",					// Visual Studio Code ignore file
+				"CMakeLists.txt",			// CMake
+				"Makefile",					// Make
+				$"{directoryName}.kdev4",	// KDevelop
+			};
+			foreach (string name in primaryProjectNames)
+			{
+				fileNames.Add($"{name}.slnx");						// Visual Studio solution
+				fileNames.Add($"Automation_{name}.slnx");			// Visual Studio automation solution
+				fileNames.Add($"DotNet_{name}.slnx");				// Visual Studio C# solution (-SplitDotNetSolution)
+				fileNames.Add($"{name}.code-workspace");			// Visual Studio Code workspace
+				fileNames.Add($"{name}.pro");						// QMake
+				fileNames.Add($"{name}.workspace");					// CodeLite workspace
+				fileNames.Add($"{name}CodeCompletionFolders.txt");	// CodeLite
+				fileNames.Add($"{name}CodeLitePreProcessor.txt");	// CodeLite
+				fileNames.Add($"{name}.wkst");						// Eddie
+			}
+			return fileNames;
+		}
+
+		/// <summary>
+		/// Removes the files that project generators write into the folder of a primary project.
+		/// </summary>
+		/// <param name="files">Files found in the folder</param>
+		/// <param name="directory">The folder, which holds the .uproject file</param>
+		/// <param name="primaryProjectName">Name of the primary project that the current generation writes into this folder, or null if it writes it elsewhere</param>
+		/// <returns>The files that are not generated</returns>
+		public static List<FileReference> ExcludeGeneratedPrimaryProjectFiles(List<FileReference> files, DirectoryReference directory, string? primaryProjectName)
+		{
+			List<string> primaryProjectNames = [.. files.Where(x => x.Directory == directory && x.HasExtension(".uproject")).Select(x => x.GetFileNameWithoutExtension())];
+			if (primaryProjectName != null)
+			{
+				primaryProjectNames.Add(primaryProjectName);
+			}
+
+			HashSet<string> generatedFileNames = GetGeneratedPrimaryProjectFileNames(primaryProjectNames, directory.GetDirectoryName());
+			return [.. files.Where(x => x.Directory != directory || !generatedFileNames.Contains(x.GetFileName()))];
 		}
 
 		static bool FindFilesInternal(DirectoryItem directory, List<FileReference> foundFiles, HashSet<DirectoryReference>? searchedDirectories)

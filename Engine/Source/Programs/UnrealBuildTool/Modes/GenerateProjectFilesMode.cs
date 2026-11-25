@@ -247,30 +247,134 @@ namespace UnrealBuildTool
 			// TODO (still pass raw arguments below)
 			// Arguments.CheckAllArgumentsUsed();
 
+			foreach (ProjectFileGenerator generator in generators.Values)
+			{
+				arguments.ApplyTo(generator);
+			}
+
+			HashSet<ProjectFileFormat> concurrentFormats = SelectConcurrentFormats([.. generators.Select(x => (x.Key, x.Value.CanRunConcurrently))]);
+			ProjectFileFormat? concurrentLocationWriter = SelectConcurrentLocationWriter([.. generators.Select(x => (x.Key, x.Value.RunsSharedGenerationSteps))], concurrentFormats);
+
 			// Now generate project files
 			ProjectFileGenerator.GenerateProjectFiles = true;
-			bool generateSuccess = true;
-			foreach (KeyValuePair<ProjectFileFormat, ProjectFileGenerator> pair in generators)
+
+			// A generator's clean can delete the files of another generator, so every generator cleans before any of them writes
+			if (arguments.GetRawArray().Any(x => x.Equals("-CleanProjects", StringComparison.OrdinalIgnoreCase)))
 			{
-				using TelemetrySpan executeScope = UbtTracer.StartActiveSpan($"Generating {pair.Key} project files");
-				logger.LogInformation("");
-				logger.LogInformation("Generating {ProjectFormat} project files:", pair.Key);
-
-				ProjectFileGenerator.Current = pair.Value;
-				arguments.ApplyTo(pair.Value);
-				generateSuccess = await pair.Value.GenerateProjectFilesAsync(platformProjectGenerators, arguments.GetRawArray(), logger);
-				ProjectFileGenerator.Current = null;
-
-				if (!generateSuccess)
+				List<ProjectFileGenerator> cleaningGenerators = [.. generators.Values.Where(x => x.RunsSharedGenerationSteps)];
+				foreach (ProjectFileGenerator generator in cleaningGenerators)
 				{
-					break;
+					ProjectFileGenerator.Current = generator;
+					generator.ConfigurePrimaryProject(arguments.GetRawArray(), logger);
 				}
+				foreach (ProjectFileGenerator generator in cleaningGenerators)
+				{
+					ProjectFileGenerator.Current = generator;
+					generator.CleanPrimaryProject(logger);
+				}
+				ProjectFileGenerator.Current = null;
+				ProjectFileGenerator.ResetCachedFileInfoAfterClean();
+			}
+
+			// Creating a temporary target clears caches that concurrent generators read, so create them before any generator starts. The generator's own pass then finds them.
+			ProjectFileGenerator? tempTargetGenerator = concurrentFormats.Count > 0 ? generators.Values.FirstOrDefault(x => x.CreatesTempTargets) : null;
+			if (tempTargetGenerator != null)
+			{
+				foreach (FileReference gameProject in tempTargetGenerator.FindGameProjects(logger))
+				{
+					NativeProjects.ConditionalMakeTempTargetForHybridProject(gameProject, logger);
+				}
+			}
+
+			bool generateSuccess = true;
+			List<Task<bool>> concurrentGenerations = [];
+			try
+			{
+				foreach (ProjectFileFormat format in concurrentFormats)
+				{
+					ProjectFileGenerator generator = generators[format];
+					generator.WritePrimaryProjectLocation = format == concurrentLocationWriter;
+					concurrentGenerations.Add(Task.Run(() => GenerateAsync(format, generator, platformProjectGenerators, arguments, logger)));
+				}
+
+				foreach (KeyValuePair<ProjectFileFormat, ProjectFileGenerator> pair in generators.Where(x => !concurrentFormats.Contains(x.Key)))
+				{
+					generateSuccess = await GenerateAsync(pair.Key, pair.Value, platformProjectGenerators, arguments, logger);
+					if (!generateSuccess)
+					{
+						break;
+					}
+				}
+			}
+			finally
+			{
+				// Concurrent generators must finish before this method returns or throws
+				await ((Task)Task.WhenAll(concurrentGenerations)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			}
+			foreach (Task<bool> concurrentGeneration in concurrentGenerations)
+			{
+				generateSuccess &= await concurrentGeneration;
 			}
 			if (generateSuccess && generators.Count > 0)
 			{
 				generators.First().Value.GenerateQueryTargetsDataForEditor(arguments.GetRawArray(), logger);
 			}
 			return generateSuccess ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
+		}
+
+		/// <summary>
+		/// Selects the formats whose generators run alongside the others. If every generator could, the first format still runs on its own.
+		/// </summary>
+		/// <param name="formats">Requested formats in generation order, with whether the generator of each can run concurrently</param>
+		/// <returns>The formats to generate concurrently</returns>
+		internal static HashSet<ProjectFileFormat> SelectConcurrentFormats(IReadOnlyList<(ProjectFileFormat Format, bool CanRunConcurrently)> formats)
+		{
+			HashSet<ProjectFileFormat> concurrentFormats = [];
+			if (formats.Count > 1)
+			{
+				concurrentFormats.UnionWith(formats.Where(x => x.CanRunConcurrently).Select(x => x.Format));
+				if (concurrentFormats.Count == formats.Count)
+				{
+					concurrentFormats.Remove(formats[0].Format);
+				}
+			}
+			return concurrentFormats;
+		}
+
+		/// <summary>
+		/// Selects the concurrent format whose generator writes PrimaryProjectName.txt and PrimaryProjectPath.txt. Only generators that run the shared generation steps write them, and one that runs in order takes precedence.
+		/// </summary>
+		/// <param name="formats">Requested formats in generation order, with whether the generator of each runs the shared generation steps</param>
+		/// <param name="concurrentFormats">The formats to generate concurrently</param>
+		/// <returns>The first concurrent format that runs the shared generation steps, or null if a generator that runs in order writes the files or no generator can</returns>
+		internal static ProjectFileFormat? SelectConcurrentLocationWriter(IReadOnlyList<(ProjectFileFormat Format, bool RunsSharedGenerationSteps)> formats, IReadOnlySet<ProjectFileFormat> concurrentFormats)
+		{
+			if (formats.Any(x => x.RunsSharedGenerationSteps && !concurrentFormats.Contains(x.Format)))
+			{
+				return null;
+			}
+			return formats.Where(x => x.RunsSharedGenerationSteps && concurrentFormats.Contains(x.Format)).Select(x => (ProjectFileFormat?)x.Format).FirstOrDefault();
+		}
+
+		/// <summary>
+		/// Runs one project file generator, with <see cref="ProjectFileGenerator.Current"/> set to it for this async flow
+		/// </summary>
+		/// <param name="format">Format the generator writes</param>
+		/// <param name="generator">The generator to run</param>
+		/// <param name="platformProjectGenerators">The registered platform project generators</param>
+		/// <param name="arguments">Command line arguments</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>True if generation succeeded</returns>
+		static async Task<bool> GenerateAsync(ProjectFileFormat format, ProjectFileGenerator generator, PlatformProjectGeneratorCollection platformProjectGenerators, CommandLineArguments arguments, ILogger logger)
+		{
+			using TelemetrySpan executeScope = UbtTracer.StartActiveSpan($"Generating {format} project files");
+			logger.LogInformation("");
+			logger.LogInformation("Generating {ProjectFormat} project files:", format);
+
+			ProjectFileGenerator.Current = generator;
+			bool success = await generator.GenerateProjectFilesAsync(platformProjectGenerators, arguments.GetRawArray(), logger);
+			ProjectFileGenerator.Current = null;
+			return success;
 		}
 
 		private void ValidateProjectFileFormats(ILogger logger)

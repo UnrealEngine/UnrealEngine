@@ -32,12 +32,6 @@ namespace UnrealBuildTool
 		bool _onlyPrimaryProjectFile = false;
 
 		/// <summary>
-		/// Platforms to generate project files for
-		/// </summary>
-		[CommandLine("-Platforms=", ListSeparator = '+')]
-		HashSet<UnrealTargetPlatform> _platforms = [];
-
-		/// <summary>
 		/// Target types to generate project files for
 		/// </summary>
 		[CommandLine("-TargetTypes=", ListSeparator = '+')]
@@ -73,6 +67,9 @@ namespace UnrealBuildTool
 
 		public override bool ShouldGenerateIntelliSenseData() => true;
 
+		/// <inheritdoc/>
+		internal override bool RunsSharedGenerationSteps => false;
+
 		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName,
 			DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
@@ -87,7 +84,7 @@ namespace UnrealBuildTool
 			IncludeShaderSource = true;
 			GenerateProjectFiles = true;
 			IncludeTemplateFiles = false;
-			IncludeTestAndShippingConfigs = true;
+			IncludeTestAndShippingConfigurations = true;
 			IncludeEnginePrograms = true; // It's true by default, but I like to have things explicit
 		}
 
@@ -117,15 +114,15 @@ namespace UnrealBuildTool
 				int totalProjectFileCount = projectsToGenerate.Count;
 
 				HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
-				if (_platforms.Count != 0)
+				if (ProjectPlatforms.Count != 0)
 				{
-					platformsToGenerate.IntersectWith(_platforms);
+					platformsToGenerate.IntersectWith(ProjectPlatforms);
 				}
 
 				List<UnrealTargetPlatform> filteredPlatforms = [.. platformsToGenerate.Where(it =>
 				{
-					// Skip deprecated platforms if they are not specified in commandline arguments directly 
-					if (_deprecatedPlatforms.Contains(it) && !_platforms.Contains(it))
+					// Skip deprecated platforms if they are not listed in the Platforms setting or on the command line
+					if (_deprecatedPlatforms.Contains(it) && !ProjectPlatforms.Contains(it))
 					{
 						return false;
 					}
@@ -436,32 +433,35 @@ namespace UnrealBuildTool
 
 			if (GeneratingGameProjectFiles)
 			{
-				PrimaryProjectPath = OnlyGameProject!.Directory;
+				PrimaryProjectDirectory = OnlyGameProject!.Directory;
 				PrimaryProjectName = OnlyGameProject.GetFileNameWithoutExtension();
 
-				if (!DirectoryReference.Exists(DirectoryReference.Combine(PrimaryProjectPath, "Source")))
+				if (!DirectoryReference.Exists(DirectoryReference.Combine(PrimaryProjectDirectory, "Source")))
 				{
-					if (!DirectoryReference.Exists(DirectoryReference.Combine(PrimaryProjectPath, "Intermediate",
+					if (!DirectoryReference.Exists(DirectoryReference.Combine(PrimaryProjectDirectory, "Intermediate",
 						"Source")))
 					{
 						if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 						{
-							PrimaryProjectPath = Unreal.EngineDirectory;
+							PrimaryProjectDirectory = Unreal.EngineDirectory;
 							GameProjectName = "UnrealGame";
 						}
 
-						if (!DirectoryReference.Exists(DirectoryReference.Combine(PrimaryProjectPath, "Source")))
+						if (!DirectoryReference.Exists(DirectoryReference.Combine(PrimaryProjectDirectory, "Source")))
 						{
-							throw new BuildException("Directory '{0}' is missing 'Source' folder.", PrimaryProjectPath);
+							throw new BuildException("Directory '{0}' is missing 'Source' folder.", PrimaryProjectDirectory);
 						}
 					}
 				}
 
-				IntermediateProjectFilesPath =
-					DirectoryReference.Combine(PrimaryProjectPath, "Intermediate", "ProjectFiles");
+				IntermediateProjectFilesDirectory =
+					DirectoryReference.Combine(PrimaryProjectDirectory, "Intermediate", "ProjectFiles");
 			}
 
 			SetupSupportedPlatformsAndConfigurations(logger);
+
+			// Read after SupportedPlatforms is set up, so the list narrows only the per-project files and not target discovery or root.json.
+			ReadProjectPlatforms(arguments, logger);
 
 			logger.LogDebug("Detected supported platforms: {Platforms}", SupportedPlatforms);
 
