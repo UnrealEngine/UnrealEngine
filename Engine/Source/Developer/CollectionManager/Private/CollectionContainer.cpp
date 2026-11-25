@@ -13,6 +13,7 @@
 #include "ICollectionSource.h"
 #include "FileCache.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeRWLock.h"
 #include "Async/ParallelFor.h"
 #include "Misc/CommandLine.h"
@@ -2599,6 +2600,12 @@ void FCollectionContainer::TickFileCache()
 void FCollectionContainer::LoadCollections()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCollectionContainer::LoadCollections)
+
+	// For a process that never reads collections: loading them can take over a gigabyte in a large project.
+	if (FParse::Param(FCommandLine::Get(), TEXT("NoCollections")))
+	{
+		return;
+	}
 
 	const double LoadStartTime = FPlatformTime::Seconds();
 	const int32 PrevNumCollections = AvailableCollections.Num();
