@@ -138,3 +138,37 @@ private:
 	// The old data type of the variable, used when running Undo.
 	FOptimusDataTypeRef OldDataType;
 };
+
+
+USTRUCT()
+struct FOptimusVariableAction_SetDefaultValue :
+	public FOptimusAction
+{
+	GENERATED_BODY()
+
+	FOptimusVariableAction_SetDefaultValue() = default;
+
+	FOptimusVariableAction_SetDefaultValue(
+		UOptimusVariableDescription* InVariable,
+		const FString& InDefaultValue
+		);
+
+protected:
+	bool Do(IOptimusPathResolver* InRoot) override;
+	bool Undo(IOptimusPathResolver* InRoot) override;
+
+private:
+	bool SetDefaultValue(
+		IOptimusPathResolver* InRoot,
+		const FString& InDefaultValue
+		) const;
+
+	// The name of the variable to update.
+	FName VariableName;
+
+	// The new default value to give the variable, used when running Do.
+	FString NewDefaultValue;
+
+	// The old default value of the variable, used when running Undo.
+	FString OldDefaultValue;
+};
