@@ -3,10 +3,12 @@
 #include "UMGScannerConnectionReader.h"
 
 #include "Components/Widget.h"
-#include "Containers/Set.h"
+#include "Containers/Map.h"
+#include "Containers/UnrealString.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/ComponentDelegateBinding.h"
 #include "Misc/PackageName.h"
+#include "UMGScannerActionListBuilder.h"
 #include "UMGScannerExtensions.h"
 #include "UMGScannerRegistry.h"
 #include "UObject/UnrealType.h"
@@ -44,47 +46,75 @@ namespace
 		return false;
 	}
 
-	/** The {Object, FunctionName} pairs bound to a dynamic multicast delegate, read through its public API only. */
-	TArray<FUMGScannerHandlerInfo> ReadDelegateHandlers(const FMulticastScriptDelegate& Delegate, FConnectionCache& Cache)
+	/** Widget's multicast delegate named DelegateName, or null when it has none. */
+	const FMulticastScriptDelegate* FindMulticastDelegate(const UWidget& Widget, FName DelegateName)
+	{
+		const FMulticastDelegateProperty* DelegateProperty = FindFProperty<FMulticastDelegateProperty>(Widget.GetClass(), DelegateName);
+		return DelegateProperty ? DelegateProperty->GetMulticastDelegate(DelegateProperty->ContainerPtrToValuePtr<void>(&Widget)) : nullptr;
+	}
+
+	/** The {Object, FunctionName} pairs bound to a dynamic multicast delegate, as handlers. */
+	TArray<FUMGScannerHandlerInfo> ReadDelegateHandlers(const FMulticastScriptDelegate& Delegate)
 	{
 		TArray<FUMGScannerHandlerInfo> Handlers;
-		if (!Delegate.IsBound())
+		for (const FBoundFunction& Listener : ReadDelegateListeners(Delegate))
 		{
-			return Handlers;
-		}
-
-		// The delegate lists its bound objects but not their function names, so ask it which of each object's functions it holds.
-		TSet<const UObject*> Visited;
-		for (const UObject* Object : Delegate.GetAllObjects())
-		{
-			if (Visited.Contains(Object))
-			{
-				continue;
-			}
-			Visited.Add(Object);
-
-			const UClass* Class = Object->GetClass();
-			TArray<FName>* FunctionNames = Cache.Functions.Find(Class);
-			if (!FunctionNames)
-			{
-				FunctionNames = &Cache.Functions.Add(Class);
-				// An override and the function it overrides share a name, so the iterator yields it once per class that declares it.
-				for (TFieldIterator<UFunction> It(Class); It; ++It)
-				{
-					FunctionNames->AddUnique(It->GetFName());
-				}
-			}
-
-			for (const FName FunctionName : *FunctionNames)
-			{
-				if (Delegate.Contains(Object, FunctionName))
-				{
-					Handlers.Add(MakeHandlerInfo(*Object, FunctionName));
-				}
-			}
+			Handlers.Add(MakeHandlerInfo(*Listener.Object, Listener.FunctionName));
 		}
 		return Handlers;
 	}
+}
+
+TArray<FBoundFunction> ReadDelegateListeners(const FMulticastScriptDelegate& Delegate)
+{
+	TArray<FBoundFunction> Listeners;
+	if (!Delegate.IsBound())
+	{
+		return Listeners;
+	}
+
+	// The delegate's function names are only public through ToString, which lists "ObjectPath.Function" per binding in the order a
+	// broadcast runs them, and "<Unbound>" for a binding whose object is gone.
+	TMap<FString, const UObject*> ObjectOfPath;
+	for (const UObject* Object : Delegate.GetAllObjects())
+	{
+		ObjectOfPath.Add(Object->GetPathName(), Object);
+	}
+	TArray<FString> Bindings;
+	Delegate.ToString<UObject>().LeftChop(1).RightChop(1).ParseIntoArray(Bindings, TEXT(", "));
+	for (const FString& Binding : Bindings)
+	{
+		FString Path;
+		FString FunctionName;
+		if (Binding.Split(TEXT("."), &Path, &FunctionName, ESearchCase::CaseSensitive, ESearchDir::FromEnd))
+		{
+			if (const UObject* const* Object = ObjectOfPath.Find(Path))
+			{
+				Listeners.Add({ *Object, FName(FunctionName) });
+			}
+		}
+	}
+	return Listeners;
+}
+
+TOptional<TArray<FBoundFunction>> ReadActionFunctions(const UWidget& Widget, const FName ActionName)
+{
+	const TOptional<FWidgetAction> Action = FindListedAction(Widget, ActionName);
+	if (!Action)
+	{
+		return {};
+	}
+	TArray<FBoundFunction> Functions;
+	// A common button's Blueprint override runs before the click broadcasts, so the named handler comes first.
+	if (Action->HandlerObject)
+	{
+		Functions.Add({ Action->HandlerObject, Action->HandlerFunction });
+	}
+	if (const FMulticastScriptDelegate* Delegate = FindMulticastDelegate(Widget, Action->FiredDelegate))
+	{
+		Functions.Append(ReadDelegateListeners(*Delegate));
+	}
+	return Functions;
 }
 
 FUMGScannerHandlerInfo MakeHandlerInfo(const UObject& Object, const FName FunctionName)
@@ -99,18 +129,13 @@ FUMGScannerHandlerInfo MakeHandlerInfo(const UObject& Object, const FName Functi
 	return Handler;
 }
 
-TArray<FUMGScannerHandlerInfo> ReadDelegateListeners(const UWidget& Widget, const FName DelegateName, FConnectionCache& Cache)
+TArray<FUMGScannerHandlerInfo> ReadDelegateListeners(const UWidget& Widget, const FName DelegateName)
 {
-	const FMulticastDelegateProperty* DelegateProperty = DelegateName.IsNone()
-		? nullptr
-		: CastField<FMulticastDelegateProperty>(Widget.GetClass()->FindPropertyByName(DelegateName));
-	const FMulticastScriptDelegate* Delegate = DelegateProperty
-		? DelegateProperty->GetMulticastDelegate(DelegateProperty->ContainerPtrToValuePtr<void>(&Widget))
-		: nullptr;
-	return Delegate ? ReadDelegateHandlers(*Delegate, Cache) : TArray<FUMGScannerHandlerInfo>();
+	const FMulticastScriptDelegate* Delegate = FindMulticastDelegate(Widget, DelegateName);
+	return Delegate ? ReadDelegateHandlers(*Delegate) : TArray<FUMGScannerHandlerInfo>();
 }
 
-TArray<FUMGScannerConnection> ReadWidgetConnections(const UWidget& Widget, FScanContext& Context, FConnectionCache& Cache)
+TArray<FUMGScannerConnection> ReadWidgetConnections(const UWidget& Widget, FScanContext& Context)
 {
 	TArray<FUMGScannerConnection> Connections;
 	for (TFieldIterator<FMulticastDelegateProperty> It(Widget.GetClass()); It; ++It)
@@ -124,7 +149,7 @@ TArray<FUMGScannerConnection> ReadWidgetConnections(const UWidget& Widget, FScan
 		{
 			continue;
 		}
-		for (const FUMGScannerHandlerInfo& Handler : ReadDelegateHandlers(*Delegate, Cache))
+		for (const FUMGScannerHandlerInfo& Handler : ReadDelegateHandlers(*Delegate))
 		{
 			FUMGScannerConnection& Connection = Connections.AddDefaulted_GetRef();
 			Connection.Kind = EUMGScannerConnectionKind::Delegate;

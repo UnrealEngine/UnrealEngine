@@ -8,6 +8,8 @@
 #include "Types/ReflectionMetadata.h"
 #include "ToolsetCore/ToolsetPermissionProvider.h"
 #include "UMGScannerActionListBuilder.h"
+#include "UMGScannerConnectionReader.h"
+#include "UMGScannerEffectReader.h"
 #include "WHRefCache.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UMGScannerSubsystem)
@@ -54,4 +56,40 @@ FUMGScannerActionList UUMGScannerSubsystem::GetActions(const FString& Widget, in
 {
 	const UWidget* ResolvedWidget = ResolveWidget(Widget, TEXT("GetActions"));
 	return ResolvedWidget ? UE::UMGScanner::BuildActionList(*ResolvedWidget, MaxDepth, bIncludeNestedUserWidgets) : FUMGScannerActionList();
+}
+
+FUMGScannerEffectList UUMGScannerSubsystem::GetActionEffects(const FString& Widget, FName ActionName, int32 MaxDepth) const
+{
+	const UWidget* ResolvedWidget = ResolveWidget(Widget, TEXT("GetActionEffects"));
+	if (!ResolvedWidget)
+	{
+		return {};
+	}
+
+	const TOptional<TArray<UE::UMGScanner::FBoundFunction>> Functions = UE::UMGScanner::ReadActionFunctions(*ResolvedWidget, ActionName);
+	if (!Functions)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetActionEffects: %s lists no action '%s'."),
+			*ResolvedWidget->GetClass()->GetName(), *ActionName.ToString()));
+		return {};
+	}
+	return UE::UMGScanner::ReadEffects(*ResolvedWidget, *Functions, MaxDepth);
+}
+
+FUMGScannerEffectList UUMGScannerSubsystem::GetFunctionEffects(const FString& Widget, FName FunctionName, int32 MaxDepth) const
+{
+	const UWidget* ResolvedWidget = ResolveWidget(Widget, TEXT("GetFunctionEffects"));
+	if (!ResolvedWidget)
+	{
+		return {};
+	}
+	if (!ResolvedWidget->FindFunction(FunctionName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetFunctionEffects: %s has no function '%s'."),
+			*ResolvedWidget->GetClass()->GetName(), *FunctionName.ToString()));
+		return {};
+	}
+
+	const UE::UMGScanner::FBoundFunction Function{ ResolvedWidget, FunctionName };
+	return UE::UMGScanner::ReadEffects(*ResolvedWidget, MakeArrayView(&Function, 1), MaxDepth);
 }

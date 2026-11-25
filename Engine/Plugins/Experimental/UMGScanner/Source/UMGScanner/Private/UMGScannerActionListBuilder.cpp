@@ -386,8 +386,7 @@ namespace
 					continue;
 				}
 				// The widget's other delegates (a friend row's OnRemoveFriend) are not what this action runs.
-				TArray<FUMGScannerHandlerInfo> Listeners =
-					ReadDelegateListeners(*Candidate.Widget, Candidate.Described.FiredDelegate, ConnectionCache);
+				TArray<FUMGScannerHandlerInfo> Listeners = ReadDelegateListeners(*Candidate.Widget, Candidate.Described.FiredDelegate);
 				FUMGScannerExpectedOutcome& Outcome = Candidate.Action.ExpectedOutcome;
 				if (!Listeners.IsEmpty())
 				{
@@ -568,7 +567,7 @@ namespace
 				Owner.Label = Source.Label;
 				Owner.ItemCount = Source.ItemCount;
 				Owner.NestedActionCount = NestedActionCounts[Node];
-				Owner.Connections = ReadWidgetConnections(*Source.Widget, Context, ConnectionCache);
+				Owner.Connections = ReadWidgetConnections(*Source.Widget, Context);
 				const TSharedPtr<SWidget> SlateWidget = Source.Widget->GetCachedWidget();
 				if (SlateWidget.IsValid())
 				{
@@ -610,7 +609,6 @@ namespace
 		const int32 MaxDepth;
 		const bool bIncludeNestedUserWidgets;
 		FScanContext Context;
-		FConnectionCache ConnectionCache;
 		TMap<const UWidget*, int32> NodeOfWidget;
 		TArray<FNode> Nodes;
 		TArray<FCandidate> Candidates;
