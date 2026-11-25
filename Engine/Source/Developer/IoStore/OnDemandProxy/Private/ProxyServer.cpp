@@ -1021,7 +1021,7 @@ static void Relay(FConnection& Connection, FConnectionRule& Rule, SOCKET Remote,
 
 		if (PollCount == 0)
 		{
-			FPlatformProcess::SleepNoStats(TimeoutMs / 1000.0f);
+			FPlatformProcess::SleepNoStats(static_cast<float>(TimeoutMs) / 1000.0f);
 		}
 		else if (WSAPoll(Polls, PollCount, TimeoutMs) < 0)
 		{
