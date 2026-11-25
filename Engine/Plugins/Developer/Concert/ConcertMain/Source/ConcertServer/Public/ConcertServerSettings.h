@@ -49,6 +49,15 @@ public:
 	bool bAutoArchiveOnShutdown = true;
 
 	/**
+	 * When auto-archiving a live session (ex. on shutdown) whose archive name (FConcertSessionSettings::ArchiveNameOverride) matches an existing archived session
+	 * owned by a different user/device than the live session owner, the server keeps the existing archive and archives the live session under a unique name.
+	 * If true, the existing archive is deleted and replaced instead (legacy behavior). Archives owned by the live session owner are always replaced.
+	 * WARNING: Enabling this lets any client that can create a session delete other users' archives. Default off.
+	 */
+	UPROPERTY(config)
+	bool bAllowAutoArchiveToReplaceOtherOwnersArchives = false;
+
+	/**
 	 * Clean server sessions working directory when booting
 	 * Can be specified on the server cmd with `-CONCERTCLEAN`
 	 */

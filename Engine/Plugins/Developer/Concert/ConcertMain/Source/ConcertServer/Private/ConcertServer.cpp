@@ -47,6 +47,15 @@ static FString GetArchiveName(const FString& SessionName, const FConcertSessionS
 	}
 }
 
+/**
+ * Resolve the name an archive of the specified live session will effectively get: the explicit override if any, otherwise the name derived from the
+ * session settings. Note that the session settings (and their ArchiveNameOverride) are supplied by whoever created the live session.
+ */
+static FString GetEffectiveArchiveName(const FString& ArchiveNameOverride, const FConcertSessionInfo& LiveSessionInfo)
+{
+	return ArchiveNameOverride.IsEmpty() ? GetArchiveName(LiveSessionInfo.SessionName, LiveSessionInfo.Settings) : ArchiveNameOverride;
+}
+
 static FString GetSessionRepositoryDatabasePathname(const FString& Role)
 {
 	return FPaths::ProjectSavedDir() / Role / TEXT("Repositories.json");
@@ -648,13 +657,22 @@ void FConcertServer::ArchiveOfflineSessions(const FConcertServerSessionRepositor
 
 FGuid FConcertServer::ArchiveSession(const FGuid& SessionId, const FString& ArchiveNameOverride, const FConcertSessionFilter& SessionFilter, FText& OutFailureReason, FGuid ArchiveSessionIdOverride)
 {
-	if (GetArchivedSessionIdByName(ArchiveNameOverride).IsValid())
+	// Resolve the effective archive name before checking for collisions. When the request doesn't specify a name, the name is derived from the live session
+	// settings, which are controlled by the session creator and must not be allowed to replace an existing archive (possibly owned by another user).
+	FString ArchiveName = ArchiveNameOverride;
+	if (const TSharedPtr<IConcertServerSession> LiveSession = LiveSessions.FindRef(SessionId))
 	{
-		OutFailureReason = FText::Format(LOCTEXT("Error_ArchiveSession_AlreadyExists", "Archived session '{0}' already exists"), FText::AsCultureInvariant(ArchiveNameOverride));
+		ArchiveName = ConcertServerUtil::GetEffectiveArchiveName(ArchiveNameOverride, LiveSession->GetSessionInfo());
+	}
+
+	if (GetArchivedSessionIdByName(ArchiveName).IsValid())
+	{
+		OutFailureReason = FText::Format(LOCTEXT("Error_ArchiveSession_AlreadyExists", "Archived session '{0}' already exists"), FText::AsCultureInvariant(ArchiveName));
+		UE_LOGF(LogConcert, Warning, "An attempt to archive session '%ls' as '%ls' was made, but an archived session with that name already exists.", *SessionId.ToString(), *ArchiveName);
 		return FGuid();
 	}
 
-	const FGuid ArchivedSessionId = ArchiveLiveSession(SessionId, ArchiveNameOverride, SessionFilter, MoveTemp(ArchiveSessionIdOverride));
+	const FGuid ArchivedSessionId = ArchiveLiveSession(SessionId, ArchiveName, SessionFilter, MoveTemp(ArchiveSessionIdOverride));
 	if (!ArchivedSessionId.IsValid())
 	{
 		OutFailureReason = LOCTEXT("Error_ArchiveSession_FailedToCopy", "Could not copy session data to the archive");
@@ -1730,14 +1748,34 @@ FGuid FConcertServer::ArchiveLiveSession(const FGuid& LiveSessionId, const FStri
 	TSharedPtr<IConcertServerSession> LiveSession = LiveSessions.FindRef(LiveSessionId);
 	if (LiveSession)
 	{
-		FString ArchivedSessionName = ArchivedSessionNameOverride;
-		if (ArchivedSessionName.IsEmpty())
+		const FConcertSessionInfo& LiveSessionInfo = LiveSession->GetSessionInfo();
+		FString ArchivedSessionName = ConcertServerUtil::GetEffectiveArchiveName(ArchivedSessionNameOverride, LiveSessionInfo);
+
+		// The name may collide with an existing archive (the session creator controls ArchiveNameOverride). Only replace an archive owned by the owner of the session being
+		// archived (ex. the 'save session as' workflow restoring and re-archiving under the same name) unless the server explicitly opted in to replace any archive.
+		// Otherwise, never destroy the existing archive and preserve the session data under a unique name instead.
+		// A generated (timestamped) name was never chosen by anyone, so colliding with it never grants replacement, even for the same owner.
+		// Being restored from the colliding archive doesn't grant replacement either: any client can restore an archive (filtering out its activities).
+		if (const FGuid ExistingArchivedSessionId = GetArchivedSessionIdByName(ArchivedSessionName); ExistingArchivedSessionId.IsValid())
 		{
-			ArchivedSessionName = ConcertServerUtil::GetArchiveName(*LiveSession->GetName(), LiveSession->GetSessionInfo().Settings);
-		}
-		{
-			const FGuid ArchivedSessionId = GetArchivedSessionIdByName(ArchivedSessionName);
-			DestroyArchivedSession(ArchivedSessionId, /*bDeleteSessionData*/true);
+			const bool bIsArchiveNameGenerated = ArchivedSessionNameOverride.IsEmpty() && LiveSessionInfo.Settings.ArchiveNameOverride.IsEmpty();
+			const FConcertSessionInfo& ExistingArchivedSessionInfo = ArchivedSessions.FindChecked(ExistingArchivedSessionId);
+			if (!bIsArchiveNameGenerated && (Settings->bAllowAutoArchiveToReplaceOtherOwnersArchives || IsRequestFromSessionOwner(ExistingArchivedSessionInfo, LiveSessionInfo.OwnerUserName, LiveSessionInfo.OwnerDeviceName)))
+			{
+				UE_LOGF(LogConcert, Display, "Replacing archived session '%ls' (%ls) with an archive of live session '%ls' (%ls).", *ArchivedSessionName, *ExistingArchivedSessionId.ToString(), *LiveSession->GetName(), *LiveSession->GetId().ToString());
+				DestroyArchivedSession(ExistingArchivedSessionId, /*bDeleteSessionData*/true);
+			}
+			else
+			{
+				const FString BaseArchivedSessionName = ArchivedSessionName;
+				ArchivedSessionName = FString::Printf(TEXT("%s_%s"), *BaseArchivedSessionName, *FDateTime::UtcNow().ToString());
+				for (int32 Suffix = 1; GetArchivedSessionIdByName(ArchivedSessionName).IsValid(); ++Suffix)
+				{
+					ArchivedSessionName = FString::Printf(TEXT("%s_%s_%d"), *BaseArchivedSessionName, *FDateTime::UtcNow().ToString(), Suffix);
+				}
+				UE_LOGF(LogConcert, Warning, "Live session '%ls' (%ls, Owner: %ls) cannot be archived as '%ls' because that archive already exists and may not be replaced (Owner: %ls). Archiving as '%ls' instead.",
+					*LiveSession->GetName(), *LiveSession->GetId().ToString(), *LiveSessionInfo.OwnerUserName, *BaseArchivedSessionName, *ExistingArchivedSessionInfo.OwnerUserName, *ArchivedSessionName);
+			}
 		}
 
 		// Find the live session repository to stored the archive in the same one.
@@ -1800,9 +1838,12 @@ TSharedPtr<IConcertServerSession> FConcertServer::RestoreArchivedSession(const F
 		{
 			LiveSessionName = ArchivedSessionInfo->SessionName;
 		}
+		if (GetLiveSessionIdByName(LiveSessionName).IsValid())
 		{
-			const FGuid LiveSessionId = GetLiveSessionIdByName(LiveSessionName);
-			DestroyLiveSession(LiveSessionId, /*bDeleteSessionData*/true);
+			// Never destroy an existing live session (possibly owned by another user) to make room for the restored one.
+			OutFailureReason = FText::Format(LOCTEXT("Error_RestoreSession_AlreadyExists", "Session '{0}' already exists"), FText::AsCultureInvariant(LiveSessionName));
+			UE_LOGF(LogConcert, Error, "An attempt to restore archived session '%ls' as '%ls' was made, but a live session with that name already exists!", *ArchivedSessionId.ToString(), *LiveSessionName);
+			return nullptr;
 		}
 
 		FConcertSessionInfo LiveSessionInfo = NewSessionInfo;

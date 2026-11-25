@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"ConcertClientSharedSlate",
 					"ConcertSharedSlate",
 					"ConcertTransport",
+					"ConcertServer",
 					"ConcertSyncCore",
 					"ConcertSyncClient",
 					"ConcertSyncServer",

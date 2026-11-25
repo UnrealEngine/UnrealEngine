@@ -173,7 +173,8 @@ public:
 	/**
 	 * Archive a Concert session on the server.
 	 * @param SessionId The ID of the session to archive
-	 * @param ArchiveNameOverride The name override to give to the archived session.
+	 * @param ArchiveNameOverride The name override to give to the archived session. If empty, the name is derived from the live session settings.
+	 *                            Fails if an archived session with the resolved name already exists; existing archives are never replaced.
 	 * @param SessionFilter The filter controlling which activities from the session should be archived.
 	 * @param OutFailureReason The reason the operation fails if the function returns false, undefined otherwise.
 	 * @param ArchiveSessionIdOverride The ID the archived session is supposed to have
