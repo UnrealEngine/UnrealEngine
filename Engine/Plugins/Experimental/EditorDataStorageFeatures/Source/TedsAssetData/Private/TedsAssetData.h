@@ -67,6 +67,13 @@ namespace UE::Editor::AssetData::Private
 
 		void RecordAssetDataStats();
 
+		/**
+		 * Keeps a row in the activity table while the queues still hold work after a processing pass, so batches that finish within the
+		 * pass never show up. Removes the row once the queues are empty.
+		 */
+		void UpdateActivity();
+		void RemoveActivity();
+
 		bool bIsInitialized = false;
 		bool bIsPaused = true;
 
@@ -114,5 +121,11 @@ namespace UE::Editor::AssetData::Private
 
 		DataStorage::QueryHandle RemoveUpdatedPathTagQuery = DataStorage::InvalidQueryHandle;
 		DataStorage::QueryHandle RemoveUpdatedAssetDataTagQuery = DataStorage::InvalidQueryHandle;
+
+		DataStorage::TableHandle ActivityTable = DataStorage::InvalidTableHandle;
+		DataStorage::RowHandle ActivityRow = DataStorage::InvalidRowHandle;
+		// Queue entries processed since the queues were last empty. The total is this plus what's still queued, so the count only goes up
+		// while entries dropped from the queues before being processed don't keep the activity from completing.
+		int32 ProcessedQueueEntryCount = 0;
 	};
 } // namespace UE::Editor::AssetData::Private

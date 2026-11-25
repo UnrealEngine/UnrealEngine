@@ -14,7 +14,9 @@
 #include "Containers/ChunkedArray.h"
 #include "Containers/Queue.h"
 #include "DataStorage/Queries/Types.h"
+#include "Elements/Columns/ActivityColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -29,6 +31,8 @@
 #include <limits>
 
 #define TRACK_TEDSASSETDATA_MEMORY 0
+
+#define LOCTEXT_NAMESPACE "TedsAssetData"
 
 #if COUNTERSTRACE_ENABLED
 
@@ -232,6 +236,8 @@ FTedsAssetData::~FTedsAssetData()
 
 		Database.OnUpdate().RemoveAll(this);
 
+		RemoveActivity();
+
 		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
 		{
 			Database.UnregisterQuery(RemoveUpdatedAssetDataTagQuery);
@@ -294,6 +300,7 @@ void FTedsAssetData::Initialize()
 		[this](FTimespan TimeAllowance)
 		{
 			ProcessTaskQueues(TimeAllowance);
+			UpdateActivity();
 		});
 
 	// Register data types to TEDS
@@ -676,6 +683,7 @@ FTimespan FTedsAssetData::ProcessAddedAssets(const FTimespan& AllowedTime)
 
 	// Cut the consumed batch off of the back of our queue
 	AddedAssets.RemoveAt(BatchStartIndex, BatchSize);
+	ProcessedQueueEntryCount += BatchSize;
 
 	FTimespan ConsumedTime(static_cast<int64>(AvgTimePerProcessedAssetAdd * BatchSize));
 	LastAddedAssetBatchSize += BatchSize - BornRowCount; // Accumulate total batch size since we can be called multiple times per tick
@@ -783,6 +791,7 @@ FTimespan FTedsAssetData::ProcessUpdatedAssets(const FTimespan& AllowedTime)
 
 	// Cut the consumed batch off of the back of our queue
 	UpdatedAssets.RemoveAt(BatchStartIndex, BatchSize);
+	ProcessedQueueEntryCount += BatchSize;
 
 	FTimespan ConsumedTime(static_cast<int64>(AvgTimePerProcessedAssetUpdate * BatchSize));
 	LastUpdatedAssetBatchSize += BatchSize; // Accumulate total batch size since we can be called multiple times per tick
@@ -936,6 +945,7 @@ FTimespan FTedsAssetData::ProcessAddedPaths(const FTimespan& AllowedTime)
 
 	// Cut the consumed batch off of the back of our queue
 	AddedPaths.RemoveAt(BatchStartIndex, BatchSize);
+	ProcessedQueueEntryCount += BatchSize;
 
 	FTimespan ConsumedTime(static_cast<int64>(AvgTimePerProcessedPathAdd * BatchSize));
 	LastAddedPathBatchSize += BatchSize; // Accumulate total batch size since we can be called multiple times per tick
@@ -975,6 +985,7 @@ void FTedsAssetData::OnDatabaseUpdate()
 	// Asset Registry is currently gathering. Don't process batches at this time to avoid competing on the Game Thread
 	if (bIsPaused)
 	{
+		UpdateActivity();
 		return;
 	}
 
@@ -995,6 +1006,7 @@ void FTedsAssetData::OnDatabaseUpdate()
 	ProcessedUpdatedAssetBatchSize = 0;
 
 	ProcessTaskQueues(MaxAllowedTimePerTick);
+	UpdateActivity();
 
 	ProcessPathAddStartTime = std::numeric_limits<uint64>::max();
 	ProcessPathAddEndTime = 0;
@@ -1118,6 +1130,57 @@ void FTedsAssetData::RecordAssetDataStats()
 #endif
 }
 
+void FTedsAssetData::UpdateActivity()
+{
+	const int32 QueuedEntryCount = AddedPaths.Num() + AddedAssets.Num() + UpdatedAssets.Num();
+	if (QueuedEntryCount > 0)
+	{
+		const DataStorage::FActivityProgressColumn Progress{
+			.Completed = ProcessedQueueEntryCount, .Total = ProcessedQueueEntryCount + QueuedEntryCount };
+		if (Database.IsRowAssigned(ActivityRow))
+		{
+			if (DataStorage::FActivityProgressColumn* Column = Database.GetColumn<DataStorage::FActivityProgressColumn>(ActivityRow))
+			{
+				*Column = Progress;
+			}
+		}
+		// Added again if something other than this class removed it.
+		else
+		{
+			// Looked up here rather than when initializing, as this can be initialized before the factory registering the table has run.
+			if (ActivityTable == DataStorage::InvalidTableHandle)
+			{
+				ActivityTable = Database.FindTable(DataStorage::ActivityTableName);
+			}
+			if (ActivityTable != DataStorage::InvalidTableHandle)
+			{
+				// The columns are set while the row is being created, so the activity's observers see the label and progress.
+				ActivityRow = Database.AddRow(ActivityTable, [this, &Progress](DataStorage::RowHandle Row)
+					{
+						Database.ChangeColumns(Row)
+							.AddData(FTypedElementLabelColumn{ .Label = LOCTEXT("Activity", "Preparing asset data").ToString() }, Progress)
+							.Commit();
+					});
+			}
+		}
+	}
+	else
+	{
+		RemoveActivity();
+		ProcessedQueueEntryCount = 0;
+	}
+}
+
+void FTedsAssetData::RemoveActivity()
+{
+	if (ActivityRow != DataStorage::InvalidRowHandle)
+	{
+		Database.RemoveRow(ActivityRow);
+		ActivityRow = DataStorage::InvalidRowHandle;
+	}
+}
+
 } // namespace UE::Editor::AssetData::Private
 
+#undef LOCTEXT_NAMESPACE
 #undef TRACK_TEDSASSETDATA_MEMORY
