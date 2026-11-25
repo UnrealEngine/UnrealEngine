@@ -1597,7 +1597,8 @@ static void AddSubstrateInternalSampleMaterialPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	PassParameters->Substrate = GetSubstrateCommonParameter(SubstrateSceneData);
-	PassParameters->ClosureOffsetTexture = SubstrateSceneData.ClosureOffsetTexture;
+	// Closure offsets may be absent for single-closure views; the sampling shader only reads them when ClosureCount > 1.
+	PassParameters->ClosureOffsetTexture = SubstrateSceneData.ClosureOffsetTexture ? SubstrateSceneData.ClosureOffsetTexture : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 	PassParameters->TopLayerTexture = SubstrateSceneData.TopLayerTexture;
 	PassParameters->MaterialTextureArray = SubstrateSceneData.MaterialTextureArraySRV;
 	PassParameters->RWMaterialData = Out;
