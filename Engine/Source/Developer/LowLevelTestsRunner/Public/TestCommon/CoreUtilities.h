@@ -26,6 +26,7 @@ void CleanupIOThreadPool();
 void CleanupBackgroundPriorityThreadPool();
 
 #if WITH_EDITOR
+void InitEditorThreadPools(bool bMultiThreaded);
 void CleanupLargeThreadPool();
 #endif
 

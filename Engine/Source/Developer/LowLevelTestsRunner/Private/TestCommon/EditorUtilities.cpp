@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 #include "TestCommon/EditorUtilities.h"
 #include "TestCommon/NullEngineLoop.h"
 
@@ -26,19 +26,6 @@
 #include "Modules/ModuleManager.h"
 #include "Rendering/SlateRenderer.h"
 #endif
-
-void InitEditorThreadPools(bool bMultiThreaded)
-{
-	if (!FPlatformProcess::SupportsMultithreading())
-	{
-		return;
-	}
-
-	GLargeThreadPool = new FQueuedLowLevelThreadPool();
-
-	// GThreadPool will schedule on the LargeThreadPool but limit max concurrency to the given number.
-	GThreadPool = new FQueuedThreadPoolWrapper(GLargeThreadPool, bMultiThreaded ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1);
-}
 
 void LoadEditorModules()
 {
@@ -88,4 +75,4 @@ void CleanupSlate()
 	FSlateApplication::Shutdown();
 }
 
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR && WITH_ENGINE

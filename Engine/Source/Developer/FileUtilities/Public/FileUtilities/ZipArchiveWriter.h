@@ -14,7 +14,7 @@
 
 #define UE_API FILEUTILITIES_API
  
-#if WITH_ENGINE
+#if WITH_ENGINE || WITH_EDITOR
 
 class IFileHandle;
 

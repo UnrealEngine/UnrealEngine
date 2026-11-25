@@ -2,7 +2,7 @@
 
 #include "FileUtilities/ZipArchiveWriter.h"
 
-#if WITH_ENGINE
+#if WITH_ENGINE || WITH_EDITOR
 
 #include "Containers/Utf8String.h"
 #include "GenericPlatform/GenericPlatformFile.h"

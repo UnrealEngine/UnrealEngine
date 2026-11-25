@@ -123,6 +123,19 @@ void CleanupBackgroundPriorityThreadPool()
 }
 
 #if WITH_EDITOR
+void InitEditorThreadPools(bool bMultiThreaded)
+{
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
+	GLargeThreadPool = new FQueuedLowLevelThreadPool();
+
+	// GThreadPool will schedule on the LargeThreadPool but limit max concurrency to the given number.
+	GThreadPool = new FQueuedThreadPoolWrapper(GLargeThreadPool, bMultiThreaded ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1);
+}
+
 void CleanupLargeThreadPool()
 {
 	if (GLargeThreadPool != nullptr)

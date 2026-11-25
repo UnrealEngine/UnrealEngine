@@ -517,6 +517,12 @@ namespace UnrealBuildTool
 			
 			bBuildDeveloperTools = bCompileAgainstEngine;
 
+			// Editor code reads the config of the platforms it builds for; the developer tools themselves need Engine.
+			if (bCompileAgainstEditor && !bCompileAgainstEngine)
+			{
+				GlobalDefinitions.Add("ALLOW_OTHER_PLATFORM_CONFIG=1");
+			}
+
 			bUsePlatformFileStub = bCompileAgainstEngine && !bCompileAgainstEditor;
 			bMockEngineDefaults = bCompileAgainstEngine && !bCompileAgainstEditor;
 			bCompileWithPluginSupport = bCompileAgainstCoreUObject || bCompileAgainstEngine;

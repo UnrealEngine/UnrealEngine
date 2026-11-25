@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if WITH_ENGINE || WITH_EDITOR
+#if WITH_ENGINE
 
 #include "UnrealEngine.h"
 
@@ -24,4 +24,4 @@ public:
 	};
 };
 
-#endif // WITH_ENGINE || WITH_EDITOR
+#endif // WITH_ENGINE

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if WITH_ENGINE
+#if WITH_ENGINE || WITH_EDITOR
 
 #include "Logging/LogMacros.h"
 

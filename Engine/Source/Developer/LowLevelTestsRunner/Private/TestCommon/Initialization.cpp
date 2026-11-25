@@ -160,7 +160,7 @@ void PreInitPreStartup(bool bMultithreaded)
 
 #if !IS_MONOLITHIC
 	FModuleManager::Get().AddExtraBinarySearchPaths();
-#endif // WITH_ENGINE
+#endif // !IS_MONOLITHIC
 
 #if WITH_COREUOBJECT
 	InitializeNewAsyncIO();
@@ -196,28 +196,28 @@ void PreInitPreStartup(bool bMultithreaded)
 	LoadUObjectModule();
 #endif
 
-#if WITH_ENGINE || WITH_EDITOR
+#if WITH_ENGINE
 	LoadEngineModules();
 #endif // WITH_ENGINE
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	LoadEditorModules();
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR && WITH_ENGINE
 
 #if WITH_COREUOBJECT
 	InitPackageLocalizationManager();
 #endif // WITH_COREUOBJECT
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	InitRendering();
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR && WITH_ENGINE
 
 	InitDerivedDataCache();
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	InitSlate();
 	InitSlateNullRenderer();
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR && WITH_ENGINE
 }
 
 void PreInitPostStartup()
@@ -226,7 +226,7 @@ void PreInitPostStartup()
 	InitializeUObjectSystem();
 #endif // WITH_COREUOBJECT
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	InitEditor();
 #endif
 }
@@ -241,7 +241,7 @@ void CleanupAll()
 {
 	RequestEngineExit(TEXT("Exiting"));
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	CleanupEditor();
 	CleanupSlate();
 #endif
@@ -253,9 +253,9 @@ void CleanupAll()
 
 	CleanupAllThreadPools();
 	
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	CleanRendering();
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR && WITH_ENGINE
 
 	CleanupTaskGraph();
 

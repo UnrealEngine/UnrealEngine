@@ -2,11 +2,10 @@
 
 #pragma once
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 
 #include "UnrealEngine.h"
 
-void InitEditorThreadPools(bool bMultiThreaded);
 void InitDerivedDataCache();
 void InitEditor();
 

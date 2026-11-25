@@ -47,11 +47,15 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bCompileAgainstEditor)
 			{
+				PrivateDependencyModuleNames.Add("DerivedDataCache");
+			}
+			// A test program can compile editor code without Engine, and then it has no editor to start.
+			if (Target.bCompileAgainstEditor && Target.bCompileAgainstEngine)
+			{
 				PrivateDependencyModuleNames.Add("UnrealEd");
 				PrivateDependencyModuleNames.Add("Slate");
 				PrivateDependencyModuleNames.Add("SlateCore");
 				PrivateDependencyModuleNames.Add("SlateNullRenderer");
-				PrivateDependencyModuleNames.Add("DerivedDataCache");
 			}
 			if (Target.bCompileAgainstEngine)
 			{

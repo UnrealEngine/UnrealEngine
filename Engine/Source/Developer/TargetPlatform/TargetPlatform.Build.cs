@@ -33,8 +33,16 @@ public class TargetPlatform : ModuleRules
 			PrivateDependencyModuleNames.Add("Engine");
 		}
 
-		DynamicallyLoadedModuleNames.Add("TurnkeySupport");
 		PrivateIncludePathModuleNames.Add("TurnkeySupport");
+		// TurnkeySupport's editor code needs UnrealEd, so a target with editor code and no Engine goes without it.
+		if (!Target.bCompileAgainstEditor || Target.bCompileAgainstEngine)
+		{
+			DynamicallyLoadedModuleNames.Add("TurnkeySupport");
+		}
+		else
+		{
+			PrivateDefinitions.Add("UE_WITH_TURNKEY_SUPPORT=0");
+		}
 
 		// The platforms add their shader format modules to ShaderBuild, so loading it brings in the shader formats.
 		// Every shader format module depends on ShaderBuild, so this only excludes targets that cannot build them.
