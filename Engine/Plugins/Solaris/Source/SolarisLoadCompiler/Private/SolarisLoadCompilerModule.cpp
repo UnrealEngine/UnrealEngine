@@ -8,6 +8,9 @@
 #include "AssetRegistry/IAssetRegistry.h"
 
 #include "Containers/Utf8String.h"
+#include "CoreGlobals.h"
+
+#include "HAL/PlatformTime.h"
 
 #include "Logging/LogMacros.h"
 
@@ -422,6 +425,23 @@ TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RequestRebuild(FBuildPa
 	if (NumOfBuildBarriers > 0)
 	{
 		return TSharedPtr<FSolBuildResults>();
+	}
+
+	// Let in-flight loads finish while the classes this build replaces are still live; otherwise their instances
+	// complete loading on the dead classes and their Verse init is skipped. Editor builds only: a session's
+	// hot-reload build compiles while its new content is still loading on purpose, commandlets build before
+	// loading content, and a full flush from inside the loader or while loading is suspended is fatal.
+	if (Verse::CVarFlushAsyncLoadingBeforeBuild.GetValueOnAnyThread()
+		&& GIsEditor
+		&& !IsRunningCommandlet()
+		&& Params.LinkMode != ELinkMode::StartLinkingForHotReload
+		&& IsAsyncLoading()
+		&& !IsInAsyncLoadingThread()
+		&& !IsAsyncLoadingSuspended())
+	{
+		const double FlushStartSeconds = FPlatformTime::Seconds();
+		FlushAsyncLoading();
+		UE_LOGF(LogSolLoadCompiler, Display, "Waited %.2f s for in-flight async loads before the Verse build", FPlatformTime::Seconds() - FlushStartSeconds);
 	}
 
 	if (ISolarisModule::Get().IsVerseBuildCurrentlyDeferred())

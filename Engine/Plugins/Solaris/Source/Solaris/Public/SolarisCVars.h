@@ -64,5 +64,10 @@ SOLARIS_API extern TAutoConsoleVariable<bool> CVarSuppressDiagnosticsOnAssetDige
 
 SOLARIS_API extern TAutoConsoleVariable<bool> CVarReleaseCompilationArtifactsAfterBuild;
 
+SOLARIS_API extern TAutoConsoleVariable<bool> CVarFlushAsyncLoadingBeforeBuild;
+
+/// This is currently being used for internal secret projects.
+SOLARIS_API extern TAutoConsoleVariable<bool> CVarAlwaysReflectModulesAsPublicHack;
+
 SOLARIS_API extern TAutoConsoleVariable<bool> CVarIncludeServerLogWithVerseRuntimeEvents;
 }

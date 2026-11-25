@@ -183,6 +183,18 @@ TAutoConsoleVariable<bool> Verse::CVarReleaseCompilationArtifactsAfterBuild(
 	TEXT("If true, commandlets free the source project, semantic program and cached VST after each global Verse compile.")
 );
 
+TAutoConsoleVariable<bool> Verse::CVarFlushAsyncLoadingBeforeBuild(
+	TEXT("Verse.FlushAsyncLoadingBeforeBuild"),
+	true,
+	TEXT("If true, an editor Verse build first waits for in-flight async loads, so instances of classes the build replaces finish loading on their live class instead of a dead one. Session hot-reload builds and commandlets are not affected.")
+);
+
+TAutoConsoleVariable<bool> Verse::CVarAlwaysReflectModulesAsPublicHack(
+	TEXT("Verse.AlwaysReflectModulesAsPublicHack"),
+	true,
+	TEXT("If true, all modules in the asset manifest generated will be reflected as `<public>` for internal projects. Use only for internal development purposes.")
+);
+
 TAutoConsoleVariable<bool> Verse::CVarIncludeServerLogWithVerseRuntimeEvents(
 	TEXT("Verse.IncludeServerLogWithVerseRuntimeEvents"),
 	false,
