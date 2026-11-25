@@ -334,7 +334,13 @@ namespace UE::RigMapper::AssetService::Private
 			{
 				TArray<UObject*> ObjectReferences;
 				FReferenceFinder Finder(ObjectReferences, nullptr, /*bInRequireDirectOuter=*/false, /*bInShouldIgnoreArchetype=*/true);
-				Finder.FindReferences(Object);
+				// Not FReferenceFinder::FindReferences: it skips AddStructReferencedObjects, so it misses references held
+				// in instanced structs, such as a RigMapper op in an IK Retargeter's op stack.
+				if (!Object->IsA<UClass>())
+				{
+					Finder.AddPropertyReferencesWithStructARO(Object->GetClass(), Object, Object);
+				}
+				Object->CallAddReferencedObjects(Finder);
 				bReferencesDefinition = ObjectReferences.Contains(InDefinition);
 				if (!bReferencesDefinition)
 				{

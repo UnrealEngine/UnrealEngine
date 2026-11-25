@@ -45,6 +45,7 @@
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperEditorSubsystem.h"
 #include "RigMapperProcessor.h"
+#include "RigMapperTestInstancedStructHolder.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
@@ -913,6 +914,24 @@ bool FRigMapperAssetLifecycleUnsavedReferencerTest::RunTest(const FString& Param
 	TestTrue(TEXT("Refusal names the unsaved soft referencer"), SoftRefusedDelete.Status.Contains(ReferencerPackageName));
 	SoftHolder->ExplicitAssets.Reset();
 	SoftHolder->ClearFlags(RF_Standalone);
+
+	// A reference inside an instanced struct, like a RigMapper op in an unsaved IK Retargeter's op stack, is only
+	// reported through AddStructReferencedObjects.
+	URigMapperTestInstancedStructHolder* StructHolder = NewObject<URigMapperTestInstancedStructHolder>(ReferencerPackage.Get(),
+		TEXT("StructHolder"), RF_Public | RF_Standalone);
+	FRigMapperScriptAssetInfo HeldInStruct;
+	HeldInStruct.Definition = Created.Definition;
+	StructHolder->Values.Add(FInstancedStruct::Make(HeldInStruct));
+	ReferencerPackage->MarkPackageDirty();
+	const FRigMapperScriptAssetInfo StructRefusedDelete = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
+	if (!TestFalse(TEXT("Delete refuses a definition referenced from an instanced struct in unsaved content"),
+		StructRefusedDelete.bSucceeded))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Refusal names the unsaved instanced struct referencer"), StructRefusedDelete.Status.Contains(ReferencerPackageName));
+	StructHolder->Values.Reset();
+	StructHolder->ClearFlags(RF_Standalone);
 
 	const FRigMapperScriptAssetInfo Deleted = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
 	TestTrue(*FString::Printf(TEXT("Delete succeeds once the reference is gone: %s"), *Deleted.Status), Deleted.bSucceeded);
