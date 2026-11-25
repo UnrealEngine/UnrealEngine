@@ -15,12 +15,23 @@ namespace UE::Geometry::Private
 		const UE::Geometry::TGeneralPolygon2<RealType>& InPolygonB,
 		TArray<UE::Geometry::TGeneralPolygon2<RealType>>& OutResult)
 	{
-		// Get combined bounds (min, max) of points
-		TAxisAlignedBox2<RealType> InputBounds = InPolygonA.GetOuter().Bounds();
-		TAxisAlignedBox2<RealType> InputBoundsB = InPolygonB.GetOuter().Bounds();
+		// Get combined bounds (min, max) of points. Holes are included: a hole outside its
+		// outline would otherwise map past the integer coordinate range.
+		TAxisAlignedBox2<RealType> InputBounds = InPolygonA.Bounds();
+		TAxisAlignedBox2<RealType> InputBoundsB = InPolygonB.Bounds();
 		InputBounds.Contain(InputBoundsB);
 
 		RealType InputRange = (InputBounds.Extents() * 2).GetMax();
+		// All-degenerate input has a zero range, which would divide by zero when packing
+		if (!(InputRange > 0))
+		{
+			InputRange = 1;
+		}
+		// Coordinates near the double limit overflow the range
+		if (!FMath::IsFinite(InputRange))
+		{
+			return false;
+		}
 		
 		const Clipper2Lib::Paths<IntegralType> PathsA = ConvertGeneralizedPolygonToPath<RealType, IntegralType>(InPolygonA, InputBounds.Min, InputRange); // Corresponds with PolygonA
 		const Clipper2Lib::Paths<IntegralType> PathsB = ConvertGeneralizedPolygonToPath<RealType, IntegralType>(InPolygonB, InputBounds.Min, InputRange); // Corresponds with PolygonB
@@ -49,16 +60,28 @@ namespace UE::Geometry::Private
 		TArrayView<const FGeneralPolygon2d> ClipPolygons,
 		TArray<FGeneralPolygon2d>& ResultOut)
 	{
+		// Bounds include holes: a hole outside its outline would otherwise map past the
+		// integer coordinate range
 		TAxisAlignedBox2<RealType> InputBounds;
 		for (const FGeneralPolygon2d& Polygon : SubjPolygons)
 		{
-			InputBounds.Contain(Polygon.GetOuter().Bounds());
+			InputBounds.Contain(Polygon.Bounds());
 		}
 		for (const FGeneralPolygon2d& Polygon : ClipPolygons)
 		{
-			InputBounds.Contain(Polygon.GetOuter().Bounds());
+			InputBounds.Contain(Polygon.Bounds());
 		}
 		RealType InputRange = (InputBounds.Extents() * 2).GetMax();
+		// All-degenerate input has a zero range, which would divide by zero when packing
+		if (!(InputRange > 0))
+		{
+			InputRange = 1;
+		}
+		// Coordinates near the double limit overflow the range
+		if (!FMath::IsFinite(InputRange))
+		{
+			return false;
+		}
 
 		Clipper2Lib::Clipper64 Clipper;
 		for (const FGeneralPolygon2d& Polygon : SubjPolygons)
@@ -91,6 +114,8 @@ namespace UE::Geometry::Private
 		TArrayView<const FGeneralPolygon2d> ClipPolygons,
 		TArray<TArray<FVector2D>>& ResultOut)
 	{
+		// Bounds include holes: a hole outside its outline would otherwise map past the
+		// integer coordinate range
 		TAxisAlignedBox2<RealType> InputBounds;
 		for (TArrayView<FVector2D> Path : SubjPaths)
 		{
@@ -98,9 +123,19 @@ namespace UE::Geometry::Private
 		}
 		for (const FGeneralPolygon2d& Polygon : ClipPolygons)
 		{
-			InputBounds.Contain(Polygon.GetOuter().Bounds());
+			InputBounds.Contain(Polygon.Bounds());
 		}
 		RealType InputRange = (InputBounds.Extents() * 2).GetMax();
+		// All-degenerate input has a zero range, which would divide by zero when packing
+		if (!(InputRange > 0))
+		{
+			InputRange = 1;
+		}
+		// Coordinates near the double limit overflow the range
+		if (!FMath::IsFinite(InputRange))
+		{
+			return false;
+		}
 
 		Clipper2Lib::Clipper64 Clipper;
 
@@ -134,10 +169,15 @@ bool PolygonsUnion(TArrayView<const FGeneralPolygon2d> Polygons, TArray<FGeneral
 	// always put everything in the 'subject' array for unions
 	bool bResult = Private::ClipArrays<double>(Clipper2Lib::ClipType::Union, Polygons, TArrayView<const FGeneralPolygon2d>(), ResultOut);
 	// optionally fall back to copying the input polygons on failure
-	if (bCopyInputOnFailure && !bResult && ResultOut.GetData() != Polygons.GetData())
+	if (bCopyInputOnFailure && !bResult)
 	{
-		ResultOut.Reset(Polygons.Num());
-		ResultOut.Append(Polygons);
+		// Copy before replacing ResultOut: Polygons may view into it
+		TArray<FGeneralPolygon2d> InputCopy(Polygons.GetData(), Polygons.Num());
+		ResultOut = MoveTemp(InputCopy);
+	}
+	else if (!bCopyInputOnFailure && !bResult)
+	{
+		ResultOut.Reset();
 	}
 	return bResult;
 }
