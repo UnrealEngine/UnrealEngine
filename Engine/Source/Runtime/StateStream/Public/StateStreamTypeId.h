@@ -7,6 +7,9 @@ namespace UE::StateStream
 	/** True when the calling thread may write the streams of a lane (see GetProducerTypeId), or read them as a
 	 *  consumer type (see GetConsumerTypeId) */
 	using FThreadValidator = bool (*)();
+
+	class FStateStreamProducer;
+	class IStateStream;
 }
 
 namespace UE::StateStream::Private
@@ -14,8 +17,7 @@ namespace UE::StateStream::Private
 	/** Build a dense type id from a key/value hash: ids count up from 0 per KeyHash */
 	STATESTREAM_API int32 BuildTypeId(uint64 KeyHash, uint64 ValueHash);
 
-	/** Record the producer thread validator (only kept with DO_CHECK) and the type name (a GetTypeName string) of a newly
-	 *  created lane id, and return the id */
+	/** Record the producer thread validator and the type name (a GetTypeName string) of a newly created lane id, and return the id */
 	STATESTREAM_API uint32 RegisterProducerType(int32 LaneId, FThreadValidator ProducerThreadValidator, const char* TypeName);
 
 	/** The type name of a lane's producer type (a GetTypeName string), null for a lane not created */
@@ -23,6 +25,15 @@ namespace UE::StateStream::Private
 
 	/** Producer thread validator of a lane, or null when its producer type declares none */
 	STATESTREAM_API FThreadValidator GetProducerThreadValidator(uint32 LaneId);
+
+#if DO_CHECK
+	/** True when the calling thread holds an FProducerWriteScope on Producer, which lets it write its lane's streams. By producer, not
+	 *  lane id: each manager (world) has its own producer on a lane. */
+	STATESTREAM_API bool IsInWriteScope(const FStateStreamProducer* Producer);
+
+	/** True when the calling thread holds an FProducerWriteScope on the producer of the lane StateStream is bound to */
+	STATESTREAM_API bool IsInStreamWriteScope(const IStateStream& StateStream);
+#endif
 
 	/** Check a newly created consumer type id fits the presized consumer proxies, record its consumer thread validator
 	 *  (only kept with DO_CHECK) and its type name (a GetTypeName string), and return it */

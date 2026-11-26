@@ -46,6 +46,26 @@ namespace UE::StateStream
 	public:
 		using FStateStreamConsumer::FStateStreamConsumer;
 	};
+
+	/** Records the side of the binding each walk asks its gate for, as a consumer binding entities to scene data reads it. */
+	class FGateStateTestConsumer
+	:	public FStateStreamConsumer
+	,	public TEntityConsumerQueries<FGateStateTestConsumer>
+	{
+	public:
+		using FStateStreamConsumer::FStateStreamConsumer;
+
+		/** The gate TEntityConsumerQueries asks per entity: records DataState and admits every entity. */
+		template<typename EntityType>
+		bool IsQueryValid(const TEntityConsumerContext<EntityType>&, const EFilterDataState DataState) const
+		{
+			AskedStates.AddUnique(DataState);
+			return true;
+		}
+
+		/** The states the walks asked since the last reset. */
+		mutable TArray<EFilterDataState> AskedStates;
+	};
 }
 
 TEST_CASE("StateStream::ParallelEntityCreateAndRelease", "[StateStream]")
@@ -218,5 +238,141 @@ TEST_CASE("StateStream::CreatedAndDeletedInOneWindowReadable", "[StateStream]")
 	CHECK(Deleted.Contains(IndexB));
 
 	Consumer.EndConsumerFrame();
+	Consumer.RemoveStateStream(StateStreamPtr);
+}
+
+TEST_CASE("StateStream::CommandListsLastOneFrame", "[StateStream]")
+{
+	using namespace UE::StateStream;
+
+	TEntityStateStream<FLightProducerTestEntity>* StateStreamPtr = new TEntityStateStream<FLightProducerTestEntity>();
+	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+	FLightProducerTestConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+	Consumer.AddStateStream(StateStreamPtr);
+
+	auto GatherCreated = [&Consumer]()
+	{
+		TArray<int32> Visited;
+		Consumer.ForeachCreatedCommands<FLightProducerTestEntity>([&Visited](const int32 EntityIndex) { Visited.Add(EntityIndex); });
+		return Visited;
+	};
+	auto GatherDeleted = [&Consumer]()
+	{
+		TArray<int32> Visited;
+		Consumer.ForeachDeletedCommands<FLightProducerTestEntity>([&Visited](const int32 EntityIndex) { Visited.Add(EntityIndex); });
+		return Visited;
+	};
+
+	// What the scene's add does: the entity is written and its create command sent before the tick is sealed. The frame consuming the
+	// creation checks the command against it, and its readers visit the command.
+	TStateStreamHandle<FLightProducerTestEntity> Entity;
+	Producer.BeginProducerTick();
+	Producer.CreateEntityData(Entity, FLightProducerTestEntity{ .Marker = 1 });
+	const int32 EntityIndex = Entity.GetEntityIndex();
+	Consumer.EnqueueCreateCommand<FLightProducerTestEntity>(EntityIndex);
+	Producer.EndProducerTick(100);
+
+	Consumer.BeginConsumerFrame(100);
+	CHECK(GatherCreated() == TArray<int32>{ EntityIndex });
+	CHECK(GatherDeleted().IsEmpty());
+	Consumer.EndConsumerFrame();
+
+	// What the scene's remove does from the render thread: its command runs ahead of the tick holding the release. The next frame's readers
+	// visit the command while the entity is still live, and no check expects its deletion yet.
+	Consumer.EnqueueDeleteCommand<FLightProducerTestEntity>(EntityIndex);
+	Producer.BeginProducerTick();
+	Producer.EndProducerTick(200);
+
+	Consumer.BeginConsumerFrame(200);
+	CHECK(GatherCreated().IsEmpty());
+	CHECK(GatherDeleted() == TArray<int32>{ EntityIndex });
+	CHECK_EQUAL(Consumer.NumValidEntities<FLightProducerTestEntity>(), 1);
+	Consumer.EndConsumerFrame();
+
+	// The frame's end emptied both lists: the release reaches the frame after without a command.
+	Producer.BeginProducerTick();
+	Entity.ReleaseEntityData();
+	Producer.EndProducerTick(300);
+
+	Consumer.BeginConsumerFrame(300);
+	CHECK(GatherCreated().IsEmpty());
+	CHECK(GatherDeleted().IsEmpty());
+	CHECK(Consumer.HasDeletedEntity<FLightProducerTestEntity>(EntityIndex));
+	Consumer.EndConsumerFrame();
+
+	// A frame that consumes no tick still empties the commands sent before it.
+	Consumer.EnqueueDeleteCommand<FLightProducerTestEntity>(EntityIndex);
+	Consumer.BeginConsumerFrame(300);
+	CHECK(GatherDeleted() == TArray<int32>{ EntityIndex });
+	Consumer.EndConsumerFrame();
+	Consumer.BeginConsumerFrame(300);
+	CHECK(GatherDeleted().IsEmpty());
+	Consumer.EndConsumerFrame();
+
+	Consumer.RemoveStateStream(StateStreamPtr);
+}
+
+TEST_CASE("StateStream::DeletedWalksAskDeletedGate", "[StateStream]")
+{
+	using namespace UE::StateStream;
+	using FContext = TEntityConsumerContext<FLightProducerTestEntity>;
+	using FIterator = TComponentIterator<FLightProducerTestEntity>;
+
+	TEntityStateStream<FLightProducerTestEntity>* StateStreamPtr = new TEntityStateStream<FLightProducerTestEntity>();
+	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+	FGateStateTestConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+	Consumer.AddStateStream(StateStreamPtr);
+
+	// A: in the scene, then released. B: created and released in one window. C: created.
+	TStateStreamHandle<FLightProducerTestEntity> EntityA;
+	TStateStreamHandle<FLightProducerTestEntity> EntityB;
+	TStateStreamHandle<FLightProducerTestEntity> EntityC;
+	Producer.BeginProducerTick();
+	Producer.CreateEntityData(EntityA, FLightProducerTestEntity{ .Marker = 1 });
+	EntityA.SetComponentData(FLightProducerTestComponent(1.0f));
+	Producer.EndProducerTick(100);
+	Consumer.BeginConsumerFrame(100);
+	Consumer.EndConsumerFrame();
+
+	Producer.BeginProducerTick();
+	EntityA.ReleaseEntityData();
+	Producer.CreateEntityData(EntityB, FLightProducerTestEntity{ .Marker = 2 });
+	EntityB.SetComponentData(FLightProducerTestComponent(2.0f));
+	EntityB.ReleaseEntityData();
+	Producer.CreateEntityData(EntityC, FLightProducerTestEntity{ .Marker = 3 });
+	EntityC.SetComponentData(FLightProducerTestComponent(3.0f));
+	Producer.EndProducerTick(200);
+	Consumer.BeginConsumerFrame(200);
+
+	// The gate state each walk asks for: a walk of leaving entities admits them bound or not, a created one only unbound ones,
+	// created and deleted ones included (never bound).
+	auto AskedStates = [&Consumer](const auto& Walk)
+	{
+		Consumer.AskedStates.Reset();
+		Walk();
+		return Consumer.AskedStates;
+	};
+	const auto NoVisit = [](const FIterator&, const FContext&) {};
+	CHECK(AskedStates([&] { Consumer.ForeachDeletedEntities([](const FLightProducerTestEntity&, const FContext&) {}); })
+		== TArray<EFilterDataState>{ EFilterDataState::Deleted });
+	CHECK(AskedStates([&] { Consumer.ForeachFilteredComponents(Filter::Deleted, NoVisit); })
+		== TArray<EFilterDataState>{ EFilterDataState::Deleted });
+	CHECK(AskedStates([&] { Consumer.ForeachFilteredComponents(Filter::Valid<FLightProducerTestComponent> && Filter::Deleted, NoVisit); })
+		== TArray<EFilterDataState>{ EFilterDataState::Deleted });
+	CHECK(AskedStates([&] { Consumer.ForeachFilteredComponents(Filter::Created && Filter::Deleted, NoVisit); })
+		== TArray<EFilterDataState>{ EFilterDataState::Created });
+	CHECK(AskedStates([&] { Consumer.ForeachFilteredComponents(Filter::Created && !Filter::Deleted, NoVisit); })
+		== TArray<EFilterDataState>{ EFilterDataState::Created });
+	CHECK(AskedStates([&] { Consumer.ForeachFilteredComponents(Filter::Valid<FLightProducerTestComponent>, NoVisit); })
+		== TArray<EFilterDataState>{ EFilterDataState::Valid });
+	Consumer.EndConsumerFrame();
+
+	Producer.BeginProducerTick();
+	EntityC.ReleaseEntityData();
+	Producer.EndProducerTick(300);
 	Consumer.RemoveStateStream(StateStreamPtr);
 }

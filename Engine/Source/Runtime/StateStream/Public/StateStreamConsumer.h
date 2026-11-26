@@ -206,8 +206,47 @@ namespace UE::StateStream
 		template<typename EntityType, typename ComponentType>
 		bool ExtractComponentData(const int32 EntityIndex, ComponentType& OutComponentData) const;
 
+		/** The entity shows its newest write of the component as written rather than blended, until the tick SnapTickIndex names shows as
+		 *  written. Returns the index to pass on the next frames, 0 once done: see TEntityConsumerProxy::SnapComponentData. Inside the frame,
+		 *  after its interpolation. */
+		template<typename EntityType, typename ComponentType>
+		uint32 SnapComponentData(const int32 EntityIndex, const uint32 SnapTickIndex = 0);
+
+		/** Function(int32 EntityIndex) for each trigger of TagType in the ticks this frame blends toward: see
+		 *  TEntityConsumerProxy::QueryBlendTaggedEntities. Inside the frame, after its interpolation. */
+		template<typename EntityType, typename TagType, typename FunctionType>
+		void ForeachBlendTaggedEntities(const FunctionType& Function) const;
+
+		/** Function(const TEntityConsumerContext<EntityType>& Context, const ComponentType& Value) for each write of the component in the
+		 *  ticks this frame took in, in tick order, created and deleted entities included: see TEntityConsumerProxy::ForeachComponentWrites.
+		 *  Not gated by the consumer's query validity: the context says which writes the caller takes. Inside the frame. */
+		template<typename EntityType, typename ComponentType, typename FunctionType>
+		void ForeachComponentWrites(const FunctionType& Function) const;
+
+		/** The first tick this frame takes in, to show as written or to blend toward (TEntityConsumerProxy::GetOldestFrameTick), 0 without
+		 *  the stream */
+		template<typename EntityType>
+		uint32 GetOldestFrameTick() const;
+
+		/** The newest tick published to the consumer (TEntityConsumerProxy::GetPublishedTickIndex), 0 without the stream */
+		template<typename EntityType>
+		uint32 GetPublishedTickIndex() const;
+
+		/** The consumer side created the entity's data by a command: checked against the next frame window, and visited by its readers
+		 *  (ForeachCreatedCommands). Consumer thread, between frames. */
 		template<typename EntityType> void EnqueueCreateCommand(const uint32 EntityIndex) const;
+
+		/** The consumer side removed the entity by a command, ahead of the tick deleting it: visited by the next frame's readers
+		 *  (ForeachDeletedCommands). Consumer thread, between frames. */
 		template<typename EntityType> void EnqueueDeleteCommand(const uint32 EntityIndex) const;
+
+		/** Calls VisitFunction(int32 EntityIndex) for each entity whose data a command created before this frame. Inside the frame. */
+		template<typename EntityType, typename FunctionType>
+		void ForeachCreatedCommands(const FunctionType& VisitFunction) const;
+
+		/** Calls VisitFunction(int32 EntityIndex) for each entity a command removed before this frame. Inside the frame. */
+		template<typename EntityType, typename FunctionType>
+		void ForeachDeletedCommands(const FunctionType& VisitFunction) const;
 
 	protected:
 		/** Disconnect from the manager and every lane. A consumer overriding PublishProducerTicks must call it first
@@ -550,8 +589,11 @@ namespace UE::StateStream
 			Private::TEntityConsumerProxy<EntityType>& ConsumerProxy = *ConsumerProxyPtr;
 
 			// The filter expression already selected the entities, so the gate only needs to know which
-			// side of the binding the walk is on: a walk restricted to created entities is the one that binds them.
-			constexpr EFilterDataState DataState = Filter::TRequiresCreated<FilterType>::Value ? EFilterDataState::Created : EFilterDataState::Valid;
+			// side of the binding the walk is on: a walk restricted to created entities is the one that binds them, Created && Deleted
+			// ones included (never bound, so a gate asking for a binding on leaving entities would skip them), and one restricted to
+			// deleted entities the one for leaving entities.
+			constexpr EFilterDataState DataState = Filter::TRequiresCreated<FilterType>::Value ? EFilterDataState::Created
+				: Filter::TRequiresDeleted<FilterType>::Value ? EFilterDataState::Deleted : EFilterDataState::Valid;
 
 			ConsumerProxy.QueryFilteredEntities(Filter,
 				[this, &Function](const TComponentIterator<EntityType>& Iterator, const bool bIsCreated, const bool bIsDeleted, const bool bIsDirty)
@@ -661,11 +703,57 @@ namespace UE::StateStream
 		return false;
 	}
 
+	template<typename EntityType, typename ComponentType>
+	uint32 FStateStreamConsumer::SnapComponentData(const int32 EntityIndex, const uint32 SnapTickIndex)
+	{
+		Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		return ConsumerProxy ? ConsumerProxy->template SnapComponentData<ComponentType>(EntityIndex, SnapTickIndex) : 0;
+	}
+
+	template<typename EntityType>
+	uint32 FStateStreamConsumer::GetOldestFrameTick() const
+	{
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		return ConsumerProxy ? ConsumerProxy->GetOldestFrameTick() : 0;
+	}
+
+	template<typename EntityType>
+	uint32 FStateStreamConsumer::GetPublishedTickIndex() const
+	{
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		return ConsumerProxy ? ConsumerProxy->GetPublishedTickIndex() : 0;
+	}
+
+	template<typename EntityType, typename TagType, typename FunctionType>
+	void FStateStreamConsumer::ForeachBlendTaggedEntities(const FunctionType& Function) const
+	{
+		if (const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
+		{
+			ConsumerProxy->template QueryBlendTaggedEntities<TagType>(Function);
+		}
+	}
+
+	template<typename EntityType, typename ComponentType, typename FunctionType>
+	void FStateStreamConsumer::ForeachComponentWrites(const FunctionType& Function) const
+	{
+		if (const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
+		{
+			ConsumerProxy->template ForeachComponentWrites<ComponentType>([&Function](const int32 EntityIndex, const bool bIsCreated, const bool bIsDeleted,
+				const bool bIsDirty, const ComponentType& Value)
+			{
+				Function(TEntityConsumerContext<EntityType>(EntityIndex, bIsCreated, bIsDeleted, bIsDirty), Value);
+			});
+		}
+	}
+
 	template<typename EntityType>
 	void FStateStreamConsumer::EnqueueCreateCommand(const uint32 EntityIndex) const
 	{
 		if (Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
 		{
+			// The lists are emptied when the frame ends: a command sent inside it would never reach a reader.
+			checkf(!bIsFrameOpen, TEXT("A create command was sent inside a consumer frame: its readers would never see it"));
+
 			if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
 			{
 				UE_LOGF(LogStateStream, Log, "[RT][%ls][Entity=%u]-Create render resources | PublishedTime=[%f]",
@@ -681,6 +769,8 @@ namespace UE::StateStream
 	{
 		if (Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
 		{
+			checkf(!bIsFrameOpen, TEXT("A delete command was sent inside a consumer frame: its readers would never see it"));
+
 			if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
 			{
 				UE_LOGF(LogStateStream, Log, "[RT][%ls][Entity=%u]-Destroy render resource | PublishedTime=[%f]",
@@ -688,6 +778,24 @@ namespace UE::StateStream
 			}
 
 			ConsumerProxy->EnqueueDeleteCommand(EntityIndex);
+		}
+	}
+
+	template<typename EntityType, typename FunctionType>
+	void FStateStreamConsumer::ForeachCreatedCommands(const FunctionType& VisitFunction) const
+	{
+		if (const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
+		{
+			ConsumerProxy->ForeachCreatedCommands(VisitFunction);
+		}
+	}
+
+	template<typename EntityType, typename FunctionType>
+	void FStateStreamConsumer::ForeachDeletedCommands(const FunctionType& VisitFunction) const
+	{
+		if (const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
+		{
+			ConsumerProxy->ForeachDeletedCommands(VisitFunction);
 		}
 	}
 }

@@ -183,6 +183,11 @@ namespace UE::StateStream::Private
 		/** The value the consumer shows for an entity holding the component. Lock-free, as FindShownPage. */
 		const ComponentType& GetShownValue(const int32 EntityIndex) const;
 
+		/** A blending entity shows its newest write this frame, as written, instead of the blend toward it. No change for an entity not
+		 *  blending this frame, or for a snapping type (CSnapsValues), which shows its newest write already. Consumer thread, after the
+		 *  frame's replay. */
+		void SnapBlendValue(const int32 EntityIndex);
+
 		/** Function(int32 EntityIndex, const ComponentType& Value) for the entities of Bits in a page (a word of entity bits), in
 		 *  entity order, with the value the consumer shows: the page's views are looked up once. Lock-free, as FindShownPage. */
 		template<typename FunctionType>
@@ -474,6 +479,25 @@ namespace UE::StateStream::Private
 	}
 
 	template<typename EntityType, typename ComponentType>
+	void TConsumerComponentState<EntityType, ComponentType>::SnapBlendValue(const int32 EntityIndex)
+	{
+		if constexpr (!CSnapsValues<ComponentType>)
+		{
+			const int32 LocalEntity = EntityIndex & (ValuePageSize - 1);
+			const FBlendValuePage* const BlendPage = BlendPages.FindListedPage(EntityIndex >> ValuePageShift);
+			if (BlendPage && ((BlendPage->BlendMask >> LocalEntity) & 1))
+			{
+				// The blend values are the consumer's own, unlike the start and target values, which are the ticks'. An entity dead
+				// since its start has no target value, and keeps its blend.
+				if (const ComponentType* const Written = BlendPage->TargetSnapshot->FindEntityValue(LocalEntity))
+				{
+					BlendPage->BlendView.GetWritableValue(LocalEntity) = *Written;
+				}
+			}
+		}
+	}
+
+	template<typename EntityType, typename ComponentType>
 	template<typename FunctionType>
 	FORCEINLINE void TConsumerComponentState<EntityType, ComponentType>::QueryPageValues(const int32 PageIndex, uint64 Bits, const FunctionType& Function) const
 	{
@@ -554,12 +578,16 @@ namespace UE::StateStream::Private
 			{
 				continue;
 			}
+
+			// A snapping type's write up to the last frame's interpolated tick was shown by its blend already, at the value it shows
+			// now: no change. A newer write of the entity in the frame marks it.
+			const bool bShownWrites = CSnapsValues<ComponentType> && TickIndex <= ShownTick;
 			for (const FTickValuePage& TickPage : TickValues->TickPages.PageEntries)
 			{
 				// Every value of the page as of the tick: nothing copied
 				StartSnapshots[TickPage.PageIndex] = TickPage.TickSnapshot;
 				const uint64 LiveMask = Frame.LiveEntities ? Frame.LiveEntities->GetWordBits(TickPage.PageIndex) : AllPageEntities;
-				if (const uint64 AppliedMask = TickPage.WrittenMask & LiveMask)
+				if (const uint64 AppliedMask = bShownWrites ? 0 : TickPage.WrittenMask & LiveMask)
 				{
 					DirtyBits.OrWordSingleWriter(TickPage.PageIndex, AppliedMask);
 				}
@@ -629,8 +657,9 @@ namespace UE::StateStream::Private
 
 		// Per page, newest tick first: its target snapshot is the newest tick's listing it, each entity blends toward its newest
 		// write, and is dirty. One with no Valid bit as of the lerp start got its component after it: it shows its newest write,
-		// with no blend, which is no change when the last frame showed it already.
-		const auto BlendTickPage = [this, bCreatesComponents](FBlendValuePage& BlendPage, const FTickValuePage& TickPage, const uint64 LiveMask, const bool bShownTick)
+		// with no blend, which is no change when the last frame showed it already. A snapping type shows its newest write too:
+		// no change either when the last frame showed it, but for a deleted entity's final visit, which shows its start.
+		const auto BlendTickPage = [this, &Frame, bCreatesComponents](FBlendValuePage& BlendPage, const FTickValuePage& TickPage, const uint64 LiveMask, const bool bShownTick)
 		{
 			BlendPage.TargetSnapshot = BlendPage.TargetSnapshot ? BlendPage.TargetSnapshot : &TickPage.TickSnapshot;
 			const uint64 NewlyBlended = TickPage.WrittenMask & LiveMask & ~BlendPage.BlendMask;
@@ -639,7 +668,15 @@ namespace UE::StateStream::Private
 				return;
 			}
 			BlendPage.BlendMask |= NewlyBlended;
-			DirtyBits.OrWordSingleWriter(TickPage.PageIndex, NewlyBlended);
+			uint64 ChangedMask = NewlyBlended;
+			if constexpr (CSnapsValues<ComponentType>)
+			{
+				if (bShownTick)
+				{
+					ChangedMask &= Frame.DeletedEntities ? Frame.DeletedEntities->GetWordBits(TickPage.PageIndex) : 0;
+				}
+			}
+			DirtyBits.OrWordSingleWriter(TickPage.PageIndex, ChangedMask);
 			if (const uint64 Created = bCreatesComponents ? NewlyBlended & ~ValidBits.GetWordBits(TickPage.PageIndex) : 0)
 			{
 				CreatedBits.OrWordSingleWriter(TickPage.PageIndex, Created);

@@ -192,9 +192,10 @@ namespace UE::StateStream::Private
 	template<typename TickType>
 	TickType* FindLerpStartTick(TickType* Tick, const TickType* OldestTick);
 
-	/** The tick a frame at Time interpolates toward, from NewestTick back: the first one after Time, clamped to OldestTick when
-	 *  Time precedes it, and the newest of the ticks sharing its time (several seals in one frame close several ticks at its
-	 *  time). Never past OldestTick, whose PrevTick the producer may be unlinking. NextTick is set before a tick is published,
+	/** The tick a frame at Time interpolates toward, from NewestTick back: the first one at or after Time, clamped to OldestTick
+	 *  when Time precedes it, and the newest of the ticks sharing its time (several seals in one frame close several ticks at its
+	 *  time). A frame on a tick's time lands on that tick, every value as written, not on the next one at factor 0, where the
+	 *  values that snap would already show the next tick's. Never past OldestTick, whose PrevTick the producer may be unlinking. NextTick is set before a tick is published,
 	 *  so it is read up to NewestTick only. */
 	template<typename TickType>
 	TickType* FindKeyframeTick(TickType* NewestTick, const TickType* OldestTick, const StateStreamTime Time);
@@ -239,7 +240,7 @@ namespace UE::StateStream::Private
 	TickType* FindKeyframeTick(TickType* NewestTick, const TickType* OldestTick, const StateStreamTime Time)
 	{
 		TickType* Tick = NewestTick;
-		while (Tick != OldestTick && Tick->PreviousTick && Tick->PreviousTick->TickTime > Time)
+		while (Tick != OldestTick && Tick->PreviousTick && Tick->PreviousTick->TickTime >= Time)
 		{
 			Tick = Tick->PreviousTick.GetReference();
 		}

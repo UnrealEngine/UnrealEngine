@@ -437,6 +437,10 @@ namespace UE::StateStream::Private
 
 		/** Pages retiring deletions left with no value, to empty at the next open or close */
 		TArray<int32> PendingPages;
+
+		/** A kept type's (CKeepsValueMemory) write values from the last tick retired, released, for the next open to lay its views
+		 *  out in: an overwrite in place gets a value's memory back. Empty for any other type. */
+		TValueDataArray<ComponentType> RecycledValues;
 	};
 
 	//~ TProducerBaseState
@@ -481,9 +485,17 @@ namespace UE::StateStream::Private
 		}
 		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::OpenTickValues);
 		// A new array each tick: one kept from a retired tick for the next open measured no faster (the open trims it, the
-		// writes fault the new one's pages in), and it is the tick's largest
+		// writes fault the new one's pages in), and it is the tick's largest. But a kept type's (CKeepsValueMemory): its values
+		// come back with their memory, released, so an overwrite in place reuses it (see RetireTickValues).
 		const int32 NumReservedValues = ProducerPages.LayOutPageViews();
 		TValueDataArray<ComponentType>& WriteValues = ProducerPages.GetPageValues();
+		if constexpr (CKeepsValueMemory<ComponentType>)
+		{
+			if (RecycledValues.GetValueCapacity() > 0)
+			{
+				WriteValues = MoveTemp(RecycledValues);
+			}
+		}
 		WriteValues.ResetArrayValues(false /*bTrimSlack*/);
 		WriteValues.ReserveArrayValues(NumReservedValues);
 		WriteValues.TakeValueRange(NumReservedValues);
@@ -683,6 +695,7 @@ namespace UE::StateStream::Private
 	{
 		// The pages hold no snapshot anymore (each base is the ticks' listing it), the overflow pages no published base
 		ProducerPages.EmptyArrayPages();
+		RecycledValues.EmptyArrayValues();
 		ValueBits.EmptyAllBits();
 		StoredBits.EmptyAllBits();
 		WordWrittenPages.Empty();
@@ -707,7 +720,20 @@ namespace UE::StateStream::Private
 		// No snapshot points into the tick's values anymore: every page holding values was listed by a later tick. Its write
 		// values let go of now rather than kept by the pooled tick: one array per pooled tick would hold the world's values
 		// several times over.
-		static_cast<FTickComponentState&>(RetiredState).TickPages.GetPageValues().EmptyArrayValues();
+		TValueDataArray<ComponentType>& RetiredValues = static_cast<FTickComponentState&>(RetiredState).TickPages.GetPageValues();
+		if constexpr (CKeepsValueMemory<ComponentType>)
+		{
+			// A kept type's come back for the next open instead: released (CReleasesKeptValues), their memory kept but far beyond
+			// this tick's use. One array: a second tick retiring before that open lets go of its values. Not once the state is empty
+			// (ReleaseEmptyState): no open would take them back.
+			if (RecycledValues.GetValueCapacity() == 0 && HasReservedPages())
+			{
+				RetiredValues.ResetArrayValues(true /*bTrimSlack*/);
+				RecycledValues = MoveTemp(RetiredValues);
+				return;
+			}
+		}
+		RetiredValues.EmptyArrayValues();
 	}
 
 	template<typename EntityType, typename ComponentType>
@@ -819,7 +845,7 @@ namespace UE::StateStream::Private
 		return sizeof(*this) + Super::GetAllocatedSize() + ProducerPages.GetAllocatedSize()
 			+ WordWrittenPages.GetAllocatedSize() + WordClosingPages.GetAllocatedSize() + WordCloseValues.GetAllocatedSize()
 			+ ClosingAdded.GetAllocatedSize() + OverflowPages.GetAllocatedSize()
-			+ PendingPages.GetAllocatedSize();
+			+ PendingPages.GetAllocatedSize() + RecycledValues.GetAllocatedSize();
 	}
 
 	template<typename EntityType, typename ComponentType>

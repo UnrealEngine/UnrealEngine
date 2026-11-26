@@ -40,6 +40,12 @@ struct THasInterpolatedMembers : std::false_type {};
 template <typename T>
 struct THasInterpolatedMembers<T, std::void_t<decltype(std::declval<T>().GetInterpolatedMembers())>> : std::true_type {};
 
+/** Double-precision types, which blend with the double factor: a float factor (0.50000001 rounds to 0.5) moves a position far from
+ *  the world origin off the double matrix placing the same primitive (0.1 unit at 1e7) */
+template <typename T>
+inline constexpr bool bBlendsWithDouble = std::is_same_v<T, double> || std::is_same_v<T, FVector> || std::is_same_v<T, FVector2D>
+	|| std::is_same_v<T, FVector4>;
+
 /** Helper to iterate 3 tuples in lockstep and call a function on each element */
 template<typename Func, typename TupleOut, typename TupleFrom, typename TupleTo, size_t... I>
 FORCEINLINE void ForEachMemberImpl(TupleOut&& O, TupleFrom&& F, TupleTo&& T, Func&& Fn, std::index_sequence<I...>)
@@ -62,7 +68,14 @@ FORCEINLINE typename TEnableIf<Private::THasMathLerp<Type>::value, void>::Type S
 {
 	// Blend factor is stored as double; cast to float so float-typed members (e.g. FVector2f)
 	// interpolate via operator*(float) instead of operator*(double), which would narrow to float.
-	Out = FMath::Lerp(From, To, float(Context.Factor));
+	if constexpr (Private::bBlendsWithDouble<Type>)
+	{
+		Out = FMath::Lerp(From, To, Context.Factor);
+	}
+	else
+	{
+		Out = FMath::Lerp(From, To, float(Context.Factor));
+	}
 }
 
 /** State stream function to interpolate in between 2 values given a state stream context - per-member interpolation via GetInterpolatedMembers() */
@@ -111,9 +124,10 @@ namespace Private
 {
 	/** One matrix of StateStreamInterpolateAdaptive below, for a factor strictly between 0 and 1: the element-wise lerp,
 	 *  plus a per-axis length restoration once the endpoints' rotation delta is large enough for the chord's shrink to
-	 *  show. */
+	 *  show. Returns the largest axis stretch applied: 1 for the plain lerp, which moves every point on the straight line
+	 *  between its two positions; above 1, points moved off that line toward the arc. */
 	template<typename RealType>
-	FORCEINLINE void InterpolateMatrixAdaptive(UE::Math::TMatrix<RealType>& Out, const UE::Math::TMatrix<RealType>& From,
+	FORCEINLINE RealType InterpolateMatrixAdaptive(UE::Math::TMatrix<RealType>& Out, const UE::Math::TMatrix<RealType>& From,
 		const UE::Math::TMatrix<RealType>& To, const RealType Factor)
 	{
 		// cos^2(11.5 deg): per-axis rotation-delta gate for skipping the length restoration
@@ -142,12 +156,13 @@ namespace Private
 		}
 		if (bSmallDelta)
 		{
-			return;
+			return RealType(1);
 		}
 
 		// Large rotation delta: restore each axis to its interpolated endpoint length. A collapsed axis (rotation delta near
 		// 180 deg in one tick) is left on the chord: any reconstruction there is as arbitrary as the collapse, and it lasts
 		// at most the sub-frames of one tick
+		RealType MaxAxisScale = RealType(1);
 		for (int32 Axis = 0; Axis < 3; ++Axis)
 		{
 			RealType* O = Out.M[Axis];
@@ -159,8 +174,10 @@ namespace Private
 				O[0] *= AxisScale;
 				O[1] *= AxisScale;
 				O[2] *= AxisScale;
+				MaxAxisScale = FMath::Max(MaxAxisScale, AxisScale);
 			}
 		}
+		return MaxAxisScale;
 	}
 }
 
@@ -344,11 +361,44 @@ FORCEINLINE void StateStreamInterpolateAdaptive(const FStateStreamInterpolateCon
 	}
 }
 
+/** Double bounds blend with the double factor, as a double matrix does: a float factor would move the origin off the matrix's far from
+ *  the world origin (0.1 unit at 1e7). */
 FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Context, FBoxSphereBounds& Out, const FBoxSphereBounds& From, const FBoxSphereBounds& To)
 {
-	StateStreamInterpolate(Context, Out.Origin, From.Origin, To.Origin);
-	StateStreamInterpolate(Context, Out.BoxExtent, From.BoxExtent, To.BoxExtent);
-	StateStreamInterpolate(Context, Out.SphereRadius, From.SphereRadius, To.SphereRadius);
+	Out.Origin = FMath::Lerp(From.Origin, To.Origin, Context.Factor);
+	Out.BoxExtent = FMath::Lerp(From.BoxExtent, To.BoxExtent, Context.Factor);
+	Out.SphereRadius = FMath::Lerp(From.SphereRadius, To.SphereRadius, Context.Factor);
+}
+
+/** Whether two bounds differ in any member: origin, box extent or sphere radius */
+FORCEINLINE bool HaveBoundsChanged(const FBoxSphereBounds& FromBounds, const FBoxSphereBounds& ToBounds)
+{
+	return FromBounds.Origin != ToBounds.Origin || FromBounds.BoxExtent != ToBounds.BoxExtent || FromBounds.SphereRadius != ToBounds.SphereRadius;
+}
+
+/** Blends a matrix and the world bounds of what it places, for a factor strictly between 0 and 1. The bounds blend on their own, so
+ *  they keep their producer's shape (tighter than the transformed local bounds for instances or bones), and cover the geometry the
+ *  plain lerp moves in a straight line between its two positions, as long as the geometry is the same at both ends. Two cases move
+ *  points out of them, both covered by the local bounds placed at the blended matrix:
+ *  - a large rotation within the tick stretches the axes back onto the arc;
+ *  - local bounds that differ between the ticks: the geometry changed with the matrix (a mesh shrinking as its scale grows), and the
+ *    proxy shows one tick's geometry or the other at the blended matrix, so both ticks' local bounds are placed there.
+ *  Required of the caller: geometry that changes between the ticks under the same local bounds (instances moved inside them) is not
+ *  blended. Its tick's value is shown as written instead, so these bounds are never asked to cover two different shapes. */
+FORCEINLINE void InterpolateBoundedMatrix(const FStateStreamInterpolateContext& Context, FMatrix& OutMatrix, FBoxSphereBounds& OutWorldBounds,
+	const FMatrix& FromMatrix, const FMatrix& ToMatrix, const FBoxSphereBounds& FromWorldBounds, const FBoxSphereBounds& ToWorldBounds,
+	const FBoxSphereBounds& FromLocalBounds, const FBoxSphereBounds& ToLocalBounds)
+{
+	StateStreamInterpolate(Context, OutWorldBounds, FromWorldBounds, ToWorldBounds);
+	const bool bIsStretched = Private::InterpolateMatrixAdaptive(OutMatrix, FromMatrix, ToMatrix, Context.Factor) > 1.0;
+	const bool bLocalBoundsChange = HaveBoundsChanged(FromLocalBounds, ToLocalBounds);
+	if (bIsStretched || bLocalBoundsChange)
+	{
+		// The transformed box covers the geometry exactly; its sphere does not when the blended matrix shears (the sphere scales by
+		// the longest axis, a sheared matrix stretches further): the sphere around the union box covers it.
+		const FBoxSphereBounds PlacedBounds = bLocalBoundsChange ? FromLocalBounds + ToLocalBounds : ToLocalBounds;
+		OutWorldBounds = FBoxSphereBounds((OutWorldBounds + PlacedBounds.TransformBy(OutMatrix)).GetBox());
+	}
 }
 
 /** An array blends element-wise; an array of elements that only snap snaps whole */

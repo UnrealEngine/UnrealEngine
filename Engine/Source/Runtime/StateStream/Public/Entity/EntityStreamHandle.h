@@ -178,6 +178,10 @@ namespace UE::StateStream
 		/** Check if a component is valid in the open producer tick: a first value another thread gave it shows from the close on */
 		template<typename ComponentType>
 		bool IsComponentValid() const;
+
+		/** The index of the producer tick open for writes, 0 without a stream or an open tick: the same for every write of one tick, from any
+		 *  thread inside a write scope, so a producer can tell apart the writes of one tick (several flushes it gathers in one value) */
+		uint32 GetOpenTick() const;
 		
 		/** Check if an entiy is valid */
 		bool IsEntityValid() const;
@@ -335,6 +339,16 @@ namespace UE::StateStream
 		}
 	}
 	
+	template<typename EntityType>
+	uint32 TStateStreamHandle<EntityType>::GetOpenTick() const
+	{
+		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
+		{
+			return StateStream->TypedProducerProxy().GetOpenTick();
+		}
+		return 0;
+	}
+
 	template<typename EntityType>
 	template<typename ComponentType>
 	bool TStateStreamHandle<EntityType>::IsComponentDirty() const

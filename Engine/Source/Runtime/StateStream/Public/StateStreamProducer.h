@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Async/SharedRecursiveMutex.h"
 #include "AutoRTFM.h"
 #include "EntityStateStream.h"
+#include "Misc/Optional.h"
 #include "StateStreamDefinitions.h"
 #include "StateStreamLane.h"
 #include "StateStreamTypeId.h"
@@ -13,11 +15,72 @@
 
 namespace UE::StateStream
 {
+	/** A producer's tick lock held exclusive, as FStateStreamProducer::SealProducerTick returns it: no write scope opens in the next tick
+	 *  until it is destroyed or released. Taken and let go in the open, as the mutex is AutoRTFM-disabled. Move-only. */
+	class FProducerTickLock
+	{
+	public:
+		FProducerTickLock() = default;
+
+		FProducerTickLock(FProducerTickLock&& Other)
+		:	TickMutex(Other.TickMutex)
+		{
+			Other.TickMutex = nullptr;
+		}
+
+		FProducerTickLock& operator=(FProducerTickLock&& Other)
+		{
+			if (this != &Other)
+			{
+				ReleaseTickLock();
+				TickMutex = Other.TickMutex;
+				Other.TickMutex = nullptr;
+			}
+			return *this;
+		}
+
+		~FProducerTickLock()
+		{
+			ReleaseTickLock();
+		}
+
+		FProducerTickLock(const FProducerTickLock&) = delete;
+		FProducerTickLock& operator=(const FProducerTickLock&) = delete;
+
+		/** Lets the lock go, if held. Inline: the modules sealing through ENQUEUE_SCENE_UPDATE destroy the lock without linking this module. */
+		AUTORTFM_OPEN void ReleaseTickLock()
+		{
+			if (TickMutex)
+			{
+				TickMutex->Unlock();
+				TickMutex = nullptr;
+			}
+		}
+
+		/** Whether the lock is still held */
+		bool IsTickLocked() const { return TickMutex != nullptr; }
+
+	private:
+		friend class FStateStreamProducer;
+
+		/** Holds InMutex, which the caller locked exclusive */
+		explicit FProducerTickLock(UE::FSharedRecursiveMutex& InMutex)
+		:	TickMutex(&InMutex)
+		{
+		}
+
+		/** The producer's tick mutex while held, else null */
+		UE::FSharedRecursiveMutex* TickMutex = nullptr;
+	};
+
 	/** Drives one lane's ticks. One producer per lane and one lane per stream keep every stream single-writer,
 	 *  so a producer can run on any thread without locks. A declared stream is created when a consumer first
-	 *  subscribes to it, so the producer writes only what something reads: until then GetStateStream is null. */
+	 *  subscribes to it, so the producer writes only what something reads: until then GetStateStream is null.
+	 *  Threads the lane does not allow (an async task, a pipe) write inside an FProducerWriteScope. */
 	class FStateStreamProducer
 	{
+		friend class FProducerWriteScope;
+
 	public:
 		/** Claims ProducerLane's lane, which must be unclaimed. ProducerLane is passed by value only to name it,
 		 *  since a constructor cannot take explicit template arguments. */
@@ -41,11 +104,26 @@ namespace UE::StateStream
 		 *  interpolates all its lanes at a single position. CloseMode changes nothing (see ETickCloseMode). */
 		UE_API void EndProducerTick(StateStreamTime Time, ETickCloseMode CloseMode = ETickCloseMode::AllowFuse);
 
+		/** Close this lane's tick at Time and open the next at once: an FProducerWriteScope waiting meanwhile opens in the next
+		 *  tick, never between two. Waits for the open write scopes to close first. Returns the tick lock, still held: no write scope
+		 *  opens in the next tick until it is destroyed, so what the producer thread does meanwhile (enqueue the render command consuming
+		 *  the sealed tick) comes before any write to it from another thread. A caller with nothing to order lets it go at once. From
+		 *  closed (AutoRTFM) code it comes back released: an abort would never let it go (ENQUEUE_SCENE_UPDATE seals at commit instead). */
+		UE_API FProducerTickLock SealProducerTick(StateStreamTime Time, ETickCloseMode CloseMode = ETickCloseMode::AllowFuse);
+
 		/** True between BeginProducerTick and EndProducerTick. A single frame may open and close several ticks. */
 		bool IsInTick() const { return bIsInTick; }
 
 		/** Lane this producer drives. */
 		uint32 GetLaneId() const { return LaneId; }
+
+		/** True on a thread the lane names its producer thread, which writes without a write scope. Lock-free: the validator is read once,
+		 *  at construction, so closed (AutoRTFM) code may ask. */
+		bool IsProducerThread() const { return ThreadValidator && ThreadValidator(); }
+
+		/** True on the thread holding the tick lock exclusive (the lock SealProducerTick returns): its writes are ordered with the seal
+		 *  already, and a write scope there would wait on its own lock. A lane without a thread validator has no other way to tell. */
+		AUTORTFM_OPEN bool IsHoldingTickLock() const { return TickMutex.IsLockedByCurrentThread(); }
 
 		/** The entity stream for EntityType, or null while no consumer reads it. Asserts if it belongs to another
 		 *  lane, since writing through it would break the single-writer guarantee. */
@@ -60,9 +138,26 @@ namespace UE::StateStream
 		void CreateEntityData(TStateStreamHandle<EntityType>& OutHandle, EntityType&& EntityData, int32 SourceTypeId = 0,
 			EEntityMobility Mobility = EEntityMobility::Static);
 
+		/** Overwrite one component of the stream's entity at EntityIndex, as OverwriteComponentData on its handle: for a write that must
+		 *  land after its handle let go of the entity (a commit handler writing an entity the transaction also released). Producer
+		 *  thread, in tick, the entity not removed yet. WriteFunction(ComponentType& Value) assigns every member. */
+		template<typename ComponentType, typename EntityType, typename FunctionType>
+		static void OverwriteEntityComponent(TEntityStateStream<EntityType>& StateStream, const uint32 EntityIndex, const FunctionType& WriteFunction)
+		{
+			StateStream.TypedProducerProxy().template WriteComponentBatch<ComponentType, false>(1,
+				[EntityIndex](int32) { return static_cast<int32>(EntityIndex); },
+				[&WriteFunction](int32, ComponentType& ComponentData) { WriteFunction(ComponentData); });
+		}
+
 	private:
 		/** See the typed constructor, which keeps setup code from passing a raw lane id. */
 		UE_API FStateStreamProducer(TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> InManager, uint32 InLaneId);
+
+		/** TickMutex held exclusive, once the open write scopes closed */
+		AUTORTFM_OPEN FProducerTickLock LockProducerTick();
+
+		/** Whether a write scope holds TickMutex shared */
+		AUTORTFM_OPEN bool HasWriteScopes() const { return TickMutex.IsLockShared(); }
 
 		/** Manager owning the lane table and the state streams; must outlive every producer. */
 		TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> Manager;
@@ -70,8 +165,65 @@ namespace UE::StateStream
 		/** Lane claimed by this producer, from GetProducerTypeId<ProducerType>(). */
 		uint32 LaneId;
 
+		/** The lane's producer thread validator (see IsProducerThread), null when its producer type declares none */
+		FThreadValidator ThreadValidator = nullptr;
+
 		/** See IsInTick */
 		bool bIsInTick = false;
+
+		/** Held shared by each FProducerWriteScope, exclusive while the tick opens or closes */
+		mutable UE::FSharedRecursiveMutex TickMutex;
+	};
+
+	/** Lets a thread its lane does not allow (an async task, a pipe) write a producer's streams. The producer can't close its tick
+	 *  while a scope is open, so all of the scope's writes land in one tick, ordered with the render commands enqueued inside the
+	 *  scope: the tick holding a write is published after them. A scope opened while the producer seals waits for the next tick.
+	 *  Scopes nest. Never wait on the producer's thread inside one, which would deadlock a seal, and never seal inside one.
+	 *  Only while the producer is in tick, and the producer must outlive the scope. Scopes hold the tick open, they don't serialize
+	 *  each other: an entity's modifies in a tick are one thread's, as for any writers (development builds report a modify and another
+	 *  thread's write, see TProducerComponentState). */
+	class FProducerWriteScope
+	{
+	public:
+		/** Waits while InProducer seals, then keeps its tick open until destroyed. In the open: the mutex is AutoRTFM-disabled, and closed
+		 *  code opens none (its writes run at commit, on the producer thread). */
+		AUTORTFM_OPEN UE_API explicit FProducerWriteScope(FStateStreamProducer& InProducer);
+
+		/** Lets the producer seal again once no other scope holds it */
+		AUTORTFM_OPEN UE_API ~FProducerWriteScope();
+
+		FProducerWriteScope(const FProducerWriteScope&) = delete;
+		FProducerWriteScope& operator=(const FProducerWriteScope&) = delete;
+
+	private:
+		/** The producer's TickMutex, held shared for the scope's life */
+		UE::TSharedLock<UE::FSharedRecursiveMutex> TickLock;
+
+#if DO_CHECK
+		/** The producer, listed in this thread's scopes (see Private::IsInWriteScope) */
+		const FStateStreamProducer* ScopeProducer;
+#endif
+	};
+
+	/**
+	 * An FProducerWriteScope for a thread that may be off its lane's producer thread, for any lane: opens none on the lane's producer thread
+	 * or on the thread holding its tick lock (FStateStreamProducer::IsHoldingTickLock), in closed (AutoRTFM) code, whose writes run at
+	 * commit on the producer thread, for a null stream (no entity, or its handles no longer write) or a lane without a producer. Found from an existing entity's stream
+	 * (TStateStreamHandle::GetStateStream), or from the producer for a creation, which has no entity yet. The lane's owner keeps these threads'
+	 * scopes ahead of its producer's last tick (the render thread's: a flush before it ends), as FProducerWriteScope requires.
+	 */
+	class FStreamWriteScope
+	{
+	public:
+		/** Off the stream's producer thread, waits while its producer seals, then keeps its tick open until destroyed */
+		UE_API explicit FStreamWriteScope(IStateStream* StateStream);
+
+		/** Off the producer's thread, waits while it seals, then keeps its tick open until destroyed. None for a null producer. */
+		UE_API explicit FStreamWriteScope(FStateStreamProducer* Producer);
+
+	private:
+		/** Set off the producer thread, while the stream's lane has a producer */
+		TOptional<FProducerWriteScope> WriteScope;
 	};
 
 	template<typename EntityType>

@@ -93,6 +93,14 @@ namespace UE::StateStream
 		template<> struct TRequiresCreated<TEntityLeaf<Private::EEntityTagType::Created>> { static constexpr bool Value = true; };
 		template<typename L, typename R> struct TRequiresCreated<TAnd<L, R>> { static constexpr bool Value = TRequiresCreated<L>::Value || TRequiresCreated<R>::Value; };
 		template<typename L, typename R> struct TRequiresCreated<TOr<L, R>> { static constexpr bool Value = TRequiresCreated<L>::Value && TRequiresCreated<R>::Value; };
+
+		/** Trait: can the expression only match entities deleted this window (a walk of leaving entities, like
+		 *  ForeachDeletedEntities)? Conservative: a Not never counts, and an Or only when both sides do, as TRequiresCreated.
+		 *  A mixed Or runs the valid walk, which skips the deleted entities a consumer already unbound: walk Deleted on its own for those. */
+		template<typename T> struct TRequiresDeleted { static constexpr bool Value = false; };
+		template<> struct TRequiresDeleted<TEntityLeaf<Private::EEntityTagType::Deleted>> { static constexpr bool Value = true; };
+		template<typename L, typename R> struct TRequiresDeleted<TAnd<L, R>> { static constexpr bool Value = TRequiresDeleted<L>::Value || TRequiresDeleted<R>::Value; };
+		template<typename L, typename R> struct TRequiresDeleted<TOr<L, R>> { static constexpr bool Value = TRequiresDeleted<L>::Value && TRequiresDeleted<R>::Value; };
 	}
 
 	template<typename EntityType>

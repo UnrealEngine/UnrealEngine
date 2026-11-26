@@ -183,6 +183,9 @@ namespace UE::StateStream::Private
 		template<typename ComponentType>
 		bool IsComponentDirty(const TStateStreamHandle<EntityType>& EntityHandle) const;
 
+		/** The open tick's index, 0 while none is open: the same for every write of the tick, from any thread inside a write scope */
+		uint32 GetOpenTick() const { return CurrentTick ? CurrentTick->TickIndex : 0; }
+
 		/** Set the component data */
 		template<typename ComponentType>
 		void SetComponentData(const TStateStreamHandle<EntityType>& EntityHandle, ComponentType&& ComponentData);
@@ -355,6 +358,10 @@ namespace UE::StateStream::Private
 	void TEntityProducerProxy<EntityType>::CheckProducerThread() const
 	{
 #if DO_CHECK
+		if (IsInStreamWriteScope(StateStream))
+		{
+			return;
+		}
 		if (const FThreadValidator Validator = StateStream.ProducerThreadValidator)
 		{
 			checkf(Validator(), TEXT("%s written from thread %u, which its lane does not allow to produce."),

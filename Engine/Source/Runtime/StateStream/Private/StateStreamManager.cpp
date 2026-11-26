@@ -198,7 +198,7 @@ IStateStream* FStateStreamManager::FindOrCreateLaneStream(uint32 LaneId, uint32 
 
 	IStateStream* Stream = Private::FStateStreamCreator::CreateStateStream(StreamId);
 	UE_CLOGF(!Stream, LogStateStream, Fatal, "State stream %u is not declared - is the module declaring it loaded?", StreamId);
-	Stream->SetLaneId(LaneId);
+	Stream->SetLaneId(LaneId, Lane);
 	Lane.CreatedStreams.Add(Stream);
 	Lane.QueuedStreams.Add(Stream);
 	// The lock orders the queue itself; the flag only lets the producer skip the lock while nothing waits.
@@ -622,7 +622,7 @@ void FStateStreamManager::RegisterStateStream(IStateStream* Stream, uint32 LaneI
 
 	Private::FStateStreamLane& Lane = Lanes[LaneId];
 	UE::TUniqueLock Lock(Lane.ConsumerLock);
-	Stream->SetLaneId(LaneId);
+	Stream->SetLaneId(LaneId, Lane);
 	Lane.CreatedStreams.Add(Stream);
 	Lane.QueuedStreams.Add(Stream);
 	AdoptQueuedStreams(LaneId, Lane.LaneProducer && Lane.LaneProducer->IsInTick());

@@ -9,6 +9,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "CoreTypes.h"
 #include "Misc/App.h"
+#include <type_traits>
 
 namespace UE::StateStream::Private
 {
@@ -36,11 +37,34 @@ namespace UE::StateStream::Private
 	inline constexpr int32 ValuePageShift = WordShift;
 
 	/** A component type opting out of its values' destruction as their use ends: one declaring
-	 *  `static constexpr bool bKeepsValues = true;`, whose values hold memory but no reference (a bone array). The stream's
-	 *  arrays keep such values constructed from one use to the next, a value written over keeping its memory, and destroy
-	 *  them only as they free the memory. Any other type's values are destroyed as their use ends. */
+	 *  `static constexpr bool bKeepsValues = true;`, whose values hold memory (a bone array). The stream's arrays keep such
+	 *  values constructed from one use to the next, a value written over keeping its memory, and destroy them only as they
+	 *  free the memory. Any other type's values are destroyed as their use ends. A kept type whose values hold references too
+	 *  (a display list's pins) declares `void ReleaseKeptValue();` (see CReleasesKeptValues). */
 	template<typename ValueType>
 	concept CKeepsValueMemory = requires { requires ValueType::bKeepsValues; };
+
+	/** A kept type releasing its values' references as their use ends, where any other type's value is destroyed: its
+	 *  ReleaseKeptValue lets go of the references and keeps the memory, which an overwrite then hands back. Its destructor
+	 *  releases them too, as the arrays free a kept value's memory by destroying it, so it is never trivially destructible:
+	 *  a value is then always constructed, unwritten values included. */
+	template<typename ValueType>
+	concept CReleasesKeptValues = CKeepsValueMemory<ValueType> && requires(ValueType& Value) { Value.ReleaseKeptValue(); };
+
+	/** The NumValues values from Values released as their use ends (see CReleasesKeptValues): nothing for any other type */
+	template<typename ValueType>
+	FORCEINLINE void ReleaseKeptValues(ValueType* Values, const int32 NumValues)
+	{
+		if constexpr (CReleasesKeptValues<ValueType>)
+		{
+			static_assert(!std::is_trivially_destructible_v<ValueType>,
+				"A kept type with ReleaseKeptValue releases its references in its destructor too: the arrays destroy the values they free");
+			for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
+			{
+				Values[ValueIndex].ReleaseKeptValue();
+			}
+		}
+	}
 
 	/** Frames over which a consumer's lists keep the capacity the busiest frame needed */
 	inline constexpr int32 IdleTrimCycles = 8;

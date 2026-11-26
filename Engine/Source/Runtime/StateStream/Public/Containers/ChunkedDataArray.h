@@ -17,7 +17,7 @@ namespace UE::StateStream::Private
 /** Places taken a few at a time, one after the other, in fixed chunks of ChunkPlaces elements: a place never moves until every
  *  place is given back at once. The chunks' memory is kept from one use to the next; an element is constructed as its place is
  *  taken and destroyed as it is given back, or, for a type keeping its values (CKeepsValueMemory), constructed with its chunk
- *  and destroyed with it. */
+ *  and destroyed with it, its references released as it is given back (CReleasesKeptValues). */
 template<typename ElementType, int32 ChunkPlaces>
 class TChunkedDataArray
 {
@@ -117,14 +117,23 @@ private:
 		}
 	}
 
-	/** The elements of the places taken since the last reset destroyed (a kept type's stay, see DestroyKeptChunks) */
+	/** The elements of the places taken since the last reset destroyed (a kept type's stay, released, see DestroyKeptChunks) */
 	void DestroyTakenPlaces()
 	{
-		if constexpr (!std::is_trivially_destructible_v<ElementType> && !CKeepsValueMemory<ElementType>)
+		if constexpr (CReleasesKeptValues<ElementType> || (!std::is_trivially_destructible_v<ElementType> && !CKeepsValueMemory<ElementType>))
 		{
 			for (int32 ChunkIndex = 0; ChunkIndex <= NumFullChunks && ChunkIndex < PlaceChunks.Num(); ++ChunkIndex)
 			{
-				DestructItems(PlaceChunks[ChunkIndex][0].GetTypedPtr(), ChunkIndex < NumFullChunks ? ChunkPlaces : UsedPlaces);
+				ElementType* const Places = PlaceChunks[ChunkIndex][0].GetTypedPtr();
+				const int32 NumPlaces = ChunkIndex < NumFullChunks ? ChunkPlaces : UsedPlaces;
+				if constexpr (CKeepsValueMemory<ElementType>)
+				{
+					ReleaseKeptValues(Places, NumPlaces);
+				}
+				else
+				{
+					DestructItems(Places, NumPlaces);
+				}
 			}
 		}
 	}

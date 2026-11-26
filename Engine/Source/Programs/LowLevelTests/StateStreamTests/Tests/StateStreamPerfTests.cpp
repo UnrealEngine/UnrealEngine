@@ -1054,6 +1054,152 @@ TEST_CASE("StateStream::AdaptiveMatrixLerpDouble", "[StateStream]")
 	}
 }
 
+TEST_CASE("StateStream::BoundsLerpDoubleFactor", "[StateStream]")
+{
+	// Far from the world origin, the bounds origin blends with the same double factor as the matrix that places the primitive: a float
+	// factor (0.50000001 rounds to 0.5) would leave them 0.1 unit apart at 1e7
+	using namespace UE::StateStream;
+
+	const FMatrix From = FTranslationMatrix(FVector::ZeroVector);
+	const FMatrix To = FTranslationMatrix(FVector(1.0e7, 0.0, 0.0));
+	const FBoxSphereBounds LocalBounds(FVector::ZeroVector, FVector(1.0), 1.0);
+
+	FStateStreamInterpolateContext Context;
+	Context.Factor = 0.50000001;
+	REQUIRE(double(float(Context.Factor)) != Context.Factor);
+
+	FMatrix Blended;
+	FBoxSphereBounds WorldBounds;
+	InterpolateBoundedMatrix(Context, Blended, WorldBounds, From, To, LocalBounds.TransformBy(From), LocalBounds.TransformBy(To), LocalBounds, LocalBounds);
+
+	CHECK(FMath::Abs(WorldBounds.Origin.X - Blended.GetOrigin().X) < 1.0e-6);
+	CHECK(FMath::Abs(WorldBounds.Origin.X - 1.0e7 * Context.Factor) < 1.0e-6);
+}
+
+TEST_CASE("StateStream::AdaptiveMatrixLerpBounds", "[StateStream]")
+{
+	// The world bounds blend on their own: the plain lerp keeps every point inside the blended box, a stretched one (large rotation
+	// within the tick) does not, and InterpolateBoundedMatrix (UE::StateStream::Primitive::FTransformComponent's blend) covers it
+	using namespace UE::StateStream;
+
+	const auto MakeYawMatrix = [](const double Degrees)
+	{
+		return FTransform(FQuat(FVector(0.0, 0.0, 1.0), FMath::DegreesToRadians(Degrees)), FVector(50.0, -20.0, 10.0), FVector::OneVector).ToMatrixWithScale();
+	};
+
+	// A long, thin primitive
+	const FBoxSphereBounds LocalBounds(FBox(FVector(-100.0, -1.0, -1.0), FVector(100.0, 1.0, 1.0)));
+	const FVector LocalCorners[] = { FVector(-100, -1, -1), FVector(100, -1, -1), FVector(-100, 1, -1), FVector(100, 1, -1),
+		FVector(-100, -1, 1), FVector(100, -1, 1), FVector(-100, 1, 1), FVector(100, 1, 1) };
+
+	FStateStreamInterpolateContext MidContext;
+	MidContext.Factor = 0.5;
+
+	// Whether the blended world bounds hold the primitive at the blended matrix, and the stretch the blend applied
+	const auto BlendCovers = [&](const double FromDegrees, const double ToDegrees, double& OutStretch, const bool bWithLocalBounds)
+	{
+		const FMatrix From = MakeYawMatrix(FromDegrees);
+		const FMatrix To = MakeYawMatrix(ToDegrees);
+		FMatrix Blended;
+		FBoxSphereBounds WorldBounds;
+		if (bWithLocalBounds)
+		{
+			InterpolateBoundedMatrix(MidContext, Blended, WorldBounds, From, To, LocalBounds.TransformBy(From), LocalBounds.TransformBy(To), LocalBounds, LocalBounds);
+		}
+		else
+		{
+			StateStreamInterpolate(MidContext, WorldBounds, LocalBounds.TransformBy(From), LocalBounds.TransformBy(To));
+		}
+		FMatrix Lerped;
+		OutStretch = Private::InterpolateMatrixAdaptive(Lerped, From, To, MidContext.Factor);
+		CHECK((!bWithLocalBounds || FMemory::Memcmp(&Lerped, &Blended, sizeof(FMatrix)) == 0));
+		Blended = Lerped;
+		const FBox Box = WorldBounds.GetBox().ExpandBy(UE_KINDA_SMALL_NUMBER);
+		bool bCovers = true;
+		for (const FVector& Corner : LocalCorners)
+		{
+			bCovers &= Box.IsInsideOrOn(Blended.TransformPosition(Corner));
+		}
+		return bCovers;
+	};
+
+	// A small rotation: the plain lerp, already covered by the blended world bounds
+	double Stretch = 0.0;
+	CHECK(BlendCovers(10.0, 16.0, Stretch, false));
+	CHECK_EQUAL(Stretch, 1.0);
+
+	// A large one: the stretch moves the primitive's ends out of the blended world bounds, which the local bounds at the blended
+	// matrix cover
+	CHECK(!BlendCovers(0.0, 150.0, Stretch, false));
+	CHECK(Stretch > 1.0);
+	CHECK(BlendCovers(0.0, 150.0, Stretch, true));
+	CHECK(BlendCovers(0.0, 90.0, Stretch, true));
+}
+
+TEST_CASE("StateStream::BoundsCoverChangingGeometry", "[StateStream]")
+{
+	// A primitive whose geometry changes with its matrix (local half extent 3 -> 1 while its scale goes 1 -> 3): both ends' world bounds
+	// are 3 wide, but the proxy shows one tick's geometry or the other at the blended scale (2), up to 6 wide. InterpolateBoundedMatrix
+	// (UE::StateStream::Primitive::FTransformComponent's blend) places both ticks' local bounds at the blended matrix.
+	using namespace UE::StateStream;
+
+	const FMatrix From = FScaleMatrix(FVector(1.0));
+	const FMatrix To = FScaleMatrix(FVector(3.0));
+	const FBoxSphereBounds FromLocalBounds(FVector::ZeroVector, FVector(3.0), FMath::Sqrt(27.0));
+	const FBoxSphereBounds ToLocalBounds(FVector::ZeroVector, FVector(1.0), FMath::Sqrt(3.0));
+
+	FStateStreamInterpolateContext MidContext;
+	MidContext.Factor = 0.5;
+
+	FMatrix Blended;
+	FBoxSphereBounds WorldBounds;
+	InterpolateBoundedMatrix(MidContext, Blended, WorldBounds, From, To, FromLocalBounds.TransformBy(From), ToLocalBounds.TransformBy(To),
+		FromLocalBounds, ToLocalBounds);
+
+	// The blended world bounds alone would stay 3 wide
+	FBoxSphereBounds LerpedBounds;
+	StateStreamInterpolate(MidContext, LerpedBounds, FromLocalBounds.TransformBy(From), ToLocalBounds.TransformBy(To));
+	CHECK(LerpedBounds.BoxExtent.X == 3.0);
+
+	const FBox Box = WorldBounds.GetBox().ExpandBy(UE_KINDA_SMALL_NUMBER);
+	for (const FBoxSphereBounds& LocalBounds : { FromLocalBounds, ToLocalBounds })
+	{
+		CHECK(Box.IsInsideOrOn(Blended.TransformPosition(LocalBounds.BoxExtent)));
+		CHECK(Box.IsInsideOrOn(Blended.TransformPosition(-LocalBounds.BoxExtent)));
+	}
+	CHECK(WorldBounds.SphereRadius >= WorldBounds.BoxExtent.Size() - UE_KINDA_SMALL_NUMBER);
+
+	// Unchanged geometry keeps the blended world bounds, the producer's tighter shape
+	InterpolateBoundedMatrix(MidContext, Blended, WorldBounds, From, To, ToLocalBounds.TransformBy(From), ToLocalBounds.TransformBy(To),
+		ToLocalBounds, ToLocalBounds);
+	CHECK(WorldBounds.BoxExtent.X == 2.0);
+}
+
+TEST_CASE("StateStream::VectorLerpDoubleFactor", "[StateStream]")
+{
+	// Double-precision members (the primitive's attachment root position) blend with the double factor, as the matrix placing the same
+	// primitive does: a float factor (0.50000001 rounds to 0.5) would leave them 0.1 unit apart at 1e7. Float members keep the float factor.
+	using namespace UE::StateStream;
+
+	FStateStreamInterpolateContext Context;
+	Context.Factor = 0.50000001;
+	REQUIRE(double(float(Context.Factor)) != Context.Factor);
+
+	FVector Position;
+	StateStreamInterpolate(Context, Position, FVector::ZeroVector, FVector(1.0e7, 0.0, 0.0));
+	FMatrix Blended;
+	StateStreamInterpolate(Context, Blended, FTranslationMatrix(FVector::ZeroVector), FTranslationMatrix(FVector(1.0e7, 0.0, 0.0)));
+	CHECK(FMath::Abs(Position.X - Blended.GetOrigin().X) < 1.0e-6);
+
+	double Value = 0.0;
+	StateStreamInterpolate(Context, Value, 0.0, 1.0e7);
+	CHECK(FMath::Abs(Value - 1.0e7 * Context.Factor) < 1.0e-6);
+
+	FVector3f FloatPosition;
+	StateStreamInterpolate(Context, FloatPosition, FVector3f::ZeroVector, FVector3f(2.0f, 0.0f, 0.0f));
+	CHECK(FloatPosition.X == 1.0f);
+}
+
 TEST_CASE("StateStream::InterpolatedTransformLerp", "[StateStream]")
 {
 	// FInterpolatedTransform blends rigidly and gives back the matrix of the FTransform it came from

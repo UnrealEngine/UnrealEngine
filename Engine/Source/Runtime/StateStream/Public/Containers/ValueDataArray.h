@@ -34,11 +34,31 @@ void ResetTrimmingSlack(TArray<ElementType>& Array)
 
 /** Values taken as views until the next reset: a tick's write or close values, a frame's blend values. Reserved before the
  *  first view, so none moves. The values are destroyed at the reset ending their use, the allocation kept for the next; a type
- *  keeping its values (CKeepsValueMemory) keeps them constructed instead, their memory reused by the next use. */
+ *  keeping its values (CKeepsValueMemory) keeps them constructed instead, their memory reused by the next use, and releases
+ *  their references at the reset (CReleasesKeptValues). */
 template<typename ValueType>
 class TValueDataArray
 {
 public:
+	TValueDataArray() = default;
+
+	/** Moved with its views: the moved-from array holds none, so its next reset releases nothing */
+	TValueDataArray(TValueDataArray&& Other)
+		: ArrayValues(MoveTemp(Other.ArrayValues))
+		, NumTaken(Other.NumTaken)
+	{
+		Other.NumTaken = 0;
+	}
+
+	/** See the move constructor: the values held before are destroyed */
+	TValueDataArray& operator=(TValueDataArray&& Other)
+	{
+		ArrayValues = MoveTemp(Other.ArrayValues);
+		NumTaken = Other.NumTaken;
+		Other.NumTaken = 0;
+		return *this;
+	}
+
 	/** Room for NumValues values from the first taken, the views taken until the next reset staying in place. Grown to exactly
 	 *  that: the write values of a world are the largest array of a tick. */
 	void ReserveArrayValues(const int32 NumValues)
@@ -78,6 +98,10 @@ public:
 		else if constexpr (!CKeepsValueMemory<ValueType>)
 		{
 			ArrayValues.Reset();
+		}
+		else
+		{
+			ReleaseKeptValues(ArrayValues.GetData(), NumUsed);
 		}
 	}
 

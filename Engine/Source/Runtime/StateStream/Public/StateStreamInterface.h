@@ -13,6 +13,11 @@ namespace UE::StateStream
 
 class IStateStreamDebugRenderer;
 
+namespace Private
+{
+	struct FStateStreamLane;
+}
+
 /** One closed snapshot of a state stream, shared by its producer's chain and the consumer reading it. */
 class FStateStreamTick : public UE::Private::FQueryableRefCountedObject
 {
@@ -171,19 +176,30 @@ public:
 	 *  consumer lock, no consumer of the type subscribed. */
 	virtual void DropConsumerProxy(uint32 ConsumerTypeId) {}
 
-	/** Lane this stream is bound to, set once at registration */
-	void SetLaneId(uint32 InLaneId)
+	/** Lane this stream is bound to, set once at registration by the manager owning InLane */
+	void SetLaneId(uint32 InLaneId, Private::FStateStreamLane& InLane)
 	{
 		BoundLaneId = InLaneId;
-#if DO_CHECK
+		BoundLane = &InLane;
 		ProducerThreadValidator = UE::StateStream::Private::GetProducerThreadValidator(InLaneId);
-#endif
 	}
 
 	/** Get the lane id */
 	uint32 GetLaneId() const
 	{
 		return BoundLaneId;
+	}
+
+	/** The lane this stream is bound to, null before registration. Owned by the manager: valid while handle access is on */
+	Private::FStateStreamLane* GetBoundLane() const
+	{
+		return BoundLane;
+	}
+
+	/** True on a thread the bound lane names its producer thread, which writes without a write scope */
+	bool IsProducerThread() const
+	{
+		return ProducerThreadValidator && ProducerThreadValidator();
 	}
 
 protected:
@@ -193,10 +209,11 @@ protected:
 	// Not named LaneId, so implementers can take a LaneId parameter without shadowing it (C4458).
 	uint32 BoundLaneId = 0;
 
-#if DO_CHECK
+	/** See GetBoundLane */
+	Private::FStateStreamLane* BoundLane = nullptr;
+
 	/** Threads the bound lane allows to write this stream, or null to allow only the tick's opening thread */
 	UE::StateStream::FThreadValidator ProducerThreadValidator = nullptr;
-#endif
 
 private:
 	/** The owner's reference plus one per entity handle */

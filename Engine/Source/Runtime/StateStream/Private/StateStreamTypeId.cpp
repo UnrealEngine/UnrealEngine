@@ -24,10 +24,10 @@ namespace UE::StateStream::Private
 
 		TMap<uint64, FKeyIds> KeyIds;
 
-#if DO_CHECK
-		/** Producer thread validator per lane id */
+		/** Producer thread validator per lane id, kept in every build: FStreamWriteScope asks it whether to open a scope */
 		FThreadValidator LaneProducerThreadValidators[MaxLanes] = {};
 
+#if DO_CHECK
 		/** Consumer thread validator per consumer type id */
 		FThreadValidator ConsumerThreadValidators[MaxConsumerTypes] = {};
 #endif
@@ -68,9 +68,7 @@ namespace UE::StateStream::Private
 
 		FTypeIdRegistry& Registry = GetTypeIdRegistry();
 		UE::TUniqueLock Lock(Registry.RegistryLock);
-#if DO_CHECK
 		Registry.LaneProducerThreadValidators[LaneId] = ProducerThreadValidator;
-#endif
 		Registry.ProducerTypeNames[LaneId] = TypeName;
 		return static_cast<uint32>(LaneId);
 	}
@@ -88,14 +86,12 @@ namespace UE::StateStream::Private
 
 	FThreadValidator GetProducerThreadValidator(uint32 LaneId)
 	{
-#if DO_CHECK
 		if (LaneId < MaxLanes)
 		{
 			FTypeIdRegistry& Registry = GetTypeIdRegistry();
 			UE::TUniqueLock Lock(Registry.RegistryLock);
 			return Registry.LaneProducerThreadValidators[LaneId];
 		}
-#endif
 		return nullptr;
 	}
 
