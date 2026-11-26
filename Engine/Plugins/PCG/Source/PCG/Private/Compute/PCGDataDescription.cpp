@@ -659,6 +659,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 
 				check(Accessor && Keys);
 
+				// Match string-table collection: names and soft paths also need conversion to strings.
 				PCGMetadataElementCommon::ApplyOnAccessor<FString>(*Keys, *Accessor, [&UniqueStringKeys, &StringTable = InBinding->GetStringTable()](const FString& InValue, int32)
 				{
 					const int StringTableIndex = StringTable.IndexOfByKey(InValue);
@@ -666,7 +667,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 					{
 						UniqueStringKeys.AddUnique(StringTableIndex);
 					}
-				});
+				}, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 			}
 
 			const int32 AttributeId = InBinding->GetAttributeId(AttributeIdentifier, AttributeType);

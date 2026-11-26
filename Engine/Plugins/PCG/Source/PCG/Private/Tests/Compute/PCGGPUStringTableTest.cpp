@@ -7,7 +7,10 @@
 #include "PCGCommon.h"
 #include "PCGGraph.h"
 #include "PCGParamData.h"
+#include "Compute/PCGDataDescription.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreateAttribute.h"
 #include "Elements/PCGGather.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
@@ -456,6 +459,162 @@ bool FPCGStringTableDuplicateStringCompressionTest::RunTest(const FString& Param
 	bool bTestPassed = TestEqual(TEXT("'Alpha' appears exactly 2 times"), AlphaCount, 2);
 	bTestPassed     &= TestEqual(TEXT("'Beta' appears exactly 2 times"),  BetaCount,  2);
 	return bTestPassed;
+}
+
+// Mesh spawners can emit -1 for an unselected mesh. Preserve that sentinel when a downstream kernel remaps string keys.
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGStringTableInvalidKeyTest, FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StringTable.InvalidKey", PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGStringTableInvalidKeyTest::RunTest(const FString& Parameters)
+{
+	FPCGGPUGraphTestRunner Runner;
+	UPCGNode* Unused = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName("Unused"), FString(TEXT("Beta")));
+	UPCGAddAttributeSettings* CategorySettings = nullptr;
+	UPCGNode* Category = Runner.Graph->AddNodeOfType<UPCGAddAttributeSettings>(CategorySettings);
+	CategorySettings->AttributeTypes.Type = EPCGMetadataTypes::String;
+	CategorySettings->AttributeTypes.StringValue = TEXT("Alpha");
+	CategorySettings->OutputTarget.SetAttributeName(FName("Category"));
+	Runner.Graph->AddEdge(Unused, PCGPinConstants::DefaultOutputLabel, Category, PCGPinConstants::DefaultInputLabel);
+
+	UPCGCustomHLSLSettings* ProducerSettings = nullptr;
+	UPCGNode* Producer = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ProducerSettings);
+	ProducerSettings->SetKernelType(EPCGKernelType::PointGenerator);
+	ProducerSettings->NumElements = 3;
+	ProducerSettings->InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param);
+	ProducerSettings->SetSourceText(
+		TEXT("int Key = In_GetStringKey(0, 0, 'Category');\n")
+		TEXT("if (ElementIndex == 0) { Key = -1; }\n")
+		TEXT("else if (ElementIndex == 1) { Key = 0; }\n")
+		TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', Key);\n")
+		TEXT("Out_SetDensity(Out_DataIndex, ElementIndex, Key);\n"));
+	Runner.Graph->AddEdge(Category, PCGPinConstants::DefaultOutputLabel, Producer, PCGPinConstants::DefaultInputLabel);
+
+	// Gather separates the GPU graphs without unpacking the producer's buffer.
+	UPCGGatherSettings* BoundarySettings = nullptr;
+	UPCGNode* Boundary = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(BoundarySettings);
+	Runner.Graph->AddEdge(Producer, PCGPinConstants::DefaultOutputLabel, Boundary, PCGPinConstants::DefaultInputLabel);
+
+	UPCGCustomHLSLSettings* ConsumerSettings = nullptr;
+	UPCGNode* Consumer = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ConsumerSettings);
+	ConsumerSettings->SetKernelType(EPCGKernelType::PointGenerator);
+	ConsumerSettings->NumElements = 3;
+	ConsumerSettings->InputPins.Emplace(FName("Other"), EPCGDataType::Param);
+	ConsumerSettings->InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
+	ConsumerSettings->SetSourceText(
+		TEXT("int Key = In_GetStringKey(0, ElementIndex, 'Category');\n")
+		TEXT("Out_SetSeed(Out_DataIndex, ElementIndex, Key);\n")
+		TEXT("Out_SetDensity(Out_DataIndex, ElementIndex, In_GetDensity(0, ElementIndex));\n")
+		// Capture the returned key as an integer; keep the string attribute valid for CPU readback.
+		TEXT("if (ElementIndex == 0) { Key = 0; }\n")
+		TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', Key);\n"));
+	Consumer->UpdateAfterSettingsChangeDuringCreation();
+
+	// Import Alpha first so the producer's key 2 needs remapping to key 1.
+	UPCGNode* Other = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName("OtherCategory"), FString(TEXT("Alpha")));
+	Runner.Graph->AddEdge(Other, PCGPinConstants::DefaultOutputLabel, Consumer, FName("Other"));
+	Runner.Graph->AddEdge(Boundary, PCGPinConstants::DefaultOutputLabel, Consumer, PCGPinConstants::DefaultInputLabel);
+
+	UPCGGatherSettings* OutputSettings = nullptr;
+	UPCGNode* Output = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(OutputSettings);
+	Runner.Graph->AddEdge(Consumer, PCGPinConstants::DefaultOutputLabel, Output, PCGPinConstants::DefaultInputLabel);
+
+	TArray<FPCGDataCollection> Results;
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { Output } }, Results))
+	{
+		return false;
+	}
+
+	if (!TestEqual(TEXT("One output collection"), Results.Num(), 1)
+		|| !TestEqual(TEXT("One output data item"), Results[0].TaggedData.Num(), 1))
+	{
+		return false;
+	}
+
+	const UPCGBasePointData* Points = Cast<UPCGBasePointData>(Results[0].TaggedData[0].Data);
+	TestNotNull(TEXT("Output point data"), Points);
+	if (Points == nullptr)
+	{
+		return false;
+	}
+
+	if (!TestEqual(TEXT("All three keys produced output"), Points->GetNumPoints(), 3))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Invalid key remains -1"), Points->GetSeed(0), -1);
+	TestEqual(TEXT("Empty string key remains zero"), Points->GetSeed(1), 0);
+	TestEqual(TEXT("Producer stores the valid string at key 2"), Points->GetDensity(2), 2.0f);
+	TestEqual(TEXT("Consumer remaps the valid string to key 1"), Points->GetSeed(2), 1);
+	return !HasAnyErrors();
+}
+
+// CPU-to-GPU data descriptions must populate UniqueStringKeys for FName attributes just as string-table collection does.
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGStringTableNameDescriptionTest, FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StringTable.NameDescription", PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGStringTableNameDescriptionTest::RunTest(const FString& Parameters)
+{
+	FPCGGPUGraphTestRunner Runner;
+	UPCGNode* Category = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName("Category"), FName("Oak"));
+
+	UPCGCustomHLSLSettings* Settings = nullptr;
+	UPCGNode* Passthrough = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(Settings);
+	Settings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+	Settings->SetSourceText(TEXT("Out_SetName(Out_DataIndex, ElementIndex, 'Category', In_GetName(In_DataIndex, ElementIndex, 'Category'));"));
+	Runner.Graph->AddEdge(Category, PCGPinConstants::DefaultOutputLabel, Passthrough, PCGPinConstants::DefaultInputLabel);
+
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* Output = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+	Runner.Graph->AddEdge(Passthrough, PCGPinConstants::DefaultOutputLabel, Output, PCGPinConstants::DefaultInputLabel);
+
+	// Inspect the GPU description before CPU readback can reconstruct metadata from the actual values.
+	TArray<FPCGDataCollection> Results;
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { Output }, .bReadbackGPUData = false }, Results))
+	{
+		return false;
+	}
+
+	if (!TestEqual(TEXT("One output collection"), Results.Num(), 1)
+		|| !TestEqual(TEXT("One output data item"), Results[0].TaggedData.Num(), 1))
+	{
+		return false;
+	}
+
+	const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Results[0].TaggedData[0].Data);
+	TestNotNull(TEXT("Output retains its GPU description"), Proxy);
+	if (Proxy == nullptr)
+	{
+		return false;
+	}
+
+	const TSharedPtr<const FPCGProxyForGPUDataCollection> GPUInfo = Proxy->GetGPUInfo();
+	TestTrue(TEXT("GPU collection available"), GPUInfo.IsValid());
+	if (!GPUInfo.IsValid())
+	{
+		return false;
+	}
+
+	FPCGDataDesc Description;
+	if (!TestTrue(TEXT("GPU description available"), Proxy->GetDescription(Description)))
+	{
+		return false;
+	}
+
+	const FPCGKernelAttributeDesc* CategoryDesc = Description.GetAttributeDescriptions().FindByPredicate([](const FPCGKernelAttributeDesc& Attribute)
+	{
+		return Attribute.GetAttributeKey().GetIdentifier() == FPCGAttributeIdentifier(FName("Category"));
+	});
+	TestNotNull(TEXT("Category description available"), CategoryDesc);
+	if (CategoryDesc == nullptr)
+	{
+		return false;
+	}
+
+	const int32 OakKey = GPUInfo->GetStringTable().IndexOfByKey(TEXT("Oak"));
+	TestTrue(TEXT("Input FName is in the graph string table"), OakKey != INDEX_NONE);
+	TestTrue(TEXT("Description includes the FName string key"), CategoryDesc->GetUniqueStringKeys().Contains(OakKey));
+	return !HasAnyErrors();
 }
 
 #endif // WITH_EDITOR

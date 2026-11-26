@@ -22,6 +22,13 @@ void PCGMetadataPartitionCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 	const int PartitionAttributeId = MetadataPartition_GetPartitionAttributeId();
 	const int AttributeValue = In_GetStringKey(In_DataIndex, In_ElementIndex, PartitionAttributeId);
 
+	[branch]
+	if (AttributeValue < 0)
+	{
+		// The count pass skips invalid keys, so no output space was allocated for these points.
+		return;
+	}
+
 	uint Out_DataIndex, Out_ElementIndex;
 	MetadataPartition_GetOutputIndices(In_DataIndex, AttributeValue, Out_DataIndex, Out_ElementIndex);
 

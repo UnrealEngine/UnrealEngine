@@ -470,7 +470,7 @@ IMPLEMENT_CUSTOM_COMPLEX_AUTOMATION_TEST(FPCGMetadataPartitionGPUEncounterOrderT
 
 void FPCGMetadataPartitionGPUEncounterOrderTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {
-	for (const TCHAR* Case : { TEXT("MultipleInputs"), TEXT("RemovedFirstOccurrences"), TEXT("AcrossThreadGroups"), TEXT("AllRemoved") })
+	for (const TCHAR* Case : { TEXT("MultipleInputs"), TEXT("RemovedFirstOccurrences"), TEXT("AcrossThreadGroups"), TEXT("AllRemoved"), TEXT("InvalidStringKeys"), TEXT("AllInvalidStringKeys") })
 	{
 		OutBeautifiedNames.Add(Case);
 		OutTestCommands.Add(Case);
@@ -481,6 +481,7 @@ bool FPCGMetadataPartitionGPUEncounterOrderTest::RunTest(const FString& Paramete
 {
 	// The candidate table includes an unused value, and its order deliberately differs from the generated point order.
 	const TArray<FString> Candidates = { TEXT("Unused"), TEXT("Alpha"), TEXT("Beta"), TEXT("Gamma"), TEXT("") };
+	const bool bKeepInvalidStringKeys = Parameters == TEXT("InvalidStringKeys") || Parameters == TEXT("AllInvalidStringKeys");
 	TArray<TArray<int32>> Groups;
 	if (Parameters == TEXT("MultipleInputs"))
 	{
@@ -490,6 +491,17 @@ bool FPCGMetadataPartitionGPUEncounterOrderTest::RunTest(const FString& Paramete
 	{
 		// A negative index removes that candidate's point on the GPU before partitioning.
 		Groups = { { -1, 3, -2, 4, 2, 1, 3 }, { -3, -1 }, { -2, 1, 2, 4, 3 } };
+	}
+	else if (Parameters == TEXT("InvalidStringKeys"))
+	{
+		// The invalid key on the second input must not index the first input's final partition.
+		Groups = { { 3, 1, 4 }, {}, { -1, -1 }, { 3, 2 } };
+		Groups[1].Init(-1, 128);
+		Groups[1].Append({ 2, 3, 4 });
+	}
+	else if (Parameters == TEXT("AllInvalidStringKeys"))
+	{
+		Groups = { { -1, -1 }, { -1 } };
 	}
 	else if (Parameters == TEXT("AcrossThreadGroups"))
 	{
@@ -536,6 +548,12 @@ bool FPCGMetadataPartitionGPUEncounterOrderTest::RunTest(const FString& Paramete
 	// Assign all datasets in one GPU buffer so the partition path can consume them without per-point readbacks.
 	for (bool bExecuteOnGPU : { false, true })
 	{
+		// Negative string keys are GPU sentinels; CPU readback turns them into empty strings.
+		if (bKeepInvalidStringKeys && !bExecuteOnGPU)
+		{
+			continue;
+		}
+
 		FPCGGPUGraphTestRunner Runner;
 		UPCGGatherSettings* CandidateGatherSettings = nullptr;
 		UPCGNode* CandidateGather = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(CandidateGatherSettings);
@@ -565,9 +583,17 @@ bool FPCGMetadataPartitionGPUEncounterOrderTest::RunTest(const FString& Paramete
 				GroupIndex, Groups[GroupIndex].Num(), *FString::Join(CandidateIndices, TEXT(", ")));
 		}
 
-		AssignmentSource += TEXT("}\nif (Value < 0) { Out_RemovePoint(Out_DataIndex, ElementIndex); return; }\n")
-			TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', Candidates_GetStringKey(Value, 0, 'Category'));\n")
-			TEXT("Out_SetSeed(Out_DataIndex, ElementIndex, In_DataIndex * 4096 + ElementIndex);\n");
+		AssignmentSource += TEXT("}\nOut_SetSeed(Out_DataIndex, ElementIndex, In_DataIndex * 4096 + ElementIndex);\n");
+		if (bKeepInvalidStringKeys)
+		{
+			AssignmentSource += TEXT("if (Value < 0) { Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', -1); return; }\n");
+		}
+		else
+		{
+			AssignmentSource += TEXT("if (Value < 0) { Out_RemovePoint(Out_DataIndex, ElementIndex); return; }\n");
+		}
+
+		AssignmentSource += TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', Candidates_GetStringKey(Value, 0, 'Category'));\n");
 
 		UPCGCustomHLSLSettings* AssignmentSettings = nullptr;
 		UPCGNode* AssignmentNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(AssignmentSettings);

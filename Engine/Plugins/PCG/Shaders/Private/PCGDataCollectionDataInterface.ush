@@ -342,7 +342,9 @@ int GetStringKey_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InEleme
 {
 	// String keys are represented as ints.
 	const int StringKey = GetInt_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	if (StringKey < {DataInterfaceName}_NumRemappedStringKeys)
+
+	[branch]
+	if (StringKey >= 0 && StringKey < {DataInterfaceName}_NumRemappedStringKeys)
 	{
 		return {DataInterfaceName}_BufferToGraphStringKey[StringKey];
 	}
