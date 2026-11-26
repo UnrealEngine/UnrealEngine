@@ -5147,9 +5147,12 @@ void FLinkerLoad::CreatePlaceholderImport(FObjectImport& Import)
 	}
 	else
 	{
-		FindObject = NewObject<UObject>(FindOuter, FindClass, Import.ObjectName, RF_Public);
-		if(UScriptStruct* Struct = Cast<UScriptStruct>(FindObject))
+		if(FindClass->IsChildOf(UScriptStruct::StaticClass()))
 		{
+			// Registered as a placeholder type so that serialization can tell a struct that
+			// stands in for a type whose native serializer is not linked into this program
+			// (FPropertyBagRepository::IsPropertyBagPlaceholderType).
+			UScriptStruct* Struct = CastChecked<UScriptStruct>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(FindOuter, FindClass, Import.ObjectName, RF_Public));
 			// add a single property to avoid creating a 0 sized struct. Zero sized allocations
 			// are supported by some systems, but containers are generally unhappy with zero stride
 			// container elements. We can't just use the fallback struct as we want a proper
@@ -5157,6 +5160,11 @@ void FLinkerLoad::CreatePlaceholderImport(FObjectImport& Import)
 			FBoolProperty* Property = new FBoolProperty(Struct, "__PlaceholderSentinel");
 			Struct->ChildProperties = Property;
 			Struct->StaticLink(true); // make the struct roughly usable, it's just a dummy type
+			FindObject = Struct;
+		}
+		else
+		{
+			FindObject = NewObject<UObject>(FindOuter, FindClass, Import.ObjectName, RF_Public);
 		}
 		Import.XObject = FindObject;
 	}

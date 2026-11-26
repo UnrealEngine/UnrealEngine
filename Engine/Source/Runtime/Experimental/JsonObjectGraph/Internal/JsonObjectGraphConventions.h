@@ -2,7 +2,7 @@
 
 #pragma once
 
-// Private conventions of the JsonObjectGraph object representation - these 
+// Conventions of the JsonObjectGraph object representation - these 
 // would be shared between 'from' and 'to' implementations - if you update
 // these make sure to update the tchar version as well if present. TCHAR
 // versions exist because the underlying JSON writer/reader I'm using 
@@ -29,8 +29,8 @@
 #define UE_JSON_PROPERTYBAG_TCHAR TEXT("__UPropertyBag")
 #define UE_JSON_PROPERTYDESCS_TCHAR TEXT("PropertyDescs")
 // Bytes a native serializer wrote that a UE_INTERNAL_UNIVERSAL_PLACEHOLDERS process holds
-// unread, as their size and FIoHash: on an object, for the bytes its export holds around its
-// tagged properties.
+// unread, as their size and FIoHash: in place of a value, and on an object for the bytes its
+// export holds around its tagged properties.
 #define UE_JSON_NATIVE_DATA_KEY_TCHAR TEXT("__NativeData")
 #define UE_JSON_NATIVE_DATA_SIZE_KEY "Size"
 #define UE_JSON_NATIVE_DATA_HASH_KEY "Hash"

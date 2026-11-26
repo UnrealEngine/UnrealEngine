@@ -80,6 +80,10 @@ FPropertyPathNameTree::FNode FPropertyPathNameTree::Find(const FPropertyPathName
 	return {};
 }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+static constexpr int32 MaxRecordedArrayIndex = 1024;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 void FPropertyPathNameTree::FNode::SetTag(const FPropertyTag& Tag)
 {
 	if (FValue* LocalValue = const_cast<FValue*>(Value))
@@ -95,10 +99,25 @@ void FPropertyPathNameTree::FNode::SetTag(const FPropertyTag& Tag)
 			LocalValue->Tag.SerializeType = EPropertyTagSerializeType::Unknown;
 			LocalValue->Tag.SavedTagFlags = 0;
 			LocalValue->Tag.SavedSerializeType = EPropertyTagSerializeType::Unknown;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// The instance data object type built from this tree needs the static array size of
+			// the property and whether its values were written by a native serializer. The index
+			// is bounded because a speculative probe of a binary payload can read a garbage tag.
+			LocalValue->Tag.ArrayIndex = Tag.ArrayIndex < MaxRecordedArrayIndex ? Tag.ArrayIndex : 0;
+			LocalValue->Tag.SerializeType = Tag.SerializeType;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		}
 		else
 		{
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			if (Tag.ArrayIndex > LocalValue->Tag.ArrayIndex && Tag.ArrayIndex < MaxRecordedArrayIndex)
+			{
+				LocalValue->Tag.ArrayIndex = Tag.ArrayIndex;
+			}
+			if (Tag.SerializeType == EPropertyTagSerializeType::BinaryOrNative)
+			{
+				LocalValue->Tag.SerializeType = Tag.SerializeType;
+			}
 			// Speculative probes of binary payloads (see FStructProperty::LoadTypeName)
 			// parse bytes that were never tagged data, so two probes can record the
 			// same garbage path with different types. The probe's failure is detected
@@ -136,8 +155,18 @@ void AppendHash(FBlake3& Builder, const FPropertyPathNameTree& Tree)
 		const FPropertyPathNameTree::FValue& Value = Tree.Nodes.FindChecked(Key);
 
 		// Most of the tag is represented in the key and does not need to be hashed twice.
-		// SerializeType is excluded because it records how a value was serialized rather than anything about the schema.
+		// SerializeType is excluded because it records how a value was serialized rather than anything about the schema
+		// (except below, where it shapes the instance data object type).
 		Builder.Update(&Value.Tag.PropertyGuid, sizeof(Value.Tag.PropertyGuid));
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// All three shape the instance data object type built from this tree: the static array
+		// size, the flag the tag was loaded under and whether its payload was tagged data.
+		const uint8 bNativeSerialized = Value.Tag.SerializeType == EPropertyTagSerializeType::BinaryOrNative;
+		const uint8 SavedSerializeType = static_cast<uint8>(Value.Tag.SavedSerializeType);
+		Builder.Update(&Value.Tag.ArrayIndex, sizeof(Value.Tag.ArrayIndex));
+		Builder.Update(&bNativeSerialized, sizeof(bNativeSerialized));
+		Builder.Update(&SavedSerializeType, sizeof(SavedSerializeType));
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 		if (Value.SubTree)
 		{

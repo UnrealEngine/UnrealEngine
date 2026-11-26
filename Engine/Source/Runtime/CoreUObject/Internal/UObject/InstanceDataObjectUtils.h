@@ -10,12 +10,16 @@
 #define UE_API COREUOBJECT_API
 
 class FFieldVariant;
+class FName;
 class FProperty;
 class FStructuredArchiveRecord;
 class FArchive;
 class UClass;
 class UObject;
 class UStruct;
+struct FGuid;
+
+struct FPropertyTag;
 
 namespace UE { class FPropertyPathNameTree; }
 namespace UE { class FUnknownEnumNames; }
@@ -103,6 +107,40 @@ UE_API UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Ar, int64 Sta
 
 /** Returns the IDO for the object if it has one, otherwise returns the object. */
 UE_API UObject* ResolveInstanceDataObject(UObject* Object);
+
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+/** Records, for the calling thread, whether the tagged property load that just ended failed to read its payload. */
+void NoteTaggedPropertyLoadFailed(bool bFailed);
+
+/**
+ * Called after the speculative load of an unknown property into the unknown property tree, with
+ * the tag recorded at the property's node, the node's sub-tree, the tag as loaded and the
+ * property the payload was loaded with. Records on the node's tag, as SavedSerializeType, whether
+ * the payload was written by a native serializer that is not available here; the instance data
+ * object type built from the tree gives such a property an FOpaqueNativeProperty.
+ */
+void NoteSpeculativeLoadOutcome(FPropertyTag* NodeTag, const FPropertyPathNameTree* SubTree, const FPropertyTag& LoadedTag, const FProperty* LoadedWith);
+
+/**
+ * Returns whether Property, on a type built from the unknown property tree, was loaded from a tag
+ * flagged as native-serialized although its payload was tagged data. Saving reproduces the flag.
+ */
+bool IsNativeSerializedTagProperty(const FProperty* Property);
+
+/**
+ * Returns the property GUID that Property, on a type built from the unknown property tree, was
+ * loaded with, if any. Such a type cannot provide property GUIDs itself; saving re-emits these.
+ */
+bool FindLoadedPropertyGuid(const FProperty* Property, FGuid& OutGuid);
+
+/**
+ * Adds an enumerator to an instance data object enum, which knows only the names the file used,
+ * so that a value can be set to it. Enumerators serialize by name, so the value is arbitrary; the
+ * type whose place the enum takes decides what the name means when it loads. Returns the value,
+ * or INDEX_NONE when Enum is not an instance data object enum.
+ */
+UE_API int64 AddInstanceDataObjectEnumerator(UEnum* Enum, FName ShortName);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 } // UE
 

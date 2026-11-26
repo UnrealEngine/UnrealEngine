@@ -79,6 +79,10 @@ struct FUnknownEnumNamesAnnotation
 	{
 		TSet<FName> Names;
 		bool bHasFlags = false;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// The names were written qualified by their enum type, as an enum class or namespaced enum writes them.
+		bool bQualifiedNames = false;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	};
 
 	TSharedPtr<TMap<FPropertyTypeName, FInfo>> Enums;
@@ -124,6 +128,9 @@ void FUnknownEnumNames::Add(const UEnum* Enum, FPropertyTypeName EnumTypeName, F
 		if (int32 ColonIndex = String::FindFirst(EnumValueString, TEXTVIEW("::")); ColonIndex != INDEX_NONE)
 		{
 			Info.Names.Emplace(EnumValueString.ToView().RightChop(ColonIndex + TEXTVIEW("::").Len()));
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			Info.bQualifiedNames = true;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		}
 		else
 		{
@@ -166,6 +173,20 @@ void FUnknownEnumNames::Find(FPropertyTypeName EnumTypeName, TArray<FName>& OutN
 	}
 }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+bool FUnknownEnumNames::HasQualifiedNames(FPropertyTypeName EnumTypeName) const
+{
+	if (TSharedPtr<TMap<FPropertyTypeName, FUnknownEnumNamesAnnotation::FInfo>> Enums = GetUnknownEnumNamesAnnotations().GetAnnotation(Owner).Enums)
+	{
+		if (const FUnknownEnumNamesAnnotation::FInfo* Info = Enums->Find(EnumTypeName))
+		{
+			return Info->bQualifiedNames;
+		}
+	}
+	return false;
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 bool FUnknownEnumNames::IsEmpty() const
 {
 	return GetUnknownEnumNamesAnnotations().GetAnnotation(Owner).IsDefault();
@@ -197,6 +218,9 @@ void AppendHash(FBlake3& Builder, const FUnknownEnumNames& EnumNames)
 				AppendHash(Builder, Name);
 			}
 			Builder.Update(&Info.bHasFlags, sizeof(Info.bHasFlags));
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			Builder.Update(&Info.bQualifiedNames, sizeof(Info.bQualifiedNames));
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		}
 	}
 }

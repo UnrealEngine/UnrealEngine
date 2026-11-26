@@ -5,7 +5,6 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
-#include "Containers/Set.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectResource.h"
 
@@ -44,11 +43,25 @@ struct FNativeLayoutDeclaration
 {
 	const UScriptStruct* Layout = nullptr;
 
-	/** When not none: the exports whose outer is an export that has a property of this name. Every export otherwise. */
+	/** When not none: the exports whose outer has a property of this name. Every export otherwise. */
 	FName OuterProperty;
 
 	static FNativeLayoutDeclaration EveryExport(const UScriptStruct* Layout) { return { Layout }; }
 	static FNativeLayoutDeclaration ExportsInside(const UScriptStruct* Layout, FName OuterProperty) { return { Layout, OuterProperty }; }
+};
+
+/**
+ * The tables of a package as a program that changes it has them. They may grow while the
+ * reader lives, and have to outlive it.
+ */
+struct FNativeLayoutTables
+{
+	const TArray<FNameEntryId>& Names;
+	/** The object of each import. */
+	const TArray<UObject*>& Imports;
+	const TArray<FObjectExport>& Exports;
+	/** By the index of an export: what it holds after its tagged properties, where that is no longer what the file holds. */
+	const TMap<int32, TArray64<uint8>>& BytesAfterProperties;
 };
 
 namespace Private { class FNativeLayoutArchive; }
@@ -62,15 +75,20 @@ class FNativeLayoutReader
 public:
 	/** Layouts has to outlive the reader. */
 	UE_API explicit FNativeLayoutReader(FLinkerLoad& InLinker, TConstArrayView<FNativeLayoutDeclaration> InLayouts = {});
+	/** Reads from Tables what the other constructor reads from the linker. */
+	UE_API FNativeLayoutReader(FLinkerLoad& InLinker, TConstArrayView<FNativeLayoutDeclaration> InLayouts, const FNativeLayoutTables& Tables);
 	UE_API ~FNativeLayoutReader();
 
 	/** The reader of the linker, or null. */
 	UE_API static FNativeLayoutReader* Find(const FLinkerLoad* Linker);
 
 	/**
-	 * Finds the object of every import, resolving those nothing loaded refers to. To be
+	 * The object of every import of the linker, resolving those nothing loaded refers to. To be
 	 * called once the exports are loaded and before EndLoad, which dissociates the imports.
 	 */
+	UE_API static TArray<UObject*> ResolveImports(FLinkerLoad& Linker);
+
+	/** Reads imports from what ResolveImports returns now. */
 	UE_API void BindImports();
 
 	/** What the export of Object holds before and after its tagged properties; false when Object is not an export of the package. */
@@ -92,17 +110,17 @@ private:
 	/** The object a package index names, or null. */
 	UObject* FindObject(FPackageIndex Index) const;
 
-	/** The exports that have a property named Property. */
-	const TSet<const UObject*>& FindExportsWith(FName Property);
-
 	void LoadExportBytes();
 
 	FLinkerLoad& Linker;
 	TConstArrayView<FNativeLayoutDeclaration> Layouts;
-	// The object of each import, once BindImports has run.
-	TArray<UObject*> Imports;
-	// What FindExportsWith found, by the name of the property.
-	TMap<FName, TSet<const UObject*>> ExportsWithProperty;
+	// What BindImports resolved.
+	TArray<UObject*> BoundImports;
+	// The tables names and objects are read from: the linker's and BoundImports, or those of a program.
+	const TArray<FNameEntryId>& Names;
+	const TArray<UObject*>& Imports;
+	const TArray<FObjectExport>& Exports;
+	const TMap<int32, TArray64<uint8>>* BytesAfterProperties = nullptr;
 	// The bytes of every export, from ExportBytesOffset in the file.
 	TArray64<uint8> ExportBytes;
 	int64 ExportBytesOffset = INDEX_NONE;

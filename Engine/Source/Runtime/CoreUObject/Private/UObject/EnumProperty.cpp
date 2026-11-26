@@ -687,6 +687,12 @@ bool FEnumProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag*
 		return false;
 	#endif
 	}
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	else
+	{
+		UE::KeepLoadedTypePath(this, LocalEnum, TypePath);
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 	const UE::FPropertyTypeName UnderlyingType = Type.GetParameter(1);
 	FField* Field = FField::TryConstruct(UnderlyingType.GetName(), this, GetFName());

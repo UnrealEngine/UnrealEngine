@@ -430,6 +430,14 @@ void operator<<(FStructuredArchive::FSlot Slot, FPropertyTag& Tag)
 		Tag.SerializeType = Tag.SerializeType == EPropertyTagSerializeType::Skipped ? Tag.SerializeType
 			: (Tag.GetProperty()->UseBinaryOrNativeSerialization(UnderlyingArchive)
 				? EPropertyTagSerializeType::BinaryOrNative : EPropertyTagSerializeType::Property);
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// A property whose values were loaded as tagged data under a tag flagged as
+		// native-serialized is saved under that flag again.
+		if (Tag.SerializeType == EPropertyTagSerializeType::Property && UE::IsNativeSerializedTagProperty(Tag.GetProperty()))
+		{
+			Tag.SerializeType = EPropertyTagSerializeType::BinaryOrNative;
+		}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	}
 
 	if (UNLIKELY(bIsTextFormat))
@@ -550,6 +558,9 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 #if UE_INTERNAL_LINKER_BOUNDS
 	if (UnderlyingArchive.IsLoading() && UnderlyingArchive.IsCriticalError())
 	{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		UE::NoteTaggedPropertyLoadFailed(true);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		return;
 	}
 	bool bSizeWithinBounds = true;
@@ -591,6 +602,7 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 	)
 	{
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		UE::NoteTaggedPropertyLoadFailed(UnderlyingArchive.IsLoading());
 		// In the universal placeholder environment, speculative loads into the unknown
 		// property tree, and loads of loose (unknown) properties into an
 		// InstanceDataObject, probe payloads that were saved with a native serializer
@@ -631,6 +643,12 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 		UnderlyingArchive.ClearCriticalError();
 #endif//UE_INTERNAL_LINKER_BOUNDS
 	}
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	else if (UnderlyingArchive.IsLoading())
+	{
+		UE::NoteTaggedPropertyLoadFailed(false);
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 	if (UnderlyingArchive.IsSaving())
 	{
@@ -650,9 +668,16 @@ void FPropertyTag::UpdateSavedTag(FArchive& Ar)
 		return;
 	}
 
-	const bool bSaveTagFlags =
+	bool bSaveTagFlags =
 		SavedSerializeType == EPropertyTagSerializeType::Property &&
 		SerializeType == EPropertyTagSerializeType::BinaryOrNative;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// The flag stays on a property whose values were loaded as tagged data under it.
+	if (bSaveTagFlags && UE::IsNativeSerializedTagProperty(GetProperty()))
+	{
+		bSaveTagFlags = false;
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 	if (Size <= 0 && !bSaveTagFlags)
 	{

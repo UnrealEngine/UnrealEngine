@@ -504,6 +504,9 @@ bool FByteProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag*
 
 	if ((Enum = UE::FindObjectByTypePath<UEnum>(TypePath)))
 	{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		UE::KeepLoadedTypePath(this, Enum, TypePath);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		return true;
 	}
 

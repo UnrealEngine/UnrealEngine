@@ -297,6 +297,10 @@ const TCHAR* DelegatePropertyTools::ImportDelegateFromText( FScriptDelegate& Del
 namespace UE
 {
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+static FCoreRedirectObjectName BuildCoreRedirectObjectName(FPropertyTypeName TypeName);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 UObject* FindObjectByTypePath(UClass* Class, FPropertyTypeName TypePath)
 {
 	if (const FName Name = TypePath.GetName(); !Name.IsNone())
@@ -322,6 +326,21 @@ UObject* FindObjectByTypePath(UClass* Class, FPropertyTypeName TypePath)
 			}
 		}
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// A type that moved or was renamed is where its core redirect leads. The tag of a
+		// property that is not known keeps the type name it was saved with
+		// (ApplyRedirectsToPropertyType), so this is where the redirect is followed.
+		const FCoreRedirectObjectName OldName = BuildCoreRedirectObjectName(TypePath);
+		const FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(FCoreRedirects::GetFlagsForTypeClass(Class), OldName);
+		if (NewName != OldName)
+		{
+			if (UObject* Object = StaticFindObject(Class, (UObject*)nullptr, *NewName.ToString()))
+			{
+				return Object;
+			}
+		}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 		if (UObject* Object = StaticFindFirstObject(Class, *Path + NameIndex, EFindFirstObjectOptions::NativeFirst))
 		{
 			UE_CLOGFMT(NameIndex, LogProperty, Warning, "{Class} '{Path}' was found by its short name but not its path.", Class->GetFName(), Path);
@@ -332,6 +351,18 @@ UObject* FindObjectByTypePath(UClass* Class, FPropertyTypeName TypePath)
 }
 
 #if WITH_EDITORONLY_DATA
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+void KeepLoadedTypePath(FProperty* Property, const UField* Type, FPropertyTypeName TypePath)
+{
+	FPropertyTypeNameBuilder PathOfType;
+	PathOfType.AddPath(Type);
+	if (PathOfType.Build() != TypePath)
+	{
+		Property->SetMetaData(NAME_OriginalType, *WriteToString<256>(TypePath));
+	}
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 const FString* FindOriginalTypeName(const UField* Field)
 {
 	return Field ? Field->FindMetaData(NAME_OriginalType) : nullptr;
@@ -612,6 +643,15 @@ static void BuildNewNameForPropertyType(FPropertyTypeName OldTypeName, FProperty
 
 FPropertyTypeName ApplyRedirectsToPropertyType(FPropertyTypeName OldTypeName, const FProperty* Property)
 {
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// The tag of a property that is not known keeps the type name it was saved with: the
+	// property built for it is saved under that name again, and a type that moved is found
+	// when the name is resolved (FindObjectByTypePath).
+	if (!Property)
+	{
+		return FPropertyTypeName();
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	bool bHasRedirect = false;
 	FPropertyTypeNameBuilder NewTypeName;
 	BuildNewNameForPropertyType(OldTypeName, NewTypeName, Property, bHasRedirect);

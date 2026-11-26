@@ -72,6 +72,8 @@ private:
 	void WriteOptionalToJson(const void* OptionalInstnace, const FOptionalProperty* OptionalProperty);
 	void WritePropertyBagDescToJson(const UPropertyBag* PropertyBag);
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// Writes {"__NativeData": {"Size", "Hash"}} in place of a value this process retains as unread bytes.
+	void WriteRetainedNativeDataMarker(TConstArrayView64<uint8> Bytes);
 	// Writes "__NativeData" for the bytes the object's export holds around its tagged
 	// properties: the members of the layout that reads those after the properties
 	// (JsonObjectGraph/NativeLayout.h), or {"Size", "Hash"} when no layout reads them.

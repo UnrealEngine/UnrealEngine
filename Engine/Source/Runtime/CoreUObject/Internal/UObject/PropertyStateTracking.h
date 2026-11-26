@@ -194,6 +194,11 @@ public:
 	 */
 	void Find(FPropertyTypeName EnumTypeName, TArray<FName>& OutNames, bool& bOutHasFlags) const;
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	/** True if the unknown enumerator names of the enum type were written qualified by the type, as EType::Value. */
+	bool HasQualifiedNames(FPropertyTypeName EnumTypeName) const;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 	/** True if there are no unknown enumerator names tracked for the owner. */
 	bool IsEmpty() const;
 

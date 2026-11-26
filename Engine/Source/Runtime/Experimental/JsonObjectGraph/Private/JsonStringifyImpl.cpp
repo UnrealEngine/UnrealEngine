@@ -26,6 +26,8 @@
 
 #if WITH_EDITORONLY_DATA
 #include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/PropertyStateTracking.h"
+#include "UObject/OpaqueNativeProperty.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectThreadContext.h"
 #endif// WITH_EDITORONLY_DATA
@@ -497,6 +499,27 @@ void FJsonStringifyImpl::WriteNativeObjectData()
 	}
 }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+// A tracked property without a value was not in the file and is not written back, so the
+// document leaves it out.
+static bool IsUninitializedTrackedProperty(const UStruct* Struct, const void* Instance, const FProperty* Property)
+{
+	UE::FInitializedPropertyValueState State(Struct, const_cast<void*>(Instance));
+	if (!State.IsTracking())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
+	{
+		if (State.IsSet(Property, Index))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 #if WITH_EDITORONLY_DATA
 bool FJsonStringifyImpl::TryWriteInstanceDataObjectProperties(const UObject* ForObject)
 {
@@ -518,6 +541,12 @@ bool FJsonStringifyImpl::TryWriteInstanceDataObjectProperties(const UObject* For
 
 	for (TFieldIterator<FProperty> FieldIt(InstanceDataObject->GetClass()); FieldIt; ++FieldIt)
 	{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		if (IsUninitializedTrackedProperty(InstanceDataObject->GetClass(), InstanceDataObject, *FieldIt))
+		{
+			continue;
+		}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		WriteIdentifierAndValueToJson(InstanceDataObject, nullptr, *FieldIt);
 	}
 	return true;
@@ -703,6 +732,16 @@ void FJsonStringifyImpl::WriteIdentifierAndValueToJson(const void* Container, co
 
 void FJsonStringifyImpl::WriteValueToJson(const void* Value, const void* DefaultValue, const FProperty* Property)
 {
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	if (Property->IsA<UE::FOpaqueNativeProperty>())
+	{
+		// Bytes a native serializer wrote that this process retains unread.
+		const TArray<uint8>& Bytes = *static_cast<const TArray<uint8>*>(Value);
+		WriteRetainedNativeDataMarker(TConstArrayView64<uint8>(Bytes.GetData(), Bytes.Num()));
+		return;
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 	bool bHandledAsAggregate = true;
 	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
@@ -806,7 +845,14 @@ void FJsonStringifyImpl::WriteIntrinsicToJson(const void* Value, const FProperty
 		float ValueAsIntrinsic = *(float*)Value;
 		if(FMath::IsFinite(ValueAsIntrinsic))
 		{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// Nine significant digits read back to the same float; the default form keeps six.
+			ANSICHAR Text[32];
+			FCStringAnsi::Snprintf(Text, UE_ARRAY_COUNT(Text), "%.9g", ValueAsIntrinsic);
+			Writer->WriteJsonRaw(Text);
+#else
 			Writer->WriteValueInline(ValueAsIntrinsic);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		}
 		else
 		{
@@ -868,6 +914,20 @@ void FJsonStringifyImpl::WriteStructToJsonWithIdentifier(const TCHAR* Identifier
 }
 
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+void FJsonStringifyImpl::WriteRetainedNativeDataMarker(TConstArrayView64<uint8> Bytes)
+{
+	if (CurrentScope)
+	{
+		CurrentScope->Apply();
+	}
+	TAnsiStringBuilder<128> Description;
+	WriteRetainedNativeDataDescription(Bytes.Num(), FIoHash::HashBuffer(Bytes.GetData(), Bytes.Num()), Description);
+	Writer->WriteObjectStartInline();
+	Writer->WriteIdentifierPrefix(UE_JSON_NATIVE_DATA_KEY_TCHAR);
+	Writer->WriteJsonRaw(Description.ToView());
+	Writer->WriteObjectEnd();
+}
+
 UE::FNativeLayoutReader& FJsonStringifyImpl::GetNativeLayoutReader(FLinkerLoad* Linker)
 {
 	if (UE::FNativeLayoutReader* Reader = UE::FNativeLayoutReader::Find(Linker))
@@ -996,18 +1056,21 @@ void FJsonStringifyImpl::WriteStructToJson(const void* StructInstance, const voi
 	for (TFieldIterator<FProperty> PropertyIt(Struct); PropertyIt; ++PropertyIt)
 	{
 		FProperty* Property = *PropertyIt;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		if (IsUninitializedTrackedProperty(Struct, StructInstance, Property))
+		{
+			continue;
+		}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		WriteIdentifierAndValueToJson(
 			StructInstance,
 			Property->IsInContainer(const_cast<UScriptStruct*>(DefaultStruct)) ? DefaultInstance : nullptr,
 			Property);
 	}
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-	if (bWritingNativeLayout)
-	{
-		// In a native layout a struct with nothing to print still prints as {}: as an element it
-		// holds its position in the container, as a member it holds its key.
-		ObjectStartIdentifier.Apply();
-	}
+	// A struct with nothing to print still prints as {}: as an element it holds its position in
+	// the container, as a member it holds its key.
+	ObjectStartIdentifier.Apply();
 #endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 }
 

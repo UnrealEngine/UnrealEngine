@@ -25,9 +25,11 @@
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyBagRepository.h"
+#include "UObject/OpaqueNativeProperty.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPathNameTree.h"
+#include "UObject/PropertyTag.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectAnnotation.h"
 #include "Verse/VerseUObjectBinding.h"
@@ -56,6 +58,10 @@ int32 CalculatePropertyIndex(const UStruct* Struct, const FProperty* Property, i
 
 static const FName NAME_InitializedValues(ANSITEXTVIEW("_InitializedValues"));
 static const FName NAME_SerializedValues(ANSITEXTVIEW("_SerializedValues"));
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+static const FName NAME_NativeSerializedTag(ANSITEXTVIEW("NativeSerializedTag"));
+static const FName NAME_LoadedPropertyGuid(ANSITEXTVIEW("LoadedPropertyGuid"));
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 template <typename SuperType>
 class TInstanceDataObjectPropertyValueFlags : public SuperType
@@ -1023,7 +1029,20 @@ namespace UE
 		TArray<TPair<FName, int64>> EnumValueNames;
 		TStringBuilder<128> EnumName(InPlace, EnumTypeName.GetName());
 
-		const auto MakeFullEnumName = [&EnumName, Form = TemplateEnum->GetCppForm()](FName Name) -> FName
+		UEnum::ECppForm CppForm = TemplateEnum->GetCppForm();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// An enum without enumerators stands in for a type that is not available here: the
+		// fallback enum, an enum class, or a placeholder import, whose form is the default. Its
+		// form says nothing about the type; the names the file wrote say whether that type
+		// qualified its enumerators, which saving reproduces.
+		const bool bStandsInForUnavailableType = TemplateEnum->NumEnums() == (TemplateEnum->ContainsExistingMax() ? 1 : 0);
+		if (bStandsInForUnavailableType)
+		{
+			CppForm = EnumNames->HasQualifiedNames(EnumTypeName) ? UEnum::ECppForm::EnumClass : UEnum::ECppForm::Regular;
+		}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
+		const auto MakeFullEnumName = [&EnumName, Form = CppForm](FName Name) -> FName
 		{
 			if (Form == UEnum::ECppForm::Regular)
 			{
@@ -1075,6 +1094,9 @@ namespace UE
 				KeyBuilder.Update(&Name.Value, sizeof(Name.Value));
 			}
 			KeyBuilder.Update(&bHasFlags, sizeof(bHasFlags));
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			KeyBuilder.Update(&CppForm, sizeof(CppForm));
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			Key = KeyBuilder.Finalize();
 		}
 
@@ -1110,7 +1132,7 @@ namespace UE
 		// TODO: Detect out-of-bounds values and increase the size of the underlying type accordingly.
 		const UEnum::EUnderlyingType UnderlyingType = UEnum::EUnderlyingType::int64;
 		constexpr UEnum::EAddMaxKeyIfMissing AddMaxKeyIfMissing = UEnum::EAddMaxKeyIfMissing::No;
-		NewEnum->SetEnums(EnumValueNames, TemplateEnum->GetCppForm(), UnderlyingType, EnumFlags, AddMaxKeyIfMissing);
+		NewEnum->SetEnums(EnumValueNames, CppForm, UnderlyingType, EnumFlags, AddMaxKeyIfMissing);
 		NewEnum->SetMetaData(*WriteToString<32>(NAME_OriginalType), *WriteToString<128>(EnumTypeName));
 
 		Item->WeakPtr = NewEnum;
@@ -1418,6 +1440,20 @@ namespace UE
 		return Super;
 	}
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	static bool PropertyTypeHoldsOnlyUnavailableStructs(const FProperty* Property);
+
+	// A type built from the tree cannot provide property GUIDs, so a property keeps the GUID
+	// its tag was loaded with and a save reproduces it (FindLoadedPropertyGuid).
+	static void KeepLoadedPropertyGuid(FProperty* Property, const FPropertyTag& Tag)
+	{
+		if (Tag.HasPropertyGuid)
+		{
+			Property->SetMetaData(NAME_LoadedPropertyGuid, *Tag.PropertyGuid.ToString());
+		}
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 	// constructs an InstanceDataObject struct by merging the properties in 
 	static UStruct* CreateInstanceDataObjectStructRec(const UClass* StructClass, UStruct* TemplateStruct, UObject* Outer, const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames)
 	{
@@ -1462,6 +1498,20 @@ namespace UE
 				Path.Push({Name, Type});
 				if (!SuperPropertyPathsFromTree.Contains(Path))
 				{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+					if (const FPropertyTag* NodeTag = It.GetNode().GetTag(); NodeTag && NodeTag->SavedSerializeType == EPropertyTagSerializeType::BinaryOrNative)
+					{
+						// The payload was written by a native serializer that is not available here
+						// (NoteSpeculativeLoadOutcome); the value keeps it as bytes.
+						FOpaqueNativeProperty* OpaqueProperty = new FOpaqueNativeProperty(Result, Name, Type);
+						OpaqueProperty->ArrayDim = NodeTag->ArrayIndex > 0 ? NodeTag->ArrayIndex + 1 : 1;
+						KeepLoadedPropertyGuid(OpaqueProperty, *NodeTag);
+						MarkPropertyAsLoose(OpaqueProperty, NodeTag->bExperimentalOverridableLogic ? CPF_ExperimentalOverridableLogic : CPF_None);
+						TrySetContainsLoosePropertyMetadata(OpaqueProperty);
+						LooseInstanceDataObjectProperties.Add(OpaqueProperty);
+						continue;
+					}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 					// Construct a property from the type and try to use it to serialize the value.
 					FField* Field = FField::TryConstruct(Type.GetName(), Result, Name);
 					if (FProperty* Property = CastField<FProperty>(Field); Property && Property->LoadTypeName(Type, It.GetNode().GetTag()))
@@ -1478,6 +1528,18 @@ namespace UE
 							{
 								PropertyFlags |= CPF_ExperimentalOverridableLogic;
 							}
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+							// The tree keeps the highest element index seen for a static array.
+							Property->ArrayDim = PropertyTag->ArrayIndex > 0 ? PropertyTag->ArrayIndex + 1 : 1;
+							KeepLoadedPropertyGuid(Property, *PropertyTag);
+							if (PropertyTag->SerializeType == EPropertyTagSerializeType::BinaryOrNative && PropertyTypeHoldsOnlyUnavailableStructs(Property))
+							{
+								// Tagged data under a tag flagged as native-serialized, which older saves
+								// wrote for structs whose native serializer defers to tagged serialization.
+								// A save reproduces the flag.
+								Property->SetMetaData(NAME_NativeSerializedTag, TEXT("True"));
+							}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 						}
 						ConvertToInstanceDataObjectProperty(Property, Type, Outer, It.GetNode().GetSubTree(), EnumNames);
 						MarkPropertyAsLoose(Property, PropertyFlags);	// note: make sure not to mark until AFTER conversion, as this can mutate property flags on nested struct fields
@@ -1913,6 +1975,124 @@ UObject* ResolveInstanceDataObject(UObject* Object)
 	UObject* InstanceDataObject = FPropertyBagRepository::Get().FindInstanceDataObject(Object);
 	return InstanceDataObject ? InstanceDataObject : Object;
 }
+
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+// Visits every struct type that a value of Property's type holds directly, not through object references.
+static void ForEachStructInPropertyType(const FProperty* Property, TFunctionRef<void(UScriptStruct*)> Visitor)
+{
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		Visitor(StructProperty->Struct);
+	}
+	else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		ForEachStructInPropertyType(ArrayProperty->Inner, Visitor);
+	}
+	else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+	{
+		ForEachStructInPropertyType(SetProperty->ElementProp, Visitor);
+	}
+	else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+	{
+		ForEachStructInPropertyType(MapProperty->KeyProp, Visitor);
+		ForEachStructInPropertyType(MapProperty->ValueProp, Visitor);
+	}
+	else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+	{
+		ForEachStructInPropertyType(OptionalProperty->GetValueProperty(), Visitor);
+	}
+}
+
+// True when Property's type holds struct types and every one of them stands in for a type whose
+// native serializer is not available here: the fallback struct or a placeholder import.
+static bool PropertyTypeHoldsOnlyUnavailableStructs(const FProperty* Property)
+{
+	bool bAnyStruct = false;
+	bool bAllUnavailable = true;
+	ForEachStructInPropertyType(Property, [&bAnyStruct, &bAllUnavailable](const UScriptStruct* Struct)
+	{
+		bAnyStruct = true;
+		bAllUnavailable &= Struct == GetFallbackStruct() || FPropertyBagRepository::IsPropertyBagPlaceholderType(Struct);
+	});
+	return bAnyStruct && bAllUnavailable;
+}
+
+static thread_local bool GLastTaggedPropertyLoadFailed = false;
+
+void NoteTaggedPropertyLoadFailed(bool bFailed)
+{
+	GLastTaggedPropertyLoadFailed = bFailed;
+}
+
+void NoteSpeculativeLoadOutcome(FPropertyTag* NodeTag, const FPropertyPathNameTree* SubTree, const FPropertyTag& LoadedTag, const FProperty* LoadedWith)
+{
+	if (!NodeTag || LoadedTag.SerializeType != EPropertyTagSerializeType::BinaryOrNative || !PropertyTypeHoldsOnlyUnavailableStructs(LoadedWith))
+	{
+		return;
+	}
+	// A payload that fails to parse as tagged data was written by a native serializer. A struct
+	// payload that parses but records nothing is eight bytes of native data whose first word
+	// happens to read as the terminating name; keeping it as bytes loses nothing. A payload that
+	// recorded properties was tagged data under a stale flag, which older saves wrote for structs
+	// whose native serializer defers to tagged serialization; so was an empty container, whose
+	// count is all there is to read. The type is the same for every value at the path, so a
+	// native verdict stands.
+	const bool bNative = GLastTaggedPropertyLoadFailed || (LoadedWith->IsA<FStructProperty>() && (!SubTree || SubTree->IsEmpty()));
+	if (bNative)
+	{
+		NodeTag->SavedSerializeType = EPropertyTagSerializeType::BinaryOrNative;
+	}
+	else if (NodeTag->SavedSerializeType == EPropertyTagSerializeType::Unknown)
+	{
+		NodeTag->SavedSerializeType = EPropertyTagSerializeType::Property;
+	}
+}
+
+bool IsNativeSerializedTagProperty(const FProperty* Property)
+{
+	return Property && Property->HasMetaData(NAME_NativeSerializedTag);
+}
+
+int64 AddInstanceDataObjectEnumerator(UEnum* Enum, FName ShortName)
+{
+	const FPropertyTypeName OriginalType = Enum ? FindOriginalType(Enum) : FPropertyTypeName();
+	if (OriginalType.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+	// Names and values follow FindOrCreateInstanceDataObjectEnum, with MAX staying last.
+	const FName FullName = Enum->GetCppForm() == UEnum::ECppForm::Regular
+		? ShortName
+		: FName(WriteToString<128>(OriginalType.GetName(), TEXTVIEW("::"), ShortName));
+	const bool bHasFlags = Enum->HasAnyEnumFlags(EEnumFlags::Flags);
+	const bool bContainsExistingMax = Enum->ContainsExistingMax();
+	TArray<TPair<FName, int64>> Names;
+	int64 MaxEnumValue = -1;
+	int64 CombinedEnumValues = 0;
+	for (int32 Index = 0, Count = Enum->NumEnums() - (bContainsExistingMax ? 1 : 0); Index < Count; ++Index)
+	{
+		const int64 Value = Enum->GetValueByIndex(Index);
+		Names.Emplace(Enum->GetNameByIndex(Index), Value);
+		MaxEnumValue = FMath::Max(MaxEnumValue, Value);
+		CombinedEnumValues |= Value;
+	}
+	const int64 NewValue = bHasFlags ? (~CombinedEnumValues & (CombinedEnumValues + 1)) : MaxEnumValue + 1;
+	CombinedEnumValues |= NewValue;
+	Names.Emplace(FullName, NewValue);
+	if (bContainsExistingMax)
+	{
+		Names.Emplace(Enum->GetNameByIndex(Enum->NumEnums() - 1), bHasFlags ? CombinedEnumValues : NewValue);
+	}
+	Enum->SetEnums(Names, Enum->GetCppForm(), UEnum::EUnderlyingType::int64, bHasFlags ? EEnumFlags::Flags : EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::No);
+	return NewValue;
+}
+
+bool FindLoadedPropertyGuid(const FProperty* Property, FGuid& OutGuid)
+{
+	const FString* Guid = Property ? Property->FindMetaData(NAME_LoadedPropertyGuid) : nullptr;
+	return Guid && FGuid::Parse(*Guid, OutGuid);
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 } // UE
 

@@ -126,6 +126,20 @@ private:
 FNativeLayoutReader::FNativeLayoutReader(FLinkerLoad& InLinker, TConstArrayView<FNativeLayoutDeclaration> InLayouts)
 	: Linker(InLinker)
 	, Layouts(InLayouts)
+	, Names(InLinker.NameMap)
+	, Imports(BoundImports)
+	, Exports(InLinker.ExportMap)
+{
+	Private::GetReaders().Add(&Linker, this);
+}
+
+FNativeLayoutReader::FNativeLayoutReader(FLinkerLoad& InLinker, TConstArrayView<FNativeLayoutDeclaration> InLayouts, const FNativeLayoutTables& Tables)
+	: Linker(InLinker)
+	, Layouts(InLayouts)
+	, Names(Tables.Names)
+	, Imports(Tables.Imports)
+	, Exports(Tables.Exports)
+	, BytesAfterProperties(&Tables.BytesAfterProperties)
 {
 	Private::GetReaders().Add(&Linker, this);
 }
@@ -155,9 +169,10 @@ static bool IsImportInsideExport(const FLinkerLoad& Linker, int32 ImportIndex)
 	return Outer.IsExport();
 }
 
-void FNativeLayoutReader::BindImports()
+TArray<UObject*> FNativeLayoutReader::ResolveImports(FLinkerLoad& Linker)
 {
-	Imports.Reset(Linker.ImportMap.Num());
+	TArray<UObject*> Imports;
+	Imports.Reserve(Linker.ImportMap.Num());
 	for (int32 ImportIndex = 0; ImportIndex < Linker.ImportMap.Num(); ++ImportIndex)
 	{
 		UObject* Object = Linker.ImportMap[ImportIndex].XObject;
@@ -172,15 +187,21 @@ void FNativeLayoutReader::BindImports()
 		}
 		Imports.Add(Object);
 	}
+	return Imports;
+}
+
+void FNativeLayoutReader::BindImports()
+{
+	BoundImports = ResolveImports(Linker);
 }
 
 bool FNativeLayoutReader::FindName(int32 NameIndex, FNameEntryId& OutName) const
 {
-	if (!Linker.NameMap.IsValidIndex(NameIndex))
+	if (!Names.IsValidIndex(NameIndex))
 	{
 		return false;
 	}
-	OutName = Linker.NameMap[NameIndex];
+	OutName = Names[NameIndex];
 	return true;
 }
 
@@ -188,7 +209,7 @@ UObject* FNativeLayoutReader::FindObject(FPackageIndex Index) const
 {
 	if (Index.IsExport())
 	{
-		return Linker.ExportMap.IsValidIndex(Index.ToExport()) ? Linker.ExportMap[Index.ToExport()].Object : nullptr;
+		return Exports.IsValidIndex(Index.ToExport()) ? Exports[Index.ToExport()].Object : nullptr;
 	}
 	return Index.IsImport() && Imports.IsValidIndex(Index.ToImport()) ? Imports[Index.ToImport()] : nullptr;
 }
@@ -249,32 +270,18 @@ bool FNativeLayoutReader::GetExportBytes(const UObject* Object, TConstArrayView6
 	}
 	OutBeforeProperties = TConstArrayView64<uint8>(ExportBytes.GetData() + Offset, TaggedStart);
 	OutAfterProperties = TConstArrayView64<uint8>(ExportBytes.GetData() + Offset + TaggedEnd, Export.SerialSize - TaggedEnd);
+	if (const TArray64<uint8>* Replaced = BytesAfterProperties ? BytesAfterProperties->Find(ExportIndex) : nullptr)
+	{
+		OutAfterProperties = *Replaced;
+	}
 	return true;
 }
 
-const TSet<const UObject*>& FNativeLayoutReader::FindExportsWith(FName Property)
+static bool HasProperty(const UObject* Object, FName Property)
 {
-	if (const TSet<const UObject*>* Found = ExportsWithProperty.Find(Property))
-	{
-		return *Found;
-	}
-
-	TSet<const UObject*> Exports;
-	for (const FObjectExport& Export : Linker.ExportMap)
-	{
-		if (!Export.Object)
-		{
-			continue;
-		}
-		// The tagged properties of an export whose class this process does not have are those of its instance data object.
-		const UObject* InstanceDataObject = FPropertyBagRepository::Get().FindInstanceDataObject(Export.Object);
-		const UObject* Holder = InstanceDataObject ? InstanceDataObject : Export.Object;
-		if (Holder->GetClass()->FindPropertyByName(Property))
-		{
-			Exports.Add(Export.Object);
-		}
-	}
-	return ExportsWithProperty.Add(Property, MoveTemp(Exports));
+	// The tagged properties of an object whose class this process does not have are those of its instance data object.
+	const UObject* InstanceDataObject = FPropertyBagRepository::Get().FindInstanceDataObject(Object);
+	return (InstanceDataObject ? InstanceDataObject : Object)->GetClass()->FindPropertyByName(Property) != nullptr;
 }
 
 bool FNativeLayoutReader::ReadExport(TConstArrayView64<uint8> Bytes, UObject* Export, FStructOnScope& OutInstance)
@@ -283,7 +290,7 @@ bool FNativeLayoutReader::ReadExport(TConstArrayView64<uint8> Bytes, UObject* Ex
 	bool bRead = false;
 	for (const FNativeLayoutDeclaration& Declaration : Layouts)
 	{
-		if (!Declaration.OuterProperty.IsNone() && !FindExportsWith(Declaration.OuterProperty).Contains(Export->GetOuter()))
+		if (!Declaration.OuterProperty.IsNone() && !HasProperty(Export->GetOuter(), Declaration.OuterProperty))
 		{
 			continue;
 		}

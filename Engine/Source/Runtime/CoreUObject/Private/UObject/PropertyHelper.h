@@ -106,6 +106,13 @@ const FString* FindOriginalTypeName(const UField* Field);
 const FString* FindOriginalTypeName(const FProperty* Property);
 FPropertyTypeName FindOriginalType(const UField* Field);
 FPropertyTypeName FindOriginalType(const FProperty* Property);
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+/**
+ * Keeps the path a tag names the type of Property by when Type, the type found for it, is
+ * somewhere else, so that a save names the type as the file did (FindOriginalType).
+ */
+void KeepLoadedTypePath(FProperty* Property, const UField* Type, FPropertyTypeName TypePath);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 #endif // WITH_EDITORONLY_DATA
 
 /**

@@ -1952,7 +1952,8 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 #endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 					if (UnknownPropertyTree && !bTagReadFailed)
 					{
-						UnknownPropertyTree->Add(SerializeContext->SerializedPropertyPath).SetTag(Tag);
+						FPropertyPathNameTree::FNode UnknownPropertyNode = UnknownPropertyTree->Add(SerializeContext->SerializedPropertyPath);
+						UnknownPropertyNode.SetTag(Tag);
 
 						const bool bSerializeValue = PropertyTypeContainsStructOrEnum(Tag.GetType());
 						const bool bRestoreOverrideOperation = Tag.OverrideOperation != EOverriddenPropertyOperation:: None && !Property && !UnderlyingArchive.IsTransacting();
@@ -1973,6 +1974,11 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 									FStructuredArchive::FSlot ValueSlotCopy = PropertyRecord.EnterField(TEXT("Value"));
 									void* TempData = TempProperty->AllocateAndInitializeValue();
 									Tag.SerializeTaggedProperty(ValueSlotCopy, TempProperty, (uint8*)TempData, nullptr);
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+									// Whether the payload was tagged data decides the property that the
+									// instance data object type built from the tree gets for it.
+									UE::NoteSpeculativeLoadOutcome(UnknownPropertyNode.GetTag(), UnknownPropertyNode.GetSubTree(), Tag, TempProperty);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 									TempProperty->DestroyAndFreeValue(TempData);
 								}
 
@@ -2139,6 +2145,12 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 							const FGuid PropertyGuid = FindPropertyGuidFromName(Tag.Name);
 							Tag.SetPropertyGuid(PropertyGuid);
 						}
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+						else if (FGuid LoadedPropertyGuid; UE::FindLoadedPropertyGuid(Property, LoadedPropertyGuid))
+						{
+							Tag.SetPropertyGuid(LoadedPropertyGuid);
+						}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 						if (!bSerializeValue)
 						{

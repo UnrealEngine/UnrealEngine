@@ -556,6 +556,9 @@ bool FStructProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTa
 	const UE::FPropertyTypeName TypePath = Type.GetParameter(0);
 	if ((Struct = UE::FindObjectByTypePath<UScriptStruct>(TypePath)))
 	{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		UE::KeepLoadedTypePath(this, Struct, TypePath);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		return true;
 	}
 
@@ -573,21 +576,11 @@ bool FStructProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTa
 		return true;
 	}
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-	// A tag is marked BinaryOrNative whenever the struct's native type declares a custom
-	// serializer (WithSerializer), but a custom Serialize that returns false falls back to
-	// tagged serialization at save time (e.g. Verse SpatialMath's vector3, whose serializer
-	// exists only to version a component-handedness fixup), so the payload is often still
-	// fully tagged. Optimistically load these through the fallback struct as well: if the
-	// payload really is a native/binary stream the tagged parse fails and
-	// SerializeTaggedProperty's bounded recovery (UE_INTERNAL_LINKER_BOUNDS) skips the value
-	// cleanly - no worse than refusing here, and tagged payloads survive into the IDO.
-	//
-	// Unknown also reaches here from two places. FPropertyPathNameTree::FNode::SetTag resets the
-	// stored SerializeType to Unknown, so every tag CreateInstanceDataObjectStructRec hands back
-	// from the unknown-property tree is Unknown and would otherwise be refused, dropping the
-	// property and everything nested in it from the IDO. Tags read without a full type name
-	// (pre PROPERTY_TAG_COMPLETE_TYPE_NAME assets) are Unknown at read time too. In both cases the
-	// value, if any, is parsed later under the same bounded recovery as BinaryOrNative above.
+	// A BinaryOrNative tag does not mean a native payload: a custom Serialize that returns false
+	// falls back to tagged serialization at save time (e.g. Verse SpatialMath's vector3). Load
+	// through the fallback struct anyway: a native payload fails the tagged parse and
+	// SerializeTaggedProperty's bounded recovery (UE_INTERNAL_LINKER_BOUNDS) skips it.
+	// Unknown is a tag read without a full type name (pre PROPERTY_TAG_COMPLETE_TYPE_NAME).
 	if (Tag && (Tag->SerializeType == EPropertyTagSerializeType::BinaryOrNative
 		|| Tag->SerializeType == EPropertyTagSerializeType::Unknown))
 	{
