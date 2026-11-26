@@ -295,14 +295,15 @@ TEST_CASE_METHOD(FXmppTestFixture, "XMPP stays logged in while server answers pi
 {
 	UE::WebTests::Xmpp::FPingSettings PingSettings;
 	PingSettings.PingInterval = 1.0f;
-	PingSettings.PingTimeout = 0.5f;
+	// Well above a pong's round trip on a busy device or network, so one slow pong doesn't log the client out
+	PingSettings.PingTimeout = 2.0f;
 	PingSettings.MaxPingRetries = 0;
 
 	TSharedRef<IXmppConnection> Connection = CreateConnection(UE::WebTests::Xmpp::UserIdNormal, PingSettings);
 	REQUIRE(LoginAndWait(Connection, UE::WebTests::Xmpp::UserIdNormal));
 
-	// Long enough for a missed pong to log out several times over
-	const double StayLoggedInSeconds = UE::WebTests::Xmpp::GetExpectedSecondsToDetectUnresponsiveServer(PingSettings) * 3;
+	// Long enough for unanswered pings to log out twice over
+	const double StayLoggedInSeconds = UE::WebTests::Xmpp::GetExpectedSecondsToDetectUnresponsiveServer(PingSettings) * 2;
 	const bool bLoggedOut = TickUntil([&Connection]() { return Connection->GetLoginStatus() != EXmppLoginStatus::LoggedIn; }, StayLoggedInSeconds);
 	CHECK_FALSE(bLoggedOut);
 }

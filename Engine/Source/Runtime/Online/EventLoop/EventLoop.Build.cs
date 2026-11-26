@@ -42,5 +42,5 @@ public class EventLoop : ModuleRules
 	}
 
 	public virtual bool bHasPlatformEventLoopNotifierEventFd { get { return false; } }
-	public virtual bool bHasEventLoopNotifierEventFd { get { return Target.IsInPlatformGroup(UnrealPlatformGroup.Linux); } }
+	public virtual bool bHasEventLoopNotifierEventFd { get { return Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android); } }
 }
