@@ -1200,6 +1200,13 @@ covered ones, so the result does not depend on what a particular run reached.
 `--allow-unnamed` overrides the refusal, and reports with the unnamed flags
 left out of the listing but still counted.
 
+`rtfmcov index` demangles every flag's name with the toolchain's
+`llvm-cxxfilt` or `llvm-undname`. A name that cannot be demangled is not a
+failure, and keeps its mangled form in the coverage index. Some of the names
+that EpicClang emits cannot be demangled, because of the bugs that
+[Known Mangling and Demangling Bugs](EpicClang.md#known-mangling-and-demangling-bugs)
+lists.
+
 The runtime side lives in `Engine/Source/Runtime/AutoRTFM/Private/Coverage.cpp`,
 and `rtfmcov` turns a coverage file back into a list of symbols and source
 locations. Working out what a coverage flag means depends only on the link, so

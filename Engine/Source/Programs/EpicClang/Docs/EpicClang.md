@@ -1,6 +1,6 @@
 # EpicClang Toolchain
 
-Last updated: 2026-11-20
+Last updated: 2026-11-25
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
@@ -43,6 +43,10 @@ tree are in [StyleGuide.md](StyleGuide.md).
   - [Table of Contents](#table-of-contents)
   - [Overview](#overview)
   - [Out-of-Tree Sources and LLVM Patches](#out-of-tree-sources-and-llvm-patches)
+  - [Known Mangling and Demangling Bugs](#known-mangling-and-demangling-bugs)
+    - [Clang's Itanium Mangler](#clangs-itanium-mangler)
+    - [Clang's MSVC Mangler](#clangs-msvc-mangler)
+    - [LLVM's Itanium Demangler](#llvms-itanium-demangler)
   - [Building the Compiler](#building-the-compiler)
     - [Prerequisites](#prerequisites)
     - [Basic Usage](#basic-usage)
@@ -169,6 +173,105 @@ directory required.
 patch files, so a feature can be developed either by editing the patched source
 tree directly or by editing the patch files (see
 [Working on LLVM Source Changes](#working-on-llvm-source-changes)).
+
+---
+
+## Known Mangling and Demangling Bugs
+
+AutoRTFM coverage indexing names each coverage flag by demangling its symbol
+with `llvm-cxxfilt` on ELF and `llvm-undname` on PDB, and a name that the
+demangler cannot decode keeps its mangled form in the coverage index (see
+[Closed-Function Coverage](AutoRTFM.md#closed-function-coverage)).
+`0014-Demangler-fixes.patch` fixes the demangler bugs that were found first.
+The bugs below remain in EpicClang 23.1.5. They were found among the names that
+a Linux `FortniteServerVM` coverage build could not demangle, and each has been
+reproduced with a minimal source file.
+
+The bugs in Clang's manglers produce names that no demangler can decode, or
+that differ from what MSVC produces. Fixing one changes mangled names, which is
+an ABI change, so upstream Clang makes such fixes selectable with
+`-fclang-abi-compat`. The bugs in LLVM's demangler affect only the tools, and
+can be fixed in a patch without changing any compiled code.
+
+GNU `c++filt` 2.46 cannot decode any name that holds a type constraint (`Tk`)
+or a vendor extended type with template arguments (`u<name>I...E`), so it
+cannot serve as a reference for these names.
+
+### Clang's Itanium Mangler
+
+- A type constraint that names the current instantiation, such as `C<S>` or
+  `C<S<T>>` inside the class template `S`, adds two substitution candidates
+  where the ABI has one, because `mangleType(InjectedClassNameType)` mangles
+  the specialization, which adds a candidate, and then adds another for the
+  injected class name. Every later back-reference is one too high, so no
+  demangler decodes the name. Clang mangles `template <C3<B1, B1> F> static
+  void m(F, G*, G*)` in `B1<int>` as `_ZN2B1IiE1mITk2C3IS_IT_ES5_EiEEvS3_P1GS7_`,
+  where the ABI's count gives `...S4_EiEEvS3_P1GS6_`. This accounts for most of
+  the names that `FortniteServerVM` cannot demangle, among them every
+  constructor of `TFunctionRefBase`, which is constrained on
+  `CNotCVRefTo<TFunctionRefBase>`.
+- A function parameter whose type is the function's own template parameter is
+  written as a back-reference to a `T_` in the preceding type constraint, which
+  names the class's template parameter instead. `template <C<T> U> void c(U)`
+  in `S<int>` becomes `_ZN1SIiE1cITk1CIT_EiEEvS3_`, which `llvm-cxxfilt` prints
+  as `void S<int>::c<int>(T)`. A constraint that names no template parameter,
+  such as `C<int>`, is mangled correctly. The ABI has not settled how
+  substitutions work inside a constraint
+  ([cxx-abi #106](https://github.com/itanium-cxx-abi/cxx-abi/issues/106)), and
+  [LLVM #89914](https://github.com/llvm/llvm-project/issues/89914) reports this
+  shape of name.
+- A constrained friend function template of a class template, declared at
+  global scope, loses its enclosing class, so `operator==` in `X<U>` is mangled
+  as `_ZFeqI1U...` where `_ZN1XI1UEFeq...` is expected. Inside a namespace it is
+  mangled correctly, and a constrained friend that is not a template is mangled
+  correctly at global scope too.
+- The vendor builtin `__decay`, which libc++'s `std::decay_t` uses, is mangled
+  as a nested-name prefix, as in `_Z2f3I1AEvT_Nu7__decayIS1_E1XE` for
+  `typename std::decay_t<T>::X`, which the ABI's grammar does not allow. A
+  `__decay` type that is not a prefix is mangled as a vendor extended type,
+  which `llvm-cxxfilt` decodes.
+- A pack that is substituted into a template parameter list leaves the
+  placeholder `_SUBSTPACK_` in the name, as in
+  `_ZN5tupleIJRdRbEE1fIJilEEEvDpPFv_SUBSTPACK_T_E`. This is a known gap in
+  Clang ([LLVM #26427](https://github.com/llvm/llvm-project/issues/26427)), and
+  the ABI has no mangling for it yet
+  ([cxx-abi #111](https://github.com/itanium-cxx-abi/cxx-abi/issues/111)).
+- A pack parameter of an alias template leaks into the type of a non-type
+  template parameter as `sZT1_`, where `T1_` refers to no parameter of the
+  function. libc++'s `__wrap_iter` constructors and `optional::operator=` are
+  affected, through `_OrImpl<true>::_Result`.
+- The type in an inheriting constructor's name (`CI2 <type>`) is not counted as
+  a substitution candidate, so later back-references are one too low
+  ([LLVM #239275](https://github.com/llvm/llvm-project/issues/239275)).
+
+### Clang's MSVC Mangler
+
+- The member names inside a class-type non-type template argument (the `$6`,
+  `$7` and `$8` forms, and member pointers) are remembered for back-references,
+  which MSVC does not do. Clang therefore mangles a name that refers to such an
+  argument twice differently from MSVC, and neither `llvm-undname` nor MSVC's
+  `undname` decodes Clang's form. For `f2<&g.i.v, &g.i.v>` Clang gives
+  `??$f2@$MPEAH661?g@@3UOut@@Ai@@v@@$MPEAH661?1@3U2@A3@4@@@YAXXZ` and MSVC
+  gives `...$MPEAH661?1@3U2@Ai@@v@@@@YAXXZ`.
+
+### LLVM's Itanium Demangler
+
+- The closure type of a generic lambda, written as a nested name inside
+  template arguments, cannot be parsed, because the lambda's `T_` is resolved
+  against the template argument list being parsed. `_Z4TakeIN1S1AMUlRT_E_EEvv`
+  fails for a lambda in a member initializer, and lambdas in the initializers
+  of inline variables fail the same way. Clang mangles these names as GCC does.
+  Once such a name parses, its parameter is printed as `auto` where it is a
+  substitution, which is the open question of
+  [cxx-abi #106](https://github.com/itanium-cxx-abi/cxx-abi/issues/106).
+- The target type of a conversion operator template can never take template
+  arguments of its own, so a name such as `cvS0_IJT_T0_EEIS1_S4_E`, where the
+  first argument list belongs to the target type and the second to the
+  operator, cannot be parsed. GNU `c++filt` settles the ambiguity by giving the
+  arguments to the type only when another argument list follows. The same
+  limitation applies inside the parameter types of a conversion to a function
+  pointer, and in cast expressions
+  ([LLVM #238566](https://github.com/llvm/llvm-project/pull/238566)).
 
 ---
 
