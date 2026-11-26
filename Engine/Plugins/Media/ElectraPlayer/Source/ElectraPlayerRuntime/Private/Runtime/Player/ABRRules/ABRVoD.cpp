@@ -1021,6 +1021,11 @@ IAdaptiveStreamSelector::ESegmentAction FABROnDemand::PerformSelection(const TAr
 				da.Bitrate = Can->Bitrate;
 				da.EstimatedTimeToDownload = AvailableDownloadBPS > 0.0 ? DownloadLatency + OvertimePenalty + EstimatedSegmentBitSize / (double)AvailableDownloadBPS : AvgSegDur;
 				da.BandwidthScore = AvgSegDur / (da.EstimatedTimeToDownload * ConsumptionRateScale);
+				// If there is an enforced bitrate for the first x seconds then force the stream feasible.
+				if (ForcedInitialBandwidth && Can->Bitrate <= ForcedInitialBandwidth)
+				{
+					da.BandwidthScore = 1.0;
+				}
 				QualityDecision.Emplace(MoveTemp(da));
 			}
 
