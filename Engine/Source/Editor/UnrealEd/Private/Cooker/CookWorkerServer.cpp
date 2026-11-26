@@ -23,7 +23,6 @@
 #include "Misc/ScopeLock.h"
 #include "PackageResultsMessage.h"
 #include "PackageTracker.h"
-#include "UnrealEdMisc.h"
 
 namespace UE::Cook
 {

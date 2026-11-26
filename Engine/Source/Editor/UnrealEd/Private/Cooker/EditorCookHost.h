@@ -54,6 +54,8 @@ public:
 	virtual bool HandleCookCommand(FStringView Token) override;
 	virtual bool BroadcastModifyCookDelegate(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& InOutPackagesToCook, TArray<FName>& InOutPackagesToNeverCook) override;
 
+	virtual void AddBlueprintCompileDependencies(const UPackage* Package, TArray<FCookDependency>& OutDependencies) override;
+
 	virtual bool FindProjectPackages(const FString& Wildcard, bool bMapsOnly, bool bNoDeveloperPackages, TArray<FString>& OutFilenames) override;
 
 	virtual const FString& GetCachedEditorThumbnailsFilename() const override;

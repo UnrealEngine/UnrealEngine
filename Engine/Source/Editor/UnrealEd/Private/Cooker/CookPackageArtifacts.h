@@ -31,6 +31,7 @@ struct FSavePackageResultStruct;
 template <typename FuncType> class TUniqueFunction;
 
 namespace UE::Cook { class FPackageArtifacts; }
+namespace UE::Cook { class ICookHost; }
 namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook { struct FBuildDefinitionList; }
 namespace UE::Cook { struct FGenerationHelper; }
@@ -274,7 +275,7 @@ public:
 	 * @param bOnlyReportedRuntimeDependencies - If true, only RuntimeDependencies from SavePackage are included.
 	 *                           If false, declared dependencies from AssetRegistry are added.
 	 */
-	static FPackageArtifacts Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
+	static FPackageArtifacts Collect(ICookHost& Host, const UPackage* Package, const ITargetPlatform* TargetPlatform,
 		FBuildResultDependenciesMap&& InResultDependencies, bool bHasSaveResult,
 		TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper, bool bGenerated,
 		TArray<FName>&& InRuntimeDependencies, bool bOnlyReportedRuntimeDependencies,
@@ -385,7 +386,7 @@ struct FIncrementalCookAttachments
 	static void Fetch(TArrayView<FPackageIncrementalCookId> PackageIds, const ITargetPlatform* TargetPlatform,
 		ICookedPackageWriter* PackageWriter, TConstArrayView<FUtf8StringView> AdditionalAttachmentKeys,
 		TFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback);
-	static FIncrementalCookAttachments Collect(const UPackage* Package,
+	static FIncrementalCookAttachments Collect(ICookHost& Host, const UPackage* Package,
 		const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 		bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
 		bool bGenerated, TArray<FName>&& RuntimeDependencies, bool bOnlyReportedRuntimeDependencies,
@@ -393,6 +394,13 @@ struct FIncrementalCookAttachments
 		TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies,
 		TConstArrayView<FReplicatedLogData> LogMessages);
 };
+
+/**
+ * Packages of the non-native class chain of every saved export: an object's cooked bytes change when any non-native
+ * ancestor changes, which a Package dependency on the class package does not see. Uses the ImportsChecker export list,
+ * so stripped objects and garbage do not count. Classes in packages generated in memory are skipped.
+ */
+TArray<FName> GetSavedExportClassChainPackages(const UPackage* Package, const FImportsCheckerData& ImportsCheckerData);
 
 } // namespace UE::Cook
 

@@ -8,12 +8,12 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookArtifactView.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
-#include "Engine/Level.h"
 #include "JsonUtils/RapidJsonUtils.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/DataValidation.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
 
 namespace UE::Cook
@@ -47,7 +47,7 @@ TArray<FAssetData> GetExternalObjectsForPackageValidation(const FName PackageNam
 	TArray<FAssetData> ExternalObjects;
 	if (bIncludeActorPackages)
 	{
-		const FString ExternalActorsPathForWorld = ULevel::GetExternalActorsPath(PackageName.ToString());
+		const FString ExternalActorsPathForWorld = FPackagePath::GetExternalActorsPath(PackageName.ToString());
 		IAssetRegistry::GetChecked().GetAssetsByPath(*ExternalActorsPathForWorld, ExternalObjects, /*bRecursive*/true, /*bIncludeOnlyOnDiskAssets*/true);
 	}
 	if (TArray<FAssetData> AssetsWithPackageAsOuter = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ PackageName }, PackageName, EAssetsWithOuterForPathsFlags::RecursivePaths | EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset);
@@ -329,7 +329,7 @@ bool FValidationCookArtifact::LoadCookArtifactFile(UE::Cook::Artifact::FCompareS
 			}
 
 			const FString PackageName            = FString(UE::Json::ValueAsStringView(PackageCacheJsonEntry.name));
-			const FString ExternalActorsPrefix   = ULevel::GetExternalActorsPath(PackageName) / TEXT("");
+			const FString ExternalActorsPrefix   = FPackagePath::GetExternalActorsPath(PackageName) / TEXT("");
 			const FString ExternalPackagesPrefix = PackageName / TEXT("");
 
 			TMap<FName, FIoHash>& ExternalPackageHashes = PlatformArtifactData.PackageValidationCache.Add(*PackageName);
@@ -383,7 +383,7 @@ bool FValidationCookArtifact::SaveCookArtifactFile(FArtifactData& PlatformArtifa
 			for (TTuple<FName, TMap<FName, FIoHash>>& PackageValidationCachePair : PlatformArtifactData.PackageValidationCache)
 			{
 				const FString PackageName            = PackageValidationCachePair.Key.ToString();
-				const FString ExternalActorsPrefix   = ULevel::GetExternalActorsPath(PackageName) / TEXT("");
+				const FString ExternalActorsPrefix   = FPackagePath::GetExternalActorsPath(PackageName) / TEXT("");
 				const FString ExternalPackagesPrefix = PackageName / TEXT("");
 
 				// Split the combined external package hashes into external actors and non-external-actor packages for compactness,

@@ -4244,37 +4244,7 @@ void ULevel::UnregisterLevelMountPointResolver(const FDelegateHandle& ResolverDe
 }
 FString ULevel::GetExternalActorsPath(const FString& InLevelPackageName, const FString& InPackageShortName)
 {
-	// Strip the temp prefix if found
-	FString ExternalActorsPath;
-
-	auto TrySplitLongPackageName = [&InPackageShortName](const FString& InLevelPackageName, FString& OutExternalActorsPath)
-	{
-		FString MountPoint, PackagePath, ShortName;
-		if (FPackageName::SplitLongPackageName(InLevelPackageName, MountPoint, PackagePath, ShortName))
-		{
-			OutExternalActorsPath = FString::Printf(TEXT("%s%s/%s%s"), *MountPoint, GetExternalActorsFolderName(), *PackagePath, InPackageShortName.IsEmpty() ? *ShortName : *InPackageShortName);
-			return true;
-		}
-		return false;
-	};
-
-	// This exists to support the Fortnite Foundation level streaming and Level Instances which prefix a valid package with /Temp (/Temp/Game/...)
-	// Unsaved worlds also have a /Temp prefix but no other mount point in their paths and they should fallback to not stripping the prefix. (first call to SplitLongPackageName will fail and second will succeed)
-	if (InLevelPackageName.StartsWith(TEXT("/Temp")))
-	{
-		FString BaseLevelPackageName = InLevelPackageName.Mid(5);
-		if (TrySplitLongPackageName(BaseLevelPackageName, ExternalActorsPath))
-		{
-			return ExternalActorsPath;
-		}
-	}
-
-	if (TrySplitLongPackageName(InLevelPackageName, ExternalActorsPath))
-	{
-		return ExternalActorsPath;
-	}
-
-	return FString();
+	return FPackagePath::GetExternalActorsPath(InLevelPackageName, InPackageShortName);
 }
 
 FString ULevel::GetExternalActorsPath(UPackage* InLevelPackage, const FString& InPackageShortName)

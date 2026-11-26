@@ -20,6 +20,7 @@ struct FAssetData;
 struct FGuid;
 struct FSavePackageArgs;
 struct FSavePackageResultStruct;
+namespace UE::Cook { class FCookDependency; }
 namespace UE::Cook { class IAssetRegistryGeneratorHost; }
 namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook { struct FPackageCookRule; }
@@ -95,6 +96,9 @@ public:
 	virtual bool HandleCookCommand(FStringView Token) = 0;
 	/** The legacy game delegate. Returns whether anything is bound to it. */
 	virtual bool BroadcastModifyCookDelegate(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& InOutPackagesToCook, TArray<FName>& InOutPackagesToNeverCook) = 0;
+
+	/** Declares the packages that compiling the blueprints in Package depends on. Game thread only. */
+	virtual void AddBlueprintCompileDependencies(const UPackage* Package, TArray<FCookDependency>& OutDependencies) = 0;
 
 	/** Finds the project's packages matching a filename wildcard, without engine and localized packages. */
 	virtual bool FindProjectPackages(const FString& Wildcard, bool bMapsOnly, bool bNoDeveloperPackages, TArray<FString>& OutFilenames) = 0;

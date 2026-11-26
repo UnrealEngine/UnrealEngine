@@ -197,6 +197,30 @@ const TCHAR* FPackagePath::GetExternalActorsFolderName()
 	return TEXT("__ExternalActors__");
 }
 
+FString FPackagePath::GetExternalActorsPath(const FString& LevelPackageName, const FString& PackageShortName)
+{
+	auto TryGetPath = [&PackageShortName](const FString& PackageName, FString& OutPath)
+	{
+		FString MountPoint, Path, ShortName;
+		if (!FPackageName::SplitLongPackageName(PackageName, MountPoint, Path, ShortName))
+		{
+			return false;
+		}
+		OutPath = FString::Printf(TEXT("%s%s/%s%s"), *MountPoint, GetExternalActorsFolderName(), *Path, PackageShortName.IsEmpty() ? *ShortName : *PackageShortName);
+		return true;
+	};
+
+	// Level streaming and level instances prefix a valid package name with /Temp (/Temp/Game/...), which is stripped.
+	// Unsaved worlds are also under /Temp but have no other mount point: the stripped name does not split and the full name is used.
+	FString ExternalActorsPath;
+	if (LevelPackageName.StartsWith(TEXT("/Temp")) && TryGetPath(LevelPackageName.Mid(5), ExternalActorsPath))
+	{
+		return ExternalActorsPath;
+	}
+	TryGetPath(LevelPackageName, ExternalActorsPath);
+	return ExternalActorsPath;
+}
+
 const TCHAR* FPackagePath::GetExternalObjectsFolderName()
 {
 	return TEXT("__ExternalObjects__");

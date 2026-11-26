@@ -9,6 +9,7 @@
 #include "Cooker/CookGlobalDependencies.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookSandbox.h"
+#include "Cooker/EditorCookHost.h"
 #include "Cooker/LooseCookedPackageWriter.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
@@ -303,7 +304,8 @@ void CookAsset(UObject* Object, const FString& ForPlatform, const FString& Desti
 		// FSaveCookedPackageContext::CalculateCookDependencies
 		TArray<FName> RuntimeDependencies;
 
-		FPackageArtifacts Deps = FPackageArtifacts::Collect(Package, TargetPlatform,
+		FEditorCookHost Host;
+		FPackageArtifacts Deps = FPackageArtifacts::Collect(Host, Package, TargetPlatform,
 			MoveTemp(BuildResultDependencies), true /* bHasSaveResult */, Result.UntrackedSoftPackageReferences,
 			GenerationHelper, bGenerated, MoveTemp(RuntimeDependencies), false /* bOnlyReportedRuntimeDependencies */,
 			&Messages);

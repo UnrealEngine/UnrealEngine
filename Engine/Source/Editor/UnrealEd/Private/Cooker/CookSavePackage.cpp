@@ -1321,7 +1321,7 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 	}
 
 	auto AdditionalAttachments = MoveTemp(PlatformCookAttachments.AdditionalAttachments);
-	PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
+	PlatformCookAttachments = FIncrementalCookAttachments::Collect(COTFS.Host, Package, TargetPlatform,
 		MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
 		bGenerated, MoveTemp(PlatformRuntimeDependencies), bOnlyReportedRuntimeDependencies, ImportsCheckerData,
 		PreloadDependencies, PackageData.GetLogMessages());

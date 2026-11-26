@@ -6,8 +6,6 @@
 #include "Cooker/GFPSelectorClassHarvest.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "Engine/StaticMesh.h"
-#include "Engine/Texture.h"
 #include "Logging/LogMacros.h"
 #include "Misc/Char.h"
 #include "Misc/ConfigCacheIni.h"
@@ -271,8 +269,8 @@ void FSelectorFileArtifact::GatherSelectorClasses(TSet<FTopLevelAssetPath>& OutC
 	// A filter may select textures or static meshes purely through dimension/lod-group predicates with no explicit
 	// "classes"; the resolver implies the class in that case. Their descendant hierarchies must therefore always be
 	// emitted whenever any selector file is configured, even if no policy names them.
-	OutClasses.Add(UTexture::StaticClass()->GetClassPathName());
-	OutClasses.Add(UStaticMesh::StaticClass()->GetClassPathName());
+	OutClasses.Add(FTopLevelAssetPath("/Script/Engine", "Texture"));
+	OutClasses.Add(FTopLevelAssetPath("/Script/Engine", "StaticMesh"));
 
 	for (const FString& SelectorFile : SelectorFiles)
 	{

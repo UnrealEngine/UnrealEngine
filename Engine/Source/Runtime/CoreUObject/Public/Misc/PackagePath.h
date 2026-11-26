@@ -394,6 +394,14 @@ public:
 	COREUOBJECT_API static const TCHAR* GetExternalActorsFolderName();
 
 	/**
+	 * Get the folder containing the external actors of a level package
+	 * @param LevelPackageName the level's package name; a /Temp prefix in front of a mounted path is ignored
+	 * @param PackageShortName optional short name to use instead of the package short name
+	 * @return the folder, or an empty string if LevelPackageName is not a valid long package name
+	 */
+	COREUOBJECT_API static FString GetExternalActorsPath(const FString& LevelPackageName, const FString& PackageShortName = FString());
+
+	/**
 	 * Get the folder name from which all external objects paths are created
 	 * @return folder name
 	 */

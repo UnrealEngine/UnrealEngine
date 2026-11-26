@@ -17,7 +17,6 @@
 #include "Algo/Unique.h"
 #include "Async/EventCount.h"
 #include "Async/InheritedGuardValue.h"
-#include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
@@ -77,15 +76,9 @@
 #include "CookPackageSplitter.h"
 #include "CoreGlobals.h"
 #include "DerivedDataCache.h"
-#include "DistanceFieldAtlas.h"
 #include "Dom/JsonObject.h"
-#include "Editor.h"
 #include "EditorCommandLineUtils.h"
-#include "Engine/LevelStreaming.h"
-#include "Engine/TextureLODSettings.h"
-#include "EngineGlobals.h"
 #include "FileServerMessages.h"
-#include "GameDelegates.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -117,8 +110,6 @@
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "LooseFilesCookArtifactView.h"
-#include "MaterialShared.h"
-#include "MeshCardRepresentation.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
@@ -138,14 +129,11 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
-#include "ObjectTools.h"
-#include "PackageHelperFunctions.h"
 #include "PlatformInfo.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/PlatformFileTrace.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "ProjectDescriptor.h"
-#include "SceneUtils.h"
 #include "Serialization/ArchiveCountMem.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/ArrayReader.h"
@@ -161,7 +149,6 @@
 #include "Templates/GuardValueAccessors.h"
 #include "Templates/UnrealTemplate.h"
 #include "TextureFormatManager.h"
-#include "TickableEditorObject.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollection.h"
@@ -9374,7 +9361,6 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		bSaveCookerOpenOrder = false;
 	}
 
-	UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
 
 	FString LibraryName = GetProjectShaderLibraryName();
 	check(!LibraryName.IsEmpty());

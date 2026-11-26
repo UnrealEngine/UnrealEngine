@@ -11,7 +11,6 @@
 #include "CookOnTheFlyNetServer.h"
 #include "CookOnTheFlyServerInterface.h"
 #include "Delegates/Delegate.h"
-#include "Engine/Engine.h"
 #include "HAL/PlatformTime.h"
 #include "IPAddress.h"
 #include "MessageEndpoint.h"

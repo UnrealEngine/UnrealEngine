@@ -14,6 +14,7 @@
 #include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookArtifact.h"
 #include "Cooker/CookPackageArtifacts.h"
+#include "Cooker/EditorCookHost.h"
 #include "Cooker/TargetDomainUtils.h"
 #include "DerivedDataBuildDefinition.h"
 #include "DerivedDataCache.h"
@@ -767,10 +768,11 @@ bool TrySavePackage(UPackage* Package)
 
 	if (bStorageResultValid)
 	{
+		UE::Cook::FEditorCookHost Host;
 		UE::Cook::FBuildResultDependenciesMap ExistingResultDependencies;
 		UE::Cook::FIncrementalCookAttachments CookAttachments =
 			UE::Cook::FIncrementalCookAttachments::Collect(
-				Package, nullptr /* TargetPlatform */, MoveTemp(ExistingResultDependencies),
+				Host, Package, nullptr /* TargetPlatform */, MoveTemp(ExistingResultDependencies),
 				false /* bHasSaveResult */, TConstArrayView<FName>() /* UntrackedSoftPackageReferences */,
 				nullptr /* GenerationHelper */, false /* bGenerated */, TArray<FName>(),
 				true /* bOnlyReportedRuntimeDependencies */, UE::Cook::FImportsCheckerData(),
