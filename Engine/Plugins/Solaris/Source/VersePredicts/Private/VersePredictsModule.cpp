@@ -1152,29 +1152,6 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		Node.RemoveCell(ObjectCellID);
 	}
 
-	// Ends the identity clients were given for Obj: its object cells are torn down, and the next walk that
-	// reaches Obj gives it new ones, whose identity its handler is asked for then. Its handle record stays,
-	// so an object already followed by its Iris handle is not asked for its relevancy again. A follower is
-	// left alone: its identity is built from its source's handle, and RetireIrisHandle ends it with that handle.
-	void UnregisterObject(UObject* Obj)
-	{
-		if (RelevancySources.Contains(Obj))
-		{
-			return;
-		}
-
-		const FVersePredictsID* ObjectCellID = Node.IDFromObject.Find(Obj);
-		if (!ObjectCellID)
-		{
-			return;
-		}
-
-		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "%ls: unregistered", *DebugStr(Obj));
-
-		TearDownObjectCells(*ObjectCellID);
-		ScheduleReplicationToClients();
-	}
-
 	// Ends a recorded Iris handle: the cells whose identity was built from it are torn down, and their
 	// UObjects have no object cell until the source's record holds a handle again.
 	void RetireIrisHandle(FIrisHandle Handle)
@@ -4358,14 +4335,6 @@ FVersePredictsID IVersePredictsModule::ServerRegisterObject(const UWorld* World,
 	RETURN_UNLESS(IsRunnable(World), {});
 	RETURN_UNLESS(IsServerWorld(World), {});
 	return Server()->RegisterObject(Obj);
-}
-
-void IVersePredictsModule::ServerUnregisterObject(UObject* Obj)
-{
-	// Only the server registers objects for clients, so finding Obj among its cells says Obj is the server's, in a world or out of one.
-	RETURN_UNLESS(_Server);
-
-	_Server->UnregisterObject(Obj);
 }
 
 bool IVersePredictsModule::IsObjectRegistered(const UObject* Obj)

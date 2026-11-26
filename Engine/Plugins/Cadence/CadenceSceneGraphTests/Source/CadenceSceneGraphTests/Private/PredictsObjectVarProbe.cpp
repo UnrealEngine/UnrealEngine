@@ -7,7 +7,6 @@
 
 #include "Tests.predicts_object_var_probe.gen.ipp"
 #include "Tests.predicts_object_var_stable_entity.gen.ipp"
-#include "Tests.predicts_object_var_subobject.gen.ipp"
 
 namespace verse
 {
@@ -36,31 +35,6 @@ void predicts_object_var_probe::NoteEntityAsked(TNonNullPtr<entity> Referenced)
 	{
 		++EntityReplayedRuns;
 	}
-}
-
-void predicts_object_var_probe::NoteOwnEntityInScene()
-{
-	++OwnEntityInSceneRuns;
-}
-
-void predicts_object_var_probe::NoteOwnEntityOutOfScene()
-{
-	++OwnEntityOutOfSceneRuns;
-}
-
-bool predicts_object_var_probe::SubscribesOnBegin()
-{
-	return bSubscribeOnBegin;
-}
-
-bool predicts_object_var_probe::CancelsOnEnd()
-{
-	return bCancelOnEnd;
-}
-
-bool predicts_object_var_probe::ResetsTargetsOnBegin()
-{
-	return bResetTargetsOnBegin;
 }
 
 } // namespace verse

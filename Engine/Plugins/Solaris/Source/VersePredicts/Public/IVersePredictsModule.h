@@ -215,14 +215,6 @@ public:
 
 	UE_API FVersePredictsID ServerRegisterObject(const UWorld* World, UObject* Obj);
 
-	/**
-	 * Server: ends what clients were told Obj is, for an object whose identity for networking changed: an entity added under another parent
-	 * loses its stable name and replicates under a new handle. Its cells are torn down, on every client too, and a subscription or a var
-	 * that still leads to Obj registers it again, with an identity read then. Does nothing for an object the server has not registered,
-	 * nor for one it names through another object's handle: the cells of that one end with the handle.
-	 */
-	UE_API void ServerUnregisterObject(UObject* Obj);
-
  private:
 	friend struct VersePredictsCompilerIntrinsics;
 	friend class FVerseVMEngineEnvironment;
