@@ -5,14 +5,31 @@
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
 #include "Misc/Attribute.h"
+#include "Misc/Guid.h"
 #include "Provenance/Read/ManifestStoreReaderC2PA.h"
 #include "Provenance/Settings/EngineIdentitySettings.h"
+#include "Provenance/Settings/ProvenanceThumbnailSettings.h"
 
 // Declared outside the namespace because a USTRUCT cannot live in one.
 struct FAssetDataC2PA;
 
+class FJsonObject;
+
 namespace UE::ProvenanceC2PA
 {
+/** One recorded ingredient's archive, as it was read. */
+struct FParsedIngredientArchiveC2PA
+{
+	/** The FArchivedIngredient::ID it was read for. */
+	FString Id;
+
+	/** A copy of the archive's bytes, which the readers built over it read from. */
+	TSharedRef<const TArray<uint8>> Bytes;
+
+	/** The archive read as a store, or null if it could not be read. */
+	TSharedPtr<FJsonObject> Store;
+};
+
 /**
  * Reads every version of an asset its provenance describes, the one being recorded among them.
  *
@@ -31,8 +48,17 @@ public:
 	 * @param InAssetData The state of the asset being read. Must outlive this object.
 	 * @param InEngineIdentitySettings How much the readers below may say about the builds the history recorded. Handed
 	 * on rather than read here; only the version being recorded has anything left to decide. @see FHistoryUnrealReaderC2PA
+	 * @param InThumbnailSettings Whether the version being recorded reports the thumbnail it holds.
 	 */
-	FWorkingStoreReaderC2PA(FAssetDataC2PA& InAssetData, TAttribute<FEngineIdentitySettings> InEngineIdentitySettings);
+	FWorkingStoreReaderC2PA(
+		FAssetDataC2PA& InAssetData,
+		TAttribute<FEngineIdentitySettings> InEngineIdentitySettings,
+		TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings
+		);
+
+	//~ Begin IProvenanceReader Interface
+	virtual TOptional<AssetProvenance::FManifestThumbnail> ReadManifestThumbnail(int32 InIndex) const override;
+	//~ End IProvenanceReader Interface
 
 protected:
 
@@ -47,21 +73,29 @@ private:
 	/** Handed to each reader over the recorded version as it is built. */
 	TAttribute<FEngineIdentitySettings> EngineIdentitySettings;
 
+	/** Read whenever the thumbnail of the version being recorded is asked for. */
+	TAttribute<FProvenanceThumbnailSettings> ThumbnailSettings;
+
 	/**
 	 * What the asset looked like when the readers were last built, so that a rebuild happens exactly when one is needed.
 	 *
-	 * Only these two matter, because the readers answering the recorded version hold the history by reference and so see
-	 * everything else the moment it changes. What they do not see is the order the actions are presented in, which is
-	 * settled when they are built, and the chain behind them, which comes from the archive.
-	 *
-	 * Two counts are enough to catch both: recording changes the number of actions, and the only thing that ever replaces
-	 * the parent archive is a signature - which clears the actions in the same breath.
+	 * The readers answering the recorded version hold the history by reference and so see most of it the moment it
+	 * changes. What they do not see is the order the actions are presented in, the chain behind them, and the manifests
+	 * the recorded ingredients carry, all of which are settled when the readers are built.
 	 *
 	 * Mutable along with the readers they guard, because a rebuild reports what the asset already says rather than
 	 * changing it.
 	 */
 	mutable int32 ReadActionCount = INDEX_NONE;
 
+	mutable int32 ReadIngredientCount = INDEX_NONE;
+
 	mutable int32 ReadParentArchiveSize = INDEX_NONE;
+
+	/** FManifestHistory::Version when the readers were last built. */
+	mutable FGuid ReadHistoryVersion;
+
+	/** The archives of the recorded ingredients as of the last build, reused by the next one where their bytes are unchanged. */
+	mutable TArray<FParsedIngredientArchiveC2PA> ParsedIngredientArchives;
 };
 }

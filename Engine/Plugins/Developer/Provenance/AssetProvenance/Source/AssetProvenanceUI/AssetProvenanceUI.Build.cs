@@ -24,6 +24,7 @@ public class AssetProvenanceUI : ModuleRules
 				"CoreUObject",
 				"DesktopPlatform",
 				"Engine",
+				"ImageCore",
 				"InputCore",
 				// The details customization that picks a sensitive data storage service from the registered ones.
 				"PropertyEditor",

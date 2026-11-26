@@ -15,7 +15,8 @@ namespace UE::AssetProvenanceUI
 ASSETPROVENANCEUI_API void OpenProvenanceLineageWindow(TAttribute<const AssetProvenance::IProvenanceReader*> InReader, const FText& InTitle);
 
 /**
- * Returns a widget that displays the versions InReader describes, as they are when the widget is built.
+ * Returns a widget that displays the versions InReader describes, and lets the user navigate into the provenance of
+ * their ingredients. What is shown is read when the widget is built and again on every navigation.
  * The widget keeps InReader. A null reader displays as no provenance.
  */
 ASSETPROVENANCEUI_API TSharedRef<SWidget> MakeProvenanceLineageWidget(TAttribute<const AssetProvenance::IProvenanceReader*> InReader);

@@ -17,12 +17,12 @@
 namespace UE::AssetProvenanceUI::LineageItemBuilderDetail
 {
 /** Newest first. Stops after NumManifests visits, so a malformed cycle cannot loop forever. */
-static TArray<int32> GatherChain(const AssetProvenance::IProvenanceReader& InReader)
+static TArray<int32> GatherChain(const AssetProvenance::IProvenanceReader& InReader, int32 InRootManifestIndex)
 {
 	const int32 NumManifests = InReader.NumManifests();
 
 	TArray<int32> Chain;
-	int32 ManifestIndex = InReader.GetActiveManifestIndex();
+	int32 ManifestIndex = InRootManifestIndex >= 0 && InRootManifestIndex < NumManifests ? InRootManifestIndex : INDEX_NONE;
 	while (ManifestIndex != INDEX_NONE && Chain.Num() < NumManifests)
 	{
 		Chain.Add(ManifestIndex);
@@ -357,6 +357,115 @@ static TOptional<FLineageActionItem> TryMakeActionItem(
 	return Item;
 }
 
+static FText MakeRelationshipText(AssetProvenance::EIngredientRelationship InRelationship)
+{
+	using namespace AssetProvenance;
+
+	static_assert(static_cast<int32>(EIngredientRelationship::Count) == 4, "Name the new ingredient relationship.");
+	switch (InRelationship)
+	{
+	case EIngredientRelationship::ParentOf:
+		return LOCTEXT("ParentOf", "Earlier version");
+	case EIngredientRelationship::ComponentOf:
+		return LOCTEXT("ComponentOf", "Placed into the content");
+	case EIngredientRelationship::InputTo:
+		return LOCTEXT("InputTo", "Input to the process");
+	case EIngredientRelationship::Other:
+		return LOCTEXT("OtherRelationship", "Related");
+	default:
+		checkNoEntry();
+		return FText::GetEmpty();
+	}
+}
+
+static FText MakeRelationshipTooltip(AssetProvenance::EIngredientRelationship InRelationship)
+{
+	using namespace AssetProvenance;
+
+	static_assert(static_cast<int32>(EIngredientRelationship::Count) == 4, "Explain the new ingredient relationship.");
+	switch (InRelationship)
+	{
+	case EIngredientRelationship::ParentOf:
+		return LOCTEXT("ParentOfTooltip", "The content is this ingredient, carried forward.");
+	case EIngredientRelationship::ComponentOf:
+		return LOCTEXT("ComponentOfTooltip", "The ingredient is part of the content.");
+	case EIngredientRelationship::InputTo:
+		return LOCTEXT("InputToTooltip", "The ingredient went into producing the content without ending up in it, such as a reference image given to a model.");
+	case EIngredientRelationship::Other:
+		return LOCTEXT("OtherRelationshipTooltip", "The manifest states a relationship this version of Unreal does not recognize.");
+	default:
+		checkNoEntry();
+		return FText::GetEmpty();
+	}
+}
+
+/** Empty when the manifest at InManifestIndex names no title or there is no such manifest. */
+static FString ReadManifestTitle(const AssetProvenance::IProvenanceReader& InReader, int32 InManifestIndex)
+{
+	using namespace AssetProvenance;
+
+	const IUnrealManifestReader* const Unreal = InReader.GetUnrealManifestReader(InManifestIndex);
+	const IGenericManifestReader* const Generic = InReader.GetGenericManifestReader(InManifestIndex);
+	const TOptional<FString> Title = Unreal ? Unreal->GetTitle() : Generic ? Generic->GetTitle() : TOptional<FString>();
+	return Title.IsSet() ? *Title : FString();
+}
+
+/**
+ * @param InGenericIngredientIndex Where IGenericManifestReader::GetIngredients reports the ingredient.
+ * @param InLabel What the manifest calls the ingredient. May be empty.
+ */
+static FLineageIngredientItem MakeIngredientItem(
+	const AssetProvenance::IProvenanceReader& InReader,
+	int32 InManifestIndex,
+	int32 InActionIndex,
+	int32 InGenericIngredientIndex,
+	const FString& InLabel,
+	const FString& InDescription,
+	AssetProvenance::EIngredientRelationship InRelationship
+	)
+{
+	FLineageIngredientItem Item;
+	Item.ManifestIndex = InReader.GetIngredientManifestIndex(InManifestIndex, InActionIndex, InGenericIngredientIndex);
+	Item.Relationship = MakeRelationshipText(InRelationship);
+	Item.RelationshipTooltip = MakeRelationshipTooltip(InRelationship);
+	if (!InDescription.IsEmpty())
+	{
+		Item.Description = MakeQuotedSingleLine(InDescription);
+	}
+
+	const FString ManifestTitle = Item.ManifestIndex != INDEX_NONE ? ReadManifestTitle(InReader, Item.ManifestIndex) : FString();
+	Item.Title = !InLabel.IsEmpty() ? FText::FromString(InLabel)
+		: !ManifestTitle.IsEmpty() ? FText::FromString(ManifestTitle)
+		: LOCTEXT("UntitledIngredient", "Untitled ingredient");
+	return Item;
+}
+
+/** Everything the action names but the version it continues and its prompt, which the action shows as its detail. */
+static TArray<FLineageIngredientItem> BuildIngredients(
+	const AssetProvenance::IProvenanceReader& InReader,
+	int32 InManifestIndex,
+	const AssetProvenance::IGenericManifestReader& InGeneric,
+	int32 InActionIndex
+	)
+{
+	using namespace AssetProvenance;
+
+	TArray<FLineageIngredientItem> Items;
+	const TArray<FGenericIngredientData> Ingredients = InGeneric.GetIngredients(InActionIndex);
+	for (int32 Index = 0; Index < Ingredients.Num(); ++Index)
+	{
+		const FGenericIngredientData& Ingredient = Ingredients[Index];
+		if (Ingredient.Relationship == EIngredientRelationship::ParentOf || Ingredient.bIsPrompt)
+		{
+			continue;
+		}
+
+		Items.Add(MakeIngredientItem(InReader, InManifestIndex, InActionIndex, Index, Ingredient.Label, Ingredient.Description, Ingredient.Relationship));
+	}
+
+	return Items;
+}
+
 static AssetProvenance::FBaseActionData ReadActionData(
 	const AssetProvenance::IUnrealManifestReader* InUnreal, const AssetProvenance::IGenericManifestReader& InGeneric, int32 InActionIndex
 	)
@@ -405,6 +514,7 @@ static FLineageManifestItem BuildManifest(const AssetProvenance::IProvenanceRead
 		if (Item.IsSet())
 		{
 			Item->TimeUtc = Data.TimeUtc;
+			Item->Ingredients = BuildIngredients(InReader, InManifestIndex, *Generic, ActionIndex);
 			Manifest.Actions.Add(MoveTemp(*Item));
 		}
 	}
@@ -425,11 +535,11 @@ static FLineageManifestItem BuildManifest(const AssetProvenance::IProvenanceRead
 
 namespace UE::AssetProvenanceUI
 {
-TArray<FLineageManifestItem> BuildLineageManifests(const AssetProvenance::IProvenanceReader& InReader)
+TArray<FLineageManifestItem> BuildLineageManifests(const AssetProvenance::IProvenanceReader& InReader, int32 InRootManifestIndex)
 {
 	using namespace LineageItemBuilderDetail;
 
-	const TArray<int32> Chain = GatherChain(InReader);
+	const TArray<int32> Chain = GatherChain(InReader, InRootManifestIndex);
 
 	TArray<FLineageManifestItem> Manifests;
 	Manifests.Reserve(Chain.Num());
@@ -439,6 +549,12 @@ TArray<FLineageManifestItem> BuildLineageManifests(const AssetProvenance::IProve
 	}
 
 	return Manifests;
+}
+
+FText MakeManifestCrumbTitle(const AssetProvenance::IProvenanceReader* InReader, int32 InManifestIndex)
+{
+	const FString Title = InReader ? LineageItemBuilderDetail::ReadManifestTitle(*InReader, InManifestIndex) : FString();
+	return Title.IsEmpty() ? LOCTEXT("ThisAsset", "This asset") : FText::FromString(Title);
 }
 }
 

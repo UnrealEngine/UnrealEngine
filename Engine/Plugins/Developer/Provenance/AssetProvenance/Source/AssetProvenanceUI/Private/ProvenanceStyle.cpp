@@ -56,6 +56,22 @@ static void RegisterLineageStyle(FSlateStyleSet& InStyle)
 	InStyle.Set("ProvenanceLineage.Action.TitleFont", FAppStyle::GetFontStyle("BoldFont"));
 
 	InStyle.Set("ProvenanceLineage.Action.TimePadding", FMargin(8.0f, 0.0f, 0.0f, 0.0f));
+
+	InStyle.Set("ProvenanceLineage.Action.ExpanderWidth", 20.0f);
+	InStyle.Set("ProvenanceLineage.Action.IngredientListPadding", FMargin(0.0f, 8.0f, 0.0f, 0.0f));
+	InStyle.Set("ProvenanceLineage.Action.IngredientPadding", FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+
+	InStyle.Set("ProvenanceLineage.Ingredient.Border", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f, FStyleColors::Header, 1.0f));
+	InStyle.Set("ProvenanceLineage.Ingredient.BorderPadding", FMargin(8.0f, 6.0f));
+	InStyle.Set("ProvenanceLineage.Ingredient.ButtonPadding", FMargin(8.0f, 0.0f, 0.0f, 0.0f));
+	InStyle.Set("ProvenanceLineage.Ingredient.ThumbnailSize", 48.0f);
+	InStyle.Set("ProvenanceLineage.Ingredient.ThumbnailBackground", new FSlateRoundedBoxBrush(FStyleColors::Background, 2.0f));
+	InStyle.Set("ProvenanceLineage.Ingredient.PlaceholderFont", FCoreStyle::GetDefaultFontStyle("Regular", 7));
+
+	InStyle.Set("ProvenanceLineage.Navigation.Background", new FSlateColorBrush(FStyleColors::Panel));
+	InStyle.Set("ProvenanceLineage.Navigation.Padding", FMargin(4.0f, 4.0f));
+	InStyle.Set("ProvenanceLineage.Navigation.ArrowPadding", FMargin(4.0f, 2.0f));
+	InStyle.Set("ProvenanceLineage.Navigation.TrailPadding", FMargin(8.0f, 0.0f, 0.0f, 0.0f));
 }
 }
 
