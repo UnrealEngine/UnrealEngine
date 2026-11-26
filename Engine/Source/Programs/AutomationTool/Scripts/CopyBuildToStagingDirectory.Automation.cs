@@ -2373,7 +2373,7 @@ namespace AutomationScripts
 					// The chunk assignment holds each of these files as "../../../<staged path>" (ApplyUfsPathPrefix). The pak
 					// step matches PakFileInternalRoot plus the staged path, so each file goes to the pak of its chunk.
 					// A DLC build uses the DLC branch above, which stages the source localization of the DLC plugin.
-					if (Params.RunChunkAssigner && ShouldCreateIoStoreContainerFiles(Params, SC))
+					if (Params.ShouldRunChunkAssigner(SC) && ShouldCreateIoStoreContainerFiles(Params, SC))
 					{
 						DirectoryReference LocalizationChunksDir = OplogChunkAssigner.GetLocalizationChunksDir(SC.ProjectRoot, SC.CookPlatform);
 						if (DirectoryReference.Exists(LocalizationChunksDir))
