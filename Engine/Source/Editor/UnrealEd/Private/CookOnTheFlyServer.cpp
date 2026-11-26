@@ -75,6 +75,7 @@
 #include "CookMetadata.h"
 #include "CookOnTheFlyNetServer.h"
 #include "CookPackageSplitter.h"
+#include "CoreGlobals.h"
 #include "DerivedDataCache.h"
 #include "DistanceFieldAtlas.h"
 #include "Dom/JsonObject.h"
@@ -7892,6 +7893,13 @@ const FString ExtractPackageNameFromObjectPath( const FString ObjectPath )
 void DumpAssetRegistryForCooker(IAssetRegistry* AssetRegistry)
 {
 	FString DumpDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() + TEXT("Reports/AssetRegistryStatePages"));
+	// CookWorkers inherit -DumpAssetRegistry from the CookDirector; without a per-process directory each of them would
+	// delete and rewrite the CookDirector's dump.
+	const int32 MultiprocessId = UE::GetMultiprocessId();
+	if (MultiprocessId != 0)
+	{
+		DumpDir += FString::Printf(TEXT("_Worker%d"), MultiprocessId);
+	}
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	FAsyncIODelete DeleteReportDir(DumpDir + TEXT("_Del"));
 	DeleteReportDir.DeleteDirectory(DumpDir);
