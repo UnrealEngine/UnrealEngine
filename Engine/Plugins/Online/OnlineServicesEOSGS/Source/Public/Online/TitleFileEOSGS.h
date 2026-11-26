@@ -2,59 +2,15 @@
 
 #pragma once
 
-#include "Online/TitleFileCommon.h"
+#include "Misc/CoreMiscDefines.h"
 
-#if defined(EOS_PLATFORM_BASE_FILE_NAME)
-#include EOS_PLATFORM_BASE_FILE_NAME
-#endif
-#include "eos_titlestorage_types.h"
+UE_DEPRECATED_HEADER(6.0, "Use TitleFileEpicGame.h instead of TitleFileEOSGS.h. TitleFileEOSGS.h will be removed with OnlineServicesEOSGS.")
+
+#include "Online/TitleFileEpicGame.h"
 
 namespace UE::Online {
 
-class FOnlineServicesEpicCommon;
+using FTitleFileEOSGSConfig UE_DEPRECATED(6.0, "Use FTitleFileEpicGameConfig instead.") = FTitleFileEpicGameConfig;
+using FTitleFileEOSGS UE_DEPRECATED(6.0, "Use FTitleFileEpicGame instead.") = FTitleFileEpicGame;
 
-struct FTitleFileEOSGSConfig
-{
-	FString SearchTag;
-	int32 ReadChunkLengthBytes = 4096;
-};
-
-namespace Meta {
-
-BEGIN_ONLINE_STRUCT_META(FTitleFileEOSGSConfig)
-	ONLINE_STRUCT_FIELD(FTitleFileEOSGSConfig, SearchTag),
-	ONLINE_STRUCT_FIELD(FTitleFileEOSGSConfig, ReadChunkLengthBytes)
-END_ONLINE_STRUCT_META()
-
-/* Meta */ }
-
-class FTitleFileEOSGS : public FTitleFileCommon
-{
-public:
-	using Super = FTitleFileCommon;
-
-	ONLINESERVICESEOSGS_API FTitleFileEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
-	virtual ~FTitleFileEOSGS() = default;
-
-	// IOnlineComponent
-	ONLINESERVICESEOSGS_API virtual void Initialize() override;
-	ONLINESERVICESEOSGS_API virtual void UpdateConfig() override;
-
-	// ITitleFile
-	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> EnumerateFiles(FTitleFileEnumerateFiles::Params&& Params) override;
-	ONLINESERVICESEOSGS_API virtual TOnlineResult<FTitleFileGetEnumeratedFiles> GetEnumeratedFiles(FTitleFileGetEnumeratedFiles::Params&& Params) override;
-	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FTitleFileReadFile> ReadFile(FTitleFileReadFile::Params&& Params) override;
-
-protected:
-	EOS_HTitleStorage TitleStorageHandle = nullptr;
-
-	FTitleFileEOSGSConfig Config;
-
-	TOptional<TArray<FString>> EnumeratedFiles;
-
-	static ONLINESERVICESEOSGS_API EOS_TitleStorage_EReadResult EOS_CALL OnReadFileDataStatic(const EOS_TitleStorage_ReadFileDataCallbackInfo* Data);
-	static ONLINESERVICESEOSGS_API void EOS_CALL OnFileTransferProgressStatic(const EOS_TitleStorage_FileTransferProgressCallbackInfo* Data);
-	static ONLINESERVICESEOSGS_API void EOS_CALL OnReadFileCompleteStatic(const EOS_TitleStorage_ReadFileCallbackInfo* Data);
-};
-
-/* UE::Online */ }
+} /* namespace UE::Online */

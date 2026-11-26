@@ -11,8 +11,10 @@
 #include "Online/AuthErrors.h"
 #include "Online/EpicAccountIdResolver.h"
 #include "Online/EpicProductUserIdResolver.h"
+#include "Online/OnlineAccountIdRegistryEOS.h"
 #include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOS.h"
+#include "Online/OnlineIdEpicGame.h"
 #include "Online/OnlineServicesEOS.h"
 #include "Online/OnlineUtils.h"
 #include "Online/OnlineUtilsCommon.h"
@@ -47,11 +49,6 @@ namespace
 #define UE_ONLINE_AUTH_EOS_SELECTED_ACCOUNT_ID_KEY_NAME TEXT("SelectedAccountId")
 
 /* anonymous */ }
-
-namespace ELinkAccountTag
-{
-const FName InternalAccount = TEXT("InternalAccount");
-}
 
 FAuthEOS::FAuthEOS(FOnlineServicesCommon& InServices)
 	: Super(InServices)
@@ -905,6 +902,11 @@ TFuture<TArray<FAccountId>> FAuthEOS::ResolveAccountIds(const FAccountId& LocalA
 }
 
 FAccountId FAuthEOS::CreateAccountId(const EOS_EpicAccountId EpicAccountId, const EOS_ProductUserId ProductUserId)
+{
+	return FOnlineAccountIdRegistryEOS::Get().FindOrAddAccountId(EpicAccountId, ProductUserId);
+}
+
+FAccountId CreateAccountId(const EOS_EpicAccountId EpicAccountId, const EOS_ProductUserId ProductUserId)
 {
 	return FOnlineAccountIdRegistryEOS::Get().FindOrAddAccountId(EpicAccountId, ProductUserId);
 }

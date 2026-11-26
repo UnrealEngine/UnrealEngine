@@ -634,14 +634,14 @@ void UCommonSessionSubsystem::CreateOnlineSessionInternalOSSv2(ULocalPlayer* Loc
 		CreateParams.Attributes.Emplace(SETTING_SESSION_TEMPLATE_NAME, FString(TEXT("GameSession")));
 		CreateParams.Attributes.Emplace(SETTING_ONLINESUBSYSTEM_VERSION, true);
 
-		// Forward the configured custom BucketId to the EOSGS lobby implementation via the bucket-id attribute key.
+		// Forward the configured custom BucketId to the EpicGame lobby implementation via the bucket-id attribute key.
 		if (bUseCustomBucketId && CustomBucketId.IsEmpty())
 		{
 			UE_LOGF(LogCommonSession, Warning, "[CreateOnlineSessionInternalOSSv2] bUseCustomBucketId is set but CustomBucketId is empty; using the default BucketId.");
 		}
 		else if (bUseCustomBucketId)
 		{
-			// Hardcoded key (not the OnlineServicesEOSGS constant) keeps this sample free of an EOS-module dependency; a getter on the lobby interface would remove the literal.
+			// Hardcoded key (not EPICGAME_BUCKET_ID_ATTRIBUTE_KEY from OnlineServicesEpicGame) keeps this sample free of an EOS-module dependency; a getter on the lobby interface would remove the literal.
 			CreateParams.Attributes.Emplace(FName(TEXT("EOSGS_BUCKET_ID_ATTRIBUTE_KEY")), CustomBucketId);
 			UE_LOGF(LogCommonSession, Log, "[CreateOnlineSessionInternalOSSv2] Using custom BucketId: %ls", *CustomBucketId);
 		}

@@ -9,7 +9,7 @@
 #include "Online/AuthErrors.h"
 #include "Online/EOSAuthLoginOptionsCommon.h"
 #include "Online/OnlineErrorEpicCommon.h"
-#include "Online/OnlineIdEOSGS.h"
+#include "Online/OnlineIdEpicGame.h"
 #include "Online/OnlineServicesEOSGS.h"
 #include "Online/OnlineUtils.h"
 #include "Online/OnlineUtilsCommon.h"
@@ -1512,10 +1512,12 @@ void FAuthEOSGS::InitializeConnectLoginRecoveryTimer(const TSharedRef<FAccountIn
 		DelayTime);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FAccountId FAuthEOSGS::CreateAccountId(const EOS_ProductUserId ProductUserId)
 {
-	return FOnlineAccountIdRegistryEOSGS::GetRegistered(EOnlineServices::Epic).FindOrAddAccountId(ProductUserId);
+	return FOnlineAccountIdRegistryEpicGame::GetRegistered(EOnlineServices::Epic).FindOrAddAccountId(ProductUserId);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FAuthEOSGS::FUserScopedData* FAuthEOSGS::GetUserScopedData(FPlatformUserId PlatformUserId)
 {

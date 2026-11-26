@@ -14,6 +14,7 @@ public class OnlineServicesEOSGS : ModuleRules
 				"EOSSDK",
 				"OnlineServicesInterface",
 				"OnlineServicesEpicCommon",
+				"OnlineServicesEpicGame",
 				"OnlineServicesCommon",
 				"OnlineServicesCommonEngineUtils",
 				"OnlineBase",

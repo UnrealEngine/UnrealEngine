@@ -9,6 +9,8 @@
 
 namespace UE::Online {
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FExternalUIEOSGS::FExternalUIEOSGS(FOnlineServicesEpicCommon& InServices)
 	: Super(InServices)
 {
@@ -90,5 +92,7 @@ TOnlineAsyncOpHandle<FExternalUIProcessDisplaySettingsUpdatedImp> FExternalUIEOS
 
 	return Op->GetHandle();
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /* UE::Online */ }

@@ -4,7 +4,7 @@
 #include "SocketSubsystemEOSUtils_OnlineServicesEOSGS.h"
 
 #include "Online/Auth.h"
-#include "Online/OnlineIdEOSGS.h"
+#include "Online/OnlineIdEpicGame.h"
 #include "Online/Lobbies.h"
 #include "Online/OnlineExecHandler.h"
 #include "Online/OnlineServicesEOSGS.h"

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Online/AuthEOSGS.h"
+#include "Online/AuthEpicAccount.h"
 
 #include "eos_userinfo_types.h"
 
@@ -11,12 +12,6 @@
 namespace UE::Online {
 
 class FOnlineServicesEOS;
-
-namespace ELinkAccountTag
-{
-// An internal account is an account which has nothing external allowing the user to login on the epicgames.com website.
-ONLINESERVICESEOS_API extern const FName InternalAccount;
-}
 
 class FAuthEOS : public FAuthEOSGS
 {

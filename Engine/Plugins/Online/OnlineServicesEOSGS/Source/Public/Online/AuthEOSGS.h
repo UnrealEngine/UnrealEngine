@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Online/AuthCommon.h"
+#include "Online/AuthEpicCommonTypes.h"
 #include "Online/OnlineServicesEOSGSTypes.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
@@ -62,21 +63,6 @@ struct FAuthLogoutConnectImpl
 
 	struct Result
 	{
-	};
-};
-
-struct FAuthGetExternalAuthTokenImpl
-{
-	static constexpr TCHAR Name[] = TEXT("GetExternalAuthTokenImpl");
-
-	struct Params
-	{
-		EOS_EpicAccountId EpicAccountId = nullptr;
-	};
-
-	struct Result
-	{
-		FExternalAuthToken Token;
 	};
 };
 
@@ -308,14 +294,6 @@ ONLINE_STRUCT_FIELD(FAuthLogoutConnectImpl::Params, ProductUserId)
 END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FAuthLogoutConnectImpl::Result)
-END_ONLINE_STRUCT_META()
-
-BEGIN_ONLINE_STRUCT_META(FAuthGetExternalAuthTokenImpl::Params)
-	ONLINE_STRUCT_FIELD(FAuthGetExternalAuthTokenImpl::Params, EpicAccountId)
-END_ONLINE_STRUCT_META()
-
-BEGIN_ONLINE_STRUCT_META(FAuthGetExternalAuthTokenImpl::Result)
-	ONLINE_STRUCT_FIELD(FAuthGetExternalAuthTokenImpl::Result, Token)
 END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FAuthLoginConnectImpl::Params)

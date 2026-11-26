@@ -5,6 +5,7 @@
 #include "EOSShared.h"
 #include "IEOSSDKManager.h"
 #include "Online/OnlineIdEOS.h"
+#include "Online/OnlineIdEpicGame.h"
 #include "Online/OnlineServicesEOS.h"
 #include "Online/AuthEOS.h"
 #include "Online/OnlineErrorEpicCommon.h"

@@ -540,6 +540,15 @@ protected:
 	COMMONUSER_API const FOnlineContextCache* GetContextCache(ECommonUserOnlineContext Context = ECommonUserOnlineContext::Game) const;
 	COMMONUSER_API FOnlineContextCache* GetContextCache(ECommonUserOnlineContext Context = ECommonUserOnlineContext::Game);
 
+	/**
+	 * Returns the context a login request moves to once CurrentContext is logged in, or CurrentContext when there is none left.
+	 * Game logins go through Platform, then Service, then Default, skipping contexts that do not exist. Pass Invalid to get the first one.
+	 */
+	COMMONUSER_API ECommonUserOnlineContext GetNextLoginContext(ECommonUserOnlineContext CurrentContext, ECommonUserOnlineContext DesiredContext) const;
+
+	/** Returns the context whose external auth token logs in to Context, or Invalid if Context does not log in that way */
+	COMMONUSER_API ECommonUserOnlineContext GetAuthSourceContext(ECommonUserOnlineContext Context) const;
+
 	/** Create and set up system objects before delegates are bound */
 	COMMONUSER_API virtual void CreateOnlineContexts();
 	COMMONUSER_API virtual void DestroyOnlineContexts();

@@ -40,6 +40,14 @@
 			"Enabled": true
 		},
 		{
+			"Name": "OnlineServicesEpicAccount",
+			"Enabled": true
+		},
+		{
+			"Name": "OnlineServicesEpicGame",
+			"Enabled": true
+		},
+		{
 			"Name": "EOSShared",
 			"Enabled": true
 		}

@@ -4,8 +4,8 @@
 
 #include "Misc/CommandLine.h"
 #include "Modules/ModuleManager.h"
+#include "Online/OnlineAccountIdRegistryEOS.h"
 #include "Online/OnlineExecHandler.h"
-#include "Online/OnlineIdEOS.h"
 #include "Online/OnlineServicesEOS.h"
 #include "Online/OnlineServicesEOSGSModule.h"
 #include "Online/OnlineServicesRegistry.h"

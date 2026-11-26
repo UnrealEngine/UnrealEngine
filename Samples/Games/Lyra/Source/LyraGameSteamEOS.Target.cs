@@ -14,7 +14,8 @@ public class LyraGameSteamEOSTarget : LyraGameTarget
 		EnablePlugins.AddRange(
 			new string[]
 			{
-				"OnlineServicesEOS",
+				"OnlineServicesEpicAccount",
+				"OnlineServicesEpicGame",
 				"OnlineSubsystemEOS"
 			}
 		);

@@ -12,6 +12,7 @@
 #include "OnlineSubsystemUtils.h"
 #include "Interfaces/OnlinePresenceInterface.h"
 #else
+#include "CommonUserSubsystem.h"
 #include "Online/OnlineServicesEngineUtils.h"
 #include "Online/Presence.h"
 #endif
@@ -92,17 +93,22 @@ void UCommonUserBasicPresence::OnNotifySessionInformationChanged(ECommonSessionI
 
 #else
 
-		UE::Online::IOnlineServicesPtr OnlineServices = UE::Online::GetServices(GetWorld());
+		const UCommonUserSubsystem* UserSubsystem = GetGameInstance()->GetSubsystem<UCommonUserSubsystem>();
+		check(UserSubsystem);
+		// Default services may have no presence (EpicGame); it lives on the service context (EpicAccount) when there is one
+		const ECommonUserOnlineContext PresenceContext = ECommonUserOnlineContext::ServiceOrDefault;
+		UE::Online::IOnlineServicesPtr OnlineServices = UE::Online::GetServices(GetWorld(), UserSubsystem->GetOnlineServicesProvider(PresenceContext));
 		check(OnlineServices);
 		UE::Online::IPresencePtr Presence = OnlineServices->GetPresenceInterface();
 		if(Presence)
 		{
 			for (const ULocalPlayer* LocalPlayer : GetGameInstance()->GetLocalPlayers())
 			{
-				if (LocalPlayer && LocalPlayer->GetPreferredUniqueNetId().IsV2())
+				const FUniqueNetIdRepl PresenceNetId = LocalPlayer ? UserSubsystem->GetLocalUserNetId(LocalPlayer->GetPlatformUserId(), PresenceContext) : FUniqueNetIdRepl();
+				if (PresenceNetId.IsV2())
 				{
 					UE::Online::FPartialUpdatePresence::Params UpdateParams;
-					UpdateParams.LocalAccountId = LocalPlayer->GetPreferredUniqueNetId().GetV2();
+					UpdateParams.LocalAccountId = PresenceNetId.GetV2();
 					UpdateParams.Mutations.StatusString.Emplace(*SessionStateToBackendKey(SessionStatus));
 					UpdateParams.Mutations.UpdatedProperties.AddVariant(PresenceKeyGameMode, GameMode);
 					UpdateParams.Mutations.UpdatedProperties.AddVariant(PresenceKeyMapName, MapNameTruncated);

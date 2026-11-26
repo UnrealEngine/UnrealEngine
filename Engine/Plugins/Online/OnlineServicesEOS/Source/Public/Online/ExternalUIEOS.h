@@ -2,50 +2,15 @@
 
 #pragma once
 
-#include "Online/ExternalUIEOSGS.h"
+#include "Misc/CoreMiscDefines.h"
 
-#if defined(EOS_PLATFORM_BASE_FILE_NAME)
-#include EOS_PLATFORM_BASE_FILE_NAME
-#endif
-#include "eos_ui_types.h"
+UE_DEPRECATED_HEADER(6.0, "Use ExternalUIEpicAccount.h instead of ExternalUIEOS.h. ExternalUIEOS.h will be removed with OnlineServicesEOS.")
+
+#include "Online/ExternalUIEpicAccount.h"
 
 namespace UE::Online {
 
-struct FExternalUIEOSConfig
-{
-	/** Is ShowLoginUI enabled? */
-	bool bShowLoginUIEnabled = true;
-};
+using FExternalUIEOSConfig UE_DEPRECATED(6.0, "Use FExternalUIEpicAccountConfig instead.") = FExternalUIEpicAccountConfig;
+using FExternalUIEOS UE_DEPRECATED(6.0, "Use FExternalUIEpicAccount instead.") = FExternalUIEpicAccount;
 
-class FOnlineServicesEpicCommon;
-
-class FExternalUIEOS : public FExternalUIEOSGS
-{
-public:
-	using Super = FExternalUIEOSGS;
-
-	ONLINESERVICESEOS_API FExternalUIEOS(FOnlineServicesEpicCommon& InOwningSubsystem);
-	ONLINESERVICESEOS_API virtual ~FExternalUIEOS();
-
-	ONLINESERVICESEOS_API virtual void Initialize() override;
-	ONLINESERVICESEOS_API virtual void UpdateConfig() override;
-
-	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FExternalUIShowLoginUI> ShowLoginUI(FExternalUIShowLoginUI::Params&& Params) override;
-	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FExternalUIShowFriendsUI> ShowFriendsUI(FExternalUIShowFriendsUI::Params&& Params) override;
-
-protected:
-	/** Handle to EOS UI */
-	EOS_HUI UIHandle;
-	/** Config */
-	FExternalUIEOSConfig Config;
-};
-
-namespace Meta {
-
-BEGIN_ONLINE_STRUCT_META(FExternalUIEOSConfig)
-	ONLINE_STRUCT_FIELD(FExternalUIEOSConfig, bShowLoginUIEnabled)
-END_ONLINE_STRUCT_META()
-
-/* Meta */ }
-
-/* UE::Online */ }
+} /* namespace UE::Online */

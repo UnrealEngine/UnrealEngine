@@ -2,44 +2,14 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Online/OnlineComponent.h"
-#include "OnlineServicesEOSGSInterfaces/PlayerSanctions.h"
+#include "Misc/CoreMiscDefines.h"
 
+UE_DEPRECATED_HEADER(6.0, "Use PlayerSanctionsEpicGame.h instead of PlayerSanctionsEOSGS.h. PlayerSanctionsEOSGS.h will be removed with OnlineServicesEOSGS.")
 
-#if defined(EOS_PLATFORM_BASE_FILE_NAME)
-#include EOS_PLATFORM_BASE_FILE_NAME
-#endif
-#include "eos_sanctions_types.h"
-
+#include "Online/PlayerSanctionsEpicGame.h"
 
 namespace UE::Online {
 
-class FOnlineServicesEOSGS;
+using FPlayerSanctionsEOSGS UE_DEPRECATED(6.0, "Use FPlayerSanctionsEpicGame instead.") = FPlayerSanctionsEpicGame;
 
-class FPlayerSanctionsEOSGS : public TOnlineComponent<IPlayerSanctions>
-{
-public:
-	using Super = TOnlineComponent<IPlayerSanctions>;
-
-	ONLINESERVICESEOSGS_API FPlayerSanctionsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
-	virtual ~FPlayerSanctionsEOSGS() = default;
-
-	// IOnlineComponent
-	ONLINESERVICESEOSGS_API virtual void Initialize() override;
-	ONLINESERVICESEOSGS_API virtual void RegisterCommands() override;
-
-	// IPlayerSanctions
-	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FCreatePlayerSanctionAppeal> CreatePlayerSanctionAppeal(FCreatePlayerSanctionAppeal::Params&& Params) override;
-	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FReadActivePlayerSanctions> ReadEntriesForUser(FReadActivePlayerSanctions::Params&& Params) override;
-
-private:
-	EOS_HSanctions PlayerSanctionsHandle = nullptr;
-};
-
-FString ToLogString(const FReadActivePlayerSanctions::Result& ReadPlayerSanctionResult);
-FString ToLogString(const FReadActivePlayerSanctions::Result& ReadPlayerSanctionResult);
-
-/* UE::Online */ }
-
-
+} /* namespace UE::Online */

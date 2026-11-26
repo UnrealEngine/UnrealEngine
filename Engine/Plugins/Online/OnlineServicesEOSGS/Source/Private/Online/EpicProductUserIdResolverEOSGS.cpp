@@ -2,7 +2,7 @@
 
 #include "Online/EpicProductUserIdResolverEOSGS.h"
 
-#include "Online/OnlineIdEOSGS.h"
+#include "Online/OnlineIdEpicGame.h"
 #include "Online/OnlineServicesEOSGS.h"
 
 namespace UE::Online {
@@ -12,9 +12,10 @@ FEpicProductUserIdResolverEOSGS::FEpicProductUserIdResolverEOSGS(FOnlineServices
 {
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TFuture<FAccountId> FEpicProductUserIdResolverEOSGS::ResolveAccountId(const FAccountId LocalAccountId, const EOS_ProductUserId ProductUserId)
 {
-	const FAccountId AccountId = FOnlineAccountIdRegistryEOSGS::GetRegistered(EOnlineServices::Epic).FindOrAddAccountId(ProductUserId);
+	const FAccountId AccountId = FOnlineAccountIdRegistryEpicGame::GetRegistered(EOnlineServices::Epic).FindOrAddAccountId(ProductUserId);
 	
 	return MakeFulfilledPromise<FAccountId>(AccountId).GetFuture();
 }
@@ -25,10 +26,11 @@ TFuture<TArray<FAccountId>> FEpicProductUserIdResolverEOSGS::ResolveAccountIds(c
 	AccountIds.Reserve(ProductUserIds.Num());
 	for (const EOS_ProductUserId ProductUserId : ProductUserIds)
 	{
-		const FAccountId AccountId = FOnlineAccountIdRegistryEOSGS::GetRegistered(EOnlineServices::Epic).FindOrAddAccountId(ProductUserId);
+		const FAccountId AccountId = FOnlineAccountIdRegistryEpicGame::GetRegistered(EOnlineServices::Epic).FindOrAddAccountId(ProductUserId);
 		AccountIds.Emplace(AccountId);
 	}
 	return MakeFulfilledPromise<TArray<FAccountId>>(MoveTemp(AccountIds)).GetFuture();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /* UE::Online */ }

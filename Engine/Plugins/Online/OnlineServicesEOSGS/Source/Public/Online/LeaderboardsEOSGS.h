@@ -2,36 +2,14 @@
 
 #pragma once
 
-#include "Online/LeaderboardsCommon.h"
+#include "Misc/CoreMiscDefines.h"
 
-#if defined(EOS_PLATFORM_BASE_FILE_NAME)
-#include EOS_PLATFORM_BASE_FILE_NAME
-#endif
-#include "eos_leaderboards_types.h"
+UE_DEPRECATED_HEADER(6.0, "Use LeaderboardsEpicGame.h instead of LeaderboardsEOSGS.h. LeaderboardsEOSGS.h will be removed with OnlineServicesEOSGS.")
+
+#include "Online/LeaderboardsEpicGame.h"
 
 namespace UE::Online {
 
-class FOnlineServicesEpicCommon;
+using FLeaderboardsEOSGS UE_DEPRECATED(6.0, "Use FLeaderboardsEpicGame instead.") = FLeaderboardsEpicGame;
 
-class FLeaderboardsEOSGS : public FLeaderboardsCommon
-{
-public:
-	using Super = FLeaderboardsCommon;
-
-	ONLINESERVICESEOSGS_API FLeaderboardsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
-
-	// TOnlineComponent
-	ONLINESERVICESEOSGS_API virtual void Initialize() override;
-
-	// ILeaderboards
-	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FReadEntriesForUsers> ReadEntriesForUsers(FReadEntriesForUsers::Params&& Params) override;
-	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FReadEntriesAroundRank> ReadEntriesAroundRank(FReadEntriesAroundRank::Params&& Params) override;
-	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FReadEntriesAroundUser> ReadEntriesAroundUser(FReadEntriesAroundUser::Params&& Params) override;
-
-private:
-	void ReadEntriesInRange(uint32 StartIndex, uint32 EndIndex, TArray<FLeaderboardEntry>& OutEntries, TArray<EOS_ProductUserId>& OutProductUserIds);
-
-	EOS_HLeaderboards LeaderboardsHandle = nullptr;
-};
-
-/* UE::Online */ }
+} /* namespace UE::Online */

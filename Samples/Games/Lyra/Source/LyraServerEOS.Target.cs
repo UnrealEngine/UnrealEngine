@@ -12,7 +12,7 @@ public class LyraServerEOSTarget : LyraServerTarget
 		EnablePlugins.AddRange(
 			new string[]
 			{
-				"OnlineServicesEOS",
+				"OnlineServicesEpicGame",
 				"OnlineSubsystemEOS"
 			}
 		);

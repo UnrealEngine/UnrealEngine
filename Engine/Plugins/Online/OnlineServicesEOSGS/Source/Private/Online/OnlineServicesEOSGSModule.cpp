@@ -4,10 +4,10 @@
 
 #include "Misc/CommandLine.h"
 #include "Modules/ModuleManager.h"
-#include "Online/OnlineIdEOSGS.h"
+#include "Online/OnlineIdEpicGame.h"
 #include "Online/OnlineServicesEOSGS.h"
 #include "Online/OnlineServicesRegistry.h"
-#include "Online/SessionsEOSGS.h"
+#include "Online/SessionsEpicGame.h"
 
 namespace UE::Online
 {
@@ -46,13 +46,13 @@ void FOnlineServicesEOSGSModule::StartupModule()
 
 	FOnlineServicesRegistry::Get().RegisterServicesFactory(EOnlineServices::Epic, MakeUnique<FOnlineServicesFactoryEOSGS>(), GetRegistryPriority());
 
-	static FOnlineAccountIdRegistryEOSGS AccountIdRegistry(EOnlineServices::Epic);
+	static FOnlineAccountIdRegistryEpicGame AccountIdRegistry(EOnlineServices::Epic);
 	FOnlineIdRegistryRegistry::Get().RegisterAccountIdRegistry(EOnlineServices::Epic, &AccountIdRegistry, GetRegistryPriority());
 
-	static FOnlineSessionIdRegistryEOSGS SessionIdRegistry(EOnlineServices::Epic);
+	static FOnlineSessionIdRegistryEpicGame SessionIdRegistry(EOnlineServices::Epic);
 	FOnlineIdRegistryRegistry::Get().RegisterSessionIdRegistry(EOnlineServices::Epic, &SessionIdRegistry, GetRegistryPriority());
 
-	static FOnlineSessionInviteIdRegistryEOSGS SessionInviteIdRegistry(EOnlineServices::Epic);
+	static FOnlineSessionInviteIdRegistryEpicGame SessionInviteIdRegistry(EOnlineServices::Epic);
 	FOnlineIdRegistryRegistry::Get().RegisterSessionInviteIdRegistry(EOnlineServices::Epic, &SessionInviteIdRegistry, GetRegistryPriority());
 }
 

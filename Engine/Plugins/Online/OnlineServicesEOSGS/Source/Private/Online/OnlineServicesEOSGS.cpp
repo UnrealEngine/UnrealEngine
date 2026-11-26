@@ -2,18 +2,18 @@
 
 #include "Online/OnlineServicesEOSGS.h"
 
-#include "Online/AchievementsEOSGS.h"
+#include "Online/AchievementsEpicGame.h"
 #include "Online/AuthEOSGS.h"
 #include "Online/EpicProductUserIdResolverEOSGS.h"
-#include "Online/LeaderboardsEOSGS.h"
-#include "Online/LobbiesEOSGS.h"
-#include "Online/OnlineIdEOSGS.h"
-#include "Online/StatsEOSGS.h"
-#include "Online/SessionsEOSGS.h"
-#include "Online/TitleFileEOSGS.h"
-#include "Online/UserFileEOSGS.h"
-#include "Online/PlayerReportsEOSGS.h"
-#include "Online/PlayerSanctionsEOSGS.h"
+#include "Online/LeaderboardsEpicGame.h"
+#include "Online/LobbiesEpicGame.h"
+#include "Online/OnlineIdEpicGame.h"
+#include "Online/StatsEpicGame.h"
+#include "Online/SessionsEpicGame.h"
+#include "Online/TitleFileEpicGame.h"
+#include "Online/UserFileEpicGame.h"
+#include "Online/PlayerReportsEpicGame.h"
+#include "Online/PlayerSanctionsEpicGame.h"
 #include "IEOSSDKManager.h"
 
 #if WITH_ENGINE
@@ -67,18 +67,18 @@ void FOnlineServicesEOSGS::Destroy()
 
 void FOnlineServicesEOSGS::RegisterComponents()
 {
-	Components.Register<FAchievementsEOSGS>(*this);
+	Components.Register<FAchievementsEpicGame>(*this);
 	Components.Register<FAuthEOSGS>(*this);
 	Components.Register<FEpicProductUserIdResolverEOSGS>(*this);
-	Components.Register<FLeaderboardsEOSGS>(*this);
-	Components.Register<FLobbiesEOSGS>(*this);
-	Components.Register<FPlayerReportsEOSGS>(*this);
-	Components.Register<FPlayerSanctionsEOSGS>(*this);
-	Components.Register<FStatsEOSGS>(*this);
-	Components.Register<FSessionsEOSGS>(*this);
+	Components.Register<FLeaderboardsEpicGame>(*this);
+	Components.Register<FLobbiesEpicGame>(*this);
+	Components.Register<FPlayerReportsEpicGame>(*this);
+	Components.Register<FPlayerSanctionsEpicGame>(*this);
+	Components.Register<FStatsEpicGame>(*this);
+	Components.Register<FSessionsEpicGame>(*this);
 	if (EOS_Platform_GetTitleStorageInterface(*GetEOSPlatformHandle()))
 	{
-		Components.Register<FTitleFileEOSGS>(*this);
+		Components.Register<FTitleFileEpicGame>(*this);
 	}
 	else
 	{
@@ -86,7 +86,7 @@ void FOnlineServicesEOSGS::RegisterComponents()
 	}
 	if (EOS_Platform_GetPlayerDataStorageInterface(*GetEOSPlatformHandle()))
 	{
-		Components.Register<FUserFileEOSGS>(*this);
+		Components.Register<FUserFileEpicGame>(*this);
 	}
 	else
 	{

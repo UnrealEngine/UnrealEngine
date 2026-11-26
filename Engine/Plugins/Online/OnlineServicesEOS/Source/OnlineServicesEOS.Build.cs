@@ -12,7 +12,9 @@ public class OnlineServicesEOS : ModuleRules
 				"Core",
 				"OnlineServicesInterface",
 				"OnlineServicesCommon",
-				"OnlineServicesEOSGS"
+				"OnlineServicesEOSGS",
+				"OnlineServicesEpicAccount",
+				"OnlineServicesEpicGame"
 			}
 		);
 

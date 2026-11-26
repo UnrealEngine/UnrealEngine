@@ -2,43 +2,14 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Online/OnlineComponent.h"
-#include "OnlineServicesEOSGSInterfaces/PlayerReports.h"
+#include "Misc/CoreMiscDefines.h"
 
-#if defined(EOS_PLATFORM_BASE_FILE_NAME)
-#include EOS_PLATFORM_BASE_FILE_NAME
-#endif
-#include "eos_reports_types.h"
+UE_DEPRECATED_HEADER(6.0, "Use PlayerReportsEpicGame.h instead of PlayerReportsEOSGS.h. PlayerReportsEOSGS.h will be removed with OnlineServicesEOSGS.")
 
-enum class EPlayerReportCategory : uint8;
-namespace UE::Online { template <typename Result> class TDefaultErrorResultInternal; }
-template <typename ResultType> class TFuture;
+#include "Online/PlayerReportsEpicGame.h"
 
 namespace UE::Online {
 
-class FOnlineServicesEOSGS;
+using FPlayerReportsEOSGS UE_DEPRECATED(6.0, "Use FPlayerReportsEpicGame instead.") = FPlayerReportsEpicGame;
 
-class FPlayerReportsEOSGS : public TOnlineComponent<IPlayerReports>
-{
-public:
-	using Super = TOnlineComponent<IPlayerReports>;
-
-	ONLINESERVICESEOSGS_API FPlayerReportsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
-	virtual ~FPlayerReportsEOSGS() = default;
-
-	// IOnlineComponent
-	ONLINESERVICESEOSGS_API virtual void Initialize() override;
-	ONLINESERVICESEOSGS_API virtual void RegisterCommands() override;
-
-	// IPlayerReports	
-	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FSendPlayerReport> SendPlayerReport(FSendPlayerReport::Params&& Params) override; 
-
-private:
-	EOS_HReports PlayerReportsHandle = nullptr;
-};
-
-FString ToLogString(const FSendPlayerReport::Result& PlayerReports);
-/* UE::Online */ }
-
-
+} /* namespace UE::Online */

@@ -2,27 +2,10 @@
 
 #pragma once
 
-#include "Online/CoreOnline.h"
+#include "Misc/CoreMiscDefines.h"
 
-typedef struct EOS_EpicAccountIdDetails* EOS_EpicAccountId;
-typedef struct EOS_ProductUserIdDetails* EOS_ProductUserId;
+UE_DEPRECATED_HEADER(6.0, "Use OnlineIdEpicAccount.h (or OnlineIdEOS.h for CreateAccountId(EOS_EpicAccountId, EOS_ProductUserId)) instead of AccountIdEOS.h. AccountIdEOS.h will be removed with OnlineServicesEOS.")
 
-namespace UE::Online
-{
-	class IOnlineAccountIdRegistryEpicAccount : public IOnlineAccountIdRegistry
-	{
-	public:
-		virtual FAccountId GetAccountId(EOS_EpicAccountId EpicAccountId) = 0;
-		virtual EOS_EpicAccountId GetEpicAccountId(const FAccountId& AccountId) const = 0;
-	};
-
-ONLINESERVICESEOS_API EOS_EpicAccountId GetEpicAccountId(const FAccountId& AccountId);
-ONLINESERVICESEOS_API EOS_EpicAccountId GetEpicAccountIdChecked(const FAccountId& AccountId);
-
-ONLINESERVICESEOS_API FAccountId FindAccountId(EOnlineServices Services, const EOS_EpicAccountId EpicAccountId);
-
-ONLINESERVICESEOS_API FAccountId FindAccountIdChecked(EOnlineServices Services, const EOS_EpicAccountId EpicAccountId);
-
-ONLINESERVICESEOS_API FAccountId CreateAccountId(const EOS_EpicAccountId EpicAccountId, const EOS_ProductUserId ProductUserId);
-
-} /* namespace UE::Online */
+#include "Online/OnlineAccountIdRegistryEpicAccount.h"
+#include "Online/OnlineIdEOS.h"
+#include "Online/OnlineIdEpicAccount.h"

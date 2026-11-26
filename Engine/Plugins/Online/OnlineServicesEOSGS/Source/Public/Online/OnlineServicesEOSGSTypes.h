@@ -5,12 +5,12 @@
 #include "EOSSharedTypes.h"
 
 #include "Online/OnlineErrorEpicCommon.h"
+#include "Online/OnlineServicesEpicGameTypes.h"
 
-#define LOBBIESEOSGS_LOBBY_ID_OVERRIDE_ATTRIBUTE_KEY TEXT("LOBBY_ID_OVERRIDE")
+#define LOBBIESEOSGS_LOBBY_ID_OVERRIDE_ATTRIBUTE_KEY UE_DEPRECATED_MACRO(6.0, "Use LOBBIESEPICGAMESERVICES_LOBBY_ID_OVERRIDE_ATTRIBUTE_KEY instead.") LOBBIESEPICGAMESERVICES_LOBBY_ID_OVERRIDE_ATTRIBUTE_KEY
 
 namespace UE::Online {
 
-// Shared attribute key used by both Sessions and Lobbies to override the default ProductName|BuildId BucketId.
-inline const FName EOSGS_BUCKET_ID_ATTRIBUTE_KEY = TEXT("EOSGS_BUCKET_ID_ATTRIBUTE_KEY");
+UE_DEPRECATED(6.0, "Use EPICGAME_BUCKET_ID_ATTRIBUTE_KEY instead.") inline const FName EOSGS_BUCKET_ID_ATTRIBUTE_KEY = EPICGAME_BUCKET_ID_ATTRIBUTE_KEY;
 
 /* UE::Online */ }

@@ -94,7 +94,11 @@ void UCommonUserInfo::UpdateCachedPrivilegeResult(ECommonUserPrivilege Privilege
 				{
 					OtherContextResult = ECommonUserPrivilegeResult::Unknown;
 				}
-				break;
+
+				if (OtherContextResult != ECommonUserPrivilegeResult::Available)
+				{
+					break;
+				}
 			}
 		}
 
@@ -377,6 +381,18 @@ void UCommonUserSubsystem::CreateOnlineContexts()
 		PlatformContextInternal->AuthService = PlatformContextInternal->OnlineServices->GetAuthInterface();
 		check(PlatformContextInternal->AuthService);
 	}
+
+	// EpicGame can only log in with an external auth token, so Epic accounts log in to EpicAccount first and chain into EpicGame
+	if (DefaultContextInternal->OnlineServices->GetServicesProvider() == EOnlineServices::EpicGame && !GetGameInstance()->IsDedicatedServerInstance())
+	{
+		if (UE::Online::IOnlineServicesPtr AccountServices = GetServices(GetWorld(), EOnlineServices::EpicAccount))
+		{
+			ServiceContextInternal = new FOnlineContextCache();
+			ServiceContextInternal->OnlineServices = AccountServices;
+			ServiceContextInternal->AuthService = ServiceContextInternal->OnlineServices->GetAuthInterface();
+			check(ServiceContextInternal->AuthService);
+		}
+	}
 #endif
 
 	// Explicit external services can be set up after if needed
@@ -431,6 +447,11 @@ UCommonUserInfo* UCommonUserSubsystem::CreateLocalUserInfo(int32 LocalPlayerInde
 		if (HasSeparatePlatformContext())
 		{
 			NewUser->CachedDataMap.Add(ECommonUserOnlineContext::Platform, UCommonUserInfo::FCachedData());
+		}
+
+		if (ServiceContextInternal)
+		{
+			NewUser->CachedDataMap.Add(ECommonUserOnlineContext::Service, UCommonUserInfo::FCachedData());
 		}
 
 		LocalUserInfos.Add(LocalPlayerIndex, NewUser);
@@ -661,29 +682,27 @@ UE::Online::EOnlineServicesConnectionStatus UCommonUserSubsystem::GetConnectionS
 
 void UCommonUserSubsystem::BindOnlineDelegatesOSSv2()
 {
-	ECommonUserOnlineContext ServiceType = ResolveOnlineContext(ECommonUserOnlineContext::ServiceOrDefault);
-	ECommonUserOnlineContext PlatformType = ResolveOnlineContext(ECommonUserOnlineContext::PlatformOrDefault);
-	FOnlineContextCache* ServiceContext = GetContextCache(ServiceType);
-	FOnlineContextCache* PlatformContext = GetContextCache(PlatformType);
-	check(ServiceContext && ServiceContext->OnlineServices && PlatformContext && PlatformContext->OnlineServices);
+	check(DefaultContextInternal && DefaultContextInternal->OnlineServices);
 
-	ServiceContext->LoginStatusChangedHandle = ServiceContext->AuthService->OnLoginStatusChanged().Add(this, &ThisClass::HandleAuthLoginStatusChanged, ServiceType);
-	// Only registered when CommonUser is built with bUseOnlineSubsystemV1=false (Lyra defaults to true). Service context only - FAuthOSSAdapter never broadcasts this event.
-	ServiceContext->PendingAuthExpirationHandle = ServiceContext->AuthService->OnPendingAuthExpiration().Add(this, &ThisClass::HandleAuthPendingAuthExpiration, ServiceType);
-	if (IConnectivityPtr ConnectivityInterface = ServiceContext->OnlineServices->GetConnectivityInterface())
+	for (const ECommonUserOnlineContext Context : { ECommonUserOnlineContext::Default, ECommonUserOnlineContext::Service, ECommonUserOnlineContext::Platform })
 	{
-		ServiceContext->ConnectionStatusChangedHandle = ConnectivityInterface->OnConnectionStatusChanged().Add(this, &ThisClass::HandleNetworkConnectionStatusChanged, ServiceType);
-	}
-	CacheConnectionStatus(ServiceType);
-
-	if (ServiceType != PlatformType)
-	{
-		PlatformContext->LoginStatusChangedHandle = PlatformContext->AuthService->OnLoginStatusChanged().Add(this, &ThisClass::HandleAuthLoginStatusChanged, PlatformType);
-		if (IConnectivityPtr ConnectivityInterface = PlatformContext->OnlineServices->GetConnectivityInterface())
+		FOnlineContextCache* ContextCache = GetContextCache(Context);
+		if (!ContextCache)
 		{
-			PlatformContext->ConnectionStatusChangedHandle = ConnectivityInterface->OnConnectionStatusChanged().Add(this, &ThisClass::HandleNetworkConnectionStatusChanged, PlatformType);
+			continue;
 		}
-		CacheConnectionStatus(PlatformType);
+
+		ContextCache->LoginStatusChangedHandle = ContextCache->AuthService->OnLoginStatusChanged().Add(this, &ThisClass::HandleAuthLoginStatusChanged, Context);
+		// Not bound on the platform context: FAuthOSSAdapter never broadcasts this event.
+		if (Context != ECommonUserOnlineContext::Platform)
+		{
+			ContextCache->PendingAuthExpirationHandle = ContextCache->AuthService->OnPendingAuthExpiration().Add(this, &ThisClass::HandleAuthPendingAuthExpiration, Context);
+		}
+		if (IConnectivityPtr ConnectivityInterface = ContextCache->OnlineServices->GetConnectivityInterface())
+		{
+			ContextCache->ConnectionStatusChangedHandle = ConnectivityInterface->OnConnectionStatusChanged().Add(this, &ThisClass::HandleNetworkConnectionStatusChanged, Context);
+		}
+		CacheConnectionStatus(Context);
 	}
 	// TODO:  Controller Pairing Changed - move out of OSS and listen to CoreDelegate directly?
 }
@@ -715,14 +734,13 @@ void UCommonUserSubsystem::CacheConnectionStatus(ECommonUserOnlineContext Contex
 
 bool UCommonUserSubsystem::TransferPlatformAuthOSSv2(FOnlineContextCache* System, TSharedRef<FUserLoginRequest> Request, FPlatformUserId PlatformUser)
 {
-	IAuthPtr PlatformAuthInterface = GetOnlineAuth(ECommonUserOnlineContext::Platform);
-	if (Request->CurrentContext != ECommonUserOnlineContext::Platform
-		&& PlatformAuthInterface)
+	const ECommonUserOnlineContext AuthSourceContext = GetAuthSourceContext(Request->CurrentContext);
+	if (IAuthPtr SourceAuthInterface = GetOnlineAuth(AuthSourceContext))
 	{
 		FAuthQueryExternalAuthToken::Params Params;
-		Params.LocalAccountId = GetLocalUserNetId(PlatformUser, ECommonUserOnlineContext::Platform).GetV2();
+		Params.LocalAccountId = GetLocalUserNetId(PlatformUser, AuthSourceContext).GetV2();
 
-		PlatformAuthInterface->QueryExternalAuthToken(MoveTemp(Params))
+		SourceAuthInterface->QueryExternalAuthToken(MoveTemp(Params))
 		.OnComplete(this, [this, Request](const TOnlineResult<FAuthQueryExternalAuthToken>& Result)
 		{
 			UCommonUserInfo* UserInfo = Request->UserInfo.Get();
@@ -910,7 +928,9 @@ FString UCommonUserSubsystem::GetLocalUserNickname(FPlatformUserId PlatformUser,
 		return Identity->GetPlayerNickname(GetPlatformUserIndexForId(PlatformUser));
 	}
 #else
-	if (IAuthPtr AuthService = GetOnlineAuth(Context))
+	// The default services may have no display name (EpicGame), the service context's account has it
+	const ECommonUserOnlineContext NicknameContext = Context == ECommonUserOnlineContext::Game ? ECommonUserOnlineContext::ServiceOrDefault : Context;
+	if (IAuthPtr AuthService = GetOnlineAuth(NicknameContext))
 	{
 		if (TSharedPtr<FAccountInfo> AccountInfo = GetOnlineServiceAccountInfo(AuthService, PlatformUser))
 		{
@@ -1541,15 +1561,7 @@ void UCommonUserSubsystem::ProcessLoginRequest(TSharedRef<FUserLoginRequest> Req
 	// Figure out what context to process first
 	if (Request->CurrentContext == ECommonUserOnlineContext::Invalid)
 	{
-		// First start with platform context if this is a game login
-		if (Request->DesiredContext == ECommonUserOnlineContext::Game)
-		{
-			Request->CurrentContext = ResolveOnlineContext(ECommonUserOnlineContext::PlatformOrDefault);
-		}
-		else
-		{
-			Request->CurrentContext = ResolveOnlineContext(Request->DesiredContext);
-		}
+		Request->CurrentContext = GetNextLoginContext(ECommonUserOnlineContext::Invalid, Request->DesiredContext);
 	}
 
 	ELoginStatusType CurrentStatus = GetLocalUserLoginStatus(PlatformUser, Request->CurrentContext);
@@ -1688,12 +1700,12 @@ void UCommonUserSubsystem::ProcessLoginRequest(TSharedRef<FUserLoginRequest> Req
 		}
 		else if (Request->PrivilegeCheckState == ECommonUserAsyncTaskState::Done)
 		{
-			// If platform context done but still need to do service context, do that next
-			ECommonUserOnlineContext ResolvedDesiredContext = ResolveOnlineContext(Request->DesiredContext);
+			// If an earlier context in the login chain is done, log in to the next one
+			const ECommonUserOnlineContext NextContext = GetNextLoginContext(Request->CurrentContext, Request->DesiredContext);
 
-			if (Request->OverallLoginState == ECommonUserAsyncTaskState::Done && Request->CurrentContext != ResolvedDesiredContext)
+			if (Request->OverallLoginState == ECommonUserAsyncTaskState::Done && Request->CurrentContext != NextContext)
 			{
-				Request->CurrentContext = ResolvedDesiredContext;
+				Request->CurrentContext = NextContext;
 				Request->OverallLoginState = ECommonUserAsyncTaskState::NotStarted;
 				Request->PrivilegeCheckState = ECommonUserAsyncTaskState::NotStarted;
 				Request->TransferPlatformAuthState = ECommonUserAsyncTaskState::NotStarted;
@@ -2034,6 +2046,11 @@ void UCommonUserSubsystem::RefreshLocalUserInfo(UCommonUserInfo* UserInfo)
 		{
 			// Also update platform
 			UserInfo->UpdateCachedNetId(GetLocalUserNetId(UserInfo->PlatformUser, ECommonUserOnlineContext::Platform), ECommonUserOnlineContext::Platform);
+		}
+
+		if (ServiceContextInternal)
+		{
+			UserInfo->UpdateCachedNetId(GetLocalUserNetId(UserInfo->PlatformUser, ECommonUserOnlineContext::Service), ECommonUserOnlineContext::Service);
 		}
 	}
 }
@@ -2376,14 +2393,43 @@ ECommonUserOnlineContext UCommonUserSubsystem::ResolveOnlineContext(ECommonUserO
 
 bool UCommonUserSubsystem::HasSeparatePlatformContext() const
 {
-	ECommonUserOnlineContext ServiceType = ResolveOnlineContext(ECommonUserOnlineContext::ServiceOrDefault);
-	ECommonUserOnlineContext PlatformType = ResolveOnlineContext(ECommonUserOnlineContext::PlatformOrDefault);
+	return PlatformContextInternal != nullptr;
+}
 
-	if (ServiceType != PlatformType)
+ECommonUserOnlineContext UCommonUserSubsystem::GetNextLoginContext(ECommonUserOnlineContext CurrentContext, ECommonUserOnlineContext DesiredContext) const
+{
+	const ECommonUserOnlineContext ResolvedDesiredContext = ResolveOnlineContext(DesiredContext);
+	if (DesiredContext != ECommonUserOnlineContext::Game || CurrentContext == ResolvedDesiredContext)
 	{
-		return true;
+		return ResolvedDesiredContext;
 	}
-	return false;
+
+	if (CurrentContext == ECommonUserOnlineContext::Invalid && PlatformContextInternal)
+	{
+		return ECommonUserOnlineContext::Platform;
+	}
+
+	if (CurrentContext != ECommonUserOnlineContext::Service && ServiceContextInternal)
+	{
+		return ECommonUserOnlineContext::Service;
+	}
+
+	return ResolvedDesiredContext;
+}
+
+ECommonUserOnlineContext UCommonUserSubsystem::GetAuthSourceContext(ECommonUserOnlineContext Context) const
+{
+	if (Context == ECommonUserOnlineContext::Default && ServiceContextInternal)
+	{
+		return ECommonUserOnlineContext::Service;
+	}
+
+	if ((Context == ECommonUserOnlineContext::Default || Context == ECommonUserOnlineContext::Service) && PlatformContextInternal)
+	{
+		return ECommonUserOnlineContext::Platform;
+	}
+
+	return ECommonUserOnlineContext::Invalid;
 }
 
 void UCommonUserSubsystem::SetLocalPlayerUserInfo(ULocalPlayer* LocalPlayer, const UCommonUserInfo* UserInfo)
@@ -2644,7 +2690,7 @@ void UCommonUserSubsystem::HandleAuthLoginStatusChanged(const UE::Online::FAuthL
 		LexToString(EventParameters.LoginStatus));
 }
 
-// Active when bUseOnlineSubsystemV1=false; fires only on the non-EAS path (FAuthEOSGS arms a recovery timer when EpicAccountId is present).
+// Active when bUseOnlineSubsystemV1=false; only a context that was logged in with an external auth token can refresh it.
 void UCommonUserSubsystem::HandleAuthPendingAuthExpiration(const UE::Online::FAuthPendingAuthExpiration& EventParameters, ECommonUserOnlineContext Context)
 {
 	const FPlatformUserId PlatformUserId = EventParameters.AccountInfo->PlatformUserId;
@@ -2652,9 +2698,10 @@ void UCommonUserSubsystem::HandleAuthPendingAuthExpiration(const UE::Online::FAu
 		(int)Context,
 		*ToLogString(EventParameters.AccountInfo->AccountId));
 
-	if (!HasSeparatePlatformContext())
+	const ECommonUserOnlineContext AuthSourceContext = GetAuthSourceContext(Context);
+	if (AuthSourceContext == ECommonUserOnlineContext::Invalid)
 	{
-		UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: Service and Platform contexts are the same; no separate platform to source a refresh token from. Skipping.");
+		UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: no context to source a refresh token from for context %d. Skipping.", (int)Context);
 		return;
 	}
 
@@ -2665,17 +2712,17 @@ void UCommonUserSubsystem::HandleAuthPendingAuthExpiration(const UE::Online::FAu
 		return;
 	}
 
-	IAuthPtr PlatformAuth = GetOnlineAuth(ECommonUserOnlineContext::Platform);
-	if (!PlatformAuth)
+	IAuthPtr SourceAuth = GetOnlineAuth(AuthSourceContext);
+	if (!SourceAuth)
 	{
-		UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: platform auth interface unavailable, cannot refresh.");
+		UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: auth interface unavailable on source context %d, cannot refresh.", (int)AuthSourceContext);
 		return;
 	}
 
-	TSharedPtr<FAccountInfo> PlatformAccountInfo = GetOnlineServiceAccountInfo(PlatformAuth, PlatformUserId);
-	if (!PlatformAccountInfo)
+	TSharedPtr<FAccountInfo> SourceAccountInfo = GetOnlineServiceAccountInfo(SourceAuth, PlatformUserId);
+	if (!SourceAccountInfo)
 	{
-		UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: no platform account info for user %d.", PlatformUserId.GetInternalId());
+		UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: no account info on source context %d for user %d.", (int)AuthSourceContext, PlatformUserId.GetInternalId());
 		return;
 	}
 
@@ -2685,9 +2732,9 @@ void UCommonUserSubsystem::HandleAuthPendingAuthExpiration(const UE::Online::FAu
 	}
 
 	FAuthQueryExternalAuthToken::Params QueryParams;
-	QueryParams.LocalAccountId = PlatformAccountInfo->AccountId;
+	QueryParams.LocalAccountId = SourceAccountInfo->AccountId;
 
-	PlatformAuth->QueryExternalAuthToken(MoveTemp(QueryParams))
+	SourceAuth->QueryExternalAuthToken(MoveTemp(QueryParams))
 	.OnComplete(this, [this, PlatformUserId, Context](const TOnlineResult<FAuthQueryExternalAuthToken>& Result)
 	{
 		if (Result.IsError())

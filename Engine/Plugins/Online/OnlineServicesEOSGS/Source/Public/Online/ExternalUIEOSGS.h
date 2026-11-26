@@ -34,7 +34,7 @@ struct FExternalUIProcessDisplaySettingsUpdatedImp
 	};
 };
 
-class FExternalUIEOSGS : public FExternalUICommon
+class UE_DEPRECATED(6.0, "FExternalUIEOSGS is not used by OnlineServicesEOSGS and will be removed with it. Use FExternalUIEpicAccount from OnlineServicesEpicAccount instead.") FExternalUIEOSGS : public FExternalUICommon
 {
 public:
 	using Super = FExternalUICommon;
