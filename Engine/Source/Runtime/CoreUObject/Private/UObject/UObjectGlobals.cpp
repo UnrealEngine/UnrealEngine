@@ -3271,19 +3271,22 @@ bool SaveToTransactionBuffer(UObject* Object, bool bMarkDirty)
 	const bool bIsTransactional = Object->HasAnyFlags(RF_Transactional);
 	const bool bIsNotScriptPackage = (Object->GetOutermost()->HasAnyPackageFlags(PKG_ContainsScript) == false);
 
-	if ( GUndo && bIsTransactional && bIsNotScriptPackage)
+	if (bIsTransactional && bIsNotScriptPackage)
 	{
-		check(IsInGameThread());
+		checkf(IsInGameThread(), TEXT("GUndo belongs to the game thread and should never be accessed from anywhere else."));
 
-		// Mark the package dirty, if requested
-		if ( bMarkDirty )
+		if (GUndo)
 		{
-			Object->MarkPackageDirty();
-		}
+			// Mark the package dirty, if requested
+			if ( bMarkDirty )
+			{
+				Object->MarkPackageDirty();
+			}
 
-		// Save a copy of the object to the transactor
-		GUndo->SaveObject( Object );
-		bSavedToTransactionBuffer = true;
+			// Save a copy of the object to the transactor
+			GUndo->SaveObject( Object );
+			bSavedToTransactionBuffer = true;
+		}
 	}
 
 	return bSavedToTransactionBuffer;
