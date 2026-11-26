@@ -774,8 +774,9 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			Model->GetEmitterHandleViewModelById(EmitterId)->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
 			UNiagaraStackScriptItemGroup* const* UpdateGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleUpdateScript; });
 			UNiagaraStackScriptItemGroup* const* SpawnGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleSpawnScript; });
-			if (!TestTrue(TEXT("The open editor shows the particle spawn and update stacks"), UpdateGroup != nullptr && SpawnGroup != nullptr))
+			if (UpdateGroup == nullptr || SpawnGroup == nullptr)
 			{
+				AddError(TEXT("The open editor shows the particle spawn and update stacks"));
 				return;
 			}
 			UNiagaraStackScriptItemGroup* Update = *UpdateGroup;
