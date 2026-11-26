@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 namespace Jupiter.Controllers;
@@ -312,6 +313,8 @@ public class DataStoreController : ControllerBase
 		{
 			return Error(400, "invalid_request", "A nonempty records array is required.");
 		}
+		TelemetrySpan span = Tracer.CurrentSpan;
+		span.SetAttribute("request_count", request.Records.Length);
 		T[] records = new T[request.Records.Length];
 		DataStorePartitionKey[] keys = new DataStorePartitionKey[records.Length];
 		for (int index = 0; index < records.Length; index++)
@@ -332,13 +335,25 @@ public class DataStoreController : ControllerBase
 		DataStoreTable<T> local = _tables.GetLocalTableByType<T>();
 		bool[] changed = new bool[records.Length];
 		bool[] inserted = new bool[records.Length];
+		int insertedCount = 0;
+		int updatedCount = 0;
 		for (int index = 0; index < records.Length; index++)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			DataStoreMergeOutcome outcome = await local.MergeAsync(new KeyspaceId(keyspace), prefix, keys[index], T.WithStorageState(records[index], true), cancellationToken);
 			changed[index] = outcome != DataStoreMergeOutcome.NoOp;
 			inserted[index] = outcome == DataStoreMergeOutcome.Inserted;
+			if (outcome == DataStoreMergeOutcome.Inserted)
+			{
+				insertedCount++;
+			}
+			else if (outcome == DataStoreMergeOutcome.Updated)
+			{
+				updatedCount++;
+			}
 		}
+		span.SetAttribute("inserted_count", insertedCount);
+		span.SetAttribute("updated_count", updatedCount);
 		return Ok(new DataStoreMergeResponse { Changed = changed, Inserted = inserted });
 	}
 
