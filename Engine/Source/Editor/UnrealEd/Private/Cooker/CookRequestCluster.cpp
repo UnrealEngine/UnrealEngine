@@ -31,12 +31,12 @@
 #include "EditorDomain/EditorDomain.h"
 #include "EditorDomain/EditorDomainUtils.h"
 #include "Engine/AssetManager.h"
-#include "Engine/Level.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/Optional.h"
+#include "Misc/PackagePath.h"
 #include "Misc/RedirectCollector.h"
 #include "Misc/ReverseIterate.h"
 #include "Misc/ScopeExit.h"
@@ -3542,7 +3542,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 
 	if (InCOTFS.PackageTracker->NeverCookPackageList.Contains(PackageName))
 	{
-		if (INDEX_NONE != UE::String::FindFirst(NameBuffer, ULevel::GetExternalActorsFolderName(), 
+		if (INDEX_NONE != UE::String::FindFirst(NameBuffer, FPackagePath::GetExternalActorsFolderName(), 
 			ESearchCase::IgnoreCase) ||
 			INDEX_NONE != UE::String::FindFirst(NameBuffer, FPackagePath::GetExternalObjectsFolderName(),
 			ESearchCase::IgnoreCase))

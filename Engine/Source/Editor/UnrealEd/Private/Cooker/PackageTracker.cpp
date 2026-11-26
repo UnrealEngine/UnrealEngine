@@ -6,7 +6,7 @@
 #include "CookPackageData.h"
 #include "CookPlatformManager.h"
 #include "CookProfilingPrivate.h"
-#include "Engine/Level.h"
+#include "Misc/PackagePath.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/Package.h"
@@ -430,7 +430,7 @@ void FPackageStreamInstancedPackage::FlattenReferencer(FReadScopeLock& CalledIns
 	{
 		TStringBuilder<256> PackageNameStr(InPlace, LoadedName);
 		if (INDEX_NONE != UE::String::FindFirst(PackageNameStr,
-			ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase)
+			FPackagePath::GetExternalActorsFolderName(), ESearchCase::IgnoreCase)
 			|| INDEX_NONE != UE::String::FindFirst(PackageNameStr,
 				FPackagePath::GetExternalObjectsFolderName(), ESearchCase::IgnoreCase))
 		{
