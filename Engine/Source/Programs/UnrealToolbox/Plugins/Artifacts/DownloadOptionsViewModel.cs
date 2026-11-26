@@ -145,6 +145,9 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 		readonly IHordeClientProvider? _hordeClientProvider;
 
+		// Incremented by each refresh; refreshes run on the UI thread
+		int _refreshId;
+
 		public DownloadOptionsViewModel(Window window, DownloadSettings? settings, IHordeClientProvider? hordeClientProvider)
 		{
 			_window = window;
@@ -177,98 +180,102 @@ namespace UnrealToolbox.Plugins.Artifacts
 			return new DownloadOptions(Artifact.BaseUrl, Artifact.RefName, new DirectoryReference(OutputDir), PatchExistingData);
 		}
 
+		/// <summary>
+		/// Loads the artifact for <see cref="ArtifactUrl"/> and shows it, or shows why it could not be loaded.
+		/// </summary>
+		/// <returns>True if this refresh loaded an artifact and no later refresh has started since</returns>
 		public async Task<bool> RefreshArtifactAsync()
 		{
+			int refreshId = ++_refreshId;
 			ShowUrlSpinner = true;
+
+			(ArtifactInfo? artifact, string errorMessage) = await LoadArtifactAsync(ArtifactUrl);
+
+			// The user can pick another URL while a refresh is running; only the latest refresh may update what is shown
+			if (refreshId != _refreshId)
+			{
+				return false;
+			}
+
+			// A rejected URL must not leave the previous artifact selected for download
+			Artifact = artifact;
+			ErrorMessage = errorMessage;
+			ShowUrlSpinner = false;
+			return artifact != null;
+		}
+
+		async Task<(ArtifactInfo? Artifact, string ErrorMessage)> LoadArtifactAsync(Uri? artifactUrl)
+		{
 			try
 			{
-				Uri? artifactUrl = ArtifactUrl;
-				if (artifactUrl == null)
+				return artifactUrl switch
 				{
-					Artifact = null;
-
-					ErrorMessage = String.Empty;
-					return false;
-				}
-				else if (artifactUrl.IsFile)
-				{
-					FileReference file = new FileReference(artifactUrl.LocalPath);
-					if (!FileReference.Exists(file))
-					{
-						ErrorMessage = "Artifact descriptor not found.";
-						return false;
-					}
-
-					ArtifactDescriptor descriptor = await ArtifactDescriptor.ReadAsync(file, CancellationToken.None);
-
-					Uri? configuredServerUrl = HordeOptions.GetServerUrlFromEnvironmentOrDefault();
-					if (configuredServerUrl == null)
-					{
-						ErrorMessage = "No Horde server is configured. Configure a server before opening artifact files.";
-						return false;
-					}
-
-					if (!HordeOptions.IsSameServer(descriptor.BaseUrl, configuredServerUrl))
-					{
-						string descriptorAuthority = descriptor.BaseUrl.GetLeftPart(UriPartial.Authority);
-						string configuredAuthority = configuredServerUrl.GetLeftPart(UriPartial.Authority);
-						ErrorMessage = $"This artifact file refers to {descriptorAuthority} rather than the configured server {configuredAuthority}. Refusing to open.";
-						return false;
-					}
-
-					Artifact = new ArtifactInfo(null, descriptor.Name, descriptor.Type, null, null, descriptor.Description, descriptor.JobUrl, descriptor.Keys, descriptor.Metadata, descriptor.BaseUrl, descriptor.RefName);
-
-					ErrorMessage = String.Empty;
-					return true;
-				}
-				else
-				{
-					using IHordeClientRef? clientRef = _hordeClientProvider!.GetClientRef();
-					if (clientRef == null)
-					{
-						ErrorMessage = $"No server is configured.";
-						return false;
-					}
-
-					using HordeHttpClient httpClient = clientRef.Client.CreateHttpClient();
-
-					if (!HordeOptions.IsSameServer(artifactUrl, httpClient.BaseUrl))
-					{
-						string artifactAuthority = artifactUrl.GetLeftPart(UriPartial.Authority);
-						string clientAuthority = httpClient.BaseUrl.GetLeftPart(UriPartial.Authority);
-						ErrorMessage = $"Given url targets server {artifactAuthority} rather than configured server {clientAuthority}";
-						return false;
-					}
-
-					GetArtifactResponse response = await HordeHttpRequest.GetAsync<GetArtifactResponse>(httpClient.HttpClient, artifactUrl.PathAndQuery, CancellationToken.None);
-
-					Uri? jobUrl = null;
-					foreach (string key in response.Keys)
-					{
-						Match match = Regex.Match(key, "^job:([0-9a-fA-F]+)$");
-						if (match.Success)
-						{
-							jobUrl = new Uri(httpClient.BaseUrl, $"job/{match.Groups[1].Value}");
-							break;
-						}
-					}
-
-					Uri baseUrl = new Uri(httpClient.BaseUrl, artifactUrl.PathAndQuery);
-					Artifact = new ArtifactInfo(response.Id, response.Name.ToString(), response.Type.ToString(), response.StreamId, response.CommitId, response.Description, jobUrl, response.Keys, response.Metadata, baseUrl, "default");
-
-					ErrorMessage = String.Empty;
-					return true;
-				}
+					null => (null, String.Empty),
+					{ IsFile: true } => await ReadArtifactFileAsync(artifactUrl),
+					_ => await FetchServerArtifactAsync(artifactUrl)
+				};
 			}
 			catch (Exception ex)
 			{
-				ErrorMessage = ex.Message;
-				return false;
+				return (null, ex.Message);
 			}
-			finally
+		}
+
+		static async Task<(ArtifactInfo? Artifact, string ErrorMessage)> ReadArtifactFileAsync(Uri fileUrl)
+		{
+			FileReference file = new FileReference(fileUrl.LocalPath);
+			if (!FileReference.Exists(file))
 			{
-				ShowUrlSpinner = false;
+				return (null, "Artifact descriptor not found.");
 			}
+
+			ArtifactDescriptor descriptor = await ArtifactDescriptor.ReadAsync(file, CancellationToken.None);
+
+			Uri? configuredServerUrl = HordeOptions.GetServerUrlFromEnvironmentOrDefault();
+			if (configuredServerUrl == null)
+			{
+				return (null, "No Horde server is configured. Configure a server before opening artifact files.");
+			}
+
+			string? errorMessage = ArtifactUrls.GetDescriptorBaseUrlError(descriptor.BaseUrl, configuredServerUrl);
+			if (errorMessage != null)
+			{
+				return (null, errorMessage);
+			}
+
+			return (new ArtifactInfo(null, descriptor.Name, descriptor.Type, null, null, descriptor.Description, ArtifactUrls.SanitizeJobUrl(descriptor.JobUrl), descriptor.Keys, descriptor.Metadata, descriptor.BaseUrl, descriptor.RefName), String.Empty);
+		}
+
+		async Task<(ArtifactInfo? Artifact, string ErrorMessage)> FetchServerArtifactAsync(Uri artifactUrl)
+		{
+			using IHordeClientRef? clientRef = _hordeClientProvider!.GetClientRef();
+			if (clientRef == null)
+			{
+				return (null, "No server is configured.");
+			}
+
+			using HordeHttpClient httpClient = clientRef.Client.CreateHttpClient();
+
+			Uri? requestUrl = ArtifactUrls.GetArtifactRequestUrl(artifactUrl, httpClient.BaseUrl, out string errorMessage);
+			if (requestUrl == null)
+			{
+				return (null, errorMessage);
+			}
+
+			GetArtifactResponse response = await HordeHttpRequest.GetAsync<GetArtifactResponse>(httpClient.HttpClient, requestUrl.AbsoluteUri, CancellationToken.None);
+
+			Uri? jobUrl = null;
+			foreach (string key in response.Keys)
+			{
+				Match match = Regex.Match(key, "^job:([0-9a-fA-F]+)$");
+				if (match.Success)
+				{
+					jobUrl = new Uri(httpClient.BaseUrl, $"job/{match.Groups[1].Value}");
+					break;
+				}
+			}
+
+			return (new ArtifactInfo(response.Id, response.Name.ToString(), response.Type.ToString(), response.StreamId, response.CommitId, response.Description, jobUrl, response.Keys, response.Metadata, requestUrl, "default"), String.Empty);
 		}
 
 		public async Task<bool> SelectUrlAsync()
@@ -324,7 +331,14 @@ namespace UnrealToolbox.Plugins.Artifacts
 		{
 			if (!String.IsNullOrEmpty(ArtifactJobUrl))
 			{
-				string url = ArtifactJobUrl;
+				// Re-validate at the point of use; the URL may have come from an untrusted .uartifact file
+				Uri? jobUrl = ArtifactUrls.SanitizeJobUrl(Artifact?.JobUrl);
+				if (jobUrl == null)
+				{
+					return;
+				}
+
+				string url = jobUrl.AbsoluteUri;
 				if (OperatingSystem.IsWindows())
 				{
 					Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();

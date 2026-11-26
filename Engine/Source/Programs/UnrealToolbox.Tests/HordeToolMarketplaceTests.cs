@@ -202,7 +202,8 @@ namespace UnrealToolbox.Tests
 
 			public bool HasValidAccessToken() => AccessTokenValidityCheck?.Invoke() ?? _hasValidAccessToken;
 			public Task<TClient> CreateGrpcClientAsync<TClient>(CancellationToken cancellationToken = default) where TClient : ClientBase<TClient> => throw new NotImplementedException();
-			public HordeHttpClient CreateHttpClient() => throw new NotImplementedException();
+			public Func<HordeHttpClient>? HttpClientFactory { get; set; }
+			public HordeHttpClient CreateHttpClient() => HttpClientFactory?.Invoke() ?? throw new NotImplementedException();
 			public IStorageNamespace GetStorageNamespace(string relativePath, string? accessToken = null) => throw new NotImplementedException();
 			public IServerLogger CreateServerLogger(LogId logId, LogLevel minimumLevel = LogLevel.Information) => throw new NotImplementedException();
 		}
