@@ -14,6 +14,7 @@
 #include "ScopedTransaction.h"
 #include "SPinTypeSelector.h"
 #include "Textures/SlateIcon.h"
+#include "UAFCompilationScope.h"
 #include "UncookedOnlyUtils.h"
 #include "VariablesOutlinerEntryItem.h"
 #include "Widgets/Input/SComboButton.h"
@@ -409,20 +410,24 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 							{
 								if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
 								{
-									if (InState == ECheckBoxState::Checked)
+									if (UUAFRigVMAssetEditorData* EditorData = Entry->GetTypedOuter<UUAFRigVMAssetEditorData>())
 									{
-										FScopedTransaction Transaction(LOCTEXT("SetVariableBinding", "Set Variable Binding"));
-										Entry->SetBindingType(FAnimNextUniversalObjectLocatorBindingData::StaticStruct(), true);
-										LocatorPropertyView->GetPropertyHandle()->NotifyPostChange(EPropertyChangeType::ValueSet);
-									}
-									else if (InState == ECheckBoxState::Unchecked)
-									{
-										FScopedTransaction Transaction(LOCTEXT("ClearVariableBinding", "Clear Variable Binding"));
-										Entry->SetBindingType(nullptr, true);
-										LocatorPropertyView->GetPropertyHandle()->NotifyPostChange(EPropertyChangeType::ValueSet);
-									}
+										// Each step below notifies the asset; compile once when the toggle is done.
+										UncookedOnly::FCompilationScope CompileScope(UncookedOnly::FUtils::GetAsset(EditorData));
 
-									Entry->BroadcastModified(EAnimNextEditorDataNotifType::VariableBindingChanged);
+										if (InState == ECheckBoxState::Checked)
+										{
+											FScopedTransaction Transaction(LOCTEXT("SetVariableBinding", "Set Variable Binding"));
+											Entry->SetBindingType(FAnimNextUniversalObjectLocatorBindingData::StaticStruct(), true);
+											LocatorPropertyView->GetPropertyHandle()->NotifyPostChange(EPropertyChangeType::ValueSet);
+										}
+										else if (InState == ECheckBoxState::Unchecked)
+										{
+											FScopedTransaction Transaction(LOCTEXT("ClearVariableBinding", "Clear Variable Binding"));
+											Entry->SetBindingType(nullptr, true);
+											LocatorPropertyView->GetPropertyHandle()->NotifyPostChange(EPropertyChangeType::ValueSet);
+										}
+									}
 								}
 							})
 					];
