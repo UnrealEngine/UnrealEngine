@@ -4,6 +4,7 @@
 
 #include "Containers/BackgroundableTicker.h"
 #include "EOSShared.h"
+#include "HAL/IConsoleManager.h"
 #include "IEOSSDKManager.h"
 #include "Misc/CommandLine.h"
 #include "Online/AuthErrors.h"
@@ -22,12 +23,6 @@ namespace UE::Online
     using FPlatformEOSAuthLoginOptions = FEOSAuthLoginOptionsCommon;
 }
 #endif
-
-TAutoConsoleVariable<bool> CVarEnableExternalAuthUserAuthToken (
-	TEXT("Online.EOS.EnableExternalAuthUserAuthToken"),
-	false,
-	TEXT("Configures GetExternalAuthTokenImpl to use EOS_Auth_CopyUserAuthToken when true, and EOS_Auth_CopyIdToken when false."),
-	ECVF_Default);
 
 #include "eos_auth.h"
 #include "eos_connect.h"
@@ -997,7 +992,8 @@ TFuture<TDefaultErrorResult<FAuthLogoutEASImpl>> FAuthEOSGS::LogoutEASImpl(const
 
 TDefaultErrorResult<FAuthGetExternalAuthTokenImpl> FAuthEOSGS::GetExternalAuthTokenImpl(const FAuthGetExternalAuthTokenImpl::Params& Params)
 {
-	if (CVarEnableExternalAuthUserAuthToken.GetValueOnGameThread())
+	const IConsoleVariable* CVarEnableExternalAuthUserAuthToken = IConsoleManager::Get().FindConsoleVariable(TEXT("Online.EOS.EnableExternalAuthUserAuthToken"));
+	if (CVarEnableExternalAuthUserAuthToken && CVarEnableExternalAuthUserAuthToken->GetBool())
 	{
 		EOS_Auth_CopyUserAuthTokenOptions Options = {};
 		Options.ApiVersion = 1;

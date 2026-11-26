@@ -2,10 +2,22 @@
 
 #include "Online/OnlineServicesEpicCommon.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Online/OnlineServicesEpicCommonPlatformFactory.h"
 #include "Online/OnlineServicesLog.h"
 
 namespace UE::Online {
+
+namespace
+{
+// Registered here so OnlineServicesEpicAccount and OnlineServicesEOSGS, which read it by name, find it whichever of them is loaded.
+bool bEnableExternalAuthUserAuthToken = false;
+FAutoConsoleVariableRef CVarEnableExternalAuthUserAuthToken(
+	TEXT("Online.EOS.EnableExternalAuthUserAuthToken"),
+	bEnableExternalAuthUserAuthToken,
+	TEXT("Configures GetExternalAuthTokenImpl to use EOS_Auth_CopyUserAuthToken when true, and EOS_Auth_CopyIdToken when false."),
+	ECVF_Default);
+}
 
 #define UE_ONLINE_EOS_KEY_NAME_FAST_TICK_LOCK TEXT("FastTickLock")
 
