@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CookConfigAccessTracker.h"
+#include "Cooker/CookConfigAccessTracker.h"
 
 #if UE_WITH_CONFIG_TRACKING
 
 #include "Algo/Unique.h"
 #include "Algo/Sort.h"
 #include "Async/UniqueLock.h"
-#include "CookOnTheSide/CookLog.h"
+#include "Cooker/CookLog.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CString.h"
@@ -25,6 +25,11 @@ namespace UE::ConfigAccessTracking
 {
 
 FCookConfigAccessTracker FCookConfigAccessTracker::Singleton;
+
+FCookConfigAccessTracker& FCookConfigAccessTracker::Get()
+{
+	return Singleton;
+}
 
 TStringBuilder<256> ToString(FNameEntryId FileName, FNameEntryId SectionName, FMinimalName ValueName)
 {

@@ -12,6 +12,8 @@
 struct FAssetData;
 class ITargetPlatform;
 
+#define UE_API COOKER_API
+
 namespace UE::CookAssetRegistryAccessTracker
 {
 	struct FRecord
@@ -25,19 +27,19 @@ namespace UE::CookAssetRegistryAccessTracker
 		*/
 		bool bAddPackageDependencies = false;
 
-		bool operator==(const FRecord& Other) const;
-		bool operator<(const FRecord& Other) const;
+		UE_API bool operator==(const FRecord& Other) const;
+		UE_API bool operator<(const FRecord& Other) const;
 	};
 
 	class FCookAssetRegistryAccessTracker : public FNoncopyable
 	{
 	public:
-		static FCookAssetRegistryAccessTracker& Get();
+		UE_API static FCookAssetRegistryAccessTracker& Get();
 
-		void Init();
-		void Shutdown();
+		UE_API void Init();
+		UE_API void Shutdown();
 
-		TArray<FRecord> GetRecords(const FName& PackageName, const ITargetPlatform* Platform) const;
+		UE_API TArray<FRecord> GetRecords(const FName& PackageName, const ITargetPlatform* Platform) const;
 
 	private:
 		FCookAssetRegistryAccessTracker();
@@ -57,3 +59,5 @@ namespace UE::CookAssetRegistryAccessTracker
 		bool bEnabled = false;
 	};
 }
+
+#undef UE_API

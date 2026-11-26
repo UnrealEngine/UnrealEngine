@@ -7,7 +7,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Cooker/CookAssetRegistryAccessTracker_AddPackageDep.h"
 #include "Cooker/CookAssetRegistryAccessTracker_IgnoreScope.h"
-#include "CookOnTheSide/CookLog.h"
+#include "Cooker/CookLog.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/PackageAccessTracking.h"
 

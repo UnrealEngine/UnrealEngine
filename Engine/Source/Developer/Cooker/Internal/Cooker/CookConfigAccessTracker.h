@@ -26,6 +26,8 @@
 
 #if UE_WITH_CONFIG_TRACKING
 
+#define UE_API COOKER_API
+
 namespace UE::ConfigAccessTracking
 {
 
@@ -36,35 +38,35 @@ namespace UE::ConfigAccessTracking
 class FCookConfigAccessTracker: public FNoncopyable
 {
 public:
-	static FCookConfigAccessTracker& Get() { return Singleton; }
+	UE_API static FCookConfigAccessTracker& Get();
 
-	void Disable();
-	bool IsEnabled() const;
-	void DumpStats() const;
+	UE_API void Disable();
+	UE_API bool IsEnabled() const;
+	UE_API void DumpStats() const;
 	/**
 	 * Get records requested for the given package and given platform, including RequestingPlatform=nullptr.
 	 * Returned records are SORTED by FConfigAccessData::operator<.
 	 */
-	TArray<FConfigAccessData> GetPackageRecords(FName ReferencerPackage, const ITargetPlatform* TargetPlatform) const;
+	UE_API TArray<FConfigAccessData> GetPackageRecords(FName ReferencerPackage, const ITargetPlatform* TargetPlatform) const;
 	/**
 	 * Get records for all requesting packages, including records not associated with a package.
 	 * Returned records are SORTED by FConfigAccessData::operator<.
 	 */
-	TArray<FConfigAccessData> GetCookRecords() const;
+	UE_API TArray<FConfigAccessData> GetCookRecords() const;
 	/**
 	 * Get records requested for all requesting packages, including records not associated with a package,
 	 * but filtered by the given TargetPlatform. Includes records requested with no RequestingPlatform.
 	 * TargetPlatform==nullptr returns only records requested with no RequestingPlatform.
 	 * Returned records are SORTED by FConfigAccessData::operator<.
 	 */
-	TArray<FConfigAccessData> GetCookRecords(const ITargetPlatform* TargetPlatform) const;
+	UE_API TArray<FConfigAccessData> GetCookRecords(const ITargetPlatform* TargetPlatform) const;
 	/** Add a record as if requested by the given package, or not associated with a package if PackageName.IsNone(). */
-	void AddRecord(FName PackageName, const FConfigAccessData& Data);
+	UE_API void AddRecord(FName PackageName, const FConfigAccessData& Data);
 
 	/** Lookup in GConfig, LoadConfigFile, or in already-cached values a value indicated by an FConfigAccessData. */
-	FString GetValue(const FConfigAccessData& AccessData);
+	UE_API FString GetValue(const FConfigAccessData& AccessData);
 	/** Unmarshal a FConfigAccessData.FullPathToString string back to an FConfigAccessData and lookup its value. */
-	FString GetValue(FStringView AccessDataFullPath);
+	UE_API FString GetValue(FStringView AccessDataFullPath);
 
 private:
 	FCookConfigAccessTracker();
@@ -102,10 +104,10 @@ private:
  * @param Buffer FConfigFile Buffer that will hold the result if LoadConfigFile was called
  * @param The discovered configfile, or nullptr.
  */
-const FConfigFile* FindOrLoadConfigFile(const FConfigAccessData& AccessData, FConfigFile& Buffer);
+UE_API const FConfigFile* FindOrLoadConfigFile(const FConfigAccessData& AccessData, FConfigFile& Buffer);
 
 /** Return whether LoadType is a type that can be loaded by FindOrLoadConfigFile. */
-bool IsLoadableLoadType(ELoadType LoadType);
+UE_API bool IsLoadableLoadType(ELoadType LoadType);
 
 } // namespace UE::ConfigAccessTracking
 
@@ -119,13 +121,15 @@ public:
 	virtual FGuid GetMessageType() const override { return MessageType; }
 	virtual const TCHAR* GetDebugName() const override { return TEXT("FConfigAccessTrackingCollector"); }
 
-	virtual void ClientTick(UE::Cook::FMPCollectorClientTickContext& Context) override;
-	virtual void ServerReceiveMessage(UE::Cook::FMPCollectorServerMessageContext& Context,
+	UE_API virtual void ClientTick(UE::Cook::FMPCollectorClientTickContext& Context) override;
+	UE_API virtual void ServerReceiveMessage(UE::Cook::FMPCollectorServerMessageContext& Context,
 		FCbObjectView Message) override;
 
-	static FGuid MessageType;
+	UE_API static FGuid MessageType;
 };
 
 }
+
+#undef UE_API
 
 #endif // #if UE_WITH_CONFIG_TRACKING

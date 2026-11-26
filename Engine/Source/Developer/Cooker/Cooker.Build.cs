@@ -16,6 +16,8 @@ public class Cooker : ModuleRules
 			"SandboxFile",
 		]);
 
+		PublicIncludePathModuleNames.Add("TargetPlatform");
+
 		PrivateDependencyModuleNames.AddRange([
 			"Projects",
 			"Sockets",
