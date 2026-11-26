@@ -895,6 +895,16 @@ bool RunRevisionSynchronizePreview(
 	FString& OutSyncedRevisionId
 );
 
+bool RunRevisionTreeWalk(
+	const FString& InRepositoryRoot,
+	const FString& InRevision,
+	const TArray<FString>& InDirectories,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	TSet<FString>& OutAffectedFiles
+);
+
 DECLARE_DELEGATE_ThreeParams(FOnEvent, const FString& /*InCorrelationId*/, const FString& /*EventType*/, const FString& /*EventData*/);
 
 bool RunInvoke(

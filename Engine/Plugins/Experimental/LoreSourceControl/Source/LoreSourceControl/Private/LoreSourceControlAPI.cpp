@@ -22,6 +22,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
 #include "PlatformHttp.h"
 #include "LoreCoreAPI.h"
 #include "LoreArgs.h"
@@ -6389,11 +6390,12 @@ bool RunRepositoryStatus(
 	TSet<FString> Unstaged;
 	TSet<FString> Files;
 	TSet<FString> Directories;
+	TSet<FString> DirectoriesDeleted;
 
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__), InFiles.Num());
 
-		const auto HandlerRepositoryStatusFile = [&InRepositoryRoot, &DateTimeNow, &States, &Unstaged, &Files, &Directories](FLoreRepositoryStatusFileEventDataView Event)
+		const auto HandlerRepositoryStatusFile = [&InRepositoryRoot, &DateTimeNow, &States, &Unstaged, &Files, &Directories, &DirectoriesDeleted](FLoreRepositoryStatusFileEventDataView Event)
 		{
 			const FString AbsolutePath = ToPath(InRepositoryRoot, Event.GetPath());
 
@@ -6431,9 +6433,14 @@ bool RunRepositoryStatus(
 			}
 
 			const bool bIsDirectory = (Event.GetType() == LORE_NODE_TYPE_DIRECTORY);
+			const bool bIsDelete = (Event.GetAction() == LORE_FILE_ACTION_DELETE);
 			if (bIsDirectory)
 			{
 				Directories.Emplace(AbsolutePath);
+			}
+			if (bIsDirectory && bIsDelete)
+			{
+				DirectoriesDeleted.Emplace(AbsolutePath);
 			}
 		};
 
@@ -6507,6 +6514,38 @@ bool RunRepositoryStatus(
 			if (Directories.Num() > 0)
 			{
 				UpdateDirectoryChangesCache(InRepositoryRoot, Directories, Directories);
+			}
+		}
+	}
+
+	// Unless it scans, Lore reports a deleted directory as one entry; report the files it held as well.
+	if (!bScan && DirectoriesDeleted.Num() > 0)
+	{
+		const FString CurrentRevisionId = LoreSourceControlCached::GetCurrentRevisionId(InRepositoryRoot);
+
+		TSet<FString> DeletedFiles;
+		if (!RunRevisionTreeWalk(InRepositoryRoot, CurrentRevisionId, DirectoriesDeleted.Array(), OutMessages, OutWarnings, OutErrors, DeletedFiles))
+		{
+			return false;
+		}
+
+		// A scan of the files themselves reports each one with its staged and dirty flags, and is quick, as their directory is gone.
+		if (DeletedFiles.Num() > 0)
+		{
+			TArray<FString> Parameters;
+			Parameters.Add(TEXT("--scan"));
+			Parameters.Add(TEXT("--skip-lock-status"));
+			Parameters.Add(TEXT("--skip-head-status"));
+
+			TArray<FLoreSourceControlState> DeletedStates;
+			if (!RunRepositoryStatus(InRepositoryRoot, Parameters, DeletedFiles.Array(), OutMessages, OutWarnings, OutErrors, DeletedStates))
+			{
+				return false;
+			}
+
+			for (FLoreSourceControlState& State : DeletedStates)
+			{
+				States.Emplace(State.GetFilename(), MoveTemp(State));
 			}
 		}
 	}
@@ -6869,12 +6908,14 @@ bool RunRepositoryStatusStaged(
 {
 	using namespace Helpers;
 
+	TSet<FString> DirectoriesDeleted;
+
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
 		FRepositoryStatusRevisionCache RevisionCache;
 
-		const auto Handler = [&InRepositoryRoot, &OutFiles, &OutDirectories, &RevisionCache](FLoreEventView Event, uint64 UserContext)
+		const auto Handler = [&InRepositoryRoot, &OutFiles, &OutDirectories, &DirectoriesDeleted, &RevisionCache](FLoreEventView Event, uint64 UserContext)
 		{
 			if (FLoreRepositoryStatusRevisionEventDataView RevisionEvent = Event.AsRepositoryStatusRevision())
 			{
@@ -6894,9 +6935,14 @@ bool RunRepositoryStatusStaged(
 					}
 
 					const bool bIsDirectory = (RepositoryEvent.GetType() == LORE_NODE_TYPE_DIRECTORY);
+					const bool bIsDelete = (RepositoryEvent.GetAction() == LORE_FILE_ACTION_DELETE);
 					if (bIsDirectory)
 					{
 						OutDirectories.Emplace(AbsolutePath);
+					}
+					if (bIsDirectory && bIsDelete)
+					{
+						DirectoriesDeleted.Emplace(AbsolutePath);
 					}
 				}
 			}
@@ -6925,14 +6971,26 @@ bool RunRepositoryStatusStaged(
 			return false;
 		}
 
-		if (OutFiles.Num() > 0)
-		{
-			UpdateUnsavedChangesCache(InRepositoryRoot, OutFiles, OutFiles);
-		}
 		if (OutDirectories.Num() > 0)
 		{
 			UpdateDirectoryChangesCache(InRepositoryRoot, OutDirectories, OutDirectories);
 		}
+	}
+
+	// Lore reports a staged deleted directory as one entry; report the files it held as well.
+	if (DirectoriesDeleted.Num() > 0)
+	{
+		const FString CurrentRevisionId = LoreSourceControlCached::GetCurrentRevisionId(InRepositoryRoot);
+
+		if (!RunRevisionTreeWalk(InRepositoryRoot, CurrentRevisionId, DirectoriesDeleted.Array(), OutMessages, OutWarnings, OutErrors, OutFiles))
+		{
+			return false;
+		}
+	}
+
+	if (OutFiles.Num() > 0)
+	{
+		UpdateUnsavedChangesCache(InRepositoryRoot, OutFiles, OutFiles);
 	}
 
 	return true;
@@ -7777,6 +7835,268 @@ bool RunRevisionSynchronizePreview(
 		Swap(OutSizes, Sizes);
 
 		OutSyncedRevisionId = RevisionId;
+	}
+
+	return true;
+}
+
+bool RunRevisionTreeWalk(
+	const FString& InRepositoryRoot,
+	const FString& InRevision,
+	const TArray<FString>& InDirectories,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	TSet<FString>& OutAffectedFiles)
+{
+	using namespace Helpers;
+
+	static constexpr lore_node_id_t InvalidNodeId = 0xFFFFFFFF;
+
+	{
+		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__), InDirectories.Num());
+
+		const FLoreRepositoryId Repository(LoreSourceControlCached::GetLocalRepositoryId(InRepositoryRoot));
+		const FLoreHash Revision(InRevision);
+		if (Repository.IsZero() || Revision.IsZero())
+		{
+			OutErrors.Add(FText::Format(LOCTEXT("RevisionTreeWalkUnknown", "Cannot list the files of revision '{0}', the repository or the revision is unknown."), FText::FromString(InRevision)).ToString());
+			return false;
+		}
+
+		const auto AppendResult = [&OutMessages, &OutWarnings, &OutErrors](FLoreResult& InResult) -> bool
+		{
+			OutMessages.Append(MoveTemp(InResult.Messages));
+			OutWarnings.Append(MoveTemp(InResult.Warnings));
+			OutErrors.Append(MoveTemp(InResult.Errors));
+
+			return InResult.IsSuccess();
+		};
+
+		// The workspace's own store holds the trees of the revisions it was at.
+		FLoreStore Store;
+		{
+			const auto Handler = [&Store](FLoreEventView Event, uint64 UserContext)
+			{
+				if (FLoreStorageOpenedEventDataView OpenedEvent = Event.AsStorageOpened())
+				{
+					Store = FLoreStore(OpenedEvent.GetHandleId());
+				}
+			};
+
+			const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+
+			FLoreStorageOpenArgs Args{};
+			Args.SetRepositoryPath(InRepositoryRoot);
+
+			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
+
+			FLoreResult Result = LoreCore::LoreStorageOpen(Globals, Args, Callback);
+			if (!AppendResult(Result) || !Store.IsValid())
+			{
+				return false;
+			}
+		}
+
+		ON_SCOPE_EXIT
+		{
+			const auto Handler = [](FLoreEventView Event, uint64 UserContext)
+			{
+			};
+
+			const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+
+			FLoreStorageCloseArgs Args{};
+			Args.SetHandle(Store);
+
+			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
+
+			FLoreResult Result = LoreCore::LoreStorageClose(Globals, Args, Callback);
+			AppendResult(Result);
+		};
+
+		FLoreRevisionTree Tree;
+		{
+			const auto Handler = [&Tree](FLoreEventView Event, uint64 UserContext)
+			{
+				if (FLoreRevisionTreeLoadedEventDataView LoadedEvent = Event.AsRevisionTreeLoaded())
+				{
+					Tree = FLoreRevisionTree(LoadedEvent.GetHandleId());
+				}
+			};
+
+			const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+
+			FLoreRevisionTreeLoadArgs Args{};
+			Args
+				.SetStore(Store)
+				.SetRepository(Repository)
+				.SetRevisionHash(Revision);
+
+			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
+
+			FLoreResult Result = LoreCore::LoreRevisionTreeLoad(Globals, Args, Callback);
+			if (!AppendResult(Result) || !Tree.IsValid())
+			{
+				return false;
+			}
+		}
+
+		// Release the tree before the store closes.
+		ON_SCOPE_EXIT
+		{
+			const auto Handler = [](FLoreEventView Event, uint64 UserContext)
+			{
+			};
+
+			const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+
+			FLoreRevisionTreeCloseArgs Args{};
+			Args.SetHandle(Tree);
+
+			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
+
+			FLoreResult Result = LoreCore::LoreRevisionTreeClose(Globals, Args, Callback);
+			AppendResult(Result);
+		};
+
+		// Paths in the tree are relative to the repository root.
+		FString RootDirectory = InRepositoryRoot;
+		if (!RootDirectory.EndsWith(TEXT("/")))
+		{
+			RootDirectory += TEXT("/");
+		}
+
+		// Directory nodes left to list, with their paths in the tree.
+		TArray<TPair<lore_node_id_t, FString>> PendingDirectories;
+
+		for (const FString& Directory : InDirectories)
+		{
+			// Lore also reports the directories below a deleted one; those are walked with it.
+			bool bBelowOther = false;
+			for (const FString& Other : InDirectories)
+			{
+				if (!FPathViews::Equals(Other, Directory) && FPathViews::IsParentPathOf(Other, Directory))
+				{
+					bBelowOther = true;
+					break;
+				}
+			}
+
+			if (bBelowOther)
+			{
+				continue;
+			}
+
+			FString RelativePath = Directory;
+			if (!FPaths::IsUnderDirectory(Directory, InRepositoryRoot) || !FPaths::MakePathRelativeTo(RelativePath, *RootDirectory))
+			{
+				continue;
+			}
+
+			lore_error_code_t ErrorCode = LORE_ERROR_CODE_INTERNAL;
+			lore_node_id_t NodeId = InvalidNodeId;
+			bool bInOtherRepository = false;
+
+			const auto Handler = [&Repository, &ErrorCode, &NodeId, &bInOtherRepository](FLoreEventView Event, uint64 UserContext)
+			{
+				if (FLoreRevisionTreeResolvePathCompleteEventDataView ResolveEvent = Event.AsRevisionTreeResolvePathComplete())
+				{
+					ErrorCode = ResolveEvent.GetErrorCode();
+					NodeId = ResolveEvent.GetNodeId();
+					bInOtherRepository = ResolveEvent.GetRepository() != Repository;
+				}
+			};
+
+			const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+
+			FLoreRevisionTreeResolvePathArgs Args{};
+			Args
+				.SetHandle(Tree)
+				.SetPath(RelativePath);
+
+			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
+
+			FLoreResult Result = LoreCore::LoreRevisionTreeResolvePath(Globals, Args, Callback);
+
+			// A path the revision doesn't hold fails the call with invalid arguments; it holds no files then.
+			if (ErrorCode == LORE_ERROR_CODE_INVALID_ARGUMENTS)
+			{
+				continue;
+			}
+
+			if (!AppendResult(Result) || ErrorCode != LORE_ERROR_CODE_NONE)
+			{
+				return false;
+			}
+
+			// The node ids of a linked repository don't belong to this tree.
+			if (bInOtherRepository)
+			{
+				continue;
+			}
+
+			PendingDirectories.Emplace(NodeId, MoveTemp(RelativePath));
+		}
+
+		struct FChild
+		{
+			lore_node_id_t NodeId = InvalidNodeId;
+			uint32 Kind = LORE_NODE_TYPE_DIRECTORY;
+			FString Name;
+		};
+
+		TArray<FChild> Children;
+
+		while (PendingDirectories.Num() > 0)
+		{
+			const TPair<lore_node_id_t, FString> Pending = PendingDirectories.Pop(EAllowShrinking::No);
+
+			Children.Reset();
+
+			lore_error_code_t ErrorCode = LORE_ERROR_CODE_INTERNAL;
+
+			const auto Handler = [&Children, &ErrorCode](FLoreEventView Event, uint64 UserContext)
+			{
+				if (FLoreRevisionTreeListChildrenBeginEventDataView BeginEvent = Event.AsRevisionTreeListChildrenBegin())
+				{
+					ErrorCode = BeginEvent.GetErrorCode();
+				}
+				else if (FLoreRevisionTreeChildEventDataView ChildEvent = Event.AsRevisionTreeChild())
+				{
+					Children.Add({ ChildEvent.GetNodeId(), ChildEvent.GetKind(), ChildEvent.GetName().ToString() });
+				}
+			};
+
+			const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+
+			FLoreRevisionTreeListChildrenArgs Args{};
+			Args
+				.SetHandle(Tree)
+				.SetParentNodeId(Pending.Key);
+
+			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
+
+			FLoreResult Result = LoreCore::LoreRevisionTreeListChildren(Globals, Args, Callback);
+			if (!AppendResult(Result) || ErrorCode != LORE_ERROR_CODE_NONE)
+			{
+				return false;
+			}
+
+			for (FChild& Child : Children)
+			{
+				FString ChildPath = Pending.Value.IsEmpty() ? MoveTemp(Child.Name) : Pending.Value / Child.Name;
+
+				if (Child.Kind == LORE_NODE_TYPE_FILE)
+				{
+					OutAffectedFiles.Emplace(ToPath(InRepositoryRoot, ChildPath));
+				}
+				else if (Child.Kind == LORE_NODE_TYPE_DIRECTORY)
+				{
+					PendingDirectories.Emplace(Child.NodeId, MoveTemp(ChildPath));
+				}
+			}
+		}
 	}
 
 	return true;
