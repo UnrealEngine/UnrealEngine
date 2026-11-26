@@ -84,6 +84,7 @@ public:
     void DestroyClientReplica(FVersePredictsNode Node, int64 Handle);
     static void DestroyClientReplicaNow(FVersePredictsNode Node, int64 Handle);
     void RegisterWithPredicts() { VersePredicts().ServerRegisterObject(nullptr, this); }
+    void UnregisterFromPredicts() { VersePredicts().ServerUnregisterObject(this); }
     bool IsPredictsRegistered() const { return VersePredicts().IsObjectRegistered(this); }
     int64 RelevancyFollowerCount() { return VersePredicts().DebugNumRelevancyFollowers(this); }
 

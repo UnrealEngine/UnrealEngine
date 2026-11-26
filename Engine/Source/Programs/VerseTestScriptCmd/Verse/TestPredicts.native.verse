@@ -32,6 +32,7 @@ TestPredictsManagedObjects<public> := module:
         RetireIrisHandle<public><native>()<transacts>:void
         AsyncStopIrisReplication<public><native>()<transacts>:void
         RegisterWithPredicts<public><native>()<transacts>:void
+        UnregisterFromPredicts<public><native>()<transacts>:void
         IsPredictsRegistered<public><native>()<transacts>:logic
         RelevancyFollowerCount<public><native>()<transacts>:int
         Crash<public><native>()<predicts>:void
