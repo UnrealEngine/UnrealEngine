@@ -220,7 +220,7 @@ namespace UE::SceneGraphEditorUtil
 	ENTITYEDITOR_API bool CanDuplicateEntity(TNotNull<const verse::entity*> Entity, FText* OutError = nullptr);
 
 	/**
-	 * @return true if this entity is a prefab instance with an override from the base prefab 
+	 * @return true if overrides are enabled for this entity. It does not test for an actual override.
 	 */
 	bool HasPrefabOverride(TNotNull<const verse::entity*> Entity);
 

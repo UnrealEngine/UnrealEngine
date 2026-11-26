@@ -10,7 +10,6 @@
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementTransformColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -31,7 +30,6 @@
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Placeholders/PlaceholderUtils.h"
-#include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/OverridableManager.h"
@@ -872,35 +870,7 @@ void UEntitySyncQueries::SetupQueries_SyncTypeInfoName(UE::Editor::DataStorage::
 void UEntitySyncQueries::SetupQueries_SyncPrefabOverride(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	using namespace verse;
-	using namespace EntitySyncQueriesLocals;
 
-	FOverridableManager& OverridableManager = FOverridableManager::Get();
-
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Update Prefab Override"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-				.SetExecutionMode(EExecutionMode::GameThread),
-			[&OverridableManager](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
-			{
-				if (entity* Entity = Cast<entity>(ObjectColumn.Object.Get()))
-				{
-					if (OverridableManager.IsEnabled(Entity)) // Make sure overrides are enabled for this entity
-					{
-						const EOverriddenState OverriddenState = OverridableManager.GetOverriddenState(Entity, &UE::PropertyVisibility::ConsiderPropertyForOverriddenState);
-						Context.AddColumn(Row, FObjectOverrideColumn{ .OverriddenState = OverriddenState });
-						return;
-					}
-
-					// If this entity doesn't have overrides, remove the column
-					Context.RemoveColumns<FObjectOverrideColumn>(Row);
-				}
-			})
-		.Where()
-			.All<FEntityTag, FTypedElementSyncFromWorldTag>()
-		.Compile());
-	
 	// Columns are rebuilt after the update (RefreshUserFacingOverrides), when the children's columns are current.
 	DataStorage.RegisterQuery(
 		Select(

@@ -19,7 +19,6 @@
 #include "Editor/UnrealEdEngine.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementUObjectColumn
-#include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
@@ -854,18 +853,7 @@ bool UE::SceneGraphEditorUtil::CanDuplicateEntity(TNotNull<const verse::entity*>
 
 bool UE::SceneGraphEditorUtil::HasPrefabOverride(TNotNull<const verse::entity*> Entity)
 {
-	using namespace UE::Editor::DataStorage;
-	const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	const ICompatibilityProvider* DataStorageCompatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-	if (!ensure(DataStorageCompatibility && DataStorage))
-	{
-		return false;
-	}
-
-	// Find the relevant row and see if it has the FObjectOverrideColumn.
-	UE::Editor::DataStorage::RowHandle CorrespondingRow = DataStorageCompatibility->FindRowWithCompatibleObject(Entity);
-	return CorrespondingRow != UE::Editor::DataStorage::InvalidRowHandle
-		&& DataStorage->HasColumns<FObjectOverrideColumn>(CorrespondingRow);
+	return FOverridableManager::Get().IsEnabled(Entity);
 }
 
 void UE::SceneGraphEditorUtil::PushPrefabOverrides(TNotNull<const verse::entity*> Entity)
