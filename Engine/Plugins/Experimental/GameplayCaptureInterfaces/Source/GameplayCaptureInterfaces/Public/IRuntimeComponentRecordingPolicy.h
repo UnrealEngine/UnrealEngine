@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Features/IModularFeature.h"
 #include "UObject/NameTypes.h"
 
@@ -69,4 +70,9 @@ public:
 	 * while aiming, which would otherwise be imported off the hands.
 	 */
 	virtual void GetActorsWithIgnoredAttachOffset(const UWorld& World, TArray<const AActor*>& OutActors) const {}
+
+	/**
+	 * Called once per recorded sample with the actors that were recorded on it, right after they were sampled.
+	 */
+	virtual void OnActorsRecorded(const UWorld& World, TConstArrayView<AActor*> RecordedActors) const {}
 };
