@@ -979,14 +979,15 @@ UE::Net::Private::FStartReplicatingNetObjectResult UObjectReplicationBridge::Sta
 		*Instance->GetName()
 	);
 
-	// Attach the instance and bind the instance protocol to dirty tracking
-	constexpr bool bBindInstanceProtocol = true;
-	InternalAttachInstanceToNetRefHandle(RefHandle, bBindInstanceProtocol, InstanceProtocol.Get(), Instance, NetHandle);
-#if WITH_PUSH_MODEL
-	SetNetPushIdOnInstance(InstanceProtocol.Get(), NetHandle);
-#endif
-
 	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
+
+	// Attach the instance, set push ids on its owners and bind the instance protocol
+	constexpr bool bBindInstanceProtocol = true;
+	if (!InternalAttachInstanceToNetRefHandle(RefHandle, bBindInstanceProtocol, InstanceProtocol.Get(), Instance, NetHandle))
+	{
+		InternalDestroyNetObject(InternalReplicationIndex);
+		return FStartReplicatingNetObjectResult();
+	}
 
 	check(NetFactoryId != InvalidNetObjectFactoryId);
 	NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).NetFactoryId = NetFactoryId;
@@ -2854,21 +2855,6 @@ void UObjectReplicationBridge::NetFlushDormantObject(FNetRefHandle Handle)
 
 	// Mark the object dirty in order to trigger an update of its WorldLocation and to accumulate dirty flags for when he comes back out of dormancy.
 	ReplicationSystem->MarkDirty(Handle);
-}
-
-void UObjectReplicationBridge::SetNetPushIdOnInstance(UE::Net::FReplicationInstanceProtocol* InstanceProtocol, FNetHandle NetHandle)
-{
-#if WITH_PUSH_MODEL
-	using namespace UE::Net;
-
-	// Set push ID only if any state supports it. If no state supports it then we might crash if setting the ID.
-	if (EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness))
-	{
-		const Private::FNetPushObjectHandle PushHandle(NetHandle);
-		TArrayView<const FReplicationFragment* const> Fragments(InstanceProtocol->Fragments, InstanceProtocol->FragmentCount);
-		SetNetPushIdOnFragments(Fragments, PushHandle);
-	}
-#endif
 }
 
 bool UObjectReplicationBridge::GetClassPollFrequency(const UClass* Class, float& OutPollFrequency) const

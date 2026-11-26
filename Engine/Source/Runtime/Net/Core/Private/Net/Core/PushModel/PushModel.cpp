@@ -6,6 +6,7 @@
 
 #include "HAL/IConsoleManager.h"
 #include "Algo/Sort.h"
+#include "Net/Core/DirtyNetObjectTracker/NetSlotDirtyTracker.h"
 
 #include "Types/PushModelUtils.h"
 #include "Types/PushModelPerObjectState.h"
@@ -468,8 +469,18 @@ namespace UEPushModelPrivate
 	{
 		if (ObjectId.IsIrisId())
 		{
-			// Assume the delegate is bound. If it isn't we have an invalid ID, which is a bug that needs to be tracked down.
-			IrisMarkPropertyDirtyDelegate.Execute(Object, ObjectId.GetIrisPushObjectId(), RepIndex);
+			const UE::Net::FNetSlotDirtyTracker::FMarkState MarkState = UE::Net::FNetSlotDirtyTracker::GetMarkState();
+			if (MarkState.IsEnabled())
+			{
+				// Replicated state must not change while a replication system polls and sends it. The mark is still delivered by the next update.
+				ensureMsgf(!MarkState.IsReadOnly(), TEXT("MarkPropertyDirty was called for %s while the dirty list was set to read-only."), *GetNameSafe(Object));
+				UE::Net::PushModelDirtySlot::MarkDirty(ObjectId.GetIrisPushObjectId(), static_cast<uint32>(RepIndex));
+			}
+			else
+			{
+				// Assume the delegate is bound. If it isn't we have an invalid ID, which is a bug that needs to be tracked down.
+				IrisMarkPropertyDirtyDelegate.Execute(Object, ObjectId.GetIrisPushObjectId(), RepIndex);
+			}
 		}
 		else
 		{
@@ -481,7 +492,16 @@ namespace UEPushModelPrivate
 	{
 		if (ObjectId.IsIrisId())
 		{
-			IrisMarkPropertiesDirtyDelegate.Execute(Object, ObjectId.GetIrisPushObjectId(), StartRepIndex, EndRepIndex);
+			const UE::Net::FNetSlotDirtyTracker::FMarkState MarkState = UE::Net::FNetSlotDirtyTracker::GetMarkState();
+			if (MarkState.IsEnabled())
+			{
+				ensureMsgf(!MarkState.IsReadOnly(), TEXT("MarkPropertyDirty was called for %s while the dirty list was set to read-only."), *GetNameSafe(Object));
+				UE::Net::PushModelDirtySlot::MarkDirtyRange(ObjectId.GetIrisPushObjectId(), static_cast<uint32>(StartRepIndex), static_cast<uint32>(EndRepIndex));
+			}
+			else
+			{
+				IrisMarkPropertiesDirtyDelegate.Execute(Object, ObjectId.GetIrisPushObjectId(), StartRepIndex, EndRepIndex);
+			}
 		}
 		else
 		{

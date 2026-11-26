@@ -14,6 +14,7 @@
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
 
 #include "Iris/ReplicationSystem/ChangeMaskCache.h"
+#include "Iris/ReplicationSystem/DirtyNetObjectTracker.h"
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
 #include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
@@ -249,7 +250,7 @@ UE::Net::FNetRefHandle UReplicationBridge::InternalCreateNetObjectFromRemote(FNe
 	return Handle;
 }
 
-void UReplicationBridge::InternalAttachInstanceToNetRefHandle(FNetRefHandle RefHandle, bool bBindInstanceProtocol, UE::Net::FReplicationInstanceProtocol* InstanceProtocol, UObject* Instance, FNetHandle NetHandle)
+bool UReplicationBridge::InternalAttachInstanceToNetRefHandle(FNetRefHandle RefHandle, bool bBindInstanceProtocol, UE::Net::FReplicationInstanceProtocol* InstanceProtocol, UObject* Instance, FNetHandle NetHandle)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -260,25 +261,58 @@ void UReplicationBridge::InternalAttachInstanceToNetRefHandle(FNetRefHandle RefH
 	NetRefHandleManager->AttachInstanceProtocol(InternalReplicationIndex, InstanceProtocol, Instance);
 	UE_LOG_REPLICATIONBRIDGE(Verbose, "InternalAttachInstanceToNetHandle Attached: %ls (0x%p) %ls to (InternalIndex: %u)", *Instance->GetName(), Instance, *RefHandle.ToString(), InternalReplicationIndex);
 
+	// The states are bound with the push ids of their owners, so the push ids are set first.
+	if (bBindInstanceProtocol)
+	{
+		TArray<uint64, TInlineAllocator<32>> FragmentBoundIds;
+		FragmentBoundIds.Init(NetHandle.GetId(), InstanceProtocol->FragmentCount);
+
+#if WITH_PUSH_MODEL
+		// Set push ID only if any state supports it. If no state supports it then we might crash if setting the ID.
+		if (EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness))
+		{
+			FDirtyNetObjectTracker& DirtyNetObjectTracker = ReplicationSystem->GetReplicationSystemInternal()->GetDirtyNetObjectTracker();
+			if (DirtyNetObjectTracker.IsUsingSlotDirtyTracker())
+			{
+				// The push based state would never be marked dirty, so the instance isn't attached at all.
+				if (!DirtyNetObjectTracker.BindPushBasedOwners(InternalReplicationIndex, FragmentBoundIds))
+				{
+					UE_LOG_REPLICATIONBRIDGE(Error, "InternalAttachInstanceToNetRefHandle Failed to bind the push based owners of %ls. It is not replicated.", *NetRefHandleManager->PrintObjectFromIndex(InternalReplicationIndex));
+					NetRefHandleManager->DetachInstanceProtocol(InternalReplicationIndex);
+					return false;
+				}
+			}
+			else
+			{
+				SetNetPushIdOnFragments(MakeArrayView(InstanceProtocol->Fragments, InstanceProtocol->FragmentCount), FNetPushObjectHandle(NetHandle));
+			}
+		}
+#endif
+
+		FReplicationInstanceOperationsInternal::BindInstanceProtocol(FragmentBoundIds, InstanceProtocol, NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).Protocol);
+		ForceNetUpdate(ReplicationSystemId, InternalReplicationIndex);
+	}
+
 	if (bDetachRemoteInstancesOnStreamingContainerUnload && !ReplicationSystem->IsServer())
 	{
 		TrackContainerInstance(RefHandle, InternalReplicationIndex, Instance);
 	}
 
-	// Bind instance protocol to dirty state tracking
-	if (bBindInstanceProtocol)
-	{
-		FReplicationInstanceOperationsInternal::BindInstanceProtocol(NetHandle, InstanceProtocol, NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).Protocol);
-		ForceNetUpdate(ReplicationSystemId, InternalReplicationIndex);
-	}
-
 	OnInstanceAttachedToNetRefHandle(RefHandle, Instance);
+	return true;
 }
 
 void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::FInternalNetRefIndex InternalObjectIndex, bool bUnBindInstanceProtocol)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
+
+	FReplicationSystemInternal* ReplicationSystemInternal = ReplicationSystem->GetReplicationSystemInternal();
+	if (ReplicationSystemInternal->IsDirtyNetObjectTrackerInitialized())
+	{
+		// Owners of an instance that must not be touched keep their push ids, which are stale once the slot is released.
+		ReplicationSystemInternal->GetDirtyNetObjectTracker().UnbindPushBasedOwners(InternalObjectIndex, bUnBindInstanceProtocol ? EPushBasedOwnerUnbind::ClearPushIds : EPushBasedOwnerUnbind::KeepPushIds);
+	}
 
 	if (FReplicationInstanceProtocol* InstanceProtocol = const_cast<FReplicationInstanceProtocol*>(NetRefHandleManager->DetachInstanceProtocol(InternalObjectIndex)))
 	{
@@ -1149,6 +1183,13 @@ void UReplicationBridge::ClearNetPushIds(UE::Net::FInternalNetRefIndex InternalR
 #if WITH_PUSH_MODEL
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
+
+	FReplicationSystemInternal* ReplicationSystemInternal = ReplicationSystem->GetReplicationSystemInternal();
+	if (ReplicationSystemInternal->IsDirtyNetObjectTrackerInitialized() && ReplicationSystemInternal->GetDirtyNetObjectTracker().IsUsingSlotDirtyTracker())
+	{
+		ReplicationSystemInternal->GetDirtyNetObjectTracker().UnbindPushBasedOwners(InternalReplicationIndex, EPushBasedOwnerUnbind::ClearPushIds);
+		return;
+	}
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex);
 	if (const FReplicationInstanceProtocol* InstanceProtocol = ObjectData.InstanceProtocol)

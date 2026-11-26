@@ -1579,9 +1579,9 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 			UE_LOGF(LogIris, Display, "\tProtocol: %ls | Id: 0x%08x | Instances: %u | RootObjects: %u | SubObjects: %u | PushBasedStatus: %ls | ExampleObject: %ls", ToCStr(Protocol.DebugName),
 				Protocol.ProtocolIdentifier, Info.InstanceCount, Info.InstanceCount - Info.SubObjectCount, Info.SubObjectCount, LexToString(Status), *Info.ExampleObjectName);
 
-			if (EnumHasAnyFlags(InstanceProtocol.InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance))
+			if (EnumHasAnyFlags(InstanceProtocol.InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance) && !EnumHasAnyFlags(InstanceProtocol.InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness))
 			{
-				UE_LOGF(LogIris, Display, "\t\tPush based dirtiness is not supported for instances with multiple fragment owners.");
+				UE_LOGF(LogIris, Display, "\t\tPush based dirtiness is not supported for instances with multiple fragment owners unless net.Iris.UseSlotDirtyTracker and net.Iris.SlotDirtyTracker.UseMultiOwnerPushModel are set.");
 			}
 			if (Status == EPushBasedStatus::Full || Status == EPushBasedStatus::NoState || Status == EPushBasedStatus::NoPolling)
 			{

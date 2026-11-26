@@ -73,6 +73,11 @@ void FNetHandleLegacyPushModelHelper::ClearNetPushID(UObject* Object)
 	FObjectNetPushIdHelper::SetNetPushIdDynamic(Object, UEPushModelPrivate::FNetPushObjectId().GetValue());
 }
 
+void FNetHandleLegacyPushModelHelper::SetNetPushSlotID(UObject* Object, UEPushModelPrivate::FNetIrisPushObjectId PushId)
+{
+	FObjectNetPushIdHelper::SetNetPushIdDynamic(Object, PushId);
+}
+
 void FNetHandleLegacyPushModelHelper::MarkPropertyOwnerDirty(const UObject* Object, UEPushModelPrivate::FNetIrisPushObjectId PushId, const int32 RepIndex)
 {
 	const FNetPushObjectHandle Handle(PushId);

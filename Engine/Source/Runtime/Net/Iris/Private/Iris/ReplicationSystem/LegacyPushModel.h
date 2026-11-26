@@ -46,6 +46,9 @@ struct FNetHandleLegacyPushModelHelper
 	IRISCORE_API static void SetNetPushID(UObject* Object, FNetPushObjectHandle PushHandle);
 	IRISCORE_API static void ClearNetPushID(UObject* Object);
 
+	/** Sets a push id made by PushModelDirtySlot::MakePushId. */
+	static void SetNetPushSlotID(UObject* Object, UEPushModelPrivate::FNetIrisPushObjectId PushId);
+
 private:
 	static void MarkPropertyOwnerDirty(const UObject* Object, UEPushModelPrivate::FNetIrisPushObjectId PushId, const int32 RepIndex);
 	static void MarkPropertiesOwnerDirty(const UObject* Object, UEPushModelPrivate::FNetIrisPushObjectId PushId, const int32 StartRepIndex, const int32 EndRepIndex);

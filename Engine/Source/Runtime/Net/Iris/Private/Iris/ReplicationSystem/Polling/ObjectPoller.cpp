@@ -497,7 +497,7 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 	// Objects that poll all state have nothing to validate.
 	const bool bPollsAllState = bWantsFullPoll || (bIsDirtyObject && !bUsePerPropertyDirtyTracking);
 	TOptional<FReplicationStatePushValidationContext> OptionalPushValidationContext;
-	if (ValidationCollector != nullptr && !bPollsAllState && EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness) && !EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance))
+	if (ValidationCollector != nullptr && !bPollsAllState && EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness))
 	{
 		OptionalPushValidationContext.Emplace(*ValidationCollector, ObjectIndex);
 	}
@@ -574,8 +574,8 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 			++InPollStats.PolledReferencesObjectCount;
 		}
 
-		// We currently cannot trust changemask for multi-owner instances so we need to poll.
-		const bool bIsMultiOwnerInstance = EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance);
+		// Multi-owner instances only have push based dirtiness with the slot dirty tracker's multi-owner push model. Without it the changemask can't be trusted, so we need to poll.
+		const bool bIsMultiOwnerInstance = !bHasPushBasedFragments && EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance);
 
 		// If this object has been around for a garbage collect and it has object references we must make sure that we update all cached object references 
 		EReplicationFragmentPollFlags PollOptions = bUsePerPropertyDirtyTracking && !bWantsFullPoll && !bIsMultiOwnerInstance ? EReplicationFragmentPollFlags::PollDirtyState : EReplicationFragmentPollFlags::PollAllState;

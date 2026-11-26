@@ -7,14 +7,70 @@
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+#include "Iris/ReplicationSystem/LegacyPushModel.h"
+#include "Iris/ReplicationSystem/ReplicationFragment.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
 
+#include "Containers/ArrayView.h"
+#include "Containers/ContainerAllocationPolicies.h"
+#include "HAL/PlatformMisc.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Traits/IntType.h"
+#include "UObject/Object.h"
+#include "UObject/UObjectBaseUtility.h"
 
 DEFINE_LOG_CATEGORY(LogIrisDirtyTracker)
 
 namespace UE::Net::Private
 {
+
+namespace DirtyNetObjectTracker
+{
+
+static UObject* GetFirstFragmentOwner(const FReplicationFragment* Fragment)
+{
+	UObject* Owners[1] = {};
+	FReplicationStateOwnerCollector OwnerCollector(Owners, UE_ARRAY_COUNT(Owners));
+	Fragment->CollectOwner(&OwnerCollector);
+	return OwnerCollector.GetOwnerCount() > 0U ? OwnerCollector.GetOwners()[0] : nullptr;
+}
+
+/** Marks the member for polling unless a lifetime condition disables it. */
+static bool MarkPushBasedMemberForPolling(const FReplicationProtocol& Protocol, const FReplicationInstanceProtocol& InstanceProtocol, const FReplicationProtocol::FRepIndexToFragmentIndex& Entry)
+{
+	if (Entry.FragmentIndex == FReplicationProtocol::FRepIndexToFragmentIndex::InvalidEntry || Entry.MemberIndex == FReplicationProtocol::FRepIndexToFragmentIndex::InvalidEntry)
+	{
+		return false;
+	}
+
+	const FReplicationStateDescriptor* StateDescriptor = Protocol.ReplicationStateDescriptors[Entry.FragmentIndex];
+	const FReplicationInstanceProtocol::FFragmentData& Fragment = InstanceProtocol.FragmentData[Entry.FragmentIndex];
+
+	if (EnumHasAnyFlags(StateDescriptor->Traits, EReplicationStateTraits::HasLifetimeConditionals))
+	{
+		const FReplicationStateMemberChangeMaskDescriptor& ChangeMaskInfo = StateDescriptor->MemberChangeMaskDescriptors[Entry.MemberIndex];
+		if (ChangeMaskInfo.BitCount > 0 && !GetMemberConditionalChangeMask(Fragment.ExternalSrcBuffer, StateDescriptor).GetBit(ChangeMaskInfo.BitOffset))
+		{
+			return false;
+		}
+	}
+
+	FNetBitArrayView DirtyMembersForPolling = GetMemberPollMask(Fragment.ExternalSrcBuffer, StateDescriptor);
+	DirtyMembersForPolling.SetBit(Entry.MemberIndex);
+	return true;
+}
+
+/** Prefetches the poll mask that MarkPushBasedMemberForPolling sets. */
+static void PrefetchPushBasedMemberPollMask(const FReplicationProtocol& Protocol, const FReplicationInstanceProtocol& InstanceProtocol, const FReplicationProtocol::FRepIndexToFragmentIndex& Entry)
+{
+	if (Entry.FragmentIndex != FReplicationProtocol::FRepIndexToFragmentIndex::InvalidEntry)
+	{
+		const FReplicationStateDescriptor* StateDescriptor = Protocol.ReplicationStateDescriptors[Entry.FragmentIndex];
+		FPlatformMisc::Prefetch(InstanceProtocol.FragmentData[Entry.FragmentIndex].ExternalSrcBuffer, static_cast<int32>(StateDescriptor->GetMemberPollMaskOffset()));
+	}
+}
+
+}
 
 FDirtyNetObjectTracker::FDirtyNetObjectTracker()
 : ReplicationSystemId(InvalidReplicationSystemId)
@@ -36,6 +92,15 @@ void FDirtyNetObjectTracker::Init(const FDirtyNetObjectTrackerInitParams& Params
 
 	GlobalDirtyTrackerPollHandle = FGlobalDirtyNetObjectTracker::CreatePoller(FGlobalDirtyNetObjectTracker::FPreResetDelegate::CreateRaw(this, &FDirtyNetObjectTracker::ApplyGlobalDirtyObjectList));
 
+	// Every replication system that replicates objects is a user, so that all of them use the same mode.
+	FNetSlotDirtyTracker::AddUser();
+	if (FNetSlotDirtyTracker::IsEnabled())
+	{
+		static_assert(FNetRefHandle::MaxReplicationSystemCount <= FNetSlotDirtyTracker::MaxSubscriberCount, "Every replication system must be able to register with FNetSlotDirtyTracker.");
+		SlotSubscriberId = FNetSlotDirtyTracker::RegisterSubscriber(this);
+		ensureMsgf(IsUsingSlotDirtyTracker(), TEXT("FDirtyNetObjectTracker::Init[%u]: Failed to register with FNetSlotDirtyTracker. Push model marks are lost."), Params.ReplicationSystemId);
+	}
+
 	SetNetObjectListsSize(Params.MaxInternalNetRefIndex);
 
 	NetRefHandleManager->GetOnMaxInternalNetRefIndexIncreasedDelegate().AddRaw(this, &FDirtyNetObjectTracker::OnMaxInternalNetRefIndexIncreased);
@@ -50,6 +115,17 @@ void FDirtyNetObjectTracker::Deinit()
 	NetRefHandleManager->GetOnMaxInternalNetRefIndexIncreasedDelegate().RemoveAll(this);
 	GlobalDirtyTrackerPollHandle.Destroy();
 	bShouldResetPolledGlobalDirtyTracker = false;
+
+	// Releases the slots only this replication system used. Owners keep their now stale push ids, which marks ignore.
+	if (IsUsingSlotDirtyTracker())
+	{
+		FNetSlotDirtyTracker::UnregisterSubscriber(SlotSubscriberId);
+		SlotSubscriberId = FNetSlotDirtyTracker::InvalidSubscriberId;
+		PushSlotBindings.Empty();
+		ObjectPushSlotIndices.Empty();
+	}
+
+	FNetSlotDirtyTracker::RemoveUser();
 }
 
 void FDirtyNetObjectTracker::SetNetObjectListsSize(FInternalNetRefIndex NewMaxInternalIndex)
@@ -57,6 +133,19 @@ void FDirtyNetObjectTracker::SetNetObjectListsSize(FInternalNetRefIndex NewMaxIn
 	AccumulatedDirtyNetObjects.SetNumBits(NewMaxInternalIndex);
 	ForceNetUpdateObjects.SetNumBits(NewMaxInternalIndex);
 	DirtyNetObjects.SetNumBits(NewMaxInternalIndex);
+
+	if (IsUsingSlotDirtyTracker())
+	{
+		const int32 PreviousNum = ObjectPushSlotIndices.Num();
+		if (static_cast<int32>(NewMaxInternalIndex) > PreviousNum)
+		{
+			ObjectPushSlotIndices.SetNumUninitialized(static_cast<int32>(NewMaxInternalIndex));
+			for (int32 ObjectIndex = PreviousNum; ObjectIndex < ObjectPushSlotIndices.Num(); ++ObjectIndex)
+			{
+				ObjectPushSlotIndices[ObjectIndex] = InvalidSlotIndex;
+			}
+		}
+	}
 }
 
 void FDirtyNetObjectTracker::OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex)
@@ -152,6 +241,278 @@ bool FDirtyNetObjectTracker::MarkPushbasedPropertiesDirty(FInternalNetRefIndex O
 	return bShouldMarkObjectDirty;
 }
 
+const FDirtyNetObjectTracker::FPushSlotBinding* FDirtyNetObjectTracker::FindLiveBinding(FNetSlotId SlotId) const
+{
+	const int32 SlotIndex = static_cast<int32>(SlotId.GetIndex());
+	if (!PushSlotBindings.IsValidIndex(SlotIndex))
+	{
+		return nullptr;
+	}
+
+	const FPushSlotBinding& Binding = PushSlotBindings[SlotIndex];
+	return Binding.ObjectIndex != InvalidInternalNetRefIndex && Binding.Generation == SlotId.GetGeneration() ? &Binding : nullptr;
+}
+
+void FDirtyNetObjectTracker::ApplyDirtySlots(const FNetSlotDirtyBatch& Batch)
+{
+	IRIS_PROFILER_SCOPE(FDirtyNetObjectTracker_ApplyDirtySlots);
+
+	// All state is polled while push model is disabled at runtime, as the legacy path ignores marks then.
+	if (!IsIrisPushModelEnabled())
+	{
+		return;
+	}
+
+	using FRepIndexToFragmentIndex = FReplicationProtocol::FRepIndexToFragmentIndex;
+
+	struct FDirtyObject
+	{
+		const FNetSlotDirtyBatch::FEntry* Entry = nullptr;
+		const FReplicationProtocol* Protocol = nullptr;
+		const FReplicationInstanceProtocol* InstanceProtocol = nullptr;
+		TConstArrayView<FRepIndexToFragmentIndex> RepIndexEntries;
+		FInternalNetRefIndex ObjectIndex = InvalidInternalNetRefIndex;
+	};
+
+	// The objects are spread over memory, so they are resolved a group at a time with prefetches between the steps to overlap the cache misses.
+	constexpr int32 MaxGroupSize = 16;
+	const TConstArrayView<FNetSlotDirtyBatch::FEntry> Entries = Batch.GetEntries();
+	for (int32 GroupStart = 0; GroupStart < Entries.Num(); GroupStart += MaxGroupSize)
+	{
+		FDirtyObject Group[MaxGroupSize];
+		int32 BoundCount = 0;
+		for (const FNetSlotDirtyBatch::FEntry& Entry : Entries.Slice(GroupStart, FMath::Min(MaxGroupSize, Entries.Num() - GroupStart)))
+		{
+			// A slot released after the entry was gathered has no live binding.
+			if (const FPushSlotBinding* Binding = FindLiveBinding(Entry.SlotId))
+			{
+				FPlatformMisc::Prefetch(&NetRefHandleManager->GetReplicatedObjectDataNoCheck(Binding->ObjectIndex));
+				FDirtyObject& DirtyObject = Group[BoundCount++];
+				DirtyObject.Entry = &Entry;
+				DirtyObject.ObjectIndex = Binding->ObjectIndex;
+			}
+		}
+
+		int32 ResolvedCount = 0;
+		for (int32 BoundIt = 0; BoundIt < BoundCount; ++BoundIt)
+		{
+			FDirtyObject DirtyObject = Group[BoundIt];
+			const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(DirtyObject.ObjectIndex);
+			DirtyObject.Protocol = ObjectData.Protocol;
+			DirtyObject.InstanceProtocol = ObjectData.InstanceProtocol;
+			if (DirtyObject.Protocol == nullptr || DirtyObject.InstanceProtocol == nullptr || !NetRefHandleManager->GetReplicatedObjectStateBufferNoCheck(DirtyObject.ObjectIndex))
+			{
+				continue;
+			}
+
+			FPlatformMisc::Prefetch(DirtyObject.InstanceProtocol);
+			DirtyObject.RepIndexEntries = DirtyObject.Protocol->GetPushModelRepIndexEntries();
+			Group[ResolvedCount++] = DirtyObject;
+		}
+
+		// Slot bits index the RepIndex tables of all owners.
+		for (const FDirtyObject& DirtyObject : MakeArrayView(Group, ResolvedCount))
+		{
+			const FReplicationProtocol* Protocol = DirtyObject.Protocol;
+			const FReplicationInstanceProtocol* InstanceProtocol = DirtyObject.InstanceProtocol;
+			const TConstArrayView<FRepIndexToFragmentIndex> RepIndexEntries = DirtyObject.RepIndexEntries;
+			Batch.ForAllSetBits(*DirtyObject.Entry, [Protocol, InstanceProtocol, RepIndexEntries](uint32 Bit)
+			{
+				if (Bit < static_cast<uint32>(RepIndexEntries.Num()))
+				{
+					DirtyNetObjectTracker::PrefetchPushBasedMemberPollMask(*Protocol, *InstanceProtocol, RepIndexEntries[Bit]);
+				}
+			});
+		}
+
+		for (const FDirtyObject& DirtyObject : MakeArrayView(Group, ResolvedCount))
+		{
+			const FReplicationProtocol* Protocol = DirtyObject.Protocol;
+			const FReplicationInstanceProtocol* InstanceProtocol = DirtyObject.InstanceProtocol;
+			const TConstArrayView<FRepIndexToFragmentIndex> RepIndexEntries = DirtyObject.RepIndexEntries;
+			bool bShouldMarkObjectDirty = false;
+			Batch.ForAllSetBits(*DirtyObject.Entry, [Protocol, InstanceProtocol, RepIndexEntries, &bShouldMarkObjectDirty](uint32 Bit)
+			{
+				// Bits past the last owner's table, such as mask padding, have no entry. Entries without a member belong to members that aren't push based or are disabled.
+				if (Bit < static_cast<uint32>(RepIndexEntries.Num()))
+				{
+					bShouldMarkObjectDirty |= DirtyNetObjectTracker::MarkPushBasedMemberForPolling(*Protocol, *InstanceProtocol, RepIndexEntries[Bit]);
+				}
+			});
+
+			if (bShouldMarkObjectDirty)
+			{
+				DirtyNetObjects.SetBit(DirtyObject.ObjectIndex);
+			}
+		}
+	}
+}
+
+bool FDirtyNetObjectTracker::BindPushBasedOwners(FInternalNetRefIndex ObjectIndex, TArrayView<uint64> FragmentBoundIds)
+{
+#if WITH_PUSH_MODEL
+	static_assert(FNetSlotId::MaxValueBits <= FReplicationStateHeader::BoundIdBits, "Push ids must fit in the bound id of a replication state header.");
+
+	if (!IsUsingSlotDirtyTracker())
+	{
+		return true;
+	}
+
+	if (!ensureMsgf(ObjectIndex < static_cast<uint32>(ObjectPushSlotIndices.Num()), TEXT("FDirtyNetObjectTracker::BindPushBasedOwners[%u]: Object index %u is out of range. The object is not replicated."), ReplicationSystemId, ObjectIndex))
+	{
+		return false;
+	}
+
+	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
+	const FReplicationProtocol* Protocol = ObjectData.Protocol;
+	const FReplicationInstanceProtocol* InstanceProtocol = ObjectData.InstanceProtocol;
+	if (!ensureMsgf(Protocol != nullptr && InstanceProtocol != nullptr, TEXT("FDirtyNetObjectTracker::BindPushBasedOwners[%u]: %s has no protocol. The object is not replicated."), ReplicationSystemId, *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex)))
+	{
+		return false;
+	}
+
+	if (Protocol->PushModelOwnerCount == 0U)
+	{
+		return true;
+	}
+
+	// Objects are bound once when attached and unbound when detached.
+	checkSlow(ObjectPushSlotIndices[static_cast<int32>(ObjectIndex)] == InvalidSlotIndex);
+
+	// Owner indices follow the order in which the protocol built its RepIndex tables, which includes a table for fragments without an owner.
+	TArray<UObject*, TInlineAllocator<4>> Owners;
+	FNetSlotId ExistingSlotId;
+	for (uint32 FragmentIt = 0U; FragmentIt < InstanceProtocol->FragmentCount; ++FragmentIt)
+	{
+		const FReplicationFragment* Fragment = InstanceProtocol->Fragments[FragmentIt];
+		if (Protocol->ReplicationStateDescriptors[FragmentIt]->MemberCount == 0U || !EnumHasAnyFlags(Fragment->GetTraits(), EReplicationFragmentTraits::HasPushBasedDirtiness))
+		{
+			continue;
+		}
+
+		UObject* Owner = DirtyNetObjectTracker::GetFirstFragmentOwner(Fragment);
+		if (Owners.Contains(Owner))
+		{
+			continue;
+		}
+
+		if (!ensureMsgf(static_cast<uint32>(Owners.Num()) < Protocol->PushModelOwnerCount, TEXT("Push based owners of %s don't match its protocol. The object is not replicated."), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex)))
+		{
+			return false;
+		}
+
+		const uint32 OwnerIndex = static_cast<uint32>(Owners.Add(Owner));
+		if (Owner == nullptr)
+		{
+			continue;
+		}
+
+		// The slot of another replication system that bound the object is shared. A stale push id is overwritten.
+		const uint64 PushId = Owner->GetNetPushIdDynamic();
+		const FNetSlotId OwnerSlotId = PushModelDirtySlot::GetSlotId(PushId);
+		if (!FNetSlotDirtyTracker::IsLiveSlot(OwnerSlotId))
+		{
+			continue;
+		}
+
+		const FPushSlotBinding* OtherBinding = FindLiveBinding(OwnerSlotId);
+		if (!ensureMsgf(OtherBinding == nullptr, TEXT("%s owns state of more than one replicated object: %s and %s. The latter is not replicated."),
+			*GetNameSafe(Owner), *NetRefHandleManager->PrintObjectFromIndex(OtherBinding->ObjectIndex), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex)))
+		{
+			return false;
+		}
+
+		const bool bIsSameSlot = !ExistingSlotId.IsValid() || OwnerSlotId == ExistingSlotId;
+		if (!ensureMsgf(bIsSameSlot && PushModelDirtySlot::GetFirstBit(PushId) == Protocol->GetPushModelOwnerFirstEntry(OwnerIndex), TEXT("Push id of %s doesn't match the slot layout of %s. The object is not replicated."),
+			*GetNameSafe(Owner), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex)))
+		{
+			return false;
+		}
+
+		ExistingSlotId = OwnerSlotId;
+	}
+
+	if (Owners.IsEmpty())
+	{
+		return true;
+	}
+
+	const FNetSlotId SlotId = FNetSlotDirtyTracker::Subscribe(SlotSubscriberId, ExistingSlotId, static_cast<uint32>(Protocol->GetPushModelRepIndexEntries().Num()));
+	if (!ensureMsgf(SlotId.IsValid(), TEXT("FDirtyNetObjectTracker::BindPushBasedOwners[%u]: No dirty tracker slot for %s. The object is not replicated."), ReplicationSystemId, *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex)))
+	{
+		return false;
+	}
+
+	const uint32 SlotIndex = SlotId.GetIndex();
+	if (SlotIndex >= static_cast<uint32>(PushSlotBindings.Num()))
+	{
+		PushSlotBindings.SetNum(static_cast<int32>(SlotIndex) + 1);
+	}
+
+	FPushSlotBinding& Binding = PushSlotBindings[static_cast<int32>(SlotIndex)];
+	Binding.ObjectIndex = ObjectIndex;
+	Binding.Generation = SlotId.GetGeneration();
+	ObjectPushSlotIndices[static_cast<int32>(ObjectIndex)] = SlotIndex;
+
+	for (int32 OwnerIt = 0; OwnerIt < Owners.Num(); ++OwnerIt)
+	{
+		const uint64 PushId = PushModelDirtySlot::MakePushId(SlotId, Protocol->GetPushModelOwnerFirstEntry(static_cast<uint32>(OwnerIt)));
+		if (Owners[OwnerIt] != nullptr && Owners[OwnerIt]->GetNetPushIdDynamic() != PushId)
+		{
+			FNetHandleLegacyPushModelHelper::SetNetPushSlotID(Owners[OwnerIt], PushId);
+		}
+	}
+
+	for (uint32 FragmentIt = 0U; FragmentIt < InstanceProtocol->FragmentCount; ++FragmentIt)
+	{
+		UObject* Owner = DirtyNetObjectTracker::GetFirstFragmentOwner(InstanceProtocol->Fragments[FragmentIt]);
+		const int32 OwnerIt = Owner != nullptr ? Owners.Find(Owner) : INDEX_NONE;
+		if (OwnerIt != INDEX_NONE)
+		{
+			FragmentBoundIds[static_cast<int32>(FragmentIt)] = PushModelDirtySlot::MakePushId(SlotId, Protocol->GetPushModelOwnerFirstEntry(static_cast<uint32>(OwnerIt)));
+		}
+	}
+#endif
+	return true;
+}
+
+void FDirtyNetObjectTracker::UnbindPushBasedOwners(FInternalNetRefIndex ObjectIndex, EPushBasedOwnerUnbind Unbind)
+{
+#if WITH_PUSH_MODEL
+	if (!IsUsingSlotDirtyTracker() || ObjectIndex >= static_cast<uint32>(ObjectPushSlotIndices.Num()))
+	{
+		return;
+	}
+
+	const uint32 SlotIndex = ObjectPushSlotIndices[static_cast<int32>(ObjectIndex)];
+	if (SlotIndex == InvalidSlotIndex)
+	{
+		return;
+	}
+
+	ObjectPushSlotIndices[static_cast<int32>(ObjectIndex)] = InvalidSlotIndex;
+	FPushSlotBinding& Binding = PushSlotBindings[static_cast<int32>(SlotIndex)];
+	const FNetSlotId SlotId(SlotIndex, Binding.Generation);
+	Binding = FPushSlotBinding();
+	if (!FNetSlotDirtyTracker::Unsubscribe(SlotSubscriberId, SlotId) || Unbind != EPushBasedOwnerUnbind::ClearPushIds)
+	{
+		return;
+	}
+
+	if (const FReplicationInstanceProtocol* InstanceProtocol = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).InstanceProtocol)
+	{
+		for (const FReplicationFragment* Fragment : MakeArrayView(InstanceProtocol->Fragments, InstanceProtocol->FragmentCount))
+		{
+			UObject* Owner = DirtyNetObjectTracker::GetFirstFragmentOwner(Fragment);
+			if (IsValid(Owner) && PushModelDirtySlot::GetSlotId(Owner->GetNetPushIdDynamic()) == SlotId)
+			{
+				FNetHandleLegacyPushModelHelper::ClearNetPushID(Owner);
+			}
+		}
+	}
+#endif
+}
+
 void FDirtyNetObjectTracker::ApplyGlobalDirtyObjectList()
 {
 	if (FGlobalDirtyNetObjectTracker::IsUsingPerPropertyDirtyTracking())
@@ -226,6 +587,11 @@ void FDirtyNetObjectTracker::UpdateDirtyNetObjects()
 	LockExternalAccess();
 
 	ApplyAndTryResetGlobalDirtyObjectList();
+
+	if (IsUsingSlotDirtyTracker())
+	{
+		FNetSlotDirtyTracker::Collect(SlotSubscriberId);
+	}
 
 	const uint32 NumWords = AccumulatedDirtyNetObjects.GetNumWords();
 
@@ -348,6 +714,12 @@ void FDirtyNetObjectTracker::ReconcilePolledList(const FNetBitArrayView& Objects
 
 	// Clear the current frame dirty objects
 	DirtyNetObjects.ClearAllBits();
+
+	// From here other replication systems may apply slot entries to this one.
+	if (IsUsingSlotDirtyTracker())
+	{
+		FNetSlotDirtyTracker::EndCollect(SlotSubscriberId);
+	}
 
 	AllowExternalAccess();
 }

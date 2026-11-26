@@ -4,7 +4,6 @@
 
 #include "HAL/Platform.h"
 #include "Net/Core/NetHandle/NetHandle.h"
-#include "Iris/Core/BitTwiddling.h"
 
 namespace UE::Net
 {
@@ -14,26 +13,31 @@ namespace Private
 	struct FReplicationStateHeaderAccessor;
 }
 
-/** 
- * A ReplicationState always contains a ReplicationStateHeader which we use to bind replication states for dirty tracking
+/**
+ * A ReplicationState always contains a ReplicationStateHeader which binds the state to the replicated object it belongs to
  */
 struct FReplicationStateHeader
 {
-	FReplicationStateHeader() : NetHandleId(0), bInitStateIsDirty(0), bStateIsDirty(0) {}
+	/** Bits of the id a state is bound with. */
+	static constexpr uint32 BoundIdBits = 62U;
 
-	/** Returns true if the state is bound to the dirty tracking system */
-	bool IsBound() const { return NetHandleId != 0; }
+	FReplicationStateHeader() : BoundId(0), bInitStateIsDirty(0), bStateIsDirty(0) {}
+
+	/** Returns true if the state is bound to a replicated object */
+	bool IsBound() const { return BoundId != 0; }
 
 private:
 	friend Private::FReplicationStateHeaderAccessor;
 
-	// All replication states that are bound by an instance protocol is assigned a NetHandle for dirty state tracking
-	uint64 NetHandleId : FNetHandle::IdBits;
+	// The push id of the state's owner, or the NetHandle id of the replicated object if the owner has no dirty tracker slot
+	uint64 BoundId : BoundIdBits;
 	// Init state doesn't use changemasks, instead we have a reserved bit here
 	uint64 bInitStateIsDirty : 1;
 	// Track whether any state is dirty.
 	uint64 bStateIsDirty : 1;
 };
+
+static_assert(FNetHandle::IdBits <= FReplicationStateHeader::BoundIdBits, "NetHandle ids must fit in the bound id of a replication state header.");
 
 namespace Private
 {
@@ -43,7 +47,7 @@ namespace Private
  */
 struct FReplicationStateHeaderAccessor
 {
-	static uint64 GetNetHandleId(const FReplicationStateHeader& Header) { return Header.NetHandleId; }
+	static uint64 GetBoundId(const FReplicationStateHeader& Header) { return Header.BoundId; }
 	static bool GetIsInitStateDirty(const FReplicationStateHeader& Header) { return Header.bInitStateIsDirty; }
 	static bool GetIsStateDirty(const FReplicationStateHeader& Header) { return Header.bStateIsDirty; }
 
@@ -57,18 +61,9 @@ struct FReplicationStateHeaderAccessor
 		Header.bStateIsDirty = false;
 	}
 
-	static void SetNetHandleId(FReplicationStateHeader& Header, FNetHandle NetHandle);
+	/** Binds the state with a push id or a NetHandle id, or unbinds it with 0. */
+	static void SetBoundId(FReplicationStateHeader& Header, uint64 BoundId) { Header.BoundId = BoundId; }
 };
-
-inline void FReplicationStateHeaderAccessor::SetNetHandleId(FReplicationStateHeader& Header, FNetHandle NetHandle)
-{
-	const uint64 Id = NetHandle.GetId();
-
-	static constexpr uint64 LargestId = UE::Net::LargestBitValueForBits(FNetHandle::IdBits);
-	ensureMsgf(static_cast<uint64>(Id) < LargestId, TEXT("Setting a NetHandle identifier %llu that cannot be packed into %lld bits (largest value of %llu)."), Id, FNetHandle::IdBits, LargestId);
-
-	Header.NetHandleId = Id;
-}
 
 }
 

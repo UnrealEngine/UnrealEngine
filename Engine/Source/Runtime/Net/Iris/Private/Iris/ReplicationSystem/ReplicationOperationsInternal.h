@@ -3,8 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/ArrayView.h"
 #include "Iris/Core/NetObjectReference.h"
-#include "Net/Core/NetHandle/NetHandle.h"
 
 
 namespace UE::Net 
@@ -29,10 +29,10 @@ namespace UE::Net::Private
 
 struct FReplicationInstanceOperationsInternal
 {
-	/** A call to this function will inject the index of the handle into the external statebuffer contained in the Instance Protocol */
-	static IRISCORE_API void BindInstanceProtocol(FNetHandle NetHandle, FReplicationInstanceProtocol* InstanceProtocol, const FReplicationProtocol* Protocol);
+	/** Binds each external state buffer of the instance protocol with the id given for its fragment: the push id of the fragment's owner, or the NetHandle id. */
+	static IRISCORE_API void BindInstanceProtocol(TConstArrayView<uint64> FragmentBoundIds, FReplicationInstanceProtocol* InstanceProtocol, const FReplicationProtocol* Protocol);
 
-	/** A call to this function will clear the index of the handle into the external statebuffer contained in the Instance Protocol */
+	/** Clears the ids set by BindInstanceProtocol. */
 	static IRISCORE_API void UnbindInstanceProtocol(FReplicationInstanceProtocol* InstanceProtocol, const FReplicationProtocol* Protocol);
 
 	/** Quantize state data for a single instance */

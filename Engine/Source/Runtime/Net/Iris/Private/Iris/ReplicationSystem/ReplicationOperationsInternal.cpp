@@ -40,34 +40,47 @@ static FAutoConsoleVariableRef CVarForceFullCopyAndQuantize(
 	bCVarForceFullCopyAndQuantize,
 	TEXT("When enabled a full copy and quantize will be used, if disabled we will only copy and quantize dirty state data."));
 
-void FReplicationInstanceOperationsInternal::BindInstanceProtocol(FNetHandle NetHandle, FReplicationInstanceProtocol* InstanceProtocol, const FReplicationProtocol* Protocol)
+void FReplicationInstanceOperationsInternal::BindInstanceProtocol(TConstArrayView<uint64> FragmentBoundIds, FReplicationInstanceProtocol* InstanceProtocol, const FReplicationProtocol* Protocol)
 {
 	FReplicationInstanceProtocol::FFragmentData* FragmentData = InstanceProtocol->FragmentData;
 	const FReplicationStateDescriptor** Descriptors = Protocol->ReplicationStateDescriptors;
 
 	const uint32 FragmentCount = InstanceProtocol->FragmentCount;
+	check(static_cast<uint32>(FragmentBoundIds.Num()) == FragmentCount);
 	for (uint32 It = 0; It < FragmentCount; ++It)
 	{
 		if (FragmentData[It].ExternalSrcBuffer)
 		{
 			UE::Net::FReplicationStateHeader& ReplicationStateHeader = UE::Net::Private::GetReplicationStateHeader(FragmentData[It].ExternalSrcBuffer, Descriptors[It]);
 
-			// Can't overwrite a bound header with a valid NetHandle.
-			check(!ReplicationStateHeader.IsBound() || !NetHandle.IsValid());
+			// Can't overwrite a bound header.
+			check(!ReplicationStateHeader.IsBound());
 
-			FReplicationStateHeaderAccessor::SetNetHandleId(ReplicationStateHeader, NetHandle);
+			FReplicationStateHeaderAccessor::SetBoundId(ReplicationStateHeader, FragmentBoundIds[It]);
 		}
 	}
 
-	InstanceProtocol->InstanceTraits = NetHandle.IsValid() ? InstanceProtocol->InstanceTraits | EReplicationInstanceProtocolTraits::IsBound : InstanceProtocol->InstanceTraits &= ~EReplicationInstanceProtocolTraits::IsBound;
+	InstanceProtocol->InstanceTraits |= EReplicationInstanceProtocolTraits::IsBound;
 }
 
 void FReplicationInstanceOperationsInternal::UnbindInstanceProtocol(FReplicationInstanceProtocol* InstanceProtocol, const FReplicationProtocol* Protocol)
-{ 
-	if (EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))
+{
+	if (!EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))
 	{
-		BindInstanceProtocol(FNetHandle(), InstanceProtocol, Protocol);
+		return;
 	}
+
+	FReplicationInstanceProtocol::FFragmentData* FragmentData = InstanceProtocol->FragmentData;
+	const FReplicationStateDescriptor** Descriptors = Protocol->ReplicationStateDescriptors;
+	for (uint32 It = 0; It < InstanceProtocol->FragmentCount; ++It)
+	{
+		if (FragmentData[It].ExternalSrcBuffer)
+		{
+			FReplicationStateHeaderAccessor::SetBoundId(UE::Net::Private::GetReplicationStateHeader(FragmentData[It].ExternalSrcBuffer, Descriptors[It]), 0U);
+		}
+	}
+
+	InstanceProtocol->InstanceTraits &= ~EReplicationInstanceProtocolTraits::IsBound;
 }
 
 uint32 FReplicationInstanceOperationsInternal::QuantizeObjectStateData(FNetBitStreamWriter& ChangeMaskWriter, FChangeMaskCache& Cache, FNetRefHandleManager& NetRefHandleManager, FNetSerializationContext& SerializationContext, uint32 InternalIndex)

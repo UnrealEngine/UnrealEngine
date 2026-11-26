@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
 #include "Misc/EnumClassFlags.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
@@ -89,6 +90,7 @@ struct FReplicationProtocol
 		};
 		
 		uint16 FragmentIndex = InvalidEntry;
+		uint16 MemberIndex = InvalidEntry;
 	};
 	struct FRepIndexToFragmentIndexTable
 	{
@@ -97,6 +99,25 @@ struct FReplicationProtocol
 	};
 
 	uint32 GetConditionalChangeMaskOffset() const { return InternalChangeMasksOffset; }
+
+	/** The RepIndex tables of all push based owners, which are stored back to back in owner order. */
+	TConstArrayView<FRepIndexToFragmentIndex> GetPushModelRepIndexEntries() const
+	{
+		if (PushModelOwnerCount == 0U)
+		{
+			return TConstArrayView<FRepIndexToFragmentIndex>();
+		}
+
+		const FRepIndexToFragmentIndexTable& LastTable = PushModelOwnerRepIndexToFragmentIndexTable[PushModelOwnerCount - 1U];
+		const FRepIndexToFragmentIndex* FirstEntry = PushModelOwnerRepIndexToFragmentIndexTable[0].RepIndexToFragmentIndex;
+		return MakeConstArrayView(FirstEntry, static_cast<int32>(LastTable.RepIndexToFragmentIndex + LastTable.NumEntries - FirstEntry));
+	}
+
+	/** Index in GetPushModelRepIndexEntries of RepIndex 0 of the owner. */
+	uint32 GetPushModelOwnerFirstEntry(uint32 OwnerIndex) const
+	{
+		return static_cast<uint32>(PushModelOwnerRepIndexToFragmentIndexTable[OwnerIndex].RepIndexToFragmentIndex - PushModelOwnerRepIndexToFragmentIndexTable[0].RepIndexToFragmentIndex);
+	}
 
 	// RefCounting used to track usage of the replication protocol
 	IRISCORE_API void AddRef() const;

@@ -11,10 +11,13 @@
 #include "Net/Core/Trace/NetDebugName.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformString.h"
+#include "Math/NumericLimits.h"
 #include "Containers/StringFwd.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Iris/Stats/NetStats.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
+#include "Net/Core/DirtyNetObjectTracker/NetSlotDirtyTracker.h"
+#include "UObject/UObjectBaseUtility.h"
 
 #ifndef UE_NET_ENABLE_PROTOCOLMANAGER_LOG
 // Default is to enable protocol logs in non-shipping
@@ -90,6 +93,11 @@ FReplicationInstanceProtocol* FReplicationProtocolManager::CreateInstanceProtoco
 	UObject* FragmentOwnersForPushBasedFragments[MaxFragmentOwnerCount] = {};
 	FReplicationStateOwnerCollector UniquePushBasedOwners(FragmentOwnersForPushBasedFragments, MaxFragmentOwnerCount);
 
+	// A dirty tracker slot holds the RepIndices of all push based owners, as many as the protocol's RepIndex tables.
+	const bool bIsUsingSlotDirtyTracker = FNetSlotDirtyTracker::IsEnabled();
+	TArray<const UObject*, TInlineAllocator<4>> SlotOwners;
+	TArray<uint32, TInlineAllocator<4>> SlotOwnerRepIndexCounts;
+
 	// Fill in fragment data and fragment pointer
 	uint32 FragmentIt = 0U;
 
@@ -102,9 +110,25 @@ FReplicationInstanceProtocol* FReplicationProtocolManager::CreateInstanceProtoco
 		// We collect unique owners with properties that are pushbased
 		if (Info.Descriptor->MemberCount > 0 && EnumHasAnyFlags(Info.Fragment->GetTraits(), EReplicationFragmentTraits::HasPushBasedDirtiness))
 		{
-			Info.Fragment->CollectOwner(&UniquePushBasedOwners);		
+			Info.Fragment->CollectOwner(&UniquePushBasedOwners);
+
+			if (bIsUsingSlotDirtyTracker)
+			{
+				UObject* FirstOwner[1] = {};
+				FReplicationStateOwnerCollector FirstOwnerCollector(FirstOwner, UE_ARRAY_COUNT(FirstOwner));
+				Info.Fragment->CollectOwner(&FirstOwnerCollector);
+				const int32 SlotOwnerIndex = SlotOwners.AddUnique(FirstOwner[0]);
+				SlotOwnerRepIndexCounts.SetNumZeroed(SlotOwners.Num());
+				SlotOwnerRepIndexCounts[SlotOwnerIndex] = FMath::Max(SlotOwnerRepIndexCounts[SlotOwnerIndex], static_cast<uint32>(Info.Descriptor->RepIndexCount));
+			}
 		}
 		++FragmentIt;
+	}
+
+	uint32 SlotBitCount = 0U;
+	for (const uint32 RepIndexCount : SlotOwnerRepIndexCounts)
+	{
+		SlotBitCount += RepIndexCount;
 	}
 
 	// Get accumulated and shared traits
@@ -130,13 +154,19 @@ FReplicationInstanceProtocol* FReplicationProtocolManager::CreateInstanceProtoco
 	{
 		InstanceTraits |= EReplicationInstanceProtocolTraits::HasObjectReference;
 	}
-	// Currently we do not support push based dirtiness for protocols with multiple pushbased fragments with different owners.
-	if (UniquePushBasedOwners.GetOwnerCount() > 1U)
+	const bool bIsMultiObjectInstance = UniquePushBasedOwners.GetOwnerCount() > 1U;
+	const bool bSupportsMultiOwnerPushModel = FNetSlotDirtyTracker::IsMultiOwnerPushModelEnabled();
+	static_assert(FNetSlotDirtyTracker::MaxBitCount > TNumericLimits<decltype(FReplicationStateDescriptor::RepIndexCount)>::Max(), "A single owner's RepIndices must fit a slot, since the poller only falls back to polling all state for multi-owner instances.");
+	const bool bFitsDirtySlot = SlotBitCount <= FNetSlotDirtyTracker::MaxBitCount;
+	const bool bSupportsPushBasedDirtiness = (!bIsMultiObjectInstance || bSupportsMultiOwnerPushModel) && bFitsDirtySlot;
+	if (bIsMultiObjectInstance)
 	{
 		InstanceTraits |= EReplicationInstanceProtocolTraits::IsMultiObjectInstance;
-		UE_LOGF(LogIris, Warning, "Currently we do not support pushbased dirtiness for multiowner instances");
+		UE_CLOGF(!bSupportsMultiOwnerPushModel, LogIris, Warning, "Currently we do not support pushbased dirtiness for multiowner instances");
 	}
-	else if (EnumHasAnyFlags(AccumulatedTraits, EReplicationFragmentTraits::HasPushBasedDirtiness))
+	UE_CLOGF(!bFitsDirtySlot, LogIris, Warning, "Push based state of %ls has %u RepIndices, more than a dirty tracker slot holds (%u). It is polled.", *GetNameSafe(SlotOwners[0]), SlotBitCount, FNetSlotDirtyTracker::MaxBitCount);
+
+	if (bSupportsPushBasedDirtiness && EnumHasAnyFlags(AccumulatedTraits, EReplicationFragmentTraits::HasPushBasedDirtiness))
 	{
 		InstanceTraits |= EReplicationInstanceProtocolTraits::HasPushBasedDirtiness;
 		if (EnumHasAnyFlags(SharedTraits, EReplicationFragmentTraits::HasFullPushBasedDirtiness))
@@ -329,6 +359,7 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 					{
 						//UE_LOGF(LogIris, VeryVerbose, "Mapping Property: %ls:%ls repindex %d memberindex %d to fragment %d", *GetNameSafe(Owner), Info.Descriptor->MemberDebugDescriptors[MemberIndex.MemberIndex].DebugName->Name, RepIndex, MemberIndex.MemberIndex, FragmentIndex)					
 						OwnerRepIndicesToFragment[OwnerId][RepIndex].FragmentIndex = (uint16)FragmentIndex;
+						OwnerRepIndicesToFragment[OwnerId][RepIndex].MemberIndex = MemberIndex.MemberIndex;
 					}
 				}
 			}

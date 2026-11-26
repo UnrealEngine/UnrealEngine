@@ -4,11 +4,14 @@
 
 #include "Logging/LogMacros.h"
 
+#include "Containers/Array.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/DirtyNetObjectTracker/GlobalDirtyNetObjectTracker.h"
+#include "Net/Core/DirtyNetObjectTracker/NetSlotDirtyTracker.h"
 
 #include "Iris/IrisConfig.h"
 #include "Iris/Core/IrisCsv.h"
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 
 namespace UE::Net
 {
@@ -45,17 +48,40 @@ struct FDirtyNetObjectTrackerInitParams
 	uint32 MaxInternalNetRefIndex = 0;
 };
 
-class FDirtyNetObjectTracker
+/** How UnbindPushBasedOwners treats the push ids of owners whose slot is released. */
+enum class EPushBasedOwnerUnbind : uint8
+{
+	KeepPushIds,
+	ClearPushIds,
+};
+
+class FDirtyNetObjectTracker final : public INetSlotDirtySubscriber
 {
 public:
 	FDirtyNetObjectTracker();
-	~FDirtyNetObjectTracker();
+	virtual ~FDirtyNetObjectTracker() override;
 
 	void Init(const FDirtyNetObjectTrackerInitParams& Params);
 	void Deinit();
 
 	/** Returns true if this dirty tracker can be used by the replication system */
 	bool IsInit() const { return NetRefHandleManager != nullptr; }
+
+	/** Returns true if push model marks are collected through FNetSlotDirtyTracker. */
+	bool IsUsingSlotDirtyTracker() const
+	{
+		return SlotSubscriberId != FNetSlotDirtyTracker::InvalidSubscriberId;
+	}
+
+	/**
+	 * Gives the object a slot holding the RepIndices of all its push based owners and sets each owner's push id to the slot and the owner's first bit in it.
+	 * Sets the entry of each fragment with a push based owner to the owner's push id and leaves the other entries.
+	 * Returns false and binds nothing if the owners don't match the object's protocol, an owner is already bound to another object, its push id doesn't match the object's slot layout or no slot is available.
+	 */
+	bool BindPushBasedOwners(FInternalNetRefIndex ObjectIndex, TArrayView<uint64> FragmentBoundIds);
+
+	/** Undoes BindPushBasedOwners. A slot used by other replication systems stays with the owners. */
+	void UnbindPushBasedOwners(FInternalNetRefIndex ObjectIndex, EPushBasedOwnerUnbind Unbind);
 
 	/** Update dirty objects with the set of globally marked dirty objects. */
 	void UpdateDirtyNetObjects();
@@ -118,7 +144,28 @@ private:
 	/** Propagate properties marked dirty for given object and OwnerIndex */
 	bool MarkPushbasedPropertiesDirty(FInternalNetRefIndex ObjectIndex, uint16 OwnerIndex, const FNetBitArrayView& DirtyProperties);
 
-private:
+	//~ Begin INetSlotDirtySubscriber interface
+	virtual void ApplyDirtySlots(const FNetSlotDirtyBatch& Batch) override;
+	//~ End INetSlotDirtySubscriber interface
+
+	struct FPushSlotBinding
+	{
+		FInternalNetRefIndex ObjectIndex = InvalidInternalNetRefIndex;
+		uint32 Generation = 0U;
+	};
+
+	/** Returns the binding of the slot if it is bound with the generation of SlotId, else nullptr. */
+	const FPushSlotBinding* FindLiveBinding(FNetSlotId SlotId) const;
+
+	static constexpr uint32 InvalidSlotIndex = ~0U;
+
+	// Indexed by slot index. Holds the generation of each bound slot, which the subscription keeps alive.
+	TArray<FPushSlotBinding> PushSlotBindings;
+
+	// Slot index of each object with push based owners, indexed by internal index.
+	TArray<uint32> ObjectPushSlotIndices;
+
+	FNetSlotDirtyTracker::FSubscriberId SlotSubscriberId = FNetSlotDirtyTracker::InvalidSubscriberId;
 
 	// Dirty objects that persist across frames.
 	FNetBitArray AccumulatedDirtyNetObjects;
