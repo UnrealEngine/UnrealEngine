@@ -15,8 +15,6 @@
 
 class UAnimGenOfflineGeneratorSection;
 class UMovieScene;
-class UControlRig;
-struct FReferenceSkeleton;
 struct FMovieSceneChannelProxyData;
 struct FMovieSceneAudioTriggerChannel;
 struct FMovieSceneStringChannel;
@@ -211,10 +209,6 @@ public:
 	// The control rig asset this generator's skeleton was authored for, used as the default rig when a
 	// Control Rig is added. Base returns an empty path, meaning the generator has no control rig.
 	UE_API virtual FSoftObjectPath GetControlRigAssetPath() const;
-
-	// Completes rig-specific absolute pose matching after backward solve without authoring keys.
-	UE_API virtual void ApplyControlRigPoseImport(UControlRig& ControlRig, const FReferenceSkeleton& Skeleton,
-		TConstArrayView<FTransform> ComponentSpacePose) const;
 
 	// The skeletal mesh whose skeleton the model generates on. A path rather than a loaded mesh so the
 	// class default object can answer it, which is what lets the Add Character dialog show a default

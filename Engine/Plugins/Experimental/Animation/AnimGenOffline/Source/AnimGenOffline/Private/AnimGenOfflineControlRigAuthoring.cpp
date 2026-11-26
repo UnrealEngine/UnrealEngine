@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGenOfflineControlRigAuthoring.h"
+#include <atomic>
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "AnimGenOfflineCharacterContext.h"
 #include "AnimGenOfflineCharacterCondition.h"
 #include "AnimGenOfflineCharacterSampling.h"
 #include "AnimGenOfflineActorTransformSources.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
+#include "AnimGenOfflineControlRigPoseFit.h"
 #include "AnimGenOfflineControlRigPoseImport.h"
 #include "AnimationDataSource.h"
 
@@ -40,6 +42,7 @@
 #include "ControlRigSequencerEditorLibrary.h"
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "ISequencer.h"
 #include "IControlRigObjectBinding.h"
 #include "LevelSequence.h"
@@ -56,6 +59,7 @@
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/Package.h"
 
@@ -69,36 +73,6 @@ namespace UE::AnimGenOffline
 		for (FTransform& BoneTransform : ComponentSpacePose)
 		{
 			BoneTransform = (BoneTransform * SourceComponentTransform).GetRelativeTransform(TargetComponentTransform);
-		}
-	}
-
-	void ConfigureMannequinPoseImport(UControlRig& ControlRig)
-	{
-		static const FSoftObjectPath MannequinRigPath(TEXT("/AnimGenOffline/Characters/UE5_Mannequins/Rigs/CR_Mannequin_Body.CR_Mannequin_Body"));
-		const FControlRigAssetStrongReference RigReference(MannequinRigPath.ResolveObject());
-		if (!RigReference.IsSourceOf(&ControlRig))
-		{
-			return;
-		}
-		URigHierarchy* Hierarchy = ControlRig.GetHierarchy();
-		if (Hierarchy == nullptr)
-		{
-			return;
-		}
-		static const FName SwitchNames[] =
-		{
-			FName("arm_l_fk_ik_switch"), FName("arm_r_fk_ik_switch"),
-			FName("leg_l_fk_ik_switch"), FName("leg_r_fk_ik_switch")
-		};
-		FRigControlModifiedContext Context;
-		Context.SetKey = EControlRigSetKey::Never;
-		for (FName SwitchName : SwitchNames)
-		{
-			const FRigControlElement* Control = ControlRig.FindControl(SwitchName);
-			if (Control && Hierarchy->GetControlSettingsTopology(Control).ControlType == ERigControlType::Bool)
-			{
-				ControlRig.SetControlValue<bool>(SwitchName, false, true, Context, false);
-			}
 		}
 	}
 
@@ -601,13 +575,132 @@ namespace UE::AnimGenOffline
 			BoundObject == (RigObjectBinding.IsValid() ? RigObjectBinding->GetBoundObject() : nullptr);
 	}
 
+	namespace
+	{
+		/**
+		 * Derives the local and the global transform of each element of a rig hierarchy.
+		 * A solve writes one of the two for an element and leaves the other to be derived when it is read. The owner of
+		 * a rig, such as the Sequencer evaluation when it sets up its bone mapping, can declare either of the two the
+		 * valid one for the bones without deriving it first. A transform that was never derived then becomes the pose,
+		 * while elements that hang from those bones keep the place the solve gave them, and a rig that turns such an
+		 * element in global space stores that stale place in it for good. Deriving both after each solve this plugin runs
+		 * keeps the pose the same whichever of the two is read next.
+		 *
+		 * @param Hierarchy The hierarchy of a rig this plugin just solved.
+		 */
+		void ResolveRigTransforms(URigHierarchy& Hierarchy)
+		{
+			const int32 NumElements = Hierarchy.Num();
+			for (int32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+			{
+				Hierarchy.GetLocalTransform(ElementIndex);
+				Hierarchy.GetGlobalTransform(ElementIndex);
+			}
+		}
+
+		// What pose imports learned about a rig asset on a mesh, shared by previews and keying so both choose the same modes and
+		// the search runs once. Entries are by control and bone name and are checked against the error on every use.
+		FControlRigPoseFit& FindOrAddRigPoseFit(const UControlRig& ControlRig, const USkeletalMesh& Mesh)
+		{
+			// A rig made from a runtime asset shares its class with every other such rig, so the asset identifies it.
+			const UObject* RigSource = ControlRig.GetGeneratedByAsset().GetObject();
+			if (RigSource == nullptr)
+			{
+				RigSource = ControlRig.GetClass();
+			}
+			static TMap<TPair<FObjectKey, FObjectKey>, TUniquePtr<FControlRigPoseFit>> RigPoseFits;
+			const TPair<FObjectKey, FObjectKey> FitKey{FObjectKey(RigSource), FObjectKey(&Mesh)};
+			if (const TUniquePtr<FControlRigPoseFit>* ExistingFit = RigPoseFits.Find(FitKey))
+			{
+				if (ExistingFit->IsValid())
+				{
+					return **ExistingFit;
+				}
+			}
+
+			// A new pair drops the fits of rig sources and meshes that were collected since.
+			for (auto FitIterator = RigPoseFits.CreateIterator(); FitIterator; ++FitIterator)
+			{
+				if (FitIterator.Key().Key.ResolveObjectPtr() == nullptr || FitIterator.Key().Value.ResolveObjectPtr() == nullptr)
+				{
+					FitIterator.RemoveCurrent();
+				}
+			}
+			TUniquePtr<FControlRigPoseFit>& RigPoseFit = RigPoseFits.Add(FitKey, MakeUnique<FControlRigPoseFit>());
+			return *RigPoseFit;
+		}
+	}
+
+	bool FAnimGenOfflineControlRigAuthoring::UseBoundMeshRestPose(UControlRig& ControlRig)
+	{
+		if (ControlRig.IsA<UFKControlRig>())
+		{
+			return false;
+		}
+		const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig.GetObjectBinding();
+		USkeletalMeshComponent* MeshComponent = ObjectBinding.IsValid() ? Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+		if (MeshComponent == nullptr || MeshComponent->GetSkeletalMeshAsset() == nullptr)
+		{
+			return false;
+		}
+
+		// One flag per rig, raised by the rig whenever it is initialized and lowered here once the bones are set again.
+		static TMap<FObjectKey, TSharedPtr<std::atomic<bool>>> InitializedRigs;
+		TSharedPtr<std::atomic<bool>> bInitialized = InitializedRigs.FindRef(FObjectKey(&ControlRig));
+		if (!bInitialized.IsValid())
+		{
+			for (auto RigIterator = InitializedRigs.CreateIterator(); RigIterator; ++RigIterator)
+			{
+				if (RigIterator.Key().ResolveObjectPtr() == nullptr)
+				{
+					RigIterator.RemoveCurrent();
+				}
+			}
+			// An evaluation of the mesh in flight can broadcast the initialization of the rig, so it finishes before the listener is added.
+			MeshComponent->HandleExistingParallelEvaluationTask(true, true);
+			bInitialized = MakeShared<std::atomic<bool>>(true);
+			InitializedRigs.Add(FObjectKey(&ControlRig), bInitialized);
+			ControlRig.OnInitialized_AnyThread().AddLambda([bInitialized](URigVMHost*, const FName&)
+			{
+				bInitialized->store(true);
+			});
+		}
+		if (!bInitialized->load())
+		{
+			return false;
+		}
+
+		// An evaluation of the mesh in flight can initialize the rig again and rebuild its hierarchy, so it finishes before either is read.
+		MeshComponent->HandleExistingParallelEvaluationTask(true, true);
+		URigHierarchy* Hierarchy = ControlRig.GetHierarchy();
+		URigHierarchyController* HierarchyController = Hierarchy ? Hierarchy->GetController() : nullptr;
+		if (Hierarchy == nullptr || HierarchyController == nullptr)
+		{
+			return false;
+		}
+		const TArray<FRigHierarchyKey> SelectedKeys = Hierarchy->GetSelectedHierarchyKeys();
+		if (ControlRig.IsInitRequired())
+		{
+			// An initialization that is still pending would run inside the evaluation below and build the controls for the
+			// skeleton of the rig asset again, so it runs first.
+			ControlRig.Evaluate_AnyThread();
+		}
+		ControlRig.SetBoneInitialTransformsFromSkeletalMeshComponent(MeshComponent, true);
+		ControlRig.RequestConstruction();
+		ControlRig.Evaluate_AnyThread();
+		ResolveRigTransforms(*Hierarchy);
+		HierarchyController->SetHierarchySelection(SelectedKeys);
+		bInitialized->store(false);
+		return true;
+	}
+
 	bool ApplyControlRigPose(
 		UControlRig& ControlRig,
 		const USkeletalMesh& Mesh,
 		TConstArrayView<FTransform> ComponentSpacePose,
 		FText& OutError,
-		const UAnimGenOfflinePoseGenerator* Generator,
-		FControlRigPoseImportState* ImportState)
+		FControlRigPoseImportState* ImportState,
+		FControlRigPoseFit* PoseFit)
 	{
 		FAnimGenOfflineGenerationTiming Timing(TEXT("ApplyControlRigPose"), 1, ComponentSpacePose.Num());
 		OutError = FText::GetEmpty();
@@ -631,10 +724,23 @@ namespace UE::AnimGenOffline
 				return false;
 			}
 		}
-		if (bInitializeRig && !ControlRig.IsA<UFKControlRig>())
+		// A rig its owner already set up for this mesh keeps its state. Setting the bones again can move the rest transforms of
+		// its controls for the length of the import only, and keys made against those would mean another pose afterwards.
+		bool bMatchesMesh = true;
+		for (int32 BoneIndex = 0; bMatchesMesh && BoneIndex < Skeleton.GetNum(); ++BoneIndex)
+		{
+			const int32 RigBoneIndex = Hierarchy->GetIndex(FRigElementKey(Skeleton.GetBoneName(BoneIndex), ERigElementType::Bone));
+			bMatchesMesh = RigBoneIndex == INDEX_NONE || Hierarchy->GetInitialLocalTransform(RigBoneIndex).Equals(Skeleton.GetRefBonePose()[BoneIndex], 0.01);
+		}
+		if (bInitializeRig && !ControlRig.IsA<UFKControlRig>() && (!bMatchesMesh || ControlRig.IsConstructionRequired()))
 		{
 			const TArray<FRigHierarchyKey> SelectedKeys = Hierarchy->GetSelectedHierarchyKeys();
-			ControlRig.SetBoneInitialTransformsFromRefSkeleton(Skeleton);
+			if (!bMatchesMesh)
+			{
+				ControlRig.SetBoneInitialTransformsFromRefSkeleton(Skeleton);
+			}
+
+			// A pending construction would reset the pose in the middle of the import, so it runs first.
 			ControlRig.Evaluate_AnyThread();
 			URigHierarchyController* HierarchyController = Hierarchy->GetController();
 			if (HierarchyController == nullptr)
@@ -645,7 +751,29 @@ namespace UE::AnimGenOffline
 			HierarchyController->SetHierarchySelection(SelectedKeys);
 		}
 		Timing.RecordStage(TEXT("InitializeRig"));
-		int32 NumMappedBones = 0;
+		// The fit is steered by the bones that skin the mesh and their parents, which the engine keeps active since they place the
+		// skinned bones and the root motion. Without render data or skinned bones every bone counts.
+		TBitArray<> SkinnedBones;
+		if (const FSkeletalMeshRenderData* RenderData = Mesh.GetResourceForRendering())
+		{
+			if (!RenderData->LODRenderData.IsEmpty())
+			{
+				SkinnedBones.Init(false, Skeleton.GetNum());
+				for (const FBoneIndexType SkinnedBoneIndex : RenderData->LODRenderData[0].ActiveBoneIndices)
+				{
+					if (SkinnedBones.IsValidIndex(SkinnedBoneIndex))
+					{
+						SkinnedBones[SkinnedBoneIndex] = true;
+					}
+				}
+				if (SkinnedBones.Find(true) == INDEX_NONE)
+				{
+					SkinnedBones.Reset();
+				}
+			}
+		}
+		TArray<FControlRigPoseFitBone> FitBones;
+		FitBones.Reserve(Skeleton.GetNum());
 		for (int32 BoneIndex = 0; BoneIndex < Skeleton.GetNum(); ++BoneIndex)
 		{
 			const int32 RigBoneIndex = Hierarchy->GetIndex(FRigElementKey(Skeleton.GetBoneName(BoneIndex), ERigElementType::Bone));
@@ -654,26 +782,34 @@ namespace UE::AnimGenOffline
 				const int32 ParentIndex = Skeleton.GetParentIndex(BoneIndex);
 				const FTransform LocalTransform = ParentIndex == INDEX_NONE ? ComponentSpacePose[BoneIndex]
 					: ComponentSpacePose[BoneIndex].GetRelativeTransform(ComponentSpacePose[ParentIndex]);
-				Hierarchy->SetLocalTransform(RigBoneIndex, LocalTransform, true, false);
-				++NumMappedBones;
+				FitBones.Add({RigBoneIndex, LocalTransform, ComponentSpacePose[BoneIndex], SkinnedBones.IsEmpty() || SkinnedBones[BoneIndex]});
 			}
 		}
-		if (NumMappedBones == 0)
+		if (FitBones.IsEmpty())
 		{
 			OutError = LOCTEXT("NoPoseImportBones", "The Control Rig contains no bones from this character.");
 			return false;
 		}
 		Timing.RecordStage(TEXT("SetBones"));
-		ControlRig.Execute(FRigUnit_InverseExecution::EventName);
-		Timing.RecordStage(TEXT("BackwardSolve"));
-		ConfigureMannequinPoseImport(ControlRig);
-		if (Generator)
+		if (ControlRig.IsA<UFKControlRig>())
 		{
-			Generator->ApplyControlRigPoseImport(ControlRig, Skeleton, ComponentSpacePose);
+			// An FK rig has one control per bone, so its backward solve already is the exact answer and there is nothing to fit.
+			for (const FControlRigPoseFitBone& FitBone : FitBones)
+			{
+				Hierarchy->SetLocalTransform(FitBone.RigBoneIndex, FitBone.LocalTransform, true);
+			}
+			ControlRig.Execute(FRigUnit_InverseExecution::EventName);
+			ControlRig.Execute(FRigUnit_BeginExecution::EventName);
 		}
-		Timing.RecordStage(TEXT("MatchControls"));
-		ControlRig.Execute(FRigUnit_BeginExecution::EventName);
-		Timing.RecordStage(TEXT("ForwardSolve"));
+		else
+		{
+			FControlRigPoseFit& Fit = PoseFit ? *PoseFit : FindOrAddRigPoseFit(ControlRig, Mesh);
+			const FControlRigPoseFitResult FitResult = FitControlRigPose(ControlRig, *Hierarchy, FitBones, Fit);
+			UE_LOGF(LogAnimGenOffline, Verbose, "Fitted Control Rig '%ls' to the pose with %d backward and %d forward solves, max bone error %.4f cm.",
+				*ControlRig.GetName(), FitResult.NumBackwardSolves, FitResult.NumForwardSolves, FitResult.MaxError);
+		}
+		ResolveRigTransforms(*Hierarchy);
+		Timing.RecordStage(TEXT("FitControls"));
 		for (int32 BoneIndex = 0; BoneIndex < Skeleton.GetNum(); ++BoneIndex)
 		{
 			const FRigElementKey BoneKey(Skeleton.GetBoneName(BoneIndex), ERigElementType::Bone);
@@ -1087,6 +1223,7 @@ namespace UE::AnimGenOffline
 			Rig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, MeshComponent);
 		}
 		MeshComponent->HandleExistingParallelEvaluationTask(true, true);
+		UseBoundMeshRestPose(*Rig);
 		const bool bPostProcessDisabled = MeshComponent->GetDisablePostProcessBlueprint();
 		const bool bHasPostProcess = !bPostProcessDisabled && MeshComponent->GetPostProcessInstance() != nullptr;
 		if (bHasPostProcess)
@@ -1108,7 +1245,7 @@ namespace UE::AnimGenOffline
 		bool bApplied = false;
 		{
 			const FScopedMovieSceneReadOnly ReadOnlyGuard(*MovieScene);
-			bApplied = ApplyControlRigPose(*Rig, *MeshComponent->GetSkeletalMeshAsset(), PoseScratch, OutError, Section.GetPoseGenerator(), &ImportState);
+			bApplied = ApplyControlRigPose(*Rig, *MeshComponent->GetSkeletalMeshAsset(), PoseScratch, OutError, &ImportState);
 		}
 		if (bHasPostProcess)
 		{
@@ -1861,6 +1998,21 @@ namespace UE::AnimGenOffline
 		}
 		Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 		Sequencer.ForceEvaluate();
+
+		// When the evaluation above made Sequencer initialize the rig, its controls are built for the character again, and one
+		// more evaluation puts the keyed values back that the construction reset.
+		UControlRig* EditedRig = bEditing ? Track->GetControlRig() : nullptr;
+		if (EditedRig != nullptr && UseBoundMeshRestPose(*EditedRig))
+		{
+			Sequencer.ForceEvaluate();
+
+			// A rig can need a second evaluation after its keyed values arrive before each of its bones lands.
+			EditedRig->Evaluate_AnyThread();
+			if (URigHierarchy* EditedHierarchy = EditedRig->GetHierarchy())
+			{
+				ResolveRigTransforms(*EditedHierarchy);
+			}
+		}
 		return true;
 	}
 
@@ -2032,6 +2184,10 @@ namespace UE::AnimGenOffline
 					ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(MeshComponent, true);
 					ControlRig->RequestConstruction();
 					ControlRig->Evaluate_AnyThread();
+					if (URigHierarchy* SolvedHierarchy = ControlRig->GetHierarchy())
+					{
+						ResolveRigTransforms(*SolvedHierarchy);
+					}
 				}
 
 				if (UFKControlRig* FKRig = Cast<UFKControlRig>(ControlRig))
@@ -2479,10 +2635,15 @@ namespace UE::AnimGenOffline
 				ObjectBinding->BindToObject(MeshComponent);
 				Rig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, MeshComponent);
 			}
+			if (UseBoundMeshRestPose(*Rig))
+			{
+				// Controls the import does not write keep what Sequencer evaluates for them, which the construction reset.
+				Sequencer.ForceEvaluate();
+			}
 			bool bApplied = false;
 			{
 				const FScopedMovieSceneReadOnly ReadOnlyGuard(*MovieScene);
-				bApplied = ApplyControlRigPose(*Rig, *MeshComponent->GetSkeletalMeshAsset(), Pose.ComponentSpaceTransforms, OutError, Section.GetPoseGenerator());
+				bApplied = ApplyControlRigPose(*Rig, *MeshComponent->GetSkeletalMeshAsset(), Pose.ComponentSpaceTransforms, OutError);
 			}
 			if (!bApplied)
 			{

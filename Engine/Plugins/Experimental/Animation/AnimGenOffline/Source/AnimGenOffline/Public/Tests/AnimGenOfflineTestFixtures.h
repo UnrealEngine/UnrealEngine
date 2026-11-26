@@ -41,6 +41,7 @@ namespace UE::AnimGenOffline::Tests
 		inline constexpr const TCHAR* UEFNMannequinMesh = TEXT("/AnimGenOffline/Characters/UEFN_Mannequin/Meshes/SKM_UEFN_Mannequin.SKM_UEFN_Mannequin");
 		inline constexpr const TCHAR* UE4MannequinMesh = TEXT("/AnimGenOffline/Characters/UE4_Mannequin/Meshes/SKM_UE4_Mannequin.SKM_UE4_Mannequin");
 		inline constexpr const TCHAR* MannequinBodyControlRig = TEXT("/AnimGenOffline/Characters/UE5_Mannequins/Rigs/CR_Mannequin_Body.CR_Mannequin_Body");
+		inline constexpr const TCHAR* BipedControlRig = TEXT("/AnimGenOffline/Rigs/CR_Biped.CR_Biped");
 	}
 
 	// Creates an isolated runtime rig with the mannequin hierarchy and forward and backward solve events.

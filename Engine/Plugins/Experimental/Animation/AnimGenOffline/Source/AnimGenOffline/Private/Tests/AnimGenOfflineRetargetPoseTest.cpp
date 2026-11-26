@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AnimGenOfflinePoseGenerator.h"
+#include "AnimGenOfflineRetargetBoneDirectionOp.h"
 #include "AnimGenOfflineRetargeting.h"
 #include "AnimGenOfflineRetargetPose.h"
 #include "AnimGenOfflineTargetPoseData.h"
@@ -18,6 +19,7 @@
 #include "Retargeter/IKRetargetProfile.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
+#include "Retargeter/RetargetOps/RunIKRigOp.h"
 #include "RetargetEditor/IKRetargeterController.h"
 #include "ReferenceSkeleton.h"
 #include "Rig/IKRigDefinition.h"
@@ -546,6 +548,352 @@ bool FAnimGenOfflineChainPatchOptionsTest::RunTest(const FString& Parameters)
 		FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(CharacterHeading, ReferenceHeading), -1.0, 1.0)))),
 		!CharacterHeading.Equals(ReferenceHeading, 1.e-2));
 	TestTrue(TEXT("Clavicle keeps the heading of its reference pose"), GenerationHeading.Equals(ReferenceHeading, 1.e-3));
+	return true;
+}
+
+// 1. Build a UE4 mannequin to Manny automatic retarget pair whose patches keep the Spine chain at its reference pose and pair it one to one from its start, align the left clavicle by elevation only, and pair the LeftArm bones one to one. Expect the warning that the retargeters onto Manny leave Manny's metacarpal bones at the retarget pose.
+// 2. Verify both retargeters hold a Transfer Bone Direction op with exactly the left clavicle pair. On the retargeter from the generation skeleton it runs right after the FK chains op. On the retargeter onto the generation skeleton the chain end pin runs right after the FK chains op and the Transfer Bone Direction op right after that pin. In both it runs ahead of the Run IK Rig op.
+// 3. Verify the clavicles of the two skeletons head more than 15 degrees apart in their reference poses, so a roll of one is not a roll of the other.
+// 4. Pose the generation skeleton four times from its reference pose: unchanged, with the left clavicle rolled 30 degrees about its own axis, with the left clavicle raised 10 degrees and rolled 30 degrees, and with the left clavicle swung 10 degrees about the up axis. Retarget the four poses onto Manny.
+// 5. Verify the roll alone leaves the direction of Manny's left clavicle within 0.5 degrees of the unchanged pose, and rolls that clavicle by the 30 degrees about its own direction in the same sense as the generation clavicle, within 0.5 degrees.
+// 6. Verify the raised and rolled pose changed the slope of the generation clavicle by more than 5 degrees, and changes the slope of Manny's left clavicle by that same angle, within 0.5 degrees.
+// 7. Verify the swung pose turns the heading of the generation clavicle by more than 5 degrees, turns the heading of Manny's left clavicle by that same signed angle, and keeps the slope of Manny's left clavicle, within 0.5 degrees.
+// 8. Retarget the four Manny poses back onto the generation skeleton and verify the left clavicle returns to the rotation it was posed with, within 0.5 degrees.
+// 9. Disable the Run IK Rig op of the retargeter onto Manny and add a left upper arm pair to its bone direction op. Retarget the four poses with the upper arm pair listed before the clavicle pair, and again with it listed after. Verify both orders pose Manny's left clavicle and upper arm the same, within 0.1 degrees, then restore the single clavicle pair.
+// 10. Disable FK on the Manny chain mapped to LeftArm and retarget the four poses again. Verify Manny's left upper arm keeps the rotation on the corrected clavicle that it has in the unchanged pose, within 0.5 degrees, then enable FK on that chain and the Run IK Rig op again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineBoneDirectionOpTest,
+	"Animation.AnimGenOffline.Core.Retarget.BoneDirectionOp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflineBoneDirectionOpTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	TStrongObjectPtr<USkeletalMesh> GenerationMesh(LoadObject<USkeletalMesh>(nullptr, Tests::TestAssetPaths::UE4MannequinMesh));
+	TStrongObjectPtr<USkeletalMesh> CharacterMesh(LoadObject<USkeletalMesh>(nullptr, Tests::TestAssetPaths::MannyMesh));
+	if (!TestNotNull(TEXT("Generation mesh"), GenerationMesh.Get()) ||
+		!TestNotNull(TEXT("Character mesh"), CharacterMesh.Get()) || !GenerationMesh || !CharacterMesh)
+	{
+		return false;
+	}
+
+	const FAnimGenOfflineRetargetChainPatch ChainPatches[] = {
+		{FName("Spine"), FName("spine_01"), FName("spine_03"), EAnimGenOfflineRetargetPoseAlignment::KeepReferencePose,
+			EAnimGenOfflineRetargetBoneMapping::OneToOneFromStart},
+		{FName("LeftClavicle"), FName("clavicle_l"), FName("clavicle_l"), EAnimGenOfflineRetargetPoseAlignment::AlignElevationToCharacter},
+		{FName("LeftArm"), FName("upperarm_l"), FName("hand_l"), EAnimGenOfflineRetargetPoseAlignment::AlignToCharacter,
+			EAnimGenOfflineRetargetBoneMapping::OneToOne}
+	};
+	// The UE4 mannequin has no metacarpal bones, so the retargeters onto Manny leave Manny's metacarpals at the retarget pose.
+	AddExpectedMessagePlain(TEXT("at the retarget pose even though mapped chains drive bones below them: index_metacarpal_l"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 0);
+	FAnimGenOfflineRetargetCache Cache;
+	const FAnimGenOfflineRetargetPair* Pair = Cache.GetOrBuild(GenerationMesh.Get(), CharacterMesh.Get(), ChainPatches);
+	if (Pair == nullptr)
+	{
+		AddError(TEXT("Automatic pair builds"));
+		return false;
+	}
+	if (!TestTrue(TEXT("Automatic pair is valid"), Pair->bIsValid) || !Pair->ForwardRetargeter || !Pair->ReverseRetargeter)
+	{
+		return false;
+	}
+
+	// Where the ops this test looks at sit in the op stack of a retargeter, and the bone pairs of its bone direction op.
+	struct FOpOrder
+	{
+		int32 FKChainsOpIndex = INDEX_NONE;
+		int32 ChainEndPinOpIndex = INDEX_NONE;
+		int32 BoneDirectionOpIndex = INDEX_NONE;
+		int32 RunIKRigOpIndex = INDEX_NONE;
+		int32 NumBonePairs = 0;
+		FName SourceBone;
+		FName TargetBone;
+	};
+	const auto GetOpOrder = [](const UIKRetargeter& Retargeter)
+	{
+		FOpOrder OpOrder;
+		const TArray<FInstancedStruct>& RetargetOps = Retargeter.GetRetargetOps();
+		for (int32 OpIndex = 0; OpIndex < RetargetOps.Num(); ++OpIndex)
+		{
+			const FInstancedStruct& OpStruct = RetargetOps[OpIndex];
+			const FIKRetargetPinBoneOp* PinBoneOp = OpStruct.GetPtr<FIKRetargetPinBoneOp>();
+			const FAnimGenOfflineRetargetBoneDirectionOp* BoneDirectionOp = OpStruct.GetPtr<FAnimGenOfflineRetargetBoneDirectionOp>();
+			if (OpStruct.GetPtr<FIKRetargetFKChainsOp>())
+			{
+				OpOrder.FKChainsOpIndex = OpIndex;
+			}
+			else if (PinBoneOp && PinBoneOp->Settings.SkeletonToCopyFrom == ERetargetSourceOrTarget::Source)
+			{
+				OpOrder.ChainEndPinOpIndex = OpIndex;
+			}
+			else if (BoneDirectionOp)
+			{
+				OpOrder.BoneDirectionOpIndex = OpIndex;
+				OpOrder.NumBonePairs = BoneDirectionOp->Settings.BonePairs.Num();
+				if (OpOrder.NumBonePairs > 0)
+				{
+					OpOrder.SourceBone = BoneDirectionOp->Settings.BonePairs[0].SourceBone;
+					OpOrder.TargetBone = BoneDirectionOp->Settings.BonePairs[0].TargetBone;
+				}
+			}
+			else if (OpStruct.GetPtr<FIKRetargetRunIKRigOp>())
+			{
+				OpOrder.RunIKRigOpIndex = OpIndex;
+			}
+		}
+		return OpOrder;
+	};
+	const FOpOrder ForwardOrder = GetOpOrder(*Pair->ForwardRetargeter);
+	const FOpOrder ReverseOrder = GetOpOrder(*Pair->ReverseRetargeter);
+	TestTrue(TEXT("The bone direction op from the generation skeleton holds the left clavicle pair"),
+		ForwardOrder.NumBonePairs == 1 && ForwardOrder.SourceBone == FName("clavicle_l") && ForwardOrder.TargetBone == FName("clavicle_l"));
+	TestTrue(TEXT("The bone direction op onto the generation skeleton holds the left clavicle pair"),
+		ReverseOrder.NumBonePairs == 1 && ReverseOrder.SourceBone == FName("clavicle_l") && ReverseOrder.TargetBone == FName("clavicle_l"));
+	TestTrue(TEXT("From the generation skeleton the bone direction op runs right after the FK chains op"),
+		ForwardOrder.FKChainsOpIndex != INDEX_NONE && ForwardOrder.BoneDirectionOpIndex == ForwardOrder.FKChainsOpIndex + 1);
+	TestTrue(TEXT("Onto the generation skeleton the bone direction op runs right after the chain end pin"),
+		ReverseOrder.FKChainsOpIndex != INDEX_NONE && ReverseOrder.ChainEndPinOpIndex == ReverseOrder.FKChainsOpIndex + 1 &&
+		ReverseOrder.BoneDirectionOpIndex == ReverseOrder.ChainEndPinOpIndex + 1);
+	TestTrue(TEXT("The bone direction ops run ahead of the Run IK Rig ops"),
+		ForwardOrder.BoneDirectionOpIndex != INDEX_NONE && ForwardOrder.BoneDirectionOpIndex < ForwardOrder.RunIKRigOpIndex &&
+		ReverseOrder.BoneDirectionOpIndex != INDEX_NONE && ReverseOrder.BoneDirectionOpIndex < ReverseOrder.RunIKRigOpIndex);
+
+	const FReferenceSkeleton& GenerationSkeleton = GenerationMesh->GetRefSkeleton();
+	const FReferenceSkeleton& CharacterSkeleton = CharacterMesh->GetRefSkeleton();
+	const int32 ClavicleIndex = GenerationSkeleton.FindBoneIndex(FName("clavicle_l"));
+	const int32 UpperArmIndex = GenerationSkeleton.FindBoneIndex(FName("upperarm_l"));
+	const int32 CharacterClavicleIndex = CharacterSkeleton.FindBoneIndex(FName("clavicle_l"));
+	const int32 CharacterUpperArmIndex = CharacterSkeleton.FindBoneIndex(FName("upperarm_l"));
+	if (!TestTrue(TEXT("Clavicle bones exist"), ClavicleIndex != INDEX_NONE && UpperArmIndex != INDEX_NONE &&
+		CharacterClavicleIndex != INDEX_NONE && CharacterUpperArmIndex != INDEX_NONE))
+	{
+		return false;
+	}
+
+	const FVector GenerationReferenceDirection = (FAnimationRuntime::GetComponentSpaceTransformRefPose(GenerationSkeleton, UpperArmIndex).GetLocation() -
+		FAnimationRuntime::GetComponentSpaceTransformRefPose(GenerationSkeleton, ClavicleIndex).GetLocation()).GetSafeNormal();
+	const FVector CharacterReferenceDirection = (FAnimationRuntime::GetComponentSpaceTransformRefPose(CharacterSkeleton, CharacterUpperArmIndex).GetLocation() -
+		FAnimationRuntime::GetComponentSpaceTransformRefPose(CharacterSkeleton, CharacterClavicleIndex).GetLocation()).GetSafeNormal();
+	const double HeadingDifferenceDegrees = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(
+		FVector(GenerationReferenceDirection.X, GenerationReferenceDirection.Y, 0.0).GetSafeNormal(),
+		FVector(CharacterReferenceDirection.X, CharacterReferenceDirection.Y, 0.0).GetSafeNormal()), -1.0, 1.0)));
+	TestTrue(*FString::Printf(TEXT("The two clavicles head more than 15 degrees apart (%.3f degrees)"), HeadingDifferenceDegrees),
+		HeadingDifferenceDegrees > 15.0);
+
+	// One keyframe per pose: the reference pose, the clavicle rolled, the clavicle raised and rolled, and the clavicle swung.
+	constexpr double RollDegrees = 30.0;
+	constexpr double RaiseDegrees = 10.0;
+	constexpr double SwingDegrees = 10.0;
+	constexpr int32 NumPoses = 4;
+	constexpr int32 ReferencePoseIndex = 0;
+	constexpr int32 RolledPoseIndex = 1;
+	constexpr int32 RaisedPoseIndex = 2;
+	constexpr int32 SwungPoseIndex = 3;
+	const FVector RaiseAxis = FVector::CrossProduct(GenerationReferenceDirection, FVector::UpVector).GetSafeNormal();
+	const FQuat Roll(GenerationReferenceDirection, FMath::DegreesToRadians(RollDegrees));
+	const FQuat ClavicleMotions[NumPoses] = {FQuat::Identity, Roll, FQuat(RaiseAxis, FMath::DegreesToRadians(RaiseDegrees)) * Roll,
+		FQuat(FVector::UpVector, FMath::DegreesToRadians(SwingDegrees))};
+
+	const int32 NumGenerationBones = GenerationSkeleton.GetNum();
+	FAnimGenOfflineTargetPoseData GenerationPoses;
+	GenerationPoses.BoneNames.Reserve(NumGenerationBones);
+	for (int32 BoneIndex = 0; BoneIndex < NumGenerationBones; ++BoneIndex)
+	{
+		GenerationPoses.BoneNames.Add(GenerationSkeleton.GetBoneName(BoneIndex));
+	}
+	GenerationPoses.PoseKeyframes.SetNum(NumPoses);
+	TArray<FTransform> GenerationGlobalPose;
+	GenerationGlobalPose.SetNum(NumGenerationBones);
+	for (int32 PoseIndex = 0; PoseIndex < NumPoses; ++PoseIndex)
+	{
+		FAnimGenOfflineTargetPoseKeyframe& Keyframe = GenerationPoses.PoseKeyframes[PoseIndex];
+		Keyframe.FrameIndex = PoseIndex;
+		Keyframe.KeyTick = FFrameNumber(PoseIndex * 800);
+		Keyframe.BonePositions.Reserve(NumGenerationBones);
+		Keyframe.BoneRotations.Reserve(NumGenerationBones);
+		for (int32 BoneIndex = 0; BoneIndex < NumGenerationBones; ++BoneIndex)
+		{
+			const int32 ParentIndex = GenerationSkeleton.GetParentIndex(BoneIndex);
+			const FTransform& LocalTransform = GenerationSkeleton.GetRefBonePose()[BoneIndex];
+			GenerationGlobalPose[BoneIndex] = ParentIndex == INDEX_NONE ? LocalTransform : LocalTransform * GenerationGlobalPose[ParentIndex];
+			if (BoneIndex == ClavicleIndex)
+			{
+				GenerationGlobalPose[BoneIndex].SetRotation(ClavicleMotions[PoseIndex] * GenerationGlobalPose[BoneIndex].GetRotation());
+			}
+			Keyframe.BonePositions.Add(FVector3f(GenerationGlobalPose[BoneIndex].GetLocation()));
+			Keyframe.BoneRotations.Add(FQuat4f(GenerationGlobalPose[BoneIndex].GetRotation()));
+		}
+	}
+
+	FAnimGenOfflineTargetPoseData CharacterPoses;
+	FAnimGenOfflineTargetPoseData RoundTripPoses;
+	if (!TestTrue(TEXT("Generation poses retarget onto the character"),
+			RetargetTargetPoseData(*Pair->ForwardRetargeter, GenerationPoses, CharacterPoses)) ||
+		!TestEqual(TEXT("All character poses retained"), CharacterPoses.PoseKeyframes.Num(), NumPoses) ||
+		!TestTrue(TEXT("Character poses retarget back onto the generation skeleton"),
+			RetargetTargetPoseData(*Pair->ReverseRetargeter, CharacterPoses, RoundTripPoses)) ||
+		!TestEqual(TEXT("All round trip poses retained"), RoundTripPoses.PoseKeyframes.Num(), NumPoses))
+	{
+		return false;
+	}
+
+	const int32 OutputClavicleIndex = CharacterPoses.BoneNames.IndexOfByKey(FName("clavicle_l"));
+	const int32 OutputUpperArmIndex = CharacterPoses.BoneNames.IndexOfByKey(FName("upperarm_l"));
+	const int32 RoundTripClavicleIndex = RoundTripPoses.BoneNames.IndexOfByKey(FName("clavicle_l"));
+	if (!TestTrue(TEXT("Clavicle bones exist in the retargeted poses"),
+		OutputClavicleIndex != INDEX_NONE && OutputUpperArmIndex != INDEX_NONE && RoundTripClavicleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+
+	constexpr double MaxErrorDegrees = 0.5;
+	const auto GetClavicleDirection = [](const FAnimGenOfflineTargetPoseKeyframe& Keyframe, int32 ClavicleBoneIndex, int32 UpperArmBoneIndex)
+	{
+		return FVector(Keyframe.BonePositions[UpperArmBoneIndex] - Keyframe.BonePositions[ClavicleBoneIndex]).GetSafeNormal();
+	};
+	const auto GetSlopeDegrees = [](const FVector& Direction)
+	{
+		return FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Direction.Z, -1.0, 1.0)));
+	};
+	const auto GetHeadingDegrees = [](const FVector& Direction)
+	{
+		return FMath::RadiansToDegrees(FMath::Atan2(Direction.Y, Direction.X));
+	};
+	const FVector CharacterDirection = GetClavicleDirection(CharacterPoses.PoseKeyframes[ReferencePoseIndex], OutputClavicleIndex, OutputUpperArmIndex);
+	const FVector CharacterRolledDirection = GetClavicleDirection(CharacterPoses.PoseKeyframes[RolledPoseIndex], OutputClavicleIndex, OutputUpperArmIndex);
+	const FVector CharacterRaisedDirection = GetClavicleDirection(CharacterPoses.PoseKeyframes[RaisedPoseIndex], OutputClavicleIndex, OutputUpperArmIndex);
+	const FVector CharacterSwungDirection = GetClavicleDirection(CharacterPoses.PoseKeyframes[SwungPoseIndex], OutputClavicleIndex, OutputUpperArmIndex);
+
+	const double RollSwingDegrees = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(CharacterDirection, CharacterRolledDirection), -1.0, 1.0)));
+	TestTrue(*FString::Printf(TEXT("A roll of the generation clavicle does not swing the character clavicle (%.3f degrees)"), RollSwingDegrees),
+		RollSwingDegrees < MaxErrorDegrees);
+	// The generation clavicle rolls by a positive angle about its own direction, so the character clavicle must turn the same way about its own.
+	const FQuat CharacterRollDelta = FQuat(CharacterPoses.PoseKeyframes[RolledPoseIndex].BoneRotations[OutputClavicleIndex]) *
+		FQuat(CharacterPoses.PoseKeyframes[ReferencePoseIndex].BoneRotations[OutputClavicleIndex]).Inverse();
+	const double CharacterRollDegrees = FMath::RadiansToDegrees(CharacterRollDelta.GetNormalized().GetTwistAngle(CharacterDirection));
+	TestTrue(*FString::Printf(TEXT("The character clavicle rolls like the generation clavicle (%.3f degrees, expected %.1f)"), CharacterRollDegrees, RollDegrees),
+		FMath::Abs(CharacterRollDegrees - RollDegrees) < MaxErrorDegrees);
+
+	const double GenerationSlopeChange = GetSlopeDegrees(GetClavicleDirection(GenerationPoses.PoseKeyframes[RaisedPoseIndex], ClavicleIndex, UpperArmIndex)) -
+		GetSlopeDegrees(GetClavicleDirection(GenerationPoses.PoseKeyframes[ReferencePoseIndex], ClavicleIndex, UpperArmIndex));
+	const double CharacterSlopeChange = GetSlopeDegrees(CharacterRaisedDirection) - GetSlopeDegrees(CharacterDirection);
+	TestTrue(*FString::Printf(TEXT("The generation clavicle was raised by the test (%.3f degrees)"), GenerationSlopeChange),
+		FMath::Abs(GenerationSlopeChange) > 0.5 * RaiseDegrees);
+	TestTrue(*FString::Printf(TEXT("The character clavicle slope changes like the generation clavicle slope (%.3f degrees, generation %.3f)"),
+		CharacterSlopeChange, GenerationSlopeChange), FMath::Abs(CharacterSlopeChange - GenerationSlopeChange) < MaxErrorDegrees);
+
+	const FVector GenerationDirection = GetClavicleDirection(GenerationPoses.PoseKeyframes[ReferencePoseIndex], ClavicleIndex, UpperArmIndex);
+	const FVector GenerationSwungDirection = GetClavicleDirection(GenerationPoses.PoseKeyframes[SwungPoseIndex], ClavicleIndex, UpperArmIndex);
+	const double GenerationHeadingChange = FMath::FindDeltaAngleDegrees(GetHeadingDegrees(GenerationDirection), GetHeadingDegrees(GenerationSwungDirection));
+	const double CharacterHeadingChange = FMath::FindDeltaAngleDegrees(GetHeadingDegrees(CharacterDirection), GetHeadingDegrees(CharacterSwungDirection));
+	const double CharacterSwungSlopeChange = GetSlopeDegrees(CharacterSwungDirection) - GetSlopeDegrees(CharacterDirection);
+	TestTrue(*FString::Printf(TEXT("The generation clavicle was swung by the test (%.3f degrees)"), GenerationHeadingChange),
+		FMath::Abs(GenerationHeadingChange) > 0.5 * SwingDegrees);
+	TestTrue(*FString::Printf(TEXT("The character clavicle heading changes like the generation clavicle heading (%.3f degrees, generation %.3f)"),
+		CharacterHeadingChange, GenerationHeadingChange), FMath::Abs(CharacterHeadingChange - GenerationHeadingChange) < MaxErrorDegrees);
+	TestTrue(*FString::Printf(TEXT("A swing of the generation clavicle keeps the character clavicle slope (%.3f degrees)"), CharacterSwungSlopeChange),
+		FMath::Abs(CharacterSwungSlopeChange) < MaxErrorDegrees);
+
+	for (int32 PoseIndex = 0; PoseIndex < NumPoses; ++PoseIndex)
+	{
+		const double RoundTripErrorDegrees = FMath::RadiansToDegrees(FQuat(RoundTripPoses.PoseKeyframes[PoseIndex].BoneRotations[RoundTripClavicleIndex]).AngularDistance(
+			FQuat(GenerationPoses.PoseKeyframes[PoseIndex].BoneRotations[ClavicleIndex])));
+		TestTrue(*FString::Printf(TEXT("Pose %d returns the generation clavicle to its rotation (%.3f degrees off)"), PoseIndex, RoundTripErrorDegrees),
+			RoundTripErrorDegrees < MaxErrorDegrees);
+	}
+
+	const UIKRetargeterController* ForwardController = UIKRetargeterController::GetController(Pair->ForwardRetargeter);
+	if (!TestNotNull(TEXT("Forward retargeter controller"), ForwardController) || !ForwardController)
+	{
+		return false;
+	}
+	FAnimGenOfflineRetargetBoneDirectionOp* ForwardDirectionOp = ForwardController->GetFirstRetargetOpOfType<FAnimGenOfflineRetargetBoneDirectionOp>();
+	FIKRetargetFKChainsOp* ForwardFKChainsOp = ForwardController->GetFirstRetargetOpOfType<FIKRetargetFKChainsOp>();
+	FIKRetargetRunIKRigOp* ForwardRunIKRigOp = ForwardController->GetFirstRetargetOpOfType<FIKRetargetRunIKRigOp>();
+	if (!TestNotNull(TEXT("Forward bone direction op"), ForwardDirectionOp) || !TestNotNull(TEXT("Forward FK chains op"), ForwardFKChainsOp) ||
+		!TestNotNull(TEXT("Forward Run IK Rig op"), ForwardRunIKRigOp) || !ForwardDirectionOp || !ForwardFKChainsOp || !ForwardRunIKRigOp)
+	{
+		return false;
+	}
+
+	// The IK goals would pose the arm again after the bone direction op, so only the ops before them are measured.
+	ForwardRunIKRigOp->SetEnabled(false);
+	const TArray<FAnimGenOfflineRetargetBoneDirectionPair> OriginalBonePairs = ForwardDirectionOp->Settings.BonePairs;
+	if (!TestEqual(TEXT("The forward bone direction op holds one pair"), OriginalBonePairs.Num(), 1) || OriginalBonePairs.Num() != 1)
+	{
+		return false;
+	}
+	FAnimGenOfflineRetargetBoneDirectionPair UpperArmPair;
+	UpperArmPair.SourceBone = FName("upperarm_l");
+	UpperArmPair.SourceChildBone = FName("lowerarm_l");
+	UpperArmPair.TargetBone = FName("upperarm_l");
+	UpperArmPair.TargetChildBone = FName("lowerarm_l");
+
+	FAnimGenOfflineTargetPoseData ChildFirstPoses;
+	FAnimGenOfflineTargetPoseData ParentFirstPoses;
+	ForwardDirectionOp->Settings.BonePairs = {UpperArmPair, OriginalBonePairs[0]};
+	const bool bChildFirstRetargeted = RetargetTargetPoseData(*Pair->ForwardRetargeter, GenerationPoses, ChildFirstPoses);
+	ForwardDirectionOp->Settings.BonePairs = {OriginalBonePairs[0], UpperArmPair};
+	const bool bParentFirstRetargeted = RetargetTargetPoseData(*Pair->ForwardRetargeter, GenerationPoses, ParentFirstPoses);
+	ForwardDirectionOp->Settings.BonePairs = OriginalBonePairs;
+	if (!TestTrue(TEXT("Both pair orders retarget"), bChildFirstRetargeted && bParentFirstRetargeted) ||
+		!TestEqual(TEXT("All child first poses retained"), ChildFirstPoses.PoseKeyframes.Num(), NumPoses) ||
+		!TestEqual(TEXT("All parent first poses retained"), ParentFirstPoses.PoseKeyframes.Num(), NumPoses) ||
+		ChildFirstPoses.BoneNames != ParentFirstPoses.BoneNames)
+	{
+		return false;
+	}
+
+	// Successive runs of the same retargeter already differ by a few hundredths of a degree on some bones.
+	constexpr double MaxOrderErrorDegrees = 0.1;
+	for (int32 PoseIndex = 0; PoseIndex < NumPoses; ++PoseIndex)
+	{
+		const FAnimGenOfflineTargetPoseKeyframe& ChildFirstKeyframe = ChildFirstPoses.PoseKeyframes[PoseIndex];
+		const FAnimGenOfflineTargetPoseKeyframe& ParentFirstKeyframe = ParentFirstPoses.PoseKeyframes[PoseIndex];
+		const double ClavicleOrderErrorDegrees = FMath::RadiansToDegrees(FQuat(ChildFirstKeyframe.BoneRotations[OutputClavicleIndex]).AngularDistance(
+			FQuat(ParentFirstKeyframe.BoneRotations[OutputClavicleIndex])));
+		const double UpperArmOrderErrorDegrees = FMath::RadiansToDegrees(FQuat(ChildFirstKeyframe.BoneRotations[OutputUpperArmIndex]).AngularDistance(
+			FQuat(ParentFirstKeyframe.BoneRotations[OutputUpperArmIndex])));
+		TestTrue(*FString::Printf(TEXT("Pose %d poses the clavicle and upper arm the same in both pair orders (%.4f and %.4f degrees apart)"),
+			PoseIndex, ClavicleOrderErrorDegrees, UpperArmOrderErrorDegrees),
+			ClavicleOrderErrorDegrees < MaxOrderErrorDegrees && UpperArmOrderErrorDegrees < MaxOrderErrorDegrees);
+	}
+
+	const FName CharacterArmChainName = ForwardFKChainsOp->Settings.ChainMapping.GetChainMappedTo(FName("LeftArm"), ERetargetSourceOrTarget::Source);
+	FRetargetFKChainSettings* CharacterArmChainSettings = ForwardFKChainsOp->Settings.ChainsToRetarget.FindByPredicate(
+		[CharacterArmChainName](const FRetargetFKChainSettings& ChainSettings)
+		{
+			return ChainSettings.TargetChainName == CharacterArmChainName;
+		});
+	if (!TestNotNull(TEXT("Character arm chain settings"), CharacterArmChainSettings) || !CharacterArmChainSettings)
+	{
+		return false;
+	}
+
+	CharacterArmChainSettings->EnableFK = false;
+	FAnimGenOfflineTargetPoseData ArmFKDisabledPoses;
+	const bool bArmFKDisabledRetargeted = RetargetTargetPoseData(*Pair->ForwardRetargeter, GenerationPoses, ArmFKDisabledPoses);
+	CharacterArmChainSettings->EnableFK = true;
+	ForwardRunIKRigOp->SetEnabled(true);
+	if (!TestTrue(TEXT("Poses retarget with the arm chain FK disabled"), bArmFKDisabledRetargeted) ||
+		!TestEqual(TEXT("All arm FK disabled poses retained"), ArmFKDisabledPoses.PoseKeyframes.Num(), NumPoses) ||
+		ArmFKDisabledPoses.BoneNames != CharacterPoses.BoneNames)
+	{
+		return false;
+	}
+
+	const auto GetUpperArmLocalRotation = [OutputClavicleIndex, OutputUpperArmIndex](const FAnimGenOfflineTargetPoseKeyframe& Keyframe)
+	{
+		return FQuat(Keyframe.BoneRotations[OutputClavicleIndex]).Inverse() * FQuat(Keyframe.BoneRotations[OutputUpperArmIndex]);
+	};
+	const FQuat ReferenceUpperArmLocalRotation = GetUpperArmLocalRotation(ArmFKDisabledPoses.PoseKeyframes[ReferencePoseIndex]);
+	for (int32 PoseIndex = 0; PoseIndex < NumPoses; ++PoseIndex)
+	{
+		const double LocalErrorDegrees = FMath::RadiansToDegrees(GetUpperArmLocalRotation(ArmFKDisabledPoses.PoseKeyframes[PoseIndex]).AngularDistance(
+			ReferenceUpperArmLocalRotation));
+		TestTrue(*FString::Printf(TEXT("Pose %d keeps the upper arm with FK disabled on the corrected clavicle (%.3f degrees off)"), PoseIndex, LocalErrorDegrees),
+			LocalErrorDegrees < MaxErrorDegrees);
+	}
 	return true;
 }
 
