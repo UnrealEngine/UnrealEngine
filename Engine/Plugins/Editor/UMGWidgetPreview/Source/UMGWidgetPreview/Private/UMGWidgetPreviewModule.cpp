@@ -126,8 +126,17 @@ namespace UE::UMGWidgetPreview::Private
 												{
 													if (const UWidgetBlueprint* AsWidgetBlueprint = Cast<UWidgetBlueprint>(ObjectToEdit))
 													{
-														UWidgetPreview* PreviewForWidget = UWidgetPreviewEditor::CreatePreviewForWidget(
-															Cast<UUserWidget>(AsWidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>()));
+														// GeneratedClass is null when the blueprint failed to load, e.g. because its parent class was deleted.
+														const UUserWidget* WidgetCDO = AsWidgetBlueprint->GeneratedClass
+															? AsWidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>()
+															: nullptr;
+														if (!WidgetCDO)
+														{
+															UE_LOGF(LogWidgetPreview, Warning, "Unable to preview '%ls': the widget blueprint has no valid generated class. Make sure its parent class has not been deleted.", *AsWidgetBlueprint->GetPathName());
+															continue;
+														}
+
+														UWidgetPreview* PreviewForWidget = UWidgetPreviewEditor::CreatePreviewForWidget(WidgetCDO);
 
 														GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(PreviewForWidget);
 													}

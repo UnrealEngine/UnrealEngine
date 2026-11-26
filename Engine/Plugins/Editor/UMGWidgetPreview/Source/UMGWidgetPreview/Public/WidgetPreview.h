@@ -171,9 +171,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<FName> SlotNameCache;
 
-	/** Widgets here should be checked for validity when a new one is assigned, to allow tear-down functionality. */
+	/** Blueprints whose OnChanged delegate we are bound to, unbound when a new widget is assigned. */
 	UPROPERTY(Transient)
-	TArray<TWeakObjectPtr<const UUserWidget>> WidgetReferenceCache;
+	TArray<TWeakObjectPtr<UWidgetBlueprint>> SubscribedBlueprints;
 
 	FOnWidgetChanged OnWidgetChangedDelegate;
 };

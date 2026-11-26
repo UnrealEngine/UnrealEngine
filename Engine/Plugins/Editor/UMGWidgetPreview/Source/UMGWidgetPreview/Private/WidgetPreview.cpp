@@ -13,6 +13,25 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetPreview)
 
+namespace UE::UMGWidgetPreview::Private
+{
+	/** Resolves the blueprint behind a variant, including one that failed to compile and so has no CDO. */
+	static UWidgetBlueprint* FindWidgetBlueprint(const FPreviewableWidgetVariant& InVariant)
+	{
+		if (UWidgetBlueprint* Blueprint = Cast<UWidgetBlueprint>(InVariant.ObjectPath.ResolveObject()))
+		{
+			return Blueprint;
+		}
+
+		if (const UUserWidget* UserWidgetCDO = InVariant.AsUserWidgetCDO())
+		{
+			return Cast<UWidgetBlueprint>(UserWidgetCDO->GetClass()->ClassGeneratedBy);
+		}
+
+		return nullptr;
+	}
+}
+
 FPreviewableWidgetVariant::FPreviewableWidgetVariant(const TSubclassOf<UUserWidget>& InWidgetType)
 	: ObjectPath(InWidgetType)
 {
@@ -47,7 +66,10 @@ void FPreviewableWidgetVariant::UpdateCachedWidget()
     	}
 		else if (const UWidgetBlueprint* AsBlueprint = Cast<UWidgetBlueprint>(ResolvedObject))
 		{
-			PreviewUserWidgetCDO = AsBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>();
+			if (AsBlueprint->GeneratedClass)
+			{
+				PreviewUserWidgetCDO = AsBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>();
+			}
 		}
 		else if (const UClass* AsClass = Cast<UClass>(ResolvedObject))
 		{
@@ -176,7 +198,11 @@ UUserWidget* UWidgetPreview::CreateWidgetInstance(UWorld* InWorld)
 				if (!SlotWidget.Value.ObjectPath.IsNull()
 					&& ValidSlotNames.Contains(SlotWidget.Key))
 				{
-					WidgetInstance->SetContentForSlot(SlotWidget.Key, MakeWidget(SlotWidget.Value.AsUserWidgetCDO()->GetClass()));
+					// Null if the slot references a blueprint that failed to load, or a widget preview without a widget type.
+					if (const UUserWidget* SlotWidgetCDO = SlotWidget.Value.AsUserWidgetCDO())
+					{
+						WidgetInstance->SetContentForSlot(SlotWidget.Key, MakeWidget(SlotWidgetCDO->GetClass()));
+					}
 				}
 			}
 		}
@@ -480,12 +506,17 @@ void UWidgetPreview::ClearWidgetInstance()
 
 void UWidgetPreview::UpdateWidgets()
 {
-	auto AddOnChanged = [this](const UUserWidget* InUserWidgetCDO)
+	// Subscribe through the blueprint rather than its CDO, so a blueprint that failed to compile
+	// still refreshes the preview once it is fixed.
+	auto AddOnChanged = [this](const FPreviewableWidgetVariant& InVariant)
 	{
-		const UE::UMGWidgetPreview::Private::FWidgetTypeTuple WidgetTuple(InUserWidgetCDO);
-		if (UWidgetBlueprint* BP = WidgetTuple.Blueprint)
+		if (UWidgetBlueprint* Blueprint = UE::UMGWidgetPreview::Private::FindWidgetBlueprint(InVariant))
 		{
-			BP->OnChanged().AddUObject(this, &UWidgetPreview::OnWidgetBlueprintChanged);
+			if (!SubscribedBlueprints.Contains(Blueprint))
+			{
+				Blueprint->OnChanged().AddUObject(this, &UWidgetPreview::OnWidgetBlueprintChanged);
+				SubscribedBlueprints.Emplace(Blueprint);
+			}
 		}
 	};
 
@@ -495,18 +526,14 @@ void UWidgetPreview::UpdateWidgets()
 	if (!WidgetType.ObjectPath.IsNull())
 	{
 		SlotNameCache.Reset();
-		if (const UUserWidget* AsUserWidget = WidgetType.AsUserWidgetCDO())
+		AddOnChanged(WidgetType);
+
+		if (const INamedSlotInterface* WidgetWithSlots = Cast<INamedSlotInterface>(WidgetType.AsUserWidgetCDO()))
 		{
-			WidgetReferenceCache.Emplace(MakeWeakObjectPtr(AsUserWidget));
-			AddOnChanged(AsUserWidget);
+			TArray<FName> SlotNames;
+			WidgetWithSlots->GetSlotNames(SlotNames);
 
-			if (const INamedSlotInterface* WidgetWithSlots = Cast<INamedSlotInterface>(AsUserWidget))
-			{
-				TArray<FName> SlotNames;
-				WidgetWithSlots->GetSlotNames(SlotNames);
-
-				SlotNameCache = SlotNames;
-			}
+			SlotNameCache = SlotNames;
 		}
 
 		for (TPair<FName, FPreviewableWidgetVariant>& SlotWidget : SlotWidgetTypes)
@@ -514,11 +541,7 @@ void UWidgetPreview::UpdateWidgets()
 			SlotWidget.Value.UpdateCachedWidget();
 			if (!SlotWidget.Value.ObjectPath.IsNull())
 			{
-				if (const UUserWidget* AsUserWidget = WidgetType.AsUserWidgetCDO())
-				{
-					WidgetReferenceCache.Emplace(MakeWeakObjectPtr(AsUserWidget));
-					AddOnChanged(AsUserWidget);
-				}
+				AddOnChanged(SlotWidget.Value);
 			}
 		}
 	}
@@ -526,20 +549,14 @@ void UWidgetPreview::UpdateWidgets()
 
 void UWidgetPreview::CleanupReferences()
 {
-	// Clear previous references, required due to how Blueprints are handled when changed
-	TArray<TWeakObjectPtr<const UUserWidget>> WidgetsToDeinitialize = WidgetReferenceCache;
-	for (TWeakObjectPtr<const UUserWidget>& WeakUserWidget : WidgetsToDeinitialize)
+	for (const TWeakObjectPtr<UWidgetBlueprint>& WeakBlueprint : SubscribedBlueprints)
 	{
-		if (const UUserWidget* UserWidget = WeakUserWidget.Get())
+		if (UWidgetBlueprint* Blueprint = WeakBlueprint.Get())
 		{
-			const UE::UMGWidgetPreview::Private::FWidgetTypeTuple WidgetTuple(UserWidget);
-			if (UWidgetBlueprint* BP = WidgetTuple.Blueprint)
-			{
-				BP->OnChanged().RemoveAll(this);
-			}
+			Blueprint->OnChanged().RemoveAll(this);
 		}
 	}
-	WidgetReferenceCache.Reset();
+	SubscribedBlueprints.Reset();
 }
 
 TArray<FName> UWidgetPreview::GetAvailableWidgetSlotNames()
