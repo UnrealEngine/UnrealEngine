@@ -37,6 +37,12 @@
 	#endif
 #endif
 
+// SAL annotation, so /analyze knows a true return (e.g. from IsValid) means the argument is non-null.
+// Defined here rather than in WindowsPlatform.h so every MSVC platform (Windows, XboxCommon) gets it.
+#ifndef UE_RETURN_TRUE_IMPLIES_NON_NULL
+#define UE_RETURN_TRUE_IMPLIES_NON_NULL(Arg) _When_(return, _Post_satisfies_((Arg) != nullptr))	/* Indicate that a true return guarantees the argument is non-null */
+#endif
+
 #ifndef UE_NO_PROFILE_ATTRIBUTE
 #define UE_NO_PROFILE_ATTRIBUTE
 #endif
