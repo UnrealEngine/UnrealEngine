@@ -47,12 +47,12 @@ constexpr float ProactiveRetractionSeconds = 60.f;
 /** Minimum time after a retraction completes before retracting for a cook process that is not yet idle. */
 constexpr float ProactiveRetractionCooldownSeconds = 15.f;
 
-static bool GCookMPEarlyWorkerLaunch = false;
+static bool GCookMPEarlyWorkerLaunch = true;
 static FAutoConsoleVariableRef CVarCookMPEarlyWorkerLaunch(
 	TEXT("cook.MPCook.EarlyWorkerLaunch"),
 	GCookMPEarlyWorkerLaunch,
 	TEXT("Launch CookWorkers when the director's AssetRegistry scan completes, so worker startup overlaps the rest of the ")
-	TEXT("director's startup. False (default): CookWorkers launch at StartCook."),
+	TEXT("director's startup. False: CookWorkers launch at StartCook."),
 	ECVF_Default);
 
 static bool GCookMPProactiveRetraction = false;
