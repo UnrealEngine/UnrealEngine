@@ -1421,6 +1421,7 @@ void FUnrealEdMisc::OnExit()
 			// Prevent the Zen subprocess data path from being inherited by a post-close process spawn
 			// such as when the editor is restarting itself.
 			FPlatformMisc::SetEnvironmentVar(TEXT("UE-ZenSubprocessDataPath"), nullptr);
+			FPlatformMisc::SetEnvironmentVar(TEXT("UE-ZenSubprocessIsDefaultSharedRunContext"), nullptr);
 #endif // WITH_EDITOR
 		bool bSuccess = false;
 		if (FEditorDelegates::OnRestartRequested.IsBound())

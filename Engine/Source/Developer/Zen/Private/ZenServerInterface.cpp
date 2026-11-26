@@ -36,6 +36,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "String/Find.h"
 #include "String/LexFromString.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Misc/Guid.h"
@@ -405,10 +406,19 @@ enum class ESecurityConfigUpdate : uint8
 	Failed
 };
 
-// Caller holds the launch lifecycle lock. PrepareForChange stops process-mode readers or records a pending
-// service restart before writing or publishing credentials.
 static ESecurityConfigUpdate
-ConditionalUpdateSecurityConfig(ERemoteNetworkService RemoteNetworkService, const FString& InstallPath, TFunctionRef<bool()> PrepareForChange)
+RefuseSecurityConfigChange(const FString& SecurityConfigPath)
+{
+	UE_LOGF(LogZenServiceInstance, Warning,
+		"Not changing the zen security configuration '%ls': this process overrides its zen settings, and the configuration is shared", *SecurityConfigPath);
+	return ESecurityConfigUpdate::Failed;
+}
+
+// Caller holds the launch lifecycle lock. PrepareForChange stops process-mode readers or records a pending
+// service restart before writing or publishing credentials. Without bAllowChange, as outside the default shared run
+// context, missing credentials and configuration are still created, but existing ones that need changing fail instead.
+static ESecurityConfigUpdate
+ConditionalUpdateSecurityConfig(ERemoteNetworkService RemoteNetworkService, const FString& InstallPath, TFunctionRef<bool()> PrepareForChange, bool bAllowChange = true)
 {
 	const bool bEnabled = (RemoteNetworkService == ERemoteNetworkService::GeneratedStaticKey);
 	const FString SecurityConfigPath = GetSecurityConfigPath(InstallPath);
@@ -418,6 +428,10 @@ ConditionalUpdateSecurityConfig(ERemoteNetworkService RemoteNetworkService, cons
 	{
 		if (bFileExists)
 		{
+			if (!bAllowChange)
+			{
+				return RefuseSecurityConfigChange(SecurityConfigPath);
+			}
 			if (!PrepareForChange())
 			{
 				return ESecurityConfigUpdate::Failed;
@@ -430,7 +444,10 @@ ConditionalUpdateSecurityConfig(ERemoteNetworkService RemoteNetworkService, cons
 		}
 		// Wipe HostAuth so consumers don't write stale auth data to ue.projectstore.
 		// Keep GeneratedStaticKeyAuth so mode switches reuse the same key.
-		ClearLocalServiceHostAuth();
+		if (bAllowChange)
+		{
+			ClearLocalServiceHostAuth();
+		}
 		return bFileExists ? ESecurityConfigUpdate::Changed : ESecurityConfigUpdate::Unchanged;
 	}
 
@@ -463,6 +480,10 @@ ConditionalUpdateSecurityConfig(ERemoteNetworkService RemoteNetworkService, cons
 	const bool bFileCurrent = FFileHelper::LoadFileToString(ExistingJson, *SecurityConfigPath) && ExistingJson == ExpectedJson;
 	if (!bFileCurrent)
 	{
+		if (!bAllowChange && bFileExists)
+		{
+			return RefuseSecurityConfigChange(SecurityConfigPath);
+		}
 		if (!PrepareForChange())
 		{
 			return ESecurityConfigUpdate::Failed;
@@ -476,7 +497,8 @@ ConditionalUpdateSecurityConfig(ERemoteNetworkService RemoteNetworkService, cons
 	}
 
 	FString AuthJson;
-	if (!GetLocalServiceHostAuth(AuthJson) || AuthJson != NewAuthJson)
+	const bool bHasHostAuth = GetLocalServiceHostAuth(AuthJson);
+	if (!bHasHostAuth || (bAllowChange && AuthJson != NewAuthJson))
 	{
 		SetLocalServiceHostAuth(NewAuthJson);
 	}
@@ -1387,6 +1409,56 @@ void FServicePluginSettings::WriteToCompactBinary(FCbWriter& Writer) const
 	Writer.EndObject();
 }
 
+static void
+LogProcessZenOverride(const TCHAR* Override)
+{
+	UE_LOGF(LogZenServiceInstance, Display, "This process overrides %ls; it will not migrate, stop or reconfigure the shared zen server", Override);
+}
+
+// True when this process overrides its zen data path, port or launch mode on the command line (which includes
+// UE-CmdLineArgs) or in its environment, or inherits that from a parent. Such a process is not the default shared run
+// context: it may use the installed system service but never migrates off, stops or reconfigures it.
+static bool
+HasProcessZenOverride()
+{
+	if (IsSystemServiceDisabledByEnvironment())
+	{
+		LogProcessZenOverride(TEXT("UE-ZenDisableServiceMode"));
+		return true;
+	}
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("UE-ZenSubprocessIsDefaultSharedRunContext")) == TEXT("0"))
+	{
+		LogProcessZenOverride(TEXT("its zen settings through its parent process (UE-ZenSubprocessIsDefaultSharedRunContext)"));
+		return true;
+	}
+	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("UE-ZenDataPath")).IsEmpty())
+	{
+		LogProcessZenOverride(TEXT("UE-ZenDataPath"));
+		return true;
+	}
+
+	const FStringView CommandLine = FCommandLine::Get();
+	TArray<FString, TInlineAllocator<8>> Overrides = { TEXT("-ZenDataPath="), TEXT("[Zen]:SystemService="), TEXT("[Zen]:AutoLaunch="),
+		TEXT("[Zen.AutoLaunch]:DesiredPort="), TEXT("[Zen.AutoLaunch]:DataPath="), TEXT("[Zen.SystemService]:DataPath=") };
+	for (const TCHAR* ConfigSection : { TEXT("Zen.SystemService"), TEXT("Zen.AutoLaunch") })
+	{
+		FString DataPathCommandLineOverride;
+		if (GConfig->GetString(ConfigSection, TEXT("LocalDataCachePathCommandLineOverride"), DataPathCommandLineOverride, GEngineIni) && !DataPathCommandLineOverride.IsEmpty())
+		{
+			Overrides.AddUnique(TEXT("-") + DataPathCommandLineOverride + TEXT("="));
+		}
+	}
+	for (const FString& Override : Overrides)
+	{
+		if (UE::String::FindFirst(CommandLine, Override, ESearchCase::IgnoreCase) != INDEX_NONE)
+		{
+			LogProcessZenOverride(*Override);
+			return true;
+		}
+	}
+	return false;
+}
+
 static TOptional<FSystemServiceSettings> ReadSystemServiceSettingsFromConfig()
 {
 	const TCHAR* SystemServiceConfigSection = TEXT("Zen.SystemService");
@@ -1423,6 +1495,7 @@ static TOptional<FSystemServiceSettings> ReadSystemServiceSettingsFromConfig()
 
 	EnsureEditorSettingsConfigLoaded();
 	GConfig->GetBool(TEXT("/Script/UnrealEd.CrashReportsPrivacySettings"), TEXT("bSendUnattendedBugReports"), SystemServiceSettings.bSendUnattendedBugReports, GEditorSettingsIni);
+	SystemServiceSettings.bIsDefaultSharedRunContext = !HasProcessZenOverride();
 
 	return TOptional<FSystemServiceSettings>(SystemServiceSettings);
 }
@@ -1530,6 +1603,12 @@ FServiceSettings::ReadFromConfig()
 			}
 			GConfig->GetBool(AutoLaunchConfigSection, TEXT("ShowConsole"), AutoLaunchSettings.bShowConsole, GEngineIni);
 			GConfig->GetBool(AutoLaunchConfigSection, TEXT("LimitProcessLifetime"), AutoLaunchSettings.bLimitProcessLifetime, GEngineIni);
+			AutoLaunchSettings.bIsDefaultSharedRunContext = !HasProcessZenOverride();
+			// A server launched for an overridden configuration lives only as long as the processes using it
+			if (!AutoLaunchSettings.bIsDefaultSharedRunContext)
+			{
+				AutoLaunchSettings.bLimitProcessLifetime = true;
+			}
 			ApplyProcessLifetimeOverride(AutoLaunchSettings.bLimitProcessLifetime);
 			FString RemoteNetworkServiceStr;
 			if (GConfig->GetString(AutoLaunchConfigSection, TEXT("RemoteNetworkService"), RemoteNetworkServiceStr, GEngineIni))
@@ -1574,6 +1653,7 @@ FServiceSettings::ReadFromCompactBinary(FCbFieldView Field)
 				SystemServiceSettings.InstallPath = FString(SystemSettingsObject["InstallPath"].AsString());
 				SystemServiceSettings.RemoteNetworkService = ZenGetRemoteNetworkServiceFromString(FString(SystemSettingsObject["RemoteNetworkService"].AsString()));
 				SystemServiceSettings.bSendUnattendedBugReports = SystemSettingsObject["SendUnattendedBugReports"].AsBool();
+				SystemServiceSettings.bIsDefaultSharedRunContext = SystemSettingsObject["IsDefaultSharedRunContext"].AsBool(SystemServiceSettings.bIsDefaultSharedRunContext);
 			}
 		}
 
@@ -1677,6 +1757,7 @@ FServiceSettings::WriteToCompactBinary(FCbWriter& Writer) const
 		Writer << "InstallPath" << SystemServiceSettings.InstallPath;
 		Writer << "SendUnattendedBugReports" << SystemServiceSettings.bSendUnattendedBugReports;
 		Writer << "RemoteNetworkService" << ZenGetRemoteNetworkServiceToString(SystemServiceSettings.RemoteNetworkService);
+		Writer << "IsDefaultSharedRunContext" << SystemServiceSettings.bIsDefaultSharedRunContext;
 		Writer.EndObject();
 	}
 
@@ -3399,13 +3480,21 @@ FZenServiceInstance::FZenServiceInstance(FStringView InstanceURL)
 	if (InstanceURL.IsEmpty())
 	{
 		Settings.ReadFromConfig();
+		bool bIsDefaultSharedRunContext = true;
 		if (Settings.IsSystemService())
 		{
 			FPlatformMisc::SetEnvironmentVar(TEXT("UE-ZenSubprocessDataPath"), *Settings.SystemServiceSettings.DataPath);
+			bIsDefaultSharedRunContext = Settings.SystemServiceSettings.bIsDefaultSharedRunContext;
 		}
 		else if (Settings.IsAutoLaunch())
 		{
 			FPlatformMisc::SetEnvironmentVar(TEXT("UE-ZenSubprocessDataPath"), *Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>().DataPath);
+			bIsDefaultSharedRunContext = Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>().bIsDefaultSharedRunContext;
+		}
+		// Children inherit the data path above, so they also inherit not being the default shared run context.
+		if (!bIsDefaultSharedRunContext)
+		{
+			FPlatformMisc::SetEnvironmentVar(TEXT("UE-ZenSubprocessIsDefaultSharedRunContext"), TEXT("0"));
 		}
 	}
 	else
@@ -4056,6 +4145,35 @@ FZenServiceInstance::Initialize()
 		// listens on the default port. The expected directory rejects a wrong server on any later probe.
 		Endpoint		= FZenServiceEndpoint(TEXTVIEW("[::1]"), 0);
 		ExpectedDataDir = Settings.SystemServiceSettings.DataPath;
+
+		// Outside the default shared run context the installed service is used as it is, never stopped or reinstalled.
+		if (!Settings.SystemServiceSettings.bIsDefaultSharedRunContext)
+		{
+			const FSystemServiceSettings& ServiceSettings = Settings.SystemServiceSettings;
+			FZenInstance Existing;
+			const EZenPortQuery PortQuery = TryGetLocalServiceOnPort(ServiceSettings.DesiredPort, Existing);
+			const bool bServesDataPath = PortQuery == EZenPortQuery::Found && Existing.bReady
+				&& ConfirmSameDataDir(Existing.DataPath, ServiceSettings.DataPath, FZenServiceEndpoint(TEXTVIEW("[::1]"), Existing.Port)) == EZenIdentityVerdict::Same;
+			if (!bServesDataPath)
+			{
+				UE_LOGF(LogZenServiceInstance, Warning,
+					"Not using the zen system service: this process requests data path '%ls' on port %u, but %ls. "
+					"The installed service is left unchanged; give this process its own auto-launched zen server on a free port instead.",
+					*ServiceSettings.DataPath, ServiceSettings.DesiredPort,
+					PortQuery == EZenPortQuery::Found ? *FString::Printf(TEXT("the zenserver on that port (pid %u) serves '%s'"), Existing.Pid, *Existing.DataPath)
+					: PortQuery == EZenPortQuery::Absent ? TEXT("no zenserver is running on that port")
+					: TEXT("the zenserver on that port could not be queried"));
+				bIsRunningLocally = false;
+				return;
+			}
+			// Updating the service, its security configuration or the shared run context is the default context's job
+			UE_LOGF(LogZenServiceInstance, Display, "Using the zen system service on port %u for '%ls' as it is", Existing.Port, *ServiceSettings.DataPath);
+			Endpoint = FZenServiceEndpoint(TEXTVIEW("[::1]"), Existing.Port);
+			// IsServiceRunning reports a confirmed service endpoint through this flag
+			bHasLaunchedSystemService = true;
+			return;
+		}
+
 		const ESystemServiceStart ServiceStart = ConditionalUpdateSystemServiceInstall(Settings.SystemServiceSettings);
 		if (ServiceStart == ESystemServiceStart::Running)
 		{
@@ -4110,6 +4228,11 @@ FZenServiceInstance::Initialize()
 				{
 					AutoLaunchSettings.Plugins = ConfiguredPlugins;
 					BeginSystemServiceMigrationLaunchLockHeld(Migration);
+					// Only the default shared run context may migrate the machine off the system service.
+					if (!AutoLaunchSettings.bIsDefaultSharedRunContext)
+					{
+						Migration.bPending = false;
+					}
 					if (!ConditionalUpdateLocalInstallLaunchLockHeld(AutoLaunchSettings.InstallMode) || IsEngineExitRequested())
 					{
 						bGaveUp = true;
@@ -4132,7 +4255,8 @@ FZenServiceInstance::Initialize()
 									return false;
 								}
 								return true;
-							});
+							},
+							/*bAllowChange*/ AutoLaunchSettings.bIsDefaultSharedRunContext);
 						bool bRefused = false;
 						if (!Migration.bFailed && SecurityConfigUpdate != ESecurityConfigUpdate::Failed)
 						{

@@ -85,6 +85,8 @@ struct FSystemServiceSettings
 	uint16 DesiredPort = 8558;
 	bool bSendUnattendedBugReports = false;
 	ERemoteNetworkService RemoteNetworkService = ERemoteNetworkService::None;
+	// False when this process overrides its zen settings; such a process may use the installed service but never changes it.
+	bool bIsDefaultSharedRunContext = true;
 };
 
 struct FServiceSettings
