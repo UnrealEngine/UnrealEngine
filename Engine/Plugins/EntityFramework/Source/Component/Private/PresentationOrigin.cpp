@@ -2,6 +2,7 @@
 
 #include "PresentationOrigin.h"
 
+#include "Component.gen.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "MeshEntityComponent.h"
