@@ -8,11 +8,13 @@
 #include "PCGGraph.h"
 #include "PCGGraphFactory.h"
 #include "PCGNode.h"
+#include "PCGSettings.h"
 #include "PCGSubgraph.h"
 #include "Elements/PCGExecuteBlueprint.h"
 #include "Helpers/PCGSubgraphHelpers.h"
 #include "Nodes/PCGEditorGraphNodeComment.h"
 #include "Schema/PCGEditorGraphSchema.h"
+#include "Utils/PCGExtraCapture.h"
 
 #include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
@@ -158,6 +160,38 @@ namespace PCGEditorUtils
 			}
 		}
 	}
+}
+
+PCGEditorUtils::FPCGPresetPreview PCGEditorUtils::CreatePresetPreview(
+	TSubclassOf<UPCGSettings> SettingsClass, const FPCGPreConfiguredSettingsInfo& Preset)
+{
+	PCGUtils::FScopedCallOutputDevice OutputDevice;
+	PCGUtils::FScopedCall ScopedCall(nullptr, nullptr, OutputDevice);
+
+	// Parameter presets create graph parameters and derive their pins from the owning graph.
+	FPCGPresetPreview Preview{TStrongObjectPtr<UPCGGraph>(NewObject<UPCGGraph>(GetTransientPackage(), NAME_None, RF_Transient))};
+	// This graph never executes. Leave notifications disabled until it is discarded, avoiding deferred compilation too.
+	Preview.Graph->DisableNotificationsForEditor();
+
+	UPCGNode* Node = Preview.Graph->AddNodeOfType(SettingsClass, Preview.Settings);
+	if (!Node)
+	{
+		Preview.Settings = nullptr;
+		return Preview;
+	}
+
+	Preview.Settings->ApplyPreconfiguredSettings(Preset);
+	Node->UpdateAfterSettingsChangeDuringCreation();
+
+	if (ScopedCall.CapturedMessages.ContainsByPredicate([](const PCGUtils::FCapturedMessage& Message)
+	{
+		return Message.Verbosity == ELogVerbosity::Error;
+	}))
+	{
+		Preview.Settings = nullptr;
+	}
+
+	return Preview;
 }
 
 bool PCGEditorUtils::IsAssetPCGBlueprint(const FAssetData& InAssetData)

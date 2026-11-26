@@ -229,3 +229,12 @@ struct FToolsetBScalarStruct
 	UPROPERTY() EToolsetJsonDisplay DisplayProp = EToolsetJsonDisplay::Ground;
 	UPROPERTY() EToolsetJsonAliasedValues AliasedValuesProp = EToolsetJsonAliasedValues::Other;
 };
+
+USTRUCT()
+struct FToolsetEnumInstanceDefaults
+{
+	GENERATED_BODY()
+	UPROPERTY() FToolsetBScalarStruct Nested;
+	UPROPERTY() TArray<FToolsetBScalarStruct> Array;
+	UPROPERTY() TMap<FString, FToolsetBScalarStruct> Map;
+};

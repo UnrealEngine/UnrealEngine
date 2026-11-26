@@ -8,6 +8,8 @@
 #include "PCGVolume.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Misc/Optional.h"
+#include "Utils/PCGPreconfiguration.h"
 
 namespace PCGEditorScripting
 {
@@ -20,6 +22,13 @@ namespace PCGEditorScripting
 
 	namespace Graph
 	{
+		struct FNativeNodeSettings
+		{
+			// Owned by GetRealDefaultObject's cache.
+			UPCGSettings* DefaultSettings = nullptr;
+			TOptional<FPCGPreConfiguredSettingsInfo> PreconfiguredInfo;
+		};
+
 		// Clones SourceBag, excluding internal PCG params (see Constants::PrimitiveInternalParamNames).
 		FInstancedPropertyBag BuildFilteredBag(const FInstancedPropertyBag& SourceBag);
 
@@ -50,8 +59,8 @@ namespace PCGEditorScripting
 		// Returns the editable, LLM-visible FPropertys defined on InSettingsClass (stops at UPCGSettings).
 		TArray<FProperty*> GetNodePropertiesFromSettings(TSubclassOf<UPCGSettings> InSettingsClass);
 
-		// Builds the "display title -> default settings" lookup for exposed native PCG settings classes currently loaded.
-		TMap<FName, UPCGSettings*> GetNodeNameToSettingsMap();
+		// Ambiguous preset labels are qualified with the native node title.
+		TMap<FName, FNativeNodeSettings> GetNodeNameToSettingsMap();
 
 		// Returns the display-ready info (name, position, type, overrides) for a single node.
 		FPCGNodeInfo GetNodeInfo(const UPCGNode* Node);

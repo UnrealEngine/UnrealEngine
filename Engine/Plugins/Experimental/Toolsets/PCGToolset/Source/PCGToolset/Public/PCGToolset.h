@@ -161,7 +161,7 @@ public:
 
 	// Nodes ----------------------------------------------------------------------------------------------------------
 	/**
-	 * Returns a list of available native PCG node type names.
+	 * Lists native node types and preconfigured variants. Pass a returned name to GetNativeNodeSchema or AddNode.
 	 *
 	 * @return Array of native node type names
 	 */
@@ -178,10 +178,9 @@ public:
 	static TArray<FString> ListAvailableSubgraphs();
 
 	/**
-	 * Returns the schema for a PCG node type including input/output pins,
-	 * parameters, and their types.
+	 * Returns the selected node type's property schema and input/output pins, with its preset applied.
 	 *
-	 * @param NodeName - Node name
+	 * @param NodeName - A type name returned by ListNativeNodes.
 	 * @return FPCGNativeNodeSchema with node name, description, properties schema (JSON), input/output pins
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|Nodes")
@@ -191,9 +190,9 @@ public:
 	 * Adds a native node to the graph. 
 	 *
 	 * @param Graph - Graph to modify.
-	 * @param NativeNodeType - The native type of the added node.
+	 * @param NativeNodeType - A type name returned by ListNativeNodes.
 	 * @param NodeName - The name of the added node. (Must be unique identifier in the graph)
-	 * @param JsonParams - The Json string representing a dictionary of the params to set on the node. Optional. Default is empty. Only non-default params need be included.
+	 * @param JsonParams - JSON object of property overrides from GetNativeNodeSchema. Applied after the preset; omit to keep defaults.
 	 * @param NodeTitle - The Display Title of the node. Optional. Default is empty.
 	 * @param NodeComment - The comment attached to the node, if needed. Default is empty.
 	 * @param XPositionIdx - The X coordinate of the position of the node in the editor. Optional. Default is 0. Typical node size X is 200

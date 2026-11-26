@@ -398,10 +398,12 @@ TArray<FProperty*> PCGEditorScripting::Graph::GetNodePropertiesFromSettings(TSub
 	return Properties;
 }
 
-TMap<FName, UPCGSettings*> PCGEditorScripting::Graph::GetNodeNameToSettingsMap()
+TMap<FName, PCGEditorScripting::Graph::FNativeNodeSettings> PCGEditorScripting::Graph::GetNodeNameToSettingsMap()
 {
 	ensure(IsInGameThread());
-	TMap<FName, UPCGSettings*> NodeNameToSettingsMap;
+	TMap<FName, FNativeNodeSettings> NodeNameToSettingsMap;
+	TArray<FNativeNodeSettings> Presets;
+	TMap<FName, int32> PresetNameCounts;
 
 	TArray<UClass*> PCGSettingsClasses;
 	GetDerivedClasses(UPCGSettings::StaticClass(), PCGSettingsClasses, true);
@@ -424,7 +426,27 @@ TMap<FName, UPCGSettings*> PCGEditorScripting::Graph::GetNodeNameToSettingsMap()
 			continue;
 		}
 
-		NodeNameToSettingsMap.Add(FName(*PCGSettings->GetDefaultNodeTitle().ToString()), PCGSettings);
+		// GetNodeInfo returns class titles even for preconfigured nodes.
+		NodeNameToSettingsMap.Add(FName(PCGSettings->GetDefaultNodeTitle().ToString()), {PCGSettings, {}});
+
+		for (FPCGPreConfiguredSettingsInfo& PreconfiguredInfo : PCGSettings->GetPreconfiguredInfo())
+		{
+			++PresetNameCounts.FindOrAdd(FName(PreconfiguredInfo.Label.ToString()));
+			Presets.Add({PCGSettings, MoveTemp(PreconfiguredInfo)});
+		}
+	}
+
+	for (FNativeNodeSettings& Preset : Presets)
+	{
+		const FString Label = Preset.PreconfiguredInfo->Label.ToString();
+		FName Name(Label);
+		const FNativeNodeSettings* ExistingSettings = NodeNameToSettingsMap.Find(Name);
+		if (PresetNameCounts.FindChecked(Name) > 1 || (ExistingSettings && ExistingSettings->DefaultSettings != Preset.DefaultSettings))
+		{
+			Name = FName(FString::Printf(TEXT("%s (%s)"), *Label, *Preset.DefaultSettings->GetDefaultNodeTitle().ToString()));
+		}
+
+		NodeNameToSettingsMap.Add(Name, MoveTemp(Preset));
 	}
 
 	return NodeNameToSettingsMap;

@@ -4,20 +4,34 @@
 
 #include "Containers/Array.h"
 #include "Internationalization/Text.h"
+#include "Templates/SubclassOf.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/SNullWidget.h"
 
 template <typename FuncType> class TFunctionRef;
 enum class EAssetTypeActivationOpenedMethod : uint8;
 struct FAssetData;
 struct FARFilter;
+struct FPCGPreConfiguredSettingsInfo;
 class FString;
 class UObject;
 class UPCGGraph;
 class UPCGNode;
+class UPCGSettings;
 class SWidget;
 
 namespace PCGEditorUtils
 {
+	/** Keeps an isolated preset example alive while inspecting its settings and graph-dependent pins. */
+	struct FPCGPresetPreview
+	{
+		TStrongObjectPtr<UPCGGraph> Graph;
+		UPCGSettings* Settings = nullptr;
+	};
+
+	/** Settings is null if node creation or preset application fails; warnings do not invalidate the preview. */
+	FPCGPresetPreview CreatePresetPreview(TSubclassOf<UPCGSettings> SettingsClass, const FPCGPreConfiguredSettingsInfo& Preset);
+
 	bool IsAssetPCGBlueprint(const FAssetData& InAssetData);
 
 	/** 

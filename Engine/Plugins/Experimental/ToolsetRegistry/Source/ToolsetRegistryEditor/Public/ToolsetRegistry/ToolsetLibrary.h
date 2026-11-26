@@ -69,6 +69,11 @@ public:
 		const UStruct* Struct, bool bUserVisiblePropertiesOnly = true,
 		const FString& RootPath = TEXT(""), int32 MaxDepth = 0);
 
+	/** C++ overload using instance values for defaults. InstanceMemory must match Struct's layout; nullptr uses type defaults. */
+	static UE_API FString ListStructProperties(
+		const UStruct* Struct, const void* InstanceMemory, bool bUserVisiblePropertiesOnly = true,
+		const FString& RootPath = TEXT(""), int32 MaxDepth = 0);
+
 	/*
 	 * Returns the property names of an object as dotted paths relative to RootPath, one element per property MaxDepth reaches,
 	 * parents before children, without types or descriptions. A struct cut by MaxDepth ends in " {...}".

@@ -268,6 +268,71 @@ void FToolsetEnumConverterSpec::Define()
 		TestFalse(TEXT("Omits MAX"), Names.Contains(TEXT("MAX")));
 	});
 
+	It(TEXT("Omits instance defaults containing enum values excluded by the schema"), [this]()
+	{
+		for (EToolsetJsonDisplay Value : { EToolsetJsonDisplay::Air, EToolsetJsonDisplay::Water, EToolsetJsonDisplay::MAX })
+		{
+			const bool bAllowed = Value == EToolsetJsonDisplay::Air;
+			FToolsetEnumInstanceDefaults Instance;
+			Instance.Nested.DisplayProp = Value;
+			Instance.Array.Add(Instance.Nested);
+			Instance.Map.Add(TEXT("Entry"), Instance.Nested);
+
+			const TSharedPtr<FJsonObject> ScalarSchema = StructToJsonSchema(FToolsetBScalarStruct::StaticStruct(), false, {}, &Instance.Nested);
+			TestNotNull(TEXT("Instance schema"), ScalarSchema.Get());
+			if (ScalarSchema == nullptr)
+			{
+				return;
+			}
+
+			const TSharedPtr<FJsonObject> EnumSchema = TestHasObjectField(
+				*this, ScalarSchema, TEXT("Scalar schema"), TArray<FString>{ TEXT("properties"), TEXT("displayProp") });
+			if (EnumSchema == nullptr)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Scalar default only advertises an allowed enum value"), EnumSchema->HasField(TEXT("default")), bAllowed);
+			if (bAllowed)
+			{
+				FString Default;
+				TestTrue(TEXT("Has instance enum default"), EnumSchema->TryGetStringField(TEXT("default"), Default));
+				TestEqual(TEXT("Uses configured value instead of type default"), Default, FString(TEXT("Air")));
+			}
+
+			const TSharedPtr<FJsonObject> Schema = StructToJsonSchema(FToolsetEnumInstanceDefaults::StaticStruct(), false, {}, &Instance);
+			TestNotNull(TEXT("Instance schema"), Schema.Get());
+			if (Schema == nullptr)
+			{
+				return;
+			}
+
+			for (const TCHAR* Field : { TEXT("nested"), TEXT("array"), TEXT("map") })
+			{
+				const TSharedPtr<FJsonObject> FieldSchema = TestHasObjectField(
+					*this, Schema, TEXT("Instance schema"), TArray<FString>{ TEXT("properties"), Field });
+				if (FieldSchema == nullptr)
+				{
+					return;
+				}
+
+				TestEqual(FString::Printf(TEXT("%s default excludes disallowed enum values"), Field), FieldSchema->HasField(TEXT("default")), bAllowed);
+			}
+
+			const TSharedPtr<FJsonObject> NestedEnumSchema = TestHasObjectField(
+				*this, Schema, TEXT("Instance schema"), TArray<FString>{ TEXT("properties"), TEXT("nested"), TEXT("properties"), TEXT("displayProp") });
+			const TSharedPtr<FJsonObject> NestedIntSchema = TestHasObjectField(
+				*this, Schema, TEXT("Instance schema"), TArray<FString>{ TEXT("properties"), TEXT("nested"), TEXT("properties"), TEXT("intProp") });
+			if (NestedEnumSchema == nullptr || NestedIntSchema == nullptr)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Nested enum default excludes disallowed values"), NestedEnumSchema->HasField(TEXT("default")), bAllowed);
+			TestTrue(TEXT("Valid sibling default is retained"), NestedIntSchema->HasField(TEXT("default")));
+		}
+	});
+
 	It(TEXT("Emits a settable name when a default resolves to the sentinel's value"), [this]()
 	{
 		// TestEnum's default is MAX; the advertised "default" must not be MAX's own (omitted) name.

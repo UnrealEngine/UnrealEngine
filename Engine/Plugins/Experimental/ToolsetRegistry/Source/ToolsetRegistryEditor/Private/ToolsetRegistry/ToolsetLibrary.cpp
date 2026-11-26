@@ -511,6 +511,12 @@ bool UToolsetLibrary::IsClassAllowed(const UClass* Class)
 FString UToolsetLibrary::ListStructProperties(
 	const UStruct* Struct, bool bUserVisiblePropertiesOnly, const FString& RootPath, int32 MaxDepth)
 {
+	return ListStructProperties(Struct, nullptr, bUserVisiblePropertiesOnly, RootPath, MaxDepth);
+}
+
+FString UToolsetLibrary::ListStructProperties(
+	const UStruct* Struct, const void* InstanceMemory, bool bUserVisiblePropertiesOnly, const FString& RootPath, int32 MaxDepth)
+{
 	using namespace UE::ToolsetRegistry::Internal;
 
 	if (!Struct)
@@ -541,7 +547,7 @@ FString UToolsetLibrary::ListStructProperties(
 	FString JsonProperties;
 	TSharedPtr<FJsonObject> ClassSchema =
 		UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(
-			Struct, bUserVisiblePropertiesOnly, SkipAuthoredNames);
+			Struct, bUserVisiblePropertiesOnly, SkipAuthoredNames, InstanceMemory);
 	if (!ClassSchema)
 	{
 		return JsonProperties;

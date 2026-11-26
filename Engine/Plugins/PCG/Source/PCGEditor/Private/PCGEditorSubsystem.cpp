@@ -746,10 +746,10 @@ TArray<FString> UPCGEditorSubsystem::ListNativeNodes()
 	using namespace PCGEditorScripting;
 	TArray<FString> Nodes;
 
-	const TMap<FName, UPCGSettings*>& NodeNameToSettingsMap = Graph::GetNodeNameToSettingsMap();
-	for (const auto& [Name, Settings] : NodeNameToSettingsMap)
+	const TMap<FName, Graph::FNativeNodeSettings> NodeNameToSettingsMap = Graph::GetNodeNameToSettingsMap();
+	for (const TPair<FName, Graph::FNativeNodeSettings>& Entry : NodeNameToSettingsMap)
 	{
-		Nodes.Add(Name.ToString());
+		Nodes.Add(Entry.Key.ToString());
 	}
 
 	return Nodes;
@@ -781,19 +781,32 @@ FPCGNativeNodeSchema UPCGEditorSubsystem::GetNativeNodeSchema(const FString& Nod
 		return {};
 	}
 
-	const TMap<FName, UPCGSettings*>& NodeNameToSettingsMap = Graph::GetNodeNameToSettingsMap();
+	const TMap<FName, Graph::FNativeNodeSettings> NodeNameToSettingsMap = Graph::GetNodeNameToSettingsMap();
 
-	UPCGSettings* const* SettingsPtr = NodeNameToSettingsMap.Find(FName(NodeName));
-	if (SettingsPtr == nullptr || *SettingsPtr == nullptr)
+	const Graph::FNativeNodeSettings* NodeSettings = NodeNameToSettingsMap.Find(FName(NodeName));
+	if (NodeSettings == nullptr || NodeSettings->DefaultSettings == nullptr)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: NodeName %s is not in available nodes"), *NodeName));
 		return {};
 	}
 
-	UPCGSettings* Settings = *SettingsPtr;
+	UPCGSettings* Settings = NodeSettings->DefaultSettings;
+	PCGEditorUtils::FPCGPresetPreview Preview;
+	if (NodeSettings->PreconfiguredInfo.IsSet())
+	{
+		Preview = PCGEditorUtils::CreatePresetPreview(Settings->GetClass(), NodeSettings->PreconfiguredInfo.GetValue());
+		Settings = Preview.Settings;
+		if (!Settings)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Unable to inspect node type '%s'."), *NodeName));
+			return {};
+		}
+	}
+
 	FPCGNativeNodeSchema Result;
 	Result.Name = NodeName;
-	Result.Description = Settings->GetNodeTooltipText().ToString();
+	Result.Description = NodeSettings->PreconfiguredInfo.IsSet() && !NodeSettings->PreconfiguredInfo->Tooltip.IsEmpty()
+		? NodeSettings->PreconfiguredInfo->Tooltip.ToString() : Settings->GetNodeTooltipText().ToString();
 
 	TArray<FProperty*> NodeProperties = Graph::GetNodePropertiesFromSettings(Settings->GetClass());
 	TArray<FPropertyBagPropertyDesc> Descs;
@@ -806,7 +819,12 @@ FPCGNativeNodeSchema UPCGEditorSubsystem::GetNativeNodeSchema(const FString& Nod
 	SchemaBag.AddProperties(Descs);
 	if (const UPropertyBag* BagStruct = SchemaBag.GetPropertyBagStruct())
 	{
-		Result.PropertiesSchema = UToolsetLibrary::ListStructProperties(const_cast<UPropertyBag*>(BagStruct), /*bUserVisiblePropertiesOnly=*/false);
+		for (FProperty* Property : NodeProperties)
+		{
+			SchemaBag.SetValue(Property->GetFName(), Property, Settings);
+		}
+
+		Result.PropertiesSchema = UToolsetLibrary::ListStructProperties(BagStruct, SchemaBag.GetValue().GetMemory(), /*bUserVisiblePropertiesOnly=*/false);
 	}
 
 	Result.InputPins = Graph::GetNodePinsSchema(Settings->InputPinProperties());
@@ -834,8 +852,8 @@ UPCGNode* UPCGEditorSubsystem::AddNode(
 		return nullptr;
 	}
 
-	const TMap<FName, UPCGSettings*>& AvailableNodes = Graph::GetNodeNameToSettingsMap();
-	UPCGSettings* const* FoundSettings = AvailableNodes.Find(FName(NativeNodeType));
+	const TMap<FName, Graph::FNativeNodeSettings> AvailableNodes = Graph::GetNodeNameToSettingsMap();
+	const Graph::FNativeNodeSettings* FoundSettings = AvailableNodes.Find(FName(NativeNodeType));
 
 	if (!FoundSettings)
 	{
@@ -847,7 +865,7 @@ UPCGNode* UPCGEditorSubsystem::AddNode(
 	Graph->Modify();
 
 	UPCGSettings* DefaultSettings = nullptr;
-	UPCGNode* CreatedNode = Graph->AddNodeOfType((*FoundSettings)->GetClass(), DefaultSettings);
+	UPCGNode* CreatedNode = Graph->AddNodeOfType(FoundSettings->DefaultSettings->GetClass(), DefaultSettings);
 	if (!CreatedNode)
 	{
 		Transaction.Cancel();
@@ -857,12 +875,37 @@ UPCGNode* UPCGEditorSubsystem::AddNode(
 		return nullptr;
 	}
 
-	auto OnErrorCleanup = [&]()
+	TOptional<FInstancedPropertyBag> OriginalGraphParameters;
+	if (FoundSettings->PreconfiguredInfo.IsSet())
+	{
+		OriginalGraphParameters = *Graph->GetUserParametersStruct();
+		DefaultSettings->ApplyPreconfiguredSettings(FoundSettings->PreconfiguredInfo.GetValue());
+		CreatedNode->UpdateAfterSettingsChangeDuringCreation();
+	}
+
+	auto OnErrorCleanup = [Graph, CreatedNode, &ScopedCall, &Transaction, &OriginalGraphParameters]()
 	{
 		Graph::RaiseScopedErrors(ScopedCall);
 		Transaction.Cancel();
 		Graph->RemoveNode(CreatedNode);
+
+		if (OriginalGraphParameters.IsSet())
+		{
+			Graph->UpdateUserParametersStruct([&OriginalGraphParameters](FInstancedPropertyBag& Parameters)
+			{
+				Parameters = MoveTemp(OriginalGraphParameters.GetValue());
+			});
+		}
 	};
+
+	if (ScopedCall.CapturedMessages.ContainsByPredicate([](const PCGUtils::FCapturedMessage& Message)
+	{
+		return Message.Verbosity == ELogVerbosity::Error;
+	}))
+	{
+		OnErrorCleanup();
+		return nullptr;
+	}
 
 	CreatedNode->NodeTitle = FName(NodeTitle);
 	CreatedNode->NodeComment = NodeComment;

@@ -50,6 +50,31 @@ public:
 	TObjectPtr<UAsyncFunctionResult> TestToolCallAsyncResult;
 };
 
+USTRUCT(BlueprintType)
+struct FToolsetFilteredDefaultInner
+{
+	GENERATED_BODY()
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	int32 VisibleValue = 17;
+
+	UPROPERTY(Transient)
+	int32 HiddenValue = 31;
+};
+
+USTRUCT(BlueprintType)
+struct FToolsetFilteredDefaults
+{
+	GENERATED_BODY()
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FToolsetFilteredDefaultInner Nested;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TArray<FToolsetFilteredDefaultInner> Array;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TMap<FString, FToolsetFilteredDefaultInner> Map;
+};
+
 // ---------------------------------------------------------------------------
 // Test fixtures for SetObjectProperties container notification tests
 // ---------------------------------------------------------------------------

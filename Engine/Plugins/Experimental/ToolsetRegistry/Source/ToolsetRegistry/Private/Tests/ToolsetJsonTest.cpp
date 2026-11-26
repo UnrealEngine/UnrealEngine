@@ -114,6 +114,68 @@ void FToolsetJsonSpec::Define()
 		TestFalse("Hidden", Properties->Get()->HasField(TEXT("hiddenProperty")));
 	});
 
+	It("Filters nested instance defaults while preserving map entries", [this]()
+	{
+		FToolsetFilteredDefaults Instance;
+		Instance.Nested.VisibleValue = 42;
+		Instance.Array.Add(Instance.Nested);
+		Instance.Map.Add(TEXT("CustomKey"), Instance.Nested);
+		for (bool bUserVisibleOnly : { true, false })
+		{
+			const TSharedPtr<FJsonObject> Schema = StructToJsonSchema(FToolsetFilteredDefaults::StaticStruct(), bUserVisibleOnly, {}, &Instance);
+			TestNotNull(TEXT("Instance schema"), Schema.Get());
+			if (Schema == nullptr)
+			{
+				return;
+			}
+
+			const TSharedPtr<FJsonObject> NestedDefault = TestHasObjectField(
+				*this, Schema, TEXT("Instance schema"), TArray<FString>{ TEXT("properties"), TEXT("nested"), TEXT("default") });
+			const TSharedPtr<FJsonObject> MapEntryDefault = TestHasObjectField(
+				*this, Schema, TEXT("Instance schema"), TArray<FString>{ TEXT("properties"), TEXT("map"), TEXT("default"), TEXT("CustomKey") });
+			const TSharedPtr<FJsonObject> ArraySchema = TestHasObjectField(
+				*this, Schema, TEXT("Instance schema"), TArray<FString>{ TEXT("properties"), TEXT("array") });
+			if (NestedDefault == nullptr || MapEntryDefault == nullptr || ArraySchema == nullptr)
+			{
+				return;
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>* ArrayDefault = nullptr;
+			TestTrue(TEXT("Has array default"), ArraySchema->TryGetArrayField(TEXT("default"), ArrayDefault));
+			if (ArrayDefault == nullptr)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Keeps array elements"), ArrayDefault->Num(), 1);
+			if (ArrayDefault->Num() != 1 || (*ArrayDefault)[0] == nullptr)
+			{
+				return;
+			}
+
+			const TSharedPtr<FJsonObject>* ArrayEntryDefault = nullptr;
+			TestTrue(TEXT("Has array entry object"), (*ArrayDefault)[0]->TryGetObject(ArrayEntryDefault));
+			if (ArrayEntryDefault == nullptr)
+			{
+				return;
+			}
+
+			for (const TSharedPtr<FJsonObject>& Default : { NestedDefault, MapEntryDefault, *ArrayEntryDefault })
+			{
+				if (Default == nullptr)
+				{
+					AddError(TEXT("Expected an object default"));
+					return;
+				}
+
+				int32 VisibleValue = 0;
+				TestTrue(TEXT("Retains visible field"), Default->TryGetNumberField(TEXT("visibleValue"), VisibleValue));
+				TestEqual(TEXT("Retains configured value"), VisibleValue, 42);
+				TestEqual(TEXT("Hidden field follows visibility filter"), Default->HasField(TEXT("hiddenValue")), !bUserVisibleOnly);
+			}
+		}
+	});
+
 	It("Filters user visible properties data", [this]()
 	{
 		TSharedPtr<FJsonObject> TestData = StructToJsonData(

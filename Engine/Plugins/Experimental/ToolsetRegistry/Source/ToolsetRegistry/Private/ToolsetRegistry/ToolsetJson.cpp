@@ -8,6 +8,7 @@
 #include "JsonGlobals.h"
 #include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
+#include "Dom/JsonValue.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Modules/ModuleManager.h"
@@ -42,6 +43,91 @@ namespace
 		}
 	};
 
+	bool PrepareInstanceDefault(const FJsonObject& Schema, FJsonValue& Value)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* EnumValues = nullptr;
+		if (Schema.TryGetArrayField(TEXT("enum"), EnumValues) && !EnumValues->ContainsByPredicate([&Value](const TSharedPtr<FJsonValue>& EnumValue)
+		{
+			return FJsonValue::CompareEqual(*EnumValue, Value);
+		}))
+		{
+			return false;
+		}
+
+		const TSharedPtr<FJsonObject>* ObjectValue = nullptr;
+		if (Value.TryGetObject(ObjectValue))
+		{
+			const TSharedPtr<FJsonObject>* Properties = nullptr;
+			const TSharedPtr<FJsonObject>* AdditionalProperties = nullptr;
+			Schema.TryGetObjectField(TEXT("properties"), Properties);
+			Schema.TryGetObjectField(TEXT("additionalProperties"), AdditionalProperties);
+			bool bAllowAdditionalProperties = false;
+			Schema.TryGetBoolField(TEXT("additionalProperties"), bAllowAdditionalProperties);
+			for (auto It = (*ObjectValue)->Values.CreateIterator(); It; ++It)
+			{
+				const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
+				if (!Properties || !(*Properties)->TryGetObjectField(It.Key(), PropertySchema))
+				{
+					PropertySchema = AdditionalProperties;
+					if (!PropertySchema && !bAllowAdditionalProperties)
+					{
+						// Struct defaults follow the schema's field filter; maps explicitly describe additional properties.
+						It.RemoveCurrent();
+						continue;
+					}
+				}
+
+				if (PropertySchema && !PrepareInstanceDefault(**PropertySchema, *It.Value()))
+				{
+					return false;
+				}
+			}
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* ArrayValue = nullptr;
+		const TSharedPtr<FJsonObject>* Items = nullptr;
+		if (Value.TryGetArray(ArrayValue) && Schema.TryGetObjectField(TEXT("items"), Items))
+		{
+			for (const TSharedPtr<FJsonValue>& Item : *ArrayValue)
+			{
+				if (!PrepareInstanceDefault(**Items, *Item))
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	void SetInstanceDefaults(const TSharedRef<FJsonObject>& Schema, const TSharedPtr<FJsonValue>& Value)
+	{
+		// Hidden enum values can serialize successfully but cannot be supplied back through the schema.
+		// Omit a containing default too when one of its exposed enum values is invalid.
+		if (Value && PrepareInstanceDefault(*Schema, *Value))
+		{
+			Schema->SetField(TEXT("default"), Value);
+		}
+		else
+		{
+			Schema->RemoveField(TEXT("default"));
+		}
+
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		if (Schema->TryGetObjectField(TEXT("properties"), Properties))
+		{
+			const TSharedPtr<FJsonObject>* ObjectValue = nullptr;
+			const bool bHasObjectValue = Value && Value->TryGetObject(ObjectValue);
+			for (const auto& Entry : (*Properties)->Values)
+			{
+				const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
+				if (Entry.Value->TryGetObject(PropertySchema))
+				{
+					SetInstanceDefaults(PropertySchema->ToSharedRef(), bHasObjectValue ? (*ObjectValue)->TryGetField(Entry.Key) : nullptr);
+				}
+			}
+		}
+	}
 }
 
 namespace UE::ToolsetRegistry::Internal::ToolsetJson
@@ -293,7 +379,7 @@ bool JsonDataToProperty(
 
 TSharedPtr<FJsonObject> StructToJsonSchema(
 	TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly,
-	const TSet<FString>& InSkipAuthoredNames)
+	const TSet<FString>& InSkipAuthoredNames, const void* InstanceMemory)
 {
 	RequiredModules::EnsureLoaded();
 	FJsonSchemaPropertyFilter::CustomCallback CustomCallback;
@@ -304,7 +390,25 @@ TSharedPtr<FJsonObject> StructToJsonSchema(
 	PropertyFilter.CheckFlags = GetCheckFlags(UserVisiblePropertiesOnly);
 	PropertyFilter.SkipFlags = CPF_Deprecated;
 	PropertyFilter.SkipPropertyMemberPaths = InSkipAuthoredNames;
-	return FJsonSchemaGenerator::UStructToJsonSchemaObject(StructDefinition, PropertyFilter);
+	TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(StructDefinition, PropertyFilter, nullptr, InstanceMemory);
+	const TSharedPtr<FJsonObject>* Properties = nullptr;
+	if (InstanceMemory && Schema && Schema->TryGetObjectField(TEXT("properties"), Properties))
+	{
+		// InstanceMemory resolves dynamic types in the generator, but its defaults still come from the type.
+		for (FProperty* Property : TFieldRange<FProperty>(StructDefinition))
+		{
+			const FString JsonKey = PropertyFilter.PropertyAuthoredNameToJsonKey(Property->GetAuthoredName());
+			const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
+			if ((*Properties)->TryGetObjectField(JsonKey, PropertySchema))
+			{
+				const TSharedPtr<FJsonValue> InstanceValue = PropertyToJsonData(Property, Property->ContainerPtrToValuePtr<void>(InstanceMemory), *PropertySchema);
+				// A converter may share its JSON value; filtering only changes this schema's copy.
+				SetInstanceDefaults(PropertySchema->ToSharedRef(), InstanceValue ? FJsonValue::Duplicate(InstanceValue) : nullptr);
+			}
+		}
+	}
+
+	return Schema;
 }
 
 TSharedPtr<FJsonObject> StructToJsonData(

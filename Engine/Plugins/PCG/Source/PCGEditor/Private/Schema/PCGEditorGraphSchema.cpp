@@ -601,15 +601,16 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 					continue;
 				}
 
-				// Create example setting so we can apply preconfigured info on it, and do proper validation
-				UPCGSettings* TemporarySettings = NewObject<UPCGSettings>(GetTransientPackage(), SettingsClass, NAME_None);
-
 				for (FPCGPreConfiguredSettingsInfo PreconfiguredInfo : AllPreconfiguredInfo)
 				{
-					TemporarySettings->ApplyPreconfiguredSettings(PreconfiguredInfo);
-					if (!PCGActionsHelpers::IsCompatibleSettings(TemporarySettings, PCGPin, CompatibilityMask))
+					if (PCGPin && CompatibilityMask != PCGActionsHelpers::ECompatibilityMask::NoMask)
 					{
-						continue;
+						// Each preset starts fresh; applying another preset need not reset every setting.
+						const PCGEditorUtils::FPCGPresetPreview Preview = PCGEditorUtils::CreatePresetPreview(SettingsClass, PreconfiguredInfo);
+						if (!Preview.Settings || !PCGActionsHelpers::IsCompatibleSettings(Preview.Settings, PCGPin, CompatibilityMask))
+						{
+							continue;
+						}
 					}
 
 					TSharedPtr<FPCGEditorGraphSchemaAction_NewNativeElement> NewPreconfiguredAction(new FPCGEditorGraphSchemaAction_NewNativeElement(NewCategory, PreconfiguredInfo.Label, PreconfiguredInfo.Tooltip.IsEmpty() ? Description : PreconfiguredInfo.Tooltip,0, PreconfiguredInfo.SearchHints));
@@ -617,8 +618,6 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 					NewPreconfiguredAction->PreconfiguredInfo = std::move(PreconfiguredInfo);
 					ActionMenuBuilder.AddAction(NewPreconfiguredAction);
 				}
-
-				TemporarySettings->MarkAsGarbage();
 			}
 		}
 	}
