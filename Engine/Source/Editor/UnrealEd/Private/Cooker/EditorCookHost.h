@@ -68,6 +68,7 @@ public:
 	virtual void ExecDeferredCommands() override;
 	virtual void ExecConsoleCommand(const TCHAR* Command) override;
 	virtual FString GetCookWorkerExecutablePath() const override;
+	virtual bool WasLaunchedByEditor() const override;
 
 	virtual IAssetRegistryGeneratorHost& GetAssetRegistryGeneratorHost() override;
 

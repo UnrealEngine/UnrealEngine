@@ -41,6 +41,7 @@
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "Editor/IEditorKismetUtilsProvider.h"
+#include "EditorCommandLineUtils.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/LevelScriptActor.h"
 #include "Engine/LevelScriptBlueprint.h"
@@ -567,6 +568,11 @@ void FEditorCookHost::ExecConsoleCommand(const TCHAR* Command)
 FString FEditorCookHost::GetCookWorkerExecutablePath() const
 {
 	return FUnrealEdMisc::Get().GetProjectEditorBinaryPath();
+}
+
+bool FEditorCookHost::WasLaunchedByEditor() const
+{
+	return !FPlatformMisc::GetEnvironmentVariable(GEditorUIPidVariable).IsEmpty();
 }
 
 IAssetRegistryGeneratorHost& FEditorCookHost::GetAssetRegistryGeneratorHost()

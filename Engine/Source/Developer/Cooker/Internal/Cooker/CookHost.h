@@ -119,6 +119,8 @@ public:
 	virtual void ExecDeferredCommands() = 0;
 	virtual void ExecConsoleCommand(const TCHAR* Command) = 0;
 	virtual FString GetCookWorkerExecutablePath() const = 0;
+	/** Whether an editor with UI started this cook process. */
+	virtual bool WasLaunchedByEditor() const = 0;
 
 	virtual IAssetRegistryGeneratorHost& GetAssetRegistryGeneratorHost() = 0;
 };

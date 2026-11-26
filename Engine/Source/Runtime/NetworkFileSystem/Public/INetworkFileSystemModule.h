@@ -4,9 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
-#include "ShaderCompiler.h"
 
 class INetworkFileServer;
+class ITargetPlatform;
+struct FShaderRecompileData;
 namespace UE::Cook
 {
 	class ICookOnTheFlyNetworkServer;

@@ -12,8 +12,6 @@
 #include "TickableEditorObject.h"
 #include "UObject/NameTypes.h"
 
-#include "ExternalCookOnTheFlyServer.generated.h"
-
 class FMessageEndpoint;
 class IAssetRegistry;
 class IMessageContext;
@@ -30,8 +28,6 @@ public:
 	~FExternalCookOnTheFlyServer();
 	void HandleRegisterServiceMessage(const FZenCookOnTheFlyRegisterServiceMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 
-	static FString GenerateServiceId();
-
 private:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual bool IsTickable() const override;
@@ -46,16 +42,4 @@ private:
 	TUniquePtr<UE::Cook::ICookOnTheFlyServerConnection> CookOnTheFlyServerConnection;
 	FCriticalSection AllPackagesToRecookCritical;
 	TSet<FName> AllPackagesToRecook;
-};
-
-USTRUCT()
-struct FZenCookOnTheFlyRegisterServiceMessage
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Message")
-	FString ServiceId;
-
-	UPROPERTY(EditAnywhere, Category = "Message")
-	int32 Port = -1;
 };

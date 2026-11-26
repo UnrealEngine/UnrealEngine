@@ -13,15 +13,38 @@ public class Cooker : ModuleRules
 			"Core",
 			"CoreUObject",
 			"IoStoreUtilities",
+			"NetworkFileSystem",
 			"SandboxFile",
 		]);
 
 		PublicIncludePathModuleNames.Add("TargetPlatform");
 
 		PrivateDependencyModuleNames.AddRange([
+			"Analytics",
+			"AnalyticsET",
+			"ApplicationCore",
+			"CollectionManager",
+			"CookMetadata",
+			"CookOnTheFly",
+			"CookOnTheFlyNetServer",
+			"DerivedDataBuildExecutor",
+			"DerivedDataCache",
+			"DesktopPlatform",
+			"DeveloperToolSettings",
 			"Json",
+			"Localization",
+			"Messaging",
+			"MessagingCommon",
+			"PakFileUtilities",
 			"Projects",
+			"RenderCore",
+			"RHI",
+			"ShaderCompiling",
 			"Sockets",
+			"TargetPlatform",
+			"TextureFormat",
+			"TraceLog",
+			"UnrealEdMessages",
 			"Zen",
 		]);
 

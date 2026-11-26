@@ -11,9 +11,9 @@
 #include "Containers/StringFwd.h"
 #include "CookOnTheFly.h"
 #include "CookOnTheFlyMessages.h"
+#include "Cooker/ZenCookOnTheFlyRegisterServiceMessage.h"
 #include "Delegates/Delegate.h"
 #include "HAL/PlatformCrt.h"
-#include "HAL/PlatformProcess.h"
 #include "IMessageContext.h"
 #include "IO/PackageId.h"
 #include "Logging/LogCategory.h"
@@ -21,21 +21,15 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/AssetRegistryInterface.h"
-#include "Misc/PathViews.h"
-#include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
-#include "Misc/SecureHash.h"
-#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Detail/Channel.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalCookOnTheFlyServer)
-
 FExternalCookOnTheFlyServer::FExternalCookOnTheFlyServer()
 	: CookOnTheFlyModule(FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly")))
 	, AssetRegistry(FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get())
-	, ServiceId(GenerateServiceId())
+	, ServiceId(FZenCookOnTheFlyRegisterServiceMessage::GenerateServiceId())
 {
 	MessageEndpoint = FMessageEndpoint::Builder("FCookOnTheFly")
 		.Handling<FZenCookOnTheFlyRegisterServiceMessage>(this, &FExternalCookOnTheFlyServer::HandleRegisterServiceMessage)
@@ -136,15 +130,4 @@ void FExternalCookOnTheFlyServer::AssetUpdatedOnDisk(const FAssetData& AssetData
 			}
 		}
 	}
-}
-
-FString FExternalCookOnTheFlyServer::GenerateServiceId()
-{
-	TStringBuilder<256> ServiceIdString;
-	ServiceIdString.Append(FPlatformProcess::UserName());
-	ServiceIdString.Append("@");
-	ServiceIdString.Append(FPlatformProcess::ComputerName());
-	ServiceIdString.Append(":");
-	FPathViews::ToAbsolutePath(FPaths::GetProjectFilePath(), ServiceIdString);
-	return FMD5::HashBytes((unsigned char*)*ServiceIdString, ServiceIdString.Len() * sizeof(TCHAR));
 }
