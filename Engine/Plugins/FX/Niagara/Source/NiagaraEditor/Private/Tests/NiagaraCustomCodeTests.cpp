@@ -6,6 +6,10 @@
 
 #include "Algo/AllOf.h"
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
 #include "CustomCode/NiagaraCustomCodeCompiler.h"
 #include "NiagaraActions.h"
 #include "NiagaraNodeCustomHlsl.h"
@@ -20,6 +24,7 @@
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraNodeParameterMapSet.h"
+#include "NiagaraNodeStaticSwitch.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraEditorCommon.h"
@@ -57,6 +62,17 @@ static FNiagaraFunctionSignature MakeSignature()
 	Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetVec3Def(), TEXT("OutPos"));
 	Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("OutValue"));
 	return Signature;
+}
+
+// An imported function as a node would resolve it: inputs A and B, and the given outputs.
+static FImportedFunction MakeImportedFunction(const TCHAR* Path, TArray<FNiagaraVariableBase> Outputs)
+{
+	FImportedFunction Function;
+	Function.Path = Path;
+	Function.Inputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("A"));
+	Function.Inputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("B"));
+	Function.Outputs = MoveTemp(Outputs);
+	return Function;
 }
 
 struct FCompileCase
@@ -542,6 +558,135 @@ void FNiagaraCustomCodeSpec::Define()
 		});
 	});
 
+	Describe("USL imports", [this]()
+	{
+		const FImportedFunction MulAdd = MakeImportedFunction(TEXT("/Test/MulAdd.MulAdd"), { FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Result")) });
+
+		It("lists the import lines", [this]()
+		{
+			TArray<FImport> Parsed;
+			FText Error;
+			TestTrue(TEXT("parses"), ParseImports(TEXT("// note\nimport Test.MulAdd;\nimport Test.Folder.Other;\nOutPos = Pos;"), Parsed, Error));
+			TestTrue(TEXT("both, in order"), Parsed.Num() == 2 && Parsed[0].Path == TEXT("/Test/MulAdd.MulAdd") && Parsed[0].Alias == TEXT("MulAdd") && Parsed[1].Path == TEXT("/Test/Folder/Other.Other") && Parsed[1].Alias == TEXT("Other"));
+			TArray<FImport> None;
+			TestTrue(TEXT("code without imports has none"), ParseImports(TEXT("OutPos = Pos;"), None, Error) && None.IsEmpty());
+		});
+
+		It("returns a single output and passes Context", [this, MulAdd]()
+		{
+			FCompileResult Result;
+			if (!TestTrue(TEXT("compiles"), CompileUsl(MakeSignature(), TEXT("import Test.MulAdd;\nOutPos = Pos; OutValue = MulAdd(Scale, Count) * 2.0;"), { MulAdd }, Result)))
+			{
+				AddError(Result.Errors.Num() > 0 ? Result.Errors[0].ToString() : FString());
+				return;
+			}
+			TestTrue(TEXT("calls it by its name, converting the int, with Context last"), Result.Hlsl.Contains(TEXT("MulAdd(Scale, ((float)(Count)), CCT_0, Context);")));
+			TestTrue(TEXT("uses the returned output"), Result.Hlsl.Contains(TEXT("OutValue = (CCT_0 * 2.0);")));
+		});
+
+		It("finds the script in any case, called as the import spells it", [this, MulAdd]()
+		{
+			FCompileResult Result;
+			if (!TestTrue(TEXT("compiles"), CompileUsl(MakeSignature(), TEXT("import test.muladd;\nOutPos = Pos; OutValue = muladd(Scale, 1.0);"), { MulAdd }, Result)))
+			{
+				AddError(Result.Errors.Num() > 0 ? Result.Errors[0].ToString() : FString());
+			}
+		});
+
+		It("writes several outputs through arguments", [this]()
+		{
+			const FImportedFunction Split = MakeImportedFunction(TEXT("/Test/Split.Split"), { FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("X")), FNiagaraVariableBase(FNiagaraTypeDefinition::GetVec3Def(), TEXT("V")) });
+			FCompileResult Result;
+			if (!TestTrue(TEXT("compiles"), CompileUsl(MakeSignature(), TEXT("import Test.Split;\nfloat x = 0.0; Split(Scale, 1.0, x, OutPos); OutValue = x;"), { Split }, Result)))
+			{
+				AddError(Result.Errors.Num() > 0 ? Result.Errors[0].ToString() : FString());
+				return;
+			}
+			TestTrue(TEXT("passes a temporary for each output"), Result.Hlsl.Contains(TEXT("Split(Scale, 1.0, CCT_0, CCT_1, Context);")));
+			TestTrue(TEXT("and assigns them"), Result.Hlsl.Contains(TEXT("CCL_x = CCT_0;")) && Result.Hlsl.Contains(TEXT("OutPos = CCT_1;")));
+		});
+
+		It("refuses bad imports and calls", [this, MulAdd]()
+		{
+			FImportedFunction Module = MulAdd;
+			Module.Path = TEXT("/Test/Module.Module");
+			Module.UnsupportedReason = TEXT("it is not a function script.");
+			const TArray<FImportedFunction> Functions = { MulAdd, Module };
+			auto Rejects = [this, &Functions](const TCHAR* What, const TCHAR* Code, const TCHAR* Expected)
+			{
+				FCompileResult Rejected;
+				const bool bCompiled = CompileUsl(MakeSignature(), Code, Functions, Rejected);
+				const FString Error = Rejected.Errors.Num() > 0 ? Rejected.Errors[0].ToString() : FString();
+				TestTrue(FString::Printf(TEXT("%s is rejected: %s"), What, *Error), !bCompiled && Error.Contains(Expected));
+			};
+			Rejects(TEXT("a script that did not resolve"), TEXT("import Test.Missing; OutPos = Pos; OutValue = 0.0;"), TEXT("Cannot find the function script"));
+			Rejects(TEXT("a script that is not a function"), TEXT("import Test.Module; OutPos = Pos; OutValue = 0.0;"), TEXT("not a function script"));
+			Rejects(TEXT("a name that is a pin"), TEXT("import Test.Scale; OutPos = Pos; OutValue = 0.0;"), TEXT("already the name of a pin"));
+			Rejects(TEXT("a name that is a builtin"), TEXT("import Test.lerp; OutPos = Pos; OutValue = 0.0;"), TEXT("reserved word"));
+			Rejects(TEXT("two imports ending in the same name"), TEXT("import Test.MulAdd; import Other.MulAdd; OutPos = Pos; OutValue = 0.0;"), TEXT("cannot end in the same name"));
+			Rejects(TEXT("the same script twice"), TEXT("import Test.MulAdd; import test.muladd; OutPos = Pos; OutValue = 0.0;"), TEXT("already imported"));
+			Rejects(TEXT("an import after code"), TEXT("OutPos = Pos; import Test.MulAdd; OutValue = 0.0;"), TEXT("before any other code"));
+			Rejects(TEXT("an import after the imports and code"), TEXT("import Test.MulAdd; OutPos = Pos; import Test.Other; OutValue = 0.0;"), TEXT("before any other code"));
+			Rejects(TEXT("an import in a block"), TEXT("OutPos = Pos; OutValue = 0.0; if (Scale > 0.0) { import Test.MulAdd; }"), TEXT("before any other code"));
+			Rejects(TEXT("a quoted path"), TEXT("import \"/Test/MulAdd.MulAdd\"; OutPos = Pos; OutValue = 0.0;"), TEXT("String and character literals"));
+			Rejects(TEXT("a renaming 'as'"), TEXT("import Test.MulAdd as F; OutPos = Pos; OutValue = 0.0;"), TEXT("cannot be renamed"));
+			Rejects(TEXT("a part that is not a name"), TEXT("import Test.Mul-Add; OutPos = Pos; OutValue = 0.0;"), TEXT("Expected ';'"));
+			Rejects(TEXT("a path without its root"), TEXT("import MulAdd; OutPos = Pos; OutValue = 0.0;"), TEXT("full path"));
+			Rejects(TEXT("the wrong argument count"), TEXT("import Test.MulAdd; OutPos = Pos; OutValue = MulAdd(Scale);"), TEXT("takes 2 inputs"));
+			Rejects(TEXT("a local named as an import"), TEXT("import Test.MulAdd; float MulAdd = 1.0; OutPos = Pos; OutValue = MulAdd;"), TEXT("already declared"));
+
+			FNiagaraFunctionSignature ContextSignature = MakeSignature();
+			ContextSignature.Inputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Context"));
+			FCompileResult ContextResult;
+			TestFalse(TEXT("an import beside a pin named Context is rejected"), CompileUsl(ContextSignature, TEXT("import Test.MulAdd; OutPos = Pos; OutValue = Context;"), Functions, ContextResult));
+			TestTrue(TEXT("naming the pin"), ContextResult.Errors.Num() == 1 && ContextResult.Errors[0].ToString().Contains(TEXT("pin 'Context'")));
+		});
+
+		It("leaves a pin or local named import alone", [this]()
+		{
+			FNiagaraFunctionSignature Signature = MakeSignature();
+			Signature.Inputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("import"));
+			FCompileResult Result;
+			TestTrue(TEXT("a pin compiles"), CompileUsl(Signature, TEXT("OutValue = import; OutPos = Pos;"), Result));
+			FCompileResult LocalResult;
+			TestTrue(TEXT("a local compiles"), CompileUsl(MakeSignature(), TEXT("float import = 1.0; import += 2.0; OutValue = import; OutPos = Pos;"), LocalResult));
+		});
+
+		It("reads the import lines before a malformed one", [this]()
+		{
+			TArray<FImport> Parsed;
+			FText Error;
+			TestTrue(TEXT("parses"), ParseImports(TEXT("import Test.A;\nOutPos = Pos;"), Parsed, Error) && Parsed.Num() == 1);
+			TArray<FImport> Partial;
+			TestFalse(TEXT("a malformed line fails"), ParseImports(TEXT("import Test.A;\nimport B;\nOutPos = Pos;"), Partial, Error));
+			TestTrue(TEXT("keeping the line before it"), Partial.Num() == 1 && Partial[0].Alias == TEXT("A"));
+		});
+
+		It("writes the import line for a script and describes calls to it", [this, MulAdd]()
+		{
+			FString Line;
+			FText Error;
+			TestTrue(TEXT("a script named as its package"), UE::Niagara::CustomCode::GetImportLine(TEXT("/Niagara/Functions/LinearColor/HSVToRGB.HSVToRGB"), Line, Error) && Line == TEXT("import Niagara.Functions.LinearColor.HSVToRGB;"));
+			TestFalse(TEXT("an object named apart from its package"), UE::Niagara::CustomCode::GetImportLine(TEXT("/Game/Folder/Package.Other"), Line, Error));
+			TestFalse(TEXT("a folder that is not a name"), UE::Niagara::CustomCode::GetImportLine(TEXT("/Game/My Folder/F.F"), Line, Error));
+			TestFalse(TEXT("a reserved name"), UE::Niagara::CustomCode::GetImportLine(TEXT("/Game/lerp.lerp"), Line, Error));
+			TestTrue(TEXT("saying why"), Error.ToString().Contains(TEXT("reserved")));
+
+			FString Signature;
+			FString Call;
+			DescribeImportCall(MulAdd, Signature, Call);
+			TestEqual(TEXT("the signature"), Signature, FString(TEXT("MulAdd(float A, float B, out float Result)")));
+			TestEqual(TEXT("returns its one output"), Call, FString(TEXT("Result = MulAdd(A, B);")));
+			const FImportedFunction Split = MakeImportedFunction(TEXT("/Test/Split.Split"), { FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("First Part")), FNiagaraVariableBase(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Second")) });
+			DescribeImportCall(Split, Signature, Call);
+			TestEqual(TEXT("names each output as an identifier, with its type"), Signature, FString(TEXT("Split(float A, float B, out float FirstPart, out float3 Second)")));
+			TestEqual(TEXT("and passes a variable for each of several"), Call, FString(TEXT("Split(A, B, FirstPart, Second);")));
+			const FImportedFunction Same = MakeImportedFunction(TEXT("/Test/Same.Same"), { FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("First Part")), FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("FirstPart")) });
+			DescribeImportCall(Same, Signature, Call);
+			TestEqual(TEXT("numbering pins that come to the same name"), Call, FString(TEXT("Same(A, B, FirstPart, FirstPart2);")));
+		});
+	});
+
 	Describe("Custom code node", [this]()
 	{
 		It("regenerates its body on load, so an edited body never survives", [this]()
@@ -1019,6 +1164,379 @@ void FNiagaraCustomCodeRuntimeSpec::RunAndCheck(ENiagaraSimTarget SimTarget)
 		if ((!bPositionMatches || !bColorMatches) && Mismatches++ < 4)
 		{
 			AddError(FString::Printf(TEXT("Particle %d: position %s color %s, expected %s and %s"), Ids[Index], *Positions[Index].ToString(), *Colors[Index].ToString(), *ExpectedPosition.ToString(), *ExpectedColor.ToString()));
+		}
+	}
+	TestEqual(TEXT("every particle matches"), Mismatches, 0);
+	AddInfo(FString::Printf(TEXT("Checked %d particles"), Ids.Num()));
+
+	System->KillAllActiveCompilations();
+}
+
+namespace UE::Niagara::CustomCode::Tests
+{
+
+static UEdGraphPin* FindFirstPin(UEdGraphNode& Node, EEdGraphPinDirection Direction)
+{
+	UEdGraphPin* const* Found = Node.Pins.FindByPredicate([Direction](const UEdGraphPin* Pin) { return Pin->Direction == Direction; });
+	return Found != nullptr ? *Found : nullptr;
+}
+
+// A transient function script returning A * B + 1, its body a USL node, so the import and the code inside it are both compiled.
+static UNiagaraScript* CreateMulAddFunction()
+{
+	// Its own package named like it, so an import line can name it; numbered, as earlier ones may not be collected yet.
+	static int32 FunctionCount = 0;
+	const FString Name = FString::Printf(TEXT("MulAdd%d"), ++FunctionCount);
+	UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/CustomCodeImports/%s"), *Name));
+	Package->SetFlags(RF_Transient);
+	UNiagaraScript* Script = NewObject<UNiagaraScript>(Package, *Name, RF_Transient | RF_Transactional);
+	Script->Usage = ENiagaraScriptUsage::Function;
+	UNiagaraScriptSource* ScriptSource = NewObject<UNiagaraScriptSource>(Script, NAME_None, RF_Transactional);
+	UNiagaraGraph* Graph = NewObject<UNiagaraGraph>(ScriptSource, NAME_None, RF_Transactional);
+	ScriptSource->NodeGraph = Graph;
+	Script->SetLatestSource(ScriptSource);
+
+	auto MakeInput = [Graph](const TCHAR* Name, int32 SortPriority)
+	{
+		FGraphNodeCreator<UNiagaraNodeInput> Creator(*Graph);
+		UNiagaraNodeInput* Node = Creator.CreateNode();
+		Node->Input = FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), Name);
+		Node->Usage = ENiagaraInputNodeUsage::Parameter;
+		Node->CallSortPriority = SortPriority;
+		Creator.Finalize();
+		return Node;
+	};
+	UNiagaraNodeInput* InputA = MakeInput(TEXT("A"), 0);
+	// Not connected, so the compiled function does not take it, and neither may the code's calls.
+	MakeInput(TEXT("Unused"), 1);
+	UNiagaraNodeInput* InputB = MakeInput(TEXT("B"), 2);
+
+	FGraphNodeCreator<UNiagaraNodeCustomUsl> CodeCreator(*Graph);
+	UNiagaraNodeCustomUsl* CodeNode = CodeCreator.CreateNode();
+	CodeNode->Signature.Inputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("A"));
+	CodeNode->Signature.Inputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("B"));
+	CodeNode->Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Result"));
+	CodeCreator.Finalize();
+	CodeNode->SetCode(TEXT("Result = A * B + 1.0;"));
+
+	FGraphNodeCreator<UNiagaraNodeOutput> OutputCreator(*Graph);
+	UNiagaraNodeOutput* OutputNode = OutputCreator.CreateNode();
+	OutputNode->SetUsage(ENiagaraScriptUsage::Function);
+	OutputNode->Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Result"));
+	OutputCreator.Finalize();
+
+	UEdGraphPin* PinA = FindFirstPin(*InputA, EGPD_Output);
+	UEdGraphPin* PinB = FindFirstPin(*InputB, EGPD_Output);
+	UEdGraphPin* CodeA = CodeNode->FindPin(TEXT("A"), EGPD_Input);
+	UEdGraphPin* CodeB = CodeNode->FindPin(TEXT("B"), EGPD_Input);
+	UEdGraphPin* CodeResult = CodeNode->FindPin(TEXT("Result"), EGPD_Output);
+	UEdGraphPin* OutputResult = OutputNode->FindPin(TEXT("Result"), EGPD_Input);
+	if (PinA == nullptr || PinB == nullptr || CodeA == nullptr || CodeB == nullptr || CodeResult == nullptr || OutputResult == nullptr)
+	{
+		return nullptr;
+	}
+	PinA->MakeLinkTo(CodeA);
+	PinB->MakeLinkTo(CodeB);
+	CodeResult->MakeLinkTo(OutputResult);
+	Graph->NotifyGraphChanged();
+	return Script;
+}
+
+// The import line for a script, as in import Temp.CustomCodeImports.MulAdd1;
+static FString GetImportLine(const UNiagaraScript& Script)
+{
+	return FString::Printf(TEXT("import %s;"), *Script.GetPackage()->GetName().RightChop(1).Replace(TEXT("/"), TEXT(".")));
+}
+
+} // namespace UE::Niagara::CustomCode::Tests
+
+// A code module importing a function script, run on each sim target and checked particle by particle.
+BEGIN_DEFINE_SPEC(FNiagaraCustomCodeImportsSpec, "Niagara.Editor.CustomCodeImports", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	void RunAndCheck(ENiagaraSimTarget SimTarget);
+END_DEFINE_SPEC(FNiagaraCustomCodeImportsSpec)
+
+void FNiagaraCustomCodeImportsSpec::Define()
+{
+	using namespace UE::Niagara::CustomCode;
+	using namespace UE::Niagara::CustomCode::Tests;
+
+	It("resolves an import to a hidden call node and recompiles when the function changes", [this]()
+	{
+		TStrongObjectPtr<UNiagaraScript> Function(CreateMulAddFunction());
+		if (!TestNotNull(TEXT("function script"), Function.Get()))
+		{
+			return;
+		}
+		FModuleDefinition Definition;
+		Definition.Inputs.Add({ FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Module.Scale")), TEXT("Scale") });
+		Definition.Outputs.Add({ FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Mass")), TEXT("Mass") });
+		Definition.Code = FString::Printf(TEXT("%s\nMass = %s(Scale, 3.0);"), *GetImportLine(*Function), *Function->GetName());
+		TStrongObjectPtr<UNiagaraScript> Module(CreateCodeModule(Definition));
+		UNiagaraNodeCustomUsl* CodeNode = FindModuleCodeNode(*GetScriptGraph(*Module));
+		if (!TestNotNull(TEXT("code node"), CodeNode))
+		{
+			return;
+		}
+		TestTrue(TEXT("compiles"), CodeNode->GetCompileErrors().IsEmpty());
+		for (const FText& Error : CodeNode->GetCompileErrors())
+		{
+			AddError(Error.ToString());
+		}
+		const TArray<FNiagaraCustomCodeImport>& NodeImports = CodeNode->GetImports();
+		if (!TestEqual(TEXT("one import"), NodeImports.Num(), 1))
+		{
+			return;
+		}
+		TestTrue(TEXT("its call node calls the script"), NodeImports[0].CallNode != nullptr && NodeImports[0].CallNode->FunctionScript == Function.Get());
+		TestTrue(TEXT("and is not one of the graph's nodes"), !GetScriptGraph(*Module)->Nodes.Contains(NodeImports[0].CallNode.Get()));
+		TestTrue(TEXT("the body calls the function by name"), CodeNode->GetCustomHlsl().Contains(FString::Printf(TEXT("%s(Scale, 3.0, CCT_0, Context);"), *Function->GetName())));
+
+		// The code is unchanged, but a new output on the function changes how it must be called.
+		UNiagaraGraph* FunctionGraph = GetScriptGraph(*Function);
+		TArray<UNiagaraNodeOutput*> OutputNodes;
+		FunctionGraph->GetNodesOfClass(OutputNodes);
+		OutputNodes[0]->Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Extra"));
+		FunctionGraph->MarkGraphRequiresSynchronization(TEXT("Test added a function output"));
+		FString Hlsl;
+		FText Error;
+		TestFalse(TEXT("the old call no longer compiles"), CodeNode->GetTranslationHlsl(Hlsl, Error));
+		TestTrue(TEXT("because of the new output"), Error.ToString().Contains(TEXT("output")));
+	});
+
+	It("refuses a function that imports itself", [this]()
+	{
+		TStrongObjectPtr<UNiagaraScript> Function(CreateMulAddFunction());
+		UNiagaraNodeCustomUsl* CodeNode = Function.IsValid() ? FindModuleCodeNode(*GetScriptGraph(*Function)) : nullptr;
+		if (!TestNotNull(TEXT("function code node"), CodeNode))
+		{
+			return;
+		}
+		CodeNode->SetCode(FString::Printf(TEXT("%s\nResult = %s(A, B);"), *GetImportLine(*Function), *Function->GetName()));
+		TestTrue(TEXT("no call node is made"), CodeNode->GetImports().Num() == 1 && CodeNode->GetImports()[0].CallNode == nullptr);
+		TestTrue(TEXT("and the code reports the cycle"), CodeNode->GetCompileErrors().Num() == 1 && CodeNode->GetCompileErrors()[0].ToString().Contains(TEXT("calls back")));
+	});
+
+	It("adds an import line once, at the top of the code, and refuses one code cannot import", [this]()
+	{
+		TStrongObjectPtr<UNiagaraScript> Function(CreateMulAddFunction());
+		if (!TestNotNull(TEXT("function script"), Function.Get()))
+		{
+			return;
+		}
+		FModuleDefinition Definition;
+		Definition.Inputs.Add({ FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Module.Scale")), TEXT("Scale") });
+		Definition.Outputs.Add({ FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Mass")), TEXT("Mass") });
+		Definition.Code = TEXT("Mass = Scale;");
+		TStrongObjectPtr<UNiagaraScript> Module(CreateCodeModule(Definition));
+		UNiagaraNodeCustomUsl* CodeNode = FindModuleCodeNode(*GetScriptGraph(*Module));
+		if (!TestNotNull(TEXT("code node"), CodeNode))
+		{
+			return;
+		}
+
+		FImportedFunction Described;
+		FText Error;
+		TestTrue(FString::Printf(TEXT("adds it: %s"), *Error.ToString()), CodeNode->AddImport(*Function, Described, Error));
+		TestEqual(TEXT("at the top of the code"), CodeNode->GetCode(), GetImportLine(*Function) + TEXT("\nMass = Scale;"));
+		TestTrue(TEXT("resolved"), CodeNode->GetImports().Num() == 1 && CodeNode->GetImports()[0].CallNode != nullptr);
+		TestTrue(TEXT("still compiling"), CodeNode->GetCompileErrors().IsEmpty());
+		TestEqual(TEXT("and describes the function"), Described.Inputs.Num(), 2);
+		const FString Before = CodeNode->GetCode();
+		TestTrue(TEXT("adding it again succeeds"), CodeNode->AddImport(*Function, Described, Error));
+		TestEqual(TEXT("without changing the code"), CodeNode->GetCode(), Before);
+
+		UNiagaraNodeCustomUsl* FunctionNode = FindModuleCodeNode(*GetScriptGraph(*Function));
+		if (TestNotNull(TEXT("function code node"), FunctionNode))
+		{
+			const FString FunctionCode = FunctionNode->GetCode();
+			TestFalse(TEXT("a function cannot import itself"), FunctionNode->AddImport(*Function, Described, Error));
+			TestTrue(TEXT("saying why"), Error.ToString().Contains(TEXT("calls back")));
+			TestEqual(TEXT("and leaving its code alone"), FunctionNode->GetCode(), FunctionCode);
+		}
+
+		TStrongObjectPtr<UNiagaraScript> Switched(CreateMulAddFunction());
+		FGraphNodeCreator<UNiagaraNodeStaticSwitch> SwitchCreator(*GetScriptGraph(*Switched));
+		SwitchCreator.CreateNode();
+		SwitchCreator.Finalize();
+		TestFalse(TEXT("a function with a static switch is refused"), CodeNode->AddImport(*Switched, Described, Error));
+		TestTrue(TEXT("saying why"), Error.ToString().Contains(TEXT("static switch")));
+		TestEqual(TEXT("and leaving the code alone"), CodeNode->GetCode(), Before);
+
+		TStrongObjectPtr<UNiagaraScript> Shadowed(CreateMulAddFunction());
+		const FString WithLocal = FString::Printf(TEXT("%s\nfloat %s = 1.0; Mass = Scale;"), *GetImportLine(*Function), *Shadowed->GetName());
+		CodeNode->SetCode(WithLocal);
+		TestFalse(TEXT("a function named as a local is refused"), CodeNode->AddImport(*Shadowed, Described, Error));
+		TestTrue(TEXT("saying why"), Error.ToString().Contains(TEXT("name of a local")));
+		TestEqual(TEXT("and leaving the code alone"), CodeNode->GetCode(), WithLocal);
+	});
+
+	It("refuses a function the editor keeps from its users, as its menus do", [this]()
+	{
+		TStrongObjectPtr<UNiagaraScript> Function(CreateMulAddFunction());
+		FModuleDefinition Definition;
+		Definition.Outputs.Add({ FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Mass")), TEXT("Mass") });
+		Definition.Code = TEXT("Mass = 1.0;");
+		TStrongObjectPtr<UNiagaraScript> Module(CreateCodeModule(Definition));
+		UNiagaraNodeCustomUsl* CodeNode = Function.IsValid() && Module.IsValid() ? FindModuleCodeNode(*GetScriptGraph(*Module)) : nullptr;
+		if (!TestNotNull(TEXT("code node"), CodeNode))
+		{
+			return;
+		}
+		static const FName OwnerName(TEXT("CustomCodeImportsTest"));
+		const FString Folder = FPackageName::GetLongPackagePath(Function->GetPackage()->GetName());
+		TSharedRef<FPathPermissionList>& Folders = FAssetToolsModule::GetModule().Get().GetFolderPermissionList();
+		Folders->AddDenyListItem(OwnerName, Folder);
+		FImportedFunction Described;
+		FText Error;
+		const bool bAdded = CodeNode->AddImport(*Function, Described, Error);
+		const FString TypedCode = FString::Printf(TEXT("%s\nMass = %s(1.0, 2.0);"), *GetImportLine(*Function), *Function->GetName());
+		CodeNode->SetCode(TypedCode);
+		const TArray<FText> TypedErrors = CodeNode->GetCompileErrors();
+		Folders->RemoveDenyListItem(OwnerName, Folder);
+
+		TestFalse(TEXT("the menu's import is refused"), bAdded);
+		TestTrue(TEXT("saying why"), Error.ToString().Contains(TEXT("does not allow")));
+		TestTrue(TEXT("and so is a typed one"), TypedErrors.Num() == 1 && TypedErrors[0].ToString().Contains(TEXT("does not allow")));
+	});
+
+	It("refuses a function that uses a static switch", [this]()
+	{
+		TStrongObjectPtr<UNiagaraScript> Function(CreateMulAddFunction());
+		UNiagaraGraph* FunctionGraph = Function.IsValid() ? GetScriptGraph(*Function) : nullptr;
+		if (!TestNotNull(TEXT("function graph"), FunctionGraph))
+		{
+			return;
+		}
+		FImportedFunction Described;
+		UNiagaraNodeCustomCode::DescribeImportedFunction(Function.Get(), FunctionGraph, Described);
+		TestTrue(TEXT("is importable without one"), Described.UnsupportedReason.IsEmpty());
+
+		FGraphNodeCreator<UNiagaraNodeStaticSwitch> SwitchCreator(*FunctionGraph);
+		SwitchCreator.CreateNode();
+		SwitchCreator.Finalize();
+		FImportedFunction WithSwitch;
+		UNiagaraNodeCustomCode::DescribeImportedFunction(Function.Get(), FunctionGraph, WithSwitch);
+		TestTrue(TEXT("and refused with one"), WithSwitch.UnsupportedReason.Contains(TEXT("static switch")));
+	});
+
+	It("accepts the engine's math function scripts", [this]()
+	{
+		TArray<FImport> Imports;
+		FText ImportError;
+		TestTrue(TEXT("parses"), ParseImports(TEXT("import Niagara.Functions.LinearColor.HSVToRGB;\nimport Niagara.Functions.Rotation.MultiplyVectorWithQuaternion;\n"), Imports, ImportError));
+		TArray<FImportedFunction> Functions;
+		UNiagaraNodeCustomCode::ResolveImportedFunctions(Imports, Functions);
+		TestEqual(TEXT("both resolve"), Functions.Num(), 2);
+		for (const FImportedFunction& Described : Functions)
+		{
+			const FString& Path = Described.Path;
+			TArray<FString> Pins;
+			for (const FNiagaraVariable& Input : Described.Inputs)
+			{
+				Pins.Add(FString::Printf(TEXT("%s %s"), *Input.GetType().GetName(), *Input.GetName().ToString()));
+			}
+			for (const FNiagaraVariableBase& Output : Described.Outputs)
+			{
+				Pins.Add(FString::Printf(TEXT("out %s %s"), *Output.GetType().GetName(), *Output.GetName().ToString()));
+			}
+			TestTrue(FString::Printf(TEXT("%s is importable (%s): %s"), *Path, *FString::Join(Pins, TEXT(", ")), *Described.UnsupportedReason), Described.UnsupportedReason.IsEmpty());
+		}
+		FCompileResult Result;
+		const TCHAR* Code = TEXT("import Niagara.Functions.LinearColor.HSVToRGB;\nimport Niagara.Functions.Rotation.MultiplyVectorWithQuaternion;\n")
+			TEXT("float4 Color = HSVToRGB(0, float4(Scale, 1.0, 1.0, 1.0), 0.0, 0.0, 0.0, 1.0);\nOutPos = MultiplyVectorWithQuaternion(Pos, float4(0.0, 0.0, 0.0, 1.0)); OutValue = Color.x;");
+		const bool bCompiled = CompileUsl(MakeSignature(), Code, Functions, Result);
+		TestTrue(FString::Printf(TEXT("calls to both compile: %s"), Result.Errors.Num() > 0 ? *Result.Errors[0].ToString() : TEXT("")), bCompiled);
+	});
+
+	It("matches the expected values on the cpu", [this]()
+	{
+		RunAndCheck(ENiagaraSimTarget::CPUSim);
+	});
+
+	It("matches the expected values on the gpu", [this]()
+	{
+		RunAndCheck(ENiagaraSimTarget::GPUComputeSim);
+	});
+}
+
+void FNiagaraCustomCodeImportsSpec::RunAndCheck(ENiagaraSimTarget SimTarget)
+{
+	using namespace UE::Niagara::CustomCode;
+	using namespace UE::Niagara::CustomCode::Tests;
+
+	TStrongObjectPtr<UNiagaraScript> Function(CreateMulAddFunction());
+	if (!TestNotNull(TEXT("function script"), Function.Get()))
+	{
+		return;
+	}
+
+	FModuleDefinition Definition;
+	Definition.Inputs.Add({ FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), TEXT("Particles.UniqueID")), TEXT("Id") });
+	Definition.Outputs.Add({ FNiagaraVariableBase(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Particles.Position")), TEXT("OutPos") });
+	Definition.Code = FString::Printf(TEXT("%s\nfloat r = %s(Id, 2.0);\nOutPos = float3(r, Id, %s(r, 0.5));"), *GetImportLine(*Function), *Function->GetName(), *Function->GetName());
+
+	UNiagaraEmitter* Template = LoadObject<UNiagaraEmitter>(nullptr, TEXT("/Niagara/DefaultAssets/Templates/Emitters/Fountain.Fountain"));
+	UWorld* World = GEditor != nullptr ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!TestNotNull(TEXT("fountain template"), Template) || !TestNotNull(TEXT("editor world"), World))
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UNiagaraEmitter> Emitter(CastChecked<UNiagaraEmitter>(StaticDuplicateObject(Template, GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional)));
+	FVersionedNiagaraEmitterData* EmitterData = Emitter->GetLatestEmitterData();
+	EmitterData->SimTarget = SimTarget;
+	EmitterData->CalculateBoundsMode = ENiagaraEmitterCalculateBoundMode::Fixed;
+
+	TStrongObjectPtr<UNiagaraScript> Module(CreateCodeModule(Definition));
+	UNiagaraNodeOutput* UpdateOutput = FindOutputNode(*Emitter, ENiagaraScriptUsage::ParticleUpdateScript);
+	UNiagaraNodeFunctionCall* ModuleNode = UpdateOutput != nullptr ? FNiagaraStackGraphUtilities::AddScriptModuleToStack(Module.Get(), *UpdateOutput) : nullptr;
+	if (!TestNotNull(TEXT("particle update stack"), UpdateOutput) || !TestNotNull(TEXT("module added"), ModuleNode))
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Emitter.Get()));
+	System->RequestCompile(true);
+	System->WaitForCompilationComplete(true, false);
+	const FName EmitterName = System->GetEmitterHandle(0).GetName();
+
+	UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System.Get(), FVector::ZeroVector, FRotator::ZeroRotator, FVector::OneVector, false, true, ENCPoolMethod::None, true);
+	if (!TestNotNull(TEXT("component spawned"), Component))
+	{
+		return;
+	}
+
+	TArray<int32> Ids;
+	TArray<FVector> Positions;
+	for (int32 Frame = 0; Frame < 30; ++Frame)
+	{
+		UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+		UNiagaraSimCache* CapturedCache = nullptr;
+		if (UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f) && CapturedCache != nullptr)
+		{
+			CapturedCache->ReadIntAttribute(Ids, TEXT("UniqueID"), EmitterName);
+			CapturedCache->ReadPositionAttribute(Positions, TEXT("Position"), EmitterName);
+		}
+	}
+	Component->DestroyComponent();
+
+	if (!TestTrue(FString::Printf(TEXT("particles were captured (%d)"), Ids.Num()), Ids.Num() >= 3 && Ids.Num() == Positions.Num()))
+	{
+		for (UNiagaraScript* Script : TArray<UNiagaraScript*>{ System->GetSystemSpawnScript() })
+		{
+			AddInfo(Script != nullptr ? Script->GetVMExecutableData().ErrorMsg : FString());
+		}
+		return;
+	}
+
+	int32 Mismatches = 0;
+	for (int32 Index = 0; Index < Ids.Num(); ++Index)
+	{
+		const double R = Ids[Index] * 2.0 + 1.0;
+		const FVector Expected(R, Ids[Index], R * 0.5 + 1.0);
+		if (!Positions[Index].Equals(Expected, 0.01) && Mismatches++ < 4)
+		{
+			AddError(FString::Printf(TEXT("Particle %d: position %s, expected %s"), Ids[Index], *Positions[Index].ToString(), *Expected.ToString()));
 		}
 	}
 	TestEqual(TEXT("every particle matches"), Mismatches, 0);

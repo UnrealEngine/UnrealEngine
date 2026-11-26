@@ -567,8 +567,14 @@ bool CompileCodeModuleDefinition(const FCodeModuleDefinition& Definition, TArray
 	{
 		Signature.Outputs.Add(FNiagaraVariable(Output.Variable.GetType(), GetCodeName(Output)));
 	}
+	// Resolved as the code node will resolve them, so a call to an import is checked here as it is there.
+	TArray<UE::Niagara::CustomCode::FImport> Imports;
+	TArray<UE::Niagara::CustomCode::FImportedFunction> ImportedFunctions;
+	FText ImportError;
+	UE::Niagara::CustomCode::ParseImports(Definition.Code, Imports, ImportError);
+	UNiagaraNodeCustomCode::ResolveImportedFunctions(Imports, ImportedFunctions);
 	UE::Niagara::CustomCode::FCompileResult Result;
-	if (!UE::Niagara::CustomCode::CompileUsl(Signature, Definition.Code, Result))
+	if (!UE::Niagara::CustomCode::CompileUsl(Signature, Definition.Code, ImportedFunctions, Result))
 	{
 		OutErrors.Append(Result.Errors);
 		return false;

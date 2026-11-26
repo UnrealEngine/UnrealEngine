@@ -142,6 +142,17 @@ void FNiagaraCompilationGraphBridge::GetCustomHlslIncludePaths(const FCustomHlsl
 	CustomNode->GetIncludeFilePaths(Includes);
 }
 
+void FNiagaraCompilationGraphBridge::GetCustomHlslImports(const FCustomHlslNode* CustomNode, TArray<TPair<FString, const FFunctionCallNode*>>& OutImports)
+{
+	for (const FNiagaraCustomCodeImport& Import : CustomNode->GetImports())
+	{
+		if (Import.CallNode != nullptr)
+		{
+			OutImports.Emplace(Import.Alias, Import.CallNode.Get());
+		}
+	}
+}
+
 const TArray<FNiagaraConvertConnection>& FNiagaraCompilationGraphBridge::GetConvertConnections(const FConvertNode* ConvertNode)
 {
 	return ConvertNode->GetConnections();

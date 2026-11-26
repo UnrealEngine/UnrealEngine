@@ -12,6 +12,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CString.h"
 #include "Misc/Optional.h"
+#include "Misc/Paths.h"
 #include "NiagaraCommon.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraHlslTranslator.h"
@@ -567,10 +568,23 @@ struct FLocal
 class FUslCompiler
 {
 public:
-	FUslCompiler(const FNiagaraFunctionSignature& InSignature, FStringView InSource)
+	// With bInImportsOnly, only the import lines are parsed, and the imports are not resolved.
+	FUslCompiler(const FNiagaraFunctionSignature& InSignature, FStringView InSource, TConstArrayView<FImportedFunction> InImportedFunctions, bool bInImportsOnly)
 		: Signature(InSignature)
 		, Source(InSource)
+		, ImportedFunctions(InImportedFunctions)
+		, bImportsOnly(bInImportsOnly)
 	{
+	}
+
+	TArray<FImport> GetImports() const
+	{
+		TArray<FImport> Result;
+		for (const FImportFunction& Import : Imports)
+		{
+			Result.Add({ Import.Path, Import.Alias });
+		}
+		return Result;
 	}
 
 	bool Run(FCompileResult& OutResult)
@@ -589,7 +603,11 @@ public:
 			EmitOutputInitializers();
 			NextRune();
 			Scan();
-			ParseStatements(false);
+			ParseImportDeclarations();
+			if (!bImportsOnly)
+			{
+				ParseStatements(false);
+			}
 		}
 
 		if (!bHasError)
@@ -619,6 +637,17 @@ public:
 private:
 	const FNiagaraFunctionSignature& Signature;
 	FStringView Source;
+	TConstArrayView<FImportedFunction> ImportedFunctions;
+	bool bImportsOnly = false;
+
+	struct FImportFunction
+	{
+		FString Path;
+		FString Alias;
+		TArray<FValueType> Inputs;
+		TArray<FValueType> Outputs;
+	};
+	TArray<FImportFunction> Imports;
 
 	TArray<FPin> Pins;
 	TArray<FLocal> Locals;
@@ -987,9 +1016,162 @@ private:
 			}
 
 			default:
+				if (IsImportKeyword())
+				{
+					Errorf(TEXT("Imports must come before any other code."));
+					return;
+				}
 				ParseExpressionStatement();
 				return;
 		}
+	}
+
+	//---------------------------------------- Imports ----------------------------------------
+
+	// 'import' is not reserved, so a pin or local of that name keeps working.
+	bool IsImportKeyword() const
+	{
+		return Peek(TK_Identifier) && LookaheadStr.Equals(TEXT("import"), ESearchCase::CaseSensitive) && FindPin(LookaheadStr) == INDEX_NONE && FindLocal(LookaheadStr) == nullptr;
+	}
+
+	void ParseImportDeclarations()
+	{
+		while (!bHasError && IsImportKeyword())
+		{
+			ParseImportDeclaration();
+		}
+	}
+
+	// import Root.Folder.Function; as in Slang, the code calls it by its last name.
+	void ParseImportDeclaration()
+	{
+		if (!bImportsOnly && FindPin(TEXT("Context")) != INDEX_NONE)
+		{
+			Errorf(TEXT("Rename the pin 'Context' to use imports; calls to imported functions pass the simulation context under that name."));
+			return;
+		}
+		// The parts name the package's folders, so Game.Functions.MyFunction is /Game/Functions/MyFunction.MyFunction.
+		TArray<FString> Parts;
+		do
+		{
+			Scan();
+			CC_CHECK();
+			if (LookaheadStr.IsEmpty() || !IsIdentifierStart(LookaheadStr[0]) || Peek(TK_EndOfSource))
+			{
+				Errorf(TEXT("Expected the function script's path after 'import', as in import Game.Functions.MyFunction; for /Game/Functions/MyFunction."));
+				return;
+			}
+			Parts.Emplace(LookaheadStr);
+			Scan();
+			CC_CHECK();
+		} while (Peek('.'));
+		if (Peek(TK_Identifier) && LookaheadStr.Equals(TEXT("as"), ESearchCase::CaseSensitive))
+		{
+			Errorf(TEXT("Expected ';' after import %s; an import cannot be renamed, so call the function %s."), *FString::Join(Parts, TEXT(".")), *Parts.Last());
+			return;
+		}
+		if (!Peek(';'))
+		{
+			Errorf(TEXT("Expected ';' after import %s; each part of the path must be a name of letters, digits and underscores."), *FString::Join(Parts, TEXT(".")));
+			return;
+		}
+		if (Parts.Num() < 2)
+		{
+			Errorf(TEXT("Expected the function script's full path, starting at its content root, as in import Game.Functions.%s;"), *Parts[0]);
+			return;
+		}
+		const FString Alias = Parts.Last();
+		const FString Path = FString::Printf(TEXT("/%s.%s"), *FString::Join(Parts, TEXT("/")), *Alias);
+		if (!ValidateImportAlias(Alias, Path))
+		{
+			return;
+		}
+		Consume(';');
+		CC_CHECK();
+
+		FImportFunction& Import = Imports.AddDefaulted_GetRef();
+		Import.Path = Path;
+		Import.Alias = Alias;
+		if (!bImportsOnly)
+		{
+			ResolveImport(Import);
+		}
+	}
+
+	bool ValidateImportAlias(const FString& Alias, const FString& Path)
+	{
+		int32 Arity = 0;
+		if (GetKeywordToken(Alias, Arity) != TK_Identifier || GetBuiltins().Contains(Alias) || IsParticleAccessToken(Alias)
+			|| Alias.Equals(TEXT("select"), ESearchCase::CaseSensitive) || Alias.Equals(TEXT("Context"), ESearchCase::CaseSensitive)
+			|| Alias.Equals(TEXT("import"), ESearchCase::CaseSensitive))
+		{
+			Errorf(TEXT("'%s' is a reserved word; rename the function script \"%s\" to import it."), *Alias, *Path);
+		}
+		else if (IsReservedPinPrefix(Alias))
+		{
+			Errorf(TEXT("'%s' starts with a reserved prefix (CCL_, CCT_, In_ or Out_)."), *Alias);
+		}
+		else if (FindPin(Alias) != INDEX_NONE)
+		{
+			Errorf(TEXT("'%s' is already the name of a pin; rename the pin or the function script \"%s\"."), *Alias, *Path);
+		}
+		else if (const FImportFunction* SamePath = Imports.FindByPredicate([&Path](const FImportFunction& Import) { return Import.Path.Equals(Path, ESearchCase::IgnoreCase); }))
+		{
+			Errorf(TEXT("\"%s\" is already imported."), *SamePath->Path);
+		}
+		else if (const FImportFunction* Existing = FindImport(Alias))
+		{
+			Errorf(TEXT("'%s' is already the name of the import of \"%s\"; two imports cannot end in the same name."), *Alias, *Existing->Path);
+		}
+		return !bHasError;
+	}
+
+	void ResolveImport(FImportFunction& Import)
+	{
+		const FImportedFunction* Function = ImportedFunctions.FindByPredicate([&Import](const FImportedFunction& Candidate) { return Candidate.Path.Equals(Import.Path, ESearchCase::IgnoreCase); });
+		if (Function == nullptr)
+		{
+			Errorf(TEXT("Cannot find the function script \"%s\"."), *Import.Path);
+			return;
+		}
+		if (!Function->UnsupportedReason.IsEmpty())
+		{
+			Errorf(TEXT("\"%s\" cannot be imported: %s"), *Import.Path, *Function->UnsupportedReason);
+			return;
+		}
+		auto AddTypes = [this, &Import](TConstArrayView<FNiagaraVariableBase> Variables, const TCHAR* What, TArray<FValueType>& OutTypes)
+		{
+			for (const FNiagaraVariableBase& Variable : Variables)
+			{
+				const TOptional<FValueType> Type = GetValueTypeForPinType(Variable.GetType());
+				if (!Type.IsSet())
+				{
+					Errorf(TEXT("\"%s\" cannot be imported: its %s '%s' is a %s, and custom code passes float, int and bool values of one to four components."), *Import.Path, What, *Variable.GetName().ToString(), *Variable.GetType().GetName());
+					return false;
+				}
+				OutTypes.Add(Type.GetValue());
+			}
+			return true;
+		};
+		TArray<FNiagaraVariableBase> Inputs(Function->Inputs);
+		if (AddTypes(Inputs, TEXT("input"), Import.Inputs))
+		{
+			AddTypes(Function->Outputs, TEXT("output"), Import.Outputs);
+		}
+	}
+
+	const FImportFunction* FindImport(FStringView Alias) const
+	{
+		return Imports.FindByPredicate([Alias](const FImportFunction& Import) { return FStringView(Import.Alias).Equals(Alias, ESearchCase::CaseSensitive); });
+	}
+
+	FValue ParseImportCall(const FImportFunction& Import)
+	{
+		if (!CountNode())
+		{
+			return {};
+		}
+		return ParseCallArguments(Import.Alias, Import.Inputs, Import.Outputs, TEXT("Context"));
 	}
 
 	// Emits a braced block in its own scope. When bOpened the '{' has been consumed and the block runs to '}', otherwise
@@ -1154,7 +1336,7 @@ private:
 			Scan();
 			CC_CHECK();
 
-			if (FindPin(Name) != INDEX_NONE || FindLocal(Name) != nullptr)
+			if (FindPin(Name) != INDEX_NONE || FindLocal(Name) != nullptr || FindImport(Name) != nullptr)
 			{
 				Errorf(TEXT("'%s' is already declared."), *Name);
 				return;
@@ -1751,6 +1933,10 @@ private:
 
 				if (Peek('('))
 				{
+					if (const FImportFunction* Import = FindImport(Name))
+					{
+						return ParseImportCall(*Import);
+					}
 					if (!GetBuiltins().Contains(Name))
 					{
 						LookaheadLine = NameLine;
@@ -1889,7 +2075,7 @@ private:
 		const FBuiltinDesc* Builtin = GetBuiltins().Find(Name);
 		if (Builtin == nullptr)
 		{
-			Errorf(TEXT("Unknown function '%s'."), *Name);
+			Errorf(TEXT("Unknown function '%s'. To call a function script, import it at the top of the code, as in import Game.Functions.%s;"), *Name, *Name);
 			return {};
 		}
 		if (Builtin->Kind == EBuiltin::ExecIndex)
@@ -2090,6 +2276,13 @@ private:
 			return {};
 		}
 
+		return ParseCallArguments(CallName, Function->Inputs, Function->Outputs, nullptr);
+	}
+
+	// The arguments of a call to a data interface function or an import, and the call, which goes into the pending
+	// statements. TrailingArgument, when given, is passed after the outputs.
+	FValue ParseCallArguments(const FString& CallName, TConstArrayView<FValueType> Inputs, TConstArrayView<FValueType> Outputs, const TCHAR* TrailingArgument)
+	{
 		Consume('(');
 		CC_CHECK({});
 		// Arguments follow the translator's own call convention: the inputs, then a variable for each output. A call
@@ -2121,14 +2314,14 @@ private:
 			}
 			return Names.Num() > 0 ? FString::Join(Names, TEXT(", ")) : FString(TEXT("none"));
 		};
-		const int32 NumInputs = Function->Inputs.Num();
-		const int32 NumOutputs = Function->Outputs.Num();
+		const int32 NumInputs = Inputs.Num();
+		const int32 NumOutputs = Outputs.Num();
 		const bool bReturnsOutput = InputArguments.Num() == NumInputs && NumOutputs <= 1;
 		if (!bReturnsOutput && InputArguments.Num() != NumInputs + NumOutputs)
 		{
 			Errorf(TEXT("'%s' takes %d input%s (%s) followed by a variable for each of its %d output%s (%s), but was given %d argument%s."),
-				*CallName, NumInputs, NumInputs == 1 ? TEXT("") : TEXT("s"), *DescribeParameters(Function->Inputs),
-				NumOutputs, NumOutputs == 1 ? TEXT("") : TEXT("s"), *DescribeParameters(Function->Outputs),
+				*CallName, NumInputs, NumInputs == 1 ? TEXT("") : TEXT("s"), *DescribeParameters(Inputs),
+				NumOutputs, NumOutputs == 1 ? TEXT("") : TEXT("s"), *DescribeParameters(Outputs),
 				InputArguments.Num(), InputArguments.Num() == 1 ? TEXT("") : TEXT("s"));
 			return {};
 		}
@@ -2138,7 +2331,7 @@ private:
 			{
 				if (!InputArguments[Index].IsAssignable())
 				{
-					Errorf(TEXT("'%s': argument %d receives output %d (%s), so it must be a local or an output."), *CallName, Index + 1, Index - NumInputs + 1, *GetTypeName(Function->Outputs[Index - NumInputs]));
+					Errorf(TEXT("'%s': argument %d receives output %d (%s), so it must be a local or an output."), *CallName, Index + 1, Index - NumInputs + 1, *GetTypeName(Outputs[Index - NumInputs]));
 					return {};
 				}
 				OutputArguments.Add(MoveTemp(InputArguments[Index]));
@@ -2156,7 +2349,7 @@ private:
 		for (int32 Index = 0; Index < InputArguments.Num(); ++Index)
 		{
 			FString& Argument = CallArguments.AddDefaulted_GetRef();
-			if (!Convert(InputArguments[Index], Function->Inputs[Index], Argument))
+			if (!Convert(InputArguments[Index], Inputs[Index], Argument))
 			{
 				return {};
 			}
@@ -2166,27 +2359,31 @@ private:
 		// The temporary is left uninitialized as the translator's own calls do: the VM compiler folds an initialized one
 		// into a constant and then rejects it as an out argument.
 		TArray<FString> Temps;
-		for (const FValueType& OutputType : Function->Outputs)
+		for (const FValueType& OutputType : Outputs)
 		{
 			const FString& Temp = Temps.Add_GetRef(MakeTempName());
 			PendingStatements.Add(FString::Printf(TEXT("%s %s;"), *GetTypeName(OutputType), *Temp));
 			CallArguments.Add(Temp);
+		}
+		if (TrailingArgument != nullptr)
+		{
+			CallArguments.Add(TrailingArgument);
 		}
 		PendingStatements.Add(FString::Printf(TEXT("%s(%s);"), *CallName, *FString::Join(CallArguments, TEXT(", "))));
 
 		for (int32 Index = 0; Index < OutputArguments.Num(); ++Index)
 		{
 			FString Assignment;
-			if (!BuildAssignment(OutputArguments[Index], 0, FValue::MakeRValue(Temps[Index], Function->Outputs[Index]), Assignment))
+			if (!BuildAssignment(OutputArguments[Index], 0, FValue::MakeRValue(Temps[Index], Outputs[Index]), Assignment))
 			{
 				return {};
 			}
 			PendingStatements.Add(MoveTemp(Assignment));
 		}
 
-		if (OutputArguments.Num() == 0 && Function->Outputs.Num() == 1)
+		if (OutputArguments.Num() == 0 && Outputs.Num() == 1)
 		{
-			return FValue::MakeRValue(Temps[0], Function->Outputs[0]);
+			return FValue::MakeRValue(Temps[0], Outputs[0]);
 		}
 		return FValue::MakeRValue(FString(), FValueType());
 	}
@@ -2547,7 +2744,7 @@ private:
 				LookaheadId = AcceptRune(TEXT('|')) ? CC_TOKEN(||) : AcceptRune(TEXT('=')) ? CC_TOKEN(|=) : int32('|');
 				break;
 			case '#':
-				Errorf(TEXT("Preprocessor directives are not supported."));
+				Errorf(TEXT("Preprocessor directives are not supported. To call a function script, import it at the top of the code, as in import Game.Functions.MyFunction;"));
 				return;
 			case '"':
 			case '\'':
@@ -2600,10 +2797,125 @@ TArray<FFunctionInfo> GetGlobalFunctions()
 	return Infos;
 }
 
+bool ParseImports(FStringView Source, TArray<FImport>& OutImports, FText& OutError)
+{
+	static const FNiagaraFunctionSignature NoPins;
+	Private::FUslCompiler Compiler(NoPins, Source, {}, true);
+	FCompileResult Result;
+	const bool bParsed = Compiler.Run(Result);
+	// The lines read before a malformed one are still returned, so they resolve and the compile reports the malformed one.
+	OutImports = Compiler.GetImports();
+	if (!bParsed)
+	{
+		OutError = Result.Errors.Num() > 0 ? Result.Errors[0] : FText();
+	}
+	return bParsed;
+}
+
+bool GetImportLine(FStringView ObjectPath, FString& OutLine, FText& OutError)
+{
+	int32 DotIndex = INDEX_NONE;
+	const FString Path(ObjectPath);
+	if (!Path.FindLastChar(TEXT('.'), DotIndex) || !Path.StartsWith(TEXT("/")))
+	{
+		OutError = FText::Format(INVTEXT("\"{0}\" is not an object path."), FText::FromString(Path));
+		return false;
+	}
+	const FString PackageName = Path.Left(DotIndex);
+	const FString ObjectName = Path.RightChop(DotIndex + 1);
+	if (!FPaths::GetBaseFilename(PackageName).Equals(ObjectName, ESearchCase::CaseSensitive))
+	{
+		OutError = FText::Format(INVTEXT("\"{0}\" cannot be imported: its object is not named after its package, and an import line names the package."), FText::FromString(Path));
+		return false;
+	}
+	const FString Line = FString::Printf(TEXT("import %s;"), *PackageName.RightChop(1).Replace(TEXT("/"), TEXT(".")));
+	TArray<FImport> Imports;
+	FText ParseError;
+	if (!ParseImports(Line, Imports, ParseError) || Imports.Num() != 1)
+	{
+		OutError = FText::Format(INVTEXT("\"{0}\" cannot be imported: {1}"), FText::FromString(Path), ParseError);
+		return false;
+	}
+	OutLine = Line;
+	return true;
+}
+
+void DescribeImportCall(const FImportedFunction& Function, FString& OutSignature, FString& OutExampleCall)
+{
+	int32 DotIndex = INDEX_NONE;
+	const FString Name = Function.Path.FindLastChar(TEXT('.'), DotIndex) ? Function.Path.RightChop(DotIndex + 1) : Function.Path;
+	// An argument is named after its pin, as an identifier, numbered when two pins come to the same one.
+	TSet<FString> UsedNames;
+	TMap<const FNiagaraVariableBase*, FString> ArgumentNames;
+	auto GetArgumentName = [&UsedNames, &ArgumentNames](const FNiagaraVariableBase& Variable)
+	{
+		if (const FString* Existing = ArgumentNames.Find(&Variable))
+		{
+			return *Existing;
+		}
+		FString Base;
+		for (const TCHAR Rune : Variable.GetName().ToString())
+		{
+			if (Private::IsIdentifierRune(Rune))
+			{
+				Base.AppendChar(Rune);
+			}
+		}
+		if (Base.IsEmpty() || !Private::IsIdentifierStart(Base[0]))
+		{
+			Base = TEXT("Arg") + Base;
+		}
+		FString Result = Base;
+		for (int32 Suffix = 2; UsedNames.Contains(Result); ++Suffix)
+		{
+			Result = FString::Printf(TEXT("%s%d"), *Base, Suffix);
+		}
+		UsedNames.Add(Result);
+		return ArgumentNames.Add(&Variable, Result);
+	};
+	auto GetArgumentType = [](const FNiagaraVariableBase& Variable)
+	{
+		const TOptional<Private::FValueType> Type = Private::GetValueTypeForPinType(Variable.GetType());
+		return Type.IsSet() ? Private::GetTypeName(Type.GetValue()) : Variable.GetType().GetName();
+	};
+	TArray<FString> Parameters;
+	TArray<FString> Arguments;
+	for (const FNiagaraVariable& Input : Function.Inputs)
+	{
+		Parameters.Add(FString::Printf(TEXT("%s %s"), *GetArgumentType(Input), *GetArgumentName(Input)));
+		Arguments.Add(GetArgumentName(Input));
+	}
+	for (const FNiagaraVariableBase& Output : Function.Outputs)
+	{
+		Parameters.Add(FString::Printf(TEXT("out %s %s"), *GetArgumentType(Output), *GetArgumentName(Output)));
+	}
+	OutSignature = FString::Printf(TEXT("%s(%s)"), *Name, *FString::Join(Parameters, TEXT(", ")));
+	if (Function.Outputs.Num() == 1)
+	{
+		OutExampleCall = FString::Printf(TEXT("%s = %s(%s);"), *GetArgumentName(Function.Outputs[0]), *Name, *FString::Join(Arguments, TEXT(", ")));
+		return;
+	}
+	for (const FNiagaraVariableBase& Output : Function.Outputs)
+	{
+		Arguments.Add(GetArgumentName(Output));
+	}
+	OutExampleCall = FString::Printf(TEXT("%s(%s);"), *Name, *FString::Join(Arguments, TEXT(", ")));
+}
+
+bool CanImportPinType(const FNiagaraTypeDefinition& Type)
+{
+	return Private::GetValueTypeForPinType(Type).IsSet();
+}
+
+bool CompileUsl(const FNiagaraFunctionSignature& Signature, FStringView Source, TConstArrayView<FImportedFunction> Imports, FCompileResult& OutResult)
+{
+	Private::FUslCompiler Compiler(Signature, Source, Imports, false);
+	return Compiler.Run(OutResult);
+}
+
 bool CompileUsl(const FNiagaraFunctionSignature& Signature, FStringView Source, FCompileResult& OutResult)
 {
-	Private::FUslCompiler Compiler(Signature, Source);
-	return Compiler.Run(OutResult);
+	return CompileUsl(Signature, Source, {}, OutResult);
 }
 
 } // namespace UE::Niagara::CustomCode

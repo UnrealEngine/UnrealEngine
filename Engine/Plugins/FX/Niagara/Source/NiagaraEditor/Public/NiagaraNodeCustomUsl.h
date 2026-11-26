@@ -28,7 +28,9 @@ public:
 
 	virtual FText GetTooltipText() const override;
 	virtual void SetDefaultCode() override;
+	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 
 protected:
 	virtual bool CompileCode(FString& OutHlsl, TArray<FText>& OutErrors) const override;
+	virtual bool ParseCodeImports(TArray<UE::Niagara::CustomCode::FImport>& OutImports) const override;
 };

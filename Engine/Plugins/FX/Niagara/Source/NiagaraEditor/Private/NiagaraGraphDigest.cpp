@@ -544,6 +544,19 @@ FGuid FNiagaraGraphChangeIdBuilder::RecursiveBuildGraphChangeId(const UNiagaraGr
 			ChangeId = FGuid::Combine(ChangeId, SubGraph->GetChangeID());
 			ChangeId = FGuid::Combine(ChangeId, RecursiveBuildGraphChangeId(SubGraph, CurrentGraphChain));
 		}
+
+		// A custom code node's imports are called graphs too, reached through call nodes outside the graph's node list.
+		if (const UNiagaraNodeCustomCode* CustomCodeNode = Cast<const UNiagaraNodeCustomCode>(Node))
+		{
+			for (const FNiagaraCustomCodeImport& Import : CustomCodeNode->GetImports())
+			{
+				if (const UNiagaraGraph* ImportedGraph = Import.CallNode != nullptr ? Import.CallNode->GetCalledGraph() : nullptr)
+				{
+					ChangeId = FGuid::Combine(ChangeId, ImportedGraph->GetChangeID());
+					ChangeId = FGuid::Combine(ChangeId, RecursiveBuildGraphChangeId(ImportedGraph, CurrentGraphChain));
+				}
+			}
+		}
 	}
 
 	ChangeIdMap.Add(Graph, ChangeId);
@@ -3103,6 +3116,15 @@ FNiagaraCompilationNodeCustomCode::FNiagaraCompilationNodeCustomCode(const UNiag
 	}
 
 	bCallsImpureFunctions = InNode->CallsImpureDataInterfaceFunctions();
+
+	// Code that does not compile is translated without its imports, which may name scripts that cannot be compiled.
+	for (const FNiagaraCustomCodeImport& Import : InNode->GetImports())
+	{
+		if (Import.CallNode != nullptr && TranslationError.IsEmpty())
+		{
+			ImportCalls.Add({ Import.Alias, MakeUnique<FNiagaraCompilationNodeFunctionCall>(Import.CallNode.Get(), Context) });
+		}
+	}
 }
 
 FNiagaraCompilationNodeCustomCode::FNiagaraCompilationNodeCustomCode(const FNiagaraCompilationNodeCustomCode& InNode, FNiagaraCompilationGraphDuplicateContext& Context)
@@ -3116,7 +3138,10 @@ FNiagaraCompilationNodeCustomCode::FNiagaraCompilationNodeCustomCode(const FNiag
 	, CustomIncludePaths(InNode.CustomIncludePaths)
 	, bCallsImpureFunctions(InNode.bCallsImpureFunctions)
 {
-
+	for (const FImportCall& Import : InNode.ImportCalls)
+	{
+		ImportCalls.Add({ Import.Alias, MakeUnique<FNiagaraCompilationNodeFunctionCall>(*Import.CallNode, Context) });
+	}
 }
 
 void FNiagaraCompilationNodeCustomCode::BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const

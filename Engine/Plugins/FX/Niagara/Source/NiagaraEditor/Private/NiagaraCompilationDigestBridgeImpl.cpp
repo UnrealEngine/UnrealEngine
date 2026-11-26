@@ -82,6 +82,14 @@ void FNiagaraCompilationDigestBridge::GetCustomHlslIncludePaths(const FCustomHls
 	IncludePaths = CustomNode->CustomIncludePaths;
 }
 
+void FNiagaraCompilationDigestBridge::GetCustomHlslImports(const FCustomHlslNode* CustomNode, TArray<TPair<FString, const FFunctionCallNode*>>& OutImports)
+{
+	for (const FNiagaraCompilationNodeCustomCode::FImportCall& Import : CustomNode->ImportCalls)
+	{
+		OutImports.Emplace(Import.Alias, Import.CallNode.Get());
+	}
+}
+
 const TArray<FNiagaraCompilationCachedConnection>& FNiagaraCompilationDigestBridge::GetConvertConnections(const FConvertNode* ConvertNode)
 {
 	return ConvertNode->Connections;

@@ -51,7 +51,12 @@ struct FNiagaraApiCodeModuleDefinition
 	UPROPERTY(meta = (PythonReadWrite))
 	TArray<FNiagaraApiCodeModuleParameter> Outputs;
 
-	/** Custom USL assigning the outputs from the inputs. Data interface inputs are called with method syntax, such as Curve.SampleCurve(Age); get_data_interface_functions lists them. */
+	/**
+	 * Custom USL assigning the outputs from the inputs. Data interface inputs are called with method syntax, such as Curve.SampleCurve(Age); get_data_interface_functions lists them.
+	 * Function scripts are imported by lines at the top, such as import Niagara.Functions.Rotation.MultiplyVectorWithQuaternion; for /Niagara/Functions/Rotation/MultiplyVectorWithQuaternion,
+	 * and called by the last part of the path with the script's inputs then an out variable for each output; with one output, the call can also return it, such as
+	 * Rotated = MultiplyVectorWithQuaternion(Offset, Rotation);
+	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	FString Code;
 
@@ -122,9 +127,16 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	TArray<FNiagaraApiCodeFunction> GetDataInterfaceFunctions(const FNiagaraApiTypeDescriptor& Type) const;
 
-	/** The functions code can call without a data interface, such as lerp and ExecIndex. */
+	/** The functions code can call without a data interface, such as lerp and ExecIndex. Function scripts are not listed; the code imports them (see Code). */
 	UFUNCTION(meta = (PythonCallable))
 	TArray<FNiagaraApiCodeFunction> GetGlobalFunctions() const;
+
+	/**
+	 * The lines code needs to call a function script: its import line, its signature and an example call naming each argument after its pin,
+	 * as the Custom USL node's Import Function Script menu gives them. Raises with why when code cannot import it.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	FString DescribeFunctionScript(const UNiagaraScript* Script) const;
 
 	/** The definition a code module was generated from, with each Module input's default. Raises for a module this area did not generate. */
 	UFUNCTION(meta = (PythonCallable))

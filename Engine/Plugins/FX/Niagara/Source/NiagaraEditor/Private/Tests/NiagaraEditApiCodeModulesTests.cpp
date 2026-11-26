@@ -534,6 +534,18 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		TestTrue(TEXT("Every global function has a description and can be called"), Algo::AllOf(Functions, [](const FNiagaraApiCodeFunction& Function) { return !Function.Description.IsEmpty() && Function.UnsupportedReason.IsEmpty(); }));
 	});
 
+	It("Describes how code imports and calls a function script, and why it cannot import one", [this]()
+	{
+		const UNiagaraScript* Rotate = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Functions/Rotation/MultiplyVectorWithQuaternion.MultiplyVectorWithQuaternion"));
+		FString Lines;
+		TestNotRaised(TEXT("Describing MultiplyVectorWithQuaternion"), [&Lines, Rotate]() { Lines = Api()->CodeModules->DescribeFunctionScript(Rotate); });
+		TestTrue(TEXT("It starts with the import line"), Lines.StartsWith(TEXT("import Niagara.Functions.Rotation.MultiplyVectorWithQuaternion;\n// MultiplyVectorWithQuaternion(float3 ")));
+		TestTrue(TEXT("And ends with a call returning its output"), Lines.Contains(TEXT(" = MultiplyVectorWithQuaternion(")));
+		TestRaised(TEXT("A null script"), []() { Api()->CodeModules->DescribeFunctionScript(nullptr); }, TEXT("Script is null."));
+		UNiagaraScript* Transient = NewObject<UNiagaraScript>(GetTransientPackage());
+		TestRaised(TEXT("A script no import line can name"), [Transient]() { Api()->CodeModules->DescribeFunctionScript(Transient); }, TEXT("cannot be imported"));
+	});
+
 	It("Lists the functions code can call on a data interface input, and why it cannot call the others", [this]()
 	{
 		const TArray<FNiagaraApiCodeFunction> CurveFunctions = Api()->CodeModules->GetDataInterfaceFunctions(FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass())));
@@ -588,7 +600,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 			}
 			TestEqual(FString::Printf(TEXT("%s's calls"), *Area->GetName()), NumFunctions, ExpectedFunctions);
 		};
-		CheckArea(UNiagaraEditApiCodeModules::StaticClass(), 9);
+		CheckArea(UNiagaraEditApiCodeModules::StaticClass(), 10);
 #if WITH_METADATA
 		for (const UScriptStruct* Struct : { FNiagaraApiCodeModuleParameter::StaticStruct(), FNiagaraApiCodeModuleDefinition::StaticStruct(), FNiagaraApiCodeFunction::StaticStruct() })
 		{

@@ -147,6 +147,8 @@ struct FNiagaraCompilationGraphBridge
 	// The hlsl to compile for a custom hlsl node, or false with the reason the node may not be compiled.
 	static bool GetCustomHlslString(const FCustomHlslNode* CustomNode, FString& OutHlsl, FText& OutError);
 	static void GetCustomHlslIncludePaths(const FCustomHlslNode* CustomNode, TArray<FNiagaraCustomHlslInclude>& Includes);
+	// The function scripts the node's code imports, each with the name the code calls it by.
+	static void GetCustomHlslImports(const FCustomHlslNode* CustomNode, TArray<TPair<FString, const FFunctionCallNode*>>& OutImports);
 	static const TArray<FConvertConnection>& GetConvertConnections(const FConvertNode* ConvertNode);
 
 	// various cast functions
@@ -280,6 +282,8 @@ struct FNiagaraCompilationDigestBridge
 	// The hlsl to compile for a custom hlsl node, or false with the reason the node may not be compiled.
 	static bool GetCustomHlslString(const FCustomHlslNode* CustomNode, FString& OutHlsl, FText& OutError);
 	static void GetCustomHlslIncludePaths(const FCustomHlslNode* CustomNode, TArray<FNiagaraCustomHlslInclude>& Includes);
+	// The function scripts the node's code imports, each with the name the code calls it by.
+	static void GetCustomHlslImports(const FCustomHlslNode* CustomNode, TArray<TPair<FString, const FFunctionCallNode*>>& OutImports);
 	static const TArray<FConvertConnection>& GetConvertConnections(const FConvertNode* ConvertNode);
 
 	// various cast functions

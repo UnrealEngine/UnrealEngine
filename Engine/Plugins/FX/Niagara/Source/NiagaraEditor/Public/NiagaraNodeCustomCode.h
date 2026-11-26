@@ -10,6 +10,38 @@
 class UNiagaraScript;
 struct FNiagaraCustomHlslInclude;
 
+namespace UE::Niagara::CustomCode
+{
+	struct FImport;
+	struct FImportedFunction;
+}
+
+/**
+ * A function script the code imports. The call node is how the compilers reach the script: it belongs to the graph but is
+ * not one of its nodes, so it is never shown, and it is rebuilt from the import lines whenever the code changes.
+ */
+USTRUCT()
+struct FNiagaraCustomCodeImport
+{
+	GENERATED_BODY()
+
+	// The object path the import line names.
+	UPROPERTY()
+	FString Path;
+
+	// The last part of the path, which the code calls.
+	UPROPERTY()
+	FString Alias;
+
+	// Null when the script did not resolve.
+	UPROPERTY()
+	TObjectPtr<UNiagaraNodeFunctionCall> CallNode;
+
+	// Why a script that loaded cannot be called, such as one that calls back into this code's own function.
+	UPROPERTY(Transient)
+	FString UnresolvedReason;
+};
+
 /**
  * A function whose body is written as code, in the language of the subclass. Hand written hlsl is compiled as written.
  * Every other language keeps its source in Code and is compiled by the editor, and for those the translator never reads
@@ -66,6 +98,16 @@ public:
 	{
 		return CompileErrors;
 	}
+
+	// The function scripts the code imports, in the order of its import lines, with a null call node for any that did not resolve.
+	const TArray<FNiagaraCustomCodeImport>& GetImports() const
+	{
+		return Imports;
+	}
+
+	// For a compilation copy of the node: gives it its own copies of the import call nodes, which a copy of the graph's
+	// nodes alone does not, so preparing them for the compile leaves the originals alone. Returns them.
+	TArray<UNiagaraNodeFunctionCall*> DuplicateImportCallNodesForCompilation();
 
 	bool IsShaderCodeShown() const;
 	void SetShaderCodeShown(bool bInShown);
@@ -165,6 +207,31 @@ protected:
 	// when the source is rejected.
 	virtual bool CompileCode(FString& OutHlsl, TArray<FText>& OutErrors) const;
 
+	// The import lines of Code, for a language that has them. False when they cannot be read, which the compile reports.
+	virtual bool ParseCodeImports(TArray<UE::Niagara::CustomCode::FImport>& OutImports) const
+	{
+		return false;
+	}
+
+	// The resolved imports as the compiler checks calls against them, with why each one cannot be called, if it cannot.
+	void GetImportedFunctions(TArray<UE::Niagara::CustomCode::FImportedFunction>& OutFunctions) const;
+
+public:
+	// The function script an import line names, loaded or only found in memory. A package path without an object name names
+	// the asset of the same name.
+	static UNiagaraScript* LoadImportedScript(const FString& Path, bool bAllowLoad = true);
+
+	// Describes a function script's graph as the compiler checks calls to it, or why it cannot be imported.
+	static void DescribeImportedFunction(const UNiagaraScript* Script, const UNiagaraGraph* Graph, UE::Niagara::CustomCode::FImportedFunction& OutFunction);
+
+	// The functions code's import lines name, loaded and described as a node would resolve them, for code that has no node.
+	static void ResolveImportedFunctions(TConstArrayView<UE::Niagara::CustomCode::FImport> Imports, TArray<UE::Niagara::CustomCode::FImportedFunction>& OutFunctions);
+
+	// Adds the import line for a function script to the top of the code in one undo step, unless the code imports it already, and describes the function. False with why when this code cannot import it.
+	bool AddImport(const UNiagaraScript& Script, UE::Niagara::CustomCode::FImportedFunction& OutFunction, FText& OutError);
+
+protected:
+
 	/**
 	 * Replaces the body without refreshing the node, for bodies generated from some other source. Unlike SetCustomHlsl
 	 * this never reallocates pins, so it is safe from PostLoad and from inside the pin hooks. PostLoad passes false for
@@ -179,6 +246,14 @@ private:
 	// The hand written body, or for a generated language a copy of what Code compiles to, which is never compiled itself.
 	UPROPERTY(EditAnywhere, Category = "HLSL", meta = (MultiLine = true))
 	FString CustomHlsl;
+
+	// Rebuilt from Code by ResolveImports, never edited directly.
+	UPROPERTY()
+	TArray<FNiagaraCustomCodeImport> Imports;
+
+	// Matches Imports to the import lines of Code, making call nodes for new lines. Without bAllowLoad scripts are only found
+	// in memory, as on load. bNewCallNodes replaces every call node, for a pasted copy that would otherwise share them.
+	void ResolveImports(bool bMarkRequiresSynchronization, bool bAllowLoad, bool bNewCallNodes);
 
 	UPROPERTY(EditAnywhere, Category = "Code", meta = (MultiLine = true))
 	FString Code;

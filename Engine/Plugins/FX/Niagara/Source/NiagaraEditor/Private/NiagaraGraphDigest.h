@@ -462,6 +462,15 @@ public:
 	TArray<FNiagaraCustomHlslInclude> CustomIncludePaths;
 	bool bCallsImpureFunctions = false;
 
+	// The node's imports, as calls outside the graph's node list. Duplicating the node duplicates them, which queues
+	// their graphs for instantiation the way a function call in the graph is.
+	struct FImportCall
+	{
+		FString Alias;
+		TUniquePtr<FNiagaraCompilationNodeFunctionCall> CallNode;
+	};
+	TArray<FImportCall> ImportCalls;
+
 private:
 	struct FIndexedTokenLess;
 	struct FStringViewLess;

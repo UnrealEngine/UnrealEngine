@@ -2,13 +2,22 @@
 
 #include "NiagaraNodeCustomCode.h"
 
+#include "AssetToolsModule.h"
 #include "CustomCode/NiagaraCustomCodeCompiler.h"
 #include "EdGraphSchema_Niagara.h"
 #include "Hash/xxhash.h"
 #include "Misc/FileHelper.h"
 #include "NiagaraEditorCommon.h"
+#include "NiagaraEditorSettings.h"
 #include "NiagaraGraph.h"
 #include "NiagaraHlslTranslator.h"
+#include "NiagaraNodeInput.h"
+#include "NiagaraNodeOutput.h"
+#include "NiagaraNodeStaticSwitch.h"
+#include "NiagaraScript.h"
+#include "NiagaraScriptSource.h"
+#include "NiagaraConstants.h"
+#include "Misc/Paths.h"
 #include "ScopedTransaction.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectHash.h"
@@ -73,6 +82,7 @@ void UNiagaraNodeCustomCode::SetCode(const FString& InCode)
 	{
 		Modify();
 		Code = InCode;
+		ResolveImports(false, true, false);
 		RecompileCode(false);
 		// Marked here rather than by the recompile, so it happens even when the body did not change: two sources that both
 		// fail share a body, and the graph's digest holds the errors of the one it was built from.
@@ -109,7 +119,416 @@ uint64 UNiagaraNodeCustomCode::ComputeTrustedHlslKey() const
 	{
 		HashVariable(Output);
 	}
+	// An imported function's signature can change without the code changing; its graph's change id covers that.
+	for (const FNiagaraCustomCodeImport& Import : Imports)
+	{
+		const int32 PathLength = Import.Path.Len();
+		Builder.Update(&PathLength, sizeof(PathLength));
+		Builder.Update(*Import.Path, PathLength * sizeof(TCHAR));
+		const UNiagaraGraph* CalledGraph = Import.CallNode != nullptr ? Import.CallNode->GetCalledGraph() : nullptr;
+		const FGuid CalledChangeId = CalledGraph != nullptr ? CalledGraph->GetChangeID() : FGuid();
+		Builder.Update(&CalledChangeId, sizeof(CalledChangeId));
+	}
 	return Builder.Finalize().Hash;
+}
+
+namespace NiagaraNodeCustomCodePrivate
+{
+	FGuid GetImportVersion(const UNiagaraScript& Script)
+	{
+		return Script.IsVersioningEnabled() ? Script.GetExposedVersion().VersionGuid : FGuid();
+	}
+
+	// Why the host keeps the script from its users, as the graph's menus do, or empty. Checked when code is written, not when it loads.
+	FString GetImportDisallowedReason(const UNiagaraScript& Script)
+	{
+		const FAssetData ScriptAsset(&Script);
+		const bool bAllowed = FAssetToolsModule::GetModule().Get().IsAssetVisible(ScriptAsset) && GetDefault<UNiagaraEditorSettings>()->IsAllowedAssetByClassUsage(ScriptAsset);
+		return bAllowed ? FString() : FString(TEXT("this editor does not allow it to be used."));
+	}
+
+	const UNiagaraGraph* GetImportGraph(const UNiagaraScript& Script)
+	{
+		const UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(Script.GetSource(GetImportVersion(Script)));
+		return Source != nullptr ? Source->NodeGraph.Get() : nullptr;
+	}
+
+	// Whether the graph calls Target, through function call nodes or imports at any depth.
+	bool GraphCallsScript(const UNiagaraGraph* Graph, const UNiagaraScript* Target, TSet<const UNiagaraGraph*>& Visited)
+	{
+		if (Graph == nullptr || Visited.Contains(Graph))
+		{
+			return false;
+		}
+		Visited.Add(Graph);
+		auto CallsTarget = [Target, &Visited](const UNiagaraNodeFunctionCall* CallNode)
+		{
+			return CallNode != nullptr && (CallNode->FunctionScript == Target || GraphCallsScript(CallNode->GetCalledGraph(), Target, Visited));
+		};
+		for (const UEdGraphNode* Node : Graph->Nodes)
+		{
+			if (const UNiagaraNodeCustomCode* CustomCodeNode = Cast<UNiagaraNodeCustomCode>(Node))
+			{
+				for (const FNiagaraCustomCodeImport& Import : CustomCodeNode->GetImports())
+				{
+					if (CallsTarget(Import.CallNode))
+					{
+						return true;
+					}
+				}
+			}
+			else if (CallsTarget(Cast<UNiagaraNodeFunctionCall>(Node)))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// The first static switch or translator constant at any call depth: an import's call is not walked for the values they need.
+	const UEdGraphNode* FindUnsupportedImportNode(const UNiagaraGraph* Graph, TSet<const UNiagaraGraph*>& Visited)
+	{
+		if (Graph == nullptr || Visited.Contains(Graph))
+		{
+			return nullptr;
+		}
+		Visited.Add(Graph);
+		auto SearchCall = [&Visited](const UNiagaraNodeFunctionCall* CallNode)
+		{
+			return CallNode != nullptr ? FindUnsupportedImportNode(CallNode->GetCalledGraph(), Visited) : nullptr;
+		};
+		for (const UEdGraphNode* Node : Graph->Nodes)
+		{
+			const UEdGraphNode* Found = nullptr;
+			const UNiagaraNodeInput* InputNode = Cast<UNiagaraNodeInput>(Node);
+			if (Node->IsA<UNiagaraNodeStaticSwitch>() || (InputNode != nullptr && InputNode->Usage == ENiagaraInputNodeUsage::TranslatorConstant))
+			{
+				Found = Node;
+			}
+			else if (const UNiagaraNodeCustomCode* CustomCodeNode = Cast<UNiagaraNodeCustomCode>(Node))
+			{
+				for (const FNiagaraCustomCodeImport& Import : CustomCodeNode->GetImports())
+				{
+					if ((Found = SearchCall(Import.CallNode)) != nullptr)
+					{
+						break;
+					}
+				}
+			}
+			else
+			{
+				Found = SearchCall(Cast<UNiagaraNodeFunctionCall>(Node));
+			}
+			if (Found != nullptr)
+			{
+				return Found;
+			}
+		}
+		return nullptr;
+	}
+}
+
+void UNiagaraNodeCustomCode::ResolveImports(bool bMarkRequiresSynchronization, bool bAllowLoad, bool bNewCallNodes)
+{
+	using namespace NiagaraNodeCustomCodePrivate;
+
+	UEdGraph* Graph = GetGraph();
+	if (!IsGeneratedCode() || Graph == nullptr)
+	{
+		return;
+	}
+
+	// The lines before a malformed one still resolve; the compile reports the malformed one.
+	TArray<UE::Niagara::CustomCode::FImport> Parsed;
+	ParseCodeImports(Parsed);
+
+	const UNiagaraScript* OwnerScript = GetTypedOuter<UNiagaraScript>();
+	TArray<FNiagaraCustomCodeImport> Resolved;
+	for (const UE::Niagara::CustomCode::FImport& Import : Parsed)
+	{
+		// A pasted node still points at the call nodes of the graph it was copied from, so only this graph's are kept.
+		const FNiagaraCustomCodeImport* Existing = bNewCallNodes ? nullptr : Imports.FindByPredicate([&Import, Graph](const FNiagaraCustomCodeImport& Candidate)
+		{
+			return Candidate.Path.Equals(Import.Path, ESearchCase::IgnoreCase) && Candidate.CallNode != nullptr && Candidate.CallNode->GetOuter() == Graph && Candidate.CallNode->FunctionScript != nullptr;
+		});
+		FNiagaraCustomCodeImport& Entry = Resolved.AddDefaulted_GetRef();
+		Entry.Path = Import.Path;
+		Entry.Alias = Import.Alias;
+
+		UNiagaraScript* Script = Existing != nullptr ? Existing->CallNode->FunctionScript.Get() : LoadImportedScript(Import.Path, bAllowLoad);
+		if (Script == nullptr)
+		{
+			// The compile reports the script missing.
+			continue;
+		}
+		if (OwnerScript != nullptr && Script->GetUsage() == ENiagaraScriptUsage::Function)
+		{
+			TSet<const UNiagaraGraph*> Visited;
+			if (Script == OwnerScript || GraphCallsScript(GetImportGraph(*Script), OwnerScript, Visited))
+			{
+				Entry.UnresolvedReason = TEXT("it calls back into the function this code is in.");
+				continue;
+			}
+		}
+		if (bAllowLoad)
+		{
+			Entry.UnresolvedReason = GetImportDisallowedReason(*Script);
+			if (!Entry.UnresolvedReason.IsEmpty())
+			{
+				continue;
+			}
+		}
+
+		// An edit moves a call node on to the version the script now exposes; loading keeps the saved one.
+		if (Existing != nullptr && (!bAllowLoad || Existing->CallNode->SelectedScriptVersion == GetImportVersion(*Script)))
+		{
+			Entry.CallNode = Existing->CallNode;
+			continue;
+		}
+		UNiagaraNodeFunctionCall* CallNode = NewObject<UNiagaraNodeFunctionCall>(Graph, NAME_None, RF_Transactional);
+		CallNode->FunctionScript = Script;
+		CallNode->SelectedScriptVersion = GetImportVersion(*Script);
+		CallNode->CreateNewGuid();
+		Entry.CallNode = CallNode;
+	}
+
+	bool bChanged = Resolved.Num() != Imports.Num();
+	for (int32 Index = 0; !bChanged && Index < Resolved.Num(); ++Index)
+	{
+		bChanged = !Resolved[Index].Path.Equals(Imports[Index].Path, ESearchCase::CaseSensitive) || !Resolved[Index].Alias.Equals(Imports[Index].Alias, ESearchCase::CaseSensitive) || Resolved[Index].CallNode != Imports[Index].CallNode;
+	}
+	if (bChanged && bMarkRequiresSynchronization)
+	{
+		Modify();
+	}
+	Imports = MoveTemp(Resolved);
+}
+
+TArray<UNiagaraNodeFunctionCall*> UNiagaraNodeCustomCode::DuplicateImportCallNodesForCompilation()
+{
+	TArray<UNiagaraNodeFunctionCall*> CallNodes;
+	UEdGraph* Graph = GetGraph();
+	FString Hlsl;
+	FText Error;
+	// Code that does not compile is translated without its imports, which may name scripts that cannot be prepared.
+	if (Graph == nullptr || !GetTranslationHlsl(Hlsl, Error))
+	{
+		return CallNodes;
+	}
+	for (FNiagaraCustomCodeImport& Import : Imports)
+	{
+		if (Import.CallNode == nullptr)
+		{
+			continue;
+		}
+		if (Import.CallNode->GetOuter() != Graph)
+		{
+			// As CreateCompilationCopy does for the graph's nodes, so the copy is not transactional.
+			UNiagaraNodeFunctionCall* Source = Import.CallNode;
+			Source->ClearFlags(RF_Transactional);
+			Import.CallNode = DuplicateObject<UNiagaraNodeFunctionCall>(Source, Graph);
+			Source->SetFlags(RF_Transactional);
+		}
+		CallNodes.Add(Import.CallNode);
+	}
+	return CallNodes;
+}
+
+void UNiagaraNodeCustomCode::GetImportedFunctions(TArray<UE::Niagara::CustomCode::FImportedFunction>& OutFunctions) const
+{
+	for (const FNiagaraCustomCodeImport& Import : Imports)
+	{
+		// One that did not resolve is left out, and the compile reports it missing.
+		if (Import.CallNode == nullptr && Import.UnresolvedReason.IsEmpty())
+		{
+			continue;
+		}
+		UE::Niagara::CustomCode::FImportedFunction& Function = OutFunctions.AddDefaulted_GetRef();
+		Function.Path = Import.Path;
+		if (!Import.UnresolvedReason.IsEmpty())
+		{
+			Function.UnsupportedReason = Import.UnresolvedReason;
+			continue;
+		}
+		DescribeImportedFunction(Import.CallNode->FunctionScript.Get(), Import.CallNode->GetCalledGraph(), Function);
+	}
+}
+
+UNiagaraScript* UNiagaraNodeCustomCode::LoadImportedScript(const FString& Path, bool bAllowLoad)
+{
+	FString ObjectPath = Path;
+	if (!ObjectPath.Contains(TEXT(".")))
+	{
+		ObjectPath = FString::Printf(TEXT("%s.%s"), *ObjectPath, *FPaths::GetBaseFilename(ObjectPath));
+	}
+	return bAllowLoad ? LoadObject<UNiagaraScript>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet) : FindObject<UNiagaraScript>(nullptr, *ObjectPath);
+}
+
+void UNiagaraNodeCustomCode::ResolveImportedFunctions(TConstArrayView<UE::Niagara::CustomCode::FImport> InImports, TArray<UE::Niagara::CustomCode::FImportedFunction>& OutFunctions)
+{
+	for (const UE::Niagara::CustomCode::FImport& Import : InImports)
+	{
+		// One that does not load is left out, and the compile reports it missing.
+		if (const UNiagaraScript* Script = LoadImportedScript(Import.Path))
+		{
+			UE::Niagara::CustomCode::FImportedFunction& Function = OutFunctions.AddDefaulted_GetRef();
+			Function.Path = Import.Path;
+			DescribeImportedFunction(Script, NiagaraNodeCustomCodePrivate::GetImportGraph(*Script), Function);
+			if (Function.UnsupportedReason.IsEmpty())
+			{
+				Function.UnsupportedReason = NiagaraNodeCustomCodePrivate::GetImportDisallowedReason(*Script);
+			}
+		}
+	}
+}
+
+bool UNiagaraNodeCustomCode::AddImport(const UNiagaraScript& Script, UE::Niagara::CustomCode::FImportedFunction& OutFunction, FText& OutError)
+{
+	using namespace UE::Niagara::CustomCode;
+	TArray<FImport> Existing;
+	if (!IsGeneratedCode() || !ParseCodeImports(Existing))
+	{
+		OutError = IsGeneratedCode() ? LOCTEXT("AddImportMalformed", "Fix the import lines of the code first.") : FText::Format(LOCTEXT("AddImportLanguage", "{0} code cannot import function scripts."), GetLanguageDisplayName());
+		return false;
+	}
+
+	FString Line;
+	if (!GetImportLine(Script.GetPathName(), Line, OutError))
+	{
+		return false;
+	}
+	TArray<FImport> Added;
+	FText ParseError;
+	ParseImports(Line, Added, ParseError);
+	TArray<FImportedFunction> Functions;
+	ResolveImportedFunctions(Added, Functions);
+	if (Added.Num() != 1 || Functions.Num() != 1)
+	{
+		OutError = FText::Format(LOCTEXT("AddImportMissing", "Cannot find the function script \"{0}\"."), FText::FromString(Script.GetPathName()));
+		return false;
+	}
+	const FImport& Import = Added[0];
+	OutFunction = Functions[0];
+	FString Reason = OutFunction.UnsupportedReason;
+	const UNiagaraScript* OwnerScript = GetTypedOuter<UNiagaraScript>();
+	TSet<const UNiagaraGraph*> Visited;
+	if (Reason.IsEmpty() && OwnerScript != nullptr && (&Script == OwnerScript || NiagaraNodeCustomCodePrivate::GraphCallsScript(NiagaraNodeCustomCodePrivate::GetImportGraph(Script), OwnerScript, Visited)))
+	{
+		Reason = TEXT("it calls back into the function this code is in.");
+	}
+	if (!Reason.IsEmpty())
+	{
+		OutError = FText::Format(LOCTEXT("AddImportUnsupported", "\"{0}\" cannot be imported: {1}"), FText::FromString(Import.Path), FText::FromString(Reason));
+		return false;
+	}
+
+	for (const FImport& Other : Existing)
+	{
+		if (Other.Path.Equals(Import.Path, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+		if (Other.Alias.Equals(Import.Alias, ESearchCase::CaseSensitive))
+		{
+			OutError = FText::Format(LOCTEXT("AddImportAliasTaken", "'{0}' is already the name of the import of \"{1}\"; two imports cannot end in the same name."), FText::FromString(Import.Alias), FText::FromString(Other.Path));
+			return false;
+		}
+	}
+	auto IsNamed = [&Import](const FNiagaraVariableBase& Pin) { return Pin.GetName().ToString().Equals(Import.Alias, ESearchCase::CaseSensitive); };
+	if (Signature.Inputs.ContainsByPredicate(IsNamed) || Signature.Outputs.ContainsByPredicate(IsNamed))
+	{
+		OutError = FText::Format(LOCTEXT("AddImportPinTaken", "'{0}' is already the name of a pin; rename the pin to import \"{1}\"."), FText::FromString(Import.Alias), FText::FromString(Import.Path));
+		return false;
+	}
+
+	// A local of the same name only shows when the code compiles with the import.
+	const FString NewCode = Line + TEXT("\n") + Code;
+	TArray<FImportedFunction> NewFunctions;
+	GetImportedFunctions(NewFunctions);
+	NewFunctions.Add(OutFunction);
+	FCompileResult Result;
+	CompileUsl(Signature, NewCode, NewFunctions, Result);
+	const FString Declared = FString::Printf(TEXT("'%s' is already declared."), *Import.Alias);
+	if (Result.Errors.ContainsByPredicate([&Declared](const FText& CompileError) { return CompileError.ToString().EndsWith(Declared); }))
+	{
+		OutError = FText::Format(LOCTEXT("AddImportLocalTaken", "'{0}' is already the name of a local in the code; rename it to import \"{1}\"."), FText::FromString(Import.Alias), FText::FromString(Import.Path));
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("AddImport", "Imported Function Script"));
+	SetCode(NewCode);
+	return true;
+}
+
+void UNiagaraNodeCustomCode::DescribeImportedFunction(const UNiagaraScript* Script, const UNiagaraGraph* CalledGraph, UE::Niagara::CustomCode::FImportedFunction& Function)
+{
+	if (Script == nullptr || CalledGraph == nullptr)
+	{
+		Function.UnsupportedReason = TEXT("the script has no graph.");
+		return;
+	}
+	if (Script->GetUsage() != ENiagaraScriptUsage::Function)
+	{
+		Function.UnsupportedReason = TEXT("it is not a function script; modules and dynamic inputs cannot be imported.");
+		return;
+	}
+	TSet<const UNiagaraGraph*> Visited;
+	if (const UEdGraphNode* Unsupported = NiagaraNodeCustomCodePrivate::FindUnsupportedImportNode(CalledGraph, Visited))
+	{
+		const UNiagaraNodeInput* InputNode = Cast<UNiagaraNodeInput>(Unsupported);
+		const FString What = InputNode != nullptr ? FString::Printf(TEXT("reads %s directly"), *InputNode->Input.GetName().ToString()) : FString(TEXT("uses a static switch"));
+		const UNiagaraGraph* FoundGraph = Unsupported->GetTypedOuter<UNiagaraGraph>();
+		const UNiagaraScript* FoundScript = FoundGraph != nullptr ? FoundGraph->GetTypedOuter<UNiagaraScript>() : nullptr;
+		Function.UnsupportedReason = FoundGraph == CalledGraph ? FString::Printf(TEXT("it %s, which imports do not support yet."), *What)
+			: FString::Printf(TEXT("the function %s it calls %s, which imports do not support yet."), FoundScript != nullptr ? *FoundScript->GetName() : TEXT("?"), *What);
+		return;
+	}
+
+	// The parameters the translator gives the generated function, in its order: the compiled graph only has the inputs the
+	// output node reaches.
+	UNiagaraGraph::FFindInputNodeOptions Options;
+	Options.bSort = true;
+	Options.bFilterDuplicates = true;
+	Options.bIncludeTranslatorConstants = false;
+	Options.bFilterByScriptUsage = true;
+	Options.TargetScriptUsage = ENiagaraScriptUsage::Function;
+	TArray<UNiagaraNodeInput*> InputNodes;
+	CalledGraph->FindInputNodes(InputNodes, Options);
+	for (const UNiagaraNodeInput* InputNode : InputNodes)
+	{
+		const FNiagaraVariable& Input = InputNode->Input;
+		if (InputNode->Usage != ENiagaraInputNodeUsage::Parameter || FNiagaraConstants::GetKnownConstant(Input.GetName(), false) != nullptr)
+		{
+			Function.UnsupportedReason = FString::Printf(TEXT("it reads %s directly, which imports do not support yet."), *Input.GetName().ToString());
+			break;
+		}
+		if (!InputNode->IsExposed())
+		{
+			Function.UnsupportedReason = FString::Printf(TEXT("its input %s is not exposed, which imports do not support yet."), *Input.GetName().ToString());
+			break;
+		}
+		if (!UE::Niagara::CustomCode::CanImportPinType(Input.GetType()))
+		{
+			Function.UnsupportedReason = FString::Printf(TEXT("its input %s is a %s, and custom code passes float, int and bool values of one to four components."), *Input.GetName().ToString(), *Input.GetType().GetName());
+			break;
+		}
+		Function.Inputs.Add(Input);
+	}
+	if (!Function.UnsupportedReason.IsEmpty())
+	{
+		return;
+	}
+	TArray<FNiagaraVariable> Outputs;
+	CalledGraph->GetOutputNodeVariables(ENiagaraScriptUsage::Function, Outputs);
+	for (const FNiagaraVariable& Output : Outputs)
+	{
+		if (!UE::Niagara::CustomCode::CanImportPinType(Output.GetType()))
+		{
+			Function.UnsupportedReason = FString::Printf(TEXT("its output %s is a %s, and custom code passes float, int and bool values of one to four components."), *Output.GetName().ToString(), *Output.GetType().GetName());
+			break;
+		}
+		Function.Outputs.Add(Output);
+	}
 }
 
 void UNiagaraNodeCustomCode::UpdateTrustedHlsl() const
@@ -161,7 +580,15 @@ bool UNiagaraNodeCustomCode::RestoreTamperedBody(const TCHAR* Context)
 		return false;
 	}
 
-	UE_LOGF(LogNiagaraEditor, Warning, "%ls: the generated hlsl of %ls did not match its code and was regenerated.", Context, *GetPathName());
+	// A change to an imported function changes how the code calls it, which is not tampering.
+	if (Imports.IsEmpty())
+	{
+		UE_LOGF(LogNiagaraEditor, Warning, "%ls: the generated hlsl of %ls did not match its code and was regenerated.", Context, *GetPathName());
+	}
+	else
+	{
+		UE_LOGF(LogNiagaraEditor, Verbose, "%ls: the generated hlsl of %ls was regenerated, as its code or an imported function changed.", Context, *GetPathName());
+	}
 	RecompileCode(false);
 	if (UNiagaraGraph* Graph = GetNiagaraGraph())
 	{
@@ -211,6 +638,19 @@ void UNiagaraNodeCustomCode::UpdateCompileErrorMessage()
 void UNiagaraNodeCustomCode::PostLoad()
 {
 	Super::PostLoad();
+	// The imported functions are read to compile the code, so they have to be loaded first.
+	for (const FNiagaraCustomCodeImport& Import : Imports)
+	{
+		if (Import.CallNode != nullptr)
+		{
+			Import.CallNode->ConditionalPostLoad();
+			if (Import.CallNode->FunctionScript != nullptr)
+			{
+				Import.CallNode->FunctionScript->ConditionalPostLoad();
+			}
+		}
+	}
+	ResolveImports(false, false, false);
 	if (IsGeneratedCode() && !RestoreTamperedBody(TEXT("Load")))
 	{
 		// Still needed when the body matched, for the errors shown on the node.
@@ -237,6 +677,7 @@ void UNiagaraNodeCustomCode::PostDuplicate(bool bDuplicateForPIE)
 void UNiagaraNodeCustomCode::PostEditImport()
 {
 	Super::PostEditImport();
+	ResolveImports(false, true, true);
 	RecompileCode(false);
 }
 
@@ -249,6 +690,7 @@ void UNiagaraNodeCustomCode::PostEditUndo()
 void UNiagaraNodeCustomCode::PostPasteNode()
 {
 	Super::PostPasteNode();
+	ResolveImports(true, true, false);
 	RecompileCode(true);
 }
 
@@ -258,6 +700,8 @@ bool UNiagaraNodeCustomCode::RefreshFromExternalChanges()
 	// After Super, which rewrites the node message for function call reasons that never apply to custom code.
 	if (IsGeneratedCode())
 	{
+		// Picks up a script created since the code was written, without loading one.
+		ResolveImports(true, false, false);
 		UpdateCompileErrorMessage();
 	}
 	return bChanged;
@@ -528,6 +972,7 @@ void UNiagaraNodeCustomCode::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	{
 		// Any property, not just Code: an edit to the stored body from script lands here too, and is undone. Only a
 		// change to the body recompiles the graph, so toggling the code view does not.
+		ResolveImports(true, true, false);
 		RecompileCodeAndNotifyGraph();
 		return;
 	}
@@ -840,6 +1285,15 @@ FNiagaraCompileHash GetStrippedSourceHash(const TArray<ANSICHAR>& StrippedSource
 
 void UNiagaraNodeCustomCode::GatherExternalDependencyData(ENiagaraScriptUsage InUsage, const FGuid& InUsageId, FNiagaraScriptHashCollector& HashCollector) const
 {
+	// Through the call nodes, as a function call node in the graph would, so editing an imported function recompiles callers.
+	for (const FNiagaraCustomCodeImport& Import : Imports)
+	{
+		if (Import.CallNode != nullptr)
+		{
+			Import.CallNode->GatherExternalDependencyData(InUsage, InUsageId, HashCollector);
+		}
+	}
+
 	// Through GetIncludeFilePaths, so a subclass that hands the translator no includes is not hashed on them either.
 	// Absolute paths are hashed ahead of virtual ones, the order this has always used, so existing compile ids hold.
 	TArray<FNiagaraCustomHlslInclude> Includes;

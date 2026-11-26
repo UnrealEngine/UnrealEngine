@@ -12,6 +12,7 @@
 #include "NiagaraDataInterface.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraNodeCustomCode.h"
 #include "NiagaraScript.h"
 #include "NiagaraSystem.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -308,6 +309,36 @@ TArray<FNiagaraApiCodeFunction> UNiagaraEditApiCodeModules::GetDataInterfaceFunc
 TArray<FNiagaraApiCodeFunction> UNiagaraEditApiCodeModules::GetGlobalFunctions() const
 {
 	return NiagaraEditApiCodeModulesPrivate::ToApiFunctions(UE::Niagara::CustomCode::GetGlobalFunctions());
+}
+
+FString UNiagaraEditApiCodeModules::DescribeFunctionScript(const UNiagaraScript* Script) const
+{
+	using namespace NiagaraEditApiCodeModulesPrivate;
+	using namespace UE::Niagara::CustomCode;
+	if (Script == nullptr)
+	{
+		return RaiseError<FString>(TEXT("Script is null."));
+	}
+	FString Line;
+	FText Error;
+	TArray<FImport> Imports;
+	TArray<FImportedFunction> Functions;
+	if (GetImportLine(Script->GetPathName(), Line, Error) && ParseImports(Line, Imports, Error))
+	{
+		UNiagaraNodeCustomCode::ResolveImportedFunctions(Imports, Functions);
+	}
+	if (Functions.Num() != 1)
+	{
+		return RaiseError<FString>(Error.IsEmpty() ? FString::Printf(TEXT("Cannot find the function script \"%s\"."), *Script->GetPathName()) : Error.ToString());
+	}
+	if (!Functions[0].UnsupportedReason.IsEmpty())
+	{
+		return RaiseError<FString>(FString::Printf(TEXT("\"%s\" cannot be imported: %s"), *Functions[0].Path, *Functions[0].UnsupportedReason));
+	}
+	FString FunctionSignature;
+	FString ExampleCall;
+	DescribeImportCall(Functions[0], FunctionSignature, ExampleCall);
+	return FString::Printf(TEXT("%s\n// %s\n%s"), *Line, *FunctionSignature, *ExampleCall);
 }
 
 FNiagaraApiCodeModuleDefinition UNiagaraEditApiCodeModules::GetCodeModule(UNiagaraScript* Module) const

@@ -9534,6 +9534,9 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleCustomHlslNode(const FCustomHlsl
 		CustomHlslSourceString.Reset();
 	}
 
+	TArray<TPair<FString, const FFunctionCallNode*>> Imports;
+	GraphBridge::GetCustomHlslImports(CustomFunctionHlsl, Imports);
+
 	// because the NodeGuid isn't necessarily sufficiently unique we're going to use a hash of the NodeGuid, the source and the inputs & outputs of the node to
 	// be used as a unique identifier for the name
 	FString UniqueIdentifier;
@@ -9551,6 +9554,13 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleCustomHlslNode(const FCustomHlsl
 			HashState.Update((const uint8*)&PinVariableTypeHash, sizeof(PinVariableTypeHash));
 		}
 
+		// The source names imports by their last part only, so the functions they resolved to are hashed too.
+		for (const TPair<FString, const FFunctionCallNode*>& Import : Imports)
+		{
+			const FString ImportFullName = GraphBridge::GetFunctionFullName(Import.Value);
+			HashState.UpdateWithString(*ImportFullName, ImportFullName.Len());
+		}
+
 		UniqueIdentifier = HashState.Finalize().ToString();
 	}
 
@@ -9561,6 +9571,59 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleCustomHlslNode(const FCustomHlsl
 	bOutCustomHlsl = true;
 	OutCustomHlsl = CustomHlslSourceString;
 	OutCustomHlsl.ReplaceInline(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive);
+
+	// The code calls each import by the last part of its path; the function is compiled as a function call in the graph would
+	// compile it, then that name is replaced with the generated one. The imported functions take Context, so the node's function does.
+	if (bCustomHlslAllowed && Imports.Num() > 0)
+	{
+		TArray<FStringView> ImportTokenViews;
+		UNiagaraNodeCustomCode::GetTokensFromString(OutCustomHlsl, ImportTokenViews);
+		TArray<FString> ImportTokens;
+		ImportTokens.Reserve(ImportTokenViews.Num());
+		for (const FStringView View : ImportTokenViews)
+		{
+			ImportTokens.Emplace(View);
+		}
+
+		for (const TPair<FString, const FFunctionCallNode*>& Import : Imports)
+		{
+			const FFunctionCallNode* CallNode = Import.Value;
+			const FGraph* FunctionGraph = GraphBridge::GetFunctionNodeGraph(CallNode);
+			if (FunctionGraph == nullptr)
+			{
+				Error(FText::Format(LOCTEXT("CustomCodeImportMissingGraph", "The function '{0}' imports has no graph."), FText::FromString(Import.Key)), CustomFunctionHlsl, nullptr);
+				continue;
+			}
+
+			FScopedBuilderFunctionCall<GraphBridge> ScopedBuilderFunctionCall(this, ActiveHistoryForFunctionCalls, CallNode);
+
+			// Only the function's body is wanted, so each input gets a constant of its type; the code makes the calls.
+			UNiagaraGraph::FFindInputNodeOptions Options;
+			Options.bSort = true;
+			Options.bFilterDuplicates = true;
+			Options.bIncludeTranslatorConstants = false;
+			TArray<int32> ImportInputs;
+			for (const FInputNode* InputNode : GraphBridge::GetGraphInputNodes(FunctionGraph, Options))
+			{
+				FNiagaraVariable Placeholder(GraphBridge::GetInputVariable(InputNode).GetType(), GraphBridge::GetInputVariable(InputNode).GetName());
+				Placeholder.AllocateData();
+				ImportInputs.Add(GetConstant(Placeholder));
+			}
+
+			FNiagaraFunctionSignature ImportSignature;
+			RegisterFunctionCall(GraphBridge::GetFunctionUsage(CallNode), GraphBridge::GetFunctionScriptName(CallNode), FName(GraphBridge::GetFunctionFullName(CallNode)), CallNode->NodeGuid, FString(), FunctionGraph,
+				FNiagaraFunctionSignature(), false, FString(), TArray<FNiagaraCustomHlslInclude>(), ImportInputs, TConstArrayView<const FInputPin*>(), TConstArrayView<const FOutputPin*>(), ImportSignature);
+			if (!ImportSignature.IsValid())
+			{
+				Error(FText::Format(LOCTEXT("CustomCodeImportInvalid", "Could not compile the function '{0}' imports."), FText::FromString(Import.Key)), CustomFunctionHlsl, nullptr);
+				continue;
+			}
+			UNiagaraNodeCustomCode::ReplaceExactMatchTokens(ImportTokens, Import.Key, BuildFunctionSignatureString(ImportSignature), false);
+		}
+
+		OutCustomHlsl = FString::Join(ImportTokens, TEXT(""));
+		OutSignature.bRequiresContext = true;
+	}
 	if (bCustomHlslAllowed)
 	{
 		GraphBridge::GetCustomHlslIncludePaths(CustomFunctionHlsl, OutCustomHlslIncludeFilePaths);

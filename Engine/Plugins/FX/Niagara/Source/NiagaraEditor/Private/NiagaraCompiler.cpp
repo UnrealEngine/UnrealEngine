@@ -20,6 +20,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraGraph.h"
 #include "NiagaraHlslTranslator.h"
+#include "NiagaraNodeCustomCode.h"
 #include "NiagaraNodeEmitter.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
@@ -166,6 +167,16 @@ void FNiagaraCompileRequestDuplicateData::DuplicateReferencedGraphsRecursive(UNi
 	TArray<UNiagaraNode*> Nodes;
 	InGraph->GetNodesOfClass(Nodes);
 	const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
+
+	// The call nodes of a custom code node's imports are not in the graph's node list; they are prepared as calls in it are.
+	const int32 NumGraphNodes = Nodes.Num();
+	for (int32 NodeIndex = 0; NodeIndex < NumGraphNodes; ++NodeIndex)
+	{
+		if (UNiagaraNodeCustomCode* CustomCodeNode = Cast<UNiagaraNodeCustomCode>(Nodes[NodeIndex]))
+		{
+			Nodes.Append(CustomCodeNode->DuplicateImportCallNodesForCompilation());
+		}
+	}
 
 	for (UEdGraphNode* Node : Nodes)
 	{
