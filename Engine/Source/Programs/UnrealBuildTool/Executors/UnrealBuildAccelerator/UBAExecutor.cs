@@ -679,7 +679,7 @@ namespace UnrealBuildTool
 			Dictionary<CppRootPaths, (List<(string vfs, string local)> roots, string ids)> vfsActions = new(ReferenceEqualityComparer.Instance);
 			foreach (CppRootPaths rootPaths in actions.Select(x => x.RootPaths).Distinct<CppRootPaths>(ReferenceEqualityComparer.Instance).Where(x => x.UseVfs))
 			{
-				List<(string vfs, string local)> roots = [.. rootPaths.Select(x => (x.vfs.FullName, x.local.FullName))];
+				List<(string vfs, string local)> roots = [.. rootPaths.Select(x => (x.vfs.FullName, CppRootPaths.LocalPrefix(x.local).ToString()))];
 				if (roots.Count == 0)
 				{
 					continue;

@@ -295,6 +295,15 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// A drive root local keeps its trailing separator ("D:\") while a vfs path never has one, so drop it before swapping prefixes
+		/// </summary>
+		public static ReadOnlySpan<char> LocalPrefix(DirectoryReference local)
+		{
+			ReadOnlySpan<char> name = local.FullName;
+			return OperatingSystem.IsWindows() && name.Length > 0 && name[^1] == '\\' ? name[..^1] : name;
+		}
+
+		/// <summary>
 		/// Get a virtual filesystem overlay path if in use for a local path
 		/// </summary>
 		/// <param name="reference">The path to convert</param>
@@ -315,7 +324,7 @@ namespace UnrealBuildTool
 					Span<char> initial = stackalloc char[512];
 					using StackStringBuilder sb = new(initial);
 					sb.Append(vfs.FullName);
-					sb.Append(reference.FullName.AsSpan(local.FullName.Length));
+					sb.Append(reference.FullName.AsSpan(LocalPrefix(local).Length));
 					if (OperatingSystem.IsWindows())
 					{
 						sb.Replace('\\', '/');
@@ -360,7 +369,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(vfs))
 				{
-					return new(String.Concat(local.FullName, reference.FullName.AsSpan(vfs.FullName.Length)));
+					return new(String.Concat(LocalPrefix(local), reference.FullName.AsSpan(vfs.FullName.Length)));
 				}
 			}
 
@@ -368,7 +377,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(vfs))
 				{
-					return new(String.Concat(local.FullName, reference.FullName.AsSpan(vfs.FullName.Length)));
+					return new(String.Concat(LocalPrefix(local), reference.FullName.AsSpan(vfs.FullName.Length)));
 				}
 			}
 
