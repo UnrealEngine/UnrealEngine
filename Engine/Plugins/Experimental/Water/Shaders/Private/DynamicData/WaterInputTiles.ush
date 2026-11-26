@@ -1,0 +1,99 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Private/Common.ush"
+
+#ifndef WATER_INPUT_TILE_ATLAS
+#error Define WATER_INPUT_TILE_ATLAS to select atlas pages (1) or dense RT tiles (0).
+#endif // WATER_INPUT_TILE_ATLAS
+
+#if WATER_INPUT_TILE_ATLAS
+#include "WaterPageHashTable.ush"
+
+// A resident page belongs to one zone and one persistent writer view, even when input bounds overlap other views.
+uint InOwnerViewKey;
+StructuredBuffer<uint4> InHashTablePayload;
+Buffer<uint> InAtlasPageToSlot;
+Buffer<uint> InZonePageCount;
+Buffer<uint> InZonePageList;
+uint InZonePageListStride;
+uint InZoneIndex;
+uint InAtlasPageCapacity;
+float InPageAnchorExtent;
+uint InPageResTotal;
+float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS];
+uint OutputTileOffset;
+uint OutputArgsOffset;
+
+uint WaterGetCandidateTileCount()
+{
+	// Page counters are raw atomics and may exceed capacity when the pool overflows.
+	return min(InZonePageCount[InZoneIndex], min(InAtlasPageCapacity, InZonePageListStride));
+}
+
+bool WaterGetCandidateTile(uint CandidateIndex, out uint TileIndex, out float4 TileBounds)
+{
+	TileIndex = 0;
+	TileBounds = 0;
+	const uint PageIndex = InZonePageList[InZoneIndex * InZonePageListStride + CandidateIndex];
+	if (PageIndex >= InAtlasPageCapacity)
+	{
+		return false;
+	}
+
+	const uint HashSlot = InAtlasPageToSlot[PageIndex];
+	const FWaterHashPagePayload Payload = UnpackWaterHashPayload(InHashTablePayload[HashSlot]);
+	if (Payload.OwnerViewKey != InOwnerViewKey || Payload.Zone != InZoneIndex || Payload.LOD >= WATER_MAX_ANCHOR_LODS)
+	{
+		return false;
+	}
+
+	const float TileExtent = InPageAnchorExtent * float(1u << Payload.LOD);
+	const int2 GridCenterTile = asint(InLadderGridAnchors[Payload.LOD].zw) & ~1;
+	const float2 TileCenter = (float2(int2(Payload.TileX, Payload.TileY) - GridCenterTile) + 0.5) * TileExtent + InLadderGridAnchors[Payload.LOD].xy;
+	TileBounds = TileCenter.xyxy + 0.5 * float4(-TileExtent, -TileExtent, TileExtent, TileExtent);
+
+	// Include samples beyond the positive logical edges: inputs affecting only these samples can still change normals inside the page.
+	if (Payload.Kind == WATER_PAGE_KIND_NORMALS)
+	{
+		TileBounds.zw += TileExtent / float(WATER_NORMALS_PAGE_RES_TOTAL - WATER_NORMALS_PAGE_GUTTER);
+	}
+	else if (Payload.Kind == WATER_PAGE_KIND_SHAPE)
+	{
+		// Shape samples run from 0 to (PageResTotal - 1) / (PageResTotal - Gutter), including the derivative gutter.
+		TileBounds.zw += TileExtent * float(WATER_SHAPE_PAGE_GUTTER - 1) / float(InPageResTotal - WATER_SHAPE_PAGE_GUTTER);
+	}
+
+	TileIndex = HashSlot;
+	return true;
+}
+#else // WATER_INPUT_TILE_ATLAS
+int2 CandidateTileMin;
+int2 CandidateTileCount;
+uint TilesPerSide;
+
+uint WaterGetCandidateTileCount()
+{
+	return uint(CandidateTileCount.x * CandidateTileCount.y);
+}
+
+bool WaterGetCandidateTile(uint CandidateIndex, out uint TileIndex, out float4 TileBounds)
+{
+	const uint2 Tile = uint2(CandidateTileMin) + uint2(CandidateIndex % CandidateTileCount.x, CandidateIndex / CandidateTileCount.x);
+	const float2 TileMin = float2(Tile * 8);
+	TileIndex = Tile.y * TilesPerSide + Tile.x;
+	TileBounds = float4(TileMin, TileMin + 8);
+	return true;
+}
+#endif // WATER_INPUT_TILE_ATLAS
+
+bool WaterInputBoundsOverlap(float4 Bounds, float4 TileBounds)
+{
+#if WATER_INPUT_TILE_ATLAS
+	// Atlas pages retain touching bounds; dense RT texel rectangles have an exclusive maximum.
+	return all(TileBounds.xy <= Bounds.zw) && all(TileBounds.zw >= Bounds.xy);
+#else // WATER_INPUT_TILE_ATLAS
+	return all(TileBounds.xy < Bounds.zw) && all(TileBounds.zw > Bounds.xy);
+#endif // WATER_INPUT_TILE_ATLAS
+}
