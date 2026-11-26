@@ -57,6 +57,19 @@ public:
 		TArray<TWeakObjectPtr<UMaterialInterface>> Materials;
 		TWeakObjectPtr<UMaterialInterface> OverlayMaterial;
 		int32 LODAtLastCapture;
+		// Captured with LODAtLastCapture, from the same view: the inputs of the static mesh LOD selection (screen size, threshold scale,
+		// asset thresholds, the MinLOD clamp the proxy applies, forced LOD as 1-based ForcedLodModel or r.ForceLOD, 0 = none), bounds radius
+		// and distance, the proxy instance count (before per-instance LOD and GPU culling) and the height of the render rect (dynamic resolution applied)
+		float ScreenSizeAtLastCapture = 0.0f;
+		float LODScaleAtLastCapture = 1.0f;
+		float BoundsRadius = 0.0f;
+		float ViewDistance = 0.0f;
+		int32 NumInstances = 1;
+		int32 ViewHeightAtLastCapture = 0;
+		int32 MinLOD = 0;
+		int32 ForcedLOD = 0;
+		TArray<float, TInlineAllocator<8>> LODScreenSizes;		// MAX_STATIC_MESH_LODS
+		FName ResourceName;		// the mesh asset, as the material draw events name it
 
 		bool operator<(const FPrimitiveInfo& Other) const
 		{
@@ -185,6 +198,12 @@ public:
 	 * The file will be stored in /Saved/Profiling/Primitives/...
 	 */
 	RENDERER_API void DumpToCSV() const;
+
+	/**
+	 * Same, with the file named PrimitivesDetailed-<FileTag>.csv (date and time when FileTag is empty) and, if bLogRows, every row echoed to
+	 * the log (DumpDetailedPrimitives <suffix> -log).
+	 */
+	RENDERER_API void DumpToCSV(const FString& FileTag, bool bLogRows) const;
 
 	/**
 	 * Performs an operation for each primitive currently tracked.

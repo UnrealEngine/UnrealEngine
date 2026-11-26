@@ -2026,9 +2026,11 @@ void FInstanceCullingContext::SubmitDrawCommands(
 		SceneArgs.BatchedInstanceDataOffset = OverrideArgs.InstanceDataByteOffset + DrawCommandInfo.InstanceDataByteOffset;
 
 #if WANTS_DRAW_MESH_EVENTS
-		RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, GShowMaterialDrawEvents != 0, "MaterialDrawEvent", "%s %s (%u instances)"
+		// LOD-1 when the batch has no LOD (landscape, sky, particles); FRHIBreadcrumbNode::MaxLength truncates long labels
+		RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, GShowMaterialDrawEvents != 0, "MaterialDrawEvent", "%s %s LOD%d (%u instances)"
 			, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().MaterialRenderProxyName
 			, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().ResourceName
+			, int32(VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().LODIndex)
 			, VisibleMeshDrawCommand.MeshDrawCommand->NumInstances * InstanceFactor
 		);
 #endif

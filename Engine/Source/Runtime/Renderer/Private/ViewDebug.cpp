@@ -24,6 +24,17 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "StaticMeshResources.h"
+#include "SceneManagement.h"
+#include "UnrealEngine.h"
+#include "RenderCore.h"
+#include "Misc/Paths.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPrimitiveDump, Log, All);
+
+// Arguments of the next DumpDetailedPrimitives (file name suffix, -log): render thread only, handed over by a render command, cleared once the dump is written
+static FString GDumpDetailedPrimitivesSuffix;
+static bool GDumpDetailedPrimitivesToLog = false;
 
 static bool bDumpPrimitiveDrawCallsNextFrame = false;
 static bool bDumpDetailedPrimitivesNextFrame = false;
@@ -36,8 +47,34 @@ static FAutoConsoleCommand CVarDumpPrimitives(
 
 static FAutoConsoleCommand CVarDrawPrimitiveDebugData(
 	TEXT("DumpDetailedPrimitives"),
-	TEXT("Writes the detailed information of all primitives tracked by the PrimitiveDebugger to a CSV file"),
-	FConsoleCommandDelegate::CreateStatic([] { bDumpDetailedPrimitivesNextFrame = !bDumpDetailedPrimitivesNextFrame; }),
+	TEXT("Writes the detailed information of all primitives tracked by the PrimitiveDebugger to a CSV file. Optional args: <FileNameSuffix> and -log (echo rows to the log)"),
+	FConsoleCommandWithArgsDelegate::CreateStatic([](const TArray<FString>& Args)
+	{
+		FString Suffix;
+		bool bToLog = false;
+		for (const FString& Arg : Args)
+		{
+			if (Arg.Equals(TEXT("-log"), ESearchCase::IgnoreCase))
+			{
+				bToLog = true;
+			}
+			else if (Suffix.IsEmpty())
+			{
+				Suffix = FPaths::MakeValidFileName(Arg);		// used as given: callers look the file up by this exact name
+				if (Suffix.IsEmpty())
+				{
+					UE_LOGF(LogPrimitiveDump, Warning, "DumpDetailedPrimitives: suffix '%ls' has no valid file name character, the dump gets a date/time name", *Arg);
+				}
+			}
+		}
+		ENQUEUE_RENDER_COMMAND(CmdDumpDetailedPrimitives)(
+			[Suffix = MoveTemp(Suffix), bToLog](const FRHICommandListImmediate& RHICmdList)
+			{
+				GDumpDetailedPrimitivesSuffix = Suffix;
+				GDumpDetailedPrimitivesToLog = bToLog;
+				bDumpDetailedPrimitivesNextFrame = true;
+			});
+	}),
 	ECVF_Default);
 
 FViewDebugInfo FViewDebugInfo::Instance;
@@ -130,12 +167,15 @@ void FViewDebugInfo::ProcessPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, c
 			if (const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(MeshComponent))
 			{
 				//CurrentLOD = SkinnedMeshComponent->GetPredictedLODLevel();
-				CurrentLOD = SkinnedMeshComponent->MeshObject->GetLOD();
+				if (SkinnedMeshComponent->MeshObject)		// released on the game thread before the proxy leaves the scene
+				{
+					CurrentLOD = SkinnedMeshComponent->MeshObject->GetLOD();
+				}
 			}
 		}
 	}
 
-	const FPrimitiveInfo PrimitiveInfo = {
+	FPrimitiveInfo PrimitiveInfo = {
 		Owner,
 		PrimitiveSceneInfo->PrimitiveComponentId,
 		DebugComponentInterface,
@@ -148,27 +188,75 @@ void FViewDebugInfo::ProcessPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, c
 		CurrentLOD
 	};
 
-	Primitives.Add(PrimitiveSceneInfo->PrimitiveComponentId, PrimitiveInfo);
+	// Inputs of the static mesh LOD selection (ComputeStaticMeshLOD), from the view it uses: projected bounds diameter, threshold scale, and below the asset thresholds
+	const FSceneView& LODView = GetLODView(View);
+	const FBoxSphereBounds& Bounds = PrimitiveSceneInfo->Proxy->GetBounds();
+	PrimitiveInfo.BoundsRadius = Bounds.SphereRadius;
+	PrimitiveInfo.ViewDistance = FVector::Distance(Bounds.Origin, LODView.ViewMatrices.GetViewOrigin());
+	PrimitiveInfo.ScreenSizeAtLastCapture = ComputeBoundsScreenSize(FVector4(Bounds.Origin, 1.0), Bounds.SphereRadius, LODView);
+	PrimitiveInfo.LODScaleAtLastCapture = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * PrimitiveSceneInfo->Proxy->GetLodScreenSizeScale() * LODView.LODDistanceFactor;
+	PrimitiveInfo.ViewHeightAtLastCapture = View.ViewRect.Height();
+	PrimitiveInfo.ResourceName = PrimitiveSceneInfo->Proxy->GetResourceName();
+	// Proxy instance data covers every instanced proxy type (ISM, instanced skinned, Nanite)
+	PrimitiveInfo.NumInstances = FMath::Max(1, PrimitiveSceneInfo->Proxy->GetInstanceDataHeader().NumInstances);
+	if (const UStaticMeshComponent* StaticMeshComponent = DebugComponentInterface->GetUObject<UStaticMeshComponent>())
+	{
+		if (const UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh())
+		{
+			// Forced LOD as FStaticMeshSceneProxy::GetLOD applies it, 1-based like ForcedLodModel (0 = none): r.ForceLOD first, then the component
+			const int32 CVarForcedLOD = GetCVarForceLOD_AnyThread();
+			PrimitiveInfo.ForcedLOD = CVarForcedLOD >= 0 ? CVarForcedLOD + 1 : StaticMeshComponent->ForcedLodModel;
+			if (const FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData())
+			{
+				// The clamp the proxy applies (ClampedMinLOD): component override or asset MinLOD, not below the first LOD that has vertices
+				int32 FirstAvailableLOD = 0;
+				while (FirstAvailableLOD < RenderData->LODResources.Num() - 1 && RenderData->LODResources[FirstAvailableLOD].GetNumVertices() == 0)
+				{
+					FirstAvailableLOD++;
+				}
+				const int32 EffectiveMinLOD = StaticMeshComponent->bOverrideMinLOD ? StaticMeshComponent->MinLOD : StaticMesh->GetMinLODIdx();
+				PrimitiveInfo.MinLOD = FMath::Clamp(EffectiveMinLOD, FirstAvailableLOD, RenderData->LODResources.Num() - 1);
+				PrimitiveInfo.LODScreenSizes.Reserve(RenderData->LODResources.Num());
+				for (int32 LODIndex = 0; LODIndex < RenderData->LODResources.Num(); LODIndex++)
+				{
+					PrimitiveInfo.LODScreenSizes.Add(RenderData->ScreenSize[LODIndex].GetValue());
+				}
+			}
+		}
+	}
+
+	Primitives.Add(PrimitiveSceneInfo->PrimitiveComponentId, MoveTemp(PrimitiveInfo));
 }
 
 void FViewDebugInfo::DumpToCSV() const
 {
-	const FString OutputPath = FPaths::ProfilingDir() / TEXT("Primitives") / FString::Printf(TEXT("PrimitivesDetailed-%s.csv"), *FDateTime::Now().ToString());
+	DumpToCSV(FString(), false);
+}
+
+void FViewDebugInfo::DumpToCSV(const FString& InFileTag, bool bLogRows) const
+{
+	const FString FileTag = InFileTag.IsEmpty() ? FDateTime::Now().ToString() : InFileTag;
+	const FString OutputPath = FPaths::ProfilingDir() / TEXT("Primitives") / FString::Printf(TEXT("PrimitivesDetailed-%s.csv"), *FileTag);
 	const bool bSuppressViewer = true;
 	FDiagnosticTableViewer DrawViewer(*OutputPath, bSuppressViewer);
-	DrawViewer.AddColumn(TEXT("Name"));
-	DrawViewer.AddColumn(TEXT("ActorClass"));
-	DrawViewer.AddColumn(TEXT("Actor"));
-	DrawViewer.AddColumn(TEXT("Location"));
-	DrawViewer.AddColumn(TEXT("NumMaterials"));
-	DrawViewer.AddColumn(TEXT("Materials"));
-	DrawViewer.AddColumn(TEXT("NumDraws"));
-	DrawViewer.AddColumn(TEXT("LOD"));
-	DrawViewer.AddColumn(TEXT("Triangles"));
+	// Static mesh LOD selection: LODScreenSizes x LODScale against ScreenSize, clamped to MinLOD, overridden by ForcedLOD
+	const TCHAR* Columns[] = { TEXT("Name"), TEXT("Asset"), TEXT("ActorClass"), TEXT("Actor"), TEXT("Location"), TEXT("NumMaterials"), TEXT("Materials"), TEXT("NumDraws"), TEXT("LOD"), TEXT("Triangles"),
+		TEXT("ScreenSize"), TEXT("LODScale"), TEXT("BoundsRadius"), TEXT("Distance"), TEXT("Instances"), TEXT("ViewHeight"), TEXT("MinLOD"), TEXT("ForcedLOD"), TEXT("NumLODs"), TEXT("LODTriangles"), TEXT("LODScreenSizes") };
+	FString Header;
+	for (const TCHAR* Column : Columns)
+	{
+		DrawViewer.AddColumn(TEXT("%s"), Column);
+		Header += FString::Printf(TEXT("%s%s"), Header.IsEmpty() ? TEXT("") : TEXT(" | "), Column);
+	}
 	DrawViewer.CycleRow();
+	if (bLogRows)
+	{
+		UE_LOGF(LogPrimitiveDump, Display, "PrimDumpBegin %ls | %ls", *FileTag, *Header);
+	}
 
 	FRWScopeLock ScopeLock(Lock, SLT_ReadOnly);
 	const FPrimitiveSceneInfo* LastPrimitiveSceneInfo = nullptr;
+	int32 NumRows = 0;
 	for (const TTuple<FPrimitiveComponentId, FPrimitiveInfo>& Entry : Primitives)
 	{
 		const FPrimitiveInfo& Primitive = Entry.Value;
@@ -176,12 +264,13 @@ void FViewDebugInfo::DumpToCSV() const
 		{
 			// The debugger UI dumps from the game thread, scene renders from the render thread, which can't compute the LOD from game thread state.
 			const FPrimitiveLODStats* Stats = IsInGameThread() ? Primitive.GetCurrentLOD() : Primitive.GetLOD(Primitive.LODAtLastCapture);
-			DrawViewer.AddColumn(*Primitive.Name);
-			DrawViewer.AddColumn(Primitive.Owner.IsValid() ? *Primitive.Owner->GetClass()->GetName() : TEXT(""));
-			DrawViewer.AddColumn(Primitive.Owner.IsValid() ? *Primitive.Owner->GetFullName() : TEXT(""));
-			DrawViewer.AddColumn(Primitive.IsPrimitiveValid() ?
-				*FString::Printf(TEXT("{%s}"), *Primitive.GetPrimitiveLocation().ToString()) : TEXT(""));
-			DrawViewer.AddColumn(*FString::Printf(TEXT("%d"), Primitive.Materials.Num()));
+			TArray<FString> Cells;
+			Cells.Add(Primitive.Name);
+			Cells.Add(Primitive.ResourceName.ToString());
+			Cells.Add(Primitive.Owner.IsValid() ? Primitive.Owner->GetClass()->GetName() : FString());
+			Cells.Add(Primitive.Owner.IsValid() ? Primitive.Owner->GetFullName() : FString());
+			Cells.Add(Primitive.IsPrimitiveValid() ? FString::Printf(TEXT("{%s}"), *Primitive.GetPrimitiveLocation().ToString()) : FString());
+			Cells.Add(FString::Printf(TEXT("%d"), Primitive.Materials.Num()));
 			FString Materials = "[";
 			for (int i = 0; i < Primitive.Materials.Num(); i++)
 			{
@@ -200,14 +289,51 @@ void FViewDebugInfo::DumpToCSV() const
 				}
 			}
 			Materials += "]";
-			DrawViewer.AddColumn(*FString::Printf(TEXT("%s"), *Materials));
-			DrawViewer.AddColumn(*FString::Printf(TEXT("%d"), Stats ? Stats->GetDrawCount() : 0));
-			DrawViewer.AddColumn(*FString::Printf(TEXT("%d"), Stats ? Stats->LODIndex : -1));
-			DrawViewer.AddColumn(*FString::Printf(TEXT("%u"), Stats ? Stats->Triangles : 0));
+			Cells.Add(Materials);
+			Cells.Add(FString::Printf(TEXT("%d"), Stats ? Stats->GetDrawCount() : 0));
+			Cells.Add(FString::Printf(TEXT("%d"), Stats ? Stats->LODIndex : -1));
+			Cells.Add(FString::Printf(TEXT("%u"), Stats ? Stats->Triangles : 0));
+			Cells.Add(FString::Printf(TEXT("%.5f"), Primitive.ScreenSizeAtLastCapture));
+			Cells.Add(FString::Printf(TEXT("%.3f"), Primitive.LODScaleAtLastCapture));
+			Cells.Add(FString::Printf(TEXT("%.1f"), Primitive.BoundsRadius));
+			Cells.Add(FString::Printf(TEXT("%.1f"), Primitive.ViewDistance));
+			Cells.Add(FString::Printf(TEXT("%d"), Primitive.NumInstances));
+			Cells.Add(FString::Printf(TEXT("%d"), Primitive.ViewHeightAtLastCapture));
+			Cells.Add(FString::Printf(TEXT("%d"), Primitive.MinLOD));
+			Cells.Add(FString::Printf(TEXT("%d"), Primitive.ForcedLOD));
+			Cells.Add(FString::Printf(TEXT("%d"), Primitive.GetNumLODs()));
+
+			FString LODTriangles;
+			for (int32 LODIndex = 0; LODIndex < Primitive.GetNumLODs(); LODIndex++)
+			{
+				LODTriangles += FString::Printf(TEXT("%s%u"), LODIndex ? TEXT(";") : TEXT(""), Primitive.Stats.LODStats[LODIndex].Triangles);
+			}
+			Cells.Add(LODTriangles);
+			FString LODScreenSizes;
+			for (int32 LODIndex = 0; LODIndex < Primitive.LODScreenSizes.Num(); LODIndex++)
+			{
+				LODScreenSizes += FString::Printf(TEXT("%s%.4f"), LODIndex ? TEXT(";") : TEXT(""), Primitive.LODScreenSizes[LODIndex]);
+			}
+			Cells.Add(LODScreenSizes);
+
+			check(Cells.Num() == UE_ARRAY_COUNT(Columns));
+			for (const FString& Cell : Cells)
+			{
+				DrawViewer.AddColumn(TEXT("%s"), *Cell);		// AddColumn is printf-style
+			}
 			DrawViewer.CycleRow();
+			if (bLogRows)
+			{
+				UE_LOGF(LogPrimitiveDump, Display, "PrimDump %ls | %ls", *FileTag, *FString::Join(Cells, TEXT(" | ")));
+			}
+			NumRows++;
 
 			LastPrimitiveSceneInfo = Primitive.PrimitiveSceneInfo;
 		}
+	}
+	if (bLogRows)
+	{
+		UE_LOGF(LogPrimitiveDump, Display, "PrimDumpEnd %ls | %d primitives | %ls", *FileTag, NumRows, *OutputPath);
 	}
 }
 
@@ -264,6 +390,12 @@ bool FViewDebugInfo::IsOutOfDate() const
 
 void FViewDebugInfo::ProcessPrimitives(FScene* Scene, const FViewInfo& View, const FViewCommands& ViewCommands)
 {
+	// Game views only: a scene or reflection capture rendered the same frame would consume the one-shot dumps and describe its own view
+	if (View.bIsSceneCapture || View.bIsReflectionCapture || View.bIsPlanarReflection)
+	{
+		return;
+	}
+
 	if (bDumpPrimitiveDrawCallsNextFrame)
 	{
 		bDumpPrimitiveDrawCallsNextFrame = false;
@@ -310,7 +442,10 @@ void FViewDebugInfo::ProcessPrimitives(FScene* Scene, const FViewInfo& View, con
 
 	if (bDumpDetailedPrimitivesNextFrame)
 	{
-		DumpToCSV();
+		DumpToCSV(GDumpDetailedPrimitivesSuffix, GDumpDetailedPrimitivesToLog);
+		// one-shot arguments
+		GDumpDetailedPrimitivesSuffix.Reset();
+		GDumpDetailedPrimitivesToLog = false;
 		bDumpDetailedPrimitivesNextFrame = false;
 	}
 }
@@ -332,7 +467,7 @@ void FViewDebugInfo::DumpDrawCallsToCSV()
 		if (Primitive.PrimitiveSceneInfo != LastPrimitiveSceneInfo)
 		{
 			const FPrimitiveLODStats* Stats = Primitive.GetLOD(Primitive.LODAtLastCapture);
-			DrawViewer.AddColumn(*Primitive.Name);
+			DrawViewer.AddColumn(TEXT("%s"), *Primitive.Name);
 			DrawViewer.AddColumn(*FString::Printf(TEXT("%d"), Stats ? Stats->GetDrawCount() : 0));
 			DrawViewer.CycleRow();
 
