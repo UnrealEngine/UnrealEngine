@@ -252,10 +252,25 @@ void FRigVMFunctionArgumentGroupLayout::GenerateChildContent(IDetailChildrenBuil
 		URigVMGraph* Graph = GraphPtr.Get();
 		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
 		{
+			const URigVMEdGraphSchema* EdGraphSchema = [Graph]() -> const URigVMEdGraphSchema*
+			{
+				if (const URigVMSchema* Schema = Graph->GetSchema())
+				{
+					if (UClass* EdGraphSchemaClass = Schema->GetEdGraphSchemaClass())
+					{
+						return EdGraphSchemaClass->GetDefaultObject<URigVMEdGraphSchema>();
+					}
+				}
+				return nullptr;
+			}();
+
 			for (URigVMPin* Pin : LibraryNode->GetPins())
 			{
-				if ((bIsInputGroup && (Pin->GetDirection() == ERigVMPinDirection::Input || Pin->GetDirection() == ERigVMPinDirection::IO)) ||
-					(!bIsInputGroup && (Pin->GetDirection() == ERigVMPinDirection::Output || Pin->GetDirection() == ERigVMPinDirection::IO)))
+				// Pins the schema hides on the node are not user-facing arguments
+				const bool bIsHiddenPin = EdGraphSchema && EdGraphSchema->ShouldHidePinOnNode(Pin);
+				if (!bIsHiddenPin &&
+					((bIsInputGroup && (Pin->GetDirection() == ERigVMPinDirection::Input || Pin->GetDirection() == ERigVMPinDirection::IO)) ||
+					(!bIsInputGroup && (Pin->GetDirection() == ERigVMPinDirection::Output || Pin->GetDirection() == ERigVMPinDirection::IO))))
 				{
 					TSharedRef<class FRigVMFunctionArgumentLayout> ArgumentLayout = MakeShareable(new FRigVMFunctionArgumentLayout(
 						Pin,
