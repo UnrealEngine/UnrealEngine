@@ -72,7 +72,7 @@ public:
 		{
 			FRotation3 DoublePrecisionRotation = FRotation3(MR);
 			Ar << MX << DoublePrecisionRotation;
-			MR = FRotation3f(MR);
+			MR = FRotation3f(DoublePrecisionRotation);
 		}
 		
 	}
