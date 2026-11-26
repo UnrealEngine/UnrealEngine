@@ -317,7 +317,8 @@ void SScrollBox::Construct( const FArguments& InArgs )
 		.Clipping(InArgs._Clipping)
 		.Orientation(Orientation)
 		.BackPadScrolling(BackPadScrolling)
-		.FrontPadScrolling(FrontPadScrolling);
+		.FrontPadScrolling(FrontPadScrolling)
+		.AllowContentToShrink(bAllowContentToShrink);
 
 	if (Orientation == Orient_Vertical)
 	{
