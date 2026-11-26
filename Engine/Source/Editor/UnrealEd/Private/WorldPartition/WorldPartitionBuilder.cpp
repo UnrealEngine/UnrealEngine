@@ -9,6 +9,9 @@
 #include "EngineModule.h"
 #include "UObject/Linker.h"
 #include "HAL/PlatformFileManager.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlState.h"
 #include "Engine/CoreSettings.h"
 #include "Engine/World.h"
 #include "WorldPartition/WorldPartition.h"
@@ -137,8 +140,22 @@ bool UWorldPartitionBuilder::RunBuilder(UWorld* World)
 			// Save default configuration
 			if (bResult)
 			{
-				if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*WorldConfigFilename) ||
-					!FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*WorldConfigFilename))
+				bool bSaveConfig = !FPlatformFileManager::Get().GetPlatformFile().FileExists(*WorldConfigFilename);
+				if (!bSaveConfig)
+				{
+					ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+					if (SourceControlProvider.UsesLocalReadOnlyState() || !SourceControlProvider.UsesCheckout())
+					{
+						bSaveConfig = !FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*WorldConfigFilename);
+					}
+					else
+					{
+						// Without read-only files (e.g. Lore) a writable file is not necessarily checked out.
+						FSourceControlStatePtr State = SourceControlProvider.GetState(WorldConfigFilename, EStateCacheUsage::ForceUpdate);
+						bSaveConfig = State.IsValid() && (State->IsCheckedOut() || State->IsAdded() || !State->IsSourceControlled());
+					}
+				}
+				if (bSaveConfig)
 				{
 					SaveConfig(CPF_Config, *WorldConfigFilename);
 				}

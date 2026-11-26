@@ -23,8 +23,7 @@
 #include "ICollectionManager.h"
 
 #include "ISourceControlModule.h"
-#include "ISourceControlProvider.h"
-#include "SourceControlOperations.h"
+#include "SourceControlHelpers.h"
 
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -62,7 +61,7 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 	bAutoSubmit = Switches.Contains(TEXT("AutoSubmit"));
 	if (bAutoSubmit)
 	{
-		if (!ISourceControlModule::Get().GetProvider().IsEnabled())
+		if (!SourceControlHelpers::IsEnabled())
 		{
 			UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "-AutoSubmit requires that a valid revision control provider is enabled, exiting...");
 			return 0;
@@ -302,8 +301,22 @@ bool UWorldPartitionBuilderCommandlet::RunBuilder(TSubclassOf<UWorldPartitionBui
 	}
 
 	// Save configuration file
-	if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*WorldConfigFilename) ||
-		!FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*WorldConfigFilename))
+	bool bSaveConfig = !FPlatformFileManager::Get().GetPlatformFile().FileExists(*WorldConfigFilename);
+	if (!bSaveConfig)
+	{
+		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+		if (SourceControlProvider.UsesLocalReadOnlyState() || !SourceControlProvider.UsesCheckout())
+		{
+			bSaveConfig = !FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*WorldConfigFilename);
+		}
+		else
+		{
+			// Without read-only files (e.g. Lore) a writable file is not necessarily checked out.
+			FSourceControlStatePtr State = SourceControlProvider.GetState(WorldConfigFilename, EStateCacheUsage::ForceUpdate);
+			bSaveConfig = State.IsValid() && (State->IsCheckedOut() || State->IsAdded() || !State->IsSourceControlled());
+		}
+	}
+	if (bSaveConfig)
 	{
 		SaveConfig(CPF_Config, *WorldConfigFilename);
 	}
@@ -345,13 +358,11 @@ bool UWorldPartitionBuilderCommandlet::AutoSubmitModifiedFiles() const
 				AllModifiedFiles.Append(Files);
 			}
 
-			FText ChangelistDescription = FText::FromString(FString::Printf(TEXT("%s\nBased on CL %d\n%s"), *AllChanges, FEngineVersion::Current().GetChangelist(), *AutoSubmitTags));
+			const FString ChangelistDescription = FString::Printf(TEXT("%s\nBased on CL %d\n%s"), *AllChanges, FEngineVersion::Current().GetChangelist(), *AutoSubmitTags);
 
-			TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOperation = ISourceControlOperation::Create<FCheckIn>();
-			CheckInOperation->SetDescription(ChangelistDescription);
-			if (ISourceControlModule::Get().GetProvider().Execute(CheckInOperation, AllModifiedFiles) != ECommandResult::Succeeded)
+			if (!SourceControlHelpers::CheckInFiles(AllModifiedFiles, ChangelistDescription, /*bSilent=*/true))
 			{
-				UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Failed to submit changes to revision control.");
+				UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Failed to submit changes to revision control. %ls", *SourceControlHelpers::LastErrorMsg().ToString());
 				bSucceeded = false;
 			}
 			else
