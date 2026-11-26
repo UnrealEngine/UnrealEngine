@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Algo/BinarySearch.h"
 #include "Templates/SharedPointer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/Counters.h"
@@ -23,6 +24,17 @@ namespace TraceServices
 template<typename ValueType>
 class TCounterData;
 
+/**
+ * Iterates the ops of a counter in time order and computes the value of the counter after each op.
+ *
+ * For a counter that is reset every frame, FrameStartTimes has the start times of the game frames (empty otherwise).
+ * The value of such a counter goes back to 0 at the start of each frame:
+ *  - After the first op, the iterator also returns a reset (a Set of 0) at the start time of each frame. The resets are
+ *    not stored ops. So the frame an op counts in only depends on the time of the op, not on when the op is added to
+ *    the counter.
+ *  - An op at the start time of a frame is in the frame before it: the reset comes after it.
+ *  - The first op of a frame is a Set of its argument.
+ */
 template<typename ValueType>
 class TCounterDataIterator
 {
@@ -67,14 +79,22 @@ public:
 
 	explicit operator bool() const
 	{
-		return bool(TimestampsIterator);
+		return bIsValid;
 	}
 
 	TCounterDataIterator& operator++()
 	{
-		++TimestampsIterator;
-		++OpTypesIterator;
-		++OpArgumentsIterator;
+		if (bIsFrameReset)
+		{
+			// A reset is not a stored op: the stored op that comes after it (if any) is already the current one.
+			bIsFrameReset = false;
+		}
+		else
+		{
+			++TimestampsIterator;
+			++OpTypesIterator;
+			++OpArgumentsIterator;
+		}
 		UpdateValue();
 		return *this;
 	}
@@ -89,15 +109,32 @@ public:
 private:
 	void UpdateValue()
 	{
+		// The current stored op; nullptr after the last one.
 		const double* Time = TimestampsIterator.GetCurrentItem();
+
+		// The frames that started before the op (all the remaining frames, after the last op).
+		while (FrameStartTimesIterator && (!Time || *FrameStartTimesIterator < *Time))
+		{
+			const double FrameStartTime = *FrameStartTimesIterator;
+			++FrameStartTimesIterator;
+			bIsNewFrame = true;
+
+			if (bHasOp)
+			{
+				// The value goes back to 0 at the start of the frame.
+				CurrentTime = FrameStartTime;
+				CurrentOp = ECounterOpType::Set;
+				CurrentOpArgument = ValueType();
+				CurrentValue = ValueType();
+				bIsFrameReset = true;
+				bIsValid = true;
+				return;
+			}
+		}
+
+		bIsValid = (Time != nullptr);
 		if (Time)
 		{
-			bool bIsNewFrame = false;
-			while (FrameStartTimesIterator && *FrameStartTimesIterator < *Time)
-			{
-				bIsNewFrame = true;
-				++FrameStartTimesIterator;
-			}
 			CurrentTime = *Time;
 			CurrentOp = bIsNewFrame ? ECounterOpType::Set : *OpTypesIterator;
 			CurrentOpArgument = *OpArgumentsIterator;
@@ -110,6 +147,8 @@ private:
 				CurrentValue += CurrentOpArgument;
 				break;
 			}
+			bHasOp = true;
+			bIsNewFrame = false;
 		}
 	}
 
@@ -127,6 +166,10 @@ private:
 	ECounterOpType CurrentOp;
 	ValueType CurrentOpArgument;
 	ValueType CurrentValue;
+	bool bIsValid = false; // false after the last op (and after the resets that follow it, if any)
+	bool bHasOp = false; // the iterator has returned a stored op
+	bool bIsNewFrame = false; // a frame started since the previous stored op
+	bool bIsFrameReset = false; // the iterator is at a reset, not at a stored op
 };
 
 template<typename ValueType>
@@ -143,6 +186,10 @@ public:
 
 	}
 
+	/**
+	 * Adds an op. The ops are kept in time order, whatever order they are added in.
+	 * Ops with the same timestamp are kept in the order they are added in.
+	 */
 	void InsertOp(double Timestamp, ECounterOpType OpType, ValueType OpArgument)
 	{
 		uint64 InsertionIndex;
@@ -150,12 +197,13 @@ public:
 		{
 			InsertionIndex = Timestamps.Num();
 		}
-		else if (Timestamps.First() >= Timestamp)
+		else if (Timestamps.First() > Timestamp)
 		{
 			InsertionIndex = 0;
 		}
 		else
 		{
+			// Find the last page that does not start after the timestamp.
 			auto TimestampIterator = Timestamps.GetIteratorFromItem(Timestamps.Num() - 1);
 			auto CurrentPage = TimestampIterator.GetCurrentPage();
 			while (*GetFirstItem(*CurrentPage) > Timestamp)
@@ -163,7 +211,8 @@ public:
 				CurrentPage = TimestampIterator.PrevPage();
 			}
 			check(CurrentPage != nullptr);
-			uint64 PageInsertionIndex = Algo::LowerBound(*CurrentPage, Timestamp);
+			// The pages after it only have later ops, so the op goes after the last op of this page that is not later.
+			uint64 PageInsertionIndex = Algo::UpperBound(*CurrentPage, Timestamp);
 #if USE_VARIABLE_PAGED_ARRAY
 			InsertionIndex = TimestampIterator.GetCurrentItemIndex() + PageInsertionIndex + 1 - CurrentPage->ItemCount;
 #else

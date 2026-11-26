@@ -5,7 +5,6 @@
 #include "AnalysisServicePrivate.h"
 #include "Common/Utils.h"
 #include "HAL/LowLevelMemTracker.h"
-#include "ProfilingDebugging/MiscTrace.h"
 #include "TraceServices/Model/Counters.h"
 
 #include <limits>
@@ -28,8 +27,6 @@ void FStatsAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_Spec, "Stats", "Spec");
 	Builder.RouteEvent(RouteId_EventBatch, "Stats", "EventBatch");
 	Builder.RouteEvent(RouteId_EventBatch2, "Stats", "EventBatch2");
-	Builder.RouteEvent(RouteId_BeginFrame, "Misc", "BeginFrame");
-	//Builder.RouteEvent(RouteId_EndFrame, "Misc", "EndFrame");
 }
 
 void FStatsAnalyzer::OnAnalysisEnd()
@@ -144,6 +141,9 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			bool bIsResetEveryFrame = EventData.GetValue<bool>("ShouldClearEveryFrame");
 			if (!bIsAlreadyDeclared)
 			{
+				// The counter resets its value at the start of each game frame when it is read (see TCounterDataIterator).
+				// The analyzer adds no reset ops: a thread sends its ops in batches (see StatsTrace.cpp), so the ops made
+				// before a frame started can arrive after the BeginFrame event of that frame.
 				EditableCounter->SetIsResetEveryFrame(bIsResetEveryFrame);
 				if (bIsResetEveryFrame)
 				{
@@ -285,29 +285,6 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				}
 			}
 			check(BufferPtr == BufferEnd);
-			break;
-		}
-
-		case RouteId_BeginFrame:
-		//case RouteId_EndFrame:
-		{
-			uint8 FrameType = EventData.GetValue<uint8>("FrameType");
-			check(FrameType < TraceFrameType_Count);
-			if (ETraceFrameType(FrameType) == ETraceFrameType::TraceFrameType_Game)
-			{
-				uint64 Cycle = EventData.GetValue<uint64>("Cycle");
-				double Time = Context.EventTime.AsSeconds(Cycle);
-				for (auto& KV : FloatResetEveryFrameCountersMap)
-				{
-					STATS_ANALYZER_DEBUG_LOG(KV.Key, TEXT("%f RESET"), Time);
-					KV.Value->SetValue(Time, 0.0);
-				}
-				for (auto& KV : Int64ResetEveryFrameCountersMap)
-				{
-					STATS_ANALYZER_DEBUG_LOG(KV.Key, TEXT("%f RESET"), Time);
-					KV.Value->SetValue(Time, 0ll);
-				}
-			}
 			break;
 		}
 	}
