@@ -5,6 +5,7 @@
 #include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/Math/QuatMath.h"
 #include "UAF/ValueRuntime/IteratorUtils.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 
 namespace UE::UAF::Transformers
 {
@@ -131,15 +132,15 @@ namespace UE::UAF::Transformers
 		}
 
 		// Allocator is irrelevant since it will remain empty
-		FValueBundleHeap EmptyCollection(Additive.GetNamedSet());
-		FApplyAdditiveSpace::Apply(TransformerMap, Base, Additive, EmptyCollection, AdditiveWeight, Output);
+		FWeightValueBundleHeap EmptyWeights(Additive.GetNamedSet());
+		FApplyAdditiveSpace::Apply(TransformerMap, Base, Additive, EmptyWeights, AdditiveWeight, Output);
 	}
 
 	void FApplyAdditiveSpace::Apply(
 		const FValueTransformerMapPtr& TransformerMap,
 		const FValueBundle& Base,
 		const FValueBundle& Additive,
-		const FValueBundle& PerValueWeights,
+		const FWeightValueBundle& PerValueWeights,
 		float DefaultWeight,
 		FValueBundle& Output)
 	{
@@ -164,8 +165,6 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		UScriptStruct* FloatValueType = FFloatAnimationAttribute::StaticStruct();
-
 		const bool bIsOutputBase = &Base == &Output;
 		const bool bIsOutputAdditive = &Additive == &Output;
 		if (bIsOutputBase || bIsOutputAdditive)
@@ -175,14 +174,12 @@ namespace UE::UAF::Transformers
 
 			// Bound value maps
 			{
-				const FBoundMapCollection& PerValueWeightMaps = PerValueWeights.GetBoundValueMaps();
-
 				// Keep a list of set maps that needs to be appended to our output
 				TArray<FBoundValueMap*, TInlineAllocator<8>> PendingMaps;
 
 				OuterJoinBy(
 					FValueTransformerListWithBoundMapCollectionJoinOp(),
-					[&PerValueWeightMaps, DefaultWeight, bIsOutputBase, FloatValueType, OutputAllocator, &PendingMaps](FRawTransformerFunc Transformer, FBoundValueMap* BaseMap, FBoundValueMap* AdditiveMap)
+					[&PerValueWeights, DefaultWeight, bIsOutputBase, OutputAllocator, &PendingMaps](FRawTransformerFunc Transformer, FBoundValueMap* BaseMap, FBoundValueMap* AdditiveMap)
 					{
 						if (AdditiveMap == nullptr)
 						{
@@ -233,8 +230,7 @@ namespace UE::UAF::Transformers
 						const bool bIsOutputMissing = OutputMap == nullptr;
 
 						// We cannot join our weights because their value type differs
-						const FAttributeMappingKey MappingKey = AdditiveMap->GetMappingKey().To(FloatValueType);
-						const FBoundValueMap* PerValueWeightMap = PerValueWeightMaps.Find(MappingKey);
+						const FBoundValueMap* PerValueWeightMap = PerValueWeights.FindWeights(AdditiveMap->GetMappingKey().GetAttributeType());
 
 						FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
 						(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputMap, OutputAllocator);
@@ -376,12 +372,11 @@ namespace UE::UAF::Transformers
 
 			// Bound value maps
 			{
-				const FBoundMapCollection& PerValueWeightMaps = PerValueWeights.GetBoundValueMaps();
 				FBoundMapCollection& OutputMaps = Output.GetBoundValueMaps();
 
 				OuterJoinBy(
 					FValueTransformerListWithBoundMapCollectionJoinOp(),
-					[&PerValueWeightMaps, DefaultWeight, FloatValueType, &OutputMaps](FRawTransformerFunc Transformer, const FBoundValueMap* BaseMap, const FBoundValueMap* AdditiveMap)
+					[&PerValueWeights, DefaultWeight, &OutputMaps](FRawTransformerFunc Transformer, const FBoundValueMap* BaseMap, const FBoundValueMap* AdditiveMap)
 					{
 						if (AdditiveMap == nullptr)
 						{
@@ -413,8 +408,7 @@ namespace UE::UAF::Transformers
 						FBoundValueMap* OutputMap = nullptr;
 
 						// We cannot join our weights because their value type differs
-						const FAttributeMappingKey MappingKey = AdditiveMap->GetMappingKey().To(FloatValueType);
-						const FBoundValueMap* PerValueWeightMap = PerValueWeightMaps.Find(MappingKey);
+						const FBoundValueMap* PerValueWeightMap = PerValueWeights.FindWeights(AdditiveMap->GetMappingKey().GetAttributeType());
 
 						FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
 						(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputMap, OutputMaps.GetAllocator());

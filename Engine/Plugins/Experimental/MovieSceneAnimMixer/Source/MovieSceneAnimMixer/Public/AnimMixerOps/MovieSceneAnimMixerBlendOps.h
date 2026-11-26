@@ -6,7 +6,7 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreTypes.h"
 #include "EvaluationVM/EvaluationTask.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "UObject/ObjectPtr.h"
@@ -36,10 +36,10 @@ struct FMovieSceneMaskedLayerBlendAnimOp : public UE::UAF::FUAFAnimOp
 private:
 
 	/** Rebuilt when the pose's shape changes, since the weights are bound to its bone set. */
-	TOptional<UE::UAF::FValueBundleHeap> PerValueWeights;
+	TOptional<UE::UAF::FWeightValueBundleHeap> PerValueWeights;
 
 	/** Restores the share of the pose beneath that bones outside the mask's weight array keep. */
-	TOptional<UE::UAF::FValueBundleHeap> UnmaskedBaseWeights;
+	TOptional<UE::UAF::FWeightValueBundleHeap> UnmaskedBaseWeights;
 };
 
 } // namespace UE::MovieScene

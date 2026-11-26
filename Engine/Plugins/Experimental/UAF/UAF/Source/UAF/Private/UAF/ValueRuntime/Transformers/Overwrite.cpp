@@ -3,6 +3,7 @@
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
 
 #include "UAF/ValueRuntime/IteratorUtils.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 
 namespace UE::UAF::Transformers
 {
@@ -18,11 +19,11 @@ namespace UE::UAF::Transformers
 		}
 
 		// Allocator is irrelevant since it will remain empty
-		FValueBundleHeap EmptyCollection(Input.GetNamedSet());
-		FOverwrite::Apply(TransformerMap, Input, EmptyCollection, Weight, Output);
+		FWeightValueBundleHeap EmptyWeights(Input.GetNamedSet());
+		FOverwrite::Apply(TransformerMap, Input, EmptyWeights, Weight, Output);
 	}
 
-	void FOverwrite::Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& Input, const FValueBundle& PerValueWeights, float DefaultWeight, FValueBundle& Output)
+	void FOverwrite::Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& Input, const FWeightValueBundle& PerValueWeights, float DefaultWeight, FValueBundle& Output)
 	{
 		checkf(&Input.GetNamedSet() == &PerValueWeights.GetNamedSet(), TEXT("Input and per-value weight collections must use the same named set"));
 
@@ -33,21 +34,17 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		UScriptStruct* FloatValueType = FFloatAnimationAttribute::StaticStruct();
-
 		const bool bIsInputOutput = &Input == &Output;
 		if (bIsInputOutput)
 		{
 			// Our output collection matches one of our inputs, we'll modify it in place
 			FReallocFun OutputAllocator = Output.GetAllocator();
 
-			const FBoundMapCollection& PerValueWeightMaps = PerValueWeights.GetBoundValueMaps();
-
 			// Bound value maps
 			{
 				OuterJoinBy(
 					FValueTransformerListWithBoundMapCollectionJoinOp(),
-					[&PerValueWeightMaps, DefaultWeight, FloatValueType, OutputAllocator](FRawTransformerFunc Transformer, FBoundValueMap* InputMap)
+					[&PerValueWeights, DefaultWeight, OutputAllocator](FRawTransformerFunc Transformer, FBoundValueMap* InputMap)
 					{
 						if (InputMap == nullptr)
 						{
@@ -65,8 +62,7 @@ namespace UE::UAF::Transformers
 								FBoundValueMap* OutputMap = InputMap;
 
 								// We cannot join our weights because their value type differs
-								const FAttributeMappingKey MappingKey = InputMap->GetMappingKey().To(FloatValueType);
-								const FBoundValueMap* PerValueWeightMap = PerValueWeightMaps.Find(MappingKey);
+								const FBoundValueMap* PerValueWeightMap = PerValueWeights.FindWeights(InputMap->GetMappingKey().GetAttributeType());
 
 								FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
 								(*TypedTransformer)(InputMap, PerValueWeightMap, DefaultWeight, OutputMap, nullptr);
@@ -117,12 +113,11 @@ namespace UE::UAF::Transformers
 
 			// Bound value maps
 			{
-				const FBoundMapCollection& PerValueWeightMaps = PerValueWeights.GetBoundValueMaps();
 				FBoundMapCollection& OutputMaps = Output.GetBoundValueMaps();
 
 				OuterJoinBy(
 					FValueTransformerListWithBoundMapCollectionJoinOp(),
-					[&PerValueWeightMaps, DefaultWeight, FloatValueType, &OutputMaps](FRawTransformerFunc Transformer, const FBoundValueMap* InputMap)
+					[&PerValueWeights, DefaultWeight, &OutputMaps](FRawTransformerFunc Transformer, const FBoundValueMap* InputMap)
 					{
 						if (InputMap == nullptr)
 						{
@@ -141,8 +136,7 @@ namespace UE::UAF::Transformers
 								FBoundValueMap* OutputMap = nullptr;
 
 								// We cannot join our weights because their value type differs
-								const FAttributeMappingKey MappingKey = InputMap->GetMappingKey().To(FloatValueType);
-								const FBoundValueMap* PerValueWeightMap = PerValueWeightMaps.Find(MappingKey);
+								const FBoundValueMap* PerValueWeightMap = PerValueWeights.FindWeights(InputMap->GetMappingKey().GetAttributeType());
 
 								FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
 								(*TypedTransformer)(InputMap, PerValueWeightMap, DefaultWeight, OutputMap, OutputMaps.GetAllocator());

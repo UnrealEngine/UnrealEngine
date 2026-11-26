@@ -14,6 +14,7 @@
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
 #include "UAF/ValueRuntime/Transformers/Normalize.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 #include "UObject/Package.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -422,9 +423,8 @@ namespace UE::UAF::Tests
 							const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
 							if (bUsePerValueWeights)
 							{
-								FValueBundleHeap PerValueWeights(InputAValues.GetNamedSet());
-								const FAttributeMappingKey WeightMappingKey = FAttributeMappingKey::MakeFromTo(FBoneTransformAnimationAttribute::StaticStruct(), FFloatAnimationAttribute::StaticStruct());
-								PerValueWeights.GetBoundValueMaps().Add<FFloatAnimationAttribute>(WeightMappingKey)->FillWithValue(FFloatAnimationAttribute{ 1.5f });
+								FWeightValueBundleHeap PerValueWeights(InputAValues.GetNamedSet());
+								PerValueWeights.FillWeights<FBoneTransformAnimationAttribute>(1.5f);
 								Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, PerValueWeights, 1.5f, OutputValues);
 							}
 							else

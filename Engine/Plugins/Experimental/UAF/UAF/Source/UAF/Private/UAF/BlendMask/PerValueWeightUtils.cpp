@@ -5,13 +5,12 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "UAF/Attributes/AttributeBindingIndex.h"
 #include "UAF/Attributes/EngineAttributes.h"
-#include "UAF/ValueRuntime/AttributeMappingKey.h"
 #include "UAF/ValueRuntime/BoundValueMap.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 
 namespace UE::UAF
 {
-	void SetRootMotionWeightFromRootBone(FValueBundle& PerValueWeights)
+	void SetRootMotionWeightFromRootBone(FWeightValueBundle& PerValueWeights)
 	{
 		const FNamedSetSchema& NamedSet = PerValueWeights.GetNamedSet();
 		const FTypedSetSchema* Bones = NamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
@@ -22,22 +21,20 @@ namespace UE::UAF
 			const FAttributeSetIndex RootMotionIndex = Transforms->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
 			if (RootBoneIndex.IsValid() && RootMotionIndex.IsValid())
 			{
-				FBoundMapCollection& WeightsMaps = PerValueWeights.GetBoundValueMaps();
-				const TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = WeightsMaps.Find<FFloatAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>());
-				TBoundValueMap<FFloatAnimationAttribute>* TransformWeightsMap = WeightsMaps.Find<FFloatAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute, FFloatAnimationAttribute>());
+				const TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights.FindWeights<FBoneTransformAnimationAttribute>();
+				TBoundValueMap<FFloatAnimationAttribute>* TransformWeightsMap = PerValueWeights.FindWeights<FTransformAnimationAttribute>();
 				TransformWeightsMap->SetValue(RootMotionIndex, BoneWeightsMap->GetValue(RootBoneIndex));
 			}
 		}
 	}
 
 	void PopulateCurveAndAttributeWeights(
-		FValueBundle& PerValueWeights,
+		FWeightValueBundle& PerValueWeights,
 		const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveWeights,
 		TConstArrayView<FBlendProfileStandaloneCachedData::FMaskedAttributeWeight> AttributeWeights,
 		float DefaultWeight,
 		TFunctionRef<float(float)> MapEntryWeight)
 	{
-		const UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
 		for (FNamedSetSchema::FTypedSetIterator TypedSetIt = PerValueWeights.GetNamedSet().CreateTypedSetIterator(); TypedSetIt; ++TypedSetIt)
 		{
 			const FTypedSetSchema& TypedSet = *TypedSetIt;
@@ -47,15 +44,13 @@ namespace UE::UAF
 				continue;
 			}
 
-			FAttributeMappingKey AttributeMappingKey = FAttributeMappingKey::MakeFromTo(AttributeType, FloatAttributeType);
-			TBoundValueMap<FFloatAnimationAttribute>* AttributeWeightsMap = PerValueWeights.GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(AttributeMappingKey);
-			AttributeWeightsMap->FillWithValue(FFloatAnimationAttribute{ DefaultWeight });
+			TBoundValueMap<FFloatAnimationAttribute>* AttributeWeightsMap = PerValueWeights.FillWeights(AttributeType, DefaultWeight);
 
 			if (AttributeType == FTransformAnimationAttribute::StaticStruct())
 			{
 				SetRootMotionWeightFromRootBone(PerValueWeights);
 			}
-			else if (AttributeType == FloatAttributeType)
+			else if (AttributeType == FFloatAnimationAttribute::StaticStruct())
 			{
 				CurveWeights.ForEachElement([&TypedSet, AttributeWeightsMap, &MapEntryWeight](const UE::Anim::FCurveElement& Curve)
 					{

@@ -41,7 +41,7 @@ namespace UE::UAF::Transformers
 		// Bound:   Output = lerp(A, B, PerValueWeightB * PerValueWeightsScaleFactor)
 		// Unbound: Output = lerp(A, B, WeightB)
 		// This function supports outputting to either input
-		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& InputA, const FValueBundle& InputB, const FValueBundle& PerValueWeightsB, float WeightB, float PerValueWeightsScaleFactor, FValueBundle& Output);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& InputA, const FValueBundle& InputB, const FWeightValueBundle& PerValueWeightsB, float WeightB, float PerValueWeightsScaleFactor, FValueBundle& Output);
 	};
 
 	//////////////////////////////////////////////////////////////////////////

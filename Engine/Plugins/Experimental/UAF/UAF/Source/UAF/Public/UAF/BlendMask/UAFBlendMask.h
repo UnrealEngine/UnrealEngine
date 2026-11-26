@@ -8,7 +8,7 @@
 
 namespace UE::UAF
 {
-	class FValueBundle;
+	class FWeightValueBundle;
 }
 
 // An asset to define what parts to include in a blend when layering.
@@ -18,5 +18,10 @@ class UUAFBlendMask : public UObject
 	GENERATED_BODY()
 	
 public:
-	virtual void PopulateWeightsBundle(UE::UAF::FValueBundle& PerValueWeights) const PURE_VIRTUAL(UUAFBlendMask::PopulateWeightsBundle, );
+	/**
+	 * Writes the weight of this mask for every bound value of the named set of PerValueWeights.
+	 * PerValueWeights can hold weights from an earlier call.
+	 * Overwrite every weight map that this mask writes.
+	 */
+	virtual void PopulateWeightsBundle(UE::UAF::FWeightValueBundle& PerValueWeights) const PURE_VIRTUAL(UUAFBlendMask::PopulateWeightsBundle, );
 };

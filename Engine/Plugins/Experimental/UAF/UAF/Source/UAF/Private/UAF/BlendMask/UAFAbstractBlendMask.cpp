@@ -8,7 +8,7 @@
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/BlendMask/PerValueWeightUtils.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 
 #if WITH_EDITOR
 
@@ -55,20 +55,14 @@ void UUAFAbstractBlendMask::PostEditChangeProperty(FPropertyChangedEvent& Proper
 
 #endif // WITH_EDITOR
 
-void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValueWeights) const
+void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FWeightValueBundle& PerValueWeights) const
 {
 	using namespace UE::UAF;
 	
 	const FNamedSetSchema& ActiveNamedSet = PerValueWeights.GetNamedSet();
 
-	// Assign all attributes in our active named set a weight of 1.0f
-	for (FNamedSetSchema::FTypedSetIterator ActiveTypedSetIt = ActiveNamedSet.CreateTypedSetIterator(); ActiveTypedSetIt; ++ActiveTypedSetIt)
-	{
-		FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(ActiveTypedSetIt->GetType(), FFloatAnimationAttribute::StaticStruct());
-
-		TBoundValueMap<FFloatAnimationAttribute>* WeightsMap = PerValueWeights.GetBoundValueMaps().Add<FFloatAnimationAttribute>(MappingKey);
-		WeightsMap->FillWithValue(FFloatAnimationAttribute{ 1.0f });
-	}
+	// A value that no named set of the mask covers keeps the full weight.
+	PerValueWeights.InitWeights(1.0f);
 
 	const UUAFAttributeSchema* Schema = ActiveNamedSet.GetAttributeSchema();
 	bool bIsRootMotionInWeightedSet = false;
@@ -95,15 +89,13 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 
 			for (auto SourceTypedSetIt = SourceNamedSet->CreateTypedSetIterator(); SourceTypedSetIt; ++SourceTypedSetIt)
 			{
-				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(SourceTypedSetIt->GetType(), FFloatAnimationAttribute::StaticStruct());
-
 				const FTypedSetSchema* ActiveTypedSet = ActiveNamedSet.FindTypedSet(SourceTypedSetIt->GetType());
 				if (!ensure(ActiveTypedSet != nullptr))
 				{
 					continue;
 				}
 
-				TBoundValueMap<FFloatAnimationAttribute>* WeightsMap = PerValueWeights.GetBoundValueMaps().Find<FFloatAnimationAttribute>(MappingKey);
+				TBoundValueMap<FFloatAnimationAttribute>* WeightsMap = PerValueWeights.FindWeights(SourceTypedSetIt->GetType());
 				if (!ensure(WeightsMap))
 				{
 					continue;

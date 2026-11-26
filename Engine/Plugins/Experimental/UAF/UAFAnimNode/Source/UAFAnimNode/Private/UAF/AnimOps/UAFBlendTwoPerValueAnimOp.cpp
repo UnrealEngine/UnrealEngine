@@ -9,7 +9,7 @@
 #include "UAF/BlendProfile/UAFBlendProfile.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 #include "Logging/StructuredLog.h"
 
 namespace UE::UAF
@@ -215,7 +215,7 @@ namespace UE::UAF
 		
 		if (!PerValueWeights || &PerValueWeights->GetNamedSet() != &Evaluator.GetActiveNamedSet())
 		{
-			PerValueWeights = FValueBundleHeap(Evaluator.GetActiveNamedSet());
+			PerValueWeights = FWeightValueBundleHeap(Evaluator.GetActiveNamedSet());
 			PerValueWeights->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 		}
 		else if (bPerValueWeightsSourceChanged)
@@ -255,8 +255,7 @@ namespace UE::UAF
 				}
 			};
 
-			FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>();
-			TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights->GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(MappingKey);
+			TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights->FindOrAddWeights<FBoneTransformAnimationAttribute>();
 
 			// TODO: In the future we don't want to be using USkeleton backed blend profiles and instead should use blend profiles authored
 			// for the abstract skeleton but in the meantime we can do this shim even though its a bit slow
