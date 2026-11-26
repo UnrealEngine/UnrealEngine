@@ -132,6 +132,11 @@ USplineNavModifierComponent::USplineNavModifierComponent(const FObjectInitialize
 void USplineNavModifierComponent::UpdateNavigationWithComponentData()
 {
 #if WITH_EDITORONLY_DATA
+	// a spline moved earlier in this frame has not been through the tick that refreshes the cached transform
+	if (const USplineComponent* Spline = Cast<USplineComponent>(AttachedSpline.GetComponent(GetOwner())))
+	{
+		SplineTransform = Spline->GetComponentTransform();
+	}
 	CalculateBounds();
 	FNavigationSystem::UpdateComponentData(*this);
 #endif // WITH_EDITORONLY_DATA
