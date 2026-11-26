@@ -3,6 +3,7 @@
 #include "Diff/NiagaraDiffTests.h"
 
 #include "Algo/AllOf.h"
+#include "AssetOperations/NiagaraScratchPadAssetOperations.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
@@ -1368,6 +1369,18 @@ namespace NiagaraDiffTestsPrivate
 		AddScratchPadModule(Context);
 	}
 
+	/** As above with a scratch pad added the way the editor adds one, private to its system, so copying the module into the other system drops its call. */
+	void MutateNewPrivateScratchPadAndModuleAdded(FMutationContext& Context)
+	{
+		UNiagaraScript* Source = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor"));
+		if (Source == nullptr || UE::Niagara::AssetOperations::AddScratchPad(Context.System, Context.System.ScratchPadScripts, *Source, FName("DiffTestScratchPad"), false, false) == nullptr)
+		{
+			Context.SkipReason = TEXT("could not add the scratch pad");
+			return;
+		}
+		AddScratchPadModule(Context);
+	}
+
 	void MutateStatelessModuleRemoved(FMutationContext& Context)
 	{
 		FNiagaraEmitterHandle* Handle = nullptr;
@@ -1641,6 +1654,7 @@ namespace NiagaraDiffTestsPrivate
 		{ TEXT("ModuleWithDynamicInputRemoved"), &MutateModuleWithDynamicInputRemoved },
 		{ TEXT("ScratchPadModuleAdded"), &MutateScratchPadModuleAdded, &PrepareScratchPad },
 		{ TEXT("NewScratchPadAndModuleAdded"), &MutateNewScratchPadAndModuleAdded },
+		{ TEXT("NewPrivateScratchPadAndModuleAdded"), &MutateNewPrivateScratchPadAndModuleAdded },
 		{ TEXT("StatelessModuleRemoved"), &MutateStatelessModuleRemoved },
 		{ TEXT("ModuleVersionChanged"), &MutateModuleVersionChanged, &PrepareShapeLocationModule },
 		{ TEXT("ModulesReversed"), &MutateModulesReversed },
@@ -3614,6 +3628,50 @@ namespace UE::Niagara::Diff::Tests
 		}
 
 		UE_LOGF(LogNiagaraEditor, Display, "Emitter mutation test on %ls: %d case(s), %d failed, %d skipped", *EmitterPath.ToString(), int32(UE_ARRAY_COUNT(EmitterMutationCases)), NumFailed, NumSkipped);
+		return NumFailed;
+	}
+
+	int32 RunTakeAllTests(const FSoftObjectPath& OldPath, const FSoftObjectPath& NewPath)
+	{
+		using namespace NiagaraDiffTestsPrivate;
+
+		EnsureHeadlessSlate();
+
+		int32 NumFailed = 0;
+		for (const bool bApplyToNew : { true, false })
+		{
+			const TCHAR* Direction = bApplyToNew ? TEXT("take old") : TEXT("take new");
+			UNiagaraSystem* OldSystem = LoadSystemCopy(OldPath);
+			UNiagaraSystem* NewSystem = LoadSystemCopy(NewPath);
+			if (OldSystem == nullptr || NewSystem == nullptr)
+			{
+				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: could not load '%ls' and '%ls'", Direction, *OldPath.ToString(), *NewPath.ToString());
+				++NumFailed;
+				continue;
+			}
+			const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
+			const TArray<FString> BeforePaths = GatherLeafChanges(*Root);
+			TArray<FString> Errors;
+			{
+				const FScopedTransaction Transaction(FText::FromString(TEXT("Take all changes")));
+				FDiffApplyContext ApplyContext;
+				ApplyContext.OldSystem = OldSystem;
+				ApplyContext.NewSystem = NewSystem;
+				ApplyContext.bApplyToNew = bApplyToNew;
+				Errors = TakeAllChanges(*Root, ApplyContext);
+			}
+			Errors.Append(FindSourceScriptCalls(bApplyToNew ? *NewSystem : *OldSystem, bApplyToNew ? *OldSystem : *NewSystem));
+			const TArray<FString> AfterPaths = GatherLeafChanges(*DiffSystems(*OldSystem, *NewSystem));
+			for (const FString& Error : Errors)
+			{
+				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: %ls", Direction, *Error);
+			}
+			UE_LOGF(LogNiagaraEditor, Display, "Take all (%ls): %d difference(s) before, %d after: '%ls'", Direction, BeforePaths.Num(), AfterPaths.Num(), *FString::Join(AfterPaths, TEXT("; ")));
+			if (!Errors.IsEmpty())
+			{
+				++NumFailed;
+			}
+		}
 		return NumFailed;
 	}
 

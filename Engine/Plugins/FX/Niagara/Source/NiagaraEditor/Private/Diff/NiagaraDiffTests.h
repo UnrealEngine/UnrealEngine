@@ -20,6 +20,9 @@ namespace UE::Niagara::Diff::Tests
 	/** For each mutation case, takes every reported change back in each direction and checks the systems then match; returns the number of failed cases. */
 	int32 RunMergeTests(const FSoftObjectPath& SystemPath);
 
+	/** Takes every change between two systems in each direction, as the diff window's root does, on copies of both; returns the number of failed directions. */
+	int32 RunTakeAllTests(const FSoftObjectPath& OldPath, const FSoftObjectPath& NewPath);
+
 	/** Applies known edits to a copy of a script and checks the reported differences; returns the number of failed cases. */
 	int32 RunScriptMutationTests(const FSoftObjectPath& ScriptPath);
 
