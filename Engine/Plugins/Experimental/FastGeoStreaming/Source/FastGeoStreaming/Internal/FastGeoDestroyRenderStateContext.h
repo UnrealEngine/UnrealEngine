@@ -7,6 +7,8 @@
 class FSceneInterface;
 class FDecalPrimitive;
 class FPrimitiveSceneProxy;
+struct FPrimitiveProxyRelease;
+struct FPrimitiveSceneInfoData;
 
 class FFastGeoDestroyRenderStateContext
 {
@@ -14,11 +16,14 @@ public:
 	FFastGeoDestroyRenderStateContext(FSceneInterface* InScene);
 	~FFastGeoDestroyRenderStateContext();
 
-	static void DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy, FSceneInterface* InScene);
+	/** Takes the primitive's proxy and entity out of its scene data and removes them, with the context's batch when there is one: the scene
+	 *  releases the entity as it destroys the proxy's resources (UE::StateStream::Primitive::ReleaseSceneProxies), from an async job too. */
+	static void DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FPrimitiveSceneInfoData& InSceneData, FSceneInterface* InScene);
 	static void DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FDecalPrimitive* InDecalPrimitive, FSceneInterface* InScene);
 
 private:
 	FSceneInterface* Scene;
-	TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
+	/** The primitive proxies to remove, each with its entity */
+	TArray<FPrimitiveProxyRelease> PrimitiveProxyReleases;
 	TArray<FDecalPrimitive*> DecalPrimitives;
 };

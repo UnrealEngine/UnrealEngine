@@ -1,116 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "SceneUpdateCommandQueue.h"
 #include "PrimitiveSceneInfo.h"
 #include "GPUSceneWriter.h"
+#include "SceneRenderingAllocator.h"
 
 struct FViewSceneChangeSet;
 
 /**
- * Definitions of primitive scene update commands.
+ * The primitives a scene update removes and adds. They come from the primitive state stream (see FPrimitiveSceneExtension::UpdateScenePrimitives),
+ * as do the updates to the primitives in the scene.
  */
 
-enum class EPrimitiveUpdateDirtyFlags : uint32 
+/** An instance update of a scene update: a primitive whose instances the stream changed, or a GPU scene defrag relocation. */
+struct FPrimitiveInstanceUpdate
 {
-	None			=	0u,
-	/** The Transform is modified by this command. */
-	Transform		=	1u << 0,
-	/** The (any) instance data is modified by this command. */
-	InstanceData	=	1u << 1,
-	/** 
-	 * The culling bounds are modified by this command. 
-	 * This means the bounds (instance, primitive or both) as used in the culling and should not be updated for any other case. 
-	 * Thus, needs to be set for transform updates of all kinds.
-	 */
-	CullingBounds	=	1u << 2,
-	/** 
-	 * Culling distances or similar, affecting culling logic, but NOT the bounds.
-	 */
-	CullingLogic	=	1u << 3,
-	/** Any state that either makes its way into GPU-Scene or the per primitive UB */
-	GPUState		=	1u << 4,
-	/** All culling-affecting changes */
-	AllCulling		= CullingBounds | CullingLogic,
-	All				=	GPUState |  Transform | InstanceData | CullingBounds | CullingLogic,
-};
-ENUM_CLASS_FLAGS(EPrimitiveUpdateDirtyFlags);
+	/** The primitive whose instances are updated. */
+	SceneData::FPrimitiveId ScenePrimitiveId;
 
-enum class EPrimitiveUpdateId : uint32 
-{
-	UpdateTransform,
-	UpdateInstance,
-	UpdateAttachmentRoot,
-	CustomPrimitiveData,
-	OcclusionBoundsSlacks,  
-	InstanceCullDistance,  
-	DrawDistance,
-	DistanceFieldScene,
-	OverridePreviousTransform,
-	UpdateInstanceFromCompute,
-	SkinnedPose,
-	InstancedLOD,
-	MAX
-};
-
-using FScenePrimitiveUpdates = TSceneUpdateCommandQueue<FPrimitiveSceneInfo, EPrimitiveUpdateDirtyFlags, EPrimitiveUpdateId>;
-
-using FPrimitiveUpdateCommand = FScenePrimitiveUpdates::FUpdateCommand;
-
-template <EPrimitiveUpdateId InId, EPrimitiveUpdateDirtyFlags InDirtyFlags>
-using TPrimitiveUpdatePayloadBase = FScenePrimitiveUpdates::TPayloadBase<InId, InDirtyFlags>;
-
-struct FUpdateTransformCommand : public TPrimitiveUpdatePayloadBase<EPrimitiveUpdateId::UpdateTransform, 
-	EPrimitiveUpdateDirtyFlags::GPUState | EPrimitiveUpdateDirtyFlags::Transform | EPrimitiveUpdateDirtyFlags::CullingBounds>
-{
-	FBoxSphereBounds WorldBounds;
-	FBoxSphereBounds LocalBounds; 
-	FMatrix LocalToWorld; 
-	FVector AttachmentRootPosition;
-};
-
-struct FUpdateInstanceCommand : public TPrimitiveUpdatePayloadBase<EPrimitiveUpdateId::UpdateInstance, 
-	EPrimitiveUpdateDirtyFlags::GPUState | EPrimitiveUpdateDirtyFlags::Transform | EPrimitiveUpdateDirtyFlags::CullingBounds | EPrimitiveUpdateDirtyFlags::InstanceData>
-{
-	FPrimitiveSceneProxy* PrimitiveSceneProxy{ nullptr };
+	/** The primitive's bounds the update comes with. */
 	FBoxSphereBounds WorldBounds;
 	FBoxSphereBounds LocalBounds;
-	// Set by GPUScene defrag (r.GPUScene.Defrag.*) to force a reallocation of the primitive's instance/payload
-	// slots even though its instance count/stride is unchanged, so they pack toward lower offsets. The normal
-	// update path then reconciles every consumer (SceneCulling, Lumen) via the change set.
+
+	/** Set by GPU scene defrag (r.GPUScene.Defrag.*) to force a reallocation of the primitive's instance/payload slots even though its
+	 *  instance count/stride is unchanged, so they pack toward lower offsets. The normal update path then reconciles every consumer
+	 *  (SceneCulling, Lumen) via the change set. */
 	bool bForceReallocate = false;
 };
-
-struct FUpdateInstanceFromComputeCommand : public TPrimitiveUpdatePayloadBase<EPrimitiveUpdateId::UpdateInstanceFromCompute, EPrimitiveUpdateDirtyFlags::CullingBounds | EPrimitiveUpdateDirtyFlags::InstanceData>
-{
-	FPrimitiveSceneProxy* PrimitiveSceneProxy{ nullptr };
-	FGPUSceneWriteDelegate GPUSceneWriter;
-};
-
-/**
- * Helper for the update payloads that contain a single payload value.
- */
-template <typename InPayloadDataType, EPrimitiveUpdateId InId, EPrimitiveUpdateDirtyFlags InPrimitiveDirtyFlags>
-struct TSingleValuePrimitiveUpdatePayload : public TPrimitiveUpdatePayloadBase<InId, InPrimitiveDirtyFlags>
-{
-	TSingleValuePrimitiveUpdatePayload(const InPayloadDataType &InValue) : Value(InValue) {}
-	InPayloadDataType Value;
-};
-
-using FUpdateAttachmentRootData = TSingleValuePrimitiveUpdatePayload<FPrimitiveComponentId, EPrimitiveUpdateId::UpdateAttachmentRoot,
-	EPrimitiveUpdateDirtyFlags::None>; // No GPU side effect (?).
-using FUpdateCustomPrimitiveData = TSingleValuePrimitiveUpdatePayload<FCustomPrimitiveData, EPrimitiveUpdateId::CustomPrimitiveData,
-	EPrimitiveUpdateDirtyFlags::GPUState>; // Needs upload
-using FUpdateOcclusionBoundsSlacksData = TSingleValuePrimitiveUpdatePayload<float, EPrimitiveUpdateId::OcclusionBoundsSlacks,  
-	EPrimitiveUpdateDirtyFlags::None>; // Only affects primitive occlusion.
-using FUpdateInstanceCullDistanceData = TSingleValuePrimitiveUpdatePayload<FVector2f, EPrimitiveUpdateId::InstanceCullDistance,  
-	EPrimitiveUpdateDirtyFlags::GPUState | EPrimitiveUpdateDirtyFlags::CullingLogic>; // Affects GPU culling?
-using FUpdateDrawDistanceData = TSingleValuePrimitiveUpdatePayload<FVector3f, EPrimitiveUpdateId::DrawDistance,  
-	EPrimitiveUpdateDirtyFlags::CullingLogic>; // Only affects CPU culling.
-using FUpdateDistanceFieldSceneData = TPrimitiveUpdatePayloadBase<EPrimitiveUpdateId::DistanceFieldScene,  
-	EPrimitiveUpdateDirtyFlags::None>; // Only affects DF scene rep - candidate for using abstract type.
-using FUpdateOverridePreviousTransformData = TSingleValuePrimitiveUpdatePayload<FMatrix, EPrimitiveUpdateId::OverridePreviousTransform,  
-	EPrimitiveUpdateDirtyFlags::GPUState>;// Overrides the previous transform, which needs to be propagated to the GPU, but otherwise does not change anything on its own.
 
 /**
  * Change set that is valid before removes are processed and the scene data modified.
@@ -123,7 +39,6 @@ class FScenePreUpdateChangeSet
 public:
 	TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds;
 	TConstArrayView<FPrimitiveSceneInfo*> RemovedPrimitiveSceneInfos;
-	FScenePrimitiveUpdates& PrimitiveUpdates;
 	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
 };
 
@@ -136,6 +51,44 @@ class FScenePostUpdateChangeSet
 public:
 	TConstArrayView<SceneData::FPrimitiveId> AddedPrimitiveIds;
 	TConstArrayView<FPrimitiveSceneInfo*> AddedPrimitiveSceneInfos;
-	FScenePrimitiveUpdates& PrimitiveUpdates;
 	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
+};
+
+/**
+ * Container for scene change set, that can live on beyond the update function. Note that the values are not safe to interpret at all points
+ * (e.g., a persistent ID of a removed item is not valid after the remove phase), but the arrays are valid as long as the RDG lives.
+ */
+struct FSceneUpdateChangeSetStorage
+{
+	/** Change sets of a scene update for the given view changes. */
+	explicit FSceneUpdateChangeSetStorage(const FViewSceneChangeSet* InViewUpdateChangeSet = nullptr)
+		: ViewUpdateChangeSet(InViewUpdateChangeSet)
+	{
+	}
+
+	TArray<SceneData::FPrimitiveId, SceneRenderingAllocator> RemovedPrimitiveIds;
+	TArray<FPrimitiveSceneInfo*,SceneRenderingAllocator> RemovedPrimitiveSceneInfos;
+
+	TArray<SceneData::FPrimitiveId, SceneRenderingAllocator> AddedPrimitiveIds;
+	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> AddedPrimitiveSceneInfos;
+	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
+
+	FScenePreUpdateChangeSet PreUpdateChangeSet;
+	FScenePostUpdateChangeSet PostUpdateChangeSet;
+
+	const FScenePreUpdateChangeSet& GetPreUpdateSet()
+	{
+		PreUpdateChangeSet.RemovedPrimitiveIds = TConstArrayView<SceneData::FPrimitiveId>(RemovedPrimitiveIds);
+		PreUpdateChangeSet.RemovedPrimitiveSceneInfos =	TConstArrayView<FPrimitiveSceneInfo*>(RemovedPrimitiveSceneInfos);
+		PreUpdateChangeSet.ViewUpdateChangeSet = ViewUpdateChangeSet;
+		return PreUpdateChangeSet;
+	}
+
+	const FScenePostUpdateChangeSet& GetPostUpdateSet()
+	{
+		PostUpdateChangeSet.AddedPrimitiveIds = TConstArrayView<SceneData::FPrimitiveId>(AddedPrimitiveIds);
+		PostUpdateChangeSet.AddedPrimitiveSceneInfos = TConstArrayView<FPrimitiveSceneInfo*>(AddedPrimitiveSceneInfos);
+		PostUpdateChangeSet.ViewUpdateChangeSet = ViewUpdateChangeSet;
+		return PostUpdateChangeSet;
+	}
 };

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 class FPrimitiveSceneProxy;
+struct FPrimitiveSceneInfoData;
 
 /** Interface for helper object that creates and adds primitives to the scene. */
 class IPCGRuntimePrimitiveFactory
@@ -15,6 +16,10 @@ public:
 	virtual int32 GetNumPrimitives() const = 0;
 	virtual FPrimitiveSceneProxy* GetSceneProxy(int32 InPrimitiveIndex) const = 0;
 	virtual bool IsPrimitiveValid(int32 InPrimitiveIndex) const { ensureMsgf(false, TEXT("IsPrimitiveValid() should be overridden by classes implementing the IPCGRuntimePrimitiveFactory interface.")); return false; }
+	/** Runs InWrite with the primitive's info (FPrimitiveSceneInfoData, holding its state stream entity) once the entity exists, holding
+	 *  whatever keeps the entity there; false before (a proxy waiting for its add). Game thread: the instance writes go through the entity,
+	 *  so they need no proxy. */
+	virtual bool WritePrimitiveInfo(int32 InPrimitiveIndex, TFunctionRef<void(const FPrimitiveSceneInfoData&)> InWrite) const { ensureMsgf(false, TEXT("WritePrimitiveInfo() should be overridden by classes implementing the IPCGRuntimePrimitiveFactory interface.")); return false; }
 	PCG_API virtual int32 GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const;
 	virtual int32 GetNumInstancesTotal(int32 InPrimitiveIndex) const = 0;
 	virtual bool IsRenderStateCreated() const = 0;

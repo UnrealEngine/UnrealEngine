@@ -236,8 +236,6 @@ public:
 	FGPUScene(FScene &InScene);
 	~FGPUScene();
 
-	using FUpdateFromComputeCommands = FScenePrimitiveUpdates::TPayloadRangeView<FUpdateInstanceFromComputeCommand>;
-
 	/**
 	 * Call at start of rendering (but after scene primitives are updated) to let GPU-Scene record scene primitive count 
 	 * and prepare for dynamic primitive allocations.
@@ -282,8 +280,9 @@ public:
 
 	/**
 	 * Pull all pending updates from Scene and upload primitive & instance data.
+	 * Runs the GPU scene writers the primitive state stream delivered this update (Primitive::FInstanceComputeComponent).
 	 */
-	void Update(FRDGBuilder& GraphBuilder, const FUpdateFromComputeCommands& UpdatesFromCompute, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
+	void Update(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
 
 	/**
 	 * Queue the given primitive for upload to GPU at next call to Update.
@@ -291,9 +290,10 @@ public:
 	 */
 	void RENDERER_API AddPrimitiveToUpdate(SceneData::FPrimitiveId ScenePrimitiveId, EPrimitiveDirtyState DirtyState = EPrimitiveDirtyState::ChangedAll);
 
-	// Throttled: injects force-reallocate instance updates for high-offset primitives so the normal update path
+	// Throttled: selects high-offset primitives for a force-reallocate instance update so the normal update path
 	// relocates them lower and every extension reconciles. Called from FScene::Update. (r.GPUScene.Defrag.*)
-	void SelectInstanceDefragRelocations(FScenePrimitiveUpdates& PrimitiveUpdates);
+	// Skips the primitives this update already changes (added, moved, or in UpdatedInstances) and adds the others to UpdatedInstances.
+	void SelectInstanceDefragRelocations(TArray<FPrimitiveInstanceUpdate, SceneRenderingAllocator>& UpdatedInstances);
 
 	uint32 GetSceneFrameNumber() const { return SceneFrameNumber; }
 
@@ -505,7 +505,7 @@ private:
 
 	void UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& GraphBuilder, FGPUScenePrimitiveCollector& Collector, FSceneView& WriterView, int32 SceneRendererPrimaryViewId, FSceneUniformBuffer& SceneUniforms, UE::Renderer::Private::IShadowInvalidatingInstances* ShadowInvalidatingInstances);
 
-	void UpdateInternal(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
+	void UpdateInternal(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
 
 	/** Builds the primitives' precomputed lighting uniform buffers and allocates lightmap data buffer space for primitives added this scene update. Must run before the primitive data upload. */
 	void AllocateLightmapDataForAddedPrimitives();

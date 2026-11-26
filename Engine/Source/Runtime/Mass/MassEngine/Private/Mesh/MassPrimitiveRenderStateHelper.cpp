@@ -8,16 +8,19 @@
 #include "Engine/World.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
 #include "MassCreateRenderStateContext.h"
 #include "MassDestroyRenderStateContext.h"
 #include "MassSignalSubsystem.h"
 #include "MassUpdateRenderStateContext.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassRenderTransformFragments.h"
 #include "PrimitiveComponentHelper.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "UnrealEngine.h"
 
 
@@ -130,7 +133,7 @@ void FMassPrimitiveRenderStateHelper::UpdateTransform()
 {
 	if (!IsRenderStateCreated())
 	{
-		// Destroyed-but-not-recreated window: FScene::UpdatePrimitiveTransformInternal treats a null proxy as "add from scratch"
+		// Destroyed-but-not-recreated window: UE::StateStream::Primitive::UpdatePrimitiveTransform treats a null proxy as "add from scratch"
 		// and would create a proxy behind Mass's back (ProxyState still None), double-adding once the create pass runs.
 		// The recreate republishes the transform, so dropping the update here is lossless.
 		return;
@@ -147,7 +150,11 @@ void FMassPrimitiveRenderStateHelper::UpdateTransform()
 	SceneDesc.LocalBounds = RenderPrimitiveFragment.LocalBounds;
 	SceneDesc.Bounds = GetFragmentWorldBounds();
 
-	Scene->UpdatePrimitiveTransform(&SceneDesc);
+	// A render-only pose follows a source pose (a socket, replicated movement), which doesn't blend: shown as written, and so is the return
+	// to the simulated transform once it is cleared
+	const bool bPoseOverride = FMassEntityView(GetEntityManager(), GetEntityHandle()).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>() != nullptr;
+	UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc, bPoseOverride || bPoseOverridden);
+	bPoseOverridden = bPoseOverride;
 }
 
 #if WITH_EDITOR
@@ -206,8 +213,7 @@ FPrimitiveSceneDesc FMassPrimitiveRenderStateHelper::BuildSceneDesc()
 {
 	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment();
 
-	check(GetSceneProxy());
-
+	// Built before the proxy on creation (entity first): UE::StateStream::Primitive::CreateSceneProxy sets the proxy it builds.
 	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
 	SceneDesc.SceneProxy = GetSceneProxy();
 	SceneDesc.ProxyDesc = &SceneProxyDesc;
@@ -220,8 +226,14 @@ FPrimitiveSceneDesc FMassPrimitiveRenderStateHelper::BuildSceneDesc()
 	SceneDesc.LocalBounds = RenderPrimitiveFragment.LocalBounds;
 	SceneDesc.Bounds = GetFragmentWorldBounds();
 	SceneDesc.Mobility = SceneProxyDesc.Mobility;
+	SceneDesc.SourceTypeId = GetEntitySourceTypeId();
 
 	return SceneDesc;
+}
+
+int32 FMassPrimitiveRenderStateHelper::GetEntitySourceTypeId() const
+{
+	return UE::StateStream::GetSourceTypeId<FMassPrimitiveRenderStateHelper>();
 }
 
 void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContext* Context)
@@ -238,20 +250,21 @@ void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContex
 	FSceneInterface* Scene = GetScene();
 	check(Scene);
 
+	// Entity first: the primitive's entity is created before the proxy is built, then the scene adds the primitive with it.
 	EMassSceneProxyCreationError Error = EMassSceneProxyCreationError::None;
-	FPrimitiveSceneProxy* SceneProxy;
+	FPrimitiveSceneDesc Desc = BuildSceneDesc();
+	// Created with a render-only pose: the return to the simulated transform once it is cleared snaps, as from a later update
+	bPoseOverridden = FMassEntityView(GetEntityManager(), GetEntityHandle()).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>() != nullptr;
+	FPrimitiveSceneProxy* SceneProxy = UE::StateStream::Primitive::CreateSceneProxy(*Scene, Desc, [this, &Error]()
 	{
 		// No UPrimitiveComponent to dirty later, so a proxy-less material instance materializes instead of going untracked.
 		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
-		SceneProxy = CreateSceneProxy(&Error);
-	}
+		FPrimitiveSceneProxy* BuiltProxy = CreateSceneProxy(&Error);
+		check(!BuiltProxy || GetSceneProxy() == BuiltProxy);
+		return BuiltProxy;
+	});
 	if (SceneProxy)
 	{
-		//SceneProxy->SetPrimitiveColor(GetDebugColor());
-		check(GetSceneProxy());
-		FPrimitiveSceneDesc Desc = BuildSceneDesc();
-		Scene->AddPrimitive(&Desc);
-
 		ProxyState = EProxyCreationState::Created;
 
 		NotifyStreamingPrimitiveUpdated();
@@ -297,9 +310,9 @@ void FMassPrimitiveRenderStateHelper::ReleaseRenderState(FMassDestroyRenderState
 
 		check(ProxyState == EProxyCreationState::Created);
 
-		FMassDestroyRenderStateContext::DestroyProxy(Context, GetSceneProxy(), Scene);
-
-		PrimitiveSceneData.SceneProxy = nullptr;
+		// Takes the proxy and its entity out of the scene data: the scene releases the entity as it destroys the proxy's resources, with the
+		// destroy context's batch. The renderer removes the primitive when it consumes the release.
+		FMassDestroyRenderStateContext::DestroyProxy(Context, PrimitiveSceneData, Scene);
 		PrimitiveSceneData.ReleaseHitProxies();
 
 		ProxyState = EProxyCreationState::None;

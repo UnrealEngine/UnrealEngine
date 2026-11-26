@@ -160,8 +160,8 @@ private:
 
 /**
  * Drives the velocity-data primitive lifecycle from the scene change sets:
- * PreSceneUpdate handles removes; PostSceneUpdate registers added primitives and drains the
- * FUpdateOverridePreviousTransformData command queue.
+ * PreSceneUpdate handles removes; PostSceneUpdate registers added primitives and applies the
+ * previous transform overrides and teleports from the primitive state stream.
  */
 class FVelocitySceneExtensionUpdater : public ISceneExtensionUpdater
 {

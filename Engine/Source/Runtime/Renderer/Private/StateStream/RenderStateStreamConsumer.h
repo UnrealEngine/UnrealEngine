@@ -84,6 +84,20 @@ namespace UE::StateStream
 		virtual void PublishProducerTicks(uint32 LaneId, TArray<FPublishedProducerTick>&& Batch) override;
 		//~ End FStateStreamConsumer interface
 
+		/** Makes room for the render data bindings of the entity types EntityTypeIds (GetEntityTypeId), whose streams the scene subscribes to.
+		 *  Render thread, outside any scene update: the per-type arrays only grow here, while no scene extension task reads them. */
+		void AddRenderEntityTypes(TConstArrayView<int32> EntityTypeIds)
+		{
+			for (const int32 TypeId : EntityTypeIds)
+			{
+				if (TypeId >= RenderData.Num())
+				{
+					RenderData.SetNum(TypeId + 1);
+					EntityMapping.SetNum(TypeId + 1);
+				}
+			}
+		}
+
 		/** Bind an entity to the render data allocated for it. PersistentIndex may be INDEX_NONE, which
 		 *  records the entity as seen but still unbound. */
 		template<typename EntityType>
@@ -111,7 +125,8 @@ namespace UE::StateStream
 
 		/** The scene data bound to the entity a walk is visiting, typed as TEntitySceneDataId declares it.
 		 *  Always valid inside a walk, because the gate below admits only entities that have it - except
-		 *  in a created walk, where it is INDEX_NONE by definition. */
+		 *  in a created walk, where it is INDEX_NONE by definition, and in a deleted walk, where it is INDEX_NONE for an entity
+		 *  that left its scene data before its deletion was consumed, or never had any. */
 		template<typename EntityType>
 		typename TEntitySceneDataId<EntityType>::Type GetSceneDataId(const TEntityConsumerContext<EntityType>& Context) const
 		{
@@ -165,13 +180,18 @@ namespace UE::StateStream
 			FEntityQueries::ForeachTaggedEntities<TagType>(WithSceneDataId(VisitFunction));
 		}
 
-		/** The gate TEntityConsumerQueries asks per entity: created walks visit only unbound entities, every
-		 *  other walk only bound ones. Entity types without scene data are not gated. */
+		/** The gate TEntityConsumerQueries asks per entity: created walks visit only unbound entities, deleted walks every entity
+		 *  (one may have left its scene data before its deletion is consumed: check GetSceneDataId), every other walk only bound
+		 *  ones. Entity types without scene data are not gated. */
 		template<typename EntityType>
 		bool IsQueryValid(const TEntityConsumerContext<EntityType>& Context, const EFilterDataState DataState) const
 		{
 			if constexpr (Private::TBindsSceneData<EntityType>::value)
 			{
+				if (DataState == EFilterDataState::Deleted)
+				{
+					return true;
+				}
 				const bool bWantsBound = DataState != EFilterDataState::Created;
 				return (GetRenderIndex<EntityType>(Context.EntityIndex) != INDEX_NONE) == bWantsBound;
 			}
@@ -206,10 +226,12 @@ namespace UE::StateStream
 			}
 		}
 
-		/** Render-side data per entity type, indexed by entity index. */
+		/** Render-side data per entity type, indexed by entity index. One per subscribed entity type (AddRenderEntityTypes), grown only when
+		 *  a subscription is claimed: a type binding its first entity never moves another type's array under a scene extension task reading
+		 *  it (an annotation task while the first primitives bind). */
 		TArray<TArray<FEntityRenderData>> RenderData;
 
-		/** The inverse mapping, per entity type: persistent index -> entity index. */
+		/** The inverse mapping, per entity type: persistent index -> entity index. Sized with RenderData. */
 		TArray<TArray<int32>> EntityMapping;
 	};
 
@@ -222,8 +244,7 @@ namespace UE::StateStream
 			return;
 		}
 
-		RenderData.PadToNumDefaulted(TypeId + 1);
-		EntityMapping.PadToNumDefaulted(TypeId + 1);
+		checkf(RenderData.IsValidIndex(TypeId), TEXT("Entity type %d binds render data without a subscription (AddStateStreams<EntityType>)"), TypeId);
 
 		RenderData[TypeId].PadToNum(EntityIndex + 1, {INDEX_NONE});
 

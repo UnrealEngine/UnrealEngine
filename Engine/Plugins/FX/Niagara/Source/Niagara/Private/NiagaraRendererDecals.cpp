@@ -27,6 +27,7 @@
 #include "RHIUtilities.h"
 #include "SceneInterface.h"
 #include "SceneProxies/DecalSceneProxy.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 
 namespace NiagaraRendererDecalsLocal
 {
@@ -146,8 +147,9 @@ namespace NiagaraRendererDecalsLocal
 			SceneDesc.RenderMatrix = PrimitiveToWorld.ToMatrixWithScale();
 			SceneDesc.AttachmentRootPosition = PrimitiveToWorld.GetLocation();
 			SceneDesc.World = InScene.GetWorld();
+			SceneDesc.SourceTypeId = UE::StateStream::GetSourceTypeId<FDecalPrimitive>();
 
-			InScene.AddPrimitive(&SceneDesc);
+			UE::StateStream::Primitive::CreateSceneProxy(InScene, SceneDesc);
 		}
 
 		/** Removes the primitive from the scene and deletes it on the render thread. Game thread or a concurrent render state task. */
@@ -169,8 +171,13 @@ namespace NiagaraRendererDecalsLocal
 				return;
 			}
 
-			RawPrimitive->Scene->RemovePrimitive(&RawPrimitive->SceneDesc);
+			if (RawPrimitive->SceneData.SceneProxy)
+			{
+				UE::StateStream::Primitive::ReleaseSceneProxy(*RawPrimitive->Scene, RawPrimitive->SceneDesc);
+			}
 			RawPrimitive->Scene->ReleasePrimitive(&RawPrimitive->SceneDesc);
+			// After the remove command queued above, which takes the primitive out at the next scene update (every render starts with one):
+			// nothing reads its scene data before then, whichever tick the entity's release lands in.
 			ENQUEUE_RENDER_COMMAND(FDeleteNiagaraDecalPrimitive)(
 				[RawPrimitive](FRHICommandListBase&)
 				{
@@ -190,15 +197,15 @@ namespace NiagaraRendererDecalsLocal
 
 			TRACE_CPUPROFILER_EVENT_SCOPE(NiagaraDecals::UpdatePrimitiveBounds);
 			SetBounds(InWorldBounds);
-			// The batched end of frame transform update has one slot per component, these primitives are extra.
-			FSceneInterface::FPrimitiveTransformUpdateScope UnbatchedUpdate(nullptr);
-			Scene->UpdatePrimitiveTransform(&SceneDesc);
+			UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc);
 		}
 
 		void WriteGPUInstances(FGPUSceneWriteDelegate&& InWriter)
 		{
 			check(!Settings.bCPUBuiltInstances);
-			Scene->UpdatePrimitiveInstancesFromCompute(&SceneDesc, MoveTemp(InWriter));
+			// Runs at the first scene update after this write, as Main's update queue ran it. The emitter's compute context it reads outlives
+			// it: a deleted emitter's context is only deleted once the next scene render ends (FNiagaraGpuComputeDispatchInterface::DeleteAfterSceneRender).
+			UE::StateStream::Primitive::UpdatePrimitiveInstancesFromCompute(SceneData, MoveTemp(InWriter));
 		}
 
 		void UpdateCPUBuiltInstances(TArray<FDecalInstance>&& InInstances)

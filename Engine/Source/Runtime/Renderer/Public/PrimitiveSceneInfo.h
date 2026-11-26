@@ -267,6 +267,7 @@ private:
 
 	/** Let FScene have direct access to the Id. */
 	friend class FScene;
+	friend class FPrimitiveSceneExtension;
 	// Needed to allow FStaticMeshSceneExtension to call RemoveCachedRayTracingPrimitives.
 	friend class FStaticMeshSceneExtension;
 
@@ -296,6 +297,12 @@ private:
 
 	/** True if the primitive is queued for deletion. */
 	bool bPendingDelete : 1 = false;
+
+	/**
+	 * True once the scene's remove command ran for a release that reached no stream (FPrimitiveSceneExtension::RemoveStreamlessPrimitive):
+	 * if the renderer had not consumed the primitive's creation yet, FPrimitiveSceneExtension deletes it when it does, without adding it.
+	 */
+	bool bStreamlessRemoved : 1 = false;
 
 public:
 	/** Set to true for the primitive to be rendered in the main pass to be visible in a view. */

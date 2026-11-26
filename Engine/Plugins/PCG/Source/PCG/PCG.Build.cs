@@ -34,6 +34,7 @@ namespace UnrealBuildTool.Rules
 					"NavigationSystem",
 					"PCGCompute",
 					"Renderer",
+					"StateStream",
 					"Voronoi",
 					"Json"
 				});

@@ -23,6 +23,7 @@ public class Niagara : ModuleRules
                 "Projects",
                 "Renderer",
                 "SignalProcessing",
+                "StateStream",
                 "TimeManagement",
                 "TraceLog",
             }

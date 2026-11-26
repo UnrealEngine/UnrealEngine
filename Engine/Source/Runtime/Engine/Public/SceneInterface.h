@@ -76,6 +76,7 @@ class FGPUSceneWriteDelegate;
 
 struct FExponentialHeightFogDynamicState;
 struct FPrimitiveSceneDesc;
+struct FPrimitiveProxyRelease;
 struct FInstancedStaticMeshSceneDesc;
 struct FPrimitiveUniformShaderParametersBuilder;
 class FScenePrimitiveDataEngine;
@@ -160,35 +161,8 @@ public:
 	/** Runs the update in its own graph builder and SceneData sync scope; a renderer override can widen what the scope does. */
 	ENGINE_API virtual void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList);
 
-	/** 
-	 * Updates the transform of a primitive which has already been added to the scene. 
-	 * 
-	 * @param Primitive - primitive component to update
-	 */
-	virtual void UpdatePrimitiveTransform(UPrimitiveComponent* Primitive) = 0;
-	virtual void UpdatePrimitiveOcclusionBoundsSlack(UPrimitiveComponent* Primitive, float NewSlack) = 0;
-	virtual void UpdatePrimitiveDrawDistance(UPrimitiveComponent* Primitive, float MinDrawDistance, float MaxDrawDistance, float VirtualTextureMaxDrawDistance) = 0;
-	virtual void UpdateInstanceCullDistance(UPrimitiveComponent* Primitive, float StartCullDistance, float EndCullDistance) = 0;
-	/** Updates primitive attachment state. */
-	virtual void UpdatePrimitiveAttachment(UPrimitiveComponent* Primitive) = 0;
-
-	/**
-	 * Call to notify that an instace proxy update has been queued for the primitive.
-	 *
-	 * @param Primitive - primitive component to update
-	 */
-	virtual void UpdatePrimitiveInstances(UPrimitiveComponent* Primitive) = 0;	
-
-	/** 
-	 * Updates the custom primitive data of a primitive component which has already been added to the scene. 
-	 * 
-	 * @param Primitive - Primitive component to update
-	 */
-	virtual void UpdateCustomPrimitiveData(UPrimitiveComponent* Primitive) = 0;
-	/**
-	 * Updates distance field scene data (transforms, uv scale, self-shadow bias, etc.) but doesn't change allocation in the atlas
-	 */
-	virtual void UpdatePrimitiveDistanceFieldSceneData_GameThread(UPrimitiveComponent* Primitive) {}
+	// A primitive's updates (transform, instances, custom data, culling distances, attachment, distance field) are written to the
+	// primitive state stream: see UE::StateStream::Primitive in StateStream/StateStreamPrimitiveUtils.h.
 
 	/** Finds the  primitive with the associated index into the primitive array. */
 	UE_DEPRECATED(6.0, "Packed index no longer exists, use the other GetPrimitiveSceneInfo variants instead instead.")
@@ -529,21 +503,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) = 0;
 	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) = 0;
 	virtual void ReleasePrimitive(FPrimitiveSceneDesc* Primitive) = 0;
-	virtual void UpdatePrimitiveTransform(FPrimitiveSceneDesc* Primitive) = 0;
 
 	virtual void BatchAddPrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) = 0;
 	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) = 0;
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) = 0;
 
-	virtual void BatchRemovePrimitives(TArray<FPrimitiveSceneProxy*>&& InPrimitives) = 0;
+	/** Removes proxies their producers built, in one batch: releases each one's entity and destroys its resources, then deletes it once the
+	 *  renderer removed the primitive. Use UE::StateStream::Primitive::ReleaseSceneProxies, which opens the write scope off the game thread. */
+	virtual void BatchRemovePrimitives(TArray<FPrimitiveProxyRelease>&& InPrimitives) = 0;
 	
-	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData& CustomPrimitiveData) = 0;
-
-	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) = 0;	
-
-	UE_EXPERIMENTAL(5.6, "Experimental API, scene writing delegate may be internalized in the future.")
-	virtual void UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU) = 0;
-
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) = 0;
 
 	/**
@@ -583,35 +551,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	}
 	virtual void UpdateSceneSettings(AWorldSettings* WorldSettings) {}
-
-	class IPrimitiveTransformUpdater
-	{
-	public:
-		virtual ~IPrimitiveTransformUpdater() = default;
-
-		ENGINE_API static IPrimitiveTransformUpdater* SetInstanceTLS(IPrimitiveTransformUpdater* Instance);
-		ENGINE_API static IPrimitiveTransformUpdater* GetInstanceTLS();
-	};
-
-	class FPrimitiveTransformUpdateScope
-	{
-	public:
-		explicit FPrimitiveTransformUpdateScope(IPrimitiveTransformUpdater* Updater)
-		{
-			PreviousUpdater = IPrimitiveTransformUpdater::SetInstanceTLS(Updater);
-		}
-
-		~FPrimitiveTransformUpdateScope()
-		{
-			IPrimitiveTransformUpdater::SetInstanceTLS(PreviousUpdater);
-		}
-
-	private:
-		IPrimitiveTransformUpdater* PreviousUpdater;
-	};
-
-	virtual IPrimitiveTransformUpdater* CreatePrimitiveTransformUpdater(int32 MaxPrimitives) { return nullptr; }
-	virtual void UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* Updater) {}
 
 	/**
 	* Gets the GPU Skin Cache system associated with the scene.

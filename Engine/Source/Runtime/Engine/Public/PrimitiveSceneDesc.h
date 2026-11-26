@@ -44,7 +44,10 @@ struct FPrimitiveSceneDesc
 	FVector AttachmentRootPosition;
 
 	UObject* PrimitiveUObject = nullptr;
-	
+
+	/** State stream source type of the primitive's entity, set by UE::StateStream::Primitive::CreateSceneProxy from the producer's class (see StateStreamSceneProxyUtils.h) */
+	int32 SourceTypeId = 0;
+
 	// @todo: Possibly add uninitialized FStrings in this object to allow overriding the name without having a corresponding UObject
 	FString GetFullName() { return PrimitiveUObject->GetFullName(); }
 	FString GetName() { return PrimitiveUObject->GetName(); }

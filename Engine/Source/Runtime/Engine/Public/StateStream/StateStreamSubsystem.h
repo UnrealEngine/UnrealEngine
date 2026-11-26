@@ -39,8 +39,10 @@ public:
 
 	/** Close the game tick and reopen a new one in order not to miss any state stream updates. A stream
 	 *  at its retained-tick cap keeps the tick open instead (fused) until its consumer catches up. No-op
-	 *  outside Initialize/Deinitialize. */
-	UE_API void SubmitProducerTicks();
+	 *  outside Initialize/Deinitialize. Returns the producer's tick lock, still held (empty without a seal): ENQUEUE_SCENE_UPDATE keeps it
+	 *  until its scene update is enqueued, so a write off the game thread to the next tick (a release and its remove command) comes after.
+	 *  Released from closed (AutoRTFM) code (see FStateStreamProducer::SealProducerTick). */
+	UE_API UE::StateStream::FProducerTickLock SubmitProducerTicks();
 
 	/** This world's game-lane producer: what creates entities and opens/closes its ticks. Null before
 	 *  Initialize and after Deinitialize. Reach it through UE::StateStream::GetGameProducer(World). */

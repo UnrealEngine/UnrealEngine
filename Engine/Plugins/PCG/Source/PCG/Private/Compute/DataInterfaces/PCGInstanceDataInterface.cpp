@@ -28,6 +28,7 @@
 #include "RHIResources.h"
 #include "RHIStaticStates.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
@@ -482,14 +483,11 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 #if UE_BUILD_SHIPPING
 			const bool bTriggerCapture = false;
 #else
+			// Counted down once the writer is written below: a retry doesn't use up the dispatch.
 			const bool bTriggerCapture = (PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex > 0);
-			PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex - 1, 0);
 #endif // UE_BUILD_SHIPPING
 
-			FPrimitiveSceneDesc PrimitiveSceneDesc;
-			PrimitiveSceneDesc.SceneProxy = SceneProxy;
-
-			Scene->UpdatePrimitiveInstancesFromCompute(&PrimitiveSceneDesc, FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, PrimitiveNumInstances, CumulativeInstanceCount, Seed, bTriggerCapture, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, InstanceSkinningDataExported, NumInstanceSlots=NumInstanceSlots](FRDGBuilder& InGraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+			FGPUSceneWriteDelegate GPUSceneWriter = FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, PrimitiveNumInstances, CumulativeInstanceCount, Seed, bTriggerCapture, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, InstanceSkinningDataExported, NumInstanceSlots=NumInstanceSlots](FRDGBuilder& InGraphBuilder, const FGPUSceneWriteDelegateParams& Params)
 			{
 				RDG_EVENT_SCOPE(InGraphBuilder, "SceneComputeUpdateInterface->EnqueueUpdate");
 				check(Params.PersistentPrimitiveId != (uint32)INDEX_NONE);
@@ -535,7 +533,22 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 				const FIntVector WrappedGroupCount = FComputeShaderUtils::GetGroupCountWrapped(FMath::DivideAndRoundUp<int>(PrimitiveNumInstances, FPCGSceneWriterCS::NumThreadsPerGroup));
 
 				FComputeShaderUtils::AddPass(InGraphBuilder, RDG_EVENT_NAME("PCGWriteInstanceData"), ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, Shader, Parameters, WrappedGroupCount);
-			}));
+			});
+
+			// Through the primitive's state stream entity, from the primitive info its factory owns: none yet while the proxy waits for its add
+			// (a FastGeo proxy an async render state job is adding).
+			const bool bWritten = Factory->WritePrimitiveInfo(PrimitiveIndex, [&GPUSceneWriter](const FPrimitiveSceneInfoData& PrimitiveInfo)
+			{
+				UE::StateStream::Primitive::UpdatePrimitiveInstancesFromCompute(PrimitiveInfo, MoveTemp(GPUSceneWriter));
+			});
+			if (!bWritten)
+			{
+				UE_LOGF(LogPCG, Verbose, "Scene proxy not added yet, retrying next frame.");
+				return true;
+			}
+#if !UE_BUILD_SHIPPING
+			PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex - 1, 0);
+#endif // !UE_BUILD_SHIPPING
 
 			CumulativeInstanceCount += PrimitiveNumInstances;
 		}

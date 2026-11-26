@@ -150,6 +150,9 @@ public:
 	FMassStaticMeshRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const FMassRenderStaticMeshFragment& RenderStaticMeshFragment);
 	virtual ~FMassStaticMeshRenderStateHelper() = default;
 
+	/** Source type of the helper's primitive state stream entity: this class. */
+	virtual int32 GetEntitySourceTypeId() const override;
+
 	// StaticMesh Fragments helpers
 	const FMassRenderStaticMeshFragment& GetRenderStaticMeshFragment() const;
 	FMassRenderStaticMeshFragment& GetMutableRenderStaticMeshFragment();

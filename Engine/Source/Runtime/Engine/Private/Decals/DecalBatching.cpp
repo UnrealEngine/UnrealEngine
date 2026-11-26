@@ -6,6 +6,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "RenderingThread.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 
 namespace UE::Decal::Batching
 {
@@ -177,8 +178,9 @@ void FDecalPrimitive::Register(FDecalSceneProxy* InProxy, FBoxSphereBounds const
 	SceneDesc.AttachmentRootPosition = InPrimitiveToWorld.GetOrigin();
 	SceneDesc.PrimitiveUObject = InOwnerInfo.PrimitiveUObject;
 	SceneDesc.World = Scene->GetWorld();
+	SceneDesc.SourceTypeId = UE::StateStream::GetSourceTypeId<FDecalPrimitive>();
 
-	Scene->AddPrimitive(&SceneDesc);
+	UE::StateStream::Primitive::CreateSceneProxy(*Scene, SceneDesc);
 	UE::Decal::Batching::Private::GNumLiveDecalPrimitives.Increment();
 }
 
@@ -191,12 +193,14 @@ void FDecalPrimitive::RemoveAndDelete(FDecalPrimitive* InPrimitive)
 
 	if (InPrimitive->SceneData.SceneProxy && InPrimitive->Scene)
 	{
-		InPrimitive->Scene->RemovePrimitive(&InPrimitive->SceneDesc);
+		UE::StateStream::Primitive::ReleaseSceneProxy(*InPrimitive->Scene, InPrimitive->SceneDesc);
 		InPrimitive->Scene->ReleasePrimitive(&InPrimitive->SceneDesc);
 		UE::Decal::Batching::Private::GNumLiveDecalPrimitives.Decrement();
 	}
 
-	// The render thread releases the primitive before it runs this, the primitive scene info data must outlive that.
+	// The render thread releases the primitive before it runs this, the primitive scene info data must outlive that. The remove command
+	// queued above takes the primitive out at the next scene update, which every render starts with, and nothing reads its scene data
+	// before then: the owner may go once that command ran, whichever tick the entity's release lands in.
 	ENQUEUE_RENDER_COMMAND(FDeleteDecalPrimitive)(
 		[InPrimitive](FRHICommandListBase&)
 		{
@@ -216,7 +220,7 @@ void FDecalPrimitive::UpdateTransform(FTransform const& InTransformWithDecalScal
 	SceneDesc.RenderMatrix = DecalToWorld;
 	SceneDesc.AttachmentRootPosition = PrimitiveOrigin;
 	SceneDesc.Bounds = SceneDesc.LocalBounds.TransformBy(DecalToWorld);
-	Scene->UpdatePrimitiveTransform(&SceneDesc);
+	UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc);
 }
 
 void FDecalPrimitive::UpdateInstances(const int32 InFirstInstance, TArray<FDecalInstance>&& InInstances)
@@ -234,7 +238,7 @@ void FDecalPrimitive::UpdateInstances(const int32 InFirstInstance, TArray<FDecal
 		}
 		// The decal transform is the primitive transform.
 		InInstances[0].LocalToPrimitive = FMatrix44f::Identity;
-		FDecalSceneProxy::UpdateInstances(*Scene, SceneDesc, 0, MoveTemp(InInstances));
+		FDecalSceneProxy::UpdateInstances(*Scene, SceneDesc,0, MoveTemp(InInstances));
 		return;
 	}
 
@@ -272,10 +276,10 @@ void FDecalPrimitive::UpdateInstances(const int32 InFirstInstance, TArray<FDecal
 		SceneDesc.Bounds = SceneDesc.LocalBounds.TransformBy(SceneDesc.RenderMatrix);
 	}
 
-	FDecalSceneProxy::UpdateInstances(*Scene, SceneDesc, InFirstInstance, MoveTemp(InInstances));
+	FDecalSceneProxy::UpdateInstances(*Scene, SceneDesc,InFirstInstance, MoveTemp(InInstances));
 
 	if (bGrow)
 	{
-		Scene->UpdatePrimitiveTransform(&SceneDesc);
+		UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc);
 	}
 }

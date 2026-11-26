@@ -46,6 +46,7 @@ public class Component : ModuleRules
 				"Niagara",
 				"RenderCore",
 				"RHI",
+				"StateStream",
 				"StaticMeshDescription",
 				"TypedElementFramework",
 				"UIFramework",

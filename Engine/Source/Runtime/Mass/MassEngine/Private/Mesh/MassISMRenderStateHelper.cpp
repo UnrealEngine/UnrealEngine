@@ -10,6 +10,7 @@
 #include "NaniteSceneProxy.h"
 #include "RenderingThread.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "StaticMeshComponentLODInfo.h"
 
 namespace UE::MassEngine::Mesh
@@ -224,7 +225,7 @@ void FMassISMRenderStateHelper::UpdateInstances()
 	// Notify the renderer that instance data changed. UpdatePrimitiveInstances enqueues its work
 	// after the mutation command above, so the GPU re-upload reads post-mutation buffers.
 	FPrimitiveSceneDesc Desc = BuildSceneDesc();
-	Scene->UpdatePrimitiveInstances(&Desc);
+	UE::StateStream::Primitive::UpdatePrimitiveInstances(*Scene, &Desc);
 }
 
 FPrimitiveSceneProxy* FMassISMRenderStateHelper::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, const bool bCreateNanite)
@@ -365,4 +366,9 @@ const FStaticMeshSceneProxyDesc& FMassISMRenderStateHelper::GetStaticMeshScenePr
 	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
 	checkf(RenderISMFragment.InstancedStaticMeshSceneProxyDesc, TEXT("Expecting a valid scene proxy desc"));
 	return *RenderISMFragment.InstancedStaticMeshSceneProxyDesc;
+}
+
+int32 FMassISMRenderStateHelper::GetEntitySourceTypeId() const
+{
+	return UE::StateStream::GetSourceTypeId<FMassISMRenderStateHelper>();
 }

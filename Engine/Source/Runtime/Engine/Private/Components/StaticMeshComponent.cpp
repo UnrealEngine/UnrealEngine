@@ -13,6 +13,7 @@
 #include "RenderingThread.h"
 #include "UObject/ObjectSaveContext.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "UObject/Package.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/FortniteSeasonBranchObjectVersion.h"
@@ -2640,7 +2641,7 @@ void UStaticMeshComponent::SetDistanceFieldSelfShadowBias(float NewValue)
 		});
 
 		// Queue an update to GPU data
-		GetScene()->UpdatePrimitiveDistanceFieldSceneData_GameThread(this);
+		UE::StateStream::Primitive::UpdatePrimitiveDistanceFieldSceneData(GetSceneData());
 	}
 }
 

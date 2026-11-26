@@ -146,7 +146,7 @@ public:
 				continue;
 			}
 			
-			// Remove primitive associations
+			// Remove primitive associations, by the scene info's copy of the id: the owner may have freed the scene data by now
 			for (FMaterialCacheVirtualTextureRenderProxy* MaterialCacheProxy : Proxy->MaterialCacheRenderProxies)
 			{
 				if (ensure(MaterialCacheProxy))
@@ -154,12 +154,12 @@ public:
 					// Remove from tag provider
 					TagProvider.Unregister(
 						Scene.GetRenderScene(),
-						PrimitiveSceneInfo->GetSceneData()->PrimitiveSceneId, 
+						PrimitiveSceneInfo->PrimitiveComponentId,
 						MaterialCacheProxy->Allocation
 					);
 					
 					FMaterialCacheAllocationSceneData& SceneData = Data.AllocationSceneDataMap.FindOrAdd(MaterialCacheProxy->Allocation);
-					SceneData.Primitives.Remove(PrimitiveSceneInfo->GetSceneData()->PrimitiveSceneId);
+					SceneData.Primitives.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
 				}
 			}
 

@@ -25,6 +25,7 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "SkeletalRenderNanite.h"
 #include "SkeletalRenderGPUSkin.h"
 #include "SkinningDefinitions.h"
@@ -706,13 +707,13 @@ void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 			if (InstanceDataManager.FlushChanges(GetComponentDesc(SceneProxy->GetScene().GetShaderPlatform())))
 			{
 				UpdateBounds();
-				GetWorld()->Scene->UpdatePrimitiveInstances(this);
+				UE::StateStream::Primitive::UpdatePrimitiveInstances(*GetWorld()->Scene, this);
 			}
 		}
 		else
 		{
 			UpdateBounds();
-			GetWorld()->Scene->AddPrimitive(this);
+			UE::StateStream::Primitive::CreateSceneProxy(*GetWorld()->Scene, this);
 		}
 	}
 }
@@ -1465,7 +1466,7 @@ void UInstancedSkinnedMeshComponent::SetCullDistances(int32 StartCullDistance, i
 
 		if (GetScene() && SceneProxy)
 		{
-			GetScene()->UpdateInstanceCullDistance(this, StartCullDistance, EndCullDistance);
+			UE::StateStream::Primitive::UpdateInstanceCullDistance(GetSceneData(), StartCullDistance, EndCullDistance);
 		}
 	}
 }

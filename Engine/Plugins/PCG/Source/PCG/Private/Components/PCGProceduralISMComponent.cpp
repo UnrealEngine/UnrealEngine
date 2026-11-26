@@ -18,6 +18,7 @@
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "StaticMeshSceneProxyDesc.h"
 #include "Algo/Compare.h"
 #include "Components/PrimitiveComponent.h"
@@ -392,7 +393,7 @@ void UPCGProceduralISMComponent::SetCullDistances(int32 InStartCullDistance, int
 
 		if (GetScene() && SceneProxy)
 		{
-			GetScene()->UpdateInstanceCullDistance(this, InStartCullDistance, InEndCullDistance);
+			UE::StateStream::Primitive::UpdateInstanceCullDistance(GetSceneData(), InStartCullDistance, InEndCullDistance);
 		}
 	}
 }
@@ -405,7 +406,7 @@ void UPCGProceduralISMComponent::SetMinDrawDistance(int32 InMinDrawDistance)
 
 		if (GetScene() && SceneProxy)
 		{
-			GetScene()->UpdatePrimitiveDrawDistance(this, InMinDrawDistance, /*MaxDrawDistance=*/0, /*VirtualTextureMaxDrawDistance=*/0);
+			UE::StateStream::Primitive::UpdatePrimitiveDrawDistance(GetSceneData(), InMinDrawDistance, /*MaxDrawDistance=*/0, /*VirtualTextureMaxDrawDistance=*/0);
 		}
 	}
 }

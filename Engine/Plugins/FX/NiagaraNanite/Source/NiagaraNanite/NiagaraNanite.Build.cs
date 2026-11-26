@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"SlateCore",
 					"Projects",
+					"StateStream",
 				
 					// Data interface dependencies
 					"Niagara",

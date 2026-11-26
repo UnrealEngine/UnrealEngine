@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "Module/AnimNextModuleInstance.h"
 
 namespace UE::UAF::Debug
@@ -161,9 +162,11 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 	SceneDesc.Bounds = FBoxSphereBounds(FVector::ZeroVector, FVector::OneVector, 1.f);
 	SceneDesc.LocalBounds = SceneDesc.Bounds;
 
+	SceneDesc.SourceTypeId = UE::StateStream::GetSourceTypeId<FDebugDraw>();
+
 	Scene = InOwner->GetWorld()->Scene;
 
-	Scene->AddPrimitive(&SceneDesc);
+	UE::StateStream::Primitive::CreateSceneProxy(*Scene, SceneDesc);
 	bIsRegistered = true;
 }
 
@@ -185,7 +188,7 @@ void FDebugDraw::RemovePrimitive()
 		return;
 	}
 
-	Scene->RemovePrimitive(&SceneDesc);
+	UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, SceneDesc);
 	bIsRegistered = false;
 
 	// Delete the scene info data on the RT as we no longer own it
@@ -208,8 +211,9 @@ void FDebugDraw::Draw()
 	// Recalc bounds according to what we need to draw
 	CalcBounds();
 
-	// Update the primitive transform/bounds
-	Scene->UpdatePrimitiveTransform(&SceneDesc);
+	// Update the primitive transform/bounds. From an any-thread module event too: the helper opens the write scope. Snapped: the draw
+	// instructions are in world space and replaced below, so the bounds must not blend from the previous draw's.
+	UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc, /*bSnapTransform*/ true);
 
 	// Move ownership of the draw interface to the RT
 	ENQUEUE_RENDER_COMMAND(AnimNextDebugDraw)([bIsEnabled = bIsEnabled, SceneProxy = SceneProxy, DrawInterface = MoveTemp(DrawInterface)](FRHICommandList& RHICmdList) mutable

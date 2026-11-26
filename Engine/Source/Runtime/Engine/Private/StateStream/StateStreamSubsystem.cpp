@@ -67,13 +67,13 @@ void UStateStreamSubsystem::Deinitialize()
 
 bool UStateStreamSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const
 {
-	// EWorldType::None and Inactive too: such a world can still have a renderer scene, and its lights only reach it through the
+	// EWorldType::None and Inactive too: such a world can still have a renderer scene, and its lights and primitives only reach it through the
 	// stream. An inactive editor world keeps its subsystems when the editor opens it, so it needs the stream from the start.
 	return Super::DoesSupportWorldType(WorldType) || WorldType == EWorldType::None || WorldType == EWorldType::Inactive
 		|| WorldType == EWorldType::EditorPreview || WorldType == EWorldType::GamePreview || WorldType == EWorldType::GameRPC;
 }
 
-void UStateStreamSubsystem::SubmitProducerTicks()
+UE::StateStream::FProducerTickLock UStateStreamSubsystem::SubmitProducerTicks()
 {
 	// The collection only drops this subsystem after every Deinitialize has run, so a scene update issued
 	// during that teardown still finds it, with the producer already gone.
@@ -87,10 +87,11 @@ void UStateStreamSubsystem::SubmitProducerTicks()
 		World->WaitForEndOfFrameUpdateTasks();
 
 		// Closing the tick hands the snapshot to whatever consumer reads the producer's lane, and moves its
-		// interpolation target to this tick's time.
-		GameProducer->EndProducerTick(World->GetTimeSeconds());
-		GameProducer->BeginProducerTick();
+		// interpolation target to this tick's time. Waits for the write scopes in flight: async render state jobs, and the synchronous
+		// end-of-frame workers when the game thread seals from its own end-of-frame work (re-entered while a render update waits on a resource).
+		return GameProducer->SealProducerTick(World->GetTimeSeconds());
 	}
+	return UE::StateStream::FProducerTickLock();
 }
 
 UE::StateStream::IStateStream* UStateStreamSubsystem::InternalGetStateStream(const uint32 InterfaceId) const

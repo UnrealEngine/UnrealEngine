@@ -5,6 +5,7 @@
 #include "Decals/DecalBatching.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 
 FMassDestroyRenderStateContext::FMassDestroyRenderStateContext(const TNotNull<FSceneInterface*> InScene)
 	: Scene(InScene)
@@ -17,51 +18,54 @@ FMassDestroyRenderStateContext::~FMassDestroyRenderStateContext()
 }
 
 template <>
-TArray<FPrimitiveSceneProxy*>& FMassDestroyRenderStateContext::GetBatch<FPrimitiveSceneProxy>()
+TArray<FPrimitiveProxyRelease>& FMassDestroyRenderStateContext::GetBatch<FPrimitiveProxyRelease>()
 {
-	return PrimitiveSceneProxies;
+	return PrimitiveProxyReleases;
 }
 
 template <>
-TArray<FDecalPrimitive*>& FMassDestroyRenderStateContext::GetBatch<FDecalPrimitive>()
+TArray<FDecalPrimitive*>& FMassDestroyRenderStateContext::GetBatch<FDecalPrimitive*>()
 {
 	return DecalPrimitives;
 }
 
-void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FPrimitiveSceneProxy*>&& InProxies)
+void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FPrimitiveProxyRelease>&& InEntries)
 {
-	InScene->BatchRemovePrimitives(MoveTemp(InProxies));
+	// The scene releases the entities and destroys the proxies' resources in one write scope.
+	UE::StateStream::Primitive::ReleaseSceneProxies(*InScene, MoveTemp(InEntries));
 }
 
-void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FDecalPrimitive*>&& InProxies)
+void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FDecalPrimitive*>&& InEntries)
 {
-	for (FDecalPrimitive* Primitive : InProxies)
+	for (FDecalPrimitive* Primitive : InEntries)
 	{
 		FDecalPrimitive::RemoveAndDelete(Primitive);
 	}
 }
 
-template <typename TProxy>
-void FMassDestroyRenderStateContext::DestroyProxyInternal(FMassDestroyRenderStateContext* InContext, TProxy* InProxy, FSceneInterface* InScene)
+template <typename TEntry>
+void FMassDestroyRenderStateContext::DestroyProxyInternal(FMassDestroyRenderStateContext* InContext, TEntry&& InEntry, FSceneInterface* InScene)
 {
 	check(InScene);
-	check(InProxy);
 
 	if (InContext)
 	{
 		checkf(InScene == InContext->Scene, TEXT("Expecting the scene to match the context one"));
-		InContext->GetBatch<TProxy>().Add(InProxy);
+		InContext->GetBatch<TEntry>().Add(MoveTemp(InEntry));
 	}
 	else
 	{
-		RemoveBatch(InScene, TArray<TProxy*>{ InProxy });
+		// Built by Add: an initializer list copies, and a primitive's entry holds a move-only entity handle.
+		TArray<TEntry> Batch;
+		Batch.Add(MoveTemp(InEntry));
+		RemoveBatch(InScene, MoveTemp(Batch));
 	}
 }
 
-template <typename TProxy>
+template <typename TEntry>
 void FMassDestroyRenderStateContext::ProcessBatch()
 {
-	TArray<TProxy*>& Batch = GetBatch<TProxy>();
+	TArray<TEntry>& Batch = GetBatch<TEntry>();
 	if (!Batch.IsEmpty())
 	{
 		RemoveBatch(Scene, MoveTemp(Batch));
@@ -71,16 +75,18 @@ void FMassDestroyRenderStateContext::ProcessBatch()
 
 void FMassDestroyRenderStateContext::Process()
 {
-	ProcessBatch<FPrimitiveSceneProxy>();
-	ProcessBatch<FDecalPrimitive>();
+	ProcessBatch<FPrimitiveProxyRelease>();
+	ProcessBatch<FDecalPrimitive*>();
 }
 
-void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy, FSceneInterface* InScene)
+void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneInfoData& InSceneData, FSceneInterface* InScene)
 {
-	DestroyProxyInternal(InContext, InPrimitiveSceneProxy, InScene);
+	check(InSceneData.SceneProxy);
+	DestroyProxyInternal(InContext, UE::StateStream::Primitive::TakeProxyRelease(InSceneData), InScene);
 }
 
 void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FDecalPrimitive* InDecalPrimitive, FSceneInterface* InScene)
 {
-	DestroyProxyInternal(InContext, InDecalPrimitive, InScene);
+	check(InDecalPrimitive);
+	DestroyProxyInternal(InContext, MoveTemp(InDecalPrimitive), InScene);
 }

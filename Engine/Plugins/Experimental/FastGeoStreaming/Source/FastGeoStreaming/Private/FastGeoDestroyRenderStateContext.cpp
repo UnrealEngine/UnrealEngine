@@ -4,6 +4,7 @@
 #include "Decals/DecalBatching.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 
 FFastGeoDestroyRenderStateContext::FFastGeoDestroyRenderStateContext(FSceneInterface* InScene)
 	: Scene(InScene)
@@ -12,9 +13,11 @@ FFastGeoDestroyRenderStateContext::FFastGeoDestroyRenderStateContext(FSceneInter
 
 FFastGeoDestroyRenderStateContext::~FFastGeoDestroyRenderStateContext()
 {
-	if (!PrimitiveSceneProxies.IsEmpty())
+	if (!PrimitiveProxyReleases.IsEmpty())
 	{
-		Scene->BatchRemovePrimitives(MoveTemp(PrimitiveSceneProxies));
+		// The scene's remove command destroys the resources and takes the primitives out at the next scene update, whichever tick the
+		// releases land in: no scene update sees a primitive whose resources are gone.
+		UE::StateStream::Primitive::ReleaseSceneProxies(*Scene, MoveTemp(PrimitiveProxyReleases));
 	}
 	for (FDecalPrimitive* DecalPrimitive : DecalPrimitives)
 	{
@@ -22,18 +25,18 @@ FFastGeoDestroyRenderStateContext::~FFastGeoDestroyRenderStateContext()
 	}
 }
 
-void FFastGeoDestroyRenderStateContext::DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy, FSceneInterface* InScene)
+void FFastGeoDestroyRenderStateContext::DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FPrimitiveSceneInfoData& InSceneData, FSceneInterface* InScene)
 {
 	check(InScene);
-	check(InPrimitiveSceneProxy);
+	check(InSceneData.SceneProxy);
 
 	if (InContext)
 	{
-		InContext->PrimitiveSceneProxies.Add(InPrimitiveSceneProxy);
+		InContext->PrimitiveProxyReleases.Add(UE::StateStream::Primitive::TakeProxyRelease(InSceneData));
 	}
 	else
 	{
-		InScene->BatchRemovePrimitives({ InPrimitiveSceneProxy });
+		UE::StateStream::Primitive::ReleaseSceneProxy(*InScene, InSceneData);
 	}
 }
 

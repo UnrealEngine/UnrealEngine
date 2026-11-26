@@ -11,6 +11,7 @@
 #include "StateStream/StateStreamSubsystem.h"
 #include "StateStream/StateStreamTypes.h"
 #include "StateStreamManager.h"
+#include "StateStreamProducer.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE::StateStream
@@ -61,25 +62,53 @@ namespace UE::StateStream
 			return Element.Key; // element is a TMap pair keyed by the scene pointer
 		}
 
+		/** What an ENQUEUE_SCENE_UPDATE sealed: the producers' tick locks, held until its scene update is enqueued, or from closed
+		 *  (AutoRTFM) code the subsystems to seal at commit, where the enqueue goes too */
+		struct FSceneTickLocks
+		{
+			/** Seals Subsystem's producer now, or at commit from closed code: an abort then seals nothing, and the seal comes just
+			 *  before the enqueue, under the tick lock, as outside a transaction */
+			void SealSubsystemTicks(UStateStreamSubsystem& Subsystem)
+			{
+				if (AutoRTFM::IsClosed())
+				{
+					CommitSubsystems.Add(&Subsystem);
+				}
+				else
+				{
+					TickLocks.Add(Subsystem.SubmitProducerTicks());
+				}
+			}
+
+			/** The sealed producers' tick locks */
+			TArray<FProducerTickLock, TInlineAllocator<1>> TickLocks;
+
+			/** The subsystems to seal at commit */
+			TArray<TWeakObjectPtr<UStateStreamSubsystem>, TInlineAllocator<1>> CommitSubsystems;
+		};
+
 		/** ENQUEUE_SCENE_UPDATE overload for a single scene pointer. Templated so this header only needs a
 		 *  forward declaration of FSceneInterface. */
 		template<typename SceneType, typename = decltype(std::declval<SceneType*>()->GetWorld())>
-		inline void CloseScenesTicks(SceneType* Scene)
+		inline FSceneTickLocks CloseScenesTicks(SceneType* Scene)
 		{
+			FSceneTickLocks TickLocks;
 			if (UWorld* World = Scene ? Scene->GetWorld() : nullptr)
 			{
 				if (UStateStreamSubsystem* Subsystem = World->GetSubsystem<UStateStreamSubsystem>())
 				{
-					Subsystem->SubmitProducerTicks();
+					TickLocks.SealSubsystemTicks(*Subsystem);
 				}
 			}
+			return TickLocks;
 		}
 
 		/** ENQUEUE_SCENE_UPDATE implementation: submit the current tick once per distinct world in Scenes, a
 		 *  range of scene pointers or of pairs keyed by one. The dedup is per call; several calls per frame are expected. */
 		template<typename SceneRangeType>
-		inline void CloseScenesTicks(const SceneRangeType& Scenes)
+		inline FSceneTickLocks CloseScenesTicks(const SceneRangeType& Scenes)
 		{
+			FSceneTickLocks TickLocks;
 			TSet<UWorld*> SeenWorlds;
 			for (auto&& Element : Scenes)
 			{
@@ -96,24 +125,70 @@ namespace UE::StateStream
 					{
 						if (UStateStreamSubsystem* Subsystem = World->GetSubsystem<UStateStreamSubsystem>())
 						{
-							Subsystem->SubmitProducerTicks();
+							TickLocks.SealSubsystemTicks(*Subsystem);
 						}
 					}
 				}
 			}
+			return TickLocks;
 		}
 
-		/** ENQUEUE_SCENE_UPDATE implementation: enqueue the render-thread body inside an FSceneUpdateScope. */
+		/**
+		 * ENQUEUE_SCENE_UPDATE implementation: enqueues the render-thread body inside an FSceneUpdateScope, with the sealed producers' tick
+		 * locks held until it is in the queue. A write scope off the game thread then lands in the next tick only after the enqueue, with
+		 * the render commands it enqueues: a release and its remove command reach the same scene update. From closed (AutoRTFM) code
+		 * the seal and the enqueue both run at commit, in that order and under the tick locks; an abort runs neither.
+		 */
 		template<typename TagType>
-		void EnqueueSceneUpdate(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function)
+		class TSceneUpdateEnqueuer
 		{
-			FRenderCommandDispatcher::Enqueue<TagType>(
-				[Function = MoveTemp(Function)](FRHICommandListImmediate& RHICmdList) mutable
+		public:
+			explicit TSceneUpdateEnqueuer(FSceneTickLocks&& InTickLocks)
+			:	TickLocks(MoveTemp(InTickLocks))
+			{
+			}
+
+			/** Enqueues Function, then lets the tick locks go. From closed code, seals and enqueues at commit. */
+			void operator()(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function)
+			{
+				if (AutoRTFM::IsClosed())
 				{
-					FSceneUpdateScope SceneUpdateScope;
-					Function(RHICmdList);
-				});
-		}
+					// A TUniqueFunction can't move into a commit handler, which is copied: shared instead, as FRenderCommandDispatcher does
+					AutoRTFM::OnCommit([CommitSubsystems = MoveTemp(TickLocks.CommitSubsystems),
+						SharedFunction = MakeShared<TUniqueFunction<void(FRHICommandListImmediate&)>>(MoveTemp(Function))]()
+					{
+						FSceneTickLocks CommitLocks;
+						for (const TWeakObjectPtr<UStateStreamSubsystem>& CommitSubsystem : CommitSubsystems)
+						{
+							if (UStateStreamSubsystem* Subsystem = CommitSubsystem.Get())
+							{
+								CommitLocks.SealSubsystemTicks(*Subsystem);
+							}
+						}
+						EnqueueSceneUpdate(MoveTemp(*SharedFunction));
+					});
+					return;
+				}
+
+				EnqueueSceneUpdate(MoveTemp(Function));
+				TickLocks.TickLocks.Reset();
+			}
+
+		private:
+			/** Enqueues the render-thread body inside an FSceneUpdateScope */
+			static void EnqueueSceneUpdate(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function)
+			{
+				FRenderCommandDispatcher::Enqueue<TagType>(
+					[Function = MoveTemp(Function)](FRHICommandListImmediate& RHICmdList) mutable
+					{
+						FSceneUpdateScope SceneUpdateScope;
+						Function(RHICmdList);
+					});
+			}
+
+			/** The sealed producers' tick locks, held until the enqueue, or the subsystems to seal at commit */
+			FSceneTickLocks TickLocks;
+		};
 	}
 
 	/** This world's game-lane producer, or null when the world has no state stream subsystem (or it is
@@ -212,7 +287,10 @@ UE::StateStream::Private::EnqueueQueryUpdate<#Name, UE_JOIN(FRenderCommandTag_, 
  * Before the command is enqueued, this seals the state-stream game tick on the game thread for every
  * distinct world referenced by Scenes: the currently open game tick is closed and a new one opened, so
  * all game-thread writes that preceded this enqueue are published before the render thread consumes
- * them in FScene::Update. Game thread only, since sealing advances the game thread's producer tick.
+ * them in FScene::Update. Game thread only, since sealing advances the game thread's producer tick. The sealed producers' tick locks
+ * are held until the command is enqueued, so a write scope off the game thread (a release and its remove command) lands either in the
+ * sealed tick or after the command: every scene update after a primitive's remove command consumes its release. From closed
+ * (AutoRTFM) code the seal and the enqueue both run at commit, in that order and under the tick locks; an abort runs neither.
  *
  *   Name   - render command name (as for ENQUEUE_RENDER_COMMAND).
  *   Scenes - a single scene pointer, or a named forward-iterable range of them (a TArray<FSceneInterface*>,
@@ -227,5 +305,4 @@ UE::StateStream::Private::EnqueueQueryUpdate<#Name, UE_JOIN(FRenderCommandTag_, 
 #define ENQUEUE_SCENE_UPDATE(Name, Scenes) \
 DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, Name, __LINE__), Name) \
 check(IsInGameThread()); \
-UE::StateStream::Private::CloseScenesTicks(Scenes); \
-UE::StateStream::Private::EnqueueSceneUpdate<UE_JOIN(FRenderCommandTag_, Name, __LINE__)>
+UE::StateStream::Private::TSceneUpdateEnqueuer<UE_JOIN(FRenderCommandTag_, Name, __LINE__)>{ UE::StateStream::Private::CloseScenesTicks(Scenes) }

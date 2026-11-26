@@ -27,6 +27,7 @@ public:
 	}
 
 	virtual FPrimitiveSceneProxy* GetSceneProxy(int32 InPrimitiveIndex) const override;
+	virtual bool WritePrimitiveInfo(int32 InPrimitiveIndex, TFunctionRef<void(const FPrimitiveSceneInfoData&)> InWrite) const override;
 	virtual bool IsPrimitiveValid(int32 InPrimitiveIndex) const override
 	{
 		return Components.IsValidIndex(InPrimitiveIndex) && Components[InPrimitiveIndex].IsValid();

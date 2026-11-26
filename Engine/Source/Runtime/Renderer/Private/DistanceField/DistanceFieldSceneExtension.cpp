@@ -4,6 +4,7 @@
 #include "ScenePrivate.h"
 #include "DistanceFieldLightingShared.h"
 #include "DistanceFieldAmbientOcclusion.h"
+#include "PrimitiveSceneExtension.h"
 #include "ScenePrimitiveUpdates.h"
 #include "RHI.h"
 #include "DistanceFieldAtlas.h"
@@ -160,14 +161,14 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 		auto PendingUpdateRW = Extension->PendingUpdatePrimitives.GetWriteView();
 		auto PendingRemoveRW = Extension->PendingRemovePrimitives.GetWriteView();
 
-		for (const auto& Item : ChangeSet.PrimitiveUpdates.GetRangeView<FUpdateDistanceFieldSceneData>())
+		Scene.GetExtension<FPrimitiveSceneExtension>().ForeachTaggedPrimitives<UE::StateStream::Primitive::FDistanceFieldTag>(
+			[&Registrations, &PendingUpdateRW](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FEntity&)
 		{
-			const SceneData::FPrimitiveId ScenePrimitiveId = Item.SceneInfo->GetSceneDataId();
 			if (Registrations.Contains(ScenePrimitiveId) && !Registrations[ScenePrimitiveId].InstanceIndices.IsEmpty())
 			{
 				PendingUpdateRW.MarkDirty(ScenePrimitiveId);
 			}
-		}
+		});
 
 		// Visibility toggles: wanted-and-unregistered re-adds, unwanted-and-registered removes, anything else is a no-op.
 		auto IsDrawnFilter = Scene.PrimitiveData.MakeFilter()

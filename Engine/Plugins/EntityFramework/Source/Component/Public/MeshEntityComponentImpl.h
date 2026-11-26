@@ -205,6 +205,9 @@ protected:
 	// dirty states
 	uint8 bRenderStateDirty : 1 = false;
 	uint8 bRenderTransformDirty : 1 = false;
+	// Whether the proxy creation or the last transform update published a render pose override: the return to the logical transform once it
+	// is cleared snaps too
+	uint8 bPoseOverridden : 1 = false;
 #if WITH_EDITOR	
 	//@todo-ec: move into an editor-only only component to regroup all such functionality. See also
 	// the TODO in MeshEntityComponent.h regarding SetRenderAsSelected.

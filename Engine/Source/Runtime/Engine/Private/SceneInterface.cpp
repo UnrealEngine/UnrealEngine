@@ -10,23 +10,10 @@
 #include "Engine/World.h"
 #include "FXSystem.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
+#include "PrimitiveSceneInfoData.h"
 #include "Components/DecalComponent.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "UnrealEngine.h"
-
-static thread_local FSceneInterface::IPrimitiveTransformUpdater* PrimitiveTransformUpdaterInstanceTLS = nullptr;
-
-FSceneInterface::IPrimitiveTransformUpdater* FSceneInterface::IPrimitiveTransformUpdater::SetInstanceTLS(IPrimitiveTransformUpdater* Instance)
-{
-	IPrimitiveTransformUpdater* PreviousInstance = PrimitiveTransformUpdaterInstanceTLS;
-	PrimitiveTransformUpdaterInstanceTLS = Instance;
-	return PreviousInstance;
-}
-
-FSceneInterface::IPrimitiveTransformUpdater* FSceneInterface::IPrimitiveTransformUpdater::GetInstanceTLS()
-{
-	return PrimitiveTransformUpdaterInstanceTLS;
-}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FSceneInterface::FSceneInterface(ERHIFeatureLevel::Type InFeatureLevel)
@@ -150,16 +137,6 @@ public:
 	virtual FPrimitiveSceneInfo* GetPrimitiveSceneInfo(FPrimitiveComponentId PrimitiveId) const final { return nullptr; }
 	virtual FPrimitiveSceneInfo* GetPrimitiveSceneInfo(const SceneData::FPrimitiveId& ScenePrimitiveId) const final { return nullptr; }
 
-	/** Updates the transform of a primitive which has already been added to the scene. */
-	virtual void UpdatePrimitiveTransform(UPrimitiveComponent* Primitive) override {}
-	virtual void UpdatePrimitiveInstances(UPrimitiveComponent* Primitive) override {}
-	virtual void UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU) override {}
-	virtual void UpdatePrimitiveOcclusionBoundsSlack(UPrimitiveComponent* Primitive, float NewSlack) override {}
-	virtual void UpdatePrimitiveDrawDistance(UPrimitiveComponent* Primitive, float MinDrawDistance, float MaxDrawDistance, float VirtualTextureMaxDrawDistance) override {}
-	virtual void UpdateInstanceCullDistance(UPrimitiveComponent* Primitive, float StartCullDistance, float EndCullDistance) override {}
-	virtual void UpdatePrimitiveAttachment(UPrimitiveComponent* Primitive) override {}
-	virtual void UpdateCustomPrimitiveData(UPrimitiveComponent* Primitive) override {}
-
 	virtual bool HasAtmosphereLightRequiringLightingBuild() const override { return false; }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -275,16 +252,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) override {};
 	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) override {};
 	virtual void ReleasePrimitive(FPrimitiveSceneDesc* Primitive) override {};
-	virtual void UpdatePrimitiveTransform(FPrimitiveSceneDesc* Primitive) override {};
 
 	virtual void BatchAddPrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 
-	virtual void BatchRemovePrimitives(TArray<FPrimitiveSceneProxy*>&& InPrimitives) override {};
-
-	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData&) override {}
-	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override {};
+	virtual void BatchRemovePrimitives(TArray<FPrimitiveProxyRelease>&& InPrimitives) override
+	{
+		// No renderer reads the entities: released only so no handle is destroyed still owning one
+		for (FPrimitiveProxyRelease& Release : InPrimitives)
+		{
+			Release.EntityHandle.ReleaseEntityData();
+		}
+	}
 
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) override {}
 

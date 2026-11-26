@@ -14,6 +14,7 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshSceneProxyDesc.h"
+#include "StateStreamTypeId.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
@@ -524,4 +525,9 @@ const FStaticMeshSceneProxyDesc& FMassStaticMeshRenderStateHelper::GetStaticMesh
 	const FMassRenderStaticMeshFragment& RenderStaticMeshFragment = GetRenderStaticMeshFragment();
 	checkf(RenderStaticMeshFragment.StaticMeshSceneProxyDesc, TEXT("Expecting a valid scene proxy desc"));
 	return *RenderStaticMeshFragment.StaticMeshSceneProxyDesc;
+}
+
+int32 FMassStaticMeshRenderStateHelper::GetEntitySourceTypeId() const
+{
+	return UE::StateStream::GetSourceTypeId<FMassStaticMeshRenderStateHelper>();
 }

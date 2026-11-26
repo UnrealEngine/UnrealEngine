@@ -20,6 +20,7 @@
 #include "SceneProxies/DecalSceneProxy.h"
 #include "Decals/DecalLifespan.h"
 #include "PrimitiveSceneProxyDesc.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 
 #if WITH_EDITOR
 #include "Editor/IEditorAssetProvider.h"
@@ -465,7 +466,7 @@ void UDecalComponent::AddDecalPrimitive(FSceneInterface* InScene)
 	bSentNegativeDeterminant = PrimitiveSceneDesc.RenderMatrix.Determinant() < 0.0f;
 
 	// The scene creates the proxy through IPrimitiveComponent::CreateSceneProxy.
-	InScene->AddPrimitive(&PrimitiveSceneDesc);
+	UE::StateStream::Primitive::CreateSceneProxy(*InScene, PrimitiveSceneDesc);
 }
 
 void UDecalComponent::RemoveDecalPrimitive(FSceneInterface* InScene)
@@ -475,7 +476,7 @@ void UDecalComponent::RemoveDecalPrimitive(FSceneInterface* InScene)
 		return;
 	}
 
-	InScene->RemovePrimitive(&PrimitiveSceneDesc);
+	UE::StateStream::Primitive::ReleaseSceneProxy(*InScene, PrimitiveSceneDesc);
 }
 
 void UDecalComponent::UpdateDecalPrimitiveTransform(FSceneInterface* InScene)
@@ -500,7 +501,7 @@ void UDecalComponent::UpdateDecalPrimitiveTransform(FSceneInterface* InScene)
 		return;
 	}
 
-	InScene->UpdatePrimitiveTransform(&PrimitiveSceneDesc);
+	UE::StateStream::Primitive::UpdatePrimitiveTransform(*InScene, &PrimitiveSceneDesc);
 }
 
 void UDecalComponent::UpdateDecalPrimitiveValues(FSceneInterface* InScene)

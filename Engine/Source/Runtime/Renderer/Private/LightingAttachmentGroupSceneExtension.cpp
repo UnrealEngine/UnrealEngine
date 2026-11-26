@@ -4,6 +4,7 @@
 
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
+#include "PrimitiveSceneExtension.h"
 #include "ScenePrimitiveUpdates.h"
 #include "ScenePrivate.h"
 
@@ -125,7 +126,7 @@ void FLightingAttachmentGroupSceneExtension::UnlinkPrimitive(FAttachmentsWriteVi
 
 /**
  * Drives the group lifecycle from the scene change sets: PreSceneUpdate unlinks removed primitives;
- * PostSceneUpdate links added primitives and drains the FUpdateAttachmentRootData command queue.
+ * PostSceneUpdate links added primitives and applies the attachment roots the primitive state stream changed.
  */
 class FLightingAttachmentGroupSceneExtensionUpdater : public ISceneExtensionUpdater
 {
@@ -166,22 +167,24 @@ public:
 			}
 		}
 
-		// Drain the attachment-root update queue after the add loop, preserving unlink -> set -> relink semantics.
-		for (const auto& Item : ChangeSet.PrimitiveUpdates.GetRangeView<FUpdateAttachmentRootData>())
+		// Applied after the add loop, preserving unlink -> set -> relink semantics.
+		Extension.Scene.GetExtension<FPrimitiveSceneExtension>().ForeachDirtyComponents<UE::StateStream::Primitive::FLightingAttachmentComponent>(
+			[this, &AttachmentsRW, &GroupsRW, &OcclusionFlagsRW](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FLightingAttachmentComponent& ComponentData)
 		{
-			Extension.UnlinkPrimitive(AttachmentsRW, GroupsRW, *Item.SceneInfo);
-			Extension.LinkPrimitive(AttachmentsRW, GroupsRW, *Item.SceneInfo, Item.Payload.Value);
+			FPrimitiveSceneInfo& PrimitiveSceneInfo = *Extension.Scene.PrimitiveData.SceneInfos[ScenePrimitiveId];
+			Extension.UnlinkPrimitive(AttachmentsRW, GroupsRW, PrimitiveSceneInfo);
+			Extension.LinkPrimitive(AttachmentsRW, GroupsRW, PrimitiveSceneInfo, ComponentData.LightingAttachmentRoot);
 
-			uint8& OcclusionFlags = OcclusionFlagsRW[Item.SceneInfo->GetSceneDataId()];
-			if (Item.Payload.Value.IsValid())
+			uint8& OcclusionFlags = OcclusionFlagsRW[ScenePrimitiveId];
+			if (ComponentData.LightingAttachmentRoot.IsValid())
 			{
 				OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;
 			}
-			else if (!Item.SceneInfo->Proxy->AllowApproximateOcclusion())
+			else if (!PrimitiveSceneInfo.Proxy->AllowApproximateOcclusion())
 			{
 				OcclusionFlags &= ~EOcclusionFlags::AllowApproximateOcclusion;
 			}
-		}
+		});
 	}
 
 private:

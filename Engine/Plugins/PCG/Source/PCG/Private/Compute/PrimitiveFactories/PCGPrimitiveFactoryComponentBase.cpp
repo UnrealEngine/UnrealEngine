@@ -23,6 +23,21 @@ FPrimitiveSceneProxy* FPCGPrimitiveFactoryComponentBase::GetSceneProxy(int32 InP
 	}
 }
 
+bool FPCGPrimitiveFactoryComponentBase::WritePrimitiveInfo(int32 InPrimitiveIndex, TFunctionRef<void(const FPrimitiveSceneInfoData&)> InWrite) const
+{
+	if (ensure(Components.IsValidIndex(InPrimitiveIndex)) && Components[InPrimitiveIndex].IsValid())
+	{
+		// The component's render state only changes on the game thread, so the entity stays through the write.
+		const FPrimitiveSceneInfoData& PrimitiveInfo = Components[InPrimitiveIndex]->GetSceneData();
+		if (PrimitiveInfo.GetStateStreamHandle().IsHandleValid())
+		{
+			InWrite(PrimitiveInfo);
+			return true;
+		}
+	}
+	return false;
+}
+
 int32 FPCGPrimitiveFactoryComponentBase::GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const
 {
 	if (ensure(PrimitiveInfos.IsValidIndex(InPrimitiveIndex)))

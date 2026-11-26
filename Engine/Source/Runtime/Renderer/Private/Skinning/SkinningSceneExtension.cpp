@@ -1314,12 +1314,17 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PostSceneUpdate);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
-	ChangeSet.PrimitiveUpdates.ForEachUpdateCommand(ESceneUpdateCommandFilter::Updated, EPrimitiveUpdateDirtyFlags::InstanceData,
-		[this](const FPrimitiveUpdateCommand& Command)
+	// The primitives already in the scene whose instance data changed: instance updates, GPU scene writers and defrag relocations.
+	FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
+	for (SceneData::FPrimitiveId ScenePrimitiveId : ScenePrimitiveData.GetIdView(ScenePrimitiveData.MakeFilter().Dirty(ScenePrimitiveData.InstanceData)))
+	{
+		// The added ones, whose instance data is dirty too, are set up below
+		if (ScenePrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
 		{
-			const int32 PrimitiveIndex = Command.GetSceneInfo()->GetSceneDataId().Index;
-			SceneData->SkinningCacheScheduler->InvalidateInstances(PrimitiveIndex);
-		});
+			continue;
+		}
+		SceneData->SkinningCacheScheduler->InvalidateInstances(ScenePrimitiveId.Index);
+	}
 
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
 	{
@@ -1370,8 +1375,6 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			SceneData->DeformationInputs = MakeUnique<FSkinningDeformationInputs>(SceneData->Scene.GetShaderPlatform());
 		}
 	}
-
-	FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
 
 	// Kick off a task to initialize added transform ranges
 	if (!ScenePrimitiveData.DirtyState.AddedMask.IsEmpty())

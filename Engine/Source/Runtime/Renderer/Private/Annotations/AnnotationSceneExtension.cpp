@@ -261,8 +261,13 @@ void FAnnotationSceneExtension::UpdateEntities()
 	AnnotationData.BeginPreUpdate();
 	Consumer.ForeachDeletedEntities([this, &Consumer](const FAnnotationEntity&, const TEntityConsumerContext<FAnnotationEntity>& Context)
 	{
-		AnnotationData.DirtyState.MarkDeleted(Consumer.GetSceneDataId(Context));
-		Consumer.RemoveRenderData<FAnnotationEntity>(Context.EntityIndex);
+		// Created and deleted within one window: never bound (the created walk skips it too).
+		const SceneData::FAnnotationId AnnotationId = Consumer.GetSceneDataId(Context);
+		if (AnnotationId.IsValid())
+		{
+			AnnotationData.DirtyState.MarkDeleted(AnnotationId);
+			Consumer.RemoveRenderData<FAnnotationEntity>(Context.EntityIndex);
+		}
 	});
 
 	// TODO: 

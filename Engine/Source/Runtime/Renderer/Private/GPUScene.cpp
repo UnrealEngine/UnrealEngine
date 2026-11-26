@@ -7,6 +7,7 @@
 #include "RHI.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "PrimitiveSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "SpanAllocatorStatsSceneContext.h"
 #include "LogRenderer.h"
@@ -857,7 +858,7 @@ void FGPUScene::InitLightData(const FLightSceneInfoCompact& LightInfoCompact, bo
 	DataOut.InverseExposureBlend = LightParams.InverseExposureBlend;
 }
 
-void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
+void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
@@ -997,7 +998,8 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask
 	}
 
 	// Update instance data using GPU compute.
-	if (!UpdatesFromCompute.IsEmpty())
+	const FPrimitiveSceneExtension& PrimitiveExtension = Scene.GetExtension<FPrimitiveSceneExtension>();
+	if (PrimitiveExtension.HasDirtyComponents<UE::StateStream::Primitive::FInstanceComputeComponent>())
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "UpdateGPUScene UpdateInstancesFromCompute");
 
@@ -1009,20 +1011,27 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask
 		auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 		auto InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
 
-		for (const auto& Command : UpdatesFromCompute)
+		PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FInstanceComputeComponent>(
+			[&GraphBuilder, &Params, &InstanceDataAllocations, &InstanceDatas](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FInstanceComputeComponent& ComponentData)
 		{
-			SceneData::FPrimitiveId Id = Command.SceneInfo->GetSceneDataId();
+			Params.PersistentPrimitiveId = (uint32)ScenePrimitiveId.Index;
+			Params.InstanceSceneDataOffset = InstanceDataAllocations[ScenePrimitiveId].InstanceSceneDataOffset;
 
-			Params.PersistentPrimitiveId = (uint32)Id.Index;
-			Params.InstanceSceneDataOffset = InstanceDataAllocations[Id].InstanceSceneDataOffset;
-
-			const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = InstanceDatas[Id].GetDataBuffers();
+			const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = InstanceDatas[ScenePrimitiveId].GetDataBuffers();
 			check(InstanceSceneDataBuffers);
 			Params.NumCustomDataFloats = InstanceSceneDataBuffers->GetNumCustomDataFloats();
 			Params.PackedInstanceSceneDataFlags = UE::Renderer::Private::PackInstanceDataFlags(InstanceSceneDataBuffers->GetFlags());
 
-			Command.Payload.GPUSceneWriter.Execute(GraphBuilder, Params);
-		}
+			// A one-shot write: the writer moves into the graph builder, which releases it with the graph's memory, once every task of the
+			// graph is done (asynchronous pass tasks included), as its passes may read its captures (GPU buffers) until then. An empty writer is
+			// left in its place: IsBound() is false from now on, so the component's later reads run nothing.
+			if (ComponentData.GPUSceneWriter->IsBound())
+			{
+				ComponentData.GPUSceneWriter->Execute(GraphBuilder, Params);
+				GraphBuilder.AllocObject<FGPUSceneWriteDelegate>(MoveTemp(*ComponentData.GPUSceneWriter));
+				*ComponentData.GPUSceneWriter = FGPUSceneWriteDelegate();
+			}
+		});
 	}
 }
 
@@ -1914,7 +1923,7 @@ void FGPUScene::AddPrimitiveToUpdate(SceneData::FPrimitiveId ScenePrimitiveId, E
 }
 
 
-void FGPUScene::Update(FRDGBuilder& GraphBuilder, const FUpdateFromComputeCommands& UpdatesFromCompute, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
+void FGPUScene::Update(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
 {
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
@@ -1925,7 +1934,7 @@ void FGPUScene::Update(FRDGBuilder& GraphBuilder, const FUpdateFromComputeComman
 
 	AllocateLightmapDataForAddedPrimitives();
 
-	UpdateInternal(GraphBuilder, UpdateTaskPrerequisites, UpdatesFromCompute, SceneExtensionsUpdaters);
+	UpdateInternal(GraphBuilder, UpdateTaskPrerequisites, SceneExtensionsUpdaters);
 }
 
 void FGPUScene::UploadDynamicPrimitiveShaderDataForView(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances)
@@ -2031,7 +2040,7 @@ static TAutoConsoleVariable<int32> CVarGPUSceneDefragFramePeriod(
 	TEXT("Run a defrag step every N GPUScene updates."),
 	ECVF_RenderThreadSafe);
 
-void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& PrimitiveUpdates)
+void FGPUScene::SelectInstanceDefragRelocations(TArray<FPrimitiveInstanceUpdate, SceneRenderingAllocator>& UpdatedInstances)
 {
 	if (CVarGPUSceneDefragEnable.GetValueOnRenderThread() == 0)
 	{
@@ -2050,9 +2059,33 @@ void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& Primitiv
 		return;
 	}
 
+	// The primitives already in this update. A relocation updates the instances with the proxy's bounds as they are now, before the
+	// transform update: a primitive the stream moved keeps its slots this update, or the relocation would put back its old bounds.
+	TBitArray<SceneRenderingAllocator> UpdatedPrimitiveMask(false, Scene.PrimitiveData.GetMaxId());
+	for (const FPrimitiveInstanceUpdate& InstanceUpdate : UpdatedInstances)
+	{
+		UpdatedPrimitiveMask[InstanceUpdate.ScenePrimitiveId.GetIndex()] = true;
+	}
+	// So is any other primitive the stream wrote this update with a component the update queue's commands set dirty flags for (it skipped
+	// those): the transform, the instances, the compute writer, the custom data, the cull and draw distances and the previous transform.
+	// Occlusion slack, the lighting attachment and the tags change no scene data, so they don't hold a primitive back.
+	if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Scene))
+	{
+		namespace Filter = UE::StateStream::Filter;
+		namespace Primitive = UE::StateStream::Primitive;
+		RenderConsumer->ForeachFilteredComponents(Filter::Dirty<Primitive::FTransformComponent> || Filter::Dirty<Primitive::FInstanceBoundsComponent>
+			|| Filter::Dirty<Primitive::FInstanceComputeComponent> || Filter::Dirty<Primitive::FCustomDataComponent>
+			|| Filter::Dirty<Primitive::FInstanceCullDistanceComponent> || Filter::Dirty<Primitive::FDrawDistanceComponent>
+			|| Filter::Dirty<Primitive::FPreviousTransformComponent>,
+			[RenderConsumer, &UpdatedPrimitiveMask](const UE::StateStream::TComponentIterator<UE::StateStream::Primitive::FEntity>&,
+				const UE::StateStream::TEntityConsumerContext<UE::StateStream::Primitive::FEntity>& ConsumerContext)
+		{
+			UpdatedPrimitiveMask[RenderConsumer->GetSceneDataId(ConsumerContext).GetIndex()] = true;
+		});
+	}
+
 	// Persistent primitives at/above the packed watermark (can migrate into lower holes) whose scene data this update
-	// doesn't already change. Payloads that dirty no scene data leave it alone, so they don't block relocation.
-	// Dynamic primitives live in the collector, not Scene.Primitives, so they're never touched.
+	// doesn't already change. Dynamic primitives live in the collector, not Scene.Primitives, so they're never touched.
 	const int32 PackedWatermark = InstanceSceneDataAllocator.GetSparselyAllocatedSize();
 
 	TArray<SceneData::FPrimitiveId, TInlineAllocator<16>> Candidates;
@@ -2062,7 +2095,6 @@ void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& Primitiv
 
 	for (SceneData::FPrimitiveId Id : Scene.PrimitiveData.GetIdView())
 	{
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[Id];
 		FInstanceDataAllocation InstanceDataAllocation = InstanceDataAllocations[Id];
 		// Leave GPU-only instance data in place: nothing uploads it from the CPU, so a new allocation would come up empty.
 		// Leave primitives without instance data buffers (e.g. single-instance primitives) in place too: the instance update
@@ -2071,14 +2103,11 @@ void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& Primitiv
 			&& InstanceDataAllocation.InstanceSceneDataOffset != INDEX_NONE
 			&& InstanceDataAllocation.InstanceSceneDataOffset >= PackedWatermark
 			&& !InstanceDataAllocation.bInstanceDataIsGPUOnly
-			&& InstanceDatas.Contains(Id))
+			&& InstanceDatas.Contains(Id)
+			&& !UpdatedPrimitiveMask[Id.GetIndex()]
+			&& !Scene.PrimitiveData.DirtyState.IsAdded(Id))
 		{
-			const FPrimitiveUpdateCommand* Command = PrimitiveUpdates.FindCommand(PrimitiveSceneInfo);
-			const bool bHasSceneDataUpdate = Command && (Command->IsAdd() || Command->IsDelete() || Command->GetDirtyFlags() != EPrimitiveUpdateDirtyFlags::None);
-			if (!bHasSceneDataUpdate)
-			{
-				Candidates.Add(Id);
-			}
+			Candidates.Add(Id);
 		}
 	}
 
@@ -2100,14 +2129,9 @@ void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& Primitiv
 	const int32 NumToMove = FMath::Min(MaxPrimitives, Candidates.Num());
 	for (int32 Index = 0; Index < NumToMove; ++Index)
 	{
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[Candidates[Index]];
-
-		FUpdateInstanceCommand Command;
-		Command.PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
-		Command.WorldBounds = PrimitiveSceneInfo->Proxy->GetBounds();
-		Command.LocalBounds = PrimitiveSceneInfo->Proxy->GetLocalBounds();
-		Command.bForceReallocate = true;
-		PrimitiveUpdates.Enqueue(PrimitiveSceneInfo, MoveTemp(Command));
+		const FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneInfos[Candidates[Index]]->Proxy;
+		UpdatedInstances.Add({ .ScenePrimitiveId = Candidates[Index], .WorldBounds = PrimitiveSceneProxy->GetBounds(), .LocalBounds = PrimitiveSceneProxy->GetLocalBounds(),
+			.bForceReallocate = true });
 	}
 }
 

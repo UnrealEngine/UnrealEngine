@@ -13,6 +13,7 @@
 #include "ObjectCacheEventSink.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "TransformEntityComponent.h"
 #include "PSOPrecacheMaterial.h"
 #include "ContentStreaming.h"
@@ -219,10 +220,7 @@ void FMeshEntityComponentImpl::OnRenderTransformOverrideChanged()
 
 void FMeshEntityComponentImpl::FlushCustomPrimitiveDataToScene()
 {
-	if (FSceneInterface* Scene = GetScene())
-	{
-		Scene->UpdateCustomPrimitiveData(&PrimitiveSceneDesc, GetMeshComponentChecked()->GetCustomPrimitiveData());
-	}
+	UE::StateStream::Primitive::UpdateCustomPrimitiveData(PrimitiveSceneData, GetMeshComponentChecked()->GetCustomPrimitiveData());
 }
 
 bool FMeshEntityComponentImpl::GetVisibleInGame() const
@@ -268,7 +266,7 @@ void FMeshEntityComponentImpl::UpdateRenderProxy(float DeltaTime)
 		check(!bRenderStateDirty);
 		check(!bRenderTransformDirty);
 	}
-	// Push only while the proxy exists (FScene::UpdatePrimitiveTransform adds proxy-less primitives from scratch);
+	// Push only while the proxy exists (UE::StateStream::Primitive::UpdatePrimitiveTransform adds proxy-less primitives from scratch);
 	// a transform changed while the proxy is pending stays dirty and is applied when CreateRenderState rebuilds the scene desc.
 	else if (IsRenderStateCreated())
 	{
@@ -281,10 +279,14 @@ void FMeshEntityComponentImpl::UpdateRenderProxy(float DeltaTime)
 			PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
 			PrimitiveSceneDesc.AttachmentRootPosition = Transform.GetLocation();
 
+			// A render override follows a source pose (a socket, replicated movement), which doesn't blend: shown as written, and so is the
+			// return to the logical transform once it is cleared
+			const bool bPoseOverride = GetMeshComponentChecked()->HasRenderPoseOverride();
 			if (FSceneInterface* Scene = GetWorldChecked()->Scene)
 			{
-				Scene->UpdatePrimitiveTransform(&PrimitiveSceneDesc);
+				UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &PrimitiveSceneDesc, bPoseOverride || bPoseOverridden);
 			}
+			bPoseOverridden = bPoseOverride;
 			bRenderTransformDirty = false;
 		}
 	}
@@ -774,7 +776,9 @@ void FMeshEntityComponentImpl::DestroyRenderState()
 	{
 		if (FSceneInterface* Scene = GetWorldChecked()->Scene)
 		{
-			Scene->RemovePrimitive(&PrimitiveSceneDesc);
+			// From closed (AutoRTFM) code the entity's proxy component is written at commit, ahead of this release (Private::CreateSceneEntity):
+			// an entity created and released in one transaction still brings the renderer the proxy it deletes.
+			UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, PrimitiveSceneDesc);
 		}
 
 		bRenderStateDirty = false;
@@ -805,10 +809,14 @@ void FMeshEntityComponentImpl::CreateRenderState(FRegisterComponentContext* Cont
 #endif
 
 	BuildSceneDesc();
+	// Created with a render pose override (BuildSceneDesc uses GetRenderTransform): the return to the logical transform once it is cleared
+	// snaps, as from a later update
+	bPoseOverridden = GetMeshComponentChecked()->HasRenderPoseOverride();
 
 	if (FSceneInterface* Scene = GetScene())
 	{
-		Scene->AddPrimitive(&PrimitiveSceneDesc);
+		// Its source type is the mesh component's class (PrimitiveUObject).
+		UE::StateStream::Primitive::CreateSceneProxy(*Scene, PrimitiveSceneDesc);
 	}
 
 	ProxyState = ProxyCreationState::Created;

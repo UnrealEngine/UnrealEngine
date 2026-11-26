@@ -5,9 +5,11 @@
 #include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "CoreGlobals.h"
+#include "EntityStateStream.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "HitProxies.h"
 #include "PrimitiveComponentId.h"
+#include "StateStream/PrimitiveStateStream.h"
 #include "Templates/RefCounting.h"
 
 class FPrimitiveSceneProxy;
@@ -219,4 +221,24 @@ public:
 	{
 		PrimitiveSceneId.PrimIDValue = AutoRTFM::Open([] { return NextPrimitiveId.Increment(); });
 	}
+
+	/**
+	 * The primitive's entity in the primitive state stream, created before its proxy when the scene adds the primitive and released when the
+	 * scene removes it: the renderer adds and removes the primitive from it, and the updates to the primitive are written on it
+	 * (see StateStream/StateStreamPrimitiveUtils.h).
+	 */
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::Primitive::FEntity)
+};
+
+/**
+ * A proxy to remove from the scene with the entity that brought it to the renderer, both taken out of its owner's scene data
+ * (UE::StateStream::Primitive::TakeProxyRelease). The scene releases the entity as it enqueues the proxy's resource destruction.
+ */
+struct FPrimitiveProxyRelease
+{
+	/** The primitive's entity, owned here from the take until the scene releases it */
+	FPrimitiveSceneInfoData::StateStreamHandleType EntityHandle;
+
+	/** The proxy the scene destroys the resources of, then deletes once the renderer removed the primitive */
+	FPrimitiveSceneProxy* SceneProxy = nullptr;
 };

@@ -59,6 +59,11 @@ public:
 	EComponentMobility::Type GetMobility() const;
 	UFastGeoSurrogateComponent* GetSurrogateComponent() const;
 
+	/** Runs InWrite with the primitive's info (FPrimitiveSceneInfoData, holding its state stream entity) when its render state is created
+	 *  (its entity exists); false otherwise. The write runs under the component lock: an async render state job adds and removes the entity
+	 *  from its thread. */
+	bool WritePrimitiveInfo(TFunctionRef<void(const FPrimitiveSceneInfoData&)> InWrite) const;
+
 	//~ Begin IPrimitiveComponent interface
 	virtual bool IsRenderStateDirty() const override;
 	virtual bool IsRenderStateCreated() const override;

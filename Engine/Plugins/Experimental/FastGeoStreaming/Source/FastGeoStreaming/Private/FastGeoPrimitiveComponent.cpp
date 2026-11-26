@@ -15,8 +15,11 @@
 #include "AI/NavigationModifier.h"
 #include "AI/Navigation/NavigationRelevantData.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
+#include "Misc/ScopeRWLock.h"
 #include "PrimitiveSceneDesc.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
+#include "StateStreamTypeId.h"
 #include "WorldPartition/WorldPartition.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -299,10 +302,38 @@ void FFastGeoPrimitiveComponent::InitializeSceneProxyDescDynamicProperties()
 	UpdateVisibility();
 }
 
+namespace FastGeo::Private
+{
+	/**
+	 * Source type of a FastGeo primitive's state stream entity: its most derived class (IFastGeoElement::GetTypeID), so the entities of one
+	 * component class share their value pages (see StateStreamSceneProxyUtils.h). Cached per class, as the hashed id takes the registry lock.
+	 */
+	static int32 GetEntitySourceTypeId(const uint32 ElementTypeId)
+	{
+		// Salted, so the FastGeo class ids, which count up from 1, do not hash like another source
+		const uint64 SourceHash = UE::StateStream::Private::HashStringFNV1a("FFastGeoPrimitiveComponent") ^ ElementTypeId;
+
+		static constexpr uint32 MaxCachedTypes = 64;
+		static std::atomic<int32> CachedSourceTypeIds[MaxCachedTypes] = {};
+		if (ElementTypeId >= MaxCachedTypes)
+		{
+			return UE::StateStream::GetHashedSourceTypeId(SourceHash);
+		}
+
+		// Source ids start at 1: 0 is not computed yet. Two threads may both compute it, to the same id.
+		int32 SourceTypeId = CachedSourceTypeIds[ElementTypeId].load(std::memory_order_relaxed);
+		if (SourceTypeId == 0)
+		{
+			SourceTypeId = UE::StateStream::GetHashedSourceTypeId(SourceHash);
+			CachedSourceTypeIds[ElementTypeId].store(SourceTypeId, std::memory_order_relaxed);
+		}
+		return SourceTypeId;
+	}
+}
+
 FPrimitiveSceneDesc FFastGeoPrimitiveComponent::BuildSceneDesc()
 {
-	check(GetSceneProxy());
-
+	// Built before the proxy (entity first): UE::StateStream::Primitive::CreateSceneProxy sets the proxy it builds.
 	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
 	FPrimitiveSceneDesc SceneDesc;
 	SceneDesc.SceneProxy = GetSceneProxy();
@@ -313,6 +344,7 @@ FPrimitiveSceneDesc FFastGeoPrimitiveComponent::BuildSceneDesc()
 	SceneDesc.LocalBounds = LocalBounds;
 	SceneDesc.Bounds = GetBounds();
 	SceneDesc.Mobility = SceneProxyDesc.Mobility;
+	SceneDesc.SourceTypeId = FastGeo::Private::GetEntitySourceTypeId(GetTypeID());
 
 	return SceneDesc;
 }
@@ -338,20 +370,26 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 	FSceneInterface* Scene = GetScene();
 	check(Scene);
 
-	ESceneProxyCreationError Error;
-	FPrimitiveSceneProxy* SceneProxy;
+	// Entity first: the primitive's entity is created before the proxy is built, which can write it (an instanced skinned mesh flushes its
+	// instance data), then the scene adds the primitive with the proxy, from an async render state job too (the wrapper opens the write scope).
+	// A job whose creation lands after a world origin shift's seal creates its primitive at the component's transform, unshifted: FastGeo
+	// components are never shifted (they have no ApplyWorldOffset), as the scene's AddPrimitive after the shift's command did before the stream.
+	ESceneProxyCreationError Error = ESceneProxyCreationError::None;
+	FPrimitiveSceneDesc Desc = BuildSceneDesc();
+	FPrimitiveSceneProxy* SceneProxy = UE::StateStream::Primitive::CreateSceneProxy(*Scene, Desc, [this, &Error]()
 	{
 		// No backing UPrimitiveComponent here, so an elided material instance force-materializes instead of going untracked.
 		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(this);
-		SceneProxy = CreateSceneProxy(&Error);
-	}
+		FPrimitiveSceneProxy* BuiltProxy = CreateSceneProxy(&Error);
+		if (BuiltProxy)
+		{
+			BuiltProxy->SetPrimitiveColor(GetDebugColor());
+			check(GetSceneProxy() == BuiltProxy);
+		}
+		return BuiltProxy;
+	});
 	if (SceneProxy)
 	{
-		SceneProxy->SetPrimitiveColor(GetDebugColor());
-		check(GetSceneProxy());
-		FPrimitiveSceneDesc Desc = BuildSceneDesc();
-		Scene->AddPrimitive(&Desc);
-
 		ProxyState = EProxyCreationState::Created;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 		bCreatedWithPSOFallbackMaterial = GetSceneProxyDesc().bUsePSOPrecacheFallbackMaterial;
@@ -387,7 +425,8 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 
 		check(ProxyState == EProxyCreationState::Created);
 
-		FFastGeoDestroyRenderStateContext::DestroyProxy(Context, GetSceneProxy(), Scene);
+		// Takes the proxy and entity out of the scene data: the scene releases the entity as it destroys the proxy (with the context batch).
+		FFastGeoDestroyRenderStateContext::DestroyProxy(Context, PrimitiveSceneData, Scene);
 
 		PrimitiveSceneData.SceneProxy = nullptr;
 		PrimitiveSceneData.ReleaseHitProxies();
@@ -589,6 +628,20 @@ bool FFastGeoPrimitiveComponent::IsCollisionEnabled() const
 FPrimitiveSceneProxy* FFastGeoPrimitiveComponent::GetSceneProxy() const
 {
 	return PrimitiveSceneData.SceneProxy;
+}
+
+bool FFastGeoPrimitiveComponent::WritePrimitiveInfo(TFunctionRef<void(const FPrimitiveSceneInfoData&)> InWrite) const
+{
+	// Held through the write: the job destroying the render state takes the lock as a writer before it releases the entity. The entity
+	// exists only while the render state is created, and is created and released under that lock: unlike ProxyState, which a render state
+	// creation that adds nothing sets without it.
+	FReadScopeLock ReadLock(*Lock.Get());
+	if (!PrimitiveSceneData.GetStateStreamHandle().IsHandleValid())
+	{
+		return false;
+	}
+	InWrite(PrimitiveSceneData);
+	return true;
 }
 
 void FFastGeoPrimitiveComponent::MarkRenderStateDirty()

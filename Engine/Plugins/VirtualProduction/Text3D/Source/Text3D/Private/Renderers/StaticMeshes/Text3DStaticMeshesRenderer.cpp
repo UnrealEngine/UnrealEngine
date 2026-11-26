@@ -15,6 +15,7 @@
 #include "Logs/Text3DLogs.h"
 #include "SceneInterface.h"
 #include "Settings/Text3DProjectSettings.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
 #include "UObject/Package.h"
@@ -123,7 +124,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 		{
 			if (bShouldBatchAddMeshes)
 			{
-				World->Scene->BatchRemovePrimitives(StaticMeshComponents);
+				UE::StateStream::Primitive::ReleaseSceneProxies(*World->Scene, StaticMeshComponents);
 				World->Scene->BatchReleasePrimitives(StaticMeshComponents);
 			}
 			SetBulkReregister(true);
@@ -164,7 +165,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 		{
 			if (bShouldBatchAddMeshes)
 			{
-				World->Scene->BatchAddPrimitives(StaticMeshComponents);
+				UE::StateStream::Primitive::CreateSceneProxies(*World->Scene, StaticMeshComponents);
 			}
 			SetBulkReregister(false);
 		}

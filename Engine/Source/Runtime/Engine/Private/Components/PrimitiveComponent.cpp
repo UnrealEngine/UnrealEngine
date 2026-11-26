@@ -49,6 +49,7 @@
 #include "Streaming/TextureStreamingHelpers.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
@@ -702,7 +703,7 @@ void UPrimitiveComponent::CreateRenderState_Concurrent(FRegisterComponentContext
 		}
 		else
 		{
-			GetWorld()->Scene->AddPrimitive(this);
+			UE::StateStream::Primitive::CreateSceneProxy(*GetWorld()->Scene, this);
 		}
 	}
 
@@ -718,7 +719,7 @@ void UPrimitiveComponent::SendRenderTransform_Concurrent()
 	if( bDetailModeAllowsRendering && (ShouldRender() || bCastHiddenShadow || bAffectIndirectLightingWhileHidden || bRayTracingFarField))
 	{
 		// Update the scene info's transform for this primitive.
-		GetWorld()->Scene->UpdatePrimitiveTransform(this);
+		UE::StateStream::Primitive::UpdatePrimitiveTransform(*GetWorld()->Scene, this);
 	}
 
 	Super::SendRenderTransform_Concurrent();
@@ -941,7 +942,7 @@ void UPrimitiveComponent::OnAttachmentChanged()
 	UWorld* World = GetWorld();
 	if (World && World->Scene)
 	{
-		World->Scene->UpdatePrimitiveAttachment(this);
+		UE::StateStream::Primitive::UpdatePrimitiveAttachment(*World->Scene, this);
 	}
 }
 
@@ -951,7 +952,7 @@ void UPrimitiveComponent::DestroyRenderState_Concurrent()
 	UWorld* World = GetWorld();
 	if(World && World->Scene)
 	{
-		World->Scene->RemovePrimitive(this);
+		UE::StateStream::Primitive::ReleaseSceneProxy(*World->Scene, this);
 	}
 
 	Super::DestroyRenderState_Concurrent();
@@ -2665,7 +2666,7 @@ void UPrimitiveComponent::SetCachedMaxDrawDistance(const float NewCachedMaxDrawD
 		
 		if (GetScene() && SceneProxy)
 		{
-			GetScene()->UpdatePrimitiveDrawDistance(this, MinDrawDistance, NewMaxDrawDistance, GetVirtualTextureMainPassMaxDrawDistance());
+			UE::StateStream::Primitive::UpdatePrimitiveDrawDistance(GetSceneData(), MinDrawDistance, NewMaxDrawDistance, GetVirtualTextureMainPassMaxDrawDistance());
 		}
 	}
 }
@@ -2857,7 +2858,7 @@ void UPrimitiveComponent::SetCustomPrimitiveDataInternal(int32 DataIndex, TConst
 		UWorld* World = GetWorld();
 		if (World && World->Scene)
 		{
-			World->Scene->UpdateCustomPrimitiveData(this);
+			UE::StateStream::Primitive::UpdateCustomPrimitiveData(GetSceneData(), GetCustomPrimitiveData());
 		}
 	}
 }
@@ -5023,7 +5024,7 @@ void UPrimitiveComponent::UpdateOcclusionBoundsSlack(float NewSlack)
 {
 	if (SceneProxy && GetWorld() && GetWorld()->Scene && NewSlack != OcclusionBoundsSlack)
 	{
-		GetWorld()->Scene->UpdatePrimitiveOcclusionBoundsSlack(this, NewSlack);
+		UE::StateStream::Primitive::UpdatePrimitiveOcclusionBoundsSlack(GetSceneData(), NewSlack);
 		OcclusionBoundsSlack = NewSlack;
 	}
 }

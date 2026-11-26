@@ -127,11 +127,14 @@ void FLightSceneExtension::ProcessRemovedLights(FLightIdArray& InOutRemovedLight
 		return;
 	}
 
-	// Deleted walks only report entities bound to a light id, so a light created and deleted within one window is not here:
-	// RemoveSceneLights frees its proxy.
+	// A light created and deleted within one window was never bound: RemoveSceneLights frees its proxy.
 	Consumer->ForeachDeletedEntities([&](const FLightEntity&, const FLightContext& Context)
 	{
 		const SceneData::FLightId SceneLightId = Consumer->GetSceneDataId(Context);
+		if (!SceneLightId.IsValid())
+		{
+			return;
+		}
 		InOutRemovedLightIds.Add(SceneLightId);
 		InOutRemovedLightsMask[SceneLightId] = true;
 		Scene.LightSceneData.DirtyState.MarkDeleted(SceneLightId);

@@ -169,7 +169,6 @@ class AWorldSettings;
 class FCachedShadowMapData;
 class FSceneViewFamily;
 class FInstanceCullingOcclusionQueryRenderer;
-class IPrimitiveTransformUpdater;
 class FGPUSceneWriteDelegate;
 class FReflectionCaptureData;
 class ISceneRenderBuilder;
@@ -185,7 +184,6 @@ struct FCustomRenderPassRendererInput;
 class FSceneExtensionsUpdaters;
 class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
-struct FUpdateInstanceCommand;
 class FScenePrimitiveDataRenderer;
 class FSceneDataImpl;
 class FLegacySceneProxyFactory;
@@ -335,24 +333,6 @@ public:
 	/** Release unused persistent ray tracing SBTs at end of frame */
 	void ReleaseUnusedPersistentSBTs();
 #endif
-
-	struct FPrimitiveUpdateParams
-	{
-		FScene* Scene;
-		FPrimitiveSceneProxy* PrimitiveSceneProxy;
-		FBoxSphereBounds WorldBounds;
-		FBoxSphereBounds LocalBounds;
-		FMatrix LocalToWorld;
-		TOptional<FTransform> PreviousTransform;
-		FVector AttachmentRootPosition;
-		bool bRenderTransformTeleported = false;
-	};
-
-	struct FPrimitiveTransformUpdater : public IPrimitiveTransformUpdater
-	{
-		std::atomic_int32_t Index = 0;
-		TArray<FPrimitiveUpdateParams> Params;
-	};
 
 	// Scene-owned SceneData state (the scene's synchronization domain + primitive data manager) - pimpl to keep the internals out of the header.
 	TPimplPtr<FSceneDataImpl> SceneDataImpl;
@@ -620,15 +600,6 @@ public:
 	virtual void BatchReleasePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override;
 	virtual void UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps AsyncOps = EUpdateAllPrimitiveSceneInfosAsyncOps::None) override;
 	virtual void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList) override;
-	virtual void UpdatePrimitiveTransform(UPrimitiveComponent* Primitive) override;
-	virtual void UpdatePrimitiveInstances(UPrimitiveComponent* Primitive) override;
-	virtual void UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU) override;
-	virtual void UpdatePrimitiveOcclusionBoundsSlack(UPrimitiveComponent* Primitive, float NewSlack) override;
-	virtual void UpdatePrimitiveDrawDistance(UPrimitiveComponent* Primitive, float MinDrawDistance, float MaxDrawDistance, float VirtualTextureMaxDrawDistance) override;
-	virtual void UpdateInstanceCullDistance(UPrimitiveComponent* Primitive, float StartCullDistance, float EndCullDistance) override;
-	virtual void UpdatePrimitiveAttachment(UPrimitiveComponent* Primitive) override;
-	virtual void UpdateCustomPrimitiveData(UPrimitiveComponent* Primitive) override;
-	virtual void UpdatePrimitiveDistanceFieldSceneData_GameThread(UPrimitiveComponent* Primitive) override;
 	UE_DEPRECATED(6.0, "Packed index no longer exists, use the other GetPrimitiveSceneInfo variants instead.")
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(int32 PrimitiveIndex) const final;
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(FPrimitiveComponentId PrimitiveId) const final;
@@ -729,18 +700,13 @@ public:
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) override;
 	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) override;
 	virtual void ReleasePrimitive(FPrimitiveSceneDesc* Primitive) override;
-	virtual void UpdatePrimitiveTransform(FPrimitiveSceneDesc* Primitive) override;
 
 	virtual void BatchAddPrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override;
 	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override;
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override;
 
-	virtual void BatchRemovePrimitives(TArray<FPrimitiveSceneProxy*>&& InPrimitives) override;
+	virtual void BatchRemovePrimitives(TArray<FPrimitiveProxyRelease>&& InPrimitives) override;
 		
-	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData& CustomPrimitiveData) override;
-
-	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override;
-
 	/**
 	 * Retrieves the lights interacting with the passed in primitive and adds them to the out array.
 	 *
@@ -1033,18 +999,6 @@ public:
 	 */
 	void GetRelevantLights_RenderThread( const FPrimitiveSceneProxy* PrimitiveSceneProxy, TArray<const FLightSceneProxy*> &OutRelevantLights ) const;
 
-	/** Updates a primitive's transform, called on the rendering thread. */
-	void UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& OwnerPosition, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported = false);
-
-	/** Enqueues a payload for the primitive's next scene update; enqueue only after the primitive's add. */
-	template <typename PayloadType>
-	void EnqueuePrimitiveUpdate_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, PayloadType&& Payload)
-	{
-		static_assert(!std::is_lvalue_reference_v<PayloadType>, "The queue takes the payload.");
-		check(IsInRenderingThread() && PrimitiveSceneInfo);
-		PrimitiveUpdates.Enqueue(PrimitiveSceneInfo, MoveTemp(Payload));
-	}
-
 	/** Returns true if the scene requires the use of debug material permutations. */
 	bool RequiresDebugMaterials() const { return PersistentViewStateDebugFlags != 0; }
 
@@ -1065,33 +1019,8 @@ private:
 	template<class T> 	
 	void BatchReleasePrimitivesInternal(TArrayView<T*> InPrimitives);	
 
-	template<class T> 	
-	void UpdatePrimitiveTransformInternal(T* Primitive);
-
-	[[nodiscard]] virtual IPrimitiveTransformUpdater* CreatePrimitiveTransformUpdater(int32 MaxPrimitives) override;
-	virtual void UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* PrimitiveTransformUpdater) override;
 	
 	void RemoveViewState_RenderThread(FSceneViewState* ViewState);
-
-	/**
-	 * Adds a primitive to the scene.  Called in the rendering thread by AddPrimitive.
-	 * @param PrimitiveSceneInfo - The primitive being added.
-	 */
-	void AddPrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported = false);
-
-	/**
-	 * Removes a primitive from the scene.  Called in the rendering thread by RemovePrimitive.
-	 * @param PrimitiveSceneInfo - The primitive being removed.
-	 */
-	void RemovePrimitiveSceneInfo_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo);
-
-
-	void UpdatePrimitiveOcclusionBoundsSlack_RenderThread(const FPrimitiveSceneProxy* PrimitiveSceneProxy, float NewSlack);
-
-	void UpdateCustomPrimitiveData(FPrimitiveSceneProxy* SceneProxy, const FCustomPrimitiveData& CustomPrimitiveData);
-
-	/** Updates a single primitive's lighting attachment root. */
-	void UpdatePrimitiveLightingAttachmentRoot(UPrimitiveComponent* Primitive);
 
 	void AssignAvailableShadowMapChannelForLight(FLightSceneInfo* LightSceneInfo);
 
@@ -1118,14 +1047,7 @@ private:
 	void ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, const FVector& InOffset);
 
 private:
-	template <typename UpdatePayloadType>
-	void UpdatePrimitiveInternal(FPrimitiveSceneProxy* SceneProxy, UpdatePayloadType &&InUpdatePayload);
-
 	FString FullWorldName;
-
-	void UpdatePrimitiveInstances(FUpdateInstanceCommand& UpdateParams);
-
-	FScenePrimitiveUpdates PrimitiveUpdates;
 
 	UE::Tasks::FTask CreateLightPrimitiveInteractionsTask;
 	UE::Tasks::FTask GPUSkinUpdateTask;
@@ -1160,6 +1082,8 @@ private:
 	friend class FSceneViewState;
 	// Runs the light updates from the light state stream, through the light functions above.
 	friend class FLightSceneExtension;
+	// Runs the primitive updates from the primitive state stream.
+	friend class FPrimitiveSceneExtension;
 };
 
 inline bool ShouldIncludeDomainInMeshPass(EMaterialDomain Domain)

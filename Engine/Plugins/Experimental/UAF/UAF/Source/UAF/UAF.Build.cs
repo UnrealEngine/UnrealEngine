@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"UniversalObjectLocator",
 					"TraceLog",
+					"StateStream",
 				}
 			);
 

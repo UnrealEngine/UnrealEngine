@@ -225,6 +225,12 @@ public:
 	*/
 	FOnPostPreRenderEvent& GetOnPostRenderEvent() { check(IsInRenderingThread()); return OnPostRenderEvent; }
 
+	/**
+	Runs InDelete once the next scene render ends: that render's scene update ran the GPU scene writers queued before it, which may read
+	what it deletes (a decal writer reads its emitter's compute context). Render thread.
+	*/
+	void DeleteAfterSceneRender(TUniqueFunction<void()>&& InDelete) { check(IsInRenderingThread()); SceneRenderDeletes.Add(MoveTemp(InDelete)); }
+
 protected:
 	EShaderPlatform							ShaderPlatform;
 	ERHIFeatureLevel::Type					FeatureLevel;
@@ -248,6 +254,9 @@ protected:
 	FOnPreInitViewsEvent					OnPreInitViewsEvent;
 	FOnPostPreRenderEvent					OnPreRenderEvent;
 	FOnPostPreRenderEvent					OnPostRenderEvent;
+
+	/** The deletes waiting for the next scene render to end (DeleteAfterSceneRender) */
+	TArray<TUniqueFunction<void()>>			SceneRenderDeletes;
 
 	mutable UE::FMutex						ComputeManagerGuard;
 };

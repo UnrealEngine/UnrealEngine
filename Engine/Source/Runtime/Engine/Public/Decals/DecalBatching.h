@@ -125,7 +125,6 @@ public:
 	/**
 	 * Moves a single-instance primitive, as UDecalComponent moves its own. The sign of the transform determinant is taken at
 	 * creation (the cull mode of the cached draw comes from the primitive transform), re-create the primitive when it flips.
-	 * Inside an FSceneInterface::FPrimitiveTransformUpdateScope the move joins the batched transform update of the scope.
 	 */
 	UE_API void UpdateTransform(FTransform const& InTransformWithDecalScale);
 

@@ -252,6 +252,10 @@ protected:
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(EMassSceneProxyCreationError* OutError) = 0;
 	UE_API FPrimitiveSceneDesc BuildSceneDesc();
 
+	/** Source type of the helper's primitive state stream entity: its most derived class, so the entities of one helper type share their value
+	 *  pages (see StateStreamSceneProxyUtils.h). */
+	UE_API virtual int32 GetEntitySourceTypeId() const;
+
 	/**
 	 * The entity's current world bounds, read from its render primitive fragment.
 	 * Game thread only.
@@ -333,6 +337,12 @@ protected:
 	 * Cleared by ReleaseRenderState, and by a create pass that gets past the gate.
 	 */
 	bool bCreateGatedOut = false;
+
+	/**
+	 * Whether the last transform CreateRenderState or UpdateTransform published was a render-only pose (FMassRenderTransformOverrideFragment):
+	 * the return to the simulated transform once it is cleared snaps too.
+	 */
+	bool bPoseOverridden = false;
 
 private:
 	bool UsePSOPrecacheFallbackMaterial() const;

@@ -141,15 +141,28 @@ FNiagaraEmitterInstanceImpl::~FNiagaraEmitterInstanceImpl()
 
 		/** We defer the deletion of the particle dataset and the compute context to the RT to be sure all in-flight RT commands have finished using it.*/
 		ENQUEUE_RENDER_COMMAND(FDeleteContextCommand)(
-			[ExecContext=GPUExecContext, DataSet=ParticleDataSet](FRHICommandListImmediate& RHICmdList)
+			[ExecContext=GPUExecContext, DataSet=ParticleDataSet, ComputeDispatchInterface=ComputeDispatchInterfacePtr, CompiledData=EmitterCompiledData](FRHICommandListImmediate& RHICmdList)
 			{
-				if ( ExecContext != nullptr )
+				// The compiled data the data set points to (raw outside the editor) is kept until the data set is deleted
+				auto DeleteContext = [ExecContext, DataSet, CompiledData]()
 				{
-					delete ExecContext;
+					if ( ExecContext != nullptr )
+					{
+						delete ExecContext;
+					}
+					if ( DataSet != nullptr )
+					{
+						delete DataSet;
+					}
+				};
+				// A GPU scene writer queued before (decal instances) may read them until the next scene render ran it
+				if (ComputeDispatchInterface.IsValid())
+				{
+					ComputeDispatchInterface->DeleteAfterSceneRender(MoveTemp(DeleteContext));
 				}
-				if ( DataSet != nullptr )
+				else
 				{
-					delete DataSet;
+					DeleteContext();
 				}
 			}
 		);

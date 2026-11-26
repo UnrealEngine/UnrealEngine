@@ -64,6 +64,7 @@
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "StateStream/StateStreamGameInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/UObjectMigrationContext.h"
@@ -259,7 +260,7 @@ void FRegisterComponentContext::Process()
 						// Skip if SceneProxy is already created
 						if (Component->SceneProxy == nullptr)
 						{
-							Scene->AddPrimitive(Component);
+							UE::StateStream::Primitive::CreateSceneProxy(*Scene, Component);
 						}
 					}
 					else // Fallback for some edge case where the component renderstate are missing

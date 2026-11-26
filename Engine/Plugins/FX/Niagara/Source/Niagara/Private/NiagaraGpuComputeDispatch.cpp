@@ -310,6 +310,12 @@ FNiagaraGpuComputeDispatch::~FNiagaraGpuComputeDispatch()
 		NDCProxy->OnRemovedFromDispatcher(this);
 	}
 	NDCDataProxies.Empty();
+
+	// No render comes anymore
+	for (TUniqueFunction<void()>& Delete : SceneRenderDeletes)
+	{
+		Delete();
+	}
 }
 
 void FNiagaraGpuComputeDispatch::AddGpuComputeProxy(FNiagaraSystemGpuComputeProxy* ComputeProxy)
@@ -2355,6 +2361,19 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 	bRequiresReadback = false;
 
 	OnPostRenderEvent.Broadcast(GraphBuilder);
+
+	// A scene render only (not a flush outside of one): its scene update ran the GPU scene writers queued before these deletes. Once the render
+	// ends, as the writers' passes read what they delete.
+	if (!bIsOutsideSceneRenderer && !SceneRenderDeletes.IsEmpty())
+	{
+		ENQUEUE_RENDER_COMMAND(NiagaraDeleteAfterSceneRender)([Deletes = MoveTemp(SceneRenderDeletes)](FRHICommandListImmediate&) mutable
+		{
+			for (TUniqueFunction<void()>& Delete : Deletes)
+			{
+				Delete();
+			}
+		});
+	}
 
 	if (FNiagaraGpuComputeDispatchLocal::CsvStatsEnabled())
 	{

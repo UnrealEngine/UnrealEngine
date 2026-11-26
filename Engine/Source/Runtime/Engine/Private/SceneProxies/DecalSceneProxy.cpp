@@ -19,6 +19,7 @@
 #include "PrimitiveViewRelevance.h"
 #include "PSOPrecacheParams.h"
 #include "RenderingThread.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
 #include "SceneManagement.h"
@@ -597,7 +598,7 @@ void FDecalSceneProxy::UpdateInstances(FSceneInterface& InScene, FPrimitiveScene
 		{
 			DecalProxy->SetDecalInstances_RenderThread(InFirstInstance, Instances);
 		});
-	InScene.UpdatePrimitiveInstances(&InPrimitiveSceneDesc);
+	UE::StateStream::Primitive::UpdatePrimitiveInstances(InScene, &InPrimitiveSceneDesc);
 }
 
 int32 FDecalSceneProxy::GetNumDecalInstances() const

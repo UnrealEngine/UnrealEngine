@@ -36,6 +36,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "RenderUtils.h"
 #include "StaticMeshComponentLODInfo.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "NaniteSceneProxy.h"
 #include "MaterialCachedData.h"
 #include "Collision.h"
@@ -2242,13 +2243,13 @@ void UInstancedStaticMeshComponent::SendRenderInstanceData_Concurrent()
 			if (PrimitiveInstanceDataManager.FlushChanges(MoveTemp(ComponentData), false))
 			{
 				UpdateBounds();
-				GetWorld()->Scene->UpdatePrimitiveInstances(this);
+				UE::StateStream::Primitive::UpdatePrimitiveInstances(*GetWorld()->Scene, this);
 			}
 		}
 		else
 		{
 			UpdateBounds();
-			GetWorld()->Scene->AddPrimitive(this);
+			UE::StateStream::Primitive::CreateSceneProxy(*GetWorld()->Scene, this);
 
 			// A scene proxy was not created during render state creation possibly due to lacking instance data.
 			// In that case, this component hasn't been added to the streamers so do it now
@@ -4512,7 +4513,7 @@ void UInstancedStaticMeshComponent::SetCullDistances(int32 StartCullDistance, in
 
 		if (GetScene() && SceneProxy)
 		{
-			GetScene()->UpdateInstanceCullDistance(this, StartCullDistance, EndCullDistance);
+			UE::StateStream::Primitive::UpdateInstanceCullDistance(GetSceneData(), StartCullDistance, EndCullDistance);
 		}
 	}
 }

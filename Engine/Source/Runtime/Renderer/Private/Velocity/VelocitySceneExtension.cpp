@@ -3,6 +3,7 @@
 #include "Velocity/VelocitySceneExtension.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
+#include "PrimitiveSceneExtension.h"
 #include "ScenePrimitiveUpdates.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
@@ -171,6 +172,21 @@ void FVelocitySceneExtension::RemovePrimitive(FRegisteredWriteView& RegisteredRW
 
 void FVelocitySceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
+	// A teleport written just before the primitive left the scene (recreation, hide) must survive it: the teleport is recorded by
+	// component and applied once the primitive is back. A deleted walk sees the primitives this update removes, and one created and
+	// released within the window. A primitive's teleport in an earlier tick than its deletion was recorded by the update consuming it,
+	// while the primitive was still in the scene (PostSceneUpdate).
+	if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Extension->Scene))
+	{
+		RenderConsumer->ForeachFilteredComponents(
+			UE::StateStream::Filter::Tagged<UE::StateStream::Primitive::FTeleportTag> && UE::StateStream::Filter::Deleted,
+			[this](const UE::StateStream::TComponentIterator<UE::StateStream::Primitive::FEntity>& ComponentIterator,
+				const UE::StateStream::TEntityConsumerContext<UE::StateStream::Primitive::FEntity>&)
+		{
+			Extension->RecordPrimitiveTeleport(ComponentIterator.GetEntityData().PrimitiveComponentId);
+		});
+	}
+
 	FScenePrimitiveDataRenderer& PrimitiveData = Extension->Scene.PrimitiveData;
 	const auto PrimitiveComponentIds = PrimitiveData.PrimitiveComponentIds.GetReadView();
 	auto RegisteredRW = Extension->RegisteredPrimitives.GetWriteView();
@@ -223,12 +239,19 @@ void FVelocitySceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, 
 		}
 	}
 
-	// Drain the FUpdateOverridePreviousTransformData command queue (GT-enqueued explicit overrides).
-	// Runs after the transform-update loop, preserving override-wins ordering.
-	for (const auto& Item : ChangeSet.PrimitiveUpdates.GetRangeView<FUpdateOverridePreviousTransformData>())
+	// The explicit previous transform overrides (motion vector simulation) the producers wrote, the ones primitives were added with included,
+	// and the teleports they wrote. Runs after the transform-update loop, preserving override-wins ordering.
+	const FPrimitiveSceneExtension& PrimitiveExtension = Scene.GetExtension<FPrimitiveSceneExtension>();
+	PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FPreviousTransformComponent>(
+		[this, &PrimitiveComponentIds](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FPreviousTransformComponent& ComponentData)
 	{
-		Extension->OverridePreviousTransform(Item.SceneInfo->PrimitiveComponentId, Item.Payload.Value);
-	}
+		Extension->OverridePreviousTransform(PrimitiveComponentIds[ScenePrimitiveId], ComponentData.PreviousLocalToWorld);
+	});
+	PrimitiveExtension.ForeachTaggedPrimitives<UE::StateStream::Primitive::FTeleportTag>(
+		[this](SceneData::FPrimitiveId, const UE::StateStream::Primitive::FEntity& SceneEntity)
+	{
+		Extension->RecordPrimitiveTeleport(SceneEntity.PrimitiveComponentId);
+	});
 
 	// Resolve against the surviving primitive and final transform, after ordinary overrides. Unlike
 	// scene-info payloads, this intent survives deletion of the proxy that originally received it.

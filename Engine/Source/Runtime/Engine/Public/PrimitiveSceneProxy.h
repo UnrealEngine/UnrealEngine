@@ -1339,6 +1339,9 @@ private:
 
 	friend class FScene;
 
+	/** Sets the transform of a primitive its scene adds, when it moved since the add command set it */
+	friend class FPrimitiveSceneExtension;
+
 	/** Custom primitive data */
 	FCustomPrimitiveData CustomPrimitiveData;
 

@@ -11,6 +11,7 @@
 #include "Engine/SimpleConstructionScript.h"
 
 #include "ObjectCacheContext.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 
 FStaticMeshComponentRecreateRenderStateContext::FStaticMeshComponentRecreateRenderStateContext(UStaticMesh* InStaticMesh, bool InUnbuildLighting, bool InRefreshBounds)
 	: FStaticMeshComponentRecreateRenderStateContext(TArray<UStaticMesh*>{ InStaticMesh }, InUnbuildLighting, InRefreshBounds)
@@ -176,7 +177,7 @@ FStaticMeshComponentBulkReregisterContext::FStaticMeshComponentBulkReregisterCon
 	{
 		// NOTE:  We deliberately don't bother clearing the physics render debug data via SendRenderDebugPhysics
 		// (or a batched equivalent), as removing the primitive deletes the scene proxy, including the debug data.
-		Scene->BatchRemovePrimitives(ComponentsWithRenderState);
+		UE::StateStream::Primitive::ReleaseSceneProxies(*Scene, ComponentsWithRenderState);
 
 		// When running a render state update, we don't need to run "BatchReleasePrimitives", since the component isn't
 		// being regenerated, just the render state (see DoDeferredRenderUpdates_Concurrent in LevelTick.cpp).
@@ -194,7 +195,7 @@ FStaticMeshComponentBulkReregisterContext::~FStaticMeshComponentBulkReregisterCo
 
 	if (StaticMeshComponents.Num())
 	{
-		Scene->BatchAddPrimitives(StaticMeshComponents);
+		UE::StateStream::Primitive::CreateSceneProxies(*Scene, StaticMeshComponents);
 #if UE_ENABLE_DEBUG_DRAWING
 		UPrimitiveComponent::BatchSendRenderDebugPhysics(StaticMeshComponents);
 #endif

@@ -13,6 +13,7 @@
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "PSOPrecacheComponent.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Algo/Compare.h"
 #include "Animation/TransformProviderData.h"
@@ -164,7 +165,7 @@ void UPCGProceduralISKMComponent::SetCullDistances(int32 InStartCullDistance, in
 
 		if (GetScene() && SceneProxy)
 		{
-			GetScene()->UpdateInstanceCullDistance(this, InStartCullDistance, InEndCullDistance);
+			UE::StateStream::Primitive::UpdateInstanceCullDistance(GetSceneData(), InStartCullDistance, InEndCullDistance);
 		}
 	}
 }
@@ -177,7 +178,7 @@ void UPCGProceduralISKMComponent::SetMinDrawDistance(int32 InMinDrawDistance)
 
 		if (GetScene() && SceneProxy)
 		{
-			GetScene()->UpdatePrimitiveDrawDistance(this, InMinDrawDistance, /*MaxDrawDistance=*/0, /*VirtualTextureMaxDrawDistance=*/0);
+			UE::StateStream::Primitive::UpdatePrimitiveDrawDistance(GetSceneData(), InMinDrawDistance, /*MaxDrawDistance=*/0, /*VirtualTextureMaxDrawDistance=*/0);
 		}
 	}
 }

@@ -10,6 +10,8 @@
 class FSceneInterface;
 class FDecalPrimitive;
 class FPrimitiveSceneProxy;
+struct FPrimitiveProxyRelease;
+struct FPrimitiveSceneInfoData;
 
 /*
  * Context to batch the destroy render states of one scene.
@@ -38,26 +40,31 @@ public:
 	 */
 	void Process();
 
-	/** Queues the proxy for the batched removal, or removes it from InScene right away when InContext is null. */
-	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy, FSceneInterface* InScene);
+	/**
+	 * Queues the primitive's proxy for the batched removal, or removes it from InScene right away when InContext is null. Takes the proxy and
+	 * its entity out of the scene data (UE::StateStream::Primitive::TakeProxyRelease): the scene releases the entity with the batch.
+	 */
+	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneInfoData& InSceneData, FSceneInterface* InScene);
+	/** Queues the decal primitive for the batched removal, or removes it from InScene right away when InContext is null. */
 	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FDecalPrimitive* InDecalPrimitive, FSceneInterface* InScene);
 
 private:
-	/** The batch holding proxies of TProxy, specialized per kind. */
-	template <typename TProxy>
-	TArray<TProxy*>& GetBatch();
+	/** The batch holding entries of TEntry, specialized per kind. */
+	template <typename TEntry>
+	TArray<TEntry>& GetBatch();
 
-	/** The scene call removing one batch of TProxy, the only part of the removal that differs per kind. */
-	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FPrimitiveSceneProxy*>&& InProxies);
-	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FDecalPrimitive*>&& InProxies);
+	/** The scene call removing one batch, the only part of the removal that differs per kind. */
+	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FPrimitiveProxyRelease>&& InEntries);
+	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FDecalPrimitive*>&& InEntries);
 
-	template <typename TProxy>
-	static void DestroyProxyInternal(FMassDestroyRenderStateContext* InContext, TProxy* InProxy, FSceneInterface* InScene);
+	template <typename TEntry>
+	static void DestroyProxyInternal(FMassDestroyRenderStateContext* InContext, TEntry&& InEntry, FSceneInterface* InScene);
 
-	template <typename TProxy>
+	template <typename TEntry>
 	void ProcessBatch();
 
 	TNotNull<FSceneInterface*> Scene;
-	TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
+	/** The primitive proxies to remove, each with its entity */
+	TArray<FPrimitiveProxyRelease> PrimitiveProxyReleases;
 	TArray<FDecalPrimitive*> DecalPrimitives;
 };

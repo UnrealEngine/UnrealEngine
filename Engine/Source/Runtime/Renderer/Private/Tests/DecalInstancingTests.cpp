@@ -27,6 +27,7 @@
 #include "SceneProxies/DecalSceneProxy.h"
 #include "ShaderParameterStruct.h"
 #include "StateStream/StateStreamGameInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 
 /**
  * Test-only owner of instanced decal primitives, the reference for owners with many decals in one primitive (Niagara,
@@ -157,8 +158,9 @@ namespace UE::DecalInstancingTests
 			SceneDesc.RenderMatrix = InPrimitiveToWorld.ToMatrixWithScale();
 			SceneDesc.AttachmentRootPosition = InPrimitiveToWorld.GetLocation();
 			SceneDesc.World = InScene.GetWorld();
+			SceneDesc.SourceTypeId = UE::StateStream::GetSourceTypeId<FInstancedDecalTestOwner>();
 
-			InScene.AddPrimitive(&SceneDesc);
+			UE::StateStream::Primitive::CreateSceneProxy(InScene, SceneDesc);
 
 			if (bGPUWritten)
 			{
@@ -177,7 +179,7 @@ namespace UE::DecalInstancingTests
 
 			TArray<FVector4f> Packed = PackInstances(Instances);
 			const uint32 NumInstances = uint32(Instances.Num());
-			Scene->UpdatePrimitiveInstancesFromCompute(&SceneDesc, FGPUSceneWriteDelegate::CreateLambda(
+			UE::StateStream::Primitive::UpdatePrimitiveInstancesFromCompute(SceneData, FGPUSceneWriteDelegate::CreateLambda(
 				[Packed = MoveTemp(Packed), NumInstances](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
 				{
 					FRDGBufferRef InstanceBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("DecalInstancingTest.Instances"), Packed);
@@ -213,7 +215,7 @@ namespace UE::DecalInstancingTests
 			check(IsInGameThread());
 			if (InOwner->SceneData.SceneProxy && InOwner->Scene)
 			{
-				InOwner->Scene->RemovePrimitive(&InOwner->SceneDesc);
+				UE::StateStream::Primitive::ReleaseSceneProxy(*InOwner->Scene, InOwner->SceneDesc);
 				InOwner->Scene->ReleasePrimitive(&InOwner->SceneDesc);
 			}
 			ENQUEUE_RENDER_COMMAND(FDeleteInstancedDecalTestOwner)(

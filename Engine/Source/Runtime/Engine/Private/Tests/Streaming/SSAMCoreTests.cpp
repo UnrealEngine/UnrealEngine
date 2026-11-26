@@ -88,7 +88,7 @@
 // │ Parallel GT      │ FastGeo calls CreateRenderState from parallel workers (ParallelFor + EParallelGameThread),                             │
 // │ (EParallelGT)    │ which internally calls CreateSceneProxy → AddPrimitive → FRegister push.                                               │
 // ├──────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-// │ Render Thread    │ Executes deferred commands from GT: UpdatePrimitiveTransform_RenderThread pushes FUpdate records to SSAM queues.       │
+// │ Render Thread    │ The scene update applying the primitive state stream's transforms pushes FUpdate records to SSAM queues.               │
 // │                  │ FlushRenderingCommands() synchronizes.                                                                                 │
 // ├──────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
 // │ Async Worker     │ In cooked builds, FDoWorkAsyncTask calls Process() every frame. Process() acquires CriticalSection,                    │
@@ -102,6 +102,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "SSAMTestTypes.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "ContentStreaming.h"
 #include "Streaming/TextureStreamingHelpers.h"
@@ -111,6 +112,7 @@
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "SceneInterface.h"
+#include "Components/ActorComponent.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "Tasks/Task.h"
@@ -1360,8 +1362,8 @@ namespace SSAMTests
 	// component (triggering a transform update → FUpdate record). Verify
 	// that GetAssetReferenceBounds reflects the new position and screen
 	// size changes accordingly.
-	// In production, UpdatePrimitiveTransform_RenderThread pushes FUpdate
-	// records when a component's transform changes.
+	// In production, the scene update applying a transform from the primitive
+	// state stream pushes FUpdate records when a component's transform changes.
 	// -----------------------------------------------------------------------
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMObjectMovementUpdate, SSAM_TEST_NAME ".StreamingQuery.ObjectMovement", TestFlags)
 
@@ -1385,19 +1387,13 @@ namespace SSAMTests
 
 		// Move the component closer to the view (to 800, 0, 0).
 		// SetWorldLocation updates ComponentToWorld. SendRenderTransform_Concurrent
-		// then recalculates bounds (CalcBounds with new transform) and calls
-		// Scene->UpdatePrimitiveTransform, which ENQUEUES a render command
-		// (RendererScene.cpp line 1687). The RT command pushes an FUpdate record
-		// to the SSAM MPMC queue (line 1702). FlushRenderingCommands is REQUIRED
-		// to ensure the RT executes that command before ProcessSSAM drains the queue.
-		// Without the flush, the FUpdate would never reach SSAM.
-		//
-		// Note: SendRenderTransform_Concurrent is called directly here (not through
-		// the engine's end-of-frame update path). This bypasses the
-		// FPrimitiveTransformUpdater TLS accumulation (RendererScene.cpp line 1675)
-		// which is only active during SendAllEndOfFrameUpdates.
+		// then recalculates bounds (CalcBounds with new transform) and writes the
+		// transform to the primitive state stream. The scene update consuming it pushes
+		// an FUpdate record to the SSAM MPMC queue, so a scene update and a flush are
+		// REQUIRED before ProcessSSAM drains the queue.
 		Comp->SetWorldLocation(FVector(800.f, 0.f, 0.f));
 		Comp->SendRenderTransform_Concurrent();
+		UpdateAllPrimitiveSceneInfosForSingleComponent(Comp);
 		FlushRenderingCommands();
 		Env.ProcessSSAM();
 
@@ -2204,7 +2200,7 @@ namespace SSAMTests
 		ParallelFor(NumPrimitives, [&Primitives, Scene](int32 Index)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-			Scene->AddPrimitive(&Primitives[Index]->SceneDesc);
+			UE::StateStream::Primitive::CreateSceneProxy(*Scene, Primitives[Index]->SceneDesc);
 		});
 		FlushRenderingCommands();
 		Env.ProcessSSAM();
@@ -2219,7 +2215,7 @@ namespace SSAMTests
 		ParallelFor(NumPrimitives, [&Primitives, Scene](int32 Index)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-			Scene->RemovePrimitive(&Primitives[Index]->SceneDesc);
+			UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitives[Index]->SceneDesc);
 		});
 		FlushRenderingCommands();
 		Env.ProcessSSAM();
@@ -2399,11 +2395,10 @@ namespace SSAMTests
 		});
 
 		// Game thread: move components repeatedly while consumer runs.
-		// SendRenderTransform_Concurrent enqueues a render command (RendererScene.cpp
-		// line 1687). The actual FUpdate push to SSAM happens on the RENDER THREAD
-		// when that command executes. FlushRenderingCommands between move batches
-		// ensures the RT processes the commands, pushing FUpdate records into the
-		// SSAM queue where the background Process() loop can consume them.
+		// SendRenderTransform_Concurrent writes the primitive state stream. The actual
+		// FUpdate push to SSAM happens on the RENDER THREAD in the scene update consuming
+		// it. A scene update and a flush between move batches push FUpdate records into
+		// the SSAM queue where the background Process() loop can consume them.
 		constexpr int32 NumMoveIterations = 20;
 		for (int32 Iter = 0; Iter < NumMoveIterations; ++Iter)
 		{
@@ -2412,8 +2407,9 @@ namespace SSAMTests
 				Components[i]->SetWorldLocation(FVector(i * 200.f + Iter * 10.f, 0.f, 0.f));
 				Components[i]->SendRenderTransform_Concurrent();
 			}
-			// Flush RT commands so FUpdate records are actually pushed to SSAM
+			// Run a scene update so FUpdate records are actually pushed to SSAM
 			// queues, giving the background Process() loop a chance to consume them.
+			UpdateAllPrimitiveSceneInfosForSingleComponent(Components[0]);
 			FlushRenderingCommands();
 		}
 
@@ -2513,7 +2509,7 @@ namespace SSAMTests
 			ParallelFor(NumDescPrimitives, [&Primitives, Scene](int32 Index)
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-				Scene->AddPrimitive(&Primitives[Index]->SceneDesc);
+				UE::StateStream::Primitive::CreateSceneProxy(*Scene, Primitives[Index]->SceneDesc);
 			});
 		});
 
@@ -2544,7 +2540,7 @@ namespace SSAMTests
 		ParallelFor(NumDescPrimitives, [&Primitives, Scene](int32 Index)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-			Scene->RemovePrimitive(&Primitives[Index]->SceneDesc);
+			UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitives[Index]->SceneDesc);
 		});
 		FlushRenderingCommands();
 		Env.ProcessSSAM();
@@ -2741,7 +2737,7 @@ namespace SSAMTests
 			ParallelFor(NumPrimitives, [&Primitives, Scene](int32 Index)
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-				Scene->AddPrimitive(&Primitives[Index]->SceneDesc);
+				UE::StateStream::Primitive::CreateSceneProxy(*Scene, Primitives[Index]->SceneDesc);
 			});
 			FlushRenderingCommands();
 			Env.ProcessSSAM();
@@ -2757,7 +2753,7 @@ namespace SSAMTests
 			ParallelFor(NumPrimitives, [&Primitives, Scene](int32 Index)
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-				Scene->RemovePrimitive(&Primitives[Index]->SceneDesc);
+				UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitives[Index]->SceneDesc);
 			});
 			FlushRenderingCommands();
 			Env.ProcessSSAM();

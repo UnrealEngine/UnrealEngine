@@ -48,8 +48,9 @@ public:
 
 	/** Subscribe this scene to streams, for any scene extension reading them. Call on the game thread from
 	 *  InitExtension: the consumer exists before any InitExtension runs, and reads the streams from the next
-	 *  render frame. Does nothing for a scene without a manager. */
-	RENDERER_API void AddStateStreams(TConstArrayView<uint32> StreamIds);
+	 *  render frame. Does nothing for a scene without a manager. EntityTypeIds: the entity types of entity streams,
+	 *  whose render data bindings the subscription makes room for before any of their entities binds. */
+	RENDERER_API void AddStateStreams(TConstArrayView<uint32> StreamIds, TConstArrayView<int32> EntityTypeIds = {});
 
 	void AddStateStream(uint32 StreamId)
 	{
@@ -65,7 +66,7 @@ public:
 	template<typename... EntityTypes>
 	void AddStateStreams()
 	{
-		AddStateStreams({UE::StateStream::TEntityStateStream<EntityTypes>::Id...});
+		AddStateStreams({UE::StateStream::TEntityStateStream<EntityTypes>::Id...}, {UE::StateStream::GetEntityTypeId<EntityTypes>()...});
 	}
 
 private:

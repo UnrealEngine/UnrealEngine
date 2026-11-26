@@ -45,6 +45,9 @@ public:
 		, const FMassEditorSpriteVisualizationFragment* VisualizationFragment, const FTransform& Transform);
 	virtual ~FMassSpriteRenderStateHelper() override = default;
 
+	/** Source type of the helper's primitive state stream entity: this class. */
+	virtual int32 GetEntitySourceTypeId() const override;
+
 	/** Local and world bounds of the sprite the fragment describes, mirroring UBillboardComponent::CalcBounds. */
 	static void CalculateSpriteBounds(const FMassEditorSpriteFragment& SpriteFragment, const FTransform& Transform, FBoxSphereBounds& OutLocalBounds
 		, FBoxSphereBounds& OutWorldBounds);

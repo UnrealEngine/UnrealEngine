@@ -42,14 +42,14 @@ void FStateStreamSceneExtension::InitExtension(FScene& InScene)
 	// No stream is subscribed here: each reader subscribes its own through AddStateStreams.
 	if (!StateStreamConsumer)
 	{
-		// Expected for worlds without the subsystem (Inactive, None): they never produce state stream data.
+		// Only expected with r.StateStream.EnableStateStream off: such a scene gets no primitive (see FPrimitiveSceneExtension).
 		UE_LOGF(LogStateStream, Log,
 			"[Scene=%p]-No state stream manager at scene extension init; this scene will not consume state streams",
 			&InScene);
 	}
 }
 
-void FStateStreamSceneExtension::AddStateStreams(TConstArrayView<uint32> StreamIds)
+void FStateStreamSceneExtension::AddStateStreams(TConstArrayView<uint32> StreamIds, TConstArrayView<int32> EntityTypeIds)
 {
 	if (!StateStreamConsumer)
 	{
@@ -61,11 +61,13 @@ void FStateStreamSceneExtension::AddStateStreams(TConstArrayView<uint32> StreamI
 	StateStreamConsumer->ReserveStateStreams(StreamIds);
 
 	// Claimed on the render thread: a recreated scene's predecessor releases its streams there, when it is deleted.
-	// The scene is deleted through the same queue, so the consumer outlives this command.
+	// The scene is deleted through the same queue, so the consumer outlives this command. A command of its own, never inside a scene
+	// update, so the render data bindings grow while no scene extension task reads them.
 	ENQUEUE_RENDER_COMMAND(ClaimStateStreams)(
-		[Consumer = StateStreamConsumer.Get(), ClaimedIds = TArray<uint32>(StreamIds), ScenePtr = &Scene](FRHICommandListImmediate&)
+		[Consumer = StateStreamConsumer.Get(), ClaimedIds = TArray<uint32>(StreamIds), EntityTypes = TArray<int32>(EntityTypeIds), ScenePtr = &Scene](FRHICommandListImmediate&)
 		{
 			Consumer->AddStateStreams(ClaimedIds);
+			Consumer->AddRenderEntityTypes(EntityTypes);
 
 			if (UE::StateStream::CanDebugStateStream())
 			{

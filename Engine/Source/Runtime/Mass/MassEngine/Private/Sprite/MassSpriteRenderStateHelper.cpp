@@ -13,6 +13,7 @@
 #include "Sprite/MassEngineSpriteFragments.h"
 #include "Sprite/MassSpriteRenderStateFragment.h"
 #include "StateStream/Annotation/AnnotationComponents.h"
+#include "StateStreamTypeId.h"
 
 // The fragment header cannot include the Engine/Internal desc header, so it carries its own copy of the default.
 static_assert(UE::MassEngine::Sprite::DefaultScreenSize == UE::Sprite::DefaultScreenSize, "FMassEditorSpriteFragment::ScreenSize must default like UBillboardComponent");
@@ -312,6 +313,11 @@ FPrimitiveSceneProxy* FMassSpriteRenderStateHelper::CreateSceneProxy(EMassSceneP
 
 	PrimitiveSceneData.SceneProxy = ::CreateSpriteSceneProxy(SpriteSceneProxyDesc);
 	return PrimitiveSceneData.SceneProxy;
+}
+
+int32 FMassSpriteRenderStateHelper::GetEntitySourceTypeId() const
+{
+	return UE::StateStream::GetSourceTypeId<FMassSpriteRenderStateHelper>();
 }
 
 #endif // WITH_EDITOR

@@ -50,6 +50,7 @@
 #include "ComputeWorkerInterface.h"
 #include "RenderGraphBuilder.h"
 #include "StaticMeshResources.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 #if WITH_EDITOR
 #include "Editor/IEditorEngineProvider.h"
@@ -1048,7 +1049,10 @@ struct UWorld::FEndOfFrameUpdateContext
 {
 	TArray<TObjectPtr<UActorComponent>> Components;
 	TArray<TObjectPtr<UActorComponent>> Components_OnGameThread;
-	FSceneInterface::IPrimitiveTransformUpdater* PrimitiveTransformUpdater = nullptr;
+
+	/** The world's game producer, null without one: the workers write it in a write scope, so a seal the game thread issues from its own
+	 *  end-of-frame work (a scene update re-entered while it waits on a resource) waits for the items in flight */
+	UE::StateStream::FStateStreamProducer* GameProducer = nullptr;
 
 	void SetUpdating(bool bUpdating)
 	{
@@ -1066,7 +1070,14 @@ struct UWorld::FEndOfFrameUpdateContext
 		TRACE_CPUPROFILER_EVENT_SCOPE(DeferredRenderUpdates);
 		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 		FRenderCommandList::FRecordScope RecordScope(RenderCommandList);
-		FSceneInterface::FPrimitiveTransformUpdateScope TransformScope(PrimitiveTransformUpdater);
+
+		// A worker writes the stream while the game thread may seal it, like an async render state job: the whole item in one write scope,
+		// so its writes land in one tick. The game thread seals itself, so the items it runs need none.
+		TOptional<UE::StateStream::FProducerWriteScope> WriteScope;
+		if (GameProducer && !IsInGameThread())
+		{
+			WriteScope.Emplace(*GameProducer);
+		}
 
 #if WITH_EDITOR
 		if (!IsInParallelGameThread() && IsInGameThread())
@@ -1091,7 +1102,6 @@ struct UWorld::FEndOfFrameUpdateContext
 	void Update_GameThread(FSceneInterface* InScene, FRenderCommandList* RenderCommandList)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DeferredRenderUpdates_GameThread);
-		FSceneInterface::FPrimitiveTransformUpdateScope TransformScope(PrimitiveTransformUpdater);
 
 		// To avoid any problems in case of reentrancy during the deferred update pass, we gather everything and clears the buffers first
 		// Reentrancy can occur if a render update need to force wait on an async resource and a progress bar ticks the game-thread during that time.
@@ -1202,6 +1212,7 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 	}
 
 	FEndOfFrameUpdateContext* Context = new FEndOfFrameUpdateContext();
+	Context->GameProducer = UE::StateStream::GetGameProducer(this);
 	MergeArray(Context->Components, ComponentsThatNeedEndOfFrameUpdate_AsyncTick);
 
 	if (!bAsyncInTick)
@@ -1253,14 +1264,6 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 #if WANTS_DRAW_MESH_EVENTS
 	RHI_BREADCRUMB_EVENT_GAMETHREAD("SendAllEndOfFrameUpdates");
 #endif
-
-	FSceneInterface::IPrimitiveTransformUpdater* PrimitiveTransformUpdater = nullptr;
-
-	if (Scene)
-	{
-		PrimitiveTransformUpdater = Scene->CreatePrimitiveTransformUpdater(Context->Components.Num() + Context->Components_OnGameThread.Num());
-		Context->PrimitiveTransformUpdater = PrimitiveTransformUpdater;
-	}
 
 	if (bLaunchAsyncTask)
 	{
@@ -1316,11 +1319,6 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 
 		delete Context;
 		Context = nullptr;
-	}
-
-	if (Scene)
-	{
-		Scene->UpdatePrimitiveTransforms(PrimitiveTransformUpdater);
 	}
 
 	bPostTickComponentUpdate = false;

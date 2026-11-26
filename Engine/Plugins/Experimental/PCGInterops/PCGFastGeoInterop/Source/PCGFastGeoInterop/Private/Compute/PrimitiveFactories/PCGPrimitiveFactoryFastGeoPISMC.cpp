@@ -72,6 +72,16 @@ FPrimitiveSceneProxy* FPCGPrimitiveFactoryFastGeoPISMC::GetSceneProxy(int32 InPr
 	}
 }
 
+bool FPCGPrimitiveFactoryFastGeoPISMC::WritePrimitiveInfo(int32 InPrimitiveIndex, TFunctionRef<void(const FPrimitiveSceneInfoData&)> InWrite) const
+{
+	if (ensure(Components.IsValidIndex(InPrimitiveIndex)) && Components[InPrimitiveIndex].Get())
+	{
+		// An async render state job may be adding or removing the primitive: the component runs the write under its lock.
+		return static_cast<FFastGeoPrimitiveComponent*>(Components[InPrimitiveIndex].Get())->WritePrimitiveInfo(InWrite);
+	}
+	return false;
+}
+
 int32 FPCGPrimitiveFactoryFastGeoPISMC::GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const
 {
 	if (ensure(PrimitiveInfos.IsValidIndex(InPrimitiveIndex)))

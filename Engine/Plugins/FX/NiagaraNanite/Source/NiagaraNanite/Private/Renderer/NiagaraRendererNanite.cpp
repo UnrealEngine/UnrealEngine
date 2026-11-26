@@ -23,6 +23,7 @@
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneInfoData.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 
 #include "RHI.h"
 #include "RHIUtilities.h"
@@ -81,7 +82,7 @@ namespace NiagaraRendererNaniteLocal
 		{
 			if (PrimitiveSceneData.SceneProxy && Scene)
 			{
-				Scene->RemovePrimitive(&SceneDesc);
+				UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, SceneDesc);
 				PrimitiveSceneData.SceneProxy = nullptr;
 			}
 		}
@@ -94,7 +95,8 @@ namespace NiagaraRendererNaniteLocal
 				SceneDesc.AttachmentRootPosition	= AttachmentRootPosition;
 				SceneDesc.Bounds					= Bounds;
 				SceneDesc.LocalBounds				= Bounds;
-				Scene->UpdatePrimitiveTransform(&SceneDesc);
+				// Snapped: only the GPU instance update moves the primitive, and the instances its compute writer fills don't blend between ticks
+				UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc, /*bSnapTransform*/ true);
 			}
 		}
 
@@ -128,8 +130,8 @@ namespace NiagaraRendererNaniteLocal
 					UpdateTransform();
 				}
 
-				Scene->UpdatePrimitiveInstancesFromCompute(
-					&SceneDesc,
+				UE::StateStream::Primitive::UpdatePrimitiveInstancesFromCompute(
+					PrimitiveSceneData,
 					FGPUSceneWriteDelegate::CreateLambda(
 						[UpdateFunction_RT = MoveTemp(UpdateFunction)](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& GpuSceneParams)
 						{
@@ -205,8 +207,9 @@ namespace NiagaraRendererNaniteLocal
 			SceneDesc.AttachmentRootPosition		= AttachmentRootPosition;
 			SceneDesc.Bounds						= Bounds;
 			SceneDesc.LocalBounds					= Bounds;
+			SceneDesc.SourceTypeId					= UE::StateStream::GetSourceTypeId<FNiagaraNaniteMeshPrimitive>();
 
-			Scene->AddPrimitive(&SceneDesc);
+			UE::StateStream::Primitive::CreateSceneProxy(*Scene, SceneDesc);
 		}
 
 		FPrimitiveSceneProxy* CreateSceneProxy()

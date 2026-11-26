@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Engine/World.h"
+#include "StateStream/StateStreamPrimitiveUtils.h"
 #include "GPUScene.h"
 #include "HAL/IConsoleManager.h"
 #include "InstanceDataSceneProxy.h"
@@ -363,7 +364,7 @@ public:
 			{
 				if (Primitive->Proxy)
 				{
-					Scene->RemovePrimitive(&Primitive->SceneDesc);
+					UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitive->SceneDesc);
 				}
 			}
 			FlushRenderingCommands();
@@ -412,21 +413,17 @@ public:
 
 	void RemovePrimitive(FTestPrimitive* Primitive)
 	{
-		Scene->RemovePrimitive(&Primitive->SceneDesc);
+		UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitive->SceneDesc);
 		Primitive->Proxy = nullptr;
 	}
 
-	/** Runs one scene update. PreUpdate runs on the render thread just before it, e.g. to enqueue primitive updates. */
-	void Process(TFunction<void(FScene&)> PreUpdate = {})
+	/** Runs one scene update, which applies the primitive updates written to the stream before it. */
+	void Process()
 	{
 		UE::RenderCommandPipe::FSyncScope SyncScope;
 		ENQUEUE_SCENE_UPDATE(GPUSceneReservedResourceTestProcessScene, Scene)(
-			[Scene = Scene, PreUpdate = MoveTemp(PreUpdate)](FRHICommandListImmediate& RHICmdList)
+			[Scene = Scene](FRHICommandListImmediate& RHICmdList)
 			{
-				if (PreUpdate)
-				{
-					PreUpdate(*Scene);
-				}
 				Scene->StartFrame();
 				FRDGBuilder GraphBuilder(RHICmdList);
 				SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
@@ -466,7 +463,7 @@ private:
 		Primitive.SceneDesc.RenderMatrix = FMatrix::Identity;
 		Primitive.SceneDesc.AttachmentRootPosition = Bounds.Origin;
 		Primitive.SceneDesc.Mobility = EComponentMobility::Movable;
-		Scene->AddPrimitive(&Primitive.SceneDesc);
+		UE::StateStream::Primitive::CreateSceneProxy(*Scene, Primitive.SceneDesc);
 	}
 
 	TStrongObjectPtr<UWorld> World;
@@ -802,13 +799,12 @@ bool FGPUSceneDefragRelocatesCPUInstancesTest::RunTest(const FString& Parameters
 		constexpr int32 NumDefragUpdates = 3;
 		for (int32 Index = 0; Index < NumDefragUpdates; ++Index)
 		{
-			TestScene.Process([bWithNoDirtyUpdate, Proxy = Moved->Proxy](FScene& InScene)
+			// An update that changes neither the primitive's instances nor its transform
+			if (bWithNoDirtyUpdate)
 			{
-				if (bWithNoDirtyUpdate)
-				{
-					InScene.EnqueuePrimitiveUpdate_RenderThread(Proxy->GetPrimitiveSceneInfo(), FUpdateOcclusionBoundsSlacksData(1.0f));
-				}
-			});
+				UE::StateStream::Primitive::UpdatePrimitiveOcclusionBoundsSlack(Moved->SceneData, 1.0f);
+			}
+			TestScene.Process();
 		}
 
 		const FAllocation DefraggedAllocation = TestScene.GetAllocation(Moved);

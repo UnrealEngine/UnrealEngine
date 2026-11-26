@@ -78,6 +78,9 @@ public:
 	FMassISMRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const FMassRenderISMFragment& RenderStaticMeshFragment);
 	virtual ~FMassISMRenderStateHelper() override = default;
 
+	/** Source type of the helper's primitive state stream entity: this class. */
+	virtual int32 GetEntitySourceTypeId() const override;
+
 	/**
 	 * In-place refresh of the live SceneProxy's per-instance buffer from the current PerInstanceSMData (and, in editor builds, PerInstanceHitProxy) on FMassRenderISMFragment.
 	 * Skips the destroy/recreate-the-proxy cycle that UMassDirtyRenderISMInstanceProcessor used to trigger on every TransformChanged signal -

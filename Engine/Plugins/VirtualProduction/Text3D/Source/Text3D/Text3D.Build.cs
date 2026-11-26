@@ -28,6 +28,7 @@ public class Text3D : ModuleRules
             "MeshDescription",
             "Slate",
 			"SlateCore",
+			"StateStream",
 			"StaticMeshDescription",
 		});
 
