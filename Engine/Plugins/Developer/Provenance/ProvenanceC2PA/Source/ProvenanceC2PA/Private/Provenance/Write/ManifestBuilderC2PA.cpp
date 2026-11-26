@@ -20,6 +20,8 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/UnrealTemplate.h"
 
+#include <atomic>
+
 #if WITH_C2PA
 #include "C2pa/Context/C2paContextUtils.h"
 #include "C2pa/Format/EIngredientRelationshipC2PA.h"
@@ -247,7 +249,9 @@ bool FManifestBuilderC2PA::SetThumbnail(FMemoryView InImage, FStringView InMimeT
 	// room to hold them, and a caller told the recording succeeded would have been told something untrue.
 	if (!Settings.bAllowThumbnails)
 	{
-		UE_LOGF(LogProvenanceC2PA, Warning, "Thumbnails are turned off for this project, so what the asset looks like was not recorded.");
+		static std::atomic<bool> bWarnedDisabled = false;
+		UE_CLOGF(!bWarnedDisabled.exchange(true), LogProvenanceC2PA, Warning,
+			"Thumbnails are turned off for this project, so no thumbnail is recorded. Further refusals are not logged.");
 		return false;
 	}
 

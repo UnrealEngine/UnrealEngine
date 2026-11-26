@@ -60,7 +60,7 @@ static bool CaptureWorkingStore(
 	// consumer takes the archive's one ingredient either way.
 	if (!InDetachedManifest.IsEmpty())
 	{
-		return ParentArchiveUtils::CaptureWithDetachedManifest(*Context, InContent, InFormat, InDetachedManifest, OutArchive);
+		return ParentArchiveUtils::CaptureWithDetachedManifest(*Context, InContent, InFormat, InDetachedManifest, /*InTitle*/ FStringView(), OutArchive);
 	}
 
 	return WorkingStoreUtils::CaptureWorkingStoreFromContentFile(*Context, InContent, InFormat, InEngineIdentity, OutArchive);

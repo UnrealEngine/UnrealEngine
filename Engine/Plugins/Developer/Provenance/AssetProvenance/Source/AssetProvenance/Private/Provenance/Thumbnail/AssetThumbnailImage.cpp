@@ -10,7 +10,8 @@
 #include "Misc/ObjectThumbnail.inl"
 #include "ObjectTools.h"
 #include "Provenance/Interface/Write/IManifestBuilder.h"
-#include "Provenance/Settings/ProvenanceSettings.h"
+#include "Provenance/Settings/ProvenanceThumbnailSettings.h"
+#include "Provenance/Settings/ThumbnailSettingsUtils.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -91,7 +92,7 @@ TValueOrError<FEncodedThumbnail, FRecordThumbnailError> EncodeCachedThumbnail(UO
 		return MakeError<FRecordThumbnailError>(ERecordThumbnailErrorCode::GenericError);
 	}
 
-	const uint64 MaxSizeInBytes = GetDefault<UProvenanceSettings>()->Thumbnails.GetMaxSizeInBytes();
+	const uint64 MaxSizeInBytes = ThumbnailSettingsUtils::GetThumbnailSettings().GetMaxSizeInBytes();
 	if (static_cast<uint64>(Encoded.Bytes.Num()) > MaxSizeInBytes)
 	{
 		UE_LOGF(LogAssetProvenance, Warning, "The %dx%d thumbnail of '%ls' encodes to %" INT64_FMT " bytes as %ls, more than the %" UINT64_FMT " bytes a thumbnail may take, so it was not recorded.",

@@ -8,7 +8,7 @@
 #include "Provenance/Interface/IDataProvenance.h"
 #include "Provenance/Sensitive/SensitiveSigningSession.h"
 #include "Provenance/Sensitive/SensitiveSigningSessionUtils.h"
-#include "Provenance/Settings/ProvenanceSettings.h"
+#include "Provenance/Settings/ThumbnailSettingsUtils.h"
 #include "Provenance/Signing/SigningSetupWorkflow.h"
 #include "Provenance/Storage/UAssetProvenanceStorage.h"
 #include "Provenance/Thumbnail/AssetThumbnailImage.h"
@@ -121,7 +121,7 @@ TValueOrError<void, FRecordThumbnailError> FUnrealAssetEditScope::RecordThumbnai
 {
 	// Before the asset is even looked at: with thumbnails off there is no answer worth reading one for, and a caller
 	// that gets Disabled back has been told something different from an asset that simply has none.
-	if (!GetDefault<UProvenanceSettings>()->Thumbnails.bAllowThumbnails)
+	if (!ThumbnailSettingsUtils::AreThumbnailsAllowed())
 	{
 		return MakeError<FRecordThumbnailError>(ERecordThumbnailErrorCode::Disabled);
 	}

@@ -391,6 +391,9 @@ namespace Unreal
 
 		/** What a prompt ingredient states its content is, and what the embedded data assertion holding it is labelled with. */
 		constexpr const TCHAR* PromptFormat = TEXT("text/plain");
+
+		/** The title of every prompt ingredient. */
+		constexpr const TCHAR* PromptTitle = TEXT("prompt");
 	}
 
 	/**

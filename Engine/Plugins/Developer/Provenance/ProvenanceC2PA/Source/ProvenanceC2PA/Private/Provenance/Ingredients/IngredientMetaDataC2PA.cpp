@@ -73,6 +73,8 @@ static TSharedRef<FJsonObject> MakePromptIngredientWithoutData(FStringView InId,
 	Ingredient->SetStringField(TEXT("label"), FString(InId));
 	Ingredient->SetStringField(TEXT("relationship"), FString(ToRelationshipName(EIngredientRelationshipC2PA::InputTo)));
 
+	Ingredient->SetStringField(TEXT("title"), Keys::Unreal::Ingredients::PromptTitle);
+
 	// Stated here rather than left to the stream's format argument, which only fills the field in when it is absent.
 	Ingredient->SetStringField(TEXT("format"), Keys::Unreal::Ingredients::PromptFormat);
 

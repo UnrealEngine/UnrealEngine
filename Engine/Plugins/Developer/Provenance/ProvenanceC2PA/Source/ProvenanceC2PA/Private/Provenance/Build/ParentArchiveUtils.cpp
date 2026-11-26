@@ -210,6 +210,7 @@ static bool RegisterParentManifest(C2paFFI::FC2paBuilder& InBuilder, const TArra
  * @param InContext The context to build the archive with.
  * @param InFormat The content's media type, which InReport was produced for. Not recorded in the archive.
  * @param InManifest The signed manifest store that binds to the content.
+ * @param InTitle The parent's title. Empty keeps the manifest's own.
  * @param InReport InReport is the whole manifest store as ManifestVerificationUtils::ValidateManifestAgainstContent reads it back with c2pa_reader_json. 
  *	That has four top-level fields: active_manifest,  manifests, validation_state, validation_results
  * @param OutArchive Receives the archive. Left untouched on failure.
@@ -220,6 +221,7 @@ static bool CaptureWithReport(
 	C2paFFI::C2paContext& InContext,
 	FStringView InFormat,
 	const TArray<uint8>& InManifest,
+	FStringView InTitle,
 	const TSharedPtr<FJsonObject>& InReport,
 	TArray<uint8>& OutArchive
 	)
@@ -248,6 +250,10 @@ static bool CaptureWithReport(
 	ManifestData->SetStringField(TEXT("identifier"), ParentManifestResourceId);
 	Ingredient->SetObjectField(TEXT("manifest_data"), ManifestData);
 	Ingredient->SetObjectField(TEXT("validation_results"), *ValidationResults);
+	if (!InTitle.IsEmpty())
+	{
+		Ingredient->SetStringField(TEXT("title"), FString(InTitle));
+	}
 
 	C2paFFI::FC2paBuilder* const Builder = CreateBuilderStatingIngredient(InContext, Ingredient);
 	if (!Builder)
@@ -271,6 +277,7 @@ bool CaptureFromContentFile(
 	C2paFFI::C2paContext& InContext,
 	IFileHandle& InContentFile,
 	FStringView InFormat,
+	FStringView InTitle,
 	TArray<uint8>& OutArchive)
 {
 	const TUniquePtr<FC2paFileHandleStream> ContentStream = FC2paFileHandleStream::Create(InContentFile);
@@ -283,7 +290,15 @@ bool CaptureFromContentFile(
 	// No validation results to carry: the file holds whatever manifest it has inside itself, so the library finds it
 	// while reading the stream and checks it there. Ingredient serialization refuses an ingredient naming an active
 	// manifest without saying whether it was checked, and supplying neither is the other legal pairing.
-	const FString IngredientJson = MakeParentIngredientJson();
+	const TSharedRef<FJsonObject> Ingredient = ParentArchiveDetail::MakeParentIngredientObject();
+
+	// Must be set here: MakeParentIngredientJson, restated at signing, carries no title, so the archive's is kept.
+	if (!InTitle.IsEmpty())
+	{
+		Ingredient->SetStringField(TEXT("title"), FString(InTitle));
+	}
+
+	const FString IngredientJson = ParentArchiveDetail::SerializeJson(Ingredient);
 	return ParentArchiveDetail::WriteParentArchiveFromContent(InContext, IngredientJson, InFormat, *ContentStream->GetStream(), OutArchive);
 }
 
@@ -292,6 +307,7 @@ bool CaptureWithDetachedManifest(
 	IFileHandle& InContentFile,
 	FStringView InFormat,
 	TConstArrayView<uint8> InManifest,
+	FStringView InTitle,
 	TArray<uint8>& OutArchive
 	)
 {
@@ -305,7 +321,7 @@ bool CaptureWithDetachedManifest(
 
 	const TArray<uint8> Manifest(InManifest);
 	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(InContentFile, InFormat, Manifest);
-	return ParentArchiveDetail::CaptureWithReport(InContext, InFormat, Manifest, Report, OutArchive);
+	return ParentArchiveDetail::CaptureWithReport(InContext, InFormat, Manifest, InTitle, Report, OutArchive);
 }
 
 bool CaptureWithDetachedManifest(
@@ -313,12 +329,13 @@ bool CaptureWithDetachedManifest(
 	const TArray<uint8>& InContent,
 	FStringView InFormat,
 	TConstArrayView<uint8> InManifest,
+	FStringView InTitle,
 	TArray<uint8>& OutArchive
 	)
 {
 	const TArray<uint8> Manifest(InManifest);
 	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(InContent, InFormat, Manifest);
-	return ParentArchiveDetail::CaptureWithReport(InContext, InFormat, Manifest, Report, OutArchive);
+	return ParentArchiveDetail::CaptureWithReport(InContext, InFormat, Manifest, InTitle, Report, OutArchive);
 }
 }
 

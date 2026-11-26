@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "Provenance/Data/Options/EImportFlags.h"
 
 namespace UE::AssetProvenance
@@ -15,5 +16,8 @@ struct FImportOptions
 {
 	/** Flags for starting provenance data from a content file. */
 	EImportFlags Flags = EImportFlags::None;
+
+	/** Title of the opened ingredient, e.g. the file name. Optional. When empty, the content's own manifest title is used, if any. */
+	FString SourceName;
 };
 }

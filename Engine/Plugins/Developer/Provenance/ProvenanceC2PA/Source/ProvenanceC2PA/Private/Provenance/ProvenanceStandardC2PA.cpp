@@ -191,7 +191,7 @@ static bool CaptureImportedFile(
 		return false;
 	}
 
-	if (!ParentArchiveUtils::CaptureFromContentFile(InContext, InContentFile, InFormat, InOutAssetData.ParentIngredientArchive))
+	if (!ParentArchiveUtils::CaptureFromContentFile(InContext, InContentFile, InFormat, InOptions.SourceName, InOutAssetData.ParentIngredientArchive))
 	{
 		const FString Format(InFormat);
 		UE_LOGF(LogProvenanceC2PA, Warning, "Could not capture the imported file as this asset's parent using the format '%ls'.", *Format);
@@ -522,7 +522,7 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportSide
 
 	// Fails for a sidecar that does not bind to the content, so the asset never continues a history that is not its own.
 	FAssetDataC2PA AssetData;
-	if (!ParentArchiveUtils::CaptureWithDetachedManifest(*Context, Content, InFormat, Sidecar, AssetData.ParentIngredientArchive))
+	if (!ParentArchiveUtils::CaptureWithDetachedManifest(*Context, Content, InFormat, Sidecar, InOptions.SourceName, AssetData.ParentIngredientArchive))
 	{
 		UE_LOGF(LogProvenanceC2PA, Warning, "Could not capture the content and its sidecar as this asset's parent.");
 		return nullptr;

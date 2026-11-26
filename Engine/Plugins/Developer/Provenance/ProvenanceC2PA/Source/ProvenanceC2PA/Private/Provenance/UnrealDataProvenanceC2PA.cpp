@@ -297,7 +297,7 @@ static bool CaptureExportedParent(IFileHandle& InExportedFile, FStringView InFor
 	}
 	ON_SCOPE_EXIT { C2paFFI::c2pa_free(Context); };
 
-	return ParentArchiveUtils::CaptureFromContentFile(*Context, InExportedFile, InFormat, OutArchive);
+	return ParentArchiveUtils::CaptureFromContentFile(*Context, InExportedFile, InFormat, /*InTitle*/ FStringView(), OutArchive);
 }
 
 /** Everything one signing attempt produced, the verdict on it included. */
@@ -403,7 +403,7 @@ static FSignAttemptResult TrySignAndStore(
 
 	// While the host still holds the bytes the manifest was signed against, which is what naming it as a parent requires.
 	TArray<uint8> SuccessorParent;
-	if (!ParentArchiveUtils::CaptureWithDetachedManifest(InContext, *Host.HostBytes, Host.Format, Manifest, SuccessorParent))
+	if (!ParentArchiveUtils::CaptureWithDetachedManifest(InContext, *Host.HostBytes, Host.Format, Manifest, /*InTitle*/ FStringView(), SuccessorParent))
 	{
 		return FSignAttemptResult{ .Result = ETrySignResult::Failed };
 	}
@@ -847,7 +847,7 @@ TValueOrError<void, AssetProvenance::FSignToSidecarError> FUnrealDataProvenanceC
 	// Captured before the sidecar is written, so a failure leaves both the sidecar and the asset untouched.
 	const bool bRollForward = EnumHasAnyFlags(InOptions.Flags, ESignManifestFlags::RollForward);
 	TArray<uint8> SuccessorParent;
-	if (bRollForward && !ParentArchiveUtils::CaptureWithDetachedManifest(*Context, InContentFile, InFormat, Manifest, SuccessorParent))
+	if (bRollForward && !ParentArchiveUtils::CaptureWithDetachedManifest(*Context, InContentFile, InFormat, Manifest, /*InTitle*/ FStringView(), SuccessorParent))
 	{
 		return SignToSidecarDetail::MakeFailure(ESignToSidecarErrorCode::GenericError);
 	}

@@ -48,12 +48,14 @@ FString MakeParentIngredientJson();
  * @param InContentFile Read from the start. Seek it there first.
  * @param InFormat The file's media type. May be empty, though the library documents no detection for the ingredient
  * path, so an empty value can fail here where reading the same file succeeded.
+ * @param InTitle The parent's title, e.g. the file name. Empty keeps the title of the file's own manifest, if any.
  * @return Whether OutArchive was filled in. The reason for a failure is already logged.
  */
 bool CaptureFromContentFile(
 	C2paFFI::C2paContext& InContext,
 	IFileHandle& InContentFile,
 	FStringView InFormat,
+	FStringView InTitle,
 	TArray<uint8>& OutArchive);
 
 /**
@@ -74,6 +76,7 @@ bool CaptureFromContentFile(
  * rather than extracted. Not recorded in the archive.
  * @param InManifest The signed manifest store that binds to InContentFile: the one just signed into the host, or the
  * sidecar's bytes.
+ * @param InTitle The parent's title. Empty keeps the title of InManifest, if any.
  * @param OutArchive Receives the single-ingredient archive naming the content as the parent. Left untouched on failure.
  * @return Whether OutArchive was filled in. The reason for a failure is already logged.
  */
@@ -82,6 +85,7 @@ bool CaptureWithDetachedManifest(
 	IFileHandle& InContentFile,
 	FStringView InFormat,
 	TConstArrayView<uint8> InManifest,
+	FStringView InTitle,
 	TArray<uint8>& OutArchive
 	);
 
@@ -95,6 +99,7 @@ bool CaptureWithDetachedManifest(
 	const TArray<uint8>& InContent,
 	FStringView InFormat,
 	TConstArrayView<uint8> InManifest,
+	FStringView InTitle,
 	TArray<uint8>& OutArchive
 	);
 }
