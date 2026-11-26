@@ -15,9 +15,12 @@ class STextBlock;
 class STextComboBox;
 class SWindow;
 
+namespace TraceServices { class IAnalysisSession; }
+
 namespace UE::Insights::TimingProfiler
 {
 
+DECLARE_DELEGATE_RetVal(TSharedPtr<const TraceServices::IAnalysisSession>, FOnGetAnalysisSession);
 DECLARE_DELEGATE_SixParams(FOnGoToFrameNavigate, double /*StartTime*/, double /*EndTime*/, uint64 /*FrameNumber*/, bool /*bSelectTimeRange*/, bool /*bZoomTimingView*/, ETraceFrameType /*FrameType*/);
 
 class SGoToFrameDialog : public SCompoundWidget
@@ -35,6 +38,8 @@ public:
 		SLATE_ARGUMENT(int64, InitialFrameNumber)
 		SLATE_ARGUMENT(bool, InitialSelectTimeRange)
 		SLATE_ARGUMENT(bool, InitialZoomTimingView)
+		/** Returns the analysis session in which frames are looked up. Called at each lookup; the dialog does not keep the session. */
+		SLATE_EVENT(FOnGetAnalysisSession, OnGetAnalysisSession)
 		SLATE_EVENT(FOnGoToFrameNavigate, OnNavigate)
 	SLATE_END_ARGS()
 
@@ -58,6 +63,7 @@ private:
 
 	TArray<TSharedPtr<FString>> FrameTypeOptions;
 
+	FOnGetAnalysisSession GetAnalysisSessionDelegate;
 	FOnGoToFrameNavigate NavigateDelegate;
 	bool bSelectTimeRange = true;
 	bool bZoomTimingView = false;

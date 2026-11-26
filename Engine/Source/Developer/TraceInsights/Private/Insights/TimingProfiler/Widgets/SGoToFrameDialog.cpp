@@ -16,7 +16,6 @@
 // TraceInsights
 #include "Common/ProviderLock.h"
 #include "TraceServices/Model/Frames.h"
-#include "Insights/InsightsManager.h"
 #include "Insights/TimingProfilerCommon.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::SGoToFrameDialog"
@@ -31,6 +30,7 @@ void SGoToFrameDialog::Construct(const FArguments& InArgs)
 	ParentWindowPtr = InArgs._ParentWindow;
 	bSelectTimeRange = InArgs._InitialSelectTimeRange;
 	bZoomTimingView = InArgs._InitialZoomTimingView;
+	GetAnalysisSessionDelegate = InArgs._OnGetAnalysisSession;
 	NavigateDelegate = InArgs._OnNavigate;
 
 	// Construct frame type options. Their index maps to ETraceFrameType currently. 
@@ -244,7 +244,7 @@ void SGoToFrameDialog::ExecuteNavigation()
 	double FrameStartTime = 0.0;
 	double FrameEndTime = 0.0;
 	bool bFrameFound = false;
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = GetAnalysisSessionDelegate.IsBound() ? GetAnalysisSessionDelegate.Execute() : nullptr;
 	if (Session.IsValid())
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());

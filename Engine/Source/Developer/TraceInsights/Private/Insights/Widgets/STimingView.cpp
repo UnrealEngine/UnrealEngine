@@ -5619,6 +5619,7 @@ void STimingView::GoToFrame_Execute()
 		.InitialFrameNumber(Settings.GetGoToFrameFrameNumber())
 		.InitialSelectTimeRange(Settings.IsGoToFrameSelectTimeRangeEnabled())
 		.InitialZoomTimingView(Settings.IsGoToFrameZoomTimingViewEnabled())
+		.OnGetAnalysisSession_Lambda([]() { return FInsightsManager::Get()->GetSession(); })
 		.OnNavigate_Lambda([this](double StartTime, double EndTime, uint64 FrameNumber, bool bSelectTimeRange, bool bZoomTimingView, ETraceFrameType FrameType)
 		{
 			// Whenever navigate is called with valid parameters, save the values to disk
