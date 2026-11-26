@@ -783,7 +783,7 @@ TSharedRef<UE::InstancedActors::FExemplarActorData> UInstancedActorsSubsystem::G
 
 	check(ExemplarActorWorld);
 	AActor* NewExemplarActor = ExemplarActorWorld->SpawnActor(ActorClassPtr, /*Transform*/nullptr, SpawnParameters);
-	checkf(NewExemplarActor, TEXT("Instanced Actors could not spawn an exemplar of %s in this world, so it cannot be instanced; SpawnActor logged the reason to LogSpawn: an actor that destroys itself during spawn at Log verbosity, hidden by default, a client/server context refusal at Warning"), *ActorClassPtr->GetPathName());
+	check(NewExemplarActor);
 
 	// Cache for subsequent calls
 	TSharedPtr<UE::InstancedActors::FExemplarActorData> NewExemplarActorDataPtr{new UE::InstancedActors::FExemplarActorData{NewExemplarActor, this}};

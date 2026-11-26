@@ -19,19 +19,6 @@ namespace UnrealBuildTool.Rules
 					"AITestSuite",
 				}
 			);
-
-			if (Target.bBuildEditor)
-			{
-				// the scripting tests drive the editor scripting library, the level editor selection and the transaction buffer
-				PrivateDependencyModuleNames.AddRange(
-					new string[] {
-						"UnrealEd",
-						"InstancedActorsEditor",
-						"AssetTools",
-						"GameplayTags",
-					}
-				);
-			}
 		}
 	}
 }
