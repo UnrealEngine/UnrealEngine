@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TargetDomain/TargetDomainUtils.h"
+#include "Cooker/TargetDomainUtils.h"
 
 #include "Algo/BinarySearch.h"
 #include "Algo/IsSorted.h"
@@ -10,13 +10,13 @@
 #include "Async/Future.h"
 #include "Compression/CompressedBuffer.h"
 #include "Cooker/CookArtifact.h"
-#include "EditorDomain/EditorDomain.h"
-#include "EditorDomain/EditorDomainUtils.h"
+#include "Cooker/PackageDigest.h"
 #include "HAL/PlatformFileManager.h"
 #include "IO/IoStatus.h"
 #include "Logging/LogMacros.h"
 #include "Misc/App.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"

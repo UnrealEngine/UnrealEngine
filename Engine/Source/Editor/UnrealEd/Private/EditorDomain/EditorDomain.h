@@ -9,6 +9,7 @@
 #include "Containers/Map.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/PackageDigest.h"
 #include "HAL/Platform.h"
 #include "IO/IoHash.h"
 #include "Logging/LogMacros.h"
@@ -36,79 +37,6 @@ struct FEndLoadPackageContext;
 namespace UE { template <typename LockType> class TDynamicUniqueLock; }
 namespace UE::DerivedData { class FRequestOwner; }
 
-namespace UE::EditorDomain
-{
-
-/** Flags for whether a package is allowed to be loaded/saved in the EditorDomain. */
-enum class EDomainUse : uint8
-{
-	None = 0x0,
-	/** The package can be loaded from the EditorDomain. */
-	LoadEnabled = 0x1,
-	/** The package can be saved to the EditorDomain. */
-	SaveEnabled = 0x2,
-};
-ENUM_CLASS_FLAGS(EDomainUse);
-FStringBuilderBase& operator<<(FStringBuilderBase& Writer, UE::EditorDomain::EDomainUse DomainUse);
-
-/** Information about a package's loading from the EditorDomain. */
-struct FPackageDigest
-{
-	enum class EStatus : uint8
-	{
-		NotYetRequested,
-		Successful,
-		InvalidPackageName,
-		DoesNotExistInAssetRegistry,
-		MissingClass,
-		MissingCustomVersion,
-	};
-
-	FPackageDigest() = default;
-	FPackageDigest(EStatus InStatus, FName InStatusArg = NAME_None);
-	bool IsSuccessful() const;
-	FString GetStatusString() const;
-
-	/**
-	 * Hash used to lookup the resaved package in the cache;
-	 * created from properties that change if the saved version would change (package bytes, serialization versions).
-	 */
-	FIoHash Hash;
-	/** List of CustomVersions used to save the package. */
-	UE::AssetRegistry::FPackageCustomVersionsHandle CustomVersions;
-	/** Allow flags for whether the package can be saved/loaded from EditorDomain. */
-	EDomainUse DomainUse = EDomainUse::None;
-	/** Status for creation of this digest. Either Success or an error code for why it couldn't be created. */
-	EStatus Status = EStatus::NotYetRequested;
-	/** Extended information for the status description (e.g. missing class name). */
-	FName StatusArg;
-};
-
-/**
- * An interface to cache repeated calls to GetPackageDigest. This would be just a global TMap without an interface,
- * except that EditorDomain if enabled needs to store other data along with the digest so it takes over the cache duty
- * using its own storage.
- */
-class IPackageDigestCache
-{
-public:
-	virtual ~IPackageDigestCache() = default;
-	/**
-	 * Calculate the PackageDigest for the given PackageName.
-	 * Callable from any thread, but will return !IsSuccessful digest if game-thread data is required and not cached.
-	 */
-	virtual FPackageDigest GetPackageDigest(FName PackageName) = 0;
-
-	static IPackageDigestCache* Get();
-	static void Set(IPackageDigestCache* Cache);
-	static void SetDefault();
-};
-
-}
-
-extern FString LexToString(UE::EditorDomain::FPackageDigest::EStatus Status, FName StatusArg);
-
-DECLARE_LOG_CATEGORY_EXTERN(LogEditorDomain, Log, All);
 
 /**
  * The EditorDomain is container for optimized but still editor-usable versions of WorkspaceDomain packages.
@@ -185,12 +113,12 @@ public:
 
 	// EditorDomain interface
 	/** Fetch data from game-thread sources that is required to calculate the PackageDigest of the given PackageName. */
-	void PrecachePackageDigest(FName PackageName);
-	bool IsReadingPackages() const;
+	virtual void PrecachePackageDigest(FName PackageName) override;
+	virtual bool IsReadingPackages() const override;
 	bool IsWritingPackages() const;
 
 	/** Request the download of the given packages from the upstream DDC server. */
-	void BatchDownload(TArrayView<FName> PackageNames);
+	virtual void BatchDownload(TArrayView<FName> PackageNames) override;
 
 private:
 	/**

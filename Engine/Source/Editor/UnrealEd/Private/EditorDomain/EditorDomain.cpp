@@ -41,7 +41,6 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/Archive.h"
 #include "Serialization/CompactBinary.h"
-#include "TargetDomain/TargetDomainUtils.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -53,8 +52,6 @@
 #include "UObject/UObjectIterator.h"
 
 class IMappedFileHandle;
-
-DEFINE_LOG_CATEGORY(LogEditorDomain);
 
 /**
  * A pre-Main global registration struct that decides whether to create the EditorDomain, and initializes EditorDomainUtils
@@ -81,6 +78,7 @@ public:
 		if ((uint32)Enabled >= (uint32)EEditorDomainEnabled::Utilities)
 		{
 			UE::EditorDomain::UtilsInitialize();
+			UE::EditorDomain::StorageInitialize();
 			FEditorDomain::SingletonEditorDomain = new FEditorDomain(Enabled);
 			UE::EditorDomain::IPackageDigestCache::Set(FEditorDomain::SingletonEditorDomain);
 		}
@@ -923,50 +921,4 @@ void FEditorDomain::OnAssetUpdatedOnDisk(const FAssetData& AssetData)
 	}
 	UE::TUniqueLock ScopeLock(Locks->Lock);
 	PackageSources.Remove(PackageName);
-}
-
-namespace UE::EditorDomain
-{
-
-FPackageDigest::FPackageDigest(EStatus InStatus, FName InStatusArg)
- : Status(InStatus)
- , StatusArg(InStatusArg)
-{
-}
-
-bool FPackageDigest::IsSuccessful() const
-{
-	return Status == EStatus::Successful;
-}
-
-FString FPackageDigest::GetStatusString() const
-{
-	return LexToString(Status, StatusArg);
-}
-
-}
-
-FString LexToString(UE::EditorDomain::FPackageDigest::EStatus Status, FName StatusArg)
-{
-	using namespace UE::EditorDomain;
-
-	switch (Status)
-	{
-	case FPackageDigest::EStatus::NotYetRequested:
-		return TEXT("Has not been requested.");
-	case FPackageDigest::EStatus::Successful:
-		return TEXT("Successful.");
-	case FPackageDigest::EStatus::InvalidPackageName:
-		return TEXT("PackageName is not a valid LongPackageName.");
-	case FPackageDigest::EStatus::DoesNotExistInAssetRegistry:
-		return TEXT("Does not exist in AssetRegistry.");
-	case FPackageDigest::EStatus::MissingClass:
-		return FString::Printf(TEXT("Uses class %s that is not loaded."), *StatusArg.ToString());
-	case FPackageDigest::EStatus::MissingCustomVersion:
-		return FString::Printf(
-			TEXT("Uses CustomVersion guid %s but that guid is not available in FCurrentCustomVersions."),
-			*StatusArg.ToString());
-	default:
-		return TEXT("Unknown result code.");
-	}
 }

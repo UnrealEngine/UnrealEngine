@@ -8,8 +8,8 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/PackageDigest.h"
 #include "CoreGlobals.h"
-#include "EditorDomain/EditorDomain.h"
 #include "HAL/PlatformMath.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
@@ -332,10 +332,10 @@ bool FPackagePreloader::TryPreload(FString* OutFailReason)
 	}
 	if (!PreloadableFile.Get())
 	{
-		if (FEditorDomain* EditorDomain(FEditorDomain::Get());
-			EditorDomain && EditorDomain->IsReadingPackages())
+		if (UE::EditorDomain::IPackageDigestCache* DigestCache = UE::EditorDomain::IPackageDigestCache::Get();
+			DigestCache && DigestCache->IsReadingPackages())
 		{
-			EditorDomain->PrecachePackageDigest(PackageData.GetPackageName());
+			DigestCache->PrecachePackageDigest(PackageData.GetPackageName());
 		}
 		TStringBuilder<NAME_SIZE> FileNameString;
 		PackageData.GetFileName().ToString(FileNameString);

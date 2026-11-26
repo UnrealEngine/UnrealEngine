@@ -19,8 +19,10 @@ public class Cooker : ModuleRules
 		PublicIncludePathModuleNames.Add("TargetPlatform");
 
 		PrivateDependencyModuleNames.AddRange([
+			"Json",
 			"Projects",
 			"Sockets",
+			"Zen",
 		]);
 
 		// FCookConfigAccessTracker registers a config read callback when the module

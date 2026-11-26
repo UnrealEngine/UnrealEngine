@@ -23,14 +23,14 @@
 #include "Cooker/CookRequests.h"
 #include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookTypes.h"
+#include "Cooker/PackageDigest.h"
 #include "Cooker/PackageTracker.h"
 #include "Cooker/ShaderLibraryCooking.h"
+#include "Cooker/TargetDomainUtils.h"
 #include "CookerSettings.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
-#include "EditorDomain/EditorDomain.h"
-#include "EditorDomain/EditorDomainUtils.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
@@ -43,7 +43,6 @@
 #include "Misc/StringBuilder.h"
 #include "Sanitizer/RaceDetector.h"
 #include "String/Find.h"
-#include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/SavePackage.h"
 
@@ -742,8 +741,8 @@ void FRequestCluster::StartAsync(const FCookerTimer& CookerTimer, bool& bOutComp
 		return;
 	}
 
-	FEditorDomain* EditorDomain = FEditorDomain::Get();
-	if (EditorDomain && EditorDomain->IsReadingPackages())
+	IPackageDigestCache* DigestCache = IPackageDigestCache::Get();
+	if (DigestCache && DigestCache->IsReadingPackages())
 	{
 		bool bBatchDownloadEnabled = true;
 		GConfig->GetBool(TEXT("EditorDomain"), TEXT("BatchDownloadEnabled"), bBatchDownloadEnabled, GEditorIni);
@@ -760,7 +759,7 @@ void FRequestCluster::StartAsync(const FCookerTimer& CookerTimer, bool& bOutComp
 					BatchDownload.Add(Pair.Key);
 				}
 			};
-			EditorDomain->BatchDownload(BatchDownload);
+			DigestCache->BatchDownload(BatchDownload);
 		}
 	}
 
@@ -1306,9 +1305,9 @@ void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayVi
 					switch (Dependency.GetType())
 					{
 					case ECookDependency::Package:
-						if (FEditorDomain* EditorDomain = FEditorDomain::Get())
+						if (UE::EditorDomain::IPackageDigestCache* DigestCache = UE::EditorDomain::IPackageDigestCache::Get())
 						{
-							EditorDomain->GetPackageDigest(Dependency.GetPackageName());
+							DigestCache->GetPackageDigest(Dependency.GetPackageName());
 						}
 						break;
 					case ECookDependency::NativeClass:

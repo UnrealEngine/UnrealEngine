@@ -19,17 +19,19 @@ class FSharedBuffer;
 
 namespace UE::Cook::Artifact { struct FAppendPackageMetaDataContext; }
 
+#define UE_API COOKER_API
+
 namespace UE::TargetDomain
 {
 
 /** Call during Startup to initialize global data used by TargetDomain functions. */
-void CookInitialize();
+UE_API void CookInitialize();
 
 /** Return whether incremental cook is enabled for the given packagename, based on used-class allowlist/blocklist. */
-bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses);
+UE_API bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses);
 
 /** Store extra information derived during save and used by the cooker for the given EditorDomain package. */
-void CommitEditorDomainCookAttachments(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
+UE_API void CommitEditorDomainCookAttachments(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
 
 /**
  * Reads / writes an oplog for EditorDomain BuildDefinitionLists.
@@ -38,11 +40,11 @@ void CommitEditorDomainCookAttachments(FName PackageName, UE::Cook::Artifact::FA
 class FEditorDomainOplog
 {
 public:
-	FEditorDomainOplog();
+	UE_API FEditorDomainOplog();
 
-	bool IsValid() const;
-	void CommitPackage(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
-	void GetOplogAttachments(TArrayView<FName> PackageName,
+	UE_API bool IsValid() const;
+	UE_API void CommitPackage(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
+	UE_API void GetOplogAttachments(TArrayView<FName> PackageName,
 		TArrayView<FUtf8StringView> AttachmentKeys,
 		TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback);
 
@@ -77,6 +79,8 @@ private:
 
 	static TArray<const UTF8CHAR*> ReservedOplogKeys;
 };
-extern TUniquePtr<FEditorDomainOplog> GEditorDomainOplog;
+UE_API extern TUniquePtr<FEditorDomainOplog> GEditorDomainOplog;
 
 } // namespace UE::TargetDomain
+
+#undef UE_API

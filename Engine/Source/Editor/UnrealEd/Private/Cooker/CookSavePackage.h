@@ -12,7 +12,6 @@
 #include "Hash/ShaderHash.h"
 #include "Misc/Optional.h"
 #include "Serialization/PackageWriter.h"
-#include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/NameTypes.h"

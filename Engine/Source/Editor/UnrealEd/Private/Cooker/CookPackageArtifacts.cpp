@@ -19,10 +19,10 @@
 #include "Cooker/PackageBuildDependencyTracker.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookPackageSplitter.h"
+#include "Cooker/PackageDigest.h"
+#include "Cooker/TargetDomainUtils.h"
 #include "DerivedDataBuildDefinition.h"
 #include "DerivedDataBuildKey.h"
-#include "EditorDomain/EditorDomain.h"
-#include "EditorDomain/EditorDomainUtils.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/BlueprintGraphBridge.h"
 #include "HAL/IConsoleManager.h"
@@ -41,7 +41,6 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/LinkerLoad.h"
@@ -270,10 +269,10 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("AssetRegistry is unavailable."));
 		return ECurrentKeyResult::Error;
 	}
-	FEditorDomain* EditorDomain = FEditorDomain::Get();
-	if (!EditorDomain)
+	UE::EditorDomain::IPackageDigestCache* DigestCache = UE::EditorDomain::IPackageDigestCache::Get();
+	if (!DigestCache)
 	{
-		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("EditorDomain is unavailable."));
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("The package digest cache is unavailable."));
 		return ECurrentKeyResult::Error;
 	}
 	
@@ -326,7 +325,7 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 			for (FCookDependency& PackageDependency : Batch)
 			{
 				FName DependencyPackageName = PackageDependency.GetPackageName();
-				UE::EditorDomain::FPackageDigest PackageDigest = EditorDomain->GetPackageDigest(DependencyPackageName);
+				UE::EditorDomain::FPackageDigest PackageDigest = DigestCache->GetPackageDigest(DependencyPackageName);
 				if (!PackageDigest.IsSuccessful() && GenerationHelper)
 				{
 					// Keep the EditorDomain's answer (e.g. DoesNotExistInAssetRegistry, which is hashed as zero below)
@@ -483,8 +482,8 @@ bool FBuildDependencySet::TryGetModifiedDependencies(FName PackageName, const IT
 	{
 		return false;
 	}
-	FEditorDomain* EditorDomain = FEditorDomain::Get();
-	if (!EditorDomain)
+	UE::EditorDomain::IPackageDigestCache* DigestCache = UE::EditorDomain::IPackageDigestCache::Get();
+	if (!DigestCache)
 	{
 		return false;
 	}
@@ -498,7 +497,7 @@ bool FBuildDependencySet::TryGetModifiedDependencies(FName PackageName, const IT
 		case ECookDependency::Package:
 		{
 			FName DependencyPackageName = Dependency.GetPackageName();
-			UE::EditorDomain::FPackageDigest PackageDigest = EditorDomain->GetPackageDigest(DependencyPackageName);
+			UE::EditorDomain::FPackageDigest PackageDigest = DigestCache->GetPackageDigest(DependencyPackageName);
 			if (!PackageDigest.IsSuccessful() && GenerationHelper)
 			{
 				UE::EditorDomain::FPackageDigest GeneratedPackageDigest =
@@ -1170,10 +1169,10 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("AssetRegistry is unavailable."));
 		return false;
 	}
-	FEditorDomain* EditorDomain = FEditorDomain::Get();
-	if (!EditorDomain)
+	UE::EditorDomain::IPackageDigestCache* DigestCache = UE::EditorDomain::IPackageDigestCache::Get();
+	if (!DigestCache)
 	{
-		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("EditorDomain is unavailable."));
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("The package digest cache is unavailable."));
 		return false;
 	}
 
