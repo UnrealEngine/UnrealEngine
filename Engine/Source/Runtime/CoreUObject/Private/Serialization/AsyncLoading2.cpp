@@ -4334,6 +4334,13 @@ struct FAsyncPackage2
 
 		UE_MT_SCOPED_WRITE_ACCESS(ConstructedObjectsAccessDetector);
 
+#if WITH_EDITOR
+		if (GIsDuplicatingClassForReinstancing)
+		{
+			ObjectsDuplicatedForReinstancing.Add(Object);
+		}
+#endif
+
 		if (bSubObjectThatAlreadyExists)
 		{
 			ConstructedObjects.AddUnique(Object);
@@ -4568,6 +4575,14 @@ private:
 	UE::FMutex ConstructedObjectsMutex;
 	/** List of ConstructedObjects = Exports + UPackage + ObjectsCreatedFromExports */
 	TArray<UObject*> ConstructedObjects;
+#if WITH_EDITOR
+	/**
+	 * The ConstructedObjects that were created while a class or struct was being duplicated for reinstancing.
+	 * Threading follows ConstructedObjects: filled under ConstructedObjectsMutex by the thread that owns the package's
+	 * current loading state, then read and emptied on the game thread after loading threads can no longer add to it.
+	 */
+	TSet<UObject*> ObjectsDuplicatedForReinstancing;
+#endif
 
 	typedef TArray<int32, TInlineAllocator<1>> FRequestIDs;
 	/** List of all request handles. */
@@ -4669,6 +4684,10 @@ private:
 	void ConditionalFinishLoading(FAsyncLoadingThreadState2& ThreadState);
 	void ConditionalBeginPostLoadPhase(FAsyncLoadingThreadState2& ThreadState);
 	void ConditionalReleasePartialRequests(FAsyncLoadingThreadState2& ThreadState);
+#if WITH_EDITOR
+	void ConditionalDeferPostLoadUntilClassesCompiled(FAsyncLoadingThreadState2& ThreadState);
+	void DeferPostLoadUntilScopeExit(FAsyncLoadingThreadState2& ThreadState, FScopedClassDependencyGather& ClassDependencyGather);
+#endif
 	void ConditionalBeginPostLoad(FAsyncLoadingThreadState2& ThreadState);
 	void ConditionalBeginDeferredPostLoad(FAsyncLoadingThreadState2& ThreadState);
 	EEventLoadNodeExecutionResult ProcessLinkerLoadPackageSummary(FAsyncLoadingThreadState2& ThreadState);
@@ -8736,6 +8755,18 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecuteDeferredPostLoadLinkerLoadP
 #if WITH_EDITOR
 			SCOPED_LOADTIMER_ASSET_TEXT(*Object->GetPathName());
 #endif
+#if WITH_EDITOR
+			// On the game thread StaticDuplicateObject postloads the copies it makes for reinstancing in place, with
+			// GIsDuplicatingClassForReinstancing set. On a loading thread it leaves that postload to this one.
+			bool bDuplicatedForReinstancing = false;
+			if (ObjectIndex >= ExportsCount)
+			{
+				UE::TUniqueLock ScopeLock(ConstructedObjectsMutex);
+				bDuplicatedForReinstancing = ObjectsDuplicatedForReinstancing.Contains(Object);
+			}
+			TGuardValue<FIsDuplicatingClassForReinstancing, bool> DuplicatingForReinstancingScope(GIsDuplicatingClassForReinstancing,
+				GIsDuplicatingClassForReinstancing || (bDuplicatedForReinstancing && !Object->IsTemplate()));
+#endif
 			ThreadContext.CurrentlyPostLoadedObjectByALT = Object;
 			Object->ConditionalPostLoad();
 			ThreadContext.CurrentlyPostLoadedObjectByALT = nullptr;
@@ -8772,6 +8803,9 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_CreateExports(FAsyncLoadingT
 		{
 			return EEventLoadNodeExecutionResult::Timeout;
 		}
+#if WITH_EDITOR
+		Package->ConditionalDeferPostLoadUntilClassesCompiled(ThreadState);
+#endif
 	}
 	else
 	{
@@ -10377,6 +10411,47 @@ bool FAsyncPackage2::IsPackageExecutingOnStack(FAsyncLoadingThreadState2& Thread
 	return false;
 }
 
+#if WITH_EDITOR
+void FAsyncPackage2::ConditionalDeferPostLoadUntilClassesCompiled(FAsyncLoadingThreadState2& ThreadState)
+{
+	// A class export created while another class gathers its compile dependencies on this thread is compiled when that gather
+	// scope exits. On a loading thread the game thread could otherwise postload, finish and save this package before or during
+	// that compile. On the game thread the compile cannot overlap anything else the package does.
+	FScopedClassDependencyGather* ClassDependencyGather = FScopedClassDependencyGather::GetAuthoritativeScope();
+	if (ClassDependencyGather == nullptr || IsInGameThread() || !LinkerLoadState->bContainsClasses)
+	{
+		return;
+	}
+
+	const bool bHasClassWaitingForCompile = Algo::AnyOf(FScopedClassDependencyGather::GetCachedDependencies(),
+		[this](const UClass* Class)
+		{
+			return Class != nullptr && Class->GetPackage() == LinkerRoot;
+		});
+	if (!bHasClassWaitingForCompile)
+	{
+		return;
+	}
+
+	UE_LOGF(LogStreaming, Verbose, "Package %ls postload will not proceed until its blueprint has been compiled by an enclosing class load",
+		*Desc.UPackageName.ToString());
+
+	DeferPostLoadUntilScopeExit(ThreadState, *ClassDependencyGather);
+}
+
+void FAsyncPackage2::DeferPostLoadUntilScopeExit(FAsyncLoadingThreadState2& ThreadState, FScopedClassDependencyGather& ClassDependencyGather)
+{
+	GetPackageNode(EEventLoadNode2::Package_DeferredPostLoad).AddBarrier();
+
+	ClassDependencyGather.OnScopeExitDelegate.AddLambda(
+		[this, &ThreadState]()
+		{
+			GetPackageNode(EEventLoadNode2::Package_DeferredPostLoad).ReleaseBarrier(&ThreadState);
+		}
+	);
+}
+#endif
+
 void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2& ThreadState)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ConditionalReleasePartialRequests);
@@ -10411,14 +10486,7 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 							*Desc.UPackageName.ToString()
 						);
 
-						GetPackageNode(EEventLoadNode2::Package_DeferredPostLoad).AddBarrier();
-
-						ClassDependencyGather->OnScopeExitDelegate.AddLambda(
-							[this, &ThreadState]()
-							{
-								GetPackageNode(EEventLoadNode2::Package_DeferredPostLoad).ReleaseBarrier(&ThreadState);
-							}
-						);
+						DeferPostLoadUntilScopeExit(ThreadState, *ClassDependencyGather);
 					}
 #endif
 
@@ -12949,6 +13017,9 @@ void FAsyncPackage2::ClearConstructedObjects()
 		Object->AtomicallyClearInternalFlags(EInternalObjectFlags_AsyncLoading | EInternalObjectFlags::Async);
 	}
 	ConstructedObjects.Empty();
+#if WITH_EDITOR
+	ObjectsDuplicatedForReinstancing.Empty();
+#endif
 
 	const int32 ExportCount = Data.Exports.Num();
 	for (int32 ExportIndex = 0; ExportIndex < ExportCount; ++ExportIndex)
