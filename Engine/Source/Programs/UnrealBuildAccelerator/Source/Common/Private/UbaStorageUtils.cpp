@@ -446,9 +446,7 @@ namespace uba
 				{
 					u64 sendPos2 = sendPos + it.index * messageCapacity;
 					const u8* writeData = readData + it.index * messageCapacity;
-					u64 toWrite = messageCapacity;
-					if (it.index == sendCount - 1)
-						toWrite = sendLeft % messageCapacity;
+					u64 toWrite = Min(messageCapacity, sendLeft - it.index * messageCapacity);
 					if (!SendFileSegmentMessage(client, storeId, sendPos2, writeData, toWrite))
 						error = true;
 				}, TCV("SendFile"));

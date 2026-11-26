@@ -851,4 +851,61 @@ namespace uba
 		return true;
 	}
 
+	// The parallel segment send used to send an empty last segment when the data left after the begin message
+	// was an exact multiple of the segment size. The server store then never completed while the client stayed
+	// connected, so anything waiting on the cas (e.g. Cache StoreEntryDone) hung until the client timed out
+	UBA_TEST(Storage, SendFileExactSegmentMultiple)
+	{
+		auto& logWriter = logger.m_writer;
+		NetworkBackendTcp serverTcp(logWriter, TC("ServerTcp"));
+		NetworkBackendTcp clientTcp(logWriter, TC("ClientTcp"));
+
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, logWriter);
+		NetworkClient client(ctorSuccess, logWriter);
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
+
+		StringBuffer<> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
+
+		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logger.m_writer);
+		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+		StorageServer storageServer(storageServerInfo);
+
+		auto g = MakeGuard([&]() { server.DisconnectClients(); });
+
+		CHECK_TRUEF(server.StartListen(serverTcp, 1234), TC("Failed to listen"));
+		Sleep(100);
+		CHECK_TRUEF(client.Connect(clientTcp, TC("127.0.0.1"), 1234), TC("Failed to connect"));
+		CHECK_TRUEF(client.Connect(clientTcp, TC("127.0.0.1"), 1234), TC("Failed to connect second connection")); // Parallel send needs more than one connection
+		CHECK_TRUE(client.GetConnectionCount() > 1);
+
+		// Mirrors the sizes used by SendFileBeginMessage and SendFileSegmentMessage
+		const tchar* hint = TC("SendFileExactSegmentMultiple");
+		u64 messageHeader = client.GetMessageHeaderSize();
+		u64 beginPayload = SendMaxSize - messageHeader - sizeof(CasKey) - sizeof(u64)*2 - GetStringWriteSize(hint, TStrlen(hint));
+		u64 messageCapacity = client.GetMessageMaxSize() - (messageHeader + sizeof(u16) + sizeof(u64));
+		u64 fileSize = beginPayload + messageCapacity*2;
+
+		Vector<u8> data(fileSize);
+		for (u64 i=0; i!=fileSize; ++i)
+			data[i] = u8(rand());
+		CasKey casKey = CalculateCasKey(data.data(), fileSize, true, nullptr, hint);
+
+		WorkManagerImpl workManager(4);
+		CHECK_TRUE(SendFile(logger, client, &workManager, casKey, data.data(), fileSize, hint));
+
+		Atomic<bool> received = false;
+		Thread waitThread([&]() { received = storageServer.WaitForCasFile(casKey, hint, 1); return 0u; }, TC("UbaTestWaitCas"));
+		if (!waitThread.Wait(10*1000))
+		{
+			client.Disconnect(); // Makes WaitForCasFile return
+			waitThread.Wait();
+			return logger.Error(TC("Server never finished storing cas sent as begin message plus two full segments"));
+		}
+		CHECK_TRUE(received);
+		return true;
+	}
+
 }
