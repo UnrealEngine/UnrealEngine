@@ -1,26 +1,201 @@
 <?xml version="1.0" encoding="utf-8"?>
 <BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../Schema.xsd">
-	<!-- Registration-only bootstrap. No production graph is included or executed.
-	     A later feasibility shelf will supply the workload without changing existing scripts.
-	     Keep this aggregate failing until the complete release-validation gates are implemented. -->
-	<Option Name="CIWithFastCook" DefaultValue="true" Restrict="true|false" Description="Select the reference presubmit Fast Cook mode (not implemented by this bootstrap)."/>
-	<Option Name="CIWithCook" DefaultValue="false" Restrict="true|false" Description="Select the reference presubmit Full Cook mode (not implemented by this bootstrap)."/>
-	<Option Name="Repetitions" DefaultValue="1" Restrict="[1-3]" Description="Validation repetitions; reserved for the future workload."/>
-	<Option Name="IncludeCachedDownload" DefaultValue="false" Restrict="true|false" Description="Include cached-download validation; reserved for the future workload."/>
+	<!-- Zen release validation, on Lyra. One machine cooks two platforms into Zen, fully and then incrementally, exports their
+	     oplogs as snapshots, stages the Win64 game and uploads the staged build. A second agent imports the snapshots into a Zen
+	     server on fresh data, stages from the imported store and downloads the builds, comparing each with the first agent's.
+	     Apart from that, a Mac and a Linux machine each have the engine launch the change's zenserver and check it. -->
+	<Option Name="ExpectedZenVersion" DefaultValue="" Description="Version the change's zen must report, as a prefix, for example 5.8.28. Guards against validating binaries the change does not contain. Empty skips the check."/>
+	<Option Name="IncludeCachedDownload" DefaultValue="false" Restrict="true|false" Description="Also download each build through an owned Zen build cache and require the cache to have served it."/>
+	<Option Name="WithStaging" DefaultValue="true" Restrict="true|false" Description="Stage the game from the cooked and from the imported store and validate the staged build. Needs the game compile. Off whenever LocalStoragePath is set."/>
+	<Option Name="WithMacAndLinuxLaunch" DefaultValue="true" Restrict="true|false" Description="Also have the engine launch the change's zenserver on a Mac and on a Linux agent, require it to be the change's and run zen commands against it. Off whenever LocalStoragePath is set."/>
+	<Option Name="ImportAgentOverride" DefaultValue="" Description="Development only: agent type for the import, stage and retrieve nodes instead of the cook's agent type."/>
+	<Option Name="DevReuseHandoffBuild" DefaultValue="" Description="Development only: handoff build id reported by an earlier job's Publish Staged Win64 (Cloud) node. Replaces the cook, snapshot publish, stage and publish nodes with that handoff, which must have been staged if this run stages; the run is not a validation result."/>
+	<Option Name="LocalStoragePath" DefaultValue="" Description="Local Builds file storage to use instead of the cloud host, for runs outside Horde. Also skips the cook and staging, leaving the transfer path."/>
 
-	<Error Message="Select exactly one cook mode: CIWithFastCook or CIWithCook." If="'$(CIWithFastCook)' == '$(CIWithCook)'"/>
+	<Property Name="ProjectName" Value="Lyra"/>
+	<Property Name="RelativeProjectFile" Value="Samples/Games/Lyra/Lyra.uproject"/>
+	<Property Name="GameTarget" Value="LyraGame"/>
 
-	<!-- Existing first-choice mappings for the reference fast/full cook paths.
-	     No new pools, workspaces, compile/cook work, or consumer placement is introduced here. -->
-	<Property Name="ZenValidationBootstrapAgent" Value="Win64Data"/>
-	<Property Name="ZenValidationBootstrapAgent" Value="AWSCooker" If="$(CIWithCook)"/>
-	<Agent Name="Zen Validation Bootstrap" Type="$(ZenValidationBootstrapAgent)">
-		<Node Name="Zen Validation Not Implemented">
-			<Log Message="Zen release validation is not implemented. This registration-only bootstrap intentionally fails; it does not validate a Zen release."/>
-			<!-- Runtime failure keeps graph setup/export valid and prevents a green placeholder job. -->
-			<Spawn Exe="cmd.exe" Arguments="/D /C exit /B 1"/>
+	<!-- Hosts besides Win64 whose zen binaries are checked by a launch alone. -->
+	<Property Name="ZenValidationLaunchPlatforms" Value=""/>
+	<Property Name="ZenValidationLaunchPlatforms" Value="Mac+Linux" If="$(WithMacAndLinuxLaunch) And '$(LocalStoragePath)' == ''"/>
+
+	<!-- The compiles come from BuildAndTestProject.xml. The empty target and cooked-editor lists keep its other nodes out of
+	     this graph; of a launch host's nodes only the tools compile is required, so its editor is not built. -->
+	<Property Name="ProjectPath" Value="Samples/Games/Lyra"/>
+	<Property Name="DefaultEditorPlatforms" Value="Win64"/>
+	<Property Name="DefaultEditorPlatforms" Value="Win64+$(ZenValidationLaunchPlatforms)" If="'$(ZenValidationLaunchPlatforms)' != ''"/>
+	<Property Name="DefaultTargetPlatforms" Value=""/>
+	<Property Name="DefaultCookedEditorPlatforms" Value=""/>
+	<Include Script="../Tasks/BuildAndTestProject.xml"/>
+	<!-- The host agent type BuildAndTestProject.xml uses on Win64, with its option. -->
+	<Property Name="ZenValidationAgent" Value="Win64"/>
+	<Property Name="ZenValidationAgent" Value="$(AgentOverride)" If="'$(AgentOverride)' != ''"/>
+	<!-- The cook needs the editor. Staging and the engine-launched Zen server need only UnrealPak, which the tools node builds;
+	     the editor node's output is tens of gigabytes to fetch. -->
+	<Property Name="ZenValidationToolsNode" Value="$(ProjectName) Compile Tools Win64"/>
+	<Property Name="ZenValidationEditorNodes" Value="$(ZenValidationToolsNode);$(ProjectName) Compile Editor Win64"/>
+	<Property Name="ZenValidationGameNode" Value="Zen Validation Compile $(GameTarget) Win64"/>
+
+	<!-- A local file-storage run exercises the transfer path only, without the cook or staging. -->
+	<Property Name="ZenValidationWithCook" Value="true"/>
+	<Property Name="ZenValidationWithCook" Value="false" If="'$(LocalStoragePath)' != ''"/>
+	<Property Name="ZenValidationWithStaging" Value="false"/>
+	<Property Name="ZenValidationWithStaging" Value="true" If="$(ZenValidationWithCook) And $(WithStaging)"/>
+
+	<!-- Two cook platforms give two oplogs. Several cook processes write to Zen at once, as larger projects' cooks do. -->
+	<Property Name="ZenValidationCookPlatforms" Value="Windows+WindowsServer"/>
+	<Property Name="ZenValidationCookArgs" Value="-targetplatform=$(ZenValidationCookPlatforms) -cookcultures=en -unversioned -zenstore -cookincremental -CookProcessCount=4"/>
+	<!-- The staged build: Win64 stages into a directory named Windows, from the Windows cook. The three must agree. -->
+	<Property Name="ZenValidationStagePlatform" Value="Win64"/>
+	<Property Name="ZenValidationStagePayload" Value="Windows"/>
+	<Property Name="ZenValidationStageCookPlatform" Value="Windows"/>
+	<!-- Without the staging directory, which each step supplies. -->
+	<Property Name="ZenValidationBuildCookRunArgs" Value="-project=&quot;$(RootDir)/$(RelativeProjectFile)&quot; -target=$(GameTarget) -platform=$(ZenValidationStagePlatform) -configuration=Development -skipbuild -skipcook -stage -pak -iostore -notools -nop4 -nosubmit -nocodesign -unattended"/>
+
+	<Property Name="ZenValidationCommonArguments" Value="-Project=&quot;$(RootDir)/$(RelativeProjectFile)&quot;"/>
+	<Property Name="ZenValidationCommonArguments" Value="$(ZenValidationCommonArguments) -ExpectedZenVersion=$(ExpectedZenVersion)" If="'$(ExpectedZenVersion)' != ''"/>
+	<Property Name="ZenValidationStepArguments" Value="$(ZenValidationCommonArguments)"/>
+	<Property Name="ZenValidationStepArguments" Value="$(ZenValidationStepArguments) -CookPlatforms=$(ZenValidationCookPlatforms)" If="$(ZenValidationWithCook)"/>
+	<Property Name="ZenValidationStepArguments" Value="$(ZenValidationStepArguments) -IncludeCachedDownload" If="$(IncludeCachedDownload)"/>
+	<Property Name="ZenValidationStepArguments" Value="$(ZenValidationStepArguments) -StoragePath=&quot;$(LocalStoragePath)&quot;" If="'$(LocalStoragePath)' != ''"/>
+
+	<Property Name="ZenValidationHandoffDir" Value="Engine/Saved/ZenValidation/Handoff"/>
+	<Property Name="ZenValidationHandoffTag" Value="#ZenValidationHandoff"/>
+
+	<!-- Runs one step; every step gets the same arguments, and fails if an earlier step's state does not cover them. The
+	     staging arguments carry quoted values of their own, so they reach the command in a file rather than on its command
+	     line. The file is a build product of the node that writes it, so each node writes its own. -->
+	<Macro Name="Zen Validation Step" Arguments="Step" OptionalArguments="ExtraArguments">
+		<Property Name="ZenValidationStagingStepArguments" Value=""/>
+		<Do If="$(ZenValidationWithStaging)">
+			<Property Name="ZenValidationBuildCookRunArgsFile" Value="$(RootDir)/Engine/Saved/ZenValidation/StageArguments/$(Step).txt"/>
+			<WriteTextFile File="$(ZenValidationBuildCookRunArgsFile)" Text="$(ZenValidationBuildCookRunArgs)"/>
+			<Property Name="ZenValidationStagingStepArguments" Value="-StageArgumentsFile=&quot;$(ZenValidationBuildCookRunArgsFile)&quot; -StagePayload=$(ZenValidationStagePayload) -StageCookPlatform=$(ZenValidationStageCookPlatform)"/>
+		</Do>
+		<Command Name="ZenValidation" Arguments="-Step=$(Step) -HandoffDir=&quot;$(RootDir)/$(ZenValidationHandoffDir)&quot; $(ZenValidationStepArguments) $(ZenValidationStagingStepArguments) $(ExtraArguments)"/>
+	</Macro>
+
+	<Macro Name="Zen Validation Shutdown ZenServer After Lease">
+		<OnExit Command="&quot;$(RootDir)/Engine/Binaries/Win64/zen.exe&quot; down" Lease="true"/>
+	</Macro>
+
+	<!-- The import, stage and retrieve nodes run on the cook's agent type, not on the test type, whose machines carry GPUs
+	     this work does not use. Horde can hand them the machine that cooked: they start from fresh scratch and Zen data there. -->
+	<Property Name="ZenValidationImportAgent" Value="$(ZenValidationAgent)"/>
+	<Property Name="ZenValidationImportAgent" Value="$(ImportAgentOverride)" If="'$(ImportAgentOverride)' != ''"/>
+
+	<!-- The nodes that end the validation; the aggregate requires them all. -->
+	<Property Name="ZenValidationLastNodes" Value=""/>
+
+	<Do If="$(ZenValidationWithStaging)">
+		<!-- Compiled on its own agent, beside the tools and editor compile, so staging can use -skipbuild. -->
+		<Agent Name="Zen Validation Compile Game Win64" Type="$(ZenValidationAgent)">
+			<Node Name="$(ZenValidationGameNode)">
+				<Compile Target="$(GameTarget)" Platform="$(ZenValidationStagePlatform)" Configuration="Development" Project="$(RelativeProjectFile)"/>
+			</Node>
+		</Agent>
+	</Do>
+
+	<Do If="'$(DevReuseHandoffBuild)' != ''">
+		<!-- Development only, with no counterpart in other lanes. -->
+		<Agent Name="Zen Validation Handoff Win64" Type="$(ZenValidationAgent)">
+			<Node Name="Zen Validation Retrieve Handoff Win64" Produces="$(ZenValidationHandoffTag)">
+				<Expand Name="Zen Validation Step" Step="RetrieveHandoff" ExtraArguments="-ReuseHandoffBuild=$(DevReuseHandoffBuild)"/>
+				<Tag Files="$(ZenValidationHandoffDir)/..." With="$(ZenValidationHandoffTag)"/>
+			</Node>
+		</Agent>
+	</Do>
+
+	<Do If="'$(DevReuseHandoffBuild)' == ''">
+		<!-- The nodes run in order on one machine: each continues from what the one before left on its disk. The cooks and
+		     the snapshot publish run early, so the agent starts on them without waiting for the game compile that staging needs. -->
+		<Agent Name="Zen Validation Source Win64" Type="$(ZenValidationAgent)">
+			<Property Name="ZenValidationPublishStagedRequires" Value=""/>
+
+			<Do If="$(ZenValidationWithCook)">
+				<Node Name="Zen Validation Cook Win64" Requires="$(ZenValidationEditorNodes)" RunEarly="true">
+					<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
+					<ZenLaunch Project="$(RelativeProjectFile)"/>
+					<Commandlet Name="Cook" Project="$(RelativeProjectFile)" Arguments="$(ZenValidationCookArgs) -forcerecook"/>
+				</Node>
+
+				<!-- A second cook into the oplogs the first one wrote, so what is validated and exported is a store the cooker has
+				     read back and written over, not only a freshly written one. -->
+				<Node Name="Zen Validation Incremental Cook Win64" Requires="Zen Validation Cook Win64" RunEarly="true">
+					<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
+					<ZenLaunch Project="$(RelativeProjectFile)"/>
+					<Commandlet Name="Cook" Project="$(RelativeProjectFile)" Arguments="$(ZenValidationCookArgs)"/>
+				</Node>
+
+				<!-- D1 and D2 on the cooked oplogs, then their export as snapshots. Before staging, which can append to the same oplogs. -->
+				<Node Name="Zen Validation Snapshot Publish Win64" Requires="Zen Validation Incremental Cook Win64" RunEarly="true">
+					<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
+					<Expand Name="Zen Validation Step" Step="SnapshotPublish"/>
+				</Node>
+				<Property Name="ZenValidationPublishStagedRequires" Value="Zen Validation Snapshot Publish Win64"/>
+			</Do>
+
+			<Do If="$(ZenValidationWithStaging)">
+				<!-- Stages the game from the cooked store, then D4 on the staged containers. -->
+				<Node Name="Zen Validation Stage Win64" Requires="Zen Validation Snapshot Publish Win64;$(ZenValidationGameNode)">
+					<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
+					<Expand Name="Zen Validation Step" Step="Stage"/>
+				</Node>
+				<Property Name="ZenValidationPublishStagedRequires" Value="Zen Validation Stage Win64"/>
+			</Do>
+
+			<!-- Uploads the staged build and the candidate's own binaries, and writes the handoff the import agent checks against. -->
+			<Node Name="Zen Validation Publish Staged Win64 (Cloud)" Requires="$(ZenValidationPublishStagedRequires)" Produces="$(ZenValidationHandoffTag)">
+				<Expand Name="Zen Validation Step" Step="PublishStaged"/>
+				<Tag Files="$(ZenValidationHandoffDir)/..." With="$(ZenValidationHandoffTag)"/>
+			</Node>
+		</Agent>
+	</Do>
+
+	<!-- The import agent takes only the handoff tag and compile products, so nothing staged or cooked by the source agent
+	     reaches it through BuildGraph storage. -->
+	<Agent Name="Zen Validation Import Win64" Type="$(ZenValidationImportAgent)">
+		<Do If="$(ZenValidationWithCook)">
+			<Property Name="ZenValidationImportRequires" Value="$(ZenValidationHandoffTag)"/>
+			<Property Name="ZenValidationImportRequires" Value="$(ZenValidationImportRequires);$(ZenValidationToolsNode)" If="$(ZenValidationWithStaging)"/>
+
+			<!-- Imports the snapshots into a Zen server on fresh data, then D1 to D3 on the imported oplogs, a GC, and D1 and D3 again. -->
+			<Node Name="Zen Validation Snapshot Import Win64" Requires="$(ZenValidationImportRequires)">
+				<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
+				<Expand Name="Zen Validation Step" Step="SnapshotImport"/>
+			</Node>
+			<Property Name="ZenValidationLastNodes" Value="Zen Validation Snapshot Import Win64"/>
+
+			<Do If="$(ZenValidationWithStaging)">
+				<!-- Stages from the imported store, then D4: the containers, and what they hold against the source staging. -->
+				<Node Name="Zen Validation Stage Snapshot Win64" Requires="Zen Validation Snapshot Import Win64;$(ZenValidationHandoffTag);$(ZenValidationToolsNode);$(ZenValidationGameNode)">
+					<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
+					<Expand Name="Zen Validation Step" Step="StageSnapshot"/>
+				</Node>
+				<Property Name="ZenValidationLastNodes" Value="$(ZenValidationLastNodes);Zen Validation Stage Snapshot Win64"/>
+			</Do>
+		</Do>
+
+		<!-- Downloads each uploaded build, then D5 against the inventory taken before the upload. Last on this agent and
+		     independent of the nodes before it: it needs only the handoff, and runs whether or not they passed. -->
+		<Node Name="Zen Validation Retrieve Staged Win64 (Cloud)" Requires="$(ZenValidationHandoffTag)">
+			<Expand Name="Zen Validation Step" Step="RetrieveStaged"/>
 		</Node>
+		<Property Name="ZenValidationLastNodes" Value="$(ZenValidationLastNodes);Zen Validation Retrieve Staged Win64 (Cloud)"/>
 	</Agent>
 
-	<Aggregate Name="Zen Validation Fortnite Win64" Requires="Zen Validation Not Implemented"/>
+	<!-- The engine installs and launches the host's zenserver through ZenLaunch, which the tools node builds. The launch and
+	     its checks are one step: off Windows the server ends with the process that launched it. Not expanded from
+	     "Zen Validation Step": that writes one arguments file per step, which two Launch nodes would both produce. -->
+	<ForEach Name="LaunchPlatform" Values="$(ZenValidationLaunchPlatforms)" Separator="+">
+		<Agent Name="Zen Validation Launch $(LaunchPlatform)" Type="$(LaunchPlatform)">
+			<Node Name="Zen Validation Launch $(LaunchPlatform)" Requires="$(ProjectName) Compile Tools $(LaunchPlatform)">
+				<Command Name="ZenValidation" Arguments="-Step=Launch $(ZenValidationCommonArguments)"/>
+			</Node>
+		</Agent>
+		<Property Name="ZenValidationLastNodes" Value="$(ZenValidationLastNodes);Zen Validation Launch $(LaunchPlatform)"/>
+	</ForEach>
+
+	<Aggregate Name="Zen Validation $(ProjectName)" Requires="$(ZenValidationLastNodes)"/>
 </BuildGraph>
