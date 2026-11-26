@@ -5,6 +5,7 @@
 #include "Render/Features/Bloom/DisplayClusterBloom.h"
 
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
+#include "DisplayClusterProjectionStrings.h"
 #include "Math/DisplayClusterProjectionMath.h"
 
 #include "DisplayClusterRootActor.h"
@@ -250,6 +251,23 @@ bool FDisplayClusterViewport::GetCameraViewPoint(FMinimalViewInfo& InOutViewInfo
 	return true;
 }
 
+bool FDisplayClusterViewport::IsCameraLensView() const
+{
+	// A tile's projection policy links to its source viewport's.
+	const FDisplayClusterViewport* SourceViewport = this;
+	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> TileSourceViewport;
+	if (RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Tile)
+	{
+		const FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl();
+		TileSourceViewport = ViewportManager ? ViewportManager->ImplFindViewport(RenderSettings.TileSettings.GetSourceViewportId()) : nullptr;
+		SourceViewport = TileSourceViewport.Get();
+	}
+
+	// A camera projection views through its assigned camera or, without one, the active player camera.
+	return SourceViewport && SourceViewport->ProjectionPolicy.IsValid()
+		&& SourceViewport->ProjectionPolicy->GetType().Equals(DisplayClusterProjectionStrings::projection::Camera, ESearchCase::IgnoreCase);
+}
+
 bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimalViewInfo& InOutViewInfo)
 {
 	// Use cached value if possible
@@ -319,6 +337,24 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
 		{
 			ViewportManager->Bloom->UpdateContext(*this, Contexts[InContextNum]);
+		}
+
+		// A view of a camera's lens keeps the lens's axis and differs from its frame only in extent, so the mapping from its
+		// screen to the lens frame follows from the two projections' scale and off-center terms. Post-processes sized
+		// against the lens frame (vignette, chromatic aberration, the DoF blur limits) then see the whole frame in every tile.
+		// InOutViewInfo still holds the camera's view: after ClearOverscan(), before the nDisplay frustum is encoded below.
+		Contexts[InContextNum].LensPrincipalPointOffsetScale.Reset();
+		if (InOutViewInfo.ProjectionMode == ECameraProjectionMode::Perspective && IsCameraLensView())
+		{
+			const FMatrix CameraProjectionMatrix = InOutViewInfo.CalculateProjectionMatrix();
+			const FMatrix& RenderProjectionMatrix = SrcContext.GetRenderProjectionMatrix();
+			const double ScaleX = CameraProjectionMatrix.M[0][0] / RenderProjectionMatrix.M[0][0];
+			const double ScaleY = CameraProjectionMatrix.M[1][1] / RenderProjectionMatrix.M[1][1];
+			Contexts[InContextNum].LensPrincipalPointOffsetScale = FVector4f(FVector4d(
+				CameraProjectionMatrix.M[2][0] - RenderProjectionMatrix.M[2][0] * ScaleX,
+				CameraProjectionMatrix.M[2][1] - RenderProjectionMatrix.M[2][1] * ScaleY,
+				ScaleX,
+				ScaleY));
 		}
 
 		// SetupViewPoint() should return Origin for ULocalPlayer::GetProjectionData()

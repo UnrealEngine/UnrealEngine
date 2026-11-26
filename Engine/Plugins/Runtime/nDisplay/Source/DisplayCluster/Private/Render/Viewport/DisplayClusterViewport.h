@@ -272,6 +272,9 @@ public:
 	/** Returns the raw ViewInfo from the camera, before stereo or warp-blend modification. */
 	bool GetCameraViewPoint(FMinimalViewInfo& InOutViewInfo);
 
+	/** Returns true if this viewport renders a camera's lens through a camera projection, itself or as a tile of one. */
+	bool IsCameraLensView() const;
+
 	void OnHandleStartScene();
 	void OnHandleEndScene();
 
