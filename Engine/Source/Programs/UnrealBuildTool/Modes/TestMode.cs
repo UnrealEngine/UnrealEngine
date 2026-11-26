@@ -429,7 +429,8 @@ namespace UnrealBuildTool
 				TryCompileAgainst(_engineModule, target.Rules.bCompileAgainstEngine, "-CompileAgainstEngine")
 				|| TryCompileAgainst(_applicationCoreModule, target.Rules.bCompileAgainstApplicationCore, "-CompileAgainstApplicationCore")
 				|| TryCompileAgainst(_coreUObjectModule, target.Rules.bCompileAgainstCoreUObject, "-CompileAgainstCoreUObject")
-				|| TryCompileAgainst(_editorModule, target.Rules.bCompileAgainstEditor, "-CompileAgainstEditor");
+				|| TryCompileAgainst(_editorModule, target.Rules.bCompileAgainstEditor, "-CompileAgainstEditor")
+				|| TryCompileEditorOnlyModule();
 
 			// If a property changes scan again for additional dependencies
 			if (updated)
@@ -447,6 +448,27 @@ namespace UnrealBuildTool
 
 				targetDescriptor.AdditionalArguments = new([.. targetDescriptor.AdditionalArguments.AsEnumerable(), argument]);
 				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", moduleName);
+				return true;
+			}
+
+			// A module no game target supports is editor code: its tests build as editor code even when the editor itself is not in the dependency graph
+			bool TryCompileEditorOnlyModule()
+			{
+				const string Argument = "-CompileAgainstEditor";
+				if (!target.Rules.IsModuleUnderTest || target.Rules.bCompileAgainstEditor || targetDescriptor.AdditionalArguments.HasOption(Argument))
+				{
+					return false;
+				}
+
+				string moduleName = target.Rules.LaunchModuleName!;
+				HashSet<TargetType>? targetTypes = ModuleRules.GetSupportedTargetTypesByAttribute(target.GetModuleByName(moduleName).Rules.GetType());
+				if (targetTypes == null || targetTypes.Contains(TargetType.Game))
+				{
+					return false;
+				}
+
+				targetDescriptor.AdditionalArguments = new([.. targetDescriptor.AdditionalArguments.AsEnumerable(), Argument]);
+				logger.LogInformation("{Module} module is not supported by game targets, will compile its tests as editor code.", moduleName);
 				return true;
 			}
 		}

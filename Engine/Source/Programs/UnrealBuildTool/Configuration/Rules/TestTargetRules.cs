@@ -122,9 +122,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Name the binaries a module tests target shares are built under, or null when it shares none: a monolithic one is built under its own name.
 		/// The targets of a family build every shared module the same way, so there is one family per setting that changes that:
-		/// test mode turns bCompileAgainstEngine on when the tested module depends on Engine.
+		/// test mode turns bCompileAgainstEngine on when the tested module depends on Engine, and bCompileAgainstEditor on when it is editor code.
 		/// </summary>
-		public string? ModuleTestsFamily => !ModuleTestsTarget || LinkType == TargetLinkType.Monolithic ? null : bCompileAgainstEngine ? "EngineModuleTests" : "ModuleTests";
+		public string? ModuleTestsFamily => !ModuleTestsTarget || LinkType == TargetLinkType.Monolithic ? null : bCompileAgainstEngine ? "EngineModuleTests" : bCompileAgainstEditor ? "EditorModuleTests" : "ModuleTests";
 
 		/// <summary>
 		/// Test target override for bCompileAgainstApplicationCore.

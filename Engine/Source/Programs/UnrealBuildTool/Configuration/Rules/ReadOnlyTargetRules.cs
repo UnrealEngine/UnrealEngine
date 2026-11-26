@@ -44,6 +44,9 @@ namespace UnrealBuildTool
 
 		public TestTargetRules? InnerTestTargetRules => Inner as TestTargetRules;
 
+		// The target test mode analyzes when it is given a module name instead of a target name.
+		internal bool IsModuleUnderTest => Inner is ModuleTestsTargetRules;
+
 		// Kept hand-written: the element type TargetInfo is mutable and not itself a [ReadOnlyWrapper],
 		// so letting the generator emit this would raise an interior-mutability diagnostic. Behaviourally
 		// identical to the generated form.
