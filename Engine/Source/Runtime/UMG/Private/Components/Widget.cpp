@@ -3,6 +3,7 @@
 #include "Components/Widget.h"
 
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Optional.h"
 #include "Misc/UObjectToken.h"
 #include "CoreGlobals.h"
 #include "Widgets/SNullWidget.h"
@@ -1428,8 +1429,16 @@ void UWidget::PostInitProperties()
 bool UWidget::Modify(bool bAlwaysMarkDirty)
 {
 	// A game world widget stays out of the undo buffer: it lives under the game instance, which the buffer would keep alive after PIE.
-	const UWorld* World = GetWorld();
-	TGuardValue<ITransaction*> SuppressTransaction(GUndo, World && World->IsGameWorld() ? nullptr : GUndo);
+	// GUndo belongs to the game thread, and Modify also runs on the async loading thread when a blueprint compiled during a load reinstances widgets.
+	TOptional<TGuardValue<ITransaction*>> SuppressTransaction;
+	if (IsInGameThread() && GUndo)
+	{
+		const UWorld* World = GetWorld();
+		if (World && World->IsGameWorld())
+		{
+			SuppressTransaction.Emplace(GUndo, nullptr);
+		}
+	}
 
 	bool Modified = Super::Modify(bAlwaysMarkDirty);
 
