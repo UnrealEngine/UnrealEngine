@@ -10,6 +10,7 @@
 #include "AssetCompilingManager.h"
 #include "AssetToolsModule.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "CaptureAssetNamingUtils.h"
 #include "CaptureData.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -158,6 +159,16 @@ static bool ResolveAssetDestination(const FString& InPackagePath, const FString&
 				TEXT("Pass a mounted content folder such as /Game/MetaHumans, or leave PackagePath empty to create the asset beside its source."));
 			return false;
 		}
+
+		FString InvalidFolderSegment;
+		FText SegmentError;
+		if (!UE::CaptureManager::IsAllowedProjectPackagePath(OutPackagePath, &InvalidFolderSegment, &SegmentError))
+		{
+			OutError = MakeIdentityError(TEXT("InvalidParams:PackagePath"),
+				FString::Printf(TEXT("'%s' has an invalid folder name '%s': %s."), *OutPackagePath, *InvalidFolderSegment, *SegmentError.ToString()),
+				TEXT("Pass a folder path whose subfolder names are valid for this project (e.g. starting with a letter or underscore in UEFN), or leave PackagePath empty to create the asset beside its source."));
+			return false;
+		}
 	}
 
 	OutAssetName = InAssetName.TrimStartAndEnd();
@@ -165,6 +176,7 @@ static bool ResolveAssetDestination(const FString& InPackagePath, const FString&
 	if (!bOutNameIsExplicit)
 	{
 		OutAssetName = TEXT("ID_") + (IsValid(InSourceAsset) ? InSourceAsset->GetName() : TEXT("Identity"));
+		UE::CaptureManager::SanitizeAssetNameForProject(OutAssetName);
 	}
 
 	// Both checks: the composed path alone accepts a name with slashes, which AssetTools then rejects with a modal dialog.
@@ -173,6 +185,15 @@ static bool ResolveAssetDestination(const FString& InPackagePath, const FString&
 		OutError = MakeIdentityError(TEXT("InvalidParams:AssetName"),
 			FString::Printf(TEXT("'%s' is not a usable asset name in folder '%s'."), *OutAssetName, *OutPackagePath),
 			TEXT("Pass a plain asset name with no slashes or punctuation, such as Hero_Identity, or leave AssetName empty to have one derived from the source asset."));
+		return false;
+	}
+
+	FText ProjectNameError;
+	if (!UE::CaptureManager::IsAllowedProjectAssetName(OutAssetName, &ProjectNameError))
+	{
+		OutError = MakeIdentityError(TEXT("InvalidParams:AssetName"),
+			FString::Printf(TEXT("'%s' is not allowed as an asset name in this project: %s."), *OutAssetName, *ProjectNameError.ToString()),
+			TEXT("Pass an asset name that follows this project's naming rules (e.g. starting with a letter or underscore with only letters, digits and underscores in UEFN), or leave AssetName empty to have one derived from the source asset."));
 		return false;
 	}
 
@@ -1184,9 +1205,11 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Cre
 	{
 		// As the editor's Create Components From Mesh does: a Mesh Capture Data beside the Identity, named after the mesh.
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+		FString BaseCaptureDataName = Mesh->GetName() + TEXT("_CaptureData");
+		UE::CaptureManager::SanitizeAssetNameForProject(BaseCaptureDataName);
 		FString CaptureDataName;
 		FString UnusedPackageName;
-		AssetTools.CreateUniqueAssetName(ResolvedPackagePath / Mesh->GetName(), TEXT("_CaptureData"), UnusedPackageName, CaptureDataName);
+		AssetTools.CreateUniqueAssetName(ResolvedPackagePath / BaseCaptureDataName, TEXT(""), UnusedPackageName, CaptureDataName);
 		CaptureData = Cast<UMeshCaptureData>(AssetTools.CreateAsset(CaptureDataName, ResolvedPackagePath, UMeshCaptureData::StaticClass(), nullptr));
 		if (!IsValid(CaptureData))
 		{

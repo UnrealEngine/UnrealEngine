@@ -6,6 +6,7 @@
 #include "MetaHumanDepthGeneratorTypes.h"
 
 #include "CameraCalibration.h"
+#include "CaptureAssetNamingUtils.h"
 #include "CaptureCancellableAsyncResult.h"
 #include "CaptureData.h"
 #include "ImgMediaSource.h"
@@ -174,6 +175,13 @@ TOptional<FString> ValidateOutputPaths(const FMetaHumanDepthGenerationOptions& I
 				TEXT("DepthAssetName '%s' is not a plain asset name: %s Pass a name only, with no slashes, dots or extension."),
 				*InOptions.DepthAssetName, *Reason.ToString()));
 		}
+
+		if (!UE::CaptureManager::IsAllowedProjectAssetName(InOptions.DepthAssetName, &Reason))
+		{
+			return FormatAsyncError(ErrorLabel::InvalidOutputPath, FString::Printf(
+				TEXT("DepthAssetName '%s' is not allowed in this project: %s Pass a name that follows this project's naming rules (e.g. starting with a letter or underscore in UEFN)."),
+				*InOptions.DepthAssetName, *Reason.ToString()));
+		}
 	}
 
 	if (!InOptions.DepthAssetPackagePath.IsEmpty())
@@ -193,6 +201,14 @@ TOptional<FString> ValidateOutputPaths(const FMetaHumanDepthGenerationOptions& I
 			return FormatAsyncError(ErrorLabel::InvalidOutputPath, FString::Printf(
 				TEXT("DepthAssetPackagePath '%s' is not under a mounted content root. Pass a content path such as /Game/Footage."),
 				*InOptions.DepthAssetPackagePath));
+		}
+
+		FString InvalidFolderSegment;
+		if (!UE::CaptureManager::IsAllowedProjectPackagePath(Path, &InvalidFolderSegment, &Reason))
+		{
+			return FormatAsyncError(ErrorLabel::InvalidOutputPath, FString::Printf(
+				TEXT("DepthAssetPackagePath '%s' has an invalid folder name '%s': %s Pass a folder path whose subfolder names follow this project's naming rules."),
+				*InOptions.DepthAssetPackagePath, *InvalidFolderSegment, *Reason.ToString()));
 		}
 	}
 
@@ -307,11 +323,19 @@ TValueOrError<FDepthGenerationParameters, FString> DeriveParameters(
 	check(IsInGameThread());
 	check(InCaptureData);
 
-	const FString DefaultName = InCaptureData->GetName() + TEXT("_DepthSequence");
+	const FString DefaultFrameDirName = InCaptureData->GetName() + TEXT("_DepthSequence");
 
 	FDepthGenerationParameters Parameters;
 	Parameters.ReferenceCameraCalibration = InCalibration;
-	Parameters.DepthAssetName = InOptions.DepthAssetName.IsEmpty() ? DefaultName : InOptions.DepthAssetName;
+	if (InOptions.DepthAssetName.IsEmpty())
+	{
+		Parameters.DepthAssetName = DefaultFrameDirName;
+		UE::CaptureManager::SanitizeAssetNameForProject(Parameters.DepthAssetName);
+	}
+	else
+	{
+		Parameters.DepthAssetName = InOptions.DepthAssetName;
+	}
 	Parameters.MinDistance = InOptions.MinDistanceCm;
 	Parameters.MaxDistance = InOptions.MaxDistanceCm;
 	Parameters.DepthPrecision = InOptions.DepthPrecision;
@@ -347,7 +371,7 @@ TValueOrError<FDepthGenerationParameters, FString> DeriveParameters(
 				TEXT("The capture asset has never been saved, so no default depth frame directory can be derived. Save the capture, or pass Options.DepthFrameOutputDirectory.")));
 		}
 
-		Parameters.ImageSequenceRootPath = FPaths::GetPath(FPaths::ConvertRelativePathToFull(LocalFullPath)) / DefaultName;
+		Parameters.ImageSequenceRootPath = FPaths::GetPath(FPaths::ConvertRelativePathToFull(LocalFullPath)) / DefaultFrameDirName;
 	}
 	else
 	{

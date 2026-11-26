@@ -12,14 +12,17 @@
 #include "ImgMediaSource.h"
 
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "Containers/VersePath.h"
 #include "Dom/JsonObject.h"
 #include "Framework/Docking/TabManager.h"
+#include "IAssetTools.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "IImageWrapperModule.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -304,6 +307,46 @@ bool FCalibrationGeneration_ValidateOptions::RunTest(const FString& Parameters)
 		Options.PackagePath = TEXT("/Game");
 		Options.AssetName = TEXT("CC_Valid");
 		TestFalse(TEXT("Three frames, /Game and a plain name are valid"), ValidateForGenerate(Options).IsSet());
+	}
+
+	{
+		IConsoleVariable* EnforceCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceIdentifierNames"));
+		const bool bPrevEnforce = EnforceCVar ? EnforceCVar->GetBool() : true;
+		if (EnforceCVar && !bPrevEnforce)
+		{
+			EnforceCVar->SetWithCurrentPriority(true);
+		}
+
+		IAssetTools& AssetTools = IAssetTools::Get();
+		const FName RuleOwner = TEXT("MetaHumanCalibrationProjectNameRulesTest");
+		const bool bRegistered = AssetTools.IsNameAllowed(TEXT("07_Test"));
+		if (bRegistered)
+		{
+			AssetTools.RegisterIsNameAllowedDelegate(RuleOwner, FIsNameAllowed::CreateLambda(
+				[](const FString& InName, FText* OutError)
+				{
+					return UE::Core::FVersePath::IsValidIdent(*InName, OutError);
+				}));
+		}
+		ON_SCOPE_EXIT
+		{
+			if (bRegistered)
+			{
+				AssetTools.UnregisterIsNameAllowedDelegate(RuleOwner);
+			}
+			if (EnforceCVar && !bPrevEnforce)
+			{
+				EnforceCVar->SetWithCurrentPriority(bPrevEnforce);
+			}
+		};
+
+		FMetaHumanCalibrationGenerateParams NumericName;
+		NumericName.AssetName = TEXT("07_Calibration");
+		ExpectError(NumericName, ErrorLabel::InvalidOutputPath, TEXT("Leading-digit AssetName under project naming rules"));
+
+		FMetaHumanCalibrationGenerateParams NumericFolder;
+		NumericFolder.PackagePath = TEXT("/Game/07_Calibration");
+		ExpectError(NumericFolder, ErrorLabel::InvalidOutputPath, TEXT("Leading-digit PackagePath folder under project naming rules"));
 	}
 
 	return true;

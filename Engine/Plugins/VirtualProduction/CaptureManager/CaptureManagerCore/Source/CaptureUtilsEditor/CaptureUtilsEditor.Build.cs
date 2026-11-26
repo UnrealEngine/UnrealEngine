@@ -17,9 +17,12 @@ public class CaptureUtilsEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AssetTools",
+			"CaptureUtils",
 			"Slate",
 			"SlateCore",
 			"OutputLog",
+			"UnrealEd",
 		});
 	}
 }

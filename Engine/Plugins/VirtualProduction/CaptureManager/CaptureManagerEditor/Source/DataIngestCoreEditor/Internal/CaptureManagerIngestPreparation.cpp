@@ -5,6 +5,7 @@
 #include "IngestAssetCreator.h"
 
 #include "Asset/CaptureAssetSanitization.h"
+#include "CaptureAssetNamingUtils.h"
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Settings/CaptureManagerEditorTemplateTokens.h"
 #include "Utils/ParseTakeUtils.h"
@@ -132,7 +133,7 @@ FString FAssetNamingStrategy::GetImportFolder() const
 	FNamingTokenFilterArgs TokenArgs = Private::MakeBaseTokenArgs(Settings);
 
 	const FStringFormatNamedArguments* ArgSets[] = { &ImportNamedArgs };
-	return ResolveTemplate(Settings->GetVerifiedImportDirectory(), TokenArgs, ArgSets, &SanitizePackagePath);
+	return ResolveTemplate(Settings->GetVerifiedImportDirectory(), TokenArgs, ArgSets, &SanitizePackagePathForProject);
 }
 
 FString FAssetNamingStrategy::GetCaptureDataAssetName() const
@@ -146,7 +147,7 @@ FString FAssetNamingStrategy::GetCaptureDataAssetName() const
 	FNamingTokenFilterArgs TokenArgs = Private::MakeBaseTokenArgs(Settings);
 
 	const FStringFormatNamedArguments* ArgSets[] = { &ImportNamedArgs };
-	return ResolveTemplate(Settings->CaptureDataAssetName, TokenArgs, ArgSets, &SanitizeAssetName);
+	return ResolveTemplate(Settings->CaptureDataAssetName, TokenArgs, ArgSets, &SanitizeAssetNameForProject);
 }
 
 FString FAssetNamingStrategy::GetImageSequenceAssetName(const FIngestCaptureData::FVideo& InVideo, const FFrameRate& InFrameRate) const
@@ -166,7 +167,7 @@ FString FAssetNamingStrategy::GetImageSequenceAssetName(const FIngestCaptureData
 	FStringFormatNamedArguments VideoArgs = BuildVideoNamedArgs(Settings, InVideo, InFrameRate);
 
 	const FStringFormatNamedArguments* ArgSets[] = { &VideoArgs, &ImportNamedArgs };
-	return ResolveTemplate(Settings->ImageSequenceAssetName, TokenArgs, ArgSets, &SanitizeAssetName);
+	return ResolveTemplate(Settings->ImageSequenceAssetName, TokenArgs, ArgSets, &SanitizeAssetNameForProject);
 }
 
 FString FAssetNamingStrategy::GetDepthSequenceAssetName(const FIngestCaptureData::FVideo& InVideo, const FFrameRate& InFrameRate) const
@@ -186,7 +187,7 @@ FString FAssetNamingStrategy::GetDepthSequenceAssetName(const FIngestCaptureData
 	FStringFormatNamedArguments DepthArgs = BuildVideoNamedArgs(Settings, InVideo, InFrameRate);
 
 	const FStringFormatNamedArguments* ArgSets[] = { &DepthArgs, &ImportNamedArgs };
-	return ResolveTemplate(Settings->DepthSequenceAssetName, TokenArgs, ArgSets, &SanitizeAssetName);
+	return ResolveTemplate(Settings->DepthSequenceAssetName, TokenArgs, ArgSets, &SanitizeAssetNameForProject);
 }
 
 FString FAssetNamingStrategy::GetAudioAssetName(const FIngestCaptureData::FAudio& InAudio) const
@@ -206,7 +207,7 @@ FString FAssetNamingStrategy::GetAudioAssetName(const FIngestCaptureData::FAudio
 	}
 
 	const FStringFormatNamedArguments* ArgSets[] = { &AudioArgs, &ImportNamedArgs };
-	return ResolveTemplate(Settings->SoundwaveAssetName, TokenArgs, ArgSets, &SanitizeAssetName);
+	return ResolveTemplate(Settings->SoundwaveAssetName, TokenArgs, ArgSets, &SanitizeAssetNameForProject);
 }
 
 FString FAssetNamingStrategy::GetCalibrationAssetName(const FIngestCaptureData::FCalibration& InCalibration) const
@@ -226,7 +227,7 @@ FString FAssetNamingStrategy::GetCalibrationAssetName(const FIngestCaptureData::
 	}
 
 	const FStringFormatNamedArguments* ArgSets[] = { &CalibArgs, &ImportNamedArgs };
-	return ResolveTemplate(Settings->CalibrationAssetName, TokenArgs, ArgSets, &SanitizeAssetName);
+	return ResolveTemplate(Settings->CalibrationAssetName, TokenArgs, ArgSets, &SanitizeAssetNameForProject);
 }
 
 FString FAssetNamingStrategy::GetLensFileAssetName(const FIngestCaptureData::FCalibration& InCalibration, const FCameraCalibration& InCameraCalibration) const
@@ -252,7 +253,7 @@ FString FAssetNamingStrategy::GetLensFileAssetName(const FIngestCaptureData::FCa
 	}
 
 	const FStringFormatNamedArguments* ArgSets[] = { &LensFileArgs, &CalibArgs, &ImportNamedArgs };
-	return ResolveTemplate(Settings->LensFileAssetName, TokenArgs, ArgSets, &SanitizeAssetName);
+	return ResolveTemplate(Settings->LensFileAssetName, TokenArgs, ArgSets, &SanitizeAssetNameForProject);
 }
 
 FCreateAssetsData BuildAssetData(const FIngestCaptureData& InIngestCaptureData, const FAssetNamingStrategy& InNamingStrategy)

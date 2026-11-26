@@ -11,6 +11,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CameraCalibration.h"
+#include "CaptureAssetNamingUtils.h"
 #include "CaptureData.h"
 #include "Engine/SkeletalMesh.h"
 #include "FrameAnimationData.h"
@@ -599,7 +600,8 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     }
 
     FString AssetPath = OutputLocation.PackagePath.TrimStartAndEnd();
-    if (AssetPath.IsEmpty())
+    const bool bPathIsExplicit = !AssetPath.IsEmpty();
+    if (!bPathIsExplicit)
     {
         if (IsValid(Footage) && Footage->GetOutermost() != nullptr)
         {
@@ -624,12 +626,25 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         }
     }
 
-    const FString AssetName = OutputLocation.AssetName.TrimStartAndEnd().IsEmpty() ? (TEXT("PERF_") + Footage->GetName()) : OutputLocation.AssetName.TrimStartAndEnd();
+    FString AssetName = OutputLocation.AssetName.TrimStartAndEnd();
+    const bool bNameIsExplicit = !AssetName.IsEmpty();
+    if (!bNameIsExplicit)
+    {
+        AssetName = TEXT("PERF_") + Footage->GetName();
+        UE::CaptureManager::SanitizeAssetNameForProject(AssetName);
+    }
 
     FText ValidationReason;
     if (!FName::IsValidXName(AssetName, FString(INVALID_OBJECTNAME_CHARACTERS), &ValidationReason))
     {
         return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid Unreal asset name."), TEXT("AssetName"));
+    }
+    if (!UE::CaptureManager::IsAllowedProjectAssetName(AssetName, &ValidationReason))
+    {
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
+            FString::Printf(TEXT("'%s' is not allowed as an asset name in this project: %s."), *AssetName, *ValidationReason.ToString()),
+            TEXT("Choose an asset name that follows this project's naming rules (e.g. starting with a letter or underscore in UEFN), or leave AssetName empty to derive one."),
+            TEXT("AssetName"));
     }
     // Validate the composed package name rather than the bare folder: IsValidLongPackageName is a package-name
     // predicate, so a folder such as /Game or /Game/Footage/ fails it even when the destination is legitimate.
@@ -643,6 +658,15 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
             FString::Printf(TEXT("'%s' is outside this project's valid asset roots."), *AssetPath),
             TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("PackagePath"));
+    }
+
+    FString InvalidFolderSegment;
+    if (bPathIsExplicit && !UE::CaptureManager::IsAllowedProjectPackagePath(AssetPath, &InvalidFolderSegment, &ValidationReason))
+    {
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
+            FString::Printf(TEXT("'%s' has an invalid folder name '%s': %s."), *AssetPath, *InvalidFolderSegment, *ValidationReason.ToString()),
+            TEXT("Choose a folder path whose subfolder names follow this project's naming rules (e.g. starting with a letter or underscore in UEFN)."),
+            TEXT("PackagePath"));
     }
 
     if (UE::MetaHumanAnimatorScripting::Private::DoesPerformanceAssetExist(AssetPath, AssetName))
@@ -874,7 +898,8 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
 
     // Gate G4 (Destination & Collision Gate)
     FString AssetPath = OutputLocation.PackagePath.TrimStartAndEnd();
-    if (AssetPath.IsEmpty())
+    const bool bPathIsExplicit = !AssetPath.IsEmpty();
+    if (!bPathIsExplicit)
     {
         if (IsValid(Audio) && Audio->GetOutermost() != nullptr)
         {
@@ -897,12 +922,25 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         }
     }
 
-    const FString AssetName = OutputLocation.AssetName.TrimStartAndEnd().IsEmpty() ? (TEXT("PERF_") + Audio->GetName()) : OutputLocation.AssetName.TrimStartAndEnd();
+    FString AssetName = OutputLocation.AssetName.TrimStartAndEnd();
+    const bool bNameIsExplicit = !AssetName.IsEmpty();
+    if (!bNameIsExplicit)
+    {
+        AssetName = TEXT("PERF_") + Audio->GetName();
+        UE::CaptureManager::SanitizeAssetNameForProject(AssetName);
+    }
 
     FText ValidationReason;
     if (!FName::IsValidXName(AssetName, FString(INVALID_OBJECTNAME_CHARACTERS), &ValidationReason))
     {
         return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid Unreal asset name."), TEXT("AssetName"));
+    }
+    if (!UE::CaptureManager::IsAllowedProjectAssetName(AssetName, &ValidationReason))
+    {
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
+            FString::Printf(TEXT("'%s' is not allowed as an asset name in this project: %s."), *AssetName, *ValidationReason.ToString()),
+            TEXT("Choose an asset name that follows this project's naming rules (e.g. starting with a letter or underscore in UEFN), or leave AssetName empty to derive one."),
+            TEXT("AssetName"));
     }
 
     if (!FPackageName::IsValidLongPackageName(AssetPath / AssetName, false, &ValidationReason))
@@ -915,6 +953,15 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
             FString::Printf(TEXT("'%s' is outside this project's valid asset roots."), *AssetPath),
             TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("PackagePath"));
+    }
+
+    FString InvalidFolderSegment;
+    if (bPathIsExplicit && !UE::CaptureManager::IsAllowedProjectPackagePath(AssetPath, &InvalidFolderSegment, &ValidationReason))
+    {
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
+            FString::Printf(TEXT("'%s' has an invalid folder name '%s': %s."), *AssetPath, *InvalidFolderSegment, *ValidationReason.ToString()),
+            TEXT("Choose a folder path whose subfolder names follow this project's naming rules (e.g. starting with a letter or underscore in UEFN)."),
+            TEXT("PackagePath"));
     }
 
     if (UE::MetaHumanAnimatorScripting::Private::DoesPerformanceAssetExist(AssetPath, AssetName))

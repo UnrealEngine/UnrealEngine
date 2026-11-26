@@ -11,6 +11,7 @@
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
 
+#include "CaptureAssetNamingUtils.h"
 #include "CaptureProgressNotifier.h"
 
 #include "Dom/JsonObject.h"
@@ -231,6 +232,13 @@ TOptional<FString> ValidateGenerateArguments(const FMetaHumanCalibrationGenerate
 				TEXT("AssetName '%s' is not a plain asset name: %s Pass a name only, with no slashes, dots or extension."),
 				*InOptions.AssetName, *Reason.ToString()));
 		}
+
+		if (!UE::CaptureManager::IsAllowedProjectAssetName(InOptions.AssetName, &Reason))
+		{
+			return FormatError(ErrorLabel::InvalidOutputPath, FString::Printf(
+				TEXT("AssetName '%s' is not allowed in this project: %s Pass a name that follows this project's naming rules (e.g. starting with a letter or underscore in UEFN)."),
+				*InOptions.AssetName, *Reason.ToString()));
+		}
 	}
 
 	return ValidatePackagePath(InOptions.PackagePath);
@@ -342,6 +350,14 @@ TOptional<FString> ValidatePackagePath(const FString& InPackagePath)
 		return FormatError(ErrorLabel::InvalidOutputPath, FString::Printf(
 			TEXT("PackagePath '%s' is not under a mounted content root. Pass a content path such as /Game/Calibration."),
 			*InPackagePath));
+	}
+
+	FString InvalidFolderSegment;
+	if (!UE::CaptureManager::IsAllowedProjectPackagePath(Path, &InvalidFolderSegment, &Reason))
+	{
+		return FormatError(ErrorLabel::InvalidOutputPath, FString::Printf(
+			TEXT("PackagePath '%s' has an invalid folder name '%s': %s Pass a folder path whose subfolder names follow this project's naming rules."),
+			*InPackagePath, *InvalidFolderSegment, *Reason.ToString()));
 	}
 
 	return {};
@@ -514,6 +530,7 @@ UMetaHumanCalibrationGeneratorOptions* BuildGeneratorOptions(const UFootageCaptu
 	UMetaHumanCalibrationGeneratorOptions* Options = NewObject<UMetaHumanCalibrationGeneratorOptions>();
 
 	Options->AssetName = FString::Printf(TEXT("CC_%s"), *InCaptureData->GetName());
+	UE::CaptureManager::SanitizeAssetNameForProject(Options->AssetName);
 	Options->PackagePath.Path = FPackageName::GetLongPackagePath(InCaptureData->GetPackage()->GetName());
 
 	Options->MaximumEdgeBlurPercent = InOptions.MaximumEdgeBlurPercent;

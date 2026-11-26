@@ -5,15 +5,19 @@
 
 #include "Animation/Skeleton.h"
 #include "CaptureData.h"
+#include "Containers/VersePath.h"
 #include "Editor.h"
 #include "Sound/SoundWave.h"
 #include "FrameAnimationData.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "Misc/ScopeExit.h"
 #include "MetaHumanPerformance.h"
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Pipeline/PipelineData.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "UObject/Package.h"
@@ -404,6 +408,100 @@ bool FMetaHumanAnimatorScriptingPerformance_ApiContract::RunTest(const FString& 
 		TestTrue(FString::Printf(TEXT("%s is AICallable"), FunctionName), Function->HasMetaData(TEXT("AICallable")));
 #endif
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAnimatorScriptingPerformance_ProjectAssetNameRules,
+	"MetaHuman.Performance.Scripting.ProjectAssetNameRules",
+	UE::MetaHumanAnimatorScripting::Private::PerformanceTestUtils::TestFlags)
+
+bool FMetaHumanAnimatorScriptingPerformance_ProjectAssetNameRules::RunTest(const FString& InParameters)
+{
+	using namespace UE::MetaHumanAnimatorScripting::Private::PerformanceTestUtils;
+
+	UMetaHumanAnimatorScriptingSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !Subsystem)
+	{
+		return false;
+	}
+
+	IConsoleVariable* EnforceCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceIdentifierNames"));
+	const bool bPrevEnforce = EnforceCVar ? EnforceCVar->GetBool() : true;
+	if (EnforceCVar && !bPrevEnforce)
+	{
+		EnforceCVar->SetWithCurrentPriority(true);
+	}
+
+	IAssetTools& AssetTools = IAssetTools::Get();
+	const FName RuleOwner = TEXT("MetaHumanPerformanceProjectAssetNameRulesTest");
+	const bool bRegistered = AssetTools.IsNameAllowed(TEXT("07_Test"));
+	if (bRegistered)
+	{
+		AssetTools.RegisterIsNameAllowedDelegate(RuleOwner, FIsNameAllowed::CreateLambda(
+			[](const FString& InName, FText* OutError)
+			{
+				return UE::Core::FVersePath::IsValidIdent(*InName, OutError);
+			}));
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bRegistered)
+		{
+			AssetTools.UnregisterIsNameAllowedDelegate(RuleOwner);
+		}
+		if (EnforceCVar && !bPrevEnforce)
+		{
+			EnforceCVar->SetWithCurrentPriority(bPrevEnforce);
+		}
+	};
+
+	// Mount a sandbox root backed by AutomationTransientDir so UToolsetLibrary::ValidateAssetPath accepts it
+	// in both UE and UEFN (where /Game is not a writable root).
+	const FString TestRoot = TEXT("/MetaHumanPerformanceNamingTest");
+	const FString MountPoint = TestRoot + TEXT("/");
+	const FString MountDir = FPaths::AutomationTransientDir() / TEXT("MetaHumanPerformanceNamingTest");
+	FPackageName::RegisterMountPoint(MountPoint, MountDir);
+	ON_SCOPE_EXIT
+	{
+		FPackageName::UnRegisterMountPoint(MountPoint, MountDir);
+	};
+
+	USoundWave* Audio = NewObject<USoundWave>(GetTransientPackage(), NAME_None, RF_Transient);
+	Audio->Duration = 1.0f;
+
+	FMetaHumanAnimatorOutputLocation BadFolder;
+	BadFolder.PackagePath = TestRoot / TEXT("07_Takes");
+	BadFolder.AssetName = TEXT("PERF_Valid");
+	TestRejected(*this, TEXT("Audio performance in leading-digit folder"),
+		Subsystem->GenerateAnimationFromAudio(Audio, FMetaHumanPerformanceAudioParams(), BadFolder), TEXT("has an invalid folder name '07_Takes'"));
+
+	FMetaHumanAnimatorOutputLocation BadName;
+	BadName.PackagePath = TestRoot / TEXT("Performances");
+	BadName.AssetName = TEXT("07_BadPerf");
+	TestRejected(*this, TEXT("Audio performance with leading-digit name"),
+		Subsystem->GenerateAnimationFromAudio(Audio, FMetaHumanPerformanceAudioParams(), BadName), TEXT("is not allowed as an asset name in this project"));
+
+	UMetaHumanPerformance* SolvedPerformance = MakeSolvedPerformance();
+	SolvedPerformance->EndFrameToProcess = 3;
+	SolvedPerformance->AnimationData[0].AnimationData.Add(TEXT("CTRL_expressions_jawOpen"), 0.5f);
+	FMetaHumanPerformanceAnimationExportOptions BadExportFolder;
+	BadExportFolder.ExportRange = EPerformanceExportRange::ProcessingRange;
+	BadExportFolder.AssetPath = TestRoot / TEXT("07_Exports");
+	BadExportFolder.AssetName = TEXT("AS_Valid");
+	AddExpectedError(TEXT("has an invalid folder name '07_Exports'"), EAutomationExpectedErrorFlags::Contains, 1, false);
+	const FMetaHumanPerformanceAnimationExportResult FolderExportResult = Subsystem->ExportPerformanceAnimationSequence(SolvedPerformance, BadExportFolder);
+	TestEqual(TEXT("Export in leading-digit folder rejected"), FolderExportResult.ErrorCode, EMetaHumanPerformanceAnimationExportErrorCode::InvalidOutputPath);
+	TestTrue(TEXT("Export folder error names invalid segment"), FolderExportResult.ErrorMessage.Contains(TEXT("has an invalid folder name '07_Exports'")));
+
+	FMetaHumanPerformanceAnimationExportOptions BadExportName;
+	BadExportName.ExportRange = EPerformanceExportRange::ProcessingRange;
+	BadExportName.AssetPath = TestRoot / TEXT("Exports");
+	BadExportName.AssetName = TEXT("07_BadExport");
+	AddExpectedError(TEXT("is not allowed in this project"), EAutomationExpectedErrorFlags::Contains, 1, false);
+	const FMetaHumanPerformanceAnimationExportResult NameExportResult = Subsystem->ExportPerformanceAnimationSequence(SolvedPerformance, BadExportName);
+	TestEqual(TEXT("Export with leading-digit name rejected"), NameExportResult.ErrorCode, EMetaHumanPerformanceAnimationExportErrorCode::InvalidOutputPath);
+	TestTrue(TEXT("Export name error reports project naming rule"), NameExportResult.ErrorMessage.Contains(TEXT("is not allowed in this project")));
 
 	return true;
 }

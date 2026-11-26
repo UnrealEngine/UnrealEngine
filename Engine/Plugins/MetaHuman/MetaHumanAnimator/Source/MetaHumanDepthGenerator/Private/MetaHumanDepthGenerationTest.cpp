@@ -7,7 +7,9 @@
 
 #include "CameraCalibration.h"
 #include "CaptureData.h"
+#include "Containers/VersePath.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "ImgMediaSource.h"
 #include "MetaHumanFaceTrackerInterface.h"
@@ -206,6 +208,50 @@ bool FDepthGeneration_InvalidOutputPaths::RunTest(const FString& Parameters)
 	Valid.DepthAssetPackagePath = TEXT("/Game/Footage/");
 	Valid.DepthFrameOutputDirectory = TestFrameDirectory();
 	TestFalse(TEXT("Valid paths pass"), ValidateOutputPaths(Valid).IsSet());
+
+	// Project-level naming rules (e.g. UEFN Verse identifiers) reject leading-digit names and folder segments.
+	IConsoleVariable* EnforceCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceIdentifierNames"));
+	const bool bPrevEnforce = EnforceCVar ? EnforceCVar->GetBool() : true;
+	if (EnforceCVar && !bPrevEnforce)
+	{
+		EnforceCVar->SetWithCurrentPriority(true);
+	}
+
+	IAssetTools& AssetTools = IAssetTools::Get();
+	const FName RuleOwner = TEXT("MetaHumanDepthGenerationProjectNameRulesTest");
+	const bool bRegistered = AssetTools.IsNameAllowed(TEXT("07_Test"));
+	if (bRegistered)
+	{
+		AssetTools.RegisterIsNameAllowedDelegate(RuleOwner, FIsNameAllowed::CreateLambda(
+			[](const FString& InName, FText* OutError)
+			{
+				return UE::Core::FVersePath::IsValidIdent(*InName, OutError);
+			}));
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bRegistered)
+		{
+			AssetTools.UnregisterIsNameAllowedDelegate(RuleOwner);
+		}
+		if (EnforceCVar && !bPrevEnforce)
+		{
+			EnforceCVar->SetWithCurrentPriority(bPrevEnforce);
+		}
+	};
+
+	FMetaHumanDepthGenerationOptions NumericName;
+	NumericName.DepthAssetName = TEXT("07_Depth");
+	const TOptional<FString> NumericNameErr = ValidateOutputPaths(NumericName);
+	TestTrue(TEXT("Leading-digit DepthAssetName is [InvalidOutputPath]"),
+		NumericNameErr.IsSet() && ErrorHasLabel(NumericNameErr.GetValue(), ErrorLabel::InvalidOutputPath));
+
+	FMetaHumanDepthGenerationOptions NumericFolder;
+	NumericFolder.DepthAssetPackagePath = TEXT("/Game/07_Footage");
+	const TOptional<FString> NumericFolderErr = ValidateOutputPaths(NumericFolder);
+	TestTrue(TEXT("Leading-digit DepthAssetPackagePath folder is [InvalidOutputPath]"),
+		NumericFolderErr.IsSet() && ErrorHasLabel(NumericFolderErr.GetValue(), ErrorLabel::InvalidOutputPath));
+
 	return true;
 }
 

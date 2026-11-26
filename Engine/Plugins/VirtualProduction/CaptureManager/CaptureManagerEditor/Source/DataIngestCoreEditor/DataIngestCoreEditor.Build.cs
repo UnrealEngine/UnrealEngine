@@ -27,6 +27,7 @@ public class DataIngestCoreEditor : ModuleRules
 			"MeshDescription",
 			"StaticMeshDescription",
 			"AssetDefinition",
+			"AssetTools",
 			"Json",
 			"JsonUtilities",
 			"SlateCore",
@@ -37,6 +38,7 @@ public class DataIngestCoreEditor : ModuleRules
 			"CaptureDataEditor",
 			"CaptureDataCore",
 			"CaptureManagerEditorSettings",
+			"CaptureUtilsEditor",
 			"NamingTokens"
 		});
 

@@ -6,10 +6,12 @@
 #include "Algo/AnyOf.h"
 #include "Algo/IsSorted.h"
 #include "CaptureData.h"
+#include "Containers/VersePath.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Engine/StaticMesh.h"
 #include "FrameTrackingContourData.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "LandmarkConfigIdentityHelper.h"
 #include "MetaHumanContourData.h"
@@ -21,6 +23,8 @@
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "RHIGlobals.h"
 #include "ScopedTransaction.h"
@@ -475,6 +479,84 @@ bool FMetaHumanAnimatorScriptingIdentity_AssetPermissions::RunTest(const FString
 	TestRejected(*this, TEXT("Creating an Identity from Mesh Capture Data of a hidden mesh"), Subsystem->CreateIdentityFromMesh(CaptureDataOfHiddenMesh), TEXT("is not accessible"));
 	// InspectIdentity raises its error, which only a script call sees; a rejected inspection returns no gates, where an accepted one lists all of them.
 	TestTrue(TEXT("Inspecting a hidden Identity"), Subsystem->InspectIdentity(Identity).GateLedger.IsEmpty());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAnimatorScriptingIdentity_ProjectAssetNameRules,
+	"MetaHuman.Identity.Scripting.ProjectAssetNameRules",
+	UE::MetaHumanAnimatorScripting::Private::IdentityTestUtils::TestFlags)
+
+bool FMetaHumanAnimatorScriptingIdentity_ProjectAssetNameRules::RunTest(const FString& InParameters)
+{
+	using namespace UE::MetaHumanAnimatorScripting::Private::IdentityTestUtils;
+
+	UMetaHumanAnimatorScriptingSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !Subsystem)
+	{
+		return false;
+	}
+
+	IConsoleVariable* EnforceCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceIdentifierNames"));
+	const bool bPrevEnforce = EnforceCVar ? EnforceCVar->GetBool() : true;
+	if (EnforceCVar && !bPrevEnforce)
+	{
+		EnforceCVar->SetWithCurrentPriority(true);
+	}
+
+	IAssetTools& AssetTools = IAssetTools::Get();
+	const FName RuleOwner = TEXT("MetaHumanIdentityProjectAssetNameRulesTest");
+	const bool bRegistered = AssetTools.IsNameAllowed(TEXT("07_Test"));
+	if (bRegistered)
+	{
+		AssetTools.RegisterIsNameAllowedDelegate(RuleOwner, FIsNameAllowed::CreateLambda(
+			[](const FString& InName, FText* OutError)
+			{
+				return UE::Core::FVersePath::IsValidIdent(*InName, OutError);
+			}));
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bRegistered)
+		{
+			AssetTools.UnregisterIsNameAllowedDelegate(RuleOwner);
+		}
+		if (EnforceCVar && !bPrevEnforce)
+		{
+			EnforceCVar->SetWithCurrentPriority(bPrevEnforce);
+		}
+	};
+
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("Engine cube static mesh"), Mesh) || !Mesh)
+	{
+		return false;
+	}
+
+	// Mount a sandbox root backed by AutomationTransientDir so UToolsetLibrary::ValidateAssetPath accepts it
+	// in both UE and UEFN (where /Game is not a writable root).
+	const FString TestRoot = TEXT("/MetaHumanIdentityNamingTest");
+	const FString MountPoint = TestRoot + TEXT("/");
+	const FString MountDir = FPaths::AutomationTransientDir() / TEXT("MetaHumanIdentityNamingTest");
+	FPackageName::RegisterMountPoint(MountPoint, MountDir);
+	ON_SCOPE_EXIT
+	{
+		FPackageName::UnRegisterMountPoint(MountPoint, MountDir);
+	};
+
+	// Both CreateIdentityFromMesh and CreateIdentityFromFootage share ResolveAssetDestination; testing via
+	// CreateIdentityFromMesh reaches it without needing a full footage capture fixture.
+	FMetaHumanAnimatorOutputLocation BadFolder;
+	BadFolder.PackagePath = TestRoot / TEXT("07_Takes");
+	BadFolder.AssetName = TEXT("ID_Valid");
+	TestRejected(*this, TEXT("Identity from mesh in leading-digit folder"),
+		Subsystem->CreateIdentityFromMesh(Mesh, BadFolder), TEXT("has an invalid folder name '07_Takes'"));
+
+	FMetaHumanAnimatorOutputLocation BadName;
+	BadName.PackagePath = TestRoot / TEXT("MetaHumans");
+	BadName.AssetName = TEXT("07_BadIdentity");
+	TestRejected(*this, TEXT("Identity from mesh with leading-digit name"),
+		Subsystem->CreateIdentityFromMesh(Mesh, BadName), TEXT("is not allowed as an asset name in this project"));
 
 	return true;
 }

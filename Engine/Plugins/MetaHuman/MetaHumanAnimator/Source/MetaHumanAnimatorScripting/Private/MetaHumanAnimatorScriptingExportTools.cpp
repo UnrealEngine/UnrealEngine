@@ -13,6 +13,7 @@
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "CaptureAssetNamingUtils.h"
 #include "Engine/SkeletalMesh.h"
 #include "Features/IModularFeatures.h"
 #include "MetaHumanBodyTrackerInterface.h"
@@ -364,13 +365,16 @@ namespace UE::MetaHumanAnimatorScripting::Private
 	{
 		OutPackagePath = Options.AssetPath;
 		OutAssetName = Options.AssetName;
-		if (OutPackagePath.IsEmpty())
+		const bool bPathIsExplicit = !OutPackagePath.IsEmpty();
+		const bool bNameIsExplicit = !OutAssetName.IsEmpty();
+		if (!bPathIsExplicit)
 		{
 			OutPackagePath = FPackageName::GetLongPackagePath(Performance->GetPathName());
 		}
-		if (OutAssetName.IsEmpty())
+		if (!bNameIsExplicit)
 		{
 			OutAssetName = TEXT("AS_") + Performance->GetName();
+			UE::CaptureManager::SanitizeAssetNameForProject(OutAssetName);
 		}
 
 		OutFullPackageName = OutPackagePath / OutAssetName;
@@ -385,6 +389,17 @@ namespace UE::MetaHumanAnimatorScripting::Private
 					*OutAssetName,
 					*NameReason.ToString()),
 				TEXT("Correct AssetPath or AssetName and retry."));
+		}
+
+		if (!UE::CaptureManager::IsAllowedProjectAssetName(OutAssetName, &NameReason))
+		{
+			return MakeFailure(
+				EMetaHumanPerformanceAnimationExportErrorCode::InvalidOutputPath,
+				FString::Printf(
+					TEXT("AssetName is invalid. '%s' is not allowed in this project (%s)."),
+					*OutAssetName,
+					*NameReason.ToString()),
+				TEXT("Choose an AssetName that follows this project's naming rules (e.g. starting with a letter or underscore in UEFN) and retry."));
 		}
 
 		FText PathReason;
@@ -407,6 +422,19 @@ namespace UE::MetaHumanAnimatorScripting::Private
 					TEXT("AssetPath is invalid. '%s' is outside this project's valid asset roots."),
 					*OutPackagePath),
 				TEXT("Correct AssetPath or AssetName and retry."));
+		}
+
+		FString InvalidFolderSegment;
+		if (bPathIsExplicit && !UE::CaptureManager::IsAllowedProjectPackagePath(OutPackagePath, &InvalidFolderSegment, &PathReason))
+		{
+			return MakeFailure(
+				EMetaHumanPerformanceAnimationExportErrorCode::InvalidOutputPath,
+				FString::Printf(
+					TEXT("AssetPath is invalid. '%s' has an invalid folder name '%s' (%s)."),
+					*OutPackagePath,
+					*InvalidFolderSegment,
+					*PathReason.ToString()),
+				TEXT("Choose an AssetPath whose subfolder names follow this project's naming rules (e.g. starting with a letter or underscore in UEFN) and retry."));
 		}
 
 		return {};

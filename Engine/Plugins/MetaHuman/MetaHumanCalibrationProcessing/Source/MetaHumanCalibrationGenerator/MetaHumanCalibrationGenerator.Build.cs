@@ -47,6 +47,7 @@ public class MetaHumanCalibrationGenerator : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
+				"AssetTools",
 				"ToolMenus",
 				"ToolWidgets",
 				"ContentBrowser",
