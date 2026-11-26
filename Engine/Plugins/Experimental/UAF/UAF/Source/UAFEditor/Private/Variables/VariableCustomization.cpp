@@ -69,7 +69,17 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		OuterRigVMAsset = MainAsset;
 		PopulateCategories();
 
-		IDetailPropertyRow& CategoryRow = DetailBuilder.AddPropertyToCategory(CategoryProperty);	
+		IDetailPropertyRow& CategoryRow = DetailBuilder.AddPropertyToCategory(CategoryProperty);
+		// Route reset to default through SetCategory rather than setting property directly
+		CategoryRow.OverrideResetToDefault(FResetToDefaultOverride::Create(
+			FIsResetToDefaultVisible::CreateLambda([](TSharedPtr<IPropertyHandle> InPropertyHandle)
+			{
+				return InPropertyHandle.IsValid() && InPropertyHandle->DiffersFromDefault();
+			}),
+			FResetToDefaultHandler::CreateSPLambda(this, [this](TSharedPtr<IPropertyHandle> InPropertyHandle)
+			{
+				SetCategory(DefaultCategoryName);
+			})));
 		CategoryRow.CustomWidget()
 		.NameContent()
 		[
