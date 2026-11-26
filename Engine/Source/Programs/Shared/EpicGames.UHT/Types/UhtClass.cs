@@ -2179,6 +2179,9 @@ namespace EpicGames.UHT.Types
 					}
 					else if (Module.ValidateVerseTypes)
 					{
+						// The Verse name of the C++ function is generated from its flattened arguments, so it needs the shape of the
+						// arguments to restore the tuples of tuple patterns and extension methods
+						function.VerseArgumentShape ??= verseFunction.BaseOverriddenFunction.GetArgumentShape();
 						string verseName = verseFunction.BaseOverriddenFunction.GetDecoratedName();
 						string ueName = function.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
 						if (!verseName.Equals(ueName, StringComparison.Ordinal))

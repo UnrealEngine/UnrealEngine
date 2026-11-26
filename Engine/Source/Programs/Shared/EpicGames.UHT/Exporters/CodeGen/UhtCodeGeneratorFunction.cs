@@ -1177,7 +1177,6 @@ static class UhtCodeGeneratorFunction
 
 			UhtProperty? returnProperty = functionObj.ReturnProperty;
 			bool isIncompleteReturn = functionObj.Session.IsIncompleteReturn(returnProperty);
-			bool isSuspends = functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 
 			builder.Append($"{classObj.Module.Api}");
 			if (returnProperty == null)
@@ -1193,7 +1192,17 @@ static class UhtCodeGeneratorFunction
 				builder.AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens);
 			}
 
-			builder.Append($" {invocationName}(").AppendVerseFunctionArgs(functionObj, false, true, property => builder.AppendTokens(property.TypeTokens.FullDeclarationTokens), null).Append(')');
+			// The parameters are in the order they are declared.  The incomplete result of a verse_callable function is the last
+			// argument (see AppendVerseCallableFunctionBody and UhtVerseFunction.CreateFunction).  Unlike TVerseFunction
+			// signatures (AppendVerseFunctionArgs), the result isn't moved ahead of the parameters.
+			builder.Append($" {invocationName}(");
+			UhtFirstAppend firstAppend = new(builder);
+			foreach (UhtProperty property in functionObj.ParameterProperties.Span)
+			{
+				firstAppend.AppendNotFirst(", ");
+				builder.AppendTokens(property.TypeTokens.FullDeclarationTokens);
+			}
+			builder.Append(')');
 			return builder;
 		}
 
@@ -1203,19 +1212,22 @@ static class UhtCodeGeneratorFunction
 			bool isDecides = functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides);
 			bool isCoroutine = functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 			bool isExtensionMethod = functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod);
-			bool isIncompleteReturn = functionObj.Session.IsIncompleteReturn(returnProperty);
+			// The result argument of an incomplete result (see UhtFunction.VerseIncompleteResultArgument).  verse_callable functions
+			// return void, or for compatibility, EVerseNativeCallResult, which is ignored like VNI does.
+			UhtProperty? incompleteResultArgument = functionObj.VerseIncompleteResultArgument;
+			bool isIncompleteReturn = incompleteResultArgument != null;
 			bool isAlwaysOpen = functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseRTFMAlwaysOpen);
 			bool isReadOnly = functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseReadOnly);
 			bool isNoEffect = functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNoEffect);
 
-			// Functions with an incomplete result return EVerseNativeCallResult and take the result as the last argument.  The
-			// result isn't a Verse argument.  It is the native return value, which is passed to the function by the invocation.
+			// Functions with an incomplete result take the result as the last argument.  The result isn't a Verse argument.  It
+			// is the native return value, which is passed to the function by the invocation.
 			ReadOnlySpan<UhtProperty> verseArguments = functionObj.ParameterProperties.Span;
 			UhtProperty? resultProperty = returnProperty;
-			bool isIncompleteResultArgument = !isCoroutine && isIncompleteReturn && !verseArguments.IsEmpty;
-			if (isIncompleteResultArgument)
+			bool isIncompleteResultArgument = incompleteResultArgument != null;
+			if (incompleteResultArgument != null)
 			{
-				resultProperty = verseArguments[^1];
+				resultProperty = incompleteResultArgument;
 				verseArguments = verseArguments[..^1];
 			}
 
@@ -1232,17 +1244,23 @@ static class UhtCodeGeneratorFunction
 				}
 				if (isVerseVM || !isCoroutine)
 				{
-					if (verseArguments.Length != 1)
+					// Like VNI (WriteParamMarshallingMacros), the arguments are unmarshalled in the shape Verse passes them, so
+					// tuple patterns and the group of an extension method's arguments are nested tuples
+					int argumentIndex = 0;
+					foreach (char shape in functionObj.GetVerseArgumentShape(verseArguments.Length))
 					{
-						builder.Append("\tV_MARSHAL_TUPLE_BEGIN\r\n");
-					}
-					foreach (UhtProperty argument in verseArguments)
-					{
-						builder.Append('\t').AppendVerseArgumentUnmarshal(argument, isVerseVM).Append("\r\n");
-					}
-					if (verseArguments.Length != 1)
-					{
-						builder.Append("\tV_MARSHAL_TUPLE_END\r\n");
+						switch (shape)
+						{
+							case '(':
+								builder.Append("\tV_MARSHAL_TUPLE_BEGIN\r\n");
+								break;
+							case ')':
+								builder.Append("\tV_MARSHAL_TUPLE_END\r\n");
+								break;
+							default:
+								builder.Append('\t').AppendVerseArgumentUnmarshal(verseArguments[argumentIndex++], isVerseVM).Append("\r\n");
+								break;
+						}
 					}
 				}
 				builder.Append("\tV_MARSHALLING_END\r\n");

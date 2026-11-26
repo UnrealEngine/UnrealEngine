@@ -172,6 +172,13 @@ namespace EpicGames.UHT.Types
 		/// The function is a verse operator but not an extension method
 		/// </summary>
 		VerseOperator = 1 << 28,
+
+		/// <summary>
+		/// True if the result of the Verse function is an incomplete type, so a verse_callable function returning void takes the
+		/// result as its last argument (see <see cref="UhtFunction.VerseIncompleteResultArgument"/>).  Set when the function is bound to or
+		/// created from its Verse definition, since the C++ declaration alone can't tell the result argument from a parameter.
+		/// </summary>
+		VerseHasIncompleteResult = 1 << 29,
 	}
 
 	/// <summary>
@@ -241,6 +248,17 @@ namespace EpicGames.UHT.Types
 		[JsonConverter(typeof(JsonStringEnumConverter))]
 		[UhtElement]
 		public UhtFunctionExportFlags FunctionExportFlags { get; set; } = UhtFunctionExportFlags.None;
+
+		/// <summary>
+		/// The shape of the arguments Verse passes to a verse_callable function, i.e. "(p(pp))".  Each 'p' is the next argument of
+		/// the function (excluding an incomplete result) and parentheses are tuples.  The C++ function has the arguments flattened,
+		/// but Verse passes the tuples of tuple patterns and the group of an extension method's arguments (see
+		/// UhtVerseFunction.GetArgumentShape).  Set when the function is bound to or created from its Verse definition.  If null,
+		/// <see cref="GetVerseArgumentShape"/> assumes there are no tuple patterns.
+		/// </summary>
+		[JsonIgnore]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1721:Property names should not match get methods", Justification = "The get method has arguments")]
+		public string? VerseArgumentShape { get; set; } = null;
 
 		/// <summary>
 		/// The type of function
@@ -426,6 +444,75 @@ namespace EpicGames.UHT.Types
 		public ReadOnlyMemory<UhtProperty> ParameterProperties => Properties.ParameterProperties;
 
 		/// <summary>
+		/// Return the shape of the arguments Verse passes to the function (see <see cref="VerseArgumentShape"/>).  When the shape
+		/// isn't known, the function is assumed to have no tuple patterns.  Like the compiler, which rewrites (lhs).Name(rhs) as
+		/// operator'.Name'(lhs, (...rhs)), the arguments of an extension method after the receiver are grouped: an empty group is
+		/// the empty tuple and a group of one argument is that argument.  A function with one argument is passed that argument
+		/// rather than a tuple.
+		/// </summary>
+		/// <param name="argumentCount">The number of arguments, excluding an incomplete result</param>
+		/// <returns>The argument shape</returns>
+		public string GetVerseArgumentShape(int argumentCount)
+		{
+			if (VerseArgumentShape != null && VerseArgumentShape.Count(x => x == 'p') == argumentCount)
+			{
+				return VerseArgumentShape;
+			}
+			if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod) && argumentCount > 0)
+			{
+				return (argumentCount - 1) switch
+				{
+					0 => "(p())",
+					1 => "(pp)",
+					_ => $"(p({new string('p', argumentCount - 1)}))",
+				};
+			}
+			return argumentCount == 1 ? "p" : $"({new string('p', argumentCount)})";
+		}
+
+		/// <summary>
+		/// The argument that receives the result of a Verse function whose result is an incomplete type (a structure or a
+		/// container of structures), or null if the function doesn't have one.  Like VNI (FNativeInterfaceWriter::WriteFunctionReturn
+		/// and WriteFunctionDeclNameAndArgs), the result is the last argument and is passed by non-const reference:
+		/// <list type="bullet">
+		/// <item><description>native_callable functions return EVerseNativeCallResult since calling Verse can fail with a
+		/// runtime error</description></item>
+		/// <item><description>verse_callable functions return void since Verse calling the native implementation can't fail.  The
+		/// last argument is the result when the Verse result is an incomplete type and it is passed by non-const reference.  
+		/// For compatibility, returning EVerseNativeCallResult is also accepted.</description></item>
+		/// </list>
+		/// Coroutines return their result through TVerseCall or TVerseTask, so they never have a result argument.
+		/// </summary>
+		[JsonIgnore]
+		public UhtProperty? VerseIncompleteResultArgument
+		{
+			get
+			{
+				if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
+				{
+					return null;
+				}
+				ReadOnlySpan<UhtProperty> parameterProperties = ParameterProperties.Span;
+				if (parameterProperties.IsEmpty)
+				{
+					return null;
+				}
+				UhtProperty lastParameter = parameterProperties[^1];
+				if (Session.IsIncompleteReturn(ReturnProperty))
+				{
+					return lastParameter;
+				}
+				if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseHasIncompleteResult) && 
+					ReturnProperty == null && FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable) &&
+					lastParameter.RefQualifier == UhtPropertyRefQualifier.NonConstRef)
+				{
+					return lastParameter;
+				}
+				return null;
+			}
+		}
+
+		/// <summary>
 		/// True if the function has any outputs including a return value
 		/// </summary>
 		[JsonIgnore]
@@ -557,9 +644,8 @@ namespace EpicGames.UHT.Types
 			}
 
 			// Otherwise we have to try and generate the argument list which isn't as easy as it might seem.
-			UhtProperty? returnProperty = ReturnProperty;
 			ReadOnlySpan<UhtProperty> parameterProperties = ParameterProperties.Span;
-			if (Session.IsIncompleteReturn(returnProperty))
+			if (VerseIncompleteResultArgument != null)
 			{
 				parameterProperties = parameterProperties[..^1];
 			}
@@ -571,25 +657,51 @@ namespace EpicGames.UHT.Types
 				string prefix = String.Empty;
 				builder.Append('(');
 
-				// If this is an extension method, then the first argument is the 'this' while the other arguments are wrapped in a tuple
-				if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod))
+				// The C++ arguments are flattened, so the shape of the arguments (see VerseArgumentShape) restores the tuples of tuple
+				// patterns and of the group the compiler creates for an extension method, which it rewrites (lhs).Name(rhs) as
+				// operator'.Name'(lhs, (...rhs)).  The outer tuple of the shape is the parameter list, whose elements are printed
+				// with a colon.  Nested tuples are printed as tuple(...) with elements that don't have a colon, i.e.
+				// (:rotation,:tuple()), (:rotation,:float), (:rotation,:tuple(int,float)), and (:int,:tuple(int,tuple(int,int))).
+				string shape = GetVerseArgumentShape(parameterProperties.Length);
+				if (shape == "p")
 				{
 					AppendVerseParameter(builder, parameterProperties[0], ref wheres, prefix);
-					parameterProperties = parameterProperties[1..];
-					builder.Append(",:tuple(");
 				}
-
-				// Generate the argument list
-				foreach (UhtProperty property in parameterProperties)
+				else
 				{
-					AppendVerseParameter(builder, property, ref wheres, prefix);
-					prefix = ",";
-				}
+					int argumentIndex = 0;
+					int depth = 0;
+					bool needsSeparator = false;
+					for (int index = 1; index < shape.Length - 1; index++)
+					{
+						string separator = needsSeparator ? "," : String.Empty;
+						switch (shape[index])
+						{
+							case '(':
+								builder.Append(separator).Append(depth == 0 ? ":tuple(" : "tuple(");
+								depth++;
+								needsSeparator = false;
+								break;
 
-				// Terminate the tuple if needed
-				if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod))
-				{
-					builder.Append(')');
+							case ')':
+								builder.Append(')');
+								depth--;
+								needsSeparator = true;
+								break;
+
+							default:
+								if (depth == 0)
+								{
+									AppendVerseParameter(builder, parameterProperties[argumentIndex++], ref wheres, separator);
+								}
+								else
+								{
+									AppendVerseTupleElement(builder, parameterProperties[argumentIndex++], ref wheres, separator);
+								}
+								needsSeparator = true;
+								break;
+						}
+					}
 				}
 
 				// Add the where clause
@@ -609,7 +721,15 @@ namespace EpicGames.UHT.Types
 
 		private static void AppendVerseParameter(StringBuilder builder, UhtProperty property, ref UhtVerseWhereCollection wheres, string prefix)
 		{
-			builder.Append(prefix).Append(':').AppendPropertyVerseMangledType(property);
+			AppendVerseTupleElement(builder, property, ref wheres, $"{prefix}:");
+		}
+
+		/// <summary>
+		/// Append an element of a parameter list or tuple.  Unlike parameters, tuple elements aren't preceded by a colon.
+		/// </summary>
+		private static void AppendVerseTupleElement(StringBuilder builder, UhtProperty property, ref UhtVerseWhereCollection wheres, string prefix)
+		{
+			builder.Append(prefix).AppendPropertyVerseMangledType(property);
 			if (property.DefaultValueTokens != null || property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue))
 			{
 				builder.Append(" = ...");
@@ -995,19 +1115,16 @@ namespace EpicGames.UHT.Types
 					// Verse validations
 					if (IsVerseField)
 					{
-						// Functions with an incomplete result return EVerseNativeCallResult and take the result as the last argument,
-						// which must be passed by non-const reference so the function can write the result
-						bool isIncompleteResult = Session.IsIncompleteReturn(ReturnProperty) && !FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
-						UhtProperty? resultProperty = ReturnProperty;
-						if (isIncompleteResult)
+						// Functions with an incomplete result take the result as the last argument, which must be passed by non-const
+						// reference so the function can write the result (see VerseIncompleteResultArgument).  A function returning
+						// EVerseNativeCallResult must have the argument.
+						UhtProperty? incompleteResultArgument = VerseIncompleteResultArgument;
+						if (Session.IsIncompleteReturn(ReturnProperty) && !FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends) &&
+							(incompleteResultArgument == null || incompleteResultArgument.RefQualifier != UhtPropertyRefQualifier.NonConstRef))
 						{
-							ReadOnlySpan<UhtProperty> parameterProperties = ParameterProperties.Span;
-							resultProperty = parameterProperties.IsEmpty ? null : parameterProperties[^1];
-							if (resultProperty == null || resultProperty.RefQualifier != UhtPropertyRefQualifier.NonConstRef)
-							{
-								this.LogError($"Verse function '{SourceName}' returns 'EVerseNativeCallResult' and must take the result as a last argument passed by non-const reference");
-							}
+							this.LogError($"Verse function '{SourceName}' returns 'EVerseNativeCallResult' and must take the result as a last argument passed by non-const reference");
 						}
+						UhtProperty? resultProperty = incompleteResultArgument ?? ReturnProperty;
 
 						if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
 						{

@@ -239,10 +239,15 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		{
 			function.FunctionExportFlags |= UhtFunctionExportFlags.VerseOperator;
 		}
+		if (HasIncompleteResultArgument)
+		{
+			function.FunctionExportFlags |= UhtFunctionExportFlags.VerseHasIncompleteResult;
+		}
 
 		// Like UhtFunctionParser.SetFunctionNames for a function that isn't an event, delegate, or network function
 		function.UnMarshalAndCallName = $"exec{function.SourceName}";
 		function.CppImplName = baseFunction.CppFunctionName;
+		function.VerseArgumentShape = baseFunction.GetArgumentShape();
 
 		// Parameters
 		IReadOnlyList<UhtVerseParameter> cppParameters = CppParameters;
@@ -296,12 +301,21 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		}
 		else if (result != null && ReturnProperty != null && ReturnProperty.IsIncompleteType)
 		{
-			// Incomplete results are returned in the trailing Result argument and the function returns EVerseNativeCallResult
+			// Like VNI (FNativeInterfaceWriter::WriteFunctionReturn), incomplete results are returned in the trailing Result
+			// argument.  native_callable functions return EVerseNativeCallResult since calling Verse can fail with a runtime
+			// error, while verse_callable functions return void.
 			UhtProperty? resultProperty = result.CreateFunctionProperty(function, "Result", UhtPropertyCategory.RegularParameter, isReference: true);
-			returnProperty = CreateNativeCallResultProperty(function);
-			if (resultProperty == null || returnProperty == null)
+			if (resultProperty == null)
 			{
 				return null;
+			}
+			if (isNativeCallable)
+			{
+				returnProperty = CreateNativeCallResultProperty(function);
+				if (returnProperty == null)
+				{
+					return null;
+				}
 			}
 			function.AddChild(resultProperty);
 		}
@@ -536,7 +550,8 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		{
 			builder.Append("static ");
 		}
-		builder.Append(isSuspends ? "FVerseResult" : isIncompleteResult ? "EVerseNativeCallResult" : resultType);
+		// Like VNI (WriteFunctionReturn), only native_callable functions with an incomplete result return EVerseNativeCallResult
+		builder.Append(isSuspends ? "FVerseResult" : isIncompleteResult ? (isNativeCallable ? "EVerseNativeCallResult" : "void") : resultType);
 		builder.Append($" {functionName}(");
 
 		UhtFirstAppend firstAppend = new(builder);
@@ -682,14 +697,20 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	/// <param name="function">Matching UHT function</param>
 	internal void BindUEProperties(UhtFunction function)
 	{
-		// Incomplete results are returned in the last argument
-		bool isSuspends = Effects.HasAnyFlags(UhtVerseEffects.Suspends);
+		// Like functions created from Verse definitions, the thunk unmarshals the arguments in the shape Verse passes them
+		function.VerseArgumentShape = BaseOverriddenFunction.GetArgumentShape();
+		if (HasIncompleteResultArgument)
+		{
+			function.FunctionExportFlags |= UhtFunctionExportFlags.VerseHasIncompleteResult;
+		}
+
+		// Incomplete results are returned in the last argument (see IsMatchingFunction)
 		ReadOnlySpan<UhtProperty> functionParameters = function.ParameterProperties.Span;
 		UhtProperty? functionReturn = function.ReturnProperty;
-		if (!isSuspends && function.Session.IsIncompleteReturn(functionReturn))
+		if (HasIncompleteResultArgument && function.VerseIncompleteResultArgument is UhtProperty incompleteResultArgument)
 		{
-			functionReturn = functionParameters.IsEmpty ? null : functionParameters[^1];
-			functionParameters = functionParameters.IsEmpty ? functionParameters : functionParameters[..^1];
+			functionReturn = incompleteResultArgument;
+			functionParameters = functionParameters[..^1];
 		}
 
 		IReadOnlyList<UhtVerseParameter> cppParameters = CppParameters;
@@ -709,6 +730,70 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 				functionReturn = optionalReturn.ValueProperty;
 			}
 			ReturnProperty.BindToUEProperty(functionReturn);
+		}
+	}
+
+	/// <summary>
+	/// True if the C++ function takes the result as a last argument.  Like VNI (FFunctionInfo::bResultIsIncompleteType), this is
+	/// the case when the result is an incomplete type (a structure or a container of structures) and the function isn't a
+	/// coroutine.  Like the rest of the signature, the effects come from the base overridden function.  The result property
+	/// of this function is used since properties are only created for exported functions (see ResolveSelf), so the base of an
+	/// exported override might not have one.  An override has the same result type as the function it overrides.
+	/// </summary>
+	private bool HasIncompleteResultArgument
+	{
+		get
+		{
+			UhtVerseFunction baseFunction = BaseOverriddenFunction;
+			UhtVerseProperty? resultProperty = ReturnProperty ?? baseFunction.ReturnProperty;
+			return !baseFunction.Effects.HasAnyFlags(UhtVerseEffects.Suspends) && resultProperty != null && resultProperty.IsIncompleteType;
+		}
+	}
+
+	/// <summary>
+	/// Return the shape of the arguments Verse passes to the function (see UhtFunction.VerseArgumentShape), i.e. "(p(pp))" for
+	/// F(U:int, (X:int, Y:int)).  Like VNI (FNativeInterfaceWriter::WriteParamMarshallingMacros), which follows the parameter
+	/// expression of the definition, tuple patterns are tuples and a single element pattern only groups its element.  The
+	/// compiler rewrites an extension method (lhs).Name(rhs) as operator'.Name'(lhs, (...rhs)), so the receiver is followed by
+	/// the group of the other parameters.  A function with one parameter is passed that parameter rather than a tuple.
+	/// </summary>
+	/// <returns>The argument shape</returns>
+	internal string GetArgumentShape()
+	{
+		IReadOnlyList<UhtVerseParameter> parameters = Receiver != null ?
+			[Receiver, new UhtVerseParameter { Elements = [.. Parameters] }] :
+			Parameters;
+
+		StringBuilder builder = new();
+		if (parameters.Count == 1)
+		{
+			AppendShape(builder, parameters[0]);
+		}
+		else
+		{
+			builder.Append('(');
+			foreach (UhtVerseParameter parameter in parameters)
+			{
+				AppendShape(builder, parameter);
+			}
+			builder.Append(')');
+		}
+		return builder.ToString();
+
+		static void AppendShape(StringBuilder builder, UhtVerseParameter parameter)
+		{
+			UhtVerseParameter ungrouped = parameter.Ungrouped;
+			if (ungrouped.Elements == null)
+			{
+				builder.Append('p');
+				return;
+			}
+			builder.Append('(');
+			foreach (UhtVerseParameter element in ungrouped.Elements)
+			{
+				AppendShape(builder, element);
+			}
+			builder.Append(')');
 		}
 	}
 
@@ -738,14 +823,23 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			return false;
 		}
 
-		// Incomplete results are returned in the last argument
+		// Like VNI (FFunctionInfo::bResultIsIncompleteType), only results that are incomplete types are returned in the last
+		// argument.  A verse_callable function returns void and a native_callable function returns EVerseNativeCallResult (see
+		// UhtFunction.VerseIncompleteResultArgument).  A complete result is the return value, so a trailing reference argument
+		// of a function with a complete result is a parameter and doesn't match.
 		ReadOnlySpan<UhtProperty> functionParameters = function.ParameterProperties.Span;
 		UhtProperty? functionReturn = function.ReturnProperty;
-		if (!isSuspends && function.Session.IsIncompleteReturn(functionReturn))
+		if (HasIncompleteResultArgument)
 		{
-			if (functionParameters.IsEmpty)
+			// The function either returns EVerseNativeCallResult or, for verse_callable functions, void.  This mirrors
+			// UhtFunction.VerseIncompleteResultArgument, which can't be used since the function hasn't been bound yet.
+			bool isNativeCallResult = function.Session.IsIncompleteReturn(functionReturn);
+			bool isVoidResult = functionReturn == null && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable);
+			if (functionParameters.IsEmpty || !(isNativeCallResult || (isVoidResult && functionParameters[^1].RefQualifier == UhtPropertyRefQualifier.NonConstRef)))
 			{
-				mismatchReason = "the C++ function returns EVerseNativeCallResult but doesn't have an argument for the result";
+				mismatchReason = isNativeCallResult ?
+					"the C++ function returns EVerseNativeCallResult but doesn't have an argument for the result" :
+					$"the result of the Verse function is an incomplete type ({ReturnProperty}), so the C++ function must take the result as a last argument passed by non-const reference";
 				return false;
 			}
 			functionReturn = functionParameters[^1];
@@ -772,6 +866,14 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			if (verseProperty == null || !verseProperty.IsExpectedProperty(functionParameters[index]))
 			{
 				mismatchReason = $"parameter {index + 1} ('{functionParameters[index].SourceName}') of the C++ function doesn't match the Verse type {verseProperty}";
+				return false;
+			}
+
+			// Like VNI (FNativeInterfaceWriter::WriteParamStr), Verse parameters are passed by value or by const reference.  Only
+			// the result of an incomplete type is passed by non-const reference.
+			if (functionParameters[index].RefQualifier == UhtPropertyRefQualifier.NonConstRef)
+			{
+				mismatchReason = $"parameter {index + 1} ('{functionParameters[index].SourceName}') of the C++ function is passed by non-const reference, which a Verse parameter can't be";
 				return false;
 			}
 		}
@@ -855,8 +957,13 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	{
 		UhtVerseFunction baseFunction = BaseOverriddenFunction;
 
-		// The receiver of an extension method is the first parameter, i.e. operator'.IsOfType'(:t,:query_type where t,query_type)
-		IReadOnlyList<UhtVerseParameter> decoratedParameters = baseFunction.AllParameters;
+		// The compiler rewrites an extension method (lhs).Name(rhs) as operator'.Name'(lhs, (...rhs)), so it has two parameters:
+		// the receiver and a pattern grouping the other parameters.  Like any pattern, an empty group is the empty tuple and a
+		// group of one parameter is that parameter, i.e. operator'.GetAngle'(:rotation,:tuple()),
+		// operator'.ApplyPitch'(:rotation,:float), and operator'.F'(:rotation,:tuple(int,float)).
+		IReadOnlyList<UhtVerseParameter> decoratedParameters = baseFunction.Receiver != null ?
+			[baseFunction.Receiver, new UhtVerseParameter { Elements = [.. baseFunction.Parameters] }] :
+			baseFunction.Parameters;
 
 		// The parameters of a function are a tuple, so if the only parameter is a tuple pattern, the elements of the pattern
 		// are the parameters, i.e. F((A:int, B:int)) is F(:int,:int)

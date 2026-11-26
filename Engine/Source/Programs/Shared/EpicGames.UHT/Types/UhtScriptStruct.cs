@@ -771,6 +771,12 @@ namespace EpicGames.UHT.Types
 		private UhtProperty? _fastArrayProperty = null;
 
 		/// <summary>
+		/// The guid gives a structure the ability to have an alternate name to use for the GUID
+		/// </summary>
+		[UhtElement]
+		private string? _guidName = null;
+
+		/// <summary>
 		/// Script struct engine flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
@@ -872,6 +878,15 @@ namespace EpicGames.UHT.Types
 		/// If the script struct derives from FFastArraySerializer, this is the one and only array property
 		/// </summary>
 		public UhtProperty? FastArrayProperty => _multipleFastArrayProperties ? null : _fastArrayProperty;
+
+		/// <summary>
+		/// Name to be used when generating the GUID
+		/// </summary>
+		public string GuidName
+		{
+			get => _guidName ?? EngineName;
+			set => _guidName = value;
+		}
 
 		/// <summary>
 		/// Construct a new script struct

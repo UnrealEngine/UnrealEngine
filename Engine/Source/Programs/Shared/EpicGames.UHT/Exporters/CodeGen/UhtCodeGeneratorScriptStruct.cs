@@ -595,7 +595,7 @@ static class UhtCodeGeneratorScriptStruct
 						.Append("\t},\r\n");
 					if (scriptStruct.IsVerseField)
 					{
-						uint guidA = Crc.StriHash(scriptStruct.EngineName);
+						uint guidA = Crc.StriHash(scriptStruct.GuidName);
 						uint guidB = Crc.StriHash(scriptStruct.Package.EngineName);
 						builder.Append("\tUE::CodeGen::ConstInit::FVerseStructParams{\r\n")
 							.Append($"\t\t.GuidA = {guidA},\r\n")
