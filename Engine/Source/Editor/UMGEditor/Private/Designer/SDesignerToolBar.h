@@ -52,7 +52,6 @@ private:
 	void HandleToggleLocalizationPreview(ECheckBoxState InState);
 	FText GetLocalizationPreviewLabel() const;
 	TSharedRef<SWidget> FillLocalizationPreviewMenu();
-	static void SetLocalizationPreviewLanguage(FString InCulture);
 	static bool IsLocalizationPreviewLanguageChecked(FString InCulture);
 	static void OpenRegionAndLanguageSettings();
 	// End Localization Preview

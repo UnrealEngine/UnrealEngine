@@ -246,7 +246,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class EDesignPreviewSizeMode : uint8
 {
 	FillScreen,

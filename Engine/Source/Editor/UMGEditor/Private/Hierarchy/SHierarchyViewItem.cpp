@@ -35,6 +35,7 @@
 #include "WidgetBlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
+#include "UMGDesignerEditorSubsystem.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
@@ -1251,6 +1252,27 @@ void FHierarchyWidget::GetChildren(TArray< TSharedPtr<FHierarchyModel> >& Childr
 				Children.Add(ChildItem);
 			}
 		}
+	}
+}
+
+void FHierarchyWidget::SetIsVisible(bool IsVisible)
+{
+	if (TSharedPtr<FWidgetBlueprintEditor> BPEd = BlueprintEditor.Pin())
+	{
+		UUMGDesignerEditorSubsystem::Get()->SetWidgetHiddenInDesigner(BPEd->GetWidgetBlueprintObj(), Item.GetTemplate(), !IsVisible);
+	}
+}
+
+void FHierarchyWidget::SetIsLockedInDesigner(bool NewIsLocked, bool bRecursive)
+{
+	FHierarchyModel::SetIsLockedInDesigner(NewIsLocked, bRecursive);
+
+	// The child models lock the descendants, and a widget without a preview stays as it is.
+	TSharedPtr<FWidgetBlueprintEditor> BPEd = BlueprintEditor.Pin();
+	if (BPEd && Item.GetTemplate() && Item.GetPreview())
+	{
+		constexpr bool bIncludeChildren = false;
+		UUMGDesignerEditorSubsystem::Get()->SetWidgetLockedInDesigner(BPEd->GetWidgetBlueprintObj(), Item.GetTemplate(), NewIsLocked, bIncludeChildren);
 	}
 }
 

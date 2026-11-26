@@ -39,8 +39,10 @@ class UPanelWidget;
 class UWidgetBlueprint;
 class FHittestGrid;
 struct FOnPaintHandlerParams;
+struct FUMGDesignerPreviewScreen;
 struct FWidgetHitResult;
 class UWidgetEditingProjectSettings;
+enum class EUMGDesignerPreviewScreenChange : uint8;
 
 /**
  * The designer for widgets.  Allows for laying out widgets in a drag and drop environment.
@@ -143,8 +145,11 @@ protected:
 private:
 	UE_API void RegisterExtensions();
 
-	/** Establishes the resolution and aspect ratio to use on construction from config settings */
-	UE_API void SetStartupResolution();
+	/** Copies this designer's preview screen, which the designer subsystem keeps. */
+	UE_API void ShowPreviewScreen(const FUMGDesignerPreviewScreen& PreviewScreen);
+
+	/** Shows this designer's preview screen after the designer subsystem changes it. */
+	UE_API void OnDesignerPreviewScreenChanged(UWidgetBlueprint* WidgetBlueprint, EUMGDesignerPreviewScreenChange Change);
 
 	UE_API FVector2D GetAreaResizeHandlePosition() const;
 	UE_API EVisibility GetAreaResizeHandleVisibility() const;
@@ -205,8 +210,6 @@ private:
 	UE_API void OnCustomResolutionHeightChanged(int32 InValue);
 	UE_API EVisibility GetCustomResolutionEntryVisibility() const;
 	
-	// Handles selecting a common screen resolution.
-	UE_API void HandleOnCommonResolutionSelected(const FPlayScreenResolution InResolution);
 	UE_API bool HandleIsCommonResolutionSelected(const FPlayScreenResolution InResolution) const;
 	UE_API FUIAction GetResolutionMenuAction( const FPlayScreenResolution& ScreenResolution );
 	UE_API TSharedRef<SWidget> GetResolutionsMenu();
@@ -270,9 +273,6 @@ private:
 	UE_API EVisibility GetRulerVisibility() const;
 
 private:
-	static UE_API const FString ConfigSectionName;
-	static UE_API const FString DefaultPreviewOverrideName;
-
 	/** Extensions for the designer to allow for custom widgets to be inserted onto the design surface as selection changes. */
 	TArray< TSharedRef<FDesignerExtension> > DesignerExtensions;
 
@@ -378,15 +378,6 @@ private:
 	/** The configured Height of the preview area, simulates screen size. */
 	int32 PreviewHeight;
 
-	/** The original Width of the preview area, read from the settings file. */
-	int32 WidthReadFromSettings;
-
-	/** The original Height of the preview area, read from the settings file. */
-	int32 HeightReadFromSettings;
-
-	// Whether we have selected one of the common resolutions for the preview.
-	bool bCommonResolutionSelected;
-
 	/***/
 	bool bShowResolutionOutlines;
 
@@ -407,9 +398,6 @@ private:
 	float ScaleFactor;
 
 	bool bSafeZoneFlipped;
-
-	// Whether the preview is currently in portrait mode
-	bool bPreviewIsPortrait;
 
 	/** Curve to handle fading of the resolution */
 	FCurveSequence ResolutionTextFade;
@@ -441,8 +429,6 @@ private:
 	TArray<FVector2D> CustomSafeZoneStarts;
 
 	TArray<FVector2D> CustomSafeZoneDimensions;
-
-	FMargin DesignerSafeZoneOverride;
 };
 
 #undef UE_API

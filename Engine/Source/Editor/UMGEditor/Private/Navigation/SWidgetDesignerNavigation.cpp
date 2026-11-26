@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Navigation/SWidgetDesignerNavigation.h"
+#include "Navigation/WidgetNavigationSimulation.h"
 
 #include "Async/Async.h"
 #include "Blueprint/UserWidget.h"
@@ -19,12 +20,9 @@
 #include "WidgetBlueprintEditor.h"
 #include "WidgetBlueprintEditorUtils.h"
 
-#include "Application/SlateWindowHelper.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Types/ReflectionMetadata.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Widgets/SVirtualWindow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SWidgetDesignerNavigation)
 
@@ -366,50 +364,9 @@ void SWidgetDesignerNavigation::RunNewSimulation(TSharedRef<SWidget> NewContent)
 
 	LastSimulationContent = NewContent;
 
-	// Create a virtual window to create a hit test grid
-	const FVector2D WidgetSize{ 1024, 1024 };
-	const float Scale = 1.f;
-	const float DeltaTime = 0.1f;
-
-	TSharedPtr<SWidget> OldParent = NewContent->GetParentWidget();
-	TSharedRef<SVirtualWindow> VirtualWindow = SNew(SVirtualWindow)
-		.Size(WidgetSize);
-	VirtualWindow->AddMetadata<FReflectionMetaData>(MakeShared<FReflectionMetaData>(TEXT("Simulation Window"), nullptr, nullptr, nullptr));
-	VirtualWindow->SetContent(NewContent);
-
-	FWidgetBlueprintEditorUtils::UpdateHittestGrid(VirtualWindow->GetHittestGrid(), VirtualWindow, Scale, WidgetSize, DeltaTime);
-
-	// Find the content inside the virtual window
-	FWidgetPath FoundWidgetPath;
-	{
-		TArray<TSharedRef<SWindow>> SearchWindow;
-		SearchWindow.Add(VirtualWindow);
-		FSlateWindowHelper::FindPathToWidget(SearchWindow, NewContent, FoundWidgetPath);
-	}
-
-	// Run the simulation
-	TArray<FSlateNavigationEventSimulator::FSimulationResult> SimulationResult;
-	if (FoundWidgetPath.IsValid())
-	{
-		FSlateNavigationEventSimulator* Simulator = FModuleManager::GetModulePtr<ISlateReflectorModule>(WidgetDesignerNavigation::SlateReflectorModuleName)->GetNavigationEventSimulator();
-		check(Simulator);
-		if (SimulationArguments.bOverrideUINavigation)
-		{
-			SimulationResult = Simulator->SimulateForEachWidgets(FoundWidgetPath, SimulationArguments.UserIndex, SimulationArguments.NavigationGenesis, SimulationArguments.UINavigation);
-		}
-		else
-		{
-			SimulationResult = Simulator->SimulateForEachWidgets(FoundWidgetPath, SimulationArguments.UserIndex, SimulationArguments.NavigationGenesis, FSlateNavigationEventSimulator::ENavigationStyle::FourCardinalDirections);
-		}
-	}
-
-	NavigationEventSimulationView->SetSimulationResult(SimulationResult);
-
-	// Reset the old parent
-	if (OldParent.IsValid())
-	{
-		NewContent->AssignParentWidget(OldParent);
-	}
+	const TOptional<EUINavigation> Direction = SimulationArguments.bOverrideUINavigation ? TOptional<EUINavigation>(SimulationArguments.UINavigation) : TOptional<EUINavigation>();
+	NavigationEventSimulationView->SetSimulationResult(
+		UE::UMGEditor::Private::SimulateDesignerNavigation(NewContent, SimulationArguments.UserIndex, SimulationArguments.NavigationGenesis, Direction));
 }
 
 void SWidgetDesignerNavigation::ClearSimulationResult()

@@ -31,6 +31,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Containers/Ticker.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
@@ -38,6 +39,11 @@
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Engine/Texture2D.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -49,14 +55,16 @@
 #include "Misc/FileHelper.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/Paths.h"
+#include "ObjectTools.h"
 #include "Misc/ITransaction.h"
 #include "Misc/ScopeExit.h"
-#include "ObjectTools.h"
 #include "PlayInEditorDataTypes.h"
 #include "ScopedTransaction.h"
 #include "Settings/WidgetDesignerSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UMGEditorProjectSettings.h"
+#include "Settings/LevelEditorPlaySettings.h"
+#include "UMGDesignerEditorSubsystem.h"
 #include "Slate/SObjectWidget.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -3453,6 +3461,1334 @@ void FWidgetBlueprintEditorSubsystemSpec_MoveContentToNamedSlot::Define()
 		UWidget* Content = OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("Content"));
 		UWidgetBlueprintEditorSubsystem::MoveContentToNamedSlot(Blueprint, Cast<INamedSlotInterface>(Area), FName("Body"), Content);
 		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Area(Body=Content)"));
+	});
+}
+
+// ============================================================================
+// UMGDesignerEditorSubsystem
+// ============================================================================
+
+namespace UE::UMGEditor::Tests::DesignerSubsystemPrivate
+{
+	/** A sandbox blueprint whose package starts clean, for cases that check what dirties it. */
+	inline UWidgetBlueprint* CreateCleanBlueprint(const TCHAR* Prefix, TSubclassOf<UWidget> RootClass = nullptr)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(Prefix, RootClass);
+		if (Blueprint)
+		{
+			Blueprint->GetPackage()->SetDirtyFlag(false);
+		}
+		return Blueprint;
+	}
+
+	/** Creates a compiled widget blueprint with a vertical box root holding the buttons "First" and "Second", top to bottom. */
+	inline UWidgetBlueprint* CreateTwoButtonBlueprint(const TCHAR* Prefix)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(Prefix, UVerticalBox::StaticClass());
+		if (!Blueprint)
+		{
+			return nullptr;
+		}
+
+		for (const TCHAR* Name : { TEXT("First"), TEXT("Second") })
+		{
+			if (!OpTest::AddNamed(Blueprint, UButton::StaticClass(), Name, Blueprint->WidgetTree->RootWidget))
+			{
+				return nullptr;
+			}
+		}
+		UWidgetBlueprintEditorSubsystem::Get()->CompileWidgetBlueprint(Blueprint);
+		return Blueprint;
+	}
+
+	/** Opens the blueprint in the widget editor and runs OnReady once IsReady holds for that editor, or after a timeout. */
+	inline void OpenAndWaitUntil(UWidgetBlueprint* Blueprint, TFunction<bool(FWidgetBlueprintEditor&)> IsReady, TFunction<void()> OnReady)
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+		const double Deadline = FPlatformTime::Seconds() + 15.0;
+		TWeakObjectPtr<UWidgetBlueprint> WeakBlueprint = Blueprint;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[WeakBlueprint, Deadline, IsReady = MoveTemp(IsReady), OnReady = MoveTemp(OnReady)](float)
+		{
+			bool bReady = false;
+			if (UWidgetBlueprint* OpenBlueprint = WeakBlueprint.Get())
+			{
+				FWidgetBlueprintEditor* Editor = static_cast<FWidgetBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(OpenBlueprint, false));
+				bReady = Editor && IsReady(*Editor);
+			}
+
+			if (bReady || FPlatformTime::Seconds() > Deadline)
+			{
+				OnReady();
+				return false;
+			}
+			return true;
+		}));
+	}
+
+	/** The designer has painted the preview widget. */
+	inline bool IsPreviewLaidOut(FWidgetBlueprintEditor& Editor)
+	{
+		const UUserWidget* Preview = Editor.GetPreview();
+		const TSharedPtr<SWidget> PreviewSlateWidget = Preview ? Preview->GetCachedWidget() : nullptr;
+		return PreviewSlateWidget.IsValid() && !PreviewSlateWidget->GetCachedGeometry().GetLocalSize().IsNearlyZero();
+	}
+
+	/** The designer has painted the preview widget taller than it is wide if bPortrait, or wider than it is tall otherwise. */
+	inline bool IsPreviewLaidOutInOrientation(FWidgetBlueprintEditor& Editor, bool bPortrait)
+	{
+		if (!IsPreviewLaidOut(Editor))
+		{
+			return false;
+		}
+		const FVector2f Size = Editor.GetPreview()->GetCachedWidget()->GetCachedGeometry().GetLocalSize();
+		return bPortrait ? Size.Y > Size.X : Size.X > Size.Y;
+	}
+
+	inline const FUMGNavigationSimulationResult* Find(const TArray<FUMGNavigationSimulationResult>& Results, const TCHAR* Source, EUINavigation Direction)
+	{
+		return Results.FindByPredicate([Source, Direction](const FUMGNavigationSimulationResult& Result)
+		{
+			return Result.SourceWidget == FName(Source) && Result.Direction == Direction;
+		});
+	}
+
+	/** The editor-wide preview state, so each case can put back what it found. */
+	struct FPreviewState
+	{
+		FString Language;
+		bool bEnabled = false;
+
+		static FPreviewState Capture()
+		{
+			return FPreviewState{ FTextLocalizationManager::Get().GetConfiguredGameLocalizationPreviewLanguage(), FTextLocalizationManager::Get().IsGameLocalizationPreviewEnabled() };
+		}
+	};
+
+	/**
+	 * Runs OnSettled once the preview's enabled flag equals bExpected, or after a timeout.
+	 * Enabling and disabling load localization data asynchronously and only then set the final flag.
+	 */
+	inline void WhenPreviewEnabledIs(bool bExpected, TFunction<void()> OnSettled)
+	{
+		const double Deadline = FPlatformTime::Seconds() + 15.0;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([bExpected, Deadline, OnSettled = MoveTemp(OnSettled)](float)
+		{
+			if (FTextLocalizationManager::Get().IsGameLocalizationPreviewEnabled() == bExpected || FPlatformTime::Seconds() > Deadline)
+			{
+				OnSettled();
+				return false;
+			}
+			return true;
+		}));
+	}
+
+	/** A localized game culture other than the native one, or an empty string if the game has none. */
+	inline FString FindNonNativeCulture()
+	{
+		const FString NativeCulture = FTextLocalizationManager::Get().GetNativeCultureName(ELocalizedTextSourceCategory::Game);
+		for (const FString& CultureName : UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguages())
+		{
+			if (CultureName != NativeCulture)
+			{
+				return CultureName;
+			}
+		}
+		return FString();
+	}
+
+	/** The designer's saved preview screen keys, so the spec leaves the user's settings as it found them. */
+	struct FSavedDesignerConfig
+	{
+		static constexpr const TCHAR* Section = TEXT("UMGEditor.Designer");
+		TMap<FString, TOptional<FString>> Values;
+
+		static FSavedDesignerConfig Capture()
+		{
+			FSavedDesignerConfig Saved;
+			for (const TCHAR* Key : { TEXT("PreviewWidth"), TEXT("PreviewHeight"), TEXT("PreviewAspectRatio"), TEXT("bIsInPortraitMode"),
+				TEXT("ProfileName"), TEXT("ScaleFactor"), TEXT("bCanPreviewSwapAspectRatio"), TEXT("bCommonResolutionSelected"),
+				TEXT("ResolutionWidth"), TEXT("ResolutionHeight") })
+			{
+				FString Value;
+				Saved.Values.Add(Key, GConfig->GetString(Section, Key, Value, GEditorPerProjectIni) ? TOptional<FString>(Value) : TOptional<FString>());
+			}
+			return Saved;
+		}
+
+		void Restore() const
+		{
+			for (const TPair<FString, TOptional<FString>>& Pair : Values)
+			{
+				if (Pair.Value.IsSet())
+				{
+					GConfig->SetString(Section, *Pair.Key, **Pair.Value, GEditorPerProjectIni);
+				}
+				else
+				{
+					GConfig->RemoveKey(Section, *Pair.Key, GEditorPerProjectIni);
+				}
+			}
+		}
+	};
+
+	/** The first common screen size that matches Predicate, or null. */
+	inline const FPlayScreenResolution* FindResolution(TFunctionRef<bool(const FPlayScreenResolution&)> Predicate)
+	{
+		const ULevelEditorPlaySettings* PlaySettings = GetDefault<ULevelEditorPlaySettings>();
+		for (const TArray<FPlayScreenResolution>* Group : { &PlaySettings->PhoneScreenResolutions, &PlaySettings->TabletScreenResolutions,
+			&PlaySettings->LaptopScreenResolutions, &PlaySettings->MonitorScreenResolutions, &PlaySettings->TelevisionScreenResolutions })
+		{
+			for (const FPlayScreenResolution& Resolution : *Group)
+			{
+				if (Predicate(Resolution))
+				{
+					return &Resolution;
+				}
+			}
+		}
+		return nullptr;
+	}
+}
+
+namespace DesignerTest = UE::UMGEditor::Tests::DesignerSubsystemPrivate;
+
+// ============================================================================
+// UMGDesignerEditorSubsystem.DesignSize
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_DesignSize,
+	"Editor.UMG.UMGDesignerEditorSubsystem.DesignSize", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_DesignSize)
+
+void FUMGDesignerEditorSubsystemSpec_DesignSize::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("Reports the class defaults on a new blueprint", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("DesignDefaults"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		const UUserWidget* ClassDefaults = GetDefault<UUserWidget>();
+		TestEqual(TEXT("Size mode"), Subsystem->GetDesignSizeMode(Blueprint), ClassDefaults->DesignSizeMode);
+		TestEqual(TEXT("Design time size"), Subsystem->GetDesignTimeSize(Blueprint), ClassDefaults->DesignTimeSize);
+	});
+
+	It("Sets every size mode on the generated class default object and marks the blueprint modified", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("DesignSizeMode"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		const EDesignPreviewSizeMode Modes[] =
+		{
+			EDesignPreviewSizeMode::Custom,
+			EDesignPreviewSizeMode::CustomOnScreen,
+			EDesignPreviewSizeMode::Desired,
+			EDesignPreviewSizeMode::DesiredOnScreen,
+			EDesignPreviewSizeMode::FillScreen,
+		};
+		for (const EDesignPreviewSizeMode Mode : Modes)
+		{
+			Blueprint->GetPackage()->SetDirtyFlag(false);
+			Blueprint->Status = BS_UpToDate;
+
+			Subsystem->SetDesignSizeMode(Blueprint, Mode);
+
+			const FString Context = FString::Printf(TEXT("Mode %d"), static_cast<int32>(Mode));
+			TestEqual(Context + TEXT(" read back"), Subsystem->GetDesignSizeMode(Blueprint), Mode);
+			TestEqual(Context + TEXT(" on the default object"), Blueprint->GeneratedClass->GetDefaultObject<UUserWidget>()->DesignSizeMode, Mode);
+			TestTrue(Context + TEXT(" dirties the package"), Blueprint->GetPackage()->IsDirty());
+			TestEqual(Context + TEXT(" blueprint status"), Blueprint->Status.GetValue(), BS_Dirty);
+		}
+	});
+
+	It("Sets the design time size on the generated class default object and marks the blueprint modified", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("DesignTimeSize"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		Blueprint->Status = BS_UpToDate;
+
+		Subsystem->SetDesignTimeSize(Blueprint, FVector2D(1920.0, 1080.0));
+
+		TestEqual(TEXT("Read back"), Subsystem->GetDesignTimeSize(Blueprint), FVector2D(1920.0, 1080.0));
+		TestEqual(TEXT("On the default object"),
+			Blueprint->GeneratedClass->GetDefaultObject<UUserWidget>()->DesignTimeSize, FVector2D(1920.0, 1080.0));
+		TestTrue(TEXT("Dirties the package"), Blueprint->GetPackage()->IsDirty());
+		TestEqual(TEXT("Blueprint status"), Blueprint->Status.GetValue(), BS_Dirty);
+
+		Subsystem->SetDesignTimeSize(Blueprint, FVector2D::ZeroVector);
+		TestEqual(TEXT("Zero is accepted"), Subsystem->GetDesignTimeSize(Blueprint), FVector2D::ZeroVector);
+	});
+
+	It("Keeps both settings across a compile", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("DesignCompile"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		Subsystem->SetDesignSizeMode(Blueprint, EDesignPreviewSizeMode::CustomOnScreen);
+		Subsystem->SetDesignTimeSize(Blueprint, FVector2D(640.0, 480.0));
+
+		if (!TestTrue(TEXT("Compiles"), UWidgetBlueprintEditorSubsystem::Get()->CompileWidgetBlueprint(Blueprint)))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Size mode"), Subsystem->GetDesignSizeMode(Blueprint), EDesignPreviewSizeMode::CustomOnScreen);
+		TestEqual(TEXT("Design time size"), Subsystem->GetDesignTimeSize(Blueprint), FVector2D(640.0, 480.0));
+	});
+
+	It("Raises no script error on a valid call", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("DesignScriptOk"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UE::UMGEditor::Tests::FScriptCall SetMode(UUMGDesignerEditorSubsystem::Get(), TEXT("SetDesignSizeMode"));
+		SetMode.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		SetMode.Param<EDesignPreviewSizeMode>(TEXT("SizeMode")) = EDesignPreviewSizeMode::Desired;
+		TestEqual(TEXT("SetDesignSizeMode errors"), SetMode.CallAndCaptureErrors(), FString());
+
+		UE::UMGEditor::Tests::FScriptCall GetMode(UUMGDesignerEditorSubsystem::Get(), TEXT("GetDesignSizeMode"));
+		GetMode.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("GetDesignSizeMode errors"), GetMode.CallAndCaptureErrors(), FString());
+		TestEqual(TEXT("GetDesignSizeMode result"), GetMode.Param<EDesignPreviewSizeMode>(TEXT("ReturnValue")), EDesignPreviewSizeMode::Desired);
+
+		UE::UMGEditor::Tests::FScriptCall SetSize(UUMGDesignerEditorSubsystem::Get(), TEXT("SetDesignTimeSize"));
+		SetSize.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		SetSize.Param<FVector2D>(TEXT("Size")) = FVector2D(300.0, 200.0);
+		TestEqual(TEXT("SetDesignTimeSize errors"), SetSize.CallAndCaptureErrors(), FString());
+
+		UE::UMGEditor::Tests::FScriptCall GetSize(UUMGDesignerEditorSubsystem::Get(), TEXT("GetDesignTimeSize"));
+		GetSize.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("GetDesignTimeSize errors"), GetSize.CallAndCaptureErrors(), FString());
+		TestEqual(TEXT("GetDesignTimeSize result"), GetSize.Param<FVector2D>(TEXT("ReturnValue")), FVector2D(300.0, 200.0));
+	});
+
+	It("Raises a script error for a null blueprint", [this]()
+	{
+		const FName FunctionNames[] =
+		{
+			TEXT("GetDesignSizeMode"),
+			TEXT("SetDesignSizeMode"),
+			TEXT("GetDesignTimeSize"),
+			TEXT("SetDesignTimeSize"),
+		};
+		for (const FName FunctionName : FunctionNames)
+		{
+			UE::UMGEditor::Tests::FScriptCall Call(UUMGDesignerEditorSubsystem::Get(), FunctionName);
+			Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = nullptr;
+			TestEqual(FunctionName.ToString(), Call.CallAndCaptureErrors(), FunctionName.ToString() + TEXT(": WidgetBlueprint is required."));
+		}
+	});
+
+	It("Raises a script error and changes nothing when the blueprint has no generated class", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("DesignNoClass"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UClass* GeneratedClass = Blueprint->GeneratedClass;
+		Blueprint->GeneratedClass = nullptr;
+		ON_SCOPE_EXIT
+		{
+			Blueprint->GeneratedClass = GeneratedClass;
+		};
+
+		UE::UMGEditor::Tests::FScriptCall SetMode(UUMGDesignerEditorSubsystem::Get(), TEXT("SetDesignSizeMode"));
+		SetMode.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		SetMode.Param<EDesignPreviewSizeMode>(TEXT("SizeMode")) = EDesignPreviewSizeMode::Custom;
+		TestEqual(TEXT("Error"), SetMode.CallAndCaptureErrors(),
+			FString::Printf(TEXT("SetDesignSizeMode: '%s' has no generated class. Compile it first."), *Blueprint->GetName()));
+		TestFalse(TEXT("Package stays clean"), Blueprint->GetPackage()->IsDirty());
+	});
+
+	It("Raises a script error and keeps the old size for a negative size", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("DesignNegative"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem::Get()->SetDesignTimeSize(Blueprint, FVector2D(800.0, 600.0));
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+
+		const FVector2D NegativeSizes[] = { FVector2D(-1.0, 600.0), FVector2D(800.0, -1.0) };
+		for (const FVector2D& NegativeSize : NegativeSizes)
+		{
+			UE::UMGEditor::Tests::FScriptCall SetSize(UUMGDesignerEditorSubsystem::Get(), TEXT("SetDesignTimeSize"));
+			SetSize.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			SetSize.Param<FVector2D>(TEXT("Size")) = NegativeSize;
+			TestEqual(NegativeSize.ToString(), SetSize.CallAndCaptureErrors(),
+				FString::Printf(TEXT("SetDesignTimeSize: Size (%g, %g) cannot be negative."), NegativeSize.X, NegativeSize.Y));
+		}
+
+		TestEqual(TEXT("Size unchanged"), UUMGDesignerEditorSubsystem::Get()->GetDesignTimeSize(Blueprint), FVector2D(800.0, 600.0));
+		TestFalse(TEXT("Package stays clean"), Blueprint->GetPackage()->IsDirty());
+	});
+}
+
+// ============================================================================
+// UMGDesignerEditorSubsystem.HideAndLock
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_HideAndLock,
+	"Editor.UMG.UMGDesignerEditorSubsystem.HideAndLock", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_HideAndLock)
+
+void FUMGDesignerEditorSubsystemSpec_HideAndLock::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("Hides and shows only the given widget", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("FlagsHidden"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+		UWidget* Child = OpTest::AddNamed(Blueprint, UImage::StaticClass(), TEXT("Child"), Root);
+		if (!TestNotNull(TEXT("Child"), Child))
+		{
+			return;
+		}
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		TestFalse(TEXT("Visible by default"), Subsystem->IsWidgetHiddenInDesigner(Blueprint, Root));
+
+		Subsystem->SetWidgetHiddenInDesigner(Blueprint, Root, true);
+		TestTrue(TEXT("Hidden"), Subsystem->IsWidgetHiddenInDesigner(Blueprint, Root));
+		TestTrue(TEXT("Template flag"), static_cast<bool>(Root->bHiddenInDesigner));
+		TestFalse(TEXT("Child keeps its own flag"), Subsystem->IsWidgetHiddenInDesigner(Blueprint, Child));
+		TestFalse(TEXT("Child is not visible in the designer through its parent"), Child->IsVisibleInDesigner());
+		TestFalse(TEXT("Package stays clean, as with the Hierarchy eye icon"), Blueprint->GetPackage()->IsDirty());
+
+		Subsystem->SetWidgetHiddenInDesigner(Blueprint, Root, false);
+		TestFalse(TEXT("Shown again"), Subsystem->IsWidgetHiddenInDesigner(Blueprint, Root));
+	});
+
+	It("Locks a widget and every descendant, including named slot content", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("FlagsLockTree"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		// Root(VerticalBox)( Frame(Border)(Img), Area(ExpandableArea)(Header=Title) )
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+		UWidget* Frame = OpTest::AddNamed(Blueprint, UBorder::StaticClass(), TEXT("Frame"), Root);
+		UWidget* Img = OpTest::AddNamed(Blueprint, UImage::StaticClass(), TEXT("Img"), Frame);
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		UWidget* Title = Blueprint->WidgetTree->ConstructWidget<UWidget>(UTextBlock::StaticClass(), FName(TEXT("Title")));
+		UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(Blueprint, Cast<INamedSlotInterface>(Area), FName(TEXT("Header")), Title);
+		if (!TestTrue(TEXT("Tree built"), Frame && Img && Area && Blueprint->WidgetTree->FindWidget(FName(TEXT("Title"))) == Title))
+		{
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		Subsystem->SetWidgetLockedInDesigner(Blueprint, Root, true, true);
+
+		for (UWidget* Widget : { Root, Frame, Img, Area, Title })
+		{
+			TestTrue(Widget->GetName() + TEXT(" locked"), Subsystem->IsWidgetLockedInDesigner(Blueprint, Widget));
+		}
+	});
+
+	It("Changes only the given widget when children are excluded", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("FlagsLockSingle"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+		UWidget* Frame = OpTest::AddNamed(Blueprint, UBorder::StaticClass(), TEXT("Frame"), Root);
+		if (!TestNotNull(TEXT("Frame"), Frame))
+		{
+			return;
+		}
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		Subsystem->SetWidgetLockedInDesigner(Blueprint, Root, true, true);
+		Subsystem->SetWidgetLockedInDesigner(Blueprint, Root, false, false);
+
+		TestFalse(TEXT("Root unlocked"), Subsystem->IsWidgetLockedInDesigner(Blueprint, Root));
+		TestTrue(TEXT("Child stays locked"), Subsystem->IsWidgetLockedInDesigner(Blueprint, Frame));
+		TestFalse(TEXT("Package stays clean, as with the Hierarchy lock icon"), Blueprint->GetPackage()->IsDirty());
+	});
+
+	It("Raises no script error on a valid call", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("FlagsScriptOk"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+
+		UE::UMGEditor::Tests::FScriptCall SetHidden(UUMGDesignerEditorSubsystem::Get(), TEXT("SetWidgetHiddenInDesigner"));
+		SetHidden.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		SetHidden.Param<UWidget*>(TEXT("Widget")) = Root;
+		SetHidden.Param<bool>(TEXT("bHidden")) = true;
+		TestEqual(TEXT("SetWidgetHiddenInDesigner errors"), SetHidden.CallAndCaptureErrors(), FString());
+
+		UE::UMGEditor::Tests::FScriptCall IsHidden(UUMGDesignerEditorSubsystem::Get(), TEXT("IsWidgetHiddenInDesigner"));
+		IsHidden.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		IsHidden.Param<UWidget*>(TEXT("Widget")) = Root;
+		TestEqual(TEXT("IsWidgetHiddenInDesigner errors"), IsHidden.CallAndCaptureErrors(), FString());
+		TestTrue(TEXT("IsWidgetHiddenInDesigner result"), IsHidden.Param<bool>(TEXT("ReturnValue")));
+
+		UE::UMGEditor::Tests::FScriptCall SetLocked(UUMGDesignerEditorSubsystem::Get(), TEXT("SetWidgetLockedInDesigner"));
+		SetLocked.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		SetLocked.Param<UWidget*>(TEXT("Widget")) = Root;
+		SetLocked.Param<bool>(TEXT("bLocked")) = true;
+		SetLocked.Param<bool>(TEXT("bIncludeChildren")) = true;
+		TestEqual(TEXT("SetWidgetLockedInDesigner errors"), SetLocked.CallAndCaptureErrors(), FString());
+
+		UE::UMGEditor::Tests::FScriptCall IsLocked(UUMGDesignerEditorSubsystem::Get(), TEXT("IsWidgetLockedInDesigner"));
+		IsLocked.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		IsLocked.Param<UWidget*>(TEXT("Widget")) = Root;
+		TestEqual(TEXT("IsWidgetLockedInDesigner errors"), IsLocked.CallAndCaptureErrors(), FString());
+		TestTrue(TEXT("IsWidgetLockedInDesigner result"), IsLocked.Param<bool>(TEXT("ReturnValue")));
+	});
+
+	It("Raises a script error for a null blueprint or widget", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("FlagsNull"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		const FName FunctionNames[] =
+		{
+			TEXT("IsWidgetHiddenInDesigner"),
+			TEXT("SetWidgetHiddenInDesigner"),
+			TEXT("IsWidgetLockedInDesigner"),
+			TEXT("SetWidgetLockedInDesigner"),
+		};
+		for (const FName FunctionName : FunctionNames)
+		{
+			UE::UMGEditor::Tests::FScriptCall NullBlueprint(UUMGDesignerEditorSubsystem::Get(), FunctionName);
+			NullBlueprint.Param<UWidget*>(TEXT("Widget")) = Blueprint->WidgetTree->RootWidget;
+			TestEqual(FunctionName.ToString() + TEXT(" null blueprint"), NullBlueprint.CallAndCaptureErrors(),
+				FunctionName.ToString() + TEXT(": WidgetBlueprint and Widget are required."));
+
+			UE::UMGEditor::Tests::FScriptCall NullWidget(UUMGDesignerEditorSubsystem::Get(), FunctionName);
+			NullWidget.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			TestEqual(FunctionName.ToString() + TEXT(" null widget"), NullWidget.CallAndCaptureErrors(),
+				FunctionName.ToString() + TEXT(": WidgetBlueprint and Widget are required."));
+		}
+	});
+
+	It("Raises a script error and changes nothing for a widget from another blueprint", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateCleanBlueprint(TEXT("FlagsOwner"), UVerticalBox::StaticClass());
+		UWidgetBlueprint* OtherBlueprint = DesignerTest::CreateCleanBlueprint(TEXT("FlagsOther"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !TestNotNull(TEXT("OtherBlueprint"), OtherBlueprint))
+		{
+			return;
+		}
+
+		UWidget* OtherRoot = OtherBlueprint->WidgetTree->RootWidget;
+
+		UE::UMGEditor::Tests::FScriptCall SetHidden(UUMGDesignerEditorSubsystem::Get(), TEXT("SetWidgetHiddenInDesigner"));
+		SetHidden.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		SetHidden.Param<UWidget*>(TEXT("Widget")) = OtherRoot;
+		SetHidden.Param<bool>(TEXT("bHidden")) = true;
+		TestEqual(TEXT("SetWidgetHiddenInDesigner"), SetHidden.CallAndCaptureErrors(),
+			FString(TEXT("SetWidgetHiddenInDesigner: Widget does not belong to WidgetBlueprint.")));
+
+		UE::UMGEditor::Tests::FScriptCall SetLocked(UUMGDesignerEditorSubsystem::Get(), TEXT("SetWidgetLockedInDesigner"));
+		SetLocked.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		SetLocked.Param<UWidget*>(TEXT("Widget")) = OtherRoot;
+		SetLocked.Param<bool>(TEXT("bLocked")) = true;
+		SetLocked.Param<bool>(TEXT("bIncludeChildren")) = true;
+		TestEqual(TEXT("SetWidgetLockedInDesigner"), SetLocked.CallAndCaptureErrors(),
+			FString(TEXT("SetWidgetLockedInDesigner: Widget does not belong to WidgetBlueprint.")));
+
+		TestFalse(TEXT("Still visible"), static_cast<bool>(OtherRoot->bHiddenInDesigner));
+		TestFalse(TEXT("Still unlocked"), OtherRoot->IsLockedInDesigner());
+	});
+}
+
+// ============================================================================
+// UMGDesignerEditorSubsystem.LocalizationPreview
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_LocalizationPreview,
+	"Editor.UMG.UMGDesignerEditorSubsystem.LocalizationPreview", UE::UMGEditor::Tests::Flags)
+	DesignerTest::FPreviewState SavedState;
+END_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_LocalizationPreview)
+
+void FUMGDesignerEditorSubsystemSpec_LocalizationPreview::Define()
+{
+	BeforeEach([this]()
+	{
+		SavedState = DesignerTest::FPreviewState::Capture();
+	});
+
+	LatentAfterEach([this](const FDoneDelegate& Done)
+	{
+		FTextLocalizationManager::Get().ConfigureGameLocalizationPreviewLanguage(SavedState.Language);
+		UUMGDesignerEditorSubsystem::Get()->SetLocalizationPreviewEnabled(SavedState.bEnabled);
+		DesignerTest::WhenPreviewEnabledIs(SavedState.bEnabled, [Done]()
+		{
+			Done.Execute();
+		});
+	});
+
+	It("Lists only valid cultures", [this]()
+	{
+		for (const FString& CultureName : UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguages())
+		{
+			TestTrue(CultureName + TEXT(" is a culture"), FInternationalization::Get().GetCulture(CultureName).IsValid());
+		}
+	});
+
+	LatentIt("Sets a language and turns the preview on", [this](const FDoneDelegate& Done)
+	{
+		const FString Culture = DesignerTest::FindNonNativeCulture();
+		if (Culture.IsEmpty())
+		{
+			AddInfo(TEXT("The game has no localized culture besides the native one."));
+			Done.Execute();
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem::Get()->SetLocalizationPreviewLanguage(Culture);
+		TestEqual(TEXT("Language"), UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguage(), Culture);
+		TestEqual(TEXT("Localization manager language"), FTextLocalizationManager::Get().GetConfiguredGameLocalizationPreviewLanguage(), Culture);
+
+		DesignerTest::WhenPreviewEnabledIs(true, [this, Done]()
+		{
+			TestTrue(TEXT("Enabled"), UUMGDesignerEditorSubsystem::Get()->IsLocalizationPreviewEnabled());
+			Done.Execute();
+		});
+	});
+
+	LatentIt("Turns the preview off when None is chosen", [this](const FDoneDelegate& Done)
+	{
+		UUMGDesignerEditorSubsystem::Get()->SetLocalizationPreviewLanguage(FString());
+		TestEqual(TEXT("Language"), UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguage(), FString());
+
+		DesignerTest::WhenPreviewEnabledIs(false, [this, Done]()
+		{
+			TestFalse(TEXT("Previewing the native language counts as off"), UUMGDesignerEditorSubsystem::Get()->IsLocalizationPreviewEnabled());
+			Done.Execute();
+		});
+	});
+
+	LatentIt("Turns the preview off and on without changing the language", [this](const FDoneDelegate& Done)
+	{
+		const FString Culture = DesignerTest::FindNonNativeCulture();
+		if (Culture.IsEmpty())
+		{
+			AddInfo(TEXT("The game has no localized culture besides the native one."));
+			Done.Execute();
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem::Get()->SetLocalizationPreviewLanguage(Culture);
+		DesignerTest::WhenPreviewEnabledIs(true, [this, Done, Culture]()
+		{
+			UUMGDesignerEditorSubsystem::Get()->SetLocalizationPreviewEnabled(false);
+			DesignerTest::WhenPreviewEnabledIs(false, [this, Done, Culture]()
+			{
+				TestFalse(TEXT("Off"), UUMGDesignerEditorSubsystem::Get()->IsLocalizationPreviewEnabled());
+				TestEqual(TEXT("Language after off"), UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguage(), Culture);
+
+				UUMGDesignerEditorSubsystem::Get()->SetLocalizationPreviewEnabled(true);
+				DesignerTest::WhenPreviewEnabledIs(true, [this, Done, Culture]()
+				{
+					TestTrue(TEXT("On"), UUMGDesignerEditorSubsystem::Get()->IsLocalizationPreviewEnabled());
+					TestEqual(TEXT("Language after on"), UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguage(), Culture);
+					Done.Execute();
+				});
+			});
+		});
+	});
+
+	It("Raises no script error on valid calls", [this]()
+	{
+		UE::UMGEditor::Tests::FScriptCall SetLanguage(UUMGDesignerEditorSubsystem::Get(), TEXT("SetLocalizationPreviewLanguage"));
+		SetLanguage.Param<FString>(TEXT("Culture")) = FString();
+		TestEqual(TEXT("SetLocalizationPreviewLanguage errors"), SetLanguage.CallAndCaptureErrors(), FString());
+
+		UE::UMGEditor::Tests::FScriptCall GetLanguages(UUMGDesignerEditorSubsystem::Get(), TEXT("GetLocalizationPreviewLanguages"));
+		TestEqual(TEXT("GetLocalizationPreviewLanguages errors"), GetLanguages.CallAndCaptureErrors(), FString());
+		TestEqual(TEXT("GetLocalizationPreviewLanguages result"), GetLanguages.Param<TArray<FString>>(TEXT("ReturnValue")),
+			UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguages());
+
+		UE::UMGEditor::Tests::FScriptCall SetEnabled(UUMGDesignerEditorSubsystem::Get(), TEXT("SetLocalizationPreviewEnabled"));
+		SetEnabled.Param<bool>(TEXT("bEnabled")) = false;
+		TestEqual(TEXT("SetLocalizationPreviewEnabled errors"), SetEnabled.CallAndCaptureErrors(), FString());
+	});
+
+	It("Raises a script error and changes nothing for a culture the game is not localized into", [this]()
+	{
+		const DesignerTest::FPreviewState Before = DesignerTest::FPreviewState::Capture();
+
+		UE::UMGEditor::Tests::FScriptCall SetLanguage(UUMGDesignerEditorSubsystem::Get(), TEXT("SetLocalizationPreviewLanguage"));
+		SetLanguage.Param<FString>(TEXT("Culture")) = TEXT("not-a-culture");
+		const FString Errors = SetLanguage.CallAndCaptureErrors();
+		TestTrue(TEXT("Error names the culture"), Errors.StartsWith(TEXT("SetLocalizationPreviewLanguage: 'not-a-culture' is not a culture the game is localized into.")));
+
+		TestEqual(TEXT("Language unchanged"), UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguage(), Before.Language);
+		TestEqual(TEXT("Enabled unchanged"), UUMGDesignerEditorSubsystem::Get()->IsLocalizationPreviewEnabled(), Before.bEnabled);
+	});
+}
+
+// ============================================================================
+// UMGDesignerEditorSubsystem.NavigationSimulation
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_NavigationSimulation,
+	"Editor.UMG.UMGDesignerEditorSubsystem.NavigationSimulation", UE::UMGEditor::Tests::Flags | EAutomationTestFlags::NonNullRHI)
+END_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_NavigationSimulation)
+
+void FUMGDesignerEditorSubsystemSpec_NavigationSimulation::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	LatentIt("Simulates the four directions from every focusable widget", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateTwoButtonBlueprint(TEXT("NavFour"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		DesignerTest::OpenAndWaitUntil(Blueprint, &DesignerTest::IsPreviewLaidOut, [this, Blueprint, Done]()
+		{
+			const TArray<FUMGNavigationSimulationResult> Results = UUMGDesignerEditorSubsystem::Get()->SimulateNavigation(Blueprint);
+			for (const TCHAR* Source : { TEXT("First"), TEXT("Second") })
+			{
+				for (const EUINavigation Direction : { EUINavigation::Up, EUINavigation::Down, EUINavigation::Left, EUINavigation::Right })
+				{
+					TestNotNull(FString::Printf(TEXT("%s %s"), Source, *UEnum::GetValueAsString(Direction)),
+						DesignerTest::Find(Results, Source, Direction));
+				}
+			}
+
+			const FUMGNavigationSimulationResult* FirstDown = DesignerTest::Find(Results, TEXT("First"), EUINavigation::Down);
+			const FUMGNavigationSimulationResult* SecondUp = DesignerTest::Find(Results, TEXT("Second"), EUINavigation::Up);
+			if (TestNotNull(TEXT("First Down"), FirstDown) && TestNotNull(TEXT("Second Up"), SecondUp))
+			{
+				TestEqual(TEXT("First Down reaches Second"), FirstDown->DestinationWidget, FName(TEXT("Second")));
+				TestTrue(TEXT("First Down is handled"), FirstDown->bIsHandled);
+				TestFalse(TEXT("First Down source Slate widget is reported"), FirstDown->SourceSlateWidget.IsEmpty());
+				TestEqual(TEXT("Second Up reaches First"), SecondUp->DestinationWidget, FName(TEXT("First")));
+			}
+
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Blueprint);
+			Done.Execute();
+		});
+	});
+
+	LatentIt("Simulates only the requested direction", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateTwoButtonBlueprint(TEXT("NavDown"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		DesignerTest::OpenAndWaitUntil(Blueprint, &DesignerTest::IsPreviewLaidOut, [this, Blueprint, Done]()
+		{
+			const TArray<FUMGNavigationSimulationResult> Results = UUMGDesignerEditorSubsystem::Get()->SimulateNavigation(
+				Blueprint, 0, EUMGNavigationSimulationGenesis::Keyboard, EUINavigation::Down);
+			TestTrue(TEXT("Has results"), Results.Num() > 0);
+			for (const FUMGNavigationSimulationResult& Result : Results)
+			{
+				TestEqual(TEXT("Direction"), Result.Direction, EUINavigation::Down);
+			}
+
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Blueprint);
+			Done.Execute();
+		});
+	});
+
+	LatentIt("Raises no script error on a valid call", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateTwoButtonBlueprint(TEXT("NavScriptOk"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		DesignerTest::OpenAndWaitUntil(Blueprint, &DesignerTest::IsPreviewLaidOut, [this, Blueprint, Done]()
+		{
+			UE::UMGEditor::Tests::FScriptCall Call(UUMGDesignerEditorSubsystem::Get(), TEXT("SimulateNavigation"));
+			Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			Call.Param<EUMGNavigationSimulationGenesis>(TEXT("Genesis")) = EUMGNavigationSimulationGenesis::Controller;
+			Call.Param<EUINavigation>(TEXT("Direction")) = EUINavigation::Invalid;
+			TestEqual(TEXT("Errors"), Call.CallAndCaptureErrors(), FString());
+			TestTrue(TEXT("Has results"), Call.Param<TArray<FUMGNavigationSimulationResult>>(TEXT("ReturnValue")).Num() > 0);
+
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Blueprint);
+			Done.Execute();
+		});
+	});
+
+	It("Raises a script error when the blueprint is not open in the widget editor", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateTwoButtonBlueprint(TEXT("NavNotOpen"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UE::UMGEditor::Tests::FScriptCall Call(UUMGDesignerEditorSubsystem::Get(), TEXT("SimulateNavigation"));
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		Call.Param<EUINavigation>(TEXT("Direction")) = EUINavigation::Invalid;
+		TestEqual(TEXT("Error"), Call.CallAndCaptureErrors(),
+			FString::Printf(TEXT("SimulateNavigation: Open '%s' in the widget editor first. The simulation runs on the designer preview."), *Blueprint->GetName()));
+		TestEqual(TEXT("Result count"), Call.Param<TArray<FUMGNavigationSimulationResult>>(TEXT("ReturnValue")).Num(), 0);
+	});
+
+	It("Raises a script error for a null blueprint, a negative user or an out of range direction", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateTwoButtonBlueprint(TEXT("NavBadArgs"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UE::UMGEditor::Tests::FScriptCall NullBlueprint(UUMGDesignerEditorSubsystem::Get(), TEXT("SimulateNavigation"));
+		TestEqual(TEXT("Null blueprint"), NullBlueprint.CallAndCaptureErrors(), FString(TEXT("SimulateNavigation: WidgetBlueprint is required.")));
+
+		UE::UMGEditor::Tests::FScriptCall NegativeUser(UUMGDesignerEditorSubsystem::Get(), TEXT("SimulateNavigation"));
+		NegativeUser.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		NegativeUser.Param<int32>(TEXT("UserIndex")) = -1;
+		TestEqual(TEXT("Negative user"), NegativeUser.CallAndCaptureErrors(), FString(TEXT("SimulateNavigation: UserIndex -1 cannot be negative.")));
+
+		UE::UMGEditor::Tests::FScriptCall BadDirection(UUMGDesignerEditorSubsystem::Get(), TEXT("SimulateNavigation"));
+		BadDirection.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		BadDirection.Param<EUINavigation>(TEXT("Direction")) = EUINavigation::Num;
+		TestEqual(TEXT("Bad direction"), BadDirection.CallAndCaptureErrors(), FString(TEXT("SimulateNavigation: Direction must be a navigation direction or Invalid.")));
+		TestEqual(TEXT("Bad direction result"), BadDirection.Param<TArray<FUMGNavigationSimulationResult>>(TEXT("ReturnValue")).Num(), 0);
+	});
+
+	It("Raises a script error when the blueprint has no generated class", [this]()
+	{
+		UWidgetBlueprint* Blueprint = DesignerTest::CreateTwoButtonBlueprint(TEXT("NavNoClass"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UClass* GeneratedClass = Blueprint->GeneratedClass;
+		Blueprint->GeneratedClass = nullptr;
+		ON_SCOPE_EXIT
+		{
+			Blueprint->GeneratedClass = GeneratedClass;
+		};
+
+		UE::UMGEditor::Tests::FScriptCall Call(UUMGDesignerEditorSubsystem::Get(), TEXT("SimulateNavigation"));
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("Error"), Call.CallAndCaptureErrors(),
+			FString::Printf(TEXT("SimulateNavigation: '%s' has no generated class. Compile it first."), *Blueprint->GetName()));
+	});
+}
+
+// ============================================================================
+// UMGDesignerEditorSubsystem.PreviewScreen
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_PreviewScreen,
+	"Editor.UMG.UMGDesignerEditorSubsystem.PreviewScreen", UE::UMGEditor::Tests::Flags | EAutomationTestFlags::NonNullRHI)
+	DesignerTest::FSavedDesignerConfig SavedConfig;
+	FUintVector2 SavedDefaultPreviewResolution;
+END_DEFINE_SPEC(FUMGDesignerEditorSubsystemSpec_PreviewScreen)
+
+void FUMGDesignerEditorSubsystemSpec_PreviewScreen::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
+		SavedConfig = DesignerTest::FSavedDesignerConfig::Capture();
+		SavedDefaultPreviewResolution = GetDefault<UWidgetDesignerSettings>()->DefaultPreviewResolution;
+	});
+
+	AfterEach([this]()
+	{
+		SavedConfig.Restore();
+		GetMutableDefault<UWidgetDesignerSettings>()->DefaultPreviewResolution = SavedDefaultPreviewResolution;
+	});
+
+	It("Lists the screen sizes of the Screen Size menu", [this]()
+	{
+		const TArray<FString> ScreenSizes = UUMGDesignerEditorSubsystem::Get()->GetDesignerPreviewScreenSizes();
+		const ULevelEditorPlaySettings* PlaySettings = GetDefault<ULevelEditorPlaySettings>();
+		const int32 Expected = PlaySettings->PhoneScreenResolutions.Num() + PlaySettings->TabletScreenResolutions.Num() + PlaySettings->LaptopScreenResolutions.Num()
+			+ PlaySettings->MonitorScreenResolutions.Num() + PlaySettings->TelevisionScreenResolutions.Num();
+		TestEqual(TEXT("Count"), ScreenSizes.Num(), Expected);
+		if (PlaySettings->PhoneScreenResolutions.Num() > 0)
+		{
+			TestEqual(TEXT("Phones come first"), ScreenSizes[0], PlaySettings->PhoneScreenResolutions[0].Description);
+		}
+	});
+
+	It("Saves a screen size and its orientation for the designers opened later, without an open designer", [this]()
+	{
+		const FPlayScreenResolution* Device = DesignerTest::FindResolution([](const FPlayScreenResolution& Resolution)
+		{
+			return Resolution.bCanSwapAspectRatio && !Resolution.ProfileName.IsEmpty();
+		});
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PreviewScreen"), UBorder::StaticClass());
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("PreviewScreenOther"), UBorder::StaticClass());
+		if (!Device || !TestNotNull(TEXT("Blueprint"), Blueprint) || !TestNotNull(TEXT("Other"), Other))
+		{
+			AddInfo(TEXT("No common screen size has a device profile and can swap orientation."));
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		int32 Broadcasts = 0;
+		const FDelegateHandle BroadcastHandle = Subsystem->OnDesignerPreviewScreenChanged.AddLambda([&Broadcasts](UWidgetBlueprint*, EUMGDesignerPreviewScreenChange)
+		{
+			++Broadcasts;
+		});
+		ON_SCOPE_EXIT
+		{
+			Subsystem->OnDesignerPreviewScreenChanged.Remove(BroadcastHandle);
+		};
+
+		TestTrue(TEXT("Set by name"), Subsystem->SetDesignerPreviewScreenSize(Blueprint, Device->Description));
+		const FUMGDesignerPreviewScreen AfterSet = Subsystem->GetDesignerPreviewScreen(Blueprint);
+		TestEqual(TEXT("Device profile"), AfterSet.DeviceProfile, Device->ProfileName);
+		TestTrue(TEXT("Size from the resolution"), (AfterSet.Width == Device->LogicalWidth && AfterSet.Height == Device->LogicalHeight)
+			|| (AfterSet.Width == Device->LogicalHeight && AfterSet.Height == Device->LogicalWidth));
+		TestEqual(TEXT("Aspect ratio from the resolution"), AfterSet.AspectRatio, Device->AspectRatio);
+		TestEqual(TEXT("Scale factor from the resolution"), AfterSet.ScaleFactor, Device->ScaleFactor);
+		TestTrue(TEXT("Can swap"), AfterSet.bCanSwapOrientation);
+		TestTrue(TEXT("The Screen Size menu checks it"), Subsystem->IsDesignerPreviewScreenResolution(Blueprint, *Device));
+
+		TestTrue(TEXT("Swap"), Subsystem->SwapDesignerPreviewOrientation(Blueprint));
+		const FUMGDesignerPreviewScreen AfterSwap = Subsystem->GetDesignerPreviewScreen(Blueprint);
+		TestNotEqual(TEXT("Orientation changed"), AfterSwap.bIsPortrait, AfterSet.bIsPortrait);
+		TestEqual(TEXT("Portrait matches the size"), AfterSwap.bIsPortrait, AfterSwap.Height > AfterSwap.Width);
+		TestTrue(TEXT("The Screen Size menu still checks it"), Subsystem->IsDesignerPreviewScreenResolution(Blueprint, *Device));
+		TestEqual(TEXT("One broadcast for each change"), Broadcasts, 2);
+
+		const FUMGDesignerPreviewScreen OtherScreen = Subsystem->GetDesignerPreviewScreen(Other);
+		TestTrue(TEXT("Another blueprint's designer opens with the saved screen"), OtherScreen.Width == AfterSwap.Width && OtherScreen.Height == AfterSwap.Height
+			&& OtherScreen.DeviceProfile == AfterSwap.DeviceProfile && OtherScreen.bIsPortrait == AfterSwap.bIsPortrait);
+
+		int32 SavedWidth = 0;
+		int32 SavedHeight = 0;
+		FString SavedProfile;
+		GConfig->GetInt(DesignerTest::FSavedDesignerConfig::Section, TEXT("PreviewWidth"), SavedWidth, GEditorPerProjectIni);
+		GConfig->GetInt(DesignerTest::FSavedDesignerConfig::Section, TEXT("PreviewHeight"), SavedHeight, GEditorPerProjectIni);
+		GConfig->GetString(DesignerTest::FSavedDesignerConfig::Section, TEXT("ProfileName"), SavedProfile, GEditorPerProjectIni);
+		TestTrue(TEXT("Saved in the per-project user settings"), SavedWidth == AfterSwap.Width && SavedHeight == AfterSwap.Height && SavedProfile == AfterSwap.DeviceProfile);
+	});
+
+	It("Switches the Custom and Desired size modes to the modes that show the chosen screen size", [this]()
+	{
+		const FPlayScreenResolution* Screen = DesignerTest::FindResolution([](const FPlayScreenResolution& Resolution)
+		{
+			return !Resolution.Description.IsEmpty();
+		});
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PreviewScreenSizeMode"), UBorder::StaticClass());
+		if (!Screen || !TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			AddInfo(TEXT("The Screen Size menu has no screen size."));
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		const TPair<EDesignPreviewSizeMode, EDesignPreviewSizeMode> Cases[] =
+		{
+			{ EDesignPreviewSizeMode::Custom, EDesignPreviewSizeMode::CustomOnScreen },
+			{ EDesignPreviewSizeMode::Desired, EDesignPreviewSizeMode::DesiredOnScreen },
+			{ EDesignPreviewSizeMode::FillScreen, EDesignPreviewSizeMode::FillScreen },
+		};
+		for (const TPair<EDesignPreviewSizeMode, EDesignPreviewSizeMode>& Case : Cases)
+		{
+			Subsystem->SetDesignSizeMode(Blueprint, Case.Key);
+			Subsystem->SetDesignerPreviewScreenSize(Blueprint, Screen->Description);
+			TestEqual(UEnum::GetValueAsString(Case.Key), Subsystem->GetDesignSizeMode(Blueprint), Case.Value);
+		}
+	});
+
+	It("Raises script errors for an unknown screen size and for a swap or flip the toolbar does not allow", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PreviewScreenErrors"), UBorder::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UE::UMGEditor::Tests::FScriptCall Unknown(UUMGDesignerEditorSubsystem::Get(), TEXT("SetDesignerPreviewScreenSize"));
+		Unknown.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		Unknown.Param<FString>(TEXT("ScreenSize")) = TEXT("Not A Screen");
+		TestEqual(TEXT("Unknown screen size"), Unknown.CallAndCaptureErrors(),
+			FString(TEXT("SetDesignerPreviewScreenSize: 'Not A Screen' is not a screen size of the designer's Screen Size menu. Call GetDesignerPreviewScreenSizes for the list.")));
+		TestFalse(TEXT("Unknown screen size result"), Unknown.Param<bool>(TEXT("ReturnValue")));
+
+		const FPlayScreenResolution* FixedScreen = DesignerTest::FindResolution([](const FPlayScreenResolution& Resolution)
+		{
+			return !Resolution.bCanSwapAspectRatio && Resolution.ProfileName.IsEmpty();
+		});
+		if (!FixedScreen)
+		{
+			AddInfo(TEXT("No common screen size is fixed in one orientation without a device profile."));
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem::Get()->SetDesignerPreviewScreenSize(Blueprint, FixedScreen->Description);
+
+		UE::UMGEditor::Tests::FScriptCall Swap(UUMGDesignerEditorSubsystem::Get(), TEXT("SwapDesignerPreviewOrientation"));
+		Swap.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("Swap refused"), Swap.CallAndCaptureErrors(),
+			FString(TEXT("SwapDesignerPreviewOrientation: The current screen size cannot switch between landscape and portrait.")));
+		TestFalse(TEXT("Swap result"), Swap.Param<bool>(TEXT("ReturnValue")));
+
+		UE::UMGEditor::Tests::FScriptCall Flip(UUMGDesignerEditorSubsystem::Get(), TEXT("FlipDesignerPreviewSafeZones"));
+		Flip.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("Flip refused without an open designer"), Flip.CallAndCaptureErrors(),
+			FString::Printf(TEXT("FlipDesignerPreviewSafeZones: Open '%s' in the widget editor first. Safe zone flips are not saved."), *Blueprint->GetName()));
+		TestFalse(TEXT("Flip result"), Flip.Param<bool>(TEXT("ReturnValue")));
+
+		for (const TCHAR* Function : { TEXT("GetDesignerPreviewScreen"), TEXT("SwapDesignerPreviewOrientation"), TEXT("FlipDesignerPreviewSafeZones") })
+		{
+			UE::UMGEditor::Tests::FScriptCall NullBlueprint(UUMGDesignerEditorSubsystem::Get(), Function);
+			TestEqual(FString::Printf(TEXT("%s with a null blueprint"), Function), NullBlueprint.CallAndCaptureErrors(), FString::Printf(TEXT("%s: WidgetBlueprint is required."), Function));
+		}
+	});
+
+	It("Raises a script error for a null or uncompiled blueprint and keeps the screen", [this]()
+	{
+		const TArray<FString> ScreenSizes = UUMGDesignerEditorSubsystem::Get()->GetDesignerPreviewScreenSizes();
+		if (ScreenSizes.IsEmpty())
+		{
+			AddInfo(TEXT("The Screen Size menu has no screen size."));
+			return;
+		}
+
+		UWidgetBlueprint* Uncompiled = DesignerTest::CreateCleanBlueprint(TEXT("PreviewScreenNoClass"));
+		if (!TestNotNull(TEXT("Blueprint"), Uncompiled))
+		{
+			return;
+		}
+
+		const FUMGDesignerPreviewScreen Before = UUMGDesignerEditorSubsystem::Get()->GetDesignerPreviewScreen(Uncompiled);
+		UE::UMGEditor::Tests::FScriptCall NullBlueprint(UUMGDesignerEditorSubsystem::Get(), TEXT("SetDesignerPreviewScreenSize"));
+		NullBlueprint.Param<FString>(TEXT("ScreenSize")) = ScreenSizes.Last();
+		TestEqual(TEXT("Null blueprint"), NullBlueprint.CallAndCaptureErrors(), FString(TEXT("SetDesignerPreviewScreenSize: WidgetBlueprint is required.")));
+		TestFalse(TEXT("Null blueprint result"), NullBlueprint.Param<bool>(TEXT("ReturnValue")));
+
+		UClass* GeneratedClass = Uncompiled->GeneratedClass;
+		Uncompiled->GeneratedClass = nullptr;
+		ON_SCOPE_EXIT
+		{
+			Uncompiled->GeneratedClass = GeneratedClass;
+		};
+
+		UE::UMGEditor::Tests::FScriptCall NoClass(UUMGDesignerEditorSubsystem::Get(), TEXT("SetDesignerPreviewScreenSize"));
+		NoClass.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Uncompiled;
+		NoClass.Param<FString>(TEXT("ScreenSize")) = ScreenSizes.Last();
+		TestEqual(TEXT("Uncompiled blueprint"), NoClass.CallAndCaptureErrors(),
+			FString::Printf(TEXT("SetDesignerPreviewScreenSize: '%s' has no generated class. Compile it first."), *Uncompiled->GetName()));
+		TestFalse(TEXT("Package stays clean"), Uncompiled->GetPackage()->IsDirty());
+
+		const FUMGDesignerPreviewScreen After = UUMGDesignerEditorSubsystem::Get()->GetDesignerPreviewScreen(Uncompiled);
+		TestTrue(TEXT("Screen unchanged"), After.Width == Before.Width && After.Height == Before.Height && After.DeviceProfile == Before.DeviceProfile);
+	});
+
+	LatentIt("Changes only the preview screen of the blueprint's own designer", FTimespan::FromSeconds(75), [this](const FDoneDelegate& Done)
+	{
+		const FPlayScreenResolution* Swappable = DesignerTest::FindResolution([](const FPlayScreenResolution& Resolution)
+		{
+			return Resolution.bCanSwapAspectRatio && Resolution.LogicalWidth != Resolution.LogicalHeight;
+		});
+		UWidgetBlueprint* First = OpTest::CreateBlueprint(TEXT("PreviewScreenFirst"), UBorder::StaticClass());
+		UWidgetBlueprint* Second = OpTest::CreateBlueprint(TEXT("PreviewScreenSecond"), UBorder::StaticClass());
+		if (!Swappable || !TestNotNull(TEXT("First"), First) || !TestNotNull(TEXT("Second"), Second))
+		{
+			AddInfo(TEXT("No common screen size can swap orientation."));
+			Done.Execute();
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem::Get()->SetDesignerPreviewScreenSize(First, Swappable->Description);
+		DesignerTest::OpenAndWaitUntil(First, &DesignerTest::IsPreviewLaidOut, [this, First, Second, Done]()
+		{
+			DesignerTest::OpenAndWaitUntil(Second, &DesignerTest::IsPreviewLaidOut, [this, First, Second, Done]()
+			{
+				UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+				const FUMGDesignerPreviewScreen SecondBefore = Subsystem->GetDesignerPreviewScreen(Second);
+				const bool bWasPortrait = Subsystem->GetDesignerPreviewScreen(First).bIsPortrait;
+				TestTrue(TEXT("Swap"), Subsystem->SwapDesignerPreviewOrientation(First));
+				const bool bPortrait = Subsystem->GetDesignerPreviewScreen(First).bIsPortrait;
+				TestNotEqual(TEXT("Orientation changed"), bPortrait, bWasPortrait);
+
+				const FUMGDesignerPreviewScreen SecondAfter = Subsystem->GetDesignerPreviewScreen(Second);
+				TestTrue(TEXT("The second designer keeps its screen"), SecondAfter.Width == SecondBefore.Width && SecondAfter.Height == SecondBefore.Height
+					&& SecondAfter.bIsPortrait == SecondBefore.bIsPortrait && SecondAfter.DeviceProfile == SecondBefore.DeviceProfile);
+
+				// Each wait records whether its designer showed the orientation before the timeout.
+				const TSharedRef<bool> bSecondKeepsIt = MakeShared<bool>(false);
+				const TSharedRef<bool> bFirstShowsIt = MakeShared<bool>(false);
+				auto ShowsOrientation = [](bool bInPortrait, const TSharedRef<bool>& bOutShowsIt)
+				{
+					return [bInPortrait, bOutShowsIt](FWidgetBlueprintEditor& Editor)
+					{
+						*bOutShowsIt = DesignerTest::IsPreviewLaidOutInOrientation(Editor, bInPortrait);
+						return *bOutShowsIt;
+					};
+				};
+
+				DesignerTest::OpenAndWaitUntil(First, ShowsOrientation(bPortrait, bFirstShowsIt), [this, First, Second, Done, bWasPortrait, bSecondKeepsIt, bFirstShowsIt, ShowsOrientation]()
+				{
+					TestTrue(TEXT("The first designer shows the new orientation"), *bFirstShowsIt);
+
+					DesignerTest::OpenAndWaitUntil(Second, ShowsOrientation(bWasPortrait, bSecondKeepsIt), [this, First, Second, Done, bSecondKeepsIt]()
+					{
+						TestTrue(TEXT("The second designer keeps the old orientation"), *bSecondKeepsIt);
+
+						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(First);
+						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Second);
+						Done.Execute();
+					});
+				});
+			});
+		});
+	});
+
+	LatentIt("Opens each designer at the default preview resolution of that moment until a screen size is chosen", FTimespan::FromSeconds(60), [this](const FDoneDelegate& Done)
+	{
+		const FPlayScreenResolution* Screen = DesignerTest::FindResolution([](const FPlayScreenResolution& Resolution)
+		{
+			return !Resolution.Description.IsEmpty();
+		});
+		UWidgetBlueprint* First = OpTest::CreateBlueprint(TEXT("PreviewScreenDefaultFirst"), UBorder::StaticClass());
+		UWidgetBlueprint* Second = OpTest::CreateBlueprint(TEXT("PreviewScreenDefaultSecond"), UBorder::StaticClass());
+		UWidgetBlueprint* Later = OpTest::CreateBlueprint(TEXT("PreviewScreenDefaultLater"), UBorder::StaticClass());
+		if (!Screen || !TestNotNull(TEXT("First"), First) || !TestNotNull(TEXT("Second"), Second) || !TestNotNull(TEXT("Later"), Later))
+		{
+			AddInfo(TEXT("The Screen Size menu has no screen size."));
+			Done.Execute();
+			return;
+		}
+
+		GConfig->SetBool(DesignerTest::FSavedDesignerConfig::Section, TEXT("bCommonResolutionSelected"), false, GEditorPerProjectIni);
+		GetMutableDefault<UWidgetDesignerSettings>()->DefaultPreviewResolution = FUintVector2(1000, 500);
+		DesignerTest::OpenAndWaitUntil(First, &DesignerTest::IsPreviewLaidOut, [this, First, Second, Later, Screen, Done]()
+		{
+			GetMutableDefault<UWidgetDesignerSettings>()->DefaultPreviewResolution = FUintVector2(800, 600);
+			DesignerTest::OpenAndWaitUntil(Second, &DesignerTest::IsPreviewLaidOut, [this, First, Second, Later, Screen, Done]()
+			{
+				UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+				const FUMGDesignerPreviewScreen FirstScreen = Subsystem->GetDesignerPreviewScreen(First);
+				const FUMGDesignerPreviewScreen SecondScreen = Subsystem->GetDesignerPreviewScreen(Second);
+				TestTrue(TEXT("The open designer keeps the default it opened with"), FirstScreen.Width == 1000 && FirstScreen.Height == 500 && FirstScreen.AspectRatio == TEXT("2:1"));
+				TestTrue(TEXT("A designer opened later starts at the new default"), SecondScreen.Width == 800 && SecondScreen.Height == 600 && SecondScreen.AspectRatio == TEXT("4:3"));
+
+				Subsystem->SetDesignerPreviewScreenSize(Second, Screen->Description);
+				const FUMGDesignerPreviewScreen Chosen = Subsystem->GetDesignerPreviewScreen(Second);
+				GetMutableDefault<UWidgetDesignerSettings>()->DefaultPreviewResolution = FUintVector2(640, 480);
+				const FUMGDesignerPreviewScreen LaterScreen = Subsystem->GetDesignerPreviewScreen(Later);
+				TestTrue(TEXT("A chosen screen size replaces the default for designers opened later"), LaterScreen.Width == Chosen.Width && LaterScreen.Height == Chosen.Height
+					&& LaterScreen.DeviceProfile == Chosen.DeviceProfile);
+				TestEqual(TEXT("The first designer keeps its screen"), Subsystem->GetDesignerPreviewScreen(First).Width, 1000);
+
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(First);
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Second);
+				Done.Execute();
+			});
+		});
+	});
+
+	LatentIt("Keeps the designer's preview and size when the safe zones flip and recreates the preview for a new orientation", FTimespan::FromSeconds(60), [this](const FDoneDelegate& Done)
+	{
+		const FPlayScreenResolution* Device = DesignerTest::FindResolution([](const FPlayScreenResolution& Resolution)
+		{
+			return Resolution.bCanSwapAspectRatio && !Resolution.ProfileName.IsEmpty() && Resolution.LogicalWidth != Resolution.LogicalHeight;
+		});
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PreviewScreenFlipPreview"), UBorder::StaticClass());
+		if (!Device || !TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			AddInfo(TEXT("No common screen size has a device profile and can swap orientation."));
+			Done.Execute();
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		Subsystem->SetDesignerPreviewScreenSize(Blueprint, Device->Description);
+		if (Subsystem->GetDesignerPreviewScreen(Blueprint).bIsPortrait)
+		{
+			Subsystem->SwapDesignerPreviewOrientation(Blueprint);
+		}
+
+		const TSharedRef<TWeakObjectPtr<UUserWidget>> BeforeFlip = MakeShared<TWeakObjectPtr<UUserWidget>>();
+		const TSharedRef<TWeakObjectPtr<UUserWidget>> AfterFlip = MakeShared<TWeakObjectPtr<UUserWidget>>();
+		const TSharedRef<TWeakObjectPtr<UUserWidget>> AfterSwap = MakeShared<TWeakObjectPtr<UUserWidget>>();
+		auto RecordLaidOutPreview = [BeforeFlip](FWidgetBlueprintEditor& Editor)
+		{
+			const bool bLaidOut = DesignerTest::IsPreviewLaidOut(Editor);
+			if (bLaidOut)
+			{
+				*BeforeFlip = Editor.GetPreview();
+			}
+			return bLaidOut;
+		};
+		auto RecordPreview = [](const TSharedRef<TWeakObjectPtr<UUserWidget>>& OutPreview)
+		{
+			return [OutPreview](FWidgetBlueprintEditor& Editor)
+			{
+				*OutPreview = Editor.GetPreview();
+				return true;
+			};
+		};
+
+		DesignerTest::OpenAndWaitUntil(Blueprint, RecordLaidOutPreview, [this, Blueprint, Done, Subsystem, RecordPreview, BeforeFlip, AfterFlip, AfterSwap]()
+		{
+			TestTrue(TEXT("Laid out"), BeforeFlip->IsValid());
+			const FUMGDesignerPreviewScreen Landscape = Subsystem->GetDesignerPreviewScreen(Blueprint);
+			Subsystem->SetDesignerPreviewAreaSize(Blueprint, Landscape.Width + 20, Landscape.Height);
+			TestTrue(TEXT("Flip"), Subsystem->FlipDesignerPreviewSafeZones(Blueprint));
+			const FUMGDesignerPreviewScreen Flipped = Subsystem->GetDesignerPreviewScreen(Blueprint);
+			TestTrue(TEXT("Flipped"), Flipped.bSafeZonesFlipped);
+			TestEqual(TEXT("The flip keeps the size from the resize handle"), Flipped.Width, Landscape.Width + 20);
+			DesignerTest::OpenAndWaitUntil(Blueprint, RecordPreview(AfterFlip), [this, Blueprint, Done, Subsystem, RecordPreview, BeforeFlip, AfterFlip, AfterSwap]()
+			{
+				TestTrue(TEXT("The flip keeps the preview"), BeforeFlip->IsValid() && *AfterFlip == *BeforeFlip);
+				TestTrue(TEXT("Swap"), Subsystem->SwapDesignerPreviewOrientation(Blueprint));
+				TestFalse(TEXT("A swap clears the flip"), Subsystem->GetDesignerPreviewScreen(Blueprint).bSafeZonesFlipped);
+
+				UE::UMGEditor::Tests::FScriptCall PortraitFlip(Subsystem, TEXT("FlipDesignerPreviewSafeZones"));
+				PortraitFlip.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+				TestEqual(TEXT("Flip refused in portrait"), PortraitFlip.CallAndCaptureErrors(),
+					FString(TEXT("FlipDesignerPreviewSafeZones: Safe zones can be flipped only for a landscape screen size with a device profile.")));
+
+				DesignerTest::OpenAndWaitUntil(Blueprint, RecordPreview(AfterSwap), [this, Blueprint, Done, BeforeFlip, AfterSwap]()
+				{
+					TestTrue(TEXT("A new orientation recreates the preview"), AfterSwap->IsValid() && *AfterSwap != *BeforeFlip);
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Blueprint);
+					Done.Execute();
+				});
+			});
+		});
+	});
+
+	LatentIt("Shows the debug safe zone instead of the device until a screen size is chosen and keeps the device saved", FTimespan::FromSeconds(60), [this](const FDoneDelegate& Done)
+	{
+		const FPlayScreenResolution* Device = DesignerTest::FindResolution([](const FPlayScreenResolution& Resolution)
+		{
+			return Resolution.bCanSwapAspectRatio && !Resolution.ProfileName.IsEmpty() && Resolution.LogicalWidth != Resolution.LogicalHeight;
+		});
+		IConsoleVariable* DebugSafeZoneRatio = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DebugSafeZone.TitleRatio"));
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("PreviewScreenDebugSafeZone"), UBorder::StaticClass());
+		if (!Device || !TestNotNull(TEXT("Debug safe zone ratio"), DebugSafeZoneRatio) || !TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			AddInfo(TEXT("No common screen size has a device profile and can swap orientation."));
+			Done.Execute();
+			return;
+		}
+
+		UUMGDesignerEditorSubsystem* Subsystem = UUMGDesignerEditorSubsystem::Get();
+		Subsystem->SetDesignerPreviewScreenSize(Blueprint, Device->Description);
+		if (Subsystem->GetDesignerPreviewScreen(Blueprint).bIsPortrait)
+		{
+			Subsystem->SwapDesignerPreviewOrientation(Blueprint);
+		}
+
+		DesignerTest::OpenAndWaitUntil(Blueprint, &DesignerTest::IsPreviewLaidOut, [this, Blueprint, Done, Subsystem, Device, DebugSafeZoneRatio]()
+		{
+			const FUMGDesignerPreviewScreen Landscape = Subsystem->GetDesignerPreviewScreen(Blueprint);
+			const float SavedRatio = DebugSafeZoneRatio->GetFloat();
+			DebugSafeZoneRatio->Set(0.9f, ECVF_SetByConsole);
+			const FUMGDesignerPreviewScreen Hidden = Subsystem->GetDesignerPreviewScreen(Blueprint);
+			TestTrue(TEXT("The designer hides the device"), Hidden.DeviceProfile.IsEmpty());
+			TestFalse(TEXT("Without the device the safe zones cannot flip"), Hidden.bCanFlipSafeZones);
+			TestFalse(TEXT("The Screen Size menu does not check the device"), Subsystem->IsDesignerPreviewScreenResolution(Blueprint, *Device));
+
+			TestTrue(TEXT("Swap"), Subsystem->SwapDesignerPreviewOrientation(Blueprint));
+			const FUMGDesignerPreviewScreen Swapped = Subsystem->GetDesignerPreviewScreen(Blueprint);
+			TestEqual(TEXT("The swap scales with the hidden device, width"), Swapped.Width, Landscape.Height);
+			TestEqual(TEXT("The swap scales with the hidden device, height"), Swapped.Height, Landscape.Width);
+			TestTrue(TEXT("The designer still hides the device"), Swapped.DeviceProfile.IsEmpty());
+			FString SavedProfile;
+			GConfig->GetString(TEXT("UMGEditor.Designer"), TEXT("ProfileName"), SavedProfile, GEditorPerProjectIni);
+			TestEqual(TEXT("The device stays saved"), SavedProfile, Device->ProfileName);
+
+			DebugSafeZoneRatio->Set(SavedRatio, ECVF_SetByConsole);
+			TestTrue(TEXT("The device stays hidden until a screen size is chosen"), Subsystem->GetDesignerPreviewScreen(Blueprint).DeviceProfile.IsEmpty());
+			Subsystem->SetDesignerPreviewScreenSize(Blueprint, Device->Description);
+			TestEqual(TEXT("A chosen screen size shows its device"), Subsystem->GetDesignerPreviewScreen(Blueprint).DeviceProfile, Device->ProfileName);
+
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Blueprint);
+			Done.Execute();
+		});
 	});
 }
 

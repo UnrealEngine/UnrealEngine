@@ -3,7 +3,6 @@
 #include "Designer/SDesignerView.h"
 #include "Rendering/DrawElements.h"
 #include "Components/PanelWidget.h"
-#include "Misc/ConfigCacheIni.h"
 #include "WidgetBlueprint.h"
 #include "FastUpdate/SlateInvalidationWidgetSortOrder.h"
 #include "Framework/Application/MenuStack.h"
@@ -59,6 +58,7 @@
 
 #include "Engine/Texture2D.h"
 #include "Editor.h"
+#include "UMGDesignerEditorSubsystem.h"
 #include "WidgetBlueprintEditorUtils.h"
 
 #include "ObjectEditorUtils.h"
@@ -74,8 +74,6 @@
 
 #include "Fonts/FontMeasure.h"
 #include "WidgetEditingProjectSettings.h"
-#include "DeviceProfiles/DeviceProfile.h"
-#include "DeviceProfiles/DeviceProfileManager.h"
 #include "Engine/DPICustomScalingRule.h"
 #include "UMGEditorModule.h"
 #include "ToolMenus.h"
@@ -225,9 +223,6 @@ UWidget* SDesignerView::GetWidgetInDesignScopeFromSlateWidget(TSharedRef<SWidget
 
 /////////////////////////////////////////////////////
 // SDesignerView
- 
-const FString SDesignerView::ConfigSectionName = "UMGEditor.Designer";
-const FString SDesignerView::DefaultPreviewOverrideName = "";
 
 void SDesignerView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor)
 {
@@ -240,9 +235,9 @@ void SDesignerView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetBluepr
 
 	bShowResolutionOutlines = false;
 
-	HeightReadFromSettings = 0;
-	WidthReadFromSettings = 0;
-	SetStartupResolution();
+	UUMGDesignerEditorSubsystem* DesignerSubsystem = UUMGDesignerEditorSubsystem::Get();
+	ShowPreviewScreen(DesignerSubsystem->OpenDesignerPreviewScreen(GetBlueprint(), *this));
+	DesignerSubsystem->OnDesignerPreviewScreenChanged.AddSP(this, &SDesignerView::OnDesignerPreviewScreenChanged);
 
 	CachedPreviewDesiredSize = FVector2D(0, 0);
 
@@ -805,6 +800,12 @@ SDesignerView::~SDesignerView()
 	{
 		GEditor->OnBlueprintReinstanced().RemoveAll(this);
 	}
+
+	if (UUMGDesignerEditorSubsystem* DesignerSubsystem = UUMGDesignerEditorSubsystem::Get())
+	{
+		DesignerSubsystem->OnDesignerPreviewScreenChanged.RemoveAll(this);
+		DesignerSubsystem->CloseDesignerPreviewScreen(*this);
+	}
 }
 
 void SDesignerView::BindCommands()
@@ -912,82 +913,40 @@ bool SDesignerView::IsRespectingLocks() const
 	return BlueprintEditor.Pin()->GetIsRespectingLocks();
 }
 
-void SDesignerView::SetStartupResolution()
+void SDesignerView::ShowPreviewScreen(const FUMGDesignerPreviewScreen& PreviewScreen)
 {
-	// Whether the user selected a common resolution.
-	if (!GConfig->GetBool(*ConfigSectionName, TEXT("bCommonResolutionSelected"), bCommonResolutionSelected, GEditorPerProjectIni))
+	PreviewWidth = PreviewScreen.Width;
+	PreviewHeight = PreviewScreen.Height;
+	PreviewAspectRatio = PreviewScreen.AspectRatio;
+	PreviewOverrideName = PreviewScreen.DeviceProfile;
+	ScaleFactor = PreviewScreen.ScaleFactor;
+	bCanPreviewSwapAspectRatio = PreviewScreen.bCanSwapOrientation;
+	bSafeZoneFlipped = PreviewScreen.bSafeZonesFlipped;
+}
+
+void SDesignerView::OnDesignerPreviewScreenChanged(UWidgetBlueprint* WidgetBlueprint, EUMGDesignerPreviewScreenChange Change)
+{
+	TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin();
+	if (!Editor || WidgetBlueprint != GetBlueprint())
 	{
-		GConfig->SetBool(*ConfigSectionName, TEXT("bCommonResolutionSelected"), false, GEditorPerProjectIni);
-		bCommonResolutionSelected = false;
-	}
-	// Use user-set resolution
-	const UWidgetDesignerSettings* DesignerSettings = GetDefault<const UWidgetDesignerSettings>();
-	const FUintVector2 DefaultPreviewResolution = DesignerSettings->DefaultPreviewResolution;
-	// Width
-	if (!GConfig->GetInt(*ConfigSectionName, TEXT("PreviewWidth"), PreviewWidth, GEditorPerProjectIni) || !bCommonResolutionSelected)
-	{
-		GConfig->SetInt(*ConfigSectionName, TEXT("PreviewWidth"), DefaultPreviewResolution.X, GEditorPerProjectIni);
-		PreviewWidth = DefaultPreviewResolution.X;
-	}
-	// Initially assign WidthReadFromSettings to PreviewWidth
-	WidthReadFromSettings = PreviewWidth;
-	// Height
-	PreviewOverrideName = DefaultPreviewOverrideName;
-	if (!GConfig->GetInt(*ConfigSectionName, TEXT("PreviewHeight"), PreviewHeight, GEditorPerProjectIni) || !bCommonResolutionSelected)
-	{
-		GConfig->SetInt(*ConfigSectionName, TEXT("PreviewHeight"), DefaultPreviewResolution.Y, GEditorPerProjectIni);
-		PreviewHeight = DefaultPreviewResolution.Y;
-	}
-	// Initially assign HeightReadFromSettings to PreviewHeight
-	HeightReadFromSettings = PreviewHeight;
-	// Aspect Ratio
-	if (!GConfig->GetString(*ConfigSectionName, TEXT("PreviewAspectRatio"), PreviewAspectRatio, GEditorPerProjectIni) || !bCommonResolutionSelected)
-	{
-		const int32 GCD = FMath::GreatestCommonDivisor(PreviewWidth, PreviewHeight);
-		PreviewAspectRatio = FString::Printf(TEXT("%d:%d"), PreviewWidth / GCD, PreviewHeight / GCD);
-		GConfig->SetString(*ConfigSectionName, TEXT("PreviewAspectRatio"), *PreviewAspectRatio, GEditorPerProjectIni);
-	}
-	// Portrait Mode
-	if (!GConfig->GetBool(*ConfigSectionName, TEXT("bIsInPortraitMode"), bPreviewIsPortrait, GEditorPerProjectIni))
-	{
-		GConfig->SetBool(*ConfigSectionName, TEXT("bIsInPortraitMode"), false, GEditorPerProjectIni);
-		bPreviewIsPortrait = false;
-	}
-	// Profile Type
-	if (!GConfig->GetString(*ConfigSectionName, TEXT("ProfileName"), PreviewOverrideName, GEditorPerProjectIni))
-	{
-		GConfig->SetString(*ConfigSectionName, TEXT("ProfileName"), *DefaultPreviewOverrideName, GEditorPerProjectIni);
-		PreviewOverrideName = DefaultPreviewOverrideName;
-	}
-	// Scale factor
-	if (!GConfig->GetFloat(*ConfigSectionName, TEXT("ScaleFactor"), ScaleFactor, GEditorPerProjectIni))
-	{
-		GConfig->SetFloat(*ConfigSectionName, TEXT("ScaleFactor"), 1.0f, GEditorPerProjectIni);
-		ScaleFactor = 1.0f;
-	}
-	if (!GConfig->GetBool(*ConfigSectionName, TEXT("bCanPreviewSwapAspectRatio"), bCanPreviewSwapAspectRatio, GEditorPerProjectIni))
-	{
-		GConfig->SetBool(*ConfigSectionName, TEXT("bCanPreviewSwapAspectRatio"), false, GEditorPerProjectIni);
-		bCanPreviewSwapAspectRatio = false;
+		return;
 	}
 
-	if (!PreviewOverrideName.IsEmpty())
+	const FUMGDesignerPreviewScreen PreviewScreen = UUMGDesignerEditorSubsystem::Get()->GetDesignerPreviewScreen(WidgetBlueprint);
+	if (Change == EUMGDesignerPreviewScreenChange::SafeZones)
 	{
-		ULevelEditorPlaySettings* PlaySettings = GetMutableDefault<ULevelEditorPlaySettings>();
-		DesignerSafeZoneOverride = PlaySettings->CalculateCustomUnsafeZones(CustomSafeZoneStarts, CustomSafeZoneDimensions, PreviewOverrideName, FVector2D(PreviewWidth, PreviewHeight));
+		// A flip keeps the preview and the size from the resize handle.
+		bSafeZoneFlipped = PreviewScreen.bSafeZonesFlipped;
+		BroadcastDesignerChanged();
 	}
 	else
 	{
-		FSlateApplication::Get().ResetCustomSafeZone();
-		FSlateApplication::Get().GetSafeZoneSize(DesignerSafeZoneOverride, FVector2f(PreviewWidth, PreviewHeight));
+		ShowPreviewScreen(PreviewScreen);
+		// Recreate the preview so PreConstruct fires with the new screen; UpdatePreviewWidget broadcasts the designer change on the next tick.
+		Editor->RefreshPreview();
 	}
-	FMargin SafeZoneRatio = DesignerSafeZoneOverride;
-	SafeZoneRatio.Left /= (PreviewWidth / 2.0f);
-	SafeZoneRatio.Right /= (PreviewWidth / 2.0f);
-	SafeZoneRatio.Bottom /= (PreviewHeight / 2.0f);
-	SafeZoneRatio.Top /= (PreviewHeight / 2.0f);
-	FSlateApplication::Get().OnDebugSafeZoneChanged.Broadcast(SafeZoneRatio, true);
 
+	ResolutionTextFade.Play(this->AsShared());
 }
 
 float SDesignerView::GetPreviewScale() const
@@ -1095,19 +1054,7 @@ void SDesignerView::SetPreviewAreaSize(int32 Width, int32 Height)
 				PreviewWidth = Width;
 				PreviewHeight = Height;
 				PreviewAspectRatio = FString::Printf(TEXT("%d:%d"), Width / GCD, Height / GCD);
-
-				const bool bSaveChanges = false;
-				if (bSaveChanges)
-				{
-					GConfig->SetInt(*ConfigSectionName, TEXT("PreviewWidth"), Width, GEditorPerProjectIni);
-					GConfig->SetInt(*ConfigSectionName, TEXT("PreviewHeight"), Height, GEditorPerProjectIni);
-					GConfig->SetString(*ConfigSectionName, TEXT("PreviewAspectRatio"), *PreviewAspectRatio, GEditorPerProjectIni);
-					GConfig->SetBool(*ConfigSectionName, TEXT("bIsInPortraitMode"), bPreviewIsPortrait, GEditorPerProjectIni);
-					GConfig->SetString(*ConfigSectionName, TEXT("ProfileName"), *PreviewOverrideName, GEditorPerProjectIni);
-					GConfig->SetFloat(*ConfigSectionName, TEXT("ScaleFactor"), ScaleFactor, GEditorPerProjectIni);
-					GConfig->SetBool(*ConfigSectionName, TEXT("bCanPreviewSwapAspectRatio"), bCanPreviewSwapAspectRatio, GEditorPerProjectIni);
-					GConfig->SetBool(*ConfigSectionName, TEXT("bCommonResolutionSelected"), false, GEditorPerProjectIni);
-				}
+				UUMGDesignerEditorSubsystem::Get()->SetDesignerPreviewAreaSize(GetBlueprint(), Width, Height);
 				break;
 			}
 		}
@@ -2277,11 +2224,11 @@ void SDesignerView::DrawSafeZone(const FOnPaintHandlerParams& PaintArgs)
 			ULevelEditorPlaySettings* PlaySettings = GetMutableDefault<ULevelEditorPlaySettings>();
 			if (bSafeZoneFlipped)
 			{
-				DesignerSafeZoneOverride = PlaySettings->FlipCustomUnsafeZones(CustomSafeZoneStarts, CustomSafeZoneDimensions, PreviewOverrideName, FVector2D(PreviewWidth, PreviewHeight));
+				PlaySettings->FlipCustomUnsafeZones(CustomSafeZoneStarts, CustomSafeZoneDimensions, PreviewOverrideName, FVector2D(PreviewWidth, PreviewHeight));
 			}
 			else
 			{
-				DesignerSafeZoneOverride = PlaySettings->CalculateCustomUnsafeZones(CustomSafeZoneStarts, CustomSafeZoneDimensions, PreviewOverrideName, FVector2D(PreviewWidth, PreviewHeight));
+				PlaySettings->CalculateCustomUnsafeZones(CustomSafeZoneStarts, CustomSafeZoneDimensions, PreviewOverrideName, FVector2D(PreviewWidth, PreviewHeight));
 			}
 
 			for (int ZoneIndex = 0; ZoneIndex < CustomSafeZoneStarts.Num(); ZoneIndex++)
@@ -2750,6 +2697,10 @@ void SDesignerView::SwapSafeZoneTypes()
 	if (FDisplayMetrics::GetDebugTitleSafeZoneRatio() < 1.f)
 	{
 		PreviewOverrideName = FString();
+		if (UWidgetBlueprint* Blueprint = GetBlueprint())
+		{
+			UUMGDesignerEditorSubsystem::Get()->HideDesignerPreviewDeviceSafeZone(Blueprint);
+		}
 	}
 }
 
@@ -3532,83 +3483,6 @@ FReply SDesignerView::HandleDPISettingsClicked()
 	return FReply::Handled();
 }
 
-void SDesignerView::HandleOnCommonResolutionSelected(const FPlayScreenResolution InResolution)
-{
-	bSafeZoneFlipped = false;
-	bCanPreviewSwapAspectRatio = InResolution.bCanSwapAspectRatio;
-	WidthReadFromSettings = InResolution.Width;
-	HeightReadFromSettings = InResolution.Height;
-	// Most resolutions (tablets, phones, TVs, etc.) can be stored in either portrait or landscape mode, and may need to be flipped
-	if (bCanPreviewSwapAspectRatio && (bPreviewIsPortrait != (InResolution.Width < InResolution.Height)))
-	{
-		PreviewWidth = InResolution.LogicalHeight;
-		PreviewHeight = InResolution.LogicalWidth;
-	}
-	else
-	{
-		PreviewWidth = InResolution.LogicalWidth;
-		PreviewHeight = InResolution.LogicalHeight;
-	}
-	bPreviewIsPortrait = PreviewWidth < PreviewHeight;
-	PreviewAspectRatio = InResolution.AspectRatio;
-
-	PreviewOverrideName = InResolution.ProfileName;
-
-	ScaleFactor = InResolution.ScaleFactor;
-
-	GConfig->SetInt(*ConfigSectionName, TEXT("PreviewWidth"), PreviewWidth, GEditorPerProjectIni);
-	GConfig->SetInt(*ConfigSectionName, TEXT("PreviewHeight"), PreviewHeight, GEditorPerProjectIni);
-	GConfig->SetString(*ConfigSectionName, TEXT("PreviewAspectRatio"), *PreviewAspectRatio, GEditorPerProjectIni);
-	GConfig->SetBool(*ConfigSectionName, TEXT("bIsInPortraitMode"), bPreviewIsPortrait, GEditorPerProjectIni);
-	GConfig->SetString(*ConfigSectionName, TEXT("ProfileName"), *PreviewOverrideName, GEditorPerProjectIni);
-	GConfig->SetFloat(*ConfigSectionName, TEXT("ScaleFactor"), ScaleFactor, GEditorPerProjectIni);
-	GConfig->SetBool(*ConfigSectionName, TEXT("bCanPreviewSwapAspectRatio"), bCanPreviewSwapAspectRatio, GEditorPerProjectIni);
-	GConfig->SetBool(*ConfigSectionName, TEXT("bCommonResolutionSelected"), true, GEditorPerProjectIni);
-	if (!PreviewOverrideName.IsEmpty())
-	{
-		ULevelEditorPlaySettings* PlayInSettings = GetMutableDefault<ULevelEditorPlaySettings>();
-		DesignerSafeZoneOverride = PlayInSettings->CalculateCustomUnsafeZones(CustomSafeZoneStarts, CustomSafeZoneDimensions, PreviewOverrideName, FVector2D(PreviewWidth, PreviewHeight));
-	}
-	else
-	{
-		FSlateApplication::Get().ResetCustomSafeZone();
-		FSlateApplication::Get().GetSafeZoneSize(DesignerSafeZoneOverride, FVector2f(PreviewWidth, PreviewHeight));
-	}
-	FMargin SafeZoneRatio = DesignerSafeZoneOverride;
-	SafeZoneRatio.Left /= (PreviewWidth / 2.0f);
-	SafeZoneRatio.Right /= (PreviewWidth / 2.0f);
-	SafeZoneRatio.Bottom /= (PreviewHeight / 2.0f);
-	SafeZoneRatio.Top /= (PreviewHeight / 2.0f);
-	FSlateApplication::Get().OnDebugSafeZoneChanged.Broadcast(SafeZoneRatio, true);
-
-	if (UUserWidget* DefaultWidget = GetDefaultWidget())
-	{
-		// If we using custom or desired design time sizes and the user picks a screen size, they must
-		// want to also change the visualization to be custom on screen or desired on screen, doesn't
-		// make sense to change it otherwise as it would have no effect.
-		if (DefaultWidget->DesignSizeMode == EDesignPreviewSizeMode::Custom)
-		{
-			DefaultWidget->DesignSizeMode = EDesignPreviewSizeMode::CustomOnScreen;
-		}
-		else if (DefaultWidget->DesignSizeMode == EDesignPreviewSizeMode::Desired)
-		{
-			DefaultWidget->DesignSizeMode = EDesignPreviewSizeMode::DesiredOnScreen;
-		}
-
-		MarkDesignModifed(/*bRequiresRecompile*/ false);
-	}
-
-	// Recreate the preview widget so PreConstruct fires with the new preview dimensions.
-	// UpdatePreviewWidget (on next Tick) will call BroadcastDesignerChanged once the
-	// new preview and its child widget trees are fully initialized.
-	if (TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin())
-	{
-		Editor->RefreshPreview();
-	}
-
-	ResolutionTextFade.Play(this->AsShared());
-}
-
 bool SDesignerView::HandleIsCommonResolutionSelected(const FPlayScreenResolution InResolution) const
 {
 	// If we're using a custom design time size, none of the other resolutions should appear selected, even if they match.
@@ -3620,32 +3494,15 @@ bool SDesignerView::HandleIsCommonResolutionSelected(const FPlayScreenResolution
 		}
 	}
 
-	int32 TestHeight = InResolution.Height;
-	int32 TestWidth = InResolution.Width;
-
-	// Swap the width and height to test if the preview is currently flipped
-	if ((InResolution.bCanSwapAspectRatio) && (PreviewWidth > PreviewHeight))
-	{
-		TestHeight = InResolution.Width;
-		TestWidth = InResolution.Height;
-	}
-
-	// Compare to the size in the settings
-	const bool bSizeMatches = (((TestWidth == WidthReadFromSettings) && (TestHeight == HeightReadFromSettings))
-		|| (((bCanPreviewSwapAspectRatio && (PreviewWidth > PreviewHeight)) || InResolution.bCanSwapAspectRatio) && (TestHeight == WidthReadFromSettings) && (TestWidth == HeightReadFromSettings))); // flipped to landscape
-
-	if (!PreviewOverrideName.IsEmpty() || !InResolution.ProfileName.IsEmpty())
-	{
-		// Would have the same r.MobileContentScaleFactor and original size
-		return InResolution.ProfileName.Equals(PreviewOverrideName) && bSizeMatches;
-	}
-
-	return bSizeMatches;
+	return UUMGDesignerEditorSubsystem::Get()->IsDesignerPreviewScreenResolution(GetBlueprint(), InResolution);
 }
 
 FUIAction SDesignerView::GetResolutionMenuAction( const FPlayScreenResolution& ScreenResolution )
 {
-	FExecuteAction OnResolutionSelected = FExecuteAction::CreateRaw( this, &SDesignerView::HandleOnCommonResolutionSelected, ScreenResolution );
+	FExecuteAction OnResolutionSelected = FExecuteAction::CreateSPLambda(this, [this, ScreenResolution]()
+	{
+		UUMGDesignerEditorSubsystem::Get()->SetDesignerPreviewScreenResolution(GetBlueprint(), ScreenResolution);
+	});
 	FIsActionChecked OnIsResolutionSelected = FIsActionChecked::CreateRaw( this, &SDesignerView::HandleIsCommonResolutionSelected, ScreenResolution );
 	return FUIAction( OnResolutionSelected, FCanExecuteAction(), OnIsResolutionSelected );
 }
@@ -3674,8 +3531,7 @@ void SDesignerView::OnCustomResolutionWidthChanged(int32 InValue)
 {
 	if ( UUserWidget* DefaultWidget = GetDefaultWidget() )
 	{
-		DefaultWidget->DesignTimeSize.X = InValue;
-		MarkDesignModifed(/*bRequiresRecompile*/ false);
+		UUMGDesignerEditorSubsystem::Get()->SetDesignTimeSize(GetBlueprint(), FVector2D(InValue, DefaultWidget->DesignTimeSize.Y));
 	}
 }
 
@@ -3683,8 +3539,7 @@ void SDesignerView::OnCustomResolutionHeightChanged(int32 InValue)
 {
 	if ( UUserWidget* DefaultWidget = GetDefaultWidget() )
 	{
-		DefaultWidget->DesignTimeSize.Y = InValue;
-		MarkDesignModifed(/*bRequiresRecompile*/ false);
+		UUMGDesignerEditorSubsystem::Get()->SetDesignTimeSize(GetBlueprint(), FVector2D(DefaultWidget->DesignTimeSize.X, InValue));
 	}
 }
 
@@ -3774,8 +3629,7 @@ void SDesignerView::OnScreenFillRuleSelected(EDesignPreviewSizeMode SizeMode)
 {
 	if ( UUserWidget* DefaultWidget = GetDefaultWidget() )
 	{
-		DefaultWidget->DesignSizeMode = SizeMode;
-		MarkDesignModifed(/*bRequiresRecompile*/ false);
+		UUMGDesignerEditorSubsystem::Get()->SetDesignSizeMode(GetBlueprint(), SizeMode);
 	}
 }
 
@@ -3842,104 +3696,19 @@ FReply SDesignerView::HandleZoomToFitClicked()
 
 FReply SDesignerView::HandleSwapAspectRatioClicked()
 {
-	bSafeZoneFlipped = false;
-	// If in default orientation (portrait for table/phone, landscape for monitor/laptop/TV)
-	if ((WidthReadFromSettings < HeightReadFromSettings) == (PreviewWidth < PreviewHeight))
-	{
-		PreviewHeight = WidthReadFromSettings;
-		PreviewWidth = HeightReadFromSettings;
-	}
-	else
-	{
-		PreviewHeight = HeightReadFromSettings;
-		PreviewWidth = WidthReadFromSettings;
-	}
-
-	ULevelEditorPlaySettings* PlayInSettings = GetMutableDefault<ULevelEditorPlaySettings>();
-	const UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(PreviewOverrideName, false);
-
-	// Rescale the swapped sizes that are from the initial settings load
-	if (DeviceProfile)
-	{
-		float TempScaleFactor = 1.0f;
-		PlayInSettings->RescaleForMobilePreview(DeviceProfile, PreviewWidth, PreviewHeight, TempScaleFactor);
-	}
-
-	bPreviewIsPortrait = (PreviewHeight > PreviewWidth);
-	GConfig->SetInt(*ConfigSectionName, TEXT("PreviewWidth"), PreviewWidth, GEditorPerProjectIni);
-	GConfig->SetInt(*ConfigSectionName, TEXT("PreviewHeight"), PreviewHeight, GEditorPerProjectIni);
-	GConfig->SetString(*ConfigSectionName, TEXT("PreviewAspectRatio"), *PreviewAspectRatio, GEditorPerProjectIni);
-	GConfig->SetBool(*ConfigSectionName, TEXT("bIsInPortraitMode"), bPreviewIsPortrait, GEditorPerProjectIni);
-	GConfig->SetString(*ConfigSectionName, TEXT("ProfileName"), *PreviewOverrideName, GEditorPerProjectIni);
-	GConfig->SetFloat(*ConfigSectionName, TEXT("ScaleFactor"), ScaleFactor, GEditorPerProjectIni);
-	GConfig->SetBool(*ConfigSectionName, TEXT("bCanPreviewSwapAspectRatio"), bCanPreviewSwapAspectRatio, GEditorPerProjectIni);
-
-	if (!PreviewOverrideName.IsEmpty())
-	{
-		DesignerSafeZoneOverride = PlayInSettings->CalculateCustomUnsafeZones(CustomSafeZoneStarts, CustomSafeZoneDimensions, PreviewOverrideName, FVector2D(PreviewWidth, PreviewHeight));
-	}
-	else
-	{
-		FSlateApplication::Get().ResetCustomSafeZone();
-		FSlateApplication::Get().GetSafeZoneSize(DesignerSafeZoneOverride, FVector2f(PreviewWidth, PreviewHeight));
-	}
-	FMargin SafeZoneRatio = DesignerSafeZoneOverride;
-	SafeZoneRatio.Left /= (PreviewWidth / 2.0f);
-	SafeZoneRatio.Right /= (PreviewWidth / 2.0f);
-	SafeZoneRatio.Bottom /= (PreviewHeight / 2.0f);
-	SafeZoneRatio.Top /= (PreviewHeight / 2.0f);
-	FSlateApplication::Get().OnDebugSafeZoneChanged.Broadcast(SafeZoneRatio, true);
-
-	if (UUserWidget* DefaultWidget = GetDefaultWidget())
+	if (UUMGDesignerEditorSubsystem::Get()->SwapDesignerPreviewOrientation(GetBlueprint()))
 	{
 		MarkDesignModifed(/*bRequiresRecompile*/ false);
 	}
-
-	// Recreate the preview widget so PreConstruct fires with the new preview dimensions.
-	// UpdatePreviewWidget (on next Tick) will call BroadcastDesignerChanged once the
-	// new preview and its child widget trees are fully initialized.
-	if (TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin())
-	{
-		Editor->RefreshPreview();
-	}
-
-	ResolutionTextFade.Play(this->AsShared());
-
 	return FReply::Handled();
 }
 
 FReply SDesignerView::HandleFlipSafeZonesClicked()
 {
-	if (!PreviewOverrideName.IsEmpty())
-	{
-		ULevelEditorPlaySettings* PlaySettings = GetMutableDefault<ULevelEditorPlaySettings>();
-		if (!bSafeZoneFlipped)
-		{
-			DesignerSafeZoneOverride = PlaySettings->FlipCustomUnsafeZones(CustomSafeZoneStarts, CustomSafeZoneDimensions, PreviewOverrideName, FVector2D(PreviewWidth, PreviewHeight));
-			bSafeZoneFlipped = true;
-		}
-		else
-		{
-			DesignerSafeZoneOverride = PlaySettings->CalculateCustomUnsafeZones(CustomSafeZoneStarts, CustomSafeZoneDimensions, PreviewOverrideName, FVector2D(PreviewWidth, PreviewHeight));
-			bSafeZoneFlipped = false;
-		}
-	}
-
-	FMargin SafeZoneRatio = DesignerSafeZoneOverride;
-	SafeZoneRatio.Left /= (PreviewWidth / 2.0f);
-	SafeZoneRatio.Right /= (PreviewWidth / 2.0f);
-	SafeZoneRatio.Bottom /= (PreviewHeight / 2.0f);
-	SafeZoneRatio.Top /= (PreviewHeight / 2.0f);
-	FSlateApplication::Get().OnDebugSafeZoneChanged.Broadcast(SafeZoneRatio, true);
-
-	if (UUserWidget* DefaultWidget = GetDefaultWidget())
+	if (UUMGDesignerEditorSubsystem::Get()->FlipDesignerPreviewSafeZones(GetBlueprint()))
 	{
 		MarkDesignModifed(/*bRequiresRecompile*/ false);
 	}
-	BroadcastDesignerChanged();
-
-	ResolutionTextFade.Play(this->AsShared());
-
 	return FReply::Handled();
 }
 

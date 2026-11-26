@@ -272,15 +272,7 @@ public:
 		return true;
 	}
 
-	virtual void SetIsVisible(bool IsVisible) override
-	{
-		Item.GetTemplate()->bHiddenInDesigner = !IsVisible;
-
-		if ( UWidget* PreviewWidget = Item.GetPreview() )
-		{
-			PreviewWidget->bHiddenInDesigner = !IsVisible;
-		}
-	}
+	virtual void SetIsVisible(bool IsVisible) override;
 
 	virtual bool CanControlLockedInDesigner() const override
 	{
@@ -298,16 +290,7 @@ public:
 		return false;
 	}
 
-	virtual void SetIsLockedInDesigner(bool NewIsLocked, bool bRecursive) override
-	{
-		FHierarchyModel::SetIsLockedInDesigner(NewIsLocked, bRecursive);
-
-		if(Item.GetTemplate() && Item.GetPreview())
-		{
-			Item.GetTemplate()->SetLockedInDesigner(NewIsLocked);
-			Item.GetPreview()->SetLockedInDesigner(NewIsLocked);
-		}
-	}
+	virtual void SetIsLockedInDesigner(bool NewIsLocked, bool bRecursive) override;
 
 	virtual bool DoesWidgetOverrideFlowDirection() const override
 	{

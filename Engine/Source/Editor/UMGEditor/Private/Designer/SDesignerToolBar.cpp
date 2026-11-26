@@ -16,6 +16,7 @@
 	#include "Styling/AppStyle.h"
 #endif // WITH_EDITOR
 #include "Settings/WidgetDesignerSettings.h"
+#include "UMGDesignerEditorSubsystem.h"
 
 #include "Designer/DesignerCommands.h"
 #include "SViewportToolBarComboMenu.h"
@@ -188,24 +189,17 @@ bool SDesignerToolBar::IsGridSizeChecked(int32 InGridSnapSize)
 
 ECheckBoxState SDesignerToolBar::IsLocalizationPreviewChecked() const
 {
-	return FTextLocalizationManager::Get().IsGameLocalizationPreviewEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return UUMGDesignerEditorSubsystem::Get()->IsLocalizationPreviewEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void SDesignerToolBar::HandleToggleLocalizationPreview(ECheckBoxState InState)
 {
-	if (InState == ECheckBoxState::Checked)
-	{
-		FTextLocalizationManager::Get().EnableGameLocalizationPreview();
-	}
-	else
-	{
-		FTextLocalizationManager::Get().DisableGameLocalizationPreview();
-	}
+	UUMGDesignerEditorSubsystem::Get()->SetLocalizationPreviewEnabled(InState == ECheckBoxState::Checked);
 }
 
 FText SDesignerToolBar::GetLocalizationPreviewLabel() const
 {
-	const FString PreviewGameLanguage = FTextLocalizationManager::Get().GetConfiguredGameLocalizationPreviewLanguage();
+	const FString PreviewGameLanguage = UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguage();
 	return PreviewGameLanguage.IsEmpty() ? LOCTEXT("LocalizationPreviewLanguage_None", "None") : FText::AsCultureInvariant(PreviewGameLanguage);
 }
 
@@ -214,10 +208,14 @@ TSharedRef<SWidget> SDesignerToolBar::FillLocalizationPreviewMenu()
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder LocationGridMenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
 
+	UUMGDesignerEditorSubsystem* DesignerSubsystem = UUMGDesignerEditorSubsystem::Get();
 	TArray<FCultureRef> GameCultures;
+	for (const FString& CultureName : DesignerSubsystem->GetLocalizationPreviewLanguages())
 	{
-		const TArray<FString> LocalizedCultureNames = FTextLocalizationManager::Get().GetLocalizedCultureNames(ELocalizationLoadFlags::Game);
-		GameCultures = FInternationalization::Get().GetAvailableCultures(LocalizedCultureNames, false);
+		if (FCulturePtr GameCulture = FInternationalization::Get().GetCulture(CultureName))
+		{
+			GameCultures.Add(GameCulture.ToSharedRef());
+		}
 	}
 
 	LocationGridMenuBuilder.BeginSection("LocalizationPreviewLanguage", LOCTEXT("LocalizationPreviewLanguage", "Preview Language"));
@@ -226,7 +224,7 @@ TSharedRef<SWidget> SDesignerToolBar::FillLocalizationPreviewMenu()
 		LOCTEXT("LocalizationPreviewLanguage_None_ToolTip", "Clear the active localization preview language"),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateStatic(&SDesignerToolBar::SetLocalizationPreviewLanguage, FString()),
+			FExecuteAction::CreateWeakLambda(DesignerSubsystem, [DesignerSubsystem]() { DesignerSubsystem->SetLocalizationPreviewLanguage(FString()); }),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateStatic(&SDesignerToolBar::IsLocalizationPreviewLanguageChecked, FString())
 		),
@@ -240,7 +238,7 @@ TSharedRef<SWidget> SDesignerToolBar::FillLocalizationPreviewMenu()
 			FText::Format(LOCTEXT("LocalizationPreviewLanguage_ToolTip", "Set the active localization preview language to '{0}'"), FText::AsCultureInvariant(GameCulture->GetName())),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateStatic(&SDesignerToolBar::SetLocalizationPreviewLanguage, GameCulture->GetName()),
+				FExecuteAction::CreateWeakLambda(DesignerSubsystem, [DesignerSubsystem, Culture = GameCulture->GetName()]() { DesignerSubsystem->SetLocalizationPreviewLanguage(Culture); }),
 				FCanExecuteAction(),
 				FIsActionChecked::CreateStatic(&SDesignerToolBar::IsLocalizationPreviewLanguageChecked, GameCulture->GetName())
 			),
@@ -266,16 +264,9 @@ TSharedRef<SWidget> SDesignerToolBar::FillLocalizationPreviewMenu()
 	return LocationGridMenuBuilder.MakeWidget();
 }
 
-void SDesignerToolBar::SetLocalizationPreviewLanguage(FString InCulture)
-{
-	FTextLocalizationManager::Get().ConfigureGameLocalizationPreviewLanguage(InCulture);
-	FTextLocalizationManager::Get().EnableGameLocalizationPreview();
-}
-
 bool SDesignerToolBar::IsLocalizationPreviewLanguageChecked(FString InCulture)
 {
-	const FString PreviewGameLanguage = FTextLocalizationManager::Get().GetConfiguredGameLocalizationPreviewLanguage();
-	return PreviewGameLanguage == InCulture;
+	return UUMGDesignerEditorSubsystem::Get()->GetLocalizationPreviewLanguage() == InCulture;
 }
 
 void SDesignerToolBar::OpenRegionAndLanguageSettings()
