@@ -6,6 +6,7 @@
 #include "LoreSourceControlUtils.h"
 #include "LoreSourceControlTasks.h"
 #include "LoreSourceControlAPI.h"
+#include "LoreSourceControlAPITransient.h"
 #include "LoreSourceControlMetadata.h"
 #include "LoreSourceControlModule.h"
 #include "ISourceControlModule.h"
@@ -168,6 +169,13 @@ bool IsCommitAllowed(
 		{
 			return false;
 		}
+	}
+
+	// Ensure no transient check-ins that aim to leave the workspace untouched are enabled.
+
+	if (LoreSourceControlAPITransient::IsEnabled(InRepositoryRoot))
+	{
+		return false;
 	}
 	
 	return true;

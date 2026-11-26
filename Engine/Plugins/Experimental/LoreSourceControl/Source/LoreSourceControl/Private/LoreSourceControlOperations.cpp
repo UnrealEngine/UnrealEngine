@@ -5,6 +5,7 @@
 #include "LoreSourceControlCached.h"
 #include "LoreSourceControlUtils.h"
 #include "LoreSourceControlAPI.h"
+#include "LoreSourceControlAPITransient.h"
 #include "LoreSourceControlBranchExplorerController.h"
 #include "LoreSourceControlBranchHistoryController.h"
 #include "LoreSourceControlPrivateOperations.h"
@@ -2788,6 +2789,7 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		return OutContext.bCommandSuccessful;
 	}
 
+	bool bCommitTransient = false;
 	bool bCommitSuccessful = false;
 	bool bPushSuccessful = false;
 	bool bReleaseSuccesful = false;
@@ -2844,6 +2846,22 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		}
 
 		Branch = BranchParentId;
+	}
+	else if (LoreSourceControlAPITransient::IsEnabled(InContext.RepositoryRoot))
+	{
+		// Commit but leave the workspace on its revision.
+		{
+			bCommitSuccessful = LoreSourceControlAPITransient::RunCheckIn(InContext.RepositoryRoot, Operation->GetDescription().ToString(), InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, CreatedRevisionId);
+			bCommitTransient = true;
+		}
+
+		// The 'transient check in' command auto pushes.
+		if (bCommitSuccessful)
+		{
+			bPushSuccessful = true;
+		}
+
+		Branch = LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot);
 	}
 	else
 	{
@@ -3012,7 +3030,7 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		}
 	}
 
-	if (bCommitSuccessful)
+	if (bCommitSuccessful && !bCommitTransient)
 	{
 		LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, false);
 	}
