@@ -431,10 +431,12 @@ namespace NiagaraRendererDecalsLocal
 					const uint32 DestinationOffset = uint32(GpuOffset + ComponentIndex) * NumParticles;
 					if (VarInfo.IsHalfType())
 					{
+						check(HalfData);
 						GatherParticleComponent(ParticleData.GetComponentPtrHalf(SourceComponent), Particles, HalfData + DestinationOffset);
 					}
 					else
 					{
+						check(FloatData);
 						GatherParticleComponent(ParticleData.GetComponentPtrFloat(SourceComponent), Particles, FloatData + DestinationOffset);
 					}
 				}
