@@ -275,15 +275,7 @@ FBoxSphereBounds UWaterMeshComponent::CalcBounds(const FTransform& LocalToWorld)
 	{
 		NewBounds = NewBounds.ExpandBy(FVector(FarDistanceMeshExtent, FarDistanceMeshExtent, 0.0f));
 	}
-
-	// Zone bounds are already world-space. Preserve them exactly for rendering; honor other requested transforms for local and input bounds.
-	const FTransform& ComponentTransform = GetComponentTransform();
-	if (LocalToWorld.Equals(ComponentTransform, 0.0))
-	{
-		return NewBounds;
-	}
-
-	return NewBounds.TransformBy(ComponentTransform.ToInverseMatrixWithScale() * LocalToWorld.ToMatrixWithScale());
+	return NewBounds;
 }
 
 static bool IsMaterialUsedWithWater(const UMaterialInterface* InMaterial)

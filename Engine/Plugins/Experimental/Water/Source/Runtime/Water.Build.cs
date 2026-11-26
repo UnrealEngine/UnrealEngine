@@ -8,10 +8,9 @@ public class Water : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "../../Shaders/Shared"));
-
 		PrivateIncludePaths.AddRange(
 			new string[] {
+				System.IO.Path.Combine(ModuleDirectory, "../../Shaders/Shared"),
 				System.IO.Path.Combine(GetModuleDirectory("Renderer"), "Private"),
 			}
 		);
@@ -23,7 +22,6 @@ public class Water : ModuleRules
 				"Engine",
 				"Landmass",
 				"RHI",
-				"RenderCore",
 				"NavigationSystem",
 				"AIModule",
 				"GeometryCore",
@@ -32,6 +30,7 @@ public class Water : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"RenderCore",
 				"Renderer",
 				"NiagaraCore",
 				"Niagara",

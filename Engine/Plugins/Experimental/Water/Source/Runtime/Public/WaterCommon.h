@@ -3,21 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "UObject/ObjectMacros.h"
-
-#include "WaterCommon.generated.h"
-
-UENUM()
-enum class EWaterInputBoundsMode
-{
-	// Values must match the WATER_INPUT_BOUNDS_MODE_* defines in Inputs/WaterInputBounds.ush.
-	Radius = 0,
-	FromActorBounds = 1,
-	// Waves fill the area enclosed by the spline.
-	AreaFromSplineComponent = 2,
-	// Waves form a band along the spline. Per-point Y scale = band width (cm), Z scale = wave scale.
-	RibbonFromSplineComponent = 3,
-};
 
 // Conservative global bounds on wave displacement of the water surface, padding culling bounds so geometry displaced into view is not culled.
 // TODO: Could be derived from inputs in the future.
