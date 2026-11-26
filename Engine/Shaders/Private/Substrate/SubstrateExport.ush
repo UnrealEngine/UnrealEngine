@@ -466,7 +466,7 @@ void PackSubstrateOut(
 					// depending if the light will be processed or not by SSS postprocess
 					if (bSubstrateSubsurfaceEnable)
 					{
-						OutScatteredPrecomputedLuminance = PrecomputedLighting;
+						OutScatteredPrecomputedLuminance += PrecomputedLighting;
 					}
 					else
 					{
