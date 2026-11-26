@@ -124,6 +124,10 @@ namespace
 		Result.bStartPenetrating = Hit->bStartPenetrating;
 		Result.Actor = Hit->HitObjectHandle.GetManagingActor();
 		Result.Component = Hit->GetComponent();
+		if (Result.Component == nullptr)
+		{
+			Result.PhysicsObjectOwner = Hit->PhysicsObjectOwner.Get();
+		}
 		Result.Location = Hit->ImpactPoint;
 		Result.Normal = Hit->ImpactNormal;
 		return Result;

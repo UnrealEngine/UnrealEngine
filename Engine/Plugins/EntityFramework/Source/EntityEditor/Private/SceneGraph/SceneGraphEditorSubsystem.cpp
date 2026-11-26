@@ -262,6 +262,26 @@ TArray<FSceneGraphEntityComponentInfo> USceneGraphEditorSubsystem::GetComponents
 	return Out;
 }
 
+FSceneGraphEntityInfo USceneGraphEditorSubsystem::GetEntityForComponent(UBaseComponent* Component) const
+{
+	using namespace UE::SceneGraphScripting;
+
+	if (!Component)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No component was provided."));
+		return FSceneGraphEntityInfo();
+	}
+	verse::component* VerseComponent = Cast<verse::component>(Component);
+	// A removed component keeps pointing at the entity it was removed from.
+	verse::entity* Entity = IsValid(VerseComponent) && VerseComponent->IsInEntity() ? VerseComponent->GetEntity() : nullptr;
+	if (!Entity)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a component attached to a Verse Scene Graph entity."), *Component->GetPathName()));
+		return FSceneGraphEntityInfo();
+	}
+	return MakeEntityInfo(Entity);
+}
+
 FSceneGraphClassList USceneGraphEditorSubsystem::ListEntityClasses(const FString& NameFilter, int32 MaxResults) const
 {
 	return UE::SceneGraphScripting::ListSceneGraphClasses(verse::entity::StaticClass(), NameFilter, MaxResults);

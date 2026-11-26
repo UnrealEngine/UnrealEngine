@@ -113,6 +113,10 @@ struct FTraceWorldHit
 	UPROPERTY()
 	TObjectPtr<UPrimitiveComponent> Component = nullptr;
 
+	/** The object that owns the hit physics body when the hit has no Component, such as a Scene Graph entity's component. */
+	UPROPERTY()
+	TObjectPtr<UObject> PhysicsObjectOwner = nullptr;
+
 	/** The point of contact on the hit surface in world space. */
 	UPROPERTY()
 	FVector Location = FVector::ZeroVector;

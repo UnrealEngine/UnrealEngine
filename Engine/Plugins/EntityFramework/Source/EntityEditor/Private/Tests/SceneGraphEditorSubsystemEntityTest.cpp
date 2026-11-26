@@ -607,6 +607,37 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 		});
 	});
 
+	Describe(TEXT("GetEntityForComponent"), [this]()
+	{
+		It(TEXT("Returns the entity a component is attached to"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			TArray<FSceneGraphEntityComponentInfo> Components;
+			RaisedErrors->CaptureErrorsIn([this, &Components, Entity]() { Components = Subsystem->GetComponents(Entity); });
+			ExpectNoException();
+			if (!TestFalse(TEXT("The scratch entity carries a component"), Components.IsEmpty()))
+			{
+				return;
+			}
+			UBaseComponent* Component = Components[0].Component.Get();
+			FSceneGraphEntityInfo Info;
+			RaisedErrors->CaptureErrorsIn([this, &Info, Component]() { Info = Subsystem->GetEntityForComponent(Component); });
+			ExpectNoException();
+			TestSamePtr(TEXT("The component's entity is returned"), Info.Entity.Get(), Entity);
+		});
+
+		It(TEXT("Raises on a null component"), [this]()
+		{
+			ExpectRaise(TEXT("No component was provided"), [this]() { Subsystem->GetEntityForComponent(nullptr); });
+		});
+	});
+
 	Describe(TEXT("ListComponentClasses"), [this]()
 	{
 		It(TEXT("Lists concrete component classes, including the built-in transform component"), [this]()

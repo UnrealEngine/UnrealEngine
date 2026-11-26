@@ -92,6 +92,15 @@ public:
 	TArray<FSceneGraphEntityComponentInfo> GetComponents(UBaseEntity* Entity) const;
 
 	/**
+	 * Get the Verse entity a component is attached to.
+	 *
+	 * @param Component The target component, such as the PhysicsObjectOwner of a LevelToolset.TraceWorld or SweepWorld hit.
+	 * @return The entity the component is attached to.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FSceneGraphEntityInfo GetEntityForComponent(UBaseComponent* Component) const;
+
+	/**
 	 * List the concrete Verse entity classes that can be instantiated (verse::entity subclasses),
 	 * optionally filtered. Covers loaded classes (including a just-built, unsaved Verse class), unloaded
 	 * prefab classes, and verse::entity itself. Loaded classes the editor does not offer are omitted.
