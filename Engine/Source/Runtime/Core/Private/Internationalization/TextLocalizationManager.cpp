@@ -68,6 +68,23 @@ static FAutoConsoleVariableRef CVarAsyncLoadLocalizationDataOnLanguageChange(TEX
 static bool AlwaysLoadNativeLocalizationDataDuringInitialization = false;
 static FAutoConsoleVariableRef CVarAlwaysLoadNativeLocalizationDataDuringInitialization(TEXT("Localization.AlwaysLoadNativeLocalizationDataDuringInitialization"), AlwaysLoadNativeLocalizationDataDuringInitialization, TEXT("True to load the native localization data during initialization, even if we're not starting in the native language. This ensures that all gathered text will load some localization data, even if not fully translated."));
 
+/**
+ * For products that must never show the native culture (eg, a product only ever shown in one non-native language): without the native
+ * localization data, a text that has no translation for the current language shows the missing translation placeholder, if there's one (see
+ * FTextLocalizationManager::GetMissingTranslationDisplayString), instead of its native (source) string.
+ * Note: Texts that aren't localized (eg, FText::FromString, FText::AsCultureInvariant, INVTEXT) have no localization key, so they're unaffected.
+ * Note: Changing these at runtime takes effect the next time the localization data is refreshed (eg, on a language change).
+ * Note: Neither applies in the editor, unless it shows the game localization (eg, the game localization preview), as authors need the native text.
+ */
+static bool bLoadNativeLocalizationData = true;
+/** The CVar's value, for any thread: the localization data loads asynchronously, whereas the CVar writes its bool on the thread that sets it */
+static std::atomic<bool> bLoadNativeLocalizationDataAnyThread{ true };
+static FAutoConsoleVariableRef CVarLoadNativeLocalizationData(TEXT("Localization.LoadNativeLocalizationData"), bLoadNativeLocalizationData, TEXT("True to load the native localization data, which texts fall back to when they have no translation for the current language (default). False to never load it (including the native fallback of polyglot data), so that a text with no translation shows the missing translation placeholder (MissingTranslationPlaceholder in the game config's [Internationalization] section), or else its source string."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		bLoadNativeLocalizationDataAnyThread = InVariable->GetBool();
+	}));
+
 #if WITH_EDITOR
 static bool ForceLoadGameLocalizationInEditor = false;
 static FAutoConsoleVariableRef CVarForceLoadGameLocalizationInEditor(TEXT("Localization.ForceLoadGameLocalizationInEditor"), ForceLoadGameLocalizationInEditor, TEXT("True to force load game localization data in an editor"));
@@ -528,6 +545,10 @@ void InitEngineTextLocalization()
 	// to refresh anything that was cached before it was ready
 	FInternationalization::Get().RefreshCultureDisplayNames(FInternationalization::Get().GetCurrentLanguage()->GetPrioritizedParentCultureNames());
 
+	// The game's missing translation placeholder (see GetMissingTranslationDisplayString), so that it's already set for any text shown before the
+	// game localization is initialized (eg, an early startup screen). InitGameTextLocalization reads it again, as the game may patch in new config.
+	FTextLocalizationManager::Get().RefreshMissingTranslationPlaceholderConfig();
+
 	ELocalizationLoadFlags LocLoadFlags = ELocalizationLoadFlags::None;
 	LocLoadFlags |= (WITH_EDITOR ? ELocalizationLoadFlags::Editor : ELocalizationLoadFlags::None);
 	LocLoadFlags |= ELocalizationLoadFlags::Engine;
@@ -585,6 +606,9 @@ void InitGameTextLocalization()
 	// Refresh the cached config data before applying the default culture, as the game may have patched in new config data since the cache was built
 	FInternationalization::Get().RefreshCachedConfigData();
 
+	// The game's missing translation placeholder (see GetMissingTranslationDisplayString)
+	FTextLocalizationManager::Get().RefreshMissingTranslationPlaceholderConfig();
+
 	// Setting InitializedFlags to None ensures we don't pick up the culture change
 	// notification if ApplyDefaultCultureSettings changes the default culture
 	const FString PreviousLanguage = FInternationalization::Get().GetCurrentLanguage()->GetName();
@@ -600,12 +624,17 @@ void InitGameTextLocalization()
 
 	ELocalizationLoadFlags LocLoadFlags = ELocalizationLoadFlags::Game;
 	LocLoadFlags |= TextLocalizationManager::AlwaysLoadNativeLocalizationDataDuringInitialization ? ELocalizationLoadFlags::Native : ELocalizationLoadFlags::None;
-	if (PreviousLanguage != CurrentLanguage)
+	const bool bLanguageChanged = PreviousLanguage != CurrentLanguage;
+	if (bLanguageChanged)
 	{
-		// If the active language changed, then we also need to reload the Engine and Additional localization data 
+		// If the active language changed, then we also need to reload the Engine and Additional localization data
 		// too, as this wouldn't have happened when the culture changed above due to the InitializedFlags guard
+		// (and the Editor data, like InitEngineTextLocalization, so that this reloads every category, which makes it a full refresh: without the
+		// native localization data, that removes the previous language's entries that the new language doesn't have)
+		LocLoadFlags |= (WITH_EDITOR ? ELocalizationLoadFlags::Editor : ELocalizationLoadFlags::None);
 		LocLoadFlags |= ELocalizationLoadFlags::Engine;
 		LocLoadFlags |= ELocalizationLoadFlags::Additional;
+		LocLoadFlags |= ELocalizationLoadFlags::FullRefresh;
 	}
 
 	FTextLocalizationManager::Get().CacheLocalizedLanguageName(LocLoadFlags);
@@ -710,6 +739,95 @@ bool FTextLocalizationManager::IsDisplayStringSupportEnabled()
 		break;
 	}
 	return true;
+}
+
+bool ILocalizedTextSource::IsNativeLocalizationDataEnabled(const ELocalizationLoadFlags InLoadFlags)
+{
+	// The manager only adds ForceLocalizedGame in the editor when it shows the game localization (eg, the game localization preview)
+	if (GIsEditor && !EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::ForceLocalizedGame))
+	{
+		return true;
+	}
+	return TextLocalizationManager::bLoadNativeLocalizationDataAnyThread;
+}
+
+bool FTextLocalizationManager::ShouldLoadNativeLocalizationData()
+{
+	return ILocalizedTextSource::IsNativeLocalizationDataEnabled(Get().ShouldForceLoadGameLocalization() ? ELocalizationLoadFlags::ForceLocalizedGame : ELocalizationLoadFlags::None);
+}
+
+FTextConstDisplayStringPtr FTextLocalizationManager::GetMissingTranslationDisplayString() const
+{
+	// Not in the editor, unless it shows the game localization (eg, the game localization preview), as authors need the native text
+	if (GIsEditor && !ShouldForceLoadGameLocalization())
+	{
+		return nullptr;
+	}
+
+	// Nor before the engine localization data is loaded: no text has a live table entry yet, so they'd all show the placeholder (or its source
+	// text, as its translation isn't loaded either), and eg, an early error message would lose its own text
+	if (!EnumHasAnyFlags(InitializedFlags.load(), ETextLocalizationManagerInitializedFlags::Engine))
+	{
+		return nullptr;
+	}
+
+	FReadScopeLock ScopeLock(MissingTranslationPlaceholderRW);
+
+	if (!MissingTranslationPlaceholderSourceString)
+	{
+		return nullptr;
+	}
+
+	// The placeholder's translation for the current language, else its source text
+	// Note: This doesn't go through GetDisplayString, so that an untranslated placeholder doesn't look for a placeholder for itself
+	// Note: A placeholder without a key (eg, a culture invariant text) is used as is in every language
+	if (!MissingTranslationPlaceholderTextId.IsEmpty())
+	{
+		if (FTextConstDisplayStringPtr DisplayString = FindDisplayString_Internal(MissingTranslationPlaceholderTextId, *MissingTranslationPlaceholderSourceString))
+		{
+			return DisplayString;
+		}
+	}
+	return MissingTranslationPlaceholderSourceString;
+}
+
+void FTextLocalizationManager::RefreshMissingTranslationPlaceholderConfig()
+{
+	// A localizable text (eg, MissingTranslationPlaceholder=NSLOCTEXT("Localization", "MissingTranslationPlaceholder", "..."), which is gathered
+	// and translated like any other text), so that each language can have its own placeholder
+	FTextId NewTextId;
+	FTextConstDisplayStringPtr NewSourceString;
+	{
+		FText PlaceholderText;
+		if (GConfig && GConfig->GetText(TEXT("Internationalization"), TEXT("MissingTranslationPlaceholder"), PlaceholderText, GGameIni) && !PlaceholderText.IsEmpty())
+		{
+			const FString& PlaceholderSourceString = FTextInspector::GetSourceStringRef(PlaceholderText);
+			if (!PlaceholderSourceString.IsEmpty())
+			{
+				NewTextId = FTextInspector::GetTextId(PlaceholderText);
+				NewSourceString = MakeTextDisplayString(CopyTemp(PlaceholderSourceString));
+			}
+		}
+	}
+
+	bool bPlaceholderChanged = false;
+	{
+		FWriteScopeLock ScopeLock(MissingTranslationPlaceholderRW);
+
+		const bool bSourceChanged = NewSourceString.IsValid() != MissingTranslationPlaceholderSourceString.IsValid()
+			|| (NewSourceString && !NewSourceString->Equals(*MissingTranslationPlaceholderSourceString, ESearchCase::CaseSensitive));
+		bPlaceholderChanged = bSourceChanged || NewTextId != MissingTranslationPlaceholderTextId;
+
+		MissingTranslationPlaceholderTextId = NewTextId;
+		MissingTranslationPlaceholderSourceString = MoveTemp(NewSourceString);
+	}
+
+	// The texts keep their display string until the text revision changes, so dirty it for them to show the new placeholder (there's nothing to
+	// update before the localization is initialized)
+	if (bPlaceholderChanged && IsInitialized())
+	{
+		DirtyTextRevision();
+	}
 }
 
 FTextLocalizationManager::FTextLocalizationManager()
@@ -962,7 +1080,10 @@ void FTextLocalizationManager::RegisterPolyglotTextData(TArrayView<const FPolygl
 
 	if (InAddDisplayStrings)
 	{
-		auto GetLocalizedStringForPolyglotData = [this](const FPolyglotTextData& PolyglotTextData, FString& OutLocalizedString) -> bool
+		// Read once, so that every polyglot text is added with the same policy
+		const bool bNativeLocalizationDataEnabled = ShouldLoadNativeLocalizationData();
+
+		auto GetLocalizedStringForPolyglotData = [this, bNativeLocalizationDataEnabled](const FPolyglotTextData& PolyglotTextData, FString& OutLocalizedString) -> bool
 		{
 			// Work out which culture to use - this is typically the current language unless we're in the 
 			// editor where the game localization preview affects the language we use for game text
@@ -985,9 +1106,10 @@ void FTextLocalizationManager::RegisterPolyglotTextData(TArrayView<const FPolygl
 				CultureName = FInternationalization::Get().GetCurrentLanguage()->GetName();
 			}
 
+			TArray<FString> PrioritizedCultureNames;
 			if (!CultureName.IsEmpty())
 			{
-				const TArray<FString> PrioritizedCultureNames = FInternationalization::Get().GetPrioritizedCultureNames(CultureName);
+				PrioritizedCultureNames = FInternationalization::Get().GetPrioritizedCultureNames(CultureName);
 				for (const FString& PrioritizedCultureName : PrioritizedCultureNames)
 				{
 					if (PolyglotTextData.GetLocalizedString(PrioritizedCultureName, OutLocalizedString))
@@ -997,7 +1119,11 @@ void FTextLocalizationManager::RegisterPolyglotTextData(TArrayView<const FPolygl
 				}
 			}
 
-			if (PolyglotTextData.IsMinimalPatch())
+			// Without the native localization data, a polyglot text with no translation has no display string either, like a minimal patch, so that
+			// it shows the missing translation placeholder of the language it's displayed in (see FPolyglotTextData::CacheText), unless its native
+			// culture is one of the cultures checked: its native string is then the text of that culture (see FPolyglotTextSource)
+			if (PolyglotTextData.IsMinimalPatch()
+				|| (!bNativeLocalizationDataEnabled && !PrioritizedCultureNames.Contains(PolyglotTextData.ResolveNativeCulture())))
 			{
 				return false;
 			}
@@ -1007,6 +1133,7 @@ void FTextLocalizationManager::RegisterPolyglotTextData(TArrayView<const FPolygl
 		};
 
 		FTextLocalizationResource TextLocalizationResource;
+		TArray<FTextId> UntranslatedTextIds;
 		for (const FPolyglotTextData& PolyglotTextData : InPolyglotTextDataArray)
 		{
 			if (!PolyglotTextData.IsValid())
@@ -1025,6 +1152,34 @@ void FTextLocalizationManager::RegisterPolyglotTextData(TArrayView<const FPolygl
 					0
 					);
 			}
+			else if (!PolyglotTextData.IsMinimalPatch() && !bNativeLocalizationDataEnabled)
+			{
+				UntranslatedTextIds.Emplace(FTextKey(*PolyglotTextData.GetNamespace()), FTextKey(*PolyglotTextData.GetKey()));
+			}
+		}
+
+		// Without the native localization data, polyglot data that no longer has a translation for the current language (eg, re-registered by a
+		// hotfix) adds nothing, so remove the entry that a previous registration of it added, rather than keep showing its old translation (the
+		// native data would otherwise replace it): only an entry that isn't from a LocRes, as a full refresh would still load a LocRes translation
+		bool bRemovedUntranslatedEntries = false;
+		if (UntranslatedTextIds.Num() > 0)
+		{
+			FWriteScopeLock ScopeLock(DisplayStringTableRW);
+
+			for (const FTextId& UntranslatedTextId : UntranslatedTextIds)
+			{
+				const FDisplayStringEntry* LiveEntry = DisplayStringLookupTable.Find(UntranslatedTextId);
+				if (LiveEntry && LiveEntry->LocalizationTargetPathId == INDEX_NONE)
+				{
+					DisplayStringLookupTable.Remove(UntranslatedTextId);
+					bRemovedUntranslatedEntries = true;
+				}
+			}
+		}
+		if (bRemovedUntranslatedEntries && TextLocalizationResource.IsEmpty())
+		{
+			// Otherwise UpdateLiveTable dirties it below
+			DirtyTextRevision();
 		}
 
 		if (!TextLocalizationResource.IsEmpty())
@@ -1147,6 +1302,18 @@ FTextConstDisplayStringPtr FTextLocalizationManager::GetDisplayString(const FTex
 	}
 #endif
 
+	// No translation for the current language: show the placeholder instead of the source string, if there's one (an empty source has nothing
+	// to translate, so it stays empty)
+	// Note: Each text gets its own copy of the placeholder, as FText::IdenticalTo treats two texts that share a display string as identical, so
+	// sharing one would make every text with no translation identical to every other (eg, Slate attributes would skip changing between them)
+	if (!SourceString.IsEmpty())
+	{
+		if (FTextConstDisplayStringPtr MissingTranslationDisplayString = GetMissingTranslationDisplayString())
+		{
+			return MakeTextDisplayString(CopyTemp(*MissingTranslationDisplayString));
+		}
+	}
+
 	return nullptr;
 }
 
@@ -1250,6 +1417,7 @@ void FTextLocalizationManager::RefreshResources(TUniqueFunction<void()>&& Notifi
 	LocLoadFlags |= ELocalizationLoadFlags::Engine;
 	LocLoadFlags |= ELocalizationLoadFlags::Native;
 	LocLoadFlags |= ELocalizationLoadFlags::Additional;
+	LocLoadFlags |= ELocalizationLoadFlags::FullRefresh;
 
 	CacheLocalizedLanguageName(LocLoadFlags);
 
@@ -1512,6 +1680,9 @@ void FTextLocalizationManager::LoadLocalizationResourcesForPrioritizedCultures_S
 	{
 		FUpdateLiveTableOptions UpdateOptions;
 		UpdateOptions.bReplaceExisting = !EnumHasAnyFlags(FinalLocLoadFlags, ELocalizationLoadFlags::SkipExisting);
+		// The native data has an entry for every text, so a full refresh with it replaces every entry: without it, the texts with no translation
+		// for the new language would keep the previous language's, so they're removed instead (to show the missing translation placeholder)
+		UpdateOptions.bRemoveMissing = EnumHasAnyFlags(FinalLocLoadFlags, ELocalizationLoadFlags::FullRefresh) && UpdateOptions.bReplaceExisting && !ILocalizedTextSource::ShouldLoadNative(FinalLocLoadFlags);
 
 		UpdateLiveTable(MoveTemp(TextLocalizationResource), UpdateOptions);
 	}
@@ -1540,6 +1711,10 @@ void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Syn
 		return;
 	}
 
+	// Like LoadLocalizationResourcesForPrioritizedCultures_Sync, so that the text sources know when the editor shows the game localization (eg,
+	// to leave out the native localization data in the game localization preview, see ILocalizedTextSource::IsNativeLocalizationDataEnabled)
+	const ELocalizationLoadFlags FinalLocLoadFlags = LocLoadFlags | (ShouldForceLoadGameLocalization() ? ELocalizationLoadFlags::ForceLocalizedGame : ELocalizationLoadFlags::None);
+
 	// Load the resources from each localization target
 	FTextLocalizationResource TextLocalizationResource;
 	for (const FString& LocalizationTargetPath : LocalizationTargetPaths)
@@ -1548,7 +1723,7 @@ void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Syn
 	}
 	{
 		LLM_SCOPE_BYNAME(TEXT("Localization/DisplayStrings"));
-		LocResTextSource->LoadLocalizedResourcesFromPaths(LocalizationTargetPaths, LocalizationTargetPaths, TArrayView<FString>(), LocLoadFlags, PrioritizedCultureNames, TextLocalizationResource, TextLocalizationResource, OutLoadedLocalizationPaths);
+		LocResTextSource->LoadLocalizedResourcesFromPaths(LocalizationTargetPaths, LocalizationTargetPaths, TArrayView<FString>(), FinalLocLoadFlags, PrioritizedCultureNames, TextLocalizationResource, TextLocalizationResource, OutLoadedLocalizationPaths);
 	}
 
 	// Allow any higher priority text sources to override the additional text loaded (eg, to allow polyglot hot-fixes to take priority)
@@ -1569,7 +1744,7 @@ void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Syn
 			LLM_SCOPE_BYNAME(TEXT("Localization/DisplayStrings"));
 			for (const FTextId& NewTextId : NewTextIds)
 			{
-				if (LocalizedTextSource->QueryLocalizedResource(LocLoadFlags, PrioritizedCultureNames, NewTextId, TextLocalizationResource, TextLocalizationResource) == EQueryLocalizedResourceResult::NotImplemented)
+				if (LocalizedTextSource->QueryLocalizedResource(FinalLocLoadFlags, PrioritizedCultureNames, NewTextId, TextLocalizationResource, TextLocalizationResource) == EQueryLocalizedResourceResult::NotImplemented)
 				{
 					bNeedsFullRefresh = true;
 					break;
@@ -1707,8 +1882,8 @@ void FTextLocalizationManager::UpdateLiveTable(FTextLocalizationResource&& TextL
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextLocalizationManager::UpdateLiveTable);
 	LLM_SCOPE_BYNAME(TEXT("Localization/DisplayStrings"));
 
-	// Nothing to do?
-	if (!FTextLocalizationManager::IsDisplayStringSupportEnabled() || TextLocalizationResource.IsEmpty())
+	// Nothing to do? (new data without any entry still removes the existing ones, when asked to)
+	if (!FTextLocalizationManager::IsDisplayStringSupportEnabled() || (TextLocalizationResource.IsEmpty() && !UpdateOptions.bRemoveMissing))
 	{
 		return;
 	}
@@ -1716,6 +1891,19 @@ void FTextLocalizationManager::UpdateLiveTable(FTextLocalizationResource&& TextL
 	// Lock while updating the tables
 	{
 		FWriteScopeLock ScopeLock(DisplayStringTableRW);
+
+		// Remove the entries that the new data doesn't have (see FUpdateLiveTableOptions::bRemoveMissing)
+		if (UpdateOptions.bRemoveMissing)
+		{
+			for (auto It = DisplayStringLookupTable.CreateIterator(); It; ++It)
+			{
+				if (!TextLocalizationResource.Entries.Contains(It.Key()))
+				{
+					DisplayStringsByLocalizationTargetId.TrackTextId(It.Value().LocalizationTargetPathId, INDEX_NONE, It.Key());
+					It.RemoveCurrent();
+				}
+			}
+		}
 
 		DisplayStringLookupTable.Reserve(TextLocalizationResource.Entries.Num());
 

@@ -72,6 +72,12 @@ enum class ELocalizationLoadFlags : uint8
 	 * @note Not useful when performing a full update, but has utility when patching in new untrusted localization data (eg, loading UGC localization data over the base localization data)
 	 */
 	SkipExisting = 1<<6,
+
+	/**
+	 * This load replaces every category of localization data (eg, a language change), rather than adding to it
+	 * @note Without the native localization data (see ILocalizedTextSource::ShouldLoadNative), the live table entries that the new data doesn't have are then removed, as they're from the previous language
+	 */
+	FullRefresh = 1<<7,
 };
 ENUM_CLASS_FLAGS(ELocalizationLoadFlags);
 

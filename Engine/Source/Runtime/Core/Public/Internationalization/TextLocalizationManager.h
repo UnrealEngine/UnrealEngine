@@ -143,6 +143,32 @@ public:
 
 	static CORE_API bool IsDisplayStringSupportEnabled();
 
+	/**
+	 * Should the native localization data be loaded? A text with no translation for the current language falls back to it (and polyglot data to
+	 * its native string). False when Localization.LoadNativeLocalizationData is false, for products that must never show the native culture,
+	 * except in the editor outside the game localization preview, where authors need the native text.
+	 * This is ILocalizedTextSource::IsNativeLocalizationDataEnabled for the current environment, for code that has no load flags.
+	 */
+	static CORE_API bool ShouldLoadNativeLocalizationData();
+
+	/**
+	 * Get the display string that a localized text shows when it has no translation for the current language, instead of its source string, or
+	 * null to show its source string. It's the localizable MissingTranslationPlaceholder text of the game config's [Internationalization]
+	 * section (see RefreshMissingTranslationPlaceholderConfig), in the current language (or its source text if it isn't translated). Never set in
+	 * the editor outside the game localization preview, nor before the engine localization data is loaded (a text has no live table entry yet, so
+	 * eg, an early error message keeps its source text).
+	 * Note: The returned instance is shared, so a text must not use it as its own display string (see FText::IdenticalTo): GetDisplayString
+	 * gives each text a copy.
+	 */
+	CORE_API FTextConstDisplayStringPtr GetMissingTranslationDisplayString() const;
+
+	/**
+	 * Read the missing translation placeholder from the game config again (see GetMissingTranslationDisplayString), eg, after a hotfix changed it
+	 * (or for a test). The localization initialization already reads it, for the engine's, then again for the game's. When it changes, this
+	 * dirties the text revision, so that the texts show the new one. Call it from the game thread.
+	 */
+	CORE_API void RefreshMissingTranslationPlaceholderConfig();
+
 	CORE_API void DumpMemoryInfo() const;
 	CORE_API void CompactDataStructures();
 
@@ -392,6 +418,8 @@ private:
 
 		bool bDirtyTextRevision = true;
 		bool bReplaceExisting = true;
+		/** Remove the existing entries that aren't in the new data (eg, ELocalizationLoadFlags::FullRefresh without the native data, which would otherwise replace them all) */
+		bool bRemoveMissing = false;
 	};
 
 	/** Updates display string entries and adds new display string entries. */
@@ -417,6 +445,15 @@ private:
 
 	/** The polyglot text source (this is also added to LocalizedTextSources, but we keep a pointer to it directly so we can add new polyglot data to it at runtime) */
 	TSharedPtr<class FPolyglotTextSource> PolyglotTextSource;
+
+	/**
+	 * The localizable missing translation placeholder of the game config (see RefreshMissingTranslationPlaceholderConfig): its ID and source
+	 * string, to find its translation. The source string is also what's shown when it isn't translated, so it's kept as a display string (null
+	 * without a placeholder)
+	 */
+	mutable FRWLock MissingTranslationPlaceholderRW;
+	FTextId MissingTranslationPlaceholderTextId;
+	FTextConstDisplayStringPtr MissingTranslationPlaceholderSourceString;
 
 	/** Thread-safe localization task pipe - all jobs are chained and run in sequence */
 	TPimplPtr<UE::Tasks::FPipe> AsyncLocalizationTaskPipe;

@@ -82,7 +82,10 @@ void FPolyglotTextSource::AddPolyglotDataToResource(const FPolyglotTextData& InP
 		return false;
 	};
 
-	auto GetLocalizedStringForPolyglotData = [&InPolyglotTextData](TArrayView<const FString> InCulturesToCheck, FString& OutLocalizedString, int32* OutLocalizedPriority = nullptr) -> bool
+	// Read once, so that the native and localized resources are added with the same policy
+	const bool bNativeLocalizationDataEnabled = IsNativeLocalizationDataEnabled(InLoadFlags);
+
+	auto GetLocalizedStringForPolyglotData = [&InPolyglotTextData, bNativeLocalizationDataEnabled](TArrayView<const FString> InCulturesToCheck, FString& OutLocalizedString, int32* OutLocalizedPriority = nullptr) -> bool
 	{
 		for (int32 CultureIndex = 0; CultureIndex < InCulturesToCheck.Num(); ++CultureIndex)
 		{
@@ -98,7 +101,12 @@ void FPolyglotTextSource::AddPolyglotDataToResource(const FPolyglotTextData& InP
 			}
 		}
 
-		if (InPolyglotTextData.IsMinimalPatch())
+		// Without the native localization data, a text with no translation has no localized string either, like a minimal patch, so that it shows
+		// the missing translation placeholder of the language it's displayed in (see FPolyglotTextData::CacheText), unless the native culture of
+		// the polyglot data is one of the cultures checked: unlike the product's native culture, it can be one that's shown, and its native string
+		// is then the text of that culture rather than a missing translation
+		if (InPolyglotTextData.IsMinimalPatch()
+			|| (!bNativeLocalizationDataEnabled && !InCulturesToCheck.Contains(InPolyglotTextData.ResolveNativeCulture())))
 		{
 			return false;
 		}

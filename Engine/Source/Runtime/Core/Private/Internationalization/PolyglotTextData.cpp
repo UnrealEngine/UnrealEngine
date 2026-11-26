@@ -186,7 +186,17 @@ void FPolyglotTextData::CacheText(FText* OutFailureReason)
 		FTextLocalizationManager::Get().RegisterPolyglotTextData(*this);
 		if (!FText::FindTextInLiveTable_Advanced(Namespace, Key, CachedText, &NativeString))
 		{
-			ClearCache();
+			if (!IsMinimalPatch() && !FTextLocalizationManager::ShouldLoadNativeLocalizationData())
+			{
+				// Without the native localization data, a text with no translation has no live table entry (see FPolyglotTextSource), so it's
+				// still a localized text, which shows the missing translation placeholder of the language it's displayed in (see
+				// FTextLocalizationManager::GetMissingTranslationDisplayString), or its native string
+				CachedText = FText::AsLocalizable_Advanced(Namespace, Key, NativeString);
+			}
+			else
+			{
+				ClearCache();
+			}
 		}
 	}
 	else

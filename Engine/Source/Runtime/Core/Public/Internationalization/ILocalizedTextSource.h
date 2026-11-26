@@ -52,10 +52,19 @@ public:
 		return EQueryLocalizedResourceResult::NotImplemented;
 	}
 
+	/**
+	 * Can the native localization data be used, based on the given load flags and environment? When false, a text with no translation for the
+	 * requested cultures doesn't fall back to its native translation (Localization.LoadNativeLocalizationData, for products that must never show
+	 * the native culture). Always true in the editor, except when it shows the game localization (ForceLocalizedGame, eg, the game localization
+	 * preview), as authors need the native text.
+	 * Note: This doesn't test ELocalizationLoadFlags::Native, as it also applies to native fallbacks that go in the localized resource (eg, polyglot data).
+	 */
+	static CORE_API bool IsNativeLocalizationDataEnabled(const ELocalizationLoadFlags InLoadFlags);
+
 	/** Should we load native data based on the given load flags and environment? */
 	static UE_FORCEINLINE_HINT bool ShouldLoadNative(const ELocalizationLoadFlags InLoadFlags)
 	{
-		return EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::Native);
+		return EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::Native) && IsNativeLocalizationDataEnabled(InLoadFlags);
 	}
 
 	/** Should we load editor data based on the given load flags and environment? */
