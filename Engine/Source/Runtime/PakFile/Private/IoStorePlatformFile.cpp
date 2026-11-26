@@ -2007,6 +2007,9 @@ bool FIoStorePlatformFile::UnmountContainer(const FString& Path)
 	{
 		UE_LOGF(LogPakFile, Log, "Unmounting container '%ls'", *Path);
 
+		// Pairs with the OnPakFileMounted2 broadcast in MountContainer, so listeners such as the shader library close what they opened for this container
+		FCoreDelegates::GetOnPakFileUnmounting().Broadcast(*Container);
+
 		if (Container->ContainerHeader.IsValid())
 		{
 			PackageStoreBackend->Unmount(Container->ContainerHeader.Get());
