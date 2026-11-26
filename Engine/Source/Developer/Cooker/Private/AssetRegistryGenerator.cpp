@@ -979,7 +979,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 				break;
 			}
 
-			// add this pakfilelist to our master list of pakfilelists
+			// add this pakfilelist to our full list of pakfilelists
 			FString PakChunkListLine = FString::Printf(TEXT("%s%s\r\n"), *PakChunkFilename, *PakChunkOptions);
 			PakChunkListFile->Serialize(TCHAR_TO_ANSI(*PakChunkListLine), PakChunkListLine.Len());
 
@@ -2236,7 +2236,7 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 		if (FinalChunkManifests.Num() > 0)
 		{
 			// Pass over all chunks and build a mapping of chunk index to asset registry name. All chunks that don't have a unique registry are assigned to the "generic bucket"
-			// which will be written to the master asset registry in chunk 0
+			// which will be written to the main asset registry in chunk 0
 			for (int32 PakchunkIndex = 0; PakchunkIndex < FinalChunkManifests.Num(); ++PakchunkIndex)
 			{
 				FChunkPackageSet* Manifest = FinalChunkManifests[PakchunkIndex].Get();
