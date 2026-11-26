@@ -278,6 +278,12 @@ bool UsesStochasticLightingClassification(EShaderPlatform InPlatform)
 		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread();
 }
 
+// Dedicated DBuffer decal tiles (EDecalSimple/Single/Complex) are only classified and consumed on console platforms for now
+static bool DoesShaderPlatformSupportSubstrateDBufferTiles(EShaderPlatform InPlatform)
+{
+	return IsConsolePlatform(InPlatform);
+}
+
 static EPixelFormat GetClassificationTileFormat(const FIntPoint& InResolution, uint32 InTileEncoding)
 {
 	return InTileEncoding == SUBSTRATE_TILE_ENCODING_16BITS ? PF_R32_UINT : PF_R16_UINT;
@@ -1083,7 +1089,7 @@ class FSubstrateMaterialTileClassificationPassCS : public FGlobalShader
 		{
 			return false;
 		}
-		if (PermutationVector.Get<FDecal>() && !IsConsolePlatform(Parameters.Platform))
+		if (PermutationVector.Get<FDecal>() && !Substrate::DoesShaderPlatformSupportSubstrateDBufferTiles(Parameters.Platform))
 		{
 			return false;
 		}		
@@ -1769,7 +1775,7 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FSc
 			}
 
 			// If Dbuffer pass (i.e. apply DBuffer data after the base-pass) is enabled, run special classification for outputing tile with/without tiles
-			const bool bDBufferTiles = IsDBufferPassEnabled(Platform) && CVarSubstrateDBufferPassDedicatedTiles.GetValueOnRenderThread() > 0 && SceneTextures.DBufferTextures.IsValid() && IsConsolePlatform(Platform);
+			const bool bDBufferTiles = IsDBufferPassEnabled(Platform) && CVarSubstrateDBufferPassDedicatedTiles.GetValueOnRenderThread() > 0 && SceneTextures.DBufferTextures.IsValid() && Substrate::DoesShaderPlatformSupportSubstrateDBufferTiles(Platform);
 
 			const bool bUseTileSize16 = Substrate::UseTileSize16();
 			FSubstrateMaterialTileClassificationPassCS::FPermutationDomain PermutationVector;
@@ -2005,7 +2011,7 @@ void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& Sc
 					TileTypeDispatchIndirectArgOffset(TileType));
 			};
 
-			const bool bDbufferTiles = CVarSubstrateDBufferPassDedicatedTiles.GetValueOnRenderThread() > 0;
+			const bool bDbufferTiles = Substrate::DoesShaderPlatformSupportSubstrateDBufferTiles(View.GetShaderPlatform()) && CVarSubstrateDBufferPassDedicatedTiles.GetValueOnRenderThread() > 0;
 			DBufferPass(bDbufferTiles ? ESubstrateTileType::EDecalComplex : ESubstrateTileType::EComplex);
 			DBufferPass(bDbufferTiles ? ESubstrateTileType::EDecalSingle : ESubstrateTileType::ESingle);
 			DBufferPass(bDbufferTiles ? ESubstrateTileType::EDecalSimple : ESubstrateTileType::ESimple);
