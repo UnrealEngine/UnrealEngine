@@ -35,7 +35,7 @@ namespace verse::ControlRigReflection
 		void ReflectInstancedAsset(FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input, const FDefinition& AssetDefinition) const;
 
 		virtual void QueryInstancedAsset(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
-		virtual ERedirectorType GetRedirectorType() const override;
+		virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
 	};
 
 #endif //WITH_VERSE_COMPILER

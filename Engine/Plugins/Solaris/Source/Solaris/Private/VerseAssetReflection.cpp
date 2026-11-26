@@ -211,34 +211,13 @@ static bool GetVerseNameAndPathForPackage(FName PackageName, uLang::CUTF8String&
 	return false;
 }
 
-void FInstancedAssetQueryOutput::AddRedirectorFragment(ERedirectorType RedirectorType)
+static void AddRedirectorAliasFragmentInternal(FInstancedAssetQueryOutput& QueryOutput, ESuffix Suffix, TOptional<EAccessLevel> AccessLevel, FString Type)
 {
-	using namespace Verse::Formatting;
-
-	if (RedirectorType == ERedirectorType::None)
-	{
-		return;
-	}
-
-	AddFragment(
+	QueryOutput.AddFragment(
 		{},
-		[RedirectorType](FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input)
+		[Suffix, AccessLevel, Type = MoveTemp(Type)](FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input)
 		{
-			ESuffix Suffix;
-			switch (RedirectorType)
-			{
-			case ERedirectorType::ClassAlias:
-				Suffix = ESuffix::None;
-				break;
-			case ERedirectorType::AssetAlias:
-				Suffix = ESuffix::Asset;
-				break;
-			case ERedirectorType::None:
-			default:
-				checkNoEntry();
-				Suffix = ESuffix::None;
-				break;
-			}
+			using namespace Verse::Formatting;
 
 			FString TargetModuleSubpath = Input.Asset.RedirectorTarget.PackageName.ToString();
 			{
@@ -260,7 +239,7 @@ void FInstancedAssetQueryOutput::AddRedirectorFragment(ERedirectorType Redirecto
 
 			// For classes, the type is deduced automatically with ":=", but for "variables", we need to supply the type.
 			// Asset variables are given a suffix "_asset". Does not apply to "classes", e.g. mesh_component.
-			const TCHAR* SourceType = RedirectorType == ERedirectorType::AssetAlias ? Input.Asset.Type.ClassDesc.VerseScopeName : TEXT("");
+			const TCHAR* SourceType = !Type.IsEmpty() ? *Type : Suffix == ESuffix::Asset ? Input.Asset.Type.ClassDesc.VerseScopeName : TEXT("");
 
 			Output.Redirectors << '\n';
 			if (Input.Asset.AssetTypeConfig && Input.Asset.AssetTypeConfig->MinUploadedAtFNVersion > 0)
@@ -271,7 +250,7 @@ void FInstancedAssetQueryOutput::AddRedirectorFragment(ERedirectorType Redirecto
 			}
 			Output.Redirectors << *Input.Indent << "@deprecated{Message := \"This asset has been renamed or moved.\"}\n";
 			Output.Redirectors
-				<< *Input.Indent << TId(*Input.GetFullPath(), *Input.Asset.Data.AssetName.ToString(), Suffix) << Input.AccessFmt() << ':' << SourceType << "= ";
+				<< *Input.Indent << TId(*Input.GetFullPath(), *Input.Asset.Data.AssetName.ToString(), Suffix) << Input.AccessFmt(AccessLevel.Get(Input.Asset.GetAccessLevel())) << ':' << SourceType << "= ";
 
 			bool bUsedTargetPath = false;
 			if (CVarbCorrectTargetHandling.GetValueOnAnyThread())
@@ -300,6 +279,16 @@ void FInstancedAssetQueryOutput::AddRedirectorFragment(ERedirectorType Redirecto
 
 			Output.Redirectors << "\n\n";
 		});
+}
+
+void FInstancedAssetQueryOutput::AddRedirectorAliasFragment(const FAliasParams& Params)
+{
+	AddRedirectorAliasFragmentInternal(*this, ESuffix::None, Params.AccessLevel, Params.Type);
+}
+
+void FInstancedAssetQueryOutput::AddAssetRedirectorAliasFragment()
+{
+	AddRedirectorAliasFragmentInternal(*this, ESuffix::Asset, NullOpt, FString());
 }
 
 void FInstancedAssetQueryOutput::AddMakeAssetFragment(
@@ -469,11 +458,6 @@ bool FInstancedAssetImpl::Query(FInstancedAssetQueryOutput& Output, const FInsta
 		QueryInstancedAsset(Output, Input);
 	}
 	return true;
-}
-
-void FInstancedAssetImpl::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
-{
-	Output.AddRedirectorFragment(GetRedirectorType());
 }
 
 } // namespace Verse::AssetReflection

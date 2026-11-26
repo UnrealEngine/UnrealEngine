@@ -755,12 +755,10 @@ namespace verse::SoundReflection
 		if (AssetTypeName == TEXT("Assets_metasound"))
 		{
 			SoundType = ESoundType::Metasound;
-			RedirectorType = ERedirectorType::ClassAlias;
 		}
 		else if (AssetTypeName == TEXT("Assets_sound_wave"))
 		{
 			SoundType = ESoundType::SoundWave;
-			RedirectorType = ERedirectorType::AssetAlias;
 		}
 		else
 		{
@@ -851,6 +849,21 @@ namespace verse::SoundReflection
 		}
 
 		return false;
+	}
+
+	void InstancedReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
+	{
+		switch (SoundType)
+		{
+		case ESoundType::Metasound:
+			Output.AddRedirectorAliasFragment();
+			break;
+		case ESoundType::SoundWave:
+			Output.AddAssetRedirectorAliasFragment();
+			break;
+		default:
+			checkNoEntry();
+		}
 	}
 #endif // #if WITH_VERSE_COMPILER
 } //namespace verse::SoundReflection

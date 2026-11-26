@@ -208,7 +208,6 @@ namespace MaterialReflection
 	FMaterialInstancedReflection::FMaterialInstancedReflection(const FString& AssetTypeName)
 		: IPropertyReflection::InstancedReflection(AssetTypeName)
 	{
-		RedirectorType = ERedirectorType::ClassAlias;
 		bCanReflectWithoutSceneGraph = true;
 		bPreloadAsset = true;
 	}

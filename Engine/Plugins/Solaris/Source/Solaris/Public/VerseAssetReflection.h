@@ -60,20 +60,6 @@ enum class EMakeAssetType : uint8
 	AssetSuffix,
 };
 
-// Controls the type or style of redirector generated
-enum class ERedirectorType : uint8
-{
-	// Do not generate redirectors for this asset.
-	None,
-
-	// Reflect redirectors as class aliases (e.g. mesh_component subclasses)
-	ClassAlias,
-
-	// Reflect redirectors to the _asset data that represents this asset.
-	// In a Scene Graph future, this be deprecated in favor of exclusively assets-as-components.
-	AssetAlias,
-};
-
 enum class EAccessLevel : uint8
 {
 	Inherit,		// Used only by AccessLevelFromString and GetAccessSpecifier.  No access will be generated in the definition.
@@ -238,8 +224,27 @@ struct FInstancedAssetQueryOutput
 	// Add a fragment with a many definitions.
 	SOLARIS_API void AddFragment(std::initializer_list<FDefinition>&& InDefinitions, const FFragmentFunction& InFunction);
 
-	// Add a redirector with the given type.  Nothing will be added if set to none.
-	SOLARIS_API void AddRedirectorFragment(ERedirectorType RedirectorType);
+	// Optional parameters for AddRedirectorAliasFragment
+	struct FAliasParams
+	{
+		// The alias takes the access level of the asset, unless one is given.
+		TOptional<EAccessLevel> AccessLevel = {};
+
+		// An explicit type for assets reflected as typed values. If null or empty, the type is deduced from the asset class.
+		// Must be a string literal, as the actual types only become available after manifest generation and verse compilation.
+		const TCHAR* Type = nullptr;
+	};
+
+	// Add a redirector alias to the redirector target.
+	SOLARIS_API void AddRedirectorAliasFragment(const FAliasParams& Params);
+	// Add a redirector alias to the redirector target.
+	void AddRedirectorAliasFragment()
+	{
+		AddRedirectorAliasFragment(FAliasParams());
+	}
+
+	// Add a redirector alias to the _asset data of the redirector target.
+	SOLARIS_API void AddAssetRedirectorAliasFragment();
 
 	// Add a MakeAsset for the given input
 	SOLARIS_API void AddMakeAssetFragment(const FInstancedAssetQueryInput& Input);
@@ -365,7 +370,6 @@ struct AUTORTFM_OVERRIDE_MAY_DISABLE IInstancedAsset
 	using FInstancedAssetReflectionOutput = Verse::AssetReflection::FInstancedAssetReflectionOutput;
 	using FDefinition = Verse::AssetReflection::FDefinition;
 	using EMakeAssetType = Verse::AssetReflection::EMakeAssetType;
-	using ERedirectorType = Verse::AssetReflection::ERedirectorType;
 	using ESuffix = Verse::AssetReflection::ESuffix;
 	using EAccessLevel = Verse::AssetReflection::EAccessLevel;
 
@@ -406,13 +410,11 @@ struct FInstancedAssetImpl : IInstancedAsset
 protected:
 	virtual bool CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const = 0;
 	virtual bool CanReflectWithoutSceneGraph() const { return bCanReflectWithoutSceneGraph; }
-	virtual ERedirectorType GetRedirectorType() const { return RedirectorType; }
-	SOLARIS_API virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const;
+	virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const = 0;
 	virtual void QueryInstancedAsset(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const = 0;
 
 	FString AssetTypeName;
 	bool bCanReflectWithoutSceneGraph{ false };
-	ERedirectorType RedirectorType{ ERedirectorType::None };
 };
 
 enum class EAssetValidationState : uint8

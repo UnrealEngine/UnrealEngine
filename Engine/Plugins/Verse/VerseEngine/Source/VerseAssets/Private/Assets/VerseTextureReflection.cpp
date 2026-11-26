@@ -62,6 +62,11 @@ void FTextureReflection::QueryInstancedAsset(FInstancedAssetQueryOutput& Output,
 		});
 }
 
+void FTextureReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
+{
+	// No redirector aliases are generated for textures.
+}
+
 } // namespace verse::TextureReflection
 #endif // WITH_VERSE_COMPILER
 

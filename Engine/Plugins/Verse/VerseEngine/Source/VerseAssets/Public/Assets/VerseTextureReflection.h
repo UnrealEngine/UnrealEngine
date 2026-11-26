@@ -15,6 +15,7 @@ namespace verse::TextureReflection
 	protected:
 		virtual bool CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const override;
 		virtual void QueryInstancedAsset(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
+		virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
 	};
 #endif
 }

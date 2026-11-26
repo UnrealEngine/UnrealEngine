@@ -659,9 +659,9 @@ namespace verse::ControlRigReflection
 		Output.Manifest.Append(ClassStringBuilder);
 	}
 
-	Verse::AssetReflection::ERedirectorType FControlRigReflection::GetRedirectorType() const
+	void FControlRigReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
 	{
-		return ERedirectorType::ClassAlias;
+		Output.AddRedirectorAliasFragment();
 	}
 
 #endif//WITH_VERSE_COMPILER

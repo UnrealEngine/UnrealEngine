@@ -325,7 +325,6 @@ namespace verse::ParticleReflection
 		: IPropertyReflection::InstancedReflection(AssetTypeName)
 		, VerseParticleReflectionUtils(MakeShared<FVerseParticleReflectionUtils>())
 	{
-		RedirectorType = ERedirectorType::ClassAlias;
 		bPreloadAsset = true;
 		bCanReflectWithoutSceneGraph = FVerseParticleReflectionUtils::ForceEnableReflection();
 

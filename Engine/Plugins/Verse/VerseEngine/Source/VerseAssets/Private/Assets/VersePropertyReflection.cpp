@@ -228,13 +228,12 @@ namespace IPropertyReflection
 
 	void InstancedReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
 	{
-		FInstancedAssetImpl::AddRedirectorFragments(Output, Input);
+		Output.AddRedirectorAliasFragment();
 
 		// Also create an alias for the "_asset" entry.
-		if (GetRedirectorType() == ERedirectorType::ClassAlias
-			&& GetDefaultMakeAssetType(Input.bIsSceneGraphEnabled) == EMakeAssetType::AssetSuffix)
+		if (GetDefaultMakeAssetType(Input.bIsSceneGraphEnabled) == EMakeAssetType::AssetSuffix)
 		{
-			Output.AddRedirectorFragment(ERedirectorType::AssetAlias);
+			Output.AddAssetRedirectorAliasFragment();
 		}
 	}
 

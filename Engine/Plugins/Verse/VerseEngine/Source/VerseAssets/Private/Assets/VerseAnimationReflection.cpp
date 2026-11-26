@@ -25,7 +25,6 @@ FAutoConsoleVariableRef CVarEnableVerseParameterizedMeshReflection(
 FAnimationReflection::FAnimationReflection(const FString& AssetTypeName)
 	: IPropertyReflection::InstancedReflection(AssetTypeName)
 {
-	RedirectorType = ERedirectorType::ClassAlias;
 }
 
 bool FAnimationReflection::IsReflectionEnabledForAssetClass() const

@@ -27,6 +27,7 @@ struct InstancedReflection : public Verse::AssetReflection::FInstancedAssetImpl
 
 protected:
 	virtual bool CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const override;
+	virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
 
 private:
 	ESoundType SoundType;

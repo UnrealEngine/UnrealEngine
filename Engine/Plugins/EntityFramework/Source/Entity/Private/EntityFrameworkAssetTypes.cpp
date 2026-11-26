@@ -225,7 +225,6 @@ struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideI
 		: ::Verse::AssetReflection::FOverrideImpl(InVerseAssetClass, InUEAssetClass)
 		, ::Verse::AssetReflection::FInstancedAssetImpl(InVerseAssetClass.GetAssetName().ToString())
 	{
-		RedirectorType = ERedirectorType::ClassAlias;
 	}
 
 	virtual FString GetAssetObjectPath(const FAssetData& AssetData) const override { return AssetData.GetObjectPathString(); }
@@ -331,6 +330,11 @@ struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideI
 			});
 
 		Output.AddMakeAssetFragment(Input);
+	}
+
+	virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override
+	{
+		Output.AddRedirectorAliasFragment();
 	}
 };
 

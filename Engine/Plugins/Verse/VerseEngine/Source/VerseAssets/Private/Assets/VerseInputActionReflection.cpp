@@ -202,6 +202,11 @@ namespace InputActionReflection
 				ReflectInstancedAsset(Output, Input, Definition);
 			});
 	}
+
+	void InstancedReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
+	{
+		// @todo: Input actions need to be redirected (SOL-10338).
+	}
 #endif
 }
 

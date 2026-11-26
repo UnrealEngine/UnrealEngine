@@ -30,6 +30,7 @@ struct FInstancedPropertyInterfaceAssetReflection : public Verse::AssetReflectio
 
 protected:
 	virtual bool CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const override;
+	virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
 
 private:
 	void ReflectInstancedAsset(FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input,

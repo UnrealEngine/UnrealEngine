@@ -99,7 +99,6 @@ namespace MeshReflection
 	MeshInstancedReflection::MeshInstancedReflection(const FString& AssetTypeName)
 		: IPropertyReflection::InstancedReflection(AssetTypeName)
 	{
-		RedirectorType = ERedirectorType::ClassAlias;
 		bPreloadAsset = true;
 	}
 

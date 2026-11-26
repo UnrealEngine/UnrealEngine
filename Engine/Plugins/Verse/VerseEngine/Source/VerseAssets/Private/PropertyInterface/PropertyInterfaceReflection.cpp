@@ -299,6 +299,11 @@ bool FInstancedPropertyInterfaceAssetReflection::CanAccessInstancedAsset(const F
 
 }
 
+void FInstancedPropertyInterfaceAssetReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
+{
+	// @todo: Interfaces generate several manifest entries which need to be redirected here (SOL-10185).
+}
+
 void FInstancedPropertyInterfaceAssetReflection::ReflectInstancedAsset(FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input,
 	const FDefinition& PropertyInterfaceDefinition, const FDefinition& HasPropertyInterfaceDefinition, const FDefinition& SubscribablePropertyChangedEventDefinition) const
 {
