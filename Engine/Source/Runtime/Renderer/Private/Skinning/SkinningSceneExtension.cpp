@@ -23,6 +23,7 @@
 #include "UnifiedBuffer.h"
 #include "Animation/Skeleton.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "SkinningSceneExtensionProxy.h"
 #include "ComputeTaskSceneExtension.h"
 #include "ComputeWorkerInterface.h"
@@ -137,6 +138,72 @@ static FAutoConsoleVariableRef CVarSkinningTransformProviders(
 );
 
 static float GSkinningDefaultAnimationMinScreenSize = 0.1f;
+
+/**
+ * Builds the per-primitive material masks consumed by the Nanite recompute tangents passes (NaniteRecomputeTangents.cpp).
+ * Nanite skeletal meshes are built from LOD0 and every triangle keeps the material index of its source section,
+ * so bit N is set when material index N (clamped to 31) belongs to a LOD0 section flagged with bRecomputeTangent.
+ * OutVertexMask holds the section's RecomputeTangentsVertexMaskChannel per material index (2 bits: 0 none, 1 red, 2 green, 3 blue);
+ * shading blends from the skinned to the recomputed normal by that vertex color channel, like the skin cache.
+ */
+static uint32 ComputeNaniteRecomputeTangentsMaterialMask(const FSkeletalMeshObject& MeshObject, uint32 OutVertexMask[2])
+{
+	OutVertexMask[0] = 0u;
+	OutVertexMask[1] = 0u;
+
+	const FSkeletalMeshRenderData& RenderData = MeshObject.GetSkeletalMeshRenderData();
+	if (RenderData.LODRenderData.IsEmpty())
+	{
+		return 0u;
+	}
+
+	// Nanite triangles only keep their material index, so sections sharing a material slot (or material indices above 31)
+	// share one setting: the slot recomputes if any of its sections requests it, and the first masked section picks the channel.
+	uint32 Mask = 0u;
+	uint32 NonRecomputeMask = 0u;
+	bool bConflict = false;
+	for (const FSkelMeshRenderSection& Section : RenderData.LODRenderData[0].RenderSections)
+	{
+		const uint32 MaterialIndex = FMath::Min<uint32>(Section.MaterialIndex, 31u);
+		if (!Section.bRecomputeTangent)
+		{
+			NonRecomputeMask |= 1u << MaterialIndex;
+			continue;
+		}
+
+		Mask |= 1u << MaterialIndex;
+
+		const uint32 Code = (Section.RecomputeTangentsVertexMaskChannel < ESkinVertexColorChannel::None) ? uint32(Section.RecomputeTangentsVertexMaskChannel) + 1u : 0u;
+		const uint32 Shift = (MaterialIndex & 15u) * 2u;
+		const uint32 ExistingCode = (OutVertexMask[MaterialIndex >> 4u] >> Shift) & 3u;
+		if (ExistingCode == 0u)
+		{
+			OutVertexMask[MaterialIndex >> 4u] |= Code << Shift;
+		}
+		else if (Code != ExistingCode)
+		{
+			bConflict = true;
+		}
+	}
+	bConflict |= (Mask & NonRecomputeMask) != 0u;
+
+	if (bConflict)
+	{
+		static FCriticalSection WarnedLock;
+		static TSet<FName> WarnedAssets;
+		const FName AssetName = MeshObject.GetDebugName();
+		bool bAlreadyWarned = false;
+		{
+			FScopeLock Lock(&WarnedLock);
+			WarnedAssets.Add(AssetName, &bAlreadyWarned);
+		}
+		if (!bAlreadyWarned)
+		{
+			UE_LOGF(LogSkinningSceneExtension, Warning, "Nanite recompute tangents: LOD0 sections of %ls share a material slot (or use material indices above 31) with different Recompute Tangent settings or vertex color mask channels. Nanite applies one setting per material slot.", *AssetName.ToString());
+		}
+	}
+	return Mask;
+}
 
 static int32 GSkinningBatchAnimSlotUsage = 1;
 static FAutoConsoleVariableRef CVarSkinningBatchAnimSlotUsage(
@@ -1287,6 +1354,8 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 
 					SceneData->NumNaniteHeaders -= Data.bIsNanite ? 1 : 0;
 					check(SceneData->NumNaniteHeaders >= 0);
+					SceneData->NumNaniteRecomputeTangentsHeaders -= Data.RecomputeTangentsMaterialMask != 0 ? 1 : 0;
+					check(SceneData->NumNaniteRecomputeTangentsHeaders >= 0);
 
 					SceneData->HeaderDatas.RemoveAt(ScenePrimitiveId.Index);
 				}
@@ -1431,6 +1500,10 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					NewHeader.bIsRefPose                  = NewHeader.ProviderId == RefPoseProviderId;
 					NewHeader.bHasScale                   = Proxy->HasScale();
 					NewHeader.bIsNanite                   = MeshObject->IsNaniteMesh();
+					if (NewHeader.bIsNanite)
+					{
+						NewHeader.RecomputeTangentsMaterialMask = ComputeNaniteRecomputeTangentsMaterialMask(*MeshObject, NewHeader.RecomputeTangentsVertexMask);
+					}
 
 					if (NewHeader.bIsBatched)
 					{
@@ -1450,6 +1523,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					SceneData->HeaderDatas.EmplaceAt(PersistentIndex, NewHeader);
 
 					SceneData->NumNaniteHeaders += NewHeader.bIsNanite ? 1 : 0;
+					SceneData->NumNaniteRecomputeTangentsHeaders += NewHeader.RecomputeTangentsMaterialMask != 0 ? 1 : 0;
 
 					if (NewHeader.bIsInstanced && !NewHeader.bIsBatched)
 					{

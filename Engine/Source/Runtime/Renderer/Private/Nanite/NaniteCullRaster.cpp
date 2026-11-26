@@ -1103,8 +1103,9 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 	class FBuildPassDim : SHADER_PERMUTATION_SPARSE_INT("RASTER_BIN_PASS", NANITE_RASTER_BIN_COUNT, NANITE_RASTER_BIN_SCATTER);
 	class FDepthBucketingDim : SHADER_PERMUTATION_BOOL("DEPTH_BUCKETING");
 	class FMultiViewDim : SHADER_PERMUTATION_BOOL("NANITE_MULTI_VIEW");
+	class FRecomputeTangentsDim : SHADER_PERMUTATION_BOOL("RECOMPUTE_TANGENTS");
 
-	using FPermutationDomain = TShaderPermutationDomain<FIsPostPass, FPatches, FVirtualTextureTargetDim, FMaterialCacheDim, FBuildPassDim, FDepthBucketingDim, FMultiViewDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FIsPostPass, FPatches, FVirtualTextureTargetDim, FMaterialCacheDim, FBuildPassDim, FDepthBucketingDim, FMultiViewDim, FRecomputeTangentsDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
@@ -1140,11 +1141,24 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER(uint32, MinSupportedWaveSize)
 		SHADER_PARAMETER(uint32, MaxVisiblePatches)
 		SHADER_PARAMETER(uint32, MaxClusterIndirections)
+
+		SHADER_PARAMETER_STRUCT_INCLUDE(Nanite::FRecomputeTangentsAllocateParameters, RecomputeTangents)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		// Recompute tangents cluster selection only runs in the primary view's bin count pass for clusters (see NaniteRecomputeTangents.h)
+		if (PermutationVector.Get<FRecomputeTangentsDim>() &&
+			(!NaniteSkinnedMeshesSupported() ||
+			 PermutationVector.Get<FBuildPassDim>() != NANITE_RASTER_BIN_COUNT ||
+			 PermutationVector.Get<FPatches>() ||
+			 PermutationVector.Get<FVirtualTextureTargetDim>() ||
+			 PermutationVector.Get<FMaterialCacheDim>()))
+		{
+			return false;
+		}
 
 		if (PermutationVector.Get<FDepthBucketingDim>() && !Nanite::FGlobalResources::UseExtendedClusterSize())
 		{
@@ -3861,6 +3875,8 @@ private:
 	FRDGBufferRef	ClusterIndirectArgsBuffer	= nullptr;
 	FRDGBufferRef	ClusterStatsBuffer			= nullptr;
 
+	FRecomputeTangentsAllocation RecomputeTangentsAllocation;
+
 	FRDGBufferRef	 StatsBuffer				= nullptr;
 	FRDGBufferUAVRef StatsBufferSkipBarrierUAV	= nullptr;
 
@@ -4179,6 +4195,11 @@ FRenderer::FRenderer(
 	if (Configuration.bSupportsMultiplePasses)
 	{
 		TotalPrevDrawClustersBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(8, 1), TEXT("Nanite.TotalPrevDrawClustersBuffer"));
+	}
+
+	if (Configuration.bRecomputeSkinnedTangents && VirtualShadowMapArray == nullptr && RasterContext.RasterMode != EOutputBufferMode::DepthOnly)
+	{
+		RecomputeTangentsAllocation = CreateRecomputeTangentsAllocation(GraphBuilder, Scene);
 	}
 }
 
@@ -4863,7 +4884,15 @@ FBinningData FRenderer::AddPass_Binning(
 		{
 			FRasterBinBuild_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRasterBinBuild_CS::FParameters>(&CommonBinBuildParameters);
 
+			// Recompute tangents: select and allocate skinned clusters while visiting every visible cluster here anyway
+			const bool bRecomputeTangents = RecomputeTangentsAllocation.IsValid() && VisiblePatches == nullptr && !IsUsingVirtualShadowMap();
+			if (bRecomputeTangents)
+			{
+				SetRecomputeTangentsAllocateParameters(GraphBuilder, RecomputeTangentsAllocation, PassParameters->RecomputeTangents);
+			}
+
 			FRasterBinBuild_CS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FRasterBinBuild_CS::FRecomputeTangentsDim>(bRecomputeTangents);
 			PermutationVector.Set<FRasterBinBuild_CS::FIsPostPass>(!bMainPass);
 			PermutationVector.Set<FRasterBinBuild_CS::FPatches>(VisiblePatches != nullptr);
 			PermutationVector.Set<FRasterBinBuild_CS::FVirtualTextureTargetDim>(IsUsingVirtualShadowMap());
@@ -7177,6 +7206,11 @@ void FRenderer::ExtractResults( FRasterResults& RasterResults )
 	RasterResults.RasterBinData			= RasterBinDataBuffer;
 	RasterResults.RasterBinArgs			= RasterBinArgsBuffer;
 	RasterResults.RasterGroupMeta		= RasterGroupMetaBuffer;
+
+	RasterResults.MainRasterizeArgsSWHW	= MainRasterizeArgsSWHW;
+	RasterResults.PostRasterizeArgsSWHW	= Configuration.bTwoPassOcclusion ? PostRasterizeArgsSWHW : nullptr;
+
+	RasterResults.RecomputeTangentsAllocation = RecomputeTangentsAllocation;
 
 	RasterResults.TranslucencyContext	= TranslucencyContext;
 	

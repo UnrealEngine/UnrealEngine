@@ -99,6 +99,7 @@
 #include "Nanite/NaniteComposition.h"
 #include "Nanite/NaniteRayTracing.h"
 #include "Nanite/NaniteRayTracingSceneExtension.h"
+#include "Nanite/NaniteRecomputeTangents.h"
 #include "Nanite/NaniteShading.h"
 #include "Nanite/Voxel.h"
 #include "NaniteDefinitions.h"
@@ -1497,6 +1498,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 		CullingConfig.bTwoPassOcclusion = true;
 		CullingConfig.bUpdateStreaming = true;
 		CullingConfig.bPrimaryContext = true;
+		CullingConfig.bRecomputeSkinnedTangents = true;	// Cluster selection for Nanite::RecomputeSkinnedTangents (skipped on the CPU if unused)
 #if !UE_BUILD_SHIPPING
 		CullingConfig.bDrawOnlyRayTracingFarField = CVarDebugDrawOnlyRTFarField.GetValueOnRenderThread();
 #endif
@@ -1728,6 +1730,15 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 				NaniteRenderer->ExtractResults( RasterResults );
 			}
 
+			// Recompute normals of deforming Nanite skinned meshes for this view's visible clusters. Only consumed by material shading,
+			// so the passes can overlap (async compute) with everything up to the base pass. See r.Nanite.Skinning.RecomputeTangents.Placement.
+			const Nanite::ERecomputeTangentsPlacement RecomputeTangentsPlacement = Nanite::GetRecomputeTangentsPlacement();
+			if (RecomputeTangentsPlacement == Nanite::ERecomputeTangentsPlacement::AfterVisBuffer)
+			{
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+				Nanite::RecomputeSkinnedTangents(GraphBuilder, *Scene, View, GetSceneUniforms(), RasterResults);
+			}
+
 			// Nanite::BasePass (Depth Pre-Pass and HZB Build)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteBasePass, "NaniteBasePass");
@@ -1748,6 +1759,12 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 				
 				// Sanity check (always force Z prepass)
 				check(bIsEarlyDepthComplete);
+			}
+
+			if (RecomputeTangentsPlacement == Nanite::ERecomputeTangentsPlacement::AfterDepthExport)
+			{
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+				Nanite::RecomputeSkinnedTangents(GraphBuilder, *Scene, View, GetSceneUniforms(), RasterResults);
 			}
 		}
 	}
@@ -2375,6 +2392,23 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	const bool bHairStrandsEnable = HairStrandsBookmarkParameters.HasInstances() && Views.Num() > 0 && IsHairStrandsEnabled(EHairStrandsShaderType::Strands, Platform);
 	const bool bForceVelocityOutput = bHairStrandsEnable || ShouldRenderDistortion();
 
+	// r.Nanite.Skinning.RecomputeTangents.Placement 2: issue the recompute passes just before the base pass, for every view that rendered Nanite
+	auto RecomputeNaniteSkinnedTangentsBeforeBasePass = [&](auto& InViews, auto& InNaniteRasterResults)
+	{
+		if (Nanite::GetRecomputeTangentsPlacement() != Nanite::ERecomputeTangentsPlacement::BeforeBasePass)
+		{
+			return;
+		}
+		for (int32 ViewIndex = 0; ViewIndex < InNaniteRasterResults.Num() && ViewIndex < InViews.Num(); ++ViewIndex)
+		{
+			if (InNaniteRasterResults[ViewIndex].VisibleClustersSWHW != nullptr)
+			{
+				RDG_GPU_MASK_SCOPE(GraphBuilder, InViews[ViewIndex].GPUMask);
+				Nanite::RecomputeSkinnedTangents(GraphBuilder, *Scene, InViews[ViewIndex], GetSceneUniforms(), InNaniteRasterResults[ViewIndex]);
+			}
+		}
+	};
+
 	auto RenderPrepassAndVelocity = [&](auto& InViews, auto& InNaniteBasePassVisibility, auto& NaniteRasterResults, auto& PrimaryNaniteViews, FSceneTextures& LocalSceneTextures)
 	{
 		FRDGTextureRef FirstStageDepthBuffer = nullptr;
@@ -2506,6 +2540,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					CustomRenderPassCompositionLighting.ProcessBeforeBasePass(GraphBuilder, *CustomRenderPassSceneTextures->DBufferTextures, *CustomRenderPassSceneTextures->SubstrateSceneData);
 
 					FNaniteShadingCommands* NaniteCommands = bNaniteEnabled ? &NaniteBasePassShadingCommands : nullptr;
+					if (bNaniteEnabled)
+					{
+						RecomputeNaniteSkinnedTangentsBeforeBasePass(CustomRenderPassViews, NaniteRasterResults);
+					}
 					RenderBasePass(*this, GraphBuilder, CustomRenderPassViews, *CustomRenderPassSceneTextures, BasePassDepthStencilAccess, /*ForwardScreenSpaceShadowMaskTexture=*/nullptr, InstanceCullingManager, NaniteCommands, NaniteRasterResults);
 
 					CustomRenderPassCompositionLighting.ProcessAfterBasePass(GraphBuilder, FCompositionLighting::EProcessAfterBasePassMode::All, *CustomRenderPassSceneTextures->SubstrateSceneData);
@@ -3011,6 +3049,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			if (!bHasRayTracedOverlay)
 			{
 				FNaniteShadingCommands* NaniteCommands = bNaniteEnabled ? &NaniteMaterials->GetShadingCommands(ENaniteMeshPass::BasePass) : nullptr;
+				if (bNaniteEnabled)
+				{
+					RecomputeNaniteSkinnedTangentsBeforeBasePass(Views, NaniteRasterResults);
+				}
 				RenderBasePass(*this, GraphBuilder, Views, SceneTextures, BasePassDepthStencilAccess, ForwardScreenSpaceShadowMaskTexture, InstanceCullingManager, NaniteCommands, NaniteRasterResults);
 			}
 

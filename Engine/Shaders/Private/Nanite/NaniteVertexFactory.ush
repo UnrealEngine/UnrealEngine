@@ -30,6 +30,15 @@
 #define NANITE_USE_HW_BARYCENTRICS 0
 #endif
 
+// Recomputed normals of deforming skinned meshes (see NaniteRecomputeTangents.usf). Only produced for the primary view's visible clusters.
+#if USE_SKINNING && IS_NANITE_SHADING_PASS && NANITE_USE_SHADING_UNIFORM_BUFFER && !VIRTUAL_TEXTURE_TARGET
+	#define NANITE_RECOMPUTED_NORMALS 1
+	#include "NaniteRecomputeTangentsCommon.ush"
+#else
+	#define NANITE_RECOMPUTED_NORMALS 0
+	#define NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET 0xFFFFFFFFu
+#endif
+
 // Make sure we decode enough texture coordinates to satisfy programmable features
 #if NUM_MATERIAL_TEXCOORDS_VERTEX > NUM_MATERIAL_TEXCOORDS
 	#define NANITE_NUM_TEXCOORDS_TO_DECODE NUM_MATERIAL_TEXCOORDS_VERTEX
@@ -1124,6 +1133,7 @@ FBarycentrics CalculateBarycentrics(
 template<uint N>
 FMaterialPixelParameters FetchNaniteMaterialPixelParameters_Inner(
 	FNaniteView NaniteView,
+	uint VisibleClusterIndex,
 	FCluster Cluster,
 	FVisibleCluster VisibleCluster,
 	FBarycentrics Barycentrics,
@@ -1137,6 +1147,33 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters_Inner(
 	FPrimitiveSceneData PrimitiveData;
 	FInstanceSceneData InstanceData;
 	GetNaniteMaterialSceneData(VisibleCluster, PrimitiveData, InstanceData);
+
+	uint RecomputedNormalsOffset = NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET;
+#if NANITE_RECOMPUTED_NORMALS
+	BRANCH
+	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0u && !Cluster.bVoxel && !Cluster.bCurve)
+	{
+		RecomputedNormalsOffset = FindRecomputedNormalsClusterOffset(NaniteShading.RecomputedNormalsClusterHash, NaniteShading.RecomputedNormalsClusterHashMask, VisibleClusterIndex);
+
+		BRANCH
+		if (RecomputedNormalsOffset != NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET)
+		{
+			// Only triangles of recompute materials use the recomputed normals (a cluster can mix materials, and vertices can be shared
+			// across them). Also pick up the material section's vertex color mask channel (applied per vertex below, after barycentrics).
+			const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+			const uint MaterialIndex = GetRelativeMaterialIndex(Cluster, TriIndex);
+			if (NaniteShading.RecomputedNormalsAllMaterials == 0u && !IsRecomputeTangentsMaterial(SkinningHeader.RecomputeTangentsMaterialMask, MaterialIndex))
+			{
+				RecomputedNormalsOffset = NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET;
+			}
+			else
+			{
+				const uint MaskCode = GetRecomputeTangentsVertexMaskCode(SkinningHeader.RecomputeTangentsVertexMask0, SkinningHeader.RecomputeTangentsVertexMask1, MaterialIndex);
+				RecomputedNormalsOffset = SetRecomputedNormalsVertexMaskCode(RecomputedNormalsOffset, MaskCode);
+			}
+		}
+	}
+#endif
 
 	const FInstanceViewData InstanceViewData		= GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 	const FInstanceDynamicData InstanceDynamicData	= CalculateInstanceDynamicData(NaniteView, InstanceData);
@@ -1174,6 +1211,23 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters_Inner(
 	{
 		Barycentrics = CalculateBarycentrics(NaniteView, InstanceData, Cluster, Verts, SvPosition);
 	}
+
+#if NANITE_RECOMPUTED_NORMALS
+	// Replace skinned normals with recomputed ones for shading only. Applied after the vertex transform (world position offset) and the
+	// barycentric reconstruction (displacement uses the vertex normals), so geometry matches the raster pass exactly.
+	BRANCH
+	if (RecomputedNormalsOffset != NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET)
+	{
+		const float RecomputedNormalsWeight = GetRecomputedNormalsWeight(RecomputedNormalsOffset);
+		UNROLL
+		for (uint i = 0; i < N; i++)
+		{
+			const uint2 RecomputedNormal = LoadRecomputedNormal(NaniteShading.RecomputedNormals, RecomputedNormalsOffset, Verts[i].VertIndex);
+			const float VertexWeight = RecomputedNormalsWeight * GetRecomputedNormalsVertexMask(RecomputedNormalsOffset, Verts[i].Color);
+			ApplyRecomputedNormal(RecomputedNormal, VertexWeight, Verts[i].TangentBasis.TangentZ, Verts[i].TangentBasis.TangentXAndSign.xyz);
+		}
+	}
+#endif
 
 	Result = FetchNaniteMaterialPixelParameters<N>(PrimitiveData, InstanceData, InstanceDynamicData, Transforms, NaniteView, Verts, Cluster, Barycentrics, Interpolants, SvPosition);
 
@@ -1232,20 +1286,20 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(FNaniteView NaniteVi
 		Cluster.bVoxel = false;
 		Cluster.bCurve = true;
 		Cluster.CompileTimeCouldBeCurve = true;
-		Result = FetchNaniteMaterialPixelParameters_Inner<2>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition); 
+		Result = FetchNaniteMaterialPixelParameters_Inner<2>(NaniteView, VisibleClusterIndex, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition); 
 	#elif NANITE_SHADING_PASS_FORCE_VOXELS
 		Cluster.bVoxel = true;
 		Cluster.bCurve = false;
 		Cluster.CompileTimeCouldBeCurve = false;
-		Result = FetchNaniteMaterialPixelParameters_Inner<1>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
+		Result = FetchNaniteMaterialPixelParameters_Inner<1>(NaniteView, VisibleClusterIndex, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
 	#elif NANITE_SHADING_PASS_FORCE_TRIANGLES
 		Cluster.bVoxel = false;
 		Cluster.bCurve = false;
 		Cluster.CompileTimeCouldBeCurve = false;
-		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
+		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, VisibleClusterIndex, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
 	#else
 		// Voxels and Triangles in same permutation. Used by Lumen.
-		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
+		Result = FetchNaniteMaterialPixelParameters_Inner<3>(NaniteView, VisibleClusterIndex, Cluster, VisibleCluster, Barycentrics, TriIndex, bCalcBarycentrics, TriIndices, bCalcTriIndices, Interpolants, SvPosition);
 	#endif
 
 	}

@@ -15,6 +15,17 @@
 #include "NaniteAttributeDecode.ush"
 #include "NaniteTessellation.ush"
 
+// Recompute tangents for Nanite skinned meshes: the bin count pass of the primary view also selects the clusters to recompute and
+// allocates their normal ranges, since it already visits every visible cluster (no separate pass over the visible cluster list)
+#ifndef RECOMPUTE_TANGENTS
+#define RECOMPUTE_TANGENTS 0
+#endif
+#if RECOMPUTE_TANGENTS
+#include "../Skinning/SkinningSceneDataDecode.ush"
+#define RECOMPUTE_TANGENTS_ALLOCATE 1
+#include "NaniteRecomputeTangentsAllocate.ush"
+#endif
+
 #define RASTER_BIN_COUNT					(RASTER_BIN_PASS == NANITE_RASTER_BIN_COUNT)
 #define RASTER_BIN_SCATTER					(RASTER_BIN_PASS == NANITE_RASTER_BIN_SCATTER)
 #define RASTER_BIN_RESERVE					(RASTER_BIN_PASS == NANITE_RASTER_BIN_RESERVE)
@@ -623,6 +634,10 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 		const bool bFallbackBin				= (VisibleCluster.Flags & NANITE_CULLING_FLAG_FALLBACK_RASTER) != 0;
 		const uint DepthBucket				= VisibleCluster.DepthBucket;
 		const bool bIsDeforming				= !IsAssemblyPartCluster(VisibleCluster) && InstanceViewData.bIsDeforming;
+
+	#if RECOMPUTE_TANGENTS
+		RecomputeTangentsAllocateCluster(VisibleClusterIndex, InstanceData, Cluster, NaniteView, bIsDeforming);
+	#endif
 
 		BRANCH
 		if (IsMaterialFastPath(Cluster))

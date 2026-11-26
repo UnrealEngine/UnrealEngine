@@ -2,6 +2,7 @@
 
 #include "NaniteTranslucency.h"
 #include "NaniteCullRaster.h"
+#include "NaniteRecomputeTangents.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "OIT/AVBOIT.h"
 #include "OIT/AVBOITExtinctionPass.h"
@@ -697,6 +698,7 @@ FTranslucencyBinReplay PrepareTranslucencyBinReplay(
 		ShadingParameters->MultiViewRectScaleOffsets = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<FVector4>(GraphBuilder));
 		ShadingParameters->ThreadGroupData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
 		ShadingParameters->ShadingBinData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder), PF_R32_UINT);
+		Nanite::SetRecomputedNormalsShadingParameters(GraphBuilder, *ShadingParameters, nullptr); // Not consumed by the translucency vertex factory
 		Replay.NaniteShading = GraphBuilder.CreateUniformBuffer(ShadingParameters);
 	}
 

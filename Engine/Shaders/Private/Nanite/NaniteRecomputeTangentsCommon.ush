@@ -1,0 +1,204 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "../OctahedralCommon.ush"
+
+// Shared between NaniteRecomputeTangents.usf (producer) and NaniteVertexFactory.ush (consumer in material shading).
+//
+// All buffers are raw (ByteAddressBuffer) so the producer can use 32-bit atomics on them.
+//
+// RecomputedNormals holds one uint2 per vertex of every processed cluster, addressed by (ClusterNormalOffset + VertIndex):
+//   STATE_NONE    : keep the skinned normal (vertex not used by any triangle of a recompute material)
+//   STATE_FINAL   : x = recomputed local space normal (octahedral 16:16)
+//   STATE_PENDING : transient between the recompute and resolve passes; x = weld hash slot, y[31:2] = stashed normal (octahedral 15:15)
+//
+// RecomputedNormalsClusterHash maps VisibleClusterIndex -> ClusterNormalOffset with open addressing (linear probing).
+// Each entry is uint2(VisibleClusterIndex + 1, ClusterNormalOffset); a zero key marks an empty slot.
+
+#define NANITE_RECOMPUTED_NORMAL_STATE_MASK			0x3u
+#define NANITE_RECOMPUTED_NORMAL_STATE_NONE			0x0u
+#define NANITE_RECOMPUTED_NORMAL_STATE_FINAL		0x1u
+#define NANITE_RECOMPUTED_NORMAL_STATE_PENDING		0x2u
+
+// For STATE_FINAL and STATE_NONE entries, y[3:2] records how the vertex was resolved (debug visualization only)
+#define NANITE_RECOMPUTED_NORMAL_PATH_SHIFT			2u
+#define NANITE_RECOMPUTED_NORMAL_PATH_CLOSED		0x0u	// FINAL: closed cluster local fan; NONE: not a recompute material
+#define NANITE_RECOMPUTED_NORMAL_PATH_WELDED		0x1u	// FINAL: welded across clusters / seams
+#define NANITE_RECOMPUTED_NORMAL_PATH_FALLBACK		0x2u	// FINAL: weld hash full, cluster local one-ring
+#define NANITE_RECOMPUTED_NORMAL_PATH_FAILED		0x3u	// NONE: eligible, but the normal sums were degenerate
+
+uint MakeRecomputedNormalStateBits(uint State, uint Path)
+{
+	return State | (Path << NANITE_RECOMPUTED_NORMAL_PATH_SHIFT);
+}
+
+uint GetRecomputedNormalPath(uint2 Entry)
+{
+	return (Entry.y >> NANITE_RECOMPUTED_NORMAL_PATH_SHIFT) & 0x3u;
+}
+
+#define NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET	0xFFFFFFFFu
+#define NANITE_RECOMPUTED_NORMALS_MAX_PROBES		16u
+
+// Byte strides (must match NaniteRecomputeTangents.cpp)
+#define NANITE_RECOMPUTED_NORMALS_VERTEX_STRIDE			8u
+#define NANITE_RECOMPUTED_NORMALS_CLUSTER_HASH_STRIDE	8u
+#define NANITE_RECOMPUTED_NORMALS_WELD_HASH_STRIDE		32u
+
+// Cluster hash entries pack the cluster's normals offset (bits 0-21, offsets are < 2^22) with an 8-bit blend weight (bits 24-31)
+// that fades the recomputed normal in with screen size (r.Nanite.Skinning.RecomputeTangents.MinScreenSize / .FadeRange).
+// Bits 22-23 are 0 in the hash; shading fills them with the triangle material's vertex color mask code (see SetRecomputedNormalsVertexMaskCode).
+#define NANITE_RECOMPUTED_NORMALS_OFFSET_MASK		0x003FFFFFu
+#define NANITE_RECOMPUTED_NORMALS_MASK_CODE_SHIFT	22u
+
+uint PackRecomputedNormalsClusterEntry(uint NormalOffset, float Weight)
+{
+	return (NormalOffset & NANITE_RECOMPUTED_NORMALS_OFFSET_MASK) | (uint(round(saturate(Weight) * 255.0f)) << 24u);
+}
+
+// True when material index (clamped to 31) is flagged for recompute in the skinning header's RecomputeTangentsMaterialMask
+bool IsRecomputeTangentsMaterial(uint MaterialMask, uint MaterialIndex)
+{
+	return ((MaterialMask >> min(MaterialIndex, 31u)) & 1u) != 0u;
+}
+
+// Vertex color mask code of a material index from the skinning header (RecomputeTangentsVertexMask0/1): 0 none, 1 red, 2 green, 3 blue
+uint GetRecomputeTangentsVertexMaskCode(uint VertexMask0, uint VertexMask1, uint MaterialIndex)
+{
+	const uint Clamped = min(MaterialIndex, 31u);
+	const uint Bits = (Clamped < 16u) ? VertexMask0 : VertexMask1;
+	return (Bits >> ((Clamped & 15u) * 2u)) & 3u;
+}
+
+uint SetRecomputedNormalsVertexMaskCode(uint ClusterEntry, uint MaskCode)
+{
+	return (ClusterEntry & ~(3u << NANITE_RECOMPUTED_NORMALS_MASK_CODE_SHIFT)) | ((MaskCode & 3u) << NANITE_RECOMPUTED_NORMALS_MASK_CODE_SHIFT);
+}
+
+// Per vertex blend weight of the recomputed normal: the vertex color channel selected by the mask code (1 when unmasked), like the skin cache
+float GetRecomputedNormalsVertexMask(uint ClusterEntry, float4 VertexColor)
+{
+	const uint MaskCode = (ClusterEntry >> NANITE_RECOMPUTED_NORMALS_MASK_CODE_SHIFT) & 3u;
+	return (MaskCode == 0u) ? 1.0f : ((MaskCode == 1u) ? VertexColor.r : ((MaskCode == 2u) ? VertexColor.g : VertexColor.b));
+}
+
+float GetRecomputedNormalsWeight(uint ClusterEntry)
+{
+	return float(ClusterEntry >> 24u) * (1.0f / 255.0f);
+}
+
+// ClusterEntry is the value returned by FindRecomputedNormalsClusterOffset (packed offset and weight)
+uint2 LoadRecomputedNormal(ByteAddressBuffer RecomputedNormals, uint ClusterEntry, uint VertIndex)
+{
+	return RecomputedNormals.Load2(((ClusterEntry & NANITE_RECOMPUTED_NORMALS_OFFSET_MASK) + VertIndex) * NANITE_RECOMPUTED_NORMALS_VERTEX_STRIDE);
+}
+
+// Blends from the skinned normal to the recomputed one by the fade / vertex mask weight (normalized lerp). Recomputed normals far from
+// the skinned normal cannot come from a sane surface (absolute mode orients them to the vertex normal's hemisphere and relative mode
+// rotates the imported normal by the local surface rotation), so their weight tapers smoothly to zero between ~75 and 90 degrees and
+// the skinned normal is kept beyond that. The result is continuous in both the weight and the angle, and the blend is always well
+// conditioned (never between near opposite vectors), so it cannot flip.
+float3 BlendRecomputedNormal(float3 SkinnedNormal, float3 RecomputedNormal, float Weight)
+{
+	const float SkinnedLengthSq = dot(SkinnedNormal, SkinnedNormal);
+	const float3 Skinned = SkinnedLengthSq > 1e-12f ? SkinnedNormal * rsqrt(SkinnedLengthSq) : RecomputedNormal;
+	const float Validity = saturate(dot(Skinned, RecomputedNormal) * 4.0f);	// 1 within ~75 degrees, 0 at 90 degrees and beyond
+	const float BlendWeight = saturate(Weight) * Validity;
+	if (BlendWeight <= 0.0f)
+	{
+		return Skinned;
+	}
+	if (BlendWeight >= 1.0f)
+	{
+		return RecomputedNormal;
+	}
+	return normalize(lerp(Skinned, RecomputedNormal, BlendWeight));
+}
+
+uint RecomputeTangentsHash(uint X)
+{
+	// lowbias32 integer hash
+	X ^= X >> 16;
+	X *= 0x7feb352du;
+	X ^= X >> 15;
+	X *= 0x846ca68bu;
+	X ^= X >> 16;
+	return X;
+}
+
+uint PackRecomputedNormal16x2(float3 N)
+{
+	const float2 Oct = UnitVectorToOctahedron(N) * 0.5f + 0.5f;
+	const uint2 Q = (uint2)round(saturate(Oct) * 65535.0f);
+	return Q.x | (Q.y << 16);
+}
+
+float3 UnpackRecomputedNormal16x2(uint Packed)
+{
+	const float2 Oct = float2(Packed & 0xFFFFu, Packed >> 16) * (2.0f / 65535.0f) - 1.0f;
+	return OctahedronToUnitVector(Oct);
+}
+
+uint PackRecomputedNormal15x2(float3 N)
+{
+	const float2 Oct = UnitVectorToOctahedron(N) * 0.5f + 0.5f;
+	const uint2 Q = (uint2)round(saturate(Oct) * 32767.0f);
+	return Q.x | (Q.y << 15);
+}
+
+float3 UnpackRecomputedNormal15x2(uint Packed)
+{
+	const float2 Oct = float2(Packed & 0x7FFFu, (Packed >> 15) & 0x7FFFu) * (2.0f / 32767.0f) - 1.0f;
+	return OctahedronToUnitVector(Oct);
+}
+
+uint FindRecomputedNormalsClusterOffset(ByteAddressBuffer ClusterHash, uint HashMask, uint VisibleClusterIndex)
+{
+	if (HashMask == 0u)
+	{
+		return NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET;
+	}
+
+	const uint Key = VisibleClusterIndex + 1u;
+	uint Slot = RecomputeTangentsHash(VisibleClusterIndex) & HashMask;
+
+	LOOP
+	for (uint Probe = 0; Probe < NANITE_RECOMPUTED_NORMALS_MAX_PROBES; ++Probe)
+	{
+		const uint2 Entry = ClusterHash.Load2(Slot * NANITE_RECOMPUTED_NORMALS_CLUSTER_HASH_STRIDE);
+		if (Entry.x == Key)
+		{
+			return Entry.y;
+		}
+		if (Entry.x == 0u)
+		{
+			break;
+		}
+		Slot = (Slot + 1u) & HashMask;
+	}
+
+	return NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET;
+}
+
+// Applies the recomputed normal (if any), faded by Weight, to a post-deform tangent basis. The tangent is rotated by the minimal
+// rotation taking the skinned normal to the new one, and the skinned normal's length is kept, so the frame is exactly the skinned one
+// at zero weight and changes continuously with the weight. BlendRecomputedNormal keeps the two within 90 degrees, so the rotation is
+// always well defined and the frame cannot flip.
+void ApplyRecomputedNormal(uint2 Entry, float Weight, inout float3 TangentZ, inout float3 TangentX)
+{
+	if (Weight > 0.0f && (Entry.y & NANITE_RECOMPUTED_NORMAL_STATE_MASK) == NANITE_RECOMPUTED_NORMAL_STATE_FINAL)
+	{
+		const float3 N = BlendRecomputedNormal(TangentZ, UnpackRecomputedNormal16x2(Entry.x), Weight);
+
+		const float SkinnedLengthSq = dot(TangentZ, TangentZ);
+		const float SkinnedLength = SkinnedLengthSq > 1e-12f ? sqrt(SkinnedLengthSq) : 1.0f;
+		const float3 SkinnedN = SkinnedLengthSq > 1e-12f ? TangentZ / SkinnedLength : N;
+
+		// Rodrigues rotation (K = SkinnedN x N = axis * sin(theta), C = cos(theta) >= 0)
+		const float C = max(dot(SkinnedN, N), 0.0f);
+		const float3 K = cross(SkinnedN, N);
+		TangentX = TangentX * C + cross(K, TangentX) + K * (dot(K, TangentX) / (1.0f + C));
+		TangentZ = N * SkinnedLength;
+	}
+}

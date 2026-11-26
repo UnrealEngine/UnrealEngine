@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NaniteShared.h"
+#include "NaniteRecomputeTangents.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteVisibility.h"
 #include "PSOPrecacheMaterial.h"
@@ -99,6 +100,17 @@ struct FRasterResults
 	FRDGBufferRef	RasterBinArgs		= nullptr;
 	FRDGBufferRef	RasterGroupMeta		= nullptr;
 
+	// Visible cluster counts (SW at [0], HW at the HW counter index) for the main and post (two-pass occlusion only) passes.
+	FRDGBufferRef	MainRasterizeArgsSWHW	= nullptr;
+	FRDGBufferRef	PostRasterizeArgsSWHW	= nullptr;
+
+	// Skinned recompute tangents output (see NaniteRecomputeTangents.h). Null when the feature did not run for this view.
+	FRecomputeTangentsAllocation RecomputeTangentsAllocation;
+	FRDGBufferRef	RecomputedNormals				= nullptr;
+	FRDGBufferRef	RecomputedNormalsClusterHash	= nullptr;
+	uint32			RecomputedNormalsClusterHashMask = 0;
+	uint32			RecomputedNormalsAllMaterials = 0;
+
 	FRDGTextureRef	VisBuffer64			= nullptr;
 	FRDGTextureRef	DbgBuffer64			= nullptr;
 	FRDGTextureRef	DbgBuffer32			= nullptr;
@@ -179,6 +191,8 @@ struct FConfiguration
 	uint32 bDisableProgrammable : 1;
 	uint32 bExtractVSMPerformanceFeedback : 1;
 	uint32 bExtractStats : 1;
+	// Select and allocate clusters for Nanite skinned recompute tangents in the bin count pass (primary view; see NaniteRecomputeTangents.h)
+	uint32 bRecomputeSkinnedTangents : 1;
 	EFilterFlags HiddenFilterFlags;
 
 	void SetViewFlags(const FSceneView& View);

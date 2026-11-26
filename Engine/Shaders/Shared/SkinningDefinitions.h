@@ -119,6 +119,13 @@ struct FSkinningHeader
 	UINT_TYPE bHasScale               : 1;
 	UINT_TYPE bIsRefPose              : 1;
 	UINT_TYPE Unused                  : 6;
+	// Nanite recompute tangents: bit N is set when material index N (clamped to 31) belongs to a LOD0 section with bRecomputeTangent.
+	// Stored per material slot by design: Nanite triangles only carry a material index (no section index), so sections sharing a
+	// slot share one setting (see ComputeNaniteRecomputeTangentsMaterialMask, which warns on conflicts).
+	UINT_TYPE RecomputeTangentsMaterialMask : 32;
+	// Nanite recompute tangents vertex color mask, 2 bits per material index (0-15, then 16-31): 0 none, 1 red, 2 green, 3 blue.
+	UINT_TYPE RecomputeTangentsVertexMask0 : 32;
+	UINT_TYPE RecomputeTangentsVertexMask1 : 32;
 };
 
 #endif // defined(__cplusplus) || COMPILER_SUPPORTS_HLSL2021

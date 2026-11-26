@@ -129,6 +129,12 @@ public:
 
 	RENDERER_API void GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>& OutPrimitives) const;
 
+	/** Number of Nanite skinned primitives currently registered. */
+	int32 GetNumNaniteHeaders() const { return NumNaniteHeaders; }
+
+	/** Number of Nanite skinned primitives with at least one LOD0 section flagged with bRecomputeTangent. */
+	int32 GetNumNaniteRecomputeTangentsHeaders() const { return NumNaniteRecomputeTangentsHeaders; }
+
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId();
 
@@ -193,6 +199,8 @@ private:
 		uint32 PreviousTransformBufferOffset     = INDEX_NONE;
 		uint32 PreviousTransformBufferCount      = 0;
 		uint32 UniqueAnimationCount              = 1;
+		uint32 RecomputeTangentsMaterialMask     = 0;
+		uint32 RecomputeTangentsVertexMask[2]    = { 0, 0 };
 		uint16 MaxTransformCount                 = 0;
 		uint16 MaxBoneMapCount                   = 0;
 		uint16 MaxBoneHierarchyCount             = 0;
@@ -226,6 +234,9 @@ private:
 				Output.TransformBufferOffset	= SKINNING_BUFFER_TRANSFORM_OFFSET_INVALID;
 				Output.ObjectSpaceBufferOffset	= SKINNING_BUFFER_OBJECT_SPACE_OFFSET_INVALID;
 				Output.bIsRefPose				= true;
+				Output.RecomputeTangentsMaterialMask = RecomputeTangentsMaterialMask;
+				Output.RecomputeTangentsVertexMask0 = RecomputeTangentsVertexMask[0];
+				Output.RecomputeTangentsVertexMask1 = RecomputeTangentsVertexMask[1];
 				return Output;
 			}
 
@@ -237,6 +248,10 @@ private:
 			Output.bHasScale				= bHasScale;
 			Output.bIsRefPose				= bIsRefPose;
 			Output.CurrentTransformSlot		= CurrentTransformSlot;
+			Output.Unused					= 0;
+			Output.RecomputeTangentsMaterialMask = RecomputeTangentsMaterialMask;
+			Output.RecomputeTangentsVertexMask0 = RecomputeTangentsVertexMask[0];
+			Output.RecomputeTangentsVertexMask1 = RecomputeTangentsVertexMask[1];
 			return Output;
 		}
 
@@ -392,6 +407,7 @@ private:
 	FSkinningSpanAllocator BatchIndexAllocator;
 	FHeaderDataTable HeaderDatas;
 	int32 NumNaniteHeaders = 0;
+	int32 NumNaniteRecomputeTangentsHeaders = 0;
 	TSet<int32> AllocatedHeaderDataIndices;
 	TSet<int32> UnbatchedInstancedHeaderDataIndices;
 	struct FBatchHeaderEntry

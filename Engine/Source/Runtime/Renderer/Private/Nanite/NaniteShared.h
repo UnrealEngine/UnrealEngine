@@ -397,6 +397,12 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteShadingUniformParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>,					MultiViewIndices)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>,				MultiViewRectScaleOffsets)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedNaniteView>,	InViews)
+
+	// Skinned recompute tangents (see NaniteRecomputeTangents.h). RecomputedNormalsClusterHashMask == 0 disables the lookup.
+	SHADER_PARAMETER(uint32,												RecomputedNormalsClusterHashMask)
+	SHADER_PARAMETER(uint32,												RecomputedNormalsAllMaterials)		// r.Nanite.Skinning.RecomputeTangents 1: every material, not just flagged sections
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,						RecomputedNormalsClusterHash)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,						RecomputedNormals)
 END_SHADER_PARAMETER_STRUCT()
 
 extern TRDGUniformBufferRef<FNaniteShadingUniformParameters> CreateDebugNaniteShadingUniformBuffer(FRDGBuilder& GraphBuilder);

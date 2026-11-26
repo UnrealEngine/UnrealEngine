@@ -11,6 +11,7 @@
 #include "NaniteRayTracing.h"
 #include "NaniteComposition.h"
 #include "NaniteShading.h"
+#include "NaniteRecomputeTangents.h"
 #include "Rendering/NaniteResources.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "RHI.h"
@@ -60,6 +61,8 @@ TRDGUniformBufferRef<FNaniteShadingUniformParameters> CreateDebugNaniteShadingUn
 	UniformParameters->MultiViewIndices				= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
 	UniformParameters->MultiViewRectScaleOffsets	= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<FVector4>(GraphBuilder));
 	UniformParameters->InViews						= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<FPackedNaniteView>(GraphBuilder));
+
+	Nanite::SetRecomputedNormalsShadingParameters(GraphBuilder, *UniformParameters, nullptr);
 
 	return GraphBuilder.CreateUniformBuffer(UniformParameters);
 }

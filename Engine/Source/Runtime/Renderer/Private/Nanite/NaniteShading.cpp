@@ -42,6 +42,7 @@
 #include "Nanite/Nanite.h"
 #include "Nanite/NaniteComposition.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
+#include "Nanite/NaniteRecomputeTangents.h"
 #include "Nanite/NaniteShared.h"
 #include "NaniteDefinitions.h"
 #include "NaniteSceneProxy.h"
@@ -1832,6 +1833,9 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 		{
 			UniformParameters->ThreadGroupData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
 		}
+
+		// Recomputed skinned normals are produced for this view's visible cluster list (see NaniteRecomputeTangents.h)
+		Nanite::SetRecomputedNormalsShadingParameters(GraphBuilder, *UniformParameters, &RasterResults);
 
 		Result.NaniteShading = GraphBuilder.CreateUniformBuffer(UniformParameters);
 	}
@@ -3867,6 +3871,8 @@ void DispatchLumenMeshCapturePass(
 			UniformParameters->MultiViewIndices				= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
 			UniformParameters->MultiViewRectScaleOffsets	= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<FVector4>(GraphBuilder));
 			UniformParameters->InViews						= GraphBuilder.CreateSRV(PackedViewBuffer);
+
+			Nanite::SetRecomputedNormalsShadingParameters(GraphBuilder, *UniformParameters, nullptr);
 
 			LumenCardPassParameters->NaniteShading			= GraphBuilder.CreateUniformBuffer(UniformParameters);
 		}

@@ -38,6 +38,7 @@
 #include "Modules/ModuleManager.h"
 #include "MultiGPU.h"
 #include "Nanite/NaniteTranslucency.h"
+#include "Nanite/NaniteRecomputeTangents.h"
 #include "OIT/AVBOIT.h"
 #include "OIT/AVBOITFrontLayerPass.h"
 #include "OIT/OIT.h"
@@ -1904,6 +1905,7 @@ static void RenderTranslucencyViewInner(
 		ShadingParameters->MultiViewRectScaleOffsets = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<FVector4>(GraphBuilder));
 		ShadingParameters->ThreadGroupData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
 		ShadingParameters->ShadingBinData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder), PF_R32_UINT);
+		Nanite::SetRecomputedNormalsShadingParameters(GraphBuilder, *ShadingParameters, nullptr); // Not consumed by the translucency vertex factory
 
 		PassParameters->NaniteShading = GraphBuilder.CreateUniformBuffer(ShadingParameters);
 

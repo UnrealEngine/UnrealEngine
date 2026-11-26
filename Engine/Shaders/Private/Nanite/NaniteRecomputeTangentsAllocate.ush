@@ -1,0 +1,250 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Recompute tangents for Nanite skinned meshes: shared state layout and the per cluster allocation, which runs inside the raster
+// bin count pass (NaniteRasterBinning.usf, RECOMPUTE_TANGENTS permutation) since that already visits every visible cluster.
+// See NaniteRecomputeTangents.h for an overview.
+
+#pragma once
+
+#include "NaniteRecomputeTangentsCommon.ush"
+
+// 1 = declare the allocation parameters and RecomputeTangentsAllocateCluster (raster bin count pass), 0 = shared definitions only
+#ifndef RECOMPUTE_TANGENTS_ALLOCATE
+#define RECOMPUTE_TANGENTS_ALLOCATE 0
+#endif
+
+// State buffer layout
+#define STATE_NUM_SW_CLUSTERS		0
+#define STATE_NUM_HW_CLUSTERS		1
+#define STATE_CLUSTER_COUNTER		2
+#define STATE_VERTEX_COUNTER		3
+#define STATE_OVERFLOW_COUNTER		4
+#define STATE_VERTEX_END			5
+// Debug statistics (only written when stats are enabled)
+#define STATE_STAT_FINAL_LOCAL			6	// vertices finalized from their closed cluster local fan
+#define STATE_STAT_WELD_PENDING			7	// open fan vertices sent to the weld hash
+#define STATE_STAT_WELD_FALLBACK		8	// open fan vertices that did not fit the weld hash (cluster local fallback)
+#define STATE_STAT_WELD_RESOLVED		9	// welded vertices finalized by the resolve pass
+#define STATE_STAT_FAILED				10	// eligible vertices left with their skinned normal (degenerate sums)
+#define STATE_STAT_REJECT_NOT_SKINNED	11	// skinning clusters rejected: assembly part, voxel, curve or not a skinned primitive
+#define STATE_STAT_REJECT_NO_MASK		12	// skinning clusters rejected: primitive has no recompute material
+#define STATE_STAT_REJECT_NOT_DEFORMING	13	// skinning clusters rejected: instance is not deforming (reference pose)
+#define STATE_STAT_REJECT_NO_MATERIAL	14	// skinning clusters rejected: no triangle uses a recompute material
+#define STATE_STAT_TRIS					15	// non-degenerate triangles processed by the recompute pass
+#define STATE_STAT_DEGENERATE_FACES		16	// face accumulations skipped (zero area)
+#define STATE_STAT_OPEN_FANS			17	// eligible vertices with an open fan
+#define STATE_STAT_WELD_INSERT_FAILED	18	// open fan vertices whose weld hash insert failed
+#define STATE_STAT_FAIL_SKINNED			19	// resolve failed: skinned sum too small
+#define STATE_STAT_FAIL_IMPORTED		20	// resolve failed: imported normal too small
+#define STATE_STAT_FAIL_REST			21	// resolve failed: rest pose sum too small
+#define STATE_STAT_CLUSTER_VERTS		22	// sum of NumVerts over processed (hashed) clusters
+#define STATE_STAT_RECOMPUTE_GROUPS		23	// recompute thread groups launched
+#define STATE_STAT_RECOMPUTE_INVALID	24	// recompute groups that exited on an invalid cluster entry
+#define STATE_STAT_RECOMPUTE_NOT_HASHED	25	// recompute groups that exited on a cluster missing from the cluster hash
+#define STATE_STAT_ARGS_CLUSTERS		26	// recompute group count written by FinalizeArgs
+#define STATE_STAT_ARGS_RESOLVE_GROUPS	27	// resolve group count written by FinalizeArgs
+#define STATE_STAT_REJECT_SMALL			28	// skinning clusters rejected: instance below r.Nanite.Skinning.RecomputeTangents.MinScreenSize
+#define STATE_WELD_HASH_MASK			29	// weld hash slot mask used this frame (sized by FinalizeArgs from the allocated vertex count)
+#define STATE_NUM_ELEMENTS				32
+
+#define RECOMPUTE_CLUSTER_INVALID		0xFFFFFFFFu
+#define RECOMPUTE_CLUSTER_NOT_HASHED	0x80000000u
+
+bool IsRecomputeMaterial(uint MaterialMask, uint MaterialIndex)
+{
+	return ((MaterialMask >> min(MaterialIndex, 31u)) & 1u) != 0u;
+}
+
+// MaterialMode: 1 = all materials, 2 = materials flagged in the skinning header mask
+uint GetRecomputeMaterialMask(uint MaterialMode, FSkinningHeader SkinningHeader)
+{
+	return (MaterialMode == 1u) ? 0xFFFFFFFFu : SkinningHeader.RecomputeTangentsMaterialMask;
+}
+
+#if RECOMPUTE_TANGENTS_ALLOCATE
+
+uint RecomputeMaterialMode;
+uint RecomputeMaxClusters;
+uint RecomputeMaxVertices;
+uint RecomputeClusterHashMask;
+uint bRecomputeStats;
+float RecomputeMinScreenSize;		// Instance screen size (same metric as r.Skinning.DefaultAnimationMinScreenSize) where recompute fades out completely, 0 = disabled
+float RecomputeFadeRcpRange;		// 1 / screen size range over which recompute fades in above RecomputeMinScreenSize
+
+RWStructuredBuffer<uint>	RWRecomputeState;
+RWStructuredBuffer<uint2>	RWRecomputeClusters;
+RWByteAddressBuffer			RWRecomputeClusterHash;
+
+void AddRecomputeAllocateStat(uint StatIndex)
+{
+	if (bRecomputeStats != 0u)
+	{
+		InterlockedAdd(RWRecomputeState[StatIndex], 1u);
+	}
+}
+
+bool ClusterHasRecomputeMaterial(FCluster Cluster, uint MaterialMask)
+{
+	if (MaterialMask == 0xFFFFFFFFu)
+	{
+		return true;
+	}
+
+	if (IsMaterialFastPath(Cluster))
+	{
+		const uint Material2Length = Cluster.MaterialTotalLength - Cluster.Material0Length - Cluster.Material1Length;
+		return IsRecomputeMaterial(MaterialMask, Cluster.Material0Index) ||
+			(Cluster.Material1Length > 0u && IsRecomputeMaterial(MaterialMask, Cluster.Material1Index)) ||
+			(Material2Length > 0u && IsRecomputeMaterial(MaterialMask, Cluster.Material2Index));
+	}
+
+	uint TableOffset = Cluster.PageBaseAddress + Cluster.MaterialTableOffset * 4u;
+	LOOP
+	for (uint TableEntry = 0; TableEntry < Cluster.MaterialTableLength; ++TableEntry)
+	{
+		uint TriStart;
+		uint TriLength;
+		uint TriMaterialIndex;
+		DecodeMaterialRange(ClusterPageData.Load(TableOffset), TriStart, TriLength, TriMaterialIndex);
+		TableOffset += 4u;
+
+		if (IsRecomputeMaterial(MaterialMask, TriMaterialIndex))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Weight of the recomputed normal for an instance: 0 at or below RecomputeMinScreenSize, rising to 1 over the fade range, so recompute
+// fades out with distance instead of popping. Same screen size metric as the skinning animation cutoff (NaniteSkinningUpdateViewData.usf):
+// projected bounding sphere radius relative to half the viewport height, from the culling view origin. Orthographic projections do not
+// scale with distance, so their screen size is the radius times the projection scale alone.
+float GetInstanceRecomputeWeight(FInstanceSceneData InstanceData, FNaniteView NaniteView)
+{
+	if (RecomputeMinScreenSize <= 0.0f)
+	{
+		return 1.0f;
+	}
+
+	const float RadiusSq = length2(InstanceData.LocalBoundsExtent * InstanceData.NonUniformScale.xyz);
+	const float ScreenMultipleSq = Square(max(NaniteView.ViewToClip[0][0], NaniteView.ViewToClip[1][1]));
+
+	float DistanceSq = 1.0f;
+	if (!IsOrthoProjection(NaniteView.ViewToClip))
+	{
+		const FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
+		const float3 CenterTranslatedWorld = mul(float4(InstanceData.LocalBoundsCenter, 1.0f), DynamicData.LocalToTranslatedWorld).xyz;
+		DistanceSq = length2(CenterTranslatedWorld - NaniteView.CullingViewOriginTranslatedWorld);
+	}
+
+	const float ScreenSize = sqrt(ScreenMultipleSq * RadiusSq / max(DistanceSq, 1e-6f));
+	return saturate((ScreenSize - RecomputeMinScreenSize) * RecomputeFadeRcpRange);
+}
+
+bool InsertRecomputeClusterHash(uint VisibleClusterIndex, uint ClusterEntry)
+{
+	const uint Key = VisibleClusterIndex + 1u;
+	uint Slot = RecomputeTangentsHash(VisibleClusterIndex) & RecomputeClusterHashMask;
+
+	LOOP
+	for (uint Probe = 0; Probe < NANITE_RECOMPUTED_NORMALS_MAX_PROBES; ++Probe)
+	{
+		const uint Address = Slot * NANITE_RECOMPUTED_NORMALS_CLUSTER_HASH_STRIDE;
+		// Plain read first to skip occupied slots without an atomic (slots only ever go from empty to a key, so a stale read of
+		// a key is still correct; a stale empty read falls through to the CAS)
+		if (RWRecomputeClusterHash.Load(Address) == 0u)
+		{
+			uint Previous = 0u;
+			RWRecomputeClusterHash.InterlockedCompareExchange(Address, 0u, Key, Previous);
+			if (Previous == 0u)
+			{
+				RWRecomputeClusterHash.Store(Address + 4u, ClusterEntry);
+				return true;
+			}
+		}
+		Slot = (Slot + 1u) & RecomputeClusterHashMask;
+	}
+	return false;
+}
+
+// Called for every visible cluster of the primary view's raster bin count pass (main and post pass). Only clusters with skinning data
+// do any work, so the cost for scenes without (recompute) skinned meshes is a single branch on already loaded cluster data.
+// bIsDeforming: instance is animating in this view and the cluster is not an assembly part (skinning is disabled on assembly parts).
+void RecomputeTangentsAllocateCluster(uint VisibleClusterIndex, FInstanceSceneData InstanceData, FCluster Cluster, FNaniteView NaniteView, bool bIsDeforming)
+{
+	BRANCH
+	if (!Cluster.bSkinning)
+	{
+		return;
+	}
+
+	if (Cluster.bVoxel || Cluster.bCurve || Cluster.NumTris == 0u ||
+		(GetPrimitiveData(InstanceData.PrimitiveId).Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) == 0u)
+	{
+		AddRecomputeAllocateStat(STATE_STAT_REJECT_NOT_SKINNED);
+		return;
+	}
+
+	const uint MaterialMask = GetRecomputeMaterialMask(RecomputeMaterialMode, LoadSkinningHeader(InstanceData.PrimitiveId));
+	if (MaterialMask == 0u)
+	{
+		AddRecomputeAllocateStat(STATE_STAT_REJECT_NO_MASK);
+		return;
+	}
+
+	// Reference pose instances (below their animation screen size) and assembly parts use imported normals; nothing to recompute
+	if (!bIsDeforming)
+	{
+		AddRecomputeAllocateStat(STATE_STAT_REJECT_NOT_DEFORMING);
+		return;
+	}
+
+	// Small / distant instances keep their skinned normals (they dominate crowd cuts); recompute fades in above RecomputeMinScreenSize
+	const float RecomputeWeight = GetInstanceRecomputeWeight(InstanceData, NaniteView);
+	if (RecomputeWeight <= 0.0f)
+	{
+		AddRecomputeAllocateStat(STATE_STAT_REJECT_SMALL);
+		return;
+	}
+
+	if (!ClusterHasRecomputeMaterial(Cluster, MaterialMask))
+	{
+		AddRecomputeAllocateStat(STATE_STAT_REJECT_NO_MATERIAL);
+		return;
+	}
+
+	// Wave aggregated allocation (one atomic per wave for the cluster slot and one for the normal range)
+	uint ClusterSlot = 0u;
+	WaveInterlockedAddScalar_(RWRecomputeState[STATE_CLUSTER_COUNTER], 1u, ClusterSlot);
+	if (ClusterSlot >= RecomputeMaxClusters)
+	{
+		InterlockedAdd(RWRecomputeState[STATE_OVERFLOW_COUNTER], 1u);
+		return;
+	}
+
+	uint NormalOffset = 0u;
+	WaveInterlockedAdd_(RWRecomputeState[STATE_VERTEX_COUNTER], Cluster.NumVerts, NormalOffset);
+	const uint NormalEnd = NormalOffset + Cluster.NumVerts;
+	const bool bAllocated = NormalEnd <= RecomputeMaxVertices;
+
+	// Successful ranges stay contiguous in [0, STATE_VERTEX_END): every allocation after the first failing one fails as well
+	const uint WaveNormalEnd = WaveActiveMax(bAllocated ? NormalEnd : 0u);
+	if (WaveIsFirstLane() && WaveNormalEnd > 0u)
+	{
+		InterlockedMax(RWRecomputeState[STATE_VERTEX_END], WaveNormalEnd);
+	}
+
+	if (!bAllocated)
+	{
+		RWRecomputeClusters[ClusterSlot] = uint2(RECOMPUTE_CLUSTER_INVALID, 0u);
+		InterlockedAdd(RWRecomputeState[STATE_OVERFLOW_COUNTER], 1u);
+		return;
+	}
+
+	// The normal range is always initialized by the Recompute pass. If the cluster cannot be found by shading, skip the work.
+	const bool bHashed = InsertRecomputeClusterHash(VisibleClusterIndex, PackRecomputedNormalsClusterEntry(NormalOffset, RecomputeWeight));
+	RWRecomputeClusters[ClusterSlot] = uint2(VisibleClusterIndex | (bHashed ? 0u : RECOMPUTE_CLUSTER_NOT_HASHED), NormalOffset);
+}
+
+#endif // RECOMPUTE_TANGENTS_ALLOCATE

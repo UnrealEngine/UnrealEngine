@@ -26,6 +26,7 @@
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "NaniteEditor.h"
 #include "NaniteDefinitions.h"
+#include "NaniteRecomputeTangents.h"
 
 // Specifies if visualization only shows Nanite information that passes full scene depth test
 // -1: Use default composition specified the each mode
@@ -119,6 +120,9 @@ static FIntVector4 GetVisualizeConfig(int32 ModeID, bool bCompositeScene)
 		case NANITE_VISUALIZE_MESH_PAINT_TEXTURE:
 			ModeArg = GetMeshPaintVisualizationModeArg();
 			break;
+		case NANITE_VISUALIZE_RECOMPUTED_NORMALS:
+			ModeArg = (int32)Nanite::GetRecomputedNormalsVisualizeMode();
+			break;
 		default:
 			break;
 		}
@@ -172,6 +176,8 @@ class FNaniteVisualizeCS : public FNaniteGlobalShader
 	{
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("NANITE_USE_VIEW_UNIFORM_BUFFER"), 1);
+		// Fetch skinned vertices so skinned meshes visualize their deformed attributes (and the recomputed normals mode compares against the skinned normal)
+		OutEnvironment.SetDefine(TEXT("USE_SKINNING"), NaniteSkinnedMeshesSupported() ? 1 : 0);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -197,6 +203,10 @@ class FNaniteVisualizeCS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyMeta)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingBinData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterBinMeta>, RasterBinMeta)
+		SHADER_PARAMETER(uint32, RecomputedNormalsClusterHashMask)
+		SHADER_PARAMETER(uint32, RecomputedNormalsAllMaterials)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, RecomputedNormalsClusterHash)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, RecomputedNormals)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>, VisBuffer64)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>, DbgBuffer64)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, DbgBuffer32)
@@ -877,6 +887,7 @@ void AddVisualizationPasses(
 						PassParameters->MaterialHitProxyTable = GraphBuilder.CreateSRV(HitProxyIDBuffer);
 						PassParameters->ShadingBinData = GetShadingBinDataSRV(GraphBuilder);
 						PassParameters->RasterBinMeta = GraphBuilder.CreateSRV(RasterBinMeta);
+						Nanite::GetRecomputedNormalsBuffers(GraphBuilder, &Data, PassParameters->RecomputedNormalsClusterHashMask, PassParameters->RecomputedNormalsClusterHash, PassParameters->RecomputedNormals, PassParameters->RecomputedNormalsAllMaterials);
 						PassParameters->DebugOutput = GraphBuilder.CreateUAV(Visualization.ModeOutput);
 						PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, *Scene);
 						PassParameters->MeshPaintTexture = GetMeshPaintTexture();

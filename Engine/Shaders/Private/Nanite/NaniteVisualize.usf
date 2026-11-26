@@ -21,6 +21,7 @@
 #include "NaniteVertexFetch.ush"
 #include "NaniteVertexDeformation.ush"
 #include "NaniteEditorCommon.ush"
+#include "NaniteRecomputeTangentsCommon.ush"
 
 RWTexture2D<float4>		DebugOutput;
 
@@ -37,6 +38,12 @@ Texture2D<float4>		MeshPaintTexture;
 StructuredBuffer<FNaniteRasterBinMeta> RasterBinMeta;
 ByteAddressBuffer		ShadingBinData;
 ByteAddressBuffer		AssemblyMeta;
+
+// Recomputed skinned normals of the primary view (see NaniteRecomputeTangents.usf); mask is 0 when unavailable
+uint					RecomputedNormalsClusterHashMask;
+uint					RecomputedNormalsAllMaterials;
+ByteAddressBuffer		RecomputedNormalsClusterHash;
+ByteAddressBuffer		RecomputedNormals;
 
 int4					VisualizeConfig;
 int4					VisualizeScales;
@@ -151,6 +158,12 @@ bool ShouldApplyDebugShading()
 	return (VisualizeConfig.w & NANITE_VISUALIZE_FLAG_ENABLE_DEBUG_SHADING) != 0;
 }
 
+// Submodes of NANITE_VISUALIZE_RECOMPUTED_NORMALS (r.Nanite.Skinning.RecomputeTangents.Visualize)
+#define NANITE_VISUALIZE_RECOMPUTED_NORMALS_STATE		0
+#define NANITE_VISUALIZE_RECOMPUTED_NORMALS_RECOMPUTED	1
+#define NANITE_VISUALIZE_RECOMPUTED_NORMALS_SKINNED		2
+#define NANITE_VISUALIZE_RECOMPUTED_NORMALS_DIFFERENCE	3
+
 struct FVisualizeEffects
 {
 	float3 OutlineColor;
@@ -191,6 +204,12 @@ FVisualizeEffects GetVisualizeModeEffects(uint VisualizeMode)
 	case NANITE_VISUALIZE_SHADOW_CASTERS:
 	case NANITE_VISUALIZE_FAR_SHADOW_CASTERS:
 		Output.bApplySobel = false;
+		break;
+
+	case NANITE_VISUALIZE_RECOMPUTED_NORMALS:
+		// Normal submodes show raw directions; only the state submode benefits from face shading
+		Output.bApplySobel = false;
+		Output.bApplyDebugShading = (VisualizeConfig.y == NANITE_VISUALIZE_RECOMPUTED_NORMALS_STATE);
 		break;
 	}
 
@@ -473,6 +492,106 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			{
 				// Grey = unskinned
 				Result = float3(0.15f, 0.15f, 0.15f);
+			}
+		}
+		else if (VisualizeMode == NANITE_VISUALIZE_RECOMPUTED_NORMALS)
+		{
+			const uint SubMode = (uint)VisualizeConfig.y;
+			const bool bSkinnedCluster = Cluster.bSkinning && !Cluster.bVoxel && !Cluster.bCurve && (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0u;
+			uint NormalsOffset = bSkinnedCluster ?
+				FindRecomputedNormalsClusterOffset(RecomputedNormalsClusterHash, RecomputedNormalsClusterHashMask, VisibleClusterIndex) :
+				NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET;
+		#if USE_SKINNING
+			if (NormalsOffset != NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET)
+			{
+				// Same rules as shading (NaniteVertexFactory.ush): only recompute materials, masked by the section's vertex color channel
+				const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+				const uint MaterialIndex = GetRelativeMaterialIndex(Cluster, TriIndex);
+				if (RecomputedNormalsAllMaterials == 0u && !IsRecomputeTangentsMaterial(SkinningHeader.RecomputeTangentsMaterialMask, MaterialIndex))
+				{
+					NormalsOffset = NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET;
+				}
+				else
+				{
+					const uint MaskCode = GetRecomputeTangentsVertexMaskCode(SkinningHeader.RecomputeTangentsVertexMask0, SkinningHeader.RecomputeTangentsVertexMask1, MaterialIndex);
+					NormalsOffset = SetRecomputedNormalsVertexMaskCode(NormalsOffset, MaskCode);
+				}
+			}
+		#endif
+
+			float3 SkinnedNormal = 0.0f;
+			float3 RecomputedNormal = 0.0f;
+			float3 StateColor = 0.0f;
+			const float FadeWeight = (NormalsOffset != NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET) ? GetRecomputedNormalsWeight(NormalsOffset) : 0.0f;
+
+			UNROLL
+			for (uint Corner = 0; Corner < 3; ++Corner)
+			{
+				const float3 RawNormal = Verts[Corner].TangentBasis.TangentZ;
+				const float RawLengthSq = dot(RawNormal, RawNormal);
+				const float3 CornerSkinned = RawLengthSq > 1e-12f ? RawNormal * rsqrt(RawLengthSq) : float3(0.0f, 0.0f, 1.0f);
+				float3 CornerRecomputed = CornerSkinned;
+
+				// Grey: not a skinned triangle cluster; dark red: skinned cluster not processed (not deforming, not flagged, over budget, ...)
+				float3 CornerColor = bSkinnedCluster ? float3(0.35f, 0.08f, 0.08f) : float3(0.15f, 0.15f, 0.15f);
+				if (NormalsOffset != NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET)
+				{
+					const uint2 Entry = LoadRecomputedNormal(RecomputedNormals, NormalsOffset, TriIndices[Corner]);
+					const uint State = Entry.y & NANITE_RECOMPUTED_NORMAL_STATE_MASK;
+					const uint Path = GetRecomputedNormalPath(Entry);
+
+					if (State == NANITE_RECOMPUTED_NORMAL_STATE_FINAL)
+					{
+						// Shows the normal shading actually uses (faded in with screen size, masked by the vertex color channel)
+						const float CornerWeight = FadeWeight * GetRecomputedNormalsVertexMask(NormalsOffset, Verts[Corner].Color);
+						CornerRecomputed = BlendRecomputedNormal(CornerSkinned, UnpackRecomputedNormal16x2(Entry.x), CornerWeight);
+						// Green: closed cluster local fan, blue: welded across clusters / seams, yellow: weld hash full (cluster local fallback).
+						// Faded toward dark red (not processed) by the screen size fade weight.
+						const float3 PathColor = (Path == NANITE_RECOMPUTED_NORMAL_PATH_WELDED) ? float3(0.0f, 0.45f, 1.0f) :
+												 (Path == NANITE_RECOMPUTED_NORMAL_PATH_FALLBACK) ? float3(1.0f, 0.85f, 0.0f) :
+												 float3(0.1f, 0.85f, 0.1f);
+						CornerColor = lerp(CornerColor, PathColor, CornerWeight);
+					}
+					else if (State == NANITE_RECOMPUTED_NORMAL_STATE_PENDING)
+					{
+						// Magenta: welded vertex never resolved (should not happen)
+						CornerColor = float3(1.0f, 0.0f, 1.0f);
+					}
+					else
+					{
+						// Red: eligible but degenerate (kept skinned normal); light grey: vertex not used by a recompute material
+						CornerColor = (Path == NANITE_RECOMPUTED_NORMAL_PATH_FAILED) ? float3(1.0f, 0.0f, 0.0f) : float3(0.45f, 0.45f, 0.45f);
+					}
+				}
+
+				const float Weight = Barycentrics.Value[Corner];
+				SkinnedNormal		+= CornerSkinned * Weight;
+				RecomputedNormal	+= CornerRecomputed * Weight;
+				StateColor			+= CornerColor * Weight;
+			}
+
+			// Local to world for normals: inverse transpose of the instance transform (rotation * inverse scale)
+			const float3 NormalScale = InstanceData.InvNonUniformScale * InstanceData.InvNonUniformScale;
+			const float3 SkinnedNormalWorld		= normalize(mul(SkinnedNormal * NormalScale, (float3x3)InstanceDynamicData.LocalToTranslatedWorld));
+			const float3 RecomputedNormalWorld	= normalize(mul(RecomputedNormal * NormalScale, (float3x3)InstanceDynamicData.LocalToTranslatedWorld));
+
+			if (SubMode == NANITE_VISUALIZE_RECOMPUTED_NORMALS_RECOMPUTED)
+			{
+				Result = RecomputedNormalWorld * 0.5f + 0.5f;
+			}
+			else if (SubMode == NANITE_VISUALIZE_RECOMPUTED_NORMALS_SKINNED)
+			{
+				Result = SkinnedNormalWorld * 0.5f + 0.5f;
+			}
+			else if (SubMode == NANITE_VISUALIZE_RECOMPUTED_NORMALS_DIFFERENCE)
+			{
+				// Angle between recomputed and skinned normal, 0 to 30 degrees
+				const float AngleDegrees = degrees(acos(clamp(dot(RecomputedNormalWorld, SkinnedNormalWorld), -1.0f, 1.0f)));
+				Result = (NormalsOffset != NANITE_RECOMPUTED_NORMALS_INVALID_OFFSET) ? ColorMapTurbo(saturate(AngleDegrees / 30.0f)) : StateColor * 0.5f;
+			}
+			else
+			{
+				Result = StateColor;
 			}
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_PRIMITIVES)

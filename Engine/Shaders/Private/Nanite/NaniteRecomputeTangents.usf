@@ -1,0 +1,655 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Recompute tangents for Nanite skinned meshes. See NaniteRecomputeTangents.h for an overview.
+//
+// Cluster selection and allocation run inside the primary view's raster bin count pass, which already visits every visible cluster
+// (NaniteRasterBinning.usf, RECOMPUTE_TANGENTS permutation; see NaniteRecomputeTangentsAllocate.ush). The passes here are then
+// dispatched between the visibility buffer and material shading:
+//   FinalizeArgs   : 1 thread  - indirect args for Recompute, Resolve and ClearWeldHash; sizes the weld hash for this frame.
+//   ClearWeldHash  : clears the used part of the weld hash (zero groups when nothing was allocated).
+//   Recompute      : 1 group per eligible cluster - skins the cluster, accumulates face normals; closed-fan vertices are finalized,
+//                    open-fan vertices (cluster boundary, attribute seams, mesh borders) are welded through the weld hash.
+//   Resolve        : 1 thread per allocated vertex - resolves welded (pending) vertices from the weld hash.
+
+#include "../Common.ush"
+#include "../SceneData.ush"
+#include "NaniteDataDecode.ush"
+#include "NaniteAttributeDecode.ush"
+#include "NaniteVertexDeformation.ush"
+#include "NaniteRecomputeTangentsAllocate.ush"
+
+// Permutation: 0 = relative mode (rest and skinned sums), 1 = absolute mode (skinned sums only)
+#ifndef RECOMPUTE_ABSOLUTE
+#define RECOMPUTE_ABSOLUTE			0
+#endif
+
+// Relative mode adds the rest and skinned weld sums with 64-bit buffer atomics (one per component instead of two).
+// These shaders only compile for Nanite platforms (FNaniteGlobalShader::ShouldCompilePermutation), which require 64-bit atomics.
+#if !defined(COMPILER_SUPPORTS_ULONG_TYPES) || !COMPILER_SUPPORTS_ULONG_TYPES
+	#error Nanite recompute tangents requires 64-bit integer types and atomics
+#endif
+#define WELD_ATOMIC64				(!RECOMPUTE_ABSOLUTE)
+
+// Weld slot layout (NANITE_RECOMPUTED_NORMALS_WELD_HASH_STRIDE bytes): 64-bit tag at 0, then
+//   relative (WELD_ATOMIC64): per component one 64-bit sum at 8/16/24 holding (Skinned << 32) + Rest (two's complement)
+//   absolute:                 skinned xyz at 16/20/24
+#define WELD_PACKED_OFFSET			8u
+#define WELD_SKINNED_OFFSET			16u
+
+uint MaxWeldHashMask;		// Weld hash buffer capacity (slots - 1); the part used each frame is sized from the allocated vertex count
+
+// Only the used part of the weld hash is cleared, by an indirect dispatch (ClearWeldHash) that FinalizeArgs only enables when clusters were allocated
+#define CLEAR_WELD_HASH_GROUP_SIZE	64u
+#define MIN_WELD_HASH_SLOTS			1024u
+uint GetClearWeldHashNumUint4(uint WeldHashMask)
+{
+	return (WeldHashMask + 1u) * (NANITE_RECOMPUTED_NORMALS_WELD_HASH_STRIDE / 16u);
+}
+uint GetClearWeldHashNumGroups(uint WeldHashMask)
+{
+	return min((GetClearWeldHashNumUint4(WeldHashMask) + CLEAR_WELD_HASH_GROUP_SIZE - 1u) / CLEAR_WELD_HASH_GROUP_SIZE, 65535u);
+}
+
+// Angle weights (in [0,1]) are accumulated as fixed point integers.
+#define ACCUM_FIXED_POINT_SCALE		1048576.0f
+
+uint MaterialMode;			// 1 = all materials, 2 = materials flagged in the skinning header mask
+uint bTwoPassOcclusion;
+uint MaxClusters;
+uint bStats;
+
+RWStructuredBuffer<uint>	RWState;
+StructuredBuffer<uint>		State;
+
+RWBuffer<uint>				RWRecomputeArgs;
+
+StructuredBuffer<uint2>		RecomputeClusters;
+
+RWByteAddressBuffer			RWWeldHash;
+ByteAddressBuffer			WeldHash;
+RWByteAddressBuffer			RWRecomputedNormals;
+
+// Resolves the final normal from accumulated (unnormalized, fixed point) angle weighted face normal sums.
+// Relative: rotates the imported (rest pose) normal by the rotation taking the rest pose recomputed normal to the skinned one.
+//           Faces missing from the one-ring (culled neighbor clusters) are missing from both sums, so the rotation stays plausible.
+// Absolute: uses the skinned recomputed normal directly, oriented to agree with the (skinned) imported normal.
+bool ResolveRecomputedNormal(float3 RestSum, float3 SkinnedSum, float3 ImportedNormal, out float3 OutNormal)
+{
+	OutNormal = float3(0.0f, 0.0f, 1.0f);
+
+	const float MinSumLengthSq = 1.0f;	// Fixed point units; anything below is numerically meaningless
+	const float SkinnedLengthSq = dot(SkinnedSum, SkinnedSum);
+	const float ImportedLengthSq = dot(ImportedNormal, ImportedNormal);
+	if (SkinnedLengthSq < MinSumLengthSq || ImportedLengthSq < 1e-12f)
+	{
+	#if SHADER_RECOMPUTE || SHADER_RESOLVE
+		if (bStats != 0u)
+		{
+			InterlockedAdd(RWState[SkinnedLengthSq < MinSumLengthSq ? STATE_STAT_FAIL_SKINNED : STATE_STAT_FAIL_IMPORTED], 1u);
+		}
+	#endif
+		return false;
+	}
+
+	const float3 B = SkinnedSum * rsqrt(SkinnedLengthSq);
+	const float3 V = ImportedNormal * rsqrt(ImportedLengthSq);
+
+#if RECOMPUTE_ABSOLUTE
+	OutNormal = dot(B, V) < 0.0f ? -B : B;
+	return true;
+#else
+
+	const float RestLengthSq = dot(RestSum, RestSum);
+	if (RestLengthSq < MinSumLengthSq)
+	{
+	#if SHADER_RECOMPUTE || SHADER_RESOLVE
+		if (bStats != 0u)
+		{
+			InterlockedAdd(RWState[STATE_STAT_FAIL_REST], 1u);
+		}
+	#endif
+		return false;
+	}
+
+	const float3 A = RestSum * rsqrt(RestLengthSq);
+	const float C = dot(A, B);
+	if (C < -0.9999f)
+	{
+		// Rotation is undefined for opposite vectors; fall back to the skinned recomputed normal (its orientation follows the
+		// skinned triangle winding, so it faces the skinned surface)
+		OutNormal = B;
+		return true;
+	}
+
+	// Rodrigues rotation of V by the rotation taking A to B (K = A x B = axis * sin(theta), C = cos(theta))
+	const float3 K = cross(A, B);
+	const float3 Rotated = V * C + cross(K, V) + K * (dot(K, V) / (1.0f + C));
+	OutNormal = normalize(Rotated);
+	return true;
+#endif
+}
+
+#if SHADER_RECOMPUTE || SHADER_RESOLVE
+void AddStat(uint StatIndex)
+{
+	if (bStats != 0u)
+	{
+		InterlockedAdd(RWState[StatIndex], 1u);
+	}
+}
+#endif
+
+#if SHADER_FINALIZE_ARGS
+
+Buffer<uint>				MainPassRasterizeArgsSWHW;
+Buffer<uint>				PostPassRasterizeArgsSWHW;
+
+[numthreads(1, 1, 1)]
+void FinalizeArgs()
+{
+	const uint NumClusters = min(RWState[STATE_CLUSTER_COUNTER], MaxClusters);
+	const uint NumVertices = RWState[STATE_VERTEX_END];
+
+	const uint NumResolveGroups = (NumVertices + 63u) / 64u;
+
+	// Weld hash sized for this frame: at least two slots per allocated vertex, rounded up to a power of two (2-4x). Only open fan
+	// vertices are welded and their copies share a slot, so the load factor stays at or below 0.5 even if every vertex were open.
+	// Only this part is cleared and probed, so the cost scales with use. Capped by the buffer capacity (r.Nanite.Skinning.RecomputeTangents.WeldHashSize).
+	const uint MinWeldHashSlots = max(NumVertices, 1u) * 2u;
+	const uint WeldHashSlots = min(max(1u << firstbithigh(MinWeldHashSlots * 2u - 1u), MIN_WELD_HASH_SLOTS), MaxWeldHashMask + 1u);
+	const uint WeldHashMask = WeldHashSlots - 1u;
+	RWState[STATE_WELD_HASH_MASK] = WeldHashMask;
+
+	// Three FRHIDispatchIndirectParameters entries: Recompute, Resolve, ClearWeldHash. Some platforms pad each entry
+	// (PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE), so use the platform stride to match the C++ argument offset.
+	RWRecomputeArgs[0] = NumClusters;
+	RWRecomputeArgs[1] = 1u;
+	RWRecomputeArgs[2] = 1u;
+
+	RWRecomputeArgs[DISPATCH_INDIRECT_UINT_COUNT + 0] = NumResolveGroups;
+	RWRecomputeArgs[DISPATCH_INDIRECT_UINT_COUNT + 1] = 1u;
+	RWRecomputeArgs[DISPATCH_INDIRECT_UINT_COUNT + 2] = 1u;
+
+	// Third entry: weld hash clear, skipped entirely when no eligible cluster is visible
+	RWRecomputeArgs[DISPATCH_INDIRECT_UINT_COUNT * 2u + 0] = (NumClusters > 0u) ? GetClearWeldHashNumGroups(WeldHashMask) : 0u;
+	RWRecomputeArgs[DISPATCH_INDIRECT_UINT_COUNT * 2u + 1] = 1u;
+	RWRecomputeArgs[DISPATCH_INDIRECT_UINT_COUNT * 2u + 2] = 1u;
+
+	if (bStats != 0u)
+	{
+		const uint HWClusterCounterIndex = GetHWClusterCounterIndex(RenderFlags);
+		uint NumClustersSW = MainPassRasterizeArgsSWHW[0];
+		uint NumClustersHW = MainPassRasterizeArgsSWHW[HWClusterCounterIndex];
+		if (bTwoPassOcclusion != 0u)
+		{
+			NumClustersSW += PostPassRasterizeArgsSWHW[0];
+			NumClustersHW += PostPassRasterizeArgsSWHW[HWClusterCounterIndex];
+		}
+		RWState[STATE_NUM_SW_CLUSTERS]			= NumClustersSW;
+		RWState[STATE_NUM_HW_CLUSTERS]			= NumClustersHW;
+		RWState[STATE_STAT_ARGS_CLUSTERS]		= NumClusters;
+		RWState[STATE_STAT_ARGS_RESOLVE_GROUPS]	= NumResolveGroups;
+	}
+}
+
+#endif // SHADER_FINALIZE_ARGS
+
+#if SHADER_CLEAR_WELD_HASH
+
+[numthreads(CLEAR_WELD_HASH_GROUP_SIZE, 1, 1)]
+void ClearWeldHash(uint DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint WeldHashMask = State[STATE_WELD_HASH_MASK];
+	const uint NumUint4 = GetClearWeldHashNumUint4(WeldHashMask);
+	const uint Stride = GetClearWeldHashNumGroups(WeldHashMask) * CLEAR_WELD_HASH_GROUP_SIZE;
+	for (uint Index = DispatchThreadId; Index < NumUint4; Index += Stride)
+	{
+		RWWeldHash.Store4(Index * 16u, uint4(0u, 0u, 0u, 0u));
+	}
+}
+
+#endif // SHADER_CLEAR_WELD_HASH
+
+#if SHADER_RECOMPUTE
+
+#define RECOMPUTE_THREADGROUP_SIZE	128		// == NANITE_MAX_CLUSTER_TRIANGLES
+#define RECOMPUTE_VERTS_PER_THREAD	((NANITE_MAX_CLUSTER_VERTICES + RECOMPUTE_THREADGROUP_SIZE - 1) / RECOMPUTE_THREADGROUP_SIZE)
+#define RECOMPUTE_ELIGIBLE_WORDS	((NANITE_MAX_CLUSTER_VERTICES + 31) / 32)
+
+// LDS is kept small for occupancy (~40 bytes per vertex). Rest positions are decoded again per triangle instead of stored,
+// and imported normals stay in registers (vertex passes 1 and 3 use the same thread to vertex mapping).
+groupshared float3	GroupSkinnedPosition[NANITE_MAX_CLUSTER_VERTICES];
+#if RECOMPUTE_ABSOLUTE
+	#define RECOMPUTE_ACCUM_COMPONENTS		3	// Skinned xyz
+	#define RECOMPUTE_ACCUM_SKINNED_OFFSET	0u
+#else
+	#define RECOMPUTE_ACCUM_COMPONENTS		6	// Rest xyz, skinned xyz
+	#define RECOMPUTE_ACCUM_SKINNED_OFFSET	3u
+#endif
+groupshared int		GroupAccum[NANITE_MAX_CLUSTER_VERTICES * RECOMPUTE_ACCUM_COMPONENTS];
+groupshared uint	GroupFanKey[NANITE_MAX_CLUSTER_VERTICES];		// Sum of out-edge neighbor hashes minus sum of in-edge neighbor hashes
+groupshared uint	GroupEligibleMask[RECOMPUTE_ELIGIBLE_WORDS];		// Vertex used by a recompute material triangle
+
+void StoreRecomputedNormal(uint NormalOffset, uint VertIndex, uint2 Value)
+{
+	RWRecomputedNormals.Store2((NormalOffset + VertIndex) * NANITE_RECOMPUTED_NORMALS_VERTEX_STRIDE, Value);
+}
+
+float CornerAngle(float3 EdgeA, float3 EdgeB)
+{
+	const float LengthSqProduct = dot(EdgeA, EdgeA) * dot(EdgeB, EdgeB);
+	if (LengthSqProduct <= 0.0f)
+	{
+		return 0.0f;
+	}
+	return acosFast(clamp(dot(EdgeA, EdgeB) * rsqrt(LengthSqProduct), -1.0f, 1.0f));
+}
+
+void AccumulateFace(float3 P0, float3 P1, float3 P2, uint3 Indices, uint ComponentOffset)
+{
+	const float3 E01 = P1 - P0;
+	const float3 E02 = P2 - P0;
+	const float3 E12 = P2 - P1;
+
+	const float3 FaceNormal = cross(E01, E02);
+	const float FaceLengthSq = dot(FaceNormal, FaceNormal);
+	if (FaceLengthSq < 1e-24f)
+	{
+		if (bStats != 0u)
+		{
+			InterlockedAdd(RWState[STATE_STAT_DEGENERATE_FACES], 1u);
+		}
+		return;
+	}
+	const float3 UnitFaceNormal = FaceNormal * rsqrt(FaceLengthSq);
+
+	const float3 Angles = float3(CornerAngle(E01, E02), CornerAngle(-E01, E12), CornerAngle(-E02, -E12)) * (ACCUM_FIXED_POINT_SCALE / PI);
+
+	UNROLL
+	for (uint Corner = 0; Corner < 3; ++Corner)
+	{
+		const int3 Weighted = (int3)round(UnitFaceNormal * Angles[Corner]);
+		const uint Base = Indices[Corner] * RECOMPUTE_ACCUM_COMPONENTS + ComponentOffset;
+		InterlockedAdd(GroupAccum[Base + 0u], Weighted.x);
+		InterlockedAdd(GroupAccum[Base + 1u], Weighted.y);
+		InterlockedAdd(GroupAccum[Base + 2u], Weighted.z);
+	}
+}
+
+// A fan is closed when the multiset of out-edge neighbors equals the multiset of in-edge neighbors,
+// tested as (sum of out-edge hashes - sum of in-edge hashes) == 0 in a single accumulator
+void AddDirectedEdge(uint From, uint To)
+{
+	InterlockedAdd(GroupFanKey[From], RecomputeTangentsHash(To + 1u));
+	InterlockedAdd(GroupFanKey[To], 0u - RecomputeTangentsHash(From + 1u));
+}
+
+void MarkVertexEligible(uint VertIndex)
+{
+	InterlockedOr(GroupEligibleMask[VertIndex >> 5u], 1u << (VertIndex & 31u));
+}
+
+bool IsVertexEligible(uint VertIndex)
+{
+	return (GroupEligibleMask[VertIndex >> 5u] & (1u << (VertIndex & 31u))) != 0u;
+}
+
+bool FindOrInsertWeldSlot(uint WeldHashMask, uint InstanceId, uint ViewId, int3 IntPosition, float3 SideNormal, out uint OutSlot)
+{
+	uint Hash = RecomputeTangentsHash(InstanceId * 64u + ViewId);
+	Hash = RecomputeTangentsHash(Hash ^ asuint(IntPosition.x));
+	Hash = RecomputeTangentsHash(Hash ^ asuint(IntPosition.y));
+	Hash = RecomputeTangentsHash(Hash ^ asuint(IntPosition.z));
+
+	// Split the weld by surface side. Opposite facing surfaces sharing positions (thin shells, which the simplifier collapses
+	// into coincident front and back faces at coarse LODs) would otherwise cancel each other's face normals.
+	// The side is the sign of the vertex normal against a pseudo random direction derived from the position, so it is
+	// consistent for every copy of the vertex across clusters and seams; only normals more than ~90 degrees apart separate reliably.
+	const uint3 DirectionBits = uint3(RecomputeTangentsHash(Hash ^ 0x68E31DA4u), RecomputeTangentsHash(Hash ^ 0xB5297A4Du), RecomputeTangentsHash(Hash ^ 0x1B56C4E9u));
+	const float3 SideDirection = float3(DirectionBits >> 8u) * (2.0f / 16777216.0f) - 1.0f;
+	const bool bBackSide = dot(SideNormal, SideDirection) < 0.0f;
+	Hash = RecomputeTangentsHash(Hash ^ (bBackSide ? 0x2C1B3C6Du : 0u));
+
+	// 64-bit tag from bits independent of the slot index, so distinct keys only alias with ~2^-63 probability; zero marks empty slots
+	const uint2 Tag = uint2(RecomputeTangentsHash(Hash ^ 0x9E3779B9u) | 1u, RecomputeTangentsHash(Hash ^ 0x85EBCA6Bu));
+
+	uint Slot = Hash & WeldHashMask;
+	LOOP
+	for (uint Probe = 0; Probe < NANITE_RECOMPUTED_NORMALS_MAX_PROBES; ++Probe)
+	{
+		const uint Address = Slot * NANITE_RECOMPUTED_NORMALS_WELD_HASH_STRIDE;
+
+		// Plain read first: the common hit (another cluster already inserted this position) and slots owned by other keys need no atomic.
+		// Tags only ever go from zero to their final value, so a matching read is final; anything uncertain (empty, or a low word
+		// match from a possibly stale/partial read) falls through to the authoritative CAS.
+		const uint2 Stored = RWWeldHash.Load2(Address);
+		if (all(Stored == Tag))
+		{
+			OutSlot = Slot;
+			return true;
+		}
+		if (Stored.x == 0u || Stored.x == Tag.x)
+		{
+			UlongType Previous;
+			RWWeldHash.InterlockedCompareExchange64(Address, PackUlongType(uint2(0u, 0u)), PackUlongType(Tag), Previous);
+			const uint2 PreviousTag = UnpackUlongType(Previous);
+			if (all(PreviousTag == 0u) || all(PreviousTag == Tag))
+			{
+				OutSlot = Slot;
+				return true;
+			}
+		}
+		Slot = (Slot + 1u) & WeldHashMask;
+	}
+
+	OutSlot = 0u;
+	return false;
+}
+
+void AddWeldSums(uint WeldAddress, int3 RestSum, int3 SkinnedSum)
+{
+#if WELD_ATOMIC64
+	UNROLL
+	for (uint Component = 0; Component < 3; ++Component)
+	{
+		// 64-bit two's complement of (Skinned << 32) + Rest: low word is Rest, high word is Skinned minus the sign extension of Rest
+		const uint Low = asuint(RestSum[Component]);
+		const uint High = asuint(SkinnedSum[Component]) - (RestSum[Component] < 0 ? 1u : 0u);
+		RWWeldHash.InterlockedAdd64(WeldAddress + WELD_PACKED_OFFSET + Component * 8u, PackUlongType(uint2(Low, High)));
+	}
+#else
+	RWWeldHash.InterlockedAdd(WeldAddress + WELD_SKINNED_OFFSET + 0u, asuint(SkinnedSum.x));
+	RWWeldHash.InterlockedAdd(WeldAddress + WELD_SKINNED_OFFSET + 4u, asuint(SkinnedSum.y));
+	RWWeldHash.InterlockedAdd(WeldAddress + WELD_SKINNED_OFFSET + 8u, asuint(SkinnedSum.z));
+#endif
+}
+
+[numthreads(RECOMPUTE_THREADGROUP_SIZE, 1, 1)]
+void Recompute(uint GroupId : SV_GroupID, uint GroupThreadId : SV_GroupThreadID)
+{
+	const uint2 RecomputeCluster = RecomputeClusters[GroupId];
+	if (GroupThreadId == 0u)
+	{
+		AddStat(STATE_STAT_RECOMPUTE_GROUPS);
+	}
+	if (RecomputeCluster.x == RECOMPUTE_CLUSTER_INVALID)
+	{
+		if (GroupThreadId == 0u)
+		{
+			AddStat(STATE_STAT_RECOMPUTE_INVALID);
+		}
+		return;
+	}
+
+	const bool bHashed = (RecomputeCluster.x & RECOMPUTE_CLUSTER_NOT_HASHED) == 0u;
+	const uint VisibleClusterIndex = RecomputeCluster.x & ~RECOMPUTE_CLUSTER_NOT_HASHED;
+	const uint NormalOffset = RecomputeCluster.y;
+
+	FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
+	const FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
+
+	if (!bHashed)
+	{
+		if (GroupThreadId == 0u)
+		{
+			AddStat(STATE_STAT_RECOMPUTE_NOT_HASHED);
+		}
+		// Shading cannot find this cluster; just keep the range initialized for the Resolve pass
+		for (uint VertIndex = GroupThreadId; VertIndex < Cluster.NumVerts; VertIndex += RECOMPUTE_THREADGROUP_SIZE)
+		{
+			StoreRecomputedNormal(NormalOffset, VertIndex, uint2(0u, NANITE_RECOMPUTED_NORMAL_STATE_NONE));
+		}
+		return;
+	}
+
+	const FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster);
+	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+	const FPackedNaniteView PackedView = InViews[VisibleCluster.ViewId];
+	const FInstanceViewData InstanceViewData = GetInstanceViewData(InstanceData.InstanceId, PackedView.SceneRendererPrimaryViewId);
+	const uint MaterialMask = GetRecomputeMaterialMask(MaterialMode, LoadSkinningHeader(InstanceData.PrimitiveId));
+	const uint WeldHashMask = RWState[STATE_WELD_HASH_MASK];
+
+	if (GroupThreadId == 0u)
+	{
+		if (bStats != 0u)
+		{
+			InterlockedAdd(RWState[STATE_STAT_CLUSTER_VERTS], Cluster.NumVerts);
+		}
+	}
+
+	// 1. Fetch and skin every vertex of the cluster once
+	float3 ThreadImportedNormal[RECOMPUTE_VERTS_PER_THREAD];
+	UNROLL
+	for (uint VertSlot = 0; VertSlot < RECOMPUTE_VERTS_PER_THREAD; ++VertSlot)
+	{
+		const uint VertIndex = GroupThreadId + VertSlot * RECOMPUTE_THREADGROUP_SIZE;
+		ThreadImportedNormal[VertSlot] = float3(0.0f, 0.0f, 0.0f);
+
+		BRANCH
+		if (VertIndex < Cluster.NumVerts)
+		{
+			const FNaniteLocalVertex LocalVertex = FetchLocalNaniteVertex(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, VertIndex, 0u);
+			const FNanitePostDeformVertex DeformedVertex = DeformLocalNaniteVertex(PrimitiveData, InstanceData, InstanceViewData, Cluster, LocalVertex);
+
+			GroupSkinnedPosition[VertIndex]	= DeformedVertex.Position;
+		#if RECOMPUTE_ABSOLUTE
+			ThreadImportedNormal[VertSlot]	= DeformedVertex.TangentBasis.TangentZ;
+		#else
+			ThreadImportedNormal[VertSlot]	= DeformedVertex.PreSkinnedNormal;
+		#endif
+
+			UNROLL
+			for (uint Component = 0; Component < RECOMPUTE_ACCUM_COMPONENTS; ++Component)
+			{
+				GroupAccum[VertIndex * RECOMPUTE_ACCUM_COMPONENTS + Component] = 0;
+			}
+			GroupFanKey[VertIndex] = 0u;
+		}
+	}
+	if (GroupThreadId < RECOMPUTE_ELIGIBLE_WORDS)
+	{
+		GroupEligibleMask[GroupThreadId] = 0u;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	// 2. One thread per triangle: fan closure keys, eligibility and angle weighted face normals (rest and skinned)
+	if (GroupThreadId < Cluster.NumTris)
+	{
+		const uint3 Indices = DecodeTriangleIndices(Cluster, GroupThreadId);
+		if (Indices.x != Indices.y && Indices.y != Indices.z && Indices.z != Indices.x)
+		{
+			AddStat(STATE_STAT_TRIS);
+			AddDirectedEdge(Indices.x, Indices.y);
+			AddDirectedEdge(Indices.y, Indices.z);
+			AddDirectedEdge(Indices.z, Indices.x);
+
+			// Fan closure uses every triangle (geometry), but only recompute material faces contribute to the normals, so the result
+			// does not depend on whether a neighboring non-recompute face happens to share the cluster (and matches the skin cache,
+			// which recomputes per section)
+			if (IsRecomputeMaterial(MaterialMask, GetRelativeMaterialIndex(Cluster, GroupThreadId)))
+			{
+				MarkVertexEligible(Indices.x);
+				MarkVertexEligible(Indices.y);
+				MarkVertexEligible(Indices.z);
+
+			#if !RECOMPUTE_ABSOLUTE
+				// Rest pose positions are the decoded cluster positions (assembly part clusters, which would need a transform, are rejected in Allocate)
+				AccumulateFace(DecodePosition(Indices.x, Cluster), DecodePosition(Indices.y, Cluster), DecodePosition(Indices.z, Cluster), Indices, 0u);
+			#endif
+				AccumulateFace(GroupSkinnedPosition[Indices.x], GroupSkinnedPosition[Indices.y], GroupSkinnedPosition[Indices.z], Indices, RECOMPUTE_ACCUM_SKINNED_OFFSET);
+			}
+		}
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	// 3. One thread per vertex (same mapping as pass 1): finalize closed fans locally, weld open fans across clusters
+	UNROLL
+	for (uint VertSlot = 0; VertSlot < RECOMPUTE_VERTS_PER_THREAD; ++VertSlot)
+	{
+		const uint VertIndex = GroupThreadId + VertSlot * RECOMPUTE_THREADGROUP_SIZE;
+		if (VertIndex >= Cluster.NumVerts)
+		{
+			continue;
+		}
+
+		if (!IsVertexEligible(VertIndex))
+		{
+			StoreRecomputedNormal(NormalOffset, VertIndex, uint2(0u, NANITE_RECOMPUTED_NORMAL_STATE_NONE));
+			continue;
+		}
+
+		const uint Base = VertIndex * RECOMPUTE_ACCUM_COMPONENTS;
+	#if RECOMPUTE_ABSOLUTE
+		const int3 RestSum = int3(0, 0, 0);
+	#else
+		const int3 RestSum = int3(GroupAccum[Base + 0u], GroupAccum[Base + 1u], GroupAccum[Base + 2u]);
+	#endif
+		const uint SkinnedBase = Base + RECOMPUTE_ACCUM_SKINNED_OFFSET;
+		const int3 SkinnedSum = int3(GroupAccum[SkinnedBase + 0u], GroupAccum[SkinnedBase + 1u], GroupAccum[SkinnedBase + 2u]);
+		const float3 ImportedNormal = ThreadImportedNormal[VertSlot];
+
+		const bool bClosedFan = GroupFanKey[VertIndex] == 0u;
+		if (!bClosedFan)
+		{
+			AddStat(STATE_STAT_OPEN_FANS);
+			// Nanite quantizes positions on a uniform grid per mesh, so vertices shared by adjacent clusters of a cut
+			// (and split wedges on attribute seams) have bit identical integer positions.
+			const int3 IntPosition = int3(GetClusterPosition(VertIndex, Cluster)) + Cluster.PosStart;
+
+			uint WeldSlot = 0u;
+			if (FindOrInsertWeldSlot(WeldHashMask, InstanceData.InstanceId, VisibleCluster.ViewId, IntPosition, ImportedNormal, WeldSlot))
+			{
+				const uint WeldAddress = WeldSlot * NANITE_RECOMPUTED_NORMALS_WELD_HASH_STRIDE;
+				AddWeldSums(WeldAddress, RestSum, SkinnedSum);
+
+				const float ImportedLengthSq = dot(ImportedNormal, ImportedNormal);
+				const float3 Stash = ImportedLengthSq > 1e-12f ? ImportedNormal * rsqrt(ImportedLengthSq) : float3(0.0f, 0.0f, 1.0f);
+				StoreRecomputedNormal(NormalOffset, VertIndex, uint2(WeldSlot, (PackRecomputedNormal15x2(Stash) << 2) | NANITE_RECOMPUTED_NORMAL_STATE_PENDING));
+				AddStat(STATE_STAT_WELD_PENDING);
+				continue;
+			}
+			// Weld hash full: fall through and resolve from the cluster local one-ring
+			AddStat(STATE_STAT_WELD_INSERT_FAILED);
+		}
+
+		float3 Normal;
+		if (ResolveRecomputedNormal(float3(RestSum), float3(SkinnedSum), ImportedNormal, Normal))
+		{
+			const uint Path = bClosedFan ? NANITE_RECOMPUTED_NORMAL_PATH_CLOSED : NANITE_RECOMPUTED_NORMAL_PATH_FALLBACK;
+			StoreRecomputedNormal(NormalOffset, VertIndex, uint2(PackRecomputedNormal16x2(Normal), MakeRecomputedNormalStateBits(NANITE_RECOMPUTED_NORMAL_STATE_FINAL, Path)));
+			AddStat(bClosedFan ? STATE_STAT_FINAL_LOCAL : STATE_STAT_WELD_FALLBACK);
+		}
+		else
+		{
+			StoreRecomputedNormal(NormalOffset, VertIndex, uint2(0u, MakeRecomputedNormalStateBits(NANITE_RECOMPUTED_NORMAL_STATE_NONE, NANITE_RECOMPUTED_NORMAL_PATH_FAILED)));
+			AddStat(STATE_STAT_FAILED);
+		}
+	}
+}
+
+#endif // SHADER_RECOMPUTE
+
+#if SHADER_RESOLVE
+
+void LoadWeldSums(uint WeldAddress, out int3 RestSum, out int3 SkinnedSum)
+{
+#if WELD_ATOMIC64
+	UNROLL
+	for (uint Component = 0; Component < 3; ++Component)
+	{
+		const uint2 Packed = WeldHash.Load2(WeldAddress + WELD_PACKED_OFFSET + Component * 8u);
+		RestSum[Component] = asint(Packed.x);
+		SkinnedSum[Component] = asint(Packed.y) + (RestSum[Component] < 0 ? 1 : 0);
+	}
+#else
+	RestSum = int3(0, 0, 0);
+	SkinnedSum = asint(WeldHash.Load3(WeldAddress + WELD_SKINNED_OFFSET));
+#endif
+}
+
+[numthreads(64, 1, 1)]
+void Resolve(uint DispatchThreadId : SV_DispatchThreadID)
+{
+	if (DispatchThreadId >= RWState[STATE_VERTEX_END])
+	{
+		return;
+	}
+
+	const uint Address = DispatchThreadId * NANITE_RECOMPUTED_NORMALS_VERTEX_STRIDE;
+	const uint2 Entry = RWRecomputedNormals.Load2(Address);
+	if ((Entry.y & NANITE_RECOMPUTED_NORMAL_STATE_MASK) != NANITE_RECOMPUTED_NORMAL_STATE_PENDING)
+	{
+		return;
+	}
+
+	const uint WeldAddress = Entry.x * NANITE_RECOMPUTED_NORMALS_WELD_HASH_STRIDE;
+	int3 RestSum;
+	int3 SkinnedSum;
+	LoadWeldSums(WeldAddress, RestSum, SkinnedSum);
+	const float3 ImportedNormal = UnpackRecomputedNormal15x2(Entry.y >> 2);
+
+	float3 Normal;
+	if (ResolveRecomputedNormal(float3(RestSum), float3(SkinnedSum), ImportedNormal, Normal))
+	{
+		RWRecomputedNormals.Store2(Address, uint2(PackRecomputedNormal16x2(Normal), MakeRecomputedNormalStateBits(NANITE_RECOMPUTED_NORMAL_STATE_FINAL, NANITE_RECOMPUTED_NORMAL_PATH_WELDED)));
+		AddStat(STATE_STAT_WELD_RESOLVED);
+	}
+	else
+	{
+		RWRecomputedNormals.Store2(Address, uint2(0u, MakeRecomputedNormalStateBits(NANITE_RECOMPUTED_NORMAL_STATE_NONE, NANITE_RECOMPUTED_NORMAL_PATH_FAILED)));
+		AddStat(STATE_STAT_FAILED);
+	}
+}
+
+#endif // SHADER_RESOLVE
+
+#if SHADER_PRINT_STATS
+
+#include "../ShaderPrint.ush"
+
+void PrintStatLine(inout FShaderPrintContext Ctx, uint Value)
+{
+	Print(Ctx, Value, FontYellow);
+	Newline(Ctx);
+}
+
+[numthreads(1, 1, 1)]
+void PrintStats()
+{
+	FShaderPrintContext Ctx = InitShaderPrintContext(true, float2(0.05f, 0.2f));
+
+	const uint NumClusters	= State[STATE_CLUSTER_COUNTER];
+	const uint Overflow		= State[STATE_OVERFLOW_COUNTER];
+
+	Print(Ctx, TEXT("Nanite Recompute Tangents"), FontEmerald); Newline(Ctx);
+	Print(Ctx, TEXT("Visible clusters SW    : "), FontWhite); PrintStatLine(Ctx, State[STATE_NUM_SW_CLUSTERS]);
+	Print(Ctx, TEXT("Visible clusters HW    : "), FontWhite); PrintStatLine(Ctx, State[STATE_NUM_HW_CLUSTERS]);
+	Print(Ctx, TEXT("Rejected not skinned   : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_REJECT_NOT_SKINNED]);
+	Print(Ctx, TEXT("Rejected no mask       : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_REJECT_NO_MASK]);
+	Print(Ctx, TEXT("Rejected not deforming : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_REJECT_NOT_DEFORMING]);
+	Print(Ctx, TEXT("Rejected no material   : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_REJECT_NO_MATERIAL]);
+	Print(Ctx, TEXT("Rejected small (faded) : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_REJECT_SMALL]);
+	Print(Ctx, TEXT("Processed clusters     : "), FontWhite); PrintStatLine(Ctx, min(NumClusters, MaxClusters));
+	Print(Ctx, TEXT("Overflow               : "), FontWhite); PrintStatLine(Ctx, Overflow);
+	Print(Ctx, TEXT("Allocated vertices     : "), FontWhite); PrintStatLine(Ctx, State[STATE_VERTEX_END]);
+	Print(Ctx, TEXT("Final closed fan (X)   : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_FINAL_LOCAL]);
+	Print(Ctx, TEXT("Weld pending           : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_WELD_PENDING]);
+	Print(Ctx, TEXT("Weld resolved (Y)      : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_WELD_RESOLVED]);
+	Print(Ctx, TEXT("Weld fallback (Z)      : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_WELD_FALLBACK]);
+	Print(Ctx, TEXT("Failed (kept skinned)  : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_FAILED]);
+	Print(Ctx, TEXT("Cluster verts (hashed) : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_CLUSTER_VERTS]);
+	Print(Ctx, TEXT("Triangles processed    : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_TRIS]);
+	Print(Ctx, TEXT("Degenerate faces       : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_DEGENERATE_FACES]);
+	Print(Ctx, TEXT("Open fans              : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_OPEN_FANS]);
+	Print(Ctx, TEXT("Weld insert failed     : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_WELD_INSERT_FAILED]);
+	Print(Ctx, TEXT("Fail: skinned sum      : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_FAIL_SKINNED]);
+	Print(Ctx, TEXT("Fail: imported normal  : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_FAIL_IMPORTED]);
+	Print(Ctx, TEXT("Fail: rest sum         : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_FAIL_REST]);
+	Print(Ctx, TEXT("Args: recompute groups : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_ARGS_CLUSTERS]);
+	Print(Ctx, TEXT("Args: resolve groups   : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_ARGS_RESOLVE_GROUPS]);
+	Print(Ctx, TEXT("Recompute groups run   : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_RECOMPUTE_GROUPS]);
+	Print(Ctx, TEXT("  exited invalid       : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_RECOMPUTE_INVALID]);
+	Print(Ctx, TEXT("  exited not hashed    : "), FontWhite); PrintStatLine(Ctx, State[STATE_STAT_RECOMPUTE_NOT_HASHED]);
+}
+
+#endif // SHADER_PRINT_STATS

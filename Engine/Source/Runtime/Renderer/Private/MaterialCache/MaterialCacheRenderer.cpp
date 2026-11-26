@@ -10,6 +10,7 @@
 #include "MaterialCachedData.h"
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "Nanite/NaniteRayTracing.h"
+#include "Nanite/NaniteRecomputeTangents.h"
 #include "Nanite/NaniteShading.h"
 #include "Nanite/NaniteShared.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
@@ -1713,6 +1714,7 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 	ShadingUniformParameters->MultiViewRectScaleOffsets = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<FVector4>(GraphBuilder));
 	ShadingUniformParameters->InViews = GraphBuilder.CreateSRV(PackedViewBuffer);
 	ShadingUniformParameters->ThreadGroupData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
+	Nanite::SetRecomputedNormalsShadingParameters(GraphBuilder, *ShadingUniformParameters, nullptr);
 
 	FMaterialCacheNaniteShadeParameters* PassParameters = GraphBuilder.AllocParameters<FMaterialCacheNaniteShadeParameters>();
 	PassParameters->NaniteRaster = GraphBuilder.CreateUniformBuffer(RasterUniformParameters);

@@ -263,12 +263,15 @@ namespace Nanite
 				bool bUsageSetSuccessfully = false;
 
 				// Check usage before caching a reference to the expression data: SetMaterialUsage can rebuild (and free) it.
-				Entry.bHasInvalidUsage = (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_Nanite) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
+				const bool bMissingNaniteUsage = (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_Nanite) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
+				bool bMissingSkeletalMeshUsage = false;
 
 				if (Private::IsMaterialSkeletalMesh(*Component))
 				{
-					Entry.bHasInvalidUsage |= (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_SkeletalMesh) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
+					bMissingSkeletalMeshUsage = (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_SkeletalMesh) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
 				}
+
+				Entry.bHasInvalidUsage = bMissingNaniteUsage || bMissingSkeletalMeshUsage;
 
 				const FMaterialCachedExpressionData& CachedMaterialData = Material->GetCachedExpressionData();
 				Entry.bHasVertexInterpolator = CachedMaterialData.bHasVertexInterpolator;
@@ -374,6 +377,35 @@ namespace Nanite
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*ShadingModelString
+							);
+						}
+					}
+					if (Entry.bHasInvalidUsage && ShouldLogMaterialWarning(Entry.Material->GetName(), Audit.AssetName))
+					{
+						// Usage flags cannot be set at runtime in cooked builds, so a base material saved without them makes the mesh
+						// silently fall back to non-Nanite rendering even though it works in the editor (where the flags are set on load)
+						const TCHAR* MissingUsage = (bMissingNaniteUsage && bMissingSkeletalMeshUsage) ? TEXT("Used with Nanite, Used with Skeletal Mesh")
+							: bMissingNaniteUsage ? TEXT("Used with Nanite") : TEXT("Used with Skeletal Mesh");
+						if (Private::IsMaterialSkeletalMesh(*Component))
+						{
+							UE_LOGF(
+								LogSkeletalMesh, Warning,
+								"Invalid material [%ls] used on Nanite skeletal mesh [%ls]. Base material [%ls] is missing usage flag(s) [%ls] and they cannot be set at runtime, so the mesh will render as non-Nanite. Enable the usage flag(s) on the base material and re-save it.",
+								*Entry.Material->GetName(),
+								*Audit.AssetName,
+								*Material->GetPathName(),
+								MissingUsage
+							);
+						}
+						else
+						{
+							UE_LOGF(
+								LogStaticMesh, Warning,
+								"Invalid material [%ls] used on Nanite static mesh [%ls]. Base material [%ls] is missing usage flag(s) [%ls] and they cannot be set at runtime, so the mesh will render as non-Nanite. Enable the usage flag(s) on the base material and re-save it.",
+								*Entry.Material->GetName(),
+								*Audit.AssetName,
+								*Material->GetPathName(),
+								MissingUsage
 							);
 						}
 					}
