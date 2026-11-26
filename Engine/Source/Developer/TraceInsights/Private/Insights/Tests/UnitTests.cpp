@@ -2,17 +2,8 @@
 
 #include "CoreTypes.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
 #include "Misc/StringBuilder.h"
-#include "UObject/SoftObjectPath.h"
-#include "InsightsCore/Common/AsyncOperationProgress.h"
-#include "TraceServices/Model/ObjectProvider.h"
 #include "Insights/ObjectProfiler/Common/ObjectOwnership.h"
-#include "Insights/ObjectProfiler/IAssetInfoProvider.h"
-#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByClassCategory.h"
-#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByObjectName.h"
-#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingFlat.h"
-#include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 #include "Insights/Tests/InsightsTestUtils.h"
 #include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
 
@@ -187,35 +178,34 @@ bool FObjectOwnershipClassifyTest::RunTest(const FString& Parameters)
 	// Shaped like a UEFN island snapshot: the island map (by its converted source name) and a streaming cell under the
 	// project mount, the host Fortnite map, runtime-only packages, a script package, a gap and two broken outer chains.
 	TArray<FObjectOwnershipInput> Objects;
-	auto AddObject = [&Objects](uint32 OuterId, FStringView PackagePath, uint64 SummaryBytes, bool bIsValid = true, uint32 NumReferencingActors = 0)
+	auto AddObject = [&Objects](uint32 OuterId, FStringView PackagePath, uint64 SummaryBytes, bool bIsValid = true)
 	{
 		FObjectOwnershipInput& Input = Objects.AddDefaulted_GetRef();
 		Input.OuterId = OuterId;
 		Input.PackagePath = PackagePath;
 		Input.SummaryBytes = SummaryBytes;
 		Input.bIsValid = bIsValid;
-		Input.NumReferencingActors = NumReferencingActors;
 	};
 	constexpr uint32 NoOuter = FObjectOwnershipInput::InvalidObjectId;
 	AddObject(NoOuter, TEXTVIEW("/MyProject/MyProject2026"), 100);                // 0 island map package
 	AddObject(0, FStringView(), 10);                                              // 1 World
 	AddObject(1, FStringView(), 20);                                              // 2 PersistentLevel
-	AddObject(2, FStringView(), 30, true, 1);                                     // 3 actor, referenced (owned, so not "used")
+	AddObject(2, FStringView(), 30);                                              // 3 actor
 	AddObject(3, FStringView(), 40);                                              // 4 component
 	AddObject(NoOuter, TEXTVIEW("/MyProject/MyProject2026/_Generated_/CELL1"), 5); // 5 cell package
 	AddObject(5, FStringView(), 1000);                                            // 6 cell World
 	AddObject(NoOuter, TEXTVIEW("/MyProject/GameFeatureData"), 0);                // 7
 	AddObject(7, FStringView(), 1);                                               // 8
 	AddObject(NoOuter, TEXTVIEW("/Engine/Transient"), 0);                         // 9
-	AddObject(9, FStringView(), 200, true, 1);                                    // 10 dynamic material, referenced (temporary, so not "used")
+	AddObject(9, FStringView(), 200);                                             // 10 dynamic material
 	AddObject(NoOuter, TEXTVIEW("/Transient/ThumbnailPreviewWorld"), 2);          // 11
 	AddObject(11, FStringView(), 3);                                              // 12
 	AddObject(NoOuter, TEXTVIEW("/Script/Engine"), 7);                            // 13
 	AddObject(13, FStringView(), 8);                                              // 14 class
 	AddObject(NoOuter, TEXTVIEW("/VKEdit/Maps/VKEdit_EmptyOcean"), 9);            // 15 host world package
-	AddObject(15, FStringView(), 11, true, 1);                                    // 16 player pawn, referenced: "used"
+	AddObject(15, FStringView(), 11);                                             // 16 player pawn
 	AddObject(NoOuter, FStringView(), 999, false);                                // 17 gap
-	AddObject(17, FStringView(), 13, true, 1);                                    // 18 outer is the gap, referenced (no package, so not "used")
+	AddObject(17, FStringView(), 13);                                             // 18 outer is the gap
 	AddObject(1000, FStringView(), 17);                                           // 19 outer out of range
 
 	TArray<FString> AskedPaths;
@@ -245,21 +235,6 @@ bool FObjectOwnershipClassifyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Owned bytes"), int64(Result.OwnedBytes), int64(100 + 10 + 20 + 30 + 40 + 5 + 1000 + 0 + 1));
 	TestEqual(TEXT("Runtime bytes"), int64(Result.RuntimeBytes), int64(0 + 200 + 2 + 3));
 	TestEqual(TEXT("Other bytes"), int64(Result.OtherBytes), int64(7 + 8 + 9 + 11 + 13 + 17));
-	TestEqual(TEXT("Used bytes: referenced objects in another real package"), int64(Result.UsedBytes), int64(11));
-
-	if (TestEqual(TEXT("One other-package flag per object id"), Result.IsInOtherPackage.Num(), Objects.Num()))
-	{
-		for (int32 ObjectId = 0; ObjectId < Objects.Num(); ++ObjectId)
-		{
-			const bool bExpectedInOtherPackage = ObjectId >= 13 && ObjectId <= 16;
-			TestEqual(FString::Printf(TEXT("Object %d in another package"), ObjectId), Result.IsInOtherPackage[ObjectId], bExpectedInOtherPackage);
-		}
-
-		// The rows and the footer agree: what the group shows is what UsedBytes counts.
-		TestTrue(TEXT("The referenced host world object is used content"), IsUsedExternalContent(Result.IsInOtherPackage[16], 1));
-		TestFalse(TEXT("A referenced object with no package is not"), IsUsedExternalContent(Result.IsInOtherPackage[18], 1));
-		TestFalse(TEXT("A referenced object in a temporary package is not"), IsUsedExternalContent(Result.IsInOtherPackage[10], 1));
-	}
 
 	return true;
 }
@@ -468,332 +443,6 @@ bool FObjectOwnershipFiltersTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Referencing actors filter emptied the view"), Banner(true, true, false, true, false, false, 0), int32(EObjectTableBanner::ReferencingActorsFilteredOut));
 	TestEqual(TEXT("Owned objects are exempt, so another filter emptied the view"), Banner(true, true, false, true, false, false, 9), int32(EObjectTableBanner::ProjectObjectsFilteredOut));
 	TestEqual(TEXT("Package ownership off, referencing actors filter on"), Banner(true, false, false, true, false, false, 0), int32(EObjectTableBanner::Default));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectOwnershipUsedContentTest, GetTraceInsightsUnitTestBaseName() + TEXT("ObjectOwnershipUsedContent"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-
-bool FObjectOwnershipUsedContentTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::Insights::ObjectProfiler::ObjectOwnership;
-
-	TestTrue(TEXT("Referenced, in another package"), IsUsedExternalContent(true, 1));
-	TestFalse(TEXT("Not in another package: the project's, a temporary or no package"), IsUsedExternalContent(false, 1));
-	TestFalse(TEXT("No referencing actors"), IsUsedExternalContent(true, 0));
-
-	TestTrue(TEXT("A native class"), IsInNativeTypePackage(TEXTVIEW("/Script/Engine.StaticMesh")));
-	TestTrue(TEXT("A Verse native (VNI) class"), IsInNativeTypePackage(TEXTVIEW("/EntityFramework/_Verse/VNI/Component.mesh_component")));
-	TestFalse(TEXT("A Fortnite Blueprint class"), IsInNativeTypePackage(TEXTVIEW("/Game/Props/BP_Chest.BP_Chest_C")));
-	TestFalse(TEXT("A project Verse class"), IsInNativeTypePackage(TEXTVIEW("/MyProject/_Verse.my_device")));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectOwnershipMaskIdentityTest, GetTraceInsightsUnitTestBaseName() + TEXT("ObjectOwnershipMaskIdentity"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-
-bool FObjectOwnershipMaskIdentityTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::Insights::ObjectProfiler::ObjectOwnership;
-
-	int32 NumProviderCalls = 0;
-	bool bProviderMasks = false;
-	auto ShouldMask = [&NumProviderCalls, &bProviderMasks](bool bIsField, bool bIsInNativeTypePackage, bool bIsOwned, bool bHasMatchedAsset)
-	{
-		FMaskIdentityInputs Inputs;
-		Inputs.bIsField = bIsField;
-		Inputs.bIsInNativeTypePackage = bIsInNativeTypePackage;
-		Inputs.bIsOwnedByCurrentProject = bIsOwned;
-		Inputs.bHasMatchedAsset = bHasMatchedAsset;
-		return ShouldMaskIdentity(Inputs, [&NumProviderCalls, &bProviderMasks]()
-			{
-				++NumProviderCalls;
-				return bProviderMasks;
-			});
-	};
-
-	bProviderMasks = true;
-	TestFalse(TEXT("A native type is never masked"), ShouldMask(true, true, false, true));
-	TestFalse(TEXT("The project's matched object is never masked"), ShouldMask(false, false, true, true));
-	TestFalse(TEXT("The project's unmatched object is never masked"), ShouldMask(false, false, true, false));
-	TestFalse(TEXT("The project's Blueprint class is never masked"), ShouldMask(true, false, true, false));
-	TestEqual(TEXT("None of them asks the provider"), NumProviderCalls, 0);
-
-	TestTrue(TEXT("A Blueprint class follows the provider for its asset"), ShouldMask(true, false, false, true));
-	bProviderMasks = false;
-	TestFalse(TEXT("An exposed asset is not masked"), ShouldMask(false, false, false, true));
-	TestEqual(TEXT("A matched object asks the provider"), NumProviderCalls, 2);
-
-	TestTrue(TEXT("An unmatched object is masked"), ShouldMask(false, false, false, false));
-	TestTrue(TEXT("An unmatched Blueprint class is masked"), ShouldMask(true, false, false, false));
-	TestEqual(TEXT("Unmatched objects don't ask the provider"), NumProviderCalls, 2);
-
-	return true;
-}
-
-namespace ObjectGroupingTests
-{
-
-using namespace UE::Insights::ObjectProfiler;
-
-TSharedRef<FObjectNode> MakeObjectNode(uint32 ObjectId, const TCHAR* Name, bool bIsOwned, int32 NumReferencingActors, bool bIsInTemporaryPackage = false)
-{
-	TraceServices::FObjectInfo ObjectInfo;
-	ObjectInfo.Id = ObjectId;
-	ObjectInfo.Name = Name;
-	TSharedRef<FObjectNode> Node = MakeShared<FObjectNode>(TWeakPtr<FObjectTable>(), ObjectInfo);
-	Node->SetOwnedByCurrentProject(bIsOwned);
-	Node->SetIsInOtherPackage(!bIsOwned && !bIsInTemporaryPackage);
-	if (NumReferencingActors > 0)
-	{
-		TSet<FActorInfo> Actors;
-		for (int32 ActorIndex = 0; ActorIndex < NumReferencingActors; ++ActorIndex)
-		{
-			Actors.Add(FActorInfo(FSoftObjectPath(FString::Printf(TEXT("/MyProject/Island.Island:PersistentLevel.Actor_%d"), ActorIndex)), FGuid()));
-		}
-		Node->SetMatchedActors(MakeShared<FActorSet>(MoveTemp(Actors)));
-	}
-	return Node;
-}
-
-TSharedRef<FCustomTableTreeNode> MakeRoot()
-{
-	return MakeShared<FCustomTableTreeNode>(TWeakPtr<FTable>(), FText::FromString(TEXT("Root")));
-}
-
-const FUsedContentGroupNode* FindUsedContentGroup(const FBaseTreeNode& Parent)
-{
-	for (const FBaseTreeNodePtr& Child : Parent.GetChildren())
-	{
-		if (Child->Is<FUsedContentGroupNode>())
-		{
-			return &Child->As<FUsedContentGroupNode>();
-		}
-	}
-	return nullptr;
-}
-
-// A class category group holding one object of SystemMemoryBytes, with its size computed as the grouping does.
-TSharedRef<FClassObjectGroupNode> MakeCategory(const TCHAR* Name, uint32 ObjectId, uint64 SystemMemoryBytes)
-{
-	TraceServices::FObjectInfo ObjectInfo;
-	ObjectInfo.Id = ObjectId;
-	ObjectInfo.Name = Name;
-	ObjectInfo.SystemMemoryBytes = SystemMemoryBytes;
-	const TSharedRef<FClassObjectGroupNode> Category = MakeShared<FClassObjectGroupNode>(TWeakPtr<FTable>(), FText::FromString(Name), FObjectNode::InvalidObjectId);
-	Category->AddChildAndSetParent(MakeShared<FObjectNode>(TWeakPtr<FObjectTable>(), ObjectInfo));
-	Category->UpdateEstimatedMemory(int64(SystemMemoryBytes), false);
-	return Category;
-}
-
-} // namespace ObjectGroupingTests
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectGroupingFlatUsedContentTest, GetTraceInsightsUnitTestBaseName() + TEXT("ObjectGroupingFlatUsedContent"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-
-bool FObjectGroupingFlatUsedContentTest::RunTest(const FString& Parameters)
-{
-	using namespace ObjectGroupingTests;
-
-	TArray<FTableTreeNodePtr> Nodes;
-	Nodes.Add(MakeObjectNode(1, TEXT("Owned"), true, 0));
-	Nodes.Add(MakeObjectNode(2, TEXT("Used"), false, 2));
-	Nodes.Add(MakeObjectNode(3, TEXT("Unreferenced"), false, 0));
-	Nodes.Add(MakeObjectNode(4, TEXT("Temporary"), false, 1, true));
-	Nodes.Add(MakeObjectNode(5, TEXT("UsedToo"), false, 1));
-
-	bool bIsGroupEnabled = true;
-	bool bIsGroupExpanded = false;
-	FUsedContentGroupText GroupText;
-	GroupText.Name = FText::FromString(TEXT("Used by the project"));
-	GroupText.Description = FText::FromString(TEXT("What the project uses"));
-	const FObjectGroupingFlat Grouping(
-		[&bIsGroupEnabled]() { return bIsGroupEnabled; },
-		[&bIsGroupExpanded]() { return bIsGroupExpanded; },
-		[&GroupText]() { return GroupText; });
-	FAsyncOperationProgress Progress;
-
-	auto Group = [this, &Grouping, &Progress](const TArray<FTableTreeNodePtr>& InNodes) -> FBaseTreeNodePtr
-	{
-		const TSharedRef<FCustomTableTreeNode> Root = MakeRoot();
-		Grouping.GroupNodes(InNodes, *Root, TWeakPtr<FTable>(), Progress);
-		const FBaseTreeNodePtr All = Root->GetChildrenCount() == 1 ? Root->GetChildren()[0] : FBaseTreeNodePtr();
-		const FUsedContentGroupNode* UsedContentGroup = All.IsValid() ? FindUsedContentGroup(*All) : nullptr;
-		this->TestTrue(TEXT("FindUsedContentGroup finds what the grouping built"), FObjectGroupingFlat::FindUsedContentGroup(*Root).Get() == UsedContentGroup);
-		return All;
-	};
-
-	{
-		const FBaseTreeNodePtr All = Group(Nodes);
-		if (!TestTrue(TEXT("One All node"), All.IsValid()))
-		{
-			return false;
-		}
-		TestEqual(TEXT("All holds the other rows and the group"), All->GetChildrenCount(), 4);
-		TestTrue(TEXT("All records the group"), All->Is<FObjectAllGroupNode>() && All->As<FObjectAllGroupNode>().GetUsedContentGroup().IsValid());
-		TestTrue(TEXT("The group is the last child of All"), All->GetChildrenCount() > 0 && All->GetChildren().Last()->Is<FUsedContentGroupNode>());
-		const FUsedContentGroupNode* UsedContentGroup = FindUsedContentGroup(*All);
-		if (TestNotNull(TEXT("The group is under All"), UsedContentGroup))
-		{
-			TestEqual(TEXT("The group holds the referenced rows from other packages"), UsedContentGroup->GetChildrenCount(), 2);
-			TestFalse(TEXT("The group starts collapsed"), UsedContentGroup->IsExpanded());
-			TestTrue(TEXT("The group takes the view's name"), UsedContentGroup->GetDisplayName().EqualTo(GroupText.Name));
-			TestTrue(TEXT("The group takes the view's tooltip"), UsedContentGroup->GetTooltipText().EqualTo(GroupText.Description));
-			TestTrue(TEXT("Its rows have it as their parent"), UsedContentGroup->GetChildrenCount() > 0 && UsedContentGroup->GetChildren()[0]->GetParent().Get() == UsedContentGroup);
-		}
-	}
-
-	{
-		bIsGroupExpanded = true;
-		const FBaseTreeNodePtr All = Group(Nodes);
-		const FUsedContentGroupNode* UsedContentGroup = All.IsValid() ? FindUsedContentGroup(*All) : nullptr;
-		TestTrue(TEXT("The group starts expanded when it was left expanded"), UsedContentGroup && UsedContentGroup->IsExpanded());
-	}
-
-	{
-		bIsGroupEnabled = false;
-		const FBaseTreeNodePtr All = Group(Nodes);
-		TestTrue(TEXT("Disabled: every row is under All"), All.IsValid() && All->GetChildrenCount() == Nodes.Num());
-		TestTrue(TEXT("Disabled: no group"), All.IsValid() && !FindUsedContentGroup(*All));
-		TestTrue(TEXT("Disabled: the base All node"), All.IsValid() && !All->Is<FObjectAllGroupNode>());
-	}
-
-	{
-		// Grouped below the Root, as after another grouping.
-		bIsGroupEnabled = true;
-		const TSharedRef<FCustomTableTreeNode> Root = MakeRoot();
-		const TSharedRef<FCustomTableTreeNode> Outer = MakeShared<FCustomTableTreeNode>(TWeakPtr<FTable>(), FText::FromString(TEXT("Outer")));
-		Root->AddChildAndSetParent(Outer);
-		Grouping.GroupNodes(Nodes, *Outer, TWeakPtr<FTable>(), Progress);
-		const FBaseTreeNodePtr All = Outer->GetChildrenCount() == 1 ? Outer->GetChildren()[0] : FBaseTreeNodePtr();
-		TestTrue(TEXT("Below the Root: no group"), All.IsValid() && !All->Is<FObjectAllGroupNode>() && !FindUsedContentGroup(*All));
-	}
-
-	{
-		bIsGroupEnabled = true;
-		const TArray<FTableTreeNodePtr> OwnedOnly = { MakeObjectNode(6, TEXT("Owned"), true, 3) };
-		const FBaseTreeNodePtr All = Group(OwnedOnly);
-		TestTrue(TEXT("Nothing qualifies: no group"), All.IsValid() && All->GetChildrenCount() == 1 && !FindUsedContentGroup(*All));
-		TestTrue(TEXT("Nothing qualifies: the base All node keeps its rows"), All.IsValid() && !All->Is<FObjectAllGroupNode>());
-	}
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectGroupingByObjectNameMaskedTest, GetTraceInsightsUnitTestBaseName() + TEXT("ObjectGroupingByObjectNameMasked"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-
-bool FObjectGroupingByObjectNameMaskedTest::RunTest(const FString& Parameters)
-{
-	using namespace ObjectGroupingTests;
-
-	TArray<TSharedRef<FObjectNode>> MaskedNodes = { MakeObjectNode(1, TEXT("SharedName"), false, 1), MakeObjectNode(2, TEXT("SharedName"), false, 1) };
-	for (const TSharedRef<FObjectNode>& Node : MaskedNodes)
-	{
-		Node->SetIdentityMasked(true);
-	}
-
-	TArray<FTableTreeNodePtr> Nodes;
-	Nodes.Append(MaskedNodes);
-	Nodes.Add(MakeObjectNode(3, TEXT("Rock"), true, 0));
-	Nodes.Add(MakeObjectNode(4, TEXT("Rock"), true, 0));
-
-	const FObjectGroupingByObjectName Grouping;
-	FAsyncOperationProgress Progress;
-	const TSharedRef<FCustomTableTreeNode> Root = MakeRoot();
-	Grouping.GroupNodes(Nodes, *Root, TWeakPtr<FTable>(), Progress);
-
-	int32 NumMaskedLeaves = 0;
-	int32 NumNameGroups = 0;
-	for (const FBaseTreeNodePtr& Child : Root->GetChildren())
-	{
-		if (Child->Is<FObjectNode>() && Child->As<FObjectNode>().IsIdentityMasked())
-		{
-			++NumMaskedLeaves;
-		}
-		else if (Child->IsGroup())
-		{
-			++NumNameGroups;
-			TestEqual(TEXT("The unmasked rows with the same name merge"), Child->GetChildrenCount(), 2);
-		}
-	}
-	TestEqual(TEXT("Masked rows with the same real name stay separate"), NumMaskedLeaves, 2);
-	TestEqual(TEXT("One name group"), NumNameGroups, 1);
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectGroupingCategoryFilterUsedContentTest, GetTraceInsightsUnitTestBaseName() + TEXT("ObjectGroupingCategoryFilterUsedContent"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-
-bool FObjectGroupingCategoryFilterUsedContentTest::RunTest(const FString& Parameters)
-{
-	using namespace ObjectGroupingTests;
-
-	// Without a view there is no asset info provider, so objects go to the "<Invalid>" class group, which the filter folds away.
-	FObjectGroupingByClassCategory Grouping{ TWeakPtr<SObjectTableTreeView>() };
-	Grouping.SetShouldTryUpdateSegmentedBarGraph(false);
-	Grouping.SetCategoryFilter(TArray<FString>{ FString(TEXT("Static Mesh")) });
-	FAsyncOperationProgress Progress;
-
-	// The group's rows are grouped first, then All's with the group among them, as GroupNodesRec does.
-	const TSharedRef<FUsedContentGroupNode> UsedContentGroup = MakeShared<FUsedContentGroupNode>(TWeakPtr<FTable>(), FUsedContentGroupText::Get(nullptr));
-	const TSharedRef<FObjectNode> UsedRow = MakeObjectNode(1, TEXT("Used"), false, 1);
-	Grouping.GroupNodes(TArray<FTableTreeNodePtr>{ UsedRow }, *UsedContentGroup, TWeakPtr<FTable>(), Progress);
-
-	const FBaseTreeNode* GroupCategory = UsedContentGroup->GetChildrenCount() == 1 ? UsedContentGroup->GetChildren()[0].Get() : nullptr;
-	TestTrue(TEXT("The group's own call leaves its category unfiltered, for the bar"), GroupCategory && GroupCategory->Is<FClassObjectGroupNode>() && UsedRow->GetParent().Get() == GroupCategory);
-
-	TArray<FTableTreeNodePtr> Nodes;
-	Nodes.Add(MakeObjectNode(2, TEXT("Owned"), true, 0));
-	Nodes.Add(MakeObjectNode(3, TEXT("OwnedToo"), true, 0));
-	Nodes.Add(UsedContentGroup);
-
-	const TSharedRef<FCustomTableTreeNode> Root = MakeRoot();
-	Grouping.GroupNodes(Nodes, *Root, TWeakPtr<FTable>(), Progress);
-
-	TestTrue(TEXT("The group stays a direct child"), FindUsedContentGroup(*Root) == &UsedContentGroup.Get());
-	TestEqual(TEXT("The group and \"Other Categories\""), Root->GetChildrenCount(), 2);
-	if (TestEqual(TEXT("The parent's call filters the group's categories"), UsedContentGroup->GetChildrenCount(), 1))
-	{
-		const FBaseTreeNodePtr& GroupOtherCategories = UsedContentGroup->GetChildren()[0];
-		TestTrue(TEXT("The filtered-out category folds into the group's own \"Other Categories\""), GroupOtherCategories.Get() != GroupCategory && GroupOtherCategories->Is<FClassObjectGroupNode>());
-		TestTrue(TEXT("The group keeps its row"), UsedRow->GetParent() == GroupOtherCategories);
-	}
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectGroupingCategoryBreakdownTest, GetTraceInsightsUnitTestBaseName() + TEXT("ObjectGroupingCategoryBreakdown"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-
-bool FObjectGroupingCategoryBreakdownTest::RunTest(const FString& Parameters)
-{
-	using namespace ObjectGroupingTests;
-
-	// All > { Texture (100), Actor (40), Group > { Texture (300), Sound Wave (50) } }
-	const TSharedRef<FCustomTableTreeNode> All = MakeShared<FCustomTableTreeNode>(TWeakPtr<FTable>(), FText::FromString(TEXT("All")));
-	const TSharedRef<FUsedContentGroupNode> UsedContentGroup = MakeShared<FUsedContentGroupNode>(TWeakPtr<FTable>(), FUsedContentGroupText::Get(nullptr));
-	All->AddChildAndSetParent(MakeCategory(TEXT("Texture"), 1, 100));
-	All->AddChildAndSetParent(MakeCategory(TEXT("Actor"), 2, 40));
-	All->AddChildAndSetParent(UsedContentGroup);
-	UsedContentGroup->AddChildAndSetParent(MakeCategory(TEXT("Texture"), 3, 300));
-	UsedContentGroup->AddChildAndSetParent(MakeCategory(TEXT("Sound Wave"), 4, 50));
-
-	using FCategoryBreakdownEntry = FObjectGroupingByClass::FCategoryBreakdownEntry;
-	const TArray<FCategoryBreakdownEntry> Breakdown = FObjectGroupingByClass::GetCategoryBreakdown(*All);
-	if (!TestEqual(TEXT("One entry per category name, and none for the group"), Breakdown.Num(), 3))
-	{
-		return false;
-	}
-
-	TestEqual(TEXT("All's categories come first"), Breakdown[0].Category, FString(TEXT("Texture")));
-	TestEqual(TEXT("A category in both adds the group's part"), Breakdown[0].MemorySize, int64(400));
-	TestEqual(TEXT("A category in both records the group's part"), Breakdown[0].UsedContentMemorySize, int64(300));
-
-	TestEqual(TEXT("A project-only category"), Breakdown[1].Category, FString(TEXT("Actor")));
-	TestEqual(TEXT("A project-only category: size"), Breakdown[1].MemorySize, int64(40));
-	TestEqual(TEXT("A project-only category: nothing from the group"), Breakdown[1].UsedContentMemorySize, int64(0));
-
-	TestEqual(TEXT("A group-only category"), Breakdown[2].Category, FString(TEXT("Sound Wave")));
-	TestEqual(TEXT("A group-only category: size"), Breakdown[2].MemorySize, int64(50));
-	TestEqual(TEXT("A group-only category: all from the group"), Breakdown[2].UsedContentMemorySize, int64(50));
 
 	return true;
 }

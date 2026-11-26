@@ -6,8 +6,6 @@
 
 #include "Containers/UnrealString.h"
 #include "HAL/CriticalSection.h"
-#include "Internationalization/Text.h"
-#include "Math/Color.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/BaseTreeNode.h"
@@ -72,28 +70,8 @@ public:
 
 	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 
-	/** One class category of the Estimated Memory Breakdown bar. */
-	struct FCategoryBreakdownEntry
-	{
-		/** The display name, which the category filter matches. */
-		FString Category;
-		FText DisplayName;
-		FLinearColor Color = FLinearColor::White;
-		int64 MemorySize = 0;
-		/** The part of MemorySize in the used-content group. */
-		int64 UsedContentMemorySize = 0;
-	};
-
-	/**
-	 * The class category groups under ParentGroup, in child order. The categories of an FUsedContentGroupNode child are
-	 * merged in by display name, so one segment, and one click on it, covers the project's and the group's part; the
-	 * group itself has no entry.
-	 */
-	static TArray<FCategoryBreakdownEntry> GetCategoryBreakdown(const FTableTreeNode& ParentGroup);
-
 private:
-	/** @param InTotalMemorySize The estimated memory of the objects this call grouped; the group's categories add to it. */
-	void UpdateSegmentedBarGraph(const FTableTreeNode& ParentGroup, int64 InTotalMemorySize, const TArray<FString>& InCategoryFilter, uint32 InSnapshotId, IAsyncOperationProgress& InAsyncOperationProgress) const;
+	void UpdateSegmentedBarGraph(const FTableTreeNode& ParentGroup, const TArray<FString>& InCategoryFilter, uint32 InSnapshotId, IAsyncOperationProgress& InAsyncOperationProgress) const;
 	void FilterCategoryGroups(FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, const TArray<FString>& InCategoryFilter) const;
 
 private:

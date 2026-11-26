@@ -68,13 +68,6 @@ void FObjectGroupingByObjectName::GroupNodes(
 			continue;
 		}
 
-		// Merging by the real name would tell which masked objects share one, and could name a group after one of them.
-		if (ObjNode.IsIdentityMasked())
-		{
-			ParentGroup.AddChildAndSetParent(NodePtr);
-			continue;
-		}
-
 		ObjectNodes.Add(StaticCastSharedPtr<FObjectNode>(NodePtr));
 	}
 

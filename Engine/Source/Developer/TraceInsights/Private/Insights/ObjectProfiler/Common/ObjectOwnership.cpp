@@ -90,7 +90,6 @@ FObjectOwnershipResult ClassifyObjects(TConstArrayView<FObjectOwnershipInput> Ob
 
 	const int32 NumObjects = Objects.Num();
 	Result.IsOwned.SetNumZeroed(NumObjects);
-	Result.IsInOtherPackage.SetNumZeroed(NumObjects);
 
 	constexpr int32 UnresolvedRoot = -2;
 	constexpr int32 NoRootPackage = -1;
@@ -197,12 +196,7 @@ FObjectOwnershipResult ClassifyObjects(TConstArrayView<FObjectOwnershipInput> Ob
 		}
 		else
 		{
-			Result.IsInOtherPackage[ObjectId] = true;
 			Result.OtherBytes += Object.SummaryBytes;
-			if (IsUsedExternalContent(Result.IsInOtherPackage[ObjectId], Object.NumReferencingActors))
-			{
-				Result.UsedBytes += Object.SummaryBytes;
-			}
 		}
 	}
 
@@ -227,40 +221,6 @@ uint64 GetSummaryBytes(ESummarySize SummarySize, bool bIsTopLevel, uint64 Exclus
 bool IsExemptFromReferencingActorsFilter(bool bUsePackageOwnership, bool bIsOwnedByCurrentProject)
 {
 	return bUsePackageOwnership && bIsOwnedByCurrentProject;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool IsUsedExternalContent(bool bIsInOtherPackage, uint32 NumReferencingActors)
-{
-	return bIsInOtherPackage && NumReferencingActors > 0;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool IsInNativeTypePackage(FStringView ObjectPath)
-{
-	return FPackageName::IsScriptPackage(ObjectPath) || ObjectPath.Contains(TEXTVIEW("/_Verse/VNI/"));
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool ShouldMaskIdentity(const FMaskIdentityInputs& Inputs, TFunctionRef<bool()> ShouldMaskMatchedAsset)
-{
-	// Native types are code, not assets.
-	if (Inputs.bIsField && Inputs.bIsInNativeTypePackage)
-	{
-		return false;
-	}
-	if (Inputs.bIsOwnedByCurrentProject)
-	{
-		return false;
-	}
-	if (Inputs.bHasMatchedAsset)
-	{
-		return ShouldMaskMatchedAsset();
-	}
-	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
