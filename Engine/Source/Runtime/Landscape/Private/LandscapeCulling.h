@@ -45,9 +45,7 @@ namespace UE {
 
 			void PreRenderViewFamily(FSceneViewFamily& InViewFamily);
 			void InitMainViews(FRDGBuilder& GraphBuilder, TArrayView<const FSceneView*> Views);
-			bool UseShadowViewsCulling();
-			void InitShadowViews(FRDGBuilder& GraphBuilder, TConstArrayView<const FSceneView*> ShadowDepthViews, TConstArrayView<FViewMatrices> ShadowViewMatrices);
-			void PreLaunchShadowViews(FRDGBuilder& GraphBuilder, TConstArrayView<const FSceneView*> ShadowDependentViews, TConstArrayView<FViewMatrices> ShadowViewMatrices);
+			void InitShadowViews(FRDGBuilder& GraphBuilder, TArrayView<const FSceneView*> ShadowDepthViews, TArrayView<FViewMatrices> ShadowViewMatrices);
 			bool GetViewArguments(const FSceneView& View, uint32 LandscapeKey, FIntPoint SectionBase, int32 LODIndex, FArguments& Args);
 		}
 	}

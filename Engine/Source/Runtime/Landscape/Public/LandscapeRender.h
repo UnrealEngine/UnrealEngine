@@ -593,12 +593,6 @@ public:
 	virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 	virtual void PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override;
 	virtual void PreInitViews_RenderThread(FRDGBuilder& GraphBuilder) override;
-	UE_EXPERIMENTAL_OVERRIDE(6.0, "Shadow depth view hooks are experimental and may be replaced by a scene extension")
-	virtual bool WantsShadowDepthViewMatrices_RenderThread() const override;
-	UE_EXPERIMENTAL_OVERRIDE(6.0, "Shadow depth view hooks are experimental and may be replaced by a scene extension")
-	virtual void PostCreateDynamicShadows_RenderThread(FRDGBuilder& GraphBuilder, TConstArrayView<const FSceneView*> ShadowDependentViews, TConstArrayView<FViewMatrices> ShadowViewMatrices) override;
-	UE_EXPERIMENTAL_OVERRIDE(6.0, "Shadow depth view hooks are experimental and may be replaced by a scene extension")
-	virtual void PreSetupShadowDepthMeshPasses_RenderThread(FRDGBuilder& GraphBuilder, TConstArrayView<const FSceneView*> ShadowDepthViews, TConstArrayView<FViewMatrices> ShadowViewMatrices) override;
 
 	LANDSCAPE_API static const TMap<uint32, FLandscapeRenderSystem*>& GetLandscapeRenderSystems();
 	static TArray<FLandscapeRenderSystem*> GetLandscapeRenderSystems(const class FSceneInterface* InScene);

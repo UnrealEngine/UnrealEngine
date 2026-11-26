@@ -88,7 +88,6 @@ class FSceneView;
 class FSceneViewFamily;
 struct FMinimalViewInfo;
 struct FSceneViewProjectionData;
-struct FViewMatrices;
 class FRDGBuilder;
 struct FPostProcessingInputs;
 struct FMobilePostProcessingInputs;
@@ -193,28 +192,6 @@ public:
 	 * Called on render thread prior to initializing views.
 	 */
 	virtual void PreInitViews_RenderThread(FRDGBuilder& GraphBuilder) {}
-
-	/**
-	 * Called on render thread before the shadow depth view matrices are computed for PostCreateDynamicShadows_RenderThread and PreSetupShadowDepthMeshPasses_RenderThread.
-	 * Those are only called for the extensions returning true, the matrices are not computed when none does.
-	 */
-	UE_EXPERIMENTAL(6.0, "Shadow depth view hooks are experimental and may be replaced by a scene extension")
-	virtual bool WantsShadowDepthViewMatrices_RenderThread() const { return false; }
-
-	/**
-	 * Called on render thread once the dynamic shadows are created and their visibility is initialized, before their primitives are gathered and their depth views exist.
-	 * Lists the view dependent whole scene shadows: the view each one depends on and the matrices its depth view will render with.
-	 * Only called when the shadows are set up serially on the render thread and WantsShadowDepthViewMatrices_RenderThread returns true.
-	 */
-	UE_EXPERIMENTAL(6.0, "Shadow depth view hooks are experimental and may be replaced by a scene extension")
-	virtual void PostCreateDynamicShadows_RenderThread(FRDGBuilder& GraphBuilder, TConstArrayView<const FSceneView*> ShadowDependentViews, TConstArrayView<FViewMatrices> ShadowViewMatrices) {}
-
-	/**
-	 * Called on render thread once the shadow depth views are set up and before their mesh draw commands are built.
-	 * Only called when the shadow mesh passes are set up serially on the render thread and WantsShadowDepthViewMatrices_RenderThread returns true.
-	 */
-	UE_EXPERIMENTAL(6.0, "Shadow depth view hooks are experimental and may be replaced by a scene extension")
-	virtual void PreSetupShadowDepthMeshPasses_RenderThread(FRDGBuilder& GraphBuilder, TConstArrayView<const FSceneView*> ShadowDepthViews, TConstArrayView<FViewMatrices> ShadowViewMatrices) {}
 
 	/**
 	 * Called on render thread right before Base Pass rendering. bDepthBufferIsPopulated is true if anything has been rendered to the depth buffer. This does not need to be a full depth prepass.
