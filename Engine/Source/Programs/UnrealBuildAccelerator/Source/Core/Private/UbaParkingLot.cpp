@@ -674,20 +674,66 @@ namespace uba::ParkingLot::Private
 		{
 			if (referenceCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
 			{
-				delete this;
+				this->~Thread();
+				Free(this);
 			}
 		}
+
+		static Thread* New();
+
+	private:
+		static void Free(void* memory);
 
 		Thread() = default;
 		~Thread() = default;
 
 		Thread(const Thread&) = delete;
 		Thread& operator=(const Thread&) = delete;
+
+		inline static WordMutex freeListMutex;
+		inline static void* freeListHead = nullptr;
 	};
 
 	#if !UBA_STUB_BUILD
 	#pragma warning(pop)
 	#endif
+
+	// Threads come from shared blocks that are never freed, which puts them next to each other in memory.
+	// Windows finds the waiters of WaitOnAddress through a small table indexed by the low bits of the address.
+	// A Thread allocated by the thread that owns it has the same offset in every thread's heap,
+	// and then every waiting thread in the process ends up in the same slot of that table.
+	Thread* Thread::New()
+	{
+		constexpr u32 blockCount = 64;
+		freeListMutex.Enter();
+		void* memory = freeListHead;
+		if (memory)
+		{
+			freeListHead = *(void**)memory;
+		}
+		else
+		{
+			memory = aligned_alloc(alignof(Thread), sizeof(Thread) * blockCount);
+			if (!memory)
+				FatalError(9888, TC("Failed to allocate %llu bytes for parking lot threads"), sizeof(Thread) * blockCount);
+			for (u32 index = blockCount - 1; index; --index)
+			{
+				void* const next = (u8*)memory + sizeof(Thread) * index;
+				*(void**)next = freeListHead;
+				freeListHead = next;
+			}
+		}
+		freeListMutex.Leave();
+		return new(memory) Thread;
+	}
+
+	void Thread::Free(void* memory)
+	{
+		freeListMutex.Enter();
+		*(void**)memory = freeListHead;
+		freeListHead = memory;
+		freeListMutex.Leave();
+	}
 
 	class ThreadLocalData
 	{
@@ -702,9 +748,9 @@ namespace uba::ParkingLot::Private
 			}
 			if (localThreadLocalData.isDestroyed)
 			{
-				return new Thread;
+				return Thread::New();
 			}
-			localThreadLocalData.thread = new Thread;
+			localThreadLocalData.thread = Thread::New();
 			return localThreadLocalData.thread;
 		}
 
