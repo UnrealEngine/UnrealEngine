@@ -650,10 +650,11 @@ void* FMallocBinned4::Malloc(SIZE_T Size, uint32 Alignment)
 	void* Result = PlatformHeap.Malloc(Size, Alignment);
 
 #if UE_MB4_ALLOCATOR_STATS
-	// Count the heap's real block size, the one Free subtracts, so the counter does not drift
 	if (Result)
 	{
-		AllocatedLargePoolMemoryWAlignment.fetch_add((int64)PlatformHeap.GetAllocationSize(Result), std::memory_order_relaxed);
+		const int64 HeapSize = (int64)PlatformHeap.GetAllocationSize(Result);
+		AllocatedLargePoolMemory.fetch_add(HeapSize, std::memory_order_relaxed); // The heap does not keep the requested size, so the requested counter gets the total allocated size too
+		AllocatedLargePoolMemoryWAlignment.fetch_add(HeapSize, std::memory_order_relaxed);
 	}
 #endif
 
@@ -767,6 +768,7 @@ void* FMallocBinned4::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 			void* Result = FMallocBinned4::Malloc(NewSize, Alignment);
 			FMemory::Memcpy(Result, Ptr, FMath::Min<SIZE_T>(NewSize, OldHeapSize));
 			PlatformHeap.Free(Ptr);
+			UE_MBC_UPDATE_STATS(AllocatedLargePoolMemory.fetch_sub(OldHeapSize, std::memory_order_relaxed));
 			UE_MBC_UPDATE_STATS(AllocatedLargePoolMemoryWAlignment.fetch_sub(OldHeapSize, std::memory_order_relaxed));
 			
 			return Result;
@@ -782,7 +784,9 @@ void* FMallocBinned4::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 #if UE_MB4_ALLOCATOR_STATS
 	if (Result)
 	{
-		AllocatedLargePoolMemoryWAlignment.fetch_add((int64)PlatformHeap.GetAllocationSize(Result) - OldSize, std::memory_order_relaxed);
+		const int64 SizeDelta = (int64)PlatformHeap.GetAllocationSize(Result) - OldSize;
+		AllocatedLargePoolMemory.fetch_add(SizeDelta, std::memory_order_relaxed);
+		AllocatedLargePoolMemoryWAlignment.fetch_add(SizeDelta, std::memory_order_relaxed);
 	}
 #endif
 
@@ -838,7 +842,11 @@ void FMallocBinned4::Free(void* Ptr)
 	else if (Ptr)
 	{
 		check(PlatformHeap.Contains(Ptr));
-		UE_MBC_UPDATE_STATS(AllocatedLargePoolMemoryWAlignment.fetch_sub((int64)PlatformHeap.GetAllocationSize(Ptr), std::memory_order_relaxed));
+#if UE_MB4_ALLOCATOR_STATS
+		const int64 HeapSize = (int64)PlatformHeap.GetAllocationSize(Ptr);
+		AllocatedLargePoolMemory.fetch_sub(HeapSize, std::memory_order_relaxed);
+		AllocatedLargePoolMemoryWAlignment.fetch_sub(HeapSize, std::memory_order_relaxed);
+#endif
 
 		PlatformHeap.Free(Ptr);
 	}

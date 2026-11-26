@@ -487,6 +487,17 @@ struct FGenericPlatformMemory
 	static FPlatformHeap* GetPlatformHeapAllocator() { return nullptr; }
 
 	/**
+	 * Called by FSlotHeap and FPlfatformHeap for every block they allocate, so a platform memory profiler can see them.
+	 * A block resized in place is reported as a free followed by an allocation. Called with no heap lock held.
+	 */
+	static void TrackPlatformHeapAlloc(void* Ptr, SIZE_T Size) { }
+
+	/**
+	 * Called by FSlotHeap and FPlfatformHeap for every block they free, see TrackPlatformHeapAlloc.
+	 */
+	static void TrackPlatformHeapFree(void* Ptr) { }
+
+	/**
 	 * Allocates up to MaxBytes from the OS and tests it for hardware faults. Takes less than MaxBytes if memory is short, but never
 	 * less than MinBytes.
 	 *

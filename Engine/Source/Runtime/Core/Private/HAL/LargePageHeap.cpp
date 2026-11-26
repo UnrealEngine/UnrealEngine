@@ -33,6 +33,16 @@ static FORCEINLINE bool ShouldAllocateTopDown(SIZE_T Size)
 	return Size >= LargePageHeapTopDownThresholdBytes && FMath::IsPowerOfTwo(Size);
 }
 
+// A platform memory profiler has no resize event, so a block resized in place is reported as a free followed by an allocation
+static FORCEINLINE void TrackResizeInPlace(void* Ptr, SIZE_T OldSize, SIZE_T NewSize)
+{
+	if (NewSize != OldSize)
+	{
+		FPlatformMemory::TrackPlatformHeapFree(Ptr);
+		FPlatformMemory::TrackPlatformHeapAlloc(Ptr, NewSize);
+	}
+}
+
 FLargePageHeap::FLargePageHeap(void* InReservation)
 	: SlotHeap((uint8*)InReservation + LargePageHeapReservationSize)
 {
@@ -95,7 +105,7 @@ void FLargePageHeap::Init(void* InReservation)
 	SlotHeap.InitMetadata(Base + SlotMetaOffset, SlotMetaBytes);
 
 	// Update LLM after SlotHeap was constructed
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, CommitSize, ELLMTag::FMalloc));
+	UE::Memory::ReportPlatformHeapMemoryToLLM(int64(CommitSize));
 }
 
 FLargePageHeap::FFreeArea* FLargePageHeap::GetFreeArea(uint32 StartSlot) const
@@ -376,12 +386,14 @@ void* FLargePageHeap::AllocInternal(SIZE_T Size, uint32 Alignment)
 		LLM(LLMDelta = PendingLLMDeltaPages);
 		LLM(PendingLLMDeltaPages = 0);
 	}
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, (int64)LLMDelta * LargePageSize, ELLMTag::FMalloc));
+	LLM(UE::Memory::ReportPlatformHeapMemoryToLLM((int64)LLMDelta * LargePageSize));
 
 	if (UNLIKELY(!Result))
 	{
 		FPlatformMemory::OnOutOfMemory(Size, Alignment);
 	}
+
+	FPlatformMemory::TrackPlatformHeapAlloc(Result, SIZE_T(NeedSlots) * AllocationGranularity);
 	return Result;
 }
 
@@ -404,6 +416,9 @@ void FLargePageHeap::FreeInternal(void* Ptr)
 	uint32 Slot = PtrToSlot(Ptr);
 	const uint32 PageIndex = SlotToPage(Slot);
 
+	// Before the lock: once the block is free, another thread can get the same address and report it
+	FPlatformMemory::TrackPlatformHeapFree(Ptr);
+
 	UE::TDynamicUniqueLock Lock(Mutex);
 
 	UE_CLOGF(Pages[PageIndex].State != EPageState::Committed || !IsSlotAllocated(Slot), LogMemory, Fatal, "FLargePageHeap asked to free %p, which is not an allocated block", Ptr);
@@ -422,10 +437,7 @@ void FLargePageHeap::FreeInternal(void* Ptr)
 	const int32 LLMDelta = PendingLLMDeltaPages;
 	PendingLLMDeltaPages = 0;
 	Lock.Unlock();
-	if (LLMDelta != 0)
-	{
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, (int64)LLMDelta * LargePageSize, ELLMTag::FMalloc));
-	}
+	UE::Memory::ReportPlatformHeapMemoryToLLM((int64)LLMDelta * LargePageSize);
 #endif
 }
 
@@ -472,10 +484,12 @@ void* FLargePageHeap::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 		if (NewSize <= OldSize)
 		{
 			ShrinkAllocation(Ptr, NewSize);
+			TrackResizeInPlace(Ptr, OldSize, GetAllocationSizeInternal(Ptr));
 			return Ptr;
 		}
 		if (TryGrowAllocationInplace(Ptr, NewSize))
 		{
+			TrackResizeInPlace(Ptr, OldSize, GetAllocationSizeInternal(Ptr));
 			return Ptr;
 		}
 	}
@@ -560,10 +574,7 @@ bool FLargePageHeap::TryGrowAllocationInplace(void* Ptr, SIZE_T NewSize)
 	const int32 LLMDelta = PendingLLMDeltaPages;
 	PendingLLMDeltaPages = 0;
 	Lock.Unlock();
-	if (LLMDelta != 0)
-	{
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, (int64)LLMDelta * LargePageSize, ELLMTag::FMalloc));
-	}
+	UE::Memory::ReportPlatformHeapMemoryToLLM((int64)LLMDelta * LargePageSize);
 #endif
 
 	return true;
@@ -780,15 +791,18 @@ FORCEINLINE uint8* FLargePageHeap::SlotToPtr(uint32 Slot) const
 	return Base + uint64(Slot) * AllocationGranularity;
 }
 
-// A wide (>= 64 slot) length is stored in the tag table's interior bytes. The store/load is unaligned, which is fine on all platforms
+// A wide (>= 64 slot) length is stored in the tag table's interior bytes, at an address that is not aligned for uint32.
+// Memcpy of a constant 4 bytes compiles to one unaligned load or store and is a defined behavior
 static FORCEINLINE void StoreWideLen(uint8* At, uint32 Len)
 {
-	*(uint32*)At = Len;
+	FMemory::Memcpy(At, &Len, sizeof(Len));
 }
 
 static FORCEINLINE uint32 LoadWideLen(const uint8* At)
 {
-	return *(const uint32*)At;
+	uint32 Len;
+	FMemory::Memcpy(&Len, At, sizeof(Len));
+	return Len;
 }
 
 FORCEINLINE bool FLargePageHeap::IsSlotAllocated(uint32 Slot) const

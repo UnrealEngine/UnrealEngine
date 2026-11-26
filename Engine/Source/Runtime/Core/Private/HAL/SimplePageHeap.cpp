@@ -36,16 +36,19 @@ namespace UE
 					return nullptr;
 				}
 
-				if (NewCursor > Base + CommittedBytes)
-				{
-					const SIZE_T CommitBytes = Align(SIZE_T(NewCursor - (Base + CommittedBytes)), FSlotHeap::LargePageSize);
-					FVirtualMemoryBlock(Base, VMPages).CommitByPtr(Base + CommittedBytes, CommitBytes);
-					CommittedBytes += CommitBytes;
-					LLM(PendingLLMBytes += CommitBytes);
-				}
+				CommitUpTo(NewCursor);
 
 				Cursor = NewCursor;
 				return Result;
+			}
+
+			// Commits the memory of the next allocations, Size bytes in at most two of them, so that Alloc only moves the cursor.
+			// The caller must keep every other thread out of Alloc from this call until its own allocations are done.
+			void EnsureCommitted(SIZE_T Size)
+			{
+				// One more alignment gap for the second allocation
+				uint8* End = Align(Cursor, 16) + Size + 16;
+				CommitUpTo(FMath::Min(End, Base + FSimplePageHeap::MetaDataReserveBytes));
 			}
 
 			// Use a range the owner already reserved, instead of reserving one on first Alloc
@@ -58,7 +61,7 @@ namespace UE
 			}
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
-			// Alloc runs under the heap mutex, and LLM can allocate under its own locks, so the owner reports the commits once it released the mutex
+			// The commits run under the owner's locks, and LLM can allocate under its own locks, so the owner reports the commits once it released them
 			int64 TakePendingLLMBytes()
 			{
 				const int64 Result = PendingLLMBytes;
@@ -67,9 +70,20 @@ namespace UE
 			}
 
 		private:
-			int64  PendingLLMBytes = 0;	// committed but not reported to LLM yet, guarded by the heap mutex
+			int64  PendingLLMBytes = 0;	// committed but not reported to LLM yet
 #endif
 		private:
+			void CommitUpTo(uint8* End)
+			{
+				if (End > Base + CommittedBytes)
+				{
+					const SIZE_T CommitBytes = Align(SIZE_T(End - (Base + CommittedBytes)), FSlotHeap::LargePageSize);
+					FVirtualMemoryBlock(Base, VMPages).CommitByPtr(Base + CommittedBytes, CommitBytes);
+					CommittedBytes += CommitBytes;
+					LLM(PendingLLMBytes += CommitBytes);
+				}
+			}
+
 			// Plain members only: FVirtualMemoryBlock has no constexpr constructor, so it is rebuilt from Base and VMPages on use
 			uint8* Base = nullptr;
 			uint8* Cursor = nullptr;
@@ -103,7 +117,7 @@ FSimplePageHeap::FSimplePageHeap(void* InReservation)
 	checkf(Constants.AddressLimit > Constants.AddressStart, TEXT("FSimplePageHeap needs the platform's virtual address range to place its book keeping table"));
 	PageAllocs.Init(PageSize, Constants.AddressStart, Constants.AddressLimit, SimplePageHeapMetaChunkBytes, &AllocateMetaDataMemory);
 
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, UE::Private::GMetaDataAllocator.TakePendingLLMBytes(), ELLMTag::FMalloc));
+	LLM(UE::Memory::ReportPlatformHeapMemoryToLLM(UE::Private::GMetaDataAllocator.TakePendingLLMBytes()));
 }
 
 bool FSimplePageHeap::Contains(const void* Ptr) const
@@ -156,24 +170,47 @@ void* FSimplePageHeap::AllocPages(SIZE_T Size, uint32 Alignment)
 	}
 
 	Block.Commit(0, CommitBytes);
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, CommitBytes, ELLMTag::FMalloc));
+	UE::Memory::ReportPlatformHeapMemoryToLLM(int64(CommitBytes));
 
-	LLM(int64 MetaDataLLMBytes = 0);
+	const uint32 VMPages = Block.GetActualSizeInPages();
+	auto RegisterPageAlloc = [this, Ptr, CommitBytes, VMPages](FPageAlloc* Record)
 	{
-		UE::TUniqueLock Lock(Mutex);
-
-		FPageAlloc* Record = PageAllocs.FindOrCreate(Ptr);
 		checkf(Record->CommitPages == 0, TEXT("FSimplePageHeap handed out %p twice"), Ptr);
 		Record->CommitPages = uint32(CommitBytes / PageSize);
-		Record->VMPages = Block.GetActualSizeInPages();
+		Record->VMPages = VMPages;
 
 		UE_PLATFORM_HEAP_UPDATE_STATS(NumCommittedPageBytes += CommitBytes);
 		UE_PLATFORM_HEAP_UPDATE_STATS(++NumPageAllocs);
+	};
 
-		// FindOrCreate can commit a new record chunk
+	{
+		UE::TUniqueLock Lock(Mutex);
+		if (FPageAlloc* Record = PageAllocs.Find(Ptr))
+		{
+			RegisterPageAlloc(Record);
+			return Ptr;
+		}
+	}
+
+	// No record chunk covers Ptr yet, and a new chunk needs a 2MB commit. Under Mutex that syscall would stall every thread that frees or queries a page allocation.
+	// MetaDataMutex leaves this thread as the only one that takes metadata memory, so it commits with Mutex released, and FindOrCreate then only moves the cursor.
+	LLM(int64 MetaDataLLMBytes = 0);
+	{
+		UE::TUniqueLock MetaDataLock(MetaDataMutex);
+		UE::TDynamicUniqueLock Lock(Mutex);
+
+		// Threads that need the same chunk queue on MetaDataMutex, so an earlier one can have created it
+		if (!PageAllocs.Find(Ptr))
+		{
+			Lock.Unlock();
+			UE::Private::GMetaDataAllocator.EnsureCommitted(PageAllocs.GetMaxMetaDataSizePerCreate());
+			Lock.Lock();
+		}
+
+		RegisterPageAlloc(PageAllocs.FindOrCreate(Ptr));
 		LLM(MetaDataLLMBytes = UE::Private::GMetaDataAllocator.TakePendingLLMBytes());
 	}
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, MetaDataLLMBytes, ELLMTag::FMalloc));
+	LLM(UE::Memory::ReportPlatformHeapMemoryToLLM(MetaDataLLMBytes));
 
 	return Ptr;
 }
@@ -216,7 +253,7 @@ bool FSimplePageHeap::FreePages(void* Ptr)
 
 	FVirtualMemoryBlock Block(Ptr, VMPages);
 	Block.Decommit(0, CommitBytes);
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, -int64(CommitBytes), ELLMTag::FMalloc));
+	UE::Memory::ReportPlatformHeapMemoryToLLM(-int64(CommitBytes));
 	Block.FreeVirtual();
 
 	return true;
@@ -287,7 +324,7 @@ void* FSimplePageHeap::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 		}
 
 		// LLM can allocate under its own locks, and an LLM allocation that fails to commit trims the platform heap, so report with the mutex released
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, -int64(TailBytes), ELLMTag::FMalloc));
+		UE::Memory::ReportPlatformHeapMemoryToLLM(-int64(TailBytes));
 
 		return Ptr;
 	}

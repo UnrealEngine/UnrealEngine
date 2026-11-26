@@ -40,6 +40,19 @@ namespace UE::Memory
 	{
 		return uint32(FMath::Min<uint64>(AlignSizeNoWrap(Size, Granularity) / Granularity, MAX_uint32));
 	}
+
+	// Reports a platform heap commit or decommit to LLM. Opens its own FMalloc scope, because LLM charges the delta to a platform tag the caller has open before it falls back to the tag passed in.
+	// LLM can allocate under its own locks, so call it with the heap mutex released.
+	FORCEINLINE void ReportPlatformHeapMemoryToLLM(int64 DeltaBytes)
+	{
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+		if (DeltaBytes != 0)
+		{
+			LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, DeltaBytes, ELLMTag::FMalloc));
+		}
+#endif
+	}
 }
 
 //
@@ -96,7 +109,8 @@ public:
 		return TotalBytes;
 	}
 
-	// Size is exactly 32KB or 64KB. Fatal OOM crash when running out of memory on 32kb allocation - MB4 relies on all 32kb allocations to be served from SlotHeap's address range, otherwise returns nullptr
+	// Size is exactly 32KB or 64KB. Fatal OOM crash when running out of memory on 32kb allocation aligned to 32KB - MB4 relies on all its 32kb blocks to be served from SlotHeap's address range.
+	// Otherwise returns nullptr, so the owning heap can serve a 64KB allocation, or a 32KB one that needs 64KB alignment
 	void* Alloc(uint32 Size, uint32 Alignment);
 	void  Free(void* Ptr);
 	uint32 GetAllocationSize(const void* Ptr) const;

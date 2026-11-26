@@ -88,6 +88,9 @@ private:
 
 	mutable UE::FPlatformRecursiveMutex Mutex;
 
+	// Serialises the creation of record chunks, so their memory can be committed with Mutex released. Taken before Mutex, never after it.
+	UE::FPlatformRecursiveMutex MetaDataMutex;
+
 #if UE_PLATFORM_HEAP_STATS
 	uint64 NumCommittedPageBytes = 0;	// live committed bytes on the page path
 	uint32 NumPageAllocs = 0;

@@ -162,14 +162,14 @@ void* FSlotHeap::Alloc(uint32 Size, uint32 Alignment)
 	}
 	else
 	{
-		if (NumSlots == 1)
+		if (NumSlots == 1 && Alignment <= SlotSize)
 		{
 			// OOM crash on 32kb allocation only as MB4 relies on it's pages to be allocated from this contiguous heap reservation
 			FPlatformMemory::OnOutOfMemory(Size, Alignment);
 		}
 		else
 		{
-			// ... 64kb allocation can be handled by the owning allocator
+			// ... 64kb allocation can be handled by the owning allocator, and so can a 32kb one that needs 64kb alignment: MB4 never asks for it, and odd slots can still be free here
 			return nullptr;
 		}
 	}
@@ -189,19 +189,16 @@ found:
 
 	UE_PLATFORM_HEAP_UPDATE_STATS(NumAllocatedSlots += NumSlots);
 
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
 	// Report this commit together with what Trim decommitted since the last report.
 	// LLM can allocate under its own locks, and an LLM allocation that fails to commit trims this heap, which takes this mutex, so report with lock released
-	const int32 LLMDelta = PendingLLMDeltaPages;
-	PendingLLMDeltaPages = 0;
+	LLM(const int32 LLMDelta = PendingLLMDeltaPages);
+	LLM(PendingLLMDeltaPages = 0);
 	Lock.Unlock();
-	if (LLMDelta != 0)
-	{
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, (int64)LLMDelta * LargePageSize, ELLMTag::FMalloc));
-	}
-#endif
+	LLM(UE::Memory::ReportPlatformHeapMemoryToLLM((int64)LLMDelta * LargePageSize));
 
-	return Base + (uint64(Page) * LargePageSize) + (uint64(SlotIndex) * SlotSize);
+	void* Result = Base + (uint64(Page) * LargePageSize) + (uint64(SlotIndex) * SlotSize);
+	FPlatformMemory::TrackPlatformHeapAlloc(Result, SIZE_T(NumSlots) * SlotSize);
+	return Result;
 }
 
 void FSlotHeap::Free(void* Ptr)
@@ -211,6 +208,8 @@ void FSlotHeap::Free(void* Ptr)
 	const uint32 SlotIndex = uint32((Offset & (LargePageSize - 1)) / SlotSize);
 
 	check(IsAligned(Offset, SlotSize));
+
+	FPlatformMemory::TrackPlatformHeapFree(Ptr);
 
 	UE::TUniqueLock Lock(Mutex);
 
@@ -273,6 +272,7 @@ void* FSlotHeap::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 	const bool   bAligned  = (Offset & (uint64(Alignment) - 1)) == 0;
 
 	uint32 CurNumSlots;
+	bool bResizedInPlace = false;
 	{
 		UE::TUniqueLock Lock(Mutex);
 
@@ -302,15 +302,10 @@ void* FSlotHeap::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 
 				UE_PLATFORM_HEAP_UPDATE_STATS(--NumAllocatedSlots);
 
-				return Ptr;
+				bResizedInPlace = true;
 			}
-
 			// Grow 32KB -> 64KB in place: the tail slot must exist in this page (a 64KB pair never crosses a page boundary) and be free.
-			const bool bCanGrowInPlace =
-				(SlotIndex + 1 < SlotsPerPage) &&
-				((SlotsMask[Page] & (1ull << (SlotIndex + 1))) == 0);
-
-			if (bCanGrowInPlace)
+			else if ((SlotIndex + 1 < SlotsPerPage) && ((SlotsMask[Page] & (1ull << (SlotIndex + 1))) == 0))
 			{
 				SlotsMask[Page]  |= (1ull << (SlotIndex + 1));
 				Size64Mask[Page] |= (1ull << SlotIndex);
@@ -324,9 +319,17 @@ void* FSlotHeap::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 
 				UE_PLATFORM_HEAP_UPDATE_STATS(++NumAllocatedSlots);
 
-				return Ptr;
+				bResizedInPlace = true;
 			}
 		}
+	}
+
+	if (bResizedInPlace)
+	{
+		// A platform profiler tracks a block by address and size, so it sees a resize in place as a free and an allocation
+		FPlatformMemory::TrackPlatformHeapFree(Ptr);
+		FPlatformMemory::TrackPlatformHeapAlloc(Ptr, SIZE_T(NewNumSlots) * SlotSize);
+		return Ptr;
 	}
 
 	// Misaligned for the new request, or no room to grow in place
@@ -505,7 +508,6 @@ void FSlotHeap::Trim()
 	// Sort empty pages by index so physically-adjacent pages are released together. Trim runs rarely, so the sort cost is irrelevant.
 	uint32 Head = SortPageListByIndex(CachedFreeHead);
 	CachedFreeHead = InvalidPage;
-	NumCachedFreePages.store(0, std::memory_order_relaxed);
 
 	// Decommit consecutive free pages in one DecommitByPtr
 	while (Head != InvalidPage)
@@ -522,6 +524,8 @@ void FSlotHeap::Trim()
 		const uint32 Len = End - Start + 1;
 		const SSIZE_T Size = SIZE_T(Len) * LargePageSize;
 		MemoryBlock.DecommitByPtr(Base + (uint64(Start) * LargePageSize), Size);
+		// Platform stats read this lock-free. Dropping the pages before their decommit would report them as used, and a commit on another thread could record that in the physical peak
+		NumCachedFreePages.fetch_sub(Len, std::memory_order_relaxed);
 		// No LLM call here, the next Alloc reports it
 		LLM(PendingLLMDeltaPages -= Len);
 		UE_PLATFORM_HEAP_UPDATE_STATS(NumCommittedPages -= Len);

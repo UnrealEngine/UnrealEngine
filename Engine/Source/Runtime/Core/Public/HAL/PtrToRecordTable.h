@@ -203,6 +203,13 @@ public:
 		return uint64(Ptr) >= AddressBase && uint64(Ptr) < AddressLimit;
 	}
 
+	// Upper bound on the bytes one FindOrCreate takes from AllocMeta: a chunk of records and a page of spare buckets, in two allocations.
+	// The owner can use it to prepare that memory before it takes the lock that serialises FindOrCreate.
+	FORCEINLINE SIZE_T GetMaxMetaDataSizePerCreate() const
+	{
+		return ChunkBytes + BucketChunkBytes;
+	}
+
 	// Bytes of metadata this table has taken from AllocMeta.
 	FORCEINLINE uint64 GetMetaDataSize() const
 	{
@@ -265,6 +272,8 @@ public:
 #endif	//~!UE_BUILD_SHIPPING
 
 private:
+	static constexpr SIZE_T BucketChunkBytes = 4096;
+
 	struct FBucket
 	{
 		UPTRINT  BucketKey;
@@ -310,8 +319,6 @@ private:
 	// Spare buckets are carved a page at a time into a free chain. This is not sized by ChunkBytes: only a colliding region needs one.
 	FBucket* PopFreeBucket()
 	{
-		static constexpr SIZE_T BucketChunkBytes = 4096;
-
 		if (!BucketFreeList)
 		{
 			FBucket* Chunk = (FBucket*)AllocMeta(BucketChunkBytes);
