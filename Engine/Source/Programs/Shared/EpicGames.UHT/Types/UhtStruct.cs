@@ -364,8 +364,8 @@ namespace EpicGames.UHT.Types
 		private void ResolveVerseProperties()
 		{
 
-			// If this isn't a verse field or we aren't validating or applying verse types, then skip
-			if (!IsVerseField || !(Module.ValidateVerseTypes || Module.ApplyVerseTypes))
+			// If this isn't a verse field or we aren't applying verse types, then skip
+			if (!IsVerseField || !Module.ApplyVerseTypes)
 			{
 				return;
 			}

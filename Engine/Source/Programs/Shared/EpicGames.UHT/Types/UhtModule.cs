@@ -204,17 +204,8 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// If true, compile and apply verse types to matching UE types
 		/// </summary>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Read from the module, so that it can become a per-module setting")]
 		[JsonIgnore]
 		public bool ApplyVerseTypes => !Module.VerseEnableVNI;
-
-		/// <summary>
-		/// If true, compile and verify verse types match the UE type settings
-		/// </summary>
-
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Read from the module, so that it can become a per-module setting")]
-		[JsonIgnore]
-		public bool ValidateVerseTypes => false;
 
 		/// <summary>
 		/// True if the package is part of the engine
@@ -346,7 +337,7 @@ namespace EpicGames.UHT.Types
 			PrepareHeaders(baseDirectory, Module.InternalHeaders, UhtHeaderFileType.Internal);
 			PrepareHeaders(baseDirectory, Module.PrivateHeaders, UhtHeaderFileType.Private);
 
-			if ((ValidateVerseTypes || ApplyVerseTypes) && baseDirectory.TryGetDirectory("Verse", out DirectoryItem? verseBaseDirectory))
+			if (ApplyVerseTypes && baseDirectory.TryGetDirectory("Verse", out DirectoryItem? verseBaseDirectory))
 			{
 				UhtVerseModuleLookup lookup = new(verseBaseDirectory.Location, Module.VerseFiles.Where(x => x.EndsWith(".vmodule", StringComparison.Ordinal)));
 				PrepareVerseFiles(baseDirectory, lookup, Module.VerseFiles.Where(x => x.EndsWith(".verse", StringComparison.Ordinal)));

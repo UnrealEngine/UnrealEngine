@@ -1047,7 +1047,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public const string CacheFilename = ".inputcache.data";
 
-		private const int CacheVersion = 4;
+		private const int CacheVersion = 5;
 		private readonly Dictionary<string, UhtInputFile> _files = [];
 		private readonly ReadOnlyMemory<byte> _data;
 
@@ -1140,8 +1140,7 @@ namespace EpicGames.UHT.Utils
 					return new();
 				}
 
-				if (reader.ReadBoolean() != module.ApplyVerseTypes ||
-					reader.ReadBoolean() != module.ValidateVerseTypes)
+				if (reader.ReadBoolean() != module.ApplyVerseTypes)
 				{
 					return new();
 				}
@@ -1215,7 +1214,6 @@ namespace EpicGames.UHT.Utils
 					headerWriter.WriteString(module.Session.AssemblyHash);
 					headerWriter.WriteVariableLengthBytes(configData);
 					headerWriter.WriteBoolean(module.ApplyVerseTypes);
-					headerWriter.WriteBoolean(module.ValidateVerseTypes);
 					headerWriter.WriteList(cachedFiles, (writer, cachedFile) => cachedFile.Write(headerWriter));
 					cacheStream.Write(headerWriter.ToByteArray());
 

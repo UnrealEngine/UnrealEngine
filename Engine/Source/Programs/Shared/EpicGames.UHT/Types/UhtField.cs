@@ -370,7 +370,7 @@ namespace EpicGames.UHT.Types
 			// If this is a verse field, make sure certain types have the verse type set
 			// Tuple structures are created from Verse tuples and don't have a Verse type
 			bool isVerseTuple = this is UhtScriptStruct scriptStruct && scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple);
-			if ((Module.ValidateVerseTypes || Module.ApplyVerseTypes) && IsVerseField && VerseType == null && EngineType.NeedsVerseType && !isVerseTuple)
+			if (Module.ApplyVerseTypes && IsVerseField && VerseType == null && EngineType.NeedsVerseType && !isVerseTuple)
 			{
 				this.LogError($"Type definition \"{SourceName}\" is marked as being a Verse type but no definitions were found in the Verse source");
 			}

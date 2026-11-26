@@ -842,41 +842,6 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 
 			// The notification of the properties that the engine name has changed will be done in ResolveVerseProperties instead of here.
 		}
-
-		// If we are to validate verse types against the UE types
-		else if (Module.ValidateVerseTypes)
-		{
-			string modulePath = this.Path;
-			if (!String.IsNullOrEmpty(fieldObj.VerseName) && !fieldObj.VerseName.Equals(Name, StringComparison.Ordinal))
-			{
-				this.LogError($"Verse definition \"{Name}\" references the UE type \"{ueSourceName}\" but it has the wrong verse name of \"{fieldObj.VerseName}\" instead of \"{Name}\"");
-			}
-			if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithSlashes) && !fieldObj.VerseModuleWithSlashes.Equals(modulePath, StringComparison.Ordinal))
-			{
-				this.LogError($"Verse definition \"{Name}\" references the UE type \"{ueSourceName}\" but it has the wrong verse module of \"{fieldObj.VerseModuleWithSlashes}\" instead of \"{modulePath}\"");
-			}
-			if (fieldObj.VerseType != null)
-			{
-				//verseType.LogInfo($"Duplicate type match for \"{verseType.Name}\"");
-			}
-			fieldObj.VerseType = this;
-			fieldObj.VerseModuleWithSlashes = modulePath;
-
-			// Check the VerseIrRootModule flag
-			bool hasIsRootModule = fieldObj is UhtClass classObj && classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseIsRootModule);
-			bool needsIsRootModule = TypeKind == UhtVerseTypeKind.RootModule;
-			if (hasIsRootModule != needsIsRootModule)
-			{
-				fieldObj.LogError($"Root module flag differs between Verse definition \"{Name}\" and UE type \"{fieldObj.SourceName}\".  Get \"{hasIsRootModule}\" but expected \"{needsIsRootModule}\"");
-			}
-
-			// Generate the engine name.  Verse forces a 'E' prefix on enum names...
-			string engineName = GetVerseTypeEngineName(fieldObj);
-			if (!engineName.Equals(fieldObj.EngineName, StringComparison.Ordinal))
-			{
-				fieldObj.LogError($"Engine name differs between Verse definition \"{Name}\" and UE type \"{fieldObj.SourceName}\".  Got \"{fieldObj.EngineName}\" but expected \"{engineName}\"");
-			}
-		}
 	}
 
 	/// <summary>
