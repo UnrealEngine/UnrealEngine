@@ -283,6 +283,12 @@ static EPixelFormat GetClassificationTileFormat(const FIntPoint& InResolution, u
 	return InTileEncoding == SUBSTRATE_TILE_ENCODING_16BITS ? PF_R32_UINT : PF_R16_UINT;
 }
 
+// Planar reflection, reflection capture and scene capture views. Their requirements are not accumulated into the scene data (e.g. UsesTileTypeMask).
+static bool SubstrateIsReflectionView(const FViewInfo& View)
+{
+	return View.bIsPlanarReflection || View.bIsReflectionCapture || View.bIsSceneCapture;
+}
+
 static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& View, const FSceneTexturesConfig& SceneTexturesConfig, bool bNeedsClosureOffets, bool bNeedsMaterialBuffer, bool bBlendableGBufferEnabled, FSubstrateSceneData& SceneData)
 {
 	// Sanity check: the scene data should already exist 
@@ -318,6 +324,10 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 			const uint32 RoughTileCount = IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()) ? TileResolution.X * TileResolution.Y : 4;
 			const uint32 DecalTileCount = IsDBufferPassEnabled(View.GetShaderPlatform()) ? TileResolution.X * TileResolution.Y : 4;
 			const uint32 RegularTileCount = TileResolution.X * TileResolution.Y;
+			// Reflection views are not part of SceneData.UsesTileTypeMask, but the classification shader can still emit ComplexSpecial tiles for them when the adaptive GBuffer is enabled. 
+			// So always reserve space for complex tiles for those views. Regular views contribute to SceneData.UsesTileTypeMask and rely on it.
+			const bool bReserveComplexSpecialTiles = (SubstrateIsReflectionView(View) && !bBlendableGBufferEnabled) || UsesSubstrateTileType(SceneData.UsesTileTypeMask, ESubstrateTileType::EComplexSpecial);
+			const uint32 ComplexSpecialTileCount = bReserveComplexSpecialTiles ? RegularTileCount : 4;
 
 			// For platforms whose resolution is never above 1080p, use 8bit tile format for performance, if possible
 			const bool bRequest8bit = Substrate::Is8bitTileCoordEnabled() && (TileResolution.X <= 256 && TileResolution.Y <= 256);
@@ -327,7 +337,7 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::ESingle]							= Out.ClassificationTileListBufferOffset[ESubstrateTileType::ESimple]							+ RegularTileCount;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplex]						= Out.ClassificationTileListBufferOffset[ESubstrateTileType::ESingle]							+ RegularTileCount;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplexSpecial]					= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplex]							+ RegularTileCount;
-			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefraction]			= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplexSpecial]					+ (UsesSubstrateTileType(SceneData.UsesTileTypeMask, ESubstrateTileType::EComplexSpecial) ? RegularTileCount : 4);
+			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefraction]			= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EComplexSpecial]					+ ComplexSpecialTileCount;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefractionSSSWithout]= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefraction]			+ RoughTileCount;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EDecalSimple]					= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EOpaqueRoughRefractionSSSWithout]	+ RoughTileCount;
 			Out.ClassificationTileListBufferOffset[ESubstrateTileType::EDecalSingle]					= Out.ClassificationTileListBufferOffset[ESubstrateTileType::EDecalSimple]						+ DecalTileCount;
@@ -522,7 +532,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene,
 				bUseDBufferPass = bUseDBufferPass || IsDBufferPassEnabled(View->GetShaderPlatform());
 
 				// Only use primary views max. byte per pixel as reflection/capture views can bias allocation requirement when using growing-only mode
-				if (!View->bIsPlanarReflection && !View->bIsReflectionCapture && !View->bIsSceneCapture)
+				if (!SubstrateIsReflectionView(*View))
 				{
 					Out.PersistentMaxBytesPerPixel = FMath::Max(Out.PersistentMaxBytesPerPixel, View->SubstrateViewData.MaxBytesPerPixel);
 					Out.PersistentMaxClosurePerPixel = FMath::Max(Out.PersistentMaxClosurePerPixel, View->SubstrateViewData.MaxClosurePerPixel);
