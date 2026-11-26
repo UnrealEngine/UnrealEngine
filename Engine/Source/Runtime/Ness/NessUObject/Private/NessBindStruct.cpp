@@ -893,10 +893,15 @@ void BindStructSchemas(TConstArrayView<const UStruct*> NewStructs, TArray<FIndex
 	OutBoundStructs.Append(Binder.BindSchemas());
 }
 
+static bool HasStructDefault(const UStruct* Struct)
+{
+	return Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct);
+}
+
 static void BindStructDefaults(FBindId Id, const UStruct* Struct)
 {
 	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers
-	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+	if (HasStructDefault(Struct))
 	{
 		GUE.Defaults.Bind(Id, static_cast<const UScriptStruct*>(Struct));
 	}
