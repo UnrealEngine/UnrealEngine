@@ -10,6 +10,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SOverlay.h"
 
 namespace UE::Workspace
 {
@@ -157,6 +158,9 @@ private:
 	/** Callback to write column visibility changes to .ini & UAF settings */
 	void OnBrowserColumnVisibilityChanged(const TArray<FString>& HiddenColumnIds);
 
+	/** Callback to rebuild the browser contents when the browser configuration project setting changes */
+	void OnProjectSettingChanged(UObject* InSettings, FPropertyChangedEvent& InPropertyChangedEvent);
+
 private:
 
 	/** App Hosting this Browser, to query settings against */
@@ -176,6 +180,9 @@ private:
 	 * Note: Long term this functionality will get replaced by the generic IAssetPreviewCustomization API.
 	 */
 	SVerticalBox::FSlot* AssetPreviewSlot = nullptr;
+
+	/** Slot holding the main browser contents, so they can be rebuilt when the browser configuration changes. */
+	SOverlay::FOverlaySlot* MainBrowserContentsSlot = nullptr;
 
 	/**
 	 * Experimental. Widget used to preview an asset. Persisted weakly here so that we can tell it to just
