@@ -57,6 +57,8 @@ UTexture* UnFbx::FFbxImporter::ImportTexture(FbxFileTexture* FbxTexture, bool bS
 	{
 		TextureName = FPaths::GetBaseFilename(AbsoluteFilename);
 		TextureName = ObjectTools::SanitizeObjectName(TextureName);
+		// Match the name a standalone import of this file gets, so an existing texture is reused
+		ObjectTools::MakeAssetNameAllowedInline(TextureName);
 	}
 
 	// set where to place the textures

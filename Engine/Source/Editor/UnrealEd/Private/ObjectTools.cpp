@@ -4977,6 +4977,18 @@ namespace ObjectTools
 		return SanitizeInvalidChars(InObjectName, INVALID_OBJECTNAME_CHARACTERS);
 	}
 
+	void MakeAssetNameAllowedInline(FString& InOutAssetName)
+	{
+		if (UE::Core::ShouldEnforceVerseIdentifierNames())
+		{
+			IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+			if (!AssetTools.IsNameAllowed(InOutAssetName))
+			{
+				AssetTools.SanitizeName(InOutAssetName);
+			}
+		}
+	}
+
 	FString SanitizeObjectPath(const FString& InObjectPath)
 	{
 		return SanitizeInvalidChars(InObjectPath, INVALID_OBJECTPATH_CHARACTERS);

@@ -4920,16 +4920,15 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 			bool bImportSucceeded = false;
 			FDateTime ImportStartTime = FDateTime::UtcNow();
 
-			FString Name;
-			if (Params.AssetImportTask && !Params.AssetImportTask->DestinationName.IsEmpty())
+			const bool bHasDestinationName = Params.AssetImportTask && !Params.AssetImportTask->DestinationName.IsEmpty();
+			FString Name = ObjectTools::SanitizeObjectName(bHasDestinationName ? Params.AssetImportTask->DestinationName : FPaths::GetBaseFilename(Filename));
+			if (!bHasDestinationName)
 			{
-				Name = Params.AssetImportTask->DestinationName;
+				// A name taken from the file wasn't chosen with the project's naming rules in mind,
+				// so make it one they allow, as creating the asset in the Content Browser would.
+				// UImportSubsystem and the texture factory's UDIM naming predict this name, so keep them in sync.
+				ObjectTools::MakeAssetNameAllowedInline(Name);
 			}
-			else
-			{
-				Name = FPaths::GetBaseFilename(Filename);
-			}
-			Name = ObjectTools::SanitizeObjectName(Name);
 
 			FString PackageName = ObjectTools::SanitizeInvalidChars(FPaths::Combine(*DestinationPath, *Name), INVALID_LONGPACKAGE_CHARACTERS);
 

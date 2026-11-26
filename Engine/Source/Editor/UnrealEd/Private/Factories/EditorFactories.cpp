@@ -3861,12 +3861,16 @@ UObject* UTextureFactory::FactoryCreateBinary
 				// Exclude UDIM number from the name of the UE texture asset we create
 				// We do this even in the case where we're only importing a single 1001 image, which won't technically be a UDIM
 				// We still want to strip the UDIM suffix in this case, as industry standard still considers this a UDIM imageset
-				const FString ShortPackageName = ObjectTools::SanitizeInvalidChars(BaseUDIMName, INVALID_LONGPACKAGE_CHARACTERS);
+				// Import gives a name taken from the file one the project's naming rules allow, so compare and rename under them too
+				FString ShortPackageName = ObjectTools::SanitizeInvalidChars(BaseUDIMName, INVALID_LONGPACKAGE_CHARACTERS);
+				ObjectTools::MakeAssetNameAllowedInline(ShortPackageName);
+				FString FileTextureName = ObjectTools::SanitizeInvalidChars(FilenameNoExtension, INVALID_LONGPACKAGE_CHARACTERS);
+				ObjectTools::MakeAssetNameAllowedInline(FileTextureName);
 
-				// Don't try to rename if the name of texture differ from the source file 
+				// Don't try to rename if the name of texture differ from the source file
 				// Some factory provide a name for the texture that is different form the source file Ex:FBX.
 				const FString TextureNameAsString = TextureName.ToString();
-				if (TextureNameAsString.Equals(ObjectTools::SanitizeInvalidChars(FilenameNoExtension, INVALID_LONGPACKAGE_CHARACTERS)))
+				if (TextureNameAsString.Equals(FileTextureName))
 				{
 					// Don't try to rename the package if its the transient package
 					if ( InParent != GetTransientPackage() && InParent->IsA<UPackage>() )
@@ -3883,10 +3887,11 @@ UObject* UTextureFactory::FactoryCreateBinary
 						// If we're re-importing UDIM texture, the package will already be correctly named after the UDIM base name
 						// In this case we'll fail to parse the UDIM name, but the package should already have the proper name
 						// Note that the package name may not match the asset name in this case, if we're reimporting new files
-						if (PackageUDIMIndex != -1)
+						// The naming rules don't always treat the name with and without its UDIM suffix alike (e.g. "1" alone has nothing
+						// usable left, but "1_1001" does), and then the tile keeps its own name rather than being renamed
+						if (PackageUDIMIndex != -1 && PackageUDIMName.EndsWith(ShortPackageName, ESearchCase::CaseSensitive))
 						{
 							check(PackageUDIMIndex == BaseUDIMIndex);
-							check(PackageUDIMName.EndsWith(ShortPackageName, ESearchCase::CaseSensitive));
 
 							// Rename the texture object
 							TextureName = *ShortPackageName;

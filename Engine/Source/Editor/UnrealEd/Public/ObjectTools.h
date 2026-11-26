@@ -555,6 +555,11 @@ namespace ObjectTools
 
 	/** Converts all invalid object name characters to _ */
 	UNREALED_API FString SanitizeObjectName(const FString& InObjectName);
+	/**
+	 * Makes a name the project's asset naming rules allow (IAssetTools::IsNameAllowed), when those rules are enforced (Verse.EnforceIdentifierNames).
+	 * For names not chosen by the user, such as those taken from an imported file; apply after SanitizeObjectName so every importer produces the same name.
+	 */
+	UNREALED_API void MakeAssetNameAllowedInline(FString& InOutAssetName);
 	/** Converts all invalid object path characters to _ */
 	UNREALED_API FString SanitizeObjectPath(const FString& InObjectPath);
 	/** Converts all specified invalid characters to _ */

@@ -1286,6 +1286,8 @@ void FFbxImporter::FixMaterialClashName()
 		FString AbsoluteFilename = UTF8_TO_TCHAR(CurrentTexture->GetFileName());
 		FString TextureName = FPaths::GetBaseFilename(AbsoluteFilename);
 		TextureName = ObjectTools::SanitizeObjectName(TextureName);
+		// Must match the name UnFbx::FFbxImporter::ImportTexture gives the texture
+		ObjectTools::MakeAssetNameAllowedInline(TextureName);
 
 		FixNameIfNeeded(TextureName,
 			[&](const FString& UniqueName) { FbxTextureToUniqueNameMap.Add(CurrentTexture, UniqueName); },

@@ -38,7 +38,9 @@ public:
 		{
 			const FString& Filename = FilesAndDestinations[FileIdx].Key;
 			const FString& DestinationPath = FilesAndDestinations[FileIdx].Value;
+			// Must match the name the importers give the asset, or a reimport looks like a new import
 			FString Name = ObjectTools::SanitizeObjectName(FPaths::GetBaseFilename(Filename));
+			ObjectTools::MakeAssetNameAllowedInline(Name);
 			FString PackageName = ObjectTools::SanitizeInvalidChars(DestinationPath + TEXT("/") + Name, INVALID_LONGPACKAGE_CHARACTERS);
 
 			// We can not create assets that share the name of a map file in the same location

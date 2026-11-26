@@ -319,9 +319,22 @@ const TArray<UStaticMesh*> FAbcImporter::ImportAsStaticMesh(UObject* InParent, E
 						LookupMaterialSlot.Add(MaterialSlotIndex);
 					}
 
+					// This name comes from inside the file rather than from the package the import was given, so make it one the project allows.
+					// It's left as it was unless that changes it, so the package keeps its old name and existing assets are still found.
+					FString MeshName = PolyMesh->GetName();
+					{
+						const FString MeshNameWithValidChars = ObjectTools::SanitizeObjectName(MeshName);
+						FString AllowedMeshName = MeshNameWithValidChars;
+						ObjectTools::MakeAssetNameAllowedInline(AllowedMeshName);
+						if (!AllowedMeshName.Equals(MeshNameWithValidChars, ESearchCase::CaseSensitive))
+						{
+							MeshName = MoveTemp(AllowedMeshName);
+						}
+					}
+
 					// Setup static mesh instance
 					UStaticMesh* StaticMesh = CreateStaticMeshFromSample(InParent, 
-						InParent != GetTransientPackage() ? PolyMesh->GetName() : PolyMesh->GetName() + "_" + FGuid::NewGuid().ToString(), 
+						InParent != GetTransientPackage() ? MeshName : MeshName + "_" + FGuid::NewGuid().ToString(), 
 						Flags, 
 						PolyMesh->FaceSetNames, 
 						LookupMaterialSlot,

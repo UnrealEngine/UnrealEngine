@@ -281,7 +281,9 @@ void FContentDirectoryMonitor::ProcessAdditions(const DirectoryWatcher::FTimeLim
 
 		const FString FullFilename = Cache.GetDirectory() + Addition.Filename.Get();
 
+		// Must match the name AssetTools gives a file import, which the texture factory's UDIM naming expects
 		FString NewAssetName = ObjectTools::SanitizeObjectName(FPaths::GetBaseFilename(FullFilename));
+		ObjectTools::MakeAssetNameAllowedInline(NewAssetName);
 		FString PackagePath = UPackageTools::SanitizePackageName(MountedContentPath / FPaths::GetPath(Addition.Filename.Get()) / NewAssetName);
 
 		// Don't create assets for new files if assets already exist for the filename
@@ -486,12 +488,33 @@ void FContentDirectoryMonitor::ProcessModifications(const DirectoryWatcher::FTim
 
 					const bool bAssetWasDirty = IsAssetDirty(Asset);
 
-					const FString NewAssetName = ObjectTools::SanitizeObjectName(FPaths::GetBaseFilename(Change.Filename.Get()));
+					// Must match the name an added file gets
+					FString NewAssetName = ObjectTools::SanitizeObjectName(FPaths::GetBaseFilename(Change.Filename.Get()));
+					ObjectTools::MakeAssetNameAllowedInline(NewAssetName);
 					const FString PackagePath = UPackageTools::SanitizePackageName(MountedContentPath / FPaths::GetPath(Change.Filename.Get()));
 					const FString FullDestPath = PackagePath / NewAssetName;
 
 					const FText SrcPathText = FText::FromString(Assets[0].PackageName.ToString());
 					const FText DstPathText = FText::FromString(FullDestPath);
+
+					auto UpdateReimportPath = [&OutPackagesToSave, Asset, bAssetWasDirty, &FullFilename]()
+					{
+						TArray<FString> Filenames;
+						Filenames.Add(FullFilename);
+
+						// Update the reimport file names
+						FReimportManager::Instance()->UpdateReimportPaths(Asset, Filenames);
+						Asset->MarkPackageDirty();
+
+						if (!bAssetWasDirty)
+						{
+							if (UPackage* NewPackage = Asset->GetOutermost())
+							{
+								OutPackagesToSave.Add(NewPackage);
+							}
+						}
+					};
+
 					FPackagePath DestPackagePath;
 					if (!FPackagePath::TryFromMountedName(FullDestPath, DestPackagePath))
 					{
@@ -501,7 +524,9 @@ void FContentDirectoryMonitor::ProcessModifications(const DirectoryWatcher::FTim
 					{
 						if (ExistingPackage && ExistingPackage->GetLoadedPath() == DestPackagePath)
 						{
-							// No need to process this asset - it's already been moved to the right location
+							// No need to move this asset - it's already in the right location (e.g. the file was renamed to the asset's name)
+							// It was found from the old filename though, so it still needs to point at the new one
+							UpdateReimportPath();
 							Cache.CompleteTransaction(MoveTemp(Change));
 							continue;
 						}
@@ -519,20 +544,7 @@ void FContentDirectoryMonitor::ProcessModifications(const DirectoryWatcher::FTim
 
 							FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().RenameAssetsWithDialog(RenameData);
 
-							TArray<FString> Filenames;
-							Filenames.Add(FullFilename);
-
-							// Update the reimport file names
-							FReimportManager::Instance()->UpdateReimportPaths(Asset, Filenames);
-							Asset->MarkPackageDirty();
-
-							if (!bAssetWasDirty)
-							{
-								if (UPackage* NewPackage = Asset->GetOutermost())
-								{
-									OutPackagesToSave.Add(NewPackage);
-								}
-							}
+							UpdateReimportPath();
 						}
 					}
 				}
