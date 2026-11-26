@@ -44,7 +44,19 @@ namespace UE::Interchange::ImportDialog
 
 			void Construct(const FArguments& InArgs, TWeakPtr<SInterchangeImportDialogPreviewSection>& InOwnerWidgetWeakPtr, bool bInIsSceneImport);
 
+			bool IsLevelOutlinerActive() const;
+
+			// SWidget interface
+			virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+			virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+			// End of SWidget interface
+
 		private:
+			/** Level rows are not selectable. */
+			ESelectionMode::Type GetLevelOutlinerSelectionMode() const;
+
+			static constexpr int32 LevelOutlinerIndex = 1;
+
 			void OnNodeSkipChanged(const FString& NodeUid, UClass* AssetClass, bool bSkip);
 			void RemoveSkippedNodes(UClass* AssetClass);
 			void OnAssetOutlinerItemAdded(SSceneOutliner& Outliner, FSceneOutlinerTreeItemPtr Item);
@@ -65,6 +77,8 @@ namespace UE::Interchange::ImportDialog
 			UClass* PendingAssetClassToSelect = nullptr;
 			TPair<TSharedPtr<SSceneOutliner>, TSharedPtr<SSceneOutliner>> SceneOutliners;
 			bool bIsSceneImport = false;
+			/** Raised when a mouse press is previewed, before the rows receive it. Lowered on the next tick, before the rows are painted. */
+			bool bIsMouseButtonDown = false;
 		};
 
 		class SPreviewSettings

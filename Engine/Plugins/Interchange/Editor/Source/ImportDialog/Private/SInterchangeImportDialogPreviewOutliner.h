@@ -98,6 +98,9 @@ namespace UE::Interchange::ImportDialog
 		virtual void Rebuild() override;
 		virtual void OnItemAdded(FSceneOutlinerTreeItemPtr Item) override;
 		virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type, const FSceneOutlinerItemSelection& Selection) override {}
+		virtual ESelectionMode::Type GetSelectionMode() const override { return SelectionMode.Get(ESelectionMode::Single); }
+
+		void SetSelectionMode(TAttribute<ESelectionMode::Type> InSelectionMode) { SelectionMode = MoveTemp(InSelectionMode); }
 
 	protected:
 
@@ -107,6 +110,7 @@ namespace UE::Interchange::ImportDialog
 		TWeakObjectPtr<UInterchangeBaseNodeContainer> NodeContainerWeak;
 		TSet<UClass*> TranslatedAssetClasses;
 		FOnGraphItemAdded OnGraphItemAdded;
+		TAttribute<ESelectionMode::Type> SelectionMode = ESelectionMode::Single;
 		bool bIsSceneImport = false;
 	};
 

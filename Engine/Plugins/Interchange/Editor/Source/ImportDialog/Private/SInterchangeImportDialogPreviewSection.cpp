@@ -366,7 +366,9 @@ namespace UE::Interchange::ImportDialog
 
 	EVisibility SInterchangeImportDialogPreviewSection::GetPipelineOptionsVisibility() const
 	{
-		return SelectedAssetClass ? EVisibility::Visible : EVisibility::Hidden;
+		// The selection is kept while the level outliner is shown, so the settings come back with the asset outliner
+		const bool bIsLevelOutlinerActive = PreviewOutliners && PreviewOutliners->IsLevelOutlinerActive();
+		return SelectedAssetClass && !bIsLevelOutlinerActive ? EVisibility::Visible : EVisibility::Hidden;
 	}
 
 	FText SInterchangeImportDialogPreviewSection::GetOperationText() const
@@ -543,7 +545,7 @@ namespace UE::Interchange::ImportDialog
 
 			if (bIsSceneImport)
 			{
-				TabStrip->AddSlot(1)
+				TabStrip->AddSlot(LevelOutlinerIndex)
 					.Text(LevelTabName)
 					.Icon(FAppStyle::Get().GetBrush("ClassIcon.World"));
 			}
@@ -568,10 +570,46 @@ namespace UE::Interchange::ImportDialog
 			];
 		}
 
+		bool SPreviewOutliners::IsLevelOutlinerActive() const
+		{
+			return bIsSceneImport && Switcher && Switcher->GetActiveWidgetIndex() == LevelOutlinerIndex;
+		}
+
+		FReply SPreviewOutliners::OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+		{
+			bIsMouseButtonDown = true;
+			return FReply::Unhandled();
+		}
+
+		void SPreviewOutliners::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+		{
+			SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+			bIsMouseButtonDown = false;
+		}
+
+		ESelectionMode::Type SPreviewOutliners::GetLevelOutlinerSelectionMode() const
+		{
+			return bIsMouseButtonDown ? ESelectionMode::None : ESelectionMode::Single;
+		}
+
 		void SPreviewOutliners::OnOutlinerSelectionChanged(FSceneOutlinerTreeItemPtr TreeItem, ESelectInfo::Type Type, bool bIsLevelOutliner)
 		{
+			if (bIsLevelOutliner)
+			{
+				// Level rows are not selectable. FGraphOutlinerMode blocks selection from input, this clears anything that gets through.
+				// SSceneOutliner::ClearSelection is a no-op while it broadcasts the change, SetItemSelection clears the tree directly.
+				if (TreeItem.IsValid())
+				{
+					if (const TSharedPtr<SSceneOutliner>& SceneOutliner = SceneOutliners.Get<1>())
+					{
+						SceneOutliner->SetItemSelection(TreeItem, false);
+					}
+				}
+				return;
+			}
+
 			// A click on no row still signals a selection change, with no item to go with it
-			if (!bIsLevelOutliner && TreeItem.IsValid())
+			if (TreeItem.IsValid())
 			{
 				if(FGraphNodeTreeItem * NodeItem = TreeItem->CastTo<FGraphNodeTreeItem>())
 				{
@@ -699,7 +737,13 @@ namespace UE::Interchange::ImportDialog
 							});
 						}
 
-						return new FGraphOutlinerMode(Outliner, NodeContainerPtr.Get(), bUseForLevel ? TSet<UClass*>{} : TranslatedAssetClasses, bUseForLevel, MoveTemp(OnItemAdded));
+						FGraphOutlinerMode* Mode = new FGraphOutlinerMode(Outliner, NodeContainerPtr.Get(), bUseForLevel ? TSet<UClass*>{} : TranslatedAssetClasses, bUseForLevel, MoveTemp(OnItemAdded));
+						if (bUseForLevel)
+						{
+							Mode->SetSelectionMode(TAttribute<ESelectionMode::Type>::CreateSP(this, &SPreviewOutliners::GetLevelOutlinerSelectionMode));
+						}
+
+						return Mode;
 					});
 
 					TSharedRef<SSceneOutliner> SceneOutliner = StaticCastSharedRef<SSceneOutliner>(Module.CreateSceneOutliner(Options));
