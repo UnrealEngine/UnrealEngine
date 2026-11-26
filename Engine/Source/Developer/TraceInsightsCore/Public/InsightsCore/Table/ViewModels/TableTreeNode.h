@@ -192,9 +192,10 @@ public:
 	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FText& InDisplayName, bool IsGroup)
 		: FTableTreeNode(InParentTable, InRowIndex, IsGroup)
 		, DisplayName(InDisplayName)
-		, IconBrush(FBaseTreeNode::GetDefaultIcon(true))
+		, IconBrush(nullptr)
 		, IconColor(FBaseTreeNode::GetDefaultIconColor(true))
 		, Color(FBaseTreeNode::GetDefaultColor(true))
+		, bUseDefaultIcon(true)
 	{
 	}
 
@@ -222,9 +223,10 @@ public:
 	explicit FCustomTableTreeNode(TWeakPtr<FTable> InParentTable, const FText& InDisplayName)
 		: FTableTreeNode(InParentTable)
 		, DisplayName(InDisplayName)
-		, IconBrush(FBaseTreeNode::GetDefaultIcon(true))
+		, IconBrush(nullptr)
 		, IconColor(FBaseTreeNode::GetDefaultIconColor(true))
 		, Color(FBaseTreeNode::GetDefaultColor(true))
+		, bUseDefaultIcon(true)
 	{
 	}
 
@@ -304,7 +306,7 @@ public:
 
 	virtual const FSlateBrush* GetIcon() const override
 	{
-		return IconBrush;
+		return bUseDefaultIcon ? FBaseTreeNode::GetDefaultIcon(true) : IconBrush;
 	}
 
 	/**
@@ -313,6 +315,7 @@ public:
 	void SetIcon(const FSlateBrush* InIconBrush)
 	{
 		IconBrush = InIconBrush;
+		bUseDefaultIcon = false;
 	}
 
 	//////////////////////////////////////////////////
@@ -361,6 +364,9 @@ private:
 
 	/** The color tint for the display name of this node. */
 	FLinearColor Color;
+
+	/** Whether GetIcon returns the default group icon instead of IconBrush. It's looked up there so a node can be built before the Insights style exists. */
+	bool bUseDefaultIcon = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

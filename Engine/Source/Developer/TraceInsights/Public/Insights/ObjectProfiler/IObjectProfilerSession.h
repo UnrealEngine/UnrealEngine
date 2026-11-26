@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::Insights { class IAsyncOperationStatusProvider; }
@@ -21,6 +22,9 @@ public:
 	/** Toggle the "hide objects external to the current project" tree-view filter. */
 	virtual void SetHideObjectsExternalToProject(bool bHide) = 0;
 	virtual bool IsHideObjectsExternalToProject() const = 0;
+
+	/** The tooltip that describes that filter for the current snapshot (whether it keeps the assets the project's actors use). */
+	virtual FText GetHideObjectsExternalToProjectToolTip() const = 0;
 
 	/** Toggle the "show only the objects living in the Persistent Level" tree-view filter. */
 	virtual void SetShowOnlyPersistentLevelObjects(bool bShowOnly) = 0;

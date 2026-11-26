@@ -67,8 +67,14 @@ void FTreeNodeGrouping::GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 		{
 			if (GroupInfo.IsCustom())
 			{
-				const FSlateBrush* GroupIcon = GroupInfo.GetIcon() != nullptr ? GroupInfo.GetIcon() : FBaseTreeNode::GetDefaultIcon(true);
-				GroupPtr = MakeShared<FCustomTableTreeNode>(InParentTable, GroupInfo.GetDisplayName(), GroupIcon, GroupInfo.GetIconColor(), GroupInfo.GetColor());
+				TSharedRef<FCustomTableTreeNode> CustomGroupPtr = MakeShared<FCustomTableTreeNode>(InParentTable, GroupInfo.GetDisplayName());
+				if (GroupInfo.GetIcon() != nullptr)
+				{
+					CustomGroupPtr->SetIcon(GroupInfo.GetIcon());
+				}
+				CustomGroupPtr->SetIconColor(GroupInfo.GetIconColor());
+				CustomGroupPtr->SetColor(GroupInfo.GetColor());
+				GroupPtr = CustomGroupPtr;
 			}
 			else
 			{

@@ -16,6 +16,24 @@
 namespace UE::Insights::ObjectProfiler
 {
 
+/** A group of objects with the same name. The icon is looked up when asked, so grouping doesn't need the Insights style. */
+class FObjectNameGroupNode : public FCustomTableTreeNode
+{
+	INSIGHTS_DECLARE_RTTI(FObjectNameGroupNode, FCustomTableTreeNode)
+
+public:
+	FObjectNameGroupNode(TWeakPtr<FTable> InParentTable, const FText& InDisplayName)
+		: FCustomTableTreeNode(InParentTable, InDisplayName)
+	{
+	}
+
+	virtual const FSlateBrush* GetIcon() const override
+	{
+		return FInsightsStyle::GetBrush("Icons.UObject.Group.TreeItem");
+	}
+};
+
+INSIGHTS_IMPLEMENT_RTTI(FObjectNameGroupNode)
 INSIGHTS_IMPLEMENT_RTTI(FObjectGroupingByObjectName)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -68,6 +86,13 @@ void FObjectGroupingByObjectName::GroupNodes(
 			continue;
 		}
 
+		// Merging by the real name would tell which masked objects share one, and could name a group after one of them.
+		if (ObjNode.IsIdentityMasked())
+		{
+			ParentGroup.AddChildAndSetParent(NodePtr);
+			continue;
+		}
+
 		ObjectNodes.Add(StaticCastSharedPtr<FObjectNode>(NodePtr));
 	}
 
@@ -100,10 +125,9 @@ void FObjectGroupingByObjectName::GroupNodes(
 		if (ObjEndIndex - ObjIndex > 1)
 		{
 			const FText DisplayName = ObjNode->GetDisplayName();
-			auto ObjectGroupNode = MakeShared<FCustomTableTreeNode>(ObjNode->GetParentTable(), DisplayName);
+			TSharedRef<FObjectNameGroupNode> ObjectGroupNode = MakeShared<FObjectNameGroupNode>(ObjNode->GetParentTable(), DisplayName);
 			ObjectGroupNode->SetColor(FBaseTreeNode::GetDefaultIconColor(false));
 			ObjectGroupNode->SetIconColor(FBaseTreeNode::GetDefaultIconColor(true));
-			ObjectGroupNode->SetIcon(FInsightsStyle::GetBrush("Icons.UObject.Group.TreeItem"));
 
 			for (int32 Index = ObjIndex; Index < ObjEndIndex; ++Index)
 			{

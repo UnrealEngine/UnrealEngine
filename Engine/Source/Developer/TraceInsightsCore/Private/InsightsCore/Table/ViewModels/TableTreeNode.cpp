@@ -80,9 +80,10 @@ FCustomTableTreeNode::FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> 
 FCustomTableTreeNode::FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, FLinearColor InColor)
 	: FTableTreeNode(InName, InParentTable)
 	, DisplayName(FText::FromName(InName))
-	, IconBrush(FBaseTreeNode::GetDefaultIcon(true))
+	, IconBrush(nullptr)
 	, IconColor(InColor)
 	, Color(InColor)
+	, bUseDefaultIcon(true)
 {
 }
 

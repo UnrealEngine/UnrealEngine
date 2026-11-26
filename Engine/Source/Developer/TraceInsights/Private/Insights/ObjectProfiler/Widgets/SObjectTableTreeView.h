@@ -9,6 +9,7 @@
 // TraceInsights
 #include "Insights/ObjectProfiler/Common/ObjectOwnership.h"
 #include "Insights/ObjectProfiler/IObjectProfilerSession.h"
+#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingFlat.h"
 #include "Insights/Table/Widgets/SSessionTableTreeView.h"
 
 namespace UE::Insights
@@ -140,6 +141,7 @@ public:
 	// IObjectProfilerSession
 	virtual bool IsHideObjectsExternalToProject() const override { return bHideObjectsExternalToProject; }
 	virtual void SetHideObjectsExternalToProject(bool bHide) override;
+	virtual FText GetHideObjectsExternalToProjectToolTip() const override;
 	virtual bool IsShowOnlyPersistentLevelObjects() const override { return bShowOnlyPersistentLevelObjects; }
 	virtual void SetShowOnlyPersistentLevelObjects(bool bShowOnly) override;
 	virtual bool IsShowOnlySceneGraphObjects() const override { return bShowOnlySceneGraphObjects; }
@@ -192,6 +194,8 @@ protected:
 	virtual void TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr NodePtr) override;
 	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
 
+	virtual void OnPreAsyncUpdate() override;
+
 	virtual void UpdateBannerText() override;
 
 private:
@@ -212,6 +216,22 @@ private:
 	bool IsAssetsViewPresetSelected() const;
 	bool IsHideSubObjectsWantedByViewPreset() const;
 	FText GetOwnershipSummaryText() const;
+	FText GetOwnershipSummaryToolTipText() const { return OwnershipSummaryToolTipText; }
+
+	/**
+	 * Whether Hide External keeps the assets the project's actors use, in their own group: package ownership is on, the snapshot
+	 * has objects from the project, and the view can match objects to actors (in the editor).
+	 */
+	bool DoesHideExternalKeepUsedContent() const;
+
+	/** DoesHideExternalKeepUsedContent() and Hide External is on: the used-content group exists. Read on task threads, like the filter flags. */
+	bool IsUsedContentGroupEnabled() const;
+
+	/** Whether the used-content group was left expanded in the current snapshot. Read on task threads. */
+	bool IsUsedContentGroupExpanded() const { return bIsUsedContentGroupExpanded.load(std::memory_order_relaxed); }
+
+	/** The used-content group's name and tooltip, from the asset info provider. Read on task threads. */
+	FUsedContentGroupText GetUsedContentGroupText() const { return UsedContentGroupText; }
 
 	bool IsObjectDetailsViewVisible() const;
 	void ToggleObjectDetailsViewVisibility();
@@ -256,7 +276,7 @@ private:
 	bool bHidePackages = false; // hide packages
 	bool bHideSubObjects = false; // hide sub-objects
 
-	bool bHideObjectsExternalToProject = false; // UEFN: hide objects that don't belong to the user's currently-opened projects (see bUsePackageOwnership)
+	bool bHideObjectsExternalToProject = false; // UEFN: hide objects that don't belong to the user's currently-opened projects (see bUsePackageOwnership), except the ones IsUsedContentGroupEnabled groups
 
 	bool bShowOnlyPersistentLevelObjects = false; // shows only the objects whose outer chain reaches the Persistent Level
 	bool bShowOnlySceneGraphObjects = false; // shows only the Scene Graph objects
@@ -266,7 +286,10 @@ private:
 	bool bUsePackageOwnership = false; // ownership came from each object's package mount point (simplified mode, set once that pass has run); otherwise from its matched asset
 	int32 NumOwnedObjects = 0;
 	FText OwnershipSummaryHiddenText; // footer text while Hide External is on
+	FText OwnershipSummaryHiddenFilteredOutText; // footer text while Hide External is on and every project row is filtered out
 	FText OwnershipSummaryShownText; // footer text while Hide External is off
+	FText OwnershipSummaryToolTipText; // footer tooltip
+	FText HideExternalKeepsUsedContentToolTipText; // Hide External's tooltip while DoesHideExternalKeepUsedContent()
 
 	TWeakPtr<IAsyncOperationStatusProvider> ExternalStatusProvider;
 
@@ -289,6 +312,10 @@ private:
 
 	bool bHasTotalEstimatedMemory = false;
 	std::atomic<bool> bHasRowsToShow{ false }; // set at the end of each update on the task thread, read by the window on the game thread
+	std::atomic<bool> bIsUsedContentGroupExpanded{ false }; // copied from the group node on the game thread before each update, read by the grouping on the task thread
+	FUsedContentGroupText UsedContentGroupText; // copied from the asset info provider on the game thread before each update, read by the grouping on the task thread
+	bool bResetUsedContentGroupState = false; // game thread: set on a snapshot change; before the next update, the group starts collapsed and the owned-row flag clears
+	std::atomic<bool> bIsEveryOwnedRowFilteredOut{ false }; // set on the task thread: only the used-content group is left; read by the footer on the game thread
 
 	//////////////////////////////////////////////////
 

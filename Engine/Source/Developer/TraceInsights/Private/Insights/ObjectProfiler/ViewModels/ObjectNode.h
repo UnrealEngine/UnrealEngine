@@ -140,6 +140,10 @@ public:
 	bool IsOwnedByCurrentProject() const { return bIsOwnedByCurrentProject; }
 	void SetOwnedByCurrentProject(bool bInOwnedByCurrentProject) { bIsOwnedByCurrentProject = bInOwnedByCurrentProject; }
 
+	/** The object's outer chain ends at a package outside the project that isn't runtime-only. Set with package ownership only. */
+	bool IsInOtherPackage() const { return bIsInOtherPackage; }
+	void SetIsInOtherPackage(bool bInIsInOtherPackage) { bIsInOtherPackage = bInIsInOtherPackage; }
+
 	bool IsPersistentLevelObject() const { return bIsPersistentLevelObject; }
 	void SetIsPersistentLevelObject(bool bInIsPersistentLevelObject) { bIsPersistentLevelObject = bInIsPersistentLevelObject; }
 
@@ -208,6 +212,7 @@ private:
 
 	bool bIdentityMasked = false;
 	bool bIsOwnedByCurrentProject = false;
+	bool bIsInOtherPackage = false;
 	bool bIsPersistentLevelObject = false;
 	bool bIsSceneGraph = false;
 	bool bIsStreamingCellWorld = false;
