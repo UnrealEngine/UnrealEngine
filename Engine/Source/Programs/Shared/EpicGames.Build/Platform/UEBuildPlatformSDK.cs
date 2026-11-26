@@ -46,6 +46,24 @@ namespace EpicGames.Core
 			sdk.Init(platformName, isSdkAllowedOnHost);
 		}
 
+		/// <summary>
+		/// Allows an SDK that was registered as not allowed on this host, and sets it up the same way as an SDK that was
+		/// registered as allowed. Tools use this to build with the SDK for a platform that is not enabled on this host.
+		/// </summary>
+		public void AllowOnHostAndManageSDK()
+		{
+			if (PlatformName == null)
+			{
+				throw new Exception("An SDK must be registered for a platform before it can be allowed on this host");
+			}
+
+			if (!IsSdkAllowedOnHost)
+			{
+				Init(PlatformName, true);
+				ManageAndValidateSDK();
+			}
+		}
+
 		private void Init(string inPlatformName, bool inIsSdkAllowedOnHost)
 		{
 			PlatformName = inPlatformName;
