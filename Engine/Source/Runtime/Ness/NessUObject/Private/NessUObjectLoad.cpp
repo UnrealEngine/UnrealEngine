@@ -401,11 +401,6 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags()
 			GetUObjectLoadStats().NumBoundMetaSchemas.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
-
-	if (!PropertyBagViews.IsEmpty())
-	{
-		RefreshLatePlans();
-	}
 }
 
 bool FLinkerBatchLoader::ShouldLoadProperties(int32 ObjectIndex) const
@@ -419,6 +414,7 @@ void FLinkerBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 {
 	check(ObjectPayloadTypes[ObjectIndex] == EObjectPayloadType::Full);
 	GetUObjectLoadStats().NumLoadedFullExports.fetch_add(1, std::memory_order_relaxed);
+	GetUObjectLoadStats().NumLoadedExports.fetch_add(1, std::memory_order_relaxed);
 
 	if (UStruct* Struct = Cast<UStruct>(Dst))
 	{
@@ -430,25 +426,14 @@ void FLinkerBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 	}
 	else
 	{
-		LoadObject(Dst, GetStructView(ObjectIndex));
+		RefreshAndLoad(Dst, GetStructView(ObjectIndex));
 	}
 }
 
-void FLinkerBatchLoader::LoadObject(UObject* Dst, FStructView In)
+void FLinkerBatchLoader::RefreshAndLoad(UObject* Dst, FStructView In)
 {
-	if (!HasLoadPlan(In.Schema.Id, *Plans))
-	{
-		UpdatePlans();
-	}
-
+	RefreshLatePlans();
 	LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
-	GetUObjectLoadStats().NumLoadedExports.fetch_add(1, std::memory_order_relaxed);
-}
-
-void FLinkerBatchLoader::UpdatePlans()
-{
-	UpdateLoadPlans(*Plans, Bindings, Batch.LoadStructIds);
-	GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FLinkerBatchLoader::SnapshotPlans(uint32 Generation)
@@ -481,7 +466,8 @@ void FLinkerBatchLoader::RefreshLatePlans()
 		return;
 	}
 
-	UpdatePlans();
+	UpdateLoadPlans(*Plans, Bindings, Batch.LoadStructIds);
+	GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 	SnapshotPlans(Generation);
 }
 
@@ -504,16 +490,16 @@ bool FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 
 	FStructView In = GetStructView(ObjectIndex);
 
-	RefreshLatePlans();
+	GetUObjectLoadStats().NumLoadedExports.fetch_add(1, std::memory_order_relaxed);
 	if (FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Dst))
 	{
 		FScopeRestoreOverrides RestoreScope(Overrides);
-		LoadObject(Dst, In);
+		RefreshAndLoad(Dst, In);
 		RestoreObjectOverrides(Dst, ObjectIndex, *Overrides);
 	}
 	else
 	{
-		LoadObject(Dst, In);
+		RefreshAndLoad(Dst, In);
 	}
 
 	return true;
@@ -541,14 +527,14 @@ static void PreloadChildProperties(UStruct* Struct)
 
 void FLinkerBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
 {
-	LoadObject(Enum, GetStructView(ObjectIndex));
+	RefreshAndLoad(Enum, GetStructView(ObjectIndex));
 
 	SchemaBindPendingDataDefinedTypes();
 }
 
 void FLinkerBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 {
-	LoadObject(Struct, GetStructView(ObjectIndex));
+	RefreshAndLoad(Struct, GetStructView(ObjectIndex));
 	PreloadChildProperties(Struct);
 
 	// Explicitly call Link for all types immediately after loading all named and type-declared meta properties
@@ -575,9 +561,7 @@ void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 		return;
 	}
 
-	RefreshLatePlans();
-
-	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);
+	RefreshAndLoad(Struct, *DefaultInstanceView);
 }
 
 void FLinkerBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)

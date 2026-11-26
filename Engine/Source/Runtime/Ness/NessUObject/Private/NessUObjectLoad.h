@@ -77,11 +77,10 @@ private:
 	void CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas);
 	void LoadAndBindPropertyBags();
 	void RefreshLatePlans();
-	void UpdatePlans();
 	void SnapshotPlans(uint32 Generation);
 	void LoadMetaEnum(UEnum* Enum, int32 ObjectIndex);
 	void LoadMetaStruct(UStruct* Struct, int32 ObjectIndex);
-	void LoadObject(UObject* Dst, FStructView StructView);
+	void RefreshAndLoad(UObject* Dst, FStructView In);
 	void LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex);
 	void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides);
 	FStructView GetStructView(int32 ObjectIndex) const;
