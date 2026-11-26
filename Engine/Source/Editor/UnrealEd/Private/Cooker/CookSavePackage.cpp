@@ -15,6 +15,7 @@
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookArtifact.h"
+#include "Cooker/CookHost.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
@@ -34,9 +35,7 @@
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
-#include "Editor.h"
 #include "Engine/AssetManager.h"
-#include "Engine/World.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
@@ -52,6 +51,7 @@
 #include "Serialization/ArchiveCookData.h"
 #include "TargetDomain/TargetDomainUtils.h"
 #include "Async/InheritedGuardValue.h"
+#include "Tasks/Task.h"
 #include "Templates/GuardValueAccessors.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.h"
@@ -209,7 +209,7 @@ UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> UCookOnTheFlyS
 									// This is captured automatically and propagated to the whole task chain by FInheritedContext
 									LLM_SCOPE_BYTAG(Cooker_SavePackage);
 
-									auto SaveTask = GEditor->SaveAsync(Context->Package, Context->World, *Context->PlatFilename, SaveArgs);
+									auto SaveTask = Host.SavePackageAsync(Context->Package, Context->Map, *Context->PlatFilename, SaveArgs);
 
 									// Launch on the async save pipe since we need this to run on the game thread with other save tasks.
 									auto EndSaveTask =
@@ -409,7 +409,7 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 					}
 					else
 					{
-						Context.SavePackageResult = GEditor->Save(Package, Context.World, *Context.PlatFilename, SaveArgs);
+						Context.SavePackageResult = Host.SavePackage(Package, Context.Map, *Context.PlatFilename, SaveArgs);
 					}
 				}
 #if !UE_AUTORTFM
@@ -498,13 +498,10 @@ void UCookOnTheFlyServer::CommitUncookedPackage(UE::Cook::FSaveCookedPackageCont
 bool UCookOnTheFlyServer::InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
 	TMap<FString, FString>& OutObjectPathToClassPath) const
 {
-	return UE::Cook::InternalTryReadClassesOfExportsInUnloadedPackage(PackageName, OutObjectPathToClassPath);
+	return ReadClassesOfExportsInUnloadedPackage(PackageName, OutObjectPathToClassPath);
 }
 
-namespace UE::Cook
-{
-
-bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName, TMap<FString, FString>& OutObjectPathToClassPath)
+bool UCookOnTheFlyServer::ReadClassesOfExportsInUnloadedPackage(FName PackageName, TMap<FString, FString>& OutObjectPathToClassPath)
 {
 	if (PackageName.IsNone())
 	{
@@ -544,7 +541,7 @@ bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName, TMap<FS
 	else if ((uint8)Location & (uint8)FPackageName::EPackageLocationFilter::IoDispatcher)
 	{
 		// FPackageReader can not read packages in IoStore containers.
-		FPackageReaderZen Reader;
+		UE::Cook::FPackageReaderZen Reader;
 		if (!Reader.OpenPackageFile(PackageNameStr) || !Reader.ReadLinkerObjects(Exports))
 		{
 			return false;
@@ -561,6 +558,9 @@ bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName, TMap<FS
 	}
 	return true;
 }
+
+namespace UE::Cook
+{
 
 FSaveCookedPackageContext::FSaveCookedPackageContext(UCookOnTheFlyServer& InCOTFS, UE::Cook::FPackageData& InPackageData,
 	TArrayView<const ITargetPlatform*> InPlatformsForPackage, UE::Cook::FTickStackData& InStackData,
@@ -768,8 +768,8 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 	if (!bHasDelayLoaded)
 	{
 		// look for a world object in the package (if there is one, there's a map)
-		World = UWorld::FindWorldInPackage(Package);
-		if (World)
+		Map = COTFS.Host.FindMap(Package);
+		if (Map)
 		{
 			FlagsToCook = RF_NoFlags;
 		}
@@ -817,7 +817,7 @@ void FSaveCookedPackageContext::SetupWorldForPlatform()
 	// (-DiffOnly, -IncrementalValidate) would repeat that before each save; re-registration respawns child actors and
 	// re-runs registration-time fixups after PreSave has already run, so the later saves would serialize different
 	// objects than the first. Synthesizing the scene here, once per platform, lets every save find it already present.
-	if (!World || !EnumHasAnyFlags(CommitType, EReachability::TargetAll) || COTFS.bSkipSave)
+	if (!Map || !EnumHasAnyFlags(CommitType, EReachability::TargetAll) || COTFS.bSkipSave)
 	{
 		return;
 	}
@@ -828,25 +828,7 @@ void FSaveCookedPackageContext::SetupWorldForPlatform()
 	UE_TRACK_REFERENCING_PLATFORM_SCOPED(TargetPlatform);
 	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_Save);
 
-	bool bForceInitialized = false;
-	if (!GEditor->InitializePhysicsSceneForSaveIfNecessary(World, bForceInitialized))
-	{
-		return;
-	}
-
-	// Same policy as UEditorEngine::BeginEditorSave: a world its loader asked to keep initialized must stay
-	// initialized after the save, so its teardown must not tear the world down
-	if (bForceInitialized)
-	{
-		FLinkerLoad* LinkerLoad = Package->GetLinker();
-		if (LinkerLoad && LinkerLoad->GetInstancingContext().HasTag(UWorld::KeepInitializedDuringLoadTag))
-		{
-			bForceInitialized = false;
-		}
-	}
-
-	bWorldInitializedForPlatform = true;
-	bWorldInitializationForPlatformWasForced = bForceInitialized;
+	bWorldInitializedForPlatform = COTFS.Host.BeginMapSaves(Map, bWorldInitializationForPlatformWasForced);
 }
 
 void FSaveCookedPackageContext::TeardownWorldForPlatform()
@@ -855,7 +837,7 @@ void FSaveCookedPackageContext::TeardownWorldForPlatform()
 	{
 		UE_TRACK_REFERENCING_PLATFORM_SCOPED(TargetPlatform);
 		UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_Save);
-		GEditor->CleanupPhysicsSceneThatWasInitializedForSave(World, bWorldInitializationForPlatformWasForced);
+		COTFS.Host.EndMapSaves(Map, bWorldInitializationForPlatformWasForced);
 	}
 	bWorldInitializedForPlatform = false;
 	bWorldInitializationForPlatformWasForced = false;

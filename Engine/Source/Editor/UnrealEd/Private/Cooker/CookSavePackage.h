@@ -22,7 +22,6 @@
 class FSavePackageContext;
 class ITargetPlatform;
 class UCookOnTheFlyServer;
-class UWorld;
 namespace UE::Cook { enum class EReachability : uint8; }
 namespace UE::Cook { struct FCookSavePackageContext; }
 namespace UE::Cook { struct FPackageData; }
@@ -32,9 +31,6 @@ struct FSavePackageResultStruct;
 
 namespace UE::Cook
 {
-
-/** Read from disk the class of every export in the given package, for SoftObjectPath NeedsCook calculations. */
-bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName, TMap<FString, FString>& OutObjectPathToClassPath);
 
 /** Local parameters and helper functions used by SaveCookedPackage */
 class FSaveCookedPackageContext
@@ -113,7 +109,7 @@ private:
 	bool bAnySaveSucceeded = false;
 
 	// Variable Section: General Package Data that is delay-loaded the first time we save a platform
-	UWorld* World = nullptr;
+	UObject* Map = nullptr;
 	EObjectFlags FlagsToCook = RF_Public;
 	bool bHasDelayLoaded = false;
 	bool bContainsMap = false;

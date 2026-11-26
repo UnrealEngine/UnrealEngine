@@ -83,10 +83,8 @@
 #include "EditorDomain/EditorDomain.h"
 #include "EditorDomain/EditorDomainUtils.h"
 #include "Engine/AssetManager.h"
-#include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/TextureLODSettings.h"
-#include "Engine/WorldComposition.h"
 #include "EngineGlobals.h"
 #include "FileServerMessages.h"
 #include "GameDelegates.h"
@@ -137,6 +135,7 @@
 #include "Misc/NetworkVersion.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "Misc/PathViews.h"
 #include "Misc/RedirectCollector.h"
 #include "Misc/ScopeExit.h"
@@ -1080,7 +1079,7 @@ bool UCookOnTheFlyServer::ContainsMap(const FName& PackageName) const
 	for (const FAssetData& Asset : Assets)
 	{
 		UClass* AssetClass = Asset.GetClass();
-		if (AssetClass && (AssetClass->IsChildOf(UWorld::StaticClass()) || AssetClass->IsChildOf(ULevel::StaticClass())))
+		if (Host.IsMapClass(AssetClass))
 		{
 			return true;
 		}
@@ -1308,7 +1307,7 @@ void UCookOnTheFlyServer::RunCookList(ECookListOptions CookListOptions)
 			{
 				// Skip printing out a message for external actors
 				TStringBuilder<256> PackageNameStr(InPlace, PackageData->GetPackageName());
-				if (INDEX_NONE != UE::String::FindFirst(PackageNameStr, ULevel::GetExternalActorsFolderName()) ||
+				if (INDEX_NONE != UE::String::FindFirst(PackageNameStr, FPackagePath::GetExternalActorsFolderName()) ||
 					INDEX_NONE != UE::String::FindFirst(PackageNameStr, FPackagePath::GetExternalObjectsFolderName()))
 				{
 					bIncludePackage = false;
@@ -2930,7 +2929,7 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 			if ((Reason == ESuppressCookReason::NeverCook) || (Reason == ESuppressCookReason::NotReachableOnTarget))
 			{
 				bPrintDiagnostic &= UE::String::FindFirst(PackageNameStr.ToView(),
-					ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase) == INDEX_NONE;
+					FPackagePath::GetExternalActorsFolderName(), ESearchCase::IgnoreCase) == INDEX_NONE;
 				bPrintDiagnostic &= UE::String::FindFirst(PackageNameStr.ToView(),
 					FPackagePath::GetExternalObjectsFolderName(), ESearchCase::IgnoreCase) == INDEX_NONE;
 			}
@@ -3308,11 +3307,6 @@ void UCookOnTheFlyServer::RejectPackageToLoad(UE::Cook::FPackageData& PackageDat
 
 EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPackageData& PackageData, UPackage* Package)
 {
-	// The cooker is tied to UEditorEngine — MAP CHECK below relies on GEditor.
-	// Programs that build with bCompileAgainstEditor=true but don't instantiate
-	// UEditorEngine (e.g. UnrealConsole) must not drive the cooker.
-	checkf(GEditor, TEXT("UCookOnTheFlyServer::ValidateSourcePackage requires GEditor (cooker requires a live UEditorEngine)."));
-
 	UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(ValidateSourcePackage, DetailedCookStats::ValidationTimeSec);
 
 	// Don't validate packages if validation is disabled
@@ -3397,36 +3391,15 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 	const bool bLogErrorsAsWarnings = !EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::ValidationErrorsAreFatal);
 	EDataValidationResult FinalValidationResult = EDataValidationResult::NotValidated;
 
-	UWorld* World = nullptr;
-	if (Package->HasAnyPackageFlags(PKG_ContainsMap))
-	{
-		World = UWorld::FindWorldInPackage(Package);
-	}
-
-	bool bRunCleanupWorld = false;
-	if (World && !World->bIsWorldInitialized)
-	{
-		FWorldInitializationValues IVS;
-		IVS.AllowAudioPlayback(false);
-		IVS.RequiresHitProxies(false);
-		IVS.ShouldSimulatePhysics(false);
-		IVS.EnableTraceCollision(true);
-		IVS.SetTransactional(false);
-		IVS.CreateWorldPartition(true);
-		IVS.CreateAISystem(false);
-		IVS.CreateNavigation(false);
-
-		World->InitWorld(IVS);
-		World->UpdateWorldComponents(true, false);
-		bRunCleanupWorld = true;
-	}
+	UObject* Map = Package->HasAnyPackageFlags(PKG_ContainsMap) ? Host.FindMap(Package) : nullptr;
+	const bool bRunCleanupWorld = Map && Host.BeginMapValidation(Map);
 
 	// Run asset validation if requested
 	if (EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::RunAssetValidation) && UE::Cook::FDelegates::ValidateSourcePackage.IsBound())
 	{
 		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 		
-		TArray<FAssetData> ExternalObjects = UE::Cook::GetExternalObjectsForPackageValidation(Package->GetFName(), World != nullptr);
+		TArray<FAssetData> ExternalObjects = UE::Cook::GetExternalObjectsForPackageValidation(Package->GetFName(), Map != nullptr);
 		if (ValidationArtifact)
 		{
 			ValidationArtifact->FilterExternalPackagesToValidate(Package->GetFName(), ExternalObjects);
@@ -3446,7 +3419,7 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 	}
 
 	// Run map validation if requested
-	if (EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::RunMapValidation) && World)
+	if (EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::RunMapValidation) && Map)
 	{
 		static const FName NAME_MapCheck = "MapCheck";
 
@@ -3458,7 +3431,7 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 
 		TGuardValue<bool> LogErrorsAsWarnings(GWarn->TreatErrorsAsWarnings, GWarn->TreatErrorsAsWarnings || bLogErrorsAsWarnings);
 
-		GEditor->Exec(World, TEXT("MAP CHECK"));
+		Host.CheckMap(Map);
 		
 		FMessageLog MapCheckLog(NAME_MapCheck);
 		if (MapCheckLog.NumMessages(EMessageSeverity::Error) > 0)
@@ -3469,12 +3442,7 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 
 	if (bRunCleanupWorld)
 	{
-		checkf(World, TEXT("bRunCleanupWorld was true but World was null!"));
-		checkf(World->bIsWorldInitialized, TEXT("bRunCleanupWorld was true but World->bIsWorldInitialized was false!"));
-
-		World->ClearWorldComponents();
-		World->CleanupWorld();
-		World->SetPhysicsScene(nullptr);
+		Host.EndMapValidation(Map);
 	}
 
 	return FinalValidationResult;
@@ -4916,7 +4884,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency
 			&& PackageTracker->NeverCookPackageList.Contains(PackageData->GetPackageName())
 			&& (INDEX_NONE != UE::String::FindFirst(PackageNameStr,
-				ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase)
+				FPackagePath::GetExternalActorsFolderName(), ESearchCase::IgnoreCase)
 				|| INDEX_NONE != UE::String::FindFirst(PackageNameStr,
 					FPackagePath::GetExternalObjectsFolderName(), ESearchCase::IgnoreCase)))
 		{
@@ -5520,8 +5488,8 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 	{
 		return;
 	}
-	UWorld* World = UWorld::FindWorldInPackage(Package);
-	if (!World)
+	UObject* Map = Host.FindMap(Package);
+	if (!Map)
 	{
 		return;
 	}
@@ -5529,8 +5497,7 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 	UE_SCOPED_HIERARCHICAL_COOKTIMER(PostLoadPackageFixup);
 	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_PostLoad);
 
-	// Perform special processing for UWorld
-	World->PersistentLevel->HandleLegacyMapBuildData();
+	Host.FixupLoadedMap(Map);
 
 	if (IsDirectorCookOnTheFly() || CookByTheBookOptions->bSkipSoftReferences)
 	{
@@ -5540,10 +5507,7 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 	// Collect world composition tile packages to cook. Called even in RequiredReachability::TargetPlatform in
 	// case some map needs this function called to cook correctly.
 	TArray<FString> NewPackagesToCook;
-	if (World->WorldComposition)
-	{
-		World->WorldComposition->CollectTilesToCook(NewPackagesToCook);
-	}
+	Host.CollectMapTilesToCook(Map, NewPackagesToCook);
 
 	if (RequiredReachability != UE::Cook::ERequiredReachability::TargetPlatform)
 	{
@@ -8376,11 +8340,6 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 	const TArray<FString> &IniMapSections, ECookByTheBookOptions FilesToCookFlags, const TArrayView<const ITargetPlatform* const>& TargetPlatforms,
 	const TMap<FName, TArray<FName>>& GameDefaultObjects)
 {
-	// LoadMapListFromIni below is a UEditorEngine method — cooker requires a live
-	// UEditorEngine. Programs that build with bCompileAgainstEditor=true but don't
-	// instantiate UEditorEngine (e.g. UnrealConsole) must not drive the cooker.
-	checkf(GEditor, TEXT("UCookOnTheFlyServer::CollectFilesToCook requires GEditor (cooker requires a live UEditorEngine)."));
-
 	UE_SCOPED_HIERARCHICAL_COOKTIMER(CollectFilesToCook);
 	using namespace UE::Cook;
 
@@ -8420,7 +8379,7 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 		{
 			TArray<FString> MapList;
 			// Add the default map section
-			GEditor->LoadMapListFromIni(TEXT("AlwaysCookMaps"), MapList);
+			Host.LoadMapListFromIni(TEXT("AlwaysCookMaps"), MapList);
 
 			for (int32 MapIdx = 0; MapIdx < MapList.Num(); MapIdx++)
 			{
@@ -8438,7 +8397,7 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 			{
 				UE_LOGF(LogCook, Verbose, "Loading map ini section %ls", *IniMapSection);
 				MapList.Reset();
-				GEditor->LoadMapListFromIni(*IniMapSection, MapList);
+				Host.LoadMapListFromIni(*IniMapSection, MapList);
 				FName MapSectionName(*IniMapSection);
 				for (const FString& MapName : MapList)
 				{
@@ -8466,7 +8425,7 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 		{
 			UE_LOGF(LogCook, Verbose, "Loading default map ini section AllMaps");
 			TArray<FString> AllMapsSection;
-			GEditor->LoadMapListFromIni(TEXT("AllMaps"), AllMapsSection);
+			Host.LoadMapListFromIni(TEXT("AllMaps"), AllMapsSection);
 			for (const FString& MapName : AllMapsSection)
 			{
 				UE_LOGF(LogCook, Verbose, "Maplist contains %ls", *MapName);
@@ -12922,7 +12881,7 @@ TArray<FName> UCookOnTheFlyServer::GetNeverCookPackageNames(TArrayView<const FSt
 	}
 
 	// For all modes, never cook External Actors; they are handled by the parent map
-	FString ExternalActorsFolderName = ULevel::GetExternalActorsFolderName();
+	FString ExternalActorsFolderName = FPackagePath::GetExternalActorsFolderName();
 	FString ExternalObjectsFolderName = FPackagePath::GetExternalObjectsFolderName();
 	FString FullExternalPath;
 	for (const TCHAR* ProjectFolder : { TEXT("/Game/"), TEXT("/Engine/") })

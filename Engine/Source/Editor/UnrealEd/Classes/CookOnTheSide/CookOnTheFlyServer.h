@@ -709,6 +709,9 @@ public:
 		TMap<FString, FString>& OutObjectPathToClassPath) const override;
 	// End UE::PackageWriter::Private::ICookerInterface
 
+	/** Read from disk the class of every export in the given package, for SoftObjectPath NeedsCook calculations. */
+	UNREALED_API static bool ReadClassesOfExportsInUnloadedPackage(FName PackageName, TMap<FString, FString>& OutObjectPathToClassPath);
+
 	/** Dumps cooking stats to the log. */
 	UNREALED_API void DumpStats();
 
