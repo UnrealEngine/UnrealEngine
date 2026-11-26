@@ -537,14 +537,44 @@ bool UMetaHumanPerformance::ShouldFilterControlRigAsset(const FAssetData& InAsse
 	return !Filter.MatchesFilter(InAssetData);
 }
 
+namespace
+{
+	/**
+	 * DLC cooks (cooked UEFN) strip the /Script package nodes from the asset registry dependency graph, so a
+	 * dependency query cannot see the MetaHuman runtime modules there. The classes a package imports survive the cook.
+	 */
+	bool DoesPackageImportMetaHumanRuntimeClass(const IAssetRegistry& InRegistry, const FName InPackageName)
+	{
+		const TOptional<FAssetPackageData> PackageData = InRegistry.GetAssetPackageDataCopy(InPackageName);
+		if (!PackageData.IsSet())
+		{
+			return false;
+		}
+
+		for (const FName ImportedClass : PackageData->ImportedClasses)
+		{
+			const FNameBuilder ImportedClassPath(ImportedClass);
+			const FStringView ImportedClassPathView = ImportedClassPath.ToView();
+
+			if (ImportedClassPathView.StartsWith(TEXTVIEW("/Script/MetaHumanSDKRuntime."), ESearchCase::IgnoreCase) ||
+				ImportedClassPathView.StartsWith(TEXTVIEW("/Script/MetaHumanUEFNRuntime."), ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
+
 bool UMetaHumanPerformance::ShouldFilterVisualizationObject(const FAssetData& InAssetData)
 {
-	if (!bBodyTracking && InAssetData.AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName())
+	if ((InputType != EDataInputType::MonoFootage || !bBodyTracking) && InAssetData.AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName())
 	{
 		return false;
 	}
 
-	if (bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) && InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName())
+	if (InputType == EDataInputType::MonoFootage && bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) && (InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName() || InAssetData.AssetClassPath == UBlueprintGeneratedClass::StaticClass()->GetClassPathName()))
 	{
 		FString NativeParent;
 		if (InAssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, NativeParent))
@@ -557,6 +587,12 @@ bool UMetaHumanPerformance::ShouldFilterVisualizationObject(const FAssetData& In
 			{
 				const IAssetRegistry& Registry = IAssetRegistry::GetChecked();
 
+				if (DoesPackageImportMetaHumanRuntimeClass(Registry, InAssetData.PackageName))
+				{
+					return false;
+				}
+
+				// Uncooked editor: also accept Blueprints that only reach the runtime modules through a hard package dependency
 				TArray<FName> HardPackageDeps;
 
 				Registry.GetDependencies(InAssetData.PackageName, HardPackageDeps,

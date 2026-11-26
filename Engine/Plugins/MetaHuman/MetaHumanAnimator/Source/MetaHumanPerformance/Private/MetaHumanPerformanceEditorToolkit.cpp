@@ -50,6 +50,7 @@
 #include "Animation/SkeletalMeshActor.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/StaticMeshActor.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "ControlRigObjectBinding.h"
@@ -424,15 +425,24 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVi
 			FaceSkeletalMeshComponent->MarkRenderStateDirty();
 		}
 	}
-	else if (InVisualizeObject->IsA(UBlueprint::StaticClass()))
+	else if (InVisualizeObject->IsA(UBlueprint::StaticClass()) || InVisualizeObject->IsA(UBlueprintGeneratedClass::StaticClass()))
 	{
 		if (Performance->bBodyTracking)
 		{
 			UChildActorComponent* BlueprintComponent = NewObject<UChildActorComponent>(PreviewActor, TEXT("Blueprint"));
 			VisualizationObjectComponent = BlueprintComponent;
 
-			UBlueprint* Blueprint = Cast<UBlueprint>(InVisualizeObject);
-			UClass* BlueprintClass = Blueprint->GeneratedClass;
+			UClass* BlueprintClass = nullptr;
+			if (const UBlueprint* Blueprint = Cast<UBlueprint>(InVisualizeObject))
+			{
+				// UE editor is going through this route
+				BlueprintClass = Blueprint->GeneratedClass;
+			}
+			else
+			{
+				// Cooked UEFN is going via this route, the visualization object is the generated class itself
+				BlueprintClass = Cast<UBlueprintGeneratedClass>(InVisualizeObject);
+			}
 			BlueprintComponent->SetChildActorClass(BlueprintClass);
 
 			PreviewActor->AddInstanceComponent(VisualizationObjectComponent);
@@ -1414,15 +1424,20 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(c
 		// The rig has to match the skeleton of the mesh it keys, so the body mesh's own rig comes first
 		FControlRigAssetStrongReference BodyControlRigAssetReference;
 
-		if (const USkeletalMeshComponent* BodySkeletalMeshComponent = GetBodySkeletalMeshComponent())
+		const USkeletalMeshComponent* BodySkeletalMeshComponent = GetBodySkeletalMeshComponent();
+
+		if (BodySkeletalMeshComponent)
 		{
 			BodyControlRigAssetReference = FControlRigAssetStrongReference(BodySkeletalMeshComponent->GetDefaultAnimatingRig().LoadSynchronous());
 		}
 
 		if (!BodyControlRigAssetReference.IsValid())
 		{
+			// The Default Animating Rig is editor only data, so a cooked mesh never has one. The body tracker then
+			// has to pick the rig that suits the mesh's skeleton, as it does the retargeter.
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
-			BodyControlRigAssetReference = FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, *BodyTracker.GetBodyControlRigAssetPath()));
+			const USkeletalMesh* BodyMesh = BodySkeletalMeshComponent ? BodySkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
+			BodyControlRigAssetReference = FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, *BodyTracker.GetBodyControlRigAssetPath(BodyMesh)));
 		}
 
 		PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, BodyControlRigAssetReference, RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable
