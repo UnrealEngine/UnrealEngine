@@ -367,9 +367,11 @@ namespace
 		const TMap<FGuid, FViewModelIdentity> ViewModelIdentitiesById = FWidgetMVVMBindingUtils::BuildViewModelIdentitiesById(View);
 
 		TSet<TPair<FGuid, FName>> BoundFields;
-		for (const FMVVMBlueprintViewBinding& Binding : View->GetBindings())
+		// A path is resolved against the Blueprint owning its binding: resolving one of a parent's legacy paths
+		// against this Blueprint would migrate it to the wrong source.
+		auto AddBoundFields = [&BoundFields](const FMVVMBlueprintViewBinding& Binding, const UWidgetBlueprint* OwningBlueprint)
 		{
-			for (const FMVVMBlueprintPropertyPath& SourcePath : FWidgetMVVMBindingUtils::CollectSourcePaths(Binding, WidgetBlueprint))
+			for (const FMVVMBlueprintPropertyPath& SourcePath : FWidgetMVVMBindingUtils::CollectSourcePaths(Binding, OwningBlueprint))
 			{
 				// The ViewModel field is the first hop of a multi-hop path ("Inventory" in "Inventory.Count").
 				const TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths = SourcePath.GetFieldPaths();
@@ -378,10 +380,42 @@ namespace
 					BoundFields.Add(TPair<FGuid, FName>(SourcePath.GetViewModelId(), SourceFieldPaths[0].GetRawFieldName()));
 				}
 			}
+		};
+
+		for (const FMVVMBlueprintViewBinding& Binding : View->GetBindings())
+		{
+			AddBoundFields(Binding, WidgetBlueprint);
+		}
+
+		// An inherited ViewModel field bound by a parent Widget Blueprint is connected too. It gets no row here: the
+		// binding is reported by the parent's own map, the one View that owns it. A parent binding that is disabled or
+		// not compiled connects nothing, so its field stays unconnected here, like a disabled local binding's row.
+		// Walks the parent Blueprints like UMVVMBlueprintView::GetInheritedBindings, stopping at a native or cooked class.
+		for (const UWidgetBlueprint* CurrentBlueprint = WidgetBlueprint; CurrentBlueprint && CurrentBlueprint->ParentClass;)
+		{
+			const UWidgetBlueprint* ParentBlueprint = Cast<UWidgetBlueprint>(CurrentBlueprint->ParentClass->ClassGeneratedBy);
+			if (const UMVVMBlueprintView* ParentView = FWidgetMVVMBindingUtils::FindView(ParentBlueprint))
+			{
+				for (const FMVVMBlueprintViewBinding& Binding : ParentView->GetBindings())
+				{
+					if (Binding.bEnabled && Binding.bCompile)
+					{
+						AddBoundFields(Binding, ParentBlueprint);
+					}
+				}
+			}
+			CurrentBlueprint = ParentBlueprint;
 		}
 
 		for (const TPair<FGuid, FViewModelIdentity>& IdAndIdentity : ViewModelIdentitiesById)
 		{
+			// A ViewModel of a cooked ancestor has no Blueprint View, so the parent walk above can't see its bindings and
+			// every field would look unbound.
+			if (View->GetOwnerViewInHierarchy(IdAndIdentity.Key) == nullptr)
+			{
+				continue;
+			}
+
 			UClass* ViewModelClass = IdAndIdentity.Value.Class;
 			const UObject* ViewModelCDO = ViewModelClass ? ViewModelClass->GetDefaultObject() : nullptr;
 			const INotifyFieldValueChanged* FieldNotifier = Cast<INotifyFieldValueChanged>(ViewModelCDO);
@@ -411,14 +445,15 @@ namespace
 	TArray<FMappedWidgetConnection> NarrowToViewModelClass(TArray<FMappedWidgetConnection>&& AllConnections,
 		const UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UMVVMViewModelBase> ViewModelClass)
 	{
+		// Includes ViewModels inherited from a parent Widget Blueprint, matching the rows of MapConnections.
 		TSet<FString> MatchingViewModelNames;
 		if (UMVVMBlueprintView* View = FWidgetMVVMBindingUtils::FindView(WidgetBlueprint))
 		{
-			for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
+			for (const TPair<FGuid, FViewModelIdentity>& IdAndIdentity : FWidgetMVVMBindingUtils::BuildViewModelIdentitiesById(View))
 			{
-				if (ViewModelContext.GetViewModelClass() == ViewModelClass)
+				if (IdAndIdentity.Value.Class == ViewModelClass)
 				{
-					MatchingViewModelNames.Add(ViewModelContext.GetViewModelName().ToString());
+					MatchingViewModelNames.Add(IdAndIdentity.Value.Name);
 				}
 			}
 		}

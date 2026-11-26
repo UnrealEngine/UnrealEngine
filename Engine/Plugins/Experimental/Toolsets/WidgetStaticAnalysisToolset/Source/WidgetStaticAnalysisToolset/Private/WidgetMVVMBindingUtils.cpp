@@ -50,11 +50,23 @@ TMap<FGuid, FViewModelIdentity> FWidgetMVVMBindingUtils::BuildViewModelIdentitie
 		return IdentitiesById;
 	}
 
-	for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
+	auto AddIdentity = [&IdentitiesById](const FMVVMBlueprintViewModelContext& ViewModelContext)
 	{
 		FViewModelIdentity& Identity = IdentitiesById.Add(ViewModelContext.GetViewModelId());
 		Identity.Name = ViewModelContext.GetViewModelName().ToString();
 		Identity.Class = ViewModelContext.GetViewModelClass();
+	};
+
+	for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
+	{
+		AddIdentity(ViewModelContext);
+	}
+
+	// Bindings of this View can read a ViewModel declared on a parent Widget Blueprint.
+	// GetInheritedViewModels already skips the ids declared locally.
+	for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetInheritedViewModels())
+	{
+		AddIdentity(ViewModelContext);
 	}
 
 	return IdentitiesById;

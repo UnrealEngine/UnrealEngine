@@ -95,6 +95,20 @@ namespace
 		return View;
 	}
 
+	// A ViewModel inherited from a parent Widget Blueprint is only found through the view, which a child without a
+	// binding yet doesn't have. Creates the view for that case only, so other failing calls don't modify the Blueprint.
+	bool EnsureViewForViewModelContexts(UWidgetBlueprint* WidgetBlueprint, const UObject* FirstContext, const UObject* SecondContext)
+	{
+		const UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		if (MVVMEditorSubsystem->GetView(WidgetBlueprint) != nullptr)
+		{
+			return true;
+		}
+
+		const bool bHasViewModelContext = Cast<UClass>(FirstContext) != nullptr || Cast<UClass>(SecondContext) != nullptr;
+		return !bHasViewModelContext || IsValid(GetWidgetView(WidgetBlueprint));
+	}
+
 	// A Blueprint ViewModel is backed by several UClass objects: the authoritative GeneratedClass, the SKEL_ skeleton
 	// class and transient REINST_/TRASH_ copies left behind by recompiles. Only the GeneratedClass can be registered on
 	// a widget and bound against (the widget fails to compile otherwise), so map the others back to it.
@@ -802,6 +816,15 @@ TArray<UClass*> UMVVMToolset::ListWidgetViewModels(UWidgetBlueprint* WidgetBluep
 		if (UClass* Class = ViewModelContext.GetViewModelClass())
 		{
 			Results.Add(Class);
+		}
+	}
+
+	// ViewModels declared on a parent Widget Blueprint can be bound against by this blueprint too.
+	for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetInheritedViewModels())
+	{
+		if (UClass* Class = ViewModelContext.GetViewModelClass())
+		{
+			Results.AddUnique(Class);
 		}
 	}
 	return Results;
@@ -1612,6 +1635,11 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const F
 		return FGuid();
 	}
 
+	if (!EnsureViewForViewModelContexts(WidgetBlueprint, SourceContext, DestinationContext))
+	{
+		return FGuid();
+	}
+
 	const FMVVMBlueprintPropertyPath SourcePath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, Error);
 	if(!SourcePath.IsValid())
 	{
@@ -1637,13 +1665,6 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const F
 	if (DestinationCheck.HasError())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. DestinationPropertyPath '%s' can't be used as a binding destination: %s"), *DestinationPropertyPath, *DestinationCheck.GetError()));
-		return FGuid();
-	}
-
-	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
-	if (!IsValid(View))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. Missing View.")));
 		return FGuid();
 	}
 
@@ -2045,6 +2066,11 @@ UMVVMBlueprintViewEvent* UMVVMToolset::CreateViewEventBinding(UWidgetBlueprint* 
 		return nullptr;
 	}
 
+	if (!EnsureViewForViewModelContexts(WidgetBlueprint, EventContext, DestinationContext))
+	{
+		return nullptr;
+	}
+
 	FString Error;
 	const FMVVMBlueprintPropertyPath EventPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, EventContext, EventPropertyPath, Error);
 	if(!EventPath.IsValid())
@@ -2071,13 +2097,6 @@ UMVVMBlueprintViewEvent* UMVVMToolset::CreateViewEventBinding(UWidgetBlueprint* 
 	if (DestinationCheck.HasError())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view event binding. DestinationPropertyPath '%s' can't be called by an event: %s"), *DestinationPropertyPath, *DestinationCheck.GetError()));
-		return nullptr;
-	}
-
-	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
-	if (!IsValid(View))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. Missing View.")));
 		return nullptr;
 	}
 
@@ -2173,10 +2192,12 @@ TArray<FString> UMVVMToolset::ListWidgetViewEvents(UWidgetBlueprint* WidgetBluep
 
 	}
 
-	TArray<UClass*> Results;
-	for(const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
+	// Events of ViewModels inherited from a parent Widget Blueprint can be bound by this blueprint too.
+	TArray<FMVVMBlueprintViewModelContext> ViewModelContexts(View->GetViewModels());
+	ViewModelContexts.Append(View->GetInheritedViewModels());
+
+	for (const FMVVMBlueprintViewModelContext& ViewModelContext : ViewModelContexts)
 	{
-		
 		if (UClass* Class = ViewModelContext.GetViewModelClass())
 		{
 			TArray<const FProperty*> Chain;
@@ -2788,6 +2809,11 @@ UMVVMBlueprintViewCondition* UMVVMToolset::AddViewCondition(UWidgetBlueprint* Wi
 	}
 
 	if (!EnsureViewModelCompiled(SourceContext, TEXT("AddViewCondition")) || !EnsureViewModelCompiled(DestinationContext, TEXT("AddViewCondition")))
+	{
+		return nullptr;
+	}
+
+	if (!EnsureViewForViewModelContexts(WidgetBlueprint, SourceContext, DestinationContext))
 	{
 		return nullptr;
 	}

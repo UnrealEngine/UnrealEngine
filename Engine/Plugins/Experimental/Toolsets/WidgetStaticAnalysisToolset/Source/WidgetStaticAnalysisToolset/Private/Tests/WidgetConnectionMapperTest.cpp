@@ -232,6 +232,148 @@ void FWidgetConnectionMapperTest::Define()
 			TestEqual(TEXT("widget"), Row->Widget, FString(TEXT("Solo")));
 		});
 
+		It("a child widget's binding to a ViewModel declared on its parent Widget Blueprint reports Connected", [this]()
+		{
+			UMVVMEditorSubsystem* Subsystem = GetMVVMSubsystem();
+			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			// The parent declares the ViewModel and has no widget tree; the child doesn't redeclare it.
+			UWidgetBlueprint* ParentBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTestParent_"), TestCounter);
+			Subsystem->RequestView(ParentBP);
+			const FGuid ViewModelId = Subsystem->AddViewModel(ParentBP, UWidgetConnectionMapperTestViewModel::StaticClass());
+			FKismetEditorUtilities::CompileBlueprint(ParentBP, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+			TestNotNull(TEXT("parent generated class"), ParentBP->GeneratedClass.Get());
+			if (!ParentBP->GeneratedClass)
+			{
+				return;
+			}
+
+			const FString ChildName = FString::Printf(TEXT("WBP_ConnMapperTestChild_%d"), TestCounter++);
+			UPackage* ChildPackage = CreatePackage(*(WidgetStaticAnalysisSchemaTest::TestMountPoint / ChildName));
+			TestBP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
+				ChildPackage, FName(*ChildName), BPTYPE_Normal,
+				TSubclassOf<UUserWidget>(ParentBP->GeneratedClass.Get()), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
+			TestNotNull(TEXT("child widget blueprint"), TestBP);
+			if (!TestBP)
+			{
+				return;
+			}
+			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
+			TestBP->WidgetTree->RootWidget = Widget;
+
+			UMVVMBlueprintView* ChildView = Subsystem->RequestView(TestBP);
+			TestNotNull(TEXT("child view"), ChildView);
+			if (!ChildView)
+			{
+				return;
+			}
+			TestEqual(TEXT("precondition: the child doesn't declare the ViewModel"), ChildView->GetViewModels().Num(), 0);
+
+			FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
+			FProperty* IntDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("IntDestination"));
+			TestNotNull(TEXT("TestField property exists"), TestFieldProperty);
+			TestNotNull(TEXT("IntDestination property exists"), IntDestinationProperty);
+			if (!TestFieldProperty || !IntDestinationProperty)
+			{
+				return;
+			}
+
+			FMVVMBlueprintViewBinding& Binding = Subsystem->AddBinding(TestBP);
+			Binding.BindingType = EMVVMBindingMode::OneWayToDestination;
+			Binding.SourcePath.SetViewModelId(ViewModelId);
+			Binding.SourcePath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
+			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
+			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(IntDestinationProperty));
+
+			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+
+			TArray<const FWidgetConnectionEntry*> TestFieldRows;
+			for (const FWidgetConnectionEntry& Entry : Result.Connections)
+			{
+				if (Entry.Kind == EWidgetConnectionKind::VMFieldBinding && Entry.ConnectionName == TEXT("TestField"))
+				{
+					TestFieldRows.Add(&Entry);
+				}
+			}
+			TestEqual(TEXT("one TestField row: the binding, no Unconnected fallback row"), TestFieldRows.Num(), 1);
+			if (TestFieldRows.Num() != 1)
+			{
+				return;
+			}
+			TestTrue(TEXT("status is Connected, not Misconfigured"), TestFieldRows[0]->Status == EWidgetConnectionStatus::Connected);
+			TestFalse(TEXT("row names the inherited ViewModel"), TestFieldRows[0]->ViewModel.IsEmpty());
+			TestEqual(TEXT("widget"), TestFieldRows[0]->Widget, FString(TEXT("Solo")));
+		});
+
+		It("an inherited ViewModel field bound only by a disabled parent binding reports Unconnected in the child", [this]()
+		{
+			UMVVMEditorSubsystem* Subsystem = GetMVVMSubsystem();
+			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			UWidgetBlueprint* ParentBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTestParent_"), TestCounter);
+			UWidgetConnectionMapperTestWidget* ParentWidget = ParentBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
+			ParentBP->WidgetTree->RootWidget = ParentWidget;
+			Subsystem->RequestView(ParentBP);
+			const FGuid ViewModelId = Subsystem->AddViewModel(ParentBP, UWidgetConnectionMapperTestViewModel::StaticClass());
+
+			FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
+			FProperty* IntDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("IntDestination"));
+			TestNotNull(TEXT("TestField property exists"), TestFieldProperty);
+			TestNotNull(TEXT("IntDestination property exists"), IntDestinationProperty);
+			if (!TestFieldProperty || !IntDestinationProperty)
+			{
+				return;
+			}
+
+			FMVVMBlueprintViewBinding& ParentBinding = Subsystem->AddBinding(ParentBP);
+			ParentBinding.BindingType = EMVVMBindingMode::OneWayToDestination;
+			ParentBinding.SourcePath.SetViewModelId(ViewModelId);
+			ParentBinding.SourcePath.AppendPropertyPath(ParentBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
+			ParentBinding.DestinationPath.SetWidgetName(TEXT("Solo"));
+			ParentBinding.DestinationPath.AppendPropertyPath(ParentBP, UE::MVVM::FMVVMConstFieldVariant(IntDestinationProperty));
+			ParentBinding.bEnabled = false;
+
+			FKismetEditorUtilities::CompileBlueprint(ParentBP, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+			TestNotNull(TEXT("parent generated class"), ParentBP->GeneratedClass.Get());
+			if (!ParentBP->GeneratedClass)
+			{
+				return;
+			}
+
+			const FString ChildName = FString::Printf(TEXT("WBP_ConnMapperTestChild_%d"), TestCounter++);
+			UPackage* ChildPackage = CreatePackage(*(WidgetStaticAnalysisSchemaTest::TestMountPoint / ChildName));
+			TestBP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
+				ChildPackage, FName(*ChildName), BPTYPE_Normal,
+				TSubclassOf<UUserWidget>(ParentBP->GeneratedClass.Get()), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
+			TestNotNull(TEXT("child widget blueprint"), TestBP);
+			if (!TestBP)
+			{
+				return;
+			}
+			TestNotNull(TEXT("child view"), Subsystem->RequestView(TestBP));
+
+			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+
+			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
+			{
+				return Entry.Kind == EWidgetConnectionKind::VMFieldBinding && Entry.ConnectionName == TEXT("TestField");
+			});
+			TestNotNull(TEXT("TestField row found"), Row);
+			if (!Row)
+			{
+				return;
+			}
+			TestTrue(TEXT("status is Unconnected"), Row->Status == EWidgetConnectionStatus::Unconnected);
+		});
+
 		It("a VM field binding whose destination is a SelfContext class member variable reports the handler name in TargetVariable, not a blank Widget", [this]()
 		{
 			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);

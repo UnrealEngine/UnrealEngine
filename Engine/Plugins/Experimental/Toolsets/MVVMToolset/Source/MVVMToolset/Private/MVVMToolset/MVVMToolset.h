@@ -454,10 +454,12 @@ public:
 	static TArray<UClass*> ListViewModels(const FString& SearchPath);
 
 	/*
-	List all view models used by a widget Blueprint
+	List all view models used by a widget Blueprint, including the ones inherited from a parent Widget Blueprint
 
 	@param WidgetBlueprint - Blueprint to get the view models from
-	@return All the view model classes used by the Blueprint
+	@return All the view model classes used by the Blueprint: its own ones first, then the inherited ones. Each can be used
+		as a binding context (e.g. SourceContext of CreateViewBinding). A class is listed once even if several ViewModels
+		use it; as a binding context it resolves to the first of them, preferring the Blueprint's own ViewModels.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static TArray<UClass*> ListWidgetViewModels(UWidgetBlueprint* WidgetBlueprint);
@@ -762,9 +764,11 @@ public:
 	static UMVVMBlueprintViewEvent* CreateViewEventBinding(UWidgetBlueprint* WidgetBlueprint, const FString& EventPropertyPath, const FString& DestinationPropertyPath, UObject* EventContext = nullptr, UObject* DestinationContext = nullptr);
 
 	/*
-	List Available Event Properties for a WidgetBlueprint (i.e. a Multicast Delegate)
+	List Available Event Properties for a WidgetBlueprint (i.e. a Multicast Delegate), including the ones of ViewModels
+	inherited from a parent Widget Blueprint
 	@param WidgetBlueprint - WidgetBlueprint to use
-	@return the FString property path for the event property.
+	@return the FString property path for the event property. Its ViewModel is passed to CreateViewEventBinding by class,
+		which resolves to the first ViewModel of that class, preferring the Blueprint's own ViewModels.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FString> ListWidgetViewEvents(UWidgetBlueprint* WidgetBlueprint);
@@ -820,7 +824,7 @@ public:
 	@param PanelWidgetName - A panel in the widget tree that can have several children, has none, and has no Viewmodel
 		Extension yet. Its class must be allowed by the project's MVVM settings (e.g. VerticalBox, HorizontalBox, WrapBox).
 	@param EntryWidgetClass - Generated class of a Widget Blueprint that isn't abstract or deprecated, to create per item
-	@param EntryViewModelName - A ViewModel of the entry Widget Blueprint itself (not an inherited one), e.g. from ListWidgetViewModels.
+	@param EntryViewModelName - A ViewModel of the entry Widget Blueprint itself (not an inherited one; ListWidgetViewModels lists both).
 		It must be settable at runtime: Creation Type Manual, the default of AddViewModelToWidget, or Create Public Setter on.
 		The entry gets it only if the entry Widget Blueprint has a view at runtime: a binding, an event, a condition, or Create
 		View Without Bindings.

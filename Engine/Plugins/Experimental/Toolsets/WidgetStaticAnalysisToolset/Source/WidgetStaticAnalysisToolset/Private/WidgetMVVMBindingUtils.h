@@ -42,7 +42,7 @@ public:
 
 	[[nodiscard]] static FResolvedMVVMDestination ResolveDestination(const FMVVMBlueprintPropertyPath& DestinationPath, const UWidgetBlueprint* WidgetBlueprint);
 
-	/** Every declared ViewModel context on View, keyed by GetViewModelId(). Empty for a null View. */
+	/** Every ViewModel context declared on View or inherited from a parent Widget Blueprint, keyed by GetViewModelId(). Empty for a null View. */
 	[[nodiscard]] static TMap<FGuid, FViewModelIdentity> BuildViewModelIdentitiesById(const UMVVMBlueprintView* View);
 
 	/**

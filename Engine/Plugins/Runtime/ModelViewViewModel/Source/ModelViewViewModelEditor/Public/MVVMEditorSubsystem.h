@@ -96,7 +96,7 @@ public:
 	/**
 	 * Resolves a dot-separated property path against a binding context into a FMVVMBlueprintPropertyPath.
 	 * Context can be a UWidget (resolves against the widget's class), a UClass matching a ViewModel already
-	 * registered on WidgetBlueprint (resolves against that ViewModel), or null (resolves against
+	 * registered on WidgetBlueprint or inherited from a parent Widget Blueprint (resolves against that ViewModel), or null (resolves against
 	 * WidgetBlueprint itself, i.e. SelfContext).
 	 * @return a valid path, or an invalid one with OutError set on failure.
 	 */

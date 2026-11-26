@@ -839,18 +839,28 @@ FMVVMBlueprintPropertyPath UMVVMEditorSubsystem::ResolvePropertyPath(UWidgetBlue
 			return FMVVMBlueprintPropertyPath();
 		}
 
-		FGuid ViewModelId;
-		for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
+		// A Blueprint ViewModel is also matched by its other classes (e.g. the SKEL_ class, which already contains
+		// properties that were added since the last compile), not only by the generated class registered on the widget.
+		auto FindMatchingViewModelId = [Context, ViewModelClass](TConstArrayView<FMVVMBlueprintViewModelContext> ViewModelContexts) -> FGuid
 		{
-			// A Blueprint ViewModel is also matched by its other classes (e.g. the SKEL_ class, which already contains
-			// properties that were added since the last compile), not only by the generated class registered on the widget.
-			const UClass* RegisteredClass = ViewModelContext.GetViewModelClass();
-			if (Context == RegisteredClass
-				|| (RegisteredClass != nullptr && ViewModelClass->ClassGeneratedBy != nullptr && ViewModelClass->ClassGeneratedBy == RegisteredClass->ClassGeneratedBy))
+			for (const FMVVMBlueprintViewModelContext& ViewModelContext : ViewModelContexts)
 			{
-				ViewModelId = ViewModelContext.GetViewModelId();
-				break;
+				const UClass* RegisteredClass = ViewModelContext.GetViewModelClass();
+				if (Context == RegisteredClass
+					|| (RegisteredClass != nullptr && ViewModelClass->ClassGeneratedBy != nullptr && ViewModelClass->ClassGeneratedBy == RegisteredClass->ClassGeneratedBy))
+				{
+					return ViewModelContext.GetViewModelId();
+				}
 			}
+			return FGuid();
+		};
+
+		// Local ViewModels take priority. A ViewModel declared on a parent Widget Blueprint can also be bound against
+		// by a binding owned by this blueprint, like the View Bindings panel allows.
+		FGuid ViewModelId = FindMatchingViewModelId(View->GetViewModels());
+		if (!ViewModelId.IsValid())
+		{
+			ViewModelId = FindMatchingViewModelId(View->GetInheritedViewModels());
 		}
 
 		if (!ViewModelId.IsValid())

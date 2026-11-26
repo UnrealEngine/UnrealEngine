@@ -46,6 +46,7 @@
 #include "Types/MVVMConditionOperation.h"
 #include "Types/MVVMConversionFunctionValue.h"
 #include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -356,6 +357,91 @@ void FMVVMTest_WorkingPath::Define()
 
 		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave);
 		TestTrue(TEXT("Widget with the new binding compiles"), WidgetBlueprint->Status != BS_Error);
+	});
+
+	It("CreateViewBinding binds a child widget to a ViewModel declared on its parent Widget Blueprint", [this]()
+	{
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(ViewModel) || !IsValid(ViewModel->GeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		// No root widget class: unlike the factory, this ignores the project's DefaultRootWidget, so the parent has no
+		// widget tree and the child's tree is the only one, as the engine supports for Widget Blueprint inheritance.
+		auto CreateWidgetBlueprintWithoutRoot = [this](const FString& Name, UClass* ParentClass) -> UWidgetBlueprint*
+		{
+			UPackage* Package = CreatePackage(*(Sandbox->Folder() / Name));
+			UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
+				Package, FName(*Name), BPTYPE_Normal, TSubclassOf<UUserWidget>(ParentClass), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
+			if (Blueprint)
+			{
+				Blueprint->SetFlags(RF_Public | RF_Standalone);
+				FAssetRegistryModule::AssetCreated(Blueprint);
+			}
+			return Blueprint;
+		};
+
+		UWidgetBlueprint* ParentBlueprint = CreateWidgetBlueprintWithoutRoot(FString::Printf(TEXT("WWidgetBlueprint_InheritedParent_%d"), TestCounter), UUserWidget::StaticClass());
+		if (!TestNotNull(TEXT("Parent widget blueprint"), ParentBlueprint))
+		{
+			return;
+		}
+		TestNull(TEXT("precondition: the parent has no widget tree"), ParentBlueprint->WidgetTree->RootWidget.Get());
+
+		UMVVMToolset::AddViewModelToWidget(ParentBlueprint, ViewModel->GeneratedClass);
+		FKismetEditorUtilities::CompileBlueprint(ViewModel, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		FKismetEditorUtilities::CompileBlueprint(ParentBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		if (!TestNotNull(TEXT("Parent generated class"), ParentBlueprint->GeneratedClass.Get()))
+		{
+			return;
+		}
+
+		UWidgetBlueprint* ChildBlueprint = CreateWidgetBlueprintWithoutRoot(FString::Printf(TEXT("WWidgetBlueprint_InheritedChild_%d"), TestCounter), ParentBlueprint->GeneratedClass);
+		if (!TestNotNull(TEXT("Child widget blueprint"), ChildBlueprint))
+		{
+			return;
+		}
+
+		UWidget* LocalImage = ChildBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("LocalImage"));
+		ChildBlueprint->WidgetTree->RootWidget = LocalImage;
+		ChildBlueprint->OnVariableAdded(LocalImage->GetFName());
+
+		// No call before CreateViewBinding creates the child's MVVM view, so this also covers a child without one.
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		TestNull(TEXT("precondition: the child has no MVVM view yet"), MVVMEditorSubsystem->GetView(ChildBlueprint));
+
+		FGuid BindingId;
+		Handler->CaptureErrorsIn([this, &BindingId, ChildBlueprint, LocalImage]()
+		{
+			BindingId = UMVVMToolset::CreateViewBinding(ChildBlueprint, TEXT("Health"), TEXT("RenderOpacity"), ViewModel->GeneratedClass, LocalImage, NAME_None);
+		});
+		TestTrue(TEXT("CreateViewBinding raised no error"), Handler->GetException().IsEmpty());
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<UClass*> ChildViewModels = UMVVMToolset::ListWidgetViewModels(ChildBlueprint);
+		TestTrue(TEXT("ListWidgetViewModels lists the inherited ViewModel"), ChildViewModels.Contains(ViewModel->GeneratedClass.Get()));
+
+		const UMVVMBlueprintView* ParentView = MVVMEditorSubsystem->GetView(ParentBlueprint);
+		const UMVVMBlueprintView* ChildView = MVVMEditorSubsystem->GetView(ChildBlueprint);
+		if (!TestNotNull(TEXT("Parent view"), ParentView) || !TestNotNull(TEXT("Child view"), ChildView))
+		{
+			return;
+		}
+		TestEqual(TEXT("No duplicate ViewModel was added to the child"), ChildView->GetViewModels().Num(), 0);
+
+		const FMVVMBlueprintViewBinding* Binding = ChildView->GetBindings().FindByPredicate([BindingId](const FMVVMBlueprintViewBinding& Other)
+		{
+			return Other.BindingId == BindingId;
+		});
+		if (TestNotNull(TEXT("Binding is owned by the child"), Binding) && TestEqual(TEXT("Parent declares one ViewModel"), ParentView->GetViewModels().Num(), 1))
+		{
+			TestEqual(TEXT("Binding reads the parent's ViewModel"), Binding->SourcePath.GetViewModelId(), ParentView->GetViewModels()[0].GetViewModelId());
+		}
+
+		FKismetEditorUtilities::CompileBlueprint(ChildBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		TestTrue(TEXT("Child with the inherited binding compiles"), ChildBlueprint->Status != BS_Error);
 	});
 
 	// ---- WidgetBlueprint with MVVM ----
