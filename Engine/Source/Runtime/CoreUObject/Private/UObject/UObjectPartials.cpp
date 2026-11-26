@@ -193,7 +193,7 @@ namespace UE::CoreUObject::Private
 #if UE_WITH_CONSTINIT_UOBJECT
 			if (It->FirstProperty)
 			{
-				FProperty* LastProperty = nullptr;
+				FProperty* LastProperty = It->FirstProperty;
 				for (FProperty* P = It->FirstProperty; P; P = (FProperty*)(P->Next))
 				{
 					UEProperty_Private::FProperty_DoNotUse::Unsafe_AlterOffset(*P, It->PartialOffset + P->GetOffset_ForInternal());
