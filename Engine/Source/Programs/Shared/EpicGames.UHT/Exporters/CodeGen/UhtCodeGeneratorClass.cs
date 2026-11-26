@@ -981,7 +981,7 @@ static class UhtCodeGeneratorClass
 			string interfaceSourceName = classObj.NativeInterfaceClass.SourceName;
 
 			builder.Append("protected: \\\r\n");
-			builder.Append("\tvirtual ~").Append(interfaceSourceName).Append("() {} \\\r\n");
+			builder.Append("\t~").Append(interfaceSourceName).Append("() {} \\\r\n");
 			builder.Append("public: \\\r\n");
 			builder.Append("\ttypedef ").Append(classObj.SourceName).Append(" UClassType; \\\r\n");
 			builder.Append("\ttypedef ").Append(interfaceSourceName).Append(" ThisClass; \\\r\n");
