@@ -64,8 +64,12 @@ void FAnimNode_BlendListBase::Initialize()
 		}
 	}
 
-	PerBlendData[0].Blend.SetAlpha(1.0f);
-	PerBlendData[0].StartAlpha = 1.0f;
+	// A blend list can have no poses (e.g. its last pose pin was removed), so there may be no first pose to weight
+	if (PerBlendData.Num() > 0)
+	{
+		PerBlendData[0].Blend.SetAlpha(1.0f);
+		PerBlendData[0].StartAlpha = 1.0f;
+	}
 }
 
 void FAnimNode_BlendListBase::SetCurrentBlendProfile(UBlendProfile* NewBlendProfile)
