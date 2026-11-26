@@ -116,9 +116,6 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 		return false;
 	}
 
-	TArray<FString> InheritedCultures = Culture->GetPrioritizedParentCultureNames();
-	InheritedCultures.Remove(Culture->GetName());
-
 	// Always add the split platforms so that they generate an empty LocRes if there are no entries for that platform in the platform agnostic manifest
 	for (const FString& SplitPlatformName : InLocTextHelper.GetPlatformsToSplit())
 	{
@@ -133,37 +130,17 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 	const int32 LocalizationTargetPathID = TextLocalizationResourceUtil::GetLocalizationTargetPathIdFromLocResId(InLocResID);
 	
 	// Add each manifest entry to the LocRes file
-	InLocTextHelper.EnumerateSourceTexts([&InLocTextHelper, &InCultureToGenerate, InGenerateFlags, &InLocResID, LocalizationTargetPathID, &OutPlatformAgnosticLocRes, &OutPerPlatformLocRes, InPriority, bIsNativeCulture, Culture, &InheritedCultures](TSharedRef<FManifestEntry> InManifestEntry) -> bool
+	InLocTextHelper.EnumerateSourceTexts([&InLocTextHelper, &InCultureToGenerate, InGenerateFlags, &InLocResID, LocalizationTargetPathID, &OutPlatformAgnosticLocRes, &OutPerPlatformLocRes, InPriority, bIsNativeCulture, Culture](TSharedRef<FManifestEntry> InManifestEntry) -> bool
 	{
 		// For each context, we may need to create a different or even multiple LocRes entries.
 		for (const FManifestContext& Context : InManifestEntry->Contexts)
 		{
 			// Find the correct translation based upon the native source text
 			FLocItem TranslationText;
-			InLocTextHelper.GetRuntimeText(InCultureToGenerate, InManifestEntry->Namespace, Context.Key, Context.KeyMetadataObj, ELocTextExportSourceMethod::NativeText, InManifestEntry->Source, TranslationText, EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::AllowStaleTranslations));
+			const bool bFoundTranslation = InLocTextHelper.GetRuntimeText(InCultureToGenerate, InManifestEntry->Namespace, Context.Key, Context.KeyMetadataObj, ELocTextExportSourceMethod::NativeText, InManifestEntry->Source, TranslationText, EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::AllowStaleTranslations));
 
 			// Is this entry considered translated? Native entries are always translated
-			bool bIsTranslated = bIsNativeCulture || !InManifestEntry->Source.IsExactMatch(TranslationText);
-			if (!bIsTranslated && InheritedCultures.Num() > 0)
-			{
-				// If this entry has parent languages then we also need to test whether the current translation is different from any parent that we have translations for, 
-				// as it may be that the translation was explicitly changed back to being the native text for some reason (eg, es-419 needs something in English that es translates)
-				for (const FString& InheritedCulture : InheritedCultures)
-				{
-					if (InLocTextHelper.HasArchive(InheritedCulture))
-					{
-						FLocItem InheritedText;
-						InLocTextHelper.GetRuntimeText(InheritedCulture, InManifestEntry->Namespace, Context.Key, Context.KeyMetadataObj, ELocTextExportSourceMethod::NativeText, InManifestEntry->Source, InheritedText, EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::AllowStaleTranslations));
-						if (!InheritedText.IsExactMatch(TranslationText))
-						{
-							bIsTranslated = true;
-							break;
-						}
-					}
-				}
-			}
-
-			if (bIsTranslated)
+			if (bIsNativeCulture || bFoundTranslation)
 			{
 				// Validate translations that look like they could be format patterns
 				if (EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::ValidateFormatPatterns) && TranslationText.Text.Contains(TEXT("{"), ESearchCase::CaseSensitive))
@@ -224,21 +201,21 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 						("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
 					);
 				}
-			}
 
-			// Find the LocRes to update
-			FTextLocalizationResource* LocResToUpdate = &OutPlatformAgnosticLocRes;
-			if (!Context.PlatformName.IsNone())
-			{
-				if (TSharedRef<FTextLocalizationResource>* PerPlatformLocRes = OutPerPlatformLocRes.Find(Context.PlatformName))
+				// Find the LocRes to update
+				FTextLocalizationResource* LocResToUpdate = &OutPlatformAgnosticLocRes;
+				if (!Context.PlatformName.IsNone())
 				{
-					LocResToUpdate = &PerPlatformLocRes->Get();
+					if (TSharedRef<FTextLocalizationResource>* PerPlatformLocRes = OutPerPlatformLocRes.Find(Context.PlatformName))
+					{
+						LocResToUpdate = &PerPlatformLocRes->Get();
+					}
 				}
-			}
-			check(LocResToUpdate);
+				check(LocResToUpdate);
 
-			// Add this entry to the LocRes
-			LocResToUpdate->AddEntry(InManifestEntry->Namespace.GetString(), Context.Key.GetString(), InManifestEntry->Source.Text, TranslationText.Text, InPriority, InLocResID, LocalizationTargetPathID);
+				// Add this entry to the LocRes
+				LocResToUpdate->AddEntry(InManifestEntry->Namespace.GetString(), Context.Key.GetString(), InManifestEntry->Source.Text, TranslationText.Text, InPriority, InLocResID, LocalizationTargetPathID);
+			}
 		}
 
 		return true; // continue enumeration

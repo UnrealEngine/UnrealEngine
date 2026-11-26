@@ -1229,10 +1229,8 @@ void FLocTextHelper::GetExportText(const FString& InCulture, const FLocKey& InNa
 	}
 }
 
-void FLocTextHelper::GetRuntimeText(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const ELocTextExportSourceMethod InSourceMethod, const FLocItem& InSource, FLocItem& OutTranslation, const bool bSkipSourceCheck) const
+bool FLocTextHelper::GetRuntimeText(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const ELocTextExportSourceMethod InSourceMethod, const FLocItem& InSource, FLocItem& OutTranslation, const bool bSkipSourceCheck) const
 {
-	OutTranslation = InSource;
-
 	TSharedPtr<FArchiveEntry> ArchiveEntry = FindTranslationImpl(InCulture, InNamespace, InKey, InKeyMetadataObj);
 	if (ArchiveEntry.IsValid() && !ArchiveEntry->Translation.Text.IsEmpty())
 	{
@@ -1240,28 +1238,31 @@ void FLocTextHelper::GetRuntimeText(const FString& InCulture, const FLocKey& InN
 		{
 			// Set the export text to use the current translation
 			OutTranslation = ArchiveEntry->Translation;
+			return true;
 		}
-		else
+
+		FLocItem ExpectedSource = InSource;
+
+		if (InSourceMethod == ELocTextExportSourceMethod::NativeText && !NativeCulture.IsEmpty() && InCulture != NativeCulture)
 		{
-			FLocItem ExpectedSource = InSource;
-
-			if (InSourceMethod == ELocTextExportSourceMethod::NativeText && !NativeCulture.IsEmpty() && InCulture != NativeCulture)
+			TSharedPtr<FArchiveEntry> NativeArchiveEntry = FindTranslationImpl(NativeCulture, InNamespace, InKey, InKeyMetadataObj);
+			if (NativeArchiveEntry.IsValid() && !NativeArchiveEntry->Source.IsExactMatch(NativeArchiveEntry->Translation))
 			{
-				TSharedPtr<FArchiveEntry> NativeArchiveEntry = FindTranslationImpl(NativeCulture, InNamespace, InKey, InKeyMetadataObj);
-				if (NativeArchiveEntry.IsValid() && !NativeArchiveEntry->Source.IsExactMatch(NativeArchiveEntry->Translation))
-				{
-					// Use the native translation as the source
-					ExpectedSource = NativeArchiveEntry->Translation;
-				}
+				// Use the native translation as the source
+				ExpectedSource = NativeArchiveEntry->Translation;
 			}
+		}
 
-			if (ArchiveEntry->Source.IsExactMatch(ExpectedSource))
-			{
-				// Set the export text to use the current translation
-				OutTranslation = ArchiveEntry->Translation;
-			}
+		if (ArchiveEntry->Source.IsExactMatch(ExpectedSource))
+		{
+			// Set the export text to use the current translation
+			OutTranslation = ArchiveEntry->Translation;
+			return true;
 		}
 	}
+
+	OutTranslation = InSource;
+	return false;
 }
 
 void FLocTextHelper::AddConflict(const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadata, const FLocItem& InSource, const FString& InSourceLocation)

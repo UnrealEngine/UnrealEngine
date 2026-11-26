@@ -832,8 +832,10 @@ public:
 	 * @param InSource				The raw source text to use as a fallback.
 	 * @param OutTranslation		The translation to use.
 	 * @param bSkipSourceCheck		True to skip the source check and just return any matching translation.
+	 *
+	 * @return True if OutTranslation was set to a translation from the archive (even if identical to InSource), or false if it was set to InSource.
 	 */
-	UE_API void GetRuntimeText(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const ELocTextExportSourceMethod InSourceMethod, const FLocItem& InSource, FLocItem& OutTranslation, const bool bSkipSourceCheck) const;
+	UE_API bool GetRuntimeText(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const ELocTextExportSourceMethod InSourceMethod, const FLocItem& InSource, FLocItem& OutTranslation, const bool bSkipSourceCheck) const;
 
 	/**
 	 * Add a new conflict entry.
