@@ -223,6 +223,11 @@ void FSkeletalMeshStreamIn::DoFinishUpdate(const FContext& Context)
 		StreamingRHICmdList = nullptr;
 	}
 
+	for (int32 LODIndex = PendingFirstLODIdx; LODIndex < CurrentFirstLODIdx; ++LODIndex)
+	{
+		Context.LODResourcesView[LODIndex]->SkinWeightProfilesData.MarkStreamedIn();
+	}
+
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed() && Context.Mesh->GetSupportRayTracing())
 	{

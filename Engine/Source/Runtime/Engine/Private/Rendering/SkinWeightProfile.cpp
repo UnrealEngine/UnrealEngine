@@ -162,6 +162,15 @@ static FAutoConsoleVariableRef CHandleDelayedLoads(
 	ECVF_Cheat
 );
 
+static int32 GSkipGPUReadbackOfStreamedOutLODs = 1;
+static FAutoConsoleVariableRef CVarSkipGPUReadbackOfStreamedOutLODs(
+	TEXT("r.SkinWeightProfile.SkipGPUReadbackOfStreamedOutLODs"),
+	GSkipGPUReadbackOfStreamedOutLODs,
+	TEXT("Skip the GPU readback of a LOD the render thread already streamed out.\n")
+	TEXT("Its buffer keeps its size until the RHI thread runs the stream-out replace, so the readback would copy from an emptied buffer."),
+	ECVF_Default | ECVF_RenderThreadSafe
+);
+
 static bool GSkinWeightProfileDeferredCleanUp = false;
 static FAutoConsoleVariableRef CVarSkinWeightProfileDeferredCleanUp(
 	TEXT("r.SkinWeightProfile.DeferredCleanUp"),
@@ -174,9 +183,33 @@ static FAutoConsoleVariableRef CVarSkinWeightProfileDeferredCleanUp(
 
 namespace UE::SkinWeightProfile::Private
 {
-	/** Enqueues the weight readback and, for variable bones per vertex, the lookup readback. Returns false when a source buffer isn't streamed in yet. */
+	/** The RHI thread empties a streamed-out LOD's buffers after the render thread records the replace, so their size still looks valid here. */
+	static bool TryDropStreamedOutLODReadback(FSkinWeightReadbackData& Data)
+	{
+		if (!GSkipGPUReadbackOfStreamedOutLODs || Data.bLODStreamedIn_RenderThread)
+		{
+			return false;
+		}
+
+		// Leave no readback behind, so the manager starts a new one once the LOD streams back in.
+		Data.BufferReadback.Reset();
+		Data.ReadbackData.Empty();
+		Data.CapturedSize = 0;
+		Data.LookupBufferReadback.Reset();
+		Data.LookupReadbackData.Empty();
+		Data.CapturedLookupSize = 0;
+		Data.ReadbackFinishedFrameIndex = INDEX_NONE;
+		return true;
+	}
+
+	/** Enqueues the weight readback and, for variable bones per vertex, the lookup readback. Returns false when a source buffer isn't streamed in yet or its LOD was streamed out. */
 	static bool EnqueueReadbackCopies(FRHICommandListImmediate& RHICmdList, FSkinWeightReadbackData& Data, const FSkinWeightVertexBuffer& SkinWeightBuffer)
 	{
+		if (TryDropStreamedOutLODReadback(Data))
+		{
+			return false;
+		}
+
 		static const FName ReadbackName("ReadbackSkinWeightBuffer");
 		static const FName LookupReadbackName("ReadbackSkinWeightLookupBuffer");
 
@@ -1283,6 +1316,8 @@ void FSkinWeightProfilesData::InitRHIForStreaming(
 
 void FSkinWeightProfilesData::ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher)
 {
+	ReadbackData.bLODStreamedIn_RenderThread = false;
+
 	// Write lock: nulling VertexBufferRHI handles via the Batcher. See CreateRHIBuffers
 	// for the contract — buffer-content access (including RHI pointer publication) requires
 	// the write lock so concurrent readers cannot observe a torn state.
@@ -1291,6 +1326,11 @@ void FSkinWeightProfilesData::ReleaseRHIForStreaming(FRHIResourceReplaceBatcher&
 	{
 		Item.Value->ReleaseRHIForStreaming(Batcher);
 	}
+}
+
+void FSkinWeightProfilesData::MarkStreamedIn()
+{
+	ReadbackData.bLODStreamedIn_RenderThread = true;
 }
 
 void FRuntimeSkinWeightProfileData::ApplyOverrides(FSkinWeightVertexBuffer* OverrideBuffer) const

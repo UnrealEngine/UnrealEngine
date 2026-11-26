@@ -139,6 +139,9 @@ struct FSkinWeightReadbackData
 
 	// Debug: incremented each time a readback was skipped + retried due to size mismatch; logged on next successful readback.
 	uint32 RetryCount = 0;
+
+	// Cleared when a stream-out records the replace that empties this LOD's buffers, set again once the stream-in refilling them is submitted.
+	bool bLODStreamedIn_RenderThread = true;
 };
 
 /** Runtime structure for keeping track of skin weight profile(s) and the associated buffer */
@@ -187,6 +190,8 @@ struct FSkinWeightProfilesData
 
 	ENGINE_API void InitRHIForStreaming(const TArray<TPair<FSkinWeightProfileStack, FSkinWeightRHIInfo>>& IntermediateBuffers, FRHIResourceReplaceBatcher& Batcher);
 	ENGINE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	/** Render thread, once the command list of the stream-in that refills this LOD is submitted. */
+	ENGINE_API void MarkStreamedIn();
 
 	bool IsDefaultOverridden() const { return bDefaultOverridden; }
 	bool IsStaticOverridden() const { return bStaticOverridden; }
