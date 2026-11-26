@@ -922,6 +922,8 @@ void FAdaptiveVirtualTexture::ApplyPageTableUpdates(FVirtualTextureSystem* InSys
 		TRefCountPtr<IPooledRenderTarget> RenderTarget = Space->GetPageTableIndirectionRenderTarget();
 
 		FRDGTextureRef Texture = GraphBuilder.RegisterExternalTexture(RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier);
+		// The texture can already be in external access mode in this graph, for example when the space was allocated this frame.
+		GraphBuilder.UseInternalAccessMode(Texture);
 
 		FUpdateAdaptiveIndirectionTextureParameters* Parameters = GraphBuilder.AllocParameters<FUpdateAdaptiveIndirectionTextureParameters>();
 		Parameters->IndirectionTexture = Texture;
