@@ -24,6 +24,10 @@ public:
 	virtual FString GetAbsoluteShaderDebugInfoDirectory() const override;
 	virtual void RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory) override;
 	virtual TUniquePtr<IShaderRecompileRequest> ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar) override;
+	virtual bool RecompileChangedShaders(const FString& PlatformName) override;
+	virtual int32 RunShaderPipelineCacheTools(const FString& Args) override;
+	virtual IMPCollector* CreateShaderStatsCollector(bool bDirector) override;
+	virtual void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories) override;
 
 	virtual void ProcessAsyncAssetTasks(TFunctionRef<void(UPackage*, bool)> PackageScope) override;
 	virtual void TickCookObjects(float DeltaSeconds, bool bCookComplete) override;

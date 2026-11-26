@@ -5,7 +5,6 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Unique.h"
 #include "Commandlets/AssetRegistryGenerator.h"
-#include "Commandlets/ShaderPipelineCacheToolsCommandlet.h"
 #include "Containers/Utf8String.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookHost.h"
@@ -48,11 +47,8 @@
 #include "Serialization/PackageStore.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "ShaderCodeLibrary.h"
-#include "ShaderCompiler.h"
 #include "ShaderLibrary/ShaderLibraryCookData.h"
 #include "ShaderLibraryChunkDataGenerator.h"
-#include "ShaderStats.h"
-#include "ShaderStatsCollector.h"
 #include "ZenShaderLibrary.h"
 #include "ZenStoreHttpClient.h"
 
@@ -1592,11 +1588,11 @@ void UCookOnTheFlyServer::BeginCookStartShaderCodeLibrary(FBeginCookContext& Beg
 
 	if (CookDirector)
 	{
-		CookDirector->Register(new FShaderStatsAggregator(FShaderStatsAggregator::EMode::Director));
+		CookDirector->Register(Host.CreateShaderStatsCollector(true));
 	}
 	else if (CookWorkerClient)
 	{
-		CookWorkerClient->Register(new FShaderStatsAggregator(FShaderStatsAggregator::EMode::Worker));
+		CookWorkerClient->Register(Host.CreateShaderStatsCollector(false));
 	}
 }
 
@@ -1925,7 +1921,7 @@ void UCookOnTheFlyServer::CreatePipelineCache(const ITargetPlatform* TargetPlatf
 				Args += TEXT("\"");
 				UE_LOGF(LogCook, Display, "  With Args: %ls", *Args);
 
-				int32 Result = UShaderPipelineCacheToolsCommandlet::StaticMain(Args);
+				int32 Result = Host.RunShaderPipelineCacheTools(Args);
 
 				if (Result)
 				{
@@ -2294,7 +2290,7 @@ void UCookOnTheFlyServer::ShutdownShaderLibraryCookerAndCompilers(const FString&
 	{
 		PlatformMetadataDirs.Add(ConvertToFullSandboxPath(MetadataDirectory, true, TargetPlatform->PlatformName()));
 	}
-	ShutdownShaderCompilers(SessionPlatforms, PlatformMetadataDirs);
+	Host.ShutdownShaderCompilers(SessionPlatforms, PlatformMetadataDirs);
 }
 
 void UCookOnTheFlyServer::DumpShaderTypeStats(const ITargetPlatform* TargetPlatform, const FString& PlatformNameString)
@@ -2328,7 +2324,7 @@ bool UCookOnTheFlyServer::RecompileChangedShaders(const TArray<const ITargetPlat
 	bool bShadersRecompiled = false;
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
-		bShadersRecompiled |= RecompileChangedShadersForPlatform(TargetPlatform->PlatformName());
+		bShadersRecompiled |= Host.RecompileChangedShaders(TargetPlatform->PlatformName());
 	}
 	return bShadersRecompiled;
 }

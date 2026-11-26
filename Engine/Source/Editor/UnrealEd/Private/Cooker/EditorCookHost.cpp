@@ -5,6 +5,7 @@
 #include "Algo/Sort.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetData.h"
+#include "Commandlets/ShaderPipelineCacheToolsCommandlet.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/ODSCClientData.h"
 #include "Dom/JsonObject.h"
@@ -23,6 +24,7 @@
 #include "PackageHelperFunctions.h"
 #include "ShaderCompiler.h"
 #include "ShaderStats.h"
+#include "ShaderStatsCollector.h"
 #include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "ThumbnailExternalCache.h"
@@ -142,6 +144,26 @@ void FEditorCookHost::RecompileGlobalShaders(const FString& PlatformName, bool b
 TUniquePtr<IShaderRecompileRequest> FEditorCookHost::ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar)
 {
 	return MakeUnique<FEditorShaderRecompileRequest>(PlatformName, Ar);
+}
+
+bool FEditorCookHost::RecompileChangedShaders(const FString& PlatformName)
+{
+	return RecompileChangedShadersForPlatform(PlatformName);
+}
+
+int32 FEditorCookHost::RunShaderPipelineCacheTools(const FString& Args)
+{
+	return UShaderPipelineCacheToolsCommandlet::StaticMain(Args);
+}
+
+IMPCollector* FEditorCookHost::CreateShaderStatsCollector(bool bDirector)
+{
+	return new FShaderStatsAggregator(bDirector ? FShaderStatsAggregator::EMode::Director : FShaderStatsAggregator::EMode::Worker);
+}
+
+void FEditorCookHost::ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories)
+{
+	::ShutdownShaderCompilers(TargetPlatforms, MetadataDirectories);
 }
 
 const FGuid& FEditorCookHost::GetMaterialShaderMapDDCGuid() const

@@ -22,6 +22,7 @@ struct FSavePackageArgs;
 struct FSavePackageResultStruct;
 namespace UE::Cook { class FCookDependency; }
 namespace UE::Cook { class IAssetRegistryGeneratorHost; }
+namespace UE::Cook { class IMPCollector; }
 namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook { struct FPackageCookRule; }
 namespace UE::Tasks { template<typename ResultType> class TTask; }
@@ -61,6 +62,14 @@ public:
 	/** Compiles the platform's global shaders, all of them or only the changed ones, and saves them into OutputDirectory. */
 	virtual void RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory) = 0;
 	virtual TUniquePtr<IShaderRecompileRequest> ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar) = 0;
+	/** Recompiles the shaders whose source changed. Returns whether any did. */
+	virtual bool RecompileChangedShaders(const FString& PlatformName) = 0;
+	/** Takes the arguments of the ShaderPipelineCacheTools commandlet and returns its exit code. */
+	virtual int32 RunShaderPipelineCacheTools(const FString& Args) = 0;
+	/** Sends the shader compiler stats of a multiprocess cook from the workers to the director. The caller registers and owns it. */
+	virtual IMPCollector* CreateShaderStatsCollector(bool bDirector) = 0;
+	/** MetadataDirectories is parallel to TargetPlatforms. */
+	virtual void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories) = 0;
 
 	/** PackageScope is called, possibly from other threads, when work for a package starts (true) and ends (false). */
 	virtual void ProcessAsyncAssetTasks(TFunctionRef<void(UPackage*, bool)> PackageScope) = 0;
