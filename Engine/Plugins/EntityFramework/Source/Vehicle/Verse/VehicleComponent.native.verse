@@ -4,15 +4,17 @@ using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
 
-# vehicle_component is the component that makes an entity a vehicle. Owns both the backing Actor's
-# spawn/bind/lifecycle and the apply/relay/event
-@doc("the component that makes an entity a vehicle")
-@available{MinUploadedAtFNVersion := 4400}
-vehicle_component<epic_internal><native> := class<final_super>(component):
+@available{MinUploadedAtFNVersion := 4420}
+Vehicles<public> := module:
 
-    # Vehicle lifecycle is tied to the SIMULATION, not scene add/remove.
-    OnBeginSimulation<native><override>():void
-    OnEndSimulation<native><override>():void
+    # vehicle_component is the component that makes an entity a vehicle. Owns both the backing Actor's
+    # spawn/bind/lifecycle and the apply/relay/event
+    @doc("the component that makes an entity a vehicle")
+    vehicle_component<epic_internal><native> := class<final_super>(component):
 
-    OnAddedToScene<native><override>():void
-    OnRemovingFromScene<native><override>():void
+        # Vehicle lifecycle is tied to the SIMULATION, not scene add/remove.
+        OnBeginSimulation<native><override>():void
+        OnEndSimulation<native><override>():void
+
+        OnAddedToScene<native><override>():void
+        OnRemovingFromScene<native><override>():void

@@ -2,6 +2,8 @@
 
 using { /Verse.org/Native }
 
-@doc("Empty intermediate base for ground vehicles that 'drive' on wheels (e.g. car, motorcycle).")
-@available{MinUploadedAtFNVersion := 4400}
-driving_vehicle_component<epic_internal><native> := class(vehicle_component):
+@available{MinUploadedAtFNVersion := 4420}
+Vehicles<public> := module:
+
+    @doc("Empty intermediate base for ground vehicles that 'drive' on wheels (e.g. car, motorcycle).")
+    driving_vehicle_component<epic_internal><native> := class(vehicle_component):
