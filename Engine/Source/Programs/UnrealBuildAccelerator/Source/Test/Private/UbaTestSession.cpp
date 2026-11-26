@@ -647,16 +647,29 @@ namespace uba
 	}
 
 	// UBT sends a drive root local with its trailing separator ("D:\") while vfs roots never have one
+	// Uses a substed drive since mapping the system drive would also virtualize SystemRoot and friends in the environment
 	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsLocalIsDriveRoot)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
 	{
 		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("in.txt"), TCV("content")));
+		StringBuffer<> target(workingDir);
+		target.Append(TCV("sub"));
+		CHECK_TRUE(CreateDirectoryW(target.data));
+		target.Resize(target.count - 4);
+
+		u32 usedDrives = GetLogicalDrives();
+		tchar driveLetter = 'Y';
+		while (driveLetter >= 'D' && (usedDrives & (1u << (driveLetter - 'A'))))
+			--driveLetter;
+		CHECK_TRUEF(driveLetter >= 'D', TC("No free drive letter"));
+		tchar drive[] = { driveLetter, ':', 0 };
+		CHECK_TRUEF(DefineDosDeviceW(0, drive, target.data), TC("DefineDosDevice %s %s failed (%u)"), drive, target.data, GetLastError());
+		auto removeDrive = MakeGuard([&]() { DefineDosDeviceW(DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, drive, target.data); });
+
 		StringBuffer<> localRoot;
-		localRoot.Append(workingDir, 3);
-		StringBuffer<> vfsDir(TC("Z:\\UEVFS\\Lyra\\"));
-		vfsDir.Append(workingDir + 3);
-		vfsDir.Resize(vfsDir.count - 1);
-		StringBuffer<> localDir(workingDir);
-		localDir.Resize(localDir.count - 1);
+		localRoot.Append(drive).Append(PathSeparator);
+		StringBuffer<> localDir(localRoot);
+		localDir.Append(TCV("sub"));
+		StringBuffer<> vfsDir(TC("Z:\\UEVFS\\Lyra\\sub"));
 
 		StackBinaryWriter<4096> roots;
 		roots.WriteByte(0);
@@ -680,12 +693,10 @@ namespace uba
 		expected.Append(TCV("-I ")).Append(localRoot[0]).Append(TCV(":/a/b.h -I ")).Append(localRoot[0]).Append(TCV(":\\a"));
 		CHECK_TRUEF(expected.Equals(str.c_str()), TC("DevirtualizeString got %s"), str.c_str());
 
-		StringBuffer<> args;
-		args.Append(TCV("cwd=")).Append(vfsDir).Append(TCV(" isdir=Z:\\UEVFS\\Lyra"));
-		args.Append(TCV(" read=")).Append(vfsDir).Append(TCV("\\in.txt,content"));
-		args.Append(TCV(" write=")).Append(vfsDir).Append(TCV("\\out.txt,x"));
-		args.Append(TCV(" read=")).Append(vfsDir).Append(TCV("\\out.txt,x"));
-		return RunTestAppWithVfs(logger, session, workingDir, runProcess, localRoot.data, args.data);
+		return RunTestAppWithVfs(logger, session, workingDir, runProcess, localRoot.data,
+			TC("isdir=Z:\\UEVFS\\Lyra isdir=Z:\\UEVFS\\Lyra\\sub isfile=Z:\\UEVFS\\Lyra\\in.txt")
+			TC(" chdir=Z:\\UEVFS\\Lyra\\sub cwd=Z:\\UEVFS\\Lyra\\sub isfile=..\\in.txt")
+			TC(" write=out.txt,x read=Z:\\UEVFS\\Lyra\\sub\\out.txt,x read=..\\sub\\out.txt,x"));
 	}
 
 	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsLongNames)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
