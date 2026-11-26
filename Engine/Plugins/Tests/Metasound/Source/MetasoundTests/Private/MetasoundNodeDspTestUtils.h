@@ -602,6 +602,62 @@ namespace MetasoundNodeTestsPrivate
 					{ TEXT("Out Range B"), Metasound::FLiteral{ -1.f } } });
 			}
 
+			// Random has one registration per type as {UE, Random<Type>, ""} v1.1, collapsing onto one node whose DataType
+			// configuration property picks the type. Seed defaults to -1, which seeds from the CPU cycle counter, so every row
+			// pins it or no two instances would agree. Bool has no range, so it gets no Min/Max row.
+			struct FRandomTypeRow { const TCHAR* DataTypeName; TOptional<Metasound::FLiteral> Min; TOptional<Metasound::FLiteral> Max; };
+			const FRandomTypeRow RandomTypeRows[] =
+			{
+				{ TEXT("Int32"), Metasound::FLiteral{ -10 },  Metasound::FLiteral{ 10 } },
+				{ TEXT("Float"), Metasound::FLiteral{ -2.f }, Metasound::FLiteral{ 3.f } },
+				{ TEXT("Bool"),  {},                          {} },
+				{ TEXT("Time"),  Metasound::FLiteral{ 0.5f }, Metasound::FLiteral{ 4.f } },
+			};
+
+			auto AddRandomCase = [&Result](const FString& InDescription, const TCHAR* InDataType) -> FNodeEquivalenceCase&
+			{
+				constexpr int32 RandomTestSeed = 1234;
+
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+				Case.Description = InDescription;
+				Case.OldNode = AtVersion({ "UE", FName{ *FString::Printf(TEXT("Random%s"), InDataType) }, "" }, 1, 1);
+				Case.NewNode = WithConfigurationProperty(AtHighestVersion({ "UE", "Random", "" }), TEXT("DataType"), InDataType);
+				Case.PinnedInputs.Add({ TEXT("Seed"), Metasound::FLiteral{ RandomTestSeed } });
+
+				return Case;
+			};
+
+			for (const FRandomTypeRow& Row : RandomTypeRows)
+			{
+				// Fuzzed Next and Reset, so the sequence advances and rewinds on whichever blocks the fuzzer triggers.
+				AddRandomCase(FString::Printf(TEXT("Random%s"), Row.DataTypeName), Row.DataTypeName);
+
+				// Next on every block, so every block draws and a stream that advances differently shows on the first one.
+				{
+					FNodeEquivalenceCase& Case = AddRandomCase(FString::Printf(TEXT("Random%sNextEveryBlock"), Row.DataTypeName), Row.DataTypeName);
+					Case.PinnedInputs.Add({ TEXT("Next"), Metasound::FLiteral{ true } });
+				}
+
+				// Reset and Next on every block, so each block rewinds and then draws, which covers the reset-before-next
+				// ordering within one block.
+				{
+					FNodeEquivalenceCase& Case = AddRandomCase(FString::Printf(TEXT("Random%sResetEveryBlock"), Row.DataTypeName), Row.DataTypeName);
+					Case.PinnedInputs.Append({
+						{ TEXT("Next"),  Metasound::FLiteral{ true } },
+						{ TEXT("Reset"), Metasound::FLiteral{ true } } });
+				}
+
+				// Fuzzed bounds are almost always huge or inverted, so this row pins a small range to cover the draw itself.
+				if (Row.Min.IsSet() && Row.Max.IsSet())
+				{
+					FNodeEquivalenceCase& Case = AddRandomCase(FString::Printf(TEXT("Random%sInRange"), Row.DataTypeName), Row.DataTypeName);
+					Case.PinnedInputs.Append({
+						{ TEXT("Next"), Metasound::FLiteral{ true } },
+						{ TEXT("Min"),  *Row.Min },
+						{ TEXT("Max"),  *Row.Max } });
+				}
+			}
+
 			return Result;
 		}();
 

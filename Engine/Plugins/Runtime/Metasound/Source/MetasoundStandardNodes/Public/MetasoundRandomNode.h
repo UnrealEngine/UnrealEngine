@@ -73,7 +73,13 @@ namespace Metasound
 
 		static int32 GetNextValue(FRandomStream& InStream, int32 InMin, int32 InMax)
 		{
-			return InStream.RandRange(InMin, InMax);
+			const int64 Range = int64(InMax) - int64(InMin) + 1;
+			if (Range <= TNumericLimits<int32>::Max())
+			{
+				return InStream.RandRange(InMin, InMax);
+			}
+			// Wide ranges overflow RandRange. Scale all 32 bits of the stream onto the range instead.
+			return int32(int64(InMin) + int64((uint64(InStream.GetUnsignedInt()) * uint64(Range)) >> 32));
 		}
 
 		static TDataReadReference<int32> CreateMinValueRef(const FInputVertexInterfaceData& InputData, const FOperatorSettings& InOperatorSettings)
