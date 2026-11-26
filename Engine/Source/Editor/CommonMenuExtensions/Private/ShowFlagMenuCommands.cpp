@@ -16,6 +16,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Styling/AppStyle.h"
 #include "Styling/ISlateStyle.h"
+#include "Styling/SlateIconFinder.h"
 #include "Templates/Function.h"
 #include "ToolMenu.h"
 #include "ToolMenuDelegates.h"
@@ -334,9 +335,23 @@ void FShowFlagMenuCommands::StaticCreateShowFlagsSubMenu(UToolMenu* Menu, TArray
 
 FSlateIcon FShowFlagMenuCommands::GetShowFlagIcon(const FShowFlagData& Flag) const
 {
-	return Flag.Group == EShowFlagGroup::SFG_Normal
-		? FSlateIcon(FAppStyle::GetAppStyleSetName(), FAppStyle::Join(GetContextName(), TCHAR_TO_ANSI(*FString::Printf(TEXT(".%s"), *Flag.ShowFlagName.ToString()))))
-		: FSlateIcon();
+	if (Flag.Group != EShowFlagGroup::SFG_Normal)
+	{
+		return FSlateIcon();
+	}
+
+	const FName IconName = FAppStyle::Join(GetContextName(), TCHAR_TO_ANSI(*FString::Printf(TEXT(".%s"), *Flag.ShowFlagName.ToString())));
+	if (FAppStyle::Get().GetOptionalBrush(IconName, nullptr, nullptr) == nullptr)
+	{
+		// Plugins cannot add brushes to the app style, so their styles are searched.
+		const FSlateIcon PluginIcon = FSlateIconFinder::FindIcon(IconName);
+		if (PluginIcon.IsSet())
+		{
+			return PluginIcon;
+		}
+	}
+
+	return FSlateIcon(FAppStyle::GetAppStyleSetName(), IconName);
 }
 
 void FShowFlagMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const

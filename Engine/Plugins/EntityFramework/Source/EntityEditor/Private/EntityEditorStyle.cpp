@@ -24,6 +24,9 @@ FEntityEditorStyle::FEntityEditorStyle(FPrivateToken) : FSlateStyleSet("EntityEd
 	// Ease of access for the entity icon
 	Set("Icons.Entity", new IMAGE_BRUSH_SVG("Entity", CoreStyleConstants::Icon16x16));
 
+	// Menu icon of the Entity Icons show flag, which show flag menus find by this name
+	Set("ShowFlagsMenu.EntityIcons", new IMAGE_BRUSH_SVG("Entity", CoreStyleConstants::Icon16x16));
+
 	// Ease of access for the Verse icon
 	Set("Icons.Verse", new IMAGE_BRUSH_SVG("VerseIcon", CoreStyleConstants::Icon16x16));
 

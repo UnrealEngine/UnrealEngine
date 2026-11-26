@@ -26,10 +26,12 @@ namespace UnrealBuildTool.Rules
 			{
 				"Engine",
 				"EntityEditor",
+				"EpicGamesTemporary",
 				"RenderCore",
 				"InteractiveToolsFramework",
 				"InteractiveVisualizers",
 				"PropertyEditor",
+				"TedsEditorCompatibility",
 				"TypedElementFramework",
 				"UnrealEd",
 				"Component",

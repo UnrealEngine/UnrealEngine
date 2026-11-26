@@ -16,7 +16,9 @@
 #include "DirectionalLightEntityComponent.h"
 #include "Engine/Texture2D.h"
 #include "LightEntityComponent.h"
+#include "ParticleSystemEntityComponent.h"
 #include "RectLightEntityComponent.h"
+#include "SoundComponent.h"
 #include "SphereLightEntityComponent.h"
 #include "SpotLightEntityComponent.h"
 #include "TextureCompiler.h"
@@ -42,6 +44,26 @@ namespace UE::InteractiveVisualizers::Entity
 			default:
 				return nullptr;
 			}
+		}
+
+		// Relative scale ANiagaraActor, ADecalActor and USceneComponent give their sprite.
+		constexpr float ActorSpriteScale = 0.5f;
+
+		TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakeSpriteIconVisualizer(
+			UE::Editor::DataStorage::RowHandle Row, UTexture2D* Sprite, float SpriteScale, FName SpriteCategory)
+		{
+			if (Sprite == nullptr)
+			{
+				return nullptr;
+			}
+
+			// A compiling texture reports its placeholder's size.
+			FTextureCompilingManager::Get().FinishCompilation({ Sprite });
+
+			// Matches FSpriteSceneProxy: half extents are 0.25 * scale * texture size.
+			const float WorldSize = 0.5f * SpriteScale * FMath::Max(Sprite->GetSizeX(), Sprite->GetSizeY());
+			return MakeComponentIconVisualizer(
+				Row, { .IconPath = FSoftObjectPath(Sprite), .WorldSize = WorldSize, .SpriteCategory = SpriteCategory });
 		}
 	}
 
@@ -88,21 +110,53 @@ namespace UE::InteractiveVisualizers::Entity
 				return nullptr;
 			}
 
-			UTexture2D* Sprite = LightDefaults->GetEditorSprite();
-
-			// A compiling texture reports its placeholder's size.
-			FTextureCompilingManager::Get().FinishCompilation({ Sprite });
-
-			// Matches FSpriteSceneProxy: half extents are 0.25 * scale * texture size.
-			const float WorldSize = 0.5f * LightDefaults->GetEditorSpriteScale() * FMath::Max(Sprite->GetSizeX(), Sprite->GetSizeY());
-			return MakeComponentIconVisualizer(Row, { .IconPath = FSoftObjectPath(Sprite), .WorldSize = WorldSize });
+			return MakeSpriteIconVisualizer(Row, LightDefaults->GetEditorSprite(), LightDefaults->GetEditorSpriteScale(), TEXT("Lighting"));
 		}
 	};
 
-	// Provider for the dedicated decal-component visualizer
-	class FDecalVisualizerProvider final : public TVerseComponentVisualizerProvider<verse::decal_component>
+	/** Gives ComponentType the editor sprite its actor counterpart shows, in the same Sprites show category. */
+	template <typename ComponentType>
+	class TSpriteIconProvider : public TVerseComponentVisualizerProvider<ComponentType>
 	{
 	public:
+		TSpriteIconProvider(const TCHAR* InSpritePath, FName InSpriteCategory)
+			: SpritePath(InSpritePath)
+			, SpriteCategory(InSpriteCategory)
+		{
+		}
+
+		virtual TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakeVisualizer(
+			UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const override
+		{
+			return nullptr;
+		}
+
+		virtual TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakePersistentVisualizer(
+			UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const override
+		{
+			using namespace EntityComponentVisualizerProvidersLocals;
+
+			if (Cast<ComponentType>(&Component) == nullptr)
+			{
+				return nullptr;
+			}
+
+			UTexture2D* Sprite = Cast<UTexture2D>(SpritePath.TryLoad());
+			ensureMsgf(Sprite != nullptr, TEXT("Component sprite '%s' is not a loadable UTexture2D."), *SpritePath.ToString());
+			return MakeSpriteIconVisualizer(Row, Sprite, ActorSpriteScale, SpriteCategory);
+		}
+
+	private:
+		const FSoftObjectPath SpritePath;
+		const FName SpriteCategory;
+	};
+
+	// Provider for the dedicated decal-component visualizer
+	class FDecalVisualizerProvider final : public TSpriteIconProvider<verse::decal_component>
+	{
+	public:
+		using TSpriteIconProvider<verse::decal_component>::TSpriteIconProvider;
+
 		virtual TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakeVisualizer(
 			UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const override
 		{
@@ -126,7 +180,12 @@ namespace UE::InteractiveVisualizers::Entity
 
 		FComponentVisualizerProviderRegistry& Registry = FComponentVisualizerProviderRegistry::Get();
 		GProviderHandles.Add(Registry.Register(MakeShared<FLightVisualizerProvider>()));
-		GProviderHandles.Add(Registry.Register(MakeShared<FDecalVisualizerProvider>()));
+		GProviderHandles.Add(Registry.Register(MakeShared<FDecalVisualizerProvider>(
+			TEXT("/Engine/EditorResources/S_DecalActorIcon.S_DecalActorIcon"), TEXT("Decals"))));
+		GProviderHandles.Add(Registry.Register(MakeShared<TSpriteIconProvider<verse::particle_system_component>>(
+			TEXT("/Niagara/Icons/S_ParticleSystem.S_ParticleSystem"), TEXT("Effects"))));
+		GProviderHandles.Add(Registry.Register(MakeShared<TSpriteIconProvider<verse::sound_component>>(
+			TEXT("/Engine/EditorResources/AudioIcons/S_AudioComponent.S_AudioComponent"), TEXT("Sounds"))));
 		// Register additional entity component visualizer providers here.
 	}
 

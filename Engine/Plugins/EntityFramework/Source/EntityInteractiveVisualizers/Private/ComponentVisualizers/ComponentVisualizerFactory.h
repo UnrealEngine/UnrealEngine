@@ -27,6 +27,13 @@ struct FEntityComponentVisualizerSelectedTag final : public FEditorDataStorageTa
 	GENERATED_BODY()
 };
 
+/** On a transform component row whose FITFPersistentVisualizerColumn holds the default icon rather than a provider's. */
+USTRUCT()
+struct FEntityDefaultComponentIconTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 /**
  * Component-agnostic TEDS factory driving dedicated visualizers.
  * Manage FITFPersistentVisualizerColumn and FITFVisualizerColumn

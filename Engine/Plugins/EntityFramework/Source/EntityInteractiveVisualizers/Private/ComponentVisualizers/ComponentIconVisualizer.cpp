@@ -5,6 +5,7 @@
 #include "Component.h"
 #include "ComponentVisualizers/ComponentVisualizerFactory.h"
 #include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
@@ -50,6 +51,9 @@ struct HEntityComponentIconHitProxy : public HHitProxy
 };
 
 IMPLEMENT_HIT_PROXY(HEntityComponentIconHitProxy, HHitProxy);
+
+static TCustomShowFlag<> GEntityIconsShowFlag(TEXT("EntityIcons"), /*DefaultEnabled*/ false, SFG_Normal,
+	NSLOCTEXT("EntityInteractiveVisualizers", "EntityIconsShowFlag", "Entity Icons"));
 
 namespace UE::InteractiveVisualizers::Entity
 {
@@ -108,6 +112,15 @@ namespace ComponentIconVisualizerLocals
 		return DataStorage != nullptr && DataStorage->HasColumns<FEntityComponentVisualizerSelectedTag>(Row);
 	}
 
+	bool IsRowHiddenInEditor(UE::Editor::DataStorage::RowHandle Row)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const FVisibleInEditorColumn* Visibility = DataStorage != nullptr ? DataStorage->GetColumn<FVisibleInEditorColumn>(Row) : nullptr;
+		return Visibility != nullptr && !Visibility->bIsVisibleInEditor;
+	}
+
 	bool IsHoverEnabled()
 	{
 		return GetDefault<ULevelEditorViewportSettings>()->bEnableViewportHoverFeedback;
@@ -130,6 +143,8 @@ public:
 		, Icon(Cast<UTexture2D>(Params.IconPath.TryLoad()))
 		, Color(Params.Color)
 		, WorldSize(Params.WorldSize)
+		, bUseEntityIconsShowFlag(Params.bUseEntityIconsShowFlag)
+		, SpriteCategoryIndex(GEngine->GetSpriteCategoryIndex(Params.SpriteCategory))
 	{
 		ensureMsgf(Icon.IsValid(), TEXT("Component icon '%s' is not a loadable UTexture2D."), *Params.IconPath.ToString());
 	}
@@ -214,6 +229,8 @@ private:
 
 	const FLinearColor Color;
 	const float WorldSize;
+	const bool bUseEntityIconsShowFlag;
+	const int32 SpriteCategoryIndex;
 
 	bool bIsHovered = false;
 
@@ -256,14 +273,20 @@ void FComponentIconVisualizer::Render(IToolsContextRenderAPI* RenderAPI) const
 	}
 
 	const FEngineShowFlags& ShowFlags = View->Family->EngineShowFlags;
-	if (!ShowFlags.BillboardSprites || ShowFlags.Game)
+	if (!ShowFlags.BillboardSprites || ShowFlags.Game || (bUseEntityIconsShowFlag && !GEntityIconsShowFlag.IsEnabled(ShowFlags)))
+	{
+		return;
+	}
+
+	// Same test as FSpriteSceneProxy: only level viewports fill the per-category visibility.
+	if (View->SpriteCategoryVisibility.IsValidIndex(SpriteCategoryIndex) && !View->SpriteCategoryVisibility[SpriteCategoryIndex])
 	{
 		return;
 	}
 
 	const FTexture* TextureResource = Icon.IsValid() ? Icon->GetResource() : nullptr;
 	const verse::component* Component = UE::InteractiveVisualizers::ResolveObjectFromRow<verse::component>(Row);
-	if (TextureResource == nullptr || Component == nullptr)
+	if (TextureResource == nullptr || Component == nullptr || IsRowHiddenInEditor(Row))
 	{
 		return;
 	}

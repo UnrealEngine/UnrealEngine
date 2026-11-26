@@ -1,0 +1,462 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ComponentVisualizers/DefaultComponentIcon.h"
+
+#include "Bounded.h"
+#include "Component.h"
+#include "ComponentVisualizers/ComponentIconVisualizer.h"
+#include "ComponentVisualizers/ComponentVisualizerFactory.h"
+#include "Components/PrimitiveComponent.h"
+#include "Containers/Ticker.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "Entity.h"
+#include "EntityTypedElementSupport.h"
+#include "GameFramework/Actor.h"
+#include "IForwardsSelectionToTypedElement.h"
+#include "Misc/CoreDelegates.h"
+#include "SceneGraphUtil.h"
+#include "TextureCompiler.h"
+#include "TransformEntityComponent.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/UObjectIterator.h"
+#include "VisualizerColumns.h"
+
+namespace UE::InteractiveVisualizers::Entity
+{
+
+namespace DefaultComponentIconLocals
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Same sprite and size as a default UBillboardComponent.
+	FComponentIconVisualizerParams MakeDefaultIconParams()
+	{
+		FComponentIconVisualizerParams Params;
+		Params.IconPath = FSoftObjectPath(TEXT("/Engine/EditorResources/S_Actor.S_Actor"));
+		Params.bUseEntityIconsShowFlag = true;
+
+		if (UTexture2D* Sprite = Cast<UTexture2D>(Params.IconPath.TryLoad()))
+		{
+			// A compiling texture reports its placeholder's size.
+			FTextureCompilingManager::Get().FinishCompilation({ Sprite });
+			Params.WorldSize = 0.5f * static_cast<float>(FMath::Max(Sprite->GetSizeX(), Sprite->GetSizeY()));
+		}
+
+		return Params;
+	}
+
+	const verse::entity* ResolveBridgedEntity(const AActor& BridgeActor)
+	{
+		const IForwardsSelectionToTypedElement* Forwarder = Cast<IForwardsSelectionToTypedElement>(&BridgeActor);
+		const FTypedElementHandle Handle = Forwarder
+			? Forwarder->GetSelectionElement(nullptr, ETypedElementSelectionMethod::Primary)
+			: FTypedElementHandle();
+		return Handle.IsSet() && UE::EntityTypedElementSupport::IsEntityHandle(Handle)
+			? UE::EntityTypedElementSupport::GetEntity(Handle)
+			: nullptr;
+	}
+
+	bool HasEditorVisiblePrimitive(const AActor& Actor)
+	{
+		bool bHasVisiblePrimitive = false;
+		Actor.ForEachComponent<UPrimitiveComponent>(/*bIncludeFromChildActors*/ false,
+			[&bHasVisiblePrimitive](const UPrimitiveComponent* Primitive)
+			{
+				// Not IsVisible: editor-only meshes such as the camera's are hidden in game.
+				bHasVisiblePrimitive |= Primitive->IsRegistered() && Primitive->IsVisibleInEditor();
+			});
+		return bHasVisiblePrimitive;
+	}
+
+	template <typename KeyType, typename ValueType>
+	void RemoveStaleKeys(TMap<TObjectKey<KeyType>, ValueType>& Map)
+	{
+		for (auto It = Map.CreateIterator(); It; ++It)
+		{
+			if (It.Key().ResolveObjectPtr() == nullptr)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	class FDefaultComponentIconReconciler
+	{
+	public:
+		void Startup();
+		void Shutdown();
+
+		void MarkEntityDirty(const verse::entity* Entity);
+		void MarkEntityRowDirty(RowHandle EntityRow);
+
+	private:
+		void BindToEngine();
+		void OnLevelActorAdded(AActor* Actor);
+		void OnLevelActorDeleted(AActor* Actor);
+		bool Tick(float DeltaTime);
+
+		void ResolveNewBridgeActors();
+		void GatherTransformRows(const ICompatibilityProvider& Compatibility, const verse::entity& Entity, TSet<RowHandle>& OutTransformRows);
+		void ReconcileTransformRow(ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility, RowHandle TransformRow) const;
+
+		bool HasEditorVisual(const ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility,
+			const verse::transform_component& Transform, const verse::entity& Entity) const;
+		bool HasVisibleBridgeActor(const verse::entity& Entity) const;
+
+		TSet<TWeakObjectPtr<const verse::entity>> DirtyEntities;
+		TSet<RowHandle> DirtyEntityRows;
+
+		// Actors standing in for a component until it presents itself, such as the camera's mesh.
+		TArray<TWeakObjectPtr<AActor>> NewBridgeActors;
+		TMap<TObjectKey<verse::entity>, TArray<TWeakObjectPtr<AActor>>> BridgeActorsPerEntity;
+		TMap<TObjectKey<AActor>, TObjectKey<verse::entity>> EntityPerBridgeActor;
+
+		// Entities using an ancestor's transform: moving one to another parent must also reconcile the transform it left.
+		TMap<TObjectKey<verse::entity>, RowHandle> TransformRowPerSharingEntity;
+
+		FTSTicker::FDelegateHandle TickHandle;
+		FDelegateHandle PostEngineInitHandle;
+		FDelegateHandle ActorAddedHandle;
+		FDelegateHandle ActorDeletedHandle;
+		bool bIsStarted = false;
+	};
+
+	void FDefaultComponentIconReconciler::Startup()
+	{
+		if (bIsStarted)
+		{
+			return;
+		}
+		bIsStarted = true;
+
+		TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FDefaultComponentIconReconciler::Tick));
+
+		if (GEngine != nullptr)
+		{
+			BindToEngine();
+		}
+		else
+		{
+			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDefaultComponentIconReconciler::BindToEngine);
+		}
+	}
+
+	void FDefaultComponentIconReconciler::Shutdown()
+	{
+		if (!bIsStarted)
+		{
+			return;
+		}
+		bIsStarted = false;
+
+		FTSTicker::RemoveTicker(TickHandle);
+		TickHandle.Reset();
+
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		PostEngineInitHandle.Reset();
+
+		if (GEngine != nullptr)
+		{
+			GEngine->OnLevelActorAdded().Remove(ActorAddedHandle);
+			GEngine->OnLevelActorDeleted().Remove(ActorDeletedHandle);
+		}
+		ActorAddedHandle.Reset();
+		ActorDeletedHandle.Reset();
+
+		DirtyEntities.Empty();
+		DirtyEntityRows.Empty();
+		NewBridgeActors.Empty();
+		BridgeActorsPerEntity.Empty();
+		EntityPerBridgeActor.Empty();
+		TransformRowPerSharingEntity.Empty();
+	}
+
+	void FDefaultComponentIconReconciler::MarkEntityDirty(const verse::entity* Entity)
+	{
+		if (ensure(IsInGameThread()) && Entity != nullptr)
+		{
+			DirtyEntities.Add(Entity);
+		}
+	}
+
+	void FDefaultComponentIconReconciler::MarkEntityRowDirty(RowHandle EntityRow)
+	{
+		if (ensure(IsInGameThread()) && EntityRow != InvalidRowHandle)
+		{
+			DirtyEntityRows.Add(EntityRow);
+		}
+	}
+
+	void FDefaultComponentIconReconciler::BindToEngine()
+	{
+		ActorAddedHandle = GEngine->OnLevelActorAdded().AddRaw(this, &FDefaultComponentIconReconciler::OnLevelActorAdded);
+		ActorDeletedHandle = GEngine->OnLevelActorDeleted().AddRaw(this, &FDefaultComponentIconReconciler::OnLevelActorDeleted);
+
+		for (TObjectIterator<AActor> ActorIt; ActorIt; ++ActorIt)
+		{
+			OnLevelActorAdded(*ActorIt);
+		}
+	}
+
+	void FDefaultComponentIconReconciler::OnLevelActorAdded(AActor* Actor)
+	{
+		// Queued: the actor is told which entity it stands in for only once spawned.
+		if (Actor != nullptr && Actor->GetClass()->ImplementsInterface(UForwardsSelectionToTypedElement::StaticClass()))
+		{
+			NewBridgeActors.Add(Actor);
+		}
+	}
+
+	void FDefaultComponentIconReconciler::OnLevelActorDeleted(AActor* Actor)
+	{
+		TObjectKey<verse::entity> EntityKey;
+		if (!EntityPerBridgeActor.RemoveAndCopyValue(Actor, EntityKey))
+		{
+			return;
+		}
+
+		if (TArray<TWeakObjectPtr<AActor>>* BridgeActors = BridgeActorsPerEntity.Find(EntityKey))
+		{
+			BridgeActors->RemoveAll([Actor](const TWeakObjectPtr<AActor>& BridgeActor)
+				{
+					return BridgeActor.Get() == Actor || !BridgeActor.IsValid();
+				});
+			if (BridgeActors->IsEmpty())
+			{
+				BridgeActorsPerEntity.Remove(EntityKey);
+			}
+		}
+
+		MarkEntityDirty(EntityKey.ResolveObjectPtr());
+	}
+
+	bool FDefaultComponentIconReconciler::Tick(float DeltaTime)
+	{
+		ResolveNewBridgeActors();
+
+		if (DirtyEntities.IsEmpty() && DirtyEntityRows.IsEmpty())
+		{
+			return true;
+		}
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		if (DataStorage == nullptr || Compatibility == nullptr)
+		{
+			DirtyEntities.Reset();
+			DirtyEntityRows.Reset();
+			return true;
+		}
+
+		for (const RowHandle EntityRow : DirtyEntityRows)
+		{
+			const FTypedElementUObjectColumn* ObjectColumn = DataStorage->IsRowAvailable(EntityRow)
+				? DataStorage->GetColumn<FTypedElementUObjectColumn>(EntityRow)
+				: nullptr;
+			MarkEntityDirty(ObjectColumn ? Cast<verse::entity>(ObjectColumn->Object.Get()) : nullptr);
+		}
+		DirtyEntityRows.Reset();
+
+		RemoveStaleKeys(BridgeActorsPerEntity);
+		RemoveStaleKeys(EntityPerBridgeActor);
+		RemoveStaleKeys(TransformRowPerSharingEntity);
+
+		// Entities sharing a transform reconcile it once.
+		TSet<RowHandle> TransformRows;
+		for (const TWeakObjectPtr<const verse::entity>& DirtyEntity : DirtyEntities)
+		{
+			if (const verse::entity* Entity = DirtyEntity.Get())
+			{
+				GatherTransformRows(*Compatibility, *Entity, TransformRows);
+			}
+		}
+		DirtyEntities.Reset();
+
+		for (const RowHandle TransformRow : TransformRows)
+		{
+			ReconcileTransformRow(*DataStorage, *Compatibility, TransformRow);
+		}
+
+		return true;
+	}
+
+	void FDefaultComponentIconReconciler::ResolveNewBridgeActors()
+	{
+		for (const TWeakObjectPtr<AActor>& NewBridgeActor : NewBridgeActors)
+		{
+			AActor* Actor = NewBridgeActor.Get();
+			const UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+			if (World == nullptr || World->IsGameWorld() || Actor->IsActorBeingDestroyed())
+			{
+				continue;
+			}
+
+			if (const verse::entity* Entity = ResolveBridgedEntity(*Actor))
+			{
+				const TObjectKey<verse::entity> EntityKey(Entity);
+				BridgeActorsPerEntity.FindOrAdd(EntityKey).AddUnique(Actor);
+				EntityPerBridgeActor.Add(Actor, EntityKey);
+				MarkEntityDirty(Entity);
+			}
+		}
+		NewBridgeActors.Reset();
+	}
+
+	void FDefaultComponentIconReconciler::GatherTransformRows(
+		const ICompatibilityProvider& Compatibility, const verse::entity& Entity, TSet<RowHandle>& OutTransformRows)
+	{
+		// Game worlds get no icon and can spawn entities at a high rate.
+		const UWorld* World = Entity.GetWorld();
+		if (World != nullptr && World->IsGameWorld())
+		{
+			return;
+		}
+
+		const verse::transform_component* Transform = UE::SceneGraphAPI::GetRelevantTransformComponent(&Entity);
+		const RowHandle TransformRow = Transform ? Compatibility.FindRowWithCompatibleObject(Transform) : InvalidRowHandle;
+		const bool bSharesTransform = Transform != nullptr && Transform->GetEntity() != &Entity;
+
+		const TObjectKey<verse::entity> EntityKey(&Entity);
+		RowHandle PreviousTransformRow = InvalidRowHandle;
+		if (bSharesTransform)
+		{
+			RowHandle& SharedTransformRow = TransformRowPerSharingEntity.FindOrAdd(EntityKey, TransformRow);
+			PreviousTransformRow = SharedTransformRow;
+			SharedTransformRow = TransformRow;
+		}
+		else
+		{
+			TransformRowPerSharingEntity.RemoveAndCopyValue(EntityKey, PreviousTransformRow);
+		}
+
+		for (const RowHandle Row : { TransformRow, PreviousTransformRow })
+		{
+			if (Row != InvalidRowHandle)
+			{
+				OutTransformRows.Add(Row);
+			}
+		}
+	}
+
+	void FDefaultComponentIconReconciler::ReconcileTransformRow(
+		ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility, RowHandle TransformRow) const
+	{
+		if (!DataStorage.IsRowAvailable(TransformRow))
+		{
+			return;
+		}
+
+		const FTypedElementUObjectColumn* ObjectColumn = DataStorage.GetColumn<FTypedElementUObjectColumn>(TransformRow);
+		const verse::transform_component* Transform = ObjectColumn ? Cast<verse::transform_component>(ObjectColumn->Object.Get()) : nullptr;
+		const verse::entity* Entity = Transform ? Transform->GetEntity() : nullptr;
+		UWorld* World = Entity ? Entity->GetWorld() : nullptr;
+
+		// The topmost simulation and level entities are not shown to the user.
+		const bool bIsDesired = World != nullptr
+			&& !World->IsGameWorld()
+			&& !UE::SceneGraphUtil::IsTopRootEntityInWorld(Entity)
+			&& !HasEditorVisual(DataStorage, Compatibility, *Transform, *Entity);
+		const bool bHasDefaultIcon = DataStorage.HasColumns<FEntityDefaultComponentIconTag>(TransformRow);
+		if (bIsDesired && !bHasDefaultIcon)
+		{
+			static const FComponentIconVisualizerParams DefaultIconParams = MakeDefaultIconParams();
+
+			// UVisualizerTool matches visualizers to its world through this column.
+			if (!DataStorage.HasColumns<FTypedElementWorldColumn>(TransformRow))
+			{
+				DataStorage.AddColumn(TransformRow, FTypedElementWorldColumn{ .World = World });
+			}
+			DataStorage.AddColumn(TransformRow, FITFPersistentVisualizerColumn{ .Visualizer = MakeComponentIconVisualizer(TransformRow, DefaultIconParams) });
+			DataStorage.AddColumn<FEntityDefaultComponentIconTag>(TransformRow);
+		}
+		else if (!bIsDesired && bHasDefaultIcon)
+		{
+			DataStorage.RemoveColumn<FITFPersistentVisualizerColumn>(TransformRow);
+			DataStorage.RemoveColumn<FEntityDefaultComponentIconTag>(TransformRow);
+		}
+	}
+
+	bool FDefaultComponentIconReconciler::HasEditorVisual(const ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility,
+		const verse::transform_component& Transform, const verse::entity& Entity) const
+	{
+		if (HasVisibleBridgeActor(Entity))
+		{
+			return true;
+		}
+
+		bool bHasVisual = false;
+		FForEachEntityComponentHelper::ForEachComponent(TNotNull<const verse::entity*>(&Entity),
+			[&DataStorage, &Compatibility, &bHasVisual](TNotNull<const verse::component*> Component)
+			{
+				// Class level: asking a component for its bounds calls into Verse.
+				bHasVisual = Component->GetClass()->ImplementsInterface(verse::bounded::StaticClass());
+				if (!bHasVisual)
+				{
+					// A provider's icon, as opposed to the default one.
+					const RowHandle ComponentRow = Compatibility.FindRowWithCompatibleObject(&*Component);
+					bHasVisual = DataStorage.IsRowAvailable(ComponentRow)
+						&& DataStorage.HasColumns<FITFPersistentVisualizerColumn>(ComponentRow)
+						&& !DataStorage.HasColumns<FEntityDefaultComponentIconTag>(ComponentRow);
+				}
+				return !bHasVisual;
+			});
+		if (bHasVisual)
+		{
+			return true;
+		}
+
+		FForEachEntityHelper::ForEachEntity(TNotNull<const verse::entity*>(&Entity),
+			[this, &DataStorage, &Compatibility, &Transform, &bHasVisual](TNotNull<const verse::entity*> Child)
+			{
+				// A child with a transform component of its own is reconciled separately.
+				bHasVisual = UE::SceneGraphAPI::GetRelevantTransformComponent(Child) == &Transform
+					&& HasEditorVisual(DataStorage, Compatibility, Transform, *Child);
+				return !bHasVisual;
+			});
+		return bHasVisual;
+	}
+
+	bool FDefaultComponentIconReconciler::HasVisibleBridgeActor(const verse::entity& Entity) const
+	{
+		const TArray<TWeakObjectPtr<AActor>>* BridgeActors = BridgeActorsPerEntity.Find(TObjectKey<verse::entity>(&Entity));
+		return BridgeActors != nullptr && BridgeActors->ContainsByPredicate([](const TWeakObjectPtr<AActor>& BridgeActor)
+			{
+				const AActor* Actor = BridgeActor.Get();
+				return Actor != nullptr && !Actor->IsActorBeingDestroyed() && HasEditorVisiblePrimitive(*Actor);
+			});
+	}
+
+	FDefaultComponentIconReconciler& GetReconciler()
+	{
+		static FDefaultComponentIconReconciler Reconciler;
+		return Reconciler;
+	}
+}
+
+void StartupDefaultComponentIcons()
+{
+	DefaultComponentIconLocals::GetReconciler().Startup();
+}
+
+void ShutdownDefaultComponentIcons()
+{
+	DefaultComponentIconLocals::GetReconciler().Shutdown();
+}
+
+void MarkDefaultComponentIconDirty(const verse::entity* Entity)
+{
+	DefaultComponentIconLocals::GetReconciler().MarkEntityDirty(Entity);
+}
+
+void MarkDefaultComponentIconDirtyForRow(UE::Editor::DataStorage::RowHandle EntityRow)
+{
+	DefaultComponentIconLocals::GetReconciler().MarkEntityRowDirty(EntityRow);
+}
+
+} // namespace UE::InteractiveVisualizers::Entity

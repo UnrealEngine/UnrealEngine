@@ -5,6 +5,9 @@
 #include "EditorShowFlags.h"
 #include "HAL/PlatformCrt.h"
 
+// Defined in EditorShowFlags.cpp.
+bool ShouldFlagsInGroupKeepDeclarationOrder(EShowFlagGroup InGroup);
+
 namespace
 {
 	inline bool FlagGroupExistsInArray(const TArray<EShowFlagGroup>& Array, const FShowFlagData& Flag)
@@ -53,6 +56,19 @@ void FShowFlagFilter::RebuildIndexArray() const
 		}
 
 		AllowedFlagIndices[Flag.Group].Add(Index);
+	}
+
+	// GetShowFlagMenuItems sorts once: custom flags registered later come last.
+	for (int32 GroupIndex = 0; GroupIndex < SFG_Max; ++GroupIndex)
+	{
+		const EShowFlagGroup Group = static_cast<EShowFlagGroup>(GroupIndex);
+		if (!ShouldFlagsInGroupKeepDeclarationOrder(Group))
+		{
+			AllowedFlagIndices[Group].StableSort([&AllShowFlags](const uint32 A, const uint32 B)
+			{
+				return AllShowFlags[A].DisplayName.ToString() < AllShowFlags[B].DisplayName.ToString();
+			});
+		}
 	}
 }
 

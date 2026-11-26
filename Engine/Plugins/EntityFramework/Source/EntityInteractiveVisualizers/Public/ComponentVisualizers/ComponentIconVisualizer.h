@@ -5,6 +5,7 @@
 #include "DataStorage/Handles.h"
 #include "Math/Color.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
 
 namespace UE::InteractiveVisualizers
@@ -23,6 +24,12 @@ struct FComponentIconVisualizerParams
 	FLinearColor Color = FLinearColor::White;
 
 	float WorldSize = 32.0f;
+
+	/** Draws only in views with the Entity Icons show flag on. */
+	bool bUseEntityIconsShowFlag = false;
+
+	/** Sprites show category hiding the icon, as FSpriteCategoryInfo::Category on an actor sprite. None: no category. */
+	FName SpriteCategory;
 };
 
 /** Makes a visualizer drawing an editor sprite-like icon at the component's entity. Clicking it selects the entity. */

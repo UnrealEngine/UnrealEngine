@@ -5,15 +5,20 @@
 #include "Columns/EntityIdentificationColumns.h"
 #include "Component.h"
 #include "ComponentVisualizerProviderRegistry.h"
+#include "ComponentVisualizers/DefaultComponentIcon.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Engine/World.h"
 #include "Entity.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "HAL/IConsoleManager.h"
 #include "SceneGraphMassCVarNames.h"
+#include "SceneGraphUtil.h"
+#include "TransformEntityComponent.h"
 #include "VisualizerColumns.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ComponentVisualizerFactory)
@@ -37,6 +42,21 @@ namespace ComponentVisualizerFactoryLocals
 
 		TArray<verse::component*> Components;
 		FComponentVisualizerProviderRegistry::Get().GatherImpliedComponents(SelectedObject, Components);
+
+		// The default icon sits on a transform component, which no provider gathers.
+		if (verse::transform_component* const SelectedTransform = Cast<verse::transform_component>(SelectedObject))
+		{
+			Components.Add(SelectedTransform);
+		}
+		else if (verse::entity* const SelectedEntity = Cast<verse::entity>(SelectedObject))
+		{
+			UE::SceneGraphUtil::ForEachComponentInSubtreeOfType<verse::transform_component>(SelectedEntity,
+				[&Components](TNotNull<verse::transform_component*> Transform)
+				{
+					Components.Add(Transform);
+					return true;
+				});
+		}
 
 		for (verse::component* const Component : Components)
 		{
@@ -125,6 +145,8 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 		return;
 	}
 
+	StartupDefaultComponentIcons();
+
 	// On component creation: flag the row dirty.
 	DataStorage.RegisterQuery(
 		Select(
@@ -182,6 +204,9 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 					{
 						bWorldColumnEnsured = true;
 						Context.AddColumn(Row, FITFPersistentVisualizerColumn{ .Visualizer = PersistentVisualizer });
+
+						// A provider's icon replaces the default one.
+						MarkDefaultComponentIconDirty(Component->GetEntity());
 					}
 				}
 
@@ -219,5 +244,47 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 			})
 		.Where()
 			.All<FEntityComponentVisualizerReconcileTag>()
+		.Compile());
+
+	// New rows carry the sync tag, and so do the rows of an entity that is initialized again after an edit.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Mark default component icon dirty on sync from world"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				const UObject* const Object = ObjectColumn.Object.Get();
+				const verse::component* const Component = Cast<verse::component>(Object);
+				MarkDefaultComponentIconDirty(Component ? Component->GetEntity() : Cast<verse::entity>(Object));
+			})
+		.Where()
+			.All<FTypedElementSyncFromWorldTag>()
+			.Any<FEntityTag, FEntityComponentTag>()
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Mark default component icon dirty on persistent visualizer removal"),
+			FObserver::OnRemove<FITFPersistentVisualizerColumn>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				const verse::component* const Component = Cast<verse::component>(ObjectColumn.Object.Get());
+				MarkDefaultComponentIconDirty(Component ? Component->GetEntity() : nullptr);
+			})
+		.Where()
+			.All<FEntityComponentTag>()
+		.Compile());
+
+	// The removed component may already be detached, so its entity is found through the row hierarchy.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Mark default component icon dirty on component removal"),
+			FObserver::OnRemove<FEntityComponentTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle ComponentRow)
+			{
+				MarkDefaultComponentIconDirtyForRow(Context.GetParentRow(ComponentRow));
+			})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 		.Compile());
 }
