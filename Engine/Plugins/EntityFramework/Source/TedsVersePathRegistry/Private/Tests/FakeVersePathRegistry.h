@@ -92,7 +92,7 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 		FPathHandle AllocateHandle();
 		FEntry& FindEntryChecked(FStringView Path);
 		FPathData MakePathData(const FEntry& Entry) const;
-		void ResolveAll(const TArray<FString>& Paths, TArray<FPathHandle>& OutHandles) const;
+		static void AddScopeAccessPaths(const TArray<FString>& Paths, TArray<UE::VersePathRegistry::FScopeAccessPath>& OutScopes);
 
 		TMap<FString, FEntry> Entries;
 		TMap<FPathHandle, FString> HandleToPath;

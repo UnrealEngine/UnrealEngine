@@ -9,10 +9,12 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/Optional.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/VersePath.h"
 #include "Serialization/CustomVersion.h"
@@ -197,22 +199,24 @@ public:
 	void RunUnresolvedReferenceReRegisterNotSpuriousUpdateTests();
 	void RunUnresolvedReferenceResolvedByLaterBuilderInBatchTests();
 
-	// Culling survivors, references, and slot reuse.
+	// Culling, references, and slot reuse.
 	void RunCulledChildTests();
 	void RunStaleReferenceAfterCullTests();
+	void RunCulledSuperClearedOnReconciledSubclassTests();
+	void RunStaleReferenceReportTests();
+	void RunFreedSlotDropsScopeGrantsTests();
+	void RunScopeGrantFollowsModulePathTests();
 	void RunReusedSlotReferenceAliasTests();
 	void RunStaleChildIndexAfterModuleCullTests();
 	void RunCulledModuleRedefinedAsNonModuleKeptTests();
 	void RunCulledSharedModuleUnderNonModuleTests();
 	void RunEmptyReRegisterClearsPackageRootsTests();
-	void RunCullReportsAffectedSurvivorsUpdatedTests();
 
 	// Reparent, move between packages, and registry roots.
 	void RunMoveBetweenPackagesKeepsHandlesTests();
 	void RunMoveBetweenPackagesKeepsReferencesTests();
 	void RunSameBatchReparentDetachesOldEdgeTests();
 	void RunSentinelParentReRootedInBatchTests();
-	void RunOrphanedSurvivorAddedToRootsTests();
 	void RunReparentedRootNotDuplicatedInRootsTests();
 
 	// Class super and kind-change edges.
@@ -223,7 +227,6 @@ public:
 	// EpicInternalScope propagation across reparent/cull (security).
 	void RunEpicInternalScopeReparentPropagationTests();
 	void RunEpicInternalScopeReparentCrossPackageTests();
-	void RunEpicInternalScopeCulledRootSharedSurvivorTests();
 
 	// Shared initial registration used by RunHandleStabilityTests / RunUpdatedPathsAccuracyTests / RunCulledChildTests.
 	static void RegisterOrgClassData1(UE::VersePathRegistry::FVersePathRegistry& Registry,
@@ -1633,7 +1636,7 @@ void FVersePathRegistryTestsBase::RunDerivedDataParityTests()
 	//                                               module/scope changes because its ancestor's kind changed).
 	//   (d) change a path's parent (move subtree)-> UpdatedHandles (moved node) + AddedHandles (new parent): descendants'
 	//                                               baked module changes even though they are themselves unchanged.
-	//   (e) cull a subtree                       -> RemovedHandlesToPath non-empty (culled indices baked to Null).
+	//   (e) cull a subtree                       -> RemovedHandlesToPath non-empty (only the remaining paths are re-checked).
 	//
 	// A fresh registry per case keeps each affected-set in isolation so a parity failure points at exactly one path.
 
@@ -1715,8 +1718,8 @@ void FVersePathRegistryTestsBase::RunDerivedDataParityTests()
 		CheckParity(Reg);
 	}
 
-	// (e) Re-register omitting the whole class-C subtree (C, d, f are culled). The culled indices must be baked to Null
-	// and every surviving live index must still match its raw walk.
+	// (e) Re-register omitting the whole class-C subtree (C, d, f are culled). Every remaining live index must still match
+	// its raw walk.
 	{
 		FVersePathRegistry Reg;
 		FRegistryBuilder B0(TEXT("Evolve"));
@@ -1733,65 +1736,6 @@ void FVersePathRegistryTestsBase::RunDerivedDataParityTests()
 		Add(B1, "/e/A/other", "/e/A", EPathKind::Data);
 		Reg.RegisterPackagePaths(B1);
 		CheckParity(Reg);
-	}
-
-	// (f) Reference-counted-module orphan survivor. This is the one path through a cull that mutates a survivor that is
-	// neither added nor updated: a shared module can outlive a freed ancestor. It is why a cull must take the full bake.
-	//   - P1 registers modules /A and /A/B.
-	//   - P2 registers /A/B (as a module, parent /A) plus a class /A/B/C under it. Now /A is referenced only by {P1} while
-	//     /A/B is referenced by {P1, P2}.
-	//   - Re-registering P1 as an empty builder culls P1's contributions: /A loses its last referencer and is removed, but
-	//     /A/B survives (P2 still references it) with its parent handle now pointing at the freed /A slot.
-	// The crux: parity (baked == raw) must still hold for every live index -- in particular the orphaned survivor /A/B,
-	// whose scope-class/interface raw walk steps onto the freed /A -- and access checks on the survivor must still work.
-	// In practice this can't happen due to how compilation works, however we should ensure the registry is resilient 
-	// to this case out of caution.
-	{
-		FVersePathRegistry Reg;
-
-		FRegistryBuilder P1(TEXT("OrphanP1"));
-		Add(P1, "/A", nullptr, EPathKind::Module);
-		Add(P1, "/A/B", "/A", EPathKind::Module);
-		Reg.RegisterPackagePaths(P1);
-		CheckParity(Reg);
-
-		FRegistryBuilder P2(TEXT("OrphanP2"));
-		Add(P2, "/A/B", "/A", EPathKind::Module);
-		{
-			// A constructable public class under /A/B so CanRead/CanConstruct have something meaningful to resolve.
-			FRegistryBuilder::FPathDesc Desc;
-			Desc.Path = FStrongVersePath("/A/B/C");
-			Desc.Parent = FStrongVersePath("/A/B");
-			Desc.Kind = EPathKind::Class;
-			Desc.ReadAccess = EAccess::Public;
-			Desc.ConstructorAccess = EAccess::Public;
-			TestTrue(TEXT("orphan class registers"), P2.RegisterPath(Desc));
-		}
-		Reg.RegisterPackagePaths(P2);
-		CheckParity(Reg);
-
-		const FPathHandle H_AB = Reg.FindPath(FStrongVersePath("/A/B"));
-		const FPathHandle H_C = Reg.FindPath(FStrongVersePath("/A/B/C"));
-		TestFalse("/A/B registered", H_AB.IsNull());
-		TestFalse("/A/B/C registered", H_C.IsNull());
-
-		// Re-register P1 empty -> culls /A (last referencer) and recurses; /A/B survives via P2's reference.
-		FRegistryBuilder P1Empty(TEXT("OrphanP1"));
-		Reg.RegisterPackagePaths(P1Empty);
-
-		// /A is gone; /A/B and /A/B/C survive as an orphaned subtree whose top module's parent handle is now freed.
-		TestTrue(TEXT("/A culled (last referencer removed)"), Reg.FindPath(FStrongVersePath("/A")).IsNull());
-		TestFalse(TEXT("/A/B survives the cull"), Reg.FindPath(FStrongVersePath("/A/B")).IsNull());
-		TestFalse(TEXT("/A/B/C survives the cull"), Reg.FindPath(FStrongVersePath("/A/B/C")).IsNull());
-
-		// The crux assertion: baked == raw for every live index after the orphan-producing cull.
-		CheckParity(Reg);
-
-		// Access checks on the orphaned survivor still resolve correctly.
-		TestTrue(TEXT("orphan module can read its own public class"),
-			Reg.CanRead(FStrongVersePath("/A/B"), FStrongVersePath("/A/B/C")));
-		TestTrue(TEXT("orphan module can construct its own public class"),
-			Reg.CanConstruct(FStrongVersePath("/A/B"), FStrongVersePath("/A/B/C")));
 	}
 }
 
@@ -1933,7 +1877,7 @@ void FVersePathRegistryTestsBase::RunAncestorParityTests()
 		CheckAncestorParity(Registry);
 	}
 
-	// Mutation 3: cull -- re-register omitting the /verse.org/M/Q subtree (RemovedHandlesToPath non-empty -> full bake).
+	// Mutation 3: cull -- re-register omitting the /verse.org/M/Q subtree (RemovedHandlesToPath non-empty).
 	{
 		FRegistryBuilder B(TEXT("AncestorPkg"));
 		Add(B, "/verse.org", nullptr, EPathKind::Module);
@@ -1943,58 +1887,6 @@ void FVersePathRegistryTestsBase::RunAncestorParityTests()
 		Add(B, "/verse.org/N2/P/Base", "/verse.org/N2/P", EPathKind::Class);
 		Registry.RegisterPackagePaths(B);
 		CheckAncestorParity(Registry);
-	}
-
-	// Mutation 4 is a reference-counted-module cull survivor, covering the O(1) interval test on a subtree whose top module
-	// lost its parent to a cull. When P1 re-registers empty, /A is freed while /A/B and /A/B/C survive via P2 and /A/B is
-	// re-rooted. With a disjoint /X tree, a false cross-tree interval overlap (the survivor's interval wrongly
-	// nesting with a main-forest node) would fail the all-ordered-pairs parity below.
-	{
-		FVersePathRegistry Reg;
-
-		FRegistryBuilder Other(TEXT("OtherPkg"));
-		Add(Other, "/X", nullptr, EPathKind::Module);
-		Add(Other, "/X/Y", "/X", EPathKind::Module);
-		Add(Other, "/X/Y/Z", "/X/Y", EPathKind::Module);
-		Reg.RegisterPackagePaths(Other);
-
-		FRegistryBuilder P1(TEXT("OrphanP1"));
-		Add(P1, "/A", nullptr, EPathKind::Module);
-		Add(P1, "/A/B", "/A", EPathKind::Module);
-		Reg.RegisterPackagePaths(P1);
-
-		FRegistryBuilder P2(TEXT("OrphanP2"));
-		Add(P2, "/A/B", "/A", EPathKind::Module);
-		Add(P2, "/A/B/C", "/A/B", EPathKind::Class);
-		Reg.RegisterPackagePaths(P2);
-
-		FRegistryBuilder P1Empty(TEXT("OrphanP1"));
-		Reg.RegisterPackagePaths(P1Empty);
-		TestTrue(TEXT("/A culled (last referencer removed)"), Reg.FindPath(FStrongVersePath("/A")).IsNull());
-		TestFalse(TEXT("/A/B survives the cull"), Reg.FindPath(FStrongVersePath("/A/B")).IsNull());
-		TestFalse(TEXT("/A/B/C survives the cull"), Reg.FindPath(FStrongVersePath("/A/B/C")).IsNull());
-
-		// All-ordered-pairs parity (raw == independent oracle == rebuilt interval) over the orphan + disjoint tree. The
-		// pairs spanning the orphan and the /X tree exercise the interval test across the orphan-sweep boundary.
-		CheckAncestorParity(Reg);
-
-		// Explicit cross-tree disjointness controls. The cull fixup nulls /A/B's parent, so the module interval labels stay
-		// valid and answer these via the O(1) interval test.
-		// IsModuleSameOrChildOfNoLock(Ctx, Tgt) is "Tgt is ancestor-or-equal of Ctx".
-		TestTrue(TEXT("labels valid for cross-tree check"), Reg.bIntervalLabelsValid);
-		const uint32 OrphanTop = Reg.FindPath(FStrongVersePath("/A/B")).Index;
-		const uint32 OrphanChild = Reg.FindPath(FStrongVersePath("/A/B/C")).Index;
-		TestTrue(TEXT("reconcile nulls the culled parent, so /A/B is a clean root"), Reg.PathDatas[OrphanTop].Parent.IsNull());
-		const uint32 OtherMid = Reg.FindPath(FStrongVersePath("/X/Y")).Index;
-		const uint32 OtherLeaf = Reg.FindPath(FStrongVersePath("/X/Y/Z")).Index;
-		// No ancestry across the two trees in either direction (a false interval overlap would make one of these true).
-		TestFalse(TEXT("orphan top not ancestor of /X leaf"), Reg.IsModuleSameOrChildOfNoLock(OtherLeaf, OrphanTop));
-		TestFalse(TEXT("/X mid not ancestor of orphan child"), Reg.IsModuleSameOrChildOfNoLock(OrphanChild, OtherMid));
-		TestFalse(TEXT("orphan child not ancestor of /X mid"), Reg.IsModuleSameOrChildOfNoLock(OtherMid, OrphanChild));
-		TestFalse(TEXT("/X leaf not ancestor of orphan top"), Reg.IsModuleSameOrChildOfNoLock(OrphanTop, OtherLeaf));
-		// Positive controls INSIDE the orphan tree: the interval must still nest the orphan's own subtree correctly.
-		TestTrue(TEXT("orphan top is ancestor-or-equal of its child"), Reg.IsModuleSameOrChildOfNoLock(OrphanChild, OrphanTop));
-		TestTrue(TEXT("orphan child same-or-child of itself"), Reg.IsModuleSameOrChildOfNoLock(OrphanChild, OrphanChild));
 	}
 }
 
@@ -2139,7 +2031,7 @@ void FVersePathRegistryTestsBase::RunClassAncestorParityTests()
 		CheckClassAncestorParity(Registry);
 	}
 
-	// Mutation 3: cull a leaf subclass (D) by re-registering without it (RemovedHandlesToPath non-empty -> full bake).
+	// Mutation 3: cull a leaf subclass (D) by re-registering without it (RemovedHandlesToPath non-empty).
 	{
 		FRegistryBuilder B(TEXT("ClassAncestorPkg"));
 		Add(B, "/verse.org", nullptr, EPathKind::Module);
@@ -2158,52 +2050,6 @@ void FVersePathRegistryTestsBase::RunClassAncestorParityTests()
 		PopulateClasses(B);
 		Registry.RegisterPackagePaths(B);
 		CheckClassAncestorParity(Registry);
-	}
-
-	// Mutation 5: orphan topology -- a class whose super was culled. P1 owns module /A and class /A/Base. P2 also
-	// references module /A (reference counted) and adds class /A/Sub deriving from /A/Base. Re-registering P1 empty removes
-	// the P1-owned class /A/Base (classes are not reference counted) while /A (P2 still references it) and /A/Sub survive.
-	// The cull's reference fixup nulls /A/Sub's now-dangling ClassSuper, so /A/Sub becomes a clean class-forest root. A
-	// second independent package provides a disjoint class tree /X/K <- /X/L so a false cross-tree interval overlap fails.
-	{
-		FVersePathRegistry Reg;
-
-		FRegistryBuilder Other(TEXT("ClassOtherPkg"));
-		Add(Other, "/X", nullptr, EPathKind::Module);
-		Add(Other, "/X/K", "/X", EPathKind::Class);
-		Add(Other, "/X/L", "/X", EPathKind::Class, FStrongVersePath("/X/K"));
-		Reg.RegisterPackagePaths(Other);
-
-		FRegistryBuilder P1(TEXT("ClassOrphanP1"));
-		Add(P1, "/A", nullptr, EPathKind::Module);
-		Add(P1, "/A/Base", "/A", EPathKind::Class);
-		Reg.RegisterPackagePaths(P1);
-
-		FRegistryBuilder P2(TEXT("ClassOrphanP2"));
-		Add(P2, "/A", nullptr, EPathKind::Module);
-		Add(P2, "/A/Sub", "/A", EPathKind::Class, FStrongVersePath("/A/Base"));
-		Reg.RegisterPackagePaths(P2);
-
-		// Re-register P1 empty -> /A/Base is culled; /A and /A/Sub survive, /A/Sub's super nulled by the fixup.
-		FRegistryBuilder P1Empty(TEXT("ClassOrphanP1"));
-		Reg.RegisterPackagePaths(P1Empty);
-		TestTrue(TEXT("/A/Base culled"), Reg.FindPath(FStrongVersePath("/A/Base")).IsNull());
-		TestFalse(TEXT("/A/Sub survives the cull"), Reg.FindPath(FStrongVersePath("/A/Sub")).IsNull());
-
-		CheckClassAncestorParity(Reg);
-
-		// Explicit cross-tree disjointness controls in the valid (rebuilt) state so the interval path is what answers.
-		TestTrue(TEXT("labels valid for cross-tree class interval check"), Reg.bIntervalLabelsValid);
-		const uint32 OrphanSub = Reg.FindPath(FStrongVersePath("/A/Sub")).Index;
-		const uint32 OtherBase = Reg.FindPath(FStrongVersePath("/X/K")).Index;
-		const uint32 OtherDerived = Reg.FindPath(FStrongVersePath("/X/L")).Index;
-		// No super-ancestry across the two class trees in either direction.
-		TestFalse(TEXT("/X/K not super of orphan sub"), Reg.IsClassNoLock(OrphanSub, OtherBase));
-		TestFalse(TEXT("orphan sub not super of /X/L"), Reg.IsClassNoLock(OtherDerived, OrphanSub));
-		// Positive controls: the orphan is same-or-child of itself; /X/K is a super-ancestor of /X/L.
-		TestTrue(TEXT("orphan sub same-or-child of itself"), Reg.IsClassNoLock(OrphanSub, OrphanSub));
-		TestTrue(TEXT("/X/K is super-ancestor-or-equal of /X/L"), Reg.IsClassNoLock(OtherDerived, OtherBase));
-		TestFalse(TEXT("/X/L is not super-ancestor of /X/K"), Reg.IsClassNoLock(OtherBase, OtherDerived));
 	}
 }
 
@@ -2408,7 +2254,7 @@ void FVersePathRegistryTestsBase::RunScopedAncestorParityTests()
 	}
 
 	// Mutation (cull): re-register omitting the whole /g/Ctor subtree (K, inner, x, and the reparented A/m) -> those
-	// indices are freed and their baked flags cleared; surviving live indices must still match the raw walk.
+	// indices are freed, and every remaining live index must still match the raw walk.
 	{
 		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
 		Add(B, "/g", nullptr, EPathKind::Module);
@@ -3988,7 +3834,7 @@ void FVersePathRegistryTestsBase::RunMultiBuilderConflictingDescriptorTests()
 		TestTrue(TEXT("/M read access is Scoped (last-writer)"), MData.ReadAccess == EAccess::Scoped);
 		if (TestEqual(TEXT("/M scopes exactly one path (references match the winning descriptor)"), MData.ReadScopeAccessPaths.Num(), 1))
 		{
-			TestTrue(TEXT("/M's scope resolves to /N"), MData.ReadScopeAccessPaths[0] == H_N);
+			TestTrue(TEXT("/M's scope names /N"), MData.ReadScopeAccessPaths[0].Path == N);
 		}
 	}
 }
@@ -4036,7 +3882,8 @@ void FVersePathRegistryTestsBase::RunDuplicateScopeListDetectedTests()
 	FPathData MData;
 	if (TestTrue(TEXT("/root/M readable"), Registry.TryGetPathData(M, MData)))
 	{
-		TestTrue(TEXT("/root/M's scope now includes /B (the B grant was installed)"), MData.ReadScopeAccessPaths.Contains(H_B));
+		TestTrue(TEXT("/root/M's scope now includes /B (the B grant was installed)"), MData.ReadScopeAccessPaths.ContainsByPredicate(
+			[&B](const FScopeAccessPath& Scope) { return Scope.Path == B; }));
 	}
 }
 
@@ -4086,8 +3933,8 @@ void FVersePathRegistryTestsBase::RunUnresolvedReferenceReRegisterNotSpuriousUpd
 	using namespace UE::VersePathRegistry;
 	using namespace UE::Core;
 
-	// The fixup nulls an unresolvable Parent or ClassSuper and drops unresolvable Interfaces and scope entries. An identical
-	// re-registration must compare against that resolved form, or every re-register reports the path updated and
+	// The fixup nulls an unresolvable Parent or ClassSuper and drops unresolvable Interfaces, and keeps scope entries by path.
+	// An identical re-registration must compare against that stored form, or every re-register reports the path updated and
 	// invalidates the interval labels.
 	const FStrongVersePath X("/X");
 	const FStrongVersePath C("/X/C");
@@ -4116,8 +3963,7 @@ void FVersePathRegistryTestsBase::RunUnresolvedReferenceReRegisterNotSpuriousUpd
 	Warnings.TestCaptured(TEXT("first registration warns about each unregistered reference"), {
 		TEXT("'/X' has Parent path '/external/unregistered'"),
 		TEXT("'/X/C' has ClassSuper path '/external/Base'"),
-		TEXT("'/X/C' has Interface path '/external/Iface'"),
-		TEXT("'/X/S' has ReadScopeAccess path '/external/scope'") });
+		TEXT("'/X/C' has Interface path '/external/Iface'") });
 	const FPathHandle H_X = Registry.FindPath(X);
 
 	{
@@ -4133,9 +3979,10 @@ void FVersePathRegistryTestsBase::RunUnresolvedReferenceReRegisterNotSpuriousUpd
 		}
 		if (TestTrue(TEXT("/X/S readable"), Registry.TryGetPathData(S, SData)))
 		{
-			if (TestEqual(TEXT("/X/S keeps only its resolvable scope entry"), SData.ReadScopeAccessPaths.Num(), 1))
+			if (TestEqual(TEXT("/X/S keeps both scope entries by path"), SData.ReadScopeAccessPaths.Num(), 2))
 			{
-				TestTrue(TEXT("/X/S's resolvable scope entry is /X"), SData.ReadScopeAccessPaths[0] == H_X);
+				TestTrue(TEXT("/X/S's first scope entry is /X"), SData.ReadScopeAccessPaths[0].Path == X);
+				TestTrue(TEXT("/X/S's second scope entry is the unregistered /external/scope"), SData.ReadScopeAccessPaths[1].Path == ExtScope);
 			}
 		}
 	}
@@ -4150,6 +3997,7 @@ void FVersePathRegistryTestsBase::RunUnresolvedReferenceReRegisterNotSpuriousUpd
 	TestEqual(TEXT("no paths updated on identical re-register with unresolved references"), Events.UpdatedPaths.Num(), 0);
 	TestEqual(TEXT("no paths removed on identical re-register with unresolved references"), Events.RemovedPaths.Num(), 0);
 	TestTrue(TEXT("interval labels remain valid after the no-op re-register"), Registry.bIntervalLabelsValid);
+	TestFalse(TEXT("/X with an unregistered parent is still not a registry root"), Registry.Roots.Contains(H_X.Index));
 }
 
 void FVersePathRegistryTestsBase::RunUnresolvedReferenceResolvedByLaterBuilderInBatchTests()
@@ -4158,7 +4006,8 @@ void FVersePathRegistryTestsBase::RunUnresolvedReferenceResolvedByLaterBuilderIn
 	using namespace UE::Core;
 
 	// A reference that is unregistered when its path is reconciled but registered by a later builder in the same batch must
-	// still count as changed so the fixup resolves it. Matching only against the current registry would leave it null.
+	// still count as changed so the fixup resolves it. Matching only against the current registry would leave it null. A scope
+	// grant is stored by path, so /X/S is unchanged and its grant applies as soon as /E is registered.
 	const FStrongVersePath X("/X");
 	const FStrongVersePath C("/X/C");
 	const FStrongVersePath S("/X/S");
@@ -4184,11 +4033,11 @@ void FVersePathRegistryTestsBase::RunUnresolvedReferenceResolvedByLaterBuilderIn
 	}
 	Warnings.TestCaptured(TEXT("P registered alone warns about each path Q registers later"), {
 		TEXT("'/X' has Parent path '/E'"),
-		TEXT("'/X/C' has ClassSuper path '/E/Base'"),
-		TEXT("'/X/S' has ReadScopeAccess path '/E'") });
+		TEXT("'/X/C' has ClassSuper path '/E/Base'") });
 	const FPathHandle H_X = Registry.FindPath(X);
 	const FPathHandle H_C = Registry.FindPath(C);
 	const FPathHandle H_S = Registry.FindPath(S);
+	TestFalse(TEXT("/X with an unregistered parent is not a registry root"), Registry.Roots.Contains(H_X.Index));
 
 	// P must be reconciled before Q registers the paths it references.
 	FRegistryBuilder PBuilder(TEXT("P"));
@@ -4218,14 +4067,15 @@ void FVersePathRegistryTestsBase::RunUnresolvedReferenceResolvedByLaterBuilderIn
 	}
 	if (TestTrue(TEXT("/X/S readable"), Registry.TryGetPathData(S, SData)))
 	{
-		if (TestEqual(TEXT("/X/S's scope entry resolved"), SData.ReadScopeAccessPaths.Num(), 1))
+		if (TestEqual(TEXT("/X/S keeps its scope entry"), SData.ReadScopeAccessPaths.Num(), 1))
 		{
-			TestTrue(TEXT("/X/S's scope entry is /E"), SData.ReadScopeAccessPaths[0] == H_E);
+			TestTrue(TEXT("/X/S's scope entry is /E"), SData.ReadScopeAccessPaths[0].Path == E);
 		}
 	}
 	TestTrue(TEXT("/X reported updated"), Events.UpdatedPaths.Contains(H_X));
 	TestTrue(TEXT("/X/C reported updated"), Events.UpdatedPaths.Contains(H_C));
-	TestTrue(TEXT("/X/S reported updated"), Events.UpdatedPaths.Contains(H_S));
+	TestFalse(TEXT("/X/S not reported updated, since its scope grant is stored by path"), Events.UpdatedPaths.Contains(H_S));
+	TestTrue(TEXT("/E reads /X/S through the grant registered before /E"), Registry.CanRead(E, S));
 	TestFalse(TEXT("/X no longer a registry root"), Registry.Roots.Contains(H_X.Index));
 
 	Registry.RebuildIntervalLabelsNoLock();
@@ -4233,7 +4083,7 @@ void FVersePathRegistryTestsBase::RunUnresolvedReferenceResolvedByLaterBuilderIn
 }
 
 // =====================================================================================================
-// Culling survivors, references, and slot reuse
+// Culling, references, and slot reuse
 // =====================================================================================================
 
 void FVersePathRegistryTestsBase::RunCulledChildTests()
@@ -4276,13 +4126,13 @@ void FVersePathRegistryTestsBase::RunStaleReferenceAfterCullTests()
 	using namespace UE::VersePathRegistry;
 	using namespace UE::Core;
 
-	// A surviving path that still names a culled path in a reference list must have that stale handle cleared. Otherwise,
-	// once the culled slot is reused in the same Append, the reference silently aliases a different path (access checks
-	// dereference by raw index, ignoring generation).
+	// A surviving path whose scope grant names a culled module keeps the grant by path. Once the culled slot is reused in the
+	// same Append, the grant's cached handle is stale and must not grant the slot's new occupant. NewMod is outside /M2, so it
+	// can read B only through the grant.
 	const FStrongVersePath M1("/M1");
 	const FStrongVersePath M2("/M2");
 	const FStrongVersePath B("/M2/B");
-	const FStrongVersePath NewMod("/M2/B/NewMod");
+	const FStrongVersePath NewMod("/NewMod");
 
 	FVersePathRegistry Registry;
 	FExpectedRegistryWarnings Warnings;
@@ -4307,41 +4157,275 @@ void FVersePathRegistryTestsBase::RunStaleReferenceAfterCullTests()
 		{
 			if (TestEqual(TEXT("B initially scopes exactly one path"), BData.ReadScopeAccessPaths.Num(), 1))
 			{
-				TestTrue(TEXT("B's scope resolves to /M1"), BData.ReadScopeAccessPaths[0] == H_M1);
+				TestTrue(TEXT("B's scope names /M1"), BData.ReadScopeAccessPaths[0].Path == M1);
 			}
 		}
 	}
+	TestTrue(TEXT("/M1 reads B through the grant"), Registry.CanRead(M1, B));
 
-	// /M1 is culled while B still scopes it by string. B is reconciled (parent-first) before its new child is allocated, so
-	// NewMod reuses /M1's freed slot.
+	// /M1 is culled while B still scopes it, and NewMod, the only new path, reuses /M1's freed slot.
 	FRegistryEvents Events;
 	{
 		FRegistryBuilder Builder(TEXT("P"));
 		Builder.RegisterPath({ .Path { M2 }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
 		Builder.RegisterPath({ .Path { B }, .Parent { M2 }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Scoped,
 			.ReadScopeAccessPaths = { M1 } });
-		Builder.RegisterPath({ .Path { NewMod }, .Parent { B }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+		Builder.RegisterPath({ .Path { NewMod }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
 		Registry.RegisterPackagePaths(Builder, &Events);
 	}
-	Warnings.TestCaptured(TEXT("B's scope reference to the culled /M1 no longer resolves"), {
-		TEXT("'/M2/B' has ReadScopeAccess path '/M1'") });
+	Warnings.TestCaptured(TEXT("a grant to an unregistered module is not a warning"), {});
 
 	TestTrue(TEXT("/M1 culled"), Registry.FindPath(M1).IsNull());
 	const FPathHandle H_NewMod = Registry.FindPath(NewMod);
-	if (TestFalse(TEXT("/M2/B/NewMod registered"), H_NewMod.IsNull()))
+	if (TestFalse(TEXT("/NewMod registered"), H_NewMod.IsNull()))
 	{
 		TestEqual(TEXT("NewMod reused /M1's freed slot (repro precondition)"), H_NewMod.Index, H_M1.Index);
 	}
 
-	// The generation-aware match sees that B's reference to /M1 is stale.
 	TestTrue(TEXT("/M2/B handle stable"), Registry.FindPath(B) == H_B);
-	TestTrue(TEXT("/M2/B reported updated (its culled /M1 reference was dropped)"), Events.UpdatedPaths.Contains(H_B));
+	TestFalse(TEXT("/M2/B not reported updated, since its descriptor and stored grant are unchanged"), Events.UpdatedPaths.Contains(H_B));
 
 	FPathData BData;
 	if (TestTrue(TEXT("/M2/B data readable after cull"), Registry.TryGetPathData(B, BData)))
 	{
-		TestEqual(TEXT("B's stale scope ref to culled /M1 was dropped"), BData.ReadScopeAccessPaths.Num(), 0);
+		if (TestEqual(TEXT("B keeps its grant to the culled /M1"), BData.ReadScopeAccessPaths.Num(), 1))
+		{
+			TestTrue(TEXT("B's grant still names /M1"), BData.ReadScopeAccessPaths[0].Path == M1);
+		}
 	}
+	TestFalse(TEXT("NewMod, in /M1's old slot, does not read B through B's grant to /M1"), Registry.CanRead(NewMod, B));
+}
+
+void FVersePathRegistryTestsBase::RunCulledSuperClearedOnReconciledSubclassTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// A recompile that drops a class's super and deletes the super class in the same package (as VerseTestScriptCmd does when
+	// it compiles the next test script into the same package) culls the super while the subclass is reconciled. The stale super
+	// handle must not compare equal to the descriptor's absent super, or the subclass keeps a handle to the freed path.
+	const FStrongVersePath M("/M");
+	const FStrongVersePath Base("/M/base");
+	const FStrongVersePath ClassA("/M/classA");
+
+	FVersePathRegistry Registry;
+	{
+		FRegistryBuilder Builder(TEXT("P"));
+		Builder.RegisterPath({ .Path { M }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+		Builder.RegisterPath({ .Path { Base }, .Parent { M }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+		Builder.RegisterPath({ .Path { ClassA }, .Parent { M }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public,
+			.ClassSuper { Base } });
+		Registry.RegisterPackagePaths(Builder);
+	}
+
+	const FPathHandle H_Base = Registry.FindPath(Base);
+	const FPathHandle H_ClassA = Registry.FindPath(ClassA);
+	TestFalse(TEXT("/M/base registered"), H_Base.IsNull());
+	TestFalse(TEXT("/M/classA registered"), H_ClassA.IsNull());
+	{
+		FPathData ClassAData;
+		if (TestTrue(TEXT("/M/classA data readable"), Registry.TryGetPathData(ClassA, ClassAData)))
+		{
+			TestTrue(TEXT("classA's super is initially /M/base"), ClassAData.ClassSuper == H_Base);
+		}
+	}
+
+	FRegistryEvents Events;
+	{
+		FRegistryBuilder Builder(TEXT("P"));
+		Builder.RegisterPath({ .Path { M }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+		Builder.RegisterPath({ .Path { ClassA }, .Parent { M }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+		Registry.RegisterPackagePaths(Builder, &Events);
+	}
+
+	TestTrue(TEXT("/M/base culled"), Registry.FindPath(Base).IsNull());
+	TestTrue(TEXT("/M/classA handle stable"), Registry.FindPath(ClassA) == H_ClassA);
+	TestTrue(TEXT("/M/classA reported updated (its super changed)"), Events.UpdatedPaths.Contains(H_ClassA));
+
+	FPathData ClassAData;
+	if (TestTrue(TEXT("/M/classA data readable after the cull"), Registry.TryGetPathData(ClassA, ClassAData)))
+	{
+		TestTrue(TEXT("classA no longer refers to the culled /M/base"), ClassAData.ClassSuper.IsNull());
+	}
+}
+
+void FVersePathRegistryTestsBase::RunStaleReferenceReportTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// Unregistering a package that another package still refers to leaves a stale reference, which compiler output never does.
+	// It is reported only while VersePathRegistry.ReportStaleReferences is set.
+	IConsoleVariable* ReportStaleReferences = IConsoleManager::Get().FindConsoleVariable(TEXT("VersePathRegistry.ReportStaleReferences"));
+	if (!ReportStaleReferences)
+	{
+		// Written this way to avoid warning C6011: Dereferencing NULL pointer
+		TestTrue(TEXT("VersePathRegistry.ReportStaleReferences is registered"), false);
+		return;
+	}
+	// Set at its current priority, which is always accepted and leaves the CVar with the priority it had once restored.
+	const bool bWasReporting = ReportStaleReferences->GetBool();
+	const EConsoleVariableFlags ReportPriority = static_cast<EConsoleVariableFlags>(ReportStaleReferences->GetFlags() & ECVF_SetByMask);
+	ON_SCOPE_EXIT
+	{
+		ReportStaleReferences->Set(bWasReporting, ReportPriority);
+	};
+
+	const FStrongVersePath M1("/M1");
+	const FStrongVersePath IFace("/M1/IFace");
+	const FStrongVersePath M2("/M2");
+	const FStrongVersePath B("/M2/B");
+
+	auto UnregisterReferencedPackage = [&M1, &IFace, &M2, &B]()
+	{
+		FVersePathRegistry Registry;
+		{
+			FRegistryBuilder Builder(TEXT("P"));
+			Builder.RegisterPath({ .Path { M1 }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path { IFace }, .Parent { M1 }, .Kind = EPathKind::Interface, .ReadAccess = EAccess::Public });
+			Registry.RegisterPackagePaths(Builder);
+		}
+		{
+			FRegistryBuilder Builder(TEXT("Q"));
+			Builder.RegisterPath({ .Path { M2 }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path { B }, .Parent { M2 }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public,
+				.Interfaces = { IFace } });
+			Registry.RegisterPackagePaths(Builder);
+		}
+		Registry.UnregisterPackagePaths(TEXT("P"));
+	};
+
+	FExpectedRegistryWarnings Warnings;
+	ReportStaleReferences->Set(false, ReportPriority);
+	UnregisterReferencedPackage();
+	Warnings.TestCaptured(TEXT("with the report off, removing /M1 logs nothing"), {});
+
+	ReportStaleReferences->Set(true, ReportPriority);
+	UnregisterReferencedPackage();
+	Warnings.TestCaptured(TEXT("with the report on, removing /M1 names B's interface reference into it"), {
+		TEXT("'/M2/B' has Interface path '/M1/IFace' that was removed") });
+
+	TestTrue(TEXT("setting the report keeps the CVar's priority"),
+		static_cast<EConsoleVariableFlags>(ReportStaleReferences->GetFlags() & ECVF_SetByMask) == ReportPriority);
+}
+
+void FVersePathRegistryTestsBase::RunFreedSlotDropsScopeGrantsTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// A freed slot keeps its FPathData until it is reused, so it must drop the strong paths its scope grants hold.
+	const FStrongVersePath Module("/M");
+	const FStrongVersePath Class("/M/C");
+	const FStrongVersePath Field("/M/C/Field");
+
+	FVersePathRegistry Registry;
+	{
+		FRegistryBuilder Builder(TEXT("P"));
+		Builder.RegisterPath({ .Path { Module }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+		Builder.RegisterPath({ .Path { Class }, .Parent { Module }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public,
+			.ConstructorAccess = EAccess::Scoped, .ConstructorScopeAccessPaths = { FStrongVersePath("/Granted/Constructor") } });
+		Builder.RegisterPath({ .Path { Field }, .Parent { Class }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Scoped,
+			.WriteAccess = EAccess::Scoped, .ReadScopeAccessPaths = { FStrongVersePath("/Granted/Read") },
+			.WriteScopeAccessPaths = { FStrongVersePath("/Granted/Write") }, .Flags = EFlags::Var });
+		Registry.RegisterPackagePaths(Builder);
+	}
+
+	const FPathHandle H_Class = Registry.FindPath(Class);
+	const FPathHandle H_Field = Registry.FindPath(Field);
+	if (!TestFalse(TEXT("/M/C registered"), H_Class.IsNull()) || !TestFalse(TEXT("/M/C/Field registered"), H_Field.IsNull()))
+	{
+		return;
+	}
+	TestEqual(TEXT("/M/C has its constructor grant"), Registry.PathDatas[H_Class.Index].ConstructorScopeAccessPaths.Num(), 1);
+	TestEqual(TEXT("/M/C/Field has its read grant"), Registry.PathDatas[H_Field.Index].ReadScopeAccessPaths.Num(), 1);
+	TestEqual(TEXT("/M/C/Field has its write grant"), Registry.PathDatas[H_Field.Index].WriteScopeAccessPaths.Num(), 1);
+
+	Registry.UnregisterPackagePaths(TEXT("P"));
+	TestFalse(TEXT("/M/C's handle is freed"), Registry.IsValidHandle(H_Class));
+	TestFalse(TEXT("/M/C/Field's handle is freed"), Registry.IsValidHandle(H_Field));
+	TestTrue(TEXT("/M/C's freed slot drops its constructor grant"), Registry.PathDatas[H_Class.Index].ConstructorScopeAccessPaths.IsEmpty());
+	TestTrue(TEXT("/M/C/Field's freed slot drops its read grant"), Registry.PathDatas[H_Field.Index].ReadScopeAccessPaths.IsEmpty());
+	TestTrue(TEXT("/M/C/Field's freed slot drops its write grant"), Registry.PathDatas[H_Field.Index].WriteScopeAccessPaths.IsEmpty());
+}
+
+void FVersePathRegistryTestsBase::RunScopeGrantFollowsModulePathTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// The shape FVersePathInjection::PopulatePrefabRegistry registers: a prefab entity in the Assets package, scoped to a
+	// module in the Code package through an editor-authored scope. That scope is not a compiler dependency, so Code can be
+	// rebuilt, unregistered or registered later while Assets stays registered. The grant must follow the module's path:
+	// never reach a module that reuses the removed module's slot, and apply again once the module is back.
+	const FStrongVersePath Code("/C");
+	const FStrongVersePath Secret("/C/Secret");
+	const FStrongVersePath Other("/C/Other");
+	const FStrongVersePath Assets("/A");
+	const FStrongVersePath Prefab("/A/Prefab");
+	const FStrongVersePath Entity("/A/Prefab/Entity");
+
+	auto RegisterCode = [&Code](FVersePathRegistry& Registry, TConstArrayView<FStrongVersePath> Modules)
+	{
+		FRegistryBuilder Builder(TEXT("Code"));
+		Builder.RegisterPath({ .Path { Code }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+		for (const FStrongVersePath& Module : Modules)
+		{
+			Builder.RegisterPath({ .Path { Module }, .Parent { Code }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+		}
+		Registry.RegisterPackagePaths(Builder);
+	};
+	auto RegisterAssets = [&Assets, &Prefab, &Entity, &Secret](FVersePathRegistry& Registry)
+	{
+		FRegistryBuilder Builder(TEXT("Assets"));
+		Builder.RegisterPath({ .Path { Assets }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+		Builder.RegisterPath({ .Path { Prefab }, .Parent { Assets }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+		Builder.RegisterPath({ .Path { Entity }, .Parent { Prefab }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Scoped,
+			.ReadScopeAccessPaths = { Secret } });
+		Registry.RegisterPackagePaths(Builder);
+	};
+
+	FExpectedRegistryWarnings Warnings;
+	{
+		FVersePathRegistry Registry;
+		RegisterCode(Registry, { Secret });
+		RegisterAssets(Registry);
+		const FPathHandle H_Secret = Registry.FindPath(Secret);
+		TestTrue(TEXT("/C/Secret reads the entity through its grant"), Registry.CanRead(Secret, Entity));
+		TestFalse(TEXT("/C is outside the grant"), Registry.CanRead(Code, Entity));
+
+		// Code is rebuilt without /C/Secret and with a new /C/Other. Assets is not rebuilt.
+		RegisterCode(Registry, { Other });
+		const FPathHandle H_Other = Registry.FindPath(Other);
+		TestEqual(TEXT("/C/Other reused /C/Secret's freed slot (repro precondition)"), H_Other.Index, H_Secret.Index);
+		TestFalse(TEXT("/C/Other, in /C/Secret's old slot, does not read the entity"), Registry.CanRead(Other, Entity));
+
+		FPathData EntityData;
+		if (TestTrue(TEXT("entity readable"), Registry.TryGetPathData(Entity, EntityData))
+			&& TestEqual(TEXT("the entity keeps its grant while /C/Secret is gone"), EntityData.ReadScopeAccessPaths.Num(), 1))
+		{
+			TestTrue(TEXT("the entity's grant still names /C/Secret"), EntityData.ReadScopeAccessPaths[0].Path == Secret);
+		}
+
+		// Code is rebuilt with /C/Secret again.
+		RegisterCode(Registry, { Other, Secret });
+		TestTrue(TEXT("re-added /C/Secret reads the entity again"), Registry.CanRead(Secret, Entity));
+		TestFalse(TEXT("/C/Other still does not read the entity"), Registry.CanRead(Other, Entity));
+
+		// Code is unregistered and registered again.
+		Registry.UnregisterPackagePaths(TEXT("Code"));
+		TestTrue(TEXT("/C/Secret gone with Code"), Registry.FindPath(Secret).IsNull());
+		RegisterCode(Registry, { Secret });
+		TestTrue(TEXT("/C/Secret reads the entity after Code is registered again"), Registry.CanRead(Secret, Entity));
+	}
+	{
+		// Assets registers before Code.
+		FVersePathRegistry Registry;
+		RegisterAssets(Registry);
+		RegisterCode(Registry, { Secret });
+		TestTrue(TEXT("/C/Secret registered after the grant reads the entity"), Registry.CanRead(Secret, Entity));
+	}
+	Warnings.TestCaptured(TEXT("a grant to an unregistered module is not a warning"), {});
 }
 
 void FVersePathRegistryTestsBase::RunReusedSlotReferenceAliasTests()
@@ -4349,9 +4433,9 @@ void FVersePathRegistryTestsBase::RunReusedSlotReferenceAliasTests()
 	using namespace UE::VersePathRegistry;
 	using namespace UE::Core;
 
-	// A surviving path is re-registered to reference a path that reused a culled slot. Its stale handle resolves by raw
-	// index to the new path, which matches the new descriptor, so without a generation-aware compare the path is judged
-	// unchanged and the cull fixup drops the grant. The ordered batch allocates /New before /Keep/C is reconciled.
+	// A path is re-registered to grant a module that reused a culled slot. The ordered batch allocates /New before /Keep/C is
+	// reconciled, so the old grant's handle resolves by raw index to /New. Scope grants compare by path, so the change from
+	// /Old to /New is still seen and the grant follows /New.
 	const FStrongVersePath Keep("/Keep");
 	const FStrongVersePath C("/Keep/C");
 	const FStrongVersePath Old("/Old");
@@ -4399,9 +4483,10 @@ void FVersePathRegistryTestsBase::RunReusedSlotReferenceAliasTests()
 	{
 		if (TestEqual(TEXT("/Keep/C scopes exactly one path"), CData.ReadScopeAccessPaths.Num(), 1))
 		{
-			TestTrue(TEXT("/Keep/C scope resolves to /New, not the dropped/aliased slot"), CData.ReadScopeAccessPaths[0] == H_New);
+			TestTrue(TEXT("/Keep/C's scope names /New"), CData.ReadScopeAccessPaths[0].Path == New);
 		}
 	}
+	TestTrue(TEXT("/New reads /Keep/C through the grant"), Registry.CanRead(New, C));
 }
 
 void FVersePathRegistryTestsBase::RunStaleChildIndexAfterModuleCullTests()
@@ -4580,48 +4665,6 @@ void FVersePathRegistryTestsBase::RunEmptyReRegisterClearsPackageRootsTests()
 	TestTrue(TEXT("P has no stale roots after empty re-registration"), PRoots == nullptr || PRoots->Num() == 0);
 }
 
-void FVersePathRegistryTestsBase::RunCullReportsAffectedSurvivorsUpdatedTests()
-{
-	using namespace UE::VersePathRegistry;
-	using namespace UE::Core;
-
-	// The cull fixup clears reference fields (here a ClassSuper) on survivors and must report them in UpdatedPaths so
-	// consumers (e.g. TEDS) rebuild their relations.
-	const FStrongVersePath Mod("/m");
-	const FStrongVersePath Base("/m/Base");
-	const FStrongVersePath Derived("/m/Derived");
-
-	FVersePathRegistry Registry;
-	{
-		FRegistryBuilder B(TEXT("P"));
-		B.RegisterPath({ .Path { Mod }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		B.RegisterPath({ .Path { Base }, .Parent { Mod }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
-		Registry.RegisterPackagePaths(B);
-	}
-	{
-		FRegistryBuilder B(TEXT("Q"));
-		B.RegisterPath({ .Path { Mod }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		B.RegisterPath({ .Path { Derived }, .Parent { Mod }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ClassSuper { Base } });
-		Registry.RegisterPackagePaths(B);
-	}
-	const FPathHandle H_Derived = Registry.FindPath(Derived);
-	{
-		FPathData D;
-		TestTrue(TEXT("Derived super resolves to Base initially"), Registry.TryGetPathData(Derived, D) && !D.ClassSuper.IsNull());
-	}
-
-	FRegistryEvents Events;
-	Registry.UnregisterPackagePaths(TEXT("P"), &Events);
-
-	TestTrue(TEXT("Derived survives P unregister"), Registry.FindPath(Derived) == H_Derived);
-	FPathData D;
-	if (TestTrue(TEXT("Derived readable after cull"), Registry.TryGetPathData(Derived, D)))
-	{
-		TestTrue(TEXT("Derived ClassSuper cleared after Base culled"), D.ClassSuper.IsNull());
-	}
-	TestTrue(TEXT("Derived reported in UpdatedPaths (its ClassSuper was cleared by the cull fixup)"), Events.UpdatedPaths.Contains(H_Derived));
-}
-
 // =====================================================================================================
 // Reparent, move between packages, and registry roots
 // =====================================================================================================
@@ -4785,7 +4828,7 @@ void FVersePathRegistryTestsBase::RunMoveBetweenPackagesKeepsReferencesTests()
 		TestTrue(TEXT("/R/C keeps its handle"), Registry.FindPath(RC) == H_RC);
 		if (TestEqual(TEXT("/R/C still scopes exactly one path"), RCData.ReadScopeAccessPaths.Num(), 1))
 		{
-			TestTrue(TEXT("/R/C's scope still names /M"), RCData.ReadScopeAccessPaths[0] == H_M);
+			TestTrue(TEXT("/R/C's scope still names /M"), RCData.ReadScopeAccessPaths[0].Path == M);
 		}
 		TestTrue(TEXT("/R/C's super still names /M/S"), RCData.ClassSuper == H_Super);
 	}
@@ -4875,56 +4918,14 @@ void FVersePathRegistryTestsBase::RunSentinelParentReRootedInBatchTests()
 	TestTrue(TEXT("interval labels built without a sentinel-parent assert"), Registry.bIntervalLabelsValid);
 }
 
-void FVersePathRegistryTestsBase::RunOrphanedSurvivorAddedToRootsTests()
-{
-	using namespace UE::VersePathRegistry;
-	using namespace UE::Core;
-
-	// Unregistering the package that owns /A while another package keeps module /A/B alive nulls /A/B's parent. /A/B then
-	// becomes a registry root and must be added to Roots, or a global Dump (which walks from Roots) omits it.
-	const FStrongVersePath A("/A");
-	const FStrongVersePath B("/A/B");
-
-	FVersePathRegistry Registry;
-
-	{
-		FRegistryBuilder Builder(TEXT("P"));
-		Builder.RegisterPath({ .Path { A }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		Builder.RegisterPath({ .Path { B }, .Parent { A }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		Registry.RegisterPackagePaths(Builder);
-	}
-	{
-		FRegistryBuilder Builder(TEXT("Q"));
-		Builder.RegisterPath({ .Path { B }, .Parent { A }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		Registry.RegisterPackagePaths(Builder);
-	}
-
-	const FPathHandle H_B = Registry.FindPath(B);
-	TestFalse(TEXT("/A/B registered"), H_B.IsNull());
-
-	Registry.UnregisterPackagePaths(TEXT("P"));
-
-	TestTrue(TEXT("/A removed"), Registry.FindPath(A).IsNull());
-	const FPathHandle H_B_After = Registry.FindPath(B);
-	if (TestFalse(TEXT("/A/B survives P's unregister (shared with Q)"), H_B_After.IsNull()))
-	{
-		FPathData BData;
-		if (TestTrue(TEXT("/A/B readable"), Registry.TryGetPathData(B, BData)))
-		{
-			TestTrue(TEXT("/A/B parent nulled after its parent was culled"), BData.Parent.IsNull());
-		}
-		TestTrue(TEXT("orphaned survivor /A/B is in Roots so Dump enumerates it"), Registry.Roots.Contains(H_B_After.Index));
-	}
-}
-
 void FVersePathRegistryTestsBase::RunReparentedRootNotDuplicatedInRootsTests()
 {
 	using namespace UE::VersePathRegistry;
 	using namespace UE::Core;
 
 	// Reparenting an existing registry root under a parent registered by another package (absent from the root's own
-	// builder) must remove it from Roots. The no-cull incremental bake does not rebuild Roots, so a stale entry would make
-	// Dump enumerate the path twice.
+	// builder) must remove it from Roots. The bake does not rebuild Roots, so a stale entry would make Dump enumerate the
+	// path twice.
 	FVersePathRegistry Registry;
 
 	// Enough live paths that updating one takes the incremental (not full) bake path.
@@ -5220,45 +5221,6 @@ void FVersePathRegistryTestsBase::RunEpicInternalScopeReparentCrossPackageTests(
 	TestFalse(TEXT("Q's class loses EpicInternal after the shared module leaves the capable root"), Registry.CanRead(C, Secret));
 }
 
-void FVersePathRegistryTestsBase::RunEpicInternalScopeCulledRootSharedSurvivorTests()
-{
-	using namespace UE::VersePathRegistry;
-	using namespace UE::Core;
-
-	// Unregistering the package that owns an Epic-internal capable root, while another package keeps a module and class
-	// beneath it alive, must clear EpicInternalScope on those survivors. The cull takes the full bake, which recomputes the
-	// inherited flag for every live path.
-	const FStrongVersePath Internal("/internal");
-	const FStrongVersePath M("/internal/M");
-	const FStrongVersePath C("/internal/M/C");
-	const FStrongVersePath Foreign("/foreign");
-	const FStrongVersePath Secret("/foreign/Secret");
-
-	FVersePathRegistry Registry;
-	Registry.DeclareEpicInternalCapableRoot(Internal);
-	{
-		FRegistryBuilder B(TEXT("P"));
-		B.RegisterPath({ .Path { Internal }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		B.RegisterPath({ .Path { M }, .Parent { Internal }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		Registry.RegisterPackagePaths(B);
-	}
-	{
-		FRegistryBuilder B(TEXT("Q"));
-		B.RegisterPath({ .Path { M }, .Parent { Internal }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		B.RegisterPath({ .Path { C }, .Parent { M }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
-		B.RegisterPath({ .Path { Foreign }, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		B.RegisterPath({ .Path { Secret }, .Parent { Foreign }, .Kind = EPathKind::Data, .ReadAccess = EAccess::EpicInternal });
-		Registry.RegisterPackagePaths(B);
-	}
-	TestTrue(TEXT("C reads EpicInternal while under the capable root"), Registry.CanRead(C, Secret));
-
-	Registry.UnregisterPackagePaths(TEXT("P"));
-	TestTrue(TEXT("/internal culled"), Registry.FindPath(Internal).IsNull());
-	TestFalse(TEXT("shared module M survives"), Registry.FindPath(M).IsNull());
-	TestFalse(TEXT("C survives"), Registry.FindPath(C).IsNull());
-	TestFalse(TEXT("C loses EpicInternal after its capable-root ancestor is unregistered"), Registry.CanRead(C, Secret));
-}
-
 
 // =====================================================================================================
 // Test case registrations (grouped to mirror the definitions above)
@@ -5453,7 +5415,7 @@ TEST_CASE("VersePathRegistry::UnresolvedReferenceResolvedByLaterBuilderInBatch",
 	Tests.RunUnresolvedReferenceResolvedByLaterBuilderInBatchTests();
 }
 
-// Culling survivors, references, and slot reuse
+// Culling, references, and slot reuse
 TEST_CASE("VersePathRegistry::CulledChild", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
@@ -5464,6 +5426,27 @@ TEST_CASE("VersePathRegistry::StaleReferenceAfterCull", "[VersePathRegistry]")
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunStaleReferenceAfterCullTests();
 }
+TEST_CASE("VersePathRegistry::CulledSuperClearedOnReconciledSubclass", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunCulledSuperClearedOnReconciledSubclassTests();
+}
+TEST_CASE("VersePathRegistry::StaleReferenceReport", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunStaleReferenceReportTests();
+}
+TEST_CASE("VersePathRegistry::FreedSlotDropsScopeGrants", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunFreedSlotDropsScopeGrantsTests();
+}
+TEST_CASE("VersePathRegistry::ScopeGrantFollowsModulePath", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunScopeGrantFollowsModulePathTests();
+}
+
 TEST_CASE("VersePathRegistry::ReusedSlotReferenceAlias", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
@@ -5489,11 +5472,6 @@ TEST_CASE("VersePathRegistry::EmptyReRegisterClearsPackageRoots", "[VersePathReg
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunEmptyReRegisterClearsPackageRootsTests();
 }
-TEST_CASE("VersePathRegistry::CullReportsAffectedSurvivorsUpdated", "[VersePathRegistry]")
-{
-	FVersePathRegistryTestsBase Tests;
-	Tests.RunCullReportsAffectedSurvivorsUpdatedTests();
-}
 
 // Reparent, move between packages, and registry roots
 TEST_CASE("VersePathRegistry::MoveBetweenPackagesKeepsHandles", "[VersePathRegistry]")
@@ -5515,11 +5493,6 @@ TEST_CASE("VersePathRegistry::SentinelParentReRootedInBatch", "[VersePathRegistr
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunSentinelParentReRootedInBatchTests();
-}
-TEST_CASE("VersePathRegistry::OrphanedSurvivorAddedToRoots", "[VersePathRegistry]")
-{
-	FVersePathRegistryTestsBase Tests;
-	Tests.RunOrphanedSurvivorAddedToRootsTests();
 }
 TEST_CASE("VersePathRegistry::ReparentedRootNotDuplicatedInRoots", "[VersePathRegistry]")
 {
@@ -5554,9 +5527,4 @@ TEST_CASE("VersePathRegistry::EpicInternalScopeReparentCrossPackage", "[VersePat
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunEpicInternalScopeReparentCrossPackageTests();
-}
-TEST_CASE("VersePathRegistry::EpicInternalScopeCulledRootSharedSurvivor", "[VersePathRegistry]")
-{
-	FVersePathRegistryTestsBase Tests;
-	Tests.RunEpicInternalScopeCulledRootSharedSurvivorTests();
 }

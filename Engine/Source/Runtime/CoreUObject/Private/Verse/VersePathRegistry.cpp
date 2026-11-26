@@ -6,6 +6,7 @@
 #include "Async/UniqueLock.h"
 #include "Containers/StringFwd.h"
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
@@ -162,6 +163,13 @@ FAutoConsoleCommand StaticVersePathRegistryClear(
 			Registry.Empty();
 		}));
 #endif
+
+static TAutoConsoleVariable<bool> CVarVersePathRegistryReportStaleReferences(
+	TEXT("VersePathRegistry.ReportStaleReferences"),
+	!UE_BUILD_SHIPPING, // Enabled for non-shipping temporarily while we let CI harden stale reference culling
+	TEXT("When true, every registry change that removes paths walks all live paths and logs a warning for each ")
+	TEXT("reference to a removed path.\n"),
+	ECVF_Default);
 
 namespace UE::VersePathRegistry
 {
@@ -385,7 +393,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 		return false;
 	}
 
-	const auto GetAccessLevel = [this](EAccessType AccessType, const FPathData& PathData, const TArray<FPathHandle>*& OutScopeAccessPaths)
+	const auto GetAccessLevel = [this](EAccessType AccessType, const FPathData& PathData, const TArray<FScopeAccessPath>*& OutScopeAccessPaths)
 		{
 			EVerseAccessLevel AccessLevel;
 			if (AccessType == EAccessType::Construct && PathData.Kind == EPathKind::Class)
@@ -407,7 +415,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			return AccessLevel;
 		};
 
-	const TArray<FPathHandle>* ScopeAccessPaths = nullptr;
+	const TArray<FScopeAccessPath>* ScopeAccessPaths = nullptr;
 	const EVerseAccessLevel AccessLevel = GetAccessLevel(AccessType, TargetData, ScopeAccessPaths);
 
 	// Do access resolution logic. See CScope::CanAccess
@@ -435,19 +443,18 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 				return true;
 			}
 
-			auto HasScopedAccess = [this, ReferenceSiteModuleIndex](const EVerseAccessLevel AccessLevel, const TArray<FPathHandle>* ScopeAccessPaths)
+			auto HasScopedAccess = [this, ReferenceSiteModuleIndex](const EVerseAccessLevel AccessLevel, const TArray<FScopeAccessPath>* ScopeAccessPaths)
 				{
 					if (AccessLevel != EVerseAccessLevel::Scoped)
 					{
 						return false;
 					}
 					check(ScopeAccessPaths);
-					FPathData Scope;
-					for (const FPathHandle& ScopePath : *ScopeAccessPaths)
+					for (const FScopeAccessPath& Scope : *ScopeAccessPaths)
 					{
-						// The registry should know about any internal paths it contains
-						checkfSlow(IsValidHandleNoLock(ScopePath), TEXT("The verse path registry should know about all internal paths"));
-						if (IsModuleSameOrChildOfNoLock(ReferenceSiteModuleIndex, ScopePath.Index))
+						// A grant to a module that is not registered grants nothing until it is.
+						const uint32 ScopeIndex = ResolveScopeIndexNoLock(Scope);
+						if (ScopeIndex != FPathHandle::Null.Index && IsModuleSameOrChildOfNoLock(ReferenceSiteModuleIndex, ScopeIndex))
 						{
 							return true;
 						}
@@ -475,7 +482,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 				while (IsValidHandleNoLock(ParentHandle))
 				{
 					const FPathData& ParentData = PathDatas[ParentHandle.Index];
-					const TArray<FPathHandle>* ParentScopeAccessPaths = nullptr;
+					const TArray<FScopeAccessPath>* ParentScopeAccessPaths = nullptr;
 					const EVerseAccessLevel ParentAccessLevel = GetAccessLevel(AccessType, ParentData, ParentScopeAccessPaths);
 					if (HasScopedAccess(ParentAccessLevel, ParentScopeAccessPaths))
 					{
@@ -614,8 +621,7 @@ bool FVersePathRegistry::HasScopedAncestorRawNoLock(const uint32 Index) const
 {
 	// Walk ancestors only (start at the parent). A node's own scope level never grants via this path -- the
 	// own-scope check in CanAccessNoLock handles that -- so the flag is purely about ancestors. The walk is bounded by
-	// IsValidHandleNoLock exactly like the ancestor loop in CanAccessNoLock, so a freed ancestor (orphaned survivor)
-	// terminates it identically.
+	// IsValidHandleNoLock exactly like the ancestor loop in CanAccessNoLock.
 	// Depth cap against a parent cycle, see GetModuleRawNoLock.
 	int32 StepsRemaining = PathDatas.Num();
 	FPathHandle ParentHandle = PathDatas[Index].Parent;
@@ -649,11 +655,6 @@ void FVersePathRegistry::BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInter
 	// Free/invalid slots default to false (no scoped ancestor) to ensure unset slot terminate walks in raw calls.
 	BakedHasScopedAncestor.Init(false, Num);
 
-	// A cull can null a survivor's freed parent (NullCulledReferencesNoLock), making it a root that the incremental Roots
-	// maintenance never adds, and Dump walks from Roots. Every cull path runs this full bake, so rebuild Roots here. The
-	// no-cull incremental path creates no such roots.
-	Roots.Reset();
-
 	// Only live indices (values of PathToPathDataIndex) have valid Kind/Parent to walk.
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
 	{
@@ -661,18 +662,13 @@ void FVersePathRegistry::BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInter
 		BakedModuleIndex[Index] = GetModuleRawNoLock(Index);
 		BakedScopeClassOrInterface[Index] = GetScopeClassOrInterfaceRawNoLock(Index);
 		BakedHasScopedAncestor[Index] = HasScopedAncestorRawNoLock(Index);
-		if (PathDatas[Index].Parent.IsNull())
-		{
-			Roots.Add(Index);
-		}
 	}
 
-	// EpicInternalScope is inherited, so a cull or reparent that moved a capable-root boundary can change it on descendants
-	// in other packages.
+	// EpicInternalScope is inherited, so a reparent that moved a capable-root boundary can change it on descendants.
 	BakeEpicInternalScopeNoLock(OutEpicInternalFlipped);
 
-	// The full bake is O(live). Rebuild the interval labels here so unregister/cull/large-batch/Empty/construction
-	// all leave the labels valid. The incremental path (BakeDerivedDataForAffectedNoLock) instead just invalidates
+	// The full bake is O(live). Rebuild the interval labels here so large-batch/Empty/construction all leave the labels
+	// valid. The incremental path (BakeDerivedDataForAffectedNoLock) instead just invalidates
 	// them to be lazily rebuilt on the next read.
 	RebuildIntervalLabelsNoLock();
 }
@@ -687,9 +683,7 @@ void FVersePathRegistry::BakeDerivedDataForAffectedNoLock(TConstArrayView<FPathH
 		return;
 	}
 
-	// Only valid when nothing was culled. The caller routes culls to the full bake, since a survivor can outlive a freed
-	// ancestor outside the added/updated subtrees. Untouched live slots keep their previous baked values (see the
-	// completeness argument at the end).
+	// Untouched live slots keep their previous baked values (see the completeness argument at the end).
 	//
 	// When a large fraction of the registry is affected (e.g. initial registration), overlapping subtree re-bakes cost
 	// O(affected * depth), so a flat O(live) full bake with the same result is cheaper.
@@ -767,7 +761,8 @@ void FVersePathRegistry::BakeDerivedDataForAffectedNoLock(TConstArrayView<FPathH
 	// Why this is complete. A live path P that was neither added nor updated was not re-baked. Its baked value depends only on
 	// its own data (unchanged) and its ancestors'. An ancestor whose data changed fails PathDataMatchesDescNoLock and is marked
 	// updated (or is new), so P was re-baked as part of that subtree. Inserting a node into P's chain re-parents P, which marks
-	// P updated. With no culls, P's ancestor handles still resolve to the same live paths, so P's previous value is correct.
+	// P updated. A cull removes whole subtrees, so P's ancestor handles still resolve to the same live paths, and P's previous
+	// value and interval labels are still correct.
 }
 
 void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
@@ -780,36 +775,25 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 	// live node (Roots/ParentToChildren can diverge from Parent.Index, e.g. a stale or cyclic ParentToChildren). Both
 	// non-clean-forest cases are input corruption and assert.
 	//   - A Parent.Index cycle (Verse types cannot have a parent cycle).
-	//   - A live node whose non-null parent is not live. Register and unregister both null every culled handle's inbound
-	//     references (NullCulledReferencesNoLock), so a survivor is re-rooted instead of keeping a freed parent. A
-	//     commented-out self-heal below can be enabled if missing packages in the wild make this state legitimate.
+	//   - A live node whose parent is not live. A cull removes whole subtrees, and a package is only removed together with
+	//     the packages that depend on it, so a live path's parent is always live.
 	BakedEnter.Init(0, Num);
 	BakedExit.Init(0, Num);
 
-	// A live node whose parent is not live roots its own tree. A non-null parent that is not live asserts (see above).
 	TMap<uint32, TArray<uint32>> ParentToLiveChildren;
 	TArray<uint32, TInlineAllocator<64>> ModuleRoots;
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
 	{
 		const uint32 Index = Pair.Value;
 		const FPathHandle ParentHandle = PathDatas[Index].Parent;
-		if (IsValidHandleNoLock(ParentHandle))
+		if (ParentHandle.IsNull())
 		{
-			ParentToLiveChildren.FindOrAdd(ParentHandle.Index).Add(Index);
+			ModuleRoots.Add(Index);
 		}
 		else
 		{
-			if (!ParentHandle.IsNull())
-			{
-				// The cull fixup nulls freed parents, so this is corruption. The node is still rooted below so a
-				// checks-off build stays well-formed.
-				checkf(false, TEXT("VersePathRegistry: a live path has a freed parent building module interval labels -- input corruption"));
-
-				// Self-heal, intentionally disabled. If missing packages in the wild make a dangling parent a legitimate
-				// state, null the stale parent here and treat the node as a root instead of asserting.
-				// const_cast<FPathData&>(PathDatas[Index]).Parent = FPathHandle::Null;
-			}
-			ModuleRoots.Add(Index);
+			checkf(IsValidHandleNoLock(ParentHandle), TEXT("VersePathRegistry: a live path has a freed parent building module interval labels -- input corruption"));
+			ParentToLiveChildren.FindOrAdd(ParentHandle.Index).Add(Index);
 		}
 	}
 
@@ -855,10 +839,10 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 		RunDFS(Root);
 	}
 
-	// With roots = live nodes whose parent is not live, following Parent.Index up from any live node terminates at a
-	// root, so every live node is reachable. A still-unvisited live node can only be part of a Parent.Index cycle, which
-	// is input corruption (Verse types cannot have a parent cycle) -- assert. (RunDFS still labels it in a checks-off
-	// build so every node has an interval.)
+	// With roots = live nodes with a null parent, following Parent.Index up from any live node terminates at a root, so
+	// every live node is reachable. A still-unvisited live node can only be part of a Parent.Index cycle, which is input
+	// corruption (Verse types cannot have a parent cycle) -- assert. (RunDFS still labels it in a checks-off build so every
+	// node has an interval.)
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
 	{
 		if (BakedEnter[Pair.Value] == 0)
@@ -896,10 +880,9 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 		}
 		else
 		{
-			// A null super, or one that no longer resolves to a live class, is not an inheritance edge, so this class is a
-			// root. The latter is legitimate, not corruption, because the super can be freed by a cull or change kind in another
-			// package's reconcile that does not revisit this subclass. IsClassRawNoLock stops at the same point, so the
-			// labels stay consistent with the raw walk.
+			// A null super, or a super path that is no longer a class (another package's reconcile can change its kind without
+			// revisiting this subclass), is not an inheritance edge, so this class is a root. IsClassRawNoLock stops at the same
+			// point, so the labels stay consistent with the raw walk.
 			ClassRoots.Add(Index);
 		}
 	}
@@ -943,9 +926,9 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 		RunClassDFS(ClassRoot);
 	}
 
-	// Any still-unvisited live class can only be part of a ClassSuper cycle (classes with a null/freed super are roots and
-	// were already visited). A cyclic class hierarchy is input corruption -- assert. (RunClassDFS still labels it in a
-	// checks-off build so every class has an interval.)
+	// Any still-unvisited live class can only be part of a ClassSuper cycle (classes with a null or non-class super are
+	// roots and were already visited). A cyclic class hierarchy is input corruption -- assert. (RunClassDFS still labels
+	// it in a checks-off build so every class has an interval.)
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
 	{
 		const uint32 Index = Pair.Value;
@@ -990,8 +973,8 @@ bool FVersePathRegistry::IsClassRawNoLock(uint32 ContextIndex, uint32 TargetInde
 
 		const FPathData& RelatedClassData = PathDatas[RelatedClass];
 		check(RelatedClassData.Kind == EPathKind::Class);
-		// A super that was freed, or changed to a non-class by another package's reconcile (which does not revisit this
-		// subclass), ends the chain instead of walking onto a non-class.
+		// A null super, or one changed to a non-class by another package's reconcile (which does not revisit this subclass),
+		// ends the chain instead of walking onto a non-class.
 		const FPathHandle SuperHandle = RelatedClassData.ClassSuper;
 		if (!IsValidHandleNoLock(SuperHandle) || PathDatas[SuperHandle.Index].Kind != EPathKind::Class)
 		{
@@ -1053,11 +1036,11 @@ bool FVersePathRegistry::IsInterfaceImplementorNoLock(uint32 ContextIndex, uint3
 			return true;
 		}
 	}
-	// ClassSuper shares storage with TypeAliasTarget, so if a super is re-registered as an Alias, a surviving subclass's
-	// ClassSuper points at an Alias holding the alias target. Following it would report a bogus implements relation and
-	// grant protected access through an unrelated class.
+	// ClassSuper shares storage with TypeAliasTarget, so if a super is re-registered as an Alias, the subclass's ClassSuper
+	// points at an Alias holding the alias target. Following it would report a bogus implements relation and grant
+	// protected access through an unrelated class.
 	const FPathHandle Super = ContextData.ClassSuper;
-	if (!Super.IsNull() && IsValidHandleNoLock(Super) && PathDatas[Super.Index].Kind == EPathKind::Class)
+	if (IsValidHandleNoLock(Super) && PathDatas[Super.Index].Kind == EPathKind::Class)
 	{
 		return IsInterfaceImplementorNoLock(Super.Index, TargetIndex);
 	}
@@ -1274,91 +1257,26 @@ void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(TConstArrayView<
 	}
 	PathDataToFixup.Interfaces.Shrink();
 
-	PathDataToFixup.ReadScopeAccessPaths.Reset();
-	for (const FStrongVersePath& Path : PathDesc.ReadScopeAccessPaths)
+	// Scope grants keep every path, registered or not, so a grant to a module that is registered later, or removed and
+	// re-added, applies while that module is registered. The cached handle only saves the lookup.
+	auto SetScopeAccessPaths = [this, &PathDesc](TArray<FScopeAccessPath>& OutScopes, const TArray<FStrongVersePath>& Paths,
+		const TCHAR* ReferenceKind)
 	{
-		FPathHandle Handle = FindPathNoLock(Path);
-		if (Handle.IsNull())
+		OutScopes.Reset(Paths.Num());
+		for (const FStrongVersePath& Path : Paths)
 		{
-			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has ReadScopeAccess path '%s' that is not registered. Nulling out.",
-				*PathDesc.Path.ToString(), *Path.ToString());
+			FScopeAccessPath& Scope = OutScopes.Emplace_GetRef(Path);
+			Scope.CachedHandle = FindPathNoLock(Path);
+			UE_CLOGF(Scope.CachedHandle.IsNull(), LogVersePathRegistry, Verbose,
+				"Verse path '%s' has %ls path '%s' that is not registered yet. The grant applies once it is.",
+				*PathDesc.Path.ToString(), ReferenceKind, *Path.ToString());
 		}
-		else
-		{
-			PathDataToFixup.ReadScopeAccessPaths.Add(Handle);
-		}
-	}
-	PathDataToFixup.ReadScopeAccessPaths.Shrink();
-
-	PathDataToFixup.WriteScopeAccessPaths.Reset();
-	for (const FStrongVersePath& Path : PathDesc.WriteScopeAccessPaths)
-	{
-		FPathHandle Handle = FindPathNoLock(Path);
-		if (Handle.IsNull())
-		{
-			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has WriteScopeAccess path '%s' that is not registered. Nulling out.",
-				*PathDesc.Path.ToString(), *Path.ToString());
-		}
-		else
-		{
-			PathDataToFixup.WriteScopeAccessPaths.Add(Handle);
-		}
-	}
-	PathDataToFixup.WriteScopeAccessPaths.Shrink();
-
-	PathDataToFixup.ConstructorScopeAccessPaths.Reset();
-	for (const FStrongVersePath& Path : PathDesc.ConstructorScopeAccessPaths)
-	{
-		FPathHandle Handle = FindPathNoLock(Path);
-		if (Handle.IsNull())
-		{
-			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has ConstructorScopeAccess path '%s' that is not registered. Nulling out.",
-				*PathDesc.Path.ToString(), *Path.ToString());
-		}
-		else
-		{
-			PathDataToFixup.ConstructorScopeAccessPaths.Add(Handle);
-		}
-	}
-	PathDataToFixup.ConstructorScopeAccessPaths.Shrink();
-}
-
-bool FVersePathRegistry::FixupInternalReferencesNoLock(const uint32 IndexToFixup,
-	const TMap<FPathHandle, UE::Core::FStrongVersePath>& CulledHandles)
-{
-	// The access path dereferences by raw index, so no reference to a freed or reused slot may remain.
-	FPathData& PathDataToFixup = PathDatas[IndexToFixup];
-	bool bChanged = false;
-
-	if (CulledHandles.Contains(PathDataToFixup.Parent))
-	{
-		PathDataToFixup.Parent = FPathHandle::Null;
-		bChanged = true;
-	}
-
-	if (CulledHandles.Contains(PathDataToFixup.ClassSuper))
-	{
-		PathDataToFixup.ClassSuper = FPathHandle::Null;
-		bChanged = true;
-	}
-
-	auto FixupList = [&CulledHandles, &bChanged](TArray<FPathHandle>& List)
-	{
-		for (int32 ListIndex = List.Num() - 1; ListIndex >= 0; --ListIndex)
-		{
-			if (CulledHandles.Contains(List[ListIndex]))
-			{
-				// Preserve order (these lists are logically sets, but RemoveAt keeps behavior simple and stable).
-				List.RemoveAt(ListIndex);
-				bChanged = true;
-			}
-		}
+		OutScopes.Shrink();
 	};
-	FixupList(PathDataToFixup.Interfaces);
-	FixupList(PathDataToFixup.ReadScopeAccessPaths);
-	FixupList(PathDataToFixup.WriteScopeAccessPaths);
-	FixupList(PathDataToFixup.ConstructorScopeAccessPaths);
-	return bChanged;
+	SetScopeAccessPaths(PathDataToFixup.ReadScopeAccessPaths, PathDesc.ReadScopeAccessPaths, TEXT("ReadScopeAccess"));
+	SetScopeAccessPaths(PathDataToFixup.WriteScopeAccessPaths, PathDesc.WriteScopeAccessPaths, TEXT("WriteScopeAccess"));
+	SetScopeAccessPaths(PathDataToFixup.ConstructorScopeAccessPaths, PathDesc.ConstructorScopeAccessPaths,
+		TEXT("ConstructorScopeAccess"));
 }
 
 void FVersePathRegistry::AddModuleReferenceNoLock(const UE::Core::FWeakVersePath ModulePath, const FName PackageName)
@@ -1386,8 +1304,8 @@ void FVersePathRegistry::RemoveNodeNoLock(const uint32 Index, const UE::Core::FW
 	TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
 {
 	// Record the path before PathToPathDataIndex drops it, since that may be the last strong reference keeping
-	// FWeakVersePaths to this node valid. Capture the generation before FreeHandleNoLock bumps it so the key matches what
-	// surviving references hold.
+	// FWeakVersePaths to this node valid. Capture the generation before FreeHandleNoLock bumps it so the key matches the
+	// handle consumers were given.
 	const FPathHandle Handle = { Index, PathDatas[Index].Generation };
 	if (!RemovedHandlesToPath.Contains(Handle))
 	{
@@ -1395,8 +1313,7 @@ void FVersePathRegistry::RemoveNodeNoLock(const uint32 Index, const UE::Core::FW
 	}
 
 	// Otherwise the freed index lingers in the parent's child set, and a later cull of the parent would remove whatever
-	// unrelated path reuses the slot. This matters when the parent survives (e.g. a module culled from under a surviving
-	// non-module).
+	// unrelated path reuses the slot.
 	const FPathHandle ParentHandle = PathDatas[Index].Parent;
 	if (!ParentHandle.IsNull())
 	{
@@ -1559,9 +1476,10 @@ bool FVersePathRegistry::PathDataMatchesDescNoLock(const FPathData& Existing, co
 		return false;
 	}
 
-	// A stale handle whose slot was reused this mutation must not resolve to the new occupant's path, or a changed reference
-	// would look unchanged and then be dropped by the cull fixup. IsValidHandleNoLock rejects it by generation, so it
-	// compares as the invalid path and the descriptor is re-resolved.
+	// A reference to a path culled this mutation is stale. If the culled slot was reused, resolving the handle by index
+	// would yield the new occupant's path, so a reference changed to that path would look unchanged and keep the stale
+	// handle. IsValidHandleNoLock rejects it by generation, so it compares as the invalid path and the descriptor is
+	// re-resolved.
 	auto HandlePath = [this](const FPathHandle Handle) -> UE::Core::FWeakVersePath
 	{
 		return IsValidHandleNoLock(Handle) ? PathDatas[Handle.Index].Path : UE::Core::InvalidVersePathHandle;
@@ -1588,10 +1506,15 @@ bool FVersePathRegistry::PathDataMatchesDescNoLock(const FPathData& Existing, co
 		return UE::Core::InvalidVersePathHandle;
 	};
 
-	// A parent still holding the transient {0,1} sentinel (set by an earlier builder in this batch, not yet fixed up) would
-	// resolve like a null root parent, so a later builder describing this path as a root would match and the sentinel would
-	// never be replaced, tripping the RebuildIntervalLabelsNoLock assert. Never match an unsettled parent.
-	if (!Existing.Parent.IsNull() && !IsValidHandleNoLock(Existing.Parent))
+	// HandlePath maps a non-null handle that no longer resolves to the invalid path, which equals a descriptor reference that
+	// is absent or will not be registered. Such a single reference must never match, so the fixup re-resolves it:
+	//   - A parent still holding the transient {0,1} sentinel (set by an earlier builder in this batch, not yet fixed up) would
+	//     never be replaced if a later builder describes the path as a root, tripping the RebuildIntervalLabelsNoLock assert.
+	//   - A super or alias target culled this mutation, e.g. a recompile that drops a class's super and deletes the super in
+	//     the same package, would stay referenced by the path.
+	// Reference lists need no such check, as a stale entry already fails ListMatches below.
+	auto IsStale = [this](const FPathHandle Handle) { return !Handle.IsNull() && !IsValidHandleNoLock(Handle); };
+	if (IsStale(Existing.Parent) || IsStale(Existing.ClassSuper))
 	{
 		return false;
 	}
@@ -1611,8 +1534,8 @@ bool FVersePathRegistry::PathDataMatchesDescNoLock(const FPathData& Existing, co
 		return false;
 	}
 
-	// Order-independent multiset compare, so an existing [A, A] does not match a descriptor [A, B] and skip installing the B
-	// grant. Descriptor entries that will not resolve are excluded, since the fixup dropped them from the stored list.
+	// Order-independent multiset compare, so an existing [A, A] does not match a descriptor [A, B] and skip installing B.
+	// Descriptor entries that will not resolve are excluded, since the fixup dropped them from the stored list.
 	auto ListMatches = [&HandlePath, &ResolvedDescPath](const TArray<FPathHandle>& Handles, const TArray<UE::Core::FStrongVersePath>& Paths) -> bool
 	{
 		if (Paths.IsEmpty())
@@ -1647,17 +1570,46 @@ bool FVersePathRegistry::PathDataMatchesDescNoLock(const FPathData& Existing, co
 		return true;
 	};
 
+	// Scope grants are stored by path, unresolved ones included, so they compare with the descriptor as given. Order-independent
+	// multiset compare, as for ListMatches.
+	auto ScopesMatch = [](const TArray<FScopeAccessPath>& Scopes, const TArray<UE::Core::FStrongVersePath>& Paths) -> bool
+	{
+		if (Scopes.Num() != Paths.Num())
+		{
+			return false;
+		}
+		if (Paths.IsEmpty())
+		{
+			return true;
+		}
+		TMap<UE::Core::FWeakVersePath, int32, TInlineSetAllocator<16>> RemainingCounts;
+		for (const UE::Core::FStrongVersePath& Path : Paths)
+		{
+			++RemainingCounts.FindOrAdd(Path.ToWeak(), 0);
+		}
+		for (const FScopeAccessPath& Scope : Scopes)
+		{
+			int32* Count = RemainingCounts.Find(Scope.Path.ToWeak());
+			if (!Count || *Count == 0)
+			{
+				return false;
+			}
+			--*Count;
+		}
+		return true;
+	};
+
 	return ListMatches(Existing.Interfaces, Desc.Interfaces)
-		&& ListMatches(Existing.ReadScopeAccessPaths, Desc.ReadScopeAccessPaths)
-		&& ListMatches(Existing.WriteScopeAccessPaths, Desc.WriteScopeAccessPaths)
-		&& ListMatches(Existing.ConstructorScopeAccessPaths, Desc.ConstructorScopeAccessPaths);
+		&& ScopesMatch(Existing.ReadScopeAccessPaths, Desc.ReadScopeAccessPaths)
+		&& ScopesMatch(Existing.WriteScopeAccessPaths, Desc.WriteScopeAccessPaths)
+		&& ScopesMatch(Existing.ConstructorScopeAccessPaths, Desc.ConstructorScopeAccessPaths);
 }
 
 bool FVersePathRegistry::ComputeEpicInternalScopeNoLock(const uint32 Index) const
 {
 	// True if this path or any ancestor is a declared Epic-internal capable root. Deriving it from the settled parent chain,
 	// rather than per descriptor during reconcile, keeps it correct for descendants in other packages that the per-builder
-	// reconcile never revisits, and for orphans whose capable-root ancestor was culled.
+	// reconcile never revisits.
 
 	// Capable-root membership is append-only, so an empty set means no path can be Epic-internal and the walk is skipped.
 	if (EpicInternalCapableRoots.IsEmpty())
@@ -1800,8 +1752,8 @@ uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, con
 			else if (bWasRoot)
 			{
 				// The path gained a parent. Hold the non-null sentinel until the fixup resolves it, so AddBuilderPathsNoLock's
-				// pre-fixup Parent.IsNull() check does not re-add it to Roots. The no-cull incremental bake does not rebuild
-				// Roots, so Dump would otherwise list the path twice.
+				// pre-fixup Parent.IsNull() check does not re-add it to Roots. The bake does not rebuild Roots, so Dump would
+				// otherwise list the path twice.
 				Roots.Remove(DestParentIndex);
 				DestParentData.Parent = FPathHandle{ 0, 1 };
 			}
@@ -1969,8 +1921,9 @@ void FVersePathRegistry::AddBuilderPathsNoLock(FRegistryBuilder& Builder, TConst
 		const uint32 NewRootIndex = AddSubtreeNoLock(Builder, BuilderRootId, Builders, AddedHandles, UpdatedHandles);
 
 		// If a "root" was added in the builder, it might actually be appending to an existing subtree in
-		// the global registry instead so only add it to the Roots list if it has no parent.
-		if (PathDatas[NewRootIndex].Parent.IsNull())
+		// the global registry instead so only add it to the Roots list if it has no parent. A path whose declared parent
+		// was never registered also has a null parent once its package re-registers unchanged, but it is not a root.
+		if (PathDatas[NewRootIndex].Parent.IsNull() && !Builder.PathDescs.Get(BuilderRootId).Parent)
 		{
 			Roots.Add(NewRootIndex);
 		}
@@ -2031,7 +1984,6 @@ void FVersePathRegistry::UnregisterPackagesInternal(TConstArrayView<FName> Packa
 	FRegistryEvents* Events = OutEvents ? OutEvents : &LocalEvents;
 
 	TMap<FPathHandle, UE::Core::FStrongVersePath> RemovedHandlesToPath;
-	TArray<FPathHandle> CullAffectedHandles;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::UnregisterPackagePaths);
 		TUniqueLock<FTransactionallySafeSharedMutex> _(Lock);
@@ -2085,27 +2037,16 @@ void FVersePathRegistry::UnregisterPackagesInternal(TConstArrayView<FName> Packa
 			return;
 		}
 
-		// As in AppendBuilders, no live node may keep a freed parent or super (the interval-label rebuild asserts on a
-		// dangling parent). Unregister is infrequent, so the full walk is acceptable.
-		NullCulledReferencesNoLock(RemovedHandlesToPath, &CullAffectedHandles);
+		ReportReferencesToCulledNoLock(RemovedHandlesToPath);
 
+		// Each package leaves with every path that depends on it, so the remaining paths keep their baked values and interval
+		// labels.
 		ShrinkNoLock();
-
-		// Culling a capable-root ancestor can flip the inherited EpicInternalScope of a survivor kept alive by another
-		// package. Report those as updated too so TEDS refreshes their access tag.
-		TArray<FPathHandle> EpicInternalFlipped;
-		BakeDerivedDataNoLock(&EpicInternalFlipped);
-		for (const FPathHandle Flipped : EpicInternalFlipped)
-		{
-			CullAffectedHandles.AddUnique(Flipped);
-		}
 	}
 
 	Events->RemovedPaths = MoveTemp(RemovedHandlesToPath);
 	Events->AddedPaths.Reset();
-	// Survivors whose references this unregister cleared (e.g. a subclass in another package whose culled ClassSuper was
-	// nulled) are reported as updated so consumers (e.g. TEDS) rebuild the affected relations.
-	Events->UpdatedPaths = MoveTemp(CullAffectedHandles);
+	Events->UpdatedPaths.Reset();
 
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::UnregisterPackagePaths_Broadcast);
@@ -2128,51 +2069,34 @@ void FVersePathRegistry::UnregisterPackagesInternal(TConstArrayView<FName> Packa
 #endif // WITH_EDITOR
 }
 
-void FVersePathRegistry::NullCulledReferencesNoLock(const TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath,
-	TArray<FPathHandle>* OutAffectedHandles)
+void FVersePathRegistry::ReportReferencesToCulledNoLock(const TMap<FPathHandle, UE::Core::FStrongVersePath>& CulledHandles) const
 {
-	// A live path the reconcile left untouched can still reference a culled path, and FixupAddedPathInternalReferencesNoLock
-	// only re-resolves added and updated paths. Once the freed slot is reused, that reference would alias a different path,
-	// because the access path dereferences by raw index. Culled keys keep their pre-free generation, so a reused slot never
-	// matches. A culled path is never re-added in the same batch, since the cull keeps every path some builder describes.
-	if (RemovedHandlesToPath.IsEmpty())
+	// The access path dereferences by raw index, so a reference to a freed slot would alias whatever reuses it.
+	if (CulledHandles.IsEmpty() || !CVarVersePathRegistryReportStaleReferences.GetValueOnAnyThread())
 	{
 		return;
 	}
-
-	// Each live slot is written by exactly one ParallelFor task, so the per-index writes to Affected need no locking.
-	TArray<uint8> Affected;
-	Affected.SetNumZeroed(PathDatas.Num());
-
-	const int32 MaxSizeForSingleThreadedFixup = 1024;
-	EParallelForFlags PFFlags = PathToPathDataIndex.GetMaxIndex() < MaxSizeForSingleThreadedFixup
-		? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
-	ParallelFor(TEXT("FVersePathRegistry_FixupInternalReferences_PF"), PathToPathDataIndex.GetMaxIndex(), 1,
-		[this, &RemovedHandlesToPath, &Affected](int32 Index)
-		{
-			FSetElementId Id = FSetElementId::FromInteger(Index);
-			if (!PathToPathDataIndex.IsValidId(Id))
-			{
-				return;
-			}
-
-			TPair<UE::Core::FStrongVersePath, uint32>& Pair = PathToPathDataIndex.Get(Id);
-			const uint32 PathDataIndex = Pair.Value;
-			if (FixupInternalReferencesNoLock(PathDataIndex, RemovedHandlesToPath))
-			{
-				Affected[PathDataIndex] = 1;
-			}
-		}, PFFlags);
-
-	if (OutAffectedHandles)
+	auto ReportIfCulled = [&CulledHandles](const FPathData& Data, const FPathHandle Handle, const TCHAR* ReferenceKind)
 	{
-		for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
+		if (const UE::Core::FStrongVersePath* CulledPath = CulledHandles.Find(Handle))
 		{
-			if (Affected[Pair.Value])
-			{
-				OutAffectedHandles->Add(FPathHandle{ Pair.Value, PathDatas[Pair.Value].Generation });
-			}
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has %ls path '%s' that was removed.",
+				*Data.Path.ToString(), ReferenceKind, *CulledPath->ToString());
 		}
+	};
+	auto ReportListIfCulled = [&ReportIfCulled](const FPathData& Data, const TArray<FPathHandle>& List, const TCHAR* ReferenceKind)
+	{
+		for (const FPathHandle Handle : List)
+		{
+			ReportIfCulled(Data, Handle, ReferenceKind);
+		}
+	};
+	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
+	{
+		const FPathData& Data = PathDatas[Pair.Value];
+		ReportIfCulled(Data, Data.Parent, TEXT("Parent"));
+		ReportIfCulled(Data, Data.ClassSuper, (Data.Kind == EPathKind::Alias) ? TEXT("TypeAliasTarget") : TEXT("ClassSuper"));
+		ReportListIfCulled(Data, Data.Interfaces, TEXT("Interface"));
 	}
 }
 
@@ -2246,74 +2170,39 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 			FixupAddedPathInternalReferencesNoLock(Builders, UpdatedHandle);
 		}
 
-		// Survivors whose references NullCulledReferencesNoLock changed are reported as updated so consumers (e.g. TEDS)
-		// re-read them, even though their own descriptor is unchanged.
-		// Dedupe through an index set rather than AddUnique, which would be quadratic under the exclusive lock. Every merged
-		// handle is live, and a live slot has exactly one generation, so its index identifies it.
-		TSet<uint32> UpdatedIndices;
-		bool bUpdatedIndicesBuilt = false;
-		auto MergeIntoUpdatedHandles = [&UpdatedHandles, &UpdatedIndices, &bUpdatedIndicesBuilt](
-			TConstArrayView<FPathHandle> Src, const TSet<uint32>* ExcludeIndices)
-		{
-			if (Src.IsEmpty())
-			{
-				return;
-			}
-			if (!bUpdatedIndicesBuilt)
-			{
-				UpdatedIndices.Reserve(UpdatedHandles.Num() + Src.Num());
-				for (const FPathHandle Handle : UpdatedHandles)
-				{
-					UpdatedIndices.Add(Handle.Index);
-				}
-				bUpdatedIndicesBuilt = true;
-			}
-			for (const FPathHandle Handle : Src)
-			{
-				if (ExcludeIndices && ExcludeIndices->Contains(Handle.Index))
-				{
-					continue;
-				}
-				bool bAlreadyPresent = false;
-				UpdatedIndices.Add(Handle.Index, &bAlreadyPresent);
-				if (!bAlreadyPresent)
-				{
-					UpdatedHandles.Add(Handle);
-				}
-			}
-		};
-
-		TArray<FPathHandle> CullAffectedHandles;
-		NullCulledReferencesNoLock(RemovedHandlesToPath, &CullAffectedHandles);
-		MergeIntoUpdatedHandles(CullAffectedHandles, nullptr);
+		ReportReferencesToCulledNoLock(RemovedHandlesToPath);
 
 		ShrinkNoLock();
-		// With culls, a path can be left with a freed ancestor, so the affected paths are not bounded by the added and updated
-		// subtrees. Compiler output never does this, but the registry accepts arbitrary builders. The cull case already pays
-		// an O(N) fixup walk, so a full bake adds nothing asymptotically. Without culls (the hot path), re-bake only the
-		// affected subtrees to stay O(delta).
-		TArray<FPathHandle> EpicInternalFlipped;
-		if (!RemovedHandlesToPath.IsEmpty())
-		{
-			BakeDerivedDataNoLock(&EpicInternalFlipped);
-		}
-		else
-		{
-			BakeDerivedDataForAffectedNoLock(AddedHandles, UpdatedHandles, &EpicInternalFlipped);
-		}
 
-		// A survivor whose inherited EpicInternalScope flipped has no own-data change, so report it as updated for consumers
-		// (e.g. TEDS) to refresh the access tag. Added paths already carry the final flag, and skipping them keeps the event small
-		// on initial registration.
+		// A cull removes whole subtrees, so every remaining path keeps its ancestors and only the added and updated subtrees
+		// need a re-bake.
+		TArray<FPathHandle> EpicInternalFlipped;
+		BakeDerivedDataForAffectedNoLock(AddedHandles, UpdatedHandles, &EpicInternalFlipped);
+
+		// A descendant whose inherited EpicInternalScope flipped has no own-data change, so report it as updated for consumers
+		// (e.g. TEDS) to refresh the access tag. Added paths already carry the final flag, and skipping them keeps the event
+		// small on initial registration. The index set avoids AddUnique, which would be quadratic under the exclusive lock.
 		if (!EpicInternalFlipped.IsEmpty())
 		{
-			TSet<uint32> AddedIndices;
-			AddedIndices.Reserve(AddedHandles.Num());
-			for (const FPathHandle Added : AddedHandles)
+			TSet<uint32> ReportedIndices;
+			ReportedIndices.Reserve(AddedHandles.Num() + UpdatedHandles.Num() + EpicInternalFlipped.Num());
+			for (const FPathHandle Handle : AddedHandles)
 			{
-				AddedIndices.Add(Added.Index);
+				ReportedIndices.Add(Handle.Index);
 			}
-			MergeIntoUpdatedHandles(EpicInternalFlipped, &AddedIndices);
+			for (const FPathHandle Handle : UpdatedHandles)
+			{
+				ReportedIndices.Add(Handle.Index);
+			}
+			for (const FPathHandle Flipped : EpicInternalFlipped)
+			{
+				bool bAlreadyReported = false;
+				ReportedIndices.Add(Flipped.Index, &bAlreadyReported);
+				if (!bAlreadyReported)
+				{
+					UpdatedHandles.Add(Flipped);
+				}
+			}
 		}
 
 #if WITH_EDITOR
@@ -2385,6 +2274,16 @@ void FVersePathRegistry::Export(FPathHandle FromHandle, FRegistryBuilder& ToBuil
 			for (const FPathHandle& PathHandle : In)
 			{
 				Out.Emplace(Translate(PathHandle));
+			}
+			return Out;
+		}
+		TArray<UE::Core::FStrongVersePath> Translate(const TArrayView<const FScopeAccessPath> In) const
+		{
+			TArray<UE::Core::FStrongVersePath> Out;
+			Out.Reserve(In.Num());
+			for (const FScopeAccessPath& Scope : In)
+			{
+				Out.Add(Scope.Path);
 			}
 			return Out;
 		}
@@ -2501,10 +2400,9 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 			else
 			{
 				Builder.Append("ScopeReadAccess: [");
-				for (const FPathHandle ScopeHandle : PathData.ReadScopeAccessPaths)
+				for (const FScopeAccessPath& Scope : PathData.ReadScopeAccessPaths)
 				{
-					const FPathData& ScopeData = PathDatas[ScopeHandle.Index];
-					Builder.Appendf("%s, ", *ScopeData.Path.ToString());
+					Builder.Appendf("%s, ", *Scope.Path.ToString());
 				}
 				Builder.RemoveSuffix(2);
 				Builder.Append("]");
@@ -2520,10 +2418,9 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 				else
 				{
 					Builder.Append("ScopeWriteAccess: [");
-					for (const FPathHandle ScopeHandle : PathData.WriteScopeAccessPaths)
+					for (const FScopeAccessPath& Scope : PathData.WriteScopeAccessPaths)
 					{
-						const FPathData& ScopeData = PathDatas[ScopeHandle.Index];
-						Builder.Appendf("%s, ", *ScopeData.Path.ToString());
+						Builder.Appendf("%s, ", *Scope.Path.ToString());
 					}
 					Builder.RemoveSuffix(2);
 					Builder.Append("]");
@@ -2539,10 +2436,9 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 				else
 				{
 					Builder.Append("ScopeConstructorAccess: [");
-					for (const FPathHandle ScopeHandle : PathData.ConstructorScopeAccessPaths)
+					for (const FScopeAccessPath& Scope : PathData.ConstructorScopeAccessPaths)
 					{
-						const FPathData& ScopeData = PathDatas[ScopeHandle.Index];
-						Builder.Appendf("%s, ", *ScopeData.Path.ToString());
+						Builder.Appendf("%s, ", *Scope.Path.ToString());
 					}
 					Builder.RemoveSuffix(2);
 					Builder.Append("]");
@@ -3518,7 +3414,10 @@ void UVersePathRegistryPayload::BeginDestroy()
 {
 	// Remove any registered paths that came from the loaded payload now that we are being GC'd. The builtin paths stay, as a
 	// package loaded later can refer to them and loading the builtins again would register the same paths.
-	if (HasAnyFlags(RF_WasLoaded) && !IsBuiltinsPayload())
+	// The exit purge destroys every payload but only unregisters the RF_WasLoaded ones, and saving a package also sets that
+	// flag. A cook would then unregister the packages it saved while the compiled packages it did not save still refer to
+	// them. Everything is torn down at exit anyway, so the paths stay registered.
+	if (HasAnyFlags(RF_WasLoaded) && !IsBuiltinsPayload() && !GExitPurge)
 	{
 		FVersePathRegistry::Get().QueueUnregisterPackagePaths(Builder.GetPackageName());
 	}
