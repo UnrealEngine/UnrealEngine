@@ -7,20 +7,24 @@
 #include "Editor/Transactor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
+#include "Engine/StaticMesh.h"
 #include "GeometryCache.h"
 #include "GroomAsset.h"
+#include "GroomAssetCards.h"
 #include "GroomBindingAsset.h"
 #include "GroomBindingCompiler.h"
 #include "GroomGolden.h"
 #include "GroomResources.h"
 #include "GroomTestUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HairStrandsInterface.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/Optional.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopedCVar.h"
 #include "ScopedTransaction.h"
 #include "Templates/Function.h"
@@ -33,6 +37,30 @@ namespace UE::Groom::Test
 	static int32 GetGuideCount(const UGroomAsset& Groom)
 	{
 		return int32(Groom.GetHairGroupsPlatformData()[0].Guides.BulkData.GetNumCurves());
+	}
+
+	/** Platform data, not resources: those need an RHI. */
+	static bool HasCardsRoots(const UGroomBindingAsset& Binding, int32 CardsLODIndex)
+	{
+		const TArray<TArray<FHairStrandsRootBulkData>>& CardsRoots = Binding.GetHairGroupsPlatformData()[0].CardsRootBulkDatas;
+		return CardsRoots.IsValidIndex(CardsLODIndex) && !CardsRoots[CardsLODIndex].IsEmpty();
+	}
+
+	/** LOD 0 strands, LOD 1 cards from CardsMesh. The binding builder reads the cards source (ImportedMesh) live, not the built cards LOD. */
+	static UGroomAsset* CreateCardsGroom(UStaticMesh* CardsMesh, int32 CurveCount = 4)
+	{
+		TArray<int32> CurveVertexCounts;
+		CurveVertexCounts.Init(4, CurveCount);
+		return CreateGroomAsset(MakeHairDescription(CurveVertexCounts, MakeDDCSalt()), [CardsMesh](UGroomAsset& Groom)
+		{
+			TArray<FHairLODSettings>& LODs = Groom.GetHairGroupsLOD()[0].LODs;
+			LODs.SetNum(2);
+			LODs[1].GeometryType = EGroomGeometryType::Cards;
+			FHairGroupsCardsSourceDescription& Desc = Groom.GetHairGroupsCards().AddDefaulted_GetRef();
+			Desc.GroupIndex = 0;
+			Desc.LODIndex = 1;
+			Desc.ImportedMesh = CardsMesh;
+		});
 	}
 
 	TEST_CLASS_WITH_FLAGS(Binding, "Editor.Groom", GroomReproTestFlags)
@@ -113,6 +141,59 @@ namespace UE::Groom::Test
 			ASSERT_THAT(IsTrue(BuildBinding(BindingAsset) == EBuildOutcome::Succeeded));
 			ASSERT_THAT(AreEqual(BindingAsset->GetGroupInfos()[0].SimRootCount, GetGuideCount(*Groom)));
 			ASSERT_THAT(IsTrue(UGroomBindingAsset::IsCompatible(Groom.Get(), BindingAsset, false)));
+		}
+
+		// UE-409888: the async builder read the cards source twice, at root init and at projection. A source set in between was projected into
+		// root data never initialized: check(MeshLODCount == OutRootData.Num()). Timing based: the write sweeps the build duration.
+		TEST_METHOD(CardsSourceSetDuringAsyncBuild)
+		{
+			if (!IsHairStrandsEnabled(EHairStrandsShaderType::Cards))
+			{
+				TestRunner->AddWarning(TEXT("Skipped: cards disabled by r.HairStrands.Cards"));
+				return;
+			}
+			ON_SCOPE_EXIT { FGroomBindingCompilingManager::Get().FinishAllCompilation(); };
+			FScopedCVar<int32> AsyncCompilation(TEXT("Editor.AsyncGroomBindingCompilation"), 1, CVarTag);
+			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("Editor.AsyncGroomBindingCompilation"), 1)));
+			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("r.HairStrands.Streaming"), 0), TEXT("Streaming forces sync binding builds")));
+
+			// Many strands on a mesh wide enough to hold them: the strands projection between the two reads widens the window
+			FTestGridMesh Grid;
+			Grid.Extent = 4096.0f;
+			const TStrongObjectPtr<USkeletalMesh> WideMesh(CreateSkeletalMesh(2, Grid));
+			const TStrongObjectPtr<UStaticMesh> CardsMesh(CreateStaticMesh());
+			const TStrongObjectPtr<UGroomAsset> CardsGroom(CreateCardsGroom(CardsMesh.Get(), 4096));
+			ASSERT_THAT(IsTrue(WideMesh && CardsMesh && CardsGroom));
+			ASSERT_THAT(IsTrue(CardsGroom->GetHairGroupsPlatformData()[0].Cards.IsValid(1), TEXT("Cards LOD 1 built")));
+
+			UGroomBindingAsset* Binding = CreateBinding(CardsGroom.Get(), WideMesh.Get());
+			const double StartSeconds = FPlatformTime::Seconds();
+			ASSERT_THAT(IsTrue(BuildBinding(Binding) == EBuildOutcome::Succeeded));
+			const double BuildSeconds = FPlatformTime::Seconds() - StartSeconds;
+
+			TObjectPtr<UStaticMesh>& Source = CardsGroom->GetHairGroupsCards()[0].ImportedMesh;
+			int32 StepsWithCardsRoots = 0;
+			constexpr int32 StepCount = 32;
+			for (int32 Step = 0; Step < StepCount; ++Step)
+			{
+				Source = nullptr;
+				// New key per step, baseline's 100 included: an unchanged one skips the build
+				Binding->SetNumInterpolationPoints(101 + Step);
+				Binding->Build(FOnGroomBindingAssetBuildCompleteNative());
+				ASSERT_THAT(IsTrue(Binding->IsCompiling(), TEXT("Async build in flight")));
+				const double WriteSeconds = FPlatformTime::Seconds() + BuildSeconds * Step / StepCount;
+				while (FPlatformTime::Seconds() < WriteSeconds)
+				{
+					FPlatformProcess::Yield();
+				}
+				// Unsynchronized, as the pipeline regenerating cards meshes writes it
+				Source = CardsMesh.Get();
+				FGroomBindingCompilingManager::Get().FinishCompilation({ Binding });
+				ASSERT_THAT(IsTrue(Binding->IsValid(), FString::Printf(TEXT("Step %d"), Step)));
+				StepsWithCardsRoots += HasCardsRoots(*Binding, 1) ? 1 : 0;
+			}
+			// Both outcomes seen: the sweep crossed the init read
+			ASSERT_THAT(IsTrue(StepsWithCardsRoots > 0 && StepsWithCardsRoots < StepCount, FString::Printf(TEXT("%d/%d steps with cards roots"), StepsWithCardsRoots, StepCount)));
 		}
 	};
 
@@ -585,6 +666,32 @@ namespace UE::Groom::Test
 
 			ASSERT_THAT(IsTrue(Binding->IsValid()));
 			ASSERT_THAT(IsTrue(Binding->CachedDerivedDataKey != Before, TEXT("Rebuilt on OnPostMeshCached")));
+		}
+
+		// A built cards LOD without a readable source has no roots; with one, its roots are projected
+		TEST_METHOD(CardsRoots)
+		{
+			if (!IsHairStrandsEnabled(EHairStrandsShaderType::Cards))
+			{
+				TestRunner->AddWarning(TEXT("Skipped: cards disabled by r.HairStrands.Cards"));
+				return;
+			}
+			const TStrongObjectPtr<UStaticMesh> CardsMesh(CreateStaticMesh());
+			ASSERT_THAT(IsNotNull(CardsMesh.Get()));
+			for (const bool bHasSource : { true, false })
+			{
+				// Own groom per case: a shared key would let the second binding read the first one's DDC entry
+				const TStrongObjectPtr<UGroomAsset> CardsGroom(CreateCardsGroom(CardsMesh.Get()));
+				ASSERT_THAT(IsNotNull(CardsGroom.Get()));
+				ASSERT_THAT(IsTrue(CardsGroom->GetHairGroupsPlatformData()[0].Cards.IsValid(1), TEXT("Cards LOD 1 built")));
+				if (!bHasSource)
+				{
+					CardsGroom->GetHairGroupsCards()[0].ImportedMesh = nullptr;
+				}
+				UGroomBindingAsset* Binding = CreateBinding(CardsGroom.Get(), Mesh.Get());
+				ASSERT_THAT(IsTrue(BuildBinding(Binding) == EBuildOutcome::Succeeded));
+				ASSERT_THAT(AreEqual(HasCardsRoots(*Binding, 1), bHasSource, TEXT("Cards LOD 1 roots")));
+			}
 		}
 
 		TEST_METHOD(GeometryCacheTarget)

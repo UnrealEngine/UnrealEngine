@@ -3020,6 +3020,11 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 		}
 #endif
 
+#if WITH_EDITORONLY_DATA
+		// Read once: the cards sources can change while an async build runs
+		TArray<FHairStrandsDatas> CardsGuidesDatas;
+#endif
+
 		// 1.2 Init root data for guides/strands/cards
 		{
 			// Guides
@@ -3037,14 +3042,17 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 
 			// Cards
 			const uint32 CardsLODCount = GroupData.Cards.LODs.Num();
-			OutData.CardsRootDatas.SetNum(GroupData.Cards.LODs.Num());
+			OutData.CardsRootDatas.SetNum(CardsLODCount);
+#if WITH_EDITORONLY_DATA
+			CardsGuidesDatas.SetNum(CardsLODCount);
+#endif
 			for (uint32 CardsLODIt = 0; CardsLODIt < CardsLODCount; ++CardsLODIt)
 			{
 				if (GroupData.Cards.IsValid(CardsLODIt))
 				{
 #if WITH_EDITORONLY_DATA
-					FHairStrandsDatas LODGuidesData;
-					const bool bIsValid = In.GroomAsset->GetHairCardsGuidesDatas(InGroupIndex, CardsLODIt, LODGuidesData);
+					const FHairStrandsDatas& LODGuidesData = CardsGuidesDatas[CardsLODIt];
+					const bool bIsValid = In.GroomAsset->GetHairCardsGuidesDatas(InGroupIndex, CardsLODIt, CardsGuidesDatas[CardsLODIt]);
 #else
 					const FHairStrandsBulkData& LODGuidesData = GroupData.Cards.LODs[CardsLODIt].GuideBulkData;
 					const bool bIsValid = GroupData.Cards.LODs[CardsLODIt].BulkData.IsValid();
@@ -3166,39 +3174,24 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 			const uint32 CardsLODCount = OutData.CardsRootDatas.Num();
 			for (uint32 CardsLODIt = 0; CardsLODIt < CardsLODCount; ++CardsLODIt)
 			{
-				if (In.GroomAsset->GetHairGroupsPlatformData()[InGroupIndex].Cards.IsValid(CardsLODIt))
+				if (!OutData.CardsRootDatas[CardsLODIt].IsEmpty())
 				{
 #if WITH_EDITORONLY_DATA
-					FHairStrandsDatas LODGuidesDataSource;
-					const bool bIsValid = In.GroomAsset->GetHairCardsGuidesDatas(InGroupIndex, CardsLODIt, LODGuidesDataSource);
-
-					// Sanity check
-					if (GetHairStrandsBindingDataValidation())
-					{
-						const FHairStrandsCommonDatas::FHash SourceHash = LODGuidesDataSource.GetHash();
-						for (const FHairStrandsRootData& RootData : OutData.CardsRootDatas[CardsLODIt])
-						{
-							check(RootData.Hash == SourceHash);
-						}
-					}
+					const FHairStrandsDatas& LODGuidesDataSource = CardsGuidesDatas[CardsLODIt];
 #else
-					const bool bIsValid = GroupData.Cards.LODs[CardsLODIt].IsValid();
 					const FHairStrandsBulkData& LODGuidesDataSource = GroupData.Cards.LODs[CardsLODIt].GuideBulkData;
 #endif
-					if (bIsValid)
-					{
-						const GroomBinding_Mesh::FHairStrandRootPositions LODGuidesData(LODGuidesDataSource);
+					const GroomBinding_Mesh::FHairStrandRootPositions LODGuidesData(LODGuidesDataSource);
 
-						if (!GroomBinding_RootProjection::Project(
-							LODGuidesData,
-							TargetMeshData.Get(),
-							In.TargetMeshMinLOD,
-							OutData.MeshPositions_Transferred,
-							OutData.CardsRootDatas[CardsLODIt]))
-						{
-							UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. Some cards guide roots are not close enough to the target mesh to be projected onto it.");
-							return false; 
-						}
+					if (!GroomBinding_RootProjection::Project(
+						LODGuidesData,
+						TargetMeshData.Get(),
+						In.TargetMeshMinLOD,
+						OutData.MeshPositions_Transferred,
+						OutData.CardsRootDatas[CardsLODIt]))
+					{
+						UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. Some cards guide roots are not close enough to the target mesh to be projected onto it.");
+						return false;
 					}
 				}
 				SlowTask.EnterProgressFrame();
