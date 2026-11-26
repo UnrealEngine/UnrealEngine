@@ -7,7 +7,7 @@ TPS
 ? ? Download Link: https://github.com/segmentio/encoding
 ? ? Version: v0.5.4
 ? ? ? ? -->
-<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/</Location>
+<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/</Location>
 <Function>""Optimized JSON encoding and decoding for Go. Used by the MCP Go SDK as a faster drop-in for the stdlib encoder.""</Function>
 <Eula>https://github.com/segmentio/encoding/blob/master/LICENSE</Eula>
 ? <RedistributeTo>

@@ -1,15 +1,15 @@
 TPS
 "<?xml version=""1.0"" encoding=""utf-8""?>
 <TpsData xmlns:xsd=""http://www.w3.org/2001/XMLSchema"" xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance"">
-  <Name>MCP Go SDK</Name>
+  <Name>golang.org/x/time</Name>
   <!-- Software Name and Version  -->
-<!-- Software Name: MCP Go SDK
-    Download Link: https://github.com/modelcontextprotocol/go-sdk
-    Version: v1.8.0
+<!-- Software Name: golang.org/x/time
+    Download Link: https://github.com/golang/time
+    Version: v0.15.0
         -->
-<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests</Location>
-<Function>Official Go client and server implementation for the Model Context Protocol</Function>
-<Eula>https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/LICENSE</Eula>
+<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go</Location>
+<Function>Additional Go time utilities</Function>
+<Eula>https://github.com/golang/time/blob/v0.15.0/LICENSE</Eula>
   <RedistributeTo>
 <EndUserGroup></EndUserGroup>
     <EndUserGroup>P4</EndUserGroup>

@@ -91905,15 +91905,15 @@
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/unreal_mcp_proxy/watch_config_test.go" Hash="e0154514e9fa1b52819bf82a1514a98b9bcc74b4" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/go.mod" Hash="89c0897e2fc25be508a4e4a5329da779a446c1ce" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/go.sum" Hash="d1e134ad9cb723f9e97441c28963045a1ddfa665" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/compare.go" Hash="2f9aff63d9a63ca6e4fa3d5f185f9db86c2baf9d" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/compare_test.go" Hash="79dbed85587f379c343bee4eb465160c33292bfc" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/go.mod" Hash="e664523d7d81fdce68d085e5180d743e89142553" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/go.sum" Hash="d1e134ad9cb723f9e97441c28963045a1ddfa665" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/interoperate.go" Hash="f6782553876e1775eafe3192fc7046fee744a519" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/interoperate_test.go" Hash="fc2f79936d47267bffd0b5b3282d6a7ac943d03c" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/main.go" Hash="c4ed84524e1e0a61a7d6fbecb8304df71550a6c7" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/protocol.go" Hash="2f14efd825da5d94cd38ad284c5bf223f9f0226e" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/reference.go" Hash="2db3e555c15f5fa379451f94b296c1182bfd0dd8" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/compare.go" Hash="2f9aff63d9a63ca6e4fa3d5f185f9db86c2baf9d" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/compare_test.go" Hash="79dbed85587f379c343bee4eb465160c33292bfc" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/go.mod" Hash="e664523d7d81fdce68d085e5180d743e89142553" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/go.sum" Hash="d1e134ad9cb723f9e97441c28963045a1ddfa665" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/interoperate.go" Hash="f6782553876e1775eafe3192fc7046fee744a519" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/interoperate_test.go" Hash="fc2f79936d47267bffd0b5b3282d6a7ac943d03c" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/main.go" Hash="c4ed84524e1e0a61a7d6fbecb8304df71550a6c7" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/protocol.go" Hash="2f14efd825da5d94cd38ad284c5bf223f9f0226e" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/reference.go" Hash="2db3e555c15f5fa379451f94b296c1182bfd0dd8" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/MotoSynth/Resources/Icon128.png" Hash="5b819ef687acf0afe7a80ba4e8f8420e45cedcfa" />
     <File Name="Engine/Plugins/Experimental/Mover/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />

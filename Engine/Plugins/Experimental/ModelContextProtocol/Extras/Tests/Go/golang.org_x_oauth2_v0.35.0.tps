@@ -3,13 +3,13 @@ TPS
 <TpsData xmlns:xsd=""http://www.w3.org/2001/XMLSchema"" xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance"">
 ? <Name>Thomas Mansencal</Name>
 ? <!-- Software Name and Version ?-->
-<!-- Software Name: segmentio/asm
-? ? Download Link: https://github.com/segmentio/asm
-? ? Version: v1.1.3
+<!-- Software Name: golang.org/x/oauth2
+? ? Download Link: https://github.com/golang/oauth2
+? ? Version: v0.35.0
 ? ? ? ? -->
-<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/</Location>
-<Function>""Architecture-specific (SIMD) assembly primitives for Go. Backs the segmentio/encoding library used by the MCP Go SDK for faster JSON encoding.""</Function>
-<Eula>https://github.com/segmentio/asm/blob/main/LICENSE</Eula>
+<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/</Location>
+<Function>""OAuth 2 client library for Go. Pulled in by the MCP Go SDK's optional auth packages; the unreal_mcp_proxy itself does not initiate any OAuth flows.""</Function>
+<Eula>https://github.com/golang/oauth2/blob/master/LICENSE</Eula>
 ? <RedistributeTo>
 <EndUserGroup></EndUserGroup>
 ? ? <EndUserGroup>P4</EndUserGroup>

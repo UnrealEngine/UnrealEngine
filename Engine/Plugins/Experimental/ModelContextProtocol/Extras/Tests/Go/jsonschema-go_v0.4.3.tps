@@ -3,13 +3,13 @@ TPS
 <TpsData xmlns:xsd=""http://www.w3.org/2001/XMLSchema"" xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance"">
 ? <Name>Thomas Mansencal</Name>
 ? <!-- Software Name and Version ?-->
-<!-- Software Name: yosida95/uritemplate
-? ? Download Link: https://github.com/yosida95/uritemplate
-? ? Version: v3.0.2
+<!-- Software Name: google/jsonschema-go
+? ? Download Link: https://github.com/google/jsonschema-go
+? ? Version: v0.4.3
 ? ? ? ? -->
-<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/</Location>
-<Function>""RFC 6570 URI Template implementation in Go. Used by the MCP Go SDK to expand and match MCP resource URI templates.""</Function>
-<Eula>https://github.com/yosida95/uritemplate/blob/master/LICENSE</Eula>
+<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/Go/</Location>
+<Function>""Go implementation of JSON Schema. Used to validate MCP tool input and output schemas.""</Function>
+<Eula>https://github.com/google/jsonschema-go/blob/main/LICENSE</Eula>
 ? <RedistributeTo>
 <EndUserGroup></EndUserGroup>
 ? ? <EndUserGroup>P4</EndUserGroup>
