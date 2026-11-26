@@ -30,7 +30,6 @@
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "String/ParseTokens.h"
-#include "UnrealEdMisc.h"
 #include "ZenStoreHttpClient.h"
 
 extern CORE_API int32 GNumForegroundWorkers; // TaskGraph.cpp
@@ -1660,7 +1659,7 @@ void FCookDirector::TryInitializeWorkers(EStartCookByTheBookCheckPoint Checkpoin
 	{
 		// The machine resource reduction is applied at PostComplete; launching the workers needs only these now.
 		CoreLimit = CalculateCoreLimit();
-		CommandletExecutablePath = FUnrealEdMisc::Get().GetProjectEditorBinaryPath();
+		CommandletExecutablePath = COTFS.Host.GetCookWorkerExecutablePath();
 	}
 	else
 	{
@@ -2228,7 +2227,7 @@ void FCookDirector::ReassignAbortedPackages(TArray<FPackageData*>& PackagesToRea
 void FCookDirector::ConstructReadonlyThreadVariables()
 {
 	IsCookIgnoreTimeouts(); // The global variables are read-only; call them now to initialize them
-	CommandletExecutablePath = FUnrealEdMisc::Get().GetProjectEditorBinaryPath();
+	CommandletExecutablePath = COTFS.Host.GetCookWorkerExecutablePath();
 
 	InitialConfigMessage = MakeUnique<FInitialConfigMessage>();
 	FMPCollectorServerTickContext StartupContext(FMPCollectorServerTickContext::EServerEventType::WorkerStartup);

@@ -8,6 +8,7 @@
 #include "Commandlets/ShaderPipelineCacheToolsCommandlet.h"
 #include "Containers/Utf8String.h"
 #include "Cooker/CookDirector.h"
+#include "Cooker/CookHost.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
@@ -16,7 +17,6 @@
 #include "Cooker/CookSavePackageContext.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/CookWorkerClient.h"
-#include "Cooker/ODSCClientData.h"
 #include "Cooker/PackageTracker.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
@@ -1023,10 +1023,10 @@ static FIoHash HashShaderPublicationInputs(const FShaderLibraryPublicationSource
 	return Hash.Finalize();
 }
 
-void TickShaderCompilingManager(UE::Cook::FTickStackData& StackData)
+void TickShaderCompilingManager(ICookHost& Host, FTickStackData& StackData)
 {
 	UE_SCOPED_COOKTIMER_AND_DURATION(CookByTheBook_ShaderProcessAsync, DetailedCookStats::TickLoopShaderProcessAsyncResultsTimeSec);
-	GShaderCompilingManager->ProcessAsyncResults(StackData.Timer.GetActionTimeSlice(), false);
+	Host.ProcessAsyncShaderResults(StackData.Timer.GetActionTimeSlice());
 }
 
 } // namespace UE::Cook
@@ -1040,12 +1040,7 @@ void UCookOnTheFlyServer::TickRecompileShaderRequestsPrivate(UE::Cook::FTickStac
 	bool bProcessedRequests = false;
 	if (PackageTracker->RecompileRequests.Dequeue(&RecompileShaderRequest))
 	{
-		if (RecompileShaderRequest.RecompileArguments.CommandType != ODSCRecompileCommand::ResetMaterialCache)
-		{
-			FODSCClientData::ReloadChangedPackages();
-			RecompileShadersForRemote(RecompileShaderRequest.RecompileArguments, GetSandboxDirectory(RecompileShaderRequest.RecompileArguments.PlatformName));
-		}
-
+		RecompileShaderRequest.Request->Recompile(GetSandboxDirectory(RecompileShaderRequest.PlatformName));
 		RecompileShaderRequest.CompletionCallback(/*bCancelled*/ false);
 		bProcessedRequests = true;
 	}
@@ -1105,7 +1100,7 @@ void UpdateShaderCookingCVars(ITargetPlatformManagerModule* TPM, int32 CookTimeC
 } // namespace UE::Cook::CVarControl
 
 
-void UCookOnTheFlyServer::SaveGlobalShaderMapFiles(const TArrayView<const ITargetPlatform* const>& Platforms, ODSCRecompileCommand RecompileCommand)
+void UCookOnTheFlyServer::SaveGlobalShaderMapFiles(const TArrayView<const ITargetPlatform* const>& Platforms, bool bChangedOnly)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 	check(!IsCookingDLC()); // GlobalShaderMapFiles are not supported when cooking DLC
@@ -1114,13 +1109,8 @@ void UCookOnTheFlyServer::SaveGlobalShaderMapFiles(const TArrayView<const ITarge
 	{
 		const FString& PlatformName = TargetPlatform->PlatformName();
 		UE_LOGF(LogCook, Display, "Compiling global%ls shaders for platform '%ls'",
-			RecompileCommand == ODSCRecompileCommand::Changed ? TEXT(" changed") : TEXT(""), *PlatformName);
-
-		TArray<uint8> GlobalShaderMap;
-		FShaderRecompileData RecompileData(PlatformName, SP_NumPlatforms, RecompileCommand, nullptr, nullptr, &GlobalShaderMap);
-		RecompileData.ODSCCustomLoadMaterial = &UE::Cook::FODSCClientData::FindMaterial;
-
-		RecompileShadersForRemote(RecompileData, GetSandboxDirectory(PlatformName));
+			bChangedOnly ? TEXT(" changed") : TEXT(""), *PlatformName);
+		Host.RecompileGlobalShaders(PlatformName, bChangedOnly, GetSandboxDirectory(PlatformName));
 	}
 }
 
@@ -1636,7 +1626,7 @@ void UCookOnTheFlyServer::BeginCookFinishShaderCodeLibrary(FBeginCookContext& Be
 		OpenGlobalShaderLibrary();
 
 		// make sure global shaders are up to date!
-		SaveGlobalShaderMapFiles(BeginContext.TargetPlatforms, ODSCRecompileCommand::Changed);
+		SaveGlobalShaderMapFiles(BeginContext.TargetPlatforms, /*bChangedOnly*/ true);
 
 		SaveAndCloseGlobalShaderLibrary();
 	}
@@ -2328,7 +2318,7 @@ void UCookOnTheFlyServer::DumpShaderTypeStats(const ITargetPlatform* TargetPlatf
 			bOutRecooked = !PlatformData.IsIncrementallySkipped();
 		};
 	FShaderLibraryCooker::DumpShaderTypeStats(
-		GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory(),
+		Host.GetAbsoluteShaderDebugInfoDirectory(),
 		ConvertToFullSandboxPath(GetMetadataDirectory(), true, PlatformNameString),
 		GetCookStatus);
 }

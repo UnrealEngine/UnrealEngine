@@ -346,7 +346,7 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 	{
 		OtherExternalDependencies.Add(LocalizedPackageName);
 	}
-	for (FName AMPackageName : FRequestCluster::GetAssetManagerReferences(PackageFName))
+	for (FName AMPackageName : FRequestCluster::GetAssetManagerReferences(PackageFName, COTFS))
 	{
 		OtherExternalDependencies.Add(AMPackageName);
 	}
@@ -415,7 +415,7 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 				| SAVE_Async				// SavePackage support for PackageWriter is only implemented with SAVE_Async
 				;
 			SaveArgs.bSlowTask = false;
-			FMultiPackageReaderResults Resave = GetSaveExportsAndImports(Package, nullptr, SaveArgs);
+			FMultiPackageReaderResults Resave = GetSaveExportsAndImports(COTFS.Host, Package, nullptr, SaveArgs);
 
 			TSet<FName> NewDependencies;
 			if (Resave.Realms[0].bValid)

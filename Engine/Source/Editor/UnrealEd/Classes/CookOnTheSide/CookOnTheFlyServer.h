@@ -30,6 +30,7 @@
 class FAssetRegistryGenerator;
 class FAsyncIODelete;
 class FDiffModeCookServerUtils;
+class FDiffPackageWriter;
 class FIncrementalValidatePackageWriter;
 class FLayeredCookArtifactView;
 class FLooseFilesCookArtifactView;
@@ -40,7 +41,6 @@ class IAssetRegistry;
 class IPlugin;
 class ITargetPlatform;
 enum class EPackageWriterResult : uint8;
-enum class ODSCRecompileCommand;
 namespace UE::Cook { class ICookArtifactView; }
 namespace UE::Cook { class ICookHost; }
 namespace UE::LinkerLoad { enum class EImportBehavior : uint8; }
@@ -1405,8 +1405,7 @@ private:
 	 *
 	 * @param Platforms List of platforms to make global shader maps for
 	 */
-	void SaveGlobalShaderMapFiles(const TArrayView<const ITargetPlatform* const>& Platforms,
-		ODSCRecompileCommand RecompileCommand);
+	void SaveGlobalShaderMapFiles(const TArrayView<const ITargetPlatform* const>& Platforms, bool bChangedOnly);
 
 
 	/** Create sandbox file in directory using current settings supplied */
@@ -1736,6 +1735,7 @@ private:
 
 	friend FAssetRegistryGenerator;
 	friend FEDLCookChecker;
+	friend FDiffPackageWriter;
 	friend FIncrementalValidatePackageWriter;
 	friend UE::Cook::FAssetRegistryMPCollector;
 	friend UE::Cook::FBaseGameAssetRegistry;

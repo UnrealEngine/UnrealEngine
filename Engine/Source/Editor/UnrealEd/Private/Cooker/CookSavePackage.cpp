@@ -35,7 +35,6 @@
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
-#include "Engine/AssetManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
@@ -266,7 +265,7 @@ UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> UCookOnTheFlyS
 									if (Context->SavePackageResult == ESavePackageResult::Success)
 									{
 										UE_SCOPED_HIERARCHICAL_COOKTIMER(VerifyCanCookPackage);
-										if (!UAssetManager::Get().VerifyCanCookPackage(this, Context->Package->GetFName()))
+										if (!Host.VerifyCanCookPackage(this, Context->Package->GetFName(), true /* bLogError */))
 										{
 											Context->SavePackageResult = ESavePackageResult::Error;
 										}
@@ -450,7 +449,7 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 			if (Context.SavePackageResult == ESavePackageResult::Success)
 			{
 				UE_SCOPED_HIERARCHICAL_COOKTIMER(VerifyCanCookPackage);
-				if (!UAssetManager::Get().VerifyCanCookPackage(this, Package->GetFName()))
+				if (!Host.VerifyCanCookPackage(this, Package->GetFName(), true /* bLogError */))
 				{
 					Context.SavePackageResult = ESavePackageResult::Error;
 				}
@@ -689,7 +688,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			return;
 		}
 		// Check whether or not game-specific behaviour should prevent this package from being cooked for the target platform
-		else if (!UAssetManager::Get().ShouldCookForPlatform(Package, TargetPlatform))
+		else if (!COTFS.Host.ShouldCookForPlatform(Package, TargetPlatform))
 		{
 			SavePackageResult = ESavePackageResult::ContainsEditorOnlyData;
 			const TCHAR* RejectedReason = TEXT("NotAssetManagerShouldCookForPlatform");
@@ -1098,7 +1097,7 @@ void FSaveCookedPackageContext::CalculatePlatformAgnosticRuntimeDependencies()
 		}
 	}
 	// Also add any references from the package that are required by the AssetManager
-	for (FName AMPackageName : FRequestCluster::GetAssetManagerReferences(PackageFName))
+	for (FName AMPackageName : FRequestCluster::GetAssetManagerReferences(PackageFName, COTFS))
 	{
 		UE::Cook::FPackageData* AMPackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(AMPackageName);
 		if (AMPackageData)

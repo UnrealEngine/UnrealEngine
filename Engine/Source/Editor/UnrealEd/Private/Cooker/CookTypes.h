@@ -471,7 +471,7 @@ struct FMultiPackageReaderResults
 };
 
 /** Save the package and read the LinkerTables of its saved data. */
-FMultiPackageReaderResults GetSaveExportsAndImports(UPackage* Package, UObject* Asset, FSavePackageArgs SaveArgs);
+FMultiPackageReaderResults GetSaveExportsAndImports(UE::Cook::ICookHost& Host, UPackage* Package, UObject* Asset, FSavePackageArgs SaveArgs);
 
 IPackageWriter::ECommitStatus PackageResultToCommitStatus(ESavePackageResult Result);
 

@@ -8,12 +8,12 @@
 #include "Containers/StringView.h"
 #include "Cooker/CookArtifactView.h"
 #include "Cooker/CookDeterminismManager.h"
+#include "Cooker/CookHost.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookSavePackageContext.h"
 #include "Cooker/PackageTracker.h"
 #include "DerivedDataRequest.h"
-#include "Editor.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformTLS.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -25,6 +25,7 @@
 #include "Misc/Parse.h"
 #include "Misc/ReverseIterate.h"
 #include "Misc/StringBuilder.h"
+#include "Serialization/MemoryReader.h"
 #include "Serialization/PackageWriterToSharedBuffer.h"
 #include "String/Find.h"
 
@@ -918,7 +919,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FBeginCookContextForWorker& OutVa
 	return LoadFromCompactBinary(Field, OutValue.PlatformContexts);
 }
 
-FMultiPackageReaderResults GetSaveExportsAndImports(UPackage* Package, UObject* Asset, FSavePackageArgs SaveArgs)
+FMultiPackageReaderResults GetSaveExportsAndImports(UE::Cook::ICookHost& Host, UPackage* Package, UObject* Asset, FSavePackageArgs SaveArgs)
 {
 	uint32 OriginalPackageFlags = Package->GetPackageFlags();
 	ON_SCOPE_EXIT{ Package->SetPackageFlagsTo(OriginalPackageFlags); };
@@ -933,7 +934,7 @@ FMultiPackageReaderResults GetSaveExportsAndImports(UPackage* Package, UObject* 
 	PackageWriter->BeginPackage(BeginInfo);
 
 	FString FileName = Package->GetName();
-	FSavePackageResultStruct SaveResult = GEditor->Save(Package, Asset, *FileName, SaveArgs);
+	FSavePackageResultStruct SaveResult = Host.SavePackage(Package, Asset, *FileName, SaveArgs);
 	FMultiPackageReaderResults Result;
 	Result.Result = SaveResult.Result;
 	if (Result.Result != ESavePackageResult::Success)

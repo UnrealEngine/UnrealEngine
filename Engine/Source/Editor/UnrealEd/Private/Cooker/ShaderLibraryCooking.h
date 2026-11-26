@@ -11,6 +11,7 @@
 
 class ITargetPlatform;
 class ITargetPlatformManagerModule;
+namespace UE::Cook { class ICookHost; }
 namespace UE::Cook { struct FTickStackData; }
 namespace UE::Cook { struct FZenShaderCookState; }
 
@@ -23,7 +24,7 @@ namespace UE::Cook
 
 inline constexpr FUtf8StringView ShaderLibraryDescriptionAttachmentKey = UTF8TEXTVIEW("meta.shaderlibrary.description");
 
-void TickShaderCompilingManager(UE::Cook::FTickStackData& StackData);
+void TickShaderCompilingManager(ICookHost& Host, FTickStackData& StackData);
 
 /** CookMultiprocess collector for ShaderLibrary data. */
 class FShaderLibraryCollector : public IMPCollector

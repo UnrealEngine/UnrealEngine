@@ -8,13 +8,13 @@
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "Cooker/CookEvents.h"
+#include "Cooker/CookHost.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/PackageTracker.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
-#include "Engine/AssetManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
@@ -1114,7 +1114,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 				{
 					ReasonExportIsMissing = UnknownReasonForNotCookedMessage;
 				}
-				else if (!UAssetManager::Get().ShouldCookForPlatform(TargetPackage, TargetPlatform))
+				else if (!COTFS.Host.ShouldCookForPlatform(TargetPackage, TargetPlatform))
 				{
 					ReasonExportIsMissing = TEXT("UAssetManager.ShouldCookForPlatform returns false for the target package");
 				}

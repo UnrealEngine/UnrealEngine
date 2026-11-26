@@ -14,6 +14,7 @@
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookHost.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookPackageData.h"
@@ -30,7 +31,6 @@
 #include "DerivedDataRequestOwner.h"
 #include "EditorDomain/EditorDomain.h"
 #include "EditorDomain/EditorDomainUtils.h"
-#include "Engine/AssetManager.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
@@ -2384,7 +2384,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDeclaredDepen
 		SoftGameDependencies.Append(GetLocalizationReferences(PackageName, Cluster.COTFS));
 
 		// The AssetManager can provide additional SoftGameDependencies
-		SoftGameDependencies.Append(GetAssetManagerReferences(PackageName));
+		SoftGameDependencies.Append(GetAssetManagerReferences(PackageName, Cluster.COTFS));
 	}
 }
 
@@ -3615,7 +3615,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 		}
 	}
 
-	if (!PackageData.IsGenerated() && !ShouldCookForPlatformBeforeLoad(PackageName, Platform))
+	if (!PackageData.IsGenerated() && !ShouldCookForPlatformBeforeLoad(PackageName, Platform, InCOTFS))
 	{
 		// Explorable so that the package's AssetRegistry dependencies are still cooked.
 		OutReason = ESuppressCookReason::AssetManagerRejectedBeforeLoad;
@@ -3689,14 +3689,9 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 	bOutCookable = true;
 }
 
-bool FRequestCluster::ShouldCookForPlatformBeforeLoad(FName PackageName, const ITargetPlatform* TargetPlatform)
+bool FRequestCluster::ShouldCookForPlatformBeforeLoad(FName PackageName, const ITargetPlatform* TargetPlatform,
+	UCookOnTheFlyServer& InCOTFS)
 {
-	const UAssetManager* AssetManager = UAssetManager::GetIfInitialized();
-	if (!AssetManager)
-	{
-		return true;
-	}
-
 	TArray<FAssetData> Assets;
 	IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, Assets, true /* bIncludeOnlyOnDiskAssets */,
 		false /* bSkipARFilteredAssets */);
@@ -3709,7 +3704,7 @@ bool FRequestCluster::ShouldCookForPlatformBeforeLoad(FName PackageName, const I
 	{
 		PackageFlags |= Asset.PackageFlags;
 	}
-	return AssetManager->ShouldCookForPlatformBeforeLoad(PackageName, PackageFlags, TargetPlatform);
+	return InCOTFS.Host.ShouldCookForPlatformBeforeLoad(PackageName, PackageFlags, TargetPlatform);
 }
 
 TConstArrayView<FName> FRequestCluster::GetLocalizationReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS)
@@ -3725,10 +3720,10 @@ TConstArrayView<FName> FRequestCluster::GetLocalizationReferences(FName PackageN
 	return TConstArrayView<FName>();
 }
 
-TArray<FName> FRequestCluster::GetAssetManagerReferences(FName PackageName)
+TArray<FName> FRequestCluster::GetAssetManagerReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS)
 {
 	TArray<FName> Results;
-	UAssetManager::Get().ModifyCookReferences(PackageName, Results);
+	InCOTFS.Host.ModifyCookReferences(PackageName, Results);
 	return Results;
 }
 

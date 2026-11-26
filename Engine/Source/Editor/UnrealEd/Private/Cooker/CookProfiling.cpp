@@ -12,6 +12,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CookOnTheSide/CookLog.h"
+#include "Cooker/CookHost.h"
 #include "CoreGlobals.h"
 #include "DerivedDataBuildExecutor.h"
 #include "HAL/FileManager.h"
@@ -424,7 +425,7 @@ namespace DetailedCookStats
 			ADD_COOK_STAT_FLT(" 1", WaitOnCommandFileTimeSec);
 		});
 
-	void SendLogCookStats()
+	void SendLogCookStats(UE::Cook::ICookHost& Host)
 	{
 		/** Used to store profile data for custom logging. */
 		struct FCookProfileData
@@ -660,10 +661,7 @@ namespace DetailedCookStats
 
 		if (CookStatsWriter)
 		{
-			FShaderCompilerStats ShaderCompilerStats;
-			GShaderCompilingManager->GetLocalStats(ShaderCompilerStats);
-
-			TSharedPtr<FJsonObject> JsonShaderCompilerStats = ShaderCompilerStats.ToJson();
+			TSharedPtr<FJsonObject> JsonShaderCompilerStats = Host.GetShaderCompilerStats();
 			FJsonSerializer::Serialize(
 				MakeShared<FJsonValueObject>(JsonShaderCompilerStats),
 				TEXT("ShaderCompilerStats"),

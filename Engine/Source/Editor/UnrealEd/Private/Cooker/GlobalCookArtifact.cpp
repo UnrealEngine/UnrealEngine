@@ -8,7 +8,6 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "Engine/DataAsset.h"
 #include "Containers/Set.h"
 #include "Cooker/CookArtifactView.h"
 #include "Cooker/CookPlatformManager.h"
@@ -352,7 +351,8 @@ void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPacka
 		{
 			Writer << "class" << ClassPath;
 		}
-		if (Asset->IsA(UPrimaryDataAsset::StaticClass()))
+		static UClass* const PrimaryDataAssetClass = FindObject<UClass>(nullptr, TEXT("/Script/Engine.PrimaryDataAsset"));
+		if (Asset->IsA(PrimaryDataAssetClass))
 		{
 			Writer << "isprimaryasset" << true;
 		}

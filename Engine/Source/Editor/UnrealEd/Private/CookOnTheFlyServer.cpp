@@ -64,7 +64,6 @@
 #include "Cooker/LooseCookedPackageWriter.h"
 #include "Cooker/MPCollector.h"
 #include "Cooker/NetworkFileCookOnTheFlyRequestManager.h"
-#include "Cooker/ODSCClientData.h"
 #include "Cooker/PackageTracker.h"
 #include "Cooker/ShaderLibraryCooking.h"
 #include "Cooker/StallDetector.h"
@@ -82,7 +81,6 @@
 #include "EditorCommandLineUtils.h"
 #include "EditorDomain/EditorDomain.h"
 #include "EditorDomain/EditorDomainUtils.h"
-#include "Engine/AssetManager.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/TextureLODSettings.h"
 #include "EngineGlobals.h"
@@ -120,7 +118,6 @@
 #include "Logging/TokenizedMessage.h"
 #include "LooseFilesCookArtifactView.h"
 #include "MaterialShared.h"
-#include "Materials/MaterialInterface.h"
 #include "MeshCardRepresentation.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
@@ -157,8 +154,6 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/CustomVersion.h"
 #include "Settings/ProjectPackagingSettings.h"
-#include "ShaderCompiler.h"
-#include "ShaderStats.h"
 #include "Stats/StatsSystem.h"
 #include "String/Find.h"
 #include "String/ParseLines.h"
@@ -167,7 +162,6 @@
 #include "Templates/GuardValueAccessors.h"
 #include "Templates/UnrealTemplate.h"
 #include "TextureFormatManager.h"
-#include "ThumbnailExternalCache.h"
 #include "TickableEditorObject.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/Class.h"
@@ -623,27 +617,14 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 			}
 			else
 			{
-				TArray<FString> RecompileModifiedFiles;
-				TArray<uint8> MeshMaterialMaps;
-				TArray<uint8> GlobalShaderMap;
-				TArray<TStrongObjectPtr<UMaterialInterface>> LoadedMaterialsToRecompile;
-
-				FShaderRecompileData RecompileData(Connection.GetTargetPlatform()->PlatformName(), &RecompileModifiedFiles, &MeshMaterialMaps, &GlobalShaderMap);
-				{
-					TUniquePtr<FArchive> Ar = Request.ReadBody();
-					*Ar << RecompileData;
-				}
-
-				RecompileData.LoadedMaterialsToRecompile = &LoadedMaterialsToRecompile;
-				RecompileData.ODSCCustomLoadMaterial = &FODSCClientData::FindMaterial;
+				const FString PlatformName = Connection.GetTargetPlatform()->PlatformName();
+				const TUniquePtr<UE::Cook::IShaderRecompileRequest> RecompileRequest = Host.ReadShaderRecompileRequest(PlatformName, *Request.ReadBody());
 
 				FEventRef RecompileCompletedEvent;
 				bool bRequestCancelled = false;
-				UE::Cook::FRecompileShaderCompletedCallback RecompileCompleted = [&RecompileCompletedEvent, &bRequestCancelled, &LoadedMaterialsToRecompile](bool bCancelled)
+				UE::Cook::FRecompileShaderCompletedCallback RecompileCompleted = [&RecompileCompletedEvent, &bRequestCancelled](bool bCancelled)
 				{
 					bRequestCancelled = bCancelled;
-					LoadedMaterialsToRecompile.Empty();
-
 					RecompileCompletedEvent->Trigger();
 				};
 
@@ -653,7 +634,7 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 					FScopeLock AcceptLock(&RecompileRequestsAcceptLock);
 					if (bAcceptingRecompileRequests)
 					{
-						PackageTracker->RecompileRequests.Enqueue({ RecompileData, MoveTemp(RecompileCompleted) });
+						PackageTracker->RecompileRequests.Enqueue({ RecompileRequest.Get(), PlatformName, MoveTemp(RecompileCompleted) });
 						bRequestQueued = true;
 					}
 				}
@@ -675,9 +656,7 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 				}
 				else
 				{
-					TUniquePtr<FArchive> Ar = Response.WriteBody();
-					*Ar << MeshMaterialMaps;
-					*Ar << GlobalShaderMap;
+					RecompileRequest->WriteResult(*Response.WriteBody());
 				}
 			}
 			return Connection.SendMessage(Response);
@@ -724,7 +703,7 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 void UCookOnTheFlyServer::InitializeShadersForCookOnTheFly(const TArrayView<ITargetPlatform* const>& NewTargetPlatforms)
 {
 	UE_LOGF(LogCook, Display, "Initializing shaders for cook-on-the-fly");
-	SaveGlobalShaderMapFiles(NewTargetPlatforms, ODSCRecompileCommand::Global);
+	SaveGlobalShaderMapFiles(NewTargetPlatforms, /*bChangedOnly*/ false);
 }
 
 namespace UE::Cook
@@ -812,7 +791,7 @@ void UCookOnTheFlyServer::StartCookOnTheFlySessionFromGameThread(ITargetPlatform
 	// performance, but it would also break behavior if we tried to do it during EngineStartup, because it needs all
 	// plugins loaded.
 	BlockOnAssetRegistry(TConstArrayView<FString>());
-	FAssetRegistryGenerator::UpdateAssetManagerDatabase(*this);
+	FAssetRegistryGenerator::UpdateAssetManagerDatabase(Host.GetAssetRegistryGeneratorHost(), *this);
 
 	if (bIsFirstPlatform)
 	{
@@ -1533,7 +1512,7 @@ void UCookOnTheFlyServer::SetSaveBusy(bool bInBusy, int32 NumAsyncWorkRetired)
 		TSet<UPackage*> ExpectedPackages;
 		FPackageDataQueue& SaveQueue = PackageDatas->GetSaveQueue();
 		TArray<UClass*> CompilationUsers({
-			UMaterialInterface::StaticClass(),
+			FindObject<UClass>(nullptr, TEXT("/Script/Engine.MaterialInterface")),
 			FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraScript")),
 			FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraSystem"))
 		});
@@ -2244,7 +2223,7 @@ void FStatHistoryInt::AddInstance(int64 CurrentValue)
 	Minimum = FMath::Min(CurrentValue, Minimum);
 }
 
-static void ProcessDeferredCommands(UCookOnTheFlyServer& COTFS)
+static void ProcessDeferredCommands(UCookOnTheFlyServer& COTFS, UE::Cook::ICookHost& Host)
 {
 #if OUTPUT_COOKTIMING
 	TOptional<FScopedDurationTimer> CBTBScopedDurationTimer;
@@ -2263,13 +2242,7 @@ static void ProcessDeferredCommands(UCookOnTheFlyServer& COTFS)
 	// update task graph
 	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 
-	// execute deferred commands
-	for (const FString& DeferredCommand : GEngine->DeferredCommands)
-	{
-		GEngine->Exec(GWorld, *DeferredCommand, *GLog);
-	}
-
-	GEngine->DeferredCommands.Empty();
+	Host.ExecDeferredCommands();
 }
 
 static void CBTBTickCommandletStats()
@@ -2300,10 +2273,10 @@ void UCookOnTheFlyServer::InitializePollables()
 	{
 		Pollables.Emplace(MoveTemp(Pollable));
 	}
-	Pollables.Emplace(new FPollable(TEXT("ProcessDeferredCommands"), 60.f, 5.f, [this](FTickStackData&) { ProcessDeferredCommands(*this); }));
+	Pollables.Emplace(new FPollable(TEXT("ProcessDeferredCommands"), 60.f, 5.f, [this](FTickStackData&) { ProcessDeferredCommands(*this, Host); }));
 	Pollables.Emplace(new FPollable(TEXT("ShaderCompilingManager"), 60.f, 5.f, [this](FTickStackData& StackData)
 	{
-		TickShaderCompilingManager(StackData);
+		TickShaderCompilingManager(Host, StackData);
 	}));
 	Pollables.Emplace(new FPollable(TEXT("FlushRenderingCommands"), 60.f, 5.f, [this](FTickStackData&) { PollFlushRenderingCommands(); }));
 	if (TRefCountPtr<FPollable> Pollable = CreatePollableLLM())
@@ -3358,9 +3331,7 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 
 	// Don't validate packages that won't actually be cooked
 	{
-		UAssetManager& AssetManager = UAssetManager::Get();
-		
-		if (!AssetManager.VerifyCanCookPackage(this, Package->GetFName(), /*bLogError*/false))
+		if (!Host.VerifyCanCookPackage(this, Package->GetFName(), /*bLogError*/false))
 		{
 			return EDataValidationResult::NotValidated;
 		}
@@ -3368,7 +3339,7 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 		bool bShouldCookForAnyPlatform = false;
 		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 		{
-			if (AssetManager.ShouldCookForPlatform(Package, TargetPlatform))
+			if (Host.ShouldCookForPlatform(Package, TargetPlatform))
 			{
 				if (const TSet<FName>* NeverCookPackages = PackageTracker->PlatformSpecificNeverCookPackages.Find(TargetPlatform);
 					!NeverCookPackages || !NeverCookPackages->Contains(Package->GetFName()))
@@ -4463,7 +4434,8 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::CallBeginCacheOnObjects(UE::Cook::FPa
 				continue;
 			}
 
-			if (Obj->IsA(UMaterialInterface::StaticClass()))
+			static UClass* const MaterialClass = FindObject<UClass>(nullptr, TEXT("/Script/Engine.MaterialInterface"));
+			if (Obj->IsA(MaterialClass))
 			{
 				if (Host.GetNumRemainingShaderJobs() + 1 > MaxConcurrentShaderJobs)
 				{
@@ -6940,7 +6912,7 @@ void GetVersionFormatNumbersForIniVersionStrings(TMap<FString, FString>& IniVers
 }
 
 
-void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnTheFlyServer, const ITargetPlatform* TargetPlatform, TMap<FString, FString>& IniVersionMap )
+void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnTheFlyServer, const UE::Cook::ICookHost& Host, const ITargetPlatform* TargetPlatform, TMap<FString, FString>& IniVersionMap )
 {
 	FConfigFile EngineSettings;
 	FConfigCacheIni::LoadLocalIniFile(EngineSettings, TEXT("Engine"), true, *TargetPlatform->IniPlatformName());
@@ -7048,8 +7020,8 @@ void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnThe
 		IniVersionMap.Add(UE4EngineVersionCompatibleName, UE4EngineVersionCompatible);
 	}*/
 
-	IniVersionMap.Add(TEXT("MaterialShaderMapDDCVersion"), *GetMaterialShaderMapDDCGuid().ToString());
-	IniVersionMap.Add(TEXT("GlobalDDCVersion"), *GetGlobalShaderMapDDCGuid().ToString());
+	IniVersionMap.Add(TEXT("MaterialShaderMapDDCVersion"), *Host.GetMaterialShaderMapDDCGuid().ToString());
+	IniVersionMap.Add(TEXT("GlobalDDCVersion"), *Host.GetGlobalShaderMapDDCGuid().ToString());
 
 	UProjectPackagingSettings* PackagingSettings = Cast<UProjectPackagingSettings>(UProjectPackagingSettings::StaticClass()->GetDefaultObject());
 	IniVersionMap.Add(TEXT("IsUsingShaderCodeLibrary"), FString::Printf(TEXT("%d"), CookOnTheFlyServer->IsUsingShaderCodeLibrary()));
@@ -7371,7 +7343,7 @@ bool UCookOnTheFlyServer::IniSettingsOutOfDate(const ITargetPlatform* TargetPlat
 
 	// compare against current settings
 	TMap<FString, FString> CurrentAdditionalSettings;
-	GetAdditionalCurrentIniVersionStrings(this, TargetPlatform, CurrentAdditionalSettings);
+	GetAdditionalCurrentIniVersionStrings(this, Host, TargetPlatform, CurrentAdditionalSettings);
 
 	for ( const auto& OldIniSetting : OldAdditionalSettings)
 	{
@@ -7483,7 +7455,7 @@ bool UCookOnTheFlyServer::SaveCurrentIniSettings(const ITargetPlatform* TargetPl
 	UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
 
 	TMap<FString, FString> AdditionalIniSettings;
-	GetAdditionalCurrentIniVersionStrings(this, TargetPlatform, AdditionalIniSettings);
+	GetAdditionalCurrentIniVersionStrings(this, Host, TargetPlatform, AdditionalIniSettings);
 	AdditionalIniSettings.KeySort(TLess<FString>());
 
 	UE::Cook::FIniSettingContainer CurrentIniSettings;
@@ -8027,7 +7999,7 @@ void UCookOnTheFlyServer::RefreshPlatformAssetRegistries(const TArrayView<const 
 		{
 			if (!IsCookWorkerMode())
 			{
-				PlatformData->RegistryGenerator = MakeUnique<FAssetRegistryGenerator>(TargetPlatform);
+				PlatformData->RegistryGenerator = MakeUnique<FAssetRegistryGenerator>(Host.GetAssetRegistryGeneratorHost(), TargetPlatform);
 				PlatformData->RegistryReporter = MakeUnique<UE::Cook::FAssetRegistryReporterLocal>(*PlatformData->RegistryGenerator);
 				PlatformData->RegistryGenerator->Initialize();
 			}
@@ -8604,19 +8576,17 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 	{
 		UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(CookModificationDelegate, DetailedCookStats::GameCookModificationDelegateTimeSec);
 
-		FModifyCookDelegate& ModifyCookDelegate = FGameDelegates::Get().GetModifyCookDelegate();
 		TArray<FName> PackagesToNeverCook;
 
 		// allow the AssetManager to fill out the asset registry, as well as get a list of objects to always cook
 		TMap<FName, FPackageCookRule> AssetManagerCookRules = MakePackageCookRuleMap(FilesInPath, PackagesToNeverCook);
-		UAssetManager::Get().ModifyCook(*this, AssetManagerCookRules);
+		Host.ModifyCook(*this, AssetManagerCookRules);
 		GetPackagesFromCookRuleMap(AssetManagerCookRules, FilesInPath, PackagesToNeverCook);
 		UpdateInstigators(EInstigator::AssetManagerModifyCook, &NumFilesAddedByCommandLineOrGameCallback);
 
-		if (ModifyCookDelegate.IsBound())
+		// allow game or plugins to fill out the asset registry, as well as get a list of objects to always cook
+		if (Host.BroadcastModifyCookDelegate(TargetPlatforms, FilesInPath, PackagesToNeverCook))
 		{
-			// allow game or plugins to fill out the asset registry, as well as get a list of objects to always cook
-			ModifyCookDelegate.Broadcast(TargetPlatforms, FilesInPath, PackagesToNeverCook);
 			UpdateInstigators(EInstigator::ModifyCookDelegate, &NumFilesAddedByCommandLineOrGameCallback);
 		}
 
@@ -8674,7 +8644,7 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 	{
 		TArray<FName> PackagesToNeverCook;
 		TMap<FName, FPackageCookRule> AssetManagerCookRules = MakePackageCookRuleMap(FilesInPath, PackagesToNeverCook);
-		UAssetManager::Get().ModifyDLCCook(*this, AssetManagerCookRules);
+		Host.ModifyDLCCook(*this, AssetManagerCookRules);
 		GetPackagesFromCookRuleMap(AssetManagerCookRules, FilesInPath, PackagesToNeverCook);
 		UpdateInstigators(EInstigator::AssetManagerModifyDLCCook, &NumFilesAddedByCommandLineOrGameCallback);
 
@@ -8703,23 +8673,10 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 			Tokens.Add(FString("*") + FPackageName::GetAssetPackageExtension());
 			Tokens.Add(FString("*") + FPackageName::GetMapPackageExtension());
 
-			uint8 PackageFilter = NORMALIZE_DefaultFlags | NORMALIZE_ExcludeEnginePackages | NORMALIZE_ExcludeLocalizedPackages;
-			if (bMapsOnly)
-			{
-				PackageFilter |= NORMALIZE_ExcludeContentPackages;
-			}
-
-			if (bNoDev)
-			{
-				PackageFilter |= NORMALIZE_ExcludeDeveloperPackages;
-			}
-
-			// assume the first token is the map wildcard/pathname
-			TArray<FString> Unused;
 			for (int32 TokenIndex = 0; TokenIndex < Tokens.Num(); TokenIndex++)
 			{
 				TArray<FString> TokenFiles;
-				if (!NormalizePackageNames(Unused, TokenFiles, Tokens[TokenIndex], PackageFilter))
+				if (!Host.FindProjectPackages(Tokens[TokenIndex], bMapsOnly, bNoDev, TokenFiles))
 				{
 					UE_LOGF(LogCook, Display, "No packages found for parameter %i: '%ls'", TokenIndex, *Tokens[TokenIndex]);
 					continue;
@@ -8838,11 +8795,11 @@ FString UCookOnTheFlyServer::GetSandboxCachedEditorThumbnailsFilename()
 	if (IsCookingDLC())
 	{
 		check(IsDirectorCookByTheBook());
-		const FString Filename = FPaths::Combine(*GetBaseDirectoryForDLC(), FThumbnailExternalCache::GetCachedEditorThumbnailsFilename());
+		const FString Filename = FPaths::Combine(*GetBaseDirectoryForDLC(), Host.GetCachedEditorThumbnailsFilename());
 		return ConvertToFullSandboxPath(*Filename, true);
 	}
 
-	static const FString CachedEditorThumbnailsFilename = FPaths::ProjectDir() / FThumbnailExternalCache::GetCachedEditorThumbnailsFilename();
+	static const FString CachedEditorThumbnailsFilename = FPaths::ProjectDir() / Host.GetCachedEditorThumbnailsFilename();
 	return ConvertToFullSandboxPath(*CachedEditorThumbnailsFilename, true);
 }
 
@@ -9977,7 +9934,7 @@ void UCookOnTheFlyServer::PrintDetailedCookStats()
 	// (or single cook process in the sp cook case)
 	if (!IsCookWorkerMode())
 	{
-		FShaderStatsFunctions::WriteShaderStats();
+		Host.WriteShaderStats();
 	}
 
 	COOK_STAT(
@@ -9989,7 +9946,7 @@ void UCookOnTheFlyServer::PrintDetailedCookStats()
 			}
 			DetailedCookStats::CookWallTimeSec = Now - GStartTime - DetailedCookStats::WaitOnCommandFileTimeSec;
 			DetailedCookStats::StartupWallTimeSec = DetailedCookStats::CookStartTime - GStartTime;
-			DetailedCookStats::SendLogCookStats();
+			DetailedCookStats::SendLogCookStats(Host);
 		});
 }
 
@@ -10094,14 +10051,7 @@ void UCookOnTheFlyServer::GenerateCachedEditorThumbnails()
 		// Write CachedEditorThumbnails.bin file
 		if (!PublicAssets.IsEmpty())
 		{
-			FThumbnailExternalCacheSettings Settings;
-			// Convert lossless thumbnails to lossy to save space
-			Settings.bRecompressLossless = true;
-			Settings.MaxImageSize = ThumbnailTools::DefaultThumbnailSize;
-
-			// Sort to be deterministic
-			FThumbnailExternalCache::SortAssetDatas(PublicAssets);
-			FThumbnailExternalCache::Get().SaveExternalCache(CachedEditorThumbnailsFilename, PublicAssets, Settings);
+			Host.SaveEditorThumbnails(CachedEditorThumbnailsFilename, PublicAssets);
 		}
 	}
 }
@@ -11500,7 +11450,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	// The AssetManager reads the session's settings and platforms from the cooker, so this is called after they are
 	// loaded. It loads packages that have to be recorded as startup packages, so it is called before
 	// BlockOnStartupPackages.
-	FAssetRegistryGenerator::UpdateAssetManagerDatabase(*this);
+	FAssetRegistryGenerator::UpdateAssetManagerDatabase(Host.GetAssetRegistryGeneratorHost(), *this);
 
 	// Packages loaded before this point are recorded as startup packages; do it as late as possible to avoid wasting
 	// time. GenerateInitialRequests below consumes the list.
@@ -11754,7 +11704,7 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 							UE_LOGF(LogCook, Warning, "Failed to parse ini from:%ls", *TokenValue);
 						}
 					}
-					else if (UAssetManager::Get().HandleCookCommand(Token))
+					else if (Host.HandleCookCommand(Token))
 					{
 						// Do nothing - handled by the asset manager
 					}

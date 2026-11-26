@@ -107,15 +107,16 @@ public:
 	int32 GetPackagesToMarkNotInProgress() const;
 
 	static TConstArrayView<FName> GetLocalizationReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS);
-	static TArray<FName> GetAssetManagerReferences(FName PackageName);
+	static TArray<FName> GetAssetManagerReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS);
 	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
 		UCookOnTheFlyServer& COTFS, ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable);
 
 	/**
-	 * Returns UAssetManager::ShouldCookForPlatformBeforeLoad for the package's AssetRegistry package flags. Returns
+	 * Returns the host's ShouldCookForPlatformBeforeLoad for the package's AssetRegistry package flags. Returns
 	 * true for packages without AssetRegistry data. Callers must not pass generated packages.
 	 */
-	static bool ShouldCookForPlatformBeforeLoad(FName PackageName, const ITargetPlatform* TargetPlatform);
+	static bool ShouldCookForPlatformBeforeLoad(FName PackageName, const ITargetPlatform* TargetPlatform,
+		UCookOnTheFlyServer& InCOTFS);
 
 private:
 	struct FGraphSearch;

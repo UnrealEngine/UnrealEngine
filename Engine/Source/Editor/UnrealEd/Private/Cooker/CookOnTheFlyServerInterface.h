@@ -4,11 +4,10 @@
 
 #include "CookTypes.h"
 #include "CoreTypes.h"
-#include "ShaderCompiler.h"
 
-struct FODSCRequestPayload;
 class ICookedPackageWriter;
 class ITargetPlatform;
+namespace UE::Cook { class IShaderRecompileRequest; }
 
 namespace UE { namespace Cook
 {
@@ -36,8 +35,9 @@ struct FCookPackageRequest
  */
 struct FRecompileShaderRequest
 {
-	/** The arguments to configure shader compilation for this request. */
-	FShaderRecompileData RecompileArguments;
+	/** Owned by the connection thread, which waits for the completion callback. */
+	IShaderRecompileRequest* Request = nullptr;
+	FString PlatformName;
 	/** Completion callback. */
 	FRecompileShaderCompletedCallback CompletionCallback;
 };

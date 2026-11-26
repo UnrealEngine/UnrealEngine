@@ -6,6 +6,7 @@
 #include "Async/ParallelFor.h"
 #include "Async/UniqueLock.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/CookHost.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookProfilingPrivate.h"
@@ -768,7 +769,7 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 				}
 
 				TSet<FName> PackagesToClearCookResults;
-				UAssetManager::Get().ModifyDLCBasePackages(TargetPlatform, PlatformBasedPackages, PackagesToClearCookResults);
+				Host.ModifyDLCBasePackages(TargetPlatform, PlatformBasedPackages, PackagesToClearCookResults);
 				if (PackagesToClearCookResults.Num())
 				{
 					PackageDatas->ClearCookResultsForPackages(PackagesToClearCookResults, TargetPlatform, NumForStatusReporting);

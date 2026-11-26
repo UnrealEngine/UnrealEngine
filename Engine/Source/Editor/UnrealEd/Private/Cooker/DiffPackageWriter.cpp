@@ -4,11 +4,12 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookHost.h"
 #include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CoreGlobals.h"
 #include "EditorDomain/EditorDomainUtils.h"
-#include "Engine/Engine.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
@@ -991,7 +992,7 @@ void FDiffPackageWriter::ConditionallyDumpObjList()
 			TGuardValue GuardLogCategory(GPrintLogCategory, false);
 			TGuardValue GuardPrintLogVerbosity(GPrintLogVerbosity, false);
 
-			GEngine->Exec(nullptr, *ObjListExec);
+			COTFS.Host.ExecConsoleCommand(*ObjListExec);
 		}
 	}
 }

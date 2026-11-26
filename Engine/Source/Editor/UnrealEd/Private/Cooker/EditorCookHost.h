@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Cooker/CookHost.h"
+#include "Cooker/EditorAssetRegistryGeneratorHost.h"
 
 namespace UE::Cook
 {
@@ -16,6 +17,13 @@ public:
 	virtual int32 GetNumRemainingShaderJobs() const override;
 	virtual void ProcessAsyncShaderResults(float TimeSlice) override;
 	virtual void OnMachineResourcesChanged(int32 NumCores, int32 NumCoresIncludingHyperthreads) override;
+	virtual const FGuid& GetMaterialShaderMapDDCGuid() const override;
+	virtual const FGuid& GetGlobalShaderMapDDCGuid() const override;
+	virtual void WriteShaderStats() override;
+	virtual TSharedPtr<FJsonObject> GetShaderCompilerStats() const override;
+	virtual FString GetAbsoluteShaderDebugInfoDirectory() const override;
+	virtual void RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory) override;
+	virtual TUniquePtr<IShaderRecompileRequest> ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar) override;
 
 	virtual void ProcessAsyncAssetTasks(TFunctionRef<void(UPackage*, bool)> PackageScope) override;
 	virtual void TickCookObjects(float DeltaSeconds, bool bCookComplete) override;
@@ -35,6 +43,30 @@ public:
 
 	virtual FSavePackageResultStruct SavePackage(UPackage* Package, UObject* Asset, const TCHAR* Filename, const FSavePackageArgs& SaveArgs) override;
 	virtual UE::Tasks::TTask<FSavePackageResultStruct> SavePackageAsync(UPackage* Package, UObject* Asset, const TCHAR* Filename, const FSavePackageArgs& SaveArgs) override;
+
+	virtual bool VerifyCanCookPackage(ICookInfo* CookInfo, FName PackageName, bool bLogError) const override;
+	virtual bool ShouldCookForPlatform(const UPackage* Package, const ITargetPlatform* TargetPlatform) const override;
+	virtual bool ShouldCookForPlatformBeforeLoad(FName PackageName, uint32 PackageFlags, const ITargetPlatform* TargetPlatform) const override;
+	virtual void ModifyCook(ICookInfo& CookInfo, TMap<FName, FPackageCookRule>& InOutRules) override;
+	virtual void ModifyDLCCook(ICookInfo& CookInfo, TMap<FName, FPackageCookRule>& InOutRules) override;
+	virtual void ModifyDLCBasePackages(const ITargetPlatform* TargetPlatform, TArray<FName>& InOutPackages, TSet<FName>& OutPackagesToClearResults) const override;
+	virtual void ModifyCookReferences(FName PackageName, TArray<FName>& OutReferences) override;
+	virtual bool HandleCookCommand(FStringView Token) override;
+	virtual bool BroadcastModifyCookDelegate(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& InOutPackagesToCook, TArray<FName>& InOutPackagesToNeverCook) override;
+
+	virtual bool FindProjectPackages(const FString& Wildcard, bool bMapsOnly, bool bNoDeveloperPackages, TArray<FString>& OutFilenames) override;
+
+	virtual const FString& GetCachedEditorThumbnailsFilename() const override;
+	virtual void SaveEditorThumbnails(const FString& Filename, TArray<FAssetData>& Assets) override;
+
+	virtual void ExecDeferredCommands() override;
+	virtual void ExecConsoleCommand(const TCHAR* Command) override;
+	virtual FString GetCookWorkerExecutablePath() const override;
+
+	virtual IAssetRegistryGeneratorHost& GetAssetRegistryGeneratorHost() override;
+
+private:
+	FEditorAssetRegistryGeneratorHost AssetRegistryGeneratorHost;
 };
 
 } // namespace UE::Cook

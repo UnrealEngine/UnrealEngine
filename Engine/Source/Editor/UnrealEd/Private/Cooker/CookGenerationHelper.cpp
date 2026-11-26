@@ -20,7 +20,6 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/Parse.h"
-#include "Subsystems/Subsystem.h"
 #include "TargetDomain/TargetDomainUtils.h"
 #include "Templates/GuardValueAccessors.h"
 #include "UObject/ReferenceChainSearch.h"
@@ -1847,11 +1846,12 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, c
 
 			// Transient, garbage and subsystem objects are created per process (InitWorld subsystems depend on enabled
 			// plugins) and are not saved; they must not affect the digest.
+			static UClass* const SubsystemClass = FindObject<UClass>(nullptr, TEXT("/Script/Engine.Subsystem"));
 			for (const UObject* OuterChainObject = Object; OuterChainObject && OuterChainObject != Package;
 				OuterChainObject = OuterChainObject->GetOuter())
 			{
 				if (!::IsValid(OuterChainObject) || OuterChainObject->HasAnyFlags(RF_Transient)
-					|| OuterChainObject->IsA<USubsystem>())
+					|| OuterChainObject->IsA(SubsystemClass))
 				{
 					return true;
 				}

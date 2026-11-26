@@ -3,18 +3,42 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "Templates/FunctionFwd.h"
+#include "Templates/SharedPointerFwd.h"
+#include "Templates/UniquePtr.h"
 
+class FArchive;
+class FJsonObject;
+class FName;
+class ITargetPlatform;
 class UClass;
 class UObject;
 class UPackage;
+struct FAssetData;
+struct FGuid;
 struct FSavePackageArgs;
 struct FSavePackageResultStruct;
+namespace UE::Cook { class IAssetRegistryGeneratorHost; }
+namespace UE::Cook { class ICookInfo; }
+namespace UE::Cook { struct FPackageCookRule; }
 namespace UE::Tasks { template<typename ResultType> class TTask; }
 
 namespace UE::Cook
 {
+
+/** A cook-on-the-fly client's request to recompile shaders. The host reads it and compiles it; the server only schedules it. */
+class IShaderRecompileRequest
+{
+public:
+	virtual ~IShaderRecompileRequest() = default;
+
+	/** Game thread only. */
+	virtual void Recompile(const FString& OutputDirectory) = 0;
+	/** Writes what Recompile produced, in the format the client reads. */
+	virtual void WriteResult(FArchive& Ar) = 0;
+};
 
 /** What the cook server needs from the process it cooks in. The editor implements it. */
 class ICookHost
@@ -28,6 +52,14 @@ public:
 	virtual int32 GetNumRemainingShaderJobs() const = 0;
 	virtual void ProcessAsyncShaderResults(float TimeSlice) = 0;
 	virtual void OnMachineResourcesChanged(int32 NumCores, int32 NumCoresIncludingHyperthreads) = 0;
+	virtual const FGuid& GetMaterialShaderMapDDCGuid() const = 0;
+	virtual const FGuid& GetGlobalShaderMapDDCGuid() const = 0;
+	virtual void WriteShaderStats() = 0;
+	virtual TSharedPtr<FJsonObject> GetShaderCompilerStats() const = 0;
+	virtual FString GetAbsoluteShaderDebugInfoDirectory() const = 0;
+	/** Compiles the platform's global shaders, all of them or only the changed ones, and saves them into OutputDirectory. */
+	virtual void RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory) = 0;
+	virtual TUniquePtr<IShaderRecompileRequest> ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar) = 0;
 
 	/** PackageScope is called, possibly from other threads, when work for a package starts (true) and ends (false). */
 	virtual void ProcessAsyncAssetTasks(TFunctionRef<void(UPackage*, bool)> PackageScope) = 0;
@@ -51,6 +83,31 @@ public:
 
 	virtual FSavePackageResultStruct SavePackage(UPackage* Package, UObject* Asset, const TCHAR* Filename, const FSavePackageArgs& SaveArgs) = 0;
 	virtual UE::Tasks::TTask<FSavePackageResultStruct> SavePackageAsync(UPackage* Package, UObject* Asset, const TCHAR* Filename, const FSavePackageArgs& SaveArgs) = 0;
+
+	/** The game's cook rules. The editor forwards them to the asset manager. */
+	virtual bool VerifyCanCookPackage(ICookInfo* CookInfo, FName PackageName, bool bLogError) const = 0;
+	virtual bool ShouldCookForPlatform(const UPackage* Package, const ITargetPlatform* TargetPlatform) const = 0;
+	virtual bool ShouldCookForPlatformBeforeLoad(FName PackageName, uint32 PackageFlags, const ITargetPlatform* TargetPlatform) const = 0;
+	virtual void ModifyCook(ICookInfo& CookInfo, TMap<FName, FPackageCookRule>& InOutRules) = 0;
+	virtual void ModifyDLCCook(ICookInfo& CookInfo, TMap<FName, FPackageCookRule>& InOutRules) = 0;
+	virtual void ModifyDLCBasePackages(const ITargetPlatform* TargetPlatform, TArray<FName>& InOutPackages, TSet<FName>& OutPackagesToClearResults) const = 0;
+	virtual void ModifyCookReferences(FName PackageName, TArray<FName>& OutReferences) = 0;
+	virtual bool HandleCookCommand(FStringView Token) = 0;
+	/** The legacy game delegate. Returns whether anything is bound to it. */
+	virtual bool BroadcastModifyCookDelegate(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& InOutPackagesToCook, TArray<FName>& InOutPackagesToNeverCook) = 0;
+
+	/** Finds the project's packages matching a filename wildcard, without engine and localized packages. */
+	virtual bool FindProjectPackages(const FString& Wildcard, bool bMapsOnly, bool bNoDeveloperPackages, TArray<FString>& OutFilenames) = 0;
+
+	/** Relative to the project or DLC directory. */
+	virtual const FString& GetCachedEditorThumbnailsFilename() const = 0;
+	virtual void SaveEditorThumbnails(const FString& Filename, TArray<FAssetData>& Assets) = 0;
+
+	virtual void ExecDeferredCommands() = 0;
+	virtual void ExecConsoleCommand(const TCHAR* Command) = 0;
+	virtual FString GetCookWorkerExecutablePath() const = 0;
+
+	virtual IAssetRegistryGeneratorHost& GetAssetRegistryGeneratorHost() = 0;
 };
 
 } // namespace UE::Cook

@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
+#include "Cooker/AssetRegistryGeneratorHost.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookProfilingPrivate.h"
@@ -17,10 +18,6 @@
 #include "CookMetadata.h"
 #include "Commandlets/IChunkDataGenerator.h"
 #include "Containers/RingBuffer.h"
-#include "Engine/AssetManager.h"
-#include "Engine/Level.h"
-#include "Engine/World.h"
-#include "GameDelegates.h"
 #include "HAL/FileManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFileManager.h"
@@ -219,15 +216,16 @@ private:
 //////////////////////////////////////////////////////////////////////////
 // FAssetRegistryGenerator
 
-void FAssetRegistryGenerator::UpdateAssetManagerDatabase(UE::Cook::ICookInfo& CookInfo)
+void FAssetRegistryGenerator::UpdateAssetManagerDatabase(UE::Cook::IAssetRegistryGeneratorHost& Host, UE::Cook::ICookInfo& CookInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetRegistryGenerator::UpdateAssetManagerDatabase);
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-	UAssetManager::Get().UpdateManagementDatabase(&CookInfo);
+	Host.UpdateManagementDatabase(CookInfo);
 }
 
-FAssetRegistryGenerator::FAssetRegistryGenerator(const ITargetPlatform* InPlatform)
-	: AssetRegistry(FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get())
+FAssetRegistryGenerator::FAssetRegistryGenerator(UE::Cook::IAssetRegistryGeneratorHost& InHost, const ITargetPlatform* InPlatform)
+	: Host(InHost)
+	, AssetRegistry(FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get())
 	, TargetPlatform(InPlatform)
 	, bGenerateChunks(false)
 	, HighestChunkId(0)
@@ -393,7 +391,7 @@ static void ParseChunkLayerAssignment(TArray<FString> ChunkLayerAssignmentArray,
 	}
 }
 
-static void AssignLayerChunkDelegate(const FAssignLayerChunkMap* ChunkManifest, const FString& Platform, const int32 ChunkIndex, int32& OutChunkLayer)
+static void AssignLayerChunkDelegate(const TMap<FName, FString>* ChunkManifest, const FString& Platform, const int32 ChunkIndex, int32& OutChunkLayer)
 {
 	OutChunkLayer = 0;
 
@@ -459,20 +457,13 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 	// Update manifests for any encryption groups that contain non-asset files
 	if (!TargetPlatform->HasSecurePackageFormat())
 	{
-		FContentEncryptionConfig ContentEncryptionConfig;
-		UAssetManager::Get().GetContentEncryptionConfig(ContentEncryptionConfig);
-		const FContentEncryptionConfig::TGroupMap& EncryptionGroups = ContentEncryptionConfig.GetPackageGroupMap();
-		
-		for (const FContentEncryptionConfig::TGroupMap::ElementType& GroupElement : EncryptionGroups)
+		Host.EnumerateContentEncryptionGroups([&](FName GroupName, const TSet<FName>& PackageNames, const TSet<FString>& NonAssetFiles)
 		{
-			const FName GroupName = GroupElement.Key;
-			const FContentEncryptionConfig::FGroup& EncryptionGroup = GroupElement.Value;
-
-			if (EncryptionGroup.NonAssetFiles.Num() > 0)
+			if (NonAssetFiles.Num() > 0)
 			{
 				UE_LOGF(LogAssetRegistryGenerator, Log, "Updating non-asset files in manifest for group '%ls'", *GroupName.ToString());
 				
-				int32 ChunkID = UAssetManager::Get().GetContentEncryptionGroupChunkID(GroupName);
+				int32 ChunkID = Host.GetContentEncryptionGroupChunkID(GroupName);
 				int32 PakchunkIndex = GetPakchunkIndex(ChunkID);
 				if (PakchunkIndex >= FinalChunkManifests.Num())
 				{
@@ -489,13 +480,13 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 					FinalChunkManifests[PakchunkIndex].Reset(Manifest);
 				}
 
-				for (const FString& NonAssetFile : EncryptionGroup.NonAssetFiles)
+				for (const FString& NonAssetFile : NonAssetFiles)
 				{
 					// Paths added as relative to the root. The staging code will need to map this onto the target path of all staged assets
 					Manifest->Add(*NonAssetFile, FPaths::RootDir() / NonAssetFile);
 				}
 			}
-		}
+		});
 	}
 	
 	bool bEnableGameOpenOrderSort = false;
@@ -712,7 +703,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 		check(Manifest); // This was created in the loop above if not already existing
 		// Serialize chunk layers whether chunk is empty or not
 		int32 TargetLayer = 0;
-		FGameDelegates::Get().GetAssignLayerChunkDelegate().ExecuteIfBound(Manifest, Platform, PakchunkIndex, TargetLayer);
+		Host.AssignLayerChunk(Manifest, Platform, PakchunkIndex, TargetLayer);
 
 		FString LayerString = FString::Printf(TEXT("%d\r\n"), TargetLayer);
 		ChunkLayerFile->Serialize(TCHAR_TO_ANSI(*LayerString), LayerString.Len());
@@ -783,7 +774,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 			}
 
 			// For encryption chunks, PakchunkIndex equals ChunkID
-			FGuid Guid = UAssetManager::Get().GetChunkEncryptionKeyGuid(PakchunkIndex);
+			FGuid Guid = Host.GetChunkEncryptionKeyGuid(PakchunkIndex);
 			if (Guid.IsValid())
 			{
 				PakChunkOptions += TEXT(" encryptionkeyguid=") + Guid.ToString();
@@ -799,7 +790,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 			if (SubChunkIndex == 0)
 			{
 				// For chunks with unique asset registry name, pakchunkIndex should equal chunkid
-				FName RegistryName = UAssetManager::Get().GetUniqueAssetRegistryName(PakchunkIndex);
+				FName RegistryName = Host.GetUniqueAssetRegistryName(PakchunkIndex);
 				if (RegistryName != NAME_None)
 				{
 					FString AssetRegistryFilename = FString::Printf(TEXT("%s%sAssetRegistry%s.bin"),
@@ -1020,7 +1011,7 @@ void FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest(const FName& 
 		TArray<int32> EncryptedPackageChunkIDs;
 		if (bForceGenerateEncryptedAssetRegistry)
 		{
-			EncryptedPackageChunkIDs = UAssetManager::Get().GetEncryptedChunkIDsForPackage(PackageFName).Array();
+			EncryptedPackageChunkIDs = Host.GetEncryptedChunkIDsForPackage(PackageFName).Array();
 		}
 
 		if (EncryptedPackageChunkIDs.Num() != 0)
@@ -1035,11 +1026,9 @@ void FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest(const FName& 
 	}
 	else
 	{
-		UAssetManager& AssetManager = UAssetManager::Get();
-
 		// Handle encrypted packages. Encrypted packages specified by GetEncryptedChunkIDsForPackage
 		// use those specific chunks and nothing else.
-		TArray<int32> EncryptedPackageChunkIDs = AssetManager.GetEncryptedChunkIDsForPackage(PackageFName).Array();
+		TArray<int32> EncryptedPackageChunkIDs = Host.GetEncryptedChunkIDsForPackage(PackageFName).Array();
 		if (EncryptedPackageChunkIDs.Num() != 0)
 		{
 			TargetChunks.Append(EncryptedPackageChunkIDs);
@@ -1067,7 +1056,7 @@ void FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest(const FName& 
 			TArray<int32> PackageChunkIDs = GetExplicitChunkIDs(PackageNameThatDefinesChunks);
 			ExistingChunkIDs = GetExistingPackageChunkAssignments(PackageNameThatDefinesChunks, StartupPackages);
 			PackageChunkIDs.Append(ExistingChunkIDs);
-			AssetManager.GetPackageChunkIds(PackageNameThatDefinesChunks, TargetPlatform, PackageChunkIDs, TargetChunks);
+			Host.GetPackageChunkIds(PackageNameThatDefinesChunks, TargetPlatform, PackageChunkIDs, TargetChunks);
 		}
 	}
 
@@ -1120,14 +1109,11 @@ void FAssetRegistryGenerator::SetPreviousAssetRegistry(TUniquePtr<FAssetRegistry
 
 void FAssetRegistryGenerator::InjectEncryptionData(FAssetRegistryState& TargetState)
 {
-	UAssetManager& AssetManager = UAssetManager::Get();
-
+	const FName EncryptionKeyTagName = Host.GetEncryptionKeyAssetTagName();
 	TMap<int32, FGuid> GuidCache;
-	FContentEncryptionConfig EncryptionConfig;
-	AssetManager.GetContentEncryptionConfig(EncryptionConfig);
 
 	auto ApplyEncryptionTag = 
-		[&GuidCache, &AssetManager, &TargetState](FAssetData* AssetData)
+		[this, EncryptionKeyTagName, &GuidCache, &TargetState](FAssetData* AssetData)
 		{
 			FString GuidString;
 			const FAssetData::FChunkArrayView ChunkIDs = AssetData->GetChunkIDs();
@@ -1146,13 +1132,13 @@ void FAssetRegistryGenerator::InjectEncryptionData(FAssetRegistryState& TargetSt
 				}
 				else
 				{
-					Guid = GuidCache.Add(ChunkID, AssetManager.GetChunkEncryptionKeyGuid(ChunkID));
+					Guid = GuidCache.Add(ChunkID, Host.GetChunkEncryptionKeyGuid(ChunkID));
 				}
 
 				if (Guid.IsValid())
 				{
 					FAssetDataTagMap TagsAndValues = AssetData->TagsAndValues.CopyMap();
-					TagsAndValues.Add(UAssetManager::GetEncryptionKeyAssetTagName(), Guid.ToString());
+					TagsAndValues.Add(EncryptionKeyTagName, Guid.ToString());
 					FAssetData NewAssetData = FAssetData(AssetData->PackageName, AssetData->PackagePath, AssetData->AssetName, AssetData->AssetClassPath, TagsAndValues, ChunkIDs, AssetData->PackageFlags);
 					NewAssetData.TaggedAssetBundles = AssetData->TaggedAssetBundles;
 					TargetState.UpdateAssetData(AssetData, MoveTemp(NewAssetData));
@@ -1160,11 +1146,8 @@ void FAssetRegistryGenerator::InjectEncryptionData(FAssetRegistryState& TargetSt
 			}
 		};
 
-	for (FContentEncryptionConfig::TGroupMap::ElementType EncryptedAssetSetElement : EncryptionConfig.GetPackageGroupMap())
+	Host.EnumerateContentEncryptionGroups([&TargetState, &ApplyEncryptionTag](FName GroupName, const TSet<FName>& EncryptedRootAssets, const TSet<FString>& NonAssetFiles)
 	{
-		FName SetName = EncryptedAssetSetElement.Key;
-		TSet<FName>& EncryptedRootAssets = EncryptedAssetSetElement.Value.PackageNames;
-
 		for (FName EncryptedRootPackageName : EncryptedRootAssets)
 		{
 			TargetState.EnumerateMutableAssetsByPackageName(EncryptedRootPackageName,
@@ -1175,16 +1158,16 @@ void FAssetRegistryGenerator::InjectEncryptionData(FAssetRegistryState& TargetSt
 					return true; // Keep iterating assets in the package
 				});
 		}
-	}
+	});
 
 	// Since the encryption collections won't list all assets going into an encrypted chunk, repeat the search based on chunk id,
 	// and look for any missed encrypted assets. Will not work for fast cook.
 	TargetState.EnumerateAllMutableAssets(
-		[&ApplyEncryptionTag](FAssetData& AssetData)
+		[EncryptionKeyTagName, &ApplyEncryptionTag](FAssetData& AssetData)
 		{
 			const FAssetData::FChunkArrayView ChunkIDs = AssetData.GetChunkIDs();
 			const bool bEncrypted = ChunkIDs.ContainsByPredicate([](const int32 ChunkID) { return ChunkID >= 1000 && ChunkID < 2000; });
-			const bool bHasTag = AssetData.TagsAndValues.Contains(UAssetManager::GetEncryptionKeyAssetTagName());
+			const bool bHasTag = AssetData.TagsAndValues.Contains(EncryptionKeyTagName);
 
 			if (bEncrypted && !bHasTag)
 			{
@@ -1255,7 +1238,7 @@ FAssetPackageData* FAssetRegistryGenerator::GetAssetPackageData(const FName& Pac
 TMap<int32, FString> FAssetRegistryGenerator::GetPakChunkIdToStringOverrideMap()
 {
 	TMap<int32, FString> ChunkIdStringOverride;
-	UAssetManager::Get().GetPakChunkIdToStringMapping(ChunkIdStringOverride);
+	Host.GetPakChunkIdToStringMapping(ChunkIdStringOverride);
 	constexpr FAsciiSet ValidCharacters(VALID_SAVEDDIRSUFFIX_CHARACTERS);
 
 	TArray<int32> InvalidOverrides;
@@ -1373,7 +1356,7 @@ void FAssetRegistryGenerator::UpdateCollectionAssetData()
 
 void FAssetRegistryGenerator::Initialize()
 {
-	FGameDelegates::Get().GetAssignLayerChunkDelegate() = FAssignLayerChunkDelegate::CreateStatic(AssignLayerChunkDelegate);
+	Host.SetAssignLayerChunk(AssignLayerChunkDelegate);
 }
 
 void FAssetRegistryGenerator::InitializeAssetRegistryForCookOnTheFly(const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
@@ -1578,7 +1561,7 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 
 	if (Options.bRecurseModifications)
 	{
-		const FStringView ExternalActorsFolderName(ULevel::GetExternalActorsFolderName());
+		const FStringView ExternalActorsFolderName(FPackagePath::GetExternalActorsFolderName());
 		const FStringView ExternalObjectsFolderName = FPackagePath::GetExternalObjectsFolderName();
 
 		// Recurse modified packages to their dependencies. This is needed because we only compare package guids
@@ -2085,7 +2068,7 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages
 		TSet<FName> CookedPackagesAndMapDependencies = CookedPackages;
 		CookedPackagesAndMapDependencies.Append(AdditionalUncookedDependenciesForChunkSearch);
 		// Update the chunk map based upon what we have cooked and their game dependencies to account for external actors.
-		UAssetManager::Get().UpdateCachedChunkMapAfterCook(CookedPackagesAndMapDependencies, StartupPackages);
+		Host.UpdateCachedChunkMapAfterCook(CookedPackagesAndMapDependencies, StartupPackages);
 	}
 	// add all the packages to the unassigned package list
 	for (FName CookedPackage : CookedPackages)
@@ -2123,13 +2106,13 @@ void FAssetRegistryGenerator::RegisterChunkDataGenerator(TSharedRef<IChunkDataGe
 void FAssetRegistryGenerator::PreSave(const TSet<FName>& InCookedPackages)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-	UAssetManager::Get().PreSaveAssetRegistry(TargetPlatform, InCookedPackages);
+	Host.PreSaveAssetRegistry(TargetPlatform, InCookedPackages);
 }
 
 void FAssetRegistryGenerator::PostSave()
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-	UAssetManager::Get().PostSaveAssetRegistry();
+	Host.PostSaveAssetRegistry();
 }
 
 void FAssetRegistryGenerator::AddAssetToFileOrderRecursive(const FName& InPackageName, TArray<FName>& OutFileOrder, TSet<FName>& OutEncounteredNames, const TSet<FName>& InPackageNameSet, const TSet<FName>& InTopLevelAssets)
@@ -2265,7 +2248,7 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 				bool bAddToGenericBucket = true;
 
 				// For chunks with unique asset registry name, pakchunkIndex should equal chunkid
-				FName RegistryName = UAssetManager::Get().GetUniqueAssetRegistryName(PakchunkIndex);
+				FName RegistryName = Host.GetUniqueAssetRegistryName(PakchunkIndex);
 				if (RegistryName != NAME_None)
 				{
 					ChunkBuckets.FindOrAdd(PakchunkIndex).Add(PakchunkIndex);
@@ -3442,8 +3425,8 @@ void FAssetRegistryGenerator::InitializeChunkIdPakchunkIndexMapping()
 	ChunkIdPakchunkIndexMapping.GetKeys(AllChunkIDs);
 	for (int32 ChunkID : AllChunkIDs)
 	{
-		if(UAssetManager::Get().GetChunkEncryptionKeyGuid(ChunkID).IsValid()
-			|| UAssetManager::Get().GetUniqueAssetRegistryName(ChunkID) != NAME_None)
+		if(Host.GetChunkEncryptionKeyGuid(ChunkID).IsValid()
+			|| Host.GetUniqueAssetRegistryName(ChunkID) != NAME_None)
 		{
 			UE_LOGF(LogAssetRegistryGenerator, Error, "Chunks with encryption key guid or unique assetregistry name (Chunk %d) can not be mapped with ChunkIdPakchunkIndexMapping.  Mapping is removed.", ChunkID);
 			ChunkIdPakchunkIndexMapping.Remove(ChunkID);

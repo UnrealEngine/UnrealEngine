@@ -247,7 +247,7 @@ extern int32 PeakSaveQueueSize;
 
 extern TMap<FTopLevelAssetPath, uint32> NumPackagesIncrementallyModifiedByClass;
 
-void SendLogCookStats();
+void SendLogCookStats(UE::Cook::ICookHost& Host);
 
 }
 #endif
