@@ -183,8 +183,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void UpdateAmbientLightingVolumeData(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const struct FAmbientLightingVolumeRenderData& NewData) override {}
 	virtual bool HasAnyAmbientLightingVolume() const override { return false; }
 
-	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override {}
-	virtual void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy) override {}
 	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() override { return nullptr; }
 	virtual const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const override { return nullptr; }
 

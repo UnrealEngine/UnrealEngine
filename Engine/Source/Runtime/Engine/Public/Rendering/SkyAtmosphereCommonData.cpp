@@ -8,13 +8,13 @@
 
 #include "Components/SkyAtmosphereComponent.h"
 #include "ColorManagement/ColorSpace.h"
+#include "StateStream/SkyAtmosphereStateStream.h"
 
 //PRAGMA_DISABLE_OPTIMIZATION
 
 const float FAtmosphereSetup::CmToSkyUnit = 0.00001f;			// Centimeters to Kilometers
 const float FAtmosphereSetup::SkyUnitToCm = 1.0f / 0.00001f;	// Kilometers to Centimeters
 
-FTentDistribution GetTentDistribution(const USkyAtmosphereComponent& SkyAtmosphereComponent) { return SkyAtmosphereComponent.OtherTentDistribution; }
 
 void FAtmosphereSetup::ComputeAtmosphereVersion()
 {
@@ -39,16 +39,16 @@ void FAtmosphereSetup::ComputeAtmosphereVersion()
 	TransmittanceAndMultiScatteringLUTsVersion = Crc;
 }
 
-template<typename T> void FAtmosphereSetup::InternalInit(const T& SkyAtmosphereComponent)
+FAtmosphereSetup::FAtmosphereSetup(const UE::StateStream::SkyAtmosphere::FParametersComponent& SkyAtmosphereComponent, const FTransform& ComponentTransform, uint8 TransformMode)
 {
 	// Convert Tent distribution to linear curve coefficients.
-	auto TentToCoefficients = [](const FTentDistribution& Tent, float& LayerWidth, float& LinTerm0, float&  LinTerm1, float& ConstTerm0, float& ConstTerm1)
+	auto TentToCoefficients = [](float TipAltitude, float TipValue, float Width, float& LayerWidth, float& LinTerm0, float&  LinTerm1, float& ConstTerm0, float& ConstTerm1)
 	{
-		if (Tent.Width > 0.0f && Tent.TipValue > 0.0f)
+		if (Width > 0.0f && TipValue > 0.0f)
 		{
-			const float px = Tent.TipAltitude;
-			const float py = Tent.TipValue;
-			const float slope = Tent.TipValue / Tent.Width;
+			const float px = TipAltitude;
+			const float py = TipValue;
+			const float slope = TipValue / Width;
 			LayerWidth = px;
 			LinTerm0 = slope;
 			LinTerm1 = -slope;
@@ -67,7 +67,7 @@ template<typename T> void FAtmosphereSetup::InternalInit(const T& SkyAtmosphereC
 
 	BottomRadiusKm = SkyAtmosphereComponent.BottomRadius;
 	TopRadiusKm = SkyAtmosphereComponent.BottomRadius + FMath::Max(0.1f, SkyAtmosphereComponent.AtmosphereHeight);
-	GroundAlbedo = FLinearColor(SkyAtmosphereComponent.GroundAlbedo);
+	GroundAlbedo = SkyAtmosphereComponent.GroundAlbedo;
 	MultiScatteringFactor = FMath::Clamp(SkyAtmosphereComponent.MultiScatteringFactor, 0.0f, 100.0f);
 
 	auto ConvertCoefficientsFromSRGBToWorkingColorSpace = [](FLinearColor CoeffSRGB)
@@ -125,20 +125,20 @@ template<typename T> void FAtmosphereSetup::InternalInit(const T& SkyAtmosphereC
 		AbsorptionExtinction = (SkyAtmosphereComponent.OtherAbsorption * SkyAtmosphereComponent.OtherAbsorptionScale).GetClamped(0.0f, 1e38f);
 		AbsorptionExtinction = ConvertCoefficientsFromSRGBToWorkingColorSpace(AbsorptionExtinction);
 
-		TentToCoefficients(GetTentDistribution(SkyAtmosphereComponent), AbsorptionDensity0LayerWidth, AbsorptionDensity0LinearTerm, AbsorptionDensity1LinearTerm, AbsorptionDensity0ConstantTerm, AbsorptionDensity1ConstantTerm);
+		TentToCoefficients(SkyAtmosphereComponent.OtherTentTipAltitude, SkyAtmosphereComponent.OtherTentTipValue, SkyAtmosphereComponent.OtherTentWidth, AbsorptionDensity0LayerWidth, AbsorptionDensity0LinearTerm, AbsorptionDensity1LinearTerm, AbsorptionDensity0ConstantTerm, AbsorptionDensity1ConstantTerm);
 	}
 
 	TransmittanceMinLightElevationAngle = SkyAtmosphereComponent.TransmittanceMinLightElevationAngle;
 
-	UpdateTransform(SkyAtmosphereComponent.GetComponentTransform(), uint8(SkyAtmosphereComponent.TransformMode));
+	UpdateTransform(ComponentTransform, TransformMode);
 
 	ComputeAtmosphereVersion();
 }
 
 
 FAtmosphereSetup::FAtmosphereSetup(const USkyAtmosphereComponent& SkyAtmosphereComponent)
+	: FAtmosphereSetup(SkyAtmosphereComponent.GetStateStreamParameters(), SkyAtmosphereComponent.GetComponentTransform(), uint8(SkyAtmosphereComponent.TransformMode))
 {
-	InternalInit(SkyAtmosphereComponent);
 }
 
 void FAtmosphereSetup::ApplyWorldOffset(const FVector& InOffset)

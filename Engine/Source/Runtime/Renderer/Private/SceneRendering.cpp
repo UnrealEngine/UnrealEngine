@@ -194,7 +194,7 @@
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
 #include "PhysicsFieldSceneExtension.h"
-#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRenderBuilder.h"
 #include "SceneRenderBuilderInterface.h"

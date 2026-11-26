@@ -53,8 +53,12 @@
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
+#include "StateStream/RenderStateStreamConsumer.h"
+#include "StateStream/SkyAtmosphereStateStream.h"
+#include "StateStream/StateStreamRenderInterface.h"
+#include "StateStream/StateStreamSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"
 #include "SceneTexturesConfig.h"
@@ -653,7 +657,7 @@ void FSkyAtmosphereRenderSceneInfo::InitializeAtmosphere(FSkyAtmosphereSceneProx
 	
 	CopyAtmosphereSetupToUniformShaderParameters(AtmosphereUniformShaderParameters, SkyAtmosphereSceneProxy->GetAtmosphereSetup());
 
-	// FSkyAtmosphereRenderSceneInfo must be created on the render thread to be able to create a multiframe uniform buffer. (see FScene::AddSkyAtmosphere)
+	// FSkyAtmosphereRenderSceneInfo must be created on the render thread to be able to create a multiframe uniform buffer. (see FSkyAtmosphereSceneExtension::UpdateSceneSkyAtmospheres)
 	check(IsInRenderingThread());
 	AtmosphereUniformBuffer = TUniformBufferRef<FAtmosphereUniformShaderParameters>::CreateUniformBufferImmediate(AtmosphereUniformShaderParameters, UniformBuffer_MultiFrame);
 }
@@ -694,61 +698,166 @@ FRHIShaderResourceView* FSkyAtmosphereRenderSceneInfo::GetDistantSkyLightLutBuff
 	FSkyAtmosphereSceneExtension implementation.
 =============================================================================*/
 
-IMPLEMENT_SCENE_EXTENSION(FSkyAtmosphereSceneExtension);
-
-void FSkyAtmosphereSceneExtension::AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt)
+FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const UE::StateStream::SkyAtmosphere::FParametersComponent& InParameters, const UE::StateStream::SkyAtmosphere::FTransformComponent& InTransform)
+	: Parameters(InParameters)
+	, Transform(InTransform)
+	, AtmosphereSetup(InParameters, InTransform.Transform, InTransform.TransformMode)
 {
-	check(SkyAtmosphereSceneProxy);
-
-	ENQUEUE_RENDER_COMMAND(FAddSkyAtmosphereCommand)(
-		[this, SkyAtmosphereSceneProxy, bStaticLightingBuilt](FRHICommandListImmediate& RHICmdList)
-		{
-			check(!SkyAtmosphereStack.Contains(SkyAtmosphereSceneProxy));
-			SkyAtmosphereStack.Push(SkyAtmosphereSceneProxy);
-
-			if(!SkyAtmosphere)
-			{
-				SkyAtmosphere = MakeShared<FSkyAtmosphereRenderSceneInfo>(*SkyAtmosphereSceneProxy);
-			}
-			else
-			{
-				SkyAtmosphere->InitializeAtmosphere(*SkyAtmosphereSceneProxy);
-			}
-
-			SkyAtmosphereSceneProxy->RenderSceneInfo = SkyAtmosphere;
-			SkyAtmosphereSceneProxy->bStaticLightingBuilt = bStaticLightingBuilt;
-			if (!SkyAtmosphereSceneProxy->bStaticLightingBuilt)
-			{
-				FPlatformAtomics::InterlockedIncrement(&Scene.NumUncachedStaticLightingInteractions);
-			}
-			Scene.InvalidatePathTracedOutput();
-		} );
 }
 
-void FSkyAtmosphereSceneExtension::RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy)
+void FSkyAtmosphereSceneProxy::SetParameters(const UE::StateStream::SkyAtmosphere::FParametersComponent& InParameters)
 {
-	check(SkyAtmosphereSceneProxy);
+	Parameters = InParameters;
+	AtmosphereSetup = FAtmosphereSetup(Parameters, Transform.Transform, Transform.TransformMode);
+}
 
-	ENQUEUE_RENDER_COMMAND(FRemoveSkyAtmosphereCommand)(
-		[this, SkyAtmosphereSceneProxy](FRHICommandListImmediate& RHICmdList)
+void FSkyAtmosphereSceneProxy::UpdateTransform(const UE::StateStream::SkyAtmosphere::FTransformComponent& InTransform)
+{
+	Transform = InTransform;
+	AtmosphereSetup.UpdateTransform(Transform.Transform, Transform.TransformMode);
+}
+
+void FSkyAtmosphereSceneProxy::ApplyWorldOffset(const FVector3f& InOffset)
+{
+	Transform.Transform.AddToTranslation(FVector(InOffset));
+	AtmosphereSetup.ApplyWorldOffset(FVector(InOffset));
+}
+
+IMPLEMENT_SCENE_EXTENSION(FSkyAtmosphereSceneExtension);
+
+using FSkyAtmosphereEntity = UE::StateStream::SkyAtmosphere::FEntity;
+using FSkyAtmosphereContext = UE::StateStream::TEntityConsumerContext<FSkyAtmosphereEntity>;
+
+FSkyAtmosphereSceneExtension::~FSkyAtmosphereSceneExtension()
+{
+	// Entities the scene's last update did not see deleted: the scene owns their proxies.
+	for (const FSkyAtmosphere& Atmosphere : SkyAtmospheres)
+	{
+		delete Atmosphere.Proxy;
+	}
+}
+
+void FSkyAtmosphereSceneExtension::InitExtension(FScene& InScene)
+{
+	if (FStateStreamSceneExtension* StateStreamExtension = InScene.GetExtensionPtr<FStateStreamSceneExtension>())
+	{
+		StateStreamExtension->AddStateStreams<FSkyAtmosphereEntity>();
+	}
+}
+
+void FSkyAtmosphereSceneExtension::UpdateSceneSkyAtmospheres()
+{
+	UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(&Scene);
+	if (!Consumer)
+	{
+		return;
+	}
+
+	const bool bRemoved = RemoveSceneSkyAtmospheres(*Consumer);
+	const bool bAdded = AddSceneSkyAtmospheres(*Consumer);
+
+	// Dirty walks only report bound entities, with the values interpolated for this frame.
+	// Only the atmosphere in use reaches the render info: an animated one below it must not reset path tracing.
+	const FSkyAtmosphereSceneProxy* ActiveProxy = FindMostRecentlyRegistered();
+	bool bActiveParametersChanged = false;
+	Consumer->ForeachDirtyComponents([this, Consumer, ActiveProxy, &bActiveParametersChanged](const UE::StateStream::SkyAtmosphere::FParametersComponent& ComponentData, const FSkyAtmosphereContext& Context)
+	{
+		// bStaticLightingBuilt is fixed for the entity's life (set at render state creation), so the uncached count is unchanged.
+		FSkyAtmosphereSceneProxy* Proxy = SkyAtmospheres[Consumer->GetSceneDataId(Context)].Proxy;
+		Proxy->SetParameters(ComponentData);
+		bActiveParametersChanged |= Proxy == ActiveProxy;
+	});
+	Consumer->ForeachDirtyComponents([this, Consumer](const UE::StateStream::SkyAtmosphere::FTransformComponent& ComponentData, const FSkyAtmosphereContext& Context)
+	{
+		SkyAtmospheres[Consumer->GetSceneDataId(Context)].Proxy->UpdateTransform(ComponentData);
+	});
+
+	if (!bAdded && !bRemoved && !bActiveParametersChanged)
+	{
+		return;
+	}
+	if (FSkyAtmosphereSceneProxy* Proxy = FindMostRecentlyRegistered())
+	{
+		if (!SkyAtmosphere)
 		{
-			if (!SkyAtmosphereSceneProxy->bStaticLightingBuilt)
-			{
-				FPlatformAtomics::InterlockedDecrement(&Scene.NumUncachedStaticLightingInteractions);
-			}
+			SkyAtmosphere = MakeShared<FSkyAtmosphereRenderSceneInfo>(*Proxy);
+		}
+		else
+		{
+			SkyAtmosphere->InitializeAtmosphere(*Proxy);
+		}
+	}
+	// Else SkyAtmosphere is kept, with its cached LUTs, for an atmosphere whose render state is recreated.
+	Scene.InvalidatePathTracedOutput();
+}
 
-			SkyAtmosphereSceneProxy->RenderSceneInfo = nullptr;
-			SkyAtmosphereStack.RemoveSingle(SkyAtmosphereSceneProxy);
+FSkyAtmosphereSceneProxy* FSkyAtmosphereSceneExtension::FindMostRecentlyRegistered() const
+{
+	const FSkyAtmosphere* MostRecent = nullptr;
+	for (const FSkyAtmosphere& Atmosphere : SkyAtmospheres)
+	{
+		if (!MostRecent || Atmosphere.Serial > MostRecent->Serial)
+		{
+			MostRecent = &Atmosphere;
+		}
+	}
+	return MostRecent ? MostRecent->Proxy : nullptr;
+}
 
-			if (SkyAtmosphereStack.Num() > 0)
-			{
-				// Use the most recently enabled SkyAtmosphere
-				SkyAtmosphere->InitializeAtmosphere(*SkyAtmosphereStack.Last());
-			}
-			// else do not set SkyAtmosphere to nullptr, because we want to keep it around and keep the cached evalauted texture around if this remove comes from a make dirty.
+bool FSkyAtmosphereSceneExtension::RemoveSceneSkyAtmospheres(UE::StateStream::FRenderStateStreamConsumer& Consumer)
+{
+	bool bRemoved = false;
+	Consumer.ForeachDeletedEntities([this, &Consumer, &bRemoved](const FSkyAtmosphereEntity&, const FSkyAtmosphereContext& Context)
+	{
+		const int32 Id = Consumer.GetSceneDataId(Context);
+		// Never added (created and deleted within one window).
+		if (Id == INDEX_NONE)
+		{
+			return;
+		}
+		FSkyAtmosphereSceneProxy* Proxy = SkyAtmospheres[Id].Proxy;
+		if (!Proxy->IsStaticLightingBuilt())
+		{
+			FPlatformAtomics::InterlockedDecrement(&Scene.NumUncachedStaticLightingInteractions);
+		}
+		delete Proxy;
+		SkyAtmospheres.RemoveAt(Id);
+		bRemoved = true;
+		// Its id is freed: a stale binding would hide a recreated entity from the created walk.
+		Consumer.RemoveRenderData<FSkyAtmosphereEntity>(Context.EntityIndex);
+	});
+	return bRemoved;
+}
 
-			Scene.InvalidatePathTracedOutput();
-		} );
+bool FSkyAtmosphereSceneExtension::AddSceneSkyAtmospheres(UE::StateStream::FRenderStateStreamConsumer& Consumer)
+{
+	bool bAdded = false;
+	// Created walks only report unbound entities, so each atmosphere is added once.
+	Consumer.ForeachCreatedEntities([this, &Consumer, &bAdded](const FSkyAtmosphereEntity& Entity, const FSkyAtmosphereContext& Context)
+	{
+		// Still reported as added, as the atmosphere registered and unregistered between two scene updates was.
+		bAdded = true;
+		if (Context.bIsDeleted)
+		{
+			return;
+		}
+		UE::StateStream::SkyAtmosphere::FParametersComponent Parameters;
+		UE::StateStream::SkyAtmosphere::FTransformComponent Transform;
+		const bool bHasParameters = Consumer.ExtractComponentData<FSkyAtmosphereEntity>(Context.EntityIndex, Parameters);
+		const bool bHasTransform = Consumer.ExtractComponentData<FSkyAtmosphereEntity>(Context.EntityIndex, Transform);
+		if (!ensureMsgf(bHasParameters && bHasTransform, TEXT("A sky atmosphere entity was created without its parameters or transform")))
+		{
+			return;
+		}
+		FSkyAtmosphereSceneProxy* Proxy = new FSkyAtmosphereSceneProxy(Parameters, Transform);
+		if (!Proxy->IsStaticLightingBuilt())
+		{
+			FPlatformAtomics::InterlockedIncrement(&Scene.NumUncachedStaticLightingInteractions);
+		}
+		// The walk follows entity indices, which are reused: the serial keeps the registration order.
+		Consumer.AddRenderData<FSkyAtmosphereEntity>(Context.EntityIndex, SkyAtmospheres.Add({ Proxy, Entity.Serial }));
+	});
+	return bAdded;
 }
 
 void FSkyAtmosphereSceneExtension::ResetAtmosphereLightsProperties()
@@ -834,9 +943,9 @@ void FSkyAtmosphereSceneExtension::ProcessAtmosphereLightRemoval_RenderThread(FL
 
 void FSkyAtmosphereSceneExtension::ApplyWorldOffset(const FVector& InOffset)
 {
-	for (FSkyAtmosphereSceneProxy* SkyAtmosphereProxy : SkyAtmosphereStack)
+	for (const FSkyAtmosphere& Atmosphere : SkyAtmospheres)
 	{
-		SkyAtmosphereProxy->ApplyWorldOffset((FVector3f)InOffset);
+		Atmosphere.Proxy->ApplyWorldOffset((FVector3f)InOffset);
 	}
 }
 
@@ -853,16 +962,6 @@ ISceneExtensionRenderer* FSkyAtmosphereSceneExtension::CreateRenderer(FSceneRend
 /*=============================================================================
 	FScene functions
 =============================================================================*/
-
-void FScene::AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt)
-{
-	GetExtension<FSkyAtmosphereSceneExtension>().AddSkyAtmosphere(SkyAtmosphereSceneProxy, bStaticLightingBuilt);
-}
-
-void FScene::RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy)
-{
-	GetExtension<FSkyAtmosphereSceneExtension>().RemoveSkyAtmosphere(SkyAtmosphereSceneProxy);
-}
 
 FSkyAtmosphereRenderSceneInfo* FScene::GetSkyAtmosphereSceneInfo()
 {

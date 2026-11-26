@@ -101,7 +101,7 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"

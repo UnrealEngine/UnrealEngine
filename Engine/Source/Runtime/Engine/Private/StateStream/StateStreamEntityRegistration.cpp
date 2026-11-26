@@ -3,8 +3,23 @@
 #include "EntityStateStream.h"
 #include "StateStream/LightStateStream.h"
 #include "StateStream/LocalFogVolumeStateStream.h"
+#include "StateStream/SkyAtmosphereStateStream.h"
 #include "StateStream/SkyLightStateStream.h"
+#include "StateStream/StateStreamSceneProxyUtils.h"
 #include "StateStream/StateStreamTypes.h"
+
+#include <atomic>
+
+namespace UE::StateStream::Private
+{
+	uint64 MakeEntitySerial()
+	{
+		static std::atomic<uint64> GEntitySerial = 0;
+		uint64 Serial = 0;
+		AutoRTFM::Open([&Serial]() { Serial = ++GEntitySerial; });
+		return Serial;
+	}
+}
 
 /** Registration of the light entity state streams */
 REGISTER_ENTITY_STATE_STREAM(LightStateStream, UE::StateStream::Light::FEntity, UE::StateStream::FGameProducerType)
@@ -14,3 +29,4 @@ REGISTER_ENTITY_STATE_STREAM(InvisibleLightStateStream, UE::StateStream::Light::
 
 REGISTER_ENTITY_STATE_STREAM(SkyLightStateStream, UE::StateStream::SkyLight::FEntity, UE::StateStream::FGameProducerType)
 REGISTER_ENTITY_STATE_STREAM(LocalFogVolumeStateStream, UE::StateStream::LocalFogVolume::FEntity, UE::StateStream::FGameProducerType)
+REGISTER_ENTITY_STATE_STREAM(SkyAtmosphereStateStream, UE::StateStream::SkyAtmosphere::FEntity, UE::StateStream::FGameProducerType)

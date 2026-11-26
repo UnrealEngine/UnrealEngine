@@ -8,9 +8,38 @@
 #include "SceneInterface.h"
 #include "StateStream/StateStreamGameInterface.h"
 
-// The proxy lifetime shared by the scene proxy producers. Call it through the typed wrappers (UE::StateStream::Light).
+// The entity and proxy lifetime shared by the scene producers (lights call it through UE::StateStream::Light).
 namespace UE::StateStream::Private
 {
+	/** Increasing across all worlds: orders entities by registration, which reused entity indices cannot.
+	 *  Not transactional: an aborted registration only leaves a gap. */
+	ENGINE_API uint64 MakeEntitySerial();
+
+	/** The world's game producer when it has a renderer scene, else null.
+	 *  A null scene (FNullScene: PIE's purged editor scene, -nullrhi) has no renderer to consume an entity, but the stream
+	 *  can outlive the scene that subscribed to it, so an entity created there would never be read nor freed. */
+	inline FStateStreamProducer* GetRenderSceneGameProducer(UWorld* World)
+	{
+		return World && World->Scene && World->Scene->GetRenderScene() ? GetGameProducer(World) : nullptr;
+	}
+
+	/** Creates the entity of a feature the renderer builds from its components, which the caller writes next. False, and no
+	 *  entity, without a renderer scene. From closed (AutoRTFM) code the entity is created at commit, as in CreateEntitySceneProxy. */
+	template<typename EntityType>
+	bool CreateEntity(UWorld* World, TStateStreamHandle<EntityType>& StateStreamHandle, EntityType EntityData, const int32 SourceTypeId)
+	{
+		FStateStreamProducer* Producer = GetRenderSceneGameProducer(World);
+		if (!Producer)
+		{
+			return false;
+		}
+		AutoRTFM::OnCommit([&StateStreamHandle, Producer, EntityData = MoveTemp(EntityData), SourceTypeId]() mutable
+		{
+			Producer->CreateEntityData(StateStreamHandle, MoveTemp(EntityData), SourceTypeId);
+		});
+		return true;
+	}
+
 	/** Builds the proxy, then creates the entity on the world's game lane and gives it the proxy: the renderer only adds
 	 *  what it sees created with a proxy component, so a build that returns no proxy creates no entity.
 	 *  From closed (AutoRTFM) code the entity is created at commit, as the light render commands were sent: the stream's
@@ -24,9 +53,7 @@ namespace UE::StateStream::Private
 			return nullptr;
 		}
 
-		// A null scene (FNullScene: PIE's purged editor scene, -nullrhi) has no renderer to consume the entity, but the
-		// stream can outlive the scene that subscribed to it, so an entity created here would never be read nor freed.
-		FStateStreamProducer* Producer = World->Scene && World->Scene->GetRenderScene() ? GetGameProducer(World) : nullptr;
+		FStateStreamProducer* Producer = GetRenderSceneGameProducer(World);
 
 		decltype(ProxyComponentType::SceneProxy) SceneProxy = BuildFunc();
 		if (SceneProxy && !Producer)
@@ -51,8 +78,8 @@ namespace UE::StateStream::Private
 		return SceneProxy;
 	}
 
-	/** Releases the entity: the renderer removes the proxy and deletes it when it consumes the deletion.
-	 *  From closed (AutoRTFM) code the entity is released at commit, so an aborted unregistration keeps the light. */
+	/** Releases the entity: the renderer removes it, and deletes its proxy, when it consumes the deletion.
+	 *  From closed (AutoRTFM) code the entity is released at commit, so an aborted unregistration keeps it. */
 	template<typename EntityType>
 	void ReleaseEntitySceneProxy(TStateStreamHandle<EntityType>& StateStreamHandle)
 	{

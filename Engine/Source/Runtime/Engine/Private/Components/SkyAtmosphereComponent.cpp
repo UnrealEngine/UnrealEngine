@@ -13,7 +13,8 @@
 #include "Misc/UObjectToken.h"
 #include "MeshElementCollector.h"
 #include "SceneInterface.h"
-#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "Rendering/SkyAtmosphereCommonData.h"
+#include "StateStream/StateStreamSceneProxyUtils.h"
 #include "UObject/UObjectIterator.h"
 #include "PrimitiveDrawingUtils.h"
 #include "UObject/ConstructorHelpers.h"
@@ -75,7 +76,6 @@ DEFINE_LOG_CATEGORY(LogSkyAtmosphereComponent)
 
 USkyAtmosphereComponent::USkyAtmosphereComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, SkyAtmosphereSceneProxy(nullptr)
 {
 	// All distance here are in kilometer and scattering/absorptions coefficient in 1/kilometers.
 	const float EarthBottomRadius = 6360.0f;
@@ -171,19 +171,76 @@ static bool SkyAtmosphereComponentStaticLightingBuilt(const USkyAtmosphereCompon
 	return true;	// The component has not been spawned in any world yet so let's mark it as built for now.
 }
 
+UE::StateStream::SkyAtmosphere::FParametersComponent USkyAtmosphereComponent::GetStateStreamParameters() const
+{
+	UE::StateStream::SkyAtmosphere::FParametersComponent Parameters;
+	Parameters.BottomRadius = BottomRadius;
+	Parameters.AtmosphereHeight = AtmosphereHeight;
+	Parameters.MultiScatteringFactor = MultiScatteringFactor;
+	Parameters.GroundAlbedo = FLinearColor(GroundAlbedo);
+	Parameters.RayleighScatteringScale = RayleighScatteringScale;
+	Parameters.RayleighScattering = RayleighScattering;
+	Parameters.RayleighExponentialDistribution = RayleighExponentialDistribution;
+	Parameters.MieScatteringScale = MieScatteringScale;
+	Parameters.MieScattering = MieScattering;
+	Parameters.MieAbsorptionScale = MieAbsorptionScale;
+	Parameters.MieAbsorption = MieAbsorption;
+	Parameters.MieAnisotropy = MieAnisotropy;
+	Parameters.MieExponentialDistribution = MieExponentialDistribution;
+	Parameters.OtherAbsorptionScale = OtherAbsorptionScale;
+	Parameters.OtherAbsorption = OtherAbsorption;
+	Parameters.OtherTentTipAltitude = OtherTentDistribution.TipAltitude;
+	Parameters.OtherTentTipValue = OtherTentDistribution.TipValue;
+	Parameters.OtherTentWidth = OtherTentDistribution.Width;
+	Parameters.SkyLuminanceFactor = SkyLuminanceFactor;
+	Parameters.SkyAndAerialPerspectiveLuminanceFactor = SkyAndAerialPerspectiveLuminanceFactor;
+	Parameters.AerialPespectiveViewDistanceScale = AerialPespectiveViewDistanceScale;
+	Parameters.HeightFogContribution = HeightFogContribution;
+	Parameters.TransmittanceMinLightElevationAngle = TransmittanceMinLightElevationAngle;
+	Parameters.AerialPerspectiveStartDepth = AerialPerspectiveStartDepth;
+	Parameters.TraceSampleCountScale = TraceSampleCountScale;
+	for (int32 LightIndex = 0; LightIndex < NUM_ATMOSPHERE_LIGHTS; ++LightIndex)
+	{
+		Parameters.bOverrideAtmosphericLight[LightIndex] = OverrideAtmosphericLight[LightIndex];
+		Parameters.OverrideAtmosphericLightDirection[LightIndex] = OverrideAtmosphericLightDirection[LightIndex];
+	}
+	Parameters.bHoldout = bHoldout > 0;
+	Parameters.bRenderInMainPass = bRenderInMainPass > 0;
+	return Parameters;
+}
+
+void USkyAtmosphereComponent::SendRenderParameters()
+{
+	if (bHasEntity)
+	{
+		UE::StateStream::SkyAtmosphere::FParametersComponent Parameters = GetStateStreamParameters();
+		Parameters.bStaticLightingBuilt = bStaticLightingBuiltAtCreate;
+		UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, MoveTemp(Parameters));
+	}
+}
+
 void USkyAtmosphereComponent::SendRenderTransformCommand()
 {
-	if (SkyAtmosphereSceneProxy)
+	if (bHasEntity)
 	{
-		FTransform ComponentTransform = GetComponentTransform();
-		uint8 TrsfMode = uint8(TransformMode);
-		FSkyAtmosphereSceneProxy* SceneProxy = SkyAtmosphereSceneProxy;
-		ENQUEUE_RENDER_COMMAND(FUpdateSkyAtmosphereSceneProxyTransformCommand)(
-			[SceneProxy, ComponentTransform, TrsfMode](FRHICommandList& RHICmdList)
-		{
-			SceneProxy->UpdateTransform(ComponentTransform, TrsfMode);
-		});
+		UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, UE::StateStream::SkyAtmosphere::FTransformComponent{ GetComponentTransform(), uint8(TransformMode) });
 	}
+}
+
+void USkyAtmosphereComponent::SendRenderDynamicData_Concurrent()
+{
+	Super::SendRenderDynamicData_Concurrent();
+	SendRenderParameters();
+	SendRenderTransformCommand();
+}
+
+bool USkyAtmosphereComponent::ShouldAddToScene() const
+{
+	bool bHidden = false;
+#if WITH_EDITORONLY_DATA
+	bHidden = GetOwner() ? GetOwner()->bHiddenEdLevel : false;
+#endif // WITH_EDITORONLY_DATA
+	return GetVisibleFlag() && !bHidden && ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject));
 }
 
 void USkyAtmosphereComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
@@ -191,25 +248,14 @@ void USkyAtmosphereComponent::CreateRenderState_Concurrent(FRegisterComponentCon
 	Super::CreateRenderState_Concurrent(Context);
 	// If one day we need to look up lightmass built data, lookup it up here using the guid from the correct MapBuildData.
 
-	bool bHidden = false;
-#if WITH_EDITORONLY_DATA
-	bHidden = GetOwner() ? GetOwner()->bHiddenEdLevel : false;
-#endif // WITH_EDITORONLY_DATA
-	if (!ShouldComponentAddToScene())
+	// The renderer builds the atmosphere from both components: written right after the entity, so both are valid when it is consumed.
+	if (ShouldAddToScene())
 	{
-		bHidden = true;
+		bStaticLightingBuiltAtCreate = SkyAtmosphereComponentStaticLightingBuilt(this);
+		bHasEntity = UE::StateStream::Private::CreateEntity(GetWorld(), StateStreamHandle, UE::StateStream::SkyAtmosphere::FEntity{ .Serial = UE::StateStream::Private::MakeEntitySerial() }, UE::StateStream::GetSourceTypeId<USkyAtmosphereComponent>());
+		SendRenderParameters();
+		SendRenderTransformCommand();
 	}
-
-	if (GetVisibleFlag() && !bHidden &&
-		ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)))
-	{
-		bool bBuilt = SkyAtmosphereComponentStaticLightingBuilt(this);
-
-		// Create the scene proxy.
-		SkyAtmosphereSceneProxy = new FSkyAtmosphereSceneProxy(this);
-		GetWorld()->Scene->AddSkyAtmosphere(SkyAtmosphereSceneProxy, bBuilt);
-	}
-
 }
 
 void USkyAtmosphereComponent::SendRenderTransform_Concurrent()
@@ -222,18 +268,10 @@ void USkyAtmosphereComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
 
-	if (SkyAtmosphereSceneProxy)
+	if (bHasEntity)
 	{
-		GetWorld()->Scene->RemoveSkyAtmosphere(SkyAtmosphereSceneProxy);
-
-		FSkyAtmosphereSceneProxy* SceneProxy = SkyAtmosphereSceneProxy;
-		ENQUEUE_RENDER_COMMAND(FDestroySkyAtmosphereSceneProxyCommand)(
-			[SceneProxy](FRHICommandList& RHICmdList)
-		{
-			delete SceneProxy;
-		});
-
-		SkyAtmosphereSceneProxy = nullptr;
+		UE::StateStream::Private::ReleaseEntitySceneProxy(StateStreamHandle);
+		bHasEntity = false;
 	}
 }
 
@@ -348,13 +386,13 @@ void USkyAtmosphereComponent::Serialize(FArchive& Ar)
 void USkyAtmosphereComponent::OverrideAtmosphereLightDirection(int32 AtmosphereLightIndex, const FVector& LightDirection)
 {
 	check(AtmosphereLightIndex >= 0 && AtmosphereLightIndex < NUM_ATMOSPHERE_LIGHTS);
-	if (AreDynamicDataChangesAllowed() && SkyAtmosphereSceneProxy &&
+	// Not bHasEntity: without a renderer scene (purged editor scene in PIE, -nullrhi) the override is kept for the next render state.
+	if (AreDynamicDataChangesAllowed() && IsRenderStateCreated() && ShouldAddToScene() &&
 		(!OverrideAtmosphericLight[AtmosphereLightIndex] || OverrideAtmosphericLightDirection[AtmosphereLightIndex]!=LightDirection))
 	{
 		OverrideAtmosphericLight[AtmosphereLightIndex] = true;
 		OverrideAtmosphericLightDirection[AtmosphereLightIndex] = LightDirection;
-		
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 
@@ -385,6 +423,7 @@ void USkyAtmosphereComponent::ResetAtmosphereLightDirectionOverride(int32 Atmosp
 	{
 		OverrideAtmosphericLight[AtmosphereLightIndex] = false;
 		OverrideAtmosphericLightDirection[AtmosphereLightIndex] = FVector::ZeroVector;
+		MarkRenderDynamicDataDirty();
 	}
 }
 
@@ -409,7 +448,7 @@ template<typename T> T SkyAtmosphereGetClamped(T Value) { return Value; }
 		if (AreDynamicDataChangesAllowed() && Name != NewValue) \
 		{ \
 			Name = SkyAtmosphereGetClamped(NewValue); \
-			MarkRenderStateDirty(); \
+			MarkRenderDynamicDataDirty(); \
 		} \
 	}
 
@@ -421,7 +460,7 @@ void USkyAtmosphereComponent::SetHoldout(bool bNewHoldout)
 	if (bHoldout != bNewHoldout)
 	{
 		bHoldout = bNewHoldout;
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 
@@ -430,7 +469,7 @@ void USkyAtmosphereComponent::SetRenderInMainPass(bool bValue)
 	if (bRenderInMainPass != bValue)
 	{
 		bRenderInMainPass = bValue;
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 
@@ -514,43 +553,6 @@ ASkyAtmosphere::ASkyAtmosphere(const FObjectInitializer& ObjectInitializer)
 	SetHidden(false);
 }
 
-
-
-/*=============================================================================
-	FSkyAtmosphereSceneProxy implementation.
-=============================================================================*/
-
-
-
-FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent* InComponent)
-	: bStaticLightingBuilt(false)
-	, RenderSceneInfo(nullptr)
-	, AtmosphereSetup(*InComponent)
-	, bHoldout(InComponent->bHoldout > 0)
-	, bRenderInMainPass(InComponent->bRenderInMainPass > 0)
-{
-	SkyLuminanceFactor = InComponent->SkyLuminanceFactor;
-	SkyAndAerialPerspectiveLuminanceFactor = InComponent->SkyAndAerialPerspectiveLuminanceFactor;
-	AerialPespectiveViewDistanceScale = InComponent->AerialPespectiveViewDistanceScale;
-	HeightFogContribution = InComponent->HeightFogContribution;
-	AerialPerspectiveStartDepthKm = InComponent->AerialPerspectiveStartDepth;
-	TraceSampleCountScale = InComponent->TraceSampleCountScale;
-
-	InComponent->GetOverrideLightStatus(OverrideAtmosphericLight, OverrideAtmosphericLightDirection);
-}
-
-FSkyAtmosphereSceneProxy::~FSkyAtmosphereSceneProxy()
-{
-}
-
-FVector FSkyAtmosphereSceneProxy::GetAtmosphereLightDirection(int32 AtmosphereLightIndex, const FVector& DefaultDirection) const
-{
-	if (OverrideAtmosphericLight[AtmosphereLightIndex])
-	{
-		return OverrideAtmosphericLightDirection[AtmosphereLightIndex];
-	}
-	return DefaultDirection;
-}
 
 
 #undef LOCTEXT_NAMESPACE

@@ -10,6 +10,7 @@
 
 
 class USkyAtmosphereComponent;
+namespace UE::StateStream::SkyAtmosphere { struct FParametersComponent; }
 
 struct FAtmosphereSetup
 {
@@ -43,8 +44,7 @@ struct FAtmosphereSetup
 	float TransmittanceMinLightElevationAngle;
 
 	ENGINE_API FAtmosphereSetup(const USkyAtmosphereComponent& SkyAtmosphereComponent);
-
-	template<typename T> void InternalInit(const T& SkyAtmosphereComponent);
+	ENGINE_API FAtmosphereSetup(const UE::StateStream::SkyAtmosphere::FParametersComponent& Parameters, const FTransform& ComponentTransform, uint8 TransformMode);
 
 	ENGINE_API FLinearColor GetTransmittanceAtGroundLevel(const FVector& SunDirection) const;
 

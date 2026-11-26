@@ -41,7 +41,6 @@ class FScene;
 class FSceneRenderer;
 class FSceneViewStateInterface;
 class FSkyAtmosphereRenderSceneInfo;
-class FSkyAtmosphereSceneProxy;
 class FSkyLightCaptureResult;
 class FSkyLightColorScale;
 class FSkyLightSceneProxy;
@@ -415,18 +414,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	virtual bool HasAnyAmbientLightingVolume() const = 0;
 
-	/**
-	 * Adds the unique volumetric cloud component to the scene
-	 *
-	 * @param SkyAtmosphereSceneProxy - the sky atmosphere proxy
-	 */
-	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) = 0;
-	/**
-	 * Removes the unique volumetric cloud component to the scene
-	 *
-	 * @param SkyAtmosphereSceneProxy - the sky atmosphere proxy
-	 */
-	virtual void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy) = 0;
 	/**
 	 * Returns the scene's unique info if it exists
 	 */

@@ -8,13 +8,13 @@
 #include "GameFramework/Info.h"
 #include "Misc/Guid.h"
 #include "RenderResource.h"
+#include "StateStream/SkyAtmosphereStateStream.h"
 
 #include "SkyAtmosphereComponent.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkyAtmosphereComponent, Log, All)
 
 
-class FSkyAtmosphereSceneProxy;
 
 
 USTRUCT(BlueprintType)
@@ -254,6 +254,8 @@ protected:
 	//~ Begin UActorComponent Interface.
 	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	virtual void SendRenderTransform_Concurrent() override;
+	/** Setters mark the dynamic data dirty: the settings they change in a frame are sent once, at its end. */
+	virtual void SendRenderDynamicData_Concurrent() override;
 	virtual void DestroyRenderState_Concurrent() override;
 	//~ End UActorComponent Interface.
 
@@ -276,9 +278,15 @@ public:
 
 	void GetOverrideLightStatus(bool* OverrideAtmosphericLight, FVector* OverrideAtmosphericLightDirection) const;
 
+	/** The settings the renderer reads, without the static lighting state. */
+	ENGINE_API UE::StateStream::SkyAtmosphere::FParametersComponent GetStateStreamParameters() const;
+
 private:
 
-	FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy;
+	/** An entity exists on StateStreamHandle. */
+	bool bHasEntity = false;
+	/** Evaluated with the render state, as the lights it depends on change only through a render state update; setters resend it. */
+	bool bStaticLightingBuiltAtCreate = false;
 
 	bool OverrideAtmosphericLight[NUM_ATMOSPHERE_LIGHTS];
 	FVector OverrideAtmosphericLightDirection[NUM_ATMOSPHERE_LIGHTS];
@@ -299,6 +307,8 @@ private:
 	void UpdateStaticLightingGUIDs();
 
 	void SendRenderTransformCommand();
+	void SendRenderParameters();
+	bool ShouldAddToScene() const;
 
 protected:
 	// When true, this means that this SkyAtmosphere is use as replacement for the deprecated AtmosphericFogComponent as a parent class. 
@@ -310,6 +320,8 @@ protected:
 	 * when a map contains the deprecated AtmosphericFogComponent.
 	 */
 	void SetDummyStaticLightingGUIDs();
+
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::SkyAtmosphere::FEntity)
 };
 
 

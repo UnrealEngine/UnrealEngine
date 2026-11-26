@@ -40,8 +40,6 @@
 #include "StaticMeshCompiler.h"
 #endif
 
-#include <atomic>
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkyLightComponent)
 
 #define LOCTEXT_NAMESPACE "SkyLightComponent"
@@ -457,9 +455,6 @@ FTransactionallySafeCriticalSection USkyLightComponent::SkyCapturesToUpdateLock;
 
 namespace UE::SkyLight::Private
 {
-	/** Registration order of the sky light entities. */
-	static std::atomic<uint64> GEntitySerial = 0;
-
 	struct FRegisteredSkyLight
 	{
 		uint64 Serial;
@@ -527,9 +522,7 @@ void USkyLightComponent::CreateRenderState_Concurrent(FRegisterComponentContext*
 	{
 		UWorld* World = GetWorld();
 
-		// Not transactional: an aborted registration only leaves a gap.
-		uint64 Serial = 0;
-		AutoRTFM::Open([&Serial]() { Serial = ++UE::SkyLight::Private::GEntitySerial; });
+		const uint64 Serial = UE::StateStream::Private::MakeEntitySerial();
 
 		bHasSceneProxy = UE::StateStream::Private::CreateEntitySceneProxy<UE::StateStream::SkyLight::FProxyComponent>(World, SkyLightStateStreamHandle, UE::StateStream::SkyLight::FEntity{ .Serial = Serial }, [this]() { return CreateSceneProxy(); }, UE::StateStream::GetSourceTypeId<USkyLightComponent>()) != nullptr;
 

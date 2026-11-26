@@ -13,6 +13,8 @@
 #include "RenderGraphResources.h"
 #include "SceneView.h"
 #include "SceneExtensions.h"
+#include "Containers/SparseArray.h"
+#include "StateStream/StateStreamTypes.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkyAtmosphereRendering, Log, All)
@@ -39,9 +41,15 @@ struct FDynamicShadowsTaskData;
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
+namespace UE::StateStream { class FRenderStateStreamConsumer; }
+namespace UE::StateStream::SkyAtmosphere { struct FEntity; }
+
+/** Each entity binds its index in FSkyAtmosphereSceneExtension::SkyAtmospheres. */
+DECLARE_STATE_STREAM_SCENE_DATA_ID(UE::StateStream::SkyAtmosphere::FEntity, int32);
+
 
 // Use as a global shader parameter struct and also the CPU structure representing the atmosphere it self.
-// This is static for a version of a component. When a component is changed/tweaked, it is recreated.
+// Rebuilt from the atmosphere in use whenever a scene update changes it.
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FAtmosphereUniformShaderParameters, )
 	SHADER_PARAMETER(float, MultiScatteringFactor)
 	SHADER_PARAMETER(float, BottomRadiusKm)
@@ -213,15 +221,19 @@ class FSkyAtmosphereSceneExtension final : public ISceneExtension
 public:
 	using ISceneExtension::ISceneExtension;
 
-	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+	virtual ~FSkyAtmosphereSceneExtension() override;
 
-	/** Game thread: the proxy is added to / removed from the atmosphere stack on the render thread. */
-	void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt);
-	void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy);
+	//~ Begin ISceneExtension interface
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+	virtual void InitExtension(FScene& InScene) override;
+	//~ End ISceneExtension interface
+
+	/** Applies the sky atmosphere state stream's adds, removals, parameter and transform updates. Called by FScene::Update before the atmosphere lights are prepared. */
+	void UpdateSceneSkyAtmospheres();
 
 	bool HasSkyAtmosphere() const
 	{
-		return (SkyAtmosphere != nullptr && SkyAtmosphereStack.Num() > 0);
+		return (SkyAtmosphere != nullptr && SkyAtmospheres.Num() > 0);
 	}
 
 	FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() { return HasSkyAtmosphere() ? SkyAtmosphere.Get() : nullptr; }
@@ -275,8 +287,19 @@ private:
 	/** A value representing the state of the SkyAtmosphere to know if we need to update some psecific LUTs */
 	uint32 CachedTransmittanceAndMultiScatteringLUTsVersion = 0;
 
-	/** Used to track the order that skylights were enabled in. */
-	TArray<FSkyAtmosphereSceneProxy*> SkyAtmosphereStack;
+	struct FSkyAtmosphere
+	{
+		FSkyAtmosphereSceneProxy* Proxy;
+		/** SkyAtmosphere::FEntity::Serial. */
+		uint64 Serial;
+	};
+
+	bool RemoveSceneSkyAtmospheres(UE::StateStream::FRenderStateStreamConsumer& Consumer);
+	bool AddSceneSkyAtmospheres(UE::StateStream::FRenderStateStreamConsumer& Consumer);
+	FSkyAtmosphereSceneProxy* FindMostRecentlyRegistered() const;
+
+	/** Indexed by the scene data id bound to the entity. The scene renders the most recently registered one. */
+	TSparseArray<FSkyAtmosphere> SkyAtmospheres;
 };
 
 /** Renders the sky atmosphere of the scene for the scene renderer it is attached to. */

@@ -484,9 +484,10 @@ bool FSkyLightAtmosphereLightingBuildTest::RunTest(const FString& Parameters)
 	}
 
 	const FScene* Scene = TestWorld.GetWorld()->Scene->GetRenderScene();
-	auto ReadNumUnbuilt = [Scene]()
+	// The scene adds and removes the atmosphere at its next update.
+	auto ReadNumUnbuilt = [Scene, &TestWorld]()
 	{
-		FlushRenderingCommands();
+		TestWorld.UpdateScene();
 		return int32(Scene->NumUncachedStaticLightingInteractions);
 	};
 	auto ReregisterAtmosphere = [&TestWorld]()
