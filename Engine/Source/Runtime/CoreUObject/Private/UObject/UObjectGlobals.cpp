@@ -4382,6 +4382,16 @@ void FObjectInitializer::PostConstructInit()
 		}
 	
 		UObject* Defaults = ObjectArchetype ? ObjectArchetype : BaseClass->GetDefaultObject(false); // we don't create the CDO here if it doesn't already exist
+
+		// An archetype that still needs serializing holds constructor defaults rather than the values saved to disk,
+		// so every property copied out of it below is silently wrong. This means the archetype's export was recreated
+		// without being preloaded, which FLinkerLoad::CreateImport can do when the original was garbage collected.
+		ensureMsgf(!ObjectArchetype || !ObjectArchetype->HasAnyFlags(RF_NeedLoad),
+			TEXT("Initializing '%s' from archetype '%s' that has not been serialized yet (%s). It will receive constructor defaults instead of its saved property values."),
+			*Obj->GetFullName(),
+			*ObjectArchetype->GetFullName(),
+			*LexToString(ObjectArchetype->GetFlags()));
+
 		InitProperties(Obj, BaseClass, Defaults, bCopyTransientsFromClassDefaults);
 	}
 
