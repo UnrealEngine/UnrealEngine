@@ -21,6 +21,7 @@
 #include "EntityTypedElementSupport.h"
 #include "EntityStats.h"
 #include "EntityVerseEngineSubsystem.h"
+#include "IVersePredictsModule.h"
 #include "Misc/Paths.h"
 #include "ObjectTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -47,6 +48,7 @@
 #include "UObject/UObjectArchetypeHelper.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VerseDiagnostic.h"
+#include "VerseNativeCVars.h"
 #include "VersePredicts.h"
 #include "Engine/Blueprint.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -570,6 +572,15 @@ namespace UE::Entity::Private
 			static_cast<int32>(EComponentReparentingBehavior::Ignore),
 			static_cast<int32>(EComponentReparentingBehavior::Error)));
 	}
+
+	static bool bUnregisterReparentedEntityFromPredicts = true;
+	static FAutoConsoleVariableRef CVarUnregisterReparentedEntityFromPredicts(
+		TEXT("SceneGraph.Predicts.UnregisterReparentedEntity"), bUnregisterReparentedEntityFromPredicts,
+		TEXT("Server: an entity added under another parent is unregistered from <predicts>, with every object under it. ")
+			TEXT("What clients were told these objects are, a stable name and an Iris handle, ends with the change of parent, ")
+			TEXT("and whatever still leads to them registers them again as they are now.\n")
+			TEXT("  0: they keep the identity they were first given, and a client goes on running <predicts> code on the instances it first resolved"),
+		ECVF_Default);
 
 	// helper function to identify if an AddComponent call would result in the component being reparented.
 	// i.e. specifically moving from a valid entity to another valid entity
@@ -2376,6 +2387,16 @@ void entity::SetParentInternal(entity* InParent)
 		// We need to clear the RF_WasLoaded flag so this Entity and all it's subobjects are not longer considered StableObjects via IsNameStableForNetworking
 		ClearFlags(RF_WasLoaded);
 		UE_LOGF(LogNetEntity, Verbose, "%s Clearing RF_WasLoaded from %ls and it's subobjects.", __FUNCTION__, *GetNameSafe(this));
+
+		// What <predicts> told clients this entity is ends here too, as it does for every object under it.
+		// With <predicts> off clients were told nothing, so there is nothing to end
+		const bool bUnregisterFromPredicts = UE::Entity::Private::bUnregisterReparentedEntityFromPredicts
+			&& ::Verse::CVarPredictsEnabled.GetValueOnAnyThread() != 0;
+		if (bUnregisterFromPredicts)
+		{
+			VersePredicts().ServerUnregisterObject(this);
+		}
+
 		TArray<UObject*> SubObjects;
 		GetObjectsWithOuter(this, SubObjects, EGetObjectsFlags::IncludeNestedObjects);
 		for (UObject* SubObject : SubObjects)
@@ -2387,6 +2408,11 @@ void entity::SetParentInternal(entity* InParent)
 			if (replication_component* ChildRepComp = Cast<replication_component>(SubObject))
 			{
 				UE::Net::FEntityNetAccess::SetEntityReparented(ChildRepComp);
+			}
+
+			if (bUnregisterFromPredicts)
+			{
+				VersePredicts().ServerUnregisterObject(SubObject);
 			}
 		}
 	}
