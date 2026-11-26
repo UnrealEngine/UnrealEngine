@@ -10,7 +10,6 @@
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "Editor.h"
 #include "NiagaraDataInterface.h"
-#include "NiagaraEditorModule.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraNodeCustomCode.h"
 #include "NiagaraScript.h"
@@ -18,8 +17,6 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
-#include "ViewModels/NiagaraScriptGraphViewModel.h"
-#include "ViewModels/NiagaraSystemEditorDocumentsViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/TNiagaraViewModelManager.h"
 
@@ -112,75 +109,26 @@ namespace NiagaraEditApiCodeModulesPrivate
 		return true;
 	}
 
-	// Open editors are told of this area's edits here, not by the native operations, which only edit asset data. The clean route, native
-	// notifications the editors subscribe to, is recorded as debt.
-
-	/** Calls Visit with the scratch pads of each system editor open on the system, and the view of the script there if it has one. */
-	void ForEachOpenScratchPad(UNiagaraSystem& System, UNiagaraScript& Script, TFunctionRef<void(FNiagaraSystemViewModel&, UNiagaraScratchPadViewModel&, FNiagaraScratchPadScriptViewModel*)> Visit)
-	{
-		TArray<TSharedPtr<FNiagaraSystemViewModel>> OpenViewModels;
-		TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetAllViewModelsForObject(&System, OpenViewModels);
-		for (const TSharedPtr<FNiagaraSystemViewModel>& OpenViewModel : OpenViewModels)
-		{
-			if (UNiagaraScratchPadViewModel* OpenScratchPads = OpenViewModel.IsValid() ? OpenViewModel->GetScriptScratchPadViewModel() : nullptr)
-			{
-				Visit(*OpenViewModel, *OpenScratchPads, OpenScratchPads->GetViewModelForScript(&Script).Get());
-			}
-		}
-	}
-
-	/** Why an open editor stops the script being changed: unapplied edits to the scratch pad, or a script editor's copy of the asset, which it cannot reload. */
+	/**
+	 * Why an open editor stops the script being changed: unapplied edits to the scratch pad, which refreshing it from the native operation's
+	 * notification would drop, or a script editor's copy of the asset, which it cannot reload.
+	 */
 	FString GetOpenEditorConflict(UNiagaraScript& Script)
 	{
 		if (UNiagaraSystem* OwningSystem = Cast<UNiagaraSystem>(Script.GetOuter()))
 		{
-			bool bHasUnappliedEdits = false;
-			ForEachOpenScratchPad(*OwningSystem, Script, [&bHasUnappliedEdits](FNiagaraSystemViewModel&, UNiagaraScratchPadViewModel&, FNiagaraScratchPadScriptViewModel* OpenScratchPad)
+			TArray<TSharedPtr<FNiagaraSystemViewModel>> OpenViewModels;
+			TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetAllViewModelsForObject(OwningSystem, OpenViewModels);
+			const bool bHasUnappliedEdits = OpenViewModels.ContainsByPredicate([&Script](const TSharedPtr<FNiagaraSystemViewModel>& OpenViewModel)
 			{
-				bHasUnappliedEdits |= OpenScratchPad != nullptr && OpenScratchPad->HasUnappliedChanges();
+				UNiagaraScratchPadViewModel* OpenScratchPads = OpenViewModel.IsValid() ? OpenViewModel->GetScriptScratchPadViewModel() : nullptr;
+				const TSharedPtr<FNiagaraScratchPadScriptViewModel> OpenScratchPad = OpenScratchPads != nullptr ? OpenScratchPads->GetViewModelForScript(&Script) : nullptr;
+				return OpenScratchPad.IsValid() && OpenScratchPad->HasUnappliedChanges();
 			});
 			return bHasUnappliedEdits ? FString::Printf(TEXT("Scratch pad '%s' has unapplied edits in the open system editor; apply or discard them first."), *Script.GetName()) : FString();
 		}
 		UAssetEditorSubsystem* AssetEditors = GEditor != nullptr ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
 		return Script.IsAsset() && AssetEditors != nullptr && AssetEditors->FindEditorForAsset(&Script, false) != nullptr ? FString::Printf(TEXT("'%s' is open in a script editor; close it first."), *Script.GetPathName()) : FString();
-	}
-
-	/** Has the system editors open on the system rebuild their copy of a scratch pad changed here, as they do on undo and redo. */
-	void ResetOpenScratchPad(UNiagaraSystem& System, UNiagaraScript& Script)
-	{
-		ForEachOpenScratchPad(System, Script, [&Script](FNiagaraSystemViewModel&, UNiagaraScratchPadViewModel& OpenScratchPads, FNiagaraScratchPadScriptViewModel* OpenScratchPad)
-		{
-			if (OpenScratchPad != nullptr)
-			{
-				OpenScratchPads.ResetScriptViewModel(Script);
-			}
-		});
-	}
-
-	/** Has the system editors open on the system close the graph tab of a scratch pad that was removed. */
-	void CloseOpenScratchPad(UNiagaraSystem& System, UNiagaraScript& Script)
-	{
-		ForEachOpenScratchPad(System, Script, [](FNiagaraSystemViewModel& OpenViewModel, UNiagaraScratchPadViewModel&, FNiagaraScratchPadScriptViewModel* OpenScratchPad)
-		{
-			if (OpenScratchPad != nullptr && OpenViewModel.GetDocumentViewModel() != nullptr)
-			{
-				OpenViewModel.GetDocumentViewModel()->CloseChildScript(OpenScratchPad->GetGraphViewModel()->GetGraph());
-			}
-		});
-	}
-
-	/** Has the system editors open on the system list its scratch pads again, after one was added or removed. */
-	void RefreshOpenScratchPads(UNiagaraSystem& System)
-	{
-		TArray<TSharedPtr<FNiagaraSystemViewModel>> OpenViewModels;
-		TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetAllViewModelsForObject(&System, OpenViewModels);
-		for (const TSharedPtr<FNiagaraSystemViewModel>& OpenViewModel : OpenViewModels)
-		{
-			if (UNiagaraScratchPadViewModel* OpenScratchPads = OpenViewModel.IsValid() ? OpenViewModel->GetScriptScratchPadViewModel() : nullptr)
-			{
-				OpenScratchPads->RefreshScriptViewModels();
-			}
-		}
 	}
 
 	FNiagaraApiCodeModuleParameter FromNative(const FCodeModuleParameter& Parameter)
@@ -238,7 +186,6 @@ UNiagaraScript* UNiagaraEditApiCodeModules::CreateScratchModule(UNiagaraSystem* 
 	{
 		return RaiseError<UNiagaraScript*>(FString::Printf(TEXT("Cannot create '%s':\n%s"), *Name.ToString(), *JoinErrors(Errors)));
 	}
-	RefreshOpenScratchPads(*System);
 	return Module;
 }
 
@@ -267,11 +214,6 @@ void UNiagaraEditApiCodeModules::SetCodeModule(UNiagaraScript* Module, const FNi
 	if (!UE::Niagara::AssetOperations::SetCodeModule(*Module, NativeDefinition, Errors, bShouldTransact))
 	{
 		RaiseError<void>(FString::Printf(TEXT("Cannot set '%s':\n%s"), *Module->GetName(), *JoinErrors(Errors)));
-		return;
-	}
-	if (UNiagaraSystem* OwningSystem = Cast<UNiagaraSystem>(Module->GetOuter()))
-	{
-		ResetOpenScratchPad(*OwningSystem, *Module);
 	}
 }
 
@@ -380,10 +322,7 @@ void UNiagaraEditApiCodeModules::RemoveScratchModule(UNiagaraSystem* System, UNi
 	if (!UE::Niagara::AssetOperations::RemoveScratchModule(*System, *Module, Errors, bShouldTransact))
 	{
 		RaiseError<void>(FString::Printf(TEXT("Cannot remove '%s':\n%s"), *Module->GetName(), *JoinErrors(Errors)));
-		return;
 	}
-	CloseOpenScratchPad(*System, *Module);
-	RefreshOpenScratchPads(*System);
 }
 
 void UNiagaraEditApiCodeModules::AddToStack(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index, bool bShouldTransact)
@@ -421,9 +360,4 @@ void UNiagaraEditApiCodeModules::AddToStack(UNiagaraSystem* System, const FNiaga
 		return;
 	}
 	UE::Niagara::AssetOperations::AddModule(*System, EmitterHandleId, StackUsage, UsageId, *Module, Index, bShouldTransact);
-	// The open editor's stacks list their modules again; the native operation has already requested the compile a refresh would start.
-	if (const TSharedPtr<FNiagaraSystemViewModel> OpenViewModel = FNiagaraEditorModule::Get().GetExistingViewModelForSystem(System))
-	{
-		OpenViewModel->RefreshAll();
-	}
 }

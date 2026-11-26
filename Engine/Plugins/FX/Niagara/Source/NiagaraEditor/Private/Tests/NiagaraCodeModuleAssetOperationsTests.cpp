@@ -6,7 +6,9 @@
 
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraScratchPadAssetOperations.h"
 #include "Editor.h"
+#include "Misc/ScopeExit.h"
 #include "NiagaraDataInterfaceArrayFloat.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEditorUtilities.h"
@@ -26,6 +28,9 @@
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "ViewModels/NiagaraScratchPadScriptViewModel.h"
+#include "ViewModels/NiagaraScratchPadViewModel.h"
+#include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
@@ -359,11 +364,84 @@ void FNiagaraCodeModuleAssetOperationsSpec::Define()
 		TestTrue(TEXT("A new module takes its name"), Recreated != nullptr && Recreated->GetFName() == FName(TEXT("SetSize")));
 	});
 
+	It("Creating, setting and removing each notify once inside their transaction, and an open system editor's scratch pads follow them", [this]()
+	{
+		auto OpenEditor = [](UNiagaraSystem& OpenSystem)
+		{
+			FNiagaraSystemViewModelOptions Options;
+			Options.bCanAutoCompile = false;
+			Options.bCanSimulate = false;
+			Options.bCompileForEdit = false;
+			Options.MessageLogGuid = FGuid::NewGuid();
+			TSharedRef<FNiagaraSystemViewModel> Model = MakeShared<FNiagaraSystemViewModel>();
+			Model->Initialize(OpenSystem, Options);
+			return Model;
+		};
+		TSharedRef<FNiagaraSystemViewModel> Model = OpenEditor(*System);
+		FGuid OtherEmitterId;
+		TStrongObjectPtr<UNiagaraSystem> OtherSystem(FNiagaraEditorTestUtilities::CreateTestSystemWithEmitter(OtherEmitterId));
+		TSharedRef<FNiagaraSystemViewModel> OtherModel = OpenEditor(*OtherSystem);
+		bool bModelCleanedUp = false;
+		ON_SCOPE_EXIT
+		{
+			if (!bModelCleanedUp)
+			{
+				Model->Cleanup();
+			}
+			OtherModel->Cleanup();
+			OtherSystem->KillAllActiveCompilations();
+		};
+		UNiagaraScratchPadViewModel* Panel = Model->GetScriptScratchPadViewModel();
+		FNiagaraEditorTestUtilities::TScopedDelegateCounter ListChanges(OnScratchPadListChanged());
+		FNiagaraEditorTestUtilities::TScopedDelegateCounter Changes(OnScratchPadChanged());
+		FNiagaraEditorTestUtilities::TScopedDelegateCounter OtherPanelChanges(OtherModel->GetScriptScratchPadViewModel()->OnScriptViewModelsChanged());
+
+		UNiagaraScript* Module = CreateSizeModule(37.0f);
+		if (!TestNotNull(TEXT("The module"), Module))
+		{
+			return;
+		}
+		TestEqual(TEXT("Creating notifies once"), ListChanges.Count, 1);
+		TestEqual(TEXT("Inside its transaction"), ListChanges.CountInsideTransaction, 1);
+		TestTrue(TEXT("For the system"), ListChanges.LastArguments.IsSet() && ListChanges.LastArguments->Get<0>() == System.Get());
+		const TSharedPtr<FNiagaraScratchPadScriptViewModel> Open = Panel->GetViewModelForScript(Module);
+		TestTrue(TEXT("The open editor lists it"), Open.IsValid());
+		TestEqual(TEXT("With its finished definition"), Open.IsValid() ? GetDefault(*Open->GetEditScript().Script) : -1.0f, 37.0f);
+
+		TArray<FText> Errors;
+		TestTrue(TEXT("Setting succeeds"), SetCodeModule(*Module, MakeSizeDefinition(12.0f), Errors));
+		TestEqual(TEXT("Setting notifies once"), Changes.Count, 1);
+		TestEqual(TEXT("Inside its transaction"), Changes.CountInsideTransaction, 1);
+		TestTrue(TEXT("For the module"), Changes.LastArguments.IsSet() && Changes.LastArguments->Get<0>() == Module);
+		TestEqual(TEXT("Without changing the list"), ListChanges.Count, 1);
+		const TSharedPtr<FNiagaraScratchPadScriptViewModel> Rebuilt = Panel->GetViewModelForScript(Module);
+		TestTrue(TEXT("The open editor rebuilds its copy"), Rebuilt.IsValid() && Rebuilt != Open);
+		TestEqual(TEXT("From the new definition"), Rebuilt.IsValid() ? GetDefault(*Rebuilt->GetEditScript().Script) : -1.0f, 12.0f);
+
+		TestTrue(TEXT("Removing succeeds"), RemoveScratchModule(*System, *Module, Errors));
+		TestEqual(TEXT("Removing notifies once"), ListChanges.Count, 2);
+		TestEqual(TEXT("Inside its transaction"), ListChanges.CountInsideTransaction, 2);
+		TestFalse(TEXT("The open editor no longer lists it"), Panel->GetViewModelForScript(Module).IsValid());
+
+		Errors.Reset();
+		TestFalse(TEXT("Removing it again is refused"), RemoveScratchModule(*System, *Module, Errors));
+		TestFalse(TEXT("Setting a script that is not a module is refused"), SetCodeModule(*System->GetSystemSpawnScript(), MakeSizeDefinition(1.0f), Errors));
+		TestEqual(TEXT("Refusals notify nothing"), ListChanges.Count + Changes.Count, 3);
+		TestEqual(TEXT("Another system's open editor is untouched"), OtherPanelChanges.Count, 0);
+
+		Model->Cleanup();
+		bModelCleanedUp = true;
+		TestFalse(TEXT("A closed editor's scratch pads unbind from list changes"), OnScratchPadListChanged().IsBoundToObject(Panel));
+		TestFalse(TEXT("And from scratch pad changes"), OnScratchPadChanged().IsBoundToObject(Panel));
+	});
+
 	for (bool bShouldTransact : { true, false })
 	{
 		It(bShouldTransact ? "Creating, setting and removing join an outer transaction" : "Opted out operations record in an outer transaction", [this, bShouldTransact]()
 		{
 			const int32 NumScratchPads = System->ScratchPadScripts.Num();
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter ListChanges(OnScratchPadListChanged());
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Changes(OnScratchPadChanged());
 			{
 				const FScopedTransaction Outer(NSLOCTEXT("NiagaraCodeModuleAssetOperationsTests", "Outer", "Author a code module"));
 				TArray<FText> Errors;
@@ -377,6 +455,8 @@ void FNiagaraCodeModuleAssetOperationsSpec::Define()
 			{
 				TestEqual(TEXT("Which is the caller's"), Transactions->GetUndoTitle(0).ToString(), FString(TEXT("Author a code module")));
 			}
+			TestEqual(TEXT("Creating and removing notify inside it"), ListChanges.CountInsideTransaction, 2);
+			TestEqual(TEXT("Setting notifies inside it"), Changes.CountInsideTransaction, 1);
 			TestTrue(TEXT("Undo"), Transactions->Undo());
 			TestEqual(TEXT("Undo leaves the system as it was"), System->ScratchPadScripts.Num(), NumScratchPads);
 			TestTrue(TEXT("Redo"), Transactions->Redo());

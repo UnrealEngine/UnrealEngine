@@ -3,6 +3,7 @@
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
 
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
+#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -601,6 +602,7 @@ void UNiagaraStackScriptItemGroup::Initialize(
 	if (ScriptGraph.IsValid())
 	{
 		OnGraphChangedHandle = UE::Niagara::AssetOperations::OnGraphChanged().AddUObject(this, &UNiagaraStackScriptItemGroup::OnScriptGraphChanged);
+		UE::Niagara::AssetOperations::OnModuleAdded().AddUObject(this, &UNiagaraStackScriptItemGroup::OnModuleAdded);
 	}
 
 	if (ScriptUsage == ENiagaraScriptUsage::SystemSpawnScript || ScriptUsage == ENiagaraScriptUsage::EmitterSpawnScript)
@@ -646,6 +648,7 @@ void UNiagaraStackScriptItemGroup::FinalizeInternal()
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackScriptItemGroup::FinalizeInternal, NiagaraChannel);
 
 	UE::Niagara::AssetOperations::OnGraphChanged().Remove(OnGraphChangedHandle);
+	UE::Niagara::AssetOperations::OnModuleAdded().RemoveAll(this);
 	if (AddUtilities.IsValid())
 	{
 		AddUtilities.Reset();
@@ -1499,6 +1502,19 @@ void UNiagaraStackScriptItemGroup::OnScriptGraphChanged(const UNiagaraGraph& Cha
 	if (InAction.Action == GRAPHACTION_RemoveNode)
 	{
 		OnRequestFullRefreshDeferred().Broadcast();
+	}
+}
+
+void UNiagaraStackScriptItemGroup::OnModuleAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& AddedModule)
+{
+	if (IsFinalized() || !IsSystemViewModelValid() || &GetSystemViewModel()->GetSystem() != &OwningSystem || AddedModule.GetGraph() != ScriptGraph.Get())
+	{
+		return;
+	}
+	// One graph holds all of an emitter's stacks.
+	if (FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(AddedModule) == GetScriptOutputNode())
+	{
+		RefreshChildren();
 	}
 }
 

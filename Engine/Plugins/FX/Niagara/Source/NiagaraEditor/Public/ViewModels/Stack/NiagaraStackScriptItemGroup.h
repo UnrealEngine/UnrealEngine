@@ -67,6 +67,8 @@ private:
 
 	NIAGARAEDITOR_API void OnScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 
+	NIAGARAEDITOR_API void OnModuleAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& AddedModule);
+
 	NIAGARAEDITOR_API void OnSystemScriptCompiled(UNiagaraScript* InScript, const FGuid& ScriptVersion);
 
 	NIAGARAEDITOR_API void OnParticleScriptCompiled(UNiagaraScript* InScript, const FGuid& ScriptVersion);

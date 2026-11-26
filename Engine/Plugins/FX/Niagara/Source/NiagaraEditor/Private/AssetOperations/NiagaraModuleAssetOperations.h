@@ -19,12 +19,16 @@ namespace UE::Niagara::AssetOperations
 {
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnModuleEnabledChanged, UNiagaraNodeFunctionCall&);
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleRemoved, UNiagaraSystem&, UNiagaraNodeFunctionCall&, const TArray<UObject*>&);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnModuleAdded, UNiagaraSystem&, UNiagaraNodeFunctionCall&);
 
 	/** Broadcasts after applying the enabled state, including repeated values, within the operation's transaction scope. */
 	FOnModuleEnabledChanged& OnModuleEnabledChanged();
 
 	/** Broadcasts after removal and layout, within the transaction scope. The payload contains removed parameter DIs. */
 	FOnModuleRemoved& OnModuleRemoved();
+
+	/** Broadcasts after AddModule placed the module and laid out its graph, within the transaction scope. */
+	FOnModuleAdded& OnModuleAdded();
 
 	/** BaseEmitter is selected by the caller; an empty context treats modules as non-inherited. */
 	bool CanMoveAndDeleteModule(const UNiagaraNodeFunctionCall& ModuleNode, const UNiagaraNodeOutput& OutputNode,
@@ -53,7 +57,7 @@ namespace UE::Niagara::AssetOperations
 
 	/**
 	 * Adds a call to ModuleScript to the stack at Index in module order, INDEX_NONE appending, as the stack's add menu does, and has the system
-	 * recompile. Null, with nothing changed, when CanAddModule refuses it.
+	 * recompile. Broadcasts OnModuleAdded. Null, with nothing changed, when CanAddModule refuses it.
 	 */
 	UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& ModuleScript, int32 Index, bool bShouldTransact = true);
 }

@@ -61,6 +61,8 @@ void UNiagaraScratchPadViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel>
 	AvailableUsages = { ENiagaraScriptUsage::DynamicInput, ENiagaraScriptUsage::Module };
 	FCoreUObjectDelegates::OnObjectTransacted.AddUObject(this, &UNiagaraScratchPadViewModel::ObjectTransacted);
 	FEditorDelegates::PostUndoRedo.AddUObject(this, &UNiagaraScratchPadViewModel::ResetUndoneScriptViewModels);
+	UE::Niagara::AssetOperations::OnScratchPadListChanged().AddUObject(this, &UNiagaraScratchPadViewModel::ScratchPadListChanged);
+	UE::Niagara::AssetOperations::OnScratchPadChanged().AddUObject(this, &UNiagaraScratchPadViewModel::ScratchPadChanged);
 }
 
 void UNiagaraScratchPadViewModel::Finalize()
@@ -69,6 +71,8 @@ void UNiagaraScratchPadViewModel::Finalize()
 
 	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 	FEditorDelegates::PostUndoRedo.RemoveAll(this);
+	UE::Niagara::AssetOperations::OnScratchPadListChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnScratchPadChanged().RemoveAll(this);
 	UndoneScripts.Empty();
 	for (TSharedRef<FNiagaraScratchPadScriptViewModel> ScriptViewModel : ScriptViewModels)
 	{
@@ -462,16 +466,13 @@ void UNiagaraScratchPadViewModel::DeleteActiveScript()
 		UNiagaraScript* ActiveScript = ActiveScriptViewModel->GetOriginalScript();
 		FScopedTransaction DeleteTransaction(LOCTEXT("DeleteScratchPadScriptTransaction", "Delete scratch pad script."));
 
-		// Close any open tabs
-		GetSystemViewModel()->GetDocumentViewModel()->CloseChildScript(ActiveScriptViewModel->GetGraphViewModel()->GetGraph());
-
 		UObject* ScriptOuter;
 		TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
 		GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
+		// Its notification closes the script's tabs and lists the scratch pads again.
 		UE::Niagara::AssetOperations::RemoveScratchPadAndCallers(GetSystemViewModel()->GetSystem(), *ScriptOuter, *TargetScripts, *ActiveScript, false);
 
 		OnScriptDeletedDelegate.Broadcast();
-		RefreshScriptViewModels();
 		UpdateChangeId(GetSystemViewModel());
 	}
 }
@@ -986,6 +987,37 @@ void UNiagaraScratchPadViewModel::ResetUndoneScriptViewModels(TConstArrayView<UO
 			ResetScriptViewModel(*Script);
 		}
 	}
+}
+
+void UNiagaraScratchPadViewModel::ScratchPadListChanged(UObject& Owner)
+{
+	if (!SystemViewModelWeak.IsValid())
+	{
+		return;
+	}
+	UObject* ScriptOuter;
+	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
+	GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
+	if (ScriptOuter != &Owner || TargetScripts == nullptr)
+	{
+		return;
+	}
+	if (UNiagaraSystemEditorDocumentsViewModel* Documents = GetSystemViewModel()->GetDocumentViewModel())
+	{
+		for (const TSharedRef<FNiagaraScratchPadScriptViewModel>& ScriptViewModel : TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>>(ScriptViewModels))
+		{
+			if (!TargetScripts->Contains(ScriptViewModel->GetOriginalScript()))
+			{
+				Documents->CloseChildScript(ScriptViewModel->GetGraphViewModel()->GetGraph());
+			}
+		}
+	}
+	RefreshScriptViewModels();
+}
+
+void UNiagaraScratchPadViewModel::ScratchPadChanged(UNiagaraScript& Script)
+{
+	ResetScriptViewModel(Script);
 }
 
 void UNiagaraScratchPadViewModel::ScriptViewModelVariableSelectionChanged(TWeakPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModelWeak)

@@ -39,6 +39,7 @@
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
+#include "ViewModels/TNiagaraViewModelManager.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraDiffApply"
 
@@ -730,7 +731,9 @@ namespace NiagaraDiffApplyPrivate
 	UNiagaraScript* AddScratchPadCopy(const FScratchPadList& List, const UNiagaraScript& Source)
 	{
 		// The copy keeps the source's name where it can, as diffs pair scratch pads by name.
-		return UE::Niagara::AssetOperations::AddScratchPad(*List.Owner, *List.Scripts, Source, Source.GetFName(), true, false);
+		UNiagaraScript* Copy = UE::Niagara::AssetOperations::AddScratchPad(*List.Owner, *List.Scripts, Source, Source.GetFName(), true, false);
+		UE::Niagara::AssetOperations::OnScratchPadListChanged().Broadcast(*List.Owner);
+		return Copy;
 	}
 
 	/** Replaces the graph and settings inside Target, keeping the object so the modules calling it still do. */
@@ -792,11 +795,19 @@ namespace NiagaraDiffApplyPrivate
 		{
 			return true;
 		}
-		// The open editor edits a copy, whose unapplied edits would be lost by deleting the script or overwrite it once applied.
-		const TSharedPtr<FNiagaraSystemViewModel> OpenViewModel = TargetScript ? FNiagaraEditorModule::Get().GetExistingViewModelForSystem(&Context.GetTarget()) : nullptr;
-		UNiagaraScratchPadViewModel* OpenScratchPads = OpenViewModel.IsValid() ? OpenViewModel->GetScriptScratchPadViewModel() : nullptr;
-		const TSharedPtr<FNiagaraScratchPadScriptViewModel> OpenScratchPad = OpenScratchPads ? OpenScratchPads->GetViewModelForScript(TargetScript) : nullptr;
-		if (OpenScratchPad.IsValid() && OpenScratchPad->HasUnappliedChanges())
+		// Each open editor edits a copy, whose unapplied edits the notifications below would drop.
+		TArray<TSharedPtr<FNiagaraSystemViewModel>> OpenViewModels;
+		if (TargetScript != nullptr)
+		{
+			TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetAllViewModelsForObject(&Context.GetTarget(), OpenViewModels);
+		}
+		const bool bHasUnappliedEdits = OpenViewModels.ContainsByPredicate([TargetScript](const TSharedPtr<FNiagaraSystemViewModel>& OpenViewModel)
+		{
+			UNiagaraScratchPadViewModel* OpenScratchPads = OpenViewModel.IsValid() ? OpenViewModel->GetScriptScratchPadViewModel() : nullptr;
+			const TSharedPtr<FNiagaraScratchPadScriptViewModel> OpenScratchPad = OpenScratchPads != nullptr ? OpenScratchPads->GetViewModelForScript(TargetScript) : nullptr;
+			return OpenScratchPad.IsValid() && OpenScratchPad->HasUnappliedChanges();
+		});
+		if (bHasUnappliedEdits)
 		{
 			OutError = LOCTEXT("ScratchPadHasUnappliedEdits", "The scratch pad has unapplied edits in the open editor; apply or discard them first.");
 			return false;
@@ -805,6 +816,7 @@ namespace NiagaraDiffApplyPrivate
 		{
 			// The diff's own stack changes handle the calls; any left over call nothing.
 			UE::Niagara::AssetOperations::RemoveScratchPad(*TargetList.Owner, *TargetList.Scripts, *TargetScript, false);
+			UE::Niagara::AssetOperations::OnScratchPadListChanged().Broadcast(*TargetList.Owner);
 		}
 		else if (TargetScript == nullptr)
 		{
@@ -817,11 +829,7 @@ namespace NiagaraDiffApplyPrivate
 				OutError = LOCTEXT("ScratchPadDataNotFound", "The scratch pad's graph or settings couldn't be found on both sides.");
 				return false;
 			}
-			// The scratch pad view model rebuilds it again on undo and redo.
-			if (OpenScratchPad.IsValid())
-			{
-				OpenScratchPads->ResetScriptViewModel(*TargetScript);
-			}
+			UE::Niagara::AssetOperations::OnScratchPadChanged().Broadcast(*TargetScript);
 		}
 		Context.MarkTargetStacksChanged();
 		return true;
@@ -845,13 +853,13 @@ namespace NiagaraDiffApplyPrivate
 	}
 
 	/** Points a clipboard value's scratch pad dynamic inputs at the target's, so pasting it doesn't add another copy of each. */
-	void RetargetClipboardScratchPads(const UNiagaraClipboardFunctionInput& Input, TConstArrayView<const FNiagaraDiffEntry*> Chain, FDiffApplyContext& Context, bool& bOutAddedScratchPad)
+	void RetargetClipboardScratchPads(const UNiagaraClipboardFunctionInput& Input, TConstArrayView<const FNiagaraDiffEntry*> Chain, FDiffApplyContext& Context)
 	{
 		for (const UNiagaraClipboardFunctionInput* Child : Input.ChildrenInputs)
 		{
 			if (Child != nullptr)
 			{
-				RetargetClipboardScratchPads(*Child, Chain, Context, bOutAddedScratchPad);
+				RetargetClipboardScratchPads(*Child, Chain, Context);
 			}
 		}
 		UNiagaraClipboardFunction* Dynamic = Input.Dynamic;
@@ -863,8 +871,6 @@ namespace NiagaraDiffApplyPrivate
 		const bool bIsSourceScratchPad = SourceScript != nullptr && !SourceScript->IsAsset() && SourceScript->GetPackage() == Context.GetSource().GetPackage();
 		if (bIsSourceScratchPad)
 		{
-			const FScratchPadList TargetList = GetScratchPadList(Context.GetTarget(), SourceScript->GetOuter() != &Context.GetSource() ? FindChainEmitterHandle(Chain, Context.GetTarget()) : nullptr);
-			bOutAddedScratchPad |= TargetList.Scripts != nullptr && FindScratchPadByName(TargetList, SourceScript->GetFName()) == nullptr;
 			if (UNiagaraScript* TargetScript = MapScriptToTarget(SourceScript, Chain, Context))
 			{
 				Dynamic->Script = TargetScript;
@@ -874,27 +880,19 @@ namespace NiagaraDiffApplyPrivate
 		{
 			if (DynamicInput != nullptr)
 			{
-				RetargetClipboardScratchPads(*DynamicInput, Chain, Context, bOutAddedScratchPad);
+				RetargetClipboardScratchPads(*DynamicInput, Chain, Context);
 			}
 		}
 	}
 
-	/** Retargets the inputs' scratch pads, and lets the target's scratch pad panel know of any copied over, as pasting only uses scratch pads it knows. */
+	/** Retargets the inputs' scratch pads. Copying one over notifies the target's scratch pad panel, which pasting needs, as it only uses scratch pads the panel knows. */
 	void RetargetClipboardScratchPads(TConstArrayView<const UNiagaraClipboardFunctionInput*> Inputs, TConstArrayView<const FNiagaraDiffEntry*> Chain, FDiffApplyContext& Context)
 	{
-		bool bAddedScratchPad = false;
 		for (const UNiagaraClipboardFunctionInput* Input : Inputs)
 		{
 			if (Input != nullptr)
 			{
-				RetargetClipboardScratchPads(*Input, Chain, Context, bAddedScratchPad);
-			}
-		}
-		if (bAddedScratchPad)
-		{
-			if (UNiagaraScratchPadViewModel* ScratchPadViewModel = Context.GetTargetViewModel().GetScriptScratchPadViewModel())
-			{
-				ScratchPadViewModel->RefreshScriptViewModels();
+				RetargetClipboardScratchPads(*Input, Chain, Context);
 			}
 		}
 	}
@@ -1151,6 +1149,11 @@ namespace NiagaraDiffApplyPrivate
 				if (bIdIsFree)
 				{
 					MovedModule->NodeGuid = SourceModule.Node->NodeGuid;
+				}
+				// Copying into another package drops a call to a scratch pad the target doesn't share, which would leave it calling nothing.
+				if (MovedModule->FunctionScript == nullptr)
+				{
+					MovedModule->FunctionScript = SourceModule.Node->FunctionScript;
 				}
 				RetargetScratchPadCall(*MovedModule, Chain, Context);
 			}

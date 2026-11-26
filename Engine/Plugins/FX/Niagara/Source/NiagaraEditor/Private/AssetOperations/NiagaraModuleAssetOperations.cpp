@@ -34,6 +34,12 @@ FOnModuleRemoved& OnModuleRemoved()
 	return Delegate;
 }
 
+FOnModuleAdded& OnModuleAdded()
+{
+	static FOnModuleAdded Delegate;
+	return Delegate;
+}
+
 bool CanMoveAndDeleteModule(const UNiagaraNodeFunctionCall& ModuleNode, const UNiagaraNodeOutput& OutputNode,
 	FVersionedNiagaraEmitter BaseEmitter)
 {
@@ -192,6 +198,7 @@ UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, FGuid EmitterHandleI
 	FNiagaraStackGraphUtilities::RelayoutGraph(*Graph);
 	Graph->NotifyGraphNeedsRecompile();
 	System.RequestCompile(false);
+	OnModuleAdded().Broadcast(System, *ModuleNode);
 	return ModuleNode;
 }
 

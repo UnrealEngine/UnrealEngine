@@ -719,6 +719,7 @@ UNiagaraScript* CreateScratchCodeModule(UNiagaraSystem& System, FName Name, cons
 	}
 	Script->GetLatestScriptData()->ModuleUsageBitmask = Definition.ModuleUsageBitmask;
 	BuildCodeModuleGraph(*Source->NodeGraph, Definition);
+	OnScratchPadListChanged().Broadcast(System);
 	return Script;
 }
 
@@ -764,6 +765,7 @@ bool SetCodeModule(UNiagaraScript& Script, const FCodeModuleDefinition& Definiti
 	if (bIsScratchPad)
 	{
 		OwningSystem->RequestCompile(false);
+		OnScratchPadChanged().Broadcast(Script);
 	}
 	else
 	{

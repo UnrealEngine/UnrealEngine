@@ -48,6 +48,18 @@ namespace ScratchPadPrivate
 	}
 }
 
+FOnScratchPadListChanged& OnScratchPadListChanged()
+{
+	static FOnScratchPadListChanged Delegate;
+	return Delegate;
+}
+
+FOnScratchPadChanged& OnScratchPadChanged()
+{
+	static FOnScratchPadChanged Delegate;
+	return Delegate;
+}
+
 bool CanNameScratchPad(const UObject& Owner, const TArray<TObjectPtr<UNiagaraScript>>& Scripts, FName Name, FText& OutReason)
 {
 	UObject* Existing = StaticFindObjectFast(UObject::StaticClass(), const_cast<UObject*>(&Owner), Name);
@@ -131,6 +143,7 @@ void RemoveScratchPadAndCallers(UNiagaraSystem& System, UObject& Owner, TArray<T
 	}
 	RemoveScratchPad(Owner, Scripts, Script, false);
 	System.RequestCompile(false);
+	OnScratchPadListChanged().Broadcast(Owner);
 }
 
 void RefreshScriptCallers(UNiagaraScript& Script, const TCHAR* Reason, bool bShouldTransact)

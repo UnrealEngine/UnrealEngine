@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "CoreTypes.h"
+#include "Delegates/Delegate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 
@@ -15,6 +16,18 @@ class UObject;
 /** Scratch pads: module, function and dynamic input scripts a system or emitter owns, edited in place so the calls to them still resolve. */
 namespace UE::Niagara::AssetOperations
 {
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnScratchPadListChanged, UObject&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnScratchPadChanged, UNiagaraScript&);
+
+	/**
+	 * Broadcasts with the owner once an operation has finished adding or removing its scratch pads, before the operation's transaction scope ends.
+	 * AddScratchPad and RemoveScratchPad do not, as their callers go on to edit the list or the new script; the operations built on them do.
+	 */
+	FOnScratchPadListChanged& OnScratchPadListChanged();
+
+	/** Broadcasts after an operation changed a scratch pad's contents outside its editor, before the operation's transaction scope ends. Copies taken before, such as an open editor's, are stale. */
+	FOnScratchPadChanged& OnScratchPadChanged();
+
 	/**
 	 * Whether a new scratch pad of Owner can be named Name, and if not, why: a listed scratch pad or another object of Owner has it. A removed
 	 * scratch pad keeps its name in Owner for undo, and does not count.
@@ -32,7 +45,7 @@ namespace UE::Niagara::AssetOperations
 
 	/**
 	 * Deletes a scratch pad of System or of one of its emitters, as the scratch pad panel does: the modules calling it leave System's stacks, the
-	 * inputs it is the dynamic input of are reset, any other call is left calling nothing, and System recompiles.
+	 * inputs it is the dynamic input of are reset, any other call is left calling nothing, and System recompiles. Broadcasts OnScratchPadListChanged.
 	 */
 	void RemoveScratchPadAndCallers(UNiagaraSystem& System, UObject& Owner, TArray<TObjectPtr<UNiagaraScript>>& Scripts, UNiagaraScript& Script, bool bShouldTransact = true);
 

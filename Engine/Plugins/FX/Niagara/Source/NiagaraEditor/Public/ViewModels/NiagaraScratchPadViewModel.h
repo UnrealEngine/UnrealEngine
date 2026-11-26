@@ -109,6 +109,11 @@ private:
 
 	void ResetUndoneScriptViewModels(TConstArrayView<UObject*> Objects);
 
+	/** Lists the scratch pads again after an operation added or removed some, closing the graph tabs of removed ones. */
+	void ScratchPadListChanged(UObject& Owner);
+
+	void ScratchPadChanged(UNiagaraScript& Script);
+
 	void ScriptGraphNodeSelectionChanged(TWeakPtr<FNiagaraScratchPadScriptViewModel> InScriptViewModelWeak);
 
 	void ScriptViewModelScriptRenamed(TWeakPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModelWeak);

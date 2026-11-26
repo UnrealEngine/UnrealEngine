@@ -64,7 +64,7 @@ namespace UE::Niagara::AssetOperations
 
 	/**
 	 * Adds a scratch pad module generated from Definition to the system, named Name, and returns it. Null with the reasons, with nothing changed,
-	 * when Name is taken by one of its scratch pads or the definition is refused.
+	 * when Name is taken by one of its scratch pads or the definition is refused. Broadcasts OnScratchPadListChanged.
 	 */
 	UNiagaraScript* CreateScratchCodeModule(UNiagaraSystem& System, FName Name, const FCodeModuleDefinition& Definition, TArray<FText>& OutErrors, bool bShouldTransact = true);
 
@@ -78,10 +78,10 @@ namespace UE::Niagara::AssetOperations
 	 * Replaces the graph of a system's scratch pad or of a module asset with the one Definition generates, in place, so modules calling it still
 	 * do, and recompiles them. Their input values still at an input's old default take its new one; values changed in the stack are kept. False
 	 * with the reasons, with nothing changed, when the definition is refused, a simulation stage calling the module could not write its outputs,
-	 * or the script is neither (emitter scratch pads are not supported yet).
+	 * or the script is neither (emitter scratch pads are not supported yet). A scratch pad broadcasts OnScratchPadChanged.
 	 */
 	bool SetCodeModule(UNiagaraScript& Script, const FCodeModuleDefinition& Definition, TArray<FText>& OutErrors, bool bShouldTransact = true);
 
-	/** Removes one of the system's scratch pads and the modules calling it from the system's stacks, as RemoveModule does. False, with nothing changed, for any other script. */
+	/** Removes one of the system's scratch pads and the modules calling it from the system's stacks, as RemoveModule does, and broadcasts OnScratchPadListChanged. False, with nothing changed, for any other script. */
 	bool RemoveScratchModule(UNiagaraSystem& System, UNiagaraScript& Script, TArray<FText>& OutErrors, bool bShouldTransact = true);
 }

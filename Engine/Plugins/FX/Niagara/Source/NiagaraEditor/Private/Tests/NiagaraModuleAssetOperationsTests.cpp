@@ -35,6 +35,7 @@
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
+#include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 
 namespace NiagaraModuleAssetOperationsTests
@@ -765,18 +766,55 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			TestRefused(TEXT("A module neither an asset nor the system's scratch pad"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Unowned, INDEX_NONE);
 		});
 
+		It("Notifies once inside its transaction, and only the open stack it added to refreshes", [this, CreateOwnedModule]()
+		{
+			CreateModel();
+			UNiagaraScript* Script = CreateOwnedModule();
+			TArray<UNiagaraStackScriptItemGroup*> Groups;
+			Model->GetEmitterHandleViewModelById(EmitterId)->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
+			UNiagaraStackScriptItemGroup* const* UpdateGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleUpdateScript; });
+			UNiagaraStackScriptItemGroup* const* SpawnGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleSpawnScript; });
+			if (!TestTrue(TEXT("The open editor shows the particle spawn and update stacks"), UpdateGroup != nullptr && SpawnGroup != nullptr))
+			{
+				return;
+			}
+			UNiagaraStackScriptItemGroup* Update = *UpdateGroup;
+			UNiagaraStackScriptItemGroup* Spawn = *SpawnGroup;
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter SpawnRestructures(Spawn->OnStructureChanged());
+
+			UNiagaraNodeFunctionCall* ModuleNode = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
+			TestNotNull(TEXT("The add succeeds"), ModuleNode);
+			TestEqual(TEXT("Adding notifies once"), Added.Count, 1);
+			TestEqual(TEXT("Inside its transaction"), Added.CountInsideTransaction, 1);
+			TestTrue(TEXT("For the system and the module"), Added.LastArguments.IsSet() && Added.LastArguments->Get<0>() == System.Get() && Added.LastArguments->Get<1>() == ModuleNode);
+			TArray<UNiagaraStackModuleItem*> UpdateItems;
+			Update->GetUnfilteredChildrenOfType(UpdateItems);
+			TestTrue(TEXT("The open update stack lists it when the add returns"), UpdateItems.ContainsByPredicate([ModuleNode](const UNiagaraStackModuleItem* Item) { return &Item->GetModuleNode() == ModuleNode; }));
+			TestEqual(TEXT("The spawn stack, in the same graph, is not rebuilt"), SpawnRestructures.Count, 0);
+
+			TestNull(TEXT("A refused add"), AddModule(*System, EmitterId, ENiagaraScriptUsage::EmitterSpawnScript, FGuid(), *Script, INDEX_NONE));
+			TestEqual(TEXT("Notifies nothing"), Added.Count, 1);
+
+			Model->Cleanup();
+			Model.Reset();
+			TestFalse(TEXT("A closed editor's stacks unbind"), OnModuleAdded().IsBoundToObject(Update));
+		});
+
 		for (bool bShouldTransact : {true, false})
 		{
 			It(bShouldTransact ? "Joins an outer transaction" : "Opted out records in an outer transaction", [this, bShouldTransact, CreateOwnedModule, UpdateModules]()
 			{
 				UNiagaraScript* Script = CreateOwnedModule();
 				const int32 NumModules = UpdateModules().Num();
+				FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
 				{
 					const FScopedTransaction Outer(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "GroupedAdds", "Add modules"));
 					TestNotNull(TEXT("The first add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, bShouldTransact));
 					TestNotNull(TEXT("The second add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, bShouldTransact));
 				}
 				TestEqual(TEXT("Both are the outer transaction"), GEditor->Trans->GetQueueLength(), 1);
+				TestEqual(TEXT("Each add notifies, inside it"), Added.CountInsideTransaction, 2);
 				TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
 				TestEqual(TEXT("Undo removes both"), UpdateModules().Num(), NumModules);
 				TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
