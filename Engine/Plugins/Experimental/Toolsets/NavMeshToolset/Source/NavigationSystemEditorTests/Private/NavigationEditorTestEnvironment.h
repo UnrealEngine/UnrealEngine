@@ -11,7 +11,8 @@
 #include "NavigationSystem.h"
 #include "NavMesh/RecastNavMesh.h"
 
-namespace UE::Navigation::NavMeshTestUtils
+// its own namespace: a monolithic editor links NavigationTestSuite too, which defines the same struct under UE::Navigation::NavMeshTestUtils
+namespace UE::NavigationEditor::TestUtils
 {
 
 // Creates a blank editor world with floor geometry, obstacles, and a built navmesh.
@@ -43,6 +44,11 @@ struct FNavMeshTestEnvironment
 	bool IsPointOnNavMesh(const FVector& Point) const;
 };
 
-} // namespace UE::Navigation::NavMeshTestUtils
+} // namespace UE::NavigationEditor::TestUtils
+
+namespace UE::Navigation::NavMeshTestUtils
+{
+using UE::NavigationEditor::TestUtils::FNavMeshTestEnvironment;
+}
 
 #endif // WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR

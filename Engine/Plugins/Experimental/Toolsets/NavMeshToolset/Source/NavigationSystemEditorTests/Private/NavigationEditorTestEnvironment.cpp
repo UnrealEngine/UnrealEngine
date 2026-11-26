@@ -21,7 +21,7 @@
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
 
-namespace UE::Navigation::NavMeshTestUtils
+namespace UE::NavigationEditor::TestUtils
 {
 
 FNavMeshTestEnvironment::~FNavMeshTestEnvironment()
@@ -247,6 +247,6 @@ bool FNavMeshTestEnvironment::IsPointOnNavMesh(const FVector& Point) const
 	return NavMesh->ProjectPoint(Point, OutLocation, Extent);
 }
 
-} // namespace UE::Navigation::NavMeshTestUtils
+} // namespace UE::NavigationEditor::TestUtils
 
 #endif // WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
