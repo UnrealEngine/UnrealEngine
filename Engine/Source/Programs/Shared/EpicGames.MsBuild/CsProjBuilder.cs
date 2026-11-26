@@ -22,9 +22,9 @@ using EpicGames.Core;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
-using Microsoft.Build.Evaluation.Context;
 using Microsoft.Extensions.DependencyModel;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EpicGames.MsBuild
 {
@@ -174,6 +174,7 @@ namespace EpicGames.MsBuild
 		{
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			using ProjectCollection projectCollection = new(globalProperties);
+			ProbeRoutingFileSystem fileSystem = new();
 			ConcurrentDictionary<FileReference, Project> projects = new();
 			ConcurrentDictionary<Project, ProbeRecordingFileSystem> evaluationProbes = new(ReferenceEqualityComparer.Instance);
 			ConcurrentBag<FileReference> platformSpecificProjects = [];
@@ -189,6 +190,8 @@ namespace EpicGames.MsBuild
 
 			// Load all found projects
 			IEnumerable<FileReference> toProcess = projectsToLoad.Except(buildRecords.Keys).Distinct();
+			IReadOnlyDictionary<FileReference, (Project Project, ProbeRecordingFileSystem Probes)?> evaluated =
+				EvaluateProjectsAndReferences(toProcess, buildRecords, globalProperties, projectCollection, fileSystem);
 			while (toProcess.Any())
 			{
 				ConcurrentBag<FileReference> referencedProjects = [];
@@ -196,7 +199,10 @@ namespace EpicGames.MsBuild
 				{
 					string projectPath = Path.GetFullPath(foundProject.FullName);
 
-					if (LoadProject(projectPath, globalProperties, projectCollection, logger) is not (Project project, ProbeRecordingFileSystem probes))
+					// One that couldn't be loaded ahead is evaluated again, to log why
+					(Project, ProbeRecordingFileSystem)? loaded = evaluated.GetValueOrDefault(foundProject)
+						?? LoadProject(projectPath, globalProperties, projectCollection, fileSystem, logger);
+					if (loaded is not (Project project, ProbeRecordingFileSystem probes))
 					{
 						return;
 					}
@@ -368,6 +374,64 @@ namespace EpicGames.MsBuild
 
 			logger.LogDebug("Generate {Count} projects build records time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
 			return new EvaluatedProjects(projects.Keys, platformSpecificProjects, skippedProjects);
+		}
+
+		/// <summary>
+		/// Evaluates projects, and every project their files reference by a path with no property or wildcard in it,
+		/// all at once, rather than a level of references at a time as evaluating each project to find its references
+		/// would
+		/// </summary>
+		/// <param name="projects">Projects to evaluate</param>
+		/// <param name="buildRecords">Build records of the projects not to evaluate, or look for references in</param>
+		/// <param name="globalProperties">Global properties to evaluate the projects with</param>
+		/// <param name="projectCollection">Collection to evaluate the projects in</param>
+		/// <param name="fileSystem">File system of the evaluation context to evaluate the projects in</param>
+		/// <returns>
+		/// The evaluation of each project, or null for one that couldn't be loaded, which isn't logged. A referenced
+		/// project is evaluated even if the reference doesn't apply, such as one with a false condition.
+		/// </returns>
+		internal static IReadOnlyDictionary<FileReference, (Project Project, ProbeRecordingFileSystem Probes)?> EvaluateProjectsAndReferences(
+			IEnumerable<FileReference> projects,
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords,
+			Dictionary<string, string> globalProperties,
+			ProjectCollection projectCollection,
+			ProbeRoutingFileSystem fileSystem)
+		{
+			HashSet<FileReference> foundProjects = [.. projects];
+			Queue<FileReference> projectsToRead = new(foundProjects);
+			while (projectsToRead.TryDequeue(out FileReference? projectFile))
+			{
+				ProjectRootElement root;
+				try
+				{
+					root = ProjectRootElement.Open(projectFile.FullName, projectCollection);
+				}
+				catch (Microsoft.Build.Exceptions.InvalidProjectFileException)
+				{
+					// Evaluating it logs why, if the projects referencing it are evaluated
+					continue;
+				}
+
+				IEnumerable<string> includes = root.Items
+					.Where(x => String.Equals(x.ItemType, "ProjectReference", StringComparison.OrdinalIgnoreCase))
+					.SelectMany(x => x.Include.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+				foreach (string include in includes.Where(x => x.IndexOfAny(['$', '@', '%', '*', '?']) < 0))
+				{
+					// MSBuild takes a backslash, which most project files separate directories with, for a separator
+					// on every platform
+					FileReference reference = new(Path.GetFullPath(include.Replace('\\', '/'), projectFile.Directory.FullName));
+					if (!buildRecords.ContainsKey(reference) && FileReference.Exists(reference) && foundProjects.Add(reference))
+					{
+						projectsToRead.Enqueue(reference);
+					}
+				}
+			}
+
+			// A reference that doesn't apply has nothing to warn about, and one that does is evaluated again if it
+			// failed
+			ConcurrentDictionary<FileReference, (Project Project, ProbeRecordingFileSystem Probes)?> evaluated = new();
+			Parallel.ForEach(foundProjects, projectFile => evaluated[projectFile] = LoadProject(projectFile.FullName, globalProperties, projectCollection, fileSystem, NullLogger.Instance));
+			return evaluated;
 		}
 
 		/// <summary>
@@ -634,7 +698,7 @@ namespace EpicGames.MsBuild
 
 			// Unlike Build's, these records are only finished after a successful build, so hashing now can't make a
 			// record vouch for sources a failed build never compiled
-			Parallel.ForEach(buildRecords.Values, entry => RecordDependencyHashes(entry, hook));
+			RecordDependencyHashes([.. buildRecords.Values], hook);
 			WriteBuildRecordFiles(buildRecords.Values, logger);
 			return AreAllRecorded(projects, buildRecords);
 		}
@@ -679,16 +743,13 @@ namespace EpicGames.MsBuild
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		private static void RecordSuccessfulBuild(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords, ICsProjBuildHook hook)
 		{
+			// This must only happen after a successful build: hashing at evaluation time (or after a failed build)
+			// would make a freshly generated record self-consistent and mask sources that still need to be
+			// compiled. A record that already has hashes keeps them.
+			RecordDependencyHashes([.. buildRecords.Values.Where(x => x.BuildRecord.DependencyHashes.Count == 0)], hook);
+
 			Parallel.ForEach(buildRecords.Values, entry =>
 			{
-				// This must only happen after a successful build: hashing at evaluation time (or after a failed build)
-				// would make a freshly generated record self-consistent and mask sources that still need to be
-				// compiled. A record that already has hashes keeps them.
-				if (entry.BuildRecord.DependencyHashes.Count == 0)
-				{
-					RecordDependencyHashes(entry, hook);
-				}
-
 				// Which host's assemblies a plugin left out and the environment a project read, so that a project that
 				// failed to build for a changed host or environment is built again
 				entry.BuildRecord.HostDepsFileHash = hook.GetHostDepsFileHash(entry.ProjectFile);
@@ -733,18 +794,42 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
-		/// Records the content hash of each of a project's dependencies, so that a later run can accept a file whose
-		/// write time changed but whose content did not, as after a re-sync or touch
+		/// Records the content hash of each of the projects' dependencies, so that a later run can accept a file whose
+		/// write time changed but whose content did not, as after a re-sync or touch. Each file is hashed once, and a
+		/// file at a time rather than a project at a time, since one project can hold most of the bytes, such as in
+		/// native libraries for every platform.
 		/// </summary>
-		/// <param name="entry">Build record of the project</param>
+		/// <param name="entries">Build records of the projects</param>
 		/// <param name="hook">Interface to fetch data about the building environment</param>
-		private static void RecordDependencyHashes(CsProjBuildRecordEntry entry, ICsProjBuildHook hook)
+		private static void RecordDependencyHashes(IReadOnlyCollection<CsProjBuildRecordEntry> entries, ICsProjBuildHook hook)
 		{
-			foreach (string dependency in entry.BuildRecord.Dependencies)
+			Dictionary<string, (string Directory, string Dependency)> files = new(StringComparer.Ordinal);
+			foreach (CsProjBuildRecordEntry entry in entries)
 			{
-				if (File.Exists(Path.GetFullPath(dependency, entry.ProjectFile.Directory.FullName)))
+				foreach (string dependency in entry.BuildRecord.Dependencies)
 				{
-					entry.BuildRecord.DependencyHashes[dependency] = hook.GetFileHash(entry.ProjectFile.Directory.FullName, dependency);
+					files.TryAdd(Path.GetFullPath(dependency, entry.ProjectFile.Directory.FullName), (entry.ProjectFile.Directory.FullName, dependency));
+				}
+			}
+
+			ConcurrentDictionary<string, ulong> hashes = new(StringComparer.Ordinal);
+			Parallel.ForEach(files, file =>
+			{
+				if (File.Exists(file.Key))
+				{
+					hashes[file.Key] = hook.GetFileHash(file.Value.Directory, file.Value.Dependency);
+				}
+			});
+
+			// In the order of each record's dependencies, as the records are written
+			foreach (CsProjBuildRecordEntry entry in entries)
+			{
+				foreach (string dependency in entry.BuildRecord.Dependencies)
+				{
+					if (hashes.TryGetValue(Path.GetFullPath(dependency, entry.ProjectFile.Directory.FullName), out ulong hash))
+					{
+						entry.BuildRecord.DependencyHashes[dependency] = hash;
+					}
 				}
 			}
 		}
@@ -1489,6 +1574,10 @@ namespace EpicGames.MsBuild
 		/// <param name="projectPath">Full path to the project</param>
 		/// <param name="globalProperties">Global properties, from <see cref="CreateGlobalProperties"/></param>
 		/// <param name="projectCollection">Collection to evaluate the project in</param>
+		/// <param name="fileSystem">
+		/// File system of the evaluation context to evaluate the project in, which the other evaluations of a build
+		/// share
+		/// </param>
 		/// <param name="logger">Destination logger</param>
 		/// <returns>
 		/// The evaluated project and what evaluating it tested for, or null if loading failed, which has been logged
@@ -1497,6 +1586,7 @@ namespace EpicGames.MsBuild
 			string projectPath,
 			Dictionary<string, string> globalProperties,
 			ProjectCollection projectCollection,
+			ProbeRoutingFileSystem fileSystem,
 			ILogger logger)
 		{
 			// Microsoft.Build.Evaluation.Project doesn't give a lot of useful information if this fails,
@@ -1506,7 +1596,7 @@ namespace EpicGames.MsBuild
 				// The outer evaluation of a multi-targeted project chooses the target framework, so what it tests for
 				// counts too
 				ProbeRecordingFileSystem probes = new();
-				Project project = EvaluateProject(projectPath, globalProperties, toolsVersion: null, projectCollection, probes);
+				Project project = EvaluateProject(projectPath, globalProperties, toolsVersion: null, projectCollection, fileSystem, probes);
 
 				HashSet<string> targetFrameworks = [.. (project.GetProperty("TargetFrameworks")?.EvaluatedValue ?? String.Empty)
 					.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
@@ -1529,7 +1619,7 @@ namespace EpicGames.MsBuild
 					{
 						innerProps["TargetFramework"] = targetFrameworks.Order().Last();
 					}
-					project = EvaluateProject(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection, probes);
+					project = EvaluateProject(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection, fileSystem, probes);
 				}
 				return (project, probes);
 			}
@@ -1541,31 +1631,32 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
-		/// Evaluates a project through a file system that records what evaluation tests for
+		/// Evaluates a project in a shared evaluation context, recording what evaluation tests for
 		/// </summary>
 		/// <param name="projectPath">Full path to the project</param>
 		/// <param name="globalProperties">Global properties to evaluate the project with</param>
 		/// <param name="toolsVersion">Tools version to evaluate the project with, or null for the default</param>
 		/// <param name="projectCollection">Collection to evaluate the project in</param>
-		/// <param name="probes">File system to evaluate the project through</param>
+		/// <param name="fileSystem">File system of the evaluation context to evaluate the project in</param>
+		/// <param name="probes">File system to record what evaluation tests for to</param>
 		/// <returns>The evaluated project</returns>
 		private static Project EvaluateProject(
 			string projectPath,
 			IDictionary<string, string> globalProperties,
 			string? toolsVersion,
 			ProjectCollection projectCollection,
+			ProbeRoutingFileSystem fileSystem,
 			ProbeRecordingFileSystem probes)
 		{
-			return Project.FromFile(projectPath, new ProjectOptions
+			return fileSystem.Evaluate(probes, context => Project.FromFile(projectPath, new ProjectOptions
 			{
 				GlobalProperties = globalProperties,
 				ToolsVersion = toolsVersion,
 				ProjectCollection = projectCollection,
 				// Disable evaluating elements with false conditions, as it's significantly expensive (up to 35 seconds of wall-time).
 				LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
-				// Only a shared context takes a file system of its own; nothing else uses this one
-				EvaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared, probes),
-			});
+				EvaluationContext = context,
+			}));
 		}
 
 		/// <summary>

@@ -523,6 +523,54 @@ public sealed class CsProjBuilderTests
 		Assert.IsTrue(FileReference.Exists(FileReference.Combine(PendingDirectory, "App.json")));
 	}
 
+	[TestMethod]
+	public void RecordsCoverAReferenceOnlyEvaluationFinds()
+	{
+		// A path with a property in it is only known once the project is evaluated
+		FileReference app = WriteBuiltProject("App", "<ProjectReference Include=\"$(LibraryProject)\" />", "<LibraryProject>../Library/Library.csproj</LibraryProject>");
+		WriteBuiltProject("Library", "");
+
+		Assert.IsTrue(CsProjBuilder.WritePendingBuildRecords([app], PendingDirectory, new Dictionary<string, string>(), new FileSystemBuildHook(), NullLogger.Instance));
+		Assert.AreEqual("../Library/Library.csproj", ReadBuildRecord(PendingDirectory, "App").AllProjectReferences.Single().ProjectPath);
+		Assert.IsTrue(FileReference.Exists(FileReference.Combine(PendingDirectory, "Library.json")));
+	}
+
+	[TestMethod]
+	public void RecordsLeaveOutAReferenceThatDoesNotApply()
+	{
+		FileReference app = WriteBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" Condition=\"false\" />");
+		WriteBuiltProject("Library", "");
+
+		Assert.IsTrue(CsProjBuilder.WritePendingBuildRecords([app], PendingDirectory, new Dictionary<string, string>(), new FileSystemBuildHook(), NullLogger.Instance));
+		Assert.IsEmpty(ReadBuildRecord(PendingDirectory, "App").AllProjectReferences);
+		Assert.IsFalse(FileReference.Exists(FileReference.Combine(PendingDirectory, "Library.json")));
+	}
+
+	[TestMethod]
+	public void ReferenceWrittenWithBackslashesIsEvaluatedAhead()
+	{
+		// As most project files are written, which MSBuild reads the same way on every platform
+		FileReference app = WriteBuiltProject("App", "<ProjectReference Include=\"..\\Library\\Library.csproj\" />");
+		WriteBuiltProject("Library", "");
+
+		Assert.IsTrue(EvaluateAhead(app).SequenceEqual(["App", "Library"]));
+	}
+
+	[TestMethod]
+	public void EachRecordListsWhatItsOwnEvaluationTestedFor()
+	{
+		FileReference app = WriteBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />", "<AppOption Condition=\"Exists('AppOption.props')\">true</AppOption>");
+		WriteBuiltProject("Library", "", "<LibraryOption Condition=\"Exists('LibraryOption.props')\">true</LibraryOption>");
+
+		Assert.IsTrue(CsProjBuilder.WritePendingBuildRecords([app], PendingDirectory, new Dictionary<string, string>(), new FileSystemBuildHook(), NullLogger.Instance));
+		Dictionary<string, bool> appProbes = ReadBuildRecord(PendingDirectory, "App").PathProbes;
+		Dictionary<string, bool> libraryProbes = ReadBuildRecord(PendingDirectory, "Library").PathProbes;
+		Assert.IsFalse(appProbes["AppOption.props"]);
+		Assert.IsFalse(libraryProbes["LibraryOption.props"]);
+		Assert.IsFalse(appProbes.Keys.Any(x => x.Contains("LibraryOption", StringComparison.Ordinal)));
+		Assert.IsFalse(libraryProbes.Keys.Any(x => x.Contains("AppOption", StringComparison.Ordinal)));
+	}
+
 	private readonly Dictionary<FileReference, CsProjBuildRecordEntry> _records = [];
 
 	private DirectoryReference _tempDirectory = null!;
@@ -727,9 +775,31 @@ public sealed class CsProjBuilderTests
 	}
 
 	/// <summary>
-	/// Evaluates a project, and gets the None items and None item globs its build record lists. Not inlined, since
-	/// MSBuild's assemblies can only load once <see cref="MsBuildSupport.RegisterMsBuildPath"/> has run.
+	/// Evaluates a project and the projects its file references, as CsProjBuilder does ahead of finding references by
+	/// evaluating.
 	/// </summary>
+	/// <remarks>
+	/// Not inlined, since MSBuild's assemblies can only load once <see cref="MsBuildSupport.RegisterMsBuildPath"/> has
+	/// run.
+	/// </remarks>
+	/// <param name="projectFile">The project file</param>
+	/// <returns>The names of the projects evaluated, sorted</returns>
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static List<string> EvaluateAhead(FileReference projectFile)
+	{
+		using ProjectCollection collection = new();
+		IReadOnlyDictionary<FileReference, (Project Project, ProbeRecordingFileSystem Probes)?> evaluated = CsProjBuilder.EvaluateProjectsAndReferences(
+			[projectFile], new Dictionary<FileReference, CsProjBuildRecordEntry>(), [], collection, new ProbeRoutingFileSystem());
+		return [.. evaluated.Where(x => x.Value is not null).Select(x => x.Key.GetFileNameWithoutExtension()).Order(StringComparer.Ordinal)];
+	}
+
+	/// <summary>
+	/// Evaluates a project, and gets the None items and None item globs its build record lists.
+	/// </summary>
+	/// <remarks>
+	/// Not inlined, since MSBuild's assemblies can only load once <see cref="MsBuildSupport.RegisterMsBuildPath"/> has
+	/// run.
+	/// </remarks>
 	/// <param name="projectFile">The project file</param>
 	/// <returns>The items' paths and the globs' include patterns, with '/' separators, sorted</returns>
 	[MethodImpl(MethodImplOptions.NoInlining)]
@@ -751,9 +821,12 @@ public sealed class CsProjBuilderTests
 	}
 
 	/// <summary>
-	/// Evaluates a project as the build does, and gets what its build record lists of what evaluation tested for. Not
-	/// inlined, since MSBuild's assemblies can only load once <see cref="MsBuildSupport.RegisterMsBuildPath"/> has run.
+	/// Evaluates a project as the build does, and gets what its build record lists of what evaluation tested for.
 	/// </summary>
+	/// <remarks>
+	/// Not inlined, since MSBuild's assemblies can only load once <see cref="MsBuildSupport.RegisterMsBuildPath"/> has
+	/// run.
+	/// </remarks>
 	/// <param name="projectFile">The project file</param>
 	/// <param name="dependencies">Dependencies the build record lists, relative to the project directory</param>
 	/// <param name="dotnetDirectory">Directory of the dotnet install MSBuild was registered from</param>
@@ -772,7 +845,7 @@ public sealed class CsProjBuilderTests
 			["ImportDirectoryPackagesProps"] = "false",
 		};
 		using ProjectCollection collection = new();
-		(Project project, ProbeRecordingFileSystem probes) = CsProjBuilder.LoadProject(projectFile.FullName, globalProperties, collection, NullLogger.Instance)
+		(Project project, ProbeRecordingFileSystem probes) = CsProjBuilder.LoadProject(projectFile.FullName, globalProperties, collection, new ProbeRoutingFileSystem(), NullLogger.Instance)
 			?? throw new InvalidOperationException($"{projectFile} could not be evaluated");
 		List<DirectoryReference> untrackedDirectories = CsProjBuilder.GetUntrackedDirectories(project, dotnetDirectory);
 		(Dictionary<string, bool> files, Dictionary<string, bool> paths) = CsProjBuilder.GetProbes(project, probes, dependencies, untrackedDirectories);

@@ -129,6 +129,7 @@ public static class CsProjCleaner
 	{
 		Dictionary<string, string> globalProperties = CsProjBuilder.CreateGlobalProperties(hook, customGlobalProperties);
 		using ProjectCollection projectCollection = new(globalProperties);
+		ProbeRoutingFileSystem fileSystem = new();
 
 		// Evaluate the projects and everything they reference, the way the build walks them.
 		bool success = true;
@@ -142,7 +143,7 @@ public static class CsProjCleaner
 				continue;
 			}
 
-			Project? project = CsProjBuilder.LoadProject(projectFile.FullName, globalProperties, projectCollection, logger)?.Project;
+			Project? project = CsProjBuilder.LoadProject(projectFile.FullName, globalProperties, projectCollection, fileSystem, logger)?.Project;
 			if (project == null)
 			{
 				logger.LogError("Not cleaning {Project}: it could not be evaluated", projectFile);
