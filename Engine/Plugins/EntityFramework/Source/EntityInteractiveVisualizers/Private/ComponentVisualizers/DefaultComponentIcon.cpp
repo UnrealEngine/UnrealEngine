@@ -265,10 +265,23 @@ namespace DefaultComponentIconLocals
 
 		RemoveStaleKeys(BridgeActorsPerEntity);
 		RemoveStaleKeys(EntityPerBridgeActor);
-		RemoveStaleKeys(TransformRowPerSharingEntity);
 
 		// Entities sharing a transform reconcile it once.
 		TSet<RowHandle> TransformRows;
+
+		// A destroyed entity's shared transform may have lost its only visual.
+		for (auto It = TransformRowPerSharingEntity.CreateIterator(); It; ++It)
+		{
+			if (It.Key().ResolveObjectPtr() == nullptr)
+			{
+				if (It.Value() != InvalidRowHandle)
+				{
+					TransformRows.Add(It.Value());
+				}
+				It.RemoveCurrent();
+			}
+		}
+
 		for (const TWeakObjectPtr<const verse::entity>& DirtyEntity : DirtyEntities)
 		{
 			if (const verse::entity* Entity = DirtyEntity.Get())

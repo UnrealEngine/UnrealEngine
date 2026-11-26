@@ -21,6 +21,7 @@
 #include "SoundComponent.h"
 #include "SphereLightEntityComponent.h"
 #include "SpotLightEntityComponent.h"
+#include "TextDisplayComponent.h"
 #include "TextureCompiler.h"
 
 namespace UE::InteractiveVisualizers::Entity
@@ -46,7 +47,7 @@ namespace UE::InteractiveVisualizers::Entity
 			}
 		}
 
-		// Relative scale ANiagaraActor, ADecalActor and USceneComponent give their sprite.
+		// Relative scale ANiagaraActor, ADecalActor, ATextRenderActor and USceneComponent give their sprite.
 		constexpr float ActorSpriteScale = 0.5f;
 
 		TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakeSpriteIconVisualizer(
@@ -186,6 +187,8 @@ namespace UE::InteractiveVisualizers::Entity
 			TEXT("/Niagara/Icons/S_ParticleSystem.S_ParticleSystem"), TEXT("Effects"))));
 		GProviderHandles.Add(Registry.Register(MakeShared<TSpriteIconProvider<verse::sound_component>>(
 			TEXT("/Engine/EditorResources/AudioIcons/S_AudioComponent.S_AudioComponent"), TEXT("Sounds"))));
+		GProviderHandles.Add(Registry.Register(MakeShared<TSpriteIconProvider<verse::text_display_component>>(
+			TEXT("/Engine/EditorResources/S_TextRenderActorIcon.S_TextRenderActorIcon"), TEXT("Misc"))));
 		// Register additional entity component visualizer providers here.
 	}
 

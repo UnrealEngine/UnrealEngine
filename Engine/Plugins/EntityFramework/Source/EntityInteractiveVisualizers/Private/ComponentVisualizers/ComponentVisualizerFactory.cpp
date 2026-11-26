@@ -194,9 +194,13 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 				verse::component* const Component = Cast<verse::component>(ObjectColumn.Object.Get());
 				const FComponentVisualizerProviderRegistry& Registry = FComponentVisualizerProviderRegistry::Get();
 
+				// Simulate draws game worlds with editor show flags.
+				const UWorld* const World = Component ? Component->GetWorld() : nullptr;
+				const bool bIsInGameWorld = World != nullptr && World->IsGameWorld();
+
 				// Column adds are deferred, HasColumn does not see them.
 				bool bWorldColumnEnsured = false;
-				if (Component != nullptr && !Context.HasColumn<FITFPersistentVisualizerColumn>(Row))
+				if (Component != nullptr && !bIsInGameWorld && !Context.HasColumn<FITFPersistentVisualizerColumn>(Row))
 				{
 					// Skipped without a world: the tool never draws such rows, and adding the column would stop later retries.
 					TSharedPtr<UE::InteractiveVisualizers::IVisualizer> PersistentVisualizer = Registry.MakePersistentVisualizer(Row, *Component);

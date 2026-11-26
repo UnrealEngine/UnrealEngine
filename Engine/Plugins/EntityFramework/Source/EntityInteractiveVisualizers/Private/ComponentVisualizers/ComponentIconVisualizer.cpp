@@ -4,6 +4,7 @@
 
 #include "Component.h"
 #include "ComponentVisualizers/ComponentVisualizerFactory.h"
+#include "Components/BillboardComponent.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -248,7 +249,8 @@ FVector2f FComponentIconVisualizer::GetHalfExtents(float ViewScale) const
 		return FVector2f::ZeroVector;
 	}
 
-	const float HalfExtentScale = 0.5f * WorldSize * ViewScale / LongestSide;
+	// FSpriteSceneProxy applies the editor's Billboard Scale setting the same way.
+	const float HalfExtentScale = 0.5f * WorldSize * UBillboardComponent::EditorScale * ViewScale / LongestSide;
 	return FVector2f(HalfExtentScale * TextureSizeX, HalfExtentScale * TextureSizeY);
 }
 
