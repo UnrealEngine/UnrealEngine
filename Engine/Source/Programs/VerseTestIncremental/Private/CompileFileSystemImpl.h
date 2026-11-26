@@ -52,13 +52,12 @@ public:
 		return Inner->IterateDirectory(Directory, bRecurse, Visitor, bIsVisitorThreadSafe);
 	}
 
-	// Runs a ReadFileQuery sub-query
+	// Goes through the file queries
 	virtual bool FileRead(const char* FilePath, const CFileMemAllocator& Allocator) override
 	{
 		checkf(GCurrentCompileContext != nullptr, TEXT("FCompileFileSystem::FileRead called outside a query."));
 
-		const TCompileHandle<FFileContents> Handle = GCurrentCompileContext->Execute(ReadFileQuery, uLang::CUTF8String(FilePath));
-		const FFileContents* Contents = Handle.Get();
+		const FFileContents* Contents = GCurrentCompileContext->ReadFile(uLang::CUTF8String(FilePath)).Get();
 		if (!Contents->bValid)
 		{
 			return false;
@@ -71,7 +70,7 @@ public:
 		return true;
 	}
 
-	// The actual read, used by ReadFileQuery
+	// The actual read, used by the file queries
 	virtual TValueOrError<TArray<uint8>, FString> ReadFile(const uLang::CUTF8String& Filename) override
 	{
 		++NumFileReads;

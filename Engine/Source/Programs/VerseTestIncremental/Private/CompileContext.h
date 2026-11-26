@@ -8,9 +8,12 @@
 #include "HAL/Platform.h"
 #include "Templates/UnrealTemplate.h"
 
+#include "uLang/Common/Text/UTF8String.h"
+
 class ICompileContext;
 class ICompileFileSystem;
 class ICompileSession;
+struct FFileContents;
 
 extern ICompileContext* GCurrentCompileContext;
 
@@ -39,6 +42,9 @@ public:
 	{
 		GetSession().RecordQuery(Function, OutHandle, Forward<TArgs>(Args)...);
 	}
+
+	// Contents of the file at its current hash. Does not suspend.
+	TCompileHandle<FFileContents> ReadFile(const uLang::CUTF8String& Path);
 
 	virtual ICompileFileSystem& GetFileSystem() = 0;
 

@@ -92,6 +92,12 @@ struct FBuildRecord
 	FFileSystemCounters FileSystem;
 };
 
+struct FReadRecord
+{
+	bool bRead = false;
+	int32 NumBytes = 0;
+};
+
 class FSession
 {
 public:
@@ -391,22 +397,34 @@ private:
 			return;
 		}
 
-		// A missing file is still read, so that the query reports the error.
+		// A missing file is still requested, so that the queries report it.
 		const TArray<FString> SearchPaths = GetSearchPaths(Path);
 		const FString* FoundPath = SearchPaths.FindByPredicate([](const FString& SearchPath) { return FPaths::FileExists(SearchPath); });
 		const uLang::CUTF8String FullPath = uLang::FilePathUtils::NormalizePath(ToUtf8String(FoundPath != nullptr ? *FoundPath : SearchPaths[0]));
 
-		const TCompileHandle<FFileContents> Handle = CompileSession.ExecuteEntrypoint(ReadFileQuery, FullPath);
+		const TCompileHandle<FReadRecord> Handle = CompileSession.ExecuteEntrypoint(&FSession::ReadQuery, FullPath);
 		CompileSession.Execute();
-		const FFileContents* Contents = Handle.Get();
+		const FReadRecord* Record = Handle.Get();
 
-		if (Contents->bValid)
+		if (Record->bRead)
 		{
-			UE_LOGF(LogVerseTestIncremental, Display, "Read %d bytes from %s (handle %llu)", Contents->Bytes.Num(), FullPath.AsCString(), Handle.HandleId);
+			UE_LOGF(LogVerseTestIncremental, Display, "Read %d bytes from %s", Record->NumBytes, FullPath.AsCString());
 		}
 		else
 		{
-			UE_LOGF(LogVerseTestIncremental, Display, "%ls (handle %llu)", *Contents->Error, Handle.HandleId);
+			UE_LOGF(LogVerseTestIncremental, Display, "Could not read `%s`", FullPath.AsCString());
+		}
+	}
+
+	static void ReadQuery(ICompileContext& Context, TOutputHandle<FReadRecord> OutHandle, uLang::CUTF8String Path)
+	{
+		FReadRecord* Record = OutHandle.Allocate();
+
+		const FFileContents* Contents = Context.ReadFile(Path).Get();
+		if (Contents->bValid)
+		{
+			Record->bRead = true;
+			Record->NumBytes = Contents->Bytes.Num();
 		}
 	}
 
