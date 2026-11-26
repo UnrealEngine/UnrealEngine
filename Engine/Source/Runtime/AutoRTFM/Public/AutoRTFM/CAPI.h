@@ -185,17 +185,37 @@ extern "C"
 		void (*RollbackWrite)(void* Address, const void* Value, size_t Size, autortfm_write_flags Flags);
 	} autortfm_extern_api;
 
+	// A description of the build that AutoRTFM is part of. A coverage build
+	// records it in every coverage file it writes, so that a coverage file can
+	// be described to a person without anything else being consulted. Other
+	// builds ignore it.
+	typedef struct
+	{
+		// The changelist the build was made from, or 0 if it is not known.
+		int32_t Changelist;
+
+		// The build version as UTF-8, or null if it is not known.
+		const char* BuildVersion;
+
+		// The URL of the job that produced the build as UTF-8, or null if it is
+		// not known.
+		const char* BuildURL;
+	} autortfm_build_info;
+
 #if UE_AUTORTFM_ENABLED
 	// Initialize the AutoRTFM library.
 	// Must only be called once for the lifetime of the application.
 	// Parameters:
 	//   ExternAPI - Function pointers used by AutoRTFM for heap allocations, etc.
 	//               Must be non-null.
-	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_initialize(const autortfm_extern_api* ExternAPI) AUTORTFM_NOEXCEPT;
+	//   BuildInfo - A description of the build, which AutoRTFM copies, so it
+	//               need not outlive the call. Must be non-null.
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_initialize(const autortfm_extern_api* ExternAPI, const autortfm_build_info* BuildInfo) AUTORTFM_NOEXCEPT;
 #else
-UE_AUTORTFM_CRITICAL_INLINE void autortfm_initialize(const autortfm_extern_api* ExternAPI) AUTORTFM_NOEXCEPT
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_initialize(const autortfm_extern_api* ExternAPI, const autortfm_build_info* BuildInfo) AUTORTFM_NOEXCEPT
 {
 	UE_AUTORTFM_UNUSED(ExternAPI);
+	UE_AUTORTFM_UNUSED(BuildInfo);
 }
 #endif
 

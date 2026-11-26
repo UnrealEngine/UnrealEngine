@@ -10,7 +10,6 @@
 #error AutoRTFM coverage supports Windows and Linux only. Add Private/<Platform>/CoveragePlatform.cpp to support another.
 #endif
 
-#include "BuildSettings.h"
 #include "CoveragePlatform.h"
 #include "Utils.h"
 
@@ -105,6 +104,11 @@ char GDirectory[DirectoryCapacity] = {};
 char GFileTemplate[PathCapacity] = {};
 char GRunKind[sizeof(FFileHeader::RunKind)] = {};
 
+// The build labels, copied from the autortfm_build_info by Initialize.
+int32_t GChangelist = 0;
+char GBuildVersion[sizeof(FFileHeader::BuildVersion)] = {};
+char GBuildURL[sizeof(FFileHeader::BuildURL)] = {};
+
 AUTORTFM_DISABLE void CopyString(char* Destination, size_t Capacity, const char* Source)
 {
 	if (Capacity == 0)
@@ -123,74 +127,41 @@ AUTORTFM_DISABLE void CopyString(char* Destination, size_t Capacity, const char*
 	std::memcpy(Destination, Source, Length < Capacity - 1 ? Length : Capacity - 1);
 }
 
-// Copies a TCHAR string from BuildSettings into Destination as UTF-8, which is
-// how rtfmcov writes the same labels into the coverage index, cutting it short
-// at a whole character so that it fits with its terminator. TCHAR holds UTF-16
-// on the platforms that record coverage, and an unpaired surrogate is written
-// as U+FFFD.
-AUTORTFM_DISABLE void CopyLabel(char* Destination, size_t Capacity, const TCHAR* Source)
+// Copies a UTF-8 label into Destination, cutting it short at a whole character
+// so that it fits with its terminator, which is how rtfmcov writes the same
+// labels into the coverage index.
+AUTORTFM_DISABLE void CopyLabel(char* Destination, size_t Capacity, const char* Source)
 {
-	if (Capacity == 0)
+	CopyString(Destination, Capacity, Source);
+	if (Capacity == 0 || !Source)
 	{
 		return;
 	}
 
-	std::memset(Destination, 0, Capacity);
-
-	if (!Source)
+	const size_t Length = std::strlen(Destination);
+	if (Source[Length] == '\0')
 	{
 		return;
 	}
 
-	size_t Length = 0;
-	for (const TCHAR* Cursor = Source; *Cursor; ++Cursor)
+	// The label was cut short. Find the lead byte of its last character, and drop
+	// that character if not all of its bytes fit.
+	size_t Lead = Length;
+	while (Lead > 0 && (static_cast<unsigned char>(Destination[Lead - 1]) & 0xC0) == 0x80)
 	{
-		uint32_t CodePoint = static_cast<uint32_t>(*Cursor);
-		if (CodePoint >= 0xD800 && CodePoint < 0xDC00 && Cursor[1] >= 0xDC00 && Cursor[1] < 0xE000)
-		{
-			++Cursor;
-			CodePoint = 0x10000 + ((CodePoint - 0xD800) << 10) + (static_cast<uint32_t>(*Cursor) - 0xDC00);
-		}
-		else if (CodePoint >= 0xD800 && CodePoint < 0xE000)
-		{
-			CodePoint = 0xFFFD;
-		}
+		--Lead;
+	}
+	if (Lead == 0)
+	{
+		return;
+	}
+	--Lead;
 
-		char Encoded[4];
-		size_t EncodedLength;
-		if (CodePoint < 0x80)
-		{
-			Encoded[0] = static_cast<char>(CodePoint);
-			EncodedLength = 1;
-		}
-		else if (CodePoint < 0x800)
-		{
-			Encoded[0] = static_cast<char>(0xC0 | (CodePoint >> 6));
-			Encoded[1] = static_cast<char>(0x80 | (CodePoint & 0x3F));
-			EncodedLength = 2;
-		}
-		else if (CodePoint < 0x10000)
-		{
-			Encoded[0] = static_cast<char>(0xE0 | (CodePoint >> 12));
-			Encoded[1] = static_cast<char>(0x80 | ((CodePoint >> 6) & 0x3F));
-			Encoded[2] = static_cast<char>(0x80 | (CodePoint & 0x3F));
-			EncodedLength = 3;
-		}
-		else
-		{
-			Encoded[0] = static_cast<char>(0xF0 | (CodePoint >> 18));
-			Encoded[1] = static_cast<char>(0x80 | ((CodePoint >> 12) & 0x3F));
-			Encoded[2] = static_cast<char>(0x80 | ((CodePoint >> 6) & 0x3F));
-			Encoded[3] = static_cast<char>(0x80 | (CodePoint & 0x3F));
-			EncodedLength = 4;
-		}
-
-		if (Length + EncodedLength > Capacity - 1)
-		{
-			return;
-		}
-		std::memcpy(Destination + Length, Encoded, EncodedLength);
-		Length += EncodedLength;
+	const unsigned char LeadByte = static_cast<unsigned char>(Destination[Lead]);
+	const size_t CharacterLength = LeadByte >= 0xF0 ? 4 : LeadByte >= 0xE0 ? 3 : LeadByte >= 0xC0 ? 2 : 1;
+	if (Length - Lead < CharacterLength)
+	{
+		std::memset(Destination + Lead, 0, Length - Lead);
 	}
 }
 
@@ -441,10 +412,10 @@ AUTORTFM_DISABLE void FillHeader(FFileHeader& Header, const autortfm_coverage_im
 	Header.LinkerBuildIdSize = Info.BuildIdSize;
 	std::memcpy(Header.LinkerBuildId, Info.BuildId, sizeof(Header.LinkerBuildId));
 
-	Header.Changelist = BuildSettings::GetCurrentChangelist();
-	CopyLabel(Header.BuildVersion, sizeof(Header.BuildVersion), BuildSettings::GetBuildVersion());
+	Header.Changelist = GChangelist;
+	CopyString(Header.BuildVersion, sizeof(Header.BuildVersion), GBuildVersion);
 	CopyString(Header.TargetId, sizeof(Header.TargetId), AUTORTFM_COVERAGE_TARGET_ID);
-	CopyLabel(Header.BuildURL, sizeof(Header.BuildURL), BuildSettings::GetBuildURL());
+	CopyString(Header.BuildURL, sizeof(Header.BuildURL), GBuildURL);
 	CopyString(Header.ImageName, sizeof(Header.ImageName), Info.Name);
 	CopyString(Header.RunKind, sizeof(Header.RunKind), GRunKind);
 	Header.SentinelFlag = static_cast<uint64_t>(Image.Sentinel - Image.Start);
@@ -781,13 +752,17 @@ AUTORTFM_DISABLE void AfterForkInChild()
 
 }  // anonymous namespace
 
-void Initialize()
+void Initialize(const autortfm_build_info& BuildInfo)
 {
 	std::lock_guard Lock(GMutex);
 	if (GInitialized)
 	{
 		return;
 	}
+
+	GChangelist = BuildInfo.Changelist;
+	CopyLabel(GBuildVersion, sizeof(GBuildVersion), BuildInfo.BuildVersion);
+	CopyLabel(GBuildURL, sizeof(GBuildURL), BuildInfo.BuildURL);
 
 	ReadConfiguration();
 	GInitialized = true;

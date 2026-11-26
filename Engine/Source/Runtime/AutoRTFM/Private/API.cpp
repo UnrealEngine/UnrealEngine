@@ -461,7 +461,7 @@ extern "C" autortfm_open_to_closed_table autortfm_external_mappings;
 
 // The AutoRTFM public API.
 
-extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexcept
+extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI, const autortfm_build_info* BuildInfo) noexcept
 {
 	AUTORTFM_ENSURE_MSG(!FContext::IsInitialized(), "AutoRTFM initialized twice");
 
@@ -478,6 +478,7 @@ extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexce
 	AUTORTFM_ASSERT(ExternAPI->IsLogActive);
 	AUTORTFM_ASSERT(ExternAPI->CaptureCallstack);
 	AUTORTFM_ASSERT(ExternAPI->LogCallstack);
+	AUTORTFM_ASSERT(BuildInfo);
 
 	GExternAPI = *ExternAPI;
 	FContext::Initialize();
@@ -485,7 +486,7 @@ extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexce
 	AUTORTFM_SANITIZER_ONLY(Sanitizer::Initialize());
 
 #if AUTORTFM_COVERAGE
-	Coverage::Initialize();
+	Coverage::Initialize(*BuildInfo);
 #endif
 }
 
@@ -982,9 +983,9 @@ void ForTheRuntime::RedirectedStore1(uint32_t AddressSpace, uint64_t DestAddress
 	}
 }
 
-void Initialize(const FExternAPI& ExternAPI)
+void Initialize(const FExternAPI& ExternAPI, const FBuildInfo& BuildInfo)
 {
-	autortfm_initialize(&ExternAPI);
+	autortfm_initialize(&ExternAPI, &BuildInfo);
 }
 
 void Shutdown()

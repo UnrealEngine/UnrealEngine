@@ -340,15 +340,18 @@ auto AutoRTFMLookupInstrumentedFunctorInvoker(const FunctorType& Functor) -> voi
 #endif
 
 using FExternAPI = autortfm_extern_api;
+using FBuildInfo = autortfm_build_info;
 
 // Initialize the AutoRTFM library.
 // Must only be called once for the lifetime of the application.
+// BuildInfo describes the build, and is copied, so it need not outlive the call.
 #if UE_AUTORTFM
-AUTORTFM_DISABLE UE_AUTORTFM_API void Initialize(const FExternAPI& ExternAPI);
+AUTORTFM_DISABLE UE_AUTORTFM_API void Initialize(const FExternAPI& ExternAPI, const FBuildInfo& BuildInfo);
 #else
-UE_AUTORTFM_CRITICAL_INLINE void Initialize(const FExternAPI& ExternAPI)
+UE_AUTORTFM_CRITICAL_INLINE void Initialize(const FExternAPI& ExternAPI, const FBuildInfo& BuildInfo)
 {
 	UE_AUTORTFM_UNUSED(ExternAPI);
+	UE_AUTORTFM_UNUSED(BuildInfo);
 }
 #endif
 

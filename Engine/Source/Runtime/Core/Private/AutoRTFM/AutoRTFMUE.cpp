@@ -8,6 +8,7 @@
 #if UE_AUTORTFM
 
 #include "AutoRTFM.h"
+#include "BuildSettings.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
@@ -460,7 +461,17 @@ CORE_API void InitializeForUE(RollbackWriteFn RollbackWrite /* = nullptr */)
 		GInterceptExternAPIsForTesting(ExternAPI);
 	}
 	
-	AutoRTFM::Initialize(ExternAPI);
+	// AutoRTFM copies these, so the conversions need only last for the call.
+	const auto BuildVersion = StringCast<UTF8CHAR>(BuildSettings::GetBuildVersion());
+	const auto BuildURL = StringCast<UTF8CHAR>(BuildSettings::GetBuildURL());
+	const AutoRTFM::FBuildInfo BuildInfo
+	{
+		.Changelist = BuildSettings::GetCurrentChangelist(),
+		.BuildVersion = reinterpret_cast<const char*>(BuildVersion.Get()),
+		.BuildURL = reinterpret_cast<const char*>(BuildURL.Get()),
+	};
+
+	AutoRTFM::Initialize(ExternAPI, BuildInfo);
 
 	// Call the OnAutoRTFMXXXChanged() handlers now so that values are logged
 	// and crash context data is set.

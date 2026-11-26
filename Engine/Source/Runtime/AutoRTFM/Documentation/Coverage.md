@@ -50,11 +50,11 @@ allocation and works before `autortfm_initialize` has run.
 The runtime keeps the list of registered images, writes each one's coverage file,
 and nothing else.
 
-It has no dependency on Core. A coverage build makes it depend on the
-`BuildSettings` module, which has none either, and a coverage file takes its
-build version, changelist and build URL from `BuildSettings`, so it names its
-build the way the rest of the engine does. `BuildSettings` has no target
-identity, so `AutoRTFM.Build.cs` passes that in a preprocessor definition.
+It has no dependency on Core. A coverage file takes its build version,
+changelist and build URL from the `autortfm_build_info` that Core fills from
+`BuildSettings` and passes to `autortfm_initialize`, so it names its build the
+way the rest of the engine does. `BuildSettings` has no target identity, so
+`AutoRTFM.Build.cs` passes that in a preprocessor definition.
 
 | File | Contents |
 |---|---|
