@@ -340,17 +340,25 @@ namespace UE::GeomGprimSchemaHandler::Private
 			// Move these into the asset node because the USD Pipeline will compare these with the assigned material's
 			// parameter-to-primvar mapping in order to make sure the mesh is using a primvar-compatible material.
 			//
-			// Note that ideally we'd cache this mapping and reuse it on the payload retrieval step. Instead, we will
-			// just end up calling the same function again during payload retrieval and hoping that it produces the same
-			// primvar-to-UVIndex mapping. It should though, as the mesh conversion options are the same. We can't cache
-			// the mapping because we run into USD allocator issues, given that all the strings contained in the
-			// FUsdPrimMaterialAssignmentInfo object are allocated inside an USD allocator scope
-			for (const TPair<FString, int32>& PrimvarPair : UsdUtils::GetPrimvarToUVIndexMap(MeshPrim))
+			// The assignment is left uncapped because the USD Pipeline redoes it over all the Mesh prims that end up
+			// combined into the same mesh asset, for which it needs their full primvar lists and their types
+			TSet<FString> TexCoord2fPrimvars;
+			const TMap<FString, int32> PrimvarToUVIndex = UsdUtils::GetPrimvarToUVIndexMap(
+				MeshPrim,
+				TNumericLimits<int32>::Max(),
+				&TexCoord2fPrimvars
+			);
+
+			for (const TPair<FString, int32>& PrimvarPair : PrimvarToUVIndex)
 			{
 				const FString& PrimvarName = PrimvarPair.Key;
 				int32 UVIndex = PrimvarPair.Value;
 
 				MeshNode->AddInt32Attribute(UE::Interchange::USD::PrimvarUVIndexAttributePrefix + PrimvarName, UVIndex);
+				MeshNode->AddBooleanAttribute(
+					UE::Interchange::USD::PrimvarIsTexCoord2fAttributePrefix + PrimvarName,
+					TexCoord2fPrimvars.Contains(PrimvarName)
+				);
 			}
 
 			SetSlotMaterialDependencies(MeshNode, PrototypeAssignments, AccumulatedInfo, UsdContext);
@@ -365,6 +373,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 		FString PayloadKey,
 		UInterchangeUsdContext& UsdContext,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
+		const TMap<FString, int32>& PrimvarToUVIndex,
 		FRWLock& SkeletalMeshDescriptionsLock,
 		TMap<FString, FMeshDescription>& InOutPayloadKeyToSkeletalMeshDescriptions,
 		FMeshDescription& OutMeshDescription,
@@ -474,7 +483,10 @@ namespace UE::GeomGprimSchemaHandler::Private
 			}
 		}
 
-		// We cache these because we may need to retrieve these again when computing morph target mesh descriptions
+		// We cache these because we may need to retrieve these again when computing morph target mesh descriptions.
+		// This assumes a Mesh prim always resolves to the same mesh description, including the same primvar to UV
+		// index assignment: The mesh pipeline never combines a multi-instanced skinned Mesh prim with any other prim,
+		// so every SkeletalMesh this prim ends up in agrees on that assignment
 		FWriteScopeLock WriteLock{SkeletalMeshDescriptionsLock};
 		if (FMeshDescription* FoundMeshDescription = InOutPayloadKeyToSkeletalMeshDescriptions.Find(PayloadKey))
 		{
@@ -492,6 +504,10 @@ namespace UE::GeomGprimSchemaHandler::Private
 		FSkeletalMeshImportData SkelMeshImportData;
 		UsdUtils::FUsdPrimMaterialAssignmentInfo TempMaterialInfo;
 		FMeshDescription TempMeshDescription;
+
+		// All the skinned Mesh prims that get combined into this SkeletalMesh must lay their primvars out on the same
+		// UV indices
+		TempMaterialInfo.PrimvarToUVIndex = PrimvarToUVIndex;
 
 		pxr::UsdSkelSkinningQuery& PxrSkelSkinningQueryPtr = SkinningQuery;
 		pxr::UsdSkelSkeletonQuery& PxrSkelSkeletonQueryPtr = SkelQuery;
@@ -546,6 +562,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 		FString PayloadKey,
 		UInterchangeUsdContext& UsdContext,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
+		const TMap<FString, int32>& PrimvarToUVIndex,
 		FRWLock& SkeletalMeshDescriptionsLock,
 		TMap<FString, FMeshDescription>& InOutPayloadKeyToSkeletalMeshDescriptions,
 		FMeshDescription& OutMeshDescription,
@@ -596,6 +613,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 			MeshPayloadKey,
 			UsdContext,
 			Options,
+			PrimvarToUVIndex,
 			SkeletalMeshDescriptionsLock,
 			InOutPayloadKeyToSkeletalMeshDescriptions,
 			OutMeshDescription,
@@ -853,6 +871,8 @@ namespace UE::Interchange::USD
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::SubdivisionLevelAttributeKey}, OptionsCopy.SubdivisionLevel);
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::Primvar::Import}, reinterpret_cast<int32&>(OptionsCopy.ImportPrimvars));
 
+		const TMap<FString, int32> PrimvarToUVIndex = GetCombinedPrimvarToUVIndex(PayloadAttributes);
+
 		if (EInterchangeUsdPrimvar(OptionsCopy.ImportPrimvars) != EInterchangeUsdPrimvar::Standard)
 		{
 			if (int32 PrimvarNumber; PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::Primvar::Number}, PrimvarNumber)
@@ -885,6 +905,7 @@ namespace UE::Interchange::USD
 					PayloadKey.UniqueId,
 					UsdContext,
 					OptionsCopy,
+					PrimvarToUVIndex,
 					MeshPayloadData.MeshDescription,
 					MeshPayloadData.NaniteAssemblyDescription
 				);
@@ -902,6 +923,7 @@ namespace UE::Interchange::USD
 					PayloadKey.UniqueId,
 					UsdContext,
 					OptionsCopy,
+					PrimvarToUVIndex,
 					SkeletalMeshDescriptionsLock,
 					PayloadKeyToSkeletalMeshDescriptions,
 					MeshPayloadData.MeshDescription,
@@ -918,6 +940,7 @@ namespace UE::Interchange::USD
 					PayloadKey.UniqueId,
 					UsdContext,
 					OptionsCopy,
+					PrimvarToUVIndex,
 					SkeletalMeshDescriptionsLock,
 					PayloadKeyToSkeletalMeshDescriptions,
 					MeshPayloadData.MeshDescription,

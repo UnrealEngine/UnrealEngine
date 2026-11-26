@@ -201,17 +201,39 @@ namespace UsdUtils
 	USDUTILITIES_API TMap<FString, int32> AssemblePrimvarsIntoPrimvarToUVIndexMap(const TArray<TUsdStore<pxr::UsdGeomPrimvar>>& AllMeshUVPrimvars);
 
 	/**
-	 * Given an array of primvars, and an array of which of those are preferred (AllPrimvars should also include
-	 * PreferredPrimvars), this will sort lexicographically and return a prioritized PrimvarToUVIndex assignment map of
-	 * up to USD_PREVIEW_SURFACE_MAX_UV_SETS UV indices
+	 * Given a set of primvars that must all share the UV sets of a single mesh, and which of those are 'texCoord2f'
+	 * role primvars (AllPrimvars should also include PreferredPrimvars), returns the primvar to UV index assignment
+	 * that all of them should use.
+	 *
+	 * The 'texCoord2f' primvars are given the lower UV indices and ties are broken lexicographically (and
+	 * case-sensitively), matching what GetUVSetPrimvars() does for a single prim, so that a mesh built out of a single
+	 * prim ends up with the same assignment either way.
+	 *
+	 * At most MaxNumUVSets primvars are assigned an UV index, and never more than USD_PREVIEW_SURFACE_MAX_UV_SETS: Any
+	 * leftover primvars are left out of the returned map entirely.
 	 */
-	USDUTILITIES_API TMap<FString, int32> CombinePrimvarsIntoUVSets(const TSet<FString>& AllPrimvars, const TSet<FString>& PreferredPrimvars);
+	USDUTILITIES_API TMap<FString, int32> CombinePrimvarsIntoUVSets(
+		const TSet<FString>& AllPrimvars,
+		const TSet<FString>& PreferredPrimvars,
+		int32 MaxNumUVSets = USD_PREVIEW_SURFACE_MAX_UV_SETS
+	);
 
 	/**
 	 * Calls GetUVSetPrimvars() followed by AssemblePrimvarsIntoPrimvarToUVIndexMap().
 	 * This exists so that it can be called without having to manipulate the USD types (e.g. for Interchange)
+	 *
+	 * @param UsdPrim - UsdPrim that contains primvars that can be used as texture coordinates
+	 * @param MaxNumPrimvars - Maximum number of primvars to assign an UV index to. Pass TNumericLimits<int32>::Max()
+	 *						   to get the full, uncapped assignment
+	 * @param OutTexCoord2fPrimvars - Optional. Receives the names of the returned primvars that are 'texCoord2f' role
+	 *								  primvars, which is what CombinePrimvarsIntoUVSets() expects as its preferred set
+	 * @return Mapping from primvar names to the UV index they should be read into
 	 */
-	USDUTILITIES_API TMap<FString, int32> GetPrimvarToUVIndexMap(const pxr::UsdPrim& UsdPrim, int32 MaxNumPrimvars = USD_PREVIEW_SURFACE_MAX_UV_SETS);
+	USDUTILITIES_API TMap<FString, int32> GetPrimvarToUVIndexMap(
+		const pxr::UsdPrim& UsdPrim,
+		int32 MaxNumPrimvars = USD_PREVIEW_SURFACE_MAX_UV_SETS,
+		TSet<FString>* OutTexCoord2fPrimvars = nullptr
+	);
 
 	template<typename T, typename U>
 	FString StringifyMap(const TMap<T, U>& Map)

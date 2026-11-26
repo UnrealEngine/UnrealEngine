@@ -26,6 +26,7 @@ namespace UE
 {
 	namespace Interchange
 	{
+		class FAttributeStorage;
 		struct FAnimationPayloadQuery;
 		struct FAnimationPayloadData;
 		struct FNaniteAssemblyDescription;
@@ -390,10 +391,25 @@ namespace UE::Interchange::USD
 	UE_API FString HashAnimPayloadQuery(const Interchange::FAnimationPayloadQuery& Query);
 
 	/**
+	 * Retrieves the primvar to UV index assignment that the USD Pipeline put on the mesh factory node that is asking
+	 * for this payload (see UE::Interchange::USD::CombinedPrimvarUVIndexAttributePrefix).
+	 *
+	 * Every Mesh prim combined into the same mesh asset gets the same assignment, which is what keeps a given UV index
+	 * holding the same primvar over the entirety of a combined mesh.
+	 *
+	 * Returns an empty map when the factory node doesn't provide one, in which case each Mesh prim just picks the best
+	 * assignment for the primvars it happens to have.
+	 */
+	UE_API TMap<FString, int32> GetCombinedPrimvarToUVIndex(const UE::Interchange::FAttributeStorage& PayloadAttributes);
+
+	/**
 	 * These functions are used by schema handlers to produce payload data of a particular type from the provided prim.
 	 * They are exposed here as they must be used by multiple schema handlers.
 	 *
 	 * For more information check IInterchangeMeshPayloadInterface and InterchangeMeshPayload.h
+	 *
+	 * @param PrimvarToUVIndex - Which UV index each primvar should be read into, from GetCombinedPrimvarToUVIndex().
+	 *							 When empty the Mesh prim just picks the best assignment for the primvars it has
 	 */
 	UE_API void GetNaniteAssemblyPayloadDataForPrims(
 		const UE::FUsdStage& UsdStage,
@@ -415,6 +431,7 @@ namespace UE::Interchange::USD
 		FString PayloadKey,
 		UInterchangeUsdContext& UsdContext,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
+		const TMap<FString, int32>& PrimvarToUVIndex,
 		FMeshDescription& OutMeshDescription,
 		TOptional<UE::Interchange::FNaniteAssemblyDescription>& OutNaniteAssemblyDescription
 	);

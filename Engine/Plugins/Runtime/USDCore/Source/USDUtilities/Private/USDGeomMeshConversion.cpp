@@ -1860,6 +1860,8 @@ namespace UE::UsdGeomMeshConversion::Private
 
 			// If we already have a primvar to UV index assignment, let's just use that.
 			// When collapsing, we'll do a pre-pass on all meshes to translate and determine this beforehand.
+			// On Interchange the USD Pipeline computes it once it knows which Mesh prims end up combined into each
+			// mesh asset, and the payload retrieval fills it in here before calling us.
 			if (InOutCombinedMaterialAssignments.PrimvarToUVIndex.Num() > 0)
 			{
 				int32 HighestProvidedUVIndex = 0;

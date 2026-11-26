@@ -3,6 +3,7 @@
 #include "InterchangeUSDPipeline.h"
 
 #include "InterchangeImportModule.h"
+#include "InterchangeGeometryCacheFactoryNode.h"
 #include "InterchangeHeterogeneousVolumeActorFactoryNode.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
@@ -1089,12 +1090,100 @@ namespace UE::InterchangeUsdPipeline::Private
 		return CompatibleFactoryNode;
 	}
 
-	// Makes sure that all materials in the MeshNode's SlotDependencies array are primvar-compatible
-	// with the primvar to UV index mapping of the mesh, creating new materials and reassigning them to the
-	// SlotDependencies custom attribute if needed.
+	// Returns the translated mesh node that NodeUid refers to, which is either a mesh node directly or a scene node
+	// that instances one
+	const UInterchangeMeshNode* ResolveMeshNode(const UInterchangeBaseNodeContainer& InNodeContainer, const FString& InNodeUid)
+	{
+		const UInterchangeBaseNode* Node = InNodeContainer.GetNode(InNodeUid);
+
+		if (const UInterchangeMeshNode* MeshNode = Cast<const UInterchangeMeshNode>(Node))
+		{
+			return MeshNode;
+		}
+
+		if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(Node))
+		{
+			FString AssetInstanceUid;
+			if (SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
+			{
+				return Cast<const UInterchangeMeshNode>(InNodeContainer.GetNode(AssetInstanceUid));
+			}
+		}
+
+		return nullptr;
+	}
+
+	// Computes the single primvar to UV index assignment that all of InMeshNodes must use, given that their mesh data
+	// is going to be combined into one mesh asset that can hold up to InMaxNumUVSets UV sets. InAssetName is only used
+	// for the warning we emit when we have to drop primvars for lack of UV sets.
+	TMap<FString, int32> CombinePrimvarUVIndices(const TArray<const UInterchangeMeshNode*>& InMeshNodes, int32 InMaxNumUVSets, const FString& InAssetName)
+	{
+		using namespace UE::Interchange;
+
+		// The translator leaves the uncapped primvar list of each Mesh prim on its mesh node, precisely so that we can
+		// redo the assignment over all of them at once
+		TSet<FString> AllPrimvars;
+		TSet<FString> TexCoord2fPrimvars;
+		for (const UInterchangeMeshNode* MeshNode : InMeshNodes)
+		{
+			TArray<FAttributeKey> AttributeKeys;
+			MeshNode->GetAttributeKeys(AttributeKeys);
+
+			for (const FAttributeKey& AttributeKey : AttributeKeys)
+			{
+				FString PrimvarName = AttributeKey.ToString();
+				if (!PrimvarName.RemoveFromStart(USD::PrimvarUVIndexAttributePrefix))
+				{
+					continue;
+				}
+
+				// The same primvar could be authored as a texCoord2f on one prim and as a plain float2 on another.
+				// Preferring it in that case matches what a single mesh holding both would do
+				bool bIsTexCoord2f = false;
+				if (MeshNode->GetBooleanAttribute(USD::PrimvarIsTexCoord2fAttributePrefix + PrimvarName, bIsTexCoord2f) && bIsTexCoord2f)
+				{
+					TexCoord2fPrimvars.Add(PrimvarName);
+				}
+
+				AllPrimvars.Add(MoveTemp(PrimvarName));
+			}
+		}
+
+		TMap<FString, int32> PrimvarToUVIndex = UsdUtils::CombinePrimvarsIntoUVSets(AllPrimvars, TexCoord2fPrimvars, InMaxNumUVSets);
+
+		if (AllPrimvars.Num() > PrimvarToUVIndex.Num())
+		{
+			TArray<FString> DroppedPrimvars;
+			for (const FString& Primvar : AllPrimvars)
+			{
+				if (!PrimvarToUVIndex.Contains(Primvar))
+				{
+					DroppedPrimvars.Add(Primvar);
+				}
+			}
+			DroppedPrimvars.Sort();
+
+			USD_LOG_WARNING(
+				TEXT("The Mesh prims combined into '%s' provide %d primvars that could be used as UV sets, but that asset ")
+				TEXT("can only hold %d of them. The primvars '%s' will not be imported, and any material that samples them ")
+				TEXT("will have those textures disabled."),
+				*InAssetName,
+				AllPrimvars.Num(),
+				PrimvarToUVIndex.Num(),
+				*FString::Join(DroppedPrimvars, TEXT("', '"))
+			);
+		}
+
+		return PrimvarToUVIndex;
+	}
+
+	// Makes sure that all materials in the mesh factory node's SlotDependencies array are primvar-compatible with
+	// MeshPrimvarToUVIndex, creating new materials and reassigning them to the SlotDependencies custom attribute if
+	// needed. MeshPrimvarToUVIndex must be the mapping used by every Mesh prim combined into the mesh asset, as
+	// comparing a material against the mapping of a single one of them would be meaningless.
 	template<typename NodeType>
 	void GeneratePrimvarCompatibleMaterials(
-		const UInterchangeMeshNode* InMeshNode,
+		const TMap<FString, int32>& MeshPrimvarToUVIndex,
 		NodeType* InMeshFactoryNode,
 		UInterchangeBaseNodeContainer* InNodeContainer,
 		TMap<FString, FMaterialPrimvarInfo>& InOutFactoryNodeUidToInfo
@@ -1102,45 +1191,9 @@ namespace UE::InterchangeUsdPipeline::Private
 	{
 		using namespace UE::Interchange;
 
-		// TODO: This doesn't work yet, and would produce a ton of extra broken "compatible" materials if unchecked.
-		// The root issue being that the PrimvarToUVIndex map made for the Mesh prim doesn't consider how the mesh data
-		// will be combined into a single Static/SkeletalMesh asset. Different Mesh prims may claim different mappings,
-		// and it could be that none match the final PrimvarToUVIndex layout we actually end up with...
-		//
-		// Even more concerning: For now, Interchange currently will combine meshes without caring about their PrimvarToUVIndex
-		// layout in general, so two cubes may have different primvars assigned to UV0, that end up merged together.
-		// Now a material that wants to read this primvar will read unwanted data on half the combined mesh! On legacy USD
-		// we did a pre-pass to organize which primvar belonged to which UV index in the combined mesh. On Interchange
-		// this doesn't make sense, as the combining is dictated by (potentially custom) pipelines that will run only later
-		if (InMeshNode->IsSkinned())
+		if (!InMeshFactoryNode || !InNodeContainer)
 		{
 			return;
-		}
-
-		// Rebuild the mesh's primvar to UV index map
-		TMap<FString, int32> MeshPrimvarToUVIndex;
-		{
-			TArray<UE::Interchange::FAttributeKey> MeshAttributeKeys;
-			InMeshNode->GetAttributeKeys(MeshAttributeKeys);
-
-			MeshPrimvarToUVIndex.Reserve(MeshAttributeKeys.Num());
-
-			for (const UE::Interchange::FAttributeKey& AttributeKey : MeshAttributeKeys)
-			{
-				const FString& AttributeKeyString = AttributeKey.ToString();
-
-				if (AttributeKeyString.StartsWith(USD::PrimvarUVIndexAttributePrefix))
-				{
-					FString ParameterName = AttributeKeyString;
-					ensure(ParameterName.RemoveFromStart(USD::PrimvarUVIndexAttributePrefix));
-
-					int32 UVIndex = -1;
-					if (InMeshNode->GetInt32Attribute(AttributeKeyString, UVIndex))
-					{
-						MeshPrimvarToUVIndex.Add(ParameterName, UVIndex);
-					}
-				}
-			}
 		}
 
 		// Build the reverse map too. This because we can still consider a mesh and material "compatible"
@@ -1241,16 +1294,14 @@ namespace UE::InterchangeUsdPipeline::Private
 
 		// Collect the nodes in a separate container because GeneratePrimvarCompatibleMaterials may add additional nodes
 		// to the node container itself, which we can't do while we iterate over it
-		TMap<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*> MeshNodeToMeshFactoryNode;
-		TMap<const UInterchangeMeshNode*, UInterchangeMeshActorFactoryNode*> MeshNodeToMeshActorFactoryNode;
+		TMap<UInterchangeMeshFactoryNode*, TArray<const UInterchangeMeshNode*>> MeshFactoryNodeToMeshNodes;
+		TArray<UInterchangeMeshActorFactoryNode*> MeshActorFactoryNodes;
 
 		NodeContainer->IterateNodes(
-			[NodeContainer,
-			 &MeshNodeToMeshFactoryNode,
-			 ImportPrimvar,
-			 SubdivisionLevel,
-			 bGenerateCompatibleMaterials,
-			 &MeshNodeToMeshActorFactoryNode](const FString& NodeUid, UInterchangeBaseNode* BaseNode)
+			[NodeContainer, &MeshFactoryNodeToMeshNodes, &MeshActorFactoryNodes, ImportPrimvar, SubdivisionLevel](
+				const FString& NodeUid,
+				UInterchangeBaseNode* BaseNode
+			)
 			{
 				// Note: This also handles geometry caches since UInterchangeGeometryCacheFactoryNode derives UInterchangeMeshFactoryNode
 				if (UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(BaseNode))
@@ -1269,55 +1320,37 @@ namespace UE::InterchangeUsdPipeline::Private
 					const bool bCanBakePrimvars = MeshFactoryNode->IsA<UInterchangeStaticMeshFactoryNode>();
 					bool bWarnedAboutBakingPrimvars = false;
 
-					// Walk back to the translated UInterchangeMeshNode(s) via the TargetUid mechanism instead of using
-					// BuildFactoryNodeUid on a single translated node UID so that we also cover  skinned meshes, collapsed meshes,
-					// MeshBundleNodes and MeshLODContainerNodes
-					TArray<FString> MeshFactoryNodeTargetUids;
-					MeshFactoryNode->GetTargetNodeUids(MeshFactoryNodeTargetUids);
-					for (const FString& TargetUid : MeshFactoryNodeTargetUids)
-					{
-						const UInterchangeBaseNode* TargetNode = NodeContainer->GetNode(TargetUid);
+					// The target node uids give us every Mesh prim that ends up combined into this one mesh asset,
+					// covering skinned meshes, collapsed meshes, MeshBundleNodes and MeshLODContainerNodes alike
+					TArray<const UInterchangeMeshNode*>& MeshNodes = MeshFactoryNodeToMeshNodes.FindOrAdd(MeshFactoryNode);
 
+					TArray<FString> TargetNodeUids;
+					MeshFactoryNode->GetTargetNodeUids(TargetNodeUids);
+					for (const FString& TargetNodeUid : TargetNodeUids)
+					{
 						// Geometry cache factory nodes target the scene nodes instead of the mesh nodes, as they bake
 						// the scene node transforms into the mesh
-						if (const UInterchangeSceneNode* TargetSceneNode = Cast<const UInterchangeSceneNode>(TargetNode))
-						{
-							FString AssetInstanceUid;
-							TargetSceneNode->GetCustomAssetInstanceUid(AssetInstanceUid);
-							TargetNode = NodeContainer->GetNode(AssetInstanceUid);
-						}
-
-						const UInterchangeMeshNode* TargetMeshNode = Cast<const UInterchangeMeshNode>(TargetNode);
-						if (!TargetMeshNode)
+						const UInterchangeMeshNode* MeshNode = ResolveMeshNode(*NodeContainer, TargetNodeUid);
+						if (!MeshNode)
 						{
 							continue;
 						}
 
-						// Only consider the Mesh prim that this factory node was directly built from: The primvar-compatible
-						// material generation compares the primvar to UV index mapping of a single Mesh prim against the
-						// material's, which is meaningless if the asset combines multiple Mesh prims that disagree on that
-						// mapping. If we let those through we'd generate "compatible" materials that disable textures for
-						// which some of the combined prims *do* provide primvars.
-						// See the comment inside GeneratePrimvarCompatibleMaterials
-						if (bGenerateCompatibleMaterials
-							&& MeshFactoryNode->GetUniqueID() == UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TargetUid))
-						{
-							MeshNodeToMeshFactoryNode.Add(TargetMeshNode, MeshFactoryNode);
-						}
+						MeshNodes.Add(MeshNode);
 
 #if WITH_EDITORONLY_DATA
 						if (ImportPrimvar != EInterchangeUsdPrimvar::Standard)
 						{
 							if (bCanBakePrimvars)
 							{
-								AddPrimvarAttributesToFactoryNodes(TargetMeshNode, MeshFactoryNode, NodeContainer);
+								AddPrimvarAttributesToFactoryNodes(MeshNode, MeshFactoryNode, NodeContainer);
 							}
 							// Don't bother having the translator read primvars nothing will ever bake, but do let the
 							// user know why their materials will end up sampling placeholder textures
 							else if (!bWarnedAboutBakingPrimvars)
 							{
 								if (int32 NumPrimvars;
-									TargetMeshNode->GetInt32Attribute(UE::Interchange::USD::Primvar::Number, NumPrimvars) && NumPrimvars > 0)
+									MeshNode->GetInt32Attribute(UE::Interchange::USD::Primvar::Number, NumPrimvars) && NumPrimvars > 0)
 								{
 									bWarnedAboutBakingPrimvars = true;
 
@@ -1336,52 +1369,78 @@ namespace UE::InterchangeUsdPipeline::Private
 				}
 				else if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(BaseNode))
 				{
-					// Also search through our mesh actor factory nodes: We may have added material overrides that also need to be made compatible.
-					if (bGenerateCompatibleMaterials)
-					{
-						TMap<FString, FString> MaterialDependencies;
-						MeshActorFactoryNode->GetSlotMaterialDependencies(MaterialDependencies);
-						if (MaterialDependencies.Num() == 0)
-						{
-							return;
-						}
-
-						FString MeshFactoryNodeUid;
-						MeshActorFactoryNode->GetCustomInstancedAssetFactoryNodeUid(MeshFactoryNodeUid);
-						UInterchangeMeshFactoryNode* AssignedMeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(
-							NodeContainer->GetFactoryNode(MeshFactoryNodeUid)
-						);
-						if (!AssignedMeshFactoryNode)
-						{
-							return;
-						}
-
-						TArray<FString> MeshFactoryNodeTargetUids;
-						AssignedMeshFactoryNode->GetTargetNodeUids(MeshFactoryNodeTargetUids);
-						for (const FString& TargetUid : MeshFactoryNodeTargetUids)
-						{
-							if (const UInterchangeMeshNode* AssignedMeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(TargetUid)))
-							{
-								MeshNodeToMeshActorFactoryNode.Add(AssignedMeshNode, MeshActorFactoryNode);
-							}
-						}
-					}
+					// Also collect our mesh actor factory nodes: We may have added component material overrides on them
+					// that need to be made compatible as well
+					MeshActorFactoryNodes.Add(MeshActorFactoryNode);
 				}
 			}
 		);
 
-		if (bGenerateCompatibleMaterials)
+		// Unify the primvar to UV index assignment across all the Mesh prims that get combined into each mesh asset, and
+		// send it over to the translator as a payload attribute so that it lays out every one of those prims the same
+		// way. This must happen regardless of bGenerateCompatibleMaterials: Without it a single UV index can hold
+		// different primvars over different parts of a combined mesh, which no material assignment can compensate for
+		TMap<UInterchangeMeshFactoryNode*, TMap<FString, int32>> MeshFactoryNodeToPrimvarToUVIndex;
+		MeshFactoryNodeToPrimvarToUVIndex.Reserve(MeshFactoryNodeToMeshNodes.Num());
+		for (const TPair<UInterchangeMeshFactoryNode*, TArray<const UInterchangeMeshNode*>>& Pair : MeshFactoryNodeToMeshNodes)
 		{
-			// Build this map to prevent us from reparsing the same material in case multiple meshes are using them
-			TMap<FString, FMaterialPrimvarInfo> MaterialFactoryNodeUidToInfo;
+			UInterchangeMeshFactoryNode* MeshFactoryNode = Pair.Key;
 
-			for (const TPair<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*>& MeshPair : MeshNodeToMeshFactoryNode)
+			// Geometry caches only ever hold a single UV set (see GeometryCacheHelpers.cpp), which their vertex factory then
+			// feeds to every UV index a material samples. Any primvar we assigned past UV0 would just be lost, and the
+			// primvar-compatible materials we generate would end up sampling the UV0 data, thinking it was that primvar
+			const int32 MaxNumUVSets = MeshFactoryNode->IsA<UInterchangeGeometryCacheFactoryNode>() ? 1 : USD_PREVIEW_SURFACE_MAX_UV_SETS;
+
+			TMap<FString, int32> PrimvarToUVIndex = CombinePrimvarUVIndices(Pair.Value, MaxNumUVSets, MeshFactoryNode->GetDisplayLabel());
+			for (const TPair<FString, int32>& PrimvarPair : PrimvarToUVIndex)
 			{
-				GeneratePrimvarCompatibleMaterials(MeshPair.Key, MeshPair.Value, NodeContainer, MaterialFactoryNodeUidToInfo);
+				MeshFactoryNode->AddPayloadKeyInt32Attribute(
+					USD::CombinedPrimvarUVIndexAttributePrefix + PrimvarPair.Key,
+					PrimvarPair.Value
+				);
 			}
-			for (const TPair<const UInterchangeMeshNode*, UInterchangeMeshActorFactoryNode*>& ActorPair : MeshNodeToMeshActorFactoryNode)
+
+			MeshFactoryNodeToPrimvarToUVIndex.Add(MeshFactoryNode, MoveTemp(PrimvarToUVIndex));
+		}
+
+		if (!bGenerateCompatibleMaterials)
+		{
+			return;
+		}
+
+		// Build this map to prevent us from reparsing the same material in case multiple meshes are using them
+		TMap<FString, FMaterialPrimvarInfo> MaterialFactoryNodeUidToInfo;
+
+		for (const TPair<UInterchangeMeshFactoryNode*, TMap<FString, int32>>& Pair : MeshFactoryNodeToPrimvarToUVIndex)
+		{
+			GeneratePrimvarCompatibleMaterials(Pair.Value, Pair.Key, NodeContainer, MaterialFactoryNodeUidToInfo);
+		}
+
+		// Component material overrides must be compatible with the UV layout of the mesh asset that the component
+		// actually ends up with, so look that layout up from the assigned mesh factory node
+		for (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode : MeshActorFactoryNodes)
+		{
+			TMap<FString, FString> MaterialDependencies;
+			MeshActorFactoryNode->GetSlotMaterialDependencies(MaterialDependencies);
+			if (MaterialDependencies.Num() == 0)
 			{
-				GeneratePrimvarCompatibleMaterials(ActorPair.Key, ActorPair.Value, NodeContainer, MaterialFactoryNodeUidToInfo);
+				continue;
+			}
+
+			FString MeshFactoryNodeUid;
+			MeshActorFactoryNode->GetCustomInstancedAssetFactoryNodeUid(MeshFactoryNodeUid);
+
+			UInterchangeMeshFactoryNode* AssignedMeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(
+				NodeContainer->GetFactoryNode(MeshFactoryNodeUid)
+			);
+			if (!AssignedMeshFactoryNode)
+			{
+				continue;
+			}
+
+			if (const TMap<FString, int32>* PrimvarToUVIndex = MeshFactoryNodeToPrimvarToUVIndex.Find(AssignedMeshFactoryNode))
+			{
+				GeneratePrimvarCompatibleMaterials(*PrimvarToUVIndex, MeshActorFactoryNode, NodeContainer, MaterialFactoryNodeUidToInfo);
 			}
 		}
 	}

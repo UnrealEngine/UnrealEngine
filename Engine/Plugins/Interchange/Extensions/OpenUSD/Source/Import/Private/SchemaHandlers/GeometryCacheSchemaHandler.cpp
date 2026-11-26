@@ -215,6 +215,8 @@ namespace UE::Interchange::USD
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::SubdivisionLevelAttributeKey}, OptionsCopy.SubdivisionLevel);
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::Primvar::Import}, reinterpret_cast<int32&>(OptionsCopy.ImportPrimvars));
 
+		const TMap<FString, int32> PrimvarToUVIndex = GetCombinedPrimvarToUVIndex(PayloadAttributes);
+
 		if (EInterchangeUsdPrimvar(OptionsCopy.ImportPrimvars) != EInterchangeUsdPrimvar::Standard)
 		{
 			if (int32 PrimvarNumber; PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::Primvar::Number}, PrimvarNumber)
@@ -249,6 +251,7 @@ namespace UE::Interchange::USD
 					PayloadKey.UniqueId,
 					UsdContext,
 					OptionsCopy,
+					PrimvarToUVIndex,
 					MeshPayloadData.MeshDescription,
 					MeshPayloadData.NaniteAssemblyDescription
 				);

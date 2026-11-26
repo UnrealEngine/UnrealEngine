@@ -30,9 +30,20 @@ namespace UE::Interchange::USD
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Prefixes we use to stash some primvar mapping information as custom attributes on mesh / material nodes, so that
-	// the USD Pipeline can produce primvar-compatible materials
+	// the USD Pipeline can produce primvar-compatible materials.
+	//
+	// PrimvarUVIndexAttributePrefix holds the uncapped UV layout of a single Mesh prim on mesh nodes, and which UV
+	// index the material expects to read each primvar from on material nodes.
+	// PrimvarIsTexCoord2fAttributePrefix is set on mesh nodes only, and flags the 'texCoord2f' role primvars, which
+	// always take the lower UV indices
 	inline const FString PrimvarUVIndexAttributePrefix = TEXT("USD_PrimvarUVIndex_");
+	inline const FString PrimvarIsTexCoord2fAttributePrefix = TEXT("USD_PrimvarIsTexCoord2f_");
 	inline const FString ParameterToPrimvarAttributePrefix = TEXT("USD_ParameterPrimvar_");
+
+	// Payload attribute added by the USD Pipeline to mesh factory nodes, describing the single primvar to UV index
+	// assignment that every Mesh prim combined into that mesh asset must use. This is what keeps a given UV index
+	// holding the same primvar over the entirety of a combined mesh
+	inline const FString CombinedPrimvarUVIndexAttributePrefix = TEXT("USD_CombinedPrimvarUVIndex_");
 
 	// Additional suffix we add to the UID of all primvar-compatible materials
 	inline const FString CompatibleMaterialUidSuffix = TEXT("_USD_CompatibleMaterial_");

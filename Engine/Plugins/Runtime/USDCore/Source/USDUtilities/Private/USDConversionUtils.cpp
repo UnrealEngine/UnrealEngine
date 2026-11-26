@@ -984,11 +984,15 @@ TMap<FString, int32> UsdUtils::AssemblePrimvarsIntoPrimvarToUVIndexMap(const TAr
 	return Result;
 }
 
-TMap<FString, int32> UsdUtils::CombinePrimvarsIntoUVSets(const TSet<FString>& AllPrimvars, const TSet<FString>& PreferredPrimvars)
+TMap<FString, int32> UsdUtils::CombinePrimvarsIntoUVSets(const TSet<FString>& AllPrimvars, const TSet<FString>& PreferredPrimvars, int32 MaxNumUVSets)
 {
 	TArray<FString> SortedPrimvars = AllPrimvars.Array();
 
-	// Promote a deterministic primvar-to-UV-index assignment preferring texCoord2f primvars
+	// Promote a deterministic primvar-to-UV-index assignment preferring texCoord2f primvars.
+	// This must match the ordering that GetUVSetPrimvars() uses for a single prim (all the texCoord2f primvars
+	// sorted lexicographically, followed by the plain float2 primvars also sorted lexicographically), or else a
+	// mesh built out of a single prim would get a different UV layout depending on whether it came through here.
+	// That sorts TfTokens, which compare case-sensitively, so we can't use FString's operator< (it ignores case)
 	SortedPrimvars.Sort(
 		[&PreferredPrimvars](const FString& LHS, const FString& RHS)
 		{
@@ -996,17 +1000,18 @@ TMap<FString, int32> UsdUtils::CombinePrimvarsIntoUVSets(const TSet<FString>& Al
 			const bool bRHSPreferred = PreferredPrimvars.Contains(RHS);
 			if (bLHSPreferred == bRHSPreferred)
 			{
-				return LHS < RHS;
+				return LHS.Compare(RHS, ESearchCase::CaseSensitive) < 0;
 			}
 			else
 			{
-				return bLHSPreferred < bRHSPreferred;
+				return bLHSPreferred;
 			}
 		}
 	);
 
-	// We can only have up to USD_PREVIEW_SURFACE_MAX_UV_SETS UV sets
-	SortedPrimvars.SetNum(FMath::Min(SortedPrimvars.Num(), (int32)USD_PREVIEW_SURFACE_MAX_UV_SETS));
+	// We can only have up to USD_PREVIEW_SURFACE_MAX_UV_SETS UV sets, and the caller may be able to hold even fewer
+	const int32 NumUVSets = FMath::Clamp(MaxNumUVSets, 0, (int32)USD_PREVIEW_SURFACE_MAX_UV_SETS);
+	SortedPrimvars.SetNum(FMath::Min(SortedPrimvars.Num(), NumUVSets));
 
 	TMap<FString, int32> PrimvarToUVIndex;
 	PrimvarToUVIndex.Reserve(SortedPrimvars.Num());
@@ -1019,9 +1024,29 @@ TMap<FString, int32> UsdUtils::CombinePrimvarsIntoUVSets(const TSet<FString>& Al
 	return PrimvarToUVIndex;
 }
 
-TMap<FString, int32> UsdUtils::GetPrimvarToUVIndexMap(const pxr::UsdPrim& UsdPrim, int32 MaxNumPrimvars)
+TMap<FString, int32> UsdUtils::GetPrimvarToUVIndexMap(const pxr::UsdPrim& UsdPrim, int32 MaxNumPrimvars, TSet<FString>* OutTexCoord2fPrimvars)
 {
 	TArray<TUsdStore<pxr::UsdGeomPrimvar>> PrimvarsToUse = UsdUtils::GetUVSetPrimvars(UsdPrim, MaxNumPrimvars);
+
+	if (OutTexCoord2fPrimvars)
+	{
+		FScopedUsdAllocs Allocs;
+
+		for (const TUsdStore<pxr::UsdGeomPrimvar>& PrimvarPtr : PrimvarsToUse)
+		{
+			const pxr::UsdGeomPrimvar& Primvar = PrimvarPtr.Get();
+			if (Primvar.GetTypeName().GetRole() != pxr::SdfValueTypeNames->TexCoord2f.GetRole())
+			{
+				continue;
+			}
+
+			FString PrimvarName = UsdToUnreal::ConvertToken(Primvar.GetName());
+			PrimvarName.RemoveFromStart(TEXT("primvars:"));
+
+			OutTexCoord2fPrimvars->Add(MoveTemp(PrimvarName));
+		}
+	}
+
 	return UsdUtils::AssemblePrimvarsIntoPrimvarToUVIndexMap(PrimvarsToUse);
 }
 

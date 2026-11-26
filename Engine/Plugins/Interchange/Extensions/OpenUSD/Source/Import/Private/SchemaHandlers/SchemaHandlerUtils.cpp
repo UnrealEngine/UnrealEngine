@@ -1849,6 +1849,32 @@ namespace UE::Interchange::USD
 		return Hash.ToString();
 	}
 
+	TMap<FString, int32> GetCombinedPrimvarToUVIndex(const UE::Interchange::FAttributeStorage& PayloadAttributes)
+	{
+		using namespace UE::Interchange;
+
+		TArray<FAttributeKey> AttributeKeys;
+		PayloadAttributes.GetAttributeKeys(AttributeKeys);
+
+		TMap<FString, int32> Result;
+		for (const FAttributeKey& AttributeKey : AttributeKeys)
+		{
+			FString PrimvarName = AttributeKey.ToString();
+			if (!PrimvarName.RemoveFromStart(USD::CombinedPrimvarUVIndexAttributePrefix))
+			{
+				continue;
+			}
+
+			int32 UVIndex = INDEX_NONE;
+			if (PayloadAttributes.GetAttribute(AttributeKey, UVIndex) == EAttributeStorageResult::Operation_Success)
+			{
+				Result.Add(MoveTemp(PrimvarName), UVIndex);
+			}
+		}
+
+		return Result;
+	}
+
 	TArray<UE::Interchange::FNaniteAssemblyDescription::FBoneInfluence> CreateBoneInfluences(
 		const TArray<int32>& JointIndices, 
 		const TArray<float>& JointWeights)
@@ -2059,6 +2085,7 @@ namespace UE::Interchange::USD
 		FString PayloadKey,
 		UInterchangeUsdContext& UsdContext,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
+		const TMap<FString, int32>& PrimvarToUVIndex,
 		FMeshDescription& OutMeshDescription,
 		TOptional<UE::Interchange::FNaniteAssemblyDescription>& OutNaniteAssemblyDescription
 	)
@@ -2133,6 +2160,12 @@ namespace UE::Interchange::USD
 		}
 
 		UsdUtils::FUsdPrimMaterialAssignmentInfo TempMaterialInfo;
+
+		// All the Mesh prims combined into a single mesh asset have to lay their primvars out on the same UV indices,
+		// or else a given UV index would hold a different primvar depending on which part of the combined mesh is
+		// sampled. Providing the assignment here also allocates an empty UV set for any primvar of it that this
+		// particular Mesh prim doesn't have
+		TempMaterialInfo.PrimvarToUVIndex = PrimvarToUVIndex;
 
 		bool bSuccess = false;
 		if (bIsPrimitiveShape)
