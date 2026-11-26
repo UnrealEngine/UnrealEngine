@@ -6,6 +6,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Provenance/Settings/SensitiveDataSettings.h"
+#include "ProvenanceLineage/Commands/ProvenanceViewerCommands.h"
 #include "Settings/SensitiveDataSettingsCustomization.h"
 
 namespace UE::AssetProvenanceUI::ModuleDetail
@@ -17,6 +18,8 @@ namespace UE::AssetProvenanceUI
 {
 void FAssetProvenanceUIModule::StartupModule()
 {
+	FProvenanceViewerCommands::Register();
+
 	App = MakeUnique<FUnrealAssetProvenanceApp>(AssetProvenance::IAssetProvenanceModule::Get().GetProvenanceAccess());
 	ProvenanceViewerMenu = MakeUnique<FProvenanceViewerMenuManager>();
 	ProvenanceTestContextMenu = MakeUnique<FProvenanceTestContextMenuManager>();
@@ -41,6 +44,8 @@ void FAssetProvenanceUIModule::ShutdownModule()
 	ProvenanceTestContextMenu.Reset();
 	ProvenanceViewerMenu.Reset();
 	App.Reset();
+
+	FProvenanceViewerCommands::Unregister();
 }
 
 IMPLEMENT_MODULE(FAssetProvenanceUIModule, AssetProvenanceUI)

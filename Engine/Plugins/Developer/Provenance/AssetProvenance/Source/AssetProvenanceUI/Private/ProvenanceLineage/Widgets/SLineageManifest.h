@@ -9,25 +9,36 @@
 namespace UE::AssetProvenanceUI
 {
 class FProvenanceLineageViewModel;
+class FProvenanceNavigationViewModel;
+struct FLineageManifestItem;
 
-/** One manifest of the lineage, collapsed by default. Expanding it lists the manifest's actions. */
+/** One manifest of the lineage. Expanding it lists the manifest's actions. */
 class SLineageManifest : public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SLineageManifest) {}
+	SLATE_BEGIN_ARGS(SLineageManifest)
+		: _InitiallyExpanded(false)
+		{}
+		/** Whether the manifest starts expanded. */
+		SLATE_ARGUMENT(bool, InitiallyExpanded)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<FProvenanceLineageViewModel>& InViewModel, int32 InManifestIndex);
+	/** @param InManifest Read during construction only. */
+	void Construct(
+		const FArguments& InArgs,
+		const FLineageManifestItem& InManifest,
+		const TSharedRef<FProvenanceLineageViewModel>& InViewModel,
+		const TSharedRef<FProvenanceNavigationViewModel>& InNavigationViewModel
+		);
 
 private:
 
 	TSharedPtr<FProvenanceLineageViewModel> ViewModel;
 
-	/** Index into the view model's GetManifests. */
-	int32 ManifestIndex = INDEX_NONE;
+	TSharedPtr<FProvenanceNavigationViewModel> NavigationViewModel;
 
-	TSharedRef<SWidget> MakeHeader() const;
-	TSharedRef<SWidget> MakeBody() const;
+	TSharedRef<SWidget> MakeHeader(const FLineageManifestItem& Manifest) const;
+	TSharedRef<SWidget> MakeBody(const FLineageManifestItem& Manifest) const;
 };
 }

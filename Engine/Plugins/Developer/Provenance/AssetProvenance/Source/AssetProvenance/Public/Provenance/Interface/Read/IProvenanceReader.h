@@ -3,6 +3,8 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Misc/Optional.h"
+#include "Provenance/Data/Generic/ManifestThumbnail.h"
 
 namespace UE::AssetProvenance
 {
@@ -78,6 +80,24 @@ public:
 	 * Owned and invalidated on the same terms as the reader above.
 	 */
 	virtual const IUnrealManifestReader* GetUnrealManifestReader(int32 InIndex) const = 0;
+
+	/**
+	 * @return The index of the manifest the ingredient carries, or INDEX_NONE if it carries none this reader holds or any
+	 * index names nothing.
+	 *
+	 * @param InManifestIndex The manifest whose action names the ingredient.
+	 * @param InActionIndex The action, as indexed by that manifest's readers.
+	 * @param InIngredientIndex Position in GetGenericManifestReader(InManifestIndex)->GetIngredients(InActionIndex).
+	 */
+	virtual int32 GetIngredientManifestIndex(int32 InManifestIndex, int32 InActionIndex, int32 InIngredientIndex) const = 0;
+
+	/**
+	 * @return The image the manifest at InIndex records of the asset, or unset if it records none or there is no such
+	 * manifest. For the version still being built, the image it will be signed with.
+	 *
+	 * Reading one means reading the store it is in, so it is worth asking once and keeping the answer.
+	 */
+	virtual TOptional<FManifestThumbnail> ReadManifestThumbnail(int32 InIndex) const = 0;
 
 	virtual ~IProvenanceReader() = default;
 };

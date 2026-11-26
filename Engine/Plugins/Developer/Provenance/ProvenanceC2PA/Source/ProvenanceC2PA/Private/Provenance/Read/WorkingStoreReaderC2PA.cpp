@@ -5,6 +5,7 @@
 #include "Dom/JsonObject.h"
 #include "LogProvenanceC2PA.h"
 #include "Provenance/Data/AssetDataC2PA.h"
+#include "Provenance/Data/History/ArchivedIngredient.h"
 #include "Provenance/Read/History/HistoryGenericReaderC2PA.h"
 #include "Provenance/Read/History/HistoryUnrealReaderC2PA.h"
 #include "Templates/UnrealTemplate.h"
@@ -12,6 +13,7 @@
 #if WITH_C2PA
 #include "C2pa/KeyConstantsC2PA.h"
 #include "C2pa/Store/WorkingStoreJsonUtils.h"
+#include "Dom/JsonValue.h"
 #include "Provenance/Store/ManifestStoreSourceC2PA.h"
 #include "Provenance/Store/WorkingStoreUtils.h"
 #endif // WITH_C2PA
@@ -19,37 +21,62 @@
 namespace UE::ProvenanceC2PA::WorkingStoreReaderDetail
 {
 #if WITH_C2PA
+/** @return How an ingredient or parent archive held in InArchive is read. InArchive must outlive every reader built over it. */
+static FManifestStoreSourceC2PA MakeArchiveSource(const TArray<uint8>& InArchive)
+{
+	return FManifestStoreSourceC2PA{
+		.Bytes = InArchive,
+		.MediaType = Keys::Standard::ManifestStoreMimeType,
+		// An archive is bound to an empty asset and signed with a generated self-signed certificate, so verifying it
+		// would fail the read rather than tell anybody anything.
+		.bVerify = false };
+}
+
 /**
- * @return Everything the parent archive says came before this asset's current version.
+ * @return Everything an archive holds, its own placeholder claim included.
  *
  * An ingredient archive reads back as a store holding two things: the manifest of the version it describes, together
  * with everything behind that, and a placeholder claim of the archive's own. The placeholder is what the archive was
  * bound to when it was written - an empty asset, signed with a generated certificate - and it says nothing about
  * anything. It is the store's *active* manifest, which is why it cannot simply be reported alongside the rest.
+ *
+ * @param InArchive Must outlive every reader the result holds.
  */
-static FReadManifestsC2PA ReadChain(const TArray<uint8>& InParentArchive)
+static FReadManifestsC2PA ReadChain(const TArray<uint8>& InArchive)
 {
-	if (InParentArchive.IsEmpty())
+	if (InArchive.IsEmpty())
 	{
 		return FReadManifestsC2PA();
 	}
 
-	const FManifestStoreSourceC2PA Source{
-		.Bytes = InParentArchive,
-		.MediaType = Keys::Standard::ManifestStoreMimeType,
-		// An archive is bound to an empty asset and signed with a generated self-signed certificate, so verifying it
-		// would fail the read rather than tell anybody anything.
-		.bVerify = false };
-
+	const FManifestStoreSourceC2PA Source = MakeArchiveSource(InArchive);
 	const TSharedPtr<FJsonObject> Store = WorkingStoreUtils::ReadStore(Source);
 	if (!Store)
 	{
 		return FReadManifestsC2PA();
 	}
 
-	// Returned with the placeholder still in it. Dropping it is a separate step because what it says has to be read first,
-	// and doing both here once let the read run against indices the drop had already invalidated.
+	// Returned with the placeholder still in it. Dropping it is a separate step because what it says has to be read first.
 	return ReadManifests::BuildManifests(Store, Source);
+}
+
+/** @return The archive's placeholder claim, or null if InChainWithPlaceholder holds none. */
+static TSharedPtr<FJsonObject> FindPlaceholder(const FReadManifestsC2PA& InChainWithPlaceholder)
+{
+	if (!InChainWithPlaceholder.Labels.IsValidIndex(InChainWithPlaceholder.ActiveIndex) || !InChainWithPlaceholder.Store)
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<FJsonObject>* AllManifests = nullptr;
+	const TSharedPtr<FJsonObject>* Placeholder = nullptr;
+	if (!InChainWithPlaceholder.Store->TryGetObjectField(TEXT("manifests"), AllManifests)
+		|| !(*AllManifests)->TryGetObjectField(InChainWithPlaceholder.Labels[InChainWithPlaceholder.ActiveIndex], Placeholder))
+	{
+		return nullptr;
+	}
+
+	return *Placeholder;
 }
 
 /**
@@ -60,92 +87,215 @@ static FReadManifestsC2PA ReadChain(const TArray<uint8>& InParentArchive)
  */
 static FString FindParentOfRecorded(const FReadManifestsC2PA& InChainWithPlaceholder)
 {
-	if (!InChainWithPlaceholder.Labels.IsValidIndex(InChainWithPlaceholder.ActiveIndex) || !InChainWithPlaceholder.Store)
-	{
-		return FString();
-	}
-
-	const TSharedPtr<FJsonObject>* AllManifests = nullptr;
-	const TSharedPtr<FJsonObject>* Placeholder = nullptr;
-	if (!InChainWithPlaceholder.Store->TryGetObjectField(TEXT("manifests"), AllManifests)
-		|| !(*AllManifests)->TryGetObjectField(InChainWithPlaceholder.Labels[InChainWithPlaceholder.ActiveIndex], Placeholder))
-	{
-		return FString();
-	}
-
-	return ReadManifests::FindParentManifestLabel(**Placeholder);
-}
-
-/** @return Where the manifest at InOldIndex sits once the one at InDroppedIndex is gone, or INDEX_NONE if it was it. */
-static int32 ShiftPastDropped(int32 InOldIndex, int32 InDroppedIndex)
-{
-	if (InOldIndex == INDEX_NONE || InOldIndex == InDroppedIndex)
-	{
-		return INDEX_NONE;
-	}
-
-	return InOldIndex < InDroppedIndex ? InOldIndex : InOldIndex - 1;
+	const TSharedPtr<FJsonObject> Placeholder = FindPlaceholder(InChainWithPlaceholder);
+	return Placeholder ? ReadManifests::FindParentManifestLabel(*Placeholder) : FString();
 }
 
 /**
- * Removes the archive's own placeholder claim, leaving every parent link pointing where it did.
+ * @return The label of the manifest the archived ingredient carries, or empty if it carries none.
  *
- * The links have to move with the entries rather than be shifted by a fixed amount afterwards: a manifest whose parent
- * sat after the placeholder would otherwise end up naming its neighbour.
+ * Read off the placeholder's ingredient, whatever its relationship. Has to run before the placeholder is dropped.
  */
-static void DropPlaceholderClaim(FReadManifestsC2PA& InOutChain)
+static FString FindArchivedManifestLabel(const FReadManifestsC2PA& InChainWithPlaceholder)
 {
-	const int32 Dropped = InOutChain.ActiveIndex;
-	if (!InOutChain.Labels.IsValidIndex(Dropped))
+	const TSharedPtr<FJsonObject> Placeholder = FindPlaceholder(InChainWithPlaceholder);
+	const TArray<TSharedPtr<FJsonValue>>* Ingredients = nullptr;
+	if (!Placeholder || !Placeholder->TryGetArrayField(TEXT("ingredients"), Ingredients))
 	{
-		return;
+		return FString();
 	}
 
-	for (int32& ParentIndex : InOutChain.ParentIndices)
+	for (const TSharedPtr<FJsonValue>& Ingredient : *Ingredients)
 	{
-		ParentIndex = ShiftPastDropped(ParentIndex, Dropped);
+		const TSharedPtr<FJsonObject>* IngredientObject = nullptr;
+		FString Label;
+		if (Ingredient && Ingredient->TryGetObject(IngredientObject) && (*IngredientObject)->TryGetStringField(TEXT("active_manifest"), Label))
+		{
+			return Label;
+		}
 	}
 
-	InOutChain.GenericReaders.RemoveAt(Dropped);
-	InOutChain.UnrealReaders.RemoveAt(Dropped);
-	InOutChain.Labels.RemoveAt(Dropped);
-	InOutChain.ParentIndices.RemoveAt(Dropped);
+	return FString();
+}
 
-	// Nothing in the chain is current any more: the version that is has not been signed and is not in here.
-	InOutChain.ActiveIndex = INDEX_NONE;
+/**
+ * @return InIngredient's archive as read before, if InPrevious holds it with the same bytes, or else read now from a copy.
+ *
+ * Copied because the history's ingredients move whenever one is recorded, and the readers would be left pointing at nothing.
+ */
+static FParsedIngredientArchiveC2PA ParseIngredientArchive(
+	const FArchivedIngredient& InIngredient, const TArray<FParsedIngredientArchiveC2PA>& InPrevious
+	)
+{
+	const FParsedIngredientArchiveC2PA* const Previous = InPrevious.FindByPredicate([&InIngredient](const FParsedIngredientArchiveC2PA& InCandidate)
+	{
+		return InCandidate.Id.Equals(InIngredient.ID, ESearchCase::CaseSensitive)
+			&& InCandidate.Bytes->Num() == InIngredient.Archive.Num()
+			&& FMemory::Memcmp(InCandidate.Bytes->GetData(), InIngredient.Archive.GetData(), InIngredient.Archive.Num()) == 0;
+	});
+	if (Previous)
+	{
+		return *Previous;
+	}
+
+	FParsedIngredientArchiveC2PA Parsed{ InIngredient.ID, MakeShared<TArray<uint8>>(InIngredient.Archive), nullptr };
+	if (!Parsed.Bytes->IsEmpty())
+	{
+		Parsed.Store = WorkingStoreUtils::ReadStore(MakeArchiveSource(*Parsed.Bytes));
+	}
+
+	return Parsed;
+}
+
+/**
+ * @return The manifests InParsed holds, without its placeholder. The result keeps InParsed's bytes alive.
+ * @param OutArchivedLabel The label of the manifest the archived ingredient carries, or empty if it carries none.
+ */
+static FReadManifestsC2PA ReadIngredientChain(const FParsedIngredientArchiveC2PA& InParsed, FString& OutArchivedLabel)
+{
+	OutArchivedLabel.Reset();
+	if (!InParsed.Store)
+	{
+		return FReadManifestsC2PA();
+	}
+
+	FReadManifestsC2PA Chain = ReadManifests::BuildManifests(InParsed.Store, MakeArchiveSource(*InParsed.Bytes));
+	Chain.OwnedBytes.Add(InParsed.Bytes);
+	OutArchivedLabel = FindArchivedManifestLabel(Chain);
+	ReadManifests::RemoveManifestAt(Chain, Chain.ActiveIndex);
+	return Chain;
 }
 #endif // WITH_C2PA
+
+/** @return The index of the ingredient in InIngredients whose ID is InId, compared case sensitively, or INDEX_NONE. */
+static int32 FindArchivedIngredientIndex(const TArray<FArchivedIngredient>& InIngredients, const FString& InId)
+{
+	return InIngredients.IndexOfByPredicate([&InId](const FArchivedIngredient& InCandidate)
+	{
+		return InCandidate.ID.Equals(InId, ESearchCase::CaseSensitive);
+	});
+}
+
+/**
+ * @return For each action InReader presents, the label of the manifest each ingredient carries, in GetIngredients order.
+ * @param InArchivedLabels The label each of InIngredients carries, in the same order.
+ */
+static TArray<TArray<FString>> MakeRecordedIngredientManifestLabels(
+	const FHistoryGenericReaderC2PA& InReader,
+	const TArray<FArchivedIngredient>& InIngredients,
+	const TArray<FString>& InArchivedLabels,
+	const FString& InParentLabel
+	)
+{
+	const int32 NumActions = InReader.NumActions();
+
+	TArray<TArray<FString>> PerAction;
+	PerAction.Reserve(NumActions);
+	for (int32 ActionIndex = 0; ActionIndex < NumActions; ++ActionIndex)
+	{
+		TArray<FString>& Labels = PerAction.AddDefaulted_GetRef();
+		for (const FHistoryIngredientSlotC2PA& Slot : InReader.GetIngredientSlots(ActionIndex))
+		{
+			switch (Slot.Kind)
+			{
+			case EHistoryIngredientSlotKindC2PA::Parent:
+				Labels.Add(InParentLabel);
+				break;
+			case EHistoryIngredientSlotKindC2PA::Archived:
+			{
+				const int32 IngredientIndex = FindArchivedIngredientIndex(InIngredients, Slot.Id);
+				Labels.Add(InArchivedLabels.IsValidIndex(IngredientIndex) ? InArchivedLabels[IngredientIndex] : FString());
+				break;
+			}
+			case EHistoryIngredientSlotKindC2PA::Prompt:
+			default:
+				Labels.Add(FString());
+				break;
+			}
+		}
+	}
+
+	return PerAction;
+}
 }
 
 namespace UE::ProvenanceC2PA
 {
-FWorkingStoreReaderC2PA::FWorkingStoreReaderC2PA(FAssetDataC2PA& InAssetData, TAttribute<FEngineIdentitySettings> InEngineIdentitySettings)
+FWorkingStoreReaderC2PA::FWorkingStoreReaderC2PA(
+	FAssetDataC2PA& InAssetData,
+	TAttribute<FEngineIdentitySettings> InEngineIdentitySettings,
+	TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings
+	)
 	: FManifestStoreReaderC2PA(FReadManifestsC2PA())
 	, AssetData(InAssetData)
 	, EngineIdentitySettings(MoveTemp(InEngineIdentitySettings))
+	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
 {
+}
+
+TOptional<AssetProvenance::FManifestThumbnail> FWorkingStoreReaderC2PA::ReadManifestThumbnail(int32 InIndex) const
+{
+	RefreshManifests();
+	if (InIndex == INDEX_NONE || InIndex != Manifests.ActiveIndex)
+	{
+		return FManifestStoreReaderC2PA::ReadManifestThumbnail(InIndex);
+	}
+
+	// What signing builds the claim thumbnail from. @see ManifestFromHistory
+	const FManifestMetaData& MetaData = AssetData.History.MetaData;
+	if (MetaData.Thumbnail.IsEmpty() || !ThumbnailSettings.Get().bAllowThumbnails)
+	{
+		return {};
+	}
+
+	return AssetProvenance::FManifestThumbnail{ MetaData.Thumbnail, MetaData.ThumbnailMimeType };
 }
 
 void FWorkingStoreReaderC2PA::RefreshManifests() const
 {
-	const int32 ActionCount = AssetData.History.Actions.Num();
+	const FManifestHistory& History = AssetData.History;
+	const int32 ActionCount = History.Actions.Num();
+	const int32 IngredientCount = History.Ingredients.Num();
 	const int32 ParentArchiveSize = AssetData.ParentIngredientArchive.Num();
-	if (ActionCount == ReadActionCount && ParentArchiveSize == ReadParentArchiveSize)
+	if (ActionCount == ReadActionCount
+		&& IngredientCount == ReadIngredientCount
+		&& ParentArchiveSize == ReadParentArchiveSize
+		&& History.Version == ReadHistoryVersion)
 	{
 		return;
 	}
 
 	ReadActionCount = ActionCount;
+	ReadIngredientCount = IngredientCount;
 	ReadParentArchiveSize = ParentArchiveSize;
+	ReadHistoryVersion = History.Version;
 
 	const bool bHasParent = !AssetData.ParentIngredientArchive.IsEmpty();
 
+	// Parallel to History.Ingredients: the label of the manifest each one carries.
+	TArray<FString> ArchivedLabels;
+	ArchivedLabels.SetNum(IngredientCount);
+
 #if WITH_C2PA
-	// Three steps, and the order is load-bearing: the placeholder claim is the only thing that says which manifest in the
-	// archive is the newest, so it is read before it is dropped.
+	// The order is load-bearing: the placeholder claim is the only thing that says which manifest in the archive is the
+	// newest, so it is read before it is dropped.
 	FReadManifestsC2PA Chain = WorkingStoreReaderDetail::ReadChain(AssetData.ParentIngredientArchive);
 	const FString ParentLabel = WorkingStoreReaderDetail::FindParentOfRecorded(Chain);
-	WorkingStoreReaderDetail::DropPlaceholderClaim(Chain);
+	ReadManifests::RemoveManifestAt(Chain, Chain.ActiveIndex);
+
+	TArray<FParsedIngredientArchiveC2PA> Parsed;
+	Parsed.Reserve(IngredientCount);
+	TArray<FReadManifestsC2PA> IngredientChains;
+	IngredientChains.Reserve(IngredientCount);
+	for (int32 IngredientIndex = 0; IngredientIndex < IngredientCount; ++IngredientIndex)
+	{
+		const FParsedIngredientArchiveC2PA& Archive = Parsed.Add_GetRef(
+			WorkingStoreReaderDetail::ParseIngredientArchive(History.Ingredients[IngredientIndex], ParsedIngredientArchives));
+		IngredientChains.Add(WorkingStoreReaderDetail::ReadIngredientChain(Archive, ArchivedLabels[IngredientIndex]));
+	}
+
+	// Only what the history still records, so an ingredient dropped by a signature is not kept alive.
+	ParsedIngredientArchives = MoveTemp(Parsed);
 #else
 	FReadManifestsC2PA Chain;
 	const FString ParentLabel;
@@ -158,28 +308,32 @@ void FWorkingStoreReaderC2PA::RefreshManifests() const
 
 	// The version being recorded goes first, so it holds a stable index whatever the chain behind it turns out to be. It
 	// is also the active one by definition - the whole difference between reading an asset and reading a file.
-	Built.GenericReaders.Add(MakeUnique<FHistoryGenericReaderC2PA>(AssetData.History, bHasParent));
-	Built.UnrealReaders.Add(MakeUnique<FHistoryUnrealReaderC2PA>(AssetData.History, bHasParent, EngineIdentitySettings));
-
-	// No label: a manifest is given one when a claim is built for it, and nothing has been built for this one.
-	Built.Labels.Add(FString());
-	Built.ParentIndices.Add(INDEX_NONE);
+	TUniquePtr<FHistoryGenericReaderC2PA> RecordedReader = MakeUnique<FHistoryGenericReaderC2PA>(History, bHasParent);
+	TArray<TArray<FString>> RecordedIngredientLabels = WorkingStoreReaderDetail::MakeRecordedIngredientManifestLabels(
+		*RecordedReader, History.Ingredients, ArchivedLabels, ParentLabel
+		);
+	ReadManifests::AddUnstoredManifest(
+		Built,
+		MoveTemp(RecordedReader),
+		MakeUnique<FHistoryUnrealReaderC2PA>(History, bHasParent, EngineIdentitySettings),
+		ParentLabel,
+		MoveTemp(RecordedIngredientLabels)
+		);
 	Built.ActiveIndex = 0;
 
-	Built.Store = MoveTemp(Chain.Store);
-	for (int32 Index = 0; Index < Chain.GenericReaders.Num(); ++Index)
+	Built.Store = Chain.Store;
+	ReadManifests::AppendNewManifests(Built, MoveTemp(Chain));
+
+#if WITH_C2PA
+	// After the chain, so a manifest reached both ways keeps the index the chain gives it.
+	for (FReadManifestsC2PA& IngredientChain : IngredientChains)
 	{
-		Built.GenericReaders.Add(MoveTemp(Chain.GenericReaders[Index]));
-		Built.UnrealReaders.Add(MoveTemp(Chain.UnrealReaders[Index]));
-		Built.Labels.Add(Chain.Labels[Index]);
-
-		// Shifted by the one inserted in front. The links were already corrected for the dropped placeholder, so this is
-		// the only adjustment left.
-		Built.ParentIndices.Add(Chain.ParentIndices[Index] == INDEX_NONE ? INDEX_NONE : Chain.ParentIndices[Index] + 1);
+		ReadManifests::AppendNewManifests(Built, MoveTemp(IngredientChain));
 	}
+#endif
 
-	// Resolved against the finished list, so it counts the version inserted in front like every other index does.
-	Built.ParentIndices[0] = ReadManifests::FindManifestIndex(Built.Labels, ParentLabel);
+	// Against the finished list, so every link counts the version inserted in front like every other index does.
+	ReadManifests::ResolveParentIndices(Built);
 
 	Manifests = MoveTemp(Built);
 }

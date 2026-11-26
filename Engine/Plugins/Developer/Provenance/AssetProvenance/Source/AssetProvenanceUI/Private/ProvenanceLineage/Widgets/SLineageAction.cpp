@@ -2,13 +2,27 @@
 
 #include "ProvenanceLineage/Widgets/SLineageAction.h"
 
+#include "Internationalization/Internationalization.h"
 #include "ProvenanceLineage/ViewModels/LineageActionItem.h"
+#include "ProvenanceLineage/ViewModels/Navigation/ProvenanceNavigationViewModel.h"
+#include "ProvenanceLineage/ViewModels/ProvenanceLineageViewModel.h"
+#include "ProvenanceLineage/Widgets/SLineageIngredient.h"
 #include "ProvenanceLineage/Widgets/Utils/SRelativeTime.h"
 #include "ProvenanceStyle.h"
+#include "Input/Events.h"
+#include "InputCoreTypes.h"
+#include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateTypes.h"
+#include "Styling/StyleDefaults.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "ProvenanceLineage"
 
 namespace UE::AssetProvenanceUI::SLineageActionDetail
 {
@@ -35,6 +49,10 @@ static TSharedRef<SWidget> MakeNumberBadge(const FProvenanceStyle& InStyle, cons
 /** Fixed width, so the details of all actions start at the same position. */
 static TSharedRef<SWidget> MakeSummary(const FProvenanceStyle& InStyle, const FLineageActionItem& InAction)
 {
+	const FText IngredientCount = FText::Format(
+		LOCTEXT("IngredientCount", "{0} {0}|plural(one=ingredient,other=ingredients)"), InAction.Ingredients.Num()
+		);
+
 	return SNew(SBox)
 		.WidthOverride(InStyle.GetFloat("ProvenanceLineage.Action.SummaryWidth"))
 		[
@@ -70,6 +88,15 @@ static TSharedRef<SWidget> MakeSummary(const FProvenanceStyle& InStyle, const FL
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.Visibility(InAction.ModelName.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
 			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(STextBlock)
+				.Text(IngredientCount)
+				.ColorAndOpacity(InStyle.GetSlateColor("SubduedText.Color"))
+				.Visibility(InAction.Ingredients.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+			]
 		];
 }
 
@@ -84,16 +111,92 @@ static TSharedRef<SWidget> MakeTime(const FProvenanceStyle& InStyle, const FLine
 			.TimeUtc(InAction.TimeUtc)
 		];
 }
+
+/** The number badge, summary, detail and time in one row. */
+static TSharedRef<SWidget> MakeRow(const FProvenanceStyle& InStyle, const FLineageActionItem& InAction)
+{
+	const FMargin ColumnPadding = InStyle.GetMargin("ProvenanceLineage.Action.ColumnPadding");
+
+	return SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(ColumnPadding)
+		[
+			MakeNumberBadge(InStyle, InAction)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(ColumnPadding)
+		[
+			MakeSummary(InStyle, InAction)
+		]
+
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(InAction.Detail)
+			.ToolTipText(InAction.DetailTooltip)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Top)
+		.Padding(InStyle.GetMargin("ProvenanceLineage.Action.TimePadding"))
+		[
+			MakeTime(InStyle, InAction)
+		];
+}
 }
 
 namespace UE::AssetProvenanceUI
 {
-void SLineageAction::Construct(const FArguments& InArgs, const FLineageActionItem& InAction)
+void SLineageAction::Construct(
+	const FArguments& InArgs,
+	const FLineageActionItem& InAction,
+	const TSharedRef<FProvenanceLineageViewModel>& InLineageViewModel,
+	const TSharedRef<FProvenanceNavigationViewModel>& InNavigationViewModel
+	)
 {
 	using namespace SLineageActionDetail;
 
+	LineageViewModel = InLineageViewModel;
+	NavigationViewModel = InNavigationViewModel;
+	Ingredients = InAction.Ingredients;
+
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
-	const FMargin ColumnPadding = Style.GetMargin("ProvenanceLineage.Action.ColumnPadding");
+	const float ExpanderWidth = Style.GetFloat("ProvenanceLineage.Action.ExpanderWidth");
+
+	// Takes the expander's place when there is nothing to expand, so the badges of all actions line up.
+	const TSharedRef<SWidget> Expander = Ingredients.IsEmpty()
+		? StaticCastSharedRef<SWidget>(SNew(SBox).WidthOverride(ExpanderWidth))
+		: StaticCastSharedRef<SWidget>(
+			SNew(SBox)
+			.WidthOverride(ExpanderWidth)
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Top)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "NoBorder")
+				.ContentPadding(FMargin(0.0f))
+				.ToolTipText(this, &SLineageAction::GetExpanderTooltip)
+				.OnClicked(this, &SLineageAction::OnExpanderClicked)
+				[
+					SNew(SImage)
+					.Image(this, &SLineageAction::GetExpanderImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]);
+
+	// Indents the ingredients to where the summary starts.
+	const float IngredientIndent = ExpanderWidth
+		+ Style.GetFloat("ProvenanceLineage.Action.NumberWidth")
+		+ Style.GetMargin("ProvenanceLineage.Action.ColumnPadding").Right;
+	const FMargin IngredientListPadding = Style.GetMargin("ProvenanceLineage.Action.IngredientListPadding");
 
 	ChildSlot
 	[
@@ -101,40 +204,103 @@ void SLineageAction::Construct(const FArguments& InArgs, const FLineageActionIte
 		.BorderImage(Style.GetBrush("ProvenanceLineage.Action.Border"))
 		.Padding(Style.GetMargin("ProvenanceLineage.Action.BorderPadding"))
 		[
-			SNew(SHorizontalBox)
+			SNew(SVerticalBox)
 
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(ColumnPadding)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				MakeNumberBadge(Style, InAction)
+				SNew(SBorder)
+				.BorderImage(FStyleDefaults::GetNoBrush())
+				.Padding(0.0f)
+				.OnMouseButtonDown(this, &SLineageAction::OnHeaderMouseButtonDown)
+				// The second press of a quick double click arrives as a double click.
+				.OnMouseDoubleClick(this, &SLineageAction::OnHeaderMouseButtonDown)
+				[
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						Expander
+					]
+
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					[
+						MakeRow(Style, InAction)
+					]
+				]
 			]
 
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(ColumnPadding)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(FMargin(IngredientIndent, IngredientListPadding.Top, IngredientListPadding.Right, IngredientListPadding.Bottom))
 			[
-				MakeSummary(Style, InAction)
-			]
-
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(InAction.Detail)
-				.ToolTipText(InAction.DetailTooltip)
-				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Top)
-			.Padding(Style.GetMargin("ProvenanceLineage.Action.TimePadding"))
-			[
-				MakeTime(Style, InAction)
+				SAssignNew(IngredientList, SVerticalBox)
+				.Visibility(this, &SLineageAction::GetIngredientListVisibility)
 			]
 		]
 	];
 }
+
+const FSlateBrush* SLineageAction::GetExpanderImage() const
+{
+	const FExpandableAreaStyle& ExpanderStyle = FCoreStyle::Get().GetWidgetStyle<FExpandableAreaStyle>("ExpandableArea");
+	return bIsExpanded ? &ExpanderStyle.ExpandedImage : &ExpanderStyle.CollapsedImage;
 }
+
+FText SLineageAction::GetExpanderTooltip() const
+{
+	return bIsExpanded
+		? LOCTEXT("HideIngredientsTooltip", "Hide the ingredients of this action.")
+		: FText::Format(
+			LOCTEXT("ShowIngredientsTooltip", "Show the {0} {0}|plural(one=ingredient,other=ingredients) of this action."), Ingredients.Num()
+			);
+}
+
+EVisibility SLineageAction::GetIngredientListVisibility() const
+{
+	return bIsExpanded ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FReply SLineageAction::OnExpanderClicked()
+{
+	ToggleExpansion();
+	return FReply::Handled();
+}
+
+FReply SLineageAction::OnHeaderMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (Ingredients.IsEmpty() || InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	ToggleExpansion();
+	return FReply::Handled();
+}
+
+void SLineageAction::ToggleExpansion()
+{
+	bIsExpanded = !bIsExpanded;
+	if (!bIsExpanded || bHasBuiltIngredients || !IngredientList)
+	{
+		return;
+	}
+
+	bHasBuiltIngredients = true;
+
+	const FProvenanceStyle& Style = FProvenanceStyle::Get();
+	for (const FLineageIngredientItem& Ingredient : Ingredients)
+	{
+		IngredientList->AddSlot()
+		.AutoHeight()
+		.Padding(Style.GetMargin("ProvenanceLineage.Action.IngredientPadding"))
+		[
+			SNew(SLineageIngredient, Ingredient, LineageViewModel.ToSharedRef(), NavigationViewModel.ToSharedRef())
+		];
+	}
+}
+}
+
+#undef LOCTEXT_NAMESPACE

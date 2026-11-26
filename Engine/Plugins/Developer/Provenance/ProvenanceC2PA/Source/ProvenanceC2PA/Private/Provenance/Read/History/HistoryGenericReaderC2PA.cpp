@@ -127,6 +127,31 @@ bool FHistoryGenericReaderC2PA::IsActionByAI(int32 InIndex) const
 
 TArray<AssetProvenance::FGenericIngredientData> FHistoryGenericReaderC2PA::GetIngredients(int32 InIndex) const
 {
+	const TArray<FHistoryIngredientSlotC2PA> Slots = GetIngredientSlots(InIndex);
+
+	TArray<AssetProvenance::FGenericIngredientData> Ingredients;
+	Ingredients.Reserve(Slots.Num());
+	for (const FHistoryIngredientSlotC2PA& Slot : Slots)
+	{
+		if (Slot.Kind == EHistoryIngredientSlotKindC2PA::Archived)
+		{
+			Ingredients.Add(HistoryGenericReaderDetail::MakeGenericIngredient(History, Slot.Id, Slot.Relationship));
+			continue;
+		}
+
+		AssetProvenance::FGenericIngredientData Data;
+		Data.Relationship = Slot.Relationship;
+		Data.bIsPrompt = Slot.Kind == EHistoryIngredientSlotKindC2PA::Prompt;
+		Ingredients.Add(MoveTemp(Data));
+	}
+
+	return Ingredients;
+}
+
+TArray<FHistoryIngredientSlotC2PA> FHistoryGenericReaderC2PA::GetIngredientSlots(int32 InIndex) const
+{
+	using namespace AssetProvenance;
+
 	if (!PresentedActions.IsValidIndex(InIndex))
 	{
 		return {};
@@ -138,22 +163,19 @@ TArray<AssetProvenance::FGenericIngredientData> FHistoryGenericReaderC2PA::GetIn
 	const FRecordedAction* const Action = HistoryGenericReaderDetail::FindRecordedAction(History, PresentedActions, InIndex);
 	if (!Action)
 	{
-		AssetProvenance::FGenericIngredientData Parent;
-		Parent.Relationship = AssetProvenance::EIngredientRelationship::ParentOf;
-		return { Parent };
+		return { FHistoryIngredientSlotC2PA{ EHistoryIngredientSlotKindC2PA::Parent, FString(), EIngredientRelationship::ParentOf } };
 	}
 
 	if (const FPlacementDetails* const Placement = Action->Details.GetPtr<FPlacementDetails>())
 	{
-		TArray<AssetProvenance::FGenericIngredientData> Ingredients;
-		Ingredients.Reserve(Placement->IngredientIds.Num());
+		TArray<FHistoryIngredientSlotC2PA> Slots;
+		Slots.Reserve(Placement->IngredientIds.Num());
 		for (const FString& Id : Placement->IngredientIds)
 		{
-			Ingredients.Add(HistoryGenericReaderDetail::MakeGenericIngredient(
-				History, Id, AssetProvenance::EIngredientRelationship::ComponentOf));
+			Slots.Add(FHistoryIngredientSlotC2PA{ EHistoryIngredientSlotKindC2PA::Archived, Id, EIngredientRelationship::ComponentOf });
 		}
 
-		return Ingredients;
+		return Slots;
 	}
 
 	// A generative action's inputs, and its prompt among them. The prompt is an ingredient of the manifest like any other,
@@ -176,24 +198,21 @@ TArray<AssetProvenance::FGenericIngredientData> FHistoryGenericReaderC2PA::GetIn
 		return {};
 	}
 
-	TArray<AssetProvenance::FGenericIngredientData> Ingredients;
-	Ingredients.Reserve(InputIds->Num() + 1);
+	TArray<FHistoryIngredientSlotC2PA> Slots;
+	Slots.Reserve(InputIds->Num() + 1);
 
 	// Ahead of the inputs, matching the order the manifest names them in.
 	if (bHasPrompt)
 	{
-		AssetProvenance::FGenericIngredientData Prompt;
-		Prompt.Relationship = AssetProvenance::EIngredientRelationship::InputTo;
-		Ingredients.Add(Prompt);
+		Slots.Add(FHistoryIngredientSlotC2PA{ EHistoryIngredientSlotKindC2PA::Prompt, FString(), EIngredientRelationship::InputTo });
 	}
 
 	for (const FString& Id : *InputIds)
 	{
-		Ingredients.Add(HistoryGenericReaderDetail::MakeGenericIngredient(
-			History, Id, AssetProvenance::EIngredientRelationship::InputTo));
+		Slots.Add(FHistoryIngredientSlotC2PA{ EHistoryIngredientSlotKindC2PA::Archived, Id, EIngredientRelationship::InputTo });
 	}
 
-	return Ingredients;
+	return Slots;
 }
 
 TOptional<AssetProvenance::ECreationSourceType> FHistoryGenericReaderC2PA::GetCreationType(int32 InIndex) const

@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Internationalization/Text.h"
 #include "Misc/DateTime.h"
 #include "Misc/Optional.h"
+#include "ProvenanceLineage/ViewModels/LineageIngredientItem.h"
 
 namespace UE::AssetProvenanceUI
 {
@@ -32,5 +34,8 @@ struct FLineageActionItem
 	FText DetailTooltip;
 
 	TOptional<FDateTime> TimeUtc;
+
+	/** What the action names as its ingredients, except the version it continues and its prompt. Empty hides the expander. */
+	TArray<FLineageIngredientItem> Ingredients;
 };
 }
