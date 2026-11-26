@@ -34,6 +34,7 @@ public class EntityStreaming : ModuleRules
 				new string[] {
 					"Component",
 					"MeshMergeUtilities",
+					"Cooker",
 					"UnrealEd"
 				});
 

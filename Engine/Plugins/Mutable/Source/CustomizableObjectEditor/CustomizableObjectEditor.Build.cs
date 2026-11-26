@@ -36,6 +36,7 @@ public class CustomizableObjectEditor : ModuleRules
 				"ApplicationCore",
 				"RenderCore",
 				"RHI",
+				"Cooker",
 				"UnrealEd",
 				"TargetPlatform",
 				"RawMesh",

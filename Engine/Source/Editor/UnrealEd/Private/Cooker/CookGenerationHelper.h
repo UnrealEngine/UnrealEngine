@@ -10,6 +10,7 @@
 #include "Containers/UnrealString.h"
 #include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookPackageData.h"
+#include "Cooker/CookPopulateContextData.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"
 #include "CookPackageSplitter.h"
@@ -30,23 +31,6 @@ class UCookOnTheFlyServer;
 namespace UE::Cook { class FCookGCDiagnosticContext; }
 namespace UE::Cook { struct FGenerationHelper; }
 namespace UE::EditorDomain { struct FPackageDigest; }
-
-namespace UE::Cook::CookPackageSplitter
-{
-
-/** Data necessary to support the ICookPackageSplitter::FPopulateContext interface. */
-struct FPopulateContextData
-{
-	TArray<UPackage*> KeepReferencedPackages;
-	TArray<UObject*> ObjectsToMove;
-	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
-	TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate> GeneratedPackages;
-	UPackage* OwnerPackage = nullptr;
-	UObject* OwnerObject = nullptr;
-	const ICookPackageSplitter::FGeneratedPackageForPopulate* TargetGeneratedPackage = nullptr;
-};
-
-} // namespace UE::Cook::CookPackageSplitter::Private
 
 namespace UE::Cook
 {

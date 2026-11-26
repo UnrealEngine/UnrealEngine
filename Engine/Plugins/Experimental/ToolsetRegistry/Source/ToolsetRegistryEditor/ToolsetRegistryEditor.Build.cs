@@ -61,6 +61,7 @@ public class ToolsetRegistryEditor : ModuleRules
 				"SubobjectDataInterface",
 				"ToolsetCore",
 				"ToolsetRegistryEngine",
+				"Cooker",
 				"UnrealEd",
 			}
 			);

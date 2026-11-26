@@ -27,6 +27,8 @@ template <typename FuncType> class TFunctionRef;
 namespace UE::Cook { class FCookDependency; }
 namespace UE::Cook::CookPackageSplitter { struct FPopulateContextData; }
 
+#define UE_API COOKER_API
+
 /**
  * This class is used for packages that need to be split into multiple runtime packages.
  * It provides the instructions to the cooker for how to split the package.
@@ -248,12 +250,12 @@ public:
 	struct FPopulateContext
 	{
 	public:
-		explicit FPopulateContext(UE::Cook::CookPackageSplitter::FPopulateContextData& InData);
+		UE_API explicit FPopulateContext(UE::Cook::CookPackageSplitter::FPopulateContextData& InData);
 
 		/** The generator package being split. */
-		UNREALED_API UPackage* GetOwnerPackage() const;
+		UE_API UPackage* GetOwnerPackage() const;
 		/** The SplitDataClass instance that this CookPackageSplitter instance was created for. */
-		UNREALED_API UObject* GetOwnerObject() const;
+		UE_API UObject* GetOwnerObject() const;
 		/**
 		 * Placeholder UPackage and relative path information for all packages that will be generated.
 		 * 
@@ -261,20 +263,20 @@ public:
 		 * This function is only available in calls on the generator package. It returns an empty array during calls to
 		 * generated packages.
 		 */
-		UNREALED_API TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate>& GetGeneratedPackages();
+		UE_API TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate>& GetGeneratedPackages();
 
 		/**
 		 * Returns true during calls on the generator package (e.g. PopulateGeneratorPackage). Returns false during
 		 * calls on the generated packages (e.g. PopulateGeneratedPackage).
 		 */
-		UNREALED_API bool IsCalledOnGenerator() const;
+		UE_API bool IsCalledOnGenerator() const;
 
 		/**
 		 * Returns the UPackage for which the event is being called. Returns the OwnerPackage if IsCalledOnGenerator,
 		 * returns the targetgenerated package if !IsCalledOnGenerator.
 		 * Guaranteed to not return nullptr.
 		 */
-		UNREALED_API UPackage* GetTargetPackage() const;
+		UE_API UPackage* GetTargetPackage() const;
 
 		/**
 		 * Returns the FGeneratedPackageForPopulate for the package for which the event is being called.
@@ -282,7 +284,7 @@ public:
 		 * Guaranteed to return non-null if !IsCalledOnGenerator().
 		 * Returns null if IsCalledOnGenerator().
 		 */
-		UNREALED_API const FGeneratedPackageForPopulate* GetTargetGeneratedPackage() const;
+		UE_API const FGeneratedPackageForPopulate* GetTargetGeneratedPackage() const;
 
 		/**
 		 * Report objects that will be moved into the Generator or Generated package during its save.
@@ -291,8 +293,8 @@ public:
 		 *
 		 * This callback is only valid during Populate functions. It is ignored during PreSave and PostSave functions.
 		 */
-		UNREALED_API void ReportObjectToMove(UObject* Object);
-		UNREALED_API void ReportObjectsToMove(TConstArrayView<UObject*> Objects);
+		UE_API void ReportObjectToMove(UObject* Object);
+		UE_API void ReportObjectsToMove(TConstArrayView<UObject*> Objects);
 
 		/**
 		 * Report a package to keep referenced until the generator/generated package finishes save.
@@ -305,8 +307,8 @@ public:
 		 * 
 		 * This callback is only valid during Populate and PreSave functions. It is ignored during PostSave functions.
 		 */
-		UNREALED_API void ReportKeepReferencedPackage(UPackage* Package);
-		UNREALED_API void ReportKeepReferencedPackages(TConstArrayView<UPackage*> Packages);
+		UE_API void ReportKeepReferencedPackage(UPackage* Package);
+		UE_API void ReportKeepReferencedPackages(TConstArrayView<UPackage*> Packages);
 
 		/**
 		 * Add the given FCookDependency to the build dependencies for the TargetGeneratedPackage. Incremental cooks
@@ -315,7 +317,7 @@ public:
 		 * This callback is only valid during Populate and PreSave functions. It is ignored during PostSave functions.
 		 * This callback is only valid in calls on generated packages. It is ignored during calls to the generator.
 		 */
-		UNREALED_API void ReportSaveDependency(UE::Cook::FCookDependency CookDependency);
+		UE_API void ReportSaveDependency(UE::Cook::FCookDependency CookDependency);
 	private:
 		UE::Cook::CookPackageSplitter::FPopulateContextData& Data;
 	};
@@ -417,16 +419,16 @@ public:
 	// Utility functions for Splitters
 
 	/** The name of the _Generated_ subdirectory that is the parent directory of a splitter's generated packages. */
-	UNREALED_API static const TCHAR* GetGeneratedPackageSubPath();
+	UE_API static const TCHAR* GetGeneratedPackageSubPath();
 	/** Return true if the given path is a _Generated_ directory, or a subpath under it. */
-	UNREALED_API static bool IsUnderGeneratedPackageSubPath(FStringView FileOrLongPackagePath);
+	UE_API static bool IsUnderGeneratedPackageSubPath(FStringView FileOrLongPackagePath);
 
 	/**
 	 * Return the full packagename that will be used for a GeneratedPackage, based on the GeneratorPackage's name and
 	 * on the RelPath and optional GeneratedRootPath that the splitter provides in the FGeneratedPackage it reports in
 	 * the GenerationManifest.
 	 */
-	UNREALED_API static FString ConstructGeneratedPackageName(FName OwnerPackageName, FStringView RelPath,
+	UE_API static FString ConstructGeneratedPackageName(FName OwnerPackageName, FStringView RelPath,
 		FStringView GeneratedRootOverride = FStringView());
 
 
@@ -436,26 +438,26 @@ public:
 	UE_DEPRECATED(5.6, "Use FGeneratedPackageForPopulate instead.")
 	typedef FGeneratedPackageForPopulate FGeneratedPackageForPreSave;
 	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
-	UNREALED_API virtual bool PopulateGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	UE_API virtual bool PopulateGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
 		const TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& GeneratedPackages,
 		TArray<UObject*>& OutObjectsToMove, TArray<UPackage*>& OutKeepReferencedPackages);
 	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
-	UNREALED_API virtual bool PreSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	UE_API virtual bool PreSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
 		const TArray<FGeneratedPackageForPopulate>& PlaceholderPackages, TArray<UPackage*>& OutKeepReferencedPackages);
 	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
-	UNREALED_API virtual void PostSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject);
+	UE_API virtual void PostSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject);
 	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
-	UNREALED_API virtual bool PopulateGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	UE_API virtual bool PopulateGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
 		const FGeneratedPackageForPopulate& GeneratedPackage, TArray<UObject*>& OutObjectsToMove,
 		TArray<UPackage*>& OutKeepReferencedPackages);
 	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
-	UNREALED_API virtual bool PreSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	UE_API virtual bool PreSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
 		const FGeneratedPackageForPopulate& GeneratedPackage, TArray<UPackage*>& OutKeepReferencedPackages);
 	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
-	UNREALED_API virtual void PostSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	UE_API virtual void PostSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
 		const FGeneratedPackageForPopulate& GeneratedPackage);
 	UE_DEPRECATED(5.6, "Deprecation support, do not call outside of cooker code.")
-	UNREALED_API void WarnIfDeprecatedVirtualNotCalled(const TCHAR* FunctionName);
+	UE_API void WarnIfDeprecatedVirtualNotCalled(const TCHAR* FunctionName);
 
 private:
 	UE_DEPRECATED(5.7, "Deprecation support, do not read/write outside of cooker code.")
@@ -469,8 +471,8 @@ namespace UE::Cook::Private
 class FRegisteredCookPackageSplitter
 {
 public:
-	UNREALED_API FRegisteredCookPackageSplitter();
-	UNREALED_API virtual ~FRegisteredCookPackageSplitter();
+	UE_API FRegisteredCookPackageSplitter();
+	UE_API virtual ~FRegisteredCookPackageSplitter();
 
 	virtual UClass* GetSplitDataClass() const = 0;
 	virtual bool RequiresCachedCookedPlatformDataBeforeSplit() const = 0;
@@ -478,11 +480,11 @@ public:
 	virtual ICookPackageSplitter* CreateInstance(UPackage* OwnerPackage, UObject* OwnerObject) const = 0;
 	virtual FString GetSplitterDebugName() const = 0;
 
-	static UNREALED_API void ForEach(TFunctionRef<void(FRegisteredCookPackageSplitter*)> Func);
+	static UE_API void ForEach(TFunctionRef<void(FRegisteredCookPackageSplitter*)> Func);
 
 private:
 	
-	static UNREALED_API TLinkedList<FRegisteredCookPackageSplitter*>*& GetRegisteredList();
+	static UE_API TLinkedList<FRegisteredCookPackageSplitter*>*& GetRegisteredList();
 	TLinkedList<FRegisteredCookPackageSplitter*> GlobalListLink;
 };
 
@@ -533,5 +535,7 @@ namespace UE_JOIN(SplitterClass, SplitDataClass) \
 { \
 	static UE_JOIN(SplitterClass, SplitDataClass, _Register) DefaultObject; \
 }
+
+#undef UE_API
 
 #endif

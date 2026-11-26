@@ -41,6 +41,7 @@ public class WorldPartitionEditor : ModuleRules
 				"RHI",				
 				"ToolMenus",
 				"ToolsetCore",
+				"Cooker",
 				"UnrealEd",
 				"DeveloperToolSettings",
 				"WorldBrowser"
