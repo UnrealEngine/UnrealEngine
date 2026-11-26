@@ -80,7 +80,6 @@ namespace UE::Mutable::Private
 		{
 			n->Targets[i] = MapChild(Targets[i].child());
 		}
-		n->Factor = Factor.child();
 		return n;
 	}
 

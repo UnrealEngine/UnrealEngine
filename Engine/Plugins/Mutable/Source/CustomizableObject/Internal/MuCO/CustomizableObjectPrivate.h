@@ -1213,6 +1213,9 @@ enum class ECustomizableObjectVersions : int32
 
 	GameplayTagsDataType,
 
+	// Texture Interpolate clones have their own factor: constant reduction could write a stale factor address.
+	InterpolateCloneOwnFactor,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
