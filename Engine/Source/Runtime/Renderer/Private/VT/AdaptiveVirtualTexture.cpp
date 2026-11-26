@@ -55,6 +55,13 @@ static TAutoConsoleVariable<int32> CVarAVTLevelIncrement(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarAVTStressTest(
+	TEXT("r.VT.AVT.StressTest"),
+	0,
+	TEXT("Every frame each adaptive virtual texture makes this many random grid cell actions."),
+	ECVF_RenderThreadSafe | ECVF_Cheat
+);
+
 
 /**
  * IVirtualTexture implementation that redirects requests to another IVirtualTexture after having modified vLevel and vAddress.
@@ -754,9 +761,60 @@ bool FAdaptiveVirtualTexture::FreeLRU(FRHICommandListBase& RHICmdList, FVirtualT
 	return true;
 }
 
+void FAdaptiveVirtualTexture::StressTestAllocations(FVirtualTextureSystem* InSystem, FRHICommandListBase& RHICmdList, uint32 InFrame)
+{
+#if !UE_BUILD_SHIPPING
+	const int32 NumOperations = CVarAVTStressTest.GetValueOnRenderThread();
+	if (NumOperations <= 0)
+	{
+		return;
+	}
+
+	FVirtualTextureSpace* Space = InSystem->GetSpace(GetSpaceID());
+	const uint32 NumGridCells = GridSize.X * GridSize.Y;
+	const uint32 MaxAllocationLevel = AdaptiveDesc.MaxAdaptiveLevel;
+	if (NumGridCells == 0 || MaxAllocationLevel < 1)
+	{
+		return;
+	}
+
+	for (int32 OperationIndex = 0; OperationIndex < NumOperations; ++OperationIndex)
+	{
+		const uint32 GridIndex = (uint32)FMath::RandHelper(NumGridCells);
+		const uint32 AllocationIndex = GetAllocationIndex(GridIndex);
+		// Levels 1 to MaxAdaptiveLevel are valid for a grid cell allocation, level 0 is covered by the low mips allocation.
+		const uint32 NewLevel = 1 + (uint32)FMath::RandHelper(MaxAllocationLevel);
+
+		if (AllocationIndex == INDEX_NONE)
+		{
+			if (Space->GetAllocator().TryAlloc(NewLevel))
+			{
+				Allocate(RHICmdList, InSystem, GridIndex, INDEX_NONE, NewLevel, InFrame);
+			}
+		}
+		else if (FMath::RandBool())
+		{
+			// Free the allocation. Free() expects the caller to have removed it from the LRU heap.
+			if (LRUHeap.IsPresent(AllocationIndex))
+			{
+				LRUHeap.Remove(AllocationIndex);
+			}
+			Free(InSystem, AllocationIndex, InFrame);
+		}
+		else if (NewLevel != AllocationSlots[AllocationIndex].AllocatedVT->GetMaxLevel() && Space->GetAllocator().TryAlloc(NewLevel))
+		{
+			// Re-level the allocation up or down, which remaps its mapped pages into the new allocation.
+			Allocate(RHICmdList, InSystem, GridIndex, AllocationIndex, NewLevel, InFrame);
+		}
+	}
+#endif
+}
+
 void FAdaptiveVirtualTexture::UpdateAllocations(FVirtualTextureSystem* InSystem, FRHICommandListImmediate& RHICmdList, uint32 InFrame)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAdaptiveVirtualTexture::UpdateAllocations);
+
+	StressTestAllocations(InSystem, RHICmdList, InFrame);
 
 	if (RequestsToMap.Num() == 0)
 	{

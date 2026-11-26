@@ -19,7 +19,7 @@ class FRHICommandListBase;
  * This allocates multiple virtual textures within the same space: one each for a grid of UV ranges, and an additional persistent one for the low resolution mips.
  * We then use an additional page table indirection texture in the shader to select the correct page table address range for our sampled UV.
  * We use the virtual texture feedback to decide when to increase or decrease the resolution of each UV range.
- * When we change resolution for a range we directly remap the page table entires. This removes the cost and any visual glitch from regenerating the pages.
+ * When we change resolution for a range we directly remap the page table entries. This removes the cost and any visual glitch from regenerating the pages.
  */
 class FAdaptiveVirtualTexture final : public IAdaptiveVirtualTexture
 {
@@ -98,6 +98,9 @@ private:
 
 	static void DestroyVirtualTexture(FVirtualTextureSystem* InSystem, IAllocatedVirtualTexture* InAllocatedVT, TArray<FVirtualTextureProducerHandle>& OutProducersToRelease);
 	static void RemapVirtualTexturePages(FVirtualTextureSystem* InSystem, FAllocatedVirtualTexture* OldAllocatedVT, FAllocatedVirtualTexture* NewAllocatedVT, uint32 InFrame);
+
+	/** Test mode that randomly allocates and frees grid cell allocations every frame. */
+	void StressTestAllocations(FVirtualTextureSystem* InSystem, FRHICommandListBase& RHICmdList, uint32 InFrame);
 
 private:
 	/** Adaptive virtual texture description. */
