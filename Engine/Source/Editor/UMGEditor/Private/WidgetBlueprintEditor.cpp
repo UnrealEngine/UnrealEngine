@@ -22,6 +22,7 @@
 #endif // WITH_EDITOR
 
 #include "Algo/AllOf.h"
+#include "Algo/Transform.h"
 
 #include "Components/PanelSlot.h"
 #include "Components/PanelWidget.h"
@@ -2291,105 +2292,46 @@ void FWidgetBlueprintEditor::ExtendSequencerAddTrackMenu( FMenuBuilder& AddTrack
 	}
 }
 
-void FWidgetBlueprintEditor::AddWidgetsToTrack(const TArray<FWidgetReference> Widgets, FGuid ObjectId)
+namespace UE::UMG::Editor::Private
 {
-	const FScopedTransaction Transaction(LOCTEXT("AddSelectedWidgetsToTrack", "Add Widgets to Track"));
-
-	TSharedPtr<ISequencer>& ActiveSequencer = GetSequencer();
-	UWidgetAnimation* WidgetAnimation = Cast<UWidgetAnimation>(ActiveSequencer->GetFocusedMovieSceneSequence());
-	UMovieScene* MovieScene = WidgetAnimation->GetMovieScene();
-
-	FText ExistingBindingName;
-	TArray<FWidgetReference> WidgetsToAdd;
-	for (const FWidgetReference& Widget : Widgets)
+	TArray<UWidget*> GetTemplateWidgets(TConstArrayView<FWidgetReference> Widgets)
 	{
-		UWidget* PreviewWidget = Widget.GetPreview();
-
-		// If this widget is already bound to the animation we cannot add it to 2 separate bindings
-		FGuid SelectedWidgetId = ActiveSequencer->FindObjectId(*PreviewWidget, MovieSceneSequenceID::Root);
-		if (!SelectedWidgetId.IsValid())
-		{
-			WidgetsToAdd.Add(Widget);
-		}
-		else if (ExistingBindingName.IsEmpty())
-		{
-			ExistingBindingName = MovieScene->GetObjectDisplayName(SelectedWidgetId);
-		}
+		TArray<UWidget*> TemplateWidgets;
+		Algo::Transform(Widgets, TemplateWidgets, &FWidgetReference::GetTemplate);
+		return TemplateWidgets;
 	}
 
-	if (WidgetsToAdd.Num() == 0)
+	void NotifyAnimationBindingError(const FText& ErrorMessage)
 	{
-		FNotificationInfo Info(FText::Format(LOCTEXT("WidgetAlreadyBound", "Widget already bound to {0}"), ExistingBindingName));
+		FNotificationInfo Info(ErrorMessage);
 		Info.FadeInDuration = 0.1f;
 		Info.FadeOutDuration = 0.5f;
 		Info.ExpireDuration = 2.5f;
-		auto NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
-
-		NotificationItem->SetCompletionState(SNotificationItem::CS_Success);
-		NotificationItem->ExpireAndFadeout();
-	}
-	else
-	{
-		MovieScene->Modify();
-		WidgetAnimation->Modify();
-
-		for (const FWidgetReference& Widget : WidgetsToAdd)
+		if (TSharedPtr<SNotificationItem> NotificationItem = FSlateNotificationManager::Get().AddNotification(Info))
 		{
-			UWidget* PreviewWidget = Widget.GetPreview();
-			WidgetAnimation->BindPossessableObject(ObjectId, *PreviewWidget, GetAnimationPlaybackContext());
+			NotificationItem->SetCompletionState(SNotificationItem::CS_Success);
+			NotificationItem->ExpireAndFadeout();
 		}
+	}
+} // namespace UE::UMG::Editor::Private
 
-		UpdateTrackName(ObjectId);
-		SyncSequencersMovieSceneData();
+void FWidgetBlueprintEditor::AddWidgetsToTrack(const TArray<FWidgetReference> Widgets, FGuid ObjectId)
+{
+	FText ErrorMessage;
+	if (!UWidgetBlueprintEditorSubsystem::AddWidgetsToAnimationBinding(GetWidgetBlueprintObj(), CurrentAnimation.Get(), ObjectId,
+		UE::UMG::Editor::Private::GetTemplateWidgets(Widgets), ErrorMessage))
+	{
+		UE::UMG::Editor::Private::NotifyAnimationBindingError(ErrorMessage);
 	}
 }
 
 void FWidgetBlueprintEditor::RemoveWidgetsFromTrack(const TArray<FWidgetReference> Widgets, FGuid ObjectId)
 {
-	const FScopedTransaction Transaction(LOCTEXT("RemoveWidgetsFromTrack", "Remove Widgets from Track"));
-
-	TSharedPtr<ISequencer>& ActiveSequencer = GetSequencer();
-	UWidgetAnimation* WidgetAnimation = Cast<UWidgetAnimation>(ActiveSequencer->GetFocusedMovieSceneSequence());
-	UMovieScene* MovieScene = WidgetAnimation->GetMovieScene();
-
-	TArray<FWidgetReference> WidgetsToRemove;
-
-	for (const FWidgetReference& Widget : Widgets)
+	FText ErrorMessage;
+	if (!UWidgetBlueprintEditorSubsystem::RemoveWidgetsFromAnimationBinding(GetWidgetBlueprintObj(), CurrentAnimation.Get(), ObjectId,
+		UE::UMG::Editor::Private::GetTemplateWidgets(Widgets), ErrorMessage))
 	{
-		UWidget* PreviewWidget = Widget.GetPreview();
-		FGuid WidgetId = ActiveSequencer->FindObjectId(*PreviewWidget, MovieSceneSequenceID::Root);
-		if (WidgetId.IsValid() && WidgetId == ObjectId)
-		{
-			WidgetsToRemove.Add(Widget);
-		}
-	}
-
-	if (WidgetsToRemove.Num() == 0)
-	{
-		FNotificationInfo Info(LOCTEXT("SelectedWidgetNotBound", "Selected Widget not Bound to Track"));
-		Info.FadeInDuration = 0.1f;
-		Info.FadeOutDuration = 0.5f;
-		Info.ExpireDuration = 2.5f;
-		auto NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
-
-		NotificationItem->SetCompletionState(SNotificationItem::CS_Success);
-		NotificationItem->ExpireAndFadeout();
-	}
-	else
-	{
-		MovieScene->Modify();
-		WidgetAnimation->Modify();
-
-		for (const FWidgetReference& Widget : WidgetsToRemove)
-		{
-			UWidget* PreviewWidget = Widget.GetPreview();
-			WidgetAnimation->RemoveBinding(*PreviewWidget);
-
-			ActiveSequencer->PreAnimatedState.RestorePreAnimatedState(*PreviewWidget);
-		}
-
-		UpdateTrackName(ObjectId);
-		SyncSequencersMovieSceneData();
+		UE::UMG::Editor::Private::NotifyAnimationBindingError(ErrorMessage);
 	}
 }
 
@@ -2451,66 +2393,17 @@ void FWidgetBlueprintEditor::RemoveMissingWidgetsFromTrack(FGuid ObjectId)
 		}
 	}
 
-	UpdateTrackName(ObjectId);
+	UWidgetBlueprintEditorSubsystem::UpdateAnimationBindingLabel(GetWidgetBlueprintObj(), WidgetAnimation, ObjectId);
 }
 
-void FWidgetBlueprintEditor::ReplaceTrackWithWidgets(TArray<FWidgetReference> Widgets, FGuid ObjectId)
+void FWidgetBlueprintEditor::ReplaceTrackWithWidgets(const TArray<FWidgetReference> Widgets, FGuid ObjectId)
 {
-	TSharedPtr<ISequencer>& ActiveSequencer = GetSequencer();
-	UWidgetAnimation* WidgetAnimation = Cast<UWidgetAnimation>(ActiveSequencer->GetFocusedMovieSceneSequence());
-	UMovieScene* MovieScene = WidgetAnimation->GetMovieScene();
-
-	// Filter out anything in the input array that is currently bound to another object in the animation
-	FText ExistingBindingName;
-	for (int32 Index = Widgets.Num()-1; Index >= 0; --Index)
+	FText ErrorMessage;
+	if (!UWidgetBlueprintEditorSubsystem::ReplaceAnimationBindingWidgets(GetWidgetBlueprintObj(), CurrentAnimation.Get(), ObjectId,
+		UE::UMG::Editor::Private::GetTemplateWidgets(Widgets), ErrorMessage).IsValid())
 	{
-		UWidget* PreviewWidget = Widgets[Index].GetPreview();
-		FGuid WidgetId = ActiveSequencer->FindObjectId(*PreviewWidget, MovieSceneSequenceID::Root);
-		if (WidgetId.IsValid() && WidgetId != ObjectId)
-		{
-			Widgets.RemoveAt(Index, EAllowShrinking::No);
-
-			if (ExistingBindingName.IsEmpty())
-			{
-				ExistingBindingName = MovieScene->GetObjectDisplayName(WidgetId);
-			}
-		}
+		UE::UMG::Editor::Private::NotifyAnimationBindingError(ErrorMessage);
 	}
-
-	if (Widgets.Num() == 0)
-	{
-		FNotificationInfo Info(FText::Format(LOCTEXT("WidgetAlreadyBound", "Widget already bound to {0}"), ExistingBindingName));
-		Info.FadeInDuration = 0.1f;
-		Info.FadeOutDuration = 0.5f;
-		Info.ExpireDuration = 2.5f;
-		auto NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
-
-		NotificationItem->SetCompletionState(SNotificationItem::CS_Success);
-		NotificationItem->ExpireAndFadeout();
-		return;
-	}
-
-	const FScopedTransaction Transaction( LOCTEXT( "ReplaceTrackWithSelectedWidgets", "Replace Track with Selected Widgets" ) );
-
-
-	WidgetAnimation->Modify();
-	MovieScene->Modify();
-
-	// Remove everything from the track
-	RemoveAllWidgetsFromTrack(ObjectId);
-	
-	// Create a new guid for the first object
-	FGuid NewGuid = ActiveSequencer->GetHandleToObject(Widgets[0].GetPreview());
-
-	// Move binding contents and remove possessable
-	MovieScene->MoveBindingContents(ObjectId, NewGuid);
-	MovieScene->RemovePossessable(ObjectId);
-
-	// Add all the remaining widgets to the new binding
-	AddWidgetsToTrack(Widgets, NewGuid);
-
-	UpdateTrackName(NewGuid);
-	SyncSequencersMovieSceneData();
 }
 
 bool FWidgetBlueprintEditor::CanAddDynamicPossessionMenu()
@@ -2853,41 +2746,6 @@ TArray<UObject*> FWidgetBlueprintEditor::GetAnimationEventContexts() const
 	TArray<UObject*> EventContexts;
 	EventContexts.Add(GetPreview());
 	return EventContexts;
-}
-
-void FWidgetBlueprintEditor::UpdateTrackName(FGuid ObjectId)
-{
-	UUserWidget* PreviewRoot = GetPreview();
-	UObject* BindingContext = GetAnimationPlaybackContext();
-
-	TSharedPtr<ISequencer>& ActiveSequencer = GetSequencer();
-	UWidgetAnimation* WidgetAnimation = Cast<UWidgetAnimation>(ActiveSequencer->GetFocusedMovieSceneSequence());
-	UMovieScene* MovieScene = WidgetAnimation->GetMovieScene();
-
-	const TArray<FWidgetAnimationBinding>& WidgetBindings = WidgetAnimation->GetBindings();
-	
-	for (FWidgetAnimationBinding& Binding : WidgetAnimation->AnimationBindings)
-	{
-		if (Binding.AnimationGuid != ObjectId)
-		{
-			continue;
-		}
-
-		TArray<UObject*, TInlineAllocator<1>> BoundObjects;
-		WidgetAnimation->LocateBoundObjects(ObjectId, UE::UniversalObjectLocator::FResolveParams(BindingContext), ActiveSequencer->GetSharedPlaybackState(), BoundObjects);
-
-		if (BoundObjects.Num() > 0)
-		{
-			FString NewLabel = Binding.WidgetName.ToString();
-			if (BoundObjects.Num() > 1)
-			{
-				NewLabel.Append(FString::Printf(TEXT(" (%d)"), BoundObjects.Num()));
-			}
-
-			MovieScene->SetObjectDisplayName(ObjectId, FText::FromString(NewLabel));
-			break;
-		}
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

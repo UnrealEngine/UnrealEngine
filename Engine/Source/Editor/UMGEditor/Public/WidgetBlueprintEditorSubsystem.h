@@ -368,9 +368,9 @@ struct FWidgetAnimationBindingInfo
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	FMovieSceneBindingProxy Binding;
 
-	/** Name of the widget the binding animates; the first one when it animates several. */
+	/** Names of every widget the binding animates, in binding order. Empty when the binding has no widget entry. */
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
-	FName WidgetName;
+	TArray<FName> WidgetNames;
 
 	/** For a binding to a widget's slot, the name of the widget that owns the slot. None otherwise. */
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
@@ -907,6 +907,42 @@ public:
 	UE_API TArray<FWidgetAnimationBindingInfo> GetWidgetAnimationBindingInfos(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation);
 
 	/**
+	 * Adds widgets to an existing binding of a widget animation, like Add Selected on the binding's context menu in the animation Sequencer.
+	 * The widgets then share the binding's tracks. GetWidgetAnimationBindingInfos lists them in the binding's WidgetNames.
+	 * @param WidgetBlueprint The widget blueprint that owns the animation and the widgets. It must have a generated class.
+	 * @param Animation The animation that owns the binding, from ListWidgetAnimations or FindWidgetAnimation.
+	 * @param BindingId The BindingID of the binding to add to, from GetWidgetAnimationBindingInfos or AddWidgetToAnimation.
+	 * @param Widgets Widgets of WidgetBlueprint's tree, e.g. from GetWidgets. Each is listed once and none can be bound in Animation already.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool AddWidgetsToAnimationBinding(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, const TArray<UWidget*>& Widgets);
+
+	/**
+	 * Removes widgets from a binding of a widget animation, like Remove Selected on the binding's context menu in the animation Sequencer.
+	 * The binding and its tracks stay. An open widget editor that shows Animation returns the widgets' previews to their unanimated state.
+	 * @param WidgetBlueprint The widget blueprint that owns the animation and the widgets. It must have a generated class.
+	 * @param Animation The animation that owns the binding, from ListWidgetAnimations or FindWidgetAnimation.
+	 * @param BindingId The BindingID of the binding to remove from, from GetWidgetAnimationBindingInfos.
+	 * @param Widgets Widgets of WidgetBlueprint's tree, e.g. from GetWidgets. Each is listed once and must be bound to BindingId.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API bool RemoveWidgetsFromAnimationBinding(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, const TArray<UWidget*>& Widgets);
+
+	/**
+	 * Moves a binding's tracks onto other widgets and unbinds its current widgets, like Replace with on the binding's context menu
+	 * in the animation Sequencer. The binding gets a new BindingID.
+	 * @param WidgetBlueprint The widget blueprint that owns the animation and the widgets. It must have a generated class.
+	 * @param Animation The animation that owns the binding, from ListWidgetAnimations or FindWidgetAnimation.
+	 * @param BindingId The BindingID of the binding to move, from GetWidgetAnimationBindingInfos.
+	 * @param Widgets Widgets of WidgetBlueprint's tree that receive the tracks, e.g. from GetWidgets. Each is listed once and none can be bound to another binding of Animation.
+	 * @return The new BindingID, or an invalid id on failure.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Animation")
+	UE_API FGuid ReplaceAnimationBindingWidgets(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, const TArray<UWidget*>& Widgets);
+
+	/**
 	 * Returns which channels of a 2D transform section are active (translation X/Y, rotation, scale X/Y, shear X/Y).
 	 * @param Section The section to query.
 	 */
@@ -954,6 +990,18 @@ public:
 
 	/** Renames Animation and its movie scene and sets its display label, without validation. The caller owns the transaction and the variable name map. */
 	static UE_API void SetWidgetAnimationName(UWidgetAnimation* Animation, const FString& NewName);
+
+	/** Labels a binding after its first widget, followed by the number of its widgets in the tree when there are several, as its Sequencer track shows. */
+	static UE_API void UpdateAnimationBindingLabel(const UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId);
+
+	/** Same as AddWidgetsToAnimationBinding, but reports a failure through OutErrorMessage instead of a script error. */
+	static UE_API bool AddWidgetsToAnimationBinding(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, TConstArrayView<UWidget*> Widgets, FText& OutErrorMessage);
+
+	/** Same as RemoveWidgetsFromAnimationBinding, but reports a failure through OutErrorMessage instead of a script error. */
+	static UE_API bool RemoveWidgetsFromAnimationBinding(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, TConstArrayView<UWidget*> Widgets, FText& OutErrorMessage);
+
+	/** Same as ReplaceAnimationBindingWidgets, but reports a failure through OutErrorMessage instead of a script error. */
+	static UE_API FGuid ReplaceAnimationBindingWidgets(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, TConstArrayView<UWidget*> Widgets, FText& OutErrorMessage);
 
 	// ---- UI Components ----
 
@@ -1083,6 +1131,9 @@ private:
 
 	/** Imports properties exported from a slot of SourceSlotClass, matching enum properties by type where the slot classes name them differently. */
 	static void ImportPropertiesFromText(UPanelSlot* Slot, const UClass* SourceSlotClass, const TMap<FName, FString>& ExportedProperties);
+
+	/** The generated class holds a copy of the animations that only the Sequencer of an editor showing the animation refreshes without a compile. */
+	static void NotifyAnimationBindingsEdited(UWidgetBlueprint& WidgetBlueprint, FWidgetBlueprintEditor* BlueprintEditor);
 };
 
 #undef UE_API

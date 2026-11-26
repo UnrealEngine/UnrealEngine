@@ -7,6 +7,7 @@
 #include "UMGEditorTestWidgets.h"
 
 #include "Animation/MovieScene2DTransformSection.h"
+#include "Animation/MovieScene2DTransformTrack.h"
 #include "Animation/MovieSceneWidgetMaterialTrack.h"
 #include "Animation/WidgetAnimation.h"
 #include "AssetRegistry/AssetData.h"
@@ -35,6 +36,7 @@
 #include "Editor/EditorEngine.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/FileManager.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
@@ -2345,7 +2347,10 @@ void FWidgetBlueprintEditorSubsystemSpec_Animations::Define()
 			if (TestEqual(TEXT("One binding"), Infos.Num(), 1))
 			{
 				TestEqual(TEXT("Binding id"), Infos[0].Binding.BindingID, Proxy.BindingID);
-				TestEqual(TEXT("Widget name"), Infos[0].WidgetName, FName(TEXT("Icon")));
+				if (TestEqual(TEXT("One widget"), Infos[0].WidgetNames.Num(), 1))
+				{
+					TestEqual(TEXT("Widget name"), Infos[0].WidgetNames[0], FName("Icon"));
+				}
 				TestFalse(TEXT("Not the root"), Infos[0].bIsRootWidget);
 				TestTrue(TEXT("Widget exists"), Infos[0].bWidgetExists);
 			}
@@ -2374,6 +2379,7 @@ void FWidgetBlueprintEditorSubsystemSpec_Animations::Define()
 			if (TestEqual(TEXT("One binding"), Infos.Num(), 1))
 			{
 				TestEqual(TEXT("Binding id"), Infos[0].Binding.BindingID, PossessableGuid);
+				TestTrue(TEXT("No widget names"), Infos[0].WidgetNames.IsEmpty());
 				TestFalse(TEXT("A same-named widget does not make an entry-less binding live"), Infos[0].bWidgetExists);
 			}
 		});
@@ -2602,6 +2608,306 @@ void FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithTemplate::Define()
 			TestTrue(TEXT("horizontal alignment"), OverlaySlot->GetHorizontalAlignment() == HAlign_Center);
 			TestTrue(TEXT("vertical alignment"), OverlaySlot->GetVerticalAlignment() == VAlign_Bottom);
 			TestTrue(TEXT("padding"), OverlaySlot->GetPadding() == FMargin(4.f));
+		}
+	});
+}
+
+// ============================================================================
+// AddWidgetsToAnimationBinding, RemoveWidgetsFromAnimationBinding and ReplaceAnimationBindingWidgets
+// ============================================================================
+
+namespace UE::UMGEditor::Tests::AnimationBindingPrivate
+{
+	/** A compiled widget blueprint with a vertical box root holding the text blocks "A", "B" and "C", and an animation "Anim". */
+	struct FFixture
+	{
+		UWidgetBlueprint* Blueprint = nullptr;
+		UWidgetAnimation* Animation = nullptr;
+
+		UWidget* Find(const TCHAR* Name) const
+		{
+			return Blueprint->WidgetTree->FindWidget(FName(Name));
+		}
+	};
+
+	inline FFixture CreateFixture(const TCHAR* Prefix)
+	{
+		FFixture Fixture;
+		Fixture.Blueprint = OpTest::CreateBlueprint(Prefix, UVerticalBox::StaticClass());
+		if (!Fixture.Blueprint)
+		{
+			return Fixture;
+		}
+
+		for (const TCHAR* Name : { TEXT("A"), TEXT("B"), TEXT("C") })
+		{
+			OpTest::AddNamed(Fixture.Blueprint, UTextBlock::StaticClass(), Name, Fixture.Blueprint->WidgetTree->RootWidget);
+		}
+
+		Fixture.Animation = NewObject<UWidgetAnimation>(Fixture.Blueprint, FName(TEXT("Anim")), RF_Transactional);
+		Fixture.Animation->MovieScene = NewObject<UMovieScene>(Fixture.Animation, FName(TEXT("Anim")), RF_Transactional);
+		Fixture.Blueprint->Animations.Add(Fixture.Animation);
+		Fixture.Blueprint->OnVariableAdded(Fixture.Animation->GetFName());
+
+		UWidgetBlueprintEditorSubsystem::Get()->CompileWidgetBlueprint(Fixture.Blueprint);
+		return Fixture;
+	}
+
+	inline FWidgetBlueprintEditor* FindEditor(UWidgetBlueprint* Blueprint)
+	{
+		return static_cast<FWidgetBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, false));
+	}
+
+	/** Opens the blueprint in the widget editor and runs OnReady once the designer has painted the preview, or after a timeout. */
+	inline void OpenAndWaitForPreview(UWidgetBlueprint* Blueprint, TFunction<void()> OnReady)
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+		const double Deadline = FPlatformTime::Seconds() + 15.0;
+		TWeakObjectPtr<UWidgetBlueprint> WeakBlueprint = Blueprint;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakBlueprint, Deadline, OnReady = MoveTemp(OnReady)](float)
+		{
+			FWidgetBlueprintEditor* Editor = WeakBlueprint.IsValid() ? FindEditor(WeakBlueprint.Get()) : nullptr;
+			const UUserWidget* Preview = Editor ? Editor->GetPreview() : nullptr;
+			const TSharedPtr<SWidget> PreviewSlateWidget = Preview ? Preview->GetCachedWidget() : nullptr;
+			if ((PreviewSlateWidget.IsValid() && !PreviewSlateWidget->GetCachedGeometry().GetLocalSize().IsNearlyZero()) || FPlatformTime::Seconds() > Deadline)
+			{
+				OnReady();
+				return false;
+			}
+			return true;
+		}));
+	}
+
+	/** Binds the preview of Widget to a new possessable of the animation, as adding a widget track in the Sequencer does. */
+	inline FGuid CreateBinding(const FFixture& Fixture, UWidget* Widget)
+	{
+		FWidgetBlueprintEditor* Editor = FindEditor(Fixture.Blueprint);
+		Editor->GetSequencer();
+		Editor->ChangeViewedAnimation(*Fixture.Animation);
+
+		UWidget* Preview = Editor->GetReferenceFromTemplate(Widget).GetPreview();
+		const FGuid BindingId = Fixture.Animation->GetMovieScene()->AddPossessable(Widget->GetName(), Widget->GetClass());
+		Fixture.Animation->BindPossessableObject(BindingId, *Preview, Editor->GetPreview());
+		Editor->GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+		return BindingId;
+	}
+
+	/** The binding the open editor's Sequencer finds for the preview of Widget, or an invalid id. */
+	inline FGuid GetBinding(const FFixture& Fixture, UWidget* Widget)
+	{
+		FWidgetBlueprintEditor* Editor = FindEditor(Fixture.Blueprint);
+		return Editor->GetSequencer()->FindObjectId(*Editor->GetReferenceFromTemplate(Widget).GetPreview(), MovieSceneSequenceID::Root);
+	}
+
+	/** The WidgetNames of BindingId from GetWidgetAnimationBindingInfos, joined with commas. */
+	inline FString GetWidgetNames(const FFixture& Fixture, const FGuid& BindingId)
+	{
+		for (const FWidgetAnimationBindingInfo& Info : UWidgetBlueprintEditorSubsystem::Get()->GetWidgetAnimationBindingInfos(Fixture.Blueprint, Fixture.Animation))
+		{
+			if (Info.Binding.BindingID == BindingId)
+			{
+				return FString::JoinBy(Info.WidgetNames, TEXT(","), [](FName WidgetName) { return WidgetName.ToString(); });
+			}
+		}
+		return FString();
+	}
+
+	inline FString GetLabel(const FFixture& Fixture, const FGuid& BindingId)
+	{
+		return Fixture.Animation->GetMovieScene()->GetObjectDisplayName(BindingId).ToString();
+	}
+
+	/** A script call to one of the binding functions with its four parameters set. */
+	inline FString CallBindingFunction(FName FunctionName, UWidgetBlueprint* Blueprint, UWidgetAnimation* Animation, const FGuid& BindingId, const TArray<UWidget*>& Widgets)
+	{
+		FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), FunctionName);
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		Call.Param<UWidgetAnimation*>(TEXT("Animation")) = Animation;
+		Call.Param<FGuid>(TEXT("BindingId")) = BindingId;
+		Call.Param<TArray<UWidget*>>(TEXT("Widgets")) = Widgets;
+		return Call.CallAndCaptureErrors();
+	}
+}
+
+namespace AnimationBindingTest = UE::UMGEditor::Tests::AnimationBindingPrivate;
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_AnimationBinding,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.AnimationBinding", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_AnimationBinding)
+
+void FWidgetBlueprintEditorSubsystemSpec_AnimationBinding::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	LatentIt("Adds, removes and replaces the widgets of a binding that the open widget editor shows", [this](const FDoneDelegate& Done)
+	{
+		const AnimationBindingTest::FFixture Fixture = AnimationBindingTest::CreateFixture(TEXT("BindingEdit"));
+		if (!TestNotNull(TEXT("Blueprint"), Fixture.Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		AnimationBindingTest::OpenAndWaitForPreview(Fixture.Blueprint, [this, Fixture, Done]()
+		{
+			const FWidgetBlueprintEditor* Editor = AnimationBindingTest::FindEditor(Fixture.Blueprint);
+			if (!TestNotNull(TEXT("Widget editor preview"), Editor ? Editor->GetPreview() : nullptr))
+			{
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Fixture.Blueprint);
+				Done.Execute();
+				return;
+			}
+
+			UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+			UWidget* A = Fixture.Find(TEXT("A"));
+			UWidget* B = Fixture.Find(TEXT("B"));
+			UWidget* C = Fixture.Find(TEXT("C"));
+			const FGuid BindingId = AnimationBindingTest::CreateBinding(Fixture, A);
+
+			TestTrue(TEXT("Add B"), Subsystem->AddWidgetsToAnimationBinding(Fixture.Blueprint, Fixture.Animation, BindingId, { B }));
+			TestEqual(TEXT("Sequencer finds B on the binding"), AnimationBindingTest::GetBinding(Fixture, B), BindingId);
+			TestEqual(TEXT("WidgetNames after Add"), AnimationBindingTest::GetWidgetNames(Fixture, BindingId), FString(TEXT("A,B")));
+			TestEqual(TEXT("Label after Add"), AnimationBindingTest::GetLabel(Fixture, BindingId), FString(TEXT("A (2)")));
+
+			TestTrue(TEXT("Remove B"), Subsystem->RemoveWidgetsFromAnimationBinding(Fixture.Blueprint, Fixture.Animation, BindingId, { B }));
+			TestFalse(TEXT("Sequencer finds no binding for B"), AnimationBindingTest::GetBinding(Fixture, B).IsValid());
+			TestEqual(TEXT("WidgetNames after Remove"), AnimationBindingTest::GetWidgetNames(Fixture, BindingId), FString(TEXT("A")));
+			TestEqual(TEXT("Label after Remove"), AnimationBindingTest::GetLabel(Fixture, BindingId), FString(TEXT("A")));
+			TestNotNull(TEXT("Binding kept"), Fixture.Animation->GetMovieScene()->FindPossessable(BindingId));
+
+			const FGuid NewBindingId = Subsystem->ReplaceAnimationBindingWidgets(Fixture.Blueprint, Fixture.Animation, BindingId, { C });
+			TestTrue(TEXT("New binding id"), NewBindingId.IsValid() && NewBindingId != BindingId);
+			TestEqual(TEXT("Sequencer finds C on the new binding"), AnimationBindingTest::GetBinding(Fixture, C), NewBindingId);
+			TestFalse(TEXT("Sequencer finds no binding for A"), AnimationBindingTest::GetBinding(Fixture, A).IsValid());
+			TestEqual(TEXT("WidgetNames after Replace"), AnimationBindingTest::GetWidgetNames(Fixture, NewBindingId), FString(TEXT("C")));
+			TestNull(TEXT("Old possessable removed"), Fixture.Animation->GetMovieScene()->FindPossessable(BindingId));
+
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Fixture.Blueprint);
+			Done.Execute();
+		});
+	});
+
+	It("Adds, removes and replaces the widgets of a binding while the blueprint is closed", [this]()
+	{
+		const AnimationBindingTest::FFixture Fixture = AnimationBindingTest::CreateFixture(TEXT("BindingClosed"));
+		if (!TestNotNull(TEXT("Blueprint"), Fixture.Blueprint))
+		{
+			return;
+		}
+
+		TestNull(TEXT("No editor open"), AnimationBindingTest::FindEditor(Fixture.Blueprint));
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		UWidget* A = Fixture.Find(TEXT("A"));
+		UWidget* B = Fixture.Find(TEXT("B"));
+		UWidget* C = Fixture.Find(TEXT("C"));
+		const FGuid BindingId = Subsystem->AddWidgetToAnimation(Fixture.Blueprint, Fixture.Animation, A).BindingID;
+		Fixture.Animation->GetMovieScene()->AddTrack(UMovieScene2DTransformTrack::StaticClass(), BindingId);
+
+		Subsystem->CompileWidgetBlueprint(Fixture.Blueprint);
+		TestTrue(TEXT("Compiled"), Fixture.Blueprint->IsUpToDate());
+		TestTrue(TEXT("Add B"), Subsystem->AddWidgetsToAnimationBinding(Fixture.Blueprint, Fixture.Animation, BindingId, { B }));
+		TestEqual(TEXT("WidgetNames after Add"), AnimationBindingTest::GetWidgetNames(Fixture, BindingId), FString(TEXT("A,B")));
+		TestFalse(TEXT("Add needs a compile"), Fixture.Blueprint->IsUpToDate());
+
+		Subsystem->CompileWidgetBlueprint(Fixture.Blueprint);
+		TestTrue(TEXT("Remove A"), Subsystem->RemoveWidgetsFromAnimationBinding(Fixture.Blueprint, Fixture.Animation, BindingId, { A }));
+		TestEqual(TEXT("WidgetNames after Remove"), AnimationBindingTest::GetWidgetNames(Fixture, BindingId), FString(TEXT("B")));
+		TestFalse(TEXT("Remove needs a compile"), Fixture.Blueprint->IsUpToDate());
+
+		Subsystem->CompileWidgetBlueprint(Fixture.Blueprint);
+		const FGuid NewBindingId = Subsystem->ReplaceAnimationBindingWidgets(Fixture.Blueprint, Fixture.Animation, BindingId, { C, B });
+		TestTrue(TEXT("New binding id"), NewBindingId.IsValid() && NewBindingId != BindingId);
+		TestFalse(TEXT("Replace needs a compile"), Fixture.Blueprint->IsUpToDate());
+		TestEqual(TEXT("WidgetNames after Replace"), AnimationBindingTest::GetWidgetNames(Fixture, NewBindingId), FString(TEXT("C,B")));
+		TestEqual(TEXT("Label after Replace"), AnimationBindingTest::GetLabel(Fixture, NewBindingId), FString(TEXT("C (2)")));
+		TestNull(TEXT("Old possessable removed"), Fixture.Animation->GetMovieScene()->FindPossessable(BindingId));
+
+		const FMovieSceneBinding* NewBinding = Fixture.Animation->GetMovieScene()->FindBinding(NewBindingId);
+		TestTrue(TEXT("The track moved to the new binding"), NewBinding && NewBinding->GetTracks().Num() == 1);
+	});
+
+	It("Raises script errors and changes nothing for invalid arguments", [this]()
+	{
+		const AnimationBindingTest::FFixture Fixture = AnimationBindingTest::CreateFixture(TEXT("BindingState"));
+		const AnimationBindingTest::FFixture OtherFixture = AnimationBindingTest::CreateFixture(TEXT("BindingStateOther"));
+		if (!TestNotNull(TEXT("Blueprint"), Fixture.Blueprint) || !TestNotNull(TEXT("Other blueprint"), OtherFixture.Blueprint))
+		{
+			return;
+		}
+
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		UWidget* A = Fixture.Find(TEXT("A"));
+		UWidget* B = Fixture.Find(TEXT("B"));
+		UWidget* C = Fixture.Find(TEXT("C"));
+		const FGuid BindingA = Subsystem->AddWidgetToAnimation(Fixture.Blueprint, Fixture.Animation, A).BindingID;
+		const FGuid BindingB = Subsystem->AddWidgetToAnimation(Fixture.Blueprint, Fixture.Animation, B).BindingID;
+
+		auto Call = [&Fixture](const TCHAR* FunctionName, const FGuid& BindingId, const TArray<UWidget*>& Widgets)
+		{
+			return AnimationBindingTest::CallBindingFunction(FunctionName, Fixture.Blueprint, Fixture.Animation, BindingId, Widgets);
+		};
+
+		TestEqual(TEXT("Add a widget bound elsewhere"), Call(TEXT("AddWidgetsToAnimationBinding"), BindingA, { B }),
+			FString(TEXT("AddWidgetsToAnimationBinding: Widget 'B' is already bound to 'B'.")));
+		TestEqual(TEXT("Remove a widget that is not bound"), Call(TEXT("RemoveWidgetsFromAnimationBinding"), BindingA, { C }),
+			FString(TEXT("RemoveWidgetsFromAnimationBinding: Widget 'C' is not bound to 'A'.")));
+		TestEqual(TEXT("Replace with a widget bound elsewhere"), Call(TEXT("ReplaceAnimationBindingWidgets"), BindingA, { B }),
+			FString(TEXT("ReplaceAnimationBindingWidgets: Widget 'B' is already bound to 'B'.")));
+		TestEqual(TEXT("A widget listed twice"), Call(TEXT("AddWidgetsToAnimationBinding"), BindingA, { C, C }),
+			FString(TEXT("AddWidgetsToAnimationBinding: Widget 'C' is listed more than once.")));
+		TestEqual(TEXT("A widget of another blueprint"), Call(TEXT("AddWidgetsToAnimationBinding"), BindingA, { OtherFixture.Find(TEXT("C")) }),
+			FString(TEXT("AddWidgetsToAnimationBinding: Widget 'C' does not belong to WidgetBlueprint.")));
+		TestEqual(TEXT("No widgets"), Call(TEXT("AddWidgetsToAnimationBinding"), BindingA, {}),
+			FString(TEXT("AddWidgetsToAnimationBinding: Widgets is empty.")));
+
+		const FGuid UnknownBinding = FGuid::NewGuid();
+		TestEqual(TEXT("Unknown binding"), Call(TEXT("AddWidgetsToAnimationBinding"), UnknownBinding, { C }),
+			FString::Printf(TEXT("AddWidgetsToAnimationBinding: %s is not a binding of 'Anim'."), *UnknownBinding.ToString()));
+		TestEqual(TEXT("An animation of another blueprint"),
+			AnimationBindingTest::CallBindingFunction(TEXT("AddWidgetsToAnimationBinding"), Fixture.Blueprint, OtherFixture.Animation, BindingA, { C }),
+			FString::Printf(TEXT("AddWidgetsToAnimationBinding: 'Anim' is not an animation of '%s'."), *Fixture.Blueprint->GetName()));
+
+		TestEqual(TEXT("A still alone on its binding"), AnimationBindingTest::GetWidgetNames(Fixture, BindingA), FString(TEXT("A")));
+		TestEqual(TEXT("B still alone on its binding"), AnimationBindingTest::GetWidgetNames(Fixture, BindingB), FString(TEXT("B")));
+		TestEqual(TEXT("No binding added"), Subsystem->GetWidgetAnimationBindingInfos(Fixture.Blueprint, Fixture.Animation).Num(), 2);
+	});
+
+	It("Edits only the given binding of a widget that two bindings animate", [this]()
+	{
+		const AnimationBindingTest::FFixture Fixture = AnimationBindingTest::CreateFixture(TEXT("BindingTwice"));
+		if (!TestNotNull(TEXT("Blueprint"), Fixture.Blueprint))
+		{
+			return;
+		}
+
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		UWidget* A = Fixture.Find(TEXT("A"));
+		const FGuid FirstBinding = Subsystem->AddWidgetToAnimation(Fixture.Blueprint, Fixture.Animation, A).BindingID;
+		const FGuid SecondBinding = Subsystem->AddWidgetToAnimation(Fixture.Blueprint, Fixture.Animation, A).BindingID;
+
+		TestEqual(TEXT("Replace with a widget that another binding also animates"),
+			AnimationBindingTest::CallBindingFunction(TEXT("ReplaceAnimationBindingWidgets"), Fixture.Blueprint, Fixture.Animation, FirstBinding, { A }),
+			FString(TEXT("ReplaceAnimationBindingWidgets: Widget 'A' is already bound to 'A'.")));
+
+		TestTrue(TEXT("Remove A from the second binding"), Subsystem->RemoveWidgetsFromAnimationBinding(Fixture.Blueprint, Fixture.Animation, SecondBinding, { A }));
+		TestEqual(TEXT("A stays on the first binding"), AnimationBindingTest::GetWidgetNames(Fixture, FirstBinding), FString(TEXT("A")));
+		TestEqual(TEXT("The second binding has no widget"), AnimationBindingTest::GetWidgetNames(Fixture, SecondBinding), FString());
+	});
+
+	It("Raises a script error for a null blueprint or animation", [this]()
+	{
+		for (const FName FunctionName : { FName(TEXT("AddWidgetsToAnimationBinding")), FName(TEXT("RemoveWidgetsFromAnimationBinding")), FName(TEXT("ReplaceAnimationBindingWidgets")) })
+		{
+			UE::UMGEditor::Tests::FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), FunctionName);
+			TestEqual(FunctionName.ToString(), Call.CallAndCaptureErrors(), FunctionName.ToString() + TEXT(": WidgetBlueprint and Animation are required."));
 		}
 	});
 }

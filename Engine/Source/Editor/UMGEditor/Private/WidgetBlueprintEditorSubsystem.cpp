@@ -4309,6 +4309,122 @@ bool UWidgetBlueprintEditorSubsystem::RemoveWidgetBinding(UWidgetAnimation* Anim
 	return true;
 }
 
+namespace UE::UMGEditor::Private
+{
+	/** The tree that animation bindings resolve against: the parent's tree for a child Widget Blueprint with no root widget. */
+	const UWidgetTree* GetAnimatedWidgetTree(const UWidgetBlueprint& WidgetBlueprint)
+	{
+		const UWidgetTree* WidgetTree = WidgetBlueprint.WidgetTree;
+		const UWidgetBlueprint* Ancestor = &WidgetBlueprint;
+		while ((!WidgetTree || !WidgetTree->RootWidget) && Ancestor)
+		{
+			Ancestor = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(Ancestor->ParentClass));
+			if (Ancestor)
+			{
+				WidgetTree = Ancestor->WidgetTree;
+			}
+		}
+		return WidgetTree;
+	}
+
+	/** The root binding animates the user widget itself, so it is always in the tree. */
+	bool IsAnimationBindingWidgetInTree(const FWidgetAnimationBinding& Binding, const UWidgetTree* WidgetTree)
+	{
+		return Binding.bIsRootWidget || (WidgetTree && WidgetTree->FindWidget(Binding.WidgetName));
+	}
+
+	bool ValidateAnimationBindingEdit(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, const FGuid& BindingId,
+		TConstArrayView<UWidget*> Widgets, FText& OutErrorMessage)
+	{
+		if (!WidgetBlueprint || !Animation)
+		{
+			OutErrorMessage = LOCTEXT("AnimationBinding_Required", "WidgetBlueprint and Animation are required.");
+			return false;
+		}
+
+		if (!WidgetBlueprint->Animations.Contains(Animation))
+		{
+			OutErrorMessage = FText::Format(LOCTEXT("AnimationBinding_NotAnAnimation", "'{0}' is not an animation of '{1}'."),
+				FText::FromString(Animation->GetName()), FText::FromString(WidgetBlueprint->GetName()));
+			return false;
+		}
+
+		if (!Animation->GetMovieScene() || !Animation->GetMovieScene()->FindPossessable(BindingId))
+		{
+			OutErrorMessage = FText::Format(LOCTEXT("AnimationBinding_UnknownBinding", "{0} is not a binding of '{1}'."),
+				FText::FromString(BindingId.ToString()), FText::FromString(Animation->GetName()));
+			return false;
+		}
+
+		if (Widgets.IsEmpty())
+		{
+			OutErrorMessage = LOCTEXT("AnimationBinding_NoWidgets", "Widgets is empty.");
+			return false;
+		}
+
+		if (!WidgetBlueprint->GeneratedClass || !WidgetBlueprint->GeneratedClass->IsChildOf(UUserWidget::StaticClass()))
+		{
+			OutErrorMessage = FText::Format(LOCTEXT("AnimationBinding_NoGeneratedClass", "'{0}' has no generated class. Compile it first."),
+				FText::FromString(WidgetBlueprint->GetName()));
+			return false;
+		}
+
+		for (int32 Index = 0; Index < Widgets.Num(); ++Index)
+		{
+			UWidget* Widget = Widgets[Index];
+			if (!Widget || !WidgetBlueprint->WidgetTree || WidgetBlueprint->WidgetTree->FindWidget(Widget->GetFName()) != Widget)
+			{
+				OutErrorMessage = FText::Format(LOCTEXT("AnimationBinding_ForeignWidget", "Widget '{0}' does not belong to WidgetBlueprint."),
+					FText::FromString(Widget ? Widget->GetName() : TEXT("None")));
+				return false;
+			}
+
+			// UWidgetAnimation::BindPossessableObject does not skip a widget that is already bound.
+			if (Widgets.Left(Index).Contains(Widget))
+			{
+				OutErrorMessage = FText::Format(LOCTEXT("AnimationBinding_DuplicateWidget", "Widget '{0}' is listed more than once."), FText::FromString(Widget->GetName()));
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** An entry for the widget's slot animates the slot, so it does not count. */
+	bool IsWidgetEntry(const FWidgetAnimationBinding& Entry, const UWidget& Widget)
+	{
+		return !Entry.bIsRootWidget && Entry.SlotWidgetName.IsNone() && Entry.WidgetName == Widget.GetFName();
+	}
+
+	/** The first binding other than ExcludedBindingId that animates Widget, or an invalid id. */
+	FGuid FindAnimationBinding(const UWidgetAnimation& Animation, const UWidget& Widget, const FGuid& ExcludedBindingId = FGuid())
+	{
+		const FWidgetAnimationBinding* Entry = Animation.GetBindings().FindByPredicate([&Widget, &ExcludedBindingId](const FWidgetAnimationBinding& Candidate)
+		{
+			return Candidate.AnimationGuid != ExcludedBindingId && IsWidgetEntry(Candidate, Widget);
+		});
+		return Entry ? Entry->AnimationGuid : FGuid();
+	}
+
+	/** Only a Sequencer that shows Animation holds the animated state of the preview widgets. */
+	FWidgetBlueprintEditor* FindEditorShowingAnimation(UWidgetBlueprint* WidgetBlueprint, const UWidgetAnimation* Animation)
+	{
+		FWidgetBlueprintEditor* BlueprintEditor = ::Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
+		return BlueprintEditor && BlueprintEditor->GetCurrentAnimation() == Animation && BlueprintEditor->GetSequencer() ? BlueprintEditor : nullptr;
+	}
+} // namespace UE::UMGEditor::Private
+
+void UWidgetBlueprintEditorSubsystem::NotifyAnimationBindingsEdited(UWidgetBlueprint& WidgetBlueprint, FWidgetBlueprintEditor* BlueprintEditor)
+{
+	if (BlueprintEditor)
+	{
+		BlueprintEditor->SyncSequencersMovieSceneData();
+	}
+	else
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(&WidgetBlueprint);
+	}
+}
+
 TArray<FWidgetAnimationBindingInfo> UWidgetBlueprintEditorSubsystem::GetWidgetAnimationBindingInfos(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation)
 {
 	TArray<FWidgetAnimationBindingInfo> Result;
@@ -4324,18 +4440,7 @@ TArray<FWidgetAnimationBindingInfo> UWidgetBlueprintEditorSubsystem::GetWidgetAn
 		return Result;
 	}
 
-	// A child Widget Blueprint with no root widget of its own uses its parent's widget tree.
-	const UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
-	const UWidgetBlueprint* Ancestor = WidgetBlueprint;
-	while ((!WidgetTree || !WidgetTree->RootWidget) && Ancestor)
-	{
-		Ancestor = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(Ancestor->ParentClass));
-		if (Ancestor)
-		{
-			WidgetTree = Ancestor->WidgetTree;
-		}
-	}
-
+	const UWidgetTree* WidgetTree = UE::UMGEditor::Private::GetAnimatedWidgetTree(*WidgetBlueprint);
 	for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
 	{
 		const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(Index);
@@ -4343,7 +4448,6 @@ TArray<FWidgetAnimationBindingInfo> UWidgetBlueprintEditorSubsystem::GetWidgetAn
 		Info.Binding = FMovieSceneBindingProxy(Possessable.GetGuid(), Animation);
 
 		// One possessable can be bound to several widgets, so every entry for its GUID counts.
-		bool bHasBindingEntry = false;
 		for (const FWidgetAnimationBinding& Binding : Animation->GetBindings())
 		{
 			if (Binding.AnimationGuid != Possessable.GetGuid())
@@ -4351,28 +4455,224 @@ TArray<FWidgetAnimationBindingInfo> UWidgetBlueprintEditorSubsystem::GetWidgetAn
 				continue;
 			}
 
-			if (!bHasBindingEntry)
+			if (Info.WidgetNames.IsEmpty())
 			{
-				Info.WidgetName = Binding.WidgetName;
 				Info.SlotWidgetName = Binding.SlotWidgetName;
 				Info.bIsRootWidget = Binding.bIsRootWidget;
-				bHasBindingEntry = true;
 			}
 
-			// The root binding animates the user widget itself, which always exists.
-			if (Binding.bIsRootWidget || (WidgetTree && WidgetTree->FindWidget(Binding.WidgetName)))
+			Info.WidgetNames.Add(Binding.WidgetName);
+			if (UE::UMGEditor::Private::IsAnimationBindingWidgetInTree(Binding, WidgetTree))
 			{
 				Info.bWidgetExists = true;
 			}
 		}
-
-		if (!bHasBindingEntry)
-		{
-			// Without a binding entry the possessable resolves no widget, even if a widget has its name.
-			Info.WidgetName = FName(*Possessable.GetName());
-		}
 	}
 	return Result;
+}
+
+void UWidgetBlueprintEditorSubsystem::UpdateAnimationBindingLabel(const UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId)
+{
+	if (!WidgetBlueprint || !Animation || !Animation->GetMovieScene())
+	{
+		return;
+	}
+
+	const UWidgetTree* WidgetTree = UE::UMGEditor::Private::GetAnimatedWidgetTree(*WidgetBlueprint);
+	const FWidgetAnimationBinding* FirstBinding = nullptr;
+	int32 ExistingWidgetCount = 0;
+	for (const FWidgetAnimationBinding& Binding : Animation->GetBindings())
+	{
+		if (Binding.AnimationGuid != BindingId)
+		{
+			continue;
+		}
+
+		if (!FirstBinding)
+		{
+			FirstBinding = &Binding;
+		}
+
+		if (UE::UMGEditor::Private::IsAnimationBindingWidgetInTree(Binding, WidgetTree))
+		{
+			++ExistingWidgetCount;
+		}
+	}
+
+	if (FirstBinding && ExistingWidgetCount > 0)
+	{
+		FString Label = FirstBinding->WidgetName.ToString();
+		if (ExistingWidgetCount > 1)
+		{
+			Label.Appendf(TEXT(" (%d)"), ExistingWidgetCount);
+		}
+		Animation->GetMovieScene()->SetObjectDisplayName(BindingId, FText::FromString(Label));
+	}
+}
+
+bool UWidgetBlueprintEditorSubsystem::AddWidgetsToAnimationBinding(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, TConstArrayView<UWidget*> Widgets, FText& OutErrorMessage)
+{
+	if (!UE::UMGEditor::Private::ValidateAnimationBindingEdit(WidgetBlueprint, Animation, BindingId, Widgets, OutErrorMessage))
+	{
+		return false;
+	}
+
+	UMovieScene* MovieScene = Animation->GetMovieScene();
+	for (UWidget* Widget : Widgets)
+	{
+		const FGuid ExistingBinding = UE::UMGEditor::Private::FindAnimationBinding(*Animation, *Widget);
+		if (ExistingBinding.IsValid())
+		{
+			OutErrorMessage = FText::Format(LOCTEXT("AnimationBinding_AlreadyBound", "Widget '{0}' is already bound to '{1}'."),
+				FText::FromString(Widget->GetName()), MovieScene->GetObjectDisplayName(ExistingBinding));
+			return false;
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddSelectedWidgetsToTrack", "Add Widgets to Track"));
+	MovieScene->Modify();
+	Animation->Modify();
+
+	// The context only tells a root widget binding apart and the binding entry is name based, so the CDO is enough.
+	UUserWidget* BindingContext = WidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>();
+	for (UWidget* Widget : Widgets)
+	{
+		Animation->BindPossessableObject(BindingId, *Widget, BindingContext);
+	}
+
+	UpdateAnimationBindingLabel(WidgetBlueprint, Animation, BindingId);
+	NotifyAnimationBindingsEdited(*WidgetBlueprint, UE::UMGEditor::Private::FindEditorShowingAnimation(WidgetBlueprint, Animation));
+	return true;
+}
+
+bool UWidgetBlueprintEditorSubsystem::AddWidgetsToAnimationBinding(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, const TArray<UWidget*>& Widgets)
+{
+	FText ErrorMessage;
+	if (!AddWidgetsToAnimationBinding(WidgetBlueprint, Animation, BindingId, Widgets, ErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddWidgetsToAnimationBinding: %s"), *ErrorMessage.ToString()));
+		return false;
+	}
+	return true;
+}
+
+bool UWidgetBlueprintEditorSubsystem::RemoveWidgetsFromAnimationBinding(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, TConstArrayView<UWidget*> Widgets, FText& OutErrorMessage)
+{
+	if (!UE::UMGEditor::Private::ValidateAnimationBindingEdit(WidgetBlueprint, Animation, BindingId, Widgets, OutErrorMessage))
+	{
+		return false;
+	}
+
+	UMovieScene* MovieScene = Animation->GetMovieScene();
+	TArray<FWidgetAnimationBinding> Entries;
+	Entries.Reserve(Widgets.Num());
+	for (UWidget* Widget : Widgets)
+	{
+		// A widget can have entries on several bindings; only the entry of BindingId goes.
+		const FWidgetAnimationBinding* Entry = Animation->GetBindings().FindByPredicate([&BindingId, Widget](const FWidgetAnimationBinding& Candidate)
+		{
+			return Candidate.AnimationGuid == BindingId && UE::UMGEditor::Private::IsWidgetEntry(Candidate, *Widget);
+		});
+		if (!Entry)
+		{
+			OutErrorMessage = FText::Format(LOCTEXT("AnimationBinding_NotBound", "Widget '{0}' is not bound to '{1}'."),
+				FText::FromString(Widget->GetName()), MovieScene->GetObjectDisplayName(BindingId));
+			return false;
+		}
+		Entries.Add(*Entry);
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveWidgetsFromTrack", "Remove Widgets from Track"));
+	MovieScene->Modify();
+	Animation->Modify();
+
+	FWidgetBlueprintEditor* BlueprintEditor = UE::UMGEditor::Private::FindEditorShowingAnimation(WidgetBlueprint, Animation);
+	for (int32 Index = 0; Index < Widgets.Num(); ++Index)
+	{
+		Animation->RemoveBinding(Entries[Index]);
+		if (UWidget* PreviewWidget = BlueprintEditor ? BlueprintEditor->GetReferenceFromTemplate(Widgets[Index]).GetPreview() : nullptr)
+		{
+			BlueprintEditor->GetSequencer()->PreAnimatedState.RestorePreAnimatedState(*PreviewWidget);
+		}
+	}
+
+	UpdateAnimationBindingLabel(WidgetBlueprint, Animation, BindingId);
+	NotifyAnimationBindingsEdited(*WidgetBlueprint, BlueprintEditor);
+	return true;
+}
+
+bool UWidgetBlueprintEditorSubsystem::RemoveWidgetsFromAnimationBinding(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, const TArray<UWidget*>& Widgets)
+{
+	FText ErrorMessage;
+	if (!RemoveWidgetsFromAnimationBinding(WidgetBlueprint, Animation, BindingId, Widgets, ErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveWidgetsFromAnimationBinding: %s"), *ErrorMessage.ToString()));
+		return false;
+	}
+	return true;
+}
+
+FGuid UWidgetBlueprintEditorSubsystem::ReplaceAnimationBindingWidgets(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, TConstArrayView<UWidget*> Widgets, FText& OutErrorMessage)
+{
+	if (!UE::UMGEditor::Private::ValidateAnimationBindingEdit(WidgetBlueprint, Animation, BindingId, Widgets, OutErrorMessage))
+	{
+		return FGuid();
+	}
+
+	UMovieScene* MovieScene = Animation->GetMovieScene();
+	for (UWidget* Widget : Widgets)
+	{
+		const FGuid ExistingBinding = UE::UMGEditor::Private::FindAnimationBinding(*Animation, *Widget, BindingId);
+		if (ExistingBinding.IsValid())
+		{
+			OutErrorMessage = FText::Format(LOCTEXT("AnimationBinding_AlreadyBound", "Widget '{0}' is already bound to '{1}'."),
+				FText::FromString(Widget->GetName()), MovieScene->GetObjectDisplayName(ExistingBinding));
+			return FGuid();
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("ReplaceTrackWithSelectedWidgets", "Replace Track with Selected Widgets"));
+	Animation->Modify();
+	MovieScene->Modify();
+
+	FWidgetBlueprintEditor* BlueprintEditor = UE::UMGEditor::Private::FindEditorShowingAnimation(WidgetBlueprint, Animation);
+	if (BlueprintEditor)
+	{
+		const TSharedPtr<ISequencer>& Sequencer = BlueprintEditor->GetSequencer();
+		for (TWeakObjectPtr<> WeakObject : Sequencer->FindBoundObjects(BindingId, MovieSceneSequenceID::Root))
+		{
+			if (UObject* Object = WeakObject.Get())
+			{
+				Sequencer->PreAnimatedState.RestorePreAnimatedState(*Object);
+			}
+		}
+	}
+	Animation->UnbindPossessableObjects(BindingId);
+
+	const FGuid NewBindingId = MovieScene->AddPossessable(Widgets[0]->GetName(), Widgets[0]->GetClass());
+	MovieScene->MoveBindingContents(BindingId, NewBindingId);
+	MovieScene->RemovePossessable(BindingId);
+
+	UUserWidget* BindingContext = WidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>();
+	for (UWidget* Widget : Widgets)
+	{
+		Animation->BindPossessableObject(NewBindingId, *Widget, BindingContext);
+	}
+
+	UpdateAnimationBindingLabel(WidgetBlueprint, Animation, NewBindingId);
+	NotifyAnimationBindingsEdited(*WidgetBlueprint, BlueprintEditor);
+	return NewBindingId;
+}
+
+FGuid UWidgetBlueprintEditorSubsystem::ReplaceAnimationBindingWidgets(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FGuid BindingId, const TArray<UWidget*>& Widgets)
+{
+	FText ErrorMessage;
+	const FGuid NewBindingId = ReplaceAnimationBindingWidgets(WidgetBlueprint, Animation, BindingId, Widgets, ErrorMessage);
+	if (!NewBindingId.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ReplaceAnimationBindingWidgets: %s"), *ErrorMessage.ToString()));
+	}
+	return NewBindingId;
 }
 
 FWidgetAnimation2DTransformChannels UWidgetBlueprintEditorSubsystem::GetTransformMask2D(UMovieScene2DTransformSection* Section)

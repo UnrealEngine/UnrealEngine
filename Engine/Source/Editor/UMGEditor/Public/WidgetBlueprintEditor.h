@@ -44,6 +44,8 @@ class FWidgetBlueprintEditor : public FBlueprintEditor
 private:
 	using Super = FBlueprintEditor;
 
+	friend class UWidgetBlueprintEditorSubsystem;
+
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHoveredWidgetSet, const FWidgetReference&)
 	DECLARE_MULTICAST_DELEGATE(FOnHoveredWidgetCleared);
@@ -444,9 +446,6 @@ private:
 
 	/** Get the animation playback event contexts */
 	TArray<UObject*> GetAnimationEventContexts() const;
-	
-	/** Update the name of a track to reflect changes in bindings */
-	UE_API void UpdateTrackName(FGuid ObjectId);
 
 	/** Called after changing dynamic binding properties*/
 	UE_API void OnFinishedChangingDynamicBindingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> ValueStruct, FGuid ObjectId);
