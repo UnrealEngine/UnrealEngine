@@ -12,7 +12,7 @@ TMap<FGuid, FGuid> FFortniteMainBranchObjectVersion::GetSystemGuids()
 	SystemGuids.Add(DevGuids.LANDSCAPE_MOBILE_COOK_VERSION, FGuid("32D02EF867C74B71A0D4E0FA41392732"));
 	SystemGuids.Add(DevGuids.MATERIALSHADERMAP_DERIVEDDATA_VER, FGuid("D91B64732B1F44ADB4CA7A8C0F42743E"));
 	SystemGuids.Add(DevGuids.NIAGARASHADERMAP_DERIVEDDATA_VER, FGuid("0D67D25CB43540A19667A78379C503E1"));
-	SystemGuids.Add(DevGuids.Niagara_LatestScriptCompileVersion, FGuid("0D5241799EF3423FA430EA9FCCCE001A"));
+	SystemGuids.Add(DevGuids.Niagara_LatestScriptCompileVersion, FGuid("C89C08A9D2534E31829CFF2EEE4F9F5B"));
 	SystemGuids.Add(DevGuids.MaterialTranslationDDCVersion, FGuid("3650BBD4C3954D9FAC680E6856714DC9"));
 
 	// These GUIDs are in AppendRestrictedFortniteMainStreamObjectVersionGuids as they should rarely be changed.

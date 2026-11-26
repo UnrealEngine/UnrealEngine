@@ -1540,6 +1540,48 @@ const uint8 *VVM_external_func_call(const bool CT_MultipleLoops, const uint8 *In
 	return InsPtr + 3 + 2 * (ExtFnData->NumInputs + ExtFnData->NumOutputs);
 }
 
+//The optimizer merges a sin and a cos of the same input into sin_cos, so all three ops have to produce the same values or a
+//script's results would depend on whether the merge happened.
+#if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
+//NEON's VectorSin/VectorCos are a parabolic approximation whose relative error exceeds 1.2% near 0 and PI (see
+//UnrealMathNeon.h), while VectorSinCos is an accurate 11-degree minimax polynomial. CPU sims drifted against Win64-recorded
+//Niagara sim caches with the parabolic version (EngineTest "Niagara SimCached Tests.MeshOrientation" on Switch2: every
+//axis-angle rotation tick lost ~1.26% of its rotation angle), so NEON uses VectorSinCos for all three ops.
+static VM_FORCEINLINE void VVM_SinCos(VectorRegister4f *OutSin, VectorRegister4f *OutCos, VectorRegister4f a)
+{
+	VectorSinCos(OutSin, OutCos, &a);
+}
+static VM_FORCEINLINE VectorRegister4f VVM_Sin(VectorRegister4f a)
+{
+	VectorRegister4f S, C;
+	VectorSinCos(&S, &C, &a);
+	return S;
+}
+static VM_FORCEINLINE VectorRegister4f VVM_Cos(VectorRegister4f a)
+{
+	VectorRegister4f S, C;
+	VectorSinCos(&S, &C, &a);
+	return C;
+}
+#else
+//Elsewhere VectorSin/VectorCos are accurate (SVML, or Cephes-style with an extended precision range reduction), while the
+//non-SVML VectorSinCos polynomial reduces the angle in single precision and loses accuracy as the angle grows, so all three
+//ops use VectorSin/VectorCos.
+static VM_FORCEINLINE void VVM_SinCos(VectorRegister4f *OutSin, VectorRegister4f *OutCos, VectorRegister4f a)
+{
+	*OutSin = VectorSin(a);
+	*OutCos = VectorCos(a);
+}
+static VM_FORCEINLINE VectorRegister4f VVM_Sin(VectorRegister4f a)
+{
+	return VectorSin(a);
+}
+static VM_FORCEINLINE VectorRegister4f VVM_Cos(VectorRegister4f a)
+{
+	return VectorCos(a);
+}
+#endif // PLATFORM_ENABLE_VECTORINTRINSICS_NEON
+
 static VM_FORCEINLINE const uint8 *VVM_sincos(const bool CT_MultipleLoops, const uint8 *InsPtr, FVectorVMBatchState *BatchState, int NumLoops)
 {
 	uint16 *RegIndices = (uint16 *)InsPtr;
@@ -1554,15 +1596,22 @@ static VM_FORCEINLINE const uint8 *VVM_sincos(const bool CT_MultipleLoops, const
 		{
 			VectorRegister4f R0 = VectorLoad((float *)P0);
 			P0 += Inc0;
-			VectorSinCos((VectorRegister4f *)P1, (VectorRegister4f *)P2, &R0);
+			//compute into locals and store unaligned: an output register can point into a data set buffer that is not 16-byte aligned
+			VectorRegister4f Sin, Cos;
+			VVM_SinCos(&Sin, &Cos, R0);
+			VectorStore(Sin, (float *)P1);
+			VectorStore(Cos, (float *)P2);
 			P1 += sizeof(FVecReg);
 			P2 += sizeof(FVecReg);
 		} while (P1 < End);
 	}
 	else
 	{
-		VectorRegister4f r0 = VectorLoad((float *)BatchState->RegPtrTable[RegIndices[0]]);
-		VectorSinCos((VectorRegister4f *)BatchState->RegPtrTable[RegIndices[1]], (VectorRegister4f *)BatchState->RegPtrTable[RegIndices[2]], &r0);
+		VectorRegister4f R0 = VectorLoad((float *)BatchState->RegPtrTable[RegIndices[0]]);
+		VectorRegister4f Sin, Cos;
+		VVM_SinCos(&Sin, &Cos, R0);
+		VectorStore(Sin, (float *)BatchState->RegPtrTable[RegIndices[1]]);
+		VectorStore(Cos, (float *)BatchState->RegPtrTable[RegIndices[2]]);
 	}
 	return InsPtr + 7;
 }
@@ -1804,7 +1853,7 @@ VM_FORCEINLINE const uint8 *VVM_Dispatch_execFn2f_2f(const bool CT_MultipleLoops
 		uint32 Inc0    = (uint32)BatchState->RegIncTable[RegIndices[0]];
 		uint32 Inc1    = (uint32)BatchState->RegIncTable[RegIndices[1]];
 		ptrdiff_t P23d = P3 - P2;
-		uint8 *End     = P3 + sizeof(FVecReg) * NumLoops;
+		uint8 *End     = P2 + sizeof(FVecReg) * NumLoops;
 		do
 		{
 			VectorRegister4f R0 = VectorLoad((float *)P0);
@@ -1943,7 +1992,7 @@ VM_FORCEINLINE const uint8 *VVM_Dispatch_execFn1i_2i(const bool CT_MultipleLoops
 			VectorIntStore(Res, P2);
 			P1 += sizeof(FVecReg);
 			P2 += sizeof(FVecReg);
-		} while (P2 < End);
+		} while (P1 < End);
 	}
 	else
 	{
@@ -1970,21 +2019,8 @@ VM_FORCEINLINE VectorRegister4f VVM_Exec1f_exp                             (FVec
 VM_FORCEINLINE VectorRegister4f VVM_Exec1f_exp2                            (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VectorExp2(a); }
 VM_FORCEINLINE VectorRegister4f VVM_Exec1f_log                             (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VectorSelect(VectorCompareGT(a, VectorZeroFloat()), VectorLog(a), VectorZeroFloat()); }
 VM_FORCEINLINE VectorRegister4f VVM_Exec1f_log2                            (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VectorLog2(a); }
-#if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
-// NEON's VectorSin/VectorCos are a parabolic approximation whose relative error exceeds 1.2% near 0 and PI
-// (see UnrealMathNeon.h), while the x64 implementations (SVML / Cephes-style minimax) are accurate to ~1e-7.
-// The optimizer-merged sin_cos op (VVM_sincos above) already uses the accurate 11-degree minimax VectorSinCos
-// on every platform, so on NEON the same script produced different numbers depending on whether the optimizer
-// merged adjacent sin/cos instructions - and CPU sims drifted deterministically against Win64-recorded Niagara
-// sim caches (EngineTest "Niagara SimCached Tests.MeshOrientation" on Switch2: every axis-angle rotation tick
-// lost ~1.26% of its rotation angle). Route the standalone ops through VectorSinCos so that all platforms and
-// both instruction forms agree. Non-NEON platforms keep their existing (already accurate) VectorSin/VectorCos.
-VM_FORCEINLINE VectorRegister4f VVM_Exec1f_sin                             (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { VectorRegister4f S, C; VectorSinCos(&S, &C, &a); return S; }
-VM_FORCEINLINE VectorRegister4f VVM_Exec1f_cos                             (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { VectorRegister4f S, C; VectorSinCos(&S, &C, &a); return C; }
-#else
-VM_FORCEINLINE VectorRegister4f VVM_Exec1f_sin                             (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VectorSin(a); }
-VM_FORCEINLINE VectorRegister4f VVM_Exec1f_cos                             (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VectorCos(a); }
-#endif // PLATFORM_ENABLE_VECTORINTRINSICS_NEON
+VM_FORCEINLINE VectorRegister4f VVM_Exec1f_sin                             (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VVM_Sin(a); }
+VM_FORCEINLINE VectorRegister4f VVM_Exec1f_cos                             (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VVM_Cos(a); }
 VM_FORCEINLINE VectorRegister4f VVM_Exec1f_tan                             (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VectorTan(a); }
 VM_FORCEINLINE VectorRegister4f VVM_Exec1f_acos                            (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VectorATan2(VVM_Exec1f_sqrt(BatchState, VectorMultiply(VectorSubtract(VVM_m128Const(One), a), VectorAdd(VVM_m128Const(One), a))), a); }
 VM_FORCEINLINE VectorRegister4f VVM_Exec1f_asin                            (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VectorSubtract(VVM_m128Const(HalfPi), VVM_Exec1f_acos(BatchState, a)); }

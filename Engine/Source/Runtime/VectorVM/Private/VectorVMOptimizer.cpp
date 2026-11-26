@@ -23,6 +23,8 @@ void VVMDefaultFree(void* Ptr, const char* Filename, int LineNumber)
 
 #if WITH_EDITORONLY_DATA
 
+const FGuid OptimizerVersion("3689335D-67E2-4C0B-BC91-BECCFA5D1976");
+
 void *VVMDefaultRealloc(void *Ptr, size_t NumBytes, const char *Filename, int LineNumber);
 void VVMDefaultFree(void *Ptr, const char *Filename, int LineNumber);
 
@@ -84,14 +86,53 @@ static void VectorVMFreeOptimizerIntermediateData(FVectorVMOptimizerContext *Opt
 		OptContext->Init.FreeFn(OptContext->Intermediate.RegisterUsageType      , __FILE__, __LINE__);
 		OptContext->Init.FreeFn(OptContext->Intermediate.RegisterUsageBuffer    , __FILE__, __LINE__);
 		OptContext->Init.FreeFn(OptContext->Intermediate.SSARegisterUsageBuffer , __FILE__, __LINE__);
+		OptContext->Init.FreeFn(OptContext->Intermediate.ParentInstructionIdx   , __FILE__, __LINE__);
 		FMemory::Memset(&OptContext->Intermediate, 0, sizeof(OptContext->Intermediate));
 	}
-	else 
+	else
 	{
 		check(OptContext->Intermediate.Instructions            == nullptr);
 		check(OptContext->Intermediate.RegisterUsageType       == nullptr);
 		check(OptContext->Intermediate.RegisterUsageBuffer     == nullptr);
 		check(OptContext->Intermediate.SSARegisterUsageBuffer  == nullptr);
+		check(OptContext->Intermediate.ParentInstructionIdx    == nullptr);
+	}
+}
+
+static void VectorVMFreeOptimizerOutputData(FVectorVMOptimizerContext *OptContext)
+{
+	if (OptContext->Init.FreeFn)
+	{
+		OptContext->Init.FreeFn(OptContext->OutputBytecode        , __FILE__, __LINE__);
+		OptContext->Init.FreeFn(OptContext->ConstRemap[0]         , __FILE__, __LINE__);
+		OptContext->Init.FreeFn(OptContext->ConstRemap[1]         , __FILE__, __LINE__);
+		OptContext->Init.FreeFn(OptContext->InputRemapTable       , __FILE__, __LINE__);
+		OptContext->Init.FreeFn(OptContext->InputDataSetOffsets   , __FILE__, __LINE__);
+		OptContext->Init.FreeFn(OptContext->OutputRemapDataSetIdx , __FILE__, __LINE__);
+		OptContext->Init.FreeFn(OptContext->OutputRemapDataType   , __FILE__, __LINE__);
+		OptContext->Init.FreeFn(OptContext->OutputRemapDst        , __FILE__, __LINE__);
+		OptContext->Init.FreeFn(OptContext->ExtFnTable            , __FILE__, __LINE__);
+		OptContext->OutputBytecode        = nullptr;
+		OptContext->ConstRemap[0]         = nullptr;
+		OptContext->ConstRemap[1]         = nullptr;
+		OptContext->InputRemapTable       = nullptr;
+		OptContext->InputDataSetOffsets   = nullptr;
+		OptContext->OutputRemapDataSetIdx = nullptr;
+		OptContext->OutputRemapDataType   = nullptr;
+		OptContext->OutputRemapDst        = nullptr;
+		OptContext->ExtFnTable            = nullptr;
+	}
+	else
+	{
+		check(OptContext->OutputBytecode        == nullptr);
+		check(OptContext->ConstRemap[0]         == nullptr);
+		check(OptContext->ConstRemap[1]         == nullptr);
+		check(OptContext->InputRemapTable       == nullptr);
+		check(OptContext->InputDataSetOffsets   == nullptr);
+		check(OptContext->OutputRemapDataSetIdx == nullptr);
+		check(OptContext->OutputRemapDataType   == nullptr);
+		check(OptContext->OutputRemapDst        == nullptr);
+		check(OptContext->ExtFnTable            == nullptr);
 	}
 }
 
@@ -168,8 +209,8 @@ static bool GenerateInstructionString(const FVectorVMOptimizerContext& Context, 
 
 		case EVectorVMOpCategory::Op:
 		{
-			check(Instruction.NumOutputRegisters == 1);
-			WriteRegisterList(Instruction.RegPtrOffset + Instruction.NumInputRegisters, 1, InstString);
+			//merged ops such as sin_cos and mul_2x write two outputs
+			WriteRegisterList(Instruction.RegPtrOffset + Instruction.NumInputRegisters, Instruction.NumOutputRegisters, InstString);
 			InstString << TEXT(" = ");
 #if WITH_EDITOR
 			InstString << VectorVM::GetOpName(Instruction.OpCode);
@@ -186,6 +227,10 @@ static bool GenerateInstructionString(const FVectorVMOptimizerContext& Context, 
 			InstString << OpName;
 			InstString << TEXT("(");
 			WriteRegisterList(Instruction.RegPtrOffset, Instruction.NumInputRegisters, InstString);
+			if (Instruction.NumInputRegisters > 0 && Instruction.NumOutputRegisters > 0)
+			{
+				InstString << TEXT(", ");
+			}
 			WriteRegisterList(Instruction.RegPtrOffset + Instruction.NumInputRegisters, Instruction.NumOutputRegisters, InstString);
 			InstString << TEXT(")");
 		} break;
@@ -265,30 +310,7 @@ void FreeVectorVMOptimizeContext(FVectorVMOptimizerContext *OptContext)
 	//save Hash Data
 	uint64 HashId = OptContext->HashId;
 	//free and zero everything
-	if (FreeFn)
-	{
-		FreeFn(OptContext->OutputBytecode        , __FILE__, __LINE__);
-		FreeFn(OptContext->ConstRemap[0]         , __FILE__, __LINE__);
-		FreeFn(OptContext->ConstRemap[1]         , __FILE__, __LINE__);
-		FreeFn(OptContext->InputRemapTable       , __FILE__, __LINE__);
-		FreeFn(OptContext->InputDataSetOffsets   , __FILE__, __LINE__);
-		FreeFn(OptContext->OutputRemapDataSetIdx , __FILE__, __LINE__);
-		FreeFn(OptContext->OutputRemapDataType   , __FILE__, __LINE__);
-		FreeFn(OptContext->OutputRemapDst        , __FILE__, __LINE__);
-		FreeFn(OptContext->ExtFnTable            , __FILE__, __LINE__);
-	}
-	else
-	{
-		check(OptContext->OutputBytecode        == nullptr);
-		check(OptContext->ConstRemap[0]         == nullptr);
-		check(OptContext->ConstRemap[1]         == nullptr);
-		check(OptContext->InputRemapTable       == nullptr);
-		check(OptContext->InputDataSetOffsets   == nullptr);
-		check(OptContext->OutputRemapDataSetIdx == nullptr);
-		check(OptContext->OutputRemapDataType   == nullptr);
-		check(OptContext->OutputRemapDst        == nullptr);
-		check(OptContext->ExtFnTable            == nullptr);
-	}
+	VectorVMFreeOptimizerOutputData(OptContext);
 	VectorVMFreeOptimizerIntermediateData(OptContext);
 	FMemory::Memset(OptContext, 0, sizeof(FVectorVMOptimizerContext));
 	//restore init data
@@ -583,41 +605,25 @@ static void VVMSetParentInstructionIndices(FVectorVMOptimizerContext* OptContext
 	}
 }
 
-static bool VVMIsInstructionDependentOnInstruction(FVectorVMOptimizerContext* OptContext, FVectorVMOptimizeInstruction *Ins, uint16 *InstructionIdxStack, int DependentIdx)
+//Whether Ins reads a temp or output register written by the instruction at index ProducerIdx. Producers always precede
+//their consumers, so in a forward scan the first instruction that depends on ProducerIdx at all is the first one that
+//reads it directly; step 11 only needs that one, so this does not walk Ins's whole dependency chain (which was
+//quadratic in the chain length and dominated optimization time for large scripts).
+static bool VVMDoesInstructionReadInstruction(FVectorVMOptimizerContext* OptContext, const FVectorVMOptimizeInstruction *Ins, int ProducerIdx)
 {
-	int NumInstructions = 0;
-	int NumInstructionsChecked = 0;
-	do
+	for (int i = 0; i < Ins->NumInputRegisters; ++i)
 	{
-		for (int i = 0; i < Ins->NumInputRegisters; ++i)
+		uint16 SSAReg  = OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + i];
+		uint16 RegType = OptContext->Intermediate.RegisterUsageType[Ins->RegPtrOffset + i];
+		if (SSAReg != 0xFFFF && (RegType == VVM_RT_TEMPREG || RegType == VVM_RT_OUTPUT))
 		{
-			uint16 SSAReg  = OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + i];
-			uint16 RegType = OptContext->Intermediate.RegisterUsageType[Ins->RegPtrOffset + i];
-			if (SSAReg != 0xFFFF && (RegType == VVM_RT_TEMPREG || RegType == VVM_RT_OUTPUT))
+			check(OptContext->Intermediate.ParentInstructionIdx[SSAReg] != 0xFFFF);
+			if (OptContext->Intermediate.ParentInstructionIdx[SSAReg] == ProducerIdx)
 			{
-				uint16 ParentInsIdx = OptContext->Intermediate.ParentInstructionIdx[SSAReg];
-				check(ParentInsIdx != 0xFFFF);
-				if (ParentInsIdx == DependentIdx)
-				{
-					return true;
-				}
-				bool InsAlreadyInStack = false;
-				for (int j = 0; j < NumInstructions; ++j)
-				{
-					if (ParentInsIdx == InstructionIdxStack[j])
-					{
-						InsAlreadyInStack = true;
-						break;
-					}
-				}
-				if (!InsAlreadyInStack)
-				{
-					InstructionIdxStack[NumInstructions++] = ParentInsIdx;
-				}
+				return true;
 			}
 		}
-		Ins = OptContext->Intermediate.Instructions + InstructionIdxStack[NumInstructionsChecked++];
-	} while (NumInstructionsChecked <= NumInstructions);
+	}
 	return false;
 }
 
@@ -957,7 +963,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			break;
 			case EVectorVMOp::exec_index:
 				Instruction->RegPtrOffset    = OptContext->Intermediate.NumRegistersUsed;
-				VVMPushRegUsage(*OpPtrIn, VVM_RT_TEMPREG, 1);
+				VVMPushRegUsage(*reinterpret_cast<const uint16*>(OpPtrIn), VVM_RT_TEMPREG, 1);
 				OpPtrIn += 2;
 				break;
 			case EVectorVMOp::noise2D:                              VVMOptimizeVecIns2;             UE_UNREACHABLE_CODE(break;)
@@ -1403,6 +1409,50 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 		}
 	}
 
+	{ //Step 8b: Re-run DCE for Op-category instructions that Step 8 may have orphaned.
+		bool bStep8b_RemovedAny;
+		do
+		{
+			bStep8b_RemovedAny = false;
+			for (uint32 i = 0; i < OptContext->Intermediate.NumInstructions; ++i)
+			{
+				FVectorVMOptimizeInstruction *Ins = OptContext->Intermediate.Instructions + i;
+				if (Ins->OpCat != EVectorVMOpCategory::Op)
+				{
+					continue;
+				}
+				bool bAnyOutputConsumed = false;
+				for (int k = 0; k < Ins->NumOutputRegisters && !bAnyOutputConsumed; ++k)
+				{
+					uint16 OutSSA = OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + Ins->NumInputRegisters + k];
+					if (OutSSA == 0xFFFF)
+					{
+						continue;
+					}
+					for (uint32 j = i + 1; j < OptContext->Intermediate.NumInstructions && !bAnyOutputConsumed; ++j)
+					{
+						FVectorVMOptimizeInstruction *Ins2 = OptContext->Intermediate.Instructions + j;
+						for (int m = 0; m < Ins2->NumInputRegisters && !bAnyOutputConsumed; ++m)
+						{
+							if (OptContext->Intermediate.RegisterUsageType[Ins2->RegPtrOffset + m] == VVM_RT_TEMPREG &&
+								OptContext->Intermediate.SSARegisterUsageBuffer[Ins2->RegPtrOffset + m] == OutSSA)
+							{
+								bAnyOutputConsumed = true;
+							}
+						}
+					}
+				}
+				if (!bAnyOutputConsumed)
+				{
+					FMemory::Memmove(OptContext->Intermediate.Instructions + i, OptContext->Intermediate.Instructions + i + 1, sizeof(FVectorVMOptimizeInstruction) * (OptContext->Intermediate.NumInstructions - i - 1));
+					--OptContext->Intermediate.NumInstructions;
+					--i;
+					bStep8b_RemovedAny = true;
+				}
+			}
+		} while (bStep8b_RemovedAny);
+	}
+
 	{ //instruction re-ordering
 		int NumParentInstructions = FMath::Max(NumSSARegistersUsed, (uint16)OptContext->Intermediate.NumRegistersUsed);
 		int NumParentInstructions4Aligned = (int)(((uint32)NumParentInstructions + 3) & ~3);
@@ -1513,7 +1563,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 
 						for (uint32 j = i + 1; j < OptContext->Intermediate.NumInstructions; ++j)
 						{
-							if (VVMIsInstructionDependentOnInstruction(OptContext, OptContext->Intermediate.Instructions + j, InstructionIdxStack, i))
+							if (VVMDoesInstructionReadInstruction(OptContext, OptContext->Intermediate.Instructions + j, i))
 							{
 								if (j > i + 1 && j != SkipInstructionSwap)
 								{
@@ -1647,38 +1697,39 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			}
 			else if (Ins->OpCat == EVectorVMOpCategory::Op)
 			{
-				{ //look for ops with the same inputs
-					FVectorVMOptimizeInstruction *Ins2 = OptContext->Intermediate.Instructions + 1;
-					if (Ins2->OpCat == EVectorVMOpCategory::Op)
+				{ //offer an adjacent op with the same inputs; step 14 fuses the pairs it has an op for (Type -1) and skips the rest
+					FVectorVMOptimizeInstruction *Ins2 = i + 1 < OptContext->Intermediate.NumInstructions ? Ins + 1 : nullptr;
+					if (Ins2 != nullptr && Ins2->OpCat == EVectorVMOpCategory::Op && Ins->NumInputRegisters > 0 && Ins->NumInputRegisters == Ins2->NumInputRegisters)
 					{
-						if (Ins->NumInputRegisters == Ins2->NumInputRegisters)
+						//the fused ops read every input from one of the two instructions, so every input has to match,
+						//constants and data set inputs included. Constants are compared by their remapped index: step 5
+						//links operands to temp registers by register number without checking the operand type, so a
+						//constant whose index equals a temp register's number gets that register's SSA value, and two
+						//different constants can end up with the same SSA value.
+						bool bSameInputs = true;
+						for (int k = 0; k < Ins->NumInputRegisters; ++k)
 						{
-							for (int k = 0; k < Ins->NumInputRegisters; ++k)
+							const uint32 RegIdx  = Ins->RegPtrOffset + k;
+							const uint32 RegIdx2 = Ins2->RegPtrOffset + k;
+							const uint8  RegType = OptContext->Intermediate.RegisterUsageType[RegIdx];
+							const uint16* IdentityBuffer = RegType == VVM_RT_CONST ? OptContext->Intermediate.RegisterUsageBuffer : OptContext->Intermediate.SSARegisterUsageBuffer;
+							if (RegType != OptContext->Intermediate.RegisterUsageType[RegIdx2] || IdentityBuffer[RegIdx] != IdentityBuffer[RegIdx2])
 							{
-								if (OptContext->Intermediate.RegisterUsageType[Ins->RegPtrOffset + k] == VVM_RT_TEMPREG && OptContext->Intermediate.RegisterUsageType[Ins2->RegPtrOffset + k] == VVM_RT_TEMPREG)
-								{
-									if (OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + k] != OptContext->Intermediate.SSARegisterUsageBuffer[Ins2->RegPtrOffset + k])
-									{
-										InsMergeIdx = -1;
-										goto SameInputOpCannotMerge;
-									}
-								}
+								bSameInputs = false;
+								break;
 							}
-							InsMergeIdx = i + 1;
-							break;
+						}
+						if (bSameInputs)
+						{
+							FMergableOp MergableOp;
+							MergableOp.InsIdx0 = i + 1;
+							MergableOp.InsIdx1 = i;
+							MergableOp.Type    = -1;
+							MergableOps.Add(MergableOp);
+							//no continue: if step 14 cannot fuse this pair, Ins can still merge with a consumer below
 						}
 					}
 				}
-				if (InsMergeIdx != -1) //-V547
-				{
-					FMergableOp MergableOp;
-					MergableOp.InsIdx0 = InsMergeIdx;
-					MergableOp.InsIdx1 = i;
-					MergableOp.Type    = -1;
-					MergableOps.Add(MergableOp);
-					continue;
-				}
-				SameInputOpCannotMerge:
 				//loop for ops where the output of one is the input of another
 				for (uint32 j = i + 1; j < OptContext->Intermediate.NumInstructions; ++j)
 				{
@@ -1756,8 +1807,10 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 									for (uint32 k = i + 1; k < j; ++k)
 									{
 										FVectorVMOptimizeInstruction *Ins_InBetween = OptContext->Intermediate.Instructions + k;
-										//check to see if the output from the first instruction is needed for this in-between instruction
-										for (int oi = 0; oi < Ins_InBetween->NumOutputRegisters; ++oi)
+										//check to see if the output from the first instruction is needed for this in-between instruction.
+										//Bound by the first instruction's outputs: in-between output instructions have none of their own,
+										//and skipping them merged away values that an output still had to write.
+										for (int oi = 0; oi < Ins->NumOutputRegisters; ++oi)
 										{
 											uint16 OutSSAReg = OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + Ins->NumInputRegisters + oi];
 											for (int ii = 0; ii < Ins_InBetween->NumInputRegisters; ++ii)
@@ -1826,6 +1879,11 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			{
 				continue; //instruction already merged
 			}
+			//a merge appends up to 6 register usage entries addressed by the uint16 RegPtrOffset: stop merging before it would wrap
+			if (OptContext->Intermediate.NumRegistersUsed + 6 >= 0xFFFF)
+			{
+				break;
+			}
 			if (MergableOps[i].Type == 0)
 			{
 				if (Ins0->OpCode == EVectorVMOp::exec_index && Ins1->OpCode == EVectorVMOp::i2f)
@@ -1856,12 +1914,16 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			{
 				EVectorVMOp NewOpCode = EVectorVMOp::done;
 				bool ReverseInputs    = false;
+				//a > b and a >= b are fused as b < a and b <= a rather than as the inverted compare with the select inputs
+				//swapped: every ordered compare is false for a NaN operand, so only swapping the operands keeps the value
+				//the unfused compare and select would pick.
+				bool SwapCompareOperands = false;
 				switch (Ins0->OpCode)
 				{
 					case EVectorVMOp::cmplt:    NewOpCode = EVectorVMOp::cmplt_select;                             break;
 					case EVectorVMOp::cmple:    NewOpCode = EVectorVMOp::cmple_select;                             break;
-					case EVectorVMOp::cmpgt:    NewOpCode = EVectorVMOp::cmple_select;      ReverseInputs = true;  break;
-					case EVectorVMOp::cmpge:    NewOpCode = EVectorVMOp::cmplt_select;      ReverseInputs = true;  break;
+					case EVectorVMOp::cmpgt:    NewOpCode = EVectorVMOp::cmplt_select;      SwapCompareOperands = true;  break;
+					case EVectorVMOp::cmpge:    NewOpCode = EVectorVMOp::cmple_select;      SwapCompareOperands = true;  break;
 					case EVectorVMOp::cmpeq:    NewOpCode = EVectorVMOp::cmpeq_select;                             break;
 					case EVectorVMOp::cmpneq:   NewOpCode = EVectorVMOp::cmpeq_select;      ReverseInputs = true;  break;
 					case EVectorVMOp::cmplti:   NewOpCode = EVectorVMOp::cmplti_select;                            break;
@@ -1874,8 +1936,16 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				if (NewOpCode != EVectorVMOp::done)
 				{
 					VVMCreateNewRegVars(5);
-					VVMSetRegsFrom0(0, 0);
-					VVMSetRegsFrom0(1, 1);
+					if (SwapCompareOperands)
+					{
+						VVMSetRegsFrom0(0, 1);
+						VVMSetRegsFrom0(1, 0);
+					}
+					else
+					{
+						VVMSetRegsFrom0(0, 0);
+						VVMSetRegsFrom0(1, 1);
+					}
 					if (ReverseInputs)
 					{
 						VVMSetRegsFrom1(2, 2);
@@ -2055,6 +2125,16 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 							NewOpCode = EVectorVMOp::mul_mul;
 							goto vvm_mul_add_sub_mul_max;
 						case EVectorVMOp::max:
+						{
+							//mul_max computes max(a * b, c), so only fuse when the mul feeds the first operand of the max: VectorMax
+							//(SSE maxps) returns its second operand when either input is NaN, and swapping the operands would change
+							//which value a NaN selects
+							VVMDeclareRegs();
+							if (!VVMRegMatch(2 /*output of the mul*/, 0 /*first max operand*/))
+							{
+								break;
+							}
+						}
 							NewOpCode = EVectorVMOp::mul_max;
 							vvm_mul_add_sub_mul_max:
 							if (NewOpCode != EVectorVMOp::done && !RegDupeCheck(OptContext, Ins0, 2, Ins1, 0, 1))
@@ -2226,7 +2306,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					default: break;
 				}
 			}
-			else if (Ins0->OpCode == EVectorVMOp::muli && Ins1->OpCode == EVectorVMOp::addi)
+			else if (MergableOps[i].Type >= 1 && Ins0->OpCode == EVectorVMOp::muli && Ins1->OpCode == EVectorVMOp::addi)
 			{
 				VVMCreateNewRegVars(4);
 				VVMSetRegsFrom0(0, 0);
@@ -2242,7 +2322,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				VVMSetRegsFrom1(3, 2);
 				VVMSetMergedIns(EVectorVMOp::muli_addi, 3, 1);
 			}
-			else if (Ins0->OpCode == EVectorVMOp::addi && (Ins1->OpCode == EVectorVMOp::bit_rshift || Ins1->OpCode == EVectorVMOp::muli))
+			else if (MergableOps[i].Type >= 1 && Ins0->OpCode == EVectorVMOp::addi && (Ins1->OpCode == EVectorVMOp::bit_rshift || Ins1->OpCode == EVectorVMOp::muli))
 			{
 				EVectorVMOp NewOpCode = Ins1->OpCode == EVectorVMOp::bit_rshift ? EVectorVMOp::addi_bit_rshift : EVectorVMOp::addi_muli;
 				VVMCreateNewRegVars(4);
@@ -2257,7 +2337,11 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					VVMSetRegsFrom1(2, 0);
 				}
 				VVMSetRegsFrom1(3, 2);
-				VVMSetMergedIns(NewOpCode, 3, 1);
+				//addi_bit_rshift computes (a + b) >> c, so it cannot represent a sum used as the shift amount
+				if (NewOpCode == EVectorVMOp::addi_muli || VVMRegMatch(2, 0))
+				{
+					VVMSetMergedIns(NewOpCode, 3, 1);
+				}
 			}
 			else if (Ins0->OpCode == EVectorVMOp::b2i && Ins1->OpCode == EVectorVMOp::b2i && MergableOps[i].Type == -1)
 			{
@@ -2371,7 +2455,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					VVMSetMergedIns(EVectorVMOp::f2i_addi, 2, 1);
 				}
 			}
-			else if (Ins0->OpCode == EVectorVMOp::bit_and && Ins1->OpCode == EVectorVMOp::i2f)
+			else if (MergableOps[i].Type >= 1 && Ins0->OpCode == EVectorVMOp::bit_and && Ins1->OpCode == EVectorVMOp::i2f)
 			{
 				VVMCreateNewRegVars(3);
 				VVMSetRegsFrom0(0, 0);
@@ -2387,7 +2471,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				VVMSetRegsFrom1(2, 1);
 				VVMSetMergedIns(EVectorVMOp::random_2x, 1, 2);
 			}
-			else if (Ins0->OpCode == EVectorVMOp::select && Ins1->OpCode == EVectorVMOp::mul)
+			else if (MergableOps[i].Type >= 1 && Ins0->OpCode == EVectorVMOp::select && Ins1->OpCode == EVectorVMOp::mul)
 			{
 				VVMCreateNewRegVars(5);
 				VVMSetRegsFrom0(0, 0);
@@ -2405,7 +2489,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				VVMSetRegsFrom1(4, 2);
 				VVMSetMergedIns(EVectorVMOp::select_mul, 4, 1);
 			}
-			else if (Ins0->OpCode == EVectorVMOp::select && Ins1->OpCode == EVectorVMOp::add)
+			else if (MergableOps[i].Type >= 1 && Ins0->OpCode == EVectorVMOp::select && Ins1->OpCode == EVectorVMOp::add)
 			{
 				VVMCreateNewRegVars(5);
 				VVMSetRegsFrom0(0, 0);
@@ -2438,18 +2522,12 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				}
 				VVMSetMergedIns(EVectorVMOp::sin_cos, 1, 2);
 			}
-			else if (Ins0->OpCode == EVectorVMOp::neg && Ins1->OpCode == EVectorVMOp::cmplt && MergableOps[i].Type >= 1)
+			else if (Ins0->OpCode == EVectorVMOp::neg && Ins1->OpCode == EVectorVMOp::cmplt && MergableOps[i].Type == 1)
 			{
+				//neg_cmplt computes -a < b; a negation feeding the second compare operand (b < -a) is not commutable into it
 				VVMCreateNewRegVars(3);
 				VVMSetRegsFrom0(0, 0);
-				if (MergableOps[i].Type == 1)
-				{
-					VVMSetRegsFrom1(1, 1);
-				}
-				else
-				{
-					VVMSetRegsFrom1(1, 0);
-				}
+				VVMSetRegsFrom1(1, 1);
 				VVMSetRegsFrom1(2, 2);
 				VVMSetMergedIns(EVectorVMOp::neg_cmplt, 2, 1);
 			}
@@ -2476,9 +2554,10 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				VVMSetRegsFrom1(2, 1);
 				VVMSetMergedIns(EVectorVMOp::max_f2i, 2, 1);
 			}
-			else
+			else if (MergableOps[i].Type >= 1)
 			{
-				//the common 2 instruction 3 op merges
+				//the common 2 instruction 3 op merges; these fuse a producer into its consumer, so a same-input pair
+				//(Type -1) must not reach them
 				EVectorVMOp NewOpCode = EVectorVMOp::done;
 				if (Ins0->OpCode == EVectorVMOp::bit_rshift && Ins1->OpCode == EVectorVMOp::bit_and)
 				{
@@ -2537,6 +2616,9 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 		//Gather up all the input and output registers used
 		int MaxInputIdx  = 0;
 		int MaxOutputIdx = 0;
+		//Input instructions that read the same register as an earlier one share its slot; references to them are remapped
+		//through SSAInputMap like any other input, so they need an entry too.
+		TArray<TPair<FVectorVMOptimizeInstruction*, FVectorVMOptimizeInstruction*>> DuplicateInputs;
 		for (uint32 i = 0; i < OptContext->Intermediate.NumInstructions; ++i)
 		{
 			FVectorVMOptimizeInstruction *Ins = OptContext->Intermediate.Instructions + i;
@@ -2553,7 +2635,12 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 						break;
 					}
 				}
-				if (FoundInputIdx == -1)
+				if (FoundInputIdx != -1)
+				{
+					DuplicateInputs.Emplace(Ins, InputRegs[FoundInputIdx].InputIns);
+					MaxInputIdx = FMath::Max(MaxInputIdx, Ins->Index);
+				}
+				else
 				{
 					if (NumInputRegisters >= NumInputRegistersAlloced)
 					{
@@ -2681,6 +2768,11 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				OptContext->InputDataSetOffsets[i * 8 + 7] = OptContext->InputDataSetOffsets[i * 8 + 6] - OptContext->InputDataSetOffsets[i * 8 + 3];
 			}
 
+			for (const TPair<FVectorVMOptimizeInstruction*, FVectorVMOptimizeInstruction*>& Duplicate : DuplicateInputs)
+			{
+				SSAInputMap[Duplicate.Key->Index] = SSAInputMap[Duplicate.Value->Index];
+			}
+
 			//generate the input remap table
 			OptContext->InputRemapTable = (uint16 *)OptContext->Init.ReallocFn(NULL, sizeof(uint16) * NumInputRegisters, __FILE__, __LINE__);
 			for (uint16 i = 0; i < NumInputRegisters; ++i)
@@ -2779,10 +2871,12 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 		}
 	}
 	
-	{ //Step 16: use the SSA registers to compute the minimized registers required and write them back into the register usage buffer		
+	{ //Step 16: use the SSA registers to compute the minimized registers required and write them back into the register usage buffer
 		uint16 *SSAUseMap2    = (uint16 *)OptContext->Init.ReallocFn(nullptr, sizeof(uint16) * NumSSARegistersUsed * 2, __FILE__, __LINE__);
 		if (SSAUseMap2 == nullptr)
 		{
+			OptContext->Init.FreeFn(InputRegs, __FILE__, __LINE__);
+			OptContext->Init.FreeFn(OutputRegs, __FILE__, __LINE__);
 			return VectorVMOptimizerSetError(OptContext, VVMOptErr_OutOfMemory | VVMOptErr_SSARemap | VVMOptErr_Fatal);
 		}
 		FMemory::Memset(SSAUseMap2, 0xFF, sizeof(uint16) * NumSSARegistersUsed * 2);
@@ -2834,6 +2928,10 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 								SSAUseMap2[k] = SSAReg;
 								SSAUseMap2Inv[SSAReg] = k;
 								++NumSSARegistersUsed2;
+								if ((int)(k + 1) > MaxLiveRegisters2) // Step 8b can leave dead SSA slots at high indices; ensure MaxLiveRegisters2 covers k
+								{
+									MaxLiveRegisters2 = k + 1;
+								}
 								break;
 							}
 						}
@@ -3151,6 +3249,9 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				OptimizedBytecode = (uint8 *)OptContext->Init.ReallocFn(nullptr, NumOptimizedBytesRequired, __FILE__, __LINE__);
 				if (OptimizedBytecode == nullptr)
 				{
+					OptContext->Init.FreeFn(InputRegs, __FILE__, __LINE__);
+					OptContext->Init.FreeFn(OutputRegs, __FILE__, __LINE__);
+					OptContext->Init.FreeFn(FinalTempRegRemap, __FILE__, __LINE__);
 					return VectorVMOptimizerSetError(OptContext, VVMOptErr_OutOfMemory | VVMOptErr_OptimizedBytecode | VVMOptErr_Fatal);
 				}
 				goto WriteOptimizedBytecode;
@@ -3187,21 +3288,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 
 FVectorVMOptimizerContext::~FVectorVMOptimizerContext()
 {
-	if (Init.FreeFn)
-	{
-		Init.FreeFn(Intermediate.Instructions, __FILE__, __LINE__);
-		Init.FreeFn(Intermediate.RegisterUsageType, __FILE__, __LINE__);
-		Init.FreeFn(Intermediate.RegisterUsageBuffer, __FILE__, __LINE__);
-		Init.FreeFn(Intermediate.SSARegisterUsageBuffer, __FILE__, __LINE__);
-		FMemory::Memset(&Intermediate, 0, sizeof(Intermediate));
-	}
-	else
-	{
-		check(Intermediate.Instructions == nullptr);
-		check(Intermediate.RegisterUsageType == nullptr);
-		check(Intermediate.RegisterUsageBuffer == nullptr);
-		check(Intermediate.SSARegisterUsageBuffer == nullptr);
-	}
+	VectorVMFreeOptimizerOutputData(this);
+	VectorVMFreeOptimizerIntermediateData(this);
 }
 
 FVectorVMOptimizerContext* AllocOptimizerContext()
