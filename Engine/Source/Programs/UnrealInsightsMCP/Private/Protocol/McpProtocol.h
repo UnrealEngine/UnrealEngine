@@ -55,7 +55,7 @@ bool IsSameRequestId(const FJsonValue& A, const FJsonValue& B);
  * arguments or their results change. The proxy and the daemon compare build ids instead
  * (McpHost::ComputeBuildId), which change with every build.
  */
-inline constexpr const TCHAR* McpServerVersion = TEXT("1.7.6");
+inline constexpr const TCHAR* McpServerVersion = TEXT("1.7.7");
 
 /** The MCP protocol version the server implements. */
 inline constexpr const TCHAR* McpProtocolVersion = TEXT("2025-06-18");
@@ -79,9 +79,11 @@ public:
 	virtual ~IMcpConnection() = default;
 
 	/**
-	 * Writes one message line, without the newline. Called on the main thread. Returns false if the
-	 * peer is gone. With several clients it must not wait for a slow client: the main thread serves
-	 * them all (daemon connections queue the line for a writer thread).
+	 * Writes one message line, without the newline. Thread-safe: the main thread writes the responses, a daemon
+	 * client's reader thread the refusals of its full queue (FMcpServer::ReceiveLine), and the thread that reports a
+	 * request's progress its notifications (FMcpProgress). Returns false if the peer is gone. With several clients it
+	 * must not wait for a slow client: the main thread serves them all (daemon connections queue the line for a writer
+	 * thread).
 	 */
 	virtual bool WriteLine(const FString& Line) = 0;
 
@@ -150,6 +152,10 @@ FMcpSessionLimits ReadSessionLimitsFromEnv();
  * notifications/cancelled is handled on the reader thread that receives it, so a cancel reaches a
  * request while it runs: it cancels the request's token, which the long memory queries poll through
  * UE::Tasks::FCancellationTokenScope. A cancelled request gets no response, as MCP specifies.
+ *
+ * A tools/call whose params carry _meta.progressToken gets notifications/progress while it runs (FMcpProgress): the
+ * analysis passes of trace_open, the memory queries and trace_export_stream report how far they got. None comes after
+ * the response, and they stop once the request is cancelled.
  */
 class FMcpServer
 {

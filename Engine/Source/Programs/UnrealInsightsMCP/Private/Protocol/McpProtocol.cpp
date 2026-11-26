@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "McpProtocol.h"
+#include "McpProgress.h"
 #include "TraceSession.h"
 #include "McpTools.h"
 #include "McpToolRegistry.h"
@@ -1080,6 +1081,22 @@ void FMcpServer::HandleToolsCall(const TSharedPtr<FJsonValue>& Id, const TShared
 		|| ToolKey == FName(McpMetaTools::DescribeToolsetName)
 		|| ToolKey == FName(McpMetaTools::CallToolName);
 
+	// MCP progress: the call reports how far it got while it runs, when the client gave it a token, a string or a number.
+	// Through call_tool too, since the tool it calls runs in this scope.
+	TSharedPtr<FMcpProgress> Progress;
+	const TSharedPtr<FJsonObject>* Meta = nullptr;
+	if (Params->TryGetObjectField(TEXT("_meta"), Meta))
+	{
+		const TSharedPtr<FJsonValue> ProgressToken = (*Meta)->TryGetField(TEXT("progressToken"));
+		if (ProgressToken.IsValid() && (ProgressToken->Type == EJson::String || ProgressToken->Type == EJson::Number))
+		{
+			Progress = MakeShared<FMcpProgress>(CurrentClient->Connection, ProgressToken.ToSharedRef(),
+				UE::Tasks::FCancellationTokenScope::GetCurrentCancellationToken());
+		}
+	}
+
+	FMcpProgressScope ProgressScope(Progress.Get());
+
 	if (bMetaTool)
 	{
 		// Not registry entries, so route them by name.
@@ -1115,6 +1132,12 @@ void FMcpServer::HandleToolsCall(const TSharedPtr<FJsonValue>& Id, const TShared
 			return;
 		}
 		Result = Tool->Run(Context, Arguments.ToSharedRef());
+	}
+
+	// No notification after the response. A trace's analysis stream may keep the progress (TraceSession.cpp).
+	if (Progress.IsValid())
+	{
+		Progress->Close();
 	}
 
 	// The traces the call worked on, named or current, and any other it reported (the range B trace of a compare),

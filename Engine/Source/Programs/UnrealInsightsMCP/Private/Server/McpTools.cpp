@@ -3,6 +3,7 @@
 #include "McpTools.h"
 #include "TraceSession.h"
 #include "Aggregation.h"
+#include "McpProgress.h"
 #include "McpProtocol.h"
 #include "MetricsDisplayInfo.h"
 #include "UnrealInsightsMCP.h"
@@ -3520,7 +3521,9 @@ FString TraceExportStream(const FInsightsTraceSession& Session,
 	TArray<uint8> Chunk;
 	bool bWriteFailed = false;
 
-	// Returns whether either pipe had output.
+	// Returns whether either pipe had output. Reports the bytes written to the request's progress (FMcpProgress) as it
+	// writes them, since it reads on for as long as the child refills the pipe: all along when the output file takes the
+	// bytes slower than the child writes them.
 	auto DrainPipes = [StdOutRead, StdErrRead, &OutputFile, &Chunk, &BytesWritten, &RecordCount, &bWriteFailed, &StdErrText]()
 	{
 		bool bReadAny = false;
@@ -3540,6 +3543,11 @@ FString TraceExportStream(const FInsightsTraceSession& Session,
 							++RecordCount;
 						}
 					}
+					FMcpProgressScope::Report(static_cast<double>(BytesWritten), 0.0, [&BytesWritten, &RecordCount]()
+					{
+						return FString::Printf(TEXT("Export: %s written, %llu %s"), *FormatProgressBytes(BytesWritten),
+							static_cast<unsigned long long>(RecordCount), RecordCount == 1 ? TEXT("record") : TEXT("records"));
+					});
 				}
 				else
 				{

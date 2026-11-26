@@ -9,9 +9,11 @@
 #include "RegionAnalyzer.h"
 #include "SnapshotMetrics.h"
 #include "Aggregation.h"
+#include "McpProgress.h"
 #include "UnrealInsightsMCP.h"
 
 #include "Algo/BinarySearch.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/UnrealMemory.h"
@@ -97,6 +99,81 @@ namespace
 			return true;
 		}
 	};
+
+	/**
+	 * The trace file, read for one of trace_open's analysis passes. Reports the bytes read to the request's progress
+	 * (FMcpProgress) as the analysis thread reads them, as "Analysis pass 1 of 2: 412 MB of 1.0 GB read"; the passes make
+	 * one total, so that the progress only grows.
+	 */
+	class FProgressFileStream final : public UE::Trace::IInDataStream
+	{
+	public:
+		/** InFileBytes: the file's size when the load began, each pass's share of the total; Progress may be null. */
+		FProgressFileStream(const TSharedPtr<FMcpProgress>& InProgress, int32 InPass, int32 InNumPasses, uint64 InFileBytes)
+			: Progress(InFileBytes > 0 ? InProgress : TSharedPtr<FMcpProgress>())
+			, Pass(InPass)
+			, NumPasses(InNumPasses)
+			, FileBytes(InFileBytes)
+		{
+		}
+
+		bool Open(const TCHAR* Path, bool bAllowWrite)
+		{
+			if (!File.Open(Path, bAllowWrite))
+			{
+				return false;
+			}
+			// The pass reads the file up to the size it has now (FFileDataStream): a trace still being written may have
+			// grown since the load began.
+			PassBytes = static_cast<uint64>(FMath::Max<int64>(0, IFileManager::Get().FileSize(Path)));
+			return true;
+		}
+
+		virtual int32 Read(void* Data, uint32 Size) override
+		{
+			const int32 BytesRead = File.Read(Data, Size);
+			if (BytesRead > 0 && Progress.IsValid() && PassBytes > 0)
+			{
+				BytesReadInPass = FMath::Min(BytesReadInPass + static_cast<uint64>(BytesRead), PassBytes);
+				// The pass's share of the total, FileBytes, however much the file grew.
+				const uint64 PassProgress = PassBytes == FileBytes ? BytesReadInPass : static_cast<uint64>(
+					static_cast<double>(BytesReadInPass) / static_cast<double>(PassBytes) * static_cast<double>(FileBytes));
+				Progress->Report(static_cast<double>(static_cast<uint64>(Pass - 1) * FileBytes + PassProgress),
+					static_cast<double>(static_cast<uint64>(NumPasses) * FileBytes), [this]()
+					{
+						return FString::Printf(TEXT("Analysis pass %d of %d: %s of %s read"), Pass, NumPasses,
+							*FormatProgressBytes(BytesReadInPass), *FormatProgressBytes(PassBytes));
+					});
+			}
+			return BytesRead;
+		}
+
+		virtual void Close() override
+		{
+			File.Close();
+		}
+
+	private:
+		UE::Trace::FFileDataStream File;
+		const TSharedPtr<FMcpProgress> Progress;
+		const int32 Pass;
+		const int32 NumPasses;
+		const uint64 FileBytes;
+		/** The file's size when the pass opened it. */
+		uint64 PassBytes = 0;
+		uint64 BytesReadInPass = 0;
+	};
+
+	/** Reports the allocations a memory query has scanned so far to the request's progress (FMcpProgress). */
+	void ReportMemoryQueryProgress(uint64 ScannedCount)
+	{
+		FMcpProgressScope::Report(static_cast<double>(ScannedCount), 0.0, [ScannedCount]()
+		{
+			return ScannedCount >= 1000000
+				? FString::Printf(TEXT("Memory query: %.1f million allocations scanned"), ScannedCount / 1e6)
+				: FString::Printf(TEXT("Memory query: %llu allocations scanned"), static_cast<unsigned long long>(ScannedCount));
+		});
+	}
 }
 
 FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeMemory, bool bIncludeAssetLoading, bool bIncludeNet, bool bIncludeCsvFrames, bool bIncludeObjects, bool bIncludeVerse, bool bIncludeGpu)
@@ -113,10 +190,15 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 	// The time of the last timestamped event, from the analysis sessions of both passes.
 	double SessionDurationSeconds = 0.0;
 
+	const bool bOfficialPass = bIncludeMemory || bIncludeAssetLoading || bIncludeNet || bIncludeObjects || bIncludeVerse;
+	const int32 NumPasses = bOfficialPass ? 2 : 1;
+	const TSharedPtr<FMcpProgress> Progress = FMcpProgressScope::GetCurrent();
+	const uint64 FileBytes = static_cast<uint64>(FMath::Max<int64>(0, IFileManager::Get().FileSize(*FilePath)));
+
 	// Pass 1 (always): custom analyzers populate our own structures; every non-memory tool reads them.
 	{
-		UE::Trace::FFileDataStream DataStream;
-		if (!DataStream.Open(*FilePath))
+		FProgressFileStream DataStream(Progress, 1, NumPasses, FileBytes);
+		if (!DataStream.Open(*FilePath, /*bAllowWrite*/ false))
 		{
 			return FString::Printf(TEXT("Failed to open trace file: %s"), *FilePath);
 		}
@@ -272,7 +354,7 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 	//
 	// Symbol resolution (FSymslibResolver: pdb + dwarf, cross-platform) needs GConfig and
 	// the task graph, both initialized in main (see UnrealInsightsMCP.cpp).
-	if (bIncludeMemory || bIncludeAssetLoading || bIncludeNet || bIncludeObjects || bIncludeVerse)
+	if (bOfficialPass)
 	{
 		ITraceServicesModule& TraceServicesModule =
 			FModuleManager::LoadModuleChecked<ITraceServicesModule>("TraceServices");
@@ -296,7 +378,18 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 
 		UE_LOGF(LogInsightsMCP, Log, "Processing trace file (official analysis pass; memory=%d asset_loading=%d net=%d verse=%d): %ls",
 			bIncludeMemory ? 1 : 0, bIncludeAssetLoading ? 1 : 0, bIncludeNet ? 1 : 0, bIncludeVerse ? 1 : 0, *FilePath);
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = AnalysisService->Analyze(*FilePath);
+		// What AnalysisService->Analyze(*FilePath) does, opening the file as it does (other processes may write it), through
+		// a stream that reports the progress. The session keeps the stream; it closes the file once the analysis ends.
+		TSharedPtr<const TraceServices::IAnalysisSession> Session;
+		TUniquePtr<FProgressFileStream> OfficialStream = MakeUnique<FProgressFileStream>(Progress, 2, NumPasses, FileBytes);
+		if (OfficialStream->Open(*FilePath, /*bAllowWrite*/ true))
+		{
+			Session = AnalysisService->StartAnalysis(~0u, *FilePath, MoveTemp(OfficialStream));
+			if (Session.IsValid())
+			{
+				Session->Wait();
+			}
+		}
 
 		if (!Session.IsValid())
 		{
@@ -1081,6 +1174,7 @@ bool FInsightsTraceSession::GetMemoryTimelineForTag(EMemoryTimelineMetric Metric
 	const double TimeoutSeconds = TimeoutMs * 0.001;
 	bool bTimedOut = false;
 	bool bCancelled = false;
+	uint64 ScannedCount = 0;
 
 	// Tag ids repeat heavily across allocations; resolve each full path and its filter
 	// decision once. Matching semantics are shared with RunMemoryGrowthQuery and the CLI
@@ -1094,6 +1188,7 @@ bool FInsightsTraceSession::GetMemoryTimelineForTag(EMemoryTimelineMetric Metric
 		while (TraceServices::IAllocationsProvider::FQueryResult Result = Status.NextResult())
 		{
 			const uint32 N = Result->Num();
+			ScannedCount += N;
 			for (uint32 i = 0; i < N; ++i)
 			{
 				const TraceServices::IAllocationsProvider::FAllocation* Alloc = Result->Get(i);
@@ -1125,6 +1220,8 @@ bool FInsightsTraceSession::GetMemoryTimelineForTag(EMemoryTimelineMetric Metric
 				}
 			}
 		}
+
+		ReportMemoryQueryProgress(ScannedCount);
 
 		if (Status.Status == TraceServices::IAllocationsProvider::EQueryStatus::Done)
 		{
@@ -1346,6 +1443,7 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 	const double TimeoutSeconds = TimeoutMs * 0.001;
 	bool bTimedOut = false;
 	bool bCancelled = false;
+	uint64 ScannedCount = 0;
 
 	while (true)
 	{
@@ -1354,6 +1452,7 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 		while (TraceServices::IAllocationsProvider::FQueryResult Result = Status.NextResult())
 		{
 			const uint32 N = Result->Num();
+			ScannedCount += N;
 			for (uint32 i = 0; i < N; ++i)
 			{
 				const TraceServices::IAllocationsProvider::FAllocation* Alloc = Result->Get(i);
@@ -1418,6 +1517,8 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 				}
 			}
 		}
+
+		ReportMemoryQueryProgress(ScannedCount);
 
 		if (Status.Status == TraceServices::IAllocationsProvider::EQueryStatus::Done)
 		{
@@ -1585,6 +1686,7 @@ FPackageMemoryResult FInsightsTraceSession::RunPackageMemoryQuery(double TimeA, 
 	const double TimeoutSeconds = TimeoutMs * 0.001;
 	bool bTimedOut = false;
 	bool bCancelled = false;
+	uint64 ScannedCount = 0;
 
 	while (true)
 	{
@@ -1598,6 +1700,7 @@ FPackageMemoryResult FInsightsTraceSession::RunPackageMemoryQuery(double TimeA, 
 			while (TraceServices::IAllocationsProvider::FQueryResult Result = Status.NextResult())
 			{
 				const uint32 N = Result->Num();
+				ScannedCount += N;
 				for (uint32 i = 0; i < N; ++i)
 				{
 					const TraceServices::IAllocationsProvider::FAllocation* Alloc = Result->Get(i);
@@ -1664,6 +1767,8 @@ FPackageMemoryResult FInsightsTraceSession::RunPackageMemoryQuery(double TimeA, 
 				}
 			}
 		}
+
+		ReportMemoryQueryProgress(ScannedCount);
 
 		if (Status.Status == TraceServices::IAllocationsProvider::EQueryStatus::Done)
 		{
@@ -1906,6 +2011,8 @@ namespace
 					}
 				}
 			}
+
+			ReportMemoryQueryProgress(InOutScannedCount);
 
 			if (Status.Status == TraceServices::IAllocationsProvider::EQueryStatus::Done)
 			{

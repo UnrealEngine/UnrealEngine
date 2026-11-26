@@ -62,6 +62,7 @@ TESTS = [
     ("test_unread_cap.py", "full", "about 1.5 GB of free memory"),
     ("test_cancel.py", "full", "UIMCP_TEST_MEMORY_TRACE"),
     ("test_cancel.py --single-process", "full", "UIMCP_TEST_MEMORY_TRACE"),
+    ("test_progress.py", "full", "UIMCP_TEST_MEMORY_TRACE"),
     ("test_memory_by_package.py", "full", "UIMCP_TEST_ASSET_MEMORY_TRACE"),
     ("test_live_target.py", "full", "UIMCP_TEST_LIVE_TARGET"),
 ]
