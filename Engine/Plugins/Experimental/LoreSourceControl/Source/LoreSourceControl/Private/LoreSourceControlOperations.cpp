@@ -4268,7 +4268,7 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 		ParallelFor(NumStates,
 			[&InContext, &OutContext, &Revision, &PerStateMessages, &PerStateWarnings, &PerStateErrors](int32 Index)
 			{
-				if (!OutContext.States[Index].IsIgnored())
+				if (OutContext.States[Index].IsSourceControlled() && !OutContext.States[Index].IsAdded())
 				{
 					LoreSourceControlAPI::RunFileHistory(InContext.RepositoryRoot, Revision, OutContext.States[Index].GetFilename(), MAX_uint32, PerStateMessages[Index], PerStateWarnings[Index], PerStateErrors[Index], OutContext.States[Index].History);
 				}
