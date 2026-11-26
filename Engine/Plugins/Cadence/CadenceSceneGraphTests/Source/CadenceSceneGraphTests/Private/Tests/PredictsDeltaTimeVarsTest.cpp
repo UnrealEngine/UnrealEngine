@@ -54,6 +54,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 	static constexpr int32 WarmUpFrames = 60;
 	/** Frames a case measures: about 2.5 s of 16 ms frames, two or three wraps of the probe's timer. */
 	static constexpr int32 MeasuredFrames = 150;
+	/** Frames every resimulated step folds in the coalesced cases: fewer than a landing's lag back, so the next landings fall in captures a step passed over. */
+	static constexpr int32 FoldedGroupFrames = 4;
 
 	/** What the client's resims did over a measured window. */
 	struct FWindow
@@ -63,9 +65,12 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 		int32 ReplayedFrames = 0;
 		int32 OpaqueLandings = 0;
 		int32 Wraps = 0;
+		int32 CapturesInterpolated = 0;
+		int32 JudgedAgainstBlend = 0;
 	};
 
-	bool SetUpWorlds(UE::Cadence::Tests::FFrameTimes::EMode Mode, const TCHAR* FractionTolerance, int32 JudgeSkipPerSlot, int32 JudgeVarsAligned = -1, bool bMoveEntity = false)
+	/** FoldGroupFrames above 0 folds that many recorded frames into every resimulated step (cadence.Resim.Coalescing.ForceGroupFrames); InterpolatedOpaque at 0 or above sets cadence.Resim.Coalescing.InterpolatedOpaque. */
+	bool SetUpWorlds(UE::Cadence::Tests::FFrameTimes::EMode Mode, const TCHAR* FractionTolerance, int32 JudgeSkipPerSlot, int32 JudgeVarsAligned = -1, bool bMoveEntity = false, int32 FoldGroupFrames = 0, int32 InterpolatedOpaque = -1)
 	{
 		ServerParkedEntity = nullptr;
 		ServerMovingEntity = nullptr;
@@ -111,6 +116,19 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 		if (!Fixture.SetUp(*this, Options))
 		{
 			return false;
+		}
+		/** Set once the worlds exist: the fixture's variable tick turns coalescing off on the way. */
+		if (FoldGroupFrames > 0)
+		{
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.Enable"), 1);
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), FoldGroupFrames);
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolateFoldedCaptures"), 1);
+			/** A resim waiting out the guard on a slow machine merges landings, which the counts here would read as skips. */
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.GuardFromPerformanceCollapse"), 0);
+		}
+		if (InterpolatedOpaque >= 0)
+		{
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolatedOpaque"), InterpolatedOpaque);
 		}
 
 		{
@@ -246,6 +264,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 		const uint64 ReplayedBefore = Driver->GetDriverStats().TotalGameThreadResims;
 		const uint64 SkippedBefore = Driver->GetDriverStats().TotalSkippedGameThreadResims;
 		const uint64 FramesBefore = Driver->GetDriverStats().TotalGTReplayFrames;
+		const uint64 InterpolatedBefore = Driver->GetDriverStats().TotalCapturesInterpolated;
+		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+		const uint64 JudgedAgainstBlendBefore = StateCache != nullptr ? StateCache->GetCounters().NumOpaqueJudgedAgainstBlend : 0;
 		const int32 WrapsBefore = FMath::Max(Wraps(Fixture.ClientContext.World, ClientParked), Wraps(Fixture.ClientContext.World, ClientMoving));
 		ClientCorrections.Reset();
 		ClientResims.Reset();
@@ -253,6 +274,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 		OutWindow.Replayed = static_cast<int32>(Driver->GetDriverStats().TotalGameThreadResims - ReplayedBefore);
 		OutWindow.Skipped = static_cast<int32>(Driver->GetDriverStats().TotalSkippedGameThreadResims - SkippedBefore);
 		OutWindow.ReplayedFrames = static_cast<int32>(Driver->GetDriverStats().TotalGTReplayFrames - FramesBefore);
+		OutWindow.CapturesInterpolated = static_cast<int32>(Driver->GetDriverStats().TotalCapturesInterpolated - InterpolatedBefore);
+		OutWindow.JudgedAgainstBlend = StateCache != nullptr ? static_cast<int32>(StateCache->GetCounters().NumOpaqueJudgedAgainstBlend - JudgedAgainstBlendBefore) : 0;
 		OutWindow.Wraps = FMath::Max(Wraps(Fixture.ClientContext.World, ClientParked), Wraps(Fixture.ClientContext.World, ClientMoving)) - WrapsBefore;
 		for (const FCadenceCorrectionReport& Report : ClientCorrections)
 		{
@@ -263,7 +286,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 
 	FString Describe(const FWindow& Window) const
 	{
-		return FString::Printf(TEXT("%d resim(s) replayed %d frame(s), %d skipped, %d opaque landing(s), %d wrap(s)"), Window.Replayed, Window.ReplayedFrames, Window.Skipped, Window.OpaqueLandings, Window.Wraps);
+		return FString::Printf(TEXT("%d resim(s) replayed %d frame(s), %d skipped, %d opaque landing(s), %d wrap(s), %d capture(s) interpolated, %d landing(s) judged against a blend"), Window.Replayed, Window.ReplayedFrames, Window.Skipped, Window.OpaqueLandings, Window.Wraps, Window.CapturesInterpolated, Window.JudgedAgainstBlend);
 	}
 
 	/** The integrating vars confirm the prediction at every landing but the one after a wrap, which each side times on its own clock, and the first after they started. */
@@ -426,6 +449,29 @@ void FPredictsDeltaTimeVarsTest::Define()
 				return;
 			}
 			ExpectConfirmed(Window);
+		});
+
+		It("with resims folded into coalesced steps, a landing in a capture a step passed over is judged against the vars blended to its instant and confirms the prediction", [this]()
+		{
+			FWindow Window;
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, nullptr, -1, -1, /*bMoveEntity*/ false, FoldedGroupFrames) || !RunWindow(Window))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the coalesced steps interpolated the captures they passed over (%s)"), *Describe(Window)), Window.CapturesInterpolated > 0);
+			TestTrue(FString::Printf(TEXT("landings in those captures were judged against the blended vars (%s)"), *Describe(Window)), Window.JudgedAgainstBlend > 0);
+			ExpectConfirmed(Window);
+		});
+
+		It("with resims folded into coalesced steps and cadence.Resim.Coalescing.InterpolatedOpaque 2, a landing in a capture a step passed over is judged against the step's starting vars and nearly every landing resims", [this]()
+		{
+			FWindow Window;
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, nullptr, -1, -1, /*bMoveEntity*/ false, FoldedGroupFrames, 2) || !RunWindow(Window))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the coalesced steps interpolated the captures they passed over (%s)"), *Describe(Window)), Window.CapturesInterpolated > 0);
+			TestTrue(FString::Printf(TEXT("the landings judged against the starting vars resim at nearly every landing (%s)"), *Describe(Window)), Window.OpaqueLandings > 0 && Window.Replayed > Window.Wraps + 1 && Window.Replayed * 2 >= Window.OpaqueLandings);
 		});
 	});
 }

@@ -36,6 +36,7 @@ public:
 	virtual void SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const override;
 	virtual void LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes) override;
 	virtual bool OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const override;
+	virtual bool InterpolateOpaqueState_GameThread(TConstArrayView<uint8> Base, TConstArrayView<uint8> Start, TConstArrayView<uint8> End, double Alpha, TArray<uint8>& OutBytes) const override;
 	virtual bool CanJudgeAlignedOpaqueState_GameThread() const override { return true; }
 	virtual bool HasStateToAlign_GameThread() const override { return !FloatOffsets.IsEmpty(); }
 	virtual void LoadOpaqueStateAfterSkip_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Landed) override;

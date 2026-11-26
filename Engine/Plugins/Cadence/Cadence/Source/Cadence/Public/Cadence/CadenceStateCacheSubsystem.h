@@ -290,6 +290,12 @@ public:
 		return Predicted.Num() == Authoritative.Num() && FMemory::Memcmp(Predicted.GetData(), Authoritative.GetData(), Predicted.Num()) == 0;
 	}
 
+	/** Base, the opaque state a capture a coalesced step passed over holds, with what the source can blend set between Start and End at Alpha in 0..1: what a landing there is judged against. It is never restored, so it need not be a state the source could hold. False, the default, when the source blends nothing, and the landing is judged against Base. */
+	virtual bool InterpolateOpaqueState_GameThread(TConstArrayView<uint8> Base, TConstArrayView<uint8> Start, TConstArrayView<uint8> End, double Alpha, TArray<uint8>& OutBytes) const
+	{
+		return false;
+	}
+
 	/** Whether JudgeAlignedOpaqueState_GameThread can judge this source's opaque state once the partial step integrated it; false, the default, leaves the landing's verdict standing. */
 	virtual bool CanJudgeAlignedOpaqueState_GameThread() const
 	{
@@ -589,6 +595,8 @@ struct FCadenceStateCacheCounters
 	/** Captures a coalesced step passed over that were given interpolated predictions and so stayed usable, and the source slots written for them (cadence.Resim.Coalescing.InterpolateFoldedCaptures). */
 	uint64 NumCapturesInterpolated = 0;
 	uint64 NumSlotsInterpolated = 0;
+	/** Landings judged after alignment against the vars a coalesced step blended at their capture (cadence.Resim.Coalescing.InterpolatedOpaque 3). */
+	uint64 NumOpaqueJudgedAgainstBlend = 0;
 	/** Input edges noted per player per forward frame under the variable frame (MarkInputEdgeFrame), so a coalesced resim that re-fires the player starts a step there. */
 	uint64 NumInputEdgeBoundaries = 0;
 };
@@ -679,7 +687,7 @@ public:
 	/** Before a coalesced step over FirstFrame up to the frame before EndCaptureFrame: remembers each recomputed object's state, the start the captures the step passes over are interpolated from, what the capture at EndCaptureFrame holds of its opaque state before the recapture, the objects the resim plays back, and the captures of the span that are stale already. */
 	CADENCE_API void BeginFoldedGroup(const TArray<UObject*>& Objects, uint64 FirstFrame, uint64 EndCaptureFrame);
 
-	/** After that step and before the recapture at its end: every capture in (FirstFrame, LastFrame] gets, for each remembered object, the summary interpolated by recorded time (FrameDtOf per frame) between the start and the object's state now where its slot's summary is a prediction, and its opaque state kept or taken from the start (cadence.Resim.Coalescing.InterpolatedOpaque) where that is a prediction; a channel that holds a landed state keeps it, and a played-back object's ring is left as it is. A capture so written is no longer stale, unless it holds a predicted slot of an object that could not be read at the step's start or that was played back then and has taken a predicted write since, or was stale before the step and holds a slot of a tracked source the step left out. */
+	/** After that step and before the recapture at its end: every capture in (FirstFrame, LastFrame] gets, for each remembered object, the summary interpolated by recorded time (FrameDtOf per frame) between the start and the object's state now where its slot's summary is a prediction, and its opaque state kept or taken from the start (cadence.Resim.Coalescing.InterpolatedOpaque) where that is a prediction, with the source's blend between the start and its state now kept beside a start for the judge; a channel that holds a landed state keeps it, and a played-back object's ring is left as it is. A capture so written is no longer stale, unless it holds a predicted slot of an object that could not be read at the step's start or that was played back then and has taken a predicted write since, or was stale before the step and holds a slot of a tracked source the step left out. */
 	CADENCE_API void InterpolateFoldedCaptures(uint64 FirstFrame, uint64 LastFrame, TFunctionRef<double(uint64)> FrameDtOf);
 	/** At the start of a resim that may coalesce: remembers the objects it corrects (Targets), whose forward-pass opaque state no folded capture keeps unverified, and returns the frames in (RewindFrame, HeadFrame] whose capture holds the newest landed summary or opaque state of one whose target was queued for a server state, not for a corrected input, ascending: a coalesced group ends before each so the recapture there restores it. GT. */
 	CADENCE_API void BeginCoalescedResim(TConstArrayView<FCadenceGTResimTarget> Targets, uint64 RewindFrame, uint64 HeadFrame, TArray<uint64, TInlineAllocator<8>>& OutNewestLandedFrames);
@@ -922,6 +930,9 @@ private:
 
 		/** The prediction's opaque bytes an authoritative or timeout-corrected state replaced, for the judge after alignment and the restore on a skip; unset when none did. */
 		TOptional<TArray<uint8>> PredictedOpaque;
+
+		/** In a capture a coalesced step passed over, the opaque state its source blended between the step's start and end at the capture's instant: what a landing here is compared and judged against in place of the start the slot holds, never restored. Set only by such a step; a rewrite of the slot's predicted state or a landing on a timeout correction drops it. */
+		TOptional<TArray<uint8>> FoldedJudgeOpaque;
 
 		/** Whether the authoritative opaque state matched the prediction it replaced: the landing's byte compare until the judge after alignment replaces it. */
 		bool bOpaqueMatched = true;

@@ -142,12 +142,18 @@ namespace
 		TEXT("Client, variable frame: 1 (default) a coalesced resim step writes an interpolated prediction into every capture it passes over, for the objects it resimulated: the transform and velocities between the step's start and end by recorded time, the opaque state as cadence.Resim.Coalescing.InterpolatedOpaque says. Those captures stay usable: a server state landing there is judged against the interpolated prediction and, when it differs, the resim starts from that capture rather than from the fresh capture before it, so the landing window is not applied. 0 the captures a step passes over are stale and the landing window (cadence.Resim.Coalescing.LandingWindowGroupFrames) keeps the groups near the head small."),
 		ECVF_Default);
 
-	int32 GCadenceResimCoalescingInterpolatedOpaque = 2;
+	int32 GCadenceResimCoalescingInterpolatedOpaque = 3;
 	FAutoConsoleVariableRef CVarCadenceResimCoalescingInterpolatedOpaque(
 		TEXT("cadence.Resim.Coalescing.InterpolatedOpaque"),
 		GCadenceResimCoalescingInterpolatedOpaque,
-		TEXT("Client, variable frame, with InterpolateFoldedCaptures: the opaque state (vars, handler state) of a capture a coalesced step passed over, which cannot be interpolated. 2 (default) the capture keeps the opaque state the forward pass recorded at that frame where the resim agrees with it (the source entered the step on the forward pass's own state, not one the resim corrected, and the step ended on the opaque state the forward pass had there; or the capture already holds the step's start or end state while the step changed it), and takes the state the step started from otherwise, so a capture never keeps a value a correction replaced. 0 every such capture keeps the forward pass's opaque state. 1 every such capture takes the opaque state the step started from."),
+		TEXT("Client, variable frame, with InterpolateFoldedCaptures: the opaque state (vars, handler state) of a capture a coalesced step passed over. 2: the capture keeps the opaque state the forward pass recorded at that frame where the resim agrees with it (the source entered the step on the forward pass's own state, not one the resim corrected, and the step ended on the opaque state the forward pass had there; or the capture already holds the step's start or end state while the step changed it), and takes the state the step started from otherwise, so a capture never keeps a value a correction replaced. 3 (default): as 2, and where 2 takes the state the step started from, a source that can blend its state (the <predicts> var source: its floats) also keeps its state between the step's start and end at the capture's instant beside it, which a later landing there is judged against instead of the step's start; a rewind still restores the start. 0 every such capture keeps the forward pass's opaque state. 1 every such capture takes the opaque state the step started from."),
 		ECVF_Default);
+
+	/** cadence.Resim.Coalescing.InterpolatedOpaque 2 or 3: a capture keeps the forward pass's opaque state only where the resim agrees with it. */
+	bool KeepsAgreedForwardOpaque()
+	{
+		return GCadenceResimCoalescingInterpolatedOpaque == 2 || GCadenceResimCoalescingInterpolatedOpaque == 3;
+	}
 
 	float GCadenceStatePastHistoryWarnSeconds = 10.0f;
 	FAutoConsoleVariableRef CVarCadenceStatePastHistoryWarnSeconds(
@@ -1009,6 +1015,7 @@ void UCadenceStateCacheSubsystem::WriteSlotAtOrdinal(FSourceRing& Ring, int64 Or
 	Slot.OpaqueProvenance = ECadenceProvenance::Predicted;
 	Slot.PredictedSummary.Reset();
 	Slot.PredictedOpaque.Reset();
+	Slot.FoldedJudgeOpaque.Reset();
 	Slot.bOpaqueMatched = true;
 	Slot.AuthoritativeStamp = INDEX_NONE;
 	Slot.SummaryServerFrame = INDEX_NONE;
@@ -1183,6 +1190,7 @@ UCadenceStateCacheSubsystem::FStateFrameEntry* UCadenceStateCacheSubsystem::Writ
 		Slot.bOpaqueMatched = true;
 		Slot.PredictedSummary.Reset();
 		Slot.PredictedOpaque.Reset();
+		Slot.FoldedJudgeOpaque.Reset();
 		Slot.AuthoritativeStamp = INDEX_NONE;
 		Slot.SummaryServerFrame = INDEX_NONE;
 		Slot.bSummaryDiverged = false;
@@ -1365,7 +1373,7 @@ void UCadenceStateCacheSubsystem::BeginFoldedGroup(const TArray<UObject*>& Objec
 			FoldedStaleBefore.Add(Ordinal);
 		}
 	}
-	const int64 EndOrdinal = (GCadenceResimCoalescingInterpolatedOpaque == 2) ? CapturePoints.FindOrdinal(EndCaptureFrame) : static_cast<int64>(INDEX_NONE);
+	const int64 EndOrdinal = KeepsAgreedForwardOpaque() ? CapturePoints.FindOrdinal(EndCaptureFrame) : static_cast<int64>(INDEX_NONE);
 	const uint64 OldestRestorable = OldestRestorableFrameHeld();
 	for (UObject* Object : Objects)
 	{
@@ -1438,7 +1446,7 @@ void UCadenceStateCacheSubsystem::InterpolateFoldedCaptures(uint64 FirstFrame, u
 		{
 			const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
 			HasEnd[Index] = Source->ReadState_GameThread(Ends[Index]);
-			if (GCadenceResimCoalescingInterpolatedOpaque == 2 && HasEnd[Index])
+			if (KeepsAgreedForwardOpaque() && HasEnd[Index])
 			{
 				TArray<uint8>& EndOpaque = EndOpaques[Index];
 				Source->SaveOpaqueState_GameThread(EndOpaque);
@@ -1499,6 +1507,7 @@ void UCadenceStateCacheSubsystem::InterpolateFoldedCaptures(uint64 FirstFrame, u
 		TotalSeconds += FMath::Max(FrameDtOf(Frame), 0.0);
 	}
 
+	TArray<uint8> InterpolatedOpaque;
 	/** A capture at frame K holds the state entering K: the recorded time from the group's start up to K places it between the ends. */
 	double ElapsedSeconds = 0.0;
 	uint64 ElapsedThroughFrame = FirstFrame;
@@ -1542,12 +1551,15 @@ void UCadenceStateCacheSubsystem::InterpolateFoldedCaptures(uint64 FirstFrame, u
 				continue;
 			}
 			bool bTakeStartOpaque = bOpaquePredicted && GCadenceResimCoalescingInterpolatedOpaque == 1;
-			if (bOpaquePredicted && GCadenceResimCoalescingInterpolatedOpaque == 2 && !bReproducedForward[Index] && Reg->Source.IsValid())
+			if (bOpaquePredicted && KeepsAgreedForwardOpaque() && !bReproducedForward[Index] && Reg->Source.IsValid())
 			{
 				/** The step did not run on the forward pass's own states: the capture keeps its opaque state only if that is already the step's start or end state while the step changed it. */
 				const bool bHoldsAnEnd = Reg->Source->OpaqueStatesMatch_GameThread(Slot->State.Opaque, Start.Opaque) || Reg->Source->OpaqueStatesMatch_GameThread(Slot->State.Opaque, EndOpaques[Index]);
 				bTakeStartOpaque = bOpaqueUnchanged[Index] || !bHoldsAnEnd;
 			}
+			/** Whether the capture took the start or already held the start or end, it is not the prediction at its instant unless the forward pass's state stands; what it holds keeps its discrete values. */
+			const TArray<uint8>& KeptOpaque = bTakeStartOpaque ? Start.Opaque : Slot->State.Opaque;
+			const bool bBlendsForJudge = bOpaquePredicted && GCadenceResimCoalescingInterpolatedOpaque == 3 && !bReproducedForward[Index] && !bOpaqueUnchanged[Index] && Reg->Source.IsValid() && Reg->Source->InterpolateOpaqueState_GameThread(KeptOpaque, Start.Opaque, EndOpaques[Index], Alpha, InterpolatedOpaque);
 			if (bSummaryPredicted && bTakeStartOpaque)
 			{
 				WriteSlotAtOrdinal(Reg->Ring, Ordinal, Frame, InterpolateBodyState(Start.Summary, Ends[Index], Alpha), Start.Opaque);
@@ -1561,6 +1573,24 @@ void UCadenceStateCacheSubsystem::InterpolateFoldedCaptures(uint64 FirstFrame, u
 			{
 				/** The opaque state alone, beside a summary the server landed. */
 				Slot->State.Opaque = Start.Opaque;
+			}
+			if (bOpaquePredicted)
+			{
+				if (FStateFrameEntry* Written = SlotAtOrdinal(Reg->Ring, Ordinal, Frame))
+				{
+					if (!bBlendsForJudge)
+					{
+						Written->FoldedJudgeOpaque.Reset();
+					}
+					else if (Written->FoldedJudgeOpaque.IsSet())
+					{
+						Written->FoldedJudgeOpaque.GetValue() = InterpolatedOpaque;
+					}
+					else
+					{
+						Written->FoldedJudgeOpaque.Emplace(InterpolatedOpaque);
+					}
+				}
 			}
 			Counters.NumSlotsInterpolated += bSummaryPredicted ? 1 : 0;
 		}
@@ -3303,7 +3333,8 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 
 	/** A prediction a coalesced resim stepped over is the forward pass's, not the resim's: the state is applied as a mismatch and not counted as a compare. */
 	const bool bStale = CapturePoints.IsStaleAt(Ordinal);
-	const bool bMatches = !bStale && Reg->Source->OpaqueStatesMatch_GameThread(Slot->State.Opaque, Bytes);
+	const bool bJudgesBlend = Slot->OpaqueProvenance == ECadenceProvenance::Predicted && GCadenceResimCoalescingInterpolatedOpaque == 3 && Slot->FoldedJudgeOpaque.IsSet();
+	const bool bMatches = !bStale && Reg->Source->OpaqueStatesMatch_GameThread(bJudgesBlend ? Slot->FoldedJudgeOpaque.GetValue() : Slot->State.Opaque, Bytes);
 	/** A repeat of real bytes compares the server with itself, not with the prediction they replaced. */
 	if (Slot->OpaqueProvenance == ECadenceProvenance::Predicted && !bStale)
 	{
@@ -3347,6 +3378,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 	else if (Slot->OpaqueProvenance == ECadenceProvenance::TimeoutCorrected)
 	{
 		Slot->PredictedOpaque.Reset();
+		Slot->FoldedJudgeOpaque.Reset();
 	}
 	Slot->State.Opaque.Reset();
 	Slot->State.Opaque.Append(Bytes.GetData(), Bytes.Num());
@@ -3957,7 +3989,13 @@ TOptional<bool> UCadenceStateCacheSubsystem::JudgeAlignedOpaqueState(const UObje
 			break;
 		}
 	}
-	const bool bMatches = Source->JudgeAlignedOpaqueState_GameThread(Slot->PredictedOpaque.GetValue(), Aligned, Slot->State.Opaque, PreviousLanded, StepsSincePreviousLanded, FractionTolerance, OutDifferences);
+	const bool bJudgesBlend = GCadenceResimCoalescingInterpolatedOpaque == 3 && Slot->FoldedJudgeOpaque.IsSet();
+	if (bJudgesBlend)
+	{
+		++Counters.NumOpaqueJudgedAgainstBlend;
+	}
+	const TArray<uint8>& Predicted = bJudgesBlend ? Slot->FoldedJudgeOpaque.GetValue() : Slot->PredictedOpaque.GetValue();
+	const bool bMatches = Source->JudgeAlignedOpaqueState_GameThread(Predicted, Aligned, Slot->State.Opaque, PreviousLanded, StepsSincePreviousLanded, FractionTolerance, OutDifferences);
 	Reg = FindSource(Object);
 	Slot = (Reg != nullptr) ? SlotAtOrdinal(Reg->Ring, Ordinal, CapturePoints.PointAt(Ordinal)->Frame) : nullptr;
 	if (Slot != nullptr)
@@ -3997,7 +4035,7 @@ void UCadenceStateCacheSubsystem::GetMemoryFootprint(UE::Cadence::FCadenceMemory
 		NumSlots += Reg.Ring.Slots.Num();
 		for (const FStateFrameEntry& Slot : Reg.Ring.Slots)
 		{
-			const uint64 Bytes = Slot.State.Opaque.GetAllocatedSize() + (Slot.PredictedOpaque.IsSet() ? Slot.PredictedOpaque->GetAllocatedSize() : 0);
+			const uint64 Bytes = Slot.State.Opaque.GetAllocatedSize() + (Slot.PredictedOpaque.IsSet() ? Slot.PredictedOpaque->GetAllocatedSize() : 0) + (Slot.FoldedJudgeOpaque.IsSet() ? Slot.FoldedJudgeOpaque->GetAllocatedSize() : 0);
 			OpaqueBytes += Bytes;
 			NumOpaque += (Bytes > 0) ? 1 : 0;
 		}
@@ -4154,6 +4192,7 @@ void UCadenceStateCacheSubsystem::ReviseCapturedStates(const UObject* Object, TF
 		if (Slot->OpaqueProvenance == ECadenceProvenance::Predicted)
 		{
 			Slot->State.Opaque = MoveTemp(Revised.Opaque);
+			Slot->FoldedJudgeOpaque.Reset();
 		}
 		if (!bContinue)
 		{
@@ -4536,6 +4575,7 @@ void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObj
 				if (FStateFrameEntry* CurrentSlot = SlotAtOrdinal(Current->Ring, Ordinal, Frame))
 				{
 					CurrentSlot->State.Opaque = ScratchOpaque;
+					CurrentSlot->FoldedJudgeOpaque.Reset();
 				}
 			}
 

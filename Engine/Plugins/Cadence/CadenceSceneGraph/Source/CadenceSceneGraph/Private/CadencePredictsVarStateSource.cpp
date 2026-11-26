@@ -706,6 +706,30 @@ bool FCadencePredictsVarStateSource::OpaqueStatesMatch_GameThread(TConstArrayVie
 	return true;
 }
 
+bool FCadencePredictsVarStateSource::InterpolateOpaqueState_GameThread(TConstArrayView<uint8> Base, TConstArrayView<uint8> Start, TConstArrayView<uint8> End, double Alpha, TArray<uint8>& OutBytes) const
+{
+	using namespace UE::CadenceSceneGraph::Private;
+
+	if (FloatOffsets.IsEmpty() || Base.Num() != StateSize || Start.Num() != StateSize || End.Num() != StateSize)
+	{
+		return false;
+	}
+	OutBytes.Reset(StateSize);
+	OutBytes.Append(Base.GetData(), Base.Num());
+	const double T = FMath::Clamp(Alpha, 0.0, 1.0);
+	for (const int32 FloatOffset : FloatOffsets)
+	{
+		const double StartValue = ReadCapturedFloat(Start.GetData() + FloatOffset);
+		const double EndValue = ReadCapturedFloat(End.GetData() + FloatOffset);
+		const double Value = FMath::Lerp(StartValue, EndValue, T);
+		if (FMath::IsFinite(StartValue) && FMath::IsFinite(EndValue) && FMath::IsFinite(Value))
+		{
+			FMemory::Memcpy(OutBytes.GetData() + FloatOffset, &Value, sizeof(double));
+		}
+	}
+	return true;
+}
+
 bool FCadencePredictsVarStateSource::JudgeAlignedOpaqueState_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Aligned, TConstArrayView<uint8> Landed, TConstArrayView<uint8> PreviousLanded, double StepsSincePreviousLanded, double FractionTolerance, FString* OutDifferences) const
 {
 	using namespace UE::CadenceSceneGraph::Private;
