@@ -255,11 +255,18 @@ void FQueuedSourceControlOperations::FlushCheckoutOperations(bool bForceAll)
 			{
 				UE_LOGF(LogSourceControlUtils, Warning, "[REPORT] Overwriting package %ls already checked out by someone else (%ls), will not submit", *Filename, *OtherCheckedOutUser);
 				FileManager.Delete(*PendingCheckoutFiles[FileIndex].ReplacementFile);
+				PendingCheckoutFiles[FileIndex].ReplacementFile.Empty();
 			}
 			else if (!SourceControlState->IsCurrent())
 			{
 				UE_LOGF(LogSourceControlUtils, Warning, "[REPORT] Overwriting package %ls (not at head), will not submit", *Filename);
 				FileManager.Delete(*PendingCheckoutFiles[FileIndex].ReplacementFile);
+				PendingCheckoutFiles[FileIndex].ReplacementFile.Empty();
+			}
+			else if (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded())
+			{
+				// Already checked out or added (e.g. a Lore package checked out earlier in the run, or a new one).
+				ModifiedFiles.AddUnique(*Filename);
 			}
 			else
 			{
@@ -290,6 +297,16 @@ void FQueuedSourceControlOperations::FlushCheckoutOperations(bool bForceAll)
 			else
 			{
 				UE_LOGF(LogSourceControlUtils, Error, "Failed to checkout %d files from revision control", FilesToCheckOut.Num());
+
+				// Don't replace packages that are not checked out.
+				for (FileCheckoutOperation& PendingFile : PendingCheckoutFiles)
+				{
+					if (FilesToCheckOut.Contains(PendingFile.FileToCheckout))
+					{
+						FileManager.Delete(*PendingFile.ReplacementFile);
+						PendingFile.ReplacementFile.Empty();
+					}
+				}
 			}
 		}
 

@@ -996,6 +996,24 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 							}
 							VerboseMessage(TEXT("Post ForceGetStatus2"));
 						}
+						else if (!ISourceControlModule::Get().GetProvider().UsesLocalReadOnlyState() && ISourceControlModule::Get().GetProvider().UsesCheckout())
+						{
+							// Without read-only files a writable package is not yet checked out (e.g. Lore).
+							if (SourceControlHelpers::CheckOutFile(*Filename, /*bSilent=*/true))
+							{
+								FilesToSubmit.AddUnique(*Filename);
+							}
+							else if (bSkipCheckedOutFiles)
+							{
+								UE_LOGF(LogIteratePackagesCommandlet, Warning, "Skipping Package: %ls (unable to check out: %ls)", *Filename, *SourceControlHelpers::LastErrorMsg().ToString());
+								return;
+							}
+							else
+							{
+								UE_LOGF(LogIteratePackagesCommandlet, Error, "Unable to check out the Package: %ls (%ls)", *Filename, *SourceControlHelpers::LastErrorMsg().ToString());
+								return;
+							}
+						}
 					}
 
 					// Update the readonly state now that source control has had a chance to run
@@ -1025,7 +1043,9 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 
 					ESaveFlags SaveFlags = SAVE_None;
 					
-					if (bIsReadOnly == false || SourceControlQueue == nullptr)
+					// Without read-only files (e.g. Lore) a package to check out is queued like a read-only one.
+					const bool bNeedsCheckout = bIsReadOnly || (bAutoCheckOut && !ISourceControlModule::Get().GetProvider().UsesLocalReadOnlyState() && ISourceControlModule::Get().GetProvider().UsesCheckout());
+					if (bNeedsCheckout == false || SourceControlQueue == nullptr)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage::SavePackage);
 
@@ -1125,7 +1145,7 @@ void UBaseIteratePackagesCommandlet::DeleteOnePackage(const FString& Filename)
 	if (SourceControlState.IsValid() && (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded()))
 	{
 		UE_LOGF(LogIteratePackagesCommandlet, Display, "Revert '%ls' from revision control...", *Filename);
-		SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), PackageFilename);
+		SourceControlHelpers::RevertFile(PackageFilename, /*bSilent=*/true);
 
 		UE_LOGF(LogIteratePackagesCommandlet, Display, "Deleting '%ls' from revision control...", *Filename);
 		SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), PackageFilename);
@@ -1528,18 +1548,23 @@ void UBaseIteratePackagesCommandlet::PerformPreloadOperations( FLinkerLoad* Pack
 
 bool UBaseIteratePackagesCommandlet::CheckoutFile(const FString& Filename, bool bAddFile, bool bIgnoreAlreadyCheckedOut)
 {
+	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
 	if (!bAutoCheckOut)
 	{
 		return true;
 	}
 
-	bool bIsReadOnly = IFileManager::Get().IsReadOnly(*Filename);
-	if (!bIsReadOnly && !bAddFile)
+	// Without read-only files (e.g. Lore) a writable file is not necessarily checked out.
+	if (SourceControlProvider.UsesLocalReadOnlyState() || !SourceControlProvider.UsesCheckout())
 	{
-		return true;
+		bool bIsReadOnly = IFileManager::Get().IsReadOnly(*Filename);
+		if (!bIsReadOnly && !bAddFile)
+		{
+			return true;
+		}
 	}
 
-	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 	FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(*Filename, EStateCacheUsage::ForceUpdate);
 	if (SourceControlState.IsValid())
 	{
@@ -1552,7 +1577,7 @@ bool UBaseIteratePackagesCommandlet::CheckoutFile(const FString& Filename, bool 
 		{
 			if ( bAddFile )
 			{
-				if (SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), *Filename) == ECommandResult::Succeeded)
+				if (SourceControlHelpers::MarkFileForAdd(*Filename, /*bSilent=*/true))
 				{
 					UE_LOGF(LogIteratePackagesCommandlet, Display, "[REPORT] %ls successfully added", *Filename);
 					return true;
@@ -1624,7 +1649,7 @@ bool UBaseIteratePackagesCommandlet::RevertFile(const FString& Filename)
 
 	if (SourceControlState.IsValid())
 	{
-		if (SourceControlState->CanRevert() && (SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), *Filename) == ECommandResult::Succeeded))
+		if (SourceControlState->CanRevert() && SourceControlHelpers::RevertFile(*Filename, /*bSilent=*/true))
 		{
 			bSuccesfullyReverted = true;
 			UE_LOGF(LogIteratePackagesCommandlet, Display, "[REPORT] %ls Reverted successfully", *Filename);			
@@ -1712,11 +1737,7 @@ void UBaseIteratePackagesCommandlet::CheckInFiles(const TArray<FString>& InFiles
 	// Check in all changed files
 	if (InFilesToSubmit.Num() > 0)
 	{
-		TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOperation = ISourceControlOperation::Create<FCheckIn>();
-		CheckInOperation->SetDescription(InDescription);
-
-		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-		SourceControlProvider.Execute(CheckInOperation, SourceControlHelpers::PackageFilenames(InFilesToSubmit));
+		SourceControlHelpers::CheckInFiles(SourceControlHelpers::PackageFilenames(InFilesToSubmit), InDescription.ToString(), /*bSilent=*/true);
 	}
 }
 
