@@ -1095,6 +1095,38 @@ void UCadenceSceneGraphSubsystem::TrackPredictedState_GameThread(UObject& Object
 	}
 }
 
+namespace UE::CadenceSceneGraph::Private
+{
+	/** Where Transform is drawn with every offset up its chain composed the way the transforms themselves compose, which a scale offset needs to reach what follows it. */
+	FTransform ComposeDrawnTransform(const UCadenceStateCacheSubsystem& StateCache, const verse::transform_component& Transform, int32 Depth)
+	{
+		FTransform Local = Transform.GetLocalFTransformUntracked();
+		FVector Translation;
+		FQuat Rotation;
+		FVector Scale;
+		if (StateCache.GetVisualOffset(&Transform, Translation, Rotation, Scale))
+		{
+			Local.AddToTranslation(Translation);
+			Local.SetRotation((Rotation * Local.GetRotation()).GetNormalized());
+			Local.SetScale3D(Local.GetScale3D() + Scale);
+		}
+
+		FTransform Space = Transform.GetDependentTransform();
+		const verse::entity* Entity = Transform.GetEntity();
+		const verse::entity* FollowedEntity = Entity ? verse::transform_component::GetOriginParentEntity(Entity) : nullptr;
+		const verse::transform_component* Followed = FollowedEntity ? UE::SceneGraphAPI::GetRelevantTransformComponent(FollowedEntity) : nullptr;
+		/** The depth limit keeps a corrupt hierarchy from hanging the draw. */
+		if (Followed != nullptr && Depth < 64)
+		{
+			const FTransform FollowedSimulated = Followed->GetGlobalFTransformUntracked();
+			const FTransform FollowedDrawn = ComposeDrawnTransform(StateCache, *Followed, Depth + 1);
+			/** An origin can place its follower off the transform it follows, and that placement is kept under the drawn one. */
+			Space = Space.Equals(FollowedSimulated, 0.0) ? FollowedDrawn : Space.GetRelativeTransform(FollowedSimulated) * FollowedDrawn;
+		}
+		return Local * Space;
+	}
+}
+
 bool UCadenceSceneGraphSubsystem::GetRenderTransform_GameThread(const UObject& Object, FTransform& OutWorld) const
 {
 	const verse::transform_component* Transform = Cast<verse::transform_component>(&Object);
@@ -1111,6 +1143,7 @@ bool UCadenceSceneGraphSubsystem::GetRenderTransform_GameThread(const UObject& O
 	 * The presentation's reads, and a corrupt hierarchy must not hang the draw.
 	 */
 	bool bOffset = false;
+	bool bScaleOffset = false;
 	/** Read once an offset is found: most walks find none, and their caller then reads the transform itself. */
 	FTransform Drawn;
 	const verse::transform_component* Followed = Transform;
@@ -1118,7 +1151,8 @@ bool UCadenceSceneGraphSubsystem::GetRenderTransform_GameThread(const UObject& O
 	{
 		FVector Translation;
 		FQuat Rotation;
-		if (StateCache->GetVisualOffset(Followed, Translation, Rotation))
+		FVector Scale;
+		if (StateCache->GetVisualOffset(Followed, Translation, Rotation, Scale))
 		{
 			if (!bOffset)
 			{
@@ -1131,6 +1165,7 @@ bool UCadenceSceneGraphSubsystem::GetRenderTransform_GameThread(const UObject& O
 			const FQuat WorldRotation = Space.GetRotation() * Rotation * Space.GetRotation().Inverse();
 			const FVector Pivot = Followed->GetGlobalFTransformUntracked().GetLocation();
 			Drawn.SetLocation(Pivot + WorldTranslation + WorldRotation.RotateVector(Drawn.GetLocation() - Pivot));
+			bScaleOffset |= !Scale.IsZero();
 			Drawn.SetRotation((WorldRotation * Drawn.GetRotation()).GetNormalized());
 		}
 
@@ -1141,7 +1176,8 @@ bool UCadenceSceneGraphSubsystem::GetRenderTransform_GameThread(const UObject& O
 
 	if (bOffset)
 	{
-		OutWorld = Drawn;
+		/** A scale offset does not move what follows it rigidly, so such a chain is composed link by link instead. */
+		OutWorld = bScaleOffset ? UE::CadenceSceneGraph::Private::ComposeDrawnTransform(*StateCache, *Transform, 0) : Drawn;
 	}
 	return bOffset;
 }

@@ -299,7 +299,7 @@ public:
 	 * So the offset is not handed to anything here.
 	 * See UE::SceneGraphAPI::GetRenderGlobalFTransform, which UCadenceSceneGraphSubsystem::GetRenderTransform_GameThread answers.
 	 */
-	virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation) override
+	virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation, const FVector* Scale) override
 	{
 		if (verse::transform_component* TransformComponent = Transform.Get())
 		{

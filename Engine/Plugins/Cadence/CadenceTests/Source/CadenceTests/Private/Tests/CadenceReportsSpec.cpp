@@ -148,7 +148,7 @@ namespace UE::Cadence::Tests::Private::ReportsSpec
 			OutWorld = Actor->GetActorTransform();
 			return true;
 		}
-		virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation) override
+		virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation, const FVector* Scale) override
 		{
 			if (Translation != nullptr && Rotation != nullptr)
 			{
@@ -193,10 +193,10 @@ namespace UE::Cadence::Tests::Private::ReportsSpec
 			OutFollowed = Followed.Get();
 			return GetVisualTransform_GameThread(OutLocal);
 		}
-		virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation) override
+		virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation, const FVector* Scale) override
 		{
 			NumClears += (Translation == nullptr || Rotation == nullptr) ? 1 : 0;
-			FDrawnSource::SetVisualOffset_GameThread(Translation, Rotation);
+			FDrawnSource::SetVisualOffset_GameThread(Translation, Rotation, Scale);
 		}
 
 	private:
@@ -1369,7 +1369,8 @@ void FCadenceReportsSpec::Define()
 			Fixture.Tick(3);
 			FVector Translation;
 			FQuat Rotation;
-			if (!TestTrue(TEXT("A correction across which the source follows the same object leaves it a fading offset"), StateCache->GetVisualOffset(Actor, Translation, Rotation)))
+			FVector Scale;
+			if (!TestTrue(TEXT("A correction across which the source follows the same object leaves it a fading offset"), StateCache->GetVisualOffset(Actor, Translation, Rotation, Scale)))
 			{
 				return;
 			}
@@ -1391,7 +1392,7 @@ void FCadenceReportsSpec::Define()
 				AddError(TEXT("The second correction didn't rewind the source"));
 				return;
 			}
-			TestFalse(TEXT("No offset is left fading, 2 s of half-life or not: neither the first correction's nor one for the second"), StateCache->GetVisualOffset(Actor, Translation, Rotation));
+			TestFalse(TEXT("No offset is left fading, 2 s of half-life or not: neither the first correction's nor one for the second"), StateCache->GetVisualOffset(Actor, Translation, Rotation, Scale));
 			TestEqual(TEXT("The source was told once that its offset is gone"), Source->NumClears - ClearsBefore, 1);
 		});
 

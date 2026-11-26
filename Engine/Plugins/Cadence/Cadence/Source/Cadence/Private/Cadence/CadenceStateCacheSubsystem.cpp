@@ -213,6 +213,12 @@ namespace
 	float GCadenceRenderSmoothingMaxErrorCm = 500.0f;
 	FAutoConsoleVariableRef CVarCadenceRenderSmoothingMaxErrorCm(
 		TEXT("cadence.RenderSmoothing.MaxErrorCm"), GCadenceRenderSmoothingMaxErrorCm, TEXT("A correction larger than this snaps: fading it would show the object gliding across the map. 0 or less never snaps."), ECVF_Default);
+	int32 GCadenceRenderSmoothingScale = 1;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingScale(
+		TEXT("cadence.RenderSmoothing.Scale"), GCadenceRenderSmoothingScale, TEXT("1 (default) = a correction of a tracked object's scale fades out of view with its position, by HalfLife or Duration; 0 = a scale correction shows at once."), ECVF_Default);
+	float GCadenceRenderSmoothingMinErrorScale = 0.001f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingMinErrorScale(
+		TEXT("cadence.RenderSmoothing.MinErrorScale"), GCadenceRenderSmoothingMinErrorScale, TEXT("Scale counterpart of MinErrorCm: the largest difference on one axis, an absolute difference as cadence.StateCache.ScaleThreshold is."), ECVF_Default);
 	int32 GCadenceRenderSmoothingDebugLog = 0;
 	FAutoConsoleVariableRef CVarCadenceRenderSmoothingDebugLog(
 		TEXT("cadence.RenderSmoothing.Debug.Log"), GCadenceRenderSmoothingDebugLog, TEXT("1 = log every correction the render smoothing takes over (the jump, what was still fading, the offset shown) and every snap; 2 = also log every frame of the fade."), ECVF_Default);
@@ -374,7 +380,7 @@ void UCadenceStateCacheSubsystem::ClearVisualOffset(FRegisteredSource& Reg)
 	Reg.VisualBeforeCorrection.Reset();
 	if (Reg.Source.IsValid() && Reg.Source->IsValid_GameThread())
 	{
-		Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr);
+		Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr, nullptr);
 	}
 }
 
@@ -4179,6 +4185,7 @@ void UCadenceStateCacheSubsystem::BeginVisualCorrection()
 		{
 			Shown.SetLocation(Simulated.GetLocation() + Reg.VisualErrorTranslation * VisualErrorRemaining(Reg.VisualErrorAge, /*bAngular*/ false));
 			Shown.SetRotation((FQuat::Slerp(FQuat::Identity, Reg.VisualErrorRotation, VisualErrorRemaining(Reg.VisualErrorAge, /*bAngular*/ true)) * Simulated.GetRotation()).GetNormalized());
+			Shown.SetScale3D(Simulated.GetScale3D() + Reg.VisualErrorScale * VisualErrorRemaining(Reg.VisualErrorAge, /*bAngular*/ false));
 		}
 		Reg.VisualBeforeCorrection = Shown;
 		Reg.VisualSimBeforeCorrection = Simulated;
@@ -4192,6 +4199,8 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 	const double MinErrorCm = GCadenceRenderSmoothingMinErrorCm;
 	const double MinErrorDeg = GCadenceRenderSmoothingMinErrorDeg;
 	const double MaxErrorCm = GCadenceRenderSmoothingMaxErrorCm;
+	const double MinErrorScale = GCadenceRenderSmoothingMinErrorScale;
+	const bool bSmoothScale = GCadenceRenderSmoothingScale != 0;
 	const bool bLog = GCadenceRenderSmoothingDebugLog != 0;
 	const bool bDraw = GCadenceRenderSmoothingDebugDraw != 0;
 	const double FadeSeconds = (GCadenceRenderSmoothingMode == 1)
@@ -4233,7 +4242,7 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 			if (Reg.bVisualErrorActive)
 			{
 				SetVisualErrorActive(Reg, false);
-				Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr);
+				Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr, nullptr);
 			}
 			continue;
 		}
@@ -4247,6 +4256,9 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 		const double Distance = Translation.Size();
 		const double AngleDeg = QuatAngleDegrees(Rotation);
 		const double PriorCm = (Shown.GetLocation() - SimulatedBefore.GetLocation()).Size();
+		const double JumpScale = bSmoothScale ? (SimulatedBefore.GetScale3D() - SimulatedNow.GetScale3D()).GetAbsMax() : 0.0;
+		const FVector Scale = bSmoothScale ? Shown.GetScale3D() - SimulatedNow.GetScale3D() : FVector::ZeroVector;
+		const double ScaleDistance = Scale.GetAbsMax();
 #if ENABLE_DRAW_DEBUG
 		/** The draws below are in the world, where the poses measured above are relative to what the source follows. */
 		FTransform Now = SimulatedNow;
@@ -4257,12 +4269,12 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 #endif
 
 		/** A bracket that moved nothing, such as a declined replay, keeps the fade it found rather than restarting it. */
-		if (Reg.bVisualErrorActive && JumpCm < MinErrorCm && JumpDeg < MinErrorDeg)
+		if (Reg.bVisualErrorActive && JumpCm < MinErrorCm && JumpDeg < MinErrorDeg && JumpScale <= MinErrorScale)
 		{
 			continue;
 		}
 
-		const bool bNegligible = Distance < MinErrorCm && AngleDeg < MinErrorDeg;
+		const bool bNegligible = Distance < MinErrorCm && AngleDeg < MinErrorDeg && ScaleDistance <= MinErrorScale;
 		const bool bSnap = MaxErrorCm > 0.0 && Distance > MaxErrorCm;
 		const bool bShownAtOnce = bLiveLanding && !bNegligible && !bSnap;
 		Counters.NumVisualSnaps += bSnap ? 1 : 0;
@@ -4272,7 +4284,7 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 			if (Reg.bVisualErrorActive)
 			{
 				SetVisualErrorActive(Reg, false);
-				Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr);
+				Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr, nullptr);
 			}
 			UE_CLOGF(bLog && bSnap, LogCadence, Log, "[%ls] RenderSmoothing '%ls': SNAP, a jump of %.1f cm %.1f deg (with %.1f cm still fading) exceeds MaxErrorCm %.0f",
 				*GetNameSafe(GetWorld()), *Reg.Source->GetDebugName(), JumpCm, JumpDeg, PriorCm, MaxErrorCm);
@@ -4290,11 +4302,12 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 
 		Reg.VisualErrorTranslation = Translation;
 		Reg.VisualErrorRotation = Rotation;
+		Reg.VisualErrorScale = Scale;
 		Reg.VisualErrorAge = 0.0;
 		SetVisualErrorActive(Reg, true);
-		Reg.Source->SetVisualOffset_GameThread(&Translation, &Rotation);
-		UE_CLOGF(bLog, LogCadence, Log, "[%ls] RenderSmoothing '%ls': correction jump %.1f cm %.1f deg, added to %.1f cm still fading, now showing an offset of %.1f cm %.1f deg that fades over %.2f s",
-			*GetNameSafe(GetWorld()), *Reg.Source->GetDebugName(), JumpCm, JumpDeg, PriorCm, Distance, AngleDeg, FadeSeconds);
+		Reg.Source->SetVisualOffset_GameThread(&Translation, &Rotation, &Scale);
+		UE_CLOGF(bLog, LogCadence, Log, "[%ls] RenderSmoothing '%ls': correction jump %.1f cm %.1f deg scale %.3f, added to %.1f cm still fading, now showing an offset of %.1f cm %.1f deg scale %.3f that fades over %.2f s",
+			*GetNameSafe(GetWorld()), *Reg.Source->GetDebugName(), JumpCm, JumpDeg, JumpScale, PriorCm, Distance, AngleDeg, ScaleDistance, FadeSeconds);
 
 #if ENABLE_DRAW_DEBUG
 		/** Red, as Chaos marks a resimulated state: the simulated pose the correction landed on, with an arrow to where the mesh is still shown, standing for the length of the fade. */
@@ -4321,6 +4334,7 @@ void UCadenceStateCacheSubsystem::DecayVisualOffsets(float DeltaSeconds)
 	const bool bEnabled = GCadenceRenderSmoothingEnable != 0;
 	const double MinErrorCm = GCadenceRenderSmoothingMinErrorCm;
 	const double MinErrorDeg = GCadenceRenderSmoothingMinErrorDeg;
+	const double MinErrorScale = GCadenceRenderSmoothingMinErrorScale;
 	const bool bLogEveryFrame = GCadenceRenderSmoothingDebugLog >= 2;
 	const bool bDraw = GCadenceRenderSmoothingDebugDraw != 0;
 	if (NumVisualOffsetsActive <= 0)
@@ -4342,19 +4356,20 @@ void UCadenceStateCacheSubsystem::DecayVisualOffsets(float DeltaSeconds)
 		const double RemainingAngular = VisualErrorRemaining(Reg.VisualErrorAge, /*bAngular*/ true);
 		const FVector Translation = Reg.VisualErrorTranslation * Remaining;
 		const FQuat Rotation = FQuat::Slerp(FQuat::Identity, Reg.VisualErrorRotation, RemainingAngular).GetNormalized();
-		if (!bEnabled || !bSourceValid || (Remaining <= 0.0 && RemainingAngular <= 0.0) || (Translation.Size() < MinErrorCm && QuatAngleDegrees(Rotation) < MinErrorDeg))
+		const FVector Scale = Reg.VisualErrorScale * Remaining;
+		if (!bEnabled || !bSourceValid || (Remaining <= 0.0 && RemainingAngular <= 0.0) || (Translation.Size() < MinErrorCm && QuatAngleDegrees(Rotation) < MinErrorDeg && Scale.GetAbsMax() <= MinErrorScale))
 		{
 			SetVisualErrorActive(Reg, false);
 			if (bSourceValid)
 			{
-				Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr);
+				Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr, nullptr);
 			}
 			UE_CLOGF(bLogEveryFrame && bSourceValid, LogCadence, Log, "[%ls] RenderSmoothing '%ls': faded out at age %.3f s", *GetNameSafe(GetWorld()), *Reg.Source->GetDebugName(), Reg.VisualErrorAge);
 			continue;
 		}
-		Reg.Source->SetVisualOffset_GameThread(&Translation, &Rotation);
-		UE_CLOGF(bLogEveryFrame, LogCadence, Log, "[%ls] RenderSmoothing '%ls': age %.3f s remaining %.0f%% (angular %.0f%%) offset %.2f cm %.2f deg",
-			*GetNameSafe(GetWorld()), *Reg.Source->GetDebugName(), Reg.VisualErrorAge, Remaining * 100.0, RemainingAngular * 100.0, Translation.Size(), QuatAngleDegrees(Rotation));
+		Reg.Source->SetVisualOffset_GameThread(&Translation, &Rotation, &Scale);
+		UE_CLOGF(bLogEveryFrame, LogCadence, Log, "[%ls] RenderSmoothing '%ls': age %.3f s remaining %.0f%% (angular %.0f%%) offset %.2f cm %.2f deg scale %.3f",
+			*GetNameSafe(GetWorld()), *Reg.Source->GetDebugName(), Reg.VisualErrorAge, Remaining * 100.0, RemainingAngular * 100.0, Translation.Size(), QuatAngleDegrees(Rotation), Scale.GetAbsMax());
 
 #if ENABLE_DRAW_DEBUG
 		/** Yellow: the simulated pose. Green: the rendered pose. Blue arrow: the offset between them. The colours of p.RenderInterp.DebugDraw for Chaos bodies. */
@@ -4376,7 +4391,7 @@ void UCadenceStateCacheSubsystem::DecayVisualOffsets(float DeltaSeconds)
 	}
 }
 
-bool UCadenceStateCacheSubsystem::GetVisualOffset(const UObject* Object, FVector& OutTranslation, FQuat& OutRotation) const
+bool UCadenceStateCacheSubsystem::GetVisualOffset(const UObject* Object, FVector& OutTranslation, FQuat& OutRotation, FVector& OutScale) const
 {
 	check(IsInGameThread());
 
@@ -4388,6 +4403,7 @@ bool UCadenceStateCacheSubsystem::GetVisualOffset(const UObject* Object, FVector
 	}
 	OutTranslation = Reg->VisualErrorTranslation * VisualErrorRemaining(Reg->VisualErrorAge, /*bAngular*/ false);
 	OutRotation = FQuat::Slerp(FQuat::Identity, Reg->VisualErrorRotation, VisualErrorRemaining(Reg->VisualErrorAge, /*bAngular*/ true)).GetNormalized();
+	OutScale = Reg->VisualErrorScale * VisualErrorRemaining(Reg->VisualErrorAge, /*bAngular*/ false);
 	return true;
 }
 

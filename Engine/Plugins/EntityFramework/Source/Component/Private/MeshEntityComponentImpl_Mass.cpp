@@ -409,11 +409,20 @@ void FMeshEntityComponentImpl_Mass::PublishRenderPose()
 			return;
 		}
 
-		// The offset as the fragment composes it: a world translation, and a rotation about the drawn pose.
 		const FTransform Simulated = TransformComponent->GetGlobalFTransformUntracked();
-		Fragment.OffsetTranslation = Drawn.GetLocation() - Simulated.GetLocation();
-		Fragment.OffsetRotation = (Drawn.GetRotation() * Simulated.GetRotation().Inverse()).GetNormalized();
-		Fragment.bApplyOffset = true;
+		if (Drawn.GetScale3D().Equals(Simulated.GetScale3D(), 0.0))
+		{
+			// The offset as the fragment composes it: a world translation, and a rotation about the drawn pose.
+			Fragment.OffsetTranslation = Drawn.GetLocation() - Simulated.GetLocation();
+			Fragment.OffsetRotation = (Drawn.GetRotation() * Simulated.GetRotation().Inverse()).GetNormalized();
+			Fragment.bApplyOffset = true;
+		}
+		else
+		{
+			// An offset composes no scale, so a pose drawn at another scale is staged whole; RenderPoseUpdate stages it again whenever the transform moves.
+			Fragment.Transform = Drawn;
+			Fragment.bOverrideTransform = true;
+		}
 	}
 
 	bRenderPosePublished = true;

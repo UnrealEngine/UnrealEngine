@@ -706,6 +706,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Caden
 	const FVector FollowerLocation = FVector(0.0, -150.0, 0.0);
 	// How far the server turns the idle parent by itself, in degrees of yaw, well past the correction thresholds.
 	static constexpr double ServerNudgeYawDegrees = 60.0;
+	/** What the server adds to the idle parent's scale by itself, along the axis the child sits on. */
+	const FVector ServerNudgeScale = FVector(0.0, 1.0, 0.0);
 	// A half-life long against the time a spec takes to read the drawn poses: the offset it reads is close to the whole correction.
 	static constexpr double SlowHalfLifeSeconds = 2.0;
 	// Time a spec lets such an offset fade for before it reads it again: long enough for it to have shrunk well past any rounding.
@@ -744,7 +746,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Caden
 		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
 		FVector Translation;
 		FQuat Rotation;
-		return StateCache != nullptr && StateCache->GetVisualOffset(Transform, Translation, Rotation);
+		FVector Scale;
+		return StateCache != nullptr && StateCache->GetVisualOffset(Transform, Translation, Rotation, Scale);
 	}
 
 	bool IsTrackedOnClient(const verse::transform_component* Transform) const
@@ -811,6 +814,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Caden
 		Fixture.CVars.SetString(TEXT("cadence.RenderSmoothing.HalfLife"), *HalfLife);
 		Fixture.CVars.SetString(TEXT("cadence.RenderSmoothing.AngularHalfLife"), *HalfLife);
 		Fixture.CVars.SetString(TEXT("cadence.RenderSmoothing.MaxErrorCm"), TEXT("500"));
+		Fixture.CVars.SetInt(TEXT("cadence.RenderSmoothing.Scale"), 1);
+		Fixture.CVars.SetString(TEXT("cadence.RenderSmoothing.MinErrorScale"), TEXT("0.001"));
 		Fixture.CVars.SetInt(TEXT("cadence.RenderSmoothing.Enable"), 1);
 	}
 
@@ -841,6 +846,37 @@ BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Caden
 		const double DrawnAway = DrawnOffset(ClientParentTransform).Size();
 		return TestTrue(FString::Printf(TEXT("Fixture setup: the parent is still drawn at least half of the server's %.0f-unit move away from where the replay put it, the offset halving every %.0f s; it is drawn %.1f units away"),
 			ServerNudgeX, SlowHalfLifeSeconds, DrawnAway), DrawnAway >= ServerNudgeX / 2.0);
+	}
+
+	/** The server adds ServerNudgeScale to the idle parent's scale by itself, and the worlds tick until the client's parent is simulated at that scale and still drawn at least half of the change back toward the scale it had. */
+	bool ScaleServerParentUntilDrawnBack()
+	{
+		verse::transform_component* ServerParentTransform = ServerParentEntity->GetComponentByType<verse::transform_component>();
+		if (!TestNotNull(TEXT("Fixture setup: the server parent's transform"), ServerParentTransform))
+		{
+			return false;
+		}
+		const FVector ScaleBefore = Simulated(ClientParentTransform).GetScale3D();
+		FTransform Scaled = ServerParentTransform->GetLocalFTransform();
+		Scaled.SetScale3D(Scaled.GetScale3D() + ServerNudgeScale);
+		ServerParentTransform->SetLocalFTransform(Scaled);
+		const bool bShows = TickUntilWithin([this]() { return ShowsOffset(ClientParentTransform); }, MaxSetupSeconds);
+		if (!TestTrue(FString::Printf(TEXT("Fixture setup: render smoothing shows an offset over the client's parent within %.0f s of the server scaling it by itself\n%s"), MaxSetupSeconds, *ClientProbe->Dump()), bShows))
+		{
+			return false;
+		}
+		const FVector ScaleSimulated = Simulated(ClientParentTransform).GetScale3D();
+		if (!TestTrue(FString::Printf(TEXT("Fixture setup: the replay scaled the parent by what the server added, %s, within %.2f; its scale went from %s to %s"),
+			*ServerNudgeScale.ToString(), DrawnTolerance, *ScaleBefore.ToString(), *ScaleSimulated.ToString()), (ScaleSimulated - ScaleBefore).Equals(ServerNudgeScale, DrawnTolerance)))
+		{
+			return false;
+		}
+		/** How much of the scale change is still to be drawn: one is all of it, zero none, and anything outside that range is a scale drawn past either end. */
+		const FVector ScaleDrawn = Drawn(ClientParentTransform).GetScale3D();
+		const double Remaining = (ScaleSimulated - ScaleDrawn).Y / ServerNudgeScale.Y;
+		return TestTrue(FString::Printf(TEXT("Fixture setup: the parent is still drawn between the scale it had, %s, and the scale it is simulated at, %s, at least half of the change back, the offset halving every %.0f s; it is drawn at %s"),
+			*ScaleBefore.ToString(), *ScaleSimulated.ToString(), SlowHalfLifeSeconds, *ScaleDrawn.ToString()),
+			Remaining >= 0.5 && Remaining <= 1.0 + DrawnTolerance && FMath::IsNearlyEqual(ScaleDrawn.X, ScaleSimulated.X, DrawnTolerance) && FMath::IsNearlyEqual(ScaleDrawn.Z, ScaleSimulated.Z, DrawnTolerance));
 	}
 
 	// From now on every tick of the client world records where the child is drawn at its PostPhysics phase.
@@ -1080,6 +1116,76 @@ void FRenderSmoothingFollowerTests::Define()
 			const double ParentTurnedBackLater = Drawn(ClientParentTransform).GetRotation().AngularDistance(Simulated(ClientParentTransform).GetRotation());
 			TestTrue(FString::Printf(TEXT("%.2f s later the parent is drawn turned back by less, the turn fading: %.2f degrees then, %.2f degrees now"),
 				SlowFadeWatchSeconds, FMath::RadiansToDegrees(ParentTurnedBack), FMath::RadiansToDegrees(ParentTurnedBackLater)), ParentTurnedBackLater < ParentTurnedBack);
+		});
+
+		/** A parent drawn at the scale it had before the server scaled it keeps its child at the child's place and scale under that drawn scale, and the scale fades as a position does. */
+		It("scale stretches child about parent", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!ScaleServerParentUntilDrawnBack())
+			{
+				return;
+			}
+			const FTransform ParentDrawn = Drawn(ClientParentTransform);
+			const double DrawnBack = (Simulated(ClientParentTransform).GetScale3D() - ParentDrawn.GetScale3D()).Y;
+			const FTransform ChildDrawn = Drawn(ClientChildTransform);
+			const FVector ChildUnderDrawnParent = ParentDrawn.TransformPosition(ChildLocalOffset);
+
+			TestTrue(FString::Printf(TEXT("the child is drawn at its place under the parent as the parent is drawn, %s, within %.2f units; got %s, with %s where it is simulated"),
+				*ChildUnderDrawnParent.ToString(), DrawnTolerance, *ChildDrawn.GetLocation().ToString(), *Simulated(ClientChildTransform).GetLocation().ToString()),
+				ChildDrawn.GetLocation().Equals(ChildUnderDrawnParent, DrawnTolerance));
+			TestTrue(FString::Printf(TEXT("the child is drawn at the scale its parent is drawn at, %s, within %.2f; got %s"), *ParentDrawn.GetScale3D().ToString(), DrawnTolerance, *ChildDrawn.GetScale3D().ToString()),
+				ChildDrawn.GetScale3D().Equals(ParentDrawn.GetScale3D(), DrawnTolerance));
+
+			TickForSeconds(SlowFadeWatchSeconds);
+			const double DrawnBackLater = (Simulated(ClientParentTransform).GetScale3D() - Drawn(ClientParentTransform).GetScale3D()).Y;
+			TestTrue(FString::Printf(TEXT("%.2f s later the parent is drawn nearer the scale it is simulated at and not past it, the scale fading: %.3f back then, %.3f now"), SlowFadeWatchSeconds, DrawnBack, DrawnBackLater),
+				DrawnBackLater < DrawnBack && DrawnBackLater >= 0.0);
+		});
+
+		/** Mass composes no scale into an offset, so a mesh drawn at another scale than it is simulated at stages that pose whole. */
+		It("mass draws parent and child scale", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			if (!GiveMeshOnTheClient(ServerParentEntity, ClientParentTransform) || !GiveMeshOnTheClient(ServerChildEntity, ClientChildTransform))
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!RecordChildDrawnInTick() || !ScaleServerParentUntilDrawnBack())
+			{
+				return;
+			}
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client world ticked within %.0f s"), MaxSetupSeconds), TickUntilClientWorldTicked()))
+			{
+				return;
+			}
+			/** A mesh stages its pose at the end of the frame, a phase this fixture's ticks do not reach. */
+			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
+			for (const verse::transform_component* ClientTransform : { ClientParentTransform, ClientChildTransform })
+			{
+				const TCHAR* Who = (ClientTransform == ClientParentTransform) ? TEXT("parent") : TEXT("child");
+				const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(ClientTransform->GetEntity());
+				const FMassRenderTransformOverrideFragment* Fragment = View.IsValid() ? View.GetFragmentDataPtr<FMassRenderTransformOverrideFragment>() : nullptr;
+				if (!TestNotNull(FString::Printf(TEXT("the client's %s has a Mass entity that stages a render-only pose"), Who), Fragment))
+				{
+					continue;
+				}
+				const FTransform MassDrawn = UE::MassEngine::Mesh::ComposeRenderTransform(Simulated(ClientTransform), *Fragment);
+				const FTransform EntityDrawn = Drawn(ClientTransform);
+				TestTrue(FString::Printf(TEXT("Mass draws the %s where and at the scale it is drawn, %s, within %.2f; it draws it at %s, with %s where it is simulated"),
+					Who, *EntityDrawn.ToHumanReadableString(), DrawnTolerance, *MassDrawn.ToHumanReadableString(), *Simulated(ClientTransform).ToHumanReadableString()),
+					MassDrawn.Equals(EntityDrawn, DrawnTolerance) && !EntityDrawn.GetScale3D().Equals(Simulated(ClientTransform).GetScale3D(), DrawnTolerance));
+			}
 		});
 
 		// The parent and the child are at rest once the replay moved them, and the offset goes on fading well after that.

@@ -420,14 +420,14 @@ public:
 
 	/**
 	 * The render-only offset this source shows over whatever the simulation writes changed.
-	 * What is left of it is a translation and a rotation about the drawn pose, in the space of GetVisualLocalTransform_GameThread.
+	 * What is left of it is a translation and a rotation about the drawn pose and a difference added to the scale, in the space of GetVisualLocalTransform_GameThread.
 	 * Null once none is left.
 	 * Called on every frame of a fade.
 	 * The simulation state is untouched.
 	 * The state cache holds the offset, so a source whose drawing reads the drawn pose there need only tell it to read again.
 	 * See UCadenceStateCacheSubsystem::GetVisualOffset.
 	 */
-	virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation)
+	virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation, const FVector* Scale)
 	{
 	}
 
@@ -747,11 +747,11 @@ public:
 
 	/**
 	 * Render smoothing: what remains of the render offset Object's source shows.
-	 * A translation and a rotation about the drawn pose, in the space of the source's GetVisualLocalTransform_GameThread.
+	 * A translation and a rotation about the drawn pose and a difference added to the scale, in the space of the source's GetVisualLocalTransform_GameThread.
 	 * False when Object is not tracked or its source shows none.
 	 * GT.
 	 */
-	CADENCE_API bool GetVisualOffset(const UObject* Object, FVector& OutTranslation, FQuat& OutRotation) const;
+	CADENCE_API bool GetVisualOffset(const UObject* Object, FVector& OutTranslation, FQuat& OutRotation, FVector& OutScale) const;
 
 	/**
 	 * Render smoothing: where Object is drawn when that is not where it is simulated.
@@ -1020,6 +1020,8 @@ private:
 		 */
 		FVector VisualErrorTranslation = FVector::ZeroVector;
 		FQuat VisualErrorRotation = FQuat::Identity;
+		/** Added to the scale rather than multiplied into it, so a scale corrected to zero still fades. */
+		FVector VisualErrorScale = FVector::ZeroVector;
 		double VisualErrorAge = 0.0;
 		bool bVisualErrorActive = false;
 		/** What the source followed when the current correction began, which the poses kept below are relative to. */
