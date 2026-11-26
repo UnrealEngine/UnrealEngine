@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Modules/ModuleManager.h"
+#include "Scripting/NavigationEditorSubsystem.h"
+#include "Templates/UniquePtr.h"
+#include "ToolsetCore/ToolsetRegistration.h"
+
+class FNavigationSystemEditorModule final : public IModuleInterface
+{
+public:
+	virtual void StartupModule() override
+	{
+		EditorSubsystemToolsetRegistration = MakeUnique<UE::Toolset::FToolsetRegistration>(UNavigationEditorSubsystem::StaticClass());
+	}
+
+	virtual void ShutdownModule() override
+	{
+		EditorSubsystemToolsetRegistration.Reset();
+	}
+
+private:
+	TUniquePtr<UE::Toolset::FToolsetRegistration> EditorSubsystemToolsetRegistration;
+};
+
+IMPLEMENT_MODULE(FNavigationSystemEditorModule, NavigationSystemEditor)

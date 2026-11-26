@@ -14,7 +14,7 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
-	"EnabledByDefault": false,
+	"EnabledByDefault": true,
 	"Installed": false,
 	"Modules": [
 		{
@@ -29,6 +29,18 @@
 			"Name": "NavMeshToolsetTests",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NavigationSystemEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"TargetAllowList": ["Editor"]
+		},
+		{
+			"Name": "NavigationSystemEditorTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"TargetAllowList": ["Editor"]
 		}
 	],
 	"Plugins": [

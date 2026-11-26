@@ -1,0 +1,616 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Scripting/NavigationEditorSubsystem.h"
+
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/WorldSettings.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "NavigationSystem.h"
+#include "NavMesh/NavigationBakingVolume.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "NavMesh/RecastNavMesh.h"
+#include "NavMesh/RecastNavMeshGenerator.h"
+#include "Scripting/NavigationBuildResult.h"
+#include "Scripting/WorldPartitionBuildLogCapture.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+#include "WorldPartition/IWorldPartitionEditorModule.h"
+#include "WorldPartition/WorldPartitionNavigationDataBuilder.h"
+
+#if WITH_RECAST
+#include "Detour/DetourNavMesh.h"
+#include "NavMesh/RecastHelpers.h"
+#endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationEditorSubsystem)
+
+namespace UE::NavigationEditor::Private
+{
+	const TCHAR* const PartitionedBuildFromEditorCVarName = TEXT("ai.nav.bNavmeshAllowPartitionedBuildingFromEditor");
+	const TCHAR* const NoNavigationSystemError =
+		TEXT("World has no navigation system; the world settings' navigation system config or a NavSystemConfigOverride actor create one");
+	const TCHAR* const NavigationSystemReplacedError = TEXT("Navigation system was destroyed or replaced before the build completed");
+
+	static FString JoinAgentNames(const TArray<FNavDataConfig>& Agents)
+	{
+		TArray<FString> Names;
+		for (const FNavDataConfig& Agent : Agents)
+		{
+			Names.Add(Agent.Name.ToString());
+		}
+		return Names.IsEmpty() ? FString(TEXT("(none)")) : FString::Join(Names, TEXT(", "));
+	}
+
+	static FString DescribeBuildLocks(const uint8 Flags)
+	{
+		TArray<FString> Names;
+		if (Flags & ENavigationBuildLock::InitialLock)
+		{
+			Names.Add(TEXT("InitialLock"));
+		}
+		if (Flags & ENavigationBuildLock::Custom)
+		{
+			Names.Add(TEXT("Custom"));
+		}
+		if (Flags & ENavigationBuildLock::NoUpdateInPIE)
+		{
+			Names.Add(TEXT("NoUpdateInPIE"));
+		}
+		if (Flags & ENavigationBuildLock::AsyncLoadLock)
+		{
+			Names.Add(TEXT("AsyncLoadLock"));
+		}
+		const uint8 UnnamedFlags = Flags & ~static_cast<uint8>(ENavigationBuildLock::InitialLock | ENavigationBuildLock::Custom
+			| ENavigationBuildLock::NoUpdateInPIE | ENavigationBuildLock::AsyncLoadLock);
+		if (UnnamedFlags != 0)
+		{
+			Names.Add(FString::Printf(TEXT("0x%x"), UnnamedFlags));
+		}
+		return FString::Join(Names, TEXT(", "));
+	}
+
+	/** The build lock flags set on NavSys, read one bit at a time through the public IsNavigationBuildingLocked. */
+	static uint8 GetBuildLockFlags(const UNavigationSystemV1& NavSys)
+	{
+		uint8 Flags = 0;
+		for (int32 Bit = 0; Bit < 8; ++Bit)
+		{
+			const uint8 Flag = static_cast<uint8>(1u << Bit);
+			if (NavSys.IsNavigationBuildingLocked(Flag))
+			{
+				Flags |= Flag;
+			}
+		}
+		return Flags;
+	}
+
+	/** Set while BuildNavigation runs the blocking build, so a listener inside it cannot start a nested one. */
+	static bool bBuildNavigationRunning = false;
+
+#if WITH_RECAST
+	/**
+	 * Whether every tile coordinate UnrealBox touches fits NavMesh's int32 tile grid, computed as the navmesh's readiness queries do.
+	 * Those queries cast the coordinates unchecked (the radius query check-fails, the segment query clamps and can loop without end),
+	 * so a box outside the grid is answered here as not ready. True when the navmesh has no Detour mesh: the queries answer that themselves.
+	 */
+	static bool IsQueryInsideTileGrid(const ARecastNavMesh& NavMesh, const FBox& UnrealBox)
+	{
+		const dtNavMesh* DetourMesh = NavMesh.GetRecastMesh();
+		if (DetourMesh == nullptr)
+		{
+			return true;
+		}
+		const dtNavMeshParams* Params = DetourMesh->getParams();
+		const FVector::FReal TileSize = NavMesh.GetTileSizeUU();
+		const FBox RcBounds = Unreal2RecastBox(UnrealBox);
+		const FVector::FReal MinX = FMath::FloorToDouble((RcBounds.Min.X - Params->orig[0]) / TileSize);
+		const FVector::FReal MaxX = FMath::CeilToDouble((RcBounds.Max.X - Params->orig[0]) / TileSize);
+		const FVector::FReal MinY = FMath::FloorToDouble((RcBounds.Min.Z - Params->orig[2]) / TileSize);
+		const FVector::FReal MaxY = FMath::CeilToDouble((RcBounds.Max.Z - Params->orig[2]) / TileSize);
+		// the max stays below MAX_int32 so the queries' inclusive tile loops cannot overflow their counters
+		constexpr FVector::FReal MinCoordinate = static_cast<FVector::FReal>(MIN_int32);
+		constexpr FVector::FReal MaxCoordinate = static_cast<FVector::FReal>(MAX_int32 - 1);
+		return MinX >= MinCoordinate && MaxX <= MaxCoordinate && MinY >= MinCoordinate && MaxY <= MaxCoordinate;
+	}
+#endif // WITH_RECAST
+} // namespace UE::NavigationEditor::Private
+
+UNavigationSystemV1* UNavigationEditorSubsystem::GetNavigationSystemOrRaise(UWorld* World)
+{
+	if (!IsValid(World))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("World must not be null or destroyed"));
+		return nullptr;
+	}
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (NavSys == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(UE::NavigationEditor::Private::NoNavigationSystemError);
+		return nullptr;
+	}
+	return NavSys;
+}
+
+ARecastNavMesh* UNavigationEditorSubsystem::GetNavMeshForReadinessQueryOrRaise(UWorld* World, const FBox& QueryBox, const double Radius
+	, const FName AgentName)
+{
+	UNavigationSystemV1* NavSys = GetNavigationSystemOrRaise(World);
+	if (NavSys == nullptr)
+	{
+		return nullptr;
+	}
+
+	if (!FMath::IsFinite(Radius) || !(Radius > 0.0))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Radius must be positive and finite, got %g"), Radius));
+		return nullptr;
+	}
+	if (QueryBox.Min.ContainsNaN() || QueryBox.Max.ContainsNaN() || !QueryBox.IsValid)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Query extents must be finite"));
+		return nullptr;
+	}
+
+	ANavigationData* NavData = nullptr;
+	if (AgentName.IsNone())
+	{
+		// the data default pathfinding uses, unless unregistering left it stale; then the default agent's registered data
+		ANavigationData* MainNavData = NavSys->GetDefaultNavDataInstance();
+		NavData = IsValid(MainNavData) && MainNavData->IsRegistered()
+			? MainNavData
+			: NavSys->GetNavDataForAgentName(NavSys->GetDefaultSupportedAgentConfig().Name);
+	}
+	else
+	{
+		const bool bSupported = NavSys->GetSupportedAgents().ContainsByPredicate(
+			[AgentName](const FNavDataConfig& Agent) { return Agent.Name == AgentName; });
+		if (!bSupported)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Agent '%s' is not supported: %s")
+				, *AgentName.ToString(), *UE::NavigationEditor::Private::JoinAgentNames(NavSys->GetSupportedAgents())));
+			return nullptr;
+		}
+		NavData = NavSys->GetNavDataForAgentName(AgentName);
+	}
+
+	if (!IsValid(NavData))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No navigation data is registered for agent '%s'; build navigation to create it")
+			, AgentName.IsNone() ? TEXT("(default)") : *AgentName.ToString()));
+		return nullptr;
+	}
+
+#if WITH_RECAST
+	ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(NavData);
+	if (NavMesh == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Only navmesh navigation data tracks tile readiness; %s is a %s")
+			, *NavData->GetName(), *NavData->GetClass()->GetName()));
+		return nullptr;
+	}
+
+	const double TileSize = NavMesh->GetTileSizeUU();
+	if (!(TileSize > 0.0))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s has no valid tile size"), *NavMesh->GetName()));
+		return nullptr;
+	}
+
+	// the tile tests walk every tile the box touches; the cap is the one the navmesh puts on its own tile rectangles
+	const FVector BoxSize = QueryBox.GetSize();
+	const double NumTiles = FMath::CeilToDouble(BoxSize.X / TileSize + 2.0) * FMath::CeilToDouble(BoxSize.Y / TileSize + 2.0);
+	if (NumTiles > static_cast<double>(FNavMeshTileGridExtent::MaxAllowedNum))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Query covers %.0f navmesh tiles; a readiness query visits at most %d")
+			, NumTiles, FNavMeshTileGridExtent::MaxAllowedNum));
+		return nullptr;
+	}
+
+	return NavMesh;
+#else
+	UKismetSystemLibrary::RaiseScriptError(TEXT("Navmesh support is compiled out"));
+	return nullptr;
+#endif
+}
+
+bool UNavigationEditorSubsystem::IsNavigationDataReadyInRadius(UWorld* World, const FVector& Location, const double Radius, const FName AgentName)
+{
+	if (Location.ContainsNaN())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Location must be finite"));
+		return false;
+	}
+	const FBox QueryBox = FBox::BuildAABB(Location, FVector(Radius, Radius, 0.0));
+#if WITH_RECAST
+	if (const ARecastNavMesh* NavMesh = GetNavMeshForReadinessQueryOrRaise(World, QueryBox, Radius, AgentName))
+	{
+		return UE::NavigationEditor::Private::IsQueryInsideTileGrid(*NavMesh, QueryBox) && NavMesh->HasCompleteDataInRadius(Location, Radius);
+	}
+#else
+	GetNavMeshForReadinessQueryOrRaise(World, QueryBox, Radius, AgentName);
+#endif
+	return false;
+}
+
+bool UNavigationEditorSubsystem::IsNavigationDataReadyAlongSegment(UWorld* World, const FVector& Start, const FVector& End, const double Radius
+	, const FName AgentName)
+{
+	if (Start.ContainsNaN() || End.ContainsNaN())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Start and End must be finite"));
+		return false;
+	}
+	FBox QueryBox(ForceInit);
+	QueryBox += Start;
+	QueryBox += End;
+	QueryBox = QueryBox.ExpandBy(FVector(Radius, Radius, 0.0));
+#if WITH_RECAST
+	if (const ARecastNavMesh* NavMesh = GetNavMeshForReadinessQueryOrRaise(World, QueryBox, Radius, AgentName))
+	{
+		return UE::NavigationEditor::Private::IsQueryInsideTileGrid(*NavMesh, QueryBox) && NavMesh->HasCompleteDataAroundSegment(Start, End, Radius);
+	}
+#else
+	GetNavMeshForReadinessQueryOrRaise(World, QueryBox, Radius, AgentName);
+#endif
+	return false;
+}
+
+UAsyncFunctionResultNavigationBuild* UNavigationEditorSubsystem::BuildNavigation(UWorld* World)
+{
+	using namespace UE::AsyncFunctionResult;
+	using namespace UE::NavigationEditor::Private;
+	using ResultType = UAsyncFunctionResultNavigationBuild;
+
+	if (!IsValid(World))
+	{
+		return MakeErrorResult<ResultType>(TEXT("World must not be null or destroyed"));
+	}
+	if (World->IsBeingCleanedUp() || World->IsCleanedUp())
+	{
+		return MakeErrorResult<ResultType>(TEXT("World is being torn down"));
+	}
+	if (bBuildNavigationRunning)
+	{
+		return MakeErrorResult<ResultType>(TEXT("A navigation build is already in progress"));
+	}
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (NavSys == nullptr)
+	{
+		return MakeErrorResult<ResultType>(NoNavigationSystemError);
+	}
+	if (UNavigationSystemV1::IsNavigationSystemStatic())
+	{
+		return MakeErrorResult<ResultType>(TEXT("Navigation system is static; nothing can be rebuilt"));
+	}
+	// the checks Build() makes before it returns with only a log warning; NoUpdateInEditor only disables automatic updates
+	const uint8 BlockingLocks = static_cast<uint8>(GetBuildLockFlags(*NavSys) & ~ENavigationBuildLock::NoUpdateInEditor);
+	if (BlockingLocks != 0)
+	{
+		return MakeErrorResult<ResultType>(FString::Printf(TEXT("Navigation build is locked (%s)"), *DescribeBuildLocks(BlockingLocks)));
+	}
+	if (!NavSys->IsThereAnywhereToBuildNavigation())
+	{
+		return MakeErrorResult<ResultType>(TEXT("No NavMeshBoundsVolume with valid bounds and the world is not whole-world navigable"));
+	}
+
+	FNavigationBuildReport Report;
+	for (TActorIterator<ANavigationBakingVolume> It(World); It; ++It)
+	{
+		++Report.NumBakingVolumes;
+	}
+	// UNavigationSystemV1::RebuildAll's predicate for a build that is not a load-time one, from the inputs Build() does not change
+	const bool bIsGameWorld = World->IsGameWorld();
+	const bool bHasBuildBounds = NavSys->BuildBounds.IsValid != 0;
+
+	const TWeakObjectPtr<UNavigationSystemV1> WeakNavSys = NavSys;
+	const double StartTime = FPlatformTime::Seconds();
+	{
+		TGuardValue<bool> RunningGuard(bBuildNavigationRunning, true);
+		NavSys->Build();
+	}
+	Report.DurationSeconds = FPlatformTime::Seconds() - StartTime;
+
+	// a listener inside the build may have torn the world down or replaced its navigation system
+	if (!IsValid(World) || !WeakNavSys.IsValid() || FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) != WeakNavSys.Get())
+	{
+		return MakeErrorResult<ResultType>(NavigationSystemReplacedError);
+	}
+	// after the build: Build() spawns and registers missing navigation data first
+	for (const ANavigationData* NavData : NavSys->NavDataSet)
+	{
+		if (NavData == nullptr)
+		{
+			continue;
+		}
+		FNavigationDataBuildReport& Entry = Report.NavData.AddDefaulted_GetRef();
+		Entry.AgentName = NavData->GetConfig().Name;
+		Entry.NavDataName = NavData->GetName();
+		Entry.bRebuilt = (!bIsGameWorld || NavData->SupportsRuntimeGeneration()) && !bHasBuildBounds;
+#if WITH_RECAST
+		if (const ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(NavData))
+		{
+			// ARecastNavMesh::CreateGeneratorInstance only ever makes an FRecastNavMeshGenerator
+			const FRecastNavMeshGenerator* Generator = static_cast<const FRecastNavMeshGenerator*>(NavMesh->GetGenerator());
+			Entry.bRestrictedToActiveTiles = Generator && Generator->IsBuildingRestrictedToActiveTiles();
+		}
+#endif
+	}
+
+	ResultType* Result = NewObject<ResultType>();
+	Result->SetValue(MoveTemp(Report));
+	return Result;
+}
+
+void UNavigationEditorSubsystem::UpdateNavigationBounds(ANavMeshBoundsVolume* Volume)
+{
+	if (!IsValid(Volume))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Volume must not be null or destroyed"));
+		return;
+	}
+	if (Volume->GetWorld() == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not in a world"), *Volume->GetPathName()));
+		return;
+	}
+	UNavigationSystemV1* NavSys = GetNavigationSystemOrRaise(Volume->GetWorld());
+	if (NavSys == nullptr)
+	{
+		return;
+	}
+	// OnNavigationBoundsUpdated returns without a word for a static system
+	if (UNavigationSystemV1::IsNavigationSystemStatic())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Navigation system is static; its bounds cannot change"));
+		return;
+	}
+	NavSys->OnNavigationBoundsUpdated(Volume);
+}
+
+void UNavigationEditorSubsystem::RecreateNavigationSystem(UWorld* World)
+{
+	if (!IsValid(World))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("World must not be null or destroyed"));
+		return;
+	}
+	// a listener inside the cleanup broadcast would otherwise give the dying world a new navigation system
+	if (World->IsBeingCleanedUp() || World->IsCleanedUp())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("World is being torn down"));
+		return;
+	}
+	if (World->WorldType != EWorldType::Editor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Only an editor world's navigation system can be recreated; in PIE change the settings before starting play"));
+		return;
+	}
+	if (!World->bIsWorldInitialized)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not initialized"), *World->GetPathName()));
+		return;
+	}
+	const AWorldSettings* WorldSettings = World->GetWorldSettings(/*bCheckStreamingPersistent*/ false, /*bChecked*/ false);
+	if (WorldSettings == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s has no world settings"), *World->GetPathName()));
+		return;
+	}
+	// what ANavSystemConfigOverride::ApplyChanges does with its own config; the override is stored const and AddNavigationSystemToWorld
+	// wants the same object mutable
+	UNavigationSystemConfig* Config = const_cast<UNavigationSystemConfig*>(WorldSettings->GetNavigationSystemConfigOverride());
+	World->SetNavigationSystem(nullptr);
+	FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode, Config, /*bInitializeForWorld=*/true);
+}
+
+TArray<FString> UNavigationEditorSubsystem::ExportNavigationData(UWorld* World, const FString& Directory)
+{
+	TArray<FString> WrittenFiles;
+	const UNavigationSystemV1* NavSys = GetNavigationSystemOrRaise(World);
+	if (NavSys == nullptr)
+	{
+		return WrittenFiles;
+	}
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && ENABLE_VISUAL_LOG
+	if (NavSys->GetNavOctree() == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Navigation system has no navigation octree; nothing to export"));
+		return WrittenFiles;
+	}
+	// absolute: the paths are the handle to the output, and a relative one breaks once the script changes directory or hands it to another process
+	const FString TargetDirectory = Directory.IsEmpty()
+		? FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())
+		: FPaths::ConvertRelativePathToFull(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()), Directory);
+	// CreateDirectoryTree reports success over an existing file of that name
+	if (!IFileManager::Get().MakeDirectory(*TargetDirectory, /*Tree*/ true) || !IFileManager::Get().DirectoryExists(*TargetDirectory))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Directory '%s' cannot be created"), *TargetDirectory));
+		return WrittenFiles;
+	}
+	bool bAllWritten = true;
+	bool bFoundGenerator = false;
+	for (int32 Index = 0; Index < NavSys->NavDataSet.Num(); ++Index)
+	{
+		const ANavigationData* NavData = NavSys->NavDataSet[Index];
+		if (NavData == nullptr)
+		{
+			continue;
+		}
+		const FNavDataGenerator* Generator = NavData->GetGenerator();
+		if (Generator == nullptr)
+		{
+			// e.g. a static navmesh in a game world
+			UE_LOGF(LogNavigation, Warning, "ExportNavigationData skipped %ls: it has no generator", *NavData->GetName());
+			continue;
+		}
+		bFoundGenerator = true;
+		const FString FileNamePrefix = FPaths::Combine(TargetDirectory, FString::Printf(TEXT("%s_NavDataSet%d"), *World->GetName(), Index));
+		if (!Generator->ExportNavigationDataToFiles(FileNamePrefix, WrittenFiles))
+		{
+			bAllWritten = false;
+		}
+	}
+	if (!bFoundGenerator)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No navigation data has a generator; nothing to export"));
+	}
+	else if (!bAllWritten)
+	{
+		const FString Written = WrittenFiles.IsEmpty() ? FString(TEXT("(none)")) : FString::Join(WrittenFiles, TEXT(", "));
+		WrittenFiles.Reset();
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("A navigation data file could not be written; written: %s"), *Written));
+	}
+#else
+	UKismetSystemLibrary::RaiseScriptError(
+		TEXT("Navigation data export is compiled out; it needs ENABLE_VISUAL_LOG and a build that is neither Shipping nor Test"));
+#endif
+	return WrittenFiles;
+}
+
+void UNavigationEditorSubsystem::BuildWorldPartitionNavigation(UWorld* World)
+{
+	RunWorldPartitionNavigationBuilder(World, EWorldPartitionNavigationOperation::Build);
+}
+
+void UNavigationEditorSubsystem::CleanWorldPartitionNavigation(UWorld* World)
+{
+	RunWorldPartitionNavigationBuilder(World, EWorldPartitionNavigationOperation::Clean);
+}
+
+TArray<FName> UNavigationEditorSubsystem::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	if (Provider.GetObject() && Provider->IsRestricted())
+	{
+		// export writes to any directory; the builder saves or deletes the world's packages
+		return {
+			GET_FUNCTION_NAME_CHECKED(UNavigationEditorSubsystem, ExportNavigationData),
+			GET_FUNCTION_NAME_CHECKED(UNavigationEditorSubsystem, BuildWorldPartitionNavigation),
+			GET_FUNCTION_NAME_CHECKED(UNavigationEditorSubsystem, CleanWorldPartitionNavigation)
+		};
+	}
+	return {};
+}
+
+FString UE::NavigationEditor::MakeWorldPartitionNavigationBuilderArgs(const FString& SourceControlProviderName, const bool bCleanPackages)
+{
+	// the child initializes rendering, and checks packages out with the provider the user is working in;
+	// the provider name is quoted since it can hold a space (Plastic SCM) and the child parses it as one token
+	return FString::Printf(TEXT("-AllowCommandletRendering -SCCProvider=\"%s\"%s")
+		, *SourceControlProviderName, bCleanPackages ? TEXT(" -CleanPackages") : TEXT(""));
+}
+
+void UNavigationEditorSubsystem::RunWorldPartitionNavigationBuilder(UWorld* World, const EWorldPartitionNavigationOperation Operation)
+{
+	const bool bClean = Operation == EWorldPartitionNavigationOperation::Clean;
+	// completes the "can't be %s" and "can be %s" refusals
+	const TCHAR* const OperationPastParticiple = bClean ? TEXT("cleaned") : TEXT("built");
+	if (!IsValid(World))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("World must not be null or destroyed"));
+		return;
+	}
+	if (World->IsBeingCleanedUp() || World->IsCleanedUp())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("World is being torn down"));
+		return;
+	}
+	if (World->WorldType != EWorldType::Editor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("World '%s' isn't an editor world; only the editor world's navigation can be %s"), *World->GetName(), OperationPastParticiple));
+		return;
+	}
+	if (GEngine == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The editor is being torn down"));
+		return;
+	}
+	const UWorld* OpenWorld = nullptr;
+	bool bPlayInEditorRunning = false;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::Editor)
+		{
+			OpenWorld = Context.World();
+		}
+		else if (Context.WorldType == EWorldType::PIE)
+		{
+			bPlayInEditorRunning = true;
+		}
+	}
+	// the builder unloads the open world and reopens the given one, so any other world would replace the open one
+	if (World != OpenWorld)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("World '%s' isn't the world open in the editor; only the open world's navigation can be %s"), *World->GetName()
+			, OperationPastParticiple));
+		return;
+	}
+	if (!World->IsPartitionedWorld())
+	{
+		UKismetSystemLibrary::RaiseScriptError(bClean
+			? FString::Printf(TEXT("World '%s' is not partitioned; it has no World Partition navigation to clean"), *World->GetName())
+			: FString::Printf(TEXT("World '%s' is not partitioned; build_navigation builds its navigation"), *World->GetName()));
+		return;
+	}
+	// the menu runs this build only with the experimental variable on, and the script is gated the same way
+	using UE::NavigationEditor::Private::PartitionedBuildFromEditorCVarName;
+	const IConsoleVariable* AllowPartitionedBuild = IConsoleManager::Get().FindConsoleVariable(PartitionedBuildFromEditorCVarName);
+	if (AllowPartitionedBuild == nullptr || !AllowPartitionedBuild->GetBool())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("World Partition navigation can't be %s from the editor while %s is off; set it to 1 first")
+			, OperationPastParticiple, PartitionedBuildFromEditorCVarName));
+		return;
+	}
+	if (bPlayInEditorRunning)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("World Partition navigation can't be %s during Play In Editor")
+			, OperationPastParticiple));
+		return;
+	}
+
+	// the module that runs the builder is reached by name, as the minimap build does
+	IWorldPartitionEditorModule* WorldPartitionEditorModule = FModuleManager::GetModulePtr<IWorldPartitionEditorModule>(TEXT("WorldPartitionEditor"));
+	if (WorldPartitionEditorModule == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("The World Partition editor isn't loaded; World Partition navigation can't be %s"), OperationPastParticiple));
+		return;
+	}
+
+	FText Reason;
+	IWorldPartitionEditorModule::FRunBuilderParams Params;
+	Params.BuilderClass = UWorldPartitionNavigationDataBuilder::StaticClass();
+	Params.World = World;
+	Params.ExtraArgs = UE::NavigationEditor::MakeWorldPartitionNavigationBuilderArgs(
+		ISourceControlModule::Get().GetProvider().GetName().ToString(), bClean);
+	Params.OperationDescription = bClean
+		? NSLOCTEXT("NavigationEditorSubsystem", "WorldPartitionNavigationCleanProgress", "Cleaning navigation...")
+		: NSLOCTEXT("NavigationEditorSubsystem", "WorldPartitionNavigationBuildProgress", "Building navigation...");
+	Params.bUnattended = true;
+	Params.OutFailureReason = &Reason;
+	// a canceled lighting build leaves this flag set and the module's poll loop reads it, which would cancel this build unprompted
+	GEngine->SetMapBuildCancelled(false);
+	// the module reports a failed child only as "see log"; its dump of the child's error lines is captured for the raise
+	UE::NavigationEditor::FScopedWorldPartitionBuildLogCapture LogCapture;
+	// @todo RunBuilder returns true for a child process that failed to start, and for a child that could not delete, save, add or submit
+	// a package; both become raises when the World Partition editor module reports them in its failure reason
+	if (WorldPartitionEditorModule->RunBuilder(Params))
+	{
+		return;
+	}
+	UKismetSystemLibrary::RaiseScriptError(LogCapture.Describe(Reason.IsEmpty()
+		? FString::Printf(TEXT("The navigation %s didn't complete. See log for details."), bClean ? TEXT("clean") : TEXT("build"))
+		: Reason.ToString()));
+}
