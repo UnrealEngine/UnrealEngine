@@ -10,7 +10,12 @@ DEFINE_LOG_CATEGORY(LogVirtualTexturing);
 
 FVTProducerDescription::FVTProducerDescription()
 	: Priority(EVTProducerPriority::Normal) // Cannot inline-initialize because EVTProducerPriority is forward-declared
-{}
+{
+	for (uint16& PhysicalSpaceID : ForcePhysicalSpaceID)
+	{
+		PhysicalSpaceID = VIRTUALTEXTURE_INVALID_FORCE_PHYSICAL_SPACEID;
+	}
+}
 
 
 // ----------------------------------------------------------------------------------

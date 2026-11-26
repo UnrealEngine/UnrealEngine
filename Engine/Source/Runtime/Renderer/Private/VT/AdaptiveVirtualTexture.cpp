@@ -195,6 +195,12 @@ IAllocatedVirtualTexture* FAdaptiveVirtualTexture::AllocateVirtualTexture(
 		// Specialize the producer hash by position in the adaptive grid.
 		NewProducerDesc.FullNameHash = HashCombine(Producer->GetDescription().FullNameHash, GetTypeHash(InAddressOffset));
 
+		// All allocations of an adaptive VT share one page table and are sampled through the low mips allocation's physical textures.
+		for (uint32 PhysicalGroupIndex = 0u; PhysicalGroupIndex < Producer->GetNumPhysicalGroups(); ++PhysicalGroupIndex)
+		{
+			NewProducerDesc.ForcePhysicalSpaceID[PhysicalGroupIndex] = Producer->GetPhysicalSpaceForPhysicalGroup(PhysicalGroupIndex)->GetID();
+		}
+
 		IVirtualTexture* VirtualTextureProducer = Producer->GetVirtualTexture();
 		IVirtualTexture* NewVirtualTextureProducer = new FVirtualTextureAddressRedirect(VirtualTextureProducer, InAddressOffset, InLevelOffset);
 		FVirtualTextureProducerHandle NewProducerHandle = InSystem->RegisterProducer(RHICmdList, NewProducerDesc, NewVirtualTextureProducer);
@@ -251,6 +257,8 @@ void FAdaptiveVirtualTexture::RemapVirtualTexturePages(FVirtualTextureSystem* In
 		for (uint32 PhysicalGroupIndex = 0u; PhysicalGroupIndex < OldProducer->GetNumPhysicalGroups(); ++PhysicalGroupIndex)
 		{
 			FVirtualTexturePhysicalSpace* PhysicalSpace = OldProducer->GetPhysicalSpaceForPhysicalGroup(PhysicalGroupIndex);
+			// Pages can only be remapped within one physical space. AllocateVirtualTexture() guarantees this by always using the base producer's spaces.
+			check(PhysicalSpace == NewProducer->GetPhysicalSpaceForPhysicalGroup(PhysicalGroupIndex));
 			FTexturePagePool& PagePool = PhysicalSpace->GetPagePool();
 
 			PagePool.RemapPages(

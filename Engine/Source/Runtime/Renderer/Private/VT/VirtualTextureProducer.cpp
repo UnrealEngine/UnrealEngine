@@ -91,7 +91,19 @@ FVirtualTextureProducerHandle FVirtualTextureProducerCollection::RegisterProduce
 			}
 		}
 		check(PhysicalSpaceDesc.NumLayers > 0);
-		Entry.Producer.PhysicalGroups[PhysicalGroupIndex].PhysicalSpace = System->AcquirePhysicalSpace(RHICmdList, PhysicalSpaceDesc);
+
+		const uint16 ForcePhysicalSpaceID = InDesc.ForcePhysicalSpaceID[PhysicalGroupIndex];
+		if (ForcePhysicalSpaceID != VIRTUALTEXTURE_INVALID_FORCE_PHYSICAL_SPACEID)
+		{
+			FVirtualTexturePhysicalSpace* ForcedPhysicalSpace = System->GetPhysicalSpace(ForcePhysicalSpaceID);
+			check(ForcedPhysicalSpace != nullptr);
+			check(ForcedPhysicalSpace->GetDescription() == PhysicalSpaceDesc);
+			Entry.Producer.PhysicalGroups[PhysicalGroupIndex].PhysicalSpace = ForcedPhysicalSpace;
+		}
+		else
+		{
+			Entry.Producer.PhysicalGroups[PhysicalGroupIndex].PhysicalSpace = System->AcquirePhysicalSpace(RHICmdList, PhysicalSpaceDesc);
+		}
 	}
 
 	if (InDesc.bTrackSamplingHistory)

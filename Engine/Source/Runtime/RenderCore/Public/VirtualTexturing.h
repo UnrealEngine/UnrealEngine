@@ -52,6 +52,7 @@ union FVirtualTextureProducerHandle
 static_assert(sizeof(FVirtualTextureProducerHandle) == sizeof(uint32), "Bad packing");
 
 #define VIRTUALTEXTURE_INVALID_FORCE_SPACEID 0xFF
+#define VIRTUALTEXTURE_INVALID_FORCE_PHYSICAL_SPACEID 0xFFFF
 
 /**
  * Parameters needed to create an IAllocatedVirtualTexture
@@ -181,6 +182,9 @@ struct FVTProducerDescription
 	
 	uint8 NumPhysicalGroups = 0u;
 	uint8 PhysicalGroupIndex[VIRTUALTEXTURE_SPACE_MAXLAYERS] = { 0 };
+
+	/** Optional physical space to use for each physical group, instead of acquiring one from the current pool config. */
+	uint16 ForcePhysicalSpaceID[VIRTUALTEXTURE_SPACE_MAXLAYERS]; // Initialized to VIRTUALTEXTURE_INVALID_FORCE_PHYSICAL_SPACEID by the constructor
 
 	/** Priority allows to process a producer before another which increases responsiveness in high contention situations */
 	EVTProducerPriority Priority;
