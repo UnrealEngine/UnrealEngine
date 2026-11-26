@@ -17,6 +17,11 @@
  * reference from that object, so the owner is marked dirty and recorded for undo as if the property had been edited;
  * a copy, a literal or a container element has no owner and has to be written back to the owning property.
  * A failed check raises a script error and leaves the struct unchanged.
+ *
+ * The fields of the navigation settings structs (NavAgentSelector, NavigationFilterFlags, NavMeshResolutionParam,
+ * NavLinkGenerationJumpConfig, NavigationFilterArea) are editor-only properties: Python has no attribute or constructor
+ * keyword for them, and reads and writes them with get_editor_property and set_editor_property under the snake_case name,
+ * for example supports_agent0, nav_flag3, cell_size, jump_length or travel_cost_override.
  */
 UCLASS(MinimalAPI)
 class UNavigationStructScriptMethods : public UObject

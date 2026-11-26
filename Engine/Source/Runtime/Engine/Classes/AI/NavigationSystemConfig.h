@@ -20,7 +20,8 @@ enum class ENavConfigOverride : uint8
 	ForceDisabled,
 };
 
-UCLASS(config = Engine, defaultconfig, EditInlineNew, DisplayName = "Generic Navigation System Config", collapseCategories, MinimalAPI)
+UCLASS(config = Engine, defaultconfig, EditInlineNew, DisplayName = "Generic Navigation System Config", collapseCategories, MinimalAPI
+	, meta = (PythonType))
 class UNavigationSystemConfig : public UObject
 {
 	GENERATED_BODY()

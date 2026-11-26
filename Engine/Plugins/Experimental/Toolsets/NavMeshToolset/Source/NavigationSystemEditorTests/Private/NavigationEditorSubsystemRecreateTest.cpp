@@ -48,24 +48,21 @@ struct FScopedNavigationSystemDefaultAgents
 	const TArray<FNavDataConfig> SavedAgents;
 };
 
-// Sets the invoker-only generation flag on UNavigationSystemV1's CDO for the scope; a recreated system of that class, not of a
-// configured subclass, copies it.
+// Sets invoker-only generation on the project's navigation system class defaults for the scope, through the script wrappers;
+// a recreated system copies it.
 struct FScopedInvokerOnlyGeneration
 {
 	explicit FScopedInvokerOnlyGeneration(const bool bEnabled)
-		: Property(CastFieldChecked<FBoolProperty>(
-			UNavigationSystemV1::StaticClass()->FindPropertyByName(TEXT("bGenerateNavigationOnlyAroundNavigationInvokers"))))
-		, bSaved(Property->GetPropertyValue_InContainer(GetMutableDefault<UNavigationSystemV1>()))
+		: bSaved(UNavigationEditorSubsystem::IsNavigationGeneratedOnlyAroundInvokers())
 	{
-		Property->SetPropertyValue_InContainer(GetMutableDefault<UNavigationSystemV1>(), bEnabled);
+		UNavigationEditorSubsystem::SetNavigationGeneratedOnlyAroundInvokers(bEnabled);
 	}
 
 	~FScopedInvokerOnlyGeneration()
 	{
-		Property->SetPropertyValue_InContainer(GetMutableDefault<UNavigationSystemV1>(), bSaved);
+		UNavigationEditorSubsystem::SetNavigationGeneratedOnlyAroundInvokers(bSaved);
 	}
 
-	const FBoolProperty* Property;
 	const bool bSaved;
 };
 
@@ -193,6 +190,8 @@ bool FNavigationEditorSubsystem_RecreateAppliesBakingVolumes::RunTest(const FStr
 		return false;
 	}
 	const FScopedInvokerOnlyGeneration InvokerOnly(true);
+	TestTrue(TEXT("The project defaults report invoker-only generation"), UNavigationEditorSubsystem::IsNavigationGeneratedOnlyAroundInvokers());
+	TestFalse(TEXT("The open world keeps its value until recreated"), Environment.NavSys->IsActiveTilesGenerationEnabled());
 	if (!RecreateAndRebind(*this, Environment))
 	{
 		return false;

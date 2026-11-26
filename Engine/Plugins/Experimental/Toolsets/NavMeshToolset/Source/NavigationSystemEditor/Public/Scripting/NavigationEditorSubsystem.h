@@ -9,7 +9,9 @@
 #include "NavigationEditorSubsystem.generated.h"
 
 class ANavMeshBoundsVolume;
+class ANavSystemConfigOverride;
 class ARecastNavMesh;
+class USplineNavModifierComponent;
 class UAsyncFunctionResultNavigationBuild;
 class UNavigationSystemV1;
 class UWorld;
@@ -116,6 +118,57 @@ public:
 	static NAVIGATIONSYSTEMEDITOR_API void RecreateNavigationSystem(UWorld* World);
 
 	/**
+	 * Makes Override's NavigationSystemConfig the world's navigation config override and recreates the navigation system from it,
+	 * the override's Apply Changes button.
+	 * With no NavigationSystemConfig the world is recreated from its World Settings config.
+	 * A config created from script must have the override as its outer (unreal.new_object(unreal.NavigationSystemModuleConfig,
+	 * outer=override)); assign it with set_editor_property and notify_mode=unreal.PropertyAccessChangeNotifyMode.NEVER, since the
+	 * default mode re-registers the override, which already replaces the navigation system and initializes it on the next editor tick.
+	 * Not undoable. Does not build; call BuildNavigation after.
+	 * Marks the override's package dirty, so the applied config is saved with the map.
+	 * Raises a script error when Override is null or destroyed, when its NavigationSystemConfig is not outered to it (a config made
+	 * without an outer lives in the transient package and is not saved), or for the world conditions RecreateNavigationSystem raises on.
+	 * @param Override a NavSystemConfigOverride placed in an editor world
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Build")
+	static NAVIGATIONSYSTEMEDITOR_API void ApplyNavSystemConfigOverride(ANavSystemConfigOverride* Override);
+
+	/**
+	 * Recomputes the bounds of Component's spline and pushes its modifier volumes to the navigation system, the component's
+	 * UpdateNavigationData button.
+	 * The editor tick does this for spline shape and transform changes only when Update Nav Data On Spline Change is set.
+	 * The bounds are recomputed on the call; the modifier volumes reach the navigation octree on the navigation system's next tick.
+	 * In a world without a navigation system the call still recomputes the bounds and raises nothing.
+	 * Raises a script error when Component is null, destroyed or not registered in a world.
+	 * @param Component a spline navigation modifier on an actor in a world
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Build")
+	static NAVIGATIONSYSTEMEDITOR_API void UpdateSplineNavModifier(USplineNavModifierComponent* Component);
+
+	/**
+	 * Whether the project's navigation system class generates navigation only around navigation invokers
+	 * (Project Settings > Navigation System > Generate Navigation Only Around Navigation Invokers).
+	 * Navigation baking volumes narrow a build only when it is restricted to active tiles: a navmesh with runtime generation in this mode,
+	 * or a world-partitioned navmesh.
+	 * Raises a script error when the project's navigation system class is not a NavigationSystemV1.
+	 * @return the class default; false after a raise
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Navigation|Build")
+	static NAVIGATIONSYSTEMEDITOR_API bool IsNavigationGeneratedOnlyAroundInvokers();
+
+	/**
+	 * Sets Generate Navigation Only Around Navigation Invokers on the project's navigation system class defaults.
+	 * Unlike Project Settings this call does not save the project config; a Project Settings save of the whole Navigation System
+	 * section, as an array edit such as Supported Agents makes, writes it.
+	 * An open world keeps its navigation system's value until RecreateNavigationSystem; a world whose navigation config sets
+	 * InvokerGenerationModeOverride, or names another navigation system class, keeps its own mode after it.
+	 * Raises a script error when the project's navigation system class is not a NavigationSystemV1.
+	 * @param bEnabled true for invoker-only generation
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Build")
+	static NAVIGATIONSYSTEMEDITOR_API void SetNavigationGeneratedOnlyAroundInvokers(bool bEnabled);
+
+	/**
 	 * Exports each navigation data of World through its generator (a Recast navmesh writes its input geometry and generator settings as .obj)
 	 * and returns the written paths; the ExportNavigation console command writes the same files and resolves Directory the same way.
 	 * Files are named <Directory>/<WorldName>_NavDataSet<N>_<rest>, N being the navigation data's index in the navigation data set and the rest
@@ -177,6 +230,12 @@ private:
 
 	/** BuildWorldPartitionNavigation and CleanWorldPartitionNavigation: checks the shared preconditions and runs the builder for Operation. */
 	static void RunWorldPartitionNavigationBuilder(UWorld* World, EWorldPartitionNavigationOperation Operation);
+
+	/** Whether World is an editor world whose navigation system can be recreated; false after raising a script error. */
+	static bool IsRecreatableEditorWorldOrRaise(UWorld* World);
+
+	/** The project's navigation system class default object, writable; null after raising a script error when it is not a NavigationSystemV1. */
+	static UNavigationSystemV1* GetProjectNavigationSystemDefaultsOrRaise();
 
 	/** World's navigation system; null after raising a script error when World is null or destroyed or has none. */
 	static UNavigationSystemV1* GetNavigationSystemOrRaise(UWorld* World);

@@ -19,8 +19,10 @@
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavMesh/RecastNavMeshGenerator.h"
+#include "NavSystemConfigOverride.h"
 #include "Scripting/NavigationBuildResult.h"
 #include "Scripting/WorldPartitionBuildLogCapture.h"
+#include "SplineNavModifierComponent.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
@@ -376,41 +378,122 @@ void UNavigationEditorSubsystem::UpdateNavigationBounds(ANavMeshBoundsVolume* Vo
 	NavSys->OnNavigationBoundsUpdated(Volume);
 }
 
-void UNavigationEditorSubsystem::RecreateNavigationSystem(UWorld* World)
+bool UNavigationEditorSubsystem::IsRecreatableEditorWorldOrRaise(UWorld* World)
 {
 	if (!IsValid(World))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("World must not be null or destroyed"));
-		return;
+		return false;
 	}
 	// a listener inside the cleanup broadcast would otherwise give the dying world a new navigation system
 	if (World->IsBeingCleanedUp() || World->IsCleanedUp())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("World is being torn down"));
-		return;
+		return false;
 	}
 	if (World->WorldType != EWorldType::Editor)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			TEXT("Only an editor world's navigation system can be recreated; in PIE change the settings before starting play"));
-		return;
+		return false;
 	}
 	if (!World->bIsWorldInitialized)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not initialized"), *World->GetPathName()));
+		return false;
+	}
+	if (World->GetWorldSettings(/*bCheckStreamingPersistent*/ false, /*bChecked*/ false) == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s has no world settings"), *World->GetPathName()));
+		return false;
+	}
+	return true;
+}
+
+void UNavigationEditorSubsystem::RecreateNavigationSystem(UWorld* World)
+{
+	if (!IsRecreatableEditorWorldOrRaise(World))
+	{
 		return;
 	}
 	const AWorldSettings* WorldSettings = World->GetWorldSettings(/*bCheckStreamingPersistent*/ false, /*bChecked*/ false);
-	if (WorldSettings == nullptr)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s has no world settings"), *World->GetPathName()));
-		return;
-	}
 	// what ANavSystemConfigOverride::ApplyChanges does with its own config; the override is stored const and AddNavigationSystemToWorld
 	// wants the same object mutable
 	UNavigationSystemConfig* Config = const_cast<UNavigationSystemConfig*>(WorldSettings->GetNavigationSystemConfigOverride());
 	World->SetNavigationSystem(nullptr);
 	FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode, Config, /*bInitializeForWorld=*/true);
+}
+
+void UNavigationEditorSubsystem::ApplyNavSystemConfigOverride(ANavSystemConfigOverride* Override)
+{
+	if (!IsValid(Override))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Override must not be null or destroyed"));
+		return;
+	}
+	// NavigationSystemConfig is protected and Instanced; the Details panel outers it to the override, and a script's new_object
+	// without an outer puts it in the transient package, which applies now and is not saved with the map
+	const FObjectProperty* ConfigProperty = CastFieldChecked<FObjectProperty>(
+		ANavSystemConfigOverride::StaticClass()->FindPropertyByName(TEXT("NavigationSystemConfig")));
+	const UObject* Config = ConfigProperty->GetObjectPropertyValue_InContainer(Override);
+	if (Config != nullptr && !Config->IsIn(Override))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s's NavigationSystemConfig %s must be created with the override as its outer")
+			, *Override->GetName(), *Config->GetPathName()));
+		return;
+	}
+	if (!IsRecreatableEditorWorldOrRaise(Override->GetWorld()))
+	{
+		return;
+	}
+	// a config assigned with notify_mode NEVER dirtied nothing; with external actors the override is its own package
+	Override->MarkPackageDirty();
+	Override->ApplyChanges();
+}
+
+void UNavigationEditorSubsystem::UpdateSplineNavModifier(USplineNavModifierComponent* Component)
+{
+	if (!IsValid(Component))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Component must not be null or destroyed"));
+		return;
+	}
+	if (!Component->IsRegistered() || Component->GetWorld() == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not registered in a world"), *Component->GetPathName()));
+		return;
+	}
+	// UpdateNavigationWithComponentData is a private UFUNCTION; the Details button reaches it the same way
+	UFunction* UpdateFunction = Component->FindFunctionChecked(TEXT("UpdateNavigationWithComponentData"));
+	Component->ProcessEvent(UpdateFunction, nullptr);
+}
+
+UNavigationSystemV1* UNavigationEditorSubsystem::GetProjectNavigationSystemDefaultsOrRaise()
+{
+	const UClass* NavSysClass = GEngine ? GEngine->NavigationSystemClass.Get() : nullptr;
+	if (NavSysClass == nullptr || !NavSysClass->IsChildOf<UNavigationSystemV1>())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The project's navigation system class %s is not a NavigationSystemV1")
+			, *GetNameSafe(NavSysClass)));
+		return nullptr;
+	}
+	return NavSysClass->GetDefaultObject<UNavigationSystemV1>();
+}
+
+bool UNavigationEditorSubsystem::IsNavigationGeneratedOnlyAroundInvokers()
+{
+	const UNavigationSystemV1* Defaults = GetProjectNavigationSystemDefaultsOrRaise();
+	return Defaults && Defaults->IsActiveTilesGenerationEnabled();
+}
+
+void UNavigationEditorSubsystem::SetNavigationGeneratedOnlyAroundInvokers(const bool bEnabled)
+{
+	UNavigationSystemV1* Defaults = GetProjectNavigationSystemDefaultsOrRaise();
+	if (Defaults == nullptr)
+	{
+		return;
+	}
+	Defaults->SetGenerateNavigationOnlyAroundNavigationInvokers(bEnabled);
 }
 
 TArray<FString> UNavigationEditorSubsystem::ExportNavigationData(UWorld* World, const FString& Directory)

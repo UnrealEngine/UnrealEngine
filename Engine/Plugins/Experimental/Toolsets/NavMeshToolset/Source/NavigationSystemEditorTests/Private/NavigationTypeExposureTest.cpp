@@ -7,13 +7,16 @@
 #include "Components/SplineComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "NavigationEditorTestEnvironment.h"
+#include "Scripting/NavigationEditorSubsystem.h"
 #include "NavigationScriptingTestUtils.h"
 #include "NavigationSystem.h"
 #include "NavSystemConfigOverride.h"
 #include "SplineNavModifierComponent.h"
+#include "UObject/Package.h"
 
 using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
 using UE::Navigation::ScriptingTestUtils::CaptureScriptError;
+using UE::Navigation::ScriptingTestUtils::FScopedBlankWorld;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationTypeExposure_UpdateNavigationWithComponentData,
 	"System.Navigation.Scripting.Types.UpdateNavigationWithComponentDataRecalculatesBounds",
@@ -42,8 +45,7 @@ bool FNavigationTypeExposure_UpdateNavigationWithComponentData::RunTest(const FS
 	FComponentReference SplineReference;
 	SplineReference.PathToComponent = Spline->GetName();
 	const FProperty* AttachedSplineProperty = USplineNavModifierComponent::StaticClass()->FindPropertyByName(TEXT("AttachedSpline"));
-	UFunction* UpdateFunction = USplineNavModifierComponent::StaticClass()->FindFunctionByName(TEXT("UpdateNavigationWithComponentData"));
-	if (!TestNotNull(TEXT("AttachedSpline property exists"), AttachedSplineProperty) || !TestNotNull(TEXT("Update function exists"), UpdateFunction))
+	if (!TestNotNull(TEXT("AttachedSpline property exists"), AttachedSplineProperty))
 	{
 		return false;
 	}
@@ -54,14 +56,53 @@ bool FNavigationTypeExposure_UpdateNavigationWithComponentData::RunTest(const FS
 	Spline->AddSplinePoint(FVector(1600.0, 0.0, 0.0), ESplineCoordinateSpace::World);
 	TestFalse(TEXT("Bounds are stale before the update"), Modifier->GetNavigationBounds().IsInside(FVector(1500.0, 0.0, 0.0)));
 
-	// the function is private in C++; scripts reach it through reflection, so the test does too
-	const FString Error = CaptureScriptError([Modifier, UpdateFunction]()
+	const FString Error = CaptureScriptError([Modifier]()
 	{
-		Modifier->ProcessEvent(UpdateFunction, nullptr);
+		UNavigationEditorSubsystem::UpdateSplineNavModifier(Modifier);
 	});
 	TestTrue(TEXT("No script error"), Error.IsEmpty());
 	const FBox Bounds = Modifier->GetNavigationBounds();
 	TestTrue(TEXT("Bounds cover the added point"), Bounds.IsValid && Bounds.IsInside(FVector(1500.0, 0.0, 0.0)));
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationTypeExposure_UpdateSplineNavModifierWithoutNavigationSystem,
+	"System.Navigation.Scripting.Types.UpdateSplineNavModifierWithoutNavigationSystemRecalculatesBounds",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationTypeExposure_UpdateSplineNavModifierWithoutNavigationSystem::RunTest(const FString& Parameters)
+{
+	const FScopedBlankWorld Blank(TEXT("NavigationTypeExposureBlankWorld"));
+	AActor* Actor = Blank.World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("The blank world spawned an actor"), Actor))
+	{
+		return false;
+	}
+	USplineComponent* Spline = NewObject<USplineComponent>(Actor, TEXT("Spline"));
+	Spline->AddSplinePoint(FVector(800.0, 0.0, 0.0), ESplineCoordinateSpace::World);
+	Actor->SetRootComponent(Spline);
+	Spline->RegisterComponent();
+
+	USplineNavModifierComponent* Modifier = NewObject<USplineNavModifierComponent>(Actor, TEXT("SplineNavModifier"));
+	FComponentReference SplineReference;
+	SplineReference.PathToComponent = Spline->GetName();
+	const FProperty* AttachedSplineProperty = USplineNavModifierComponent::StaticClass()->FindPropertyByName(TEXT("AttachedSpline"));
+	if (!TestNotNull(TEXT("AttachedSpline property exists"), AttachedSplineProperty))
+	{
+		return false;
+	}
+	AttachedSplineProperty->SetValue_InContainer(Modifier, &SplineReference);
+	Modifier->RegisterComponent();
+
+	Spline->AddSplinePoint(FVector(1600.0, 0.0, 0.0), ESplineCoordinateSpace::World);
+	TestFalse(TEXT("Bounds are stale before the update"), Modifier->GetNavigationBounds().IsInside(FVector(1500.0, 0.0, 0.0)));
+	const FString Error = CaptureScriptError([Modifier]()
+	{
+		UNavigationEditorSubsystem::UpdateSplineNavModifier(Modifier);
+	});
+	TestTrue(TEXT("No navigation system raises nothing"), Error.IsEmpty());
+	TestTrue(TEXT("Bounds cover the added point"), Modifier->GetNavigationBounds().IsInside(FVector(1500.0, 0.0, 0.0)));
 
 	return !HasAnyErrors();
 }
@@ -96,17 +137,115 @@ bool FNavigationTypeExposure_ApplyChangesRecreatesNavSystem::RunTest(const FStri
 	ConfigProperty->SetObjectPropertyValue_InContainer(Override, Config);
 
 	UNavigationSystemV1* const PreviousNavSys = Environment.NavSys;
+	// the new map is already dirty; clean it so the check sees the wrapper's own mark
+	Override->GetPackage()->ClearDirtyFlag();
 	const FString Error = CaptureScriptError([Override]()
 	{
-		Override->ApplyChanges();
+		UNavigationEditorSubsystem::ApplyNavSystemConfigOverride(Override);
 	});
 	TestTrue(TEXT("No script error"), Error.IsEmpty());
+	TestTrue(TEXT("The override's package is dirty, so the config is saved"), Override->GetPackage()->IsDirty());
 
 	UNavigationSystemV1* const NewNavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Environment.World);
 	TestNotNull(TEXT("World has a navigation system after ApplyChanges"), NewNavSys);
 	TestNotEqual(TEXT("Navigation system was recreated"), NewNavSys, PreviousNavSys);
 	TestEqual(TEXT("World settings carry the override's config")
 		, Environment.World->GetWorldSettings()->GetNavigationSystemConfigOverride(), static_cast<const UNavigationSystemConfig*>(Config));
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationTypeExposure_WrappersRaise,
+	"System.Navigation.Scripting.Types.SplineModifierAndOverrideWrappersRaise",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationTypeExposure_WrappersRaise::RunTest(const FString& Parameters)
+{
+	FString Error = CaptureScriptError([]()
+	{
+		UNavigationEditorSubsystem::UpdateSplineNavModifier(nullptr);
+	});
+	TestTrue(TEXT("A null spline modifier raises"), Error.Contains(TEXT("Component must not be null")));
+
+	Error = CaptureScriptError([]()
+	{
+		UNavigationEditorSubsystem::ApplyNavSystemConfigOverride(nullptr);
+	});
+	TestTrue(TEXT("A null override raises"), Error.Contains(TEXT("Override must not be null")));
+
+	FNavMeshTestEnvironment Environment;
+	if (!Environment.Setup(*this))
+	{
+		return Environment.bSkipped;
+	}
+
+	AActor* Actor = Environment.World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("Actor spawned"), Actor))
+	{
+		return false;
+	}
+	USplineNavModifierComponent* Unregistered = NewObject<USplineNavModifierComponent>(Actor, TEXT("UnregisteredModifier"));
+	Error = CaptureScriptError([Unregistered]()
+	{
+		UNavigationEditorSubsystem::UpdateSplineNavModifier(Unregistered);
+	});
+	TestTrue(TEXT("An unregistered spline modifier raises"), Error.Contains(TEXT("is not registered in a world")));
+
+	ANavSystemConfigOverride* Override = Environment.World->SpawnActor<ANavSystemConfigOverride>();
+	if (!TestNotNull(TEXT("Override spawned"), Override))
+	{
+		return false;
+	}
+	const FObjectProperty* ConfigProperty = CastFieldChecked<FObjectProperty>(
+		ANavSystemConfigOverride::StaticClass()->FindPropertyByName(TEXT("NavigationSystemConfig")));
+
+	// a config outered elsewhere would not be saved with the map
+	UNavigationSystemModuleConfig* TransientConfig = NewObject<UNavigationSystemModuleConfig>(GetTransientPackage());
+	ConfigProperty->SetObjectPropertyValue_InContainer(Override, TransientConfig);
+	UNavigationSystemV1* const PreviousNavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Environment.World);
+	Error = CaptureScriptError([Override]()
+	{
+		UNavigationEditorSubsystem::ApplyNavSystemConfigOverride(Override);
+	});
+	TestTrue(TEXT("A config not outered to the override raises"), Error.Contains(TEXT("must be created with the override as its outer")));
+	TestEqual(TEXT("The raise leaves the navigation system in place")
+		, FNavigationSystem::GetCurrent<UNavigationSystemV1>(Environment.World), PreviousNavSys);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationTypeExposure_ApplyOverrideWithoutConfig,
+	"System.Navigation.Scripting.Types.ApplyOverrideWithoutConfigUsesWorldSettingsConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationTypeExposure_ApplyOverrideWithoutConfig::RunTest(const FString& Parameters)
+{
+	FNavMeshTestEnvironment Environment;
+	if (!Environment.Setup(*this))
+	{
+		return Environment.bSkipped;
+	}
+
+	ANavSystemConfigOverride* Override = Environment.World->SpawnActor<ANavSystemConfigOverride>();
+	if (!TestNotNull(TEXT("Override spawned"), Override))
+	{
+		return false;
+	}
+	const FObjectProperty* ConfigProperty = CastFieldChecked<FObjectProperty>(
+		ANavSystemConfigOverride::StaticClass()->FindPropertyByName(TEXT("NavigationSystemConfig")));
+	ConfigProperty->SetObjectPropertyValue_InContainer(Override, nullptr);
+
+	// as the button does, the world is recreated from its World Settings config
+	UNavigationSystemV1* const PreviousNavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Environment.World);
+	const FString Error = CaptureScriptError([Override]()
+	{
+		UNavigationEditorSubsystem::ApplyNavSystemConfigOverride(Override);
+	});
+	TestTrue(TEXT("An override without a config raises nothing"), Error.IsEmpty());
+	const UNavigationSystemV1* const RecreatedNavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Environment.World);
+	TestNotNull(TEXT("The world has a navigation system"), RecreatedNavSys);
+	TestTrue(TEXT("The navigation system was recreated"), RecreatedNavSys != PreviousNavSys);
+	TestNull(TEXT("World settings carry no config override"), Environment.World->GetWorldSettings()->GetNavigationSystemConfigOverride());
 
 	return !HasAnyErrors();
 }
