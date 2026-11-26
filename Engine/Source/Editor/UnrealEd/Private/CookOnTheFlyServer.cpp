@@ -9688,7 +9688,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		if (bSaveCookerOpenOrder)
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(WriteCookerOpenOrder);
-			if (!IsCookFlagSet(ECookInitializationFlags::LegacyIterative))
+			// The open order lists loose cooked files in the sandbox; a Zen store cook has none.
+			if (!IsCookFlagSet(ECookInitializationFlags::LegacyIterative) && !IsUsingZenStore())
 			{
 				Generator.WriteCookerOpenOrder(*SandboxFile);
 			}
