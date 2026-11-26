@@ -1343,6 +1343,55 @@ bool FMetaHumanCollectionAuthoringObjectsTransactionalTest::RunTest(const FStrin
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMetaHumanCollectionPipelineChangeReportedTest,
+	"MetaHuman.Creator.Collection.PipelineChangeReportedAfterSetUp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCollectionPipelineChangeReportedTest::RunTest(const FString& InParams)
+{
+	UMetaHumanCollection* Collection = NewObject<UMetaHumanCollection>(GetTransientPackage());
+	UMetaHumanCharacterTestPipeline* Pipeline = NewObject<UMetaHumanCharacterTestPipeline>(Collection);
+	UTEST_NULL("The new pipeline starts without an editor pipeline", Pipeline->GetEditorPipeline());
+	FObjectProperty* PipelineProperty = FindFProperty<FObjectProperty>(UMetaHumanCollection::StaticClass(), "Pipeline");
+	UTEST_NOT_NULL("The Collection has a reflected Pipeline property", PipelineProperty);
+
+	bool bIsPipelineChanged = false;
+	bool bIsReported = false;
+	bool bHasEditorPipelineWhenReported = false;
+	bool bIsPipelineChangedWhenReported = false;
+	const FDelegateHandle PipelineChangedHandle = Collection->OnPipelineChanged.AddLambda([&bIsPipelineChanged]()
+	{
+		bIsPipelineChanged = true;
+	});
+	const FDelegateHandle PropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda(
+		[Collection, PipelineProperty, &bIsPipelineChanged, &bIsReported, &bHasEditorPipelineWhenReported, &bIsPipelineChangedWhenReported](UObject* Object, FPropertyChangedEvent& Event)
+		{
+			if (Object == Collection && Event.Property == PipelineProperty)
+			{
+				bIsReported = true;
+				bHasEditorPipelineWhenReported = Collection->GetEditorPipeline() != nullptr;
+				bIsPipelineChangedWhenReported = bIsPipelineChanged;
+			}
+		});
+	ON_SCOPE_EXIT
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(PropertyChangedHandle);
+		Collection->OnPipelineChanged.Remove(PipelineChangedHandle);
+	};
+
+	// As a Details panel or a script's set_editor_property assigns it
+	Collection->PreEditChange(PipelineProperty);
+	PipelineProperty->SetObjectPropertyValue_InContainer(Collection, Pipeline);
+	FPropertyChangedEvent PipelineChangedEvent(PipelineProperty, EPropertyChangeType::ValueSet);
+	Collection->PostEditChangeProperty(PipelineChangedEvent);
+
+	UTEST_TRUE("The pipeline change is reported", bIsReported);
+	TestTrue(TEXT("Listeners to the pipeline change see the new pipeline's editor pipeline"), bHasEditorPipelineWhenReported);
+	TestTrue(TEXT("OnPipelineChanged has fired when the pipeline change is reported"), bIsPipelineChangedWhenReported);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMetaHumanCollectionHandleEditUndoTest,
 	"MetaHuman.Creator.Collection.HandleEditUndo",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);

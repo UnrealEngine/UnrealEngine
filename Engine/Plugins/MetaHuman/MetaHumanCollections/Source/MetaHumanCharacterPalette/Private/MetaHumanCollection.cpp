@@ -834,12 +834,13 @@ void UMetaHumanCollection::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 void UMetaHumanCollection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, Pipeline))
 	{
 		SetPipeline(Pipeline);
 	}
+
+	// Last, so that listeners to the property change see the new Pipeline already set up
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
 #endif // WITH_EDITOR
