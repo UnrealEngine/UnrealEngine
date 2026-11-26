@@ -24,6 +24,8 @@
 namespace UE::AIAssistant
 {
 	static const FString AIAssistantUnavailableMessage = TEXT("AI Assistant is not available");
+	static const FString KeepSelectionNeedsConversationMessage =
+		TEXT("A send that keeps the selected conversation needs a conversation ID");
 	static const FString EmptyContentMessage =
 		TEXT("Cannot send a message with no content items");
 	static const FString AIAssistantShutDownMessage =
@@ -405,16 +407,26 @@ namespace UE::AIAssistant
 	TStrongObjectPtr<UAsyncFunctionResultString> FAIAssistantInstanceState::SendTextMessage(
 		const FString& InConversationId,
 		const FString& Message,
-		const FString& HiddenContext)
+		const FString& HiddenContext,
+		const bool bKeepSelection)
 	{
+		if (bKeepSelection && InConversationId.IsEmpty())
+		{
+			return MakeImmediateErrorResult(KeepSelectionNeedsConversationMessage);
+		}
 		TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin();
 		if (!WebApplication)
 		{
 			return MakeImmediateErrorResult(AIAssistantUnavailableMessage);
 		}
+		FAddMessageToConversationOptions Options =
+			BuildUserSendOptions(InConversationId, Message, HiddenContext);
+		if (bKeepSelection)
+		{
+			Options.KeepSelection = true;
+		}
 		TFuture<TValueOrError<FConversationId, FString>> Future =
-			WebApplication->AddUserMessageToConversation(
-				BuildUserSendOptions(InConversationId, Message, HiddenContext));
+			WebApplication->AddUserMessageToConversation(MoveTemp(Options));
 		return FutureToAsyncResult(MoveTemp(Future).Next(
 			[](TValueOrError<FConversationId, FString> Result) -> TValueOrError<FString, FString>
 			{
@@ -730,7 +742,7 @@ UAsyncFunctionResultString* UAIAssistantInstance::WithActiveState(
 	return Result.Get();
 }
 
-UAIAssistantInstance* UAIAssistantInstance::Get()
+UAIAssistantInstance* UAIAssistantInstance::GetAndBind(const bool bInvokePanel)
 {
 	UAIAssistantInstance* InstanceSingleton = EnsureSingleton();
 	// Best-effort: bind to the active WebApplication if the panel is up. If
@@ -741,8 +753,19 @@ UAIAssistantInstance* UAIAssistantInstance::Get()
 		{
 			InstanceSingleton->BindToWebApplication(WebApplication);
 		},
-		[](const FString&) { /* panel unavailable; binding deferred */ });
+		[](const FString&) { /* panel unavailable; binding deferred */ },
+		bInvokePanel);
 	return InstanceSingleton;
+}
+
+UAIAssistantInstance* UAIAssistantInstance::Get()
+{
+	return GetAndBind(/*bInvokePanel=*/true);
+}
+
+UAIAssistantInstance* UAIAssistantInstance::GetWithoutOpeningPanel()
+{
+	return GetAndBind(/*bInvokePanel=*/false);
 }
 
 UAsyncFunctionResultString* UAIAssistantInstance::CreateConversation(
@@ -763,6 +786,18 @@ UAsyncFunctionResultString* UAIAssistantInstance::SendTextMessage(
 		{
 			return State.SendTextMessage(InConversationId, Message, HiddenContext);
 		});
+}
+
+UAsyncFunctionResultString* UAIAssistantInstance::SendTextMessageInBackground(
+	const FString& InConversationId, const FString& Message, const FString& HiddenContext)
+{
+	return WithActiveState(
+		[&InConversationId, &Message, &HiddenContext](FAIAssistantInstanceState& State)
+		{
+			return State.SendTextMessage(
+				InConversationId, Message, HiddenContext, /*bKeepSelection=*/true);
+		},
+		/*bInvokePanel=*/false);
 }
 
 UAsyncFunctionResultString* UAIAssistantInstance::SendTextMessageAndGetReply(

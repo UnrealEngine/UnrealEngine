@@ -75,6 +75,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
 	static UE_API UAIAssistantInstance* Get();
 
+	/**
+	 * Return the singleton without opening or focusing the AI Assistant panel.
+	 * If the panel is open, bind the instance to its FWebApplication.
+	 *
+	 * @return The singleton UAIAssistantInstance. Never null.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
+	static UE_API UAIAssistantInstance* GetWithoutOpeningPanel();
+
 	/** Fires per generation round. See FAIAssistantOnConversationUpdated. */
 	UPROPERTY(BlueprintAssignable, Category = "AIAssistant")
 	FAIAssistantOnConversationUpdated OnConversationUpdated;
@@ -110,6 +119,27 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
 	static UE_API UAsyncFunctionResultString* SendTextMessage(
+		const FString& InConversationId,
+		const FString& Message,
+		const FString& HiddenContext);
+
+	/**
+	 * Send a text message to an existing conversation without opening or
+	 * focusing the AI Assistant panel. The page must support keepSelection
+	 * to preserve the selected conversation and run the target's turn in
+	 * the background.
+	 *
+	 * @param InConversationId Nonempty ID of the conversation to continue.
+	 * @param Message The user-visible prompt text to send.
+	 * @param HiddenContext Additional context appended to the message but not
+	 *        displayed to the user.
+	 * @return Async result resolving with the canonical ID of the conversation
+	 *         that received the message. Resolves with an error if the panel
+	 *         is unavailable, InConversationId is empty, or the page rejects
+	 *         the message.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
+	static UE_API UAsyncFunctionResultString* SendTextMessageInBackground(
 		const FString& InConversationId,
 		const FString& Message,
 		const FString& HiddenContext);
@@ -210,6 +240,10 @@ private:
 	// Lazily construct and Bind() the process-wide singleton, returning it.
 	// The singleton's GC root is released at engine pre-exit (see definition).
 	static UAIAssistantInstance* EnsureSingleton();
+
+	// Return the singleton and bind to the panel's FWebApplication if available.
+	// When bInvokePanel is true, open and focus the panel before binding.
+	static UAIAssistantInstance* GetAndBind(bool bInvokePanel);
 
 	// Run UsingActiveState against the singleton's state, ensuring the state
 	// is bound to the currently active WebApplication. Returns an immediate

@@ -340,11 +340,15 @@ namespace UE::AIAssistant
 		// When true, create a new conversation and add the message to it.
 		// Must not be combined with `conversationId`.
 		TOptional<bool> NewConversation;
+		// When true, add the message without selecting its target conversation.
+		// Requires `conversationId` and a page that supports `keepSelection`.
+		TOptional<bool> KeepSelection;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("conversationId", ConversationId);
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("message", Message);
 			JSON_SERIALIZE_OPTIONAL("newConversation", NewConversation);
+			JSON_SERIALIZE_OPTIONAL("keepSelection", KeepSelection);
 		END_JSON_SERIALIZER
 	};
 

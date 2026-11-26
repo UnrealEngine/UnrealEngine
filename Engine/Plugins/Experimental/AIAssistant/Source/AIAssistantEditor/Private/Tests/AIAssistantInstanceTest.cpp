@@ -465,6 +465,7 @@ namespace UE::AIAssistant
 				if (!TestEqual(TEXT("MessageAdded"), FakeWebApp->AddedMessages.Num(), 1)) return;
 				(void)TestFalse(
 					TEXT("NewConversation"), FakeWebApp->AddedMessages[0].NewConversation.IsSet());
+				TestFalse(TEXT("KeepSelection"), FakeWebApp->AddedMessages[0].KeepSelection.IsSet());
 				if (!TestTrue(
 					TEXT("ConversationIdSet"),
 					FakeWebApp->AddedMessages[0].ConversationId.IsSet())) return;
@@ -472,6 +473,36 @@ namespace UE::AIAssistant
 					TEXT("ConversationIdValue"),
 					FakeWebApp->AddedMessages[0].ConversationId->Id,
 					TEXT("conv-existing"));
+			});
+
+			It(TEXT("should set KeepSelection on a send that keeps the selected conversation"), [this]()
+			{
+				State->SendTextMessage(
+					TEXT("conv-existing"), TEXT("Hello"), TEXT(""), /*bKeepSelection=*/true);
+
+				if (!TestEqual(TEXT("MessageAdded"), FakeWebApp->AddedMessages.Num(), 1))
+				{
+					return;
+				}
+				const FAddMessageToConversationOptions& Options = FakeWebApp->AddedMessages[0];
+				TestTrue(TEXT("KeepSelection"), Options.KeepSelection.Get(false));
+				TestTrue(
+					TEXT("Serialized"),
+					Options.ToJson(false).Contains(
+						TEXT("\"keepSelection\":true"), ESearchCase::CaseSensitive));
+			});
+
+			It(TEXT("should fail a send that keeps the selected conversation and names none"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					State->SendTextMessage(TEXT(""), TEXT("Hello"), TEXT(""), /*bKeepSelection=*/true);
+
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete))
+				{
+					return;
+				}
+				TestFalse(TEXT("HasError"), Result->Error.IsEmpty());
+				TestEqual(TEXT("MessageAdded"), FakeWebApp->AddedMessages.Num(), 0);
 			});
 
 			It(TEXT("should resolve with the minted ID for a new conversation"), [this]()

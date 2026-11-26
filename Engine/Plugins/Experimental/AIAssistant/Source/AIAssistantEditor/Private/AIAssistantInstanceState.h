@@ -87,11 +87,14 @@ namespace UE::AIAssistant
 		 * @param InConversationId Existing conversation ID; empty to start a new one.
 		 * @param Message Visible prompt text.
 		 * @param HiddenContext Additional context not displayed to the user.
+		 * @param bKeepSelection Whether to request that the page keep its selected
+		 *        conversation. Requires a nonempty InConversationId.
 		 */
 		TStrongObjectPtr<UAsyncFunctionResultString> SendTextMessage(
 			const FString& InConversationId,
 			const FString& Message,
-			const FString& HiddenContext);
+			const FString& HiddenContext,
+			bool bKeepSelection = false);
 
 		/**
 		 * Create a new conversation and resolve with its canonical id. Pass the
