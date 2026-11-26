@@ -820,7 +820,7 @@ TSharedPtr<TimingProfiler::FThreadTimingTrack> FContextSwitchesSharedState::GetT
 
 	if (TimingView)
 	{
-		TimingView->EnumerateAllTracks([&FoundTrack, ThreadId](TSharedPtr<FBaseTimingTrack>& Track) -> bool
+		TimingView->EnumerateAllTracks([&FoundTrack, ThreadId](const TSharedPtr<FBaseTimingTrack>& Track) -> bool
 		{
 			if (Track->Is<TimingProfiler::FThreadTimingTrack>() &&
 				Track->As<TimingProfiler::FThreadTimingTrack>().GetThreadId() == ThreadId)
@@ -844,7 +844,7 @@ TSharedPtr<FCpuCoreTimingTrack> FContextSwitchesSharedState::GetCpuCoreTimingTra
 
 	if (TimingView)
 	{
-		TimingView->EnumerateAllTracks([&FoundTrack, CoreNumber](TSharedPtr<FBaseTimingTrack>& Track) -> bool
+		TimingView->EnumerateAllTracks([&FoundTrack, CoreNumber](const TSharedPtr<FBaseTimingTrack>& Track) -> bool
 		{
 			if (Track->Is<FCpuCoreTimingTrack>() &&
 				Track->As<FCpuCoreTimingTrack>().GetCoreNumber() == CoreNumber)

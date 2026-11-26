@@ -347,7 +347,7 @@ public:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	// The callback should return 'true' to continue the enumeration.
-	void EnumerateAllTracks(TFunctionRef<bool(TSharedPtr<FBaseTimingTrack>&)> Callback);
+	void EnumerateAllTracks(TFunctionRef<bool(const TSharedPtr<FBaseTimingTrack>&)> Callback);
 
 	const TArray<TSharedPtr<FBaseTimingTrack>>& GetTrackList(ETimingTrackLocation TrackLocation) const
 	{
@@ -477,7 +477,7 @@ public:
 
 	TSharedPtr<UE::Insights::FFilterConfigurator> GetFilterConfigurator() { return FilterConfigurator; }
 
-	TMap<uint64, TSharedPtr<FBaseTimingTrack>>& GetAllTracks() { return AllTracks; }
+	const TMap<uint64, TSharedPtr<FBaseTimingTrack>>& GetAllTracks() const { return AllTracks; }
 
 	void SelectEventInstance(uint32 TimerId, ESelectEventType Type, bool bUseSelection);
 

@@ -3606,7 +3606,7 @@ void STimersView::ContextMenu_ExportTimingEventsSelection_Execute() const
 		// Move the threads corresponding to visible CPU/GPU tracks to the IncludedThreads list.
 		TimingView->EnumerateAllTracks(
 			[&IncludedThreads, &ExcludedThreads]
-			(TSharedPtr<FBaseTimingTrack>& Track) -> bool
+			(const TSharedPtr<FBaseTimingTrack>& Track) -> bool
 			{
 				if (Track->IsVisible())
 				{
