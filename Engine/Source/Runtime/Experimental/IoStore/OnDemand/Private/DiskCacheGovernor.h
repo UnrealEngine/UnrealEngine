@@ -124,6 +124,7 @@ private:
 	uint32					    IasMaxWritesBeforeFlush = 1;
 	uint32						IasLastAllowedBytes = 0;
 	uint32						IadLastAllowedBytes = 0;
+	int32						IasIdleWaitCycles = 0;
 
 	FDemand	Demand;
 };

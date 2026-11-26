@@ -266,6 +266,13 @@ FPlatformWriteMonitorGovernor::FPlatformWriteMonitorGovernor()
 	bool bUsePlatformWriteIad = true;
 	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("PlatformWriteGov.Iad.Enabled"), bUsePlatformWriteIad, GEngineIni);
 
+	float IasIdlePollSeconds = 0.5f;
+	GConfig->GetFloat(TEXT("OnDemandInstall"), TEXT("PlatformWriteGov.Ias.IdlePollSeconds"), IasIdlePollSeconds, GEngineIni);
+	IasIdlePollSeconds = FMath::Max(IasIdlePollSeconds, 0.01f); // 0 is interpreted as 'retry immediately' which causes a busy loop
+
+	const int64 IasIdlePollCycles = int64(FPlatformTime::SecondsToCycles64(IasIdlePollSeconds));
+	IasIdleWaitCycles = int32(FMath::Min(IasIdlePollCycles, int64(MAX_int32 - 1))); // MAX_int32 is interpreted as 'wait forever'
+
 	// reads the optional per-subscriber PlatformWriteGov.<SubscriberName>.Fixed* ini overrides into Config
 	auto ReadSubscriberConfig = [](const TCHAR* SubscriberName, IPlatformWriteMonitorModule::FSubscriberConfig& Config)
 	{
@@ -327,16 +334,16 @@ void FPlatformWriteMonitorGovernor::ConfigureStreamingCache(const FConfig& InCon
 ////////////////////////////////////////////////////////////////////////////////
 int32 FPlatformWriteMonitorGovernor::TryBeginWriteToStreamingCache(uint32 InDemandPercent, uint32 InMinAllowanceBytes, uint32 InMaxAllowanceBytes)
 {
+	// nothing to write, also when unthrottled: returning 0 here would spin the service thread
+	if (InMaxAllowanceBytes == 0)
+	{
+		return -IasIdleWaitCycles;
+	}
+
 	// unthrottled if requested
 	if (IasHandle == IPlatformWriteMonitorModule::InvalidSubscriberHandle)
 	{
 		return MAX_int32;
-	}
-
-	// early out if there's nothing to write
-	if (InMaxAllowanceBytes == 0)
-	{
-		return 0;
 	}
 
 	IPlatformWriteMonitorModule& WriteMonitor = IPlatformWriteMonitorModule::Get();
@@ -348,6 +355,12 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToStreamingCache(uint32 InDema
 	{
 		IasLastAllowedBytes = Permission.AllowedBytes;
 		return int32(Permission.AllowedBytes);
+	}
+
+	// a refusal with no deferral (for example an unregistered handle) must still wait
+	if (Permission.DeferMs == 0)
+	{
+		return -IasIdleWaitCycles;
 	}
 
 	const int64 DeferredCycles = int64(FPlatformTime::SecondsToCycles64(double(Permission.DeferMs) / 1000.0));
