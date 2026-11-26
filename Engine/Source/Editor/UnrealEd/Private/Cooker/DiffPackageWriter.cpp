@@ -40,7 +40,6 @@ static const TCHAR* const CallstackCutoffString = TEXT("UEditorEngine::Save()");
 
 namespace UE::DiffWriter
 {
-extern const TCHAR* const IndentToken;
 class FJsonDetailRecorder : public IDetailRecorder
 {
 public:

@@ -2,9 +2,9 @@
 
 #include "LoadBalanceCookBurden.h"
 
-#include "Algo/GraphConvert.h"
-#include "Algo/GraphLoadBalance.h"
-#include "Algo/GraphReachability.h"
+#include "Cooker/Algo/GraphConvert.h"
+#include "Cooker/Algo/GraphLoadBalance.h"
+#include "Cooker/Algo/GraphReachability.h"
 #include "Algo/Reverse.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Cooker/DiffWriterLinkerLoadHeader.h"
+#include "DiffWriterLinkerLoadHeader.h"
 
 #include "UObject/LinkerLoad.h"
 

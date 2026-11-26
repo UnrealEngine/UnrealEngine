@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StalledIterationCounter.h"
+#include "Cooker/StalledIterationCounter.h"
 
 namespace UE::Cook
 {

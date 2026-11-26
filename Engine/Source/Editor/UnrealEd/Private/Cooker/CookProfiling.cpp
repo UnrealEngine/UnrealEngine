@@ -3,7 +3,7 @@
 #include "Cooker/CookProfiling.h" // Keep as first include to satisfy UBT
 #include "CookProfilingPrivate.h" 
 
-#include "Algo/GraphConvert.h"
+#include "Cooker/Algo/GraphConvert.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Async/UniqueLock.h"

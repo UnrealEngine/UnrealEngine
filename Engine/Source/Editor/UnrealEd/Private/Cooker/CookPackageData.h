@@ -22,7 +22,7 @@
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
-#include "TypedBlockAllocator.h"
+#include "Cooker/TypedBlockAllocator.h"
 #include "UObject/GCObject.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/NameTypes.h"

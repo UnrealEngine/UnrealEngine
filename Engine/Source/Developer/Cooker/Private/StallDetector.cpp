@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StallDetector.h"
+#include "Cooker/StallDetector.h"
 
 namespace UE::Cook
 {

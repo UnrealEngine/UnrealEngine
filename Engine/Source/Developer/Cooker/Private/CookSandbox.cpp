@@ -1,14 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CookSandbox.h"
+#include "Cooker/CookSandbox.h"
 
-#include "CookTypes.h"
+#include "Cooker/CookCoreTypes.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "IPlatformFileSandboxWrapper.h"
 #include "Misc/App.h"
 #include "Misc/CString.h"
 #include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "String/Find.h"
 

@@ -12,6 +12,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COOKER_API
+
 class UObject;
 class FCbFieldView;
 class FCbWriter;
@@ -31,12 +33,12 @@ struct FPackageDeterminismData;
 struct FDeterminismConstructDiagnosticsContext : public IDeterminismConstructDiagnosticsContext
 {
 public:
-	FDeterminismConstructDiagnosticsContext(FExportDeterminismData& InExportData);
+	UE_API FDeterminismConstructDiagnosticsContext(FExportDeterminismData& InExportData);
 
-	virtual const ITargetPlatform* GetTargetPlatform() override;
-	virtual void AddDiagnostic(FUtf8StringView DiagnosticName, const FCbField& Value) override;
+	UE_API virtual const ITargetPlatform* GetTargetPlatform() override;
+	UE_API virtual void AddDiagnostic(FUtf8StringView DiagnosticName, const FCbField& Value) override;
 
-	virtual bool FullDDCKeysRequested() const override;
+	UE_API virtual bool FullDDCKeysRequested() const override;
 
 public:
 	FExportDeterminismData& ExportData;
@@ -50,22 +52,22 @@ public:
 struct FExportDeterminismData : public IDeterminismModifiedExportContext
 {
 public:
-	FExportDeterminismData(FPackageDeterminismData& InPackageData, UObject* InExport);
+	UE_API FExportDeterminismData(FPackageDeterminismData& InPackageData, UObject* InExport);
 
-	virtual bool IsModified() override;
-	virtual bool IsPrimaryAsset() override;
-	virtual const ITargetPlatform* GetTargetPlatform() override;
-	virtual const TMap<FUtf8String, FCbField>& GetOldDiagnostics() override;
-	virtual const TMap<FUtf8String, FCbField>& GetNewDiagnostics() override;
-	virtual IDeterminismModifiedPackageContext& GetPackageContext() override;
-	virtual FString GetCompareText() override;
+	UE_API virtual bool IsModified() override;
+	UE_API virtual bool IsPrimaryAsset() override;
+	UE_API virtual const ITargetPlatform* GetTargetPlatform() override;
+	UE_API virtual const TMap<FUtf8String, FCbField>& GetOldDiagnostics() override;
+	UE_API virtual const TMap<FUtf8String, FCbField>& GetNewDiagnostics() override;
+	UE_API virtual IDeterminismModifiedPackageContext& GetPackageContext() override;
+	UE_API virtual FString GetCompareText() override;
 
-	virtual void AppendLog(FStringView LogText) override;
-	virtual void AppendDiagnostics() override;
+	UE_API virtual void AppendLog(FStringView LogText) override;
+	UE_API virtual void AppendDiagnostics() override;
 
-	void AddOldDiagnostic(FUtf8StringView DiagnosticName, const FCbField& Value);
-	void AddNewDiagnostic(FUtf8StringView DiagnosticName, const FCbField& Value);
-	void Sort();
+	UE_API void AddOldDiagnostic(FUtf8StringView DiagnosticName, const FCbField& Value);
+	UE_API void AddNewDiagnostic(FUtf8StringView DiagnosticName, const FCbField& Value);
+	UE_API void Sort();
 public:
 	TMap<FUtf8String, FCbField> OldDiagnostics;
 	TMap<FUtf8String, FCbField> NewDiagnostics;
@@ -87,16 +89,16 @@ public:
 struct FPackageDeterminismData : public IDeterminismModifiedPackageContext
 {
 public:
-	FPackageDeterminismData(FDeterminismManager& InOwner);
+	UE_API FPackageDeterminismData(FDeterminismManager& InOwner);
 
-	virtual const ITargetPlatform* GetTargetPlatform() override;
-	virtual const TSet<UObject*>& GetModifiedExports() override;
-	virtual UObject* GetPrimaryAsset() override;
-	virtual const IDeterminismModifiedExportContext& GetExportContext(UObject* Export) override;
+	UE_API virtual const ITargetPlatform* GetTargetPlatform() override;
+	UE_API virtual const TSet<UObject*>& GetModifiedExports() override;
+	UE_API virtual UObject* GetPrimaryAsset() override;
+	UE_API virtual const IDeterminismModifiedExportContext& GetExportContext(UObject* Export) override;
 
-	bool IsEmpty();
-	void Sort();
-	FExportDeterminismData& FindOrAddExportData(UObject* Object);
+	UE_API bool IsEmpty();
+	UE_API void Sort();
+	UE_API FExportDeterminismData& FindOrAddExportData(UObject* Object);
 public:
 	TMap<UObject*, TUniquePtr<FExportDeterminismData>> Exports;
 	TSet<UObject*> ModifiedExports;
@@ -121,18 +123,18 @@ public:
 class FDeterminismManager
 {
 public:
-	FDeterminismManager();
+	UE_API FDeterminismManager();
 
-	void BeginPackage(UPackage* InPackage, const ITargetPlatform* TargetPlatform,
+	UE_API void BeginPackage(UPackage* InPackage, const ITargetPlatform* TargetPlatform,
 		ICookedPackageWriter* InOplogProvider);
 	/** Adds the helper to the package of SourceObject. Ignored if that package is not between Begin and EndPackage. */
-	void RegisterDeterminismHelper(UObject* SourceObject,
+	UE_API void RegisterDeterminismHelper(UObject* SourceObject,
 		const TRefCountPtr<IDeterminismHelper>& DeterminismHelper);
-	void RecordPackageModified(FName PackageName, UObject* PrimaryAsset);
-	void RecordExportModified(FName PackageName, const FString& ExportPathName);
-	FString GetPackageDiagnosticsAsText(FName PackageName);
-	void AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
-	void EndPackage(UPackage* InPackage);
+	UE_API void RecordPackageModified(FName PackageName, UObject* PrimaryAsset);
+	UE_API void RecordExportModified(FName PackageName, const FString& ExportPathName);
+	UE_API FString GetPackageDiagnosticsAsText(FName PackageName);
+	UE_API void AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
+	UE_API void EndPackage(UPackage* InPackage);
 
 private:
 	TSharedPtr<FPackageDeterminismData> FindPackageData(FName PackageName);
@@ -149,3 +151,5 @@ private:
 };
 
 } // namespace UE::Cook
+
+#undef UE_API

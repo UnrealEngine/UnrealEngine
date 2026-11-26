@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "StalledIterationCounter.h"
+#include "Cooker/StalledIterationCounter.h"
+
+#define UE_API COOKER_API
 
 namespace UE::Cook
 {
@@ -14,10 +16,12 @@ namespace UE::Cook
 	class FStallDetector
 	{
 	public:
-		bool IsStalled(int32 NewPackageCooked, int32 NewPackageInProgress);
+		UE_API bool IsStalled(int32 NewPackageCooked, int32 NewPackageInProgress);
 
 	private:
 		FStalledIterationCounter StalledPackageCooked;
 		FStalledIterationCounter StalledPackageInProgress;
 	};
 }
+
+#undef UE_API

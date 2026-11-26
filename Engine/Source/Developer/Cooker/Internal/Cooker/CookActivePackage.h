@@ -6,6 +6,8 @@
 #include "Misc/PackageAccessTracking.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COOKER_API
+
 namespace UE::Cook
 {
 
@@ -20,8 +22,8 @@ namespace UE::Cook
  */
 struct FScopedCookActivePackage
 {
-	FScopedCookActivePackage(FName PackageName, FName PackageTrackingOpsName);
-	~FScopedCookActivePackage();
+	UE_API FScopedCookActivePackage(FName PackageName, FName PackageTrackingOpsName);
+	UE_API ~FScopedCookActivePackage();
 
 	UE_NONCOPYABLE(FScopedCookActivePackage);
 
@@ -32,3 +34,5 @@ private:
 };
 
 } // namespace UE::Cook
+
+#undef UE_API

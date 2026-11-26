@@ -16,6 +16,8 @@
 
 #include <utility>
 
+#define UE_API COOKER_API
+
 namespace Algo::Graph
 {
 
@@ -210,7 +212,7 @@ inline void ConvertToSingleBufferGraph(RangeType Graph, TArray64<FVertex>& OutBu
  * @param OutTransposeGraph Output value that holds the graph. @see ConvertToGraph for a description of the format.
  * @param Options for the conversion, @see EConvertToGraphOptions.
  */
-void ConstructTransposeGraph(TConstArrayView<TConstArrayView<FVertex>> Graph,
+UE_API void ConstructTransposeGraph(TConstArrayView<TConstArrayView<FVertex>> Graph,
 	TArray64<FVertex>& OutTransposeGraphBuffer, TArray<TConstArrayView<FVertex>>& OutTransposeGraph,
 	EConvertToGraphOptions Options = EConvertToGraphOptions::None);
 
@@ -242,7 +244,7 @@ void ConstructTransposeGraph(TConstArrayView<TConstArrayView<FVertex>> Graph,
  * @return True if the input graph had and cycles, false otherwise. If false is returned, OutGraphBuffer and OutGraph
  *         are reset to empty, but the other output variables are still populated if present.
  */
-bool TryConstructCondensationGraph(TConstArrayView<TConstArrayView<FVertex>> Graph,
+UE_API bool TryConstructCondensationGraph(TConstArrayView<TConstArrayView<FVertex>> Graph,
 	TArray64<FVertex>& OutGraphBuffer, TArray<TConstArrayView<FVertex>>& OutGraph,
 	TArray64<FVertex>* OutOutVertexToInVerticesBuffer, TArray<TConstArrayView<FVertex>>* OutOutVertexToInVertices,
 	TArray<FVertex>* OutInVertexToOutVertex,
@@ -257,9 +259,11 @@ bool TryConstructCondensationGraph(TConstArrayView<TConstArrayView<FVertex>> Gra
  * @param InVertices Vertices in the input graph, edges from which will be included in the output.
  *        This list will be modified: vertices will be sorted from largest number of edges to smallest.
  */
-void ConstructPartialTransposeGraph(TConstArrayView<TConstArrayView<FVertex>> Graph,
+UE_API void ConstructPartialTransposeGraph(TConstArrayView<TConstArrayView<FVertex>> Graph,
 	TArrayView<FVertex> InVertices, int64 MaxOutGraphEdges,
 	TArray64<FVertex>& OutTransposeGraphBuffer, TArray<TConstArrayView<FVertex>>& OutTransposeGraph,
 	TArray<FVertex>& OutInVerticesInOutGraph);
 
 }
+
+#undef UE_API

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Cooker/PackageReaderZen.h"
-#include "DiffWriterArchive.h"
+#include "Cooker/DiffWriterArchive.h"
 #include "Serialization/ZenPackageHeader.h"
 #include "Templates/SharedPointer.h"
 

@@ -122,6 +122,7 @@ public class UnrealEd : ModuleRules
 				"AppFramework",
 				"CinematicCamera",
 				"CookMetadata",
+				"Cooker",
 				"CurveEditor",
 				"DerivedDataBuildExecutor",
 				"DerivedDataCache",

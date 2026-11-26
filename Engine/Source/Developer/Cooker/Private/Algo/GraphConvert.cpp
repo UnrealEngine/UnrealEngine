@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GraphConvert.h"
+#include "Cooker/Algo/GraphConvert.h"
 
 #include "Misc/AutomationTest.h"
 

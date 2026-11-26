@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GraphLoadBalance.h"
+#include "Cooker/Algo/GraphLoadBalance.h"
 
 #include "Algo/Heapify.h"
 #include "Algo/HeapPop.h"
@@ -8,7 +8,7 @@
 #include "Algo/MinElement.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
-#include "GraphReachability.h"
+#include "Cooker/Algo/GraphReachability.h"
 #include "HAL/PlatformTime.h"
 #include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"

@@ -4,8 +4,8 @@
 
 #include "Compression/CompressionUtil.h"
 #include "Cooker/CookDeterminismManager.h"
-#include "Cooker/DiffWriterLinkerLoadHeader.h"
-#include "Cooker/DiffWriterZenHeader.h"
+#include "DiffWriterLinkerLoadHeader.h"
+#include "DiffWriterZenHeader.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformStackWalk.h"

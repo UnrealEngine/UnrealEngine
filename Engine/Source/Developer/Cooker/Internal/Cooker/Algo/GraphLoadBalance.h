@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "GraphConvert.h"
+#include "Cooker/Algo/GraphConvert.h"
+
+#define UE_API COOKER_API
 
 namespace Algo::Graph
 {
@@ -28,7 +30,7 @@ namespace Algo::Graph
  * @param OutAssignments Output array of buckets, of length NumBuckets. Each element is an array of vertices assigned
  *        to the corresponding bucket.
  */
-void ConstructLoadBalance(TConstArrayView<TConstArrayView<FVertex>> Graph, int32 NumBuckets,
+UE_API void ConstructLoadBalance(TConstArrayView<TConstArrayView<FVertex>> Graph, int32 NumBuckets,
 	TArray<TArray<FVertex>>& OutAssignments);
 
 /**
@@ -68,7 +70,9 @@ struct FLoadBalanceContext
 };
 
 /** ConstructLoadBalance that takes extra arguments. @see FLoadBalanceContext for argument descriptions. */
-void ConstructLoadBalance(FLoadBalanceContext& Context);
+UE_API void ConstructLoadBalance(FLoadBalanceContext& Context);
 
 
 }
+
+#undef UE_API

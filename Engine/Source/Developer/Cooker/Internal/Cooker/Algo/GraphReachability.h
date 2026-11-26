@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "GraphConvert.h"
+#include "Cooker/Algo/GraphConvert.h"
+
+#define UE_API COOKER_API
 
 namespace Algo::Graph
 {
@@ -18,7 +20,9 @@ namespace Algo::Graph
  *        unnormalized: edges for each vertex are arbitrarily ordered according to internal calculations to 
  *        reduce memory use.
  */
-void ConstructReachabilityGraph(TConstArrayView<TConstArrayView<FVertex>> InGraph, TArray64<FVertex>& OutReachabilityGraphBuffer,
+UE_API void ConstructReachabilityGraph(TConstArrayView<TConstArrayView<FVertex>> InGraph, TArray64<FVertex>& OutReachabilityGraphBuffer,
 	TArray<TConstArrayView<FVertex>>& OutGraph);
 
 }
+
+#undef UE_API

@@ -4,6 +4,8 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API COOKER_API
+
 namespace UE::Cook
 {
 
@@ -13,10 +15,12 @@ namespace UE::Cook
 	 */
 	struct FStalledIterationCounter
 	{
-		FStalledIterationCounter();
-		void Update(int32 NewValue);
+		UE_API FStalledIterationCounter();
+		UE_API void Update(int32 NewValue);
 
 		int32 Value;
 		int32 StalledIterationCount;
 	};
 }
+
+#undef UE_API

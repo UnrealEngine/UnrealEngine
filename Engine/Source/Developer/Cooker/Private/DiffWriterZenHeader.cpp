@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Cooker/DiffWriterZenHeader.h"
+#include "DiffWriterZenHeader.h"
 
 #include "Misc/PackageName.h"
 #include "Misc/StringBuilder.h"

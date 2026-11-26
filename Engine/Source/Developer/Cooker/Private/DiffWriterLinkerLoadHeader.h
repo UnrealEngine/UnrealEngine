@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "DiffWriterArchive.h"
+#include "Cooker/DiffWriterArchive.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::DiffWriter
