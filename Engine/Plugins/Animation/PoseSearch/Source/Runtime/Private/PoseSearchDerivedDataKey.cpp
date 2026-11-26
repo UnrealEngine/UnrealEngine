@@ -379,6 +379,12 @@ bool FKeyBuilder::AnyAssetNotReady() const
 				UAnimSequence* AnimSequence = Cast<UAnimSequence>(const_cast<UObject*>(Dependency));
 				check(AnimSequence);
 
+				// A sequence without skeleton can never be compressed, so skip and let BuildIndex report failure
+				if (AnimSequence->GetSkeleton() == nullptr)
+				{
+					continue;
+				}
+
 				// initializing TargetPlatform lazily when the first UAnimSequence has been found
 				if (SequencesToWaitFor.IsEmpty())
 				{
