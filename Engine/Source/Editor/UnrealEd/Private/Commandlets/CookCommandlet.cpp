@@ -61,19 +61,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogCookCommandlet, Log, All);
 namespace UE::Cook
 {
 
-struct FScopeRootObject
-{
-	UObject* Object;
-	FScopeRootObject(UObject* InObject) : Object(InObject)
-	{
-		Object->AddToRoot();
-	}
-
-	~FScopeRootObject()
-	{
-		Object->RemoveFromRoot();
-	}
-};
 
 bool bAllowContentValidation = true;
 FAutoConsoleVariableRef AllowContentValidationCVar(
@@ -114,10 +101,7 @@ UCookCommandlet::UCookCommandlet( const FObjectInitializer& ObjectInitializer )
 
 bool UCookCommandlet::CookOnTheFly( FGuid InstanceId, int32 Port, int32 Timeout, bool bForceClose, const TArray<ITargetPlatform*>& TargetPlatforms)
 {
-	UCookOnTheFlyServer *CookOnTheFlyServer = NewObject<UCookOnTheFlyServer>();
-
-	// make sure that the cookonthefly server doesn't get cleaned up while we are garbage collecting below :)
-	UE::Cook::FScopeRootObject S(CookOnTheFlyServer);
+	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>();
 
 	UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
 	ECookInitializationFlags LegacyIterativeFlags = ECookInitializationFlags::LegacyIterative;
@@ -319,9 +303,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(CookByTheBook, CookChannel);
 #endif // OUTPUT_COOKTIMING
 
-	UCookOnTheFlyServer* CookOnTheFlyServer = NewObject<UCookOnTheFlyServer>();
-	// make sure that the cookonthefly server doesn't get cleaned up while we are garbage collecting below :)
-	UE::Cook::FScopeRootObject S(CookOnTheFlyServer);
+	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>();
 
 	UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
@@ -569,11 +551,11 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 
 	if (bCookList)
 	{
-		RunCookByTheBookList(CookOnTheFlyServer, StartupOptionsAsVoid, CookOptions);
+		RunCookByTheBookList(CookOnTheFlyServer.Get(), StartupOptionsAsVoid, CookOptions);
 	}
 	else
 	{
-		RunCookByTheBookCook(CookOnTheFlyServer, StartupOptionsAsVoid, CookOptions);
+		RunCookByTheBookCook(CookOnTheFlyServer.Get(), StartupOptionsAsVoid, CookOptions);
 	}
 	return true;
 }
@@ -645,9 +627,7 @@ bool UCookCommandlet::CookAsCookWorker()
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(CookAsCookWorker, CookChannel);
 #endif // OUTPUT_COOKTIMING
 
-	UCookOnTheFlyServer* CookOnTheFlyServer = NewObject<UCookOnTheFlyServer>();
-	// make sure that the cookonthefly server doesn't get cleaned up while we are garbage collecting below
-	UE::Cook::FScopeRootObject S(CookOnTheFlyServer);
+	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>();
 
 	if (!CookOnTheFlyServer->TryInitializeCookWorker())
 	{

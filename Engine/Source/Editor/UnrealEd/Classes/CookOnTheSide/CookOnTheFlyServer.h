@@ -250,15 +250,11 @@ private:
 typedef TMap<FName, TMap<FName, TMap<FName, TArray<FString>>>> FIniSettingContainer;
 
 }
-UCLASS(MinimalAPI)
-class UCookOnTheFlyServer : public UObject,
-	public UE::Cook::ICookInfo,
+class UCookOnTheFlyServer : public UE::Cook::ICookInfo,
 	public UE::PackageWriter::Private::ICookerInterface
 {
-	GENERATED_BODY()
-
-	UNREALED_API UCookOnTheFlyServer(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-	UNREALED_API UCookOnTheFlyServer(FVTableHelper& Helper); // Declare the FVTableHelper constructor manually so that we can forward-declare-only TUniquePtrs in the header without getting compile error in generated cpp
+public:
+	UNREALED_API UCookOnTheFlyServer();
 
 private:
 
@@ -868,8 +864,6 @@ public:
 	 * CBTB or COTF, cook what it assigns to us)?
 	 */
 	UNREALED_API bool IsCookWorkerMode() const;
-
-	UNREALED_API virtual void BeginDestroy() override;
 
 	/** Returns the configured number of packages to process before GC */
 	UNREALED_API uint32 GetPackagesPerGC() const;

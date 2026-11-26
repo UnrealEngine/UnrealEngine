@@ -526,7 +526,7 @@ bool FShaderLibraryWriterAdaptersTest::RunTest(const FString& Parameters)
 	TArray<TSharedRef<IPlugin>> Plugins;
 	FCookSandbox Sandbox(Path, Plugins);
 	FDeterminismManager DeterminismManager;
-	TStrongObjectPtr<UCookOnTheFlyServer> Cooker(NewObject<UCookOnTheFlyServer>());
+	TUniquePtr<UCookOnTheFlyServer> Cooker = MakeUnique<UCookOnTheFlyServer>();
 	const FName PackageName(TEXT("/Temp/ShaderWriterAdapters"));
 	auto MakeInner = [&]()
 	{

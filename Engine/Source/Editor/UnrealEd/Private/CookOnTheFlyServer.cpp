@@ -512,30 +512,31 @@ private:
 /* UCookOnTheFlyServer functions
  *****************************************************************************/
 
-UCookOnTheFlyServer::UCookOnTheFlyServer(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer),
-	CurrentCookMode(ECookMode::CookOnTheFly),
+UCookOnTheFlyServer::UCookOnTheFlyServer()
+	: CurrentCookMode(ECookMode::CookOnTheFly),
 	CookFlags(ECookInitializationFlags::None),
 	AssetRegistry(nullptr)
 {
 }
 
-UCookOnTheFlyServer::UCookOnTheFlyServer(FVTableHelper& Helper) :Super(Helper) {}
-
 UCookOnTheFlyServer::~UCookOnTheFlyServer()
 {
+	// PackageDatas is only valid if Initialize was called.
+	if (PackageDatas.IsValid())
+	{
+		UE::CookAssetRegistryAccessTracker::FCookAssetRegistryAccessTracker::Get().Shutdown();
+	}
+
+	ShutdownCookOnTheFly();
+
 	ClearPackageStoreContexts();
 
 	FCoreDelegates::TSOnFConfigCreated().RemoveAll(this);
 	FCoreDelegates::TSOnFConfigDeleted().RemoveAll(this);
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
+	FCoreUObjectDelegates::PackageCreatedForLoad.RemoveAll(this);
 	GetTargetPlatformManager()->GetOnTargetPlatformsInvalidatedDelegate().RemoveAll(this);
-
-	if (HasAnyFlags(RF_ClassDefaultObject))
-	{
-		ClearHierarchyTimers();
-	}
 
 	// PackageDatas uses *this from its destructor; destruct it before we destruct anything it can depend on.
 	PackageDatas.Reset();
@@ -5616,20 +5617,6 @@ double UCookOnTheFlyServer::GetIdleTimeToGC() const
 	}
 }
 
-void UCookOnTheFlyServer::BeginDestroy()
-{
-	// BeginDestroy will be called for the CDO of UCookOnTheFlyServer and I shouldn't call anything in this case.
-	// So check if Initialize was called using PackageDatas.IsValid() and only call Shutdown in this case.
-	if (PackageDatas.IsValid())
-	{
-		UE::CookAssetRegistryAccessTracker::FCookAssetRegistryAccessTracker::Get().Shutdown();
-	}
-
-	ShutdownCookOnTheFly();
-
-	Super::BeginDestroy();
-}
-
 void UCookOnTheFlyServer::TickRequestManager()
 {
 	if (CookOnTheFlyRequestManager)
@@ -5981,10 +5968,10 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 		}
 	});
 
-	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddUObject(this, &UCookOnTheFlyServer::PreGarbageCollect);
-	FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UCookOnTheFlyServer::PostGarbageCollect);
+	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &UCookOnTheFlyServer::PreGarbageCollect);
+	FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &UCookOnTheFlyServer::PostGarbageCollect);
 
-	GetTargetPlatformManager()->GetOnTargetPlatformsInvalidatedDelegate().AddUObject(this, &UCookOnTheFlyServer::OnTargetPlatformsInvalidated);
+	GetTargetPlatformManager()->GetOnTargetPlatformsInvalidatedDelegate().AddRaw(this, &UCookOnTheFlyServer::OnTargetPlatformsInvalidated);
 
 	UE::CookAssetRegistryAccessTracker::FCookAssetRegistryAccessTracker::Get().Init();
 }
@@ -12891,7 +12878,7 @@ void UCookOnTheFlyServer::FinalizeCookImportsChecker(const ITargetPlatform* Targ
 void UCookOnTheFlyServer::RegisterCookByTheBookDelegates()
 {
 	UE_SCOPED_COOKTIMER(RecordCookByTheBookDelegates);
-	FCoreUObjectDelegates::PackageCreatedForLoad.AddUObject(this, &UCookOnTheFlyServer::MaybeMarkPackageAsAlreadyLoaded);
+	FCoreUObjectDelegates::PackageCreatedForLoad.AddRaw(this, &UCookOnTheFlyServer::MaybeMarkPackageAsAlreadyLoaded);
 }
 
 void UCookOnTheFlyServer::UnregisterCookByTheBookDelegates()
