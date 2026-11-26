@@ -92,12 +92,13 @@ namespace UE::CommonUI::Test::LiveRebuild
 
 	/** Replaces Widget as a compile does while its tree holds widgets: its inners are garbage and its tree is the new object's copy. */
 	template<typename WidgetType>
-	WidgetType* ReinstanceWithTree(WidgetType& Widget, UObject& Referencer)
+	WidgetType* ReinstanceWithTree(WidgetType& Widget, UObject& Referencer, TArray<TWeakObjectPtr<UWidgetTree>>& OutDetachedTrees)
 	{
 		WidgetType* NewWidget = NewObject<WidgetType>(Widget.GetOuter(), Widget.GetClass());
 		UEngine::CopyPropertiesForUnrelatedObjects(&Widget, NewWidget);
 		ForEachObjectWithOuter(&Widget, [](UObject* Inner) { Inner->MarkAsGarbage(); });
 		Widget.MarkAsGarbage();
+		OutDetachedTrees.Add(Widget.WidgetTree);
 		Widget.WidgetTree = NewObject<UWidgetTree>(NewWidget);
 		const TMap<UObject*, UObject*> Replacements{ { &Widget, NewWidget } };
 		FArchiveReplaceObjectRef<UObject>(&Referencer, Replacements);
@@ -107,13 +108,15 @@ namespace UE::CommonUI::Test::LiveRebuild
 
 	/** Replaces Widget as a blueprint compile does: its inners are garbage, its tree is a copy, and the new object gets BuildTree's class tree. */
 	template<typename WidgetType>
-	WidgetType* ReinstanceAsCompile(WidgetType& Widget, UObject& Referencer, TFunctionRef<void(UWidgetTree&)> BuildTree)
+	WidgetType* ReinstanceAsCompile(WidgetType& Widget, UObject& Referencer, TArray<TWeakObjectPtr<UWidgetTree>>& OutDetachedTrees,
+		TFunctionRef<void(UWidgetTree&)> BuildTree)
 	{
 		WidgetType* NewWidget = NewObject<WidgetType>(Widget.GetOuter(), Widget.GetClass());
 		UEngine::CopyPropertiesForUnrelatedObjects(&Widget, NewWidget);
 		UWidgetTree* TreeCopy = DuplicateObject(Widget.WidgetTree.Get(), NewWidget);
 		ForEachObjectWithOuter(&Widget, [](UObject* Inner) { Inner->MarkAsGarbage(); });
 		Widget.MarkAsGarbage();
+		OutDetachedTrees.Add(Widget.WidgetTree);
 		Widget.WidgetTree = TreeCopy;
 		NewWidget->WidgetTree = NewObject<UWidgetTree>(NewWidget, NAME_None, RF_Transient);
 		BuildTree(*NewWidget->WidgetTree);
@@ -219,6 +222,11 @@ BEGIN_DEFINE_SPEC(FCommonActivatableWidgetLiveRebuildSpec, "CommonUI.Activatable
 	TSharedPtr<SWidget> HostSlate;
 	UCommonActivatableWidget* Pushed = nullptr;
 	UE::CommonUI::Test::LiveRebuild::FEventCounter Events;
+
+	/** Trees the compile helpers took from replaced widgets; their panels keep the replaced widgets' Slate until AfterEach releases it. */
+	TArray<TWeakObjectPtr<UWidgetTree>> DetachedTrees;
+
+	bool bWasGarbageEliminationEnabled = false;
 
 	UCommonActivatableWidget* Push()
 	{
@@ -361,6 +369,10 @@ void FCommonActivatableWidgetLiveRebuildSpec::Define()
 
 	BeforeEach([this]()
 	{
+		// Garbage elimination clears Slate references to garbage widgets, which keep the world in projects that turn it off
+		bWasGarbageEliminationEnabled = UObjectBaseUtility::IsGarbageEliminationEnabled();
+		UObjectBaseUtility::ForceSetGarbageEliminationEnabledForTest(false);
+
 		const FName WorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("CommonUILiveRebuildWorld"));
 		World = UWorld::CreateWorld(EWorldType::PIE, false, WorldName);
 		World->SetShouldTick(false);
@@ -388,12 +400,25 @@ void FCommonActivatableWidgetLiveRebuildSpec::Define()
 		}
 		ConcreteClasses.Reset();
 		HostSlate.Reset();
+		for (const TWeakObjectPtr<UWidgetTree>& DetachedTree : DetachedTrees)
+		{
+			const UWidgetTree* Tree = DetachedTree.Get(true);
+			if (Tree && Tree->RootWidget)
+			{
+				Tree->RootWidget->ReleaseSlateResources(true);
+			}
+		}
+		DetachedTrees.Reset();
 		FTSTicker::GetCoreTicker().Tick(0.0f);
 		Stack = nullptr;
 		Pushed = nullptr;
+		const TWeakObjectPtr<UWorld> WeakWorld(World);
 		GEngine->DestroyWorldContext(World);
 		World->DestroyWorld(false);
 		World = nullptr;
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		TestNull(TEXT("the test world after garbage collection"), WeakWorld.Get(true));
+		UObjectBaseUtility::ForceSetGarbageEliminationEnabledForTest(bWasGarbageEliminationEnabled);
 	});
 
 	It("keeps a pushed widget active on the stack through a structural rebuild without an activation event", [this]()
@@ -675,7 +700,7 @@ void FCommonActivatableWidgetLiveRebuildSpec::Define()
 			TestTrue(TEXT("setup: the pushed widget's node has the nested widget's node as its child"), Before.Num() == 2
 				&& Before[0].Key == Pushed->GetName() && Before[1].Key == NestedChild->GetName() && Before[1].Value == 0);
 
-			UCommonActivatableWidget* NewWidget = ReinstanceWithTree(*Pushed, *Stack);
+			UCommonActivatableWidget* NewWidget = ReinstanceWithTree(*Pushed, *Stack, DetachedTrees);
 			TestTrue(TEXT("the reinstanced widget's node has no child left of the replaced widget"),
 				TreeNodes().Num() == 1 && TreeNodes()[0].Key == NewWidget->GetName());
 
@@ -742,7 +767,7 @@ void FCommonActivatableWidgetLiveRebuildSpec::Define()
 			FTSTicker::GetCoreTicker().Tick(0.0f);
 			TestNestedLeaf(*Pushed, NestedChild);
 
-			UCommonActivatableWidget* NewWidget = ReinstanceAsCompile(*Pushed, *Stack, BuildNestedRootTree);
+			UCommonActivatableWidget* NewWidget = ReinstanceAsCompile(*Pushed, *Stack, DetachedTrees, BuildNestedRootTree);
 			FTSTicker::GetCoreTicker().Tick(0.0f);
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 			FTSTicker::GetCoreTicker().Tick(0.0f);
@@ -773,7 +798,7 @@ void FCommonActivatableWidgetLiveRebuildSpec::Define()
 				++Updates;
 				UpdatesInActiveRoot += Router->IsWidgetInActiveRoot(Stack->GetActiveWidget()) ? 1 : 0;
 			});
-			UCommonActivatableWidget* NewWidget = ReinstanceAsCompile(*Pushed, *Stack, [](UWidgetTree&) {});
+			UCommonActivatableWidget* NewWidget = ReinstanceAsCompile(*Pushed, *Stack, DetachedTrees, [](UWidgetTree&) {});
 			Router->OnBoundActionsUpdated().Remove(Listener);
 			TestTrue(TEXT("bound action listeners during the compile find the reinstanced widget in the active root"),
 				Updates > 0 && UpdatesInActiveRoot == Updates);
@@ -1259,7 +1284,7 @@ void FCommonActivatableWidgetLiveRebuildSpec::Define()
 			}
 			OldNested->ActivateWidget();
 
-			UCommonActivatableWidget* NewWidget = ReinstanceAsCompile(*Pushed, *Stack, BuildNestedRootTree);
+			UCommonActivatableWidget* NewWidget = ReinstanceAsCompile(*Pushed, *Stack, DetachedTrees, BuildNestedRootTree);
 			const UCommonActivatableWidget* NewNested = NewWidget->WidgetTree->FindWidget<UCommonActivatableWidget>(TEXT("Nested"));
 
 			TestFalse(TEXT("the replaced nested widget's activation is undone"), OldNested->IsActivated());
@@ -1268,7 +1293,7 @@ void FCommonActivatableWidgetLiveRebuildSpec::Define()
 
 		It("activates again an active widget nested in a plain user widget of the reinstanced widget", [this]()
 		{
-			UCommonActivatableWidget* Compiled = ReinstanceAsCompile(*Pushed, *Stack, BuildNestedInUserWidgetTree);
+			UCommonActivatableWidget* Compiled = ReinstanceAsCompile(*Pushed, *Stack, DetachedTrees, BuildNestedInUserWidgetTree);
 			UCommonActivatableWidget* OldNested = FindNestedInUserWidget(*Compiled);
 			if (!TestNotNull(TEXT("setup: the widget nested in the plain user widget"), OldNested))
 			{
@@ -1276,7 +1301,7 @@ void FCommonActivatableWidgetLiveRebuildSpec::Define()
 			}
 			OldNested->ActivateWidget();
 
-			UCommonActivatableWidget* NewWidget = ReinstanceAsCompile(*Compiled, *Stack, BuildNestedInUserWidgetTree);
+			UCommonActivatableWidget* NewWidget = ReinstanceAsCompile(*Compiled, *Stack, DetachedTrees, BuildNestedInUserWidgetTree);
 			const UCommonActivatableWidget* NewNested = FindNestedInUserWidget(*NewWidget);
 
 			TestTrue(TEXT("the rebuilt nested widget is drawn and active"), NewNested && GetHost(*NewNested).IsValid() && NewNested->IsActivated());
