@@ -87,6 +87,11 @@ SUAFBrowser::~SUAFBrowser()
 	{
 		UAFSettings->OnBrowserHiddenColumnsChanged.RemoveAll(this);
 	}
+
+	if (UUAFEditorProjectSettings* ProjectSettings = GetMutableDefault<UUAFEditorProjectSettings>())
+	{
+		ProjectSettings->OnSettingChanged().RemoveAll(this);
+	}
 }
 
 void SUAFBrowser::Construct(const FArguments& InArgs, const TSharedPtr<UE::Workspace::IWorkspaceEditor>& InHostingApp, ETabState::Type InTabState)
@@ -341,6 +346,11 @@ void SUAFBrowser::Construct(const FArguments& InArgs, const TSharedPtr<UE::Works
 		UAFSettings->OnBrowserHiddenColumnsChanged.AddSP(this, &SUAFBrowser::OnExternalColumnVisibilityChanged);
 	}
 
+	if (UUAFEditorProjectSettings* ProjectSettings = GetMutableDefault<UUAFEditorProjectSettings>())
+	{
+		ProjectSettings->OnSettingChanged().AddSP(this, &SUAFBrowser::OnProjectSettingChanged);
+	}
+
 	FMargin DrawerPadding = TabState == ETabState::SidebarTab || TabState == ETabState::StatusbarTab
 		? 4.0f
 		: 0.0f;
@@ -353,6 +363,7 @@ void SUAFBrowser::Construct(const FArguments& InArgs, const TSharedPtr<UE::Works
 		[
 			SNew(SOverlay)
 			+SOverlay::Slot()
+			.Expose(MainBrowserContentsSlot)
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			.Padding(DrawerPadding)
@@ -685,6 +696,24 @@ void SUAFBrowser::OnExternalColumnVisibilityChanged(const TArray<FString>& Hidde
 {
 	// Read from .ini
 	LoadAssetViewSettingsDelegate.ExecuteIfBound();
+}
+
+void SUAFBrowser::OnProjectSettingChanged(UObject* InSettings, FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	// Ensure browser configuration is refreshed with project setting changes
+	if (MainBrowserContentsSlot && InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UUAFEditorProjectSettings, UAFBrowserCategoryConfiguration))
+	{
+		TaggedAssetBrowser.Reset();
+		SuggestionStrip.Reset();
+		AddImportButtonContainer.Reset();
+		CurrentActiveSection.Reset();
+		PluginFilters.Reset();
+		WeakSearchBox.Reset();
+		SaveAssetViewSettingsDelegate.Unbind();
+		LoadAssetViewSettingsDelegate.Unbind();
+		AssetPreviewWidgetWeak = nullptr;
+		MainBrowserContentsSlot->AttachWidget(Construct_GetMainBrowserContents());
+	}
 }
 
 void SUAFBrowser::OnActiveSectionChanged(const UTaggedAssetBrowserSection* NewSection)
