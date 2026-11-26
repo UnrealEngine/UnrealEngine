@@ -3,6 +3,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AnimGenOfflineControlRigAuthoring.h"
+#include "AnimationRuntime.h"
+#include "BoneContainer.h"
+#include "Animation/BoneReference.h"
+#include "Animation/NodeMappingContainer.h"
+#include "Tools/ControlRigHierarchyMappings.h"
 #include "AnimGenOfflineGeneratorTrackEditor.h"
 #include "ControlRigSequencerEditorLibrary.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -28,6 +33,7 @@
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
+#include "AnimGenOfflineControlRigPoseFit.h"
 #include "AnimGenOfflineControlRigPoseImport.h"
 #include "AnimGenOfflineCharacterRigSelection.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -64,10 +70,12 @@
 #include "Editor/TransBuffer.h"
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
+#include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "ISequencer.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopedCVar.h"
 #include "MovieSceneBinding.h"
 #include "LevelSequence.h"
 #include "Misc/AutomationTest.h"
@@ -3342,68 +3350,771 @@ bool FAnimGenOfflinePoseImportReferenceSpaceTest::RunTest(const FString& Paramet
 	return true;
 }
 
-// 1. Enable all limb IK switches on the shipped Mannequin rig, configure pose import, and verify that the switches select FK.
-// 2. Repeat with matching control names on an unrelated rig and verify that its switches remain unchanged.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineMannequinPoseImportTest, "Animation.AnimGenOffline.Core.ControlRig.MannequinPoseImportModes",
+// 1. Load CR_Mannequin_Body with the Manny mesh and CR_Biped with the UEFN Mannequin mesh, two rigs with limb FK and IK modes.
+// 2. Build a pose with lowered clavicles, bent and twisted arms and legs, and a bent spine from each reference pose.
+// 3. Run every rig twice, once from its default control values and once with every bool control inverted, initial values included.
+//    Expect the rig to have bool controls to invert. Each run starts from an empty fit of its own, so nothing an earlier import
+//    learned about the rig carries over.
+// 4. Import the reference pose, reset the bones to the reference pose and evaluate the rig, as the mesh does in edit mode.
+//    Expect every checked bone in the mesh and in the rig hierarchy. The error of each checked bone is the floor of the rig, such
+//    as a calf the rig aims at the foot instead of following it.
+//    Expect every floor within 0.1 cm and 1 degree, and the inverted initial bool values to survive the construction.
+// 5. Import the bent pose the same way, and expect the solved spine, clavicle, arm, hand, leg and foot bones to land on the pose
+//    within 0.1 cm and 0.2 degrees of the floor of the rig.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflinePoseImportFitTest, "Animation.AnimGenOffline.Core.ControlRig.PoseImportFit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FAnimGenOfflineMannequinPoseImportTest::RunTest(const FString& Parameters)
+bool FAnimGenOfflinePoseImportFitTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::AnimGenOffline;
+	struct FRigFixture
+	{
+		const TCHAR* MeshPath;
+		const TCHAR* RigPath;
+	};
+	const FRigFixture Fixtures[] =
+	{
+		{Tests::TestAssetPaths::MannyMesh, Tests::TestAssetPaths::MannequinBodyControlRig},
+		{Tests::TestAssetPaths::UEFNMannequinMesh, Tests::TestAssetPaths::BipedControlRig}
+	};
+	struct FBoneBend
+	{
+		const TCHAR* BoneName;
+		FVector Axis;
+		double Degrees;
+	};
+	const FBoneBend Bends[] =
+	{
+		{TEXT("spine_02"), FVector::RightVector, 12.0},
+		{TEXT("clavicle_l"), FVector::ForwardVector, -18.0},
+		{TEXT("clavicle_r"), FVector::ForwardVector, 18.0},
+		{TEXT("upperarm_l"), FVector(0.3, 0.2, 1.0), 35.0},
+		{TEXT("upperarm_r"), FVector(-0.3, 0.2, 1.0), -35.0},
+		{TEXT("lowerarm_l"), FVector::UpVector, 45.0},
+		{TEXT("lowerarm_r"), FVector::UpVector, -40.0},
+		{TEXT("hand_l"), FVector::ForwardVector, 25.0},
+		{TEXT("hand_r"), FVector::ForwardVector, -20.0},
+		{TEXT("thigh_l"), FVector(0.1, 0.0, 1.0), 25.0},
+		{TEXT("thigh_r"), FVector(-0.1, 0.0, 1.0), -15.0},
+		{TEXT("calf_l"), FVector::UpVector, -35.0},
+		{TEXT("calf_r"), FVector::UpVector, -20.0},
+		{TEXT("foot_l"), FVector::RightVector, 15.0}
+	};
+	const TCHAR* const CheckedBoneNames[] =
+	{
+		TEXT("pelvis"), TEXT("spine_02"), TEXT("spine_05"), TEXT("head"), TEXT("clavicle_l"), TEXT("clavicle_r"), TEXT("upperarm_l"),
+		TEXT("upperarm_r"), TEXT("lowerarm_l"), TEXT("lowerarm_r"), TEXT("hand_l"), TEXT("hand_r"), TEXT("thigh_l"), TEXT("thigh_r"),
+		TEXT("calf_l"), TEXT("calf_r"), TEXT("foot_l"), TEXT("foot_r")
+	};
+	const int32 NumCheckedBones = UE_ARRAY_COUNT(CheckedBoneNames);
+	for (const FRigFixture& Fixture : Fixtures)
+	{
+		TStrongObjectPtr<USkeletalMesh> Mesh(LoadObject<USkeletalMesh>(nullptr, Fixture.MeshPath));
+		const FControlRigAssetStrongReference Reference(FSoftObjectPath(Fixture.RigPath).TryLoad());
+		if (!TestTrue(FString::Printf(TEXT("%s and its mesh load"), Fixture.RigPath), Mesh.IsValid() && Reference.IsValid()) || !Mesh)
+		{
+			return false;
+		}
+		const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+		TArray<FTransform> ReferencePose = Skeleton.GetRefBonePose();
+		TArray<FTransform> Pose = ReferencePose;
+		for (const FBoneBend& Bend : Bends)
+		{
+			const int32 BoneIndex = Skeleton.FindBoneIndex(Bend.BoneName);
+			if (!TestTrue(FString::Printf(TEXT("%s has bone %s"), Fixture.MeshPath, Bend.BoneName), BoneIndex != INDEX_NONE))
+			{
+				return false;
+			}
+			Pose[BoneIndex].ConcatenateRotation(FQuat(Bend.Axis.GetSafeNormal(), FMath::DegreesToRadians(Bend.Degrees)));
+		}
+		for (int32 BoneIndex = 1; BoneIndex < Pose.Num(); ++BoneIndex)
+		{
+			ReferencePose[BoneIndex] = ReferencePose[BoneIndex] * ReferencePose[Skeleton.GetParentIndex(BoneIndex)];
+			Pose[BoneIndex] = Pose[BoneIndex] * Pose[Skeleton.GetParentIndex(BoneIndex)];
+		}
+		for (const bool bInvertBools : {false, true})
+		{
+			TStrongObjectPtr<UControlRig> Rig(Reference.CreateInstance(GetTransientPackage()));
+			if (!Rig)
+			{
+				AddError(FString::Printf(TEXT("%s requires a Control Rig instance"), Fixture.RigPath));
+				return false;
+			}
+			Rig->Initialize();
+			Rig->Evaluate_AnyThread();
+			URigHierarchy* Hierarchy = Rig->GetHierarchy();
+			if (!Hierarchy)
+			{
+				AddError(FString::Printf(TEXT("%s requires an initialized hierarchy"), Fixture.RigPath));
+				return false;
+			}
+			URigHierarchy& RigHierarchy = *Hierarchy;
+			TMap<FName, bool> InvertedInitialValues;
+			if (bInvertBools)
+			{
+				for (FRigControlElement* Control : RigHierarchy.GetControlElements())
+				{
+					if (Control && RigHierarchy.GetControlSettingsTopology(Control).ControlType == ERigControlType::Bool)
+					{
+						// The import runs construction, which resets the controls to their initial values, so both values flip.
+						const bool bValue = RigHierarchy.GetControlValue(Control, ERigControlValueType::Current).Get<bool>();
+						RigHierarchy.SetControlValue(Control, FRigControlValue::Make<bool>(!bValue), ERigControlValueType::Initial);
+						RigHierarchy.SetControlValue(Control, FRigControlValue::Make<bool>(!bValue), ERigControlValueType::Current);
+						InvertedInitialValues.Add(Control->GetFName(), !bValue);
+					}
+				}
+				TestTrue(FString::Printf(TEXT("%s has bool controls to invert"), Fixture.RigPath), !InvertedInitialValues.IsEmpty());
+			}
+			// Imports a pose, solves it from the reference pose like Sequencer, and reads the position and rotation error per checked bone.
+			FControlRigPoseFit PoseFit;
+			const auto ImportAndMeasure = [this, &Fixture, &Rig, &Mesh, &RigHierarchy, &Skeleton, &CheckedBoneNames, NumCheckedBones, &PoseFit](
+				TConstArrayView<FTransform> TargetPose, TArray<FVector2D>& OutErrors)
+			{
+				OutErrors.Init(FVector2D(-1.0, -1.0), NumCheckedBones);
+				FText Error;
+				if (!TestTrue(FString::Printf(TEXT("%s imports the pose"), Fixture.RigPath), ApplyControlRigPose(*Rig, *Mesh, TargetPose, Error, nullptr, &PoseFit)))
+				{
+					AddError(Error.ToString());
+					return false;
+				}
+				RigHierarchy.ResetPoseToInitial(ERigElementType::Bone);
+				Rig->Evaluate_AnyThread();
+				for (int32 CheckedIndex = 0; CheckedIndex < NumCheckedBones; ++CheckedIndex)
+				{
+					const int32 BoneIndex = Skeleton.FindBoneIndex(CheckedBoneNames[CheckedIndex]);
+					const FRigElementKey BoneKey(CheckedBoneNames[CheckedIndex], ERigElementType::Bone);
+					if (!TestTrue(FString::Printf(TEXT("%s and its mesh have bone %s"), Fixture.RigPath, CheckedBoneNames[CheckedIndex]),
+						BoneIndex != INDEX_NONE && RigHierarchy.Contains(BoneKey)))
+					{
+						continue;
+					}
+					const FTransform Solved = RigHierarchy.GetGlobalTransform(BoneKey);
+					OutErrors[CheckedIndex].X = FVector::Dist(Solved.GetTranslation(), TargetPose[BoneIndex].GetTranslation());
+					OutErrors[CheckedIndex].Y = FMath::RadiansToDegrees(Solved.GetRotation().AngularDistance(TargetPose[BoneIndex].GetRotation()));
+				}
+				return true;
+			};
+			TArray<FVector2D> FloorErrors;
+			TArray<FVector2D> PoseErrors;
+			if (!ImportAndMeasure(ReferencePose, FloorErrors))
+			{
+				return false;
+			}
+			int32 NumInvertedInitialValues = 0;
+			for (const TPair<FName, bool>& InvertedValue : InvertedInitialValues)
+			{
+				const FRigControlElement* Control = Rig->FindControl(InvertedValue.Key);
+				NumInvertedInitialValues += Control && RigHierarchy.GetControlValue(Control->GetKey(), ERigControlValueType::Initial).Get<bool>() == InvertedValue.Value ? 1 : 0;
+			}
+			TestEqual(FString::Printf(TEXT("%s keeps the inverted initial bool values through construction"), Fixture.RigPath),
+				NumInvertedInitialValues, InvertedInitialValues.Num());
+			if (!ImportAndMeasure(Pose, PoseErrors))
+			{
+				return false;
+			}
+			for (int32 CheckedIndex = 0; CheckedIndex < NumCheckedBones; ++CheckedIndex)
+			{
+				if (PoseErrors[CheckedIndex].X < 0.0)
+				{
+					continue;
+				}
+				TestTrue(FString::Printf(TEXT("%s %s reproduces the reference pose closely (%.4f cm, %.4f degrees, inverted bools %d)"),
+					Fixture.RigPath, CheckedBoneNames[CheckedIndex], FloorErrors[CheckedIndex].X, FloorErrors[CheckedIndex].Y, bInvertBools ? 1 : 0),
+					FloorErrors[CheckedIndex].X <= 0.1 && FloorErrors[CheckedIndex].Y <= 1.0);
+				TestTrue(FString::Printf(TEXT("%s %s lands on the pose (%.4f cm, %.4f degrees, floor %.4f cm, %.4f degrees, inverted bools %d)"),
+					Fixture.RigPath, CheckedBoneNames[CheckedIndex], PoseErrors[CheckedIndex].X, PoseErrors[CheckedIndex].Y,
+					FloorErrors[CheckedIndex].X, FloorErrors[CheckedIndex].Y, bInvertBools ? 1 : 0),
+					PoseErrors[CheckedIndex].X <= FloorErrors[CheckedIndex].X + 0.1 && PoseErrors[CheckedIndex].Y <= FloorErrors[CheckedIndex].Y + 0.2);
+			}
+		}
+	}
+	return true;
+}
+
+// 1. Load CR_Mannequin_Body with the Manny mesh and build a pose with a bent spine, arms and legs from the reference pose.
+// 2. Create a rig, read the values of the bool and enum controls the fit searches, and import the pose with an empty fit of
+//    its own. Expect the fit to hold modes, to record fewer modes than the rig has such controls, to record the state of
+//    every such control, and each mode it records to differ from the value the rig had before the import, since a discrete
+//    control the fit did not move is not its choice. Whether the fit moves any control depends on the rig, so the test does
+//    not require a recorded mode.
+// 3. Invert each searched bool control the fit does not record, current and initial value, as Sequencer gives a rig another
+//    key at another frame. Evaluate the rig and leave out the controls its forward solve writes back. Import the pose again
+//    with the same fit. Expect the rig to have such controls, each of them to keep its inverted value unless the fit now
+//    records it with the value the rig holds, at least one of them to keep its inverted value, and the recorded state of
+//    each to be the value the rig holds after the import, since the fit searched again for the new state.
+// 4. Create a second rig and give it a fit as a search cut short by its budget leaves it, with modes, the current state of
+//    the rig and a residual no pose reaches, but without probed followers. Fit the pose into the rig with every bone
+//    measured. Expect a single backward solve, so the fit took the state as known and ran no mode search, the fit to have
+//    probed followers, unless the pose already lands within 0.011 cm so that nothing needs a correction, and a probe to
+//    find at least one follower in the rig.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflinePoseImportFitCacheTest, "Animation.AnimGenOffline.Core.ControlRig.PoseImportFitCache",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflinePoseImportFitCacheTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	TStrongObjectPtr<USkeletalMesh> Mesh(LoadObject<USkeletalMesh>(nullptr, Tests::TestAssetPaths::MannyMesh));
 	const FControlRigAssetStrongReference Reference(FSoftObjectPath(Tests::TestAssetPaths::MannequinBodyControlRig).TryLoad());
-	if (!TestTrue(TEXT("Mannequin rig asset loads"), Reference.IsValid()))
+	if (!TestTrue(TEXT("The Manny mesh and its body rig load"), Mesh.IsValid() && Reference.IsValid()) || !Mesh)
+	{
+		return false;
+	}
+	struct FBoneBend
+	{
+		const TCHAR* BoneName;
+		FVector Axis;
+		double Degrees;
+	};
+	const FBoneBend Bends[] =
+	{
+		{TEXT("spine_02"), FVector::RightVector, 12.0},
+		{TEXT("upperarm_l"), FVector(0.3, 0.2, 1.0), 35.0},
+		{TEXT("lowerarm_l"), FVector::UpVector, 45.0},
+		{TEXT("lowerarm_r"), FVector::UpVector, -40.0},
+		{TEXT("thigh_l"), FVector(0.1, 0.0, 1.0), 25.0},
+		{TEXT("calf_l"), FVector::UpVector, -35.0},
+		{TEXT("calf_r"), FVector::UpVector, -20.0}
+	};
+	const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+	const int32 NumBones = Skeleton.GetNum();
+	TArray<FTransform> Pose = Skeleton.GetRefBonePose();
+	if (!TestTrue(TEXT("The mesh has bones"), NumBones > 0 && Pose.Num() == NumBones))
+	{
+		return false;
+	}
+	for (const FBoneBend& Bend : Bends)
+	{
+		const int32 BoneIndex = Skeleton.FindBoneIndex(Bend.BoneName);
+		if (!TestTrue(FString::Printf(TEXT("The mesh has bone %s"), Bend.BoneName), BoneIndex != INDEX_NONE))
+		{
+			return false;
+		}
+		Pose[BoneIndex].ConcatenateRotation(FQuat(Bend.Axis.GetSafeNormal(), FMath::DegreesToRadians(Bend.Degrees)));
+	}
+	for (int32 BoneIndex = 1; BoneIndex < NumBones; ++BoneIndex)
+	{
+		Pose[BoneIndex] = Pose[BoneIndex] * Pose[Skeleton.GetParentIndex(BoneIndex)];
+	}
+
+	TStrongObjectPtr<UControlRig> Rig(Reference.CreateInstance(GetTransientPackage()));
+	if (!Rig)
+	{
+		AddError(TEXT("The fit cache test requires a Control Rig instance"));
+		return false;
+	}
+	Rig->Initialize();
+	Rig->Evaluate_AnyThread();
+	URigHierarchy* Hierarchy = Rig->GetHierarchy();
+	if (!Hierarchy)
+	{
+		AddError(TEXT("The fit cache test requires a rig hierarchy"));
+		return false;
+	}
+	const auto IsSameDiscreteValue = [Hierarchy](const FRigControlElement& Control, const FRigControlValue& First, const FRigControlValue& Second)
+	{
+		return Hierarchy->GetControlSettingsTopology(&Control).ControlType == ERigControlType::Bool ? First.Get<bool>() == Second.Get<bool>()
+			: First.Get<int32>() == Second.Get<int32>();
+	};
+
+	// The discrete controls the fit searches, an animated bool or an animated integer with an enum.
+	const auto IsFittedDiscreteControl = [](const FControlSettingsTopology& Settings)
+	{
+		return !Settings.bIsTransientControl && (Settings.AnimationType == ERigControlAnimationType::AnimationControl ||
+			Settings.AnimationType == ERigControlAnimationType::AnimationChannel) && (Settings.ControlType == ERigControlType::Bool ||
+			(Settings.ControlType == ERigControlType::Integer && Settings.ControlEnum != nullptr));
+	};
+	TMap<FName, FRigControlValue> ValuesBeforeImport;
+	for (const FRigControlElement* Control : Hierarchy->GetControlElements())
+	{
+		if (Control != nullptr && IsFittedDiscreteControl(Hierarchy->GetControlSettingsTopology(Control)))
+		{
+			ValuesBeforeImport.Add(Control->GetFName(), Hierarchy->GetControlValue(Control->GetKey(), ERigControlValueType::Current));
+		}
+	}
+	FControlRigPoseFit Fit;
+	FText Error;
+	if (!TestTrue(TEXT("The first import succeeds"), ApplyControlRigPose(*Rig, *Mesh, Pose, Error, nullptr, &Fit)))
+	{
+		AddError(Error.ToString());
+		return false;
+	}
+	TestTrue(TEXT("The first import leaves modes in the fit"), Fit.bHasModes);
+	TestTrue(FString::Printf(TEXT("The fit records fewer modes (%d) than the rig has discrete controls (%d)"), Fit.Modes.Num(), ValuesBeforeImport.Num()),
+		!ValuesBeforeImport.IsEmpty() && Fit.Modes.Num() < ValuesBeforeImport.Num());
+	TestEqual(TEXT("The fit records the state of every discrete control"), Fit.DiscreteState.Num(), ValuesBeforeImport.Num());
+	for (const FControlRigPoseFitMode& Mode : Fit.Modes)
+	{
+		const FRigControlElement* Control = Rig->FindControl(Mode.ControlName);
+		const FRigControlValue* ValueBeforeImport = ValuesBeforeImport.Find(Mode.ControlName);
+		if (!TestTrue(FString::Printf(TEXT("Mode %s names a discrete control of the rig"), *Mode.ControlName.ToString()),
+			Control != nullptr && ValueBeforeImport != nullptr) || !Control || !ValueBeforeImport)
+		{
+			continue;
+		}
+		TestFalse(FString::Printf(TEXT("The fit records mode %s since it moved the control"), *Mode.ControlName.ToString()),
+			IsSameDiscreteValue(*Control, Mode.Value, *ValueBeforeImport));
+	}
+
+	// Sequencer can give the rig other values at another frame for every bool control the fit did not choose.
+	TMap<FName, bool> InvertedValues;
+	for (FRigControlElement* Control : Hierarchy->GetControlElements())
+	{
+		if (Control == nullptr)
+		{
+			continue;
+		}
+		const FControlSettingsTopology& Settings = Hierarchy->GetControlSettingsTopology(Control);
+		if (Settings.ControlType != ERigControlType::Bool || !IsFittedDiscreteControl(Settings))
+		{
+			continue;
+		}
+		const FName ControlName = Control->GetFName();
+		if (Fit.Modes.ContainsByPredicate([ControlName](const FControlRigPoseFitMode& Mode) { return Mode.ControlName == ControlName; }))
+		{
+			continue;
+		}
+		const bool bInverted = !Hierarchy->GetControlValue(Control, ERigControlValueType::Current).Get<bool>();
+		Hierarchy->SetControlValue(Control, FRigControlValue::Make<bool>(bInverted), ERigControlValueType::Initial);
+		Hierarchy->SetControlValue(Control, FRigControlValue::Make<bool>(bInverted), ERigControlValueType::Current);
+		InvertedValues.Add(ControlName, bInverted);
+	}
+
+	// A bool control the forward solve writes itself is the rig's choice and not a value Sequencer gives, so it is not checked.
+	Rig->Evaluate_AnyThread();
+	for (auto InvertedIterator = InvertedValues.CreateIterator(); InvertedIterator; ++InvertedIterator)
+	{
+		const FRigControlElement* Control = Rig->FindControl(InvertedIterator.Key());
+		if (Control == nullptr || Hierarchy->GetControlValue(Control->GetKey(), ERigControlValueType::Current).Get<bool>() != InvertedIterator.Value())
+		{
+			InvertedIterator.RemoveCurrent();
+		}
+	}
+	TestTrue(TEXT("The rig has bool controls the fit does not record and the forward solve does not write"), !InvertedValues.IsEmpty());
+	if (!TestTrue(TEXT("The second import succeeds"), ApplyControlRigPose(*Rig, *Mesh, Pose, Error, nullptr, &Fit)))
+	{
+		AddError(Error.ToString());
+		return false;
+	}
+	int32 NumKeptValues = 0;
+	for (const TPair<FName, bool>& InvertedValue : InvertedValues)
+	{
+		const FName ControlName = InvertedValue.Key;
+		const FRigControlElement* Control = Rig->FindControl(ControlName);
+		if (!TestTrue(FString::Printf(TEXT("The rig keeps control %s"), *ControlName.ToString()), Control != nullptr) || !Control)
+		{
+			continue;
+		}
+		const bool bValue = Hierarchy->GetControlValue(Control->GetKey(), ERigControlValueType::Current).Get<bool>();
+		const FControlRigPoseFitMode* Mode = Fit.Modes.FindByPredicate([ControlName](const FControlRigPoseFitMode& Candidate) { return Candidate.ControlName == ControlName; });
+		NumKeptValues += bValue == InvertedValue.Value ? 1 : 0;
+		TestTrue(FString::Printf(TEXT("%s keeps the value the rig was given unless the fit chooses another"), *ControlName.ToString()),
+			bValue == InvertedValue.Value || (Mode != nullptr && Mode->Value.Get<bool>() == bValue));
+	}
+	TestTrue(FString::Printf(TEXT("Some inverted controls keep the value the rig was given (%d of %d)"), NumKeptValues, InvertedValues.Num()),
+		NumKeptValues > 0);
+	for (const TPair<FName, bool>& InvertedValue : InvertedValues)
+	{
+		const FName ControlName = InvertedValue.Key;
+		const FRigControlElement* Control = Rig->FindControl(ControlName);
+		const FControlRigPoseFitMode* State = Fit.DiscreteState.FindByPredicate([ControlName](const FControlRigPoseFitMode& Candidate) { return Candidate.ControlName == ControlName; });
+		if (!TestTrue(FString::Printf(TEXT("The recorded state lists control %s"), *ControlName.ToString()), Control != nullptr && State != nullptr) ||
+			!Control || !State)
+		{
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("The fit records the value %s holds after the import"), *ControlName.ToString()),
+			IsSameDiscreteValue(*Control, State->Value, Hierarchy->GetControlValue(Control->GetKey(), ERigControlValueType::Current)));
+	}
+
+	TStrongObjectPtr<UControlRig> CutShortRig(Reference.CreateInstance(GetTransientPackage()));
+	if (!CutShortRig)
+	{
+		AddError(TEXT("The fit cache test requires a second Control Rig instance"));
+		return false;
+	}
+	CutShortRig->Initialize();
+	CutShortRig->Evaluate_AnyThread();
+	URigHierarchy* CutShortHierarchy = CutShortRig->GetHierarchy();
+	if (!CutShortHierarchy)
+	{
+		AddError(TEXT("The fit cache test requires a second rig hierarchy"));
+		return false;
+	}
+	TArray<FControlRigPoseFitBone> FitBones;
+	FitBones.Reserve(NumBones);
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		const int32 RigBoneIndex = CutShortHierarchy->GetIndex(FRigElementKey(Skeleton.GetBoneName(BoneIndex), ERigElementType::Bone));
+		if (RigBoneIndex == INDEX_NONE)
+		{
+			continue;
+		}
+		const int32 ParentIndex = Skeleton.GetParentIndex(BoneIndex);
+		const FTransform LocalTransform = ParentIndex == INDEX_NONE ? Pose[BoneIndex] : Pose[BoneIndex].GetRelativeTransform(Pose[ParentIndex]);
+		FitBones.Add({RigBoneIndex, LocalTransform, Pose[BoneIndex], true});
+	}
+	if (!TestTrue(TEXT("The rig has bones of the mesh"), !FitBones.IsEmpty()))
+	{
+		return false;
+	}
+	FControlRigPoseFit CutShortFit;
+	CutShortFit.bHasModes = true;
+	CutShortFit.Residual = 1.0e6;
+	for (const FRigControlElement* Control : CutShortHierarchy->GetControlElements())
+	{
+		if (Control != nullptr && IsFittedDiscreteControl(CutShortHierarchy->GetControlSettingsTopology(Control)))
+		{
+			CutShortFit.DiscreteState.Add({Control->GetFName(), CutShortHierarchy->GetControlValue(Control->GetKey(), ERigControlValueType::Current)});
+		}
+	}
+	const FControlRigPoseFitResult CutShortResult = FitControlRigPose(*CutShortRig, *CutShortHierarchy, FitBones, CutShortFit);
+	TestEqual(TEXT("The fit takes the seeded state as known and runs no mode search"), CutShortResult.NumBackwardSolves, 1);
+	TestTrue(FString::Printf(TEXT("An import after a fit cut short by its budget probes the followers (%.4f cm)"), CutShortResult.MaxError),
+		CutShortFit.bFollowersProbed || CutShortResult.MaxError <= 0.011);
+	TestTrue(TEXT("The probe finds followers in the rig"), !CutShortFit.bFollowersProbed || !CutShortFit.Followers.IsEmpty());
+	return true;
+}
+
+// 1. Create a CR_Biped rig, which is built on the UEFN Mannequin, and bind it to a component with the Manny mesh.
+// 2. Initialize the rig the way Sequencer does when its track starts to evaluate.
+// 3. Call UseBoundMeshRestPose and expect it to act, and the rest transforms of the clavicle, neck and upper arm controls to sit
+//    on the rest transforms of their Manny bones within 0.1 cm.
+// 4. Call it again and expect it to do nothing, since the rig was not initialized in between.
+// 5. Initialize and evaluate the rig again, since a rig reports its initialization when it next evaluates, and expect the
+//    next call to act again. An unbound rig and an FK rig are left alone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineBoundMeshRestPoseTest, "Animation.AnimGenOffline.Core.ControlRig.BoundMeshRestPose",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflineBoundMeshRestPoseTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	TStrongObjectPtr<USkeletalMesh> Mesh(LoadObject<USkeletalMesh>(nullptr, Tests::TestAssetPaths::MannyMesh));
+	const FControlRigAssetStrongReference Reference(FSoftObjectPath(Tests::TestAssetPaths::BipedControlRig).TryLoad());
+	if (!TestTrue(TEXT("The Manny mesh and the biped rig load"), Mesh.IsValid() && Reference.IsValid()) || !Mesh)
+	{
+		return false;
+	}
+	TStrongObjectPtr<USkeletalMeshComponent> MeshComponent(NewObject<USkeletalMeshComponent>());
+	TStrongObjectPtr<UControlRig> Rig(Reference.CreateInstance(GetTransientPackage()));
+	if (!MeshComponent || !Rig)
+	{
+		AddError(TEXT("The rest pose test requires a mesh component and a Control Rig instance"));
+		return false;
+	}
+	MeshComponent->SetSkeletalMeshAsset(Mesh.Get());
+	TestFalse(TEXT("An unbound rig is left alone"), FAnimGenOfflineControlRigAuthoring::UseBoundMeshRestPose(*Rig));
+	const TSharedRef<FControlRigObjectBinding> Binding = MakeShared<FControlRigObjectBinding>();
+	Binding->BindToObject(MeshComponent.Get());
+	Rig->SetObjectBinding(Binding);
+
+	// This is how Sequencer initializes a rig it binds, see UMovieSceneControlRigParameterEvaluatorSystem.
+	Rig->Initialize();
+	Rig->RequestInit();
+	Rig->SetBoneInitialTransformsFromSkeletalMeshComponent(MeshComponent.Get(), true);
+	Rig->Evaluate_AnyThread();
+	TestTrue(TEXT("The first call after an initialization sets the bones of the mesh"), FAnimGenOfflineControlRigAuthoring::UseBoundMeshRestPose(*Rig));
+	URigHierarchy* Hierarchy = Rig->GetHierarchy();
+	if (!Hierarchy)
+	{
+		AddError(TEXT("The rest pose test requires an initialized hierarchy"));
+		return false;
+	}
+	struct FControlBone
+	{
+		const TCHAR* ControlName;
+		const TCHAR* BoneName;
+	};
+	const FControlBone ControlBones[] =
+	{
+		{TEXT("clavicle_l_ctrl"), TEXT("clavicle_l")},
+		{TEXT("clavicle_r_ctrl"), TEXT("clavicle_r")},
+		{TEXT("neck_01_ctrl"), TEXT("neck_01")},
+		{TEXT("upperarm_l_fk_ctrl"), TEXT("upperarm_l")}
+	};
+	const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+	for (const FControlBone& ControlBone : ControlBones)
+	{
+		const FRigElementKey ControlKey(ControlBone.ControlName, ERigElementType::Control);
+		const int32 BoneIndex = Skeleton.FindBoneIndex(ControlBone.BoneName);
+		if (!TestTrue(FString::Printf(TEXT("The rig has control %s and the mesh has bone %s"), ControlBone.ControlName, ControlBone.BoneName),
+			Hierarchy->Contains(ControlKey) && BoneIndex != INDEX_NONE))
+		{
+			continue;
+		}
+		const FVector ControlRest = Hierarchy->GetGlobalTransform(ControlKey, true).GetTranslation();
+		const FVector BoneRest = FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, BoneIndex).GetTranslation();
+		TestTrue(FString::Printf(TEXT("%s rests on %s of the mesh (%.3f cm apart)"), ControlBone.ControlName, ControlBone.BoneName,
+			FVector::Dist(ControlRest, BoneRest)), FVector::Dist(ControlRest, BoneRest) <= 0.1);
+	}
+	TestFalse(TEXT("A second call without an initialization in between does nothing"), FAnimGenOfflineControlRigAuthoring::UseBoundMeshRestPose(*Rig));
+	Rig->Initialize();
+	Rig->Evaluate_AnyThread();
+	TestTrue(TEXT("A call after another initialization acts again"), FAnimGenOfflineControlRigAuthoring::UseBoundMeshRestPose(*Rig));
+	TStrongObjectPtr<UFKControlRig> FKRig(NewObject<UFKControlRig>());
+	if (!FKRig)
+	{
+		AddError(TEXT("The rest pose test requires an FK rig"));
+		return false;
+	}
+	const TSharedRef<FControlRigObjectBinding> FKBinding = MakeShared<FControlRigObjectBinding>();
+	FKBinding->BindToObject(MeshComponent.Get());
+	FKRig->SetObjectBinding(FKBinding);
+	TestFalse(TEXT("An FK rig is left alone"), FAnimGenOfflineControlRigAuthoring::UseBoundMeshRestPose(*FKRig));
+	return true;
+}
+
+// 1. Add Manny through the regression generator with CR_Biped, a rig built on the UEFN Mannequin, as its authoring rig.
+// 2. Enter edit mode, which makes Sequencer bind and initialize the rig, and expect the rest transforms of the clavicle, neck
+//    and upper arm controls on the rest transforms of their Manny bones within 0.1 cm.
+// 3. Leave edit mode and enter it again, and expect the controls on their bones, since Sequencer initializes the rig on each bind.
+// 4. Cleanup: the fixture closes the sequence and the generator rig override is restored.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineEditModeRigRestPoseTest, "Animation.AnimGenOffline.Core.ControlRig.EditModeRigRestPose",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflineEditModeRigRestPoseTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	using namespace Tests;
+	UAnimGenOfflineRegressionGenerator* Defaults = GetMutableDefault<UAnimGenOfflineRegressionGenerator>();
+	if (!Defaults)
+	{
+		AddError(TEXT("The edit mode rest pose test requires the shared regression generator"));
+		return false;
+	}
+	const FSoftObjectPath OriginalRigPath = Defaults->TestControlRigAssetPath;
+	Defaults->TestControlRigAssetPath = FSoftObjectPath(TestAssetPaths::BipedControlRig);
+	ON_SCOPE_EXIT
+	{
+		Defaults->TestControlRigAssetPath = OriginalRigPath;
+	};
+	FControlRigAuthoringState State;
+	if (!TestTrue(TEXT("Create Manny with the biped rig"), State.Initialize(*this, true)) || !State.Sequence)
+	{
+		return false;
+	}
+	const TSharedPtr<ISequencer> Sequencer = State.Sequence->GetSequencer();
+	UAnimGenOfflineGeneratorSection* Section = State.Creation.GeneratorSection.Get();
+	if (!Sequencer || !Section)
+	{
+		AddError(TEXT("The edit mode rest pose test requires a live Sequencer and a generator section"));
+		return false;
+	}
+	const FGuid Binding = State.Creation.MainActorBinding;
+	struct FControlBone
+	{
+		const TCHAR* ControlName;
+		const TCHAR* BoneName;
+	};
+	static const FControlBone ControlBones[] =
+	{
+		{TEXT("clavicle_l_ctrl"), TEXT("clavicle_l")},
+		{TEXT("clavicle_r_ctrl"), TEXT("clavicle_r")},
+		{TEXT("neck_01_ctrl"), TEXT("neck_01")},
+		{TEXT("upperarm_l_fk_ctrl"), TEXT("upperarm_l")}
+	};
+
+	// Returns the largest distance in cm between the rest of a control and the rest of its Manny bone, or a negative value.
+	const auto MeasureControls = [this, &Sequencer, Section, &Binding](UControlRig*& OutRig, USkeletalMeshComponent*& OutMeshComponent)
+	{
+		OutMeshComponent = FAnimGenOfflineEditorHelpers::FindSkeletalMeshComponent(Section, *Sequencer);
+		UMovieSceneControlRigParameterTrack* Track = FAnimGenOfflineControlRigAuthoring::FindTrack(*Sequencer, Binding);
+		OutRig = Track ? Track->GetControlRig() : nullptr;
+		URigHierarchy* Hierarchy = OutRig ? OutRig->GetHierarchy() : nullptr;
+		const USkeletalMesh* Mesh = OutMeshComponent ? OutMeshComponent->GetSkeletalMeshAsset() : nullptr;
+		if (!Hierarchy || !Mesh)
+		{
+			AddError(TEXT("The character needs its authoring rig and its mesh"));
+			return -1.0;
+		}
+		const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+		double MaxDistance = 0.0;
+		for (const FControlBone& ControlBone : ControlBones)
+		{
+			const FRigElementKey ControlKey(ControlBone.ControlName, ERigElementType::Control);
+			const int32 BoneIndex = Skeleton.FindBoneIndex(ControlBone.BoneName);
+			if (!Hierarchy->Contains(ControlKey) || BoneIndex == INDEX_NONE)
+			{
+				AddError(FString::Printf(TEXT("The rig needs control %s and the mesh needs bone %s"), ControlBone.ControlName, ControlBone.BoneName));
+				return -1.0;
+			}
+			MaxDistance = FMath::Max(MaxDistance, FVector::Dist(Hierarchy->GetGlobalTransform(ControlKey, true).GetTranslation(),
+				FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, BoneIndex).GetTranslation()));
+		}
+		return MaxDistance;
+	};
+	UControlRig* Rig = nullptr;
+	USkeletalMeshComponent* MeshComponent = nullptr;
+	for (int32 EntryIndex = 0; EntryIndex < 2; ++EntryIndex)
+	{
+		if (!TestTrue(TEXT("Edit mode starts"), FAnimGenOfflineControlRigAuthoring::SetEditing(*Sequencer, Binding, true)))
+		{
+			return false;
+		}
+		const double EditDistance = MeasureControls(Rig, MeshComponent);
+		if (EditDistance < 0.0 || !Rig || !MeshComponent)
+		{
+			return false;
+		}
+		TestTrue(FString::Printf(TEXT("Entry %d into edit mode leaves the controls on the bones of the character (%.3f cm)"), EntryIndex, EditDistance),
+			EditDistance <= 0.1);
+		TestTrue(TEXT("View mode starts"), FAnimGenOfflineControlRigAuthoring::SetEditing(*Sequencer, Binding, false));
+	}
+	return true;
+}
+
+// 1. Create a CR_Mannequin_Body rig for the Manny mesh and build a pose with a bent spine, arms and legs whose root bone sits
+//    200 cm from the origin.
+// 2. Import the pose, then solve the control values the import found once more directly, as any caller of a rig can. A solve
+//    writes the global transform of a bone and leaves its local transform to be derived when it is read.
+// 3. Let the engine set up a bone mapping for the rig, as an animation node does before its first evaluation, and expect a bone
+//    more than 1 cm from where the solve left it. This proves the fixture shows what the import guards against. If the engine
+//    starts to derive the transforms itself this step fails, and the import no longer has to derive them.
+// 4. Import the pose again, which ends by deriving the local and the global transform of each element, set up a new bone
+//    mapping and expect each bone within 0.01 cm of where the import left it.
+// 5. Cleanup: the bone mapping is unlinked from the rig before the test ends.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflinePoseImportBoneMappingTest, "Animation.AnimGenOffline.Core.ControlRig.PoseImportBoneMapping",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflinePoseImportBoneMappingTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	TStrongObjectPtr<USkeletalMesh> Mesh(LoadObject<USkeletalMesh>(nullptr, Tests::TestAssetPaths::MannyMesh));
+	const FControlRigAssetStrongReference Reference(FSoftObjectPath(Tests::TestAssetPaths::MannequinBodyControlRig).TryLoad());
+	if (!TestTrue(TEXT("The Manny mesh and its body rig load"), Mesh.IsValid() && Reference.IsValid()) || !Mesh)
 	{
 		return false;
 	}
 	TStrongObjectPtr<UControlRig> Rig(Reference.CreateInstance(GetTransientPackage()));
 	if (!Rig)
 	{
-		AddError(TEXT("Mannequin pose import requires a Control Rig instance"));
+		AddError(TEXT("The bone mapping test requires a Control Rig instance"));
 		return false;
 	}
 	Rig->Initialize();
 	Rig->Evaluate_AnyThread();
-	const FName SwitchNames[] =
+	URigHierarchy* Hierarchy = Rig->GetHierarchy();
+	if (!Hierarchy)
 	{
-		FName("arm_l_fk_ik_switch"), FName("arm_r_fk_ik_switch"),
-		FName("leg_l_fk_ik_switch"), FName("leg_r_fk_ik_switch")
+		AddError(TEXT("The bone mapping test requires a rig hierarchy"));
+		return false;
+	}
+	struct FBoneBend
+	{
+		const TCHAR* BoneName;
+		FVector Axis;
+		double Degrees;
 	};
-	FRigControlModifiedContext Context;
-	Context.SetKey = EControlRigSetKey::Never;
-	for (FName SwitchName : SwitchNames)
+	const FBoneBend Bends[] =
 	{
-		if (!TestNotNull(TEXT("Mannequin limb mode exists"), Rig->FindControl(SwitchName)))
+		{TEXT("spine_02"), FVector::RightVector, 12.0},
+		{TEXT("clavicle_l"), FVector::ForwardVector, -18.0},
+		{TEXT("upperarm_l"), FVector(0.3, 0.2, 1.0), 35.0},
+		{TEXT("upperarm_r"), FVector(-0.3, 0.2, 1.0), -35.0},
+		{TEXT("lowerarm_l"), FVector::UpVector, 45.0},
+		{TEXT("thigh_l"), FVector(0.1, 0.0, 1.0), 25.0},
+		{TEXT("calf_l"), FVector::UpVector, -35.0}
+	};
+	const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+	const int32 NumBones = Skeleton.GetNum();
+	TArray<FTransform> LocalPose = Skeleton.GetRefBonePose();
+	if (!TestTrue(TEXT("The mesh has bones"), NumBones > 0 && LocalPose.Num() == NumBones))
+	{
+		return false;
+	}
+	for (const FBoneBend& Bend : Bends)
+	{
+		const int32 BoneIndex = Skeleton.FindBoneIndex(Bend.BoneName);
+		if (!TestTrue(FString::Printf(TEXT("The mesh has bone %s"), Bend.BoneName), BoneIndex != INDEX_NONE))
 		{
 			return false;
 		}
-		Rig->SetControlValue<bool>(SwitchName, true, false, Context, false);
+		LocalPose[BoneIndex].ConcatenateRotation(FQuat(Bend.Axis.GetSafeNormal(), FMath::DegreesToRadians(Bend.Degrees)));
 	}
-	ConfigureMannequinPoseImport(*Rig);
-	for (FName SwitchName : SwitchNames)
+	LocalPose[0].AddToTranslation(FVector(0.0, 200.0, 0.0));
+	TArray<FTransform> Pose;
+	Pose.SetNumUninitialized(NumBones);
+	TArray<FBoneIndexType> RequiredBones;
+	RequiredBones.Reserve(NumBones);
+	TArray<int32> RigBoneIndices;
+	RigBoneIndices.Reserve(NumBones);
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
-		TestFalse(TEXT("Imported limbs use FK to retain generated joint twist"), Rig->GetControlValue(SwitchName).Get<bool>());
+		const int32 ParentIndex = Skeleton.GetParentIndex(BoneIndex);
+		Pose[BoneIndex] = ParentIndex == INDEX_NONE ? LocalPose[BoneIndex] : LocalPose[BoneIndex] * Pose[ParentIndex];
+		RequiredBones.Add(static_cast<FBoneIndexType>(BoneIndex));
+		const int32 RigBoneIndex = Hierarchy->GetIndex(FRigElementKey(Skeleton.GetBoneName(BoneIndex), ERigElementType::Bone));
+		if (RigBoneIndex != INDEX_NONE)
+		{
+			RigBoneIndices.Add(RigBoneIndex);
+		}
 	}
-	TStrongObjectPtr<UControlRig> OtherRig(NewObject<UControlRig>());
-	OtherRig->Initialize();
-	URigHierarchy* OtherHierarchy = OtherRig->GetHierarchy();
-	URigHierarchyController* OtherController = OtherHierarchy ? OtherHierarchy->GetController() : nullptr;
-	if (!OtherHierarchy || !OtherController)
+	if (!TestTrue(TEXT("The rig has bones of the mesh"), !RigBoneIndices.IsEmpty()))
 	{
-		AddError(TEXT("The unrelated rig requires a hierarchy and controller"));
 		return false;
 	}
-	FRigControlSettings Settings;
-	Settings.ControlType = ERigControlType::Bool;
-	for (FName SwitchName : SwitchNames)
+	const FBoneContainer BoneContainer(RequiredBones, UE::Anim::FCurveFilterSettings(), *Mesh);
+	IConsoleVariable* PoseAdapterVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("ControlRig.EnableAnimNodePerformanceOptimizations"));
+	if (!PoseAdapterVariable)
 	{
-		OtherController->AddControl(SwitchName, FRigElementKey(), Settings,
-			FRigControlValue::Make<bool>(true), FTransform::Identity, FTransform::Identity, false);
+		AddError(TEXT("The bone mapping test requires the console variable that turns the pose adapter of a bone mapping on"));
+		return false;
 	}
-	ConfigureMannequinPoseImport(*OtherRig);
-	for (FName SwitchName : SwitchNames)
+	TArray<FVector> SolvedPositions;
+	SolvedPositions.SetNumUninitialized(RigBoneIndices.Num());
+	const auto ReadBonePositions = [Hierarchy, &RigBoneIndices](TArray<FVector>& OutPositions)
 	{
-		TestTrue(TEXT("Matching control names on unrelated rigs are unchanged"), OtherRig->GetControlValue(SwitchName).Get<bool>());
+		for (int32 PositionIndex = 0; PositionIndex < RigBoneIndices.Num(); ++PositionIndex)
+		{
+			OutPositions[PositionIndex] = Hierarchy->GetGlobalTransform(RigBoneIndices[PositionIndex]).GetTranslation();
+		}
+	};
+
+	// Sets up a bone mapping the way an animation node does, and returns how far that moved a bone at most.
+	const auto MapBones = [this, Hierarchy, &Rig, &BoneContainer, &RigBoneIndices, &SolvedPositions](FControlRigHierarchyMappings& Mappings)
+	{
+		// A mapping reads this console variable when it is initialized, so the pose adapter is on for that call alone. A temporary
+		// override outranks the settings and leaves the earlier value and its priority once the scope ends.
+		{
+			const FScopedCVar<int32> PoseAdapterOverride(TEXT("ControlRig.EnableAnimNodePerformanceOptimizations"), 1);
+			Mappings.InitializeInstance();
+		}
+		TestTrue(TEXT("The bone mapping uses a pose adapter"), Mappings.IsPoseAdapterEnabled());
+		Mappings.UpdateInputOutputMappingIfRequired(Rig.Get(), Hierarchy, BoneContainer, TArray<FBoneReference>(), TArray<FBoneReference>(),
+			TWeakObjectPtr<UNodeMappingContainer>(), false, true);
+		double MaxDistance = 0.0;
+		for (int32 PositionIndex = 0; PositionIndex < RigBoneIndices.Num(); ++PositionIndex)
+		{
+			MaxDistance = FMath::Max(MaxDistance,
+				FVector::Dist(Hierarchy->GetGlobalTransform(RigBoneIndices[PositionIndex]).GetTranslation(), SolvedPositions[PositionIndex]));
+		}
+		return MaxDistance;
+	};
+	ON_SCOPE_EXIT
+	{
+		Hierarchy->UnlinkPoseAdapter();
+	};
+	FText Error;
+	FControlRigPoseFit FirstFit;
+	if (!TestTrue(TEXT("The first import succeeds"), ApplyControlRigPose(*Rig, *Mesh, Pose, Error, nullptr, &FirstFit)))
+	{
+		return false;
 	}
+	Hierarchy->ResetPoseToInitial(ERigElementType::Bone);
+	Rig->Evaluate_AnyThread();
+	ReadBonePositions(SolvedPositions);
+	FControlRigHierarchyMappings UnresolvedMappings;
+	const double UnresolvedDistance = MapBones(UnresolvedMappings);
+	TestTrue(FString::Printf(TEXT("A bone mapping set up after a plain solve moves a bone (%.3f cm)"), UnresolvedDistance), UnresolvedDistance > 1.0);
+	Hierarchy->UnlinkPoseAdapter();
+	FControlRigPoseFit SecondFit;
+	if (!TestTrue(TEXT("The second import succeeds"), ApplyControlRigPose(*Rig, *Mesh, Pose, Error, nullptr, &SecondFit)))
+	{
+		return false;
+	}
+	ReadBonePositions(SolvedPositions);
+	FControlRigHierarchyMappings ResolvedMappings;
+	const double ResolvedDistance = MapBones(ResolvedMappings);
+	TestTrue(FString::Printf(TEXT("A bone mapping set up after an import leaves each bone in place (%.4f cm)"), ResolvedDistance), ResolvedDistance <= 0.01);
 	return true;
 }
 
@@ -3438,7 +4149,7 @@ bool FAnimGenOfflinePoseImportPrecisionTest::RunTest(const FString& Parameters)
 		Pose[BoneIndex] = Pose[BoneIndex] * Pose[Skeleton.GetParentIndex(BoneIndex)];
 	}
 	FText Error;
-	if (!TestTrue(TEXT("Finite poses survive control-value precision loss"), ApplyControlRigPose(*Rig, *Mesh, Pose, Error, nullptr)))
+	if (!TestTrue(TEXT("Finite poses survive control-value precision loss"), ApplyControlRigPose(*Rig, *Mesh, Pose, Error)))
 	{
 		AddError(Error.ToString());
 		return false;
@@ -3462,17 +4173,17 @@ bool FAnimGenOfflinePoseImportPrecisionTest::RunTest(const FString& Parameters)
 	const FName SelectedControl = Controls[0]->GetFName();
 	Rig->SelectControl(SelectedControl, true);
 	TestTrue(TEXT("Select a control before importing poses"), Rig->IsControlSelected(SelectedControl));
-	if (!ApplyControlRigPose(*Rig, *Mesh, Pose, Error, nullptr))
+	if (!ApplyControlRigPose(*Rig, *Mesh, Pose, Error))
 	{
 		AddError(Error.ToString());
 		return false;
 	}
 	TestTrue(TEXT("Pose import preserves the selected control"), Rig->IsControlSelected(SelectedControl));
-	TestFalse(TEXT("Mismatched bone counts are rejected"), ApplyControlRigPose(*Rig, *Mesh, {}, Error, nullptr));
+	TestFalse(TEXT("Mismatched bone counts are rejected"), ApplyControlRigPose(*Rig, *Mesh, {}, Error));
 	TestFalse(TEXT("Invalid pose reports a reason"), Error.IsEmpty());
 	TStrongObjectPtr<UControlRig> UnsupportedRig(NewObject<UControlRig>());
 	UnsupportedRig->Initialize();
-	TestFalse(TEXT("Rigs without backward solve are rejected"), ApplyControlRigPose(*UnsupportedRig, *Mesh, Pose, Error, nullptr));
+	TestFalse(TEXT("Rigs without backward solve are rejected"), ApplyControlRigPose(*UnsupportedRig, *Mesh, Pose, Error));
 	return true;
 }
 
@@ -3524,8 +4235,8 @@ bool FAnimGenOfflinePoseImportReuseTest::RunTest(const FString& Parameters)
 		{
 			Pose[BoneIndex] = Pose[BoneIndex] * Pose[Skeleton.GetParentIndex(BoneIndex)];
 		}
-		if (!TestTrue(TEXT("Cached pose import succeeds"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, nullptr, &ImportState)) ||
-			!TestTrue(TEXT("Fresh pose import succeeds"), ApplyControlRigPose(*FreshRig, *Mesh, Pose, Error, nullptr)))
+		if (!TestTrue(TEXT("Cached pose import succeeds"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, &ImportState)) ||
+			!TestTrue(TEXT("Fresh pose import succeeds"), ApplyControlRigPose(*FreshRig, *Mesh, Pose, Error)))
 		{
 			AddError(Error.ToString());
 			return false;
@@ -3577,10 +4288,10 @@ bool FAnimGenOfflinePoseImportReuseTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Warm imports do not reconstruct the rig"), NumConstructions.GetValue(), NumInitialConstructions);
 	ReusedRig->RequestConstruction();
 	TestFalse(TEXT("Construction request invalidates import state"), ImportState.IsValid(*ReusedRig, *Mesh));
-	TestTrue(TEXT("Requested reconstruction imports successfully"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, nullptr, &ImportState));
+	TestTrue(TEXT("Requested reconstruction imports successfully"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, &ImportState));
 	TestTrue(TEXT("Requested reconstruction runs"), NumConstructions.GetValue() > NumInitialConstructions);
 	const int32 NumRequestedConstructions = NumConstructions.GetValue();
-	TestTrue(TEXT("Reconstructed rig imports successfully"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, nullptr, &ImportState));
+	TestTrue(TEXT("Reconstructed rig imports successfully"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, &ImportState));
 	TestEqual(TEXT("Reconstructed rig restores the cache"), NumConstructions.GetValue(), NumRequestedConstructions);
 	URigHierarchy* ReconstructedHierarchy = ReusedRig->GetHierarchy();
 	URigHierarchyController* ReconstructedController = ReconstructedHierarchy ? ReconstructedHierarchy->GetController() : nullptr;
@@ -3591,7 +4302,7 @@ bool FAnimGenOfflinePoseImportReuseTest::RunTest(const FString& Parameters)
 	}
 	ReconstructedController->AddNull(TEXT("PreviewTestNull"), FRigElementKey(), FTransform::Identity);
 	TestFalse(TEXT("Hierarchy topology changes invalidate import state"), ImportState.IsValid(*ReusedRig, *Mesh));
-	TestTrue(TEXT("Changed hierarchy imports successfully"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, nullptr, &ImportState));
+	TestTrue(TEXT("Changed hierarchy imports successfully"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, &ImportState));
 	TStrongObjectPtr<USkeletalMeshComponent> MeshComponent(NewObject<USkeletalMeshComponent>());
 	MeshComponent->SetSkeletalMeshAsset(Mesh.Get());
 	ReusedRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
@@ -3603,16 +4314,18 @@ bool FAnimGenOfflinePoseImportReuseTest::RunTest(const FString& Parameters)
 	}
 	ReusedBinding->BindToObject(MeshComponent.Get());
 	TestFalse(TEXT("Binding changes invalidate import state"), ImportState.IsValid(*ReusedRig, *Mesh));
-	TestTrue(TEXT("Rebound rig imports successfully"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, nullptr, &ImportState));
+	TestTrue(TEXT("Rebound rig imports successfully"), ApplyControlRigPose(*ReusedRig, *Mesh, Pose, Error, &ImportState));
 	TestFalse(TEXT("Another rig cannot reuse the import state"), ImportState.IsValid(*FreshRig, *Mesh));
-	TestFalse(TEXT("Invalid cached import fails"), ApplyControlRigPose(*ReusedRig, *Mesh, {}, Error, nullptr, &ImportState));
+	TestFalse(TEXT("Invalid cached import fails"), ApplyControlRigPose(*ReusedRig, *Mesh, {}, Error, &ImportState));
 	TestFalse(TEXT("Failed import invalidates the cache"), ImportState.IsValid(*ReusedRig, *Mesh));
 	return true;
 }
 
 
 // 1. Import articulated mannequin poses into paired asset and FK rigs and count forward solves.
-// 2. Compare every control against the full solve and verify an explicit refresh evaluates once.
+// 2. Compare every control against the full solve and count the forward solves of an explicit refresh. The asset rig solves
+//    twice, once for the pose and once to confirm that solving again from its controls leaves the pose unchanged. The FK rig
+//    has one control per bone and solves once.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflinePoseImportPreviewTest, "Animation.AnimGenOffline.Core.ControlRig.PoseImportPreview",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -3726,8 +4439,8 @@ bool FAnimGenOfflinePoseImportPreviewTest::RunTest(const FString& Parameters)
 			}
 			NumPreviewSolves.Reset();
 			FText Error;
-			if (!ApplyControlRigPose(*PreviewRig, *Mesh, Pose, Error, nullptr, &PreviewImportState) ||
-				!ApplyControlRigPose(*FullRig, *Mesh, Pose, Error, nullptr, &FullImportState))
+			if (!ApplyControlRigPose(*PreviewRig, *Mesh, Pose, Error, &PreviewImportState) ||
+				!ApplyControlRigPose(*FullRig, *Mesh, Pose, Error, &FullImportState))
 			{
 				AddError(Error.ToString());
 				return false;
@@ -3752,12 +4465,13 @@ bool FAnimGenOfflinePoseImportPreviewTest::RunTest(const FString& Parameters)
 			if (SampleIndex == 3)
 			{
 				NumPreviewSolves.Reset();
-				if (!ApplyControlRigPose(*PreviewRig, *Mesh, Pose, Error, nullptr, &PreviewImportState))
+				if (!ApplyControlRigPose(*PreviewRig, *Mesh, Pose, Error, &PreviewImportState))
 				{
 					AddError(Error.ToString());
 					return false;
 				}
-				TestEqual(TEXT("An explicit refresh runs Forward Solve"), NumPreviewSolves.GetValue(), 1);
+				TestEqual(TEXT("An explicit refresh solves forward for the pose and, on a fitted rig, once more to confirm it settled"),
+					NumPreviewSolves.GetValue(), PreviewRig->IsA<UFKControlRig>() ? 1 : 2);
 			}
 		}
 	}

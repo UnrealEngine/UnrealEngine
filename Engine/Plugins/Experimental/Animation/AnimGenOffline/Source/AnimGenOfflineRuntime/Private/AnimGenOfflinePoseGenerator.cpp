@@ -256,11 +256,6 @@ FGuid UAnimGenOfflinePoseGenerator::GetBindingGuid() const
 	return FGuid();
 }
 
-void UAnimGenOfflinePoseGenerator::ApplyControlRigPoseImport(UControlRig& ControlRig, const FReferenceSkeleton& Skeleton,
-	TConstArrayView<FTransform> ComponentSpacePose) const
-{
-}
-
 FString* UAnimGenOfflinePoseGenerator::GetAnimDescriptionText()
 {
 	return nullptr;
