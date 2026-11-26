@@ -3339,6 +3339,10 @@ int32 FSlateElementBatcher::BuildShapedTextSequence(const FShapedTextBuildContex
 	ETextOverflowDirection OverflowDirection = Context.OverflowDirection;
 	ETextOverflowPolicy OverflowPolicy = Context.OverflowPolicy;
 
+	// An overflow direction always comes with an overflow sequence (checked by FSlateShapedTextElement::SetOverflowArgs),
+	// but a forced ellipsis can come without one: the width is then 0 and the ellipsis is not built (see below).
+	const float OverflowSequenceWidth = Context.OverflowGlyphSequence ? (float)Context.OverflowGlyphSequence->GetMeasuredWidth() : 0.f;
+
 	float EllipsisLineX = 0;
 	float EllipsisLineY = 0;
 	bool bNeedEllipsis = false;
@@ -3710,7 +3714,7 @@ int32 FSlateElementBatcher::BuildShapedTextSequence(const FShapedTextBuildContex
 			if (OverflowPolicy != ETextOverflowPolicy::MiddleEllipsis)
 			{
 				// If we are on the last glyph don't bother checking if the ellipsis can fit. If the last glyph can fit there is no need for ellipsis
-				float OverflowSequenceNeededSize = GlyphIndex < NumGlyphs - 1 ? Context.OverflowGlyphSequence->GetMeasuredWidth() : 0;
+				float OverflowSequenceNeededSize = GlyphIndex < NumGlyphs - 1 ? OverflowSequenceWidth : 0.f;
 				if(X + OverflowTestWidth + OverflowSequenceNeededSize >= Context.LocalClipBoundingBoxRight || (Context.MaxGlyphCountToRender >= 0 && GlyphIndex >= Context.MaxGlyphCountToRender))
 				{
 					bNeedEllipsis = true;
@@ -3742,7 +3746,7 @@ int32 FSlateElementBatcher::BuildShapedTextSequence(const FShapedTextBuildContex
 					bClipped = true;
 
 					// Can the ellipsis fit in the free spot by skipping the previous glyph(s)
-					const float EllipsisWidth = Context.OverflowGlyphSequence->GetMeasuredWidth();
+					const float EllipsisWidth = OverflowSequenceWidth;
 					const float AvailableX = X + GlyphToRender.XAdvance - Context.LocalClipBoundingBoxLeft;
 					if (AvailableX >= EllipsisWidth)
 					{
@@ -3887,7 +3891,7 @@ int32 FSlateElementBatcher::BuildShapedTextSequence(const FShapedTextBuildContex
 			// If the next Glyph is clipped add to the LineX the width of the Ellipsis
 			if (bMiddleEllipsisIsNextGlyphFirstSkipped)
 			{
-				LineX += Context.OverflowGlyphSequence->GetMeasuredWidth();
+				LineX += OverflowSequenceWidth;
 			}
 
 			// If after the MiddleEllipsis there are still non-visible Glyphs, do not add their XAdvance to the LineX

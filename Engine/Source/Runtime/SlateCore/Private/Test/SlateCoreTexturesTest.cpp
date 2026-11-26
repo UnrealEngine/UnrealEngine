@@ -46,19 +46,23 @@ bool FSlateCoreFlushableAtlasCacheInitialFrameCounterTest::RunTest(const FString
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateCoreAtlasSlotInfoInequalityTest, "Slate.Core.Textures.AtlasSlotInfo.Inequality", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FSlateCoreAtlasSlotInfoInequalityTest::RunTest(const FString& Parameters)
 {
-	FAtlasSlotInfo A;
-	A.AtlasSlotRect = FSlateRect(0.f, 0.f, 10.f, 10.f);
-	A.TextureName = TEXT("TextureA");
+	auto MakeSlotInfo = [](const FSlateRect& Rect, const TCHAR* TextureName)
+	{
+		FAtlasSlotInfo Info;
+		Info.AtlasSlotRect = Rect;
+		Info.TextureName = TextureName;
+		return Info;
+	};
 
-	FAtlasSlotInfo SameRectOtherName = A;
-	SameRectOtherName.TextureName = TEXT("TextureB");
+	const FSlateRect Rect(0.f, 0.f, 10.f, 10.f);
+	const FSlateRect OtherRect(0.f, 0.f, 20.f, 20.f);
+	const FAtlasSlotInfo A = MakeSlotInfo(Rect, TEXT("TextureA"));
 
-	FAtlasSlotInfo OtherRectSameName = A;
-	OtherRectSameName.AtlasSlotRect = FSlateRect(0.f, 0.f, 20.f, 20.f);
-
-	TestFalse(TEXT("Identical infos are not different"), A != A);
-	TestTrue(TEXT("Infos with different texture names are different"), A != SameRectOtherName);
-	TestTrue(TEXT("Infos with different rects are different"), A != OtherRectSameName);
+	// The infos are different as soon as one member differs: check every combination of the two members.
+	TestFalse(TEXT("Infos with the same rect and texture name are not different"), A != MakeSlotInfo(Rect, TEXT("TextureA")));
+	TestTrue(TEXT("Infos with different texture names are different"), A != MakeSlotInfo(Rect, TEXT("TextureB")));
+	TestTrue(TEXT("Infos with different rects are different"), A != MakeSlotInfo(OtherRect, TEXT("TextureA")));
+	TestTrue(TEXT("Infos with different rects and texture names are different"), A != MakeSlotInfo(OtherRect, TEXT("TextureB")));
 	return true;
 }
 
