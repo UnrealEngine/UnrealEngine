@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Mass/EntityElementTypes.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/Processor.h"
 
 #include "MassDebuggerEditorTestTypes.generated.h"
 
@@ -19,6 +21,16 @@ struct FMassDebuggerEditorTestFragment : public FMassFragment
 	int32 TransientValue = 0;
 };
 
+/** Second fragment used only by the Mass debugger editor subsystem tests, to chain the test processors. */
+USTRUCT()
+struct FMassDebuggerEditorTestSecondFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Test")
+	int32 SecondValue = 0;
+};
+
 /** Sparse fragment used only by the Mass debugger editor subsystem tests. */
 USTRUCT()
 struct FMassDebuggerEditorTestSparseFragment : public FMassSparseFragment
@@ -32,6 +44,13 @@ struct FMassDebuggerEditorTestSparseFragment : public FMassSparseFragment
 /** Tag used only by the Mass debugger editor subsystem tests. */
 USTRUCT()
 struct FMassDebuggerEditorTestTag : public FMassTag
+{
+	GENERATED_BODY()
+};
+
+/** Sparse tag used only by the Mass debugger editor subsystem tests. */
+USTRUCT()
+struct FMassDebuggerEditorTestSparseTag : public FMassSparseTag
 {
 	GENERATED_BODY()
 };
@@ -54,4 +73,59 @@ struct FMassDebuggerEditorTestConstSharedFragment : public FMassConstSharedFragm
 
 	UPROPERTY(EditAnywhere, Category = "Test")
 	int32 ConstSharedValue = 0;
+};
+
+/** Processor used only by the Mass debugger editor subsystem tests; registered with a test world by the test, never automatically. */
+UCLASS()
+class UMassDebuggerEditorTestWriterProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMassDebuggerEditorTestWriterProcessor();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override {}
+	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const override { return false; }
+
+	FMassEntityQuery EntityQuery;
+};
+
+/** Processor used only by the Mass debugger editor subsystem tests; reads what UMassDebuggerEditorTestWriterProcessor writes. */
+UCLASS()
+class UMassDebuggerEditorTestReaderProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMassDebuggerEditorTestReaderProcessor();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override {}
+	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const override { return false; }
+
+	FMassEntityQuery EntityQuery;
+};
+
+/**
+ * Processor used only by the Mass debugger editor subsystem tests; reads what UMassDebuggerEditorTestReaderProcessor writes. Its second query
+ * rejects every archetype through an archetype match override.
+ */
+UCLASS()
+class UMassDebuggerEditorTestLastProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMassDebuggerEditorTestLastProcessor();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override {}
+	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const override { return false; }
+
+	FMassEntityQuery EntityQuery;
+	FMassEntityQuery OverriddenQuery;
 };

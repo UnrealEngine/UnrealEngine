@@ -32,6 +32,87 @@ struct FMassPhaseProcessorInfo
 	/** The group processor that holds this processor inside the phase; None when the phase holds it directly. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FName GroupName;
+
+	/**
+	 * The names of the processors of the same phase that this one waits for, as the dependency solver linked them. Empty when Mass runs
+	 * single-threaded (MASS_DO_PARALLEL off), where the phase runs its processors one after another in this order.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FString> Dependencies;
+
+	/**
+	 * The systems the processor's own requirements read, as the Mass Debugger's Processor Requirements show them, besides what its queries
+	 * need: a subsystem's class name, e.g. "MassSignalSubsystem", or the system type's name for a system that is no subsystem.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FName> ReadSystems;
+
+	/** The systems the processor's own requirements write, named as ReadSystems names them. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FName> WriteSystems;
+};
+
+/**
+ * One entity query of a Mass processor: what it reads and writes and which archetypes it matches, as the Mass Debugger's Processors view
+ * shows them. The access lists are what the dependency solver uses; elements an entity must not have are in none of them.
+ */
+USTRUCT(meta = (PythonType))
+struct FMassProcessorQueryInfo
+{
+	GENERATED_BODY()
+
+	/** Fragment, chunk fragment, shared fragment and const shared fragment types the query reads, optional ones included. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<UScriptStruct>> ReadElements;
+
+	/**
+	 * Fragment, chunk fragment and shared fragment types the query writes, optional ones included, the sparse elements it uses, and the
+	 * elements of the entities the query creates.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<UScriptStruct>> WriteElements;
+
+	/** Tags an entity needs all of, and the tags of the entities the query creates. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<UScriptStruct>> AllTags;
+
+	/** Tags an entity needs at least one of. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<UScriptStruct>> AnyTags;
+
+	/** Tags an entity must not have. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<UScriptStruct>> NoneTags;
+
+	/**
+	 * Sparse fragment and tag types an entity needs all of. Entities carry sparse elements individually, so the query checks these per
+	 * entity, besides its archetype matching.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<UScriptStruct>> AllSparseElements;
+
+	/** Sparse fragment and tag types an entity needs at least one of, checked per entity apart from AnyTags. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<UScriptStruct>> AnySparseElements;
+
+	/** Sparse fragment and tag types an entity must not have, checked per entity. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<UScriptStruct>> NoneSparseElements;
+
+	/** Named as FMassPhaseProcessorInfo.ReadSystems names them. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FName> ReadSystems;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FName> WriteSystems;
+
+	/** The names of the archetypes the query matches, as GetArchetypes lists them. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FName> MatchingArchetypes;
+
+	/** The entities of the matching archetypes; with sparse element requirements, the query processes only those of them that meet them. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 MatchingEntityCount = 0;
 };
 
 /** A Mass archetype in a world: its entities, memory and composition, as the Mass Debugger's Archetypes view shows them. */
@@ -114,6 +195,53 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
 	UE_API TArray<FMassPhaseProcessorInfo> GetPhaseProcessorOrder(UWorld* World, FName PhaseName) const;
+
+	/**
+	 * @param World A world that runs the Mass simulation.
+	 * @param PhaseName A phase GetProcessingPhaseNames lists.
+	 * @param ProcessorName A processor GetPhaseProcessorOrder lists for that phase.
+	 * @return The processor's entity queries, with the archetypes each matches now.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API TArray<FMassProcessorQueryInfo> GetProcessorQueries(UWorld* World, FName PhaseName, const FString& ProcessorName) const;
+
+	/**
+	 * Which of a processor's queries the entity's archetype fails, and why: the Mass Debugger's "Why not entity" text for each, e.g.
+	 * "Missing required fragments: ...". The processor still runs on the entity through any query its archetype matches; filters a query
+	 * applies to chunks or sparse elements at execution are not part of the check.
+	 * @param World A world that runs the Mass simulation.
+	 * @param PhaseName A phase GetProcessingPhaseNames lists.
+	 * @param ProcessorName A processor GetPhaseProcessorOrder lists for that phase.
+	 * @param Entity An entity of the world.
+	 * @return One text per query the entity fails, starting "Query <index>:" with the query's index in GetProcessorQueries; empty when
+	 * every query matches the entity.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API TArray<FString> GetProcessorSkipReasons(UWorld* World, FName PhaseName, const FString& ProcessorName, FMassEntityHandle Entity) const;
+
+	/**
+	 * Makes an entity the world's selected Mass entity, as mass.debug.DebugEntity does: the Mass Debugger tests it against processor
+	 * queries and Mass debug drawing shows it. Mass debug drawing marks the entity's index in every world, and until cleared, as the
+	 * console command does.
+	 * @param World The world the entity is in.
+	 * @param Entity An entity of the world.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API void SelectEntity(UWorld* World, FMassEntityHandle Entity) const;
+
+	/**
+	 * Clears the world's selected Mass entity and the debugged entity index, as mass.debug.ResetDebugEntity does.
+	 * @param World A world with Mass entities.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API void ClearSelectedEntity(UWorld* World) const;
+
+	/**
+	 * @param World A world with Mass entities.
+	 * @return The world's selected Mass entity; an unset handle when none is selected.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API FMassEntityHandle GetSelectedEntity(UWorld* World) const;
 
 	/**
 	 * @param World A world with Mass entities.
