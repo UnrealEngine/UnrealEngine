@@ -4124,6 +4124,20 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 
 			RequestedFiles.Append(BranchFiles);
 		}
+
+		// All files locked by the user.
+		{
+			const FString BranchId = LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot);
+
+			TSet<FString> LockedByYou;
+			if (!LoreSourceControlAPI::RunLockFileStatusOwn(InContext.RepositoryRoot, BranchId, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, LockedByYou))
+			{
+				OutContext.bCommandSuccessful = false;
+				return OutContext.bCommandSuccessful;
+			}
+
+			RequestedFiles.Append(LockedByYou);
+		}
 	}
 
 	// Avoid unintentional repository wide status scan.
