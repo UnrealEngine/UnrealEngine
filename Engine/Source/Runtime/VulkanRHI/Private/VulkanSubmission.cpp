@@ -389,6 +389,10 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 	{
 		const int32 NumQueues = (int32)EVulkanQueueType::Count;
 
+		// Read the CPU wake value before peeking the queues. Payloads are queued before the kick that follows them,
+		// so a kick missed by the wait below is one whose payloads the peek already saw.
+		const uint64 CPUWakeValue = CPUTimelineSemaphoreValue.load();
+
 		// Pick up the next payload for each queue
 		// NOTE: we can hold on to these because we're holding InterruptCS or we're the interrupt thread.
 		FVulkanPayload* NextPayloads[NumQueues];
@@ -453,7 +457,7 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 				if (CPUTimelineSemaphore)
 				{
 					Semaphores[NumWaits] = CPUTimelineSemaphore->GetHandle();
-					Values[NumWaits] = (uint64_t)(CPUTimelineSemaphoreValue);
+					Values[NumWaits] = (uint64_t)CPUWakeValue;
 					NumWaits++;
 				}
 
