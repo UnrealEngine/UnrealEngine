@@ -2,7 +2,8 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Threading;
 using EpicGames.Core;
 using Microsoft.Build.Locator;
@@ -35,45 +36,43 @@ public static class MsBuildSupport
 				return;
 			}
 
-			// Find our bundled dotnet SDK
-			List<string> listOfSdks = [];
-			{
-				ProcessStartInfo startInfo = new()
-				{
-					FileName = hook.DotnetPath.FullName,
-					RedirectStandardOutput = true,
-					UseShellExecute = false,
-					ArgumentList = { "--list-sdks" }
-				};
-				startInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0"; // use only the bundled dotnet installation - ignore any other/system dotnet install
-
-				using Process? dotnetProcess = Process.Start(startInfo) ?? throw new Exception("Failed to start dotnet process");
-				string? line;
-				while ((line = dotnetProcess.StandardOutput.ReadLine()) != null)
-				{
-					listOfSdks.Add(line);
-				}
-				dotnetProcess.WaitForExit();
-			}
-
-			if (listOfSdks.Count != 1)
-			{
-				throw new Exception("Expected only one sdk installed for bundled dotnet");
-			}
-
-			// Expected output has this form:
-			// 3.1.403 [D:\UE5_Main\engine\binaries\ThirdParty\DotNet\Windows\sdk]
-			string sdkVersion = listOfSdks[0].Split(' ')[0];
-
-			DirectoryReference dotnetSdkDirectory = DirectoryReference.Combine(hook.DotnetDirectory, "sdk", sdkVersion);
-			if (!DirectoryReference.Exists(dotnetSdkDirectory))
-			{
-				throw new Exception($"Failed to find .NET SDK directory: {dotnetSdkDirectory.FullName}");
-			}
-
-			MSBuildLocator.RegisterMSBuildPath(dotnetSdkDirectory.FullName);
+			MSBuildLocator.RegisterMSBuildPath(FindSdkDirectory(hook.DotnetDirectory).FullName);
 
 			s_hasRegisteredMsBuildPath = true;
 		}
+	}
+
+	/// <summary>
+	/// Finds the SDK of a dotnet install that has only one, as the engine's bundled install does.
+	/// </summary>
+	/// <remarks>
+	/// A directory counts as an SDK only if it holds dotnet.dll, as with dotnet --list-sdks, since
+	/// a sync can leave an old SDK's empty directories behind.
+	/// </remarks>
+	/// <param name="dotnetDirectory">Directory of the dotnet install</param>
+	/// <returns>The SDK's directory</returns>
+	/// <exception cref="InvalidOperationException">The install has no SDK, or more than one</exception>
+	internal static DirectoryReference FindSdkDirectory(DirectoryReference dotnetDirectory)
+	{
+		DirectoryReference sdksDirectory = DirectoryReference.Combine(dotnetDirectory, "sdk");
+		List<DirectoryReference> sdkDirectories;
+		try
+		{
+			IEnumerable<DirectoryReference> sdkCandidates = DirectoryReference.EnumerateDirectories(sdksDirectory);
+			sdkDirectories = [.. sdkCandidates.Where(static x => FileReference.Exists(FileReference.Combine(x, "dotnet.dll")))];
+		}
+		catch (DirectoryNotFoundException)
+		{
+			sdkDirectories = [];
+		}
+
+		if (sdkDirectories.Count != 1)
+		{
+			string found = sdkDirectories.Count == 0
+				? "none"
+				: String.Join(", ", sdkDirectories.Select(x => x.GetDirectoryName()).Order(StringComparer.Ordinal));
+			throw new InvalidOperationException($"Expected only one sdk installed for bundled dotnet in {sdksDirectory}; found {found}");
+		}
+		return sdkDirectories[0];
 	}
 }
