@@ -93,7 +93,8 @@ FText UDEPRECATED_MovieGraphTestCollisionModifier_Extra::GetModifierName()
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectHash.h"
 
-namespace UE::MovieGraph::Private::Tests
+// Kept in its own namespace so these helpers cannot collide with same-named helpers in other test files in unity builds
+namespace UE::MovieGraph::Private::Tests::ModifierPromotion
 {
 namespace
 {
@@ -1572,6 +1573,6 @@ bool FMovieGraphModifierPromotionRenderTest::RunTest(const FString& Parameters)
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FCompareModifierRendersCommand>(this, State));
 	return true;
 }
-}
+} // namespace UE::MovieGraph::Private::Tests::ModifierPromotion
 
 #endif // WITH_DEV_AUTOMATION_TESTS
