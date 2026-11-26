@@ -249,10 +249,9 @@ bool FNavigationStructScriptMethods_OwnerNotificationPython::RunTest(const FStri
 	const FScopedProjectNavigationAgents ProjectAgents({ FName(TEXT("Default")), FName(TEXT("Large")) });
 
 	ANavMeshBoundsVolume* Volume = nullptr;
-	for (TActorIterator<ANavMeshBoundsVolume> It(Environment.World); It; ++It)
+	if (TActorIterator<ANavMeshBoundsVolume> It(Environment.World); It)
 	{
 		Volume = *It;
-		break;
 	}
 	if (!TestNotNull(TEXT("The environment has a bounds volume"), Volume))
 	{

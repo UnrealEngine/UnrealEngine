@@ -33,10 +33,9 @@ bool FNavigationEditorSubsystem_UpdateNavigationBounds::RunTest(const FString& P
 		return Environment.bSkipped;
 	}
 	ANavMeshBoundsVolume* Volume = nullptr;
-	for (TActorIterator<ANavMeshBoundsVolume> It(Environment.World); It; ++It)
+	if (TActorIterator<ANavMeshBoundsVolume> It(Environment.World); It)
 	{
 		Volume = *It;
-		break;
 	}
 	if (!TestNotNull(TEXT("The environment has a bounds volume"), Volume))
 	{
