@@ -81,7 +81,7 @@ static class UhtCodeGeneratorFunction
 			{
 				builder.AppendPropertiesDefs(context, properties, propertyNexts.Nexts, 0);
 
-				string functionEngineName = isVerseNativeCallable ? functionObj.BaseOverrideFunction.GetEncodedVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes) : functionObj.EngineName;
+				string functionEngineName = isVerseNativeCallable ? functionObj.GetEncodedVerseDecoratedName() : functionObj.EngineName;
 
 				string? sizeOfStatic = null;
 				string? dataSizeOfStatic = null;
@@ -140,7 +140,7 @@ static class UhtCodeGeneratorFunction
 						case UhtFunctionType.Function:
 							if (functionObj.IsVerseField)
 							{
-								string verseScopeAndName = functionObj.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
+								string verseScopeAndName = functionObj.VerseDecoratedName;
 								string encodedVerseScopeAndName = VerseNameMangling.EncodeVerseName(verseScopeAndName);
 								builder
 									.Append("\tUE::CodeGen::ConstInit::FVerseFunctionParams{\r\n")
@@ -186,7 +186,7 @@ static class UhtCodeGeneratorFunction
 						case UhtFunctionType.Function:
 							if (functionObj.IsVerseField)
 							{
-								string verseScopeAndName = functionObj.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
+								string verseScopeAndName = functionObj.VerseDecoratedName;
 								string encodedVerseScopeAndName = VerseNameMangling.EncodeVerseName(verseScopeAndName);
 								builder.Append($"IF_WITH_VERSE_VM({verseScopeAndName.Utf8Literal}, {encodedVerseScopeAndName.Utf8Literal}), ");
 							}
@@ -279,6 +279,12 @@ static class UhtCodeGeneratorFunction
 					addedVerseCallable = true;
 					builder.FormatForwardDeclaration(classObj.GetFunctionInvocationName(function), forwards, x => builder.AppendFunctionExtern(classObj, function, x));
 				}
+
+				// Like VNI, a function that is both <native> and <native_callable> also has the native_callable wrapper
+				if (function.VerseNativeCallableWrapper is UhtFunction wrapper)
+				{
+					builder.FormatForwardDeclaration(classObj.GetFunctionImplementationName(wrapper, false), forwards, x => builder.AppendVerseNativeCallableSignature(classObj, wrapper, x, false));
+				}
 			}
 			if (isRpc)
 			{
@@ -336,6 +342,17 @@ static class UhtCodeGeneratorFunction
 					if (isVerseCallable)
 					{
 						builder.AppendVerseCallableFunction(classObj, function, classObj.GetFunctionInvocationName(function));
+					}
+
+					// Like VNI, a function that is both <native> and <native_callable> also has the native_callable wrapper.  The
+					// C++ function is the native implementation, so there is no stub.
+					if (function.VerseNativeCallableWrapper is UhtFunction wrapper)
+					{
+						builder.AppendVerseNativeCallableFunction(classObj, wrapper, classObj.GetFunctionImplementationName(wrapper, false));
+						if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+						{
+							builder.AppendVerseNativeCallableFunction(classObj, wrapper, classObj.GetFunctionImplementationName(wrapper, true));
+						}
 					}
 				}
 				if (isRpc)
@@ -1452,7 +1469,7 @@ static class UhtCodeGeneratorFunction
 			builder.Append("\t\tusing CalleeType = ").AppendVerseNativeCallableTypeDef(functionObj).Append(";\r\n");
 
 			// Callee paths
-			string verseScopeAndName = functionObj.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
+			string verseScopeAndName = functionObj.VerseDecoratedName;
 			if (isVerseVM)
 			{
 				builder.Append("\t\tconst char* CalleePath = \"").Append(verseScopeAndName).Append("\";\r\n");
@@ -1499,7 +1516,13 @@ static class UhtCodeGeneratorFunction
 			{
 				builder.Append("Result = ");
 			}
-			builder.Append("Callee(_V_EXEC_CONTEXT_PARAM_NAME").AppendVerseFunctionArgs(functionObj, true, false, property => builder.Append(property.SourceName), () => builder.Append("_Verse_Private___DecidesContext")).Append(");\r\n");
+			// Like VNI (FNativeInterfaceWriter::WriteFunctionHooks), the VM needs the names of the named parameters, which are
+			// passed with CallWithNamedParams after the result and decides context and before the arguments.  The BPVM doesn't.
+			bool needsNamedParams = isVerseVM && HasVerseNamedParams(functionObj);
+			Action? namedParamsAction = needsNamedParams ? () => builder.AppendVerseNamedParams(functionObj) : null;
+			builder.Append(needsNamedParams ? "Callee.CallWithNamedParams(_V_EXEC_CONTEXT_PARAM_NAME, ECallWithNamedParams::UnsafeDoNotUse" : "Callee(_V_EXEC_CONTEXT_PARAM_NAME")
+				.AppendVerseFunctionArgs(functionObj, true, false, property => builder.Append(property.SourceName), () => builder.Append("_Verse_Private___DecidesContext"), namedParamsAction)
+				.Append(");\r\n");
 
 			builder.Append(isVerseVM ? "\t});\r\n" : "\t}\r\n");
 			return builder;
@@ -1618,7 +1641,48 @@ static class UhtCodeGeneratorFunction
 			return builder;
 		}
 
-		private StringBuilder AppendVerseFunctionArgs(UhtFunction functionObj, bool startWithSeparator, bool decidesBeforeReturn, Action<UhtProperty> propertyAction, Action? decidesAction)
+		/// <summary>
+		/// Return true if the function has named parameters (UPARAM(Verse = (named)))
+		/// </summary>
+		/// <param name="functionObj">Function in question</param>
+		/// <returns>True if any parameter is named</returns>
+		private static bool HasVerseNamedParams(UhtFunction functionObj)
+		{
+			foreach (UhtProperty property in functionObj.ParameterProperties.Span)
+			{
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseNamed))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Append the names of the named parameters passed to TVerseFunction::CallWithNamedParams, i.e.
+		/// (TArrayView&lt;const FUtf8StringView&gt;){"A", "B"}.  Like VNI, these are the Verse names of the named parameters in
+		/// the order of the parameters.
+		/// </summary>
+		/// <param name="functionObj">Function in question</param>
+		/// <returns>Builder</returns>
+		private StringBuilder AppendVerseNamedParams(UhtFunction functionObj)
+		{
+			builder.Append("(TArrayView<const FUtf8StringView>){");
+			UhtFirstAppend firstAppend = new(builder);
+			foreach (UhtProperty property in functionObj.ParameterProperties.Span)
+			{
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseNamed))
+				{
+					firstAppend.AppendNotFirst(", ");
+					builder.Append('"').Append(property.VerseName).Append('"');
+				}
+			}
+			builder.Append('}');
+			return builder;
+		}
+
+		private StringBuilder AppendVerseFunctionArgs(UhtFunction functionObj, bool startWithSeparator, bool decidesBeforeReturn, Action<UhtProperty> propertyAction, Action? decidesAction,
+			Action? namedParamsAction = null)
 		{
 			bool verseDecides = decidesAction != null && functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides);
 			UhtFirstAppend firstAppend = new(builder, !startWithSeparator);
@@ -1638,6 +1702,11 @@ static class UhtCodeGeneratorFunction
 					firstAppend.AppendNotFirst(", ");
 					decidesAction!();
 				}
+				if (namedParamsAction != null)
+				{
+					firstAppend.AppendNotFirst(", ");
+					namedParamsAction();
+				}
 				foreach (UhtProperty property in functionObj.ParameterProperties.Span[..^1])
 				{
 					firstAppend.AppendNotFirst(", ");
@@ -1650,6 +1719,11 @@ static class UhtCodeGeneratorFunction
 				{
 					firstAppend.AppendNotFirst(", ");
 					decidesAction!();
+				}
+				if (namedParamsAction != null)
+				{
+					firstAppend.AppendNotFirst(", ");
+					namedParamsAction();
 				}
 
 				foreach (UhtProperty property in functionObj.ParameterProperties.Span)

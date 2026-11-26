@@ -229,6 +229,7 @@ namespace EpicGames.UHT.Types
 		[UhtElement]
 		private string? _strippedFunctionName = null;
 		private UhtFunction? _baseOverrideFunction = null;
+		private string? _verseDecoratedName = null;
 
 		/// <summary>
 		/// Suffix added to delegate engine names 
@@ -259,6 +260,31 @@ namespace EpicGames.UHT.Types
 		[JsonIgnore]
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1721:Property names should not match get methods", Justification = "The get method has arguments")]
 		public string? VerseArgumentShape { get; set; } = null;
+
+		/// <summary>
+		/// The native_callable function UHT generates the wrapper for when the Verse function is both &lt;native&gt; and
+		/// &lt;native_callable&gt;.  Like VNI, this function is the native implementation Verse calls (verse_callable) and the
+		/// wrapper, which takes V_EXEC_CONTEXT_PARAM, is used by C++ to call the function through Verse so that Verse overrides
+		/// are invoked.  The wrapper function has the native_callable signature, which differs from the verse_callable
+		/// signature for coroutines and incomplete results.  It isn't a child of the class, so it isn't registered as a
+		/// UFunction, and only the wrapper is generated for it (not the stub that native_callable functions get).
+		/// </summary>
+		[JsonIgnore]
+		public UhtFunction? VerseNativeCallableWrapper { get; set; } = null;
+
+		/// <summary>
+		/// The decorated name of the Verse function, i.e.
+		/// (/Verse.org/StateMachine/state_container:)OnReceive(:(/Verse.org/StateMachine:)state_event).  Like VNI
+		/// (FFunctionInfo::DecoratedVerseName), this is the decorated name of the base overridden Verse function, which the
+		/// Verse definitions resolve exactly, including between overloads.  Set when the function is bound to or created from
+		/// its Verse definition.
+		/// </summary>
+		[JsonIgnore]
+		public string VerseDecoratedName
+		{
+			get => _verseDecoratedName ?? BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
+			set => _verseDecoratedName = value;
+		}
 
 		/// <summary>
 		/// The type of function
@@ -526,6 +552,15 @@ namespace EpicGames.UHT.Types
 		public UhtFunction BaseOverrideFunction
 		{
 			get => _baseOverrideFunction ?? this; set => _baseOverrideFunction = value;
+		}
+
+		/// <summary>
+		/// Return the encoded decorated name of the Verse function (see VerseDecoratedName), used by the BPVM
+		/// </summary>
+		/// <returns>Encoded decorated name</returns>
+		public string GetEncodedVerseDecoratedName()
+		{
+			return VerseDecoratedName.EncodeVerseName();
 		}
 
 		/// <summary>

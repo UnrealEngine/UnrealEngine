@@ -225,10 +225,15 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 
 				case UhtVerseFunction verseFunction when verseFunction.IsExported:
 					{
-						// <native_callable> functions get a native_callable function (C++ calling Verse).  Otherwise <native>
-						// functions get a verse_callable function (Verse calling the native implementation).  The two are
-						// mutually exclusive.
-						AddFunction(classObj, verseFunction.CreateFunction(classObj, $"__{functionIndex++}"));
+						// <native> functions get a verse_callable function (Verse calling the native implementation) and
+						// <native_callable> functions get a native_callable function (C++ calling Verse).  Like VNI, a function
+						// that is both gets the verse_callable function and its native_callable wrapper.
+						UhtFunction? function = verseFunction.CreateFunction(classObj, $"__{functionIndex++}");
+						AddFunction(classObj, function);
+						if (function != null && verseFunction.IsNativeAndNativeCallable)
+						{
+							function.VerseNativeCallableWrapper = verseFunction.CreateNativeCallableWrapper(classObj, function);
+						}
 						break;
 					}
 			}

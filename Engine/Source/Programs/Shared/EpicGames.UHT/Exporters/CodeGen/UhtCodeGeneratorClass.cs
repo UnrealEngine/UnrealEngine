@@ -394,7 +394,7 @@ static class UhtCodeGeneratorClass
 			}
 
 			// Collect the verse native callable functions
-			UhtUsedDefineScopes<UhtFunction> functions = new(classObj.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
+			UhtUsedDefineScopes<UhtFunction> functions = new(classObj.VerseNativeCallableFunctions);
 
 			builder.AppendMultiScopedMacros(functions, defineFactory, classObj, UhtSuffix.VerseNativeCallableWrappers,
 				(builder, functions) =>
@@ -1476,7 +1476,7 @@ static class UhtCodeGeneratorClass
 								{
 									blockEmitter.Set(function.DefineScope);
 									builder
-										.Append($"\t\t{{ UTF8TEXT({function.BaseOverrideFunction.GetEncodedVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes).Utf8Literal}), &")
+										.Append($"\t\t{{ UTF8TEXT({function.GetEncodedVerseDecoratedName().Utf8Literal}), &")
 										.Append($"{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}")
 										.Append($"::_exec_{function.SourceName}___ }},\r\n");
 								}
@@ -1502,7 +1502,7 @@ static class UhtCodeGeneratorClass
 							{
 								blockEmitter.Set(function.DefineScope);
 								builder
-									.Append($"\t\t{{ {function.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes).Utf8Literal}, &")
+									.Append($"\t\t{{ {function.VerseDecoratedName.Utf8Literal}, &")
 									.Append($"{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}")
 									.Append($"::_exec_{function.SourceName}___ }},\r\n");
 							}

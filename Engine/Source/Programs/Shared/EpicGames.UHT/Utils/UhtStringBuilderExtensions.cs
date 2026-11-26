@@ -7,43 +7,43 @@ using System.Text;
 using System.Threading;
 using EpicGames.Core;
 
-namespace EpicGames.UHT.Utils
+namespace EpicGames.UHT.Utils;
+static class UhtStringBuilderExtensions
 {
-	static class UhtStringBuilderExtensions
+	/// <summary>
+	/// String of tabs used to generate code with proper indentation
+	/// </summary>
+	public static StringView TabsString = new(new string('\t', 128));
+
+	/// <summary>
+	/// String of spaces used to generate code with proper indentation
+	/// </summary>
+	public static StringView SpacesString = new(new string(' ', 128));
+
+	extension (int tabs)
 	{
-		/// <summary>
-		/// String of tabs used to generate code with proper indentation
-		/// </summary>
-		public static StringView TabsString = new(new string('\t', 128));
-
-		/// <summary>
-		/// String of spaces used to generate code with proper indentation
-		/// </summary>
-		public static StringView SpacesString = new(new string(' ', 128));
-
-		extension(int tabs)
+		public ReadOnlySpan<char> Tabs
 		{
-			public ReadOnlySpan<char> Tabs
+			get
 			{
-				get
+				if (tabs < 0 || tabs > TabsString.Length)
 				{
-					if (tabs < 0 || tabs > TabsString.Length)
-					{
-						throw new ArgumentOutOfRangeException($"Number of tabs specified must be between 0 and {TabsString.Length - 1} inclusive");
-					}
-					return TabsString.Span[..tabs];
+					throw new ArgumentOutOfRangeException($"Number of tabs specified must be between 0 and {TabsString.Length - 1} inclusive");
 				}
+				return TabsString.Span[..tabs];
 			}
 		}
+	}
 
+	extension (StringBuilder builder)
+	{
 		/// <summary>
 		/// Append spaces to the builder
 		/// </summary>
-		/// <param name="builder">Destination builder</param>
 		/// <param name="spaces">Number of spaces to insert</param>
 		/// <returns>Destination builder</returns>
 		/// <exception cref="ArgumentOutOfRangeException">Thrown if the number of spaces is out of range</exception>
-		public static StringBuilder AppendSpaces(this StringBuilder builder, int spaces)
+		public StringBuilder AppendSpaces(int spaces)
 		{
 			if (spaces < 0 || spaces > SpacesString.Length)
 			{
@@ -60,11 +60,10 @@ namespace EpicGames.UHT.Utils
 		/// Append a list of items, transforming each into a StringBuilder append operation
 		/// </summary>
 		/// <typeparam name="T">Type of element</typeparam>
-		/// <param name="builder">StringBuilder to append to </param>
 		/// <param name="items">List of items</param>
-		/// <param name="transform">Action to transform each item into some kind of Append call on the stringbuilder</param>
+		/// <param name="transform">Action to transform each item into some kind of Append call on the StringBuilder</param>
 		/// <returns></returns>
-		public static StringBuilder AppendEach<T>(this StringBuilder builder, IReadOnlyCollection<T> items, Action<StringBuilder, T> transform)
+		public StringBuilder AppendEach<T>(IReadOnlyCollection<T> items, Action<StringBuilder, T> transform)
 		{
 			foreach (T item in items)
 			{
@@ -77,13 +76,12 @@ namespace EpicGames.UHT.Utils
 		/// Optionally append a list of items with a prefix and suffix. If the list is empty, the prefix and suffix are also omitted
 		/// </summary>
 		/// <typeparam name="T"></typeparam>
-		/// <param name="builder"></param>
 		/// <param name="items"></param>
 		/// <param name="prefix"></param>
 		/// <param name="transform"></param>
 		/// <param name="suffix"></param>
 		/// <returns></returns>
-		public static StringBuilder AppendEach<T>(this StringBuilder builder, IReadOnlyCollection<T> items, Action<StringBuilder> prefix, Action<StringBuilder, T> transform, Action<StringBuilder> suffix)
+		public StringBuilder AppendEach<T>(IReadOnlyCollection<T> items, Action<StringBuilder> prefix, Action<StringBuilder, T> transform, Action<StringBuilder> suffix)
 		{
 			if (items.Count == 0)
 			{
@@ -101,12 +99,11 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Append an array view construction expression for the given variable
 		/// </summary>
-		/// <param name="builder">Destination builder</param>
 		/// <param name="identifier">The name of the array</param>
 		/// <param name="tabs">Number of tabs to start the line</param>
 		/// <param name="endl">Text to end the line</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendArrayView(this StringBuilder builder, UhtCppIdentifier identifier, int tabs, string? endl)
+		public StringBuilder AppendArrayView(UhtCppIdentifier identifier, int tabs, string? endl)
 		{
 			return builder.Append($"{tabs.Tabs}MakeArrayView({identifier}){endl}");
 		}
@@ -114,10 +111,9 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Given a verse name, encode it so it can be represented as an FName
 		/// </summary>
-		/// <param name="builder">Destination builder</param>
 		/// <param name="name">Name to encode</param>
 		/// <returns>Builder</returns>
-		public static StringBuilder AppendEncodedVerseName(this StringBuilder builder, ReadOnlySpan<char> name)
+		public StringBuilder AppendEncodedVerseName(ReadOnlySpan<char> name)
 		{
 			bool isFirstChar = true;
 			while (!name.IsEmpty)
@@ -190,10 +186,9 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Decode the given encoded verse name
 		/// </summary>
-		/// <param name="builder">Destination builder</param>
 		/// <param name="name">Name to decode</param>
 		/// <returns>Builder</returns>
-		public static StringBuilder AppendDecodedVerseName(this StringBuilder builder, ReadOnlySpan<char> name)
+		public StringBuilder AppendDecodedVerseName(ReadOnlySpan<char> name)
 		{
 			while (!name.IsEmpty)
 			{
@@ -253,130 +248,156 @@ namespace EpicGames.UHT.Utils
 		}
 	}
 
-	/// <summary>
-	/// Provides a cache of StringBuilders
-	/// </summary>
-	public class StringBuilderCache
+	extension (ReadOnlySpan<char> name)
 	{
 
 		/// <summary>
-		/// Cache of StringBuilders with large initial buffer sizes
+		/// Encode the given verse name
 		/// </summary>
-		public static readonly StringBuilderCache Big = new(256, 256 * 1024);
-
-		/// <summary>
-		/// Cache of StringBuilders with small initial buffer sizes
-		/// </summary>
-		public static readonly StringBuilderCache Small = new(256, 1 * 1024);
-
-		/// <summary>
-		/// Capacity of the cache
-		/// </summary>
-		private readonly int _capacity;
-
-		/// <summary>
-		/// Initial buffer size for new StringBuilders.  Resetting StringBuilders might result
-		/// in the initial chunk size being smaller.
-		/// </summary>
-		private readonly int _initialBufferSize;
-
-		/// <summary>
-		/// Stack of cached StringBuilders
-		/// </summary>
-		private readonly Stack<StringBuilder> _stack;
-
-		/// <summary>
-		/// Guards _stack.  System.Threading.Lock is cheaper than Monitor on this very hot path.
-		/// </summary>
-		private readonly Lock _lock = new();
-
-		/// <summary>
-		/// Create a new StringBuilder cache
-		/// </summary>
-		/// <param name="capacity">Maximum number of StringBuilders to cache</param>
-		/// <param name="initialBufferSize">Initial buffer size for newly created StringBuilders</param>
-		public StringBuilderCache(int capacity, int initialBufferSize)
+		/// <returns>The encoded name</returns>
+		public string EncodeVerseName()
 		{
-			_capacity = capacity;
-			_initialBufferSize = initialBufferSize;
-			_stack = new Stack<StringBuilder>(_capacity);
+			using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
+			borrow.StringBuilder.AppendEncodedVerseName(name);
+			return borrow.StringBuilder.ToString();
 		}
 
 		/// <summary>
-		/// Borrow a StringBuilder from the cache.
+		/// Decode the given verse name
 		/// </summary>
-		/// <returns></returns>
-		public StringBuilder Borrow()
+		/// <returns>The decoded name</returns>
+		public string DecodeVerseName()
 		{
-			lock (_lock)
-			{
-				if (_stack.Count > 0)
-				{
-					return _stack.Pop();
-				}
-			}
-
-			return new StringBuilder(_initialBufferSize);
+			using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
+			borrow.StringBuilder.AppendDecodedVerseName(name);
+			return borrow.StringBuilder.ToString();
 		}
+	}
+}
 
-		/// <summary>
-		/// Return a StringBuilder to the cache
-		/// </summary>
-		/// <param name="builder">The builder being returned</param>
-		public void Return(StringBuilder builder)
-		{
-			// If you look at memory profiles, you will notice that the Clear method is creating
-			// some very large buffers.  The thought behind this is that if we needed the capacity 
-			// once, we will need it again.  So instead of keeping around just the initial chunk,
-			// StringBuilder will recreate the first chunk to be hold a similar amount of space.
-			// We end up getting some very large allocations.  
-			//
-			// If we drop the larger buffers, there is a large impact on performance.  50% longer 
-			// code generation time has been observed.
-			builder.Clear();
-			lock (_lock)
-			{
-				if (_stack.Count < _capacity)
-				{
-					_stack.Push(builder);
-				}
-			}
-		}
+/// <summary>
+/// Provides a cache of StringBuilders
+/// </summary>
+public class StringBuilderCache
+{
+
+	/// <summary>
+	/// Cache of StringBuilders with large initial buffer sizes
+	/// </summary>
+	public static readonly StringBuilderCache Big = new(256, 256 * 1024);
+
+	/// <summary>
+	/// Cache of StringBuilders with small initial buffer sizes
+	/// </summary>
+	public static readonly StringBuilderCache Small = new(256, 1 * 1024);
+
+	/// <summary>
+	/// Capacity of the cache
+	/// </summary>
+	private readonly int _capacity;
+
+	/// <summary>
+	/// Initial buffer size for new StringBuilders.  Resetting StringBuilders might result
+	/// in the initial chunk size being smaller.
+	/// </summary>
+	private readonly int _initialBufferSize;
+
+	/// <summary>
+	/// Stack of cached StringBuilders
+	/// </summary>
+	private readonly Stack<StringBuilder> _stack;
+
+	/// <summary>
+	/// Guards _stack.  System.Threading.Lock is cheaper than Monitor on this very hot path.
+	/// </summary>
+	private readonly Lock _lock = new();
+
+	/// <summary>
+	/// Create a new StringBuilder cache
+	/// </summary>
+	/// <param name="capacity">Maximum number of StringBuilders to cache</param>
+	/// <param name="initialBufferSize">Initial buffer size for newly created StringBuilders</param>
+	public StringBuilderCache(int capacity, int initialBufferSize)
+	{
+		_capacity = capacity;
+		_initialBufferSize = initialBufferSize;
+		_stack = new Stack<StringBuilder>(_capacity);
 	}
 
 	/// <summary>
-	/// Structure to automate the borrowing and returning of a StringBuilder.
-	/// Use some form of a "using" pattern.
+	/// Borrow a StringBuilder from the cache.
 	/// </summary>
-	public readonly struct BorrowStringBuilder : IDisposable
+	/// <returns></returns>
+	public StringBuilder Borrow()
 	{
-
-		/// <summary>
-		/// Owning cache
-		/// </summary>
-		private StringBuilderCache Cache { get; }
-
-		/// <summary>
-		/// Borrowed string builder
-		/// </summary>
-		public StringBuilder StringBuilder { get; }
-
-		/// <summary>
-		/// Borrow a string builder from the given cache
-		/// </summary>
-		/// <param name="cache">String builder cache</param>
-		public BorrowStringBuilder(StringBuilderCache cache)
+		lock (_lock)
 		{
-			Cache = cache;
-			StringBuilder = Cache.Borrow();
+			if (_stack.Count > 0)
+			{
+				return _stack.Pop();
+			}
 		}
 
-		/// <summary>
-		/// Return the string builder to the cache
-		/// </summary>
-		public void Dispose()
+		return new StringBuilder(_initialBufferSize);
+	}
+
+	/// <summary>
+	/// Return a StringBuilder to the cache
+	/// </summary>
+	/// <param name="builder">The builder being returned</param>
+	public void Return(StringBuilder builder)
+	{
+		// If you look at memory profiles, you will notice that the Clear method is creating
+		// some very large buffers.  The thought behind this is that if we needed the capacity 
+		// once, we will need it again.  So instead of keeping around just the initial chunk,
+		// StringBuilder will recreate the first chunk to be hold a similar amount of space.
+		// We end up getting some very large allocations.  
+		//
+		// If we drop the larger buffers, there is a large impact on performance.  50% longer 
+		// code generation time has been observed.
+		builder.Clear();
+		lock (_lock)
 		{
-			Cache.Return(StringBuilder);
+			if (_stack.Count < _capacity)
+			{
+				_stack.Push(builder);
+			}
 		}
+	}
+}
+
+/// <summary>
+/// Structure to automate the borrowing and returning of a StringBuilder.
+/// Use some form of a "using" pattern.
+/// </summary>
+public readonly struct BorrowStringBuilder : IDisposable
+{
+
+	/// <summary>
+	/// Owning cache
+	/// </summary>
+	private StringBuilderCache Cache { get; }
+
+	/// <summary>
+	/// Borrowed string builder
+	/// </summary>
+	public StringBuilder StringBuilder { get; }
+
+	/// <summary>
+	/// Borrow a string builder from the given cache
+	/// </summary>
+	/// <param name="cache">String builder cache</param>
+	public BorrowStringBuilder(StringBuilderCache cache)
+	{
+		Cache = cache;
+		StringBuilder = Cache.Borrow();
+	}
+
+	/// <summary>
+	/// Return the string builder to the cache
+	/// </summary>
+	public void Dispose()
+	{
+		Cache.Return(StringBuilder);
 	}
 }

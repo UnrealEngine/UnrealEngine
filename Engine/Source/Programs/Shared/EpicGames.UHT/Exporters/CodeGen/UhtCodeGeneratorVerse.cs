@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Linq;
 using System.Text;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
@@ -51,7 +50,7 @@ static class UhtCodeGeneratorVerse
 
 		private StringBuilder AppendNativeInterfaceVerseProxyFunctionDecls(UhtClass classObj)
 		{
-			UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(classObj.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
+			UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(classObj.VerseNativeCallableFunctions);
 			builder.Append("\t// Verse native callable thunks for ").Append(classObj.SourceName).Append("\r\n");
 			builder.AppendVerseNativeCallableProxyFunctionDecls(classObj, verseNativeCallableFunctions);
 			builder.Append("\r\n");
@@ -62,7 +61,7 @@ static class UhtCodeGeneratorVerse
 		{
 			if (classObj.SuperClass != null && classObj.SuperClass.IsVerseField && classObj.SuperClass.ClassType == UhtClassType.Interface)
 			{
-				AppendVerseNativeCallableProxyFunctionDecls(builder, classObj.SuperClass, new(classObj.SuperClass.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable))));
+				AppendVerseNativeCallableProxyFunctionDecls(builder, classObj.SuperClass, new(classObj.SuperClass.VerseNativeCallableFunctions));
 			}
 
 			builder.AppendMultiScoped(functions,
@@ -83,7 +82,7 @@ static class UhtCodeGeneratorVerse
 		{
 			foreach (UhtClass baseClass in classObj.UniqueVerseInterfaces)
 			{
-				UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(baseClass.InterfaceClass.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
+				UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(baseClass.InterfaceClass.VerseNativeCallableFunctions);
 				builder.Append("\r\n");
 				builder.Append("// Verse native callable thunks for ").Append(classObj.SourceName).Append("\r\n");
 				AppendVerseNativeCallableProxyFunctionDefs(builder, classObj, verseNativeCallableFunctions);

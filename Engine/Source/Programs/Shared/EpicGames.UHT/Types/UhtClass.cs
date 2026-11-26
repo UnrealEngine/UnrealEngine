@@ -546,6 +546,14 @@ namespace EpicGames.UHT.Types
 		public UhtClass? SuperClass => (UhtClass?)Super;
 
 		/// <summary>
+		/// The functions UHT generates native_callable wrappers for.  These are the native_callable functions and the wrappers
+		/// of the functions that are both &lt;native&gt; and &lt;native_callable&gt; (see UhtFunction.VerseNativeCallableWrapper).
+		/// </summary>
+		[JsonIgnore]
+		public IEnumerable<UhtFunction> VerseNativeCallableFunctions =>
+			Functions.Select(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable) ? x : x.VerseNativeCallableWrapper).OfType<UhtFunction>();
+
+		/// <summary>
 		/// True if this class inherits from AActor
 		/// </summary>
 		[JsonIgnore]
@@ -2176,19 +2184,38 @@ namespace EpicGames.UHT.Types
 					{
 						function.VerseName = verseFunction.BaseOverriddenFunction.GetDecoratedName(UhtVerseFunctionStringFlags.QualifiedParams);
 						verseFunction.BindUEProperties(function);
+
+						// Like VNI, a function that is both <native> and <native_callable> also gets the native_callable wrapper
+						if (verseFunction.IsNativeAndNativeCallable)
+						{
+							function.VerseNativeCallableWrapper = verseFunction.CreateNativeCallableWrapper(this, function);
+						}
 					}
 					else if (Module.ValidateVerseTypes)
 					{
 						// The Verse name of the C++ function is generated from its flattened arguments, so it needs the shape of the
 						// arguments to restore the tuples of tuple patterns and extension methods
 						function.VerseArgumentShape ??= verseFunction.BaseOverriddenFunction.GetArgumentShape();
-						string verseName = verseFunction.BaseOverriddenFunction.GetDecoratedName();
-						string ueName = function.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
+						// The scope of an override comes from its base, which BaseOverrideFunction matches by name only, so between
+						// overloads it can be the wrong one.  Like VNI, the base is the one the Verse definitions resolve, so only the
+						// name and parameters of the override are checked.
+						bool isOverride = function.BaseOverrideFunction != function;
+						string verseName = isOverride ?
+							verseFunction.BaseOverriddenFunction.GetDecoratedName(UhtVerseFunctionStringFlags.QualifiedParams) :
+							verseFunction.BaseOverriddenFunction.GetDecoratedName();
+						string ueName = isOverride ?
+							function.GetVerseName(UhtVerseNameMode.UnqualifiedWithSlashes) :
+							function.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
 						if (!verseName.Equals(ueName, StringComparison.Ordinal))
 						{
 							function.LogError($"The function '{function.SourceName}' has an incorrect decorated name.  Got '{ueName}' but expected '{verseName}'");
 						}
 					}
+
+					// Like VNI (FFunctionInfo::DecoratedVerseName), the function is registered and called with the decorated name of
+					// its base overridden Verse function.  The Verse definitions resolve the override, including between overloads,
+					// while BaseOverrideFunction is matched by name only.
+					function.VerseDecoratedName = verseFunction.GetDecoratedName();
 				}
 				else if (resolved.Matches.Count == 0)
 				{
