@@ -95,20 +95,6 @@ void FTimeRulerTrack::RemoveAllTimeMarkers()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<FTimeMarker> FTimeRulerTrack::GetTimeMarkerByName(const FString& InTimeMarkerName)
-{
-	for (TSharedRef<FTimeMarker>& TimeMarker : TimeMarkers)
-	{
-		if (TimeMarker->GetName().Equals(InTimeMarkerName))
-		{
-			return TimeMarker;
-		}
-	}
-	return nullptr;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 TSharedPtr<FTimeMarker> FTimeRulerTrack::GetTimeMarkerAtPos(const FVector2D& InPosition, const FTimingTrackViewport& InViewport)
 {
 	TSharedPtr<FTimeMarker> ClosestTimeMarker = nullptr;

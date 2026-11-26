@@ -35,24 +35,23 @@ class FTimeRulerTrack : public FBaseTimingTrack
 	INSIGHTS_DECLARE_RTTI(FTimeRulerTrack, FBaseTimingTrack, UE_API)
 
 public:
+	/** Creates a time ruler with a height of 0. Call Reset() before the track is laid out; it sets the ruler height. */
 	UE_API FTimeRulerTrack();
 	UE_API virtual ~FTimeRulerTrack();
 
 	/**
-	 * Clears the selection, removes all time markers, ends scrubbing (without calling StopDragging() on the scrubbed
-	 * marker) and restores the default height.
+	 * Clears the selection, removes all time markers, ends scrubbing (IsDragging() of the scrubbed marker stays true)
+	 * and sets the fixed height of the ruler.
 	 */
 	UE_API virtual void Reset() override;
 
 	UE_API void SetSelection(const bool bInIsSelecting, const double InSelectionStartTime, const double InSelectionEndTime);
 
-	TArray<TSharedRef<FTimeMarker>>& GetTimeMarkers() { return TimeMarkers; }
 	const TArray<TSharedRef<FTimeMarker>>& GetTimeMarkers() const { return TimeMarkers; }
 	UE_API void AddTimeMarker(TSharedRef<FTimeMarker> InTimeMarker);
 	UE_API void RemoveTimeMarker(TSharedRef<FTimeMarker> InTimeMarker);
 	UE_API void RemoveAllTimeMarkers();
 
-	UE_API TSharedPtr<FTimeMarker> GetTimeMarkerByName(const FString& InTimeMarkerName);
 	/**
 	 * Returns the visible time marker closest to InPosition, if InPosition is on the marker area at the top of the ruler
 	 * and near enough to a marker.
@@ -60,7 +59,12 @@ public:
 	UE_API TSharedPtr<FTimeMarker> GetTimeMarkerAtPos(const FVector2D& InPosition, const FTimingTrackViewport& InViewport);
 
 	bool IsScrubbing() const { return bIsScrubbing; }
-	TSharedRef<FTimeMarker> GetScrubbingTimeMarker() { return TimeMarkers.Last(); }
+	/**
+	 * Returns the time marker being dragged. Call it only while IsScrubbing() is true. Otherwise it returns the marker
+	 * of the last drag, also after StopScrubbing() or Reset() (even if that marker is no longer on the ruler), or fails
+	 * a check if no marker was dragged yet.
+	 */
+	TSharedRef<FTimeMarker> GetScrubbingTimeMarker() const { return ScrubbingTimeMarker.ToSharedRef(); }
 	/** Starts dragging InTimeMarker. It becomes the last time marker, so it is drawn on top of the others. */
 	UE_API void StartScrubbing(TSharedRef<FTimeMarker> InTimeMarker);
 	UE_API void StopScrubbing();

@@ -312,9 +312,9 @@ public:
 
 	// The reason why FindChildTrackOfType does not consider the inheritance hierarchy is because
 	// if it did, downstream inheritors of specific public track types could break plugins defining
-	// them. Certain parts of Insights assume that there exists at least one instance of a child
+	// them. Certain parts of Insights assume that there is at most one instance of a child
 	// track of a given type (e.g. there must be at most one context switches track per
-	// TraceInsights CPU core track.)
+	// TraceInsights CPU thread track.)
 
 	/**
 	 * Returns the first child track with the same type name.
