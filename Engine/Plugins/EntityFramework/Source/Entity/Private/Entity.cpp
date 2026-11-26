@@ -2439,9 +2439,9 @@ void entity::ValidateParent(TNotNull<entity*> InParent) const
 		checkf(!HasAnyFlags(RF_ClassDefaultObject), TEXT("We should never validate the parent of a CDO in non editor builds"));
 	}
 
-	checkf(GetOuter() == InParent, TEXT("Entity %s(0x%p)(%s) is expecting the parent to be %s(0x%p)(%s) but its outer was %s(0x%p)(%s)"),
-		*GetNameSafe(this), this, *LexToString(GetFlags()),
-		*GetNameSafe(InParent), NotNullGet(InParent), *LexToString(InParent->GetFlags()),
+	checkf(GetOuter() == InParent, TEXT("Entity %s(0x%p)(%s) in package %s is expecting the parent to be %s(0x%p)(%s) in package %s but its outer was %s(0x%p)(%s). If the two packages are in different plugins or modules, the parent's package was probably cooked against an older version of the entity's package and needs a new cook against the current one."),
+		*GetNameSafe(this), this, *LexToString(GetFlags()), *GetNameSafe(GetPackage()),
+		*GetNameSafe(InParent), NotNullGet(InParent), *LexToString(InParent->GetFlags()), *GetNameSafe(InParent->GetPackage()),
 		*GetNameSafe(GetOuter()), GetOuter(), *LexToString(GetOuter() ? GetOuter()->GetFlags() : EObjectFlags::RF_NoFlags));
 
 	checkf(FEntitySerializedDataAccess::ContainsOwnedEntity(InParent, this),  
