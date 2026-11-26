@@ -51,6 +51,9 @@ namespace UE::WidgetFinder::Private::Matcher
 	// Relationship and selector: the graph precomputed which records satisfy this node's sub-query.
 	bool Structural(const FRecord&, const FQueryNode&, const FGraph&);
 
+	/** ref(): the record whose stable id Query::BindRefs resolved the node's ref to for this run. */
+	bool BoundRef(const FRecord&, const FQueryNode&, const FGraph&);
+
 	// Sentinels for the empty box and for a parse error.
 	bool All(const FRecord&, const FQueryNode&, const FGraph&);
 	bool None(const FRecord&, const FQueryNode&, const FGraph&);

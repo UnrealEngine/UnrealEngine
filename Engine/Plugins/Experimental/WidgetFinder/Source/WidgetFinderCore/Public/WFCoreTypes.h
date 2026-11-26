@@ -4,6 +4,7 @@
 
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Misc/StringBuilder.h"
 #include "Templates/TypeHash.h"
 
 namespace UE::WidgetFinder
@@ -28,7 +29,18 @@ namespace UE::WidgetFinder
 		bool IsValid() const { return Value != 0; }
 
 		/** Sixteen lowercase hex digits, the form logs and the agent API show. FParse::HexNumber64 reads it back. */
-		FString ToString() const { return FString::Printf(TEXT("%016llx"), Value); }
+		FString ToString() const
+		{
+			TStringBuilder<32> Text;
+			AppendString(Text);
+			return FString(Text.ToView());
+		}
+
+		/** Appends what ToString returns, so a caller with a stack builder formats an id without the heap. */
+		void AppendString(FStringBuilderBase& Out) const
+		{
+			Out.Appendf(TEXT("%016llx"), Value);
+		}
 
 		friend bool operator==(FWidgetId A, FWidgetId B) { return A.Value == B.Value; }
 		friend bool operator!=(FWidgetId A, FWidgetId B) { return A.Value != B.Value; }

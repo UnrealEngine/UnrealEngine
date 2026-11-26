@@ -39,6 +39,16 @@ namespace UE::WidgetFinder
 		inline const FName Pressed(TEXT("pressed"));
 		inline const FName Checked(TEXT("checked"));
 
+		/** UMG identity, from the FReflectionMetaData UMG attaches in every build but a Shipping game. */
+		inline const FName UMGName(TEXT("umgname")); // widget name in the UMG tree
+		inline const FName UMGClassName(TEXT("umgclassname")); // the UWidget's class, eg: Image or W_ItemTag_C
+		inline const FName UMGClassPath(TEXT("umgclasspath"));
+		inline const FName UMGSrcObjPath(TEXT("umgsrcobjpath")); // the UWidget instance, transient
+		inline const FName UMGIsA(TEXT("umgisa")); // the UWidget's class and its parent classes, up to Widget
+		inline const FName UMGIsIn(TEXT("umgisin")); // classes of the user widgets owning it, outermost first
+		inline const FName UMGAssetName(TEXT("umgassetname")); // the Widget Blueprint declaring the widget
+		inline const FName UMGAssetPath(TEXT("umgassetpath"));
+
 		/**
 		 * Which FName number a brush field's key carries at this layer, so a layered image's overlays reuse the
 		 * keys above (brushname, brushname_1, ...). Layer 0 is the widget's own image, so its number is none

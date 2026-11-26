@@ -101,11 +101,19 @@ namespace UE::WidgetFinder::Private
 
 		/** Usage form, synthesized from Params at registration. */
 		FString Signature;
+
+		/**
+		 * The aggregates this term is a member of, by name (see Aggregate in WFExtensions.h).
+		 * Settled from both sides, so registration order does not matter: an aggregate takes the terms already
+		 * registered that name it, and a term registered later joins the aggregates that already exist.
+		 */
+		TArray<FName> Aggregates;
 	};
 
 	/** An aggregate: its single value is OR-matched across the named member terms' fields. */
 	struct FQueryAggregateTerm : FQueryCallableTerm
 	{
+		/** Filled by registration from the terms naming this aggregate in their Aggregates, in registration order. */
 		TArray<FName> Members;
 	};
 

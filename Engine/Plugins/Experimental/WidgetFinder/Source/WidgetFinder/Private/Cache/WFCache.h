@@ -97,6 +97,12 @@ namespace UE::WidgetFinder::Private
 		/** Resolve a stored stable id back to a live widget, for highlighting. */
 		TWeakPtr<const SWidget> ResolveWidget(FWidgetId StableId) const;
 
+		/**
+		 * The stable id of a live widget's row. Invalid when the widget has no row (unseen, ignored, gone),
+		 * or when another widget holds its id until the next flush.
+		 */
+		FWidgetId FindWidgetId(const SWidget& Widget) const;
+
 	private:
 		struct FIdentity
 		{
@@ -223,6 +229,13 @@ namespace UE::WidgetFinder::Private
 		 * same way with only a SlateCore include. Memoized per flush.
 		 */
 		bool IsIgnored(const SWidget& Widget, TMap<const SWidget*, bool>& Memo) const;
+
+		/**
+		 * True when the UWidget behind the widget, or behind its nearest UMG-built ancestor, is gone or garbage.
+		 * Slate built for a UWidget points into it (an SImage holds the UImage's brush), so once a compile
+		 * reinstances or frees the UWidget, reading such a widget reads freed memory. Memoized per flush.
+		 */
+		static bool IsUMGOwnerGone(const SWidget& Widget, TMap<const SWidget*, bool>& Memo);
 
 		FIdentity ResolveIdentity(const SWidget& Widget, FIdentityMemo& Memo) const;
 

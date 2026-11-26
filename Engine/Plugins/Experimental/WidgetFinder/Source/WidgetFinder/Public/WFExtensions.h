@@ -50,6 +50,20 @@ namespace UE::WidgetFinder
 	/** Pulls data off a widget into the meta output. Runs during ingest, so keep it to O(1) accessors. */
 	using FTraitFn = TFunction<void(const SWidget&, FTraitOutput&)>;
 
+	/**
+	 * Names of the built-in aggregate terms, each matching one value against every term that is a member of it.
+	 * A term names the aggregates it joins (FMetaQueryTermDesc::Aggregates), and these keep the names from being misspelt:
+	 * a name no aggregate has joins nothing, since the aggregate may be registered later.
+	 */
+	namespace Aggregate
+	{
+		/** The widget's type, name and meta values. Also what a bare word searches. */
+		inline const FLazyName Any("any");
+
+		/** The displayed and the source text of a text widget. */
+		inline const FLazyName Text("text");
+	}
+
 	/** Declares the query term that reads one meta key. */
 	struct FMetaQueryTermDesc
 	{
@@ -67,6 +81,13 @@ namespace UE::WidgetFinder
 
 		/** Constrains the value, naming a QueryRule constant. None, the common case, leaves it unrestricted. */
 		FName Rule;
+
+		/**
+		 * The aggregate terms this one is a member of, by name (see Aggregate). `any` unless set otherwise.
+		 * Leave `any` out for a value many widgets share (a path, a class list), where a bare word would match whole subtrees.
+		 * Joining needs exactly one required argument, the first one, which every term declared here has.
+		 */
+		TArray<FName> Aggregates = { Aggregate::Any };
 	};
 
 	/**

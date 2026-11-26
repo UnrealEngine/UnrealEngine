@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Traits/WFTraitRegistry.h"
+#include "Algo/Reverse.h"
+#include "Containers/Array.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "Internationalization/Text.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -10,8 +13,13 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateWidgetStyle.h"
 #include "Types/ISlateMetaData.h"
+#include "Types/ReflectionMetadata.h"
+#include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
+#include "UObject/TopLevelAssetPath.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "WFCoreRecord.h"
 #include "WFLog.h"
 #include "Widgets/Images/SImage.h"
@@ -36,6 +44,103 @@ namespace UE::WidgetFinder::Private
 {
 	namespace Traits
 	{
+		/**
+		 * A cooked build stores the declaring Blueprint's generated class where the editor stores the Blueprint,
+		 * so the _C suffix is dropped and umgassetname(W_ItemTag) matches in both.
+		 * Whatever its case: a cooked build prints a name in the spelling it was first registered with.
+		 */
+		static FString WithoutGeneratedClassSuffix(const UObject& Asset, FString Text)
+		{
+			if (Asset.IsA<UClass>())
+			{
+				Text.RemoveFromEnd(TEXT("_C"), ESearchCase::IgnoreCase);
+			}
+			return Text;
+		}
+
+		/** A UMG class found by path, so this module needs no dependency on UMG. Null while UMG is not loaded. */
+		static UClass* FindUMGClass(TWeakObjectPtr<UClass>& CachedClass, FName ClassName)
+		{
+			if (!CachedClass.IsValid())
+			{
+				CachedClass = FindObject<UClass>(FTopLevelAssetPath(FName("/Script/UMG"), ClassName));
+			}
+			return CachedClass.Get();
+		}
+
+		static UClass* FindUserWidgetClass()
+		{
+			static TWeakObjectPtr<UClass> UserWidgetClass;
+			return FindUMGClass(UserWidgetClass, FName("UserWidget"));
+		}
+
+		static UClass* FindWidgetClass()
+		{
+			static TWeakObjectPtr<UClass> WidgetClass;
+			return FindUMGClass(WidgetClass, FName("Widget"));
+		}
+
+		/**
+		 * The UMG identity UMG records on each widget it builds. Names only, read through the weak pointers, so
+		 * a widget whose UWidget is gone or reinstanced writes what is still alive and never dereferences the rest.
+		 */
+		static void EmitUMGIdentity(const SWidget& Widget, FTraitOutput& Out)
+		{
+			const TSharedPtr<FReflectionMetaData> Reflection = Widget.GetMetaData<FReflectionMetaData>();
+			if (!Reflection.IsValid())
+			{
+				return;
+			}
+
+			if (!Reflection->Name.IsNone())
+			{
+				Out.Emplace(Meta::UMGName, Reflection->Name.ToString());
+			}
+			if (const UClass* Class = Reflection->Class.Get())
+			{
+				Out.Emplace(Meta::UMGClassName, Class->GetName());
+				Out.Emplace(Meta::UMGClassPath, Class->GetPathName());
+
+				// Ends at Widget, the first class every UMG widget shares, so a query never matches on Visual or Object.
+				const UClass* WidgetClass = FindWidgetClass();
+				TArray<FString, TInlineAllocator<8>> ClassNames;
+				for (const UClass* Current = Class; Current != nullptr && Current != UObject::StaticClass(); Current = Current->GetSuperClass())
+				{
+					ClassNames.Add(Current->GetName());
+					if (Current == WidgetClass)
+					{
+						break;
+					}
+				}
+				Out.Emplace(Meta::UMGIsA, FString::Join(ClassNames, Meta::MultiValueSeparator));
+			}
+			if (const UObject* Source = Reflection->SourceObject.Get())
+			{
+				Out.Emplace(Meta::UMGSrcObjPath, Source->GetPathName());
+
+				// The path above names the user widgets that own this one. Their classes are not in it,
+				// and a name set in the designer does not tell which Widget Blueprint it is an instance of.
+				if (UClass* UserWidgetClass = FindUserWidgetClass())
+				{
+					TArray<FString, TInlineAllocator<8>> OwnerClassNames;
+					for (const UObject* Owner = Source->GetTypedOuter(UserWidgetClass); Owner != nullptr; Owner = Owner->GetTypedOuter(UserWidgetClass))
+					{
+						OwnerClassNames.Add(Owner->GetClass()->GetName());
+					}
+					if (!OwnerClassNames.IsEmpty())
+					{
+						Algo::Reverse(OwnerClassNames);
+						Out.Emplace(Meta::UMGIsIn, FString::Join(OwnerClassNames, Meta::MultiValueSeparator));
+					}
+				}
+			}
+			if (const UObject* Asset = Reflection->Asset.Get())
+			{
+				Out.Emplace(Meta::UMGAssetName, WithoutGeneratedClassSuffix(*Asset, Asset->GetName()));
+				Out.Emplace(Meta::UMGAssetPath, WithoutGeneratedClassSuffix(*Asset, Asset->GetPathName()));
+			}
+		}
+
 		static FString CheckStateToString(ECheckBoxState State)
 		{
 			switch (State)
@@ -363,10 +468,12 @@ namespace UE::WidgetFinder::Private
 		using namespace Traits;
 
 		// SWidget is the root declared widget class, so this runs for every widget, covering the generic data
-		// tied to no concrete type: tags, the class chain and the tooltip. One base extractor keeps that to a
-		// single hierarchy walk per widget.
+		// tied to no concrete type: tags, the class chain, the tooltip and the UMG identity.
+		// One base extractor keeps that to a single hierarchy walk per widget.
 		RegisterBase<SWidget>([](const SWidget& Widget, FTraitOutput& Out)
 		{
+			EmitUMGIdentity(Widget, Out);
+
 			// Joined into one value, so `tag(x)` matches a widget carrying any tag containing x.
 			{
 				TArray<FString> Tags;

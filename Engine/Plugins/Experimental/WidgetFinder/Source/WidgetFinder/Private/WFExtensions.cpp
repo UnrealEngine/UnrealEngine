@@ -41,11 +41,12 @@ namespace UE::WidgetFinder
 		}
 
 		// The builder the built-in meta terms use, so an external key behaves identically.
-		Private::FQueryTermRegistry::Get().RegisterQueryTermMeta(
-			Private::FQueryTermRegistry::MakeMetaTerm(
-				Desc.Key, MoveTemp(Desc.Description), Desc.ValueType,
-				Desc.bMultiValue ? Meta::MultiValueSeparator : TEXT(""), Desc.Rule,
-				TEXT("value"), LOCTEXT("ParamMetaValue", "Value to match against the stored value; * for any, empty for an empty one.")));
+		Private::FQueryCallableTerm Term = Private::FQueryTermRegistry::MakeMetaTerm(
+			Desc.Key, MoveTemp(Desc.Description), Desc.ValueType,
+			Desc.bMultiValue ? Meta::MultiValueSeparator : TEXT(""), Desc.Rule,
+			TEXT("value"), LOCTEXT("ParamMetaValue", "Value to match against the stored value; * for any, empty for an empty one."));
+		Term.Aggregates = MoveTemp(Desc.Aggregates);
+		Private::FQueryTermRegistry::Get().RegisterQueryTermMeta(MoveTemp(Term));
 	}
 
 	bool IsMetaQueryTermRegistered(FName Key)

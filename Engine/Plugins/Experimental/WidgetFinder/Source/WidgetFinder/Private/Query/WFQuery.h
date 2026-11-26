@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
@@ -10,8 +11,10 @@
 #include "Query/WFQueryMatchers.h"
 #include "Query/WFQueryRelations.h"
 #include "Query/WFQueryValue.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
+#include "WFCoreTypes.h"
 
 struct FWidgetFinderQuerySyntaxResponse;
 
@@ -70,6 +73,12 @@ namespace UE::WidgetFinder::Private
 
 		/** Path nodes: the combinator preceding each segment in Children, so the same length. */
 		TArray<EPathCombinator> PathSteps;
+
+		/**
+		 * ref() nodes: the widget the ref named when this run started, invalid when the ref is unknown or its
+		 * widget is gone. Rebound by every run, since a reused tree (a wait) outlives the widgets.
+		 */
+		FWidgetId BoundId;
 	};
 
 	using FQueryNodePtr = TSharedPtr<FQueryNode>;
@@ -108,6 +117,13 @@ namespace UE::WidgetFinder::Private::Query
 	 * ready before the node consulting it, and return them in that order for the graph to precompute.
 	 */
 	void CollectRelationshipNodes(const FQueryNodePtr& Root, TArray<const FQueryNode*>& OutInOrder);
+
+	/**
+	 * Points every ref() node at the widget its ref names right now, through ResolveRef, which returns an
+	 * invalid id for an unknown or dead ref. Refs live in the shared ref cache, not the store, so they are
+	 * resolved per run rather than matched per record.
+	 */
+	void BindRefs(const FQueryNodePtr& Root, TFunctionRef<FWidgetId(FStringView Ref)> ResolveRef);
 
 	/** Evaluate the query for one record: a single indirect call through the node's bound matcher. */
 	bool Evaluate(const FQueryNode& Node, const FRecord& Record, const FGraph& Graph);

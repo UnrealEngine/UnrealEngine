@@ -4,6 +4,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CString.h"
+#include "Misc/StringBuilder.h"
 #include "Query/WFQuery.h"
 #include "Query/WFQueryParamRules.h"
 #include "WFCoreRecord.h"
@@ -16,7 +17,25 @@ namespace UE::WidgetFinder::Private
 {
 	namespace TermRegistry
 	{
-		static const FLazyName AnyTermName = "any";
+		/**
+		 * Ids are stored as numbers and matched as the hex text the stableid and parentid fields return,
+		 * formatted on the stack so a pass over every record allocates nothing.
+		 * An invalid id, a window root's parent, is empty text, as its field is.
+		 */
+		static bool MatchWidgetId(const FQueryNode& Node, FWidgetId Id)
+		{
+			if (Node.Params.IsEmpty())
+			{
+				return false;
+			}
+
+			TStringBuilder<32> Hex;
+			if (Id.IsValid())
+			{
+				Id.AppendString(Hex);
+			}
+			return Matcher::MatchStringField(Node.Params[0], Hex);
+		}
 
 		/** One literal parameter. Glob is String-only, and Rule names an optional constraint on the value. */
 		static FQueryParam LiteralParam(const TCHAR* Name, EWidgetFinderQueryParamType Type, FText Description, FName Rule = NAME_None)
@@ -42,10 +61,10 @@ namespace UE::WidgetFinder::Private
 		}
 
 		/**
-		 * The `any` aggregate copies its one value into each member's first param, so a member needs exactly
+		 * An aggregate copies its one value into each member's first param, so a member needs exactly
 		 * one required argument and it must be that first one. Optional ones beyond it are fine.
 		 */
-		static bool CanJoinAny(const FQueryCallableTerm& Term)
+		static bool CanJoinAggregate(const FQueryCallableTerm& Term)
 		{
 			int32 RequiredCount = 0;
 			for (const FQueryParam& Param : Term.Params)
@@ -53,6 +72,21 @@ namespace UE::WidgetFinder::Private
 				RequiredCount += Param.bOptional ? 0 : 1;
 			}
 			return RequiredCount == 1 && !Term.Params[0].bOptional;
+		}
+
+		/** Makes Term a member of the aggregate it names, or says why it cannot be one. */
+		static void JoinAggregate(FQueryAggregateTerm& AggregateTerm, const FQueryCallableTerm& Term)
+		{
+			if (CanJoinAggregate(Term))
+			{
+				AggregateTerm.Members.AddUnique(Term.Name);
+			}
+			else
+			{
+				UE_LOGF(LogWidgetFinder, Warning,
+					"Term '%ls' names the aggregate '%ls' but cannot join it: a member takes exactly one required argument, the first one.",
+					*Term.Name.ToString(), *AggregateTerm.Name.ToString());
+			}
 		}
 
 		/** One parameter's placeholder in a term signature. The catalog Description carries the legend. */
@@ -214,19 +248,7 @@ namespace UE::WidgetFinder::Private
 		}
 		Term.Fields = { Term.Name };
 
-		const FQueryCallableTerm* Added = AddTerm(EWidgetFinderQueryTermCategory::Meta, MakeUnique<FQueryCallableTerm>(MoveTemp(Term)));
-
-		// A meta term registered after `any`, eg: by another module, joins it here. The built-in ones are already registered.
-		if (Added != nullptr && TermRegistry::CanJoinAny(*Added))
-		{
-			for (const TUniquePtr<FQueryCallableTerm>& Aggregate : Catalog.Categories.FindChecked(EWidgetFinderQueryTermCategory::Aggregate).Terms)
-			{
-				if (Aggregate->Name == TermRegistry::AnyTermName)
-				{
-					static_cast<FQueryAggregateTerm&>(*Aggregate).Members.Add(Added->Name);
-				}
-			}
-		}
+		AddTerm(EWidgetFinderQueryTermCategory::Meta, MakeUnique<FQueryCallableTerm>(MoveTemp(Term)));
 	}
 
 	void FQueryTermRegistry::RegisterQueryTermCombinator(FQueryCallableTerm Term)
@@ -316,6 +338,33 @@ namespace UE::WidgetFinder::Private
 		{
 			Lookup.Add(Alias, &Added);
 		}
+
+		// Membership is settled from both sides, so the order terms and aggregates register in does not matter.
+		TArray<TUniquePtr<FQueryCallableTerm>>& AggregateTerms = Catalog.Categories.FindChecked(EWidgetFinderQueryTermCategory::Aggregate).Terms;
+		if (Category == EWidgetFinderQueryTermCategory::Aggregate)
+		{
+			// A new aggregate takes the terms already registered that name it, eg: every built-in meta term for `any`.
+			FQueryAggregateTerm& NewAggregate = static_cast<FQueryAggregateTerm&>(*AggregateTerms.Last());
+			for (const TPair<EWidgetFinderQueryTermCategory, FQueryTermCategory>& CategoryEntry : Catalog.Categories)
+			{
+				for (const TUniquePtr<FQueryCallableTerm>& Candidate : CategoryEntry.Value.Terms)
+				{
+					if (Candidate.Get() != &NewAggregate && Candidate->Aggregates.Contains(NewAggregate.Name))
+					{
+						JoinAggregate(NewAggregate, *Candidate);
+					}
+				}
+			}
+		}
+
+		// A new term joins the aggregates that already exist, eg: a meta term another module registers after `any`.
+		for (const TUniquePtr<FQueryCallableTerm>& Existing : AggregateTerms)
+		{
+			if (Existing.Get() != &Added && Added.Aggregates.Contains(Existing->Name))
+			{
+				JoinAggregate(static_cast<FQueryAggregateTerm&>(*Existing), Added);
+			}
+		}
 		return &Added;
 	}
 
@@ -400,6 +449,8 @@ namespace UE::WidgetFinder::Private
 		Term.Name = Key;
 		Term.Description = MoveTemp(Description);
 		Term.MultiValueSeparator = MultiValueSeparator;
+		// A meta value is content, so `any` searches it unless the caller takes it out.
+		Term.Aggregates = { Aggregate::Any };
 		// Match is left null for RegisterQueryTermMeta to fill in Matcher::Meta, which looks the term's name
 		// up in Record.Meta. That is why a meta key and its term must be the same FName.
 
@@ -506,13 +557,14 @@ namespace UE::WidgetFinder::Private
 		using namespace TermRegistry;
 
 		// --- Value terms: scalar record fields ---
-		auto StringValue = [](FName Name, Matcher::FMatcherFn Match, FText Desc)
+		auto StringValue = [](FName Name, Matcher::FMatcherFn Match, FText Desc, TArray<FName> Aggregates = {})
 		{
 			FQueryCallableTerm Term;
 			Term.Name = Name;
 			Term.Fields = { Term.Name };
 			Term.Description = MoveTemp(Desc);
 			Term.Match = Match;
+			Term.Aggregates = MoveTemp(Aggregates);
 			Term.Params.Add(LiteralParam(TEXT("value"), EWidgetFinderQueryParamType::String,
 				LOCTEXT("ParamStringValue", "Text to match (exact by default; * globs and matches any; [] case-sensitive; empty matches an empty value).")));
 			return Term;
@@ -525,10 +577,10 @@ namespace UE::WidgetFinder::Private
 
 		RegisterQueryTermValue(StringValue(Field::Type,
 			[](const FRec& R, const FNode& N, const FGraph&) { return !N.Params.IsEmpty() && Matcher::MatchStringField(N.Params[0], R.Type); },
-			LOCTEXT("TermType", "Widget class name, e.g. type(SButton).")));
+			LOCTEXT("TermType", "Widget class name, e.g. type(SButton)."), { Aggregate::Any }));
 		RegisterQueryTermValue(StringValue(Field::Name,
 			[](const FRec& R, const FNode& N, const FGraph&) { return !N.Params.IsEmpty() && Matcher::MatchStringField(N.Params[0], R.Name); },
-			LOCTEXT("TermName", "Widget tag/debug name.")));
+			LOCTEXT("TermName", "Widget tag/debug name."), { Aggregate::Any }));
 		RegisterQueryTermValue(StringValue(Field::Path,
 			[](const FRec& R, const FNode& N, const FGraph&) { return !N.Params.IsEmpty() && Matcher::MatchStringField(N.Params[0], R.Path); },
 			LOCTEXT("TermPath", "Canonical selector path identity.")));
@@ -538,6 +590,27 @@ namespace UE::WidgetFinder::Private
 		RegisterQueryTermValue(StringValue(Field::Src,
 			[](const FRec& R, const FNode& N, const FGraph&) { return !N.Params.IsEmpty() && Matcher::MatchStringField(N.Params[0], R.SourceLocation); },
 			LOCTEXT("TermSrc", "Creation call site, as the compiler's absolute path plus a line (glob it: *SMyPanel.cpp*).")));
+
+		RegisterQueryTermValue(StringValue(Field::StableId,
+			[](const FRecord& Record, const FQueryNode& Node, const FGraph&) { return TermRegistry::MatchWidgetId(Node, Record.StableId); },
+			LOCTEXT("TermStableId", "Frame-stable identity, the sixteen hex digits the stableid field returns.")));
+		RegisterQueryTermValue(StringValue(Field::ParentId,
+			[](const FRecord& Record, const FQueryNode& Node, const FGraph&) { return TermRegistry::MatchWidgetId(Node, Record.ParentId); },
+			LOCTEXT("TermParentId", "The parent's stableid, so parentid(<id>) lists a widget's direct children. Empty for a window root.")));
+
+		// Not stored: a ref is minted for a returned match, so ref() resolves through the ref cache on each run.
+		{
+			FQueryCallableTerm Ref;
+			Ref.Name = FName("ref");
+			Ref.Description = LOCTEXT("TermRef", "The widget a ref returned by an earlier call names, e.g. ref(q_12). Combine it to search around that widget: under(ref(q_12)). Matches nothing once the widget is gone. A ref lasts only as long as its widget: a rebuilt widget gets a new ref, and refs are different per session, it is a temporary widget alias.");
+			Ref.Match = &Matcher::BoundRef;
+			FQueryParam RefParam = LiteralParam(TEXT("ref"), EWidgetFinderQueryParamType::String,
+				LOCTEXT("ParamRef", "A ref as returned, e.g. q_12. No wildcards, and its case does not matter."));
+			RefParam.bAllowPartialMatch = false;
+			RefParam.bAllowMatchAny = false;
+			Ref.Params.Add(MoveTemp(RefParam));
+			RegisterQueryTermValue(MoveTemp(Ref));
+		}
 
 		auto BoolValue = [](FName Name, Matcher::FMatcherFn Match, FText Desc)
 		{
@@ -678,10 +751,12 @@ namespace UE::WidgetFinder::Private
 		// Built by MakeMetaTerm, as the public RegisterMetaQueryTerm is, so a key another module registers is
 		// shaped exactly like a built-in one. A non-empty separator marks an array-like field, which the
 		// matcher then splits and matches per element.
-		auto StringMeta = [](FName Name, FText Desc, const TCHAR* Separator = TEXT(""))
+		auto StringMeta = [](FName Name, FText Desc, const TCHAR* Separator = TEXT(""), TArray<FName> Aggregates = { Aggregate::Any })
 		{
-			return MakeMetaTerm(Name, MoveTemp(Desc), EWidgetFinderQueryParamType::String, Separator, NAME_None,
+			FQueryCallableTerm Term = MakeMetaTerm(Name, MoveTemp(Desc), EWidgetFinderQueryParamType::String, Separator, NAME_None,
 				TEXT("value"), LOCTEXT("ParamMetaString", "Text to match against the stored value; * for any, empty for an empty one."));
+			Term.Aggregates = MoveTemp(Aggregates);
+			return Term;
 		};
 		auto IntMeta = [](FName Name, FText Desc)
 		{
@@ -709,9 +784,11 @@ namespace UE::WidgetFinder::Private
 		// Short aliases for the two text halves, typed often enough in queries to be worth it.
 		FQueryCallableTerm DisplayTextTerm = StringMeta(Meta::DisplayText, LOCTEXT("TermDisplayText", "Displayed (localized) text of a text/editable widget, what a user reads on screen."));
 		DisplayTextTerm.Aliases.Add(TEXT("dsptext"));
+		DisplayTextTerm.Aggregates.Add(Aggregate::Text);
 		RegisterQueryTermMeta(MoveTemp(DisplayTextTerm));
 		FQueryCallableTerm SourceTextTerm = StringMeta(Meta::SourceText, LOCTEXT("TermSourceText", "Authored source string of a text/editable widget, unchanged by the active culture."));
 		SourceTextTerm.Aliases.Add(TEXT("srctext"));
+		SourceTextTerm.Aggregates.Add(Aggregate::Text);
 		RegisterQueryTermMeta(MoveTemp(SourceTextTerm));
 		RegisterQueryTermMeta(StringMeta(Meta::Color, LOCTEXT("TermColor", "Foreground/content color.")));
 		RegisterQueryTermMeta(BrushMeta(Meta::Tint, LOCTEXT("TermTint", "Brush tint color (e.g. #FFFFFFFF).")));
@@ -741,39 +818,43 @@ namespace UE::WidgetFinder::Private
 			EWidgetFinderQueryParamType::String, TEXT(""), QueryRule::CheckBoxState,
 			TEXT("state"), LOCTEXT("ParamCheckState", "checked, unchecked, undetermined, or * for any.")));
 
+		// UMG identity, empty for widgets UMG did not build and in a Shipping game, where UMG attaches no metadata.
+		// An editor keeps the metadata, Shipping or not.
+		// Only umgname and umgclassname are members of `any`. The others hold a value many widgets share (a path,
+		// a class list, the declaring Widget Blueprint): a bare word such as *Tree*, an owner's class or a Widget
+		// Blueprint's name would match whole subtrees through them.
+		RegisterQueryTermMeta(StringMeta(Meta::UMGName, LOCTEXT("TermUMGName", "Name the widget has in its Widget Blueprint's hierarchy. Empty on the Slate widgets a UMG widget builds inside itself: innermost(and(has(ref(q_12)), umgname(*))) finds the UMG widget that owns one.")));
+		RegisterQueryTermMeta(StringMeta(Meta::UMGClassName, LOCTEXT("TermUMGClassName", "UMG class of the widget, e.g. Image, or W_ItemTag_C for a user widget. under(umgclassname(W_ItemTag_C)) finds everything inside one, and and(has(ref(q_12)), umgisa(UserWidget)) lists the user widgets a widget is displayed in, up to the root layout.")));
+		RegisterQueryTermMeta(StringMeta(Meta::UMGClassPath, LOCTEXT("TermUMGClassPath", "Full path of the widget's UMG class, e.g. /Script/UMG.Image."), TEXT(""), /*Aggregates*/ {}));
+		RegisterQueryTermMeta(StringMeta(Meta::UMGSrcObjPath, LOCTEXT("TermUMGSrcObjPath", "Object path of the UWidget instance behind the widget, as logs print it. Transient, so glob it. Object property tools take it as {\"refPath\": path} to read or write the UWidget. The names between each .WidgetTree_0. are the user widgets that own it, outermost first, and umgisin gives their classes."), TEXT(""), /*Aggregates*/ {}));
+		RegisterQueryTermMeta(StringMeta(Meta::UMGIsA, LOCTEXT("TermUMGIsA", "Any class in the widget's UMG class hierarchy, up to Widget, e.g. W_ItemTag_C | UserWidget | Widget; matches per class. umgisa(UserWidget) finds every user widget and umgisa(TextBlock) text blocks of any subclass, where umgclassname matches the exact class only."), Meta::MultiValueSeparator, /*Aggregates*/ {}));
+		RegisterQueryTermMeta(StringMeta(Meta::UMGIsIn, LOCTEXT("TermUMGIsIn", "Classes of the user widgets that own the widget, outermost first, e.g. W_Inventory_C | W_ItemTag_C; matches per class. Ownership, where under(umgclassname(...)) follows what is on screen."), Meta::MultiValueSeparator, /*Aggregates*/ {}));
+		RegisterQueryTermMeta(StringMeta(Meta::UMGAssetName, LOCTEXT("TermUMGAssetName", "Widget Blueprint that declares the widget, e.g. W_ItemTag. Shared by every widget of that Widget Blueprint."), TEXT(""), /*Aggregates*/ {}));
+		RegisterQueryTermMeta(StringMeta(Meta::UMGAssetPath, LOCTEXT("TermUMGAssetPath", "Full path of the declaring Widget Blueprint."), TEXT(""), /*Aggregates*/ {}));
+
 		// --- Aggregate: `text`, the term a human reaches for first ---
 		// Searches both values of a widget's text, so the natural query works whichever culture is active
 		// and whether the author typed what they read on screen or what is in the source.
 		// displaytext and sourcetext narrow to one value when the distinction matters.
 		{
 			FQueryAggregateTerm Text;
-			Text.Name = TEXT("text");
+			Text.Name = Aggregate::Text;
 			Text.Description = LOCTEXT("TermText", "Text of a text/editable widget, matching either the displayed (localized) string or the authored source string. Use displaytext or sourcetext to match one alone.");
 			Text.Params.Add(LiteralParam(TEXT("value"), EWidgetFinderQueryParamType::String,
 				LOCTEXT("ParamTextValue", "Text to match against the displayed or the source string.")));
-			Text.Members.Add(Meta::DisplayText);
-			Text.Members.Add(Meta::SourceText);
+			// displaytext and sourcetext name it.
 			RegisterQueryTermAggregate(MoveTemp(Text));
 		}
 
 		// --- Aggregate: `any`, also the default when no function name is given ---
 		{
 			FQueryAggregateTerm Any;
-			Any.Name = TermRegistry::AnyTermName;
-			Any.Description = LOCTEXT("TermAny", "Match text across a widget's type, name, and every meta value.");
+			Any.Name = Aggregate::Any;
+			Any.Description = LOCTEXT("TermAny", "Match text across a widget's type, name, and meta values. Of the UMG identity, only umgname and umgclassname: name the other umg terms to search paths, class lists and the declaring Widget Blueprint.");
 			Any.Params.Add(LiteralParam(TEXT("value"), EWidgetFinderQueryParamType::String,
 				LOCTEXT("ParamAnyValue", "Text to match against any string field.")));
-			// Type, name and every meta term registered above, so `any` scans all content but no bool, int or point state.
-			// Meta registered later, by another module, joins through RegisterQueryTermMeta.
-			Any.Members.Add(Field::Type);
-			Any.Members.Add(Field::Name);
-			for (const TUniquePtr<FQueryCallableTerm>& MetaTermPtr : Catalog.Categories.FindChecked(EWidgetFinderQueryTermCategory::Meta).Terms)
-			{
-				if (TermRegistry::CanJoinAny(*MetaTermPtr))
-				{
-					Any.Members.Add(MetaTermPtr->Name);
-				}
-			}
+			// type, name and the meta terms name it, each meta term doing so unless it was taken out.
+			// One registered later, by another module, joins as it registers.
 			RegisterQueryTermAggregate(MoveTemp(Any));
 		}
 

@@ -381,8 +381,9 @@ namespace UE::WidgetFinder::Private
 		++FlushFrame;
 		FIdentityMemo Memo;
 
-		// Keeps IsIgnored's ancestor walk O(1) amortized across the many dirty widgets one subtree produces.
+		// Keeps IsIgnored's and IsUMGOwnerGone's ancestor walks O(1) amortized across one subtree's dirty widgets.
 		TMap<const SWidget*, bool> IgnoreMemo;
+		TMap<const SWidget*, bool> UMGOwnerGoneMemo;
 
 		// Back each record's `detached` state and window title. Built once per flush and shared, after the
 		// early-return above so idle flushes stay free.
@@ -441,6 +442,47 @@ namespace UE::WidgetFinder::Private
 			}
 		};
 
+		// What remains goes back to pending for the next flush, once this one has spent its budget.
+		auto DeferRemainingIfOverBudget = [this, &WorkQueue, &bOutBudgetExhausted, StartSeconds, BudgetSeconds](int32 LastProcessedIndex)
+		{
+			if (BudgetSeconds <= 0.0 || FPlatformTime::Seconds() - StartSeconds <= BudgetSeconds)
+			{
+				return false;
+			}
+
+			for (int32 Remaining = LastProcessedIndex + 1; Remaining < WorkQueue.Num(); ++Remaining)
+			{
+				PendingDirty.Add(WorkQueue[Remaining]);
+			}
+			bOutBudgetExhausted = true;
+			return true;
+		};
+
+		// For a widget that must have no row, ignored or with its UMG owner gone: drops the row it has and records it
+		// id-less, or the paint hook re-enqueues it (our own UI, notably) every frame it paints, leaving PendingDirty
+		// never empty and the store never idle while the panel is open.
+		// The first time, with or without a row, its children follow, each dropping its own row the same way: one can be
+		// stored under a parent that never was. The marker then means the subtree was told.
+		// Returns true once the flush budget is spent, a deleted row being a store write as an extracted one is.
+		auto DropRowAndMark = [this, &WorkQueue, &ReleaseId, &EnqueueChildren, &DeferRemainingIfOverBudget, &bStructural](const SWidget& Widget, int32 Index)
+		{
+			const FKnownWidget* Prev = FindKnown(&Widget);
+			const bool bHadRow = Prev != nullptr && Prev->Id.IsValid();
+			const bool bAlreadyMarked = Prev != nullptr && !bHadRow;
+			if (bHadRow)
+			{
+				ReleaseId(Prev->Id, Widget);
+				bStructural = true;
+			}
+			if (!bAlreadyMarked)
+			{
+				EnqueueChildren(Widget);
+			}
+			KnownIds.Add(&Widget, FKnownWidget{ FWidgetId(), ESilentState::None, WorkQueue[Index] });
+
+			return bHadRow && DeferRemainingIfOverBudget(Index);
+		};
+
 		for (int32 Index = 0; Index < WorkQueue.Num(); ++Index)
 		{
 			const TSharedPtr<const SWidget> Pinned = WorkQueue[Index].Pin();
@@ -462,19 +504,23 @@ namespace UE::WidgetFinder::Private
 			if (IsIgnored(Widget, IgnoreMemo))
 			{
 				// A widget stored before it became ignored (reparented under our own UI, or tagged after its
-				// first extraction) drops its row now, or it would stay queryable until destroyed. Its subtree
-				// is ignored with it, so the children follow, each dropping its own row through this branch.
-				const FKnownWidget* PrevIgnored = FindKnown(&Widget);
-				if (PrevIgnored != nullptr && PrevIgnored->Id.IsValid())
+				// first extraction) drops its row now, or it would stay queryable until destroyed.
+				if (DropRowAndMark(Widget, Index))
 				{
-					ReleaseId(PrevIgnored->Id, Widget);
-					bStructural = true;
-					EnqueueChildren(Widget);
+					break;
 				}
+				continue;
+			}
 
-				// Recorded id-less, or the paint hook re-enqueues our own UI every frame it paints, leaving
-				// PendingDirty never empty and the store never idle while the panel is open.
-				KnownIds.Add(&Widget, FKnownWidget{ FWidgetId(), ESilentState::None, WorkQueue[Index] });
+			// Before anything reads the widget: once its UWidget is gone, its attributes may point into freed memory.
+			// Dropped and recorded id-less as an ignored widget is, the subtree following the same way,
+			// and a widget a recompile rebuilds is a new widget, discovered as usual.
+			if (IsUMGOwnerGone(Widget, UMGOwnerGoneMemo))
+			{
+				if (DropRowAndMark(Widget, Index))
+				{
+					break;
+				}
 				continue;
 			}
 
@@ -501,6 +547,7 @@ namespace UE::WidgetFinder::Private
 			// an ignore marker, so a widget that stops being ignored counts as first-time, not as an id change.
 			const FKnownWidget* Prev = FindKnown(&Widget);
 			const bool bHadRow = Prev != nullptr && Prev->Id.IsValid();
+			const bool bHadMarker = Prev != nullptr && !bHadRow;
 
 			bool bIdChanged = false;
 			if (bHadRow && Prev->Id != Identity.Id)
@@ -521,19 +568,16 @@ namespace UE::WidgetFinder::Private
 
 			// The widget moved, so descendants' selectors, built from the ancestor path, and ParentIds are
 			// stale. Without this, re-docking a subtree orphans its inner widgets until a manual refresh.
-			if (bIdChanged)
+			// A widget leaving an id-less marker (no longer ignored, or moved out of a subtree whose UMG owner is gone)
+			// has descendants that hold the same marker, and the paint hook never enqueues a marked widget.
+			if (bIdChanged || bHadMarker)
 			{
 				EnqueueChildren(Widget);
 			}
 
-			// Only a stored row can blow the budget, what remains goes back to pending for the next flush.
-			if (BudgetSeconds > 0.0 && FPlatformTime::Seconds() - StartSeconds > BudgetSeconds)
+			// Only a store write can blow the budget.
+			if (DeferRemainingIfOverBudget(Index))
 			{
-				for (int32 Remaining = Index + 1; Remaining < WorkQueue.Num(); ++Remaining)
-				{
-					PendingDirty.Add(WorkQueue[Remaining]);
-				}
-				bOutBudgetExhausted = true;
 				break;
 			}
 		}
@@ -1036,6 +1080,39 @@ namespace UE::WidgetFinder::Private
 		return bIgnored;
 	}
 
+	bool FCache::IsUMGOwnerGone(const SWidget& Widget, TMap<const SWidget*, bool>& Memo)
+	{
+		// The nearest widget UMG built decides: Slate children a widget makes for itself (an SButton's content border)
+		// carry no metadata but point into the same UWidget's style.
+		// A widget with no UMG ancestor is Slate-owned and never gone.
+		// Weak pointer checks only, nothing behind them is read.
+		TArray<const SWidget*, TInlineAllocator<32>> Chain;
+		bool bGone = false;
+		for (const SWidget* Current = &Widget; Current != nullptr; Current = Current->GetParentWidget().Get())
+		{
+			if (const bool* Cached = Memo.Find(Current))
+			{
+				bGone = *Cached;
+				break;
+			}
+
+			Chain.Add(Current);
+
+			const TSharedPtr<FReflectionMetaData> Reflection = Current->GetMetaData<FReflectionMetaData>();
+			if (Reflection.IsValid() && !Reflection->SourceObject.IsExplicitlyNull())
+			{
+				bGone = !Reflection->SourceObject.IsValid();
+				break;
+			}
+		}
+
+		for (const SWidget* Node : Chain)
+		{
+			Memo.Add(Node, bGone);
+		}
+		return bGone;
+	}
+
 	TWeakPtr<const SWidget> FCache::ResolveWidget(FWidgetId StableId) const
 	{
 		if (const TWeakPtr<const SWidget>* Found = LiveById.Find(StableId))
@@ -1043,6 +1120,20 @@ namespace UE::WidgetFinder::Private
 			return *Found;
 		}
 		return nullptr;
+	}
+
+	FWidgetId FCache::FindWidgetId(const SWidget& Widget) const
+	{
+		const FKnownWidget* Known = FindKnown(&Widget);
+		if (Known == nullptr || !Known->Id.IsValid())
+		{
+			return FWidgetId();
+		}
+
+		// Another widget can hold the id until this one is extracted again (two same-type siblings trading places,
+		// the flush budget ending between them), and the row then describes that other widget.
+		const TWeakPtr<const SWidget>* Owner = LiveById.Find(Known->Id);
+		return Owner != nullptr && Owner->HasSameObject(&Widget) ? Known->Id : FWidgetId();
 	}
 
 	void FCache::HandleWidgetInvalidated(const FSlateWidgetInvalidatedArgs& Args)

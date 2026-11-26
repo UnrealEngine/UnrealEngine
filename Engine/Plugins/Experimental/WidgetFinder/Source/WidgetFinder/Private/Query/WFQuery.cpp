@@ -740,6 +740,25 @@ namespace UE::WidgetFinder::Private::Query
 		}
 	}
 
+	void BindRefs(const FQueryNodePtr& Root, TFunctionRef<FWidgetId(FStringView Ref)> ResolveRef)
+	{
+		if (!Root.IsValid())
+		{
+			return;
+		}
+		if (Root->Match == &Matcher::BoundRef)
+		{
+			// One exact token, the validator rejecting wildcards. Refs are FNames, so one is found whatever its case, [..] included.
+			const FQueryStringValue* Value = Root->Params.IsEmpty() ? nullptr : Root->Params[0].Value.TryGet<FQueryStringValue>();
+			const FString* Ref = Value ? Value->GetExactToken() : nullptr;
+			Root->BoundId = Ref ? ResolveRef(*Ref) : FWidgetId();
+		}
+		for (const FQueryNodePtr& Child : Root->Children)
+		{
+			BindRefs(Child, ResolveRef);
+		}
+	}
+
 	bool Evaluate(const FQueryNode& Node, const FRecord& Record, const FGraph& Graph)
 	{
 		return Node.Match != nullptr && Node.Match(Record, Node, Graph);

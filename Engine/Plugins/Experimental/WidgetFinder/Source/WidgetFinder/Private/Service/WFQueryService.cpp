@@ -411,6 +411,17 @@ namespace UE::WidgetFinder::Private
 
 		const bool bApplyTextFilter = ParsedQuery.IsValid() && !Query::IsMatchAll(ParsedQuery);
 
+		// Refs live in the shared ref cache, not the store, so each run points ref() at the widget named now.
+		if (bApplyTextFilter)
+		{
+			const UE::WidgetHelper::FWidgetRefCache& RefCache = UE::WidgetHelper::FWidgetRefCache::Get();
+			Query::BindRefs(ParsedQuery, [this, &RefCache](FStringView Ref)
+			{
+				const TSharedPtr<SWidget> Widget = RefCache.ResolveRef(Ref);
+				return Widget.IsValid() && Cache.IsValid() ? Cache->FindWidgetId(*Widget) : FWidgetId();
+			});
+		}
+
 		// Only a query actually reading meta keys needs it, and skipping the load otherwise avoids the whole
 		// meta table, the dominant per-query cost.
 		const bool bNeedsMeta = bApplyTextFilter && Query::QueryNeedsMeta(ParsedQuery);

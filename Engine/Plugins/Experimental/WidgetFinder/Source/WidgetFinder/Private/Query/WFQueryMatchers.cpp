@@ -241,6 +241,11 @@ namespace UE::WidgetFinder::Private::Matcher
 		return Graph.IsInSubqueryMembership(Node.MembershipIndex, Record.StableId);
 	}
 
+	bool BoundRef(const FRecord& Record, const FQueryNode& Node, const FGraph&)
+	{
+		return Node.BoundId.IsValid() && Record.StableId == Node.BoundId;
+	}
+
 	bool All(const FRecord&, const FQueryNode&, const FGraph&)
 	{
 		return true;
