@@ -486,11 +486,7 @@ static class UhtVersePropertyExtensions
 			using BorrowStringBuilder borrowCode = new(StringBuilderCache.Small);
 			StringBuilder code = borrowCode.StringBuilder;
 			code.AppendVerseTypeCode(property, UhtVerseTypeSyntaxPrecedence.Min, qualified);
-
-			using BorrowStringBuilder borrowMangled = new(StringBuilderCache.Small);
-			StringBuilder mangled = borrowMangled.StringBuilder;
-			mangled.AppendEncodedVerseName(code.ToString());
-			return mangled.ToString().MakeValidFNameString();
+			return code.ToString().EncodeVerseName().MakeValidFNameString();
 		}
 
 		/// <summary>

@@ -141,7 +141,7 @@ static class UhtCodeGeneratorFunction
 							if (functionObj.IsVerseField)
 							{
 								string verseScopeAndName = functionObj.VerseDecoratedName;
-								string encodedVerseScopeAndName = VerseNameMangling.EncodeVerseName(verseScopeAndName);
+								string encodedVerseScopeAndName = verseScopeAndName.EncodeVerseName();
 								builder
 									.Append("\tUE::CodeGen::ConstInit::FVerseFunctionParams{\r\n")
 									.Append($"\t\t.AlternateNameUTF8 = IF_WITH_VERSE_VM(UTF8TEXT({verseScopeAndName.Utf8Literal}), UTF8TEXT({encodedVerseScopeAndName.Utf8Literal}) ), \r\n")
@@ -187,7 +187,7 @@ static class UhtCodeGeneratorFunction
 							if (functionObj.IsVerseField)
 							{
 								string verseScopeAndName = functionObj.VerseDecoratedName;
-								string encodedVerseScopeAndName = VerseNameMangling.EncodeVerseName(verseScopeAndName);
+								string encodedVerseScopeAndName = verseScopeAndName.EncodeVerseName();
 								builder.Append($"IF_WITH_VERSE_VM({verseScopeAndName.Utf8Literal}, {encodedVerseScopeAndName.Utf8Literal}), ");
 							}
 							break;

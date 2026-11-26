@@ -197,9 +197,7 @@ namespace EpicGames.UHT.Types
 		{
 			StringBuilder builder = new();
 			AppendVerseScopeAndName(builder, mode);
-			string name = builder.ToString();
-			builder.Clear().AppendEncodedVerseName(name);
-			return builder.ToString();
+			return builder.ToString().EncodeVerseName();
 		}
 
 		/// <summary>
