@@ -360,11 +360,13 @@ bool FMassDebuggerEditorSubsystemTest::RunTest(const FString& Parameters)
 	Subsystem->SelectEntity(nullptr, Entities[0]);
 	TestFalse(TEXT("No world, no selected entity"), Subsystem->GetSelectedEntity(nullptr).IsSet());
 
-	FTestWorldWrapper PreviewWorld;
-	if (PreviewWorld.CreateTestWorld(EWorldType::EditorPreview))
+	// an inactive world gets no Mass subsystems in any build, unlike an editor preview world on builds where the Mass core reaches it
+	FTestWorldWrapper InactiveWorld;
+	const bool bHasInactiveWorld = TestTrue(TEXT("An inactive world for the refusals"), InactiveWorld.CreateTestWorld(EWorldType::Inactive));
+	if (bHasInactiveWorld)
 	{
-		Subsystem->GetProcessingPhaseNames(PreviewWorld.GetTestWorld());
-		Subsystem->GetArchetypes(PreviewWorld.GetTestWorld(), true);
+		Subsystem->GetProcessingPhaseNames(InactiveWorld.GetTestWorld());
+		Subsystem->GetArchetypes(InactiveWorld.GetTestWorld(), true);
 	}
 	TestEqual(TEXT("An unknown phase has no processors"), Subsystem->GetPhaseProcessorOrder(World, TEXT("PATT_NoSuchPhase")).Num(), 0);
 	Subsystem->GetPhaseProcessorOrder(World, NAME_None);
@@ -388,9 +390,7 @@ bool FMassDebuggerEditorSubsystemTest::RunTest(const FString& Parameters)
 	EntityManager.DestroyEntity(UnnamedEntity);
 	TestFalse(TEXT("A destroyed entity is not reported as selected"), Subsystem->GetSelectedEntity(World).IsSet());
 	Subsystem->ClearSelectedEntity(nullptr);
-	// an inactive world gets no Mass subsystems in any build, unlike an editor preview world on builds where the Mass core reaches it
-	FTestWorldWrapper InactiveWorld;
-	if (TestTrue(TEXT("An inactive world for the selection refusal"), InactiveWorld.CreateTestWorld(EWorldType::Inactive)))
+	if (bHasInactiveWorld)
 	{
 		Subsystem->GetSelectedEntity(InactiveWorld.GetTestWorld());
 	}
