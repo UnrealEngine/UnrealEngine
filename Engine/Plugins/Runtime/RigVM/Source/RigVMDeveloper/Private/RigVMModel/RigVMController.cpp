@@ -20586,9 +20586,11 @@ void URigVMController::OrphanPins(const TArray<FRepopulatePinsNodeData>& NodesPi
 				const bool bIsTraitPin = Pin->GetRootPin()->IsTraitPin();
 				check(Pin->IsRootPin() || bIsTraitPin);
 
-				//const FString OrphanedName = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
-				const FString OrphanedName = bIsTraitPin
-					? FString::Printf(TEXT("%s%s.%s"), URigVMPin::OrphanPinPrefix, *Pin->GetParentPin()->GetName(), *Pin->GetName())
+				// A pin under a trait keeps its path from the trait (Orphan::Trait.Pin, Orphan::Trait.Struct.Pin), so that
+				// the orphans of pins under different traits have different names. A root pin, also the root pin of a
+				// trait, has the orphan Orphan::Pin.
+				const FString OrphanedName = (bIsTraitPin && !Pin->IsRootPin())
+					? FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetSegmentPath(true))
 					: FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
 
 				if (!NodeData.Node->FindPin(OrphanedName))
@@ -21167,17 +21169,26 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 					{
 						if (NodeData.bSetupOrphanPinsForThisNode)
 						{
-							if (!NodeData.PreviousPinsToOrphan.Contains(RootIndex))
+							// As for a removed pin (above): a pin under a trait is orphaned on its own, so that the trait keeps
+							// its other pins and links. The root pin of a trait is never orphaned for a change below it.
+							const bool bIsTraitPin = Pin->GetRootPin()->IsTraitPin();
+							const int32 OrphanIndex = bIsTraitPin ? Index : RootIndex;
+							if (!NodeData.PreviousPinsToOrphan.Contains(OrphanIndex))
 							{
-								URigVMPin* RootPin = Pin->GetRootPin();
+								URigVMPin* RootPin = bIsTraitPin ? Pin : Pin->GetRootPin();
 
 								if (RootPin->GetSourceLinks(true).Num() > 0 ||
 									RootPin->GetTargetLinks(true).Num() > 0)
 								{
-									NodeData.PreviousPinsToOrphan.Add(RootIndex);
+									NodeData.PreviousPinsToOrphan.Add(OrphanIndex);
 
-									// Don't un-queue removals here: orphaning is root-granular but removals are queued per-pin,
-									// so the reconciliation at the end of this function drops removals under an orphaned root.
+									// The reconciliation at the end of this function drops removals under an orphaned root, but
+									// the root of a pin under a trait is not orphaned: un-queue the removal of the pin here, or the
+									// remove-obsolete pass finds its orphan (Orphan::Trait.Pin) and deletes it.
+									if (bIsTraitPin)
+									{
+										NodeData.PreviousPinsToRemove.Remove(Index);
+									}
 
 									NodeData.bRequireRecreateLinks = true;
 									NodeData.bRequirePinStates = true;
@@ -21241,6 +21252,22 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
 				UE_LOGF(LogRigVMDeveloper, Display, "Orphaned pin '%ls' needs to be re-added.", *PinPath);
 #endif
+			}
+			else
+			{
+				// A pin under a new parent pin is new too, also when its own pin info does not change: for example a member
+				// that is the same in the old and the new type of a struct pin. The add pass creates one pin at a time, and
+				// the old pin goes away with its old parent. The index of a parent is lower than the index of its sub-pins,
+				// so the parent is already in the list.
+				const int32 NewParentIndex = NodeData.NewPinInfos[Index].ParentIndex;
+				if (NewParentIndex != INDEX_NONE && NodeData.NewPinsToAdd.Contains(NewParentIndex))
+				{
+					NodeData.NewPinsToAdd.AddUnique(Index);
+
+#if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
+					UE_LOGF(LogRigVMDeveloper, Display, "Pin '%ls' under a new parent pin needs to be re-added.", *PinPath);
+#endif
+				}
 			}
 		}
 	}
@@ -21380,19 +21407,36 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 			const bool bIsTraitPin = Pin->GetRootPin()->IsTraitPin();
 			check(Pin->IsRootPin() || bIsTraitPin);
 
-			//const FString OrphanedName = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
-			const FString OrphanedName = bIsTraitPin
-				? FString::Printf(TEXT("%s%s.%s"), URigVMPin::OrphanPinPrefix, *Pin->GetParentPin()->GetName(), *Pin->GetName())
+			// A pin under a trait keeps its path from the trait (Orphan::Trait.Pin, Orphan::Trait.Struct.Pin), so that the
+			// orphans of pins under different traits have different names. A root pin, also the root pin of a trait, has
+			// the orphan Orphan::Pin.
+			const FString OrphanedName = (bIsTraitPin && !Pin->IsRootPin())
+				? FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetSegmentPath(true))
 				: FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
 			if (InNode->FindPin(OrphanedName) == nullptr)
 			{
 				Pin->DisplayName = Pin->GetFName();
-				InNode->Pins.Remove(Pin);
-				
-				RenameObject(Pin, *OrphanedName, nullptr);
+				if (URigVMPin* ParentPin = Pin->GetParentPin())
+				{
+					// A pin under a trait leaves the trait: an orphan is a root pin of the node, as the orphans that
+					// OrphanPins creates. Else the trait keeps the orphan as a sub-pin, next to the new pin.
+					Notify(ERigVMGraphNotifType::PinRemoved, Pin);
+					ParentPin->SubPins.Remove(Pin);
+					ParentPin->IncrementVersion(true, false);
+					RenameObject(Pin, *OrphanedName, InNode);
+					Pin->IncrementVersion(false, true);
+					InNode->OrphanedPins.Add(Pin);
+					Notify(ERigVMGraphNotifType::PinAdded, Pin);
+				}
+				else
+				{
+					InNode->Pins.Remove(Pin);
 
-				InNode->OrphanedPins.Add(Pin);
-				Notify(ERigVMGraphNotifType::PinRenamed, Pin);
+					RenameObject(Pin, *OrphanedName, nullptr);
+
+					InNode->OrphanedPins.Add(Pin);
+					Notify(ERigVMGraphNotifType::PinRenamed, Pin);
+				}
 			}
 			else
 			{
