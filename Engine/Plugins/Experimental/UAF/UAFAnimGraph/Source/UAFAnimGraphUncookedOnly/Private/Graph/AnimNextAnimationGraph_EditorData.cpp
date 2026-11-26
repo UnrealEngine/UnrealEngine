@@ -152,6 +152,12 @@ namespace UE::UAF::UncookedOnly::Private
 		URigVMController* Controller = ClientHost->GetOrCreateController(Graph);
 		check(Controller);
 
+		if (!TraitStack.TraitEntries.IsValidIndex(TraitIndex))
+		{
+			UE_LOGF(LogAnimation, Warning, "UUAFAnimGraph_EditorData: trait index %u is out of range on '%ls', property '%ls' is left at its default.", TraitIndex, *TraitStack.DecoratorStackNode->GetPathName(), *PropertyName.ToString());
+			return FString();
+		}
+
 		const TArray<URigVMPin*>& Pins = TraitStack.TraitEntries[TraitIndex].DecoratorEntryPin->GetSubPins();
 		for (URigVMPin* Pin : Pins)
 		{
@@ -234,6 +240,11 @@ namespace UE::UAF::UncookedOnly::Private
 
 	uint16 GetTraitLatentPropertyIndex(const FTraitStackMapping& TraitStack, uint32 TraitIndex, FName PropertyName)
 	{
+		if (!TraitStack.TraitEntries.IsValidIndex(TraitIndex))
+		{
+			return MAX_uint16;
+		}
+
 		const FTraitEntryMapping& Entry = TraitStack.TraitEntries[TraitIndex];
 		if (const uint16* RigVMIndex = Entry.LatentPropertyNameToIndexMap.Find(PropertyName))
 		{
@@ -537,6 +548,9 @@ namespace UE::UAF::UncookedOnly::Private
 			if (FTraitStackMapping* MappingPtr = ValidNodeMappings.Find(VMNode))
 			{
 				TraitGraph.TraitStackNodes.Add(MoveTemp(*MappingPtr));
+
+				// A stack reachable through several links must only be added once, its entries are moved out
+				ValidNodeMappings.Remove(VMNode);
 			}
 
 			const TArray<URigVMNode*> SourceNodes = VMNode->GetLinkedSourceNodes();
