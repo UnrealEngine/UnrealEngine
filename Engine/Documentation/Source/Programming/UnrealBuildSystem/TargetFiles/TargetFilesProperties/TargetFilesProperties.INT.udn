@@ -212,6 +212,10 @@ $ bAutoRTFMVerify (Boolean): Whether to run LLVM verification after the AutoRTFM
 
 $ bAutoRTFMClosedStaticLinkage (Boolean): Whether to link closed function declarations statically.
 
+$ bAutoRTFMCoverage (Boolean): Whether to record which AutoRTFM-enabled functions execute in closed context. This takes effect only on platforms that build with the AutoRTFM compiler, and the AutoRTFM runtime records coverage on Windows and Linux. See Engine/Source/Runtime/AutoRTFM/Documentation/Coverage.md.
+
+$ bAutoRTFMEarlyInstrumentation (Boolean): Whether to clone and instrument the AutoRTFM closed variants before optimization rather than after it. bAutoRTFMCoverage implies this. This takes effect only on platforms that build with the AutoRTFM compiler.
+
 $ bAutoRTFMRedirectionInstrumentation (Boolean): Whether to instrument all memory accesses for redirection.
 
 $ AutoRTFM (AutoRTFMTargetSettings): AutoRTFM settings for this target.
@@ -496,6 +500,8 @@ $ bPreprocessOnly (Boolean): Whether to just preprocess source files for this ta
 $ bWithAssembly (Boolean): Whether to generate assembly data while compiling this target. Works exclusively on MSVC for now.
 
 $ bAllowUbaCompression (Boolean): Experimental: Store object (.obj) compressed on disk. Requires UBA to link. Toggling this flag will invalidate actions.
+
+$ bUbaWriteToDisk (Boolean): Experimental: When false, UBA keeps outputs in memory and writes zero-byte placeholders. Requires UBA to build. Toggling this flag will invalidate actions. Always true on Mac and Linux hosts, where UBA writes every output to disk.
 
 $ StaticAnalyzer (StaticAnalyzer): Whether static code analysis should be enabled.
 

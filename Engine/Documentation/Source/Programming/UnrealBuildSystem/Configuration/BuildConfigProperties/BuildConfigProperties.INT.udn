@@ -221,8 +221,6 @@ $ CircularDependencyWarningLevel : How to treat circular dependencies for module
 
 $ FirstIncludeWarningLevel : How to treat a source file whose first include is not its matching header. Only checked in modules using PCHUsageMode.UseExplicitOrSharedPCHs with IWYUSupport enabled, in targets with bEnforceIWYU. Under -WarningsAsErrors, Warning is reported as Error. Errors fail the build until the file is fixed; queries, exports, project generation and IWYU mode only log them.
 
-$ DefaultWarningLevel : Default treatment of uncategorized warnings
-
 $ bDebugBuildsActuallyUseDebugCRT : Enables the debug C++ runtime (CRT) for debug builds. By default we always use the release runtime, since the debug version isn't particularly useful when debugging Unreal Engine projects, and linking against the debug CRT libraries forces our third party library dependencies to also be compiled using the debug CRT (and often perform more slowly). Often it can be inconvenient to require a separate copy of the debug versions of third party static libraries simply so that you can debug your program's code.
 
 $ bLegalToDistributeBinary : Whether the output from this target can be publicly distributed, even if it has dependencies on modules that are in folders with special restrictions (eg. CarefullyRedist, NotForLicensees, NoRedist).
@@ -238,6 +236,10 @@ $ bUseAutoRTFMVerifier : Whether to enable emitting AutoRTFM verification metada
 $ bAutoRTFMVerify : Whether to run LLVM verification after the AutoRTFM compiler pass. This is used by our compiler folks to ensure the pass works with the various code-paths UBT can take us down.
 
 $ bAutoRTFMClosedStaticLinkage : Whether to link closed function declarations statically.
+
+$ bAutoRTFMCoverage : Whether to record which AutoRTFM-enabled functions execute in closed context. This takes effect only on platforms that build with the AutoRTFM compiler, and the AutoRTFM runtime records coverage on Windows and Linux. See Engine/Source/Runtime/AutoRTFM/Documentation/Coverage.md.
+
+$ bAutoRTFMEarlyInstrumentation : Whether to clone and instrument the AutoRTFM closed variants before optimization rather than after it. bAutoRTFMCoverage implies this. This takes effect only on platforms that build with the AutoRTFM compiler.
 
 $ bAutoRTFMRedirectionInstrumentation : Whether to instrument all memory accesses for redirection.
 
@@ -423,6 +425,8 @@ $ bDisableDebugInfo : Whether to globally disable debug info generation; Obsolet
 
 $ bUndefinedIdentifierErrors : Forces the use of undefined identifiers in conditional expressions to be treated as errors.
 
+$ DefaultWarningLevel : Default treatment of uncategorized warnings
+
 $ bPrioritizeDependencyScanning : When enabled, dependency scanning is prioritized to avoid being slowed down by running local jobs.
 
 $ bStopSNDBSCompilationAfterErrors : When enabled, SN-DBS will stop compiling targets after a compile error occurs.  Recommended, as it saves computing resources for others.
@@ -604,7 +608,7 @@ $ RemoteDebugMachineArm64 : Default remote machine name for Windows Arm64 and Ar
 
 $ bRemoteDebuggerAuthentication : Whether remote debugging should use authentication or not
 
-### TargetRules
+### ModuleTestsTargetRules
 
 $ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
 
@@ -629,6 +633,8 @@ $ OptimizeForSizeAndSpeed : List of modules to optimize for size and speed. This
 ### UnrealBuildAccelerator
 
 $ bStoreObjFilesCompressed : Store object (.obj) compressed on disk. Requires uba to do link step where it will decompress obj files again
+
+$ bWriteToDisk : Skip writing intermediate and output files to disk. Useful for validation builds where we don't need the output
 
 $ Cache : Address of the uba cache service. Will automatically use cache if connected
 
@@ -696,8 +702,6 @@ $ bDisableWaitOnMem : Disable UBA waiting on available memory before spawning ne
 
 $ bAllowKillOnMem : Let UBA kill running processes when close to out of memory
 
-$ bWriteToDisk : Skip writing intermediate and output files to disk. Useful for validation builds where we don't need the output
-
 $ bDisableCustomAlloc : Set to true to disable mimalloc and detouring of memory allocations.
 
 $ Zone : The zone to use for UBA.
@@ -731,6 +735,14 @@ $ CacheLinkActions : Control if link actions should be downloaded from cache or 
 $ CompressionLevel : Compression level. Options are None, SuperFast, VeryFast, Fast, Normal, Optimal1 to Optimal5
 
 $ bDisableHorde : Disable horde all together
+
+### TargetRules
+
+$ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
+
+$ bCompileRewindDebuggerSupport : Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
+
+$ bCompileAsioSSLSupport : Whether to compile in ssl support in the third party asio module
 
 ### TestTargetRules
 
@@ -870,7 +882,15 @@ $ DisablePlatformProjectGenerators : Disable native project file generators for 
 
 $ Format : Default list of project file formats to generate.
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
+$ bIncludeDebugConfigs : Whether we should include configurations for "Debug" and "DebugGame" in generated projects. Pass "-NoDebugConfigs" to disable this.
+
+$ bIncludeDevelopmentConfigs : Whether we should include configurations for "Development" in generated projects. Pass "-NoDevelopmentConfigs" to disable this.
+
 $ bGenerateIntelliSenseData : True if intellisense data should be generated (takes a while longer).
+
+$ bVisualStudioLinux : True if visual studio project should be generated in linux mode.
 
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
@@ -896,6 +916,8 @@ $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
 
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
+
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
 $ bKeepSourceSubDirectories : True if we should reflect "Source" sub-directories on disk in the primary project as project directories. This (arguably) adds some visual clutter to the primary project but it is truer to the on-disk file organization.
@@ -911,14 +933,6 @@ $ PrimaryProjectName : Name of the primary project file -- for example, the base
 $ bPrimaryProjectNameFromFolder : If true, sets the primary project name according to the name of the folder it is in.
 
 $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the primary project name.
-
-$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
-
-$ bIncludeDebugConfigs : Whether we should include configurations for "Debug" and "DebugGame" in generated projects. Pass "-NoDebugConfigs" to disable this.
-
-$ bIncludeDevelopmentConfigs : Whether we should include configurations for "Development" in generated projects. Pass "-NoDevelopmentConfigs" to disable this.
-
-$ bVisualStudioLinux : True if visual studio project should be generated in linux mode.
 
 ### RemoteMac
 
@@ -942,6 +956,8 @@ $ ObjSrcMapFile : Whether we should export a file containing .obj to source file
 
 ### AndroidStudioFileGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -959,6 +975,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -970,6 +988,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### CLionGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -987,6 +1007,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -998,6 +1020,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### CMakefileGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1015,6 +1039,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1026,6 +1052,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### CodeLiteGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1043,6 +1071,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1054,6 +1084,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### EddieProjectFileGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1071,6 +1103,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1082,6 +1116,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### KDevelopGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1099,6 +1135,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1110,6 +1148,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### MakefileGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1127,6 +1167,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1138,6 +1180,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### QMakefileGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1155,6 +1199,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1166,6 +1212,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### RiderProjectFileGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1183,6 +1231,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1206,6 +1256,8 @@ $ UseVSCodeExtension : Create a workspace file for use with VS Code extension th
 
 $ LinuxDebuggerType : Debugger type to be used with Linux.  Defaults to cppdbg.
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1223,6 +1275,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1234,6 +1288,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### VSWorkspaceProjectFileGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1251,6 +1307,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1270,6 +1328,8 @@ $ ExcludedIncludePaths : Semi-colon separated list of paths that should not be a
 
 $ ExcludedFilePaths : Semi-colon separated list of paths that should not be added to the projects. Useful for omitting third-party files (e.g ThirdParty/WebRTC) from intellisense suggestions and reducing memory footprints.
 
+$ bWriteOnlySlnxForVisualStudio2026 : Whether to write only the .slnx file, without the .sln file, for the primary, Automation and DotNet solutions in the Visual Studio 2026 format. The Visual Studio 2022 format always writes both.
+
 $ bBuildUBTInDebug : Forces UBT to be built in debug configuration, regardless of the solution configuration
 
 $ bHeadersAsClCompile : Whether to treat headers as ClCompile. May cause intellisense issues but allows the VS Compile command to build headers.
@@ -1277,6 +1337,8 @@ $ bHeadersAsClCompile : Whether to treat headers as ClCompile. May cause intelli
 $ bBuildLiveCodingConsole : Whether to include a dependency on LiveCodingConsole when building targets that support live coding.
 
 $ bMakeProjectPerTarget : Whether to generate a project file for each individual target, and not include e.g. Editor/Client/Server in the Configuration.
+
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
 
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
@@ -1295,6 +1357,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1306,6 +1370,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### VProjectFileGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1323,6 +1389,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
@@ -1334,6 +1402,8 @@ $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the
 
 ### XcodeProjectFileGenerator
 
+$ bIncludeTestAndShippingConfigs : Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
+
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
 
 $ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
@@ -1351,6 +1421,8 @@ $ bIncludeEnginePrograms : True if we should include program projects in the gen
 $ IncludeCppSource : Whether to include C++ targets
 
 $ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bSplitDotNetSolution : True if the primary solution should only contain C++ projects, with all C# projects written to a separate DotNet_ solution. Pass "-SplitDotNetSolution" to enable this. Currently only implemented for Visual Studio.
 
 $ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
 
