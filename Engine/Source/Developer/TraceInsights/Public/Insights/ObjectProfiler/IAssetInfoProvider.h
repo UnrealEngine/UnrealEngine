@@ -9,6 +9,7 @@
 #include "Containers/Set.h"
 #include "Containers/SparseSet.h"
 #include "Containers/UnrealString.h"
+#include "Internationalization/Text.h"
 #include "Math/Color.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
@@ -132,6 +133,13 @@ public:
 	 * matched editor asset.
 	 */
 	virtual bool IsAssetOwnedByCurrentProject(const FAssetData& MatchedAsset) const { return true; }
+
+	/**
+	 * The name of the group Hide External keeps the assets in other packages that the project's actors reference in, and the
+	 * group's tooltip. An empty text keeps the engine's.
+	 */
+	virtual FText GetUsedContentGroupName() const { return FText::GetEmpty(); }
+	virtual FText GetUsedContentGroupDescription() const { return FText::GetEmpty(); }
 };
 
 } // namespace UE::Insights::ObjectProfiler

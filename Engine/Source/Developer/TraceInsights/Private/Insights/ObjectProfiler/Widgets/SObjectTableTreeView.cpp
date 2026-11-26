@@ -39,6 +39,7 @@
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByClassCategory.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByObjectName.h"
+#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingFlat.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByOuter.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
@@ -113,6 +114,34 @@ static bool ShouldSkipActorAttribution(const FAssetData& Data)
 	}
 
 	return false;
+}
+
+static FText GetProjectObjectsFilteredOutText()
+{
+	return LOCTEXT("ProjectObjectsFilteredOut", "All objects from the open project are filtered out. Check the other filters.");
+}
+
+/** @param UsedContentGroupName, UsedContentGroupDescription Empty when Hide External keeps no used-content group. */
+static FText MakeOwnershipSummaryToolTipText(const FText& UsedContentGroupName, const FText& UsedContentGroupDescription)
+{
+	TArray<FText> Lines;
+	Lines.Add(LOCTEXT("OwnershipSummaryToolTipIntro", "Memory is split by the package each object belongs to."));
+	if (UsedContentGroupName.IsEmpty())
+	{
+		Lines.Add(LOCTEXT("OwnershipSummaryToolTipOwned", "Your project: packages in your project."));
+	}
+	else
+	{
+		Lines.Add(FText::Format(LOCTEXT("OwnershipSummaryToolTipOwnedWithUsed", "Your project: packages in your project. With Hide External on, it includes \"{0}\" too."), UsedContentGroupName));
+	}
+	Lines.Add(LOCTEXT("OwnershipSummaryToolTipOther", "Other packages: everything else, such as Fortnite, engine and code packages."));
+	if (!UsedContentGroupDescription.IsEmpty())
+	{
+		Lines.Add(UsedContentGroupDescription);
+	}
+	Lines.Add(LOCTEXT("OwnershipSummaryToolTipTemporary", "Temporary packages: the engine's temporary packages (/Engine/Transient, /Transient, /Temp, /Memory). They hold objects the game creates for itself, such as the engine and game instance objects. Your island's gameplay can create some of them too."));
+	Lines.Add(LOCTEXT("OwnershipSummaryToolTipLevel", "Objects created at runtime inside a level, such as spawned actors, count toward that level's package."));
+	return FText::Join(FText::FromString(TEXT("\n")), Lines);
 }
 
 namespace UE::Insights::ObjectProfiler
@@ -331,12 +360,7 @@ TSharedPtr<SWidget> SObjectTableTreeView::ConstructFooter()
 			[
 				SNew(STextBlock)
 				.Text(this, &SObjectTableTreeView::GetOwnershipSummaryText)
-				.ToolTipText(FText::Join(FText::FromString(TEXT("\n")),
-					LOCTEXT("OwnershipSummaryToolTipIntro", "Memory is split by the package each object belongs to."),
-					LOCTEXT("OwnershipSummaryToolTipOwned", "Your project: packages in your project."),
-					LOCTEXT("OwnershipSummaryToolTipOther", "Other packages: everything else, such as Fortnite, engine and code packages."),
-					LOCTEXT("OwnershipSummaryToolTipTemporary", "Temporary packages: the engine's temporary packages (/Engine/Transient, /Transient, /Temp, /Memory). They hold objects the game creates for itself, such as the engine and game instance objects. Your island's gameplay can create some of them too."),
-					LOCTEXT("OwnershipSummaryToolTipLevel", "Objects created at runtime inside a level, such as spawned actors, count toward that level's package.")))
+				.ToolTipText(this, &SObjectTableTreeView::GetOwnershipSummaryToolTipText)
 				.AutoWrapText(true)
 			];
 	}
@@ -495,6 +519,37 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 void SObjectTableTreeView::TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo)
 {
 	UpdateSelectionStatsText();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::OnPreAsyncUpdate()
+{
+	// Every regrouping makes a new group node, which starts the way the current one was left: the node's flag follows the
+	// expansion arrow, Expand/Collapse Subtree and the search, so it is read here rather than tracked through callbacks.
+	// This runs on the game thread with no update in progress, so the tree is safe to read.
+	const FBaseTreeNodePtr UsedContentGroup = Root.IsValid() ? FObjectGroupingFlat::FindUsedContentGroup(*Root) : FBaseTreeNodePtr();
+	if (bResetUsedContentGroupState)
+	{
+		bResetUsedContentGroupState = false;
+		bIsUsedContentGroupExpanded.store(false, std::memory_order_relaxed);
+		bIsEveryOwnedRowFilteredOut.store(false, std::memory_order_relaxed);
+
+		// An update cancelled before it regroups leaves the previous snapshot's tree in Root, and the next update reads the group from there.
+		if (UsedContentGroup.IsValid())
+		{
+			UsedContentGroup->SetExpansion(false);
+		}
+	}
+	else if (UsedContentGroup.IsValid())
+	{
+		bIsUsedContentGroupExpanded.store(UsedContentGroup->IsExpanded(), std::memory_order_relaxed);
+	}
+
+	// Copied here too, with no update running: the provider can be replaced on the game thread while one runs.
+	UsedContentGroupText = FUsedContentGroupText::Get(WeakAssetInfoProvider.Pin().Get());
+
+	SSessionTableTreeView::OnPreAsyncUpdate();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -828,7 +883,13 @@ bool SObjectTableTreeView::IsHideSubObjectsWantedByViewPreset() const
 
 FText SObjectTableTreeView::GetOwnershipSummaryText() const
 {
-	return bHideObjectsExternalToProject ? OwnershipSummaryHiddenText : OwnershipSummaryShownText;
+	if (!bHideObjectsExternalToProject)
+	{
+		return OwnershipSummaryShownText;
+	}
+
+	// Said here rather than in the tree's banner, which would cover the group's rows.
+	return bIsEveryOwnedRowFilteredOut.load(std::memory_order_relaxed) ? OwnershipSummaryHiddenFilteredOutText : OwnershipSummaryHiddenText;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -868,6 +929,31 @@ bool SObjectTableTreeView::CanFilterByCategory() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool SObjectTableTreeView::IsUsedContentGroupEnabled() const
+{
+	return bHideObjectsExternalToProject && DoesHideExternalKeepUsedContent();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SObjectTableTreeView::DoesHideExternalKeepUsedContent() const
+{
+	// Without the project's objects, the actors (from the open editor world) would describe another project. Without actor
+	// matching, no object has referencing actors, so the group would never be built.
+	return bCanShowReferencingActors && bUsePackageOwnership && NumOwnedObjects > 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectTableTreeView::GetHideObjectsExternalToProjectToolTip() const
+{
+	return DoesHideExternalKeepUsedContent()
+		? HideExternalKeepsUsedContentToolTipText
+		: LOCTEXT("HideObjectsExternalToProject_TT", "Hides objects that are not part of the current project.");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
@@ -879,7 +965,7 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 	{
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("HideObjectsExternalToProject", "Hide objects External to the Project"),
-			LOCTEXT("HideObjectsExternalToProject_TT", "Hides objects that are not part of the current project."),
+			GetHideObjectsExternalToProjectToolTip(),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateLambda(
@@ -1324,6 +1410,28 @@ void SObjectTableTreeView::InternalCreateGroupings()
 			return false;
 		});
 
+	// The view presets expect a Flat grouping first; this one can also split the used-content group off "All".
+	if (ensure(!AvailableGroupings.IsEmpty() && AvailableGroupings[0]->Is<FTreeNodeGroupingFlat>()))
+	{
+		const TWeakPtr<SObjectTableTreeView> WeakThis = SharedThis(this);
+		AvailableGroupings[0] = MakeShared<FObjectGroupingFlat>(
+			[WeakThis]()
+			{
+				const TSharedPtr<SObjectTableTreeView> View = WeakThis.Pin();
+				return View && View->IsUsedContentGroupEnabled();
+			},
+			[WeakThis]()
+			{
+				const TSharedPtr<SObjectTableTreeView> View = WeakThis.Pin();
+				return View && View->IsUsedContentGroupExpanded();
+			},
+			[WeakThis]()
+			{
+				const TSharedPtr<SObjectTableTreeView> View = WeakThis.Pin();
+				return View ? View->GetUsedContentGroupText() : FUsedContentGroupText::Get(nullptr);
+			});
+	}
+
 	int32 Index = 1; // after the Flat ("All") grouping
 
 	ClassCategoryGrouping = MakeShared<FObjectGroupingByClassCategory>(SharedThis(this));
@@ -1417,6 +1525,7 @@ void SObjectTableTreeView::Reset()
 {
 	CurrentSnapshotId = uint32(-1);
 	bHasRowsToShow = false;
+	bIsEveryOwnedRowFilteredOut = false;
 	NextTimestamp = 0;
 	AvailableSnapshots.Empty();
 	STableTreeView::Reset();
@@ -1465,9 +1574,14 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 		Classes.Empty();
 		Packages.Empty();
 		TableRowNodes.Empty();
-		if (PendingSnapshotId != CurrentSnapshotId && ClassCategoryGrouping)
+		if (PendingSnapshotId != CurrentSnapshotId)
 		{
-			ClassCategoryGrouping->SetCategoryFilter(TArray<FString>()); // the tree update below regroups
+			if (ClassCategoryGrouping)
+			{
+				ClassCategoryGrouping->SetCategoryFilter(TArray<FString>()); // the tree update below regroups
+			}
+			// The previous tree may still be in use by a running update here, so the reset waits for OnPreAsyncUpdate.
+			bResetUsedContentGroupState = true;
 		}
 		CurrentSnapshotId = PendingSnapshotId;
 		bHasTotalEstimatedMemory = false;
@@ -1475,7 +1589,10 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 		bUsePackageOwnership = false;
 		NumOwnedObjects = 0;
 		OwnershipSummaryHiddenText = FText::GetEmpty();
+		OwnershipSummaryHiddenFilteredOutText = FText::GetEmpty();
 		OwnershipSummaryShownText = FText::GetEmpty();
+		OwnershipSummaryToolTipText = FText::GetEmpty();
+		HideExternalKeepsUsedContentToolTipText = FText::GetEmpty();
 
 		if (Session.IsValid())
 		{
@@ -1746,7 +1863,8 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_ClassifyOwnership);
 
-							// The footer adds what the Assets view preset's All row adds, so the two agree.
+							// The footer adds what the Assets view preset's All row adds, so the two agree. With Hide External on, All
+							// holds the project's objects and the used-content group, which the footer's "Your project" adds up.
 							const ObjectOwnership::ESummarySize SummarySize = bHasTotalEstimatedMemory ? ObjectOwnership::ESummarySize::TopLevelTotal : ObjectOwnership::ESummarySize::Exclusive;
 
 							TArray<ObjectOwnership::FObjectOwnershipInput> OwnershipInputs;
@@ -1767,6 +1885,7 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 								Input.OuterId = NodePtr->GetOuterId();
 								Input.PackagePath = NodePtr->IsPackage() ? FStringView(NodePtr->GetObjectPath()) : FStringView();
 								Input.SummaryBytes = ObjectOwnership::GetSummaryBytes(SummarySize, bIsTopLevel, uint64(NodePtr->GetEstimatedMemorySize()), uint64(NodePtr->GetTotalEstimatedMemorySize()));
+								Input.NumReferencingActors = NodePtr->GetNumReferences();
 							}
 
 							const ObjectOwnership::FObjectOwnershipResult Ownership = ObjectOwnership::ClassifyObjects(OwnershipInputs,
@@ -1783,25 +1902,43 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 								if (NodePtr.IsValid())
 								{
 									NodePtr->SetOwnedByCurrentProject(Ownership.IsOwned[ObjectId]);
+									NodePtr->SetIsInOtherPackage(Ownership.IsInOtherPackage[ObjectId]);
 								}
 							}
 
 							bUsePackageOwnership = true;
 							NumOwnedObjects = Ownership.NumOwnedObjects;
 
+							// Counted only where Hide External can show the group, so the footer and the table agree.
+							const uint64 UsedBytes = DoesHideExternalKeepUsedContent() ? Ownership.UsedBytes : 0;
+							const FUsedContentGroupText GroupText = FUsedContentGroupText::Get(AssetInfoProvider.Get());
+
 							FNumberFormattingOptions FormattingOptionsMem;
 							FormattingOptionsMem.MaximumFractionalDigits = 2;
 							const FText OwnedText = FText::AsMemory(Ownership.OwnedBytes, &FormattingOptionsMem);
 							const FText OtherText = FText::AsMemory(Ownership.OtherBytes, &FormattingOptionsMem);
 							const FText RuntimeText = FText::AsMemory(Ownership.RuntimeBytes, &FormattingOptionsMem);
-							OwnershipSummaryHiddenText = FText::Format(LOCTEXT("OwnershipSummaryHidden", "Your project: {0}. Hidden by Hide External: {1} in other packages, {2} in temporary packages."), OwnedText, OtherText, RuntimeText);
+							// With Hide External on, "Your project" includes the used-content group, like "All". "Filtered out" names no
+							// filter: Hide objects with No Referencing Actors, on by default in the editor, hides most of these too, so
+							// turning Hide External off alone shows much less than this.
+							OwnershipSummaryHiddenText = FText::Format(LOCTEXT("OwnershipSummaryHidden", "Your project: {0}. Filtered out: {1} in other packages, {2} in temporary packages."),
+								FText::AsMemory(Ownership.OwnedBytes + UsedBytes, &FormattingOptionsMem),
+								FText::AsMemory(Ownership.OtherBytes - UsedBytes, &FormattingOptionsMem),
+								RuntimeText);
 							OwnershipSummaryShownText = FText::Format(LOCTEXT("OwnershipSummaryShown", "Your project: {0}. Other packages: {1}. Temporary packages: {2}."), OwnedText, OtherText, RuntimeText);
+
+							// Built once per snapshot: Slate reads the footer's text and tooltip every frame.
+							OwnershipSummaryHiddenFilteredOutText = FText::Format(LOCTEXT("OwnershipSummaryOwnedFilteredOut", "{0} {1}"), GetProjectObjectsFilteredOutText(), OwnershipSummaryHiddenText);
+							OwnershipSummaryToolTipText = DoesHideExternalKeepUsedContent()
+								? MakeOwnershipSummaryToolTipText(GroupText.Name, GroupText.Description)
+								: MakeOwnershipSummaryToolTipText(FText::GetEmpty(), FText::GetEmpty());
+							HideExternalKeepsUsedContentToolTipText = FText::Format(LOCTEXT("HideObjectsExternalToProjectKeepUsed_TT", "Hides objects that are not part of the current project. The assets its actors use stay in view, in \"{0}\"."), GroupText.Name);
 
 							constexpr double BytesPerMiB = 1024.0 * 1024.0;
 							UE_LOGF(LogObjectProfiler, Log,
-								"[Obj] Ownership: %d streaming cell worlds; %d of %d mounts owned; %d packages and %d objects owned; owned %.2f MiB, runtime %.2f MiB, other %.2f MiB (%s)",
+								"[Obj] Ownership: %d streaming cell worlds; %d of %d mounts owned; %d packages and %d objects owned; owned %.2f MiB, runtime %.2f MiB, other %.2f MiB (used %.2f MiB) (%s)",
 								NumStreamingCellWorlds, Ownership.NumMountsOwned, Ownership.NumMountsAsked, Ownership.NumOwnedPackages, Ownership.NumOwnedObjects,
-								double(Ownership.OwnedBytes) / BytesPerMiB, double(Ownership.RuntimeBytes) / BytesPerMiB, double(Ownership.OtherBytes) / BytesPerMiB,
+								double(Ownership.OwnedBytes) / BytesPerMiB, double(Ownership.RuntimeBytes) / BytesPerMiB, double(Ownership.OtherBytes) / BytesPerMiB, double(UsedBytes) / BytesPerMiB,
 								SummarySize == ObjectOwnership::ESummarySize::TopLevelTotal ? "top-level totals" : "exclusive sizes");
 						}
 						else
@@ -1842,28 +1979,19 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 									continue;
 								}
 
-								// Excludes Field objects. Implicitly excludes also Struct, Class and Function objects.
-								if (NodePtr->IsField())
-								{
-									continue;
-								}
-
-								// The project's own objects are never masked, matched or not.
-								if (bUsePackageOwnership && NodePtr->IsOwnedByCurrentProject())
-								{
-									NodePtr->SetIdentityMasked(false);
-									continue;
-								}
-
 								const FAssetData& MatchedAsset = NodePtr->GetMatchedAsset();
-								if (MatchedAsset.IsValid())
-								{
-									NodePtr->SetIdentityMasked(AssetInfoProvider->ShouldMaskAssetIdentity(MatchedAsset));
-								}
-								else
-								{
-									NodePtr->SetIdentityMasked(true);
-								}
+
+								ObjectOwnership::FMaskIdentityInputs MaskInputs;
+								MaskInputs.bIsField = NodePtr->IsField();
+								MaskInputs.bIsInNativeTypePackage = MaskInputs.bIsField && ObjectOwnership::IsInNativeTypePackage(NodePtr->GetObjectPath());
+								MaskInputs.bIsOwnedByCurrentProject = NodePtr->IsOwnedByCurrentProject();
+								MaskInputs.bHasMatchedAsset = MatchedAsset.IsValid();
+
+								NodePtr->SetIdentityMasked(ObjectOwnership::ShouldMaskIdentity(MaskInputs,
+									[&AssetInfoProvider, &MatchedAsset]()
+									{
+										return AssetInfoProvider->ShouldMaskAssetIdentity(MatchedAsset);
+									}));
 							}
 						}
 					}
@@ -2147,7 +2275,8 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 			return false;
 		}
 
-		if (bHideObjectsExternalToProject && !ObjectNode.IsOwnedByCurrentProject())
+		if (bHideObjectsExternalToProject && !ObjectNode.IsOwnedByCurrentProject() &&
+			!(IsUsedContentGroupEnabled() && ObjectOwnership::IsUsedExternalContent(ObjectNode.IsInOtherPackage(), ObjectNode.GetNumReferences())))
 		{
 			return false;
 		}
@@ -2275,7 +2404,20 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 
 void SObjectTableTreeView::UpdateBannerText()
 {
-	bHasRowsToShow.store(FilteredNodesPtr ? FilteredNodesPtr->Num() > 0 : TableRowNodes.Num() > 0, std::memory_order_relaxed);
+	const bool bHasRows = FilteredNodesPtr ? FilteredNodesPtr->Num() > 0 : TableRowNodes.Num() > 0;
+	bHasRowsToShow.store(bHasRows, std::memory_order_relaxed);
+
+	// Hide External also keeps the used content, so the project's rows can all be filtered out while the group remains, and
+	// the footer says so. A cancelled update filtered only part of the rows, so the update that follows sets the flag.
+	if (!AsyncOperationProgress.ShouldCancelAsyncOp())
+	{
+		const bool bIsEveryOwnedRowGone = bHasRows && FilteredNodesPtr && IsUsedContentGroupEnabled() &&
+			!FilteredNodesPtr->ContainsByPredicate([](const FTableTreeNodePtr& Node)
+				{
+					return Node->Is<FObjectNode>() && Node->As<FObjectNode>().IsOwnedByCurrentProject();
+				});
+		bIsEveryOwnedRowFilteredOut.store(bIsEveryOwnedRowGone, std::memory_order_relaxed);
+	}
 
 	ObjectOwnership::FBannerInputs BannerInputs;
 	BannerInputs.bAllRowsFilteredOut = FilteredNodesPtr && FilteredNodesPtr->Num() == 0 && TableRowNodes.Num() > 0;
@@ -2292,7 +2434,7 @@ void SObjectTableTreeView::UpdateBannerText()
 		TreeViewBannerText = LOCTEXT("NoProjectObjectsFound", "No objects from the open project were found in this snapshot. It may come from another project. To see everything, turn off 'Hide External' in the toolbar and 'Hide objects with No Referencing Actors' in the Filters menu.");
 		return;
 	case ObjectOwnership::EObjectTableBanner::ProjectObjectsFilteredOut:
-		TreeViewBannerText = LOCTEXT("ProjectObjectsFilteredOut", "All objects from the open project are filtered out. Check the other filters.");
+		TreeViewBannerText = GetProjectObjectsFilteredOutText();
 		return;
 	case ObjectOwnership::EObjectTableBanner::ExternalObjectsFilteredOut:
 		TreeViewBannerText = LOCTEXT("OnlyExternalObjectsFound", "All objects have been filtered out. Uncheck 'Hide External Objects' in the toolbar.");

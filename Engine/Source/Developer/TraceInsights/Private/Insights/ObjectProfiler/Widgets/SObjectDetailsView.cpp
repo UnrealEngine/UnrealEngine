@@ -410,7 +410,7 @@ FText SObjectDetailsView::GetSelectedObjectDetailedToolTip() const
 		if (TSharedPtr<FObjectNode> ClassNode = SelectedObjectNode->GetClass())
 		{
 			Str.Append("\nClass: ");
-			Str.Append(ClassNode->GetObjectName());
+			Str.Append(*ClassNode->GetDisplayName().ToString());
 		}
 
 		if (TSharedPtr<FObjectNode> OuterNode = SelectedObjectNode->GetOuter())
@@ -743,16 +743,28 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 	if (SelectedObjectNodes.Num() == 1)
 	{
 		SelectedObjectNode = SelectedObjectNodes[0];
+		const TSharedPtr<FObjectNode> ClassNode = SelectedObjectNode->GetClass();
 
 		auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
 		if (AssetInfoProvider)
 		{
-			AssetInfoProvider->GetAssetData(*SelectedObjectNode, SelectedAssetData);
+			// The thumbnail and "Browse to" would show which asset a masked object is.
+			if (SelectedObjectNode->IsIdentityMasked())
+			{
+				BrowseToAssetUnavailableReason = LOCTEXT("BrowseToMaskedObject", "This object is internal to Fortnite.");
+			}
+			else
+			{
+				// The thumbnail's tooltip names the object's class.
+				if (!ClassNode || !ClassNode->IsIdentityMasked())
+				{
+					AssetInfoProvider->GetAssetData(*SelectedObjectNode, SelectedAssetData);
+				}
 
-			bCanBrowseToSelectedAsset = AssetInfoProvider->GetAssetToBrowseTo(*SelectedObjectNode, AssetToBrowseTo, BrowseToAssetUnavailableReason);
+				bCanBrowseToSelectedAsset = AssetInfoProvider->GetAssetToBrowseTo(*SelectedObjectNode, AssetToBrowseTo, BrowseToAssetUnavailableReason);
+			}
 		}
 
-		TSharedPtr<FObjectNode> ClassNode = SelectedObjectNode->GetClass();
 		SelectedAssetClassName = ClassNode ? FName(ClassNode->GetObjectName()) : NAME_None;
 	}
 

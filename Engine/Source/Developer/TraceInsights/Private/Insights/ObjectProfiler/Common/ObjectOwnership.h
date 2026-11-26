@@ -72,12 +72,17 @@ struct FObjectOwnershipInput
 	uint64 SummaryBytes = 0;
 	uint32 OuterId = InvalidObjectId;
 	bool bIsValid = false;
+	/** How many actors reference the object (FObjectNode::GetNumReferences()). */
+	uint32 NumReferencingActors = 0;
 };
 
 struct FObjectOwnershipResult
 {
 	/** Indexed by object id; false for invalid ids and for objects whose outer chain doesn't end at a package. */
 	TArray<bool> IsOwned;
+
+	/** Indexed by object id; true for objects whose outer chain ends at a package outside the project that isn't runtime-only (IsRuntimeOnlyPackageName). */
+	TArray<bool> IsInOtherPackage;
 
 	int32 NumOwnedPackages = 0;
 	int32 NumOwnedObjects = 0;
@@ -88,6 +93,9 @@ struct FObjectOwnershipResult
 	uint64 OwnedBytes = 0;
 	uint64 RuntimeBytes = 0;
 	uint64 OtherBytes = 0;
+
+	/** The part of OtherBytes from the objects IsUsedExternalContent picks: in another package, with referencing actors. */
+	uint64 UsedBytes = 0;
 };
 
 /**
@@ -98,6 +106,37 @@ FObjectOwnershipResult ClassifyObjects(TConstArrayView<FObjectOwnershipInput> Ob
 
 /** Whether "Hide objects with No Referencing Actors" lets an object through regardless of its actors. Project objects have none when they are the editor's own world. */
 bool IsExemptFromReferencingActorsFilter(bool bUsePackageOwnership, bool bIsOwnedByCurrentProject);
+
+/**
+ * Whether an object goes in the used-content group (FUsedContentGroupNode), when the view has it: it is in another package
+ * (FObjectOwnershipResult::IsInOtherPackage) and at least one of the project's actors references it.
+ */
+bool IsUsedExternalContent(bool bIsInOtherPackage, uint32 NumReferencingActors);
+
+/**
+ * Whether an object is in a package of native types: /Script/, or a Verse native (VNI) package such as
+ * /EntityFramework/_Verse/VNI/Component. Takes the object's path; a package name works too.
+ */
+bool IsInNativeTypePackage(FStringView ObjectPath);
+
+/** One object's inputs to the identity masking decision, made only with Insights.MaskAssetNames on. */
+struct FMaskIdentityInputs
+{
+	/** A UField: class, struct, enum or function. */
+	bool bIsField = false;
+	/** IsInNativeTypePackage. */
+	bool bIsInNativeTypePackage = false;
+	/** From the object's package with package ownership on, otherwise from its matched asset. */
+	bool bIsOwnedByCurrentProject = false;
+	bool bHasMatchedAsset = false;
+};
+
+/**
+ * Whether an object's name and path are masked. Native types, every UField without package ownership, and with package
+ * ownership the project's objects never are; a matched object is masked when the provider says so for its asset; anything else is masked.
+ * @param ShouldMaskMatchedAsset Called only for a matched object: IAssetInfoProvider::ShouldMaskAssetIdentity for its asset.
+ */
+bool ShouldMaskIdentity(const FMaskIdentityInputs& Inputs, TFunctionRef<bool()> ShouldMaskMatchedAsset);
 
 /** The filters the "Show only Persistent Level / Scene Graph" toggles turn off while they are on. */
 struct FShowOnlyFilterFlags

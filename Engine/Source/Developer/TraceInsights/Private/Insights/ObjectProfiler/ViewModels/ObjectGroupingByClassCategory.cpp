@@ -13,6 +13,7 @@
 
 // TraceInsights
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
+#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingFlat.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectTableTreeView.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
@@ -34,6 +35,20 @@ FText AsMemorySize(uint64 NumBytes)
 	FNumberFormattingOptions Options;
 	Options.MaximumFractionalDigits = 1;
 	return FText::AsMemory(NumBytes, &Options);
+}
+
+// Adds how much of a segment is the used-content group's, when it has any.
+FText WithUsedContentSplit(const FText& ToolTipText, int64 MemorySize, int64 UsedContentMemorySize, const FText& UsedContentGroupName)
+{
+	if (UsedContentMemorySize <= 0)
+	{
+		return ToolTipText;
+	}
+	return FText::Format(LOCTEXT("SegmentToolTipUsedContentFmt", "{0}\nYour project: {1}. {2}: {3}."),
+		ToolTipText,
+		AsMemorySize(static_cast<uint64>(MemorySize - UsedContentMemorySize)),
+		UsedContentGroupName,
+		AsMemorySize(static_cast<uint64>(UsedContentMemorySize)));
 }
 
 } // namespace
@@ -170,7 +185,8 @@ const IAssetInfoCategory& FObjectGroupingByClassImpl::GetCategoryFromClassNode(c
 {
 	check(AssetInfoProvider);
 
-	const FName ClassName(ClassNode.GetDisplayName().ToString());
+	// The real name: a class masked by Insights.MaskAssetNames keeps its category.
+	const FName ClassName(ClassNode.GetObjectName());
 	const IAssetInfoCategory* Category = &AssetInfoProvider->GetClassCategory(ClassName);
 
 	if (Category->GetDisplayName().IsEmpty() &&
@@ -396,15 +412,20 @@ void FObjectGroupingByClass::GroupNodes(
 
 	// The bar follows the top-level breakdown only: the parent is the Root, or the single group under it (the flat
 	// grouping's "All"). Deeper in a custom hierarchy this runs once per parent group, so only the filter applies there.
+	// The used-content group is regrouped before "All" (GroupNodesRec regroups the existing groups first), so the call
+	// for "All" adds the group's categories to the bar, then filters them with its own.
 	const FBaseTreeNodePtr GrandParentGroup = ParentGroup.GetParent();
 	const bool bIsTopLevelGroup = !GrandParentGroup.IsValid() || (!GrandParentGroup->GetParent().IsValid() && GrandParentGroup->GetChildrenCount() == 1);
 	if (bTryUpdateSegmentedBarGraph && bIsTopLevelGroup)
 	{
 		const uint32 SnapshotId = Impl.ObjectTableTreeView ? Impl.ObjectTableTreeView->GetCurrentSnapshotId() : uint32(-1);
-		UpdateSegmentedBarGraph(ParentGroup, CategoryFilterCopy, SnapshotId, InAsyncOperationProgress);
+		UpdateSegmentedBarGraph(ParentGroup, Impl.TotalSystemMemorySize + Impl.TotalVideoMemorySize, CategoryFilterCopy, SnapshotId, InAsyncOperationProgress);
 	}
 	// After the bar is built, so it still shows the categories the filter folds away.
-	FilterCategoryGroups(ParentGroup, InParentTable, CategoryFilterCopy);
+	if (!ParentGroup.Is<FUsedContentGroupNode>())
+	{
+		FilterCategoryGroups(ParentGroup, InParentTable, CategoryFilterCopy);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -425,7 +446,58 @@ TArray<FString> FObjectGroupingByClass::GetCategoryFilter() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FObjectGroupingByClass::UpdateSegmentedBarGraph(const FTableTreeNode& ParentGroup, const TArray<FString>& InCategoryFilter, uint32 InSnapshotId, IAsyncOperationProgress& InAsyncOperationProgress) const
+TArray<FObjectGroupingByClass::FCategoryBreakdownEntry> FObjectGroupingByClass::GetCategoryBreakdown(const FTableTreeNode& ParentGroup)
+{
+	TArray<FCategoryBreakdownEntry> Breakdown;
+	TMap<FString, int32> CategoryIndices;
+	const auto FindOrAddEntry = [&Breakdown, &CategoryIndices](const FClassObjectGroupNode& CategoryNode) -> FCategoryBreakdownEntry&
+	{
+		FString Category = CategoryNode.GetDisplayName().ToString();
+		if (const int32* FoundIndex = CategoryIndices.Find(Category))
+		{
+			return Breakdown[*FoundIndex];
+		}
+		CategoryIndices.Add(Category, Breakdown.Num());
+		FCategoryBreakdownEntry& NewEntry = Breakdown.AddDefaulted_GetRef();
+		NewEntry.Category = MoveTemp(Category);
+		NewEntry.DisplayName = CategoryNode.GetDisplayName();
+		NewEntry.Color = CategoryNode.GetIconColor();
+		return NewEntry;
+	};
+
+	for (const FBaseTreeNodePtr& Child : ParentGroup.GetChildren())
+	{
+		if (Child->Is<FClassObjectGroupNode>())
+		{
+			const FClassObjectGroupNode& CategoryNode = Child->As<FClassObjectGroupNode>();
+			FindOrAddEntry(CategoryNode).MemorySize += CategoryNode.GetEstimatedMemorySize();
+		}
+	}
+
+	for (const FBaseTreeNodePtr& Child : ParentGroup.GetChildren())
+	{
+		if (!Child->Is<FUsedContentGroupNode>())
+		{
+			continue;
+		}
+		for (const FBaseTreeNodePtr& GroupChild : Child->GetChildren())
+		{
+			if (GroupChild->Is<FClassObjectGroupNode>())
+			{
+				const FClassObjectGroupNode& CategoryNode = GroupChild->As<FClassObjectGroupNode>();
+				FCategoryBreakdownEntry& Entry = FindOrAddEntry(CategoryNode);
+				Entry.MemorySize += CategoryNode.GetEstimatedMemorySize();
+				Entry.UsedContentMemorySize += CategoryNode.GetEstimatedMemorySize();
+			}
+		}
+	}
+
+	return Breakdown;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FObjectGroupingByClass::UpdateSegmentedBarGraph(const FTableTreeNode& ParentGroup, int64 InTotalMemorySize, const TArray<FString>& InCategoryFilter, uint32 InSnapshotId, IAsyncOperationProgress& InAsyncOperationProgress) const
 {
 	TSharedPtr<FObjectProfilerManager> ObjectProfilerManager = FObjectProfilerManager::Get();
 	if (!ObjectProfilerManager)
@@ -467,28 +539,48 @@ void FObjectGroupingByClass::UpdateSegmentedBarGraph(const FTableTreeNode& Paren
 		return Segment;
 	};
 
-	const auto CategoryToolTip = [](const FText& Name, int64 MemorySize, double Impact)
+	FText UsedContentGroupName;
+	for (const FBaseTreeNodePtr& Child : ParentGroup.GetChildren())
 	{
-		return FText::Format(LOCTEXT("SegmentToolTipFmt", "{0}: {1} ({2} of estimated memory)"),
+		if (Child->Is<FUsedContentGroupNode>())
+		{
+			UsedContentGroupName = Child->GetDisplayName();
+			break;
+		}
+	}
+
+	const auto CategoryToolTip = [&UsedContentGroupName](const FText& Name, int64 MemorySize, double Impact, int64 UsedContentMemorySize)
+	{
+		const FText ToolTipText = FText::Format(LOCTEXT("SegmentToolTipFmt", "{0}: {1} ({2} of estimated memory)"),
 			Name,
 			AsMemorySize(static_cast<uint64>(MemorySize)),
 			FText::AsPercent(Impact));
+		return WithUsedContentSplit(ToolTipText, MemorySize, UsedContentMemorySize, UsedContentGroupName);
+	};
+
+	const TArray<FCategoryBreakdownEntry> Breakdown = GetCategoryBreakdown(ParentGroup);
+
+	// InTotalMemorySize covers the objects this call grouped, which leaves out the group's.
+	int64 TotalMemorySize = InTotalMemorySize;
+	for (const FCategoryBreakdownEntry& Entry : Breakdown)
+	{
+		TotalMemorySize += Entry.UsedContentMemorySize;
+	}
+	const auto GetImpact = [TotalMemorySize](int64 MemorySize)
+	{
+		return TotalMemorySize > 0 ? double(MemorySize) / double(TotalMemorySize) : 0.0;
 	};
 
 	// Filtered categories too small for their own segment would only highlight "Other". When they are a strict subset
 	// of it, they get a segment of their own instead, so the bar shows what the table shows.
 	int32 NumSmallCategories = 0;
 	int32 NumFilteredSmallCategories = 0;
-	for (const auto& Child : ParentGroup.GetChildren())
+	for (const FCategoryBreakdownEntry& Entry : Breakdown)
 	{
-		if (Child->Is<FClassObjectGroupNode>())
+		if (Entry.MemorySize > 0 && GetImpact(Entry.MemorySize) < MinCategoryImpact)
 		{
-			const FClassObjectGroupNode& ObjClassGroupNode = Child->As<FClassObjectGroupNode>();
-			if (ObjClassGroupNode.GetEstimatedMemorySize() > 0 && ObjClassGroupNode.GetEstimatedMemoryImpact() < MinCategoryImpact)
-			{
-				++NumSmallCategories;
-				NumFilteredSmallCategories += InCategoryFilter.Contains(ObjClassGroupNode.GetDisplayName().ToString()) ? 1 : 0;
-			}
+			++NumSmallCategories;
+			NumFilteredSmallCategories += InCategoryFilter.Contains(Entry.Category) ? 1 : 0;
 		}
 	}
 	const bool bSplitFilter = NumFilteredSmallCategories > 0 && NumFilteredSmallCategories < NumSmallCategories;
@@ -498,43 +590,41 @@ void FObjectGroupingByClass::UpdateSegmentedBarGraph(const FTableTreeNode& Paren
 
 	TArray<FString> OtherCategories;
 	int64 OtherMemorySize = 0;
+	int64 OtherUsedContentMemorySize = 0;
 	double OtherImpact = 0.0;
 	TArray<FString> SplitCategories;
 	int64 SplitMemorySize = 0;
+	int64 SplitUsedContentMemorySize = 0;
 	double SplitImpact = 0.0;
 	FText SplitText;
 	FLinearColor SplitColor = FLinearColor::Transparent;
-	for (const auto& Child : ParentGroup.GetChildren())
+	for (const FCategoryBreakdownEntry& Entry : Breakdown)
 	{
-		if (Child->Is<FClassObjectGroupNode>())
+		const double Impact = GetImpact(Entry.MemorySize);
+		if (Impact >= MinCategoryImpact)
 		{
-			const FClassObjectGroupNode& ObjClassGroupNode = Child->As<FClassObjectGroupNode>();
-			const int64 MemorySize = ObjClassGroupNode.GetEstimatedMemorySize();
-			const double Impact = ObjClassGroupNode.GetEstimatedMemoryImpact();
-			const FString Category = ObjClassGroupNode.GetDisplayName().ToString();
-			if (Impact >= MinCategoryImpact)
+			TSharedRef<FObjClassBarGraphSegment> Segment = MakeSegment(Entry.DisplayName,
+				CategoryToolTip(Entry.DisplayName, Entry.MemorySize, Impact, Entry.UsedContentMemorySize), Impact, Entry.Color, { Entry.Category });
+			HighlightSelection(*Segment);
+			Segments.Add(Segment);
+		}
+		else if (Entry.MemorySize > 0)
+		{
+			if (bSplitFilter && InCategoryFilter.Contains(Entry.Category))
 			{
-				TSharedRef<FObjClassBarGraphSegment> Segment = MakeSegment(ObjClassGroupNode.GetDisplayName(),
-					CategoryToolTip(ObjClassGroupNode.GetDisplayName(), MemorySize, Impact), Impact, ObjClassGroupNode.GetIconColor(), { Category });
-				HighlightSelection(*Segment);
-				Segments.Add(Segment);
+				SplitCategories.Add(Entry.Category);
+				SplitMemorySize += Entry.MemorySize;
+				SplitUsedContentMemorySize += Entry.UsedContentMemorySize;
+				SplitImpact += Impact;
+				SplitText = Entry.DisplayName;
+				SplitColor = Entry.Color;
 			}
-			else if (MemorySize > 0)
+			else
 			{
-				if (bSplitFilter && InCategoryFilter.Contains(Category))
-				{
-					SplitCategories.Add(Category);
-					SplitMemorySize += MemorySize;
-					SplitImpact += Impact;
-					SplitText = ObjClassGroupNode.GetDisplayName();
-					SplitColor = ObjClassGroupNode.GetIconColor();
-				}
-				else
-				{
-					OtherCategories.Add(Category);
-					OtherMemorySize += MemorySize;
-					OtherImpact += Impact;
-				}
+				OtherCategories.Add(Entry.Category);
+				OtherMemorySize += Entry.MemorySize;
+				OtherUsedContentMemorySize += Entry.UsedContentMemorySize;
+				OtherImpact += Impact;
 			}
 		}
 	}
@@ -548,16 +638,16 @@ void FObjectGroupingByClass::UpdateSegmentedBarGraph(const FTableTreeNode& Paren
 			SplitText = LOCTEXT("FilteredSegment", "Filtered");
 			SplitColor = FilteredSegmentColor;
 		}
-		TSharedRef<FObjClassBarGraphSegment> Segment = MakeSegment(SplitText, CategoryToolTip(SplitText, SplitMemorySize, SplitImpact), SplitImpact, SplitColor, MoveTemp(SplitCategories));
+		TSharedRef<FObjClassBarGraphSegment> Segment = MakeSegment(SplitText, CategoryToolTip(SplitText, SplitMemorySize, SplitImpact, SplitUsedContentMemorySize), SplitImpact, SplitColor, MoveTemp(SplitCategories));
 		HighlightSelection(*Segment);
 		Segments.Add(Segment);
 	}
 
 	if (OtherMemorySize > 0)
 	{
-		const FText ToolTipText = FText::Format(LOCTEXT("OtherSegmentToolTipFmt", "Other: {0} (categories below {1} of estimated memory)"),
+		const FText ToolTipText = WithUsedContentSplit(FText::Format(LOCTEXT("OtherSegmentToolTipFmt", "Other: {0} (categories below {1} of estimated memory)"),
 			AsMemorySize(static_cast<uint64>(OtherMemorySize)),
-			FText::AsPercent(MinCategoryImpact));
+			FText::AsPercent(MinCategoryImpact)), OtherMemorySize, OtherUsedContentMemorySize, UsedContentGroupName);
 		TSharedRef<FObjClassBarGraphSegment> Segment = MakeSegment(LOCTEXT("Other", "Other"), ToolTipText, OtherImpact, FLinearColor(0.3f, 0.3f, 0.3f, 1.0f), MoveTemp(OtherCategories));
 		HighlightSelection(*Segment);
 		Segments.Add(Segment);
@@ -615,6 +705,14 @@ void FObjectGroupingByClass::FilterCategoryGroups(FTableTreeNode& ParentGroup, T
 	{
 		if (Child->Is<FClassObjectGroupNode>() && InCategoryFilter.Contains(Child->GetDisplayName().ToString()))
 		{
+			Children.Add(Child);
+			continue;
+		}
+
+		// The group's own call leaves its categories unfiltered, for the bar.
+		if (Child->Is<FUsedContentGroupNode>())
+		{
+			FilterCategoryGroups(Child->As<FUsedContentGroupNode>(), InParentTable, InCategoryFilter);
 			Children.Add(Child);
 			continue;
 		}
