@@ -22,5 +22,9 @@ public class Cooker : ModuleRules
 			"Projects",
 			"Sockets",
 		]);
+
+		// FCookConfigAccessTracker registers a config read callback when the module
+		// is loaded, and config reads inside a transaction call it from closed code.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }
