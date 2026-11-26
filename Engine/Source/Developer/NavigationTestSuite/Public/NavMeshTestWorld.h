@@ -10,6 +10,8 @@
 #include "NavigationSystem.h"
 #include "NavMesh/RecastNavMesh.h"
 
+class ANavMeshBoundsVolume;
+
 namespace UE::Navigation::NavMeshTestUtils
 {
 
@@ -45,6 +47,14 @@ struct FNavMeshTestEnvironment
 
 	/** Ticks NavSys once after moving world time past ActiveTilesUpdateInterval, so UpdateInvokers passes its interval gate. */
 	NAVIGATIONTESTSUITE_API void TickPastActiveTilesUpdateInterval();
+
+	/** Spawns a navigation bounds volume, a box of SizeUU centered on Center, in World. Returns null after reporting an error on Test. */
+	NAVIGATIONTESTSUITE_API ANavMeshBoundsVolume* SpawnBoundsVolume(FAutomationTestBase& Test, const FVector& Center, const FVector& SizeUU);
+
+	/** Spawns an actor at Location in World and registers it as a navigation invoker with the two radii. Returns null after reporting an
+	 *  error on Test. The caller unregisters the invoker. */
+	NAVIGATIONTESTSUITE_API AActor* SpawnActorInvoker(FAutomationTestBase& Test, const FVector& Location, float GenerationRadiusUU
+		, float RemovalRadiusUU);
 
 	/** Reads the current value of each config key this environment set, in the order they were set.
 	 *  A key with several values reads as its values joined by newlines. */

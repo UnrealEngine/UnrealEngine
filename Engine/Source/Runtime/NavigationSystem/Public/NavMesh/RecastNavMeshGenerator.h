@@ -263,6 +263,26 @@ struct FRcTileBox
 		YMax = CalcMaxCoordExclusive((RcAreaBounds.Max.Z - RcNavMeshOrigin.Z) / TileSizeInWorldUnits, YMin);
 	}
 
+	/** Returns the number of tiles along X, 0 for an empty range. A clamped box spans up to 2^32 tiles per axis, more than an int32 holds. */
+	int64 GetNumTilesX() const
+	{
+		return FMath::Max(static_cast<int64>(XMax) - XMin + 1, static_cast<int64>(0));
+	}
+
+	/** Returns the number of tiles along Y, with the range of GetNumTilesX. */
+	int64 GetNumTilesY() const
+	{
+		return FMath::Max(static_cast<int64>(YMax) - YMin + 1, static_cast<int64>(0));
+	}
+
+	/** Returns true when the box holds more than MaxTiles tiles, for any MaxTiles of 0 or more. It divides because the product of both
+	 *  axes overflows int64 for a clamped box. */
+	bool HasMoreTilesThan(const int64 MaxTiles) const
+	{
+		const int64 NumTilesX = GetNumTilesX();
+		return NumTilesX > 0 && GetNumTilesY() > MaxTiles / NumTilesX;
+	}
+
 	inline bool Contains(const FIntPoint& Point) const
 	{
 		return Point.X >= XMin && Point.X <= XMax

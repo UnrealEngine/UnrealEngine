@@ -12,6 +12,7 @@
 #include "NavigationData.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SceneComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -73,19 +74,44 @@ bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 bool FNavMeshTestEnvironment::SpawnNavMeshBounds(FAutomationTestBase& Test)
 {
 	// NavMeshBoundsVolume defines the generation area.
-	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>();
-	CubeBuilder->X = static_cast<float>(FloorHalfExtent.X) * 2.f;
-	CubeBuilder->Y = static_cast<float>(FloorHalfExtent.Y) * 2.f;
-	CubeBuilder->Z = 400.f;
+	constexpr double BoundsHeightUU = 400.;
+	const FVector BoundsSizeUU(FloorHalfExtent.X * 2., FloorHalfExtent.Y * 2., BoundsHeightUU);
+	return SpawnBoundsVolume(Test, FVector::ZeroVector, BoundsSizeUU) != nullptr;
+}
 
-	ANavMeshBoundsVolume* BoundsVolume = World->SpawnActor<ANavMeshBoundsVolume>();
+ANavMeshBoundsVolume* FNavMeshTestEnvironment::SpawnBoundsVolume(FAutomationTestBase& Test, const FVector& Center, const FVector& SizeUU)
+{
+	ANavMeshBoundsVolume* BoundsVolume = World->SpawnActor<ANavMeshBoundsVolume>(Center, FRotator::ZeroRotator);
 	if (!BoundsVolume)
 	{
 		Test.AddError(TEXT("Failed to spawn ANavMeshBoundsVolume"));
-		return false;
+		return nullptr;
 	}
+
+	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>();
+	CubeBuilder->X = static_cast<float>(SizeUU.X);
+	CubeBuilder->Y = static_cast<float>(SizeUU.Y);
+	CubeBuilder->Z = static_cast<float>(SizeUU.Z);
 	UActorFactory::CreateBrushForVolumeActor(BoundsVolume, CubeBuilder);
-	return true;
+	return BoundsVolume;
+}
+
+AActor* FNavMeshTestEnvironment::SpawnActorInvoker(FAutomationTestBase& Test, const FVector& Location, const float GenerationRadiusUU
+	, const float RemovalRadiusUU)
+{
+	AActor* ActorInvoker = World->SpawnActor<AActor>();
+	if (!ActorInvoker)
+	{
+		Test.AddError(TEXT("Failed to spawn the invoker actor"));
+		return nullptr;
+	}
+
+	USceneComponent* ActorInvokerRoot = NewObject<USceneComponent>(ActorInvoker, TEXT("Root"));
+	ActorInvoker->SetRootComponent(ActorInvokerRoot);
+	ActorInvokerRoot->RegisterComponent();
+	ActorInvoker->SetActorLocation(Location);
+	UNavigationSystemV1::RegisterNavigationInvoker(*ActorInvoker, GenerationRadiusUU, RemovalRadiusUU);
+	return ActorInvoker;
 }
 
 bool FNavMeshTestEnvironment::SpawnFloor(FAutomationTestBase& Test)

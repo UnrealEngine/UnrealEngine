@@ -188,6 +188,18 @@ namespace UE::NavMesh::Private
 		, TEXT("Experimental. Cap on the seed distance penalty, in tiles of distance from a penalty-free anchor.")
 		, ECVF_Default);
 
+	/** The most tiles one MarkDirtyTiles call can collect. The call holds them in one TSet, whose allocation asserts past MAX_int32 bytes,
+	 *  at about twice this many tiles. */
+	static constexpr int32 MaxDirtyTilesPerMarkingUpperBound = 1 << 24;
+
+	static int32 MaxDirtyTilesPerMarking = MaxDirtyTilesPerMarkingUpperBound;
+	static FAutoConsoleVariableRef CVarMaxDirtyTilesPerMarking(
+		TEXT("ai.nav.MaxDirtyTilesPerMarking")
+		, MaxDirtyTilesPerMarking
+		, TEXT("The most tiles one marking of dirty areas collects, from 0 to 16777216. An area that alone needs more is skipped, ")
+		  TEXT("and tiles past the limit are dropped. Both log an error. 0 marks no tile.")
+		, ECVF_Default);
+
 	/** Tiles one ANavigationBakingVolume may cover before it is treated as a mis-scaled brush rather than an authored
 	 *  region. 128x128 tiles is about 1.5km per side at a 1200uu tile. */
 	static constexpr int64 MaxBakingVolumeTiles = 128 * 128;
@@ -8174,17 +8186,11 @@ void FRecastNavMeshGenerator::RefreshBakingVolumeTileSet()
 
 		// Count before adding: the span grows with the square of the brush size and every coordinate becomes a full
 		// geometry build, so a mis-scaled brush is worth catching before the loop below expands it.
-		const int64 SpanX = FMath::Max(static_cast<int64>(TileBox.XMax) - TileBox.XMin + 1, (int64)0);
-		const int64 SpanY = FMath::Max(static_cast<int64>(TileBox.YMax) - TileBox.YMin + 1, (int64)0);
-		constexpr int64 MaxTiles = UE::NavMesh::Private::MaxBakingVolumeTiles;
-
-		// Each side is tested before the product. A clamped FRcTileBox gives spans of 2^32, whose product overflows
-		// int64 back to 0 and passes; testing the sides first leaves the product no larger than MaxTiles squared.
-		if (SpanX > MaxTiles || SpanY > MaxTiles || SpanX * SpanY > MaxTiles)
+		if (TileBox.HasMoreTilesThan(UE::NavMesh::Private::MaxBakingVolumeTiles))
 		{
 			UE_LOGF(LogNavigation, Warning, "%ls: ignoring baking volume %ls - it covers %lld x %lld tiles at %.0f uu "
 				"per tile, which reads as a mis-scaled brush. Scale it down to the region you meant to build.",
-				*DestNavMesh->GetName(), *Volume->GetName(), SpanX, SpanY, (float)TileSizeInWorldUnits);
+				*DestNavMesh->GetName(), *Volume->GetName(), TileBox.GetNumTilesX(), TileBox.GetNumTilesY(), (float)TileSizeInWorldUnits);
 			continue;
 		}
 
@@ -9257,6 +9263,13 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 
 	if (bHasBuildableTiles)
 	{
+		const int32 MaxDirtyTiles = FMath::Clamp(UE::NavMesh::Private::MaxDirtyTilesPerMarking, 0
+			, UE::NavMesh::Private::MaxDirtyTilesPerMarkingUpperBound);
+		bool bHasLoggedSkippedArea = false;
+		// Counts a dropped tile once for each area that holds it.
+		int64 NumDroppedTileMarks = 0;
+		FBox FirstAreaWithDroppedTiles(ForceInit);
+
 		TArray<FIntPoint> ObservedTiles;
 		for (const FNavigationDirtyArea& DirtyArea : DirtyAreas)
 		{
@@ -9323,6 +9336,33 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 
 				const FRcTileBox TileBox(AdjustedAreaBounds, RcNavMeshOrigin, TileSizeInWorldUnits);
 
+				// With no active tile restriction and no tile inclusion test the loop adds every tile of a box, so a box over the limit is skipped.
+				// That is the oversized bounds volume of UE-415904, and the old box of a removed or resized one, whose tiles stay until a full build.
+				// A box under the restriction or the test adds a part of its tiles and is walked whole. Revisit when that scan gets slow.
+				if (!bRestrictBuildingToActiveTiles && !bDoTileInclusionTest && TileBox.HasMoreTilesThan(MaxDirtyTiles))
+				{
+					if (!bHasLoggedSkippedArea)
+					{
+						bHasLoggedSkippedArea = true;
+						// An area with no source element comes from the navigation bounds or from a caller that named no element.
+						const FString SourceDescription = DirtyArea.GetSourceDescription();
+						const TCHAR* SourceName = *SourceDescription;
+						if (SourceDescription.IsEmpty())
+						{
+							SourceName = DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds) ? TEXT("the navigation bounds")
+								: TEXT("a source with no navigation element");
+						}
+
+						UE_LOGF(LogNavigation, Error, "%ls: skipping the dirty area %ls from %ls. It covers %lld x %lld tiles of %.0f units, "
+							"more than one marking collects (%d tiles, ai.nav.MaxDirtyTilesPerMarking). No tile in the area is marked for a build. "
+							"To resolve this, shrink the area or use bigger tiles. Later areas this marking skips are not logged."
+							, *GetNameSafe(OwnerNav), *AdjustedAreaBounds.ToString(), SourceName
+							, TileBox.GetNumTilesX(), TileBox.GetNumTilesY(), TileSizeInWorldUnits, MaxDirtyTiles);
+					}
+
+					continue;
+				}
+
 				for (int32 TileY = TileBox.YMin; TileY <= TileBox.YMax; ++TileY)
 				{
 					for (int32 TileX = TileBox.XMin; TileX <= TileBox.XMax; ++TileX)
@@ -9376,6 +9416,19 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 											
 						FPendingTileElement Element;
 						Element.Coord = FIntPoint(TileX, TileY);
+
+						// DirtyTiles is at the limit, so a tile it does not hold yet is dropped. The error after the areas reports it.
+						if (DirtyTiles.Num() >= MaxDirtyTiles && !DirtyTiles.Contains(Element))
+						{
+							if (NumDroppedTileMarks == 0)
+							{
+								FirstAreaWithDroppedTiles = AdjustedAreaBounds;
+							}
+
+							++NumDroppedTileMarks;
+							continue;
+						}
+
 						// Make sure to prevent bRebuildGeometry when geometry rebuild is disabled.
 						// Navmeshes with geometry rebuild disabled accept only area modifier updates. Rebuilding geometry would bRegenerateCompressedLayers without having the geometry for them.
 						Element.bRebuildGeometry = !bGeometryRebuildDisabled && (DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds));
@@ -9488,6 +9541,11 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 				Observer->OnDirtyAreaMarked(DestNavMesh, DirtyArea, ObservedTiles);
 			}
 		}
+
+		UE_CLOGF(NumDroppedTileMarks > 0, LogNavigation, Error, "%ls: one marking of dirty areas reached its limit of %d tiles "
+			"(ai.nav.MaxDirtyTilesPerMarking) and dropped the tiles past it: %lld tile dirty marks, the first in the area %ls. To resolve "
+			"this, shrink the navigation bounds, use bigger tiles or build with navigation invokers."
+			, *GetNameSafe(OwnerNav), MaxDirtyTiles, NumDroppedTileMarks, *FirstAreaWithDroppedTiles.ToString());
 	}
 
 	int32 NumTilesMarked = DirtyTiles.Num();
