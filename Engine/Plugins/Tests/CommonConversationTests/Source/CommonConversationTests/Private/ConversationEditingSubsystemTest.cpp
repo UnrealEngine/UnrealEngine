@@ -2117,6 +2117,7 @@ void FConversationEditingSubsystemSpec::Define()
 			TestEqual(TEXT("Refusals fire nothing"), Fires, 4);
 		});
 
+#if WITH_SERVER_CODE // conversations only start, and UConversationInstance::ServerAbortConversation only exists, with server code
 		It("lists running conversations with their node, participants, choices and recorded path", [this]()
 		{
 			if (!MakeDatabaseWithGraph())
@@ -2272,6 +2273,7 @@ void FConversationEditingSubsystemSpec::Define()
 			Instance->ServerAbortConversation();
 			TestFalse(TEXT("An ended conversation is no longer listed"), FSubsystem::GetActiveConversations(World).Contains(Instance));
 		});
+#endif
 	});
 
 }
