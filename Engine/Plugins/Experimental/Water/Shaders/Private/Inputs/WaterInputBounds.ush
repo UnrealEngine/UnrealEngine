@@ -1,0 +1,173 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+float2 WaterInputWorldToLocal(float2 PosViewRelativeXY)
+{
+	const float2 Offset = PosViewRelativeXY - WaterInputBounds.BoxCenterViewRelative;
+	const float2 AxisX = WaterInputBounds.BoxAxisX;
+	return float2(dot(Offset, AxisX), dot(Offset, float2(-AxisX.y, AxisX.x)));
+}
+
+float2 GetWaterInputUV(float2 PosViewRelativeXY)
+{
+	const float2 Extent = WaterInputBounds.BoxHalfExtent;
+	const float2 LocalPosition = WaterInputWorldToLocal(PosViewRelativeXY);
+	return float2(Extent.x > 0.0f ? 0.5f + LocalPosition.x / (2.0f * Extent.x) : 0.5f, Extent.y > 0.0f ? 0.5f + LocalPosition.y / (2.0f * Extent.y) : 0.5f);
+}
+
+float2 WaterInputDirectionToWorld(float2 LocalDirection)
+{
+	const float2 AxisX = WaterInputBounds.BoxAxisX;
+	return LocalDirection.x * AxisX + LocalDirection.y * float2(-AxisX.y, AxisX.x);
+}
+
+// ---- Input bounds weighting ------------------------------------------------------------------------
+// Bounds mode of the input. Values must match EWaterInputBoundsMode (WaterCommon.h). The C++ side only
+// sets modes the input supports (e.g. an input without spline support never sets the spline modes), so
+// GetWaterInputWeight handles every mode and no per-input shader logic is needed.
+#define WATER_INPUT_BOUNDS_MODE_RADIUS 0
+#define WATER_INPUT_BOUNDS_MODE_ACTOR_BOUNDS 1
+#define WATER_INPUT_BOUNDS_MODE_SPLINE_AREA 2
+#define WATER_INPUT_BOUNDS_MODE_SPLINE_RIBBON 3
+
+#ifndef FLT_MAX
+#define FLT_MAX (3.4e38f)
+#endif
+
+float DistanceToLineSqr(float2 A, float2 B, float2 P, out float OutS)
+{
+	const float ASide = dot(P - A, B - A);
+	if (ASide <= 0.0)
+	{
+		OutS = 0.0f;
+		return dot(P - A, P - A);
+	}
+
+	const float BSide = dot(P - B, A - B);
+	if (BSide < 0.0)
+	{
+		OutS = 1.0f;
+		return dot(P - B, P - B);
+	}
+
+	OutS = ASide / dot(A - B, A - B);
+	const float2 PointOnLine = lerp(A, B, OutS);
+	return dot(P - PointOnLine, P - PointOnLine);
+}
+
+bool IsPointInPolygon(float2 Pos, out float OutDistanceToEdge2, out float OutSplinePointIndex)
+{
+	bool bInside = false;
+	OutDistanceToEdge2 = FLT_MAX;
+	OutSplinePointIndex = 0.0f;
+
+	for (int i = 0, j = (int)WaterInputBounds.NumBoundsSplinePoints - 1; i < (int)WaterInputBounds.NumBoundsSplinePoints; j = i++)
+	{
+		const float2 PointI = WaterInputBounds.BoundsSplinePointsViewRelative[i].xy;
+		const float2 PointJ = WaterInputBounds.BoundsSplinePointsViewRelative[j].xy;
+
+		if ((PointI.y > Pos.y != PointJ.y > Pos.y) && Pos.x < (PointJ.x - PointI.x) * (Pos.y - PointI.y) / (PointJ.y - PointI.y) + PointI.x)
+		{
+			bInside = !bInside;
+		}
+
+		float S;
+		const float Dist2 = DistanceToLineSqr(PointI, PointJ, Pos, S);
+		if (Dist2 < OutDistanceToEdge2)
+		{
+			OutDistanceToEdge2 = Dist2;
+			const float ForwardPointIndex = float(j + 1) - S;
+			OutSplinePointIndex = ForwardPointIndex < float(WaterInputBounds.NumBoundsSplinePoints) ? ForwardPointIndex : 0.0f;
+		}
+	}
+
+	return bInside;
+}
+
+// Closest point on the open polyline; returns squared distance plus the segment index and fraction along it.
+// TODO: Revisit segment selection if overlapping ribbons are supported; the nearest centerline can miss a wider segment's coverage.
+float DistanceToPolylineSqr(float2 Pos, out int OutSegmentIndex, out float OutSegmentS)
+{
+	float BestDist2 = FLT_MAX;
+	OutSegmentIndex = 0;
+	OutSegmentS = 0.0f;
+
+	for (int i = 0; i < (int)WaterInputBounds.NumBoundsSplinePoints - 1; ++i)
+	{
+		float S;
+		const float Dist2 = DistanceToLineSqr(WaterInputBounds.BoundsSplinePointsViewRelative[i].xy, WaterInputBounds.BoundsSplinePointsViewRelative[i + 1].xy, Pos, S);
+		if (Dist2 < BestDist2)
+		{
+			BestDist2 = Dist2;
+			OutSegmentIndex = i;
+			OutSegmentS = S;
+		}
+	}
+
+	return BestDist2;
+}
+
+// The input's weight at a view-relative position from its bounds, switching on WaterInputBounds.BoundsMode. Returns 0
+// where the input has no effect. OutSplinePointIndex identifies the closest point on the bounds spline
+// (point index + fraction along the segment) in the spline modes, so direction logic can derive a
+// spline tangent from it.
+// TODO treats spline as polygon/polyline! Could probably render out spline to low-ish rest distance field texture.
+// TODO area mode is sensitive to winding order currently!
+float GetWaterInputWeight(float2 InPosViewRelativeXY, out float OutSplinePointIndex)
+{
+	OutSplinePointIndex = 0.0f;
+
+	const float2 LocalPosition = WaterInputWorldToLocal(InPosViewRelativeXY);
+	const float2 HalfExtent = WaterInputBounds.BoxHalfExtent;
+	if (any(HalfExtent <= 0.0f) || any(abs(LocalPosition) > HalfExtent) || WaterInputBounds.Weight == 0.0f)
+	{
+		return 0.0f;
+	}
+
+	if (WaterInputBounds.BoundsMode == WATER_INPUT_BOUNDS_MODE_SPLINE_RIBBON)
+	{
+		if (WaterInputBounds.NumBoundsSplinePoints < 2)
+		{
+			return 0.0f;
+		}
+
+		int SegmentIndex;
+		float SegmentS;
+		const float DistToSpline = sqrt(DistanceToPolylineSqr(InPosViewRelativeXY, SegmentIndex, SegmentS));
+		OutSplinePointIndex = SegmentIndex + SegmentS;
+
+		const float4 Point0 = WaterInputBounds.BoundsSplinePointsViewRelative[SegmentIndex];
+		const float4 Point1 = WaterInputBounds.BoundsSplinePointsViewRelative[SegmentIndex + 1];
+		const float HalfWidth = 0.5f * lerp(Point0.z, Point1.z, SegmentS);
+		const float WaveScale = lerp(Point0.w, Point1.w, SegmentS);
+
+		return WaterInputBounds.Weight * WaveScale * smoothstep(0.0f, max(WaterInputBounds.Feather, 0.01f), HalfWidth - DistToSpline);
+	}
+	else if (WaterInputBounds.BoundsMode == WATER_INPUT_BOUNDS_MODE_SPLINE_AREA)
+	{
+		if (WaterInputBounds.NumBoundsSplinePoints < 3)
+		{
+			return 0.0f;
+		}
+
+		float DistToBoundary2 = FLT_MAX;
+		if (!IsPointInPolygon(InPosViewRelativeXY, DistToBoundary2, OutSplinePointIndex))
+		{
+			return 0.0f;
+		}
+
+		return WaterInputBounds.Weight * smoothstep(0.f, max(WaterInputBounds.Feather, 0.01f), sqrt(DistToBoundary2));
+	}
+
+	const float Feather = max(WaterInputBounds.Feather, 0.01f);
+	if (WaterInputBounds.BoundsMode == WATER_INPUT_BOUNDS_MODE_ACTOR_BOUNDS)
+	{
+		const float2 DistanceToEdges = HalfExtent - abs(LocalPosition);
+		return WaterInputBounds.Weight * smoothstep(0.0f, Feather, DistanceToEdges.x) * smoothstep(0.0f, Feather, DistanceToEdges.y);
+	}
+
+	// Radius.
+	const float DistanceToEdge = max(max(HalfExtent.x, HalfExtent.y) - length(LocalPosition), 0.0f);
+	return WaterInputBounds.Weight * smoothstep(0.0f, Feather, DistanceToEdge);
+}

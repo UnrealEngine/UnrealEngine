@@ -1,0 +1,795 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CoreTypes.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "DataDrivenShaderPlatformInfo.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderingThread.h"
+#include "RHI.h"
+#include "RHIGPUReadback.h"
+#include "WaterMeshComponent.h"
+#include "WaterZoneActor.h"
+#include "Components/BoxComponent.h"
+#include "Containers/Array.h"
+#include "DynamicData/WaterInputsProxy.h"
+#include "Engine/World.h"
+#include "HAL/UnrealMemory.h"
+#include "Inputs/WaterInputBounds.h"
+#include "Inputs/WaterInputProxy.h"
+#include "Inputs/WaterInputTileCull.h"
+#include "Materials/Material.h"
+#include "Math/Rotator.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+
+namespace WaterGenerationTests
+{
+	template <int32 TypeIndex, int32 ExecutionOrder>
+	class TStage final
+	{
+	public:
+		static constexpr int32 Order = ExecutionOrder;
+
+		static const FWaterStageType& StaticType()
+		{
+			// Identical diagnostic names must not make distinct types collide.
+			static const FWaterStageType Type(TEXT("TestStage"));
+			return Type;
+		}
+
+	};
+
+	using FFirstStage = TStage<0, 10>;
+	using FSecondStage = TStage<1, 20>;
+	using FTiedStage = TStage<2, 20>;
+
+	class FInput final : public FWaterInputProxy
+	{
+	public:
+		explicit FInput(bool bInBlendFirst) : bBlendFirst(bInBlendFirst) {}
+
+		virtual TConstArrayView<FWaterStageTypeId> GetSupportedStages() const override
+		{
+			return GetWaterStageTypes<FFirstStage, FSecondStage>();
+		}
+
+		virtual bool UsesBlend(FWaterStageTypeId StageType) const override
+		{
+			return StageType == GetWaterStageTypeId<FFirstStage>() ? bBlendFirst : !bBlendFirst;
+		}
+
+		virtual void Generate_RenderThread(FRDGBuilder& GraphBuilder, const FWaterInputDispatchData& Dispatch) const override {}
+
+	private:
+		bool bBlendFirst;
+	};
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterInputBoundsMappingTest, "Water.Generation.CoreInputs.InputBoundsMapping", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterInputBoundsMappingTest::RunTest(const FString& Parameters)
+{
+	const FVector Center(1000000000.0, -2000000000.0, 50.0);
+	UE::Geometry::FOrientedBox3d Bounds(UE::Geometry::FFrame3d(Center, FRotator(0.0, 90.0, 0.0).Quaternion()), FVector(100.0, 20.0, 5.0));
+	TestTrue(TEXT("Texture center follows the input"), UE::Water::GetInputBoundsUV(Bounds, Center).Equals(FVector2D(0.5, 0.5)));
+	TestTrue(TEXT("Texture U follows the rotated X axis"), UE::Water::GetInputBoundsUV(Bounds, Center + FVector(0.0, 100.0, 0.0)).Equals(FVector2D(1.0, 0.5)));
+	TestTrue(TEXT("Texture V follows the rotated Y axis"), UE::Water::GetInputBoundsUV(Bounds, Center + FVector(-20.0, 0.0, 0.0)).Equals(FVector2D(0.5, 1.0)));
+
+	WaterGenerationTests::FInput Proxy(false);
+	Proxy.SetBounds(Bounds);
+	TestTrue(TEXT("Cached AABB includes the rotated footprint"), Proxy.GetBoundsAABB().GetExtent().Equals(FVector(20.0, 100.0, 5.0)));
+	Bounds.Frame.Origin.Z = 20.0;
+	Bounds.Extents.Z = 50.0;
+	Proxy.SetBounds(Bounds);
+	TestEqual(TEXT("Setting bounds refreshes the culling minimum Z"), Proxy.GetBoundsAABB().Min.Z, -30.0);
+	TestEqual(TEXT("Setting bounds refreshes the culling maximum Z"), Proxy.GetBoundsAABB().Max.Z, 70.0);
+
+	const UE::Geometry::FOrientedBox3d Empty(FVector::ZeroVector, FVector(-1.0));
+	Proxy.SetBounds(Empty);
+	TestFalse(TEXT("Invalid bounds produce an invalid AABB"), Proxy.GetBoundsAABB().IsValid != 0);
+	const UE::Geometry::FOrientedBox3d Degenerate(Center, FVector::ZeroVector);
+	TestTrue(TEXT("Degenerate texture axes have finite center UVs"), UE::Water::GetInputBoundsUV(Degenerate, Center).Equals(FVector2D(0.5, 0.5)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterInputComponentBoundsTest, "Water.Generation.CoreInputs.ComponentBounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterInputComponentBoundsTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	TestNotNull(TEXT("Test world exists"), World);
+	if (World == nullptr)
+	{
+		return false;
+	}
+
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	AWaterZone* Zone = World->SpawnActor<AWaterZone>();
+	TestNotNull(TEXT("Water zone exists"), Zone);
+	if (Zone == nullptr)
+	{
+		return false;
+	}
+
+	UWaterMeshComponent* Mesh = Zone->GetWaterMeshComponent();
+	TestNotNull(TEXT("Water mesh exists"), Mesh);
+	if (Mesh == nullptr)
+	{
+		return false;
+	}
+
+	// Exercise actor aggregation with just the mesh, independent of editor icon placement and visualization components.
+	Zone->ForEachComponent<UPrimitiveComponent>(false, [Mesh](UPrimitiveComponent* Component)
+	{
+		if (Component != Mesh)
+		{
+			Component->UnregisterComponent();
+		}
+	});
+
+	Zone->SetZoneExtent(FVector2D(800.0, 400.0));
+	Zone->SetActorScale3D(FVector(2.0, 3.0, 4.0));
+	const UPrimitiveComponent& Primitive = *Mesh;
+	const auto CheckRenderingBounds = [this, &Primitive](const FBox& ExpectedBox)
+	{
+		const FBoxSphereBounds Expected(ExpectedBox);
+		const FBoxSphereBounds Actual = Primitive.CalcBounds(Primitive.GetComponentTransform());
+		TestTrue(TEXT("Rendering bounds retain their exact center"), Actual.Origin.Equals(Expected.Origin, 0.0));
+		TestTrue(TEXT("Rendering bounds retain their exact extents"), Actual.BoxExtent.Equals(Expected.BoxExtent, 0.0));
+		TestEqual(TEXT("Rendering bounds retain their exact sphere radius"), Actual.SphereRadius, Expected.SphereRadius);
+	};
+
+	const FVector Location(1000000.0, -2000000.0, 500.0);
+	for (double Yaw : {0.0, 45.0})
+	{
+		Zone->SetActorLocationAndRotation(Location, FRotator(0.0, Yaw, 0.0));
+		CheckRenderingBounds(Zone->GetZoneBounds());
+		UE::Geometry::FOrientedBox3d MeshBounds = UE::Water::MakeInputBoundsFromComponent(*Mesh, Yaw);
+		UE::Geometry::FOrientedBox3d ActorBounds = UE::Water::MakeInputBoundsFromActor(*Zone);
+		TestTrue(TEXT("Water mesh input bounds are translated once"), MeshBounds.Frame.Origin.Equals(Location));
+		TestTrue(TEXT("Actor input bounds are translated once"), ActorBounds.Frame.Origin.Equals(Location));
+		TestTrue(TEXT("Water mesh is included by the registered-component path"), Mesh->IsRegistered());
+
+		// Allow rounding at the rotated box edges when checking enclosure.
+		MeshBounds.Extents += FVector(0.001);
+		ActorBounds.Extents += FVector(0.001);
+		FVector Corners[8];
+		Zone->GetZoneBounds().GetVertices(Corners);
+		FBox ExpectedLocalBounds(ForceInit);
+		for (const FVector& Corner : Corners)
+		{
+			TestTrue(TEXT("Water mesh input bounds enclose the zone"), MeshBounds.Contains(Corner));
+			TestTrue(TEXT("Actor input bounds enclose the zone"), ActorBounds.Contains(Corner));
+			ExpectedLocalBounds += Mesh->GetComponentTransform().InverseTransformPosition(Corner);
+		}
+
+		const FBoxSphereBounds LocalBounds = Mesh->GetLocalBounds();
+		TestTrue(TEXT("Local bounds have the correct center"), LocalBounds.Origin.Equals(ExpectedLocalBounds.GetCenter()));
+		TestTrue(TEXT("Local bounds have the correct extents"), LocalBounds.BoxExtent.Equals(ExpectedLocalBounds.GetExtent()));
+	}
+
+	Mesh->FarDistanceMaterial = NewObject<UMaterial>();
+	Mesh->FarDistanceMeshExtent = 1234.0f;
+	CheckRenderingBounds(Zone->GetZoneBounds().ExpandBy(FVector(1234.0, 1234.0, 0.0)));
+
+	UBoxComponent* Box = NewObject<UBoxComponent>(Zone);
+	Box->SetBoxExtent(FVector(100.0, 20.0, 10.0));
+	Box->SetWorldTransform(FTransform(FRotator(0.0, 35.0, 0.0), Location, FVector(2.0, 3.0, 4.0)));
+	const UE::Geometry::FOrientedBox3d BoxBounds = UE::Water::MakeInputBoundsFromComponent(*Box, 35.0);
+	TestTrue(TEXT("Ordinary component bounds retain their center"), BoxBounds.Frame.Origin.Equals(Location));
+	TestTrue(TEXT("Ordinary rotated component bounds retain tight scaled extents"), BoxBounds.Extents.Equals(FVector(200.0, 60.0, 40.0)));
+
+	// A valid sibling must not turn rejected actor bounds into a partial footprint.
+	Zone->AddInstanceComponent(Box);
+	Box->SetAbsolute(true, true, true);
+	Box->RegisterComponentWithWorld(World);
+	TestTrue(TEXT("Valid sibling participates in actor bounds"), Box->IsRegistered());
+	AddExpectedError(TEXT("Cannot derive water input bounds from"), EAutomationExpectedErrorFlags::Contains, 6);
+	for (const FVector& Scale : {FVector(0.0, 3.0, 4.0), FVector(2.0, 0.0, 4.0), FVector(2.0, 3.0, 0.0)})
+	{
+		Zone->SetActorScale3D(Scale);
+		CheckRenderingBounds(Zone->GetZoneBounds().ExpandBy(FVector(1234.0, 1234.0, 0.0)));
+		const UE::Geometry::FOrientedBox3d InvalidMeshBounds = UE::Water::MakeInputBoundsFromComponent(*Mesh, 45.0);
+		const UE::Geometry::FOrientedBox3d InvalidActorBounds = UE::Water::MakeInputBoundsFromActor(*Zone);
+		TestFalse(TEXT("Zero scale disables component input bounds"), InvalidMeshBounds.IsValid());
+		TestFalse(TEXT("Zero scale disables the entire actor input bounds"), InvalidActorBounds.IsValid());
+	}
+
+	Zone->SetActorScale3D(FVector(-2.0, 3.0, 4.0));
+	TestTrue(TEXT("Nonzero mirrored scale restores component input bounds"), UE::Water::MakeInputBoundsFromComponent(*Mesh, 45.0).IsValid());
+	TestTrue(TEXT("Nonzero scale restores actor input bounds"), UE::Water::MakeInputBoundsFromActor(*Zone).IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterStageInputRoutingTest, "Water.Generation.CoreInputs.TypedInputRouting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterStageInputRoutingTest::RunTest(const FString& Parameters)
+{
+	using namespace WaterGenerationTests;
+	FWaterInputsProxy Inputs;
+	FInput* BlendFirst = new FInput(true);
+	FInput* OpaqueFirst = new FInput(false);
+	FInput* OpaqueFirstTie = new FInput(false);
+	FInput* LowerPriority = new FInput(true);
+	LowerPriority->SetPriority(-1);
+	TArray<TUniquePtr<FWaterInputProxy>> Owners;
+	Owners.Emplace(BlendFirst);
+	Owners.Emplace(OpaqueFirst);
+	Owners.Emplace(OpaqueFirstTie);
+	Owners.Emplace(LowerPriority);
+	const FWaterInputProxy* InputList[] = { BlendFirst, OpaqueFirst, OpaqueFirstTie, LowerPriority };
+	Inputs.BuildInputLists(InputList);
+	const TConstArrayView<const FWaterInputProxy*> First = Inputs.GetInputs(GetWaterStageTypeId<FFirstStage>());
+	const TConstArrayView<const FWaterInputProxy*> Second = Inputs.GetInputs(GetWaterStageTypeId<FSecondStage>());
+	TestEqual(TEXT("First stage receives all supported inputs"), First.Num(), 4);
+	TestEqual(TEXT("Second stage receives the same inputs"), Second.Num(), 4);
+	if (First.Num() != 4 || Second.Num() != 4)
+	{
+		return false;
+	}
+
+	TestTrue(TEXT("Input priority precedes blend grouping in both stages"), First[0] == LowerPriority && Second[0] == LowerPriority);
+	TestTrue(TEXT("First stage sorts opaque inputs first, preserving ties"), First[1] == OpaqueFirst && First[2] == OpaqueFirstTie && First[3] == BlendFirst);
+	TestTrue(TEXT("Second stage uses its own blend behavior"), Second[1] == BlendFirst && Second[2] == OpaqueFirst && Second[3] == OpaqueFirstTie);
+	TestTrue(TEXT("Unsupported type has no inputs"), Inputs.GetInputs(GetWaterStageTypeId<FTiedStage>()).IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterInputRegistrationTest, "Water.Generation.CoreInputs.ScopedInputRegistration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterInputRegistrationTest::RunTest(const FString& Parameters)
+{
+	struct FResults
+	{
+		bool bSurvivesAuthoredReplacement = false;
+		bool bReplacesOnlyOwnedRegistrations = false;
+		bool bSortedAfterAuthored = false;
+		bool bRoutesByView = false;
+		bool bUnregistersIndependently = false;
+		bool bDefersRemovalDuringConsumption = false;
+		bool bRetainsInputDuringConsumption = false;
+		bool bSurvivesAuthoredClear = false;
+		bool bKeptAliveByRegistration = false;
+		bool bReleasedWithRegistration = false;
+		bool bOffThreadOwnerReleased = false;
+		FWaterInputHandle OffThreadRegistration;
+		TWeakPtr<FWaterInputsProxy> OffThreadOwner;
+	};
+
+	TSharedRef<FResults, ESPMode::ThreadSafe> Results = MakeShared<FResults, ESPMode::ThreadSafe>();
+	ENQUEUE_RENDER_COMMAND(TestWaterInputRegistration)([Results](FRHICommandListImmediate&)
+	{
+		using namespace WaterGenerationTests;
+		TSharedPtr<FWaterInputsProxy> Inputs = MakeShared<FWaterInputsProxy>();
+		TSharedPtr<FInput> First = MakeShared<FInput>(true);
+		First->SetPriority(MAX_int32);
+		First->SetOwnerViewKey(42);
+		FWaterInputHandle FirstRegistration = Inputs->RegisterInput(First.ToSharedRef());
+		TSharedPtr<FInput> Second = MakeShared<FInput>(true);
+		Second->SetOwnerViewKey(84);
+		FWaterInputHandle SecondRegistration = Inputs->RegisterInput(Second.ToSharedRef());
+
+		FInput* AuthoredInput = new FInput(false);
+		FWaterInputHandle AuthoredRegistration = Inputs->RegisterInput(MakeShareable(AuthoredInput), 1);
+		Results->bSurvivesAuthoredReplacement = AuthoredRegistration.IsValid() && Inputs->GetAllInputs().Num() == 3;
+		const TConstArrayView<const FWaterInputProxy*> Sorted = Inputs->GetInputs(GetWaterStageTypeId<FFirstStage>());
+		Results->bSortedAfterAuthored = Sorted.Num() == 3 && Sorted[0] == AuthoredInput && Sorted[2] == First.Get();
+		Results->bRoutesByView = First->AppliesToView(42) && !First->AppliesToView(84)
+			&& Second->AppliesToView(84) && !Second->AppliesToView(42) && AuthoredInput->AppliesToView(42) && AuthoredInput->AppliesToView(84);
+
+		Inputs->BeginInputConsumption();
+		const TConstArrayView<const FWaterInputProxy*> Borrowed = Inputs->GetAllInputs();
+		FirstRegistration.Reset();
+		Results->bDefersRemovalDuringConsumption = Borrowed.Num() == 3 && Borrowed.Contains(First.Get())
+			&& Inputs->GetAllInputs().GetData() == Borrowed.GetData();
+		Inputs->EndInputConsumption();
+		Results->bUnregistersIndependently = Inputs->GetAllInputs().Num() == 2 && !Inputs->GetAllInputs().Contains(First.Get());
+		FInput* ReplacementInput = new FInput(false);
+		AuthoredRegistration.Reset();
+		AuthoredRegistration = Inputs->RegisterInput(MakeShareable(ReplacementInput), 1);
+		Results->bReplacesOnlyOwnedRegistrations = AuthoredRegistration.IsValid() && Inputs->GetAllInputs().Num() == 2
+			&& Inputs->GetAllInputs().Contains(ReplacementInput) && !Inputs->GetAllInputs().Contains(AuthoredInput)
+			&& Inputs->GetAllInputs().Contains(Second.Get());
+		AuthoredRegistration.Reset();
+		Results->bSurvivesAuthoredClear = Inputs->GetAllInputs().Num() == 1 && Inputs->GetAllInputs()[0] == Second.Get();
+
+		TWeakPtr<FWaterInputsProxy> WeakInputs = Inputs;
+		TWeakPtr<FInput> WeakSecond = Second;
+		Second.Reset();
+		Inputs.Reset();
+		Results->bKeptAliveByRegistration = WeakInputs.IsValid() && WeakSecond.IsValid();
+		TSharedPtr<FWaterInputsProxy> ConsumingInputs = WeakInputs.Pin();
+		if (ConsumingInputs == nullptr)
+		{
+			return;
+		}
+
+		ConsumingInputs->BeginInputConsumption();
+		SecondRegistration.Reset();
+		Results->bRetainsInputDuringConsumption = WeakSecond.IsValid();
+		ConsumingInputs->EndInputConsumption();
+		ConsumingInputs.Reset();
+		Results->bReleasedWithRegistration = !WeakInputs.IsValid() && !WeakSecond.IsValid();
+
+		TSharedRef<FWaterInputsProxy> OffThreadInputs = MakeShared<FWaterInputsProxy>();
+		Results->OffThreadOwner = OffThreadInputs;
+		Results->OffThreadRegistration = OffThreadInputs->RegisterInput(MakeShared<FInput>(false));
+	});
+	FlushRenderingCommands();
+
+	Results->OffThreadRegistration.Reset();
+	ENQUEUE_RENDER_COMMAND(CheckOffThreadWaterInputRelease)([Results](FRHICommandListImmediate&)
+	{
+		Results->bOffThreadOwnerReleased = !Results->OffThreadOwner.IsValid();
+	});
+	FlushRenderingCommands();
+
+	TestTrue(TEXT("RT token destroyed on GT releases its manager on RT"), Results->bOffThreadOwnerReleased);
+	TestTrue(TEXT("Authored replacement preserves simulation registrations"), Results->bSurvivesAuthoredReplacement);
+	TestTrue(TEXT("Registered inputs use normal priority sorting"), Results->bSortedAfterAuthored);
+	TestTrue(TEXT("View-owned inputs exclude other writers while authored inputs apply to both"), Results->bRoutesByView);
+	TestTrue(TEXT("Token release preserves borrowed lists during generation"), Results->bDefersRemovalDuringConsumption);
+	TestTrue(TEXT("Token release keeps the proxy alive until consumption ends"), Results->bRetainsInputDuringConsumption);
+	TestTrue(TEXT("Removing one registration preserves other inputs"), Results->bUnregistersIndependently);
+	TestTrue(TEXT("Replacing one authored input preserves simulation registrations"), Results->bReplacesOnlyOwnedRegistrations);
+	TestTrue(TEXT("Clearing authored inputs preserves simulations"), Results->bSurvivesAuthoredClear);
+	TestTrue(TEXT("Registration keeps its input and unregister destination alive"), Results->bKeptAliveByRegistration);
+	TestTrue(TEXT("Last registration can safely release both input and owner"), Results->bReleasedWithRegistration);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterDenseInputTileCullTest, "Water.Generation.CoreInputs.DenseInputTileCull", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FWaterDenseInputTileCullTest::RunTest(const FString& Parameters)
+{
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("Input tile culling requires a real RHI."));
+		return false;
+	}
+
+	if (!IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5))
+	{
+		AddInfo(TEXT("Input tile culling test skipped: this shader platform does not support SM5."));
+		return true;
+	}
+
+	struct FResults
+	{
+		bool bReadback = false;
+		bool bOverrideCalled = false;
+		bool bTranslationCorrect = false;
+		bool bWrappedDispatch = false;
+		uint32 TileIndex = MAX_uint32;
+		uint32 Args[4] = {};
+	};
+	TSharedRef<FResults, ESPMode::ThreadSafe> Results = MakeShared<FResults, ESPMode::ThreadSafe>();
+	ENQUEUE_RENDER_COMMAND(TestWaterDenseInputTileCull)([Results](FRHICommandListImmediate& RHICmdList)
+	{
+		class FTestInput final : public FWaterInputProxy
+		{
+		public:
+			virtual TConstArrayView<FWaterStageTypeId> GetSupportedStages() const override { return {}; }
+			virtual bool UsesBlend(FWaterStageTypeId) const override { return false; }
+			virtual void Generate_RenderThread(FRDGBuilder&, const FWaterInputDispatchData&) const override {}
+			virtual void CullTiles_RenderThread(FRDGBuilder& GraphBuilder, const FWaterInputTileCullData& CullData) const override
+			{
+				Results->bOverrideCalled = true;
+				Results->bTranslationCorrect = CullData.WorldOrigin == FVector2D(1000000000.0, -1000000000.0) && CullData.WorldUnitsPerCullUnit == 1.0;
+				// A full 16K target wraps on RHIs with a 65535-group X limit; only its final tile survives the override's cull.
+				FWaterInputTileCullData Restricted = CullData;
+				Restricted.Parameters.Get<FWaterInputRenderTargetTileCullParameters>().InputBounds = FVector4f(16376, 16376, 16384, 16384);
+				FWaterInputProxy::CullTiles_RenderThread(GraphBuilder, Restricted);
+			}
+			FResults* Results = nullptr;
+		};
+
+		FTestInput Input;
+		Input.Results = &Results.Get();
+		FRDGBuilder GraphBuilder(RHICmdList);
+		FRDGBufferDesc ArgsDesc = FRDGBufferDesc::CreateIndirectDesc(sizeof(uint32), 4);
+		ArgsDesc.Usage |= BUF_SourceCopy;
+		FRDGBufferRef ArgsBuffer = GraphBuilder.CreateBuffer(ArgsDesc, TEXT("WaterTest.TileArgs"));
+		const uint32 InitialArgs[] = {0, 1, 1, 0};
+		GraphBuilder.QueueBufferUpload(ArgsBuffer, InitialArgs, sizeof(InitialArgs));
+		FRDGBufferDesc TilesDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 2048 * 2048);
+		TilesDesc.Usage |= BUF_SourceCopy;
+		FRDGBufferRef TilesBuffer = GraphBuilder.CreateBuffer(TilesDesc, TEXT("WaterTest.TileIndices"));
+
+		FWaterInputTileCullData CullData;
+		CullData.WorldOrigin = FVector2D(1000000000.0, -1000000000.0);
+		FWaterInputRenderTargetTileCullParameters& Dense = CullData.Parameters.Get<FWaterInputRenderTargetTileCullParameters>();
+		Dense.CandidateTileMin = FIntPoint::ZeroValue;
+		Dense.CandidateTileCount = FIntPoint(2048, 2048);
+		Dense.TilesPerSide = 2048;
+		Dense.InputBounds = FVector4f(0, 0, 16384, 16384);
+		Dense.OutTileIndices = GraphBuilder.CreateUAV(TilesBuffer, PF_R32_UINT);
+		Dense.OutGenerateArgs = GraphBuilder.CreateUAV(ArgsBuffer, PF_R32_UINT);
+
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(Dense.CandidateTileCount.X * Dense.CandidateTileCount.Y, 64);
+		Results->bWrappedDispatch = GroupCount.Y > 1 || GroupCount.Z > 1;
+		Input.CullTiles_RenderThread(GraphBuilder, CullData);
+
+		FRHIGPUBufferReadback ArgsReadback(TEXT("WaterTest.TileArgs"));
+		FRHIGPUBufferReadback TilesReadback(TEXT("WaterTest.TileIndices"));
+		AddEnqueueCopyPass(GraphBuilder, &ArgsReadback, ArgsBuffer, sizeof(Results->Args));
+		AddEnqueueCopyPass(GraphBuilder, &TilesReadback, TilesBuffer, sizeof(uint32));
+		GraphBuilder.Execute();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		if (!ArgsReadback.IsReady() || !TilesReadback.IsReady())
+		{
+			return;
+		}
+
+		const void* Args = ArgsReadback.Lock(sizeof(Results->Args));
+		if (Args == nullptr)
+		{
+			return;
+		}
+
+		FMemory::Memcpy(Results->Args, Args, sizeof(Results->Args));
+		ArgsReadback.Unlock();
+		const uint32* Tile = static_cast<const uint32*>(TilesReadback.Lock(sizeof(uint32)));
+		if (Tile == nullptr)
+		{
+			return;
+		}
+
+		Results->TileIndex = *Tile;
+		TilesReadback.Unlock();
+		Results->bReadback = true;
+	});
+	FlushRenderingCommands();
+
+	TestTrue(TEXT("Dense input culling dispatches through the proxy override"), Results->bOverrideCalled);
+	TestTrue(TEXT("Custom culling receives an accurate origin far from world zero"), Results->bTranslationCorrect);
+	TestTrue(TEXT("GPU culling results are readable"), Results->bReadback);
+	TestEqual(TEXT("Only the overlapping tile survives, excluding boundary-only neighbours"), Results->Args[3], 1u);
+	TestEqual(TEXT("Dense dispatch reaches the final destination tile"), Results->TileIndex, 4194303u);
+
+	if (!Results->bWrappedDispatch)
+	{
+		AddInfo(TEXT("Wrapped-dispatch coverage skipped: this RHI fits the test workload in one dispatch dimension."));
+	}
+
+	TestEqual(TEXT("Indirect X dispatch matches the compact list"), Results->Args[0], 1u);
+	TestEqual(TEXT("Indirect Y dispatch remains valid"), Results->Args[1], 1u);
+	TestEqual(TEXT("Indirect Z dispatch remains valid"), Results->Args[2], 1u);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterDenseInputTileBatchTest, "Water.Generation.CoreInputs.DenseInputTileBatches", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FWaterDenseInputTileBatchTest::RunTest(const FString& Parameters)
+{
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("Input tile culling requires a real RHI."));
+		return false;
+	}
+
+	if (!IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5))
+	{
+		AddInfo(TEXT("Input tile culling test skipped: this shader platform does not support SM5."));
+		return true;
+	}
+
+	struct FCase
+	{
+		FIntPoint CandidateCount;
+		FIntRect KeptTiles;
+		FIntVector Dispatch;
+	};
+	const FCase Cases[] = {
+		{FIntPoint(65, 1), FIntRect(0, 0, 0, 0), FIntVector(0, 1, 1)},
+		{FIntPoint(65, 1), FIntRect(64, 0, 65, 1), FIntVector(1, 1, 1)},
+		{FIntPoint(63, 1), FIntRect(0, 0, 63, 1), FIntVector(63, 1, 1)},
+		{FIntPoint(64, 1), FIntRect(0, 0, 64, 1), FIntVector(64, 1, 1)},
+		{FIntPoint(65, 1), FIntRect(0, 0, 65, 1), FIntVector(65, 1, 1)},
+		{FIntPoint(129, 1), FIntRect(0, 0, 129, 1), FIntVector(128, 2, 1)},
+		{FIntPoint(129, 129), FIntRect(0, 0, 129, 129), FIntVector(128, 128, 2)},
+		{FIntPoint(17, 13), FIntRect(1, 2, 15, 11), FIntVector(126, 1, 1)}};
+	for (const FCase& Case : Cases)
+	{
+		struct FResults
+		{
+			bool bReadback = false;
+			uint32 Args[4] = {};
+			TArray<uint32> Tiles;
+		};
+		TSharedRef<FResults, ESPMode::ThreadSafe> Results = MakeShared<FResults, ESPMode::ThreadSafe>();
+		Results->Tiles.SetNumUninitialized(Case.CandidateCount.X * Case.CandidateCount.Y + 1);
+		ENQUEUE_RENDER_COMMAND(TestWaterDenseTileBatch)([Case, Results](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			FRDGBufferDesc ArgsDesc = FRDGBufferDesc::CreateIndirectDesc(sizeof(uint32), 4);
+			ArgsDesc.Usage |= BUF_SourceCopy;
+			FRDGBufferRef Args = GraphBuilder.CreateBuffer(ArgsDesc, TEXT("WaterTest.BatchArgs"));
+			const uint32 InitialArgs[] = {0, 1, 1, 0};
+			GraphBuilder.QueueBufferUpload(Args, InitialArgs, sizeof(InitialArgs));
+			FRDGBufferDesc TilesDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Results->Tiles.Num());
+			TilesDesc.Usage |= BUF_SourceCopy;
+			FRDGBufferRef Tiles = GraphBuilder.CreateBuffer(TilesDesc, TEXT("WaterTest.BatchTiles"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Tiles, PF_R32_UINT), MAX_uint32);
+
+			FWaterInputTileCullData CullData;
+			FWaterInputRenderTargetTileCullParameters& Dense = CullData.Parameters.Get<FWaterInputRenderTargetTileCullParameters>();
+			Dense.CandidateTileMin = FIntPoint::ZeroValue;
+			Dense.CandidateTileCount = Case.CandidateCount;
+			Dense.TilesPerSide = Case.CandidateCount.X;
+			Dense.InputBounds = FVector4f(Case.KeptTiles.Min.X * 8, Case.KeptTiles.Min.Y * 8, Case.KeptTiles.Max.X * 8, Case.KeptTiles.Max.Y * 8);
+			Dense.OutTileIndices = GraphBuilder.CreateUAV(Tiles, PF_R32_UINT);
+			Dense.OutGenerateArgs = GraphBuilder.CreateUAV(Args, PF_R32_UINT);
+			WaterGenerationTests::FInput Input(false);
+			Input.CullTiles_RenderThread(GraphBuilder, CullData);
+
+			FRHIGPUBufferReadback ArgsReadback(TEXT("WaterTest.BatchArgs"));
+			FRHIGPUBufferReadback TilesReadback(TEXT("WaterTest.BatchTiles"));
+			const uint32 TileBytes = Results->Tiles.Num() * sizeof(uint32);
+			AddEnqueueCopyPass(GraphBuilder, &ArgsReadback, Args, sizeof(Results->Args));
+			AddEnqueueCopyPass(GraphBuilder, &TilesReadback, Tiles, TileBytes);
+			GraphBuilder.Execute();
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+			if (!ArgsReadback.IsReady() || !TilesReadback.IsReady())
+			{
+				return;
+			}
+
+			const void* ArgsData = ArgsReadback.Lock(sizeof(Results->Args));
+			if (ArgsData == nullptr)
+			{
+				return;
+			}
+
+			FMemory::Memcpy(Results->Args, ArgsData, sizeof(Results->Args));
+			ArgsReadback.Unlock();
+			const void* TileData = TilesReadback.Lock(TileBytes);
+			if (TileData == nullptr)
+			{
+				return;
+			}
+
+			FMemory::Memcpy(Results->Tiles.GetData(), TileData, TileBytes);
+			TilesReadback.Unlock();
+			Results->bReadback = true;
+		});
+		FlushRenderingCommands();
+		TestTrue(TEXT("Batch results are readable"), Results->bReadback);
+		if (!Results->bReadback)
+		{
+			return false;
+		}
+
+		const uint32 ExpectedCount = Case.KeptTiles.Area();
+		TestEqual(TEXT("Batch reservations retain the exact count"), Results->Args[3], ExpectedCount);
+		TestEqual(TEXT("Batch dispatch X"), Results->Args[0], uint32(Case.Dispatch.X));
+		TestEqual(TEXT("Batch dispatch Y"), Results->Args[1], uint32(Case.Dispatch.Y));
+		TestEqual(TEXT("Batch dispatch Z"), Results->Args[2], uint32(Case.Dispatch.Z));
+		TArray<uint32> SurvivingTiles(Results->Tiles.GetData(), ExpectedCount);
+		SurvivingTiles.Sort();
+		int32 OutputIndex = 0;
+		for (int32 Y = Case.KeptTiles.Min.Y; Y < Case.KeptTiles.Max.Y; ++Y)
+		{
+			for (int32 X = Case.KeptTiles.Min.X; X < Case.KeptTiles.Max.X; ++X)
+			{
+				TestEqual(TEXT("Every surviving tile appears exactly once"), SurvivingTiles[OutputIndex++], uint32(Y * Case.CandidateCount.X + X));
+			}
+		}
+
+		for (int32 Index = ExpectedCount; Index < Results->Tiles.Num(); ++Index)
+		{
+			TestEqual(TEXT("No writes beyond the compact list"), Results->Tiles[Index], MAX_uint32);
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterAtlasInputTileCullTest, "Water.Generation.CoreInputs.AtlasInputTileCull", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FWaterAtlasInputTileCullTest::RunTest(const FString& Parameters)
+{
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("Input tile culling requires a real RHI."));
+		return false;
+	}
+
+	if (!IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5))
+	{
+		AddInfo(TEXT("Input tile culling test skipped: this shader platform does not support SM5."));
+		return true;
+	}
+
+	constexpr uint32 PageCapacity = 70; // Cross the 64-thread boundary and leave padding threads in the final group.
+	struct FResults
+	{
+		bool bReadback = false;
+		uint32 Args[28] = {};
+		uint32 Tiles[7 * PageCapacity] = {};
+	};
+	TSharedRef<FResults, ESPMode::ThreadSafe> Results = MakeShared<FResults, ESPMode::ThreadSafe>();
+	ENQUEUE_RENDER_COMMAND(TestWaterAtlasInputTileCull)([Results](FRHICommandListImmediate& RHICmdList)
+	{
+		class FTestInput final : public FWaterInputProxy
+		{
+		public:
+			virtual TConstArrayView<FWaterStageTypeId> GetSupportedStages() const override { return {}; }
+			virtual bool UsesBlend(FWaterStageTypeId) const override { return false; }
+			virtual void Generate_RenderThread(FRDGBuilder&, const FWaterInputDispatchData&) const override {}
+		};
+
+		FRDGBuilder GraphBuilder(RHICmdList);
+		// Include another view, another zone, and a non-overlapping page among enough survivors to span groups.
+		FUintVector4 Payload[PageCapacity] = {
+			FUintVector4(0, 0, 1u << WATER_PAYLOAD_ZONE_SHIFT, 17),
+			FUintVector4(0, 0, 1u << WATER_PAYLOAD_ZONE_SHIFT, 18),
+			FUintVector4(0, 0, 2u << WATER_PAYLOAD_ZONE_SHIFT, 17),
+			FUintVector4(10, 10, 1u << WATER_PAYLOAD_ZONE_SHIFT, 17),
+			FUintVector4(0, 0, (1u << WATER_PAYLOAD_ZONE_SHIFT) | 1u, 17)};
+		uint32 PageToSlot[PageCapacity] = {4, 2, 0, 3, 1};
+		for (uint32 Index = 5; Index < PageCapacity; ++Index)
+		{
+			Payload[Index] = FUintVector4(0, 0, 1u << WATER_PAYLOAD_ZONE_SHIFT, 17);
+			PageToSlot[Index] = Index;
+		}
+
+		const uint32 PageCounts[] = {0, PageCapacity + 4}; // The raw counter overflows capacity.
+		uint32 PageList[2 * PageCapacity] = {};
+		for (uint32 Index = 0; Index < PageCapacity; ++Index)
+		{
+			PageList[PageCapacity + Index] = Index;
+		}
+
+		const uint32 CandidateArgs[] = {(PageCapacity + 63) / 64, 1, 1};
+		const uint32 InitialArgs[] = {0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0};
+		FRDGBufferDesc ArgsDesc = FRDGBufferDesc::CreateIndirectDesc(sizeof(uint32), 28);
+		ArgsDesc.Usage |= BUF_SourceCopy;
+		FRDGBufferRef Args = GraphBuilder.CreateBuffer(ArgsDesc, TEXT("WaterTest.AtlasArgs"));
+		GraphBuilder.QueueBufferUpload(Args, InitialArgs, sizeof(InitialArgs));
+		FRDGBufferDesc TilesDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), UE_ARRAY_COUNT(Results->Tiles));
+		TilesDesc.Usage |= BUF_SourceCopy;
+		FRDGBufferRef Tiles = GraphBuilder.CreateBuffer(TilesDesc, TEXT("WaterTest.AtlasTiles"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Tiles, PF_R32_UINT), 0xffffffffu);
+
+		FWaterInputTileCullData CullData;
+		CullData.Parameters.Emplace<FWaterInputAtlasTileCullParameters>();
+		FWaterInputAtlasTileCullParameters& Atlas = CullData.Parameters.Get<FWaterInputAtlasTileCullParameters>();
+		Atlas.CandidateArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(sizeof(uint32), 3), TEXT("WaterTest.CandidateArgs"));
+		GraphBuilder.QueueBufferUpload(Atlas.CandidateArgs, CandidateArgs, sizeof(CandidateArgs));
+		Atlas.InOwnerViewKey = 17;
+		Atlas.InHashTablePayload = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("WaterTest.Payload"), TConstArrayView<FUintVector4>(Payload)));
+		Atlas.InAtlasPageToSlot = GraphBuilder.CreateSRV(CreateVertexBuffer(GraphBuilder, TEXT("WaterTest.PageToSlot"), FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), PageCapacity), PageToSlot, sizeof(PageToSlot)), PF_R32_UINT);
+		Atlas.InZonePageCount = GraphBuilder.CreateSRV(CreateVertexBuffer(GraphBuilder, TEXT("WaterTest.PageCounts"), FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 2), PageCounts, sizeof(PageCounts)), PF_R32_UINT);
+		Atlas.InZonePageList = GraphBuilder.CreateSRV(CreateVertexBuffer(GraphBuilder, TEXT("WaterTest.PageList"), FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), UE_ARRAY_COUNT(PageList)), PageList, sizeof(PageList)), PF_R32_UINT);
+		Atlas.InZonePageListStride = PageCapacity;
+		Atlas.InZoneIndex = 1;
+		Atlas.InAtlasPageCapacity = PageCapacity;
+		Atlas.InPageAnchorExtent = 8;
+		Atlas.InPageResTotal = 16;
+		for (FVector4f& Anchor : Atlas.InLadderGridAnchors)
+		{
+			Anchor = FVector4f(1000, -2000, 0, 0);
+		}
+
+		Atlas.InputBounds = FVector4f(1001, -1999, 1007, -1993);
+		Atlas.OutputTileOffset = 2 * PageCapacity;
+		Atlas.OutputArgsOffset = 8;
+		// The culls below own separate tile lists and four-word argument ranges, so their writes can overlap in time.
+		Atlas.OutTileIndices = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(Tiles, PF_R32_UINT), ERDGUnorderedAccessViewFlags::SkipBarrier);
+		Atlas.OutGenerateArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(Args, PF_R32_UINT), ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FTestInput Input;
+		Input.CullTiles_RenderThread(GraphBuilder, CullData);
+
+		// A second writer has no matching pages; it must leave its separate output slot empty.
+		Atlas.InOwnerViewKey = 99;
+		Atlas.OutputTileOffset = PageCapacity;
+		Atlas.OutputArgsOffset = 4;
+		Input.CullTiles_RenderThread(GraphBuilder, CullData);
+
+		// Reuse the same UAVs for another nonempty list; overlapping culls must preserve each other's counters and tiles.
+		Atlas.InOwnerViewKey = 18;
+		Atlas.OutputTileOffset = 0;
+		Atlas.OutputArgsOffset = 0;
+		Input.CullTiles_RenderThread(GraphBuilder, CullData);
+
+		// Owner 18 has only a LOD0 page. Its logical maximum is (1008, -1992), and its gutter extends 16/13 world units beyond it.
+		const FVector4f GutterBounds[] = {
+			FVector4f(1009, -1996, 1009.1f, -1995.9f),
+			FVector4f(1004, -1991, 1004.1f, -1990.9f),
+			FVector4f(1009, -1991, 1009.1f, -1990.9f),
+			FVector4f(1010, -1996, 1010.1f, -1995.9f)};
+		for (uint32 Index = 0; Index < UE_ARRAY_COUNT(GutterBounds); ++Index)
+		{
+			Atlas.InputBounds = GutterBounds[Index];
+			Atlas.OutputTileOffset = (3 + Index) * PageCapacity;
+			Atlas.OutputArgsOffset = (3 + Index) * 4;
+			Input.CullTiles_RenderThread(GraphBuilder, CullData);
+		}
+
+		FRHIGPUBufferReadback ArgsReadback(TEXT("WaterTest.AtlasArgs"));
+		FRHIGPUBufferReadback TilesReadback(TEXT("WaterTest.AtlasTiles"));
+		AddEnqueueCopyPass(GraphBuilder, &ArgsReadback, Args, sizeof(Results->Args));
+		AddEnqueueCopyPass(GraphBuilder, &TilesReadback, Tiles, sizeof(Results->Tiles));
+		GraphBuilder.Execute();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		if (!ArgsReadback.IsReady() || !TilesReadback.IsReady())
+		{
+			return;
+		}
+
+		const void* ArgsData = ArgsReadback.Lock(sizeof(Results->Args));
+		if (ArgsData == nullptr)
+		{
+			return;
+		}
+
+		FMemory::Memcpy(Results->Args, ArgsData, sizeof(Results->Args));
+		ArgsReadback.Unlock();
+		const void* TileData = TilesReadback.Lock(sizeof(Results->Tiles));
+		if (TileData == nullptr)
+		{
+			return;
+		}
+
+		FMemory::Memcpy(Results->Tiles, TileData, sizeof(Results->Tiles));
+		TilesReadback.Unlock();
+		Results->bReadback = true;
+	});
+	FlushRenderingCommands();
+
+	TestTrue(TEXT("Atlas GPU culling results are readable"), Results->bReadback);
+	if (!Results->bReadback)
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Another input retains its independent page count"), Results->Args[0], 1u);
+	TestEqual(TEXT("Another input retains its independent hash slot"), Results->Tiles[0], 1u);
+	const uint32 ExpectedCount = PageCapacity - 3;
+	TestEqual(TEXT("Only overlapping pages for this view and zone survive, across groups and LODs"), Results->Args[8], ExpectedCount);
+	TArray<uint32> SurvivingSlots(Results->Tiles + 2 * PageCapacity, ExpectedCount);
+	SurvivingSlots.Sort();
+	for (uint32 Index = 0; Index < ExpectedCount; ++Index)
+	{
+		TestEqual(TEXT("Every surviving hash slot appears exactly once"), SurvivingSlots[Index], Index == 0 ? 0u : Index + 3);
+	}
+
+	TestEqual(TEXT("Input touching only the shape X gutter survives"), Results->Args[12], 1u);
+	TestEqual(TEXT("Input touching only the shape Y gutter survives"), Results->Args[16], 1u);
+	TestEqual(TEXT("Input touching only the shape gutter corner survives"), Results->Args[20], 1u);
+	TestEqual(TEXT("Input beyond the shape gutter is culled"), Results->Args[24], 0u);
+	for (uint32 Index = 0; Index < UE_ARRAY_COUNT(Results->Tiles); ++Index)
+	{
+		if (Index == 3 * PageCapacity || Index == 4 * PageCapacity || Index == 5 * PageCapacity)
+		{
+			TestEqual(TEXT("Gutter-only inputs retain the matching shape page"), Results->Tiles[Index], 1u);
+			continue;
+		}
+
+		if (Index != 0 && !(Index >= 2 * PageCapacity && Index < 2 * PageCapacity + ExpectedCount))
+		{
+			TestEqual(TEXT("Culling cannot write outside its compact output range"), Results->Tiles[Index], 0xffffffffu);
+		}
+	}
+
+	for (uint32 Index = 0; Index < UE_ARRAY_COUNT(Results->Args); ++Index)
+	{
+		if (Index != 0 && Index != 8 && Index != 12 && Index != 16 && Index != 20)
+		{
+			TestEqual(TEXT("Other inputs' arguments and non-count words stay intact"), Results->Args[Index], Index % 4 == 1 || Index % 4 == 2 ? 1u : 0u);
+		}
+	}
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -1,0 +1,12 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "WaterInputTiles.ush"
+
+float4 InputBounds;
+
+bool WaterInputIntersectsTile(float4 TileBounds)
+{
+	return WaterInputBoundsOverlap(InputBounds, TileBounds);
+}
+
+#include "WaterInputTileCull.ush"
