@@ -29,6 +29,9 @@
 namespace Ness::UE
 {
 
+// FLinkerBatchLoader::PlansGeneration once every read schema has a plan and no bind can change the batch
+static constexpr uint32 PlansComplete = ~0u;
+
 ////////////////////////////////////////////////////////////////////////////////
 static bool IsChildOf(FBindId Base, FStructSchemaHandle SchemaHandle, TConstArrayView<FStructId> LoadStructIds, /* in-out */ TMap<FBindId, bool>& Cache)
 {
@@ -279,8 +282,9 @@ void FLinkerBatchLoader::Prepare()
 	SchemaBindPendingDataDefinedTypes();
 
 	// Create load plans
-	PlansGeneration = GetSchemaBindGeneration();
+	const uint32 Generation = GetSchemaBindGeneration();
 	Plans = CreateLoadPlans(Batch.MountedBatch, Bindings, Batch.LoadStructIds, ESchemaFormat::StableNames);
+	SnapshotPlans(Generation);
 
 	// Load and bind property bags before any export is loaded
 	LoadAndBindPropertyBags();
@@ -380,7 +384,6 @@ void FLinkerBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructS
 
 void FLinkerBatchLoader::LoadAndBindPropertyBags()
 {
-	bool bBoundAny = false;
 	LoadState.PropertyBags.Reserve(PropertyBagViews.Num());
 	for (const FStructView& PropertyBagView : PropertyBagViews)
 	{
@@ -396,13 +399,12 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags()
 		{
 			BindStruct(BindId, PropertyBag);
 			GetUObjectLoadStats().NumBoundMetaSchemas.fetch_add(1, std::memory_order_relaxed);
-			bBoundAny = true;
 		}
 	}
 
-	if (bBoundAny)
+	if (!PropertyBagViews.IsEmpty())
 	{
-		UpdatePlans();
+		RefreshLatePlans();
 	}
 }
 
@@ -449,6 +451,40 @@ void FLinkerBatchLoader::UpdatePlans()
 	GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 }
 
+void FLinkerBatchLoader::SnapshotPlans(uint32 Generation)
+{
+	checkf(Generation != PlansComplete, TEXT("Schema bind generation reached the PlansComplete sentinel"));
+
+	// Updates only fill unbound slots, so once every read schema has a plan no bind can change this batch.
+	// Mapped slots only exist for bound read plans and are not scanned.
+	for (int32 Idx = 0; Idx < Batch.LoadStructIds.Num(); ++Idx)
+	{
+		if (!HasLoadPlan({ static_cast<uint32>(Idx) }, *Plans))
+		{
+			PlansGeneration = Generation;
+			return;
+		}
+	}
+	PlansGeneration = PlansComplete;
+}
+
+void FLinkerBatchLoader::RefreshLatePlans()
+{
+	if (PlansGeneration == PlansComplete)
+	{
+		return;
+	}
+
+	const uint32 Generation = GetSchemaBindGeneration();
+	if (Generation == PlansGeneration)
+	{
+		return;
+	}
+
+	UpdatePlans();
+	SnapshotPlans(Generation);
+}
+
 bool FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 {
 	if (!ShouldLoadProperties(ObjectIndex))
@@ -468,6 +504,7 @@ bool FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 
 	FStructView In = GetStructView(ObjectIndex);
 
+	RefreshLatePlans();
 	if (FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Dst))
 	{
 		FScopeRestoreOverrides RestoreScope(Overrides);
@@ -538,7 +575,7 @@ void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 		return;
 	}
 
-	UpdatePlans();
+	RefreshLatePlans();
 
 	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);
 }

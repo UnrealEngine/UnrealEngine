@@ -76,7 +76,9 @@ private:
 	void IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas);
 	void CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas);
 	void LoadAndBindPropertyBags();
+	void RefreshLatePlans();
 	void UpdatePlans();
+	void SnapshotPlans(uint32 Generation);
 	void LoadMetaEnum(UEnum* Enum, int32 ObjectIndex);
 	void LoadMetaStruct(UStruct* Struct, int32 ObjectIndex);
 	void LoadObject(UObject* Dst, FStructView StructView);
@@ -96,6 +98,7 @@ private:
 	TMap<int32, FStructView>						DefaultInstanceViews;
 	TArray<FStructView>								PropertyBagViews;
 	FLoadBatchPtr									Plans;
+	// Schema bind generation the plans were last made against, or PlansComplete once every read schema has a plan
 	uint32											PlansGeneration = 0;
 };
 
