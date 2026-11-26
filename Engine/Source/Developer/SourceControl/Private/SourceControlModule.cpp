@@ -25,7 +25,7 @@
 	#include "MessageLogModule.h"
 #endif
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	#include "EngineAnalytics.h"
 	#include "Interfaces/IAnalyticsProvider.h"
 #endif
@@ -258,7 +258,7 @@ void FSourceControlModule::OnSourceControlDialogClosed(const TSharedRef<SWindow>
 	SourceControlLoginPtr = NULL;
 	--TemporarilyDisabledCount;
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	FString NewProvider = CurrentSourceControlProvider->GetName().ToString();
 	if( FEngineAnalytics::IsAvailable() && !ActiveProviderName.Equals( NewProvider, ESearchCase::IgnoreCase ))
 	{

@@ -47,7 +47,7 @@ public class SourceControl : ModuleRules
 			}
 		);
 
-		if (Target.bBuildEditor)
+		if (Target.bBuildEditor && Target.bCompileAgainstEngine)
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {

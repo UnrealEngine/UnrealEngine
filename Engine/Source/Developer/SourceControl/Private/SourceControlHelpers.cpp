@@ -41,13 +41,15 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SourceControlHelpers)
 
 #if WITH_EDITOR
+#include "Misc/PackagePath.h"
+#include "UObject/LinkerInstancingContext.h"
+#if WITH_ENGINE
 #include "EngineAnalytics.h"
 #include "Interfaces/IAnalyticsProvider.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Misc/PackagePath.h"
-#include "UObject/LinkerInstancingContext.h"
+#endif
 #endif
 
 FSourceControlMarkFilesForAddDelegate& GetSourceControlMarkFilesForAddDelegate()
@@ -1085,6 +1087,7 @@ bool USourceControlHelpers::RevertFile(const FString& InFile, bool bSilent)
 #if WITH_EDITOR
 bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString>& InFilenames,	const TFunctionRef<bool(const TArray<FString>&)>& InOperation, bool bReloadWorld, bool bInteractive)
 {
+#if WITH_ENGINE
 	const double TimeStarted = FPlatformTime::Seconds();
 
 	double TimeTakenFlush = 0;
@@ -1471,6 +1474,10 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	}
 
 	return bSuccess;
+#else
+	// Packages are only reloaded when there is an engine to reload them into.
+	return InOperation(InFilenames);
+#endif
 }
 
 TArray<FString> USourceControlHelpers::GetSourceControlLocations(const bool bContentOnly)
@@ -1996,7 +2003,7 @@ namespace
 {
 	void RaiseScriptError(const FString& Message)
 	{
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 		UKismetSystemLibrary::RaiseScriptError(Message);
 #else
 		if (FFrame::GetThreadLocalTopStackFrame())
@@ -5028,7 +5035,9 @@ UPackage* USourceControlHelpers::LoadPackageForDiff(const FPackagePath& InTempPa
 	FLinkerInstancingContext Context;
 	if (!InOriginalPackagePath.GetLocalFullPath().IsEmpty())
 	{
+#if WITH_ENGINE
 		Context.AddTag(ULevel::DontLoadExternalObjectsTag);
+#endif
 		Context.AddPackageMapping(InOriginalPackagePath.GetPackageFName(), InTempPackagePath.GetPackageFName());
 	}
 

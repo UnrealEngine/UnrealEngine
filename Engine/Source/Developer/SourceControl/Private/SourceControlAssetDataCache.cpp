@@ -17,7 +17,7 @@
 #include "SourceControlOperations.h"
 #include "SourceControlProviders.h"
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 #include "GameFramework/Actor.h"
 #endif
 
@@ -47,7 +47,9 @@ void FSourceControlAssetDataCache::Startup()
 		}
 	};
 
+#if WITH_ENGINE
 	ActorLabelChangedDelegateHandle = FCoreDelegates::OnActorLabelChanged.AddLambda(ClearCachedAssetData);
+#endif
 
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda([this, &ClearCachedAssetData]()
 	{
