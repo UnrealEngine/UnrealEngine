@@ -1106,7 +1106,8 @@ bool FMIREffectsTest::RunTest(const FString& Parameters)
 
 				const FValueRef Call = CallTestFunction(Em, true, X);
 				TestTrue(TEXT("Identical calls of a pure function are shared"), CallTestFunction(Em, true, X) == Call);
-				TestTrue(TEXT("Identical calls without arguments of a pure function are shared"), CallTestFunction(Em, true) == CallTestFunction(Em, true));
+				const FValueRef NoArgCall = CallTestFunction(Em, true);
+				TestTrue(TEXT("Identical calls without arguments of a pure function are shared"), CallTestFunction(Em, true) == NoArgCall);
 				TestTrue(TEXT("Calls with different arguments are not shared"), CallTestFunction(Em, true, Y) != Call);
 
 				const FValueRef ImpureCall = CallTestFunction(Em, false, X);
@@ -1120,8 +1121,10 @@ bool FMIREffectsTest::RunTest(const FString& Parameters)
 				ImpureDesc.bPure = false;
 				TestTrue(TEXT("Functions differing only by purity are different functions"), Em.FunctionHLSL(PureDesc) != Em.FunctionHLSL(ImpureDesc));
 
-				TestTrue(TEXT("Identical impure externs are not shared"), EffectExtern(Em, EFlags::None, X) != EffectExtern(Em, EFlags::None, X));
-				TestTrue(TEXT("Identical pure externs are shared"), EffectExtern(Em, EFlags::Pure, X) == EffectExtern(Em, EFlags::Pure, X));
+				const FValueRef ImpureExtern = EffectExtern(Em, EFlags::None, X);
+				TestTrue(TEXT("Identical impure externs are not shared"), EffectExtern(Em, EFlags::None, X) != ImpureExtern);
+				const FValueRef PureExtern = EffectExtern(Em, EFlags::Pure, X);
+				TestTrue(TEXT("Identical pure externs are shared"), EffectExtern(Em, EFlags::Pure, X) == PureExtern);
 
 				Em.Outputs(TEXT("Out"), { Call });
 			});
