@@ -95,8 +95,6 @@ void UMassSimulationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	EntityManager = EntitySubsystem->GetMutableEntityManager().AsShared();
 	
 	GetOnProcessingPhaseStarted(EMassProcessingPhase::PrePhysics).AddUObject(this, &UMassSimulationSubsystem::OnProcessingPhaseStarted, EMassProcessingPhase::PrePhysics);
-
-	HandleLateCreation();
 }
 
 void UMassSimulationSubsystem::Deinitialize()

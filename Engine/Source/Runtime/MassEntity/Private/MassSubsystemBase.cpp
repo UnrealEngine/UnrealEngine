@@ -37,27 +37,6 @@ namespace UE::Mass
 
 	namespace Private
 	{
-		/**
-		 * A helper function calling PostInitialize and OnWorldBeginPlay for the given subsystem, provided the world has already begun play.
-		 * @see UMassSubsystemBase::HandleLateCreation for more detail
-		 */
-		void HandleLateCreation(UWorldSubsystem& MassWorldSubsystem, const UE::Mass::Subsystems::FInitializationState InitializationState)
-		{
-			// handle late creation
-			UWorld* World = MassWorldSubsystem.GetWorld();
-			if (World)
-			{
-				if (World->IsInitialized() == true && InitializationState.bPostInitializeCalled == false)
-				{
-					MassWorldSubsystem.PostInitialize();
-				}
-				if (World->HasBegunPlay() == true && InitializationState.bOnWorldBeginPlayCalled == false)
-				{
-					MassWorldSubsystem.OnWorldBeginPlay(*World);
-				}
-			}
-		}
-
 		bool bRuntimeSubsystemsEnabled = true;
 
 		namespace
@@ -109,8 +88,7 @@ void UMassSubsystemBase::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
-	ensureMsgf(InitializationState.bInitializeCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
+	ensureMsgf(InitializationState.bInitializeCalled == false, TEXT("%hs called more than once: something other than the world's subsystem collection called it"), __FUNCTION__);
 	InitializationState.bInitializeCalled = true;
 
 	// register the given child class with default traits. Child-class can always override the traits data registered here.
@@ -127,8 +105,7 @@ void UMassSubsystemBase::PostInitialize()
 {
 	Super::PostInitialize();
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
-	ensureMsgf(InitializationState.bPostInitializeCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
+	ensureMsgf(InitializationState.bPostInitializeCalled == false, TEXT("%hs called more than once: something other than the world's subsystem collection called it"), __FUNCTION__);
 	InitializationState.bPostInitializeCalled = true;
 }
 
@@ -143,14 +120,12 @@ void UMassSubsystemBase::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
-	ensureMsgf(InitializationState.bOnWorldBeginPlayCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
+	ensureMsgf(InitializationState.bOnWorldBeginPlayCalled == false, TEXT("%hs called more than once: something other than the world's subsystem collection called it"), __FUNCTION__);
 	InitializationState.bOnWorldBeginPlayCalled = true;
 }
 
 void UMassSubsystemBase::HandleLateCreation()
 {
-	UE::Mass::Private::HandleLateCreation(*this, InitializationState);
 }
 
 //-----------------------------------------------------------------------------
@@ -165,8 +140,7 @@ void UMassTickableSubsystemBase::Initialize(FSubsystemCollectionBase& Collection
 {
 	Super::Initialize(Collection);
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
-	ensureMsgf(InitializationState.bInitializeCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
+	ensureMsgf(InitializationState.bInitializeCalled == false, TEXT("%hs called more than once: something other than the world's subsystem collection called it"), __FUNCTION__);
 	InitializationState.bInitializeCalled = true;
 
 	// register the given child class with default traits. Child-class can always override the traits data registered here.
@@ -177,8 +151,7 @@ void UMassTickableSubsystemBase::PostInitialize()
 {
 	Super::PostInitialize();
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
-	ensureMsgf(InitializationState.bPostInitializeCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
+	ensureMsgf(InitializationState.bPostInitializeCalled == false, TEXT("%hs called more than once: something other than the world's subsystem collection called it"), __FUNCTION__);
 	InitializationState.bPostInitializeCalled = true;
 }
 
@@ -193,12 +166,10 @@ void UMassTickableSubsystemBase::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
-	ensureMsgf(InitializationState.bOnWorldBeginPlayCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
+	ensureMsgf(InitializationState.bOnWorldBeginPlayCalled == false, TEXT("%hs called more than once: something other than the world's subsystem collection called it"), __FUNCTION__);
 	InitializationState.bOnWorldBeginPlayCalled = true;
 }
 
 void UMassTickableSubsystemBase::HandleLateCreation()
 {
-	UE::Mass::Private::HandleLateCreation(*this, InitializationState);
 }

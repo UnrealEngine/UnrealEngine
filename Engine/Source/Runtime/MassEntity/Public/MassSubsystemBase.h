@@ -69,10 +69,7 @@ protected:
 	UE_API virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	//~End of USubsystem interface
 
-	/**
-	 * Needs to be called in Initialize for subsystems we want to behave properly when dynamically added after UWorld::BeginPlay
-	 * (for example via GameplayFeatureActions). This is required for subsystems relying on their PostInitialize and/or OnWorldBeginPlay called.
-	 */
+	UE_DEPRECATED(6.0, "No longer needed: the world calls PostInitialize and OnWorldBeginPlay on a subsystem it is given late. Remove the call.")
 	UE_API void HandleLateCreation();
 
 	/**
@@ -166,10 +163,7 @@ protected:
 		UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSystemTypeTraits::Make<T>());
 	}
 
-	/**
-	 * Needs to be called in Initialize for subsystems we want to behave properly when dynamically added after UWorld::BeginPlay
-	 * (for example via GameplayFeatureActions). This is required for subsystems relying on their PostInitialize and/or OnWorldBeginPlay called.
-	 */
+	UE_DEPRECATED(6.0, "No longer needed: the world calls PostInitialize and OnWorldBeginPlay on a subsystem it is given late. Remove the call.")
 	UE_API void HandleLateCreation();
 
 private:

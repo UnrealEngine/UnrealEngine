@@ -92,8 +92,6 @@ void UMassCharacterSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	SimulationSystem->GetOnProcessingPhaseStarted(EMassProcessingPhase::PrePhysics)
 		.AddUObject(this, &ThisClass::OnProcessingPhaseStarted, EMassProcessingPhase::PrePhysics);
 	
-	HandleLateCreation();
-	
 	OverrideSubsystemTraits<UMassCharacterSubsystem>(Collection);
 }
 
