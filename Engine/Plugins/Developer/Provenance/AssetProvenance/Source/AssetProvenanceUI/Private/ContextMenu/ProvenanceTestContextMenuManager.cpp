@@ -42,7 +42,6 @@
 #include "Provenance/Data/Options/EProvenanceEditScopeFlags.h"
 #include "Provenance/Data/Options/EProvenanceSaveFlags.h"
 #include "Provenance/Data/Options/UnrealAssetSignToSidecarOptions.h"
-#include "Provenance/Data/Embed/SidecarFileInfo.h"
 #include "Provenance/Data/ProvenanceStandardRef.h"
 #include "Provenance/Data/Unreal/ICapturedIngredient.h"
 #include "Provenance/Data/Unreal/IngredientFile.h"
@@ -64,6 +63,7 @@
 #include "Provenance/Interface/Write/IActionBuilder.h"
 #include "Provenance/Interface/Write/IActionMetaDataBuilder.h"
 #include "Provenance/Interface/Write/IManifestBuilder.h"
+#include "Provenance/Utils/ContentFileProvenanceUtils.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
@@ -569,8 +569,7 @@ static void ExecuteExportToSidecar(FAssetData InAsset)
 		return;
 	}
 
-	const AssetProvenance::FSidecarFileInfo SidecarInfo = Standard->Standard->GetSidecarInfo();
-	const FString SidecarPath = FPaths::SetExtension(*ContentPath, SidecarInfo.FileExtension);
+	const FString SidecarPath = AssetProvenance::ContentFileProvenanceUtils::GetSidecarPath(*Standard->Standard, *ContentPath);
 	const FString Format = FPaths::GetExtension(*ContentPath);
 	const TValueOrError<void, AssetProvenance::FSignToSidecarUnrealAssetError> Result = SignToNewSidecarFile(*Provenance, *ContentHandle, Format, SidecarPath);
 	if (Result.HasError())

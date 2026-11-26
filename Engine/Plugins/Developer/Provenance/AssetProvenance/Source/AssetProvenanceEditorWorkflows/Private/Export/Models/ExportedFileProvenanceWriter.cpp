@@ -9,7 +9,6 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Provenance/Data/Embed/FileFormat.h"
-#include "Provenance/Data/Embed/SidecarFileInfo.h"
 #include "Provenance/Data/Options/UnrealAssetSignToSidecarOptions.h"
 #include "Provenance/Errors/SignAndEmbedUnrealAssetError.h"
 #include "Provenance/Errors/SignToSidecarUnrealAssetError.h"
@@ -230,11 +229,6 @@ TOptional<EExportTarget> GetTarget(EExportMode InMode, AssetProvenance::IProvena
 		checkNoEntry();
 		return {};
 	}
-}
-
-FString GetSidecarPath(const AssetProvenance::IProvenanceStandard& InStandard, const FString& InFile)
-{
-	return FPaths::SetExtension(InFile, InStandard.GetSidecarInfo().FileExtension);
 }
 
 bool Embed(AssetProvenance::IUnrealAssetProvenance& InProvenance, const FString& InFile)

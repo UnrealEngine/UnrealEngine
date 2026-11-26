@@ -19,6 +19,7 @@
 #include "Provenance/Interface/Asset/IUnrealAssetProvenance.h"
 #include "Provenance/Interface/Asset/IUnrealAssetProvenanceManager.h"
 #include "Provenance/Interface/IProvenanceStandard.h"
+#include "Provenance/Utils/ContentFileProvenanceUtils.h"
 #include "Settings/ProvenanceEditorWorkflowUserSettings.h"
 
 namespace UE::AssetProvenanceEditorWorkflows::ExportViewModelDetail
@@ -37,7 +38,7 @@ static FString GetSidecarPath(
 	using namespace AssetProvenance;
 
 	const TOptional<FProvenanceStandardRef> Standard = InProvenanceModule.GetStandardByName(InProvenance.GetStandardIdentifier());
-	return Standard ? ExportedFileProvenanceWriter::GetSidecarPath(*Standard->Standard, InFile) : FString();
+	return Standard ? AssetProvenance::ContentFileProvenanceUtils::GetSidecarPath(*Standard->Standard, InFile) : FString();
 }
 
 /** @return Whether -ExportedProvenanceOverwritesSidecars[=true|false] says to overwrite existing sidecars, or unset when it is absent. */
@@ -213,7 +214,7 @@ bool FExportProvenanceViewModel::ExportProvenance(
 		return true;
 	}
 
-	const FString SidecarPath = ExportedFileProvenanceWriter::GetSidecarPath(*Standard->Standard, File);
+	const FString SidecarPath = AssetProvenance::ContentFileProvenanceUtils::GetSidecarPath(*Standard->Standard, File);
 
 	static_assert(static_cast<int32>(EExportTarget::Count) == 3, "EExportTarget gained a value; handle it below.");
 	switch (*Target)

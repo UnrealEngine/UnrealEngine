@@ -19,9 +19,6 @@ namespace UE::AssetProvenanceEditorWorkflows::ExportedFileProvenanceWriter
 /** @return Where InFile's provenance goes under InMode, or unset when it gets none. */
 TOptional<EExportTarget> GetTarget(EExportMode InMode, AssetProvenance::IProvenanceStandard& InStandard, const FString& InFile);
 
-/** @return The sidecar file for InFile: the same directory and base name, with the standard's sidecar extension. */
-FString GetSidecarPath(const AssetProvenance::IProvenanceStandard& InStandard, const FString& InFile);
-
 /**
  * Signs InProvenance into InFile, replacing the file and any provenance already embedded in it.
  *
