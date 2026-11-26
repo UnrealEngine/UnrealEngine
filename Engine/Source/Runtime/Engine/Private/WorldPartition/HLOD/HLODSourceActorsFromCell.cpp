@@ -10,6 +10,7 @@
 
 #include "EngineUtils.h"
 #include "UObject/Linker.h"
+#include "UObject/StrongObjectPtr.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 
@@ -40,12 +41,21 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 	// Don't do SoftObjectPath remapping for PersistentLevel actors because references can end up in different cells
 	InstancingContext.SetSoftObjectPathRemappingEnabled(false);
 
-	UPackage* SourcePackage = SourceWorld->GetPackage();
-	UPackage* TargetPackage = TargetWorld->GetPackage();
+	const FName SourcePackageName = SourceWorld->GetPackage()->GetFName();
 
-	FName SourcePackageName = SourcePackage->GetFName();
-	FName TargetPackageName = TargetPackage->GetFName();
-	InstancingContext.AddPackageMapping(SourcePackageName, TargetPackageName);
+	// Stage into an in-memory world, otherwise the loader pulls the source map into the target package
+	const FName StagingPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/HLODSourceActors"));
+	UPackage* StagingPackage = CreatePackage(*StagingPackageName.ToString());
+	StagingPackage->SetPackageFlags(PKG_NewlyCreated);
+
+	const UWorld::InitializationValues InitializationValues = FWorldPartitionLevelHelper::GetWorldInitializationValues();
+	TStrongObjectPtr<UWorld> StagingWorld(UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld=*/false, SourceWorld->GetFName(), StagingPackage, /*bAddToRoot=*/false, SourceWorld->GetShaderPlatform(), &InitializationValues, /*bInSkipInitWorld=*/true));
+	StagingPackage->MarkAsFullyLoaded();
+
+	// Source actors drop their data layers on load unless their level is partitioned
+	StagingWorld->PersistentLevel->bIsPartitioned = SourceWorld->PersistentLevel->bIsPartitioned;
+
+	InstancingContext.AddPackageMapping(SourcePackageName, StagingPackageName);
 
 	for (const FWorldPartitionRuntimeCellObjectMapping& CellObjectMapping : Actors)
 	{
@@ -56,7 +66,7 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 			bool bIsContainerPackageAlreadyRemapped = InstancingContext.RemapPackage(CellObjectMapping.ContainerPackage) != CellObjectMapping.ContainerPackage;
 			if (!bIsContainerPackageAlreadyRemapped)
 			{
-				InstancingContext.AddPackageMapping(CellObjectMapping.ContainerPackage, TargetPackageName);
+				InstancingContext.AddPackageMapping(CellObjectMapping.ContainerPackage, StagingPackageName);
 			}
 		}
 	}
