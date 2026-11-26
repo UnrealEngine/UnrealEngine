@@ -47,8 +47,6 @@ public:
 	virtual FVector GetModelFacingAxis() const override;
 	virtual bool GetSupportsQualityLevels() const override;
 	virtual FSoftObjectPath GetControlRigAssetPath() const override;
-	virtual void ApplyControlRigPoseImport(UControlRig& ControlRig, const FReferenceSkeleton& Skeleton,
-		TConstArrayView<FTransform> ComponentSpacePose) const override;
 	virtual FSoftObjectPath GetGenerationSkeletalMeshPath() const override;
 	virtual FString* GetAnimDescriptionText() override;
 	virtual FMovieSceneStringChannel* GetAnimDescriptionKeys() override;

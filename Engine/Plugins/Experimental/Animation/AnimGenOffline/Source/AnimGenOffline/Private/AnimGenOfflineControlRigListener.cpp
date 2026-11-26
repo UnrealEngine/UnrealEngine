@@ -429,6 +429,12 @@ namespace UE::AnimGenOffline
 			if (IsEditing(Entry, *Sequencer) ||
 				FAnimGenOfflineControlRigAuthoring::IsEditingGeneratedPose(*Sequencer, Entry.CharacterBinding))
 			{
+				// Sequencer can initialize the rig again without this plugin asking, such as when the character respawns. An open
+				// transaction, such as a control drag, waits for its end.
+				if (!(GEditor && GEditor->IsTransactionActive()) && FAnimGenOfflineControlRigAuthoring::UseBoundMeshRestPose(*Rig))
+				{
+					Sequencer->ForceEvaluate();
+				}
 				Entry.PreviewTime.Reset();
 				Entry.PreviewImportState = {};
 				if (!EditMode && GLevelEditorModeTools().IsOnlyVisibleActiveMode(FBuiltinEditorModes::EM_Default))

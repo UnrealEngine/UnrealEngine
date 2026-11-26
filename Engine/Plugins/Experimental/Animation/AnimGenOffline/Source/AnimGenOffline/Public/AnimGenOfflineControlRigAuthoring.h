@@ -116,6 +116,23 @@ namespace UE::AnimGenOffline
 
 		// Switches the pose and actor transform sources without changing authored keys, defaults, or section activation.
 		static bool SetEditing(ISequencer& Sequencer, const FGuid& Binding, bool bEditing);
+
+		/**
+		 * Sets the rest bones of the mesh a rig is bound to on that rig again, when the rig was initialized since the last call.
+		 * A rig reports an initialization when it next evaluates, which Sequencer does right after it initializes a rig.
+		 *
+		 * Sequencer initializes a rig each time its track starts to evaluate, and builds its controls against the skeleton of
+		 * the rig asset. On a character with other proportions the controls then sit off its joints and cannot reproduce its
+		 * poses. Setting the bones of the mesh again afterwards builds the controls for the character.
+		 *
+		 * This runs the construction of the rig, which resets its control values, so the caller evaluates Sequencer again
+		 * when it returns true. An FK rig and a rig that is not bound to a skeletal mesh component are left alone. The first
+		 * call for a rig always acts, since nothing is known about that rig yet.
+		 *
+		 * @param ControlRig The rig Sequencer evaluates for the character.
+		 * @return True when the bones were set and the rig was constructed again.
+		 */
+		static bool UseBoundMeshRestPose(UControlRig& ControlRig);
 		static bool ValidateRigForMesh(const FSoftObjectPath& RigPath, USkeletalMesh& Mesh, FText& OutError);
 		// Project asset reference rules can forbid a sequence from using a rig, which the engine enforces when the
 		// rig track is added. Empty and unloaded rigs pass here.
