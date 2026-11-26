@@ -2341,6 +2341,8 @@ namespace uba
 		StringBuffer<> temp;
 		temp.Append(inOut.data + root->path.size());
 		inOut.Clear().Append(path).Append(temp);
+		if (IsWindows && inOut.count == 2) // Drive root local without its separator
+			inOut.Append(PathSeparator);
 		return true;
 	}
 
@@ -2435,6 +2437,14 @@ namespace uba
 		return true;
 	}
 
+	// UBT keeps the trailing separator on a drive root local ("D:\") while vfs roots never have one.
+	// Stripping it keeps every prefix swap between local and vfs (and root normalization across machines) lined up
+	static void RemoveTrailingSeparator(StringBufferBase& local)
+	{
+		if (local.count > 1 && local.data[local.count - 1] == PathSeparator)
+			local.Resize(local.count - 1);
+	}
+
 	bool Session::PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle)
 	{
 		if (!rootsHandle)
@@ -2450,6 +2460,7 @@ namespace uba
 			reader.SkipString();
 			StringBuffer<> rootPath;
 			reader.ReadString(rootPath);
+			RemoveTrailingSeparator(rootPath);
 			if (!out.RegisterRoot(m_logger, rootPath.data, true, id))
 				return false;
 		}
@@ -4694,6 +4705,7 @@ namespace uba
 			Replace(entry.vfs.back().data(), '/', '\\');
 			#endif
 			reader.ReadString(temp.Clear());
+			RemoveTrailingSeparator(temp);
 			entry.locals.emplace_back(temp.data, temp.count);
 		}
 	}

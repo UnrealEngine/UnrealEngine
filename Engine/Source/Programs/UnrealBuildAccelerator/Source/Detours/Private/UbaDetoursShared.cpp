@@ -651,6 +651,8 @@ namespace uba
 				g_vfsMatchingLength = shortest;
 			}
 			vfsReader.ReadString(str.Clear());
+			if (str.count > 1 && str.data[str.count - 1] == PathSeparator) // A drive root local comes with its trailing separator ("D:\"), vfs never has one
+				str.Resize(str.count - 1);
 			vfsEntry.local = g_memoryBlock.Strdup(str);
 		}
 		RebuildVfsIndex();
@@ -763,6 +765,13 @@ namespace uba
 				path.data[prefix.count] == PathSeparator);
 	}
 
+	// Drive root locals are stored without separator ("D:"), which on its own would be drive relative
+	static void AddSeparatorToDriveRoot(StringBufferBase& path)
+	{
+		if (IsWindows && path.count == 2)
+			path.Append(PathSeparator);
+	}
+
 	bool DevirtualizePath(StringBufferBase& path)
 	{
 		if (!g_vfsEntryCount || !path.count)
@@ -785,6 +794,7 @@ namespace uba
 				if (!VfsPathHasPrefix(g_vfsEntries[0].vfs, path))
 					return everSubstituted;
 				path.Clear().Append(g_vfsEntries[g_vfsLocalOrder[g_vfsEntryCount - 1]].local);
+				AddSeparatorToDriveRoot(path);
 				return true;
 			}
 
@@ -894,6 +904,7 @@ namespace uba
 				u32 stripCount = (entry.vfs.count == 1 && entry.vfs.data[0] == '/') ? 0 : entry.vfs.count;
 				StringBuffer<MaxPath> temp2(path.data + stripCount);
 				path.Clear().Append(entry.local).Append(temp2);
+				AddSeparatorToDriveRoot(path);
 				applied[bestIdx] = true;
 				substituted = true;
 				everSubstituted = true;
