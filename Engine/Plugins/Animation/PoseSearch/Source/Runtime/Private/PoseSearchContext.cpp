@@ -5,6 +5,7 @@
 #include "Algo/HeapPush.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "AnimationRuntime.h"
+#include "Async/Async.h"
 #include "BoneContainer.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -17,6 +18,7 @@
 #include "PoseSearch/PoseSearchHistory.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearchIndex.inl"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 namespace UE::PoseSearch
 {
@@ -239,6 +241,27 @@ static const UWorld* GetWorld(TConstArrayView<FChooserEvaluationContext*> AnimCo
 		return ActorComponent->GetWorld();
 	}
 	return nullptr;
+}
+
+// Without an anim instance proxy to queue the draw (for example UAF, which evaluates choosers on worker threads)
+// the search can run off the game thread, while DrawDebug* may only be called from it.
+template<typename DrawFunctionType>
+static void DrawOnGameThread(const UWorld* World, DrawFunctionType DrawFunction)
+{
+	if (IsInGameThread())
+	{
+		DrawFunction(World);
+	}
+	else
+	{
+		AsyncTask(ENamedThreads::GameThread, [WeakWorld = TWeakObjectPtr<const UWorld>(World), DrawFunction = MoveTemp(DrawFunction)]()
+		{
+			if (const UWorld* GameThreadWorld = WeakWorld.Get())
+			{
+				DrawFunction(GameThreadWorld);
+			}
+		});
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -574,7 +597,10 @@ void FDebugDrawParams::DrawLine(const FVector& LineStart, const FVector& LineEnd
 		else if (const UWorld* World = GetWorld(AnimContexts))
 		{
 			// any Mesh is fine to draw
-			DrawDebugLine(World, LineStart, LineEnd, Color, false, 0.f, SDPG_Foreground, Thickness);
+			DrawOnGameThread(World, [LineStart, LineEnd, Color, Thickness](const UWorld* DrawWorld)
+			{
+				DrawDebugLine(DrawWorld, LineStart, LineEnd, Color, false, 0.f, SDPG_Foreground, Thickness);
+			});
 		}
 	}
 }
@@ -590,7 +616,10 @@ void FDebugDrawParams::DrawPoint(const FVector& Position, const FColor& Color, f
 		else if (const UWorld* World = GetWorld(AnimContexts))
 		{
 			// any Mesh is fine to draw
-			DrawDebugPoint(World, Position, Thickness, Color, false, 0.f, SDPG_Foreground);
+			DrawOnGameThread(World, [Position, Thickness, Color](const UWorld* DrawWorld)
+			{
+				DrawDebugPoint(DrawWorld, Position, Thickness, Color, false, 0.f, SDPG_Foreground);
+			});
 		}
 	}
 }
@@ -627,7 +656,10 @@ void FDebugDrawParams::DrawCircle(const FMatrix& TransformMatrix, float Radius, 
 		else if (const UWorld* World = GetWorld(AnimContexts))
 		{
 			// any Mesh is fine to draw
-			DrawDebugCircle(World, TransformMatrix, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness, false);
+			DrawOnGameThread(World, [TransformMatrix, Radius, Segments, Color, Thickness](const UWorld* DrawWorld)
+			{
+				DrawDebugCircle(DrawWorld, TransformMatrix, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness, false);
+			});
 		}
 	}
 }
@@ -670,7 +702,10 @@ void FDebugDrawParams::DrawSphere(const FVector& Center, float Radius, int32 Seg
 		else if (const UWorld* World = GetWorld(AnimContexts))
 		{
 			// any Mesh is fine to draw
-			DrawDebugSphere(World, Center, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness);
+			DrawOnGameThread(World, [Center, Radius, Segments, Color, Thickness](const UWorld* DrawWorld)
+			{
+				DrawDebugSphere(DrawWorld, Center, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness);
+			});
 		}
 	}
 }
