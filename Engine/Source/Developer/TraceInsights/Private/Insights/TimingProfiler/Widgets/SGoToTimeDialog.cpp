@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::SGoToTimeDialog"
 
-namespace UE::Insights::TimingProfiler
+namespace UE::Insights
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -277,6 +277,6 @@ void SGoToTimeDialog::ExecuteNavigation()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-} // namespace UE::Insights::TimingProfiler
+} // namespace UE::Insights
 
 #undef LOCTEXT_NAMESPACE

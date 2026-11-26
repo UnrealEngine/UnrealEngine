@@ -11,7 +11,7 @@ class SEditableTextBox;
 class STextBlock;
 class SWindow;
 
-namespace UE::Insights::TimingProfiler
+namespace UE::Insights
 {
 
 DECLARE_DELEGATE_FourParams(FOnGoToTimeNavigate, double /*TargetTime*/, bool /*bSelectTimeRange*/, bool /*bZoomTimingView*/, double /*TimeRangeDuration*/);
@@ -58,4 +58,4 @@ private:
 	bool bZoomTimingView = true;
 };
 
-} // namespace UE::Insights::TimingProfiler
+} // namespace UE::Insights
