@@ -12,8 +12,7 @@
 
 namespace UE::UAF
 {
-	class FValueBundle;
-	class FValueBundleStack;
+	class FWeightValueBundle;
 	class FPoseValueBundle;
 
 	USTRUCT()
@@ -39,10 +38,10 @@ namespace UE::UAF
 		// Root space additives never modify the first bone of the set, which is the skeleton root for sets that contain it.
 		// When PerValueWeights is null, the default weight is used for every value.
 		static UE_API void ApplyInAdditiveSpace(const FUAFAnimOpValueEvaluator& Evaluator, FPoseValueBundle& Base, const FPoseValueBundle& Additive,
-			const FValueBundle* PerValueWeights, float DefaultWeight);
+			const FWeightValueBundle* PerValueWeights, float DefaultWeight);
 
 	private:
-		void BuildPerValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const FPoseValueBundle& BaseInput, FValueBundleStack& OutPerValueWeights);
+		void BuildPerValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const FPoseValueBundle& BaseInput, FWeightValueBundle& OutPerValueWeights);
 		
 	private:
 		// Optional blend mask for per-bone application of the additive

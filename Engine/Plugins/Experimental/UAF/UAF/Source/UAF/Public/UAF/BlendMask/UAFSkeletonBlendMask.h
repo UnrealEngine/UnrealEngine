@@ -26,7 +26,7 @@ class UUAFSkeletonBlendMask : public UUAFBlendMask
 
 public:
 	// UUAFBlendMask
-	virtual void PopulateWeightsBundle(UE::UAF::FValueBundle& PerValueWeights) const override;
+	virtual void PopulateWeightsBundle(UE::UAF::FWeightValueBundle& PerValueWeights) const override;
 	
 	using FSkeletonBoneWeightArray = TArray<float>;
 	using FSkeletonCurveWeightArray = UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>;

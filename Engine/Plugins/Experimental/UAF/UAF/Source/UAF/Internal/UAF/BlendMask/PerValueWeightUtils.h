@@ -12,11 +12,11 @@
 
 namespace UE::UAF
 {
-	class FValueBundle;
+	class FWeightValueBundle;
 
 	// Gives the root motion attribute the weight of the root bone, like it has in the bone hierarchy.
 	// The bone and transform attribute weights must already be in PerValueWeights.
-	void SetRootMotionWeightFromRootBone(FValueBundle& PerValueWeights);
+	void SetRootMotionWeightFromRootBone(FWeightValueBundle& PerValueWeights);
 
 	// Fills the weights of every curve and non-bone attribute in PerValueWeights from the entries of a skeleton hierarchy table.
 	// Values without an entry get DefaultWeight, except root motion, which follows the root bone.
@@ -24,7 +24,7 @@ namespace UE::UAF
 	// Attribute entries are matched by name in every typed set and take priority over the root bone for root motion.
 	// The bone weights must already be in PerValueWeights.
 	UE_API void PopulateCurveAndAttributeWeights(
-		FValueBundle& PerValueWeights,
+		FWeightValueBundle& PerValueWeights,
 		const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveWeights,
 		TConstArrayView<FBlendProfileStandaloneCachedData::FMaskedAttributeWeight> AttributeWeights,
 		float DefaultWeight,

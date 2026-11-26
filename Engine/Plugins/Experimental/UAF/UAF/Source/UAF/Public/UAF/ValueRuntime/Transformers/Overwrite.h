@@ -34,7 +34,7 @@ namespace UE::UAF::Transformers
 		// If a weight isn't specified, the default weight will be used
 		// Output = A * (HasValueWeight ? ValueWeight : DefaultWeight)
 		// This function supports outputting to its input
-		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& Input, const FValueBundle& PerValueWeights, float DefaultWeight, FValueBundle& Output);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& Input, const FWeightValueBundle& PerValueWeights, float DefaultWeight, FValueBundle& Output);
 	};
 
 	//////////////////////////////////////////////////////////////////////////

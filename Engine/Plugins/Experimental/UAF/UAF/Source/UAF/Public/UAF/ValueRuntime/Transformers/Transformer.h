@@ -11,6 +11,7 @@ namespace UE::UAF
 {
 	class FValueRuntimeRegistry;
 	class FValueTransformerList;
+	class FWeightValueBundle;
 
 	// A raw function pointer for all transformers (static functions)
 	// Only used for storage purposes, NEVER CALL THIS!

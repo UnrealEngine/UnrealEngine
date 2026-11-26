@@ -63,7 +63,7 @@ namespace UE::UAF::Transformers
 			const FValueTransformerMapPtr& TransformerMap,
 			const FValueBundle& Base,
 			const FValueBundle& Additive,
-			const FValueBundle& PerValueWeights,
+			const FWeightValueBundle& PerValueWeights,
 			float DefaultWeight,
 			FValueBundle& Output);
 	};

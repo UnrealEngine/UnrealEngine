@@ -1529,6 +1529,124 @@ bool FAnimMixerParity_MaskedBlendPerBone::RunTest(const FString&)
 }
 
 /**
+ * A masked layer whose bone weight array is shorter than the skeleton.
+ * A bone past the end of the array keeps the pose beneath whole and takes the layer on top of it.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimMixerParity_MaskedBlendUncoveredBones,
+	"MovieScene.AnimMixer.Parity.MaskedBlendUncoveredBones",
+	UE::MovieScene::Tests::GParityTestFlags)
+bool FAnimMixerParity_MaskedBlendUncoveredBones::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+
+	USkeletalMeshComponent* Component = MakeTestMeshComponent();
+	if (!Component)
+	{
+		AddError(TEXT("No engine skeletal mesh available, so the evaluator could not be exercised."));
+		return false;
+	}
+
+	const USkeleton* Skeleton = Component->GetSkeletalMeshAsset()->GetSkeleton();
+	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+	const int32 NumSkeletonBones = RefSkeleton.GetNum();
+
+	if (NumSkeletonBones < 2)
+	{
+		AddError(TEXT("The test mesh has too few bones to cover one with the mask and leave another out."));
+		return false;
+	}
+
+	// The engine test mesh has no curve metadata, so its named set binds no curves.
+	// The CurveWeights path needs a bound curve set, so this test cannot reach it with this fixture.
+
+	// Only the first skeleton bone is in the array, and it is masked out, so it must keep the pose beneath.
+	// Every other bone is past the end of the array and goes through the accumulate path.
+	const TArray<float> Weights = { 0.0f };
+	constexpr float LayerWeight = 0.5f;
+
+	TArray<FTransform> Base, Layer, Result;
+	if (!EvaluateMaskedBlend(Component, Weights, LayerWeight, Base, Layer, Result))
+	{
+		AddError(TEXT("The masked blend did not evaluate."));
+		return false;
+	}
+
+	// The result is indexed by LOD bone and the mask by skeleton bone.
+	// The comparison uses the same mapping as the op, so it does not assume that the two agree.
+	const int32 LODLevel = Component->GetPredictedLODLevel();
+	UE::UAF::FDataHandle RefPoseHandle = UE::UAF::FDataRegistry::Get()->GetOrGenerateReferencePose(Component);
+	const UE::UAF::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::UAF::FReferencePose>();
+
+	constexpr bool bSetRefPose = true;
+	constexpr bool bAdditive = false;
+	UE::UAF::FLODPoseHeap Probe(RefPose, LODLevel, bSetRefPose, bAdditive);
+	const TArrayView<const FBoneIndexType> LODToSkeleton = Probe.GetLODBoneIndexToSkeletonBoneIndexMap();
+
+	int32 NumCovered = 0;
+	int32 NumUncovered = 0;
+	bool bEveryBoneCorrect = true;
+
+	for (int32 LODBone = 0; LODBone < Result.Num() && LODBone < LODToSkeleton.Num(); ++LODBone)
+	{
+		const int32 SkeletonBone = LODToSkeleton[LODBone];
+		const FVector BaseTranslation = Base[LODBone].GetTranslation();
+		const FVector LayerTranslation = Layer[LODBone].GetTranslation();
+		const FVector ResultTranslation = Result[LODBone].GetTranslation();
+
+		if (Weights.IsValidIndex(SkeletonBone))
+		{
+			++NumCovered;
+
+			// A weight of zero gives the layer no share of this bone, in the blend and in the accumulate.
+			const bool bKeptBase = ResultTranslation.Equals(BaseTranslation, 0.01)
+				&& (1.0 - FMath::Abs(Result[LODBone].GetRotation() | Base[LODBone].GetRotation())) <= 0.001;
+			if (!bKeptBase)
+			{
+				bEveryBoneCorrect = false;
+				AddError(FString::Printf(
+					TEXT("Bone %s took %s when its mask weight of zero says it keeps the pose beneath at %s."),
+					*RefSkeleton.GetBoneName(SkeletonBone).ToString(),
+					*ResultTranslation.ToString(),
+					*BaseTranslation.ToString()));
+			}
+			continue;
+		}
+
+		++NumUncovered;
+
+		// The blend gives Base * (1 - W) + Layer * W, and the accumulate adds Base * W back.
+		// The sum is Base + Layer * W, with the absolute layer value and not a delta from the reference pose.
+		const FVector ExpectedTranslation = BaseTranslation + LayerTranslation * LayerWeight;
+		if (!ResultTranslation.Equals(ExpectedTranslation, 0.01))
+		{
+			bEveryBoneCorrect = false;
+			AddError(FString::Printf(
+				TEXT("Bone %s is outside the mask array and took %s, when the pose beneath plus the layer at weight %.2f is %s."),
+				*RefSkeleton.GetBoneName(SkeletonBone).ToString(),
+				*ResultTranslation.ToString(),
+				LayerWeight,
+				*ExpectedTranslation.ToString()));
+		}
+
+		// A plain interpolation at the layer weight is the result if the accumulate step does not run.
+		const FVector InterpolatedTranslation = FMath::Lerp(BaseTranslation, LayerTranslation, static_cast<double>(LayerWeight));
+		TestFalse(
+			TEXT("A bone outside the mask array accumulates the layer rather than blending with it"),
+			ResultTranslation.Equals(InterpolatedTranslation, 0.01));
+	}
+
+	TestTrue(TEXT("Each bone took the result that its place in the mask array defines"), bEveryBoneCorrect);
+
+	// The loop above proves nothing unless both kinds of bone were seen.
+	TestTrue(TEXT("The mask array covered at least one bone"), NumCovered > 0);
+	TestTrue(TEXT("At least one bone was outside the mask array"), NumUncovered > 0);
+
+	return true;
+}
+
+/**
  * A masked layer that excludes the root bone, over a pose carrying Sequencer's root motion.
  * Checks that the store still receives the root motion and weight from the pose beneath the mask.
  */

@@ -48,7 +48,7 @@ class UUAFAbstractBlendMask : public UUAFBlendMask
 	
 public:
 	// UUAFBlendMask
-	virtual void PopulateWeightsBundle(UE::UAF::FValueBundle& PerValueWeights) const override;
+	virtual void PopulateWeightsBundle(UE::UAF::FWeightValueBundle& PerValueWeights) const override;
 	
 	UE_API TObjectPtr<UAbstractSkeletonSetCollection> GetSetCollection() const;
 	

@@ -6,7 +6,7 @@
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/AnimOps/Montage/UAFPerBoneBlendAnimOp.h"
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 
 namespace UE::UAF
 {
@@ -80,7 +80,7 @@ namespace UE::UAF
 
 		if (Skeleton != nullptr && !BoneWeights.IsEmpty())
 		{
-			FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
+			FWeightValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
 			BuildPerBoneValueWeights(Evaluator, Skeleton, BoneWeights, UniformWeight, PerValueWeights);
 			FUAFApplyAdditiveAnimOp::ApplyInAdditiveSpace(Evaluator, Base, Additive, &PerValueWeights, UniformWeight);
 		}

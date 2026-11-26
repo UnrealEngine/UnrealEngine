@@ -113,7 +113,7 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 	const FNamedSetSchema& NamedSet = Evaluator.GetActiveNamedSet();
 	if (!PerValueWeights.IsSet() || &PerValueWeights->GetNamedSet() != &NamedSet)
 	{
-		PerValueWeights = FValueBundleHeap(NamedSet);
+		PerValueWeights = FWeightValueBundleHeap(NamedSet);
 		PerValueWeights->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 	}
 	else
@@ -121,10 +121,7 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 		PerValueWeights->Reset(NamedSet);
 	}
 
-	const FAttributeMappingKey MappingKey =
-		FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>();
-	TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap =
-		PerValueWeights->GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(MappingKey);
+	TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights->FindOrAddWeights<FBoneTransformAnimationAttribute>();
 
 	const USkeleton* Skeleton = MaskSkeleton.Get();
 	const FTypedSetSchema* BoneTransforms = NamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
@@ -151,11 +148,8 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 	// Curves are damped by the mask the same way bones are. Without their own weights the
 	// interpolation below falls back to a flat weight of one for everything it was not given, so a
 	// layer the mask holds off the body would still put its curves through at full strength.
-	if (TBoundValueMap<FFloatAnimationAttribute>* CurveWeightsMap =
-			PerValueWeights->GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(
-				FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>()))
+	if (TBoundValueMap<FFloatAnimationAttribute>* CurveWeightsMap = PerValueWeights->FillWeights<FFloatAnimationAttribute>(1.0f))
 	{
-		CurveWeightsMap->FillWithValue(FFloatAnimationAttribute{ 1.0f });
 
 		if (const FTypedSetSchema* CurveSet = NamedSet.FindTypedSet<FFloatAnimationAttribute>())
 		{
@@ -175,11 +169,8 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 	// map is built whether or not the mask names any of them: a value type the interpolation was given
 	// no weights for takes a flat weight of one, which would put them through at full strength while
 	// the rest of the layer is still easing in.
-	if (TBoundValueMap<FFloatAnimationAttribute>* AttributeWeightsMap =
-			PerValueWeights->GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(
-				FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute, FFloatAnimationAttribute>()))
+	if (TBoundValueMap<FFloatAnimationAttribute>* AttributeWeightsMap = PerValueWeights->FillWeights<FTransformAnimationAttribute>(1.0f))
 	{
-		AttributeWeightsMap->FillWithValue(FFloatAnimationAttribute{ 1.0f });
 
 		if (const FTypedSetSchema* AttributeSet = NamedSet.FindTypedSet<FTransformAnimationAttribute>())
 		{
@@ -233,7 +224,7 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 		// top of it, so its share of the pose beneath is put back after the blend below.
 		if (!UnmaskedBaseWeights.IsSet() || &UnmaskedBaseWeights->GetNamedSet() != &NamedSet)
 		{
-			UnmaskedBaseWeights = FValueBundleHeap(NamedSet);
+			UnmaskedBaseWeights = FWeightValueBundleHeap(NamedSet);
 			UnmaskedBaseWeights->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 		}
 		else
@@ -241,10 +232,8 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 			UnmaskedBaseWeights->Reset(NamedSet);
 		}
 
-		if (TBoundValueMap<FFloatAnimationAttribute>* UnmaskedBonesMap =
-				UnmaskedBaseWeights->GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(MappingKey))
+		if (TBoundValueMap<FFloatAnimationAttribute>* UnmaskedBonesMap = UnmaskedBaseWeights->FillWeights<FBoneTransformAnimationAttribute>(0.0f))
 		{
-			UnmaskedBonesMap->FillWithValue(FFloatAnimationAttribute{ 0.0f });
 
 			for (int32 BoneIndex = 0; BoneIndex < NumBoneValues; ++BoneIndex)
 			{

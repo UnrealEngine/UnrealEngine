@@ -14,7 +14,7 @@ class USkeleton;
 
 namespace UE::UAF
 {
-	class FValueBundleStack;
+	class FWeightValueBundle;
 	
 	// Per-Bone Blend Anim Op - mainly used for non-additive montages with UBlendProfiles
 	// Pops the source pose (A, underneath) and the target pose (B, top), interpolates them per bone, and pushes the result back onto the stack.
@@ -53,7 +53,7 @@ namespace UE::UAF
 	};
 
 	// Builds the per-bone float weight bundle shared by the per-bone ops.
-	UE_API void BuildPerBoneValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const USkeleton* InSkeleton, TConstArrayView<float> InBoneWeights, float InUniformWeight, FValueBundleStack& OutPerValueWeights);
+	UE_API void BuildPerBoneValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const USkeleton* InSkeleton, TConstArrayView<float> InBoneWeights, float InUniformWeight, FWeightValueBundle& OutPerValueWeights);
 }
 
 #undef UE_API

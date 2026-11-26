@@ -14,9 +14,8 @@
 
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/BlendMask/PerValueWeightUtils.h"
-#include "UAF/ValueRuntime/AttributeMappingKey.h"
 #include "UAF/ValueRuntime/BoundValueMap.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFBlendMask)
 
@@ -190,7 +189,7 @@ TObjectPtr<USkeleton> UUAFSkeletonBlendMask::GetSkeleton() const
 	return Skeleton;
 }
 
-void UUAFSkeletonBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValueWeights) const
+void UUAFSkeletonBlendMask::PopulateWeightsBundle(UE::UAF::FWeightValueBundle& PerValueWeights) const
 {
 	using namespace UE::UAF;
 	
@@ -198,11 +197,8 @@ void UUAFSkeletonBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 	// The transformer multiplies these weights by the eased layer weight.
 	// i.e.
 	// FinalBoneInterpolationWeightB = Lerp(A, B, BoneLinearWeightB * ApplyEasing(GlobalLinearWeightB, BlendOption))
-	FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>();
-	TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights.GetBoundValueMaps().Add<FFloatAnimationAttribute>(MappingKey);
-
+	TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights.FillWeights<FBoneTransformAnimationAttribute>(1.0f);
 	const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray& MaskBoneWeights = GetSkeletonBoneWeights();
-	BoneWeightsMap->FillWithValue(FFloatAnimationAttribute{ 1.0f });
 
 	const FTypedSetSchema* BoneTransforms = PerValueWeights.GetNamedSet().FindTypedSet<FBoneTransformAnimationAttribute>();
 	const FReferenceSkeleton& RefSkeleton = GetSkeleton()->GetReferenceSkeleton();

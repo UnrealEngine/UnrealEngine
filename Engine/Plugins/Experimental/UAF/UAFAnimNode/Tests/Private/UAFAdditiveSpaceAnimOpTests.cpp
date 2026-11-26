@@ -23,8 +23,10 @@
 #include "UAF/AnimOps/UAFMakeDynamicAdditiveAnimOp.h"
 #include "UAF/AnimOps/UAFPopAndCachePoseAnimOp.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
+#include "UAFPerValueBlendTestFixture.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -619,6 +621,60 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.MeshScaleBaseWithLocalAdditiveSkipsAdditive",
 
 	CHECK(Output.Get().GetValueSpace() == BaseSpace);
 	CHECK(IsRotationEqual(Output.Get(), Fixture.PelvisIndex, BasePelvisRotation));
+}
+
+// A skeleton blend mask scales the additive per bone, a weight of M applies M times the additive delta.
+TEST_CASE("FUAFApplyAdditiveAnimOp.BlendMaskScalesBoneWeights", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	const FAdditiveTestValues& Values = GetTestValues();
+
+	// The root keeps the default mask value of 1.
+	// The spine is set explicitly, otherwise it inherits the pelvis value.
+	UE::UAF::Tests::PerValueBlend::FSkeletonBlendMaskTable Table(Fixture.Skeleton.Get());
+	Table.SetValue(FName(TEXT("Pelvis")), 0.5f);
+	Table.SetValue(FName(TEXT("Spine")), 0.0f);
+	const TStrongObjectPtr<UUAFSkeletonBlendMask> BlendMask = Table.MakeBlendMask();
+
+	// A translation only delta is applied as Base + Weight * Delta, so every expected value is exact.
+	// The zero scale is the additive identity for scale.
+	const FVector AdditiveTranslation(10.0, 20.0, 30.0);
+	const FTransform AdditiveDelta(FQuat::Identity, AdditiveTranslation, FVector::ZeroVector);
+
+	FPoseValueBundleStack Additive(Fixture.Evaluator->GetActiveNamedSet());
+	Additive.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local, true));
+	TBoundValueMap<FBoneTransformAnimationAttribute>* AdditiveBoneTransforms = Additive.FindBoneTransforms();
+	REQUIRE(AdditiveBoneTransforms != nullptr);
+	AdditiveBoneTransforms->SetValue(Fixture.RootIndex, FBoneTransformAnimationAttribute{ AdditiveDelta });
+	AdditiveBoneTransforms->SetValue(Fixture.PelvisIndex, FBoneTransformAnimationAttribute{ AdditiveDelta });
+	AdditiveBoneTransforms->SetValue(Fixture.SpineIndex, FBoneTransformAnimationAttribute{ AdditiveDelta });
+
+	FUAFApplyAdditiveAnimOp ApplyOp;
+	ApplyOp.SetAdditiveWeight(1.0f);
+	ApplyOp.SetBlendMask(BlendMask.Get());
+	const FPoseValueBundleCoWRef Output = Fixture.Run(ApplyOp,
+		FPoseValueBundleCoWRef::MakeFrom(Fixture.MakeBasePose(FTransform::Identity)), FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Additive)));
+
+	CHECK(Output.Get().GetValueSpace() == FValueSpace(EValueSpaceType::Local));
+
+	{
+		INFO("Mask weight 1 applies the full delta");
+		CHECK(AreTransformsEqual(GetBone(Output.Get(), Fixture.RootIndex), FTransform(FQuat::Identity, AdditiveTranslation)));
+	}
+
+	{
+		INFO("Mask weight 0.5 applies half of the delta");
+		const FTransform ExpectedPelvis(Values.PelvisLocal.GetRotation(), Values.PelvisLocal.GetTranslation() + 0.5 * AdditiveTranslation);
+		CHECK(AreTransformsEqual(GetBone(Output.Get(), Fixture.PelvisIndex), ExpectedPelvis));
+	}
+
+	{
+		INFO("Mask weight 0 keeps the base");
+		CHECK(AreTransformsEqual(GetBone(Output.Get(), Fixture.SpineIndex), Values.SpineLocal));
+	}
 }
 
 // The make and cache node used by layers creates its cached additive in the authored space.

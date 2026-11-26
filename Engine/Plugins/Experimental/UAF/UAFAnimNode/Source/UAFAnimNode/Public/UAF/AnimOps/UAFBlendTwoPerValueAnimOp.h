@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "UAF/AnimOps/UAFBlendRotationSpace.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 
 #include "UAFBlendTwoPerValueAnimOp.generated.h"
 
@@ -92,7 +92,7 @@ namespace UE::UAF
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
 
-		TOptional<FValueBundleHeap> PerValueWeights;
+		TOptional<FWeightValueBundleHeap> PerValueWeights;
 
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		EUAFBlendRotationSpace RotationSpace = EUAFBlendRotationSpace::Auto;

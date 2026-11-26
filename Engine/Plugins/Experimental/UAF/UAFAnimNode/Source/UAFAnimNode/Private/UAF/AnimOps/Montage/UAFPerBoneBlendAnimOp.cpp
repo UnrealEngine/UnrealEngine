@@ -6,7 +6,7 @@
 #include "Logging/StructuredLog.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 
 namespace UE::UAF
 {
@@ -82,7 +82,7 @@ namespace UE::UAF
 			return;
 		}
 
-		FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
+		FWeightValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
 		PerValueWeights.SetValueSpace(FValueSpace(EValueSpaceType::Local));
 		BuildPerBoneValueWeights(Evaluator, Skeleton, BoneWeights, UniformWeight, PerValueWeights);
 
@@ -107,7 +107,7 @@ namespace UE::UAF
 		Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
 	}
 
-	void BuildPerBoneValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const USkeleton* InSkeleton, TConstArrayView<float> InBoneWeights, float InUniformWeight, FValueBundleStack& OutPerValueWeights)
+	void BuildPerBoneValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const USkeleton* InSkeleton, TConstArrayView<float> InBoneWeights, float InUniformWeight, FWeightValueBundle& OutPerValueWeights)
 	{
 		// Without a skeleton to map them or weights to apply there is no per-bone weighting
 		if (InSkeleton == nullptr || InBoneWeights.IsEmpty())
@@ -123,11 +123,8 @@ namespace UE::UAF
 			return;
 		}
 
-		const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>();
-		TBoundValueMap<FFloatAnimationAttribute>* WeightsMap = OutPerValueWeights.GetBoundValueMaps().Add<FFloatAnimationAttribute>(MappingKey);
-
-		// Bones missing from the supplied weights fall back to the uniform weight
-		WeightsMap->FillWithValue(FFloatAnimationAttribute{ InUniformWeight });
+				// Bones missing from the supplied weights fall back to the uniform weight
+		TBoundValueMap<FFloatAnimationAttribute>* WeightsMap = OutPerValueWeights.FillWeights<FBoneTransformAnimationAttribute>(InUniformWeight);
 		
 		const USkeleton* TargetSkeleton = Evaluator.GetActiveEvaluationContext().GetSkeleton();
 		const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(InSkeleton, TargetSkeleton);

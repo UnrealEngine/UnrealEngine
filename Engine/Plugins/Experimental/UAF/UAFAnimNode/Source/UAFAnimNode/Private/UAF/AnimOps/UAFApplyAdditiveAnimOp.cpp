@@ -8,6 +8,7 @@
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
+#include "UAF/ValueRuntime/WeightValueBundle.h"
 
 namespace UE::UAF
 {
@@ -72,7 +73,7 @@ namespace UE::UAF
 
 		if (OptionalBlendMask)
 		{
-			FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
+			FWeightValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
 			BuildPerValueWeights(Evaluator, Base, PerValueWeights);
 			ApplyInAdditiveSpace(Evaluator, Base, Additive, &PerValueWeights, AdditiveWeight);
 		}
@@ -85,7 +86,7 @@ namespace UE::UAF
 	}
 
 	void FUAFApplyAdditiveAnimOp::ApplyInAdditiveSpace(const FUAFAnimOpValueEvaluator& Evaluator, FPoseValueBundle& Base, const FPoseValueBundle& Additive,
-		const FValueBundle* PerValueWeights, float DefaultWeight)
+		const FWeightValueBundle* PerValueWeights, float DefaultWeight)
 	{
 		const FValueSpace BaseSpace = Base.GetValueSpace();
 		const FValueSpace AdditiveSpace = Additive.GetValueSpace();
@@ -188,7 +189,7 @@ namespace UE::UAF
 		OptionalBlendMask = InBlendMask;
 	}
 
-	void FUAFApplyAdditiveAnimOp::BuildPerValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const FPoseValueBundle& BaseInput, FValueBundleStack& OutPerValueWeights)
+	void FUAFApplyAdditiveAnimOp::BuildPerValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const FPoseValueBundle& BaseInput, FWeightValueBundle& OutPerValueWeights)
 	{
 		if (OptionalBlendMask == nullptr)
 		{
@@ -197,21 +198,16 @@ namespace UE::UAF
 		
 		if (const UUAFSkeletonBlendMask* BlendMask = Cast<UUAFSkeletonBlendMask>(OptionalBlendMask))
 		{
-			const UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
 			const TObjectPtr<USkeleton> SourceSkeleton = BlendMask->GetSkeleton();
 			const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray& BoneMaskWeights = BlendMask->GetSkeletonBoneWeights(); 
 			const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray& CurveMaskWeights = BlendMask->GetSkeletonCurveWeights(); 
 			const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray& AttributeMaskWeights = BlendMask->GetSkeletonAttributeWeights();
 		
 			// Build our per-value weights (only for bound values)
-			FBoundMapCollection& PerValueWeightMaps = OutPerValueWeights.GetBoundValueMaps();
 			for (auto It = BaseInput.GetBoundValueMaps().CreateConstIterator(); It; ++It)
 			{
 				const UScriptStruct* AttributeType = It.GetAttributeType();
-				// Every attribute type maps to a float - the weight we want to apply per attribute
-				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType, FloatAttributeType);
-				// Add the float attribute to our per value weight map
-				TBoundValueMap<FFloatAnimationAttribute>* SetWeights = PerValueWeightMaps.Add<FFloatAnimationAttribute>(MappingKey);
+				TBoundValueMap<FFloatAnimationAttribute>* SetWeights = OutPerValueWeights.FindOrAddWeights(AttributeType);
 			
 				// Bone transforms weights
 				if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
