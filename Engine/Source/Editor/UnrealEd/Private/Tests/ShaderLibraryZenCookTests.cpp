@@ -11,6 +11,7 @@
 #include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookSandbox.h"
 #include "Cooker/DiffPackageWriter.h"
+#include "Cooker/EditorCookHost.h"
 #include "Cooker/IncrementalValidatePackageWriter.h"
 #include "Cooker/LooseCookedPackageWriter.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
@@ -526,7 +527,8 @@ bool FShaderLibraryWriterAdaptersTest::RunTest(const FString& Parameters)
 	TArray<TSharedRef<IPlugin>> Plugins;
 	FCookSandbox Sandbox(Path, Plugins);
 	FDeterminismManager DeterminismManager;
-	TUniquePtr<UCookOnTheFlyServer> Cooker = MakeUnique<UCookOnTheFlyServer>();
+	UE::Cook::FEditorCookHost Host;
+	TUniquePtr<UCookOnTheFlyServer> Cooker = MakeUnique<UCookOnTheFlyServer>(Host);
 	const FName PackageName(TEXT("/Temp/ShaderWriterAdapters"));
 	auto MakeInner = [&]()
 	{

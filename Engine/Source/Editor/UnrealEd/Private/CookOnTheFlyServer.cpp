@@ -37,6 +37,7 @@
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGarbageCollect.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookHost.h"
 #include "Cooker/CookGlobalDependencies.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookArtifact.h"
@@ -512,8 +513,9 @@ private:
 /* UCookOnTheFlyServer functions
  *****************************************************************************/
 
-UCookOnTheFlyServer::UCookOnTheFlyServer()
-	: CurrentCookMode(ECookMode::CookOnTheFly),
+UCookOnTheFlyServer::UCookOnTheFlyServer(UE::Cook::ICookHost& InHost)
+	: Host(InHost),
+	CurrentCookMode(ECookMode::CookOnTheFly),
 	CookFlags(ECookInitializationFlags::None),
 	AssetRegistry(nullptr)
 {
@@ -548,8 +550,8 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 {
 	using namespace UE::Cook;
 
-	GShaderCompilingManager->SkipShaderCompilation(bDisableShaderCompilationDuringCookOnTheFly);
-	GShaderCompilingManager->SetAllowForIncompleteShaderMaps(bAllowIncompleteShaderMapsDuringCookOnTheFly);
+	Host.SkipShaderCompilation(bDisableShaderCompilationDuringCookOnTheFly);
+	Host.SetAllowForIncompleteShaderMaps(bAllowIncompleteShaderMapsDuringCookOnTheFly);
 
 	LLM_SCOPE_BYTAG(Cooker);
 #if WITH_COTF
@@ -1465,7 +1467,7 @@ void UCookOnTheFlyServer::TickCookStatus(UE::Cook::FTickStackData& StackData)
 	if (LastCookableObjectTickTime + TickCookableObjectsFrameTime <= CurrentTime)
 	{
 		UE_SCOPED_COOKTIMER(TickCookableObjects);
-		FTickableCookObject::TickObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime), false /* bTickComplete */);
+		Host.TickCookObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime), false /* bTickComplete */);
 		LastCookableObjectTickTime = CurrentTime;
 	}
 
@@ -1517,7 +1519,7 @@ void UCookOnTheFlyServer::SetSaveBusy(bool bInBusy, int32 NumAsyncWorkRetired)
 		// Compiler users - classes using the shader compiler - can take multiple minutes to be compiled due to long
 		// queues and long compile times, so we do not issue a warning when they are the only objects holding us up,
 		// so long as the shadercompiler reports it is working on them.
-		bool bShaderCompilerIsActive = GShaderCompilingManager->IsCompiling();
+		bool bShaderCompilerIsActive = Host.IsCompilingShaders();
 		bool bBusyCompilationUsersAreExpected = bShaderCompilerIsActive ||
 			// Even if the ShaderCompilerManager is not currently compiling, it might shortly begin or have recently finished.
 			// Issue a warning for blocked compiler users only if there are two reports in a row where the compiler is not active
@@ -4495,7 +4497,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::CallBeginCacheOnObjects(UE::Cook::FPa
 
 			if (Obj->IsA(UMaterialInterface::StaticClass()))
 			{
-				if (GShaderCompilingManager->GetNumRemainingJobs() + 1 > MaxConcurrentShaderJobs)
+				if (Host.GetNumRemainingShaderJobs() + 1 > MaxConcurrentShaderJobs)
 				{
 #if DEBUG_COOKONTHEFLY
 					UE_LOGF(LogCook, Display, "Delaying shader compilation of material %ls", *Obj->GetFullName());
@@ -5585,11 +5587,11 @@ void UCookOnTheFlyServer::ShutdownCookOnTheFly()
 
 		if (bDisableShaderCompilationDuringCookOnTheFly)
 		{
-			GShaderCompilingManager->SkipShaderCompilation(false);
+			Host.SkipShaderCompilation(false);
 		}
 		if (bAllowIncompleteShaderMapsDuringCookOnTheFly)
 		{
-			GShaderCompilingManager->SetAllowForIncompleteShaderMaps(false);
+			Host.SetAllowForIncompleteShaderMaps(false);
 		}
 	}
 }
@@ -9417,7 +9419,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	{
 		UE_SCOPED_COOKTIMER(TickCookableObjects);
 		const double CurrentTime = FPlatformTime::Seconds();
-		FTickableCookObject::TickObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime), true /* bTickComplete */);
+		Host.TickCookObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime), true /* bTickComplete */);
 		LastCookableObjectTickTime = CurrentTime;
 	}
 
@@ -9924,7 +9926,7 @@ void UCookOnTheFlyServer::ShutdownCookSession()
 		// CookWorkers restore it in CookAsCookWorkerFinished.
 		if (IsMaterialShaderCompilationDisabled())
 		{
-			GShaderCompilingManager->SkipShaderCompilation(false);
+			Host.SkipShaderCompilation(false);
 		}
 
 		PrintFinishStats();
@@ -11519,7 +11521,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	RegisterValidationCookArtifact();
 	RegisterShaderLibraryIncrementalCookArtifact(BeginContext);
 	LoadBeginCookIncrementalFlags(BeginContext);
-	GShaderCompilingManager->SkipShaderCompilation(IsMaterialShaderCompilationDisabled());
+	Host.SkipShaderCompilation(IsMaterialShaderCompilationDisabled());
 
 	// Initialize systems referenced by later stages or that need to start early for async performance
 	// Functions in this section must not need to read/write the SandboxDirectory or MemoryCookedPackages
@@ -12050,12 +12052,12 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	LoadBeginCookIncrementalFlags(BeginContext);
 	if (IsDirectorCookOnTheFly())
 	{
-		GShaderCompilingManager->SkipShaderCompilation(bDisableShaderCompilationDuringCookOnTheFly);
-		GShaderCompilingManager->SetAllowForIncompleteShaderMaps(bAllowIncompleteShaderMapsDuringCookOnTheFly);
+		Host.SkipShaderCompilation(bDisableShaderCompilationDuringCookOnTheFly);
+		Host.SetAllowForIncompleteShaderMaps(bAllowIncompleteShaderMapsDuringCookOnTheFly);
 	}
 	if (IsMaterialShaderCompilationDisabled())
 	{
-		GShaderCompilingManager->SkipShaderCompilation(true);
+		Host.SkipShaderCompilation(true);
 	}
 	CookWorkerClient->DoneWithInitialSettings();
 
@@ -12109,7 +12111,7 @@ void UCookOnTheFlyServer::CookAsCookWorkerFinished()
 	{
 		UE_SCOPED_COOKTIMER(TickCookableObjects);
 		const double CurrentTime = FPlatformTime::Seconds();
-		FTickableCookObject::TickObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime), true /* bCookComplete */);
+		Host.TickCookObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime), true /* bCookComplete */);
 		LastCookableObjectTickTime = CurrentTime;
 	}
 
@@ -12127,16 +12129,16 @@ void UCookOnTheFlyServer::CookAsCookWorkerFinished()
 	{
 		if (bDisableShaderCompilationDuringCookOnTheFly)
 		{
-			GShaderCompilingManager->SkipShaderCompilation(false);
+			Host.SkipShaderCompilation(false);
 		}
 		if (bAllowIncompleteShaderMapsDuringCookOnTheFly)
 		{
-			GShaderCompilingManager->SetAllowForIncompleteShaderMaps(false);
+			Host.SetAllowForIncompleteShaderMaps(false);
 		}
 	}
 	if (IsMaterialShaderCompilationDisabled())
 	{
-		GShaderCompilingManager->SkipShaderCompilation(false);
+		Host.SkipShaderCompilation(false);
 	}
 
 	LogCookWorkerStats();

@@ -7,7 +7,6 @@
 #include "Algo/Find.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
-#include "AssetCompilingManager.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/ParallelFor.h"
 #include "CompactBinaryTCP.h"
@@ -15,6 +14,7 @@
 #include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookHost.h"
 #include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookPackagePreloader.h"
 #include "Cooker/CookPlatformManager.h"
@@ -40,8 +40,6 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "ShaderCompiler.h"
-#include "TickableEditorObject.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
@@ -3150,7 +3148,7 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 		// When we are forced, because the caller has an urgent package to save, call ProcessAsyncResults
 		// with a small timeslice in case we need to process shaders to unblock the package
 		constexpr float TimeSlice = 0.01f;
-		GShaderCompilingManager->ProcessAsyncResults(TimeSlice, false /* bBlockOnGlobalShaderCompletion */);
+		CookOnTheFlyServer.Host.ProcessAsyncShaderResults(TimeSlice);
 	}
 
 	// Future proof as each callback thread gets its own thread_local scope so that the thread_local state
@@ -3159,7 +3157,7 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 	// all closed by the time ProcessAsyncTasks returns.
 	static thread_local TOptional<UE::Cook::FScopedCookActivePackage> ActivePackageScope;
 	std::atomic<int32> OpenScopeCount{ 0 };
-	FDelegateHandle EventHandle = FAssetCompilingManager::Get().OnPackageScopeEvent().AddLambda(
+	CookOnTheFlyServer.Host.ProcessAsyncAssetTasks(
 		[&OpenScopeCount](UPackage* Package, bool bEntering)
 		{
 			if (bEntering)
@@ -3181,15 +3179,13 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 				OpenScopeCount.fetch_sub(1, std::memory_order_relaxed);
 			}
 		});
-	FAssetCompilingManager::Get().ProcessAsyncTasks(true);
-	FAssetCompilingManager::Get().OnPackageScopeEvent().Remove(EventHandle);
 	// Validate that we don't have any open scopes left after exiting
 	check(OpenScopeCount.load(std::memory_order_relaxed) == 0);
 
 	if (LastCookableObjectTickTime + TickCookableObjectsFrameTime <= CurrentTime)
 	{
 		UE_SCOPED_COOKTIMER(TickCookableObjects);
-		FTickableCookObject::TickObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime),
+		CookOnTheFlyServer.Host.TickCookObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime),
 			false /* bTickComplete */);
 		LastCookableObjectTickTime = CurrentTime;
 	}

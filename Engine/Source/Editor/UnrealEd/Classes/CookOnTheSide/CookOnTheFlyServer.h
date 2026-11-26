@@ -42,6 +42,7 @@ class ITargetPlatform;
 enum class EPackageWriterResult : uint8;
 enum class ODSCRecompileCommand;
 namespace UE::Cook { class ICookArtifactView; }
+namespace UE::Cook { class ICookHost; }
 namespace UE::LinkerLoad { enum class EImportBehavior : uint8; }
 namespace UE::PackageStoreWriter { struct FCommitEventArgs; }
 struct FBeginCookContext;
@@ -254,9 +255,10 @@ class UCookOnTheFlyServer : public UE::Cook::ICookInfo,
 	public UE::PackageWriter::Private::ICookerInterface
 {
 public:
-	UNREALED_API UCookOnTheFlyServer();
+	UNREALED_API explicit UCookOnTheFlyServer(UE::Cook::ICookHost& InHost);
 
 private:
+	UE::Cook::ICookHost& Host;
 
 	using FPollFunction = TUniqueFunction<void(UE::Cook::FTickStackData&)>;
 	/**

@@ -11,6 +11,7 @@
 #include "AutoRTFM.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Cooker/CookImportsChecker.h"
+#include "Cooker/EditorCookHost.h"
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookTypes.h"
 #include "CookerSettings.h"
@@ -101,7 +102,8 @@ UCookCommandlet::UCookCommandlet( const FObjectInitializer& ObjectInitializer )
 
 bool UCookCommandlet::CookOnTheFly( FGuid InstanceId, int32 Port, int32 Timeout, bool bForceClose, const TArray<ITargetPlatform*>& TargetPlatforms)
 {
-	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>();
+	UE::Cook::FEditorCookHost Host;
+	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>(Host);
 
 	UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
 	ECookInitializationFlags LegacyIterativeFlags = ECookInitializationFlags::LegacyIterative;
@@ -303,7 +305,8 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(CookByTheBook, CookChannel);
 #endif // OUTPUT_COOKTIMING
 
-	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>();
+	UE::Cook::FEditorCookHost Host;
+	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>(Host);
 
 	UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
@@ -627,7 +630,8 @@ bool UCookCommandlet::CookAsCookWorker()
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(CookAsCookWorker, CookChannel);
 #endif // OUTPUT_COOKTIMING
 
-	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>();
+	UE::Cook::FEditorCookHost Host;
+	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>(Host);
 
 	if (!CookOnTheFlyServer->TryInitializeCookWorker())
 	{
