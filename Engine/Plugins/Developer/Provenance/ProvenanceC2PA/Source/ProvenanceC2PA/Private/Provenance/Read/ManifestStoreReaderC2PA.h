@@ -33,8 +33,6 @@ public:
 	virtual bool IsUnrealGeneratedManifest(int32 InIndex) const override;
 	virtual const AssetProvenance::IGenericManifestReader* GetGenericManifestReader(int32 InIndex) const override;
 	virtual const AssetProvenance::IUnrealManifestReader* GetUnrealManifestReader(int32 InIndex) const override;
-	virtual int32 GetIngredientManifestIndex(int32 InManifestIndex, int32 InActionIndex, int32 InIngredientIndex) const override;
-	virtual TOptional<AssetProvenance::FManifestThumbnail> ReadManifestThumbnail(int32 InIndex) const override;
 	//~ End IProvenanceReader Interface
 
 protected:

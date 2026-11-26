@@ -2,8 +2,6 @@
 
 #include "Provenance/Read/ReadManifestsC2PA.h"
 
-#include "Templates/UnrealTemplate.h"
-
 #if WITH_C2PA
 
 #include "C2pa/KeyConstantsC2PA.h"
@@ -14,6 +12,7 @@
 #include "Dom/JsonValue.h"
 #include "LogProvenanceC2PA.h"
 #include "Provenance/Store/ManifestStoreSourceC2PA.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::ProvenanceC2PA::ReadManifestsDetail
 {
@@ -49,36 +48,6 @@ static int32 FindActiveManifestIndex(const FJsonObject& InStore, const TArray<FS
 
 	return Index;
 }
-
-/** @return For each action of InReader, the label of the manifest each ingredient carries, in GetIngredients order. */
-static TArray<TArray<FString>> ReadIngredientManifestLabels(const FGenericManifestJsonReaderC2PA& InReader)
-{
-	const int32 NumActions = InReader.NumActions();
-
-	TArray<TArray<FString>> PerAction;
-	PerAction.Reserve(NumActions);
-	for (int32 ActionIndex = 0; ActionIndex < NumActions; ++ActionIndex)
-	{
-		PerAction.Add(InReader.GetIngredientManifestLabels(ActionIndex));
-	}
-
-	return PerAction;
-}
-
-/** @return The claim thumbnail the manifest JSON names, or an empty reference if it names none. */
-static FThumbnailRefC2PA ReadThumbnailRef(const FJsonObject& InManifest)
-{
-	FThumbnailRefC2PA Ref;
-
-	const TSharedPtr<FJsonObject>* Thumbnail = nullptr;
-	if (InManifest.TryGetObjectField(TEXT("thumbnail"), Thumbnail) && Thumbnail && *Thumbnail)
-	{
-		(*Thumbnail)->TryGetStringField(TEXT("format"), Ref.MimeType);
-		(*Thumbnail)->TryGetStringField(TEXT("identifier"), Ref.Identifier);
-	}
-
-	return Ref;
-}
 }
 
 namespace UE::ProvenanceC2PA::ReadManifests
@@ -92,21 +61,13 @@ FReadManifestsC2PA BuildManifests(TSharedPtr<FJsonObject> InStore, const FManife
 		return Built;
 	}
 
-	const TSharedRef<const FManifestStoreSourceC2PA> Source = MakeShared<FManifestStoreSourceC2PA>(InSource);
-
 	const TArray<WorkingStoreJsonUtils::FStoreManifestC2PA> AllManifests = WorkingStoreJsonUtils::FindAllManifests(*Built.Store);
 	Built.GenericReaders.Reserve(AllManifests.Num());
 	Built.UnrealReaders.Reserve(AllManifests.Num());
 	Built.Labels.Reserve(AllManifests.Num());
-	Built.ParentLabels.Reserve(AllManifests.Num());
-	Built.IngredientManifestLabels.Reserve(AllManifests.Num());
-	Built.Sources.Reserve(AllManifests.Num());
-	Built.ThumbnailRefs.Reserve(AllManifests.Num());
 	for (const WorkingStoreJsonUtils::FStoreManifestC2PA& StoreManifest : AllManifests)
 	{
-		TUniquePtr<FGenericManifestJsonReaderC2PA> GenericReader = MakeUnique<FGenericManifestJsonReaderC2PA>(StoreManifest.Manifest);
-		Built.IngredientManifestLabels.Add(ReadManifestsDetail::ReadIngredientManifestLabels(*GenericReader));
-		Built.GenericReaders.Add(MoveTemp(GenericReader));
+		Built.GenericReaders.Add(MakeUnique<FGenericManifestJsonReaderC2PA>(StoreManifest.Manifest));
 
 		// Decided once here rather than asked of every call, and decided by the claim generator: a manifest naming Unreal
 		// as what produced it is the only one whose conventions the Unreal reader can rely on.
@@ -115,16 +76,31 @@ FReadManifestsC2PA BuildManifests(TSharedPtr<FJsonObject> InStore, const FManife
 			: nullptr);
 
 		Built.Labels.Add(StoreManifest.Label);
-		Built.ParentLabels.Add(ReadManifests::FindParentManifestLabel(*StoreManifest.Manifest));
-		Built.Sources.Add(Source);
-		Built.ThumbnailRefs.Add(ReadManifestsDetail::ReadThumbnailRef(*StoreManifest.Manifest));
 	}
 
 	// After the labels, so that the indices they produce address the list that now exists.
-	ResolveParentIndices(Built);
+	Built.ParentIndices.Reserve(AllManifests.Num());
+	for (const WorkingStoreJsonUtils::FStoreManifestC2PA& StoreManifest : AllManifests)
+	{
+		const FString ParentLabel = ReadManifests::FindParentManifestLabel(*StoreManifest.Manifest);
+		Built.ParentIndices.Add(ReadManifests::FindManifestIndex(Built.Labels, ParentLabel));
+	}
 
 	Built.ActiveIndex = ReadManifestsDetail::FindActiveManifestIndex(*Built.Store, Built.Labels);
 	return Built;
+}
+
+int32 FindManifestIndex(const TArray<FString>& InLabels, const FString& InLabel)
+{
+	if (InLabel.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
+	return InLabels.IndexOfByPredicate([&InLabel](const FString& InCandidate)
+	{
+		return InCandidate.Equals(InLabel, ESearchCase::CaseSensitive);
+	});
 }
 
 FString FindParentManifestLabel(const FJsonObject& InManifest)
@@ -157,100 +133,3 @@ FString FindParentManifestLabel(const FJsonObject& InManifest)
 }
 
 #endif // WITH_C2PA
-
-namespace UE::ProvenanceC2PA::ReadManifests
-{
-int32 FindManifestIndex(const TArray<FString>& InLabels, const FString& InLabel)
-{
-	if (InLabel.IsEmpty())
-	{
-		return INDEX_NONE;
-	}
-
-	return InLabels.IndexOfByPredicate([&InLabel](const FString& InCandidate)
-	{
-		return InCandidate.Equals(InLabel, ESearchCase::CaseSensitive);
-	});
-}
-
-void AddUnstoredManifest(
-	FReadManifestsC2PA& InOutManifests,
-	TUniquePtr<AssetProvenance::IGenericManifestReader> InGenericReader,
-	TUniquePtr<AssetProvenance::IUnrealManifestReader> InUnrealReader,
-	FString InParentLabel,
-	TArray<TArray<FString>> InIngredientManifestLabels
-	)
-{
-	InOutManifests.GenericReaders.Add(MoveTemp(InGenericReader));
-	InOutManifests.UnrealReaders.Add(MoveTemp(InUnrealReader));
-	InOutManifests.Labels.Add(FString());
-	InOutManifests.ParentIndices.Add(INDEX_NONE);
-	InOutManifests.ParentLabels.Add(MoveTemp(InParentLabel));
-	InOutManifests.IngredientManifestLabels.Add(MoveTemp(InIngredientManifestLabels));
-	InOutManifests.Sources.Add(nullptr);
-	InOutManifests.ThumbnailRefs.Add(FThumbnailRefC2PA());
-}
-
-void RemoveManifestAt(FReadManifestsC2PA& InOutManifests, int32 InIndex)
-{
-	if (!InOutManifests.Labels.IsValidIndex(InIndex))
-	{
-		return;
-	}
-
-	InOutManifests.GenericReaders.RemoveAt(InIndex);
-	InOutManifests.UnrealReaders.RemoveAt(InIndex);
-	InOutManifests.Labels.RemoveAt(InIndex);
-	InOutManifests.ParentIndices.RemoveAt(InIndex);
-	InOutManifests.ParentLabels.RemoveAt(InIndex);
-	InOutManifests.IngredientManifestLabels.RemoveAt(InIndex);
-	InOutManifests.Sources.RemoveAt(InIndex);
-	InOutManifests.ThumbnailRefs.RemoveAt(InIndex);
-	InOutManifests.ThumbnailCache.Reset();
-
-	if (InOutManifests.ActiveIndex == InIndex)
-	{
-		InOutManifests.ActiveIndex = INDEX_NONE;
-	}
-	else if (InOutManifests.ActiveIndex > InIndex)
-	{
-		--InOutManifests.ActiveIndex;
-	}
-}
-
-void AppendNewManifests(FReadManifestsC2PA& InOutTarget, FReadManifestsC2PA&& InOutSource)
-{
-	for (int32 Index = 0; Index < InOutSource.Labels.Num(); ++Index)
-	{
-		const FString& Label = InOutSource.Labels[Index];
-		if (!Label.IsEmpty() && FindManifestIndex(InOutTarget.Labels, Label) != INDEX_NONE)
-		{
-			continue;
-		}
-
-		InOutTarget.GenericReaders.Add(MoveTemp(InOutSource.GenericReaders[Index]));
-		InOutTarget.UnrealReaders.Add(MoveTemp(InOutSource.UnrealReaders[Index]));
-		InOutTarget.Labels.Add(InOutSource.Labels[Index]);
-		InOutTarget.ParentIndices.Add(INDEX_NONE);
-		InOutTarget.ParentLabels.Add(MoveTemp(InOutSource.ParentLabels[Index]));
-		InOutTarget.IngredientManifestLabels.Add(MoveTemp(InOutSource.IngredientManifestLabels[Index]));
-		InOutTarget.Sources.Add(MoveTemp(InOutSource.Sources[Index]));
-		InOutTarget.ThumbnailRefs.Add(MoveTemp(InOutSource.ThumbnailRefs[Index]));
-	}
-
-	// Before InOutSource is reset: the entries moved above read from these bytes.
-	InOutTarget.OwnedBytes.Append(MoveTemp(InOutSource.OwnedBytes));
-	InOutTarget.ThumbnailCache.Reset();
-
-	InOutSource = FReadManifestsC2PA();
-}
-
-void ResolveParentIndices(FReadManifestsC2PA& InOutManifests)
-{
-	InOutManifests.ParentIndices.Reset(InOutManifests.ParentLabels.Num());
-	for (const FString& ParentLabel : InOutManifests.ParentLabels)
-	{
-		InOutManifests.ParentIndices.Add(FindManifestIndex(InOutManifests.Labels, ParentLabel));
-	}
-}
-}

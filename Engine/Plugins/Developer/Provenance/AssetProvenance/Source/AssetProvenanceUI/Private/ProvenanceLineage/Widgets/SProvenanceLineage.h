@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "Containers/Array.h"
-#include "Containers/ArrayView.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -11,40 +9,21 @@
 namespace UE::AssetProvenanceUI
 {
 class FProvenanceLineageViewModel;
-class FProvenanceNavigationViewModel;
-struct FLineageManifestItem;
 
-/**
- * Displays one lineage: a manifest and the manifests on its parent chain, newest first, as they were when this was
- * built. The newest manifest starts expanded.
- */
+/** Displays an asset's lineage: the manifests on its parent chain, newest first. */
 class SProvenanceLineage : public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SProvenanceLineage)
-		: _IsIngredient(false)
-		{}
-		/** Whether the lineage is an ingredient's rather than the viewed asset's own. */
-		SLATE_ARGUMENT(bool, IsIngredient)
+	SLATE_BEGIN_ARGS(SProvenanceLineage) {}
 	SLATE_END_ARGS()
 
-	/** @param InRootManifestIndex The newest manifest of the lineage, as an index into the viewer's reader. */
-	void Construct(
-		const FArguments& InArgs,
-		const TSharedRef<FProvenanceLineageViewModel>& InViewModel,
-		const TSharedRef<FProvenanceNavigationViewModel>& InNavigationViewModel,
-		int32 InRootManifestIndex
-		);
+	void Construct(const FArguments& InArgs, const TSharedRef<FProvenanceLineageViewModel>& InViewModel);
 
 private:
 
-	TSharedRef<SWidget> MakeHeader(TConstArrayView<FLineageManifestItem> InManifests, bool bInIsIngredient) const;
+	TSharedPtr<FProvenanceLineageViewModel> ViewModel;
 
-	TSharedRef<SWidget> MakeManifestList(
-		TConstArrayView<FLineageManifestItem> InManifests,
-		const TSharedRef<FProvenanceLineageViewModel>& InViewModel,
-		const TSharedRef<FProvenanceNavigationViewModel>& InNavigationViewModel
-		) const;
+	TSharedRef<SWidget> MakeManifestList() const;
 };
 }

@@ -9,30 +9,6 @@
 
 namespace UE::ProvenanceC2PA
 {
-/** What an entry of FHistoryGenericReaderC2PA::GetIngredients stands for. */
-enum class EHistoryIngredientSlotKindC2PA : uint8
-{
-	/** The version the asset continues, named by the derived c2pa.opened. */
-	Parent,
-
-	/** The prompt of a generative action. */
-	Prompt,
-
-	/** An ingredient the history holds, named by FHistoryIngredientSlotC2PA::Id. */
-	Archived
-};
-
-/** One entry of FHistoryGenericReaderC2PA::GetIngredients. */
-struct FHistoryIngredientSlotC2PA
-{
-	EHistoryIngredientSlotKindC2PA Kind = EHistoryIngredientSlotKindC2PA::Archived;
-
-	/** The FArchivedIngredient::ID it names. Empty unless Kind is Archived. */
-	FString Id;
-
-	AssetProvenance::EIngredientRelationship Relationship = AssetProvenance::EIngredientRelationship::Other;
-};
-
 /**
  * Answers what the specification defines about the manifest an asset is still recording, straight out of the history.
  *
@@ -66,9 +42,6 @@ public:
 	virtual TOptional<AssetProvenance::EPlacedSourceType> GetPlacedSourceType(int32 InIndex) const override;
 	virtual TArray<AssetProvenance::FAIUsageDisclosure> GetAIUsageDisclosures() const override;
 	//~ End IGenericManifestReader Interface
-
-	/** @return What each entry GetIngredients(InIndex) reports stands for, in the same order. */
-	TArray<FHistoryIngredientSlotC2PA> GetIngredientSlots(int32 InIndex) const;
 
 private:
 

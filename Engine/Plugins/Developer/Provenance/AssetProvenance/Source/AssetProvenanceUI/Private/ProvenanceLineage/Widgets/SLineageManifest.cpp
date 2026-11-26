@@ -3,7 +3,7 @@
 #include "ProvenanceLineage/Widgets/SLineageManifest.h"
 
 #include "Internationalization/Internationalization.h"
-#include "ProvenanceLineage/ViewModels/LineageManifestItem.h"
+#include "ProvenanceLineage/ViewModels/ProvenanceLineageViewModel.h"
 #include "ProvenanceLineage/Widgets/SLineageAction.h"
 #include "ProvenanceLineage/Widgets/Utils/SRelativeTime.h"
 #include "ProvenanceLineage/Widgets/Utils/SSectionHeader.h"
@@ -19,38 +19,34 @@
 
 namespace UE::AssetProvenanceUI
 {
-void SLineageManifest::Construct(
-	const FArguments& InArgs,
-	const FLineageManifestItem& InManifest,
-	const TSharedRef<FProvenanceLineageViewModel>& InViewModel,
-	const TSharedRef<FProvenanceNavigationViewModel>& InNavigationViewModel
-	)
+void SLineageManifest::Construct(const FArguments& InArgs, const TSharedRef<FProvenanceLineageViewModel>& InViewModel, int32 InManifestIndex)
 {
 	ViewModel = InViewModel;
-	NavigationViewModel = InNavigationViewModel;
+	ManifestIndex = InManifestIndex;
 
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
 
 	ChildSlot
 	[
 		SNew(SExpandableArea)
-		.InitiallyCollapsed(!InArgs._InitiallyExpanded)
+		.InitiallyCollapsed(true)
 		.HeaderPadding(Style.GetMargin("ProvenanceLineage.Manifest.HeaderPadding"))
 		.Padding(Style.GetMargin("ProvenanceLineage.Manifest.BodyPadding"))
 		.HeaderContent()
 		[
-			MakeHeader(InManifest)
+			MakeHeader()
 		]
 		.BodyContent()
 		[
-			MakeBody(InManifest)
+			MakeBody()
 		]
 	];
 }
 
-TSharedRef<SWidget> SLineageManifest::MakeHeader(const FLineageManifestItem& Manifest) const
+TSharedRef<SWidget> SLineageManifest::MakeHeader() const
 {
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
+	const FLineageManifestItem& Manifest = ViewModel->GetManifests()[ManifestIndex];
 	const FText Label = Manifest.Title.IsSet()
 		? FText::Format(LOCTEXT("ManifestWithTitle", "{0} \u00B7 {1}"), Manifest.Name, *Manifest.Title)
 		: Manifest.Name;
@@ -85,14 +81,14 @@ TSharedRef<SWidget> SLineageManifest::MakeHeader(const FLineageManifestItem& Man
 		];
 }
 
-TSharedRef<SWidget> SLineageManifest::MakeBody(const FLineageManifestItem& Manifest) const
+TSharedRef<SWidget> SLineageManifest::MakeBody() const
 {
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
-	const TConstArrayView<FLineageActionItem> Actions = Manifest.Actions;
+	const TConstArrayView<FLineageActionItem> Actions = ViewModel->GetActions(ManifestIndex);
 	const FText Subtitle = FText::Format(LOCTEXT("ActionsSubtitle", "{0} {0}|plural(one=action,other=actions) contained"), Actions.Num());
 
 	const TSharedRef<SVerticalBox> ActionList = SNew(SVerticalBox);
-	if (Manifest.bIsUnsigned)
+	if (ViewModel->GetManifests()[ManifestIndex].bIsUnsigned)
 	{
 		ActionList->AddSlot()
 		.AutoHeight()
@@ -134,7 +130,7 @@ TSharedRef<SWidget> SLineageManifest::MakeBody(const FLineageManifestItem& Manif
 		.AutoHeight()
 		.Padding(Style.GetMargin("ProvenanceLineage.Manifest.ActionPadding"))
 		[
-			SNew(SLineageAction, Action, ViewModel.ToSharedRef(), NavigationViewModel.ToSharedRef())
+			SNew(SLineageAction, Action)
 		];
 	}
 

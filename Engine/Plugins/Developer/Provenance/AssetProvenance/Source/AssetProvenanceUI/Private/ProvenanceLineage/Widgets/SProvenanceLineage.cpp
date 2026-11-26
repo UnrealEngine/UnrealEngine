@@ -3,7 +3,6 @@
 #include "ProvenanceLineage/Widgets/SProvenanceLineage.h"
 
 #include "Internationalization/Internationalization.h"
-#include "ProvenanceLineage/ViewModels/LineageManifestItem.h"
 #include "ProvenanceLineage/ViewModels/ProvenanceLineageViewModel.h"
 #include "ProvenanceLineage/Widgets/SLineageManifest.h"
 #include "ProvenanceLineage/Widgets/Utils/SSectionHeader.h"
@@ -17,15 +16,14 @@
 
 namespace UE::AssetProvenanceUI
 {
-void SProvenanceLineage::Construct(
-	const FArguments& InArgs,
-	const TSharedRef<FProvenanceLineageViewModel>& InViewModel,
-	const TSharedRef<FProvenanceNavigationViewModel>& InNavigationViewModel,
-	int32 InRootManifestIndex
-	)
+void SProvenanceLineage::Construct(const FArguments& InArgs, const TSharedRef<FProvenanceLineageViewModel>& InViewModel)
 {
+	ViewModel = InViewModel;
+
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
-	const TArray<FLineageManifestItem> Manifests = InViewModel->BuildLineage(InRootManifestIndex);
+	const FText Subtitle = FText::Format(
+		LOCTEXT("LineageSubtitle", "{0} {0}|plural(one=manifest,other=manifests) make up this asset's lineage"), ViewModel->GetManifests().Num()
+		);
 
 	ChildSlot
 	[
@@ -38,47 +36,25 @@ void SProvenanceLineage::Construct(
 			+ SScrollBox::Slot()
 			.Padding(Style.GetMargin("ProvenanceLineage.HeaderPadding"))
 			[
-				MakeHeader(Manifests, InArgs._IsIngredient)
+				SNew(SSectionHeader)
+				.Title(LOCTEXT("LineageTitle", "Lineage"))
+				.Subtitle(Subtitle)
+				.TitleFont(Style.GetFontStyle("ProvenanceLineage.HeaderFont"))
 			]
 
 			+ SScrollBox::Slot()
 			[
-				MakeManifestList(Manifests, InViewModel, InNavigationViewModel)
+				MakeManifestList()
 			]
 		]
 	];
 }
 
-TSharedRef<SWidget> SProvenanceLineage::MakeHeader(TConstArrayView<FLineageManifestItem> InManifests, bool bInIsIngredient) const
-{
-	// The newest manifest comes first, and it is the one the lineage is of.
-	const bool bHasTitle = !InManifests.IsEmpty() && InManifests[0].Title.IsSet();
-	const FText Title = bHasTitle
-		? FText::Format(LOCTEXT("LineageOfTitle", "Lineage of {0}"), *InManifests[0].Title)
-		: LOCTEXT("LineageTitle", "Lineage");
-
-	const FText Subtitle = bInIsIngredient
-		? FText::Format(
-			LOCTEXT("IngredientLineageSubtitle", "{0} {0}|plural(one=manifest,other=manifests) make up this ingredient's lineage"),
-			InManifests.Num())
-		: FText::Format(
-			LOCTEXT("LineageSubtitle", "{0} {0}|plural(one=manifest,other=manifests) make up this asset's lineage"),
-			InManifests.Num());
-
-	return SNew(SSectionHeader)
-		.Title(Title)
-		.Subtitle(Subtitle)
-		.TitleFont(FProvenanceStyle::Get().GetFontStyle("ProvenanceLineage.HeaderFont"));
-}
-
-TSharedRef<SWidget> SProvenanceLineage::MakeManifestList(
-	TConstArrayView<FLineageManifestItem> InManifests,
-	const TSharedRef<FProvenanceLineageViewModel>& InViewModel,
-	const TSharedRef<FProvenanceNavigationViewModel>& InNavigationViewModel
-	) const
+TSharedRef<SWidget> SProvenanceLineage::MakeManifestList() const
 {
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
-	if (InManifests.IsEmpty())
+	const int32 NumManifests = ViewModel->GetManifests().Num();
+	if (NumManifests == 0)
 	{
 		return SNew(STextBlock)
 			.Text(LOCTEXT("NoProvenance", "No provenance recorded."))
@@ -86,14 +62,13 @@ TSharedRef<SWidget> SProvenanceLineage::MakeManifestList(
 	}
 
 	const TSharedRef<SVerticalBox> ManifestList = SNew(SVerticalBox);
-	for (int32 Position = 0; Position < InManifests.Num(); ++Position)
+	for (int32 ManifestIndex = 0; ManifestIndex < NumManifests; ++ManifestIndex)
 	{
 		ManifestList->AddSlot()
 		.AutoHeight()
 		.Padding(Style.GetMargin("ProvenanceLineage.ManifestPadding"))
 		[
-			SNew(SLineageManifest, InManifests[Position], InViewModel, InNavigationViewModel)
-			.InitiallyExpanded(Position == 0)
+			SNew(SLineageManifest, ViewModel.ToSharedRef(), ManifestIndex)
 		];
 	}
 

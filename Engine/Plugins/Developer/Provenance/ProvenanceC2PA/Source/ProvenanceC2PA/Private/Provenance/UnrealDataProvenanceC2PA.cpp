@@ -593,7 +593,7 @@ FUnrealDataProvenanceC2PA::FUnrealDataProvenanceC2PA(
 	, EngineIdentitySettings(MoveTemp(InEngineIdentitySettings))
 	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
 	, SensitiveDataSettings(MoveTemp(InSensitiveDataSettings))
-	, ManifestReader(AssetData, EngineIdentitySettings, ThumbnailSettings)
+	, ManifestReader(AssetData, EngineIdentitySettings)
 	, UserActionBuilder(AssetData, ThumbnailSettings, CaptureFreshnessFlag)
 {
 	// Before the caller can reach the builder, so an upgrade is recorded ahead of whatever is recorded next rather than

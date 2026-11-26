@@ -4,8 +4,8 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
-#include "ProvenanceLineage/ProvenanceViewerApp.h"
-#include "ProvenanceLineage/Widgets/SProvenanceViewer.h"
+#include "ProvenanceLineage/ViewModels/ProvenanceLineageViewModel.h"
+#include "ProvenanceLineage/Widgets/SProvenanceLineage.h"
 #include "ProvenanceStyle.h"
 #include "Widgets/SWindow.h"
 
@@ -29,23 +29,18 @@ namespace UE::AssetProvenanceUI
 {
 void OpenProvenanceLineageWindow(TAttribute<const AssetProvenance::IProvenanceReader*> InReader, const FText& InTitle)
 {
-	const TSharedRef<SWidget> Content = MakeProvenanceLineageWidget(MoveTemp(InReader));
 	const TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(InTitle)
 		.ClientSize(FProvenanceStyle::Get().GetVector("ProvenanceLineage.WindowSize"))
 		[
-			Content
+			MakeProvenanceLineageWidget(MoveTemp(InReader))
 		];
-
 	ProvenanceViewerWidgetUtilsDetail::ShowWindow(Window);
-
-	// So Alt+Left and Alt+Right work before anything is clicked. Not SetWidgetToFocusOnActivate: that would reset focus on every reactivation.
-	FSlateApplication::Get().SetAllUserFocus(Content, EFocusCause::SetDirectly);
 }
 
 TSharedRef<SWidget> MakeProvenanceLineageWidget(TAttribute<const AssetProvenance::IProvenanceReader*> InReader)
 {
-	const TSharedRef<FProvenanceViewerApp> App = MakeShared<FProvenanceViewerApp>(InReader);
-	return SNew(SProvenanceViewer, App);
+	const TSharedRef<FProvenanceLineageViewModel> ViewModel = MakeShared<FProvenanceLineageViewModel>(MoveTemp(InReader));
+	return SNew(SProvenanceLineage, ViewModel);
 }
 }

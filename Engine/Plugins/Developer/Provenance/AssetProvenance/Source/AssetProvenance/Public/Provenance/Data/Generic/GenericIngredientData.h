@@ -28,8 +28,5 @@ struct FGenericIngredientData
 
 	/** Says more about the ingredient than its name does, for a person to read. Often empty. */
 	FString Description;
-
-	/** Whether the ingredient is the prompt handed to a generative model rather than content of its own. */
-	bool bIsPrompt = false;
 };
 }

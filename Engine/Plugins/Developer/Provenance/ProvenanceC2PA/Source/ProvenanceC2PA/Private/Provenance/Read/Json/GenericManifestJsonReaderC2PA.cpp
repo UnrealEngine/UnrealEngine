@@ -128,36 +128,12 @@ TArray<AssetProvenance::FGenericIngredientData> FGenericManifestJsonReaderC2PA::
 	TArray<AssetProvenance::FGenericIngredientData> Ingredients;
 	for (const TSharedPtr<FJsonObject>& Ingredient : ManifestReaderUtils::FindNamedIngredients(Manifest, Action, [](const FJsonObject&) { return true; }))
 	{
-		AssetProvenance::FGenericIngredientData& Data = Ingredients.Add_GetRef(IngredientMetaData::ReadGenericIngredientData(*Ingredient));
-		Data.bIsPrompt = IngredientMetaData::IsPromptIngredient(*Ingredient);
+		Ingredients.Add(IngredientMetaData::ReadGenericIngredientData(*Ingredient));
 	}
 
 	return Ingredients;
 #else
 	UE_LOGF(LogProvenanceC2PA, Verbose, "This build has no C2PA library, so what the action was performed on cannot be read.");
-	return {};
-#endif
-}
-
-TArray<FString> FGenericManifestJsonReaderC2PA::GetIngredientManifestLabels(int32 InIndex) const
-{
-#if WITH_C2PA
-	const TSharedPtr<FJsonObject> Action = GetActionCache().FindAction(InIndex);
-
-	// Must walk the same ingredients as GetIngredients, so that positions agree.
-	TArray<FString> Labels;
-	for (const TSharedPtr<FJsonObject>& Ingredient : ManifestReaderUtils::FindNamedIngredients(Manifest, Action, [](const FJsonObject&) { return true; }))
-	{
-		FString Label;
-		if (Ingredient)
-		{
-			Ingredient->TryGetStringField(TEXT("active_manifest"), Label);
-		}
-		Labels.Add(MoveTemp(Label));
-	}
-
-	return Labels;
-#else
 	return {};
 #endif
 }

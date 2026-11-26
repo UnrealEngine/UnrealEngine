@@ -49,9 +49,6 @@ public:
 	virtual TArray<AssetProvenance::FAIUsageDisclosure> GetAIUsageDisclosures() const override;
 	//~ End IGenericManifestReader Interface
 
-	/** @return The label of the manifest each ingredient of the action carries, in GetIngredients order. Empty where one carries none. */
-	TArray<FString> GetIngredientManifestLabels(int32 InIndex) const;
-
 private:
 
 	TSharedRef<FJsonObject> Manifest;
