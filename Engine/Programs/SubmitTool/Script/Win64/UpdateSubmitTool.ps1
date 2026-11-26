@@ -153,8 +153,12 @@ else
 Write-Host "Unzipping latest instance from $($zip) to $($folder)"
 try
 {
-    # Module-qualified: an Expand-Archive from another module takes different parameters.
-    Microsoft.PowerShell.Archive\Expand-Archive $zip -DestinationPath $folder -Force -ErrorAction Stop
+    # The copy that ships with this host, called through the module it came from. Started from
+    # anything but pwsh, Windows PowerShell keeps a PSModulePath inherited from a pwsh session as it
+    # is, so the module-qualified name finds pwsh's copy first; that one calls an ExtractToDirectory
+    # overload .NET Framework does not have. Another module's Expand-Archive takes other parameters.
+    $archive=Import-Module (Join-Path $PSHOME "Modules\Microsoft.PowerShell.Archive\Microsoft.PowerShell.Archive.psd1") -Force -PassThru -ErrorAction Stop
+    & $archive.ExportedCommands["Expand-Archive"] $zip -DestinationPath $folder -Force -ErrorAction Stop
 }
 catch
 {
