@@ -46,11 +46,6 @@ protected:
 	}
 };
 
-static int32 GetReportedMemberCount(const FTestPushModelFixture& Fixture)
-{
-	return Fixture.GetServer()->GetReplicationSystem()->GetReplicationSystemInternal()->GetPushModelValidationReportedMembers().Num();
-}
-
 static constexpr int32 GetExpectedEnsureCount(int32 ReportedMemberCount)
 {
 	return DO_ENSURE ? ReportedMemberCount : 0;
@@ -77,7 +72,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelFixture, ValidationDisabledDoesNotReplicateUnm
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 0);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 }
 
 static void RunUnmarkedPropertyIsReportedAndReplicatedTest(FTestPushModelFixture& Fixture)
@@ -97,7 +92,7 @@ static void RunUnmarkedPropertyIsReportedAndReplicatedTest(FTestPushModelFixture
 
 	UE_NET_ASSERT_TRUE(bWasQuantized);
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 1);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(Fixture), 1);
+	UE_NET_ASSERT_EQ(Fixture.GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -134,7 +129,7 @@ static void RunValidationStatsTest(FTestPushModelFixture& Fixture)
 	UE_NET_ASSERT_EQ(Stats.SkippedObjectCount, ObjectCount);
 	UE_NET_ASSERT_EQ(Stats.PushModelValidatedObjectCount, ObjectCount);
 	UE_NET_ASSERT_EQ(Stats.PushModelRepairedObjectCount, 1U);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(Fixture), 1);
+	UE_NET_ASSERT_EQ(Fixture.GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -153,7 +148,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, MarkedPropertyIsNotReported
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 2);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 
 	// Marking another member dirty must not hide an unmarked modification.
 	ServerObject->SetIntA(3);
@@ -162,7 +157,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, MarkedPropertyIsNotReported
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 3);
 	UE_NET_ASSERT_EQ(ClientObject->IntB, 3);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -179,7 +174,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, ObjectLevelDirtyDoesNotPrev
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 4);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -203,7 +198,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedPropertyIsReportedO
 
 	UE_NET_ASSERT_EQ(ClientObjectA->IntA, 1);
 	UE_NET_ASSERT_EQ(ClientObjectB->IntA, 2);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 
 	// Already reported members are still replicated.
@@ -211,14 +206,14 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedPropertyIsReportedO
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObjectA->IntA, 3);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 
 	ServerObjectA->IntB = 4;
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObjectA->IntB, 4);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 2);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 2);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(2));
 }
 
@@ -233,7 +228,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, InitialOnlyPropertyIsNotRep
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->InitialOnlyInt, 0);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
 }
 
@@ -253,7 +248,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedInitialOrOwnerPrope
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->InitialOrOwnerInt, 7);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -275,13 +270,13 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedPropertyOnPushBased
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 8);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 
 	ServerComponent->IntA = 8;
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientComponent->IntA, 8);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -297,13 +292,13 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedPropertyInMixedStat
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->NonPushInt, 1);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 
 	ServerObject->PushInt = 2;
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->PushInt, 2);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -320,14 +315,14 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedArrayPropertyIsRepo
 
 	UE_NET_ASSERT_EQ(ClientObject->IntArray.Num(), 2);
 	UE_NET_ASSERT_EQ(ClientObject->IntArray[1], 2);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 
 	ServerObject->IntArray[1] = 3;
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->IntArray[0], 1);
 	UE_NET_ASSERT_EQ(ClientObject->IntArray[1], 3);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -345,13 +340,13 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedStaticArrayElements
 
 	UE_NET_ASSERT_EQ(ClientObject->StaticArray[0], static_cast<int8>(5));
 	UE_NET_ASSERT_EQ(ClientObject->StaticArray[2], static_cast<int8>(6));
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 
 	ServerObject->StaticArray[3] = static_cast<int8>(9);
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->StaticArray[3], static_cast<int8>(9));
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 2);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 2);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(2));
 }
 
@@ -367,7 +362,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedStructMemberIsRepor
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->StructA.IntValue, 5);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -387,7 +382,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedObjectReferenceIsRe
 	UpdateAndSend();
 
 	UE_NET_ASSERT_TRUE(ClientObject->RawObjectRef == ClientReferencedObject);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -405,7 +400,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnchangedNaNPropertyIsNotRe
 
 	UpdateAndSend();
 
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
 }
 
@@ -423,13 +418,13 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, DisabledCustomConditionIsNo
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->CustomInt, 0);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 
 	ServerObject->SetCustomIntConditionActive(true);
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->CustomInt, 5);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
 }
 
@@ -455,7 +450,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, GarbageCollectedReferenceOn
 
 	UpdateAndSend();
 
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
 }
 
@@ -476,7 +471,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, GarbageCollectedReferenceOn
 	ServerComponent->ModifyIntA();
 	UpdateAndSend();
 
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
 }
 
@@ -502,7 +497,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, GarbageCollectedReferenceOn
 	UpdateAndSend();
 
 	UE_NET_ASSERT_TRUE(ClientObject->RawObjectRef == nullptr);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
 }
 
@@ -529,7 +524,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, UnmarkedPropertyIsReportedA
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 12);
 	UE_NET_ASSERT_TRUE(ClientObject->RawObjectRef == nullptr);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -545,7 +540,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationNoPerPropertyDirtyTrackingFixture, U
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 9);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 
 	// Dirty objects are fully polled without per property dirty tracking.
 	ServerObject->SetIntA(10);
@@ -554,7 +549,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationNoPerPropertyDirtyTrackingFixture, U
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 10);
 	UE_NET_ASSERT_EQ(ClientObject->IntB, 10);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -576,7 +571,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationNoPerPropertyDirtyTrackingFixture, U
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientComponent->IntA, 8);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -595,13 +590,13 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationFixture, DormantObjectIsValidatedWhe
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 0);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 0);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 0);
 
 	GetServer()->GetReplicationBridge()->NetFlushDormantObject(ServerObject->NetRefHandle);
 	UpdateAndSend();
 
 	UE_NET_ASSERT_EQ(ClientObject->IntA, 11);
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 1);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
 }
 
@@ -647,7 +642,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelValidationParallelFixture, UnmarkedPropertiesA
 
 	UE_NET_ASSERT_TRUE(UpdateAndSendUntilIdle());
 
-	UE_NET_ASSERT_EQ(GetReportedMemberCount(*this), 2);
+	UE_NET_ASSERT_EQ(GetPushModelValidationReportedMemberCount(), 2);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(2));
 
 	for (int32 ObjectIt = 0; ObjectIt < PushBasedObjectCount; ++ObjectIt)

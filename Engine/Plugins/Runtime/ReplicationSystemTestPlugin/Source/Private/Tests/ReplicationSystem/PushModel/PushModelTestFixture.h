@@ -6,6 +6,7 @@
 #include "NetworkAutomationTestMacros.h"
 #include "Tests/ReplicationSystem/ReplicationSystemServerClientTestFixture.h"
 #include "Tests/ReplicationSystem/PushModel/PushModelTestTypes.h"
+#include "Iris/IrisConfigInternal.h"
 #include "Iris/ReplicationState/PropertyReplicationState.h"
 #include "Iris/ReplicationSystem/Polling/ObjectPoller.h"
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
@@ -56,6 +57,10 @@ public:
 
 	/** Only valid between NetUpdate and PostSendUpdate. */
 	bool IsDirtyObjectToQuantize(const UObject* ServerObject) const;
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	int32 GetPushModelValidationReportedMemberCount() const;
+#endif
 
 	/**
 	 * Reads the polled value of a member from the fragment owned by FragmentOwner, which is either ServerObject or one of its components.
@@ -134,6 +139,33 @@ protected:
 
 /** Propagates polling of root objects to all of their subobjects, including clean push based ones. */
 class FTestPushModelFullSubObjectPropagationFixture : public FTestPushModelFixture
+{
+protected:
+	virtual void ConfigureBeforeServerCreation() override;
+};
+
+/** Forces the slot dirty tracker and its multi-owner push model, so that these tests keep covering them if the defaults change. */
+class FTestPushModelSlotDirtyTrackerFixture : public FTestPushModelFixture
+{
+protected:
+	virtual void ConfigureBeforeServerCreation() override;
+};
+
+class FTestPushModelSlotDirtyTrackerParallelFixture : public FTestPushModelSlotDirtyTrackerFixture
+{
+protected:
+	virtual void ConfigureBeforeServerCreation() override;
+};
+
+/** Collects push model dirtiness through the FGlobalDirtyNetObjectTracker map instead of the default slot dirty tracker. */
+class FTestPushModelGlobalDirtyTrackerFixture : public FTestPushModelFixture
+{
+protected:
+	virtual void ConfigureBeforeServerCreation() override;
+};
+
+/** Uses the slot dirty tracker, but objects whose push based state has several owners poll all their state. */
+class FTestPushModelNoMultiOwnerPushModelFixture : public FTestPushModelFixture
 {
 protected:
 	virtual void ConfigureBeforeServerCreation() override;

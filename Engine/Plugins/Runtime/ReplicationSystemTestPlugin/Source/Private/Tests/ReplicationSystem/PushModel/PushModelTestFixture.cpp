@@ -117,6 +117,13 @@ bool FTestPushModelFixture::IsDirtyObjectToQuantize(const UObject* ServerObject)
 	return GetNetRefHandleManager().GetDirtyObjectsToQuantize().GetBit(GetInternalIndex(ServerObject));
 }
 
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+int32 FTestPushModelFixture::GetPushModelValidationReportedMemberCount() const
+{
+	return Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetPushModelValidationReportedMembers().Num();
+}
+#endif
+
 bool FTestPushModelFixture::FindPolledMember(const UObject* ServerObject, const UObject* FragmentOwner, const TCHAR* MemberName, const FPropertyReplicationState*& OutState, uint32& OutMemberIndex) const
 {
 	const FNetRefHandle Handle = GetHandle(ServerObject);
@@ -226,6 +233,29 @@ void FTestPushModelParallelNoPreFilterFixture::ConfigureBeforeServerCreation()
 void FTestPushModelFullSubObjectPropagationFixture::ConfigureBeforeServerCreation()
 {
 	SetConsoleVariable(TEXT("net.Iris.Poll.SkipPushBasedSubObjectPropagation"), TEXT("0"));
+}
+
+void FTestPushModelSlotDirtyTrackerFixture::ConfigureBeforeServerCreation()
+{
+	SetConsoleVariable(TEXT("net.Iris.UseSlotDirtyTracker"), TEXT("1"));
+	SetConsoleVariable(TEXT("net.Iris.SlotDirtyTracker.UseMultiOwnerPushModel"), TEXT("1"));
+}
+
+void FTestPushModelSlotDirtyTrackerParallelFixture::ConfigureBeforeServerCreation()
+{
+	FTestPushModelSlotDirtyTrackerFixture::ConfigureBeforeServerCreation();
+	ServerParamsOverride.bAllowParallelTasks = true;
+}
+
+void FTestPushModelGlobalDirtyTrackerFixture::ConfigureBeforeServerCreation()
+{
+	SetConsoleVariable(TEXT("net.Iris.UseSlotDirtyTracker"), TEXT("0"));
+}
+
+void FTestPushModelNoMultiOwnerPushModelFixture::ConfigureBeforeServerCreation()
+{
+	SetConsoleVariable(TEXT("net.Iris.UseSlotDirtyTracker"), TEXT("1"));
+	SetConsoleVariable(TEXT("net.Iris.SlotDirtyTracker.UseMultiOwnerPushModel"), TEXT("0"));
 }
 
 FGarbageEliminationScope::FGarbageEliminationScope()

@@ -93,7 +93,7 @@ UE_NET_TEST(FTestTypedReplicationState, ValidateState)
 	// so test by casting as it always should be the first member
 	const UE::Net::FReplicationStateHeader& Header = UE::Net::Private::GetReplicationStateHeader(reinterpret_cast<uint8*>(&State), State.GetReplicationStateDescriptor());
 
-	UE_NET_ASSERT_EQ(FReplicationStateHeaderAccessor::GetNetHandleId(Header), 0ULL);
+	UE_NET_ASSERT_EQ(FReplicationStateHeaderAccessor::GetBoundId(Header), 0ULL);
 	UE_NET_ASSERT_FALSE(FReplicationStateHeaderAccessor::GetIsInitStateDirty(Header));
 	UE_NET_ASSERT_FALSE(FReplicationStateHeaderAccessor::GetIsStateDirty(Header));
 

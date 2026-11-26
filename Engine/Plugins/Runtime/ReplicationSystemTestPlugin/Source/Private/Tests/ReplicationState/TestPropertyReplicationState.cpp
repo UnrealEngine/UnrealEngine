@@ -259,7 +259,7 @@ UE_NET_TEST_FIXTURE(FTestPropertyReplicationStateContext, PropertyReplicationSta
 
 	// Fake that we are bound
 	const FNetHandle NetHandle = GenerateNetHandle();
-	FReplicationStateHeaderAccessor::SetNetHandleId(GetReplicationStateHeader(BoundState.GetStateBuffer(), Descriptor), NetHandle);
+	FReplicationStateHeaderAccessor::SetBoundId(GetReplicationStateHeader(BoundState.GetStateBuffer(), Descriptor), NetHandle.GetId());
 
 	// Create other state
 	FPropertyReplicationState OtherState(Descriptor);
@@ -273,8 +273,8 @@ UE_NET_TEST_FIXTURE(FTestPropertyReplicationStateContext, PropertyReplicationSta
 	// Assign to the bound state, this should result in all states being dirty
 	BoundState = OtherState;
 
-	// Verify that we did not overwrite the NetHandle
-	UE_NET_ASSERT_EQ(Private::FReplicationStateHeaderAccessor::GetNetHandleId(GetReplicationStateHeader(BoundState.GetStateBuffer(), Descriptor)), NetHandle.GetId());
+	// Verify that we did not overwrite the bound id
+	UE_NET_ASSERT_EQ(FReplicationStateHeaderAccessor::GetBoundId(GetReplicationStateHeader(BoundState.GetStateBuffer(), Descriptor)), NetHandle.GetId());
 
 	// check that original states are still dirty and that we also have dirtied the value that was modified in OtherState
 	UE_NET_ASSERT_TRUE(BoundState.IsDirty(0));
@@ -295,7 +295,7 @@ UE_NET_TEST_FIXTURE(FTestPropertyReplicationStateContext, PropertyReplicationSta
 
 	// Fake that we are bound
 	const FNetHandle NetHandle = GenerateNetHandle();
-	FReplicationStateHeaderAccessor::SetNetHandleId(GetReplicationStateHeader(BoundState.GetStateBuffer(), Descriptor), NetHandle);
+	FReplicationStateHeaderAccessor::SetBoundId(GetReplicationStateHeader(BoundState.GetStateBuffer(), Descriptor), NetHandle.GetId());
 
 	// Create other state
 	FPropertyReplicationState OtherState(Descriptor);
@@ -309,8 +309,8 @@ UE_NET_TEST_FIXTURE(FTestPropertyReplicationStateContext, PropertyReplicationSta
 	// copy the bound state, this should overwrite all local changes but not copy the internalindex
 	OtherState = BoundState;
 
-	// Verify that we did not overwrite the NetHandle
-	UE_NET_ASSERT_EQ(FReplicationStateHeaderAccessor::GetNetHandleId(GetReplicationStateHeader(OtherState.GetStateBuffer(), Descriptor)), 0ULL);
+	// Verify that we did not copy the bound id
+	UE_NET_ASSERT_EQ(FReplicationStateHeaderAccessor::GetBoundId(GetReplicationStateHeader(OtherState.GetStateBuffer(), Descriptor)), 0ULL);
 
 	// check that original states are still dirty and that we also have dirtied the value that was modified in OtherState
 	UE_NET_ASSERT_TRUE(OtherState.IsDirty(0));

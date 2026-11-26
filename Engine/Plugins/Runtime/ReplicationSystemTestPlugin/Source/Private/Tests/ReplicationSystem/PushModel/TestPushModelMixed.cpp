@@ -260,35 +260,38 @@ UE_NET_TEST_FIXTURE(FTestPushModelFixture, MixedStateObjectLevelMarkDirtyDoesNot
 	UE_NET_ASSERT_EQ(ClientObject->PushInt, 0);
 }
 
-UE_NET_TEST_FIXTURE(FTestPushModelFixture, MixedMultiOwnerInstanceFallsBackToPollingAllState)
+static void RunMixedMultiOwnerInstanceFallsBackToPollingAllStateTest(FTestPushModelFixture& Fixture)
 {
 	// Creating a multi owner instance protocol logs a warning.
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
 
-	UTestReplicatedIrisObject* RefTarget = Server->CreateObject(UTestReplicatedIrisObject::FComponents{});
-	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents{.ObjectReferenceComponentCount = 2});
-	UpdateAndSend();
+	UTestReplicatedIrisObject* RefTarget = Fixture.GetServer()->CreateObject(UTestReplicatedIrisObject::FComponents{});
+	UTestReplicatedIrisObject* ServerObject = Fixture.GetServer()->CreateObject(UTestReplicatedIrisObject::FComponents{.ObjectReferenceComponentCount = 2});
+	Fixture.UpdateAndSend();
 
-	const EReplicationInstanceProtocolTraits InstanceTraits = GetInstanceTraits(ServerObject);
+	const EReplicationInstanceProtocolTraits InstanceTraits = Fixture.GetInstanceTraits(ServerObject);
 	UE_NET_ASSERT_TRUE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance));
 	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness));
 	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness));
-	UE_NET_ASSERT_FALSE(IsPolledOnlyWhenDirty(ServerObject));
+	UE_NET_ASSERT_FALSE(Fixture.IsPolledOnlyWhenDirty(ServerObject));
 
-	UTestReplicatedIrisObject* ClientObject = GetClientObject<UTestReplicatedIrisObject>(ServerObject);
+	UTestReplicatedIrisObject* ClientObject = Fixture.GetClientObject<UTestReplicatedIrisObject>(ServerObject);
 	UE_NET_ASSERT_NE(ClientObject, nullptr);
 	UE_NET_ASSERT_EQ(ClientObject->ObjectReferenceComponents.Num(), 2);
 
-	UObject* ClientRefTarget = GetClientInstance(RefTarget);
+	UObject* ClientRefTarget = Fixture.GetClientInstance(RefTarget);
 	UE_NET_ASSERT_NE(ClientRefTarget, nullptr);
 
 	// Marking members of a multi owner instance is an error, so only unmarked writes are used.
 	ServerObject->ObjectReferenceComponents[0]->IntA = 1;
 	ServerObject->ObjectReferenceComponents[1]->RawObjectPtrRef = RefTarget;
-	UpdateAndSend();
+	Fixture.UpdateAndSend();
 	UE_NET_ASSERT_EQ(ClientObject->ObjectReferenceComponents[0]->IntA, 1);
 	UE_NET_ASSERT_TRUE(ClientObject->ObjectReferenceComponents[1]->RawObjectPtrRef.Get() == ClientRefTarget);
 }
+
+UE_NET_TEST_PUSHMODEL(FTestPushModelGlobalDirtyTrackerFixture, MixedMultiOwnerInstanceFallsBackToPollingAllState, RunMixedMultiOwnerInstanceFallsBackToPollingAllStateTest)
+UE_NET_TEST_PUSHMODEL(FTestPushModelNoMultiOwnerPushModelFixture, MixedMultiOwnerInstanceFallsBackToPollingAllState, RunMixedMultiOwnerInstanceFallsBackToPollingAllStateTest)
 
 UE_NET_TEST_FIXTURE(FTestPushModelFixture, MixedPushComponentOnSubObjectPolledOnlyWhenMarked)
 {
