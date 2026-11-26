@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Logging/LogMacros.h"
+#include "UObject/NameTypes.h"
+
+#define UE_API COOKER_API
+
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogCook, Log, All);
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogCookStats, Log, All);
+// LogCookStatus: Logs should be hidden by default but enabled on the build machines so they can be forwarded to stdout
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogCookStatus, Warning, All);
+UE_API extern FName LogCookName;
+
+#undef UE_API

@@ -21,6 +21,8 @@
 
 class FEvent;
 
+#define UE_API COOKER_API
+
 /**
  * Helper class to asynchronously delete paths (files or directories).
  * The deleted paths are moved to a unique temporary location immediately, and then asynchronously deleted later.
@@ -39,10 +41,10 @@ public:
 	 * See SetTempRoot. The FAsyncIODelete will not be able to delete directories until a valid TempRoot has been set,
 	 * either in the constructor or in SetTempRoot
 	 */
-	explicit FAsyncIODelete(const FStringView& InOwnedTempRoot=FStringView());
+	UE_API explicit FAsyncIODelete(const FStringView& InOwnedTempRoot=FStringView());
 
 	/* Synchronously waits for all requested deletions to complete */
-	~FAsyncIODelete();
+	UE_API ~FAsyncIODelete();
 
 	/**
 	 * Set a TempRoot directory to hold deleted directories from elsewhere, which is potentially shared with other
@@ -53,7 +55,7 @@ public:
 	 * when all processes are done.
 	 * If the FAsyncIODelete has already been used to delete files, this Set will block until all deletes are finished.
 	 */
-	void SetTempRoot(FStringView InSharedRoot);
+	UE_API void SetTempRoot(FStringView InSharedRoot);
 	FStringView GetTempRoot() const { return SharedTempRoot; }
 	/**
 	 * Returns the path this AsyncIODelete is using for its uniquely owned deletion root (a subdirectory of TempRoot).
@@ -65,17 +67,17 @@ public:
 	 * Set whether new background deletes are paused.  If paused, paths will be moved immediately but will not be deleted from the temporary location until unpaused (or at the FAsyncIODelete's destruction).
 	 * Setting deletes paused does not affect deletes already in progress.
 	 */
-	void SetDeletesPaused(bool bInPaused);
+	UE_API void SetDeletesPaused(bool bInPaused);
 	bool GetDeletesPaused() const { return bPaused; }
 
 	/**
 	 * Prepare the directory on disk.  Called OnDemand from the other interface functions.  Can also be called if desired by client code.
 	 * May take a long time to run if cleanup from a crashed previous process is required.
 	 */
-	void Setup();
+	UE_API void Setup();
 
 	/** Synchronously wait for all tasks to complete, and remove the temproot. */
-	void Teardown();
+	UE_API void Teardown();
 
 	/**
 	 * Asynchronously delete the given directory (and all subdirs).  The directory is moved and no longer exists before returning, but the move location will be deleted from disk later.
@@ -101,13 +103,13 @@ public:
 	}
 
 	/** Synchronously wait for all deletes to complete.  */
-	bool WaitForAllTasks(float TimeLimitSeconds = 0.0f);
+	UE_API bool WaitForAllTasks(float TimeLimitSeconds = 0.0f);
 
-	static bool AsyncEnabled();
+	UE_API static bool AsyncEnabled();
 
 	/** Internal accessors for unittests */
-	static FStringView GetLockSuffix();
-	static void SetMaxWaitSecondsForLock(float WaitSeconds = -1.f);
+	UE_API static FStringView GetLockSuffix();
+	UE_API static void SetMaxWaitSecondsForLock(float WaitSeconds = -1.f);
 
 private:
 	/** Update the ActiveTaskCount and events for a task completing */
@@ -124,7 +126,7 @@ private:
 		EPathType PathType;
 	};
 	/** Asynchronously delete a file or directory.  We handle both in the same function, but we want the interface to be explicit. */
-	bool Delete(const FStringView& PathToDelete, EPathType ExpectedType);
+	UE_API bool Delete(const FStringView& PathToDelete, EPathType ExpectedType);
 
 	/** Create and store the task to delete the given Directory or File */
 	void CreateDeleteTask(const FStringView& InDeletePath, EPathType PathType);
@@ -152,3 +154,5 @@ private:
 	static void RemoveTempRoot(const FStringView& InTempRoot);
 #endif
 };
+
+#undef UE_API

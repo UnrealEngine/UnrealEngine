@@ -59,6 +59,7 @@ public class UnrealEd : ModuleRules
 			new string[]
 			{
 				"AssetDefinition",
+				"Cooker",
 				"Core",
 				"CoreUObject",
 				"ApplicationCore",
@@ -122,7 +123,6 @@ public class UnrealEd : ModuleRules
 				"AppFramework",
 				"CinematicCamera",
 				"CookMetadata",
-				"Cooker",
 				"CurveEditor",
 				"DerivedDataBuildExecutor",
 				"DerivedDataCache",

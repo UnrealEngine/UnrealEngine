@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AsyncIODelete.h"
+#include "Cooker/AsyncIODelete.h"
 
 #include "Async/Async.h"
 #include "Containers/UnrealString.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h" // needed for DECLARE_LOG_CATEGORY_EXTERN(LogCook,...)
+#include "Cooker/CookLog.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
