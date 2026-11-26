@@ -23,6 +23,19 @@ FBuiltStruct* FOutMemberBase::SaveStructDelta(const void* Struct, FBaseline Base
 	return Out.Tmp.BuildAndReset(Out.Ctx.Scratch, Declaration, Out.Ctx.GetDebug());
 }
 
+void FOutRangeBase::AssignRange(FBuiltRange* Range) const
+{
+	if (Slot)
+	{
+		checkf(!*Slot, TEXT("Nested range was already allocated"));
+		*Slot = Range;
+	}
+	else
+	{
+		Ref.Assign({.Range = Range});
+	}
+}
+
 FOutItems FOutRangeBase::NewItems(uint64 NumItems, SIZE_T ItemSize, bool bZero) const
 {
 	FBuiltRange* Range = nullptr;
@@ -37,16 +50,7 @@ FOutItems FOutRangeBase::NewItems(uint64 NumItems, SIZE_T ItemSize, bool bZero) 
 		}
 	}
 
-	if (Slot)
-	{
-		checkf(!*Slot, TEXT("Nested range was already allocated"));
-		*Slot = Range;
-	}
-	else
-	{
-		Ref.Assign({.Range = Range});
-	}
-
+	AssignRange(Range);
 	return { Ref, Data, NumItems };
 }
 

@@ -1,11 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessFTextBindings.h"
-
-#include "NessBuild.h"
-#include "NessBindCpp.h"
-#include "NessLoadMember.h"
-#include "NessSave.h"
+#include "NessBindUE.h"
+#include "NessBindChoice.h"
+#include "NessUObjectMacrosInternal.h"
 #include "Algo/Find.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/TextKey.h"
@@ -13,187 +10,51 @@
 #include "Misc/DateTime.h"
 #include "UObject/TextProperty.h"
 
-NESS_REFLECT_ENUM(, ERoundingMode, HalfToEven, HalfFromZero, HalfToZero, FromZero, ToZero, ToNegativeInfinity, ToPositiveInfinity);
-NESS_REFLECT_STRUCT(, FNumberFormattingOptions, void, AlwaysSign, UseGrouping, IndicateNearlyInteger, RoundingMode, MinimumIntegralDigits, MaximumIntegralDigits, MinimumFractionalDigits, MaximumFractionalDigits);
-
 namespace Ness::UE
 {
 
-struct FFormatArgumentValueBinding;
-struct FTextFormatBinding;
-struct FTextIdBinding;
-struct FTextKeyBinding;
+UE_NESS_BIND_FLAT_ENUM(, ERoundingMode, HalfToEven, HalfFromZero, HalfToZero, FromZero, ToZero, ToNegativeInfinity, ToPositiveInfinity);
 
-} // namespace Ness::UE
-namespace Ness
+struct FNumberFormattingOptionsSerializer
 {
-inline FScopeId GetUEModule(TTypename<ERoundingMode>)				{ return Ness::UE::GIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FNumberFormattingOptions>)	{ return Ness::UE::GIds.Scopes.CoreUObject; }
-} // namespace Ness
-namespace Ness::UE
-{
-
-inline FStructId NameStruct(TId<FTextId>)					{ return FIds::IndexStruct(GIds.Scopes.CoreUObject, "TextId"); }
-inline FStructId NameStruct(TId<FTextFormat>)				{ return FIds::IndexStruct(GIds.Scopes.CoreUObject, "TextFormat"); }
-inline FStructId NameStruct(TId<FFormatArgumentValue>)		{ return FIds::IndexStruct(GIds.Scopes.CoreUObject, "FormatArgumentValue"); }
-
-} // namespace Ness::UE
-namespace Ness
-{
-template<> struct TRangeBind<FTextKey> { using Type = Ness::UE::FTextKeyBinding; };
-template<> struct TCustomBind<FTextId> { using Type = Ness::UE::FTextIdBinding; };
-template<> struct TCustomBind<FTextFormat> { using Type = Ness::UE::FTextFormatBinding; };
-template<> struct TCustomBind<FFormatArgumentValue> { using Type = Ness::UE::FFormatArgumentValueBinding; };
-
-template<> struct TOccupancyOf<FTextId> : FRequireAll {};
-template<> struct TOccupancyOf<FTextFormat> : FRequireAll {};
-} // namespace Ness
-namespace Ness::UE
-{
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-// Ids for per-kind bindings
-class FTextKindIds
-{
-	TStaticArray<FStructId, (int32)ETextPersistenceKind::Count> Ids;
-
-	static FStructId IndexUObjectStruct(FAnsiStringView Name)
-	{
-		FTypenameId Typename(FIds::IndexTypename(Name));
-		return FIds::IndexStruct({GIds.Scopes.CoreUObject, Typename});
-	}
-
-	FTextKindIds()
-	{
-		Ids[(int32)ETextPersistenceKind::CultureInvariant]	= IndexUObjectStruct("TextInvariant");
-		Ids[(int32)ETextPersistenceKind::Localized]			= IndexUObjectStruct("TextLocalized");
-		Ids[(int32)ETextPersistenceKind::StringTableEntry]	= IndexUObjectStruct("TextStringTable");
-		Ids[(int32)ETextPersistenceKind::NamedFormat]		= IndexUObjectStruct("TextNamedFormat");
-		Ids[(int32)ETextPersistenceKind::OrderedFormat]		= IndexUObjectStruct("TextOrderedFormat");
-		Ids[(int32)ETextPersistenceKind::ArgumentFormat]	= Ids[(int32)ETextPersistenceKind::NamedFormat];
-		Ids[(int32)ETextPersistenceKind::AsNumber]			= IndexUObjectStruct("TextAsNumber");
-		Ids[(int32)ETextPersistenceKind::AsPercent]			= IndexUObjectStruct("TextAsPercent");
-		Ids[(int32)ETextPersistenceKind::AsCurrency]		= IndexUObjectStruct("TextAsCurrency");
-		Ids[(int32)ETextPersistenceKind::AsDate]			= IndexUObjectStruct("TextAsDate");
-		Ids[(int32)ETextPersistenceKind::AsTime]			= IndexUObjectStruct("TextAsTime");
-		Ids[(int32)ETextPersistenceKind::AsDateTime]		= IndexUObjectStruct("TextAsDateTime");
-		Ids[(int32)ETextPersistenceKind::Transform]			= IndexUObjectStruct("TextTransform");
-		
-		for (int32 Idx = 0; Idx < Ids.Num(); ++Idx)
-		{
-			checkf(Ids[Idx] != FStructId{}, TEXT("Missing struct typename for ETextPersistenceKind %d"), Idx);
-		}
-	}
-
-public:
-	static const FTextKindIds& Get()
-	{
-		static FTextKindIds Cache;
-		return Cache;
-	}
-
-	FDualStructId operator[](ETextPersistenceKind Kind) const
-	{
-		return FDualStructId(Ids[(int32)Kind]);
-	}
+UE_NESS_LIST_MEMBERS(FNumberFormattingOptions, AlwaysSign, UseGrouping, IndicateNearlyInteger, RoundingMode, MinimumIntegralDigits, MaximumIntegralDigits, MinimumFractionalDigits, MaximumFractionalDigits)
 };
+UE_NESS_BIND_SPARSE_STRUCT(FNumberFormattingOptionsSerializer);
 
-////////////////////////////////////////////////////////////////////////////////////////////////
-// FTextKeyBinding, FTextIdBinding, FTextFormatBinding, FFormatArgumentValueBinding member bindings used across different FText payloads
-
-// Member serializer for FTextKey; used by the Localized (via FTextId) and StringTable payloads.
-struct FTextKeyBinding : TStringBinding<FString>
+// Namespace and key, used by the Localized kind
+struct FTextIdSerializer
 {
-	using TStringBinding<FString>::TStringBinding;
-	inline static constexpr std::string_view RangeBindName = "TextKey";
+	struct FLoadState { FTextKey Namespace; FTextKey Key; };
 
-	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
-	{
-		const FString Str = static_cast<const FTextKey*>(Range)->ToString();
-		TStringBinding<FString>::SaveLeaves(&Str, Out);
-	}
+UE_NESS_BEGIN_MEMBERS_WITH(FTextId, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(Namespace, TDefaultRange<char8_t>)
+	UE_NESS_SYNTHETIC_MEMBER(Key, TDefaultRange<char8_t>)
+UE_NESS_END_MEMBERS()
 
-	virtual void LoadLeaves(void* Range, FLeafRangeLoadView Items) const override
-	{
-		FString Str;
-		TStringBinding<FString>::LoadLeaves(&Str, Items);
-		*static_cast<FTextKey*>(Range) = FTextKey(Str);
-	}
-
-	virtual bool DiffLeaves(const void* RangeA, const void* RangeB) const override
-	{
-		return *static_cast<const FTextKey*>(RangeA) != *static_cast<const FTextKey*>(RangeB);
-	}
+	static bool Diff(Namespace, FDiffScope& Op)								{ return Op.A.GetNamespace() != Op.B.GetNamespace(); }
+	static bool Diff(Key, FDiffScope& Op)									{ return Op.A.GetKey() != Op.B.GetKey(); }
+	static void Save(Namespace, TOutRange<char8_t> Out, FSaveScope& Op)		{ SaveString(Out, Op.Src.GetNamespace().ToString()); }
+	static void Save(Key, TOutRange<char8_t> Out, FSaveScope& Op)			{ SaveString(Out, Op.Src.GetKey().ToString()); }
+	static void Load(Namespace, TInRange<char8_t> In, FLoadScope& Op)		{ Op.State.Namespace = FTextKey(LoadString(In)); }
+	static void Load(Key, TInRange<char8_t> In, FLoadScope& Op)				{ Op.State.Key = FTextKey(LoadString(In)); }
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)										{ Op.Dst = FTextId(Op.State.Namespace, Op.State.Key); }
 };
+UE_NESS_BIND_DENSE_STRUCT(FTextIdSerializer);
 
-// Member serializer for FTextId (namespace + key); used by the Localized payload.
-struct FTextIdBinding : ICustomBinding
+// The pattern, used by the NamedFormat and OrderedFormat kinds
+struct FTextFormatSerializer
 {
-	UE_CUSTOM_BIND_MEMBERS(FTextId, Namespace, Key);
-	const TMemberSerializer<FTextKey> TextKeySerializer;
+UE_NESS_BEGIN_MEMBERS(FTextFormat)
+	UE_NESS_SYNTHETIC_MEMBER(SourceText, FText)
+UE_NESS_END_MEMBERS()
 
-	FTextIdBinding(TPropertySpecifier<NumMembers>& Spec)
-	: TextKeySerializer(Spec, MemberIds)
-	{
-		Spec.Members[M::Namespace]	= TextKeySerializer.SpecMember();
-		Spec.Members[M::Key]		= TextKeySerializer.SpecMember();
-	}
-
-	void Save(FMemberBuilder& Dst, const FTextId& Src, const FTextId* Default, const FSaveContext& Ctx) const
-	{
-		Dst.Add(MemberIds[M::Namespace], TextKeySerializer.SaveMember(Src.GetNamespace(), Ctx));
-		Dst.Add(MemberIds[M::Key], TextKeySerializer.SaveMember(Src.GetKey(), Ctx));
-	}
-
-	void Load(FTextId& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		FTextKey LoadedNamespace;
-		FTextKey LoadedKey;
-		TextKeySerializer.LoadMember(LoadedNamespace, Members);
-		TextKeySerializer.LoadMember(LoadedKey, Members);
-		Dst = FTextId(LoadedNamespace, LoadedKey);
-	}
-
-	static bool Diff(const FTextId& A, const FTextId& B, const FBindContext&)
-	{
-		return A != B;
-	}
+	static bool Diff(SourceText, FDiffScope& Op)							{ return !Op.A.IdenticalTo(Op.B, ETextIdenticalModeFlags::DeepCompare); }
+	static void Save(SourceText, TOut<FText> Out, FSaveScope& Op)			{ Out.SaveFull(Op.Src.GetSourceText()); }
+	static void Load(SourceText, TIn<FText> In, FLoadScope& Op)				{ Op.Dst = FTextFormat(In.Load()); }
 };
+UE_NESS_BIND_DENSE_STRUCT(FTextFormatSerializer);
 
-// Member serializer for FTextFormat (the pattern); used by the NamedFormat and OrderedFormat payloads.
-struct FTextFormatBinding : ICustomBinding
-{
-	UE_CUSTOM_BIND_MEMBERS(FTextFormat, SourceText);
-	const TMemberSerializer<FText> SourceText;
-
-	FTextFormatBinding(TPropertySpecifier<NumMembers>& Spec)
-	: SourceText(Spec, MakeArrayView(&MemberIds[M::SourceText], 1))
-	{
-		Spec.Members[M::SourceText] = SourceText.SpecMember();
-	}
-
-	void Save(FMemberBuilder& Dst, const FTextFormat& Src, const FTextFormat* Default, const FSaveContext& Ctx) const
-	{
-		Dst.Add(MemberIds[M::SourceText], SourceText.SaveMember(Src.GetSourceText(), Ctx));
-	}
-
-	void Load(FTextFormat& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		FText LoadedSourceText;
-		SourceText.LoadMember(LoadedSourceText, Members);
-		Dst = FTextFormat(LoadedSourceText);
-	}
-
-	static bool Diff(const FTextFormat& A, const FTextFormat& B, const FBindContext&)
-	{
-		return !A.IdenticalTo(B, ETextIdenticalModeFlags::DeepCompare);
-	}
-};
-
-// Member serializer for FFormatArgumentValue; used by the format-argument and numeric-source payloads.
+// Member serializer for FFormatArgumentValue; used by the format-argument and numeric-source kinds.
 struct FFormatArgumentValueBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FFormatArgumentValue, Int, UInt, Float, Double, Gender, Text);
@@ -252,545 +113,358 @@ struct FFormatArgumentValueBinding : ICustomBinding
 		return !A.IdenticalTo(B, ETextIdenticalModeFlags::DeepCompare);
 	}
 };
+UE_NESS_BIND_CUSTOM_STRUCT(FFormatArgumentValue, FFormatArgumentValueBinding);
+
+using FTextArgumentPair = TPair<FString, FFormatArgumentValue>;
+using FTextArgumentPairBinding = TPairBinding<FString, FFormatArgumentValue>;
+UE_NESS_BIND_NAMED_CUSTOM_STRUCT(FTextArgumentPairBinding);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-// FTextBindingBase and the per-kind payload bindings FTextBinding dispatches to
 
-bool FTextBindingBase::Diff(const FText& A, const FText& B, const FBindContext&)
+static bool DiffText(const FText& A, const FText& B)
 {
 	return !FTextProperty::Identical_Implementation(A, B, 0);
 }
 
-FDualStructId FTextBindingBase::KindToStruct(ETextPersistenceKind Kind)
-{
-	return FTextKindIds::Get()[Kind];
-}
-
 template<ETextPersistenceKind Kind>
-struct TTextBindingBase : FTextBindingBase
+struct TTextChoice;
+
+// Base for the serializers that each bind one kind of FText using synthetic members
+struct FTextChoiceBase
 {
-	static FDualStructId GetAlternateId() { return KindToStruct(Kind); }
+	// Optional number formatting options are saved as a range of zero or one options
+	using FOptionalOptions = TMemberSpec<FNumberFormattingOptions, ESizeType::Uni>;
+	using FLoadedOptions = TArray<FNumberFormattingOptions, TInlineAllocator<1>>;
+
+	// Choices are named as structs nested in FText, e.g. /Script/CoreUObject.Text.Localized
+	static FDualStructId IndexChoice(FAnsiStringView Name)
+	{
+		return FDualStructId(FIds::IndexStruct(IndexNestedType(GIds.Structs.Text, Name)));
+	}
+
+	static bool Diff(FAnyMember, TDiffScope<FText>& Op)
+	{
+		return DiffText(Op.A, Op.B);
+	}
+
+	static void SaveOptions(TOutRange<FNumberFormattingOptions> Out, const FNumberFormattingOptions* In)
+	{
+		Out.SaveAllDelta(MakeArrayView(In, In ? 1 : 0));
+	}
+
+	static const FNumberFormattingOptions* GetOptions(const FLoadedOptions& In)
+	{
+		return In.IsEmpty() ? nullptr : In.GetData();
+	}
 };
 
-struct FTextInvariantBinding : TTextBindingBase<ETextPersistenceKind::CultureInvariant>
+struct FTextInvariantSerializer : FTextChoiceBase
 {
-	UE_CUSTOM_BIND_MEMBERS(FText, String);
-	const TMemberSerializer<FString> StringSerializer;
+	static FDualStructId IndexAlternateId() { return IndexChoice("Invariant"); }
 
-	FTextInvariantBinding(TPropertySpecifier<NumMembers>& Spec)
-	 : StringSerializer(Spec, MakeArrayView(&MemberIds[M::String], 1))
-	{
-		Spec.Members[M::String] = StringSerializer.SpecMember();
-	}
+UE_NESS_BEGIN_MEMBERS(FText)
+	UE_NESS_SYNTHETIC_MEMBER(String, TDefaultRange<char8_t>)
+UE_NESS_END_MEMBERS()
 
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		const FString& SourceString = FTextPersistence::GetSourceString(Src);
-		Dst.Add(MemberIds[M::String], StringSerializer.SaveMember(SourceString, Ctx));
-	}
-
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		FString LoadedString;
-		StringSerializer.LoadMember(LoadedString, Members);
-		Dst = FTextPersistence::ConstructCultureInvariant(MoveTemp(LoadedString));
-	}
+	static void Save(String, TOutRange<char8_t> Out, FSaveScope& Op)	{ SaveString(Out, FTextPersistence::GetSourceString(Op.Src)); }
+	static void Load(String, TInRange<char8_t> In, FLoadScope& Op)		{ Op.Dst = FTextPersistence::ConstructCultureInvariant(LoadString(In)); }
 };
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextInvariantSerializer);
+template<> struct TTextChoice<ETextPersistenceKind::CultureInvariant> : FTextInvariantSerializer {};
 
-struct FTextLocalizedBinding : TTextBindingBase<ETextPersistenceKind::Localized>
+struct FTextLocalizedSerializer : FTextChoiceBase
 {
+	static FDualStructId IndexAlternateId() { return IndexChoice("Localized"); }
+	struct FLoadState { FTextId TextId; FString Source; uint32 Flags = 0; FString DevNotes; };
+
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(TextId, FTextId)
+	UE_NESS_SYNTHETIC_MEMBER(Source, TDefaultRange<char8_t>)
+	UE_NESS_SYNTHETIC_MEMBER(Flags, uint32)
+	UE_NESS_EDITOR_SYNTHETIC_MEMBER(DevNotes, TDefaultRange<char8_t>)
+UE_NESS_END_MEMBERS()
+
+	static void Save(TextId, TOut<FTextId> Out, FSaveScope& Op)			{ Out.SaveFull(FTextPersistence::GetTextId(Op.Src)); }
+	static void Save(Source, TOutRange<char8_t> Out, FSaveScope& Op)	{ SaveString(Out, FTextPersistence::GetSourceString(Op.Src)); }
+	static void Save(Flags, TOut<uint32> Out, FSaveScope& Op)			{ Out = FTextPersistence::GetLocalizedFlags(Op.Src); }
+	static void Load(TextId, TIn<FTextId> In, FLoadScope& Op)			{ In.Load(Op.State.TextId); }
+	static void Load(Source, TInRange<char8_t> In, FLoadScope& Op)		{ Op.State.Source = LoadString(In); }
+	static void Load(Flags, TIn<uint32> In, FLoadScope& Op)				{ Op.State.Flags = In; }
 #if WITH_EDITORONLY_DATA
-	UE_CUSTOM_BIND_MEMBERS(FText, TextId, Source, Flags, DevNotes);
+	static void Save(DevNotes, TOutRange<char8_t> Out, FSaveScope& Op)	{ SaveString(Out, Op.Src.GetDevNotes()); }
+	static void Load(DevNotes, TInRange<char8_t> In, FLoadScope& Op)	{ Op.State.DevNotes = LoadString(In); }
+#endif
+
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)
+	{
+		FLoadState& In = Op.State;
+#if WITH_EDITORONLY_DATA
+		Op.Dst = FTextPersistence::ConstructLocalizedWithNotes(MoveTemp(In.Source), In.TextId.GetNamespace(), In.TextId.GetKey(), MoveTemp(In.DevNotes), In.Flags);
 #else
-	UE_CUSTOM_BIND_MEMBERS(FText, TextId, Source, Flags);
-#endif
-	const TMemberSerializer<FTextId> TextIdSerializer;
-	const TMemberSerializer<FString> SourceSerializer;
-#if WITH_EDITORONLY_DATA
-	const TMemberSerializer<FString> DevNotes;
-#endif
-
-	FTextLocalizedBinding(TPropertySpecifier<NumMembers>& Spec)
-	: TextIdSerializer(Spec, MakeArrayView(&MemberIds[M::TextId], 1))
-	, SourceSerializer(Spec, MakeArrayView(&MemberIds[M::Source], 1))
-#if WITH_EDITORONLY_DATA
-	, DevNotes(Spec, MakeArrayView(&MemberIds[M::DevNotes], 1))
-#endif
-	{
-		Spec.Members[M::TextId]		= TextIdSerializer.SpecMember();
-		Spec.Members[M::Source]		= SourceSerializer.SpecMember();
-		Spec.Members[M::Flags]		= Specify<uint32>();
-#if WITH_EDITORONLY_DATA
-		Spec.Members[M::DevNotes]	= DevNotes.SpecMember();
-#endif
-	}
-
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		const FString& SourceString = FTextPersistence::GetSourceString(Src);
-
-		Dst.Add(MemberIds[M::TextId], TextIdSerializer.SaveMember(FTextPersistence::GetTextId(Src), Ctx));
-		Dst.Add(MemberIds[M::Source], SourceSerializer.SaveMember(SourceString, Ctx));
-		Dst.Add(MemberIds[M::Flags], FTextPersistence::GetLocalizedFlags(Src));
-#if WITH_EDITORONLY_DATA
-		Dst.Add(MemberIds[M::DevNotes], DevNotes.SaveMember(Src.GetDevNotes(), Ctx));
-#endif
-	}
-
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		FTextId LoadedTextId;
-		FString LoadedSource;
-		TextIdSerializer.LoadMember(LoadedTextId, Members);
-		SourceSerializer.LoadMember(LoadedSource, Members);
-		const uint32 LoadedFlags = Members.GrabLeaf().As<uint32>();
-#if WITH_EDITORONLY_DATA
-		FString LoadedDevNotes;
-		DevNotes.LoadMember(LoadedDevNotes, Members);
-		Dst = FTextPersistence::ConstructLocalizedWithNotes(MoveTemp(LoadedSource), LoadedTextId.GetNamespace(), LoadedTextId.GetKey(), MoveTemp(LoadedDevNotes), LoadedFlags);
-#else
-		Dst = FTextPersistence::ConstructLocalized(MoveTemp(LoadedSource), LoadedTextId.GetNamespace(), LoadedTextId.GetKey(), LoadedFlags);
+		Op.Dst = FTextPersistence::ConstructLocalized(MoveTemp(In.Source), In.TextId.GetNamespace(), In.TextId.GetKey(), In.Flags);
 #endif
 	}
 };
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextLocalizedSerializer);
+template<> struct TTextChoice<ETextPersistenceKind::Localized> : FTextLocalizedSerializer {};
 
-struct FTextStringTableBinding : TTextBindingBase<ETextPersistenceKind::StringTableEntry>
+struct FTextStringTableSerializer : FTextChoiceBase
 {
-	UE_CUSTOM_BIND_MEMBERS(FText, TableId, Key);
+	static FDualStructId IndexAlternateId() { return IndexChoice("StringTable"); }
+	struct FIdAndKey { FName TableId; FTextKey Key; };
 
-	const TMemberSerializer<FName> TableIdSerializer;
-	const TMemberSerializer<FTextKey> KeySerializer;
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FIdAndKey, FIdAndKey)
+	UE_NESS_SYNTHETIC_MEMBER(TableId, FName)
+	UE_NESS_SYNTHETIC_MEMBER(Key, TDefaultRange<char8_t>)
+UE_NESS_END_MEMBERS()
 
-	FTextStringTableBinding(TPropertySpecifier<NumMembers>& Spec)
-	: TableIdSerializer(Spec, MakeArrayView(&MemberIds[M::TableId], 1))
-	, KeySerializer(Spec, MakeArrayView(&MemberIds[M::Key], 1))
+	UE_NESS_PREPARE_SAVE(const FText& Src, const FSaveContext&)
 	{
-		Spec.Members[M::TableId]	= TableIdSerializer.SpecMember();
-		Spec.Members[M::Key]		= KeySerializer.SpecMember();
+		FIdAndKey Out;
+		FTextPersistence::GetStringTableIdAndKey(Src, Out.TableId, Out.Key);
+		return Out;
 	}
 
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		FName LoadedTableId;
-		FTextKey LoadedKey;
-		FTextPersistence::GetStringTableIdAndKey(Src, LoadedTableId, LoadedKey);
-		Dst.Add(MemberIds[M::TableId], TableIdSerializer.SaveMember(LoadedTableId, Ctx));
-		Dst.Add(MemberIds[M::Key], KeySerializer.SaveMember(LoadedKey, Ctx));
-	}
-
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		FName LoadedTableId;
-		FTextKey LoadedKey;
-		TableIdSerializer.LoadMember(LoadedTableId, Members);
-		KeySerializer.LoadMember(LoadedKey, Members);
-		Dst = FTextPersistence::ConstructStringTable(LoadedTableId, LoadedKey);
-	}
+	static void Save(TableId, TOut<FName> Out, FSaveScope& Op)			{ Out.SaveFull(Op.State.TableId); }
+	static void Save(Key, TOutRange<char8_t> Out, FSaveScope& Op)		{ SaveString(Out, Op.State.Key.ToString()); }
+	static void Load(TableId, TIn<FName> In, FLoadScope& Op)			{ In.Load(Op.State.TableId); }
+	static void Load(Key, TInRange<char8_t> In, FLoadScope& Op)			{ Op.State.Key = FTextKey(LoadString(In)); }
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)									{ Op.Dst = FTextPersistence::ConstructStringTable(Op.State.TableId, Op.State.Key); }
 };
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextStringTableSerializer);
+template<> struct TTextChoice<ETextPersistenceKind::StringTableEntry> : FTextStringTableSerializer {};
 
-struct FTextNamedFormatBinding : TTextBindingBase<ETextPersistenceKind::NamedFormat>
+struct FTextNamedFormatSerializer : FTextChoiceBase
 {
-	UE_CUSTOM_BIND_MEMBERS(FText, Pattern, Arguments);
+	static FDualStructId IndexAlternateId() { return IndexChoice("NamedFormat"); }
+	struct FLoadState { FTextFormat Pattern; FFormatNamedArguments Arguments; };
 
-	using FTextArgumentPair = TPair<FString, FFormatArgumentValue>;
-	using FTextArgumentPairArray = TArray<FTextArgumentPair>;
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(Pattern, FTextFormat)
+	UE_NESS_SYNTHETIC_MEMBER(Arguments, TDefaultRange<FTextArgumentPair>)
+UE_NESS_END_MEMBERS()
 
-	const TMemberSerializer<FTextFormat> PatternSerializer;
-	const TMemberSerializer<FTextArgumentPairArray> ArgumentsSerializer;
-
-	FTextNamedFormatBinding(TPropertySpecifier<NumMembers>& Spec)
-	: PatternSerializer(Spec, MakeArrayView(&MemberIds[M::Pattern], 1))
-	, ArgumentsSerializer(Spec, MakeArrayView(&MemberIds[M::Arguments], 1))
+	static void Save(Pattern, TOut<FTextFormat> Out, FSaveScope& Op)				{ Out.SaveFull(FTextPersistence::GetFormatPattern(Op.Src)); }
+	static void Save(Arguments, TOutRange<FTextArgumentPair> Out, FSaveScope& Op)	{ Out.SaveAllFull(FTextPersistence::GetFormatArguments(Op.Src)); }
+	static void Load(Pattern, TIn<FTextFormat> In, FLoadScope& Op)					{ In.Load(Op.State.Pattern); }
+	static void Load(Arguments, TInRange<FTextArgumentPair> In, FLoadScope& Op)
 	{
-		Spec.Members[M::Pattern]	= PatternSerializer.SpecMember();
-		Spec.Members[M::Arguments]	= ArgumentsSerializer.SpecMember();
-	}
-
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		Dst.Add(MemberIds[M::Pattern], PatternSerializer.SaveMember(FTextPersistence::GetFormatPattern(Src), Ctx));
-
-		const FFormatNamedArguments NamedArguments = FTextPersistence::GetFormatArguments(Src);
-		FTextArgumentPairArray Pairs;
-		Pairs.Reserve(NamedArguments.Num());
-		for (const FTextArgumentPair& Argument : NamedArguments)
+		if (!In.IsEmpty())
 		{
-			Pairs.Emplace(Argument.Key, Argument.Value);
-		}
-		Dst.Add(MemberIds[M::Arguments], ArgumentsSerializer.SaveMember(Pairs, Ctx));
-	}
-
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		FTextFormat LoadedPattern;
-		FTextArgumentPairArray LoadedPairs;
-		PatternSerializer.LoadMember(LoadedPattern, Members);
-		ArgumentsSerializer.LoadMember(LoadedPairs, Members);
-
-		FFormatNamedArguments NamedArguments;
-		for (FTextArgumentPair& Pair : LoadedPairs)
-		{
-			NamedArguments.Add(MoveTemp(Pair.Key), MoveTemp(Pair.Value));
-		}
-		Dst = FTextPersistence::ConstructNamedFormat(MoveTemp(LoadedPattern), MoveTemp(NamedArguments));
-	}
-};
-
-struct FTextOrderedFormatBinding : TTextBindingBase<ETextPersistenceKind::OrderedFormat>
-{
-	UE_CUSTOM_BIND_MEMBERS(FText, Pattern, Arguments);
-
-	const TMemberSerializer<FTextFormat> PatternSerializer;
-	const TMemberSerializer<FFormatOrderedArguments> ArgumentsSerializer;
-
-	FTextOrderedFormatBinding(TPropertySpecifier<NumMembers>& Spec)
-	: PatternSerializer(Spec, MakeArrayView(&MemberIds[M::Pattern], 1))
-	, ArgumentsSerializer(Spec, MakeArrayView(&MemberIds[M::Arguments], 1))
-	{
-		Spec.Members[M::Pattern]	= PatternSerializer.SpecMember();
-		Spec.Members[M::Arguments]	= ArgumentsSerializer.SpecMember();
-	}
-
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		Dst.Add(MemberIds[M::Pattern], PatternSerializer.SaveMember(FTextPersistence::GetFormatPattern(Src), Ctx));
-		Dst.Add(MemberIds[M::Arguments], ArgumentsSerializer.SaveMember(FTextPersistence::GetOrderedArguments(Src), Ctx));
-	}
-
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		FTextFormat LoadedPattern;
-		FFormatOrderedArguments LoadedArguments;
-		PatternSerializer.LoadMember(LoadedPattern, Members);
-		ArgumentsSerializer.LoadMember(LoadedArguments, Members);
-		Dst = FTextPersistence::ConstructOrderedFormat(MoveTemp(LoadedPattern), MoveTemp(LoadedArguments));
-	}
-};
-
-// Binding for ETextPersistenceKind::AsNumber and AsPercent
-template <ETextPersistenceKind Kind>
-struct TTextNumericBinding : TTextBindingBase<Kind>
-{
-	static constexpr EMemberPresence Occupancy = EMemberPresence::AllowSparse;
-	UE_CUSTOM_BIND_MEMBERS(FText, SourceValue, CultureName, Options);
-
-	const TMemberSerializer<FFormatArgumentValue> SourceValueSerializer;
-	const TMemberSerializer<FString> CultureNameSerializer;
-	const TMemberSerializer<FNumberFormattingOptions> OptionsSerializer;
-
-	TTextNumericBinding(TPropertySpecifier<NumMembers>& Spec)
-	: SourceValueSerializer(Spec, MakeArrayView(&MemberIds[M::SourceValue], 1))
-	, CultureNameSerializer(Spec, MakeArrayView(&MemberIds[M::CultureName], 1))
-	, OptionsSerializer(Spec, MakeArrayView(&MemberIds[M::Options], 1))
-	{
-		Spec.Members[M::SourceValue]	= SourceValueSerializer.SpecMember();
-		Spec.Members[M::CultureName]	= CultureNameSerializer.SpecMember();
-		Spec.Members[M::Options]		= OptionsSerializer.SpecMember();
-	}
-
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		Dst.Add(MemberIds[M::SourceValue], SourceValueSerializer.SaveMember(FTextPersistence::GetNumericSourceValue(Src), Ctx));
-		Dst.Add(MemberIds[M::CultureName], CultureNameSerializer.SaveMember(FTextPersistence::GetNumericCultureName(Src), Ctx));
-		if (const FNumberFormattingOptions* SourceOptions = FTextPersistence::GetNumericOptions(Src))
-		{
-			Dst.Add(MemberIds[M::Options], OptionsSerializer.SaveMember(*SourceOptions, Ctx));
+			for (TIn<FTextArgumentPair> Item : In)
+			{
+				FTextArgumentPair Pair = Item.Load();
+				Op.State.Arguments.Add(MoveTemp(Pair.Key), MoveTemp(Pair.Value));
+			}
 		}
 	}
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)												{ Op.Dst = FTextPersistence::ConstructNamedFormat(MoveTemp(Op.State.Pattern), MoveTemp(Op.State.Arguments)); }
+};
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextNamedFormatSerializer);
+template<> struct TTextChoice<ETextPersistenceKind::NamedFormat> : FTextNamedFormatSerializer {};
+template<> struct TTextChoice<ETextPersistenceKind::ArgumentFormat> : FTextNamedFormatSerializer {}; // Saved as NamedFormat
 
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+struct FTextOrderedFormatSerializer : FTextChoiceBase
+{
+	static FDualStructId IndexAlternateId() { return IndexChoice("OrderedFormat"); }
+	struct FLoadState { FTextFormat Pattern; FFormatOrderedArguments Arguments; };
+
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(Pattern, FTextFormat)
+	UE_NESS_SYNTHETIC_MEMBER(Arguments, TDefaultRange<FFormatArgumentValue>)
+UE_NESS_END_MEMBERS()
+
+	static void Save(Pattern, TOut<FTextFormat> Out, FSaveScope& Op)					{ Out.SaveFull(FTextPersistence::GetFormatPattern(Op.Src)); }
+	static void Save(Arguments, TOutRange<FFormatArgumentValue> Out, FSaveScope& Op)	{ Out.SaveAllFull(FTextPersistence::GetOrderedArguments(Op.Src)); }
+	static void Load(Pattern, TIn<FTextFormat> In, FLoadScope& Op)						{ In.Load(Op.State.Pattern); }
+	static void Load(Arguments, TInRange<FFormatArgumentValue> In, FLoadScope& Op)		{ In.LoadAll(Op.State.Arguments); }
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)													{ Op.Dst = FTextPersistence::ConstructOrderedFormat(MoveTemp(Op.State.Pattern), MoveTemp(Op.State.Arguments)); }
+};
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextOrderedFormatSerializer);
+template<> struct TTextChoice<ETextPersistenceKind::OrderedFormat> : FTextOrderedFormatSerializer {};
+
+// Serializer for both ETextPersistenceKind::AsNumber and AsPercent
+template<ETextPersistenceKind Kind>
+struct TTextNumericSerializer : FTextChoiceBase
+{
+	static FDualStructId IndexAlternateId() { return IndexChoice(Kind == ETextPersistenceKind::AsNumber ? "AsNumber" : "AsPercent"); }
+	struct FLoadState { FFormatArgumentValue SourceValue; FString CultureName; FLoadedOptions Options; };
+
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(SourceValue, FFormatArgumentValue)
+	UE_NESS_SYNTHETIC_MEMBER(CultureName, TDefaultRange<char8_t>)
+	UE_NESS_SYNTHETIC_MEMBER(Options, FOptionalOptions)
+UE_NESS_END_MEMBERS()
+
+	static void Save(SourceValue, TOut<FFormatArgumentValue> Out, FSaveScope& Op)		{ Out.SaveFull(FTextPersistence::GetNumericSourceValue(Op.Src)); }
+	static void Save(CultureName, TOutRange<char8_t> Out, FSaveScope& Op)				{ SaveString(Out, FTextPersistence::GetNumericCultureName(Op.Src)); }
+	static void Save(Options, TOutRange<FNumberFormattingOptions> Out, FSaveScope& Op)	{ SaveOptions(Out, FTextPersistence::GetNumericOptions(Op.Src)); }
+	static void Load(SourceValue, TIn<FFormatArgumentValue> In, FLoadScope& Op)			{ In.Load(Op.State.SourceValue); }
+	static void Load(CultureName, TInRange<char8_t> In, FLoadScope& Op)					{ Op.State.CultureName = LoadString(In); }
+	static void Load(Options, TInRange<FNumberFormattingOptions> In, FLoadScope& Op)	{ In.LoadAll(Op.State.Options); }
+
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)
 	{
-		FMemberLoader Members(Src);
-		FFormatArgumentValue Value;
-		FString LoadedCultureName;
-		SourceValueSerializer.LoadMember(Value, Members);
-		CultureNameSerializer.LoadMember(LoadedCultureName, Members);
-
-		FNumberFormattingOptions LoadedOptions;
-		const bool bHasOptions = Members.HasMore() && Members.PeekName() == MemberIds[M::Options];
-		if (bHasOptions)
-		{
-			OptionsSerializer.LoadMember(LoadedOptions, Members);
-		}
-		Dst = Construct(Value, bHasOptions ? &LoadedOptions : nullptr, LoadedCultureName);
-	}
-
-	static FText Construct(const FFormatArgumentValue& Value, const FNumberFormattingOptions* Options, const FString& Culture)
-	requires (Kind == ETextPersistenceKind::AsNumber)
-	{
-		return FTextPersistence::ConstructAsNumber(Value, Options, Culture);
-	}
-
-	static FText Construct(const FFormatArgumentValue& Value, const FNumberFormattingOptions* Options, const FString& Culture)
-	requires (Kind == ETextPersistenceKind::AsPercent)
-	{
-		return FTextPersistence::ConstructAsPercent(Value, Options, Culture);
+		const FLoadState& In = Op.State;
+		Op.Dst = Kind == ETextPersistenceKind::AsNumber	? FTextPersistence::ConstructAsNumber(In.SourceValue, GetOptions(In.Options), In.CultureName)
+														: FTextPersistence::ConstructAsPercent(In.SourceValue, GetOptions(In.Options), In.CultureName);
 	}
 };
-using FTextAsNumberBinding = TTextNumericBinding<ETextPersistenceKind::AsNumber>;
-using FTextAsPercentBinding = TTextNumericBinding<ETextPersistenceKind::AsPercent>;
+UE_NESS_BIND_NAMED_DENSE_STRUCT(TTextNumericSerializer<ETextPersistenceKind::AsNumber>);
+UE_NESS_BIND_NAMED_DENSE_STRUCT(TTextNumericSerializer<ETextPersistenceKind::AsPercent>);
+template<> struct TTextChoice<ETextPersistenceKind::AsNumber> : TTextNumericSerializer<ETextPersistenceKind::AsNumber> {};
+template<> struct TTextChoice<ETextPersistenceKind::AsPercent> : TTextNumericSerializer<ETextPersistenceKind::AsPercent> {};
 
-struct FTextAsCurrencyBinding : TTextBindingBase<ETextPersistenceKind::AsCurrency>
+struct FTextAsCurrencySerializer : FTextChoiceBase
 {
-	static constexpr EMemberPresence Occupancy = EMemberPresence::AllowSparse;
-	UE_CUSTOM_BIND_MEMBERS(FText, SourceValue, CultureName, CurrencyCode, Options);
+	static FDualStructId IndexAlternateId() { return IndexChoice("AsCurrency"); }
+	struct FLoadState { FFormatArgumentValue SourceValue; FString CultureName; FString CurrencyCode; FLoadedOptions Options; };
 
-	const TMemberSerializer<FFormatArgumentValue> SourceValueSerializer;
-	const TMemberSerializer<FString> StringSerializer;
-	const TMemberSerializer<FNumberFormattingOptions> OptionsSerializer;
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(SourceValue, FFormatArgumentValue)
+	UE_NESS_SYNTHETIC_MEMBER(CultureName, TDefaultRange<char8_t>)
+	UE_NESS_SYNTHETIC_MEMBER(CurrencyCode, TDefaultRange<char8_t>)
+	UE_NESS_SYNTHETIC_MEMBER(Options, FOptionalOptions)
+UE_NESS_END_MEMBERS()
 
-	FTextAsCurrencyBinding(TPropertySpecifier<NumMembers>& Spec)
-	: SourceValueSerializer(Spec, MakeArrayView(&MemberIds[M::SourceValue], 1))
-	, StringSerializer(Spec, { MemberIds[M::CultureName], MemberIds[M::CurrencyCode] })
-	, OptionsSerializer(Spec, MakeArrayView(&MemberIds[M::Options], 1))
+	static void Save(SourceValue, TOut<FFormatArgumentValue> Out, FSaveScope& Op)		{ Out.SaveFull(FTextPersistence::GetNumericSourceValue(Op.Src)); }
+	static void Save(CultureName, TOutRange<char8_t> Out, FSaveScope& Op)				{ SaveString(Out, FTextPersistence::GetNumericCultureName(Op.Src)); }
+	static void Save(CurrencyCode, TOutRange<char8_t> Out, FSaveScope& Op)				{ SaveString(Out, FTextPersistence::GetCurrencyCode(Op.Src)); }
+	static void Save(Options, TOutRange<FNumberFormattingOptions> Out, FSaveScope& Op)	{ SaveOptions(Out, FTextPersistence::GetNumericOptions(Op.Src)); }
+	static void Load(SourceValue, TIn<FFormatArgumentValue> In, FLoadScope& Op)			{ In.Load(Op.State.SourceValue); }
+	static void Load(CultureName, TInRange<char8_t> In, FLoadScope& Op)					{ Op.State.CultureName = LoadString(In); }
+	static void Load(CurrencyCode, TInRange<char8_t> In, FLoadScope& Op)				{ Op.State.CurrencyCode = LoadString(In); }
+	static void Load(Options, TInRange<FNumberFormattingOptions> In, FLoadScope& Op)	{ In.LoadAll(Op.State.Options); }
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)													{ Op.Dst = FTextPersistence::ConstructAsCurrency(Op.State.SourceValue, Op.State.CurrencyCode, GetOptions(Op.State.Options), Op.State.CultureName); }
+};
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextAsCurrencySerializer);
+template<> struct TTextChoice<ETextPersistenceKind::AsCurrency> : FTextAsCurrencySerializer {};
+
+struct FTextAsDateSerializer : FTextChoiceBase
+{
+	static FDualStructId IndexAlternateId() { return IndexChoice("AsDate"); }
+	struct FLoadState { int64 DateTimeTicks = 0; int8 DateStyle = 0; FString TimeZone; FString CultureName; };
+
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(DateTimeTicks, int64)
+	UE_NESS_SYNTHETIC_MEMBER(DateStyle, int8)
+	UE_NESS_SYNTHETIC_MEMBER(TimeZone, TDefaultRange<char8_t>)
+	UE_NESS_SYNTHETIC_MEMBER(CultureName, TDefaultRange<char8_t>)
+UE_NESS_END_MEMBERS()
+
+	static void Save(DateTimeTicks, TOut<int64> Out, FSaveScope& Op)		{ Out = FTextPersistence::GetSourceDateTime(Op.Src).GetTicks(); }
+	static void Save(DateStyle, TOut<int8> Out, FSaveScope& Op)				{ Out = FTextPersistence::GetDateStyle(Op.Src); }
+	static void Save(TimeZone, TOutRange<char8_t> Out, FSaveScope& Op)		{ SaveString(Out, FTextPersistence::GetTimeZone(Op.Src)); }
+	static void Save(CultureName, TOutRange<char8_t> Out, FSaveScope& Op)	{ SaveString(Out, FTextPersistence::GetDateTimeCultureName(Op.Src)); }
+	static void Load(DateTimeTicks, TIn<int64> In, FLoadScope& Op)			{ Op.State.DateTimeTicks = In; }
+	static void Load(DateStyle, TIn<int8> In, FLoadScope& Op)				{ Op.State.DateStyle = In; }
+	static void Load(TimeZone, TInRange<char8_t> In, FLoadScope& Op)		{ Op.State.TimeZone = LoadString(In); }
+	static void Load(CultureName, TInRange<char8_t> In, FLoadScope& Op)		{ Op.State.CultureName = LoadString(In); }
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)										{ Op.Dst = FTextPersistence::ConstructAsDate(FDateTime(Op.State.DateTimeTicks), Op.State.DateStyle, Op.State.TimeZone, Op.State.CultureName); }
+};
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextAsDateSerializer);
+template<> struct TTextChoice<ETextPersistenceKind::AsDate> : FTextAsDateSerializer {};
+
+struct FTextAsTimeSerializer : FTextChoiceBase
+{
+	static FDualStructId IndexAlternateId() { return IndexChoice("AsTime"); }
+	struct FLoadState { int64 DateTimeTicks = 0; int8 TimeStyle = 0; FString TimeZone; FString CultureName; };
+
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(DateTimeTicks, int64)
+	UE_NESS_SYNTHETIC_MEMBER(TimeStyle, int8)
+	UE_NESS_SYNTHETIC_MEMBER(TimeZone, TDefaultRange<char8_t>)
+	UE_NESS_SYNTHETIC_MEMBER(CultureName, TDefaultRange<char8_t>)
+UE_NESS_END_MEMBERS()
+
+	static void Save(DateTimeTicks, TOut<int64> Out, FSaveScope& Op)		{ Out = FTextPersistence::GetSourceDateTime(Op.Src).GetTicks(); }
+	static void Save(TimeStyle, TOut<int8> Out, FSaveScope& Op)				{ Out = FTextPersistence::GetTimeStyle(Op.Src); }
+	static void Save(TimeZone, TOutRange<char8_t> Out, FSaveScope& Op)		{ SaveString(Out, FTextPersistence::GetTimeZone(Op.Src)); }
+	static void Save(CultureName, TOutRange<char8_t> Out, FSaveScope& Op)	{ SaveString(Out, FTextPersistence::GetDateTimeCultureName(Op.Src)); }
+	static void Load(DateTimeTicks, TIn<int64> In, FLoadScope& Op)			{ Op.State.DateTimeTicks = In; }
+	static void Load(TimeStyle, TIn<int8> In, FLoadScope& Op)				{ Op.State.TimeStyle = In; }
+	static void Load(TimeZone, TInRange<char8_t> In, FLoadScope& Op)		{ Op.State.TimeZone = LoadString(In); }
+	static void Load(CultureName, TInRange<char8_t> In, FLoadScope& Op)		{ Op.State.CultureName = LoadString(In); }
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)										{ Op.Dst = FTextPersistence::ConstructAsTime(FDateTime(Op.State.DateTimeTicks), Op.State.TimeStyle, Op.State.TimeZone, Op.State.CultureName); }
+};
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextAsTimeSerializer);
+template<> struct TTextChoice<ETextPersistenceKind::AsTime> : FTextAsTimeSerializer {};
+
+struct FTextAsDateTimeSerializer : FTextChoiceBase
+{
+	static FDualStructId IndexAlternateId() { return IndexChoice("AsDateTime"); }
+	struct FLoadState { int64 DateTimeTicks = 0; int8 DateStyle = 0; int8 TimeStyle = 0; FString TimeZone; FString CultureName; FString CustomPattern; };
+
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(DateTimeTicks, int64)
+	UE_NESS_SYNTHETIC_MEMBER(DateStyle, int8)
+	UE_NESS_SYNTHETIC_MEMBER(TimeStyle, int8)
+	UE_NESS_SYNTHETIC_MEMBER(TimeZone, TDefaultRange<char8_t>)
+	UE_NESS_SYNTHETIC_MEMBER(CultureName, TDefaultRange<char8_t>)
+	UE_NESS_SYNTHETIC_MEMBER(CustomPattern, TDefaultRange<char8_t>)
+UE_NESS_END_MEMBERS()
+
+	static void Save(DateTimeTicks, TOut<int64> Out, FSaveScope& Op)			{ Out = FTextPersistence::GetSourceDateTime(Op.Src).GetTicks(); }
+	static void Save(DateStyle, TOut<int8> Out, FSaveScope& Op)					{ Out = FTextPersistence::GetDateStyle(Op.Src); }
+	static void Save(TimeStyle, TOut<int8> Out, FSaveScope& Op)					{ Out = FTextPersistence::GetTimeStyle(Op.Src); }
+	static void Save(TimeZone, TOutRange<char8_t> Out, FSaveScope& Op)			{ SaveString(Out, FTextPersistence::GetTimeZone(Op.Src)); }
+	static void Save(CultureName, TOutRange<char8_t> Out, FSaveScope& Op)		{ SaveString(Out, FTextPersistence::GetDateTimeCultureName(Op.Src)); }
+	static void Save(CustomPattern, TOutRange<char8_t> Out, FSaveScope& Op)		{ SaveString(Out, FTextPersistence::GetCustomPattern(Op.Src)); }
+	static void Load(DateTimeTicks, TIn<int64> In, FLoadScope& Op)				{ Op.State.DateTimeTicks = In; }
+	static void Load(DateStyle, TIn<int8> In, FLoadScope& Op)					{ Op.State.DateStyle = In; }
+	static void Load(TimeStyle, TIn<int8> In, FLoadScope& Op)					{ Op.State.TimeStyle = In; }
+	static void Load(TimeZone, TInRange<char8_t> In, FLoadScope& Op)			{ Op.State.TimeZone = LoadString(In); }
+	static void Load(CultureName, TInRange<char8_t> In, FLoadScope& Op)			{ Op.State.CultureName = LoadString(In); }
+	static void Load(CustomPattern, TInRange<char8_t> In, FLoadScope& Op)		{ Op.State.CustomPattern = LoadString(In); }
+
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)
 	{
-		Spec.Members[M::SourceValue]	= SourceValueSerializer.SpecMember();
-		Spec.Members[M::CultureName]	= StringSerializer.SpecMember();
-		Spec.Members[M::CurrencyCode]	= StringSerializer.SpecMember();
-		Spec.Members[M::Options]		= OptionsSerializer.SpecMember();
-	}
-
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		Dst.Add(MemberIds[M::SourceValue], SourceValueSerializer.SaveMember(FTextPersistence::GetNumericSourceValue(Src), Ctx));
-		Dst.Add(MemberIds[M::CultureName], StringSerializer.SaveMember(FTextPersistence::GetNumericCultureName(Src), Ctx));
-		Dst.Add(MemberIds[M::CurrencyCode], StringSerializer.SaveMember(FTextPersistence::GetCurrencyCode(Src), Ctx));
-		if (const FNumberFormattingOptions* SourceOptions = FTextPersistence::GetNumericOptions(Src))
-		{
-			Dst.Add(MemberIds[M::Options], OptionsSerializer.SaveMember(*SourceOptions, Ctx));
-		}
-	}
-
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		FFormatArgumentValue Value;
-		FString LoadedCultureName;
-		FString LoadedCurrencyCode;
-		SourceValueSerializer.LoadMember(Value, Members);
-		StringSerializer.LoadMember(LoadedCultureName, Members);
-		StringSerializer.LoadMember(LoadedCurrencyCode, Members);
-
-		FNumberFormattingOptions LoadedOptions;
-		const bool bHasOptions = Members.HasMore() && Members.PeekName() == MemberIds[M::Options];
-		if (bHasOptions)
-		{
-			OptionsSerializer.LoadMember(LoadedOptions, Members);
-		}
-		Dst = FTextPersistence::ConstructAsCurrency(Value, LoadedCurrencyCode, bHasOptions ? &LoadedOptions : nullptr, LoadedCultureName);
+		const FLoadState& In = Op.State;
+		Op.Dst = FTextPersistence::ConstructAsDateTime(FDateTime(In.DateTimeTicks), In.DateStyle, In.TimeStyle, In.CustomPattern, In.TimeZone, In.CultureName);
 	}
 };
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextAsDateTimeSerializer);
+template<> struct TTextChoice<ETextPersistenceKind::AsDateTime> : FTextAsDateTimeSerializer {};
 
-struct FTextAsDateBinding : TTextBindingBase<ETextPersistenceKind::AsDate>
+struct FTextTransformSerializer : FTextChoiceBase
 {
-	UE_CUSTOM_BIND_MEMBERS(FText, DateTimeTicks, DateStyle, TimeZone, CultureName);
+	static FDualStructId IndexAlternateId() { return IndexChoice("Transform"); }
+	struct FLoadState { FText SourceText; uint8 TransformType = 0; };
 
-	const TMemberSerializer<FString> StringSerializer;
+UE_NESS_BEGIN_MEMBERS_WITH(FText, FNoState, FLoadState)
+	UE_NESS_SYNTHETIC_MEMBER(SourceText, FText)
+	UE_NESS_SYNTHETIC_MEMBER(TransformType, uint8)
+UE_NESS_END_MEMBERS()
 
-	FTextAsDateBinding(TPropertySpecifier<NumMembers>& Spec)
-	: StringSerializer(Spec, { MemberIds[M::TimeZone], MemberIds[M::CultureName] })
+	static void Save(SourceText, TOut<FText> Out, FSaveScope& Op)		{ Out.SaveFull(FTextPersistence::GetTransformSourceText(Op.Src)); }
+	static void Save(TransformType, TOut<uint8> Out, FSaveScope& Op)	{ Out = FTextPersistence::GetTransformType(Op.Src); }
+	static void Load(SourceText, TIn<FText> In, FLoadScope& Op)			{ In.Load(Op.State.SourceText); }
+	static void Load(TransformType, TIn<uint8> In, FLoadScope& Op)		{ Op.State.TransformType = In; }
+	UE_NESS_FINISH_LOAD(FLoadScope& Op)									{ Op.Dst = FTextPersistence::ConstructTransform(MoveTemp(Op.State.SourceText), Op.State.TransformType); }
+};
+UE_NESS_BIND_NAMED_DENSE_STRUCT(FTextTransformSerializer);
+template<> struct TTextChoice<ETextPersistenceKind::Transform> : FTextTransformSerializer {};
+
+// Base of FText binding, which saves one dynamic struct whose type depends on ETextPersistenceKind
+struct FTextBindingBase : ICustomBinding
+{
+	static ETextPersistenceKind GetKind(const FText& Src)
 	{
-		Spec.Members[M::DateTimeTicks]	= Specify<int64>();
-		Spec.Members[M::DateStyle]		= Specify<int8>();
-		Spec.Members[M::TimeZone]		= StringSerializer.SpecMember();
-		Spec.Members[M::CultureName]	= StringSerializer.SpecMember();
+		return FTextPersistence::GetKind(Src);
 	}
 
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
+	template<ETextPersistenceKind Kind>
+	static FDualStructId IndexId()
 	{
-		Dst.Add(MemberIds[M::DateTimeTicks], FTextPersistence::GetSourceDateTime(Src).GetTicks());
-		Dst.Add(MemberIds[M::DateStyle], FTextPersistence::GetDateStyle(Src));
-		Dst.Add(MemberIds[M::TimeZone], StringSerializer.SaveMember(FTextPersistence::GetTimeZone(Src), Ctx));
-		Dst.Add(MemberIds[M::CultureName], StringSerializer.SaveMember(FTextPersistence::GetDateTimeCultureName(Src), Ctx));
+		return TTextChoice<Kind>::IndexAlternateId();
 	}
 
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	static bool Diff(const FText& A, const FText& B, const FBindContext&)
 	{
-		FMemberLoader Members(Src);
-		const int64 LoadedTicks = Members.GrabLeaf().As<int64>();
-		const int8 LoadedDateStyle = Members.GrabLeaf().As<int8>();
-		FString LoadedTimeZone;
-		FString LoadedCultureName;
-		StringSerializer.LoadMember(LoadedTimeZone, Members);
-		StringSerializer.LoadMember(LoadedCultureName, Members);
-		Dst = FTextPersistence::ConstructAsDate(FDateTime(LoadedTicks), LoadedDateStyle, LoadedTimeZone, LoadedCultureName);
+		return DiffText(A, B);
 	}
 };
-
-struct FTextAsTimeBinding : TTextBindingBase<ETextPersistenceKind::AsTime>
-{
-	UE_CUSTOM_BIND_MEMBERS(FText, DateTimeTicks, TimeStyle, TimeZone, CultureName);
-
-	const TMemberSerializer<FString> StringSerializer;
-
-	FTextAsTimeBinding(TPropertySpecifier<NumMembers>& Spec)
-	: StringSerializer(Spec, { MemberIds[M::TimeZone], MemberIds[M::CultureName] })
-	{
-		Spec.Members[M::DateTimeTicks]	= Specify<int64>();
-		Spec.Members[M::TimeStyle]		= Specify<int8>();
-		Spec.Members[M::TimeZone]		= StringSerializer.SpecMember();
-		Spec.Members[M::CultureName]	= StringSerializer.SpecMember();
-	}
-
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		Dst.Add(MemberIds[M::DateTimeTicks], FTextPersistence::GetSourceDateTime(Src).GetTicks());
-		Dst.Add(MemberIds[M::TimeStyle], FTextPersistence::GetTimeStyle(Src));
-		Dst.Add(MemberIds[M::TimeZone], StringSerializer.SaveMember(FTextPersistence::GetTimeZone(Src), Ctx));
-		Dst.Add(MemberIds[M::CultureName], StringSerializer.SaveMember(FTextPersistence::GetDateTimeCultureName(Src), Ctx));
-	}
-
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		const int64 LoadedTicks = Members.GrabLeaf().As<int64>();
-		const int8 LoadedTimeStyle = Members.GrabLeaf().As<int8>();
-		FString LoadedTimeZone;
-		FString LoadedCultureName;
-		StringSerializer.LoadMember(LoadedTimeZone, Members);
-		StringSerializer.LoadMember(LoadedCultureName, Members);
-		Dst = FTextPersistence::ConstructAsTime(FDateTime(LoadedTicks), LoadedTimeStyle, LoadedTimeZone, LoadedCultureName);
-	}
-};
-
-struct FTextAsDateTimeBinding : TTextBindingBase<ETextPersistenceKind::AsDateTime>
-{
-	static constexpr EMemberPresence Occupancy = EMemberPresence::AllowSparse;
-	UE_CUSTOM_BIND_MEMBERS(FText, DateTimeTicks, DateStyle, TimeStyle, TimeZone, CultureName, CustomPattern);
-
-	const TMemberSerializer<FString> StringSerializer;
-
-	FTextAsDateTimeBinding(TPropertySpecifier<NumMembers>& Spec)
-	: StringSerializer(Spec, { MemberIds[M::TimeZone], MemberIds[M::CultureName], MemberIds[M::CustomPattern] })
-	{
-		Spec.Members[M::DateTimeTicks]	= Specify<int64>();
-		Spec.Members[M::DateStyle]		= Specify<int8>();
-		Spec.Members[M::TimeStyle]		= Specify<int8>();
-		Spec.Members[M::TimeZone]		= StringSerializer.SpecMember();
-		Spec.Members[M::CultureName]	= StringSerializer.SpecMember();
-		Spec.Members[M::CustomPattern]	= StringSerializer.SpecMember();
-	}
-
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		Dst.Add(MemberIds[M::DateTimeTicks], FTextPersistence::GetSourceDateTime(Src).GetTicks());
-		Dst.Add(MemberIds[M::DateStyle], FTextPersistence::GetDateStyle(Src));
-		Dst.Add(MemberIds[M::TimeStyle], FTextPersistence::GetTimeStyle(Src));
-		Dst.Add(MemberIds[M::TimeZone], StringSerializer.SaveMember(FTextPersistence::GetTimeZone(Src), Ctx));
-		Dst.Add(MemberIds[M::CultureName], StringSerializer.SaveMember(FTextPersistence::GetDateTimeCultureName(Src), Ctx));
-		if (const FString& SourceCustomPattern = FTextPersistence::GetCustomPattern(Src); !SourceCustomPattern.IsEmpty())
-		{
-			Dst.Add(MemberIds[M::CustomPattern], StringSerializer.SaveMember(SourceCustomPattern, Ctx));
-		}
-	}
-
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		const int64 LoadedTicks = Members.GrabLeaf().As<int64>();
-		const int8 LoadedDateStyle = Members.GrabLeaf().As<int8>();
-		const int8 LoadedTimeStyle = Members.GrabLeaf().As<int8>();
-		FString LoadedTimeZone;
-		FString LoadedCultureName;
-		StringSerializer.LoadMember(LoadedTimeZone, Members);
-		StringSerializer.LoadMember(LoadedCultureName, Members);
-
-		FString LoadedCustomPattern;
-		if (Members.HasMore() && Members.PeekName() == MemberIds[M::CustomPattern])
-		{
-			StringSerializer.LoadMember(LoadedCustomPattern, Members);
-		}
-		Dst = FTextPersistence::ConstructAsDateTime(FDateTime(LoadedTicks), LoadedDateStyle, LoadedTimeStyle, LoadedCustomPattern, LoadedTimeZone, LoadedCultureName);
-	}
-};
-
-struct FTextTransformBinding : TTextBindingBase<ETextPersistenceKind::Transform>
-{
-	UE_CUSTOM_BIND_MEMBERS(FText, SourceText, TransformType);
-
-	const TMemberSerializer<FText> SourceTextSerializer;
-
-	FTextTransformBinding(TPropertySpecifier<NumMembers>& Spec)
-	: SourceTextSerializer(Spec, MakeArrayView(&MemberIds[M::SourceText], 1))
-	{
-		Spec.Members[M::SourceText]		= SourceTextSerializer.SpecMember();
-		Spec.Members[M::TransformType]	= Specify<uint8>();
-	}
-
-	void Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-	{
-		Dst.Add(MemberIds[M::SourceText], SourceTextSerializer.SaveMember(FTextPersistence::GetTransformSourceText(Src), Ctx));
-		Dst.Add(MemberIds[M::TransformType], FTextPersistence::GetTransformType(Src));
-	}
-
-	void Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		FText LoadedSourceText;
-		SourceTextSerializer.LoadMember(LoadedSourceText, Members);
-		const uint8 LoadedTransformType = Members.GrabLeaf().As<uint8>();
-		Dst = FTextPersistence::ConstructTransform(MoveTemp(LoadedSourceText), LoadedTransformType);
-	}
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-FTextBinding::FTextBinding(TPropertySpecifier<NumMembers>& Spec)
-: KindIds(FTextKindIds::Get())
-{
-	Spec.Members[M::Payload] = SpecDynamicStruct;
-}
-
-void FTextBinding::Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
-{
-	FBindId PayloadId = KindIds[FTextPersistence::GetKind(Src)];
-	Dst.AddStruct(MemberIds[M::Payload], PayloadId, SaveStruct(&Src, PayloadId, Ctx));
-}
-
-void FTextBinding::Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
-	if (Method == ECustomLoadMethod::Construct)
-	{
-		::new (&Dst) FText();
-	}
-
-	// The payload's own schema id selects the per-kind binding, which reconstructs the FText in place.
-	LoadSoleStruct(&Dst, Src);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct FTextBindings
-{
-	TScopedEnumDeclaration<ERoundingMode, EEnumMode::Flat, FDefaultRuntime> RoundingMode;
-	TScopedStructBinding<FNumberFormattingOptions, FDefaultRuntime> NumberFormattingOptions;
-	TScopedStructBinding<FText, FDefaultRuntime> Text{GIds.Structs.Text};
-	TScopedStructBinding<FTextId, FDefaultRuntime> TextId;
-	TScopedStructBinding<FTextFormat, FDefaultRuntime> TextFormat;
-	TScopedStructBinding<FFormatArgumentValue, FDefaultRuntime> FormatArgumentValue;
-	TScopedStructBinding<FTextNamedFormatBinding::FTextArgumentPair, FDefaultRuntime, TPairBinding<FString, FFormatArgumentValue>> TextArgumentPair;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextInvariantBinding> TextInvariant;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextLocalizedBinding> TextLocalized;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextStringTableBinding> TextStringTable;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextNamedFormatBinding> TextNamedFormat;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextOrderedFormatBinding> TextOrderedFormat;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsNumberBinding> TextAsNumber;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsPercentBinding> TextAsPercent;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsCurrencyBinding> TextAsCurrency;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsDateBinding> TextAsDate;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsTimeBinding> TextAsTime;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsDateTimeBinding> TextAsDateTime;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextTransformBinding> TextTransform;
-};
-
-TPimplPtr<FTextBindings> BindTextTypes()
-{
-	return MakePimpl<FTextBindings>();
-}
+using FTextBinding = TChoiceBinding<FText, ETextPersistenceKind, FTextBindingBase>;
+UE_NESS_BIND_NAMED_CUSTOM_STRUCT(FTextBinding);
 
 } // namespace Ness::UE

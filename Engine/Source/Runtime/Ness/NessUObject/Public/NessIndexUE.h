@@ -272,6 +272,9 @@ struct FIds
 	static FIdIndexerBase&		GetIndexer()										{ return GIds.Indexer; }
 };
 
+UE_API FType			IndexNestedType(FType Outer, FAnsiStringView Name);
+UE_API FType			IndexNestedType(FStructId Outer, FAnsiStringView Name);
+
 namespace Private
 {
 	UE_API FEnumId		IndexUEnum(const UEnum* Enum);

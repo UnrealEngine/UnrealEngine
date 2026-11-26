@@ -3,7 +3,6 @@
 #include "NessBindEnum.h"
 #include "NessBindInstancedStruct.h"
 #include "NessBindStruct.h"
-#include "NessFTextBindings.h"
 #include "NessLog.h"
 #include "NessRegister.h"
 #include "NessRoundtripTest.h"
@@ -460,8 +459,6 @@ struct FNessBindingScope
 	TScopedStructBinding<FPropertyBagMeta, FDefaultRuntime> PropertyBagMeta{GIds.Structs.PropertyBagMeta};
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
 	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast{FSplitStructId{GIds.Structs.MulticastInlineDelegate, GIds.Structs.MulticastDelegate}};
-
-	TPimplPtr<FTextBindings> TextBindings = BindTextTypes();
 
 	TScopedEnumDeclaration<EClassFlags, EEnumMode::Flag, FDefaultRuntime> ClassFlags;
 	TScopedEnumDeclaration<EFunctionFlags, EEnumMode::Flag, FDefaultRuntime> FunctionFlags;

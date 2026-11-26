@@ -58,55 +58,22 @@ struct TDependent
 	using StructLoadView = FStructLoadView;
 };
 
-// Scoped custom binding for native type
-template<class T, class Runtime, typename CustomBinding = CustomBind<T>>
-struct TScopedStructBinding : FSplitStructId, CustomBinding
+// Adapts static Save / Load / Diff in a hand-written CustomBinding of T to ICustomBinding virtuals
+template<class T, typename CustomBinding>
+struct TCustomBinding : CustomBinding
 {
-	using Ids = typename Runtime::Ids;
+	using CustomBinding::CustomBinding;
+
 	static constexpr uint32 N = sizeof(CustomBinding::MemberIds) / sizeof(CustomBinding::MemberIds[0]);
 	static constexpr bool bFastLoad = requires(FMemcpyLoadPlan& O) { CustomBinding::Plan(O); };
-	static constexpr bool bAlternateId = requires { CustomBinding::GetAlternateId(); };
 
-	// Alternate internal typename used for std::variant-style main binding
-	explicit TScopedStructBinding() requires (bAlternateId)
-	: TScopedStructBinding(CustomBinding::GetAlternateId())
-	{}
-
-	explicit TScopedStructBinding() requires (!bAlternateId)
-	: TScopedStructBinding(IndexStruct<Ids, T>())
-	{}
-
-	explicit TScopedStructBinding(FDualStructId Dual)
-	: TScopedStructBinding(FSplitStructId{Dual, Dual})
-	{}
-
-	explicit TScopedStructBinding(FSplitStructId Both)
-	: TScopedStructBinding(Both, TCustomSpecifier<Ids, N>())
-	{}
-
-	TScopedStructBinding(FSplitStructId Both, TCustomSpecifier<Ids, N>&& Init)
-	: FSplitStructId(Both)
-	, CustomBinding(/* out */ Init)
-	{
-		checkf(N > 0 && CustomBinding::MemberIds[N - 1] != FMemberId{},
-			TEXT("Invalid members in custom binding for '%s' (Num=%u)"),
-			*FDebugIds(Ids::GetIndexer()).Print(Both.BindId), N);
-		FStructSpec Decl = { DeclId, Init.Super, Init.Version, GetOccupancyOf<CustomBinding>(), CustomBinding::MemberIds, MakeArrayView(Init.Members.data(), N) };
-		Runtime::GetCustoms().BindStruct(BindId, *this, Decl, Init.LoweredInners);
-	}
-
-	~TScopedStructBinding()
-	{
-		Runtime::GetCustoms().DropStruct(BindId);
-	}
-
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, TDependent<Ids>::Baseline Base, const FSaveContext& Ctx) override
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, TDependent<T>::Baseline Base, const FSaveContext& Ctx) override
 	{
 		const void* Default = Base.Get();
 		CustomBinding::Save(Dst, *static_cast<const T*>(Src), static_cast<const T*>(Default), Ctx);
 	}
 
-	virtual void LoadCustom(void* Dst, TDependent<Ids>::StructLoadView Src, ECustomLoadMethod Method) const override 
+	virtual void LoadCustom(void* Dst, TDependent<T>::StructLoadView Src, ECustomLoadMethod Method) const override
 	{
 		if constexpr (bFastLoad)
 		{
@@ -117,7 +84,7 @@ struct TScopedStructBinding : FSplitStructId, CustomBinding
 			CustomBinding::Load(*static_cast<T*>(Dst), Src, Method);
 		}
 	}
-	
+
 	virtual bool DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override
 	{
 		return CustomBinding::Diff(*static_cast<const T*>(A), *static_cast<const T*>(B), Ctx);
@@ -137,20 +104,66 @@ struct TScopedStructBinding : FSplitStructId, CustomBinding
 	}
 };
 
+// Declare and bind a custom binding that was constructed with Init. The caller drops it, if ever.
+template<class Runtime, class BindingType>
+void BindCustomStruct(FSplitStructId Both, BindingType& Binding, const TCustomSpecifier<typename Runtime::Ids, BindingType::N>& Init)
+{
+	static constexpr uint32 N = BindingType::N;
+	checkf(N > 0 && Binding.MemberIds[N - 1] != FMemberId{},
+		TEXT("Invalid members in custom binding for '%s' (Num=%u)"),
+		*FDebugIds(Runtime::Ids::GetIndexer()).Print(Both.BindId), N);
+	FStructSpec Decl = { Both.DeclId, Init.Super, Init.Version, GetOccupancyOf<BindingType>(), Binding.MemberIds, MakeArrayView(Init.Members.data(), N) };
+	Runtime::GetCustoms().BindStruct(Both.BindId, Binding, Decl, Init.LoweredInners);
+}
+
+// A binding or serializer that binds its type under another id than the name of the type, e.g. as a choice of a TChoiceBinding
+template<class BindingType>
+concept HasAlternateId = requires { BindingType::IndexAlternateId(); };
+
+// Id that BindingType binds T under
+template<class Ids, class T, class BindingType>
+FSplitStructId IndexBindingId()
+{
+	if constexpr (HasAlternateId<BindingType>)
+	{
+		return BindingType::IndexAlternateId();
+	}
+	else
+	{
+		return IndexStruct<Ids, T>();
+	}
+}
+
+// Scoped custom binding for native type
+template<class T, class Runtime, typename CustomBinding = CustomBind<T>>
+struct TScopedStructBinding : FSplitStructId, TCustomBinding<T, CustomBinding>
+{
+	using Ids = typename Runtime::Ids;
+	static constexpr uint32 N = TCustomBinding<T, CustomBinding>::N;
+
+	explicit TScopedStructBinding()	: TScopedStructBinding(IndexBindingId<Ids, T, CustomBinding>()) {}
+	explicit TScopedStructBinding(FSplitStructId Both) : TScopedStructBinding(Both, TCustomSpecifier<Ids, N>()) {}
+	
+	TScopedStructBinding(FSplitStructId Both, TCustomSpecifier<Ids, N>&& Init)
+	: FSplitStructId(Both)
+	, TCustomBinding<T, CustomBinding>(/* out */ Init)
+	{
+		BindCustomStruct<Runtime>(Both, *this, Init);
+	}
+
+	~TScopedStructBinding()
+	{
+		Runtime::GetCustoms().DropStruct(BindId);
+	}
+};
+
 // Specialization for schemabound structs
 template<class T, class Runtime>
 struct TScopedStructBinding<T, Runtime, void> : FSplitStructId
 {
 	using Ids = typename Runtime::Ids;
 
-	TScopedStructBinding()
-	: TScopedStructBinding(IndexStruct<Ids, T>())
-	{}
-
-	explicit TScopedStructBinding(FDualStructId Dual)
-	: TScopedStructBinding(FSplitStructId{Dual, Dual})
-	{}
-
+	explicit TScopedStructBinding() : TScopedStructBinding(IndexStruct<Ids, T>()) {}
 	explicit TScopedStructBinding(FSplitStructId Both)
 	: FSplitStructId(Both)
 	{

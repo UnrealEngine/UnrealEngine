@@ -247,6 +247,16 @@ FScopeId FIds::IndexNested(const UScriptStruct* Struct)
 	return IndexNestedScope(Struct);
 }
 
+FType IndexNestedType(FType Outer, FAnsiStringView Name)
+{
+	return { GIds.Indexer.NestScope(Outer.Scope, Outer.Name.AsConcrete().Id), GIds.Indexer.MakeTypename(FName(Name)) };
+}
+
+FType IndexNestedType(FStructId Outer, FAnsiStringView Name)
+{
+	return IndexNestedType(GIds.Indexer.Resolve(Outer), Name);
+}
+
 namespace Private
 {
 	FEnumId IndexUEnum(const UEnum* Enum)

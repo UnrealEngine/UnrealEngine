@@ -12,16 +12,6 @@ FType IndexModuleType(FAnsiStringView ScriptPackage, FAnsiStringView Name)
 	return { GIds.Indexer.MakeScope(FName(ScriptPackage)), GIds.Indexer.MakeTypename(FName(Name)) };
 }
 
-FType IndexNestedType(FType Outer, FAnsiStringView Name)
-{
-	return { GIds.Indexer.NestScope(Outer.Scope, Outer.Name.AsConcrete().Id), GIds.Indexer.MakeTypename(FName(Name)) };
-}
-
-FType IndexNestedType(FStructId Outer, FAnsiStringView Name)
-{
-	return IndexNestedType(GIds.Indexer.Resolve(Outer), Name);
-}
-
 FEnumId DeclareEnum(FEnumId Id, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators)
 {
 	GUE.Enums.Declare(Id, GIds.Indexer.Resolve(Id), Mode, Width, Enumerators, EEnumAliases::Fail);

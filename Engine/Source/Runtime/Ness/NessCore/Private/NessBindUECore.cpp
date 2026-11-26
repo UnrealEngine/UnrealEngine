@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessBindUECore.h"
+#include "NessBindMember.h"
 #include "NessBuild.h"
 #include "NessDiff.h"
 #include "NessSave.h"
+#include "Containers/AnsiString.h"
+#include "Containers/Utf8String.h"
 #include "Math/Transform.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 
@@ -16,6 +19,29 @@ UE_DEFINE_PRIVATE_MEMBER_PTR(FNameEntryId, GComparisonIndexInternal, FName, Comp
 
 namespace Ness::UE
 {
+
+template<class StringType>
+static const ILeafRangeBinding& GetStringBinding()
+{
+	// The bind name of a range binding is only used when it binds a member, not when saving or loading leaves
+	static const TStringBinding<StringType> Binding(FConcreteTypenameId{});
+	return Binding;
+}
+
+template<class StringType>
+static StringType LoadStringVia(TInRange<char8_t> In)
+{
+	StringType Out;
+	In.LoadVia(GetStringBinding<StringType>(), Out);
+	return Out;
+}
+
+void SaveString(TOutRange<char8_t> Out, const FString& In)				{ Out.SaveVia(GetStringBinding<FString>(), In); }
+void SaveAnsiString(TOutRange<char8_t> Out, const FAnsiString& In)		{ Out.SaveVia(GetStringBinding<FAnsiString>(), In); }
+void SaveUtf8String(TOutRange<char8_t> Out, const FUtf8String& In)		{ Out.SaveVia(GetStringBinding<FUtf8String>(), In); }
+FString LoadString(TInRange<char8_t> In)								{ return LoadStringVia<FString>(In); }
+FAnsiString LoadAnsiString(TInRange<char8_t> In)						{ return LoadStringVia<FAnsiString>(In); }
+FUtf8String LoadUtf8String(TInRange<char8_t> In)						{ return LoadStringVia<FUtf8String>(In); }
 
 #if UE_FNAME_OUTLINE_NUMBER // dll exported FSensitiveName::InitXXX functions that rely on accessing private members of FName
 #if WITH_CASE_PRESERVING_NAME

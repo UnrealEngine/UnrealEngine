@@ -21,9 +21,9 @@
 namespace Ness
 {
 template<class T, uint8 N>
-struct TOutItems;
+class TOutItems;
 template<class T, uint8 N = 1>
-struct TOutRange;
+class TOutRange;
 
 
 // Base of every memberwise member
@@ -129,8 +129,9 @@ struct FOutMemberBase
 
 // Saves a static struct member, or a dynamic struct member whose type is only known at runtime
 template<class T>
-struct TOut : protected FOutMemberBase
+class TOut : protected FOutMemberBase
 {
+public:
 	static constexpr bool bDynamic = std::is_same_v<T, FDynamicStruct>;
 
 	using FOutMemberBase::FOutMemberBase;
@@ -173,8 +174,9 @@ struct TOut : protected FOutMemberBase
 
 // Saves an arithmetic or enum member, values of other types must be cast explicitly
 template<LeafType T>
-struct TOut<T> : protected FOutMemberBase
+class TOut<T> : protected FOutMemberBase
 {
+public:
 	using FOutMemberBase::FOutMemberBase;
 
 	inline void operator=(std::same_as<T> auto Value)
@@ -228,8 +230,9 @@ public:
 //
 // Prefer TFiller, which assigns them in order and checks that all were assigned
 template<class T, uint8 N>
-struct TOutItems : protected OutItemsBase<T, N>
+class TOutItems : protected OutItemsBase<T, N>
 {
+public:
 	using Base = OutItemsBase<T, N>;
 
 	explicit TOutItems(Base Items) : Base(Items) {}
@@ -294,6 +297,9 @@ struct FOutRangeBase : protected FOutMemberBase
 	// Nested range item to assign, null when saving the range member itself
 	FBuiltRange** Slot;
 
+	// Assign the range member or nested range item
+	UE_API void AssignRange(FBuiltRange* Range) const;
+
 	// Allocate and assign range, empty ranges are saved as null
 	// @param bZero	Null item pointers so that unassigned struct / nested range items are null rather than garbage
 	UE_API FOutItems NewItems(uint64 NumItems, SIZE_T ItemSize, bool bZero) const;
@@ -317,8 +323,9 @@ struct FOutRangeBase : protected FOutMemberBase
 // A dynamic struct range is homogeneous and takes the runtime id shared by all its structs.
 // Its items are assigned const void* by default, or const ItemT& if allocated with a static type.
 template<class T, uint8 N>
-struct TOutRange : protected FOutRangeBase
+class TOutRange : protected FOutRangeBase
 {
+public:
 	static constexpr bool bDynamic = std::is_same_v<T, FDynamicStruct>;
 	static constexpr bool bLeaves = N == 1 && LeafType<T>;
 	static constexpr SIZE_T ItemSize = bLeaves ? sizeof(T) : sizeof(FBuiltValue); // FBuiltStruct* or FBuiltRange*
@@ -383,6 +390,13 @@ struct TOutRange : protected FOutRangeBase
 	void SaveAll(const InType& Items) requires (bLeaves)
 	{
 		Fill(New(Items.Num()), Items, [](const auto& Item) -> const auto& { return Item; });
+	}
+
+	// Save a container via a leaf range binding of its type, e.g. an FString as char8_t
+	template<class RangeType>
+	void SaveVia(const ILeafRangeBinding& Binding, const RangeType& Range) requires (bLeaves)
+	{
+		AssignRange(SaveLeafRange(&Range, Binding, ReflectLeaf<T>, Ref.Ctx));
 	}
 
 	// Save all leaves or nested ranges using a projection
@@ -567,6 +581,13 @@ public:
 		{
 			return View.AsLeaves().template As<T>();
 		}
+	}
+
+	// Load into a container via a leaf range binding of its type, e.g. an FString from char8_t
+	template<class RangeType>
+	void LoadVia(const ILeafRangeBinding& Binding, RangeType& Dst) const requires (bLeaves)
+	{
+		Binding.LoadLeaves(&Dst, View.AsLeaves());
 	}
 
 	// Replace contents of Dst with all loaded leaves or default-constructed and loaded structs
@@ -1941,16 +1962,20 @@ void BindDefaultInstance(FBindId Id)
 }
 
 // Construct, declare and bind a TDenseMemberwiseBinding or TSparseMemberwiseBinding
+//
+// Binds under Serializer::IndexAlternateId() if it exists, which must then not bind a default instance
+// since BindDefaultInstance() is called once per type
 template<class Binding, class Runtime, bool bBindDefault>
 FBindId BindMemberwise(TOptional<Binding>& Out)
 {
 	using Ids = typename Runtime::Ids;
 	using Serializer = typename Binding::SerializerType;
+	static_assert(!bBindDefault || !HasAlternateId<Serializer>);
 
 	TCustomSpecifier<Ids, Binding::NumNamed> Spec;
 	Binding& Instance = Out.Emplace(Spec);
 
-	const FSplitStructId Id = IndexStruct<Ids, typename Binding::Type>();
+	const FSplitStructId Id = IndexBindingId<Ids, typename Binding::Type, Serializer>();
 	const FStructSpec Decl = { Id.DeclId, Spec.Super, Spec.Version, Binding::Occupancy, MakeArrayView(Instance.MemberIds.data(), Binding::NumNamed), MakeArrayView(Spec.Members.data(), Binding::NumNamed) };
 	Runtime::GetCustoms().BindStruct(Id.BindId, Instance, Decl, Spec.LoweredInners);
 
@@ -1985,6 +2010,18 @@ FBindId BindInterlaced(TOptional<Binding>& Out)
 	FStructDeclarationPtr Decl = Instance.Interlace(*Schema, *SchemaDecl, Spec, /* out */ LoweredInners, Debug);
 	Runtime::GetCustoms().BindStruct(Id.BindId, Instance, MoveTemp(Decl), LoweredInners);
 
+	return Id.BindId;
+}
+
+// Construct, declare and bind a custom binding
+template<class Binding, class Runtime>
+FBindId BindNamedCustomStruct(TOptional<TCustomBinding<typename Binding::Type, Binding>>& Out)
+{
+	using Ids = typename Runtime::Ids;
+
+	const FSplitStructId Id = IndexBindingId<Ids, typename Binding::Type, Binding>();
+	TCustomSpecifier<Ids, TCustomBinding<typename Binding::Type, Binding>::N> Spec;
+	BindCustomStruct<Runtime>(Id, Out.Emplace(Spec), Spec);
 	return Id.BindId;
 }
 

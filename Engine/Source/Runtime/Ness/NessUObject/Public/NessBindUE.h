@@ -12,12 +12,20 @@
 #include "HAL/PreprocessorHelpers.h"
 #include "UObject/ObjectMacros.h" // EPropertyFlags
 
+#define UE_API NESSUOBJECT_API
+namespace Ness::UE
+{
+// Spec of a custom or synthetic range member with the default allocator's max size, e.g. a TArray
+template<class T>
+using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
+
+} // namespace Ness::UE
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
-// How to bind enums and structs
+// How to bind structs and objects
 //
-// A struct S is bound via a serializer, a struct that is never instantiated and only describes how S is saved.
-// It lists the members of S to save, can customize how single members are diffed, saved and loaded
-// and can hook into save and load. A bind macro then creates the binding from the serializer, see NessBindMember.h.
+// A struct S is bound via a serializer, a never-instantiated struct that lists the members to save,
+// can customize how they are diffed, saved and loaded and can hook into save and load.
 //
 //   struct FMyStructSerializer
 //   {
@@ -34,22 +42,19 @@
 //   };
 //   UE_NESS_BIND_SPARSE_STRUCT(FMyStructSerializer);
 //
-// There are two ways to declare the serializer of S
+// The serializer can be
+// - Non-intrusive	Free struct in the .cpp that binds S if private access isn't needed, e.g. FMyStructSerializer
+// - Intrusive		Nested struct with private access, declared as a public "struct FSerializer;" in S and defined as S::FSerializer in the .cpp
 //
-// - Encapsulated	Free struct in the .cpp that binds S, named after S like FMyStructSerializer above.
-//					S is left untouched, but only its public members can be saved.
-// - Friend			Struct nested in S, which declares a public "struct FSerializer;" that the .cpp that binds S
-//					defines as "struct FMyStruct::FSerializer". It can save private members too.
+// S is then bound in one of four ways, depending on whether it is reflected, i.e. a USTRUCT or UCLASS
 //
-// and three ways to bind S, depending on whether S is reflected, i.e. a USTRUCT or UCLASS that already
-// has a name, a default instance and a schema binding that saves its reflected super and members
-//
-// - UE_NESS_BIND_..._STRUCT	S is not reflected. Names S, saves the listed super and members and registers
-//								a default instance that S is delta-saved from.
-// - UE_NESS_REBIND_..._STRUCT	S is reflected. Replaces the schema binding, only the listed super and members are saved.
-// - UE_NESS_BIND_EXTRA			S is reflected. Extends the schema binding, the reflected super and members are still saved.
-//								The serializer adds what the schema binding lacks, i.e. members that are not reflected and
-//								hooks. It must neither list a super nor reflected members and can be empty except for hooks.
+// - UE_NESS_BIND_..._STRUCT			S is not reflected. Names S, saves the listed super and members and registers
+//										a default instance that S is delta-saved from.
+// - UE_NESS_REBIND_..._STRUCT			S is reflected. Replaces the schema binding, only the listed super and members are saved.
+// - UE_NESS_BIND_EXTRA					S is reflected. Extends the schema binding, the reflected super and members are still saved.
+//										The serializer adds what the schema binding lacks, i.e. members that are not reflected and
+//										hooks. It must neither list a super nor reflected members and can be empty except for hooks.
+// - UE_NESS_BIND_[NAMED_]CUSTOM_STRUCT	No serializer. Binds a hand-written custom binding with explicit member ids and untyped APIs like FMemberBuilder. Ignores S's reflection.
 //
 // SPARSE structs save the members that differ from their baseline, DENSE structs always save all members.
 // UE_NESS_BIND_EXTRA structs are sparse like the schema binding they extend.
@@ -66,8 +71,9 @@
 //   static void Load(M, MemberT& Out, TIn<T> In, FLoadScope& Op)					static void Load(M, TIn<T> In, FLoadScope& Op)
 //
 // Range members take TOutRange<T> / TInRange<T> instead. Members of the same type can share an overload that takes FAnyMember as tag.
+// Custom and synthetic members bypass range bindings but can use them via TOutRange::SaveVia() / TInRange::LoadVia(), e.g. SaveString() / LoadString().
 //
-// Every member macro has a _WITH overload that takes a final EPropertyFlags parameter, e.g. UE_NESS_MEMBER_WITH(M, CPF_Transient)
+// Every member macro except UE_NESS_SUPER_MEMBER has a _WITH variant that takes a final EPropertyFlags parameter, e.g. UE_NESS_MEMBER_WITH(M, CPF_Transient)
 // or UE_NESS_BITFIELD_BOOL_AT_WITH(M, Offset, CPF_Transient | CPF_DuplicateTransient). Other members get CPF_None.
 //
 // UE_NESS_BEGIN_MEMBERS(S)									Begin listing members of S
@@ -97,25 +103,23 @@
 //															new instances and for the default instance that UE_NESS_BIND_..._STRUCT registers
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-// Bind macros, used at namespace scope in the namespace of the bound type
+// Bind macros, used at namespace scope in the namespace of the bound type or in Ness::UE
 //
 // They register the enum or struct during static init. It is declared and bound later,
 // when Ness::UE::GStaticRegistrations is consumed.
 //
-// UE_NESS_BIND_FLAT_ENUM(NS, Enum, Enumerators...)					Declare enum NS::Enum
-// UE_NESS_BIND_FLAG_ENUM(NS, Enum, Enumerators...)					Same for flag enum with one bit per enumerator
-// UE_NESS_BIND_NESTED_FLAT_ENUM(NS, Outer, Enum, Enumerators...)	Declare enum NS::Outer::Enum, Outer must already be named
-// UE_NESS_BIND_NESTED_FLAG_ENUM(NS, Outer, Enum, Enumerators...)	Same for flag enum with one bit per enumerator
+// UE_NESS_BIND_[FLAT|FLAG]_ENUM(NS, Enum, Enumerators...)					Declare enum NS::Enum, flag enums have one bit per enumerator
+// UE_NESS_BIND_NESTED_[FLAT|FLAG]_ENUM(NS, Outer, Enum, Enumerators...)	Declare enum NS::Outer::Enum, Outer must already be named
 //
-// UE_NESS_BIND_SPARSE_STRUCT(Serializer)							Name and bind non-USTRUCT / non-UCLASS, saves members that differ from baseline
-// UE_NESS_BIND_DENSE_STRUCT(Serializer)							Same, but always saves all members
-// UE_NESS_BIND_NESTED_SPARSE_STRUCT(Outer, Serializer)				Name and bind non-USTRUCT nested in Outer, which must already be named
-// UE_NESS_BIND_NESTED_DENSE_STRUCT(Outer, Serializer)				Same, but always saves all members
-// UE_NESS_BIND_NAMED_SPARSE_STRUCT(Serializer)						Bind non-USTRUCT / non-UCLASS that already has a NameStruct(TUEId<T>) overload, e.g. one that returns a pre-indexed id
-// UE_NESS_BIND_NAMED_DENSE_STRUCT(Serializer)						Same, but always saves all members
-// UE_NESS_REBIND_SPARSE_STRUCT(Serializer)							Replace schema binding of USTRUCT / UCLASS, saves members that differ from baseline
-// UE_NESS_REBIND_DENSE_STRUCT(Serializer)							Same, but always saves all members
-// UE_NESS_BIND_EXTRA(Serializer)									Extend schema binding of USTRUCT / UCLASS, saves reflected and listed members that differ from baseline
+// UE_NESS_BIND_[SPARSE|DENSE]_STRUCT(Serializer)							Name and bind non-USTRUCT / non-UCLASS
+// UE_NESS_BIND_NESTED_[SPARSE|DENSE]_STRUCT(Outer, Serializer)				Same, named as nested in Outer, which must already be named
+// UE_NESS_BIND_NAMED_[SPARSE|DENSE]_STRUCT(Serializer)						Same, already named by a NameStruct(TUEId<T>) overload, e.g. one that returns a pre-indexed id
+// UE_NESS_REBIND_[SPARSE|DENSE]_STRUCT(Serializer)							Replace schema binding of USTRUCT / UCLASS
+// UE_NESS_BIND_EXTRA(Serializer)											Extend schema binding of USTRUCT / UCLASS
+// UE_NESS_BIND_CUSTOM_STRUCT(S, Binding)									Name S and bind a hand-written custom binding of it
+// UE_NESS_BIND_NAMED_CUSTOM_STRUCT(Binding)								Same, Binding::Type is already named by a NameStruct(TUEId<T>) overload
+//
+// The NAMED macros bind under Serializer / Binding::IndexAlternateId() instead if it exists, e.g. as a choice of a TChoiceBinding.
 //
 // USTRUCT, UCLASS and UENUM types keep their reflected names. Other enums and structs are named
 // after UE_MODULE_NAME or their outer type by a NameEnum(TUEId<E>) / NameStruct(TUEId<T>) overload
@@ -247,9 +251,9 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Bind macro implementation
 
-#define _UE_NESS_MODULE_TYPE(NAME)			::Ness::UE::Macro::IndexModuleType("/Script/" UE_MODULE_NAME, NAME)
+#define _UE_NESS_MODULE_TYPE(NAME)			::Ness::UE::Macro::IndexModuleType(::Ness::UE::Macro::AsCoreUObjectModule(UE_MODULE_NAME) ? "/Script/CoreUObject" : "/Script/" UE_MODULE_NAME, NAME)
 #define _UE_NESS_STRUCT_NAME(SERIALIZER)	::Ness::UE::Macro::StripTypePrefix(SERIALIZER::TypeName_)
-#define _UE_NESS_NESTED_TYPE(OUTER, NAME)	::Ness::UE::Macro::IndexNestedType(::Ness::GetStructId<::Ness::UE::FIds, OUTER>(), NAME)
+#define _UE_NESS_NESTED_TYPE(OUTER, NAME)	::Ness::UE::IndexNestedType(::Ness::GetStructId<::Ness::UE::FIds, OUTER>(), NAME)
 
 #define _UE_NESS_BIND_ENUM(ID, MODE, E, TYPE, VALID, ...) \
 	::Ness::FEnumId NameEnum(::TUEId<E>) { static const ::Ness::FEnumId Id = ::Ness::UE::FIds::IndexEnum(TYPE); return Id; } \
@@ -261,26 +265,26 @@
 		inline static constexpr auto Names = ::Ness::Private::ParseArgs<AllNames>; \
 		static constexpr E Constants[] = { __VA_ARGS__ }; \
 		static ::Ness::FEnumId Declare() { return ::Ness::UE::Macro::DeclareEnum(NameEnum(::TUEId<E>{}), ::Ness::EEnumMode::MODE, Names, Constants); } \
-		inline static ::Ness::UE::Macro::FEnumRegistration Registration{&Declare}; \
+		inline static ::Ness::UE::Macro::TEnumRegistration<::Ness::UE::Macro::IsModuleResident(UE_MODULE_NAME)> Registration{&Declare}; \
 	}; \
 	static_assert(VALID, "Flag enum " #E " must use one bit per enumerator")
 
-#define _UE_NESS_NAME_STRUCT(SERIALIZER, TYPE)						static_assert(!::Ness::UE::Macro::Reflected<SERIALIZER::this_t>, "USTRUCT and UCLASS types are already named, use UE_NESS_REBIND_[SPARSE|DENSE]_STRUCT"); \
-																	::Ness::FStructId NameStruct(::TUEId<SERIALIZER::this_t>) { static const ::Ness::FStructId Id = ::Ness::UE::FIds::IndexStruct(TYPE); return Id; }
+#define _UE_NESS_NAME_STRUCT(S, TYPE)								static_assert(!::Ness::UE::Macro::Reflected<S>, "USTRUCT and UCLASS types are already named, use UE_NESS_REBIND_[SPARSE|DENSE]_STRUCT or UE_NESS_BIND_NAMED_CUSTOM_STRUCT"); \
+																	::Ness::FStructId NameStruct(::TUEId<S>) { static const ::Ness::FStructId Id = ::Ness::UE::FIds::IndexStruct(TYPE); return Id; }
 
 #define _UE_NESS_CHECK_NAMED(SERIALIZER) 							static_assert(!::Ness::UE::Macro::Reflected<SERIALIZER::this_t>, "USTRUCT and UCLASS types are already named, use UE_NESS_REBIND_[SPARSE|DENSE]_STRUCT"); 	static_assert(::Ness::TaggedStruct<::Ness::UE::FIds, SERIALIZER::this_t>, "Missing NameStruct(TUEId<T>) overload, declare one before this or use UE_NESS_BIND_[NESTED_][SPARSE|DENSE]_STRUCT to name the struct");
 #define _UE_NESS_CHECK_REBIND(SERIALIZER)							static_assert(::Ness::UE::Macro::Reflected<SERIALIZER::this_t>, "Only USTRUCT and UCLASS types can be rebound, use UE_NESS_BIND_[NESTED_][SPARSE|DENSE]_STRUCT");
-#define _UE_NESS_BIND_STRUCT(BINDING, SERIALIZER, DEFAULT)			static ::Ness::UE::Macro::TMemberwiseRegistration<::Ness::BINDING<SERIALIZER>, DEFAULT> UE_JOIN(GNessStruct, __COUNTER__)
+#define _UE_NESS_BIND_STRUCT(BINDING, SERIALIZER, DEFAULT)			static ::Ness::UE::Macro::TMemberwiseRegistration<::Ness::BINDING<SERIALIZER>, ((DEFAULT) && !::Ness::HasAlternateId<SERIALIZER>), ::Ness::UE::Macro::IsModuleResident(UE_MODULE_NAME)> UE_JOIN(GNessStruct, __COUNTER__)
 
 #define UE_NESS_BIND_FLAT_ENUM(NS, E, ...)							_UE_NESS_BIND_ENUM(E##_NessEnum, Flat, NS :: E, _UE_NESS_MODULE_TYPE(#E), true, __VA_ARGS__)
 #define UE_NESS_BIND_FLAG_ENUM(NS, E, ...)							_UE_NESS_BIND_ENUM(E##_NessEnum, Flag, NS :: E, _UE_NESS_MODULE_TYPE(#E), ::Ness::Private::ValidateEnumFlags<E##_NessEnum>(), __VA_ARGS__)
 #define UE_NESS_BIND_NESTED_FLAT_ENUM(NS, OUTER, E, ...)			_UE_NESS_BIND_ENUM(OUTER##_##E##_NessEnum, Flat, NS :: OUTER :: E, _UE_NESS_NESTED_TYPE(NS :: OUTER, #E), true, __VA_ARGS__)
 #define UE_NESS_BIND_NESTED_FLAG_ENUM(NS, OUTER, E, ...)			_UE_NESS_BIND_ENUM(OUTER##_##E##_NessEnum, Flag, NS :: OUTER :: E, _UE_NESS_NESTED_TYPE(NS :: OUTER, #E), ::Ness::Private::ValidateEnumFlags<OUTER##_##E##_NessEnum>(), __VA_ARGS__)
 
-#define UE_NESS_BIND_SPARSE_STRUCT(SERIALIZER)						_UE_NESS_NAME_STRUCT(SERIALIZER, _UE_NESS_MODULE_TYPE(_UE_NESS_STRUCT_NAME(SERIALIZER)))		_UE_NESS_BIND_STRUCT(TSparseMemberwiseBinding, SERIALIZER, true)
-#define UE_NESS_BIND_DENSE_STRUCT(SERIALIZER)						_UE_NESS_NAME_STRUCT(SERIALIZER, _UE_NESS_MODULE_TYPE(_UE_NESS_STRUCT_NAME(SERIALIZER)))		_UE_NESS_BIND_STRUCT(TDenseMemberwiseBinding, SERIALIZER, true)
-#define UE_NESS_BIND_NESTED_SPARSE_STRUCT(OUTER, SERIALIZER)		_UE_NESS_NAME_STRUCT(SERIALIZER, _UE_NESS_NESTED_TYPE(OUTER, _UE_NESS_STRUCT_NAME(SERIALIZER)))	_UE_NESS_BIND_STRUCT(TSparseMemberwiseBinding, SERIALIZER, true)
-#define UE_NESS_BIND_NESTED_DENSE_STRUCT(OUTER, SERIALIZER)			_UE_NESS_NAME_STRUCT(SERIALIZER, _UE_NESS_NESTED_TYPE(OUTER, _UE_NESS_STRUCT_NAME(SERIALIZER)))	_UE_NESS_BIND_STRUCT(TDenseMemberwiseBinding, SERIALIZER, true)
+#define UE_NESS_BIND_SPARSE_STRUCT(SERIALIZER)						_UE_NESS_NAME_STRUCT(SERIALIZER::this_t, _UE_NESS_MODULE_TYPE(_UE_NESS_STRUCT_NAME(SERIALIZER)))		_UE_NESS_BIND_STRUCT(TSparseMemberwiseBinding, SERIALIZER, true)
+#define UE_NESS_BIND_DENSE_STRUCT(SERIALIZER)						_UE_NESS_NAME_STRUCT(SERIALIZER::this_t, _UE_NESS_MODULE_TYPE(_UE_NESS_STRUCT_NAME(SERIALIZER)))		_UE_NESS_BIND_STRUCT(TDenseMemberwiseBinding, SERIALIZER, true)
+#define UE_NESS_BIND_NESTED_SPARSE_STRUCT(OUTER, SERIALIZER)		_UE_NESS_NAME_STRUCT(SERIALIZER::this_t, _UE_NESS_NESTED_TYPE(OUTER, _UE_NESS_STRUCT_NAME(SERIALIZER)))	_UE_NESS_BIND_STRUCT(TSparseMemberwiseBinding, SERIALIZER, true)
+#define UE_NESS_BIND_NESTED_DENSE_STRUCT(OUTER, SERIALIZER)			_UE_NESS_NAME_STRUCT(SERIALIZER::this_t, _UE_NESS_NESTED_TYPE(OUTER, _UE_NESS_STRUCT_NAME(SERIALIZER)))	_UE_NESS_BIND_STRUCT(TDenseMemberwiseBinding, SERIALIZER, true)
 #define UE_NESS_BIND_NAMED_SPARSE_STRUCT(SERIALIZER)				_UE_NESS_CHECK_NAMED(SERIALIZER)	_UE_NESS_BIND_STRUCT(TSparseMemberwiseBinding, SERIALIZER, true)
 #define UE_NESS_BIND_NAMED_DENSE_STRUCT(SERIALIZER)					_UE_NESS_CHECK_NAMED(SERIALIZER)	_UE_NESS_BIND_STRUCT(TDenseMemberwiseBinding, SERIALIZER, true)
 #define UE_NESS_REBIND_SPARSE_STRUCT(SERIALIZER)					_UE_NESS_CHECK_REBIND(SERIALIZER) _UE_NESS_BIND_STRUCT(TSparseMemberwiseBinding, SERIALIZER, false)
@@ -288,19 +292,14 @@
 #define UE_NESS_BIND_EXTRA(SERIALIZER)								_UE_NESS_CHECK_REBIND(SERIALIZER)	static_assert(::Ness::UE::Macro::HasStableEditorPlacements<SERIALIZER>(), \
 																										"A synthetic or bitfield member would be placed differently when editor-only members are compiled out, " \
 																										"give it an offset or list it first, last or after a member with an offset that exists in all builds"); \
-																										static ::Ness::UE::Macro::TInterlacedRegistration<::Ness::TInterlacedMemberwiseBinding<SERIALIZER>> UE_JOIN(GNessStruct, __COUNTER__)
+																										static ::Ness::UE::Macro::TInterlacedRegistration<::Ness::TInterlacedMemberwiseBinding<SERIALIZER>, ::Ness::UE::Macro::IsModuleResident(UE_MODULE_NAME)> UE_JOIN(GNessStruct, __COUNTER__)
+#define UE_NESS_BIND_CUSTOM_STRUCT(S, BINDING)						static_assert(std::is_same_v<S, BINDING::Type>, #BINDING " must bind " #S); \
+																	_UE_NESS_NAME_STRUCT(S, _UE_NESS_MODULE_TYPE(::Ness::UE::Macro::StripTypePrefix(#S))) UE_NESS_BIND_NAMED_CUSTOM_STRUCT(BINDING)
+#define UE_NESS_BIND_NAMED_CUSTOM_STRUCT(BINDING)					static_assert(::Ness::TaggedStruct<::Ness::UE::FIds, BINDING::Type>, "Missing NameStruct(TUEId<T>) overload, declare one before this"); \
+																	static ::Ness::UE::Macro::TCustomRegistration<BINDING, ::Ness::UE::Macro::IsModuleResident(UE_MODULE_NAME)> UE_JOIN(GNessStruct, __COUNTER__)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Types and private helpers that the macros above expand to
-
-#define UE_API NESSUOBJECT_API
-namespace Ness::UE
-{
-// Spec of a custom or synthetic range member with the default allocator's max size, e.g. a TArray
-template<class T>
-using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
-
-} // namespace Ness::UE
 
 namespace Ness::UE::Macro // Private UE_NESS_BIND_ macro APIs
 {
@@ -323,19 +322,25 @@ namespace Ness::UE::Macro // Private UE_NESS_BIND_ macro APIs
 		return BindInterlaced<Binding, FDefaultRuntime>(Out);
 	}
 
-#if IS_MONOLITHIC // Code is never unloaded
-	template<class Binding, bool bBindDefault>
-	using TMemberwiseRegistration = TResidentStructRegistration<Binding, FDefaultRuntime, &BindMemberwiseStruct<Binding, bBindDefault>>;
-	template<class Binding>
-	using TInterlacedRegistration = TResidentStructRegistration<Binding, FDefaultRuntime, &BindInterlacedStruct<Binding>>;
-	using FEnumRegistration = TResidentEnumRegistration<FDefaultRuntime>;
+	consteval bool AsCoreUObjectModule(std::string_view Module)		{ return Module == "NessUObject" || Module == "CoreUObject"; }
+#if IS_MONOLITHIC
+	consteval bool IsModuleResident(std::string_view)				{ return true; }
 #else
-	template<class Binding, bool bBindDefault>
-	using TMemberwiseRegistration = TUnloadableStructRegistration<Binding, FDefaultRuntime, &BindMemberwiseStruct<Binding, bBindDefault>, bBindDefault>;
-	template<class Binding>
-	using TInterlacedRegistration = TUnloadableStructRegistration<Binding, FDefaultRuntime, &BindInterlacedStruct<Binding>, /* bBindDefault */ false>;
-	using FEnumRegistration = TUnloadableEnumRegistration<FDefaultRuntime>;
+	consteval bool IsModuleResident(std::string_view Module)		{ return AsCoreUObjectModule(Module); }
 #endif
+
+	// Registration of a binding that is either never dropped or dropped when destroyed, e.g. when its module is unloaded
+	template<class Binding, auto BindFn, bool bBindDefault, bool bResident>
+	using TStructRegistration = std::conditional_t<bResident,	TResidentStructRegistration<Binding, FDefaultRuntime, BindFn>,
+																TUnloadableStructRegistration<Binding, FDefaultRuntime, BindFn, bBindDefault>>;
+	template<class Binding, bool bBindDefault, bool bResident>
+	using TMemberwiseRegistration = TStructRegistration<Binding, &BindMemberwiseStruct<Binding, bBindDefault>, bBindDefault, bResident>;
+	template<class Binding, bool bResident>
+	using TInterlacedRegistration = TStructRegistration<Binding, &BindInterlacedStruct<Binding>, /* bBindDefault */ false, bResident>;
+	template<bool bResident>
+	using TEnumRegistration = std::conditional_t<bResident, TResidentEnumRegistration<FDefaultRuntime>, TUnloadableEnumRegistration<FDefaultRuntime>>;
+	template<class Binding, bool bResident>
+	using TCustomRegistration = TStructRegistration<TCustomBinding<typename Binding::Type, Binding>, &BindNamedCustomStruct<Binding, FDefaultRuntime>, /* bBindDefault */ false, bResident>;
 
 	// Whether UE_NESS_BIND_EXTRA members without offset are placed the same when editor-only members are compiled out
 	//

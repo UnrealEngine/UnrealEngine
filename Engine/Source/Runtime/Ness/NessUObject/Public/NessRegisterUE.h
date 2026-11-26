@@ -45,8 +45,6 @@ static_assert(std::string_view(StripTypePrefix("UNotAnObject")) == "UNotAnObject
 
 // @param ScriptPackage	E.g. "/Script/Engine"
 UE_API FType		IndexModuleType(FAnsiStringView ScriptPackage, FAnsiStringView Name);
-UE_API FType		IndexNestedType(FType Outer, FAnsiStringView Name);
-UE_API FType		IndexNestedType(FStructId Outer, FAnsiStringView Name);
 UE_API FEnumId		DeclareEnum(FEnumId Id, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators);
 
 // Check that a reflected type is schema-bound, which it must be before a custom binding replaces or extends its schema binding

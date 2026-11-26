@@ -24,6 +24,11 @@
 #define UE_API NESSCORE_API
 
 namespace Verse { class FNativeString; }
+namespace Ness
+{
+template<class T, uint8 N> class TOutRange;
+template<class T, uint8 N> class TInRange;
+}
 using FVerseString = Verse::FNativeString;
 
 NESS_REFLECT_STRUCT_TEMPLATE(, TTuple, void, Key, Value); // Todo handle TTuple and higher arities
@@ -1233,6 +1238,14 @@ private:
 };
 
 UE_API FEnumId DeclarePixelFormat();
+
+// Save and load a string in a custom or synthetic member that is a range of char8_t, like a plain string member, see NessBindMember.h
+UE_API void			SaveString(TOutRange<char8_t, 1> Out, const FString& In);
+UE_API void			SaveAnsiString(TOutRange<char8_t, 1> Out, const FAnsiString& In);
+UE_API void			SaveUtf8String(TOutRange<char8_t, 1> Out, const FUtf8String& In);
+UE_API FString		LoadString(TInRange<char8_t, 1> In);
+UE_API FAnsiString	LoadAnsiString(TInRange<char8_t, 1> In);
+UE_API FUtf8String	LoadUtf8String(TInRange<char8_t, 1> In);
 
 } // namespace Ness::UE
 ////////////////////////////////////////////////////////////////////////////////////////////////
