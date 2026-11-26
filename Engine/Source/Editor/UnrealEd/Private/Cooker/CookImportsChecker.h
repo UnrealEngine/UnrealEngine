@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/ChunkedArray.h"
+#include "Containers/HashTable.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringFwd.h"
@@ -176,7 +179,6 @@ public: // FEDLNodeHash is public only so that GetTypeHash can be defined
 		FName GetName() const;
 		bool TryGetParent(FEDLNodeHash& Parent) const;
 		EObjectEvent GetObjectEvent() const;
-		void SetNodes(const TArray<FEDLNodeData>* InNodes);
 
 	private:
 		static uint32 GetTypeHashInternal(const FEDLNodeHash& A);
@@ -246,7 +248,7 @@ private:
 		FEDLNodeID ID;
 		/**
 		 * Tracks references to this node's UObjects from other packages (which is the reverse of the references
-		 * from each node that we track in NodePrereqs.) Sorted by PackageName and unique; an importing package
+		 * from each node that we track in Edges.) Sorted by PackageName and unique; an importing package
 		 * appears at most once and its FEDLNodeImportData is the union of all of its references to this node.
 		 */
 		TArray<FEDLNodeImportData> ImportingPackagesSorted;
@@ -274,14 +276,61 @@ private:
 		void Merge(FEDLNodeData&& Other);
 	};
 
-	FEDLNodeID FindOrAddNode(const FEDLNodeHash& NodeLookup);
+	/**
+	 * Hash table of the nodes in Nodes by the hash of their FEDLNodeHash. Size of the graph can be very large on
+	 * large projects (20 million vertices, 100 million edges), so this stores an index and a hash per node instead
+	 * of a map element per node.
+	 */
+	class FEDLNodeLookup
+	{
+	public:
+		/** Return the node with the given hash for which IsMatch(NodeID) is true, or NodeIDInvalid if there is none. */
+		template <typename PredicateType>
+		FEDLNodeID FindByHash(uint32 TypeHash, PredicateType&& IsMatch) const;
+		/** Add the node with the given id. Nodes must be added in the order of their ids. */
+		void Add(uint32 TypeHash, FEDLNodeID NodeID);
+		/** The hash that the node was added with. */
+		uint32 GetHash(FEDLNodeID NodeID) const;
+		int32 Num() const;
+		void Reserve(int32 NumNodes);
+		void Empty();
+		/** Free the table and keep the hashes: FindByHash finds nothing, GetHash still works. */
+		void FreeTable();
+
+	private:
+		FHashTable Table;
+		/** For each node, its hash. Growing Table relinks every node from these without hashing object paths again. */
+		TArray<uint32> Hashes;
+	};
+
+	/** A dependency of the Source node on the Target node. */
+	struct FEDLEdge
+	{
+		FEDLNodeID Source = NodeIDInvalid;
+		FEDLNodeID Target = NodeIDInvalid;
+	};
+
+	FEDLNodeID FindOrAddNode(const FEDLNodeHash& NodeHash);
 	FEDLNodeID FindOrAddNode(FEDLNodeData&& NodeData, const FEDLCookChecker& OldOwnerOfNode, FEDLNodeID ParentIDInThis, bool& bNew);
-	FEDLNodeID FindNode(const FEDLNodeHash& NodeHash);
+	FEDLNodeID FindNodeByHash(uint32 TypeHash, const FEDLNodeHash& NodeHash) const;
 	template <typename AddNodeType>
 	void AddImportExportNodeList(TConstArrayView<UE::Cook::FImportExportNode> NodeList, AddNodeType&& AddNode);
 	void RecordImportFromPackage(FEDLNodeID NodeId, FName ImportingPackageName, bool bHard);
 	void Merge(FEDLCookChecker&& Other);
-	bool CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNodeID>& Stack, const FEDLNodeID& Visit, FEDLNodeID& FailNode);
+
+	/** The edges of Edges grouped by source node; the targets of each source are sorted and unique. */
+	struct FEDLEdgeLists
+	{
+		TConstArrayView<FEDLNodeID> GetTargets(FEDLNodeID SourceID) const;
+
+		/** The targets of node N are Targets[Offsets[N], Offsets[N + 1]). */
+		TArray<uint32> Offsets;
+		TArray<FEDLNodeID> Targets;
+	};
+
+	FEDLEdgeLists BuildEdgeLists() const;
+	bool CheckForCyclesInner(const FEDLEdgeLists& EdgeLists, TSet<FEDLNodeID>& Visited, TSet<FEDLNodeID>& Stack,
+		const FEDLNodeID& Visit, FEDLNodeID& FailNode);
 	void AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID);
 	bool IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlyServer& COTFS, FName PackageName) const;
 	/**
@@ -293,24 +342,22 @@ private:
 	bool IsPackageStaged(UCookOnTheFlyServer& COTFS, FName PackageName) const;
 	/** Whether any of the packages importing the node is staged; @see IsPackageStaged. */
 	bool IsImportedByAnyStagedPackage(UCookOnTheFlyServer& COTFS, const FEDLNodeData& NodeData) const;
-	static void UniquifyNodePrereqsEdgeList(TArray<FEDLNodeID>& EdgeList);
 
 	/**
 	 * All the FEDLNodeDatas that have been created for this checker. These are allocated as elements of an array rather than pointers to reduce cputime and
 	 * memory due to many small allocations, and to provide index-based identifiers. Nodes are not deleted until the checker is reset.
 	 */
 	TArray<FEDLNodeData> Nodes;
-	/** A map to lookup the node for a UObject or for the corresponding node in another thread's FEDLCookChecker. */
-	TMap<FEDLNodeHash, FEDLNodeID> NodeHashToNodeID;
+	/** The lookup of the node for a UObject or for the corresponding node in another thread's FEDLCookChecker. */
+	FEDLNodeLookup NodeLookup;
+
+	static constexpr uint32 EdgesChunkBytes = 65536;
 	/**
-	 * The graph of dependencies between nodes. Format is a map from Source node to a custom-format edgelist. 
-	 * The custom format edge-list is an optionally (sorted and unique) array of Dest nodes. We make it sorted and unique
-	 * when we read it. This format is performant for our use case, which is a period of unique Source->Target writes
-	 * with no reads followed by a period of reads with no writes. Size of the graph can be very large on large projects
-	 * (20 million vertices, 100 million edges); we use this format to prevent int32 overflow of the allocation size
-	 * of the map buckets and to otherwise be as memory-efficient as possible.
+	 * The graph of dependencies between nodes: every edge in the order added, not unique. This format is performant
+	 * for our use case, which is a period of Source->Target writes with no reads followed by a read of every edge;
+	 * readers group the edges with BuildEdgeLists.
 	 */
-	TMap<FEDLNodeID, TArray<FEDLNodeID>> NodePrereqs;
+	TChunkedArray<FEDLEdge, EdgesChunkBytes> Edges;
 	/**
 	 * Packages that were cooked with LegacyIterative and therefore have an unknown set of exports.
 	 * We suppress warnings for exports missing from these packages.

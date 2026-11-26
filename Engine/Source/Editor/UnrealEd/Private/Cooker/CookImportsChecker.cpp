@@ -4,7 +4,6 @@
 
 #include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
-#include "Algo/Unique.h"
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "Cooker/CookEvents.h"
@@ -18,6 +17,8 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
@@ -244,24 +245,6 @@ FEDLCookChecker::EObjectEvent FEDLCookChecker::FEDLNodeHash::GetObjectEvent() co
 	return ObjectEvent;
 }
 
-void FEDLCookChecker::FEDLNodeHash::SetNodes(const TArray<FEDLNodeData>* InNodes)
-{
-	switch (NodeHashType)
-	{
-	case ENodeHashType::Node:
-		NodeTypeData.Nodes = InNodes;
-		break;
-	case ENodeHashType::Object:
-		break;
-	case ENodeHashType::NameAndParentNode:
-		NameTypeData.Nodes = InNodes;
-		break;
-	default:
-		checkNoEntry();
-		break;
-	}
-}
-
 FEDLCookChecker::FEDLNodeData::FEDLNodeData(FEDLNodeID InID, FEDLNodeID InParentID, FName InName, EObjectEvent InObjectEvent)
 	: Name(InName)
 	, ID(InID)
@@ -279,7 +262,8 @@ FEDLCookChecker::FEDLNodeData::FEDLNodeData(FEDLNodeID InID, FEDLNodeID InParent
 	, ObjectEvent(Other.ObjectEvent)
 	, bIsExport(Other.bIsExport)
 {
-	// Note that Other Name and ParentID must be unmodified, since they might still be needed for GetHashCode calls from children
+	// Note that Other Name and ParentID must be unmodified, since they might still be needed to compare the paths of
+	// its children
 	Other.ImportingPackagesSorted.Empty();
 }
 
@@ -373,8 +357,8 @@ void FEDLCookChecker::Reset()
 	check(!UE::IsSavingPackage());
 
 	Nodes.Reset();
-	NodeHashToNodeID.Reset();
-	NodePrereqs.Reset();
+	NodeLookup.Empty();
+	Edges.Empty();
 	PackagesWithUnknownExports.Reset();
 	bIsActive = false;
 	TargetPlatform = nullptr;
@@ -512,9 +496,11 @@ bool FEDLCookChecker::HasTargetPlatform(const ITargetPlatform* InTargetPlatform)
 
 void FEDLCookChecker::AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID)
 {
-	// Add the edge; to save time don't check for uniqueness. Uniqueness is checked on demand, in
-	// UniquifyNodePrereqsEdgeList.
-	NodePrereqs.FindOrAdd(SourceID).Add(TargetID);
+	// Add the edge; to save time don't check for uniqueness. BuildEdgeLists removes duplicates.
+	// TChunkedArray counts its elements and chunks in int32 without checking for overflow.
+	checkf(Edges.Num() < MAX_int32 - static_cast<int32>(EdgesChunkBytes / sizeof(FEDLEdge)),
+		TEXT("FEDLCookChecker has too many edges."));
+	Edges.AddElement(FEDLEdge{ SourceID, TargetID });
 }
 
 void FEDLCookChecker::StartSavingEDLCookInfoForVerification(const ITargetPlatform* InTargetPlatform)
@@ -546,29 +532,61 @@ void FEDLCookChecker::Shutdown()
 	GlobalTargetPlatform = nullptr;
 }
 
-void FEDLCookChecker::UniquifyNodePrereqsEdgeList(TArray<FEDLNodeID>& EdgeList)
+TConstArrayView<FEDLCookChecker::FEDLNodeID> FEDLCookChecker::FEDLEdgeLists::GetTargets(FEDLNodeID SourceID) const
 {
-	bool bNeedsShrink = false;
-
-	// Avoid the cost of sort+unique if unnecessary, to reduce the cost if called multiple times.
-	// This loop is similar to !Algo::IsSorted, but also returns true if any adjacent elements are equal.
-	int32 NumToCompare = EdgeList.Num() - 1;
-	for (int32 Index = 0; Index < NumToCompare; ++Index)
-	{
-		if (EdgeList[Index + 1] <= EdgeList[Index])
-		{
-			bNeedsShrink = true;
-			break;
-		}
-	}
-	if (bNeedsShrink)
-	{
-		Algo::Sort(EdgeList);
-		EdgeList.SetNum(Algo::Unique(EdgeList));
-	}
+	const uint32 Begin = Offsets[SourceID];
+	return TConstArrayView<FEDLNodeID>(Targets.GetData() + Begin, static_cast<int32>(Offsets[SourceID + 1] - Begin));
 }
 
-bool FEDLCookChecker::CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNodeID>& Stack, const FEDLNodeID& Visit, FEDLNodeID& FailNode)
+FEDLCookChecker::FEDLEdgeLists FEDLCookChecker::BuildEdgeLists() const
+{
+	FEDLEdgeLists Result;
+	const int32 NumNodes = Nodes.Num();
+
+	// Counting sort of the edges by source.
+	Result.Offsets.SetNumZeroed(NumNodes + 1);
+	for (const FEDLEdge& Edge : Edges)
+	{
+		++Result.Offsets[Edge.Source + 1];
+	}
+	for (int32 NodeIndex = 0; NodeIndex < NumNodes; ++NodeIndex)
+	{
+		Result.Offsets[NodeIndex + 1] += Result.Offsets[NodeIndex];
+	}
+	Result.Targets.SetNumUninitialized(Edges.Num());
+	{
+		TArray<uint32> WriteOffsets(Result.Offsets);
+		for (const FEDLEdge& Edge : Edges)
+		{
+			Result.Targets[WriteOffsets[Edge.Source]++] = Edge.Target;
+		}
+	}
+
+	// Sort the targets of each source and remove duplicates, moving the lists down over the removed elements.
+	uint32 ReadBegin = 0;
+	uint32 WriteIndex = 0;
+	for (int32 NodeIndex = 0; NodeIndex < NumNodes; ++NodeIndex)
+	{
+		const uint32 ReadEnd = Result.Offsets[NodeIndex + 1];
+		Algo::Sort(MakeArrayView(Result.Targets.GetData() + ReadBegin, static_cast<int32>(ReadEnd - ReadBegin)));
+		Result.Offsets[NodeIndex] = WriteIndex;
+		for (uint32 ReadIndex = ReadBegin; ReadIndex < ReadEnd; ++ReadIndex)
+		{
+			const FEDLNodeID Target = Result.Targets[ReadIndex];
+			if (ReadIndex == ReadBegin || Target != Result.Targets[WriteIndex - 1])
+			{
+				Result.Targets[WriteIndex++] = Target;
+			}
+		}
+		ReadBegin = ReadEnd;
+	}
+	Result.Offsets[NumNodes] = WriteIndex;
+	Result.Targets.SetNum(static_cast<int32>(WriteIndex), EAllowShrinking::No);
+	return Result;
+}
+
+bool FEDLCookChecker::CheckForCyclesInner(const FEDLEdgeLists& EdgeLists, TSet<FEDLNodeID>& Visited,
+	TSet<FEDLNodeID>& Stack, const FEDLNodeID& Visit, FEDLNodeID& FailNode)
 {
 	bool bResult = false;
 	if (Stack.Contains(Visit))
@@ -583,13 +601,10 @@ bool FEDLCookChecker::CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNo
 		if (!bWasAlreadyTested)
 		{
 			Stack.Add(Visit);
-			TArray<FEDLNodeID>* EdgeList = NodePrereqs.Find(Visit);
-			if (EdgeList)
+			TConstArrayView<FEDLNodeID> EdgeList = EdgeLists.GetTargets(Visit);
+			for (int32 EdgeListIndex = 0; !bResult && EdgeListIndex < EdgeList.Num(); ++EdgeListIndex)
 			{
-				for (int32 EdgeListIndex = 0; !bResult && EdgeListIndex < EdgeList->Num(); ++EdgeListIndex)
-				{
-					bResult = CheckForCyclesInner(Visited, Stack, (*EdgeList)[EdgeListIndex], FailNode);
-				}
+				bResult = CheckForCyclesInner(EdgeLists, Visited, Stack, EdgeList[EdgeListIndex], FailNode);
 			}
 			Stack.Remove(Visit);
 		}
@@ -598,48 +613,121 @@ bool FEDLCookChecker::CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNo
 	return bResult;
 }
 
+template <typename PredicateType>
+FEDLCookChecker::FEDLNodeID FEDLCookChecker::FEDLNodeLookup::FindByHash(uint32 TypeHash, PredicateType&& IsMatch) const
+{
+	for (uint32 NodeID = Table.First(TypeHash); Table.IsValid(NodeID); NodeID = Table.Next(NodeID))
+	{
+		if (Hashes[NodeID] == TypeHash && IsMatch(NodeID))
+		{
+			return NodeID;
+		}
+	}
+	return NodeIDInvalid;
+}
+
+uint32 FEDLCookChecker::FEDLNodeLookup::GetHash(FEDLNodeID NodeID) const
+{
+	return Hashes[NodeID];
+}
+
+int32 FEDLCookChecker::FEDLNodeLookup::Num() const
+{
+	return Hashes.Num();
+}
+
+void FEDLCookChecker::FEDLNodeLookup::Reserve(int32 NumNodes)
+{
+	Hashes.Reserve(NumNodes);
+}
+
+void FEDLCookChecker::FEDLNodeLookup::FreeTable()
+{
+	Table.Free();
+}
+
+FEDLCookChecker::FEDLNodeID FEDLCookChecker::FindNodeByHash(uint32 TypeHash, const FEDLNodeHash& NodeHash) const
+{
+	return NodeLookup.FindByHash(TypeHash, [this, &NodeHash](FEDLNodeID NodeID)
+		{
+			return Nodes[NodeID].GetNodeHash(*this) == NodeHash;
+		});
+}
+
+void FEDLCookChecker::FEDLNodeLookup::Add(uint32 TypeHash, FEDLNodeID NodeID)
+{
+	check(NodeID == static_cast<FEDLNodeID>(Hashes.Num()));
+	Hashes.Add(TypeHash);
+
+	// FHashTable computes the byte sizes of its hash and index in uint32.
+	constexpr uint32 MinHashSize = 1024;
+	constexpr uint32 MaxHashSize = 1u << 29;
+	constexpr uint32 MaxNumNodes = 1u << 30;
+	const uint32 NumNodes = static_cast<uint32>(Hashes.Num());
+	checkf(NumNodes <= MaxNumNodes, TEXT("FEDLCookChecker has too many nodes."));
+	const uint32 HashSize = FMath::Clamp(FMath::RoundUpToPowerOfTwo(NumNodes), MinHashSize, MaxHashSize);
+	// FHashTable::Add may only grow the index of an allocated table: growing an unallocated one truncates its hash
+	// mask to 16 bits.
+	if (Table.GetIndexSize() != 0 && Table.GetHashSize() == HashSize)
+	{
+		Table.Add(TypeHash, NodeID);
+		return;
+	}
+
+	// FHashTable grows its index but not its hash, so allocate both at the new size and relink every node; the
+	// stored hashes make this a linear pass.
+	Table.Clear(HashSize, FMath::Max(HashSize, NumNodes));
+	for (FEDLNodeID ExistingID = 0; ExistingID < NumNodes; ++ExistingID)
+	{
+		Table.Add(Hashes[ExistingID], ExistingID);
+	}
+}
+
+void FEDLCookChecker::FEDLNodeLookup::Empty()
+{
+	Table.Free();
+	Hashes.Empty();
+}
+
 FEDLCookChecker::FEDLNodeID FEDLCookChecker::FindOrAddNode(const FEDLNodeHash& NodeHash)
 {
 	uint32 TypeHash = GetTypeHash(NodeHash);
-	FEDLNodeID* NodeIDPtr = NodeHashToNodeID.FindByHash(TypeHash, NodeHash);
-	if (NodeIDPtr)
+	FEDLNodeID ExistingID = FindNodeByHash(TypeHash, NodeHash);
+	if (ExistingID != NodeIDInvalid)
 	{
-		return *NodeIDPtr;
+		return ExistingID;
 	}
 
 	FName Name = NodeHash.GetName();
 	FEDLNodeHash ParentHash;
 	FEDLNodeID ParentID = NodeHash.TryGetParent(ParentHash) ? FindOrAddNode(ParentHash) : NodeIDInvalid;
 	FEDLNodeID NodeID = Nodes.Num();
-	FEDLNodeData& NewNodeData = Nodes.Emplace_GetRef(NodeID, ParentID, Name, NodeHash.GetObjectEvent());
-	NodeHashToNodeID.AddByHash(TypeHash, NewNodeData.GetNodeHash(*this), NodeID);
+	Nodes.Emplace(NodeID, ParentID, Name, NodeHash.GetObjectEvent());
+	NodeLookup.Add(TypeHash, NodeID);
 	return NodeID;
 }
 
 FEDLCookChecker::FEDLNodeID FEDLCookChecker::FindOrAddNode(FEDLNodeData&& NodeData, const FEDLCookChecker& OldOwnerOfNode, FEDLNodeID ParentIDInThis, bool& bNew)
 {
-	// Note that NodeData's Name and ParentID must be unmodified, since they might still be needed for GetHashCode calls from children
+	// Note that NodeData's Name and ParentID must be unmodified, since they might still be needed to compare the paths
+	// of its children
 
 	FEDLNodeHash NodeHash = NodeData.GetNodeHash(OldOwnerOfNode);
-	uint32 TypeHash = GetTypeHash(NodeHash);
-	FEDLNodeID* NodeIDPtr = NodeHashToNodeID.FindByHash(TypeHash, NodeHash);
-	if (NodeIDPtr)
+	// The hash depends only on the object path and event, so the hash stored by the old owner is valid in this.
+	uint32 TypeHash = OldOwnerOfNode.NodeLookup.GetHash(NodeData.ID);
+	checkSlow(TypeHash == GetTypeHash(NodeHash));
+	FEDLNodeID ExistingID = FindNodeByHash(TypeHash, NodeHash);
+	if (ExistingID != NodeIDInvalid)
 	{
 		bNew = false;
-		return *NodeIDPtr;
+		return ExistingID;
 	}
 
 	FEDLNodeID NodeID = Nodes.Num();
-	FEDLNodeData& NewNodeData = Nodes.Emplace_GetRef(NodeID, ParentIDInThis, NodeData.Name, MoveTemp(NodeData));
-	NodeHashToNodeID.AddByHash(TypeHash, NewNodeData.GetNodeHash(*this), NodeID);
+	Nodes.Emplace(NodeID, ParentIDInThis, NodeData.Name, MoveTemp(NodeData));
+	NodeLookup.Add(TypeHash, NodeID);
 	bNew = true;
 	return NodeID;
-}
-
-FEDLCookChecker::FEDLNodeID FEDLCookChecker::FindNode(const FEDLNodeHash& NodeHash)
-{
-	const FEDLNodeID* NodeIDPtr = NodeHashToNodeID.Find(NodeHash);
-	return NodeIDPtr ? *NodeIDPtr : NodeIDInvalid;
 }
 
 void FEDLCookChecker::Merge(FEDLCookChecker&& Other)
@@ -647,19 +735,15 @@ void FEDLCookChecker::Merge(FEDLCookChecker&& Other)
 	if (Nodes.Num() == 0)
 	{
 		Swap(Nodes, Other.Nodes);
-		Swap(NodeHashToNodeID, Other.NodeHashToNodeID);
-		Swap(NodePrereqs, Other.NodePrereqs);
-
-		// Switch the pointers in all of the swapped data to point at this instead of Other
-		for (TPair<FEDLNodeHash, FEDLNodeID>& KVPair : NodeHashToNodeID)
-		{
-			FEDLNodeHash& NodeHash = KVPair.Key;
-			NodeHash.SetNodes(&Nodes);
-		}
+		Swap(NodeLookup, Other.NodeLookup);
+		Swap(Edges, Other.Edges);
 	}
 	else
 	{
-		Other.NodeHashToNodeID.Empty(); // We will be invalidating the data these NodeHashes point to in the Other.Nodes loop, so empty the array now to avoid using it by accident
+		// We will be invalidating the nodes that Other's lookup refers to in the Other.Nodes loop, so free its table
+		// now to avoid using it by accident. FindOrAddNode still reads the hashes of Other's nodes.
+		Other.NodeLookup.FreeTable();
+		check(Other.NodeLookup.Num() == Other.Nodes.Num());
 
 		TArray<FEDLNodeID> RemapIDs;
 		RemapIDs.Reserve(Other.Nodes.Num());
@@ -687,20 +771,13 @@ void FEDLCookChecker::Merge(FEDLCookChecker&& Other)
 			RemapIDs.Add(NodeID);
 		}
 
-		for (const TPair<FEDLNodeID, TArray<FEDLNodeID>>& Prereq : Other.NodePrereqs)
+		for (const FEDLEdge& Edge : Other.Edges)
 		{
-			// Merge the edgelists; to save time don't check for uniqueness. Uniqueness is checked on demand, in
-			// UniquifyNodePrereqsEdgeList.
-			FEDLNodeID SourceID = RemapIDs[Prereq.Key];
-			TArray<FEDLNodeID>& EdgeList = NodePrereqs.FindOrAdd(SourceID);
-			for (FEDLNodeID OtherTargetID : Prereq.Value)
-			{
-				FEDLNodeID TargetID = RemapIDs[OtherTargetID];
-				EdgeList.Add(TargetID);
-			}
+			AddDependency(RemapIDs[Edge.Source], RemapIDs[Edge.Target]);
 		}
 
-		Other.NodePrereqs.Empty();
+		Other.Edges.Empty();
+		Other.NodeLookup.Empty();
 		Other.Nodes.Empty();
 	}
 
@@ -1251,10 +1328,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 	TSet<FEDLNodeID> Visited;
 	TSet<FEDLNodeID> Stack;
 	bool bHadCycle = false;
-	for (TPair<FEDLNodeID, TArray<FEDLNodeID>>& NodePreqsPair : NodePrereqs)
-	{
-		UniquifyNodePrereqsEdgeList(NodePreqsPair.Value);
-	}
+	const FEDLEdgeLists EdgeLists = BuildEdgeLists();
 	for (const FEDLNodeData& NodeData : Nodes)
 	{
 		if (!NodeData.bIsExport)
@@ -1262,7 +1336,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 			continue;
 		}
 		FEDLNodeID FailNode;
-		if (CheckForCyclesInner(Visited, Stack, NodeData.ID, FailNode))
+		if (CheckForCyclesInner(EdgeLists, Visited, Stack, NodeData.ID, FailNode))
 		{
 			UE_LOGF(LogSavePackage, Error, "----- %ls contained a cycle (listed above).", *Nodes[FailNode].ToString(*this));
 			bHadCycle = true;
@@ -1285,7 +1359,7 @@ void FEDLCookChecker::MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutH
 	{
 		return;
 	}
-	if (Accumulator.Nodes.IsEmpty() && Accumulator.NodePrereqs.IsEmpty() && Accumulator.PackagesWithUnknownExports.IsEmpty())
+	if (Accumulator.Nodes.IsEmpty() && Accumulator.Edges.IsEmpty() && Accumulator.PackagesWithUnknownExports.IsEmpty())
 	{
 		return;
 	}
@@ -1303,7 +1377,7 @@ bool FEDLCookChecker::AppendFromCompactBinary(FCbFieldView Field)
 		return false;
 	}
 	if (!Instance.Nodes.IsEmpty()
-		|| !Instance.NodePrereqs.IsEmpty()
+		|| !Instance.Edges.IsEmpty()
 		|| !Instance.PackagesWithUnknownExports.IsEmpty())
 	{
 		FEDLCookChecker& CurrentChecker = FEDLCookCheckerThreadState::Get().Checker;
@@ -1335,16 +1409,25 @@ void FEDLCookChecker::WriteToCompactBinary(FCbWriter& Writer)
 		}
 		Writer.EndArray();
 		Writer.BeginArray("NodePrereqs");
-		// Transmit NumSources to use for reservation size
-		uint32 NumSources = static_cast<uint32>(NodePrereqs.Num());
+		const FEDLEdgeLists EdgeLists = BuildEdgeLists();
+		const FEDLNodeID NumNodes = static_cast<FEDLNodeID>(Nodes.Num());
+		uint32 NumSources = 0;
+		for (FEDLNodeID SourceID = 0; SourceID < NumNodes; ++SourceID)
+		{
+			NumSources += EdgeLists.GetTargets(SourceID).IsEmpty() ? 0 : 1;
+		}
+		// NumSources is part of the message format; the reader does not use it.
 		Writer << NumSources;
 		// Transmit the edgelist as (Source, NumEdgeList, EdgeListElements). Use a flat list of concatenated
 		// objects to reduce transmission size.
-		for (TPair<FEDLNodeID, TArray<FEDLNodeID>>& Pair : NodePrereqs)
+		for (FEDLNodeID SourceID = 0; SourceID < NumNodes; ++SourceID)
 		{
-			Writer << static_cast<uint32>(Pair.Key);
-			TArray<FEDLNodeID>& EdgeList = Pair.Value;
-			UniquifyNodePrereqsEdgeList(EdgeList);
+			TConstArrayView<FEDLNodeID> EdgeList = EdgeLists.GetTargets(SourceID);
+			if (EdgeList.IsEmpty())
+			{
+				continue;
+			}
+			Writer << static_cast<uint32>(SourceID);
 			uint32 NumDests = static_cast<uint32>(EdgeList.Num());
 			Writer << NumDests;
 			for (FEDLNodeID Dest : EdgeList)
@@ -1427,20 +1510,26 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 	FCbFieldViewIterator PrereqsIter = PrereqsField.CreateViewIterator();
 	uint32 NumSources = 0;
 	if (!LoadFromCompactBinary(PrereqsIter++, NumSources)) { return false; }
-	NodePrereqs.Reserve(static_cast<int32>(NumSources));
+	const uint32 NumReadNodes = static_cast<uint32>(Nodes.Num());
 	while (PrereqsIter)
 	{
 		uint32 SourceAsInt;
 		if (!LoadFromCompactBinary(PrereqsIter++, SourceAsInt)) { return false; }
 		uint32 NumDests;
 		if (!LoadFromCompactBinary(PrereqsIter++, NumDests)) { return false; }
-		TArray<FEDLNodeID>& EdgeList = NodePrereqs.FindOrAdd(static_cast<FEDLNodeID>(SourceAsInt));
-		EdgeList.Reserve(NumDests);
 		for (uint32 DestIndex = 0; DestIndex < NumDests; ++DestIndex)
 		{
 			uint32 DestAsInt;
 			if (!LoadFromCompactBinary(PrereqsIter++, DestAsInt)) { return false; }
-			EdgeList.Add(DestAsInt);
+			// Edges are stored and merged by index, so an edge to a node that was not sent is a malformed message.
+			if (SourceAsInt >= NumReadNodes || DestAsInt >= NumReadNodes)
+			{
+				UE_LOGF(LogCook, Error,
+					"FEDLCookChecker: discarding a message with an edge %u -> %u between nodes it did not send; it sent %u nodes.",
+					SourceAsInt, DestAsInt, NumReadNodes);
+				return false;
+			}
+			AddDependency(static_cast<FEDLNodeID>(SourceAsInt), static_cast<FEDLNodeID>(DestAsInt));
 		}
 	}
 
@@ -1465,9 +1554,10 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 		PackagesWithUnknownExports.Add(PackageName);
 	}
 
+	NodeLookup.Reserve(Nodes.Num());
 	for (const FEDLNodeData& Node : Nodes)
 	{
-		NodeHashToNodeID.Add(Node.GetNodeHash(*this), Node.ID);
+		NodeLookup.Add(GetTypeHash(Node.GetNodeHash(*this)), Node.ID);
 	}
 
 	bSuccess = true;
