@@ -340,6 +340,7 @@ namespace UE::DebugDraw::Private
 		case SCS_DeviceDepth:
 		case SCS_Normal:
 		case SCS_BaseColor:
+		case SCS_PackedMRS:
 			return false;
 		default:
 			return true;

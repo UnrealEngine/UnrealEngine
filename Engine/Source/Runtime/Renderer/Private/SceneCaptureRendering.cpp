@@ -141,6 +141,7 @@ public:
 		Normal,
 		BaseColor,
 		ColorOneAlpha,
+		PackedMRS,
 		MAX
 	};
 
@@ -174,11 +175,14 @@ public:
 		case SCS_BaseColor:
 			SourceMode = ESourceMode::BaseColor;
 			break;
+		case SCS_PackedMRS:
+			SourceMode = ESourceMode::PackedMRS;
+			break;
 		default:
 			checkf(false, TEXT("SceneCaptureSource not implemented."));
 		}
 
-		if (bForwardShadingEnabled && (SourceMode == ESourceMode::Normal || SourceMode == ESourceMode::BaseColor))
+		if (bForwardShadingEnabled && (SourceMode == ESourceMode::Normal || SourceMode == ESourceMode::BaseColor || SourceMode == ESourceMode::PackedMRS))
 		{
 			SourceMode = ESourceMode::ColorAndOpacity;
 		}
@@ -209,6 +213,7 @@ public:
 			TEXT("SOURCE_MODE_NORMAL"),
 			TEXT("SOURCE_MODE_BASE_COLOR"),
 			TEXT("SOURCE_MODE_SCENE_COLOR_ONE_ALPHA"),
+			TEXT("SOURCE_MODE_PACKED_MRS"),
 		};
 		static_assert(UE_ARRAY_COUNT(ShaderSourceModeDefineName) == (uint32)ESourceMode::MAX, "ESourceMode doesn't match define table.");
 
@@ -301,7 +306,7 @@ void CopySceneCaptureComponentToTarget(
 
 		// If view has its own scene capture setting, use it over view family setting
 		ESceneCaptureSource SceneCaptureSource = View.CustomRenderPass ? View.CustomRenderPass->GetSceneCaptureSource() : ViewFamily.SceneCaptureSource;
-		if (bForwardShadingEnabled && (SceneCaptureSource == SCS_Normal || SceneCaptureSource == SCS_BaseColor))
+		if (bForwardShadingEnabled && (SceneCaptureSource == SCS_Normal || SceneCaptureSource == SCS_BaseColor || SceneCaptureSource == SCS_PackedMRS))
 		{
 			SceneCaptureSource = SCS_SceneColorHDR;
 		}

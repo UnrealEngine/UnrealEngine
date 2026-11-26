@@ -577,6 +577,7 @@ enum ESceneCaptureSource : int
 	SCS_BaseColor UMETA(DisplayName = "BaseColor in RGB (Deferred Renderer only)"),
 	SCS_FinalColorHDR UMETA(DisplayName = "Final Color (HDR) in Linear Working Color Space"),
 	SCS_FinalToneCurveHDR UMETA(DisplayName = "Final Color (with tone curve) in Linear sRGB gamut"),
+	SCS_PackedMRS UMETA(DisplayName = "Metallic in R, Roughness in G, Specular in B (Deferred Renderer only)"),
 
 	SCS_MAX
 };
