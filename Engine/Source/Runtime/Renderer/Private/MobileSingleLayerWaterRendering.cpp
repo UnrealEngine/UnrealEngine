@@ -8,8 +8,6 @@
 #include "MeshPassProcessor.inl"
 #include "RenderGraphBuilder.h"
 
-extern bool MobileLocalLightsUseSinglePermutation(EShaderPlatform ShaderPlatform);
-
 static FMeshDrawCommandSortKey GetMobileSingleLayerWaterSortKey(bool bIsMasked, bool bIsBackground, const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader)
 {
 	FMeshDrawCommandSortKey SortKey;

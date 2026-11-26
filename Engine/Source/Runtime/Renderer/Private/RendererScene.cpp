@@ -209,7 +209,8 @@ static TAutoConsoleVariable<int32> CVarVisibilityLocalLightPrimitiveInteraction(
 	TEXT("Whether to allow computing local primitive interactions. May greatly speedup render thread time if not needed.\n")
 	TEXT("0 - disabled\n")
 	TEXT("1 - enabled\n")
-	TEXT("2 - enabled if MegaLights/LumenPT is disabled"),
+	TEXT("2 - enabled if MegaLights/LumenPT is disabled\n")
+	TEXT("Ignored on mobile, which creates them only when required."),
 	ECVF_RenderThreadSafe
 );
 
@@ -2167,19 +2168,14 @@ void FScene::BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitive
 
 bool DoesPlatformNeedLocalLightPrimitiveInteraction(EShaderPlatform ShaderPlatform)
 {
-	if (CVarVisibilityLocalLightPrimitiveInteraction.GetValueOnRenderThread() == 0)
+	// Required on mobile: forward opaque picks its local light permutation from the interactions, spot and point light shadows gather casters from them
+	if (IsMobilePlatform(ShaderPlatform))
 	{
-		return false;
+		return MobileRequiresStaticMeshUpdateOnLocalLightChange(ShaderPlatform) || IsMobileMovableSpotlightShadowsEnabled(ShaderPlatform) || FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform);
 	}
 
-	if (CVarVisibilityLocalLightPrimitiveInteraction.GetValueOnRenderThread() == 2 
-		&& (MegaLights::IsEnabledInProject(ShaderPlatform) || LumenPT::IsEnabledInProject(ShaderPlatform)))
-	{
-		return false;
-	}
-
-	extern bool MobileLocalLightsUseSinglePermutation(EShaderPlatform ShaderPlatform);
-	return !IsMobilePlatform(ShaderPlatform) || !MobileLocalLightsUseSinglePermutation(ShaderPlatform) || IsMobileMovableSpotlightShadowsEnabled(ShaderPlatform);
+	const int32 Mode = CVarVisibilityLocalLightPrimitiveInteraction.GetValueOnRenderThread();
+	return Mode != 0 && !(Mode == 2 && (MegaLights::IsEnabledInProject(ShaderPlatform) || LumenPT::IsEnabledInProject(ShaderPlatform)));
 }
 
 void FScene::UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId, FLightSceneInfo* LightSceneInfo, const FMatrix& LightToWorld, const FVector4& Position)
@@ -3823,6 +3819,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			SCOPED_NAMED_EVENT(CreateLightPrimitiveInteractions, FColor::Emerald);
 
 			bool bSkipNaniteLPIs = ShouldSkipNaniteLPIs(GetShaderPlatform());
+			const bool bNeedLocalLightLPIs = DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform());
 
 			auto LightSceneInfoCompactView = LightSceneData.LightSceneInfoCompact.GetReadView();
 
@@ -3845,7 +3842,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					const FBoxSphereBounds& Bounds = Proxy->GetBounds();
 					const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(PrimitiveData, Id);
 
-					if (DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
+					if (bNeedLocalLightLPIs)
 					{
 						// Find local lights that affect the primitive in the light octree.
 						LocalShadowCastingLightOctree.FindElementsWithBoundsTest(Bounds.GetBox(), [&PrimitiveSceneInfoCompact](const FLightSceneInfoCompact& LightSceneInfoCompact)

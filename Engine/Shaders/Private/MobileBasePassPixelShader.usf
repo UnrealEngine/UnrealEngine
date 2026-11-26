@@ -1207,17 +1207,24 @@ void Main(
 
 	// Local lights
 #if (!MATERIAL_SHADINGMODEL_SINGLELAYERWATER && ENABLE_CLUSTERED_LIGHTS)
+	// Branch around the whole block, so pixels without lights skip the grid reads, the primitive data read and the loop setup
+	BRANCH
+	if (ForwardLightStruct.NumLocalLights > 0)
 	{
 		const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex);
 
-		half4 LocalLightDynamicShadowFactors = 1.0f;
+		BRANCH
+		if (CulledLightGridHeader.NumLights > 0)
+		{
+			half4 LocalLightDynamicShadowFactors = 1.0f;
 
-		#if ENABLE_SHADOWMASKTEXTURE
-			LocalLightDynamicShadowFactors = DynamicShadowFactors;
-		#endif
-		
-		uint LightingChannelMask = GetPrimitive_LightingChannelMask(MaterialParameters.PrimitiveId);
-		AccumulateLightGridLocalLighting(CulledLightGridHeader, GBuffer, MaterialParameters.WorldPosition_CamRelative, CameraVector, EyeIndex, 0, LocalLightDynamicShadowFactors, LightingChannelMask, DirectLighting);
+			#if ENABLE_SHADOWMASKTEXTURE
+				LocalLightDynamicShadowFactors = DynamicShadowFactors;
+			#endif
+
+			uint LightingChannelMask = GetPrimitive_LightingChannelMask(MaterialParameters.PrimitiveId);
+			AccumulateLightGridLocalLighting(CulledLightGridHeader, GBuffer, MaterialParameters.WorldPosition_CamRelative, CameraVector, EyeIndex, 0, LocalLightDynamicShadowFactors, LightingChannelMask, DirectLighting);
+		}
 	}
 #endif
 

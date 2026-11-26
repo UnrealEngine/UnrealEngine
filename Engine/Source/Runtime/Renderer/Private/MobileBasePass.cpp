@@ -25,19 +25,6 @@
 #include "VariableRateShadingImageManager.h"
 #include "SceneCore.h"
 
-int32 GMobileForwardLocalLightsSinglePermutation = 0;
-FAutoConsoleVariableRef CVarMobileForwardLocalLightsSinglePermutation(
-	TEXT("r.Mobile.Forward.LocalLightsSinglePermutation"),
-	GMobileForwardLocalLightsSinglePermutation,
-	TEXT("Whether to use the same permutation regardless of local lights state. This may improve RT time at expense of some GPU time"),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-bool MobileLocalLightsUseSinglePermutation(EShaderPlatform ShaderPlatform)
-{ 
-	return GMobileForwardLocalLightsSinglePermutation != 0 || MobileForwardEnableParticleLights(ShaderPlatform);
-}
-
 EMobileLocalLightSetting GetMobileForwardLocalLightSetting(EShaderPlatform ShaderPlatform)
 {
 	const int32 MobileForwardLocalLightsIniValue = FReadOnlyCVARCache::MobileForwardLocalLights(ShaderPlatform);
@@ -917,10 +904,10 @@ bool FMobileBasePassMeshProcessor::Process(
 	EMobileLocalLightSetting LocalLightSetting = EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
 	if (Scene && PrimitiveSceneProxy && ShadingModels.IsLit())
 	{
+		// Translucency always uses the local light permutation, so cached translucent commands don't depend on light state.
+		// Particle lights have no primitive interactions.
 		if (!bPassUsesDeferredShading &&
-			// we can choose to use a single permutation regarless of local light state
-			// this is to avoid re-caching MDC on light state changes
-			(MobileLocalLightsUseSinglePermutation(Scene->GetShaderPlatform()) || PrimitiveSceneProxy->GetPrimitiveSceneInfo()->NumMobileDynamicLocalLights > 0))
+			(bTranslucentBasePass || MobileForwardEnableParticleLights(Scene->GetShaderPlatform()) || PrimitiveSceneProxy->GetPrimitiveSceneInfo()->NumMobileDynamicLocalLights > 0))
 		{
 			LocalLightSetting = GetMobileForwardLocalLightSetting(Scene->GetShaderPlatform());
 		}
@@ -1149,8 +1136,7 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 	}
 		
 	const bool bUseLocalLightPermutation = (LocalLightSetting != EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED);
-	const bool bUseNoLocalLightPermutation = !bUseLocalLightPermutation || !MobileLocalLightsUseSinglePermutation(ShaderPlatform);
-	check(bUseLocalLightPermutation || bUseNoLocalLightPermutation);
+	const bool bUseNoLocalLightPermutation = !bUseLocalLightPermutation || (!bTranslucentBasePass && !MobileForwardEnableParticleLights(ShaderPlatform));
 
 	const bool bCanReceiveCSM = ((Flags & EFlags::CanReceiveCSM) == EFlags::CanReceiveCSM) && MaterialCanReceiveCSM(Material);
 

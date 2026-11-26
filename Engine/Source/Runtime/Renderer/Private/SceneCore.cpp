@@ -141,11 +141,10 @@ bool MobileCachedMeshDrawCommandsDependOnForwardLights(const FStaticShaderPlatfo
 		|| EnumHasAnyFlags(FPassProcessorManager::GetPassFlags(EShadingPath::Mobile, EMeshPass::TranslucencyStandard), EMeshPassFlags::CachedMeshCommands);
 }
 
+// Only forward opaque picks the local light permutation per primitive
 bool MobileRequiresStaticMeshUpdateOnLocalLightChange(const FStaticShaderPlatform Platform)
 {
-	extern bool MobileLocalLightsUseSinglePermutation(EShaderPlatform);
-	
-	return MobileForwardEnableLocalLights(Platform) && !MobileLocalLightsUseSinglePermutation(Platform) && MobileCachedMeshDrawCommandsDependOnForwardLights(Platform);
+	return MobileForwardEnableLocalLights(Platform) && !MobileForwardEnableParticleLights(Platform) && !IsMobileDeferredShadingEnabled(Platform);
 }
 
 FLightPrimitiveInteraction::FLightPrimitiveInteraction(
