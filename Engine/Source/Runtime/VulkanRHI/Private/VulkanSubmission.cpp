@@ -379,7 +379,7 @@ bool FVulkanDynamicRHI::ProcessSubmissionQueue()
 	return bProgress;
 }
 
-bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
+bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue(FGraphEvent* WaitEvent)
 {
 	SCOPED_NAMED_EVENT_TEXT("WaitAndProcessInterruptQueue", FColor::Orange);
 
@@ -408,6 +408,11 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 				NextPayloads[NumSyncs++] = Payload;
 			}
 		});
+
+		if (WaitEvent && WaitEvent->IsComplete())
+		{
+			return true;
+		}
 
 		if (NumSyncs)
 		{
@@ -528,7 +533,7 @@ void FVulkanDynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 			if (InterruptCS.TryLock())
 			{
 				TGuardValue<uint32> Guard(InterruptThreadID, FPlatformTLS::GetCurrentThreadId());
-				WaitAndProcessInterruptQueue();
+				WaitAndProcessInterruptQueue(GraphEvent);
 				InterruptCS.Unlock();
 			}
 			else
