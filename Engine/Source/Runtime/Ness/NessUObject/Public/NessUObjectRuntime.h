@@ -31,6 +31,7 @@ public:
 	UE_API void							BindStatic(FBindId Id, const void* Struct);
 	UE_API void							Drop(FBindId Id);
 	virtual const void*					Find(FBindId Id) override;
+	bool								IsBound(FBindId Id) const;
 
 	template<class T>
 	void								BindZeroes(FBindId Id) { BindZeroes(Id, sizeof(T), alignof(T)); }

@@ -167,6 +167,11 @@ void FDefaultStructs::Drop(FBindId Id)
 	}
 }
 
+bool FDefaultStructs::IsBound(FBindId Id) const
+{
+	return Id.Idx < uint32(Bound.Num()) && Bound[Id.Idx];
+}
+
 const void* FDefaultStructs::Find(FBindId Id)
 {
 	if (Id.Idx < static_cast<uint32>(Bound.Num()) && Bound[Id.Idx])
