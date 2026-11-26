@@ -767,6 +767,9 @@ void USimpleConstructionScript::ExecuteScriptOnActor(AActor* Actor, const TInlin
 
 void USimpleConstructionScript::CreateNameToSCSNodeMap()
 {
+	// FindSCSNode reads the map on loading threads: a lookup in a partly filled map would miss nodes that exist.
+	TSimpleConstructionScriptMutexScope ScopeLock(Mutex);
+
 	if (NameToSCSNodeMapRefCount == 0)
 	{
 		const TArray<USCS_Node*>& Nodes = GetAllNodes();
@@ -790,6 +793,8 @@ void USimpleConstructionScript::CreateNameToSCSNodeMap()
 
 void USimpleConstructionScript::RemoveNameToSCSNodeMap()
 {
+	TSimpleConstructionScriptMutexScope ScopeLock(Mutex);
+
 	NameToSCSNodeMapRefCount--;
 	check(NameToSCSNodeMapRefCount >= 0);
 
