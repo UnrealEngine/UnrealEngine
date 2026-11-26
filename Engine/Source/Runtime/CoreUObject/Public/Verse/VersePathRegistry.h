@@ -157,9 +157,6 @@ struct FPathData
 	[[nodiscard]] bool IsEpicInternalScope() const;
 	[[nodiscard]] bool IsIgnoreAccessSpecifiers() const;
 	[[nodiscard]] bool IsIgnoreConstructorAccessSpecifier() const;
-private:
-	friend class FVersePathRegistry;
-	uint32 Generation = 0;
 };
 
 struct FRegistryEvents
@@ -829,6 +826,9 @@ private:
 
 	TMap<UE::Core::FStrongVersePath, uint32> PathToPathDataIndex;
 	TArray<FPathData> PathDatas;
+	// Each slot's generation, indexed in lockstep with PathDatas. Kept out of FPathData so the handle checks on the access
+	// path, one per scope grant, read 4 bytes per slot instead of the slot's FPathData.
+	TArray<uint32> Generations;
 	// Derived navigation data, rebuilt by BakeDerivedDataNoLock() at the end of every registry mutation.
 	// Indexed in lockstep with PathDatas. Free/invalid slots hold FPathHandle::Null.Index.
 	// Consumed by the CanAccess path (via GetModuleNoLock / GetScopeClassOrInterfaceNoLock) to make those O(1).
@@ -1107,7 +1107,7 @@ inline FPathHandle FVersePathRegistry::FindPathNoLock(const UE::Core::FWeakVerse
 	const uint32* Index = PathToPathDataIndex.FindByHash(GetTypeHashHelper(VersePath), VersePath);
 	if (Index)
 	{
-		return { *Index, PathDatas[*Index].Generation };
+		return { *Index, Generations[*Index] };
 	}
 	return FPathHandle::Null;
 }
@@ -1116,6 +1116,7 @@ inline void FVersePathRegistry::ShrinkNoLock()
 {
 	PathToPathDataIndex.Shrink();
 	PathDatas.Shrink();
+	Generations.Shrink();
 	Roots.Shrink();
 	FreeList.Shrink();
 }
@@ -1132,17 +1133,18 @@ inline FPathHandle FVersePathRegistry::AllocateHandleNoLock()
 	{
 		Index = PathDatas.Num();
 		PathDatas.AddDefaulted();
+		Generations.Add(0);
 	}
-	return { Index, PathDatas[Index].Generation};
+	return { Index, Generations[Index] };
 }
 
 inline void FVersePathRegistry::FreeHandleNoLock(const uint32 Index)
 {
-	check(Index < (uint32)PathDatas.Num());
-	check((PathDatas[Index].Generation & FPathHandle::GenerationMask) + 1 < FPathHandle::GenerationMask);
-	FPathData& PathData = PathDatas[Index];
-	PathData.Generation++;
+	check(Index < (uint32)Generations.Num());
+	check((Generations[Index] & FPathHandle::GenerationMask) + 1 < FPathHandle::GenerationMask);
+	Generations[Index]++;
 	// Scope grants hold strong paths, which would keep the granted paths alive until the slot is reused.
+	FPathData& PathData = PathDatas[Index];
 	PathData.ReadScopeAccessPaths.Empty();
 	PathData.WriteScopeAccessPaths.Empty();
 	PathData.ConstructorScopeAccessPaths.Empty();
@@ -1156,13 +1158,13 @@ inline void FVersePathRegistry::FreeHandleNoLock(const uint32 Index)
 inline bool FVersePathRegistry::IsValidHandleNoLock(FPathHandle Handle) const
 {
 	const uint32 Index = Handle.Index;
-	if (Index == FPathHandle::Null.Index || Index >= (uint32)PathDatas.Num())
+	if (Index == FPathHandle::Null.Index || Index >= (uint32)Generations.Num())
 	{
 		return false;
 	}
 
 	const uint32 Generation = Handle.Generation & FPathHandle::GenerationMask;
-	const uint32 ActualGeneration = PathDatas[Index].Generation;
+	const uint32 ActualGeneration = Generations[Index];
 	if (Generation != ActualGeneration)
 	{
 		return false;

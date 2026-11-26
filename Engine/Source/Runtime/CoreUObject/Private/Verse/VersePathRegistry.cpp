@@ -733,7 +733,7 @@ void FVersePathRegistry::BakeDerivedDataForAffectedNoLock(TConstArrayView<FPathH
 			// own-data change, so collect it for the caller to report as updated (e.g. for TEDS access tags).
 			if (ApplyEpicInternalScopeNoLock(Index) && OutEpicInternalFlipped)
 			{
-				OutEpicInternalFlipped->Add(FPathHandle{ Index, PathDatas[Index].Generation });
+				OutEpicInternalFlipped->Add(FPathHandle{ Index, Generations[Index] });
 			}
 			if (const TSet<uint32>* Children = ParentToChildren.Find(Index))
 			{
@@ -1306,7 +1306,7 @@ void FVersePathRegistry::RemoveNodeNoLock(const uint32 Index, const UE::Core::FW
 	// Record the path before PathToPathDataIndex drops it, since that may be the last strong reference keeping
 	// FWeakVersePaths to this node valid. Capture the generation before FreeHandleNoLock bumps it so the key matches the
 	// handle consumers were given.
-	const FPathHandle Handle = { Index, PathDatas[Index].Generation };
+	const FPathHandle Handle = { Index, Generations[Index] };
 	if (!RemovedHandlesToPath.Contains(Handle))
 	{
 		RemovedHandlesToPath.Add(Handle, UE::Core::FStrongVersePath(Path));
@@ -1620,7 +1620,7 @@ bool FVersePathRegistry::ComputeEpicInternalScopeNoLock(const uint32 Index) cons
 	// Depth cap against a parent cycle, see GetModuleRawNoLock. A reparent can form a cycle from individually valid
 	// descriptors.
 	int32 StepsRemaining = PathDatas.Num();
-	for (FPathHandle Cur = { Index, PathDatas[Index].Generation }; IsValidHandleNoLock(Cur); Cur = PathDatas[Cur.Index].Parent)
+	for (FPathHandle Cur = { Index, Generations[Index] }; IsValidHandleNoLock(Cur); Cur = PathDatas[Cur.Index].Parent)
 	{
 		if (EpicInternalCapableRoots.Contains(UE::Core::FStrongVersePath(PathDatas[Cur.Index].Path)))
 		{
@@ -1662,7 +1662,7 @@ void FVersePathRegistry::BakeEpicInternalScopeNoLock(TArray<FPathHandle>* OutFli
 	{
 		if (ApplyEpicInternalScopeNoLock(Pair.Value) && OutFlipped)
 		{
-			OutFlipped->Add(FPathHandle{ Pair.Value, PathDatas[Pair.Value].Generation });
+			OutFlipped->Add(FPathHandle{ Pair.Value, Generations[Pair.Value] });
 		}
 	}
 }
@@ -1687,7 +1687,7 @@ uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, con
 	if (!bNewPath)
 	{
 		const uint32 ExistingIndex = PathToPathDataIndex.FindChecked(SrcParentData.Path);
-		DestParentHandle = { ExistingIndex, PathDatas[ExistingIndex].Generation };
+		DestParentHandle = { ExistingIndex, Generations[ExistingIndex] };
 	}
 	else
 	{
@@ -1769,7 +1769,7 @@ uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, con
 				{
 					for (const uint32 ChildIndex : *ExistingChildren)
 					{
-						UpdatedHandles.Add(FPathHandle{ ChildIndex, PathDatas[ChildIndex].Generation });
+						UpdatedHandles.Add(FPathHandle{ ChildIndex, Generations[ChildIndex] });
 					}
 				}
 			}
@@ -2146,6 +2146,7 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 
 		PathToPathDataIndex.Reserve(PathToPathDataIndex.Num() + NumNewPaths);
 		PathDatas.Reserve(PathDatas.Num() + NumNewPaths);
+		Generations.Reserve(Generations.Num() + NumNewPaths);
 		for (FRegistryBuilder* Builder : Builders)
 		{
 			if (Builder->Num())
@@ -2247,8 +2248,7 @@ void FVersePathRegistry::ForEachPath(TFunctionRef<void(FPathHandle, const FPathD
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
 	{
 		const uint32 Index = Pair.Value;
-		const FPathData& Data = PathDatas[Index];
-		Visitor(FPathHandle{ Index, Data.Generation }, Data);
+		Visitor(FPathHandle{ Index, Generations[Index] }, PathDatas[Index]);
 	}
 }
 
@@ -2576,6 +2576,7 @@ void FVersePathRegistry::Empty()
 {
 	TUniqueLock<FTransactionallySafeSharedMutex> _(Lock);
 	PathDatas.Empty();
+	Generations.Empty();
 	PathToPathDataIndex.Empty();
 	FreeList.Empty();
 	Roots.Empty();
