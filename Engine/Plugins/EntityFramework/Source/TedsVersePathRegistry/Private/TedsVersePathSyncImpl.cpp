@@ -285,11 +285,16 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	{
 		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsReadAccessRelation, Row);
 
-		// A grant names its module by path, and only registered paths have rows, so a grant to an unregistered module is skipped.
-		for (const FScopeAccessPath& Grant : PathData.ReadScopeAccessPaths)
+		const IVersePathRegistryView& VPR = *Registry;
+		for (const FPathHandle GranteeHandle : PathData.ReadScopeAccessPaths)
 		{
+			FPathData GranteeData;
+			if (!VPR.TryGetPathData(GranteeHandle, GranteeData))
+			{
+				continue;
+			}
 			const RowHandle GranteeRow = Storage.LookupMappedRow(
-				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(Grant.Path.ToString()))));
+				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(GranteeData.Path.ToString()))));
 			if (GranteeRow == InvalidRowHandle)
 			{
 				continue;
@@ -304,10 +309,16 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	{
 		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsWriteAccessRelation, Row);
 
-		for (const FScopeAccessPath& Grant : PathData.WriteScopeAccessPaths)
+		const IVersePathRegistryView& VPR = *Registry;
+		for (const FPathHandle GranteeHandle : PathData.WriteScopeAccessPaths)
 		{
+			FPathData GranteeData;
+			if (!VPR.TryGetPathData(GranteeHandle, GranteeData))
+			{
+				continue;
+			}
 			const RowHandle GranteeRow = Storage.LookupMappedRow(
-				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(Grant.Path.ToString()))));
+				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(GranteeData.Path.ToString()))));
 			if (GranteeRow == InvalidRowHandle)
 			{
 				continue;
@@ -324,10 +335,16 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	{
 		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsConstructionAccessRelation, Row);
 
-		for (const FScopeAccessPath& Grant : PathData.ConstructorScopeAccessPaths)
+		const IVersePathRegistryView& VPR = *Registry;
+		for (const FPathHandle GranteeHandle : PathData.ConstructorScopeAccessPaths)
 		{
+			FPathData GranteeData;
+			if (!VPR.TryGetPathData(GranteeHandle, GranteeData))
+			{
+				continue;
+			}
 			const RowHandle GranteeRow = Storage.LookupMappedRow(
-				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(Grant.Path.ToString()))));
+				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(GranteeData.Path.ToString()))));
 			if (GranteeRow == InvalidRowHandle)
 			{
 				continue;

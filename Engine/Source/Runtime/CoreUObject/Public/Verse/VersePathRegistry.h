@@ -26,6 +26,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVersePathRegistry, Log, All);
 
+struct FCompiledPackageRegistry;
 struct FVersePathVisitor;
 class FSolarisIde;
 class FSolarisRuntime;
@@ -107,37 +108,15 @@ struct FPathHandle
 	[[nodiscard]] bool IsNull() const;
 };
 
-/**
-* A scoped access grant, stored by the path it names. Unlike the other references, the path can be unregistered
-* while the grant stays, or registered after it. e.g. prefab scopes are authored in the editor, so they are not compiler
-* dependencies. The grant applies whenever the path is registered.
-*/
-struct FScopeAccessPath
-{
-	FScopeAccessPath() = default;
-	explicit FScopeAccessPath(UE::Core::FStrongVersePath InPath)
-		: Path(MoveTemp(InPath))
-	{
-	}
-
-	UE::Core::FStrongVersePath Path;
-
-private:
-	friend class FVersePathRegistry;
-	// The handle Path resolved to when the grant was registered. It is only trusted while its generation is current, so a
-	// module that was removed, re-added, or registered later is found by Path instead.
-	FPathHandle CachedHandle = FPathHandle::Null;
-};
-
 // to consider: Partition this data into separate arrays based on Kind[Index] or embed the kind in the handle
 // to consider: If we don't use multiple tables, we can union more of the data here but we will need to handle default constructability for cases like the TArrays
 // to consider: Since handles <-> pathdata are immutable we can likely embed a decent bit of info into the handle and avoid PathDatas queries
 struct FPathData
 {
 	UE::Core::FWeakVersePath Path;
-	TArray<FScopeAccessPath> ReadScopeAccessPaths;
-	TArray<FScopeAccessPath> WriteScopeAccessPaths;
-	TArray<FScopeAccessPath> ConstructorScopeAccessPaths;
+	TArray<FPathHandle> ReadScopeAccessPaths;
+	TArray<FPathHandle> WriteScopeAccessPaths;
+	TArray<FPathHandle> ConstructorScopeAccessPaths;
 	TArray<FPathHandle> Interfaces;
 	FPathHandle Parent = FPathHandle::Null;
 	union
@@ -509,6 +488,7 @@ public:
 	COREUOBJECT_API void ClearCompilationPayloads();
 
 private:
+	friend struct ::FCompiledPackageRegistry;
 	friend struct ::FVersePathVisitor;
 	friend class ::FSolarisIde;
 	friend class ::FSolarisRuntime;
@@ -527,9 +507,9 @@ private:
 	/**
 	* Appends the paths from the provided builder into the registry. Paths already in the registry are reconciled in
 	* place and keep their handles. New paths are reported in AddedPaths. Paths the package registered before but the
-	* builder no longer describes are removed and reported in RemovedPaths. Paths whose own data or derived state
-	* changed (e.g. an inherited EpicInternalScope flip) are reported in UpdatedPaths, and unchanged paths are not
-	* reported. The builder can append to existing nodes in the registry by
+	* builder no longer describes are removed and reported in RemovedPaths. Surviving paths whose own data or derived
+	* state changed (e.g. an inherited EpicInternalScope flip or a nulled reference to a removed path) are reported in
+	* UpdatedPaths, and unchanged paths are not reported. The builder can append to existing nodes in the registry by
 	* referring to those paths directly.
 	*/
 	COREUOBJECT_API void RegisterPackagePaths(FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
@@ -545,8 +525,6 @@ private:
 	/**
 	* Removes all paths that were registered for the provided package name. Paths to modules
 	* referenced by other packages are preserved. Removed paths are recorded in the FRegistryEvents if provided.
-	* Only unregister a package on its own when no registered package refers to its paths. Otherwise unregister it in a
-	* batch with the packages that refer to it.
 	*/
 	COREUOBJECT_API void UnregisterPackagePaths(const FName PackageName, FRegistryEvents* OutEvents = nullptr);
 
@@ -626,7 +604,7 @@ private:
 	 *  access level in any of its three access types (ReadAccess/WriteAccess/ConstructorAccess). This is a cheap, access-type-
 	 *  coarse superset filter: it is the oracle that drives (and the parity test for) the baked BakedHasScopedAncestor flag,
 	 *  which gates the O(depth) ancestor scope walk in CanAccessNoLock. Stops walking at the first non-live parent handle,
-	 *  matching the IsValidHandleNoLock-bounded walk in CanAccessNoLock. */
+	 *  matching the IsValidHandleNoLock-bounded walk in CanAccessNoLock (so an orphaned survivor's freed ancestor ends it). */
 	[[nodiscard]] bool HasScopedAncestorRawNoLock(const uint32 Index) const;
 
 	/** 
@@ -658,14 +636,13 @@ private:
 
 	/** Returns whether the provided handle is valid for use in the registry. */
 	[[nodiscard]] bool IsValidHandleNoLock(FPathHandle Handle) const;
-	/** Index of the module Scope names, or FPathHandle::Null.Index while no path with that name is registered. */
-	[[nodiscard]] uint32 ResolveScopeIndexNoLock(const FScopeAccessPath& Scope) const;
 
 	/** Shrinks the registry's internal storage to the smallest storage required for the elements being stored. */
 	void ShrinkNoLock();
 
 	/**
 	* Recomputes all derived navigation arrays from PathDatas. Used by Empty()/the constructor and as a full-rebuild fallback.
+	* Roots is rebuilt from every live parentless node so a survivor orphaned by a cull is still enumerated by Dump.
 	* If OutEpicInternalFlipped is non-null, live paths whose inherited EpicInternalScope flag changed are appended to it
 	* so the caller can report them as updated.
 	*/
@@ -673,10 +650,11 @@ private:
 
 	/**
 	* Incrementally updates the derived navigation arrays (BakedModuleIndex / BakedScopeClassOrInterface / BakedHasScopedAncestor)
-	* after an append. Each added and updated path is re-baked with its whole subtree, since baked values depend on a node's
-	* Kind and ancestor chain. Interval labels are invalidated for lazy rebuild. Produces the same result as
-	* BakeDerivedDataNoLock in O(affected) instead of O(live paths). A cull removes whole subtrees, so no remaining path
-	* has a freed ancestor and nothing outside the added and updated subtrees goes stale.
+	* after an append that culls no paths. Each added and updated path is re-baked with its whole subtree, since baked values
+	* depend on a node's Kind and ancestor chain. Interval labels are invalidated for lazy rebuild. Produces the same result as
+	* BakeDerivedDataNoLock in O(affected) instead of O(live paths). Mutations that cull any path use BakeDerivedDataNoLock,
+	* because a path left with a freed ancestor (possible for arbitrary builders, though not for compiler output) puts stale
+	* state outside the added and updated subtrees.
 	*/
 	void BakeDerivedDataForAffectedNoLock(TConstArrayView<FPathHandle> AddedHandles, TConstArrayView<FPathHandle> UpdatedHandles,
 		TArray<FPathHandle>* OutEpicInternalFlipped = nullptr);
@@ -685,7 +663,7 @@ private:
 	* Rebuilds the Euler-tour interval labels (BakedEnter/BakedExit) that make IsModuleSameOrChildOfNoLock O(1). Performs an
 	* iterative enter/exit DFS over the parent forest (Roots + ParentToChildren), assigning a monotonically increasing counter
 	* on first visit (Enter) and after all descendants (Exit). A node's [Enter,Exit] strictly contains all descendants. A final
-	* sweep labels any still-unvisited live node.
+	* sweep labels any still-unvisited live node (a shared-module cull can orphan a live subtree whose top is not in Roots).
 	* Sizes the arrays to PathDatas.Num() and sets bIntervalLabelsValid = true. O(live paths).
 	* const (mutates only the mutable label cache) so the const read entry points can lazily rebuild under a write lock.
 	*/
@@ -714,30 +692,35 @@ private:
 	/** Appends an array of builders to the registry. The caller must not pass two builders with the same package name. */ 
 	void AppendBuilders(TConstArrayView<FRegistryBuilder*> Builders, FRegistryEvents* OutEvents);
 
+	/**
+	* Nulls the path's scalar references to culled handles and drops culled handles from its reference lists. Returns true if
+	* anything changed, so callers can report the path as updated.
+	*/
+	bool FixupInternalReferencesNoLock(const uint32 IndexToFixup, const TMap<FPathHandle, UE::Core::FStrongVersePath>& CulledHandles);
+
 	/** 
-	 * True iff Existing already matches Desc in the path's own data, which is Kind, the three access levels, Flags (excluding
-	 * the derived EpicInternalScope), and its own references compared by path identity (Parent, ClassSuper/TypeAliasTarget,
-	 * Interfaces, and the three ScopeAccessPaths lists). Children and the handles of referenced paths are not compared.
+	 * Returns true iff Existing already matches Desc in the path's data (i.e. Kind, access levels, Flags excluding
+	 * the derived EpicInternalScope, and its own references compared by path identity). 
+	 * Children and the handles of referenced paths are not compared.
 	 * Only call on settled PathData, which must not contain the transient {0,1} parent sentinel written in AddSubtreeNoLock.
-	 * Desc handle references are compared as FixupAddedPathInternalReferencesNoLock will resolve them, so a reference to a
-	 * path that will not be registered after the batch's add phase (not registered now and absent from every builder in
-	 * Builders) compares as null (single references) or omitted (Interfaces). Scope grants are stored by path, so they
-	 * compare as given.
+	 * Desc references are compared as FixupAddedPathInternalReferencesNoLock will resolve them, so a reference to a path
+	 * that will not be registered after the batch's add phase (not registered now and absent from every builder in Builders)
+	 * compares as null (single references) or omitted (lists).
 	 */
 	[[nodiscard]] bool PathDataMatchesDescNoLock(const FPathData& Existing, const FRegistryBuilder::FPathDesc& Desc,
 		TConstArrayView<FRegistryBuilder*> Builders) const;
 
 	/**
 	* Copies the path's own data fields from Src into Dest (Kind, the three access levels, and Flags with EpicInternalScope
-	* stripped), then recomputes the derived EpicInternalScope flag. Does not touch Dest.Path, any reference field
-	* (Parent/ClassSuper/Interfaces) or the scope grants.
+	* stripped), then recomputes the derived EpicInternalScope flag. Does not touch Dest.Path or any reference field
+	* (Parent/ClassSuper/Interfaces/ScopeAccessPaths).
 	*/
 	void AssignOwnFieldsNoLock(FPathData& Dest, const FRegistryBuilder::FPathDesc& Src);
 
 	/**
 	* Returns the inherited EpicInternalScope value for a live path, which is true if the path or any ancestor on its settled parent
 	* chain is a declared Epic-internal capable root. Walks up by handle, so the result does not depend on reconcile visit
-	* order and covers descendants contributed by other packages. O(depth).
+	* order and covers descendants contributed by other packages or orphaned by a cull. O(depth).
 	*/
 	[[nodiscard]] bool ComputeEpicInternalScopeNoLock(const uint32 Index) const;
 
@@ -761,7 +744,7 @@ private:
 
 	/**
 	* Removes a single node from the registry and records its handle in RemovedHandlesToPath (if absent). The handle is
-	* captured before FreeHandleNoLock so the recorded {Index, Generation} matches the handle consumers were given.
+	* captured before FreeHandleNoLock so the recorded {Index, Generation} matches what surviving references still hold.
 	*/
 	void RemoveNodeNoLock(const uint32 Index, const UE::Core::FWeakVersePath Path,
 		TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
@@ -786,12 +769,15 @@ private:
 		TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
 
 	/**
-	* When VersePathRegistry.ReportStaleReferences is set, logs a warning for each Parent, ClassSuper or Interface reference a
-	* live path still holds to a handle in CulledHandles. Those references come from the compiler, and a dependent package is
-	* recompiled and unregistered together with its dependencies, so a hit is input corruption. Scope grants are stored by path
-	* and can name an unregistered module, so they are not checked. Walks every live path, which is why it is off by default.
+	* Nulls every live path's references (Parent/ClassSuper/scope lists) to handles culled during (un)registration. A surviving
+	* path judged unchanged may still hold a culled handle (it was matched by path identity), and once the freed slot is reused
+	* the raw-index dereference would silently alias a different path. Walks all live paths, and is a no-op when nothing was culled.
+	* Both registration and unregistration call this so neither can leave a live node with a freed parent/super.
+	* If OutAffectedHandles is non-null, surviving paths whose data changed are appended to it so the caller can report them
+	* as updated.
 	*/
-	void ReportReferencesToCulledNoLock(const TMap<FPathHandle, UE::Core::FStrongVersePath>& CulledHandles) const;
+	void NullCulledReferencesNoLock(const TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath,
+		TArray<FPathHandle>* OutAffectedHandles = nullptr);
 
 	/**
 	* Adds/updates all of a builder's paths without fixing up internal references, so call
@@ -1163,16 +1149,6 @@ inline bool FVersePathRegistry::IsValidHandleNoLock(FPathHandle Handle) const
 		return false;
 	}
 	return true;
-}
-
-inline uint32 FVersePathRegistry::ResolveScopeIndexNoLock(const FScopeAccessPath& Scope) const
-{
-	// A slot keeps its generation until it is freed, so a current cached handle still names Scope.Path.
-	if (IsValidHandleNoLock(Scope.CachedHandle))
-	{
-		return Scope.CachedHandle.Index;
-	}
-	return FindPathNoLock(Scope.Path).Index;
 }
 
 inline bool FVersePathRegistry::IsValidHandle(FPathHandle Handle) const

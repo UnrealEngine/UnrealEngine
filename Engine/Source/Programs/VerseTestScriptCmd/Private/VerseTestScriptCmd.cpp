@@ -4623,7 +4623,7 @@ AUTORTFM_DISABLE void CheckAccessSpecifier(const FString& PathStr,
     }
 
     // For the scoped level, assert the exact set of scope paths the compiler recorded (order-independent). The registry
-    // stores each scope by path, so the paths compare directly.
+    // stores scopes as handles, so resolve each back to its path before comparing against the expected paths.
     if (PathData.ReadScopeAccessPaths.Num() != ScopePaths.Num())
     {
         Report(uLang::CUTF8String("`assert_access_specifier`: \"%s\" has %d scope path(s), expected %d.",
@@ -4634,9 +4634,13 @@ AUTORTFM_DISABLE void CheckAccessSpecifier(const FString& PathStr,
     }
 
     ::TArray<UE::Core::FWeakVersePath> ActualScopes;
-    for (const FScopeAccessPath& Scope : PathData.ReadScopeAccessPaths)
+    for (const FPathHandle ScopeHandle : PathData.ReadScopeAccessPaths)
     {
-        ActualScopes.Add(Scope.Path.ToWeak());
+        FPathData ScopeData;
+        if (Registry.TryGetPathData(ScopeHandle, ScopeData))
+        {
+            ActualScopes.Add(ScopeData.Path);
+        }
     }
     for (const FString& ScopePath : ScopePaths)
     {
