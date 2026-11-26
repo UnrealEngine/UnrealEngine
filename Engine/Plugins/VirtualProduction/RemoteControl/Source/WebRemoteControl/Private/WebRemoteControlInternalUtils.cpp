@@ -2,15 +2,20 @@
 
 #include "WebRemoteControlInternalUtils.h"
 
+#include "HAL/PlatformProcess.h"
 #include "HttpServerRequest.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Base64.h"
 #include "Misc/Parse.h"
+#include "Misc/WildcardString.h"
 #include "PlatformHttp.h"
 #include "RCAllowedRemoteFunctionCallUtilities.h"
 #include "RemoteControlSettings.h"
 #include "Serialization/JsonReader.h"
+#include "SocketSubsystem.h"
+#include "Sockets.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
 
 namespace RemotePayloadSerializer
 {
@@ -263,7 +268,12 @@ bool DeserializeObjectRef(const FHttpServerRequest& InRequest, FRCObjectReferenc
 
 	// If we properly identified the object path, property name and access type as well as identified the starting / end position for property value
 	// resolve the object reference
-	IRemoteControlModule::Get().ResolveObject(OutDeserializedRequest.GetAccessValue(), OutDeserializedRequest.ObjectPath, OutDeserializedRequest.PropertyName, OutObjectRef, &ErrorText);
+	const bool bResolved = IRemoteControlModule::Get().ResolveObject(OutDeserializedRequest.GetAccessValue(), OutDeserializedRequest.ObjectPath, OutDeserializedRequest.PropertyName, OutObjectRef, &ErrorText);
+
+	if (bResolved && OutObjectRef.IsValid() && !WebRemoteControlInternalUtils::ValidateObjectPropertyAccess(OutObjectRef, &ErrorText))
+	{
+		OutObjectRef = FRCObjectReference();
+	}
 
 	if (!ErrorText.IsEmpty())
 	{
@@ -619,6 +629,426 @@ bool WebRemoteControlInternalUtils::ValidateFunctionCall(const FRCCall& InRCCall
 	}
 
 	return true;
+}
+
+bool WebRemoteControlInternalUtils::ValidateObjectPropertyAccess(const FRCObjectReference& InObjectRef, FString* OutErrorText)
+{
+	using namespace UE::RemoteControl;
+
+	const UObject* const Object = InObjectRef.Object.Get();
+	if (!Object)
+	{
+		if (OutErrorText)
+		{
+			*OutErrorText = TEXT("Invalid object.");
+		}
+		return false;
+	}
+
+	if (!IsRemotePropertyAccessRestricted(Object))
+	{
+		return true;
+	}
+
+	const URemoteControlSettings* const Settings = GetDefault<URemoteControlSettings>();
+	check(Settings);
+
+	if (Settings->bAllowRemotePropertyAccessOnDefaultAndSettingsObjects)
+	{
+		return true;
+	}
+
+	FRCRemotePropertyAccessParams AccessParams;
+	AccessParams.ObjectClass = Object->GetClass();
+	AccessParams.bWriteAccess = InObjectRef.Access != ERCAccess::READ_ACCESS;
+	if (InObjectRef.PropertyPathInfo.GetSegmentCount() > 0)
+	{
+		AccessParams.PropertyName = InObjectRef.PropertyPathInfo.GetFieldSegment(0).Name.ToString();
+	}
+
+	if (IsRemotePropertyAccessAllowed(AccessParams, Settings->AllowedRemotePropertyAccess)
+		|| IsRemotePropertyAccessAllowed(AccessParams, Settings->CustomAllowedRemotePropertyAccess))
+	{
+		return true;
+	}
+
+	if (OutErrorText)
+	{
+		*OutErrorText = FString::Printf(TEXT("Accessing property '%s' of default, archetype or settings object '%s' is not allowed by remote control settings. Expose it through a Remote Control Preset instead. (see 'Custom Allowed Remote Property Access' or 'Allow Remote Property Access On Default And Settings Objects')")
+			, *AccessParams.PropertyName
+			, *Object->GetPathName());
+	}
+	return false;
+}
+
+bool WebRemoteControlInternalUtils::ValidateEditConditionPropertyAccess(const FRCObjectReference& InObjectRef, FString* OutErrorText)
+{
+#if WITH_EDITOR
+	const FProperty* const Property = InObjectRef.Property.Get();
+	if (!Property || InObjectRef.PropertyPathInfo.GetSegmentCount() == 0)
+	{
+		return true;
+	}
+
+	// Mirrors how FRemoteControlProperty::EnableEditCondition finds the edit condition: a sibling of the exposed property.
+	const FString& EditConditionPropertyName = Property->GetMetaData(TEXT("EditCondition"));
+	if (EditConditionPropertyName.IsEmpty())
+	{
+		return true;
+	}
+
+	FRCObjectReference EditConditionRef = InObjectRef;
+	EditConditionRef.Access = ERCAccess::WRITE_ACCESS;
+	EditConditionRef.PropertyPathInfo.Segments.Pop();
+	EditConditionRef.PropertyPathInfo.Segments.Emplace(EditConditionPropertyName);
+
+	FString AccessErrorText;
+	if (!ValidateObjectPropertyAccess(EditConditionRef, &AccessErrorText))
+	{
+		if (OutErrorText)
+		{
+			*OutErrorText = FString::Printf(TEXT("Exposing '%s' with its edit condition enabled also writes '%s'. %s Expose it with 'EnableEditCondition' set to false, or allow '%s' as well.")
+				, *Property->GetName()
+				, *EditConditionPropertyName
+				, *AccessErrorText
+				, *EditConditionPropertyName);
+		}
+		return false;
+	}
+#endif
+	return true;
+}
+
+namespace UE::WebRemoteControl::Private
+{
+	/** Extract the host of an origin ("scheme://host[:port]"), lower-cased and without IPv6 brackets. Returns an empty string if it can't be parsed. */
+	FString GetOriginHost(const FString& InOrigin)
+	{
+		const int32 SchemeEnd = InOrigin.Find(TEXT("://"), ESearchCase::CaseSensitive);
+		if (SchemeEnd == INDEX_NONE)
+		{
+			return FString();
+		}
+
+		FString HostAndPort = InOrigin.Mid(SchemeEnd + 3);
+		int32 PathStart = INDEX_NONE;
+		if (HostAndPort.FindChar(TEXT('/'), PathStart))
+		{
+			HostAndPort.LeftInline(PathStart);
+		}
+
+		// Userinfo is not valid in an Origin header, refuse it rather than trying to interpret it.
+		if (HostAndPort.Contains(TEXT("@")))
+		{
+			return FString();
+		}
+
+		FString Host;
+		if (HostAndPort.StartsWith(TEXT("[")))
+		{
+			int32 BracketEnd = INDEX_NONE;
+			if (!HostAndPort.FindChar(TEXT(']'), BracketEnd))
+			{
+				return FString();
+			}
+			Host = HostAndPort.Mid(1, BracketEnd - 1);
+		}
+		else
+		{
+			int32 PortStart = INDEX_NONE;
+			Host = HostAndPort.FindChar(TEXT(':'), PortStart) ? HostAndPort.Left(PortStart) : HostAndPort;
+		}
+
+		return Host.ToLower();
+	}
+
+	/**
+	 * Convert the hexadecimal tail of an IPv4-mapped IPv6 address (eg. "7f00:1") to dotted-quad IPv4 (eg. "127.0.0.1").
+	 * Browsers serialize "[::ffff:127.0.0.1]" origin hosts as "[::ffff:7f00:1]".
+	 */
+	bool TryConvertMappedIPv4HexTail(const FString& InTail, FString& OutDottedQuad)
+	{
+		FString HighGroup;
+		FString LowGroup;
+		if (!InTail.Split(TEXT(":"), &HighGroup, &LowGroup))
+		{
+			return false;
+		}
+
+		for (const FString* Group : { &HighGroup, &LowGroup })
+		{
+			if (Group->IsEmpty() || Group->Len() > 4)
+			{
+				return false;
+			}
+
+			for (const TCHAR Character : *Group)
+			{
+				if (!FChar::IsHexDigit(Character))
+				{
+					return false;
+				}
+			}
+		}
+
+		const uint32 HighValue = FParse::HexNumber(*HighGroup);
+		const uint32 LowValue = FParse::HexNumber(*LowGroup);
+		OutDottedQuad = FString::Printf(TEXT("%u.%u.%u.%u"), (HighValue >> 8) & 0xFF, HighValue & 0xFF, (LowValue >> 8) & 0xFF, LowValue & 0xFF);
+		return true;
+	}
+
+	/** Lower-case an IP string and unwrap IPv4-mapped IPv6 addresses so addresses can be compared textually. */
+	FString NormalizeIPString(FString InAddress)
+	{
+		// Drop any IPv6 zone id (eg. "fe80::1%eth0").
+		int32 ZoneStart = INDEX_NONE;
+		if (InAddress.FindChar(TEXT('%'), ZoneStart))
+		{
+			InAddress.LeftInline(ZoneStart);
+		}
+		InAddress.ToLowerInline();
+		if (InAddress.RemoveFromStart(TEXT("::ffff:")))
+		{
+			FString DottedQuad;
+			if (TryConvertMappedIPv4HexTail(InAddress, DottedQuad))
+			{
+				InAddress = MoveTemp(DottedQuad);
+			}
+		}
+		return InAddress;
+	}
+
+#if PLATFORM_WINDOWS
+	/**
+	 * Whether an IP literal is assigned to one of this machine's network interfaces, tested by binding a socket to it (the OS refuses addresses it doesn't own).
+	 * Needed on Windows because GetLocalAdapterAddresses only reports Ethernet and Wi-Fi adapters, which leaves out eg. VPN and link-local addresses.
+	 * Other platforms report every interface, and Linux can be configured to allow binding non-local addresses, so this is Windows only.
+	 */
+	bool IsAddressAssignedToThisMachine(ISocketSubsystem& InSocketSubsystem, const FString& InIPAddress)
+	{
+		// GetAddressFromString only parses numeric addresses, it never resolves names.
+		const TSharedPtr<FInternetAddr> Address = InSocketSubsystem.GetAddressFromString(InIPAddress);
+		if (!Address.IsValid())
+		{
+			return false;
+		}
+
+		// Binding the unspecified address always succeeds; it never identifies a page served by this machine.
+		bool bIsUnspecified = true;
+		for (const uint8 Byte : Address->GetRawIp())
+		{
+			if (Byte != 0)
+			{
+				bIsUnspecified = false;
+				break;
+			}
+		}
+		if (bIsUnspecified)
+		{
+			return false;
+		}
+
+		Address->SetPort(0);
+		FSocket* const Socket = InSocketSubsystem.CreateSocket(NAME_DGram, TEXT("RemoteControlOriginCheck"), Address->GetProtocolType());
+		if (!Socket)
+		{
+			return false;
+		}
+
+		const bool bBound = Socket->Bind(*Address);
+		InSocketSubsystem.DestroySocket(Socket);
+		return bBound;
+	}
+#endif
+
+	/** Strictly parse a canonical dotted-quad IPv4 literal (browsers canonicalize origin hosts). Rejects hostnames such as "127.0.0.evil". */
+	bool TryParseStrictIPv4(const FString& InHost, uint8& OutFirstOctet)
+	{
+		TArray<FString> Tokens;
+		if (InHost.ParseIntoArray(Tokens, TEXT("."), /*bCullEmpty*/false) != 4)
+		{
+			return false;
+		}
+
+		for (int32 TokenIndex = 0; TokenIndex < Tokens.Num(); ++TokenIndex)
+		{
+			const FString& Token = Tokens[TokenIndex];
+			if (Token.IsEmpty() || Token.Len() > 3)
+			{
+				return false;
+			}
+
+			for (const TCHAR Character : Token)
+			{
+				if (!FChar::IsDigit(Character))
+				{
+					return false;
+				}
+			}
+
+			const int32 Value = FCString::Atoi(*Token);
+			if (Value > MAX_uint8)
+			{
+				return false;
+			}
+
+			if (TokenIndex == 0)
+			{
+				OutFirstOctet = static_cast<uint8>(Value);
+			}
+		}
+
+		return true;
+	}
+
+	/** Whether an origin host is a name rather than an IPv4 or IPv6 literal. */
+	bool IsHostNameOriginHost(const FString& InHost)
+	{
+		uint8 FirstOctet = 0;
+		return !InHost.IsEmpty() && !InHost.Contains(TEXT(":")) && !TryParseStrictIPv4(InHost, FirstOctet);
+	}
+
+	/**
+	 * Whether an origin host name is exactly this machine's own name (case-insensitive).
+	 * DNS rebinding can't produce such an origin: a rebound page keeps the attacker's host name in its origin.
+	 * This does trust the browser's name resolution: an attacker who answers this machine's name on the browser's network (eg. LLMNR/mDNS
+	 * spoofing on the network of a laptop connected over VPN) can serve a page with this origin.
+	 * Other names (DNS aliases, fully qualified names) aren't derived, eg. by suffix matching, since "<name>.attacker.example" can be rebound.
+	 */
+	bool IsThisMachineHostName(ISocketSubsystem* InSocketSubsystem, const FString& InHost)
+	{
+		if (InHost.IsEmpty())
+		{
+			return false;
+		}
+
+		if (InHost.Equals(FPlatformProcess::ComputerName(), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+
+		FString HostName;
+		return InSocketSubsystem && InSocketSubsystem->GetHostName(HostName) && !HostName.IsEmpty() && InHost.Equals(HostName, ESearchCase::IgnoreCase);
+	}
+
+	/**
+	 * Whether an origin host is this machine: localhost, a loopback IP, one of the local adapter IPs or this machine's own host name.
+	 * Any other host name is refused since it could be rebound by DNS to this machine.
+	 */
+	bool IsLocalOriginHost(const FString& InHost)
+	{
+		if (InHost.IsEmpty())
+		{
+			return false;
+		}
+
+		FString Host = NormalizeIPString(InHost);
+		// A trailing dot only marks the name as fully qualified ("localhost." is "localhost").
+		Host.RemoveFromEnd(TEXT("."));
+		if (Host == TEXT("localhost") || Host == TEXT("::1"))
+		{
+			return true;
+		}
+
+		uint8 FirstOctet = 0;
+		const bool bIsIPv4 = TryParseStrictIPv4(Host, FirstOctet);
+		if (bIsIPv4 && FirstOctet == 127)
+		{
+			return true;
+		}
+
+		ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+
+		if (!bIsIPv4 && !Host.Contains(TEXT(":")))
+		{
+			return IsThisMachineHostName(SocketSubsystem, Host);
+		}
+
+		if (!SocketSubsystem)
+		{
+			return false;
+		}
+
+		TArray<TSharedPtr<FInternetAddr>> LocalAddresses;
+		if (SocketSubsystem->GetLocalAdapterAddresses(LocalAddresses))
+		{
+			constexpr bool bAppendPort = false;
+			for (const TSharedPtr<FInternetAddr>& LocalAddress : LocalAddresses)
+			{
+				if (LocalAddress.IsValid() && NormalizeIPString(LocalAddress->ToString(bAppendPort)) == Host)
+				{
+					return true;
+				}
+			}
+		}
+
+#if PLATFORM_WINDOWS
+		return IsAddressAssignedToThisMachine(*SocketSubsystem, Host);
+#else
+		return false;
+#endif
+	}
+
+	FString SimplifyOriginAddress(FString Address)
+	{
+		Address.RemoveFromStart(TEXT("https://www."));
+		Address.RemoveFromStart(TEXT("http://www."));
+		Address.RemoveFromStart(TEXT("https://"));
+		Address.RemoveFromStart(TEXT("http://"));
+		Address.RemoveFromEnd(TEXT("/"));
+		return Address;
+	}
+}
+
+bool WebRemoteControlInternalUtils::IsOriginAllowed(const FString& InOrigin, FString* OutErrorText)
+{
+	using namespace UE::WebRemoteControl::Private;
+
+	// Most non-browser clients don't send an Origin header. Some (eg. libwebsockets, used by the engine's WebSockets module) send the server
+	// address they connected to as "http://<address>", which passes when that address is this machine's IP or computer name.
+	// Refusing an empty Origin would break every native client, so this check only covers browsers talking to these servers directly. A client
+	// that relays browser traffic without forwarding its Origin must apply its own origin policy; the Remote Control Web Interface server
+	// (RemoteControlWebInterface/WebApp/Server) is such a relay and currently accepts any origin.
+	if (InOrigin.IsEmpty())
+	{
+		return true;
+	}
+
+	const URemoteControlSettings* const Settings = GetDefault<URemoteControlSettings>();
+	check(Settings);
+
+	const FString OriginHost = GetOriginHost(InOrigin);
+
+	// An explicitly configured allowed origin takes precedence. Pages served by this machine stay allowed so that allowing an extra origin
+	// doesn't break the Web App opened locally.
+	if (Settings->bRestrictServerAccess && Settings->AllowedOrigin != TEXT("*"))
+	{
+		const FWildcardString SimplifiedAllowedOrigin = SimplifyOriginAddress(Settings->AllowedOrigin);
+		if (SimplifiedAllowedOrigin.IsMatch(SimplifyOriginAddress(InOrigin)) || IsLocalOriginHost(OriginHost))
+		{
+			return true;
+		}
+
+		if (OutErrorText)
+		{
+			*OutErrorText = FString::Printf(TEXT("Client origin %s does not respect the allowed origin set in Remote Control Settings (Security > 'Allowed Origin': '%s'). Update 'Allowed Origin' to allow it; the port must match and wildcards are supported (eg. *.yourdomain.com:30000)."), *InOrigin, *Settings->AllowedOrigin);
+		}
+		return false;
+	}
+
+	if (Settings->bAllowBrowserRequestsFromAnyOrigin || IsLocalOriginHost(OriginHost))
+	{
+		return true;
+	}
+
+	if (OutErrorText)
+	{
+		const FString HostNameHint = IsHostNameOriginHost(OriginHost)
+			? FString::Printf(TEXT(" '%s' is not this machine's IP address or exact computer name; opening the page through this machine's IP address works without changing settings."), *OriginHost)
+			: FString();
+		*OutErrorText = FString::Printf(TEXT("Client origin %s is not allowed. Browser requests are only accepted from this machine by default.%s To allow this origin, in Remote Control Settings (Security) either set 'Allowed Origin' to %s (requires 'Restrict Server Access', which also enforces passphrases and the IP allowlist for remote clients), or enable 'Allow Browser Requests From Any Origin' (lets any web page reach the remote control servers)."), *InOrigin, *HostNameHint, *InOrigin);
+	}
+	return false;
 }
 
 void WebRemoteControlInternalUtils::AddContentTypeHeaders(FHttpServerResponse* InOutResponse, FString InContentType)

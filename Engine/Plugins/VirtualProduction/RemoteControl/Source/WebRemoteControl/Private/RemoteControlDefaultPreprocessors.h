@@ -96,6 +96,12 @@ namespace UE::WebRemoteControl
 
 	/** Disables remote passphrase enforcement by modifying a RC project setting. */
 	void DisableRemotePassphrases();
+
+	/**
+	 * Prompts the user to allowlist a client whose WebSocket connection was refused because its IP isn't in 'Range of Allowlisted Clients'.
+	 * Refused handshakes never reach the HTTP preprocessors, so this is the only place the user can be offered the fix. Game thread only.
+	 */
+	void PromptToAllowlistRefusedClient(const FString& ClientIP);
 #endif
 
 	// Notifies the editor if a client tries to access the RC server without a passphrase.

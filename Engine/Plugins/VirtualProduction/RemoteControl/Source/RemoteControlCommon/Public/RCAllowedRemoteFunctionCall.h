@@ -31,3 +31,36 @@ struct FRCAllowedRemoteFunctionCall
 	UPROPERTY(EditAnywhere, Category="Remote Control", meta=(DisplayAfter="ClassPath"))
 	bool bAllowChildClasses = false;
 };
+
+/**
+ * Describes a rule to allow remote property access (read and write through the raw /remote/object/property routes) on objects that are
+ * protected by default: class default objects, archetypes/templates and UDeveloperSettings objects.
+ * Properties exposed through a Remote Control Preset do not need a rule.
+ */
+USTRUCT()
+struct FRCAllowedRemotePropertyAccess
+{
+	GENERATED_BODY()
+
+	/** The path of the class to allow */
+	UPROPERTY(EditAnywhere, Category="Remote Control")
+	FSoftClassPath ClassPath;
+
+	/**
+	 * If set, the name of the top-level property to allow. If unset, any property in the class will be allowed.
+	 * NOTE: This only accepts the reflected UPROPERTY name, not the display name.
+	 */
+	UPROPERTY(EditAnywhere, Category="Remote Control")
+	TOptional<FString> PropertyName;
+
+	/**
+	 * Determines whether child classes of ClassPath are allowed.
+	 * NOTE: Prefer keeping this disabled when 'PropertyName' is not set to avoid allowing arbitrary child classes because of this rule.
+	 */
+	UPROPERTY(EditAnywhere, Category="Remote Control", meta=(DisplayAfter="ClassPath"))
+	bool bAllowChildClasses = false;
+
+	/** If set, the rule only allows reading the property(ies), writes stay denied. */
+	UPROPERTY(EditAnywhere, Category="Remote Control")
+	bool bReadOnly = false;
+};

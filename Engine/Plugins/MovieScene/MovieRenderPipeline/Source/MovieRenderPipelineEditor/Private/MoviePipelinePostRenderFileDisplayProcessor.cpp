@@ -2,10 +2,17 @@
 
 #include "MoviePipelinePostRenderFileDisplayProcessor.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Graph/MovieRenderGraphEditorSettings.h"
 #include "Graph/Nodes/MovieGraphAudioOutputNode.h"
 #include "Internationalization/Regex.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
+#include "Misc/SecureHash.h"
 #include "MovieGraphImageSequenceOutputNode.h"
 #include "MoviePipelineUtils.h"
 #include "MoviePipelineWaveOutput.h"
@@ -15,6 +22,80 @@
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelinePostRenderFileDisplayProcessor)
+
+#define LOCTEXT_NAMESPACE "MoviePipelinePostRenderFileDisplayProcessor"
+
+namespace UE::MoviePipeline::PostRender::Private
+{
+	/**
+	 * Section/key (in EditorPerProjectUserSettings) holding hashes of custom viewer commands the user has confirmed.
+	 * This is deliberately not backed by a UPROPERTY so it can't be changed through object reflection (eg. Remote Control).
+	 */
+	static const TCHAR* ApprovedViewersSection = TEXT("MoviePipelinePostRenderApprovedViewers");
+	static const TCHAR* ApprovedViewersKey = TEXT("ApprovedViewer");
+
+	/** Command-line switch to launch custom viewers without confirmation (eg. unattended sessions). */
+	static const TCHAR* AllowUnconfirmedViewerSwitch = TEXT("MoviePipelineAllowUnconfirmedPostRenderViewer");
+
+	FString HashViewerCommand(const FString& InExecutablePath, const FString& InArguments)
+	{
+		const FString Combined = InExecutablePath + TEXT("\n") + InArguments;
+		const FTCHARToUTF8 Utf8(*Combined);
+		return FSHA1::HashBuffer(Utf8.Get(), Utf8.Length()).ToString();
+	}
+
+	/**
+	 * The custom viewer executable and arguments come from settings that can be modified without the user seeing them. Require the user to
+	 * confirm a given executable + arguments combination once before launching it, rather than silently running whatever is configured.
+	 */
+	bool ConfirmCustomViewerLaunch(const FString& InExecutablePath, const FString& InArguments)
+	{
+		if (FParse::Param(FCommandLine::Get(), AllowUnconfirmedViewerSwitch))
+		{
+			return true;
+		}
+
+		const FString CommandHash = HashViewerCommand(InExecutablePath, InArguments);
+
+		TArray<FString> ApprovedHashes;
+		if (GConfig)
+		{
+			GConfig->GetArray(ApprovedViewersSection, ApprovedViewersKey, ApprovedHashes, GEditorPerProjectIni);
+		}
+
+		if (ApprovedHashes.Contains(CommandHash))
+		{
+			return true;
+		}
+
+		if (FApp::IsUnattended() || !FSlateApplication::IsInitialized())
+		{
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Not launching the custom post-render media viewer [%ls] because it has not been confirmed by the user. Launch the viewer interactively once to confirm it, or pass -%ls.", *InExecutablePath, AllowUnconfirmedViewerSwitch);
+			return false;
+		}
+
+		const FText Message = FText::Format(
+			LOCTEXT("ConfirmCustomViewerMessage", "Movie Render Queue is about to open the render output with a custom media viewer (Editor Preferences > Movie Render Graph > Play Render Output):\n\nExecutable: {0}\nAdditional arguments: {1}\n\nOnly continue if you configured this viewer yourself. Launch it now and remember this choice?"),
+			FText::FromString(InExecutablePath),
+			FText::FromString(InArguments));
+		const FText Title = LOCTEXT("ConfirmCustomViewerTitle", "Launch Custom Media Viewer?");
+
+		if (FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::YesNo, Message, Title) != EAppReturnType::Yes)
+		{
+			UE_LOGF(LogMovieRenderPipeline, Display, "The custom post-render media viewer [%ls] was not confirmed by the user and will not be launched.", *InExecutablePath);
+			return false;
+		}
+
+		if (GConfig)
+		{
+			ApprovedHashes.Add(CommandHash);
+			GConfig->SetArray(ApprovedViewersSection, ApprovedViewersKey, ApprovedHashes, GEditorPerProjectIni);
+			GConfig->Flush(false, GEditorPerProjectIni);
+		}
+
+		return true;
+	}
+}
 
 FMoviePipelinePostRenderFileDisplayProcessor::FMoviePipelinePostRenderFileDisplayProcessor(const FMovieGraphPostRenderSettings& InPostRenderSettings)
 	: PostRenderSettings(InPostRenderSettings)
@@ -842,6 +923,13 @@ void FMoviePipelinePostRenderFileDisplayProcessor::LaunchFilesWithSettings(const
 		});
 		
 		const FString FinalCommandString = FString::Format(TEXT("{0} {1}"), {ExecutablePathNoQuotes, CommandLineArguments});
+
+		// Only the executable and the user-provided arguments are confirmed; file paths and frame ranges change with every render.
+		if (!UE::MoviePipeline::PostRender::Private::ConfirmCustomViewerLaunch(ExecutablePathNoQuotes, InPlayOptions->AdditionalCommandLineArguments))
+		{
+			return;
+		}
+
 		UE_LOGF(LogMovieRenderPipeline, Display, "Quick Render: Opening external viewer with command: %ls", *FinalCommandString);
 		
 		// Open the images in the selected application
@@ -978,3 +1066,5 @@ UMoviePipelineOutputDataContainer* FMoviePipelinePostRenderFileDisplayProcessor:
 
 	return OutputData;
 }
+
+#undef LOCTEXT_NAMESPACE

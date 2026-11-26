@@ -7,7 +7,7 @@
 #include "IRemoteControlModule.h"
 #include "IWebSocketNetworkingModule.h"
 #include "Misc/Compression.h"
-#include "Misc/WildcardString.h"
+#include "RemoteControlDefaultPreprocessors.h"
 #include "RemoteControlRequest.h"
 #include "RemoteControlSettings.h"
 #include "SocketSubsystem.h"
@@ -375,39 +375,40 @@ void FRCWebSocketServer::SendOnConnection(FWebSocketConnection& Connection, cons
 
 EWebsocketConnectionFilterResult FRCWebSocketServer::FilterConnection(FString OriginHeader, FString ClientIP) const
 {
+	OriginHeader.TrimStartAndEndInline();
+
+	// Mirror the HTTP preprocessor: a single, well-formed origin is required when one is sent.
+	if (OriginHeader.Contains(TEXT(",")) || OriginHeader.Contains(TEXT(" ")) || OriginHeader.Contains(TEXT("\t")))
+	{
+		UE_LOGF(LogRemoteControl, Error, "Refused WebSocket connection from %ls: invalid Origin header.", *ClientIP);
+		return EWebsocketConnectionFilterResult::ConnectionRefused;
+	}
+
+	// The origin is validated even when server access isn't restricted, to block connections from scripts running on arbitrary web pages.
+	// Native clients that send an Origin (libwebsockets, used by the engine's WebSockets module, sends "http://<address it connected to>") can't be
+	// told apart from a page served from that address, so they get the same policy on purpose: connecting through this machine's IP or computer
+	// name works, any other name needs 'Allowed Origin'. Accepting them would let a DNS-rebound page through.
+	FString OriginError;
+	if (!WebRemoteControlInternalUtils::IsOriginAllowed(OriginHeader, &OriginError))
+	{
+		UE_LOGF(LogRemoteControl, Error, "Refused WebSocket connection from %ls: %ls", *ClientIP, *OriginError);
+		return EWebsocketConnectionFilterResult::ConnectionRefused;
+	}
+
 	const URemoteControlSettings* Settings = GetDefault<URemoteControlSettings>();
 	if (Settings->bRestrictServerAccess)
 	{
-		OriginHeader.RemoveSpacesInline();
-		OriginHeader.TrimStartAndEndInline();
-
-		auto SimplifyAddress = [](FString Address)
+		// Allow requests from localhost
+		if (ClientIP != TEXT("localhost") && ClientIP != TEXT("127.0.0.1"))
 		{
-			Address.RemoveFromStart(TEXT("https://www."));
-			Address.RemoveFromStart(TEXT("http://www."));
-			Address.RemoveFromStart(TEXT("https://"));
-			Address.RemoveFromStart(TEXT("http://"));
-			Address.RemoveFromEnd(TEXT("/"));
-			return Address;
-		};
-
-		const FString SimplifiedOrigin = SimplifyAddress(OriginHeader);
-		const FWildcardString SimplifiedAllowedOrigin = SimplifyAddress(GetDefault<URemoteControlSettings>()->AllowedOrigin);
-
-		if (!SimplifiedOrigin.IsEmpty() && GetDefault<URemoteControlSettings>()->AllowedOrigin != TEXT("*"))
-		{
-			if (!SimplifiedAllowedOrigin.IsMatch(SimplifiedOrigin))
+			if (!Settings->IsClientAllowed(ClientIP))
 			{
+				UE_LOGF(LogRemoteControl, Error, "Refused WebSocket connection from %ls: the client IP is not in 'Range of Allowlisted Clients' in Remote Control Settings (Security), which applies while 'Restrict Server Access' is enabled.", *ClientIP);
+#if WITH_EDITOR
+				// FilterConnection runs from the server tick on the core ticker (game thread).
+				UE::WebRemoteControl::PromptToAllowlistRefusedClient(ClientIP);
+#endif
 				return EWebsocketConnectionFilterResult::ConnectionRefused;
-			}
-
-			// Allow requests from localhost
-			if (ClientIP != TEXT("localhost") && ClientIP != TEXT("127.0.0.1"))
-			{
-				if (!Settings->IsClientAllowed(ClientIP))
-				{
-					return EWebsocketConnectionFilterResult::ConnectionRefused;
-				}
 			}
 		}
 	}

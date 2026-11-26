@@ -378,14 +378,49 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security", meta = (EditCondition="!bAllowAnyRemoteFunctionCall", DisplayAfter="bAllowAnyRemoteFunctionCall"))
 	TArray<FRCAllowedRemoteFunctionCall> CustomAllowedRemoteFunctionCalls;
 
+	/**
+	 * Allows reading and writing any property of class default objects, archetypes and developer/project settings objects through the raw
+	 * '/remote/object/property' routes (including when batched or sent through the WebSocket 'http' route).
+	 * Enabling this could open you up to vulnerabilities if an outside actor has access to your server, since those objects drive editor tools and are saved to config.
+	 * If false, only the properties specified in 'CustomAllowedRemotePropertyAccess' or exposed through a Remote Control Preset can be accessed on those objects.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security")
+	bool bAllowRemotePropertyAccessOnDefaultAndSettingsObjects = false;
+
+	/**
+	 * Specifies built-in class default object / archetype / settings object property accesses that are allowed remotely (eg. used by the Remote Control Web Interface).
+	 * This is only considered if 'bAllowRemotePropertyAccessOnDefaultAndSettingsObjects' is false.
+	 */
+	UPROPERTY()
+	TArray<FRCAllowedRemotePropertyAccess> AllowedRemotePropertyAccess;
+
+	/**
+	 * Specifies class default object / archetype / settings object properties that can be read and written through the raw '/remote/object/property' routes.
+	 * This is only considered if 'bAllowRemotePropertyAccessOnDefaultAndSettingsObjects' is false. Properties exposed through a Remote Control Preset do not need an entry.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security", meta = (EditCondition="!bAllowRemotePropertyAccessOnDefaultAndSettingsObjects", DisplayAfter="bAllowRemotePropertyAccessOnDefaultAndSettingsObjects"))
+	TArray<FRCAllowedRemotePropertyAccess> CustomAllowedRemotePropertyAccess;
+
+	/**
+	 * Allows web pages from any origin to make requests to the remote control servers when 'Restrict Server Access' is disabled or 'Allowed Origin' is "*".
+	 * If false, requests that carry a browser Origin header are only accepted from loopback origins (localhost, 127.0.0.0/8, [::1]) or from origins whose host
+	 * is one of this machine's own IP addresses or exactly its computer name. Other host names, such as DNS aliases or fully qualified names, need 'Allowed Origin'.
+	 * Clients that do not send an Origin header (most native apps, the Remote Control Web Interface server) are not affected. Some WebSocket client libraries,
+	 * including the engine's WebSockets module, send the server address they connect to as the Origin, so they are affected when connecting through another name.
+	 * Enabling this lets any web page opened in a browser on a machine that can reach this server control the engine.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security")
+	bool bAllowBrowserRequestsFromAnyOrigin = false;
+
 	/** List of IP Addresses that are allowed to access the Web API without authentication. */
 	UPROPERTY(config, EditAnywhere, Category = "Remote Control | Security", DisplayName = "Range of Allowlisted Clients", Meta = (EditCondition = bRestrictServerAccess, EditConditionHides))
 	TSet<FRCNetworkAddressRange> AllowlistedClients = { FRCNetworkAddressRange::AllowAllIPs() };
 
 	/** 
-	 * Origin that can make requests to the remote control server. Should contain the hostname or IP of the server making requests to remote control. ie. "http://yourdomain.com", or "*" to allow all origins. 
+	 * Origin that can make requests to the remote control server. Should contain the hostname or IP of the server making requests to remote control. ie. "http://yourdomain.com", or "*" to not restrict origins beyond the default policy (see 'bAllowBrowserRequestsFromAnyOrigin'). 
 	 * @Note: This is used to block requests coming from a browser (ie. Coming from a script running on a website), ideally you should use both this setting and AllowListedClients, as a request coming from a websocket client can have an empty Origin.
-	 * @Note Supports wildcards (ie. *.yourdomain.com)
+	 * @Note Supports wildcards (ie. *.yourdomain.com). The port is part of the origin, so pages served on a port need it in the pattern (ie. *.yourdomain.com:30000).
+	 * @Note Pages served by this machine (see 'bAllowBrowserRequestsFromAnyOrigin') are always allowed.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Remote Control | Security", meta=(EditCondition=bRestrictServerAccess))
 	FString AllowedOrigin = TEXT("*");

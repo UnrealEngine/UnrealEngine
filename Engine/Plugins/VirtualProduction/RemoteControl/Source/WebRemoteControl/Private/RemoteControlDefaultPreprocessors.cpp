@@ -229,6 +229,45 @@ namespace UE::WebRemoteControl
 			}
 		}
 	}
+
+	void PromptToAllowlistRefusedClient(const FString& ClientIP)
+	{
+		if (!GEditor)
+		{
+			return;
+		}
+
+		// Share the remote access prompt with the passphrase prompt: AddIPToAllowlist completes it, and a retrying client doesn't stack prompts.
+		if (const TSharedPtr<SNotificationItem> ExistingPrompt = NoPassphrasePrompt.Pin())
+		{
+			if (ExistingPrompt->GetCompletionState() != SNotificationItem::CS_None)
+			{
+				return;
+			}
+		}
+
+		FNotificationInfo Info(LOCTEXT("NotAllowlistedNotificationHeader", "Remote control connection refused!"));
+		Info.SubText = FText::Format(LOCTEXT("NotAllowlistedNotificationSubtext", "A WebSocket connection from an external client ({0}) was refused because its IP is not in 'Range of Allowlisted Clients' (Remote Control Settings > Security)."), FText::FromString(ClientIP));
+		Info.bFireAndForget = false;
+		Info.FadeInDuration = 0.5f;
+		Info.ButtonDetails.Add(FNotificationButtonInfo(LOCTEXT("AllowListIP", "AllowList IP"), LOCTEXT("AllowListTooltip", "Add this IP to the list of allowed IPs that can make remote control requests without a passphrase."), FSimpleDelegate::CreateStatic(&AddIPToAllowlist, ClientIP)));
+		Info.ButtonDetails.Add(FNotificationButtonInfo(LOCTEXT("DismissRefusedClient", "Dismiss"), LOCTEXT("DismissRefusedClientTooltip", "Keep refusing connections from this IP."), FSimpleDelegate::CreateLambda([]()
+		{
+			if (const TSharedPtr<SNotificationItem> Notification = NoPassphrasePrompt.Pin())
+			{
+				Notification->SetText(NoActionTakenText);
+				Notification->SetSubText(FText::GetEmpty());
+				Notification->SetCompletionState(SNotificationItem::ECompletionState::CS_Fail);
+				Notification->ExpireAndFadeout();
+			}
+		})));
+		Info.WidthOverride = 450.f;
+		NoPassphrasePrompt = FSlateNotificationManager::Get().AddNotification(MoveTemp(Info));
+		if (const TSharedPtr<SNotificationItem> NewPrompt = NoPassphrasePrompt.Pin())
+		{
+			NewPrompt->SetCompletionState(SNotificationItem::CS_Pending);
+		}
+	}
 #endif
 
 	// Notifies the editor if a client tries to access the RC server without a passphrase.
@@ -372,45 +411,31 @@ namespace UE::WebRemoteControl
 	 */
 	FPreprocessorResult IPValidationPreprocessor(const FHttpServerRequest& Request)
 	{
+		// The origin is validated even when server access isn't restricted, to block requests from scripts running on arbitrary web pages.
+		// This intentionally covers every route on the Remote Control HTTP port, including routes registered by other modules: they are all Remote Control surface.
+		FString OriginHeader;
+		if (const TArray<FString>* OriginHeaders = Request.Headers.Find(WebRemoteControlInternalUtils::OriginHeader))
+		{
+			if (OriginHeaders->Num() != 1 || (*OriginHeaders)[0].Contains(TEXT(",")))
+			{
+				return FPreprocessorResult::Deny(TEXT("Invalid Origin header"));
+			}
+			OriginHeader = (*OriginHeaders)[0];
+			OriginHeader.TrimStartAndEndInline();
+			if (OriginHeader.IsEmpty() || OriginHeader.Contains(TEXT(" ")) || OriginHeader.Contains(TEXT("\t")))
+			{
+				return FPreprocessorResult::Deny(TEXT("Invalid Origin header"));
+			}
+		}
+
+		FString OriginError;
+		if (!WebRemoteControlInternalUtils::IsOriginAllowed(OriginHeader, &OriginError))
+		{
+			return FPreprocessorResult::Deny(OriginError);
+		}
+
 		if (GetDefault<URemoteControlSettings>()->bRestrictServerAccess)
 		{
-			TUniquePtr<FHttpServerResponse> Response = WebRemoteControlInternalUtils::CreateHttpResponse();
-
-			FString OriginHeader;
-			if (const TArray<FString>* OriginHeaders = Request.Headers.Find(WebRemoteControlInternalUtils::OriginHeader))
-			{
-				if (OriginHeaders->Num() != 1 || (*OriginHeaders)[0].Contains(TEXT(",")))
-				{
-					return FPreprocessorResult::Deny(TEXT("Invalid Origin header"));
-				}
-				OriginHeader = (*OriginHeaders)[0];
-				OriginHeader.TrimStartAndEndInline();
-				if (OriginHeader.IsEmpty() || OriginHeader.Contains(TEXT(" ")) || OriginHeader.Contains(TEXT("\t")))
-				{
-					return FPreprocessorResult::Deny(TEXT("Invalid Origin header"));
-				}
-			}
-
-			auto SimplifyAddress = [] (FString Address)
-			{
-				Address.RemoveFromStart(TEXT("https://www."));
-				Address.RemoveFromStart(TEXT("http://www."));
-				Address.RemoveFromStart(TEXT("https://"));
-				Address.RemoveFromStart(TEXT("http://"));
-				Address.RemoveFromEnd(TEXT("/"));
-				return Address;
-			};
-
-			const FString SimplifiedOrigin = SimplifyAddress(OriginHeader);
-			const FWildcardString SimplifiedAllowedOrigin = SimplifyAddress(GetDefault<URemoteControlSettings>()->AllowedOrigin);
-			if (!SimplifiedOrigin.IsEmpty() && GetDefault<URemoteControlSettings>()->AllowedOrigin != TEXT("*"))
-			{
-				if (!SimplifiedAllowedOrigin.IsMatch(SimplifiedOrigin))
-				{
-					return FPreprocessorResult::Deny(FString::Printf(TEXT("Client origin %s does not respect the allowed origin set in Remote Control Settings."), *OriginHeader));
-				}
-			}
-
 			if (Request.PeerAddress)
 			{
 				constexpr bool bAppendPort = false;

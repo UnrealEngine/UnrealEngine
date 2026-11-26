@@ -1504,6 +1504,18 @@ bool FWebRemoteControlModule::HandlePresetExposePropertyRoute(const FHttpServerR
 		return true;
 	}
 
+	// Exposing a property remotely is a raw object access: apply the same policy as the /remote/object/property routes,
+	// otherwise a (transient) preset could be used to reach default/settings objects.
+	FString AccessErrorText;
+	if (!WebRemoteControlInternalUtils::ValidateObjectPropertyAccess(ObjectRef, &AccessErrorText)
+		|| (ExposePropertyRequest.EnableEditCondition && !WebRemoteControlInternalUtils::ValidateEditConditionPropertyAccess(ObjectRef, &AccessErrorText)))
+	{
+		Response->Code = EHttpServerResponseCodes::Denied;
+		WebRemoteControlInternalUtils::CreateUTF8ErrorMessage(AccessErrorText, Response->Body);
+		OnComplete(MoveTemp(Response));
+		return true;
+	}
+
 	FRemoteControlPresetExposeArgs ExposeArgs;
 	ExposeArgs.Label = ExposePropertyRequest.Label;
 	ExposeArgs.bEnableEditCondition = ExposePropertyRequest.EnableEditCondition;

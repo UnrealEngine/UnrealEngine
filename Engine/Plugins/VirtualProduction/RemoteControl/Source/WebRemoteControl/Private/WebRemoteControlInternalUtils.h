@@ -337,6 +337,31 @@ namespace WebRemoteControlInternalUtils
 	[[nodiscard]] bool ValidateFunctionCall(const FRCCall& InRCCall, FString* OutErrorText);
 
 	/**
+	 * Check if raw remote property access (read or write) on an object is allowed. This is the property counterpart of ValidateFunctionCall:
+	 * class default objects, archetypes and developer settings objects are denied unless allowed in the remote control settings.
+	 * Properties exposed through a Remote Control Preset are resolved from the preset and do not go through this check.
+	 * @param InObjectRef The resolved object reference to validate.
+	 * @param OutErrorText Optional error text.
+	 **/
+	[[nodiscard]] bool ValidateObjectPropertyAccess(const FRCObjectReference& InObjectRef, FString* OutErrorText);
+
+	/**
+	 * Check if a property may be exposed remotely with its edit condition enabled. Doing so also sets the edit condition property to true
+	 * (see FRemoteControlProperty::EnableEditCondition), so that property must pass ValidateObjectPropertyAccess for write access too.
+	 * @param InObjectRef The resolved reference to the property being exposed.
+	 * @param OutErrorText Optional error text.
+	 **/
+	[[nodiscard]] bool ValidateEditConditionPropertyAccess(const FRCObjectReference& InObjectRef, FString* OutErrorText);
+
+	/**
+	 * Check whether a request carrying the given Origin header value may access the remote control servers.
+	 * An empty origin (no header, ie. a non-browser client) is always allowed.
+	 * @param InOrigin The trimmed Origin header value.
+	 * @param OutErrorText Optional error text.
+	 */
+	[[nodiscard]] bool IsOriginAllowed(const FString& InOrigin, FString* OutErrorText);
+
+	/**
 	 * Add the desired content type to the http response headers.
 	 * @param InResponse The response to add the content type to.
 	 * @param InContentType The content type header to add.

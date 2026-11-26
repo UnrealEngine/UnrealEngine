@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "RCAllowedRemoteFunctionCall.h"
 #include "RCAllowedRemoteFunctionCallUtilities.h"
+#include "RemoteControlSettings.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 
@@ -257,6 +258,88 @@ void FRCAllowedRemoteFunctionCallSpec::Define()
 			Params.ObjectClass = TestClass;
 			Params.FunctionName = TestFunctionName;
 			TestTrue("IsAllowed", IsRemoteFunctionCallAllowed(Params, MakeArrayView(AllowedFunctionCalls)));
+		});
+	});
+
+	Describe("IsRemotePropertyAccessRestricted", [this]
+	{
+		It("Restricts class default objects, archetypes and their subobjects", [this]
+		{
+			TestTrue("Null object", IsRemotePropertyAccessRestricted(nullptr));
+			TestTrue("CDO", IsRemotePropertyAccessRestricted(TestClass->GetDefaultObject()));
+
+			UObject* const Archetype = NewObject<UObject>(GetTransientPackage(), TestClass, NAME_None, RF_ArchetypeObject | RF_Transient);
+			UObject* const ArchetypeSubobject = NewObject<UObject>(Archetype, TestClass, NAME_None, RF_Transient);
+			TestTrue("Archetype", IsRemotePropertyAccessRestricted(Archetype));
+			TestTrue("Archetype subobject", IsRemotePropertyAccessRestricted(ArchetypeSubobject));
+			ArchetypeSubobject->MarkAsGarbage();
+			Archetype->MarkAsGarbage();
+		});
+
+		It("Restricts developer settings objects, including non-default instances", [this]
+		{
+			UObject* const SettingsInstance = NewObject<URemoteControlSettings>(GetTransientPackage(), NAME_None, RF_Transient);
+			TestTrue("Settings CDO", IsRemotePropertyAccessRestricted(GetDefault<URemoteControlSettings>()));
+			TestTrue("Settings instance", IsRemotePropertyAccessRestricted(SettingsInstance));
+			SettingsInstance->MarkAsGarbage();
+		});
+
+		It("Does not restrict regular object instances", [this]
+		{
+			UObject* const TestObject = NewObject<UObject>(GetTransientPackage(), TestClass, NAME_None, RF_Transient);
+			TestFalse("Instance", IsRemotePropertyAccessRestricted(TestObject));
+			TestObject->MarkAsGarbage();
+		});
+	});
+
+	Describe("IsRemotePropertyAccessAllowed", [this]
+	{
+		It("Returns false for an empty allowlist or an unset class path", [this]
+		{
+			FRCRemotePropertyAccessParams Params;
+			Params.ObjectClass = TestClass;
+			Params.PropertyName = TEXT("bVisible");
+			TestFalse("Empty allowlist", IsRemotePropertyAccessAllowed(Params, TConstArrayView<FRCAllowedRemotePropertyAccess>()));
+			TestFalse("Unset class path", IsRemotePropertyAccessAllowed(Params, FRCAllowedRemotePropertyAccess{}));
+			TestFalse("Null class", IsRemotePropertyAccessAllowed(FRCRemotePropertyAccessParams{}, FRCAllowedRemotePropertyAccess{ .ClassPath = TestClass }));
+		});
+
+		It("Matches the property name case-insensitively and never allows whole-object access with a property rule", [this]
+		{
+			const FRCAllowedRemotePropertyAccess Rule{ .ClassPath = TestClass, .PropertyName = FString(TEXT("bVisible")) };
+			FRCRemotePropertyAccessParams Params;
+			Params.ObjectClass = TestClass;
+
+			Params.PropertyName = TEXT("bvisible");
+			TestTrue("Same property", IsRemotePropertyAccessAllowed(Params, Rule));
+			Params.PropertyName = TEXT("bHiddenInGame");
+			TestFalse("Other property", IsRemotePropertyAccessAllowed(Params, Rule));
+			Params.PropertyName.Reset();
+			TestFalse("Whole object", IsRemotePropertyAccessAllowed(Params, Rule));
+		});
+
+		It("Only allows reads for read-only rules", [this]
+		{
+			const FRCAllowedRemotePropertyAccess Rule{ .ClassPath = TestClass, .PropertyName = FString(TEXT("bVisible")), .bReadOnly = true };
+			FRCRemotePropertyAccessParams Params;
+			Params.ObjectClass = TestClass;
+			Params.PropertyName = TEXT("bVisible");
+
+			Params.bWriteAccess = false;
+			TestTrue("Read allowed", IsRemotePropertyAccessAllowed(Params, Rule));
+			Params.bWriteAccess = true;
+			TestFalse("Write denied", IsRemotePropertyAccessAllowed(Params, Rule));
+		});
+
+		It("Respects bAllowChildClasses", [this]
+		{
+			FRCAllowedRemotePropertyAccess Rule{ .ClassPath = TestClass };
+			FRCRemotePropertyAccessParams Params;
+			Params.ObjectClass = TestSubClass;
+			Params.PropertyName = TEXT("bVisible");
+			TestFalse("Child class not allowed", IsRemotePropertyAccessAllowed(Params, Rule));
+			Rule.bAllowChildClasses = true;
+			TestTrue("Child class allowed", IsRemotePropertyAccessAllowed(Params, Rule));
 		});
 	});
 

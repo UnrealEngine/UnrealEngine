@@ -187,7 +187,9 @@ void FWebRemoteControlEditorRoutes::AddPendingEvent(FRemoteControlObjectEventHoo
 {
 	FRCObjectReference ObjectRef;
 	FString ErrorText;
-	if (IRemoteControlModule::Get().ResolveObject(ERCAccess::READ_ACCESS, InRequest.ObjectPath, InRequest.PropertyName, ObjectRef, &ErrorText))
+	// Event hooks return property values: apply the same access policy as the /remote/object/property routes.
+	if (IRemoteControlModule::Get().ResolveObject(ERCAccess::READ_ACCESS, InRequest.ObjectPath, InRequest.PropertyName, ObjectRef, &ErrorText)
+		&& WebRemoteControlInternalUtils::ValidateObjectPropertyAccess(ObjectRef, &ErrorText))
 	{
 		FRemoteEventDispatcher& EventDispatcher = EventDispatchers[(int32)InRequest.EventType];
 		if (!EventDispatcher.IsValid())

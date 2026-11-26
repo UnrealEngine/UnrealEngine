@@ -40,4 +40,22 @@ URemoteControlSettings::URemoteControlSettings()
 			AllowFunction(TEXT("/Script/Engine.SceneComponent"), TEXT("K2_SetWorldTransform"), /*bAllowChildClasses*/true),
 			AllowFunction(TEXT("/Script/Engine.SceneComponent"), TEXT("SetAbsolute"), /*bAllowChildClasses*/true),
 		};
+
+	auto AllowPropertyRead = [](const TCHAR* InClassPath, const TCHAR* InPropertyName)
+		{
+			FRCAllowedRemotePropertyAccess AllowedEntry;
+			AllowedEntry.ClassPath = FSoftClassPath(InClassPath);
+			AllowedEntry.PropertyName = InPropertyName;
+			AllowedEntry.bAllowChildClasses = false;
+			AllowedEntry.bReadOnly = true;
+			return AllowedEntry;
+		};
+
+	// Default/settings object properties readable by default (Properties read by the Remote Control Web Interface)
+	AllowedRemotePropertyAccess =
+		{
+			AllowPropertyRead(TEXT("/Script/LevelSnapshotsEditor.LevelSnapshotsEditorSettings"), TEXT("RootLevelSnapshotSaveDir")),
+			AllowPropertyRead(TEXT("/Script/LevelSnapshotsEditor.LevelSnapshotsEditorSettings"), TEXT("LevelSnapshotSaveDir")),
+			AllowPropertyRead(TEXT("/Script/LevelSnapshotsEditor.LevelSnapshotsEditorSettings"), TEXT("DefaultLevelSnapshotName")),
+		};
 }
