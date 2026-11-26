@@ -20,6 +20,8 @@ public:
 
 protected:
 	void* AllocateUntyped(uint64 Size, uint64 Alignment, void (*Destroy)(void*)) const;
+
+	void FinalizeUntyped() const;
 };
 
 template <typename T>
@@ -40,8 +42,11 @@ template <typename T>
 class TOutputHandle : public TCompileHandleUntyped
 {
 public:
-	/** Fills the empty slot with a default constructed T. Call once. */
+	/** Fills the empty slot with a default constructed T. Call once. Readers do not see it until it is finalized. */
 	T* Allocate() const;
+
+	/** Publishes the value to readers; do not write to it afterwards. Done automatically when the query returns. */
+	void Finalize() const { FinalizeUntyped(); }
 };
 
 template <typename T>

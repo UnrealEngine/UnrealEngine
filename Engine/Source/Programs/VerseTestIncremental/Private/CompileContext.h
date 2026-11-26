@@ -44,7 +44,9 @@ public:
 
 	virtual ICompileSession& GetSession() = 0;
 
-	virtual void NotifyHandleFilled(uint64 HandleId) = 0;
+	virtual void NotifyHandleAllocated(uint64 HandleId) = 0;
+
+	virtual void FinalizeHandle(uint64 HandleId) = 0;
 
 	virtual void Suspend(const TCompileHandleUntyped& WaitingOnHandle) = 0;
 };

@@ -17,17 +17,15 @@ const void* TCompileHandleUntyped::GetUntyped() const
 	}
 
 	check(GCurrentCompileSession != nullptr);
-	const void* DataItem = GCurrentCompileSession->GetDataItem(HandleId);
 
-	// Suspend until filled. The context is only null for the host, which gets null instead.
-	if (DataItem == nullptr && GCurrentCompileContext != nullptr)
+	if (GCurrentCompileSession->GetDataItemState(HandleId) != EDataItemState::Finalized)
 	{
+		// The context is only null for the host, which cannot suspend.
+		checkf(GCurrentCompileContext != nullptr, TEXT("Handle %llu was read by the host before it was finalized."), HandleId);
 		GCurrentCompileContext->Suspend(*this);
-		DataItem = GCurrentCompileSession->GetDataItem(HandleId);
-		check(DataItem != nullptr);
 	}
 
-	return DataItem;
+	return GCurrentCompileSession->GetDataItem(HandleId);
 }
 
 void* TCompileHandleUntyped::AllocateUntyped(uint64 Size, uint64 Alignment, void (*Destroy)(void*)) const
@@ -36,6 +34,13 @@ void* TCompileHandleUntyped::AllocateUntyped(uint64 Size, uint64 Alignment, void
 	check(GCurrentCompileSession != nullptr);
 	check(GCurrentCompileContext != nullptr);
 	void* Memory = GCurrentCompileSession->AllocateDataItem(HandleId, Size, Alignment, Destroy);
-	GCurrentCompileContext->NotifyHandleFilled(HandleId);
+	GCurrentCompileContext->NotifyHandleAllocated(HandleId);
 	return Memory;
+}
+
+void TCompileHandleUntyped::FinalizeUntyped() const
+{
+	check(HandleId != 0);
+	check(GCurrentCompileContext != nullptr);
+	GCurrentCompileContext->FinalizeHandle(HandleId);
 }

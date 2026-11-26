@@ -45,6 +45,10 @@ public:
 
 	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, void (*Destroy)(void*)) override;
 
+	virtual void FinalizeDataItem(uint64 HandleId) override;
+
+	virtual EDataItemState GetDataItemState(uint64 HandleId) override;
+
 	virtual void* GetDataItem(uint64 HandleId) override;
 
 protected:
@@ -63,11 +67,14 @@ private:
 	{
 		void* Memory = nullptr;
 		void (*Destroy)(void*) = nullptr;
+		EDataItemState State = EDataItemState::Empty;
 	};
+
+	FDataItem& GetDataItemSlot(uint64 HandleId);
 
 	ICompileFileSystem& FileSystem;
 
-	/** Indexed by handle id - 1. Memory is null until the slot is allocated. */
+	/** Indexed by handle id - 1. */
 	TArray<FDataItem> DataItems;
 
 	/** Recorded but not yet run. */

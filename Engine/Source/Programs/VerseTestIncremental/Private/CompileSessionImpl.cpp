@@ -47,13 +47,18 @@ void FCompileSession::Execute()
 			Executing->Fiber.Resume();
 		}
 
+		if (Executing->Fiber.IsFinished())
+		{
+			Executing->Context.FinalizeAllocatedHandles();
+		}
+
 		WakeWaitingQueries(Executing->Context.FilledHandleIds);
 		StartReadyPendingQueries();
 
 		if (!Executing->Fiber.IsFinished())
 		{
 			checkf(Executing->Context.WaitingOnHandleId != 0, TEXT("A query suspended without a handle to wait on."));
-			checkf(GetDataItem(Executing->Context.WaitingOnHandleId) == nullptr, TEXT("A query suspended on a handle that is already filled."));
+			checkf(GetDataItemState(Executing->Context.WaitingOnHandleId) != EDataItemState::Finalized, TEXT("A query suspended on a handle that is already finalized."));
 			WaitingForDependency.Add(MoveTemp(Executing));
 		}
 	}
@@ -97,7 +102,7 @@ bool FCompileSession::AreInputsFilled(const FPendingQuery& Query)
 {
 	for (const uint64 InputHandleId : Query.InputHandleIds)
 	{
-		if (GetDataItem(InputHandleId) == nullptr)
+		if (GetDataItemState(InputHandleId) != EDataItemState::Finalized)
 		{
 			return false;
 		}
@@ -113,19 +118,39 @@ uint64 FCompileSession::CreateDataItemSlot()
 
 void* FCompileSession::AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, void (*Destroy)(void*))
 {
-	check(HandleId != 0 && HandleId <= static_cast<uint64>(DataItems.Num()));
-	FDataItem& DataItem = DataItems[static_cast<int32>(HandleId - 1)];
-	check(DataItem.Memory == nullptr);
+	FDataItem& DataItem = GetDataItemSlot(HandleId);
+	checkf(DataItem.State == EDataItemState::Empty, TEXT("Handle %llu was allocated twice."), HandleId);
 
 	DataItem.Memory = FMemory::MallocZeroed(Size, static_cast<uint32>(Alignment));
 	DataItem.Destroy = Destroy;
+	DataItem.State = EDataItemState::Allocated;
 	return DataItem.Memory;
+}
+
+void FCompileSession::FinalizeDataItem(uint64 HandleId)
+{
+	FDataItem& DataItem = GetDataItemSlot(HandleId);
+	check(DataItem.State == EDataItemState::Allocated);
+
+	DataItem.State = EDataItemState::Finalized;
+}
+
+EDataItemState FCompileSession::GetDataItemState(uint64 HandleId)
+{
+	return GetDataItemSlot(HandleId).State;
 }
 
 void* FCompileSession::GetDataItem(uint64 HandleId)
 {
+	const FDataItem& DataItem = GetDataItemSlot(HandleId);
+	checkf(DataItem.State == EDataItemState::Finalized, TEXT("Handle %llu was read before it was finalized."), HandleId);
+	return DataItem.Memory;
+}
+
+FCompileSession::FDataItem& FCompileSession::GetDataItemSlot(uint64 HandleId)
+{
 	check(HandleId != 0 && HandleId <= static_cast<uint64>(DataItems.Num()));
-	return DataItems[static_cast<int32>(HandleId - 1)].Memory;
+	return DataItems[static_cast<int32>(HandleId - 1)];
 }
 
 void FCompileSession::EnqueueQuery(FPendingQuery&& Query)

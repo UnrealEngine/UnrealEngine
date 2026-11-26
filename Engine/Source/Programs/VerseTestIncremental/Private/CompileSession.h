@@ -15,6 +15,18 @@
 class ICompileContext;
 class ICompileFileSystem;
 
+enum class EDataItemState : uint8
+{
+	// Nothing allocated
+	Empty,
+
+	// The owning query is still writing it
+	Allocated,
+
+	// Readable
+	Finalized,
+};
+
 struct FPendingQuery
 {
 	/** The slot the query fills in. */
@@ -76,6 +88,11 @@ public:
 
 	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, void (*Destroy)(void*)) = 0;
 
+	virtual void FinalizeDataItem(uint64 HandleId) = 0;
+
+	virtual EDataItemState GetDataItemState(uint64 HandleId) = 0;
+
+	/** The slot must be finalized. */
 	virtual void* GetDataItem(uint64 HandleId) = 0;
 
 protected:

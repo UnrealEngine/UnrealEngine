@@ -18,11 +18,19 @@ public:
 
 	virtual ICompileSession& GetSession() override;
 
-	virtual void NotifyHandleFilled(uint64 HandleId) override;
+	virtual void NotifyHandleAllocated(uint64 HandleId) override;
+
+	virtual void FinalizeHandle(uint64 HandleId) override;
 
 	virtual void Suspend(const TCompileHandleUntyped& WaitingOnHandle) override;
 
-	// Handles filled since the fiber was last resumed
+	// Finalizes what the query allocated and did not finalize itself
+	void FinalizeAllocatedHandles();
+
+	// Allocated by this query, not yet finalized
+	TArray<uint64> AllocatedHandleIds;
+
+	// Handles finalized since the fiber was last resumed
 	TArray<uint64> FilledHandleIds;
 
 	// Handle the query suspended on, 0 if none
