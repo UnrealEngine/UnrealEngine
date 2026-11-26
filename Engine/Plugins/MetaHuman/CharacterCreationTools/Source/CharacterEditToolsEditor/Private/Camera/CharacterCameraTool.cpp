@@ -24,10 +24,13 @@ namespace UE::CharacterEdit::CameraDefaults
 
 void UCharacterCameraTool::Initialize(const FInitParams& InParams)
 {
-	// Camera framing is transient session state owned by the tool: start each session at the config's default frame.
+	// Camera framing is transient session state owned by the tool: start each session at the config's default frame,
+	// with Auto Frame on for hosts that opt in.
 	ToolName = InParams.ToolName;
 	Config = InParams.Config;
 	ActiveFrameName = Config->DefaultFrame;
+	bAutoFrameAvailable = InParams.bStartInAutoFrame;
+	bAutoFrameEnabled = InParams.bStartInAutoFrame;
 }
 
 void UCharacterCameraTool::SetViewportController(ICharacterCameraViewportController* InController)
@@ -91,6 +94,57 @@ FName UCharacterCameraTool::GetActiveFrameName() const
 const UCharacterCameraConfig* UCharacterCameraTool::GetConfig() const
 {
 	return Config;
+}
+
+bool UCharacterCameraTool::IsAutoFrameAvailable() const
+{
+	return bAutoFrameAvailable;
+}
+
+bool UCharacterCameraTool::IsAutoFrameEnabled() const
+{
+	return bAutoFrameAvailable && bAutoFrameEnabled;
+}
+
+void UCharacterCameraTool::SetAutoFrameEnabled(bool bEnable)
+{
+	if (!bAutoFrameAvailable || bAutoFrameEnabled == bEnable)
+	{
+		return;
+	}
+
+	bAutoFrameEnabled = bEnable;
+	NotifyChanged();
+
+	// Turning it on catches up with the frame the host last asked for.
+	if (bAutoFrameEnabled && !AutoFrameTarget.IsNone() && AutoFrameTarget != ActiveFrameName)
+	{
+		FocusOnFrame(AutoFrameTarget, /*bRotate*/ false, /*bInstant*/ false);
+	}
+}
+
+void UCharacterCameraTool::RequestAutoFrame(FName InFrameName)
+{
+	if (!bAutoFrameAvailable || !Config)
+	{
+		return;
+	}
+
+	// Frame names come from the (overridable) config: ignore a request this config doesn't define rather than
+	// falling back to its default frame.
+	if (!Config->FindFrameByName(InFrameName))
+	{
+		UE_LOGF(LogCharacterEditTools, Verbose, "Camera tool: Auto Frame request '%ls' is not a frame in the camera config; ignored.", *InFrameName.ToString());
+		return;
+	}
+
+	AutoFrameTarget = InFrameName;
+
+	// Only a change of frame moves the camera, so manual navigation is kept until the request changes.
+	if (bAutoFrameEnabled && InFrameName != ActiveFrameName)
+	{
+		FocusOnFrame(InFrameName, /*bRotate*/ false, /*bInstant*/ false);
+	}
 }
 
 void UCharacterCameraTool::SetSelectedPoint(const FVector& InPoint)

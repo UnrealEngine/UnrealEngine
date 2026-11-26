@@ -48,6 +48,14 @@ public:
 
 		/** Identifier the host assigns to disambiguate multiple tool instances (e.g. in a context store). */
 		FName ToolName;
+
+		/**
+		 * Opts this host into Auto Frame: the framing menu offers a "Follow Tool Focus" toggle, ticked at session
+		 * start, and RequestAutoFrame reframes while it is ticked. Off: no toggle and RequestAutoFrame does nothing.
+		 * This is a host setting rather than a camera config setting because hosts can share one config (the Fort
+		 * Character Creator and MHC both use DA_DefaultCameraConfig) while only some hosts drive RequestAutoFrame.
+		 */
+		bool bStartInAutoFrame = false;
 	};
 
 	/** Seeds state; touches no viewport. Call once. */
@@ -75,6 +83,26 @@ public:
 
 	/** The camera config supplying the selectable framings (may be null). */
 	UE_API const UCharacterCameraConfig* GetConfig() const;
+
+	//~ Auto framing (opt-in per host, see FInitParams::bStartInAutoFrame)
+	/** Whether the host opted into Auto Frame, i.e. the framing menu offers the toggle. */
+	UE_API bool IsAutoFrameAvailable() const;
+
+	/** Whether Auto Frame is on: host requests (RequestAutoFrame) reframe the camera. */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Camera")
+	UE_API bool IsAutoFrameEnabled() const;
+
+	/** Turns Auto Frame on or off. Turning it on frames the last requested frame. No-op unless IsAutoFrameAvailable(). */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Camera")
+	UE_API void SetAutoFrameEnabled(bool bEnable);
+
+	/**
+	 * Asks for the frame that suits the host's current context (e.g. the active tool). While Auto Frame is on, frames it
+	 * when it differs from the active frame, so manual navigation is kept until the request changes. Unknown frame names
+	 * are ignored.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Camera")
+	UE_API void RequestAutoFrame(FName InFrameName);
 
 	/** Sets the world-space target used by FocusOnSelectedPoint. Does not change the active frame. */
 	UE_API void SetSelectedPoint(const FVector& InPoint);
@@ -147,6 +175,18 @@ private:
 	/** Active framing (a key into the camera config's frames). Transient session state; not persisted or undoable. */
 	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Camera")
 	FName ActiveFrameName;
+
+	/** Last frame the host requested with RequestAutoFrame. None until the host requests one. */
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Camera")
+	FName AutoFrameTarget;
+
+	/** Whether the host opted into Auto Frame (set once by Initialize). */
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Camera")
+	bool bAutoFrameAvailable = false;
+
+	/** Whether Auto Frame is on. Transient session state; starts on for hosts that opt in. */
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Camera")
+	bool bAutoFrameEnabled = false;
 
 	/** Camera config supplying the selectable framings + policies; supplied via Initialize (non-null contract). Null only before Initialize has run. */
 	UPROPERTY()

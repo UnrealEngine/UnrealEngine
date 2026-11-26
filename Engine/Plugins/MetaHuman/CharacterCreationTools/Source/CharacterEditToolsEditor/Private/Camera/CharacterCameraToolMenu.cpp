@@ -260,6 +260,36 @@ void FCharacterCameraToolMenu::PopulateMenu(UToolMenu* InMenu, UCharacterCameraT
 	if (const UCharacterCameraConfig* Config = InTool->GetConfig())
 	{
 		FToolMenuSection& Section = InMenu->FindOrAddSection("Framing", LOCTEXT("FramingSection", "Framing"));
+
+		// Auto Frame (only for hosts that opt in): reframe on the frame the host requests, e.g. per active tool.
+		if (InTool->IsAutoFrameAvailable())
+		{
+			FUIAction Action;
+			Action.ExecuteAction = FExecuteAction::CreateLambda([WeakTool]()
+			{
+				if (UCharacterCameraTool* Tool = WeakTool.Get())
+				{
+					Tool->SetAutoFrameEnabled(!Tool->IsAutoFrameEnabled());
+				}
+			});
+			Action.GetActionCheckState = FGetActionCheckState::CreateLambda([WeakTool]()
+			{
+				const UCharacterCameraTool* Tool = WeakTool.Get();
+				const bool bEnabled = Tool && Tool->IsAutoFrameEnabled();
+				return bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			});
+
+			Section.AddMenuEntry(
+				"AutoFrame",
+				LOCTEXT("AutoFrameLabel", "Follow Tool Focus"),
+				LOCTEXT("AutoFrameTooltip", "When you switch tools, move the camera to the part of the character the tool edits. Turn off to keep the camera where you put it."),
+				FSlateIcon(),
+				Action,
+				EUserInterfaceActionType::ToggleButton);
+
+			Section.AddSeparator("AutoFrameSeparator");
+		}
+
 		for (const FCharacterCameraFrame& Frame : Config->Frames)
 		{
 			const FName FrameName = Frame.Name;
