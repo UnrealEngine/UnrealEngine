@@ -22,6 +22,13 @@ TAutoConsoleVariable<float> CVarMaxBackgroundRadius(
 	TEXT("Maximum size of the background bluring radius in screen space (default=0.025)."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<bool> CVarLimitsInLensFrame(
+	TEXT("r.DOF.Kernel.LimitsInLensFrame"),
+	false,
+	TEXT("Whether the maximum blurring radii and the depth blur radius are fractions of the lens frame's width\n")
+	TEXT("(FSceneView::LensPrincipalPointOffsetScale) instead of the view's, so the tiles and overscan of one camera blur alike (default=false)."),
+	ECVF_RenderThreadSafe);
+
 } // namespace
 
 // TODO: delete.
@@ -135,16 +142,21 @@ void DiaphragmDOF::FPhysicalCocModel::Compile(const FViewInfo& View)
 		BarrelLength = View.FinalPostProcessSettings.DepthOfFieldBarrelLength;
 	}
 
+	// With r.DOF.Kernel.LimitsInLensFrame the blur limits are fractions of the lens frame's width. A view that shows part of the
+	// frame (a tile) or more than it (overscan) is a different width, so they are converted to the view's.
+	const bool bLimitsInLensFrame = CVarLimitsInLensFrame.GetValueOnRenderThread() && View.LensPrincipalPointOffsetScale.Z > 0.0f;
+	const float LensFrameWidthScale = bLimitsInLensFrame ? View.LensPrincipalPointOffsetScale.Z : 1.0f;
+
 	// Fetch the max bluring radius
 	{
 		// -because foreground Coc are negative.
-		MinForegroundCocRadius = -CVarMaxForegroundRadius.GetValueOnRenderThread();
-		MaxBackgroundCocRadius = CVarMaxBackgroundRadius.GetValueOnRenderThread();
+		MinForegroundCocRadius = -CVarMaxForegroundRadius.GetValueOnRenderThread() / LensFrameWidthScale;
+		MaxBackgroundCocRadius = CVarMaxBackgroundRadius.GetValueOnRenderThread() / LensFrameWidthScale;
 	}
 
 	// Fetch the depth blur.
 	{
-		MaxDepthBlurRadius = View.FinalPostProcessSettings.DepthOfFieldDepthBlurRadius / 1920.0f;
+		MaxDepthBlurRadius = View.FinalPostProcessSettings.DepthOfFieldDepthBlurRadius / 1920.0f / LensFrameWidthScale;
 
 		// Circle DOF was actually computing in this depth blur radius in half res.
 		MaxDepthBlurRadius *= 2.0f;

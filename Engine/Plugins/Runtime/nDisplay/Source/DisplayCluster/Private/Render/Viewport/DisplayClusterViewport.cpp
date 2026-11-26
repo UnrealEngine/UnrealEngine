@@ -413,6 +413,12 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 		return;
 	}
 
+	// A movie render sets its own value for its high-resolution tiles, so this comes after the Movie Pipeline return.
+	if (Contexts[ContextNum].LensPrincipalPointOffsetScale.IsSet())
+	{
+		InOutView.LensPrincipalPointOffsetScale = Contexts[ContextNum].LensPrincipalPointOffsetScale.GetValue();
+	}
+
 	if(Contexts[ContextNum].GPUIndex >= 0)
 	{
 		// Use custom GPUIndex for render

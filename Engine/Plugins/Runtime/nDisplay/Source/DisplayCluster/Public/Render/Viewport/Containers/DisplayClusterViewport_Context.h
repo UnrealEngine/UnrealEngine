@@ -191,6 +191,10 @@ public:
 	// camera's name for the map at that camera's eye (its inner frustum and tiles).
 	FName BloomMapName;
 
+	// Where this context's view sits in its camera's lens frame (FSceneView::LensPrincipalPointOffsetScale) when the viewport
+	// renders a camera's lens; unset otherwise. Tiles, overscan and the field of view multiplier make the view differ from it.
+	TOptional<FVector4f> LensPrincipalPointOffsetScale;
+
 	// GPU index for this context render target
 	int32 GPUIndex = INDEX_NONE;
 

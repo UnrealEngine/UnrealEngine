@@ -1347,6 +1347,8 @@ class DevicenDisplay(DeviceUnreal):
         dp_cvars.append('p.Chaos.Solver.Deterministic=1')
         # Always enable LevelInstance World Editor Mode.
         dp_cvars.append('LevelInstance.ForceEditorWorldMode=1')
+        # Always size the DoF blur limits against the camera's frame, so inner frustum tiles and overscan blur like the camera.
+        dp_cvars.append('r.DOF.Kernel.LimitsInLensFrame=1')
 
         # mediaprofile
         mediaprofile_gamepath = DevicenDisplay.csettings["mediaprofile"].get_value(self.name)
