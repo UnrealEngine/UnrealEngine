@@ -1026,16 +1026,18 @@ struct FParameterCollectionVectorExtern
 
 	void Analyze(MIR::FExternAnalysisContext& Context)
 	{
-		TArray<UMaterialParameterCollection*>& Collections = FMaterialModuleData::Get(*Context.Module).ParameterCollections;
+		FMaterialModuleData& ModuleData = FMaterialModuleData::Get(*Context.Module);
+		TArray<UMaterialParameterCollection*>& Collections = ModuleData.ParameterCollections;
+		const int32 MaxNumParameterCollections = GetMaxNumParameterCollectionsPerMaterial(ModuleData.ShaderPlatform);
 		AnalysisCollectionIndex = Collections.Find(Collection);
-		if (AnalysisCollectionIndex == INDEX_NONE && Collections.Num() < (int32)MaxNumParameterCollectionsPerMaterial)
+		if (AnalysisCollectionIndex == INDEX_NONE && Collections.Num() < MaxNumParameterCollections)
 		{
 			AnalysisCollectionIndex = Collections.Add(Collection);
 		}
 
 		if (AnalysisCollectionIndex == INDEX_NONE)
 		{
-			Context.Error(TEXT("Material references too many MaterialParameterCollections!  A material may only reference 2 different collections."));
+			Context.Error(FString::Printf(TEXT("Material references too many MaterialParameterCollections!  A material may only reference %d different collections."), MaxNumParameterCollections));
 		}
 	}
 

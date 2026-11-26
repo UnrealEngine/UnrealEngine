@@ -3500,12 +3500,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 	for (int32 CollectionIndex = 0; CollectionIndex < ParameterCollections.Num(); CollectionIndex++)
 	{
 		// Add uniform buffer declarations for any parameter collections referenced
-		static_assert(MaxNumParameterCollectionsPerMaterial == 2);
-		static const TCHAR* CollectionNames[MaxNumParameterCollectionsPerMaterial] =
-		{
-			TEXT("MaterialCollection0"),
-			TEXT("MaterialCollection1"),
-		};
+		const FString CollectionName = FString::Printf(TEXT("MaterialCollection%u"), CollectionIndex);
 
 		// Check that the parameter collection loaded successfully.
 		UMaterialParameterCollection* ParameterCollection = ParameterCollections[CollectionIndex];
@@ -3528,7 +3523,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 		// This can potentially become an issue for MaterialCollection Uniform Buffers if they ever get non-numeric resources (eg Textures), as
 		// OutEnvironment.ResourceTableMap has a map by name, and the N ParameterCollection Uniform Buffers ALL are names "MaterialCollection"
 		// (and the hlsl cbuffers are named MaterialCollection0, etc, so the names don't match the layout)
-		FShaderUniformBufferParameter::ModifyCompilationEnvironment(CollectionNames[CollectionIndex], ParameterCollection->GetUniformBufferStruct(), ModuleData.ShaderPlatform, OutEnvironment);
+		FShaderUniformBufferParameter::ModifyCompilationEnvironment(*CollectionName, ParameterCollection->GetUniformBufferStruct(), ModuleData.ShaderPlatform, OutEnvironment);
 	}
 }
 

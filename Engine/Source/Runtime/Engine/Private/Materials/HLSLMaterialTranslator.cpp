@@ -5142,9 +5142,10 @@ int32 FHLSLMaterialTranslator::AccessCollectionParameter(UMaterialParameterColle
 
 	if (CollectionIndex == INDEX_NONE)
 	{
-		if (ParameterCollections.Num() >= MaxNumParameterCollectionsPerMaterial)
+		const int32 MaxNumParameterCollections = GetMaxNumParameterCollectionsPerMaterial(Platform);
+		if (ParameterCollections.Num() >= MaxNumParameterCollections)
 		{
-			return Error(TEXT("Material references too many MaterialParameterCollections!  A material may only reference 2 different collections."));
+			return Errorf(TEXT("Material references too many MaterialParameterCollections!  A material may only reference %d different collections."), MaxNumParameterCollections);
 		}
 
 		ParameterCollections.Add(ParameterCollection);

@@ -8,6 +8,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "SceneInterface.h"
+#include "ShaderPlatformCachedIniValue.h"
 #include "MaterialShared.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
@@ -36,6 +37,19 @@ FAutoConsoleVariableRef CVarMaterialParameterCollectionMaxVectorStorage(
 	TEXT("The maximum number of vectors allowed in a parameter collection without generating a warning."),
 	ECVF_RenderThreadSafe
 );
+
+static TAutoConsoleVariable<int32> CVarMaterialParameterCollectionMaxCollectionsPerMaterial(
+	TEXT("r.MPC.MaxCollectionsPerMaterial"),
+	DefaultMaxNumParameterCollectionsPerMaterial,
+	TEXT("Maximum number of parameter collections a material may reference."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
+int32 GetMaxNumParameterCollectionsPerMaterial(EShaderPlatform ShaderPlatform)
+{
+	static FShaderPlatformCachedIniValue<int32> MaxCollectionsPerMaterial(CVarMaterialParameterCollectionMaxCollectionsPerMaterial.AsVariable());
+	return FMath::Max(MaxCollectionsPerMaterial.Get(ShaderPlatform), 0);
+}
 
 // The store used when rendering a collection with no FScene (holds each collection's default resource buffer).
 FMaterialParameterCollectionBufferStore GDefaultParameterCollectionBufferStore;

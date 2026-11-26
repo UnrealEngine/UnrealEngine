@@ -1372,6 +1372,13 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = false))
 	uint32 bAutomaticallySetMaterialUsageInEditorDefault : 1;
 
+	UPROPERTY(config, EditAnywhere, Category = Materials, meta = (
+		ConsoleVariable = "r.MPC.MaxCollectionsPerMaterial", DisplayName = "Max Parameter Collections Per Material",
+		ToolTip = "Maximum number of material parameter collections a material may reference.",
+		ClampMin = "1",
+		ConfigRestartRequired = true))
+	int32 MaxParameterCollectionsPerMaterial;
+
 	/**
 	"Enable Order Independent Transparency (Experimental)."
 	*/

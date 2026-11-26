@@ -17,6 +17,7 @@
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "MeshMaterialShaderType.h"
 #include "MeshMaterialShader.h"
+#include "ParameterCollection.h"
 #include "MaterialDomain.h"
 #include "MaterialShaderMapLayout.h"
 #include "MaterialShaderCompileTimesPrivate.h"
@@ -390,6 +391,16 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 			// Loop iterations are validated against this setting, so whether a translation succeeds depends on it.
 			KeyGen.AppendDebugText(TEXTVIEW("_MaxLoopIterations_"));
 			KeyGen.Append(FShaderPlatformConfig::GetMaxMaterialLoopIterations(Platform));
+			KeyGen.AppendSeparator();
+		}
+
+		// Translation fails when a material uses more parameter collections than the limit, so whether it succeeds
+		// depends on it. Keyed only when not the default, so projects using the default keep their keys.
+		const int32 MaxNumParameterCollections = GetMaxNumParameterCollectionsPerMaterial(Platform);
+		if (MaxNumParameterCollections != DefaultMaxNumParameterCollectionsPerMaterial)
+		{
+			KeyGen.AppendDebugText(TEXTVIEW("_MaxParameterCollections_"));
+			KeyGen.Append(MaxNumParameterCollections);
 			KeyGen.AppendSeparator();
 		}
 	}
