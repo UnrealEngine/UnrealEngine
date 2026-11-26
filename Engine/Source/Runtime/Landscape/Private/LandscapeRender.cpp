@@ -1388,6 +1388,31 @@ void FLandscapeSceneViewExtension::PreInitViews_RenderThread(FRDGBuilder& GraphB
 	LandscapeViews.Reset();
 }
 
+bool FLandscapeSceneViewExtension::WantsShadowDepthViewMatrices_RenderThread() const
+{
+	return Culling::UseShadowViewsCulling();
+}
+
+void FLandscapeSceneViewExtension::PostCreateDynamicShadows_RenderThread(
+	FRDGBuilder& GraphBuilder,
+	TConstArrayView<const FSceneView*> ShadowDependentViews,
+	TConstArrayView<FViewMatrices> ShadowViewMatrices)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeSceneViewExtension::PostCreateDynamicShadows_RenderThread);
+
+	Culling::PreLaunchShadowViews(GraphBuilder, ShadowDependentViews, ShadowViewMatrices);
+}
+
+void FLandscapeSceneViewExtension::PreSetupShadowDepthMeshPasses_RenderThread(
+	FRDGBuilder& GraphBuilder,
+	TConstArrayView<const FSceneView*> ShadowDepthViews,
+	TConstArrayView<FViewMatrices> ShadowViewMatrices)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeSceneViewExtension::PreSetupShadowDepthMeshPasses_RenderThread);
+
+	Culling::InitShadowViews(GraphBuilder, ShadowDepthViews, ShadowViewMatrices);
+}
+
 void FLandscapeSceneViewExtension::EndFrame_GameThread()
 {
 	NumViewsWithShowCollision = NumViewsWithShowCollisionAcc;

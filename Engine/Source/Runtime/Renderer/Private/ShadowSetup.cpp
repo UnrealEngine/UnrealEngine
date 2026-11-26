@@ -96,6 +96,7 @@
 #include "SceneTypes.h"
 #include "SceneUtils.h"
 #include "SceneView.h"
+#include "SceneViewExtension.h"
 #include "SceneVisibility.h"
 #include "Shader.h"
 #include "ShaderParameterMacros.h"
@@ -2087,6 +2088,29 @@ private:
 	friend class TConcurrentLinearBulkObjectAllocator;
 };
 
+static bool AnyViewExtensionWantsShadowDepthViewMatrices(const FSceneViewFamily& ViewFamily)
+{
+	for (const auto& ViewExtension : ViewFamily.ViewExtensions)
+	{
+		if (ViewExtension->WantsShadowDepthViewMatrices_RenderThread())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Adds a shadow view and its depth rendering matrices for the view extensions, skips the one pass point light and virtual shadow maps
+static void AddShadowDepthViewMatrices(const FProjectedShadowInfo& ProjectedShadowInfo, const FSceneView* View,
+	TArray<const FSceneView*, SceneRenderingAllocator>& OutViews, TArray<FViewMatrices, SceneRenderingAllocator>& OutViewMatrices)
+{
+	if (View && !ProjectedShadowInfo.bOnePassPointLightShadow && !ProjectedShadowInfo.HasVirtualShadowMap())
+	{
+		OutViews.Add(View);
+		OutViewMatrices.Add(ProjectedShadowInfo.GetShadowDepthRenderingViewMatrices());
+	}
+}
+
 // Common setup and working data for all GatherShadowPrimitives Tasks
 struct FDynamicShadowsTaskData
 {
@@ -2105,6 +2129,9 @@ struct FDynamicShadowsTaskData
 	const bool bMultithreadedGDME;
 	const bool bUseOctreeForShadowCulling;
 	const bool bUseVirtualShadowMaps;
+	// Graph of the frame and whether a view extension wants the shadow depth view matrices, only used by the serial shadow setup on the render thread
+	FRDGBuilder& GraphBuilder;
+	const bool bViewExtensionsWantShadowDepthViewMatrices;
 	float MinScreenBoundsRadiusSquared;			// For screen size culling
 
 	// Whether any light in the scene has a ray traced distance field shadow.
@@ -2179,7 +2206,7 @@ struct FDynamicShadowsTaskData
 	
 	FDynamicShadowsTaskData(const FDynamicShadowsTaskData&) = delete;
 
-	FDynamicShadowsTaskData(FRHICommandListImmediate& InRHICmdList, FSceneRenderer* InSceneRenderer, FInstanceCullingManager& InInstanceCullingManager, bool bInRunningEarly)
+	FDynamicShadowsTaskData(FRDGBuilder& InGraphBuilder, FSceneRenderer* InSceneRenderer, FInstanceCullingManager& InInstanceCullingManager, bool bInRunningEarly)
 		: SceneRenderer(InSceneRenderer)
 		, Scene(InSceneRenderer->Scene)
 		, Views(InSceneRenderer->Views)
@@ -2194,6 +2221,8 @@ struct FDynamicShadowsTaskData
 		, bMultithreadedGDME(bMultithreadedCreateAndFilterShadows && GetNumShadowDynamicMeshElementTasks() > 0)
 		, bUseOctreeForShadowCulling(GUseOctreeForShadowCulling != 0)
 		, bUseVirtualShadowMaps(UseVirtualShadowMaps(ShaderPlatform, FeatureLevel))
+		, GraphBuilder(InGraphBuilder)
+		, bViewExtensionsWantShadowDepthViewMatrices(AnyViewExtensionWantsShadowDepthViewMatrices(InSceneRenderer->ViewFamily))
 	{
 		if (bMultithreadedCreateAndFilterShadows)
 		{
@@ -2203,7 +2232,7 @@ struct FDynamicShadowsTaskData
 		}
 		else
 		{
-			RHICmdListForAllocateTargets = &InRHICmdList;
+			RHICmdListForAllocateTargets = &InGraphBuilder.RHICmdList;
 		}
 
 		if (bMultithreadedGDME)
@@ -2212,7 +2241,7 @@ struct FDynamicShadowsTaskData
 		}
 		else
 		{
-			MeshCollectors.Emplace(Allocator.Create<FShadowMeshCollector>(InRHICmdList, *SceneRenderer));
+			MeshCollectors.Emplace(Allocator.Create<FShadowMeshCollector>(InGraphBuilder.RHICmdList, *SceneRenderer));
 			BeginGatherDynamicMeshElementsTask.Trigger();
 		}
 
@@ -5676,6 +5705,36 @@ void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& Ta
 		}
 	}
 
+	// Let view extensions set up GPU work for the shadow depth views before their mesh draw commands are built.
+	// Needs a graph builder, so only done when this runs serially on the render thread.
+	if (!TaskData.bMultithreadedGDME && TaskData.bViewExtensionsWantShadowDepthViewMatrices && IsInRenderingThread())
+	{
+		TArray<const FSceneView*, SceneRenderingAllocator> ShadowDepthViews;
+		TArray<FViewMatrices, SceneRenderingAllocator> ShadowViewMatrices;
+		ShadowDepthViews.Reserve(TaskData.ShadowsToGather.Num());
+		ShadowViewMatrices.Reserve(TaskData.ShadowsToGather.Num());
+		for (FProjectedShadowInfo* ProjectedShadowInfo : TaskData.ShadowsToGather)
+		{
+			// Whole scene shadows only: a per-object shadow (inset shadow of the player, preshadow) only draws its subject, it doesn't need the extension work
+			if (ProjectedShadowInfo->bWholeSceneShadow)
+			{
+				const FSceneView* ShadowDepthView = ProjectedShadowInfo->RasterView ? &ProjectedShadowInfo->RasterView->GetDrawView(UE::Shadow::ERasterSubjectKind::Opaque) : nullptr;
+				AddShadowDepthViewMatrices(*ProjectedShadowInfo, ShadowDepthView, ShadowDepthViews, ShadowViewMatrices);
+			}
+		}
+
+		if (ShadowDepthViews.Num() > 0)
+		{
+			for (const auto& ViewExtension : ViewFamily.ViewExtensions)
+			{
+				if (ViewExtension->WantsShadowDepthViewMatrices_RenderThread())
+				{
+					ViewExtension->PreSetupShadowDepthMeshPasses_RenderThread(TaskData.GraphBuilder, ShadowDepthViews, ShadowViewMatrices);
+				}
+			}
+		}
+	}
+
 	if (!TaskData.ShadowsToGather.IsEmpty())
 	{
 		// Process all shadows in the serial path when not in multithreaded mode.
@@ -6465,6 +6524,31 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 		ShadowSetupPrerequisites.Wait();
 		FSceneRenderBuilder::WaitForAsyncCleanupTask();
 		CreateDynamicShadows(*TaskData);
+
+		// Let view extensions start work for the view dependent whole scene shadows before their primitives are gathered, their depth view matrices are final here.
+		// Needs a graph builder, so only done when this runs serially on the render thread.
+		if (TaskData->bViewExtensionsWantShadowDepthViewMatrices && !TaskData->ViewDependentWholeSceneShadows.IsEmpty() && IsInRenderingThread())
+		{
+			TArray<const FSceneView*, SceneRenderingAllocator> ShadowDependentViews;
+			TArray<FViewMatrices, SceneRenderingAllocator> ShadowViewMatrices;
+			ShadowDependentViews.Reserve(TaskData->ViewDependentWholeSceneShadows.Num());
+			ShadowViewMatrices.Reserve(TaskData->ViewDependentWholeSceneShadows.Num());
+			for (FProjectedShadowInfo* ProjectedShadowInfo : TaskData->ViewDependentWholeSceneShadows)
+			{
+				AddShadowDepthViewMatrices(*ProjectedShadowInfo, ProjectedShadowInfo->DependentView, ShadowDependentViews, ShadowViewMatrices);
+			}
+
+			if (ShadowDependentViews.Num() > 0)
+			{
+				for (const auto& ViewExtension : ViewFamily.ViewExtensions)
+				{
+					if (ViewExtension->WantsShadowDepthViewMatrices_RenderThread())
+					{
+						ViewExtension->PostCreateDynamicShadows_RenderThread(TaskData->GraphBuilder, ShadowDependentViews, ShadowViewMatrices);
+					}
+				}
+			}
+		}
 	}
 
 	if (!TaskData->bMultithreaded || !TaskData->bRunningEarly)
@@ -8005,7 +8089,7 @@ FDynamicShadowsTaskData* FSceneRenderer::BeginInitDynamicShadows(FRDGBuilder& Gr
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(InitViews_Shadows);
 	SCOPED_NAMED_EVENT_TEXT("FSceneRenderer::BeginInitDynamicShadows", FColor::Magenta);
 
-	FDynamicShadowsTaskData* DynamicShadowTaskData = Allocator.Create<FDynamicShadowsTaskData>(GraphBuilder.RHICmdList, this, InstanceCullingManager, bRunningEarly);
+	FDynamicShadowsTaskData* DynamicShadowTaskData = Allocator.Create<FDynamicShadowsTaskData>(GraphBuilder, this, InstanceCullingManager, bRunningEarly);
 
 	if (!bRunningEarly)
 	{

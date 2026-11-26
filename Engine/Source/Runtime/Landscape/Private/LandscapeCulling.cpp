@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LandscapeCulling.h"
+#include "LandscapeCullingPrivate.h"
 #include "LandscapeRender.h"
 #include "SceneView.h"
 #include "ShaderParameterStruct.h"
@@ -24,8 +25,12 @@ static TAutoConsoleVariable<int32> CVarLandscapeEnableGPUCulling(
 
 static TAutoConsoleVariable<int32> CVarLandscapeEnableGPUCullingShadows(
 	TEXT("landscape.EnableGPUCullingShadows"),
-	1,
-	TEXT("Whether to use landscape GPU culling for a shadow views when it's supported. Allows to toggle shadow views culling at runtime"),
+	0,
+	TEXT("Landscape culling of the directional light whole scene shadow views (cascades), when landscape.EnableGPUCulling is on.\n")
+	TEXT("Only used when the shadows are set up on the render thread (mobile renderer, or r.ParallelInitDynamicShadows 0):\n")
+	TEXT(" 0: off (default)\n")
+	TEXT(" 1: GPU culling\n")
+	TEXT(" 2: CPU culling, the main views are also culled on the CPU instead of the GPU compute pass"),
 	ECVF_RenderThreadSafe);
 
 
@@ -141,11 +146,6 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FLandscapeTileVertexFactory, "/Engine/Private/Land
 
 namespace UE::Landscape::Culling
 {
-
-constexpr static uint32 LANDSCAPE_TILE_QUADS = 4u;
-constexpr static uint32 MIN_SECTION_SIZE_QUADS = 31u;
-constexpr static uint32 INDIRECT_ARGS_NUM_WORDS = 5u;
-constexpr static uint32 TILE_DATA_ENTRY_NUM_BYTES = 4u;
 
 struct FLumenCVarsState
 {
@@ -409,57 +409,16 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FBuildLandscapeTileDataCS, "/Engine/Private/Landscape/LandscapeCulling.usf", "BuildLandscapeTileDataCS", SF_Compute);
 
-struct FViewStateIntermediateData
-{
-	FRDGBufferRef SectionsBufferRDG;
-	TArray<FIntPoint, TInlineAllocator<8>> SectionRenderCoords;
-};
-
-struct FDispatchIntermediates
-{
-	TRefCountPtr<FRDGPooledBuffer> IndirectArgsBuffer;
-	TRefCountPtr<FRDGPooledBuffer> TileDataBuffer;
-};
-
-struct FArgumentsKey
-{
-	const void* ViewPtr;
-	FIntPoint RenderCoord;
-	uint32 ViewStateKey;
-
-	bool operator==(const FArgumentsKey& Other) const
-	{
-		return ViewPtr == Other.ViewPtr && RenderCoord == Other.RenderCoord && ViewStateKey == Other.ViewStateKey;
-	}
-};
-
-uint32 GetTypeHash(const FArgumentsKey& Key)
-{
-	uint32 Hash = PointerHash(Key.ViewPtr);
-	Hash = HashCombine(Hash, GetTypeHash(Key.RenderCoord));
-	Hash = HashCombine(Hash, ::GetTypeHash(Key.ViewStateKey));
-	return Hash;
-}
-
-struct FCullingEntry
-{
-	uint32 LandscapeKey;
-	int32 ReferenceCount;
-	uint32 NumSubsections;
-	uint32 SubsectionSizeQuads;
-
-	TArray<FViewStateIntermediateData, TInlineAllocator<2>> IntermediateData;
-	TArray<FDispatchIntermediates, TInlineAllocator<2>> DispatchIntermediateData;
-	TMap<FArgumentsKey, FArguments> CullingArguments;
-};
-
-struct FCullingSystem
-{
-	TArray<FCullingEntry> Landscapes; 
-	TArray<const FSceneView*, TInlineAllocator<2>> Views;
-};
-
 FCullingSystem GCullingSystem;
+
+bool UseShadowViewsCulling()
+{
+	// Shadow views reuse the sections computed for the main views
+	return GCullingSystem.Landscapes.Num() != 0 &&
+		CVarLandscapeEnableGPUCulling.GetValueOnRenderThread() != 0 &&
+		UseShadowCulling() &&
+		GCullingSystem.Views.Num() != 0;
+}
 
 static bool EnableGPUCullingForSection(int32 SubsectionSizeVerts, int32 NumSubsections)
 {
@@ -476,9 +435,11 @@ static void ResetIntermediateData()
 		CullingEntry.IntermediateData.Reset();
 		CullingEntry.DispatchIntermediateData.Reset();
 		CullingEntry.CullingArguments.Reset();
+		CullingEntry.ShadowCullingArguments.Reset();
 	}
 
 	GCullingSystem.Views.Reset();
+	ResetBatchedCpuCullingFrameData();
 }
 
 void PreRenderViewFamily(FSceneViewFamily& InViewFamily)
@@ -605,6 +566,8 @@ static float ComputeNeighborsMaxLOD(const FLandscapeRenderSystem& RenderSystem, 
 
 static void ComputeSectionIntermediateData(FRDGBuilder& GraphBuilder, TArrayView<const FSceneView*> Views)
 {
+	// The batched CPU culling reads CpuSections, not the sections buffer
+	const bool bBatchedCpuCulling = UseBatchedCpuCulling();
 	TArray<FBuildLandscapeTileDataCS::FLandscapeSection, TInlineAllocator<16>> SectionsData;
 
 	for (int32 ViewIdx = 0; ViewIdx < Views.Num(); ++ViewIdx)
@@ -647,6 +610,10 @@ static void ComputeSectionIntermediateData(FRDGBuilder& GraphBuilder, TArrayView
 						Section.HalfHeight = static_cast<float>(SectionLocalBounds.BoxExtent.Z);
 						// How many quads to add to each tile extent to compensate for a neighbors LOD
 						Section.NeighborLODExtent = FMath::Max(static_cast<float>((1 << NeighborsMaxLOD) - 1), 1.f);
+						if (bBatchedCpuCulling)
+						{
+							ViewStateIntermediates.CpuSections.Add(FCpuCullingSection{ SectionLocalToWorld, Section.LocalZ, Section.HalfHeight, Section.NeighborLODExtent });
+						}
 
 						ViewStateIntermediates.SectionRenderCoords.Add(SectionInfo->RenderCoord);
 					}
@@ -654,7 +621,7 @@ static void ComputeSectionIntermediateData(FRDGBuilder& GraphBuilder, TArrayView
 
 				if (SectionsData.Num() != 0)
 				{
-					ViewStateIntermediates.SectionsBufferRDG = CreateStructuredBuffer<FBuildLandscapeTileDataCS::FLandscapeSection>(GraphBuilder, TEXT("LandscapeCulling.SectionsData"), SectionsData);
+					ViewStateIntermediates.SectionsBufferRDG = bBatchedCpuCulling ? nullptr : CreateStructuredBuffer<FBuildLandscapeTileDataCS::FLandscapeSection>(GraphBuilder, TEXT("LandscapeCulling.SectionsData"), SectionsData);
 					SectionsData.Reset();
 				}
 			}
@@ -662,13 +629,19 @@ static void ComputeSectionIntermediateData(FRDGBuilder& GraphBuilder, TArrayView
 	}
 }
 
-static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneView*> CullingViews, TArrayView<FViewMatrices> CullingViewMatrices, bool bNearClip)
+static void DispatchCulling(FRDGBuilder& GraphBuilder, TConstArrayView<const FSceneView*> CullingViews, TConstArrayView<const FViewMatrices*> CullingViewMatrices, bool bNearClip)
 {
+	// Mode 2: batched CPU culling, only the main views are near clipped
+	if (UseBatchedCpuCulling())
+	{
+		DispatchCullingBatched(GraphBuilder, CullingViews, CullingViewMatrices, bNearClip);
+		return;
+	}
+
 	// A separate dispatch for each Landscape and ViewState
 	for (int32 ViewStateIdx = 0; ViewStateIdx < GCullingSystem.Views.Num(); ++ViewStateIdx)
 	{
 		const FSceneView* View = GCullingSystem.Views[ViewStateIdx];
-		uint32 ViewStateKey = View->GetViewKey();
 
 		TArray<FBuildLandscapeTileDataCS::FLandscapeView, TInlineAllocator<8>> CullingViewsData;
 		CullingViewsData.Reserve(CullingViews.Num());
@@ -679,7 +652,7 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneVi
 		for (int32 CullingViewIdx = 0; CullingViewIdx < CullingViews.Num(); ++CullingViewIdx)
 		{
 			const FSceneView& CullingView = *CullingViews[CullingViewIdx];
-			if (&CullingView != View)
+			if (GetCullingOwnerView(CullingView) != View)
 			{
 				continue;
 			}
@@ -687,7 +660,7 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneVi
 			FilteredViews.Add(&CullingView);
 			FBuildLandscapeTileDataCS::FLandscapeView& LandscapeView = CullingViewsData.AddDefaulted_GetRef();
 
-			const FViewMatrices& ViewMatrices = CullingViewMatrices[CullingViewIdx];
+			const FViewMatrices& ViewMatrices = *CullingViewMatrices[CullingViewIdx];
 			const FLargeWorldRenderPosition AbsoluteViewOrigin(ViewMatrices.GetViewOrigin());
 			const FVector ViewTileOffset = AbsoluteViewOrigin.GetTileOffset();
 			const FVector3f ViewTilePosition = AbsoluteViewOrigin.GetTile();
@@ -704,6 +677,10 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneVi
 		for (int32 LandscapeIdx = 0; LandscapeIdx < GCullingSystem.Landscapes.Num(); ++LandscapeIdx)
 		{
 			FCullingEntry& CullingEntry = GCullingSystem.Landscapes[LandscapeIdx];
+			if (!CullingEntry.IntermediateData.IsValidIndex(ViewStateIdx))
+			{
+				continue;
+			}
 			FViewStateIntermediateData& ViewStateIntermediates = CullingEntry.IntermediateData[ViewStateIdx];
 
 			uint32 NumCullingViews = CullingViewsData.Num();
@@ -715,13 +692,13 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneVi
 			}
 
 			TArray<FRHIDrawIndexedIndirectParameters> IndirectArgsParameters;
-			IndirectArgsParameters.Init(FRHIDrawIndexedIndirectParameters{ FMath::Square(LANDSCAPE_TILE_QUADS) * 6u, 0u, 0u, 0u, 0u }, NumCullingItems);
+			IndirectArgsParameters.Init(FRHIDrawIndexedIndirectParameters{ LANDSCAPE_TILE_NUM_INDICES, 0u, 0u, 0u, 0u }, NumCullingItems);
 
 			const uint32 IndirectArgsBufferElements = INDIRECT_ARGS_NUM_WORDS * IndirectArgsParameters.Num();
 			FRDGBufferRef IndirectArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(IndirectArgsBufferElements), TEXT("LandscapeCulling.DrawIndirectArgsBuffer"));
 
-			const uint32 NumTilesSectionRow = FMath::DivideAndRoundUp(CullingEntry.SubsectionSizeQuads, LANDSCAPE_TILE_QUADS) * CullingEntry.NumSubsections;
-			const uint32 NumTilesSection = FMath::Square(NumTilesSectionRow);
+			const uint32 NumTilesSectionRow = CullingEntry.GetNumTilesSectionRow();
+			const uint32 NumTilesSection = CullingEntry.GetNumTilesSection();
 
 			const uint32 TileDataBufferElements = NumTilesSection * NumCullingItems;
 			FRDGBufferDesc TileDataBufferDesc = FRDGBufferDesc::CreateByteAddressDesc(TileDataBufferElements * TILE_DATA_ENTRY_NUM_BYTES);
@@ -747,7 +724,7 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneVi
 				PassParameters->TileDataOut = GraphBuilder.CreateUAV(TileDataRDG);
 				PassParameters->LandscapeViews = GraphBuilder.CreateSRV(CullingViewsBufferRDG);
 				PassParameters->LandscapeSections = GraphBuilder.CreateSRV(ViewStateIntermediates.SectionsBufferRDG);
-				PassParameters->SubsectionSizeTiles = FMath::DivideAndRoundUp(CullingEntry.SubsectionSizeQuads, LANDSCAPE_TILE_QUADS);
+				PassParameters->SubsectionSizeTiles = CullingEntry.GetSubsectionSizeTiles();
 				PassParameters->NumSubsections = CullingEntry.NumSubsections;
 				PassParameters->NumLandscapeViews = NumCullingViews;
 				PassParameters->NumLandscapeSections = NumCullingSections;
@@ -767,25 +744,8 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneVi
 			DispatchIntermediates.IndirectArgsBuffer = ConvertToExternalAccessBuffer(GraphBuilder, IndirectArgsRDG, ERHIAccess::IndirectArgs);
 			DispatchIntermediates.TileDataBuffer = ConvertToExternalAccessBuffer(GraphBuilder, TileDataRDG, ERHIAccess::VertexOrIndexBuffer);
 
-			FRHIBuffer* IndirectArgsBufferRHI = DispatchIntermediates.IndirectArgsBuffer->GetRHI();
-			FRHIBuffer* TileDataBufferRHI = DispatchIntermediates.TileDataBuffer->GetRHI();
-
-			// Create a map for each view+section combo to its draw args
-			for (int32 ViewIdx = 0; ViewIdx < FilteredViews.Num(); ++ViewIdx)
-			{
-				const FSceneView* ViewPtr = FilteredViews[ViewIdx];
-				for (int32 SectionIdx = 0; SectionIdx < ViewStateIntermediates.SectionRenderCoords.Num(); ++SectionIdx)
-				{
-					FIntPoint RenderCoord = ViewStateIntermediates.SectionRenderCoords[SectionIdx];
-					check(RenderCoord.X > INT32_MIN);
-					FArguments& Args = CullingEntry.CullingArguments.Add(FArgumentsKey{ ViewPtr, RenderCoord, ViewStateKey });
-					Args.IndirectArgsBuffer = IndirectArgsBufferRHI;
-					Args.TileDataVertexBuffer = TileDataBufferRHI;
-					// offsets are in bytes
-					Args.IndirectArgsOffset = (4u * INDIRECT_ARGS_NUM_WORDS) * ((ViewIdx * NumCullingSections) + SectionIdx);
-					Args.TileDataOffset = TILE_DATA_ENTRY_NUM_BYTES * NumTilesSection * ((ViewIdx * NumCullingSections) + SectionIdx);
-				}
-			}
+			RegisterViewArguments(CullingEntry, View, FilteredViews, ViewStateIntermediates.SectionRenderCoords, 0u, 0u,
+				DispatchIntermediates.IndirectArgsBuffer->GetRHI(), DispatchIntermediates.TileDataBuffer->GetRHI());
 		}
 	}
 }
@@ -795,6 +755,7 @@ void InitMainViews(FRDGBuilder& GraphBuilder, TArrayView<const FSceneView*> View
 	if (GCullingSystem.Landscapes.Num() == 0 ||
 		CVarLandscapeEnableGPUCulling.GetValueOnRenderThread() == 0)
 	{
+		UpdateShadowCullingMode(0);
 		return;
 	}
 
@@ -802,28 +763,45 @@ void InitMainViews(FRDGBuilder& GraphBuilder, TArrayView<const FSceneView*> View
 
 	check(GCullingSystem.Views.Num() == 0);
 
+	UpdateShadowCullingMode(CVarLandscapeEnableGPUCullingShadows.GetValueOnRenderThread());
+
 	ComputeSectionIntermediateData(GraphBuilder, Views);
 
-	TArray<FViewMatrices, TInlineAllocator<4>> CullingViewMatrices;
+	TArray<const FViewMatrices*, TInlineAllocator<4>> CullingViewMatrices;
+	CullingViewMatrices.Reserve(Views.Num());
 	for (const FSceneView* View : Views)
 	{
-		CullingViewMatrices.Add(View->ViewMatrices);
+		CullingViewMatrices.Add(&View->ViewMatrices);
 	}
+
 	DispatchCulling(GraphBuilder, Views, CullingViewMatrices, true);
 }
 
-void InitShadowViews(FRDGBuilder& GraphBuilder, TArrayView<const FSceneView*> ShadowDepthViews, TArrayView<FViewMatrices> ShadowViewMatrices)
+void InitShadowViews(FRDGBuilder& GraphBuilder, TConstArrayView<const FSceneView*> ShadowDepthViews, TConstArrayView<FViewMatrices> ShadowViewMatrices)
 {
-	if (GCullingSystem.Landscapes.Num() == 0 ||
-		CVarLandscapeEnableGPUCulling.GetValueOnRenderThread() == 0 || 
-		CVarLandscapeEnableGPUCullingShadows.GetValueOnRenderThread() == 0)
+	if (!UseShadowViewsCulling())
 	{
 		return;
 	}
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_LandscapeCulling_InitShadowViews);
 
-	DispatchCulling(GraphBuilder, ShadowDepthViews, ShadowViewMatrices, false);
+	TArray<const FSceneView*, TInlineAllocator<8>> OrthoViews;
+	TArray<const FViewMatrices*, TInlineAllocator<8>> OrthoViewMatrices;
+	for (int32 ShadowIdx = 0; ShadowIdx < ShadowDepthViews.Num(); ++ShadowIdx)
+	{
+		if (IsCulledShadowView(ShadowViewMatrices[ShadowIdx]))
+		{
+			OrthoViews.Add(ShadowDepthViews[ShadowIdx]);
+			OrthoViewMatrices.Add(&ShadowViewMatrices[ShadowIdx]);
+		}
+	}
+	if (OrthoViews.Num() == 0)
+	{
+		return;
+	}
+
+	DispatchCulling(GraphBuilder, OrthoViews, OrthoViewMatrices, false);
 }
 
 bool GetViewArguments(const FSceneView& View, uint32 LandscapeKey, FIntPoint RenderCoord, int32 LODIndex, FArguments& Args)
@@ -846,7 +824,7 @@ bool GetViewArguments(const FSceneView& View, uint32 LandscapeKey, FIntPoint Ren
 
 	check(RenderCoord.X > INT32_MIN);
 	FArgumentsKey ArgumentsKey{ &View, RenderCoord, View.GetViewKey() };
-	const FArguments* ArgsPtr = CullingEntryPtr->CullingArguments.Find(ArgumentsKey);
+	const FArguments* ArgsPtr = GetArgumentsMap(*CullingEntryPtr, View).Find(ArgumentsKey);
 	if (ArgsPtr)
 	{
 		Args = *ArgsPtr;
@@ -856,3 +834,4 @@ bool GetViewArguments(const FSceneView& View, uint32 LandscapeKey, FIntPoint Ren
 }
 
 }//namespace UE::Landscape::Culling
+
