@@ -7,6 +7,7 @@
 
 #include "HAL/IConsoleManager.h"
 #include "Net/Core/DirtyNetObjectTracker/GlobalDirtyNetObjectTracker.h"
+#include "Net/Core/DirtyNetObjectTracker/NetSlotDirtyTracker.h"
 #include "Net/Core/NetHandle/NetHandleManager.h"
 #include "Net/Serialization/FastArraySerializer.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -32,10 +33,12 @@ public:
 	{
 		UE::Net::FNetHandleManager::Init();
 		UE::Net::FGlobalDirtyNetObjectTracker::Init();
+		UE::Net::FNetSlotDirtyTracker::Init();
 	}
 
 	virtual void ShutdownModule() override
 	{
+		UE::Net::FNetSlotDirtyTracker::Deinit();
 		UE::Net::FGlobalDirtyNetObjectTracker::Deinit();
 		UE::Net::FNetHandleManager::Deinit();
 	}

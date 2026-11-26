@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Net/Core/DirtyNetObjectTracker/GlobalDirtyNetObjectTracker.h"
+#include "Net/Core/DirtyNetObjectTracker/NetSlotDirtyTracker.h"
 #include "Containers/Set.h"
 #include "Containers/Map.h"
 #include "Containers/Array.h"
@@ -65,6 +66,13 @@ private:
 
 	/** When true detect and prevent illegal changes to the dirty object list. */
 	bool bLockDirtyList = false;
+
+	void SetLockDirtyList(bool bLock)
+	{
+		bLockDirtyList = bLock;
+		// Push model marks that go through slots skip this list, so they check the lock there.
+		FNetSlotDirtyTracker::SetReadOnly(bLock);
+	}
 };
 
 TSet<FNetHandle> FGlobalDirtyNetObjectTracker::FPimpl::EmptyDirtyObjects;
@@ -162,7 +170,7 @@ void FGlobalDirtyNetObjectTracker::DestroyPoller(uint32 HandleIndex)
 		{
 			Instance->DirtyObjects.Reset();
 			Instance->DirtyObjectsAndProperties.Reset();
-			Instance->bLockDirtyList = false;
+			Instance->SetLockDirtyList(false);
 		}
 	}
 }
@@ -202,7 +210,7 @@ void FGlobalDirtyNetObjectTracker::LockDirtyListUntilReset(const FPollHandle& Ha
 		check(Instance->PollerStatuses[Handle.Index].bIsActive);
 
 		// From here prevent new dirty objects until the list is reset.
-		Instance->bLockDirtyList = true;
+		Instance->SetLockDirtyList(true);
 	}
 }
 
@@ -234,7 +242,7 @@ void FGlobalDirtyNetObjectTracker::ResetDirtyNetObjects(const FPollHandle& Handl
 			Instance->DirtyObjectsAndProperties.Reset();
 		}
 
-		Instance->bLockDirtyList = false;
+		Instance->SetLockDirtyList(false);
 	}
 }
 
@@ -244,7 +252,7 @@ bool FGlobalDirtyNetObjectTracker::ResetDirtyNetObjectsIfSinglePoller(const FPol
 	{
 		check(Instance->PollerStatuses[Handle.Index].bIsActive);
 
-		Instance->bLockDirtyList = false;
+		Instance->SetLockDirtyList(false);
 
 		// Are we the only poller registered to read and reset the list
 		if (Instance->AssignedHandleIndices.CountSetBits() == 1)
