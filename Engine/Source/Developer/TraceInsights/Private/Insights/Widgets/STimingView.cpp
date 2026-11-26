@@ -5569,7 +5569,7 @@ void STimingView::QuickFind_Execute()
 			}
 		}
 
-		QuickFindVm = MakeShared<::Insights::FQuickFind>(NewFilterConfigurator);
+		QuickFindVm = MakeShared<FQuickFind>(NewFilterConfigurator);
 		constexpr bool bUseCustomFilter = false;
 		QuickFindVm->GetOnFindFirstEvent().AddSP(this, &STimingView::FindFirstEvent, bUseCustomFilter);
 		QuickFindVm->GetOnFindPreviousEvent().AddSP(this, &STimingView::FindPrevEvent, bUseCustomFilter);
@@ -5581,7 +5581,7 @@ void STimingView::QuickFind_Execute()
 		QuickFindVm->GetOnClearFiltersEvent().AddSP(this, &STimingView::ClearFilters);
 	}
 
-	SAssignNew(QuickFindWidgetSharedPtr, ::Insights::SQuickFind, QuickFindVm);
+	SAssignNew(QuickFindWidgetSharedPtr, SQuickFind, QuickFindVm);
 
 	if (FGlobalTabmanager::Get()->HasTabSpawner(QuickFindTabId))
 	{
@@ -5770,7 +5770,7 @@ bool STimingView::CanSpawnQuickFindTab(const FSpawnTabArgs& Args) const
 
 void STimingView::CloseQuickFindTab()
 {
-	TSharedPtr<::Insights::SQuickFind> QuickFindWidget = QuickFindWidgetWeakPtr.Pin();
+	TSharedPtr<SQuickFind> QuickFindWidget = QuickFindWidgetWeakPtr.Pin();
 	if (QuickFindWidget)
 	{
 		TSharedPtr<SDockTab> QuickFindTab = QuickFindWidget->GetParentTab().Pin();

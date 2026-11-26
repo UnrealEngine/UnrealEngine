@@ -16,7 +16,7 @@ class SDockTab;
 
 namespace UE::Insights { class SFilterConfigurator; }
 
-namespace Insights
+namespace UE::Insights
 {
 
 class FQuickFind;
@@ -74,4 +74,4 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-} // namespace Insights
+} // namespace UE::Insights

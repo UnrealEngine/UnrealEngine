@@ -33,14 +33,10 @@ class SOverlay;
 class SScrollBar;
 class FSpawnTabArgs;
 
-namespace Insights
+namespace UE::Insights
 {
 	class FQuickFind;
 	class SQuickFind;
-}
-
-namespace UE::Insights
-{
 	class FFilterConfigurator;
 	enum class ETimingEventsColoringMode : uint32;
 	class SLogView;
@@ -860,7 +856,7 @@ protected:
 
 	TArray<TUniquePtr<ITimingEventRelation>> CurrentRelations;
 
-	TSharedPtr<::Insights::FQuickFind> QuickFindVm;
+	TSharedPtr<FQuickFind> QuickFindVm;
 	TSharedPtr<FFilterConfigurator> FilterConfigurator;
 	// Temporary custom filter to run timer search queries from context menus.
 	TSharedPtr<FFilterConfigurator> CustomFilterConfigurator;
@@ -876,8 +872,8 @@ protected:
 	double AutoNavAccumTime = AutoNavPollingInterval;
 
 	// Used only between the creation of the widget and the spawning of the owning tab. When the tab is spawned, we relinquish ownership.
-	TSharedPtr<::Insights::SQuickFind> QuickFindWidgetSharedPtr;
-	TWeakPtr<::Insights::SQuickFind> QuickFindWidgetWeakPtr;
+	TSharedPtr<SQuickFind> QuickFindWidgetSharedPtr;
+	TWeakPtr<SQuickFind> QuickFindWidgetWeakPtr;
 };
 
 } // namespace UE::Insights::TimingProfiler
