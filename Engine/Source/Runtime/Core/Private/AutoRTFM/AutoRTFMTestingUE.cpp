@@ -52,6 +52,23 @@ void PrintCallstackOnCrash(uint32 TimeoutSeconds /* = 0 */)
 			}
 		}
 		fprintf(stderr, "=== Critical error: %s ===\n", Info.Kind);
+
+		// A failed check() or a fatal log formats its message into GErrorHist before it
+		// raises the exception or signal that ends up here. UE's log reports the
+		// message too, but that line has been missing from the output of a crash in
+		// CI, so the message is printed here, before the callstack. It is converted
+		// into a static buffer, because allocating while crashing could fail or
+		// deadlock. The buffer has room for the longest UTF-8 encoding of GErrorHist,
+		// which is at most three bytes for each TCHAR.
+		if (GErrorHist[0] != TEXT('\0'))
+		{
+			static UTF8CHAR Message[UE_ARRAY_COUNT(GErrorHist) * 3];
+			if (FPlatformString::Convert(Message, UE_ARRAY_COUNT(Message), GErrorHist))
+			{
+				fprintf(stderr, "%s\n", reinterpret_cast<const char*>(Message));
+			}
+		}
+
 		for (uint32 FrameIndex = 0; FrameIndex < NumFrames; FrameIndex++)
 		{
 			static constexpr uint32 StringSize = 1024;
