@@ -125,13 +125,13 @@ public:
 
 	UE_API int32 GetPointIndexForTick(int32 Tick) const;
 
-	UE_API float GetFractionalBeatAtTick(float Tick) const;
+	UE_API float GetFractionalBeatAtTick(float Tick) const; // Beat is zero indexed, includes count-in.
 
 	UE_API float GetFractionalTickAtBeat(float InBeat) const;
 
 	UE_API EMusicalBeatType GetBeatTypeAtTick(int32 Tick) const;
 
-	UE_API float GetBeatInPulseBarAtTick(float Tick) const;
+	UE_API float GetBeatInPulseBarAtTick(float Tick) const; // Which beat in the current bar, one indexed.
 
 	UE_API int32 GetNumBeatsInPulseBarAt(int32 Tick) const;
 

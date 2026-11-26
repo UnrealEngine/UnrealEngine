@@ -77,7 +77,7 @@ float FBeatMap::GetFractionalBeatAtTick(float Tick) const
 		const int32 WholeBeats = int32(Tick) / TicksPerQuarterNote;
 		const float RemainderTicks = Tick - WholeBeats * TicksPerQuarterNote;
 		const float FractionalBeats = RemainderTicks / (float)TicksPerQuarterNote;
-		return WholeBeats + FractionalBeats + 1.0f; // +1 because position is always 1 based.
+		return WholeBeats + FractionalBeats;
 	}
 
 	return FMusicMapUtl::GetFractionalPointForTick(Points, Tick);

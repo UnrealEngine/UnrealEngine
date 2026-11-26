@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Algo/BinarySearch.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AutomationTest.h"
 #include "HarmonixMidi/MidiFile.h"
@@ -514,6 +515,200 @@ namespace HarmonixMidiTests::SongMaps
 				const FString What = FString::Printf(TEXT("%s, %d-tick subdivision"), SongMaps == &NoBarMap ? TEXT("no bar map") : TEXT("4/4"), Case.TicksInSubdivision);
 				UTEST_EQUAL(*(What + TEXT(": LowerTick")), LowerTick, -Case.TicksInSubdivision);
 				UTEST_EQUAL(*(What + TEXT(": UpperTick")), UpperTick, 0);
+			}
+		}
+		return true;
+	}
+
+	namespace BeatRoundTrip
+	{
+		constexpr int32 TicksPerQuarterNote = 480;
+
+		// Each beat's start tick, then the end of the last beat.
+		TArray<int32> MakeBeatTicks(const TArray<FTimeSignature>& Meters)
+		{
+			TArray<int32> BeatTicks;
+			int32 Tick = 0;
+			for (const FTimeSignature& Meter : Meters)
+			{
+				for (int32 BeatInBar = 0; BeatInBar < Meter.Numerator; ++BeatInBar)
+				{
+					BeatTicks.Add(Tick);
+					Tick += TicksPerQuarterNote * 4 / Meter.Denominator;
+				}
+			}
+			BeatTicks.Add(Tick);
+			return BeatTicks;
+		}
+
+		// Delays every odd beat by a third of its length, so the beat map leaves the time signature's grid.
+		TArray<int32> SwingBeatTicks(TArray<int32> BeatTicks)
+		{
+			for (int32 Beat = 1; Beat < BeatTicks.Num() - 1; Beat += 2)
+			{
+				BeatTicks[Beat] += (BeatTicks[Beat + 1] - BeatTicks[Beat]) / 3;
+			}
+			return BeatTicks;
+		}
+
+		float ExpectedBeatAtTick(const TArray<int32>& BeatTicks, float Tick)
+		{
+			const int32 Beat = Algo::UpperBound(BeatTicks, int32(Tick)) - 1;
+			return Beat + (Tick - BeatTicks[Beat]) / float(BeatTicks[Beat + 1] - BeatTicks[Beat]);
+		}
+
+		float ExpectedTickAtBeat(const TArray<int32>& BeatTicks, float Beat)
+		{
+			const int32 WholeBeat = int32(Beat);
+			return BeatTicks[WholeBeat] + FMath::Frac(Beat) * (BeatTicks[WholeBeat + 1] - BeatTicks[WholeBeat]);
+		}
+
+		void AddBarMap(FSongMaps& SongMaps, const TArray<FTimeSignature>& Meters, int32 StartBar)
+		{
+			for (int32 Bar = 0; Bar < Meters.Num(); ++Bar)
+			{
+				if (Bar == 0 || Meters[Bar] != Meters[Bar - 1])
+				{
+					SongMaps.AddTimeSignatureAtBarIncludingCountIn(Bar, Meters[Bar].Numerator, Meters[Bar].Denominator);
+				}
+			}
+			SongMaps.SetStartBar(StartBar);
+		}
+
+		void AddBeatMap(FSongMaps& SongMaps, const TArray<FTimeSignature>& Meters, const TArray<int32>& BeatTicks)
+		{
+			FBeatMap& BeatMap = SongMaps.GetBeatMap();
+			int32 Beat = 0;
+			for (const FTimeSignature& Meter : Meters)
+			{
+				for (int32 BeatInBar = 0; BeatInBar < Meter.Numerator; ++BeatInBar, ++Beat)
+				{
+					BeatMap.AddBeat(BeatInBar == 0 ? EMusicalBeatType::Downbeat : EMusicalBeatType::Normal, BeatTicks[Beat]);
+				}
+			}
+			BeatMap.Finalize(BeatTicks.Last());
+		}
+
+		void MakeSongMaps(FSongMaps& SongMaps, const TArray<FTimeSignature>& Meters, const TArray<int32>& BeatTicks, bool bHasBeatMap, bool bHasBarMap, int32 StartBar)
+		{
+			SongMaps.Init(TicksPerQuarterNote);
+			SongMaps.AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(120.0f), 0);
+			SongMaps.AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(90.0f), 3000);
+			if (bHasBarMap)
+			{
+				AddBarMap(SongMaps, Meters, StartBar);
+			}
+			if (bHasBeatMap)
+			{
+				AddBeatMap(SongMaps, Meters, BeatTicks);
+			}
+		}
+
+		// Returns an error, or an empty string when TickToBeat and MsToBeat(TickToMs) find every beat.
+		FString CheckTickToBeat(const FSongMaps& SongMaps, const TArray<int32>& BeatTicks)
+		{
+			for (int32 WholeTick = 0; WholeTick < BeatTicks.Last(); WholeTick += 7)
+			{
+				const float Tick = WholeTick + 0.5f;
+				const float Expected = ExpectedBeatAtTick(BeatTicks, Tick);
+				const float BeatAtTick = SongMaps.TickToBeat(Tick);
+				const float BeatAtMs = SongMaps.MsToBeat(SongMaps.TickToMs(Tick));
+				if (!FMath::IsNearlyEqual(BeatAtTick, Expected, 1e-3f) || !FMath::IsNearlyEqual(BeatAtMs, Expected, 1e-3f))
+				{
+					return FString::Printf(TEXT("tick %f: TickToBeat %f, MsToBeat(TickToMs) %f, expected %f"), Tick, BeatAtTick, BeatAtMs, Expected);
+				}
+			}
+			return FString();
+		}
+
+		// Returns an error, or an empty string when BeatToMs finds every beat and MsToBeat inverts it.
+		FString CheckBeatToMs(const FSongMaps& SongMaps, const TArray<int32>& BeatTicks)
+		{
+			const int32 NumBeats = BeatTicks.Num() - 1;
+			for (float Beat = 0.0f; Beat < NumBeats; Beat += 0.25f)
+			{
+				const float Ms = SongMaps.BeatToMs(Beat);
+				const float ExpectedMs = SongMaps.TickToMs(ExpectedTickAtBeat(BeatTicks, Beat));
+				const float RoundTrip = SongMaps.MsToBeat(Ms);
+				if (!FMath::IsNearlyEqual(Ms, ExpectedMs, 0.01f) || !FMath::IsNearlyEqual(RoundTrip, Beat, 1e-3f))
+				{
+					return FString::Printf(TEXT("beat %f: BeatToMs %f, expected %f, MsToBeat(BeatToMs) %f"), Beat, Ms, ExpectedMs, RoundTrip);
+				}
+			}
+			return FString();
+		}
+
+		// Returns an error, or an empty string when there is no beat to convert to or from.
+		FString CheckNoMaps(const FSongMaps& SongMaps)
+		{
+			if (SongMaps.TickToBeat(960.0f) != 0.0f || SongMaps.BeatToMs(2.0f) != 0.0f)
+			{
+				return FString::Printf(TEXT("TickToBeat %f, BeatToMs %f, expected 0"), SongMaps.TickToBeat(960.0f), SongMaps.BeatToMs(2.0f));
+			}
+			// The empty FBeatMap counts quarter notes.
+			if (SongMaps.GetBeatMap().GetFractionalBeatAtTick(960.0f) != 2.0f)
+			{
+				return FString::Printf(TEXT("empty FBeatMap at tick 960: %f, expected 2"), SongMaps.GetBeatMap().GetFractionalBeatAtTick(960.0f));
+			}
+			return FString();
+		}
+
+		FString Describe(const TArray<FTimeSignature>& Meters, bool bHasBeatMap, bool bSwung, bool bHasBarMap, int32 StartBar)
+		{
+			return FString::Printf(TEXT("%d/%d%s, %s, %s, start bar %d"),
+				Meters[0].Numerator, Meters[0].Denominator, Meters.Last() != Meters[0] ? TEXT(" with a meter change") : TEXT(""),
+				bHasBeatMap ? (bSwung ? TEXT("swung beat map") : TEXT("beat map")) : TEXT("no beat map"), bHasBarMap ? TEXT("bar map") : TEXT("no bar map"), StartBar);
+		}
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FTestSongMapsBeatRoundTrip,
+		"Harmonix.Midi.SongMaps.BeatRoundTrip",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FTestSongMapsBeatRoundTrip::RunTest(const FString&)
+	{
+		using namespace BeatRoundTrip;
+
+		// Beats are zero indexed from content start, so neither the maps present nor a count-in may move them.
+		const TArray<TArray<FTimeSignature>> MetersPerBar =
+		{
+			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{4, 4} },
+			{ FTimeSignature{6, 8}, FTimeSignature{6, 8}, FTimeSignature{6, 8}, FTimeSignature{6, 8} },
+			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{3, 4}, FTimeSignature{3, 4}, FTimeSignature{3, 4} },
+		};
+
+		for (const TArray<FTimeSignature>& Meters : MetersPerBar)
+		{
+			const TArray<int32> GridTicks = MakeBeatTicks(Meters);
+			const TArray<int32> SwungTicks = SwingBeatTicks(GridTicks);
+			for (bool bHasBeatMap : { true, false })
+			{
+				// A swung beat map must win over the bar map's grid.
+				for (bool bSwung : { false, true })
+				{
+					if (bSwung && !bHasBeatMap)
+					{
+						continue;
+					}
+					const TArray<int32>& BeatTicks = bSwung ? SwungTicks : GridTicks;
+					for (bool bHasBarMap : { true, false })
+					{
+						for (int32 StartBar : { 1, 0, -1 })
+						{
+							FSongMaps SongMaps;
+							MakeSongMaps(SongMaps, Meters, BeatTicks, bHasBeatMap, bHasBarMap, StartBar);
+
+							const FString Error = bHasBeatMap || bHasBarMap
+								? CheckTickToBeat(SongMaps, BeatTicks) + CheckBeatToMs(SongMaps, BeatTicks)
+								: CheckNoMaps(SongMaps);
+							if (!Error.IsEmpty())
+							{
+								AddError(Describe(Meters, bHasBeatMap, bSwung, bHasBarMap, StartBar) + TEXT(", ") + Error);
+								return false;
+							}
+						}
+					}
+				}
 			}
 		}
 		return true;
