@@ -708,7 +708,7 @@ void FInstancedStaticMeshRenderData::BindBuffersToVertexFactories(FRHICommandLis
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FInstancedStaticMeshRenderData::BindBuffersToVertexFactories");
 
-	const bool bRHISupportsManualVertexFetch = RHISupportsManualVertexFetch(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	const bool bRHISupportsManualVertexFetch = FInstancedStaticMeshVertexFactory::StaticType.SupportsManualVertexFetch(FeatureLevel);
 	for (int32 LODIndex = 0; LODIndex < VertexFactories.Num(); LODIndex++)
 	{
 		const FStaticMeshLODResources* RenderData = &LODModels[LODIndex];
