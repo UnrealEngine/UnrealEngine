@@ -484,6 +484,57 @@ bool FPoseSearchIndexingUnsupportedAssetTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A sequence that lost its skeleton can never be compressed. Waiting for its compressed data kept the task not started,
+// so every Tick re-keyed the database and re-requested compression for the sequence, until the skeleton came back (UE-393755)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchIndexingNullSkeletonTest, "Animation.PoseSearch.Indexing.Failure.SequenceWithoutSkeletonFailsInsteadOfRetrying", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPoseSearchIndexingNullSkeletonTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PoseSearch;
+	using namespace UE::PoseSearch::Private;
+
+	TSharedRef<FIndexingTestFixture> Fixture = MakeShared<FIndexingTestFixture>();
+	if (!TestNotNull(TEXT("SkeletalCube skeleton"), Fixture->Skeleton))
+	{
+		return false;
+	}
+
+	// the data model of a skeletonless sequence can't initialize its FK control rig
+	AddExpectedError(TEXT("Unable to retrieve target USkeleton"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedError(TEXT("Unable to initialize FKControlRig"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedError(TEXT("Unable to retrieve valid URigHierarchy"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedError(TEXT("Unable to initialize RigHierarchy due to missing USkeleton"), EAutomationExpectedErrorFlags::Contains, 0);
+
+	UAnimSequence* SkeletonlessSequence = Fixture->Keep(NewObject<UAnimSequence>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UAnimSequence::StaticClass(), TEXT("Seq_NoSkeleton"))));
+	{
+		IAnimationDataController& Controller = SkeletonlessSequence->GetController();
+		Controller.OpenBracket(LOCTEXT("InitSkeletonlessSequence", "InitSkeletonlessSequence"), false);
+		Controller.InitializeModel();
+		Controller.SetFrameRate(FFrameRate(30, 1), false);
+		Controller.SetNumberOfFrames(30, false);
+		Controller.NotifyPopulated();
+		Controller.CloseBracket(false);
+	}
+	TestNull(TEXT("Sequence has no skeleton"), SkeletonlessSequence->GetSkeleton());
+
+	UPoseSearchDatabase* Database = Fixture->MakeDatabase(Fixture->MakeSchema(), { Fixture->MakeSequence(TEXT("Seq_WithSkeleton")), SkeletonlessSequence });
+
+	// expected messages are regular expressions, so the "(null)" of the BuildIndex error is left out
+	AddExpectedError(TEXT("referenced asset 'Seq_NoSkeleton"), EAutomationExpectedErrorFlags::Contains, 1);
+
+	// asynchronous request, as the editor does: a synchronous one asserted on the task that never started
+	ContinueRequest(Database);
+	WaitUntil(*this, TEXT("the build of a database with a skeletonless sequence fails"), [Database]()
+		{
+			return ContinueRequest(Database) == EAsyncBuildIndexResult::Failed;
+		}, 30.0);
+	Then([this, Fixture, Database]()
+		{
+			TestEqual(TEXT("Build with a skeletonless sequence"), LexToString(ContinueRequest(Database)), LexToString(EAsyncBuildIndexResult::Failed));
+			TestEqual(TEXT("One request started"), Fixture->Log.CountBeginCache(*Database), 1);
+		});
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchIndexingCompletionDelegateTest, "Animation.PoseSearch.Indexing.CompletionDelegate.BroadcastsOnceFromTick", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FPoseSearchIndexingCompletionDelegateTest::RunTest(const FString& Parameters)
 {
