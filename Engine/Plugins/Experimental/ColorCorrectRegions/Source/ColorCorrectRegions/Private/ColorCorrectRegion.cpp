@@ -175,15 +175,18 @@ void AColorCorrectionRegion::CreateIcon()
 }
 #endif 
 
-AColorCorrectRegion::~AColorCorrectRegion()
+void AColorCorrectRegion::BeginDestroy()
 {
 #if WITH_EDITOR
-	if (!IsTemplate())
+	// The Outer chain is still valid here, unlike in the destructor
+	if (!IsTemplate() && IDisplayClusterLightCardExtenderModule::IsAvailable())
 	{
 		IDisplayClusterLightCardExtenderModule& LightCardExtenderModule = IDisplayClusterLightCardExtenderModule::Get();
 		LightCardExtenderModule.GetOnSequencerTimeChanged().RemoveAll(this);
 	}
 #endif
+
+	Super::BeginDestroy();
 }
 
 #if WITH_EDITOR

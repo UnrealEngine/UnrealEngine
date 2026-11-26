@@ -127,7 +127,7 @@ public:
 	TArray<TObjectPtr<UStaticMeshComponent>> MeshComponents;
 
 public:
-	virtual ~AColorCorrectRegion() override;
+	virtual void BeginDestroy() override;
 	
 	/** Region type. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Region")
