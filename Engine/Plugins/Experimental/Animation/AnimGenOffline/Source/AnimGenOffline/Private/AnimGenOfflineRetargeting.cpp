@@ -11,6 +11,7 @@
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineRegistry.h"
 #include "AnimGenOfflinePoseGenerator.h"
+#include "AnimGenOfflineRetargetBoneDirectionOp.h"
 #include "AnimGenOfflineTargetPoseData.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetData.h"
@@ -750,6 +751,118 @@ namespace UE::AnimGenOffline
 			}
 		}
 
+		/**
+		 * Adds an op that poses the single bone chains a generator marked AlignElevationToCharacter from the
+		 * heading, elevation and roll of their source bone, in both retarget directions. Such a bone points
+		 * another way on the two skeletons, so the world rotation the FK chains op hands over is not the same
+		 * motion: a roll of one bone swings the other. The op runs after the FK chains op and after the chain
+		 * end pin, which still turns the parent of such a bone, and ahead of the IK pass.
+		 */
+		void AddBoneDirectionOp(UIKRetargeter& Retargeter,
+		                        const UIKRetargeterController& Controller,
+		                        const UIKRigDefinition& GenerationIKRig,
+		                        const UIKRigDefinition& CharacterIKRig,
+		                        TConstArrayView<FAnimGenOfflineRetargetChainPatch> GenerationChainPatches,
+		                        ERetargetSourceOrTarget GenerationSide)
+		{
+			const FIKRetargetFKChainsOp* FKChainsOp = Controller.GetFirstRetargetOpOfType<FIKRetargetFKChainsOp>();
+			if (!FKChainsOp)
+			{
+				return;
+			}
+
+			const bool bGenerationIsSource = GenerationSide == ERetargetSourceOrTarget::Source;
+			const ERetargetSourceOrTarget CharacterSide = bGenerationIsSource ? ERetargetSourceOrTarget::Target : ERetargetSourceOrTarget::Source;
+			const FRetargetChainMapping& ChainMapping = FKChainsOp->Settings.ChainMapping;
+			const FIKRigSkeleton& GenerationSkeleton = GenerationIKRig.GetSkeleton();
+			const FIKRigSkeleton& CharacterSkeleton = CharacterIKRig.GetSkeleton();
+
+			TArray<FAnimGenOfflineRetargetBoneDirectionPair> BonePairs;
+			BonePairs.Reserve(GenerationChainPatches.Num());
+			for (const FAnimGenOfflineRetargetChainPatch& Patch : GenerationChainPatches)
+			{
+				if (Patch.PoseAlignment != EAnimGenOfflineRetargetPoseAlignment::AlignElevationToCharacter)
+				{
+					continue;
+				}
+
+				const FBoneChain* GenerationChain = GenerationIKRig.GetRetargetChainByName(Patch.ChainName);
+				const FBoneChain* CharacterChain = CharacterIKRig.GetRetargetChainByName(
+					ChainMapping.GetChainMappedTo(Patch.ChainName, GenerationSide));
+				if (!GenerationChain || !CharacterChain ||
+					GenerationChain->StartBone.BoneName != GenerationChain->EndBone.BoneName ||
+					CharacterChain->StartBone.BoneName != CharacterChain->EndBone.BoneName)
+				{
+					continue;
+				}
+
+				const int32 GenerationBoneIndex = GenerationSkeleton.GetBoneIndexFromName(GenerationChain->StartBone.BoneName);
+				const int32 CharacterBoneIndex = CharacterSkeleton.GetBoneIndexFromName(CharacterChain->StartBone.BoneName);
+				if (GenerationBoneIndex == INDEX_NONE || CharacterBoneIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				// The direction of a bone runs to the start of the one mapped chain below it, as in the pose alignment.
+				const FBoneChain* GenerationChildChain = FindUniqueMappedChildChain(GenerationIKRig, ChainMapping, GenerationSide, GenerationBoneIndex);
+				const FBoneChain* CharacterChildChain = FindUniqueMappedChildChain(CharacterIKRig, ChainMapping, CharacterSide, CharacterBoneIndex);
+				if (!GenerationChildChain || !CharacterChildChain ||
+					ChainMapping.GetChainMappedTo(GenerationChildChain->ChainName, GenerationSide) != CharacterChildChain->ChainName)
+				{
+					continue;
+				}
+
+				FAnimGenOfflineRetargetBoneDirectionPair& BonePair = BonePairs.AddDefaulted_GetRef();
+				BonePair.SourceBone = bGenerationIsSource ? GenerationChain->StartBone.BoneName : CharacterChain->StartBone.BoneName;
+				BonePair.SourceChildBone = bGenerationIsSource ? GenerationChildChain->StartBone.BoneName : CharacterChildChain->StartBone.BoneName;
+				BonePair.TargetBone = bGenerationIsSource ? CharacterChain->StartBone.BoneName : GenerationChain->StartBone.BoneName;
+				BonePair.TargetChildBone = bGenerationIsSource ? CharacterChildChain->StartBone.BoneName : GenerationChildChain->StartBone.BoneName;
+			}
+
+			if (BonePairs.IsEmpty())
+			{
+				return;
+			}
+
+			const int32 DirectionOpIndex = Controller.AddRetargetOp(FAnimGenOfflineRetargetBoneDirectionOp::StaticStruct());
+			FInstancedStruct* DirectionOpStruct = DirectionOpIndex != INDEX_NONE ? Controller.GetRetargetOpStructAtIndex(DirectionOpIndex) : nullptr;
+			if (!DirectionOpStruct)
+			{
+				return;
+			}
+			FAnimGenOfflineRetargetBoneDirectionOp* DirectionOp = DirectionOpStruct->GetMutablePtr<FAnimGenOfflineRetargetBoneDirectionOp>();
+			if (!DirectionOp)
+			{
+				return;
+			}
+			DirectionOp->Settings.BonePairs = MoveTemp(BonePairs);
+			Controller.SetOpName(FName("Transfer Bone Directions"), DirectionOpIndex);
+
+			const TArray<FInstancedStruct>& RetargetOps = Retargeter.GetRetargetOps();
+			const int32 FKChainsOpIndex = RetargetOps.IndexOfByPredicate(
+				[](const FInstancedStruct& OpStruct)
+				{
+					const UScriptStruct* OpType = OpStruct.GetScriptStruct();
+					return OpType && OpType->IsChildOf(FIKRetargetFKChainsOp::StaticStruct());
+				});
+
+			// Only the chain end pin is ever moved right behind the FK chains op, so a pin bone op found there is that one.
+			int32 WantedOpIndex = FKChainsOpIndex + 1;
+			if (FKChainsOpIndex != INDEX_NONE && WantedOpIndex != DirectionOpIndex && RetargetOps.IsValidIndex(WantedOpIndex))
+			{
+				const UScriptStruct* NextOpType = RetargetOps[WantedOpIndex].GetScriptStruct();
+				if (NextOpType && NextOpType->IsChildOf(FIKRetargetPinBoneOp::StaticStruct()))
+				{
+					++WantedOpIndex;
+				}
+			}
+			if (FKChainsOpIndex == INDEX_NONE || (DirectionOpIndex != WantedOpIndex && !Controller.MoveRetargetOpInStack(DirectionOpIndex, WantedOpIndex)))
+			{
+				UE_LOGF(LogAnimGenOffline, Warning, "The bone direction op of retargeter '%ls' could not be placed after its FK chains op.",
+					*Retargeter.GetName());
+			}
+		}
+
 		// Aligns the mapped chain bones below the reference pose bones from scratch. Their offsets were found
 		// under ancestors that have since returned to the reference pose, so they no longer fit their source chain.
 		void RealignBonesBelowReferencePose(const UIKRetargeterController& Controller, const UIKRigDefinition& TargetIKRig,
@@ -958,6 +1071,8 @@ namespace UE::AnimGenOffline
 			}
 
 			AddChainEndPinOp(*Retargeter, *Controller, ChainEndPins);
+			AddBoneDirectionOp(*Retargeter, *Controller, bGenerationIsTarget ? *TargetIKRig : *SourceIKRig,
+				bGenerationIsTarget ? *SourceIKRig : *TargetIKRig, Params.GenerationChainPatches, Params.GenerationSide);
 
 			return Retargeter;
 		}
