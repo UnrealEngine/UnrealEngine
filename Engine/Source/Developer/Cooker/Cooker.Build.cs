@@ -52,4 +52,10 @@ public class Cooker : ModuleRules
 		// is loaded, and config reads inside a transaction call it from closed code.
 		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
+
+	// The tests cook in the process Tests/CookerTestSetup.cpp starts
+	public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
+	{
+		TestModule.PrivateDependencyModuleNames.AddRange(["MainLoop", "TargetPlatform", "WindowsTargetPlatform"]);
+	}
 }

@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/RingBuffer.h"
 #include "Cooker/CookArtifact.h"
+#include "Cooker/CookEnvironment.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookPackageSplitter.h"
 #include "HAL/PlatformMemory.h"
@@ -257,10 +258,11 @@ class UCookOnTheFlyServer : public UE::Cook::ICookInfo,
 	public UE::PackageWriter::Private::ICookerInterface
 {
 public:
-	UE_API explicit UCookOnTheFlyServer(UE::Cook::ICookHost& InHost);
+	UE_API explicit UCookOnTheFlyServer(UE::Cook::ICookHost& InHost, UE::Cook::FCookEnvironment InEnvironment = {});
 
 private:
 	UE::Cook::ICookHost& Host;
+	UE::Cook::FCookEnvironment Environment;
 
 	using FPollFunction = TUniqueFunction<void(UE::Cook::FTickStackData&)>;
 	/**
@@ -852,6 +854,8 @@ public:
 	 * than as loose files on disk)?
 	 */
 	UE_API bool IsUsingZenStore() const;
+	/** Whether the package store keeps the oplog attachments incremental cooks record their dependencies in. */
+	UE_API bool HasOplogAttachments() const;
 	/** Is the databuild using IoStore (cooked packages will be stored in iostore containers rather than pak files)? */
 	UE_API bool IsUsingIoStore() const;
 

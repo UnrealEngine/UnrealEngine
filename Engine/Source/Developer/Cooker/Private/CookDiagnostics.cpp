@@ -221,10 +221,13 @@ static FString GetNotCookedReason(UObject* Object, const ITargetPlatform* Target
 		// The NeedsCook decision can also come from ECookEvent::NeedsCook handlers; these values show which of the
 		// default inputs to that decision are false.
 		Reason = FString::Printf(TEXT("has NeedsCook=No for %s (IsEditorOnly=%u, NeedsLoadForClient=%u, ")
-			TEXT("NeedsLoadForServer=%u, NeedsLoadForTargetPlatform=%u, TargetPlatform->AllowObjectsOfClass=%u)"),
+			TEXT("NeedsLoadForServer=%u, NeedsLoadForTargetPlatform=%u"),
 			*TargetPlatform->PlatformName(), (uint32)Object->IsEditorOnly(), (uint32)Object->NeedsLoadForClient(),
-			(uint32)Object->NeedsLoadForServer(), (uint32)Object->NeedsLoadForTargetPlatform(TargetPlatform),
-			(uint32)TargetPlatform->AllowObjectsOfClass(Object->GetClass()));
+			(uint32)Object->NeedsLoadForServer(), (uint32)Object->NeedsLoadForTargetPlatform(TargetPlatform));
+#if WITH_ENGINE
+		Reason.Appendf(TEXT(", TargetPlatform->AllowObjectsOfClass=%u"), (uint32)TargetPlatform->AllowObjectsOfClass(Object->GetClass()));
+#endif
+		Reason.AppendChar(TEXT(')'));
 	}
 	else
 	{

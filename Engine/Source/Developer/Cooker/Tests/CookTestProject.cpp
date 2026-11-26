@@ -1,0 +1,90 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_LOW_LEVEL_TESTS
+
+#include "CookTestProject.h"
+
+#include "AssetRegistry/IAssetRegistry.h"
+#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/PackageDigest.h"
+#include "CookTestAsset.h"
+#include "HAL/FileManager.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "UObject/ICookInfo.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
+
+namespace UE::Cook::Tests
+{
+
+static const TCHAR* const MountPoint = TEXT("/CookerTests/");
+
+FCookTestProject::FCookTestProject()
+	: RootDir(FPaths::CreateTempFilename(*FPaths::EngineIntermediateDir(), TEXT("CookerTests"), TEXT("")))
+	, ContentDir(RootDir / TEXT("Content/"))
+{
+	FPackageName::RegisterMountPoint(MountPoint, ContentDir);
+}
+
+FCookTestProject::~FCookTestProject()
+{
+	FPackageName::UnRegisterMountPoint(MountPoint, ContentDir);
+	IFileManager::Get().DeleteDirectory(*RootDir, false, true);
+}
+
+static UCookTestAsset* FindOrCreateAsset(const TCHAR* Name)
+{
+	UPackage* Package = CreatePackage(*(FString(MountPoint) + Name));
+	UCookTestAsset* Asset = FindObject<UCookTestAsset>(Package, Name);
+	return Asset ? Asset : NewObject<UCookTestAsset>(Package, Name, RF_Public | RF_Standalone);
+}
+
+void FCookTestProject::SaveAsset(const TCHAR* Name, int32 Value, const TCHAR* Reference)
+{
+	UCookTestAsset* Asset = FindOrCreateAsset(Name);
+	Asset->Value = Value;
+	Asset->Reference = Reference ? FindOrCreateAsset(Reference) : nullptr;
+
+	const FString Filename = ContentDir / Name + FPackageName::GetAssetPackageExtension();
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+	verify(UPackage::SavePackage(Asset->GetPackage(), Asset, *Filename, SaveArgs));
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->ScanModifiedAssetFiles({ Filename });
+	}
+}
+
+TArray<FName> FCookTestProject::Cook(std::initializer_list<const TCHAR*> Names)
+{
+	FCookEnvironment Environment;
+	Environment.CreatePackageWriter = [this](const ITargetPlatform*) { return Store.CreateWriter(); };
+	UCookOnTheFlyServer Server(Host, MoveTemp(Environment));
+	Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, RootDir / TEXT("Cooked"));
+
+	UCookOnTheFlyServer::FCookByTheBookStartupOptions Options;
+	Options.TargetPlatforms.Add(GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Windows")));
+	for (const TCHAR* Name : Names)
+	{
+		Options.CookMaps.Add(FString(MountPoint) + Name);
+	}
+	Options.CookOptions = ECookByTheBookOptions::NoGameAlwaysCookPackages | ECookByTheBookOptions::NoAlwaysCookMaps
+		| ECookByTheBookOptions::NoDefaultMaps | ECookByTheBookOptions::NoStartupPackages | ECookByTheBookOptions::NoInputPackages;
+
+	Store.TakeCommitted();
+	// A process cooks once outside of tests: digests of the packages saved since the last cook and the startup listener are stale.
+	UE::EditorDomain::IPackageDigestCache::SetDefault();
+	InitializeCookGlobals();
+	Server.StartCookByTheBook(Options);
+	while (Server.IsCookByTheBookRunning())
+	{
+		Server.TickCookByTheBook(1.f);
+	}
+	return Store.TakeCommitted();
+}
+
+}
+
+#endif // WITH_LOW_LEVEL_TESTS

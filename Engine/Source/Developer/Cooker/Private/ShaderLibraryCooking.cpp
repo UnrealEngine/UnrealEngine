@@ -1606,7 +1606,7 @@ void UCookOnTheFlyServer::BeginCookFinishShaderCodeLibrary(FBeginCookContext& Be
 	// Generate the AutogenShaderHeaders.usd files for every shader platforms we are about to cook. Those files can be hashed and used
 	// in dependencies so they need to be present. Only do this for the director.
 	bool bIsCookWorker = IsCookWorkerMode();
-	if (!bIsCookWorker)
+	if (!bIsCookWorker && AllowShaderCompiling())
 	{
 		GenerateAutogenShaderHeadersForAllShaderFormats(BeginContext.TargetPlatforms);
 	}

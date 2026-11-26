@@ -493,8 +493,9 @@ private:
 /* UCookOnTheFlyServer functions
  *****************************************************************************/
 
-UCookOnTheFlyServer::UCookOnTheFlyServer(UE::Cook::ICookHost& InHost)
+UCookOnTheFlyServer::UCookOnTheFlyServer(UE::Cook::ICookHost& InHost, UE::Cook::FCookEnvironment InEnvironment)
 	: Host(InHost),
+	Environment(MoveTemp(InEnvironment)),
 	CurrentCookMode(ECookMode::CookOnTheFly),
 	CookFlags(ECookInitializationFlags::None),
 	AssetRegistry(nullptr)
@@ -1066,6 +1067,11 @@ bool UCookOnTheFlyServer::IsDirectorCookByTheBook() const
 bool UCookOnTheFlyServer::IsUsingZenStore() const
 {
 	return bZenStore;
+}
+
+bool UCookOnTheFlyServer::HasOplogAttachments() const
+{
+	return bZenStore || Environment.CreatePackageWriter;
 }
 
 bool UCookOnTheFlyServer::IsUsingIoStore() const
@@ -5752,7 +5758,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	// The cooker does not support running during the editor IDE. It modifies packages and runs for long periods
 	// of time without allowing the engine to update messages for a user, and it does not handle many events that
 	// the editor sends such as OnObjectPropertyChanged.
-	check(IsRunningCommandlet());
+	check(!GIsEditor || IsRunningCommandlet());
 
 	CurrentCookMode = DesiredCookMode;
 	CookFlags = InCookFlags;
@@ -6920,6 +6926,7 @@ void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnThe
 	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 	check(TPM);
 
+#if WITH_ENGINE
 	{
 		TArray<FName> AllWaveFormatNames;
 		TargetPlatform->GetAllWaveFormats(AllWaveFormatNames);
@@ -6939,6 +6946,7 @@ void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnThe
 		}
 		GetVersionFormatNumbersForIniVersionStrings(IniVersionMap, TEXT("AudioFormat"), SupportedWaveFormats);
 	}
+#endif
 
 	{
 		// GetModule , not Load.  Should be loaded by TargetPlatform or Program startup on main thread.
@@ -10334,7 +10342,7 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 {
 	FDependencyTrackingConfigParser Parser;
 	Parser.bInIssueLogs= true;
-	Parser.bInUsingZenStore.Emplace(BeginContext.COTFS.IsUsingZenStore());
+	Parser.bInUsingZenStore.Emplace(BeginContext.COTFS.HasOplogAttachments());
 	Parser.Parse();
 	bLegacyBuildDependencies = Parser.bOutLegacyBuildDependencies;
 	bLegacyBuildDependenciesDueToNoZenStore = Parser.bOutLegacyBuildDependenciesUsedDueToNoZenStore;
@@ -11051,7 +11059,14 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 		IncrementallyModifiedDiagnostics = MakeUnique<UE::Cook::FIncrementallyModifiedDiagnostics>();
 	}
 
-	if (IsUsingZenStore())
+	if (Environment.CreatePackageWriter)
+	{
+		CookArtifactReader = SharedLooseFilesCookArtifactReader;
+		PackageWriter = Environment.CreatePackageWriter(TargetPlatform);
+		PackageWriter->SetCooker(this);
+		WriterDebugName = TEXT("Environment");
+	}
+	else if (IsUsingZenStore())
 	{
 		TSharedRef<FLayeredCookArtifactView> LayeredReader = MakeShared<FLayeredCookArtifactView>();
 		TSharedRef<FZenCookArtifactView> ZenReader = MakeShared<FZenCookArtifactView>(ResolvedRootPath, ResolvedMetadataPath, TargetPlatform);
