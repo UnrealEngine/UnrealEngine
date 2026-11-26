@@ -26,6 +26,12 @@ UConversationDatabase::UConversationDatabase(const FObjectInitializer& ObjectIni
 }
 
 #if WITH_EDITOR
+UConversationDatabase::FOnRecompileRequested& UConversationDatabase::OnRecompileRequested()
+{
+	static FOnRecompileRequested Delegate;
+	return Delegate;
+}
+
 void UConversationDatabase::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
@@ -39,8 +45,12 @@ void UConversationDatabase::PostDuplicate(bool bDuplicateForPIE)
 				Node->CreateNewGuid();
 			}
 		}
-		
-		//@TODO: CONVERSATION: Rebuild/recompile now (can't reach that code in the graph module from here...)
+	}
+
+	// a PIE duplicate is read by the running game and keeps the saved compiled data
+	if (!bDuplicateForPIE && OnRecompileRequested().IsBound())
+	{
+		OnRecompileRequested().Execute(*this);
 	}
 }
 #endif

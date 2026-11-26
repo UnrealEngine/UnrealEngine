@@ -2,7 +2,11 @@
 
 #include "ConversationGraphNode.h"
 #include "ConversationGraphSchema.h"
+#include "ConversationGraphNode_Choice.h"
 #include "ConversationGraphNode_Knot.h"
+#include "ConversationGraphNode_Requirement.h"
+#include "ConversationGraphNode_SideEffect.h"
+#include "GraphDiffControl.h"
 
 #include "ConversationGraphTypes.h"
 #include "SConversationGraphNode.h"
@@ -38,87 +42,143 @@ bool UConversationGraphNode::CanCreateUnderSpecifiedSchema(const UEdGraphSchema*
 	return DesiredSchema->GetClass()->IsChildOf(UConversationGraphSchema::StaticClass());
 }
 
+namespace UE::ConversationGraph::Private
+{
+	/** A subnode kind for the diff: each kind is matched among its own so the messages name it. */
+	struct FSubNodeKind
+	{
+		TSubclassOf<UConversationGraphNode> GraphNodeClass;
+		FText DisplayName;
+	};
+
+	// the last kind is UConversationGraphNode itself; a subnode of any other class is left out of every bucket
+	TConstArrayView<FSubNodeKind> GetSubNodeKinds()
+	{
+		static const FSubNodeKind Kinds[] =
+		{
+			{ UConversationGraphNode_Requirement::StaticClass(), LOCTEXT("RequirementDiffDisplayName", "Requirement") },
+			{ UConversationGraphNode_Choice::StaticClass(), LOCTEXT("ChoiceDiffDisplayName", "Choice") },
+			{ UConversationGraphNode_SideEffect::StaticClass(), LOCTEXT("SideEffectDiffDisplayName", "Side Effect") },
+			{ UConversationGraphNode::StaticClass(), LOCTEXT("SubNodeDiffDisplayName", "Subnode") },
+		};
+		return Kinds;
+	}
+
+	TArray<UEdGraphNode*> SubNodesOfKind(const UConversationGraphNode& Owner, int32 KindIndex)
+	{
+		TArray<UEdGraphNode*> Result;
+		const TConstArrayView<FSubNodeKind> Kinds = GetSubNodeKinds();
+		for (UAIGraphNode* SubNode : Owner.SubNodes)
+		{
+			if (!SubNode)
+			{
+				continue;
+			}
+			int32 FirstMatchingKind = 0;
+			while (FirstMatchingKind < Kinds.Num() && !SubNode->IsA(Kinds[FirstMatchingKind].GraphNodeClass))
+			{
+				++FirstMatchingKind;
+			}
+			if (FirstMatchingKind == KindIndex)
+			{
+				Result.Add(SubNode);
+			}
+		}
+		return Result;
+	}
+
+	/** Pairs old and new subnodes exactly (same GUID) first, then softly (same class and title) among what is left on both sides. */
+	TArray<FGraphDiffControl::FNodeMatch> MatchSubNodes(TConstArrayView<UEdGraphNode*> OldSubNodes, TConstArrayView<UEdGraphNode*> NewSubNodes)
+	{
+		TArray<FGraphDiffControl::FNodeMatch> NodeMatches;
+		TSet<const UEdGraphNode*> MatchedOldNodes;
+		// every exact match first, so a soft match can never steal a node whose exact partner comes later in the list
+		TArray<UEdGraphNode*> Unmatched;
+		for (UEdGraphNode* NewSubNode : NewSubNodes)
+		{
+			UEdGraphNode* const* OldSubNode = OldSubNodes.FindByPredicate([NewSubNode, &MatchedOldNodes](UEdGraphNode* Candidate)
+			{
+				return !MatchedOldNodes.Contains(Candidate) && FGraphDiffControl::IsNodeMatch(Candidate, NewSubNode, /*bExactOnly*/ true);
+			});
+			if (OldSubNode)
+			{
+				FGraphDiffControl::FNodeMatch& Match = NodeMatches.AddDefaulted_GetRef();
+				Match.NewNode = NewSubNode;
+				Match.OldNode = *OldSubNode;
+				MatchedOldNodes.Add(*OldSubNode);
+			}
+			else
+			{
+				Unmatched.Add(NewSubNode);
+			}
+		}
+		for (UEdGraphNode* NewSubNode : Unmatched)
+		{
+			FGraphDiffControl::FNodeMatch& Match = NodeMatches.AddDefaulted_GetRef();
+			Match.NewNode = NewSubNode;
+			for (UEdGraphNode* OldSubNode : OldSubNodes)
+			{
+				if (!MatchedOldNodes.Contains(OldSubNode) && FGraphDiffControl::IsNodeMatch(OldSubNode, NewSubNode, /*bExactOnly*/ false))
+				{
+					Match.OldNode = OldSubNode;
+					MatchedOldNodes.Add(OldSubNode);
+					break;
+				}
+			}
+		}
+		return NodeMatches;
+	}
+
+	void DiffSubNodes(const FText& NodeTypeDisplayName, TConstArrayView<UEdGraphNode*> OldSubNodes, TConstArrayView<UEdGraphNode*> NewSubNodes
+		, FDiffResults& Results)
+	{
+		const TArray<FGraphDiffControl::FNodeMatch> NodeMatches = MatchSubNodes(OldSubNodes, NewSubNodes);
+		TSet<const UEdGraphNode*> MatchedOldNodes;
+		for (const FGraphDiffControl::FNodeMatch& Match : NodeMatches)
+		{
+			MatchedOldNodes.Add(Match.OldNode);
+		}
+
+		FGraphDiffControl::FNodeDiffContext AdditiveDiffContext;
+		AdditiveDiffContext.NodeTypeDisplayName = NodeTypeDisplayName;
+		AdditiveDiffContext.bIsRootNode = false;
+		for (const FGraphDiffControl::FNodeMatch& Match : NodeMatches)
+		{
+			// a match without an old node reports the new one as added
+			Match.Diff(AdditiveDiffContext, Results);
+		}
+
+		FGraphDiffControl::FNodeDiffContext SubtractiveDiffContext = AdditiveDiffContext;
+		SubtractiveDiffContext.DiffMode = FGraphDiffControl::EDiffMode::Subtractive;
+		SubtractiveDiffContext.DiffFlags = FGraphDiffControl::EDiffFlags::NodeExistance;
+		for (UEdGraphNode* OldSubNode : OldSubNodes)
+		{
+			if (!MatchedOldNodes.Contains(OldSubNode))
+			{
+				FGraphDiffControl::FNodeMatch Removed;
+				Removed.NewNode = OldSubNode;
+				Removed.Diff(SubtractiveDiffContext, Results);
+			}
+		}
+	}
+}
+
 void UConversationGraphNode::FindDiffs(UEdGraphNode* OtherNode, FDiffResults& Results)
 {
 	Super::FindDiffs(OtherNode, Results);
 
-	//@TODO: CONVERSATION: Diffing support
-#if 0
-	UBehaviorTreeGraphNode* OtherBTGraphNode = Cast<UBehaviorTreeGraphNode>(OtherNode);
-	if (OtherBTGraphNode)
+	// FNodeMatch::Diff calls this on the old node with the new one as OtherNode
+	UConversationGraphNode* NewGraphNode = Cast<UConversationGraphNode>(OtherNode);
+	if (!NewGraphNode)
 	{
-		auto DiffSubNodes = [&Results](const FText& NodeTypeDisplayName, const TArray<UBehaviorTreeGraphNode*>& LhsSubNodes, const TArray<UBehaviorTreeGraphNode*>& RhsSubNodes)
-		{
-			TArray<FGraphDiffControl::FNodeMatch> NodeMatches;
-			TSet<const UEdGraphNode*> MatchedRhsNodes;
-
-			FGraphDiffControl::FNodeDiffContext AdditiveDiffContext;
-			AdditiveDiffContext.NodeTypeDisplayName = NodeTypeDisplayName;
-			AdditiveDiffContext.bIsRootNode = false;
-
-			// march through the all the nodes in the rhs and look for matches 
-			for (UEdGraphNode* RhsSubNode : RhsSubNodes)
-			{
-				FGraphDiffControl::FNodeMatch NodeMatch;
-				NodeMatch.NewNode = RhsSubNode;
-
-				// Do two passes, exact and soft
-				for (UEdGraphNode* LhsSubNode : LhsSubNodes)
-				{
-					if (FGraphDiffControl::IsNodeMatch(LhsSubNode, RhsSubNode, true, &NodeMatches))
-					{
-						NodeMatch.OldNode = LhsSubNode;
-						break;
-					}
-				}
-
-				if (NodeMatch.NewNode == nullptr)
-				{
-					for (UEdGraphNode* LhsSubNode : LhsSubNodes)
-					{
-						if (FGraphDiffControl::IsNodeMatch(LhsSubNode, RhsSubNode, false, &NodeMatches))
-						{
-							NodeMatch.OldNode = LhsSubNode;
-							break;
-						}
-					}
-				}
-
-				// if we found a corresponding node in the lhs graph, track it (so we can prevent future matches with the same nodes)
-				if (NodeMatch.IsValid())
-				{
-					NodeMatches.Add(NodeMatch);
-					MatchedRhsNodes.Add(NodeMatch.OldNode);
-				}
-
-				NodeMatch.Diff(AdditiveDiffContext, Results);
-			}
-
-			FGraphDiffControl::FNodeDiffContext SubtractiveDiffContext = AdditiveDiffContext;
-			SubtractiveDiffContext.DiffMode = FGraphDiffControl::EDiffMode::Subtractive;
-			SubtractiveDiffContext.DiffFlags = FGraphDiffControl::EDiffFlags::NodeExistance;
-
-			// go through the lhs nodes to catch ones that may have been missing from the rhs graph
-			for (UEdGraphNode* LhsSubNode : LhsSubNodes)
-			{
-				// if this node has already been matched, move on
-				if (!LhsSubNode || MatchedRhsNodes.Find(LhsSubNode))
-				{
-					continue;
-				}
-
-				// There can't be a matching node in RhsGraph because it would have been found above
-				FGraphDiffControl::FNodeMatch NodeMatch;
-				NodeMatch.NewNode = LhsSubNode;
-
-				NodeMatch.Diff(SubtractiveDiffContext, Results);
-			}
-		};
-
-		DiffSubNodes(LOCTEXT("DecoratorDiffDisplayName", "Decorator"), Decorators, OtherBTGraphNode->Decorators);
-		DiffSubNodes(LOCTEXT("ServiceDiffDisplayName", "Service"), Services, OtherBTGraphNode->Services);
+		return;
 	}
-#endif
+	using namespace UE::ConversationGraph::Private;
+	const TConstArrayView<FSubNodeKind> Kinds = GetSubNodeKinds();
+	for (int32 KindIndex = 0; KindIndex < Kinds.Num(); ++KindIndex)
+	{
+		DiffSubNodes(Kinds[KindIndex].DisplayName, SubNodesOfKind(*this, KindIndex), SubNodesOfKind(*NewGraphNode, KindIndex), Results);
+	}
 }
 
 FName UConversationGraphNode::GetNameIcon() const

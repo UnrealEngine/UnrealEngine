@@ -7,6 +7,7 @@
 #include "ConversationDelegates.h"
 #include "ConversationEditor.h"
 #include "ConversationGraphNode.h"
+#include "ConversationGraphUtils.h"
 #include "ConversationInstance.h"
 #include "ConversationTypes.h"
 #include "EdGraph/EdGraph.h"
@@ -33,6 +34,7 @@ FConversationDebugger::~FConversationDebugger()
 {
 	UE::Editor::PIE::OnBegin.RemoveAll(this);
 	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	UE::ConversationGraph::OnBreakpointChanged().RemoveAll(this);
 
 #if USE_CONVERSATION_DEBUGGER
 	FConversationDelegates::OnConversationStarted.RemoveAll(this);
@@ -57,6 +59,8 @@ void FConversationDebugger::Setup(UConversationDatabase* InTreeAsset, TSharedRef
 	ConversationDatabase = InTreeAsset;
 	ActiveBreakpoints.Reset();
 	KnownInstances.Reset();
+	UE::ConversationGraph::OnBreakpointChanged().RemoveAll(this);
+	UE::ConversationGraph::OnBreakpointChanged().AddRaw(this, &FConversationDebugger::OnBreakpointChanged);
 
 #if USE_CONVERSATION_DEBUGGER
 	if (IsPIESimulating())
@@ -274,7 +278,7 @@ void FConversationDebugger::CollectBreakpointsFromAsset()
 		for (UEdGraphNode* GraphNode : SourceGraph->Nodes)
 		{
 			UConversationGraphNode* ConversationNode = Cast<UConversationGraphNode>(GraphNode);
-			if (ConversationNode && ConversationNode->bHasBreakpoint && ConversationNode->bIsBreakpointEnabled)
+			if (ConversationNode && UE::ConversationGraph::HasEnabledBreakpoint(*ConversationNode))
 			{
 				ActiveBreakpoints.Add(ConversationNode->NodeGuid);
 			}
@@ -282,27 +286,33 @@ void FConversationDebugger::CollectBreakpointsFromAsset()
 	}
 }
 
-void FConversationDebugger::GatherConversationsInProgress()
+namespace UE::ConversationEditor::Private
 {
-	// Find the world for the dedicated server if any, otherwise fallback to the PIE world
-	UWorld* PlayWorld = nullptr;
-	for (const FWorldContext& PieContext : GEditor->GetWorldContexts())
+	/** The world conversations run in while playing: the dedicated server's PIE world, else the first PIE world. */
+	UWorld* FindPlayWorld()
 	{
-		if (PieContext.WorldType == EWorldType::PIE && PieContext.World() != nullptr)
+		UWorld* PlayWorld = nullptr;
+		for (const FWorldContext& PieContext : GEditor->GetWorldContexts())
 		{
-			if (PieContext.RunAsDedicated)
+			if (PieContext.WorldType == EWorldType::PIE && PieContext.World() != nullptr)
 			{
-				PlayWorld = PieContext.World();
-				break;
-			}
-			else if (!PlayWorld)
-			{
-				PlayWorld = PieContext.World();
-				// Need to continue to see if there is a dedicated server.
+				if (PieContext.RunAsDedicated)
+				{
+					return PieContext.World();
+				}
+				if (!PlayWorld)
+				{
+					PlayWorld = PieContext.World();
+				}
 			}
 		}
+		return PlayWorld;
 	}
+}
 
+void FConversationDebugger::GatherConversationsInProgress()
+{
+	UWorld* PlayWorld = UE::ConversationEditor::Private::FindPlayWorld();
 	if (PlayWorld == nullptr)
 	{
 		return;
@@ -521,19 +531,18 @@ bool FConversationDebugger::IsPIENotSimulating()
 	return !GEditor->bIsSimulatingInEditor && (GEditor->PlayWorld == NULL);
 }
 
-void FConversationDebugger::OnBreakpointAdded(class UConversationGraphNode* Node)
+void FConversationDebugger::OnBreakpointChanged(TNotNull<UConversationGraphNode*> Node)
 {
-	// Keeps breakpoints placed or re-enabled during PIE live; outside PIE the set is rebuilt
-	// from the asset on the next OnBeginPIE anyway.
-	if (IsDebuggerReady() && Node)
+	// Keeps breakpoints flipped during PIE live; outside PIE the set is rebuilt from the asset on the next OnBeginPIE anyway.
+	if (!IsDebuggerReady() || !ConversationDatabase || Node->GetTypedOuter<UConversationDatabase>() != ConversationDatabase)
+	{
+		return;
+	}
+	if (UE::ConversationGraph::HasEnabledBreakpoint(*Node))
 	{
 		ActiveBreakpoints.Add(Node->NodeGuid);
 	}
-}
-
-void FConversationDebugger::OnBreakpointRemoved(class UConversationGraphNode* Node)
-{
-	if (IsDebuggerReady() && Node)
+	else
 	{
 		ActiveBreakpoints.Remove(Node->NodeGuid);
 	}

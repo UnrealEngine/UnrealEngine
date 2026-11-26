@@ -19,8 +19,8 @@
 #include "ConversationChoiceNode.h"
 #include "ConversationGraphNode_Choice.h"
 #include "ConversationGraphNode_Knot.h"
+#include "ConversationGraphUtilsInternal.h"
 
-#include "BlueprintActionDatabase.h"
 #include "EdGraph/EdGraph.h"
 #include "GraphEditorActions.h"
 #include "ToolMenu.h"
@@ -48,24 +48,6 @@ namespace ConversationEditorCVar
 		TEXT("Disallows Reroute nodes from visually splitting output links in Conversation Editor graph. Split links result in leftmost link always executing.\n")
 		TEXT("0: Allow multiple output links (Default), 1: Disallow multiple output links"),
 		ECVF_Default);
-}
-
-TSharedPtr<FGraphNodeClassHelper> ConversationClassCache;
-
-FGraphNodeClassHelper& GetConversationClassCache()
-{
-	if (!ConversationClassCache.IsValid())
-	{
-		ConversationClassCache = MakeShareable(new FGraphNodeClassHelper(UConversationNode::StaticClass()));
-		FGraphNodeClassHelper::AddObservedBlueprintClasses(UConversationTaskNode::StaticClass());
-		FGraphNodeClassHelper::AddObservedBlueprintClasses(UConversationEntryPointNode::StaticClass());
-		FGraphNodeClassHelper::AddObservedBlueprintClasses(UConversationSideEffectNode::StaticClass());
-		FGraphNodeClassHelper::AddObservedBlueprintClasses(UConversationRequirementNode::StaticClass());
-		FGraphNodeClassHelper::AddObservedBlueprintClasses(UConversationChoiceNode::StaticClass());
-		ConversationClassCache->UpdateAvailableBlueprintClasses();
-	}
-
-	return *ConversationClassCache.Get();
 }
 
 bool IsConnectionAllowed(const UEdGraphPin* PinA, const UEdGraphPin* PinB, FText& OutErrorMessage)
@@ -173,45 +155,22 @@ bool UConversationGraphSchema::HasSubNodeClasses(int32 SubNodeFlags) const
 
 void UConversationGraphSchema::GetSubNodeClasses(int32 SubNodeFlags, TArray<FGraphNodeClassData>& ClassData, UClass*& GraphNodeClass) const
 {
-	FGraphNodeClassHelper& ClassCache = GetConversationClassCache();
-	TArray<FGraphNodeClassData> TempClassData;
-
 	switch ((EConversationGraphSubNodeType)SubNodeFlags)
 	{
 	case EConversationGraphSubNodeType::Requirement:
-		ClassCache.GatherClasses(UConversationRequirementNode::StaticClass(), /*out*/ TempClassData);
+		ClassData.Append(UE::ConversationGraph::GatherPlaceableNodeClasses(UConversationRequirementNode::StaticClass()));
 		GraphNodeClass = UConversationGraphNode_Requirement::StaticClass();
 		break;
 	case EConversationGraphSubNodeType::SideEffect:
-		ClassCache.GatherClasses(UConversationSideEffectNode::StaticClass(), /*out*/ TempClassData);
+		ClassData.Append(UE::ConversationGraph::GatherPlaceableNodeClasses(UConversationSideEffectNode::StaticClass()));
 		GraphNodeClass = UConversationGraphNode_SideEffect::StaticClass();
 		break;
 	case EConversationGraphSubNodeType::Choice:
-		ClassCache.GatherClasses(UConversationChoiceNode::StaticClass(), /*out*/ TempClassData);
+		ClassData.Append(UE::ConversationGraph::GatherPlaceableNodeClasses(UConversationChoiceNode::StaticClass()));
 		GraphNodeClass = UConversationGraphNode_Choice::StaticClass();
 		break;
 	default:
 		unimplemented();
-	}
-
-	for (FGraphNodeClassData& Class : TempClassData)
-	{
-		bool bIsAllowed = false;
-		// We check the name only first to test the allowed status without possibly loading a full uasset class from disk
-		// If there is no package name, fallback to testing with a fully loaded class
-		if (!Class.GetPackageName().IsEmpty())
-		{
-			bIsAllowed = FBlueprintActionDatabase::IsClassAllowed(FTopLevelAssetPath(FName(Class.GetPackageName()), FName(Class.GetClassName())), FBlueprintActionDatabase::EPermissionsContext::Node);
-		}
-		else
-		{
-			bIsAllowed = FBlueprintActionDatabase::IsClassAllowed(Class.GetClass(), FBlueprintActionDatabase::EPermissionsContext::Node);
-		}
-
-		if (bIsAllowed)
-		{
-			ClassData.Add(std::move(Class));
-		}
 	}
 }
 
@@ -219,33 +178,18 @@ void UConversationGraphSchema::AddConversationNodeOptions(const FString& Categor
 {
 	FCategorizedGraphActionListBuilder ListBuilder(CategoryName);
 
-	TArray<FGraphNodeClassData> NodeClasses;
-	GetConversationClassCache().GatherClasses(RuntimeNodeType, /*out*/ NodeClasses);
+	TArray<FGraphNodeClassData> NodeClasses = UE::ConversationGraph::GatherPlaceableNodeClasses(RuntimeNodeType);
 
 	for (FGraphNodeClassData& NodeClass : NodeClasses)
 	{
-		bool bIsAllowed = false;
-		// We check the name only first to test the allowed status without possibly loading a full uasset class from disk
-		// If there is no package name, fallback to testing with a fully loaded class
-		if (!NodeClass.GetPackageName().IsEmpty())
-		{
-			bIsAllowed = FBlueprintActionDatabase::IsClassAllowed(FTopLevelAssetPath(FName(NodeClass.GetPackageName()), FName(NodeClass.GetClassName())), FBlueprintActionDatabase::EPermissionsContext::Node);
-		}
-		else
-		{
-			bIsAllowed = FBlueprintActionDatabase::IsClassAllowed(NodeClass.GetClass(), FBlueprintActionDatabase::EPermissionsContext::Node);
-		}
-		
-		if (bIsAllowed)
-		{
-			const FText NodeTypeName = FText::FromString(FName::NameToDisplayString(NodeClass.ToString(), false));
+		const FText NodeTypeName = FText::FromString(FName::NameToDisplayString(NodeClass.ToString(), false));
 
-			TSharedPtr<FAISchemaAction_NewNode> AddOpAction = UAIGraphSchema::AddNewNodeAction(ListBuilder, NodeClass.GetCategory(), NodeTypeName, FText::GetEmpty());
+		TSharedPtr<FAISchemaAction_NewNode> AddOpAction =
+			UAIGraphSchema::AddNewNodeAction(ListBuilder, NodeClass.GetCategory(), NodeTypeName, FText::GetEmpty());
 
-			UConversationGraphNode* OpNode = NewObject<UConversationGraphNode>(ContextMenuBuilder.OwnerOfTemporaries, EditorNodeType);
-			OpNode->ClassData = NodeClass;
-			AddOpAction->NodeTemplate = OpNode;
-		}
+		UConversationGraphNode* OpNode = NewObject<UConversationGraphNode>(ContextMenuBuilder.OwnerOfTemporaries, EditorNodeType);
+		OpNode->ClassData = NodeClass;
+		AddOpAction->NodeTemplate = OpNode;
 	}
 
 	ContextMenuBuilder.Append(ListBuilder);
@@ -262,8 +206,6 @@ void UConversationGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& 
 	const bool bOnlyComposites = (PinCategory == UConversationGraphTypes::PinCategory_SingleComposite);
 	const bool bAllowComposites = bNoParent || !bOnlyTasks || bOnlyComposites;
 	const bool bAllowTasks = bNoParent || !bOnlyComposites || bOnlyTasks;
-
-	FGraphNodeClassHelper& ClassCache = GetConversationClassCache();
 
 	if (bAllowTasks)
 	{

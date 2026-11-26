@@ -10,8 +10,10 @@ public class CommonConversationGraph : ModuleRules
 			new string[]
 			{
 				"Core",
-				"CommonConversationRuntime"
-				// ... add other public dependencies that you statically link with here ...
+				"CommonConversationRuntime",
+				// the editing subsystem's public header derives from UEditorSubsystem and IToolsetProvider
+				"EditorSubsystem",
+				"ToolsetCore"
 			}
 			);
 			
@@ -31,8 +33,13 @@ public class CommonConversationGraph : ModuleRules
 				"KismetWidgets",
 				"ToolMenus",
 				"PropertyEditor",
-				"GameplayTags"
-				// ... add private dependencies that you statically link with here ...	
+				"GameplayTags",
+				// AssetScriptingUtils.h: the editing subsystem's asset access checks and virtual paths
+				"AssetTools",
+				// IAssetRegistry: the database asset gathers
+				"AssetRegistry",
+				// UGameFeaturesSubsystem::FilterInactivePluginAssets: the editing subsystem's active database paths
+				"GameFeatures"
 			}
 			);
 	}

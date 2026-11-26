@@ -1,0 +1,26 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Common Conversation Tests",
+	"Description": "Automation tests for the Common Conversation scripting subsystem.",
+	"Category": "Testing",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"EnabledByDefault": false,
+	"TestPlugin": true,
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "CommonConversationTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "CommonConversation",
+			"Enabled": true
+		}
+	]
+}

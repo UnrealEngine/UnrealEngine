@@ -5,6 +5,7 @@
 #include "CommonConversationGraphModule.h"
 #include "ConversationGraph.h"
 #include "ConversationGraphSchema.h"
+#include "ConversationGraphUtilsInternal.h"
 #include "ConversationDatabase.h"
 
 
@@ -15,6 +16,7 @@
 #include "ConversationGraphNode_EntryPoint.h"
 #include "ConversationGraphNode_Knot.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Stats/StatsMisc.h"
 #include "ConversationLinkNode.h"
@@ -158,6 +160,17 @@ FORCEINLINE uint32 GetTypeHash(const FConversationEntryInfo& EntryIdentifiersStr
 int32 FConversationCompiler::GetCompilerVersion()
 {
 	return (int32)EConversationCompilerVersion::LatestVersion;
+}
+
+int32 FConversationCompiler::GetCompiledVersion(const UConversationDatabase& ConversationAsset)
+{
+	return ConversationAsset.CompilerVersion;
+}
+
+FName FConversationCompiler::GetCompilerVersionTagName()
+{
+	static const FName TagName = GET_MEMBER_NAME_CHECKED(UConversationDatabase, CompilerVersion);
+	return TagName;
 }
 
 UConversationGraph* FConversationCompiler::CreateNewGraph(UConversationDatabase* ConversationAsset, FName GraphName)
@@ -417,17 +430,12 @@ void FConversationCompiler::ScanAndRecompileOutOfDateCompiledConversations()
 	UAssetManager::Get().GetPrimaryAssetDataList(FPrimaryAssetType(UConversationDatabase::StaticClass()->GetFName()), AllConversations);
 
 	TArray<UPackage*> OutOfDateConversationPackages;
-
-	for (FAssetData& ConversationAsset : AllConversations)
+	for (const FAssetData& ConversationAsset : UE::ConversationGraph::FilterOutOfDate(AllConversations))
 	{
-		const int32 ConversationCompilerVersion = ConversationAsset.GetTagValueRef<int32>(GET_MEMBER_NAME_CHECKED(UConversationDatabase, CompilerVersion));
-		if (ConversationCompilerVersion < GetCompilerVersion())
+		if (UConversationDatabase* ConversationDB = Cast<UConversationDatabase>(ConversationAsset.GetAsset()))
 		{
-			if (UConversationDatabase* ConversationDB = Cast<UConversationDatabase>(ConversationAsset.GetAsset()))
-			{
-				FConversationCompiler::RebuildBank(ConversationDB);
-				OutOfDateConversationPackages.Add(ConversationDB->GetOutermost());
-			}
+			RebuildBank(ConversationDB);
+			OutOfDateConversationPackages.Add(ConversationDB->GetOutermost());
 		}
 	}
 
@@ -442,6 +450,40 @@ void FConversationCompiler::ScanAndRecompileOutOfDateCompiledConversations()
 			FEditorFileUtils::PromptForCheckoutAndSave(OutOfDateConversationPackages, /*bCheckDirty*/false, /*bPromptToSave*/false);
 		}
 	}
+}
+
+TConstArrayView<FConversationEntryList> FConversationCompiler::GetEntryTags(const UConversationDatabase& ConversationAsset)
+{
+	return ConversationAsset.EntryTags;
+}
+
+const FGameplayTagContainer& FConversationCompiler::GetExitTags(const UConversationDatabase& ConversationAsset)
+{
+	return ConversationAsset.ExitTags;
+}
+
+TArray<FGuid> FConversationCompiler::GetEntryDestinationGuids(
+	const UConversationDatabase& ConversationAsset, FGameplayTag EntryTag, const FString& EntryIdentifier)
+{
+	// the walk of UConversationRegistry::GetOutputLinkGUIDs(Graph, EntryPoint, EntryIdentifier), on the asset alone
+	TArray<FGuid> Result;
+	for (const FConversationEntryList& Entry : ConversationAsset.EntryTags)
+	{
+		if (Entry.EntryTag != EntryTag || Entry.EntryIdentifier != EntryIdentifier)
+		{
+			continue;
+		}
+		for (const FGuid& Destination : Entry.DestinationList)
+		{
+			const UConversationNodeWithLinks* EntryNode = Cast<UConversationNodeWithLinks>(ConversationAsset.ReachableNodeMap.FindRef(Destination));
+			if (EntryNode)
+			{
+				Result.Append(EntryNode->OutputConnections);
+			}
+		}
+		break;
+	}
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

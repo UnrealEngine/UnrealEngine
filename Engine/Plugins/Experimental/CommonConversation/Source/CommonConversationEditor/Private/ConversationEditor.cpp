@@ -13,6 +13,7 @@
 
 #include "ConversationGraph.h"
 #include "ConversationGraphNode.h"
+#include "ConversationGraphUtils.h"
 #include "ConversationDatabase.h"
 
 #include "Misc/Paths.h"
@@ -34,7 +35,6 @@
 #include "ConversationInstance.h"
 
 #include "ClassViewerFilter.h"
-#include "Misc/NotNull.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
@@ -49,13 +49,6 @@ const FName FConversationEditor::GraphViewMode("GraphViewMode");
 const FName FConversationEditor::TreeViewMode("TreeViewMode");
 
 const FName ConversationEditorAppIdentifier("ConversationEditorApp");
-
-//////////////////////////////////////////////////////////////////////////
-
-bool HasBreakpoint(TNotNull<UConversationGraphNode*> Node) { return Node->bHasBreakpoint; }
-bool HasEnabledBreakpoint(TNotNull<UConversationGraphNode*> Node) { return Node->bHasBreakpoint && Node->bIsBreakpointEnabled; }
-void SetBreakpointEnabled(TNotNull<UConversationGraphNode*> Node, bool bNewState) { Node->bHasBreakpoint = true; Node->bIsBreakpointEnabled = bNewState; }
-void RemoveBreakpoint(TNotNull<UConversationGraphNode*> Node) { Node->bHasBreakpoint = false; Node->bIsBreakpointEnabled = false; }
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -635,10 +628,9 @@ void FConversationEditor::OnEnableBreakpoint()
 	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 	{
 		UConversationGraphNode* SelectedNode = Cast<UConversationGraphNode>(*NodeIt);
-		if (SelectedNode && HasBreakpoint(SelectedNode) && !HasEnabledBreakpoint(SelectedNode))
+		if (SelectedNode && UE::ConversationGraph::HasBreakpoint(*SelectedNode) && !UE::ConversationGraph::HasEnabledBreakpoint(*SelectedNode))
 		{
-			SetBreakpointEnabled(SelectedNode, true);
-			Debugger->OnBreakpointAdded(SelectedNode);
+			UE::ConversationGraph::SetBreakpoint(*SelectedNode, true);
 		}
 	}
 }
@@ -649,7 +641,7 @@ bool FConversationEditor::CanEnableBreakpoint() const
 	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 	{
 		UConversationGraphNode* SelectedNode = Cast<UConversationGraphNode>(*NodeIt);
-		if (SelectedNode && HasBreakpoint(SelectedNode) && !HasEnabledBreakpoint(SelectedNode))
+		if (SelectedNode && UE::ConversationGraph::HasBreakpoint(*SelectedNode) && !UE::ConversationGraph::HasEnabledBreakpoint(*SelectedNode))
 		{
 			return true;
 		}
@@ -664,10 +656,9 @@ void FConversationEditor::OnDisableBreakpoint()
 	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 	{
 		UConversationGraphNode* SelectedNode = Cast<UConversationGraphNode>(*NodeIt);
-		if (SelectedNode && HasBreakpoint(SelectedNode) && HasEnabledBreakpoint(SelectedNode))
+		if (SelectedNode && UE::ConversationGraph::HasEnabledBreakpoint(*SelectedNode))
 		{
-			SetBreakpointEnabled(SelectedNode, false);
-			Debugger->OnBreakpointRemoved(SelectedNode);
+			UE::ConversationGraph::SetBreakpoint(*SelectedNode, false);
 		}
 	}
 }
@@ -678,7 +669,7 @@ bool FConversationEditor::CanDisableBreakpoint() const
 	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 	{
 		UConversationGraphNode* SelectedNode = Cast<UConversationGraphNode>(*NodeIt);
-		if (SelectedNode && HasBreakpoint(SelectedNode) && HasEnabledBreakpoint(SelectedNode))
+		if (SelectedNode && UE::ConversationGraph::HasEnabledBreakpoint(*SelectedNode))
 		{
 			return true;
 		}
@@ -693,10 +684,9 @@ void FConversationEditor::OnAddBreakpoint()
 	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 	{
 		UConversationGraphNode* SelectedNode = Cast<UConversationGraphNode>(*NodeIt);
-		if (SelectedNode && SelectedNode->CanPlaceBreakpoints() && !HasBreakpoint(SelectedNode))
+		if (SelectedNode && SelectedNode->CanPlaceBreakpoints() && !UE::ConversationGraph::HasBreakpoint(*SelectedNode))
 		{
-			SetBreakpointEnabled(SelectedNode, true);
-			Debugger->OnBreakpointAdded(SelectedNode);
+			UE::ConversationGraph::SetBreakpoint(*SelectedNode, true);
 		}
 	}
 }
@@ -707,7 +697,7 @@ bool FConversationEditor::CanAddBreakpoint() const
 	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 	{
 		UConversationGraphNode* SelectedNode = Cast<UConversationGraphNode>(*NodeIt);
-		if (SelectedNode && SelectedNode->CanPlaceBreakpoints() && !HasBreakpoint(SelectedNode))
+		if (SelectedNode && SelectedNode->CanPlaceBreakpoints() && !UE::ConversationGraph::HasBreakpoint(*SelectedNode))
 		{
 			return true;
 		}
@@ -722,10 +712,9 @@ void FConversationEditor::OnRemoveBreakpoint()
 	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 	{
 		UConversationGraphNode* SelectedNode = Cast<UConversationGraphNode>(*NodeIt);
-		if (SelectedNode && SelectedNode->CanPlaceBreakpoints() && HasBreakpoint(SelectedNode))
+		if (SelectedNode && SelectedNode->CanPlaceBreakpoints() && UE::ConversationGraph::HasBreakpoint(*SelectedNode))
 		{
-			RemoveBreakpoint(SelectedNode);
-			Debugger->OnBreakpointRemoved(SelectedNode);
+			UE::ConversationGraph::RemoveBreakpoint(*SelectedNode);
 		}
 	}
 }
@@ -736,7 +725,7 @@ bool FConversationEditor::CanRemoveBreakpoint() const
 	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 	{
 		UConversationGraphNode* SelectedNode = Cast<UConversationGraphNode>(*NodeIt);
-		if (SelectedNode && SelectedNode->CanPlaceBreakpoints() && HasBreakpoint(SelectedNode))
+		if (SelectedNode && SelectedNode->CanPlaceBreakpoints() && UE::ConversationGraph::HasBreakpoint(*SelectedNode))
 		{
 			return true;
 		}
@@ -753,15 +742,13 @@ void FConversationEditor::OnToggleBreakpoint()
 		UConversationGraphNode* SelectedNode = Cast<UConversationGraphNode>(*NodeIt);
 		if (SelectedNode && SelectedNode->CanPlaceBreakpoints())
 		{
-			if (HasBreakpoint(SelectedNode))
+			if (UE::ConversationGraph::HasBreakpoint(*SelectedNode))
 			{
-				RemoveBreakpoint(SelectedNode);
-				Debugger->OnBreakpointRemoved(SelectedNode);
+				UE::ConversationGraph::RemoveBreakpoint(*SelectedNode);
 			}
 			else
 			{
-				SetBreakpointEnabled(SelectedNode, true);
-				Debugger->OnBreakpointAdded(SelectedNode);
+				UE::ConversationGraph::SetBreakpoint(*SelectedNode, true);
 			}
 		}
 	}

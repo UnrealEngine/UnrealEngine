@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
 
@@ -88,6 +89,18 @@ public:
 #endif
 
 	bool IsNodeReachable(const FGuid& NodeGUID) const { return ReachableNodeMap.Contains(NodeGUID); }
+
+#if WITH_EDITOR
+	/**
+	 * Executed from PostDuplicate, never for a PIE duplicate, so the editor-only compiler can rebuild the copy's compiled data
+	 * (a duplicate gets new node GUIDs, which its serialized compiled data still names by the old ones). Bound by the graph module,
+	 * which compiles on the tick after the duplication: the copy's graphs and node instances have not had their own PostDuplicate
+	 * and PostLoad yet when this runs. Until that tick the copy's compiled data is the source's. The recompile gives the copy's
+	 * graphs their load-time refresh as well (class errors, deprecations), as RecompileDatabase does.
+	 */
+	using FOnRecompileRequested = TDelegate<void(UConversationDatabase&)>;
+	static UE_API FOnRecompileRequested& OnRecompileRequested();
+#endif
 
 	UE_API FLinearColor GetDebugParticipantColor(FGameplayTag ParticipantID) const;
 

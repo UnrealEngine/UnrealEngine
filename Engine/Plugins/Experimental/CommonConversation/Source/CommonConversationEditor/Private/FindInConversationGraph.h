@@ -88,9 +88,6 @@ private:
 
 	/** Find if child contains all of the tokens and add a result accordingly */
 	void MatchTokensInChild(const TArray<FString>& Tokens, UEdGraphNode* Child, FSearchResult ParentNode);
-	
-	/** Determines if a string matches the search tokens */
-	static bool StringMatchesSearchTokens(const TArray<FString>& Tokens, const FString& ComparisonString);
 
 private:
 	/** Pointer back to the behavior tree editor that owns us */

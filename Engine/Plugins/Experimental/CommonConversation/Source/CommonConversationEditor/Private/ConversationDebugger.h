@@ -4,6 +4,7 @@
 
 
 #include "Misc/Guid.h"
+#include "Misc/NotNull.h"
 #include "Stats/Stats.h"
 #include "Tickable.h"
 
@@ -45,8 +46,8 @@ public:
 	void OnBeginPIE(const bool bIsSimulating);
 	void OnEndPIE(const bool bIsSimulating);
 
-	void OnBreakpointAdded(UConversationGraphNode* Node);
-	void OnBreakpointRemoved(UConversationGraphNode* Node);
+	/** A breakpoint flag changed on some graph node, from the editor or from script; keeps the active set current during PIE. */
+	void OnBreakpointChanged(TNotNull<UConversationGraphNode*> Node);
 
 	static void StopPlaySession();
 	static void PausePlaySession();

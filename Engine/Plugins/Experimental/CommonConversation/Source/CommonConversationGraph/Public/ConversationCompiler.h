@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
 
 #define UE_API COMMONCONVERSATIONGRAPH_API
@@ -9,6 +11,10 @@
 class FName;
 class FString;
 template <typename FuncType> class TFunctionRef;
+struct FConversationEntryList;
+struct FGameplayTag;
+struct FGameplayTagContainer;
+struct FGuid;
 
 class UConversationGraphNode;
 class UConversationGraph;
@@ -25,7 +31,27 @@ public:
 
 	static UE_API int32 GetCompilerVersion();
 
+	/** Version of the compiler that produced the database's compiled data; INDEX_NONE for a database never compiled. */
+	static UE_API int32 GetCompiledVersion(const UConversationDatabase& ConversationAsset);
+
+	/** The name of the database's compiler version property, which is also its asset registry tag. */
+	static UE_API FName GetCompilerVersionTagName();
+
+	/** The PIE-begin scan: every Conversation Database primary asset that is out of date is recompiled, with a prompt to save. */
 	static UE_API void ScanAndRecompileOutOfDateCompiledConversations();
+
+	/** The compiled entry list, as of the database's last compile. */
+	static UE_API TConstArrayView<FConversationEntryList> GetEntryTags(const UConversationDatabase& ConversationAsset);
+
+	/** The compiled exit tags: the remote entry tags of the database's reachable link nodes, as of its last compile. */
+	static UE_API const FGameplayTagContainer& GetExitTags(const UConversationDatabase& ConversationAsset);
+
+	/**
+	 * The nodes a conversation started at EntryTag picks its first node from: the output connections of the entry points
+	 * compiled for (EntryTag, EntryIdentifier). Empty for an unknown pair.
+	 */
+	static UE_API TArray<FGuid> GetEntryDestinationGuids(const UConversationDatabase& ConversationAsset, FGameplayTag EntryTag
+		, const FString& EntryIdentifier);
 
 private:
 	FConversationCompiler() {}

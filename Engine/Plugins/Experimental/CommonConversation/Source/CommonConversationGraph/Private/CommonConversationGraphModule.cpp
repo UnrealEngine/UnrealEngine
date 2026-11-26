@@ -2,8 +2,11 @@
 
 #include "CommonConversationGraphModule.h"
 
+#include "Containers/Ticker.h"
 #include "ConversationDatabase.h"
 #include "ConversationCompiler.h"
+#include "ConversationGraph.h"
+#include "ConversationGraphUtilsInternal.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/CoreRedirects.h"
@@ -23,6 +26,8 @@ void FCommonConversationGraphModule::StartupModule()
 
 #if WITH_EDITOR
 	UE::Editor::PIE::OnBegin.AddRaw(this, &FCommonConversationGraphModule::HandleBeginPIE);
+	checkf(!UConversationDatabase::OnRecompileRequested().IsBound(), TEXT("another module already handles database recompiles"));
+	UConversationDatabase::OnRecompileRequested().BindRaw(this, &FCommonConversationGraphModule::HandleRecompileRequested);
 #endif
 
 	TArray<FCoreRedirect> Redirects;
@@ -39,7 +44,42 @@ void FCommonConversationGraphModule::ShutdownModule()
 
 #if WITH_EDITOR
 	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UConversationDatabase::OnRecompileRequested().Unbind();
+	if (PendingRecompileTicker.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(PendingRecompileTicker);
+		PendingRecompileTicker.Reset();
+	}
 #endif
+}
+
+void FCommonConversationGraphModule::HandleRecompileRequested(UConversationDatabase& Database)
+{
+	// PostDuplicate runs on the database before its graphs and node instances get their own PostDuplicate and PostLoad,
+	// so the compile, which reads them, waits for the tick after the duplication returns
+	check(IsInGameThread());
+	PendingRecompiles.AddUnique(&Database);
+	if (!PendingRecompileTicker.IsValid())
+	{
+		PendingRecompileTicker = FTSTicker::GetCoreTicker().AddTicker(TEXT("ConversationRecompileAfterDuplicate"), 0.0f, [this](float)
+		{
+			RecompilePendingDatabases();
+			return false;
+		});
+	}
+}
+
+void FCommonConversationGraphModule::RecompilePendingDatabases()
+{
+	PendingRecompileTicker.Reset();
+	const TArray<TWeakObjectPtr<UConversationDatabase>> Pending = MoveTemp(PendingRecompiles);
+	for (const TWeakObjectPtr<UConversationDatabase>& WeakDatabase : Pending)
+	{
+		if (UConversationDatabase* Database = WeakDatabase.Get())
+		{
+			UE::ConversationGraph::RecompileFromSourceGraphs(*Database);
+		}
+	}
 }
 
 void FCommonConversationGraphModule::HandlePreSavePackage(UPackage* Package, FObjectPreSaveContext ObjectSaveContext)

@@ -7,6 +7,7 @@
 #include "Layout/WidgetPath.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ConversationGraphNode.h"
+#include "ConversationGraphUtils.h"
 //#include "ConversationGraphNode_Decorator.h"
 //#include "ConversationGraphNode_Service.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -177,8 +178,7 @@ void SFindInConversation::OnSearchTextCommitted(const FText& Text, ETextCommit::
 
 void SFindInConversation::InitiateSearch()
 {
-	TArray<FString> Tokens;
-	SearchValue.ParseIntoArray(Tokens, TEXT(" "), true);
+	const TArray<FString> Tokens = UE::ConversationGraph::TokenizeSearchText(SearchValue);
 
 	for (auto It(ItemsFound.CreateIterator()); It; ++It)
 	{
@@ -231,10 +231,7 @@ void SFindInConversation::MatchTokens(const TArray<FString>& Tokens)
 		const FString NodeName = Node->GetNodeTitle(ENodeTitleType::ListView).ToString();
 		FSearchResult NodeResult(new FFindInConversationResult(NodeName, RootSearchResult, Node));
 
-		FString NodeSearchString = NodeName + Node->GetClass()->GetName() + Node->NodeComment;
-		NodeSearchString = NodeSearchString.Replace(TEXT(" "), TEXT(""));
-
-		bool bNodeMatchesSearch = StringMatchesSearchTokens(Tokens, NodeSearchString);
+		const bool bNodeMatchesSearch = UE::ConversationGraph::MatchesSearchTokens(Tokens, UE::ConversationGraph::GetSearchString(*Node));
 
 		if (UConversationGraphNode* ConversationNode = Cast<UConversationGraphNode>(Node))
 		{
@@ -260,9 +257,7 @@ void SFindInConversation::MatchTokensInChild(const TArray<FString>& Tokens, UEdG
 	}
 
 	FString ChildName = Child->GetNodeTitle(ENodeTitleType::ListView).ToString();
-	FString ChildSearchString = ChildName + Child->GetClass()->GetName() + Child->NodeComment;
-	ChildSearchString = ChildSearchString.Replace(TEXT(" "), TEXT(""));
-	if (StringMatchesSearchTokens(Tokens, ChildSearchString))
+	if (UE::ConversationGraph::MatchesSearchTokens(Tokens, UE::ConversationGraph::GetSearchString(*Child)))
 	{
 		FSearchResult DecoratorResult(new FFindInConversationResult(ChildName, ParentNode, Child));
 		ParentNode->Children.Add(DecoratorResult);
@@ -329,23 +324,6 @@ void SFindInConversation::OnTreeSelectionChanged(FSearchResult Item , ESelectInf
 	{
 		Item->OnClick(ConversationEditorPtr, RootSearchResult);
 	}
-}
-
-bool SFindInConversation::StringMatchesSearchTokens(const TArray<FString>& Tokens, const FString& ComparisonString)
-{
-	bool bFoundAllTokens = true;
-
-	//search the entry for each token, it must have all of them to pass
-	for (auto TokIT(Tokens.CreateConstIterator()); TokIT; ++TokIT)
-	{
-		const FString& Token = *TokIT;
-		if (!ComparisonString.Contains(Token))
-		{
-			bFoundAllTokens = false;
-			break;
-		}
-	}
-	return bFoundAllTokens;
 }
 
 /////////////////////////////////////////////////////
