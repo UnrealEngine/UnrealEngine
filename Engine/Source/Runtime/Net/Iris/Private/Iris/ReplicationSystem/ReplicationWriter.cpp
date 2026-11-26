@@ -1964,6 +1964,15 @@ void FReplicationWriter::HandleDroppedRecord<FReplicationWriter::EReplicatedObje
 				ObjectsWithDirtyChanges.SetBit(InternalIndex);
 				ObjectsPendingDestroy.SetBit(InternalIndex);
 			}
+			// The owner destroy also destroys the subobject on the client, and is not written while a subobject waits on destroy confirmation.
+			else if (OwnerInfo.GetState() == EReplicatedObjectState::PendingDestroy)
+			{
+				ObjectsWithDirtyChanges.ClearBit(InternalIndex);
+				ObjectsPendingDestroy.SetBit(InternalIndex);
+				Info.SubObjectPendingDestroy = 0U;
+				Info.HasDirtyChangeMask = 0U;
+				SetState(InternalIndex, EReplicatedObjectState::PendingDestroy);
+			}
 		}
 		else
 		{

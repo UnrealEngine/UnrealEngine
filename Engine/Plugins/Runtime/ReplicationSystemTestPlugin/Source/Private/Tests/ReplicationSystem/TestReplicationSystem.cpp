@@ -326,6 +326,56 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
 }
 
+// The subobject destroy is reported lost after the owner has been destroyed, the owner destroy must still reach the client.
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestroySubObjectAndDestroyOwnerWithSubObjectDestroyLostAfterOwnerDestroy)
+{
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
+	// Spawn subobject on server
+	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	const FNetRefHandle ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that created server handles now also exist on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObjectRefHandle));
+
+	// Destroy the spawned subobject on server
+	Server->DestroyObject(ServerSubObject);
+
+	// Send the subobject destroy but don't deliver or drop it yet
+	Server->NetUpdate();
+	UE_NET_ASSERT_TRUE(Server->SendTo(Client));
+	Server->PostSendUpdate();
+
+	// Destroy owner while the subobject destroy is in flight
+	Server->DestroyObject(ServerObject);
+
+	// Tick to capture the owner state change; the owner destroy can't be written while the subobject destroy is unconfirmed
+	Server->NetUpdate();
+	UE_NET_ASSERT_FALSE(Server->SendTo(Client));
+	Server->PostSendUpdate();
+
+	// Drop the packet with the subobject destroy
+	Server->DeliverTo(Client, DoNotDeliverPacket);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+	Server->UpdateAndSend({Client});
+
+	// Verify that the subobject is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
+
+	// Verify that the root object is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObjectRefHandle));
+}
+
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestroySubObjectWithLostData)
 {
 	// Add a client
