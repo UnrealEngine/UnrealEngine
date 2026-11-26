@@ -2071,6 +2071,27 @@ namespace UnrealGameSync.Lore
 		}
 
 		/// <summary>
+		/// The newest changelist Perforce has the workspace's files at, under the sync paths (the changelist of the newest have revision), or
+		/// null if Perforce couldn't say or has none of them. For a Lore sync that was refused for local changes: see
+		/// <see cref="LoreSync.TransferAsync"/>.
+		/// </summary>
+		public static async Task<int?> TryGetNewestHaveChangeAsync(IPerforceConnection perforce, ProjectInfo project, IReadOnlyList<string> relativeSyncPaths, ILogger logger, CancellationToken cancellationToken)
+		{
+			try
+			{
+				List<string> syncPaths = relativeSyncPaths.Select(x => project.ClientRootPath + x + "#have").ToList();
+				PerforceResponseList<ChangesRecord> changes = await perforce.TryGetChangesAsync(ChangesOptions.None, 1, ChangeStatus.Submitted, syncPaths, cancellationToken);
+				int change = changes.Where(x => x.Succeeded).Select(x => x.Data.Number).DefaultIfEmpty(0).Max();
+				return (change > 0) ? change : null;
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				logger.LogWarning("Couldn't ask Perforce which changelist the workspace's files are at: {Message}", ex.Message);
+				return null;
+			}
+		}
+
+		/// <summary>
 		/// Gets the workspace-relative paths of the files open in Perforce, or null if Perforce couldn't be asked (eg. the login expired).
 		/// Lore mode's syncs use this only when Lore finds locally modified files in the way, so open files are never overwritten.
 		/// </summary>

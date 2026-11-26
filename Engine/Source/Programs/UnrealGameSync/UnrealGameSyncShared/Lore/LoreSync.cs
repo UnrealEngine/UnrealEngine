@@ -174,6 +174,18 @@ namespace UnrealGameSync.Lore
 		/// Whether the sync failed because Lore has no valid login for the mirror (logging in, eg. with 'ugs lore-login', may fix it)
 		/// </summary>
 		public bool LoginRequired { get; init; }
+
+		/// <summary>
+		/// With the reason "needs_hop": the revision the sync should go to first (see <see cref="LoreSync.ShouldHop"/>), before anything changed
+		/// </summary>
+		public LoreIndexEntry? HopTo { get; init; }
+
+		/// <summary>
+		/// The changelist of the revision the sync went through first (see <see cref="LoreSync.ShouldHop"/>) and completed, when the sync to
+		/// the target then failed: the files written on the way there are still to be recorded in Perforce's have table, at this changelist.
+		/// 0 otherwise.
+		/// </summary>
+		public int HopChange { get; init; }
 	}
 
 	/// <summary>
@@ -889,7 +901,10 @@ namespace UnrealGameSync.Lore
 		/// <param name="hasNewerInPerforce">Whether Perforce has newer revisions of the given files than the workspace's, for the workspace check; null if it can't say</param>
 		/// <param name="getAlwaysWritablePaths">Of the given files, the ones Perforce types as always writable (+w); null if it can't say</param>
 		/// <param name="recordInPerforce">Records the given files in Perforce's have table at a changelist; false if that failed</param>
-		public static async Task<LoreTransferResult> TransferAsync(WorkspaceUpdateContext context, ProjectInfo project, IReadOnlyList<string> relativeSyncPaths, ProgressValue progress, Action beforeWrite, Func<CancellationToken, Task<HashSet<string>?>> getOpenedPaths, ILogger logger, CancellationToken cancellationToken, Func<IReadOnlyList<string>, CancellationToken, Task<bool?>>? hasNewerInPerforce = null, Func<IReadOnlyList<string>, CancellationToken, Task<HashSet<string>?>>? getAlwaysWritablePaths = null, Func<IReadOnlyList<string>, int, CancellationToken, Task<bool>>? recordInPerforce = null)
+		/// <param name="getHaveChange">The newest changelist Perforce has the workspace's files at, or null if it can't say. Only called when Lore
+		/// refuses the sync for local changes: the workspace's files may then be at a different changelist than Lore's revision (Perforce wrote
+		/// them outside UGS), and going to that changelist first leaves only the files that differ from it for the rest of the sync.</param>
+		public static async Task<LoreTransferResult> TransferAsync(WorkspaceUpdateContext context, ProjectInfo project, IReadOnlyList<string> relativeSyncPaths, ProgressValue progress, Action beforeWrite, Func<CancellationToken, Task<HashSet<string>?>> getOpenedPaths, ILogger logger, CancellationToken cancellationToken, Func<IReadOnlyList<string>, CancellationToken, Task<bool?>>? hasNewerInPerforce = null, Func<IReadOnlyList<string>, CancellationToken, Task<HashSet<string>?>>? getAlwaysWritablePaths = null, Func<IReadOnlyList<string>, int, CancellationToken, Task<bool>>? recordInPerforce = null, Func<CancellationToken, Task<int?>>? getHaveChange = null)
 		{
 			using PerfTraceScope trace = PerfTrace.Phase("lore_transfer", ("change", context.ChangeNumber));
 
@@ -961,12 +976,101 @@ namespace UnrealGameSync.Lore
 			Task configUpdate = UpdateConfigFilesAsync(cli, storeDir, settings, project, index, logger, cancellationToken);
 			try
 			{
-				return await TransferFilesAsync(context, project, root, settings, workspace, session, view, progress, beforeWrite, getOpenedPaths, hasNewerInPerforce, getAlwaysWritablePaths, recordInPerforce, trace, logger, cancellationToken);
+				// The first refusal for local changes may send the sync through the changelist Perforce has the files at (see ShouldHop)
+				bool beforeWriteCalled = false;
+				Action beforeWriteOnce = () =>
+				{
+					if (!beforeWriteCalled)
+					{
+						beforeWriteCalled = true;
+						beforeWrite();
+					}
+				};
+				Func<long, LoreIndexEntry, CancellationToken, Task<LoreIndexEntry?>>? findHopTarget = (getHaveChange == null || settings.IsOnOtherStreamThanClient) ? null : (instanceNumber, finalTarget, ct) => FindHopTargetAsync(index, getHaveChange, instanceNumber, finalTarget, logger, ct);
+				LoreTransferResult result = await TransferFilesAsync(context, project, root, settings, workspace, session, view, progress, beforeWriteOnce, getOpenedPaths, hasNewerInPerforce, getAlwaysWritablePaths, recordInPerforce, trace, logger, cancellationToken, findHopTarget);
+				if (result.Reason != "needs_hop" || result.HopTo == null)
+				{
+					return result;
+				}
+
+				LoreIndexEntry hop = result.HopTo.Value;
+				logger.LogInformation("Lore: the workspace's files are at CL {Change} in Perforce, not at Lore's revision; syncing to revision {Number} (CL {Mirrored}) first, then to the target.", hop.Change, hop.Number, hop.Change);
+				trace.Set("hop_revision", hop.Number);
+				progress.Set($"Syncing to CL {hop.Change} first...", 0.0f);
+				LoreSession hopSession = new LoreSession(settings, workspace, cli.ForInstance(GetMonitorDir(storeDir, settings)), index, hop, storeDir);
+				LoreTransferResult hopResult = await TransferFilesAsync(context, project, root, settings, workspace, hopSession, view, progress, beforeWriteOnce, getOpenedPaths, hasNewerInPerforce, getAlwaysWritablePaths, recordInPerforce, trace, logger, cancellationToken, null);
+				if (hopResult.Result != WorkspaceUpdateResult.Success)
+				{
+					return hopResult;
+				}
+				LoreTransferResult final = await TransferFilesAsync(context, project, root, settings, workspace, session, view, progress, beforeWriteOnce, getOpenedPaths, hasNewerInPerforce, getAlwaysWritablePaths, recordInPerforce, trace, logger, cancellationToken, null);
+				// The records of what the hop wrote are made if the final leg then failed, except after conflicts: Lore wrote the target's revision
+				// then, and the next sync settles the records of that
+				int hopChange = (final.Result == WorkspaceUpdateResult.Success || final.Reason == "sync_conflicts") ? 0 : hop.Change;
+				return new LoreTransferResult
+				{
+					Result = final.Result,
+					Reason = final.Reason,
+					Message = final.Message,
+					FilesChanged = true,
+					Updated = final.Updated + hopResult.Updated,
+					Deleted = final.Deleted + hopResult.Deleted,
+					Bytes = final.Bytes + hopResult.Bytes,
+					Session = final.Session,
+					KeptOpenPaths = final.KeptOpenPaths.Concat(hopResult.KeptOpenPaths).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+					BaseChange = final.BaseChange,
+					PutBackPaths = final.PutBackPaths.Concat(hopResult.PutBackPaths).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+					LoginRequired = final.LoginRequired,
+					HopChange = hopChange,
+				};
 			}
 			finally
 			{
 				await configUpdate;
 			}
+		}
+
+		/// <summary>
+		/// Whether a sync from one revision to another should go through a revision between them first: a revision mirroring the changelist
+		/// Perforce has the workspace's files at, when that lies strictly between the workspace's revision and the target. Perforce writes files
+		/// outside UGS (P4V's Get Latest, a sync in Perforce mode), which leaves the files at that changelist while Lore believes they are at
+		/// its own revision; Lore then finds every such file modified and names only a few of them per refusal. From the intermediate revision,
+		/// Lore accepts them as they are, and the sync to the target writes only what changed since.
+		/// </summary>
+		/// <param name="instanceNumber">Number of the workspace's revision</param>
+		/// <param name="candidateNumber">Number of the revision that mirrors Perforce's changelist</param>
+		/// <param name="targetNumber">Number of the revision the sync is going to</param>
+		public static bool ShouldHop(long instanceNumber, long candidateNumber, long targetNumber)
+		{
+			return candidateNumber > instanceNumber && candidateNumber < targetNumber;
+		}
+
+		/// <summary>
+		/// Finds the revision a refused sync should go to first (see <see cref="ShouldHop"/>), or null to carry on as before: when Perforce
+		/// can't say where the files are, or the changelist has no mirrored revision, or it isn't between the workspace's revision and the target
+		/// </summary>
+		static async Task<LoreIndexEntry?> FindHopTargetAsync(LoreRevisionIndex index, Func<CancellationToken, Task<int?>> getHaveChange, long instanceNumber, LoreIndexEntry target, ILogger logger, CancellationToken cancellationToken)
+		{
+			int? haveChange = await getHaveChange(cancellationToken);
+			if (haveChange == null || haveChange.Value <= 0)
+			{
+				return null;
+			}
+			LoreIndexEntry? candidate;
+			try
+			{
+				candidate = await ResolveChangeAsync(index, haveChange.Value, cancellationToken);
+			}
+			catch (LoreException ex)
+			{
+				logger.LogWarning("Lore: couldn't find the revision mirroring CL {Change}, where Perforce has the workspace's files ({Message}).", haveChange.Value, ex.Message);
+				return null;
+			}
+			if (candidate == null || !ShouldHop(instanceNumber, candidate.Value.Number, target.Number))
+			{
+				return null;
+			}
+			return candidate;
 		}
 
 		static async Task UpdateConfigFilesAsync(LoreCli cli, DirectoryReference storeDir, LoreWorkspaceSettings settings, ProjectInfo project, LoreRevisionIndex index, ILogger logger, CancellationToken cancellationToken)
@@ -985,7 +1089,7 @@ namespace UnrealGameSync.Lore
 			}
 		}
 
-		static async Task<LoreTransferResult> TransferFilesAsync(WorkspaceUpdateContext context, ProjectInfo project, DirectoryReference root, LoreWorkspaceSettings settings, LoreCli workspace, LoreSession session, List<string> view, ProgressValue progress, Action beforeWrite, Func<CancellationToken, Task<HashSet<string>?>> getOpenedPaths, Func<IReadOnlyList<string>, CancellationToken, Task<bool?>>? hasNewerInPerforce, Func<IReadOnlyList<string>, CancellationToken, Task<HashSet<string>?>>? getAlwaysWritablePaths, Func<IReadOnlyList<string>, int, CancellationToken, Task<bool>>? recordInPerforce, PerfTraceScope trace, ILogger logger, CancellationToken cancellationToken)
+		static async Task<LoreTransferResult> TransferFilesAsync(WorkspaceUpdateContext context, ProjectInfo project, DirectoryReference root, LoreWorkspaceSettings settings, LoreCli workspace, LoreSession session, List<string> view, ProgressValue progress, Action beforeWrite, Func<CancellationToken, Task<HashSet<string>?>> getOpenedPaths, Func<IReadOnlyList<string>, CancellationToken, Task<bool?>>? hasNewerInPerforce, Func<IReadOnlyList<string>, CancellationToken, Task<HashSet<string>?>>? getAlwaysWritablePaths, Func<IReadOnlyList<string>, int, CancellationToken, Task<bool>>? recordInPerforce, PerfTraceScope trace, ILogger logger, CancellationToken cancellationToken, Func<long, LoreIndexEntry, CancellationToken, Task<LoreIndexEntry?>>? findHopTarget = null)
 		{
 			LoreIndexEntry? target = session.Target;
 
@@ -1479,6 +1583,19 @@ namespace UnrealGameSync.Lore
 							journal.LoreStarted = false;
 							journal.Save(journalFile);
 
+							// The first refusal: if Perforce has the files at another changelist than Lore's revision, the sync goes through that one first
+							// (back in TransferAsync), rather than deal with the files a few at a time
+							if (attempt == 0 && findHopTarget != null)
+							{
+								LoreIndexEntry? hopTarget = await findHopTarget(instance.RevisionNumber, target.Value, cancellationToken);
+								if (hopTarget != null)
+								{
+									RestoreAttributes();
+									trace.Set("result", "needs_hop");
+									return new LoreTransferResult { Result = WorkspaceUpdateResult.FailedToSync, Reason = "needs_hop", Message = $"Lore refused the sync for local changes; going through CL {hopTarget.Value.Change} first.", FilesChanged = kept.Count > 0, Session = session, HopTo = hopTarget };
+								}
+							}
+
 							// Lore checks for local modifications before writing anything. They're handled as Perforce mode handles the files a sync
 							// would replace:
 							//  * Files open in Perforce are never overwritten, even with -Clobber: Perforce leaves them as they are and schedules a
@@ -1495,8 +1612,16 @@ namespace UnrealGameSync.Lore
 							// The planned ones too, as Lore names only a few files per round: without Perforce's list of open files nothing is added
 							HashSet<string> keepPlanned = (openedPaths == null) ? new HashSet<string>(plannedPaths, StringComparer.OrdinalIgnoreCase) : new HashSet<string>(openedPaths.Concat(kept.Keys.Select(x => x.MakeRelativeTo(root).Replace('\\', '/'))), StringComparer.OrdinalIgnoreCase);
 							HashSet<string> crlfBatchFiles = LoreLineEndings.GetBatchFilesToReset(root, ex.Paths, plannedPaths, keepPlanned);
+							// Batch files Perforce wrote outside UGS (LF, read-only) differ from Lore's CRLF ones whatever revision they're compared with, so
+							// Lore names a few of them per round and the rounds run out: the planned ones are dealt with together. They're small, and
+							// handled like the named ones below (a read-only file that isn't open wasn't edited, and Perforce overwrites it too).
+							List<string> plannedBatchFiles = plannedPaths.Where(x => LoreLineEndings.IsBatchFile(x) && !keepPlanned.Contains(x) && !crlfBatchFiles.Contains(x) && !ex.Paths.Contains(x, StringComparer.OrdinalIgnoreCase)).Where(x => { FileReference f = FileReference.Combine(root, x); return FileReference.Exists(f) && !allWrite && (madeWritable.Contains(f) || addedReadOnly.Contains(f) || IsReadOnly(f)); }).ToList();
+							if (plannedBatchFiles.Count > 0)
+							{
+								logger.LogInformation("Lore: also resetting {Count:N0} planned batch files that are read-only and not open in Perforce, as Lore names only a few files per round.", plannedBatchFiles.Count);
+							}
 							Dictionary<string, LocalChange> changes = new Dictionary<string, LocalChange>(StringComparer.OrdinalIgnoreCase);
-							foreach (string path in ex.Paths.Where(x => !crlfBatchFiles.Contains(x)))
+							foreach (string path in ex.Paths.Concat(plannedBatchFiles).Where(x => !crlfBatchFiles.Contains(x)))
 							{
 								FileReference file = FileReference.Combine(root, path);
 								bool exists = FileReference.Exists(file);
