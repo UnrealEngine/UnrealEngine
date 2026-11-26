@@ -972,6 +972,7 @@ FRecastDebugGeometry MakeGeometry(bool bMarkForbiddenPolys)
 	Link.Direction = 1;
 	Link.ValidEnds = FRecastDebugGeometry::OMLE_Both;
 	Link.bIsGenerated = false;
+	Link.bIsDisabledByGenerator = false;
 	Link.Radius = 10.f;
 	Link.Height = 10.f;
 	Link.Color = FColor::White;

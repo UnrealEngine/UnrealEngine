@@ -164,6 +164,7 @@ namespace UE::Navigation::Rewind
 		OffMeshLink.ValidEnds = static_cast<uint8>((Link.bValidStart ? FRecastDebugGeometry::OMLE_Left : FRecastDebugGeometry::OMLE_None)
 			| (Link.bValidEnd ? FRecastDebugGeometry::OMLE_Right : FRecastDebugGeometry::OMLE_None));
 		OffMeshLink.bIsGenerated = Link.bGenerated;
+		OffMeshLink.bIsDisabledByGenerator = false;
 		// The link snap radius is not recorded; it only sizes the markers of unconnected ends.
 		OffMeshLink.Radius = static_cast<float>(Mesh.AgentRadius);
 		OffMeshLink.Height = static_cast<float>(Mesh.AgentHeight);
