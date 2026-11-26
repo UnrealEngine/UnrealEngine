@@ -1497,7 +1497,6 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 		TransitionsBefore.Reserve(DispatchCommands.Num());
 		TransitionsAfter.Reserve(DispatchCommands.Num());
 		OverlapUAVs.Reserve(DispatchCommands.Num());
-		const FRWBuffer* LastBuffer = nullptr;
 		TSet<const FRWBuffer*> TransitionedBuffers;
 		for (const FMeshComputeDispatchCommand& Cmd : DispatchCommands)
 		{
@@ -1506,31 +1505,19 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 				continue;
 			}
 
-			FRHIUnorderedAccessView* UAV = Cmd.TargetUAV.GetReference();
-
-			// The list is sorted by TargetBuffer, so we can remove duplicates by simply looking at the previous value we've processed.
-			if (LastBuffer == Cmd.TargetBuffer)
+			bool bAlreadyInSet = false;
+			TransitionedBuffers.FindOrAdd(Cmd.TargetBuffer, &bAlreadyInSet);
+			if (bAlreadyInSet)
 			{
-				// This UAV is used by more than one dispatch, so tell the RHI it's OK to overlap the dispatches, because
-				// we're updating disjoint regions.
-				if (OverlapUAVs.Num() == 0 || OverlapUAVs.Last() != UAV)
-				{
-					OverlapUAVs.Add(UAV);
-				}
 				continue;
 			}
 
-			LastBuffer = Cmd.TargetBuffer;
+			FRHIUnorderedAccessView* UAV = Cmd.TargetUAV.GetReference();
 
-			// In case different shaders use different TargetBuffer we want to add transition only once
-			bool bAlreadyInSet = false;
-			TransitionedBuffers.FindOrAdd(LastBuffer, &bAlreadyInSet);
-			if (!bAlreadyInSet)
-			{
-				// Looks like the resource can get here in either UAVCompute or SRVMask mode, so we'll have to use Unknown until we can have better tracking.
-				TransitionsBefore.Add(FRHITransitionInfo(UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-				TransitionsAfter.Add(FRHITransitionInfo(UAV, ERHIAccess::UAVCompute, ERHIAccess::SRVMask));
-			}
+			// Looks like the resource can get here in either UAVCompute or SRVMask mode, so we'll have to use Unknown until we can have better tracking.
+			TransitionsBefore.Add(FRHITransitionInfo(UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+			TransitionsAfter.Add(FRHITransitionInfo(UAV, ERHIAccess::UAVCompute, ERHIAccess::SRVMask));
+			OverlapUAVs.Add(UAV);
 		}
 
 		{
