@@ -1,0 +1,48 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "InstancedActorsScriptingTestTypes.h"
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "UObject/ConstructorHelpers.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsScriptingTestTypes)
+
+AInstancedActorsScriptingTestMeshActor::AInstancedActorsScriptingTestMeshActor(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	// the engine cube, so no test asset has to be checked in
+	MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	SetRootComponent(MeshComponent);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (CubeMesh.Succeeded())
+	{
+		MeshComponent->SetStaticMesh(CubeMesh.Object);
+	}
+}
+
+AInstancedActorsScriptingTestEmptyActor::AInstancedActorsScriptingTestEmptyActor(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+#if WITH_EDITOR
+UInstancedActorsScriptingTestFailingActorFactory::UInstancedActorsScriptingTestFailingActorFactory(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	// only the instance a test registers, armed with its class, takes part in placement
+	bShouldAutoRegister = false;
+}
+
+AActor* UInstancedActorsScriptingTestFailingActorFactory::SpawnActor(UObject* InAsset, ULevel* InLevel, const FTransform& InTransform
+	, const FActorSpawnParameters& InSpawnParams)
+{
+	const int32 SpawnIndex = NumSpawns++;
+	if (SpawnIndex >= FailAfter)
+	{
+		return nullptr;
+	}
+	return Super::SpawnActor(InAsset, InLevel, InTransform, InSpawnParams);
+}
+#endif // WITH_EDITOR

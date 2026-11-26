@@ -26,7 +26,17 @@ namespace UnrealBuildTool.Rules
 					"InstancedActors",
 					"MassCore",
 					"MassEntity",
-					"EditorSubsystem"
+					"EditorSubsystem",
+					"ToolsetCore",
+					"TypedElementFramework",
+					"GameplayTags"
+				}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"AssetTools",
+					"TypedElementRuntime"
 				}
 			);
 		}
