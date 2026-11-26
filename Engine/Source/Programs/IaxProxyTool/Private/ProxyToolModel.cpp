@@ -41,6 +41,30 @@ int32 CountRuleChanges(const Proxy::FProxyRule& Old, const Proxy::FProxyRule& Ne
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+template <typename EffectType>
+static void SetDownloadOnly(Proxy::TProxyOverride<EffectType>& Override)
+{
+	Override.Value.bDownload = true;
+	Override.Value.bUpload = false;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const Proxy::FProxyRule& GetDefaultRule()
+{
+	static const Proxy::FProxyRule DefaultRule = [] ()
+	{
+		Proxy::FProxyRule Rule;
+		SetDownloadOnly(Rule.Lag);
+		SetDownloadOnly(Rule.Stall);
+		SetDownloadOnly(Rule.Bandwidth);
+		SetDownloadOnly(Rule.Corruption);
+		return Rule;
+	}();
+
+	return DefaultRule;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static const Proxy::FProxyRule* FindRule(const TArray<Proxy::FProxyTargetRule>& Rules, const Proxy::FProxyTarget& Target)
 {
 	for (const Proxy::FProxyTargetRule& TargetRule : Rules)
@@ -57,9 +81,8 @@ static const Proxy::FProxyRule* FindRule(const TArray<Proxy::FProxyTargetRule>& 
 ////////////////////////////////////////////////////////////////////////////////
 static const Proxy::FProxyRule& GetRuleOrEmpty(const TArray<Proxy::FProxyTargetRule>& Rules, const Proxy::FProxyTarget& Target)
 {
-	static const Proxy::FProxyRule EmptyRule;
 	const Proxy::FProxyRule* Rule = FindRule(Rules, Target);
-	return Rule ? *Rule : EmptyRule;
+	return Rule ? *Rule : GetDefaultRule();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -119,12 +142,6 @@ namespace RuleText
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-static void AppendDirections(FString& Out, bool bDownload, bool bUpload)
-{
-	Out += FString::Printf(TEXT(",%d,%d"), bDownload ? 1 : 0, bUpload ? 1 : 0);
-}
-
-////////////////////////////////////////////////////////////////////////////////
 template <typename EffectType, typename WriteFunc>
 static void AppendOverride(FString& Out, const Proxy::TProxyOverride<EffectType>& Override, WriteFunc&& WriteValue)
 {
@@ -157,22 +174,18 @@ static FString Write(const Proxy::FProxyTargetRule& TargetRule)
 	AppendOverride(Out, Rule.Lag, [] (FString& Text, const Proxy::FLagEffect& Effect)
 	{
 		Text += FString::Printf(TEXT("%u"), Effect.DelayMs);
-		AppendDirections(Text, Effect.bDownload, Effect.bUpload);
 	});
 	AppendOverride(Out, Rule.Stall, [] (FString& Text, const Proxy::FStallEffect& Effect)
 	{
 		Text += FString::Printf(TEXT("%.9g,%u"), Effect.PercentOfTime, Effect.DurationMs);
-		AppendDirections(Text, Effect.bDownload, Effect.bUpload);
 	});
 	AppendOverride(Out, Rule.Bandwidth, [] (FString& Text, const Proxy::FBandwidthEffect& Effect)
 	{
 		Text += FString::Printf(TEXT("%u"), Effect.KiBPerSecond);
-		AppendDirections(Text, Effect.bDownload, Effect.bUpload);
 	});
 	AppendOverride(Out, Rule.Corruption, [] (FString& Text, const Proxy::FCorruptionEffect& Effect)
 	{
 		Text += FString::Printf(TEXT("%.9g"), Effect.PercentPerSecond);
-		AppendDirections(Text, Effect.bDownload, Effect.bUpload);
 	});
 	AppendOverride(Out, Rule.Block, [] (FString& Text, const Proxy::FBlockEffect& Effect)
 	{
@@ -183,7 +196,7 @@ static FString Write(const Proxy::FProxyTargetRule& TargetRule)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-/** Values must be numbers. The last two are the Download and Upload flags. */
+/** Values must be numbers. */
 template <typename EffectType, typename ReadFunc>
 static bool ReadOverride(const FString& Text, int32 ValueCount, Proxy::TProxyOverride<EffectType>& Out, ReadFunc&& ReadValue)
 {
@@ -249,24 +262,21 @@ static bool Read(const FString& Line, Proxy::FProxyTargetRule& OutRule)
 	}
 
 	Proxy::FProxyRule& Rule = OutRule.Rule;
-	return ReadOverride(Parts[1], 3, Rule.Lag, [] (const TArray<FString>& Values, Proxy::FLagEffect& Effect)
+	return ReadOverride(Parts[1], 1, Rule.Lag, [] (const TArray<FString>& Values, Proxy::FLagEffect& Effect)
 		{
-			return LexTryParseString(Effect.DelayMs, *Values[0]) && ReadFlag(Values[1], Effect.bDownload) && ReadFlag(Values[2], Effect.bUpload);
+			return LexTryParseString(Effect.DelayMs, *Values[0]);
 		})
-		&& ReadOverride(Parts[2], 4, Rule.Stall, [] (const TArray<FString>& Values, Proxy::FStallEffect& Effect)
+		&& ReadOverride(Parts[2], 2, Rule.Stall, [] (const TArray<FString>& Values, Proxy::FStallEffect& Effect)
 		{
-			return LexTryParseString(Effect.PercentOfTime, *Values[0])
-				&& LexTryParseString(Effect.DurationMs, *Values[1])
-				&& ReadFlag(Values[2], Effect.bDownload)
-				&& ReadFlag(Values[3], Effect.bUpload);
+			return LexTryParseString(Effect.PercentOfTime, *Values[0]) && LexTryParseString(Effect.DurationMs, *Values[1]);
 		})
-		&& ReadOverride(Parts[3], 3, Rule.Bandwidth, [] (const TArray<FString>& Values, Proxy::FBandwidthEffect& Effect)
+		&& ReadOverride(Parts[3], 1, Rule.Bandwidth, [] (const TArray<FString>& Values, Proxy::FBandwidthEffect& Effect)
 		{
-			return LexTryParseString(Effect.KiBPerSecond, *Values[0]) && ReadFlag(Values[1], Effect.bDownload) && ReadFlag(Values[2], Effect.bUpload);
+			return LexTryParseString(Effect.KiBPerSecond, *Values[0]);
 		})
-		&& ReadOverride(Parts[4], 3, Rule.Corruption, [] (const TArray<FString>& Values, Proxy::FCorruptionEffect& Effect)
+		&& ReadOverride(Parts[4], 1, Rule.Corruption, [] (const TArray<FString>& Values, Proxy::FCorruptionEffect& Effect)
 		{
-			return LexTryParseString(Effect.PercentPerSecond, *Values[0]) && ReadFlag(Values[1], Effect.bDownload) && ReadFlag(Values[2], Effect.bUpload);
+			return LexTryParseString(Effect.PercentPerSecond, *Values[0]);
 		})
 		&& ReadOverride(Parts[5], 1, Rule.Block, [] (const TArray<FString>& Values, Proxy::FBlockEffect& Effect)
 		{
@@ -323,6 +333,7 @@ void FProxyToolModel::LoadSettings()
 		else if (Key == TEXT("Rule"))
 		{
 			Proxy::FProxyTargetRule TargetRule;
+			TargetRule.Rule = GetDefaultRule();
 			if (!RuleText::Read(Value, TargetRule))
 			{
 				continue;
@@ -475,6 +486,7 @@ Proxy::FProxyRule& FProxyToolModel::EditPendingRule(const Proxy::FProxyTarget& T
 
 	Proxy::FProxyTargetRule& NewRule = PendingRules.AddDefaulted_GetRef();
 	NewRule.Target = Target;
+	NewRule.Rule = GetDefaultRule();
 	return NewRule.Rule;
 }
 
@@ -519,7 +531,7 @@ void FProxyToolModel::Apply()
 	/** Rules that override nothing are dropped so the set does not grow with every target clicked. */
 	PendingRules.RemoveAll([] (const Proxy::FProxyTargetRule& TargetRule)
 	{
-		return TargetRule.Rule == Proxy::FProxyRule();
+		return TargetRule.Rule == GetDefaultRule();
 	});
 
 	AppliedRules = PendingRules;

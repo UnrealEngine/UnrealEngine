@@ -16,6 +16,12 @@ namespace Proxy = UE::IoStore::Proxy;
 int32 CountRuleChanges(const Proxy::FProxyRule& Old, const Proxy::FProxyRule& New);
 
 /**
+ * The rule a new target starts from. The tool applies every effect to download only, so a 100 ms lag makes each
+ * request about 100 ms slower.
+ */
+const Proxy::FProxyRule& GetDefaultRule();
+
+/**
  * Owns the proxy, its listen settings and the rule set. Rule edits stay pending in the
  * model until Apply, which hands the whole set to the proxy at once.
  */

@@ -15,7 +15,6 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
@@ -62,7 +61,6 @@ static constexpr float ResetColumnWidth = 32.0f;
 static const FLinearColor InheritedRowColor(1.0f, 1.0f, 1.0f, 0.5f);
 static constexpr float EffectColumnWidth = 150.0f;
 static constexpr float SettingsColumnWidth = 390.0f;
-static constexpr float DirectionColumnWidth = 95.0f;
 
 ////////////////////////////////////////////////////////////////////////////////
 static const FSlateBrush* GetWhiteBrush()
@@ -673,7 +671,7 @@ Proxy::TProxyOverride<EffectType>& SProxyTool::EditEffect(TEffectMember<EffectTy
 template <typename EffectType>
 void SProxyTool::ResetEffect(TEffectMember<EffectType> Member)
 {
-	Model->EditPendingRule(SelectedTarget).*Member = Proxy::TProxyOverride<EffectType>();
+	Model->EditPendingRule(SelectedTarget).*Member = GetDefaultRule().*Member;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -770,45 +768,6 @@ TSharedRef<SWidget> SProxyTool::MakeNumberField(TEffectMember<EffectType> Member
 
 	NumberFields.Add(NumberBox);
 	return Row;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-template <typename EffectType>
-TSharedRef<SWidget> SProxyTool::MakeDirectionCheckBox(TEffectMember<EffectType> Member, bool EffectType::* Field, const FText& Label)
-{
-	return SNew(SBox)
-		.WidthOverride(DirectionColumnWidth)
-		.VAlign(VAlign_Center)
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				MakeChangeMarker(
-					[this, Member, Field] ()
-					{
-						return GetShownEffect(Member).Value.*Field != GetAppliedShownEffect(Member).Value.*Field;
-					},
-					SNew(SCheckBox)
-					.IsEnabled_Lambda([this, Member] ()
-					{
-						return GetShownEffect(Member).State == Proxy::EProxyOverride::On;
-					})
-					.IsChecked_Lambda([this, Member, Field] ()
-					{
-						return (GetShownEffect(Member).Value.*Field) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-					.OnCheckStateChanged_Lambda([this, Member, Field] (ECheckBoxState NewState)
-					{
-						EditEffect(Member).Value.*Field = (NewState == ECheckBoxState::Checked);
-					})
-					[
-						SNew(STextBlock)
-						.Text(Label)
-					])
-			]
-		];
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -974,32 +933,6 @@ TSharedRef<SWidget> SProxyTool::MakeEffectRow(TEffectMember<EffectType> Member, 
 				Settings
 			]
 		];
-
-	if constexpr (std::is_same_v<EffectType, Proxy::FBlockEffect>)
-	{
-		Row->AddSlot()
-			.AutoWidth()
-			[
-				SNew(SSpacer)
-				.Size(FVector2D(DirectionColumnWidth * 2.0f, 1.0f))
-			];
-	}
-	else
-	{
-		Row->AddSlot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				MakeDirectionCheckBox(Member, &EffectType::bDownload, LOCTEXT("Download", "Download"))
-			];
-
-		Row->AddSlot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				MakeDirectionCheckBox(Member, &EffectType::bUpload, LOCTEXT("Upload", "Upload"))
-			];
-	}
 
 	Row->AddSlot()
 		.FillWidth(1.0f)

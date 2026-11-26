@@ -80,9 +80,6 @@ private:
 	template <typename EffectType, typename FieldType>
 	TSharedRef<SWidget> MakeNumberField(TEffectMember<EffectType> Member, FieldType EffectType::* Field, const FText& Label, FieldType MinValue, FieldType MaxValue);
 
-	template <typename EffectType>
-	TSharedRef<SWidget> MakeDirectionCheckBox(TEffectMember<EffectType> Member, bool EffectType::* Field, const FText& Label);
-
 	TSharedRef<SWidget> MakeBlockModeField();
 
 	bool IsAllTrafficSelected() const;
