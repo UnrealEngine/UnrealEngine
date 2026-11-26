@@ -369,6 +369,8 @@ namespace uba
 					m_session.m_sharedMemory.CloseHandle(m_session.m_logger, pair.second.memoryHandle, pair.second.name.c_str());
 			for (auto& pair : m_shared.activeFiles)
 			{
+				if (pair.second.nameKey == StringKeyZero)
+					continue;
 				if (!m_cancelled && m_gotExitMessage && m_exitCode == 0)
 				{
 					// Scratch files are reclaimed when the process hierarchy's temp directory is returned.
@@ -377,7 +379,7 @@ namespace uba
 						continue;
 					m_session.m_logger.Warning(TC("Process %s still has active file %s that was never closed (refcount %u)"), m_startInfo.GetDescription(), pair.second.name.c_str(), pair.second.refCount);
 				}
-				else
+				else if (IsWindows || !m_runningRemote)
 					DeleteFileW(pair.second.name.c_str());
 			}
 			delete &m_shared;
@@ -1402,15 +1404,24 @@ namespace uba
 	{
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
-		reader.ReadStringKey();
+		u32 closeId = reader.ReadU32();
 		DirTableOffset offset;
+		auto registerWrite = [&]()
+			{
+				OverlayEditScope scope(m_shared.overlay);
+				m_session.AddOverlayFile(offset, scope, fileName);
+				m_shared.movedFiles.erase(fileName.data);
+				m_shared.deletedFiles.erase(fileName.data);
+			};
+		if (!IsWindows && m_runningRemote && closeId)
 		{
-			OverlayEditScope scope(m_shared.overlay);
-			m_session.AddOverlayFile(offset, scope, fileName);
-
-			m_shared.movedFiles.erase(fileName.data);
-			m_shared.deletedFiles.erase(fileName.data); // TODO: Maybe we need to track if a delete existed in case there will be rename while file is open?
+			SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
+			auto it = m_shared.activeFiles.find(closeId);
+			if (it != m_shared.activeFiles.end() && it->second.nameKey != StringKeyZero && !it->second.renamed)
+				registerWrite();
 		}
+		else
+			registerWrite();
 		writer.WriteU32(offset.internal);
 		writer.WriteU64(ToU64(m_session.GetDirectoryTableSize(&m_shared.overlay)));
 		return true;
@@ -1922,7 +1933,7 @@ namespace uba
 
 	bool ProcessImpl::HandleInheritFiles(BinaryReader& reader, BinaryWriter& writer)
 	{
-		SCOPED_FUTEX(m_shared.activeFilesLock, lock);
+		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
 		UnorderedSet<u32> inheritedFiles;
 		while (u32 closeId = reader.ReadU32())
 		{
@@ -2206,7 +2217,14 @@ namespace uba
 		auto findIt = m_shared.writtenFiles.find(fileNameKey);
 		if (findIt == m_shared.writtenFiles.end())
 		{
-			writer.WriteBool(false);
+			auto open = m_shared.openOutputs.find(fileNameKey);
+			writer.WriteBool(open != m_shared.openOutputs.end());
+			if (open != m_shared.openOutputs.end())
+			{
+				writer.WriteString(open->second.backing);
+				writer.Write7BitEncoded(0);
+				writer.Write7BitEncoded(InvalidValue);
+			}
 			return true;
 		}
 

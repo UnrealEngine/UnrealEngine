@@ -98,7 +98,7 @@ namespace uba
 	enum : u8 { AccessFlag_Read = 1, AccessFlag_Write = 2, AccessFlag_MemoryOutput = 4 };
 
 	void Rpc_CreateFileW(const StringView& fileName, const StringKey& fileNameKey, u8 accessFlags, StringBufferBase& outNewName, u64& outSize, u32& outCloseId, bool lock);
-	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey);
+	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey, u32 closeId = 0);
 	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey);
 	bool Rpc_CheckRemapping2(StringBufferBase& outBackedName, StringKey fileNameKey, SharedMemoryHandle* outMemoryHandle = nullptr, u64* outFileSize = nullptr);
 	bool Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable = true);

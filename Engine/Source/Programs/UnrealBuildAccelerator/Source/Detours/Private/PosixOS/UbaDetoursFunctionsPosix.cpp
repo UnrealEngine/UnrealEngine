@@ -232,6 +232,10 @@ FILE* Shared_freopen(const char* funcName, const char* file, const char* mode, F
 
 		if (!res)
 		{
+			int openError = errno;
+			if (prep.closeId)
+				Rpc_UpdateCloseHandle("", prep.closeId, false, "", {}, 0, 0, 0, false, StringKeyZero);
+			errno = openError;
 			DEBUG_LOG_TRUE(funcName, "%s%s (%s) %s -> nullptr (%s)", file, isWriteStr, prep.tempFileName, mode, strerror(errno));
 			return nullptr;
 		}
@@ -256,7 +260,7 @@ FILE* Shared_freopen(const char* funcName, const char* file, const char* mode, F
 		Shared_trackInput(prep);
 		CreateFileTableEntry(fd, prep, false, funcName, prep.tempFileName);
 		if (prep.isWrite)
-			Rpc_RegisterFileForWrite(prep.fileName, prep.fileNameKey);
+			Rpc_RegisterFileForWrite(prep.fileName, prep.fileNameKey, prep.closeId);
 
 		return res;
 	}

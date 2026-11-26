@@ -755,6 +755,12 @@ namespace uba
 					return true;
 				}
 			}
+			auto open = shared.openOutputs.find(fileNameKey);
+			if (open != shared.openOutputs.end())
+			{
+				out.fileName.Append(open->second.backing);
+				return true;
+			}
 			lock.Leave();
 			
 			// It could be that files have moved that are not written, then we just find the source
@@ -1041,6 +1047,8 @@ namespace uba
 			{
 				StorageStatsScope storageStatsScope(process.m_storageStats);
 				WrittenFile& file = it->second;
+				if (!IsWindows && shared.openOutputs.find(file.key) != shared.openOutputs.end())
+					return;
 
 				if (!ShouldSend(process, file.name))
 				{
@@ -1108,17 +1116,19 @@ namespace uba
 	bool SessionClient::DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg)
 	{
 		// TODO: Deleting output files should also delete them on disk (for now they will leak until process shutdown)
-		RemoveWrittenFile(msg.process, msg.fileNameKey);
-
 		auto& shared = msg.process.m_shared;
 		auto& overlay = shared.overlay;
-
-		if (msg.closeId != 0)
+		SCOPED_FUTEX(shared.writtenFilesLock, lock);
+		if constexpr (!IsWindows)
 		{
-			UBA_ASSERTF(false, TC("This has not been tested properly"));
-			SCOPED_FUTEX(shared.activeFilesLock, lock);
-			shared.activeFiles.erase(msg.closeId);
+			if (shared.openOutputs.erase(msg.fileNameKey))
+				for (auto& [id, file] : shared.activeFiles)
+					if (file.nameKey == msg.fileNameKey)
+						file.nameKey = StringKeyZero;
 		}
+		else if (msg.closeId)
+			shared.activeFiles.erase(msg.closeId);
+		RemoveWrittenFileNoLock(msg.process, msg.fileNameKey);
 
 		{
 			OverlayEditScope scope(overlay);
@@ -1159,7 +1169,62 @@ namespace uba
 
 		SCOPED_FUTEX(shared.writtenFilesLock, writtenFilesLock);
 		auto findIt = writtenFiles.find(msg.fromKey);
-		if (findIt != writtenFiles.end())
+		auto open = shared.openOutputs.find(msg.fromKey);
+		bool movedWritten = findIt != writtenFiles.end();
+		bool movedOpen = open != shared.openOutputs.end();
+		if (!IsWindows && !toName.StartsWith(m_tempPath) && (movedOpen || movedWritten))
+		{
+			StringView backing = movedOpen ? open->second.backing : findIt->second.backedName;
+			if (backing.StartsWith(m_tempPath))
+			{
+				// Keep the inode after the process temp directory is reclaimed. Existing opens still use the old path.
+				StringBuffer<> permanent(m_sessionOutputDir);
+				Guid guid;
+				if (!CreateGuid(guid))
+					return m_logger.Error(TC("Failed to generate output backing name for %s"), toName.data);
+				permanent.Append(GuidToString(guid).data);
+				if (!CreateHardLinkW(permanent.data, backing.data))
+				{
+					out.errorCode = GetLastError();
+					out.directoryTableSize = GetDirectoryTableSize(&overlay);
+					return true;
+				}
+				if (movedOpen)
+					open->second.backing = permanent.data;
+				if (movedWritten)
+					findIt->second.backedName = permanent.data;
+			}
+		}
+		if constexpr (!IsWindows)
+		{
+			bool differentKey = msg.fromKey != msg.toKey;
+			bool replacedOpen = differentKey && shared.openOutputs.contains(msg.toKey);
+			if (differentKey && movedOpen)
+			{
+				auto output = std::move(open->second);
+				shared.openOutputs.erase(open);
+				shared.openOutputs[msg.toKey] = std::move(output);
+			}
+			else if (replacedOpen)
+				shared.openOutputs.erase(msg.toKey);
+			if (movedOpen || replacedOpen)
+			{
+				for (auto& [id, file] : shared.activeFiles)
+				{
+					if (file.nameKey == msg.fromKey)
+					{
+						file.nameKey = msg.toKey;
+						file.name = toName.data;
+						file.renamed = true;
+					}
+					else if (file.nameKey == msg.toKey)
+						file.nameKey = StringKeyZero;
+				}
+			}
+		}
+		if (!IsWindows && !movedWritten)
+			RemoveWrittenFileNoLock(process, msg.toKey);
+		if (movedWritten)
 		{
 			UBA_ASSERT(msg.toKey != StringKeyZero);
 			auto temp = std::move(findIt->second);
@@ -1171,7 +1236,7 @@ namespace uba
 			toFile.name = toName.ToString();
 			// In remote mode rename is overlay-only (no disk rename), so backedName must stay pointing at the staged-output file.
 			// Exception: when the virtual name leaves session-temp but backing still lives there, kernel-rename the backing to m_sessionOutputDir before tree exit wipes it.
-			if (!toFile.memoryHandle.IsValid() && !toFile.backedName.empty() && StringView(toFile.backedName).StartsWith(m_tempPath) && !toName.StartsWith(m_tempPath))
+			if (IsWindows && !toFile.memoryHandle.IsValid() && !toFile.backedName.empty() && StringView(toFile.backedName).StartsWith(m_tempPath) && !toName.StartsWith(m_tempPath))
 			{
 				StringBuffer<> newBacked;
 				newBacked.Append(m_sessionOutputDir).Append(KeyToString(msg.toKey));
@@ -1180,13 +1245,19 @@ namespace uba
 				else
 					m_logger.Warning(TC("MoveFile: failed to migrate backing %s -> %s for %s (errno=%d) — SendFile may fail"), toFile.backedName.c_str(), newBacked.data, toName.data, errno);
 			}
-
-			writtenFilesLock.Leave();
-
+		}
+		if (movedOpen || movedWritten)
+		{
 			// Atomic-write pattern (lld / gcc_solink / Python tempfile): erase any pending delete/move for dest, else producer exit double-sends DeleteFile(dest) + writtenFile.
 			SCOPED_WRITE_LOCK(overlay.lock, oLock);
 			shared.deletedFiles.erase(toName.data);
 			shared.movedFiles.erase(toName.data);
+			if (!IsWindows && msg.fromKey != msg.toKey && !fromName.StartsWith(m_tempPath))
+			{
+				ParseDirectoryTable();
+				if (m_directoryTable.EntryExists(msg.fromKey, fromName, false) != DirectoryTable::Exists_No)
+					shared.deletedFiles.emplace(fromName.data);
+			}
 		}
 #if UBA_SUPPORT_SYMLINKS
 		else if (IsSymlink(msg.fileAttributes))
@@ -1202,10 +1273,9 @@ namespace uba
 #endif
 		else if (!fromName.StartsWith(m_tempPath) || !toName.StartsWith(m_tempPath))
 		{
+			if constexpr (IsWindows)
+				RemoveWrittenFileNoLock(process, msg.toKey);
 			writtenFilesLock.Leave();
-			// The moved input replaces any output at the destination, including its read backing and pending upload.
-			RemoveWrittenFile(process, msg.toKey);
-
 			SCOPED_WRITE_LOCK(overlay.lock, oLock);
 
 			// Extend a previous move if one targeted fromName.
@@ -1228,8 +1298,6 @@ namespace uba
 			}
 			shared.deletedFiles.erase(toName.data);
 		}
-
-		writtenFilesLock.Leave();
 
 		// Carry symlink target through rename: dest stays S_IFLNK with same content.
 		{
@@ -3402,7 +3470,15 @@ namespace uba
 		bool success = SendFileSystemOperations(process);
 		SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
 		success = success && SendFiles(process);
-		process.m_shared.writtenFiles.clear();
+		auto& shared = process.m_shared;
+		if (shared.openOutputs.empty())
+			shared.writtenFiles.clear();
+		else
+			for (auto it = shared.writtenFiles.begin(); it != shared.writtenFiles.end();)
+				if (shared.openOutputs.find(it->first) == shared.openOutputs.end())
+					it = shared.writtenFiles.erase(it);
+				else
+					++it;
 		return success;
 	}
 

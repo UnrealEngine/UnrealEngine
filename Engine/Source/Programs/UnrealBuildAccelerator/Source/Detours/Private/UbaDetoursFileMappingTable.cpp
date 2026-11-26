@@ -128,22 +128,24 @@ namespace uba
 		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 	}
 
-	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey)
+	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey, u32 closeId)
 	{
 		RPC_MESSAGE(RegisterFileForWrite, registerCreateWrite)
 		writer.WriteString(fileName);
-		writer.WriteStringKey(fileNameKey);
+		writer.WriteU32(closeId);
 		BinaryReader reader = writer.Flush();
-		DirTableOffset offset = {reader.ReadU32() | OverlayTableFlag};
+		DirTableOffset offset = {reader.ReadU32()};
 		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 		pcs.Leave();
 		DEBUG_LOG_PIPE(L"RegisterFileForWrite", L"(%ls)", fileName.data);
 		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 
+		if (!IsValidEntry(offset))
+			return;
 		SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
 		auto it = g_mappedFileTable.m_lookup.find(fileNameKey);
 		UBA_ASSERT(it != g_mappedFileTable.m_lookup.end());
-		it->second.lastSeenTableOffset = offset;
+		it->second.lastSeenTableOffset = {offset.internal | OverlayTableFlag};
 	}
 
 	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey)

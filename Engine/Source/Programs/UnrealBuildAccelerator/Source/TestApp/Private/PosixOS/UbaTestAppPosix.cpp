@@ -2150,6 +2150,16 @@ static int VRunVerb(const char* arg)
 
 int main(int argc, char* argv[])
 {
+	if (argc == 2 && !strcmp(argv[1], "-replaceOpenOutput"))
+	{
+		int old = open("replacement", O_CREAT | O_TRUNC | O_WRONLY, 0644);
+		CHECK_TRUE(old >= 0 && unlink("replacement") == 0);
+		int replacement = open("replacement", O_CREAT | O_EXCL | O_WRONLY, 0644);
+		CHECK_TRUE(replacement >= 0 && write(replacement, "new", 3) == 3 && close(replacement) == 0);
+		CHECK_TRUE(rename("replacement", "moved") == 0);
+		CHECK_TRUE(write(old, "old", 3) == 3 && close(old) == 0);
+		return 0;
+	}
 	#if PLATFORM_LINUX
 	if (argc == 4 && !strcmp(argv[1], "-vfsBounds"))
 		return TestVfsBounds(atoi(argv[2]), argv[3]);

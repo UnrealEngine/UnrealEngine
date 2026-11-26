@@ -2654,8 +2654,9 @@ namespace uba
 	bool Session::ProcessCancelled(ProcessImpl& process)
 	{
 		auto& shared = process.m_shared;
-		SCOPED_FUTEX(shared.activeFilesLock, lock);
+		SCOPED_FUTEX(shared.writtenFilesLock, lock);
 		auto closeIds(std::move(shared.activeFiles));
+		shared.openOutputs.clear();
 		lock.Leave();
 
 		CloseFileResponse out;
@@ -3270,33 +3271,46 @@ namespace uba
 			}
 		}
 
+		u32 wantsOnCloseId = m_wantsOnCloseIdCounter++;
+		SCOPED_FUTEX(shared.writtenFilesLock, lock);
 		if (memoryOutputHandle.IsValid())
 		{
 			out.fileName.Append(WrittenMemoryHandleChar).AppendBase62(memoryOutputHandle.ToU64());
 		}
 		else if (m_runningRemote)
 		{
-			SCOPED_FUTEX_READ(shared.writtenFilesLock, writtenLock);
-			auto wfIt = shared.writtenFiles.find(fileNameKey);
-			if (wfIt != shared.writtenFiles.end() && !wfIt->second.backedName.empty())
+			auto open = shared.openOutputs.end();
+			if constexpr (!IsWindows)
 			{
-				out.fileName.Append(wfIt->second.backedName);
+				// This selects the inode for the open. An overlapping unlink can detach it
+				// before the process opens the private backing, just as it can after.
+				open = shared.openOutputs.try_emplace(fileNameKey).first;
+				++open->second.writers;
 			}
+			if (open != shared.openOutputs.end() && !open->second.backing.empty())
+				out.fileName.Append(open->second.backing);
 			else
 			{
-				if (fileName.StartsWith(shared.m_tempPath))
+				auto wf = shared.writtenFiles.find(fileNameKey);
+				if (wf != shared.writtenFiles.end() && !wf->second.backedName.empty())
+					out.fileName.Append(wf->second.backedName);
+				else if (fileName.StartsWith(shared.m_tempPath) && (IsWindows || !process.m_startInfo.rules->KeepTempOutputFile(fileName)))
 				{
-					// We need to create fake names because the file could be under a sub directory under temp and we don't create dirs
-					out.fileName.Append(shared.m_tempPath).Append(KeyToString(fileNameKey));
+					out.fileName.Append(shared.m_tempPath);
+					if constexpr (IsWindows)
+						out.fileName.Append(KeyToString(fileNameKey));
+					else
+						out.fileName.AppendValue(wantsOnCloseId);
 				}
 				else
 				{
-					// It might be that the file we are opening for write exists in output already
-					// but we can't overwrite since the output files are used as cas storage for UbaStorageClient.. so always create new
+					// A replacement needs its own backing even while the unlinked inode is open.
 					Guid g;
 					CreateGuid(g);
 					out.fileName.Append(m_sessionOutputDir).Append(GuidToString(g).data);
 				}
+				if (open != shared.openOutputs.end())
+					open->second.backing = out.fileName.data;
 			}
 		}
 		else
@@ -3304,10 +3318,7 @@ namespace uba
 			out.fileName.Append(fileName);
 		}
 
-		u32 wantsOnCloseId = m_wantsOnCloseIdCounter++;
-
 		UBA_ASSERT(fileNameKey != StringKeyZero);
-		SCOPED_FUTEX(shared.activeFilesLock, lock);
 		out.closeId = wantsOnCloseId;
 		auto insres = shared.activeFiles.try_emplace(wantsOnCloseId);
 		if (!insres.second)
@@ -3443,27 +3454,15 @@ namespace uba
 		return true;
 	}
 
-	void Session::RemoveWrittenFile(ProcessImpl& process, const StringKey& fileKey)
+	void Session::RemoveWrittenFileNoLock(ProcessImpl& process, const StringKey& fileKey)
 	{
-		SCOPED_FUTEX(process.m_shared.writtenFilesLock, writtenLock);
-		auto& writtenFiles = process.m_shared.writtenFiles;
-		auto findIt = writtenFiles.find(fileKey);
-		if (findIt == writtenFiles.end())
+		auto& written = process.m_shared.writtenFiles;
+		auto it = written.find(fileKey);
+		if (it == written.end())
 			return;
-
-		SharedMemoryHandle h = findIt->second.memoryHandle;
-		TString name = findIt->second.name;
-		writtenFiles.erase(findIt);
-		writtenLock.Leave();
-
-		if (!h.IsValid())
-			return;
-
-		#if UBA_DEBUG_TRACK_MAPPING
-		m_debugLogger->Info(TC("Removed %s with handle 0x%llx"), name.c_str(), h.ToU64());
-		#endif
-
-		m_sharedMemory.CloseHandle(process.m_session.GetLogger(), h, name.c_str());
+		if (it->second.memoryHandle.IsValid())
+			m_sharedMemory.CloseHandle(m_logger, it->second.memoryHandle, it->second.name.c_str());
+		written.erase(it);
 	}
 
 	bool Session::CloseFile(CloseFileResponse& out, const CloseFileMessage& msg)
@@ -3472,18 +3471,33 @@ namespace uba
 		auto& process = msg.process;
 		auto& shared = process.m_shared;
 
-		SCOPED_FUTEX(shared.activeFilesLock, lock);
+		SCOPED_FUTEX(shared.writtenFilesLock, lock);
 		auto findIt = shared.activeFiles.find(msg.closeId);
 		if (findIt == shared.activeFiles.end())
 			return process.m_cancelled ? false : m_logger.Error(TC("This should not happen. Got unknown closeId %u - %s"), msg.closeId, msg.fileName.data);
 		if (--findIt->second.refCount)
 			return true;
-		ActiveFile activeFile = findIt->second;
+		ActiveFile activeFile = std::move(findIt->second);
 		shared.activeFiles.erase(findIt);
-		lock.Leave();
+		TString openBacking;
+		if (!IsWindows && m_runningRemote && activeFile.nameKey != StringKeyZero)
+		{
+			auto open = shared.openOutputs.find(activeFile.nameKey);
+			UBA_ASSERT(open != shared.openOutputs.end());
+			if (--open->second.writers == 0)
+			{
+				openBacking = std::move(open->second.backing);
+				shared.openOutputs.erase(open);
+			}
+			else
+				openBacking = open->second.backing;
+		}
 
-		if (!msg.success)
+		if (!msg.success || activeFile.nameKey == StringKeyZero)
+		{
+			out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
 			return true;
+		}
 
 		u64 fileSize = msg.fileSize;
 		u64 lastWriteTime = msg.lastWriteTime;
@@ -3495,7 +3509,7 @@ namespace uba
 		// open→unlink→close pattern (GNU tac mkstemp+unlink): an entry in deletedFiles here means unlink fired AFTER our open.
 		// Treat the close as a delete — skip writtenFile registration, let the trailing overlay branch record the delete.
 		bool unlinkedWhileOpen = false;
-		if (!msg.deleteOnClose && msg.newName.IsEmpty())
+		if ((IsWindows || !m_runningRemote) && !msg.deleteOnClose && msg.newName.IsEmpty())
 		{
 			OverlayEditScope scope(shared.overlay);
 			auto delIt = shared.deletedFiles.find(activeFile.name.c_str());
@@ -3508,13 +3522,13 @@ namespace uba
 
 		if (msg.deleteOnClose || unlinkedWhileOpen)
 		{
-			RemoveWrittenFile(process, activeFile.nameKey);
+			RemoveWrittenFileNoLock(process, activeFile.nameKey);
 		}
 		else
 		{
 			StringKey key = activeFile.nameKey;
 			StringView name = activeFile.name;
-			StringView msgName = msg.fileName;
+			StringView msgName = openBacking.empty() ? StringView(msg.fileName) : StringView(openBacking);
 			if (!msg.newName.IsEmpty())
 			{
 				UBA_ASSERT(!msg.deleteOnClose);
@@ -3526,7 +3540,6 @@ namespace uba
 			UBA_ASSERT(key != StringKeyZero);
 			auto& writtenFiles = shared.writtenFiles;
 
-			SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
 			auto insres = writtenFiles.try_emplace(key);
 			WrittenFile& writtenFile = insres.first->second;
 
@@ -3717,7 +3730,7 @@ namespace uba
 		else
 		{
 			OverlayEditScope scope(shared.overlay);
-			RegisterOverlayCreateOrWrite(scope, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes, {}, &out.dirTableOffset);
+			RegisterOverlayCreateOrWrite(scope, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes, {}, activeFile.renamed ? nullptr : &out.dirTableOffset);
 			//TraceWrittenFile(process.m_id, activeFile.name, fileSize);
 		}
 
@@ -3735,7 +3748,7 @@ namespace uba
 		if (msg.closeId != 0)
 		{
 			UBA_ASSERTF(false, TC("Deleting a file that has closeId %u. Should be closed first (%s)"), msg.closeId, msg.fileName.data);
-			SCOPED_FUTEX(shared.activeFilesLock, lock);
+			SCOPED_FUTEX(shared.writtenFilesLock, lock);
 			shared.activeFiles.erase(msg.closeId);
 		}
 
@@ -3759,7 +3772,6 @@ namespace uba
 			}
 		}
 
-		RemoveWrittenFile(msg.process, msg.fileNameKey);
 
 		// A memory output can replace a file that is still on disk.
 		out.result = uba::DeleteFileW(msg.fileName.data) || !mustExistOnDisk;

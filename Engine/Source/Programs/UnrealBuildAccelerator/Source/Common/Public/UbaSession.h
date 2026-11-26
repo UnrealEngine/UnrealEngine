@@ -220,7 +220,7 @@ namespace uba
 
 		static constexpr CasKey CasKeyIsDirectory = { ~u64(0), ~u64(0), ~u32(0) };
 
-		void RemoveWrittenFile(ProcessImpl& process, const StringKey& fileKey);
+		void RemoveWrittenFileNoLock(ProcessImpl& process, const StringKey& fileKey);
 		struct WrittenFilePrework;
 		bool WriteFileToDisk(ProcessImpl& process, WrittenFile& file, WrittenFilePrework* prework);
 		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize, StringBufferBase* outWriteMode);
@@ -691,6 +691,7 @@ namespace uba
 		TString name;
 		StringKey nameKey;
 		u32 refCount = 0;
+		bool renamed = false;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

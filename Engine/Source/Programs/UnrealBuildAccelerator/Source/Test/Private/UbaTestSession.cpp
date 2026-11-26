@@ -791,6 +791,25 @@ namespace uba
 			});
 	}
 
+	#if !PLATFORM_WINDOWS
+	UBA_TEST_LOCAL_AND_REMOTE(Session, ReplaceOpenOutput)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		StringBuffer<> source(workingDir);
+		source.Append(TCV("replacement"));
+		FileAccessor previous(logger, source.data);
+		CHECK_TRUE(previous.CreateWrite() && previous.Close());
+		CHECK_TRUE(session.RegisterNewFile(source.data));
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, TC("-replaceOpenOutput")));
+		CHECK_TRUE(!FileExists(logger, source.data));
+		StringBuffer<> destination(workingDir);
+		destination.Append(TCV("moved"));
+		FileAccessor file(logger, destination.data);
+		CHECK_TRUE(file.OpenMemoryRead());
+		CHECK_TRUE(file.GetSize() == 3 && memcmp(file.GetData(), "new", 3) == 0);
+		return true;
+	}
+	#endif
+
 	bool RunCompressedIntermediateFileRead(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
 	{
 		Vector<u8> content(300 * 1024 + 123); // Not a page multiple

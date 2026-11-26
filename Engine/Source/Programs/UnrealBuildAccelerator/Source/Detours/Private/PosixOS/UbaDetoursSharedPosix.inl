@@ -358,6 +358,9 @@ namespace uba
 		u32 lastDesiredAccess = info.lastDesiredAccess; (void)lastDesiredAccess;
 		if (insres.second || info.recursiveCall)
 		{
+			info.recursiveCall = false;
+			info.isFileMap = false;
+			info.trueFileMapHandle = {};
 			info.lastSeenTableOffset = prep.entryInfo.dirTableOffset;
 			info.originalName = g_memoryBlock.Strdup(prep.fileName).data;
 			info.name = info.originalName;
@@ -484,9 +487,8 @@ namespace uba
 
 		const char* tempFileName = realFileName;
 		if (tempFileName[0] == '#')
-			tempFileName = prep.fileName.data;
-		else
-			tempFileName = info.name;
+			tempFileName = info.originalName;
+
 
 		prep.trueFlags = flags;
 		int trueMode = mode;
@@ -607,7 +609,7 @@ namespace uba
 		//       `findAllFilesUnder.func1` when its filepath.Walk callback
 		//       gets nil-info for a path the dirtable says doesn't exist.
 		if (prep.isWrite || ((prep.trueFlags & O_CREAT) && !prep.fileExists))
-			Rpc_RegisterFileForWrite(prep.fileName, prep.fileNameKey);
+			Rpc_RegisterFileForWrite(prep.fileName, prep.fileNameKey, prep.closeId);
 	}
 
 	// Shared post-NoDetourFallback helper — when a path falls outside UBA's
@@ -774,7 +776,15 @@ namespace uba
 
 			DEBUG_LOG_TRUE(funcName, "%s%s (%s) %s %i -> %i", file, isWriteStr, prep.tempFileName, OpenFlagsToString(prep.trueFlags).data, prep.trueMode, fd);
 			if (fd == -1)
+			{
+				if (prep.closeId)
+				{
+					int openError = error;
+					Rpc_UpdateCloseHandle("", prep.closeId, false, "", {}, 0, 0, 0, false, StringKeyZero);
+					error = openError;
+				}
 				return fd;
+			}
 
 			Shared_postOpenSuccess(fd, prep, registerFd);
 			return fd;
@@ -794,6 +804,20 @@ namespace uba
 			{
 				CreateFileTableEntry(fd, prep, prep.isDirectoryEntry, funcName, prep.tempFileName);
 			}, isDirStream);
+	}
+
+	// Open outputs have no final size in the overlay. Use only the backing selected for this generation.
+	inline bool GetOpenOutputBacking(StringBufferBase& backing, StringKey key, DirTableOffset offset)
+	{
+		SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
+		auto it = g_mappedFileTable.m_lookup.find(key);
+		if (it != g_mappedFileTable.m_lookup.end() && it->second.lastSeenTableOffset.internal == offset.internal && (it->second.lastDesiredAccess & AccessFlag_Write) && !it->second.recursiveCall && it->second.name && IsAbsolutePath(it->second.name))
+		{
+			backing.Append(it->second.name);
+			return true;
+		}
+		lock.Leave();
+		return Rpc_CheckRemapping2(backing, key) && IsAbsolutePath(backing.data);
 	}
 
 	template<typename True_stat>
@@ -888,6 +912,16 @@ namespace uba
 		// InvalidValue ⇒ a writer fd is open; Sqlite fileHasMoved compares stat(path).st_ino to fstat(fd).st_ino — copy the full kernel attr so they agree.
 		if (res == 0 && attr->st_size == (off_t)InvalidValue)
 		{
+			if (g_runningRemote)
+			{
+				DirectoryTableEntryInformation info;
+				StringKey key = ToFilenameKey(fixedFile);
+				StringBuffer<> backing;
+				if (Rpc_GetEntryInformation(info, key, fixedFile, false, followSymlink, nullptr, &key) && GetOpenOutputBacking(backing, key, info.dirTableOffset))
+					return trueStat(backing.data, attr);
+				attr->st_size = 0;
+				return 0;
+			}
 			bool fellBackToFd = false;
 			{
 				SCOPED_READ_LOCK(g_fileHandlesLock, fhLock);
@@ -1226,8 +1260,19 @@ namespace uba
 		// followSymlink=false: keep S_IFLNK + content so host's MoveFile records dest as symlink.
 		DirectoryTableEntryInformation info;
 		StringBuffer<MaxPath> symlinkContent;
-		if (!Rpc_GetEntryInformation(info, oldKey, fixedOldPath, false, false))
+		bool found = Rpc_GetEntryInformation(info, oldKey, fixedOldPath, false, false);
+		if (!found && g_runningRemote && CanDetour2(fixedOldPath))
 		{
+			Rpc_UpdateTables();
+			found = Rpc_GetEntryInformation(info, oldKey, fixedOldPath, false, false);
+		}
+		if (!found)
+		{
+			if (g_runningRemote && CanDetour2(fixedOldPath))
+			{
+				error = ENOENT;
+				return -1;
+			}
 			DEBUG_LOG_DETOURED(func, "(DIRTABLE miss) from %s to %s — falling through with default attrs", fixedOldPath.data, fixedNewPath.data);
 			info.size = 0;
 			info.lastWrite = 0;
@@ -1242,8 +1287,11 @@ namespace uba
 		}
 		#endif
 
-		// TODO: This might be really slow but it seems you can rename files on linux while they are open and they won't be properly renamed until closed
-		// We could check if info.size == InvalidValue, this way we know if it is open
+		if (g_runningRemote && fixedOldPath.Equals(fixedNewPath, false))
+			return 0;
+
+		// Remote renames go through the session, which tracks writers across the whole process tree.
+		if (!g_runningRemote)
 		{
 			SCOPED_READ_LOCK(g_fileHandlesLock, lock);
 			for (auto& kv : g_fileHandles)
@@ -1277,15 +1325,6 @@ namespace uba
 						fi.lastDesiredAccess = 0;
 					}
 
-					bool wasTempFile = fixedNewPath.StartsWith(g_systemTemp.data);
-					if (g_runningRemote && !wasTempFile)
-					{
-						// TODO: We need to make sure this actually worked
-						error = 0;
-						DEBUG_LOG_DETOURED(func, "IS_OPEN (%i) (from %s to %s) -> 0", kv.first, fixedOldPath.data, fixedNewPath.data);
-						return 0;
-					}
-
 					// Staged: kernel has the file at fi.name (hash-named), not at virtual src.
 					// Virtual rename already recorded; Shared_close finalizes under dst. Skip trueRename.
 					// (rustc archive-build: open O_EXCL temp → write → rename WHILE OPEN → close.)
@@ -1296,9 +1335,7 @@ namespace uba
 						return 0;
 					}
 
-					bool isTempFile = fixedOldPath.StartsWith(g_systemTemp.data);
-					UBA_ASSERTF(wasTempFile == isTempFile, "File changing from temp to not or vice versa not implemented");
-					(void)isTempFile; // UBA_ASSERTF may compile out (non-debug stub build)
+					UBA_ASSERTF(fixedNewPath.StartsWith(g_systemTemp.data) == fixedOldPath.StartsWith(g_systemTemp.data), "File changing from temp to not or vice versa not implemented");
 
 					int res = trueRename(fixedOldPath.data, fixedNewPath.data);
 					DEBUG_LOG_DETOURED(func, "IS_OPEN (%i) (from %s to %s) -> %i", kv.first, fixedOldPath.data, fixedNewPath.data, res);
@@ -1353,34 +1390,12 @@ namespace uba
 
 		g_directoryTable->ParseDirectoryTable(directoryTableSize);
 
-		// Copy oldKey's backed name into newKey so same-process read of newpath sees the renamed
-		// bytes. Repro: Python NamedTemporaryFile + os.replace — stale info.name → empty .pyc.
-		if (g_runningRemote)
+		if (result && g_runningRemote)
 		{
-			SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, ftLock);
-			auto fromIt = g_mappedFileTable.m_lookup.find(oldKey);
-			if (fromIt != g_mappedFileTable.m_lookup.end())
-			{
-				FileInfo& fromInfo = fromIt->second;
-				auto insres = g_mappedFileTable.m_lookup.try_emplace(newKey);
-				FileInfo& toInfo = insres.first->second;
-				if (insres.second)
-				{
-					toInfo.fileNameKey = newKey;
-					toInfo.originalName = g_mappedFileTable.m_memoryBlock.Strdup(fixedNewPath).data;
-				}
-				toInfo.name = fromInfo.name;
-				toInfo.size = fromInfo.size;
-				toInfo.lastDesiredAccess = 0;
-				fromInfo.lastDesiredAccess = 0;
-			}
-			else
-			{
-				// Old untracked locally — fall back to SetDeleted-pair behavior.
-				auto it = g_mappedFileTable.m_lookup.find(newKey);
-				if (it != g_mappedFileTable.m_lookup.end())
-					it->second.lastDesiredAccess = 0;
-			}
+			SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
+			auto it = g_mappedFileTable.m_lookup.find(newKey);
+			if (it != g_mappedFileTable.m_lookup.end())
+				it->second.recursiveCall = true;
 		}
 
 		int res = result ? 0 : -1;
@@ -2209,8 +2224,14 @@ namespace uba
 		DevirtualizePath(fixedFile);
 		StringKey key = ToFilenameKey(fixedFile);
 		DirectoryTableEntryInformation info;
-		if (Rpc_GetEntryInformation(info, key, fixedFile, false, (flags & AT_SYMLINK_NOFOLLOW) == 0))
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false, (flags & AT_SYMLINK_NOFOLLOW) == 0, nullptr, &key))
 		{
+			if (g_runningRemote && info.size == InvalidValue)
+			{
+				StringBuffer<> backing;
+				if (GetOpenOutputBacking(backing, key, info.dirTableOffset))
+					return Real_statx(errno, AT_FDCWD, backing.data, flags, mask, sxOut);
+			}
 			SharedStatxFromEntry(sxOut, info);
 			DEBUG_LOG_DETOURED(funcName, "%s (-> %s size=%llu attr=0x%x) -> 0 (synthesized)",
 				path, fixedFile.data,
@@ -2245,8 +2266,14 @@ namespace uba
 
 		StringKey key = ToFilenameKey(fixedFile);
 		DirectoryTableEntryInformation info;
-		if (Rpc_GetEntryInformation(info, key, fixedFile, false, followSymlink))
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false, followSymlink, nullptr, &key))
 		{
+			if (g_runningRemote && info.size == InvalidValue)
+			{
+				StringBuffer<> backing;
+				if (GetOpenOutputBacking(backing, key, info.dirTableOffset))
+					return Real_fstatat(errno, AT_FDCWD, backing.data, sbOut, flags);
+			}
 			SynthStatFromEntry(sbOut, info);
 			DEBUG_LOG_DETOURED(funcName, "%s (-> %s size=%llu attr=0x%x) -> 0 (synthesized)",
 				path, fixedFile.data,

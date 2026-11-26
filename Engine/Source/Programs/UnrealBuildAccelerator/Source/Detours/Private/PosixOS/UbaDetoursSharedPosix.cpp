@@ -513,7 +513,7 @@ namespace uba
 		fo->createMode = u32(prep.trueMode);
 		if (prep.closeId)
 		{
-			fo->closeName = prep.fileInfo->name;
+			fo->closeName = g_runningRemote ? prep.tempFileName : prep.fileInfo->name;
 			fo->closeIsFileMap = prep.fileInfo->isFileMap;
 			fo->closeMapping = prep.fileInfo->trueFileMapHandle;
 		}

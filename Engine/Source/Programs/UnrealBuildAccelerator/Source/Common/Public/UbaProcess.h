@@ -165,10 +165,10 @@ namespace uba
 
 		struct Shared
 		{
-			Futex activeFilesLock;
-			UnorderedMap<u32, ActiveFile> activeFiles;
-
+			struct OpenOutput { TString backing; u32 writers = 0; };
 			Futex writtenFilesLock;
+			UnorderedMap<StringKey, OpenOutput> openOutputs; // Remote POSIX outputs with outstanding close IDs
+			UnorderedMap<u32, ActiveFile> activeFiles;
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
 			UnorderedSet<SharedMemoryHandle> sharedMemoryHandles; // Track created memory handles. entries can be transferred to WrittenFiles
 			UnorderedMap<StringKey, SharedMemoryHandle> outputFileMappings; // Posix only. File mappings handed out for output files so reopens of the same file get the same mapping
