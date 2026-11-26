@@ -992,8 +992,8 @@ void Private::FNetSlotDirtyTrackerImpl::HarvestLocked()
 	constexpr uint32 MaxPendingSlotCount = 32U;
 	FSlotChunk* PendingChunk = nullptr;
 	uint32 PendingChunkIndex = 0U;
-	uint32 PendingLeafWordIndices[MaxPendingSlotCount];
-	uint64 PendingLeafBits[MaxPendingSlotCount];
+	uint32 PendingLeafWordIndices[MaxPendingSlotCount] = {};
+	uint64 PendingLeafBits[MaxPendingSlotCount] = {};
 	uint32 PendingLeafWordCount = 0U;
 	uint32 PendingSlotCount = 0U;
 	auto HarvestPendingLeafWords = [this, &PendingChunk, &PendingChunkIndex, &PendingLeafWordIndices, &PendingLeafBits, &PendingLeafWordCount, &PendingSlotCount]()
