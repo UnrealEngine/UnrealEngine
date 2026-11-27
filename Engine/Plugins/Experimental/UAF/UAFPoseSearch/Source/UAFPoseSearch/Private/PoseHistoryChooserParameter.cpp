@@ -60,6 +60,38 @@ bool FPoseHistoryAnimProperty::GetValue(FChooserEvaluationContext& Context, FPos
 	return false;
 }
 
+void FPoseHistoryAnimProperty::GetDisplayName(FText& OutName) const
+{
+	if (Variable.IsNone())
+	{
+		OutName = FText::GetEmpty();
+		return;
+	}
+
+	// Variable names are qualified by their scope.
+	// The column header shows only the leaf, as the other UAF chooser parameters do.
+	FString DisplayName = Variable.GetName().ToString();
+	int32 Index = INDEX_NONE;
+	if (DisplayName.FindLastChar(TEXT(':'), Index))
+	{
+		DisplayName.RightChopInline(Index + 1);
+	}
+	OutName = FText::FromString(MoveTemp(DisplayName));
+}
+
+void FPoseHistoryAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+	const UObject* VariableOwner = Variable.IsNone() ? nullptr : Variable.GetObject();
+	OutName = VariableOwner ? FText::FromString(VariableOwner->GetName()) : FText::GetEmpty();
+}
+
+FString FPoseHistoryAnimProperty::GetDebugName() const
+{
+	// Chooser traces match values to columns by debug name.
+	// The parameter type keeps the debug name distinct from other parameter types bound to a same-named variable.
+	return FString::Printf(TEXT("%s:%s"), *FPoseHistoryAnimProperty::StaticStruct()->GetName(), *Variable.GetName().ToString());
+}
+
 #if WITH_EDITORONLY_DATA
 bool FPoseHistoryAnimProperty::Serialize(FArchive& Ar)
 {

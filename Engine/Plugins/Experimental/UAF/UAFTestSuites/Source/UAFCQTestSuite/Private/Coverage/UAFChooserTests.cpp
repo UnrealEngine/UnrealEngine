@@ -1298,6 +1298,62 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		ASSERT_THAT(IsTrue(Selected == Fallback, TEXT("No pose history: the row is filtered out and the fallback is used")));
 	}
 
+	// A Pose Search column treats its Pose History input as optional.
+	// Its header counts the input as bound, and names the input, only through the container name the parameter reports.
+	// A Pose History Anim Param bound to a variable must report the asset owning the variable as its container name, and the variable's leaf name as its display name.
+	// The test builds the column through reflection, as the parameter type is private to UAFPoseSearch.
+	TEST_METHOD(PoseSearchColumn_PoseHistoryAnimParam_NamesBoundVariable)
+	{
+		const UScriptStruct* ColumnStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/PoseSearch.PoseSearchColumn"));
+		const UScriptStruct* ParameterStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/UAFPoseSearch.PoseHistoryAnimProperty"));
+		const UScriptStruct* ReferenceStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/PoseSearch.PoseHistoryReference"));
+		ASSERT_THAT(IsNotNull(ColumnStruct, TEXT("PoseSearch plugin loaded")));
+		ASSERT_THAT(IsNotNull(ParameterStruct, TEXT("UAFPoseSearch plugin loaded")));
+		ASSERT_THAT(IsNotNull(ReferenceStruct));
+		UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_PoseHistoryHeader"));
+		ASSERT_THAT(IsNotNull(SV));
+		const FAnimNextParamType PoseHistoryType(FAnimNextParamType::EValueType::Struct, FAnimNextParamType::EContainerType::None, ReferenceStruct);
+		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("PoseHistory"), PoseHistoryType, TEXT(""))));
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
+
+		UUAFAnimChooserTable* Table = NewChooserTable();
+		AddAssetRow(Table, NewResultMarker());
+		FInstancedStruct& Column = Table->ColumnsStructs.AddDefaulted_GetRef();
+		Column.InitializeAs(ColumnStruct);
+		FChooserColumnBase& ColumnBase = Column.GetMutable<FChooserColumnBase>();
+		ColumnBase.SetInputType(ParameterStruct);
+		FInstancedStruct* InputValue = ColumnBase.GetInputValuePtr();
+		ASSERT_THAT(IsTrue(InputValue != nullptr && InputValue->GetScriptStruct() == ParameterStruct));
+		CA_ASSUME(InputValue != nullptr);
+
+		// The details panel assigns the whole FAnimNextVariableReference when a variable is picked for the parameter.
+		const FStructProperty* VariableProperty = CastField<FStructProperty>(ParameterStruct->FindPropertyByName(TEXT("Variable")));
+		ASSERT_THAT(IsTrue(VariableProperty != nullptr && VariableProperty->Struct == FAnimNextVariableReference::StaticStruct()));
+		CA_ASSUME(VariableProperty != nullptr);
+		*VariableProperty->ContainerPtrToValuePtr<FAnimNextVariableReference>(InputValue->GetMutableMemory()) = FAnimNextVariableReference::FromName(TEXT("PoseHistory"), SV);
+
+		const FChooserParameterBase* Parameter = ColumnBase.GetInputValue();
+		ASSERT_THAT(IsNotNull(Parameter));
+		CA_ASSUME(Parameter != nullptr);
+		FText ContainerName;
+		Parameter->GetContainerName(Table, ContainerName);
+		ASSERT_THAT(AreEqual(FString(TEXT("SV_CovChooser_PoseHistoryHeader")), ContainerName.ToString(), TEXT("Header shows the asset owning the bound variable")));
+		FText DisplayName;
+		Parameter->GetDisplayName(DisplayName);
+		ASSERT_THAT(AreEqual(FString(TEXT("PoseHistory")), DisplayName.ToString(), TEXT("Display name is the bound variable's leaf name")));
+		ASSERT_THAT(AreEqual(FString(TEXT("PoseHistoryAnimProperty:PoseHistory")), Parameter->GetDebugName(), TEXT("Trace key is the parameter type plus the variable name")));
+
+		// FAnimNextVariableReference::ValidateVariableNameAndGuid clears the Name of a deleted variable but keeps its Object.
+		const FProperty* NameProperty = FAnimNextVariableReference::StaticStruct()->FindPropertyByName(TEXT("Name"));
+		ASSERT_THAT(IsNotNull(NameProperty));
+		CA_ASSUME(NameProperty != nullptr);
+		FAnimNextVariableReference& BoundVariable = *VariableProperty->ContainerPtrToValuePtr<FAnimNextVariableReference>(InputValue->GetMutableMemory());
+		*NameProperty->ContainerPtrToValuePtr<FName>(&BoundVariable) = NAME_None;
+		ASSERT_THAT(IsNotNull(BoundVariable.GetObject().Get()));
+		Parameter->GetContainerName(Table, ContainerName);
+		ASSERT_THAT(IsTrue(ContainerName.IsEmpty(), TEXT("Header does not count an invalidated variable reference as bound")));
+	}
+
 	// CovID: G3-081 - Reordering enum entries keeps chooser Enum cells matched by entry name (re-resolved on load)
 	TEST_METHOD(EnumColumn_ReorderedEnumRematchesByName)
 	{
