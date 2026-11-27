@@ -498,6 +498,39 @@ public sealed class CsProjBuilderTests
 	}
 
 	[TestMethod]
+	public void RecordsCopiedForAReferenceCoverItAndWhatItReferences()
+	{
+		FileReference app = WriteBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />");
+		FileReference library = WriteBuiltProject("Library", "<ProjectReference Include=\"../Core/Core.csproj\" />");
+		FileReference core = WriteBuiltProject("Core", "");
+		Assert.IsTrue(CsProjBuilder.WritePendingBuildRecords([app], PendingDirectory, new Dictionary<string, string>(), new FileSystemBuildHook(), NullLogger.Instance));
+
+		// At another depth, since a record's project path is relative to its directory
+		DirectoryReference copied = DirectoryReference.Combine(_tempDirectory, "Copied", "Library.pending");
+		Assert.IsTrue(CsProjBuilder.CopyPendingBuildRecords(ReadBuildRecords(PendingDirectory), [library], copied, NullLogger.Instance));
+
+		Assert.IsTrue(ReadBuildRecords(copied).Keys.ToHashSet().SetEquals([library, core]));
+		foreach (string name in (string[])["Library", "Core"])
+		{
+			Assert.AreEqual(WithoutProjectPath(ReadBuildRecord(PendingDirectory, name)), WithoutProjectPath(ReadBuildRecord(copied, name)));
+		}
+	}
+
+	[TestMethod]
+	public void CopyingRecordsWritesNoneIfOneIsMissing()
+	{
+		FileReference app = WriteBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />");
+		FileReference library = WriteBuiltProject("Library", "<ProjectReference Include=\"../Core/Core.csproj\" />");
+		WriteBuiltProject("Core", "");
+		Assert.IsTrue(CsProjBuilder.WritePendingBuildRecords([app], PendingDirectory, new Dictionary<string, string>(), new FileSystemBuildHook(), NullLogger.Instance));
+		FileReference.Delete(FileReference.Combine(PendingDirectory, "Core.json"));
+
+		DirectoryReference copied = DirectoryReference.Combine(_tempDirectory, "Copied");
+		Assert.IsFalse(CsProjBuilder.CopyPendingBuildRecords(ReadBuildRecords(PendingDirectory), [library], copied, NullLogger.Instance));
+		Assert.IsFalse(DirectoryReference.Exists(copied));
+	}
+
+	[TestMethod]
 	public void RecordsOfAPluginLeaveItsDepsFileAlone()
 	{
 		FileReference plugin = WriteBuiltProject("Plugin", "", "<IsUnrealPluginProject>true</IsUnrealPluginProject>");
@@ -732,6 +765,17 @@ public sealed class CsProjBuilderTests
 			records.Add(projectFile, new CsProjBuildRecordEntry(projectFile, file, record));
 		}
 		return records;
+	}
+
+	/// <summary>
+	/// Serializes a build record without its project path, which is relative to the directory the record is in.
+	/// </summary>
+	/// <param name="record">The build record, whose project path is cleared</param>
+	/// <returns>The record's JSON</returns>
+	private static string WithoutProjectPath(CsProjBuildRecord record)
+	{
+		record.ProjectPath = null;
+		return JsonSerializer.Serialize(record, CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord);
 	}
 
 	/// <summary>

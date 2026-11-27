@@ -175,6 +175,49 @@ public sealed class CompileScriptModulesTests
 	}
 
 	[TestMethod]
+	public void ReferenceIsUpToDateOnceRecordsCopiedForItAreCompleted()
+	{
+		FileReference app = AddBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />");
+		FileReference library = AddBuiltProject("Library", "");
+		DirectoryReference libraryRecords = DirectoryReference.Combine(_scratchDir, "LibraryRecords");
+		DirectoryReference libraryPending = DirectoryReference.Combine(_scratchDir, "LibraryRecords.pending");
+
+		// Left by an earlier prepare
+		AddFile("LibraryRecords.pending/Stale.json");
+
+		Assert.IsTrue(CompileScriptModule.WritePendingBuildRecords(app, PendingDirectory, new Dictionary<string, string>(), NullLogger.Instance));
+		Assert.IsTrue(CompileScriptModule.CopyPendingBuildRecords(library, PendingDirectory, libraryPending, NullLogger.Instance));
+		Assert.IsFalse(FileReference.Exists(FileReference.Combine(libraryPending, "Stale.json")));
+		Assert.IsTrue(CompileScriptModule.CompleteBuildRecords(library, libraryPending, libraryRecords, NullLogger.Instance));
+
+		Assert.IsNull(CompileScriptModule.FindOutOfDateReason(library, libraryRecords, NullLogger.Instance));
+	}
+
+	[TestMethod]
+	public void RecordsOfAProjectTheOtherDoesNotReferenceAreNotCopied()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		FileReference other = AddBuiltProject("Other", "");
+		DirectoryReference otherPending = DirectoryReference.Combine(_scratchDir, "OtherRecords.pending");
+
+		Assert.IsTrue(CompileScriptModule.WritePendingBuildRecords(app, PendingDirectory, new Dictionary<string, string>(), NullLogger.Instance));
+
+		Assert.IsFalse(CompileScriptModule.CopyPendingBuildRecords(other, PendingDirectory, otherPending, NullLogger.Instance));
+		Assert.IsFalse(DirectoryReference.Exists(otherPending));
+	}
+
+	[TestMethod]
+	public void RecordsAreNotCopiedIntoTheirOwnDirectory()
+	{
+		FileReference app = AddBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />");
+		FileReference library = AddBuiltProject("Library", "");
+		Assert.IsTrue(CompileScriptModule.WritePendingBuildRecords(app, PendingDirectory, new Dictionary<string, string>(), NullLogger.Instance));
+
+		Assert.ThrowsExactly<ArgumentException>(() => CompileScriptModule.CopyPendingBuildRecords(library, PendingDirectory, PendingDirectory, NullLogger.Instance));
+		Assert.IsTrue(FileReference.Exists(FileReference.Combine(PendingDirectory, "App.json")));
+	}
+
+	[TestMethod]
 	public void ChangedSourceOfReferenceIsWhyProjectIsOutOfDate()
 	{
 		FileReference app = AddBuiltProject("App", "<ProjectReference Include=\"../Library/Library.csproj\" />");

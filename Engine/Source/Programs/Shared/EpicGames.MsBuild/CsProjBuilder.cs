@@ -141,6 +141,59 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
+		/// Writes the pending records of projects, and of every project they reference, to another directory, from
+		/// those <see cref="WritePendingBuildRecords"/> wrote for projects that reference them, so that their builds
+		/// need no evaluation of their own.
+		/// </summary>
+		/// <param name="pendingRecords">
+		/// The pending records of the projects that reference them, keyed by project file, whose project paths are
+		/// changed to the new directory's
+		/// </param>
+		/// <param name="projects">Projects about to be built</param>
+		/// <param name="pendingDirectory">Directory to write the records to until the build succeeds</param>
+		/// <param name="logger">Destination logger</param>
+		/// <returns>
+		/// True if there was a record for every project and every project it references, false if not, when none is
+		/// written
+		/// </returns>
+		/// <remarks>
+		/// Every project is evaluated with the same global properties, whichever project its evaluation started from,
+		/// so its record is the one <see cref="WritePendingBuildRecords"/> would write for it with those properties.
+		/// </remarks>
+		public static bool CopyPendingBuildRecords(
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> pendingRecords,
+			IReadOnlyCollection<FileReference> projects,
+			DirectoryReference pendingDirectory,
+			ILogger logger)
+		{
+			HashSet<FileReference> recordedProjects = [];
+			foreach (FileReference project in projects)
+			{
+				if (!pendingRecords.TryGetValue(project, out CsProjBuildRecordEntry? entry))
+				{
+					return false;
+				}
+				recordedProjects.Add(project);
+				recordedProjects.UnionWith(entry.BuildRecord.AllProjectReferences.Select(x => FileReference.Combine(project.Directory, x.ProjectPath)));
+			}
+			if (!recordedProjects.All(pendingRecords.ContainsKey))
+			{
+				return false;
+			}
+
+			DirectoryReference.CreateDirectory(pendingDirectory);
+			List<CsProjBuildRecordEntry> copies = [];
+			foreach (FileReference project in recordedProjects)
+			{
+				CsProjBuildRecord buildRecord = pendingRecords[project].BuildRecord;
+				buildRecord.ProjectPath = ToRecordPath(Path.GetRelativePath(pendingDirectory.FullName, project.FullName));
+				copies.Add(new CsProjBuildRecordEntry(project, FileReference.Combine(pendingDirectory, project.GetFileName()).ChangeExtension(".json"), buildRecord));
+			}
+			WriteBuildRecordFiles(copies, logger);
+			return true;
+		}
+
+		/// <summary>
 		/// Projects evaluated by <see cref="CreateBuildRecords"/>
 		/// </summary>
 		/// <param name="All">Every project evaluated</param>

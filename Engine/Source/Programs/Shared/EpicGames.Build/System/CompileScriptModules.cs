@@ -529,6 +529,43 @@ namespace UnrealBuildBase
 		}
 
 		/// <summary>
+		/// Writes the build records of a project about to be built outside a script module build, and of every project
+		/// it references, from those <see cref="WritePendingBuildRecords"/> wrote for a project that references it, as
+		/// <see cref="WritePendingBuildRecords"/> would with the same global properties, so that one evaluation
+		/// prepares the builds of both.
+		/// </summary>
+		/// <param name="projectFile">Project about to be built</param>
+		/// <param name="fromPendingDirectory">
+		/// Directory holding the pending build records of a project that references it
+		/// </param>
+		/// <param name="pendingDirectory">Directory to write the build records to until the build succeeds</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>
+		/// True if there was a record for the project and every project it references, false if not, when none is
+		/// written
+		/// </returns>
+		/// <exception cref="ArgumentException">The two directories are the same</exception>
+		public static bool CopyPendingBuildRecords(
+			FileReference projectFile,
+			DirectoryReference fromPendingDirectory,
+			DirectoryReference pendingDirectory,
+			ILogger logger)
+		{
+			// The directory written to is emptied first, which would take the records to copy with it
+			if (fromPendingDirectory == pendingDirectory)
+			{
+				throw new ArgumentException($"Pending build records can't be copied into the directory they're in, {pendingDirectory}", nameof(pendingDirectory));
+			}
+			if (DirectoryReference.Exists(pendingDirectory))
+			{
+				DirectoryReference.Delete(pendingDirectory, true);
+			}
+			Dictionary<FileReference, CsProjBuildRecordEntry> pendingRecords = [];
+			LoadBuildRecords(fromPendingDirectory, pendingRecords, logger);
+			return CsProjBuilder.CopyPendingBuildRecords(pendingRecords, [projectFile], pendingDirectory, logger);
+		}
+
+		/// <summary>
 		/// Finishes the build records <see cref="WritePendingBuildRecords"/> wrote once the project has been built
 		/// successfully, and moves them to the directory
 		/// <see cref="FindOutOfDateReason(FileReference, DirectoryReference, DirectoryReference, ILogger)"/> checks.
