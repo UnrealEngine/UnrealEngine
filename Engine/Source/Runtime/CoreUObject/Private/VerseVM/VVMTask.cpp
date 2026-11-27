@@ -491,10 +491,10 @@ void VTask::VisitReferencesImpl(TVisitor& Visitor)
 
 void VTask::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	// If we're printing it from the VM, don't print the fields to reduce log spam.
+	// Tasks print without fields. VCell already prints the class name in cell formats.
 	if (!IsCellFormat(Format))
 	{
-		VValueObject::AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
+		Builder << UTF8TEXT("task{}");
 	}
 }
 
