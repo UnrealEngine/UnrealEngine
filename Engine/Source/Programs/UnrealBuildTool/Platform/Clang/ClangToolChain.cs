@@ -565,9 +565,6 @@ namespace UnrealBuildTool
 			if (compileEnvironment.EnableAutoRTFMInstrumentation)
 			{
 				arguments.Add("-fautortfm");
-				// Temporarily disable the new AutoRTFM context hoisting feature.
-				// This will be removed in a follow-up change.
-				arguments.Add("-Xclang -mllvm -Xclang -autortfm-hoist-context=none");
 
 				if (compileEnvironment.EnableAutoRTFMVerification)
 				{
@@ -629,9 +626,6 @@ namespace UnrealBuildTool
 			if (compileEnvironment.EnableAutoRTFMInstrumentation)
 			{
 				arguments.Add("-fautortfm");
-				// Temporarily disable the new AutoRTFM context hoisting feature.
-				// This will be removed in a follow-up change.
-				arguments.Add("-Xclang -mllvm -Xclang -autortfm-hoist-context=none");
 
 				if (compileEnvironment.EnableAutoRTFMVerification)
 				{
