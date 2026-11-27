@@ -38,8 +38,11 @@ enum class EMeshPaintActiveMode : uint8
 
 enum class EMeshPaintDataColorViewMode : uint8;
 
+UCLASS(MinimalAPI)
 class UMeshPaintModeSubsystem : public UEditorSubsystem
 {
+	GENERATED_BODY()
+
 public:
 	/** Forces the Viewport Client to render using the given Viewport Color ViewMode */
 	UE_API void SetViewportColorMode(EMeshPaintActiveMode ActiveMode, EMeshPaintDataColorViewMode ColorViewMode, FEditorViewportClient* ViewportClient, UInteractiveTool const* ActiveTool);

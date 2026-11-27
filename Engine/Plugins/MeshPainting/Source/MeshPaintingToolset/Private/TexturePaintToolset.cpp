@@ -190,11 +190,11 @@ bool UTexturePaintToolset::GenerateSeamMask(UMeshComponent* MeshComponent, int32
 		FIndexArrayView Indices = LODModel.IndexBuffer.GetArrayView();
 		
 		TArray<FCanvasUVTri> TriList;
-		for (int32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+		// A component can have more material slots than the LOD has sections, so walk the sections and look up their material slot.
+		for (FStaticMeshSection const& Element : LODModel.Sections)
 		{
-			FStaticMeshSection& Element = LODModel.Sections[ElementIndex];
-
-			if (ElementUsesTargetTexture[Element.MaterialIndex] || !bAnyElementUsesTargetTexture)
+			const bool bSectionUsesTargetTexture = ElementUsesTargetTexture.IsValidIndex(Element.MaterialIndex) && ElementUsesTargetTexture[Element.MaterialIndex];
+			if (bSectionUsesTargetTexture || !bAnyElementUsesTargetTexture)
 			{
 				for (uint32 TriIndex = Element.FirstIndex / 3u; TriIndex < Element.FirstIndex / 3u + Element.NumTriangles; ++TriIndex)
 				{

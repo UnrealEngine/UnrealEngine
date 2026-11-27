@@ -51,7 +51,7 @@ protected:
 	TArray<TObjectPtr<UMeshComponent>> CachedClickedComponents;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> CachedClickedActors;
-	bool bAddToSelectionSet;
+	bool bAddToSelectionSet = false;
 };
 
 #undef UE_API

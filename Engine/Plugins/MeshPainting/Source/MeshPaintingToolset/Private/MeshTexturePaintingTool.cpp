@@ -16,6 +16,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IMeshPaintComponentAdapter.h"
+#include "ImageCore.h"
 #include "InteractiveToolManager.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
@@ -1269,7 +1270,7 @@ void UMeshTexturePaintingTool::FinishPaintingTexture()
 		{
 			const int32 TexWidth = TextureData->PaintRenderTargetTexture->SizeX;
 			const int32 TexHeight = TextureData->PaintRenderTargetTexture->SizeY;
-			TArray< FColor > TexturePixels;
+			TArray<FLinearColor> TexturePixels;
 			TexturePixels.AddUninitialized(TexWidth * TexHeight);
 
 			// Copy the contents of the remote texture to system memory
@@ -1281,17 +1282,25 @@ void UMeshTexturePaintingTool::FinishPaintingTexture()
 			FTextureRenderTargetResource* RenderTargetResource = TextureData->PaintRenderTargetTexture->GameThread_GetRenderTargetResource();
 			check(RenderTargetResource != nullptr);
 
-			FReadSurfaceDataFlags Flags;
-			Flags.SetLinearToGamma(PaintingTexture2D->SRGB);
-			RenderTargetResource->ReadPixels(TexturePixels, Flags);
+			// The render target holds linear values. Read them unscaled, without an 8 bit round trip.
+			RenderTargetResource->ReadLinearColorPixels(TexturePixels, FReadSurfaceDataFlags(RCM_UNorm, CubeFace_MAX));
+
+			// Encode back to the source format and gamma space, so painting doesn't change the format of the texture.
+			FImageInfo SourceInfo;
+			if (!TextureData->PaintingTexture2D->Source.GetMipImageInfo(SourceInfo, 0, 0, 0))
+			{
+				SourceInfo.Format = ERawImageFormat::BGRA8;
+				SourceInfo.GammaSpace = PaintingTexture2D->SRGB ? EGammaSpace::sRGB : EGammaSpace::Linear;
+			}
+			FImage SourceImage;
+			FImageView(TexturePixels.GetData(), TexWidth, TexHeight).CopyTo(SourceImage, SourceInfo.Format, SourceInfo.GammaSpace);
 
 			// For undo
 			TextureData->PaintingTexture2D->SetFlags(RF_Transactional);
 			TextureData->PaintingTexture2D->PreEditChange(nullptr);
 
 			// Store source art
-			FImageView ImageView(TexturePixels.GetData(), TexWidth, TexHeight, EGammaSpace::sRGB);
-			TextureData->PaintingTexture2D->Source.Init(ImageView);
+			TextureData->PaintingTexture2D->Source.Init(SourceImage);
 
 			TextureData->PaintingTexture2D->bHasBeenPaintedInEditor = true;
 
@@ -1754,9 +1763,13 @@ void UMeshTextureAssetPaintingTool::CycleTextures(int32 Direction)
 		}
 		NewTextureIndex %= PaintableTextures.Num();
 
-		if (PaintableTextures.IsValidIndex(NewTextureIndex))
+		UTexture2D* NewTexture = PaintableTextures.IsValidIndex(NewTextureIndex) ? Cast<UTexture2D>(PaintableTextures[NewTextureIndex].Texture) : nullptr;
+		if (NewTexture != nullptr && NewTexture != SelectedTexture)
 		{
-			SelectedTexture = (UTexture2D*)PaintableTextures[NewTextureIndex].Texture;
+			SelectedTexture = NewTexture;
+
+			// Same path as picking the texture in the details panel, which sets the UV channel and rebuilds the paint render targets.
+			OnPropertyModified(AssetProperties, FindFProperty<FProperty>(UMeshTextureAssetPaintingToolProperties::StaticClass(), GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, PaintTexture)));
 		}
 	}
 }
