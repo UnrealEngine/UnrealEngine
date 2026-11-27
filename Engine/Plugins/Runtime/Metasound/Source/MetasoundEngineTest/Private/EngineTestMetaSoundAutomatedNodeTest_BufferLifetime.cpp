@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "DSP/AudioBufferLifetime.h"
 #include "EngineTestMetaSoundAutomatedNodeTest.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Math/UnrealMathUtility.h"
@@ -18,6 +19,8 @@
 #include "MetasoundPolymorphic.h"
 #include "MetasoundVertexData.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "NodeTestGraphBuilder.h"
 #include "Templates/UniquePtr.h"
@@ -349,6 +352,85 @@ namespace Metasound::EngineTest::BufferLifetime
 		}
 	}
 
+	// Report only. With every buffer input absent from Reset on, an output that is still written, but all zeros for the
+	// last blocks, could have been left absent. The list goes to Saved/BufferTableAB/earlyout_candidates.tsv.
+	void ReportEarlyOutCandidates(const FRunContext& InContext)
+	{
+		constexpr int32 NumDetectorBlocks = 8;
+		constexpr int32 NumSilentBlocks = 4;
+
+		TUniquePtr<FBuiltOperator> Built = Build(InContext, [](FInputVertexInterfaceData&) {});
+		if (!Built.IsValid())
+		{
+			return;
+		}
+
+		// A never-written buffer reads the shared silence, which counts as absent; a probe finds where it lives.
+		const FAudioBuffer UnwrittenProbe(InContext.Settings);
+		const float* const SharedSilence = UnwrittenProbe.GetView().GetData();
+
+		const FOutputVertexInterface& Outputs = InContext.Node.GetVertexInterface().GetOutputInterface();
+		TMap<FVertexName, int32> SilentBlocks;
+		for (int32 Block = 0; Block < NumDetectorBlocks; ++Block)
+		{
+			InContext.Table.RecycleAllRows();
+			ExecuteOnce(*Built);
+
+			for (const FOutputDataVertex& Vertex : Outputs)
+			{
+				const FAnyDataReference* Ref = Built->BoundData.GetOutputs().FindDataReference(Vertex.VertexName);
+				if (Ref == nullptr || !(IsAudioType(Vertex.DataTypeName) || IsCatType(Vertex.DataTypeName)))
+				{
+					continue;
+				}
+
+				bool bWritten = false;
+				bool bAllZero = true;
+				auto Scan = [&bWritten, &bAllZero, SharedSilence](TArrayView<const float> InView)
+				{
+					bWritten |= !InView.IsEmpty() && InView.GetData() != SharedSilence;
+					for (const float Sample : InView)
+					{
+						bAllZero &= (Sample == 0.f);
+					}
+				};
+				if (IsAudioType(Vertex.DataTypeName))
+				{
+					Scan(static_cast<const FAudioBuffer*>(Ref->GetRaw())->GetView());
+				}
+				else
+				{
+					const FChannelAgnosticType& Cat = *static_cast<const FChannelAgnosticType*>(Ref->GetRaw());
+					for (int32 Channel = 0; Channel < Cat.NumChannels(); ++Channel)
+					{
+						Scan(Cat.GetChannel(Channel));
+					}
+				}
+
+				int32& Count = SilentBlocks.FindOrAdd(Vertex.VertexName);
+				Count = (bWritten && bAllZero) ? Count + 1 : 0;
+			}
+		}
+
+		FString Lines;
+		FString PluginName;
+#if WITH_EDITORONLY_DATA
+		PluginName = Frontend::INodeClassRegistry::GetChecked().GetOwningPluginName(InContext.RegistryKey).ToString();
+#endif // WITH_EDITORONLY_DATA
+		for (const TPair<FVertexName, int32>& Pair : SilentBlocks)
+		{
+			if (Pair.Value >= NumSilentBlocks)
+			{
+				Lines += FString::Printf(TEXT("%s\t%s\t%s\n"), *PluginName, *GetPrettyName(InContext.RegistryKey), *Pair.Key.ToString());
+			}
+		}
+		if (!Lines.IsEmpty())
+		{
+			const FString Path = FPaths::ProjectSavedDir() / TEXT("BufferTableAB") / TEXT("earlyout_candidates.tsv");
+			FFileHelper::SaveStringToFile(Lines, *Path, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_Append);
+		}
+	}
+
 	void RunBufferLifetimeChecks(const FRunContext& InContext)
 	{
 		TArray<FBufferInput> Inputs;
@@ -383,6 +465,11 @@ namespace Metasound::EngineTest::BufferLifetime
 		{
 			RunPatterns(InContext, Inputs, TEXT("no buffer inputs"));
 			return;
+		}
+
+		if (bHasBufferOutput)
+		{
+			ReportEarlyOutCandidates(InContext);
 		}
 
 		constexpr int32 NumPatterns = static_cast<int32>(EInputPattern::Num);
