@@ -46,13 +46,13 @@ private:
 	{
 		using CallFn = ReturnType(FPayload& Payload, ParameterTypes...);
 		using CopyFn = void(FPayload& Dst, const FPayload& Src);
-		using MoveFn = void(FPayload& Dst, FPayload& Src);
+		using MoveAndDestructFn = void(FPayload& Dst, FPayload& Src);
 		using DestructFn = void(FPayload& Payload);
 
-		CallFn* Call = nullptr;          // Calls the function held by the payload.
-		CopyFn* Copy = nullptr;          // Copies the payload.
-		MoveFn* Move = nullptr;          // Moves the payload.
-		DestructFn* Destruct = nullptr;  // Destructs the payload.
+		CallFn* Call = nullptr;                        // Calls the function held by the payload.
+		CopyFn* Copy = nullptr;                        // Copies the payload.
+		MoveAndDestructFn* MoveAndDestruct = nullptr;  // Moves the payload and destructs Src.
+		DestructFn* Destruct = nullptr;                // Destructs the payload.
 	};
 
 	// Traits helper for a functor (T).
@@ -110,8 +110,8 @@ private:
 			}
 		}
 
-		// Moves the payload.
-		static void Move(FPayload& Dst, FPayload& Src)
+		// Moves the payload and destructs Src.
+		static void MoveAndDestruct(FPayload& Dst, FPayload& Src)
 		{
 			if constexpr (bMoveDisabled)
 			{
@@ -123,6 +123,8 @@ private:
 			if constexpr (bCanUseInline)
 			{
 				new (Dst.Inline) T(std::move(*FunctionFrom(Src)));
+				// The caller unsets the source task, so its destructor will not destroy the moved-from functor.
+				Destruct(Src);
 			}
 			else
 			{
@@ -151,7 +153,7 @@ private:
 		}
 
 		// The methods to operate on a payload for a functor of type T.
-		static constexpr FPayloadMethods PayloadMethods{&Call, &Copy, &Move, &Destruct};
+		static constexpr FPayloadMethods PayloadMethods{&Call, &Copy, &MoveAndDestruct, &Destruct};
 	};
 
 public:
@@ -181,7 +183,7 @@ public:
 		if (Other.IsSet())
 		{
 			PayloadMethods = Other.PayloadMethods;
-			PayloadMethods->Move(Payload, Other.Payload);
+			PayloadMethods->MoveAndDestruct(Payload, Other.Payload);
 			Other.PayloadMethods = nullptr;
 		}
 	}
@@ -233,7 +235,7 @@ public:
 			if (Other.IsSet())
 			{
 				PayloadMethods = Other.PayloadMethods;
-				PayloadMethods->Move(Payload, Other.Payload);
+				PayloadMethods->MoveAndDestruct(Payload, Other.Payload);
 				Other.PayloadMethods = nullptr;
 			}
 		}

@@ -635,4 +635,41 @@ TEST_CASE("TTask")
 			}
 		}
 	}
+
+	SECTION("Move destroys the moved-from inline functor")
+	{
+		using FTask = AutoRTFM::TTask<void()>;
+
+		struct FTrackedFunctor
+		{
+			int& LiveCount;
+
+			explicit FTrackedFunctor(int& InLiveCount) : LiveCount(InLiveCount) { LiveCount++; }
+			FTrackedFunctor(const FTrackedFunctor& Other) : FTrackedFunctor(Other.LiveCount) {}
+			FTrackedFunctor(FTrackedFunctor&& Other) : FTrackedFunctor(Other.LiveCount) {}
+			~FTrackedFunctor() { LiveCount--; }
+			void operator()() const {}
+		};
+
+		static_assert(sizeof(FTrackedFunctor) <= FTask::InlineDataSize);
+		static_assert(alignof(FTrackedFunctor) <= FTask::InlineDataAlignment);
+
+		int LiveCount = 0;
+		{
+			FTask Original(FTrackedFunctor{LiveCount});
+			REQUIRE(LiveCount == 1);
+
+			FTask Moved(MoveTemp(Original));
+			REQUIRE(!Original.IsSet());
+			REQUIRE(Moved.IsSet());
+			REQUIRE(LiveCount == 1);
+
+			FTask Assigned;
+			Assigned = MoveTemp(Moved);
+			REQUIRE(!Moved.IsSet());
+			REQUIRE(Assigned.IsSet());
+			REQUIRE(LiveCount == 1);
+		}
+		REQUIRE(LiveCount == 0);
+	}
 }
