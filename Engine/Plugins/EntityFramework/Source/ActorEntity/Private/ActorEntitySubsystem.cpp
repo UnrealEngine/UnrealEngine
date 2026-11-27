@@ -744,7 +744,7 @@ Etransform_bridge_origin UActorEntitySubsystem::GetDefaultTransformOrigin(TNotNu
 
 void UActorEntitySubsystem::OnActorSpawned(AActor* Actor)
 {
-	if (Actor)
+	if (IsValid(Actor) && !Actor->IsActorBeingDestroyed())
 	{
 		if (const FActorEntityInteropRules* InteropRules = FindInteropRulesForActor(Actor))
 		{
