@@ -3308,11 +3308,94 @@ void FPhysicsAssetEditorSharedData::DeleteBody(int32 DelBodyIndex, bool bRefresh
 	}
 }
 
+static FText GetDeleteSelectionTransactionName(const bool bDeletesBodies, const bool bDeletesPrimitives, const bool bDeletesConstraints)
+{
+	if (bDeletesBodies && !bDeletesPrimitives && !bDeletesConstraints)
+	{
+		return LOCTEXT("DeleteBodies", "Delete Bodies");
+	}
+
+	if (bDeletesPrimitives && !bDeletesBodies && !bDeletesConstraints)
+	{
+		return LOCTEXT("DeletePrimitives", "Delete Primitives");
+	}
+
+	if (bDeletesConstraints && !bDeletesBodies && !bDeletesPrimitives)
+	{
+		return LOCTEXT("DeleteConstraints", "Delete Constraints");
+	}
+
+	return LOCTEXT("DeleteSelection", "Delete Selection");
+}
+
 void FPhysicsAssetEditorSharedData::DeleteCurrentSelection()
 {
+	TSet<int32> SelectedBodyIndices;
+	for (const FSelection& SelectedBody : SelectedBodies())
+	{
+		SelectedBodyIndices.Add(SelectedBody.Index);
+	}
+
+	TArray<TPair<USkeletalBodySetup*, FSelection>> PrimitivesToDelete;
+	for (const FSelection& SelectedPrimitive : SelectedPrimitives())
+	{
+		if (!SelectedBodyIndices.Contains(SelectedPrimitive.Index))
+		{
+			PrimitivesToDelete.Emplace(PhysicsAsset->SkeletalBodySetups[SelectedPrimitive.Index], SelectedPrimitive);
+		}
+	}
+
+	TArray<UPhysicsConstraintTemplate*> ConstraintsToDelete;
+	for (const FSelection& SelectedConstraint : SelectedConstraints())
+	{
+		ConstraintsToDelete.Add(PhysicsAsset->ConstraintSetup[SelectedConstraint.Index]);
+	}
+
+	const bool bDeletesBodies = !SelectedBodyIndices.IsEmpty();
+	const bool bDeletesPrimitives = !PrimitivesToDelete.IsEmpty();
+	const bool bDeletesConstraints = !ConstraintsToDelete.IsEmpty();
+
+	if (!bDeletesBodies && !bDeletesPrimitives && !bDeletesConstraints)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(GetDeleteSelectionTransactionName(bDeletesBodies, bDeletesPrimitives, bDeletesConstraints));
+
 	DeleteCurrentBody();
-	DeleteCurrentPrim();
-	DeleteCurrentConstraint();
+
+	TArray<FSelection> RemainingPrimitives;
+	for (TPair<USkeletalBodySetup*, FSelection>& PrimitiveToDelete : PrimitivesToDelete)
+	{
+		const int32 BodyIndex = PhysicsAsset->SkeletalBodySetups.Find(PrimitiveToDelete.Key);
+		if (BodyIndex != INDEX_NONE)
+		{
+			PrimitiveToDelete.Value.Index = BodyIndex;
+			RemainingPrimitives.Add(PrimitiveToDelete.Value);
+		}
+	}
+
+	if (!RemainingPrimitives.IsEmpty())
+	{
+		SetSelectedPrimitives(RemainingPrimitives);
+		DeleteCurrentPrim();
+	}
+
+	TArray<int32> RemainingConstraintIndices;
+	for (UPhysicsConstraintTemplate* ConstraintToDelete : ConstraintsToDelete)
+	{
+		const int32 ConstraintIndex = PhysicsAsset->ConstraintSetup.Find(ConstraintToDelete);
+		if (ConstraintIndex != INDEX_NONE)
+		{
+			RemainingConstraintIndices.Add(ConstraintIndex);
+		}
+	}
+
+	if (!RemainingConstraintIndices.IsEmpty())
+	{
+		SetSelectedConstraints(RemainingConstraintIndices);
+		DeleteCurrentConstraint();
+	}
 }
 
 void FPhysicsAssetEditorSharedData::DeleteCurrentBody()
