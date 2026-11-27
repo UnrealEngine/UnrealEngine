@@ -2,6 +2,7 @@
 
 #include "SGraphPinVariableReference.h"
 #include "EditorUtils.h"
+#include "EngineLogs.h"
 #include "K2Node_CallFunction.h"
 #include "Variables/SVariablePickerCombo.h"
 #include "Variables/VariablePickerArgs.h"
@@ -31,16 +32,6 @@ void SGraphPinVariableReference::Construct(const FArguments& InArgs, UEdGraphPin
 {
 	Node = InPin->GetOwningNode();
 
-	if (InArgs._FilterType.IsValid())
-	{
-		FilterType = InArgs._FilterType;
-	}
-	else
-	{
-		const FString AllowedType = Node->GetPinMetaData(InPin->GetFName(),"AllowedType");
-		FilterType = FAnimNextParamType::FromString(AllowedType);
-	}
-
 	bIsContextSensitive = Node->GetPinMetaData(InPin->GetFName(),"ShowAll") != TEXT("true");
 
 	if (UUAFRigVMAsset* Asset = Node->GetTypedOuter<UUAFRigVMAsset>())
@@ -57,6 +48,24 @@ void SGraphPinVariableReference::Construct(const FArguments& InArgs, UEdGraphPin
 		RigVMEdGraphNode->GetModel()->OnModified().AddSP(this, &SGraphPinVariableReference::HandleGraphModified);
 	}
 
+	if (InArgs._FilterType.IsValid())
+	{
+		FilterType = InArgs._FilterType;
+	}
+	else
+	{
+		const FString AllowedType = Node->GetPinMetaData(InPin->GetFName(), "AllowedType");
+		if (!TryParseAllowedTypeMetadata(AllowedType, FilterType))
+		{
+			UE_LOGF(LogAnimation, Warning, "AllowedType '%ls' on pin %ls of %ls names no known type. The variable picker shows all types.",
+				*AllowedType, *InPin->GetName(), *Node->GetPathName());
+		}
+	}
+
+	// Only RigVM pins can report a valueless flag, so other pins need AllowedTypeExact=true.
+	const FString AllowedTypeExact = Node->GetPinMetaData(InPin->GetFName(), "AllowedTypeExact");
+	bRequireExactType = IsMetadataFlagSet(ModelPin != nullptr ? ModelPin->HasMetaData("AllowedTypeExact") : !AllowedTypeExact.IsEmpty(), AllowedTypeExact);
+
 	SGraphPin::Construct(SGraphPin::FArguments(), InPin);
 }
 
@@ -68,23 +77,11 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 
 	Args.OnVariablePicked = FOnVariablePicked::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference, const FAnimNextParamType& InType)
 	{
-		{
-			FScopedTransaction Transaction(LOCTEXT("SelectVariable", "Select Variable"));
-
-			FAnimNextVariableReference Reference = FAnimNextVariableReference(InVariableReference);
-			FString ValueAsString;
-			{
-				FAnimNextVariableReference::StaticStruct()->ExportText(ValueAsString, &Reference, nullptr, nullptr, PPF_None, nullptr);
-			}
-
-			if (GraphPinObj)
-			{
-				GraphPinObj->Modify();
-				GraphPinObj->GetSchema()->TrySetDefaultValue(*GraphPinObj, ValueAsString);
-			}
-		}
-
-		UpdateCachedData();
+		SetVariableReference(InVariableReference, LOCTEXT("SelectVariable", "Select Variable"));
+	});
+	Args.OnVariableCleared = FSimpleDelegate::CreateLambda([this]()
+	{
+		SetVariableReference(FAnimNextSoftVariableReference(), LOCTEXT("ClearVariable", "Clear Variable"));
 	});
 
 	const UScriptStruct* PinStruct = GraphPinObj != nullptr ? Cast<UScriptStruct>(GraphPinObj->PinType.PinSubCategoryObject.Get()) : nullptr;
@@ -149,6 +146,7 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 	if (FilterType.IsValid())
 	{
 		Args.CompatibleTypes = { FilterType };
+		Args.bRequireExactType = bRequireExactType;
 	}
 
 	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType) -> EFilterVariableResult
@@ -191,8 +189,30 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 		];
 }
 
+void SGraphPinVariableReference::SetVariableReference(const FAnimNextSoftVariableReference& InVariableReference, const FText& InTransactionText)
+{
+	{
+		FScopedTransaction Transaction(InTransactionText);
+
+		FAnimNextVariableReference Reference = FAnimNextVariableReference(InVariableReference);
+		FString ValueAsString;
+		FAnimNextVariableReference::StaticStruct()->ExportText(ValueAsString, &Reference, nullptr, nullptr, PPF_None, nullptr);
+
+		if (GraphPinObj)
+		{
+			GraphPinObj->Modify();
+			GraphPinObj->GetSchema()->TrySetDefaultValue(*GraphPinObj, ValueAsString);
+		}
+	}
+
+	UpdateCachedData();
+}
+
 void SGraphPinVariableReference::UpdateCachedData()
 {
+	CachedVariableReference = FAnimNextSoftVariableReference();
+	CachedType = FAnimNextParamType();
+
 	TStringBuilder<256> DefaultValueBuilder;
 	if(ModelPin)
 	{

@@ -12,6 +12,7 @@
 #include "Entries/AnimNextVariableEntry.h"
 #include "Factories/Factory.h"
 #include "IAssetTools.h"
+#include "Math/Vector.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "Modules/ModuleManager.h"
@@ -205,6 +206,49 @@ TEST_CLASS(FVariablePickerNativeStructTests, "Animation.UAF.Editor.VariablePicke
 		Containers = Editor::GatherVariablePickerContainers(Args);
 		ASSERT_THAT(AreEqual(1, CountContainersOwnedBy(Containers, FSoftObjectPath(InputStruct()))));
 		ASSERT_THAT(AreEqual(1, CountContainersOwnedBy(Containers, FSoftObjectPath(InternalStruct()))));
+	}
+
+	TEST_METHOD(Exact_Type_Filter_Omits_Convertible_Variables)
+	{
+		Editor::FVariablePickerArgs Args;
+		Args.CompatibleTypes = { FAnimNextParamType::GetType<double>() };
+		TArray<Editor::FVariablePickerContainer> Containers = Editor::GatherVariablePickerContainers(Args);
+		ASSERT_THAT(AreEqual(1, FindContainersOffering(Containers, NativeInputName, InputStruct()).Num()));
+		ASSERT_THAT(AreEqual(1, FindContainersOffering(Containers, OwnName, InputStruct()).Num()));
+
+		Args.bRequireExactType = true;
+		Containers = Editor::GatherVariablePickerContainers(Args);
+		ASSERT_THAT(IsTrue(FindContainersOffering(Containers, NativeInputName, InputStruct()).IsEmpty()));
+		ASSERT_THAT(IsTrue(FindContainersOffering(Containers, OwnName, InputStruct()).IsEmpty()));
+
+		Args.CompatibleTypes = { FAnimNextParamType::GetType<float>() };
+		Containers = Editor::GatherVariablePickerContainers(Args);
+		TestOfferedByStruct(Containers, NativeInputName, InputStruct());
+		ASSERT_THAT(AreEqual(1, FindContainersOffering(Containers, OwnName, InputStruct()).Num()));
+	}
+
+	TEST_METHOD(Type_Filter_Offers_Struct_Variables_Only_With_Sub_Property_Picks)
+	{
+		static constexpr const TCHAR* StructName = TEXT("StructVariable");
+		UUAFSystem* StructSystem = Cast<UUAFSystem>(CreateAsset(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), TEXT("VariablePickerStructExpansionSystem")));
+		ASSERT_THAT(IsNotNull(StructSystem));
+		IUAFRigVMVariableInterface* StructVariable = UAFTestsUtilities::AddVariable(StructSystem, FAnimNextParamType::GetType<FVector>(), StructName);
+		ASSERT_THAT(IsNotNull(StructVariable));
+		ASSERT_THAT(IsTrue(StructVariable->SetVariableScope(EUAFVariableScope::Internal)));
+		FAssetRegistryModule::AssetCreated(StructSystem);
+
+		Editor::FVariablePickerArgs Args;
+		Args.CompatibleTypes = { FAnimNextParamType::GetType<double>() };
+		TArray<Editor::FVariablePickerContainer> Containers = Editor::GatherVariablePickerContainers(Args);
+		ASSERT_THAT(IsTrue(FindContainersOffering(Containers, StructName, InputStruct()).IsEmpty()));
+
+		Args.OnSubPropertyVariablePicked = Editor::FOnSubPropertyVariablePicked::CreateLambda([](const FAnimNextSoftVariableReference&, const TArray<FName>&, const FAnimNextParamType&)
+		{
+		});
+		Containers = Editor::GatherVariablePickerContainers(Args);
+		const TArray<const Editor::FVariablePickerContainer*> Offering = FindContainersOffering(Containers, StructName, InputStruct());
+		ASSERT_THAT(AreEqual(1, Offering.Num()));
+		ASSERT_THAT(AreEqual(FSoftObjectPath(StructSystem).ToString(), Offering[0]->OwnerPath.ToString()));
 	}
 
 	TEST_METHOD(Variable_Filter_Receives_Struct_Owned_Reference)

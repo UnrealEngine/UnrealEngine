@@ -16,6 +16,9 @@ struct FPropertyTag;
 // operate on the external side of the gameplay/animation boundary. It is not a trust
 // boundary: a hand-constructed reference to a non-Input variable still fails the
 // runtime scope check.
+//
+// The editor picker offers only Input variables and ignores ExcludeScope metadata.
+// Add AllowedType="float" and AllowedTypeExact when code writes a value of a known type.
 USTRUCT(BlueprintType)
 struct FUAFInputVariableReference : public FAnimNextVariableReference
 {

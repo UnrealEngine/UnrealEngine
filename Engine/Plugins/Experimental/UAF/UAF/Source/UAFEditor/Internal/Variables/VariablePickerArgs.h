@@ -61,6 +61,9 @@ struct FVariablePickerArgs
 	// Delegate called when a single variable has been picked
 	FOnVariablePicked OnVariablePicked;
 
+	// Called when the user picks None. The picker offers None only when this is bound.
+	FSimpleDelegate OnVariableCleared;
+
 	// Delegate called to filter variables for display to the user
 	FOnFilterVariable OnFilterVariable;
 
@@ -70,9 +73,12 @@ struct FVariablePickerArgs
 
 	// If non-empty, the widget handles type-compat filtering and struct expansion internally.
 	// A variable passes if its type is directly compatible with any entry, or (with struct expansion)
-	// if it contains a compatible leaf. bAllowStructExpansion is auto-enabled when this is set.
+	// if it contains a compatible leaf. Struct expansion is auto-enabled when this is set and sub-property picks are handled.
 	TArray<FAnimNextParamType> CompatibleTypes;
-	
+
+	// If true, a variable matches a CompatibleTypes entry only when the types are identical.
+	bool bRequireExactType = false;
+
 	// A list of variable scopes that should be filtered out.
 	// An empty list excludes nothing.
 	TArray<EUAFVariableScope> ExcludedScopes;
@@ -89,10 +95,10 @@ struct FVariablePickerArgs
 	// True if InStruct contains a pickable leaf at any depth.
 	bool HasPickableStructMember(const UScriptStruct* InStruct) const;
 
-	// True if bAllowStructExpansion is set or CompatibleTypes is not empty.
+	// True if bAllowStructExpansion is set, or CompatibleTypes is set and sub-property picks are handled.
 	bool AllowsStructExpansion() const
 	{
-		return bAllowStructExpansion || CompatibleTypes.Num() > 0;
+		return bAllowStructExpansion || (CompatibleTypes.Num() > 0 && OnSubPropertyVariablePicked.IsBound());
 	}
 
 	// Delegate called to determined context sensitivity
@@ -125,6 +131,13 @@ struct FVariablePickerArgs
 	bool RequiresScopeFlags() const;
 	bool RequiresOutputFlags() const;
 };
+
+// Parses AllowedType metadata such as "float", "FVector" or "TArray<UAnimSequence>" into OutType.
+// Returns false if InAllowedType is not empty but names no known type. OutType is invalid for empty metadata.
+UAFEDITOR_API bool TryParseAllowedTypeMetadata(const FString& InAllowedType, FAnimNextParamType& OutType);
+
+// True if a flag metadata key such as AllowedTypeExact is present and not set to false.
+UAFEDITOR_API bool IsMetadataFlagSet(bool bInHasKey, const FString& InValue);
 
 // True if InReference belongs to one of InAssets or to a native shared variables struct one of them uses.
 // A struct counts when an asset reaches it directly or through shared variables assets.

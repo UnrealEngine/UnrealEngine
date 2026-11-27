@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditorUndoClient.h"
 #include "IPropertyTypeCustomization.h"
 #include "PropertyEditorModule.h"
 #include "Param/ParamType.h"
@@ -14,7 +15,9 @@ class UUAFRigVMAsset;
 namespace UE::UAF::Editor
 {
 
-class FVariableReferencePropertyCustomization : public IPropertyTypeCustomization
+class SVariablePickerCombo;
+
+class FVariableReferencePropertyCustomization : public IPropertyTypeCustomization, public FSelfRegisteringEditorUndoClient
 {
 protected:
 	virtual void SetValue(const FAnimNextSoftVariableReference& InVariableReference, void* InValue) const;
@@ -25,9 +28,24 @@ private:
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 
+	// FSelfRegisteringEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+
 	void UpdateCachedData();
 
+	// Re-reads the property and redraws the picker. Reset to default and undo change the value without a pick.
+	void RefreshValue();
+
+	void SetVariableReference(const FAnimNextSoftVariableReference& InVariableReference, const FText& InTransactionText);
+
+	void ClearVariableReference();
+
+	bool CanClearVariableReference() const;
+
 	TSharedPtr<IPropertyHandle> PropertyHandle;
+
+	TWeakPtr<SVariablePickerCombo> PickerCombo;
 
 	FAnimNextSoftVariableReference CachedVariableReference;
 

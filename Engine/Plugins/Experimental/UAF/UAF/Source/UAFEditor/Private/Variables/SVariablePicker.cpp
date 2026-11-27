@@ -3,9 +3,14 @@
 #include "SVariablePicker.h"
 
 #include "EditorUtils.h"
+#include "EdGraphSchema_K2.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "UncookedOnlyUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "IAnimNextUncookedOnlyModule.h"
 #include "Param/ParamType.h"
+#include "Styling/AppStyle.h"
+#include "StructUtils/PropertyBag.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Images/SImage.h"
@@ -98,6 +103,12 @@ void SVariablePicker::RefreshEntries()
 {
 	PropertyViewer->RemoveAll();
 	ContainerMap.Reset();
+	NoneHandle = UE::PropertyViewer::SPropertyViewer::FHandle();
+
+	if (Args.OnVariableCleared.IsBound())
+	{
+		NoneHandle = PropertyViewer->AddContainer(UPropertyBag::GetOrCreateFromDescs({}), LOCTEXT("None", "None"));
+	}
 
 	CachedContainers = GatherVariablePickerContainers(Args);
 	for (int32 ContainerIndex = 0; ContainerIndex < CachedContainers.Num(); ++ContainerIndex)
@@ -130,7 +141,11 @@ bool SVariablePicker::GetFieldInfo(UE::PropertyViewer::SPropertyViewer::FHandle 
 
 void SVariablePicker::HandleFieldPicked(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TArrayView<const FFieldVariant> InFields, ESelectInfo::Type InSelectionType)
 {
-	if(InFields.Num() == 1)
+	if (NoneHandle.IsValid() && InHandle == NoneHandle)
+	{
+		Args.OnVariableCleared.ExecuteIfBound();
+	}
+	else if(InFields.Num() == 1)
 	{
 		FAnimNextParamType Type;
 		FAnimNextSoftVariableReference SoftVariableReference;
@@ -180,6 +195,31 @@ void SVariablePicker::HandleFieldPicked(UE::PropertyViewer::SPropertyViewer::FHa
 
 TSharedRef<SWidget> SVariablePicker::HandleGenerateContainer(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TOptional<FText> InDisplayName)
 {
+	if (NoneHandle.IsValid() && InHandle == NoneHandle)
+	{
+		// Matches the pill the picker combo shows for an empty reference
+		const FEdGraphPinType NonePinType = UncookedOnly::FUtils::GetPinTypeFromParamType(FAnimNextParamType());
+
+		return SNew(SHorizontalBox)
+			.ToolTipText(LOCTEXT("NoneTooltip", "Clear the variable reference"))
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SImage)
+				.Image(FBlueprintEditorUtils::GetIconFromPin(NonePinType, true))
+				.ColorAndOpacity(GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(NonePinType))
+			]
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 4.0f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("None", "None"))
+			];
+	}
+
 	if(int32* ContainerIndexPtr = ContainerMap.Find(InHandle))
 	{
 		if(CachedContainers.IsValidIndex(*ContainerIndexPtr))

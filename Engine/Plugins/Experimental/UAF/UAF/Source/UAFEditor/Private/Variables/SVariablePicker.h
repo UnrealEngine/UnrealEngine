@@ -41,10 +41,14 @@ private:
 
 private:
 	friend class SVariablePickerRow;
+	friend class FVariablePickerNoneTest;
 
 	FVariablePickerArgs Args;
-	
+
 	TSharedPtr<UE::PropertyViewer::SPropertyViewer> PropertyViewer;
+
+	// The empty container listed first when the picker offers None
+	UE::PropertyViewer::SPropertyViewer::FHandle NoneHandle;
 
 	FText FilterText;
 

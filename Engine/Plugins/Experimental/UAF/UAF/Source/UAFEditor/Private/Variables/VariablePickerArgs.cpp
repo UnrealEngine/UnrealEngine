@@ -5,6 +5,7 @@
 #include "AnimNextRigVMAsset.h"
 #include "AssetRegistry/AssetData.h"
 #include "EditorUtils.h"
+#include "Misc/CString.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
 #include "Variables/AnimNextSoftVariableReference.h"
@@ -83,6 +84,15 @@ bool FVariablePickerArgs::IsTypeCompatible(const FAnimNextParamType& InType) con
 	}
 	for (const FAnimNextParamType& Type : CompatibleTypes)
 	{
+		if (bRequireExactType)
+		{
+			if (Type == InType)
+			{
+				return true;
+			}
+			continue;
+		}
+
 		const FParamCompatibility Compatibility = bIsOutputBinding
 			? FParamUtils::GetCompatibility(InType, Type) : FParamUtils::GetCompatibility(Type, InType);
 		if (Compatibility.IsCompatibleWithDataLoss())
@@ -105,6 +115,24 @@ bool FVariablePickerArgs::HasPickableStructMember(const UScriptStruct* InStruct)
 	{
 		return IsPickableType(InLeafType);
 	});
+}
+
+bool TryParseAllowedTypeMetadata(const FString& InAllowedType, FAnimNextParamType& OutType)
+{
+	const FString TrimmedAllowedType = InAllowedType.TrimStartAndEnd();
+	if (TrimmedAllowedType.IsEmpty())
+	{
+		OutType = FAnimNextParamType();
+		return true;
+	}
+
+	OutType = FAnimNextParamType::FromString(TrimmedAllowedType);
+	return OutType.IsValid();
+}
+
+bool IsMetadataFlagSet(bool bInHasKey, const FString& InValue)
+{
+	return bInHasKey && (InValue.IsEmpty() || FCString::ToBool(*InValue));
 }
 
 bool IsVariableOwnedByAssets(const FAnimNextSoftVariableReference& InReference, TConstArrayView<TWeakObjectPtr<const UUAFRigVMAsset>> InAssets)
