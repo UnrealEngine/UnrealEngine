@@ -1,0 +1,208 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Internationalization/Text.h"
+#include "Math/Color.h"
+#include "Math/Vector.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ObjectPtr.h"
+
+#include "MeshPaintCore.generated.h"
+
+#define UE_API MESHPAINTINGCORE_API
+
+class UMeshComponent;
+
+/** The data a stroke writes to. Paint always stays on the data owned by each mesh component. */
+UENUM(meta = (PythonType))
+enum class EMeshPaintStrokeTarget : uint8
+{
+	/** Per instance vertex colors. */
+	VertexColor,
+	/** The component's mesh paint texture, either its own MeshPaintTexture or the shared MeshPaintTextureAsset. */
+	MeshPaintTexture,
+};
+
+/** Brush settings shared by every dab of a stroke. */
+USTRUCT(meta = (PythonType))
+struct FMeshPaintBrush
+{
+	GENERATED_BODY()
+
+	/** World space radius. Paint depth along the dab normal uses the same value. */
+	UPROPERTY(meta = (PythonReadWrite))
+	float Radius = 64.0f;
+
+	/** Amount of paint applied by one dab, from 0 to 1. */
+	UPROPERTY(meta = (PythonReadWrite))
+	float Strength = 0.5f;
+
+	/** Fraction of the radius and depth over which paint fades out, from 0 (hard edge) to 1. */
+	UPROPERTY(meta = (PythonReadWrite))
+	float Falloff = 0.5f;
+
+	/** Color painted by dabs that don't erase. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FLinearColor PaintColor = FLinearColor::White;
+
+	/** Color painted by erasing dabs. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FLinearColor EraseColor = FLinearColor::Black;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bWriteRed = true;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bWriteGreen = true;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bWriteBlue = true;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bWriteAlpha = false;
+
+	/** Only paint triangles that face the dab normal. Stops paint bleeding through thin geometry. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bOnlyFrontFacing = true;
+
+	/** Vertex color LOD to paint. Ignored by texture targets, which always use LOD 0 geometry. */
+	UPROPERTY(meta = (PythonReadWrite))
+	int32 LODIndex = 0;
+
+	/** When painting LOD 0 vertex colors, remap the result onto the other LODs at the end of the stroke. This overwrites custom per LOD colors. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bPropagateToLODs = true;
+};
+
+/** One brush application. */
+USTRUCT(meta = (PythonType))
+struct FMeshPaintDab
+{
+	GENERATED_BODY()
+
+	/** World space brush center, usually a point on the surface. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FVector Location = FVector::ZeroVector;
+
+	/** Direction the brush faces, usually the surface normal at Location. Paint depth is measured along it. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FVector Normal = FVector::UpVector;
+
+	/** Paint the brush erase color instead of the paint color. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bErase = false;
+};
+
+/** Result of tracing a ray against paintable geometry. */
+USTRUCT(meta = (PythonType))
+struct FMeshPaintTraceHit
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bHit = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UMeshComponent> Component = nullptr;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FVector Location = FVector::ZeroVector;
+
+	/** Front face normal of the hit triangle, suitable for FMeshPaintDab::Normal. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FVector Normal = FVector::UpVector;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float Distance = 0.0f;
+};
+
+/** Painted value read back at a world location. */
+USTRUCT(meta = (PythonType))
+struct FMeshPaintSample
+{
+	GENERATED_BODY()
+
+	/** False when no paintable surface of the target type was found within the search distance. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bValid = false;
+
+	/** Vertex colors are returned as stored. Texture values are linear. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FLinearColor Color = FLinearColor::Transparent;
+
+	/** Surface point the value was read from. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FVector Location = FVector::ZeroVector;
+};
+
+namespace UE::MeshPaintingCore
+{
+	struct FStrokeState;
+}
+
+/**
+ * Paints a set of mesh components without any tool, selection or viewport.
+ * Dabs are applied in order. The result is committed to the components' paint data when the stroke ends,
+ * inside a single undo transaction. Only components overlapped by a dab are touched.
+ * A stroke that spans several frames calls UpdatePreview once per frame to show its progress.
+ */
+class FMeshPaintStroke
+{
+public:
+	UE_API FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription);
+	UE_API ~FMeshPaintStroke();
+
+	FMeshPaintStroke(FMeshPaintStroke const&) = delete;
+	FMeshPaintStroke& operator=(FMeshPaintStroke const&) = delete;
+
+	/** Applies the dabs, in order, to every target they overlap. */
+	UE_API void ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs);
+
+	void ApplyDab(FMeshPaintDab const& InDab)
+	{
+		ApplyDabs(MakeArrayView(&InDab, 1));
+	}
+
+	/** Changes the brush used by the following dabs. The vertex color LOD is fixed when the stroke starts. */
+	UE_API void SetBrush(FMeshPaintBrush const& InBrush);
+
+	/** Makes the paint applied so far visible. Not needed by a stroke that starts and ends in one call. */
+	UE_API void UpdatePreview();
+
+	/** Commits the paint and closes the transaction. Called by the destructor if needed. */
+	UE_API void End();
+
+	/** Drops the paint and the transaction. */
+	UE_API void Cancel();
+
+	bool IsActive() const
+	{
+		return bActive;
+	}
+
+	/** Reads the current value, including the paint of this stroke, at the surface point closest to each location. Only valid while the stroke is active. */
+	UE_API TArray<FMeshPaintSample> Sample(TConstArrayView<FVector> InLocations, const float InMaxDistance);
+
+	/** Returns the components that received paint so far. */
+	UE_API TArray<UMeshComponent*> GetPaintedComponents() const;
+
+private:
+	TUniquePtr<UE::MeshPaintingCore::FStrokeState> State;
+	bool bActive = true;
+};
+
+/** Read only helpers that work on any mesh components, independent of the editor selection. */
+namespace UE::MeshPaintingCore
+{
+	/** Traces each ray (InRayStarts[i] to InRayEnds[i]) against the paint geometry of the components. Returns one hit per ray. */
+	UE_API TArray<FMeshPaintTraceHit> TraceComponents(TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds);
+
+	/** Reads the painted value at the surface point closest to each location, searching up to InMaxDistance. Returns one sample per location. */
+	UE_API TArray<FMeshPaintSample> SampleComponents(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, TConstArrayView<FVector> InLocations, const float InMaxDistance, const int32 InLODIndex = 0);
+}
+
+#undef UE_API

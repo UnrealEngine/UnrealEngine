@@ -1,0 +1,309 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MeshPaintCore.h"
+
+#include "Components/MeshComponent.h"
+#include "IMeshPaintComponentAdapter.h"
+#include "IndexTypes.h"
+#include "MeshPaintBrushMath.h"
+#include "MeshPaintStrokeUtils.h"
+#include "MeshPaintTargetBackend.h"
+#include "MeshPaintTextureCpuBackend.h"
+#include "MeshPaintVertexColorBackend.h"
+#include "UObject/WeakObjectPtr.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintCore)
+
+namespace UE::MeshPaintingCore
+{
+	TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex)
+	{
+		switch (InTarget)
+		{
+		case EMeshPaintStrokeTarget::VertexColor:
+			return MakeUnique<Private::FVertexColorBackend>(InLODIndex);
+		case EMeshPaintStrokeTarget::MeshPaintTexture:
+			return MakeUnique<Private::FTextureCpuBackend>();
+		default:
+			checkNoEntry();
+			return nullptr;
+		}
+	}
+
+	namespace Private
+	{
+		/** The candidate targets of a stroke or query. A target is only begun on its backend when something gets close to it. */
+		class FTargetSet
+		{
+		public:
+			explicit FTargetSet(TConstArrayView<UMeshComponent*> InComponents)
+			{
+				for (UMeshComponent* Component : InComponents)
+				{
+					if (IsValid(Component))
+					{
+						Targets.AddUnique(FMeshPaintTargetKey(Component));
+					}
+				}
+				States.Init(EState::NotBegun, Targets.Num());
+			}
+
+			/** Begins the targets whose bounds overlap a world space sphere and that weren't begun yet. */
+			void BeginInSphere(IMeshPaintTargetBackend& InOutBackend, FVector const& InCenter, const double InRadius)
+			{
+				for (int32 TargetIndex = 0; TargetIndex < Targets.Num(); ++TargetIndex)
+				{
+					if (States[TargetIndex] != EState::NotBegun)
+					{
+						continue;
+					}
+
+					UMeshComponent const* Component = Targets[TargetIndex].Component.Get();
+					if (Component == nullptr || !DoesComponentOverlapSphere(Component, InCenter, InRadius))
+					{
+						continue;
+					}
+
+					States[TargetIndex] = InOutBackend.BeginTarget(Targets[TargetIndex]) ? EState::Begun : EState::Unpaintable;
+				}
+			}
+
+		private:
+			enum class EState : uint8
+			{
+				NotBegun,
+				Begun,
+				Unpaintable,
+			};
+
+			TArray<FMeshPaintTargetKey> Targets;
+			TArray<EState> States;
+		};
+	}
+
+	struct FStrokeState
+	{
+		FStrokeState(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription)
+			: Brush(InBrush)
+			, Targets(InComponents)
+			, Backend(CreateCpuBackend(InTarget, InBrush.LODIndex))
+			, Transaction(MakeUnique<Private::FNestableTransaction>(InDescription))
+		{
+		}
+
+		FMeshPaintBrush Brush;
+		Private::FTargetSet Targets;
+		TUniquePtr<IMeshPaintTargetBackend> Backend;
+		TUniquePtr<Private::FNestableTransaction> Transaction;
+		/** Filled when the stroke ends, because the backend forgets its targets then. */
+		TArray<TWeakObjectPtr<UMeshComponent>> PaintedComponents;
+	};
+}
+
+FMeshPaintStroke::FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription)
+	: State(MakeUnique<UE::MeshPaintingCore::FStrokeState>(InComponents, InTarget, InBrush, InDescription))
+{
+}
+
+FMeshPaintStroke::~FMeshPaintStroke()
+{
+	End();
+}
+
+void FMeshPaintStroke::ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs)
+{
+	if (!bActive || InDabs.IsEmpty())
+	{
+		return;
+	}
+
+	const double BoundsRadius = UE::MeshPaintingCore::GetBrushBoundsRadius(UE::MeshPaintingCore::MakeBrushFalloff(State->Brush));
+	for (FMeshPaintDab const& Dab : InDabs)
+	{
+		State->Targets.BeginInSphere(*State->Backend, Dab.Location, BoundsRadius);
+	}
+
+	State->Backend->ApplyDabs(InDabs, State->Brush);
+}
+
+void FMeshPaintStroke::SetBrush(FMeshPaintBrush const& InBrush)
+{
+	const int32 LODIndex = State->Brush.LODIndex;
+	State->Brush = InBrush;
+	State->Brush.LODIndex = LODIndex;
+}
+
+void FMeshPaintStroke::UpdatePreview()
+{
+	if (bActive)
+	{
+		State->Backend->UpdatePreview();
+	}
+}
+
+void FMeshPaintStroke::End()
+{
+	if (!bActive)
+	{
+		return;
+	}
+
+	for (UMeshComponent* Component : GetPaintedComponents())
+	{
+		State->PaintedComponents.Add(Component);
+	}
+	bActive = false;
+
+	if (State->PaintedComponents.IsEmpty())
+	{
+		State->Backend->Cancel();
+		State->Transaction->Cancel();
+		State->Transaction.Reset();
+		return;
+	}
+
+	// The transaction has to stay open until the backend has written the component data, which a backend may do later.
+	State->Backend->Commit([Transaction = MoveTemp(State->Transaction)]() mutable
+	{
+		Transaction.Reset();
+	});
+}
+
+void FMeshPaintStroke::Cancel()
+{
+	if (!bActive)
+	{
+		return;
+	}
+	bActive = false;
+
+	State->Backend->Cancel();
+	State->Transaction->Cancel();
+	State->Transaction.Reset();
+}
+
+TArray<FMeshPaintSample> FMeshPaintStroke::Sample(TConstArrayView<FVector> InLocations, const float InMaxDistance)
+{
+	if (!bActive)
+	{
+		TArray<FMeshPaintSample> Samples;
+		Samples.SetNum(InLocations.Num());
+		return Samples;
+	}
+
+	for (FVector const& Location : InLocations)
+	{
+		State->Targets.BeginInSphere(*State->Backend, Location, FMath::Max(InMaxDistance, 0.0f));
+	}
+	return State->Backend->Sample(InLocations, InMaxDistance);
+}
+
+TArray<UMeshComponent*> FMeshPaintStroke::GetPaintedComponents() const
+{
+	TArray<UMeshComponent*> PaintedComponents;
+	if (!bActive)
+	{
+		for (TWeakObjectPtr<UMeshComponent> const& Component : State->PaintedComponents)
+		{
+			if (Component.IsValid())
+			{
+				PaintedComponents.Add(Component.Get());
+			}
+		}
+		return PaintedComponents;
+	}
+
+	TArray<FMeshPaintTargetKey> PaintedTargets;
+	State->Backend->GetPaintedTargets(PaintedTargets);
+	for (FMeshPaintTargetKey const& PaintedTarget : PaintedTargets)
+	{
+		if (UMeshComponent* Component = PaintedTarget.Component.Get())
+		{
+			PaintedComponents.AddUnique(Component);
+		}
+	}
+	return PaintedComponents;
+}
+
+namespace UE::MeshPaintingCore
+{
+	TArray<FMeshPaintTraceHit> TraceComponents(TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds)
+	{
+		TArray<FMeshPaintTraceHit> Hits;
+		if (InRayStarts.Num() != InRayEnds.Num())
+		{
+			UE_LOGF(LogMeshPaintCore, Error, "TraceComponents needs as many ray ends (%d) as ray starts (%d).", InRayEnds.Num(), InRayStarts.Num());
+			return Hits;
+		}
+
+		Private::FAdapterCache AdapterCache;
+		Hits.SetNum(InRayStarts.Num());
+		for (int32 RayIndex = 0; RayIndex < InRayStarts.Num(); ++RayIndex)
+		{
+			FVector const& Start = InRayStarts[RayIndex];
+			FVector const& End = InRayEnds[RayIndex];
+			FMeshPaintTraceHit& Hit = Hits[RayIndex];
+
+			for (UMeshComponent* Component : InComponents)
+			{
+				if (!IsValid(Component))
+				{
+					continue;
+				}
+
+				const FBox Bounds = Component->Bounds.GetBox();
+				if (!Bounds.IsInside(Start) && !FMath::LineBoxIntersection(Bounds, Start, End, End - Start))
+				{
+					continue;
+				}
+
+				TSharedPtr<IMeshPaintComponentAdapter> Adapter = AdapterCache.FindOrCreate(Component, 0);
+				if (!Adapter.IsValid())
+				{
+					continue;
+				}
+
+				const FMatrix ComponentToWorld = Adapter->GetComponentToWorldMatrix();
+				UE::Geometry::FIndex3i Triangle;
+				FVector ComponentSpaceHit;
+				if (!Adapter->RayIntersectAdapter(Triangle, ComponentSpaceHit, ComponentToWorld.InverseTransformPosition(Start), ComponentToWorld.InverseTransformPosition(End)))
+				{
+					continue;
+				}
+
+				const FVector WorldHit = ComponentToWorld.TransformPosition(ComponentSpaceHit);
+				const double Distance = FVector::Distance(Start, WorldHit);
+				if (Hit.bHit && Distance >= Hit.Distance)
+				{
+					continue;
+				}
+
+				TArray<FVector> const& Vertices = Adapter->GetMeshVertices();
+				const FVector FrontFaceNormal = Private::GetFrontFaceNormal(
+					ComponentToWorld.TransformPosition(Vertices[Triangle.A]),
+					ComponentToWorld.TransformPosition(Vertices[Triangle.B]),
+					ComponentToWorld.TransformPosition(Vertices[Triangle.C]),
+					Private::IsMirrored(ComponentToWorld));
+
+				Hit.bHit = true;
+				Hit.Component = Component;
+				Hit.Location = WorldHit;
+				Hit.Normal = FrontFaceNormal.GetSafeNormal();
+				Hit.Distance = (float)Distance;
+			}
+		}
+		return Hits;
+	}
+
+	TArray<FMeshPaintSample> SampleComponents(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, TConstArrayView<FVector> InLocations, const float InMaxDistance, const int32 InLODIndex)
+	{
+		// A backend that receives no dabs reads the committed data and modifies nothing.
+		const TUniquePtr<IMeshPaintTargetBackend> Backend = CreateCpuBackend(InTarget, InLODIndex);
+		Private::FTargetSet Targets(InComponents);
+		for (FVector const& Location : InLocations)
+		{
+			Targets.BeginInSphere(*Backend, Location, FMath::Max(InMaxDistance, 0.0f));
+		}
+		return Backend->Sample(InLocations, InMaxDistance);
+	}
+}

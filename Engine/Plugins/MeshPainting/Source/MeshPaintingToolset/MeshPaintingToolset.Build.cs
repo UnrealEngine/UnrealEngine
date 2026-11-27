@@ -18,7 +18,6 @@ namespace UnrealBuildTool.Rules
 					"GeometryCollectionEngine",
 					"TypedElementFramework",
 					"TypedElementRuntime",
-					"EditorSubsystem",
 					"UnrealEd",
 					"InterchangeEngine",
 					"InterchangePipelines",

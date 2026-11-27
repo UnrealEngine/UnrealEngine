@@ -24,6 +24,8 @@ namespace UnrealBuildTool.Rules
 					"StaticMeshDescription",
 					"GeometryCollectionEngine",
 					"Chaos",
+					"EditorSubsystem",
+					"ImageCore",
 					"UnrealEd",
 					"InterchangeEngine",
 					"InterchangePipelines",
