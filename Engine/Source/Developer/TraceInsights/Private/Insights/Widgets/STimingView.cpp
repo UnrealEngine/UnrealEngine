@@ -180,6 +180,30 @@ STimingView::STimingView()
 
 STimingView::~STimingView()
 {
+	ShutdownSession();
+
+	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, TimingRegionsSharedState.Get());
+	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, FileActivitySharedState.Get());
+	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, LoadingSharedState.Get());
+	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, ThreadTimingSharedState.Get());
+	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, FrameSharedState.Get());
+
+	CloseQuickFindTab();
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(QuickFindTabId);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ShutdownSession()
+{
+	if (bIsSessionShutDown)
+	{
+		return;
+	}
+	bIsSessionShutDown = true;
+
+	// The track lists are cleared before OnEndSession, so an extender that removes its tracks there
+	// (RemoveTrack) finds nothing to remove and no OnTrackRemoved is broadcast during destruction.
 	AllTracks.Reset();
 	TopDockedTracks.Reset();
 	BottomDockedTracks.Reset();
@@ -196,15 +220,6 @@ STimingView::~STimingView()
 			Extender->OnEndSession(*this);
 		}
 	}
-
-	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, TimingRegionsSharedState.Get());
-	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, FileActivitySharedState.Get());
-	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, LoadingSharedState.Get());
-	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, ThreadTimingSharedState.Get());
-	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, FrameSharedState.Get());
-
-	CloseQuickFindTab();
-	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(QuickFindTabId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -276,8 +291,7 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 
 	bIsSimplifiedMode = FInsightsManager::Get()->IsInSimplifiedMode();
 
-	GraphTrack = MakeShared<FTimingGraphTrack>(SharedThis(this));
-	GraphTrack->SetName(TEXT("Main Graph"));
+	GraphTrack = CreateMainGraphTrack();
 
 	FSlimHorizontalToolBarBuilder LeftToolbar(nullptr, FMultiBoxCustomization::None);
 	LeftToolbar.SetStyle(&FInsightsCoreStyle::Get(), "SecondaryToolbar");
@@ -361,16 +375,7 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 		}
 	}
 
-	// The help content describes this view as hosted by the Timing Profiler.
-	if (ViewName == FInsightsManagerTabs::TimingProfilerTabId)
-	{
-		RightToolbar.BeginSection("PanelHelp");
-		RightToolbar.AddWidget(
-			SAssignNew(FallbackHelpButton, SPanelHelpButton)
-			.OnGetContent_Static(&STimingView::GetPanelHelpContent)
-			.bVisibleOnlyWhenTabWellHidden(true));
-		RightToolbar.EndSection();
-	}
+	ExtendToolbars(LeftToolbar, RightToolbar);
 
 	//////////////////////////////////////////////////
 
@@ -446,6 +451,31 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+TSharedPtr<FGraphTrack> STimingView::CreateMainGraphTrack()
+{
+	TSharedRef<FTimingGraphTrack> MainGraphTrack = MakeShared<FTimingGraphTrack>(SharedThis(this));
+	MainGraphTrack->SetName(TEXT("Main Graph"));
+	return MainGraphTrack;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ExtendToolbars(FToolBarBuilder& LeftToolbar, FToolBarBuilder& RightToolbar)
+{
+	// The help content describes this view as hosted by the Timing Profiler.
+	if (ViewName == FInsightsManagerTabs::TimingProfilerTabId)
+	{
+		RightToolbar.BeginSection("PanelHelp");
+		RightToolbar.AddWidget(
+			SAssignNew(FallbackHelpButton, SPanelHelpButton)
+			.OnGetContent_Static(&STimingView::GetPanelHelpContent)
+			.bVisibleOnlyWhenTabWellHidden(true));
+		RightToolbar.EndSection();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedPtr<FFilterConfigurator> STimingView::MakeCustomFilterConfigurator(uint32 TimerId, double IntervalStart, double IntervalEnd)
 {
 	if (CustomFilterConfigurator.IsValid())
@@ -516,8 +546,6 @@ void STimingView::Reset(bool bIsFirstReset)
 {
 	LLM_SCOPE_BYTAG(Insights);
 
-	const FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-
 	if (!bIsFirstReset)
 	{
 		for (Timing::ITimingViewExtender* Extender : GetExtenders())
@@ -529,16 +557,19 @@ void STimingView::Reset(bool bIsFirstReset)
 		}
 	}
 
+	FSettings Settings;
+	LoadSettings(Settings);
+
 	//////////////////////////////////////////////////
 
 	Viewport.Reset();
 
-	if (IsAutoHideEmptyTracksEnabled() != Settings.IsAutoHideEmptyTracksEnabled())
+	if (IsAutoHideEmptyTracksEnabled() != Settings.bAutoHideEmptyTracks)
 	{
 		ToggleAutoHideEmptyTracks();
 	}
 
-	Viewport.SetScaleX(100.0 / FMath::Clamp(Settings.GetDefaultZoomLevel(), 0.00000001, 3600.0));
+	Viewport.SetScaleX(100.0 / FMath::Clamp(Settings.DefaultZoomLevel, 0.00000001, 3600.0));
 
 	//////////////////////////////////////////////////
 
@@ -564,18 +595,7 @@ void STimingView::Reset(bool bIsFirstReset)
 	TimeRulerTrack->AddTimeMarker(DefaultTimeMarker);
 	SetTimeMarker(std::numeric_limits<double>::infinity());
 
-	MarkersTrack->Reset();
-	AddTopDockedTrack(MarkersTrack);
-
-	GraphTrack->Reset();
-	GraphTrack->SetOrder(FTimingTrackOrder::First);
-	constexpr double GraphTrackHeight = 200.0;
-	GraphTrack->SetHeight(static_cast<float>(GraphTrackHeight));
-	GraphTrack->GetSharedValueViewport().SetBaselineY(GraphTrackHeight - 1.0);
-	GraphTrack->GetSharedValueViewport().SetScaleY(GraphTrackHeight / 0.1); // 100ms
-	GraphTrack->AddDefaultFrameSeries();
-	GraphTrack->SetVisibilityFlag(false);
-	AddTopDockedTrack(GraphTrack);
+	AddDefaultTracks();
 
 	//////////////////////////////////////////////////
 
@@ -599,14 +619,14 @@ void STimingView::Reset(bool bIsFirstReset)
 	bIsSpaceBarKeyPressed = false;
 	bIsDragging = false;
 
-	bAutoScroll = Settings.IsAutoScrollEnabled();
-	AutoScrollFrameAlignment = Settings.GetAutoScrollFrameAlignment();
-	AutoScrollViewportOffsetPercent = Settings.GetAutoScrollViewportOffsetPercent();
-	AutoScrollMinDelay = Settings.GetAutoScrollMinDelay();
+	bAutoScroll = Settings.bAutoScroll;
+	AutoScrollFrameAlignment = Settings.AutoScrollFrameAlignment;
+	AutoScrollViewportOffsetPercent = Settings.AutoScrollViewportOffsetPercent;
+	AutoScrollMinDelay = Settings.AutoScrollMinDelay;
 	LastAutoScrollTime = 0;
 
 	bIsPanning = false;
-	bAllowPanningOnScreenEdges = Settings.IsPanningOnScreenEdgesEnabled();
+	bAllowPanningOnScreenEdges = Settings.bAllowPanningOnScreenEdges;
 	DPIScaleFactor = 1.0f;
 	EdgeFrameCountX = 0;
 	EdgeFrameCountY = 0;
@@ -617,7 +637,7 @@ void STimingView::Reset(bool bIsFirstReset)
 	OverscrollTop = 0.0f;
 	OverscrollBottom = 0.0f;
 
-	bIsSmoothZoomingEnabled = Settings.IsSmoothZoomingEnabled();
+	bIsSmoothZoomingEnabled = Settings.bIsSmoothZoomingEnabled;
 	bIsAutoZooming = false;
 	ZoomOriginScaleX = 0.0;
 	ZoomTargetScaleX = 0.0;
@@ -702,6 +722,27 @@ void STimingView::Reset(bool bIsFirstReset)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void STimingView::AddDefaultTracks()
+{
+	MarkersTrack->Reset();
+	AddTopDockedTrack(MarkersTrack);
+
+	if (GraphTrack.IsValid())
+	{
+		GraphTrack->Reset();
+		GraphTrack->SetOrder(FTimingTrackOrder::First);
+		constexpr double GraphTrackHeight = 200.0;
+		GraphTrack->SetHeight(static_cast<float>(GraphTrackHeight));
+		GraphTrack->GetSharedValueViewport().SetBaselineY(GraphTrackHeight - 1.0);
+		GraphTrack->GetSharedValueViewport().SetScaleY(GraphTrackHeight / 0.1); // 100ms
+		GetMainTimingGraphTrack()->AddDefaultFrameSeries();
+		GraphTrack->SetVisibilityFlag(false);
+		AddTopDockedTrack(GraphTrack);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	//SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
@@ -777,7 +818,7 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Check the analysis session time.
 
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = GetAnalysisSession();
 	if (Session)
 	{
 		double SessionTime = 0.0;
@@ -1698,7 +1739,8 @@ int32 STimingView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 	// Draw relations between docked tracks.
 	{
 		bool bIsClipZoneSet = false;
-		if (GraphTrack->IsVisible() &&
+		if (GraphTrack.IsValid() &&
+			GraphTrack->IsVisible() &&
 			GraphTrack->GetLocation() == ETimingTrackLocation::TopDocked)
 		{
 			// Avoid overlapping the Main Graph track (when top docked).
@@ -1800,7 +1842,7 @@ int32 STimingView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 
 	//////////////////////////////////////////////////
 
-	const bool bShouldDisplayDebugInfo = FInsightsManager::Get()->IsDebugInfoEnabled();
+	const bool bShouldDisplayDebugInfo = IsDebugInfoEnabled();
 	if (bShouldDisplayDebugInfo)
 	{
 		const FSlateFontInfo& SummaryFont = MainFont;
@@ -2748,7 +2790,8 @@ FReply STimingView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEven
 {
 	if (MouseEvent.GetModifierKeys().IsShiftDown())
 	{
-		if (GraphTrack->IsVisible() &&
+		if (GraphTrack.IsValid() &&
+			GraphTrack->IsVisible() &&
 			MousePosition.Y >= GraphTrack->GetPosY() &&
 			MousePosition.Y < GraphTrack->GetPosY() + GraphTrack->GetHeight())
 		{
@@ -3471,7 +3514,6 @@ bool STimingView::CheckTrackLocation(TSharedRef<FBaseTimingTrack> Track, ETiming
 
 void STimingView::BindCommands()
 {
-	using namespace UE::Insights::TimingProfiler;
 	// The FBaseTimingViewCommands context is the parent of the FTimingViewCommands context; it must be registered first.
 	FBaseTimingViewCommands::Register();
 	FTimingViewCommands::Register();
@@ -3505,12 +3547,14 @@ void STimingView::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &STimingView::IsCompactModeEnabled));
 
-	CommandList->MapAction(
-		BaseCommands.ShowMainGraphTrack,
-		FExecuteAction::CreateSP(this, &STimingView::ShowHideGraphTrack_Execute),
-		//FCanExecuteAction(),
-		FCanExecuteAction::CreateLambda([] { return true; }),
-		FIsActionChecked::CreateSP(this, &STimingView::ShowHideGraphTrack_IsChecked));
+	if (GraphTrack.IsValid())
+	{
+		CommandList->MapAction(
+			BaseCommands.ShowMainGraphTrack,
+			FExecuteAction::CreateSP(this, &STimingView::ShowHideGraphTrack_Execute),
+			FCanExecuteAction::CreateLambda([] { return true; }),
+			FIsActionChecked::CreateSP(this, &STimingView::ShowHideGraphTrack_IsChecked));
+	}
 
 	CommandList->MapAction(
 		BaseCommands.QuickFind,
@@ -3608,8 +3652,7 @@ void STimingView::SetAutoScroll(bool bOnOff)
 	}
 
 	// Persistent option. Save it to the config file.
-	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	Settings.SetAndSaveAutoScroll(bAutoScroll);
+	SaveSetting(ESetting::AutoScroll, GetCurrentSettings());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3619,8 +3662,7 @@ void STimingView::SetAutoScrollFrameAlignment(int32 FrameType)
 	AutoScrollFrameAlignment = FrameType;
 
 	// Persistent option. Save it to the config file.
-	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	Settings.SetAndSaveAutoScrollFrameAlignment(FrameType);
+	SaveSetting(ESetting::AutoScrollFrameAlignment, GetCurrentSettings());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3637,8 +3679,7 @@ void STimingView::SetAutoScrollViewportOffset(double Percent)
 	AutoScrollViewportOffsetPercent = Percent;
 
 	// Persistent option. Save it to the config file.
-	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	Settings.SetAndSaveAutoScrollViewportOffsetPercent(Percent);
+	SaveSetting(ESetting::AutoScrollViewportOffsetPercent, GetCurrentSettings());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3655,8 +3696,7 @@ void STimingView::SetAutoScrollDelay(double Delay)
 	AutoScrollMinDelay = Delay;
 
 	// Persistent option. Save it to the config file.
-	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	Settings.SetAndSaveAutoScrollMinDelay(Delay);
+	SaveSetting(ESetting::AutoScrollMinDelay, GetCurrentSettings());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4197,6 +4237,13 @@ void STimingView::SetDrawOnlyBookmarks(bool bIsBookmarksTrack)
 			MarkersTrack->SetDirtyFlag();
 		}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<FTimingGraphTrack> STimingView::GetMainTimingGraphTrack()
+{
+	return StaticCastSharedPtr<FTimingGraphTrack>(GraphTrack);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5046,11 +5093,14 @@ TSharedRef<SWidget> STimingView::MakeOtherTracksFilterMenu()
 
 	const FBaseTimingViewCommands& Commands = FBaseTimingViewCommands::Get();
 
-	MenuBuilder.BeginSection("GraphTracks", LOCTEXT("ContextMenu_Section_GraphTracks", "Main Graph Track"));
+	if (GraphTrack.IsValid())
 	{
-		MenuBuilder.AddMenuEntry(Commands.ShowMainGraphTrack);
+		MenuBuilder.BeginSection("GraphTracks", LOCTEXT("ContextMenu_Section_GraphTracks", "Main Graph Track"));
+		{
+			MenuBuilder.AddMenuEntry(Commands.ShowMainGraphTrack);
+		}
+		MenuBuilder.EndSection();
 	}
-	MenuBuilder.EndSection();
 
 	// Let any plugin extend the Other Tracks Filter menu.
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
@@ -5068,14 +5118,17 @@ TSharedRef<SWidget> STimingView::MakeOtherTracksFilterMenu()
 
 bool STimingView::ShowHideGraphTrack_IsChecked() const
 {
-	return GraphTrack->IsVisible();
+	return GraphTrack.IsValid() && GraphTrack->IsVisible();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimingView::ShowHideGraphTrack_Execute()
 {
-	GraphTrack->ToggleVisibility();
+	if (GraphTrack.IsValid())
+	{
+		GraphTrack->ToggleVisibility();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5161,9 +5214,7 @@ void STimingView::ToggleAutoHideEmptyTracks()
 	}
 
 	// Persistent option. Save it to the config file.
-	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	const bool bIsEnabled = IsAutoHideEmptyTracksEnabled();
-	Settings.SetAndSaveAutoHideEmptyTracks(bIsEnabled);
+	SaveSetting(ESetting::AutoHideEmptyTracks, GetCurrentSettings());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5180,8 +5231,7 @@ void STimingView::TogglePanningOnScreenEdges()
 	bAllowPanningOnScreenEdges = !bAllowPanningOnScreenEdges;
 
 	// Persistent option. Save it to the config file.
-	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	Settings.SetAndSavePanningOnScreenEdges(bAllowPanningOnScreenEdges);
+	SaveSetting(ESetting::AllowPanningOnScreenEdges, GetCurrentSettings());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5198,8 +5248,7 @@ void STimingView::ToggleSmoothZooming()
 	bIsSmoothZoomingEnabled = !bIsSmoothZoomingEnabled;
 
 	// Persistent option. Save it to the config file.
-	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	Settings.SetAndSaveSmoothZooming(bIsSmoothZoomingEnabled);
+	SaveSetting(ESetting::SmoothZooming, GetCurrentSettings());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -6265,9 +6314,13 @@ void STimingView::PostFindEvent(TSharedPtr<const ITimingEvent> BestMatchEvent)
 	}
 	else
 	{
-		FMessageLog ReportMessageLog(FTimingProfilerManager::Get()->GetLogListingName());
-		ReportMessageLog.Error(LOCTEXT("NoEventFound", "No event found!"));
-		ReportMessageLog.Notify();
+		const FName LogListingName = GetLogListingName();
+		if (LogListingName != NAME_None)
+		{
+			FMessageLog ReportMessageLog(LogListingName);
+			ReportMessageLog.Error(LOCTEXT("NoEventFound", "No event found!"));
+			ReportMessageLog.Notify();
+		}
 	}
 }
 
@@ -6600,7 +6653,8 @@ void STimingView::UpdateFilters()
 		return;
 	}
 
-	if (FInsightsManager::Get()->IsAnalysisComplete())
+	const TSharedPtr<const TraceServices::IAnalysisSession> Session = GetAnalysisSession();
+	if (Session && Session->IsAnalysisComplete())
 	{
 		// This will be the final update.
 		bUpdateFilters = false;
@@ -6632,6 +6686,88 @@ TSharedPtr<SLogView> STimingView::GetLogView() const
 		}
 	}
 	return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<const TraceServices::IAnalysisSession> STimingView::GetAnalysisSession() const
+{
+	return FInsightsManager::Get()->GetSession();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::IsDebugInfoEnabled() const
+{
+	return FInsightsManager::Get()->IsDebugInfoEnabled();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FName STimingView::GetLogListingName() const
+{
+	return FTimingProfilerManager::Get()->GetLogListingName();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::LoadSettings(FSettings& OutSettings) const
+{
+	const FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+	OutSettings.DefaultZoomLevel = Settings.GetDefaultZoomLevel();
+	OutSettings.bAutoHideEmptyTracks = Settings.IsAutoHideEmptyTracksEnabled();
+	OutSettings.bAllowPanningOnScreenEdges = Settings.IsPanningOnScreenEdgesEnabled();
+	OutSettings.bIsSmoothZoomingEnabled = Settings.IsSmoothZoomingEnabled();
+	OutSettings.bAutoScroll = Settings.IsAutoScrollEnabled();
+	OutSettings.AutoScrollFrameAlignment = Settings.GetAutoScrollFrameAlignment();
+	OutSettings.AutoScrollViewportOffsetPercent = Settings.GetAutoScrollViewportOffsetPercent();
+	OutSettings.AutoScrollMinDelay = Settings.GetAutoScrollMinDelay();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::SaveSetting(ESetting Setting, const FSettings& Settings)
+{
+	FInsightsSettings& InsightsSettings = FInsightsManager::Get()->GetSettings();
+	switch (Setting)
+	{
+	case ESetting::AutoHideEmptyTracks:
+		InsightsSettings.SetAndSaveAutoHideEmptyTracks(Settings.bAutoHideEmptyTracks);
+		break;
+	case ESetting::AllowPanningOnScreenEdges:
+		InsightsSettings.SetAndSavePanningOnScreenEdges(Settings.bAllowPanningOnScreenEdges);
+		break;
+	case ESetting::SmoothZooming:
+		InsightsSettings.SetAndSaveSmoothZooming(Settings.bIsSmoothZoomingEnabled);
+		break;
+	case ESetting::AutoScroll:
+		InsightsSettings.SetAndSaveAutoScroll(Settings.bAutoScroll);
+		break;
+	case ESetting::AutoScrollFrameAlignment:
+		InsightsSettings.SetAndSaveAutoScrollFrameAlignment(Settings.AutoScrollFrameAlignment);
+		break;
+	case ESetting::AutoScrollViewportOffsetPercent:
+		InsightsSettings.SetAndSaveAutoScrollViewportOffsetPercent(Settings.AutoScrollViewportOffsetPercent);
+		break;
+	case ESetting::AutoScrollMinDelay:
+		InsightsSettings.SetAndSaveAutoScrollMinDelay(Settings.AutoScrollMinDelay);
+		break;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+STimingView::FSettings STimingView::GetCurrentSettings() const
+{
+	FSettings Settings;
+	Settings.bAutoHideEmptyTracks = IsAutoHideEmptyTracksEnabled();
+	Settings.bAllowPanningOnScreenEdges = bAllowPanningOnScreenEdges;
+	Settings.bIsSmoothZoomingEnabled = bIsSmoothZoomingEnabled;
+	Settings.bAutoScroll = bAutoScroll;
+	Settings.AutoScrollFrameAlignment = AutoScrollFrameAlignment;
+	Settings.AutoScrollViewportOffsetPercent = AutoScrollViewportOffsetPercent;
+	Settings.AutoScrollMinDelay = AutoScrollMinDelay;
+	return Settings;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -26,12 +26,19 @@
 // TraceInsights
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 
+class FGraphTrack;
 class FMenuBuilder;
+class FToolBarBuilder;
 class FUICommandList;
 class SDockTab;
 class SOverlay;
 class SScrollBar;
 class FSpawnTabArgs;
+
+namespace TraceServices
+{
+	class IAnalysisSession;
+}
 
 namespace UE::Insights
 {
@@ -86,6 +93,42 @@ enum class ESelectEventType : uint32
 class STimingView : public SCompoundWidget, public UE::Insights::Timing::ITimingViewSession
 {
 public:
+	/** The persistent options of a timing view. The default values apply when no settings are loaded. */
+	struct FSettings
+	{
+		/** The zoom level a session starts with, in seconds between two major tick marks of the time ruler. */
+		double DefaultZoomLevel = 5.0;
+		/** Whether empty tracks are hidden. */
+		bool bAutoHideEmptyTracks = true;
+		/** Whether panning continues while the mouse cursor is at an edge of the screen. */
+		bool bAllowPanningOnScreenEdges = false;
+		/** Whether zooming is animated. */
+		bool bIsSmoothZoomingEnabled = false;
+		/** Whether the view follows the end of the session while the session is analyzed. */
+		bool bAutoScroll = false;
+		/** The frame type (ETraceFrameType) that auto-scroll aligns to, or -1 for no alignment. */
+		int32 AutoScrollFrameAlignment = 0;
+		/**
+		 * The offset of the viewport while auto-scrolling, as a fraction of the viewport width (0.1 = 10%).
+		 * Positive values leave empty space after the end of the session; negative values hide the end of the session.
+		 */
+		double AutoScrollViewportOffsetPercent = 0.1;
+		/** The minimum time between two auto-scroll updates, in seconds. */
+		double AutoScrollMinDelay = 0.3;
+	};
+
+	/** Identifies a member of FSettings that the view saves when it changes. DefaultZoomLevel is never saved. */
+	enum class ESetting : uint8
+	{
+		AutoHideEmptyTracks,
+		AllowPanningOnScreenEdges,
+		SmoothZooming,
+		AutoScroll,
+		AutoScrollFrameAlignment,
+		AutoScrollViewportOffsetPercent,
+		AutoScrollMinDelay,
+	};
+
 	/** Default constructor. */
 	STimingView();
 
@@ -407,7 +450,7 @@ public:
 	//bool IsDrawOnlyBookmarksEnabled() { return MarkersTrack->IsBookmarksTrack(); }
 	void SetDrawOnlyBookmarks(bool bOnOff);
 
-	TSharedPtr<FTimingGraphTrack> GetMainTimingGraphTrack() { return GraphTrack; }
+	TSharedPtr<FTimingGraphTrack> GetMainTimingGraphTrack();
 
 	const TSharedPtr<FBaseTimingTrack> GetHoveredTrack() const { return HoveredTrack; }
 	const TSharedPtr<const ITimingEvent> GetHoveredEvent() const { return HoveredEvent; }
@@ -492,8 +535,38 @@ protected:
 		return FVector2D(16.0f, 16.0f);
 	}
 
-	/** Binds our UI commands to delegates. */
-	void BindCommands();
+	/**
+	 * Creates the main graph track. Called once by Construct, after the view name and simplified mode are set and
+	 * before any extender is called. If it returns null, the view has no Show Main Graph Track command entry or
+	 * binding. The view does not add the track: AddDefaultTracks adds it on each Reset. A non-null track must be an
+	 * FTimingGraphTrack.
+	 */
+	virtual TSharedPtr<FGraphTrack> CreateMainGraphTrack();
+
+	/**
+	 * Adds entries to the view's toolbars. Called once by Construct, after the extenders' ExtendMenuToolbars, so
+	 * the entries come last.
+	 */
+	virtual void ExtendToolbars(FToolBarBuilder& LeftToolbar, FToolBarBuilder& RightToolbar);
+
+	/** Creates the command list and maps the view's commands into it. Called once by Construct. */
+	virtual void BindCommands();
+
+	/**
+	 * Adds the tracks every session of this view starts with, including the main graph track if the view has one.
+	 * Called by Reset after the time ruler track is added, and before the extenders' OnBeginSession. It runs before
+	 * the view applies the loaded auto-scroll, panning and smooth zoom settings and before it resets its input,
+	 * selection and hover state; do not read that state here.
+	 */
+	virtual void AddDefaultTracks();
+
+	/**
+	 * Ends the session for the extenders before the view is destroyed: clears the track lists, the selected event
+	 * and the custom filter configurator, then calls OnEndSession on the extenders. Calling it again does nothing.
+	 * The destructor calls it first, before it unregisters the shared states. Call it only from a destructor: the
+	 * view cannot be reset after it.
+	 */
+	void ShutdownSession();
 
 	TSharedRef<SWidget> MakeAutoScrollOptionsMenu();
 
@@ -628,6 +701,40 @@ protected:
 	bool IsInTimingProfiler() const;
 	TSharedPtr<SLogView> GetLogView() const;
 
+	/**
+	 * Gets the analysis session the view shows, or null when there is none.
+	 * The view reads the session duration and IsAnalysisComplete() from it and passes it to the extenders in Tick.
+	 * Called at least once per tick; do not store the result across a Reset().
+	 */
+	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const;
+
+	/** Returns true if the view draws its debug info box over the tracks. */
+	virtual bool IsDebugInfoEnabled() const;
+
+	/**
+	 * Gets the name of the message log listing that receives the view's notifications, such as "No event found!"
+	 * from the Find commands. With NAME_None the view sends no notification.
+	 */
+	virtual FName GetLogListingName() const;
+
+	/**
+	 * Fills the settings a session of this view starts with. Called by Reset. OutSettings holds the default values
+	 * on entry; leave a member unchanged to keep its default.
+	 */
+	virtual void LoadSettings(FSettings& OutSettings) const;
+
+	/**
+	 * Saves one setting after the user or a caller of a setter sets it. Save only the member named by Setting; the
+	 * other members hold the view's current values, except DefaultZoomLevel, which is never saved and holds its
+	 * default. The view calls this on every set, also when the value did not change (for example SetAutoScroll(false)
+	 * on each tick while panning), so save only when the value differs from the stored one.
+	 */
+	virtual void SaveSetting(ESetting Setting, const FSettings& Settings);
+
+private:
+	/** Gets the view's current values of the members of FSettings that ESetting names. */
+	FSettings GetCurrentSettings() const;
+
 protected:
 	/** The name of the view. */
 	FName ViewName;
@@ -682,7 +789,7 @@ protected:
 	TSharedRef<FMarkersTimingTrack> MarkersTrack;
 
 	/** A graph track for frame times and CPU/GPU timing graphs. */
-	TSharedPtr<FTimingGraphTrack> GraphTrack;
+	TSharedPtr<FGraphTrack> GraphTrack;
 
 	////////////////////////////////////////////////////////////
 
@@ -874,6 +981,10 @@ protected:
 	// Used only between the creation of the widget and the spawning of the owning tab. When the tab is spawned, we relinquish ownership.
 	TSharedPtr<SQuickFind> QuickFindWidgetSharedPtr;
 	TWeakPtr<SQuickFind> QuickFindWidgetWeakPtr;
+
+private:
+	/** True once ShutdownSession has run. It is never reset: only destruction follows. */
+	bool bIsSessionShutDown = false;
 };
 
 } // namespace UE::Insights::TimingProfiler
