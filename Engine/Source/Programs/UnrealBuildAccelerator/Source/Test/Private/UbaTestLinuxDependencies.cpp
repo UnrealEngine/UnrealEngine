@@ -248,6 +248,37 @@ namespace uba
 		using Session::GetBinaryModules;
 	};
 
+	UBA_TEST(LinuxDependencies, DirectImportPrecedence)
+	{
+		bool success = true;
+		NetworkServer server(success, {logger.m_writer});
+		CHECK_TRUE(success);
+		StorageImpl storage({testRootDir.data, logger.m_writer, server});
+		SessionCreateInfo info(storage, g_nullLogWriter);
+		info.rootDir = testRootDir.data;
+		ImportSession session(info, server);
+		CHECK_TRUE(session.Create(info));
+
+		StringBuffer<> root(testRootDir);
+		root.EnsureEndsWithSlash().Append(TCV("direct-imports"));
+		StringBuffer<> direct(root), indirect(root);
+		direct.Append(TCV("/direct"));
+		indirect.Append(TCV("/indirect"));
+		CHECK_TRUE(storage.CreateDirectory(direct.data));
+		auto cleanup = MakeGuard([&]() { DeleteAllFiles(logger, root.data); });
+		CHECK_TRUE(storage.CreateDirectory(indirect.data));
+		StringBuffer<> leaf, middle, app;
+		CHECK_TRUE(CreateElfImports(leaf, logger, indirect, TCV("libuba_leaf.so"), {}));
+		CHECK_TRUE(CreateElfImports(leaf, logger, direct, TCV("libuba_leaf.so"), {}));
+		CHECK_TRUE(CreateElfImports(middle, logger, root, TCV("libuba_middle.so"), {"libuba_leaf.so"}, indirect.data));
+		CHECK_TRUE(CreateElfImports(app, logger, root, TCV("app"), {"libuba_middle.so", "libuba_leaf.so"}, direct.data));
+
+		ImportSession::BinaryAndDeps deps;
+		CHECK_TRUE(session.GetBinaryModules(deps, app.data, true));
+		CHECK_TRUE(deps.modules.size() == 3 && deps.modules[2].path == leaf.data);
+		return true;
+	}
+
 	UBA_TEST(LinuxDependencies, ScriptInterpreterDepth)
 	{
 		bool success = true;

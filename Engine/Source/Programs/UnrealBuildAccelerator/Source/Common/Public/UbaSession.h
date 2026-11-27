@@ -229,6 +229,7 @@ namespace uba
 		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		void AddEnvironmentVariableNoLock(StringView key, StringView value);
 		bool CopyImports(BinaryAndDeps& out, const tchar* library, StringView applicationDir, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint, u32 shebangDepth = 0);
+		bool ParseModuleImports(BinaryAndDeps& out, StringView modulePath, StringView applicationDir, UnorderedSet<TString>& handledImports, bool isLinuxBinary, const tchar* hint, u32 shebangDepth);
 		#if PLATFORM_WINDOWS
 		bool CopyPrivateAssemblies(BinaryAndDeps& out, const tchar* application, StringView applicationDir, UnorderedSet<TString>& handledImports, const tchar* hint);
 		#endif

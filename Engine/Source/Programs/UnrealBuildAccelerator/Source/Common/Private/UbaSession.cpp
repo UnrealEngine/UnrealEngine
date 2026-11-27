@@ -1473,6 +1473,13 @@ namespace uba
 		}
 		#endif
 
+		if (IsLinux && out.modules.size() > 1)
+			return true;
+		return ParseModuleImports(out, temp3, applicationDir, handledImports, isLinuxBinary, hint, shebangDepth);
+	}
+
+	bool Session::ParseModuleImports(BinaryAndDeps& out, StringView modulePath, StringView applicationDir, UnorderedSet<TString>& handledImports, bool isLinuxBinary, const tchar* hint, u32 shebangDepth)
+	{
 		StringBuffer<> errorStr;
 		BinaryInfo info;
 		bool result = true;
@@ -1487,16 +1494,16 @@ namespace uba
 		StringView originalDir = applicationDir;
 		#if PLATFORM_LINUX
 		StringBuffer<512> realDir;
-		ResolveImportDirectory(realDir, temp3.data);
+		ResolveImportDirectory(realDir, modulePath.data);
 		if (realDir.count)
 			originalDir = realDir;
 		#endif
 		#if !PLATFORM_LINUX
 		if (isLinuxBinary)
-			parseRes = linux::ParseBinary(temp3, originalDir, info, handleImport, errorStr);
+			parseRes = linux::ParseBinary(modulePath, originalDir, info, handleImport, errorStr);
 		else
 		#endif
-			parseRes = ParseBinary(temp3, originalDir, info, handleImport, errorStr);
+			parseRes = ParseBinary(modulePath, originalDir, info, handleImport, errorStr);
 
 		if (!parseRes)
 		{
@@ -1504,7 +1511,7 @@ namespace uba
 			if (out.modules.size() == 1)
 			{
 				// This can be a script using a shebang.. in that case we need to transfer the binaries it is using
-				FileAccessor readFile(m_logger, temp3.data);
+				FileAccessor readFile(m_logger, modulePath.data);
 				if (readFile.OpenMemoryRead())
 				{
 					auto mem = (const u8*)readFile.GetData();
@@ -1529,19 +1536,20 @@ namespace uba
 
 						out.modules.clear();
 						out.isShebang = true;
+						StringBuffer<> interpreter;
 						if (IsAbsolutePath(shebang))
-							temp3.Clear().Append(shebang);
-						else if (!m_searchPathCache.SearchPathForFile(m_logger, temp3.Clear(), shebang, applicationDir, {}))
+							interpreter.Append(shebang);
+						else if (!m_searchPathCache.SearchPathForFile(m_logger, interpreter, shebang, applicationDir, {}))
 							return m_logger.Error(TC("Failed to find binary for shebang %.*s"), shebang.count, shebang.data);
 						readFile.Close();
 						handledImports.clear();
-						return CopyImports(out, temp3.data, {}, handledImports, nullptr, isLinuxBinary, hint, shebangDepth + 1);
+						return CopyImports(out, interpreter.data, {}, handledImports, nullptr, isLinuxBinary, hint, shebangDepth + 1);
 					}
 				}
 			}
 			#endif
 
-			return m_logger.Error(TC("Failed to parse binary %s for imports%s"), temp3.data, isLinuxBinary ? TC(" (using linux binary parser)") : TC(""));
+			return m_logger.Error(TC("Failed to parse binary %s for imports%s"), modulePath.data, isLinuxBinary ? TC(" (using linux binary parser)") : TC(""));
 		}
 
 		if (errorStr.count)
@@ -2868,7 +2876,17 @@ namespace uba
 	{
 		StringView path = ToView(application);
 		UnorderedSet<TString> handledImports;
-		return CopyImports(out, path.GetFileName().data, path.GetPath(true), handledImports, nullptr, isLinuxBinary, application);
+		if (!CopyImports(out, path.GetFileName().data, path.GetPath(true), handledImports, nullptr, isLinuxBinary, application))
+			return false;
+
+		// ld.so loads direct dependencies before their children. The module list is already in discovery order.
+		for (u32 i = 1; IsLinux && i < out.modules.size(); ++i)
+		{
+			StringBuffer<> modulePath(out.modules[i].path);
+			if (!ParseModuleImports(out, modulePath, ToView(modulePath).GetPath(true), handledImports, isLinuxBinary, application, 0))
+				return false;
+		}
+		return true;
 	}
 
 	void Session::Free(BinaryAndDeps& v)
