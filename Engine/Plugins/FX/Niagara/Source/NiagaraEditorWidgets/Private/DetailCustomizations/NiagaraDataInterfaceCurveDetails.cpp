@@ -405,7 +405,6 @@ private:
 			UNiagaraDataInterfaceCurveBase* EditedCurveOwner = Cast<UNiagaraDataInterfaceCurveBase>(TreeItem->GetCurveOwnerObject());
 			if(EditedCurveOwner != nullptr)
 			{
-				EditedCurveOwner->UpdateLUT(); // we need this done before notify change because of the internal copy methods
 				for (TSharedRef<IPropertyHandle> CurveProperty : CurveProperties)
 				{
 					if (GetCurveFromPropertyHandle(CurveProperty) == TreeItem->GetCurve())
@@ -604,7 +603,6 @@ private:
 			ClampKeyTimes(ColorCurveDataInterface->BlueCurve);
 			ClampKeyTimes(ColorCurveDataInterface->AlphaCurve);
 
-			ColorCurveDataInterface->UpdateLUT();
 			for (FRichCurve* ChangedCurve : ChangedCurves)
 			{
 				for (TSharedRef<IPropertyHandle> CurveProperty : CurveProperties)
@@ -871,7 +869,6 @@ void FNiagaraDataInterfaceCurveDetailsBase::ImportSelectedAsset(UObject* Selecte
 				*GetCurveFromPropertyHandle(CurveProperties[i]) = FloatCurves[i];
 			}
 		}
-		CurveDataInterfaceWeak->UpdateLUT(); // we need this done before notify change because of the internal copy methods
 		for (auto CurveProperty : CurveProperties)
 		{
 			CurveProperty->NotifyPostChange(EPropertyChangeType::ValueSet);

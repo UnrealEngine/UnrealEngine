@@ -228,16 +228,9 @@ void UNiagaraDataInterfaceCurveBase::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 void UNiagaraDataInterfaceCurveBase::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+	// The simulation samples the lookup table, not the keys, so rebuild it (and the exposed texture) before anything copies this data interface.
+	UpdateLUT();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	FName PropertyName = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceCurveBase, bExposeCurve))
-	{
-		UpdateExposedTexture();
-	}
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceCurveBase, CurveAsset))
-	{
-		UpdateLUT();
-	}
 }
 #endif
 
