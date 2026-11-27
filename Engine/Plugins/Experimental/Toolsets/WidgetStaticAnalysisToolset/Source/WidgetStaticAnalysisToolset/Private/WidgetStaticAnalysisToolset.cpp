@@ -144,33 +144,6 @@ namespace
 		return Entry;
 	}
 
-	// As TranslateWrite, for a static/declarative origin.
-	FWidgetPropertyOverrideEntry TranslateOrigin(const FTracedPropertyOrigin& Origin, const FString& PropertyName, int32 Order)
-	{
-		static_assert(static_cast<uint8>(EOriginSourceKind::NativeClassDefault) == static_cast<uint8>(EWidgetPropertyAssignmentSource::NativeClassDefault)
-			&& static_cast<uint8>(EOriginSourceKind::GeneratedClassDefault) == static_cast<uint8>(EWidgetPropertyAssignmentSource::GeneratedClassDefault)
-			&& static_cast<uint8>(EOriginSourceKind::WidgetTreeArchetype) == static_cast<uint8>(EWidgetPropertyAssignmentSource::WidgetTreeArchetype)
-			&& static_cast<uint8>(EOriginSourceKind::NamedSlotArchetype) == static_cast<uint8>(EWidgetPropertyAssignmentSource::NamedSlotArchetype)
-			&& static_cast<uint8>(EOriginSourceKind::VariantResolver) == static_cast<uint8>(EWidgetPropertyAssignmentSource::VariantResolver)
-			&& static_cast<uint8>(EOriginSourceKind::LegacyBinding) == static_cast<uint8>(EWidgetPropertyAssignmentSource::LegacyBinding)
-			&& static_cast<uint8>(EOriginSourceKind::MVVMBinding) == static_cast<uint8>(EWidgetPropertyAssignmentSource::MVVMBinding),
-			"EOriginSourceKind must mirror EWidgetPropertyAssignmentSource's first seven enumerators 1:1 for this static_cast to stay value-correct.");
-		static_assert(static_cast<uint8>(EOriginApplicationStatus::Applied) == static_cast<uint8>(EWidgetPropertyApplicationStatus::Applied)
-			&& static_cast<uint8>(EOriginApplicationStatus::DeclaredButUnconfirmed) == static_cast<uint8>(EWidgetPropertyApplicationStatus::DeclaredButUnconfirmed)
-			&& static_cast<uint8>(EOriginApplicationStatus::KnownNotApplied) == static_cast<uint8>(EWidgetPropertyApplicationStatus::KnownNotApplied),
-			"EOriginApplicationStatus must mirror EWidgetPropertyApplicationStatus 1:1 for this static_cast to stay value-correct.");
-
-		FWidgetPropertyOverrideEntry Entry;
-		Entry.WidgetName = Origin.WidgetName;
-		Entry.PropertyName = PropertyName;
-		Entry.Order = Order;
-		Entry.Source = static_cast<EWidgetPropertyAssignmentSource>(Origin.Kind);
-		Entry.SourceDetail = Origin.SourceDetail;
-		Entry.ExportedValue = Origin.ExportedValue;
-		Entry.ApplicationStatus = static_cast<EWidgetPropertyApplicationStatus>(Origin.ApplicationStatus);
-		return Entry;
-	}
-
 	// Only Blueprint-graph writes get a "remove this write" hint.
 	FString BuildRedundantRecommendation(const FWidgetPropertyOverrideEntry& OtherEntry, const FWidgetPropertyOverrideEntry& WinnerEntry)
 	{
@@ -334,12 +307,12 @@ FWidgetPropertyOverrideResult UWidgetStaticAnalysisToolset::TraceWidgetPropertyO
 			GraphCoveredWidgetProperties.Add(TPair<FName, FName>(Write.WidgetName, Write.PropertyName));
 		}
 	}
-	const TArray<FTracedPropertyOrigin> Origins = FWidgetPropertyOriginScanner::ScanOrigins(WidgetBlueprint, GraphCoveredWidgetProperties, PropertyNameFilter);
+	const TArray<FWidgetPropertyOverrideEntry> Origins = FWidgetPropertyOriginScanner::ScanOrigins(WidgetBlueprint, GraphCoveredWidgetProperties, PropertyNameFilter);
 
 	// Group per (WidgetName, PropertyName); writes with no resolved property are skipped.
 	using FWidgetPropertyKey = TPair<FName, FName>;
 	TArray<FWidgetPropertyKey> OrderedGroups;
-	TMap<FWidgetPropertyKey, TArray<const FTracedPropertyOrigin*>> OriginsByGroup;
+	TMap<FWidgetPropertyKey, TArray<const FWidgetPropertyOverrideEntry*>> OriginsByGroup;
 	TMap<FWidgetPropertyKey, TArray<const FTracedPropertyWrite*>> WritesByGroup;
 
 	auto RegisterGroup = [&OrderedGroups, &OriginsByGroup, &WritesByGroup](const FWidgetPropertyKey& Key)
@@ -355,14 +328,14 @@ FWidgetPropertyOverrideResult UWidgetStaticAnalysisToolset::TraceWidgetPropertyO
 		return WidgetNameFilter.IsEmpty() || WidgetName.ToString() == WidgetNameFilter;
 	};
 
-	for (const FTracedPropertyOrigin& Origin : Origins)
+	for (const FWidgetPropertyOverrideEntry& Origin : Origins)
 	{
 		if (!PassesWidgetNameFilter(Origin.WidgetName))
 		{
 			continue;
 		}
 
-		const FWidgetPropertyKey Key(Origin.WidgetName, Origin.PropertyName);
+		const FWidgetPropertyKey Key(Origin.WidgetName, FName(*Origin.PropertyName));
 		RegisterGroup(Key);
 		OriginsByGroup.FindOrAdd(Key).Add(&Origin);
 	}
@@ -391,15 +364,15 @@ FWidgetPropertyOverrideResult UWidgetStaticAnalysisToolset::TraceWidgetPropertyO
 	for (const FWidgetPropertyKey& Key : OrderedGroups)
 	{
 		const FString PropertyName = Key.Value.ToString();
-		const TArray<const FTracedPropertyOrigin*>* PropertyOrigins = OriginsByGroup.Find(Key);
+		const TArray<const FWidgetPropertyOverrideEntry*>* PropertyOrigins = OriginsByGroup.Find(Key);
 		const TArray<const FTracedPropertyWrite*>* PropertyWrites = WritesByGroup.Find(Key);
 
 		bool bHasMvvmOrigin = false;
 		if (PropertyOrigins)
 		{
-			for (const FTracedPropertyOrigin* Origin : *PropertyOrigins)
+			for (const FWidgetPropertyOverrideEntry* Origin : *PropertyOrigins)
 			{
-				if (Origin->Kind == EOriginSourceKind::MVVMBinding)
+				if (Origin->Source == EWidgetPropertyAssignmentSource::MVVMBinding)
 				{
 					bHasMvvmOrigin = true;
 					break;
@@ -409,6 +382,13 @@ FWidgetPropertyOverrideResult UWidgetStaticAnalysisToolset::TraceWidgetPropertyO
 
 		TArray<FWidgetPropertyOverrideEntry> PropertyEntries;
 		PropertyEntries.Reserve((PropertyOrigins ? PropertyOrigins->Num() : 0) + (PropertyWrites ? PropertyWrites->Num() : 0));
+		const auto AddOrigin = [&PropertyEntries, &PropertyName](const FWidgetPropertyOverrideEntry& Origin)
+		{
+			FWidgetPropertyOverrideEntry& Entry = PropertyEntries.Add_GetRef(Origin);
+			// The group's spelling, so a row matches its Winner and Flags even when an origin spelled the name differently.
+			Entry.PropertyName = PropertyName;
+			Entry.Order = PropertyEntries.Num() - 1;
+		};
 
 		if (bHasMvvmOrigin)
 		{
@@ -430,22 +410,22 @@ FWidgetPropertyOverrideResult UWidgetStaticAnalysisToolset::TraceWidgetPropertyO
 				}
 			}
 
-			for (const FTracedPropertyOrigin* Origin : *PropertyOrigins)
+			for (const FWidgetPropertyOverrideEntry* Origin : *PropertyOrigins)
 			{
-				if (Origin->Kind != EOriginSourceKind::MVVMBinding)
+				if (Origin->Source != EWidgetPropertyAssignmentSource::MVVMBinding)
 				{
-					PropertyEntries.Add(TranslateOrigin(*Origin, PropertyName, PropertyEntries.Num()));
+					AddOrigin(*Origin);
 				}
 			}
 			for (const FTracedPropertyWrite* Write : WritesBeforeVmBindingStage)
 			{
 				PropertyEntries.Add(TranslateWrite(*Write, PropertyName, PropertyEntries.Num()));
 			}
-			for (const FTracedPropertyOrigin* Origin : *PropertyOrigins)
+			for (const FWidgetPropertyOverrideEntry* Origin : *PropertyOrigins)
 			{
-				if (Origin->Kind == EOriginSourceKind::MVVMBinding)
+				if (Origin->Source == EWidgetPropertyAssignmentSource::MVVMBinding)
 				{
-					PropertyEntries.Add(TranslateOrigin(*Origin, PropertyName, PropertyEntries.Num()));
+					AddOrigin(*Origin);
 				}
 			}
 			for (const FTracedPropertyWrite* Write : WritesAfterVmBindingStage)
@@ -458,9 +438,9 @@ FWidgetPropertyOverrideResult UWidgetStaticAnalysisToolset::TraceWidgetPropertyO
 			// No MVVM binding: static origins precede the writes.
 			if (PropertyOrigins)
 			{
-				for (const FTracedPropertyOrigin* Origin : *PropertyOrigins)
+				for (const FWidgetPropertyOverrideEntry* Origin : *PropertyOrigins)
 				{
-					PropertyEntries.Add(TranslateOrigin(*Origin, PropertyName, PropertyEntries.Num()));
+					AddOrigin(*Origin);
 				}
 			}
 			if (PropertyWrites)
@@ -482,48 +462,15 @@ FWidgetPropertyOverrideResult UWidgetStaticAnalysisToolset::TraceWidgetPropertyO
 
 namespace
 {
-	// Translates FMappedWidgetConnection to the UHT-visible entry shape (enums mirror 1:1).
-	FWidgetConnectionEntry TranslateMappedConnection(const FMappedWidgetConnection& InConnection)
-	{
-		static_assert(static_cast<uint8>(EMappedConnectionKind::VMFieldBinding) == static_cast<uint8>(EWidgetConnectionKind::VMFieldBinding)
-			&& static_cast<uint8>(EMappedConnectionKind::EventBinding) == static_cast<uint8>(EWidgetConnectionKind::EventBinding)
-			&& static_cast<uint8>(EMappedConnectionKind::Delegate) == static_cast<uint8>(EWidgetConnectionKind::Delegate)
-			&& static_cast<uint8>(EMappedConnectionKind::LegacyPropertyBinding) == static_cast<uint8>(EWidgetConnectionKind::LegacyPropertyBinding),
-			"EMappedConnectionKind must mirror EWidgetConnectionKind 1:1 for this static_cast to stay value-correct.");
-		static_assert(static_cast<uint8>(EMappedConnectionStatus::Connected) == static_cast<uint8>(EWidgetConnectionStatus::Connected)
-			&& static_cast<uint8>(EMappedConnectionStatus::Unconnected) == static_cast<uint8>(EWidgetConnectionStatus::Unconnected)
-			&& static_cast<uint8>(EMappedConnectionStatus::Misconfigured) == static_cast<uint8>(EWidgetConnectionStatus::Misconfigured),
-			"EMappedConnectionStatus must mirror EWidgetConnectionStatus 1:1 for this static_cast to stay value-correct.");
-		static_assert(static_cast<uint8>(EMappedConnectionFixability::Fixable) == static_cast<uint8>(EWidgetConnectionFixability::Fixable)
-			&& static_cast<uint8>(EMappedConnectionFixability::Unbridgeable) == static_cast<uint8>(EWidgetConnectionFixability::Unbridgeable)
-			&& static_cast<uint8>(EMappedConnectionFixability::Unknown) == static_cast<uint8>(EWidgetConnectionFixability::Unknown),
-			"EMappedConnectionFixability must mirror EWidgetConnectionFixability 1:1 for this static_cast to stay value-correct.");
-
-		FWidgetConnectionEntry OutConnection;
-		OutConnection.Kind = static_cast<EWidgetConnectionKind>(InConnection.Kind);
-		OutConnection.KindDetail = InConnection.KindDetail;
-		OutConnection.ConnectionName = InConnection.ConnectionName;
-		OutConnection.ViewModel = InConnection.ViewModel;
-		OutConnection.Widget = InConnection.Widget;
-		OutConnection.TargetVariable = InConnection.TargetVariable;
-		OutConnection.DeclaredIn = InConnection.DeclaredIn;
-		OutConnection.Status = static_cast<EWidgetConnectionStatus>(InConnection.Status);
-		OutConnection.Fix = InConnection.Fix;
-		OutConnection.Fixability = static_cast<EWidgetConnectionFixability>(InConnection.Fixability);
-		return OutConnection;
-	}
-
-	// Translates, filters, tallies and sorts; returns the matching row count.
-	int32 BuildConnectionEntries(const TArray<FMappedWidgetConnection>& InConnections, const FString& ScopeFilter,
+	// Filters, tallies and sorts; returns the matching row count.
+	int32 BuildConnectionEntries(TArray<FWidgetConnectionEntry>&& InConnections, const FString& ScopeFilter,
 		TArray<FWidgetConnectionEntry>& OutEntries, int32& OutConnectedCount, int32& OutUnconnectedCount, int32& OutMisconfiguredCount)
 	{
 		const UEnum* KindEnum = StaticEnum<EWidgetConnectionKind>();
 
 		OutEntries.Reserve(InConnections.Num());
-		for (const FMappedWidgetConnection& InConnection : InConnections)
+		for (FWidgetConnectionEntry& Entry : InConnections)
 		{
-			FWidgetConnectionEntry Entry = TranslateMappedConnection(InConnection);
-
 			// Case-insensitive substring match on the Kind name; empty matches all.
 			if (!ScopeFilter.IsEmpty())
 			{
@@ -569,10 +516,8 @@ FWidgetConnectionMapResult UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(
 		return {};
 	}
 
-	const TArray<FMappedWidgetConnection> Mapped = FWidgetConnectionMapper::MapConnections(WidgetBlueprint);
-
 	FWidgetConnectionMapResult Result;
-	Result.AvailableConnectionCount = BuildConnectionEntries(Mapped, ScopeFilter, Result.Connections,
+	Result.AvailableConnectionCount = BuildConnectionEntries(FWidgetConnectionMapper::MapConnections(WidgetBlueprint), ScopeFilter, Result.Connections,
 		Result.ConnectedCount, Result.UnconnectedCount, Result.MisconfiguredCount);
 
 	return Result;
@@ -586,17 +531,20 @@ FViewModelConnectionMapResult UWidgetStaticAnalysisToolset::GetViewModelConnecti
 		return {};
 	}
 
-	const TArray<FMappedViewModelWidgetConnections> Mapped = FWidgetConnectionMapper::MapViewModelConnections(ViewModelClass);
+	TArray<FViewModelWidgetConnections> Mapped;
+	if (!FWidgetConnectionMapper::MapSourceClassConnections(*ViewModelClass.Get(), Mapped))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetViewModelConnectionMap: %s is not a class any analysis extension reads."), *ViewModelClass->GetName()));
+		return {};
+	}
 
 	FViewModelConnectionMapResult Result;
 	Result.AvailableWidgetCount = Mapped.Num();
 
-	for (const FMappedViewModelWidgetConnections& MappedWidget : Mapped)
+	for (FViewModelWidgetConnections& WidgetConnections : Mapped)
 	{
-		FViewModelWidgetConnections WidgetConnections;
-		WidgetConnections.WidgetPath = MappedWidget.WidgetPath;
-
-		Result.AvailableConnectionCount += BuildConnectionEntries(MappedWidget.Connections, ScopeFilter, WidgetConnections.Connections,
+		TArray<FWidgetConnectionEntry> Connections = MoveTemp(WidgetConnections.Connections);
+		Result.AvailableConnectionCount += BuildConnectionEntries(MoveTemp(Connections), ScopeFilter, WidgetConnections.Connections,
 			WidgetConnections.ConnectedCount, WidgetConnections.UnconnectedCount, WidgetConnections.MisconfiguredCount);
 
 		Result.Widgets.Add(MoveTemp(WidgetConnections));

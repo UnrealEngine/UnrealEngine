@@ -19,8 +19,8 @@ struct FSlateColor;
 /** Per-Widget-Blueprint inputs the resolver needs beyond the widget itself; build once per tree with MakeContext. */
 struct FWidgetComposedColorResolverContext
 {
-	/** (widget name, property name) pairs driven at runtime by a legacy property binding or an enabled
-	 *  MVVM binding. Template widgets never have their bindings applied, so their delegates can't say. */
+	/** (widget name, property name) pairs driven at runtime by a legacy property binding or by a binding an
+	 *  analysis extension reports. Template widgets never have their bindings applied, so their delegates can't say. */
 	TSet<TPair<FName, FName>> BoundProperties;
 
 	/** The Widget Blueprint's own UserWidget class defaults, which every widget in its tree is drawn under. */

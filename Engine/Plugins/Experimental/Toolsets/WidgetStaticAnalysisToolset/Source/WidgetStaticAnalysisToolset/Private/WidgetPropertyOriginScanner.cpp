@@ -1,17 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WidgetPropertyOriginScanner.h"
+#include "WidgetAnalysisExtensions.h"
 #include "WidgetPropertyReflectionUtils.h"
-#include "WidgetMVVMBindingUtils.h"
+#include "WidgetStaticAnalysisTypes.h"
 #include "WidgetBlueprint.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Blueprint/UserWidgetVariantResolver.h"
 #include "Components/Widget.h"
-#include "MVVMBlueprintView.h"
-#include "MVVMBlueprintViewBinding.h"
-#include "MVVMPropertyPath.h"
-#include "MVVMViewModelBase.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
@@ -46,7 +43,7 @@ namespace
 	}
 
 	void AddClassDefaultAndArchetypeOrigins(UWidget* Widget, const FProperty* Property, bool bIsNamedSlotContent,
-		bool bIncludeArchetypeEntry, TArray<FTracedPropertyOrigin>& OutOrigins)
+		bool bIncludeArchetypeEntry, TArray<FWidgetPropertyOverrideEntry>& OutOrigins)
 	{
 		const UClass* WidgetClass = Widget->GetClass();
 		const UClass* NativeClass = FindNearestNativeClass(WidgetClass);
@@ -64,11 +61,11 @@ namespace
 		{
 			NativeValue = FWidgetPropertyReflectionUtils::ExportPropertyValue(Property, NativeClass->GetDefaultObject());
 
-			FTracedPropertyOrigin& NativeOrigin = OutOrigins.AddDefaulted_GetRef();
+			FWidgetPropertyOverrideEntry& NativeOrigin = OutOrigins.AddDefaulted_GetRef();
 			NativeOrigin.WidgetName = Widget->GetFName();
-			NativeOrigin.PropertyName = Property->GetFName();
-			NativeOrigin.Kind = EOriginSourceKind::NativeClassDefault;
-			NativeOrigin.ApplicationStatus = EOriginApplicationStatus::Applied;
+			NativeOrigin.PropertyName = Property->GetName();
+			NativeOrigin.Source = EWidgetPropertyAssignmentSource::NativeClassDefault;
+			NativeOrigin.ApplicationStatus = EWidgetPropertyApplicationStatus::Applied;
 			NativeOrigin.SourceDetail = FString::Printf(TEXT("Widget=%s; native class %s default"), *Widget->GetName(), *NativeClass->GetName());
 			NativeOrigin.ExportedValue = NativeValue;
 		}
@@ -78,11 +75,11 @@ namespace
 			const FString GeneratedValue = FWidgetPropertyReflectionUtils::ExportPropertyValue(Property, WidgetClass->GetDefaultObject());
 			if (!bPropertyIsNative || GeneratedValue != NativeValue)
 			{
-				FTracedPropertyOrigin& GeneratedOrigin = OutOrigins.AddDefaulted_GetRef();
+				FWidgetPropertyOverrideEntry& GeneratedOrigin = OutOrigins.AddDefaulted_GetRef();
 				GeneratedOrigin.WidgetName = Widget->GetFName();
-				GeneratedOrigin.PropertyName = Property->GetFName();
-				GeneratedOrigin.Kind = EOriginSourceKind::GeneratedClassDefault;
-				GeneratedOrigin.ApplicationStatus = EOriginApplicationStatus::Applied;
+				GeneratedOrigin.PropertyName = Property->GetName();
+				GeneratedOrigin.Source = EWidgetPropertyAssignmentSource::GeneratedClassDefault;
+				GeneratedOrigin.ApplicationStatus = EWidgetPropertyApplicationStatus::Applied;
 				GeneratedOrigin.SourceDetail = FString::Printf(TEXT("Widget=%s; generated class %s default"), *Widget->GetName(), *WidgetClass->GetName());
 				GeneratedOrigin.ExportedValue = GeneratedValue;
 			}
@@ -90,11 +87,11 @@ namespace
 
 		if (bIncludeArchetypeEntry)
 		{
-			FTracedPropertyOrigin& ArchetypeOrigin = OutOrigins.AddDefaulted_GetRef();
+			FWidgetPropertyOverrideEntry& ArchetypeOrigin = OutOrigins.AddDefaulted_GetRef();
 			ArchetypeOrigin.WidgetName = Widget->GetFName();
-			ArchetypeOrigin.PropertyName = Property->GetFName();
-			ArchetypeOrigin.Kind = bIsNamedSlotContent ? EOriginSourceKind::NamedSlotArchetype : EOriginSourceKind::WidgetTreeArchetype;
-			ArchetypeOrigin.ApplicationStatus = EOriginApplicationStatus::Applied;
+			ArchetypeOrigin.PropertyName = Property->GetName();
+			ArchetypeOrigin.Source = bIsNamedSlotContent ? EWidgetPropertyAssignmentSource::NamedSlotArchetype : EWidgetPropertyAssignmentSource::WidgetTreeArchetype;
+			ArchetypeOrigin.ApplicationStatus = EWidgetPropertyApplicationStatus::Applied;
 			ArchetypeOrigin.SourceDetail = FString::Printf(TEXT("Widget=%s; %s"), *Widget->GetName(),
 				bIsNamedSlotContent ? TEXT("named-slot content archetype") : TEXT("widget-tree archetype"));
 			ArchetypeOrigin.ExportedValue = FWidgetPropertyReflectionUtils::ExportPropertyValue(Property, Widget);
@@ -140,7 +137,7 @@ namespace
 
 	// Variants whose CDO value differs; which one is used is a runtime choice.
 	void AddVariantResolverOrigins(const UWidget* Widget, const FProperty* Property,
-		TMap<const UClass*, TArray<const UClass*>>& VariantClassCache, TArray<FTracedPropertyOrigin>& OutOrigins)
+		TMap<const UClass*, TArray<const UClass*>>& VariantClassCache, TArray<FWidgetPropertyOverrideEntry>& OutOrigins)
 	{
 		const UClass* WidgetClass = Widget->GetClass();
 		const TArray<const UClass*>& VariantClasses = ResolveVariantClasses(WidgetClass, VariantClassCache);
@@ -165,11 +162,11 @@ namespace
 				continue;
 			}
 
-			FTracedPropertyOrigin& VariantOrigin = OutOrigins.AddDefaulted_GetRef();
+			FWidgetPropertyOverrideEntry& VariantOrigin = OutOrigins.AddDefaulted_GetRef();
 			VariantOrigin.WidgetName = Widget->GetFName();
-			VariantOrigin.PropertyName = Property->GetFName();
-			VariantOrigin.Kind = EOriginSourceKind::VariantResolver;
-			VariantOrigin.ApplicationStatus = EOriginApplicationStatus::DeclaredButUnconfirmed;
+			VariantOrigin.PropertyName = Property->GetName();
+			VariantOrigin.Source = EWidgetPropertyAssignmentSource::VariantResolver;
+			VariantOrigin.ApplicationStatus = EWidgetPropertyApplicationStatus::DeclaredButUnconfirmed;
 			VariantOrigin.SourceDetail = FString::Printf(TEXT("Widget=%s; variant class %s (via %s's IUserWidgetVariantResolver)"),
 				*Widget->GetName(), *VariantClass->GetName(), *WidgetClass->GetName());
 			VariantOrigin.ExportedValue = VariantValue;
@@ -179,7 +176,7 @@ namespace
 	// Skips pairs covered by graph writes, filtered out, or unchanged from the default.
 	void ScanWidgetPropertyOrigins(UWidget* Widget, const FProperty* Property, bool bIsNamedSlotContent,
 		const TSet<TPair<FName, FName>>& GraphCoveredWidgetProperties, const FString& PropertyNameFilter,
-		TMap<const UClass*, TArray<const UClass*>>& VariantClassCache, TArray<FTracedPropertyOrigin>& OutOrigins)
+		TMap<const UClass*, TArray<const UClass*>>& VariantClassCache, TArray<FWidgetPropertyOverrideEntry>& OutOrigins)
 	{
 		if (!FWidgetPropertyReflectionUtils::ShouldEmitProperty(Property, Widget, TEXT(""), /*bSkipDefaultValues=*/false))
 		{
@@ -214,7 +211,7 @@ namespace
 
 	void ScanClassDefaultArchetypeAndVariantOrigins(const UWidgetBlueprint* WidgetBlueprint,
 		const TSet<TPair<FName, FName>>& GraphCoveredWidgetProperties, const FString& PropertyNameFilter,
-		TArray<FTracedPropertyOrigin>& OutOrigins)
+		TArray<FWidgetPropertyOverrideEntry>& OutOrigins)
 	{
 		const UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
 		TArray<UWidget*> AllWidgets;
@@ -240,7 +237,7 @@ namespace
 	}
 
 	void ScanLegacyBindingOrigins(const UWidgetBlueprint* WidgetBlueprint, const TSet<TPair<FName, FName>>& GraphCoveredWidgetProperties,
-		const FString& PropertyNameFilter, TArray<FTracedPropertyOrigin>& OutOrigins)
+		const FString& PropertyNameFilter, TArray<FWidgetPropertyOverrideEntry>& OutOrigins)
 	{
 		for (const FDelegateEditorBinding& Binding : WidgetBlueprint->Bindings)
 		{
@@ -256,66 +253,21 @@ namespace
 				continue;
 			}
 
-			FTracedPropertyOrigin& Origin = OutOrigins.AddDefaulted_GetRef();
+			FWidgetPropertyOverrideEntry& Origin = OutOrigins.AddDefaulted_GetRef();
 			Origin.WidgetName = WidgetName;
-			Origin.PropertyName = PropertyName;
-			Origin.Kind = EOriginSourceKind::LegacyBinding;
+			Origin.PropertyName = PropertyName.ToString();
+			Origin.Source = EWidgetPropertyAssignmentSource::LegacyBinding;
 			// No enable toggle on legacy bindings.
-			Origin.ApplicationStatus = EOriginApplicationStatus::Applied;
+			Origin.ApplicationStatus = EWidgetPropertyApplicationStatus::Applied;
 			Origin.SourceDetail = FString::Printf(TEXT("Widget=%s; legacy property binding via %s"), *Binding.ObjectName, *Binding.FunctionName.ToString());
-		}
-	}
-
-	// Always reported: an MVVM binding can apply after Construct.
-	void ScanMvvmBindingOrigins(const UWidgetBlueprint* WidgetBlueprint, const FString& PropertyNameFilter, TArray<FTracedPropertyOrigin>& OutOrigins)
-	{
-		UMVVMBlueprintView* View = FWidgetMVVMBindingUtils::FindView(WidgetBlueprint);
-		if (!View)
-		{
-			return;
-		}
-
-		const TMap<FGuid, FViewModelIdentity> ViewModelIdentitiesById = FWidgetMVVMBindingUtils::BuildViewModelIdentitiesById(View);
-
-		for (const FMVVMBlueprintViewBinding& Binding : View->GetBindings())
-		{
-			const FResolvedMVVMDestination Resolved = FWidgetMVVMBindingUtils::ResolveDestination(Binding.DestinationPath, WidgetBlueprint);
-			if (!Resolved.bIsWidget || !Resolved.bIsProperty)
-			{
-				continue;
-			}
-
-			if (!PassesPropertyNameFilter(Resolved.FieldName, PropertyNameFilter))
-			{
-				continue;
-			}
-
-			// A conversion function can read several ViewModel fields; list each as ViewModel.Field.
-			TArray<FString> SourceNames;
-			for (const FMVVMBlueprintPropertyPath& SourcePath : FWidgetMVVMBindingUtils::CollectSourcePaths(Binding, WidgetBlueprint))
-			{
-				const TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths = SourcePath.GetFieldPaths();
-				const FString SourceFieldName = SourceFieldPaths.Num() > 0 ? SourceFieldPaths.Last().GetRawFieldName().ToString() : FString();
-				const FViewModelIdentity* ViewModelIdentity = ViewModelIdentitiesById.Find(SourcePath.GetViewModelId());
-				SourceNames.Add(FString::Printf(TEXT("%s.%s"), ViewModelIdentity ? *ViewModelIdentity->Name : TEXT(""), *SourceFieldName));
-			}
-
-			FTracedPropertyOrigin& Origin = OutOrigins.AddDefaulted_GetRef();
-			Origin.WidgetName = Resolved.WidgetName;
-			Origin.PropertyName = Resolved.FieldName;
-			Origin.Kind = EOriginSourceKind::MVVMBinding;
-			// Disabled never pushes a value; enabled can't be confirmed statically.
-			Origin.ApplicationStatus = Binding.bEnabled ? EOriginApplicationStatus::DeclaredButUnconfirmed : EOriginApplicationStatus::KnownNotApplied;
-			Origin.SourceDetail = FString::Printf(TEXT("Widget=%s; MVVM binding from ViewModel=%s"),
-				*Resolved.WidgetName.ToString(), *FString::Join(SourceNames, TEXT(", ")));
 		}
 	}
 }
 
-TArray<FTracedPropertyOrigin> FWidgetPropertyOriginScanner::ScanOrigins(const UWidgetBlueprint* WidgetBlueprint,
+TArray<FWidgetPropertyOverrideEntry> FWidgetPropertyOriginScanner::ScanOrigins(const UWidgetBlueprint* WidgetBlueprint,
 	const TSet<TPair<FName, FName>>& GraphCoveredWidgetProperties, const FString& PropertyNameFilter)
 {
-	TArray<FTracedPropertyOrigin> Origins;
+	TArray<FWidgetPropertyOverrideEntry> Origins;
 	if (!WidgetBlueprint || !WidgetBlueprint->WidgetTree)
 	{
 		return Origins;
@@ -323,7 +275,14 @@ TArray<FTracedPropertyOrigin> FWidgetPropertyOriginScanner::ScanOrigins(const UW
 
 	ScanClassDefaultArchetypeAndVariantOrigins(WidgetBlueprint, GraphCoveredWidgetProperties, PropertyNameFilter, Origins);
 	ScanLegacyBindingOrigins(WidgetBlueprint, GraphCoveredWidgetProperties, PropertyNameFilter, Origins);
-	ScanMvvmBindingOrigins(WidgetBlueprint, PropertyNameFilter, Origins);
+	// Always reported, even where a graph writes the property: an extension's write can apply after Construct.
+	UE::WidgetAnalysis::Private::ForEachAnalysisExtension([WidgetBlueprint, &PropertyNameFilter, &Origins](const UE::WidgetAnalysis::FAnalysisExtension& Extension)
+	{
+		if (Extension.ReadPropertyOrigins)
+		{
+			Extension.ReadPropertyOrigins(*WidgetBlueprint, PropertyNameFilter, Origins);
+		}
+	});
 
 	return Origins;
 }

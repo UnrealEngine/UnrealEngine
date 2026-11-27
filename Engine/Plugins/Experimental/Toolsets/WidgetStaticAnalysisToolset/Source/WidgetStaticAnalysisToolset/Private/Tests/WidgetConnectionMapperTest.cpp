@@ -1263,7 +1263,7 @@ void FWidgetConnectionMapperTest::Define()
 			TestEqual(TEXT("Widgets.Num()"), Result.Widgets.Num(), NumReferencingWidgets);
 		});
 
-		It("FWidgetConnectionMapper::MapViewModelConnections loads and maps every referencer it finds", [this]()
+		It("FWidgetConnectionMapper::MapSourceClassConnections loads and maps every referencer it finds", [this]()
 		{
 			UMVVMEditorSubsystem* Subsystem = GetMVVMSubsystem();
 			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
@@ -1307,12 +1307,13 @@ void FWidgetConnectionMapperTest::Define()
 			IAssetRegistry& AssetRegistry = *IAssetRegistry::Get();
 			AssetRegistry.ScanFilesSynchronous(SavedFilePaths, /*bForceRescan=*/true);
 
-			const TArray<FMappedViewModelWidgetConnections> Mapped = FWidgetConnectionMapper::MapViewModelConnections(
-				TSubclassOf<UMVVMViewModelBase>(ViewModelBP->GeneratedClass));
+			TArray<FViewModelWidgetConnections> Mapped;
+			TestTrue(TEXT("an analysis extension reads the ViewModel class"),
+				FWidgetConnectionMapper::MapSourceClassConnections(*ViewModelBP->GeneratedClass.Get(), Mapped));
 
 			TestEqual(TEXT("every referencer was loaded and mapped"), Mapped.Num(), NumReferencingWidgets);
 
-			for (const FMappedViewModelWidgetConnections& WidgetConnections : Mapped)
+			for (const FViewModelWidgetConnections& WidgetConnections : Mapped)
 			{
 				TestFalse(TEXT("each loaded widget has a real WidgetPath"), WidgetConnections.WidgetPath.IsEmpty());
 			}

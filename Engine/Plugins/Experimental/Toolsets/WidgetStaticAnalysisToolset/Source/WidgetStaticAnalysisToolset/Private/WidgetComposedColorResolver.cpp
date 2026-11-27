@@ -9,14 +9,12 @@
 #include "Components/Border.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
-#include "MVVMBlueprintView.h"
-#include "MVVMBlueprintViewBinding.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateTypes.h"
 #include "UObject/UnrealType.h"
+#include "WidgetAnalysisExtensions.h"
 #include "WidgetBlueprint.h"
-#include "WidgetMVVMBindingUtils.h"
 
 namespace
 {
@@ -100,31 +98,13 @@ FWidgetComposedColorResolverContext FWidgetComposedColorResolver::MakeContext(co
 		Context.BoundProperties.Add(TPair<FName, FName>(FName(*Binding.ObjectName), Binding.PropertyName));
 	}
 
-	if (const UMVVMBlueprintView* View = FWidgetMVVMBindingUtils::FindView(WidgetBlueprint))
+	UE::WidgetAnalysis::Private::ForEachAnalysisExtension([WidgetBlueprint, &Context](const UE::WidgetAnalysis::FAnalysisExtension& Extension)
 	{
-		for (const FMVVMBlueprintViewBinding& Binding : View->GetBindings())
+		if (Extension.ReadBoundProperties)
 		{
-			// A disabled binding never pushes a value.
-			if (!Binding.bEnabled)
-			{
-				continue;
-			}
-
-			const FResolvedMVVMDestination Resolved = FWidgetMVVMBindingUtils::ResolveDestination(Binding.DestinationPath, WidgetBlueprint);
-			if (!Resolved.bIsWidget)
-			{
-				continue;
-			}
-
-			// A setter destination (SetColorAndOpacity) drives the property it sets.
-			FString PropertyName = Resolved.FieldName.ToString();
-			if (!Resolved.bIsProperty)
-			{
-				PropertyName.RemoveFromStart(TEXT("Set"), ESearchCase::CaseSensitive);
-			}
-			Context.BoundProperties.Add(TPair<FName, FName>(Resolved.WidgetName, FName(*PropertyName)));
+			Extension.ReadBoundProperties(*WidgetBlueprint, Context.BoundProperties);
 		}
-	}
+	});
 
 	if (const UUserWidget* OwnerDefaults = WidgetBlueprint->GeneratedClass ? Cast<UUserWidget>(WidgetBlueprint->GeneratedClass->GetDefaultObject()) : nullptr)
 	{

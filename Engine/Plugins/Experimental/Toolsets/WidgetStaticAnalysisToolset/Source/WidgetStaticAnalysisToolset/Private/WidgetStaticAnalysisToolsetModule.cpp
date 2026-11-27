@@ -3,12 +3,21 @@
 #include "WidgetStaticAnalysisToolsetModule.h"
 #include "Misc/CoreDelegates.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+#include "WidgetAnalysisExtensions.h"
+#include "WidgetMVVMAnalysisExtension.h"
 #include "WidgetStaticAnalysisToolset.h"
 
 #define LOCTEXT_NAMESPACE "WidgetStaticAnalysisToolset"
 
+namespace
+{
+	UE::WidgetAnalysis::FAnalysisExtensionHandle MVVMExtensionHandle;
+}
+
 void FWidgetStaticAnalysisToolsetModule::StartupModule()
 {
+	MVVMExtensionHandle = UE::WidgetAnalysis::MVVM::RegisterExtension();
+
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(
 		this, &FWidgetStaticAnalysisToolsetModule::OnAllModuleLoadingPhasesComplete);
 	FCoreDelegates::OnPreExit.AddRaw(
@@ -21,6 +30,9 @@ void FWidgetStaticAnalysisToolsetModule::ShutdownModule()
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	UToolsetRegistry::UnregisterToolsetClass(UWidgetStaticAnalysisToolset::StaticClass());
+
+	UE::WidgetAnalysis::UnregisterAnalysisExtension(MVVMExtensionHandle);
+	MVVMExtensionHandle = UE::WidgetAnalysis::FAnalysisExtensionHandle();
 }
 
 void FWidgetStaticAnalysisToolsetModule::OnAllModuleLoadingPhasesComplete()
