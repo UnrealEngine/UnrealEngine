@@ -279,30 +279,30 @@ static void ResolveUserIds(const FString& InRepositoryRoot, TArray<TSharedRef<FL
 	TSet<FString> Unresolved;
 	for (auto& Revision : InOutRevisions)
 	{
-		if (Revision->SnapshotCreatedBy.Len() > 0)
+		if (Revision->RevisionCreatedBy.Len() > 0)
 		{
-			const FString CreatedByName = GuidCache.Get(Revision->SnapshotCreatedBy, FString());
+			const FString CreatedByName = GuidCache.Get(Revision->RevisionCreatedBy, FString());
 			if (CreatedByName.IsEmpty())
 			{
-				Unresolved.Emplace(Revision->SnapshotCreatedBy);
+				Unresolved.Emplace(Revision->RevisionCreatedBy);
 			}
 		}
 
-		if (Revision->SnapshotCommittedBy.Len() > 0)
+		if (Revision->RevisionCommittedBy.Len() > 0)
 		{
-			const FString CommittedByName = GuidCache.Get(Revision->SnapshotCommittedBy, FString());
+			const FString CommittedByName = GuidCache.Get(Revision->RevisionCommittedBy, FString());
 			if (CommittedByName.IsEmpty())
 			{
-				Unresolved.Emplace(Revision->SnapshotCommittedBy);
+				Unresolved.Emplace(Revision->RevisionCommittedBy);
 			}
 		}
 
-		if (Revision->SnapshotMergedBy.Len() > 0)
+		if (Revision->RevisionMergedBy.Len() > 0)
 		{
-			const FString MergedByName = GuidCache.Get(Revision->SnapshotMergedBy, FString());
+			const FString MergedByName = GuidCache.Get(Revision->RevisionMergedBy, FString());
 			if (MergedByName.IsEmpty())
 			{
-				Unresolved.Emplace(Revision->SnapshotMergedBy);
+				Unresolved.Emplace(Revision->RevisionMergedBy);
 			}
 		}
 	}
@@ -315,17 +315,17 @@ static void ResolveUserIds(const FString& InRepositoryRoot, TArray<TSharedRef<FL
 	const FString& DefaultUser = GetDefaultUserString();
 	for (auto& Revision : InOutRevisions)
 	{
-		if (Revision->SnapshotCreatedBy.Len() > 0)
+		if (Revision->RevisionCreatedBy.Len() > 0)
 		{
-			Revision->SnapshotCreatedBy = GuidCache.Get(Revision->SnapshotCreatedBy, DefaultUser);
+			Revision->RevisionCreatedBy = GuidCache.Get(Revision->RevisionCreatedBy, DefaultUser);
 		}
-		if (Revision->SnapshotCommittedBy.Len() > 0)
+		if (Revision->RevisionCommittedBy.Len() > 0)
 		{
-			Revision->SnapshotCommittedBy = GuidCache.Get(Revision->SnapshotCommittedBy, DefaultUser);
+			Revision->RevisionCommittedBy = GuidCache.Get(Revision->RevisionCommittedBy, DefaultUser);
 		}
-		if (Revision->SnapshotMergedBy.Len() > 0)
+		if (Revision->RevisionMergedBy.Len() > 0)
 		{
-			Revision->SnapshotMergedBy = GuidCache.Get(Revision->SnapshotMergedBy, DefaultUser);
+			Revision->RevisionMergedBy = GuidCache.Get(Revision->RevisionMergedBy, DefaultUser);
 		}
 	}
 }
@@ -4896,14 +4896,13 @@ bool RunFileHistory(
 				Revision->FileName = InFile;
 				Revision->FileAction = ToString(HistoryEvent.GetAction());
 				Revision->FileSize = HistoryEvent.GetSize();
-				Revision->SnapshotId = HistoryEvent.GetRevision().ToString();
-				Revision->SnapshotNumber = HistoryEvent.GetRevisionNumber();
-				Revision->Snapshot = FString::Printf(TEXT("%llu"), Revision->SnapshotNumber);
-				Revision->SnapshotMessage = FString();
-				Revision->SnapshotCreatedBy = FString();
-				Revision->SnapshotCreatedAt = FDateTime::MinValue();
-				Revision->SnapshotCommittedBy = FString();
-				Revision->SnapshotMergedBy = FString();
+				Revision->RevisionId = HistoryEvent.GetRevision().ToString();
+				Revision->RevisionNumber = HistoryEvent.GetRevisionNumber();
+				Revision->RevisionMessage = FString();
+				Revision->RevisionCreatedBy = FString();
+				Revision->RevisionCreatedAt = FDateTime::MinValue();
+				Revision->RevisionCommittedBy = FString();
+				Revision->RevisionMergedBy = FString();
 				Revision->ParentIdSelf = LoreSourceControlHelpers::IsEmptyOrZeros(ParentIdSelf) ? FString() : ParentIdSelf;
 				Revision->ParentIdMerge = LoreSourceControlHelpers::IsEmptyOrZeros(ParentIdMerge) ? FString() : ParentIdMerge;
 				Revisions.Emplace(Revision);
@@ -4914,23 +4913,23 @@ bool RunFileHistory(
 				const FLoreMetadataView Value = MetadataEvent.GetValue();
 				if (Key == ID_Metadata_Message)
 				{
-					Revisions.Last()->SnapshotMessage = Value.GetString().ToString();
+					Revisions.Last()->RevisionMessage = Value.GetString().ToString();
 				}
 				else if (Key == ID_Metadata_CreatedAt)
 				{
-					Revisions.Last()->SnapshotCreatedAt = ToDateTime(Value.GetNumeric());
+					Revisions.Last()->RevisionCreatedAt = ToDateTime(Value.GetNumeric());
 				}
 				else if (Key == ID_Metadata_CreatedBy)
 				{
-					Revisions.Last()->SnapshotCreatedBy = Value.GetString().ToString();
+					Revisions.Last()->RevisionCreatedBy = Value.GetString().ToString();
 				}
 				else if (Key == ID_Metadata_CommittedBy)
 				{
-					Revisions.Last()->SnapshotCommittedBy = Value.GetString().ToString();
+					Revisions.Last()->RevisionCommittedBy = Value.GetString().ToString();
 				}
 				else if (Key == ID_Metadata_MergedBy)
 				{
-					Revisions.Last()->SnapshotMergedBy = Value.GetString().ToString();
+					Revisions.Last()->RevisionMergedBy = Value.GetString().ToString();
 				}
 			}
 		};

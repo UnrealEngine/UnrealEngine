@@ -39,29 +39,26 @@ public:
 	/** The size of the asset for this revision */
 	uint64 FileSize;
 
-	/** The snapshot id of this file */
-	FString SnapshotId;
+	/** The revision id of this file */
+	FString RevisionId;
 
-	/** The snapshot sequence to display to the user */
-	FString Snapshot;
+	/** The revision number of this file */
+	uint64 RevisionNumber;
 
-	/** The snapshot sequence of this file */
-	uint64 SnapshotNumber;
-
-	/** The snapshot description of this revision */
-	FString SnapshotMessage;
+	/** The description of this revision */
+	FString RevisionMessage;
 
 	/** The user that made the change for this revision */
-	FString SnapshotCreatedBy;
+	FString RevisionCreatedBy;
 
 	/** The user that committed the change for this revision */
-	FString SnapshotCommittedBy;
+	FString RevisionCommittedBy;
 
 	/** The user that merged the change for this revision */
-	FString SnapshotMergedBy;
+	FString RevisionMergedBy;
 
 	/** The date of this revision */
-	FDateTime SnapshotCreatedAt;
+	FDateTime RevisionCreatedAt;
 
 	/** The parent id of the revision */
 	FString ParentIdSelf;

@@ -13,8 +13,8 @@
 
 FLoreSourceControlRevision:: FLoreSourceControlRevision()
 	: FileSize(0)
-	, SnapshotNumber(0)
-	, SnapshotCreatedAt(0)
+	, RevisionNumber(0)
+	, RevisionCreatedAt(0)
 {
 }
 
@@ -26,9 +26,9 @@ bool FLoreSourceControlRevision::Get(FString& InOutFilename, EConcurrency::Type 
 		// Create the diff dir if we don't already have it (Lore won't)
 		IFileManager::Get().MakeDirectory(*FPaths::DiffDir(), true);
 		
-		// Create a unique temp file name based on the unique snapshot id
-		const FString TempId = FPaths::MakeValidFileName(SnapshotId).Left(6);
-		const FString TempFileName = FString::Printf(TEXT("%stemp-rev%llu-%s-%s"), *FPaths::DiffDir(), SnapshotNumber, *TempId, *FPaths::GetCleanFilename(FileName));
+		// Create a unique temp file name based on the unique revision id
+		const FString TempId = FPaths::MakeValidFileName(RevisionId).Left(6);
+		const FString TempFileName = FString::Printf(TEXT("%stemp-rev%llu-%s-%s"), *FPaths::DiffDir(), RevisionNumber, *TempId, *FPaths::GetCleanFilename(FileName));
 
 		InOutFilename = FPaths::ConvertRelativePathToFull(TempFileName);
 	}
@@ -60,7 +60,7 @@ bool FLoreSourceControlRevision::Get(FString& InOutFilename, EConcurrency::Type 
 		else
 		{
 			const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(FileName);
-			const FString& Revision = SnapshotId;
+			const FString& Revision = RevisionId;
 			const FString& File = FileName;
 			const FString& Destination = InOutFilename;
 
@@ -110,22 +110,22 @@ const FString& FLoreSourceControlRevision::GetFilename() const
 
 int32 FLoreSourceControlRevision::GetRevisionNumber() const
 {
-	return StaticCast<int32>(SnapshotNumber);
+	return StaticCast<int32>(RevisionNumber);
 }
 
 const FString& FLoreSourceControlRevision::GetRevision() const
 {
-	return Snapshot;
+	return RevisionId;
 }
 
 const FString& FLoreSourceControlRevision::GetDescription() const
 {
-	return SnapshotMessage;
+	return RevisionMessage;
 }
 
 const FString& FLoreSourceControlRevision::GetUserName() const
 {
-	return SnapshotCommittedBy.IsEmpty() ? SnapshotCreatedBy : SnapshotCommittedBy;
+	return RevisionCommittedBy.IsEmpty() ? RevisionCreatedBy : RevisionCommittedBy;
 }
 
 const FString& FLoreSourceControlRevision::GetClientSpec() const
@@ -146,12 +146,12 @@ TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> FLoreSourceControlRevisi
 
 const FDateTime& FLoreSourceControlRevision::GetDate() const
 {
-	return SnapshotCreatedAt;
+	return RevisionCreatedAt;
 }
 
 int32 FLoreSourceControlRevision::GetCheckInIdentifier() const
 {
-	return StaticCast<int32>(SnapshotNumber);
+	return StaticCast<int32>(RevisionNumber);
 }
 
 int32 FLoreSourceControlRevision::GetFileSize() const
