@@ -43,7 +43,7 @@ public:
 
 	virtual uint64 CreateDataItemSlot() override;
 
-	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, void (*Destroy)(void*)) override;
+	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, const FDataItemType* Type) override;
 
 	virtual void FinalizeDataItem(uint64 HandleId) override;
 
@@ -56,6 +56,8 @@ public:
 	virtual bool IsDataItemEmpty(uint64 HandleId) override;
 
 	virtual FMemoryView GetDataItemBytes(uint64 HandleId) override;
+
+	virtual FIoHash GetDataItemContentHash(uint64 HandleId) override;
 
 protected:
 	virtual void EnqueueQuery(FPendingQuery&& Query) override;
@@ -75,12 +77,15 @@ private:
 		uint64 Size = 0;
 
 		// Null for raw bytes
-		void (*Destroy)(void*) = nullptr;
+		const FDataItemType* Type = nullptr;
 
 		EDataItemState State = EDataItemState::Pending;
 
 		// Finalized with no value. Not the same as zero bytes.
 		bool bEmpty = false;
+
+		// Set when finalized. Zero if empty, hash of the bytes if raw, hash of the saved blob if typed.
+		FIoHash ContentHash;
 	};
 
 	FDataItem& GetDataItemSlot(uint64 HandleId);

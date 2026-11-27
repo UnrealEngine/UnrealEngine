@@ -37,13 +37,11 @@ void ReadFileQuery(ICompileContext& Context, FOutputHandleUntyped OutHandle, uLa
 	}
 
 	// The file is read straight into the slot.
-	FMutableMemoryView Contents;
 	bool bAllocated = false;
-	const bool bRead = Context.GetFileSystem().ReadFile(Path, [&OutHandle, &Contents, &bAllocated](uint64 NumBytes) -> void*
+	const bool bRead = Context.GetFileSystem().ReadFile(Path, [&OutHandle, &bAllocated](uint64 NumBytes) -> void*
 	{
-		Contents = OutHandle.AllocateBytes(NumBytes);
 		bAllocated = true;
-		return Contents.GetData();
+		return OutHandle.AllocateBytes(NumBytes).GetData();
 	});
 
 	if (!bRead)
@@ -60,11 +58,13 @@ void ReadFileQuery(ICompileContext& Context, FOutputHandleUntyped OutHandle, uLa
 	if (!bAllocated)
 	{
 		// A zero-length file
-		Contents = OutHandle.AllocateBytes(0);
+		OutHandle.AllocateBytes(0);
 	}
 
 	// Detect if the file changed after it was hashed as that would inject nondeterminism. Only logged for now.
-	const FIoHash ActualHash = FIoHash::HashBuffer(Contents);
+	// The content hash of raw bytes is the hash of the file, so finalizing is the one hash pass.
+	OutHandle.Finalize();
+	const FIoHash ActualHash = OutHandle.GetContentHash();
 	if (ActualHash != Expected)
 	{
 		UE_LOGF(LogVerseFileQueries, Error, "`%s` was read at hash %ls, but its hash was %ls when requested.", Path.AsCString(), *LexToString(ActualHash), *LexToString(Expected));

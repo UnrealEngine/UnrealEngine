@@ -2,7 +2,11 @@
 
 #pragma once
 
+#include "NessBlob.h"
+
+#include "Containers/Array.h"
 #include "HAL/Platform.h"
+#include "IO/IoHash.h"
 #include "Memory/MemoryView.h"
 
 #include <new>
@@ -25,7 +29,35 @@ public:
 
 	/** No bytes if the handle is empty. */
 	FMemoryView GetBytes() const;
+
+	/** Hash of the value, zero if the handle is empty. Reads the handle, like Get. */
+	FIoHash GetContentHash() const;
 };
+
+/** What the session needs to do with the value in a typed slot. */
+struct FDataItemType
+{
+	void (*Destroy)(void* DataItem);
+
+	TArray64<uint8> (*Save)(const void* DataItem);
+
+	bool (*Resave)(FMemoryView Blob, TArray64<uint8>& OutBlob);
+};
+
+template <typename T>
+inline const FDataItemType TDataItemType = {
+	[](void* DataItem) { static_cast<T*>(DataItem)->~T(); },
+	[](const void* DataItem) { return SaveNessBlob(*static_cast<const T*>(DataItem)); },
+	[](FMemoryView Blob, TArray64<uint8>& OutBlob)
+	{
+		T Scratch{};
+		if (!LoadNessBlob(Blob, Scratch))
+		{
+			return false;
+		}
+		OutBlob = SaveNessBlob(Scratch);
+		return true;
+	}};
 
 /** Fills a slot with raw bytes. */
 class FOutputHandleUntyped : public TCompileHandleUntyped
@@ -41,7 +73,8 @@ public:
 	void FinalizeEmpty() const;
 
 protected:
-	void* AllocateUntyped(uint64 Size, uint64 Alignment, void (*Destroy)(void*)) const;
+	/** Type is null for raw bytes. */
+	void* AllocateUntyped(uint64 Size, uint64 Alignment, const FDataItemType* Type) const;
 };
 
 template <typename T>
@@ -66,7 +99,10 @@ template <typename T>
 class TOutputHandle : public FOutputHandleUntyped
 {
 public:
-	/** Fills the pending slot with a default constructed T. Call once. Readers do not see it until it is finalized. */
+	/**
+	 * Fills the pending slot with a default constructed T. Call once. Readers do not see it until it is finalized.
+	 * T must be reflected for Ness, or have a custom Ness binding.
+	 */
 	T* Allocate() const;
 
 	FMutableMemoryView AllocateBytes(uint64 Size) const = delete;
@@ -87,6 +123,6 @@ const T* TCompileHandle<T>::Get() const
 template <typename T>
 T* TOutputHandle<T>::Allocate() const
 {
-	void* Memory = AllocateUntyped(sizeof(T), alignof(T), [](void* DataItem) { static_cast<T*>(DataItem)->~T(); });
+	void* Memory = AllocateUntyped(sizeof(T), alignof(T), &TDataItemType<T>);
 	return new (Memory) T();
 }

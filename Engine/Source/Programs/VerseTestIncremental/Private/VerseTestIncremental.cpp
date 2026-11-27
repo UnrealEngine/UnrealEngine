@@ -6,6 +6,7 @@
 #include "CompileFileSystemImpl.h"
 #include "CompileSessionImpl.h"
 #include "FileQueries.h"
+#include "NessCtti.h"
 
 #include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
@@ -42,10 +43,30 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseTestIncremental, Display, All);
 
-namespace
-{
+// Reflected for Ness so that they can be held in typed slots.
+NESS_REFLECT_STRUCT(, FFileSystemCounters, void, NumFileReads, NumBytesRead, NumDirectoryScans, NumExistenceChecks);
 
-bool ReadLine(FString& OutLine)
+struct FBuildRecord
+{
+	int32 Index = 0;
+	bool bSucceeded = false;
+	int32 NumErrors = 0;
+	int32 NumWarnings = 0;
+	int32 NumPackages = 0;
+	int32 NumSnippets = 0;
+	FFileSystemCounters FileSystem;
+};
+NESS_REFLECT_STRUCT(, FBuildRecord, void, Index, bSucceeded, NumErrors, NumWarnings, NumPackages, NumSnippets, FileSystem);
+
+struct FReadRecord
+{
+	bool bRead = false;
+	int32 NumBytes = 0;
+	FIoHash ContentHash;
+};
+NESS_REFLECT_STRUCT(, FReadRecord, void, bRead, NumBytes, ContentHash);
+
+static bool ReadLine(FString& OutLine)
 {
 	TArray<ANSICHAR> Bytes;
 	ANSICHAR Chunk[256];
@@ -69,34 +90,17 @@ bool ReadLine(FString& OutLine)
 	return true;
 }
 
-FString ToFString(const uLang::CUTF8StringView& Text)
+static FString ToFString(const uLang::CUTF8StringView& Text)
 {
 	const FUTF8ToTCHAR Converted(reinterpret_cast<const ANSICHAR*>(Text.Data()), Text.ByteLen());
 	return FString(FStringView(Converted.Get(), Converted.Length()));
 }
 
-uLang::CUTF8String ToUtf8String(const FString& Text)
+static uLang::CUTF8String ToUtf8String(const FString& Text)
 {
 	const FTCHARToUTF8 Converted(*Text);
 	return uLang::CUTF8String(uLang::CUTF8StringView(reinterpret_cast<const char*>(Converted.Get()), static_cast<size_t>(Converted.Length())));
 }
-
-struct FBuildRecord
-{
-	int32 Index = 0;
-	bool bSucceeded = false;
-	int32 NumErrors = 0;
-	int32 NumWarnings = 0;
-	int32 NumPackages = 0;
-	int32 NumSnippets = 0;
-	FFileSystemCounters FileSystem;
-};
-
-struct FReadRecord
-{
-	bool bRead = false;
-	int32 NumBytes = 0;
-};
 
 class FSession
 {
@@ -312,6 +316,7 @@ private:
 		const FBuildRecord& Record = *Handle.Get();
 		Builds.Add(Record);
 		PrintBuild(Record);
+		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Handle.GetContentHash()));
 	}
 
 	static void BuildQuery(ICompileContext& Context, TOutputHandle<FBuildRecord> OutHandle, FSession* Session)
@@ -414,6 +419,7 @@ private:
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "Could not read `%s`", FullPath.AsCString());
 		}
+		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Record->ContentHash));
 	}
 
 	static void ReadQuery(ICompileContext& Context, TOutputHandle<FReadRecord> OutHandle, uLang::CUTF8String Path)
@@ -421,6 +427,7 @@ private:
 		FReadRecord* Record = OutHandle.Allocate();
 
 		const TCompileHandleUntyped Contents = Context.ReadFile(Path);
+		Record->ContentHash = Contents.GetContentHash();
 		if (!Contents.IsEmpty())
 		{
 			Record->bRead = true;
@@ -518,14 +525,13 @@ private:
 	TArray<FBuildRecord> Builds;
 };
 
-void PrintUsage()
+static void PrintUsage()
 {
 	UE_LOGF(LogVerseTestIncremental, Display, "Usage: VerseTestIncremental [project] [-run=\"command;command;...\"]");
 	UE_LOGF(LogVerseTestIncremental, Display, "");
 	UE_LOGF(LogVerseTestIncremental, Display, "With -run, the commands are executed in order and the program exits. Without it, commands are read from");
 	UE_LOGF(LogVerseTestIncremental, Display, "standard input until `exit`.");
 }
-} // namespace
 
 AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 {
@@ -618,5 +624,8 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 }
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, VerseTestIncremental)
+
+// Routes operator new and delete to FMemory. Ness allocates with FMemory::Malloc and frees with delete.
+REPLACEMENT_OPERATOR_NEW_AND_DELETE
 TCHAR GInternalProjectName[64] = TEXT("VerseTestIncremental");
 IMPLEMENT_FOREIGN_ENGINE_DIR()

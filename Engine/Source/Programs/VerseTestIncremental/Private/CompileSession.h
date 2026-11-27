@@ -94,7 +94,8 @@ public:
 
 	virtual uint64 CreateDataItemSlot() = 0;
 
-	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, void (*Destroy)(void*)) = 0;
+	/** Type is null for raw bytes. */
+	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, const FDataItemType* Type) = 0;
 
 	virtual void FinalizeDataItem(uint64 HandleId) = 0;
 
@@ -111,6 +112,9 @@ public:
 
 	/** The slot must be finalized. No bytes if it is empty. */
 	virtual FMemoryView GetDataItemBytes(uint64 HandleId) = 0;
+
+	/** The slot must be finalized. Zero if it is empty. */
+	virtual FIoHash GetDataItemContentHash(uint64 HandleId) = 0;
 
 protected:
 	virtual void EnqueueQuery(FPendingQuery&& Query) = 0;

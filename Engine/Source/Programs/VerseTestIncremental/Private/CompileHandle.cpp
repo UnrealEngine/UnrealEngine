@@ -47,6 +47,12 @@ FMemoryView TCompileHandleUntyped::GetBytes() const
 	return GCurrentCompileSession->GetDataItemBytes(HandleId);
 }
 
+FIoHash TCompileHandleUntyped::GetContentHash() const
+{
+	WaitUntilFinalized(*this);
+	return GCurrentCompileSession->GetDataItemContentHash(HandleId);
+}
+
 void FOutputHandleUntyped::Finalize() const
 {
 	check(HandleId != 0);
@@ -66,12 +72,12 @@ FMutableMemoryView FOutputHandleUntyped::AllocateBytes(uint64 Size) const
 	return FMutableMemoryView(AllocateUntyped(Size, DEFAULT_ALIGNMENT, nullptr), Size);
 }
 
-void* FOutputHandleUntyped::AllocateUntyped(uint64 Size, uint64 Alignment, void (*Destroy)(void*)) const
+void* FOutputHandleUntyped::AllocateUntyped(uint64 Size, uint64 Alignment, const FDataItemType* Type) const
 {
 	check(HandleId != 0);
 	check(GCurrentCompileSession != nullptr);
 	check(GCurrentCompileContext != nullptr);
-	void* Memory = GCurrentCompileSession->AllocateDataItem(HandleId, Size, Alignment, Destroy);
+	void* Memory = GCurrentCompileSession->AllocateDataItem(HandleId, Size, Alignment, Type);
 	GCurrentCompileContext->NotifyHandleAllocated(HandleId);
 	return Memory;
 }

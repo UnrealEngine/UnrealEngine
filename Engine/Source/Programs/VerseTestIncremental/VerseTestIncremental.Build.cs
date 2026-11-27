@@ -8,6 +8,7 @@ public class VerseTestIncremental : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core",
+			"NessCore",
 			"uLangCore",
 			"VerseCompiler",
 			"VerseProgramHostServices",
