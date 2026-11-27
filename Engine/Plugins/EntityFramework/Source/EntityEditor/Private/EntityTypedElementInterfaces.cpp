@@ -205,6 +205,14 @@ bool FEntityElementLevelEditorSelectionCustomization::CanSelectElement(const TTy
 	// TODO: Should we check the world as well?
 	ULevel* Level = Entity->GetLevel();
 	
+	// The selection set reselects an entity's element when reinstancing points it at the new entity, before the new entity is
+	// attached to its parent, so GetLevel() cannot reach the root yet. Its outer chain already leads to the level. Rejecting it
+	// here would drop it from the selection set while its data storage row keeps the selection column.
+	if (!Level && GIsReinstancing)
+	{
+		Level = Entity->GetTypedOuter<ULevel>();
+	}
+
 	if (!Level)
 	{
 		return false;
