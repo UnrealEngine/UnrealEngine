@@ -1343,6 +1343,16 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* I
 				// Set the name of the possessable that will be reflected in the Sequencer tree view
 				FaceComponentPossessable->SetName(GetPossessableNameFace());
 			}
+			else if (USkeletalMeshComponent* UnboundFaceSkeletalMeshComponent = GetFaceSkeletalMeshComponent())
+			{
+				// Sequencer binds the face component itself only when its mesh has a default animating rig
+				PerformerFaceBindingId = TimelineSequencer->GetHandleToObject(UnboundFaceSkeletalMeshComponent);
+
+				if (FMovieScenePossessable* CreatedFacePossessable = MovieScene->FindPossessable(PerformerFaceBindingId))
+				{
+					CreatedFacePossessable->SetName(GetPossessableNameFace());
+				}
+			}
 
 			// Find the body skeletal mesh component, which the body control rig drives
 			FMovieScenePossessable* BodyComponentPossessable = MovieScene->FindPossessable([this](const FMovieScenePossessable& Possessable)

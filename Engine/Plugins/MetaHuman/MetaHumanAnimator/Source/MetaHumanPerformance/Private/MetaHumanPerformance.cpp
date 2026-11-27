@@ -62,6 +62,7 @@
 #include "SoundWaveTimecodeUtils.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/MessageDialog.h"
+#include "UObject/Package.h"
 #include "CaptureMetadata.h"
 
 #include "FramePathResolver.h"
@@ -3907,7 +3908,12 @@ FVector UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(USkeletalMeshCom
 	{
 		if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(SkelMesh))
 		{
-			DNAAsset->RestoreLegacyUEMHCCompatibility();
+			// Cooked DNA ships a pre-built RigLogic without the behavior data needed to rebuild it,
+			// so restoring here would leave the rig with no joints to drive
+			if (!DNAAsset->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
+			{
+				DNAAsset->RestoreLegacyUEMHCCompatibility();
+			}
 		}
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		else if (UDNAAsset* OldDNAAsset = USkelMeshDNAUtils::GetMeshDNA(SkelMesh))
