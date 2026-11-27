@@ -153,8 +153,8 @@ public:
 
 		// Cascade bakes a mesh-local orientation (RollPitchYawRange, in degrees) into the mesh data itself; reproduce it
 		// as an initial MeshOrientation on spawn so it survives (and composes with any MeshRotation module). It can be a
-		// range, so this can't be a single constant on the renderer.
-		if (!CascadeConv::DistributionAlwaysEqualsFloat(Mesh->RollPitchYawRange.Distribution, 0.0f))
+		// range, so this can't be a single constant on the renderer. Cascade reads an unset distribution as zero.
+		if (Mesh->RollPitchYawRange.Distribution != nullptr && !CascadeConv::DistributionAlwaysEqualsFloat(Mesh->RollPitchYawRange.Distribution, 0.0f))
 		{
 			CascadeConvMeshRotation::ApplyInitialMeshOrientation(EmitterContext, Mesh->RollPitchYawRange.Distribution, /*bNormalizedAngle*/ false, /*bInheritParent*/ false);
 		}
