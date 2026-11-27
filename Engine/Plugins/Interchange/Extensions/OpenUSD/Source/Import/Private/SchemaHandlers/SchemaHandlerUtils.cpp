@@ -79,6 +79,42 @@ namespace UE::USDSchemaHandlerUtils::Private
 		return NodeUid;
 	}
 
+	// Creates the track node for TrackKey if it doesn't exist yet, sets it up to play the animation at PayloadKey on the TrackType
+	// property of the scene node with SceneNodeUid, and adds it to the current track set node
+	UInterchangeAnimationTrackNode* AddPropertyTrackNode(
+		const FString& TrackKey,
+		const FString& SceneNodeUid,
+		EInterchangePropertyTracks TrackType,
+		const FString& PayloadKey,
+		EInterchangeAnimationPayLoadType PayloadType,
+		UInterchangeUsdContext& UsdContext
+	)
+	{
+		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
+		if (!NodeContainer)
+		{
+			return nullptr;
+		}
+
+		const FString TrackNodeUid = MakeNodeUid(AnimationTrackPrefix + TrackKey);
+
+		UInterchangeAnimationTrackNode* TrackNode = GetExistingNode<UInterchangeAnimationTrackNode>(*NodeContainer, TrackNodeUid);
+		if (!TrackNode)
+		{
+			TrackNode = NewObject<UInterchangeAnimationTrackNode>(NodeContainer);
+			NodeContainer->SetupNode(TrackNode, TrackNodeUid, TrackKey, EInterchangeNodeContainerType::TranslatedAsset);
+		}
+
+		TrackNode->SetCustomActorDependencyUid(SceneNodeUid);
+		TrackNode->SetCustomPropertyTrack(TrackType);
+		TrackNode->SetCustomAnimationPayloadKey(PayloadKey, PayloadType);
+
+		UsdContext.SetupTrackSetNode();
+		UsdContext.CurrentTrackSet->AddCustomAnimationTrackUid(TrackNodeUid);
+
+		return TrackNode;
+	}
+
 	template<typename USDType, typename InterchangeType = USDType>
 	InterchangeType CoerceToInterchangeType(const USDType& USDValue)
 	{
@@ -747,35 +783,41 @@ namespace UE::Interchange::USD
 		UInterchangeUsdContext& UsdContext
 	)
 	{
-		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
-		if (!NodeContainer)
-		{
-			return;
-		}
+		using namespace UE::USDSchemaHandlerUtils::Private;
 
 		// We don't use the USD attribute path here because we want one unique node per UE track name,
 		// so that if e.g. both "intensity" and "exposure" are animated we make a single track for
 		// the Intensity UE property. Plus, when retrieving the payloads we will use the UEPropertyName as well
 		const FString PayloadKey = PrimPath + TEXT("\\") + UEPropertyName.ToString();
+		const FString& TrackKey = PayloadKey;
 		UE::FUsdPrim AnimPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(*PrimPath));
 		const FString SceneNodeUid = AnimPrim ? UsdContext.MakeSceneNodeUid(AnimPrim) : MakeNodeUid(PrimPath);
-		const FString AnimTrackNodeUid = MakeNodeUid(AnimationTrackPrefix + PayloadKey);
 
-		UInterchangeAnimationTrackNode* TrackNode = GetExistingNode<UInterchangeAnimationTrackNode>(*NodeContainer, AnimTrackNodeUid);
-		if (!TrackNode)
+		if (UInterchangeAnimationTrackNode* TrackNode = AddPropertyTrackNode(TrackKey, SceneNodeUid, TrackType, PayloadKey, PayloadType, UsdContext))
 		{
-			TrackNode = NewObject<UInterchangeAnimationTrackNode>(NodeContainer);
-			NodeContainer->SetupNode(TrackNode, AnimTrackNodeUid, PayloadKey, EInterchangeNodeContainerType::TranslatedAsset);
+			AccumulatedInfo.PrimAssetNodes.Add(TrackNode);
+		}
+	}
+
+	void SetupSceneNodeVisibilityAndTrack(UInterchangeSceneNode& SceneNode, const FTraversalInfo& TraversalInfo, UInterchangeUsdContext& UsdContext)
+	{
+		using namespace UE::USDSchemaHandlerUtils::Private;
+
+		if (!TraversalInfo.bVisible)
+		{
+			SceneNode.SetCustomActorVisibility(false);
 		}
 
-		TrackNode->SetCustomActorDependencyUid(SceneNodeUid);
-		TrackNode->SetCustomPropertyTrack(TrackType);
-		TrackNode->SetCustomAnimationPayloadKey(PayloadKey, PayloadType);
-
-		AccumulatedInfo.PrimAssetNodes.Add(TrackNode);
-
-		UsdContext.SetupTrackSetNode();
-		UsdContext.CurrentTrackSet->AddCustomAnimationTrackUid(AnimTrackNodeUid);
+		// The track can play the payload of the closest prim with animated visibility as is: That payload holds the inherited visibility
+		// of that prim, which is the visibility of our prim too, as none of the prims in between are animated or invisible
+		if (TraversalInfo.ClosestAnimatedVisibilityPrimPath)
+		{
+			const FString PropertyName = UnrealIdentifiers::HiddenInGamePropertyName.ToString();
+			const FString SceneNodeUid = SceneNode.GetUniqueID();
+			const FString TrackKey = SceneNodeUid + TEXT("\\") + PropertyName;
+			const FString PayloadKey = *TraversalInfo.ClosestAnimatedVisibilityPrimPath + TEXT("\\") + PropertyName;
+			AddPropertyTrackNode(TrackKey, SceneNodeUid, EInterchangePropertyTracks::ActorHiddenInGame, PayloadKey, EInterchangeAnimationPayLoadType::STEPCURVE, UsdContext);
+		}
 	}
 
 	void AddNodesForAnimatedAttributes(
@@ -2332,6 +2374,9 @@ namespace UE::Interchange::USD
 			}
 
 			UInterchangeSceneNode::CopySceneNodeProperties(OriginalSceneNode, InstantiatingNode, UsdAnimationNodeUid);
+
+			// The skeletal mesh actor is spawned for this node, and not for the original scene node
+			SetupSceneNodeVisibilityAndTrack(*InstantiatingNode, TraversalInfo, UsdContext);
 		}
 		else
 		{

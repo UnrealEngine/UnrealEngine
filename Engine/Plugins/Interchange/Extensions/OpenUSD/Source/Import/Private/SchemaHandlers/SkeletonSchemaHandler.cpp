@@ -1264,6 +1264,13 @@ namespace UE::Interchange::USD
 
 		UE::Interchange::USD::SetPrimPath(*SceneNode, Prim.GetPrimPath().GetString());
 
+		// The Imageable handler gives the scene node of a Skeleton prim its visibility, but a SkelAnimation prim isn't Imageable,
+		// so we're the only handler to set up its scene node
+		if (!Prim.IsA(TEXT("Imageable")))
+		{
+			SetupSceneNodeVisibilityAndTrack(*SceneNode, TraversalInfo, UsdContext);
+		}
+
 		// Skeleton joints are separate scene nodes in Interchange, so we need to emit that node hierarchy now
 		AddSkeletonNodes(Prim, *SceneNode, TraversalInfo, AccumulatedInfo, UsdContext);
 		return true;

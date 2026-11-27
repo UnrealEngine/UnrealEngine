@@ -9,6 +9,7 @@
 #include "USDTypesConversion.h"
 #include "UsdWrappers/ForwardDeclarations.h"
 #include "UsdWrappers/SdfPath.h"
+#include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdRelationship.h"
 #include "UsdWrappers/UsdSkelCache.h"
@@ -27,7 +28,22 @@ namespace UE::Interchange::USD
 			return;
 		}
 
-		bVisible = bVisible && UsdUtils::HasInheritedVisibility(CurrentPrim);
+		const bool bHasInheritedVisibility = UsdUtils::HasInheritedVisibility(CurrentPrim);
+		bVisible = bVisible && bHasInheritedVisibility;
+
+		// Keep track of the closest prim with animated visibility (this one or an ancestor), as the actors of this prim and of the ones
+		// below it need visibility tracks that follow its animation. An invisible prim without animation hides everything below it at all
+		// times though, so there's nothing to follow below it. Only Imageable prims have visibility: USD ignores a custom "visibility"
+		// attribute on any other prim, and we couldn't read a visibility payload from it either
+		UE::FUsdAttribute VisibilityAttr = CurrentPrim.IsA(TEXT("Imageable")) ? CurrentPrim.GetAttribute(TEXT("visibility")) : UE::FUsdAttribute{};
+		if (VisibilityAttr && VisibilityAttr.ValueMightBeTimeVarying() && VisibilityAttr.GetNumTimeSamples() > 0)
+		{
+			ClosestAnimatedVisibilityPrimPath = MakeShared<FString>(CurrentPrim.GetPrimPath().GetString());
+		}
+		else if (!bHasInheritedVisibility)
+		{
+			ClosestAnimatedVisibilityPrimPath.Reset();
+		}
 
 		// We only want this to be true when we're traversing the exact prim that owns
 		// the LOD: Once we step into any of its children it should go back to false

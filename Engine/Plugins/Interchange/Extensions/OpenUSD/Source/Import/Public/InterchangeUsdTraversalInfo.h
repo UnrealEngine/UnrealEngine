@@ -49,6 +49,10 @@ namespace UE::Interchange::USD
 		TSharedPtr<FString> ClosestNaniteAssemblySkelBindingPath;
 		TSharedPtr<const FNaniteAssemblyTraversalResult> NaniteAssemblyTraversalResult;
 
+		// The closest prim with animated visibility: The current prim or one of its ancestors. USD visibility is inherited,
+		// so the prims below that one need to follow its animation too
+		TSharedPtr<FString> ClosestAnimatedVisibilityPrimPath;
+
 		bool bVisible = true;
 		bool bInsideLODVariant = false;
 		bool bIsLODVariantContainer = false;

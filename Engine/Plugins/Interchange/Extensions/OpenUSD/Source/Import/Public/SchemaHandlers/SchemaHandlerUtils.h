@@ -204,6 +204,13 @@ namespace UE::Interchange::USD
 		UInterchangeUsdContext& UsdContext
 	);
 
+	/**
+	 * Gives SceneNode the visibility of the prim being translated: The static visibility, and a visibility track if the visibility is
+	 * animated (by the prim itself or by an ancestor). Every scene node that gets an actor for the prim needs this (its main scene node,
+	 * and others like the ones that instance skeletal meshes or LOD containers), as hiding an actor doesn't hide the actors attached to it.
+	 */
+	UE_API void SetupSceneNodeVisibilityAndTrack(UInterchangeSceneNode& SceneNode, const FTraversalInfo& TraversalInfo, UInterchangeUsdContext& UsdContext);
+
 	struct FInterchangeTrackInfo
 	{
 		FName PropertyName;
