@@ -13,6 +13,7 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
@@ -145,7 +146,12 @@ namespace AssetScriptingUtils
 		{
 			return EAssetAccess::PathNotAllowed;
 		}
-		const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(ObjectPath);
+		FAssetData AssetData;
+		{
+			// The registry finds loaded objects, which asserts during a save. The result is only read, never serialized into the saving package.
+			UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
+			AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(ObjectPath);
+		}
 		if (AssetData.IsValid() && !AssetTools.IsAssetVisible(AssetData))
 		{
 			return EAssetAccess::NotVisible;
