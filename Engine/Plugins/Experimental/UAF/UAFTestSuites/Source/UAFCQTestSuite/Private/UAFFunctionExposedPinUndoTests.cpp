@@ -4,16 +4,25 @@
 #if WITH_EDITOR
 
 #include "CQTest.h"
+#include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "Factories/Factory.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "Graph/RigVMDispatch_GetUAFLabelValue.h"
+#include "Kismet2/StructureEditorUtils.h"
+#include "Misc/ScopeExit.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "ObjectTools.h"
+#include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
+#include "RigVMCore/RigVMRegistry.h"
+#include "StructUtils/UserDefinedStruct.h"
+#include "UAFTestBlueprintLibrary.h"
+#include "UserDefinedStructure/UserDefinedStructEditorData.h"
 
 // UE-410581: one undo of an exposed pin edit on a function with a reference node runs several model steps.
 // Until the last step, the function and its reference node disagree on the pin layout.
@@ -216,27 +225,231 @@ TEST_CLASS(FUAFFunctionExposedPinUndoTests, "Animation.UAF.Functional")
 		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 	}
 
-	// The UAF editor data does not request a recompile for a pin rename, so the rename and its undo and redo can compile zero times.
+	// A rename must add the new argument name and remove the old one.
+	bool IsCompiledArgumentNamed(const TCHAR* InPresentName, const TCHAR* InAbsentName) const
+	{
+		return UUAFTestBlueprintLibrary::HasCompiledFunctionArgument(System, TEXT("Fn"), InPresentName)
+			&& !UUAFTestBlueprintLibrary::HasCompiledFunctionArgument(System, TEXT("Fn"), InAbsentName);
+	}
+
+	IRigVMClientHost* GetHost() const
+	{
+		return Cast<IRigVMClientHost>(UE::UAF::UncookedOnly::FUtils::GetEditorData(System));
+	}
+
+	URigVMController* GetMainController() const
+	{
+		return UUAFRigVMAssetLibrary::GetController(System, UUAFRigVMAssetLibrary::GetDefaultModel(System));
+	}
+
+	// True when the pin on the function definition, its entry node and the reference node has a sub-pin for each member of the struct.
+	bool HasSubPinForEachStructMember(const TCHAR* InPinName, const UStruct* InStruct) const
+	{
+		for (const URigVMNode* Node : { static_cast<const URigVMNode*>(Function), static_cast<const URigVMNode*>(Function->GetEntryNode()), static_cast<const URigVMNode*>(Reference) })
+		{
+			const URigVMPin* Pin = Node ? Node->FindPin(InPinName) : nullptr;
+			if (Pin == nullptr)
+			{
+				return false;
+			}
+			for (TFieldIterator<FProperty> It(InStruct); It; ++It)
+			{
+				if (Pin->FindSubPin(It->GetName()) == nullptr)
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	// The compile writes argument names to FunctionData.
+	// FUAFRigVMComponent::CallFunction matches arguments by name.
+	// So the rename, its undo and its redo must each compile the System once.
 	TEST_METHOD(RenameExposedPin_WithReference_TransactionUndoRedo)
 	{
 		ASSERT_THAT(IsTrue(BuildFunctionWithReference(TEXT("SYS_ExposedPinRenameTransaction"))));
+
+		// A public function gets a wrapper event, so the compile writes its argument names to FunctionData.
+		UUAFTestBlueprintLibrary::MarkFunctionAsPublic(System, TEXT("Fn"));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(IsTrue(IsCompiledArgumentNamed(TEXT("In"), TEXT("Speed")), TEXT("The compiled function has the argument In")));
+
+		CompileCount = 0;
 		ASSERT_THAT(IsTrue(FunctionController->RenameExposedPin(TEXT("In"), TEXT("Speed"), /*bSetupUndoRedo=*/true, /*bPrintPythonCommand=*/false)));
 		ASSERT_THAT(AreEqual(FString(TEXT("float")), GetConsistentPinType(TEXT("Speed"))));
 		ASSERT_THAT(IsTrue(IsPinAbsent(TEXT("In"))));
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("One rename compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(IsTrue(IsCompiledArgumentNamed(TEXT("Speed"), TEXT("In")), TEXT("The rename gives the compiled function the argument Speed")));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 
 		CompileCount = 0;
 		ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
 		ASSERT_THAT(AreEqual(FString(TEXT("float")), GetConsistentPinType(TEXT("In")), TEXT("Undo restores the old name on the function and the reference")));
 		ASSERT_THAT(IsTrue(IsPinAbsent(TEXT("Speed")), TEXT("Undo removes the new name from the function and the reference")));
-		ASSERT_THAT(IsTrue(CompileCount <= 1, *FString::Printf(TEXT("One undo compiles the System at most once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("One undo compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(IsTrue(IsCompiledArgumentNamed(TEXT("In"), TEXT("Speed")), TEXT("Undo gives the compiled function the argument In")));
 		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 
 		CompileCount = 0;
 		ASSERT_THAT(IsTrue(GEditor->RedoTransaction()));
 		ASSERT_THAT(AreEqual(FString(TEXT("float")), GetConsistentPinType(TEXT("Speed")), TEXT("Redo restores the new name on the function and the reference")));
 		ASSERT_THAT(IsTrue(IsPinAbsent(TEXT("In")), TEXT("Redo removes the old name from the function and the reference")));
-		ASSERT_THAT(IsTrue(CompileCount <= 1, *FString::Printf(TEXT("One redo compiles the System at most once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("One redo compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(IsTrue(IsCompiledArgumentNamed(TEXT("Speed"), TEXT("In")), TEXT("Redo gives the compiled function the argument Speed")));
 		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+	}
+
+	// A private function that nothing binds gets no wrapper event, so no reference node outside the System's graphs follows the rename.
+	// The System must still compile once for the rename, its undo and its redo, so the VM matches the model.
+	TEST_METHOD(RenameExposedPin_PrivateFunction_TransactionUndoRedo)
+	{
+		ASSERT_THAT(IsTrue(BuildFunctionWithReference(TEXT("SYS_ExposedPinRenamePrivate"))));
+		UUAFTestBlueprintLibrary::MarkFunctionAsPrivate(System, TEXT("Fn"));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+
+		CompileCount = 0;
+		ASSERT_THAT(IsTrue(FunctionController->RenameExposedPin(TEXT("In"), TEXT("Speed"), /*bSetupUndoRedo=*/true, /*bPrintPythonCommand=*/false)));
+		ASSERT_THAT(AreEqual(FString(TEXT("float")), GetConsistentPinType(TEXT("Speed"))));
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("One rename compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+
+		CompileCount = 0;
+		ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+		ASSERT_THAT(AreEqual(FString(TEXT("float")), GetConsistentPinType(TEXT("In")), TEXT("Undo restores the old name on the function and the reference")));
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("One undo compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+
+		CompileCount = 0;
+		ASSERT_THAT(IsTrue(GEditor->RedoTransaction()));
+		ASSERT_THAT(AreEqual(FString(TEXT("float")), GetConsistentPinType(TEXT("Speed")), TEXT("Redo restores the new name on the function and the reference")));
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("One redo compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+	}
+
+	// A cancel of an undo bracket undoes every action in the bracket, and each undo step closes its own compile bracket.
+	// The System must compile once, after the cancel restores the whole model.
+	TEST_METHOD(CancelUndoBracket_WithTwoAddedNodes_CompilesOnce)
+	{
+		ASSERT_THAT(IsTrue(BuildFunctionWithReference(TEXT("SYS_CancelUndoBracket"))));
+		URigVMController* MainController = GetMainController();
+		ASSERT_THAT(IsNotNull(MainController));
+		const URigVMGraph* Model = MainController->GetGraph();
+
+		ASSERT_THAT(IsTrue(MainController->OpenUndoBracket(TEXT("Add two calls"))));
+		ASSERT_THAT(IsNotNull(MainController->AddFunctionReferenceNode(Function, FVector2D(800.0, 500.0), TEXT("CallB"), /*bSetupUndoRedo=*/true, /*bPrintPythonCommand=*/false)));
+		ASSERT_THAT(IsNotNull(MainController->AddFunctionReferenceNode(Function, FVector2D(800.0, 700.0), TEXT("CallC"), /*bSetupUndoRedo=*/true, /*bPrintPythonCommand=*/false)));
+
+		// The count alone cannot show that the compile ran on the restored model.
+		bool bCompiledAddedNodes = false;
+		const FDelegateHandle ModelCheckHandle = UUAFRigVMAsset::OnCompileJobFinished().AddLambda([this, Model, &bCompiledAddedNodes](UUAFRigVMAsset* InAsset)
+		{
+			if (InAsset == System && (Model->FindNodeByName(TEXT("CallB")) != nullptr || Model->FindNodeByName(TEXT("CallC")) != nullptr))
+			{
+				bCompiledAddedNodes = true;
+			}
+		});
+		ON_SCOPE_EXIT
+		{
+			UUAFRigVMAsset::OnCompileJobFinished().Remove(ModelCheckHandle);
+		};
+
+		CompileCount = 0;
+		ASSERT_THAT(IsTrue(MainController->CancelUndoBracket()));
+		ASSERT_THAT(IsTrue(Model->FindNodeByName(TEXT("CallB")) == nullptr && Model->FindNodeByName(TEXT("CallC")) == nullptr, TEXT("The cancel removes both added nodes")));
+		ASSERT_THAT(IsTrue(Model->FindNodeByName(TEXT("Call")) != nullptr, TEXT("The cancel keeps the node from before the bracket")));
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("One cancel compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(IsFalse(bCompiledAddedNodes, TEXT("The compile runs after the cancel removes both added nodes")));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+	}
+
+	// With auto compile off, the cancel must not compile.
+	// The model changed inside the bracket, so the next manual compile compiles the System.
+	TEST_METHOD(CancelUndoBracket_AutoRecompileOff_DoesNotCompile)
+	{
+		ASSERT_THAT(IsTrue(BuildFunctionWithReference(TEXT("SYS_CancelUndoBracketManual"))));
+		URigVMController* MainController = GetMainController();
+		ASSERT_THAT(IsNotNull(MainController));
+		IRigVMClientHost* Host = GetHost();
+		ASSERT_THAT(IsNotNull(Host));
+		Host->SetAutoVMRecompile(false);
+
+		ASSERT_THAT(IsTrue(MainController->OpenUndoBracket(TEXT("Add a call"))));
+		ASSERT_THAT(IsNotNull(MainController->AddFunctionReferenceNode(Function, FVector2D(800.0, 500.0), TEXT("CallB"), /*bSetupUndoRedo=*/true, /*bPrintPythonCommand=*/false)));
+
+		CompileCount = 0;
+		ASSERT_THAT(IsTrue(MainController->CancelUndoBracket()));
+		ASSERT_THAT(IsTrue(MainController->GetGraph()->FindNodeByName(TEXT("CallB")) == nullptr, TEXT("The cancel removes the added node")));
+		ASSERT_THAT(AreEqual(0, CompileCount, *FString::Printf(TEXT("A cancel with auto compile off does not compile (compiles: %d)"), CompileCount)));
+
+		Host->RecompileVMIfRequired();
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("The manual compile compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+	}
+
+	// With auto compile off, a rename must not compile, and the compiled function keeps the old argument name.
+	// The next manual compile writes the new name.
+	TEST_METHOD(RenameExposedPin_AutoRecompileOff_DoesNotCompile)
+	{
+		ASSERT_THAT(IsTrue(BuildFunctionWithReference(TEXT("SYS_ExposedPinRenameManual"))));
+		UUAFTestBlueprintLibrary::MarkFunctionAsPublic(System, TEXT("Fn"));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		IRigVMClientHost* Host = GetHost();
+		ASSERT_THAT(IsNotNull(Host));
+		Host->SetAutoVMRecompile(false);
+
+		CompileCount = 0;
+		ASSERT_THAT(IsTrue(FunctionController->RenameExposedPin(TEXT("In"), TEXT("Speed"), /*bSetupUndoRedo=*/true, /*bPrintPythonCommand=*/false)));
+		ASSERT_THAT(AreEqual(0, CompileCount, *FString::Printf(TEXT("A rename with auto compile off does not compile (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(IsTrue(IsCompiledArgumentNamed(TEXT("In"), TEXT("Speed")), TEXT("Without a compile the compiled function keeps the argument In")));
+
+		Host->RecompileVMIfRequired();
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("The manual compile compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(IsTrue(IsCompiledArgumentNamed(TEXT("Speed"), TEXT("In")), TEXT("The manual compile gives the compiled function the argument Speed")));
+	}
+
+	// A member rename of a user-defined struct renames the sub-pins of every pin of that struct type.
+	// The function definition, its entry node and the reference node each have such a pin, and each pin is in another controller.
+	// The System must compile once, after the struct change updates all of them.
+	TEST_METHOD(RenameStructMember_ExposedStructPin_CompilesOnce)
+	{
+		ASSERT_THAT(IsTrue(BuildFunctionWithReference(TEXT("SYS_ExposedPinStructMemberRename"))));
+
+		// The RigVM registry keeps the struct type after the test, so the struct package is unique and the struct is rooted.
+		// The function header drops a type in the transient package, so the struct lives in a /Game package.
+		// The registry admits only public types.
+		UPackage* StructPackage = CreatePackage(*MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Game/__UAFTest/FunctionExposedPinUndo/UDS_ExposedPinStruct")).ToString());
+		UUserDefinedStruct* UserStruct = FStructureEditorUtils::CreateUserDefinedStruct(StructPackage, TEXT("UDS_ExposedPinStruct"), RF_Public | RF_Standalone);
+		ASSERT_THAT(IsNotNull(UserStruct));
+		UserStruct->AddToRoot();
+		ASSERT_THAT(IsTrue(FStructureEditorUtils::AddVariable(UserStruct, FEdGraphPinType(UEdGraphSchema_K2::PC_Real, UEdGraphSchema_K2::PC_Float, nullptr, EPinContainerType::None, false, FEdGraphTerminalType()))));
+		const FGuid MemberGuid = FStructureEditorUtils::GetVarDesc(UserStruct).Last().VarGuid;
+
+		const TRigVMTypeIndex StructTypeIndex = FRigVMRegistry::Get().FindOrAddType(FRigVMTemplateArgumentType(UserStruct));
+		ASSERT_THAT(IsTrue(StructTypeIndex != INDEX_NONE, TEXT("The RigVM registry admits the struct")));
+		const FString StructCPPType = FRigVMRegistry::Get().GetType(StructTypeIndex).CPPType.ToString();
+		ASSERT_THAT(IsFalse(FunctionController->AddExposedPin(TEXT("Data"), ERigVMPinDirection::Input, StructCPPType, *UserStruct->GetPathName(), FString(), /*bSetupUndoRedo=*/true, /*bPrintPythonCommand=*/false).IsNone()));
+		ASSERT_THAT(IsTrue(HasSubPinForEachStructMember(TEXT("Data"), UserStruct), TEXT("The struct pin has a sub-pin for each member")));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+
+		CompileCount = 0;
+		ASSERT_THAT(IsTrue(FStructureEditorUtils::RenameVariable(UserStruct, MemberGuid, TEXT("Renamed"))));
+		ASSERT_THAT(IsTrue(HasSubPinForEachStructMember(TEXT("Data"), UserStruct), TEXT("The struct change renames the sub-pins on the function and the reference")));
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("One struct change compiles the System once (compiles: %d)"), CompileCount)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+	}
+
+	// The controller can rename the pins of a new template node for display before it adds the node to the graph.
+	// The add must still compile the System once.
+	TEST_METHOD(AddTemplateNode_CompilesOnce)
+	{
+		ASSERT_THAT(IsTrue(BuildFunctionWithReference(TEXT("SYS_AddTemplateNode"))));
+		URigVMController* MainController = GetMainController();
+		ASSERT_THAT(IsNotNull(MainController));
+
+		CompileCount = 0;
+		ASSERT_THAT(IsNotNull(MainController->AddTemplateNode(FRigVMDispatch_GetUAFBoneTransformLabelValue().GetTemplateNotation(), FVector2D(800.0, 600.0), FString(), /*bSetupUndoRedo=*/true, /*bPrintPythonCommand=*/false)));
+		ASSERT_THAT(AreEqual(1, CompileCount, *FString::Printf(TEXT("One node add compiles the System once (compiles: %d)"), CompileCount)));
 	}
 
 	TEST_METHOD(SetExposedPinIndex_WithReference_TransactionUndoRedo)

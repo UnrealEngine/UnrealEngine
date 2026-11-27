@@ -18629,6 +18629,10 @@ URigVMTemplateNode* URigVMController::AddTemplateNodeWithTypes(const FName& InNo
 	Node->TemplateNotation = Template->GetNotation();
 	Node->Position = InPosition;
 
+	// The pin type and display name updates below notify before the node is in the graph.
+	// The bracket holds the host compile until the node is added.
+	FRigVMControllerCompileBracketScope CompileScope(this);
+
 	int32 PermutationIndex = INDEX_NONE;
 	FRigVMTemplate::FTypeMap Types;
 	Template->FullyResolve(Types, PermutationIndex);
@@ -18679,7 +18683,6 @@ URigVMTemplateNode* URigVMController::AddTemplateNodeWithTypes(const FName& InNo
 	}
 
 	FRigVMBaseAction Action(this);
-	FRigVMControllerCompileBracketScope CompileScope(this);
 	if (bSetupUndoRedo)
 	{
 		GetActionStack()->BeginAction(Action);
