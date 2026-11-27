@@ -40,8 +40,10 @@ void FVisualLoggerBinaryFileDevice::StartRecordingToFile(double TimeStamp)
 	StartRecordingTime = TimeStamp;
 	LastLogTimeStamp = StartRecordingTime;
 	TempFileName = FVisualLoggerHelpers::GenerateTemporaryFilename(VISLOG_FILENAME_EXT);
-	
+
 	const FString FullFilename = FPaths::Combine(*FPaths::ProjectLogDir(), *TempFileName);
+	// the previous recording's path is gone whether or not this one gets a file, so a stop after a failed start reports nothing written
+	LastSavedFilePath.Reset();
 	FileArchive = IFileManager::Get().CreateFileWriter(*FullFilename);
 }
 
@@ -60,7 +62,7 @@ void FVisualLoggerBinaryFileDevice::StopRecordingToFile(double TimeStamp)
 	}
 
 	const int64 TotalSize = FileArchive->TotalSize();
-	FileArchive->Close();
+	const bool bArchiveWritten = FileArchive->Close();
 	delete FileArchive;
 	FileArchive = nullptr;
 
@@ -71,9 +73,22 @@ void FVisualLoggerBinaryFileDevice::StopRecordingToFile(double TimeStamp)
 	if (TotalSize > 0)
 	{
 		// rename file when we serialized some data
-		IFileManager::Get().Move(*NewFullFileName, *TempFullFilename, true);
-
-		UE_LOGF(LogVisual, Display, "Vislog file saved: %ls", *NewFullFileName);
+		if (IFileManager::Get().Move(*NewFullFileName, *TempFullFilename, true))
+		{
+			LastSavedFilePath = NewFullFileName;
+			UE_LOGF(LogVisual, Display, "Vislog file saved: %ls", *NewFullFileName);
+		}
+		else
+		{
+			// the recording is complete under its temporary name, so that is where it is reported
+			LastSavedFilePath = TempFullFilename;
+			UE_LOGF(LogVisual, Warning, "Vislog file could not be moved to %ls; the recording stays at %ls", *NewFullFileName, *TempFullFilename);
+		}
+		if (!bArchiveWritten)
+		{
+			// a write or close error leaves an incomplete file, which is not reported as saved
+			LastSavedFilePath.Reset();
+		}
 	}
 	else
 	{

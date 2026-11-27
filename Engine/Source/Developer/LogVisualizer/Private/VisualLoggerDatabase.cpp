@@ -15,11 +15,45 @@ TSharedPtr< struct FVisualLoggerGraphsDatabase > FVisualLoggerGraphsDatabase::St
 
 void FVisualLoggerDBRow::AddItem(const FVisualLogDevice::FVisualLogEntryItem& NewItem) 
 { 
+	bOutOfStampOrder |= !Items.IsEmpty() && NewItem.Entry.TimeStamp < Items.Last().Entry.TimeStamp;
 	const int32 ItemIndex = Items.Add(NewItem);
 	const int32 HiddenIndex = HiddenItems.Add(false);
 	checkf(ItemIndex == HiddenIndex, TEXT("Items and HiddenItems should have matching indices."));
 
 	DBEvents.OnNewItem.Broadcast(*this, ItemIndex);
+}
+
+void FVisualLoggerDBRow::ResetVisibility()
+{
+	HiddenItems.Init(false, Items.Num());
+	NumHiddenItems = 0;
+	bHiddenBySearchFilter = false;
+}
+
+void FVisualLoggerDBRow::RemoveOldestItems(const int32 InCount)
+{
+	const int32 Count = FMath::Min(InCount, Items.Num());
+	if (Count <= 0)
+	{
+		return;
+	}
+
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		NumHiddenItems -= HiddenItems[Index] ? 1 : 0;
+	}
+	Items.RemoveAt(0, Count, EAllowShrinking::No);
+	HiddenItems.RemoveAt(0, Count);
+
+	if (CurrentItemIndex != INDEX_NONE)
+	{
+		CurrentItemIndex -= Count;
+		if (CurrentItemIndex < 0)
+		{
+			CurrentItemIndex = INDEX_NONE;
+			DBEvents.OnItemSelectionChanged.Broadcast(*this, CurrentItemIndex);
+		}
+	}
 }
 
 void FVisualLoggerDBRow::MoveTo(int32 Index) 
@@ -269,6 +303,31 @@ void FVisualLoggerDatabase::RemoveRow(FName RowName)
 		{
 			RowNameToIndex[Rows[RemovedIndex].GetOwnerName()] = RemovedIndex;
 		}
+		// a row the owner logs into again starts its series empty, so its samples stay paired with its items for the capture cap's trim
+		FVisualLoggerGraphsDatabase::Get().RemoveSamples(RowName);
+		DBEvents.OnRowRemoved.Broadcast(RowName);
+	}
+}
+
+void FVisualLoggerDatabase::ResetVisibility()
+{
+	HiddenRows.Reset();
+	for (FVisualLoggerDBRow& Row : Rows)
+	{
+		Row.ResetVisibility();
+	}
+}
+
+void FVisualLoggerDatabase::TrimOldestItems(const FName RowName, const int32 Count)
+{
+	FVisualLoggerDBRow& Row = GetRowByName(RowName);
+	check(Count < Row.GetItems().Num());
+	FVisualLoggerGraphsDatabase::Get().RemoveSamplesOf(RowName, MakeArrayView(Row.GetItems().GetData(), Count));
+	Row.RemoveOldestItems(Count);
+	// the trim can remove a row's last visible items, but never makes a hidden row visible
+	if (!Row.IsRowVisible())
+	{
+		SetRowVisibility(RowName, false);
 	}
 }
 
@@ -365,6 +424,64 @@ void FVisualLoggerGraphsDatabase::AddItem(const FVisualLogDevice::FVisualLogEntr
 	}
 }
 
+void FVisualLoggerGraphsDatabase::RemoveSamplesOf(const FName OwnerName, const TConstArrayView<FVisualLogDevice::FVisualLogEntryItem> Items)
+{
+	FVisualLoggerGraphHelper* GraphHelper = OwnerNameToGraphs.Find(OwnerName);
+	if (GraphHelper == nullptr)
+	{
+		return;
+	}
+	// a series holds exactly its row's samples, in the order the row's items added them, whatever their stamps
+	TMap<TPair<FName, FName>, int32> NumToRemove;
+	for (const FVisualLogDevice::FVisualLogEntryItem& Item : Items)
+	{
+		for (const FVisualLogHistogramSample& Sample : Item.Entry.HistogramSamples)
+		{
+			++NumToRemove.FindOrAdd(TPair<FName, FName>(Sample.GraphName, Sample.DataName));
+		}
+	}
+	if (NumToRemove.IsEmpty())
+	{
+		return;
+	}
+	for (FVisualLoggerGraph& Graph : GraphHelper->AllGraphs)
+	{
+		for (FVisualLoggerGraph::FDataIterator DataIt = Graph.GetDataIterator(); DataIt; ++DataIt)
+		{
+			int32 NumRemoved = 0;
+			if (!NumToRemove.RemoveAndCopyValue(TPair<FName, FName>(Graph.GetGraphName(), DataIt->DataName), NumRemoved))
+			{
+				continue;
+			}
+			checkf(DataIt->TimeStamps.Num() == DataIt->Samples.Num(), TEXT("Series %s/%s of %s holds %d samples but %d stamps")
+				, *Graph.GetGraphName().ToString(), *DataIt->DataName.ToString(), *OwnerName.ToString(), DataIt->Samples.Num()
+				, DataIt->TimeStamps.Num());
+			checkf(NumRemoved <= DataIt->Samples.Num(), TEXT("Series %s/%s of %s holds %d samples, fewer than the %d the items being trimmed added")
+				, *Graph.GetGraphName().ToString(), *DataIt->DataName.ToString(), *OwnerName.ToString(), DataIt->Samples.Num(), NumRemoved);
+			DataIt->TimeStamps.RemoveAt(0, NumRemoved, EAllowShrinking::No);
+			DataIt->Samples.RemoveAt(0, NumRemoved, EAllowShrinking::No);
+		}
+	}
+	checkf(NumToRemove.IsEmpty(), TEXT("An item being trimmed from %s added samples to a series its graphs lack"), *OwnerName.ToString());
+}
+
+void FVisualLoggerGraphsDatabase::RemoveSamples(const FName OwnerName)
+{
+	FVisualLoggerGraphHelper* GraphHelper = OwnerNameToGraphs.Find(OwnerName);
+	if (GraphHelper == nullptr)
+	{
+		return;
+	}
+	for (FVisualLoggerGraph& Graph : GraphHelper->AllGraphs)
+	{
+		for (FVisualLoggerGraph::FDataIterator DataIt = Graph.GetDataIterator(); DataIt; ++DataIt)
+		{
+			DataIt->TimeStamps.Reset();
+			DataIt->Samples.Reset();
+		}
+	}
+}
+
 bool FVisualLoggerGraphsDatabase::IsGraphVisible(FName OwnerName, FName GraphName)
 {
 	return HiddenGraphs.Find(*(OwnerName.ToString() + TEXT("$") + GraphName.ToString())) == INDEX_NONE;
@@ -403,6 +520,31 @@ FVisualLoggerGraph& FVisualLoggerGraphsDatabase::GetGraphByName(FName OwnerName,
 
 	const int32 GraphIndex = GraphHelper.GraphNameToIndex[GraphName];
 	return GraphHelper.AllGraphs[GraphIndex];
+}
+
+bool FVisualLoggerGraphsDatabase::ContainsAnyGraph() const
+{
+	for (const TPair<FName, FVisualLoggerGraphHelper>& Owner : OwnerNameToGraphs)
+	{
+		if (!Owner.Value.AllGraphs.IsEmpty())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+const FVisualLoggerGraph* FVisualLoggerGraphsDatabase::FindGraphByName(const FName OwnerName, const FName GraphName) const
+{
+	const FVisualLoggerGraphHelper* GraphHelper = OwnerNameToGraphs.Find(OwnerName);
+	const int32* GraphIndex = GraphHelper ? GraphHelper->GraphNameToIndex.Find(GraphName) : nullptr;
+	return GraphIndex ? &GraphHelper->AllGraphs[*GraphIndex] : nullptr;
+}
+
+const TArray<FVisualLoggerGraph>* FVisualLoggerGraphsDatabase::FindGraphsByOwnerName(const FName OwnerName) const
+{
+	const FVisualLoggerGraphHelper* GraphHelper = OwnerNameToGraphs.Find(OwnerName);
+	return GraphHelper ? &GraphHelper->AllGraphs : nullptr;
 }
 
 const TArray<FVisualLoggerGraph>& FVisualLoggerGraphsDatabase::GetGraphsByOwnerName(FName OwnerName)

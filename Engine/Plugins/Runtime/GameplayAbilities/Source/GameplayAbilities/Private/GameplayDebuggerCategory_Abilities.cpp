@@ -510,7 +510,8 @@ void FGameplayDebuggerCategory_Abilities::DrawGameplayEffects(FGameplayDebuggerC
 
 	// Find some stable naming sizes
 	constexpr float Padding = 10.0f;
-	static float ObjNameSize = 0.0f, SrcNameSize = 0.0f;
+	static float CachedObjNameSize = 0.0f, CachedSrcNameSize = 0.0f;
+	float ObjNameSize = CachedObjNameSize, SrcNameSize = CachedSrcNameSize;
 	if (ObjNameSize <= 0.0f)
 	{
 		float TempSizeY = 0.0f;
@@ -518,6 +519,13 @@ void FGameplayDebuggerCategory_Abilities::DrawGameplayEffects(FGameplayDebuggerC
 		CanvasContext.MeasureString(FString::Printf(TEXT("source: %.30s"), *LongestDebugObjectName), SrcNameSize, TempSizeY);
 		ObjNameSize += Padding;
 		SrcNameSize += Padding;
+
+		// a text capture measures with an estimated font, which must not size the HUD's columns
+		if (!CanvasContext.IsCapturing())
+		{
+			CachedObjNameSize = ObjNameSize;
+			CachedSrcNameSize = SrcNameSize;
+		}
 	}
 
 	// Merge together the server and local data
@@ -634,7 +642,8 @@ void FGameplayDebuggerCategory_Abilities::DrawGameplayAbilities(FGameplayDebugge
 	// Measure the individual string sizes, so that we can size the columns properly
 	// We're picking a long-enough name for the object name sizes
 	constexpr float Padding = 10.0f;
-	static float ObjNameSize = 0.0f, SourceNameSize = 0.0f, LevelNameSize = 0.0f;
+	static float CachedObjNameSize = 0.0f, CachedSourceNameSize = 0.0f, CachedLevelNameSize = 0.0f;
+	float ObjNameSize = CachedObjNameSize, SourceNameSize = CachedSourceNameSize, LevelNameSize = CachedLevelNameSize;
 	if (ObjNameSize <= 0.0f)
 	{
 		float TempSizeY = 0.0f;
@@ -644,6 +653,14 @@ void FGameplayDebuggerCategory_Abilities::DrawGameplayAbilities(FGameplayDebugge
 		CanvasContext.MeasureString(TEXT("source: "), SourceNameSize, TempSizeY);
 		CanvasContext.MeasureString(TEXT("level: 00"), LevelNameSize, TempSizeY);
 		ObjNameSize += Padding;
+
+		// a text capture measures with an estimated font, which must not size the HUD's columns
+		if (!CanvasContext.IsCapturing())
+		{
+			CachedObjNameSize = ObjNameSize;
+			CachedSourceNameSize = SourceNameSize;
+			CachedLevelNameSize = LevelNameSize;
+		}
 	}
 	const float ColumnWidth = ObjNameSize * 2 + SourceNameSize + LevelNameSize;
 	const int NumColumns = FMath::Max(1, FMath::FloorToInt(CanvasWidth / ColumnWidth));
@@ -754,12 +771,19 @@ void FGameplayDebuggerCategory_Abilities::DrawGameplayAttributes(FGameplayDebugg
 	AttributeDebugData.Sort(SortByAttributeName);
 
 	// Measure a large string once and save the value, so that we can size the columns properly and not continually resize it
-	static float MaxLineSize = 0.0f;
+	static float CachedMaxLineSize = 0.0f;
+	float MaxLineSize = CachedMaxLineSize;
 	if (MaxLineSize <= 0.0f)
 	{
 		float TempSizeY;
 		const FString MaxLineString = FString::Printf(TEXT("%.35s: 0.000 [0.000]"), *UE::AbilitySystem::Debug::LongestDebugObjectName);
 		CanvasContext.MeasureString(MaxLineString, MaxLineSize, TempSizeY);
+
+		// a text capture measures with an estimated font, which must not size the HUD's columns
+		if (!CanvasContext.IsCapturing())
+		{
+			CachedMaxLineSize = MaxLineSize;
+		}
 	}
 
 	constexpr float Padding = 10.0f;

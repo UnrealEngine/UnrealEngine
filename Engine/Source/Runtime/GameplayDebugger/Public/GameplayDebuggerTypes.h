@@ -56,8 +56,17 @@ public:
 	/** default position of cursor */
 	float DefaultX, DefaultY;
 
+	/** Whether DrawData runs for a text capture rather than for the HUD; world debug draws made during a capture would linger on screen. */
+	bool IsCapturing() const { return CapturedLines != nullptr; }
+
 	FGameplayDebuggerCanvasContext() {}
 	GAMEPLAYDEBUGGER_API FGameplayDebuggerCanvasContext(UCanvas* InCanvas, UFont* InFont);
+
+	/**
+	 * Creates a capturing context: printed text is appended to OutCapturedLines (one entry per line, {color} markup kept) and nothing is drawn.
+	 * OutCapturedLines must be non-null and outlive the context, which keeps the pointer.
+	 */
+	GAMEPLAYDEBUGGER_API FGameplayDebuggerCanvasContext(UCanvas* InCanvas, UFont* InFont, TArray<FString>* OutCapturedLines);
 
 	// print string on canvas
 	GAMEPLAYDEBUGGER_API void Print(const FString& String);
@@ -151,6 +160,19 @@ public:
 	// fetches the World associated with this context. Will use the World member variable, if set, and 
 	// PlayerController's world otherwise. Note that it can still be null and needs to be tested.
 	GAMEPLAYDEBUGGER_API UWorld* GetWorld() const;
+
+private:
+	/** target of a capturing context, set by its constructor; null when the context draws */
+	TArray<FString>* CapturedLines = nullptr;
+
+	/** row of the last captured PrintAt cell, unset after a plain Print */
+	TOptional<float> CaptureRowY;
+
+	/** index in CapturedLines of the first line captured for the CaptureRowY row */
+	int32 CaptureRowFirstLine = INDEX_NONE;
+
+	/** set while PrintAt forwards to Print */
+	bool bCapturingPrintAt = false;
 };
 
 namespace FGameplayDebuggerCanvasStrings
@@ -165,7 +187,8 @@ namespace FGameplayDebuggerCanvasStrings
 	extern GAMEPLAYDEBUGGER_API FString SeparatorSpace;
 }
 
-UENUM()
+// the default script name would clash with the FGameplayDebuggerShape struct's
+UENUM(meta = (ScriptName = "GameplayDebuggerShapeType"))
 enum class EGameplayDebuggerShape : uint8
 {
 	Invalid,
@@ -188,19 +211,19 @@ struct FGameplayDebuggerShape
 	GENERATED_BODY()
 
 	/** points defining shape */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	TArray<FVector> ShapeData;
 
 	/** description of shape */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	FString Description;
 
 	/** color of shape */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	FColor Color;
 
 	/** type of shape */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	EGameplayDebuggerShape Type;
 
 	FGameplayDebuggerShape() : Color(EForceInit::ForceInit), Type(EGameplayDebuggerShape::Invalid) {}
@@ -276,7 +299,10 @@ struct FGameplayDebuggerDataPackHeader
 	UPROPERTY()
 	uint32 bIsCompressed : 1;
 
-	FGameplayDebuggerDataPackHeader() : DataVersion(0), SyncCounter(0), DataSize(0), DataOffset(0), bIsCompressed(false) {}
+	/** DataVersion of a pack its authority has not replicated yet. */
+	static constexpr int16 InitialDataVersion = 0;
+
+	FGameplayDebuggerDataPackHeader() : DataVersion(InitialDataVersion), SyncCounter(0), DataSize(0), DataOffset(0), bIsCompressed(false) {}
 
 	inline bool Equals(const FGameplayDebuggerDataPackHeader& Other) const
 	{
@@ -353,12 +379,19 @@ struct FGameplayDebuggerDataPack
 		return (Header.DataSize > 0) && (Header.DataOffset < Header.DataSize);
 	}
 
+	/** [AUTH] whether RequestReplication is held until the client confirms the packets already sent */
+	inline bool IsAwaitingConfirmation() const
+	{
+		return bNeedsConfirmation && !bReceived;
+	}
+
 	static bool IsMultiPacket(int32 TestSize)
 	{
 		return TestSize > PacketSize;
 	}
 };
 
+UENUM()
 enum class EGameplayDebuggerInputMode : uint8
 {
 	// input handler is called on local category
@@ -366,6 +399,23 @@ enum class EGameplayDebuggerInputMode : uint8
 
 	// input handler is replicated to authority category and called there
 	Replicated,
+};
+
+/** One named value of an addon's state, as FGameplayDebuggerAddonBase::DescribeState reports it. */
+USTRUCT()
+struct FGameplayDebuggerStateValue
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FName Name;
+
+	/**
+	 * Booleans as "true"/"false"; numbers, names and locations in the category's own text form (what the HUD shows),
+	 * so a number may carry the HUD's precision.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Value;
 };
 
 struct FGameplayDebuggerInputModifier
@@ -396,6 +446,12 @@ struct FGameplayDebuggerInputHandler
 {
 	DECLARE_DELEGATE(FHandler);
 
+	/**
+	 * The name script addresses the handler by: the HandlerName it was bound with, else its config name, else its key description with modifiers.
+	 * An explicit name already bound on the addon is dropped for the key-derived name.
+	 * A repeated key-derived name addresses the first handler bound with it.
+	 */
+	FName Name;
 	FName KeyName;
 	FGameplayDebuggerInputModifier Modifier;
 	FHandler Delegate;
@@ -414,16 +470,25 @@ struct FGameplayDebuggerInputHandler
  */
 struct FGameplayDebuggerInputHandlerConfig
 {
+	/** The name the binding is stored under in the config; also the handler's script name. */
+	FName ConfigName;
 	FName KeyName;
 	FGameplayDebuggerInputModifier Modifier;
 
 	FGameplayDebuggerInputHandlerConfig() : KeyName(NAME_None) {}
-	GAMEPLAYDEBUGGER_API FGameplayDebuggerInputHandlerConfig(const FName ConfigName, const FName DefaultKeyName);
-	GAMEPLAYDEBUGGER_API FGameplayDebuggerInputHandlerConfig(const FName ConfigName, const FName DefaultKeyName, const FGameplayDebuggerInputModifier& DefaultModifier);
+	GAMEPLAYDEBUGGER_API FGameplayDebuggerInputHandlerConfig(const FName InConfigName, const FName DefaultKeyName);
+	GAMEPLAYDEBUGGER_API FGameplayDebuggerInputHandlerConfig(const FName InConfigName, const FName DefaultKeyName
+		, const FGameplayDebuggerInputModifier& DefaultModifier);
 
 	static GAMEPLAYDEBUGGER_API FName CurrentCategoryName;
 	static GAMEPLAYDEBUGGER_API FName CurrentExtensionName;
 
 private:
-	GAMEPLAYDEBUGGER_API void UpdateConfig(const FName ConfigName);
+	GAMEPLAYDEBUGGER_API void UpdateConfig();
 };
+
+namespace UE::GameplayDebugger
+{
+	/** The serial of no name-keyed category input: the default of an ack or request not yet filled in, so never issued for an input. */
+	inline constexpr uint16 UnsetInputSerial = 0;
+}

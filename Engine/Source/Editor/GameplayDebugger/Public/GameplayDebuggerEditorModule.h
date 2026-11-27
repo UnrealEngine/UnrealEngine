@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 class FGameplayDebuggerEditorModule : public IModuleInterface
 {
@@ -18,4 +19,8 @@ public:
 	void OnLocalControllerInitialized();
 	void OnLocalControllerUninitialized();
 	void OnDebuggerEdModeActivation();
+
+private:
+	/** Offers UGameplayDebuggerToolset's tools to the toolset registry. */
+	TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
 };

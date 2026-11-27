@@ -874,6 +874,20 @@ public:
 
 	/** Starts visual log collecting and recording to insights traces (for Rewind Debugger)*/
 	UE_API void SetIsRecordingToTrace(const bool bInIsRecording);
+
+	/** Whether entries are also sent to the Insights trace device */
+	bool IsRecordingToTrace() const
+	{
+		return bIsRecordingToTrace;
+	}
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRecordingStateChanged, bool /*bIsRecording*/);
+
+	/**
+	 * Broadcast by SetIsRecording when IsRecording() flips, after the state is stored, on the thread that called SetIsRecording.
+	 * That can be the trace worker, as when a Rewind Debugger recording starts, so listeners must not assume the game thread.
+	 */
+	FOnRecordingStateChanged OnRecordingStateChanged;
 #else // UE_DEBUG_RECORDING_ENABLED
 	/**
 	 * Constant-false shim so shape-macro dispatch (UE_PRIVATE_VLOG_DISPATCH) and any *LogfImpl recording-side guards still compile in render-only builds.
@@ -966,6 +980,12 @@ public:
 	/** Configure whether VisLog should be using decorated, unique names */
 	UE_API void SetUseUniqueNames(const bool bEnable);
 
+	/** Whether owner names carry the run prefix and object id (see SetUseUniqueNames) */
+	bool IsUsingUniqueNames() const
+	{
+		return bForceUniqueLogNames;
+	}
+
 private:
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override { ensureMsgf(0, TEXT("Regular serialize is forbidden for visual logs")); }
 
@@ -1016,6 +1036,16 @@ public:
 
 	/** find and return redirection object for given object*/
 	static UE_API UObject* FindRedirection(const UObject* Object);
+
+	/**
+	 * Finds the names recorded for Object's log owner (Object itself, or the object it is redirected to).
+	 * @param Object The object to look up.
+	 * @param OutNames Receives the owner's names; left untouched on failure.
+	 * @return False when Object is null, or when its owner's names are not recorded.
+	 * They are not recorded until the recorder moves the owner's first entry out of the logging thread's buffer, which Flush forces.
+	 * They are not recorded either after Cleanup dropped them with the owner's world.
+	 */
+	UE_API bool FindObjectNames(const UObject* Object, FObjectNames& OutNames) const;
 
 	/** blocks all categories from logging. It can be bypassed with the category allow list */
 	void BlockAllCategories(const bool bInBlock)

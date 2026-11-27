@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Gameplay Debugger Tests",
+	"Description": "Automation tests for the Gameplay Debugger's script interface.",
+	"Category": "Testing",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"EnabledByDefault": false,
+	"TestPlugin": true,
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "GameplayDebuggerTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}
