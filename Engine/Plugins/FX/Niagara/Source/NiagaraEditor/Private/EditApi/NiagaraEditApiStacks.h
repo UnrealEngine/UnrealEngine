@@ -1,0 +1,160 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "EditApi/NiagaraEditApiCompilationTypes.h"
+#include "Misc/Guid.h"
+#include "NiagaraEmitterHandle.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectPtr.h"
+
+#include "NiagaraEditApiStacks.generated.h"
+
+class UNiagaraScript;
+class UNiagaraSystem;
+
+/** Identifies a placed module within its stack, not the script it calls; read it from get_modules or add_module. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraModuleId"))
+struct FNiagaraApiModuleId
+{
+	GENERATED_BODY()
+
+	FNiagaraApiModuleId() = default;
+	explicit FNiagaraApiModuleId(const FGuid& InValue) : Value(InValue) {}
+	const FGuid& GetGuid() const { return Value; }
+
+	bool operator==(const FNiagaraApiModuleId& Other) const { return Value == Other.Value; }
+	friend uint32 GetTypeHash(const FNiagaraApiModuleId& Id) { return GetTypeHash(Id.Value); }
+
+private:
+	UPROPERTY(meta = (ScriptNoExport))
+	FGuid Value;
+};
+
+/** Python compares ids by value, so an id matches the one a record lists. */
+template<>
+struct TStructOpsTypeTraits<FNiagaraApiModuleId> : public TStructOpsTypeTraitsBase2<FNiagaraApiModuleId>
+{
+	enum { WithIdenticalViaEquality = true };
+};
+
+/** A version of a module script, read from a module's script_version. Empty selects the script's exposed version. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraScriptVersionId"))
+struct FNiagaraApiScriptVersionId
+{
+	GENERATED_BODY()
+
+	FNiagaraApiScriptVersionId() = default;
+	explicit FNiagaraApiScriptVersionId(const FGuid& InValue) : Value(InValue) {}
+	const FGuid& GetGuid() const { return Value; }
+
+	bool operator==(const FNiagaraApiScriptVersionId& Other) const { return Value == Other.Value; }
+	friend uint32 GetTypeHash(const FNiagaraApiScriptVersionId& Id) { return GetTypeHash(Id.Value); }
+
+private:
+	UPROPERTY(meta = (ScriptNoExport))
+	FGuid Value;
+};
+
+/** Python compares ids by value, so an id matches the one a record lists. */
+template<>
+struct TStructOpsTypeTraits<FNiagaraApiScriptVersionId> : public TStructOpsTypeTraitsBase2<FNiagaraApiScriptVersionId>
+{
+	enum { WithIdenticalViaEquality = true };
+};
+
+/** One module in a stack, as it was when read; read it again after an edit. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraModule"))
+struct FNiagaraApiModule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FNiagaraApiModuleId Id;
+
+	/** Its place in the stack's execution order, counting disabled modules, from 0. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 Index = INDEX_NONE;
+
+	/** The module script it calls; None for Set Parameters. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraScript> Script = nullptr;
+
+	/** The version of Script it calls; empty for Set Parameters and for a script without versions. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FNiagaraApiScriptVersionId ScriptVersion;
+
+	/** False when any of its nodes is disabled, which for only some of them only a graph edit outside the stack leaves; set_module_enabled sets them all. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bEnabled = true;
+
+	/** Comes from the emitter's parent, so only the parent can move or remove it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bInherited = false;
+};
+
+/** The module stack of one script, addressed by its emitter, usage and usage id; read it again after adding or removing emitters, event handlers or simulation stages. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraScriptStack"))
+struct FNiagaraApiScriptStack
+{
+	GENERATED_BODY()
+
+	/** The emitter the stack belongs to; empty for the system's own stacks. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FNiagaraEmitterHandle EmitterHandle;
+
+	/** Several stacks share ParticleEvent and SimulationStage; UsageId tells them apart. */
+	UPROPERTY(meta = (PythonReadOnly))
+	ENiagaraEditApiScriptUsage Usage = ENiagaraEditApiScriptUsage::None;
+
+	/** The event handler's or simulation stage's usage id; empty for the other stacks. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid UsageId;
+};
+
+/**
+ * Module stacks and the modules in them: read a stack's modules in order, add a module asset or scratch pad at an exact place, and enable,
+ * disable or remove a module. A stack is read from get_system_stacks or get_emitter_stacks; an emitter is addressed by its handle, one of
+ * system.get_editor_property("emitter_handles").
+ *
+ * Stack and module records are snapshots: read them again after an edit. A failure raises and leaves the asset unchanged. An edit is one undo
+ * step, titled as the stack titles the same edit, and has the system recompile; it does not wait for the compile.
+ */
+UCLASS()
+class UNiagaraEditApiStacks : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** System Spawn, then System Update. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FNiagaraApiScriptStack> GetSystemStacks(const UNiagaraSystem* System) const;
+
+	/** Emitter Spawn, Emitter Update, Particle Spawn and Particle Update, then each event handler's and simulation stage's in order. Refused for a lightweight emitter, which has none. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FNiagaraApiScriptStack> GetEmitterStacks(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle) const;
+
+	/** In execution order, counting disabled and inherited modules. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FNiagaraApiModule> GetModules(const UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack) const;
+
+	/** Refused once the module has left the stack. */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraApiModule GetModule(const UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId) const;
+
+	/**
+	 * Adds a call to Script, a module asset or one of the system's or the emitter's scratch pads, at Index in execution order, -1 appending, and
+	 * initializes its inputs as the stack's add menu does. Version selects the script version, empty the exposed one. Refused when the script does
+	 * not support the stack, or a simulation stage could not write a code module's outputs.
+	 */
+	UFUNCTION(meta = (PythonCallable, CPP_Default_Version = "()"))
+	FNiagaraApiModule AddModule(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, UNiagaraScript* Script, int32 Index, const FNiagaraApiScriptVersionId& Version, bool bShouldTransact = true);
+
+	/** Enables or disables the whole module, including its input nodes. */
+	UFUNCTION(meta = (PythonCallable))
+	void SetModuleEnabled(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId, bool bEnabled, bool bShouldTransact = true);
+
+	/** Removes the module and what only it used, such as its data interfaces; the script it called is kept. Refused for an inherited module. */
+	UFUNCTION(meta = (PythonCallable))
+	void RemoveModule(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId, bool bShouldTransact = true);
+};

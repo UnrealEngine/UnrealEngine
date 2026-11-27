@@ -40,15 +40,15 @@ namespace CodeModulePrivate
 	const FName MapInName(TEXT("MapIn"));
 	const FName MapOutName(TEXT("MapOut"));
 
-	/** The version a stack calls by default, which is the one a definition is read from and written to. */
-	const FVersionedNiagaraScriptData* GetExposedData(const UNiagaraScript& Script)
+	/** Version's data, or with an invalid Version the one a stack calls by default, which is the one a definition is written to. */
+	const FVersionedNiagaraScriptData* GetVersionData(const UNiagaraScript& Script, const FGuid& Version = FGuid())
 	{
-		return Script.GetScriptData(Script.GetExposedVersion().VersionGuid);
+		return Script.GetScriptData(Version.IsValid() ? Version : Script.GetExposedVersion().VersionGuid);
 	}
 
-	UNiagaraGraph* GetGraph(const UNiagaraScript& Script)
+	UNiagaraGraph* GetGraph(const UNiagaraScript& Script, const FGuid& Version = FGuid())
 	{
-		const FVersionedNiagaraScriptData* ScriptData = GetExposedData(Script);
+		const FVersionedNiagaraScriptData* ScriptData = GetVersionData(Script, Version);
 		// GetSource has no const overload; nothing is changed through it.
 		const UNiagaraScriptSource* Source = ScriptData != nullptr ? Cast<UNiagaraScriptSource>(const_cast<FVersionedNiagaraScriptData*>(ScriptData)->GetSource()) : nullptr;
 		return Source != nullptr ? Source->NodeGraph : nullptr;
@@ -582,13 +582,13 @@ bool CompileCodeModuleDefinition(const FCodeModuleDefinition& Definition, TArray
 	return true;
 }
 
-bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition& OutDefinition)
+bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition& OutDefinition, const FGuid& Version)
 {
 	using namespace CodeModulePrivate;
 
 	OutDefinition = FCodeModuleDefinition();
-	const UNiagaraGraph* Graph = GetGraph(Script);
-	const FVersionedNiagaraScriptData* ScriptData = GetExposedData(Script);
+	const UNiagaraGraph* Graph = GetGraph(Script, Version);
+	const FVersionedNiagaraScriptData* ScriptData = GetVersionData(Script, Version);
 	if (Script.GetUsage() != ENiagaraScriptUsage::Module || Graph == nullptr || ScriptData == nullptr)
 	{
 		return false;
@@ -672,12 +672,12 @@ bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition
 	return true;
 }
 
-bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors)
+bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors, const FGuid& Version)
 {
 	using namespace CodeModulePrivate;
 
 	FCodeModuleDefinition Definition;
-	if (Usage != ENiagaraScriptUsage::ParticleSimulationStageScript || !GetCodeModuleDefinition(Module, Definition))
+	if (Usage != ENiagaraScriptUsage::ParticleSimulationStageScript || !GetCodeModuleDefinition(Module, Definition, Version))
 	{
 		return true;
 	}

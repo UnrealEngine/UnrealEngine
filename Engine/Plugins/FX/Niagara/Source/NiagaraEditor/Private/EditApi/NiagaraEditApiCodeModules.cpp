@@ -4,13 +4,11 @@
 
 #include "Algo/Transform.h"
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "CustomCode/NiagaraCustomCodeCompiler.h"
 #include "EditApi/NiagaraEditApiLiterals.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "Editor.h"
 #include "NiagaraDataInterface.h"
-#include "NiagaraEmitterHandle.h"
 #include "NiagaraNodeCustomCode.h"
 #include "NiagaraScript.h"
 #include "NiagaraSystem.h"
@@ -323,41 +321,4 @@ void UNiagaraEditApiCodeModules::RemoveScratchModule(UNiagaraSystem* System, UNi
 	{
 		RaiseError<void>(FString::Printf(TEXT("Cannot remove '%s':\n%s"), *Module->GetName(), *JoinErrors(Errors)));
 	}
-}
-
-void UNiagaraEditApiCodeModules::AddToStack(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index, bool bShouldTransact)
-{
-	using namespace NiagaraEditApiCodeModulesPrivate;
-	if (System == nullptr || Module == nullptr)
-	{
-		RaiseError<void>(System == nullptr ? TEXT("System is null.") : TEXT("Module is null."));
-		return;
-	}
-	ENiagaraScriptUsage StackUsage;
-	if (!UE::Niagara::EditApi::ToStackUsage(Usage, StackUsage))
-	{
-		RaiseError<void>(FString::Printf(TEXT("%s names no module stack."), *StaticEnum<ENiagaraEditApiScriptUsage>()->GetNameStringByValue(static_cast<int64>(Usage))));
-		return;
-	}
-	// An empty handle addresses the system's own stacks.
-	const FGuid EmitterHandleId = EmitterHandle.GetId();
-	FString HandleError;
-	if (EmitterHandleId.IsValid() && !UE::Niagara::EditApi::FindEmitterHandle(*System, EmitterHandle, HandleError))
-	{
-		RaiseError<void>(HandleError);
-		return;
-	}
-	FText Reason;
-	if (!UE::Niagara::AssetOperations::CanAddModule(*System, EmitterHandleId, StackUsage, UsageId, *Module, Index, Reason))
-	{
-		RaiseError<void>(Reason.ToString());
-		return;
-	}
-	TArray<FText> Errors;
-	if (!UE::Niagara::AssetOperations::CanWriteCodeModuleOutputs(*System, EmitterHandleId, StackUsage, UsageId, *Module, Errors))
-	{
-		RaiseError<void>(JoinErrors(Errors));
-		return;
-	}
-	UE::Niagara::AssetOperations::AddModule(*System, EmitterHandleId, StackUsage, UsageId, *Module, Index, bShouldTransact);
 }

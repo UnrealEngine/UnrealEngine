@@ -10,6 +10,7 @@
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
+#include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
@@ -100,7 +101,7 @@ UNiagaraNodeOutput* FindStackOutputNode(UNiagaraSystem& System, FGuid EmitterHan
 	return StackScript != nullptr ? FNiagaraEditorUtilities::GetScriptOutputNode(*StackScript) : nullptr;
 }
 
-bool FindStackEmitterHandleId(const UNiagaraSystem& System, const UNiagaraNodeFunctionCall& Node, FGuid& OutEmitterHandleId)
+bool FindStackEmitterHandleId(const UNiagaraSystem& System, const UNiagaraNode& Node, FGuid& OutEmitterHandleId)
 {
 	const UNiagaraGraph* Graph = Node.GetNiagaraGraph();
 	const UNiagaraScriptSource* SystemSource = System.GetSystemSpawnScript() != nullptr ? Cast<UNiagaraScriptSource>(System.GetSystemSpawnScript()->GetLatestSource()) : nullptr;
@@ -122,7 +123,7 @@ bool FindStackEmitterHandleId(const UNiagaraSystem& System, const UNiagaraNodeFu
 	return false;
 }
 
-bool CanAddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& ModuleScript, int32 Index, FText& OutReason)
+bool CanAddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& ModuleScript, int32 Index, FText& OutReason, const FGuid& Version)
 {
 	const FText UsageName = StaticEnum<ENiagaraScriptUsage>()->GetDisplayNameTextByValue(static_cast<int64>(Usage));
 	if (ModuleScript.GetUsage() != ENiagaraScriptUsage::Module)
@@ -130,10 +131,24 @@ bool CanAddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptU
 		OutReason = FText::Format(LOCTEXT("NotModuleScript", "'{0}' is not a module script."), FText::FromString(ModuleScript.GetPathName()));
 		return false;
 	}
-	// A scratch pad of another system or of an emitter would be called from a system that does not own it.
-	if (!ModuleScript.IsAsset() && !(ModuleScript.GetOuter() == &System && System.ScratchPadScripts.Contains(&ModuleScript)))
+	const FNiagaraEmitterHandle* Handle = EmitterHandleId.IsValid() ? System.GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EmitterHandleId; }) : nullptr;
+	const FVersionedNiagaraEmitterData* EmitterData = Handle != nullptr && Handle->GetEmitterMode() == ENiagaraEmitterMode::Standard ? Handle->GetEmitterData() : nullptr;
+	const bool bIsSystemScratchPad = ModuleScript.GetOuter() == &System && System.ScratchPadScripts.Contains(&ModuleScript);
+	// An emitter without a parent owns the scratch pads its former parent left in ParentScratchPads, as the merge counts them.
+	const bool bIsEmitterScratchPad = EmitterData != nullptr && ((EmitterData->ScratchPads != nullptr && EmitterData->ScratchPads->Scripts.Contains(&ModuleScript))
+		|| (EmitterData->GetParent().Emitter == nullptr && EmitterData->ParentScratchPads != nullptr && EmitterData->ParentScratchPads->Scripts.Contains(&ModuleScript)));
+	// A scratch pad of another system or emitter would be called from a stack whose owner does not own it.
+	if (!ModuleScript.IsAsset() && !bIsSystemScratchPad && !bIsEmitterScratchPad)
 	{
-		OutReason = FText::Format(LOCTEXT("ModuleNotOwned", "'{0}' is neither a module asset nor one of the scratch pads of '{1}'; make it a scratch pad of this system, or a module asset to share it between systems."), FText::FromString(ModuleScript.GetPathName()), FText::FromString(System.GetPathName()));
+		OutReason = FText::Format(LOCTEXT("ModuleNotOwned", "'{0}' is neither a module asset nor one of the scratch pads of '{1}' or of the target emitter; make it a scratch pad of this system, or a module asset to share it between systems."), FText::FromString(ModuleScript.GetPathName()), FText::FromString(System.GetPathName()));
+		return false;
+	}
+	if (Version.IsValid() && (!ModuleScript.IsVersioningEnabled() || ModuleScript.GetScriptData(Version) == nullptr))
+	{
+		const FString Versions = FString::JoinBy(ModuleScript.GetAllAvailableVersions(), TEXT(", "), [](const FNiagaraAssetVersion& Available) { return FString::Printf(TEXT("%d.%d"), Available.MajorVersion, Available.MinorVersion); });
+		OutReason = ModuleScript.IsVersioningEnabled()
+			? FText::Format(LOCTEXT("UnknownVersion", "'{0}' has no version {1}; it has {2}. Leave the version empty for the exposed one."), FText::FromString(ModuleScript.GetName()), FText::FromString(Version.ToString(EGuidFormats::DigitsWithHyphens)), FText::FromString(Versions))
+			: FText::Format(LOCTEXT("NotVersioned", "'{0}' is not versioned, so it takes no version; leave the version empty."), FText::FromString(ModuleScript.GetName()));
 		return false;
 	}
 	const bool bSystemUsage = Usage == ENiagaraScriptUsage::SystemSpawnScript || Usage == ENiagaraScriptUsage::SystemUpdateScript;
@@ -144,7 +159,7 @@ bool CanAddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptU
 			: FText::Format(LOCTEXT("EmitterStackWithoutEmitter", "{0} is a stack of an emitter, which needs the emitter's handle."), UsageName);
 		return false;
 	}
-	const FVersionedNiagaraScriptData* ModuleData = ModuleScript.GetScriptData(ModuleScript.GetExposedVersion().VersionGuid);
+	const FVersionedNiagaraScriptData* ModuleData = ModuleScript.GetScriptData(Version.IsValid() ? Version : ModuleScript.GetExposedVersion().VersionGuid);
 	const int32 ModuleUsageBitmask = ModuleData != nullptr ? ModuleData->ModuleUsageBitmask : 0;
 	if (!UNiagaraScript::IsSupportedUsageContextForBitmask(ModuleUsageBitmask, Usage))
 	{
@@ -152,7 +167,6 @@ bool CanAddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptU
 		OutReason = FText::Format(LOCTEXT("UnsupportedStack", "'{0}' cannot be added to the {1} stack; it supports {2}."), FText::FromString(ModuleScript.GetName()), UsageName, Supported.IsEmpty() ? LOCTEXT("NoStacks", "no stacks") : FText::FromString(Supported));
 		return false;
 	}
-	const FNiagaraEmitterHandle* Handle = EmitterHandleId.IsValid() ? System.GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EmitterHandleId; }) : nullptr;
 	if (Handle != nullptr && Handle->GetEmitterMode() == ENiagaraEmitterMode::Stateless)
 	{
 		OutReason = FText::Format(LOCTEXT("LightweightEmitter", "Emitter '{0}' is lightweight; lightweight emitters have no module stacks."), FText::FromName(Handle->GetName()));
@@ -182,10 +196,10 @@ bool CanAddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptU
 	return true;
 }
 
-UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& ModuleScript, int32 Index, bool bShouldTransact)
+UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& ModuleScript, int32 Index, const FAddModuleOptions& Options, bool bShouldTransact)
 {
 	FText Reason;
-	if (!CanAddModule(System, EmitterHandleId, Usage, UsageId, ModuleScript, Index, Reason))
+	if (!CanAddModule(System, EmitterHandleId, Usage, UsageId, ModuleScript, Index, Reason, Options.Version))
 	{
 		return nullptr;
 	}
@@ -193,11 +207,22 @@ UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, FGuid EmitterHandleI
 
 	const FScopedTransaction Transaction(LOCTEXT("AddModule", "Add module"), bShouldTransact);
 	System.Modify();
-	UNiagaraNodeFunctionCall* ModuleNode = FNiagaraStackGraphUtilities::AddScriptModuleToStack(&ModuleScript, *OutputNode, Index);
+	FNiagaraStackGraphUtilities::FAddScriptModuleToStackArgs Args(&ModuleScript, *OutputNode);
+	Args.TargetIndex = Index;
+	Args.bFixupTargetIndex = Options.bFixupIndexForDependencies;
+	Args.VersionGuid = Options.Version;
+	UNiagaraNodeFunctionCall* ModuleNode = FNiagaraStackGraphUtilities::AddScriptModuleToStack(Args);
+	if (Options.InitializeInputs)
+	{
+		Options.InitializeInputs(*ModuleNode);
+	}
 	UNiagaraGraph* Graph = OutputNode->GetNiagaraGraph();
 	FNiagaraStackGraphUtilities::RelayoutGraph(*Graph);
 	Graph->NotifyGraphNeedsRecompile();
-	System.RequestCompile(false);
+	if (Options.bRequestCompile)
+	{
+		System.RequestCompile(false);
+	}
 	OnModuleAdded().Broadcast(System, *ModuleNode);
 	return ModuleNode;
 }

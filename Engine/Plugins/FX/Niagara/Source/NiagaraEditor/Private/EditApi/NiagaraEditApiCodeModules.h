@@ -94,7 +94,7 @@ struct FNiagaraApiCodeFunction
 
 /**
  * Modules written as Custom USL rather than as graphs. A definition generates the module graph Map Get (inputs) -> Custom USL -> Map Set
- * (outputs), as a scratch pad of a system or into a module asset; add_to_stack places it. Setting a definition replaces the module's graph,
+ * (outputs), as a scratch pad of a system or into a module asset; stacks.add_module places it. Setting a definition replaces the module's graph,
  * keeping the script, so modules already in stacks pick up the change, and their inputs still at an old default take the new one. A refused
  * call changes nothing; code that does not compile raises with the compiler's messages. Failures raise script errors.
  */
@@ -145,13 +145,4 @@ public:
 	/** Removes one of the system's scratch pads and the modules calling it from the system's and its emitters' stacks, in one undo step. Raises while an open system editor has unapplied edits to it. */
 	UFUNCTION(meta = (PythonCallable))
 	void RemoveScratchModule(UNiagaraSystem* System, UNiagaraScript* Module, bool bShouldTransact = true);
-
-	/**
-	 * Adds a call to a module, one of the system's scratch pads or a module asset, to a stack at Index in module order, -1 appending. A system
-	 * stack takes an empty unreal.NiagaraEmitterHandle(); event handler and simulation stage stacks also take their usage id. Script states from
-	 * compilation.get_compile_state give both. Raises for a simulation stage that could not write the module's outputs; a stage changed after is not checked again, and its
-	 * compile warns of the values it drops.
-	 */
-	UFUNCTION(meta = (PythonCallable))
-	void AddToStack(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index = -1, bool bShouldTransact = true);
 };

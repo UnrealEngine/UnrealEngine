@@ -537,11 +537,20 @@ namespace NiagaraStackModuleItemIssues {
 			return;
 		}
 
+		UNiagaraSystem& DependentSystem = DependentSystemViewModel->GetSystem();
+		FGuid TargetEmitterHandleId;
+		FText Reason;
+		if (!UE::Niagara::AssetOperations::FindStackEmitterHandleId(DependentSystem, *TargetOutputNode, TargetEmitterHandleId)
+			|| !UE::Niagara::AssetOperations::CanAddModule(DependentSystem, TargetEmitterHandleId, TargetOutputNode->GetUsage(), TargetOutputNode->GetUsageId(), *DependencyProviderScript, TargetIndex.GetValue(), Reason))
+		{
+			FNiagaraEditorUtilities::WarnWithToastAndLog(Reason.IsEmpty() ? LOCTEXT("AddDependencyModuleFailedNoStack", "Failed to add a dependency module because its stack is not in the system.") : Reason);
+			return;
+		}
 		FScopedTransaction ScopedTransaction(LOCTEXT("AddDependencyFixTransaction", "Add a module to fix a dependency"));
-		FNiagaraStackGraphUtilities::FAddScriptModuleToStackArgs AddScriptModuleToStackArgs(DependencyProviderScript, *TargetOutputNode);
-		AddScriptModuleToStackArgs.TargetIndex = TargetIndex.GetValue();
-		AddScriptModuleToStackArgs.bFixupTargetIndex = true;
-		FNiagaraStackGraphUtilities::AddScriptModuleToStack(AddScriptModuleToStackArgs);
+		UE::Niagara::AssetOperations::FAddModuleOptions Options;
+		Options.bFixupIndexForDependencies = true;
+		Options.bRequestCompile = false;
+		UE::Niagara::AssetOperations::AddModule(DependentSystem, TargetEmitterHandleId, TargetOutputNode->GetUsage(), TargetOutputNode->GetUsageId(), *DependencyProviderScript, TargetIndex.GetValue(), Options, false);
 	}
 
 	void GenerateFixesForAddingDependencyProviders(

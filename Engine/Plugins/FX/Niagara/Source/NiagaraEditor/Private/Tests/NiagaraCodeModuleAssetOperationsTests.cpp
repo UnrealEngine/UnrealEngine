@@ -447,7 +447,7 @@ void FNiagaraCodeModuleAssetOperationsSpec::Define()
 				TArray<FText> Errors;
 				UNiagaraScript* Module = CreateScratchCodeModule(*System, TEXT("SetSize"), MakeSizeDefinition(1.0f), Errors, bShouldTransact);
 				TestNotNull(TEXT("Creating succeeds"), Module);
-				TestTrue(TEXT("Placing succeeds"), Module != nullptr && AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE, bShouldTransact) != nullptr);
+				TestTrue(TEXT("Placing succeeds"), Module != nullptr && AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE, FAddModuleOptions(), bShouldTransact) != nullptr);
 				TestTrue(TEXT("Setting succeeds"), Module != nullptr && SetCodeModule(*Module, MakeSizeDefinition(2.0f), Errors, bShouldTransact));
 				TestTrue(TEXT("Removing succeeds"), Module != nullptr && RemoveScratchModule(*System, *Module, Errors, bShouldTransact));
 			}

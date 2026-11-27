@@ -6,12 +6,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraScratchPadAssetOperations.h"
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Misc/ScopeExit.h"
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraEditorTestUtilities.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
@@ -19,6 +21,7 @@
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeParameterMapSet.h"
+#include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptRuntimeData.h"
 #include "NiagaraScriptMergeManager.h"
@@ -29,6 +32,7 @@
 #include "UpgradeNiagaraScriptResults.h"
 #include "ViewModels/NiagaraCurveSelectionViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
+#include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -727,8 +731,10 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 		{
 			UNiagaraScript* Script = CreateOwnedModule();
 			const int32 NumModules = UpdateModules().Num();
+			System->KillAllActiveCompilations();
 			UNiagaraNodeFunctionCall* First = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, 0);
 			TestTrue(TEXT("Inserting at 0 puts it first"), First != nullptr && UpdateModules().Num() == NumModules + 1 && UpdateModules()[0] == First);
+			TestTrue(TEXT("And requests a compile"), System->HasOutstandingCompilationRequests());
 			UNiagaraNodeFunctionCall* Last = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
 			TestTrue(TEXT("INDEX_NONE appends it"), Last != nullptr && UpdateModules().Last() == Last);
 			TestTrue(TEXT("Each calls the script"), First != nullptr && Last != nullptr && First->FunctionScript == Script && Last->FunctionScript == Script);
@@ -764,6 +770,91 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			TestRefused(TEXT("A simulation stage the emitter does not have"), EmitterId, ENiagaraScriptUsage::ParticleSimulationStageScript, FGuid::NewGuid(), *Script, INDEX_NONE);
 			TestRefused(TEXT("A script that is not a module"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *System->GetSystemSpawnScript(), INDEX_NONE);
 			TestRefused(TEXT("A module neither an asset nor the system's scratch pad"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Unowned, INDEX_NONE);
+		});
+
+		It("Calls the version asked for, and refuses a version the script lacks", [this, UpdateModules]()
+		{
+			UNiagaraScript* ShapeLocation = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Modules/Spawn/Location/V2/ShapeLocation.ShapeLocation"));
+			const TArray<FNiagaraAssetVersion> Versions = ShapeLocation != nullptr ? ShapeLocation->GetAllAvailableVersions() : TArray<FNiagaraAssetVersion>();
+			const FNiagaraAssetVersion* Other = Versions.FindByPredicate([ShapeLocation](const FNiagaraAssetVersion& Version) { return Version.VersionGuid != ShapeLocation->GetExposedVersion().VersionGuid; });
+			if (ShapeLocation == nullptr || Other == nullptr)
+			{
+				AddError(TEXT("Shape Location has a version besides the exposed one"));
+				return;
+			}
+			GEditor->Trans->Reset(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "VersionSetup", "Version test setup"));
+			FAddModuleOptions Options;
+			Options.Version = Other->VersionGuid;
+			UNiagaraNodeFunctionCall* AddedModule = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE, Options);
+			TestTrue(TEXT("It calls the version asked for"), AddedModule != nullptr && AddedModule->SelectedScriptVersion == Other->VersionGuid);
+			UNiagaraNodeFunctionCall* Exposed = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE);
+			TestTrue(TEXT("No version calls the exposed one"), Exposed != nullptr && Exposed->SelectedScriptVersion == ShapeLocation->GetExposedVersion().VersionGuid);
+
+			FText Reason;
+			TestFalse(TEXT("A version the script lacks is refused"), CanAddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE, Reason, FGuid::NewGuid()));
+			TestTrue(TEXT("Saying so"), Reason.ToString().Contains(TEXT("has no version")));
+			Options.Version = FGuid::NewGuid();
+			const int32 QueueLength = GEditor->Trans->GetQueueLength();
+			TestNull(TEXT("And not added"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE, Options));
+			TestEqual(TEXT("Recording nothing"), GEditor->Trans->GetQueueLength(), QueueLength);
+		});
+
+		It("Refuses a version for a script without versions", [this, CreateOwnedModule]()
+		{
+			UNiagaraScript* Script = CreateOwnedModule();
+			if (!TestFalse(TEXT("The test module has no versions"), Script->IsVersioningEnabled()))
+			{
+				return;
+			}
+			FText Reason;
+			TestFalse(TEXT("A version is refused"), CanAddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Reason, FGuid::NewGuid()));
+			TestTrue(TEXT("Saying it takes none"), Reason.ToString().Contains(TEXT("is not versioned")));
+			TestTrue(TEXT("No version is accepted"), CanAddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Reason));
+		});
+
+		It("Takes the target emitter's own scratch pads, not another emitter's", [this, UpdateModules]()
+		{
+			UNiagaraScript* Source = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor"));
+			const FVersionedNiagaraEmitterData* EmitterData = System->GetEmitterHandles()[0].GetEmitterData();
+			UNiagaraScratchPadContainer* Container = EmitterData != nullptr ? EmitterData->ScratchPads.Get() : nullptr;
+			if (!TestNotNull(TEXT("The emitter has a scratch pad container"), Container) || !TestNotNull(TEXT("Scale Color loads"), Source))
+			{
+				return;
+			}
+			UNiagaraScript* EmitterScratchPad = UE::Niagara::AssetOperations::AddScratchPad(*Container, Container->Scripts, *Source, FName("EmitterScratchPad"), true, false);
+			const int32 NumModules = UpdateModules().Num();
+			UNiagaraNodeFunctionCall* AddedModule = EmitterScratchPad != nullptr ? AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *EmitterScratchPad, INDEX_NONE) : nullptr;
+			TestTrue(TEXT("The emitter's own scratch pad is added"), AddedModule != nullptr && UpdateModules().Num() == NumModules + 1 && AddedModule->FunctionScript == EmitterScratchPad);
+
+			TStrongObjectPtr<UNiagaraSystem> OtherSystem(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(BaseEmitter.Get()));
+			const FGuid OtherEmitterId = OtherSystem->GetEmitterHandles()[0].GetId();
+			FText Reason;
+			TestFalse(TEXT("Another emitter's scratch pad is refused"), EmitterScratchPad != nullptr && CanAddModule(*OtherSystem, OtherEmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *EmitterScratchPad, INDEX_NONE, Reason));
+			OtherSystem->KillAllActiveCompilations();
+		});
+
+		It("Takes a scratch pad a former parent left the emitter, but not one its parent still owns", [this, UpdateModules]()
+		{
+			UNiagaraScript* Source = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor"));
+			FVersionedNiagaraEmitterData* EmitterData = System->GetEmitterHandles()[0].GetEmitterData();
+			UNiagaraScratchPadContainer* Container = EmitterData != nullptr ? EmitterData->ParentScratchPads.Get() : nullptr;
+			if (!TestNotNull(TEXT("The emitter has a parent scratch pad container"), Container) || !TestNotNull(TEXT("Scale Color loads"), Source))
+			{
+				return;
+			}
+			UNiagaraScript* ParentScratchPad = UE::Niagara::AssetOperations::AddScratchPad(*Container, Container->Scripts, *Source, FName("ParentScratchPad"), true, false);
+			if (!TestNotNull(TEXT("The parent scratch pad is made"), ParentScratchPad) || !TestNotNull(TEXT("The fixture's emitter has a parent"), EmitterData->GetParent().Emitter.Get()))
+			{
+				return;
+			}
+			// A merge with the parent replaces these copies, so a local call would be left calling a discarded one.
+			FText Reason;
+			TestFalse(TEXT("With a parent, it is refused"), CanAddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *ParentScratchPad, INDEX_NONE, Reason));
+
+			EmitterData->RemoveParent();
+			const int32 NumModules = UpdateModules().Num();
+			UNiagaraNodeFunctionCall* AddedModule = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *ParentScratchPad, INDEX_NONE);
+			TestTrue(TEXT("Without a parent, the emitter's parent scratch pad is added"), AddedModule != nullptr && UpdateModules().Num() == NumModules + 1 && AddedModule->FunctionScript == ParentScratchPad);
 		});
 
 		It("Notifies once inside its transaction, and only the open stack it added to refreshes", [this, CreateOwnedModule]()
@@ -802,6 +893,169 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			TestFalse(TEXT("A closed editor's stacks unbind"), OnModuleAdded().IsBoundToObject(Update));
 		});
 
+		It("Moves the module to the nearest place its dependencies allow when asked, and not otherwise", [this, CreateOwnedModule, UpdateModules]()
+		{
+			// The fix-up reads the stack's modules from the open editor's view of the system, as the add menu always has one.
+			CreateModel();
+			UNiagaraScript* Provider = CreateOwnedModule();
+			Provider->GetLatestScriptData()->ProvidedDependencies.Add(TEXT("TestDependency"));
+			UNiagaraScript* Dependent = CreateOwnedModule();
+			FNiagaraModuleDependency Dependency;
+			Dependency.Id = TEXT("TestDependency");
+			Dependency.Type = ENiagaraModuleDependencyType::PostDependency;
+			Dependent->GetLatestScriptData()->RequiredDependencies.Add(Dependency);
+			UNiagaraNodeFunctionCall* Provided = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Provider, INDEX_NONE);
+
+			FAddModuleOptions Fixup;
+			Fixup.bFixupIndexForDependencies = true;
+			UNiagaraNodeFunctionCall* Moved = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Dependent, INDEX_NONE, Fixup);
+			const TArray<UNiagaraNodeFunctionCall*> Modules = UpdateModules();
+			TestTrue(TEXT("Appended, it runs just before the module its dependency must follow"), Provided != nullptr && Moved != nullptr && Modules.IndexOfByKey(Moved) == Modules.IndexOfByKey(Provided) - 1);
+			UNiagaraNodeFunctionCall* Kept = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Dependent, INDEX_NONE);
+			TestTrue(TEXT("Without the option, it stays where asked"), Kept != nullptr && UpdateModules().Last() == Kept);
+		});
+
+		It("Requests no compile when told not to, for an editor that compiles on its own setting", [this, CreateOwnedModule]()
+		{
+			UNiagaraScript* Script = CreateOwnedModule();
+			System->KillAllActiveCompilations();
+			FAddModuleOptions Options;
+			Options.bRequestCompile = false;
+			TestNotNull(TEXT("The add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Options));
+			TestFalse(TEXT("No compile is requested"), System->HasOutstandingCompilationRequests());
+		});
+
+		It("The stack's add menu adds through the native operation, refreshing its stack once and leaving the compile to Auto Compile", [this, CreateOwnedModule, UpdateModules]()
+		{
+			UNiagaraScript* Script = CreateOwnedModule();
+			CreateModel();
+			TArray<UNiagaraStackScriptItemGroup*> Groups;
+			Model->GetEmitterHandleViewModelById(EmitterId)->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
+			UNiagaraStackScriptItemGroup* const* UpdateGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleUpdateScript; });
+			if (UpdateGroup == nullptr || (*UpdateGroup)->GetAddUtilities() == nullptr)
+			{
+				AddError(TEXT("The open editor shows the particle update stack with its add menu"));
+				return;
+			}
+			UNiagaraStackScriptItemGroup* Update = *UpdateGroup;
+			TArray<TSharedRef<INiagaraStackItemGroupAddAction>> Actions;
+			Update->GetAddUtilities()->GenerateAddActions(Actions);
+			const FString ScratchPadName = FNiagaraEditorUtilities::FormatScriptName(Script->GetFName(), true).ToString();
+			const TSharedRef<INiagaraStackItemGroupAddAction>* Action = Actions.FindByPredicate([&ScratchPadName](const TSharedRef<INiagaraStackItemGroupAddAction>& Candidate) { return Candidate->GetDisplayName().ToString() == ScratchPadName; });
+			if (!TestNotNull(TEXT("The menu offers the system's scratch pad"), Action))
+			{
+				return;
+			}
+
+			const int32 NumModules = UpdateModules().Num();
+			System->KillAllActiveCompilations();
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Restructures(Update->OnStructureChanged());
+			Update->GetAddUtilities()->ExecuteAddAction(*Action, INDEX_NONE);
+			TestTrue(TEXT("The menu adds the module"), UpdateModules().Num() == NumModules + 1 && UpdateModules().Last()->FunctionScript == Script);
+			TestEqual(TEXT("Through the native operation, which notifies once"), Added.Count, 1);
+			TestEqual(TEXT("The update stack rebuilds once, not again when the menu's add returns"), Restructures.Count, 1);
+			TArray<UNiagaraStackModuleItem*> UpdateItems;
+			Update->GetUnfilteredChildrenOfType(UpdateItems);
+			TestEqual(TEXT("And lists it once"), UpdateItems.FilterByPredicate([Script](const UNiagaraStackModuleItem* Item) { return Item->GetModuleNode().FunctionScript == Script; }).Num(), 1);
+			TestFalse(TEXT("With Auto Compile off, nothing requests a compile"), System->HasOutstandingCompilationRequests());
+		});
+
+		It("The stack's add menu adds a module asset through the native operation, fixing up its place only when appending", [this, UpdateModules]()
+		{
+			UNiagaraScript* Drag = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Modules/Update/Forces/Drag.Drag"));
+			UNiagaraScript* Solver = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Modules/Solvers/SolveForcesAndVelocity.SolveForcesAndVelocity"));
+			if (!TestNotNull(TEXT("Drag loads"), Drag) || !TestNotNull(TEXT("The solver loads"), Solver))
+			{
+				return;
+			}
+			const bool bDragRunsBeforeSolver = Drag->GetLatestScriptData()->RequiredDependencies.ContainsByPredicate([](const FNiagaraModuleDependency& Dependency) { return Dependency.Id == FName(TEXT("SolveForcesAndVelocity")) && Dependency.Type == ENiagaraModuleDependencyType::PostDependency; });
+			UNiagaraNodeFunctionCall* SolverNode = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Solver, INDEX_NONE);
+			if (!TestTrue(TEXT("Drag must run before the solver"), bDragRunsBeforeSolver) || !TestNotNull(TEXT("The solver is added"), SolverNode))
+			{
+				return;
+			}
+			CreateModel();
+			TArray<UNiagaraStackScriptItemGroup*> Groups;
+			Model->GetEmitterHandleViewModelById(EmitterId)->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
+			UNiagaraStackScriptItemGroup* const* UpdateGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleUpdateScript; });
+			if (UpdateGroup == nullptr || (*UpdateGroup)->GetAddUtilities() == nullptr)
+			{
+				AddError(TEXT("The open editor shows the particle update stack with its add menu"));
+				return;
+			}
+			UNiagaraStackScriptItemGroup* Update = *UpdateGroup;
+			TArray<TSharedRef<INiagaraStackItemGroupAddAction>> Actions;
+			Update->GetAddUtilities()->GenerateAddActions(Actions);
+			const FString DragPath = Drag->GetPathName();
+			const TSharedRef<INiagaraStackItemGroupAddAction>* Action = Actions.FindByPredicate([&DragPath](const TSharedRef<INiagaraStackItemGroupAddAction>& Candidate) { return Candidate->GetDescription().ToString().Contains(DragPath); });
+			if (!TestNotNull(TEXT("The menu offers Drag"), Action))
+			{
+				return;
+			}
+
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Restructures(Update->OnStructureChanged());
+			Update->GetAddUtilities()->ExecuteAddAction(*Action, INDEX_NONE);
+			TArray<UNiagaraNodeFunctionCall*> Modules = UpdateModules();
+			const int32 AppendedIndex = Modules.IndexOfByPredicate([Drag](const UNiagaraNodeFunctionCall* Node) { return Node->FunctionScript == Drag; });
+			TestEqual(TEXT("Appended, it lands just before the solver"), AppendedIndex, Modules.IndexOfByKey(SolverNode) - 1);
+			TestEqual(TEXT("The update stack rebuilds once"), Restructures.Count, 1);
+
+			const int32 AfterSolver = Modules.IndexOfByKey(SolverNode) + 1;
+			Update->GetAddUtilities()->ExecuteAddAction(*Action, AfterSolver);
+			Modules = UpdateModules();
+			TestTrue(TEXT("At an index the user chose, it stays there"), Modules.IsValidIndex(AfterSolver) && Modules[AfterSolver]->FunctionScript == Drag);
+		});
+
+		It("The stack's add menu makes a new scratch pad module, places it natively and opens it for renaming, in one undo step", [this, UpdateModules]()
+		{
+			CreateModel();
+			TArray<UNiagaraStackScriptItemGroup*> Groups;
+			Model->GetEmitterHandleViewModelById(EmitterId)->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
+			UNiagaraStackScriptItemGroup* const* UpdateGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleUpdateScript; });
+			if (UpdateGroup == nullptr || (*UpdateGroup)->GetAddUtilities() == nullptr)
+			{
+				AddError(TEXT("The open editor shows the particle update stack with its add menu"));
+				return;
+			}
+			UNiagaraStackScriptItemGroup* Update = *UpdateGroup;
+			TArray<TSharedRef<INiagaraStackItemGroupAddAction>> Actions;
+			Update->GetAddUtilities()->GenerateAddActions(Actions);
+			const TSharedRef<INiagaraStackItemGroupAddAction>* Action = Actions.FindByPredicate([](const TSharedRef<INiagaraStackItemGroupAddAction>& Candidate) { return Candidate->GetDisplayName().ToString() == TEXT("New Scratch Pad Module"); });
+			if (!TestNotNull(TEXT("The menu offers a new scratch pad module"), Action))
+			{
+				return;
+			}
+
+			const int32 NumModules = UpdateModules().Num();
+			const int32 NumScratchPads = System->ScratchPadScripts.Num();
+			const int32 QueueLength = GEditor->Trans->GetQueueLength();
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Restructures(Update->OnStructureChanged());
+			TArray<FName> FocusedTabs;
+			const FDelegateHandle FocusHandle = Model->OnRequestFocusTab().AddLambda([&FocusedTabs](FName TabName, bool) { FocusedTabs.Add(TabName); });
+			Update->GetAddUtilities()->ExecuteAddAction(*Action, INDEX_NONE);
+			Model->OnRequestFocusTab().Remove(FocusHandle);
+
+			UNiagaraScript* ScratchPad = System->ScratchPadScripts.Num() == NumScratchPads + 1 ? System->ScratchPadScripts.Last().Get() : nullptr;
+			if (!TestNotNull(TEXT("The menu makes a scratch pad of the system"), ScratchPad))
+			{
+				return;
+			}
+			TestTrue(TEXT("And places a call to it"), UpdateModules().Num() == NumModules + 1 && UpdateModules().Last()->FunctionScript == ScratchPad);
+			TestEqual(TEXT("Through the native operation, which notifies once"), Added.Count, 1);
+			TestEqual(TEXT("The update stack rebuilds once"), Restructures.Count, 1);
+			const TSharedPtr<FNiagaraScratchPadScriptViewModel> Active = Model->GetScriptScratchPadViewModel()->GetActiveScriptViewModel();
+			TestTrue(TEXT("The new scratch pad is open, waiting for its name"), Active.IsValid() && Active->GetOriginalScript() == ScratchPad && Active->GetIsPendingRename());
+			TestTrue(TEXT("In the scratch pad tab"), FocusedTabs == TArray<FName>({ FNiagaraSystemToolkitModeBase::ScratchPadScriptsTabID }));
+			TestEqual(TEXT("Making and placing it is one undo step"), GEditor->Trans->GetQueueLength(), QueueLength + 1);
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Undo removes both the call and the scratch pad"), UpdateModules().Num() == NumModules && System->ScratchPadScripts.Num() == NumScratchPads);
+			TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
+			TestTrue(TEXT("Redo brings both back"), UpdateModules().Num() == NumModules + 1 && System->ScratchPadScripts.Num() == NumScratchPads + 1);
+		});
+
 		for (bool bShouldTransact : {true, false})
 		{
 			It(bShouldTransact ? "Joins an outer transaction" : "Opted out records in an outer transaction", [this, bShouldTransact, CreateOwnedModule, UpdateModules]()
@@ -811,8 +1065,8 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 				FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
 				{
 					const FScopedTransaction Outer(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "GroupedAdds", "Add modules"));
-					TestNotNull(TEXT("The first add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, bShouldTransact));
-					TestNotNull(TEXT("The second add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, bShouldTransact));
+					TestNotNull(TEXT("The first add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, FAddModuleOptions(), bShouldTransact));
+					TestNotNull(TEXT("The second add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, FAddModuleOptions(), bShouldTransact));
 				}
 				TestEqual(TEXT("Both are the outer transaction"), GEditor->Trans->GetQueueLength(), 1);
 				TestEqual(TEXT("Each add notifies, inside it"), Added.CountInsideTransaction, 2);

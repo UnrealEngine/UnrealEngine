@@ -16,6 +16,7 @@ class UNiagaraEditApiParameterBindings;
 class UNiagaraEditApiRenderers;
 class UNiagaraEditApiSimulationStages;
 class UNiagaraEditApiSystems;
+class UNiagaraEditApiStacks;
 class UNiagaraEditApiUserParameters;
 
 /**
@@ -58,6 +59,10 @@ public:
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiSystems> Systems;
+
+	/** Reads module stacks and adds, enables and removes their modules. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraEditApiStacks> Stacks;
 
 	/** Inspects and edits User parameter definitions and defaults on system assets. */
 	UPROPERTY(meta = (PythonReadOnly))

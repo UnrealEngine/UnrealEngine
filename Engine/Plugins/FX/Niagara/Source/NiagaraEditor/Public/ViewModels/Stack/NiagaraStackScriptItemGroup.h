@@ -110,6 +110,9 @@ private:
 
 	TWeakObjectPtr<UNiagaraGraph> ScriptGraph;
 
+	/** The module OnModuleAdded last refreshed this group for, so the add menu's ItemAdded does not refresh it again. */
+	TWeakObjectPtr<UNiagaraNodeFunctionCall> ModuleRefreshedOnAdd;
+
 	TWeakObjectPtr<UNiagaraSystem> OwningSystemWeak;
 
 	TWeakObjectPtr<UNiagaraScript> OwningParticleScriptWeak;

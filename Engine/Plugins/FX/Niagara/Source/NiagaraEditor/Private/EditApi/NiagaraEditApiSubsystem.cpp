@@ -11,6 +11,7 @@
 #include "EditApi/NiagaraEditApiRenderers.h"
 #include "EditApi/NiagaraEditApiSimulationStages.h"
 #include "EditApi/NiagaraEditApiSystems.h"
+#include "EditApi/NiagaraEditApiStacks.h"
 #include "EditApi/NiagaraEditApiUserParameters.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiSubsystem)
@@ -27,5 +28,6 @@ void UNiagaraEditApiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Renderers = NewObject<UNiagaraEditApiRenderers>(this);
 	SimulationStages = NewObject<UNiagaraEditApiSimulationStages>(this);
 	Systems = NewObject<UNiagaraEditApiSystems>(this);
+	Stacks = NewObject<UNiagaraEditApiStacks>(this);
 	UserParameters = NewObject<UNiagaraEditApiUserParameters>(this);
 }

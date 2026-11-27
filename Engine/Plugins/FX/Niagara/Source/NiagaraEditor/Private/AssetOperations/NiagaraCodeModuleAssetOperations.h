@@ -59,8 +59,8 @@ namespace UE::Niagara::AssetOperations
 	/** Checks a definition and compiles its code against the signature it gives the code node, without building anything. False with the reasons. */
 	bool CompileCodeModuleDefinition(const FCodeModuleDefinition& Definition, TArray<FText>& OutErrors);
 
-	/** Reads back the definition of a module whose graph BuildCodeModuleGraph generated. False for any other script. */
-	bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition& OutDefinition);
+	/** Reads back the definition of a module whose graph BuildCodeModuleGraph generated, from Version or, when invalid, the exposed version. False for any other script. */
+	bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition& OutDefinition, const FGuid& Version = FGuid());
 
 	/**
 	 * Adds a scratch pad module generated from Definition to the system, named Name, and returns it. Null with the reasons, with nothing changed,
@@ -71,8 +71,9 @@ namespace UE::Niagara::AssetOperations
 	/**
 	 * Whether a simulation stage can write the code module's outputs, as the translator decides from what the stage iterates over: of the Emitter
 	 * namespace, only the values of the data interface it iterates over. True for any other stack, and for a script that is not a code module.
+	 * Version is the one the stack would call; invalid checks the exposed version.
 	 */
-	bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors);
+	bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors, const FGuid& Version = FGuid());
 
 	/**
 	 * Replaces the graph of a system's scratch pad or of a module asset with the one Definition generates, in place, so modules calling it still

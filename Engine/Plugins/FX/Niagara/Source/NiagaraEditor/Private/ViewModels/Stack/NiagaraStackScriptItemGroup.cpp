@@ -437,22 +437,18 @@ public:
 		TSharedRef<FScriptGroupAddAction> ScriptGroupAddAction = StaticCastSharedRef<FScriptGroupAddAction>(AddAction);
 		FScopedTransaction ScopedTransaction(LOCTEXT("InsertNewModule", "Insert new module"));
 		UNiagaraNodeFunctionCall* NewModuleNode = nullptr;
+		// A module added natively has its inputs set up and its graph laid out by the operation.
+		bool bAddedNatively = false;
 		if (ScriptGroupAddAction->GetModuleAssetData().IsValid())
 		{
-			FNiagaraStackGraphUtilities::FAddScriptModuleToStackArgs AddScriptModuleToStackArgs(ScriptGroupAddAction->GetModuleAssetData(), *OutputNode);
-			AddScriptModuleToStackArgs.TargetIndex = TargetIndex;
-
 			// If the user has specified a target index, do not try to fixup the target index.
-			if (TargetIndex == INDEX_NONE)
-			{
-				AddScriptModuleToStackArgs.bFixupTargetIndex = true;
-			}
-
-			NewModuleNode = FNiagaraStackGraphUtilities::AddScriptModuleToStack(AddScriptModuleToStackArgs);
+			NewModuleNode = AddModule(Cast<UNiagaraScript>(ScriptGroupAddAction->GetModuleAssetData().GetAsset()), TargetIndex, TargetIndex == INDEX_NONE);
+			bAddedNatively = true;
 		}
 		else if (ScriptGroupAddAction->GetModuleScript() != nullptr)
 		{
-			NewModuleNode = FNiagaraStackGraphUtilities::AddScriptModuleToStack(ScriptGroupAddAction->GetModuleScript(), *OutputNode, TargetIndex);
+			NewModuleNode = AddModule(ScriptGroupAddAction->GetModuleScript(), TargetIndex, false);
+			bAddedNatively = true;
 		}
 		else if (ScriptGroupAddAction->HasWizardWidget())
 		{
@@ -509,7 +505,8 @@ public:
 			TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel = SystemViewModel.Pin()->GetScriptScratchPadViewModel()->CreateNewScript(ENiagaraScriptUsage::Module, OutputNode->GetUsage(), FNiagaraTypeDefinition());
 			if (ScratchPadScriptViewModel.IsValid())
 			{
-				NewModuleNode = FNiagaraStackGraphUtilities::AddScriptModuleToStack(ScratchPadScriptViewModel->GetOriginalScript(), *OutputNode, TargetIndex);
+				NewModuleNode = AddModule(ScratchPadScriptViewModel->GetOriginalScript(), TargetIndex, false);
+				bAddedNatively = true;
 				SystemViewModel.Pin()->GetScriptScratchPadViewModel()->FocusScratchPadScriptViewModel(ScratchPadScriptViewModel.ToSharedRef());
 				SystemViewModel.Pin()->FocusTab(FNiagaraSystemToolkitModeBase::ScratchPadScriptsTabID);
 				ScratchPadScriptViewModel->SetIsPendingRename(true);
@@ -529,18 +526,39 @@ public:
 
 		if (NewModuleNode != nullptr)
 		{
-			FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(SystemViewModel.Pin().ToSharedRef(), EmitterViewModel.Pin(), StackEditorData, *NewModuleNode, *NewModuleNode);
-			FNiagaraStackGraphUtilities::RelayoutGraph(*OutputNode->GetGraph());
+			if (!bAddedNatively)
+			{
+				FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(SystemViewModel.Pin().ToSharedRef(), EmitterViewModel.Pin(), StackEditorData, *NewModuleNode, *NewModuleNode);
+				FNiagaraStackGraphUtilities::RelayoutGraph(*OutputNode->GetGraph());
+			}
 			OnItemAdded.ExecuteIfBound(NewModuleNode);
 		}
 	}
 private:
-	UNiagaraNodeFunctionCall* AddScriptAssetModule(const FAssetData& AssetData, int32 TargetIndex)
+	/** Adds through the native operation, which sets up the module's inputs before every open view of this stack is told. */
+	UNiagaraNodeFunctionCall* AddModule(UNiagaraScript* ModuleScript, int32 TargetIndex, bool bFixupIndexForDependencies)
 	{
-		FNiagaraStackGraphUtilities::FAddScriptModuleToStackArgs AddScriptModuleToStackArgs(AssetData, *OutputNode);
-		AddScriptModuleToStackArgs.TargetIndex = TargetIndex;
-		AddScriptModuleToStackArgs.bFixupTargetIndex = true;
-		return FNiagaraStackGraphUtilities::AddScriptModuleToStack(AddScriptModuleToStackArgs);
+		UNiagaraSystem& System = SystemViewModel.Pin()->GetSystem();
+		FGuid EmitterHandleId;
+		if (ModuleScript == nullptr || !UE::Niagara::AssetOperations::FindStackEmitterHandleId(System, *OutputNode, EmitterHandleId))
+		{
+			return nullptr;
+		}
+		FText Reason;
+		if (!UE::Niagara::AssetOperations::CanAddModule(System, EmitterHandleId, OutputNode->GetUsage(), OutputNode->GetUsageId(), *ModuleScript, TargetIndex, Reason))
+		{
+			FNiagaraEditorUtilities::WarnWithToastAndLog(Reason);
+			return nullptr;
+		}
+		UE::Niagara::AssetOperations::FAddModuleOptions Options;
+		Options.bFixupIndexForDependencies = bFixupIndexForDependencies;
+		// The view compiles on its own Auto Compile setting.
+		Options.bRequestCompile = false;
+		Options.InitializeInputs = [this](UNiagaraNodeFunctionCall& ModuleNode)
+		{
+			FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(SystemViewModel.Pin().ToSharedRef(), EmitterViewModel.Pin(), StackEditorData, ModuleNode, ModuleNode);
+		};
+		return UE::Niagara::AssetOperations::AddModule(System, EmitterHandleId, OutputNode->GetUsage(), OutputNode->GetUsageId(), *ModuleScript, TargetIndex, Options, false);
 	}
 
 	UNiagaraNodeFunctionCall* AddParameterModule(TOptional<const FNiagaraVariable>& ParameterVariable, bool bRenameParameterOnAdd, int32 TargetIndex)
@@ -853,11 +871,21 @@ void UNiagaraStackScriptItemGroup::RefreshIssues(TArray<FStackIssue>& NewIssues)
 				FText FixDescription = FText::Format(LOCTEXT("AddingRequiredSystemUpdateModuleFormat", "Add {0} module."), FText::FromName(ModuleScriptAsset.AssetName));
 				FStackIssueFix AddRequiredSystemUpdateModule(
 					FixDescription,
-					FStackIssueFixDelegate::CreateLambda([=]()
+					FStackIssueFixDelegate::CreateLambda([=, this]()
 				{
 					FScopedTransaction ScopedTransaction(FixDescription);
-					UNiagaraNodeFunctionCall* AddedModuleNode = FNiagaraStackGraphUtilities::AddScriptModuleToStack(ModuleScriptAsset, *MatchingOutputNode);
-					if (AddedModuleNode == nullptr)
+					UNiagaraScript* RequiredScript = Cast<UNiagaraScript>(ModuleScriptAsset.GetAsset());
+					FText Reason;
+					const bool bCanAdd = RequiredScript != nullptr && IsSystemViewModelValid()
+						&& UE::Niagara::AssetOperations::CanAddModule(GetSystemViewModel()->GetSystem(), FGuid(), ScriptUsage, ScriptUsageId, *RequiredScript, INDEX_NONE, Reason);
+					UE::Niagara::AssetOperations::FAddModuleOptions Options;
+					Options.bRequestCompile = false;
+					UNiagaraNodeFunctionCall* AddedModuleNode = bCanAdd ? UE::Niagara::AssetOperations::AddModule(GetSystemViewModel()->GetSystem(), FGuid(), ScriptUsage, ScriptUsageId, *RequiredScript, INDEX_NONE, Options, false) : nullptr;
+					if (!Reason.IsEmpty())
+					{
+						FNiagaraEditorUtilities::WarnWithToastAndLog(Reason);
+					}
+					else if (AddedModuleNode == nullptr)
 					{
 						FNotificationInfo Info(LOCTEXT("FailedToAddSystemLifecycle", "Failed to add required module.\nCheck the log for errors."));
 						Info.ExpireDuration = 5.0f;
@@ -1424,7 +1452,11 @@ void UNiagaraStackScriptItemGroup::ItemAdded(UNiagaraNodeFunctionCall* AddedModu
 {
 	GetSystemViewModel()->GetSelectionViewModel()->EmptySelection();
 	GetSystemViewModel()->GetSelectionViewModel()->AddEntryToSelectionByDisplayedObjectDeferred(AddedModule);
-	RefreshChildren();
+	if (ModuleRefreshedOnAdd.Get() != AddedModule)
+	{
+		RefreshChildren();
+	}
+	ModuleRefreshedOnAdd.Reset();
 }
 
 void UNiagaraStackScriptItemGroup::ChildModifiedGroupItems()
@@ -1515,6 +1547,7 @@ void UNiagaraStackScriptItemGroup::OnModuleAdded(UNiagaraSystem& OwningSystem, U
 	if (FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(AddedModule) == GetScriptOutputNode())
 	{
 		RefreshChildren();
+		ModuleRefreshedOnAdd = &AddedModule;
 	}
 }
 
