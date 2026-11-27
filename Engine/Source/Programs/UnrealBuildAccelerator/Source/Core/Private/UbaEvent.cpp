@@ -2,9 +2,7 @@
 
 #include "UbaEvent.h"
 #include "UbaDefinitions.h"
-#if UBA_USE_PARKINGLOT
 #include "UbaParkingLot.h"
-#endif
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 #include "UbaSynchronization.h"
@@ -223,7 +221,6 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if UBA_USE_PARKINGLOT
 	UBA_NOINLINE bool ManualResetEvent::IsSetSlow(u32 timeOutMs)
 	{
 		const bool hasTimeout = timeOutMs != ~0u;
@@ -329,7 +326,6 @@ namespace uba
 				return 0;
 			});
 	}
-	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

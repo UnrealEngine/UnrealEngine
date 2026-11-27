@@ -31,7 +31,6 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if UBA_USE_PARKINGLOT
 	class CriticalSection
 	{
 	public:
@@ -55,33 +54,9 @@ namespace uba
 		CriticalSection(const CriticalSection&) = delete;
 		CriticalSection& operator=(const CriticalSection&) = delete;
 	};
-	#else
-	class CriticalSection
-	{
-	public:
-		CriticalSection(bool recursive = true);
-		~CriticalSection();
-
-		void Enter();
-		void Leave();
-
-		bool TryEnter() const;
-
-	private:
-		#if PLATFORM_WINDOWS
-		u64 data[5];
-		#else
-		u64 data[10];
-		#endif
-
-		CriticalSection(const CriticalSection&) = delete;
-		CriticalSection& operator=(const CriticalSection&) = delete;
-	};
-	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if UBA_USE_PARKINGLOT
 	class ReaderWriterLock
 	{
 	public:
@@ -166,35 +141,6 @@ namespace uba
 		ReaderWriterLock(const ReaderWriterLock&) = delete;
 		ReaderWriterLock& operator=(const ReaderWriterLock&) = delete;
 	};
-	#else
-	class ReaderWriterLock
-	{
-	public:
-		ReaderWriterLock();
-		~ReaderWriterLock();
-
-		void EnterRead() const;
-		void LeaveRead() const;
-
-		void Enter();
-		void Leave();
-
-		bool TryEnter();
-
-	private:
-
-		#if PLATFORM_WINDOWS
-		u64 data[1];
-		#elif PLATFORM_LINUX
-		u64 data[7];
-		#else
-		u64 data[25];
-		#endif
-
-		ReaderWriterLock(const ReaderWriterLock&) = delete;
-		ReaderWriterLock& operator=(const ReaderWriterLock&) = delete;
-	};
-	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -267,16 +213,9 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if UBA_USE_PARKINGLOT || PLATFORM_WINDOWS
 	using Futex = ReaderWriterLock;
 	using ScopedFutex = ScopedWriteLock;
 	using ScopedFutexRead = ScopedReadLock;
-	#else
-	class Futex : public CriticalSection { public: Futex() : CriticalSection(false) {} };
-	using ScopedFutex = ScopedCriticalSection<Futex>;
-	using ScopedFutexRead = ScopedCriticalSection<Futex>;
-	#endif
-
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

@@ -61,7 +61,6 @@ namespace uba
 		bool Create() { return EventBase::Create(EventResetType_Manual); }
 	};
 
-	#if UBA_USE_PARKINGLOT
 	// Stays set until Reset. Set wakes all waiters.
 	class ManualResetEvent
 	{
@@ -108,13 +107,6 @@ namespace uba
 		ManualResetEvent(const ManualResetEvent&) = delete;
 		void operator=(const ManualResetEvent&) = delete;
 	};
-	#else
-	class ManualResetEvent : public ManualResetEventNative
-	{
-	public:
-		using ManualResetEventNative::ManualResetEventNative;
-	};
-	#endif
 
 	// Each Set lets one IsSet through, which resets the event.
 	// Backed by a kernel object. Use only when the handle is given to the OS.
@@ -126,7 +118,6 @@ namespace uba
 		bool Create() { return EventBase::Create(EventResetType_Auto); }
 	};
 
-	#if UBA_USE_PARKINGLOT
 	// Each Set lets one IsSet through, which resets the event.
 	// Set takes a lock when a thread is waiting. Use AutoResetEventNative to Set from a signal handler.
 	class AutoResetEvent
@@ -183,13 +174,6 @@ namespace uba
 		AutoResetEvent(const AutoResetEvent&) = delete;
 		void operator=(const AutoResetEvent&) = delete;
 	};
-	#else
-	class AutoResetEvent : public AutoResetEventNative
-	{
-	public:
-		using AutoResetEventNative::AutoResetEventNative;
-	};
-	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -226,11 +210,7 @@ namespace uba
 
 namespace uba
 {
-	#if PLATFORM_WINDOWS && !UBA_USE_PARKINGLOT
-	using ManualResetEventSlim = ManualResetEventWaitOnAddress;
-	#else
 	using ManualResetEventSlim = ManualResetEvent;
-	#endif
 
 	#if PLATFORM_WINDOWS
 	using AutoResetEventSlim = AutoResetEventWaitOnAddress;

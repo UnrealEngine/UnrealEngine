@@ -118,5 +118,3 @@ namespace uba
 #else
 	#define UBA_ANALYZER_SUPPRESS
 #endif
-
-#define UBA_USE_PARKINGLOT 1
