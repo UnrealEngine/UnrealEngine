@@ -47,8 +47,8 @@ namespace Audio::AudioBufferMemory
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("AudioBufferMemory::Malloc", bTraceAllocationsCVar);
 
-		// GMalloc by default.
-		return FMemory::Malloc(InNumBytes, AUDIO_BUFFER_ALIGNMENT);
+		// GMalloc by default. Binned allocators put blocks of 8 bytes or less in an 8-aligned bin, whatever alignment is asked for.
+		return FMemory::Malloc(FMath::Max<SIZE_T>(InNumBytes, AUDIO_BUFFER_ALIGNMENT), AUDIO_BUFFER_ALIGNMENT);
 	}
 
 	void Free(void* InPtr)
