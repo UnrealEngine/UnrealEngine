@@ -733,28 +733,31 @@ static FTraceGuid		GTraceGuid; // = {0, 0, 0, 0};
 static const float		GMemoryStatsFrequencySeconds = 1.0f; // Every second
 
 ////////////////////////////////////////////////////////////////////////////////
-static void Writer_TraceStats(const FStatistics& InStats)
+static void Writer_TraceStats()
 {
 #if UE_TRACE_EMIT_STATISTICS
+	FStatistics Stats;
+	GetStatistics(Stats);
+
 	static uint64 LastMemoryStatsCycle = 0;
-	static uint64 LastSent = InStats.BytesSent;
-	static uint64 LastTraced = InStats.BytesTraced;
-	static uint64 LastEmitted = InStats.BytesEmitted;
+	static uint64 LastSent = Stats.BytesSent;
+	static uint64 LastTraced = Stats.BytesTraced;
+	static uint64 LastEmitted = Stats.BytesEmitted;
 
 	// Only send stats when there is an actual connection, so we
 	// don't use the tail buffer unnecessarily.
 	if (GDataHandle)
 	{
 		const uint64 CurrentTimeCycle = TimeGetRelativeTimestamp();
-		const float BlockPoolFreeFraction = InStats.BlockPoolAllocatedBlocks ?
-			float(InStats.BlockPoolFreeBlocks) / float(InStats.BlockPoolAllocatedBlocks) : 1.0f;
+		const float BlockPoolFreeFraction = Stats.BlockPoolAllocatedBlocks ?
+			float(Stats.BlockPoolFreeBlocks) / float(Stats.BlockPoolAllocatedBlocks) : 1.0f;
 		const float BlockPoolUsage = 1.0f - BlockPoolFreeFraction;
-		const uint32 DeltaEmitted = uint32(InStats.BytesEmitted - LastEmitted);
-		uint32 DeltaSent = uint32(InStats.BytesSent - LastSent);
-		if (InStats.BytesSent < LastSent)
+		const uint32 DeltaEmitted = uint32(Stats.BytesEmitted - LastEmitted);
+		uint32 DeltaSent = uint32(Stats.BytesSent - LastSent);
+		if (Stats.BytesSent < LastSent)
 		{
 			// BytesSent is reset on every new connection
-			DeltaSent = uint32(InStats.BytesSent);
+			DeltaSent = uint32(Stats.BytesSent);
 		}
 
 		// Send bandwidth stats every update
@@ -769,20 +772,20 @@ static void Writer_TraceStats(const FStatistics& InStats)
 		{
 			UE_TRACE_MINIMAL_LOG($Trace, MemoryStats, TraceLogChannel)
 				<< MemoryStats.Cycle(CurrentTimeCycle)
-				<< MemoryStats.MemoryUsed(InStats.MemoryUsed)
-				<< MemoryStats.BlockPoolAllocated(InStats.BlockPoolAllocated)
-				<< MemoryStats.FixedBufferAllocated(InStats.FixedBufferAllocated)
-				<< MemoryStats.CacheAllocated(InStats.CacheAllocated)
-				<< MemoryStats.SharedAllocated(InStats.SharedBufferAllocated)
+				<< MemoryStats.MemoryUsed(Stats.MemoryUsed)
+				<< MemoryStats.BlockPoolAllocated(Stats.BlockPoolAllocated)
+				<< MemoryStats.FixedBufferAllocated(Stats.FixedBufferAllocated)
+				<< MemoryStats.CacheAllocated(Stats.CacheAllocated)
+				<< MemoryStats.SharedAllocated(Stats.SharedBufferAllocated)
 				<< MemoryStats.BlockPoolUsage(BlockPoolUsage);
 
 			LastMemoryStatsCycle = CurrentTimeCycle;
 		}
 	}
 
-	LastSent = InStats.BytesSent;
-	LastTraced = InStats.BytesTraced;
-	LastEmitted = InStats.BytesEmitted;
+	LastSent = Stats.BytesSent;
+	LastTraced = Stats.BytesTraced;
+	LastEmitted = Stats.BytesEmitted;
 #endif
 }
 
@@ -1065,7 +1068,7 @@ static void Writer_WorkerUpdateInternal()
 	Writer_ClaimNewThreadBuffers();
 	Writer_UpdateSharedBuffers();
 	Writer_DrainBuffers();
-	Writer_TraceStats(GTraceStatistics);
+	Writer_TraceStats();
 	Writer_SendSync();
 
 #if TRACE_PRIVATE_BUFFER_SEND
