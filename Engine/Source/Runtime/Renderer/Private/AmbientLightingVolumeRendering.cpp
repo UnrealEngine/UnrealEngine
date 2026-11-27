@@ -10,6 +10,7 @@
 #include "PixelShaderUtils.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "RenderUtils.h"
+#include "GlobalRenderResources.h"
 
 
 
@@ -28,7 +29,7 @@ static TAutoConsoleVariable<bool> CVarSupportAmbientLightingVolumes(
 
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeMaxInstanceCount(
 	TEXT("r.AmbientLightingVolume.MaxInstanceCount"), 32,
-	TEXT("Maximum number of ambient lighting volumes to account for per view. Lower priority/back-most volumes are discarded first. Hard capped to ALV_MAX_INSTANCE_COUNT (64), the size of the instance constant buffer array."),
+	TEXT("Maximum number of ambient lighting volumes to account for per view. Lower priority/back-most volumes are discarded first. Hard capped to ALV_MAX_INSTANCE_COUNT (64), the size of the instance uniform block."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeWorldCullingUseAsync(
@@ -70,7 +71,7 @@ static_assert(sizeof(FAmbientLightingVolumeGPUInstanceData) == ALV_UINT4_PER_INS
 
 uint32 GetAmbientLightingVolumeMaxInstanceCount()
 {
-	// Instances are stored in a fixed size constant buffer array so we cannot submit more than ALV_MAX_INSTANCE_COUNT.
+	// Instances are stored in a fixed size uniform block so we cannot submit more than ALV_MAX_INSTANCE_COUNT.
 	// This also keeps the culled indices below 255 since they might be stored as u8 values.
 	static_assert(ALV_MAX_INSTANCE_COUNT <= 255, "Culled instance indices might be stored as u8 values.");
 	return FMath::Clamp((uint32)CVarAmbientLightingVolumeMaxInstanceCount.GetValueOnRenderThread(), 1u, (uint32)ALV_MAX_INSTANCE_COUNT);
@@ -153,39 +154,29 @@ static bool ShouldAddALVsWorldCullingPass(FViewInfo& View)
 
 DECLARE_GPU_STAT(AmbientLightingVolumes);
 
-// Not emulated on OpenGL because the instance array is larger than the plain uniform storage GLES guarantees.
 // Bound through a static slot so that mobile translucent base pass material shaders get it from the pass parameters like ReflectionCaptureES31 and bound as a regular shader parameter by the global shaders of the other passes.
 IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(AmbientLightingVolume);
-IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT_EX(FAmbientLightingVolumeUniformParameters, "ALV", AmbientLightingVolume, FShaderParametersMetadata::EUsageFlags::NoEmulatedUniformBuffer);
+IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT(FAmbientLightingVolumeUniformParameters, "ALV", AmbientLightingVolume);
 
-// The instance constant buffer array must be able to hold exactly ALV_MAX_INSTANCE_COUNT packed instances.
-static_assert(sizeof(FAmbientLightingVolumeUniformParameters::AmbientLightingVolumeInstances) == ALV_MAX_INSTANCE_COUNT * sizeof(FAmbientLightingVolumeGPUInstanceData),
-	"The AmbientLightingVolumeInstances constant buffer array does not match ALV_MAX_INSTANCE_COUNT packed instances.");
+static_assert(ALV_INSTANCE_DATA_UINT4_COUNT == 384, "Must match the AmbientLightingVolumeInstances uniform block size.");
 
-// Copies the sorted packed instances into the constant buffer array of the uniform parameters.
-static void SetAmbientLightingVolumeInstanceConstants(FAmbientLightingVolumeUniformParameters& OutUniformParameters, const FAmbientLightingVolumeGPUInstanceData* InstanceData, uint32 InstanceCount)
+// Always sized for the full uniform block, which a real UBO binding must cover. Instances past InstanceCount are left uninitialized.
+static FRDGBufferSRVRef CreateAmbientLightingVolumeInstanceUniformBlock(FRDGBuilder& GraphBuilder, const FAmbientLightingVolumeGPUInstanceData* InstanceData, uint32 InstanceCount)
 {
-	check(InstanceCount <= ALV_MAX_INSTANCE_COUNT);
-	const uint32 ValidBytes = InstanceCount * sizeof(FAmbientLightingVolumeGPUInstanceData);
-	uint8* Dest = reinterpret_cast<uint8*>(OutUniformParameters.AmbientLightingVolumeInstances.GetData());
-	if (ValidBytes > 0 && InstanceData!=nullptr)
-	{
-		FMemory::Memcpy(Dest, InstanceData, ValidBytes);
-	}
-	else
-	{
-		// With r.AmbientLightingVolume.SingleVolumePerVoxel, SampleAmbientLightingVolumesFromWorld() reads the first
-		// instance without testing whether the voxel holds one, so it is zeroed when there is nothing to copy. A zeroed
-		// instance has a falloff scale of zero, which makes its coverage zero at every position.
-		FMemory::Memzero(Dest, sizeof(FAmbientLightingVolumeGPUInstanceData));
-	}
-	// Optimisation: remaining bytes are left uninitialized.
+	check(InstanceCount > 0 && InstanceCount <= ALV_MAX_INSTANCE_COUNT);
+	FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), ALV_INSTANCE_DATA_UINT4_COUNT);
+	Desc.Usage |= EBufferUsageFlags::UniformBuffer;
+	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("AmbientLightingVolume.GPUInstanceData"));
+	GraphBuilder.QueueBufferUpload(Buffer, InstanceData, sizeof(FAmbientLightingVolumeGPUInstanceData) * InstanceCount, ERDGInitialDataFlags::NoCopy);
+	return GraphBuilder.CreateSRV(Buffer);
 }
 
-static void SetDummyAmbientLightingVolumeUniformParameters(FAmbientLightingVolumeUniformParameters& UniformParameters, FRDGTextureSRVRef WorldCullingDataTextureSRV)
+static void SetDummyAmbientLightingVolumeUniformParameters(FRDGBuilder& GraphBuilder, FAmbientLightingVolumeUniformParameters& UniformParameters, FRDGTextureSRVRef WorldCullingDataTextureSRV)
 {
 	UniformParameters.AmbientLightingVolumeInstanceCount = 0;
-	SetAmbientLightingVolumeInstanceConstants(UniformParameters, nullptr, 0);
+	// With r.AmbientLightingVolume.SingleVolumePerVoxel, SampleAmbientLightingVolumesFromWorld() reads the first instance without testing
+	// whether the voxel holds one. A zeroed instance has a falloff scale of zero, which makes its coverage zero at every position.
+	UniformParameters.AmbientLightingVolumeInstances = GUniformBlockDummyBuffer->GetSRV(GraphBuilder);
 
 	UniformParameters.AmbientLightingVolumeWorldCullingDataTextureResolution = FUintVector3(1, 1, 1);
 	UniformParameters.AmbientLightingVolumeWorldCullingDataTextureResolutionInv = FVector3f(1.0f, 1.0f, 1.0f);
@@ -198,7 +189,7 @@ static void SetDummyAmbientLightingVolumeUniformParameters(FAmbientLightingVolum
 void SetDummyAmbientLightingVolumeUniformParameters(FRDGBuilder& GraphBuilder, FAmbientLightingVolumeUniformParameters& UniformParameters)
 {
 	FRDGTextureSRVRef WorldCullingDataTextureSRV = GraphBuilder.CreateSRV(GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder));
-	SetDummyAmbientLightingVolumeUniformParameters(UniformParameters, WorldCullingDataTextureSRV);
+	SetDummyAmbientLightingVolumeUniformParameters(GraphBuilder, UniformParameters, WorldCullingDataTextureSRV);
 }
 
 TRDGUniformBufferRef<FAmbientLightingVolumeUniformParameters> CreateDummyAmbientLightingVolumeUniformBuffer(FRDGBuilder& GraphBuilder)
@@ -231,7 +222,7 @@ void SetDummyAmbientLightingVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& 
 	View.AmbientLightingVolumeViewData.WorldCullingDataTextureUAV = nullptr;
 
 	FAmbientLightingVolumeUniformParameters* UniformParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeUniformParameters>();
-	SetDummyAmbientLightingVolumeUniformParameters(*UniformParameters, View.AmbientLightingVolumeViewData.WorldCullingDataTextureSRV);
+	SetDummyAmbientLightingVolumeUniformParameters(GraphBuilder, *UniformParameters, View.AmbientLightingVolumeViewData.WorldCullingDataTextureSRV);
 
 	View.AmbientLightingVolumeViewData.UniformParameters = UniformParameters;
 	View.AmbientLightingVolumeViewData.UniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);
@@ -779,7 +770,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 	FBox3d TranslatedWorldAABB(EForceInit::ForceInit);
 
-	// 2. Build the final GPU data in sorted order: packed instances go to the constant buffer array, AABBs to the culling buffer.
+	// 2. Build the final GPU data in sorted order: packed instances go to the instance uniform block, AABBs to the culling buffer.
 	FAmbientLightingVolumeGPUInstanceData* InstanceData = (FAmbientLightingVolumeGPUInstanceData*)GraphBuilder.Alloc(sizeof(FAmbientLightingVolumeGPUInstanceData) * FinalCount, 16);
 	FVector4f* TranslatedWorldCullingData = (FVector4f*)GraphBuilder.Alloc(sizeof(FVector4f) * FinalCount * ALV_CULLING_FLOAT4_PER_INSTANCE, 16);
 	for (uint32 i = 0; i < FinalCount; ++i)
@@ -863,7 +854,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 	FAmbientLightingVolumeUniformParameters* UniformParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeUniformParameters>();
 	UniformParameters->AmbientLightingVolumeInstanceCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
-	SetAmbientLightingVolumeInstanceConstants(*UniformParameters, InstanceData, FinalCount);
+	UniformParameters->AmbientLightingVolumeInstances = FinalCount > 0 ? CreateAmbientLightingVolumeInstanceUniformBlock(GraphBuilder, InstanceData, FinalCount) : GUniformBlockDummyBuffer->GetSRV(GraphBuilder);
 	UniformParameters->AmbientLightingVolumeWorldCullingDataTextureResolution = FUintVector3(WorldCullingDataTextureResolution.X, WorldCullingDataTextureResolution.Y, WorldCullingDataTextureResolution.Z);
 	UniformParameters->AmbientLightingVolumeWorldCullingDataTextureResolutionInv = FVector3f(1.0f / float(WorldCullingDataTextureResolution.X), 1.0f / float(WorldCullingDataTextureResolution.Y), 1.0f / float(WorldCullingDataTextureResolution.Z));
 	UniformParameters->AmbientLightingVolumeTranslatedWorldCullingAABBMin = FVector3f(TranslatedWorldAABB.Min);

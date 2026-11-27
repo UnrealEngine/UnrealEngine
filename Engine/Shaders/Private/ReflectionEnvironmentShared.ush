@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "/Engine/Shared/ReflectionCaptureDefinitions.h"
+
 #define SkyIrradianceEnvironmentMap		View.SkyIrradianceEnvironmentMap
 
 float GetSkyLightCubemapBrightness()
@@ -282,13 +284,15 @@ half ComputeMixingWeight(half IndirectIrradiance, half AverageBrightness, half R
 }
 
 #if ES3_1_PROFILE
-#define GetReflectionPositionAndRadius(CaptureIndex) ReflectionCaptureES31.PositionHighAndRadius[CaptureIndex]
-#define GetReflectionCaptureProperties(CaptureIndex) ReflectionCaptureES31.CaptureProperties[CaptureIndex]
-#define GetReflectionCaptureOffsetAndAverageBrightness(CaptureIndex) ReflectionCaptureES31.CaptureOffsetAndAverageBrightness[CaptureIndex]
-#define GetReflectionInverseTransform(CaptureIndex) ReflectionCaptureES31.InverseTransform[CaptureIndex]
-#define GetReflectionCaptureScales(CaptureIndex) ReflectionCaptureES31.CaptureScales[CaptureIndex]
-#define GetReflectionPositionLow(CaptureIndex) ReflectionCaptureES31.PositionLow[CaptureIndex]
-#define GetReflectionCaptureCullDistanceParams(CaptureIndex) ReflectionCaptureES31.CaptureCullDistanceParams[CaptureIndex]
+// Captures are interleaved in one uniform block, see CreateMobileReflectionCaptureUniformBuffer for the layout.
+#define GetMobileReflectionCaptureData(CaptureIndex, Offset) ReflectionCaptureES31.CaptureData[(CaptureIndex) * MOBILE_REFLECTION_CAPTURE_FLOAT4_STRIDE + (Offset)]
+#define GetReflectionPositionAndRadius(CaptureIndex) GetMobileReflectionCaptureData(CaptureIndex, 0)
+#define GetReflectionPositionLow(CaptureIndex) GetMobileReflectionCaptureData(CaptureIndex, 1)
+#define GetReflectionCaptureProperties(CaptureIndex) GetMobileReflectionCaptureData(CaptureIndex, 2)
+#define GetReflectionCaptureOffsetAndAverageBrightness(CaptureIndex) GetMobileReflectionCaptureData(CaptureIndex, 3)
+#define GetReflectionInverseTransform(CaptureIndex) float4x4(GetMobileReflectionCaptureData(CaptureIndex, 4), GetMobileReflectionCaptureData(CaptureIndex, 5), GetMobileReflectionCaptureData(CaptureIndex, 6), GetMobileReflectionCaptureData(CaptureIndex, 7))
+#define GetReflectionCaptureScales(CaptureIndex) GetMobileReflectionCaptureData(CaptureIndex, 8)
+#define GetReflectionCaptureCullDistanceParams(CaptureIndex) GetMobileReflectionCaptureData(CaptureIndex, 9)
 #else
 #define GetReflectionPositionAndRadius(CaptureIndex) ReflectionCaptureSM5.PositionHighAndRadius[CaptureIndex]
 #define GetReflectionCaptureProperties(CaptureIndex) ReflectionCaptureSM5.CaptureProperties[CaptureIndex]

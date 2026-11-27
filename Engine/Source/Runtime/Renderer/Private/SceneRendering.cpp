@@ -148,6 +148,7 @@
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracingGeometryManagerInterface.h"
 #include "ReadOnlyCVARCache.h"
+#include "ReflectionCaptureDefinitions.h"
 #include "RectLightTextureManager.h"
 #include "ReflectionEnvironment.h"
 #include "RenderCommandTag.h"
@@ -322,9 +323,12 @@ bool IsDynamicInstancingEnabled(ERHIFeatureLevel::Type FeatureLevel)
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+static_assert(MOBILE_REFLECTION_CAPTURE_FLOAT4_COUNT == 1000, "Must match the FMobileReflectionCaptureShaderData::CaptureData uniform block size.");
+static_assert(MOBILE_REFLECTION_CAPTURE_FLOAT4_COUNT * sizeof(FVector4f) <= PLATFORM_MAX_UNIFORM_BUFFER_RANGE);
+
 int32 GetMaxNumReflectionCaptures(EShaderPlatform ShaderPlatform)
 {
-	return IsMobilePlatform(ShaderPlatform) ? GMobileMaxNumReflectionCaptures : GMaxNumReflectionCaptures;
+	return IsMobilePlatform(ShaderPlatform) ? MOBILE_MAX_NUM_REFLECTION_CAPTURES : GMaxNumReflectionCaptures;
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

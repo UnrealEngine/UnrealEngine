@@ -10,6 +10,8 @@
 #include "PlanarReflectionSceneProxy.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
+#include "ReflectionCaptureDefinitions.h"
+#include "RHIResourceUtils.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
@@ -670,6 +672,40 @@ static void CreateReflectionCaptureUniformBuffer(const TArray<FReflectionCapture
 	OutReflectionCaptureUniformBuffer = TUniformBufferRef<T>::CreateUniformBufferImmediate(SamplePositionsBuffer, UniformBuffer_MultiFrame);
 }
 
+static void CreateMobileReflectionCaptureUniformBuffer(FRHICommandListBase& RHICmdList, const TArray<FReflectionCaptureSortData>& SortedCaptures, TUniformBufferRef<FMobileReflectionCaptureShaderData>& OutReflectionCaptureUniformBuffer)
+{
+	static_assert(sizeof(FMatrix44f) == 4 * sizeof(FVector4f));
+
+	check(SortedCaptures.Num() <= MOBILE_MAX_NUM_REFLECTION_CAPTURES);
+
+	// Sized for the full uniform block, which a real UBO binding must cover.
+	TArray<FVector4f> CaptureData;
+	CaptureData.SetNumZeroed(MOBILE_REFLECTION_CAPTURE_FLOAT4_COUNT);
+	for (int32 CaptureIndex = 0; CaptureIndex < SortedCaptures.Num(); CaptureIndex++)
+	{
+		const FReflectionCaptureSortData& Capture = SortedCaptures[CaptureIndex];
+		FVector4f* Dest = &CaptureData[CaptureIndex * MOBILE_REFLECTION_CAPTURE_FLOAT4_STRIDE];
+		Dest[0] = FVector4f(Capture.Position.High, Capture.Radius);
+		Dest[1] = FVector4f(Capture.Position.Low, Capture.SmoothBlendEncoded);
+		Dest[2] = Capture.CaptureProperties;
+		Dest[3] = Capture.CaptureOffsetAndAverageBrightness;
+		FMemory::Memcpy(&Dest[4], &Capture.InverseTransform, sizeof(FMatrix44f));
+		Dest[8] = Capture.CaptureScales;
+		Dest[9] = Capture.CaptureCullDistanceParams;
+	}
+
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(TEXT("MobileReflectionCaptureData"), uint32(CaptureData.Num() * sizeof(FVector4f)), sizeof(FVector4f),
+			EBufferUsageFlags::Static | EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UniformBuffer)
+		.SetInitialState(ERHIAccess::SRVMask);
+	FBufferRHIRef Buffer = UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, CaptureData);
+	FShaderResourceViewRHIRef BufferSRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Buffer));
+
+	FMobileReflectionCaptureShaderData Parameters;
+	Parameters.CaptureData = BufferSRV;
+	OutReflectionCaptureUniformBuffer = TUniformBufferRef<FMobileReflectionCaptureShaderData>::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame);
+}
+
 void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateReflectionSceneData)
@@ -886,7 +922,7 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 
 		if (IsMobilePlatform(Scene.GetShaderPlatform()))
 		{
-			CreateReflectionCaptureUniformBuffer(ReflectionSceneData.SortedCaptures, ReflectionSceneData.MobileReflectionCaptureUniformBuffer);
+			CreateMobileReflectionCaptureUniformBuffer(FRHICommandListImmediate::Get(), ReflectionSceneData.SortedCaptures, ReflectionSceneData.MobileReflectionCaptureUniformBuffer);
 		}
 		else
 		{

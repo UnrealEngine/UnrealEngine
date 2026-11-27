@@ -783,25 +783,10 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FReflectionCaptureShaderData,)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-UE_DEPRECATED(5.4, "Using GMobileMaxNumReflectionCaptures directly is deprecated. Please use GetMaxNumReflectionCaptures(EShaderPlatform) instead")
-inline constexpr int32 GMobileMaxNumReflectionCaptures = 100;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileReflectionCaptureShaderData, )
-	SHADER_PARAMETER_ARRAY(FVector4f,PositionHighAndRadius,[GMobileMaxNumReflectionCaptures])
-	// W is smooth blend info for runtime captures -- integer portion is source cube map index, fractional is blend, with 0 representing no active blend
-	SHADER_PARAMETER_ARRAY(FVector4f,PositionLow,[GMobileMaxNumReflectionCaptures])
-	// R is brightness, G is array index, B is shape in the low bits with EReflectionCaptureShaderFlags packed above them
-	// (see PackReflectionCaptureShapeAndFlags), A is the fade-in alpha (0..1) for runtime captures
-	SHADER_PARAMETER_ARRAY(FVector4f,CaptureProperties,[GMobileMaxNumReflectionCaptures])
-	SHADER_PARAMETER_ARRAY(FVector4f,CaptureOffsetAndAverageBrightness,[GMobileMaxNumReflectionCaptures])
-	// Stores the transform for a box or sphere shape, other data is packed for planes
-	SHADER_PARAMETER_ARRAY(FMatrix44f,InverseTransform,[GMobileMaxNumReflectionCaptures])
-	SHADER_PARAMETER_ARRAY(FVector4f,CaptureScales,[GMobileMaxNumReflectionCaptures])
-	// X is the ambient lighting volume CullDistance from the view (0 disables culling), Y is 1 / CullDistanceFadeRange. See GetReflectionCaptureViewDistanceFade.
-	SHADER_PARAMETER_ARRAY(FVector4f,CaptureCullDistanceParams,[GMobileMaxNumReflectionCaptures])
+	// The FReflectionCaptureShaderData members interleaved per capture, MOBILE_REFLECTION_CAPTURE_FLOAT4_STRIDE float4 each, InverseTransform as 4 rows.
+	SHADER_PARAMETER_UNIFORM_BLOCK(float4, CaptureData, 1000) // MOBILE_REFLECTION_CAPTURE_FLOAT4_COUNT
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 extern int32 GetMaxNumReflectionCaptures(EShaderPlatform ShaderPlatform);
 

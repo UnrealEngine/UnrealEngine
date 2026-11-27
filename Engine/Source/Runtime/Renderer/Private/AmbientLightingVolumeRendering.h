@@ -33,8 +33,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, )
 	// World voxel culling list stored in a 3D texture. See GetALVWorldCullingDataTexel for the layout details.
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D<uint>, AmbientLightingVolumeWorldCullingDataTexture)
 
-	// Instances stored directly in the shared constant buffer, see FAmbientLightingVolumeGPUInstanceData for the layout.
-	SHADER_PARAMETER_ARRAY(FUintVector4, AmbientLightingVolumeInstances, [ALV_INSTANCE_DATA_UINT4_COUNT])
+	// See FAmbientLightingVolumeGPUInstanceData for the layout.
+	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(uint4, AmbientLightingVolumeInstances, 384) // ALV_INSTANCE_DATA_UINT4_COUNT
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 /*=============================================================================
