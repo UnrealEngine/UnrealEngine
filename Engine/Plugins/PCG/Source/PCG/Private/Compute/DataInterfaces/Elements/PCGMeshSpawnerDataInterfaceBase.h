@@ -52,11 +52,11 @@ protected:
 	int32 ResolveAttributeId(UPCGDataBinding* InBinding, FName InAttributeName, TConstArrayView<EPCGKernelAttributeType> InAcceptedTypes, bool& bOutAnyPointsPresent) const;
 
 	/**
-	 * Scans the input data descriptions for the selector attribute and writes the result to SelectorAttributeId.
+	 * Scans the input data descriptions for the selector attribute with an accepted type and writes the result to SelectorAttributeId.
 	 * Emits a validation error if the attribute was not found while input points are present, in which case
 	 * SelectorAttributeId remains INDEX_NONE.
 	 */
-	void ResolveSelectorAttributeId(FPCGContext* InContext, UPCGDataBinding* InBinding, FName InSelectorName, bool bAllowIntegerSelector);
+	void ResolveSelectorAttributeId(FPCGContext* InContext, UPCGDataBinding* InBinding, FName InSelectorName, TConstArrayView<EPCGKernelAttributeType> InAcceptedTypes);
 
 	/** Validates the instance packer attribute selectors and computes the custom float packing (CustomFloatCount and AttributeIdOffsetStrides). */
 	void ValidateAndComputeCustomFloatPacking(FPCGContext* InContext, const TSharedPtr<const FPCGDataCollectionDesc>& InInputDataDesc, TConstArrayView<FPCGAttributePropertyInputSelector> InAttributeSelectors);

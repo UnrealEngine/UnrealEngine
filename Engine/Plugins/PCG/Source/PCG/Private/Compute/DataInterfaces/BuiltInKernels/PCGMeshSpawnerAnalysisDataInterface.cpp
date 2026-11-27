@@ -72,6 +72,7 @@ void UPCGMeshSpawnerAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFunc
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGMeshSpawnerAnalysisDataInterfaceParameters,)
 	SHADER_PARAMETER(int32, AttributeToCountId)
+	SHADER_PARAMETER(uint32, AttributeIsStringKey)
 	SHADER_PARAMETER(int32, OutputValueAttributeId)
 	SHADER_PARAMETER(int32, OutputCountAttributeId)
 	SHADER_PARAMETER(int32, OutputFirstOccurrenceAttributeId)
@@ -367,6 +368,7 @@ FComputeDataProviderRenderProxy* UPCGMeshSpawnerAnalysisDataProvider::GetRenderP
 		.Common =
 		{
 			.AttributeToCountId = AttributeToCountId,
+			.bAttributeIsStringKey = bAttributeIsStringKey,
 			.OutputValueAttributeId = OutputValueAttributeId,
 			.OutputCountAttributeId = OutputCountAttributeId,
 			.bEmitPerDataCounts = bEmitPerDataCounts,

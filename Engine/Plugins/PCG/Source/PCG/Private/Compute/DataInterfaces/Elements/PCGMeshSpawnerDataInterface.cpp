@@ -195,7 +195,14 @@ bool UPCGMeshSpawnerDataProvider::ReadbackMeshSelectionData(UPCGDataBinding* InB
 		AnalysisDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGMeshSpawnerKernelConstants::InstanceCountsPinLabel) : INDEX_NONE;
 	}
 
-	return AnalysisDataIndex == INDEX_NONE || InBinding->ReadbackInputDataToCPU(AnalysisDataIndex);
+	if (AnalysisDataIndex == INDEX_NONE)
+	{
+		return true;
+	}
+
+	// Keep the proxy so numeric primitive IDs can be remapped after readback.
+	const UPCGData* CPUData = nullptr;
+	return PCGComputeHelpers::GetCPUData(InBinding, InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data, CPUData);
 }
 
 bool UPCGMeshSpawnerDataProvider::ReadbackPrimitiveData(UPCGDataBinding* InBinding)
@@ -247,7 +254,12 @@ bool UPCGMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGData
 		return false;
 	}
 
-	const UPCGData* AnalysisData = InBinding->GetInputDataCollection().TaggedData.IsValidIndex(AnalysisDataIndex) ? InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data.Get() : nullptr;
+	const UPCGData* AnalysisInput = InBinding->GetInputDataCollection().TaggedData.IsValidIndex(AnalysisDataIndex) ? InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data.Get() : nullptr;
+	const UPCGData* AnalysisData = nullptr;
+	if (!ensure(PCGComputeHelpers::GetCPUData(InBinding, AnalysisInput, AnalysisData)))
+	{
+		return false;
+	}
 
 	// The analysis kernel can run in a separate compute graph element (separate binding), so derive the storage mode from shared inputs and the slot count from the data.
 	const UPCGMeshSpawnerSettingsBase* SpawnerSettings = GetProducerKernel() ? Cast<UPCGMeshSpawnerSettingsBase>(GetProducerKernel()->GetSettings()) : nullptr;
@@ -331,11 +343,6 @@ bool UPCGMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGData
 		else
 		{
 			UE_LOGF(LogPCG, Warning, "No analysis data received by static mesh spawner kernel, worst case instance allocations will be made.");
-
-			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
-			{
-				UE_LOGF(LogPCG, Error, "Data was not read back.");
-			}
 
 			return true;
 		}
@@ -624,7 +631,13 @@ bool UPCGMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* 
 	{
 		const FName SelectorName = SelectorByAttribute ? SelectorByAttribute->MeshAttribute.GetAttributeName() : SelectorPrimitiveData->PrimitiveIndexAttribute;
 
-		ResolveSelectorAttributeId(Context, InBinding, SelectorName, /*bAllowIntegerSelector=*/true);
+		TArray<EPCGKernelAttributeType, TInlineAllocator<2>> AcceptedTypes = { EPCGKernelAttributeType::Int };
+		if (SelectorByAttribute)
+		{
+			AcceptedTypes.Add(EPCGKernelAttributeType::StringKey);
+		}
+
+		ResolveSelectorAttributeId(Context, InBinding, SelectorName, AcceptedTypes);
 
 		if (SelectorAttributeId == INDEX_NONE)
 		{
@@ -857,12 +870,14 @@ void UPCGMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* InCont
 				continue;
 			}
 
-			if (!ensure(InBinding->GetStringTable().IsValidIndex(PrimitiveIdAndInstanceInfo.Key)))
+			const UPCGData* AnalysisInput = InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data;
+			const int32 GraphStringKey = PCGComputeHelpers::RemapInputStringKey(InBinding, AnalysisInput, PrimitiveIdAndInstanceInfo.Key);
+			if (!ensure(InBinding->GetStringTable().IsValidIndex(GraphStringKey)))
 			{
 				continue;
 			}
 
-			const FString& MeshPathString = InBinding->GetStringTable()[PrimitiveIdAndInstanceInfo.Key];
+			const FString& MeshPathString = InBinding->GetStringTable()[GraphStringKey];
 			if (MeshPathString.IsEmpty())
 			{
 				continue;
@@ -898,8 +913,8 @@ void UPCGMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* InCont
 				PrimitiveInfo.CullingCellWorldBounds = *FoundCullingCellBounds;
 			}
 
-			// For by-attribute spawning, the primitive ID is the mesh path string key.
-			PrimitiveStringKeys.Add(PrimitiveIdAndInstanceInfo.Key);
+			// Preserve analysis IDs for culling; mesh paths and output attributes use this graph's string keys.
+			PrimitiveStringKeys.Add(GraphStringKey);
 		}
 
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveInfos.Num());

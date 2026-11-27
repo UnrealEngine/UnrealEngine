@@ -669,4 +669,119 @@ bool FPCGMetadataPartitionGPUEncounterOrderTest::RunTest(const FString& Paramete
 	return !HasAnyErrors();
 }
 
+// Joining the GPU branches groups their count kernels into one graph. Each producer stores its used string at key 2,
+// but the shared analysis table moves one to key 1, so reading the raw key loses that branch's partition.
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataPartitionRemappedStringKeysTest, FPCGTestBaseClass,
+	"Plugins.PCG.Compute.MetadataPartition.RemappedStringKeys", PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGMetadataPartitionRemappedStringKeysTest::RunTest(const FString& Parameters)
+{
+	FPCGGPUGraphTestRunner Runner;
+	TArray<UPCGNode*> Partitions;
+	for (int32 Branch = 0; Branch < 2; ++Branch)
+	{
+		UPCGGatherSettings* InputSettings = nullptr;
+		UPCGNode* Input = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(InputSettings);
+		UPCGCreateAttributeSetSettings* UnusedSettings = nullptr;
+		UPCGNode* Unused = Runner.Graph->AddNodeOfType<UPCGCreateAttributeSetSettings>(UnusedSettings);
+		UnusedSettings->AttributeTypes.Type = EPCGMetadataTypes::String;
+		UnusedSettings->AttributeTypes.StringValue = Branch == 0 ? TEXT("Beta") : TEXT("Alpha");
+		UnusedSettings->OutputTarget.SetAttributeName(FName("Unused"));
+		UPCGAddAttributeSettings* CategorySettings = nullptr;
+		UPCGNode* Category = Runner.Graph->AddNodeOfType<UPCGAddAttributeSettings>(CategorySettings);
+		CategorySettings->AttributeTypes.Type = EPCGMetadataTypes::String;
+		CategorySettings->AttributeTypes.StringValue = Branch == 0 ? TEXT("Alpha") : TEXT("Beta");
+		CategorySettings->OutputTarget.SetAttributeName(FName("Category"));
+		Runner.Graph->AddEdge(Unused, PCGPinConstants::DefaultOutputLabel, Category, PCGPinConstants::DefaultInputLabel);
+
+		UPCGCustomHLSLSettings* GeneratorSettings = nullptr;
+		UPCGNode* Generator = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(GeneratorSettings);
+		GeneratorSettings->SetKernelType(EPCGKernelType::PointGenerator);
+		GeneratorSettings->NumElements = Branch == 0 ? 2 : 3;
+		GeneratorSettings->InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param);
+		GeneratorSettings->SetSourceText(TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', In_GetStringKey(0, 0, 'Category'));"));
+		Runner.Graph->AddEdge(Category, PCGPinConstants::DefaultOutputLabel, Generator, PCGPinConstants::DefaultInputLabel);
+		Runner.Graph->AddEdge(Generator, PCGPinConstants::DefaultOutputLabel, Input, PCGPinConstants::DefaultInputLabel);
+
+		UPCGMetadataPartitionSettings* Settings = nullptr;
+		UPCGNode* Partition = Runner.Graph->AddNodeOfType<UPCGMetadataPartitionSettings>(Settings);
+		Settings->PartitionAttributeSelectors[0].SetAttributeName(FName("Category"));
+		Settings->bDoNotPartition = false;
+		Settings->SetExecuteOnGPU(true);
+		Runner.Graph->AddEdge(Input, PCGPinConstants::DefaultOutputLabel, Partition, PCGPinConstants::DefaultInputLabel);
+		Partitions.Add(Partition);
+	}
+
+	UPCGCustomHLSLSettings* JoinSettings = nullptr;
+	UPCGNode* Join = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(JoinSettings);
+	JoinSettings->SetKernelType(EPCGKernelType::PointProcessor);
+	JoinSettings->InputPins.Emplace(FName("Other"), EPCGDataType::Point);
+	JoinSettings->SetSourceText(TEXT("Out_SetDensity(Out_DataIndex, ElementIndex, Other_GetDensity(0, 0));"));
+	Join->UpdateAfterSettingsChangeDuringCreation();
+	Runner.Graph->AddEdge(Partitions[0], PCGPinConstants::DefaultOutputLabel, Join, PCGPinConstants::DefaultInputLabel);
+	Runner.Graph->AddEdge(Partitions[1], PCGPinConstants::DefaultOutputLabel, Join, FName("Other"));
+	UPCGGatherSettings* OutputSettings = nullptr;
+	UPCGNode* Output = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(OutputSettings);
+	Runner.Graph->AddEdge(Join, PCGPinConstants::DefaultOutputLabel, Output, PCGPinConstants::DefaultInputLabel);
+
+	FPCGGPUGraphTestRunnerParams Params;
+	Params.Test = this;
+	for (UPCGNode* Partition : Partitions)
+	{
+		UPCGGatherSettings* CaptureSettings = nullptr;
+		UPCGNode* Capture = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(CaptureSettings);
+		Runner.Graph->AddEdge(Partition, PCGPinConstants::DefaultOutputLabel, Capture, PCGPinConstants::DefaultInputLabel);
+		Params.CollectOutputDataForNodes.Add(Capture);
+	}
+
+	TArray<FPCGDataCollection> Results;
+	if (!Runner.Execute(Params, Results))
+	{
+		return false;
+	}
+
+	if (!TestEqual(TEXT("Two branch outputs"), Results.Num(), 2))
+	{
+		return false;
+	}
+
+	for (int32 Branch = 0; Branch < 2; ++Branch)
+	{
+		if (!TestEqual(TEXT("One partition per branch"), Results[Branch].TaggedData.Num(), 1))
+		{
+			return false;
+		}
+
+		const UPCGBasePointData* Points = Cast<UPCGBasePointData>(Results[Branch].TaggedData[0].Data);
+		TestNotNull(TEXT("Partition point data"), Points);
+		if (Points == nullptr)
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("Each branch retains its points"), Points->GetNumPoints(), Branch == 0 ? 2 : 3);
+		const UPCGMetadata* Metadata = Points->ConstMetadata();
+		TestNotNull(TEXT("Partition metadata"), Metadata);
+		if (Metadata == nullptr)
+		{
+			return false;
+		}
+
+		const FPCGMetadataAttribute<FString>* Category = Metadata->GetConstTypedAttribute<FString>(FName("Category"));
+		TestNotNull(TEXT("Partition category"), Category);
+		if (Category == nullptr)
+		{
+			return false;
+		}
+
+		const TConstPCGValueRange<int64> Keys = Points->GetConstMetadataEntryValueRange();
+		for (int32 Index = 0; Index < Points->GetNumPoints(); ++Index)
+		{
+			TestEqual(TEXT("Each point retains its category"), Category->GetValueFromItemKey(Keys[Index]), FString(Branch == 0 ? TEXT("Alpha") : TEXT("Beta")));
+		}
+	}
+
+	return !HasAnyErrors();
+}
+
 #endif // WITH_EDITOR

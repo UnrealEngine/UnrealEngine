@@ -20,6 +20,7 @@
 
 #define PCG_PRODUCE_OUTPUT_POINTS {ProduceOutputPoints}
 #define PCG_HAS_CELL_HASH_TABLE {HasCellHashTable}
+#define PCG_SELECT_BY_STRING_KEY {SelectByStringKey}
 
 #if PCG_HAS_CELL_HASH_TABLE
 #include "/Plugin/PCG/Private/PCGCullingCellHashKey.ush"
@@ -105,9 +106,18 @@ void PCGMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInde
 
 		if (SelectorAttributeId != (uint)-1)
 		{
-			// Primitive ID is either the stringkey of the mesh path, or an index into a primitive data table.
+#if PCG_SELECT_BY_STRING_KEY
+			const int StringKey = In_GetStringKey(In_DataIndex, In_ElementIndex, SelectorAttributeId);
+			PrimitiveIndex = MeshSpawner_GetPrimitiveIndexFromStringKey(StringKey);
+			if (PrimitiveIndex != (uint)-1)
+			{
+				// Culling slots and hash keys still use the analysis graph's IDs.
+				PrimitiveId = MeshSpawner_GetPrimitiveId(PrimitiveIndex);
+			}
+#else
 			PrimitiveId = In_GetInt(In_DataIndex, In_ElementIndex, SelectorAttributeId);
 			PrimitiveIndex = MeshSpawner_GetPrimitiveIndexFromPrimitiveId(PrimitiveId);
+#endif // PCG_SELECT_BY_STRING_KEY
 		}
 		else
 		{
@@ -239,4 +249,5 @@ void PCGMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInde
 #endif // PCG_PRODUCE_OUTPUT_POINTS
 }
 
+#undef PCG_SELECT_BY_STRING_KEY
 #undef PCG_PRODUCE_OUTPUT_POINTS

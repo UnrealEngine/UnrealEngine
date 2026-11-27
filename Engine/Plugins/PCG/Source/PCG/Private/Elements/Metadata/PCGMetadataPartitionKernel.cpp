@@ -5,11 +5,11 @@
 #include "PCGContext.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"
+#include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
-#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/DataInterfaces/Elements/PCGMetadataPartitionDataInterface.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -126,8 +126,15 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 		
 		check(InBinding->GetInputDataCollection().TaggedData.IsValidIndex(AnalysisDataIndex));
 
-		// We can expect the analysis results data to already have been readback from the GPU because data description caching runs after the pre-execute readback stage of the ComputeGraph execution.
-		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data);
+		// Pre-execute readback has populated the proxy's CPU cache; retain the proxy for remapping the count-table row indices.
+		const UPCGData* AnalysisData = InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data;
+		const UPCGData* CPUData = nullptr;
+		if (!ensure(PCGComputeHelpers::GetCPUData(InBinding, AnalysisData, CPUData)))
+		{
+			return nullptr;
+		}
+
+		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(CPUData);
 		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 
 		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName) : nullptr;
@@ -164,11 +171,6 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 		{
 			UE_LOGF(LogPCG, Warning, "UPCGMetadataPartitionKernel: No analysis data received.");
 
-			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
-			{
-				UE_LOGF(LogPCG, Error, "Data was not read back.");
-			}
-
 			return nullptr;
 		}
 
@@ -191,7 +193,8 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 				if (AttributeDesc.GetAttributeId() == PartitionAttributeId)
 				{
 					// By definition each data emitted by the partition node will have a single value for this attribute.
-					AttributeDesc.SetStringKeys(MakeConstArrayView(&Value, 1));
+					const int32 GraphStringKey = PCGComputeHelpers::RemapInputStringKey(InBinding, AnalysisData, Value);
+					AttributeDesc.SetStringKeys(MakeConstArrayView(&GraphStringKey, 1));
 					break;
 				}
 			}

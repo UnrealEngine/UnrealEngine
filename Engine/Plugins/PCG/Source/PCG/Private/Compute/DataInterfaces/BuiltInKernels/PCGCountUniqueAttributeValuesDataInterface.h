@@ -13,6 +13,7 @@ class UPCGDataBinding;
 /** Shader parameter struct holding the scalars shared by every attribute-analysis kernel. */
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGAttributeAnalysisCommonShaderParameters,)
 	SHADER_PARAMETER(int32, AttributeToCountId)
+	SHADER_PARAMETER(uint32, AttributeIsStringKey)
 	SHADER_PARAMETER(int32, OutputValueAttributeId)
 	SHADER_PARAMETER(int32, OutputCountAttributeId)
 	SHADER_PARAMETER(int32, OutputFirstOccurrenceAttributeId)
@@ -23,6 +24,7 @@ END_SHADER_PARAMETER_STRUCT()
 struct FPCGAttributeAnalysisCommonDispatchData
 {
 	int32 AttributeToCountId = INDEX_NONE;
+	bool bAttributeIsStringKey = false;
 	int32 OutputValueAttributeId = INDEX_NONE;
 	int32 OutputCountAttributeId = INDEX_NONE;
 	int32 OutputFirstOccurrenceAttributeId = INDEX_NONE;
@@ -39,6 +41,7 @@ namespace PCGAttributeAnalysis
 	void WriteCommonDispatchParameters(TParameters& Params, const FPCGAttributeAnalysisCommonDispatchData& Data)
 	{
 		Params.AttributeToCountId = Data.AttributeToCountId;
+		Params.AttributeIsStringKey = Data.bAttributeIsStringKey ? 1u : 0u;
 		Params.OutputValueAttributeId = Data.OutputValueAttributeId;
 		Params.OutputCountAttributeId = Data.OutputCountAttributeId;
 		Params.OutputFirstOccurrenceAttributeId = Data.OutputFirstOccurrenceAttributeId;
@@ -117,6 +120,7 @@ public:
 	FName AttributeToCountName;
 
 	int32 AttributeToCountId = INDEX_NONE;
+	bool bAttributeIsStringKey = false;
 	int32 OutputValueAttributeId = INDEX_NONE;
 	int32 OutputCountAttributeId = INDEX_NONE;
 	int32 OutputFirstOccurrenceAttributeId = INDEX_NONE;

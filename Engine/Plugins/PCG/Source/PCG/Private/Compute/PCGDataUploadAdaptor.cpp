@@ -143,11 +143,19 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 
 			// Now compute the mapping for any string keys.
 			BufferToGraphStringKey[0] = 0;
+			bool bAnyStringKeyChanged = false;
 			for (int32 SourceBufferStringKey = 1; SourceBufferStringKey < NumSourceStringKeys; ++SourceBufferStringKey)
 			{
 				const int32* GraphStringKeyIndex = Binding->GetSourceBufferToGraphStringKey().Find({ ExternalBufferForReuse, SourceBufferStringKey });
 
 				BufferToGraphStringKey[SourceBufferStringKey] = GraphStringKeyIndex ? *GraphStringKeyIndex : SourceBufferStringKey;
+				bAnyStringKeyChanged |= BufferToGraphStringKey[SourceBufferStringKey] != SourceBufferStringKey;
+			}
+
+			// Identity mappings need neither a GPU lookup table nor the remapping copy permutation.
+			if (!bAnyStringKeyChanged)
+			{
+				BufferToGraphStringKey.Reset();
 			}
 		}
 	}

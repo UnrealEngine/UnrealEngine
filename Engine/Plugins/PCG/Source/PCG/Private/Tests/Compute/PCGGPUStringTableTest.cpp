@@ -5,15 +5,22 @@
 #include "Tests/Compute/PCGGPUTestCommon.h"
 
 #include "PCGCommon.h"
+#include "PCGContext.h"
 #include "PCGGraph.h"
 #include "PCGParamData.h"
+#include "Compute/PCGComputeGraph.h"
+#include "Compute/PCGDataBinding.h"
 #include "Compute/PCGDataDescription.h"
+#include "Compute/PCGDataUploadAdaptor.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreateAttribute.h"
 #include "Elements/PCGGather.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
+
+#include "RenderGraphResources.h"
+#include "Misc/ScopeExit.h"
 
 /**
  * GPU test: FName attribute passes through an AttributeSetProcessor unchanged.
@@ -614,6 +621,188 @@ bool FPCGStringTableNameDescriptionTest::RunTest(const FString& Parameters)
 	const int32 OakKey = GPUInfo->GetStringTable().IndexOfByKey(TEXT("Oak"));
 	TestTrue(TEXT("Input FName is in the graph string table"), OakKey != INDEX_NONE);
 	TestTrue(TEXT("Description includes the FName string key"), CategoryDesc->GetUniqueStringKeys().Contains(OakKey));
+
+	// Exercise the upload adaptor with a reused GPU buffer, both with unchanged keys and with a new string preceding them.
+	for (bool bReorderKeys : { false, true })
+	{
+		FPCGContext* Context = new FPCGContext;
+		ON_SCOPE_EXIT { FPCGContext::Release(Context); };
+
+		UPCGComputeGraph* ConsumerGraph = NewObject<UPCGComputeGraph>();
+		UPCGDataBinding* Binding = NewObject<UPCGDataBinding>();
+		Binding->Initialize(ConsumerGraph, Context);
+		FPCGDataCollection& Inputs = Binding->GetInputDataCollectionMutable();
+		if (bReorderKeys)
+		{
+			UPCGParamData* Other = NewObject<UPCGParamData>();
+			Other->Metadata->CreateAttribute<FString>(FName("Other"), TEXT("Pine"), false, false);
+			Other->Metadata->AddEntry();
+			FPCGTaggedData& OtherInput = Inputs.TaggedData.Emplace_GetRef();
+			OtherInput.Data = Other;
+			OtherInput.Pin = FName("Other");
+		}
+
+		FPCGTaggedData& SourceInput = Inputs.TaggedData.Add_GetRef(Results[0].TaggedData[0]);
+		SourceInput.Pin = PCGPinConstants::DefaultInputLabel;
+		Binding->InitializeTables(Context);
+		TestEqual(TEXT("Consumer Oak key"), Binding->GetStringTable().IndexOfByKey(TEXT("Oak")), OakKey + (bReorderKeys ? 1 : 0));
+
+		// The target description is only consumed when packing CPU data, which this test excludes.
+		TSharedPtr<FPCGDataCollectionDesc> ConsumerDesc = FPCGDataCollectionDesc::MakeShared();
+		TSharedRef<FPCGDataUploadAdaptor> Adaptor = MakeShared<FPCGDataUploadAdaptor>(Binding, ConsumerDesc, PCGPinConstants::DefaultInputLabel);
+		if (!TestFalse(TEXT("Source buffer is reused without CPU packing"), Adaptor->IsUploadingFromCPU()))
+		{
+			return false;
+		}
+
+		if (!TestTrue(TEXT("Reused input prepared"), Adaptor->PrepareData_GameThread(nullptr, nullptr)))
+		{
+			return false;
+		}
+
+		TestEqual(bReorderKeys ? TEXT("Changed keys retain remapping") : TEXT("Unchanged keys disable remapping"), Adaptor->UsesStringKeyRemap(), bReorderKeys);
+	}
+	return !HasAnyErrors();
+}
+
+// Force a source key of 2 to become 1 in the consumer, then compare bulk copying with explicit typed writes.
+IMPLEMENT_CUSTOM_COMPLEX_AUTOMATION_TEST(FPCGStringTableBulkCopyRemapTest, FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StringTable.BulkCopyRemap", PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+void FPCGStringTableBulkCopyRemapTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+	OutTestCommands = { TEXT("BulkCopy"), TEXT("ExplicitAccessors"), TEXT("SameGraphCopy"), TEXT("Identity") };
+	OutBeautifiedNames = OutTestCommands;
+}
+
+bool FPCGStringTableBulkCopyRemapTest::RunTest(const FString& Parameters)
+{
+	FPCGGPUGraphTestRunner Runner;
+	UPCGNode* Unused = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName("Unused"), FString(TEXT("Beta")));
+	UPCGAddAttributeSettings* CategorySettings = nullptr;
+	UPCGNode* Category = Runner.Graph->AddNodeOfType<UPCGAddAttributeSettings>(CategorySettings);
+	CategorySettings->AttributeTypes.Type = EPCGMetadataTypes::String;
+	CategorySettings->AttributeTypes.StringValue = TEXT("Alpha");
+	CategorySettings->OutputTarget.SetAttributeName(FName("Category"));
+	Runner.Graph->AddEdge(Unused, PCGPinConstants::DefaultOutputLabel, Category, PCGPinConstants::DefaultInputLabel);
+
+	UPCGAddAttributeSettings* LabelSettings = nullptr;
+	UPCGNode* Label = Runner.Graph->AddNodeOfType<UPCGAddAttributeSettings>(LabelSettings);
+	LabelSettings->AttributeTypes.Type = EPCGMetadataTypes::Name;
+	LabelSettings->AttributeTypes.NameValue = FName("Alpha");
+	LabelSettings->OutputTarget.SetAttributeName(FName("Label"));
+	Runner.Graph->AddEdge(Category, PCGPinConstants::DefaultOutputLabel, Label, PCGPinConstants::DefaultInputLabel);
+
+	UPCGCustomHLSLSettings* ProducerSettings = nullptr;
+	UPCGNode* Producer = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ProducerSettings);
+	ProducerSettings->SetKernelType(EPCGKernelType::PointGenerator);
+	ProducerSettings->NumElements = 1;
+	ProducerSettings->InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param);
+	ProducerSettings->SetSourceText(
+		TEXT("int Key = In_GetStringKey(0, 0, 'Category');\n")
+		TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', Key);\n")
+		TEXT("Out_SetName(Out_DataIndex, ElementIndex, 'Label', In_GetName(0, 0, 'Label'));\n")
+		TEXT("Out_SetInt(Out_DataIndex, ElementIndex, 'Payload', 2);\n")
+		TEXT("Out_SetDensity(Out_DataIndex, ElementIndex, Key);\n"));
+	Runner.Graph->AddEdge(Label, PCGPinConstants::DefaultOutputLabel, Producer, PCGPinConstants::DefaultInputLabel);
+
+	UPCGGatherSettings* BoundarySettings = nullptr;
+	UPCGNode* Boundary = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(BoundarySettings);
+	Runner.Graph->AddEdge(Producer, PCGPinConstants::DefaultOutputLabel, Boundary, PCGPinConstants::DefaultInputLabel);
+
+	UPCGCustomHLSLSettings* ConsumerSettings = nullptr;
+	UPCGNode* Consumer = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ConsumerSettings);
+	ConsumerSettings->SetKernelType(EPCGKernelType::PointGenerator);
+	ConsumerSettings->NumElements = 1;
+	ConsumerSettings->InputPins.Emplace(FName("Other"), EPCGDataType::Param);
+	ConsumerSettings->InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
+	ConsumerSettings->SetPerPinAttributeCreationSettings(true);
+	FString ConsumerSource = TEXT("Out_CopyElementFrom_In(Out_DataIndex, ElementIndex, 0, ElementIndex);\n")
+		TEXT("Out_SetSeed(Out_DataIndex, ElementIndex, In_GetStringKey(0, ElementIndex, 'Category'));\n");
+	if (Parameters == TEXT("ExplicitAccessors"))
+	{
+		ConsumerSource += TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', In_GetStringKey(0, ElementIndex, 'Category'));\n")
+			TEXT("Out_SetName(Out_DataIndex, ElementIndex, 'Label', In_GetName(0, ElementIndex, 'Label'));\n");
+	}
+
+	ConsumerSettings->SetSourceText(ConsumerSource);
+
+	// Add authored keys after SetSourceText, which updates their cached selectors.
+	TArray<FPCGKernelAttributeKey>& OutputKeys = ConsumerSettings->OutputPins[0].PropertiesGPU.CreatedKernelAttributeKeys;
+	OutputKeys.Emplace(FName("Category"), EPCGKernelAttributeType::StringKey);
+	OutputKeys.Emplace(FName("Label"), EPCGKernelAttributeType::Name);
+	OutputKeys.Emplace(FName("Payload"), EPCGKernelAttributeType::Int);
+	Consumer->UpdateAfterSettingsChangeDuringCreation();
+	UPCGNode* Other = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName("OtherCategory"),
+		FString(Parameters == TEXT("Identity") ? TEXT("Beta") : TEXT("Alpha")));
+	Runner.Graph->AddEdge(Other, PCGPinConstants::DefaultOutputLabel, Consumer, FName("Other"));
+	Runner.Graph->AddEdge(Boundary, PCGPinConstants::DefaultOutputLabel, Consumer, PCGPinConstants::DefaultInputLabel);
+
+	UPCGGatherSettings* OutputSettings = nullptr;
+	UPCGNode* Output = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(OutputSettings);
+	if (Parameters == TEXT("SameGraphCopy"))
+	{
+		// This input is already in the consumer graph's key space, so a second copy must not remap it again.
+		UPCGCustomHLSLSettings* CopySettings = nullptr;
+		UPCGNode* Copy = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(CopySettings);
+		CopySettings->SetKernelType(EPCGKernelType::PointProcessor);
+		CopySettings->SetSourceText(TEXT(""));
+		Runner.Graph->AddEdge(Consumer, PCGPinConstants::DefaultOutputLabel, Copy, PCGPinConstants::DefaultInputLabel);
+		Runner.Graph->AddEdge(Copy, PCGPinConstants::DefaultOutputLabel, Output, PCGPinConstants::DefaultInputLabel);
+	}
+	else
+	{
+		Runner.Graph->AddEdge(Consumer, PCGPinConstants::DefaultOutputLabel, Output, PCGPinConstants::DefaultInputLabel);
+	}
+
+	TArray<FPCGDataCollection> Results;
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { Output } }, Results))
+	{
+		return false;
+	}
+
+	if (!TestEqual(TEXT("One output collection"), Results.Num(), 1)
+		|| !TestEqual(TEXT("One output data item"), Results[0].TaggedData.Num(), 1))
+	{
+		return false;
+	}
+
+	const UPCGBasePointData* Points = Cast<UPCGBasePointData>(Results[0].TaggedData[0].Data);
+	TestNotNull(TEXT("Output point data"), Points);
+	if (Points == nullptr)
+	{
+		return false;
+	}
+
+	if (!TestEqual(TEXT("One output point"), Points->GetNumPoints(), 1))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Producer stored Alpha at key 2"), Points->GetDensity(0), 2.0f);
+	TestEqual(TEXT("Consumer Alpha key"), Points->GetSeed(0), Parameters == TEXT("Identity") ? 2 : 1);
+	const UPCGMetadata* Metadata = Points->ConstMetadata();
+	TestNotNull(TEXT("Output metadata"), Metadata);
+	if (Metadata == nullptr)
+	{
+		return false;
+	}
+
+	const FPCGMetadataAttribute<FString>* CategoryAttribute = Metadata->GetConstTypedAttribute<FString>(FName("Category"));
+	const FPCGMetadataAttribute<FName>* LabelAttribute = Metadata->GetConstTypedAttribute<FName>(FName("Label"));
+	const FPCGMetadataAttribute<int32>* PayloadAttribute = Metadata->GetConstTypedAttribute<int32>(FName("Payload"));
+	TestNotNull(TEXT("String attribute"), CategoryAttribute);
+	TestNotNull(TEXT("Name attribute"), LabelAttribute);
+	TestNotNull(TEXT("Integer attribute"), PayloadAttribute);
+	if (CategoryAttribute == nullptr || LabelAttribute == nullptr || PayloadAttribute == nullptr)
+	{
+		return false;
+	}
+
+	const int64 Entry = Points->GetConstMetadataEntryValueRange()[0];
+	TestEqual(TEXT("Copied string retains Alpha"), CategoryAttribute->GetValueFromItemKey(Entry), FString(TEXT("Alpha")));
+	TestEqual(TEXT("Copied name retains Alpha"), LabelAttribute->GetValueFromItemKey(Entry), FName("Alpha"));
+	TestEqual(TEXT("Integer with the same bits is unchanged"), PayloadAttribute->GetValueFromItemKey(Entry), 2);
 	return !HasAnyErrors();
 }
 

@@ -104,8 +104,17 @@ void PCGMeshSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_G
 
 		const int AttributeToCountId = MeshSpawnerAnalysis_GetAttributeToCountId();
 
-		// Get the value of the attribute. Assumes int type currently (StringKeys are stored as ints).
-		const int AttributeValue = In_GetInt(In_DataIndex, In_ElementIndex, AttributeToCountId);
+		// Reused buffers store source-graph keys; counters use the current graph's string table. Integer indices need no remap.
+		int AttributeValue;
+		[branch]
+		if (MeshSpawnerAnalysis_IsStringKeyAttribute())
+		{
+			AttributeValue = In_GetStringKey(In_DataIndex, In_ElementIndex, AttributeToCountId);
+		}
+		else
+		{
+			AttributeValue = In_GetInt(In_DataIndex, In_ElementIndex, AttributeToCountId);
+		}
 
 		if (AttributeValue < 0)
 		{

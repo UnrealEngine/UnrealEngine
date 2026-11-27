@@ -126,6 +126,12 @@ struct FPCGCullingCellStorage
 
 namespace PCGComputeHelpers
 {
+	/** Reads CPU data without replacing the input proxy, which retains the result. Returns false while pending and null data on failure. */
+	bool GetCPUData(const UPCGDataBinding* InBinding, const UPCGData* InData, const UPCGData*& OutCPUData);
+
+	/** Translates a numeric key from a retained input GPU proxy into this binding's string table. CPU inputs and unchanged keys pass through. */
+	int32 RemapInputStringKey(const UPCGDataBinding* InBinding, const UPCGData* InData, int32 InSourceStringKey);
+
 	/** Whether a spawner uses hashed culling cells. Deterministic in the settings, cvars, execution source grid and bounds: the analysis and spawner kernels can run in different compute graph elements (separate bindings), so this must not rely on per-binding state. */
 	bool ShouldUseHashedCullingCells(const UPCGDataBinding* InBinding, int32 InCullingCellExtent);
 

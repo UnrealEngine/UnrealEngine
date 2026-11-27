@@ -61,8 +61,17 @@ void PCGCountUniqueAttributeValuesCS(uint3 GroupId : SV_GroupID, uint GroupIndex
 
 		const int AttributeToCountId = CountUniqueValues_GetAttributeToCountId();
 
-		// Get the value of the attribute. Assumes int type currently (StringKeys are stored as ints).
-		const int AttributeValue = In_GetInt(In_DataIndex, In_ElementIndex, AttributeToCountId);
+		// Reused buffers store source-graph keys; counters use the current graph's string table. Integer indices need no remap.
+		int AttributeValue = -1;
+		[branch]
+		if (CountUniqueValues_IsStringKeyAttribute())
+		{
+			AttributeValue = In_GetStringKey(In_DataIndex, In_ElementIndex, AttributeToCountId);
+		}
+		else
+		{
+			AttributeValue = In_GetInt(In_DataIndex, In_ElementIndex, AttributeToCountId);
+		}
 
 		if (AttributeValue < 0)
 		{

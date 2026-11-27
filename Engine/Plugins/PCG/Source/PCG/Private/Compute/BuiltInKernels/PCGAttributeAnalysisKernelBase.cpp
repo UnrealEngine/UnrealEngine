@@ -64,6 +64,17 @@ bool UPCGAttributeAnalysisKernelBase::IsKernelDataValid(const UPCGDataBinding* I
 				return false;
 			}
 
+			// Primitive-table row indices must not be interpreted or remapped as string keys.
+			if (MaxNumUniqueValuesSource == EPCGMaxNumUniqueValuesSource::UniqueValueTable
+				&& AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::Int)
+			{
+				PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
+					LOCTEXT("PrimitiveIndexTypeInvalid", "Primitive Data selector attribute '{0}' must contain integer table-row indices."),
+					FText::FromName(AttributeName)));
+
+				return false;
+			}
+
 			const bool bRequireStringKeyAttribute = MaxNumUniqueValuesSource == EPCGMaxNumUniqueValuesSource::StringKeyValues;
 			const bool bTypeSupported = (!bRequireStringKeyAttribute && AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::Int)
 				|| AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey;

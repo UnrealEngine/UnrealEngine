@@ -64,9 +64,19 @@ void UPCGMeshSpawnerDataInterfaceBase::GetSupportedInputs(TArray<FShaderFunction
 		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
 
 	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("MeshSpawner_GetPrimitiveId"))
+		.AddReturnType(EShaderFundamentalType::Int) // ID in the analysis graph, used for culling cell lookups.
+		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
+
+	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("MeshSpawner_GetPrimitiveIndexFromPrimitiveId"))
 		.AddReturnType(EShaderFundamentalType::Uint) // Primitive index
 		.AddParam(EShaderFundamentalType::Int); // InPrimitiveId
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("MeshSpawner_GetPrimitiveIndexFromStringKey"))
+		.AddReturnType(EShaderFundamentalType::Uint) // Primitive index
+		.AddParam(EShaderFundamentalType::Int); // InStringKey
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("MeshSpawner_GetPrimitiveSelectionCDF"))
@@ -205,11 +215,29 @@ void UPCGMeshSpawnerDataInterfaceBase::GetHLSL(FString& OutHLSL, FString const& 
 		"	return {DataInterfaceName}_PrimitiveStringKeys[InPrimitiveIndex];\n"
 		"}\n"
 		"\n"
+		"int MeshSpawner_GetPrimitiveId_{DataInterfaceName}(uint InPrimitiveIndex)\n"
+		"{\n"
+		"	return {DataInterfaceName}_PrimitiveIds[InPrimitiveIndex];\n"
+		"}\n"
+		"\n"
 		"uint MeshSpawner_GetPrimitiveIndexFromPrimitiveId_{DataInterfaceName}(int InPrimitiveId)\n"
 		"{\n"
 		"	for (uint Index = 0; Index < {DataInterfaceName}_NumPrimitives; ++Index)\n"
 		"	{\n"
 		"		if ({DataInterfaceName}_PrimitiveIds[Index] == InPrimitiveId)\n"
+		"		{\n"
+		"			return Index;\n"
+		"		}\n"
+		"	}\n"
+		"	\n"
+		"	return (uint)-1;\n"
+		"}\n"
+		"\n"
+		"uint MeshSpawner_GetPrimitiveIndexFromStringKey_{DataInterfaceName}(int InStringKey)\n"
+		"{\n"
+		"	for (uint Index = 0; Index < {DataInterfaceName}_NumPrimitives; ++Index)\n"
+		"	{\n"
+		"		if ({DataInterfaceName}_PrimitiveStringKeys[Index] == InStringKey)\n"
 		"		{\n"
 		"			return Index;\n"
 		"		}\n"
@@ -343,16 +371,11 @@ int32 UPCGMeshSpawnerDataProviderBase::ResolveAttributeId(UPCGDataBinding* InBin
 	return INDEX_NONE;
 }
 
-void UPCGMeshSpawnerDataProviderBase::ResolveSelectorAttributeId(FPCGContext* InContext, UPCGDataBinding* InBinding, FName InSelectorName, bool bAllowIntegerSelector)
+void UPCGMeshSpawnerDataProviderBase::ResolveSelectorAttributeId(FPCGContext* InContext, UPCGDataBinding* InBinding, FName InSelectorName,
+	TConstArrayView<EPCGKernelAttributeType> InAcceptedTypes)
 {
-	TArray<EPCGKernelAttributeType, TInlineAllocator<2>> AcceptedTypes = { EPCGKernelAttributeType::StringKey };
-	if (bAllowIntegerSelector)
-	{
-		AcceptedTypes.Add(EPCGKernelAttributeType::Int);
-	}
-
 	bool bAnyPointsPresent = false;
-	SelectorAttributeId = ResolveAttributeId(InBinding, InSelectorName, AcceptedTypes, bAnyPointsPresent);
+	SelectorAttributeId = ResolveAttributeId(InBinding, InSelectorName, InAcceptedTypes, bAnyPointsPresent);
 
 	if (SelectorAttributeId == INDEX_NONE && bAnyPointsPresent)
 	{

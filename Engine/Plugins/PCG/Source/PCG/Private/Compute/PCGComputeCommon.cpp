@@ -59,6 +59,36 @@ namespace PCGComputeHelpers
 		0.5f,
 		TEXT("Expected occupied culling cells per XY column, per mesh value (fractional: most columns are typically empty). Sizes the culling cell hash table. Increase if the hash table load factor error fires."));
 
+	bool GetCPUData(const UPCGDataBinding* InBinding, const UPCGData* InData, const UPCGData*& OutCPUData)
+	{
+		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InData))
+		{
+			TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
+			const UPCGProxyForGPUData::FReadbackResult Result = Proxy->GetCPUData(ContextHandle ? ContextHandle->GetContext() : nullptr);
+			OutCPUData = Result.TaggedData.Data;
+			return Result.bComplete;
+		}
+
+		OutCPUData = InData;
+		return true;
+	}
+
+	int32 RemapInputStringKey(const UPCGDataBinding* InBinding, const UPCGData* InData, int32 InSourceStringKey)
+	{
+		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InData))
+		{
+			if (TSharedPtr<const FPCGProxyForGPUDataCollection> GPUInfo = Proxy->GetGPUInfo())
+			{
+				if (const int32* GraphStringKey = InBinding->GetSourceBufferToGraphStringKey().Find({ GPUInfo->GetBuffer(), InSourceStringKey }))
+				{
+					return *GraphStringKey;
+				}
+			}
+		}
+
+		return InSourceStringKey;
+	}
+
 	bool ShouldUseHashedCullingCells(const UPCGDataBinding* InBinding, int32 InCullingCellExtent)
 	{
 		check(InBinding);

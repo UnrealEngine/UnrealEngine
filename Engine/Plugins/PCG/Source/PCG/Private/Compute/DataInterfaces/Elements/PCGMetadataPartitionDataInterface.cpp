@@ -6,7 +6,6 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
-#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
 #include "Elements/Metadata/PCGMetadataPartitionKernel.h"
 
@@ -112,8 +111,9 @@ bool UPCGMetaDataPartitionDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 
 	for (int32 AnalysisDataIndex : AnalysisDataIndices)
 	{
-		// Readback analysis data - poll until readback complete (return true).
-		if (!InBinding->ReadbackInputDataToCPU(AnalysisDataIndex))
+		// Keep the proxy: count-table row indices still belong to its source string table.
+		const UPCGData* CPUData = nullptr;
+		if (!PCGComputeHelpers::GetCPUData(InBinding, InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data, CPUData))
 		{
 			bAllReadBack = false;
 		}
@@ -153,7 +153,6 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	}
 
 	UniqueStringKeyValuesPerInputData.SetNum(AnalysisDataIndices.Num());
-	MaxAttributeValuePerInputData.SetNumZeroed(AnalysisDataIndices.Num());
 
 	for (int InputDataIndex = 0; InputDataIndex < AnalysisDataIndices.Num(); ++InputDataIndex)
 	{
@@ -164,7 +163,14 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			continue;
 		}
 
-		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data);
+		const UPCGData* AnalysisData = InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data;
+		const UPCGData* CPUData = nullptr;
+		if (!ensure(PCGComputeHelpers::GetCPUData(InBinding, AnalysisData, CPUData)))
+		{
+			return false;
+		}
+
+		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(CPUData);
 		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 
 		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName) : nullptr;
@@ -186,8 +192,6 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 					const int32 AttributeValue = static_cast<int32>(MetadataKey);
 
 					UniqueStringKeyValuesPerInputData[InputDataIndex].Add(AttributeValue);
-
-					MaxAttributeValuePerInputData[InputDataIndex] = FMath::Max(MaxAttributeValuePerInputData[InputDataIndex], AttributeValue);
 				}
 			}
 
@@ -196,17 +200,16 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			{
 				return static_cast<uint32>(FirstOccurrenceAttribute->GetValueFromItemKey(Left)) > static_cast<uint32>(FirstOccurrenceAttribute->GetValueFromItemKey(Right));
 			});
+
+			// Sort in the analysis table's row space before translating keys for the partition shader.
+			for (int32& StringKey : UniqueStringKeyValuesPerInputData[InputDataIndex])
+			{
+				StringKey = PCGComputeHelpers::RemapInputStringKey(InBinding, AnalysisData, StringKey);
+			}
 		}
 		else
 		{
-			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
-			{
-				UE_LOGF(LogPCG, Error, "Data was not read back.");
-			}
-			else
-			{
-				UE_LOGF(LogPCG, Error, "Analysis results attributes missing from read back data.");
-			}
+			UE_LOGF(LogPCG, Error, "Analysis results attributes missing from read back data.");
 
 			return true;
 		}
@@ -234,14 +237,13 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 FComputeDataProviderRenderProxy* UPCGMetaDataPartitionDataProvider::GetRenderProxy()
 {
-	return new FPCGMetaDataPartitionProviderProxy(PartitionAttributeId, NumInputData/*, MaxAttributeValuePerInputData*/, UniqueStringKeyValuesPerInputData);
+	return new FPCGMetaDataPartitionProviderProxy(PartitionAttributeId, NumInputData, UniqueStringKeyValuesPerInputData);
 }
 
 void UPCGMetaDataPartitionDataProvider::Reset()
 {
 	PartitionAttributeId = INDEX_NONE;
 	NumInputData = INDEX_NONE;
-	MaxAttributeValuePerInputData.Empty(MaxAttributeValuePerInputData.Num());
 	UniqueStringKeyValuesPerInputData.Empty(UniqueStringKeyValuesPerInputData.Num());
 	AnalysisDataIndices.Empty(AnalysisDataIndices.Num());
 

@@ -34,7 +34,8 @@ public:
 
 	bool UsesAttributeIdRemap() const { return !!ExternalBufferForReuse; }
 
-	bool UsesStringKeyRemap() const { return ExternalBufferMaxStringKeyValue != INDEX_NONE; }
+	/** Whether any string key needs translation. Requires completed PrepareData_GameThread(). */
+	bool UsesStringKeyRemap() const { return !BufferToGraphStringKey.IsEmpty(); }
 
 	bool IsUploadingFromCPU() const { return !ExternalBufferForReuse; }
 

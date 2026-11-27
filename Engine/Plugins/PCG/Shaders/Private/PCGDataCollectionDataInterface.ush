@@ -40,6 +40,8 @@ StructuredBuffer<int> {DataInterfaceName}_BufferToGraphStringKey;
 
 int {DataInterfaceName}_NumRemappedStringKeys;
 
+uint4 {DataInterfaceName}_StringKeyAttributeMask;
+
 struct FPCGAttributeHeader_{DataInterfaceName}
 {
 	/** Absolute address of this attribute's first data element in the buffer. */
@@ -129,12 +131,39 @@ uint GetNumElements_{NameSuffix}_{DataInterfaceName}()
 
 // #################### INTERNAL HELPERS ##########################
 
+int RemapStringKeyInternal_{DataInterfaceName}(int StringKey)
+{
+	[branch]
+	if (StringKey >= 0 && StringKey < {DataInterfaceName}_NumRemappedStringKeys)
+	{
+		return {DataInterfaceName}_BufferToGraphStringKey[StringKey];
+	}
+	else
+	{
+		return StringKey;
+	}
+}
+
 // Begin section which will have {NameSuffix} and {BufferSuffix} injected for both SRV and UAV use.
 {{BeginDuplicateForSRVUAV}}
 
 uint LoadBufferInternal_{NameSuffix}_{DataInterfaceName}(uint InAddress)
 {
 	return {DataInterfaceName}_DataCollectionBuffer{BufferSuffix}.Load(InAddress);
+}
+
+uint LoadAttributeWordInternal_{NameSuffix}_{DataInterfaceName}(uint InAddress, uint InAttributeId)
+{
+	uint Value = LoadBufferInternal_{NameSuffix}_{DataInterfaceName}(InAddress);
+#if PCG_COPY_REMAP_STRING_KEYS
+	// Only string/name attributes use this LUT; ordinary integers may contain the same bits.
+	if (({DataInterfaceName}_StringKeyAttributeMask[InAttributeId / 32] & (1u << (InAttributeId % 32))) != 0)
+	{
+		Value = asuint(RemapStringKeyInternal_{DataInterfaceName}(asint(Value)));
+	}
+#endif
+
+	return Value;
 }
 
 {{EndDuplicateForSRVUAV}}
@@ -340,18 +369,7 @@ float4x4 GetTransform_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint In
 
 int GetStringKey_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	// String keys are represented as ints.
-	const int StringKey = GetInt_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-
-	[branch]
-	if (StringKey >= 0 && StringKey < {DataInterfaceName}_NumRemappedStringKeys)
-	{
-		return {DataInterfaceName}_BufferToGraphStringKey[StringKey];
-	}
-	else
-	{
-		return StringKey;
-	}
+	return RemapStringKeyInternal_{DataInterfaceName}(GetInt_{NameSuffix}_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId));
 }
 
 int GetName_{NameSuffix}_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)

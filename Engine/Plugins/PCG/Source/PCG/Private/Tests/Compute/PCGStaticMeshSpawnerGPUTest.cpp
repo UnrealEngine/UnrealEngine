@@ -30,6 +30,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ScopedCVar.h"
 #include "InstanceDataSceneProxy.h"
 #include "PrimitiveSceneProxy.h"
 #include "RenderTransform.h"
@@ -57,6 +58,7 @@ namespace PCGStaticMeshSpawnerGPUTest
 
 		FPCGMetadataTypesConstantStruct& Attr = Settings->AttributeTypes;
 		if constexpr (std::is_same_v<T, int32>)                { Attr.Type = EPCGMetadataTypes::Integer32;      Attr.Int32Value = Value; }
+		else if constexpr (std::is_same_v<T, FString>)         { Attr.Type = EPCGMetadataTypes::String;         Attr.StringValue = Value; }
 		else if constexpr (std::is_same_v<T, float>)           { Attr.Type = EPCGMetadataTypes::Float;          Attr.FloatValue = Value; }
 		else if constexpr (std::is_same_v<T, FVector4>)        { Attr.Type = EPCGMetadataTypes::Vector4;        Attr.Vector4Value = Value; }
 		else if constexpr (std::is_same_v<T, FSoftObjectPath>) { Attr.Type = EPCGMetadataTypes::SoftObjectPath; Attr.SoftObjectPathValue = Value; }
@@ -119,30 +121,24 @@ namespace PCGStaticMeshSpawnerGPUTest
 			Accessor->GetRange<FString>(OutValues, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible));
 	}
 
-	/** Scoped integer cvar override, restored on destruction. Console priority so a value set manually in the session cannot silently win over the test. */
+	/** Uses the engine's temporary override so both value and priority are restored, and reports overrides blocked by console priority. */
 	struct FScopedCVarInt
 	{
-		FScopedCVarInt(const TCHAR* InName, int32 InValue)
+		FScopedCVarInt(FAutomationTestBase& Test, const TCHAR* InName, int32 InValue)
+			: Override(InName, InValue)
 		{
-			CVar = IConsoleManager::Get().FindConsoleVariable(InName);
-			if (ensureMsgf(CVar, TEXT("Console variable %s not found, test would silently run in the default mode."), InName))
+			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(InName);
+			if (CVar == nullptr)
 			{
-				// String round-trip restores float cvars exactly (GetInt would truncate).
-				RestoreValue = CVar->GetString();
-				CVar->Set(InValue, ECVF_SetByConsole);
+				Test.AddError(FString::Printf(TEXT("Console variable %s not found."), InName));
+				return;
 			}
+
+			Test.TestEqual(FString::Printf(TEXT("%s test override took effect (check for a higher-priority console override)"), InName),
+				CVar->GetFloat(), static_cast<float>(InValue));
 		}
 
-		~FScopedCVarInt()
-		{
-			if (CVar)
-			{
-				CVar->Set(*RestoreValue, ECVF_SetByConsole);
-			}
-		}
-
-		IConsoleVariable* CVar = nullptr;
-		FString RestoreValue;
+		FScopedCVar<int32> Override;
 	};
 
 	/** Enables culling cells on the spawner. The properties are edit-only, so set them through reflection. */
@@ -483,15 +479,27 @@ bool FPCGStaticMeshSpawnerGPUPartialSpawningTest::RunTest(const FString& Paramet
  * GPU path consumes but the CPU mesh selector does not, so a CPU run selects nothing. The GPU output is validated
  * against the expected per-row meshes directly.
  */
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+IMPLEMENT_CUSTOM_COMPLEX_AUTOMATION_TEST(
 	FPCGStaticMeshSpawnerGPUPrimitiveDataTest,
 	FPCGTestBaseClass,
 	"Plugins.PCG.Compute.StaticMeshSpawner.PrimitiveData",
 	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
 
+void FPCGStaticMeshSpawnerGPUPrimitiveDataTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+	OutTestCommands = { TEXT("DistinctAttributeNames"), TEXT("SharedAttributeName"), TEXT("RejectStringSelector") };
+	OutBeautifiedNames = OutTestCommands;
+}
+
 bool FPCGStaticMeshSpawnerGPUPrimitiveDataTest::RunTest(const FString& Parameters)
 {
 	using namespace PCGStaticMeshSpawnerGPUTest;
+
+	const bool bRejectStringSelector = Parameters == TEXT("RejectStringSelector");
+
+	// The points' integer index may share its name with the primitive table's mesh-path attribute.
+	const FName IndexAttributeName = Parameters == TEXT("SharedAttributeName") ? FName("Mesh") : FName("PrimitiveIndex");
+	FScopedCVarInt ComponentlessScope(*this, TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
 
 	// Row r holds mesh MeshPaths[r]; the input point with PrimitiveIndex=r must resolve to it.
 	const TArray<FString> MeshPaths = { CubePath, CylinderPath, PlanePath };
@@ -515,21 +523,24 @@ bool FPCGStaticMeshSpawnerGPUPrimitiveDataTest::RunTest(const FString& Parameter
 	UPCGNode* ConvertNode = Runner.Graph->AddNodeOfType<UPCGConvertToAttributeSetSettings>(ConvertSettings);
 	Runner.Graph->AddEdge(TableMergeNode, PCGPinConstants::DefaultOutputLabel, ConvertNode, PCGPinConstants::DefaultInputLabel);
 
-	// Build the input points: one point per row index carrying a 'PrimitiveIndex' integer.
+	// Build the input points: one point per row index carrying the integer selector attribute.
 	UPCGMergeSettings* PointsMergeSettings = nullptr;
 	UPCGNode* PointsMergeNode = Runner.Graph->AddNodeOfType<UPCGMergeSettings>(PointsMergeSettings);
 	for (int32 Index = 0; Index < MeshPaths.Num(); ++Index)
 	{
 		const FTransform Transform(FVector(Index * 200.0, 200.0, 0.0));
 		UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, MakeArrayView(&Transform, 1));
-		UPCGNode* AttrNode = AddConstantPointAttribute(Runner.Graph, PointsNode, FName(TEXT("PrimitiveIndex")), static_cast<int32>(Index));
+		// Empty strings have key zero, so the pre-fix failure stays within the primitive table bounds.
+		UPCGNode* AttrNode = bRejectStringSelector
+			? AddConstantPointAttribute(Runner.Graph, PointsNode, IndexAttributeName, FString())
+			: AddConstantPointAttribute(Runner.Graph, PointsNode, IndexAttributeName, static_cast<int32>(Index));
 		Runner.Graph->AddEdge(AttrNode, PCGPinConstants::DefaultOutputLabel, PointsMergeNode, PCGPinConstants::DefaultInputLabel);
 	}
 
 	UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
 	UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
 	FPCGMeshSelectorPrimitiveDataStruct& Selector = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorPrimitiveDataStruct>();
-	Selector.PrimitiveIndexAttribute = FName(TEXT("PrimitiveIndex"));
+	Selector.PrimitiveIndexAttribute = IndexAttributeName;
 	Selector.MeshAttribute = FName(TEXT("Mesh"));
 	SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
 	SpawnerSettings->bApplyMeshBoundsToPoints = false;
@@ -548,13 +559,33 @@ bool FPCGStaticMeshSpawnerGPUPrimitiveDataTest::RunTest(const FString& Parameter
 	Runner.Graph->AddEdge(SpawnerNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
+	if (bRejectStringSelector)
+	{
+		AddExpectedError(TEXT("Primitive Data selector attribute 'PrimitiveIndex' must contain integer table-row indices."), EAutomationExpectedErrorFlags::Contains, 1);
+		// The spawning provider independently rejects the selector's unsupported type.
+		AddExpectedError(TEXT("Mesh selector attribute 'PrimitiveIndex' not found."), EAutomationExpectedErrorFlags::Contains, 1);
+		if (!Runner.Execute({ .Test = this, .bReadbackGPUData = false }, OutNodeData))
+		{
+			return false;
+		}
+
+		return TestTrue(TEXT("Invalid selector does not spawn instances"), CountSpawnedInstancesByMesh(Runner.TestWorld).IsEmpty());
+	}
+
 	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
 
+	// Count-table errors can lose instances even when the SelectedMesh output is correct.
+	const TMap<FString, int32> Census = CountSpawnedInstancesByMesh(Runner.TestWorld);
+	for (const FString& MeshPath : MeshPaths)
+	{
+		TestEqual(*FString::Printf(TEXT("One instance of %s"), *MeshPath), Census.FindRef(MeshPath), 1);
+	}
+
 	// GPU output is the ground truth here: each input point resolves its row's mesh.
-	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [this, &MeshPaths, IndexAttributeName](const FPCGTaggedData& TaggedData)
 	{
 		TArray<FString> Actual;
 		if (!ReadSelectedMeshPaths(this, TaggedData.Data, Actual))
@@ -562,18 +593,40 @@ bool FPCGStaticMeshSpawnerGPUPrimitiveDataTest::RunTest(const FString& Parameter
 			return false;
 		}
 
-		TArray<FString> Expected = MeshPaths;
-		Actual.Sort();
-		Expected.Sort();
-		if (!TestEqual(TEXT("SelectedMesh count"), Actual.Num(), Expected.Num()))
+		if (!TestEqual(TEXT("SelectedMesh count"), Actual.Num(), MeshPaths.Num()))
+		{
+			return false;
+		}
+
+		// Match each mesh to its point's primitive-table row, independent of output point order.
+		const FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(IndexAttributeName);
+		const TUniquePtr<const IPCGAttributeAccessor> IndexAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(TaggedData.Data, Selector);
+		const TUniquePtr<const IPCGAttributeAccessorKeys> IndexKeys = PCGAttributeAccessorHelpers::CreateConstKeys(TaggedData.Data, Selector);
+		TestTrue(TEXT("Primitive index accessor and keys are valid"), IndexAccessor.IsValid() && IndexKeys.IsValid());
+		if (IndexAccessor == nullptr || IndexKeys == nullptr)
+		{
+			return false;
+		}
+
+		TArray<int32> PrimitiveIndices;
+		PrimitiveIndices.SetNum(IndexKeys->GetNum());
+		if (!TestEqual(TEXT("Primitive index count"), PrimitiveIndices.Num(), Actual.Num())
+			|| !TestTrue(TEXT("Read primitive indices"), IndexAccessor->GetRange<int32>(PrimitiveIndices, 0, *IndexKeys)))
 		{
 			return false;
 		}
 
 		bool bPassed = true;
-		for (int32 Index = 0; Index < Expected.Num(); ++Index)
+		for (int32 Index = 0; Index < Actual.Num(); ++Index)
 		{
-			bPassed &= TestEqual(*FString::Printf(TEXT("SelectedMesh[%d] (sorted)"), Index), Actual[Index], Expected[Index]);
+			const int32 PrimitiveIndex = PrimitiveIndices[Index];
+			if (!TestTrue(TEXT("Primitive table row is valid"), MeshPaths.IsValidIndex(PrimitiveIndex)))
+			{
+				bPassed = false;
+				continue;
+			}
+
+			bPassed &= TestEqual(*FString::Printf(TEXT("SelectedMesh[%d] matches primitive row %d"), Index, PrimitiveIndex), Actual[Index], MeshPaths[PrimitiveIndex]);
 		}
 		return bPassed;
 	});
@@ -735,10 +788,10 @@ bool FPCGStaticMeshSpawnerGPUCullingCellsByAttributeTest::RunTest(const FString&
 
 	auto RunWithStorageMode = [&](int32 InStorageMode, TMap<FString, int32>& OutCensus, TArray<FString>& OutSelectedPaths) -> bool
 	{
-		FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), InStorageMode);
+		FScopedCVarInt StorageScope(*this, TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), InStorageMode);
 
 		// The census counts PISM components, so force the component-based factory (project config may enable the componentless FastGeo path).
-		FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+		FScopedCVarInt ComponentlessScope(*this, TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
 
 		FPCGGPUGraphTestRunner Runner;
 
@@ -870,10 +923,10 @@ bool FPCGStaticMeshSpawnerGPUCullingCellsPrimitiveDataTest::RunTest(const FStrin
 
 	auto RunWithStorageMode = [&](int32 InStorageMode, TMap<FString, int32>& OutCensus, TArray<FString>& OutSelectedPaths) -> bool
 	{
-		FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), InStorageMode);
+		FScopedCVarInt StorageScope(*this, TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), InStorageMode);
 
 		// The census counts PISM components, so force the component-based factory (project config may enable the componentless FastGeo path).
-		FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+		FScopedCVarInt ComponentlessScope(*this, TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
 
 		FPCGGPUGraphTestRunner Runner;
 
@@ -1086,11 +1139,11 @@ bool FPCGStaticMeshSpawnerGPUCullingCellsSaturationTest::RunTest(const FString& 
 
 	constexpr int32 ExpectedHashTableSize = 6 * 6 * 1 * 1 * 2; // XY cells x cells-per-column x values x 1/loadfactor = 72
 
-	FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), /*Force hashed*/2);
-	FScopedCVarInt CellsPerColumnScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn"), 1);
+	FScopedCVarInt StorageScope(*this, TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), /*Force hashed*/2);
+	FScopedCVarInt CellsPerColumnScope(*this, TEXT("pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn"), 1);
 
 	// The census counts PISM components, so force the component-based factory (project config may enable the componentless FastGeo path).
-	FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+	FScopedCVarInt ComponentlessScope(*this, TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
 
 	// The saturation validation error must fire exactly once (the test fails if it does not occur).
 	AddExpectedError(TEXT("Culling cell hash table saturated"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/1);
@@ -1116,11 +1169,11 @@ bool FPCGStaticMeshSpawnerGPUCullingCellsLoadFactorTest::RunTest(const FString& 
 
 	constexpr int32 NumPoints = 6 * 5 * 2; // 60 occupied slots of 72 = 83% load factor
 
-	FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), /*Force hashed*/2);
-	FScopedCVarInt CellsPerColumnScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn"), 1);
+	FScopedCVarInt StorageScope(*this, TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), /*Force hashed*/2);
+	FScopedCVarInt CellsPerColumnScope(*this, TEXT("pcg.RuntimeGeneration.ISM.CullingCellsExpectedCellsPerColumn"), 1);
 
 	// The census counts PISM components, so force the component-based factory (project config may enable the componentless FastGeo path).
-	FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+	FScopedCVarInt ComponentlessScope(*this, TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
 
 	// The unsafe load factor validation error must fire exactly once (the test fails if it does not occur).
 	AddExpectedError(TEXT("reached an unsafe load factor"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/1);
@@ -1159,12 +1212,12 @@ bool FPCGStaticMeshSpawnerGPUScaleRangesTest::RunTest(const FString& Parameters)
 		{ TEXT("RotatedMirrored"), { FVector(-0.5, 2.0, 4.0) }, FVector2f(0.5f - 4.0f * ScaleEpsilon, 4.0f + 4.0f * ScaleEpsilon), FRotator(17.0, 43.0, 11.0), 0.002f }
 	};
 	const TArray<TStrongObjectPtr<UStaticMesh>> KeepMeshesResident = PreloadAndCompileMeshes({ CubePath });
-	FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+	FScopedCVarInt ComponentlessScope(*this, TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
 	bool bPassed = true;
 
 	for (int32 StorageMode : { 1, 2 })
 	{
-		FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), StorageMode);
+		FScopedCVarInt StorageScope(*this, TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), StorageMode);
 		FPCGGPUGraphTestRunner Runner;
 		TArray<FTransform> Transforms;
 		for (int32 CaseIndex = 0; CaseIndex < Cases.Num(); ++CaseIndex)
@@ -1272,6 +1325,119 @@ bool FPCGStaticMeshSpawnerGPUScaleRangesTest::RunTest(const FString& Parameters)
 	}
 
 	return bPassed;
+}
+
+// Separate GPU producers retain different string-table orders. Joining the spawning branches groups their analysis
+// kernels, which must count remapped mesh keys while reusing both producer buffers.
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGStaticMeshSpawnerRemappedStringKeysTest, FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StaticMeshSpawner.RemappedStringKeys", PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGStaticMeshSpawnerRemappedStringKeysTest::RunTest(const FString& Parameters)
+{
+	using namespace PCGStaticMeshSpawnerGPUTest;
+	const TArray<TStrongObjectPtr<UStaticMesh>> ResidentMeshes = PreloadAndCompileMeshes({ CubePath, CylinderPath });
+
+	// The census inspects PISM components; FastGeo does not create those components.
+	FScopedCVarInt ComponentlessScope(*this, TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+
+	for (int32 StorageMode : { 0, 1, 2 })
+	{
+		// Cover unculled, dense and hashed spawning with the same remapped inputs.
+		FScopedCVarInt StorageScope(*this, TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), StorageMode);
+		FPCGGPUGraphTestRunner Runner;
+		TArray<UPCGNode*> Spawners;
+		TArray<UPCGNode*> Captures;
+		for (int32 Branch = 0; Branch < 2; ++Branch)
+		{
+			UPCGNode* Unused = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName("Unused"), Branch == 0 ? CylinderPath : CubePath);
+			UPCGAddAttributeSettings* PathSettings = nullptr;
+			UPCGNode* Path = Runner.Graph->AddNodeOfType<UPCGAddAttributeSettings>(PathSettings);
+			PathSettings->AttributeTypes.Type = EPCGMetadataTypes::String;
+			PathSettings->AttributeTypes.StringValue = Branch == 0 ? CubePath : CylinderPath;
+			PathSettings->OutputTarget.SetAttributeName(FName("MeshPath"));
+			Runner.Graph->AddEdge(Unused, PCGPinConstants::DefaultOutputLabel, Path, PCGPinConstants::DefaultInputLabel);
+
+			UPCGCustomHLSLSettings* GeneratorSettings = nullptr;
+			UPCGNode* Generator = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(GeneratorSettings);
+			GeneratorSettings->SetKernelType(EPCGKernelType::PointGenerator);
+			GeneratorSettings->NumElements = Branch == 0 ? 2 : 3;
+			GeneratorSettings->InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param);
+			GeneratorSettings->SetSourceText(TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'MeshPath', In_GetStringKey(0, 0, 'MeshPath'));\n"
+				"Out_SetPosition(Out_DataIndex, ElementIndex, float3(ElementIndex * 300, 0, 0));"));
+			Runner.Graph->AddEdge(Path, PCGPinConstants::DefaultOutputLabel, Generator, PCGPinConstants::DefaultInputLabel);
+
+			UPCGGatherSettings* InputSettings = nullptr;
+			UPCGNode* Input = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(InputSettings);
+			Runner.Graph->AddEdge(Generator, PCGPinConstants::DefaultOutputLabel, Input, PCGPinConstants::DefaultInputLabel);
+			UPCGStaticMeshSpawnerSettings* Settings = nullptr;
+			UPCGNode* Spawner = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(Settings);
+			Settings->SetMeshSelector<FPCGMeshSelectorByAttributeStruct>().MeshAttribute.SetAttributeName(FName("MeshPath"));
+			Settings->OutAttributeName = SelectedMeshAttribute;
+			Settings->bApplyMeshBoundsToPoints = false;
+			Settings->bSynchronousLoad = true;
+			Settings->SetExecuteOnGPU(true);
+
+			if (StorageMode != 0)
+			{
+				EnableCullingCells(Settings, 256);
+			}
+
+			Runner.Graph->AddEdge(Input, PCGPinConstants::DefaultOutputLabel, Spawner, PCGPinConstants::DefaultInputLabel);
+			Spawners.Add(Spawner);
+			UPCGGatherSettings* CaptureSettings = nullptr;
+			UPCGNode* Capture = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(CaptureSettings);
+			Runner.Graph->AddEdge(Spawner, PCGPinConstants::DefaultOutputLabel, Capture, PCGPinConstants::DefaultInputLabel);
+			Captures.Add(Capture);
+		}
+
+		UPCGCustomHLSLSettings* JoinSettings = nullptr;
+		UPCGNode* Join = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(JoinSettings);
+		JoinSettings->SetKernelType(EPCGKernelType::PointProcessor);
+		JoinSettings->InputPins.Emplace(FName("Other"), EPCGDataType::Point);
+		JoinSettings->SetSourceText(TEXT("Out_SetDensity(Out_DataIndex, ElementIndex, Other_GetDensity(0, 0));"));
+		Join->UpdateAfterSettingsChangeDuringCreation();
+		Runner.Graph->AddEdge(Spawners[0], PCGPinConstants::DefaultOutputLabel, Join, PCGPinConstants::DefaultInputLabel);
+		Runner.Graph->AddEdge(Spawners[1], PCGPinConstants::DefaultOutputLabel, Join, FName("Other"));
+		UPCGGatherSettings* OutputSettings = nullptr;
+		UPCGNode* Output = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(OutputSettings);
+		Runner.Graph->AddEdge(Join, PCGPinConstants::DefaultOutputLabel, Output, PCGPinConstants::DefaultInputLabel);
+
+		TArray<FPCGDataCollection> Results;
+		if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = Captures }, Results))
+		{
+			return false;
+		}
+
+		const TMap<FString, int32> Census = CountSpawnedInstancesByMesh(Runner.TestWorld);
+		TestEqual(TEXT("Cube instance count"), Census.FindRef(CubePath), 2);
+		TestEqual(TEXT("Cylinder instance count"), Census.FindRef(CylinderPath), 3);
+		if (!TestEqual(TEXT("Both branches captured"), Results.Num(), 2))
+		{
+			return false;
+		}
+
+		for (int32 Branch = 0; Branch < 2; ++Branch)
+		{
+			if (!TestEqual(TEXT("One output per spawner"), Results[Branch].TaggedData.Num(), 1))
+			{
+				return false;
+			}
+
+			TArray<FString> SelectedPaths;
+			if (!ReadSelectedMeshPaths(this, Results[Branch].TaggedData[0].Data, SelectedPaths))
+			{
+				return false;
+			}
+
+			TestEqual(TEXT("Selected mesh count"), SelectedPaths.Num(), Branch == 0 ? 2 : 3);
+			for (const FString& SelectedPath : SelectedPaths)
+			{
+				TestEqual(TEXT("Correct mesh selected"), SelectedPath, Branch == 0 ? CubePath : CylinderPath);
+			}
+		}
+	}
+
+	return !HasAnyErrors();
 }
 
 #endif // WITH_EDITOR

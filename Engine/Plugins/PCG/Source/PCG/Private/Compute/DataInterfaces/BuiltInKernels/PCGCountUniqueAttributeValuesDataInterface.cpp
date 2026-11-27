@@ -20,6 +20,10 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetSupportedInputs(TArray<FSha
 	const FString Prefix(GetShaderFunctionPrefix());
 
 	OutFunctions.AddDefaulted_GetRef()
+		.SetName(Prefix + TEXT("_IsStringKeyAttribute"))
+		.AddReturnType(EShaderFundamentalType::Bool);
+
+	OutFunctions.AddDefaulted_GetRef()
 		.SetName(Prefix + TEXT("_GetAttributeToCountId"))
 		.AddReturnType(EShaderFundamentalType::Int);
 
@@ -55,10 +59,16 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetHLSL(FString& OutHLSL, FStr
 
 	OutHLSL += FString::Format(TEXT(
 		"int {DataInterfaceName}_AttributeToCountId;\n"
+		"uint {DataInterfaceName}_AttributeIsStringKey;\n"
 		"int {DataInterfaceName}_OutputValueAttributeId;\n"
 		"int {DataInterfaceName}_OutputCountAttributeId;\n"
 		"int {DataInterfaceName}_OutputFirstOccurrenceAttributeId;\n"
 		"uint {DataInterfaceName}_EmitPerDataCounts;\n"
+		"\n"
+		"bool {Prefix}_IsStringKeyAttribute_{DataInterfaceName}()\n"
+		"{\n"
+		"	return {DataInterfaceName}_AttributeIsStringKey != 0;\n"
+		"}\n"
 		"\n"
 		"int {Prefix}_GetAttributeToCountId_{DataInterfaceName}()\n"
 		"{\n"
@@ -130,10 +140,23 @@ bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UP
 		}
 	}
 
-	AttributeToCountId = InBinding->GetAttributeId(AttributeToCountName, EPCGKernelAttributeType::StringKey);
-	if (AttributeToCountId == INDEX_NONE)
+	AttributeToCountId = INDEX_NONE;
+	bAttributeIsStringKey = false;
+
+	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+	if (ensure(InputDesc) && !InputDesc->GetDataDescriptions().IsEmpty())
 	{
-		AttributeToCountId = InBinding->GetAttributeId(AttributeToCountName, EPCGKernelAttributeType::Int);
+		// Validation guarantees one type across this pin's data. Other graph inputs may use the same name with a different type.
+		const FPCGKernelAttributeDesc* AttributeDesc = InputDesc->GetDataDescriptions()[0].GetAttributeDescriptions().FindByPredicate([this](const FPCGKernelAttributeDesc& Desc)
+		{
+			return Desc.GetAttributeKey().GetIdentifier() == FPCGAttributeIdentifier(AttributeToCountName);
+		});
+
+		if (ensure(AttributeDesc))
+		{
+			AttributeToCountId = AttributeDesc->GetAttributeId();
+			bAttributeIsStringKey = AttributeDesc->GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey;
+		}
 	}
 
 	return true;
@@ -144,6 +167,7 @@ FComputeDataProviderRenderProxy* UPCGCountUniqueAttributeValuesDataProvider::Get
 	FPCGAttributeAnalysisCommonDispatchData Data =
 	{
 		.AttributeToCountId = AttributeToCountId,
+		.bAttributeIsStringKey = bAttributeIsStringKey,
 		.OutputValueAttributeId = OutputValueAttributeId,
 		.OutputCountAttributeId = OutputCountAttributeId,
 		.OutputFirstOccurrenceAttributeId = OutputFirstOccurrenceAttributeId,
@@ -157,6 +181,7 @@ void UPCGCountUniqueAttributeValuesDataProvider::Reset()
 {
 	AttributeToCountName = NAME_None;
 	AttributeToCountId = INDEX_NONE;
+	bAttributeIsStringKey = false;
 	OutputValueAttributeId = INDEX_NONE;
 	OutputCountAttributeId = INDEX_NONE;
 	OutputFirstOccurrenceAttributeId = INDEX_NONE;

@@ -223,10 +223,13 @@ FString UPCGMeshSpawnerKernel::GetCookedSource(FPCGGPUCompilationContext& InOutC
 	FString SourceFile;
 	ensure(LoadShaderSourceFile(GetSourceFilePath(), EShaderPlatform::SP_PCD3D_SM5, &SourceFile, nullptr));
 
+	const UPCGMeshSpawnerSettingsBase* Settings = CastChecked<UPCGMeshSpawnerSettingsBase>(GetSettings());
+
 	TMap<FString, FStringFormatArg> Defines =
 	{
 		{ TEXT("ProduceOutputPoints"), GetProduceOutputPoints() ? 1 : 0 },
 		{ TEXT("HasCellHashTable"), GetHasCellHashTable() ? 1 : 0 },
+		{ TEXT("SelectByStringKey"), Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>() ? 1 : 0 },
 	};
 
 	return FString::Format(*SourceFile, Defines);

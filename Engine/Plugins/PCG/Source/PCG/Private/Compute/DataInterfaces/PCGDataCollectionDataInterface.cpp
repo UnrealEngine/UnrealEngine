@@ -23,6 +23,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "SystemTextures.h"
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
+#include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataCollectionDataInterface)
@@ -54,6 +55,12 @@ namespace PCGDataCollectionDataInterface
 			.SetName(MakeName(TEXT("LoadBufferInternal")))
 			.AddReturnType(EShaderFundamentalType::Uint)
 			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(MakeName(TEXT("LoadAttributeWordInternal")))
+			.AddReturnType(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint) // InAddress
+			.AddParam(EShaderFundamentalType::Uint); // InAttributeId
 
 		// Header Readers
 		OutFunctions.AddDefaulted_GetRef()
@@ -514,7 +521,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGDataCollectionDataInterfaceParameters, )
 	SHADER_PARAMETER(int32, FirstRemappedAttributeId)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, BufferToGraphStringKey)
 	SHADER_PARAMETER(int32, NumRemappedStringKeys)
+	SHADER_PARAMETER(FUintVector4, StringKeyAttributeMask)
 END_SHADER_PARAMETER_STRUCT()
+
+void UPCGDataCollectionDataInterface::GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const
+{
+	// Share one bit across all pins, avoiding a permutation for every combination of remapped inputs.
+	OutPermutationVector.AddPermutation(TEXT("PCG_COPY_REMAP_STRING_KEYS"), 2);
+}
 
 void UPCGDataCollectionDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
 {
@@ -743,6 +757,14 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const F
 			for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.GetAttributeDescriptions())
 			{
 				LargestAttributeIndex = FMath::Max(LargestAttributeIndex, PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttrDesc.GetAttributeId()));
+
+				if (bProducedByCPU && DataAdaptor && DataAdaptor->UsesStringKeyRemap()
+					&& (AttrDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey || AttrDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::Name))
+				{
+					const int32 AttributeId = AttrDesc.GetAttributeId();
+					check(AttributeId >= 0 && AttributeId < PCGDataCollectionPackingConstants::MAX_NUM_ATTRS);
+					StringKeyAttributeMask[AttributeId / 32] |= 1u << (AttributeId % 32);
+				}
 			}
 		}
 	}
@@ -776,6 +798,21 @@ bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValid
 	return true;
 }
 
+void FPCGDataCollectionDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
+{
+	if (StringKeyAttributeMask == FUintVector4(0, 0, 0, 0))
+	{
+		return;
+	}
+
+	const FString Name(TEXT("PCG_COPY_REMAP_STRING_KEYS"));
+	const uint32 PermutationBits = InOutPermutationData.PermutationVector.GetPermutationBits(Name, GetTypeHash(Name), 1);
+	for (int32 InvocationIndex = 0; InvocationIndex < InOutPermutationData.NumInvocations; ++InvocationIndex)
+	{
+		InOutPermutationData.PermutationIds[InvocationIndex] |= PermutationBits;
+	}
+}
+
 void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	check(BufferSRV);
@@ -794,6 +831,7 @@ void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const
 		Parameters.FirstRemappedAttributeId = FirstRemappedAttributeId;
 		Parameters.BufferToGraphStringKey = BufferToGraphStringKeySRV;
 		Parameters.NumRemappedStringKeys = NumRemappedStringKeys;
+		Parameters.StringKeyAttributeMask = StringKeyAttributeMask;
 	}
 }
 

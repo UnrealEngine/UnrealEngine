@@ -46,8 +46,6 @@ public:
 
 	int32 NumInputData = INDEX_NONE;
 
-	TArray<int32> MaxAttributeValuePerInputData;
-
 	TArray<TArray<int32>> UniqueStringKeyValuesPerInputData;
 
 	TArray<int32> AnalysisDataIndices;

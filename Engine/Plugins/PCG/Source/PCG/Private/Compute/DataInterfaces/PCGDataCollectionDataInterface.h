@@ -39,6 +39,7 @@ public:
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	void GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const override;
+	void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
 	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
@@ -122,6 +123,7 @@ public:
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
+	void GatherPermutations(FPermutationData& InOutPermutationData) const override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
@@ -170,6 +172,9 @@ protected:
 	FRDGBufferSRVRef BufferToGraphStringKeySRV = nullptr;
 
 	int32 NumRemappedStringKeys = INDEX_NONE;
+
+	/** Graph attribute IDs whose copied values need the source buffer string-key remap. */
+	FUintVector4 StringKeyAttributeMask = FUintVector4(0, 0, 0, 0);
 
 	int32 LargestAttributeIndex = INDEX_NONE;
 
