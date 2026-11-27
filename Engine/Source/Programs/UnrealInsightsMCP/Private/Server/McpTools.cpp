@@ -6,6 +6,7 @@
 #include "McpProgress.h"
 #include "McpProtocol.h"
 #include "MetricsDisplayInfo.h"
+#include "ParentWatch.h"
 #include "UnrealInsightsMCP.h"
 
 #include "Algo/BinarySearch.h"
@@ -3463,6 +3464,13 @@ FString TraceExportStream(const FInsightsTraceSession& Session,
 	// Child command line: positional trace path first, then the pre-validated flag tokens.
 	// argv presence selects one-shot CLI mode in the child, so it pays no MCP/server init.
 	FString Parms = FString::Printf(TEXT("\"%s\""), *Session.GetLoadedFilePath());
+	// The child ends its export once this process is gone. A crashed or killed server leaves it running otherwise, and
+	// on Linux it holds every descriptor it inherited, the daemon's single-instance lock among them, so no new daemon
+	// could start until the export ended. Before the flags: a quoted flag that ends in a backslash would take in what
+	// follows it on Windows, and the Mac launcher drops the arguments past its limit. A file path never ends in one.
+	// The start time tells this process from one that gets its pid once it exits (Windows).
+	Parms += FString::Printf(TEXT(" -mcp-parent=%u:%llu"), FPlatformProcess::GetCurrentProcessId(),
+		McpHost::FParentWatch::GetThisProcessStartTime());
 	for (const FString& Flag : CliFlags)
 	{
 		Parms += TEXT(" ");

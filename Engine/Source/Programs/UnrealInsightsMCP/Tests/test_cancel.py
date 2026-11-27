@@ -1,18 +1,18 @@
 """Request cancellation: notifications/cancelled for running and queued requests, string ids, the
-trace_export_stream child, cancels of another client, idle CPU and EOF. Needs UIMCP_TEST_MEMORY_TRACE (memory queries
-long enough to cancel). Through the proxy by default; pass --single-process to test the server started with no
-arguments, which checks how a cancel arrives there and leaves the growth, export and other-client cancels to the proxy
-run: once a cancel has arrived, it reaches a query or the export child through the same server code in both modes."""
+trace_export_stream child, cancels of another client, idle CPU and EOF; and, through the proxy, the export child of a
+killed daemon, which exits so that a new daemon starts. Needs UIMCP_TEST_MEMORY_TRACE (memory queries long enough to
+cancel). Through the proxy by default; pass --single-process to test the server started with no arguments, which checks
+how a cancel arrives there and leaves the growth, export and other-client cancels to the proxy run: once a cancel has
+arrived, it reaches a query or the export child through the same server code in both modes."""
 import json
 import os
 import sys
 import time
 
 from common import (EXE, IS_LINUX, IS_WINDOWS, MEMORY_TRACE, INIT, Proxy, check, cpu_seconds, daemon_log, env_for,
-                    fresh_state, has_failures,
-                    have_trace, info, json_lines, kill_server, need, need_daemon_state, parse_line, process_start_time,
-                    processes_with, raw_connection, report, require_exe, run_exe, same_id, section, skip, stop_daemons,
-                    tool_json, wait_until)
+                    fresh_state, has_failures, have_trace, info, is_running, json_lines, kill_at_exit, kill_server,
+                    need, need_daemon_state, parse_line, process_start_time, processes_with, raw_connection, report,
+                    require_exe, run_exe, same_id, section, skip, stop_daemons, tool_json, wait_until)
 
 require_exe()
 if not have_trace(MEMORY_TRACE):
@@ -334,6 +334,45 @@ t0 = time.monotonic()
 code = s.close(60)
 check(code == 0, f"exit code 0 after EOF ({time.monotonic() - t0:.2f} s)")
 stop_daemons(STATE)
+
+if not SINGLE_PROCESS:
+    section("K. a trace_export_stream child whose daemon is killed exits, and a new daemon starts")
+    # Killed while it exports, as a crash would end it. The child kept on to the end of its export, and on Linux it
+    # held the daemon's single-instance lock, which it inherits: every daemon started meanwhile exited, and the
+    # proxies failed their requests.
+    ORPHAN_STATE = fresh_state("cancel_orphan")
+    os.makedirs(ORPHAN_STATE, 0o700, exist_ok=True)
+    ORPHAN_ENV = dict(UNREAL_INSIGHTS_MCP_EAGER_TOOLS="1")
+    k = Proxy(env_for(ORPHAN_STATE, "cancel-orphan", grace=5, **ORPHAN_ENV))
+    need(k.rpc(1, "initialize", INIT, timeout=60), "the proxy answered initialize")
+    opened = tool_json(k.tool(2, "trace_open", {"file_path": MEMORY_TRACE}, timeout=600))
+    need(opened.get("status") == "ok", f"the trace opened ({str(opened)[:120]})")
+    daemon_pid = need_daemon_state(ORPHAN_STATE)["pid"]
+    daemon_started = process_start_time(daemon_pid)
+    # This export analyses the whole trace before it writes anything, so the child is killed before its first write.
+    k.call(3, "trace_export_stream", {"logger": "MemoryTimeline", "output_path": os.path.join(ORPHAN_STATE, "orphan.jsonl")})
+    wait_until(lambda: processes_with("-logger=MemoryTimeline", daemon_pid), 60, 0.1)
+    children = processes_with("-logger=MemoryTimeline", daemon_pid)
+    for pid in children:
+        # Also when a need() below ends the script: a child that outlived its daemon could hold the daemon's lock.
+        kill_at_exit(pid)
+    need(len(children) == 1, f"the export child runs ({children})")
+    child, child_started = children[0], process_start_time(children[0])
+    kill_server(daemon_pid, daemon_started)
+    killed = time.monotonic()
+    gone = wait_until(lambda: not is_running(child, child_started), 10, 0.1)
+    check(gone, f"the export child exited once its daemon was gone ({time.monotonic() - killed:.1f} s after the kill)")
+    k.close(10)
+    # With the child still running, as it would be without the fix: on Linux, the daemon this proxy starts exits.
+    k2 = Proxy(env_for(ORPHAN_STATE, "cancel-orphan-2", grace=3, **ORPHAN_ENV))
+    need(k2.rpc(1, "initialize", INIT, timeout=60), "a new proxy answered initialize")
+    info_msg = k2.tool(2, "server_info", {}, timeout=60)
+    check(info_msg is not None and "error" not in info_msg and not info_msg.get("result", {}).get("isError"),
+          f"a new daemon starts and answers ({str(info_msg)[:160]})")
+    if not gone:
+        kill_server(child, child_started)
+    k2.close(10)
+    stop_daemons(ORPHAN_STATE)
 
 if not cancel_sections and not has_failures():
     skip("no cancel check could run: the queries and the export of this trace end too soon to cancel")

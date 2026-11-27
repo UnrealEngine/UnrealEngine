@@ -93,6 +93,12 @@ struct FTraceExportOptions
 	// Individual -timeA / -timeB (and their -startTime/-endTime aliases) are ignored when this is set.
 	FString QueryFile;              // -queryFile=<path>
 
+	// The server that started this export (trace_export_stream), which reads its output: the export ends once that
+	// process is gone. Its pid, 0 = none, and its start time (FParentWatch::GetThisProcessStartTime). Not in the usage
+	// text: only the server passes it.
+	uint32 McpParentProcessId = 0;  // -mcp-parent=<pid>:<start time>
+	uint64 McpParentStartTime = 0;
+
 	//Which Analyzer are we going to instantiate and use for this session?
 	ETraceExportAnalyzerMode AnalyzerMode = ETraceExportAnalyzerMode::Json;
 

@@ -5,7 +5,11 @@
 #include "CsvTraceAnalyzer.h"
 #include "CpuEditableProvider.h"
 #include "CounterProvider.h"
+#include "ParentWatch.h"
 
+#include "HAL/Event.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/Thread.h"
 #include "Misc/CommandLine.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -37,6 +41,7 @@
 #include "Analyzers/MetadataAnalysis.h"    // FMetadataAnalysis
 #include "Analyzers/StringsAnalyzer.h"     // FStringsAnalyzer
 
+#include <atomic>
 #include <stdio.h>
 
 DEFINE_LOG_CATEGORY(LogTraceExport);
@@ -319,6 +324,16 @@ static bool ParseArgs(int32 ArgC, TCHAR const* const* ArgV, FTraceExportOptions&
 		{
 			OutOptions.QueryFile = Arg.Mid(11);
 		}
+		else if (Arg.StartsWith(TEXT("-mcp-parent=")))
+		{
+			const FString Value = Arg.Mid(12);
+			FString IdText = Value;
+			FString StartTimeText;
+			Value.Split(TEXT(":"), &IdText, &StartTimeText);
+			const int64 ParentId = FCString::Atoi64(*IdText);
+			OutOptions.McpParentProcessId = ParentId > 0 && ParentId <= MAX_uint32 ? static_cast<uint32>(ParentId) : 0;
+			OutOptions.McpParentStartTime = FCString::Strtoui64(*StartTimeText, nullptr, 10);
+		}
 		else
 		{
 			fprintf(stderr, "Warning: Unknown argument '%s'\n", TCHAR_TO_ANSI(*Arg));
@@ -439,6 +454,57 @@ static TArray<FPackageMemoryQuery> ParseQueryFile(const FString& FilePath, bool&
 	return Queries;
 }
 
+namespace
+{
+	/**
+	 * Ends the export once the server that started it (-mcp-parent) is gone, as a crash or a kill leaves it. Nobody reads
+	 * its output then, and on Linux it holds the descriptors it inherited from the daemon, whose single-instance lock
+	 * would keep a new daemon from starting until the export ended, or for good once a write blocked on the full pipe.
+	 * Its own thread: the analysis can run for minutes without writing, and a write can block.
+	 */
+	class FTraceExportParentWatch
+	{
+	public:
+		FTraceExportParentWatch(uint32 ParentId, uint64 ParentStartTime)
+			: Watch(ParentId, ParentStartTime)
+			, Thread(TEXT("TraceExportParentWatch"), [this]() { Run(); })
+		{
+		}
+
+		~FTraceExportParentWatch()
+		{
+			// What stdout still buffers, while the watch runs: a write to a full pipe that nobody reads anymore blocks for
+			// good on Linux, where the child also holds the read end of its stdout pipe (inherited), so it never fails.
+			// Nothing writes to stdout after the export.
+			fflush(stdout);
+			fflush(stderr);
+			bDone = true;
+			Wake->Trigger();
+			Thread.Join();
+		}
+
+	private:
+		void Run()
+		{
+			while (!bDone)
+			{
+				if (!Watch.IsParentAlive())
+				{
+					fprintf(stderr, "Error: the server that started this export is gone; exiting\n");
+					FPlatformMisc::RequestExit(/*Force*/ true, TEXT("UnrealInsightsMCP export orphaned"));
+				}
+				Wake->Wait(250);
+			}
+		}
+
+		McpHost::FParentWatch Watch;
+		FEventRef Wake;
+		std::atomic<bool> bDone = false;
+		// Last: it runs Run at once, which uses the members above.
+		FThread Thread;
+	};
+}
+
 enum class ETraceExportExit : int32
 {
 	Success        = 0,
@@ -453,6 +519,11 @@ int32 TraceExportMain(int32 ArgC, TCHAR const* const* ArgV)
 	if (!ParseArgs(ArgC, ArgV, Options))
 	{
 		return (int32)ETraceExportExit::BadArgs;
+	}
+	TUniquePtr<FTraceExportParentWatch> ParentWatch;
+	if (Options.McpParentProcessId != 0)
+	{
+		ParentWatch = MakeUnique<FTraceExportParentWatch>(Options.McpParentProcessId, Options.McpParentStartTime);
 	}
 
 	UE::Trace::FFileDataStream DataStream;

@@ -3,6 +3,7 @@
 #include "StdioProxy.h"
 #include "LocalIpc.h"
 #include "McpProtocol.h"
+#include "ParentWatch.h"
 #include "UnrealInsightsMCP.h"
 
 #include "Dom/JsonObject.h"
@@ -19,14 +20,6 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
-#if PLATFORM_WINDOWS
-#include "Windows/AllowWindowsPlatformTypes.h"
-#include <TlHelp32.h>
-#include "Windows/HideWindowsPlatformTypes.h"
-#elif PLATFORM_UNIX || PLATFORM_MAC
-#include <unistd.h>
-#endif
-
 #include <atomic>
 #include <string>
 
@@ -39,7 +32,6 @@ namespace
 	// After a failed attempt, the next request tries again only after this delay.
 	constexpr double ConnectRetryDelaySeconds = 1.0;
 	constexpr uint32 MainLoopWaitMs = 250;
-	constexpr double ParentCheckIntervalSeconds = 1.0;
 	// JSON-RPC implementation-defined server error.
 	constexpr int32 DaemonUnavailableErrorCode = -32000;
 
@@ -103,114 +95,6 @@ namespace
 		return false;
 	}
 
-	/**
-	 * Notices that the process that started the proxy is gone. Claude Code has been reported to orphan
-	 * stdio servers on reconnect without closing their stdin; an orphaned proxy would keep its daemon
-	 * connection open, and the daemon's grace timer would never start.
-	 */
-	class FParentWatch
-	{
-	public:
-		FParentWatch()
-		{
-#if PLATFORM_WINDOWS
-			// Windows does not reparent orphans: the snapshot names the parent's pid even after it exited.
-			const DWORD ParentId = FindParentProcessId();
-			if (ParentId != 0)
-			{
-				ParentHandle = ::OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, /*bInheritHandle*/ 0, ParentId);
-				if (ParentHandle == nullptr)
-				{
-					// No such process: the parent already exited. Other failures (access denied) leave only
-					// stdin EOF to end the proxy.
-					bParentGone = ::GetLastError() == ERROR_INVALID_PARAMETER;
-				}
-				else if (!StartedBeforeThisProcess(ParentHandle))
-				{
-					// The parent exited, and its pid now belongs to a newer process.
-					::CloseHandle(ParentHandle);
-					ParentHandle = nullptr;
-					bParentGone = true;
-				}
-			}
-#elif PLATFORM_UNIX || PLATFORM_MAC
-			ParentId = getppid();
-#endif
-		}
-
-		~FParentWatch()
-		{
-#if PLATFORM_WINDOWS
-			if (ParentHandle != nullptr)
-			{
-				::CloseHandle(ParentHandle);
-			}
-#endif
-		}
-
-		bool IsParentAlive()
-		{
-			const double NowSeconds = FPlatformTime::Seconds();
-			if (NowSeconds < NextCheckSeconds)
-			{
-				return true;
-			}
-			NextCheckSeconds = NowSeconds + ParentCheckIntervalSeconds;
-#if PLATFORM_WINDOWS
-			return !bParentGone && (ParentHandle == nullptr || ::WaitForSingleObject(ParentHandle, 0) == WAIT_TIMEOUT);
-#elif PLATFORM_UNIX || PLATFORM_MAC
-			// An orphan is reparented to init or a subreaper.
-			return getppid() == ParentId;
-#else
-			return true;
-#endif
-		}
-
-	private:
-#if PLATFORM_WINDOWS
-		static DWORD FindParentProcessId()
-		{
-			DWORD ParentId = 0;
-			const HANDLE Snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-			if (Snapshot == INVALID_HANDLE_VALUE)
-			{
-				return 0;
-			}
-			PROCESSENTRY32W Entry;
-			Entry.dwSize = sizeof(Entry);
-			const DWORD ProcessId = ::GetCurrentProcessId();
-			for (BOOL bMore = ::Process32FirstW(Snapshot, &Entry); bMore; bMore = ::Process32NextW(Snapshot, &Entry))
-			{
-				if (Entry.th32ProcessID == ProcessId)
-				{
-					ParentId = Entry.th32ParentProcessID;
-					break;
-				}
-			}
-			::CloseHandle(Snapshot);
-			return ParentId;
-		}
-
-		static bool StartedBeforeThisProcess(HANDLE Process)
-		{
-			FILETIME Creation, Exit, Kernel, User;
-			FILETIME OwnCreation, OwnExit, OwnKernel, OwnUser;
-			if (!::GetProcessTimes(Process, &Creation, &Exit, &Kernel, &User)
-				|| !::GetProcessTimes(::GetCurrentProcess(), &OwnCreation, &OwnExit, &OwnKernel, &OwnUser))
-			{
-				return true;
-			}
-			return ::CompareFileTime(&Creation, &OwnCreation) <= 0;
-		}
-
-		HANDLE ParentHandle = nullptr;
-		bool bParentGone = false;
-#elif PLATFORM_UNIX || PLATFORM_MAC
-		pid_t ParentId = 0;
-#endif
-		double NextCheckSeconds = 0.0;
-	};
-
 	class FStdioProxy
 	{
 	public:
@@ -244,7 +128,7 @@ namespace
 		/** Ends the process if the process that started it is gone. */
 		void ExitIfOrphaned();
 
-		FParentWatch ParentWatch;
+		McpHost::FParentWatch ParentWatch;
 
 		FString StateDirectory;
 		FString StateFilePath;
