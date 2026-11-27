@@ -88,6 +88,7 @@
 #include "Tools/TrainingDataProcessor/TrainingDataProcessor.h"
 #include "UObject/Stack.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerScriptingSubsystem)
 
@@ -1591,6 +1592,13 @@ FString UMLDeformerScriptingSubsystem::ValidateComponent(UMLDeformerComponent* C
 	UMLDeformerModelInstance* Instance = Component->GetModelInstance();
 	USkeletalMeshComponent* MeshComponent = Component->GetSkeletalMeshComponent();
 	USkeletalMesh* Mesh = MeshComponent ? MeshComponent->GetSkeletalMeshAsset() : nullptr;
+	// Reading a mesh that is still compiling finishes its compilation, whose PostCompilation broadcasts property changes to
+	// listeners that find objects, which a package save forbids.
+	if (Mesh && Mesh->IsCompiling() && !UE::IsFindObjectAllowed())
+	{
+		RaiseError(ErrorCode::Failed, TEXT("Component"), FString::Printf(TEXT("Skeletal mesh '%s' cannot be read before its compilation finishes while a package is saving or garbage collection is running; retry when it finishes."), *Mesh->GetPathName()));
+		return FString();
+	}
 	const bool bTrained = Model && Model->IsTrained();
 	if (!Asset)
 	{
@@ -1852,6 +1860,12 @@ FString UMLDeformerScriptingSubsystem::Validate(UMLDeformerAsset* Asset)
 {
 	if (!ValidateAsset(Asset, TEXT("Asset")))
 	{
+		return FString();
+	}
+	// Validation opens the asset's editor model and reads its skeletal mesh, which finishes a pending mesh compilation.
+	if (!UE::IsFindObjectAllowed())
+	{
+		RaiseError(ErrorCode::Failed, TEXT("Asset"), FString::Printf(TEXT("'%s' cannot be validated while a package is saving or garbage collection is running; retry when it finishes."), *Asset->GetPathName()));
 		return FString();
 	}
 	FMLDeformerEditorModel* EditorModel = GetOrOpenEditorModel(Asset, nullptr);
