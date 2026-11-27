@@ -377,7 +377,7 @@ public:
 	TObjectPtr<UTexture> MeshPaintTextureAsset;
 
 	/** Transient override for the mesh paint tool's live preview while actively painting. */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NonTransactional)
 	TObjectPtr<UTexture> MeshPaintTextureOverride;
 #endif
 
