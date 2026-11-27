@@ -880,13 +880,32 @@ float FTextLayout::GetLineViewHorizontalDisplayOffset(const FLineView& LineView)
 
 	const ETextJustify::Type VisualJustification = CalculateLineViewVisualJustification(LineView);
 
-	// The JustificationWidth of a line omits any trailing whitespace that might have been left over from soft-wrapping the text
-	// We only want to use this (rather than the full line width) when the justification is at odds with the text flow direction at the edge being justified
-	// That is, when right-justifying LTR text we will use the JustificationWidth as the trailing whitespace is visually on the right, but when
-	// right-justifying RTL text we will use the full line width as the trailing whitespace is visually on the left
+	// The JustificationWidth of a line omits any trailing whitespace left over from soft-wrapping the text.
+	// We only want to use it (rather than the full line width) when that whitespace is at the edge being justified,
+	// so that it hangs outside the layout.
+	// The whitespace ends the text of the block holding the line's last logical character,
+	// so it is on the right of the line when that block is LTR and on the left when it is RTL.
+	// Neither the line's edge blocks nor the paragraph's direction tell this:
+	// a mixed-direction line can start or end with a block of either direction,
+	// and every block is LTR when bidirectional text isn't shaped.
+	int32 LastLogicalBlockIndex = 0;
+	for (int32 BlockIndex = 1; BlockIndex < LineView.Blocks.Num(); ++BlockIndex)
+	{
+		const FTextRange BlockRange = LineView.Blocks[BlockIndex]->GetTextRange();
+		const FTextRange LastLogicalRange = LineView.Blocks[LastLogicalBlockIndex]->GetTextRange();
+		if (BlockRange.EndIndex > LastLogicalRange.EndIndex
+			|| (BlockRange.EndIndex == LastLogicalRange.EndIndex
+				&& LastLogicalRange.IsEmpty() && !BlockRange.IsEmpty()))
+		{
+			LastLogicalBlockIndex = BlockIndex;
+		}
+	}
+	const bool bTrailingWhitespaceIsOnTheRight =
+		LineView.Blocks[LastLogicalBlockIndex]->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight;
+
 	float LineJustificationWidth = LineView.JustificationWidth;
-	if ((VisualJustification == ETextJustify::Right && LineView.Blocks.Last()->GetTextContext().TextDirection == TextBiDi::ETextDirection::RightToLeft) ||
-		(VisualJustification == ETextJustify::Left && LineView.Blocks[0]->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight))
+	if ((VisualJustification == ETextJustify::Right && !bTrailingWhitespaceIsOnTheRight) ||
+		(VisualJustification == ETextJustify::Left && bTrailingWhitespaceIsOnTheRight))
 	{
 		LineJustificationWidth = LineView.Size.X;
 	}
