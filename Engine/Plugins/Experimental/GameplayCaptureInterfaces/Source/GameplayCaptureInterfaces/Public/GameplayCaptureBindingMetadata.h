@@ -63,9 +63,37 @@ struct FGameplayCaptureFrameSpan
 	int32 EndFrame = 0;
 };
 
+/** Spans of frames added one recorded sample at a time. Each sample either extends the current span or closes it. */
+class FGameplayCaptureFrameSpans
+{
+public:
+	/** Extend the current span to cover Frame, or open a span at Frame if the previous sample closed it. */
+	void Extend(int32 Frame)
+	{
+		if (!bOpen)
+		{
+			Spans.AddDefaulted_GetRef().StartFrame = Frame;
+			bOpen = true;
+		}
+		Spans.Last().EndFrame = Frame + 1;
+	}
+
+	/** Close the current span, so that the next Extend opens another. */
+	void Close() { bOpen = false; }
+
+	/** The spans so far, in recording order and never overlapping. */
+	const TArray<FGameplayCaptureFrameSpan>& GetSpans() const { return Spans; }
+
+private:
+	TArray<FGameplayCaptureFrameSpan> Spans;
+
+	/** True if the last span is still being extended. */
+	bool bOpen = false;
+};
+
 /**
- * Metadata stamped onto an attached actor's binding during recording, marking the frames over which its recorded offset from what it is
- * attached to is to be left out on import. See IRuntimeComponentRecordingPolicy::GetActorsWithIgnoredAttachOffset.
+ * Metadata stamped onto the binding of an attached actor or component during recording, marking the frames over which its recorded offset from
+ * what it is attached to is to be left out on import. See IRuntimeComponentRecordingPolicy::GetComponentsWithIgnoredAttachOffset.
  */
 UCLASS(MinimalAPI)
 class UGameplayCaptureAttachOffsetMetadata : public UObject

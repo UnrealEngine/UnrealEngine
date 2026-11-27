@@ -63,13 +63,14 @@ public:
 	virtual bool ShouldRecordMaterialParameters(const UMeshComponent* Component) const { return true; }
 
 	/**
-	 * Add the actors of the input world whose attach offset should currently be ignored on import.
+	 * Add the components whose attach offset should currently be ignored on import. List the root component of an actor for
+	 * the actor itself.
 	 *
-	 * Asked once per recorded sample. The offset is still recorded. The frames over which an actor is listed are stamped onto its binding, and
-	 * the importer places the actor on its socket across them. Mostly for a held weapon that a first person camera moves off the hand socket
-	 * while aiming, which would otherwise be imported off the hands.
+	 * Asked once per recorded sample. The offset is still recorded. The frames over which a component is listed are stamped onto its binding,
+	 * and the importer places it on its socket across them. Used for a held weapon that a first person camera moves off the hand socket while
+	 * aiming, and for the muzzle FX of a scoped weapon, which the game moves to the view of the aiming player.
 	 */
-	virtual void GetActorsWithIgnoredAttachOffset(const UWorld& World, TArray<const AActor*>& OutActors) const {}
+	virtual void GetComponentsWithIgnoredAttachOffset(const UWorld* World, TArray<const USceneComponent*>& OutComponents) const {}
 
 	/**
 	 * Called once per recorded sample with the actors that were recorded on it, right after they were sampled.
