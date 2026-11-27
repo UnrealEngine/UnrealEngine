@@ -51,14 +51,14 @@ namespace uba
 			return true;
 		}
 
-		bool Run(const char* options, bool success = true)
+		bool Run(const char* options, bool success = true, const char* target = "all")
 		{
 			StringBuffer<> ninja;
 			CHECK_TRUE(GetDirectoryOfCurrentModule(logger, ninja));
 			ninja.EnsureEndsWithSlash().Append(TCV("UbaNinja"));
 			StringBuffer<4096> args(TCV("-c '\""));
 			args.Append(ninja).Append(TCV("\" -C \"")).Append(dir).Append(TCV("\" ")).Append(options);
-			args.Append(TCV(" all > \"")).Append(dir).Append(TCV("run.log\" 2>&1'"));
+			args.Append(' ').Append(target).Append(TCV(" > \"")).Append(dir).Append(TCV("run.log\" 2>&1'"));
 			ProcessStartInfo info;
 			info.application = TC("/bin/sh");
 			info.arguments = args.data;
@@ -248,6 +248,27 @@ namespace uba
 			CHECK_TRUE(ToView(f.output).Contains(TCV("mkdir -p output")) && !ToView(f.output).Contains(TCV("mkdir -p ordered")));
 			CHECK_TRUE(DeleteAllFiles(logger, inputs.data));
 			CHECK_TRUE(f.Run("-n -d explain") && ToView(f.output).Contains(TCV("UTD[missing-input]: output")));
+			return true;
+		});
+	}
+
+	UBA_TEST(NinjaBehavior, TargetSelection)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			CHECK_TRUE(f.Write("input", TCV("data")));
+			CHECK_TRUE(f.Write("build.ninja", TCV("rule copy\n  command = cp input $out\nbuild obj/a: copy input\nbuild obj/b: copy input\nbuild unwanted: copy input\n")));
+			CHECK_TRUE(f.Run("-targets=obj/a,", false, "") && ToView(f.output).Contains(TCV("non-empty target name")));
+			CHECK_TRUE(f.Run("", false, "obj/a typo") && ToView(f.output).Contains(TCV("Unknown Ninja target 'typo'")));
+			CHECK_TRUE(!FileExists(logger, StringBuffer<>(f.dir).Append(TCV("obj/a")).data));
+			CHECK_TRUE(f.Run("", true, "./obj/a") && CheckNinjaContents(f, "obj/a", "data"));
+			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("obj/a")).data));
+			CHECK_TRUE(f.Run("-targets=obj/a,obj/./b", true, "") && CheckNinjaContents(f, "obj/a", "data") && CheckNinjaContents(f, "obj/b", "data"));
+			CHECK_TRUE(f.Run("-n", true, "input") && ToView(f.output).Contains(TCV("Would build 0 processes")));
+			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("input")).data));
+			CHECK_TRUE(f.Run("-n", false, "input"));
+			CHECK_TRUE(!FileExists(logger, StringBuffer<>(f.dir).Append(TCV("unwanted")).data));
 			return true;
 		});
 	}

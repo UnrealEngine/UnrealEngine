@@ -604,7 +604,7 @@ namespace uba
 
 		outState.phonyId = const_cast<StringPool&>(stringPool).Intern("phony", 5);
 
-		// Pre-intern target names so the parser's edge-callback finds them.
+		// Use the same path IDs for command-line targets and manifest outputs.
 		Vector<char> targetUtf8;
 		if (!specifiedTargets.empty())
 		{
@@ -614,10 +614,9 @@ namespace uba
 				targetUtf8.clear();
 				for (u32 i = 0; i < target.length(); ++i)
 					targetUtf8.push_back((char)(u8)target[i]);
-				u32 targetId = const_cast<StringPool&>(stringPool).Intern(targetUtf8.data(), u32(targetUtf8.size()));
-				if (targetId >= outState.wantedOutputs.size())
-					outState.wantedOutputs.resize(targetId + 1, 0);
-				outState.wantedOutputs[targetId] = 1;
+				if constexpr (IsWindows)
+					std::replace(targetUtf8.begin(), targetUtf8.end(), '\\', '/');
+				outState.wantedOutputs.push_back(parser.InternPath(targetUtf8));
 			}
 		}
 		// else: no targets — resolved after parsing via file's `default` statement.
@@ -637,12 +636,7 @@ namespace uba
 			auto registerOutput = [&](u32 outputId)
 			{
 				if (outputId >= state.outputToEdge.size())
-				{
-					u32 newSize = outputId + 1;
-					state.outputToEdge.resize(newSize, ~0u);
-					if (state.wantedOutputs.size() < newSize)
-						state.wantedOutputs.resize(newSize, 0);
-				}
+					state.outputToEdge.resize(outputId + 1, ~0u);
 				state.outputToEdge[outputId] = edgeIndex;
 			};
 			for (u32 outputId : edge.outputs)         registerOutput(outputId);
@@ -708,12 +702,7 @@ namespace uba
 			if (!defaults.empty())
 			{
 				logger.Detail(TC("No targets specified, using %u default target(s) from build.ninja"), u32(defaults.size()));
-				for (u32 defaultId : defaults)
-				{
-					if (defaultId >= outState.wantedOutputs.size())
-						outState.wantedOutputs.resize(defaultId + 1, 0);
-					outState.wantedOutputs[defaultId] = 1;
-				}
+				outState.wantedOutputs = defaults;
 			}
 			else
 			{
@@ -859,15 +848,77 @@ namespace uba
 			Vector<u32> edgesToVisit;
 			edgesToVisit.reserve(edges.size() / 4);
 
-			for (u32 outputId = 0; outputId < wantedOutputs.size(); ++outputId)
+			auto markProducer = [&](u32 id)
 			{
-				if (!wantedOutputs[outputId] || outputId >= outputToEdge.size())
-					continue;
-				u32 edgeIdx = outputToEdge[outputId];
-				if (edgeIdx != ~0u && edgeIdx < edgesToBuildFlags.size() && !edgesToBuildFlags[edgeIdx])
+				u32 producer = id < outputToEdge.size() ? outputToEdge[id] : ~0u;
+				if (producer != ~0u && !edgesToBuildFlags[producer])
 				{
-					edgesToBuildFlags[edgeIdx] = 1;
-					edgesToVisit.push_back(edgeIdx);
+					edgesToBuildFlags[producer] = 1;
+					edgesToVisit.push_back(producer);
+				}
+				return producer != ~0u;
+			};
+
+			Vector<char> pathBuffer;
+			auto targetKey = [&](u32 id) -> StringKey
+			{
+				if constexpr (!IsWindows)
+					return StringKey(id);
+				auto path = stringPool.GetString(id);
+				if (!memchr(path.data, '\\', path.length))
+					return ToStringKeyRaw(path.data, path.length);
+				pathBuffer.resize(path.length);
+				std::replace_copy(path.data, path.data + path.length, pathBuffer.begin(), '\\', '/');
+				return ToStringKeyRaw(pathBuffer.data(), pathBuffer.size());
+			};
+
+			UnorderedMap<StringKey, u32> unresolved;
+			for (u32 id : wantedOutputs)
+				if (!markProducer(id))
+					unresolved.try_emplace(targetKey(id), ~0u);
+
+			if (!unresolved.empty())
+			{
+				// Resolve all source-only targets and alternate Windows separator spellings in one pass.
+				auto resolve = [&](TokenSpan paths)
+				{
+					for (u32 id : paths)
+					{
+						auto it = unresolved.find(targetKey(id));
+						if (it == unresolved.end()) continue;
+						if (markProducer(id))
+							unresolved.erase(it);
+						else
+							it->second = id;
+					}
+				};
+				for (const auto& edge : edges)
+				{
+					if constexpr (IsWindows)
+					{
+						resolve(edge.outputs);
+						resolve(edge.implicitOutputs);
+					}
+					resolve(edge.inputs);
+					resolve(edge.implicitDeps);
+					resolve(edge.orderOnlyDeps);
+					resolve(edge.validations);
+					if (unresolved.empty()) break;
+				}
+				for (u32 id : wantedOutputs)
+				{
+					auto it = unresolved.find(targetKey(id));
+					if (it == unresolved.end()) continue;
+					if (it->second == ~0u)
+						return logger.Error(TC("Unknown Ninja target '%hs'"), stringPool.GetCStr(id));
+					if (!context.toolCommands && !context.cleanOnly)
+					{
+						StringBuffer<> name, absolute;
+						name.Append(stringPool.GetCStr(it->second));
+						if (!FixPath(absolute, name, context.workingDir) || !FileExists(logger, absolute.data))
+							return logger.Error(TC("Missing Ninja target '%s'"), name.data);
+					}
+					unresolved.erase(it);
 				}
 			}
 
@@ -877,15 +928,6 @@ namespace uba
 			{
 				u32 edgeIdx = edgesToVisit[visitIdx];
 				const auto& edge = edges[edgeIdx];
-				auto markProducer = [&](u32 inputId)
-				{
-					u32 producerIdx = inputId < outputToEdge.size() ? outputToEdge[inputId] : ~0u;
-					if (producerIdx != ~0u && producerIdx < edgesToBuildFlags.size() && !edgesToBuildFlags[producerIdx])
-					{
-						edgesToBuildFlags[producerIdx] = 1;
-						edgesToVisit.push_back(producerIdx);
-					}
-				};
 				for (u32 id : edge.inputs)       markProducer(id);
 				for (u32 id : edge.implicitDeps)  markProducer(id);
 				for (u32 id : edge.orderOnlyDeps) markProducer(id);

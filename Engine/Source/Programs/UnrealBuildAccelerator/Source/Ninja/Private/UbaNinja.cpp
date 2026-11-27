@@ -67,7 +67,7 @@ namespace uba
 		logger.Info(TC("   UbaNinja - Ninja Build Accelerator"));
 		logger.Info(TC("-------------------------------------------"));
 		logger.Info(TC(""));
-		logger.Info(TC("  UbaNinja.exe [options...] [targets...]"));
+		logger.Info(TC("  UbaNinja.exe [options...] [manifest.ninja] [targets...]"));
 		logger.Info(TC(""));
 		logger.Info(TC("  Options:"));
 		logger.Info(TC("   -C <dir>                    Change to directory before reading build.ninja"));
@@ -182,22 +182,17 @@ namespace uba
 			}
 			else if (arg.StartsWith(TCV("-targets=")))
 			{
-				const tchar* p = arg.data + 9;
-				const tchar* end = arg.data + arg.count;
-				const tchar* start = p;
-
-				while (p <= end)
+				StringView list = arg.Skip(9);
+				for (;;)
 				{
-					if (p == end || *p == ',')
-					{
-						if (start < p)
-							targets.push_back(TString(start, u32(p - start)));
-						if (p < end)
-							++p;
-						start = p;
-					}
-					else
-						++p;
+					u32 length = list.count;
+					list.Contains(',', &length);
+					if (!length)
+						return PrintHelp(TC("-targets requires a non-empty target name"));
+					targets.emplace_back(list.data, length);
+					if (length == list.count)
+						break;
+					list = list.Skip(length + 1);
 				}
 			}
 			else if (TStrcmp(argStr, TC("-clean")) == 0)
@@ -273,7 +268,9 @@ namespace uba
 			}
 			else if (argStr[0] != '-')
 			{
-				if (ninjaFile.empty() && (TStrstr(argStr, TC(".ninja")) || TStrstr(argStr, TC("\\")) || TStrstr(argStr, TC("/"))))
+				if (arg.IsEmpty())
+					return PrintHelp(TC("Expected a non-empty target name"));
+				if (ninjaFile.empty() && arg.EndsWith(TCV(".ninja")))
 					ninjaFile = argStr;
 				else
 					targets.push_back(argStr);

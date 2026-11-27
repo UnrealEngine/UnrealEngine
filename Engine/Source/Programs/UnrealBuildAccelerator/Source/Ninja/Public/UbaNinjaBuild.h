@@ -31,7 +31,7 @@ namespace uba
 		Vector<u32>     outputToEdge;
 		Vector<u8>      edgesToBuildFlags;
 		Vector<u32>     edgeToProcessIndex;
-		Vector<u8>      wantedOutputs;
+		Vector<u32>     wantedOutputs;
 		// Generated-input output IDs from the previous dependency log.
 		UnorderedMap<u32, Vector<u32>> discoveredDeps;
 		u32             phonyId = 0;

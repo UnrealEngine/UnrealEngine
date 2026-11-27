@@ -138,6 +138,7 @@ namespace uba
 		const Vector<u32>& GetDefaults() const { return m_defaults; }
 		const UnorderedMap<u32, u32>& GetRuleMap() const { return m_ruleMap; }
 		const Vector<NinjaPool>& GetPools() const { return m_pools; }
+		u32 InternPath(Vector<char>& path);
 		const StringPool& GetStringPool() const { return m_stringPool; }
 
 		// Expands directly into `out` (no per-call allocations).

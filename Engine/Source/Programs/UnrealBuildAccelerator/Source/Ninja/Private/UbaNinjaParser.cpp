@@ -1135,8 +1135,13 @@ namespace uba
 		ctx.tokenBuffer.clear();
 		ExpandVariables(start, len, ctx.tokenBuffer, vars, ctx.scopeId);
 		if (ctx.tokenBuffer.empty()) return StringId_Empty;
-		len = StripDotSlash(ctx.tokenBuffer.data(), u32(ctx.tokenBuffer.size()));
-		return len ? m_stringPool.Intern(ctx.tokenBuffer.data(), len) : m_stringPool.Intern(".", 1);
+		return InternPath(ctx.tokenBuffer);
+	}
+
+	u32 NinjaParser::InternPath(Vector<char>& path)
+	{
+		u32 len = StripDotSlash(path.data(), u32(path.size()));
+		return len ? m_stringPool.Intern(path.data(), len) : m_stringPool.Intern(".", 1);
 	}
 
 	bool NinjaParser::SplitPaths(ParseContext& ctx, const char* str, u32 len, Vector<u32>& out, const UnorderedMap<u32, u32>* vars)
