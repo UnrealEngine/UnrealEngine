@@ -119,8 +119,11 @@ namespace Metasound
 					const FAudioBufferReadRef& InBuff = InAudioBuffersValues[i];
 					const TArrayView<const float> BufferView = (*InBuff).GetView();
 
-					// mix in and fade to the target gain values
-					Audio::ArrayMixIn(BufferView, OutAudioBufferView, PrevGains[i], CurrentGains[i]);
+					// An absent input is silence, which mixes in as nothing.
+					if (!BufferView.IsEmpty())
+					{
+						Audio::ArrayMixIn(BufferView, OutAudioBufferView, PrevGains[i], CurrentGains[i]);
+					}
 				}
 			}
 

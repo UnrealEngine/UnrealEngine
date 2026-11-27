@@ -47,6 +47,21 @@ namespace Metasound::Test::AbsentInputs
 		return { StandardNodes::Namespace, TEXT("SwitchAndRamp"), TEXT("") };
 	}
 
+	FNodeClassName AbsAudioClass()
+	{
+		return { TEXT("AbsoluteValue"), TEXT("Abs"), GetMetasoundDataTypeName<FAudioBuffer>() };
+	}
+
+	FNodeClassName CrossfadeAudioClass()
+	{
+		return { TEXT("Crossfade"), TEXT("Trigger Route (Audio, 2)"), GetMetasoundDataTypeName<FAudioBuffer>() };
+	}
+
+	FNodeClassName BandSplitterMonoClass()
+	{
+		return { TEXT("BandSplitter"), TEXT("Band Splitter (Mono, 2)"), NAME_None };
+	}
+
 	struct FAbsentInputCase
 	{
 		FString Name;
@@ -64,6 +79,9 @@ namespace Metasound::Test::AbsentInputs
 
 		// False for a node with no tail, whose truly absent blocks are silent in both runs.
 		bool bSoundsWhileAbsent = true;
+
+		// False for a node whose output is absent too while its input is.
+		bool bWritesWhileAbsent = true;
 	};
 
 	const TArray<FAbsentInputCase>& AbsentInputCases()
@@ -77,6 +95,9 @@ namespace Metasound::Test::AbsentInputs
 			{ TEXT("SquareOscillatorFM"),     SquareOscillatorClass(),    "Modulation", "Audio" },
 			{ TEXT("DynamicFilterSidechain"), DynamicFilterClass(),       "Sidechain",  "Audio", "Audio" },
 			{ TEXT("SwitchAndRamp"),          SwitchAndRampClass(),       "In Audio",   "Out Audio", NAME_None, NAME_None, true, false },
+			{ TEXT("Abs"),                    AbsAudioClass(),            "Input",      "Value",     NAME_None, NAME_None, true, false, false },
+			{ TEXT("Crossfade"),              CrossfadeAudioClass(),      "In 0",       "Out",       NAME_None, NAME_None, true, false },
+			{ TEXT("BandSplitter"),           BandSplitterMonoClass(),    "In",         "Band 0 Out", NAME_None, NAME_None, true, false },
 		};
 
 		return Cases;
@@ -230,8 +251,15 @@ namespace Metasound::Test::AbsentInputs
 			*Case->Name, (*Run.AbsentInput)->GetView().Num(), (*Run.Output)->GetView().Num()));
 
 		UTEST_TRUE("The input went absent", (*Run.AbsentInput)->GetView().IsEmpty());
-		UTEST_EQUAL("The node kept writing a full block",
-			(*Run.Output)->GetView().Num(), Run.Generator->OperatorSettings.GetNumFramesPerBlock());
+		if (Case->bWritesWhileAbsent)
+		{
+			UTEST_EQUAL("The node kept writing a full block",
+				(*Run.Output)->GetView().Num(), Run.Generator->OperatorSettings.GetNumFramesPerBlock());
+		}
+		else
+		{
+			UTEST_TRUE("The output went absent with its input", (*Run.Output)->GetView().IsEmpty());
+		}
 
 		return true;
 	}

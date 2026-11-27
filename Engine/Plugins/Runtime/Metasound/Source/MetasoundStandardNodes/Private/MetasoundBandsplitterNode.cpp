@@ -305,7 +305,8 @@ namespace Metasound
 
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
 			{
-				const TArrayView<const float> InputBuffer = AudioInputs[ChannelIndex]->GetView();
+				// The crossover filters carry state, so silence still has to run through them.
+				const TArrayView<const float> InputBuffer = AudioInputs[ChannelIndex]->GetViewOrSilence();
 				const int32 NumFrames = InputBuffer.Num();
 
 				MultiBandBuffers[ChannelIndex].SetSamples(NumFrames);
