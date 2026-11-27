@@ -767,6 +767,12 @@ FGraphicsPipelineStateRHIRef FD3D12DynamicRHI::RHICreateGraphicsPipelineState(co
 		return Found;
 	}
 
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	// Partial program collections are created here rather than at shader creation, so the driver work runs on the
+	// thread creating the PSO (e.g. the PSO precompile pool for precache requests) and only for shaders used in a PSO.
+	ResolvePartialProgramCollections(Initializer, RootSignature, LowLevelDesc);
+#endif
+
 	// We need to actually create a PSO.
 #if D3D12RHI_USE_HIGH_LEVEL_PSO_CACHE
 	return PSOCache.CreateAndAdd(Initializer, InitializerHash, RootSignature, LowLevelDesc);

@@ -350,8 +350,8 @@ void FD3D12PipelineStateCache::AddToDiskCache(const FD3D12LowLevelGraphicsPipeli
 	{
 		// The disk cache stores classic ID3D12PipelineState data. Generic program (partial program)
 		// PSOs use ID3D12StateObject and cannot be meaningfully cached here -- skip them.
-		// On reload, PreRasterPartial/PSPartial will be null (re-populated at shader load time)
-		// and CanUsePartialProgramPath will re-evaluate at PSO creation time.
+		// On reload, PreRasterPartial/PSPartial will be null (resolved again by ResolvePartialProgramCollections
+		// when the PSO is created).
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 		if (PipelineState->HasStateObject())
 		{
@@ -363,8 +363,7 @@ void FD3D12PipelineStateCache::AddToDiskCache(const FD3D12LowLevelGraphicsPipeli
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 		DescToCache.PreRasterPartial = nullptr;
 		DescToCache.PSPartial        = nullptr;
-		DescToCache.PreRasterFeatures = EShaderCodeFeatures::None;
-		DescToCache.PSFeatures        = EShaderCodeFeatures::None;
+		DescToCache.PartialProgramFallback = EPartialProgramFallback::Num;
 #endif
 		DiskCache.AppendData(&DescToCache, sizeof(DescToCache));
 
@@ -1077,25 +1076,6 @@ static void RecordClassicGraphicsPipelineState(const FD3D12LowLevelGraphicsPipel
 
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
-// Why a graphics PSO uses the classic path instead of a generic program linking partial programs.
-enum class EPartialProgramFallback : uint8
-{
-	AmplificationShader,
-	MeshShader,
-	NoPixelShader,
-	MissingCollection,
-	UnsupportedInputs,
-	NonTriangleTopology,
-	GeometryShader,
-	AlphaToCoverage,
-	DualSourceBlend,
-	ForcedSampleCount,
-	AntialiasedLine,
-	GenericProgramFailed,
-	AsyncCreation,
-	Num
-};
-
 #if D3D12_PARTIAL_PROGRAM_STATS
 // Counts every partial-program collection, generic-program executable and classic-path fallback so
 // totals can be compared with ASD state-object hit/miss telemetry. Summaries are logged at Log.
@@ -1298,126 +1278,189 @@ static void RecordPartialProgramFallback(EPartialProgramFallback Reason, const F
 #endif
 }
 
-// Returns true if all conditions are met to use the partial program / generic pipeline path.
-// When false the caller falls back to the classic CreatePipelineState path transparently and
-// OutReason says why (left at Num when partial programs are unsupported altogether).
-static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* CreationArgs, FD3D12Adapter* Adapter, EPartialProgramFallback& OutReason)
+static bool IsSrc1BlendFactor(D3D12_BLEND Factor)
+{
+	return Factor == D3D12_BLEND_SRC1_COLOR || Factor == D3D12_BLEND_INV_SRC1_COLOR ||
+		Factor == D3D12_BLEND_SRC1_ALPHA || Factor == D3D12_BLEND_INV_SRC1_ALPHA;
+}
+
+// Returns true if the state of a PSO allows the partial program / generic pipeline path. Only looks at the
+// initializer, so the precache hash and PSO creation give the same answer for it. When false, OutReason says why
+// (left at Num when partial programs are unsupported altogether).
+static bool IsPartialProgramStateEligible(const FGraphicsPipelineStateInitializer& Initializer, EPartialProgramFallback& OutReason)
 {
 	OutReason = EPartialProgramFallback::Num;
-	if (!GRHISupportsPartialPrograms)
+
+	// Collections are only built against the static graphics root signatures.
+	if (!GRHISupportsPartialPrograms || !FD3D12DynamicRHI::GetD3DRHI()->GetAdapter().UsesStaticGraphicsRootSignature())
 	{
 		return false;
 	}
 
-	const FD3D12LowLevelGraphicsPipelineStateDesc& Desc = CreationArgs->Desc;
+	const FBoundShaderStateInput& Shaders = Initializer.BoundShaderState;
 
 	// A pre-rasterization partial program holds the amplification and mesh shader together, so per-shader
 	// collections cannot cover AS + MS pairs.
-	if (Desc.Desc.AS.BytecodeLength > 0)
+	if (Shaders.GetAmplificationShader())
 	{
 		OutReason = EPartialProgramFallback::AmplificationShader;
 		return false;
 	}
 
+	const FD3D12MeshShader* MS = static_cast<const FD3D12MeshShader*>(Shaders.GetMeshShader());
 #if !D3D12_PARTIAL_PROGRAMS_SUPPORT_MESH_SHADERS
-	if (Desc.Desc.MS.BytecodeLength > 0)
+	if (MS)
 	{
 		OutReason = EPartialProgramFallback::MeshShader;
 		return false;
 	}
 #endif
 
-	// Collections are created after shader loading. If one is unavailable, use the classic PSO path
-	// rather than creating a partial lazily during PSO creation.
-	const bool bHasPixelShader = (Desc.Desc.PS.BytecodeLength > 0);
-	if (!bHasPixelShader && !Desc.PreRasterPartial)
+	const FD3D12VertexShader* VS = static_cast<const FD3D12VertexShader*>(Shaders.GetVertexShader());
+	const FD3D12PixelShader* PS = static_cast<const FD3D12PixelShader*>(Shaders.GetPixelShader());
+	if (!PS)
 	{
-		// Only vertex shaders tagged SupportsNullPixelShader get an ExcludePS collection, so the vertex
-		// shader is untagged or its ExcludePS collection could not be created. Mesh shaders have none.
-		OutReason = EPartialProgramFallback::NoPixelShader;
-		return false;
+		// Only vertex shaders tagged SupportsNullPixelShader have an ExcludePS variant; mesh shaders have none.
+		if (MS || !VS || !EnumHasAnyFlags(VS->PipelineUsage, EShaderPipelineUsageFlags::SupportsNullPixelShader))
+		{
+			OutReason = EPartialProgramFallback::NoPixelShader;
+			return false;
+		}
 	}
-
-	if (bHasPixelShader && (!Desc.PreRasterPartial || !Desc.PSPartial))
+	else if (EnumHasAnyFlags(PS->GetFeatures(), FShaderCodeFeatures::PartialProgramUnsupportedInputSemantics))
 	{
-		// No collection is created for pixel shaders reading unsupported input semantics; any other
-		// missing collection means creation failed or the root signature did not match. Both pointers
-		// are cleared when either is missing, so the reason comes from the PS features.
-		OutReason = EnumHasAnyFlags(Desc.PSFeatures, FShaderCodeFeatures::PartialProgramUnsupportedInputSemantics)
-			? EPartialProgramFallback::UnsupportedInputs
-			: EPartialProgramFallback::MissingCollection;
+		OutReason = EPartialProgramFallback::UnsupportedInputs;
 		return false;
 	}
 
 	// Only triangle topology is supported in the vertex-shader pre-raster partial.
-	if (!Desc.UsesMeshShaders() && Desc.Desc.PrimitiveTopologyType != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE)
+	if (!MS && D3D12PrimitiveTypeToTopologyType(TranslatePrimitiveType(Initializer.PrimitiveType)) != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE)
 	{
 		OutReason = EPartialProgramFallback::NonTriangleTopology;
 		return false;
 	}
 
 	// Geometry shaders are not supported in partial programs.
-	if (Desc.Desc.GS.BytecodeLength > 0)
+	if (Shaders.GetGeometryShader())
 	{
 		OutReason = EPartialProgramFallback::GeometryShader;
 		return false;
 	}
 
-	// PS partial was compiled assuming default values for the code-gen-affecting fields.
-	// Non-default values require the classic PSO path.
-	//
-	// AlphaToCoverageEnable: directly readable from D3D12_BLEND_DESC.
-	// ForcedSampleCount: directly readable from D3D12_RASTERIZER_DESC.
-	// DualSourceBlendEnable: D3D12 defines dual-source blending as a PSO using any SRC1 blend
-	//   factor (D3D12_BLEND_SRC1_COLOR=16, D3D12_BLEND_INV_SRC1_COLOR=17, D3D12_BLEND_SRC1_ALPHA=18,
-	//   D3D12_BLEND_INV_SRC1_ALPHA=19). The PS partial must be compiled with DualSourceBlendEnable
-	//   matching the PSO. We detect it by checking blend factors across all active render targets.
-	//   See D3D12_PIXEL_SHADER_PARTIAL_PROGRAM_FIELDS_DESC::DualSourceBlendEnable.
-	// LineRasterizationMode: only on D3D12_RASTERIZER_DESC2, not on the classic DESC we use,
-	//   so we cannot check it here -- fall back if this is ever needed.
-	const FD3D12_GRAPHICS_PIPELINE_STATE_DESC& PSODesc = Desc.Desc;
-
-	const auto IsSrc1BlendFactor = [](D3D12_BLEND Factor) -> bool
+	// The PS partial is compiled assuming default values for the code-gen-affecting fields, so non-default values
+	// take the classic path. D3D12 defines dual-source blending as any SRC1 blend factor on an active render target.
+	// LineRasterizationMode is only on D3D12_RASTERIZER_DESC2, which the RHI doesn't use, so it is always the default.
+	if (Initializer.BlendState)
 	{
-		return Factor == D3D12_BLEND_SRC1_COLOR     || Factor == D3D12_BLEND_INV_SRC1_COLOR ||
-		       Factor == D3D12_BLEND_SRC1_ALPHA     || Factor == D3D12_BLEND_INV_SRC1_ALPHA;
-	};
-
-	bool bDualSourceBlend = false;
-	for (uint32 i = 0; i < PSODesc.RTFormatArray.NumRenderTargets; ++i)
-	{
-		const D3D12_RENDER_TARGET_BLEND_DESC& RT = PSODesc.BlendState.RenderTarget[i];
-		if (RT.BlendEnable && (IsSrc1BlendFactor(RT.SrcBlend) || IsSrc1BlendFactor(RT.DestBlend) ||
-			IsSrc1BlendFactor(RT.SrcBlendAlpha) || IsSrc1BlendFactor(RT.DestBlendAlpha)))
+		const D3D12_BLEND_DESC& BlendDesc = FD3D12DynamicRHI::ResourceCast(Initializer.BlendState)->Desc;
+		if (BlendDesc.AlphaToCoverageEnable)
 		{
-			bDualSourceBlend = true;
-			break;
+			OutReason = EPartialProgramFallback::AlphaToCoverage;
+			return false;
+		}
+
+		const uint32 NumRenderTargets = Initializer.ComputeNumValidRenderTargets();
+		for (uint32 Index = 0; Index < NumRenderTargets; ++Index)
+		{
+			const D3D12_RENDER_TARGET_BLEND_DESC& RT = BlendDesc.RenderTarget[Index];
+			if (RT.BlendEnable && (IsSrc1BlendFactor(RT.SrcBlend) || IsSrc1BlendFactor(RT.DestBlend) ||
+				IsSrc1BlendFactor(RT.SrcBlendAlpha) || IsSrc1BlendFactor(RT.DestBlendAlpha)))
+			{
+				OutReason = EPartialProgramFallback::DualSourceBlend;
+				return false;
+			}
 		}
 	}
 
-	// States the generic-program path does not support yet; these take the classic path.
-	if (PSODesc.BlendState.AlphaToCoverageEnable != 0)
+	if (Initializer.RasterizerState)
 	{
-		OutReason = EPartialProgramFallback::AlphaToCoverage;
-		return false;
+		const D3D12_RASTERIZER_DESC& RasterizerDesc = FD3D12DynamicRHI::ResourceCast(Initializer.RasterizerState)->Desc;
+		if (RasterizerDesc.ForcedSampleCount != 0)
+		{
+			OutReason = EPartialProgramFallback::ForcedSampleCount;
+			return false;
+		}
+		if (RasterizerDesc.AntialiasedLineEnable)
+		{
+			OutReason = EPartialProgramFallback::AntialiasedLine;
+			return false;
+		}
 	}
-	if (bDualSourceBlend)
-	{
-		OutReason = EPartialProgramFallback::DualSourceBlend;
-		return false;
-	}
-	if (PSODesc.RasterizerState.ForcedSampleCount != 0)
-	{
-		OutReason = EPartialProgramFallback::ForcedSampleCount;
-		return false;
-	}
-	if (PSODesc.RasterizerState.AntialiasedLineEnable != false)
-	{
-		OutReason = EPartialProgramFallback::AntialiasedLine;
-		return false;
-	}
-	
+
 	return true;
+}
+
+// The generic program that links the collections adds no root signature of its own, so the collections are only
+// usable when they were built with the root signature the PSO binds.
+static bool DoPartialProgramRootSignaturesMatch(const FGraphicsPipelineStateInitializer& Initializer, const FD3D12RootSignature* RootSignature)
+{
+	const FBoundShaderStateInput& Shaders = Initializer.BoundShaderState;
+	const FD3D12ShaderData* PreRaster = Shaders.GetMeshShader()
+		? static_cast<const FD3D12ShaderData*>(static_cast<const FD3D12MeshShader*>(Shaders.GetMeshShader()))
+		: static_cast<const FD3D12ShaderData*>(static_cast<const FD3D12VertexShader*>(Shaders.GetVertexShader()));
+	const FD3D12PixelShader* PS = static_cast<const FD3D12PixelShader*>(Shaders.GetPixelShader());
+	const FD3D12Adapter& Adapter = FD3D12DynamicRHI::GetD3DRHI()->GetAdapter();
+	return PreRaster && GetPartialProgramRootSignature(Adapter, *PreRaster) == RootSignature
+		&& (!PS || GetPartialProgramRootSignature(Adapter, *PS) == RootSignature);
+}
+
+void ResolvePartialProgramCollections(const FGraphicsPipelineStateInitializer& Initializer, const FD3D12RootSignature* RootSignature, FD3D12LowLevelGraphicsPipelineStateDesc& Desc)
+{
+	Desc.PreRasterPartial = nullptr;
+	Desc.PSPartial = nullptr;
+	if (!IsPartialProgramStateEligible(Initializer, Desc.PartialProgramFallback))
+	{
+		return;
+	}
+
+	if (!DoPartialProgramRootSignaturesMatch(Initializer, RootSignature))
+	{
+		RecordPartialProgramRootSignatureMismatch();
+		// PSOs are created on multiple threads.
+		static std::atomic<bool> bLoggedPartialRootSignatureMismatch = false;
+		if (!bLoggedPartialRootSignatureMismatch.exchange(true, std::memory_order_relaxed))
+		{
+			UE_LOGF(LogD3D12RHI, Warning, "Partial program root signature does not match the PSO root signature; using classic PSO path.");
+		}
+		Desc.PartialProgramFallback = EPartialProgramFallback::MissingCollection;
+		return;
+	}
+
+	// The RHI shaders are kept alive by the initializer, and their collections live as long as they do.
+	const FBoundShaderStateInput& Shaders = Initializer.BoundShaderState;
+	FD3D12PixelShader* PS = static_cast<FD3D12PixelShader*>(Shaders.GetPixelShader());
+	if (FD3D12MeshShader* MS = static_cast<FD3D12MeshShader*>(Shaders.GetMeshShader()))
+	{
+		Desc.PreRasterPartial = GetOrCreatePartialStateObject(*MS, SF_Mesh);
+	}
+	else
+	{
+		FD3D12VertexShader* VS = static_cast<FD3D12VertexShader*>(Shaders.GetVertexShader());
+		Desc.PreRasterPartial = GetOrCreatePartialStateObject(*VS, SF_Vertex, GetPreRasterPartialProgramVariant(PS != nullptr));
+	}
+
+	if (Desc.PreRasterPartial && PS)
+	{
+		Desc.PSPartial = GetOrCreatePartialStateObject(*PS, SF_Pixel);
+	}
+
+	// The generic program requires the pre-rasterization collection, plus the PS collection when a pixel shader is
+	// bound; creation of one of them failed otherwise.
+	if (!Desc.PreRasterPartial || (PS && !Desc.PSPartial))
+	{
+		Desc.PreRasterPartial = nullptr;
+		Desc.PSPartial = nullptr;
+		Desc.PartialProgramFallback = EPartialProgramFallback::MissingCollection;
+	}
+}
+
+// Returns true if the PSO takes the partial program / generic pipeline path. When false the caller falls back to
+// the classic CreatePipelineState path transparently and OutReason says why (left at Num when partial programs are
+// unsupported altogether).
+static bool CanUsePartialProgramPath(const FD3D12LowLevelGraphicsPipelineStateDesc& Desc, EPartialProgramFallback& OutReason)
+{
+	OutReason = Desc.PartialProgramFallback;
+	return GRHISupportsPartialPrograms && Desc.PreRasterPartial != nullptr;
 }
 
 // Creates an EXECUTABLE state object by linking the pre-raster and pixel shader collections, or
@@ -1431,7 +1474,7 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 	const FD3D12LowLevelGraphicsPipelineStateDesc& Desc = CreationArgs->Desc;
 	const FD3D12_GRAPHICS_PIPELINE_STATE_DESC& PSODesc = Desc.Desc;
 
-	// Same check as CanUsePartialProgramPath, which guarantees PSPartial is set when a pixel shader is bound.
+	// ResolvePartialProgramCollections guarantees PSPartial is set when a pixel shader is bound.
 	const bool bHasPixelShader = (PSODesc.PS.BytecodeLength > 0);
 	check(!bHasPixelShader || Desc.PSPartial);
 
@@ -1503,7 +1546,7 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 
 	// D3D12_STATE_SUBOBJECT_TYPE_RASTERIZER expects D3D12_RASTERIZER_DESC2 (the only rasterizer
 	// subobject type; CD3DX12_RASTERIZER_SUBOBJECT in d3dx12 stores DESC2). UE's PSO uses the
-	// legacy D3D12_RASTERIZER_DESC, so convert here. CanUsePartialProgramPath gates non-default
+	// legacy D3D12_RASTERIZER_DESC, so convert here. IsPartialProgramStateEligible gates non-default
 	// MultisampleEnable / AntialiasedLineEnable so LineRasterizationMode is always ALIASED.
 	const D3D12_RASTERIZER_DESC& UERaster = PSODesc.RasterizerState;
 	D3D12_RASTERIZER_DESC2 RasterizerDesc2 = {};
@@ -1664,7 +1707,7 @@ void FD3D12PipelineState::Create(const GraphicsPipelineCreationArgs& InCreationA
 	// If it succeeds, StateObject + ProgramIdentifier are set (HasStateObject() returns true).
 	// The classic PipelineState remains null in that case.
 	EPartialProgramFallback FallbackReason = EPartialProgramFallback::Num;
-	if (CanUsePartialProgramPath(&InCreationArgs.Args, GetParentAdapter(), FallbackReason))
+	if (CanUsePartialProgramPath(InCreationArgs.Args.Desc, FallbackReason))
 	{
 		if (!CreateGenericPipelineStateWrapper(GetParentAdapter(), &InCreationArgs.Args))
 		{
@@ -1713,7 +1756,7 @@ void FD3D12PipelineStateWorker::DoWork()
 		// remains on the synchronous creation path until collection lifetime is handled here.
 #if D3D12_PARTIAL_PROGRAM_STATS
 		EPartialProgramFallback FallbackReason = EPartialProgramFallback::Num;
-		CanUsePartialProgramPath(CreationArgs.GraphicsArgs, GetParentAdapter(), FallbackReason);
+		CanUsePartialProgramPath(CreationArgs.GraphicsArgs->Desc, FallbackReason);
 		if (GRHISupportsPartialPrograms)
 		{
 			// Count eligible PSOs as AsyncCreation; ineligible ones keep their real reason.

@@ -10,7 +10,12 @@
 #include "RHIResources.h"
 #include "ShaderCore.h"
 #include "Templates/UnrealTypeTraits.h"
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+#include "Async/Mutex.h"
+#include <atomic>
+#endif
 
+class FD3D12Adapter;
 class FD3D12RootSignature;
 
 template <>
@@ -71,7 +76,24 @@ struct FD3D12ShaderData
 	TArray<uint8> Code;
 
 	FShaderCodePackedResourceCounts ResourceCounts{};
-		
+
+	// Ordered so the one-byte members below fill the padding after ResourceCounts; keep it that way to not grow the struct.
+
+	// Pipeline usage flags from FRHICreateShaderDesc, e.g. the partial program variants this shader may be linked as.
+	EShaderPipelineUsageFlags PipelineUsage = EShaderPipelineUsageFlags::None;
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	// Serializes partial program collection creation for this shader.
+	UE::FMutex PartialProgramMutex;
+
+	// Bit N is set (release) once the collection of variant N was created or failed; its slot is immutable afterwards.
+	std::atomic<uint8> PartialProgramResolvedMask = 0;
+
+	// Partial Graphics Program state object (COLLECTION) for the default variant. Created on first use by
+	// GetOrCreatePartialStateObject, not at shader creation, so the driver work runs where the PSO is created.
+	TRefCountPtr<ID3D12StateObject> PartialStateObject;
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
 	// Hash of the static shader binding layout used during shader gen
 	uint32 ShaderBindingLayoutHash = 0;
 
@@ -120,23 +142,6 @@ struct FD3D12ShaderData
 
 	bool InitCommon(TArrayView<const uint8> InCode);
 
-#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
-	// Returns the partial program collection of the default variant, or null when it was not created.
-	ID3D12StateObject* GetPartialStateObject() const
-	{
-		return PartialStateObject.GetReference();
-	}
-
-	// Partial Graphics Program state object (COLLECTION) for the default variant, created at shader load time.
-	// Currently populated only for vertex and pixel shaders; mesh partials are disabled.
-	TRefCountPtr<ID3D12StateObject> PartialStateObject;
-
-	// Root signature baked into all partial program collections of this shader. The
-	// generic program that links these collections adds no root signature of its own, so a PSO may only take
-	// the partial path when it binds this same signature -- see GetLowLevelGraphicsPipelineStateDesc().
-	const FD3D12RootSignature* PartialRootSignature = nullptr;
-#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
-
 };
 
 /** This represents a vertex shader that hasn't been combined with a specific declaration to create a bound shader. */
@@ -146,31 +151,13 @@ public:
 	enum { StaticFrequency = SF_Vertex };
 
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
-	using FD3D12ShaderData::GetPartialStateObject;
-
-	// Returns the partial program collection of a variant (see ForEachPartialProgramVariant), or null when the
-	// variant was not created.
-	ID3D12StateObject* GetPartialStateObject(EShaderPipelineUsageFlags Variant) const
-	{
-		if (Variant == EShaderPipelineUsageFlags::None)
-		{
-			return GetPartialStateObject();
-		}
-		for (const TPair<EShaderPipelineUsageFlags, TRefCountPtr<ID3D12StateObject>>& Pair : PartialStateObjectVariants)
-		{
-			if (Pair.Key == Variant)
-			{
-				return Pair.Value.GetReference();
-			}
-		}
-		return nullptr;
-	}
-
 	FString EntryPoint;
 
-	// Collections of the non-default variants, created for the variant flags in the shader's pipeline usage (e.g.
-	// ExcludePS for SupportsNullPixelShader). Only vertex shaders have variants (GetSupportedShaderPipelineUsageFlags).
-	TArray<TPair<EShaderPipelineUsageFlags, TRefCountPtr<ID3D12StateObject>>> PartialStateObjectVariants;
+	// Collections of the non-default variants, indexed by variant - 1 (every subset of the pipeline usage flags, e.g.
+	// ExcludePS for SupportsNullPixelShader). Fixed slots so they can be read without a lock once resolved.
+	// Only vertex shaders have variants (GetSupportedShaderPipelineUsageFlags).
+	static constexpr uint32 NumPartialStateObjectVariants = static_cast<uint32>(EShaderPipelineUsageFlags::All);
+	TRefCountPtr<ID3D12StateObject> PartialStateObjectVariants[NumPartialStateObjectVariants];
 #endif
 };
 
@@ -205,6 +192,18 @@ public:
 	FString EntryPoint;
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 };
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+// Return the partial program collection of a vertex, mesh or pixel shader, creating it on first use. Frequency must
+// match the shader's class. Variant selects a non-default collection and is only valid for vertex shaders (see
+// ForEachPartialProgramVariant). Null when the shader can't use partial programs or creation failed; the result is
+// cached either way. Thread safe: concurrent callers for the same shader wait for the first one to finish creating it.
+ID3D12StateObject* GetOrCreatePartialStateObject(FD3D12ShaderData& Shader, EShaderFrequency Frequency, EShaderPipelineUsageFlags Variant = EShaderPipelineUsageFlags::None);
+
+// Return the root signature baked into the partial program collections of a shader. The generic program that links
+// them adds no root signature of its own, so a PSO may only take the partial path when it binds this same signature.
+const FD3D12RootSignature* GetPartialProgramRootSignature(const FD3D12Adapter& Adapter, const FD3D12ShaderData& Shader);
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
 class FD3D12ComputeShader : public FRHIComputeShader, public FD3D12ShaderData
 {

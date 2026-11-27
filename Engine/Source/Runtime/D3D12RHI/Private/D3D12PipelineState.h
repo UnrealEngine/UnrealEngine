@@ -95,6 +95,34 @@ struct FD3D12_GRAPHICS_PIPELINE_STATE_DESC
 void RecordPartialProgramCollection(const wchar_t* ProgramName, const TCHAR* ShaderName, EShaderFrequency Frequency, EShaderPipelineUsageFlags Variant, HRESULT Result, uint64 DurationCycles);
 void RecordUnsupportedPixelShaderPartialProgram();
 void RecordPartialProgramRootSignatureMismatch();
+
+// Why a graphics PSO takes the classic path instead of partial programs.
+enum class EPartialProgramFallback : uint8
+{
+	AmplificationShader,
+	MeshShader,
+	NoPixelShader,
+	MissingCollection,
+	UnsupportedInputs,
+	NonTriangleTopology,
+	GeometryShader,
+	AlphaToCoverage,
+	DualSourceBlend,
+	ForcedSampleCount,
+	AntialiasedLine,
+	GenericProgramFailed,
+	AsyncCreation,
+	Num
+};
+
+struct FD3D12LowLevelGraphicsPipelineStateDesc;
+class FD3D12RootSignature;
+
+// The functions below are defined in WindowsD3D12PipelineState.cpp.
+
+// Fills the partial program fields of Desc for a PSO about to be created, creating the shaders' collections on first
+// use. Called on a low level PSO cache miss, so a cache hit never creates collections.
+void ResolvePartialProgramCollections(const FGraphicsPipelineStateInitializer& Initializer, const FD3D12RootSignature* RootSignature, FD3D12LowLevelGraphicsPipelineStateDesc& Desc);
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
 struct FD3D12LowLevelGraphicsPipelineStateDesc
@@ -138,17 +166,14 @@ struct FD3D12LowLevelGraphicsPipelineStateDesc
 #endif
 
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
-	// Pre-compiled partial program COLLECTION state objects, populated from the shader objects
-	// at GetLowLevelGraphicsPipelineStateDesc() time. Not part of the PSO hash.
+	// Partial program COLLECTION state objects, set by ResolvePartialProgramCollections. Not part of the PSO hash.
 	// PreRasterPartial: the VS (or MS) collection of the variant the PSO links (GetPreRasterPartialProgramVariant).
 	// PSPartial: the PS collection, null when no PS is bound. Both are null when the partial path is unavailable.
 	ID3D12StateObject* PreRasterPartial = nullptr;
 	ID3D12StateObject* PSPartial        = nullptr;
 
-	// Code features of the bound shaders, so PSO creation can tell why a collection is missing.
-	// Not part of the PSO hash.
-	EShaderCodeFeatures PreRasterFeatures = EShaderCodeFeatures::None;
-	EShaderCodeFeatures PSFeatures        = EShaderCodeFeatures::None;
+	// Why the partial path is unavailable, Num when it is available or partial programs are off. Not part of the PSO hash.
+	EPartialProgramFallback PartialProgramFallback = EPartialProgramFallback::Num;
 #endif
 
 	FORCEINLINE FString GetName() const { return FString::Printf(TEXT("%llu"), CombinedHash); }

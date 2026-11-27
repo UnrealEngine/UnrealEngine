@@ -169,6 +169,7 @@ public:
 	void InitializeRayTracing();
 
 	FORCEINLINE bool UsesCBVDescriptorTables() const { return StaticRootSignatureMode != EStaticRootSignatureMode::None; }
+	FORCEINLINE bool UsesStaticGraphicsRootSignature() const { return EnumHasAnyFlags(StaticRootSignatureMode, EStaticRootSignatureMode::Graphics); }
 
 	// Getters
 	FORCEINLINE const uint32 GetAdapterIndex() const { return Desc.AdapterIndex; }

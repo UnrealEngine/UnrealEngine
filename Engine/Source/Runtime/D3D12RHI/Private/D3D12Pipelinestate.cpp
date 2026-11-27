@@ -141,67 +141,6 @@ static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateD
 	}
 #endif
 
-#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
-
-	// Populate partial state object pointers directly from the shader objects.
-	// These are non-owning raw pointers into the live RHI shader objects -- the shaders
-	// are kept alive by the PSO initializer for the duration of this call.
-	// A collection is only usable when it was built with the root signature this PSO binds: the
-	// generic program that links the collections adds no root signature of its own.
-	auto GetUsablePartialCollection = [RootSignature](const FD3D12ShaderData& ShaderData, ID3D12StateObject* Collection) -> ID3D12StateObject*
-	{
-		if (!Collection)
-		{
-			return nullptr;
-		}
-
-		if (ShaderData.PartialRootSignature != RootSignature)
-		{
-			RecordPartialProgramRootSignatureMismatch();
-			// PSOs are created on multiple threads.
-			static std::atomic<bool> bLoggedPartialRootSignatureMismatch = false;
-			if (!bLoggedPartialRootSignatureMismatch.exchange(true, std::memory_order_relaxed))
-			{
-				UE_LOGF(LogD3D12RHI, Warning, "Partial program root signature does not match the PSO root signature; using classic PSO path.");
-			}
-			return nullptr;
-		}
-
-		return Collection;
-	};
-
-	const FD3D12PixelShader* PS = static_cast<const FD3D12PixelShader*>(Initializer.BoundShaderState.GetPixelShader());
-	if (PS)
-	{
-		Desc.PSPartial = GetUsablePartialCollection(*PS, PS->GetPartialStateObject());
-		Desc.PSFeatures = PS->GetFeatures();
-	}
-
-	// Without a pixel shader only the pre-rasterization variant built with ExcludePS can be linked; it is only
-	// created for tagged vertex shaders.
-	const EShaderPipelineUsageFlags PreRasterVariant = GetPreRasterPartialProgramVariant(PS != nullptr);
-	if (const FD3D12MeshShader* MS = static_cast<const FD3D12MeshShader*>(Initializer.BoundShaderState.GetMeshShader()))
-	{
-		// Mesh shaders have no variants, so a PSO without a pixel shader takes the classic path.
-		ID3D12StateObject* const Collection = (PreRasterVariant == EShaderPipelineUsageFlags::None) ? MS->GetPartialStateObject() : nullptr;
-		Desc.PreRasterPartial = GetUsablePartialCollection(*MS, Collection);
-		Desc.PreRasterFeatures = MS->GetFeatures();
-	}
-	else if (const FD3D12VertexShader* VS = static_cast<const FD3D12VertexShader*>(Initializer.BoundShaderState.GetVertexShader()))
-	{
-		Desc.PreRasterPartial = GetUsablePartialCollection(*VS, VS->GetPartialStateObject(PreRasterVariant));
-		Desc.PreRasterFeatures = VS->GetFeatures();
-	}
-
-	// The generic program requires the pre-rasterization collection, plus the PS collection when a
-	// pixel shader is bound. A missing collection disables the partial path.
-	if (!Desc.PreRasterPartial || (PS && !Desc.PSPartial))
-	{
-		Desc.PreRasterPartial = nullptr;
-		Desc.PSPartial = nullptr;
-	}
-#endif
-
 #if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
 #define EXT_SHADER(Initial, Name) \
 	if (FD3D12##Name##Shader* Shader = (FD3D12##Name##Shader*) Initializer.BoundShaderState.Get##Name##Shader()) \
