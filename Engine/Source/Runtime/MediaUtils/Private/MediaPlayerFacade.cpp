@@ -1546,8 +1546,12 @@ void FMediaPlayerFacade::SetBlockOnTime(const FTimespan& Time)
 	}
 	else
 	{
-		TRange<FTimespan> Range = TRange<FTimespan>::Inclusive(Time, Time);
-		BlockOnRange.SetRange(Range);
+		// FBlockOnRange uses the range as [Lower, Upper): a single-time range would be empty. Use the tick before Time
+		// when the tick after it would overflow or start a new loop, as sample queues don't match a range ending on a loop start.
+		const int64 DurationTicks = Player->GetControls().GetDuration().GetTicks();
+		const bool bUseTickBefore = Time == FTimespan::MaxValue() || (DurationTicks > 0 && Time.GetTicks() > 0 && (Time.GetTicks() + 1) % DurationTicks == 0);
+		const FTimespan Lower = bUseTickBefore ? Time - FTimespan(1) : Time;
+		BlockOnRange.SetRange(TRange<FTimespan>(Lower, Lower + FTimespan(1)));
 		Player->GetControls().SetBlockingPlaybackHint(true);
 	}
 #endif
