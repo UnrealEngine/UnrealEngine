@@ -1,0 +1,134 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	VectorVM.ush: HLSL declarations of the VectorVM's built-in operations.
+=============================================================================*/
+
+#pragma once
+
+#include "Platform.ush"
+
+/*
+ * Include from HLSL compiled for the VectorVM (shader formats VVM_1_0 / HLSLcc and VVM_DXC). The declarations below are
+ * VM operations, not code: HLSLcc sees prototypes, and DXC sees [noinline] stubs whose bodies are discarded because the
+ * SPIR-V translator recognizes each call by name.
+ *
+ * Program model:
+ * - The entry point (SimulateMain by convention) runs once per instance; ExecIndex() is the instance index.
+ * - Data moves only through data sets: InputData* reads register RegisterIdx of data set DataSetIndex for this instance,
+ *   OutputData* writes one. Outputs are written only for instances claimed with AcquireIndex(DataSetIndex, true); pass
+ *   the returned index as InstanceIndex. AcquireIndex(DataSetIndex, false) drops the instance and compacts the output.
+ * - Parameters come from cbuffers, packed sequentially at 4-byte alignment (no 16-byte rows). HLSLcc rejects a ';'
+ *   after a cbuffer's closing brace.
+ * - bool is 0 / -1 (all bits set) in registers and constants; select and the logical ops are bitwise.
+ * - Any other function declared with VVM_EXTERN_BEGIN / VVM_EXTERN_END is an external function, bound at runtime
+ *   through the script's external function table. Its out parameters are its outputs, and its default body must assign
+ *   every one of them: VVM_DXC passes all parameters by pointer and tells outputs apart by those assignments. Add the
+ *   suffix _UEImpureCall to its name when it has side effects, so the compilers keep the call even when its outputs are
+ *   unused.
+ * - There is no control flow: both sides of an if are computed and selected. Calls with side effects (OutputData*,
+ *   AcquireIndex, AcquireID, UpdateID, _UEImpureCall functions) must not be inside a branch.
+ * - Loops must have a constant trip count; they are unrolled.
+ * - Integers are signed only: there is no unsigned arithmetic (VVM_DXC lowers uint compares and logical shifts), and
+ *   HLSLcc rejects integer %.
+ * - div, rcp, rsq and sqrt guard near-zero inputs (1e-8) instead of producing INF / NaN, so algebraically equal forms
+ *   can differ at the guard.
+ * - rand() is seeded per execution and is not repeatable across runs; hash ExecIndex() with a seed parameter for
+ *   repeatable randomness. noise() currently returns 0.
+ */
+
+// Declares a VM operation: VVM_EXTERN_BEGIN RetType Name(Params) VVM_EXTERN_END({ <default body> })
+#ifndef VVM_EXTERN_BEGIN
+#if COMPILER_DXC
+// [noinline] keeps the call for the translator, which recognizes it by name. [VVMExtern] tells these declarations apart
+// from helpers a user marked [noinline], which VVM_DXC inlines like any other function. DXC ignores the unknown
+// attribute.
+#define VVM_EXTERN_BEGIN [noinline] [VVMExtern]
+#define VVM_EXTERN_END(Body) Body
+#else
+#define VVM_EXTERN_BEGIN
+#define VVM_EXTERN_END(Body) ;
+#endif
+#endif
+
+#if COMPILER_DXC
+// GLSL-style vector type names, which HLSLcc accepts and DXC does not. Typedefs rather than macros, so an identifier
+// named vec3 (a local variable or a struct member) still compiles.
+typedef float2 vec2;
+typedef float3 vec3;
+typedef float4 vec4;
+#endif
+
+// ---- Random numbers ----
+
+/** EVectorVMOp::random: uniform in [0, x). */
+VVM_EXTERN_BEGIN float rand(float x) VVM_EXTERN_END({ return 0.0f; })
+/**
+ * EVectorVMOp::randomi: uniform int in [0, x). x is a float represented as an int (its bit pattern), because the VM
+ * reads the register as a float: use rand(asint(100.0f)). A plain int such as rand(100) returns 0 (INT_MIN for
+ * negative ints). For an int range, prefer int(rand(float(x))).
+ */
+VVM_EXTERN_BEGIN int   rand(int   x) VVM_EXTERN_END({ return 0; })
+
+float2 rand(float2 x)
+{
+	return float2(rand(x.x), rand(x.y));
+}
+
+float3 rand(float3 x)
+{
+	return float3(rand(x.x), rand(x.y), rand(x.z));
+}
+
+float4 rand(float4 x)
+{
+	return float4(rand(x.x), rand(x.y), rand(x.z), rand(x.w));
+}
+
+// ---- Math operations without a direct HLSL equivalent ----
+
+VVM_EXTERN_BEGIN float  noise(float x)                 VVM_EXTERN_END({ return 0.0f; })
+VVM_EXTERN_BEGIN float  noise(float2 x)                VVM_EXTERN_END({ return 0.0f; })
+VVM_EXTERN_BEGIN float  noise(float3 x)                VVM_EXTERN_END({ return 0.0f; })
+
+// The VM's fmod as one op: HLSLcc would otherwise expand fmod() into x - y * trunc(x / y). GPU code defines Modulo as fmod.
+VVM_EXTERN_BEGIN float4 Modulo(float4 x, float4 y)     VVM_EXTERN_END({ return 0.0f; })
+VVM_EXTERN_BEGIN float3 Modulo(float3 x, float3 y)     VVM_EXTERN_END({ return 0.0f; })
+VVM_EXTERN_BEGIN float2 Modulo(float2 x, float2 y)     VVM_EXTERN_END({ return 0.0f; })
+VVM_EXTERN_BEGIN float  Modulo(float  x, float  y)     VVM_EXTERN_END({ return 0.0f; })
+
+// ---- Instances and IDs ----
+
+/** Index of the instance being executed. */
+VVM_EXTERN_BEGIN int    ExecIndex()                                                                    VVM_EXTERN_END({ return 0; })
+
+/** Claims an output slot in data set DataSetID when DoAcquire is true and returns it; the instance is dropped otherwise. */
+VVM_EXTERN_BEGIN int    AcquireIndex(int DataSetID, bool DoAcquire)                                   VVM_EXTERN_END({ return 0; })
+/** Allocates a persistent ID (index and acquire tag) from data set DataSetID's free list. */
+VVM_EXTERN_BEGIN void   AcquireID(int DataSetID, out int IDIndex, out int IDAcquireTag)               VVM_EXTERN_END({ IDIndex = 0; IDAcquireTag = 0; })
+/** Records that persistent ID IDIndex now lives at output slot InstanceIndex. */
+VVM_EXTERN_BEGIN void   UpdateID(int DataSetID, int IDIndex, int InstanceIndex)                       VVM_EXTERN_END({})
+
+// ---- Data set input (DataSetIndex 0 is the main data set) ----
+
+VVM_EXTERN_BEGIN float  InputDataFloat(int DataSetIndex, int RegisterIdx)                             VVM_EXTERN_END({ return 0.0f; })
+VVM_EXTERN_BEGIN int    InputDataInt(int DataSetIndex, int RegisterIdx)                               VVM_EXTERN_END({ return 0; })
+VVM_EXTERN_BEGIN bool   InputDataBool(int DataSetIndex, int RegisterIdx)                              VVM_EXTERN_END({ return false; })
+VVM_EXTERN_BEGIN float  InputDataHalf(int DataSetIndex, int RegisterIdx)                              VVM_EXTERN_END({ return 0.0f; })
+
+/** Reads instance 0 of the register for every instance (a per-execution value stored in a data set). */
+VVM_EXTERN_BEGIN float  InputDataNoadvanceFloat(int DataSetIndex, int RegisterIdx)                    VVM_EXTERN_END({ return 0.0f; })
+VVM_EXTERN_BEGIN int    InputDataNoadvanceInt(int DataSetIndex, int RegisterIdx)                      VVM_EXTERN_END({ return 0; })
+VVM_EXTERN_BEGIN bool   InputDataNoadvanceBool(int DataSetIndex, int RegisterIdx)                     VVM_EXTERN_END({ return false; })
+
+// ---- Data set output (InstanceIndex comes from AcquireIndex) ----
+
+VVM_EXTERN_BEGIN void   OutputDataFloat(int DataSetIndex, int RegisterIndex, int InstanceIndex, float Value)  VVM_EXTERN_END({})
+VVM_EXTERN_BEGIN void   OutputDataInt(int DataSetIndex, int RegisterIndex, int InstanceIndex, int Value)      VVM_EXTERN_END({})
+VVM_EXTERN_BEGIN void   OutputDataBool(int DataSetIndex, int RegisterIndex, int InstanceIndex, bool Value)    VVM_EXTERN_END({})
+VVM_EXTERN_BEGIN void   OutputDataHalf(int DataSetIndex, int RegisterIndex, int InstanceIndex, float Value)   VVM_EXTERN_END({})
+
+// ---- Profiling ----
+
+VVM_EXTERN_BEGIN void   EnterStatScope(int ID)                                                        VVM_EXTERN_END({})
+VVM_EXTERN_BEGIN void   ExitStatScope()                                                               VVM_EXTERN_END({})

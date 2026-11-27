@@ -701,6 +701,18 @@ struct op_base
 	const TCHAR* get_location_string(EVectorVMOperandLocation Loc) { return Loc == EVectorVMOperandLocation::Constant ? TEXT("C") : TEXT("R"); }
 };
 
+static const TCHAR* GetVVMOpName(EVectorVMOp Op)
+{
+	static const TCHAR* Names[] =
+	{
+#define VVM_OP_XM(Name, ...) TEXT(#Name),
+		VVM_OP_XM_LIST
+#undef VVM_OP_XM
+	};
+	const uint32 Idx = EnumToUnderlyingType(Op);
+	return Idx < UE_ARRAY_COUNT(Names) ? Names[Idx] : TEXT("unknown");
+}
+
 //Simple hook ops to mark the code and hook into other systems such as stats.
 struct op_hook : public op_base
 {
@@ -722,11 +734,7 @@ struct op_hook : public op_base
 			TEXT("{0}({1}[{2}]);\n"),
 		};
 
-#if WITH_EDITOR
-		Args.Add(VectorVM::GetOpName(op_code));
-#else
-		Args.Add(FString::Printf(TEXT("__OP__%d"), EnumToUnderlyingType(op_code)));
-#endif
+		Args.Add(GetVVMOpName(op_code));
 
 		if(source_component)
 		{
@@ -781,18 +789,14 @@ struct op_standard : public op_base
 
 		static const TCHAR* FormatStrs[4] =
 		{
-			TEXT("{1}[{2}] = {0};\n"),
+			TEXT("{1}[{2}] = {0}();\n"),
 			TEXT("{1}[{2}] = {0}({3}[{4}]);\n"),
 			TEXT("{1}[{2}] = {0}({3}[{4}], {5}[{6}]);\n"),
 			TEXT("{1}[{2}] = {0}({3}[{4}], {5}[{6}], {7}[{8}]);\n"),
 		};
 		check(dest_component);
 
-#if WITH_EDITOR
-		Args.Add(VectorVM::GetOpName(op_code));
-#else
-		Args.Add(FString::Printf(TEXT("__OP__%d"), EnumToUnderlyingType(op_code)));
-#endif
+		Args.Add(GetVVMOpName(op_code));
 
 		Args.Add(get_location_string(dest_component->owner->location));
 		Args.Add(dest_component->offset);
@@ -862,7 +866,7 @@ struct op_input : public op_base
 	{
 		if (instance_idx_component)
 		{
-			return FString::Printf(TEXT("[R][%d] = InputData(%d, %d, [%s][%d]);\n"),
+			return FString::Printf(TEXT("R[%d] = InputData(%d, %d, %s[%d]);\n"),
 				dest_component->offset,
 				dataset_idx,
 				register_idx,
@@ -871,14 +875,14 @@ struct op_input : public op_base
 		}
 		else
 		{
-			return FString::Printf(TEXT("[R][%d] = InputData(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
+			return FString::Printf(TEXT("R[%d] = InputData(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
 		}
 	}
 
 	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		check(dest_component);
-		//if(instance_idx_component)//TODO: Handle the case with an explicit instance index. Probably want a separate VMOp for this 
+		//if(instance_idx_component)//TODO: Handle the case with an explicit instance index. Probably want a separate VMOp for this
 		check(op_code != EVectorVMOp::done);
 		emit_byte((uint8)op_code, bytecode);
 		emit_short(dataset_idx, bytecode);
@@ -907,7 +911,7 @@ struct op_input_half : public op_input
 	{
 		if (instance_idx_component)
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataHalf(%d, %d, [%s][%d]);\n"),
+			return FString::Printf(TEXT("R[%d] = InputDataHalf(%d, %d, %s[%d]);\n"),
 				dest_component->offset,
 				dataset_idx,
 				register_idx,
@@ -916,7 +920,7 @@ struct op_input_half : public op_input
 		}
 		else
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataHalf(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
+			return FString::Printf(TEXT("R[%d] = InputDataHalf(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
 		}
 	}
 };
@@ -930,7 +934,7 @@ struct op_input_float : public op_input
 	{
 		if (instance_idx_component)
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataFloat(%d, %d, [%s][%d]);\n"),
+			return FString::Printf(TEXT("R[%d] = InputDataFloat(%d, %d, %s[%d]);\n"),
 				dest_component->offset,
 				dataset_idx,
 				register_idx,
@@ -939,7 +943,7 @@ struct op_input_float : public op_input
 		}
 		else
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataFloat(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
+			return FString::Printf(TEXT("R[%d] = InputDataFloat(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
 		}
 	}
 };
@@ -952,7 +956,7 @@ struct op_input_int : public op_input
 	{
 		if (instance_idx_component)
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataInt(%d, %d, [%s][%d]);\n"),
+			return FString::Printf(TEXT("R[%d] = InputDataInt(%d, %d, %s[%d]);\n"),
 				dest_component->offset,
 				dataset_idx,
 				register_idx,
@@ -961,7 +965,7 @@ struct op_input_int : public op_input
 		}
 		else
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataInt(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
+			return FString::Printf(TEXT("R[%d] = InputDataInt(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
 		}
 	}
 };
@@ -976,7 +980,7 @@ struct op_input_noadvance : public op_input
 	{
 		if (instance_idx_component)
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataNoadvance(%d, %d, [%s][%d]);\n"),
+			return FString::Printf(TEXT("R[%d] = InputDataNoadvance(%d, %d, %s[%d]);\n"),
 				dest_component->offset,
 				dataset_idx,
 				register_idx,
@@ -985,7 +989,7 @@ struct op_input_noadvance : public op_input
 		}
 		else
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataNoadvance(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
+			return FString::Printf(TEXT("R[%d] = InputDataNoadvance(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
 		}
 	}
 
@@ -1020,7 +1024,7 @@ struct op_input_noadvance_int : public op_input_noadvance
 	{
 		if (instance_idx_component)
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataNoadvanceInt(%d, %d, [%s][%d]);\n"),
+			return FString::Printf(TEXT("R[%d] = InputDataNoadvanceInt(%d, %d, %s[%d]);\n"),
 				dest_component->offset,
 				dataset_idx,
 				register_idx,
@@ -1029,7 +1033,7 @@ struct op_input_noadvance_int : public op_input_noadvance
 		}
 		else
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataNoadvanceInt(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
+			return FString::Printf(TEXT("R[%d] = InputDataNoadvanceInt(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
 		}
 	}
 };
@@ -1041,7 +1045,7 @@ struct op_input_noadvance_float : public op_input_noadvance
 	{
 		if (instance_idx_component)
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataNoadvanceFloat(%d, %d, [%s][%d]);\n"),
+			return FString::Printf(TEXT("R[%d] = InputDataNoadvanceFloat(%d, %d, %s[%d]);\n"),
 				dest_component->offset,
 				dataset_idx,
 				register_idx,
@@ -1050,7 +1054,7 @@ struct op_input_noadvance_float : public op_input_noadvance
 		}
 		else
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataNoadvanceFloat(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
+			return FString::Printf(TEXT("R[%d] = InputDataNoadvanceFloat(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
 		}
 	}
 };
@@ -1062,7 +1066,7 @@ struct op_input_noadvance_half : public op_input_noadvance
 	{
 		if (instance_idx_component)
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataNoadvanceHalf(%d, %d, [%s][%d]);\n"),
+			return FString::Printf(TEXT("R[%d] = InputDataNoadvanceHalf(%d, %d, %s[%d]);\n"),
 				dest_component->offset,
 				dataset_idx,
 				register_idx,
@@ -1071,7 +1075,7 @@ struct op_input_noadvance_half : public op_input_noadvance
 		}
 		else
 		{
-			return FString::Printf(TEXT("[R][%d] = InputDataNoadvanceHalf(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
+			return FString::Printf(TEXT("R[%d] = InputDataNoadvanceHalf(%d, %d);\n"), dest_component->offset, dataset_idx, register_idx);
 		}
 	}
 };
@@ -1093,7 +1097,7 @@ struct op_output : public op_base
 		check(instance_idx_component);
 		check(value_component);
 
-		return FString::Printf(TEXT("OutputData(%d, %d, [%s][%d], [%s][%d]);\n"),
+		return FString::Printf(TEXT("OutputData(%d, %d, %s[%d], %s[%d]);\n"),
 			dataset_index,
 			register_idx,
 			get_location_string(instance_idx_component->owner->location),
@@ -1131,7 +1135,7 @@ struct op_output_half : public op_output
 		check(instance_idx_component);
 		check(value_component);
 
-		return FString::Printf(TEXT("OutputDataHalf(%d, %d, [%s][%d], [%s][%d]);\n"),
+		return FString::Printf(TEXT("OutputDataHalf(%d, %d, %s[%d], %s[%d]);\n"),
 			dataset_index,
 			register_idx,
 			get_location_string(instance_idx_component->owner->location),
@@ -1150,7 +1154,7 @@ struct op_output_float : public op_output
 		check(instance_idx_component);
 		check(value_component);
 
-		return FString::Printf(TEXT("OutputDataFloat(%d, %d, [%s][%d], [%s][%d]);\n"),
+		return FString::Printf(TEXT("OutputDataFloat(%d, %d, %s[%d], %s[%d]);\n"),
 			dataset_index,
 			register_idx,
 			get_location_string(instance_idx_component->owner->location),
@@ -1169,7 +1173,7 @@ struct op_output_int : public op_output
 		check(instance_idx_component);
 		check(value_component);
 
-		return FString::Printf(TEXT("OutputDataInt(%d, %d, [%s][%d], [%s][%d]);\n"),
+		return FString::Printf(TEXT("OutputDataInt(%d, %d, %s[%d], %s[%d]);\n"),
 			dataset_index,
 			register_idx,
 			get_location_string(instance_idx_component->owner->location),
@@ -1197,7 +1201,7 @@ struct op_index_acquire : public op_base
 	{
 		check(valid_component);
 
-		return FString::Printf(TEXT("[R][%d] = AcquireIndex(%d, [%s][%d]);\n"),
+		return FString::Printf(TEXT("R[%d] = AcquireIndex(%d, %s[%d]);\n"),
 			dest_component->offset,
 			dataset_idx,
 			get_location_string(valid_component->owner->location),
@@ -1246,7 +1250,7 @@ struct op_id_acquire : public op_base
 		check(id_index_component);
 		check(id_tag_component);
 
-		return FString::Printf(TEXT("AcquireID(%d, [R][%d], [R][%d]);\n"), dataset_idx, id_index_component->offset, id_tag_component->offset);
+		return FString::Printf(TEXT("AcquireID(%d, R[%d], R[%d]);\n"), dataset_idx, id_index_component->offset, id_tag_component->offset);
 	}
 
 	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
@@ -1301,7 +1305,7 @@ struct op_id_update : public op_base
 		check(id_component);
 		check(index_component);
 
-		return FString::Printf(TEXT("UpdateID(%d, [%d], [%d]);\n"),
+		return FString::Printf(TEXT("UpdateID(%d, R[%d], R[%d]);\n"),
 			dataset_idx,
 			id_component->offset,
 			index_component->offset);

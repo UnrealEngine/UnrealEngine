@@ -31,8 +31,12 @@ public class ShaderFormatVectorVM : ModuleRules
 				}
 			);
 
-		AddEngineThirdPartyPrivateStaticDependencies(Target,
-			"HLSLCC"
-			);
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "HLSLCC");
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "ShaderConductor");
+
+		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "ShaderConductorBinaries");
+		}
 	}
 }
