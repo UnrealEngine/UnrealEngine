@@ -4,9 +4,11 @@
 
 #include "Containers/ArrayView.h"
 #include "DSP/AlignedBuffer.h"
+#include "DSP/AudioBufferLifetime.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundNodeDspTestUtils.h"
 #include "MetasoundOperatorSettings.h"
+#include "Misc/ScopedCVar.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -123,6 +125,44 @@ bool FMetasoundAudioBufferReadsAgreeOnLengthTest::RunTest(const FString&)
 	Assigned = Source;
 	TestEqual(TEXT("Copy assignment preserves the length"), Assigned.GetView().Num(), NumFrames);
 	AllReadsAgreeWithView(*this, TEXT("Copy assigned"), Assigned);
+
+	return true;
+}
+
+// A table-backed buffer keeps its samples in a row, so until something writes it holds none of its own. Every read
+// still sees a block of silence, and the legacy accessors still see a block-long container.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundAudioBufferUnwrittenTableBufferHoldsNothingTest, "Audio.Metasound.DataTypes.AudioBuffer.UnwrittenTableBufferHoldsNothing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMetasoundAudioBufferUnwrittenTableBufferHoldsNothingTest::RunTest(const FString&)
+{
+	using namespace Metasound;
+	using namespace MetasoundAudioBufferTestsPrivate;
+	using namespace MetasoundNodeTestsPrivate;
+
+	const FScopedCVar<int32> UseTable(TEXT("au.AudioBuffer.UseTable"), 1);
+
+	FOperatorSettings Settings = GetTestOperatorSettings();
+	const int32 NumFrames = Settings.GetNumFramesPerBlock();
+	const Audio::FAudioBufferTableRef Table = Audio::FAudioBufferTableRef::Acquire(8, NumFrames);
+	Settings.SetAudioBufferTable(Table.Get());
+
+	const FAudioBuffer First(Settings);
+	const FAudioBuffer Second(Settings);
+	UTEST_TRUE("The buffers are table-backed", First.IsTableBacked() && Second.IsTableBacked());
+
+	TestEqual(TEXT("An unwritten buffer reads a block"), First.GetView().Num(), NumFrames);
+	TestEqual(TEXT("An unwritten buffer reads as silence"), CountNonZero(First.GetView()), 0);
+	TestTrue(TEXT("Unwritten buffers share one silence instead of holding their own"), First.GetView().GetData() == Second.GetView().GetData());
+	TestEqual(TEXT("Nothing is resident until a write"), Table.Get()->GetNumResidentRows(), 0);
+
+	FAudioBuffer Written(Settings);
+	const TArrayView<float> WriteView = Written.GetOrCreateView();
+	UTEST_EQUAL("The write view is a block long", WriteView.Num(), NumFrames);
+	WriteView[0] = 1.f;
+	TestEqual(TEXT("The write is visible"), CountNonZero(Written.GetView()), 1);
+	TestTrue(TEXT("A written buffer reads its own row, not the silence"), Written.GetView().GetData() != First.GetView().GetData());
+
+	const FAudioBuffer LegacyRead(Settings);
+	AllReadsAgreeWithView(*this, TEXT("Unwritten table-backed"), LegacyRead);
 
 	return true;
 }

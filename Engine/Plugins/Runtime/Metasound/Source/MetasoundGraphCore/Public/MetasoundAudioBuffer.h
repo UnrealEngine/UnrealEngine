@@ -70,7 +70,11 @@ namespace Metasound
 				checkf(DeliveredTable == nullptr || DeliveredTable->IsActive(),
 					TEXT("Constructing against an audio buffer table that is not active."));
 
-				Buffer.AddZeroed(NumSamples);
+				// A table-backed buffer's samples live in a row, so until it is written there is nothing to hold.
+				if (DeliveredTable == nullptr)
+				{
+					Buffer.AddZeroed(NumSamples);
+				}
 			}
 
 			FAudioBuffer() = default;
@@ -100,6 +104,7 @@ namespace Metasound
 				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
 				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
 				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
+				MaterializeLegacyStorage();
 				CheckNumUnchanged();
 				return Buffer.GetData();
 			}
@@ -110,6 +115,7 @@ namespace Metasound
 				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
 				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
 				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
+				MaterializeLegacyStorage();
 				CheckNumUnchanged();
 				return Buffer.GetData();
 			}
@@ -154,6 +160,7 @@ namespace Metasound
 				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
 				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
 				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
+				MaterializeLegacyStorage();
 				CheckNumUnchanged();
 				return Buffer;
 			}
@@ -164,6 +171,7 @@ namespace Metasound
 				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
 				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
 				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
+				MaterializeLegacyStorage();
 				CheckNumUnchanged();
 				return Buffer;
 			}
@@ -174,6 +182,7 @@ namespace Metasound
 				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
 				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
 				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
+				MaterializeLegacyStorage();
 				CheckNumUnchanged();
 				return Buffer;
 			}
@@ -184,6 +193,7 @@ namespace Metasound
 				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
 				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
 				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
+				MaterializeLegacyStorage();
 				CheckNumUnchanged();
 				return Buffer;
 			}
@@ -199,14 +209,31 @@ namespace Metasound
 
 			[[nodiscard]] Audio::FAudioBufferTable* BindToWritableTable();
 
+			// Never written and holding nothing, with or without a table: reads see shared silence.
+			[[nodiscard]] inline bool IsUnwrittenBuffer() const
+			{
+				return !Handle.IsBound() && Buffer.IsEmpty() && NumSamples > 0;
+			}
+
+			// The legacy accessors hand out the container itself, so an unwritten buffer gets the block of zeros
+			// they always saw.
+			inline void MaterializeLegacyStorage() const
+			{
+				if (IsUnwrittenBuffer())
+				{
+					Buffer.SetNumZeroed(NumSamples, EAllowShrinking::No);
+				}
+			}
+
 			inline void CheckNumUnchanged() const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
-				UE_CLOGF(!Handle.IsBound() && NumSamples != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
+				UE_CLOGF(!Handle.IsBound() && !IsUnwrittenBuffer() && NumSamples != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
 #endif
 			}
 
-			Audio::FAlignedFloatBuffer Buffer;
+			// Mutable only so a const legacy read can materialize the zeros an unwritten buffer never held.
+			mutable Audio::FAlignedFloatBuffer Buffer;
 			Audio::FAudioBufferHandle Handle;
 
 			int32 NumSamples = 0;

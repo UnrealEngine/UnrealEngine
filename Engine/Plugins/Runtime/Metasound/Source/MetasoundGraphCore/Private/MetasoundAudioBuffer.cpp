@@ -64,6 +64,13 @@ namespace Metasound
 		}
 
 		DeliveredTable = NewTable;
+
+		// Never written, so there is nothing to keep: a table writes into a row, and without one the first write sizes
+		// the inline storage again.
+		if (DeliveredTable != nullptr && !Handle.IsBound())
+		{
+			Buffer.Empty();
+		}
 	}
 
 	bool FAudioBuffer::IsTableBacked() const
@@ -141,6 +148,13 @@ namespace Metasound
 	TArrayView<const float> FAudioBuffer::GetView() const
 	{
 		CheckNumUnchanged();
+
+		// Nodes that predate absent buffers index their inputs by block length, so a buffer nobody has written still
+		// reads as a block of silence. Only a released row reads absent.
+		if (IsUnwrittenBuffer())
+		{
+			return MetasoundAudioBufferPrivate::GetSilence().Left(FMath::Min(NumSamples, FOperatorSettings::MaxNumFramesPerBlock));
+		}
 
 		if (Audio::FAudioBufferTable* Table = GetLiveTable())
 		{
