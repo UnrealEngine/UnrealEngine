@@ -2813,7 +2813,9 @@ FString GetFriendlyStructValue(const UScriptStruct* InStruct, const void* InStru
 {
 	FString FriendlyStructValue;
 
-	if (PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(InStruct))
+	PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(InStruct);
+	// FGuid exposes no properties to Python, so it would print as {}; export it as text instead.
+	if (PyStructType && !InStruct->IsChildOf(TBaseStructure<FGuid>::Get()))
 	{
 		FriendlyStructValue += TEXT('{');
 
