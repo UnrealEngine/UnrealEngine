@@ -2941,6 +2941,25 @@ FParsedTooltip ParseTooltip(FStringView InTooltip)
 
 void PythonizeStructValueImpl(const UScriptStruct* InStruct, const void* InStructValue, const EPythonizeFlags InFlags, FString& OutPythonDefaultValue);
 
+/**
+ * Pythonize an enum value as its entry, or as its number when the generated Python enum doesn't define that entry: one that
+ * isn't exported, the implicit _MAX entry (never exported, see FGeneratedWrappedEnumType::ExtractEnumEntries), or no entry at all.
+ */
+void PythonizeEnumValueImpl(const UEnum* InEnum, const int64 InEnumValue, const TCHAR* InUnrealNamespace, FString& OutPythonDefaultValue)
+{
+	const int32 EnumIndex = InEnum->GetIndexByValue(InEnumValue);
+	const bool bIsExportedEntry = EnumIndex != INDEX_NONE && EnumIndex < InEnum->NumEnums() - 1 && ShouldExportEnumEntry(InEnum, EnumIndex);
+	const FString EnumEntryName = bIsExportedEntry ? GetEnumEntryPythonName(InEnum, EnumIndex) : FString();
+	if (EnumEntryName.IsEmpty())
+	{
+		OutPythonDefaultValue += LexToString(InEnumValue);
+	}
+	else
+	{
+		OutPythonDefaultValue += FString::Printf(TEXT("%s%s.%s"), InUnrealNamespace, *GetEnumPythonName(InEnum), *EnumEntryName);
+	}
+}
+
 void PythonizeValueImpl(const FProperty* InProp, const void* InPropValue, const EPythonizeFlags InFlags, FString& OutPythonDefaultValue)
 {
 	static const bool bIsForDocString = false;
@@ -2968,10 +2987,7 @@ void PythonizeValueImpl(const FProperty* InProp, const void* InPropValue, const 
 		{
 			if (ByteProp->Enum)
 			{
-				const uint8 EnumVal = ByteProp->GetPropertyValue(PropArrValue);
-				const int32 EnumIndex = ByteProp->Enum->GetIndexByValue(EnumVal);
-				const FString EnumValStr = IsScriptExposedEnumEntry(ByteProp->Enum, EnumIndex) ? GetEnumEntryPythonName(ByteProp->Enum, EnumIndex) : FString();
-				OutPythonDefaultValue += EnumValStr.IsEmpty() ? TEXT("0") : *FString::Printf(TEXT("%s%s.%s"), UnrealNamespace, *GetEnumPythonName(ByteProp->Enum), *EnumValStr);
+				PythonizeEnumValueImpl(ByteProp->Enum, ByteProp->GetPropertyValue(PropArrValue), UnrealNamespace, OutPythonDefaultValue);
 			}
 			else
 			{
@@ -2980,11 +2996,7 @@ void PythonizeValueImpl(const FProperty* InProp, const void* InPropValue, const 
 		}
 		else if (const FEnumProperty* EnumProp = CastField<const FEnumProperty>(InProp))
 		{
-			FNumericProperty* EnumInternalProp = EnumProp->GetUnderlyingProperty();
-			const int64 EnumVal = EnumInternalProp->GetSignedIntPropertyValue(PropArrValue);
-			const int32 EnumIndex = EnumProp->GetEnum()->GetIndexByValue(EnumVal);
-			const FString EnumValStr = IsScriptExposedEnumEntry(EnumProp->GetEnum(), EnumIndex) ? GetEnumEntryPythonName(EnumProp->GetEnum(), EnumIndex) : FString();
-			OutPythonDefaultValue += EnumValStr.IsEmpty() ? TEXT("0") : *FString::Printf(TEXT("%s%s.%s"), UnrealNamespace, *GetEnumPythonName(EnumProp->GetEnum()), *EnumValStr);
+			PythonizeEnumValueImpl(EnumProp->GetEnum(), EnumProp->GetUnderlyingProperty()->GetSignedIntPropertyValue(PropArrValue), UnrealNamespace, OutPythonDefaultValue);
 		}
 		else if (const FBoolProperty* BoolProp = CastField<const FBoolProperty>(InProp))
 		{

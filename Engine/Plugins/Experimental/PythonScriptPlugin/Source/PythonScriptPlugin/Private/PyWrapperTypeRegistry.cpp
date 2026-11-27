@@ -3921,13 +3921,16 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 						{
 							PythonFileLine.ReplaceInline(TEXT("\t"), TEXT("    "));
 							
-							// Write out each import line (excluding "unreal" imports)
-							if (PythonFileLine.Contains(TEXT("import "), ESearchCase::CaseSensitive))
+							// Write out each top-level import line (excluding "unreal" imports). An indented import stays in the code with
+							// its block, as hoisting it would make a lazy or conditional import unconditional, and could leave the block empty.
+							const bool bIsTopLevelImport = PythonFileLine.StartsWith(TEXT("import "), ESearchCase::CaseSensitive)
+								|| (PythonFileLine.StartsWith(TEXT("from "), ESearchCase::CaseSensitive) && PythonFileLine.Contains(TEXT(" import "), ESearchCase::CaseSensitive));
+							if (bIsTopLevelImport)
 							{
 								if (!PythonFileLine.Contains(TEXT("unreal"), ESearchCase::CaseSensitive))
 								{
 									bExportedImports = true;
-									PythonScript.WriteLine(PythonFileLine.TrimStart()); // Trim leading spaces, import in .py file might be indented (lazy loaded in a if).
+									PythonScript.WriteLine(PythonFileLine);
 								}
 								continue;
 							}
