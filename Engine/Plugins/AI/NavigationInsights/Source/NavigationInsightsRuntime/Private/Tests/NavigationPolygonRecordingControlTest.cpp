@@ -2241,6 +2241,7 @@ bool FNavigationInsightsKillSwitchTest::RunTest(const FString& Parameters)
 		PollNavigationInsightsGates();
 	}
 
+#if (UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED) && OBJECT_TRACE_ENABLED
 	// The Rewind owner owns core Rewind channels (Object, ObjectProperties, Frame), so the kill switch turns off only navigation channels.
 	{
 		EnabledVar->ReplaceCurrentPriorityAndTag(1);
@@ -2311,6 +2312,7 @@ bool FNavigationInsightsKillSwitchTest::RunTest(const FString& Parameters)
 		ToggleNavigationPathfindingChannel(false);
 		PollNavigationInsightsGates();
 	}
+#endif
 
 	// Direct NavigationTiles channel without a recording control clears editor viewpoints and stops collection on kill switch (BugHawk 971862).
 	{
