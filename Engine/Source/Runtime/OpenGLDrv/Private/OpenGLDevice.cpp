@@ -1161,6 +1161,8 @@ static void InitRHICapabilitiesForGL()
 	GPixelFormats[ PF_FloatRGB			].BlockBytes	 = 4;
 	GPixelFormats[ PF_FloatRGBA			].BlockBytes	 = 8;
 
+	InitOpenGLVolumeDecodeFormats();
+
 	// Temporary fix for nvidia driver issue with non-power-of-two shadowmaps (9/8/2016) UE-35312
 	// @TODO revisit this with newer drivers
 	GRHINeedsUnatlasedCSMDepthsWorkaround = true;
@@ -1426,6 +1428,18 @@ void FOpenGLDynamicRHI::Cleanup()
 	check(!IsValidRef(PendingState.BoundShaderState));
 
 	VERIFY_GL_SCOPE();
+
+	if (VolumeDecodeProgram)
+	{
+		glDeleteProgram(VolumeDecodeProgram);
+		VolumeDecodeProgram = 0;
+	}
+	if (VolumeDecodeFramebuffer)
+	{
+		glDeleteFramebuffers(1, &VolumeDecodeFramebuffer);
+		VolumeDecodeFramebuffer = 0;
+	}
+
 	PendingState.CleanupResources();
 	ContextState.CleanupResources();
 }
