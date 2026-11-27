@@ -25,6 +25,8 @@ namespace CascadeConvPaths
 	const TCHAR* const DI_LerpFloat = TEXT("/Niagara/DynamicInputs/Lerp/Lerp_Float.Lerp_Float");
 	const TCHAR* const DI_LerpVec2 = TEXT("/Niagara/DynamicInputs/Lerp/Lerp_Vector2.Lerp_Vector2");
 	const TCHAR* const DI_LerpVector = TEXT("/Niagara/DynamicInputs/Lerp/Lerp_Vector.Lerp_Vector");
+	const TCHAR* const DI_MakeCustomFloatFromBool = TEXT("/Niagara/DynamicInputs/TypeConversions/MakeCustomFloatFromBool.MakeCustomFloatFromBool");
+	const TCHAR* const DI_MakeCustomVectorFromBool = TEXT("/Niagara/DynamicInputs/TypeConversions/MakeCustomVectorFromBool.MakeCustomVectorFromBool");
 	const TCHAR* const DI_MakeQuaternion = TEXT("/Niagara/DynamicInputs/Rotation/MakeQuaternion.MakeQuaternion");
 	const TCHAR* const DI_MakeVector = TEXT("/Niagara/DynamicInputs/TypeConversions/MakeVector.MakeVector");
 	const TCHAR* const DI_MakeVector2D = TEXT("/Niagara/DynamicInputs/TypeConversions/MakeVector2D.MakeVector2D");

@@ -27,8 +27,15 @@
 #include "Distributions/DistributionVectorUniformCurve.h"
 #include "Distributions/DistributionVectorParameterBase.h"
 
+#include "Particles/ParticleEmitter.h"
+#include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModule.h"
+#include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/Spawn/ParticleModuleSpawn.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
+#include "UObject/UObjectHash.h"
 
 namespace CascadeConv
 {
@@ -696,6 +703,71 @@ namespace CascadeConv
 
 	namespace CascadeNiagaraDistributionsPrivate
 	{
+		// Only enabled LOD 0 modules are converted (a disabled emitter's too), so other modules' parameters cannot clash with converted ones.
+		bool IsInConvertedModule(const UObject& Object)
+		{
+			const UParticleModule* Module = Object.GetTypedOuter<UParticleModule>();
+			const UParticleSystem* ParticleSystem = Object.GetTypedOuter<UParticleSystem>();
+			if (Module == nullptr || !Module->bEnabled || ParticleSystem == nullptr)
+			{
+				return false;
+			}
+			for (const UParticleEmitter* CascadeEmitter : ParticleSystem->Emitters)
+			{
+				const UParticleLODLevel* Lod = CascadeEmitter != nullptr && CascadeEmitter->LODLevels.Num() > 0 ? CascadeEmitter->LODLevels[0].Get() : nullptr;
+				if (Lod != nullptr && (Lod->Modules.Contains(Module) || Lod->SpawnModule.Get() == Module || Lod->RequiredModule.Get() == Module || Lod->TypeDataModule.Get() == Module))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Cascade keeps float and vector instance parameters apart, so a vector sharing a float's name gets its own User parameter.
+		FString GetVectorParameterUserName(const UDistributionVectorParameterBase& Distribution)
+		{
+			const FString UserName = TEXT("User.") + Distribution.ParameterName.ToString();
+			const UParticleSystem* ParticleSystem = Distribution.GetTypedOuter<UParticleSystem>();
+			if (ParticleSystem == nullptr)
+			{
+				return UserName;
+			}
+
+			TArray<UObject*> Objects;
+			GetObjectsWithOuter(ParticleSystem, Objects, EGetObjectsFlags::IncludeNestedObjects);
+			bool bAlsoFloat = false;
+			TSet<FName> ParameterNames;
+			for (const UObject* Object : Objects)
+			{
+				if (!IsInConvertedModule(*Object))
+				{
+					continue;
+				}
+				if (const UDistributionFloatParameterBase* FloatParameter = Cast<UDistributionFloatParameterBase>(Object))
+				{
+					bAlsoFloat |= FloatParameter->ParameterName == Distribution.ParameterName;
+					ParameterNames.Add(FloatParameter->ParameterName);
+				}
+				else if (const UDistributionVectorParameterBase* VectorParameter = Cast<UDistributionVectorParameterBase>(Object))
+				{
+					ParameterNames.Add(VectorParameter->ParameterName);
+				}
+			}
+			if (!bAlsoFloat)
+			{
+				return UserName;
+			}
+
+			FString VectorName = Distribution.ParameterName.ToString() + TEXT("_Vector");
+			for (int32 Suffix = 2; ParameterNames.Contains(FName(*VectorName)); ++Suffix)
+			{
+				VectorName = FString::Printf(TEXT("%s_Vector%d"), *Distribution.ParameterName.ToString(), Suffix);
+			}
+			const FString VectorUserName = TEXT("User.") + VectorName;
+			UE_LOGF(LogFXConverterV2, Warning, "\"%ls\" in %ls is both a float and a vector parameter; the vector converts to \"%ls\".", *Distribution.ParameterName.ToString(), *ParticleSystem->GetName(), *VectorUserName);
+			return VectorUserName;
+		}
+
 		// abs(x) via length((x,0,0)) — Niagara has no scalar-abs dynamic input.
 		UCascadeConvScriptInput* MakeAbsFloat(UCascadeConvScriptInput* Input)
 		{
@@ -762,16 +834,66 @@ namespace CascadeConv
 		}
 
 		// Cascade Scalar/VectorRand picks between <Name>_Low and <Name>; the CascadeRandom dynamic inputs return <Name> when the range is off.
-		UCascadeConvScriptInput* MakeParameterValue(const FString& UserName, ECascadeConvScriptInputType Type, ECascadeConvRandomParameterMode Mode)
+		// Cascade falls back to each distribution's own Constant while the parameter is unset. When distributions sharing a
+		// User parameter disagree, it defaults to the unset marker and each read swaps the marker for its own fallback.
+		UCascadeConvScriptInput* ReadUserParameter(const FString& UserName, ECascadeConvScriptInputType Type, const FVector* UnsetFallback)
 		{
-			if (Mode == ECascadeConvRandomParameterMode::IgnoreAndWarn)
+			if (UnsetFallback == nullptr)
 			{
 				return CreateScriptInputLinkedParameter(UserName, Type);
 			}
 
+			const bool bVector = Type == ECascadeConvScriptInputType::Vec3;
+			UCascadeConvScriptInput* MarkerTest = CreateScriptInputLinkedParameter(UserName, Type);
+			if (bVector)
+			{
+				UCascadeConvScriptContext* Extract = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromVector)));
+				Extract->SetParameter(TEXT("Vector"), MarkerTest);
+				Extract->SetParameter(TEXT("Channel"), CreateScriptInputEnum(CascadeConvPaths::Enum_Vec3Channel, TEXT("X")));
+				MarkerTest = CreateScriptInputDynamic(Extract, ECascadeConvScriptInputType::Float);
+			}
+			UCascadeConvScriptContext* IsUnset = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SetBoolByFloatComparison)));
+			// Not an exact match: interpolated spawn blends User parameters between frames, which can round the marker.
+			IsUnset->SetParameter(TEXT("A"), MarkerTest);
+			IsUnset->SetParameter(TEXT("ComparisonType"), CreateScriptInputEnum(CascadeConvPaths::Enum_BooleanLogicOps, TEXT("Greater Than")));
+			IsUnset->SetParameter(TEXT("B"), CreateScriptInputFloat(0.5f * RandomParameterUnsetLowValue));
+
+			UCascadeConvScriptContext* Select = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(bVector ? CascadeConvPaths::DI_MakeCustomVectorFromBool : CascadeConvPaths::DI_MakeCustomFloatFromBool)));
+			Select->SetParameter(TEXT("Bool"), CreateScriptInputDynamic(IsUnset, ECascadeConvScriptInputType::Bool));
+			Select->SetParameter(bVector ? TEXT("True Vector") : TEXT("True Float"), bVector ? CreateScriptInputVector(*UnsetFallback) : CreateScriptInputFloat(float(UnsetFallback->X)));
+			Select->SetParameter(bVector ? TEXT("False Vector") : TEXT("False Float"), CreateScriptInputLinkedParameter(UserName, Type));
+			return CreateScriptInputDynamic(Select, Type);
+		}
+
+		// Whether another parameter distribution in the Cascade system reads the same name and kind with a different Constant.
+		template<typename TParameterDistribution>
+		bool HasDivergentFallback(const TParameterDistribution& Distribution)
+		{
+			const UParticleSystem* ParticleSystem = Distribution.template GetTypedOuter<UParticleSystem>();
+			if (ParticleSystem == nullptr)
+			{
+				return false;
+			}
+
+			TArray<UObject*> Objects;
+			GetObjectsWithOuter(ParticleSystem, Objects, EGetObjectsFlags::IncludeNestedObjects);
+			return Objects.ContainsByPredicate([&Distribution](const UObject* Object)
+			{
+				const TParameterDistribution* Other = Cast<TParameterDistribution>(Object);
+				return Other != nullptr && IsInConvertedModule(*Other) && Other->ParameterName == Distribution.ParameterName && Other->Constant != Distribution.Constant;
+			});
+		}
+
+		UCascadeConvScriptInput* MakeParameterValue(const FString& UserName, ECascadeConvScriptInputType Type, ECascadeConvRandomParameterMode Mode, const FVector* UnsetFallback = nullptr)
+		{
+			if (Mode == ECascadeConvRandomParameterMode::IgnoreAndWarn)
+			{
+				return ReadUserParameter(UserName, Type, UnsetFallback);
+			}
+
 			const bool bGateOnBool = Mode == ECascadeConvRandomParameterMode::LowWithBoolGate;
 			UCascadeConvScriptContext* Random = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(Type == ECascadeConvScriptInputType::Vec3 ? CascadeConvPaths::DI_CascadeRandomVector : CascadeConvPaths::DI_CascadeRandomFloat)));
-			Random->SetParameter(TEXT("Value"), CreateScriptInputLinkedParameter(UserName, Type));
+			Random->SetParameter(TEXT("Value"), ReadUserParameter(UserName, Type, UnsetFallback));
 			Random->SetParameter(TEXT("Low"), CreateScriptInputLinkedParameter(UserName + TEXT("_Low"), Type));
 			Random->SetParameter(TEXT("GateOnBool"), CreateScriptInputBool(bGateOnBool));
 			if (bGateOnBool)
@@ -813,11 +935,11 @@ namespace CascadeConv
 		}
 
 		// Vector remap: per component (ParamModes can differ per axis), extract -> BuildRemappedFloat -> MakeVector.
-		UCascadeConvScriptInput* BuildRemappedVector(const FString& UserName, ECascadeConvRandomParameterMode RandomMode, const FVector& MinIn, const FVector& MaxIn, const FVector& MinOut, const FVector& MaxOut, const TEnumAsByte<DistributionParamMode> Modes[3])
+		UCascadeConvScriptInput* BuildRemappedVector(const FString& UserName, ECascadeConvRandomParameterMode RandomMode, const FVector& MinIn, const FVector& MaxIn, const FVector& MinOut, const FVector& MaxOut, const TEnumAsByte<DistributionParamMode> Modes[3], const FVector* UnsetFallback)
 		{
 			if (Modes[0] == DPM_Direct && Modes[1] == DPM_Direct && Modes[2] == DPM_Direct)
 			{
-				return MakeParameterValue(UserName, ECascadeConvScriptInputType::Vec3, RandomMode);
+				return MakeParameterValue(UserName, ECascadeConvScriptInputType::Vec3, RandomMode, UnsetFallback);
 			}
 
 			const TCHAR* Channels[3] = { TEXT("X"), TEXT("Y"), TEXT("Z") };
@@ -825,7 +947,7 @@ namespace CascadeConv
 			{
 				// A fresh input chain per component (SetParameter takes ownership of the input's clipboard data).
 				UCascadeConvScriptContext* Extract = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromVector)));
-				Extract->SetParameter(TEXT("Vector"), MakeParameterValue(UserName, ECascadeConvScriptInputType::Vec3, RandomMode));
+				Extract->SetParameter(TEXT("Vector"), MakeParameterValue(UserName, ECascadeConvScriptInputType::Vec3, RandomMode, UnsetFallback));
 				Extract->SetParameter(TEXT("Channel"), CreateScriptInputEnum(CascadeConvPaths::Enum_Vec3Channel, Channels[Idx]));
 				UCascadeConvScriptInput* Comp = CreateScriptInputDynamic(Extract, ECascadeConvScriptInputType::Float);
 				return BuildRemappedFloat(Comp, (float)MinIn[Idx], (float)MaxIn[Idx], (float)MinOut[Idx], (float)MaxOut[Idx], Modes[Idx]);
@@ -858,10 +980,12 @@ namespace CascadeConv
 				const FString UserName = TEXT("User.") + P->ParameterName.ToString();
 				const float Default = P->Constant;
 				const float Marker = RandomParameterUnsetLowValue;
-				Register(UserName, FNiagaraTypeDefinition::GetFloatDef(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(float)));
+				const FVector UnsetFallback(P->Constant);
+				const bool bDivergent = HasDivergentFallback(*P);
+				Register(UserName, FNiagaraTypeDefinition::GetFloatDef(), MakeArrayView(reinterpret_cast<const uint8*>(bDivergent ? &Marker : &Default), sizeof(float)));
 				RegisterRandomParameterInputs(UserName, FNiagaraTypeDefinition::GetFloatDef(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(float)), MakeArrayView(reinterpret_cast<const uint8*>(&Marker), sizeof(float)));
 
-				UCascadeConvScriptInput* Value = MakeParameterValue(UserName, ECascadeConvScriptInputType::Float, GetRandomParameterMode());
+				UCascadeConvScriptInput* Value = MakeParameterValue(UserName, ECascadeConvScriptInputType::Float, GetRandomParameterMode(), bDivergent ? &UnsetFallback : nullptr);
 				UCascadeConvScriptInput* Result = BuildRemappedFloat(Value, P->MinInput, P->MaxInput, P->MinOutput, P->MaxOutput, P->ParamMode);
 				return ExpandValueWidth(Result, O.TargetTypeWidth);
 			}
@@ -870,13 +994,14 @@ namespace CascadeConv
 			if (V == nullptr) { return CreateScriptInputVector(FVector::ZeroVector); }
 			if (V->ParameterName.IsNone()) { return MakeConstInput(FVal::Vec(V->Constant), O); }
 
-			const FString UserName = TEXT("User.") + V->ParameterName.ToString();
+			const FString UserName = GetVectorParameterUserName(*V);
 			const FVector3f Default(V->Constant);
 			const FVector3f Marker(RandomParameterUnsetLowValue);
-			Register(UserName, FNiagaraTypeDefinition::GetVec3Def(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(FVector3f)));
+			const bool bDivergent = HasDivergentFallback(*V);
+			Register(UserName, FNiagaraTypeDefinition::GetVec3Def(), MakeArrayView(reinterpret_cast<const uint8*>(bDivergent ? &Marker : &Default), sizeof(FVector3f)));
 			RegisterRandomParameterInputs(UserName, FNiagaraTypeDefinition::GetVec3Def(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(FVector3f)), MakeArrayView(reinterpret_cast<const uint8*>(&Marker), sizeof(FVector3f)));
 
-			UCascadeConvScriptInput* Result = BuildRemappedVector(UserName, GetRandomParameterMode(), V->MinInput, V->MaxInput, V->MinOutput, V->MaxOutput, V->ParamModes);
+			UCascadeConvScriptInput* Result = BuildRemappedVector(UserName, GetRandomParameterMode(), V->MinInput, V->MaxInput, V->MinOutput, V->MaxOutput, V->ParamModes, bDivergent ? &V->Constant : nullptr);
 
 			// Honor a requested single-component extraction, consistent with the other distribution cases.
 			if (O.TargetVectorComponent != EComp::None)

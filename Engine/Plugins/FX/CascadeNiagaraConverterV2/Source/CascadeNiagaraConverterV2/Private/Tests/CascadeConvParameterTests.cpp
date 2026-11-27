@@ -265,4 +265,123 @@ bool FCascadeConvRandomInstanceParameterTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvFloatAndVectorParameterTest, "CascadeConvV2.Parameters.FloatAndVectorShareName",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvFloatAndVectorParameterTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvParameterTestsPrivate;
+
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+	UParticleSpriteEmitter* Emitter = NewObject<UParticleSpriteEmitter>(Source);
+	Emitter->SetEmitterName(TEXT("Spray"));
+	Emitter->CreateLODLevel(0);
+	UParticleLODLevel* Lod = Emitter->GetLODLevel(0);
+
+	// Cascade reads "Amount" as a float for the spawn rate and, separately, as a vector for the location.
+	UParticleModuleLocation* LocationModule = NewObject<UParticleModuleLocation>(Source);
+	UDistributionVectorParticleParameter* Location = NewObject<UDistributionVectorParticleParameter>(LocationModule);
+	Location->ParameterName = TEXT("Amount");
+	Location->Constant = FVector::ZeroVector;
+	Location->ParamModes[0] = DPM_Direct;
+	Location->ParamModes[1] = DPM_Direct;
+	Location->ParamModes[2] = DPM_Direct;
+	LocationModule->StartLocation.Distribution = Location;
+	Lod->Modules.Add(LocationModule);
+
+	UDistributionFloatParticleParameter* Rate = NewObject<UDistributionFloatParticleParameter>(Lod->SpawnModule);
+	Rate->ParameterName = TEXT("Amount");
+	Rate->Constant = 50.0f;
+	Rate->ParamMode = DPM_Direct;
+	Lod->SpawnModule->Rate.Distribution = Rate;
+
+	UParticleModuleLifetime* LifetimeModule = NewObject<UParticleModuleLifetime>(Source);
+	UDistributionFloatConstant* Lifetime = NewObject<UDistributionFloatConstant>(LifetimeModule);
+	Lifetime->Constant = 5.0f;
+	LifetimeModule->Lifetime.Distribution = Lifetime;
+	Lod->Modules.Add(LifetimeModule);
+	Source->Emitters.Add(Emitter);
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_SharedName"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("System created"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+	Converted->RequestCompile(false);
+	Converted->WaitForCompilationComplete(true);
+
+	TestTrue(TEXT("The float parameter keeps its name"), HasUserParameter(Converted, FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Amount")));
+	TestTrue(TEXT("The vector parameter has its own name"), HasUserParameter(Converted, FNiagaraTypeDefinition::GetVec3Def(), TEXT("User.Amount_Vector")));
+
+	// The unset float falls back to its constant, 50 per second, for one second.
+	int32 NumParticles = 0;
+	SimulateBounds(Converted, FParameterOverrides(), &NumParticles);
+	TestTrue(FString::Printf(TEXT("The spawn rate reads the float parameter (%d particles)"), NumParticles), NumParticles >= 45 && NumParticles <= 55);
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvUnsetParameterFallbackTest, "CascadeConvV2.Parameters.UnsetParameterUsesEachFallback",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvUnsetParameterFallbackTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvParameterTestsPrivate;
+
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+	// Two emitters read "Life" for their spawn rate; while it is unset each falls back to its own Constant.
+	const float Fallbacks[] = { 20.0f, 60.0f };
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Fallbacks); ++Index)
+	{
+		UParticleSpriteEmitter* Emitter = NewObject<UParticleSpriteEmitter>(Source);
+		Emitter->SetEmitterName(*FString::Printf(TEXT("Spray%d"), Index));
+		Emitter->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Emitter->GetLODLevel(0);
+		UDistributionFloatParticleParameter* Rate = NewObject<UDistributionFloatParticleParameter>(Lod->SpawnModule);
+		Rate->ParameterName = TEXT("Life");
+		Rate->Constant = Fallbacks[Index];
+		Rate->ParamMode = DPM_Direct;
+		Lod->SpawnModule->Rate.Distribution = Rate;
+
+		UParticleModuleLifetime* LifetimeModule = NewObject<UParticleModuleLifetime>(Source);
+		UDistributionFloatConstant* Lifetime = NewObject<UDistributionFloatConstant>(LifetimeModule);
+		Lifetime->Constant = 5.0f;
+		LifetimeModule->Lifetime.Distribution = Lifetime;
+		Lod->Modules.Add(LifetimeModule);
+		Source->Emitters.Add(Emitter);
+	}
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_Fallbacks"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("System created"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+	Converted->RequestCompile(false);
+	Converted->WaitForCompilationComplete(true);
+
+	// One second at 20 + 60 per second; a single shared default would give 40 or 120.
+	int32 UnsetCount = 0;
+	SimulateBounds(Converted, FParameterOverrides(), &UnsetCount);
+	TestTrue(FString::Printf(TEXT("Unset, each emitter spawns at its own fallback (%d particles)"), UnsetCount), UnsetCount >= 72 && UnsetCount <= 88);
+
+	const float Rate = 10.0f;
+	FParameterOverrides SetRate;
+	SetRate.Life = &Rate;
+	int32 SetCount = 0;
+	SimulateBounds(Converted, SetRate, &SetCount);
+	TestTrue(FString::Printf(TEXT("Set, both emitters read the parameter (%d particles)"), SetCount), SetCount >= 16 && SetCount <= 24);
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
 #endif

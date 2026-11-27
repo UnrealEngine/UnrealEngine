@@ -32,6 +32,8 @@ namespace CascadeConvPaths
 	extern const TCHAR* const DI_LerpFloat;
 	extern const TCHAR* const DI_LerpVec2;
 	extern const TCHAR* const DI_LerpVector;
+	extern const TCHAR* const DI_MakeCustomFloatFromBool;
+	extern const TCHAR* const DI_MakeCustomVectorFromBool;
 	extern const TCHAR* const DI_MakeQuaternion;
 	extern const TCHAR* const DI_MakeVector;
 	extern const TCHAR* const DI_MakeVector2D;
