@@ -8,6 +8,10 @@ public class AssetProvenance : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		
+		// This module binds FCoreUObjectDelegates::OnObjectRenamed, which can be broadcast inside an AutoRTFM transaction (Verse VM in the editor).
+		// Editor plugin modules default to uninstrumented, so the bound delegate instance would have no closed variant.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
