@@ -13,23 +13,23 @@
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Logging/LogMacros.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CString.h"
 #include "Misc/FeedbackContext.h"
-#include "Misc/Parse.h"
-#include "Misc/ScopeLock.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceHelper.h"
-#include "Misc/App.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CookStats.h"
-#include "Serialization/CompactBinaryWriter.h"
-#include "Serialization/LargeMemoryWriter.h"
-#include "Serialization/JsonWriter.h"
 #include "Serialization/CompactBinarySerialization.h"
-#include "Templates/GuardValueAccessors.h"
+#include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/JsonWriter.h"
+#include "Serialization/LargeMemoryWriter.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #include "UObject/LinkerSave.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
@@ -719,7 +719,7 @@ void FDiffPackageWriter::WritePackageData(const FPackageInfo& Info, FLargeMemory
 	{
 		// Avoid an assert when calling StaticFindObject during save, which we do to list the "exports" from a package.
 		// We are not writing the discovered objects into the saved package, so the call to StaticFindObject is legal.
-		TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
 
 		Accumulator.OnSecondSaveComplete(LocalInfo.HeaderSize);
 

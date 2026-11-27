@@ -19,7 +19,7 @@
 #include "Serialization/AsyncLoading2.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/StaticMemoryReader.h"
-#include "Templates/GuardValueAccessors.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #include "Templates/Function.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectMacros.h"
@@ -2324,7 +2324,7 @@ void FPackageHeaderData::Initialize()
 			*AssetPathName);
 		check(FPackageName::IsValidLongPackageName(AssetPackageName, true /* bIncludeReadOnlyRoots */));
 
-		TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
 		TGuardValue<int32> GuardAllowCookedDataInEditorBuilds(GAllowCookedDataInEditorBuilds, 1);
 
 		// Create linkers. Note there's no need to clean them up here since they will be removed by the package associated with them

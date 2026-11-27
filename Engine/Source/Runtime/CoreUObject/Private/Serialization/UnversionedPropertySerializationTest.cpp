@@ -4,7 +4,7 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "Templates/GuardValueAccessors.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #include "UObject/UnrealType.h"
 
 #if UE_ENABLE_UNVERSIONED_PROPERTY_TEST
@@ -147,7 +147,7 @@ struct FUnversionedPropertyTest : public FUnversionedPropertyTestInput
 		FStructuredArchive StructuredArchive(Formatter);
 		FStructuredArchive::FSlot Slot = StructuredArchive.Open();
 
-		TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
 		FTestInstance Result(Struct);
 		// Call UStruct::SerializeTaggedProperties() directly to bypass
 		// UUserDefinedStruct::SerializeTaggedProperties() for test loading,
