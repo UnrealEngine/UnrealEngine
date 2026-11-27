@@ -40,7 +40,6 @@ struct AUTORTFM_DISABLE FWriteLog
 	FWriteLog()
 	{
 		checkSlow(IsInline());
-		std::memset(Table, 0, InitialCapacity * sizeof(uint64));
 	}
 
 	void Append(FAllocationContext Context, FWriteLog& Child)
@@ -61,14 +60,14 @@ struct AUTORTFM_DISABLE FWriteLog
 
 	void Empty()
 	{
-		if (IsInline())
+		if (!IsInline())
 		{
-			EmptyInlineHashTable();
+			Table = nullptr;
+			Log = BitCast<T*>(static_cast<char*>(InlineLog));
+			TableCapacity = InitialCapacity;
+			LogCapacity = InitialCapacity;
 		}
-		else
-		{
-			EmptyHashTable();
-		}
+		Num = 0;
 	}
 
 	bool IsEmpty() const { return Num == 0; }
@@ -88,7 +87,7 @@ protected:
 		checkSlow(Entry.Key() != 0);
 		if (IsInline())
 		{
-			AddToInlineHashTable(Context, Entry);
+			AddToInlineLog(Context, Entry);
 		}
 		else
 		{
@@ -97,7 +96,8 @@ protected:
 	}
 
 private:
-	V_FORCEINLINE bool IsInline() { return Table == InlineTable; }
+	// A null table means lookups scan the inline log.
+	V_FORCEINLINE bool IsInline() { return Table == nullptr; }
 
 	V_FORCEINLINE bool ShouldGrowTable()
 	{
@@ -143,20 +143,21 @@ private:
 		Table = NewTable;
 	}
 
-	void AddToInlineHashTable(FAllocationContext Context, T Entry)
+	void AddToInlineLog(FAllocationContext Context, T Entry)
 	{
-		for (uint32 I = 0, Last = InitialCapacity; I != Last; ++I)
+		const uint64 Key = Entry.Key();
+		for (uint32 I = 0, Last = Num; I != Last; ++I)
 		{
-			if (!Table[I])
-			{
-				Table[I] = Entry.Key();
-				AppendToLog(Context, Entry);
-				return;
-			}
-			if (Entry.Key() == Table[I])
+			if (Log[I].Key() == Key)
 			{
 				return;
 			}
+		}
+
+		if (Num != InitialCapacity)
+		{
+			AppendToLog(Context, Entry);
+			return;
 		}
 
 		GrowTable(Context);
@@ -178,21 +179,6 @@ private:
 		}
 	}
 
-	void EmptyInlineHashTable()
-	{
-		std::memset(Table, 0, InitialCapacity * sizeof(uint64));
-		Num = 0;
-		TableCapacity = InitialCapacity;
-		LogCapacity = InitialCapacity;
-	}
-
-	void EmptyHashTable()
-	{
-		Table = InlineTable;
-		Log = BitCast<T*>(static_cast<char*>(InlineLog));
-		EmptyInlineHashTable();
-	}
-
 	void AppendToLog(FAllocationContext Context, T Entry)
 	{
 		if (Num == LogCapacity)
@@ -211,17 +197,17 @@ private:
 private:
 	static constexpr uint32 InitialCapacity = 4;
 
-	uint64* Table = InlineTable;
+	uint64* Table = nullptr;
 	T* Log = BitCast<T*>(static_cast<char*>(InlineLog));
 
-	uint64 InlineTable[InitialCapacity];
-	alignas(alignof(T)) char InlineLog[InitialCapacity * sizeof(T)];
-
+	// Keep the log metadata together so construction does not touch the inline storage.
 	uint32 Num = 0;
 	uint32 TableCapacity = InitialCapacity;
 	// TODO: It's conceivable we could make LogCapacity a function of TableCapacity.
 	// But we're just doing the simple thing for now.
 	uint32 LogCapacity = InitialCapacity;
+
+	alignas(alignof(T)) char InlineLog[InitialCapacity * sizeof(T)];
 };
 
 struct AUTORTFM_DISABLE FTrailLogEntry
@@ -410,8 +396,9 @@ struct AUTORTFM_DISABLE FTrail
 		Log.Add(Context, Value);
 	}
 
-	FTrailLog Log;
+	// Keep the parent pointer next to the log metadata.
 	FTrail* Parent{nullptr};
+	FTrailLog Log;
 };
 
 struct AUTORTFM_DISABLE FTransaction
