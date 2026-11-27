@@ -8520,7 +8520,7 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 		{
 			checkf(CookedIndex.IsDefault(), TEXT("Bulkdata with memory mapped payloads cannot be assigned a chunk group!"));
 
-			if (bLazyLoadable && Params.bAttemptMemoryMapping)
+			if (bLazyLoadable && Params.MappingMode != EBulkDataMappingMode::None)
 			{
 				TUniquePtr<IMappedFileHandle> MappedFile;
 				MappedFile.Reset(IPackageResourceManager::Get().OpenMappedHandleToPackage(PackagePath, EPackageSegment::BulkDataMemoryMapped));
@@ -8531,8 +8531,11 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 				}
 				else
 				{
-					UE_LOGF(LogSerialization, Warning, "Memory map bulk data '%ls' FAILED", *PackagePath.GetDebugName());
-					BulkData.ForceBulkDataResident();
+					if (Params.MappingMode == EBulkDataMappingMode::MapOrLoad)
+					{
+						UE_LOGF(LogSerialization, Warning, "Memory map bulk data '%ls' failed, doing force load", *PackagePath.GetDebugName());
+						BulkData.ForceBulkDataResident();
+					}
 				}
 			}
 		}

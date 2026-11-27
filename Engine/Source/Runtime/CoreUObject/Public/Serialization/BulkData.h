@@ -466,6 +466,17 @@ private:
 
 } // namespace UE::BulkData::Private
 
+/** Whether to memory map the bulk data payload on load, and what to do when mapping fails. */
+enum class EBulkDataMappingMode : uint8
+{
+	/** Do not memory map the payload. */
+	None,
+	/** Memory map the payload, or load it synchronously if mapping fails. */
+	MapOrLoad,
+	/** Memory map the payload, or leave it unloaded for the caller to load if mapping fails. */
+	MapOrDeferLoad,
+};
+
 /** Parameters when serializing bulk data. */
 struct FBulkDataSerializationParams
 {
@@ -475,8 +486,8 @@ struct FBulkDataSerializationParams
 	int32 ElementSize = 0;
 	/** The region type. */
 	EFileRegionType RegionType;
-	/** Flag indicating whether to try to memory map the bulk data payload or not. */
-	bool bAttemptMemoryMapping = false;
+	/** Whether to try to memory map the bulk data payload, and what to do when mapping fails. */
+	EBulkDataMappingMode MappingMode = EBulkDataMappingMode::None;
 	/** The group to which the cooked version of the bulkdata payload should be assigned*/
 	FBulkDataCookedIndex CookedIndex;
 };
@@ -911,11 +922,22 @@ public:
 	 *
 	 * @param Ar	Archive to serialize with
 	 * @param Owner	Object owning the bulk data
-	 * @param Idx	Index of bulk data item being serialized
-	 * @param bAttemptFileMapping	If true, attempt to map this instead of loading it into malloc'ed memory
+	 * @param bAttemptFileMapping	If true, attempt to map this instead of loading it into malloc'ed memory, and load it if mapping fails
+	 * @param ElementSize	Size of a single bulk data element
 	 * @param FileRegionType	When cooking, a hint describing the type of data, used by some platforms to improve compression ratios
 	 */
 	COREUOBJECT_API void Serialize(FArchive& Ar, UObject* Owner, bool bAttemptFileMapping, int32 ElementSize, EFileRegionType FileRegionType);
+
+	/**
+	 * Serialize function used to serialize this bulk data structure.
+	 *
+	 * @param Ar	Archive to serialize with
+	 * @param Owner	Object owning the bulk data
+	 * @param MappingMode	Whether to attempt to map this instead of loading it into malloc'ed memory, and what to do when mapping fails
+	 * @param ElementSize	Size of a single bulk data element
+	 * @param FileRegionType	When cooking, a hint describing the type of data, used by some platforms to improve compression ratios
+	 */
+	COREUOBJECT_API void Serialize(FArchive& Ar, UObject* Owner, EBulkDataMappingMode MappingMode, int32 ElementSize, EFileRegionType FileRegionType);
 	
 	/**
 	 * Serialize just the bulk data portion to/ from the passed in memory.
@@ -1219,6 +1241,20 @@ public:
 	void Serialize(FArchive& Ar, UObject* Owner, int32 Idx=INDEX_NONE, bool bAttemptFileMapping = false, EFileRegionType FileRegionType = EFileRegionType::None)
 	{
 		FBulkData::Serialize(Ar, Owner, bAttemptFileMapping, GetElementSize(), FileRegionType);
+	}
+
+	/**
+	 * Serialize function used to serialize this bulk data structure.
+	 *
+	 * @param Ar	Archive to serialize with
+	 * @param Owner	Object owning the bulk data
+	 * @param Idx	Index of bulk data item being serialized
+	 * @param MappingMode	Whether to attempt to map this instead of loading it into malloc'ed memory, and what to do when mapping fails
+	 * @param FileRegionType	When cooking, a hint describing the type of data, used by some platforms to improve compression ratios
+	 */
+	void Serialize(FArchive& Ar, UObject* Owner, int32 Idx, EBulkDataMappingMode MappingMode, EFileRegionType FileRegionType = EFileRegionType::None)
+	{
+		FBulkData::Serialize(Ar, Owner, MappingMode, GetElementSize(), FileRegionType);
 	}
 
 	/**

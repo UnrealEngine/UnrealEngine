@@ -1301,6 +1301,11 @@ bool FBulkData::HasFlags(EBulkDataFlags Flags, EBulkDataFlags Contains)
 
 void FBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAttemptFileMapping, int32 ElementSize, EFileRegionType FileRegionType)
 {
+	Serialize(Ar, Owner, bAttemptFileMapping ? EBulkDataMappingMode::MapOrLoad : EBulkDataMappingMode::None, ElementSize, FileRegionType);
+}
+
+void FBulkData::Serialize(FArchive& Ar, UObject* Owner, EBulkDataMappingMode MappingMode, int32 ElementSize, EFileRegionType FileRegionType)
+{
 	DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("FBulkData::Serialize"), STAT_UBD_Serialize, STATGROUP_Memory, EStatFlags::Verbose);
 	SCOPE_CYCLE_COUNTER(STAT_UBD_Serialize);
 
@@ -1308,14 +1313,14 @@ void FBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAttemptFileMapping
 
 	check(IsUnlocked());
 	
-	check(!bAttemptFileMapping || Ar.IsLoading()); // makes no sense to map unless we are loading
+	check(MappingMode == EBulkDataMappingMode::None || Ar.IsLoading()); // makes no sense to map unless we are loading
 
 #if !WITH_EDITOR
 	FBulkDataCookedIndex CookedIndex;	// Dummy value to pass into ::SerializeBulkData, as this is the editor we will only
 										// ever be loading and so this value will not be used.
 #endif //!WITH_EDITOR
 
-	if (Ar.SerializeBulkData(*this, FBulkDataSerializationParams {Owner, ElementSize, FileRegionType, bAttemptFileMapping, CookedIndex }))
+	if (Ar.SerializeBulkData(*this, FBulkDataSerializationParams {Owner, ElementSize, FileRegionType, MappingMode, CookedIndex }))
 	{
 		// Just early out when the archive overrides the serialization of bulk data
 		return;

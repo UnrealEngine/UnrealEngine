@@ -3360,7 +3360,7 @@ public:
 
 			BulkData.BulkChunkId = CreateBulkDataIoChunkId(PackageId.Value(), ChunkIndex, CookedIndex.GetValue(), EIoChunkType::MemoryMappedBulkData);
 
-			if (Params.bAttemptMemoryMapping)
+			if (Params.MappingMode != EBulkDataMappingMode::None)
 			{
 				TIoStatusOr<FIoMappedRegion> Status = IoDispatcher.OpenMapped(BulkData.BulkChunkId, FIoReadOptions(Meta.GetOffset(), Meta.GetSize()));
 
@@ -3371,11 +3371,13 @@ public:
 				}
 				else
 				{
-					const bool bUnmappable = Status.Status().GetErrorCode() == EIoErrorCode::FileOpenFailed;
-					UE_CLOGF(bUnmappable,  LogSerialization, Verbose, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' FAILED: %ls", *LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize(), *Status.Status().ToString());
-					UE_CLOGF(!bUnmappable, LogSerialization, Warning, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' FAILED: %ls", *LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize(), *Status.Status().ToString());
-
-					BulkData.ForceBulkDataResident();
+					if (Params.MappingMode == EBulkDataMappingMode::MapOrLoad)
+					{
+						const bool bUnmappable = Status.Status().GetErrorCode() == EIoErrorCode::FileOpenFailed;
+						UE_CLOGF(bUnmappable,  LogSerialization, Verbose, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' failed: %ls, doing force load", *LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize(), *Status.Status().ToString());
+						UE_CLOGF(!bUnmappable, LogSerialization, Warning, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' failed: %ls, doing force load", *LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize(), *Status.Status().ToString());
+						BulkData.ForceBulkDataResident();
+					}
 				}
 			}
 		}
@@ -5102,6 +5104,7 @@ private:
 	TMpscQueue<FAsyncPackage2*> ExternalReadQueue;
 	/** Packages moved off ExternalReadQueue, in arrival order. */
 	TArray<FAsyncPackage2*> PendingExternalReadPackages;
+	bool bProcessingExternalReads = false;
 
 	bool HasPendingExternalReads() const;
 	/** Releases pending packages whose reads are done. Returns true if any were released. */
@@ -13221,6 +13224,7 @@ void FAsyncLoadingThread2::MoveQueuedExternalReadPackagesToPending()
 
 bool FAsyncLoadingThread2::PollExternalReads(FAsyncLoadingThreadState2& ThreadState)
 {
+	TGuardValue<bool> ProcessingExternalReadsGuard(bProcessingExternalReads, true);
 	MoveQueuedExternalReadPackagesToPending();
 
 	if (!GPrioritizeExternalReads)
@@ -13244,6 +13248,7 @@ bool FAsyncLoadingThread2::PollExternalReads(FAsyncLoadingThreadState2& ThreadSt
 
 void FAsyncLoadingThread2::WaitForExternalReads(FAsyncLoadingThreadState2& ThreadState)
 {
+	TGuardValue<bool> ProcessingExternalReadsGuard(bProcessingExternalReads, true);
 	MoveQueuedExternalReadPackagesToPending();
 	check(!PendingExternalReadPackages.IsEmpty());
 
@@ -13715,7 +13720,11 @@ void FAsyncLoadingThread2::FlushLoadingFromLoadingThread(FAsyncLoadingThreadStat
 	int64 DidNothingCount = 0;
 	while (ContainsAnyRequestID(SyncLoadContext->RequestIDs))
 	{
-		const bool bDidSomething = EventQueue.ExecuteSyncLoadEvents(ThreadState);
+		bool bDidSomething = EventQueue.ExecuteSyncLoadEvents(ThreadState);
+		if (!bDidSomething && !bProcessingExternalReads && HasPendingExternalReads())
+		{
+			bDidSomething = PollExternalReads(ThreadState);
+		}
 		if (bDidSomething)
 		{
 			DidNothingCount = 0;

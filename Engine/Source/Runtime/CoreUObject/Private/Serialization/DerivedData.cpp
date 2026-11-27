@@ -354,9 +354,8 @@ void FDerivedData::Serialize(FArchive& Ar, UObject* Owner)
 		}
 
 		const int32 ElementSize = 1;
-		const bool bAttemptFileMapping = false;
 		const EFileRegionType FileRegionType = EFileRegionType::None;
-		Ar.SerializeBulkData(EditorData->BulkData, FBulkDataSerializationParams {Owner, ElementSize, FileRegionType, bAttemptFileMapping});
+		Ar.SerializeBulkData(EditorData->BulkData, FBulkDataSerializationParams {Owner, ElementSize, FileRegionType, EBulkDataMappingMode::None});
 
 		return LocalCookedData.Serialize(Ar);
 
