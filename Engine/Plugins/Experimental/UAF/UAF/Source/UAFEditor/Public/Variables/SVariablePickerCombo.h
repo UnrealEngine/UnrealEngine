@@ -51,9 +51,13 @@ public:
 
 	UE_API void Construct(const FArguments& InArgs);
 
-private:
+	// Warning shown when InVariableType fails the picker's type filter. Empty when the type is accepted or unknown.
+	UE_API static FText MakeTypeWarningText(const FVariablePickerArgs& InPickerArgs, const FAnimNextParamType& InVariableType);
+
+	// Re-reads the displayed variable on the next frame. Call when the value changes outside the picker.
 	UE_API void RequestRefresh();
 
+private:
 	// Retrieves the variable reference to display
 	FOnGetVariableReference OnGetVariableReferenceDelegate;
 
@@ -86,6 +90,9 @@ private:
 
 	// Cached color
 	FSlateColor IconColor = FLinearColor::Gray;
+
+	// Cached type mismatch warning, empty when the variable type is accepted
+	FText CachedTypeWarningText;
 
 	// Picker widget used to focus after the popup is displayed
 	TWeakPtr<SVariablePicker> PickerWidget;

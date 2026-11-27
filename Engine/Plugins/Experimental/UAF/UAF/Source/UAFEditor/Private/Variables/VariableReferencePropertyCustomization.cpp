@@ -4,6 +4,7 @@
 
 #include "PropertyHandle.h"
 #include "DetailWidgetRow.h"
+#include "EngineLogs.h"
 #include "IPropertyUtilities.h"
 #include "Variables/SVariablePickerCombo.h"
 #include "UncookedOnlyUtils.h"
@@ -14,6 +15,9 @@
 #include "Variables/VariablePickerArgs.h"
 #include "AnimNextRigVMAsset.h"
 #include "ScopedTransaction.h"
+#include "Framework/Commands/UIAction.h"
+#include "Styling/AppStyle.h"
+#include "Textures/SlateIcon.h"
 #include "Component/AnimNextComponent.h"
 #include "Factory/SystemFactory.h"
 #include "Module/UAFSystemAssetData.h"
@@ -29,8 +33,14 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 {
 	PropertyHandle = InPropertyHandle;
 
-	const FString AllowedType = PropertyHandle->GetMetaData("AllowedType");
-	FilterType = FAnimNextParamType::FromString(AllowedType);
+	const FString& AllowedType = PropertyHandle->GetMetaData("AllowedType");
+	if (!TryParseAllowedTypeMetadata(AllowedType, FilterType))
+	{
+		const FProperty* Property = PropertyHandle->GetProperty();
+		UE_LOGF(LogAnimation, Warning, "AllowedType '%ls' on %ls names no known type. The variable picker shows all types.",
+			*AllowedType, Property != nullptr ? *Property->GetPathName() : TEXT("None"));
+	}
+	const bool bRequireExactType = IsMetadataFlagSet(PropertyHandle->HasMetaData("AllowedTypeExact"), PropertyHandle->GetMetaData("AllowedTypeExact"));
 
 	bIsContextSensitive = PropertyHandle->GetMetaData("ShowAll") != TEXT("true");
 
@@ -104,25 +114,17 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 	FVariablePickerArgs Args;
 	Args.OnVariablePicked = FOnVariablePicked::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference, const FAnimNextParamType& InType)
 	{
-		FScopedTransaction Transaction(LOCTEXT("PickVariableReference", "Pick Variable Reference"));
-
-		PropertyHandle->NotifyPreChange();
-
-		PropertyHandle->EnumerateRawData([this, &InVariableReference](void* RawData, const int32 DataIndex, const int32 NumDatas)
-		{
-			SetValue(InVariableReference, RawData);
-			return true;
-		});
-
-		PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-		PropertyHandle->NotifyFinishedChangingProperties();
-
-		UpdateCachedData();
+		SetVariableReference(InVariableReference, LOCTEXT("PickVariableReference", "Pick Variable Reference"));
 	});
+	Args.OnVariableCleared = FSimpleDelegate::CreateSP(this, &FVariableReferencePropertyCustomization::ClearVariableReference);
+
+	PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FVariableReferencePropertyCustomization::RefreshValue));
+	PropertyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FVariableReferencePropertyCustomization::RefreshValue));
 
 	if (FilterType.IsValid())
 	{
 		Args.CompatibleTypes = { FilterType };
+		Args.bRequireExactType = bRequireExactType;
 	}
 
 	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([](const FAnimNextParamType& InParamType) -> EFilterVariableResult
@@ -190,14 +192,23 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		return IsVariableOwnedByAssets(InVariableReference, FilterAssets) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
 	});
 
+	TSharedPtr<SVariablePickerCombo> Combo;
+
 	InHeaderRow
+	.AddCustomContextMenuAction(
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FVariableReferencePropertyCustomization::ClearVariableReference),
+			FCanExecuteAction::CreateSP(this, &FVariableReferencePropertyCustomization::CanClearVariableReference)),
+		LOCTEXT("ClearVariableReference", "Clear"),
+		LOCTEXT("ClearVariableReferenceTooltip", "Clear the variable reference"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"))
 	.NameContent()
 	[
 		PropertyHandle->CreatePropertyNameWidget()
 	]
 	.ValueContent()
 	[
-		SNew(SVariablePickerCombo)
+		SAssignNew(Combo, SVariablePickerCombo)
 		.PickerArgs(Args)
 		.VariableName_Lambda([this]()
 		{
@@ -217,11 +228,66 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		})
 	];
 
+	PickerCombo = Combo;
+
 	UpdateCachedData();
 }
 
 void FVariableReferencePropertyCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
+}
+
+void FVariableReferencePropertyCustomization::PostUndo(bool bSuccess)
+{
+	RefreshValue();
+}
+
+void FVariableReferencePropertyCustomization::PostRedo(bool bSuccess)
+{
+	RefreshValue();
+}
+
+void FVariableReferencePropertyCustomization::RefreshValue()
+{
+	if (!PropertyHandle.IsValid() || !PropertyHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	UpdateCachedData();
+
+	if (const TSharedPtr<SVariablePickerCombo> Combo = PickerCombo.Pin())
+	{
+		Combo->RequestRefresh();
+	}
+}
+
+void FVariableReferencePropertyCustomization::SetVariableReference(const FAnimNextSoftVariableReference& InVariableReference, const FText& InTransactionText)
+{
+	FScopedTransaction Transaction(InTransactionText);
+
+	PropertyHandle->NotifyPreChange();
+
+	PropertyHandle->EnumerateRawData([this, &InVariableReference](void* RawData, const int32 DataIndex, const int32 NumDatas)
+	{
+		SetValue(InVariableReference, RawData);
+		return true;
+	});
+
+	PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+	PropertyHandle->NotifyFinishedChangingProperties();
+
+	RefreshValue();
+}
+
+void FVariableReferencePropertyCustomization::ClearVariableReference()
+{
+	SetVariableReference(FAnimNextSoftVariableReference(), LOCTEXT("ClearVariableReferenceTransaction", "Clear Variable Reference"));
+}
+
+bool FVariableReferencePropertyCustomization::CanClearVariableReference() const
+{
+	return PropertyHandle.IsValid() && PropertyHandle->IsEditable() && (bMultipleValues || !CachedVariableReference.IsNone());
 }
 
 void FVariableReferencePropertyCustomization::SetValue(const FAnimNextSoftVariableReference& InVariableReference, void* InValue) const

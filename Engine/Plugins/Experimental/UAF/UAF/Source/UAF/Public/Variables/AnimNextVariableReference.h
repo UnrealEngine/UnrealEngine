@@ -22,6 +22,12 @@ static bool IsInternalVariableName(FName InVariableName) { return InVariableName
 }
 
 // A reference to a specific variable (UAnimNextVariableEntry) on UUAFRigVMAsset derived class or FProperty on UScriptStruct (NativeSharedVariables).
+//
+// Property metadata that filters the editor variable picker:
+// - AllowedType="float": offers variables that convert to this type, even lossily. FVector, UAnimSequence and TArray<int32> also work.
+// - AllowedTypeExact: offers only variables of exactly the AllowedType. Blueprint function parameters need AllowedTypeExact=true.
+// - ExcludeScope="Input,Local": hides variables in the listed scopes (Input, Internal, Local, Output).
+// - ShowAll="true": lists variables from every asset, not only the owning one.
 USTRUCT(BlueprintType)
 struct FAnimNextVariableReference
 {

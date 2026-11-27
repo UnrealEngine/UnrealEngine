@@ -4,6 +4,8 @@
 #include "SVariablePicker.h"
 #include "UncookedOnlyUtils.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -34,15 +36,30 @@ void SVariablePickerCombo::Construct(const FArguments& InArgs)
 		RequestRefresh();
 	});
 
-	PickerArgs.OnSubPropertyVariablePicked = FOnSubPropertyVariablePicked::CreateSPLambda(this, [this, OnSubPropertyVariablePicked](const FAnimNextSoftVariableReference& InTopVarRef, const TArray<FName>& InSubPropertyPath, const FAnimNextParamType& InLeafType)
+	// A bound delegate makes the picker offer None, so only forward one the caller handles.
+	if (InArgs._PickerArgs.OnVariableCleared.IsBound())
 	{
-		FSlateApplication::Get().DismissAllMenus();
+		PickerArgs.OnVariableCleared = FSimpleDelegate::CreateSPLambda(this, [this, OnVariableCleared = InArgs._PickerArgs.OnVariableCleared]()
+		{
+			FSlateApplication::Get().DismissAllMenus();
+			OnVariableCleared.ExecuteIfBound();
+			RequestRefresh();
+		});
+	}
 
-		// Forward to the original delegate
-		OnSubPropertyVariablePicked.ExecuteIfBound(InTopVarRef, InSubPropertyPath, InLeafType);
+	// A bound delegate makes the picker offer struct members, so only forward one the caller handles.
+	if (OnSubPropertyVariablePicked.IsBound())
+	{
+		PickerArgs.OnSubPropertyVariablePicked = FOnSubPropertyVariablePicked::CreateSPLambda(this, [this, OnSubPropertyVariablePicked](const FAnimNextSoftVariableReference& InTopVarRef, const TArray<FName>& InSubPropertyPath, const FAnimNextParamType& InLeafType)
+		{
+			FSlateApplication::Get().DismissAllMenus();
 
-		RequestRefresh();
-	});
+			// Forward to the original delegate
+			OnSubPropertyVariablePicked.ExecuteIfBound(InTopVarRef, InSubPropertyPath, InLeafType);
+
+			RequestRefresh();
+		});
+	}
 
 	PickerArgs.bFocusSearchWidget = true;
 
@@ -91,6 +108,22 @@ void SVariablePickerCombo::Construct(const FArguments& InArgs)
 					return CachedVariableNameText;
 				})
 			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.0f, 2.0f, 0.0f, 2.0f)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("Icons.Warning"))
+				.ToolTipText_Lambda([this]()
+				{
+					return CachedTypeWarningText;
+				})
+				.Visibility_Lambda([this]()
+				{
+					return CachedTypeWarningText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+				})
+			]
 		]
 	];
 
@@ -119,11 +152,30 @@ void SVariablePickerCombo::RequestRefresh()
 			PinType = UncookedOnly::FUtils::GetPinTypeFromParamType(VariableType);
 			Icon = FBlueprintEditorUtils::GetIconFromPin(PinType, true);
 			IconColor = GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
+			CachedTypeWarningText = MakeTypeWarningText(PickerArgs, VariableType);
 
 			bRefreshRequested = false;
 			return EActiveTimerReturnType::Stop;
 		}));
 	}
+}
+
+FText SVariablePickerCombo::MakeTypeWarningText(const FVariablePickerArgs& InPickerArgs, const FAnimNextParamType& InVariableType)
+{
+	if (!InVariableType.IsValid() || InPickerArgs.IsTypeCompatible(InVariableType))
+	{
+		return FText::GetEmpty();
+	}
+
+	TArray<FString> AllowedTypeNames;
+	for (const FAnimNextParamType& AllowedType : InPickerArgs.CompatibleTypes)
+	{
+		AllowedTypeNames.Add(AllowedType.ToString());
+	}
+
+	return FText::Format(LOCTEXT("TypeMismatchWarning", "This variable is {0}, but this field only accepts {1}. Pick a matching variable."),
+		FText::FromString(InVariableType.ToString()),
+		FText::FromString(FString::Join(AllowedTypeNames, TEXT(", "))));
 }
 
 }

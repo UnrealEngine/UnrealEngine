@@ -38,6 +38,8 @@ class SGraphPinVariableReference : public SGraphPin
 private:
 	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 
+	void SetVariableReference(const FAnimNextSoftVariableReference& InVariableReference, const FText& InTransactionText);
+
 	void UpdateCachedData();
 
 	void HandleGraphModified(ERigVMGraphNotifType InType, URigVMGraph* InGraph, UObject* InSubject);
@@ -57,6 +59,8 @@ private:
 	TWeakObjectPtr<UUAFRigVMAsset> WeakFilterAsset;
 
 	bool bIsContextSensitive = true;
+
+	bool bRequireExactType = false;
 };
 
 }
