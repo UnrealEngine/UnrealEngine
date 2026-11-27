@@ -617,7 +617,7 @@ static void ExtractMergeMetadata(const FString& InRepositoryRoot, const TArray<F
 
 						// Update the metadata with asset information.
 						TArray<TSharedRef<FLoreSourceControlRevision, ESPMode::ThreadSafe>> Revisions;
-						if (LoreSourceControlAPI::RunFileHistory(InRepositoryRoot, Revision->Id, FileName, 1, PerFileMessages[Index], PerFileWarnings[Index], PerFileErrors[Index], Revisions) && !Revisions.IsEmpty())
+						if (LoreSourceControlAPI::RunFileHistory(InRepositoryRoot, Revision->Id, FileName, 1, MAX_uint32, PerFileMessages[Index], PerFileWarnings[Index], PerFileErrors[Index], Revisions) && !Revisions.IsEmpty())
 						{
 							Metadata.Extended.FileSize = Revisions[0]->GetFileSize();
 							Metadata.Extended.bDeleted = Revisions[0]->GetAction() == TEXT("delete");
@@ -4284,7 +4284,16 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 			{
 				if (OutContext.States[Index].IsSourceControlled() && !OutContext.States[Index].IsAdded())
 				{
-					LoreSourceControlAPI::RunFileHistory(InContext.RepositoryRoot, Revision, OutContext.States[Index].GetFilename(), MAX_uint32, PerStateMessages[Index], PerStateWarnings[Index], PerStateErrors[Index], OutContext.States[Index].History);
+					LoreSourceControlAPI::RunFileHistory(InContext.RepositoryRoot, Revision, OutContext.States[Index].GetFilename(), MAX_uint32, MAX_uint32, PerStateMessages[Index], PerStateWarnings[Index], PerStateErrors[Index], OutContext.States[Index].History);
+				}
+				else if (OutContext.States[Index].IsUnknown())
+				{
+					// A file whose delete was checked in is unknown but has history; a file that never existed has none, which isn't an error.
+					// The search for it is capped, as it would otherwise walk the whole branch history.
+					TArray<FString> DummyMessages;
+					TArray<FString> DummyWarnings;
+					TArray<FString> DummyErrors;
+					LoreSourceControlAPI::RunFileHistory(InContext.RepositoryRoot, Revision, OutContext.States[Index].GetFilename(), MAX_uint32, 10, DummyMessages, DummyWarnings, DummyErrors, OutContext.States[Index].History);
 				}
 			}
 		);

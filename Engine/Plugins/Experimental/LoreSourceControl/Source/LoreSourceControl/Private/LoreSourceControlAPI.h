@@ -378,6 +378,7 @@ bool RunFileHistory(
 	const FString& InRevision,
 	const FString& InFile,
 	uint32 InLength,
+	uint32 InDepth,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors,
