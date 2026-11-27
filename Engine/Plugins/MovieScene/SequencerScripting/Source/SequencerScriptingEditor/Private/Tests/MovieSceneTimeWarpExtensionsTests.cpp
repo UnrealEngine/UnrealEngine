@@ -91,6 +91,18 @@ void FMovieSceneTimeWarpExtensionsSpec::Define()
 		TestFalse(TEXT("No abstract base"), Classes.Contains(UMovieSceneTimeWarpGetter::StaticClass()));
 	});
 
+	It("lists no time warp classes while a package is saving", [this]()
+	{
+		AddExpectedMessage(TEXT("cannot be listed while a package is saving"), ELogVerbosity::All);
+		// FFrame::KismetExecutionMessage also logs the (empty) script call stack when called from native code.
+		AddExpectedErrorPlain(TEXT("Script call stack"), EAutomationExpectedErrorFlags::Contains, 1);
+		const bool bWasSaving = UE::IsSavingPackage();
+		UE::SetIsSavingPackage(true);
+		const TArray<TSubclassOf<UMovieSceneTimeWarpGetter>> Classes = UMovieSceneTimeWarpExtensions::GetTimeWarpClasses();
+		UE::SetIsSavingPackage(bWasSaving);
+		TestEqual(TEXT("Class count"), Classes.Num(), 0);
+	});
+
 	It("assigns a time warp curve whose keys are exposed as a channel", [this]()
 	{
 		TestTrue(TEXT("Fixed rate by default"), UMovieSceneTimeWarpExtensions::GetTimeWarpType(Section) == EMovieSceneTimeWarpType::FixedPlayRate);

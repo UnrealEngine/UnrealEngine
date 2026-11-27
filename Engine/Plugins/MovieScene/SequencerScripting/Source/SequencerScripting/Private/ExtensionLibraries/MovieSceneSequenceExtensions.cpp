@@ -24,6 +24,7 @@
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "SequencerScriptingAccess.h"
 #include "SequencerScriptingFrameConversion.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSequenceExtensions)
@@ -870,7 +871,13 @@ UObject* UMovieSceneSequenceExtensions::GetCustomClockSource(UMovieSceneSequence
 {
 	const UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
 	const UMovieSceneExternalClock* ExternalClock = MovieScene ? MovieScene->GetCustomClockAs<UMovieSceneExternalClock>() : nullptr;
-	UObject* ClockSource = ExternalClock ? ExternalClock->CustomClockSourcePath.ResolveObject() : nullptr;
+	UObject* ClockSource = nullptr;
+	if (ExternalClock)
+	{
+		// ResolveObject returns null during a save; the source is only read here, so find it as usual.
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
+		ClockSource = ExternalClock->CustomClockSourcePath.ResolveObject();
+	}
 	FString AccessError;
 	if (!UE::SequencerScripting::IsAssetAccessibleForScripting(ClockSource, false, AccessError))
 	{
@@ -1236,6 +1243,13 @@ FMovieSceneObjectBindingID UMovieSceneSequenceExtensions::GetPortableBindingID(U
 	if (RootSequence == InBinding.Sequence)
 	{
 		TargetSequenceID = MovieSceneSequenceID::Root;
+	}
+
+	// Compiling the hierarchy loads sub-sequences.
+	if (!UE::IsFindObjectAllowed())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The sequence hierarchy cannot be compiled while a package is saving or garbage collection is running; retry when it finishes."));
+		return FMovieSceneObjectBindingID();
 	}
 
 	// We know that we have at least one sequence ID to find, otherwise we would have entered the ::Local branch above

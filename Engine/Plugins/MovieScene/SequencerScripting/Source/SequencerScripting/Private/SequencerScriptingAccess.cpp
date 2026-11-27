@@ -7,6 +7,7 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "UObject/Stack.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetData.h"
@@ -24,7 +25,6 @@
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
-#include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 namespace
@@ -247,6 +247,12 @@ namespace UE::SequencerScripting
 
 	bool CheckScriptingChannelAccess(const UMovieSceneSequence* Sequence, const UMovieSceneSection* Section, bool bRequireWritable)
 	{
+		// Building an uncached channel proxy can load assets, such as the MetaSounds an audio section references.
+		if (!UE::IsFindObjectAllowed())
+		{
+			RaiseScriptingChannelError(TEXT("Section channels cannot be accessed while a package is saving or garbage collection is running; retry when it finishes."));
+			return false;
+		}
 		if (!Sequence || !Section)
 		{
 			RaiseScriptingChannelError(TEXT("A live sequence and section are required for channel access"));

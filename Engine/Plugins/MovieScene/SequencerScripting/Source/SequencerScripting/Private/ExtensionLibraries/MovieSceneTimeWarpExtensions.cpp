@@ -5,11 +5,14 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #endif
 #include "Modules/ModuleManager.h"
+#include "MovieSceneFwd.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "SequencerScriptingAccess.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/Stack.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
 #include "Variants/MovieSceneTimeWarpVariant.h"
@@ -71,12 +74,19 @@ namespace
 		}
 		return TimeWarp;
 	}
+
 }
 
 TArray<TSubclassOf<UMovieSceneTimeWarpGetter>> UMovieSceneTimeWarpExtensions::GetTimeWarpClasses()
 {
 	TArray<UClass*> Candidates;
 #if WITH_EDITOR
+	// Loading classes is illegal during a package write or while garbage collection holds the object hash lock.
+	if (!UE::IsFindObjectAllowed())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Time warp classes cannot be listed while a package is saving or garbage collection is running; retry when it finishes."));
+		return {};
+	}
 	// Like the editor's time warp menu, find derived classes through the asset registry so Blueprint time warps that are not loaded yet are listed.
 	// Each one is loaded here, since the result holds classes rather than paths.
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
