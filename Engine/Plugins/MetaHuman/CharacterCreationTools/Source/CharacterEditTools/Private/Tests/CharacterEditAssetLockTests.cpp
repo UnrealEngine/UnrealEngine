@@ -40,8 +40,10 @@ bool FCharacterEditAssetLockTest::RunTest(const FString& Parameters)
 
 		Moved.Release();
 		TestFalse(TEXT("Release frees the lock"), Lock->IsHeld());
+		const FCharacterEditOperation Third = FCharacterEditOperation::TryBegin(Lock, TEXT("third"));
 		Moved.Release();
-		TestTrue(TEXT("Releasing twice is safe"), Lock->GetHolderName().IsEmpty());
+		TestTrue(TEXT("Releasing an operation again leaves the lock to the operation that took it since"),
+			Third.IsAcquired() && Lock->IsHeld() && Lock->GetHolderName() == TEXT("third"));
 	}
 
 	{

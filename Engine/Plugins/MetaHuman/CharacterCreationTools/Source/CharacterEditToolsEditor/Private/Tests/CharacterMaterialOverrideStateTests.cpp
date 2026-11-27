@@ -168,22 +168,35 @@ bool FCharacterMaterialEditOverrideHostStateTest::RunTest(const FString& Paramet
 	Tool->PreviewMaterialOverrides(EditedState);
 	Tool->CommitMaterialOverrides();
 	const int32 CommitsBeforeDisable = CommitCount;
+	const bool bIsOverridePersisted = TestEqual(TEXT("Committing an override persists it"), PersistedOverrides.Overrides.Num(), 1);
+	if (!bIsOverridePersisted)
+	{
+		Tool->OnChanged.Clear();
+		Tool->OnCommitted.Clear();
+		Tool->Shutdown();
+		return true;
+	}
 	EditedOverride.bEnabled = false;
 	Tool->PreviewMaterialOverrides(EditedState);
 	TestTrue(TEXT("Preview does not persist the enabled flag"), PersistedOverrides.Overrides[0].bEnabled);
 	Tool->CommitMaterialOverrides();
 	TestEqual(TEXT("Changing only Enabled commits"), CommitCount, CommitsBeforeDisable + 1);
-	TestFalse(TEXT("Disabled overrides remain persisted"), PersistedOverrides.Overrides[0].bEnabled);
-	TestTrue(TEXT("Disabling preserves the selected material"), PersistedOverrides.Overrides[0].Material == EditedOverride.Material);
-	TestTrue(TEXT("Disabling preserves inheritance"), PersistedOverrides.Overrides[0].bInheritParameters);
+	const bool bIsDisabledPersisted = TestEqual(TEXT("Disabling keeps the override persisted"), PersistedOverrides.Overrides.Num(), 1);
+	if (bIsDisabledPersisted)
+	{
+		TestFalse(TEXT("Disabled overrides remain persisted"), PersistedOverrides.Overrides[0].bEnabled);
+		TestTrue(TEXT("Disabling preserves the selected material"), PersistedOverrides.Overrides[0].Material == EditedOverride.Material);
+		TestTrue(TEXT("Disabling preserves inheritance"), PersistedOverrides.Overrides[0].bInheritParameters);
+	}
 	Tool->CommitMaterialOverrides();
 	TestEqual(TEXT("Committing the same disabled state is a no-op"), CommitCount, CommitsBeforeDisable + 1);
 	TestTrue(TEXT("Undo disabling the override"), GEditor->UndoTransaction());
-	TestTrue(TEXT("Undo restores Enabled in persistence"), PersistedOverrides.Overrides[0].bEnabled);
+	TestTrue(TEXT("Undo restores Enabled in persistence"), PersistedOverrides.Overrides.Num() == 1 && PersistedOverrides.Overrides[0].bEnabled);
 	TestTrue(TEXT("Redo disabling the override"), GEditor->RedoTransaction());
-	TestFalse(TEXT("Redo restores disabled state in persistence"), PersistedOverrides.Overrides[0].bEnabled);
+	TestTrue(TEXT("Redo restores disabled state in persistence"), PersistedOverrides.Overrides.Num() == 1 && !PersistedOverrides.Overrides[0].bEnabled);
 	Tool->SetMaterialOverrideState(PersistedOverrides);
-	TestFalse(TEXT("Restoring saved state retains disabled overrides"), Tool->GetMaterialOverrideState().Overrides[0].bEnabled);
+	TestTrue(TEXT("Restoring saved state retains disabled overrides"),
+		Tool->GetMaterialOverrideState().Overrides.Num() == 1 && !Tool->GetMaterialOverrideState().Overrides[0].bEnabled);
 
 	Tool->OnChanged.Clear();
 	Tool->OnCommitted.Clear();

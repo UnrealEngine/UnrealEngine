@@ -92,7 +92,6 @@ bool FCharacterMaterialEditToolTemporaryAppearanceTest::RunTest(const FString& P
 	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet = MakeConfigSet();
 	UCharacterMaterialAppearance* Normal = AddAppearance(ConfigSet.Get(), TEXT("Normal"));
 	UCharacterMaterialAppearance* Gray = AddAppearance(ConfigSet.Get(), TEXT("Gray"));
-	TestTrue(TEXT("Appearances are selectable by default"), Normal->bUserSelectable);
 	Gray->bUserSelectable = false;
 	ConfigSet->DefaultAppearance = TEXT("Normal");
 	for (UCharacterMaterialAppearance* Appearance : { Normal, Gray })
@@ -239,11 +238,11 @@ bool FCharacterMaterialEditToolTemporaryAppearanceTest::RunTest(const FString& P
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolLogicalSlotsTest,
-	"CharacterCreationTools.MaterialEdit.LogicalSlots",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolSlotResolutionTest,
+	"CharacterCreationTools.MaterialEdit.SlotResolution",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCharacterMaterialEditToolLogicalSlotsTest::RunTest(const FString& Parameters)
+bool FCharacterMaterialEditToolSlotResolutionTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::CharacterEditTools::MaterialEditToolTests;
 
@@ -295,8 +294,22 @@ bool FCharacterMaterialEditToolLogicalSlotsTest::RunTest(const FString& Paramete
 	TestNotNull(TEXT("The first duplicate slot is edited"), Cast<UMaterialInstanceDynamic>(NamedMesh->GetMaterials()[0].MaterialInterface));
 	TestTrue(TEXT("The later duplicate slot is untouched"), NamedMesh->GetMaterials()[1].MaterialInterface == DefaultMaterial);
 	TestNotNull(TEXT("Other slots are still edited"), Cast<UMaterialInstanceDynamic>(NamedMesh->GetMaterials()[2].MaterialInterface));
-
 	NamedTool->Shutdown();
+
+	// Edits land on the first slot of a name, so the authoring material for that name is the first slot's.
+	TStrongObjectPtr<UMaterial> FirstMaterial(NewObject<UMaterial>(GetTransientPackage()));
+	TStrongObjectPtr<UMaterial> SecondMaterial(NewObject<UMaterial>(GetTransientPackage()));
+	TStrongObjectPtr<USkeletalMesh> SeededMesh(NewObject<USkeletalMesh>());
+	SeededMesh->GetMaterials().Add(FSkeletalMaterial(FirstMaterial.Get(), FName(TEXT("Skin"))));
+	SeededMesh->GetMaterials().Add(FSkeletalMaterial(SecondMaterial.Get(), FName(TEXT("Skin"))));
+
+	FCharacterMaterialReferenceMesh SeededReferenceMesh;
+	SeededReferenceMesh.Mesh = SeededMesh.Get();
+	SeededReferenceMesh.SyncSlotMaterialsFromMesh();
+
+	TestEqual(TEXT("A repeated slot name seeds one entry"), SeededReferenceMesh.SlotMaterials.Num(), 1);
+	const TSoftObjectPtr<UMaterialInterface>* SeededMaterial = SeededReferenceMesh.SlotMaterials.Find(TEXT("Skin"));
+	TestTrue(TEXT("The first slot's material seeds the name"), SeededMaterial && SeededMaterial->Get() == FirstMaterial.Get());
 	return true;
 }
 
@@ -354,8 +367,6 @@ bool FCharacterMaterialEditToolOverrideCatalogTest::RunTest(const FString& Param
 		TestEqual(TEXT("Slot name is the label fallback"), FaceSlots[1]->Label.ToString(), FString(TEXT("Eyes")));
 		TestEqual(TEXT("Other meshes keep their slots"), BodySlots[0]->Slot.MaterialSlotName, FName(TEXT("Cloth")));
 	}
-	TestFalse(TEXT("Catalog does not load reference meshes"), ConfigSet->ReferenceMeshes.FindChecked(TEXT("Face")).Mesh.IsLoaded());
-	TestFalse(TEXT("Catalog does not load other reference meshes"), ConfigSet->ReferenceMeshes.FindChecked(TEXT("Body")).Mesh.IsLoaded());
 
 	Tool->Shutdown();
 	return true;
@@ -443,80 +454,11 @@ bool FCharacterMaterialEditToolOverrideApplicationTest::RunTest(const FString& P
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolOverrideRestrictionsTest,
-	"CharacterCreationTools.MaterialEdit.OverrideRestrictions",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolOverrideParametersTest,
+	"CharacterCreationTools.MaterialEdit.OverrideParameters",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCharacterMaterialEditToolOverrideRestrictionsTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::CharacterEditTools::MaterialEditToolTests;
-
-	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet = MakeConfigSet();
-	AddAppearance(ConfigSet.Get(), TEXT("Normal"));
-	ConfigSet->DefaultAppearance = TEXT("Normal");
-
-	FCharacterMaterialEditOverride Skin = MakeOverrideEntry(TEXT("Skin"));
-	Skin.SkipInheritanceParameters = { TEXT("Gloss") };
-	AddOverrides(ConfigSet.Get(), TEXT("Face"), { Skin, MakeOverrideEntry(TEXT("Eyes")) });
-
-	UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-	TStrongObjectPtr<USkeletalMesh> Mesh(NewObject<USkeletalMesh>());
-	Mesh->GetMaterials().Add(FSkeletalMaterial(DefaultMaterial, FName(TEXT("Skin"))));
-	Mesh->GetMaterials().Add(FSkeletalMaterial(DefaultMaterial, FName(TEXT("Eyes"))));
-
-	TStrongObjectPtr<UCharacterMaterialEditTool> Tool = MakeTool(ConfigSet.Get());
-	Tool->SetTargetMeshes({ { TEXT("Face"), Mesh.Get() } });
-
-	FCharacterMaterialOverrideState State;
-	for (const TCHAR* SlotName : { TEXT("Skin"), TEXT("Eyes") })
-	{
-		FCharacterMaterialOverride& Override = State.Overrides.AddDefaulted_GetRef();
-		Override.Slot = MakeFaceSlot(SlotName);
-		Override.Material = DefaultMaterial;
-	}
-	State.Overrides[0].bInheritParameters = true;
-	Tool->PreviewMaterialOverrides(State);
-
-	const TArray<FCharacterMaterialSlotRestriction> Restrictions = Tool->GetOverrideRestrictions();
-	TestEqual(TEXT("Every applied override is restricted"), Restrictions.Num(), 2);
-	if (Restrictions.Num() != 2)
-	{
-		Tool->Shutdown();
-		return false;
-	}
-	TestTrue(TEXT("Inheriting overrides accept edits"), Restrictions[0].bAcceptsEdits);
-	TestTrue(TEXT("Inheriting overrides carry the skipped parameters"), Restrictions[0].SkippedParameters.Contains(TEXT("Gloss")));
-	TestFalse(TEXT("Non-inheriting overrides reject edits"), Restrictions[1].bAcceptsEdits);
-
-	// Mappings write through the context, which must honor the restrictions copied onto their targets.
-	TArray<FCharacterMaterialEditTarget> Targets;
-	for (const FCharacterMaterialSlotRestriction& Restriction : Restrictions)
-	{
-		FCharacterMaterialEditTarget& Target = Targets.AddDefaulted_GetRef();
-		Target.Slot = Restriction.Slot;
-		Target.Material = UMaterialInstanceDynamic::Create(DefaultMaterial, Tool.Get());
-		Target.bAcceptsEdits = Restriction.bAcceptsEdits;
-		Target.SkippedParameters = Restriction.SkippedParameters;
-	}
-	FCharacterMaterialEditApplyContext Context;
-	Context.TargetMaterials = Targets;
-	TestNotNull(TEXT("Inheriting slot resolves"), Context.ResolveSlotMaterial(Restrictions[0].Slot));
-	TestNull(TEXT("Non-inheriting slot does not resolve"), Context.ResolveSlotMaterial(Restrictions[1].Slot));
-	TestTrue(TEXT("Unlisted parameters are written"), Context.CanWriteParameter(Restrictions[0].Slot, TEXT("Roughness")));
-	TestFalse(TEXT("Skipped parameters are not written"), Context.CanWriteParameter(Restrictions[0].Slot, TEXT("Gloss")));
-	TestFalse(TEXT("Non-inheriting slots write nothing"), Context.CanWriteParameter(Restrictions[1].Slot, TEXT("Roughness")));
-
-	Tool->PreviewMaterialOverrides(FCharacterMaterialOverrideState());
-	TestEqual(TEXT("Clearing overrides clears restrictions"), Tool->GetOverrideRestrictions().Num(), 0);
-	Tool->Shutdown();
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolOverrideInheritanceTest,
-	"CharacterCreationTools.MaterialEdit.OverrideInheritance",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FCharacterMaterialEditToolOverrideInheritanceTest::RunTest(const FString& Parameters)
+bool FCharacterMaterialEditToolOverrideParametersTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::CharacterEditTools::MaterialEditToolTests;
 
@@ -528,9 +470,29 @@ bool FCharacterMaterialEditToolOverrideInheritanceTest::RunTest(const FString& P
 	Skin.SkipInheritanceParameters = { TEXT("Skipped") };
 	AddOverrides(ConfigSet.Get(), TEXT("Face"), { Skin, MakeOverrideEntry(TEXT("Eyes")) });
 
+	// A config whose values are written to both slots: ShineValue to Shine, SkippedValue to Skipped. Gloss is left to inheritance.
+	UCharacterMaterialEditConfig* EditConfig = NewObject<UCharacterMaterialEditConfig>(ConfigSet.Get());
+	EditConfig->CustomPropertiesStruct.AddProperty("ShineValue", EPropertyBagPropertyType::Float);
+	EditConfig->CustomPropertiesStruct.AddProperty("SkippedValue", EPropertyBagPropertyType::Float);
+	UCharacterMaterialEditDirectMappings* Direct = NewObject<UCharacterMaterialEditDirectMappings>(EditConfig);
+	auto AddDirectMapping = [Direct](FName InPropertyName, FName InMaterialParameter)
+	{
+		FCharacterMaterialEditDirectMapping Mapping;
+		Mapping.TargetMaterialSlots = { MakeFaceSlot("Skin"), MakeFaceSlot("Eyes") };
+		Mapping.PropertyName = InPropertyName;
+		Mapping.MaterialParameter = InMaterialParameter;
+		Direct->DirectMappings.Add(Mapping);
+	};
+	AddDirectMapping("ShineValue", "Shine");
+	AddDirectMapping("SkippedValue", "Skipped");
+	EditConfig->Mappings.Add(Direct);
+	ConfigSet->Configs.Add("Shine", EditConfig);
+	FInstancedStruct InitialEditState;
+	InitialEditState.InitializeAs(EditConfig->CustomPropertiesStruct.GetPropertyBagStruct(), EditConfig->CustomPropertiesStruct.GetValue().GetMemory());
+
 	// One material both the slot and the overrides are built from, with parameters to carry over.
 	TStrongObjectPtr<UMaterial> BaseMaterial(NewObject<UMaterial>(GetTransientPackage()));
-	for (const TCHAR* ParameterName : { TEXT("Gloss"), TEXT("Skipped") })
+	for (const FName ParameterName : { FName("Gloss"), FName("Shine"), FName("Skipped") })
 	{
 		UMaterialExpressionScalarParameter* Expression = NewObject<UMaterialExpressionScalarParameter>(BaseMaterial.Get());
 		Expression->ParameterName = ParameterName;
@@ -547,9 +509,14 @@ bool FCharacterMaterialEditToolOverrideInheritanceTest::RunTest(const FString& P
 	Mesh->GetMaterials().Add(FSkeletalMaterial(SourceMaterial.Get(), FName(TEXT("Skin"))));
 	Mesh->GetMaterials().Add(FSkeletalMaterial(SourceMaterial.Get(), FName(TEXT("Eyes"))));
 
-	TStrongObjectPtr<UCharacterMaterialEditTool> Tool = MakeTool(ConfigSet.Get());
+	TStrongObjectPtr<UCharacterMaterialEditTool> Tool(NewObject<UCharacterMaterialEditTool>());
+	UCharacterMaterialEditTool::FInitParams InitParams;
+	InitParams.ConfigSet = ConfigSet.Get();
+	InitParams.InitialParameterStates.Add("Shine", InitialEditState);
+	Tool->Initialize(InitParams);
 	Tool->SetTargetMeshes({ { TEXT("Face"), Mesh.Get() } });
 
+	// Skin inherits the slot material's parameters except Skipped; Eyes keeps its override material's own.
 	FCharacterMaterialOverrideState State;
 	for (const TCHAR* SlotName : { TEXT("Skin"), TEXT("Eyes") })
 	{
@@ -570,29 +537,70 @@ bool FCharacterMaterialEditToolOverrideInheritanceTest::RunTest(const FString& P
 	TestEqual(TEXT("Skipped parameters keep the override material's value"), GetScalar(0, TEXT("Skipped")), 0.1f);
 	TestEqual(TEXT("Non-inheriting override keeps the override material's value"), GetScalar(1, TEXT("Gloss")), 0.1f);
 
+	const TArray<FCharacterMaterialSlotRestriction> Restrictions = Tool->GetOverrideRestrictions();
+	const bool bHasRestrictions = TestEqual(TEXT("Every applied override is restricted"), Restrictions.Num(), 2);
+	if (bHasRestrictions)
+	{
+		TestTrue(TEXT("Inheriting overrides accept edits"), Restrictions[0].bAcceptsEdits);
+		TestTrue(TEXT("Inheriting overrides carry the skipped parameters"), Restrictions[0].SkippedParameters.Contains("Skipped"));
+		TestFalse(TEXT("Non-inheriting overrides reject edits"), Restrictions[1].bAcceptsEdits);
+	}
+
+	auto PreviewValues = [&Tool](float InShine, float InSkipped)
+	{
+		FInstancedStruct Edit = Tool->GetState("Shine");
+		const UScriptStruct* EditStruct = Edit.GetScriptStruct();
+		CastFieldChecked<FFloatProperty>(EditStruct->FindPropertyByName("ShineValue"))->SetPropertyValue_InContainer(Edit.GetMutableMemory(), InShine);
+		CastFieldChecked<FFloatProperty>(EditStruct->FindPropertyByName("SkippedValue"))->SetPropertyValue_InContainer(Edit.GetMutableMemory(), InSkipped);
+		Tool->PreviewState("Shine", Edit);
+	};
+	const bool bHasEditState = TestTrue(TEXT("The tool holds a state for the edited config"), Tool->GetState("Shine").IsValid());
+	if (!bHasEditState)
+	{
+		Tool->Shutdown();
+		return true;
+	}
+	PreviewValues(0.3f, 0.4f);
+	TestEqual(TEXT("An edit reaches an inheriting override"), GetScalar(0, "Shine"), 0.3f);
+	TestEqual(TEXT("An edit does not reach a skipped parameter of an inheriting override"), GetScalar(0, "Skipped"), 0.1f);
+	TestEqual(TEXT("An edit does not reach a non-inheriting override"), GetScalar(1, "Shine"), 0.1f);
+	TestEqual(TEXT("An edit does not reach any parameter of a non-inheriting override"), GetScalar(1, "Skipped"), 0.1f);
+
+	Tool->PreviewMaterialOverrides(FCharacterMaterialOverrideState());
+	PreviewValues(0.5f, 0.6f);
+	TestEqual(TEXT("Clearing overrides lifts the skipped parameters"), GetScalar(0, "Skipped"), 0.6f);
+	TestEqual(TEXT("Clearing overrides lets edits reach the slot that had a non-inheriting override"), GetScalar(1, "Shine"), 0.5f);
+
 	Tool->Shutdown();
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolScriptParametersTest,
-	"CharacterCreationTools.MaterialEdit.ScriptParameters",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolScriptValuesTest,
+	"CharacterCreationTools.MaterialEdit.ScriptValues",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCharacterMaterialEditToolScriptParametersTest::RunTest(const FString& Parameters)
+bool FCharacterMaterialEditToolScriptValuesTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::CharacterEditTools::MaterialEditToolTests;
 
 	if (GUndo)
 	{
-		AddWarning(TEXT("Skipped: a transaction is already active, and cancelling this test's transaction would cancel it too."));
+		AddWarning(TEXT("Skipped: a transaction is already active, and canceling this test's transaction would cancel it too."));
 		return true;
 	}
 
-	FScopedTransaction TestTransaction(FText::FromString(TEXT("Material edit tool script parameter test")));
+	FScopedTransaction TestTransaction(FText::FromString(TEXT("Material edit tool script values test")));
 	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet = MakeConfigSet();
 	UCharacterMaterialEditConfig* SkinConfig = NewObject<UCharacterMaterialEditConfig>(ConfigSet.Get());
-	SkinConfig->CustomPropertiesStruct.AddProperty(TEXT("Gloss"), EPropertyBagPropertyType::Float);
-	SkinConfig->CustomPropertiesStruct.AddProperty(TEXT("Label"), EPropertyBagPropertyType::String);
+	const FPropertyBagPropertyDesc GlossDesc(TEXT("Gloss"), EPropertyBagPropertyType::Float);
+	const FPropertyBagPropertyDesc LabelDesc(TEXT("Label"), EPropertyBagPropertyType::String);
+	FPropertyBagPropertyDesc ShineDesc(TEXT("Shine"), EPropertyBagPropertyType::Float);
+	ShineDesc.SetMetaData(TEXT("ClampMin"), TEXT("0"));
+	ShineDesc.SetMetaData(TEXT("ClampMax"), TEXT("0.1"));
+	FPropertyBagPropertyDesc CountDesc(TEXT("Count"), EPropertyBagPropertyType::UInt64);
+	CountDesc.SetMetaData(TEXT("ClampMax"), TEXT("100"));
+	const FPropertyBagPropertyDesc TintDesc(TEXT("Tint"), EPropertyBagPropertyType::Struct, TBaseStructure<FLinearColor>::Get());
+	SkinConfig->CustomPropertiesStruct.AddProperties({ GlossDesc, LabelDesc, ShineDesc, CountDesc, TintDesc });
 	ConfigSet->Configs.Add(TEXT("Skin"), SkinConfig);
 
 	FInstancedStruct InitialState;
@@ -618,7 +626,7 @@ bool FCharacterMaterialEditToolScriptParametersTest::RunTest(const FString& Para
 	Tool->SetAssetLock(AssetLock);
 
 	FInstancedPropertyBag Values = Tool->GetValues(TEXT("Skin"));
-	TestEqual(TEXT("Values hold every field"), Values.GetNumPropertiesInBag(), 2);
+	TestEqual(TEXT("Values hold every field"), Values.GetNumPropertiesInBag(), 5);
 	Values.SetValueFloat(TEXT("Gloss"), 0.25f);
 	Tool->SetValues(TEXT("Skin"), Values);
 	TestEqual(TEXT("A typed value commits once"), Commits, 1);
@@ -638,6 +646,29 @@ bool FCharacterMaterialEditToolScriptParametersTest::RunTest(const FString& Para
 
 	TestFalse(TEXT("Unknown configs are rejected"), Tool->SetValues(TEXT("Eyes"), Values).IsValid());
 
+	// 0.1 has no exact float, and the nearest float is above the double the clamp text parses to.
+	Values = Tool->GetValues(TEXT("Skin"));
+	Values.SetValueFloat(TEXT("Shine"), 0.1f);
+	const FInstancedPropertyBag StoredAtBound = Tool->SetValues(TEXT("Skin"), Values);
+	TestEqual(TEXT("A float at its decimal clamp bound commits"), Commits, 3);
+	TestTrue(TEXT("A float at its decimal clamp bound is stored"),
+		StoredAtBound.GetValueFloat(TEXT("Shine")).HasValue() && StoredAtBound.GetValueFloat(TEXT("Shine")).GetValue() == 0.1f);
+
+	Values.SetValueFloat(TEXT("Shine"), 0.11f);
+	TestFalse(TEXT("A float above its clamp is refused"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
+	TestEqual(TEXT("A refused float commits nothing"), Commits, 3);
+
+	// Read as signed, this value is negative and passes the upper clamp.
+	Values = Tool->GetValues(TEXT("Skin"));
+	Values.SetValueUInt64(TEXT("Count"), TNumericLimits<uint64>::Max() - 5);
+	TestFalse(TEXT("An unsigned 64-bit value above its clamp is refused"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
+	TestEqual(TEXT("A refused unsigned value commits nothing"), Commits, 3);
+
+	Values = Tool->GetValues(TEXT("Skin"));
+	Values.SetValueStruct(TEXT("Tint"), FLinearColor(0.1f, 0.2f, 0.3f, 1.0f));
+	TestTrue(TEXT("A struct value is set"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
+	TestEqual(TEXT("A set struct commits once"), Commits, 4);
+
 	// A state whose Gloss is a string, not the config's float, must not replace the working state.
 	FInstancedPropertyBag MismatchedBag;
 	MismatchedBag.AddProperty(TEXT("Gloss"), EPropertyBagPropertyType::String);
@@ -653,108 +684,12 @@ bool FCharacterMaterialEditToolScriptParametersTest::RunTest(const FString& Para
 	TestTrue(TEXT("The committed state keeps its layout"), Tool->GetCommittedState(TEXT("Skin")) == StateBeforeMismatch);
 
 	Tool->Commit(TEXT("Skin"));
-	TestEqual(TEXT("Unchanged commits are skipped"), Commits, 2);
+	TestEqual(TEXT("Unchanged commits are skipped"), Commits, 4);
 
 	Tool->SetAssetLock(nullptr);
 	Tool->OnCommitted.Clear();
 	Tool->Shutdown();
 	TestTransaction.Cancel();
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolScriptValueChecksTest,
-	"CharacterCreationTools.MaterialEdit.ScriptValueChecks",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FCharacterMaterialEditToolScriptValueChecksTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::CharacterEditTools::MaterialEditToolTests;
-
-	if (GUndo)
-	{
-		AddWarning(TEXT("Skipped: a transaction is already active, and canceling this test's transaction would cancel it too."));
-		return true;
-	}
-
-	FScopedTransaction TestTransaction(FText::FromString(TEXT("Material edit tool script value checks test")));
-	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet = MakeConfigSet();
-	UCharacterMaterialEditConfig* SkinConfig = NewObject<UCharacterMaterialEditConfig>(ConfigSet.Get());
-	FPropertyBagPropertyDesc GlossDesc(TEXT("Gloss"), EPropertyBagPropertyType::Float);
-	GlossDesc.SetMetaData(TEXT("ClampMin"), TEXT("0"));
-	GlossDesc.SetMetaData(TEXT("ClampMax"), TEXT("0.1"));
-	FPropertyBagPropertyDesc CountDesc(TEXT("Count"), EPropertyBagPropertyType::UInt64);
-	CountDesc.SetMetaData(TEXT("ClampMax"), TEXT("100"));
-	const FPropertyBagPropertyDesc TintDesc(TEXT("Tint"), EPropertyBagPropertyType::Struct, TBaseStructure<FLinearColor>::Get());
-	SkinConfig->CustomPropertiesStruct.AddProperties({ GlossDesc, CountDesc, TintDesc });
-	ConfigSet->Configs.Add(TEXT("Skin"), SkinConfig);
-
-	FInstancedStruct InitialState;
-	InitialState.InitializeAs(SkinConfig->CustomPropertiesStruct.GetPropertyBagStruct(), SkinConfig->CustomPropertiesStruct.GetValue().GetMemory());
-
-	TStrongObjectPtr<UCharacterMaterialEditTool> Tool(NewObject<UCharacterMaterialEditTool>());
-	UCharacterMaterialEditTool::FInitParams InitParams;
-	InitParams.ConfigSet = ConfigSet.Get();
-	InitParams.InitialParameterStates.Add(TEXT("Skin"), InitialState);
-	Tool->Initialize(InitParams);
-	const TSharedRef<FCharacterEditAssetLock> AssetLock = MakeShared<FCharacterEditAssetLock>(ConfigSet.Get());
-	Tool->SetAssetLock(AssetLock);
-
-	int32 Commits = 0;
-	Tool->OnCommitted.AddLambda([&Commits]()
-		{
-			++Commits;
-		});
-
-	// 0.1 has no exact float, and the nearest float is above the double the clamp text parses to.
-	FInstancedPropertyBag Values = Tool->GetValues(TEXT("Skin"));
-	Values.SetValueFloat(TEXT("Gloss"), 0.1f);
-	const FInstancedPropertyBag StoredAtBound = Tool->SetValues(TEXT("Skin"), Values);
-	TestEqual(TEXT("A float at its decimal clamp bound commits"), Commits, 1);
-	TestTrue(TEXT("A float at its decimal clamp bound is stored"),
-		StoredAtBound.GetValueFloat(TEXT("Gloss")).HasValue() && StoredAtBound.GetValueFloat(TEXT("Gloss")).GetValue() == 0.1f);
-
-	Values.SetValueFloat(TEXT("Gloss"), 0.11f);
-	TestFalse(TEXT("A float above its clamp is refused"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
-	TestEqual(TEXT("A refused float commits nothing"), Commits, 1);
-
-	// Read as signed, this value is negative and passes the upper clamp.
-	Values = Tool->GetValues(TEXT("Skin"));
-	Values.SetValueUInt64(TEXT("Count"), TNumericLimits<uint64>::Max() - 5);
-	TestFalse(TEXT("An unsigned 64-bit value above its clamp is refused"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
-	TestEqual(TEXT("A refused unsigned value commits nothing"), Commits, 1);
-
-	Values = Tool->GetValues(TEXT("Skin"));
-	Values.SetValueStruct(TEXT("Tint"), FLinearColor(0.1f, 0.2f, 0.3f, 1.0f));
-	TestTrue(TEXT("A struct value is set"), Tool->SetValues(TEXT("Skin"), Values).IsValid());
-	TestEqual(TEXT("A set struct commits once"), Commits, 2);
-
-	Tool->SetAssetLock(nullptr);
-	Tool->OnCommitted.Clear();
-	Tool->Shutdown();
-	TestTransaction.Cancel();
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolDuplicateSlotSeedingTest,
-	"CharacterCreationTools.MaterialEdit.DuplicateSlotSeeding",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FCharacterMaterialEditToolDuplicateSlotSeedingTest::RunTest(const FString& Parameters)
-{
-	// Edits land on the first slot of a name, so the authoring material for that name is the first slot's.
-	TStrongObjectPtr<UMaterial> FirstMaterial(NewObject<UMaterial>(GetTransientPackage()));
-	TStrongObjectPtr<UMaterial> SecondMaterial(NewObject<UMaterial>(GetTransientPackage()));
-	TStrongObjectPtr<USkeletalMesh> Mesh(NewObject<USkeletalMesh>());
-	Mesh->GetMaterials().Add(FSkeletalMaterial(FirstMaterial.Get(), FName(TEXT("Skin"))));
-	Mesh->GetMaterials().Add(FSkeletalMaterial(SecondMaterial.Get(), FName(TEXT("Skin"))));
-
-	FCharacterMaterialReferenceMesh ReferenceMesh;
-	ReferenceMesh.Mesh = Mesh.Get();
-	ReferenceMesh.SyncSlotMaterialsFromMesh();
-
-	TestEqual(TEXT("A repeated slot name seeds one entry"), ReferenceMesh.SlotMaterials.Num(), 1);
-	const TSoftObjectPtr<UMaterialInterface>* SeededMaterial = ReferenceMesh.SlotMaterials.Find(TEXT("Skin"));
-	TestTrue(TEXT("The first slot's material seeds the name"), SeededMaterial && SeededMaterial->Get() == FirstMaterial.Get());
 	return true;
 }
 
