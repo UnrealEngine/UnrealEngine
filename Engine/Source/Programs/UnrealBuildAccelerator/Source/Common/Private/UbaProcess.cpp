@@ -1512,6 +1512,178 @@ namespace uba
 		return true;
 	}
 
+	#if !PLATFORM_WINDOWS
+	bool ProcessImpl::TryMoveOutputDirectory(MoveFileResponse& out, const MoveFileMessage& msg)
+	{
+		auto& shared = m_shared;
+		auto& overlay = shared.overlay;
+		SCOPED_FUTEX(shared.writtenFilesLock, writtenLock);
+		OverlayEditScope scope(overlay);
+		auto key = [](StringView path) { return CaseInsensitiveFs ? ToStringKeyLower(path) : ToStringKey(path); };
+		// The overlay contains the complete subtree of a directory made by this action.
+		if (!shared.createdDirectories.contains(msg.fromName.data))
+			return false;
+
+		auto finish = [&](int error) { out.errorCode = error; out.result = error == 0; return true; };
+		auto fileOffset = [&](StringView path)
+		{
+			auto dir = overlay.lookup.find(key(path.GetPath()));
+			if (dir == overlay.lookup.end())
+				return 0u;
+			auto it = dir->second.files.find(key(path.GetFileName()));
+			return it == dir->second.files.end() ? 0u : it->second;
+		};
+		auto readerFor = [&](u32 offset) { return BinaryReader(overlay.memory, offset & ~WrittenFileFlag); };
+		auto attributes = [&](u32 offset)
+		{
+			if (!offset)
+				return 0u;
+			auto reader = readerFor(offset);
+			reader.SkipString();
+			return reader.ReadFileAttributes();
+		};
+
+		u32 source = fileOffset(msg.fromName);
+		if (!IsDirectory(attributes(source)))
+			return finish(ENOENT);
+		u32 destination = fileOffset(msg.toName);
+		StringView parent = StringView(msg.toName).GetPath();
+		if (!shared.createdDirectories.contains(parent.ToString()) && !destination)
+			return false;
+		if (msg.fromKey == msg.toKey)
+			return finish(0);
+		if (msg.toName.count > msg.fromName.count && msg.toName[msg.fromName.count] == PathSeparator && msg.toName.StartsWith(msg.fromName, CaseInsensitiveFs))
+			return finish(EINVAL);
+
+		if (u32 attr = attributes(destination))
+		{
+			if (!IsDirectory(attr))
+				return finish(ENOTDIR);
+			if (!shared.createdDirectories.contains(msg.toName.data))
+				return false;
+			for (auto& child : overlay.lookup.find(msg.toKey)->second.files)
+				if (attributes(child.second))
+					return finish(ENOTEMPTY);
+		}
+
+		StringBuffer<> prefix(msg.fromName);
+		prefix.EnsureEndsWithSlash();
+		// A local writer still reports its original backing at close. A remote open may
+		// also be between reserving its backing and registering the overlay entry.
+		for (auto& [id, file] : shared.activeFiles)
+			if (file.nameKey != StringKeyZero && StringView(file.name).StartsWith(prefix, CaseInsensitiveFs) && (!m_runningRemote || !attributes(fileOffset(file.name))))
+				return finish(EBUSY);
+
+		struct Entry
+		{
+			TString from, to;
+			StringKey fromKey, toKey;
+			u32 offset;
+			FileInformation info;
+			TString link;
+		};
+		Vector<Entry> entries;
+		entries.push_back({msg.fromName.ToString(), msg.toName.ToString(), msg.fromKey, msg.toKey, source, {}, {}});
+		u64 reserve = 0;
+		bool leavesTemp = m_runningRemote && msg.fromName.StartsWith(shared.m_tempPath) && !msg.toName.StartsWith(shared.m_tempPath);
+		for (size_t i = 0; i != entries.size(); ++i)
+		{
+			auto& entry = entries[i];
+			auto reader = readerFor(entry.offset);
+			reader.SkipString();
+			auto& info = entry.info;
+			info.attributes = reader.ReadFileAttributes();
+			info.volumeSerialNumber = reader.ReadVolumeSerial();
+			info.index = reader.ReadFileIndex();
+			if (IsSymlink(info.attributes))
+				entry.link = reader.ReadString();
+			info.lastWriteTime = reader.ReadFileTime();
+			info.size = reader.ReadFileSize();
+
+			// Reserve the old and new names, link text, and the three possible record headers before renaming on disk.
+			reserve += 192 + StringView(entry.from).GetFileName().count + StringView(entry.to).GetFileName().count + entry.link.size();
+			if (!IsDirectory(info.attributes))
+			{
+				if (leavesTemp)
+				{
+					auto it = shared.writtenFiles.find(entry.fromKey);
+					auto open = shared.openOutputs.find(entry.fromKey);
+					if ((it != shared.writtenFiles.end() && StringView(it->second.backedName).StartsWith(shared.m_tempPath)) ||
+						(open != shared.openOutputs.end() && StringView(open->second.backing).StartsWith(shared.m_tempPath)))
+						return finish(ENOTSUP);
+				}
+				continue;
+			}
+			StringBuffer<> from(entry.from), to(entry.to);
+			u32 fromLen = from.EnsureEndsWithSlash().count, toLen = to.EnsureEndsWithSlash().count;
+			for (auto& child : overlay.lookup.find(entry.fromKey)->second.files)
+			{
+				if (!attributes(child.second))
+					continue;
+				from.Resize(fromLen);
+				readerFor(child.second).ReadString(from);
+				to.Resize(toLen);
+				to.Append(from.data + fromLen);
+				entries.push_back({from.ToString(), to.ToString(), key(from), key(to), child.second, {}, {}});
+			}
+		}
+
+		if (!m_session.EnsureOverlayMemory(overlay, reserve))
+			return finish(ENOMEM);
+		if (!m_runningRemote && rename(msg.fromName.data, msg.toName.data) != 0)
+			return finish(errno);
+
+		auto rekey = [](auto& map, const auto& from, const auto& to) -> typename std::remove_reference_t<decltype(map)>::mapped_type*
+		{
+			auto it = map.find(from);
+			if (it == map.end())
+				return nullptr;
+			auto value = std::move(it->second);
+			map.erase(it);
+			return &(map[to] = std::move(value));
+		};
+		for (auto& entry : entries)
+		{
+			if (!m_session.RegisterOverlayDelete(scope, entry.fromKey, entry.from) ||
+				!m_session.WriteOverlayEntry(scope, entry.to, entry.info, entry.link, nullptr, (entry.offset & WrittenFileFlag) != 0))
+			{
+				CallSession(MessageType_MoveFile, false);
+				return finish(EIO);
+			}
+
+			shared.deletedFiles.erase(entry.to);
+			if (IsDirectory(entry.info.attributes))
+			{
+				shared.createdDirectories.erase(entry.from);
+				shared.createdDirectories.insert(entry.to);
+				shared.removedDirectories.erase(entry.to);
+				continue;
+			}
+			if (auto* file = rekey(shared.writtenFiles, entry.fromKey, entry.toKey))
+			{
+				file->name = entry.to;
+				file->key = entry.toKey;
+				if (!m_runningRemote && file->backedName == entry.from)
+					file->backedName = entry.to;
+			}
+			if (m_runningRemote)
+				rekey(shared.openOutputs, entry.fromKey, entry.toKey);
+			rekey(shared.outputFileMappings, entry.fromKey, entry.toKey);
+			rekey(shared.movedFiles, entry.from, entry.to);
+			rekey(shared.symlinks, entry.from, entry.to);
+		}
+		for (auto& [id, file] : shared.activeFiles)
+		{
+			if (file.nameKey == StringKeyZero || !StringView(file.name).StartsWith(prefix, CaseInsensitiveFs))
+				continue;
+			file.name.replace(0, msg.fromName.count, msg.toName.data);
+			file.nameKey = key(file.name);
+			file.renamed = true;
+		}
+		return finish(0);
+	}
+	#endif
+
 	bool ProcessImpl::HandleMoveFile(BinaryReader& reader, BinaryWriter& writer)
 	{
 		// TODO: Should be removed and handled by overlay
@@ -1530,7 +1702,12 @@ namespace uba
 		UBA_ASSERT(msg.fromName.count);
 		UBA_ASSERT(msg.toName.count);
 		MoveFileResponse response;
-		CallSession(MessageType_MoveFile, m_session.MoveFile(response, msg));
+		#if !PLATFORM_WINDOWS
+		if (IsDirectory(msg.fileAttributes) && TryMoveOutputDirectory(response, msg))
+			response.directoryTableSize = m_session.GetDirectoryTableSize(&m_shared.overlay);
+		else
+		#endif
+			CallSession(MessageType_MoveFile, m_session.MoveFile(response, msg));
 		writer.WriteBool(response.result);
 		writer.WriteU32(response.errorCode);
 		writer.WriteU64(ToU64(response.directoryTableSize));

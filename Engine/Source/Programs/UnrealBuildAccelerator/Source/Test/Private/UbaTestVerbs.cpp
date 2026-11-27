@@ -54,6 +54,11 @@ namespace uba
 	VN(StdoutBinary,            TC("stdoutbinary=40000")) // Fills the detour's stdout line buffer with chars that are 3 bytes in utf8
 	#endif
 	#if !PLATFORM_WINDOWS
+	VN(MoveOutputDirectory,
+		TC("mkdir=stage mkdir=stage/sub mkdir=dest mkdir=dest/tree write=stage/sub/file,data symlink=file,stage/sub/link spawn=rename=stage,dest/tree notexists=stage/sub/file read=dest/tree/sub/link,data mkdir=stage notexists=stage/sub rmdir=stage"),
+		TC("notexists=stage isdir=dest/tree/sub read=dest/tree/sub/file,data readlink=dest/tree/sub/link,file"))
+	VN(RejectOutputDirectoryReplacement,
+		TC("mkdir=stage mkdir=dest mkdir=dest/tree write=dest/tree/file,keep mustfail=rename=stage,dest/tree mustfail=rename=stage,dest/tree/file mustfail=rename=stage,stage/sub isdir=stage read=dest/tree/file,keep"))
 	VN(DirectoryCloseOnExec, TC("mkdir=dir dircloexec=dir"))
 	VN(DirectoryPositions, TC("mkdir=dir touch=dir/a touch=dir/b touch=dir/c dirposition=dir,3 mkdir=empty dirposition=empty,0"))
 	#if PLATFORM_LINUX

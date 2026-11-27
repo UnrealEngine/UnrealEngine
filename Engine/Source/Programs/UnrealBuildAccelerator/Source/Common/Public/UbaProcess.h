@@ -97,6 +97,7 @@ namespace uba
 
 		bool HandleMessage(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleSpecialApplication();
+		bool TryMoveOutputDirectory(MoveFileResponse& out, const MoveFileMessage& msg);
 		void CallSession(MessageType type, bool success);
 
 		#define UBA_PROCESS_MESSAGE(M) bool Handle##M(BinaryReader& reader, BinaryWriter& writer);
