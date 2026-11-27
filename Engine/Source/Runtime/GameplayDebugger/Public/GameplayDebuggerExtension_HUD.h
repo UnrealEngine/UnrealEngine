@@ -14,8 +14,6 @@ public:
 	virtual void OnActivated() override;
 	virtual void OnDeactivated() override;
 	virtual FString GetDescription() const override;
-	virtual bool IsExtensionActive() const override { return IsGameHUDShown(); }
-	virtual void DescribeState(TArray<FGameplayDebuggerStateValue>& OutState) const override;
 
 	static TSharedRef<FGameplayDebuggerExtension> MakeInstance();
 
@@ -25,12 +23,6 @@ protected:
 	void ToggleDebugMessages();
 	void SetGameHUDEnabled(bool bEnable);
 	void SetDebugMessagesEnabled(bool bEnable);
-
-	/** The game HUD's live visibility, or the last state this extension set while there is no HUD. */
-	bool IsGameHUDShown() const;
-
-	/** The engine's live on-screen debug messages setting, or the last state this extension set while there is no engine. */
-	bool AreDebugMessagesShown() const;
 
 	uint32 bWantsHUDEnabled : 1;
 	uint32 bIsGameHUDEnabled : 1;

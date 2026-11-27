@@ -16,7 +16,6 @@
 #include "SVisualLoggerFilterWidget.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "LogVisualizerPublic.h"
-#include "LogVisualizerStore.h"
 
 #if WITH_EDITOR
 #include "Editor/EditorEngine.h"
@@ -317,10 +316,11 @@ uint32 SVisualLoggerFilters::GetCategoryIndex(const FString& InFilterName) const
 
 void SVisualLoggerFilters::AddFilterCategory(FString InName, ELogVerbosity::Type InVerbosity, bool bMarkAsInUse)
 {
-	if (UE::LogVisualizer::Private::IsGraphFilterName(InName))
+	int32 CharIndex = INDEX_NONE;
+	if (InName.FindChar('$', CharIndex) == true)
 	{
 		TArray<FString> GroupAndName;
-		InName.ParseIntoArray(GroupAndName, UE::LogVisualizer::Private::GraphFilterSeparator, true);
+		InName.ParseIntoArray(GroupAndName, TEXT("$"), true);
 		if (ensure(GroupAndName.Num() == 2))
 		{
 			CachedGraphFilters.FindOrAdd(*GroupAndName[0]).AddUnique(GroupAndName[1]);
@@ -374,7 +374,8 @@ void SVisualLoggerFilters::OnFilterCategoryAdded(FString InName, ELogVerbosity::
 
 void SVisualLoggerFilters::OnFilterCategoryRemoved(FString InName)
 {
-	if (UE::LogVisualizer::Private::IsGraphFilterName(InName))
+	int32 CharIndex = INDEX_NONE;
+	if (InName.FindChar('$', CharIndex) == true)
 	{
 		//FIXME: Removing filter not implemented yet
 		ensureMsgf(0, TEXT("Removing filter not implemented yet"));

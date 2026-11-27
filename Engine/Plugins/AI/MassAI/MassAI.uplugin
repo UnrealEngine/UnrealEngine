@@ -53,11 +53,6 @@
 		{
 			"Name": "MassAITestSuite",
 			"Type": "UncookedOnly"
-		},
-		{
-			"Name": "MassAIDebugTests",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

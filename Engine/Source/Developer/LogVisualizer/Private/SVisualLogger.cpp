@@ -14,9 +14,7 @@
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
 #include "VisualLogger/VisualLogger.h"
-#include "LogVisualizerPublic.h"
 #include "LogVisualizerSettings.h"
-#include "LogVisualizerStore.h"
 #include "LogVisualizerSessionSettings.h"
 #include "VisualLoggerDatabase.h"
 #include "LogVisualizerStyle.h"
@@ -32,6 +30,7 @@
 #include "VisualLoggerRenderingActor.h"
 #include "VisualLoggerCanvasRenderer.h"
 #include "DesktopPlatformModule.h"
+#include "VisualLoggerCameraController.h"
 #include "Framework/Application/SlateApplication.h"
 #if WITH_EDITOR
 #include "Editor/EditorEngine.h"
@@ -90,9 +89,27 @@ namespace
 SVisualLogger::SVisualLogger() 
 	: SCompoundWidget(), CommandList(MakeShareable(new FUICommandList))
 { 
+	bPausedLogger = false;
 	bGotHistogramData = false;
+	bAutoScrollToLastItem = false;
+	bAutoScrollingToLastItem = false;
 
-	UE::LogVisualizer::Private::FLogVisualizerStore::Get().SetWindowCaptureEnabled(true);
+	class FVisualLoggerDevice : public FVisualLogDevice
+	{
+	public:
+		FVisualLoggerDevice(SVisualLogger& InVisualLogger) : VisualLoggerWidget(InVisualLogger) {}
+
+		virtual ~FVisualLoggerDevice(){}
+		virtual void Serialize(const UObject* InLogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) override
+		{
+			VisualLoggerWidget.OnNewLogEntry(FVisualLogDevice::FVisualLogEntryItem(InOwnerName, InOwnerDisplayName, InOwnerClassName, InLogEntry));
+		}
+		
+		SVisualLogger& VisualLoggerWidget;
+	};
+
+	InternalDevice = MakeShareable(new FVisualLoggerDevice(*this));
+	FVisualLogger::Get().AddDevice(InternalDevice.Get());
 }
 
 SVisualLogger::~SVisualLogger()
@@ -107,13 +124,8 @@ SVisualLogger::~SVisualLogger()
 
 	GEngine->OnWorldAdded().RemoveAll(this);
 
-	UE::LogVisualizer::Private::FLogVisualizerStore::Get().OnDataReset.RemoveAll(this);
-	UE::LogVisualizer::Private::FLogVisualizerStore::Get().SetWindowCaptureEnabled(false);
-	// a running script capture keeps the data past the window
-	if (!UE::LogVisualizer::Private::FLogVisualizerStore::Get().IsDataCaptureEnabled())
-	{
-		UE::LogVisualizer::Private::FLogVisualizerStore::Get().ClearStore();
-	}
+	FVisualLogger::Get().RemoveDevice(InternalDevice.Get());
+	InternalDevice.Reset();
 
 #if WITH_EDITOR
 	GetMutableDefault<ULogVisualizerSettings>()->SavePersistentData();
@@ -143,6 +155,8 @@ SVisualLogger::~SVisualLogger()
 	GEngine->OnLevelActorAdded().RemoveAll(this);
 	GEngine->OnLevelActorDeleted().RemoveAll(this);
 	GEngine->OnActorMoved().RemoveAll(this);
+
+	FVisualLoggerDatabase::Get().Reset();
 }
 
 /* SMessagingDebugger interface
@@ -150,16 +164,18 @@ SVisualLogger::~SVisualLogger()
 
 void SVisualLogger::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
+	bPausedLogger = false;
 	bGotHistogramData = false;
+	bAutoScrollToLastItem = false;
+	bAutoScrollingToLastItem = false;
 
 	FLogVisualizer::Get().SetCurrentVisualizer(SharedThis(this));
-	UE::LogVisualizer::Private::FLogVisualizerStore::Get().SetWindow(SharedThis(this));
 	//////////////////////////////////////////////////////////////////////////
 	// Visual Logger Events
-	UE::LogVisualizer::Private::FLogVisualizerStore::Get().OnDataReset.AddRaw(this, &SVisualLogger::OnDataResetHandler);
 	FLogVisualizer::Get().GetEvents().OnFiltersChanged.AddRaw(this, &SVisualLogger::OnFiltersChanged);
 	FLogVisualizer::Get().GetEvents().OnLogLineSelectionChanged = FOnLogLineSelectionChanged::CreateSP(this, &SVisualLogger::OnLogLineSelectionChanged);
 	FLogVisualizer::Get().GetEvents().OnKeyboardEvent = FOnKeyboardEvent::CreateSP(this, &SVisualLogger::OnKeyboardRedirection);
+	FLogVisualizer::Get().GetTimeSliderController().Get()->GetTimeSliderArgs().OnScrubPositionChanged = FVisualLoggerTimeSliderArgs::FOnScrubPositionChanged::CreateSP(this, &SVisualLogger::OnScrubPositionChanged);
 
 	FVisualLoggerDatabase::Get().GetEvents().OnRowSelectionChanged.AddRaw(this, &SVisualLogger::OnObjectSelectionChanged);
 	FVisualLoggerDatabase::Get().GetEvents().OnNewItem.AddRaw(this, &SVisualLogger::OnNewItemHandler);
@@ -367,14 +383,17 @@ void SVisualLogger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 
 	// Call GetHelperActor to create the helper actor
 	FVisualLoggerEditorInterface::Get()->GetHelperActor(LastUsedWorld.Get());
+}
 
-	// the database outlives the window, so data captured while it was closed is shown the way live data would have been
-	if (FVisualLoggerDatabase::Get().NumberOfRows() > 0)
+void SVisualLogger::OnNewLogEntry(const FVisualLogDevice::FVisualLogEntryItem& Entry)
+{
+	if (bPausedLogger)
 	{
-		UE::LogVisualizer::Private::FLogVisualizerStore::Get().ReplayDatabaseEvents();
-		OnFiltersChanged();
-		RefreshRenderingForSelection();
+		OnPauseCacheForEntries.Add(Entry);
+		return;
 	}
+
+	FVisualLoggerDatabase::Get().AddItem(Entry);
 }
 
 void SVisualLogger::HandleMajorTabPersistVisualState()
@@ -471,8 +490,17 @@ void SVisualLogger::HandleStopRecordingCommandExecute()
 	}
 #endif // UE_DEBUG_RECORDING_USING_VLOG
 
-	// the store resumes a pause and drops the free camera when it observes recording off
 	FVisualLogger::Get().SetIsRecording(false);
+
+	if (AVisualLoggerCameraController::IsEnabled(World))
+	{
+		AVisualLoggerCameraController::DisableCamera(World);
+	}
+
+	if (bPausedLogger)
+	{
+		HandleResumeCommandExecute();
+	}
 }
 
 
@@ -483,12 +511,24 @@ bool SVisualLogger::HandleStopRecordingCommandIsVisible() const
 
 bool SVisualLogger::HandlePauseCommandCanExecute() const
 {
-	return !UE::LogVisualizer::Private::FLogVisualizerStore::Get().IsPaused();
+	return !bPausedLogger;
 }
 
 void SVisualLogger::HandlePauseCommandExecute()
 {
-	UE::LogVisualizer::Private::FLogVisualizerStore::Get().SetPaused(true);
+	if (GetDefault<ULogVisualizerSettings>()->bUsePlayersOnlyForPause)
+	{
+		const TIndirectArray<FWorldContext>& WorldContexts = GEngine->GetWorldContexts();
+		for (const FWorldContext& Context : WorldContexts)
+		{
+			if (Context.World() != nullptr)
+			{
+				Context.World()->bPlayersOnlyPending = true;
+			}
+		}
+	}
+
+	bPausedLogger = true;
 }
 
 bool SVisualLogger::HandlePauseCommandIsVisible() const
@@ -498,12 +538,31 @@ bool SVisualLogger::HandlePauseCommandIsVisible() const
 
 bool SVisualLogger::HandleResumeCommandCanExecute() const
 {
-	return UE::LogVisualizer::Private::FLogVisualizerStore::Get().IsPaused();
+	return bPausedLogger;
 }
 
 void SVisualLogger::HandleResumeCommandExecute()
 {
-	UE::LogVisualizer::Private::FLogVisualizerStore::Get().SetPaused(false);
+	if (GetDefault<ULogVisualizerSettings>()->bUsePlayersOnlyForPause)
+	{
+		const TIndirectArray<FWorldContext>& WorldContexts = GEngine->GetWorldContexts();
+		for (const FWorldContext& Context : WorldContexts)
+		{
+			if (Context.World() != nullptr)
+			{
+				Context.World()->bPlayersOnly = false;
+				Context.World()->bPlayersOnlyPending = false;
+			}
+		}
+	}
+
+	bPausedLogger = false;
+	for (const auto& CurrentEntry : OnPauseCacheForEntries)
+	{
+		OnNewLogEntry(CurrentEntry);
+	}
+	OnPauseCacheForEntries.Reset();
+
 }
 
 bool SVisualLogger::HandleResumeCommandIsVisible() const
@@ -513,19 +572,28 @@ bool SVisualLogger::HandleResumeCommandIsVisible() const
 
 bool SVisualLogger::HandleCameraCommandIsChecked() const
 {
-	return UE::LogVisualizer::Private::FLogVisualizerStore::Get().IsFreeCameraEnabled();
+	UWorld* World = FLogVisualizer::Get().GetWorld();
+	return World && AVisualLoggerCameraController::IsEnabled(World);
 }
 
 bool SVisualLogger::HandleCameraCommandCanExecute() const
 {
-	FString Reason;
-	return UE::LogVisualizer::Private::FLogVisualizerStore::Get().CanEnableFreeCamera(Reason);
+	UWorld* World = FLogVisualizer::Get().GetWorld();
+	return FVisualLogger::Get().IsRecording() && World && (World->bPlayersOnly || World->bPlayersOnlyPending) && World->IsPlayInEditor() && (GEditor && !GEditor->bIsSimulatingInEditor);
 }
 
 void SVisualLogger::HandleCameraCommandExecute()
 {
-	UE::LogVisualizer::Private::FLogVisualizerStore& Store = UE::LogVisualizer::Private::FLogVisualizerStore::Get();
-	Store.SetFreeCameraEnabled(!Store.IsFreeCameraEnabled());
+	UWorld* World = FLogVisualizer::Get().GetWorld();
+	if (AVisualLoggerCameraController::IsEnabled(World))
+	{
+		AVisualLoggerCameraController::DisableCamera(World);
+	}
+	else
+	{
+		// switch debug cam on
+		CameraController = AVisualLoggerCameraController::EnableCamera(World);
+	}
 }
 
 bool SVisualLogger::HandleRefreshCommandCanExecute() const
@@ -546,17 +614,24 @@ bool SVisualLogger::HandleLoadCommandCanExecute() const
 
 void SVisualLogger::HandleAutoScrollCommandExecute()
 {
-	UE::LogVisualizer::Private::FLogVisualizerStore& Store = UE::LogVisualizer::Private::FLogVisualizerStore::Get();
-	Store.SetAutoScrollEnabled(!Store.IsAutoScrollEnabled());
+	bAutoScrollToLastItem = !bAutoScrollToLastItem;
+	if (bAutoScrollToLastItem)
+	{
+		TGuardValue<bool> Guard(bAutoScrollingToLastItem, true);
+		FLogVisualizer::Get().GotoLastItemAnyRow();
+	}
 }
 
 bool SVisualLogger::HandleAutoScrollIsChecked() const
 {
-	return UE::LogVisualizer::Private::FLogVisualizerStore::Get().IsAutoScrollEnabled();
+	return bAutoScrollToLastItem;
 }
 
 void SVisualLogger::HandleLoadCommandExecute()
 {
+	FArchive Ar;
+	TArray<FVisualLogDevice::FVisualLogEntryItem> RecordedLogs;
+
 	TArray<FString> OpenFilenames;
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
 	bool bOpened = false;
@@ -577,28 +652,22 @@ void SVisualLogger::HandleLoadCommandExecute()
 
 	if (bOpened && OpenFilenames.Num() > 0)
 	{
-		// the load replaces a live session's data under the conditions a new session resets it
-		UWorld* World = GetWorldForGivenObject(nullptr);
-		if (UE::LogVisualizer::Private::FLogVisualizerStore::IsNewSessionWorld(World))
+		OnNewWorld(GetWorldForGivenObject(nullptr));
+		for (int FilenameIndex = 0; FilenameIndex < OpenFilenames.Num(); ++FilenameIndex)
 		{
-			ResetData();
-		}
-		OnNewWorld(World);
-		for (const FString& CurrentFileName : OpenFilenames)
-		{
+			FString CurrentFileName = OpenFilenames[FilenameIndex];
 			const bool bIsBinaryFile = CurrentFileName.Find(TEXT(".bvlog")) != INDEX_NONE;
 			if (bIsBinaryFile)
 			{
-				const TValueOrError<UE::LogVisualizer::Private::FLogVisualizerLoadOutcome, FString> Outcome
-					= UE::LogVisualizer::Private::FLogVisualizerStore::Get().LoadFromFile(CurrentFileName);
-				if (Outcome.HasError())
+				FArchive* FileAr = IFileManager::Get().CreateFileReader(*CurrentFileName);
+				FVisualLoggerHelpers::Serialize(*FileAr, RecordedLogs);
+				FileAr->Close();
+				delete FileAr;
+				FileAr = NULL;
+
+				for (FVisualLogDevice::FVisualLogEntryItem& CurrentItem : RecordedLogs)
 				{
-					UE_LOGF(LogVisualLogger, Error, "Failed to load \"%ls\": %ls", *CurrentFileName, *Outcome.GetError());
-				}
-				else if (Outcome.GetValue().bPartial)
-				{
-					UE_LOGF(LogVisualLogger, Warning, "\"%ls\" is damaged; loaded the %d entries before the damage", *CurrentFileName
-						, Outcome.GetValue().NumEntriesLoaded);
+					OnNewLogEntry(CurrentItem);
 				}
 			}
 		}
@@ -659,18 +728,26 @@ void SVisualLogger::HandleSaveCommand(bool bSaveAllData)
 		{
 			if (SaveFilenames.Num() > 0 && SaveFilenames[0].IsEmpty() == false)
 			{
-				bool bHasEntries = false;
-				for (const FName RowName : SelectedRows)
+				TArray<FVisualLogDevice::FVisualLogEntryItem> FrameCache;
+				for (const FName& CurrentName : SelectedRows)
 				{
-					bHasEntries |= FVisualLoggerDatabase::Get().GetRowByName(RowName).GetItems().Num() > 0;
+					FVisualLoggerDBRow& DataRow = FVisualLoggerDatabase::Get().GetRowByName(CurrentName);
+					FrameCache.Append(DataRow.GetItems());
 				}
-				if (bHasEntries)
+
+				if (FrameCache.Num())
 				{
-					const TValueOrError<int32, FString> Outcome
-						= UE::LogVisualizer::Private::FLogVisualizerStore::Get().SaveToFile(SaveFilenames[0], SelectedRows);
-					if (!ensureMsgf(!Outcome.HasError(), TEXT("Failed to save \"%s\": %s"), *SaveFilenames[0], *Outcome.GetError()))
+					FArchive* FileArchive = IFileManager::Get().CreateFileWriter(*SaveFilenames[0]);
+					if (ensure(FileArchive))
 					{
-						UE_LOGF(LogVisualLogger, Error, "Failed to save \"%ls\": %ls", *SaveFilenames[0], *Outcome.GetError());
+						FVisualLoggerHelpers::Serialize(*FileArchive, FrameCache);
+						FileArchive->Close();
+						delete FileArchive;
+						FileArchive = NULL;
+					}
+					else
+					{
+						UE_LOGF(LogVisualLogger, Error, "Failed to create file \"%ls\"", *SaveFilenames[0]);
 					}
 				}
 			}
@@ -680,12 +757,13 @@ void SVisualLogger::HandleSaveCommand(bool bSaveAllData)
 
 void SVisualLogger::ResetData()
 {
-	UE::LogVisualizer::Private::FLogVisualizerStore::Get().ResetData();
-}
-
-void SVisualLogger::OnDataResetHandler()
-{
 	bGotHistogramData = false;
+	OnPauseCacheForEntries.Reset();
+
+	FLogVisualizer::Get().Reset();
+	FVisualLoggerDatabase::Get().Reset();
+
+	FVisualLoggerFilters::Get().Reset();
 
 	if (MainView.IsValid())
 	{
@@ -712,8 +790,19 @@ void SVisualLogger::OnDataResetHandler()
 		HelperActor->ResetRendering();
 	}
 
+	const TMap<FName, FVisualLogExtensionInterface*>& AllExtensions = FVisualLogger::Get().GetAllExtensions();
+	for (auto Iterator = AllExtensions.CreateConstIterator(); Iterator; ++Iterator)
+	{
+		FVisualLogExtensionInterface* Extension = (*Iterator).Value;
+		if (Extension != NULL)
+		{
+			Extension->ResetData(FVisualLoggerEditorInterface::Get());
+		}
+	}
+
 	FLogVisualizer::Get().GetEvents().OnLogLineSelectionChanged = FOnLogLineSelectionChanged::CreateSP(this, &SVisualLogger::OnLogLineSelectionChanged);
 	FLogVisualizer::Get().GetEvents().OnKeyboardEvent = FOnKeyboardEvent::CreateSP(this, &SVisualLogger::OnKeyboardRedirection);
+	FLogVisualizer::Get().GetTimeSliderController().Get()->GetTimeSliderArgs().OnScrubPositionChanged = FVisualLoggerTimeSliderArgs::FOnScrubPositionChanged::CreateSP(this, &SVisualLogger::OnScrubPositionChanged);
 }
 
 void SVisualLogger::CollectFilterVolumes()
@@ -783,17 +872,18 @@ void SVisualLogger::OnSettingsChanged(FName PropertyName)
 
 void SVisualLogger::OnNewWorld(UWorld* NewWorld)
 {
-	// the data reset for a new session is the store's, on the same world delegates
 	LastUsedWorld = NewWorld;
+
+	// Only reset data when activating a new game world, not when returning to the Editor world (i.e. after PIE)
+	if (!IsValid(NewWorld) ||
+		(NewWorld->IsGameWorld() && GetDefault<ULogVisualizerSettings>()->bResetDataWithNewSession))
+	{
+		ResetData();
+	}
 
 	CollectFilterVolumes();
 	ProcessFilterVolumes();
 
-	RefreshRenderingForSelection();
-}
-
-void SVisualLogger::RefreshRenderingForSelection()
-{
 	AVisualLoggerRenderingActor* HelperActor = Cast<AVisualLoggerRenderingActor>(FVisualLoggerEditorInterface::Get()->GetHelperActor(LastUsedWorld.Get()));
 	if (ensure(HelperActor != nullptr))
 	{
@@ -970,7 +1060,15 @@ void SVisualLogger::OnNewItemHandler(const FVisualLoggerDBRow& DBRow, int32 Item
 	// Note that this is not called within UpdateVisibilityForEntry since it can be called by async tasks.
 	FVisualLoggerDatabase::Get().SetRowVisibility(DBRow.GetOwnerName(), DBRow.IsRowVisible());
 
-	UE::LogVisualizer::Private::FLogVisualizerStore::Get().AutoScrollToNewItem(DBRow, ItemIndex);
+	if (bAutoScrollToLastItem && DBRow.IsItemVisible(ItemIndex))
+	{
+		// The just-inserted item is this row's most-recently-appended entry.
+		// Combined with GotoTimestampIfLater's advance-only guard, the scrub tracks the running max visible
+		// timestamp without paying the per-item cross-row scan (up to O(rows * items_per_row) when items are heavily filtered)
+		// that GotoLastItemAnyRow would do per insertion.
+		TGuardValue<bool> Guard(bAutoScrollingToLastItem, true);
+		FLogVisualizer::Get().GotoTimestampIfLater(DBRow.GetItems()[ItemIndex].Entry.TimeStamp);
+	}
 }
 
 void SVisualLogger::UpdateVisibilityForEntry(const FVisualLoggerDBRow& DBRow, int32 ItemIndex)
@@ -1046,6 +1144,38 @@ void SVisualLogger::OnLogLineSelectionChanged(TSharedPtr<struct FLogEntryItem> S
 		{
 			Extension->OnLogLineSelectionChanged(FVisualLoggerEditorInterface::Get(), SelectedItem, UserData);
 		}
+	}
+}
+
+void SVisualLogger::OnScrubPositionChanged(double NewScrubPosition, bool bScrubbing)
+{
+	const TArray<FName> &SelectedRows = FVisualLoggerDatabase::Get().GetSelectedRows();
+	const double ScrubTime = FLogVisualizer::Get().GetTimeSliderController()->GetTimeSliderArgs().ScrubPosition.Get();
+	for (auto RowName : SelectedRows)
+	{
+		auto& DBRow = FVisualLoggerDatabase::Get().GetRowByName(RowName);
+		const int32 ClosestItem = SelectedRows.Num() > 1 ? DBRow.GetClosestItem(NewScrubPosition, ScrubTime) : DBRow.GetClosestItem(NewScrubPosition);
+		const TArray<FVisualLogDevice::FVisualLogEntryItem>& Items = DBRow.GetItems();
+		if (Items.IsValidIndex(ClosestItem) && Items[ClosestItem].Entry.TimeStamp <= NewScrubPosition)
+		{
+			DBRow.MoveTo(ClosestItem);
+		}
+	}
+
+	const TMap<FName, FVisualLogExtensionInterface*>& AllExtensions = FVisualLogger::Get().GetAllExtensions();
+	for (auto Iterator = AllExtensions.CreateConstIterator(); Iterator; ++Iterator)
+	{
+		FVisualLogExtensionInterface* Extension = (*Iterator).Value;
+		if (Extension != NULL)
+		{
+			Extension->OnScrubPositionChanged(FVisualLoggerEditorInterface::Get(), NewScrubPosition, bScrubbing);
+		}
+	}
+
+	// Cancel auto-scrolling on scrub (except if it comes from within and the actual bAutoScroll behavior, which is guarded by bAutoScrollingToLastItem)
+	if (!bAutoScrollingToLastItem)
+	{
+		bAutoScrollToLastItem = false;
 	}
 }
 

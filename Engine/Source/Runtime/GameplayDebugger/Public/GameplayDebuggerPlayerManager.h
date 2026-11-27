@@ -75,9 +75,6 @@ public:
 
 	static GAMEPLAYDEBUGGER_API AGameplayDebuggerPlayerManager& GetCurrent(UWorld* World);
 
-	/** The world's manager when one exists, else null (also for a null World); unlike GetCurrent, never spawns one */
-	static AGameplayDebuggerPlayerManager* FindCurrent(UWorld* World);
-
 	/** extracts view location and direction from a player controller that can be used for picking */
 	static GAMEPLAYDEBUGGER_API void GetViewPoint(const APlayerController& OwnerPC, FVector& OutViewLocation, FVector& OutViewDirection);
 

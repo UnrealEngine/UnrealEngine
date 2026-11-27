@@ -33,17 +33,6 @@ public:
 	virtual void GetRecordedLogs(TArray<FVisualLogEntryItem>& RecordedLogs) const override { RecordedLogs = FrameCache; }
 	virtual bool HasFlags(int32 InFlags) const override { return !!(InFlags & (EVisualLoggerDeviceFlags::CanSaveToFile | EVisualLoggerDeviceFlags::StoreLogsLocally)); }
 
-	/**
-	 * Path of the file the last StopRecordingToFile produced, as given to the file manager.
-	 * That is the final name, or the temporary name when the rename failed.
-	 * StartRecordingToFile clears it, whether or not it opens a file, so it is empty until the next stop.
-	 * A stop that deleted the empty file or had no file to close leaves it empty.
-	 */
-	const FString& GetLastSavedFilePath() const { return LastSavedFilePath; }
-
-	/** Whether a file is open for the recording in progress; false when StartRecordingToFile could not create it. */
-	bool HasOpenFile() const { return FileArchive != nullptr; }
-
 protected:
 	int32 bUseCompression : 1;
 	float FrameCacheLenght;
@@ -52,7 +41,6 @@ protected:
 	FArchive* FileArchive;
 	FString TempFileName;
 	FString FileName;
-	FString LastSavedFilePath;
 	TArray<FVisualLogEntryItem> FrameCache;
 };
 #endif

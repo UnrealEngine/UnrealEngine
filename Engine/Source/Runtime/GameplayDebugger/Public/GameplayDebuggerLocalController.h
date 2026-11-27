@@ -44,55 +44,6 @@ class UGameplayDebuggerLocalController : public UObject
 	bool GAMEPLAYDEBUGGER_API IsKeyBound(const FName KeyName) const;
 
 	static void SetConsoleCommandsEnabled(const bool bEnabled) { bConsoleCommandsEnabled = bEnabled; }
-
-	//~ Script access
-
-	/**
-	 * Whether the debugger is on for this player locally.
-	 * On a client it leads the replicated state until the server applies a toggle.
-	 */
-	bool IsLocallyEnabled() const { return bIsLocallyEnabled; }
-
-	/** The replicator this controller drives, or null before Initialize. */
-	const AGameplayDebuggerCategoryReplicator* GetCachedReplicator() const { return CachedReplicator; }
-	AGameplayDebuggerCategoryReplicator* GetMutableCachedReplicator() { return CachedReplicator; }
-
-	/** Whether the activation key is down: its hold timer is running or its actor pick is in progress. */
-	bool IsActivationKeyHeld() const { return bIsSelectingActor || StartSelectingActorHandle.IsValid(); }
-
-	/** The actor the activation key's pick last chose, which activation selects. */
-	const AActor* GetDebugActorCandidate() const { return DebugActorCandidate; }
-	AActor* GetMutableDebugActorCandidate() { return DebugActorCandidate; }
-
-	/** Makes Actor the pick candidate and selects it for debugging as the activation key's pick does, selecting it in the editor too. */
-	void SelectDebugActor(AActor* Actor);
-
-	/** The category row the HUD shows. */
-	int32 GetActiveRowIndex() const { return ActiveRowIdx; }
-
-	/**
-	 * Shows RowIndex, range-checked by the caller.
-	 * The HUD reads the row every draw.
-	 */
-	void SetActiveRowIndex(int32 RowIndex);
-
-	/** Number of category slots on the HUD, over all rows. */
-	int32 GetNumCategorySlots() const { return NumCategorySlots; }
-
-	/** Number of category slots in one HUD row. */
-	static constexpr int32 GetNumCategoriesPerRow() { return NumCategoriesPerRow; }
-
-	/** The HUD slot CategoryId sits in, or INDEX_NONE when the category has no slot. */
-	int32 FindSlotIndex(int32 CategoryId) const;
-
-	/** The label of the HUD slot at SlotIndex, or empty when SlotIndex is out of range. */
-	FString GetSlotName(int32 SlotIndex) const;
-
-	/** the pawn closest to the owner's view direction within the user's view settings, or null, skipping the owner's own pawn and spectators */
-	AActor* FindDebugActorCandidate() const;
-
-	/** Toggles the debugger on or off as the activation key does, picking the best pawn candidate on activation. */
-	void ToggleActivation();
 #endif // WITH_GAMEPLAY_DEBUGGER_MENU	
 protected:
 	UPROPERTY()
@@ -192,7 +143,7 @@ protected:
 	void ToggleSlotState(int32 SlotIdx);
 
 	/** toggle debugger on/off */
-	void ToggleActivation(ESelectionMode SelectionMode);
+	void ToggleActivation(ESelectionMode SelectionMode = ESelectionMode::BestPawnCandidate);
 
 	/** draw header row */
 	void DrawHeader(FGameplayDebuggerCanvasContext& CanvasContext);

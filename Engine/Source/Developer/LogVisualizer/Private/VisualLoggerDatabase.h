@@ -49,8 +49,6 @@ public:
 	const FName& GetOwnerClassName() const { return OwnerClassName; }
 
 	void AddItem(const FVisualLogDevice::FVisualLogEntryItem& NewItem);
-	/** Drops the first Count items; the current item follows its entry, or becomes none when it was dropped, broadcasting OnItemSelectionChanged. */
-	void RemoveOldestItems(int32 Count);
 	const TArray<FVisualLogDevice::FVisualLogEntryItem>& GetItems() const { return Items; }
 
 	void MoveTo(int32 Index);
@@ -64,13 +62,6 @@ public:
 	}
 	void SetItemVisibility(int32 ItemIndex, bool IsVisible);
 	bool IsItemVisible(int32 ItemIndex) const { return HiddenItems[ItemIndex] == false; }
-	/** False once an item arrived with an earlier stamp than the item before it; trims do not set it back. */
-	bool IsInStampOrder() const
-	{
-		return !bOutOfStampOrder;
-	}
-	/** Every item visible and the search filter cleared, as before any window filtered the row. */
-	void ResetVisibility();
 	int32 GetNumberOfHiddenItems() const { return NumHiddenItems; }
 	void SetHiddenBySearchFilter(const bool bInHiddenBySearchFilter)
 	{
@@ -91,7 +82,6 @@ protected:
 	TArray<FVisualLogDevice::FVisualLogEntryItem> Items;
 	TBitArray<> HiddenItems;
 	int32 NumHiddenItems = 0;
-	bool bOutOfStampOrder = false;
 	bool bHiddenBySearchFilter = false;
 };
 
@@ -123,20 +113,7 @@ struct FVisualLoggerDatabase
 	bool IsRowVisible(FName RowName) const { return HiddenRows.Find(RowName) == INDEX_NONE; }
 	void SetRowVisibility(FName RowName, bool IsVisible);
 
-	/**
-	 * Drops the row, takes it out of the selection without a selection event, unhides it, and broadcasts OnRowRemoved last.
-	 * Its graphs and series keep their names and lose their samples.
-	 */
 	void RemoveRow(FName RowName);
-
-	/** Every row and item visible, as before any window filtered them; no visibility event is broadcast. */
-	void ResetVisibility();
-
-	/**
-	 * Drops the row's oldest Count items and the histogram samples they added; Count must leave at least one item.
-	 * A row left with no visible item is hidden.
-	 */
-	void TrimOldestItems(FName RowName, int32 Count);
 
 protected:
 	TArray<FVisualLoggerDBRow>	Rows;
@@ -210,23 +187,13 @@ public:
 	void Reset();
 
 	void AddItem(const FVisualLogDevice::FVisualLogEntryItem& NewItem);
-	/** Drops the samples Items added; Items must be the owner's oldest items, in the order they were added. */
-	void RemoveSamplesOf(FName OwnerName, TConstArrayView<FVisualLogDevice::FVisualLogEntryItem> Items);
-	/** Empties every series of the owner; graph and series names stay, so no graph event fires again when the owner logs. */
-	void RemoveSamples(FName OwnerName);
 
 	bool IsGraphVisible(FName OwnerName, FName GraphName);
 	void SetGraphVisibility(FName OwnerName, FName GraphName, bool IsVisible);
 
 	bool ContainsGraphByName(FName OwnerName, FName GraphName);
 	FVisualLoggerGraph& GetGraphByName(FName OwnerName, FName GraphName);
-	/** The owner's graph of that name without registering either, null when absent. */
-	const FVisualLoggerGraph* FindGraphByName(FName OwnerName, FName GraphName) const;
-	/** The owner's graphs without registering the owner, null when it has none. */
-	const TArray<FVisualLoggerGraph>* FindGraphsByOwnerName(FName OwnerName) const;
 	bool ContainsHistogramGraphs() const { return OwnerNameToGraphs.Num() > 0; }
-	/** Whether any owner logged a histogram; ContainsHistogramGraphs is true for every owner that logged anything. */
-	bool ContainsAnyGraph() const;
 
 	const TArray<FVisualLoggerGraph>& GetGraphsByOwnerName(FName OwnerName);
 

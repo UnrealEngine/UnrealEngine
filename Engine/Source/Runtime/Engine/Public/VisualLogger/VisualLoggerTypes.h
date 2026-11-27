@@ -335,10 +335,6 @@ protected:
 namespace FVisualLoggerHelpers
 {
 	extern ENGINE_API FArchive& Serialize(FArchive& Ar, TArray<FVisualLogDevice::FVisualLogEntryItem>& RecordedLogs);
-	/** Whether Tag is one of the frame tags Serialize writes at the start of a frame */
-	extern ENGINE_API bool IsFrameTag(int32 Tag);
-	/** Whether Tag is the frame tag followed by a bare int32 EVisualLoggerVersion rather than a custom version container */
-	extern ENGINE_API bool IsOldCustomVersionFrameTag(int32 Tag);
 };
 #endif
 
