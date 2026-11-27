@@ -104,11 +104,11 @@ struct FUAFNameFirstTestStruct
 
 /** Struct whose bool variables are bitfields that share a byte. */
 USTRUCT()
-struct FUAFBitfieldBoolTestStruct
+struct FUAFSharedByteBoolTestStruct
 {
 	GENERATED_BODY()
 
-	FUAFBitfieldBoolTestStruct()
+	FUAFSharedByteBoolTestStruct()
 		: bFirst(false)
 		, bSecond(true)
 	{

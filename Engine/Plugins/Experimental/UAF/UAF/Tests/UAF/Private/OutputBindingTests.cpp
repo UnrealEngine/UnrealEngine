@@ -297,13 +297,13 @@ TEST_CASE("OutputBinding::OverrideTraitSkipsParameters", "[UAF][unit][MustPass]"
 
 TEST_CASE("OutputBinding::ReadVariableReadsBitfieldBools", "[UAF][unit][MustPass]")
 {
-	const UScriptStruct* Struct = FUAFBitfieldBoolTestStruct::StaticStruct();
+	const UScriptStruct* Struct = FUAFSharedByteBoolTestStruct::StaticStruct();
 	UUAFSharedVariables* Asset = FOutputBindingTestFixture::CreateAsset();
 	FOutputBindingTestFixture::AddVariableStruct(Asset, Struct);
 	TUniquePtr<FUAFAssetInstance> Instance = FOutputBindingTestFixture::CreateInstance(Asset);
 
-	for (const TPair<FName, bool>& Expected : { TPair<FName, bool>(GET_MEMBER_NAME_CHECKED(FUAFBitfieldBoolTestStruct, bFirst), false),
-		TPair<FName, bool>(GET_MEMBER_NAME_CHECKED(FUAFBitfieldBoolTestStruct, bSecond), true) })
+	for (const TPair<FName, bool>& Expected : { TPair<FName, bool>(GET_MEMBER_NAME_CHECKED(FUAFSharedByteBoolTestStruct, bFirst), false),
+		TPair<FName, bool>(GET_MEMBER_NAME_CHECKED(FUAFSharedByteBoolTestStruct, bSecond), true) })
 	{
 		CAPTURE(Expected.Key);
 		const FProperty* Property = Struct->FindPropertyByName(Expected.Key);
