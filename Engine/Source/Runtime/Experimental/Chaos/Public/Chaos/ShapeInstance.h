@@ -837,12 +837,17 @@ namespace Chaos
 				const FMaterialHandle MaterialHandle = (Data.Materials.Num() > 0) ? Data.Materials[0] : FMaterialHandle();
 				SetMaterialImpl(MaterialHandle);
 			}
+			else if (bIsSingleMaterial)
+			{
+				Material.MaterialData = new FMaterialData(Data);
+				bIsSingleMaterial = false;
+			}
 			else
 			{
 				// This could probably be a Move except it would change the SetMaterialData API
 				// As it stands this will duplicate (and eventually discard) the material and mask arrays
 				// although this is probably not called on an already-initialized material data very often
-				GetMaterialDataImpl() = Data;
+				*Material.MaterialData = Data;
 			}
 		}
 
