@@ -65,6 +65,7 @@
 #include "InsightsCore/Timing/ViewModels/TimeRulerTrack.h"
 #include "InsightsCore/Timing/ViewModels/TimingEventSearch.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
+#include "InsightsCore/Timing/Widgets/BaseTimingViewCommands.h"
 
 // TraceInsights
 #include "Insights/Common/InsightsAnalytics.h"
@@ -3169,6 +3170,7 @@ FReply STimingView::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 {
 	using namespace UE::Insights::TimingProfiler;
+	const FBaseTimingViewCommands& BaseCommands = FBaseTimingViewCommands::Get();
 	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
 
 	const bool bShouldCloseWindowAfterMenuSelection = true;
@@ -3189,7 +3191,7 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 
 	MenuBuilder.BeginSection(TEXT("Misc"));
 	{
-		MenuBuilder.AddMenuEntry(Commands.QuickFind,
+		MenuBuilder.AddMenuEntry(BaseCommands.QuickFind,
 			FName("QuickFind"),
 			TAttribute<FText>(),
 			TAttribute<FText>(),
@@ -3201,7 +3203,7 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			TAttribute<FText>(),
 			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.FramesTrack"));
 
-		MenuBuilder.AddMenuEntry(Commands.GoToTime,
+		MenuBuilder.AddMenuEntry(BaseCommands.GoToTime,
 			FName("GoToTime"),
 			TAttribute<FText>(),
 			TAttribute<FText>(),
@@ -3469,57 +3471,60 @@ bool STimingView::CheckTrackLocation(TSharedRef<FBaseTimingTrack> Track, ETiming
 void STimingView::BindCommands()
 {
 	using namespace UE::Insights::TimingProfiler;
+	// The FBaseTimingViewCommands context is the parent of the FTimingViewCommands context; it must be registered first.
+	FBaseTimingViewCommands::Register();
 	FTimingViewCommands::Register();
 
+	const FBaseTimingViewCommands& BaseCommands = FBaseTimingViewCommands::Get();
 	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
 
 	CommandList = MakeShared<FUICommandList>();
 
 	CommandList->MapAction(
-		Commands.AutoHideEmptyTracks,
+		BaseCommands.AutoHideEmptyTracks,
 		FExecuteAction::CreateSP(this, &STimingView::ToggleAutoHideEmptyTracks),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &STimingView::IsAutoHideEmptyTracksEnabled));
 
 	CommandList->MapAction(
-		Commands.PanningOnScreenEdges,
+		BaseCommands.PanningOnScreenEdges,
 		FExecuteAction::CreateSP(this, &STimingView::TogglePanningOnScreenEdges),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &STimingView::IsPanningOnScreenEdgesEnabled));
 
 	CommandList->MapAction(
-		Commands.ToggleSmoothZooming,
+		BaseCommands.ToggleSmoothZooming,
 		FExecuteAction::CreateSP(this, &STimingView::ToggleSmoothZooming),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &STimingView::IsSmoothZoomingEnabled));
 
 	CommandList->MapAction(
-		Commands.ToggleCompactMode,
+		BaseCommands.ToggleCompactMode,
 		FExecuteAction::CreateSP(this, &STimingView::ToggleCompactMode),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &STimingView::IsCompactModeEnabled));
 
 	CommandList->MapAction(
-		Commands.ShowMainGraphTrack,
+		BaseCommands.ShowMainGraphTrack,
 		FExecuteAction::CreateSP(this, &STimingView::ShowHideGraphTrack_Execute),
 		//FCanExecuteAction(),
 		FCanExecuteAction::CreateLambda([] { return true; }),
 		FIsActionChecked::CreateSP(this, &STimingView::ShowHideGraphTrack_IsChecked));
 
 	CommandList->MapAction(
-		Commands.QuickFind,
+		BaseCommands.QuickFind,
 		FExecuteAction::CreateSP(this, &STimingView::QuickFind_Execute),
 		FCanExecuteAction::CreateSP(this, &STimingView::QuickFind_CanExecute));
+
+	CommandList->MapAction(
+		BaseCommands.GoToTime,
+		FExecuteAction::CreateSP(this, &STimingView::GoToTime_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::GoToTime_CanExecute));
 
 	CommandList->MapAction(
 		Commands.GoToFrame,
 		FExecuteAction::CreateSP(this, &STimingView::GoToFrame_Execute),
 		FCanExecuteAction::CreateSP(this, &STimingView::GoToFrame_CanExecute));
-
-	CommandList->MapAction(
-		Commands.GoToTime,
-		FExecuteAction::CreateSP(this, &STimingView::GoToTime_Execute),
-		FCanExecuteAction::CreateSP(this, &STimingView::GoToTime_CanExecute));
 
 	CommandList->MapAction(
 		Commands.TrimAndSaveAs,
@@ -5038,7 +5043,7 @@ TSharedRef<SWidget> STimingView::MakeOtherTracksFilterMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, CommandList);
 
-	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
+	const FBaseTimingViewCommands& Commands = FBaseTimingViewCommands::Get();
 
 	MenuBuilder.BeginSection("GraphTracks", LOCTEXT("ContextMenu_Section_GraphTracks", "Main Graph Track"));
 	{
@@ -5096,7 +5101,7 @@ TSharedRef<SWidget> STimingView::MakeViewModeMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, CommandList);
 
-	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
+	const FBaseTimingViewCommands& Commands = FBaseTimingViewCommands::Get();
 
 	MenuBuilder.BeginSection("ViewMode", LOCTEXT("ContextMenu_Section_ViewMode", "View Mode"));
 	{

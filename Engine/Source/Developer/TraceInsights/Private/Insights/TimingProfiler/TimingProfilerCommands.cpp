@@ -5,6 +5,9 @@
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/Widgets/BaseTimingViewCommands.h"
+
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
@@ -106,7 +109,7 @@ FTimingViewCommands::FTimingViewCommands()
 : TCommands<FTimingViewCommands>(
 	TEXT("TimingViewCommands"),
 	NSLOCTEXT("Contexts", "TimingViewCommands", "Insights - Timing View"),
-	NAME_None,
+	TEXT("BaseTimingViewCommands"),
 	FInsightsStyle::GetStyleSetName())
 {
 }
@@ -117,53 +120,14 @@ FTimingViewCommands::FTimingViewCommands()
 UE_DISABLE_OPTIMIZATION_SHIP
 void FTimingViewCommands::RegisterCommands()
 {
-	UI_COMMAND(AutoHideEmptyTracks,
-		"Auto Hide Empty Tracks",
-		"Auto hide empty tracks (ex.: ones without timing events in the current viewport).\nThis option is persistent to the UnrealInsightsSettings.ini file.",
-		EUserInterfaceActionType::ToggleButton,
-		FInputChord(EKeys::V));
-
-	UI_COMMAND(PanningOnScreenEdges,
-		"Allow Panning on Screen Edges",
-		"If enabled, the panning is allowed to continue when the mouse cursor reaches the edges of the screen.\nThis option is persistent to the UnrealInsightsSettings.ini file.",
-		EUserInterfaceActionType::ToggleButton,
-		FInputChord());
-
-	UI_COMMAND(ToggleSmoothZooming,
-		"Smooth Zooming",
-		"If enabled, the zooming will be animated (smooth linear interpolation).\nThis option is persistent to the UnrealInsightsSettings.ini file.",
-		EUserInterfaceActionType::ToggleButton,
-		FInputChord());
-
-	UI_COMMAND(ToggleCompactMode,
-		"Compact Mode",
-		"Toggle compact mode for supporting tracks.\n(ex.: the timing tracks will be displayed with reduced height)",
-		EUserInterfaceActionType::ToggleButton,
-		FInputChord(EKeys::C));
-
-	UI_COMMAND(ShowMainGraphTrack,
-		"Graph Track",
-		"Shows/hides the main Graph track.",
-		EUserInterfaceActionType::ToggleButton,
-		FInputChord(EKeys::G));
-
-	UI_COMMAND(QuickFind,
-		"Quick Find...",
-		"Quick find or filter events in the timing view.",
-		EUserInterfaceActionType::Button,
-		FInputChord(EModifierKey::Control, EKeys::F));
+	// The parent context must be registered before the first command of this context.
+	FBaseTimingViewCommands::Register();
 
 	UI_COMMAND(GoToFrame,
 		"Go to Frame...",
 		"Navigate the timing view to a specific game or render frame by number.",
 		EUserInterfaceActionType::Button,
 		FInputChord(EModifierKey::Control, EKeys::G));
-
-	UI_COMMAND(GoToTime,
-		"Go to Time...",
-		"Navigate the timing view to a specific timestamp.",
-		EUserInterfaceActionType::Button,
-		FInputChord(EModifierKey::Control, EKeys::T));
 
 	UI_COMMAND(TrimAndSaveAs,
 		"Trim and Save As...",

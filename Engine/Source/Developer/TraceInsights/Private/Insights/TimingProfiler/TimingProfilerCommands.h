@@ -66,29 +66,8 @@ public:
 	virtual void RegisterCommands() override;
 
 public:
-	/** Toggles visibility of empty tracks. */
-	TSharedPtr<FUICommandInfo> AutoHideEmptyTracks;
-
-	/** Toggles "panning on screen edges". */
-	TSharedPtr<FUICommandInfo> PanningOnScreenEdges;
-
-	/** Toggles "smooth zooming". */
-	TSharedPtr<FUICommandInfo> ToggleSmoothZooming;
-
-	/** Toggles 'compact mode' for timing tracks. */
-	TSharedPtr<FUICommandInfo> ToggleCompactMode;
-
-	/** Toggles visibility for Main Graph track. */
-	TSharedPtr<FUICommandInfo> ShowMainGraphTrack;
-
-	/** Opens the Quick Find widget. */
-	TSharedPtr<FUICommandInfo> QuickFind;
-
 	/** Opens the Go to Frame dialog to navigate to a specific game or render frame. */
 	TSharedPtr<FUICommandInfo> GoToFrame;
-
-	/** Opens the Go to Time dialog to navigate to a specific timestamp. */
-	TSharedPtr<FUICommandInfo> GoToTime;
 
 	/** Trim the current trace using the selected time range and save it as new trace file. */
 	TSharedPtr<FUICommandInfo> TrimAndSaveAs;
