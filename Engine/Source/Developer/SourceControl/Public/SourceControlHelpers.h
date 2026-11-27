@@ -1336,6 +1336,7 @@ public:
 	 * Raises when the branch is empty.
 	 * Raises when source control is unavailable.
 	 * Raises when the repository does not exist.
+	 * Raises, without merging, when the preview finds no changes to merge.
 	 * Raises, without merging, when a loaded package the merge changes has unsaved changes: save or revert it first.
 	 * Raises when the provider fails an operation; the error has its reason.
 	 *

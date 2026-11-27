@@ -4189,6 +4189,11 @@ TArray<FString> USourceControlHelpers::MergeBranch(const FString& Branch, const 
 		return {};
 	}
 	const TArray<FString>& AffectedFiles = PreviewOp->GetAffectedFiles();
+	if (AffectedFiles.IsEmpty())
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("no changes to merge"), PreviewOp));
+		return {};
+	}
 
 	const TValueOrError<TArray<FString>, FString> DirtyPackagesOrError = ToDirtyPackageNames(AffectedFiles);
 	if (DirtyPackagesOrError.HasError())
