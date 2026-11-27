@@ -3427,70 +3427,71 @@ const FNameEntry* FName::ResolveEntryRecursive(FNameEntryId LookupId)
 }
 
 
-FName::FName(const WIDECHAR* Name)
+// String constructors are kept out of line on purpose to save program size. The hashing and pool lookup dominate their cost anyway.
+FORCENOINLINE FName::FName(const WIDECHAR* Name)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FNAME_Add))
 {}
 
-FName::FName(const ANSICHAR* Name)
+FORCENOINLINE FName::FName(const ANSICHAR* Name)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FNAME_Add))
 {}
 
-FName::FName(const UTF8CHAR* Name)
+FORCENOINLINE FName::FName(const UTF8CHAR* Name)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FNAME_Add))
 {}
 
-FName::FName(const WIDECHAR* Name, EFindName FindType)
+FORCENOINLINE FName::FName(const WIDECHAR* Name, EFindName FindType)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FindType))
 {}
 
-FName::FName(const ANSICHAR* Name, EFindName FindType)
+FORCENOINLINE FName::FName(const ANSICHAR* Name, EFindName FindType)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FindType))
 {}
 
-FName::FName(const UTF8CHAR* Name, EFindName FindType)
+FORCENOINLINE FName::FName(const UTF8CHAR* Name, EFindName FindType)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FindType))
 {}
 
-FName::FName(int32 Len, const WIDECHAR* Name, EFindName FindType)
+FORCENOINLINE FName::FName(int32 Len, const WIDECHAR* Name, EFindName FindType)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FindType))
 {}
 
-FName::FName(int32 Len, const ANSICHAR* Name, EFindName FindType)
+FORCENOINLINE FName::FName(int32 Len, const ANSICHAR* Name, EFindName FindType)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FindType))
 {}
 
-FName::FName(int32 Len, const UTF8CHAR* Name, EFindName FindType)
+FORCENOINLINE FName::FName(int32 Len, const UTF8CHAR* Name, EFindName FindType)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FindType))
 {}
 
-FName::FName(const WIDECHAR* Name, int32 InInternalNumber)
+FORCENOINLINE FName::FName(const WIDECHAR* Name, int32 InInternalNumber)
 	: FName(FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
-FName::FName(const ANSICHAR* Name, int32 InInternalNumber)
+FORCENOINLINE FName::FName(const ANSICHAR* Name, int32 InInternalNumber)
 	: FName(FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
-FName::FName(const UTF8CHAR* Name, int32 InInternalNumber)
+FORCENOINLINE FName::FName(const UTF8CHAR* Name, int32 InInternalNumber)
 	: FName(FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
-FName::FName(int32 Len, const WIDECHAR* Name, int32 InInternalNumber)
+FORCENOINLINE FName::FName(int32 Len, const WIDECHAR* Name, int32 InInternalNumber)
 	: FName(InInternalNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InInternalNumber)
 		: FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FNAME_Add))
 {}
 
-FName::FName(int32 Len, const ANSICHAR* Name, int32 InInternalNumber)
+FORCENOINLINE FName::FName(int32 Len, const ANSICHAR* Name, int32 InInternalNumber)
 	: FName(InInternalNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InInternalNumber)
 		: FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FNAME_Add))
 {}
 
-FName::FName(int32 Len, const UTF8CHAR* Name, int32 InInternalNumber)
+FORCENOINLINE FName::FName(int32 Len, const UTF8CHAR* Name, int32 InInternalNumber)
 	: FName(InInternalNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InInternalNumber)
 		: FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FNAME_Add))
 {}
 
-FName::FName(const TCHAR* Name, int32 InInternalNumber, bool bSplitName)
+FORCENOINLINE FName::FName(const TCHAR* Name, int32 InInternalNumber, bool bSplitName)
 	: FName(InInternalNumber == NAME_NO_NUMBER_INTERNAL && bSplitName
 		? FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FNAME_Add)
 		: FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
