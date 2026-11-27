@@ -50,6 +50,7 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/InsightsCoreStyle.h"
+#include "InsightsCore/Common/Log.h"
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Common/TimeUtils.h"
@@ -131,7 +132,7 @@ public:
 		const double Duration = Stopwatch.GetAccumulatedTime();
 		if (Duration > MinDuration)
 		{
-			UE_LOGF(LogTimingProfiler, Log, "%ls took %.3f seconds.", Name, Duration);
+			UE_LOGF(LogInsights, Log, "%ls took %.3f seconds.", Name, Duration);
 		}
 	}
 
@@ -2029,7 +2030,7 @@ void STimingView::AddTrack(TSharedPtr<FBaseTimingTrack> Track, ETimingTrackLocat
 	if (TrackList.Num() >= MaxNumTracks)
 	{
 		using namespace UE::Insights::TimingProfiler;
-		UE_LOGF(LogTimingProfiler, Warning, "Too many tracks already created (%d tracks)! Ignoring %ls track : %ls (\"%ls\")",
+		UE_LOGF(LogInsights, Warning, "Too many tracks already created (%d tracks)! Ignoring %ls track : %ls (\"%ls\")",
 			TrackList.Num(),
 			LocationName,
 			*Track->GetTypeName().ToString(),
@@ -4307,7 +4308,7 @@ void STimingView::UpdateHoveredTimingEvent(float InMousePosX, float InMousePosY)
 		const double DT = Stopwatch.GetAccumulatedTime();
 		if (DT > 0.001)
 		{
-			UE_LOGF(LogTimingProfiler, Log, "HoveredTrack [%g, %g] GetEvent: %.1f ms", InMousePosX, InMousePosY, DT * 1000.0);
+			UE_LOGF(LogInsights, Log, "HoveredTrack [%g, %g] GetEvent: %.1f ms", InMousePosX, InMousePosY, DT * 1000.0);
 		}
 	}
 
@@ -4336,7 +4337,7 @@ void STimingView::UpdateHoveredTimingEvent(float InMousePosX, float InMousePosY)
 			const double T3 = Stopwatch.GetAccumulatedTime();
 			if (T3 > 0.001)
 			{
-				UE_LOGF(LogTimingProfiler, Log, "HoveredTrack [%g, %g] Tooltip: %.1f ms (%.1f + %.1f + %.1f)",
+				UE_LOGF(LogInsights, Log, "HoveredTrack [%g, %g] Tooltip: %.1f ms (%.1f + %.1f + %.1f)",
 					InMousePosX, InMousePosY, T3 * 1000.0, T1 * 1000.0, (T2 - T1) * 1000.0, (T3 - T2) * 1000.0);
 			}
 		}
