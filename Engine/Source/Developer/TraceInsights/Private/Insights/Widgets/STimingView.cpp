@@ -49,6 +49,7 @@
 #include "TraceServices/TraceTrimmer.h"
 
 // TraceInsightsCore
+#include "InsightsCore/Common/InsightsCoreStyle.h"
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Common/TimeUtils.h"
@@ -158,7 +159,7 @@ STimingView::STimingView()
 	, TimeRulerTrack(MakeShared<FTimeRulerTrack>())
 	, DefaultTimeMarker(MakeShared<FTimeMarker>())
 	, MarkersTrack(MakeShared<FMarkersTimingTrack>())
-	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
+	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
 	, MainFont(FAppStyle::Get().GetFontStyle("SmallFont"))
 {
 	DefaultTimeMarker->SetName(TEXT(""));
@@ -277,7 +278,7 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 	GraphTrack->SetName(TEXT("Main Graph"));
 
 	FSlimHorizontalToolBarBuilder LeftToolbar(nullptr, FMultiBoxCustomization::None);
-	LeftToolbar.SetStyle(&FInsightsStyle::Get(), "SecondaryToolbar");
+	LeftToolbar.SetStyle(&FInsightsCoreStyle::Get(), "SecondaryToolbar");
 
 	LeftToolbar.BeginSection("Menus");
 	LeftToolbar.AddComboButton(
@@ -285,13 +286,13 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 		FOnGetContent::CreateSP(this, &STimingView::MakeAllTracksMenu),
 		LOCTEXT("AllTracksMenu", "All Tracks"),
 		LOCTEXT("AllTracksMenuToolTip", "The list of all available tracks"),
-		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.AllTracksMenu.ToolBar"));
+		FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.AllTracksMenu.ToolBar"));
 	LeftToolbar.AddComboButton(
 		FUIAction(),
 		FOnGetContent::CreateSP(this, &STimingView::MakeCpuGpuTracksFilterMenu),
 		LOCTEXT("CpuGpuTracksMenu", "CPU/GPU"),
 		LOCTEXT("CpuGpuTracksMenuToolTip", "The CPU/GPU timing tracks"),
-		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CpuGpuTracksMenu.ToolBar"));
+		FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.CpuGpuTracksMenu.ToolBar"));
 
 	if (!bIsSimplifiedMode)
 	{
@@ -300,13 +301,13 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 			FOnGetContent::CreateSP(this, &STimingView::MakeOtherTracksFilterMenu),
 			LOCTEXT("OtherTracksMenu", "Other"),
 			LOCTEXT("OtherTracksMenuToolTip", "Other type of tracks"),
-			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.OtherTracksMenu.ToolBar"));
+			FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.OtherTracksMenu.ToolBar"));
 		LeftToolbar.AddComboButton(
 			FUIAction(),
 			FOnGetContent::CreateSP(this, &STimingView::MakePluginTracksFilterMenu),
 			LOCTEXT("PluginTracksMenu", "Plugins"),
 			LOCTEXT("PluginTracksMenuToolTip", "Tracks added by plugins"),
-			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PluginTracksMenu.ToolBar"));
+			FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.PluginTracksMenu.ToolBar"));
 	}
 
 	LeftToolbar.AddComboButton(
@@ -314,13 +315,13 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 		FOnGetContent::CreateSP(this, &STimingView::MakeViewModeMenu),
 		LOCTEXT("ViewModeMenu", "View Mode"),
 		LOCTEXT("ViewModeMenuToolTip", "Various options for the Timing view"),
-		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ViewModeMenu.ToolBar"));
+		FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.ViewModeMenu.ToolBar"));
 	LeftToolbar.EndSection();
 
 	//////////////////////////////////////////////////
 
 	FSlimHorizontalToolBarBuilder RightToolbar(nullptr, FMultiBoxCustomization::None);
-	RightToolbar.SetStyle(&FInsightsStyle::Get(), "SecondaryToolbar2");
+	RightToolbar.SetStyle(&FInsightsCoreStyle::Get(), "SecondaryToolbar2");
 
 	FUIAction AutoScrollToggleButtonAction;
 	AutoScrollToggleButtonAction.GetActionCheckState.BindLambda([this]
@@ -339,7 +340,7 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 		NAME_None,
 		TAttribute<FText>(),
 		LOCTEXT("AutoScrollToolTip", "Auto-Scroll"),
-		FSlateIcon(FInsightsStyle::GetStyleSetName(),"Icons.AutoScroll"),
+		FSlateIcon(FInsightsCoreStyle::GetStyleSetName(),"Icons.AutoScroll"),
 		EUserInterfaceActionType::ToggleButton);
 	RightToolbar.AddComboButton(
 		FUIAction(),
@@ -438,7 +439,7 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 		FCanSpawnTab::CreateSP(this, &STimingView::CanSpawnQuickFindTab))
 		.SetDisplayName(LOCTEXT("QuickFindTabTitle", "Quick Find"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Find"));
+		.SetIcon(FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.Find"));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3192,7 +3193,7 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			FName("QuickFind"),
 			TAttribute<FText>(),
 			TAttribute<FText>(),
-			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Find"));
+			FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.Find"));
 
 		MenuBuilder.AddMenuEntry(Commands.GoToFrame,
 			FName("GoToFrame"),
@@ -3204,7 +3205,7 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			FName("GoToTime"),
 			TAttribute<FText>(),
 			TAttribute<FText>(),
-			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimersView"));
+			FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.TimersView"));
 
 		TSharedPtr<SLogView> LogView = GetLogView();
 		const double MousePosTime = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
@@ -3238,7 +3239,7 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("ContextMenu_SelectEventTimeRange", "Select Time Range of Event"),
 				FText(),
-				FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.SelectEventRange"),
+				FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.SelectEventRange"),
 				FUIAction(FExecuteAction::CreateLambda([this, RangeStart, RangeDuration]()
 					{
 						SelectTimeInterval(RangeStart, RangeDuration);

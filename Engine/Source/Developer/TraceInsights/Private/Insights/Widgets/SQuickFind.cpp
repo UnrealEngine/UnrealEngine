@@ -14,11 +14,11 @@
 #include "Widgets/Views/STableViewBase.h"
 
 // TraceInsightsCore
+#include "InsightsCore/Common/InsightsCoreStyle.h"
 #include "InsightsCore/Filter/ViewModels/FilterConfigurator.h"
 #include "InsightsCore/Filter/Widgets/SFilterConfigurator.h"
 
 // TraceInsights
-#include "Insights/InsightsStyle.h"
 #include "Insights/ViewModels/QuickFind.h"
 
 #define LOCTEXT_NAMESPACE "SQuickFind"
@@ -85,7 +85,7 @@ void SQuickFind::Construct(const FArguments& InArgs, TSharedPtr<FQuickFind> InQu
 				.Content()
 				[
 					SNew(SImage)
-					.Image(FInsightsStyle::Get().GetBrush("Icons.FindFirst.ToolBar"))
+					.Image(FInsightsCoreStyle::Get().GetBrush("Icons.FindFirst.ToolBar"))
 				]
 			]
 
@@ -102,7 +102,7 @@ void SQuickFind::Construct(const FArguments& InArgs, TSharedPtr<FQuickFind> InQu
 				.Content()
 				[
 					SNew(SImage)
-					.Image(FInsightsStyle::Get().GetBrush("Icons.FindPrevious.ToolBar"))
+					.Image(FInsightsCoreStyle::Get().GetBrush("Icons.FindPrevious.ToolBar"))
 				]
 			]
 
@@ -119,7 +119,7 @@ void SQuickFind::Construct(const FArguments& InArgs, TSharedPtr<FQuickFind> InQu
 				.Content()
 				[
 					SNew(SImage)
-					.Image(FInsightsStyle::Get().GetBrush("Icons.FindNext.ToolBar"))
+					.Image(FInsightsCoreStyle::Get().GetBrush("Icons.FindNext.ToolBar"))
 				]
 			]
 
@@ -136,7 +136,7 @@ void SQuickFind::Construct(const FArguments& InArgs, TSharedPtr<FQuickFind> InQu
 				.Content()
 				[
 					SNew(SImage)
-					.Image(FInsightsStyle::Get().GetBrush("Icons.FindLast.ToolBar"))
+					.Image(FInsightsCoreStyle::Get().GetBrush("Icons.FindLast.ToolBar"))
 				]
 			]
 
@@ -153,7 +153,7 @@ void SQuickFind::Construct(const FArguments& InArgs, TSharedPtr<FQuickFind> InQu
 				.Content()
 				[
 					SNew(SImage)
-					.Image(FInsightsStyle::Get().GetBrush("Icons.FindMaxInstance.ToolBar"))
+					.Image(FInsightsCoreStyle::Get().GetBrush("Icons.FindMaxInstance.ToolBar"))
 				]
 			]
 
@@ -170,7 +170,7 @@ void SQuickFind::Construct(const FArguments& InArgs, TSharedPtr<FQuickFind> InQu
 				.Content()
 				[
 					SNew(SImage)
-					.Image(FInsightsStyle::Get().GetBrush("Icons.FindMinInstance.ToolBar"))
+					.Image(FInsightsCoreStyle::Get().GetBrush("Icons.FindMinInstance.ToolBar"))
 				]
 			]
 
@@ -187,7 +187,7 @@ void SQuickFind::Construct(const FArguments& InArgs, TSharedPtr<FQuickFind> InQu
 				.Content()
 				[
 					SNew(SImage)
-					.Image(FInsightsStyle::Get().GetBrush("Icons.HighlightEvents.ToolBar"))
+					.Image(FInsightsCoreStyle::Get().GetBrush("Icons.HighlightEvents.ToolBar"))
 				]
 			]
 
@@ -204,7 +204,7 @@ void SQuickFind::Construct(const FArguments& InArgs, TSharedPtr<FQuickFind> InQu
 				.Content()
 				[
 					SNew(SImage)
-					.Image(FInsightsStyle::Get().GetBrush("Icons.ResetHighlight.ToolBar"))
+					.Image(FInsightsCoreStyle::Get().GetBrush("Icons.ResetHighlight.ToolBar"))
 				]
 			]
 		]

@@ -159,9 +159,6 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.ThreadsView", new IMAGE_BRUSH_SVG("Threads", Icon16x16));
 	Set("Icons.ThreadsView.ToolBar", new IMAGE_BRUSH_SVG("Threads_20", Icon20x20));
 
-	Set("Icons.TimersView", new IMAGE_BRUSH_SVG("Timer", Icon16x16));
-	Set("Icons.TimersView.ToolBar", new IMAGE_BRUSH_SVG("Timer_20", Icon20x20));
-
 	Set("Icons.CountersView", new IMAGE_BRUSH_SVG("Counter", Icon16x16));
 	Set("Icons.CountersView.ToolBar", new IMAGE_BRUSH_SVG("Counter_20", Icon20x20));
 
@@ -187,15 +184,6 @@ void FInsightsStyle::FStyle::Initialize()
 	//////////////////////////////////////////////////
 	// Timing View
 
-	Set("Icons.AllTracksMenu.ToolBar", new IMAGE_BRUSH_SVG("AllTracks_20", Icon20x20));
-	Set("Icons.CpuGpuTracksMenu.ToolBar", new IMAGE_BRUSH_SVG("CpuGpuTracks_20", Icon20x20));
-	Set("Icons.OtherTracksMenu.ToolBar", new IMAGE_BRUSH_SVG("SpecialTracks_20", Icon20x20));
-	Set("Icons.PluginTracksMenu.ToolBar", new IMAGE_BRUSH_SVG("PluginTracks_20", Icon20x20));
-	Set("Icons.ViewModeMenu.ToolBar", new IMAGE_BRUSH_SVG("ViewMode_20", Icon20x20));
-
-	Set("Icons.HighlightEvents.ToolBar", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Visualizer", Icon20x20));
-	Set("Icons.ResetHighlight.ToolBar", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Reject", Icon20x20));
-
 	Set("Icons.TimeMarker", new IMAGE_BRUSH_SVG("TimeMarker", Icon16x16));
 
 	Set("Icons.Annotation", new IMAGE_BRUSH_SVG("Annotation", Icon16x16));
@@ -204,13 +192,9 @@ void FInsightsStyle::FStyle::Initialize()
 	//////////////////////////////////////////////////
 
 	Set("Icons.FindFirst", new IMAGE_BRUSH_SVG("ControlsFirst", Icon16x16));
-	Set("Icons.FindFirst.ToolBar", new IMAGE_BRUSH_SVG("ControlsFirst", Icon20x20));
 	Set("Icons.FindPrevious", new IMAGE_BRUSH_SVG("ControlsPrevious", Icon16x16));
-	Set("Icons.FindPrevious.ToolBar", new IMAGE_BRUSH_SVG("ControlsPrevious", Icon20x20));
 	Set("Icons.FindNext", new IMAGE_BRUSH_SVG("ControlsNext", Icon16x16));
-	Set("Icons.FindNext.ToolBar", new IMAGE_BRUSH_SVG("ControlsNext", Icon20x20));
 	Set("Icons.FindLast", new IMAGE_BRUSH_SVG("ControlsLast", Icon16x16));
-	Set("Icons.FindLast.ToolBar", new IMAGE_BRUSH_SVG("ControlsLast", Icon20x20));
 
 	//////////////////////////////////////////////////
 
@@ -306,8 +290,6 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.AddGraphSeries", new CORE_IMAGE_BRUSH_SVG("Starship/Common/plus", Icon16x16));
 	Set("Icons.RemoveGraphSeries", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close", Icon16x16));
 
-	Set("Icons.AutoScroll", new IMAGE_BRUSH_SVG("AutoScrollRight_20", Icon16x16));
-
 	Set("Icons.ZeroCountFilter", new IMAGE_BRUSH_SVG("ZeroCountFilter", Icon16x16));
 
 	Set("Icons.Function", new IMAGE_BRUSH_SVG("Function", Icon16x16));
@@ -315,13 +297,9 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.Pinned", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Pinned", Icon16x16));
 	Set("Icons.Unpinned", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Unpinned", Icon16x16));
 
-	Set("Icons.SelectEventRange", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/SelectInViewport", Icon16x16));
-
 	Set("Icons.FindInstance", new CORE_IMAGE_BRUSH_SVG("Starship/Common/search", Icon16x16));
 	Set("Icons.FindMinInstance", new IMAGE_BRUSH_SVG("SizeSmall", Icon16x16));
-	Set("Icons.FindMinInstance.ToolBar", new IMAGE_BRUSH_SVG("SizeSmall_20", Icon20x20));
 	Set("Icons.FindMaxInstance", new IMAGE_BRUSH_SVG("SizeLarge", Icon16x16));
-	Set("Icons.FindMaxInstance.ToolBar", new IMAGE_BRUSH_SVG("SizeLarge_20", Icon20x20));
 
 	//////////////////////////////////////////////////
 	// Icons for tree/table items
