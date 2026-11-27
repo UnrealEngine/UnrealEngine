@@ -3,10 +3,12 @@
 #pragma once
 
 #include "DataStorage/Handles.h"
+#include "Templates/Function.h"
 
 namespace verse
 {
 	class entity;
+	class transform_component;
 }
 
 namespace UE::InteractiveVisualizers::Entity
@@ -21,4 +23,10 @@ namespace UE::InteractiveVisualizers::Entity
 	/** Requests a new look at the transform Entity uses, on the next tick. Game thread only. */
 	void MarkDefaultComponentIconDirty(const verse::entity* Entity);
 	void MarkDefaultComponentIconDirtyForRow(UE::Editor::DataStorage::RowHandle EntityRow);
+
+	/** Visits Transform's entity, then the descendants using Transform, until Visitor returns false. */
+	void ForEachEntitySharingTransform(const verse::transform_component& Transform, TFunctionRef<bool(const verse::entity&)> Visitor);
+
+	/** The first entity sharing Transform that is visible in the editor: what a click on its default icon selects. */
+	const verse::entity* FindVisibleEntitySharingTransform(const verse::transform_component& Transform);
 } // namespace UE::InteractiveVisualizers::Entity

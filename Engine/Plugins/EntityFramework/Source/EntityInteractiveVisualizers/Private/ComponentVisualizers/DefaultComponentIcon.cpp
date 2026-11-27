@@ -10,6 +10,7 @@
 #include "Containers/Ticker.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/Engine.h"
@@ -40,6 +41,7 @@ namespace DefaultComponentIconLocals
 		FComponentIconVisualizerParams Params;
 		Params.IconPath = FSoftObjectPath(TEXT("/Engine/EditorResources/S_Actor.S_Actor"));
 		Params.bUseEntityIconsShowFlag = true;
+		Params.bStandsForSharedTransform = true;
 
 		if (UTexture2D* Sprite = Cast<UTexture2D>(Params.IconPath.TryLoad()))
 		{
@@ -74,6 +76,43 @@ namespace DefaultComponentIconLocals
 		return bHasVisiblePrimitive;
 	}
 
+	bool IsRowVisibleInEditor(const ICoreProvider& DataStorage, RowHandle Row)
+	{
+		const FVisibleInEditorColumn* Visibility = DataStorage.IsRowAvailable(Row) ? DataStorage.GetColumn<FVisibleInEditorColumn>(Row) : nullptr;
+		return Visibility == nullptr || Visibility->bIsVisibleInEditor;
+	}
+
+	// The selection highlight of a transform's icon depends on which entities share it.
+	void MarkSelectionDirty(ICoreProvider& DataStorage, RowHandle TransformRow)
+	{
+		if (DataStorage.IsRowAvailable(TransformRow))
+		{
+			DataStorage.AddColumn<FEntityComponentVisualizerReconcileTag>(TransformRow);
+		}
+	}
+
+	bool VisitEntitiesSharingTransform(const verse::transform_component& Transform, const verse::entity& Entity,
+		TFunctionRef<bool(const verse::entity&)> Visitor)
+	{
+		if (!Visitor(Entity))
+		{
+			return false;
+		}
+
+		bool bContinue = true;
+		FForEachEntityHelper::ForEachEntity(TNotNull<const verse::entity*>(&Entity),
+			[&Transform, &Visitor, &bContinue](TNotNull<const verse::entity*> Child)
+			{
+				// A child with a transform component of its own does not share this one.
+				if (UE::SceneGraphAPI::GetRelevantTransformComponent(Child) == &Transform)
+				{
+					bContinue = VisitEntitiesSharingTransform(Transform, *Child, Visitor);
+				}
+				return bContinue;
+			});
+		return bContinue;
+	}
+
 	template <typename KeyType, typename ValueType>
 	void RemoveStaleKeys(TMap<TObjectKey<KeyType>, ValueType>& Map)
 	{
@@ -102,11 +141,11 @@ namespace DefaultComponentIconLocals
 		bool Tick(float DeltaTime);
 
 		void ResolveNewBridgeActors();
-		void GatherTransformRows(const ICompatibilityProvider& Compatibility, const verse::entity& Entity, TSet<RowHandle>& OutTransformRows);
+		void GatherTransformRows(ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility,
+			const verse::entity& Entity, TSet<RowHandle>& OutTransformRows);
 		void ReconcileTransformRow(ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility, RowHandle TransformRow) const;
 
-		bool HasEditorVisual(const ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility,
-			const verse::transform_component& Transform, const verse::entity& Entity) const;
+		bool HasEditorVisual(const ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility, const verse::entity& Entity) const;
 		bool HasVisibleBridgeActor(const verse::entity& Entity) const;
 
 		TSet<TWeakObjectPtr<const verse::entity>> DirtyEntities;
@@ -277,6 +316,7 @@ namespace DefaultComponentIconLocals
 				if (It.Value() != InvalidRowHandle)
 				{
 					TransformRows.Add(It.Value());
+					MarkSelectionDirty(*DataStorage, It.Value());
 				}
 				It.RemoveCurrent();
 			}
@@ -286,7 +326,7 @@ namespace DefaultComponentIconLocals
 		{
 			if (const verse::entity* Entity = DirtyEntity.Get())
 			{
-				GatherTransformRows(*Compatibility, *Entity, TransformRows);
+				GatherTransformRows(*DataStorage, *Compatibility, *Entity, TransformRows);
 			}
 		}
 		DirtyEntities.Reset();
@@ -321,8 +361,8 @@ namespace DefaultComponentIconLocals
 		NewBridgeActors.Reset();
 	}
 
-	void FDefaultComponentIconReconciler::GatherTransformRows(
-		const ICompatibilityProvider& Compatibility, const verse::entity& Entity, TSet<RowHandle>& OutTransformRows)
+	void FDefaultComponentIconReconciler::GatherTransformRows(ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility,
+		const verse::entity& Entity, TSet<RowHandle>& OutTransformRows)
 	{
 		// Game worlds get no icon and can spawn entities at a high rate.
 		const UWorld* World = Entity.GetWorld();
@@ -334,18 +374,24 @@ namespace DefaultComponentIconLocals
 		const verse::transform_component* Transform = UE::SceneGraphAPI::GetRelevantTransformComponent(&Entity);
 		const RowHandle TransformRow = Transform ? Compatibility.FindRowWithCompatibleObject(Transform) : InvalidRowHandle;
 		const bool bSharesTransform = Transform != nullptr && Transform->GetEntity() != &Entity;
+		const RowHandle SharedTransformRow = bSharesTransform ? TransformRow : InvalidRowHandle;
 
 		const TObjectKey<verse::entity> EntityKey(&Entity);
-		RowHandle PreviousTransformRow = InvalidRowHandle;
-		if (bSharesTransform)
+		const RowHandle* KnownTransformRow = TransformRowPerSharingEntity.Find(EntityKey);
+		const RowHandle PreviousTransformRow = KnownTransformRow ? *KnownTransformRow : InvalidRowHandle;
+		if (PreviousTransformRow != SharedTransformRow)
 		{
-			RowHandle& SharedTransformRow = TransformRowPerSharingEntity.FindOrAdd(EntityKey, TransformRow);
-			PreviousTransformRow = SharedTransformRow;
-			SharedTransformRow = TransformRow;
-		}
-		else
-		{
-			TransformRowPerSharingEntity.RemoveAndCopyValue(EntityKey, PreviousTransformRow);
+			MarkSelectionDirty(DataStorage, PreviousTransformRow);
+			MarkSelectionDirty(DataStorage, SharedTransformRow);
+
+			if (SharedTransformRow != InvalidRowHandle)
+			{
+				TransformRowPerSharingEntity.Add(EntityKey, SharedTransformRow);
+			}
+			else
+			{
+				TransformRowPerSharingEntity.Remove(EntityKey);
+			}
 		}
 
 		for (const RowHandle Row : { TransformRow, PreviousTransformRow })
@@ -370,11 +416,22 @@ namespace DefaultComponentIconLocals
 		const verse::entity* Entity = Transform ? Transform->GetEntity() : nullptr;
 		UWorld* World = Entity ? Entity->GetWorld() : nullptr;
 
+		bool bHasVisibleEntity = false;
+		bool bHasVisual = false;
+
 		// The topmost simulation and level entities are not shown to the user.
-		const bool bIsDesired = World != nullptr
-			&& !World->IsGameWorld()
-			&& !UE::SceneGraphUtil::IsTopRootEntityInWorld(Entity)
-			&& !HasEditorVisual(DataStorage, Compatibility, *Transform, *Entity);
+		if (World != nullptr && !World->IsGameWorld() && !UE::SceneGraphUtil::IsTopRootEntityInWorld(Entity))
+		{
+			VisitEntitiesSharingTransform(*Transform, *Entity,
+				[this, &DataStorage, &Compatibility, &bHasVisibleEntity, &bHasVisual](const verse::entity& SharingEntity)
+				{
+					bHasVisibleEntity |= IsRowVisibleInEditor(DataStorage, Compatibility.FindRowWithCompatibleObject(&SharingEntity));
+					bHasVisual = HasEditorVisual(DataStorage, Compatibility, SharingEntity);
+					return !bHasVisual;
+				});
+		}
+
+		const bool bIsDesired = bHasVisibleEntity && !bHasVisual;
 		const bool bHasDefaultIcon = DataStorage.HasColumns<FEntityDefaultComponentIconTag>(TransformRow);
 		if (bIsDesired && !bHasDefaultIcon)
 		{
@@ -395,8 +452,8 @@ namespace DefaultComponentIconLocals
 		}
 	}
 
-	bool FDefaultComponentIconReconciler::HasEditorVisual(const ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility,
-		const verse::transform_component& Transform, const verse::entity& Entity) const
+	bool FDefaultComponentIconReconciler::HasEditorVisual(
+		const ICoreProvider& DataStorage, const ICompatibilityProvider& Compatibility, const verse::entity& Entity) const
 	{
 		if (HasVisibleBridgeActor(Entity))
 		{
@@ -407,29 +464,21 @@ namespace DefaultComponentIconLocals
 		FForEachEntityComponentHelper::ForEachComponent(TNotNull<const verse::entity*>(&Entity),
 			[&DataStorage, &Compatibility, &bHasVisual](TNotNull<const verse::component*> Component)
 			{
+				const RowHandle ComponentRow = Compatibility.FindRowWithCompatibleObject(&*Component);
+				if (!IsRowVisibleInEditor(DataStorage, ComponentRow))
+				{
+					return true;
+				}
+
 				// Class level: asking a component for its bounds calls into Verse.
 				bHasVisual = Component->GetClass()->ImplementsInterface(verse::bounded::StaticClass());
 				if (!bHasVisual)
 				{
 					// A provider's icon, as opposed to the default one.
-					const RowHandle ComponentRow = Compatibility.FindRowWithCompatibleObject(&*Component);
 					bHasVisual = DataStorage.IsRowAvailable(ComponentRow)
 						&& DataStorage.HasColumns<FITFPersistentVisualizerColumn>(ComponentRow)
 						&& !DataStorage.HasColumns<FEntityDefaultComponentIconTag>(ComponentRow);
 				}
-				return !bHasVisual;
-			});
-		if (bHasVisual)
-		{
-			return true;
-		}
-
-		FForEachEntityHelper::ForEachEntity(TNotNull<const verse::entity*>(&Entity),
-			[this, &DataStorage, &Compatibility, &Transform, &bHasVisual](TNotNull<const verse::entity*> Child)
-			{
-				// A child with a transform component of its own is reconciled separately.
-				bHasVisual = UE::SceneGraphAPI::GetRelevantTransformComponent(Child) == &Transform
-					&& HasEditorVisual(DataStorage, Compatibility, Transform, *Child);
 				return !bHasVisual;
 			});
 		return bHasVisual;
@@ -441,7 +490,10 @@ namespace DefaultComponentIconLocals
 		return BridgeActors != nullptr && BridgeActors->ContainsByPredicate([](const TWeakObjectPtr<AActor>& BridgeActor)
 			{
 				const AActor* Actor = BridgeActor.Get();
-				return Actor != nullptr && !Actor->IsActorBeingDestroyed() && HasEditorVisiblePrimitive(*Actor);
+				return Actor != nullptr
+					&& !Actor->IsActorBeingDestroyed()
+					&& !Actor->IsTemporarilyHiddenInEditor()
+					&& HasEditorVisiblePrimitive(*Actor);
 			});
 	}
 
@@ -460,6 +512,36 @@ void StartupDefaultComponentIcons()
 void ShutdownDefaultComponentIcons()
 {
 	DefaultComponentIconLocals::GetReconciler().Shutdown();
+}
+
+void ForEachEntitySharingTransform(const verse::transform_component& Transform, TFunctionRef<bool(const verse::entity&)> Visitor)
+{
+	if (const verse::entity* Entity = Transform.GetEntity())
+	{
+		DefaultComponentIconLocals::VisitEntitiesSharingTransform(Transform, *Entity, Visitor);
+	}
+}
+
+const verse::entity* FindVisibleEntitySharingTransform(const verse::transform_component& Transform)
+{
+	using namespace DefaultComponentIconLocals;
+
+	const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	const verse::entity* VisibleEntity = nullptr;
+	if (DataStorage != nullptr && Compatibility != nullptr)
+	{
+		ForEachEntitySharingTransform(Transform,
+			[DataStorage, Compatibility, &VisibleEntity](const verse::entity& SharingEntity)
+			{
+				if (IsRowVisibleInEditor(*DataStorage, Compatibility->FindRowWithCompatibleObject(&SharingEntity)))
+				{
+					VisibleEntity = &SharingEntity;
+				}
+				return VisibleEntity == nullptr;
+			});
+	}
+	return VisibleEntity;
 }
 
 void MarkDefaultComponentIconDirty(const verse::entity* Entity)

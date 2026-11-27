@@ -10,6 +10,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Engine/World.h"
@@ -56,6 +57,14 @@ namespace ComponentVisualizerFactoryLocals
 					Components.Add(Transform);
 					return true;
 				});
+
+			// An entity without a transform component shows through the icon of the one it uses.
+			const verse::transform_component* const UsedTransform = UE::SceneGraphAPI::GetRelevantTransformComponent(SelectedEntity);
+			const RowHandle UsedTransformRow = UsedTransform ? Compatibility->FindRowWithCompatibleObject(UsedTransform) : InvalidRowHandle;
+			if (UsedTransformRow != InvalidRowHandle)
+			{
+				Context.AddColumns<FEntityComponentVisualizerReconcileTag>(UsedTransformRow);
+			}
 		}
 
 		for (verse::component* const Component : Components)
@@ -107,7 +116,29 @@ namespace ComponentVisualizerFactoryLocals
 
 				return true;
 			});
-		return bAncestorSelected;
+		if (bAncestorSelected)
+		{
+			return true;
+		}
+
+		// A transform component's icon also stands for the descendants using it.
+		bool bSharingEntitySelected = false;
+		if (const verse::transform_component* const Transform = Cast<verse::transform_component>(&Component))
+		{
+			ForEachEntitySharingTransform(*Transform,
+				[&bSharingEntitySelected, &IsEntityRowSelected](const verse::entity& SharingEntity)
+				{
+					bSharingEntitySelected = IsEntityRowSelected(&SharingEntity);
+					return !bSharingEntitySelected;
+				});
+		}
+		return bSharingEntitySelected;
+	}
+
+	void MarkDefaultComponentIconDirtyForObject(const UObject* EntityOrComponent)
+	{
+		const verse::component* const Component = Cast<verse::component>(EntityOrComponent);
+		MarkDefaultComponentIconDirty(Component ? Component->GetEntity() : Cast<verse::entity>(EntityOrComponent));
 	}
 
 	// UVisualizerTool matches visualizers to its world via FTypedElementWorldColumn.
@@ -258,12 +289,31 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
 			{
-				const UObject* const Object = ObjectColumn.Object.Get();
-				const verse::component* const Component = Cast<verse::component>(Object);
-				MarkDefaultComponentIconDirty(Component ? Component->GetEntity() : Cast<verse::entity>(Object));
+				MarkDefaultComponentIconDirtyForObject(ObjectColumn.Object.Get());
+
+				// A reparented entity has other ancestors, selected or not.
+				if (Context.HasColumn<FEntityComponentTag>(Row))
+				{
+					Context.AddColumns<FEntityComponentVisualizerReconcileTag>(Row);
+				}
 			})
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
+			.Any<FEntityTag, FEntityComponentTag>()
+		.Compile());
+
+	// Hiding an entity or a component changes what the transform it uses shows.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Mark default component icon dirty on editor visibility change"),
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				MarkDefaultComponentIconDirtyForObject(ObjectColumn.Object.Get());
+			})
+		.Where()
+			.All<FVisibilityChangedTag>()
 			.Any<FEntityTag, FEntityComponentTag>()
 		.Compile());
 

@@ -30,6 +30,9 @@ struct FComponentIconVisualizerParams
 
 	/** Sprites show category hiding the icon, as FSpriteCategoryInfo::Category on an actor sprite. None: no category. */
 	FName SpriteCategory;
+
+	/** The row is a transform component standing for every entity using it: drawn while hidden, and a click selects the first visible one. */
+	bool bStandsForSharedTransform = false;
 };
 
 /** Makes a visualizer drawing an editor sprite-like icon at the component's entity. Clicking it selects the entity. */

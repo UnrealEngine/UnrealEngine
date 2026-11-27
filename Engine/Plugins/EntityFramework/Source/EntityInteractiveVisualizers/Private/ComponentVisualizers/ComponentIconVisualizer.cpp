@@ -4,6 +4,7 @@
 
 #include "Component.h"
 #include "ComponentVisualizers/ComponentVisualizerFactory.h"
+#include "ComponentVisualizers/DefaultComponentIcon.h"
 #include "Components/BillboardComponent.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
@@ -30,16 +31,26 @@ struct HEntityComponentIconHitProxy : public HHitProxy
 {
 	DECLARE_HIT_PROXY();
 
-	explicit HEntityComponentIconHitProxy(const verse::component& InComponent)
+	HEntityComponentIconHitProxy(const verse::component& InComponent, bool bInStandsForSharedTransform)
 		: HHitProxy(HPP_World)
 		, Component(&InComponent)
+		, bStandsForSharedTransform(bInStandsForSharedTransform)
 	{
 	}
 
 	virtual FTypedElementHandle GetElementHandle() const override
 	{
 		const verse::component* ResolvedComponent = Component.Get();
-		const verse::entity* Entity = ResolvedComponent ? ResolvedComponent->GetEntity() : nullptr;
+		const verse::transform_component* SharedTransform = bStandsForSharedTransform ? Cast<verse::transform_component>(ResolvedComponent) : nullptr;
+		const verse::entity* Entity = nullptr;
+		if (SharedTransform != nullptr)
+		{
+			Entity = UE::InteractiveVisualizers::Entity::FindVisibleEntitySharingTransform(*SharedTransform);
+		}
+		else if (ResolvedComponent != nullptr)
+		{
+			Entity = ResolvedComponent->GetEntity();
+		}
 		return Entity ? UE::EntityTypedElementSupport::GetEntitySelectionElement(Entity) : FTypedElementHandle();
 	}
 
@@ -49,6 +60,7 @@ struct HEntityComponentIconHitProxy : public HHitProxy
 	}
 
 	TWeakObjectPtr<const verse::component> Component;
+	bool bStandsForSharedTransform = false;
 };
 
 IMPLEMENT_HIT_PROXY(HEntityComponentIconHitProxy, HHitProxy);
@@ -146,6 +158,7 @@ public:
 		, WorldSize(Params.WorldSize)
 		, bUseEntityIconsShowFlag(Params.bUseEntityIconsShowFlag)
 		, SpriteCategoryIndex(GEngine->GetSpriteCategoryIndex(Params.SpriteCategory))
+		, bStandsForSharedTransform(Params.bStandsForSharedTransform)
 	{
 		ensureMsgf(Icon.IsValid(), TEXT("Component icon '%s' is not a loadable UTexture2D."), *Params.IconPath.ToString());
 	}
@@ -232,6 +245,7 @@ private:
 	const float WorldSize;
 	const bool bUseEntityIconsShowFlag;
 	const int32 SpriteCategoryIndex;
+	const bool bStandsForSharedTransform;
 
 	bool bIsHovered = false;
 
@@ -288,7 +302,8 @@ void FComponentIconVisualizer::Render(IToolsContextRenderAPI* RenderAPI) const
 
 	const FTexture* TextureResource = Icon.IsValid() ? Icon->GetResource() : nullptr;
 	const verse::component* Component = UE::InteractiveVisualizers::ResolveObjectFromRow<verse::component>(Row);
-	if (TextureResource == nullptr || Component == nullptr || IsRowHiddenInEditor(Row))
+	// A shared transform's icon is removed once none of its entities is visible.
+	if (TextureResource == nullptr || Component == nullptr || (!bStandsForSharedTransform && IsRowHiddenInEditor(Row)))
 	{
 		return;
 	}
@@ -310,7 +325,7 @@ void FComponentIconVisualizer::Render(IToolsContextRenderAPI* RenderAPI) const
 		DrawColor = MakeHighlightColor(GEngine->GetHoveredMaterialColor());
 	}
 
-	PDI->SetHitProxy(new HEntityComponentIconHitProxy(*Component));
+	PDI->SetHitProxy(new HEntityComponentIconHitProxy(*Component, bStandsForSharedTransform));
 	PDI->DrawSprite(
 		Position,
 		HalfExtents.X,
