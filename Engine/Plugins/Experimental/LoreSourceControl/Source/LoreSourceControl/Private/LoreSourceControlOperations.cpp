@@ -2861,6 +2861,15 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 			bPushSuccessful = true;
 		}
 
+		// Reset the files to the workspace's revision, which leaves the workspace clean.
+		if (bPushSuccessful)
+		{
+			if (!LoreSourceControlAPI::RunFileReset(InContext.RepositoryRoot, TArray<FString>(), InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
+			{
+				// Not fatal.
+			}
+		}
+
 		Branch = LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot);
 	}
 	else
