@@ -46,12 +46,10 @@ namespace UE::NavDrivablePath
 			{
 				const double Seconds = FPlatformTime::Seconds() - StartTime;
 				Stats.PlanTimeMicroseconds = FMath::RoundToInt32(Seconds * MicrosecondsPerSecond);
-				const bool bPlanned = Stats.Stage != ENavDrivablePathPlanStage::None;
-				const int32 TotalSolves = Stats.NumFailedAttemptSolves + (bPlanned ? Stats.NumAttemptSolves() : 0);
 				UE_CLOGF(Seconds > Params.PlanTimeWarningSeconds, LogNavDrivablePath, Warning
 					, "Drivable path plan took %.2f ms (%d solves, %d of them in failed attempts, %d expansions in the last attempt, %d retries)"
 					", above the %.2f ms warning threshold"
-					, Seconds * MillisecondsPerSecond, TotalSolves, Stats.NumFailedAttemptSolves, Stats.NumExpansions, Stats.NumRetries
+					, Seconds * MillisecondsPerSecond, Stats.NumPlanSolves(), Stats.NumFailedAttemptSolves, Stats.NumExpansions, Stats.NumRetries
 					, Params.PlanTimeWarningSeconds * MillisecondsPerSecond);
 			}
 
@@ -137,16 +135,25 @@ namespace UE::NavDrivablePath
 			BandChainRejected,
 		};
 
+		/** Holds the front the sparse and the dense attempt on one free space emptied; unset for an attempt that did not run or proved nothing. */
+		struct FEmptiedFronts
+		{
+			TOptional<FEmptiedFront> Sparse;
+			TOptional<FEmptiedFront> Dense;
+		};
+
 		/**
 		 * Runs one station lattice attempt on QuerySpace, the polygons or the band built from their walls; Polygons is recorded for the lift.
 		 * Records the blocked location and, on success, the arc path and Stage; a failed attempt's solves go to NumFailedAttemptSolves.
-		 * Counts no corner rejection.
+		 * Counts no corner rejection. EarlierEmptiedFront goes to the lattice's Plan; OutEmptiedFront receives the front this search emptied.
 		 */
 		template <typename FreeSpaceType>
 		ELatticeAttemptResult RunLatticeAttempt(const FPolygonFreeSpace& Polygons
 			, const FreeSpaceType& QuerySpace
 			, const FAttemptInput& Input
 			, const ENavDrivablePathPlanStage Stage
+			, const TOptional<FEmptiedFront>& EarlierEmptiedFront
+			, TOptional<FEmptiedFront>& OutEmptiedFront
 			, FPlanResult& OutResult
 			, FPlanDebugGeometry* const OutDebugGeometry)
 		{
@@ -154,7 +161,7 @@ namespace UE::NavDrivablePath
 			TStationLatticePlanner<FreeSpaceType> LatticePlanner(QuerySpace, Input.Params, OutResult.Stats);
 			FJunctionChain Chain;
 			ELatticeAttemptResult Result = ELatticeAttemptResult::NoChain;
-			switch (LatticePlanner.Plan(Input.Route, Input.Start, Input.Goal, Chain))
+			switch (LatticePlanner.Plan(Input.Route, Input.Start, Input.Goal, Chain, EarlierEmptiedFront))
 			{
 			case EStationLatticePlanResult::Planned:
 				Result = ELatticeAttemptResult::Planned;
@@ -169,6 +176,7 @@ namespace UE::NavDrivablePath
 			OutResult.Stats.NumFreeSpacePolys = Polygons.NumPolys();
 			OutResult.FreeSpacePolys = Polygons.GetPolyNodeRefs();
 			OutResult.BlockedLocation = LatticePlanner.GetBlockedLocation();
+			OutEmptiedFront = LatticePlanner.GetEmptiedFront();
 			if (Result == ELatticeAttemptResult::Planned)
 			{
 				OutResult.ArcPath.Primitives.Reset();
@@ -212,6 +220,8 @@ namespace UE::NavDrivablePath
 		/**
 		 * Runs the sparse lattice first when the params ask for one (HasSparseLattice), then the dense lattice when the sparse one found no
 		 * chain; a corner rejection or a rejected band chain ends with the sparse attempt. SparseStage and DenseStage name the two attempts.
+		 * EarlierEmptiedFronts holds the fronts the same two attempts emptied on another free space of this route, each passed to the
+		 * attempt of its own density; OutEmptiedFronts receives the fronts these two attempts emptied.
 		 */
 		template <typename FreeSpaceType>
 		ELatticeAttemptResult RunLatticeAttempts(const FPolygonFreeSpace& Polygons
@@ -219,23 +229,27 @@ namespace UE::NavDrivablePath
 			, const FAttemptInput& Input
 			, const ENavDrivablePathPlanStage SparseStage
 			, const ENavDrivablePathPlanStage DenseStage
+			, const FEmptiedFronts& EarlierEmptiedFronts
+			, FEmptiedFronts& OutEmptiedFronts
 			, FPlanResult& OutResult
 			, FPlanDebugGeometry* const OutDebugGeometry)
 		{
+			OutEmptiedFronts = FEmptiedFronts();
 			if (Input.Params.HasSparseLattice())
 			{
 				const FNavDrivablePathPlanParams SparseParams = Input.Params.GetSparseParams();
 				const FAttemptInput SparseInput{ Input.Route, Input.Start, Input.Goal, SparseParams };
 				++OutResult.Stats.NumSparseAttempts;
-				const ELatticeAttemptResult SparseResult = RunLatticeAttempt(Polygons, QuerySpace, SparseInput, SparseStage, OutResult
-					, OutDebugGeometry);
+				const ELatticeAttemptResult SparseResult = RunLatticeAttempt(Polygons, QuerySpace, SparseInput, SparseStage
+					, EarlierEmptiedFronts.Sparse, OutEmptiedFronts.Sparse, OutResult, OutDebugGeometry);
 				if (SparseResult != ELatticeAttemptResult::NoChain)
 				{
 					return SparseResult;
 				}
 			}
 
-			return RunLatticeAttempt(Polygons, QuerySpace, Input, DenseStage, OutResult, OutDebugGeometry);
+			return RunLatticeAttempt(Polygons, QuerySpace, Input, DenseStage, EarlierEmptiedFronts.Dense, OutEmptiedFronts.Dense, OutResult
+				, OutDebugGeometry);
 		}
 
 		/**
@@ -253,17 +267,21 @@ namespace UE::NavDrivablePath
 				, "The band free space could not be built: the polygons kept no walls, the free-space range is zero, or the boundary is degenerate;"
 				" planning on the polygons.");
 			ELatticeAttemptResult BandResult = ELatticeAttemptResult::NoChain;
+			FEmptiedFronts BandEmptiedFronts;
 			if (bBandBuilt)
 			{
 				BandResult = RunLatticeAttempts(Polygons, Band, Input, ENavDrivablePathPlanStage::SparseLatticeOnBand
-					, ENavDrivablePathPlanStage::LatticeOnBand, OutResult, OutDebugGeometry);
+					, ENavDrivablePathPlanStage::LatticeOnBand, FEmptiedFronts(), BandEmptiedFronts, OutResult, OutDebugGeometry);
 			}
 
 			ELatticeAttemptResult PolygonResult = ELatticeAttemptResult::NoChain;
 			if (BandResult != ELatticeAttemptResult::Planned)
 			{
+				// Both free spaces place their stations along the same route, so the front a band attempt emptied leads the polygons' attempt
+				// of the same density: a corridor blocked on both then costs the polygons one front's solves.
+				FEmptiedFronts PolygonEmptiedFronts;
 				PolygonResult = RunLatticeAttempts(Polygons, Polygons, Input, ENavDrivablePathPlanStage::SparseLatticeOnPolygons
-					, ENavDrivablePathPlanStage::LatticeOnPolygons, OutResult, OutDebugGeometry);
+					, ENavDrivablePathPlanStage::LatticeOnPolygons, BandEmptiedFronts, PolygonEmptiedFronts, OutResult, OutDebugGeometry);
 			}
 
 			// The same route corner can fail the check on both free spaces; the corridor counts one rejection.

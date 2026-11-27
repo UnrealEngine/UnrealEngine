@@ -479,6 +479,12 @@ struct FNavDrivablePathPlanStats
 		return NumSolves + NumShortcutSolves + NumRefineSolves;
 	}
 
+	/** Returns the solves of the whole plan: NumFailedAttemptSolves, plus NumAttemptSolves() when an attempt found the chain. */
+	int32 NumPlanSolves() const
+	{
+		return NumFailedAttemptSolves + (Stage != ENavDrivablePathPlanStage::None ? NumAttemptSolves() : 0);
+	}
+
 	void ResetAttemptCounters()
 	{
 		PathLength = 0.f;

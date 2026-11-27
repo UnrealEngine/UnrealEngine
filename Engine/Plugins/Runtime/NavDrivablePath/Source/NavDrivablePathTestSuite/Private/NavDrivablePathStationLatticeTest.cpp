@@ -47,6 +47,18 @@ namespace UE::NavDrivablePath::Test
 		/** Edge rules the predecessor test runs the L corridor under. */
 		constexpr int32 LatticeTestNumEdgeRuleVariants = 4;
 
+		/** Allows this much slack in the length checks on the shortcut pass, above the millionth of a unit the pass adds to its cost per word. */
+		constexpr double LatticeTestShortcutSlack = 1e-4;
+
+		/** Holds the solves the budgeted plan leaves the shortcut pass, fewer than the pass spends on either map of its test. */
+		constexpr int32 LatticeTestShortcutSolveBudget = 3;
+
+		/**
+		 * Sets the solve budget of the leading-front check, in runs of the blocked start's forward front: the leading front gets two of
+		 * them and the forward front needs one.
+		 */
+		constexpr int32 LatticeTestLeadBudgetInForwardRuns = 4;
+
 		constexpr double RectangleLength = 10.;
 		// Keeps a length that is a multiple of RectangleLength from adding a zero-length rectangle.
 		constexpr double LengthSlack = 1e-9;
@@ -78,6 +90,7 @@ namespace UE::NavDrivablePath::Test
 			FJunctionChain Chain;
 			TArray<FStation> Stations;
 			TOptional<FVector2D> BlockedLocation;
+			TOptional<FEmptiedFront> EmptiedFront;
 			FNavDrivablePathPlanStats Stats;
 			/** Edges out of the start and into the goal: what a front blocked at its own end solves before it empties. */
 			int32 NumStartEdges = 0;
@@ -88,14 +101,16 @@ namespace UE::NavDrivablePath::Test
 			, const TConstArrayView<FVector2D> Route
 			, const FDirectedLocation2D& Start
 			, const FDirectedLocation2D& Goal
-			, const FNavDrivablePathPlanParams& Params)
+			, const FNavDrivablePathPlanParams& Params
+			, const TOptional<FEmptiedFront>& EarlierEmptiedFront = {})
 		{
 			FLatticeOutcome Outcome;
 			TStationLatticePlanner<FPolygonFreeSpace> Planner(FreeSpace, Params, Outcome.Stats);
-			Outcome.Result = Planner.Plan(Route, Start, Goal, Outcome.Chain);
+			Outcome.Result = Planner.Plan(Route, Start, Goal, Outcome.Chain, EarlierEmptiedFront);
 			Outcome.bPlanned = Outcome.Result == EStationLatticePlanResult::Planned;
 			Outcome.Stations = Planner.GetLattice().GetStations();
 			Outcome.BlockedLocation = Planner.GetBlockedLocation();
+			Outcome.EmptiedFront = Planner.GetEmptiedFront();
 			// A plan rejected before the lattice was reset has no junctions to ask about.
 			if (Planner.GetLattice().GetJunctions().Num() > 0)
 			{
@@ -104,6 +119,74 @@ namespace UE::NavDrivablePath::Test
 			}
 
 			return Outcome;
+		}
+
+		/**
+		 * Returns the length of the shortest chain from the first of Junctions to the last, over every pair in driving order that one word
+		 * inside FreeSpace joins. Junctions holds at least one, and the mesh is flat, where no word is solved again at a larger radius.
+		 */
+		double FindLeastChainLength(const TConstArrayView<FJunction> Junctions, const FPolygonFreeSpace& FreeSpace, const double Radius)
+		{
+			TArray<double> LeastLength;
+			LeastLength.Init(TNumericLimits<double>::Max(), Junctions.Num());
+			LeastLength[0] = 0.;
+			FArcPath Word;
+			for (int32 From = 0; From < Junctions.Num(); ++From)
+			{
+				for (int32 To = From + 1; To < Junctions.Num(); ++To)
+				{
+					const Dubins::FWordSet Words(Junctions[From].Location, Junctions[To].Location, Radius);
+					if (Dubins::FindFirstWordInside(Words, FreeSpace, Word))
+					{
+						LeastLength[To] = FMath::Min(LeastLength[To], LeastLength[From] + Word.GetLength());
+					}
+				}
+			}
+
+			return LeastLength.Last();
+		}
+
+		/**
+		 * Returns true when Shortcut runs over junctions of Chain in the same order, from the first to the last, and each of its words
+		 * joins its two junctions inside Mesh.
+		 */
+		bool IsShortcutOfChain(const FJunctionChain& Shortcut, const FJunctionChain& Chain, const FTestNavMesh& Mesh)
+		{
+			if (Shortcut.Junctions.IsEmpty() || Shortcut.Words.Num() != Shortcut.Junctions.Num() - 1)
+			{
+				return false;
+			}
+
+			int32 NextChainIndex = 0;
+			for (int32 Index = 0; Index < Shortcut.Junctions.Num(); ++Index)
+			{
+				const FDirectedLocation2D& Location = Shortcut.Junctions[Index].Location;
+				while (NextChainIndex < Chain.Junctions.Num()
+					&& !Chain.Junctions[NextChainIndex].Location.Equals(Location, LatticeTestRoundingSlack, LatticeTestRoundingSlack))
+				{
+					++NextChainIndex;
+				}
+
+				// Fails when the chain does not hold the junction after the previous one, or does not start with the first.
+				if (NextChainIndex == Chain.Junctions.Num() || (Index == 0 && NextChainIndex != 0))
+				{
+					return false;
+				}
+
+				++NextChainIndex;
+				if (Index > 0)
+				{
+					const FArcPath& Word = Shortcut.Words[Index - 1];
+					if (!IsContinuous(Word, Shortcut.Junctions[Index - 1].Location, Location)
+						|| !IsPathInsideMesh(Mesh, Word, SampleStepInCells, InsideTolerance))
+					{
+						return false;
+					}
+				}
+			}
+
+			// The last junction matched the chain's last when no chain junction is left.
+			return NextChainIndex == Chain.Junctions.Num();
 		}
 	}
 
@@ -363,6 +446,23 @@ namespace UE::NavDrivablePath::Test
 			AITEST_FALSE("no path turns around at the start with both fronts either", StartBlockedBothFronts.bPlanned);
 			AITEST_TRUE("both fronts spend more than the forward front alone", StartBlockedBothFronts.Stats.NumSolves > StartBlocked.Stats.NumSolves);
 
+			// Checks that the front a search emptied leads the next search over the same stations: the forward front empties again before the
+			// fronts take turns, so the both-fronts settings cost what the forward front alone cost.
+			AITEST_TRUE("the blocked start emptied the forward front before it closed a station"
+				, StartBlocked.EmptiedFront.IsSet() && !StartBlocked.EmptiedFront->bBackward
+				&& StartBlocked.EmptiedFront->FarthestClosedStation == INDEX_NONE);
+			const FLatticeOutcome StartBlockedLedByForward = RunLattice(FreeSpace
+				, Route
+				, FDirectedLocation2D(Route[0], UE_DOUBLE_PI)
+				, FDirectedLocation2D(Route[1], 0.)
+				, BothFronts
+				, StartBlocked.EmptiedFront);
+			AITEST_FALSE("no path turns around at the start with a leading front either", StartBlockedLedByForward.bPlanned);
+			AITEST_EQUAL("the leading front spends what the forward front alone spent"
+				, StartBlockedLedByForward.Stats.NumSolves, StartBlocked.Stats.NumSolves);
+			AITEST_TRUE("the first station is still blocked", StartBlockedLedByForward.BlockedLocation.IsSet()
+				&& StartBlockedLedByForward.BlockedLocation.GetValue().Equals(StartBlocked.BlockedLocation.GetValue(), LatticeTestRoundingSlack));
+
 			// The same corridor with both ends facing forward plans.
 			const FLatticeOutcome Forward = RunLattice(FreeSpace
 				, Route
@@ -372,6 +472,59 @@ namespace UE::NavDrivablePath::Test
 			AITEST_TRUE("the straight drive plans", Forward.bPlanned);
 			AITEST_TRUE("the path is the straight line", FMath::IsNearlyEqual(Forward.Chain.GetLength(), 56., LatticeTestEqualityTolerance));
 			AITEST_FALSE("nothing is blocked on success", Forward.BlockedLocation.IsSet());
+			AITEST_FALSE("a search that found a chain names no emptied front", Forward.EmptiedFront.IsSet());
+
+			// Checks that a hint the opening run already passed changes nothing: the blocked goal's backward front closed no station and
+			// the opening run closes one, so the search spends the same solves and returns the same line.
+			AITEST_TRUE("the blocked goal emptied the backward front before it closed a station"
+				, GoalBlocked.EmptiedFront.IsSet() && GoalBlocked.EmptiedFront->bBackward
+				&& GoalBlocked.EmptiedFront->FarthestClosedStation == INDEX_NONE);
+			const FLatticeOutcome ForwardLedByBackward = RunLattice(FreeSpace
+				, Route
+				, FDirectedLocation2D(Route[0], 0.)
+				, FDirectedLocation2D(Route[1], 0.)
+				, Params
+				, GoalBlocked.EmptiedFront);
+			AITEST_TRUE("the straight drive plans with a hint the opening run passed", ForwardLedByBackward.bPlanned);
+			AITEST_TRUE("the path with that hint is the straight line"
+				, FMath::IsNearlyEqual(ForwardLedByBackward.Chain.GetLength(), 56., LatticeTestEqualityTolerance));
+			AITEST_EQUAL("a hint the opening run passed costs no solve", ForwardLedByBackward.Stats.NumSolves, Forward.Stats.NumSolves);
+
+			// Checks that a backward front that emptied at the first station leads the whole search, since no station is farther: with the
+			// start turned around it walks the corridor back and empties there, where the forward front empties without the hint.
+			FEmptiedFront BackwardFrontEmptiedAtFirstStation;
+			BackwardFrontEmptiedAtFirstStation.bBackward = true;
+			BackwardFrontEmptiedAtFirstStation.FarthestClosedStation = 0;
+			const FLatticeOutcome StartBlockedLedByBackward = RunLattice(FreeSpace
+				, Route
+				, FDirectedLocation2D(Route[0], UE_DOUBLE_PI)
+				, FDirectedLocation2D(Route[1], 0.)
+				, Params
+				, BackwardFrontEmptiedAtFirstStation);
+			AITEST_FALSE("no path turns around at the start with the backward front leading", StartBlockedLedByBackward.bPlanned);
+			AITEST_TRUE("the leading backward front empties at the first station"
+				, StartBlockedLedByBackward.EmptiedFront.IsSet() && StartBlockedLedByBackward.EmptiedFront->bBackward
+				&& StartBlockedLedByBackward.EmptiedFront->FarthestClosedStation == 0);
+			AITEST_TRUE("the walk back costs more than the forward front alone"
+				, StartBlockedLedByBackward.Stats.NumSolves > StartBlocked.Stats.NumSolves);
+
+			// Checks that the leading front gives the turn back once it spent as many solves as the budget has left: under a budget the
+			// walk back alone exceeds, the forward front still gets the solves to empty and to name the first station.
+			FNavDrivablePathPlanParams LeadBudget = Params;
+			LeadBudget.MaxSolves = LatticeTestLeadBudgetInForwardRuns * StartBlocked.Stats.NumSolves;
+			AITEST_TRUE("the walk back alone exceeds the budget", StartBlockedLedByBackward.Stats.NumSolves > LeadBudget.MaxSolves);
+			const FLatticeOutcome StartBlockedUnderLeadBudget = RunLattice(FreeSpace
+				, Route
+				, FDirectedLocation2D(Route[0], UE_DOUBLE_PI)
+				, FDirectedLocation2D(Route[1], 0.)
+				, LeadBudget
+				, BackwardFrontEmptiedAtFirstStation);
+			AITEST_FALSE("no path turns around at the start under the budget", StartBlockedUnderLeadBudget.bPlanned);
+			AITEST_TRUE("the forward front empties with budget left"
+				, StartBlockedUnderLeadBudget.EmptiedFront.IsSet() && !StartBlockedUnderLeadBudget.EmptiedFront->bBackward
+				&& StartBlockedUnderLeadBudget.Stats.NumSolves < LeadBudget.MaxSolves);
+			AITEST_TRUE("the first station is blocked under the budget", StartBlockedUnderLeadBudget.BlockedLocation.IsSet()
+				&& StartBlockedUnderLeadBudget.BlockedLocation.GetValue().Equals(StartBlocked.BlockedLocation.GetValue(), LatticeTestRoundingSlack));
 			return true;
 		}
 	};
@@ -711,4 +864,64 @@ namespace UE::NavDrivablePath::Test
 
 	IMPLEMENT_AI_INSTANT_TEST(FNavDrivablePathTest_StationLatticeHeuristicScaleOneFindsShortestChain
 		, "System.AI.NavDrivablePath.StationLattice.HeuristicScaleOneFindsShortestChain");
+
+	struct FNavDrivablePathTest_StationLatticeShortcutPassStaysWithinItsScaleOfTheLeastChain : FAITestBase
+	{
+		virtual bool InstantTest() override
+		{
+			// The pass keeps several junctions on the zigzag. On the sliver street the search's chain is far longer than the least one.
+			const Maps::FNamedMap TestedMaps[] = { { TEXT("Zigzag"), &Maps::MakeZigzag }, { TEXT("Sliver street"), &Maps::MakeSliverStreet } };
+			constexpr double Scale = TStationLatticePlanner<FPolygonFreeSpace>::ShortcutHeuristicScale;
+			double MaxSearchedOverLeast = 0.;
+			for (const Maps::FNamedMap& TestedMap : TestedMaps)
+			{
+				FTestScenario Scenario;
+				AITEST_TRUE("a corridor exists", TryBuildScenario(TestedMap.Make(), Maps::AgentRadiusInCells, nullptr, Scenario));
+				// Refinement is off and the search does not read bEnableShortcutPass, so the first plan's chain is the input of the pass below.
+				FNavDrivablePathPlanParams Params = MakeCellUnitParams(Maps::TurnRadiusInCells);
+				Params.NumRefineIterations = 0;
+				Params.bEnableShortcutPass = false;
+				FPolygonFreeSpace FreeSpace(Params.GetFreeSpaceBucketSize(), LatticeTestContainmentToleranceInCells);
+				MakeFreeSpace(Scenario.Mesh, FreeSpace);
+				const FLatticeOutcome Searched = RunLattice(FreeSpace, Scenario.Route, Scenario.Start, Scenario.Goal, Params);
+				AITEST_TRUE("the lattice plans without the pass", Searched.bPlanned);
+				Params.bEnableShortcutPass = true;
+				const FLatticeOutcome Shortened = RunLattice(FreeSpace, Scenario.Route, Scenario.Start, Scenario.Goal, Params);
+				AITEST_TRUE("the lattice plans with the pass", Shortened.bPlanned);
+
+				const double SearchedLength = Searched.Chain.GetLength();
+				const double ShortenedLength = Shortened.Chain.GetLength();
+				const double LeastLength = FindLeastChainLength(Searched.Chain.Junctions, FreeSpace, Params.MinTurnRadius);
+				AITEST_INFO(FString::Printf(TEXT("%ls: the search's chain is %.3f over %d junctions, the pass returns %.3f over %d after %d solves, ")
+					TEXT("the least chain is %.3f")
+					, TestedMap.Name, SearchedLength, Searched.Chain.Junctions.Num(), ShortenedLength, Shortened.Chain.Junctions.Num()
+					, Shortened.Stats.NumShortcutSolves, LeastLength));
+				AITEST_TRUE("the pass solved words", Shortened.Stats.NumShortcutSolves > 0);
+				AITEST_TRUE("the pass removed junctions", Shortened.Chain.Junctions.Num() < Searched.Chain.Junctions.Num());
+				AITEST_TRUE("the pass keeps junctions of the search's chain and joins them inside the mesh"
+					, IsShortcutOfChain(Shortened.Chain, Searched.Chain, Scenario.Mesh));
+				AITEST_TRUE("no chain over the junctions is shorter than the least one", ShortenedLength >= LeastLength - LatticeTestShortcutSlack);
+				AITEST_TRUE("the pass returns a chain within its scale of the least one"
+					, ShortenedLength <= Scale * LeastLength + LatticeTestShortcutSlack);
+				AITEST_TRUE("the pass returns a chain no longer than its input", ShortenedLength <= SearchedLength + LatticeTestShortcutSlack);
+				MaxSearchedOverLeast = FMath::Max(MaxSearchedOverLeast, SearchedLength / LeastLength);
+
+				// Checks the pass past the budget: it stops solving and still returns a chain over the words it has.
+				Params.MaxSolves = Searched.Stats.NumSolves + LatticeTestShortcutSolveBudget;
+				const FLatticeOutcome Budgeted = RunLattice(FreeSpace, Scenario.Route, Scenario.Start, Scenario.Goal, Params);
+				AITEST_TRUE("the lattice plans when the budget ends the pass early", Budgeted.bPlanned);
+				AITEST_EQUAL("the pass spends the solves the search left", Budgeted.Stats.NumShortcutSolves, LatticeTestShortcutSolveBudget);
+				AITEST_TRUE("the budgeted pass keeps junctions of the search's chain and joins them inside the mesh"
+					, IsShortcutOfChain(Budgeted.Chain, Searched.Chain, Scenario.Mesh));
+				AITEST_TRUE("the budgeted pass returns a chain no longer than its input"
+					, Budgeted.Chain.GetLength() <= SearchedLength + LatticeTestShortcutSlack);
+			}
+
+			AITEST_TRUE("on one map the search's chain is longer than the pass may return", MaxSearchedOverLeast > Scale);
+			return true;
+		}
+	};
+
+	IMPLEMENT_AI_INSTANT_TEST(FNavDrivablePathTest_StationLatticeShortcutPassStaysWithinItsScaleOfTheLeastChain
+		, "System.AI.NavDrivablePath.StationLattice.ShortcutPassStaysWithinItsScaleOfTheLeastChain");
 }

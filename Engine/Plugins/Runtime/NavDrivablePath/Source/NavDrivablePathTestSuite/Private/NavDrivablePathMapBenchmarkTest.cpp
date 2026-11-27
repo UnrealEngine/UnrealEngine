@@ -349,9 +349,7 @@ namespace UE::NavDrivablePath::Test
 				// A pair whose lift onto the navmesh failed after its attempt planned is a failed pair here, as the summary's planned count and
 				// the path length say; Stats.Stage keeps the attempt.
 				Sample.Stage = bPlanned ? Stats.Stage : ENavDrivablePathPlanStage::None;
-				// A failed attempt's solves are already inside NumFailedAttemptSolves.
-				const bool bAttemptPlanned = Stats.Stage != ENavDrivablePathPlanStage::None;
-				Sample.NumSolves = (bAttemptPlanned ? Stats.NumAttemptSolves() : 0) + Stats.NumFailedAttemptSolves;
+				Sample.NumSolves = Stats.NumPlanSolves();
 				Sample.NumRetries = Stats.NumRetries;
 				Sample.NumCornerRejections = Stats.NumCornerRejections;
 				Sample.NumRejectedBandChains = Stats.NumRejectedBandChains;

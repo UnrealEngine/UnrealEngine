@@ -47,4 +47,12 @@ public:
 
 	UPROPERTY(Config)
 	TArray<FNavDrivablePathBenchmarkMap> BenchmarkMaps;
+
+	/** Maps whose testing-actor pairs the scenario benchmark plans and times; every pair must plan, at whatever stage. */
+	UPROPERTY(Config)
+	TArray<FSoftObjectPath> ScenarioBenchmarkMaps;
+
+	/** Sets how many times the benchmark plans each pair on ScenarioBenchmarkMaps; it keeps the median and the smallest planner time. */
+	UPROPERTY(Config)
+	int32 NumScenarioBenchmarkRepetitions = 5;
 };

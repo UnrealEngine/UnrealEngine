@@ -7,7 +7,6 @@
 #include "AITestsCommon.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "EngineUtils.h"
 #include "NavDrivablePathArcNavMeshPath.h"
 #include "NavDrivablePathTestingActor.h"
 #include "NavDrivablePathTestLoadedRecastWorld.h"
@@ -45,52 +44,16 @@ namespace UE::NavDrivablePath::Test
 			return false;
 		}
 
-		int32 NumSearchedPairs = 0;
-		// Every loaded level, not only the active ones the iterator visits by default: a pair in a loaded sublevel is part of the map.
-		constexpr EActorIteratorFlags EveryLevel = EActorIteratorFlags::SkipPendingKill;
-		for (TActorIterator<ANavDrivablePathTestingActor> It(Loaded.World, ANavDrivablePathTestingActor::StaticClass(), EveryLevel); It; ++It)
+		TArray<ANavDrivablePathTestingActor*> SearchStarts;
+		Loaded.CollectPairedSearchStarts(*this, SearchStarts);
+		for (ANavDrivablePathTestingActor* const Start : SearchStarts)
 		{
-			ANavDrivablePathTestingActor* const Start = *It;
-			if (!Start->bSearchStart)
-			{
-				// A pair whose actors both wait to be searched from would pass unchecked. The actor with the lesser path name reports it once;
-				// a partner of the base class is not visited, so its pair is reported from here.
-				const ANavigationTestingActor* const Partner = Start->OtherActor;
-				const bool bPartnerIsPlain = Partner != nullptr && Cast<ANavDrivablePathTestingActor>(Partner) == nullptr;
-				const bool bReportsThePair = Partner != nullptr && Partner->OtherActor == Start && !Partner->bSearchStart
-					&& (bPartnerIsPlain || Start->GetPathName() < Partner->GetPathName());
-				if (bReportsThePair)
-				{
-					AddError(FString::Printf(TEXT("%s and %s name each other but neither searches"), *Start->GetActorNameOrLabel()
-						, *Partner->GetActorNameOrLabel()));
-				}
-				else if (bPartnerIsPlain && Partner->bSearchStart)
-				{
-					// The plain actor searches the pair and plans nothing, so the pair would pass with no arc path checked.
-					AddError(FString::Printf(TEXT("%s is searched from %s, an ANavigationTestingActor that plans no arc path")
-						, *Start->GetActorNameOrLabel(), *Partner->GetActorNameOrLabel()));
-				}
-
-				continue;
-			}
-
-			if (Start->OtherActor == nullptr)
-			{
-				// The editor's first tick would pair such a start with another unpaired actor; the map has to say which.
-				AddError(FString::Printf(TEXT("%s searches but has no OtherActor"), *Start->GetActorNameOrLabel()));
-				continue;
-			}
-
-			++NumSearchedPairs;
 			// UpdatePathfinding runs on the first editor tick after a load; the test runs before that tick.
 			Start->UpdatePathfinding();
 			const FString Label = Start->GetActorNameOrLabel();
 			const FNavDrivablePathPlanStats& Stats = Start->PlanStats;
-			// A failed plan's last attempt is already inside NumFailedAttemptSolves.
-			const bool bPlanned = Stats.Stage != ENavDrivablePathPlanStage::None;
-			const int32 NumSolves = Stats.NumFailedAttemptSolves + (bPlanned ? Stats.NumAttemptSolves() : 0);
 			AITEST_INFO_EX(*this, FString::Printf(TEXT("%s: stage %s, %d solves (%d in failed attempts), %d retries, %d corner rejections, %.2f ms, ")
-				TEXT("path length %.0f"), *Label, *LexToString(Stats.Stage), NumSolves, Stats.NumFailedAttemptSolves
+				TEXT("path length %.0f"), *Label, *LexToString(Stats.Stage), Stats.NumPlanSolves(), Stats.NumFailedAttemptSolves
 				, Stats.NumRetries, Stats.NumCornerRejections, Stats.PlanTimeMicroseconds / MicrosecondsPerMillisecond, Stats.PathLength));
 			// The testing actor's query allows partial paths, so a goal the search cannot reach still sets bPathExist.
 			if (!Start->bPathExist || Start->bPathIsPartial)
@@ -141,11 +104,6 @@ namespace UE::NavDrivablePath::Test
 			}
 
 			AreArcPathInvariantsMet(*this, Label, PathNavMesh, *Path);
-		}
-
-		if (NumSearchedPairs == 0)
-		{
-			AddError(FString::Printf(TEXT("Map '%s' has no testing-actor pair with a search start and a goal"), *Parameters));
 		}
 
 		return !HasAnyErrors();

@@ -11,6 +11,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 
+class ANavDrivablePathTestingActor;
 class ARecastNavMesh;
 class UNavigationSystemV1;
 class UPackage;
@@ -35,6 +36,14 @@ namespace UE::NavDrivablePath::Test
 		 * is discarded, with an info line on Test naming its packages.
 		 */
 		bool Load(FAutomationTestBase& Test, const FSoftObjectPath& Map);
+
+		/**
+		 * Collects, after a successful Load, the testing actors of every loaded level that search a pair: bSearchStart set and an OtherActor
+		 * to search to. Adds an error to Test for a pair in which neither actor searches, a pair searched from a plain
+		 * ANavigationTestingActor, a search start without an OtherActor, and a map with no pair to search. The level owns the actors: they
+		 * are valid until the next map load.
+		 */
+		void CollectPairedSearchStarts(FAutomationTestBase& Test, TArray<ANavDrivablePathTestingActor*>& OutSearchStarts) const;
 	};
 
 	/**

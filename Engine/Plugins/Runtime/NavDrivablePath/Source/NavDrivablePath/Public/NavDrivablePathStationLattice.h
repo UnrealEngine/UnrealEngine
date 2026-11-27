@@ -276,6 +276,18 @@ namespace UE::NavDrivablePath
 	};
 
 	/**
+	 * Names the front of a lattice search that emptied with solve budget left, which proved no chain, and how far along the route it got.
+	 * The station index holds for the route and the station spacing of that search only, on any free space.
+	 */
+	struct FEmptiedFront
+	{
+		/** Marks the front from the goal, for which a lower station index is farther. */
+		bool bBackward = false;
+		/** Indexes FStationLattice::GetStations: the station farthest from the front's origin that it closed a junction of; INDEX_NONE for none. */
+		int32 FarthestClosedStation = INDEX_NONE;
+	};
+
+	/**
 	 * Planner over the station lattice of a route inside a free space, the conformal lattice of McNaughton, Urmson, Dolan and Lee (2011)
 	 * with Dubins words as edges. FreeSpaceType provides Probe, IsArcPathInside and GetSlopeCorrectedRadius as FPolygonFreeSpace declares
 	 * them, queried from this thread only. The free space, the params and the stats must outlive the planner.
@@ -301,11 +313,15 @@ namespace UE::NavDrivablePath
 		 * Returns CornerRejected when the corner check rejects a route corner before any solve, NoChain when the search found none. On
 		 * failure GetBlockedLocation names the rejected route vertex or the station next to where the search ran out; it stays unset when
 		 * the solve budget ended the search or the route has no station.
+		 * EarlierEmptiedFront, valid as FEmptiedFront states, leads the search after the backward front's opening run: it advances alone
+		 * until it empties again, meets the other front, closes a junction farther than it did then, or has spent as many solves as the
+		 * budget has left. A stale one costs at most that many solves, and the chain found may differ within HeuristicScale.
 		 */
 		EStationLatticePlanResult Plan(TConstArrayView<FVector2D> Route
 			, const FDirectedLocation2D& Start
 			, const FDirectedLocation2D& Goal
-			, FJunctionChain& OutChain);
+			, FJunctionChain& OutChain
+			, TOptional<FEmptiedFront> EarlierEmptiedFront = {});
 
 		const FStationLattice& GetLattice() const
 		{
@@ -317,6 +333,19 @@ namespace UE::NavDrivablePath
 			return BlockedLocation;
 		}
 
+		/** Returns the front that emptied when the last Plan's search proved no chain; unset after a plan, a corner rejection or a spent budget. */
+		const TOptional<FEmptiedFront>& GetEmptiedFront() const
+		{
+			return LastEmptiedFront;
+		}
+
+		/**
+		 * Scales the bound to the last junction in the shortcut pass, so the chain the pass returns costs at most this many times the least
+		 * chain over the same junctions. On the 100 pairs of NavDrivablePath_OpenWorld, 1.1 spends 7300 solves where 1 spends 17500, and
+		 * the paths are 0.007% longer in total.
+		 */
+		static constexpr double ShortcutHeuristicScale = 1.1;
+
 	private:
 		/** What an open-list entry's edge contributes to its cost: the chord-and-heading bound, the shortest word's length, or the fitting word's. */
 		enum class EEdgeCost : uint8
@@ -326,16 +355,20 @@ namespace UE::NavDrivablePath
 			FittingWord,
 		};
 
-		/** One open-list entry of a search front: one way of reaching Junction from Parent, with the cost the front knows so far. */
+		/**
+		 * Holds one open-list entry of a search front: one way of reaching Junction from Parent, with the cost the front knows so far.
+		 * ShortcutJunctions keeps the same entries over a chain: Junction and Parent then index the chain's junctions, WordSet indexes its
+		 * local word sets and fitting words, and it sets the key and the cost itself, with a penalty per word in the cost.
+		 */
 		struct FOpenEntry
 		{
-			/** Keys the heap: GetEstimatedTotalCost at the last push. */
+			/** Keys the heap: on a front, GetEstimatedTotalCost at the last push. */
 			double EstimatedTotalCost = 0.;
 			/** Path length from the front's origin to Junction through Parent; a lower bound until EdgeCost is FittingWord. */
 			double CostFromOrigin = 0.;
 			int32 Junction = INDEX_NONE;
 			int32 Parent = INDEX_NONE;
-			/** Indexes the front's word sets; INDEX_NONE until the pop at the bound built it. */
+			/** Indexes the word sets of the front or of ShortcutJunctions; INDEX_NONE until the pop at the bound built it. */
 			int32 WordSet = INDEX_NONE;
 			EEdgeCost EdgeCost = EEdgeCost::LowerBound;
 		};
@@ -394,6 +427,37 @@ namespace UE::NavDrivablePath
 				return ClosedCost[Junction] < UnclosedCost;
 			}
 
+			/** Closes Entry's junction at the entry's cost and parent; Station is that junction's, INDEX_NONE for the start and the goal. */
+			void Close(const FOpenEntry& Entry, const int32 Station)
+			{
+				ClosedCost[Entry.Junction] = Entry.CostFromOrigin;
+				Parents[Entry.Junction] = Entry.Parent;
+				if (IsStationFarther(Station, FarthestClosedStation))
+				{
+					FarthestClosedStation = Station;
+				}
+			}
+
+			/** Returns true once the front closed a junction of a station farther from its origin than Station; INDEX_NONE stands for no station. */
+			bool HasClosedBeyond(const int32 Station) const
+			{
+				return IsStationFarther(FarthestClosedStation, Station);
+			}
+
+			/**
+			 * Returns true when Station lies farther from the front's origin than OtherStation: a lower index on the backward front.
+			 * INDEX_NONE, no station, is the nearest.
+			 */
+			bool IsStationFarther(const int32 Station, const int32 OtherStation) const
+			{
+				if (Station == INDEX_NONE || OtherStation == INDEX_NONE)
+				{
+					return Station != INDEX_NONE;
+				}
+
+				return bBackward ? Station < OtherStation : Station > OtherStation;
+			}
+
 			const int32 Origin;
 			/** The front from the goal, which walks predecessors. */
 			const bool bBackward;
@@ -405,6 +469,8 @@ namespace UE::NavDrivablePath
 			TArray<Dubins::FWordSet> WordSets;
 			/** Solves this front spent, which decides which front advances next. */
 			int32 NumSolves = 0;
+			/** Holds the station farthest from the origin that the front closed a junction of, set by Close; INDEX_NONE until then. */
+			int32 FarthestClosedStation = INDEX_NONE;
 			/** Set once the front expanded a junction other than its origin, so an edge at that end fits. */
 			bool bExpandedBeyondOrigin = false;
 		};
@@ -455,9 +521,12 @@ namespace UE::NavDrivablePath
 
 		/**
 		 * Best-first search over the lattice from both ends at once, keyed by GetEstimatedTotalCost; the fronts meet over an edge whose far
-		 * junction the other front closed. False when a front's open list empties first; OutBlockedStation is then GetBlockedStation of it.
+		 * junction the other front closed. False when no chain was found; OutEmptiedFront is then the front whose open list emptied with
+		 * solve budget left, and unset when a spent budget ended the search. EarlierEmptiedFront, when set, advances alone first (Plan).
 		 */
-		bool SearchLattice(TArray<int32>& OutJunctionIndices, int32& OutBlockedStation) const;
+		bool SearchLattice(TOptional<FEmptiedFront> EarlierEmptiedFront
+			, TArray<int32>& OutJunctionIndices
+			, TOptional<FEmptiedFront>& OutEmptiedFront) const;
 
 		/**
 		 * Returns the bound Front keys Entry with: the forward front's GetCostToGoalLowerBound; the backward front's GetCostFromStartLowerBound
@@ -488,7 +557,7 @@ namespace UE::NavDrivablePath
 		 * Returns the station the emptied front names as blocked: the one past the farthest it closed, in its direction, clamped to the
 		 * stations; the first or last station when it closed none, and INDEX_NONE without stations.
 		 */
-		int32 GetBlockedStation(const FSearchFront& EmptiedFront) const;
+		int32 GetBlockedStation(const FEmptiedFront& EmptiedFront) const;
 
 		/** Search, shortcut and refinement solves of this attempt stay under MaxSolves. */
 		bool HasSolveBudget() const
@@ -510,7 +579,11 @@ namespace UE::NavDrivablePath
 		 */
 		bool BuildChain(TConstArrayView<int32> JunctionIndices, FJunctionChain& OutChain) const;
 
-		/** Replaces runs of words by one shorter word the free space accepts, greedily from the start, longest run first, while the budget lasts. */
+		/**
+		 * Replaces the chain by a shorter one over its own junctions, any two of them joined by one word the free space accepts: its cost is
+		 * at most ShortcutHeuristicScale times the least such chain's. Past the solve budget it uses the words solved until then. The result
+		 * is never longer than the input by more than a millionth of a unit per word removed.
+		 */
 		void ShortcutJunctions(FJunctionChain& InOutChain) const;
 
 		/**
@@ -526,16 +599,20 @@ namespace UE::NavDrivablePath
 		const double HeuristicScale;
 		FStationLattice Lattice;
 		TOptional<FVector2D> BlockedLocation;
+		/** Holds the front the last Plan's search emptied with solve budget left; unset otherwise. */
+		TOptional<FEmptiedFront> LastEmptiedFront;
 	};
 
 	template <typename FreeSpaceType>
 	EStationLatticePlanResult TStationLatticePlanner<FreeSpaceType>::Plan(const TConstArrayView<FVector2D> Route
 		, const FDirectedLocation2D& Start
 		, const FDirectedLocation2D& Goal
-		, FJunctionChain& OutChain)
+		, FJunctionChain& OutChain
+		, const TOptional<FEmptiedFront> EarlierEmptiedFront)
 	{
 		Stats.ResetAttemptCounters();
 		BlockedLocation.Reset();
+		LastEmptiedFront.Reset();
 		OutChain.Junctions.Reset();
 		OutChain.Words.Reset();
 		if (Route.Num() < MinRoutePointCount || Radius <= 0.)
@@ -577,17 +654,17 @@ namespace UE::NavDrivablePath
 		Stats.NumJunctions = Lattice.GetJunctions().Num();
 
 		TArray<int32> JunctionIndices;
-		int32 BlockedStation = INDEX_NONE;
 		bool bFoundChain = false;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::LatticeSearch);
-			bFoundChain = SearchLattice(JunctionIndices, BlockedStation);
+			bFoundChain = SearchLattice(EarlierEmptiedFront, JunctionIndices, LastEmptiedFront);
 		}
 
 		if (!bFoundChain)
 		{
-			// The search names no block when a spent budget ended it short of one.
-			if (HasSolveBudget() && BlockedStation != INDEX_NONE)
+			// The search names no emptied front, and so no block, when a spent budget ended it short of one.
+			const int32 BlockedStation = LastEmptiedFront.IsSet() ? GetBlockedStation(LastEmptiedFront.GetValue()) : INDEX_NONE;
+			if (BlockedStation != INDEX_NONE)
 			{
 				BlockedLocation = Lattice.GetStations()[BlockedStation].CrossSection.RouteLocation;
 			}
@@ -661,7 +738,9 @@ namespace UE::NavDrivablePath
 	}
 
 	template <typename FreeSpaceType>
-	bool TStationLatticePlanner<FreeSpaceType>::SearchLattice(TArray<int32>& OutJunctionIndices, int32& OutBlockedStation) const
+	bool TStationLatticePlanner<FreeSpaceType>::SearchLattice(const TOptional<FEmptiedFront> EarlierEmptiedFront
+		, TArray<int32>& OutJunctionIndices
+		, TOptional<FEmptiedFront>& OutEmptiedFront) const
 	{
 		const int32 NumJunctions = Lattice.GetJunctions().Num();
 		constexpr double OriginCost = 0.;
@@ -673,7 +752,7 @@ namespace UE::NavDrivablePath
 		Expand(Forward, Backward, Forward.Origin, OriginCost);
 		Expand(Backward, Forward, Backward.Origin, OriginCost);
 		FMeetingEdge Best;
-		OutBlockedStation = INDEX_NONE;
+		OutEmptiedFront.Reset();
 		// The backward front's opening run proves an edge into the goal fits before the forward front spends anything: it advances
 		// alone until it expands a junction beyond the goal, meets the forward front, or empties, which fails a goal blocked within its
 		// own junction's edges.
@@ -709,7 +788,21 @@ namespace UE::NavDrivablePath
 			// alone costs; then the fronts take turns, the one with fewer solves next, so a block near either end empties that front after
 			// about one layer of edges.
 			const bool bFrontsTakeTurns = Forward.NumSolves >= Params.ForwardSolvesBeforeFrontsTakeTurns;
-			const bool bForwardTurn = bBackwardEmpty || !bFrontsTakeTurns || Forward.NumSolves <= Backward.NumSolves;
+			bool bForwardTurn = bBackwardEmpty || !bFrontsTakeTurns || Forward.NumSolves <= Backward.NumSolves;
+			// The front an earlier search over these stations emptied goes first: while the corridor is still blocked it empties again
+			// at the cost of one front. It gives the turn back once it meets the other front, gets farther than it did then, or has spent
+			// as many solves as the budget has left, so the other front can still spend as many.
+			if (EarlierEmptiedFront.IsSet() && !Best.IsSet())
+			{
+				const FSearchFront& Leading = EarlierEmptiedFront->bBackward ? Backward : Forward;
+				const bool bBudgetLeftCoversLeadingSolves = Leading.NumSolves < Params.MaxSolves - Stats.NumSolves;
+				if (!Leading.Open.IsEmpty() && bBudgetLeftCoversLeadingSolves
+					&& !Leading.HasClosedBeyond(EarlierEmptiedFront->FarthestClosedStation))
+				{
+					bForwardTurn = !EarlierEmptiedFront->bBackward;
+				}
+			}
+
 			if (!bForwardEmpty && bForwardTurn)
 			{
 				AdvanceFront(Forward, Backward, Best);
@@ -722,7 +815,13 @@ namespace UE::NavDrivablePath
 
 		if (!Best.IsSet())
 		{
-			OutBlockedStation = GetBlockedStation(Forward.Open.IsEmpty() ? Forward : Backward);
+			// Past the budget the lists drained unsolved, so an empty front proves nothing and none is named.
+			if (HasSolveBudget())
+			{
+				const FSearchFront& Emptied = Forward.Open.IsEmpty() ? Forward : Backward;
+				OutEmptiedFront = FEmptiedFront{ Emptied.bBackward, Emptied.FarthestClosedStation };
+			}
+
 			return false;
 		}
 
@@ -864,8 +963,7 @@ namespace UE::NavDrivablePath
 			return;
 		}
 
-		Front.ClosedCost[Entry.Junction] = Entry.CostFromOrigin;
-		Front.Parents[Entry.Junction] = Entry.Parent;
+		Front.Close(Entry, Junctions[Entry.Junction].Station);
 		Expand(Front, OtherFront, Entry.Junction, Entry.CostFromOrigin);
 	}
 
@@ -900,7 +998,7 @@ namespace UE::NavDrivablePath
 	}
 
 	template <typename FreeSpaceType>
-	int32 TStationLatticePlanner<FreeSpaceType>::GetBlockedStation(const FSearchFront& EmptiedFront) const
+	int32 TStationLatticePlanner<FreeSpaceType>::GetBlockedStation(const FEmptiedFront& EmptiedFront) const
 	{
 		const int32 NumStations = Lattice.GetStations().Num();
 		if (NumStations == 0)
@@ -908,23 +1006,8 @@ namespace UE::NavDrivablePath
 			return INDEX_NONE;
 		}
 
-		// Plan reads this only with budget left, when the list drained with every fitting word solved: the closed set is the front's reach.
-		const TConstArrayView<FJunction> Junctions = Lattice.GetJunctions();
-		int32 Reached = INDEX_NONE;
-		for (int32 JunctionIndex = 0; JunctionIndex < Junctions.Num(); ++JunctionIndex)
-		{
-			const int32 Station = Junctions[JunctionIndex].Station;
-			if (Station == INDEX_NONE || !EmptiedFront.HasClosed(JunctionIndex))
-			{
-				continue;
-			}
-
-			if (Reached == INDEX_NONE || (EmptiedFront.bBackward ? Station < Reached : Station > Reached))
-			{
-				Reached = Station;
-			}
-		}
-
+		// Reads the reach of a front that emptied with budget left: its list drained with every fitting word solved, so it closed all it reaches.
+		const int32 Reached = EmptiedFront.FarthestClosedStation;
 		if (EmptiedFront.bBackward)
 		{
 			return Reached == INDEX_NONE ? NumStations - 1 : FMath::Max(0, Reached - 1);
@@ -1114,34 +1197,167 @@ namespace UE::NavDrivablePath
 	template <typename FreeSpaceType>
 	void TStationLatticePlanner<FreeSpaceType>::ShortcutJunctions(FJunctionChain& InOutChain) const
 	{
-		// A shortcut must shorten the chain by more than this to be taken.
-		constexpr double ImprovementEpsilon = 1e-9;
-		// First also advances after a replacement: the pairs past the replaced run already failed against a longer run, and
-		// junction locations never move here, so solving them again cannot succeed.
-		for (int32 First = 0; First < InOutChain.Junctions.Num() - 2 && HasSolveBudget(); ++First)
+		// An estimate the next stage raises by no more than this keeps its place in the open list.
+		constexpr double CostGrowthEpsilon = 1e-9;
+		// Every word costs its length plus this, so of two chains of one length the one with fewer words costs less, whatever the rounding.
+		constexpr double LengthPenaltyPerWord = 1e-6;
+		// A shorter chain has no junction to remove.
+		constexpr int32 MinJunctionsToShortcut = 3;
+		const int32 NumJunctions = InOutChain.Junctions.Num();
+		if (NumJunctions < MinJunctionsToShortcut)
 		{
-			for (int32 Last = InOutChain.Junctions.Num() - 1; Last >= First + 2 && HasSolveBudget(); --Last)
-			{
-				double RunLength = 0.;
-				for (int32 WordIndex = First; WordIndex < Last; ++WordIndex)
-				{
-					RunLength += InOutChain.Words[WordIndex].GetLength();
-				}
+			return;
+		}
 
-				FArcPath Word;
-				if (!SolveWord(InOutChain.Junctions[First].Location, InOutChain.Junctions[Last].Location, Stats.NumShortcutSolves, Word)
-					|| Word.GetLength() >= RunLength - ImprovementEpsilon)
+		const int32 LastJunction = NumJunctions - 1;
+		const TConstArrayView<FJunction> Junctions = InOutChain.Junctions;
+		const FDirectedLocation2D& LastLocation = Junctions[LastJunction].Location;
+
+		// No chain from a junction to the last one costs less than the obstacle-free Dubins word between them, plus the penalty of one word.
+		TArray<double> CostBoundsToLast;
+		CostBoundsToLast.Init(0., NumJunctions);
+		for (int32 Junction = 0; Junction < LastJunction; ++Junction)
+		{
+			const FDirectedLocation2D& From = Junctions[Junction].Location;
+			const Dubins::FWordSet Words(From, LastLocation, Radius);
+			const double ObstacleFreeLength = Words.NumWords() > 0
+				? Words.GetLength(0)
+				: FStationLattice::PathLengthLowerBound(From, LastLocation, Radius);
+			CostBoundsToLast[Junction] = ObstacleFreeLength + LengthPenaltyPerWord;
+		}
+
+		// Runs a best-first search from the first junction over every pair of junctions in driving order, with the edge stages of AdvanceFront.
+		// The bound is consistent, so the last junction closes at a cost within ShortcutHeuristicScale of the shortest chain's.
+		TArray<double> ClosedCost;
+		ClosedCost.Init(UnclosedCost, NumJunctions);
+		TArray<int32> Parents;
+		Parents.Init(INDEX_NONE, NumJunctions);
+		// Names, per junction, the fitting word that closed it; INDEX_NONE stands for the chain's own word into it.
+		TArray<int32> ClosingWords;
+		ClosingWords.Init(INDEX_NONE, NumJunctions);
+		TArray<FOpenEntry> Open;
+		Open.Reserve(NumJunctions);
+		// FOpenEntry::WordSet indexes both: an entry keeps its word set and its fitting word between its pops.
+		TArray<Dubins::FWordSet> WordSets;
+		TArray<FArcPath> FittingWords;
+
+		const auto PushEntry = [&Open, &CostBoundsToLast](FOpenEntry Entry)
+		{
+			Entry.EstimatedTotalCost = Entry.CostFromOrigin + ShortcutHeuristicScale * CostBoundsToLast[Entry.Junction];
+			Open.Add(Entry);
+			Algo::HeapPush(Open, FLowerEstimate());
+		};
+
+		// The first junction enters as a solved entry at no cost, so the loop closes and expands it like the others.
+		FOpenEntry FirstEntry;
+		FirstEntry.Junction = 0;
+		FirstEntry.EdgeCost = EEdgeCost::FittingWord;
+		PushEntry(FirstEntry);
+		while (!Open.IsEmpty() && ClosedCost[LastJunction] >= UnclosedCost)
+		{
+			Algo::HeapPop(Open, FLowerEstimate());
+			FOpenEntry Entry = Open.Pop(EAllowShrinking::No);
+			if (ClosedCost[Entry.Junction] < UnclosedCost)
+			{
+				continue;
+			}
+
+			if (Entry.EdgeCost != EEdgeCost::FittingWord)
+			{
+				// Past the budget only the solved entries get through. The chain's own words are among them, so the last junction still closes.
+				if (!HasSolveBudget())
 				{
 					continue;
 				}
 
-				const int32 NumRemoved = Last - First - 1;
-				InOutChain.Junctions.RemoveAt(First + 1, NumRemoved);
-				InOutChain.Words.RemoveAt(First + 1, NumRemoved);
-				InOutChain.Words[First] = Word;
-				break;
+				const double CostBeforeWord = ClosedCost[Entry.Parent] + LengthPenaltyPerWord;
+				if (Entry.EdgeCost == EEdgeCost::LowerBound)
+				{
+					Entry.WordSet = WordSets.Emplace(Junctions[Entry.Parent].Location, Junctions[Entry.Junction].Location, Radius);
+					FittingWords.AddDefaulted();
+					if (WordSets[Entry.WordSet].NumWords() == 0)
+					{
+						continue;
+					}
+
+					Entry.EdgeCost = EEdgeCost::ShortestWord;
+					const double ShortestWordCost = CostBeforeWord + WordSets[Entry.WordSet].GetLength(0);
+					if (ShortestWordCost > Entry.CostFromOrigin + CostGrowthEpsilon)
+					{
+						Entry.CostFromOrigin = ShortestWordCost;
+						PushEntry(Entry);
+						continue;
+					}
+				}
+
+				FArcPath& Word = FittingWords[Entry.WordSet];
+				if (!SolveWord(WordSets[Entry.WordSet], Stats.NumShortcutSolves, Word))
+				{
+					continue;
+				}
+
+				Entry.EdgeCost = EEdgeCost::FittingWord;
+				const double FittingWordCost = CostBeforeWord + Word.GetLength();
+				if (FittingWordCost > Entry.CostFromOrigin + CostGrowthEpsilon)
+				{
+					Entry.CostFromOrigin = FittingWordCost;
+					PushEntry(Entry);
+					continue;
+				}
+			}
+
+			ClosedCost[Entry.Junction] = Entry.CostFromOrigin;
+			Parents[Entry.Junction] = Entry.Parent;
+			ClosingWords[Entry.Junction] = Entry.WordSet;
+			const double CostBeforeNextWord = Entry.CostFromOrigin + LengthPenaltyPerWord;
+			for (int32 Next = Entry.Junction + 1; Next < NumJunctions; ++Next)
+			{
+				if (ClosedCost[Next] < UnclosedCost)
+				{
+					continue;
+				}
+
+				FOpenEntry NextEntry;
+				NextEntry.Junction = Next;
+				NextEntry.Parent = Entry.Junction;
+				if (Next == Entry.Junction + 1)
+				{
+					// The chain's own word to the next junction needs no solve.
+					NextEntry.EdgeCost = EEdgeCost::FittingWord;
+					NextEntry.CostFromOrigin = CostBeforeNextWord + InOutChain.Words[Entry.Junction].GetLength();
+				}
+				else
+				{
+					NextEntry.CostFromOrigin = CostBeforeNextWord
+						+ FStationLattice::PathLengthLowerBound(Junctions[Entry.Junction].Location, Junctions[Next].Location, Radius);
+				}
+
+				PushEntry(NextEntry);
 			}
 		}
+
+		// Checks that the last junction closed, which the chain's own words guarantee without a solve.
+		checkSlow(ClosedCost[LastJunction] < UnclosedCost);
+		// Keeps the input when the scaled bound closed the last junction over a chain that is no shorter; both costs count the penalties.
+		if (ClosedCost[LastJunction] >= InOutChain.GetLength() + LastJunction * LengthPenaltyPerWord)
+		{
+			return;
+		}
+
+		FJunctionChain ShortenedChain;
+		for (int32 Junction = LastJunction; Junction != INDEX_NONE; Junction = Parents[Junction])
+		{
+			ShortenedChain.Junctions.Add(InOutChain.Junctions[Junction]);
+			if (Parents[Junction] != INDEX_NONE)
+			{
+				const int32 ClosingWord = ClosingWords[Junction];
+				ShortenedChain.Words.Add(MoveTemp(ClosingWord != INDEX_NONE ? FittingWords[ClosingWord] : InOutChain.Words[Parents[Junction]]));
+			}
+		}
+
+		Algo::Reverse(ShortenedChain.Junctions);
+		Algo::Reverse(ShortenedChain.Words);
+		InOutChain = MoveTemp(ShortenedChain);
 	}
 
 	template <typename FreeSpaceType>

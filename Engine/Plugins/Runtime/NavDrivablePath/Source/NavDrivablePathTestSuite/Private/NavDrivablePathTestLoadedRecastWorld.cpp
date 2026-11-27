@@ -12,10 +12,12 @@
 #include "Engine/Level.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/Text.h"
 #include "Misc/PackageName.h"
+#include "NavDrivablePathTestingActor.h"
 #include "NavigationSystem.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "Serialization/Archive.h"
@@ -336,6 +338,60 @@ namespace UE::NavDrivablePath::Test
 		NavSys = NavigationSystem;
 		NavMesh = RecastNavMesh;
 		return true;
+	}
+
+	void FLoadedRecastWorld::CollectPairedSearchStarts(FAutomationTestBase& Test, TArray<ANavDrivablePathTestingActor*>& OutSearchStarts) const
+	{
+		OutSearchStarts.Reset();
+		if (World == nullptr)
+		{
+			Test.AddError(TEXT("No map is loaded to collect testing-actor pairs from"));
+			return;
+		}
+
+		// Every loaded level, not only the active ones the iterator visits by default: a pair in a loaded sublevel is part of the map.
+		constexpr EActorIteratorFlags EveryLevel = EActorIteratorFlags::SkipPendingKill;
+		for (TActorIterator<ANavDrivablePathTestingActor> It(World, ANavDrivablePathTestingActor::StaticClass(), EveryLevel); It; ++It)
+		{
+			ANavDrivablePathTestingActor* const Start = *It;
+			if (!Start->bSearchStart)
+			{
+				// A pair whose actors both wait to be searched from would pass unchecked. The actor with the lesser path name reports it once;
+				// a partner of the base class is not visited, so its pair is reported from here.
+				const ANavigationTestingActor* const Partner = Start->OtherActor;
+				const bool bPartnerIsPlain = Partner != nullptr && Cast<ANavDrivablePathTestingActor>(Partner) == nullptr;
+				const bool bReportsThePair = Partner != nullptr && Partner->OtherActor == Start && !Partner->bSearchStart
+					&& (bPartnerIsPlain || Start->GetPathName() < Partner->GetPathName());
+				if (bReportsThePair)
+				{
+					Test.AddError(FString::Printf(TEXT("%s and %s name each other but neither searches"), *Start->GetActorNameOrLabel()
+						, *Partner->GetActorNameOrLabel()));
+				}
+				else if (bPartnerIsPlain && Partner->bSearchStart)
+				{
+					// The plain actor searches the pair and plans nothing, so the pair would pass with no arc path checked.
+					Test.AddError(FString::Printf(TEXT("%s is searched from %s, an ANavigationTestingActor that plans no arc path")
+						, *Start->GetActorNameOrLabel(), *Partner->GetActorNameOrLabel()));
+				}
+
+				continue;
+			}
+
+			if (Start->OtherActor == nullptr)
+			{
+				// The editor's first tick would pair such a start with another unpaired actor; the map has to say which.
+				Test.AddError(FString::Printf(TEXT("%s searches but has no OtherActor"), *Start->GetActorNameOrLabel()));
+				continue;
+			}
+
+			OutSearchStarts.Add(Start);
+		}
+
+		if (OutSearchStarts.IsEmpty())
+		{
+			Test.AddError(FString::Printf(TEXT("Map '%s' has no testing-actor pair with a search start and a goal")
+				, *World->GetOutermost()->GetName()));
+		}
 	}
 }
 
