@@ -2464,6 +2464,9 @@ void UUAFRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 		case ERigVMGraphNotifType::LinkRemoved:
 		case ERigVMGraphNotifType::PinArraySizeChanged:
 		case ERigVMGraphNotifType::PinDirectionChanged:
+		// The VM stores pin paths, so a rename makes it stale.
+		// FunctionData holds argument names, and calls match arguments by name.
+		case ERigVMGraphNotifType::PinRenamed:
 			{
 				RequestAutoVMRecompilation();
 				break;

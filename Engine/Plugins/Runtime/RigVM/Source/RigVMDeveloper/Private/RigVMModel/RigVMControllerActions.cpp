@@ -305,6 +305,13 @@ bool URigVMActionStack::IsDisabled() const
 	return HasAnyFlags(RF_ClassDefaultObject);
 }
 
+void URigVMActionStack::UndoCanceledAction(FRigVMBaseAction& InAction)
+{
+	// Recompile once, after the whole canceled action is undone.
+	const UE::RigVM::Private::FActionHostRecompileBracketScope RecompileBracket(InAction);
+	InAction.Undo();
+}
+
 #if RIGVM_ACTIONSTACK_VERBOSE_LOG		
 
 void URigVMActionStack::LogAction(const UScriptStruct* InActionStruct, const FRigVMBaseAction& InAction, const FString& InPrefix)

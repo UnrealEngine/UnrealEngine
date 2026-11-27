@@ -170,16 +170,20 @@ public:
 	{
 		if (InAsset)
 		{
-			const FName EventName = UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName);
-			for (const FAnimNextRigVMFunctionData& Data : InAsset->FunctionData)
+			if (const FAnimNextRigVMFunctionData* Data = FindCompiledFunctionData(InAsset, InFunctionName))
 			{
-				if (Data.EventName == EventName)
-				{
-					return Data.FunctionGuid;
-				}
+				return Data->FunctionGuid;
 			}
 		}
 		return FGuid();
+	}
+
+	// Test helper: true when the function's compiled FunctionData has an argument of this name.
+	// FUAFRigVMComponent::CallFunction matches call arguments to this data by name.
+	static bool HasCompiledFunctionArgument(TNonNullPtr<const UUAFRigVMAsset> InAsset, FName InFunctionName, FName InArgumentName)
+	{
+		const FAnimNextRigVMFunctionData* Data = FindCompiledFunctionData(InAsset, InFunctionName);
+		return Data != nullptr && Data->FindArgument(InArgumentName).IsSet();
 	}
 
 	// Test helper: assigns a System to a UAF component, mirroring what the asset wizard does when it authors an actor Blueprint.
@@ -319,4 +323,15 @@ public:
 			&& GraphInterface->GetRigVMGraph() == nullptr && GraphInterface->GetEdGraph() == nullptr;
 	}
 
+private:
+	// Returns null when the asset has no compiled FunctionData for the function.
+	// Only a public or bound function has an entry, because the compile writes one for each wrapper event.
+	static const FAnimNextRigVMFunctionData* FindCompiledFunctionData(TNonNullPtr<const UUAFRigVMAsset> InAsset, FName InFunctionName)
+	{
+		const FName EventName = UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName);
+		return InAsset->FunctionData.FindByPredicate([EventName](const FAnimNextRigVMFunctionData& InData)
+		{
+			return InData.EventName == EventName;
+		});
+	}
 };

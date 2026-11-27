@@ -302,7 +302,7 @@ public:
 		ensure((FRigVMBaseAction*)&InAction == CurrentActions.Last());
 		CurrentActions.Pop();
 
-		InAction.Undo();
+		UndoCanceledAction(InAction);
 
 #if RIGVM_ACTIONSTACK_VERBOSE_LOG		
 		TGuardValue<int32> TabDepthGuard(LogActionDepth, CurrentActions.Num());
@@ -434,7 +434,11 @@ private:
 #endif
 
 	RIGVMDEVELOPER_API bool IsDisabled() const;
-	
+
+	// Undoes a canceled action while the action's client host holds its recompile bracket, as Undo and Redo do.
+	// The action can hold several sub-actions, and the host must not recompile until all of them are undone.
+	RIGVMDEVELOPER_API void UndoCanceledAction(FRigVMBaseAction& InAction);
+
 	UPROPERTY()
 	int32 ActionIndex;
 

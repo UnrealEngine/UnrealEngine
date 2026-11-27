@@ -2729,6 +2729,13 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 		}
 	}
 
+	// The refresh renames sub-pins in several controllers of one host, and each rename can request a compile.
+	// Each host holds its recompile bracket, so it compiles once, after all its models are refreshed.
+	for (TScriptInterface<IRigVMClientHost> ClientHost : HostsToRefresh)
+	{
+		ClientHost->IncrementVMRecompileBracket();
+	}
+
 	// Refresh UDS types without notify guard
 	for (URigVMController* Controller : AffectedControllers)
 	{
@@ -2742,6 +2749,11 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 		{
 			(void)HostObject->MarkPackageDirty();
 		}
+	}
+
+	for (TScriptInterface<IRigVMClientHost> ClientHost : HostsToRefresh)
+	{
+		ClientHost->DecrementVMRecompileBracket();
 	}
 
 	// Avoid slate crashing after pins get repopulated
