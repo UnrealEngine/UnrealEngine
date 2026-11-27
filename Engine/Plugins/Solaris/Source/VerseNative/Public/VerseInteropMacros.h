@@ -13,7 +13,7 @@
 #include "UObject/PropertyOptional.h"
 #include "Templates/AlignmentTemplates.h"
 #include "UObject/VerseStringProperty.h"
-#include "VerseFunctionReport.h"
+#include "VerseFunctionReport.h" // IWYU pragma: keep
 #include "VerseRuntimeType.h"
 #include "VerseInteropStatics.h" // IWYU pragma: keep
 #include "VerseVM/VVMVerseClass.h"
