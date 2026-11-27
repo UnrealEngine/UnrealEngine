@@ -132,6 +132,7 @@
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "StaticMeshCompiler.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/PCGEntityTestHelpers.h"
@@ -400,7 +401,7 @@ namespace FPCGAddVersePackedMeshTests
 			// command pipe is replaying commands. Stopping pipe recording for the scope makes the enqueued command
 			// run as an ordinary render thread task instead, satisfying that invariant.
 			UE::RenderCommandPipe::FSyncScope SyncScope;
-			ENQUEUE_RENDER_COMMAND(ApplyPendingPrimitiveUpdates)([Scene](FRHICommandListImmediate& RHICmdList)
+			ENQUEUE_SCENE_UPDATE(ApplyPendingPrimitiveUpdates, Scene)([Scene](FRHICommandListImmediate& RHICmdList)
 			{
 				Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
 			});

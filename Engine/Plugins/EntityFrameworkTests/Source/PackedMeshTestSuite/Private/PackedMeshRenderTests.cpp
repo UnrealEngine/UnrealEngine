@@ -140,6 +140,7 @@
 #include "Scalability.h"
 #include "SceneInterface.h"
 #include "SceneTypes.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "StaticMeshCompiler.h"
 #include "TransformEntityComponent.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -2079,7 +2080,7 @@ namespace FPackedMeshRenderTests
 
 				// The scene applies a custom primitive data update the next time it updates its primitives, which a test world
 				// that never renders a frame has to ask for.
-				ENQUEUE_RENDER_COMMAND(PackedMeshTestsUpdateScenePrimitives)([Scene = World->Scene](FRHICommandListImmediate& RHICmdList)
+				ENQUEUE_SCENE_UPDATE(PackedMeshTestsUpdateScenePrimitives, World->Scene)([Scene = World->Scene](FRHICommandListImmediate& RHICmdList)
 				{
 					Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
 				});
