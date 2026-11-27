@@ -6,7 +6,7 @@
 
 // The ids of the steps that need nothing above RenderCore. They are the same for every target.
 //
-// What runs in which order is in the step tables, in MainLoopSteps.inl and MainLoopRenderSteps.inl. The editor and game add the core
+// What runs in which order is in the step tables, in MainLoopSteps.inl and the other MainLoop*Steps.inl. The editor and game add the core
 // table and their own (Runtime/Launch/Private/LaunchEditorSteps.inl, LaunchExitSteps.inl) in AddLaunchSteps of
 // Runtime/Launch/Private/LaunchLoop.cpp.
 namespace UE::MainLoop::Steps
@@ -159,6 +159,20 @@ namespace UE::MainLoop::Steps
 	inline constexpr FStepId ShaderCodeLibrary("ShaderCodeLibrary");
 	// The cooked global shader map.
 	inline constexpr FStepId GlobalShaders("GlobalShaders");
+
+	// Shader compile steps
+	inline constexpr FStepId ShaderPlatformInfo("ShaderPlatformInfo");
+	inline constexpr FStepId ShaderPlatformConfig("ShaderPlatformConfig");
+	// /Engine and /Project.
+	inline constexpr FStepId ShaderSourceDirectories("ShaderSourceDirectories");
+	inline constexpr FStepId ShaderAutogenDirectory("ShaderAutogenDirectory");
+	inline constexpr FStepId ShaderCompilerStats("ShaderCompilerStats");
+	inline constexpr FStepId ShaderHashCache("ShaderHashCache");
+	// The source hashes and uniform buffer includes of the committed shader types.
+	inline constexpr FStepId ShaderTypesInit("ShaderTypesInit");
+	inline constexpr FStepId ShaderCompileJobManager("ShaderCompileJobManager");
+	// Global shaders can compile.
+	inline constexpr FStepId ShaderCompiling("ShaderCompiling");
 
 	// Update only
 	inline constexpr FStepId MemoryStats("MemoryStats");

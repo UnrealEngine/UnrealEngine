@@ -92,7 +92,7 @@ static const FStep GShaderSteps[] =
 {
 	{ .Id = Steps::ShaderParametersMetadata, .Function = CommitShaderParametersMetadataStep, .Before = { Steps::DynamicRHI } },
 	{ .Id = Steps::ShaderTypes, .Function = CommitShaderTypesStep, .After = { Steps::ShaderParametersMetadata }, .Before = { Steps::DynamicRHI } },
-	{ .Id = Steps::UniformBufferStructs, .Function = InitUniformBufferStructsStep, .After = { Steps::ShaderTypes }, .Before = { Steps::DynamicRHI } },
+	{ .Id = Steps::UniformBufferStructs, .Function = InitUniformBufferStructsStep, .Requires = { Steps::ShaderParametersMetadata }, .After = { Steps::ShaderTypes }, .Before = { Steps::DynamicRHI } },
 	{ .Id = Steps::RenderUtils, .Function = InitRenderUtilsStep, .Requires = { Steps::PipelineStateCache } },
 	{ .Id = Steps::ShaderCodeLibrary, .Function = InitShaderCodeLibraryStep, .Requires = { Steps::DynamicRHI }, .After = { Steps::RenderUtils } },
 	{ .Id = Steps::GlobalShaders, .Function = LoadGlobalShadersStep, .Requires = { Steps::ShaderTypes, Steps::UniformBufferStructs, Steps::RenderUtils, Steps::ShaderCodeLibrary }, .Before = { Steps::DynamicRHIPostInit } },
