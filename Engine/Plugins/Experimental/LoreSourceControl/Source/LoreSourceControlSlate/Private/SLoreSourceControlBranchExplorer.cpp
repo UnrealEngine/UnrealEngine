@@ -9,6 +9,8 @@
 #include "SLoreSourceControlBranchExplorerRevisionDetails.h"
 #include "SLoreSourceControlBranchExplorerSidebar.h"
 #include "SWebBrowser.h"
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -139,6 +141,171 @@ enum class EBranchNameValidity
 	Empty, // The branch name is empty
 	TooLong, // The branch name is too long
 	Invalid // The branch name is using invalid characters
+};
+
+/** One of the actions a Branch Selector row's chevron opens */
+struct FLoreBranchAction
+{
+	FText Label;
+	/** The reason when disabled */
+	FText ToolTip;
+	const FSlateBrush* Icon = nullptr;
+	bool bIsEnabled = false;
+	FSimpleDelegate OnRun;
+};
+
+/** A Branch Selector row's actions, moved through with Up, Down, Home and End */
+class SLoreBranchActionsMenu : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SLoreBranchActionsMenu) {}
+		SLATE_ARGUMENT(TArray<FLoreBranchAction>, Actions)
+		/** Left or Escape, going back to the row */
+		SLATE_EVENT(FOnClicked, OnBack)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		OnBack = InArgs._OnBack;
+
+		const FSlateColorBrush SelectBrush(FStyleColors::Select);
+		ActionButtonStyle = FButtonStyle()
+			.SetNormal(SelectBrush)
+			.SetHovered(SelectBrush)
+			.SetPressed(SelectBrush)
+			.SetDisabled(FSlateNoResource())
+			.SetNormalForeground(FStyleColors::ForegroundHover)
+			.SetHoveredForeground(FStyleColors::ForegroundHover)
+			.SetPressedForeground(FStyleColors::ForegroundHover)
+			.SetDisabledForeground(FStyleColors::Hover2)
+			.SetNormalPadding(FMargin(0.f))
+			.SetPressedPadding(FMargin(0.f));
+
+		TSharedRef<SVerticalBox> ActionList = SNew(SVerticalBox);
+		for (const FLoreBranchAction& Action : InArgs._Actions)
+		{
+			const int32 ActionIndex = ActionButtons.Num();
+			TSharedRef<SButton> ActionButton = SNew(SButton)
+				.ButtonStyle(&ActionButtonStyle)
+				.ContentPadding(FMargin(12.f, 0.f))
+				.IsEnabled(Action.bIsEnabled)
+				.ToolTipText(Action.ToolTip)
+				// Focus is set directly, which draws no focus rectangle, so focus highlights the action as hovering does
+				.ButtonColorAndOpacity_Lambda([this, ActionIndex]()
+					{
+						const TSharedRef<SButton>& Button = ActionButtons[ActionIndex];
+						return FSlateColor(Button->IsEnabled() && (Button->IsHovered() || Button->HasKeyboardFocus()) ? FLinearColor::White : FLinearColor::Transparent);
+					})
+				.OnClicked_Lambda([OnRun = Action.OnRun]()
+					{
+						OnRun.ExecuteIfBound();
+						return FReply::Handled();
+					})
+				[
+					SNew(SBox)
+					.HeightOverride(24.f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.f, 0.f, 8.f, 0.f)
+						[
+							SNew(SImage)
+							.Image(Action.Icon)
+							.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(Action.Label)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					]
+				];
+
+			ActionButtons.Add(ActionButton);
+			ActionList->AddSlot()
+			.AutoHeight()
+			[
+				ActionButton
+			];
+		}
+
+		ChildSlot
+		[
+			SNew(SBorder)
+			.BorderImage(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton").MenuBorderBrush)
+			.Padding(0.f, 8.f)
+			[
+				SNew(SBox)
+				.WidthOverride(280.f)
+				[
+					ActionList
+				]
+			]
+		];
+	}
+
+	/** Focuses the first enabled action, as opening the menu from the keyboard does */
+	FReply FocusFirstAction() const
+	{
+		return FocusEnabledAction(0, 1);
+	}
+
+	/** Previewed, as the focused action would otherwise turn the arrow keys into navigation */
+	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
+	{
+		const FKey Key = InKeyEvent.GetKey();
+
+		// Handled before the menu stack's own Escape, which would close the Branch Selector too
+		if (Key == EKeys::Left || Key == EKeys::Escape)
+		{
+			return OnBack.IsBound() ? OnBack.Execute() : FReply::Handled();
+		}
+
+		if (Key == EKeys::Home)
+		{
+			return FocusEnabledAction(0, 1);
+		}
+
+		if (Key == EKeys::End)
+		{
+			return FocusEnabledAction(ActionButtons.Num() - 1, -1);
+		}
+
+		if (Key == EKeys::Up || Key == EKeys::Down)
+		{
+			const int32 Step = Key == EKeys::Down ? 1 : -1;
+			const int32 FocusedIndex = ActionButtons.IndexOfByPredicate([](const TSharedRef<SButton>& Button) { return Button->HasKeyboardFocus(); });
+			return FocusEnabledAction(FocusedIndex == INDEX_NONE ? 0 : FocusedIndex + Step, Step);
+		}
+
+		return FReply::Unhandled();
+	}
+
+private:
+	/** Focuses the first enabled action from the given one in the given direction, wrapping around */
+	FReply FocusEnabledAction(int32 InStartIndex, int32 InStep) const
+	{
+		const int32 NumActions = ActionButtons.Num();
+		for (int32 Offset = 0; Offset < NumActions; ++Offset)
+		{
+			const int32 Index = ((InStartIndex + Offset * InStep) % NumActions + NumActions) % NumActions;
+			if (ActionButtons[Index]->IsEnabled())
+			{
+				return FReply::Handled().SetUserFocus(ActionButtons[Index], EFocusCause::SetDirectly);
+			}
+		}
+		return FReply::Handled();
+	}
+
+	TArray<TSharedRef<SButton>> ActionButtons;
+	FButtonStyle ActionButtonStyle;
+	FOnClicked OnBack;
 };
 
 /** CreateBranchDialog */
@@ -1215,6 +1382,8 @@ private:
 					SAssignNew(BranchTreeVerticalScrollBox, SScrollBox)
 					.Orientation(Orient_Vertical)
 					.ExternalScrollbar(VerticalScrollBar)
+					// Open row actions would no longer be level with their row
+					.OnUserScrolled_Lambda([this](float InScrollOffset) { CloseBranchActions(); })
 					+ SScrollBox::Slot()
 					.AutoSize()
 					[
@@ -1378,7 +1547,7 @@ private:
 			.Placement(MenuPlacement_ComboBox)
 			.OnMenuOpenChanged(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSelectorOpenChanged)
 			.MenuContent(
-				SNew(SBorder)
+				SAssignNew(BranchSelectorPopup, SBorder)
 				.BorderImage(&ComboButtonStyle.MenuBorderBrush)
 				.Padding(0.f, 8.f)
 				[
@@ -2083,6 +2252,12 @@ private:
 
 	TSharedPtr<SWidget> GenerateBranchListContextMenu()
 	{
+		// Branch Selector rows open their actions from their chevron instead
+		if (Controller->IsConsolidatedView())
+		{
+			return nullptr;
+		}
+
 		if (BranchTreeView->GetNumItemsSelected() > 0)
 		{
 			if (TSharedPtr<FLoreBranchExplorerBranchData> TargetBranch = BranchTreeView->GetSelectedItems()[0])
@@ -2140,17 +2315,17 @@ private:
 					);
 				}
 
-				// Archive or Restore branch, mutually exclusive based on archived state
+				// Archive or Unarchive branch, mutually exclusive based on archived state
 				if (TargetBranch->bDeletedRemote)
 				{
-					// Restore branch
+					// Unarchive branch
 					FText ErrorMessage;
 					const bool bCanUnarchiveBranch = Controller->CanUnarchiveBranch(TargetBranch.ToSharedRef(), &ErrorMessage);
 
-					const FText Tooltip = bCanUnarchiveBranch ? LOCTEXT("ContextMenuBranchRestoreToolTip", "Restore Branch") : ErrorMessage;
+					const FText Tooltip = bCanUnarchiveBranch ? LOCTEXT("ContextMenuBranchUnarchiveToolTip", "Unarchive Branch") : ErrorMessage;
 
 					MenuBuilder.AddMenuEntry(
-						LOCTEXT("ContextMenuBranchRestore", "Restore Branch"),
+						LOCTEXT("ContextMenuBranchUnarchive", "Unarchive Branch"),
 						Tooltip,
 						FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.BranchExplorer.Archive"),
 						FUIAction(
@@ -2172,7 +2347,7 @@ private:
 					// Archive branch
 					FText ErrorMessage;
 					const bool bCanArchiveBranch = Controller->CanArchiveBranch(TargetBranch.ToSharedRef(), &ErrorMessage);
-					const FText Tooltip = bCanArchiveBranch ? LOCTEXT("ContextMenuBranchArchiveToolTip", "Archives the selected branch, hiding it from the active view without deleting it. You can restore it later.") : ErrorMessage;
+					const FText Tooltip = bCanArchiveBranch ? LOCTEXT("ContextMenuBranchArchiveToolTip", "Archives the selected branch, hiding it from the active view without deleting it. You can unarchive it later.") : ErrorMessage;
 
 					MenuBuilder.AddMenuEntry(
 						LOCTEXT("ContextMenuBranchArchive", "Archive Branch"),
@@ -2311,7 +2486,7 @@ private:
 		];
 	}
 
-	/** Name with an archived suffix, backup dot, then the viewed or synced icon */
+	/** Name with an archived suffix, backup dot, the viewed or synced icon, then the chevron opening the branch's actions */
 	TSharedRef<ITableRow> GenerateBranchSelectorRow(TSharedPtr<FLoreBranchExplorerBranchData> BranchData, const TSharedRef<STableViewBase>& OwningWidget)
 	{
 		using FBranchRow = STableRow<TSharedPtr<FLoreBranchExplorerBranchData>>;
@@ -2324,67 +2499,109 @@ private:
 		const bool bIsArchived = BranchData.IsValid() && BranchData->bDeletedRemote;
 		const TWeakPtr<FBranchRow> WeakRow = Row;
 
-		Row->SetContent(
+		TSharedRef<SButton> ActionsButton = SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "NoBorder")
+			.ContentPadding(0.f)
+			// Out of the Tab order, the keyboard opens the actions with Right on the row
+			.IsFocusable(false)
+			.OnHovered(this, &SLoreSourceControlBranchExplorerWidget::OnBranchActionsButtonHovered, BranchData)
+			.OnClicked(this, &SLoreSourceControlBranchExplorerWidget::OnBranchActionsButtonClicked, BranchData);
+		const TWeakPtr<SButton> WeakActionsButton = ActionsButton;
+		ActionsButton->SetContent(
 			SNew(SBox)
+			.WidthOverride(16.f)
 			.HeightOverride(24.f)
-			.Padding(0.f, 0.f, 12.f, 0.f)
+			// Centered, as filling the box would stretch the icon to the row's height
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.ChevronRight"))
+				.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
+				.ColorAndOpacity_Lambda([WeakActionsButton]()
+					{
+						const TSharedPtr<SButton> Button = WeakActionsButton.Pin();
+						const bool bIsHighlighted = Button.IsValid() && Button->IsHovered();
+						return FSlateColor(FStyleColors::ForegroundHover.GetSpecifiedColor().CopyWithNewOpacity(bIsHighlighted ? 1.f : 0.7f));
+					})
+			]);
+
+		Row->SetContent(
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetNoBrush())
+			.Padding(0.f)
+			// As in a menu, moving onto another row closes the open row's actions
+			.OnMouseMove(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSelectorRowMouseMove, BranchData)
+			[
+				SNew(SBox)
+				.HeightOverride(24.f)
+				.Padding(0.f, 0.f, 12.f, 0.f)
 				[
-					SNew(STextBlock)
-					.Text(bIsArchived
-						? FText::Format(LOCTEXT("ArchivedBranchRowLabel", "{0} [Archived]"), GetBranchDisplayName(BranchData))
-						: GetBranchDisplayName(BranchData))
-					.ColorAndOpacity_Lambda([this, BranchData, bIsArchived, WeakRow]()
-						{
-							if (!bIsArchived)
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(bIsArchived
+							? FText::Format(LOCTEXT("ArchivedBranchRowLabel", "{0} [Archived]"), GetBranchDisplayName(BranchData))
+							: GetBranchDisplayName(BranchData))
+						.ColorAndOpacity_Lambda([this, BranchData, bIsArchived, WeakRow]()
 							{
-								return GetBranchNameColor(BranchData);
-							}
-							// Muted unless highlighted, where it would be hard to read
-							const TSharedPtr<FBranchRow> PinnedRow = WeakRow.Pin();
-							const bool bIsHighlighted = PinnedRow.IsValid() && (PinnedRow->IsHovered() || PinnedRow->IsSelected());
-							return bIsHighlighted ? FSlateColor::UseForeground() : FStyleColors::Hover2;
-						})
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(4.f, 0.f, 0.f, 0.f)
-				[
-					MakeBackupDot(BranchData)
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(8.f, 0.f, 0.f, 0.f)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Visible"))
-					.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.ToolTipText(LOCTEXT("BranchSelector_Viewing", "Currently viewing"))
-					.Visibility_Lambda([this, BranchData]()
-						{
-							return BranchData.IsValid() && BranchData->Id == Controller->GetSelectedBranchId() && !IsCurrentLocalBranch(BranchData)
-								? EVisibility::Visible
-								: EVisibility::Collapsed;
-						})
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(8.f, 0.f, 0.f, 0.f)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Check"))
-					.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.ToolTipText(LOCTEXT("BranchSelector_Synced", "Currently synced"))
-					.Visibility_Lambda([this, BranchData]() { return IsCurrentLocalBranch(BranchData) ? EVisibility::Visible : EVisibility::Collapsed; })
+								if (!bIsArchived)
+								{
+									return GetBranchNameColor(BranchData);
+								}
+								// Muted unless highlighted, where it would be hard to read
+								const TSharedPtr<FBranchRow> PinnedRow = WeakRow.Pin();
+								const bool bIsHighlighted = PinnedRow.IsValid() && (PinnedRow->IsHovered() || PinnedRow->IsSelected());
+								return bIsHighlighted ? FSlateColor::UseForeground() : FStyleColors::Hover2;
+							})
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.f, 0.f, 0.f, 0.f)
+					[
+						MakeBackupDot(BranchData)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(8.f, 0.f, 0.f, 0.f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Visible"))
+						.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.ToolTipText(LOCTEXT("BranchSelector_Viewing", "Currently viewing"))
+						.Visibility_Lambda([this, BranchData]()
+							{
+								return BranchData.IsValid() && BranchData->Id == Controller->GetSelectedBranchId() && !IsCurrentLocalBranch(BranchData)
+									? EVisibility::Visible
+									: EVisibility::Collapsed;
+							})
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(8.f, 0.f, 0.f, 0.f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Check"))
+						.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.ToolTipText(LOCTEXT("BranchSelector_Synced", "Currently synced"))
+						.Visibility_Lambda([this, BranchData]() { return IsCurrentLocalBranch(BranchData) ? EVisibility::Visible : EVisibility::Collapsed; })
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.f)
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.Padding(8.f, 0.f, 0.f, 0.f)
+					[
+						ActionsButton
+					]
 				]
 			]);
 
@@ -2639,7 +2856,11 @@ private:
 
 	void OnBranchTreeDoubleClick(TSharedPtr<FLoreBranchExplorerBranchData> SelectedBranch)
 	{
-		SwitchToBranch(SelectedBranch);
+		// Branch Selector rows switch from their chevron's actions instead
+		if (!Controller->IsConsolidatedView())
+		{
+			SwitchToBranch(SelectedBranch);
+		}
 	}
 
 	FReply OnBranchTreeKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
@@ -2649,25 +2870,251 @@ private:
 			return FReply::Unhandled();
 		}
 
-		if (InKeyEvent.GetKey() == EKeys::Enter)
+		const FKey Key = InKeyEvent.GetKey();
+
+		// Handled before the menu stack's own Escape, which would drop the focus the closing popup returns to the field
+		if (Key == EKeys::Escape)
 		{
-			const TArray<TSharedPtr<FLoreBranchExplorerBranchData>> SelectedItems = BranchTreeView->GetSelectedItems();
-			// Keyboard navigation still reaches disabled rows
-			if (!SelectedItems.IsEmpty() && IsBranchRowEnabled(SelectedItems[0]))
+			if (BranchActionsMenu.IsValid())
 			{
-				OnBranchTreeClick(SelectedItems[0]);
+				CloseBranchActions();
+			}
+			else
+			{
+				BranchSelector->SetIsOpen(false);
 			}
 			return FReply::Handled();
 		}
 
-		// Handled before the menu stack's own Escape, which would drop the focus the closing popup returns to the field
-		if (InKeyEvent.GetKey() == EKeys::Escape)
+		// Actions opened by hovering leave the focus on the row, where Left closes them too
+		if (Key == EKeys::Left && BranchActionsMenu.IsValid())
 		{
-			BranchSelector->SetIsOpen(false);
+			CloseBranchActions();
 			return FReply::Handled();
 		}
 
+		const TArray<TSharedPtr<FLoreBranchExplorerBranchData>> SelectedItems = BranchTreeView->GetSelectedItems();
+		const TSharedPtr<FLoreBranchExplorerBranchData> SelectedBranch = SelectedItems.IsEmpty() ? nullptr : SelectedItems[0];
+
+		if (Key == EKeys::Enter)
+		{
+			// Keyboard navigation still reaches disabled rows
+			if (IsBranchRowEnabled(SelectedBranch))
+			{
+				OnBranchTreeClick(SelectedBranch);
+			}
+			return FReply::Handled();
+		}
+
+		// Right expands a collapsed row first, then opens its actions
+		if (Key == EKeys::Right && SelectedBranch.IsValid() && (!HasChildBranches(SelectedBranch) || BranchTreeView->IsItemExpanded(SelectedBranch)))
+		{
+			return FocusFirstBranchAction(OpenBranchActions(SelectedBranch));
+		}
+
 		return FReply::Unhandled();
+	}
+
+	void OnBranchActionsButtonHovered(TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
+	{
+		OpenBranchActions(InBranch);
+	}
+
+	FReply OnBranchActionsButtonClicked(TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
+	{
+		OpenBranchActions(InBranch);
+		return FReply::Handled();
+	}
+
+	FReply OnBranchSelectorRowMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
+	{
+		if (InBranch.IsValid() && InBranch->Id != BranchActionsBranchId)
+		{
+			CloseBranchActions();
+		}
+		return FReply::Unhandled();
+	}
+
+	/** Opens the branch's actions beside the Branch Selector, closing another row's, and returns them */
+	TSharedPtr<SLoreBranchActionsMenu> OpenBranchActions(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranch)
+	{
+		if (!InBranch.IsValid() || !IsBranchSelectorOpen() || !IsBranchRowEnabled(InBranch))
+		{
+			return nullptr;
+		}
+
+		if (InBranch->Id == BranchActionsBranchId && BranchActionsMenu.IsValid())
+		{
+			return BranchActionsMenuContent.Pin();
+		}
+		CloseBranchActions();
+
+		const TSharedPtr<ITableRow> Row = BranchTreeView->WidgetFromItem(InBranch);
+		if (!Row.IsValid())
+		{
+			return nullptr;
+		}
+
+		const TSharedRef<SWidget> RowWidget = Row->AsWidget();
+		FWidgetPath RowPath;
+		if (!FSlateApplication::Get().FindPathToWidget(RowWidget, RowPath))
+		{
+			return nullptr;
+		}
+
+		// Highlights the row acted on, which is also where Left and Escape return to
+		BranchTreeView->SetSelection(InBranch, ESelectInfo::Direct);
+
+		const TSharedRef<SLoreBranchActionsMenu> Content = SNew(SLoreBranchActionsMenu)
+			.Actions(MakeBranchActions(InBranch.ToSharedRef()))
+			.OnBack(this, &SLoreSourceControlBranchExplorerWidget::OnBranchActionsBack);
+
+		// A submenu opens past the anchor's right edge, or flips to end before its left one, so the anchor spans the popup plus the gap
+		const FGeometry& PopupGeometry = BranchSelectorPopup->GetTickSpaceGeometry();
+		const FSlateRect PopupRect = PopupGeometry.GetLayoutBoundingRect();
+		const FSlateRect RowRect = RowWidget->GetTickSpaceGeometry().GetLayoutBoundingRect();
+		const float Gap = 3.f * PopupGeometry.Scale;
+		const FVector2f AnchorPosition(PopupRect.Left - Gap, RowRect.Top);
+		const FVector2f AnchorSize(PopupRect.Right - PopupRect.Left + 2.f * Gap, RowRect.Bottom - RowRect.Top);
+
+		const TSharedPtr<IMenu> Menu = FSlateApplication::Get().PushMenu(RowWidget, RowPath, Content, AnchorPosition,
+			FPopupTransitionEffect(FPopupTransitionEffect::SubMenu), /*bFocusImmediately*/ false, AnchorSize);
+		if (!Menu.IsValid())
+		{
+			return nullptr;
+		}
+
+		Menu->GetOnMenuDismissed().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnBranchActionsDismissed);
+		BranchActionsMenu = Menu;
+		BranchActionsMenuContent = Content;
+		BranchActionsBranchId = InBranch->Id;
+		return Content;
+	}
+
+	void CloseBranchActions()
+	{
+		if (const TSharedPtr<IMenu> Menu = BranchActionsMenu.Pin())
+		{
+			Menu->Dismiss();
+		}
+		BranchActionsMenu.Reset();
+		BranchActionsMenuContent.Reset();
+		BranchActionsBranchId.Reset();
+	}
+
+	void OnBranchActionsDismissed(TSharedRef<IMenu> InMenu)
+	{
+		if (BranchActionsMenu.Pin().Get() == &InMenu.Get())
+		{
+			BranchActionsMenu.Reset();
+			BranchActionsMenuContent.Reset();
+			BranchActionsBranchId.Reset();
+		}
+	}
+
+	FReply OnBranchActionsBack()
+	{
+		// Focus moves first, so the menu stack sees it stay in the Branch Selector rather than leave the menus
+		FSlateApplication::Get().SetKeyboardFocus(BranchTreeView, EFocusCause::SetDirectly);
+		CloseBranchActions();
+		return FReply::Handled();
+	}
+
+	static FReply FocusFirstBranchAction(const TSharedPtr<SLoreBranchActionsMenu>& InMenu)
+	{
+		return InMenu.IsValid() ? InMenu->FocusFirstAction() : FReply::Handled();
+	}
+
+	/** Switch, Preview, Archive or Unarchive, and Merge from; the owner can archive a personal branch they are not on */
+	TArray<FLoreBranchAction> MakeBranchActions(const TSharedRef<FLoreBranchExplorerBranchData>& InBranch)
+	{
+		TArray<FLoreBranchAction> Actions;
+		const TSharedPtr<FLoreBranchExplorerBranchData> Branch = InBranch;
+		const auto AddAction = [this, &Actions](const FText& InLabel, const FSlateBrush* InIcon, bool bInIsEnabled, const FText& InToolTip, TFunction<void()>&& InRun)
+		{
+			Actions.Add({ InLabel, InToolTip, InIcon, bInIsEnabled, FSimpleDelegate::CreateSPLambda(this, [this, Run = MoveTemp(InRun)]()
+				{
+					BranchSelector->SetIsOpen(false);
+					Run();
+				}) });
+		};
+
+		{
+			FText ErrorMessage;
+			const bool bCanSwitchBranch = Controller->CanSwitchBranch(InBranch, &ErrorMessage);
+			AddAction(
+				LOCTEXT("ContextMenuBranchSwitch", "Switch to Branch"),
+				FAppStyle::Get().GetBrush("GraphEditor.Switch_16x"),
+				bCanSwitchBranch,
+				bCanSwitchBranch ? LOCTEXT("ContextMenuBranchSwitchToolTip", "Switch to Branch") : ErrorMessage,
+				[this, Branch]() { SwitchToBranch(Branch); });
+		}
+
+		{
+			const bool bCanPreviewBranch = InBranch->Id != Controller->GetSelectedBranchId();
+			AddAction(
+				LOCTEXT("BranchActionPreview", "Preview Branch"),
+				FAppStyle::Get().GetBrush("Icons.Visible"),
+				bCanPreviewBranch,
+				bCanPreviewBranch
+					? LOCTEXT("BranchActionPreviewToolTip", "View this branch without switching to it")
+					: LOCTEXT("BranchActionPreviewViewed", "You are already viewing this branch."),
+				[this, Branch]() { OnBranchTreeClick(Branch); });
+		}
+
+		const FSlateBrush* ArchiveIcon = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Archive");
+		if (InBranch->bDeletedRemote)
+		{
+			FText ErrorMessage;
+			bool bCanUnarchiveBranch = false;
+			if (InBranch->IsPersonal())
+			{
+				ErrorMessage = LOCTEXT("BranchActionUnarchivePersonal", "Can't unarchive this branch because it's a personal backup branch.");
+			}
+			else
+			{
+				bCanUnarchiveBranch = Controller->CanUnarchiveBranch(InBranch, &ErrorMessage);
+			}
+			AddAction(
+				LOCTEXT("ContextMenuBranchUnarchive", "Unarchive Branch"),
+				ArchiveIcon,
+				bCanUnarchiveBranch,
+				bCanUnarchiveBranch ? LOCTEXT("ContextMenuBranchUnarchiveToolTip", "Unarchive Branch") : ErrorMessage,
+				[this, Branch]() { UnarchiveBranch(Branch); });
+		}
+		else
+		{
+			FText ErrorMessage;
+			const bool bCanArchiveBranch = Controller->CanArchiveBranch(InBranch, &ErrorMessage);
+			const FText ArchiveToolTip = InBranch->IsPersonal()
+				? LOCTEXT("BranchActionArchivePersonalToolTip", "Archives your personal backup branch, discarding the changes saved on it. It can't be unarchived.")
+				: LOCTEXT("ContextMenuBranchArchiveToolTip", "Archives the selected branch, hiding it from the active view without deleting it. You can unarchive it later.");
+			AddAction(
+				LOCTEXT("ContextMenuBranchArchive", "Archive Branch"),
+				ArchiveIcon,
+				bCanArchiveBranch,
+				bCanArchiveBranch ? ArchiveToolTip : ErrorMessage,
+				[this, Branch]() { ArchiveBranch(Branch); });
+		}
+
+		{
+			FText ErrorMessage;
+			const bool bCanMergeFromBranch = Controller->CanMergeFromBranch(InBranch, &ErrorMessage);
+			AddAction(
+				LOCTEXT("ContextMenuBranchMergeFrom", "Merge from Branch"),
+				FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Merge"),
+				bCanMergeFromBranch,
+				bCanMergeFromBranch ? LOCTEXT("ContextMenuBranchMergeFromToolTip", "Merge from Branch") : ErrorMessage,
+				[this, Branch]() { MergeFromBranch(Branch); });
+		}
+
+		return Actions;
+	}
+
+	bool HasChildBranches(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranch) const
+	{
+		const TArray<TSharedPtr<FLoreBranchExplorerBranchData>>* Children = BranchParentToChildrenMap.Find(InBranch->Id);
+		return Children != nullptr && !Children->IsEmpty();
 	}
 
 	void OnViewFilterChanged()
@@ -3467,6 +3914,12 @@ private:
 	/** The consolidated view's "Viewing: <branch>" dropdown, holding the tree */
 	TSharedPtr<SMenuAnchor> BranchSelector;
 	TSharedPtr<SButton> BranchSelectorButton;
+	/** The Branch Selector's popup, beside which a row's actions open */
+	TSharedPtr<SBorder> BranchSelectorPopup;
+	/** The open row actions, and the branch they act on */
+	TWeakPtr<IMenu> BranchActionsMenu;
+	TWeakPtr<SLoreBranchActionsMenu> BranchActionsMenuContent;
+	FString BranchActionsBranchId;
 	FTableRowStyle BranchRowStyle;
 	FTableRowStyle BranchSelectorRowStyle;
 	FHyperlinkStyle SyncedRevisionLinkStyle;
