@@ -167,6 +167,34 @@ bool UBTDecorator::IsFlowAbortModeValid() const
 	return true;
 }
 
+#if WITH_EDITOR
+TArray<TEnumAsByte<EBTFlowAbortMode::Type>> UBTDecorator::GetValidFlowAbortModes() const
+{
+	const UBTCompositeNode* Parent = GetParentNode();
+	const bool bAllowSelf = bAllowAbortChildNodes && (Parent == nullptr || Parent->CanAbortSelf());
+	const bool bAllowLowerPriority = bAllowAbortLowerPri && (Parent == nullptr || Parent->CanAbortLowerPriority());
+
+	TArray<TEnumAsByte<EBTFlowAbortMode::Type>> Modes;
+	if (bAllowAbortNone)
+	{
+		Modes.Add(EBTFlowAbortMode::None);
+	}
+	if (bAllowSelf)
+	{
+		Modes.Add(EBTFlowAbortMode::Self);
+	}
+	if (bAllowLowerPriority)
+	{
+		Modes.Add(EBTFlowAbortMode::LowerPriority);
+	}
+	if (bAllowSelf && bAllowLowerPriority)
+	{
+		Modes.Add(EBTFlowAbortMode::Both);
+	}
+	return Modes;
+}
+#endif
+
 void UBTDecorator::UpdateFlowAbortMode()
 {
 #if WITH_EDITOR

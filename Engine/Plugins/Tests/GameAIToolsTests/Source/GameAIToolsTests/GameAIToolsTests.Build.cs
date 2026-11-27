@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"EnvironmentQueryEditor",
+					"GameplayTags",
 					"GraphEditor",
 					"Slate",
 					"SlateCore",

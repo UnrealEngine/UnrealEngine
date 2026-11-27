@@ -24,6 +24,14 @@ class UBTTaskNode;
 /**
  * Inspect and edit BehaviorTree assets in the editor: create trees and blackboards, build,
  * rearrange, and traverse the node graph, configure nodes, and manage blackboard keys.
+ *
+ * The node graph is an ordinary editor graph, so BlueprintToolset's generic graph tools apply to it. Get it with
+ * BehaviorTreeEditingSubsystem.GetGraph (a tree never opened in the editor has none until AddRootComposite or another
+ * write creates it) rather than by path: the graph is named "BehaviorTree" in a toolset-created tree and "Behavior Tree" in an editor-created one.
+ * GetNodeInfos, GetNodeNote, SetNodeNote, SetNodeNotePinned and DiffGraphs work as on any graph. SetNodePosition
+ * changes the position only; the compiled child order follows X at the next rebuild of the asset, so use
+ * MoveGraphNode to move, reorder and recompile in one step. ArrangeGraphLayered has no effect on a Behavior Tree
+ * graph (use BehaviorTreeEditingSubsystem.AutoArrange).
  */
 UCLASS(BlueprintType, MinimalAPI)
 class UBehaviorTreeToolset : public UToolsetDefinition
@@ -65,16 +73,17 @@ public:
 	// ---------------------------------------------------------------- //
 
 	/**
-	 * Adds the tree's single root composite.
+	 * Adds the tree's single root composite. Raises when the tree already has one.
 	 * @param BehaviorTree The tree to modify.
 	 * @param CompositeClass A concrete, placeable composite class.
-	 * @return The new composite's graph node, or null if a root composite already exists.
+	 * @return The new composite's graph node.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBehaviorTreeGraphNode* AddRootComposite(UBehaviorTree* BehaviorTree, TSubclassOf<UBTCompositeNode> CompositeClass);
 
 	/**
-	 * Adds a composite as a child of a composite (or root) parent.
+	 * Adds a composite as a child of a composite (or root) parent, under the parent's first output pin.
+	 * Raises when the editor's connection rules refuse the link or the pin already holds its single link.
 	 * @param Parent Graph node to add the composite under.
 	 * @param CompositeClass A concrete, placeable composite class.
 	 * @param Index Sibling position; -1 appends.
@@ -84,7 +93,8 @@ public:
 	static UBehaviorTreeGraphNode* AddComposite(UBehaviorTreeGraphNode* Parent, TSubclassOf<UBTCompositeNode> CompositeClass, int32 Index = -1);
 
 	/**
-	 * Adds a task as a child of a composite parent.
+	 * Adds a task as a child of a composite parent, under the parent's first output pin.
+	 * Raises when the editor's connection rules refuse the link or the pin already holds its single link.
 	 * @param Parent Composite graph node to add the task under.
 	 * @param TaskClass A concrete, placeable task class.
 	 * @param Index Sibling position; -1 appends.
@@ -97,7 +107,7 @@ public:
 	 * Reorders a child among its siblings.
 	 * @param Parent The parent graph node.
 	 * @param Child The child graph node to move.
-	 * @param NewIndex Target sibling position.
+	 * @param NewIndex Target sibling position; negative appends, past the end clamps to the last position.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static void MoveGraphNode(UBehaviorTreeGraphNode* Parent, UBehaviorTreeGraphNode* Child, int32 NewIndex);
@@ -114,7 +124,7 @@ public:
 	// ---------------------------------------------------------------- //
 
 	/**
-	 * Adds a decorator subnode to an owner.
+	 * Adds a decorator subnode to a composite or task owner. Raises when the editor's attach rules refuse it.
 	 * @param Owner Graph node to attach the decorator to.
 	 * @param DecoratorClass A concrete, placeable decorator class.
 	 * @param Index Position among the owner's decorators; -1 appends.
@@ -124,8 +134,8 @@ public:
 	static UBehaviorTreeGraphNode* AddDecorator(UBehaviorTreeGraphNode* Owner, TSubclassOf<UBTDecorator> DecoratorClass, int32 Index = -1);
 
 	/**
-	 * Adds a service subnode to a composite owner.
-	 * @param Owner Composite graph node to attach the service to.
+	 * Adds a service subnode to a composite or task owner. Raises when the editor's attach rules refuse it.
+	 * @param Owner Composite or task graph node to attach the service to.
 	 * @param ServiceClass A concrete, placeable service class.
 	 * @param Index Position among the owner's services; -1 appends.
 	 * @return The new service's graph node.
@@ -134,7 +144,8 @@ public:
 	static UBehaviorTreeGraphNode* AddService(UBehaviorTreeGraphNode* Owner, TSubclassOf<UBTService> ServiceClass, int32 Index = -1);
 
 	/**
-	 * Adds a root-level decorator, used when the tree is referenced as a subtree.
+	 * Adds a root-level decorator to the root composite, used when the tree is referenced as a subtree.
+	 * Raises when the tree has no root composite.
 	 * @param BehaviorTree The tree to modify.
 	 * @param DecoratorClass A concrete, placeable decorator class.
 	 * @param Index Position among the root decorators; -1 appends.
@@ -144,7 +155,7 @@ public:
 	static UBehaviorTreeGraphNode* AddRootDecorator(UBehaviorTree* BehaviorTree, TSubclassOf<UBTDecorator> DecoratorClass, int32 Index = -1);
 
 	/**
-	 * Removes a decorator or service subnode from its owner.
+	 * Removes a decorator or service subnode from its owner. Raises for an injected decorator.
 	 * @param Owner The owner graph node.
 	 * @param Subnode The decorator or service graph node to remove.
 	 */
@@ -199,7 +210,8 @@ public:
 
 	/**
 	 * Returns the behavior node instance that a graph node wraps. This is the object that holds the
-	 * node's settings.
+	 * node's settings. Raises for the root graph node and for a composite decorator, which have none
+	 * (a composite decorator's conditions live in its logic graph).
 	 * @param Node The graph node to read.
 	 * @return The node instance.
 	 */
@@ -207,9 +219,9 @@ public:
 	static UBTNode* GetNodeInstance(UBehaviorTreeGraphNode* Node);
 
 	/**
-	 * Returns the BehaviorTree run by a RunBehavior task node instance.
+	 * Returns the BehaviorTree run by a RunBehavior task node instance. Raises when the node is not a RunBehavior task.
 	 * @param Node The node instance to inspect.
-	 * @return The referenced subtree, or null if the node is not a RunBehavior task.
+	 * @return The referenced subtree, or null when none is assigned.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static UBehaviorTree* GetSubtree(UBTNode* Node);

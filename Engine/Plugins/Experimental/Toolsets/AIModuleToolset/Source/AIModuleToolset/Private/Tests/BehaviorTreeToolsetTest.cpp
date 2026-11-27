@@ -96,8 +96,29 @@ void FBehaviorTreeToolsetSpec::Define()
 			UBehaviorTree* Tree = Sandbox->CreateTree();
 			TestNotNull(TEXT("First root composite"),
 				UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass()));
-			TestNull(TEXT("Second root composite rejected"),
-				UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass()));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Tree]() -> void
+			{
+				UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
+			});
+			TestTrue(TEXT("Second root composite raises 'already has a root composite'")
+				, ExceptionHandler.GetException().Contains(TEXT("already has a root composite")));
+		});
+
+		It(TEXT("Refuses a task under a task with the editor's reason"), [this]()
+		{
+			UBehaviorTree* Tree = Sandbox->CreateTree();
+			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
+			UBehaviorTreeGraphNode* Task = UBehaviorTreeToolset::AddTask(Root, UBTTask_Wait::StaticClass());
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Task]() -> void
+			{
+				UBehaviorTreeToolset::AddTask(Task, UBTTask_Wait::StaticClass());
+			});
+			TestTrue(TEXT("Task under task raises 'no output pins'")
+				, ExceptionHandler.GetException().Contains(TEXT("no output pins")));
 		});
 
 		It(TEXT("Rejects an abstract task class with a raised error"), [this]()
@@ -206,6 +227,29 @@ void FBehaviorTreeToolsetSpec::Define()
 
 			TestTrue(TEXT("Moved node keeps its instance (config not lost)"),
 				UBehaviorTreeToolset::GetNodeInstance(Second) == SecondInstance);
+		});
+
+		It(TEXT("Rejects a subnode that does not belong to the named owner"), [this]()
+		{
+			UBehaviorTree* Tree = Sandbox->CreateTree();
+			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
+			UBehaviorTreeGraphNode* Task = UBehaviorTreeToolset::AddTask(Root, UBTTask_Wait::StaticClass());
+			UBehaviorTreeGraphNode* Decorator = UBehaviorTreeToolset::AddDecorator(Root, UBTDecorator_Cooldown::StaticClass());
+
+			FToolCallExceptionHandler MismatchHandler;
+			MismatchHandler.CaptureErrorsIn([Task, Decorator]() -> void
+			{
+				UBehaviorTreeToolset::RemoveSubnode(Task, Decorator);
+			});
+			TestTrue(TEXT("Wrong owner raises"), MismatchHandler.GetException().Contains(TEXT("is not a decorator or service of")));
+
+			FToolCallExceptionHandler NullHandler;
+			NullHandler.CaptureErrorsIn([Decorator]() -> void
+			{
+				UBehaviorTreeToolset::MoveSubnode(nullptr, Decorator, 0);
+			});
+			TestTrue(TEXT("Null owner raises"), NullHandler.GetException().Contains(TEXT("required")));
+			TestEqual(TEXT("Decorator still attached"), UBehaviorTreeToolset::GetDecoratorGraphNodes(Root).Num(), 1);
 		});
 
 		It(TEXT("Removing a child composite prunes it from the tree"), [this]()

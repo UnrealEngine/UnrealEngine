@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AIGraphEditor.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
@@ -105,6 +106,12 @@ public:
 	UE_API bool CanSearchTree() const;
 
 	UE_API void JumpToNode(const UEdGraphNode* Node);
+
+	/**
+	 * Selects Nodes in the document tab of their graph, opening the tab when needed, focuses that tab's graph editor
+	 * and jumps to the first node (to its owner for a decorator or service). Nodes must share one graph of this editor's tree.
+	 */
+	void SelectNodes(TConstArrayView<UEdGraphNode*> Nodes);
 
 	UE_API bool IsPropertyEditable() const;
 	UE_API void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);

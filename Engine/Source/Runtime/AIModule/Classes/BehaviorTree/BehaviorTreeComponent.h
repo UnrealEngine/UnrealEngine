@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
 #include "UObject/ObjectMacros.h"
 #include "EngineDefines.h"
 #include "BehaviorTree/BehaviorTreeTypes.h"
@@ -228,6 +229,12 @@ public:
 	
 	/** get index of active instance on stack */
 	uint16 GetActiveInstanceIdx() const;
+
+	/** @return view of the live instance stack, root tree first; the next push or pop of an instance invalidates it */
+	TConstArrayView<FBehaviorTreeInstance> GetInstanceStack() const;
+
+	/** @return asset the instance at InstanceIdx runs; null for an index off the stack */
+	UBehaviorTree* GetInstanceTree(int32 InstanceIdx) const;
 
 	/** @return node memory */
 	AIMODULE_API uint8* GetNodeMemory(const UBTNode* Node, int32 InstanceIdx) const;
@@ -575,6 +582,11 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // Inlines
 
+inline UBehaviorTree* UBehaviorTreeComponent::GetInstanceTree(int32 InstanceIdx) const
+{
+	return InstanceStack.IsValidIndex(InstanceIdx) ? KnownInstances[InstanceStack[InstanceIdx].InstanceIdIndex].TreeAsset : nullptr;
+}
+
 inline UBehaviorTree* UBehaviorTreeComponent::GetCurrentTree() const
 {
 	return InstanceStack.Num() ? KnownInstances[InstanceStack[ActiveInstanceIdx].InstanceIdIndex].TreeAsset : NULL;
@@ -593,6 +605,11 @@ inline const UBTNode* UBehaviorTreeComponent::GetActiveNode() const
 inline uint16 UBehaviorTreeComponent::GetActiveInstanceIdx() const
 {
 	return ActiveInstanceIdx;
+}
+
+inline TConstArrayView<FBehaviorTreeInstance> UBehaviorTreeComponent::GetInstanceStack() const
+{
+	return InstanceStack;
 }
 
 inline bool UBehaviorTreeComponent::IsRestartPending() const

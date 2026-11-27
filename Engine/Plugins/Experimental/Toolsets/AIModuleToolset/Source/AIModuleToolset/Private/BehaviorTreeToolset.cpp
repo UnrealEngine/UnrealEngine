@@ -3,7 +3,6 @@
 #include "BehaviorTreeToolset.h"
 
 #include "AIGraphTypes.h"
-#include "AIToolsetUtils.h"
 #include "AssetToolsModule.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType.h"
@@ -13,25 +12,16 @@
 #include "BehaviorTree/BTNode.h"
 #include "BehaviorTree/BTService.h"
 #include "BehaviorTree/BTTaskNode.h"
-#include "BehaviorTree/Composites/BTComposite_SimpleParallel.h"
-#include "BehaviorTree/Tasks/BTTask_RunBehavior.h"
 #include "BehaviorTreeFactory.h"
 #include "BehaviorTreeGraph.h"
 #include "BehaviorTreeGraphNode.h"
-#include "BehaviorTreeGraphNode_Composite.h"
-#include "BehaviorTreeGraphNode_Decorator.h"
 #include "BehaviorTreeGraphNode_Root.h"
-#include "BehaviorTreeGraphNode_Service.h"
-#include "BehaviorTreeGraphNode_SimpleParallel.h"
-#include "BehaviorTreeGraphNode_SubtreeTask.h"
-#include "BehaviorTreeGraphNode_Task.h"
 #include "BlackboardDataFactory.h"
-#include "EdGraph/EdGraphPin.h"
-#include "EdGraphSchema_BehaviorTree.h"
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Modules/ModuleManager.h"
+#include "Scripting/BehaviorTreeEditingSubsystem.h"
 #include "Scripting/BlackboardEditingSubsystem.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
@@ -40,12 +30,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeToolset)
 
-using namespace UE::AIModuleToolset::Graph;
-
 namespace
 {
-	constexpr float ChildXSpacing = 400.0f;
-
 	UBehaviorTreeGraph* GetBTGraph(UBehaviorTree* BehaviorTree)
 	{
 		return BehaviorTree ? Cast<UBehaviorTreeGraph>(BehaviorTree->BTGraph) : nullptr;
@@ -66,153 +52,6 @@ namespace
 			}
 		}
 		return nullptr;
-	}
-
-	UClass* ChooseGraphNodeClassForComposite(TSubclassOf<UBTCompositeNode> CompositeClass)
-	{
-		if (*CompositeClass == UBTComposite_SimpleParallel::StaticClass())
-		{
-			return UBehaviorTreeGraphNode_SimpleParallel::StaticClass();
-		}
-		return UBehaviorTreeGraphNode_Composite::StaticClass();
-	}
-
-	UClass* ChooseGraphNodeClassForTask(TSubclassOf<UBTTaskNode> TaskClass)
-	{
-		if (*TaskClass == UBTTask_RunBehavior::StaticClass())
-		{
-			return UBehaviorTreeGraphNode_SubtreeTask::StaticClass();
-		}
-		return UBehaviorTreeGraphNode_Task::StaticClass();
-	}
-
-	/** Returns the parent's existing children (graph nodes) ordered as they appear on the output pin. */
-	TArray<UBehaviorTreeGraphNode*> GetOrderedChildren(UBehaviorTreeGraphNode* Parent)
-	{
-		TArray<UBehaviorTreeGraphNode*> Result;
-		UEdGraphPin* OutPin = FindPin(Parent, EGPD_Output);
-		if (!OutPin)
-		{
-			return Result;
-		}
-		Result.Reserve(OutPin->LinkedTo.Num());
-		for (UEdGraphPin* LinkedPin : OutPin->LinkedTo)
-		{
-			if (LinkedPin)
-			{
-				if (UBehaviorTreeGraphNode* Child = Cast<UBehaviorTreeGraphNode>(LinkedPin->GetOwningNode()))
-				{
-					Result.Add(Child);
-				}
-			}
-		}
-		return Result;
-	}
-
-	/** Computes an X position that, when sorted with existing children's X, lands at TargetIndex. */
-	float ComputeChildXPosition(UBehaviorTreeGraphNode* Parent, int32 TargetIndex)
-	{
-		TArray<UBehaviorTreeGraphNode*> Siblings = GetOrderedChildren(Parent);
-		const int32 Count = Siblings.Num();
-		const float ParentX = static_cast<float>(Parent->NodePosX);
-
-		if (Count == 0)
-		{
-			return ParentX;
-		}
-		// Children are ordered by X, so -1 (and anything past the end) must map to the rightmost
-		// slot to append; only an explicit 0 prepends.
-		if (TargetIndex < 0 || TargetIndex >= Count)
-		{
-			return static_cast<float>(Siblings[Count - 1]->NodePosX) + ChildXSpacing;
-		}
-		if (TargetIndex == 0)
-		{
-			return static_cast<float>(Siblings[0]->NodePosX) - ChildXSpacing;
-		}
-		const float Left = static_cast<float>(Siblings[TargetIndex - 1]->NodePosX);
-		const float Right = static_cast<float>(Siblings[TargetIndex]->NodePosX);
-		return 0.5f * (Left + Right);
-	}
-
-	UBehaviorTreeGraphNode* SpawnTopLevelNode(UClass* GraphNodeClass, UClass* InstanceClass, UBehaviorTreeGraph& Graph)
-	{
-		UBehaviorTreeGraphNode* GraphNode = NewObject<UBehaviorTreeGraphNode>(&Graph, GraphNodeClass, NAME_None, RF_Transactional);
-		GraphNode->ClassData = FGraphNodeClassData(InstanceClass, FString());
-		GraphNode->CreateNewGuid();
-		Graph.AddNode(GraphNode, /*bUserAction*/false, /*bSelectNewNode*/false);
-		GraphNode->PostPlacedNewNode();
-		GraphNode->AllocateDefaultPins();
-		return GraphNode;
-	}
-
-	UBehaviorTreeGraphNode* AddChildNode(UBehaviorTreeGraphNode* Parent, UClass* GraphNodeClass, UClass* InstanceClass, int32 Index)
-	{
-		if (!Parent || !GraphNodeClass || !InstanceClass)
-		{
-			return nullptr;
-		}
-		UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(Parent->GetGraph());
-		if (!Graph)
-		{
-			return nullptr;
-		}
-		UEdGraphPin* ParentOut = FindPin(Parent, EGPD_Output);
-		if (!ParentOut)
-		{
-			return nullptr;
-		}
-
-		const float TargetX = ComputeChildXPosition(Parent, Index);
-		UBehaviorTreeGraphNode* Child = SpawnTopLevelNode(GraphNodeClass, InstanceClass, *Graph);
-		if (!Child)
-		{
-			return nullptr;
-		}
-		Child->NodePosX = static_cast<int32>(TargetX);
-		Child->NodePosY = Parent->NodePosY + 200;
-
-		UEdGraphPin* ChildIn = FindPin(Child, EGPD_Input);
-		if (ChildIn)
-		{
-			ParentOut->MakeLinkTo(ChildIn);
-		}
-
-		Graph->NotifyGraphChanged();
-		Graph->UpdateAsset(UBehaviorTreeGraph::KeepRebuildCounter);
-		Graph->MarkPackageDirty();
-		return Child;
-	}
-
-	// Move a subnode to position Index within its bucket (decorators or services), reusing the same
-	// reorder the editor runs on a drag & drop so the typed bucket and the combined SubNodes list
-	// stay in sync. We hand the engine an anchor sibling and let it work out where the node lands;
-	// Index stays a plain bucket position for the caller. A negative Index, or one past the last
-	// slot, appends.
-	void ReorderSubNode(UBehaviorTreeGraphNode* Owner, UBehaviorTreeGraphNode* SubNode, const TArray<TObjectPtr<UBehaviorTreeGraphNode>>& Bucket, int32 Index)
-	{
-		const int32 CurrentIdx = Bucket.IndexOfByKey(SubNode);
-		if (CurrentIdx == INDEX_NONE)
-		{
-			return;
-		}
-
-		// A negative Index, or one past the end, means "append" (the last slot).
-		const int32 LastIdx = Bucket.Num() - 1;
-		const int32 Target = (Index < 0 || Index > LastIdx) ? LastIdx : Index;
-		if (Target == CurrentIdx)
-		{
-			return;
-		}
-
-		// The sibling the node should sit in front of, as a drag & drop would land it: moving earlier
-		// drops before the node now at Target; moving later drops before the node just past it, or
-		// appends when Target is the last slot.
-		const int32 AnchorIdx = (Target < CurrentIdx) ? Target : Target + 1;
-		UBehaviorTreeGraphNode* Anchor = Bucket.IsValidIndex(AnchorIdx) ? Bucket[AnchorIdx].Get() : nullptr;
-
-		Owner->RemoveSubNode(SubNode);
-		Owner->InsertSubNodeAt(SubNode, Anchor ? Owner->FindSubNodeDropIndex(Anchor) : 0);
 	}
 
 	// Blackboard-key selector helpers, shared by GetAllowedBlackboardKeys and SetNodeBlackboardKey.
@@ -325,7 +164,7 @@ void UBehaviorTreeToolset::SetBlackboard(UBehaviorTree* BehaviorTree, UBlackboar
 
 UBehaviorTreeGraphNode* UBehaviorTreeToolset::GetRootGraphNode(UBehaviorTree* BehaviorTree)
 {
-	return GetRoot(BehaviorTree);
+	return UBehaviorTreeEditingSubsystem::GetRootGraphNode(BehaviorTree);
 }
 
 // ------------------------------------------------------------------ //
@@ -334,138 +173,27 @@ UBehaviorTreeGraphNode* UBehaviorTreeToolset::GetRootGraphNode(UBehaviorTree* Be
 
 UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddRootComposite(UBehaviorTree* BehaviorTree, TSubclassOf<UBTCompositeNode> CompositeClass)
 {
-	if (!BehaviorTree)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddRootComposite: BehaviorTree is null."));
-		return nullptr;
-	}
-	if (!IsPlaceableClass(*CompositeClass, UBTCompositeNode::StaticClass()))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddRootComposite: %s is not a placeable composite; pass a concrete UBTCompositeNode subclass."),
-			*GetNameSafe(*CompositeClass)));
-		return nullptr;
-	}
-	UBehaviorTreeGraphNode_Root* Root = GetRoot(BehaviorTree);
-	if (!Root)
-	{
-		return nullptr;
-	}
-	UEdGraphPin* RootOut = FindPin(Root, EGPD_Output);
-	if (!RootOut || RootOut->LinkedTo.Num() > 0)
-	{
-		// Tree already has a root-attached composite; require explicit removal first.
-		return nullptr;
-	}
-	return AddChildNode(Root, ChooseGraphNodeClassForComposite(CompositeClass), *CompositeClass, /*Index*/0);
+	return UBehaviorTreeEditingSubsystem::AddRootComposite(BehaviorTree, CompositeClass);
 }
 
 UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddComposite(UBehaviorTreeGraphNode* Parent, TSubclassOf<UBTCompositeNode> CompositeClass, int32 Index)
 {
-	if (!Parent)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddComposite: Parent graph node is null."));
-		return nullptr;
-	}
-	if (!IsPlaceableClass(*CompositeClass, UBTCompositeNode::StaticClass()))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddComposite: %s is not a placeable composite; pass a concrete UBTCompositeNode subclass."),
-			*GetNameSafe(*CompositeClass)));
-		return nullptr;
-	}
-	return AddChildNode(Parent, ChooseGraphNodeClassForComposite(CompositeClass), *CompositeClass, Index);
+	return UBehaviorTreeEditingSubsystem::AddComposite(Parent, CompositeClass, Index);
 }
 
 UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddTask(UBehaviorTreeGraphNode* Parent, TSubclassOf<UBTTaskNode> TaskClass, int32 Index)
 {
-	if (!Parent)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddTask: Parent graph node is null."));
-		return nullptr;
-	}
-	if (!IsPlaceableClass(*TaskClass, UBTTaskNode::StaticClass()))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddTask: %s is not a placeable task; pass a concrete UBTTaskNode subclass."),
-			*GetNameSafe(*TaskClass)));
-		return nullptr;
-	}
-	return AddChildNode(Parent, ChooseGraphNodeClassForTask(TaskClass), *TaskClass, Index);
+	return UBehaviorTreeEditingSubsystem::AddTask(Parent, TaskClass, Index);
 }
 
 void UBehaviorTreeToolset::MoveGraphNode(UBehaviorTreeGraphNode* Parent, UBehaviorTreeGraphNode* Child, int32 NewIndex)
 {
-	if (!Parent || !Child)
-	{
-		return;
-	}
-	UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(Parent->GetGraph());
-	if (!Graph)
-	{
-		return;
-	}
-	TArray<UBehaviorTreeGraphNode*> Siblings = GetOrderedChildren(Parent);
-	const int32 CurrentIndex = Siblings.IndexOfByKey(Child);
-	if (CurrentIndex == INDEX_NONE)
-	{
-		return;
-	}
-	// Compute the X position without the child being considered.
-	Siblings.RemoveAt(CurrentIndex);
-	const int32 Count = Siblings.Num();
-	const int32 ClampedTarget = FMath::Clamp(NewIndex, 0, Count);
-
-	float TargetX;
-	if (Count == 0)
-	{
-		TargetX = static_cast<float>(Parent->NodePosX);
-	}
-	else if (ClampedTarget == 0)
-	{
-		TargetX = static_cast<float>(Siblings[0]->NodePosX) - ChildXSpacing;
-	}
-	else if (ClampedTarget >= Count)
-	{
-		TargetX = static_cast<float>(Siblings[Count - 1]->NodePosX) + ChildXSpacing;
-	}
-	else
-	{
-		const float Left = static_cast<float>(Siblings[ClampedTarget - 1]->NodePosX);
-		const float Right = static_cast<float>(Siblings[ClampedTarget]->NodePosX);
-		TargetX = 0.5f * (Left + Right);
-	}
-
-	Child->Modify();
-	Child->NodePosX = static_cast<int32>(TargetX);
-	Graph->RebuildChildOrder(Parent);
-	Graph->UpdateAsset(UBehaviorTreeGraph::KeepRebuildCounter);
-	Graph->MarkPackageDirty();
+	UBehaviorTreeEditingSubsystem::MoveGraphNode(Parent, Child, NewIndex);
 }
 
 void UBehaviorTreeToolset::RemoveGraphNode(UBehaviorTreeGraphNode* Node)
 {
-	if (!Node)
-	{
-		return;
-	}
-	if (Node->IsA(UBehaviorTreeGraphNode_Root::StaticClass()))
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveGraphNode: cannot remove the root node."));
-		return;
-	}
-	UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(Node->GetGraph());
-	if (!Graph)
-	{
-		return;
-	}
-
-	Node->Modify();
-	Node->DestroyNode();
-
-	Graph->NotifyGraphChanged();
-	Graph->UpdateAsset(UBehaviorTreeGraph::KeepRebuildCounter);
-	Graph->MarkPackageDirty();
+	UBehaviorTreeEditingSubsystem::RemoveGraphNode(Node);
 }
 
 // ------------------------------------------------------------------ //
@@ -474,132 +202,53 @@ void UBehaviorTreeToolset::RemoveGraphNode(UBehaviorTreeGraphNode* Node)
 
 UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddDecorator(UBehaviorTreeGraphNode* Owner, TSubclassOf<UBTDecorator> DecoratorClass, int32 Index)
 {
-	if (!Owner)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddDecorator: Owner graph node is null."));
-		return nullptr;
-	}
-	if (!IsPlaceableClass(*DecoratorClass, UBTDecorator::StaticClass()))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddDecorator: %s is not a placeable decorator; pass a concrete UBTDecorator subclass."),
-			*GetNameSafe(*DecoratorClass)));
-		return nullptr;
-	}
-	UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(Owner->GetGraph());
-	if (!Graph)
-	{
-		return nullptr;
-	}
-	UBehaviorTreeGraphNode_Decorator* SubNode = NewObject<UBehaviorTreeGraphNode_Decorator>(Graph, NAME_None, RF_Transactional);
-	SubNode->ClassData = FGraphNodeClassData(*DecoratorClass, FString());
-	Owner->AddSubNode(SubNode, Graph);
-	ReorderSubNode(Owner, SubNode, Owner->Decorators, Index);
-	Graph->MarkPackageDirty();
-	return SubNode;
+	return UBehaviorTreeEditingSubsystem::AddDecorator(Owner, DecoratorClass, Index);
 }
 
 UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddService(UBehaviorTreeGraphNode* Owner, TSubclassOf<UBTService> ServiceClass, int32 Index)
 {
-	if (!Owner)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddService: Owner graph node is null."));
-		return nullptr;
-	}
-	if (!IsPlaceableClass(*ServiceClass, UBTService::StaticClass()))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddService: %s is not a placeable service; pass a concrete UBTService subclass."),
-			*GetNameSafe(*ServiceClass)));
-		return nullptr;
-	}
-	UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(Owner->GetGraph());
-	if (!Graph)
-	{
-		return nullptr;
-	}
-	UBehaviorTreeGraphNode_Service* SubNode = NewObject<UBehaviorTreeGraphNode_Service>(Graph, NAME_None, RF_Transactional);
-	SubNode->ClassData = FGraphNodeClassData(*ServiceClass, FString());
-	Owner->AddSubNode(SubNode, Graph);
-	ReorderSubNode(Owner, SubNode, Owner->Services, Index);
-	Graph->MarkPackageDirty();
-	return SubNode;
+	return UBehaviorTreeEditingSubsystem::AddService(Owner, ServiceClass, Index);
 }
 
 UBehaviorTreeGraphNode* UBehaviorTreeToolset::AddRootDecorator(UBehaviorTree* BehaviorTree, TSubclassOf<UBTDecorator> DecoratorClass, int32 Index)
 {
-	if (!BehaviorTree)
+	return UBehaviorTreeEditingSubsystem::AddRootDecorator(BehaviorTree, DecoratorClass, Index);
+}
+
+namespace
+{
+	// The toolset names the owner too; the subsystem resolves it from the subnode, so the pair must agree.
+	bool CheckSubnodeOwner(const UBehaviorTreeGraphNode* Owner, const UBehaviorTreeGraphNode* Subnode)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddRootDecorator: BehaviorTree is null."));
-		return nullptr;
+		if (!Owner || !Subnode)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Owner and Subnode are required."));
+			return false;
+		}
+		if (!Owner->SubNodes.Contains(Subnode))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not a decorator or service of %s.")
+				, *Subnode->GetName(), *Owner->GetName()));
+			return false;
+		}
+		return true;
 	}
-	if (!IsPlaceableClass(*DecoratorClass, UBTDecorator::StaticClass()))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddRootDecorator: %s is not a placeable decorator; pass a concrete UBTDecorator subclass."),
-			*GetNameSafe(*DecoratorClass)));
-		return nullptr;
-	}
-	UBehaviorTreeGraphNode_Root* Root = GetRoot(BehaviorTree);
-	if (!Root)
-	{
-		return nullptr;
-	}
-	return AddDecorator(Root, DecoratorClass, Index);
 }
 
 void UBehaviorTreeToolset::RemoveSubnode(UBehaviorTreeGraphNode* Owner, UBehaviorTreeGraphNode* Subnode)
 {
-	if (!Owner || !Subnode)
+	if (CheckSubnodeOwner(Owner, Subnode))
 	{
-		return;
+		UBehaviorTreeEditingSubsystem::RemoveSubnode(Subnode);
 	}
-	UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(Owner->GetGraph());
-	if (!Graph)
-	{
-		return;
-	}
-	Owner->Modify();
-	Subnode->Modify();
-	Owner->RemoveSubNode(Subnode);
-	Subnode->DestroyNode();
-
-	Graph->NotifyGraphChanged();
-	Graph->UpdateAsset(UBehaviorTreeGraph::KeepRebuildCounter);
-	Graph->MarkPackageDirty();
 }
 
 void UBehaviorTreeToolset::MoveSubnode(UBehaviorTreeGraphNode* Owner, UBehaviorTreeGraphNode* Subnode, int32 Index)
 {
-	if (!Owner || !Subnode)
+	if (CheckSubnodeOwner(Owner, Subnode))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveSubnode: Owner or Subnode is null."));
-		return;
+		UBehaviorTreeEditingSubsystem::MoveSubnode(Subnode, Owner, Index);
 	}
-	UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(Owner->GetGraph());
-	if (!Graph)
-	{
-		return;
-	}
-
-	Owner->Modify();
-	if (Owner->Decorators.Contains(Subnode))
-	{
-		ReorderSubNode(Owner, Subnode, Owner->Decorators, Index);
-	}
-	else if (Owner->Services.Contains(Subnode))
-	{
-		ReorderSubNode(Owner, Subnode, Owner->Services, Index);
-	}
-	else
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveSubnode: Subnode is not a decorator or service of Owner."));
-		return;
-	}
-
-	Graph->NotifyGraphChanged();
-	Graph->UpdateAsset(UBehaviorTreeGraph::KeepRebuildCounter);
-	Graph->MarkPackageDirty();
 }
 
 // ------------------------------------------------------------------ //
@@ -613,47 +262,27 @@ UBlackboardData* UBehaviorTreeToolset::GetBlackboard(UBehaviorTree* BehaviorTree
 
 TArray<UBehaviorTreeGraphNode*> UBehaviorTreeToolset::GetChildGraphNodes(UBehaviorTreeGraphNode* Parent)
 {
-	return Parent ? GetOrderedChildren(Parent) : TArray<UBehaviorTreeGraphNode*>();
+	return UBehaviorTreeEditingSubsystem::GetChildGraphNodes(Parent);
 }
 
 TArray<UBehaviorTreeGraphNode*> UBehaviorTreeToolset::GetDecoratorGraphNodes(UBehaviorTreeGraphNode* Owner)
 {
-	TArray<UBehaviorTreeGraphNode*> Result;
-	if (Owner)
-	{
-		for (UBehaviorTreeGraphNode* Decorator : Owner->Decorators)
-		{
-			Result.Add(Decorator);
-		}
-	}
-	return Result;
+	return UBehaviorTreeEditingSubsystem::GetDecoratorGraphNodes(Owner);
 }
 
 TArray<UBehaviorTreeGraphNode*> UBehaviorTreeToolset::GetServiceGraphNodes(UBehaviorTreeGraphNode* Owner)
 {
-	TArray<UBehaviorTreeGraphNode*> Result;
-	if (Owner)
-	{
-		for (UBehaviorTreeGraphNode* Service : Owner->Services)
-		{
-			Result.Add(Service);
-		}
-	}
-	return Result;
+	return UBehaviorTreeEditingSubsystem::GetServiceGraphNodes(Owner);
 }
 
 UBTNode* UBehaviorTreeToolset::GetNodeInstance(UBehaviorTreeGraphNode* Node)
 {
-	return Node ? Cast<UBTNode>(Node->NodeInstance) : nullptr;
+	return UBehaviorTreeEditingSubsystem::GetNodeInstance(Node);
 }
 
 UBehaviorTree* UBehaviorTreeToolset::GetSubtree(UBTNode* Node)
 {
-	if (UBTTask_RunBehavior* RunBehavior = Cast<UBTTask_RunBehavior>(Node))
-	{
-		return RunBehavior->GetSubtreeAsset();
-	}
-	return nullptr;
+	return UBehaviorTreeEditingSubsystem::GetSubtree(Node);
 }
 
 // ------------------------------------------------------------------ //

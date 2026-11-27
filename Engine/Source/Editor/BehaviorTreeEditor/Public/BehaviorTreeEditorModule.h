@@ -6,10 +6,12 @@
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
 class IBehaviorTreeEditor;
 struct FGraphNodeClassHelper;
+namespace UE::Toolset { class FToolsetRegistration; }
 
 DECLARE_LOG_CATEGORY_EXTERN(LogBehaviorTreeEditor, Log, All);
 
@@ -17,6 +19,9 @@ DECLARE_LOG_CATEGORY_EXTERN(LogBehaviorTreeEditor, Log, All);
 class FBehaviorTreeEditorModule : public IModuleInterface, public IHasMenuExtensibility, public IHasToolBarExtensibility
 {
 public:
+	FBehaviorTreeEditorModule();
+	virtual ~FBehaviorTreeEditorModule() override;
+
 	// IModuleInterface
 	BEHAVIORTREEEDITOR_API virtual void StartupModule() override;
 	BEHAVIORTREEEDITOR_API virtual void ShutdownModule() override;
@@ -30,6 +35,9 @@ public:
 
 	TSharedPtr<FGraphNodeClassHelper> GetClassCache() const { return ClassCache; }
 
+	/** The node class cache, built on first use; the editor and scripted edits share the one list of placeable classes. */
+	BEHAVIORTREEEDITOR_API TSharedRef<FGraphNodeClassHelper> GetOrCreateClassCache();
+
 	/** Behavior Tree app identifier string */
 	static BEHAVIORTREEEDITOR_API const FName BehaviorTreeEditorAppIdentifier;
 
@@ -38,5 +46,8 @@ private:
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 
 	TSharedPtr<FGraphNodeClassHelper> ClassCache;
+
+	/** Keeps the editing subsystem registered as a toolset while the module is loaded. */
+	TUniquePtr<UE::Toolset::FToolsetRegistration> EditingToolsetRegistration;
 };
 

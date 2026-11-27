@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AIGraphTypes.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BTCompositeNode.h"
 #include "BehaviorTree/Composites/BTComposite_Selector.h"
@@ -23,22 +22,26 @@
 #include "BehaviorTreeGraphNode_Task.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
-#include "Editor.h"
-#include "Framework/Docking/TabManager.h"
+#include "GameAIToolsTestHelpers.h"
 #include "GraphEditor.h"
-#include "HAL/IConsoleManager.h"
-#include "HAL/PlatformApplicationMisc.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
-#include "Subsystems/AssetEditorSubsystem.h"
+#include "ScopedAssetEditor.h"
+#include "ScopedClipboard.h"
+#include "Templates/UniquePtr.h"
+#include "ToolkitCommandDriver.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
-#include "Widgets/Docking/SDockTab.h"
 
-#if WITH_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS
 
-namespace UE::BehaviorTreeEditor::Private
+namespace UE::GameAIToolsTests::Private
 {
+	/** Horizontal gap between siblings and the rows the branch's nodes sit on: the selector under the root, its children and the sequence's child. */
+	constexpr int32 SiblingSpacing = 300;
+	constexpr int32 SelectorRowY = 100;
+	constexpr int32 SelectorChildRowY = 200;
+	constexpr int32 SequenceChildRowY = 300;
+
 	// Main-graph nodes other than the root, in graph order.
 	TArray<UBehaviorTreeGraphNode*> GetBranchNodes(const UBehaviorTreeGraph& Graph)
 	{
@@ -54,33 +57,16 @@ namespace UE::BehaviorTreeEditor::Private
 		return Nodes;
 	}
 
+	// A node linked under Parent on row PosY, one SiblingSpacing right of Parent's last child.
 	template <typename TGraphNode>
 	TGraphNode* SpawnNode(UBehaviorTreeGraph& Graph, UClass* InstanceClass, UBehaviorTreeGraphNode* Parent, int32 PosY)
 	{
-		TGraphNode* Node = NewObject<TGraphNode>(&Graph, NAME_None, RF_Transactional);
-		Node->ClassData = FGraphNodeClassData(InstanceClass, FString());
-		Node->CreateNewGuid();
-		Graph.AddNode(Node, /*bUserAction*/false, /*bSelectNewNode*/false);
-		Node->PostPlacedNewNode();
-		Node->AllocateDefaultPins();
-		Node->NodePosX = Parent ? Parent->NodePosX + Parent->GetOutputPin()->LinkedTo.Num() * 300 : 0;
-		Node->NodePosY = PosY;
+		const int32 PosX = Parent ? Parent->NodePosX + Parent->GetOutputPin()->LinkedTo.Num() * SiblingSpacing : 0;
+		TGraphNode* Node = PlaceGraphNode<TGraphNode>(Graph, InstanceClass, FIntPoint(PosX, PosY));
 		if (Parent)
 		{
 			Parent->GetOutputPin()->MakeLinkTo(Node->GetInputPin());
 		}
-		return Node;
-	}
-
-	template <typename TGraphNode>
-	TGraphNode* AttachSubnode(UBehaviorTreeGraph& Graph, UBehaviorTreeGraphNode& Owner, UClass* InstanceClass)
-	{
-		TGraphNode* Node = NewObject<TGraphNode>(&Graph, NAME_None, RF_Transactional);
-		if (InstanceClass)
-		{
-			Node->ClassData = FGraphNodeClassData(InstanceClass, FString());
-		}
-		Owner.AddSubNode(Node, &Graph);
 		return Node;
 	}
 
@@ -122,8 +108,9 @@ namespace UE::BehaviorTreeEditor::Private
 	}
 
 	// Class, subnode count and the settings the test sets, in one line.
-	FString Describe(const UBehaviorTreeGraphNode& Node)
+	FString DescribeTreeNode(const UAIGraphNode& InNode)
 	{
+		const UBehaviorTreeGraphNode& Node = *CastChecked<UBehaviorTreeGraphNode>(&InNode);
 		FString Line = FString::Printf(TEXT("%s instance=%s subnodes=%d decorators=%d services=%d"), *Node.GetClass()->GetName()
 			, *GetNameSafe(Node.NodeInstance ? Node.NodeInstance->GetClass() : nullptr)
 			, Node.SubNodes.Num(), Node.Decorators.Num(), Node.Services.Num());
@@ -150,97 +137,101 @@ namespace UE::BehaviorTreeEditor::Private
 }
 
 /**
- * Copy, paste, cut and duplicate through the Behavior Tree editor toolkit carry a branch with its decorators, services,
- * subtree task and composite decorator, with settings intact and on new instances.
+ * Toolkit parity for the AIGraph copy and paste extraction: the Behavior Tree editor's copy, paste, cut and duplicate commands carry
+ * a branch with its decorators, services, subtree task and composite decorator the way they did before, with settings intact and new instances.
+ * Every case builds its own tree and opens its own editor.
  * Logs one line per node per step so two runs can be diffed.
- * Needs the editor UI: without a graph tab the test warns and does not run.
- * Copy and paste go through the in-process clipboard (Platform.UseInProcessClipboard), so no OS clipboard is needed.
+ * Needs the editor UI; a session without it fails each case rather than skipping it.
+ * The clipboard is the engine's in-process buffer.
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBehaviorTreeEditorCopyPasteTest, "System.AI.Editor.BehaviorTree.CopyPasteThroughToolkit"
+BEGIN_DEFINE_SPEC(FBehaviorTreeEditorCopyPasteSpec, "System.AI.Editor.BehaviorTree.CopyPasteThroughToolkit"
 	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
-bool FBehaviorTreeEditorCopyPasteTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::BehaviorTreeEditor::Private;
+	/** Main-graph nodes below the root in the branch every case starts from: selector, wait task, run-behavior task, sequence, inner wait task. */
+	static constexpr int32 BranchNodeCount = 5;
+	/** Conditions wired into the composite decorator's And, one per And input pin; its compiled logic is the And plus one leaf per condition. */
+	static constexpr int32 ConditionCount = 2;
+	/**
+	 * Settings the branch carries and every copy must keep: the wait task's time, the cooldown decorator's time,
+	 * and the time of the composite decorator's second condition.
+	 */
+	static constexpr float WaitTaskTime = 7.f;
+	static constexpr float CooldownDecoratorTime = 5.f;
+	static constexpr float ConditionCooldownTime = 3.f;
 
-	// the toolkit copies and pastes through FPlatformApplicationMisc, so the in-process buffer keeps the test off the OS clipboard
-	IConsoleVariable* const InProcessClipboard = IConsoleManager::Get().FindConsoleVariable(TEXT("Platform.UseInProcessClipboard"));
-	if (!TestNotNull(TEXT("Platform.UseInProcessClipboard"), InProcessClipboard))
-	{
-		return false;
-	}
-	const bool bPreviousInProcessClipboard = InProcessClipboard->GetBool();
-	InProcessClipboard->SetWithCurrentPriority(true, NAME_None, ECVF_SetByConsole, ECVF_SetByCode);
-	ON_SCOPE_EXIT
-	{
-		InProcessClipboard->SetWithCurrentPriority(bPreviousInProcessClipboard, NAME_None, ECVF_SetByConsole, ECVF_SetByCode);
-	};
-	if (!TestTrue(TEXT("In-process clipboard enabled"), FPlatformApplicationMisc::IsUsingInProcessClipboard()))
-	{
-		return false;
-	}
-	// runs before the restore above, so the buffer is emptied while it is still the in-process one
-	ON_SCOPE_EXIT
-	{
-		FPlatformApplicationMisc::ClipboardCopy(TEXT(""));
-	};
-	FPlatformApplicationMisc::ClipboardCopy(TEXT(""));
+	UBehaviorTree* Tree = nullptr;
+	UBehaviorTree* Subtree = nullptr;
+	TUniquePtr<UE::GameAIToolsTests::FScopedAssetEditor> OpenEditor;
+	FBehaviorTreeEditor* Toolkit = nullptr;
+	TSharedPtr<SGraphEditor> GraphEditor;
+	UBehaviorTreeGraph* Graph = nullptr;
+	UBehaviorTreeGraphNode_Root* Root = nullptr;
+	UBehaviorTreeGraphNode_Composite* Selector = nullptr;
+	UBehaviorTreeGraphNode_Task* WaitTask = nullptr;
+	UBehaviorTreeGraphNode_SubtreeTask* RunTask = nullptr;
+	UBehaviorTreeGraphNode_Composite* Sequence = nullptr;
+	UBehaviorTreeGraphNode_Task* InnerTask = nullptr;
+	UBehaviorTreeGraphNode_Decorator* Cooldown = nullptr;
+	UBehaviorTreeGraphNode_CompositeDecorator* Composite = nullptr;
+	TArray<UBehaviorTreeDecoratorGraphNode_Decorator*> Conditions;
+	TUniquePtr<UE::GameAIToolsTests::FToolkitCommandDriver> Driver;
+	TUniquePtr<UE::GameAIToolsTests::FScopedClipboard> Clipboard;
+
+	/**
+	 * Builds the branch in a fresh transient tree, opens the tree's editor and empties the clipboard.
+	 * False after failing the case when the editor shows no graph tab or the branch did not build.
+	 */
+	bool OpenBranchInEditor();
+
+	/** Closes the editor and lets the trees go. */
+	void CloseEditor();
+
+END_DEFINE_SPEC(FBehaviorTreeEditorCopyPasteSpec)
+
+bool FBehaviorTreeEditorCopyPasteSpec::OpenBranchInEditor()
+{
+	using namespace UE::GameAIToolsTests;
+	using namespace UE::GameAIToolsTests::Private;
 
 	UPackage* Package = CreatePackage(TEXT("/Temp/BehaviorTreeEditorCopyPasteTest/Tree"));
 	Package->SetFlags(RF_Transient);
-	UBehaviorTree* Tree = NewObject<UBehaviorTree>(Package, TEXT("Tree"), RF_Public | RF_Standalone | RF_Transactional);
-	UBehaviorTree* Subtree = NewObject<UBehaviorTree>(Package, TEXT("Subtree"), RF_Public | RF_Standalone | RF_Transactional);
+	Tree = NewObject<UBehaviorTree>(Package, MakeUniqueObjectName(Package, UBehaviorTree::StaticClass(), TEXT("Tree"))
+		, RF_Public | RF_Standalone | RF_Transactional);
+	Subtree = NewObject<UBehaviorTree>(Package, MakeUniqueObjectName(Package, UBehaviorTree::StaticClass(), TEXT("Subtree"))
+		, RF_Public | RF_Standalone | RF_Transactional);
 
-	UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	AssetEditors->OpenEditorForAsset(Tree);
-	IAssetEditorInstance* Instance = AssetEditors->FindEditorForAsset(Tree, /*bFocusIfOpen*/false);
-	ON_SCOPE_EXIT
+	OpenEditor = MakeUnique<FScopedAssetEditor>(*Tree);
+	IAssetEditorInstance* Instance = OpenEditor->GetInstance();
+	if (!TestTrue(TEXT("The tree opened in the Behavior Tree editor"), Instance && Instance->GetEditorName() == TEXT("Behavior Tree")))
 	{
-		AssetEditors->CloseAllEditorsForAsset(Tree);
-		Tree->ClearFlags(RF_Standalone);
-		Subtree->ClearFlags(RF_Standalone);
-	};
-	FBehaviorTreeEditor* Toolkit = Instance ? static_cast<FBehaviorTreeEditor*>(static_cast<IBehaviorTreeEditor*>(Instance)) : nullptr;
-	const TSharedPtr<SDockTab> GraphTab = Toolkit && Toolkit->GetTabManager().IsValid()
-		? Toolkit->GetTabManager()->FindExistingLiveTab(FTabId(TEXT("Document"))) : nullptr;
-	if (!GraphTab.IsValid() || GraphTab->GetContent()->GetType() != TEXT("SGraphEditor"))
-	{
-		AddWarning(TEXT("No graph tab in this session; the toolkit copy/paste check needs the editor UI and did not run."));
-		return true;
+		return false;
 	}
-	const TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(GraphTab->GetContent());
-	UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(Tree->BTGraph);
+	Toolkit = static_cast<FBehaviorTreeEditor*>(static_cast<IBehaviorTreeEditor*>(Instance));
+	GraphEditor = FindGraphEditor(Toolkit, TEXT("Document"));
+	if (!TestTrue(TEXT("The toolkit shows its graph tab"), GraphEditor.IsValid()))
+	{
+		return false;
+	}
+	Graph = Cast<UBehaviorTreeGraph>(Tree->BTGraph);
 	if (!TestNotNull(TEXT("The toolkit created the graph"), Graph))
 	{
 		return false;
 	}
-	UBehaviorTreeGraphNode_Root* Root = nullptr;
-	for (UEdGraphNode* Node : Graph->Nodes)
-	{
-		Root = Cast<UBehaviorTreeGraphNode_Root>(Node);
-		if (Root)
-		{
-			break;
-		}
-	}
+	Root = FindFirstNode<UBehaviorTreeGraphNode_Root>(*Graph);
 	if (!TestNotNull(TEXT("Root node"), Root))
 	{
 		return false;
 	}
-	CA_ASSUME(Root);
 
 	// root -> selector -> [wait task (cooldown decorator, focus service), run-behavior task, sequence (composite decorator) -> wait task]
-	UBehaviorTreeGraphNode_Composite* Selector = SpawnNode<UBehaviorTreeGraphNode_Composite>(*Graph, UBTComposite_Selector::StaticClass(), Root, 100);
-	UBehaviorTreeGraphNode_Task* WaitTask = SpawnNode<UBehaviorTreeGraphNode_Task>(*Graph, UBTTask_Wait::StaticClass(), Selector, 200);
-	UBehaviorTreeGraphNode_SubtreeTask* RunTask = SpawnNode<UBehaviorTreeGraphNode_SubtreeTask>(*Graph, UBTTask_RunBehavior::StaticClass()
-		, Selector, 200);
-	UBehaviorTreeGraphNode_Composite* Sequence = SpawnNode<UBehaviorTreeGraphNode_Composite>(*Graph, UBTComposite_Sequence::StaticClass()
-		, Selector, 200);
-	UBehaviorTreeGraphNode_Task* InnerTask = SpawnNode<UBehaviorTreeGraphNode_Task>(*Graph, UBTTask_Wait::StaticClass(), Sequence, 300);
-	UBehaviorTreeGraphNode_Decorator* Cooldown = AttachSubnode<UBehaviorTreeGraphNode_Decorator>(*Graph, *WaitTask
-		, UBTDecorator_Cooldown::StaticClass());
-	UBehaviorTreeGraphNode_Service* Focus = AttachSubnode<UBehaviorTreeGraphNode_Service>(*Graph, *WaitTask, UBTService_DefaultFocus::StaticClass());
-	UBehaviorTreeGraphNode_CompositeDecorator* Composite = AttachSubnode<UBehaviorTreeGraphNode_CompositeDecorator>(*Graph, *Sequence, nullptr);
+	Selector = SpawnNode<UBehaviorTreeGraphNode_Composite>(*Graph, UBTComposite_Selector::StaticClass(), Root, SelectorRowY);
+	WaitTask = SpawnNode<UBehaviorTreeGraphNode_Task>(*Graph, UBTTask_Wait::StaticClass(), Selector, SelectorChildRowY);
+	RunTask = SpawnNode<UBehaviorTreeGraphNode_SubtreeTask>(*Graph, UBTTask_RunBehavior::StaticClass(), Selector, SelectorChildRowY);
+	Sequence = SpawnNode<UBehaviorTreeGraphNode_Composite>(*Graph, UBTComposite_Sequence::StaticClass(), Selector, SelectorChildRowY);
+	InnerTask = SpawnNode<UBehaviorTreeGraphNode_Task>(*Graph, UBTTask_Wait::StaticClass(), Sequence, SequenceChildRowY);
+	Cooldown = AttachSubnode<UBehaviorTreeGraphNode_Decorator>(*WaitTask, UBTDecorator_Cooldown::StaticClass());
+	UBehaviorTreeGraphNode_Service* Focus = AttachSubnode<UBehaviorTreeGraphNode_Service>(*WaitTask, UBTService_DefaultFocus::StaticClass());
+	Composite = AttachSubnode<UBehaviorTreeGraphNode_CompositeDecorator>(*Sequence, nullptr);
 	if (!TestNotNull(TEXT("Wait instance"), Cast<UBTTask_Wait>(WaitTask->NodeInstance))
 		|| !TestNotNull(TEXT("Cooldown instance"), Cast<UBTDecorator_Cooldown>(Cooldown->NodeInstance))
 		|| !TestNotNull(TEXT("Focus instance"), Cast<UBTService_DefaultFocus>(Focus->NodeInstance))
@@ -249,8 +240,8 @@ bool FBehaviorTreeEditorCopyPasteTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	CastChecked<UBTTask_Wait>(WaitTask->NodeInstance)->WaitTime = 7.f;
-	CastChecked<UBTDecorator_Cooldown>(Cooldown->NodeInstance)->CoolDownTime = 5.f;
+	CastChecked<UBTTask_Wait>(WaitTask->NodeInstance)->WaitTime = WaitTaskTime;
+	CastChecked<UBTDecorator_Cooldown>(Cooldown->NodeInstance)->CoolDownTime = CooldownDecoratorTime;
 	FObjectPropertyBase* SubtreeProperty = FindFProperty<FObjectPropertyBase>(UBTTask_RunBehavior::StaticClass(), TEXT("BehaviorAsset"));
 	if (!TestNotNull(TEXT("BehaviorAsset property"), SubtreeProperty))
 	{
@@ -271,16 +262,11 @@ bool FBehaviorTreeEditorCopyPasteTest::RunTest(const FString& Parameters)
 	LogicGraph->AddNode(And, /*bUserAction*/false, /*bSelectNewNode*/false);
 	And->PostPlacedNewNode();
 	And->AllocateDefaultPins();
-	TArray<UBehaviorTreeDecoratorGraphNode_Decorator*> Conditions;
-	for (int32 Index = 0; Index < 2; ++Index)
+	Conditions.Reset();
+	for (int32 Index = 0; Index < ConditionCount; ++Index)
 	{
-		UBehaviorTreeDecoratorGraphNode_Decorator* Condition
-			= NewObject<UBehaviorTreeDecoratorGraphNode_Decorator>(LogicGraph, NAME_None, RF_Transactional);
-		Condition->ClassData = FGraphNodeClassData(UBTDecorator_Cooldown::StaticClass(), FString());
-		Condition->CreateNewGuid();
-		LogicGraph->AddNode(Condition, /*bUserAction*/false, /*bSelectNewNode*/false);
-		Condition->PostPlacedNewNode();
-		Condition->AllocateDefaultPins();
+		UBehaviorTreeDecoratorGraphNode_Decorator* Condition =
+			PlaceGraphNode<UBehaviorTreeDecoratorGraphNode_Decorator>(*LogicGraph, UBTDecorator_Cooldown::StaticClass());
 		TestTrue(TEXT("Condition feeds the And"), LogicGraph->GetSchema()->TryCreateConnection(Condition->GetOutputPin(), And->GetInputPin(Index)));
 		Conditions.Add(Condition);
 	}
@@ -289,218 +275,291 @@ bool FBehaviorTreeEditorCopyPasteTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	CastChecked<UBTDecorator_Cooldown>(Conditions[1]->NodeInstance)->CoolDownTime = 3.f;
+	CastChecked<UBTDecorator_Cooldown>(Conditions[1]->NodeInstance)->CoolDownTime = ConditionCooldownTime;
 	Composite->OnInnerGraphChanged();
 	Graph->UpdateAsset(UBehaviorTreeGraph::ClearDebuggerFlags);
 
 	const UBTCompositeNode* CompiledRoot = Tree->RootNode;
-	if (!TestTrue(TEXT("Compiled root is the selector with three children"), CompiledRoot && CompiledRoot->IsA<UBTComposite_Selector>()
-		&& CompiledRoot->GetChildrenNum() == 3))
+	if (!TestNotNull(TEXT("Compiled root"), CompiledRoot)
+		|| !TestTrue(TEXT("Compiled root is the selector"), CompiledRoot->IsA<UBTComposite_Selector>())
+		|| !TestEqual(TEXT("Compiled root has three children"), CompiledRoot->GetChildrenNum(), 3))
 	{
 		return false;
 	}
-	CA_ASSUME(CompiledRoot);
-	TestEqual(TEXT("Compiled composite decorator has two conditions"), CompiledRoot->Children[2].Decorators.Num(), 2);
-	TestEqual(TEXT("Compiled composite decorator has And + two leaves"), CompiledRoot->Children[2].DecoratorOps.Num(), 3);
-	const FString OriginalLogic = LogicSummary(*Composite);
+	TestEqual(TEXT("Compiled composite decorator has every condition"), CompiledRoot->Children[2].Decorators.Num(), ConditionCount);
+	TestEqual(TEXT("Compiled composite decorator has the And plus one leaf per condition"), CompiledRoot->Children[2].DecoratorOps.Num()
+		, ConditionCount + 1);
+	TestEqual(TEXT("The branch has its five nodes"), GetBranchNodes(*Graph).Num(), BranchNodeCount);
 
-	auto LogStep = [this, Graph](const TCHAR* Step)
+	Driver = MakeUnique<FToolkitCommandDriver>(*this, *Toolkit, GraphEditor.ToSharedRef(), *Graph, [this]()
 	{
-		AddInfo(FString::Printf(TEXT("[%s] main nodes=%d"), Step, Graph->Nodes.Num()));
-		for (const UBehaviorTreeGraphNode* Node : GetBranchNodes(*Graph))
-		{
-			AddInfo(FString::Printf(TEXT("[%s] %s"), Step, *Describe(*Node)));
-			for (const UAIGraphNode* SubNode : Node->SubNodes)
-			{
-				AddInfo(FString::Printf(TEXT("[%s]   sub %s"), Step, *Describe(*CastChecked<UBehaviorTreeGraphNode>(SubNode))));
-			}
-		}
-	};
-	LogStep(TEXT("built"));
-
-	// copy + paste the branch below the root: a second, unlinked selector with the same children, subnodes and settings
-	FString Clipboard;
-	GraphEditor->ClearSelectionSet();
-	TArray<UClass*> SelectionOrder;
-	for (UBehaviorTreeGraphNode* Node : GetBranchNodes(*Graph))
-	{
-		GraphEditor->SetNodeSelection(Node, true);
-		SelectionOrder.Add(Node->NodeInstance ? Node->NodeInstance->GetClass() : nullptr);
-	}
-	Toolkit->CopySelectedNodes();
-	FPlatformApplicationMisc::ClipboardPaste(Clipboard);
-	if (!TestTrue(TEXT("The copy put node text on the clipboard"), Clipboard.Contains(TEXT("Begin Object"))))
-	{
-		return false;
-	}
-	Toolkit->PasteNodes();
-	LogStep(TEXT("pasted"));
-	TArray<UBehaviorTreeGraphNode*> Branch = GetBranchNodes(*Graph);
-	if (!TestEqual(TEXT("Paste doubled the branch to ten nodes"), Branch.Num(), 10))
-	{
-		return false;
-	}
-	const FGraphPanelSelectionSet& AfterPaste = GraphEditor->GetSelectedNodes();
-	UBehaviorTreeGraphNode_Composite* PastedSelector = nullptr;
-	UBehaviorTreeGraphNode_Task* PastedWait = nullptr;
-	UBehaviorTreeGraphNode_SubtreeTask* PastedRun = nullptr;
-	UBehaviorTreeGraphNode_Composite* PastedSequence = nullptr;
-	int32 SelectedPasted = 0;
-	for (UBehaviorTreeGraphNode* Node : Branch)
-	{
-		const bool bOriginal = Node == Selector || Node == WaitTask || Node == RunTask || Node == Sequence || Node == InnerTask;
-		TestEqual(TEXT("Pasted nodes are selected and originals are not"), AfterPaste.Contains(Node), !bOriginal);
-		if (bOriginal)
-		{
-			continue;
-		}
-		++SelectedPasted;
-		if (Node->NodeInstance && Node->NodeInstance->IsA<UBTComposite_Selector>())
-		{
-			PastedSelector = Cast<UBehaviorTreeGraphNode_Composite>(Node);
-		}
-		else if (Node->NodeInstance && Node->NodeInstance->IsA<UBTComposite_Sequence>())
-		{
-			PastedSequence = Cast<UBehaviorTreeGraphNode_Composite>(Node);
-		}
-		else if (UBehaviorTreeGraphNode_SubtreeTask* Run = Cast<UBehaviorTreeGraphNode_SubtreeTask>(Node))
-		{
-			PastedRun = Run;
-		}
-		else if (Node->SubNodes.Num() > 0)
-		{
-			PastedWait = Cast<UBehaviorTreeGraphNode_Task>(Node);
-		}
-	}
-	TestEqual(TEXT("Five pasted nodes"), SelectedPasted, 5);
-	TArray<UClass*> PasteOrder;
-	for (const UBehaviorTreeGraphNode* Node : Branch)
-	{
-		if (AfterPaste.Contains(Node))
-		{
-			PasteOrder.Add(Node->NodeInstance ? Node->NodeInstance->GetClass() : nullptr);
-		}
-	}
-	TestEqual(TEXT("Pasted nodes keep the selection's order in the graph"), PasteOrder, SelectionOrder);
-	if (!TestNotNull(TEXT("Pasted selector"), PastedSelector) || !TestNotNull(TEXT("Pasted wait task"), PastedWait)
-		|| !TestNotNull(TEXT("Pasted run task"), PastedRun) || !TestNotNull(TEXT("Pasted sequence"), PastedSequence))
-	{
-		return false;
-	}
-	CA_ASSUME(PastedSelector && PastedWait && PastedRun && PastedSequence);
-	TestTrue(TEXT("Root still linked only to the original selector"), Root->GetOutputPin()->LinkedTo.Num() == 1
-		&& Root->GetOutputPin()->LinkedTo[0]->GetOwningNode() == Selector);
-	TestEqual(TEXT("Pasted selector is unlinked above"), PastedSelector->GetInputPin()->LinkedTo.Num(), 0);
-	TestEqual(TEXT("Pasted selector keeps its three children"), PastedSelector->GetOutputPin()->LinkedTo.Num(), 3);
-	TestTrue(TEXT("Pasted children hang off the pasted selector"), PastedWait->GetInputPin()->LinkedTo.Num() == 1
-		&& PastedWait->GetInputPin()->LinkedTo[0]->GetOwningNode() == PastedSelector
-		&& PastedSequence->GetOutputPin()->LinkedTo.Num() == 1);
-	TestTrue(TEXT("Pasted wait task carries the decorator and the service"), PastedWait->Decorators.Num() == 1 && PastedWait->Services.Num() == 1
-		&& PastedWait->SubNodes.Num() == 2);
-	for (UAIGraphNode* SubNode : PastedWait->SubNodes)
-	{
-		TestFalse(TEXT("Pasted subnode is not in the selection"), AfterPaste.Contains(SubNode));
-	}
-	const UBTTask_Wait* PastedWaitInstance = Cast<UBTTask_Wait>(PastedWait->NodeInstance);
-	TestTrue(TEXT("Pasted wait is a new instance with the setting"), PastedWaitInstance && PastedWaitInstance != WaitTask->NodeInstance
-		&& FMath::IsNearlyEqual(PastedWaitInstance->WaitTime.GetValue(static_cast<const UBlackboardComponent*>(nullptr)), 7.f));
-	const UObject* PastedCooldown = PastedWait->Decorators.Num() ? PastedWait->Decorators[0]->NodeInstance.Get() : nullptr;
-	TestTrue(TEXT("Pasted decorator is a new cooldown with the setting"), PastedCooldown && PastedCooldown != Cooldown->NodeInstance
-		&& PastedCooldown->GetClass() == UBTDecorator_Cooldown::StaticClass() && FMath::IsNearlyEqual(CooldownOf(PastedCooldown), 5.f));
-	TestTrue(TEXT("Pasted instances belong to the tree"), PastedCooldown && PastedCooldown->GetOuter() == Tree
-		&& PastedWaitInstance && PastedWaitInstance->GetOuter() == Tree);
-	TestTrue(TEXT("Pasted subnodes point at the pasted owner"), PastedWait->SubNodes.Num() == 2
-		&& PastedWait->SubNodes[0]->ParentNode == PastedWait && PastedWait->SubNodes[1]->ParentNode == PastedWait);
-	const UBTTask_RunBehavior* PastedRunInstance = Cast<UBTTask_RunBehavior>(PastedRun->NodeInstance);
-	TestTrue(TEXT("Pasted run task keeps the subtree"), PastedRunInstance && PastedRunInstance != RunTask->NodeInstance
-		&& PastedRunInstance->GetSubtreeAsset() == Subtree);
-	const UBehaviorTreeGraphNode_CompositeDecorator* PastedComposite = PastedSequence->Decorators.Num()
-		? Cast<UBehaviorTreeGraphNode_CompositeDecorator>(PastedSequence->Decorators[0]) : nullptr;
-	if (TestNotNull(TEXT("Pasted sequence carries the composite decorator"), PastedComposite))
-	{
-		TestTrue(TEXT("Pasted composite decorator has its own logic graph"), PastedComposite->GetBoundGraph()
-			&& PastedComposite->GetBoundGraph() != LogicGraph);
-		TestEqual(TEXT("Pasted composite decorator logic matches"), LogicSummary(*PastedComposite), OriginalLogic);
-		TArray<UBTDecorator*> PastedConditions;
-		TArray<FBTDecoratorLogic> PastedOps;
-		PastedComposite->CollectDecoratorData(PastedConditions, PastedOps);
-		TestTrue(TEXT("Pasted conditions are new instances owned by the tree"), PastedConditions.Num() == 2
-			&& PastedConditions[0] != Conditions[0]->NodeInstance
-			&& PastedConditions[1] != Conditions[1]->NodeInstance && PastedConditions[1]->GetOuter() == Tree);
-	}
-	Graph->UpdateAsset(UBehaviorTreeGraph::ClearDebuggerFlags);
-	TestTrue(TEXT("Unlinked copy does not compile into the tree"), Tree->RootNode && Tree->RootNode->GetChildrenNum() == 3);
-
-	// cut removes every node but the root, paste brings the branches back
-	Toolkit->SelectAllNodes();
-	Toolkit->CutSelectedNodes();
-	LogStep(TEXT("cut"));
-	TestEqual(TEXT("Cut removed the branches"), GetBranchNodes(*Graph).Num(), 0);
-	TestTrue(TEXT("Root survives a cut"), Graph->Nodes.Contains(Root) && Root->GetOutputPin()->LinkedTo.Num() == 0);
-	Toolkit->PasteNodes();
-	LogStep(TEXT("pasted after cut"));
-	Branch = GetBranchNodes(*Graph);
-	TestEqual(TEXT("Paste after cut restores both branches"), Branch.Num(), 10);
-	int32 WaitTasksWithSubnodes = 0;
-	int32 CompositeDecorators = 0;
-	for (const UBehaviorTreeGraphNode* Node : Branch)
-	{
-		WaitTasksWithSubnodes += Node->NodeInstance && Node->NodeInstance->IsA<UBTTask_Wait>() && Node->SubNodes.Num() == 2 ? 1 : 0;
-		CompositeDecorators += Node->Decorators.Num() == 1 && Node->Decorators[0]->IsA<UBehaviorTreeGraphNode_CompositeDecorator>() ? 1 : 0;
-	}
-	TestEqual(TEXT("Pasted wait tasks keep their subnodes"), WaitTasksWithSubnodes, 2);
-	TestEqual(TEXT("Pasted sequences keep their composite decorators"), CompositeDecorators, 2);
-	TestEqual(TEXT("Root stays unlinked after the paste"), Root->GetOutputPin()->LinkedTo.Num(), 0);
-
-	// duplicate doubles the selection
-	Toolkit->SelectAllNodes();
-	Toolkit->DuplicateNodes();
-	LogStep(TEXT("duplicated"));
-	TestEqual(TEXT("Duplicate doubles the branches"), GetBranchNodes(*Graph).Num(), 20);
-
-	// a decorator copied on its own lands on the single selected node, and nowhere with two nodes selected
-	Branch = GetBranchNodes(*Graph);
-	UBehaviorTreeGraphNode* Source = nullptr;
-	TArray<UBehaviorTreeGraphNode*> Targets;
-	for (UBehaviorTreeGraphNode* Node : Branch)
-	{
-		if (!Source && Node->Decorators.Num() == 1 && !Node->Decorators[0]->IsA<UBehaviorTreeGraphNode_CompositeDecorator>())
-		{
-			Source = Node;
-		}
-		else if (Node->NodeInstance && Node->NodeInstance->IsA<UBTTask_RunBehavior>() && Targets.Num() < 2)
-		{
-			Targets.Add(Node);
-		}
-	}
-	if (!TestTrue(TEXT("Nodes to paste a lone decorator onto"), Source && Targets.Num() == 2))
-	{
-		return false;
-	}
-	CA_ASSUME(Source);
-	const int32 FirstBefore = Targets[0]->SubNodes.Num();
-	const int32 SecondBefore = Targets[1]->SubNodes.Num();
-	GraphEditor->ClearSelectionSet();
-	GraphEditor->SetNodeSelection(Source->Decorators[0], true);
-	Toolkit->CopySelectedNodes();
-	GraphEditor->ClearSelectionSet();
-	GraphEditor->SetNodeSelection(Targets[0], true);
-	Toolkit->PasteNodes();
-	LogStep(TEXT("pasted lone decorator"));
-	TestEqual(TEXT("A lone decorator pastes onto the selected node"), Targets[0]->Decorators.Num(), FirstBefore + 1);
-	TestTrue(TEXT("The pasted decorator is a new cooldown with the setting"), Targets[0]->Decorators.Num() > 0
-		&& Targets[0]->Decorators.Last()->NodeInstance != Source->Decorators[0]->NodeInstance
-		&& FMath::IsNearlyEqual(CooldownOf(Targets[0]->Decorators.Last()->NodeInstance), 5.f));
-	TestEqual(TEXT("No node was added by the subnode paste"), GetBranchNodes(*Graph).Num(), 20);
-	GraphEditor->ClearSelectionSet();
-	GraphEditor->SetNodeSelection(Targets[0], true);
-	GraphEditor->SetNodeSelection(Targets[1], true);
-	Toolkit->PasteNodes();
-	LogStep(TEXT("pasted lone decorator, two selected"));
-	TestEqual(TEXT("With two nodes selected the lone decorator attaches to neither (first)"), Targets[0]->SubNodes.Num(), FirstBefore + 1);
-	TestEqual(TEXT("With two nodes selected the lone decorator attaches to neither (second)"), Targets[1]->SubNodes.Num(), SecondBefore);
-	TestEqual(TEXT("And no node was added"), GetBranchNodes(*Graph).Num(), 20);
-	return true;
+		return TArray<UAIGraphNode*>(GetBranchNodes(*Graph));
+	}, &DescribeTreeNode);
+	Driver->LogStep(TEXT("built"));
+	Clipboard = MakeUnique<FScopedClipboard>(*this);
+	return Clipboard->IsInProcess();
 }
 
-#endif // WITH_AUTOMATION_TESTS
+void FBehaviorTreeEditorCopyPasteSpec::CloseEditor()
+{
+	// the widget reference goes before the editor closes
+	Driver.Reset();
+	GraphEditor.Reset();
+	Toolkit = nullptr;
+	Clipboard.Reset();
+	OpenEditor.Reset();
+	for (UBehaviorTree* Asset : { Tree, Subtree })
+	{
+		if (Asset)
+		{
+			Asset->ClearFlags(RF_Standalone);
+		}
+	}
+	Tree = nullptr;
+	Subtree = nullptr;
+	Graph = nullptr;
+	Root = nullptr;
+	Selector = nullptr;
+	WaitTask = nullptr;
+	RunTask = nullptr;
+	Sequence = nullptr;
+	InnerTask = nullptr;
+	Cooldown = nullptr;
+	Composite = nullptr;
+	Conditions.Reset();
+}
+
+void FBehaviorTreeEditorCopyPasteSpec::Define()
+{
+	using namespace UE::GameAIToolsTests;
+	using namespace UE::GameAIToolsTests::Private;
+
+	AfterEach([this]()
+	{
+		CloseEditor();
+	});
+
+	Describe(TEXT("Graph commands"), [this]()
+	{
+		It(TEXT("Copy and paste add an unlinked copy of the branch with its subnodes and settings on new instances"), [this]()
+		{
+			if (!OpenBranchInEditor())
+			{
+				return;
+			}
+			UEdGraph* LogicGraph = Composite->GetBoundGraph();
+			const FString OriginalLogic = LogicSummary(*Composite);
+
+			TArray<UEdGraphNode*> Selection;
+			TArray<UClass*> SelectionOrder;
+			for (UBehaviorTreeGraphNode* Node : GetBranchNodes(*Graph))
+			{
+				Selection.Add(Node);
+				SelectionOrder.Add(Node->NodeInstance ? Node->NodeInstance->GetClass() : nullptr);
+			}
+			Driver->Copy(Selection);
+			if (!TestTrue(TEXT("The copy reached the clipboard"), FScopedClipboard::HoldsCopiedNodes()))
+			{
+				return;
+			}
+			Driver->Paste(TEXT("pasted"));
+			const TArray<UBehaviorTreeGraphNode*> Branch = GetBranchNodes(*Graph);
+			if (!TestEqual(TEXT("Paste doubled the branch to ten nodes"), Branch.Num(), 2 * BranchNodeCount))
+			{
+				return;
+			}
+			const FGraphPanelSelectionSet& AfterPaste = GraphEditor->GetSelectedNodes();
+			UBehaviorTreeGraphNode_Composite* PastedSelector = nullptr;
+			UBehaviorTreeGraphNode_Task* PastedWait = nullptr;
+			UBehaviorTreeGraphNode_SubtreeTask* PastedRun = nullptr;
+			UBehaviorTreeGraphNode_Composite* PastedSequence = nullptr;
+			int32 SelectedPasted = 0;
+			for (UBehaviorTreeGraphNode* Node : Branch)
+			{
+				const bool bOriginal = Node == Selector || Node == WaitTask || Node == RunTask || Node == Sequence || Node == InnerTask;
+				TestEqual(TEXT("Pasted nodes are selected and originals are not"), AfterPaste.Contains(Node), !bOriginal);
+				if (bOriginal)
+				{
+					continue;
+				}
+				++SelectedPasted;
+				if (Node->NodeInstance && Node->NodeInstance->IsA<UBTComposite_Selector>())
+				{
+					PastedSelector = Cast<UBehaviorTreeGraphNode_Composite>(Node);
+				}
+				else if (Node->NodeInstance && Node->NodeInstance->IsA<UBTComposite_Sequence>())
+				{
+					PastedSequence = Cast<UBehaviorTreeGraphNode_Composite>(Node);
+				}
+				else if (UBehaviorTreeGraphNode_SubtreeTask* Run = Cast<UBehaviorTreeGraphNode_SubtreeTask>(Node))
+				{
+					PastedRun = Run;
+				}
+				else if (Node->SubNodes.Num() > 0)
+				{
+					PastedWait = Cast<UBehaviorTreeGraphNode_Task>(Node);
+				}
+			}
+			TestEqual(TEXT("Five pasted nodes"), SelectedPasted, BranchNodeCount);
+			TArray<UClass*> PasteOrder;
+			for (const UBehaviorTreeGraphNode* Node : Branch)
+			{
+				if (AfterPaste.Contains(Node))
+				{
+					PasteOrder.Add(Node->NodeInstance ? Node->NodeInstance->GetClass() : nullptr);
+				}
+			}
+			TestEqual(TEXT("Pasted nodes keep the selection's order in the graph"), PasteOrder, SelectionOrder);
+			if (!TestNotNull(TEXT("Pasted selector"), PastedSelector) || !TestNotNull(TEXT("Pasted wait task"), PastedWait)
+				|| !TestNotNull(TEXT("Pasted run task"), PastedRun) || !TestNotNull(TEXT("Pasted sequence"), PastedSequence))
+			{
+				return;
+			}
+			if (TestEqual(TEXT("Root still has one child link"), Root->GetOutputPin()->LinkedTo.Num(), 1))
+			{
+				TestTrue(TEXT("Root still links to the original selector"), Root->GetOutputPin()->LinkedTo[0]->GetOwningNode() == Selector);
+			}
+			TestEqual(TEXT("Pasted selector is unlinked above"), PastedSelector->GetInputPin()->LinkedTo.Num(), 0);
+			TestEqual(TEXT("Pasted selector keeps its three children"), PastedSelector->GetOutputPin()->LinkedTo.Num(), 3);
+			if (TestEqual(TEXT("Pasted wait task has one parent link"), PastedWait->GetInputPin()->LinkedTo.Num(), 1))
+			{
+				TestTrue(TEXT("Pasted wait task hangs off the pasted selector")
+					, PastedWait->GetInputPin()->LinkedTo[0]->GetOwningNode() == PastedSelector);
+			}
+			TestEqual(TEXT("Pasted sequence keeps its one child"), PastedSequence->GetOutputPin()->LinkedTo.Num(), 1);
+			TestEqual(TEXT("Pasted wait task carries the decorator"), PastedWait->Decorators.Num(), 1);
+			TestEqual(TEXT("Pasted wait task carries the service"), PastedWait->Services.Num(), 1);
+			if (TestEqual(TEXT("Pasted wait task carries two subnodes"), PastedWait->SubNodes.Num(), 2))
+			{
+				for (UAIGraphNode* SubNode : PastedWait->SubNodes)
+				{
+					TestFalse(TEXT("Pasted subnodes are not in the selection"), AfterPaste.Contains(SubNode));
+				}
+				TestTrue(TEXT("Pasted first subnode points at the pasted owner"), PastedWait->SubNodes[0]->ParentNode == PastedWait);
+				TestTrue(TEXT("Pasted second subnode points at the pasted owner"), PastedWait->SubNodes[1]->ParentNode == PastedWait);
+			}
+			const UBTTask_Wait* PastedWaitInstance = Cast<UBTTask_Wait>(PastedWait->NodeInstance);
+			if (TestNotNull(TEXT("Pasted wait task has a wait instance"), PastedWaitInstance))
+			{
+				TestTrue(TEXT("Pasted wait instance is not the original's"), PastedWaitInstance != WaitTask->NodeInstance);
+				TestTrue(TEXT("Pasted wait instance keeps the wait time")
+					, FMath::IsNearlyEqual(PastedWaitInstance->WaitTime.GetValue(static_cast<const UBlackboardComponent*>(nullptr)), WaitTaskTime));
+				TestTrue(TEXT("Pasted wait instance belongs to the tree"), PastedWaitInstance->GetOuter() == Tree);
+			}
+			const UObject* PastedCooldown = PastedWait->Decorators.Num() ? PastedWait->Decorators[0]->NodeInstance.Get() : nullptr;
+			if (TestNotNull(TEXT("Pasted decorator has an instance"), PastedCooldown))
+			{
+				TestTrue(TEXT("Pasted decorator instance is not the original's"), PastedCooldown != Cooldown->NodeInstance);
+				TestTrue(TEXT("Pasted decorator instance is a cooldown"), PastedCooldown->GetClass() == UBTDecorator_Cooldown::StaticClass());
+				TestTrue(TEXT("Pasted decorator instance keeps the cooldown time")
+					, FMath::IsNearlyEqual(CooldownOf(PastedCooldown), CooldownDecoratorTime));
+				TestTrue(TEXT("Pasted decorator instance belongs to the tree"), PastedCooldown->GetOuter() == Tree);
+			}
+			const UBTTask_RunBehavior* PastedRunInstance = Cast<UBTTask_RunBehavior>(PastedRun->NodeInstance);
+			if (TestNotNull(TEXT("Pasted run task has a run-behavior instance"), PastedRunInstance))
+			{
+				TestTrue(TEXT("Pasted run instance is not the original's"), PastedRunInstance != RunTask->NodeInstance);
+				TestTrue(TEXT("Pasted run instance keeps the subtree"), PastedRunInstance->GetSubtreeAsset() == Subtree);
+			}
+			const UBehaviorTreeGraphNode_CompositeDecorator* PastedComposite = PastedSequence->Decorators.Num()
+				? Cast<UBehaviorTreeGraphNode_CompositeDecorator>(PastedSequence->Decorators[0]) : nullptr;
+			if (TestNotNull(TEXT("Pasted sequence carries the composite decorator"), PastedComposite))
+			{
+				TestNotNull(TEXT("Pasted composite decorator has a logic graph"), PastedComposite->GetBoundGraph());
+				TestTrue(TEXT("Pasted composite decorator's logic graph is not the original's"), PastedComposite->GetBoundGraph() != LogicGraph);
+				TestEqual(TEXT("Pasted composite decorator logic matches"), LogicSummary(*PastedComposite), OriginalLogic);
+				TArray<UBTDecorator*> PastedConditions;
+				TArray<FBTDecoratorLogic> PastedOps;
+				PastedComposite->CollectDecoratorData(PastedConditions, PastedOps);
+				if (TestEqual(TEXT("Pasted composite decorator has every condition"), PastedConditions.Num(), ConditionCount))
+				{
+					TestTrue(TEXT("Pasted first condition is not the original's"), PastedConditions[0] != Conditions[0]->NodeInstance);
+					TestTrue(TEXT("Pasted second condition is not the original's"), PastedConditions[1] != Conditions[1]->NodeInstance);
+					if (TestNotNull(TEXT("Pasted second condition is set"), PastedConditions[1]))
+					{
+						TestTrue(TEXT("Pasted second condition belongs to the tree"), PastedConditions[1]->GetOuter() == Tree);
+					}
+				}
+			}
+			Graph->UpdateAsset(UBehaviorTreeGraph::ClearDebuggerFlags);
+			if (TestNotNull(TEXT("The tree still compiles a root"), Tree->RootNode.Get()))
+			{
+				TestEqual(TEXT("Unlinked copy does not compile into the tree"), Tree->RootNode->GetChildrenNum(), 3);
+			}
+		});
+
+		It(TEXT("Cut removes every node but the root and paste brings the branch back with its subnodes, unlinked"), [this]()
+		{
+			if (!OpenBranchInEditor())
+			{
+				return;
+			}
+			Driver->CutAll();
+			TestEqual(TEXT("Cut removed the branch"), GetBranchNodes(*Graph).Num(), 0);
+			TestTrue(TEXT("Root survives a cut"), Graph->Nodes.Contains(Root));
+			TestEqual(TEXT("Root is unlinked after the cut"), Root->GetOutputPin()->LinkedTo.Num(), 0);
+			if (!TestTrue(TEXT("The cut reached the clipboard"), FScopedClipboard::HoldsCopiedNodes()))
+			{
+				return;
+			}
+			Driver->Paste(TEXT("pasted after cut"));
+			const TArray<UBehaviorTreeGraphNode*> Branch = GetBranchNodes(*Graph);
+			TestEqual(TEXT("Paste after cut restores the five nodes"), Branch.Num(), BranchNodeCount);
+			int32 WaitTasksWithSubnodes = 0;
+			int32 CompositeDecorators = 0;
+			for (const UBehaviorTreeGraphNode* Node : Branch)
+			{
+				WaitTasksWithSubnodes += Node->NodeInstance && Node->NodeInstance->IsA<UBTTask_Wait>() && Node->SubNodes.Num() == 2 ? 1 : 0;
+				CompositeDecorators += Node->Decorators.Num() == 1 && Node->Decorators[0]->IsA<UBehaviorTreeGraphNode_CompositeDecorator>() ? 1 : 0;
+			}
+			TestEqual(TEXT("The pasted wait task keeps its decorator and service"), WaitTasksWithSubnodes, 1);
+			TestEqual(TEXT("The pasted sequence keeps its composite decorator"), CompositeDecorators, 1);
+			TestEqual(TEXT("Root stays unlinked after the paste"), Root->GetOutputPin()->LinkedTo.Num(), 0);
+		});
+
+		It(TEXT("Duplicate doubles the branch through the clipboard and leaves the original linked to the root"), [this]()
+		{
+			if (!OpenBranchInEditor())
+			{
+				return;
+			}
+			Driver->DuplicateAll();
+			TestTrue(TEXT("The duplicate went through the clipboard"), FScopedClipboard::HoldsCopiedNodes());
+			TestEqual(TEXT("Duplicate doubles the branch to ten nodes"), GetBranchNodes(*Graph).Num(), 2 * BranchNodeCount);
+			if (TestEqual(TEXT("Root still has one child link"), Root->GetOutputPin()->LinkedTo.Num(), 1))
+			{
+				TestTrue(TEXT("Root still links to the original selector"), Root->GetOutputPin()->LinkedTo[0]->GetOwningNode() == Selector);
+			}
+		});
+
+		It(TEXT("A lone decorator pastes onto the single selected node and onto neither of two selected nodes"), [this]()
+		{
+			if (!OpenBranchInEditor())
+			{
+				return;
+			}
+			TestEqual(TEXT("The run task starts without subnodes"), RunTask->SubNodes.Num(), 0);
+			TestEqual(TEXT("The inner task starts without subnodes"), InnerTask->SubNodes.Num(), 0);
+			Driver->Copy({ Cooldown });
+			if (!TestTrue(TEXT("The copy reached the clipboard"), FScopedClipboard::HoldsCopiedNodes()))
+			{
+				return;
+			}
+			Driver->PasteOnto({ RunTask }, TEXT("pasted lone decorator"));
+			if (TestEqual(TEXT("A lone decorator pastes onto the selected node"), RunTask->Decorators.Num(), 1))
+			{
+				const UObject* PastedCooldown = RunTask->Decorators[0]->NodeInstance.Get();
+				TestTrue(TEXT("The pasted decorator instance is not the original's"), PastedCooldown != Cooldown->NodeInstance);
+				TestTrue(TEXT("The pasted decorator keeps the cooldown time")
+					, FMath::IsNearlyEqual(CooldownOf(PastedCooldown), CooldownDecoratorTime));
+			}
+			TestEqual(TEXT("No node was added by the subnode paste"), GetBranchNodes(*Graph).Num(), BranchNodeCount);
+			Driver->PasteOnto({ RunTask, InnerTask }, TEXT("pasted lone decorator, two selected"));
+			TestEqual(TEXT("With two nodes selected the lone decorator attaches to neither (first)"), RunTask->SubNodes.Num(), 1);
+			TestEqual(TEXT("With two nodes selected the lone decorator attaches to neither (second)"), InnerTask->SubNodes.Num(), 0);
+			TestEqual(TEXT("And no node was added"), GetBranchNodes(*Graph).Num(), BranchNodeCount);
+		});
+	});
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

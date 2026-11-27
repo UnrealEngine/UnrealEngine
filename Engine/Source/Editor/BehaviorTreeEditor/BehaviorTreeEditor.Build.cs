@@ -7,10 +7,13 @@ public class BehaviorTreeEditor : ModuleRules
 {
 	public BehaviorTreeEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// the editing and inspection subsystems' public headers derive from UEditorSubsystem, the editing one also from IToolsetProvider
+		// the inspection headers carry FGameplayTag
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"EditorSubsystem",
+				"GameplayTags",
 				"ToolsetCore",
 			}
 		);
@@ -25,13 +28,13 @@ public class BehaviorTreeEditor : ModuleRules
 				"AssetRegistry",
 				"AssetTools",
 				"BlueprintGraph",
+				"ContentBrowserData",
 				"Core",
 				"CoreUObject",
 				"EditorStyle",
 				"EditorWidgets",
 				"Engine",
 				"GraphEditor",
-				"GameplayTags",
 				"InputCore",
 				"KismetWidgets",
 				"PropertyEditor",

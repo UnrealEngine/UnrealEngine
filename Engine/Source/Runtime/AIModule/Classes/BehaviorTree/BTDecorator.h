@@ -67,6 +67,16 @@ class UBTDecorator : public UBTAuxiliaryNode
 	/** @return true if current abort mode can be used with parent composite */
 	AIMODULE_API bool IsFlowAbortModeValid() const;
 
+#if WITH_EDITOR
+	/**
+	 * Abort modes this decorator may be set to: its own bAllowAbort* flags narrowed by the parent composite's CanAbortSelf and CanAbortLowerPriority.
+	 * A root-level decorator has no parent composite and the compile never runs UpdateFlowAbortMode on it, so its flags are the only limit.
+	 * A decorator on a node not yet linked under a composite keeps the parent composite of its last compile, if it had one,
+	 * until the compile that links it; before any compile it is limited by its flags only.
+	 */
+	AIMODULE_API TArray<TEnumAsByte<EBTFlowAbortMode::Type>> GetValidFlowAbortModes() const;
+#endif
+
 protected:
 
 	/** if set, FlowAbortMode can be set to None */

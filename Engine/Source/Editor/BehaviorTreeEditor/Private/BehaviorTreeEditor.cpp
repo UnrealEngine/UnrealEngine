@@ -1584,6 +1584,40 @@ bool FBehaviorTreeEditor::CanToggleBreakpoint() const
 	return false;
 }
 
+void FBehaviorTreeEditor::SelectNodes(TConstArrayView<UEdGraphNode*> Nodes)
+{
+	const bool bHasFirstNode = Nodes.Num() > 0 && Nodes[0] != nullptr;
+	UEdGraph* Graph = bHasFirstNode ? Nodes[0]->GetGraph() : nullptr;
+	if (!Graph || !DocumentManager.IsValid())
+	{
+		return;
+	}
+	if (GetCurrentMode() != BehaviorTreeMode && CanAccessBehaviorTreeMode())
+	{
+		SetCurrentMode(BehaviorTreeMode);
+	}
+	TSharedPtr<SDockTab> Tab = DocumentManager->OpenDocument(FTabPayload_UObject::Make(Graph), FDocumentTracker::OpenNewDocument);
+	if (!Tab.IsValid())
+	{
+		return;
+	}
+	TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(Tab->GetContent());
+	GraphEditor->ClearSelectionSet();
+	for (UEdGraphNode* Node : Nodes)
+	{
+		if (Node)
+		{
+			GraphEditor->SetNodeSelection(Node, /*bSelect*/true);
+		}
+	}
+	// OpenDocument already focused this tab before the nodes were selected; run the handler again so the details view sees the final selection
+	OnGraphEditorFocused(GraphEditor);
+	const UAIGraphNode* FirstAINode = Cast<UAIGraphNode>(Nodes[0]);
+	const bool bFirstIsSubNode = FirstAINode && FirstAINode->IsSubNode() && FirstAINode->ParentNode;
+	const UEdGraphNode* JumpTarget = bFirstIsSubNode ? FirstAINode->ParentNode : Nodes[0];
+	GraphEditor->JumpToNode(JumpTarget, /*bRequestRename*/false, /*bSelectNode*/false);
+}
+
 void FBehaviorTreeEditor::JumpToNode(const UEdGraphNode* Node)
 {
 	TSharedPtr<SDockTab> ActiveTab = DocumentManager->GetActiveTab();

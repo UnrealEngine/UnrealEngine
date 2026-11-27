@@ -16,7 +16,9 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SGraphNode_BehaviorTree.h"
+#include "Scripting/BehaviorTreeEditingSubsystem.h"
 #include "SGraphNode_Decorator.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "ValueOrBBKeyDetails.h"
 
 IMPLEMENT_MODULE(FBehaviorTreeEditorModule, BehaviorTreeEditor);
@@ -44,6 +46,10 @@ class FGraphPanelNodeFactory_BehaviorTree : public FGraphPanelNodeFactory
 
 TSharedPtr<FGraphPanelNodeFactory> GraphPanelNodeFactory_BehaviorTree;
 
+// Out of line: the registration member is forward-declared in the header.
+FBehaviorTreeEditorModule::FBehaviorTreeEditorModule() = default;
+FBehaviorTreeEditorModule::~FBehaviorTreeEditorModule() = default;
+
 void FBehaviorTreeEditorModule::StartupModule()
 {
 	MenuExtensibilityManager = MakeShareable(new FExtensibilityManager);
@@ -51,6 +57,8 @@ void FBehaviorTreeEditorModule::StartupModule()
 
 	GraphPanelNodeFactory_BehaviorTree = MakeShareable(new FGraphPanelNodeFactory_BehaviorTree());
 	FEdGraphUtilities::RegisterVisualNodeFactory(GraphPanelNodeFactory_BehaviorTree);
+
+	EditingToolsetRegistration = MakeUnique<UE::Toolset::FToolsetRegistration>(UBehaviorTreeEditingSubsystem::StaticClass());
 
 	// Register the details customizer
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -76,6 +84,7 @@ void FBehaviorTreeEditorModule::StartupModule()
 
 void FBehaviorTreeEditorModule::ShutdownModule()
 {
+	EditingToolsetRegistration.Reset();
 	if (!UObjectInitialized())
 	{
 		return;
@@ -116,7 +125,7 @@ void FBehaviorTreeEditorModule::ShutdownModule()
 	}
 }
 
-TSharedRef<IBehaviorTreeEditor> FBehaviorTreeEditorModule::CreateBehaviorTreeEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UObject* Object)
+TSharedRef<FGraphNodeClassHelper> FBehaviorTreeEditorModule::GetOrCreateClassCache()
 {
 	if (!ClassCache.IsValid())
 	{
@@ -126,6 +135,12 @@ TSharedRef<IBehaviorTreeEditor> FBehaviorTreeEditorModule::CreateBehaviorTreeEdi
 		FGraphNodeClassHelper::AddObservedBlueprintClasses(UBTService_BlueprintBase::StaticClass());
 		ClassCache->UpdateAvailableBlueprintClasses();
 	}
+	return ClassCache.ToSharedRef();
+}
+
+TSharedRef<IBehaviorTreeEditor> FBehaviorTreeEditorModule::CreateBehaviorTreeEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UObject* Object)
+{
+	GetOrCreateClassCache();
 
 	TSharedRef<FBehaviorTreeEditor> NewBehaviorTreeEditor(new FBehaviorTreeEditor());
 	NewBehaviorTreeEditor->InitBehaviorTreeEditor(Mode, InitToolkitHost, Object);
