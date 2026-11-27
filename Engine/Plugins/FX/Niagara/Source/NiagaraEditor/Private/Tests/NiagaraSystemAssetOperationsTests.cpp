@@ -726,7 +726,8 @@ void FNiagaraCopyEmitterHandlesSpec::Define()
 			CopiedGraph->GetNodesOfClass<UNiagaraNodeFunctionCall>(InnerCalls);
 		}
 		UNiagaraScript* CopiedInner = InnerCalls.Num() == 1 ? InnerCalls[0]->FunctionScript.Get() : nullptr;
-		if (TestNotNull(TEXT("The target's scratch pad calls one scratch pad"), CopiedInner))
+		TestNotNull(TEXT("The target's scratch pad calls one scratch pad"), CopiedInner);
+		if (CopiedInner)
 		{
 			TestTrue(TEXT("The target's own copy of the source's"), CopiedInner != Inner && Target->ScratchPadScripts.Contains(CopiedInner));
 			UNiagaraGraph* CopiedInnerGraph = GetGraph(*CopiedInner);
