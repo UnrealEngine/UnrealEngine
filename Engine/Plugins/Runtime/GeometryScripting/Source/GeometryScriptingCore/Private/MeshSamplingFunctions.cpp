@@ -31,6 +31,12 @@ const UDynamicMesh* UGeometryScriptLibrary_MeshSamplingFunctions::ComputeUniform
 		return TargetMesh;
 	}
 
+	if (NumSamples > 10000000)
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeUniformRandomPointSampling_ClampedNumSamples", "ComputeUniformRandomPointSampling: NumSamples clamped to 10000000"));
+		NumSamples = 10000000;
+	}
+
 	TargetMesh->ProcessMesh([Debug, NumSamples, RandomSeed, &Samples, &TriangleIDs](const FDynamicMesh3& ReadMesh)
 	{
 		if (ReadMesh.TriangleCount() == 0)

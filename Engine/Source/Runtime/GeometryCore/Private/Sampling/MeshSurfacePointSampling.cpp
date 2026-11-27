@@ -82,20 +82,40 @@ struct FTriangleInfoCache
 				FVector3d A, B, C;
 				SampleMesh.GetTriVertices(tid, A, B, C);
 				TriNormals[tid] = VectorUtil::NormalArea(A, B, C, TriAreas[tid]);
+				// Sample positions on a triangle with a non-finite vertex or edge are not finite, so mark
+				// it to be excluded from sampling. Note these must be checked directly: NormalArea reports
+				// a plain zero area for non-finite input
+				if (!FMath::IsFinite(TriAreas[tid]) || A.ContainsNaN() || B.ContainsNaN() || C.ContainsNaN()
+					|| (B - A).ContainsNaN() || (C - A).ContainsNaN() || (C - B).ContainsNaN())
+				{
+					TriAreas[tid] = -1;
+				}
 				if (SamplingMethodVersion == 0)
 				{
 					FVector3d Centroid;
 					Centroid = (A + B + C) / 3.0;
 					Legacy_TriFrames[tid] = FFrame3d(Centroid, TriNormals[tid]);
 					Legacy_UVTriangles[tid] = FTriangle2d(Legacy_TriFrames[tid].ToPlaneUV(A), Legacy_TriFrames[tid].ToPlaneUV(B), Legacy_TriFrames[tid].ToPlaneUV(C));
+					// Coordinates near the double limit can overflow the projection. Sampling uses the
+					// projected vertices and the edges from V[0]
+					const FTriangle2d& UVTriangle = Legacy_UVTriangles[tid];
+					if (UVTriangle.V[0].ContainsNaN() || UVTriangle.V[1].ContainsNaN() || UVTriangle.V[2].ContainsNaN()
+						|| (UVTriangle.V[1] - UVTriangle.V[0]).ContainsNaN() || (UVTriangle.V[2] - UVTriangle.V[0]).ContainsNaN())
+					{
+						TriAreas[tid] = -1;
+					}
 				}
 			}
 		});
-		// Note: This sum includes areas of skipped triangle IDs, which are zero by initialization above
+		// Note: This sum includes areas of skipped triangle IDs, which are zero by initialization above.
+		// Triangles excluded from sampling are marked with a negative area.
 		TotalArea = 0;
 		for (double TriArea : TriAreas)
 		{
-			TotalArea += TriArea;
+			if (TriArea > 0)
+			{
+				TotalArea += TriArea;
+			}
 		}
 	}
 };
@@ -152,7 +172,9 @@ struct FPerTriangleDensePointSampling
 		int32 CurIndex = 0;
 		for (int32 tid = 0; tid < SampleMesh.MaxTriangleID(); ++tid)
 		{
-			if ( SampleMesh.IsTriangle(tid) )
+			// Triangles with a negative (sentinel) area are excluded: their sample positions
+			// would not be finite
+			if ( SampleMesh.IsTriangle(tid) && TriInfo.TriAreas[tid] >= 0 )
 			{
 				int NumSamples = FMath::Max( (int)(TriInfo.TriAreas[tid] / DenseSampleArea), 2 );  // a bit arbitrary...
 				TriSubArrays[tid] = FTriangleSubArray{CurIndex, NumSamples};
@@ -201,8 +223,16 @@ struct FPerTriangleDensePointSampling
 
 				// workaround for rejection sampling method failing for degenerate triangles (sampling method 1 does not have this issue)
 				bool bIsDegenerateTri = TriInfo.TriAreas[tid] == 0;
+				// Safety cap: a triangle whose inside test rejects everything (e.g. non-finite
+				// vertices) would otherwise loop forever
+				int64 NumAttempts = 0;
+				const int64 MaxAttempts = 100 * (int64)NumSamples + 1000;
 				while (NumGenerated < NumSamples)
 				{
+					if (NumAttempts++ > MaxAttempts)
+					{
+						bIsDegenerateTri = true; // stop rejecting and accept the remaining samples directly
+					}
 					double a1 = RandomStream.GetFraction();
 					double a2 = RandomStream.GetFraction();
 					if (bIsDegenerateTri && a1 + a2 > 1)
@@ -272,16 +302,21 @@ void ConstructDenseUniformMeshPointSampling(
 	FTriangleInfoCache TriInfoCache;
 	TriInfoCache.InitializeForTriangleSet<MeshType>(SampleMesh, SamplingMethodVersion);
 
-	// compute mesh bounds in background thread. ParallelFor could make this faster (eg FDynamicMesh3::GetBounds) but it's going to take longer than the other steps below anyway
-	UE::Tasks::FTask BoundsTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&DensePointSetOut, &SampleMesh]()
+	// compute bounds of the sampled triangles in background thread. ParallelFor could make this faster but it's going to take longer than the other steps below anyway
+	UE::Tasks::FTask BoundsTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&DensePointSetOut, &SampleMesh, &TriInfoCache]()
 	{
 		DensePointSetOut.Bounds = FAxisAlignedBox3d::Empty();
-		int MaxVertexID = SampleMesh.MaxVertexID();
-		for (int32 k = 0; k < MaxVertexID; ++k)
+		const int32 MaxTriangleID = SampleMesh.MaxTriangleID();
+		for (int32 tid = 0; tid < MaxTriangleID; ++tid)
 		{
-			if (SampleMesh.IsVertex(k))
+			// Excluded triangles can have non-finite or overflowing coordinates, which would poison the bounds
+			if (SampleMesh.IsTriangle(tid) && TriInfoCache.TriAreas[tid] >= 0)
 			{
-				DensePointSetOut.Bounds.Contain(SampleMesh.GetVertex(k));
+				FVector3d A, B, C;
+				SampleMesh.GetTriVertices(tid, A, B, C);
+				DensePointSetOut.Bounds.Contain(A);
+				DensePointSetOut.Bounds.Contain(B);
+				DensePointSetOut.Bounds.Contain(C);
 			}
 		}
 	});
@@ -289,9 +324,18 @@ void ConstructDenseUniformMeshPointSampling(
 	double DiscArea = (FMathd::Pi * SampleRadius * SampleRadius);
 	double ApproxNumUniformSamples = TriInfoCache.TotalArea / DiscArea;		// uniform disc area
 	double EstNumDenseSamples = ApproxNumUniformSamples * SubSampleDensity * 2;		// 2 is fudge-factor
+	if (FMath::IsNaN(EstNumDenseSamples) || EstNumDenseSamples < 1)
+	{
+		EstNumDenseSamples = 1;
+	}
 	if (MaxNumDenseSamples != 0 && EstNumDenseSamples > MaxNumDenseSamples)
 	{
 		EstNumDenseSamples = MaxNumDenseSamples;
+	}
+	// An infinite estimate with no cap would give a zero dense sample area
+	if (!FMath::IsFinite(EstNumDenseSamples))
+	{
+		EstNumDenseSamples = 1;
 	}
 	double DenseSampleArea = TriInfoCache.TotalArea / EstNumDenseSamples;
 
