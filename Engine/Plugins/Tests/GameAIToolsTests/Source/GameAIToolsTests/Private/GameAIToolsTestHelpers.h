@@ -73,7 +73,7 @@ namespace UE::GameAIToolsTests
 	 * TGraphNode is any node class with a ClassData member: a UAIGraphNode or a composite decorator's condition node.
 	 */
 	template <typename TGraphNode>
-	TGraphNode* PlaceGraphNode(UEdGraph& Graph, UClass* InstanceClass, FIntPoint Position = FIntPoint::ZeroValue)
+	TGraphNode* PlaceGraphNode(UEdGraph& Graph, UClass* InstanceClass, const FIntPoint& Position = FIntPoint::ZeroValue)
 	{
 		TGraphNode* Node = NewObject<TGraphNode>(&Graph, NAME_None, RF_Transactional);
 		if (InstanceClass)

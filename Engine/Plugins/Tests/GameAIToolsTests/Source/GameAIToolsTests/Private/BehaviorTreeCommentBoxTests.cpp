@@ -52,7 +52,7 @@ BEGIN_DEFINE_SPEC(FBehaviorTreeCommentBoxSpec, "System.AI.Editor.BehaviorTree.Co
 	}
 
 	// An unconnected Selector at Position; it carries no size because no widget has measured it.
-	UEdGraphNode* AddSelector(UBehaviorTreeGraph* Graph, FIntPoint Position)
+	UEdGraphNode* AddSelector(UBehaviorTreeGraph* Graph, const FIntPoint& Position)
 	{
 		return UE::GameAIToolsTests::PlaceGraphNode<UBehaviorTreeGraphNode_Composite>(*Graph, UBTComposite_Selector::StaticClass(), Position);
 	}
