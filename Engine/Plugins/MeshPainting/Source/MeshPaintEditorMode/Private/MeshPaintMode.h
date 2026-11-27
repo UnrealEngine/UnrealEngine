@@ -34,6 +34,7 @@ public:
 	virtual void CreateToolkit() override;
 	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 	virtual TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> GetModeCommands() const override;
+	virtual bool AllowsViewportDragTool() const override { return true; }
 
 	static UMeshPaintingToolProperties* GetToolProperties();
 	static UMeshVertexPaintingToolProperties* GetVertexToolProperties();
