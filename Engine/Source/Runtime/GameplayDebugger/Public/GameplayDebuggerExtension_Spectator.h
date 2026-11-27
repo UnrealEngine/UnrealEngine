@@ -15,6 +15,7 @@ public:
 
 	virtual void OnDeactivated() override;
 	virtual FString GetDescription() const override;
+	virtual bool IsExtensionActive() const override { return SpectatorController.IsValid(); }
 
 	static TSharedRef<FGameplayDebuggerExtension> MakeInstance();
 

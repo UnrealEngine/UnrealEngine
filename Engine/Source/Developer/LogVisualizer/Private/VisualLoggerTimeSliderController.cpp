@@ -527,7 +527,11 @@ void FVisualLoggerTimeSliderController::SetTimeRange(double NewViewOutputMin, do
 
 	const double InOffsetFraction = (NewViewOutputMin - LocalClampMin) / (LocalClampMax - LocalClampMin);
 	const double InThumbSizeFraction = (NewViewOutputMax - NewViewOutputMin) / (LocalClampMax - LocalClampMin);
-	Scrollbar->SetState(static_cast<float>(InOffsetFraction), static_cast<float>(InThumbSizeFraction));
+	// FLogVisualizer drives the time range without a window, and the scrollbar exists only once a window set it
+	if (Scrollbar.IsValid())
+	{
+		Scrollbar->SetState(static_cast<float>(InOffsetFraction), static_cast<float>(InThumbSizeFraction));
+	}
 }
 
 void FVisualLoggerTimeSliderController::SetClampRange(double MinValue, double MaxValue)

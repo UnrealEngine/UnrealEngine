@@ -26,6 +26,8 @@ public:
 
 	static TSharedRef<FGameplayDebuggerCategory> MakeInstance();
 
+	virtual void DescribeState(TArray<FGameplayDebuggerStateValue>& OutState) const override;
+
 protected:
 	virtual void CollectData(APlayerController* OwnerPC, AActor* DebugActor) override;
 	virtual void DrawData(APlayerController* OwnerPC, FGameplayDebuggerCanvasContext& CanvasContext) override;
@@ -92,7 +94,10 @@ protected:
 	}
 
 	void OnClearActorViewers();
-	
+
+	/** Copies the toggles, verbosity, range and picked entity into RepData. */
+	void FillRepData();
+
 	void PickEntity(const FVector& ViewLocation, const FVector& ViewDirection, const UWorld& World, FMassEntityManager& EntityManager, const bool bLimitAngle = true);
 
 	UE_DEPRECATED(5.3, "This flavor of PickEntity has been deprecated. Use the one getting ViewLocation and ViewDirection parameters instead.")
@@ -109,6 +114,26 @@ protected:
 		Full,
 		Max
 	};
+
+	/** The collecting side's toggles, verbosity, range and picked entity; the legend and DescribeState read it, so a client shows the authority's. */
+	struct FRepData
+	{
+		void Serialize(FArchive& Ar);
+
+		bool bShowArchetypes = false;
+		bool bShowShapes = false;
+		bool bShowAgentFragments = false;
+		bool bShowEntityDetails = false;
+		bool bShowNearEntityOverview = false;
+		bool bShowNearEntityAvoidance = false;
+		bool bShowNearEntityPath = false;
+		bool bShowEntityLookAt = false;
+		bool bShowViewers = false;
+		EEntityDescriptionVerbosity Verbosity = EEntityDescriptionVerbosity::Minimal;
+		float SearchRange = 0.f;
+		FMassEntityHandle Entity;
+	};
+	FRepData RepData;
 
 	TWeakObjectPtr<AActor> CachedDebugActor;
 	FMassEntityHandle CachedEntity;

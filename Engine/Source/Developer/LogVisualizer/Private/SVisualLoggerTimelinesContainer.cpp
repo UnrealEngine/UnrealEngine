@@ -169,30 +169,23 @@ FReply SVisualLoggerTimelinesContainer::OnKeyDown(const FGeometry& MyGeometry, c
 	}
 	else if (InKeyEvent.GetKey() == EKeys::Platform_Delete && CachedSelectedTimelines.Num() > 0)
 	{
-		TWeakPtr<SLogVisualizerTimeline>  NotSelectedOne;
-		for (TSharedPtr<SLogVisualizerTimeline>& CurrentNode : CachedSelectedTimelines)
+		// RemoveRow rewrites CachedSelectedTimelines through OnRowRemoved, so the names are taken first
+		TArray<FName> RowsToRemove;
+		for (const TSharedPtr<SLogVisualizerTimeline>& CurrentNode : CachedSelectedTimelines)
 		{
-			TSharedPtr<SLogVisualizerTimeline> LastSelected = CachedSelectedTimelines[CachedSelectedTimelines.Num() - 1];
-			bool bFoundSelectedOne = false;
-
-			for (TSharedPtr<SLogVisualizerTimeline>& Timeline : TimelineItems)
+			RowsToRemove.Add(CurrentNode->GetName());
+		}
+		TWeakPtr<SLogVisualizerTimeline> NotSelectedOne;
+		for (const TSharedPtr<SLogVisualizerTimeline>& Timeline : TimelineItems)
+		{
+			if (!IsNodeSelected(Timeline))
 			{
-				if (IsNodeSelected(Timeline) == false)
-				{
-					NotSelectedOne = Timeline;
-				}
-				if (LastSelected == Timeline)
-				{
-					if (bFoundSelectedOne && NotSelectedOne.IsValid())
-					{
-						break;
-					}
-					bFoundSelectedOne = true;
-				}
+				NotSelectedOne = Timeline;
 			}
-			FVisualLoggerDatabase::Get().RemoveRow(CurrentNode->GetName());
-			TimelineItems.Remove(CurrentNode);
-			ContainingBorder->RemoveSlot(CurrentNode.ToSharedRef());
+		}
+		for (const FName RowName : RowsToRemove)
+		{
+			FVisualLoggerDatabase::Get().RemoveRow(RowName);
 		}
 
 		if (NotSelectedOne.IsValid())
@@ -202,7 +195,7 @@ FReply SVisualLoggerTimelinesContainer::OnKeyDown(const FGeometry& MyGeometry, c
 
 		return FReply::Handled();
 	}
-	else if (InKeyEvent.GetKey() == EKeys::Up || InKeyEvent.GetKey() == EKeys::Down)
+	else if ((InKeyEvent.GetKey() == EKeys::Up || InKeyEvent.GetKey() == EKeys::Down) && CachedSelectedTimelines.Num() > 0)
 	{
 		TSharedPtr<SLogVisualizerTimeline> PreviousTimeline;
 		TSharedPtr<SLogVisualizerTimeline> LastSelected = CachedSelectedTimelines[CachedSelectedTimelines.Num() - 1];
@@ -258,11 +251,6 @@ void SVisualLoggerTimelinesContainer::ResetData()
 		CurrentItem.Reset();
 	}
 	CachedSelectedTimelines.Reset();
-
-	CachedMinTime = MAX_dbl;
-	CachedMaxTime = 0.;
-	TimeSliderController->SetClampRange(0, 5);
-	TimeSliderController->SetTimeRange(0, 5);
 }
 
 void SVisualLoggerTimelinesContainer::Construct(const FArguments& InArgs, TSharedRef<SVisualLoggerView> InVisualLoggerView, TSharedRef<FVisualLoggerTimeSliderController> InTimeSliderController)
@@ -281,11 +269,8 @@ void SVisualLoggerTimelinesContainer::Construct(const FArguments& InArgs, TShare
 			]
 		];
 
-	CachedMinTime = MAX_dbl;
-	CachedMaxTime = 0.;
-
 	FVisualLoggerDatabase::Get().GetEvents().OnNewRow.AddRaw(this, &SVisualLoggerTimelinesContainer::OnNewRowHandler);
-	FVisualLoggerDatabase::Get().GetEvents().OnNewItem.AddRaw(this, &SVisualLoggerTimelinesContainer::OnNewItemHandler);
+	FVisualLoggerDatabase::Get().GetEvents().OnRowRemoved.AddRaw(this, &SVisualLoggerTimelinesContainer::OnRowRemovedHandler);
 	FVisualLoggerDatabase::Get().GetEvents().OnRowSelectionChanged.AddRaw(this, &SVisualLoggerTimelinesContainer::OnObjectSelectionChanged);
 	FVisualLoggerDatabase::Get().GetEvents().OnRowChangedVisibility.AddRaw(this, &SVisualLoggerTimelinesContainer::OnRowChangedVisibility);
 }
@@ -293,7 +278,7 @@ void SVisualLoggerTimelinesContainer::Construct(const FArguments& InArgs, TShare
 SVisualLoggerTimelinesContainer::~SVisualLoggerTimelinesContainer()
 {
 	FVisualLoggerDatabase::Get().GetEvents().OnNewRow.RemoveAll(this);
-	FVisualLoggerDatabase::Get().GetEvents().OnNewItem.RemoveAll(this);
+	FVisualLoggerDatabase::Get().GetEvents().OnRowRemoved.RemoveAll(this);
 	FVisualLoggerDatabase::Get().GetEvents().OnRowSelectionChanged.RemoveAll(this);
 	FVisualLoggerDatabase::Get().GetEvents().OnRowChangedVisibility.RemoveAll(this);
 }
@@ -313,18 +298,21 @@ void SVisualLoggerTimelinesContainer::OnNewRowHandler(const FVisualLoggerDBRow& 
 	NewTimeline->OnSearchChanged(CurrentSearchText);
 }
 
-void SVisualLoggerTimelinesContainer::OnNewItemHandler(const FVisualLoggerDBRow& BDRow, int32 ItemIndex)
+void SVisualLoggerTimelinesContainer::OnRowRemovedHandler(const FName& RowName)
 {
-	const FVisualLogDevice::FVisualLogEntryItem& Entry = BDRow.GetItems()[ItemIndex];
-	CachedMinTime = CachedMinTime < Entry.Entry.TimeStamp ? CachedMinTime : Entry.Entry.TimeStamp;
-	CachedMaxTime = CachedMaxTime > Entry.Entry.TimeStamp ? CachedMaxTime : Entry.Entry.TimeStamp;
-
-	TRange<double> LocalViewRange = TimeSliderController->GetTimeSliderArgs().ViewRange.Get();
-	TRange<double> ClampRange = TimeSliderController->GetTimeSliderArgs().ClampRange.Get();
-	double ZoomLevel = LocalViewRange.Size<double>() / ClampRange.Size<double>();
-
-	TimeSliderController->GetTimeSliderArgs().ClampRange = TRange<double>(CachedMinTime, CachedMaxTime + 0.1);
-	TimeSliderController->GetTimeSliderArgs().ViewRange = TimeSliderController->GetTimeSliderArgs().ClampRange;
+	for (int32 Index = 0; Index < TimelineItems.Num(); ++Index)
+	{
+		if (TimelineItems[Index]->GetName() == RowName)
+		{
+			ContainingBorder->RemoveSlot(TimelineItems[Index].ToSharedRef());
+			CachedSelectedTimelines.RemoveAll([&RowName](const TSharedPtr<SLogVisualizerTimeline>& Timeline)
+			{
+				return Timeline->GetName() == RowName;
+			});
+			TimelineItems.RemoveAt(Index);
+			break;
+		}
+	}
 }
 
 void SVisualLoggerTimelinesContainer::OnSearchChanged(const FText& Filter)

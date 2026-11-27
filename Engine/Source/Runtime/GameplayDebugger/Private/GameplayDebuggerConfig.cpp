@@ -300,6 +300,20 @@ void UGameplayDebuggerUserSettings::SetFontSize(const int32 InFontSize)
 	GConfig->Flush(false);
 }
 
+void UGameplayDebuggerRuntimeSettings::SetCategoryRemembered(const FName CategoryName, const bool bRemembered)
+{
+	UGameplayDebuggerRuntimeSettings* RuntimeSettings = GetMutableDefault<UGameplayDebuggerRuntimeSettings>();
+	if (bRemembered)
+	{
+		RuntimeSettings->EnabledCategories.Add(CategoryName);
+	}
+	else
+	{
+		RuntimeSettings->EnabledCategories.Remove(CategoryName);
+	}
+	RuntimeSettings->SaveConfig();
+}
+
 void UGameplayDebuggerRuntimeSettings::PostInitProperties()
 {
 	Super::PostInitProperties();

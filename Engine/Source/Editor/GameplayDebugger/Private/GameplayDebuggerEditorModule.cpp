@@ -12,6 +12,7 @@
 #include "GameplayDebuggerExtensionConfigCustomization.h"
 #include "GameplayDebuggerInputConfigCustomization.h"
 #include "GameplayDebuggerModule.h"
+#include "GameplayDebuggerToolset.h"
 #include "PropertyEditorModule.h"
 
 IMPLEMENT_MODULE(FGameplayDebuggerEditorModule, GameplayDebuggerEditor)
@@ -28,10 +29,16 @@ void FGameplayDebuggerEditorModule::StartupModule()
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout("GameplayDebuggerInputConfig", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FGameplayDebuggerInputConfigCustomization::MakeInstance));
 
 	FEditorModeRegistry::Get().RegisterMode<FGameplayDebuggerEdMode>(FGameplayDebuggerEdMode::EM_GameplayDebugger);
+
+	// without metadata the registry registers only toolsets in a plugin's baked manifest, and this engine module has none
+#if WITH_GAMEPLAY_DEBUGGER_MENU && WITH_METADATA
+	ToolsetRegistration.Emplace(UGameplayDebuggerToolset::StaticClass());
+#endif // WITH_GAMEPLAY_DEBUGGER_MENU && WITH_METADATA
 }
 
 void FGameplayDebuggerEditorModule::ShutdownModule()
 {	
+	ToolsetRegistration.Reset();
 	FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");
 	if (PropertyEditorModule)
 	{

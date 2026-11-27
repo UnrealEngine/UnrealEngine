@@ -14,6 +14,8 @@ public:
 	virtual void OnActivated() override;
 	virtual void OnDeactivated() override;
 	virtual FString GetDescription() const override;
+	virtual bool IsExtensionActive() const override { return bIsGameHUDEnabled != 0; }
+	virtual void DescribeState(TArray<FGameplayDebuggerStateValue>& OutState) const override;
 
 	static TSharedRef<FGameplayDebuggerExtension> MakeInstance();
 
