@@ -11,12 +11,17 @@
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/ContentWidget.h"
 #include "Components/NamedSlot.h"
 #include "Components/NamedSlotInterface.h"
 #include "Components/PanelSlot.h"
 #include "Components/PanelWidget.h"
+#include "CoreGlobals.h"
+#include "Dialogs/Dialogs.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "IHasClipboardExtensibility.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CallFunctionOnMember.h"
@@ -44,6 +49,9 @@
 #include "UObject/EnumProperty.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "ImageUtils.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
@@ -52,10 +60,13 @@
 #include "Settings/WidgetDesignerSettings.h"
 #include "WidgetPaletteFavorites.h"
 #include "Engine/Texture2D.h"
+#include "UObject/GCObjectScopeGuard.h"
 #include "UObject/ScriptInterface.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
 #include "WidgetBlueprintEditorUtils.h"
+#include "WidgetObjectTextFactory.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CallParentFunction.h"
@@ -359,7 +370,7 @@ bool UWidgetBlueprintEditorSubsystem::CanAddToParent(UWidgetBlueprint* WidgetBlu
 	}
 	else if (WidgetBlueprint->WidgetTree->RootWidget != nullptr)
 	{
-		OutErrorMessage = LOCTEXT("CantHaveChildren", "Widget can't have children.");
+		OutErrorMessage = LOCTEXT("NullParentWithRoot", "Parent widget is null. A valid parent widget is required because the widget blueprint already has a root widget.");
 		return false;
 	}
 
@@ -1664,6 +1675,532 @@ bool UWidgetBlueprintEditorSubsystem::MoveUIComponent(UWidgetBlueprint* WidgetBl
 
 	FWidgetBlueprintEditor* EditorRaw = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
 	return FUIComponentUtils::MoveComponent(EditorRaw, WidgetBlueprint, ComponentClassToMove, RelativeToComponentClass, WidgetName, bMoveAfter, OutErrorMessage);
+}
+
+namespace UE::UMGEditor::Private
+{
+	/** Raises a script error and returns false unless Widgets is non-empty and every widget belongs to WidgetBlueprint. */
+	bool ValidateClipboardWidgets(UWidgetBlueprint* WidgetBlueprint, const TArray<UWidget*>& Widgets, const TCHAR* FunctionName)
+	{
+		if (Widgets.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: Widgets is empty."), FunctionName));
+			return false;
+		}
+
+		for (const UWidget* Widget : Widgets)
+		{
+			if (!Widget || !WidgetBlueprint->WidgetTree || WidgetBlueprint->WidgetTree->FindWidget(Widget->GetFName()) != Widget)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: Widget '%s' does not belong to WidgetBlueprint."), FunctionName, Widget ? *Widget->GetName() : TEXT("None")));
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** False when a clipboard extension refuses pastes into Widget. FWidgetBlueprintEditorUtils::CanPasteWidgetsExtension asks the same, but needs widget references from an open editor. */
+	bool DoClipboardExtensionsAcceptPaste(const UWidget* Widget)
+	{
+		IUMGEditorModule& EditorModule = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor");
+		for (const TSharedPtr<IClipboardExtension>& ClipboardExtension : EditorModule.GetClipboardExtensibilityManager()->GetExtensions())
+		{
+			if (ClipboardExtension.IsValid() && !ClipboardExtension->CanWidgetAcceptPaste(Widget))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Asks before a paste erases the content of a single child parent or a named slot. True when the user cancels. */
+	bool DisplayPasteWarningAndEarlyExit()
+	{
+		const FText DeleteConfirmationPrompt = LOCTEXT("DeleteConfirmationPrompt", "Pasting in a single-slot widget will erase its content. Do you wish to proceed?");
+		const FText DeleteConfirmationTitle = LOCTEXT("DeleteConfirmationTitle", "Delete widget");
+
+		// Warn the user that this may result in data loss
+		FSuppressableWarningDialog::FSetupInfo Info(DeleteConfirmationPrompt, DeleteConfirmationTitle, TEXT("Paste_Warning"));
+		Info.ConfirmText = LOCTEXT("DeleteConfirmation_Yes", "Yes");
+		Info.CancelText = LOCTEXT("DeleteConfirmation_No", "No");
+
+		FSuppressableWarningDialog DeleteChildWidgetWarningDialog(Info);
+		return DeleteChildWidgetWarningDialog.ShowModal() == FSuppressableWarningDialog::Cancel;
+	}
+
+	/** Exports TemplateWidgets with their children; a widget whose parent is also listed is exported once, with that parent. */
+	FString ExportWidgetsWithChildren(const TSet<UWidget*>& TemplateWidgets)
+	{
+		TArray<UWidget*> FinalWidgets;
+
+		// Pair down copied widgets to the legitimate root widgets, if they're parent is not already
+		// in the set we're planning to copy, then keep them in the list, otherwise remove widgets that
+		// will already be handled when their parent copies into the array.
+		for ( UWidget* TemplateWidget : TemplateWidgets )
+		{
+			bool bFoundParent = false;
+
+			// See if the widget already has a parent in the set we're copying.
+			for ( UWidget* PossibleParent : TemplateWidgets )
+			{
+				if ( PossibleParent != TemplateWidget )
+				{
+					if ( TemplateWidget->IsChildOf(PossibleParent) )
+					{
+						bFoundParent = true;
+						break;
+					}
+				}
+			}
+
+			if ( !bFoundParent )
+			{
+				FinalWidgets.Add(TemplateWidget);
+				UWidgetTree::GetChildWidgets(TemplateWidget, FinalWidgets);
+			}
+		}
+
+		FString ExportedText;
+		FWidgetBlueprintEditorUtils::ExportWidgetsToText(FinalWidgets, /*out*/ ExportedText);
+		return ExportedText;
+	}
+} // namespace UE::UMGEditor::Private
+
+bool UWidgetBlueprintEditorSubsystem::CopyWidgets(UWidgetBlueprint* WidgetBlueprint, const TArray<UWidget*>& Widgets)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CopyWidgets: WidgetBlueprint is required."));
+		return false;
+	}
+
+	if (!UE::UMGEditor::Private::ValidateClipboardWidgets(WidgetBlueprint, Widgets, TEXT("CopyWidgets")))
+	{
+		return false;
+	}
+
+	FPlatformApplicationMisc::ClipboardCopy(*UE::UMGEditor::Private::ExportWidgetsWithChildren(TSet<UWidget*>(Widgets)));
+	return true;
+}
+
+TArray<UWidget*> UWidgetBlueprintEditorSubsystem::PasteWidgets(UWidgetBlueprint* WidgetBlueprint, UWidget* ParentWidget, FName SlotName, FVector2D PasteLocation)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("PasteWidgets: WidgetBlueprint is required."));
+		return TArray<UWidget*>();
+	}
+
+	if (ParentWidget && !UE::UMGEditor::Private::ValidateClipboardWidgets(WidgetBlueprint, { ParentWidget }, TEXT("PasteWidgets")))
+	{
+		return TArray<UWidget*>();
+	}
+
+	if (!SlotName.IsNone())
+	{
+		TArray<FName> SlotNames;
+		if (ParentWidget)
+		{
+			if (const INamedSlotInterface* NamedSlotHost = Cast<INamedSlotInterface>(ParentWidget))
+			{
+				NamedSlotHost->GetSlotNames(SlotNames);
+			}
+		}
+		else
+		{
+			SlotNames = WidgetBlueprint->GetInheritedAvailableNamedSlots();
+		}
+
+		if (!SlotNames.Contains(SlotName))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("PasteWidgets: '%s' has no named slot '%s'."),
+				ParentWidget ? *ParentWidget->GetName() : *WidgetBlueprint->GetName(), *SlotName.ToString()));
+			return TArray<UWidget*>();
+		}
+	}
+
+	if (ParentWidget && !UE::UMGEditor::Private::DoClipboardExtensionsAcceptPaste(ParentWidget))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("PasteWidgets: '%s' does not accept pasted widgets."), *ParentWidget->GetName()));
+		return TArray<UWidget*>();
+	}
+
+	FScopedTransaction Transaction(FGenericCommands::Get().Paste->GetDescription());
+
+	FString TextToImport;
+	FPlatformApplicationMisc::ClipboardPaste(TextToImport);
+
+	bool bTransactionSuccessful = true;
+	FText ErrorMessage;
+	TArray<UWidget*> PastedWidgets = PasteWidgetsInternal(::Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint), WidgetBlueprint, TextToImport, ParentWidget, SlotName, PasteLocation, /*bForceSibling*/ false, bTransactionSuccessful, ErrorMessage);
+	if (!bTransactionSuccessful)
+	{
+		Transaction.Cancel();
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("PasteWidgets: %s"), *ErrorMessage.ToString()));
+	}
+	return PastedWidgets;
+}
+
+TArray<UWidget*> UWidgetBlueprintEditorSubsystem::DuplicateWidgets(UWidgetBlueprint* WidgetBlueprint, const TArray<UWidget*>& Widgets)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("DuplicateWidgets: WidgetBlueprint is required."));
+		return TArray<UWidget*>();
+	}
+
+	if (!UE::UMGEditor::Private::ValidateClipboardWidgets(WidgetBlueprint, Widgets, TEXT("DuplicateWidgets")))
+	{
+		return TArray<UWidget*>();
+	}
+
+	const FString ExportedText = UE::UMGEditor::Private::ExportWidgetsWithChildren(TSet<UWidget*>(Widgets));
+
+	FScopedTransaction Transaction(FGenericCommands::Get().Duplicate->GetDescription());
+
+	bool bTransactionSuccessful = true;
+	FText ErrorMessage;
+	TArray<UWidget*> DuplicatedWidgets = PasteWidgetsInternal(::Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint), WidgetBlueprint, ExportedText, Widgets[0], NAME_None, FVector2D::ZeroVector, /*bForceSibling*/ true, bTransactionSuccessful, ErrorMessage);
+	if (!bTransactionSuccessful)
+	{
+		Transaction.Cancel();
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("DuplicateWidgets: %s"), *ErrorMessage.ToString()));
+	}
+	return DuplicatedWidgets;
+}
+
+TArray<UWidget*> UWidgetBlueprintEditorSubsystem::PasteWidgetsInternal(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* BP, const FString& TextToImport, UWidget* ParentWidgetTemplate, FName SlotName, FVector2D PasteLocation, bool bForceSibling, bool& bTransactionSuccessful, FText& OutErrorMessage)
+{
+	// Automation tests, AI tool calls and unattended scripts cannot answer a prompt.
+	const bool bInteractive = !FApp::IsUnattended() && !GIsRunningUnattendedScript;
+
+	// Do an intial text processing to make sure we have any widgets to paste
+	UPackage* TempPackage = nullptr;
+	FWidgetObjectTextFactory Factory = FWidgetBlueprintEditorUtils::ProcessImportedText(BP, TextToImport, TempPackage);
+	TGCObjectScopeGuard<UPackage> TempPackageGCGuard(TempPackage);
+	const bool bHasPastedWidget = Factory.NewWidgetMap.Num() > 0;
+
+	// Ignore an empty set of widget paste data.
+	if (!bHasPastedWidget)
+	{
+		OutErrorMessage = LOCTEXT("PasteWidgets_NoWidgets", "The clipboard has no widgets to paste.");
+		bTransactionSuccessful = false;
+		return TArray<UWidget*>();
+	}
+
+	TArray<UWidget*> RootPasteWidgets;
+	TMap<FName, UWidgetSlotPair*> PastedExtraSlotData;
+	TSet<UWidget*> PastedWidgets;
+
+	auto ImportWidgets = [&]()
+	{
+		FWidgetBlueprintEditorUtils::ImportWidgetsFromText(BP, TextToImport, /*out*/ PastedWidgets, /*out*/ PastedExtraSlotData);
+
+		for (UWidget* NewWidget : PastedWidgets)
+		{
+			BP->OnVariableAdded(NewWidget->GetFName());
+			// Widgets with a null parent mean that they were the root most widget of their selection set when
+			// they were copied and thus we need to paste only the root most widgets.  All their children will be added
+			// automatically.
+			if (NewWidget->GetParent() == nullptr)
+			{
+				// Check to see if this widget is content of another widget holding it in a named slot.
+				bool bIsNamedSlot = false;
+				for (UWidget* ContainerWidget : PastedWidgets)
+				{
+					if (INamedSlotInterface* NamedSlotContainer = Cast<INamedSlotInterface>(ContainerWidget))
+					{
+						if (NamedSlotContainer->ContainsContent(NewWidget))
+						{
+							bIsNamedSlot = true;
+							break;
+						}
+					}
+				}
+
+				// It's a Root widget only if it's not not in a named slot.
+				if (!bIsNamedSlot)
+				{
+					RootPasteWidgets.Add(NewWidget);
+				}
+			}
+		}
+	};
+
+	// If we're pasting into a content widget of the same type, treat it as a sibling duplication
+	UWidget* FirstPastedWidget = Factory.NewWidgetMap.CreateIterator()->Value;
+	if (FirstPastedWidget->IsA(UContentWidget::StaticClass()) &&
+		ParentWidgetTemplate &&
+		FirstPastedWidget->GetClass() == ParentWidgetTemplate->GetClass())
+	{
+		UPanelWidget* TargetParentWidget = ParentWidgetTemplate->GetParent();
+		if (TargetParentWidget && TargetParentWidget->CanAddMoreChildren())
+		{
+			bForceSibling = true;
+		}
+	}
+
+	if ( SlotName == NAME_None )
+	{
+		UPanelWidget* ParentWidget = nullptr;
+		int32 IndexToInsert = INDEX_NONE;
+
+		if ( ParentWidgetTemplate )
+		{
+			ParentWidget = Cast<UPanelWidget>(ParentWidgetTemplate);
+
+			// If the widget isn't a panel or we just really want it to be a sibling (ie. when duplicating), we'll try it's parent to see if the pasted widget can be a sibling (and get its index to insert at)
+			if ( bForceSibling || !ParentWidget )
+			{
+				ParentWidget = ParentWidgetTemplate->GetParent();
+				if (ParentWidget && ParentWidget->CanHaveMultipleChildren())
+				{
+					IndexToInsert = ParentWidget->GetChildIndex(ParentWidgetTemplate) + 1;
+				}
+			}
+		}
+
+		if ( !ParentWidget )
+		{
+			// If we already have a root widget, then we can't replace the root.
+			if ( BP->WidgetTree->RootWidget )
+			{
+				OutErrorMessage = LOCTEXT("PasteWidgets_RootExists", "The widget tree already has a root widget. Paste into a panel or next to a widget instead.");
+				bTransactionSuccessful = false;
+				return TArray<UWidget*>();
+			}
+		}
+
+		if ( ParentWidget )
+		{
+			// If parent widget can only have one child and that slot is already occupied, we will remove its contents so the pasted widgets can be inserted in their place
+			UWidget* ChildWidgetToDelete = nullptr;
+			if (!ParentWidget->CanHaveMultipleChildren() && ParentWidget->GetChildrenCount() > 0)
+			{
+				// We do not Remove child if there is nothing to paste.
+				if ( bHasPastedWidget )
+				{
+					if (!bInteractive)
+					{
+						OutErrorMessage = FText::Format(LOCTEXT("PasteWidgets_SingleChildOccupied", "'{0}' can hold only one child and already has '{1}'."),
+							FText::FromName(ParentWidget->GetFName()), FText::FromName(ParentWidget->GetChildAt(0)->GetFName()));
+						bTransactionSuccessful = false;
+						return TArray<UWidget*>();
+					}
+
+					if (UE::UMGEditor::Private::DisplayPasteWarningAndEarlyExit())
+					{
+						OutErrorMessage = LOCTEXT("PasteWidgets_Canceled", "The paste was canceled.");
+						bTransactionSuccessful = false;
+						return TArray<UWidget*>();
+					}
+
+					// Delete the singular child
+					ChildWidgetToDelete = ParentWidget->GetAllChildren()[0];
+					ChildWidgetToDelete->SetFlags(RF_Transactional);
+					ChildWidgetToDelete->Modify();
+
+					ParentWidget->SetFlags(RF_Transactional);
+					ParentWidget->Modify();
+					ParentWidget->RemoveChild(ChildWidgetToDelete);
+				}
+			}
+
+			if (ChildWidgetToDelete)
+			{
+				FWidgetBlueprintEditorUtils::DeleteWidgets(BP, { ChildWidgetToDelete }, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::DeleteSilently);
+			}
+		}
+
+		ImportWidgets();
+
+		// If there isn't a root widget and we're copying multiple root widgets, then we need to add a container root
+		// to hold the pasted data since multiple root widgets isn't permitted.
+		if (!ParentWidget && RootPasteWidgets.Num() > 1)
+		{
+			ParentWidget = BP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass());
+			BP->WidgetTree->Modify();
+			BP->WidgetTree->RootWidget = ParentWidget;
+			BP->OnVariableAdded(ParentWidget->GetFName());
+		}
+
+		if (ParentWidget)
+		{
+
+			// A bit of a hack, but we can look at the widget's slot properties to determine if it is a canvas slot. If so, we'll try and maintain the relative positions
+			bool bShouldReproduceOffsets = true;
+			static const FName LayoutDataLabel = FName(TEXT("LayoutData"));
+			for (TPair<FName, UWidgetSlotPair*>  SlotData : PastedExtraSlotData)
+			{
+				UWidgetSlotPair* SlotDataPair = SlotData.Value;
+				TMap<FName, FString> SlotProperties;
+				SlotDataPair->GetSlotProperties(SlotProperties);
+				if (!SlotProperties.Contains(LayoutDataLabel))
+				{
+					bShouldReproduceOffsets = false;
+					break;
+				}
+			}
+
+			FVector2D FirstWidgetPosition;
+			ParentWidget->Modify();
+			for ( UWidget* NewWidget : RootPasteWidgets )
+			{
+				UPanelSlot* Slot;
+				if ( IndexToInsert == INDEX_NONE )
+				{
+					Slot = ParentWidget->AddChild(NewWidget);
+				}
+				else
+				{
+					Slot = ParentWidget->InsertChildAt(IndexToInsert, NewWidget);
+				}
+				
+				if ( Slot )
+				{
+					if ( UWidgetSlotPair* OldSlotData = PastedExtraSlotData.FindRef(NewWidget->GetFName()) )
+					{
+						TMap<FName, FString> OldSlotProperties;
+						OldSlotData->GetSlotProperties(OldSlotProperties);
+						FWidgetBlueprintEditorUtils::ImportPropertiesFromText(Slot, OldSlotProperties);
+
+						// Cache the initial position of the first widget so we can calculate offsets for additional widgets
+						if (NewWidget == RootPasteWidgets[0])
+						{
+							if (UCanvasPanelSlot* FirstCanvasSlot = Cast<UCanvasPanelSlot>(Slot))
+							{
+								FirstWidgetPosition = FirstCanvasSlot->GetPosition();
+							}
+						}
+					}
+
+					FWidgetReference WidgetRef;
+					if (BlueprintEditor)
+					{
+						BlueprintEditor->RefreshPreview();
+						WidgetRef = BlueprintEditor->GetReferenceFromTemplate(NewWidget);
+					}
+
+					if (WidgetRef.IsValid())
+					{
+						UPanelSlot* PreviewSlot = WidgetRef.GetPreview()->Slot;
+						UPanelSlot* TemplateSlot = WidgetRef.GetTemplate()->Slot;
+
+						if ( UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(PreviewSlot) )
+						{
+							FVector2D PasteOffset = FVector2D(0, 0);
+							if (bShouldReproduceOffsets)
+							{
+								PasteOffset = CanvasSlot->GetPosition()- FirstWidgetPosition;
+							}
+
+							if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(CanvasSlot->Parent))
+							{
+								Canvas->TakeWidget(); // Generate the underlying widget so redoing the layout below works.
+							}
+
+							CanvasSlot->SaveBaseLayout();
+							CanvasSlot->SetDesiredPosition(PasteLocation + PasteOffset);
+							CanvasSlot->RebaseLayout();
+						}
+
+						TMap<FName, FString> SlotProperties;
+						FWidgetBlueprintEditorUtils::ExportPropertiesToText(PreviewSlot, SlotProperties);
+						FWidgetBlueprintEditorUtils::ImportPropertiesFromText(TemplateSlot, SlotProperties);
+					}
+					else if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Slot))
+					{
+						// Without a preview there is no canvas layout to rebase against, so PasteLocation is the slot position.
+						CanvasSlot->SetPosition(PasteLocation + (bShouldReproduceOffsets ? CanvasSlot->GetPosition() - FirstWidgetPosition : FVector2D::ZeroVector));
+					}
+				}
+			}
+
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+		}
+		else
+		{
+			check(RootPasteWidgets.Num() == 1);
+			// If we've arrived here, we must be creating the root widget from paste data, and there can only be
+			// one item in the paste data by now.
+			BP->WidgetTree->Modify();
+
+			if (RootPasteWidgets.Num() > 0)
+			{
+				BP->WidgetTree->RootWidget = RootPasteWidgets[0];
+			}
+
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+		}
+	}
+	else
+	{
+		const INamedSlotInterface* SlotHost = ParentWidgetTemplate ? Cast<INamedSlotInterface>(ParentWidgetTemplate) : BP->WidgetTree.Get();
+		UWidget* SlotContentToDelete = SlotHost ? SlotHost->GetContentForSlot(SlotName) : nullptr;
+		if (SlotContentToDelete)
+		{
+			if (!bInteractive)
+			{
+				OutErrorMessage = FText::Format(LOCTEXT("PasteWidgets_NamedSlotOccupied", "Named slot '{0}' of '{1}' already has '{2}'."),
+					FText::FromName(SlotName), FText::FromString(ParentWidgetTemplate ? ParentWidgetTemplate->GetName() : BP->GetName()), FText::FromName(SlotContentToDelete->GetFName()));
+				bTransactionSuccessful = false;
+				return TArray<UWidget*>();
+			}
+
+			if (UE::UMGEditor::Private::DisplayPasteWarningAndEarlyExit())
+			{
+				OutErrorMessage = LOCTEXT("PasteWidgets_Canceled", "The paste was canceled.");
+				bTransactionSuccessful = false;
+				return TArray<UWidget*>();
+			}
+		}
+
+		ImportWidgets();
+
+		if ( RootPasteWidgets.Num() > 1 )
+		{
+			OutErrorMessage = LOCTEXT("NamedSlotsOnlyHoldOneWidget", "Can't paste content, a slot can only hold one widget at the root.");
+			if (bInteractive)
+			{
+				FNotificationInfo Info(OutErrorMessage);
+				FSlateNotificationManager::Get().AddNotification(Info);
+			}
+
+			bTransactionSuccessful = false;
+			return TArray<UWidget*>();
+		}
+
+		BP->WidgetTree->Modify();
+
+		// If there's a ParentWidgetTemplate, then we're pasting into a named slot of a widget in the tree.
+		if (UWidget* NamedSlotHostWidget = ParentWidgetTemplate)
+		{
+			NamedSlotHostWidget->SetFlags(RF_Transactional);
+			NamedSlotHostWidget->Modify();
+
+			INamedSlotInterface* NamedSlotInterface = Cast<INamedSlotInterface>(NamedSlotHostWidget);
+			NamedSlotInterface->SetContentForSlot(SlotName, RootPasteWidgets[0]);
+		}
+		else
+		{
+			// If there's no ParentWidgetTemplate then we're pasting into the exposed named slots of the widget tree.
+			// these are the slots that our parent class is exposing for use externally, but we can also override
+			// them as a subclass.
+
+			BP->WidgetTree->Modify();
+			BP->WidgetTree->SetContentForSlot(SlotName, RootPasteWidgets[0]);
+		}
+
+		// Deleted once the pasted widget holds the slot: a failed paste keeps the old content, and no compile sees the pasted widget outside the tree.
+		if (SlotContentToDelete)
+		{
+			FWidgetBlueprintEditorUtils::DeleteWidgets(BP, { SlotContentToDelete }, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::DeleteSilently);
+		}
+
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+	}
+
+	return RootPasteWidgets;
 }
 
 TArray<FUMGWidgetInfo> UWidgetBlueprintEditorSubsystem::WrapWidgets(UWidgetBlueprint* BP, TArray<UWidget*> Widgets, TSubclassOf<UPanelWidget> WrapperClass)

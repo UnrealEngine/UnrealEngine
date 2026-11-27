@@ -534,6 +534,40 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	UE_API TArray<FUMGWidgetInfo> WrapWidgets(UWidgetBlueprint* WidgetBlueprint, TArray<UWidget*> Widgets, TSubclassOf<UPanelWidget> WrapperClass);
 
+	/**
+	 * Copies widgets with their children and slot settings to the clipboard.
+	 * A widget whose parent is also in Widgets is copied with that parent.
+	 * @param WidgetBlueprint The widget blueprint that owns the widgets.
+	 * @param Widgets The template widgets to copy.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API bool CopyWidgets(UWidgetBlueprint* WidgetBlueprint, const TArray<UWidget*>& Widgets);
+
+	/**
+	 * Pastes the widgets from the clipboard into any widget blueprint.
+	 * A full single child parent or an occupied named slot gets a prompt to replace its content; unattended scripts, AI tools and automation tests get an error.
+	 * @param WidgetBlueprint The widget blueprint to paste into.
+	 * @param ParentWidget A panel receives the widgets as children. Any other widget, or a content widget of the pasted widget's class, receives them as siblings after it.
+	 *                     Null pastes into an empty widget tree, or into one of the blueprint's inherited named slots when SlotName is set.
+	 * @param SlotName A named slot of ParentWidget, or of the blueprint when ParentWidget is null, to paste into. None to paste into the tree.
+	 * @param PasteLocation The canvas position of the first pasted widget when the widgets go into a canvas panel. Widgets copied from a canvas panel keep their offsets from it.
+	 *                      When the blueprint is not open in the widget editor, there is no layout to measure, so it is the slot position relative to the slot's anchors.
+	 * @return The pasted widgets that have no pasted parent, or an empty array on failure.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API TArray<UWidget*> PasteWidgets(UWidgetBlueprint* WidgetBlueprint, UWidget* ParentWidget = nullptr, FName SlotName = NAME_None, FVector2D PasteLocation = FVector2D::ZeroVector);
+
+	/**
+	 * Duplicates widgets with their children and inserts the copies after the first widget.
+	 * The copies get unique names.
+	 * @param WidgetBlueprint The widget blueprint that owns the widgets.
+	 * @param Widgets The template widgets to duplicate. The first one decides where the copies go.
+	 * @return The new widgets that have no new parent, or an empty array on failure.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API TArray<UWidget*> DuplicateWidgets(UWidgetBlueprint* WidgetBlueprint, const TArray<UWidget*>& Widgets);
+
 	/** Builds the info record for Widget; Parent is the panel that holds it, or null. */
 	static UE_API FUMGWidgetInfo GetWidgetInfo(UWidget* Widget, UPanelWidget* Parent);
 
@@ -1130,6 +1164,9 @@ private:
 	static bool ReplaceWidgetsWithTemplateClass(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, TSharedPtr<FWidgetTemplateClass> TemplateClass, FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod NewWidgetNamingMethod);
 
 	static void SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content);
+
+	/** Pastes the widgets in TextToImport. bForceSibling inserts them after ParentWidgetTemplate. BlueprintEditor is null when the blueprint is not open. bTransactionSuccessful is false when nothing was pasted. */
+	static TArray<UWidget*> PasteWidgetsInternal(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* BP, const FString& TextToImport, UWidget* ParentWidgetTemplate, FName SlotName, FVector2D PasteLocation, bool bForceSibling, bool& bTransactionSuccessful, FText& OutErrorMessage);
 
 	/** Imports properties exported from a slot of SourceSlotClass, matching enum properties by type where the slot classes name them differently. */
 	static void ImportPropertiesFromText(UPanelSlot* Slot, const UClass* SourceSlotClass, const TMap<FName, FString>& ExportedProperties);

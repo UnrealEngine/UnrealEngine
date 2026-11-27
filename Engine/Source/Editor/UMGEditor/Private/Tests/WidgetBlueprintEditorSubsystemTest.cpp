@@ -38,6 +38,7 @@
 #include "Engine/Blueprint.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Engine/Texture2D.h"
@@ -64,6 +65,8 @@
 #include "ScopedTransaction.h"
 #include "Settings/WidgetDesignerSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "IHasClipboardExtensibility.h"
+#include "UMGEditorModule.h"
 #include "UMGEditorProjectSettings.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "UMGDesignerEditorSubsystem.h"
@@ -350,7 +353,7 @@ void FWidgetBlueprintEditorSubsystemSpec_CanAddToParent::Define()
 		OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
 		FText Error;
 		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, nullptr, Error));
-		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget can't have children."));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Parent widget is null. A valid parent widget is required because the widget blueprint already has a root widget."));
 	});
 
 	It("rejects a parent that is not a panel", [this]()
@@ -485,7 +488,7 @@ void FWidgetBlueprintEditorSubsystemSpec_AddWidget::Define()
 		const OpTest::FUndoProbe Probe;
 		FText Error;
 		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Extra, nullptr, INDEX_NONE, Error));
-		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget can't have children."));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Parent widget is null. A valid parent widget is required because the widget blueprint already has a root widget."));
 		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root"));
 		TestTrue(TEXT("rejected widget moved to the transient package"), Extra->GetOutermost() == GetTransientPackage());
 		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
@@ -1012,6 +1015,460 @@ void FWidgetBlueprintEditorSubsystemSpec_MoveWidget::Define()
 		{
 			TestTrue(TEXT("horizontal alignment"), OverlaySlot->GetHorizontalAlignment() == HAlign_Right);
 			TestTrue(TEXT("vertical alignment"), OverlaySlot->GetVerticalAlignment() == VAlign_Center);
+		}
+	});
+}
+
+// ============================================================================
+// CopyWidgets, PasteWidgets and DuplicateWidgets
+// ============================================================================
+
+namespace UE::UMGEditor::Tests::ClipboardPrivate
+{
+	/** The widget editor open on Blueprint, or null. */
+	inline TSharedPtr<FWidgetBlueprintEditor> FindOpenEditor(UWidgetBlueprint* Blueprint)
+	{
+		IAssetEditorInstance* Editor = Blueprint ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, false) : nullptr;
+		if (!Editor)
+		{
+			return nullptr;
+		}
+		return StaticCastSharedRef<FWidgetBlueprintEditor>(static_cast<FWidgetBlueprintEditor*>(Editor)->AsShared());
+	}
+
+	/** Opens the blueprint in the widget editor and runs OnReady once its preview exists, or after a timeout. */
+	inline void OpenAndWaitForPreview(UWidgetBlueprint* Blueprint, TFunction<void()> OnReady)
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+		const double Deadline = FPlatformTime::Seconds() + 15.0;
+		TWeakObjectPtr<UWidgetBlueprint> WeakBlueprint = Blueprint;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakBlueprint, Deadline, OnReady = MoveTemp(OnReady)](float)
+		{
+			const TSharedPtr<FWidgetBlueprintEditor> Editor = FindOpenEditor(WeakBlueprint.Get());
+			if ((Editor && Editor->GetPreview()) || FPlatformTime::Seconds() > Deadline)
+			{
+				OnReady();
+				return false;
+			}
+			return true;
+		}));
+	}
+
+	inline void CloseEditor(UWidgetBlueprint* Blueprint)
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Blueprint);
+	}
+
+	/** The number of widgets below Widget at any depth. */
+	inline int32 CountDescendants(UWidget* Widget)
+	{
+		TArray<UWidget*> Descendants;
+		UWidgetTree::GetChildWidgets(Widget, Descendants);
+		return Descendants.Num();
+	}
+
+	/** Refuses pastes into widgets named RejectsPaste, like an extension that manages a panel's children. */
+	class FRejectPasteClipboardExtension : public IClipboardExtension
+	{
+	public:
+		virtual void AppendToClipboard(const UWidget* Widget, const FExportArgs& ExportArgs) override
+		{
+		}
+
+		virtual bool CanAppendToClipboard(const UWidget* Widget) const override
+		{
+			return false;
+		}
+
+		virtual void ProcessImportedText(const UWidgetBlueprint* WidgetBlueprint, const FString& TextToImport, UPackage*& TempPackage) override
+		{
+		}
+
+		virtual bool CanImportFromClipboard(const UWidget* Widget) const override
+		{
+			return false;
+		}
+
+		virtual void ImportDataToWidget(const UWidget* Widget, FName OldWidgetName) override
+		{
+		}
+
+		virtual bool CanWidgetAcceptPaste(const UWidget* Widget) const override
+		{
+			return Widget->GetFName() != FName("RejectsPaste");
+		}
+	};
+}
+
+namespace ClipboardTest = UE::UMGEditor::Tests::ClipboardPrivate;
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_Clipboard,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.Clipboard", UE::UMGEditor::Tests::Flags)
+	FString SavedClipboard;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_Clipboard)
+
+void FWidgetBlueprintEditorSubsystemSpec_Clipboard::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
+		FPlatformApplicationMisc::ClipboardPaste(SavedClipboard);
+	});
+
+	AfterEach([this]()
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
+	});
+
+	LatentIt("Copies widgets with their children and pastes them into another blueprint", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Source = OpTest::CreateBlueprint(TEXT("ClipSource"), UVerticalBox::StaticClass());
+		UWidgetBlueprint* Target = OpTest::CreateBlueprint(TEXT("ClipTarget"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Source"), Source) || !TestNotNull(TEXT("Target"), Target))
+		{
+			Done.Execute();
+			return;
+		}
+
+		UWidget* Frame = OpTest::AddNamed(Source, UBorder::StaticClass(), TEXT("Frame"), Source->WidgetTree->RootWidget);
+		UWidget* Label = OpTest::AddNamed(Source, UTextBlock::StaticClass(), TEXT("Label"), Frame);
+		if (!TestTrue(TEXT("Source tree built"), Frame && Label))
+		{
+			Done.Execute();
+			return;
+		}
+
+		// The child is copied with its parent, so listing both must not paste it twice.
+		TestTrue(TEXT("Copy"), UWidgetBlueprintEditorSubsystem::Get()->CopyWidgets(Source, { Frame, Label }));
+
+		ClipboardTest::OpenAndWaitForPreview(Target, [this, Target, Done]()
+		{
+			UWidget* TargetRoot = Target->WidgetTree->RootWidget;
+			const TArray<UWidget*> Pasted = UWidgetBlueprintEditorSubsystem::Get()->PasteWidgets(Target, TargetRoot);
+			TestEqual(TEXT("One pasted root"), Pasted.Num(), 1);
+			TestEqual(TEXT("Target tree"), OpTest::Describe(TargetRoot), FString::Printf(TEXT("%s(Frame(Label))"), *TargetRoot->GetName()));
+
+			ClipboardTest::CloseEditor(Target);
+			Done.Execute();
+		});
+	});
+
+	LatentIt("Duplicates widgets with their children after the first widget", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClipDuplicate"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+		UWidget* Btn = OpTest::AddNamed(Blueprint, UButton::StaticClass(), TEXT("Btn"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Caption"), Btn);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Footer"), Root);
+
+		ClipboardTest::OpenAndWaitForPreview(Blueprint, [this, Blueprint, Btn, Done]()
+		{
+			UPanelWidget* Root = Cast<UPanelWidget>(Blueprint->WidgetTree->RootWidget);
+			const TArray<UWidget*> Duplicated = UWidgetBlueprintEditorSubsystem::Get()->DuplicateWidgets(Blueprint, { Btn });
+			if (TestEqual(TEXT("One duplicated root"), Duplicated.Num(), 1))
+			{
+				TestTrue(TEXT("Copy is a button"), Duplicated[0]->IsA<UButton>());
+				TestNotEqual(TEXT("Copy has a unique name"), Duplicated[0]->GetFName(), Btn->GetFName());
+				TestEqual(TEXT("Copy right after the source"), Root->GetChildIndex(Duplicated[0]), Root->GetChildIndex(Btn) + 1);
+				TestEqual(TEXT("Copy has the child"), ClipboardTest::CountDescendants(Duplicated[0]), 1);
+			}
+
+			ClipboardTest::CloseEditor(Blueprint);
+			Done.Execute();
+		});
+	});
+
+	LatentIt("Copies, pastes and duplicates widgets through the editor commands", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClipEditorCommands"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		UPanelWidget* Root = Cast<UPanelWidget>(Blueprint->WidgetTree->RootWidget);
+		UWidget* Btn = OpTest::AddNamed(Blueprint, UButton::StaticClass(), TEXT("Btn"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Caption"), Btn);
+
+		ClipboardTest::OpenAndWaitForPreview(Blueprint, [this, Blueprint, Root, Btn, Done]()
+		{
+			const TSharedPtr<FWidgetBlueprintEditor> Editor = ClipboardTest::FindOpenEditor(Blueprint);
+			if (TestValid(TEXT("Editor"), Editor))
+			{
+				const FWidgetReference BtnReference = Editor->GetReferenceFromTemplate(Btn);
+				FWidgetBlueprintEditorUtils::CopyWidgets(Blueprint, { BtnReference });
+				const TArray<UWidget*> Pasted = FWidgetBlueprintEditorUtils::PasteWidgets(Editor.ToSharedRef(), Blueprint, Editor->GetReferenceFromTemplate(Root), NAME_None, FVector2D::ZeroVector);
+				const TArray<UWidget*> Duplicated = FWidgetBlueprintEditorUtils::DuplicateWidgets(Editor.ToSharedRef(), Blueprint, { BtnReference });
+				if (TestEqual(TEXT("One pasted root"), Pasted.Num(), 1) && TestEqual(TEXT("One duplicated root"), Duplicated.Num(), 1))
+				{
+					TestEqual(TEXT("Duplicate right after the source"), Root->GetChildIndex(Duplicated[0]), Root->GetChildIndex(Btn) + 1);
+					TestEqual(TEXT("Paste at the end of the panel"), Root->GetChildIndex(Pasted[0]), Root->GetChildrenCount() - 1);
+					TestEqual(TEXT("Duplicate has the child"), ClipboardTest::CountDescendants(Duplicated[0]), 1);
+					TestEqual(TEXT("Paste has the child"), ClipboardTest::CountDescendants(Pasted[0]), 1);
+				}
+			}
+
+			ClipboardTest::CloseEditor(Blueprint);
+			Done.Execute();
+		});
+	});
+
+	for (const bool bOpenEditor : { true, false })
+	{
+		LatentIt(FString::Printf(TEXT("Pastes into a canvas panel at PasteLocation and keeps the offsets between the widgets%s"), bOpenEditor ? TEXT("") : TEXT(" when the blueprint is not open")), [this, bOpenEditor](const FDoneDelegate& Done)
+		{
+			UWidgetBlueprint* Source = OpTest::CreateBlueprint(TEXT("ClipCanvasSource"), UCanvasPanel::StaticClass());
+			UWidgetBlueprint* Target = OpTest::CreateBlueprint(TEXT("ClipCanvasTarget"), UCanvasPanel::StaticClass());
+			if (!TestNotNull(TEXT("Source"), Source) || !TestNotNull(TEXT("Target"), Target))
+			{
+				Done.Execute();
+				return;
+			}
+
+			const TMap<FName, FVector2D> CopiedPositions = { { FName("First"), FVector2D(10.0, 20.0) }, { FName("Second"), FVector2D(40.0, 60.0) } };
+			TArray<UWidget*> Copied;
+			for (const TPair<FName, FVector2D>& CopiedPosition : CopiedPositions)
+			{
+				UWidget* Widget = OpTest::AddNamed(Source, UTextBlock::StaticClass(), *CopiedPosition.Key.ToString(), Source->WidgetTree->RootWidget);
+				if (UCanvasPanelSlot* CanvasSlot = Widget ? Cast<UCanvasPanelSlot>(Widget->Slot) : nullptr)
+				{
+					CanvasSlot->SetPosition(CopiedPosition.Value);
+					Copied.Add(Widget);
+				}
+			}
+			if (!TestEqual(TEXT("Source widgets in canvas slots"), Copied.Num(), 2))
+			{
+				Done.Execute();
+				return;
+			}
+			TestTrue(TEXT("Copy"), UWidgetBlueprintEditorSubsystem::Get()->CopyWidgets(Source, Copied));
+
+			TFunction<void()> PasteAndCheck = [this, Target, CopiedPositions, Done]()
+			{
+				const FVector2D PasteLocation(100.0, 200.0);
+				const TArray<UWidget*> Pasted = UWidgetBlueprintEditorSubsystem::Get()->PasteWidgets(Target, Target->WidgetTree->RootWidget, NAME_None, PasteLocation);
+				if (TestEqual(TEXT("Two pasted roots"), Pasted.Num(), 2))
+				{
+					const UCanvasPanelSlot* FirstSlot = Cast<UCanvasPanelSlot>(Pasted[0]->Slot);
+					const UCanvasPanelSlot* SecondSlot = Cast<UCanvasPanelSlot>(Pasted[1]->Slot);
+					if (TestNotNull(TEXT("First pasted canvas slot"), FirstSlot) && TestNotNull(TEXT("Second pasted canvas slot"), SecondSlot))
+					{
+						TestEqual(TEXT("First pasted widget at PasteLocation"), FirstSlot->GetPosition(), PasteLocation);
+						TestEqual(TEXT("Offset between the widgets kept"), SecondSlot->GetPosition() - FirstSlot->GetPosition(),
+							CopiedPositions.FindRef(Pasted[1]->GetFName()) - CopiedPositions.FindRef(Pasted[0]->GetFName()));
+					}
+				}
+
+				ClipboardTest::CloseEditor(Target);
+				Done.Execute();
+			};
+
+			if (bOpenEditor)
+			{
+				ClipboardTest::OpenAndWaitForPreview(Target, MoveTemp(PasteAndCheck));
+			}
+			else
+			{
+				PasteAndCheck();
+			}
+		});
+	}
+
+	LatentIt("Raises a script error instead of asking to replace the content of a single child parent when unattended", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClipSingleChild"), UBorder::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+		UWidget* Existing = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Existing"), Root);
+		UWidgetBlueprintEditorSubsystem::Get()->CopyWidgets(Blueprint, { Existing });
+
+		ClipboardTest::OpenAndWaitForPreview(Blueprint, [this, Blueprint, Root, Done]()
+		{
+			const FString TreeBefore = OpTest::Describe(Root);
+
+			UE::UMGEditor::Tests::FScriptCall Paste(UWidgetBlueprintEditorSubsystem::Get(), TEXT("PasteWidgets"));
+			Paste.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			Paste.Param<UWidget*>(TEXT("ParentWidget")) = Root;
+			TestEqual(TEXT("Error"), Paste.CallAndCaptureErrors(),
+				FString::Printf(TEXT("PasteWidgets: '%s' can hold only one child and already has 'Existing'."), *Root->GetName()));
+			TestEqual(TEXT("Tree unchanged"), OpTest::Describe(Root), TreeBefore);
+
+			ClipboardTest::CloseEditor(Blueprint);
+			Done.Execute();
+		});
+	});
+
+	LatentIt("Pastes into an empty named slot and raises a script error instead of asking to replace an occupied one when unattended", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClipNamedSlot"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("HeaderText"));
+		UWidget* Item = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Item"), Root);
+		UWidgetBlueprintEditorSubsystem::Get()->CopyWidgets(Blueprint, { Item });
+
+		ClipboardTest::OpenAndWaitForPreview(Blueprint, [this, Blueprint, Root, Area, Done]()
+		{
+			const FString TreeBefore = OpTest::Describe(Root);
+
+			UE::UMGEditor::Tests::FScriptCall Occupied(UWidgetBlueprintEditorSubsystem::Get(), TEXT("PasteWidgets"));
+			Occupied.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			Occupied.Param<UWidget*>(TEXT("ParentWidget")) = Area;
+			Occupied.Param<FName>(TEXT("SlotName")) = FName("Header");
+			TestEqual(TEXT("Occupied slot"), Occupied.CallAndCaptureErrors(), FString(TEXT("PasteWidgets: Named slot 'Header' of 'Area' already has 'HeaderText'.")));
+			TestEqual(TEXT("Tree unchanged"), OpTest::Describe(Root), TreeBefore);
+
+			const TArray<UWidget*> Pasted = UWidgetBlueprintEditorSubsystem::Get()->PasteWidgets(Blueprint, Area, FName("Body"));
+			if (TestEqual(TEXT("One pasted root"), Pasted.Num(), 1))
+			{
+				TestTrue(TEXT("Pasted into the empty slot"), Cast<INamedSlotInterface>(Area)->GetContentForSlot(FName("Body")) == Pasted[0]);
+			}
+
+			ClipboardTest::CloseEditor(Blueprint);
+			Done.Execute();
+		});
+	});
+
+	LatentIt("Raises a script error when the clipboard has no widgets", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClipEmpty"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		FPlatformApplicationMisc::ClipboardCopy(TEXT("not widgets"));
+		ClipboardTest::OpenAndWaitForPreview(Blueprint, [this, Blueprint, Done]()
+		{
+			UE::UMGEditor::Tests::FScriptCall Paste(UWidgetBlueprintEditorSubsystem::Get(), TEXT("PasteWidgets"));
+			Paste.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			Paste.Param<UWidget*>(TEXT("ParentWidget")) = Blueprint->WidgetTree->RootWidget;
+			TestEqual(TEXT("Error"), Paste.CallAndCaptureErrors(), FString(TEXT("PasteWidgets: The clipboard has no widgets to paste.")));
+
+			ClipboardTest::CloseEditor(Blueprint);
+			Done.Execute();
+		});
+	});
+
+	LatentIt("Raises a script error when a clipboard extension refuses the paste target", [this](const FDoneDelegate& Done)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClipRejected"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			Done.Execute();
+			return;
+		}
+
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+		UWidget* Target = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("RejectsPaste"), Root);
+		UWidget* Item = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Item"), Root);
+		UWidgetBlueprintEditorSubsystem::Get()->CopyWidgets(Blueprint, { Item });
+
+		ClipboardTest::OpenAndWaitForPreview(Blueprint, [this, Blueprint, Root, Target, Done]()
+		{
+			const TSharedRef<FClipboardExtensibilityManager> Extensions = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor").GetClipboardExtensibilityManager().ToSharedRef();
+			const TSharedRef<ClipboardTest::FRejectPasteClipboardExtension> Extension = MakeShared<ClipboardTest::FRejectPasteClipboardExtension>();
+			Extensions->AddExtension(Extension);
+			const FString TreeBefore = OpTest::Describe(Root);
+
+			UE::UMGEditor::Tests::FScriptCall Paste(UWidgetBlueprintEditorSubsystem::Get(), TEXT("PasteWidgets"));
+			Paste.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			Paste.Param<UWidget*>(TEXT("ParentWidget")) = Target;
+			TestEqual(TEXT("Error"), Paste.CallAndCaptureErrors(), FString(TEXT("PasteWidgets: 'RejectsPaste' does not accept pasted widgets.")));
+			TestEqual(TEXT("Tree unchanged"), OpTest::Describe(Root), TreeBefore);
+
+			Extensions->RemoveExtension(Extension);
+			ClipboardTest::CloseEditor(Blueprint);
+			Done.Execute();
+		});
+	});
+
+	It("Raises script errors for invalid widgets or an unknown slot", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClipErrors"), UVerticalBox::StaticClass());
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("ClipOther"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !TestNotNull(TEXT("Other"), Other))
+		{
+			return;
+		}
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+
+		UE::UMGEditor::Tests::FScriptCall CopyEmpty(UWidgetBlueprintEditorSubsystem::Get(), TEXT("CopyWidgets"));
+		CopyEmpty.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("Copy nothing"), CopyEmpty.CallAndCaptureErrors(), FString(TEXT("CopyWidgets: Widgets is empty.")));
+
+		UE::UMGEditor::Tests::FScriptCall CopyForeign(UWidgetBlueprintEditorSubsystem::Get(), TEXT("CopyWidgets"));
+		CopyForeign.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		CopyForeign.Param<TArray<UWidget*>>(TEXT("Widgets")) = { Other->WidgetTree->RootWidget };
+		TestEqual(TEXT("Copy a widget of another blueprint"), CopyForeign.CallAndCaptureErrors(),
+			FString::Printf(TEXT("CopyWidgets: Widget '%s' does not belong to WidgetBlueprint."), *Other->WidgetTree->RootWidget->GetName()));
+
+		UE::UMGEditor::Tests::FScriptCall UnknownSlot(UWidgetBlueprintEditorSubsystem::Get(), TEXT("PasteWidgets"));
+		UnknownSlot.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		UnknownSlot.Param<UWidget*>(TEXT("ParentWidget")) = Root;
+		UnknownSlot.Param<FName>(TEXT("SlotName")) = FName(TEXT("NoSuchSlot"));
+		TestEqual(TEXT("Unknown slot"), UnknownSlot.CallAndCaptureErrors(),
+			FString::Printf(TEXT("PasteWidgets: '%s' has no named slot 'NoSuchSlot'."), *Root->GetName()));
+
+		for (const FName FunctionName : { FName(TEXT("CopyWidgets")), FName(TEXT("PasteWidgets")), FName(TEXT("DuplicateWidgets")) })
+		{
+			UE::UMGEditor::Tests::FScriptCall NullBlueprint(UWidgetBlueprintEditorSubsystem::Get(), FunctionName);
+			TestEqual(FunctionName.ToString() + TEXT(" null"), NullBlueprint.CallAndCaptureErrors(), FunctionName.ToString() + TEXT(": WidgetBlueprint is required."));
+		}
+	});
+
+	It("Copies, pastes and duplicates widgets in a blueprint that is not open in the widget editor", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClipClosed"), UVerticalBox::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UPanelWidget* Root = Cast<UPanelWidget>(Blueprint->WidgetTree->RootWidget);
+		UWidget* Btn = OpTest::AddNamed(Blueprint, UButton::StaticClass(), TEXT("Btn"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Caption"), Btn);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Footer"), Root);
+		TestFalse(TEXT("Not open"), ClipboardTest::FindOpenEditor(Blueprint).IsValid());
+
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		TestTrue(TEXT("Copy"), Subsystem->CopyWidgets(Blueprint, { Btn }));
+		const TArray<UWidget*> Pasted = Subsystem->PasteWidgets(Blueprint, Root);
+		const TArray<UWidget*> Duplicated = Subsystem->DuplicateWidgets(Blueprint, { Btn });
+		if (TestEqual(TEXT("One pasted root"), Pasted.Num(), 1) && TestEqual(TEXT("One duplicated root"), Duplicated.Num(), 1))
+		{
+			TestEqual(TEXT("Duplicate right after the source"), Root->GetChildIndex(Duplicated[0]), Root->GetChildIndex(Btn) + 1);
+			TestEqual(TEXT("Paste at the end of the panel"), Root->GetChildIndex(Pasted[0]), Root->GetChildrenCount() - 1);
+			TestEqual(TEXT("Duplicate has the child"), ClipboardTest::CountDescendants(Duplicated[0]), 1);
+			TestEqual(TEXT("Paste has the child"), ClipboardTest::CountDescendants(Pasted[0]), 1);
 		}
 	});
 }
