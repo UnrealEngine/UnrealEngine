@@ -530,7 +530,8 @@ namespace UnrealBuildBase
 
 		/// <summary>
 		/// Finishes the build records <see cref="WritePendingBuildRecords"/> wrote once the project has been built
-		/// successfully, and moves them to the directory <see cref="FindOutOfDateReason"/> checks.
+		/// successfully, and moves them to the directory
+		/// <see cref="FindOutOfDateReason(FileReference, DirectoryReference, DirectoryReference, ILogger)"/> checks.
 		/// </summary>
 		/// <param name="projectFile">Project that was built</param>
 		/// <param name="pendingDirectory">Directory holding the pending build records, which is deleted</param>
@@ -567,9 +568,36 @@ namespace UnrealBuildBase
 		/// </returns>
 		public static string? FindOutOfDateReason(FileReference projectFile, DirectoryReference buildRecordDirectory, ILogger logger)
 		{
+			return FindOutOfDateReason(projectFile, buildRecordDirectory, publishDirectory: null, logger);
+		}
+
+		/// <summary>
+		/// Checks whether a project built outside a script module build, and every project it references, are still
+		/// built from what the records <see cref="CompleteBuildRecords"/> wrote say, and whether the directory the
+		/// project was published to still holds what was published. The records don't keep the global properties the
+		/// build had, so builds with different ones need separate directories.
+		/// </summary>
+		/// <param name="projectFile">Project to check</param>
+		/// <param name="buildRecordDirectory">Directory holding the build records</param>
+		/// <param name="publishDirectory">
+		/// Directory the project was published to, or null to check only the records
+		/// </param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>
+		/// Why the project is out of date, or null if it isn't. In an installed engine, the records of projects under
+		/// the engine directory are taken to be valid without being checked, as they are for script modules.
+		/// </returns>
+		public static string? FindOutOfDateReason(
+			FileReference projectFile,
+			DirectoryReference buildRecordDirectory,
+			DirectoryReference? publishDirectory,
+			ILogger logger)
+		{
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = [];
 			LoadBuildRecords(buildRecordDirectory, buildRecords, logger);
-			ValidateBuildRecords(buildRecords, [projectFile], new Hook(logger, buildRecordDirectory), logger);
+			Hook hook = new(logger, buildRecordDirectory);
+			CompareEvaluationInputs(FindReachableUnvalidatedRecords(buildRecords, [projectFile]), hook);
+			ValidateBuildRecords(buildRecords, [projectFile], hook, logger);
 
 			if (!buildRecords.TryGetValue(projectFile, out CsProjBuildRecordEntry? entry))
 			{
@@ -577,7 +605,7 @@ namespace UnrealBuildBase
 			}
 			if (entry.Status == CsProjBuildRecordStatus.Valid)
 			{
-				return null;
+				return publishDirectory is null ? null : FindPublishProblem(entry, buildRecords, publishDirectory, hook);
 			}
 
 			// A record that fails its own checks is why those referencing it are out of date
@@ -586,6 +614,195 @@ namespace UnrealBuildBase
 				.OrderBy(x => x.ProjectFile.FullName, StringComparer.Ordinal)
 				.FirstOrDefault() ?? entry;
 			return $"{cause.ProjectFile.GetFileName()}: {cause.InvalidReason}";
+		}
+
+		/// <summary>
+		/// Checks that the directory a project was published to holds the deps.json and runtimeconfig.json its build
+		/// wrote, every file its deps.json lists, and the assembly of the project and of each project it references as
+		/// their last build wrote it. Otherwise a publish that went wrong, as one can when another build of the same
+		/// projects runs at once, would only be redone once a source file changed.
+		/// </summary>
+		/// <param name="entry">Build record of the project, which is valid</param>
+		/// <param name="buildRecords">Build records of the project and of everything it references</param>
+		/// <param name="publishDirectory">Directory the project was published to</param>
+		/// <param name="hook">Hook object used to query file state</param>
+		/// <returns>What is wrong with the published files, or null if nothing is</returns>
+		private static string? FindPublishProblem(
+			CsProjBuildRecordEntry entry,
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords,
+			DirectoryReference publishDirectory,
+			ICsProjBuildHook hook)
+		{
+			string assemblyFileName = Path.GetFileName(entry.BuildRecord.TargetPath ?? entry.ProjectFile.FullName);
+			string depsFileName = Path.ChangeExtension(assemblyFileName, ".deps.json");
+
+			// The host reads these to start the program, and a deps.json from another build can leave out an assembly this
+			// one needs. An installed engine may have no build output to compare with.
+			if (entry.BuildRecord.TargetPath is not null)
+			{
+				DirectoryReference outputDirectory = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath).Directory;
+				string? copyProblem = FindPublishedCopyProblem(depsFileName, outputDirectory, publishDirectory, hook)
+					?? FindPublishedCopyProblem(Path.ChangeExtension(assemblyFileName, ".runtimeconfig.json"), outputDirectory, publishDirectory, hook);
+				if (copyProblem is not null)
+				{
+					return copyProblem;
+				}
+			}
+
+			byte[] depsFileData;
+			try
+			{
+				depsFileData = FileReference.ReadAllBytes(FileReference.Combine(publishDirectory, depsFileName));
+			}
+			catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+			{
+				return $"{depsFileName} not found in {publishDirectory}";
+			}
+
+			// Runtime and native assets go beside the project's assembly, and those for one runtime under their own path.
+			// Loops rather than LINQ, which takes longer to compile in a short-lived process than these checks take to run.
+			using JsonDocument deps = JsonDocument.Parse(depsFileData);
+			string runtimeTarget = deps.RootElement.GetProperty("runtimeTarget").GetProperty("name").GetString() ?? String.Empty;
+			foreach (JsonProperty library in deps.RootElement.GetProperty("targets").GetProperty(runtimeTarget).EnumerateObject())
+			{
+				string? missingAsset = FindMissingAsset(library.Value, "runtime", true, publishDirectory)
+					?? FindMissingAsset(library.Value, "native", true, publishDirectory)
+					?? FindMissingAsset(library.Value, "runtimeTargets", false, publishDirectory);
+				if (missingAsset is not null)
+				{
+					return $"{missingAsset} not found in {publishDirectory}";
+				}
+			}
+
+			// A published copy keeps the write time of the file it copied, so another build's copy has another time
+			List<CsProjBuildRecord> records = [entry.BuildRecord];
+			foreach (CsProjBuildRecordRef reference in entry.BuildRecord.AllProjectReferences)
+			{
+				// An installed engine takes its projects' records to be valid without looking for those they reference
+				FileReference referenceFile = FileReference.Combine(entry.ProjectFile.Directory, reference.ProjectPath);
+				if (!buildRecords.TryGetValue(referenceFile, out CsProjBuildRecordEntry? referenceEntry))
+				{
+					return $"{referenceFile.GetFileName()} has no build record";
+				}
+				records.Add(referenceEntry.BuildRecord);
+			}
+			foreach (CsProjBuildRecord record in records)
+			{
+				string assemblyName = Path.GetFileName(record.TargetPath ?? String.Empty);
+				if (assemblyName.Length > 0
+					&& FileReference.Exists(FileReference.Combine(publishDirectory, assemblyName))
+					&& hook.GetLastWriteTime(publishDirectory, assemblyName) != record.TargetBuildTime
+					&& hook.GetFileHash(publishDirectory.FullName, assemblyName) != record.TargetHash)
+				{
+					return $"{assemblyName} in {publishDirectory} isn't the one its last build wrote";
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Checks that a file the build of a project wrote beside its assembly was published as the build wrote it. A
+		/// publish can write the file again rather than copy it, so a different write time is checked by hash.
+		/// </summary>
+		/// <param name="fileName">Name of the file</param>
+		/// <param name="outputDirectory">Directory the build wrote the project's assembly to</param>
+		/// <param name="publishDirectory">Directory the project was published to</param>
+		/// <param name="hook">Hook object used to query file state</param>
+		/// <returns>What is wrong with the published file, or null if nothing is or the build wrote none</returns>
+		private static string? FindPublishedCopyProblem(
+			string fileName,
+			DirectoryReference outputDirectory,
+			DirectoryReference publishDirectory,
+			ICsProjBuildHook hook)
+		{
+			if (!FileReference.Exists(FileReference.Combine(outputDirectory, fileName)))
+			{
+				return null;
+			}
+			if (!FileReference.Exists(FileReference.Combine(publishDirectory, fileName)))
+			{
+				return $"{fileName} not found in {publishDirectory}";
+			}
+			if (hook.GetLastWriteTime(publishDirectory, fileName) != hook.GetLastWriteTime(outputDirectory, fileName)
+				&& hook.GetFileHash(publishDirectory.FullName, fileName) != hook.GetFileHash(outputDirectory.FullName, fileName))
+			{
+				return $"{fileName} in {publishDirectory} isn't the one the build wrote";
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Finds an asset in one section of a library's deps.json entry that isn't in the directory the project was
+		/// published to.
+		/// </summary>
+		/// <param name="library">The library's entry under the deps.json's runtime target</param>
+		/// <param name="section">Section listing the assets, such as runtime</param>
+		/// <param name="isBesideAssembly">
+		/// Whether the assets go beside the project's assembly rather than under their own path
+		/// </param>
+		/// <param name="publishDirectory">Directory the project was published to</param>
+		/// <returns>The asset's path relative to the publish directory, or null if none is missing</returns>
+		private static string? FindMissingAsset(
+			JsonElement library,
+			string section,
+			bool isBesideAssembly,
+			DirectoryReference publishDirectory)
+		{
+			if (library.TryGetProperty(section, out JsonElement assets))
+			{
+				foreach (JsonProperty asset in assets.EnumerateObject())
+				{
+					string assetPath = isBesideAssembly ? Path.GetFileName(asset.Name) : asset.Name;
+					if (!FileReference.Exists(FileReference.Combine(publishDirectory, assetPath)))
+					{
+						return assetPath;
+					}
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Marks invalid each build record whose project file or a file it imports differs from when the project was
+		/// built, whatever its write time. MSBuild evaluates these on every build, so a change takes effect even when
+		/// its write time is older than the build, as a sync of another revision can leave it, unlike a change to a
+		/// source file.
+		/// </summary>
+		/// <param name="entries">Build records to check</param>
+		/// <param name="hook">Hook object used to hash files</param>
+		private static void CompareEvaluationInputs(IEnumerable<CsProjBuildRecordEntry> entries, ICsProjBuildHook hook)
+		{
+			Parallel.ForEach(entries, entry =>
+			{
+				foreach (string dependency in entry.BuildRecord.Dependencies.Where(IsEvaluationInput))
+				{
+					// A missing file is left for validation to report
+					string directory = entry.ProjectFile.Directory.FullName;
+					if (File.Exists(Path.GetFullPath(dependency, directory))
+						&& (!entry.BuildRecord.DependencyHashes.TryGetValue(dependency, out ulong hash) || hook.GetFileHash(directory, dependency) != hash))
+					{
+						entry.Status = CsProjBuildRecordStatus.Invalid;
+						entry.InvalidReason = $"{dependency} differs from when the project was built";
+						return;
+					}
+				}
+			});
+		}
+
+		/// <summary>
+		/// Whether a build record's dependency is a project file or a file a project imports, going by its extension.
+		/// MSBuild imports files of any extension, but the projects' own imports are project, .props and .targets
+		/// files, and the .NET SDK's others, such as Microsoft.Common.tasks, only change with files of those kinds.
+		/// </summary>
+		/// <param name="dependency">Path of the dependency</param>
+		/// <returns>True for a project, .props, .targets or .user file</returns>
+		private static bool IsEvaluationInput(string dependency)
+		{
+			string extension = Path.GetExtension(dependency);
+			return extension.EndsWith("proj", StringComparison.OrdinalIgnoreCase)
+				|| extension.Equals(".props", StringComparison.OrdinalIgnoreCase)
+				|| extension.Equals(".targets", StringComparison.OrdinalIgnoreCase)
+				|| extension.Equals(".user", StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
@@ -987,8 +1204,8 @@ namespace UnrealBuildBase
 				}
 			}
 
-			string targetRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, buildRecord.TargetPath!);
 			string normalizedPath = Path.GetFullPath(buildRecord.TargetPath!, projectDirectory.FullName);
+			string targetRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, normalizedPath);
 			if (!File.Exists(normalizedPath))
 			{
 				validationFailureMessage = $"{targetRelativePath} not found";

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Shared\UnrealEngine.csproj.props" />
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <!-- The scripts that build AutomationTool and UnrealBuildTool run it with the engine's dotnet, on every platform -->
+    <UseAppHost>false</UseAppHost>
+    <!-- They run the checked-in build here, since they need it before anything is built, so a change to this tool, or to
+      the build record code in EpicGames.Build and EpicGames.MsBuild it uses, only reaches them once it is published again -->
+    <PublishDir>..\..\..\Binaries\DotNET\DotnetDepends\</PublishDir>
+  </PropertyGroup>
+
+  <!-- Supplies the Microsoft.Extensions packages EpicGames.Core uses, as AutomationTool's does, rather than a copy of each -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shared\EpicGames.Build\EpicGames.Build.csproj" />
+  </ItemGroup>
+
+  <!-- Blake3 comes in through EpicGames.IoHash, which nothing this tool runs uses, so its native libraries for every
+    platform are left out of the published build, of which they would be most -->
+  <ItemGroup>
+    <PackageReference Include="Blake3" ExcludeAssets="native" />
+  </ItemGroup>
+</Project>

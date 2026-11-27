@@ -239,6 +239,137 @@ public sealed class CompileScriptModulesTests
 	}
 
 	[TestMethod]
+	public void ChangedImportIsWhyProjectIsOutOfDateWhateverItsWriteTime()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		FileReference import = FileReference.Combine(_scratchDir, "Shared.props");
+		FileReference.WriteAllText(import, "<Project />");
+		FileReference.WriteAllText(app, FileReference.ReadAllText(app).Replace("<Project>", "<Project>\n  <Import Project=\"../Shared.props\" />", StringComparison.Ordinal));
+		RecordBuild(app, () => { });
+
+		// As a sync of an older revision would leave it, older than the build
+		FileReference.WriteAllText(import, "<Project><PropertyGroup><DefineConstants>CHANGED</DefineConstants></PropertyGroup></Project>");
+		File.SetLastWriteTime(import.FullName, new DateTime(2020, 1, 1));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, NullLogger.Instance), "App.csproj", "Shared.props");
+	}
+
+	[TestMethod]
+	public void RebuiltTargetIsNamedByItsPath()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		RecordBuild(app, () => { });
+
+		FileReference target = FileReference.Combine(_scratchDir, "App", "bin", "App.dll");
+		FileReference.WriteAllText(target, "rebuilt");
+		File.SetLastWriteTime(target.FullName, DateTime.Now.AddMinutes(1));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, NullLogger.Instance), "App.csproj", Path.Combine("App", "bin", "App.dll"));
+	}
+
+	[TestMethod]
+	public void ProjectIsUpToDateWhenItsPublishedFilesAreThere()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		RecordBuild(app, () => { });
+		Publish("App");
+
+		Assert.IsNull(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, PublishDirectory, NullLogger.Instance));
+	}
+
+	[TestMethod]
+	public void MissingPublishedFileMakesProjectOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		RecordBuild(app, () => { });
+		Publish("App");
+
+		FileReference.Delete(FileReference.Combine(PublishDirectory, "runtimes", "win-x64", "native", "Package.Native.dll"));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, PublishDirectory, NullLogger.Instance), "runtimes/win-x64/native/Package.Native.dll", PublishDirectory.FullName);
+	}
+
+	[TestMethod]
+	public void PublishedAssemblyFromAnotherBuildMakesProjectOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		RecordBuild(app, () => { });
+		Publish("App");
+
+		FileReference published = FileReference.Combine(PublishDirectory, "App.dll");
+		FileReference.WriteAllText(published, "another build");
+		File.SetLastWriteTime(published.FullName, DateTime.Now.AddMinutes(1));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, PublishDirectory, NullLogger.Instance), "App.dll", PublishDirectory.FullName);
+	}
+
+	[TestMethod]
+	public void MissingPublishedNativeAssetMakesProjectOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		RecordBuild(app, () => { });
+		Publish("App");
+
+		FileReference.Delete(FileReference.Combine(PublishDirectory, "NativeOnly.dll"));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, PublishDirectory, NullLogger.Instance), "NativeOnly.dll", PublishDirectory.FullName);
+	}
+
+	[TestMethod]
+	public void MissingPublishedRuntimeConfigMakesProjectOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		RecordBuild(app, () => { });
+		Publish("App");
+
+		FileReference.Delete(FileReference.Combine(PublishDirectory, "App.runtimeconfig.json"));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, PublishDirectory, NullLogger.Instance), "App.runtimeconfig.json", PublishDirectory.FullName);
+	}
+
+	[TestMethod]
+	public void PublishedDepsFileFromAnotherBuildMakesProjectOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		RecordBuild(app, () => { });
+		Publish("App");
+
+		// One that doesn't list a package, whose files are then never looked for
+		FileReference published = FileReference.Combine(PublishDirectory, "App.deps.json");
+		FileReference.WriteAllText(published, """
+			{
+			  "runtimeTarget": { "name": ".NETCoreApp,Version=v10.0" },
+			  "targets": { ".NETCoreApp,Version=v10.0": { "App/1.0.0": { "runtime": { "App.dll": {} } } } }
+			}
+			""");
+		File.SetLastWriteTime(published.FullName, DateTime.Now.AddMinutes(1));
+		FileReference.Delete(FileReference.Combine(PublishDirectory, "Package.dll"));
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, PublishDirectory, NullLogger.Instance), "App.deps.json", PublishDirectory.FullName);
+	}
+
+	[TestMethod]
+	public void PublishedDepsFileWrittenAgainWithTheSameContentIsUpToDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		RecordBuild(app, () => { });
+		Publish("App");
+
+		File.SetLastWriteTime(FileReference.Combine(PublishDirectory, "App.deps.json").FullName, DateTime.Now.AddMinutes(1));
+
+		Assert.IsNull(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, PublishDirectory, NullLogger.Instance));
+	}
+
+	[TestMethod]
+	public void ProjectWithoutPublishedDepsFileIsOutOfDate()
+	{
+		FileReference app = AddBuiltProject("App", "");
+		RecordBuild(app, () => { });
+
+		AssertReasonNames(CompileScriptModule.FindOutOfDateReason(app, RecordDirectory, PublishDirectory, NullLogger.Instance), "App.deps.json", PublishDirectory.FullName);
+	}
+
+	[TestMethod]
 	public void ProjectWithoutRecordIsOutOfDate()
 	{
 		FileReference app = AddBuiltProject("App", "");
@@ -252,6 +383,28 @@ public sealed class CompileScriptModulesTests
 	private DirectoryReference PendingDirectory => DirectoryReference.Combine(_scratchDir, "Pending");
 
 	private DirectoryReference RecordDirectory => DirectoryReference.Combine(_scratchDir, "Records");
+
+	private DirectoryReference PublishDirectory => DirectoryReference.Combine(_scratchDir, "Published");
+
+	/// <summary>
+	/// Publishes a project built by <see cref="AddBuiltProject"/> as dotnet publish would: its assembly, deps.json and
+	/// runtimeconfig.json, copied with their write times, and the files of the packages its deps.json lists.
+	/// </summary>
+	/// <param name="name">Name of the project</param>
+	private void Publish(string name)
+	{
+		DirectoryReference.CreateDirectory(PublishDirectory);
+		foreach (string fileName in (string[])[$"{name}.dll", $"{name}.deps.json", $"{name}.runtimeconfig.json"])
+		{
+			FileReference built = FileReference.Combine(_scratchDir, name, "bin", fileName);
+			FileReference published = FileReference.Combine(PublishDirectory, fileName);
+			File.Copy(built.FullName, published.FullName, true);
+			File.SetLastWriteTime(published.FullName, File.GetLastWriteTime(built.FullName));
+		}
+		AddFile("Published/Package.dll");
+		AddFile("Published/runtimes/win-x64/native/Package.Native.dll");
+		AddFile("Published/NativeOnly.dll");
+	}
 
 	/// <summary>
 	/// Writes a project's build records as the scripts do around a build: pending ones before it, completed after it.
@@ -267,7 +420,8 @@ public sealed class CompileScriptModulesTests
 
 	/// <summary>
 	/// Writes a project as its build would leave it: the project file, which compiles every .cs file beside it, a
-	/// source file named after the project, such as AppSource.cs, and the assembly it builds, under bin.
+	/// source file named after the project, such as AppSource.cs, and under bin, the assembly it builds, with a
+	/// runtimeconfig.json and a deps.json listing the assemblies and native libraries of packages it uses.
 	/// </summary>
 	/// <param name="name">Name of the project, and of its directory under the scratch directory</param>
 	/// <param name="items">Other items of the project, such as project references</param>
@@ -291,6 +445,22 @@ public sealed class CompileScriptModulesTests
 			""");
 		FileReference.WriteAllText(FileReference.Combine(project.Directory, $"{name}Source.cs"), $"class {name} {{ }}");
 		AddFile($"{name}/bin/{name}.dll");
+		AddFile($"{name}/bin/{name}.runtimeconfig.json");
+		FileReference.WriteAllText(FileReference.Combine(project.Directory, "bin", $"{name}.deps.json"), $$"""
+			{
+			  "runtimeTarget": { "name": ".NETCoreApp,Version=v10.0" },
+			  "targets": {
+			    ".NETCoreApp,Version=v10.0": {
+			      "{{name}}/1.0.0": { "dependencies": { "Package": "1.0.0", "NativePackage": "1.0.0" }, "runtime": { "{{name}}.dll": {} } },
+			      "Package/1.0.0": {
+			        "runtime": { "lib/net10.0/Package.dll": {} },
+			        "runtimeTargets": { "runtimes/win-x64/native/Package.Native.dll": { "rid": "win-x64", "assetType": "native" } }
+			      },
+			      "NativePackage/1.0.0": { "native": { "runtimes/win-x64/native/NativeOnly.dll": {} } }
+			    }
+			  }
+			}
+			""");
 		return project;
 	}
 
