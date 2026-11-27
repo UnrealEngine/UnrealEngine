@@ -234,8 +234,10 @@ namespace UE::Mass
 
 			// not all platforms support atomic std::atomic_ref, but it's typically faster so do it when we can
 #if defined(__cpp_lib_atomic_ref)
+			// seq_cst here and on the fetch_add in UpdateContentionCounts: TryActivate adds to the counts of its neighbors and then re-reads its own,
+			// and with weaker orders two contenders can each miss the other's add
 			std::atomic_ref<int32> AtomicCount(ActiveContenderCount[ItemIndex]);
-			return AtomicCount.load(std::memory_order_acquire) > 0;
+			return AtomicCount.load(std::memory_order_seq_cst) > 0;
 #else
 			return FPlatformAtomics::AtomicRead(reinterpret_cast<volatile int32*>(&ActiveContenderCount[ItemIndex])) > 0;
 #endif
@@ -290,7 +292,7 @@ namespace UE::Mass
 						// not all platforms support atomic std::atomic_ref, but it's typically faster so do it when we can
 #if defined(__cpp_lib_atomic_ref)
 						std::atomic_ref<int32> NeighborCount(RawCounts[NeighborIndex]);
-						NeighborCount.fetch_add(Delta, std::memory_order_release);
+						NeighborCount.fetch_add(Delta, std::memory_order_seq_cst);
 #else
 						FPlatformAtomics::InterlockedAdd(reinterpret_cast<volatile int32*>(&RawCounts[NeighborIndex]), Delta);
 #endif
