@@ -9,10 +9,13 @@
 #include "Internationalization/Culture.h"
 #include "Internationalization/Regex.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraCompilationTestUtilities.h"
 #include "NiagaraEditorCommon.h"
+#include "NiagaraEditorSettings.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeAssignment.h"
@@ -273,6 +276,39 @@ void FNiagaraTranslatorDiagnosticsSpec::Define()
 			TestEqual(*(TEXT("Both reads translate without error; events:") + Events), Results.NumErrors, 0u);
 			TestTrue(TEXT("The spaced name has an escaped symbol"), Hlsl.Contains(TEXT("User_AASC32B")));
 			TestTrue(TEXT("The unspaced name keeps its own symbol"), Hlsl.Contains(TEXT("User_AB")));
+		});
+
+		// Keyword replacements come from settings a saved config can override, so a replacement that is not a valid symbol is escaped too.
+		It(TEXT("KeywordReplacementIsEscaped"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			// The map has no setter; the translator copies it from the settings when it starts.
+			const FProperty* ReplacementsProperty = UNiagaraEditorSettings::StaticClass()->FindPropertyByName(TEXT("HLSLKeywordReplacements"));
+			if (!TestNotNull(TEXT("The settings have the keyword replacement map"), ReplacementsProperty))
+			{
+				return;
+			}
+			TMap<FString, FString>& Replacements = *ReplacementsProperty->ContainerPtrToValuePtr<TMap<FString, FString>>(GetMutableDefault<UNiagaraEditorSettings>());
+			const TMap<FString, FString> SavedReplacements = Replacements;
+			ON_SCOPE_EXIT
+			{
+				Replacements = SavedReplacements;
+			};
+			Replacements.Add(TEXT("pass"), TEXT("PASS,_VAR"));
+
+			FNiagaraTranslateResults Results;
+			FString Hlsl;
+			if (!AddLinkedUserRead(TEXT("Transient.FirstRead"), TEXT("User.pass")) || !TranslateParticleUpdate(Results, &Hlsl))
+			{
+				return;
+			}
+			const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+			TestEqual(*(TEXT("A read of User.pass translates without error; events:") + Events), Results.NumErrors, 0u);
+			TestTrue(TEXT("The parameter map writes the escaped replacement"), Hlsl.Contains(TEXT(".User.PASSASC44_VAR =")));
+			TestFalse(TEXT("No unescaped character from the replacement reaches the HLSL"), Hlsl.Contains(TEXT("PASS,")));
 		});
 
 		// Custom hlsl can name a uniform by the symbol generated for it, which had no whitespace before it was escaped.

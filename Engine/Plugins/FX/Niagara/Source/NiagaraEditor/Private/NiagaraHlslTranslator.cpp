@@ -281,7 +281,8 @@ void AppendSanitizedSymbolString(FStringView SymbolName, bool bCollapseNamespace
 
 		if (const FString* FoundReplacementStr = ReplacementMap.FindByHash(GetTypeHash(SplitName), SplitName)) // Look for the string in the keyword protections array.
 		{
-			StringBuilder << *FoundReplacementStr;
+			// Replacements come from user-editable settings; a saved config can hold a value that is not a valid symbol.
+			AppendConvertedToAscii(*FoundReplacementStr, StringBuilder);
 		}
 		else
 		{
