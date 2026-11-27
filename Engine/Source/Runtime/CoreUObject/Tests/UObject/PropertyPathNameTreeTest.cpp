@@ -270,6 +270,45 @@ TEST_CASE_NAMED(FPropertyPathNameTreeTest, "CoreUObject::PropertyPathNameTree", 
 	}
 }
 
+TEST_CASE_NAMED(FPropertyPathNameTreeNumberedNameTest, "CoreUObject::PropertyPathNameTreeNumberedName", "[Core][UObject][SmokeFilter]")
+{
+	// Two properties of one type whose names differ only by the number one of them ends in.
+	const FName CountName(TEXTVIEW("Count"));
+	const FName NumberedName(TEXTVIEW("Count_2"));
+	REQUIRE(NumberedName != CountName);
+
+	FPropertyTypeNameBuilder TypeBuilder;
+	TypeBuilder.AddName(NAME_IntProperty);
+	const FPropertyTypeName IntType = TypeBuilder.Build();
+
+	FPropertyPathName PathNameCount;
+	PathNameCount.Push({CountName, IntType});
+	FPropertyPathName PathNameNumbered;
+	PathNameNumbered.Push({NumberedName, IntType});
+
+	FPropertyPathNameTree Tree;
+	Tree.Add(PathNameCount);
+	Tree.Add(PathNameNumbered);
+	CHECK(Tree.Find(PathNameCount));
+	CHECK(Tree.Find(PathNameNumbered));
+
+	TArray<FName> Names;
+	for (FPropertyPathNameTree::FConstIterator It = Tree.CreateConstIterator(); It; ++It)
+	{
+		Names.Add(It.GetName());
+	}
+	CHECK(Names.Num() == 2);
+	CHECKED_IF(Names.Num() == 2)
+	{
+		CHECK(Names[0] == CountName);
+		CHECK(Names[1] == NumberedName);
+	}
+
+	CHECK(Tree.Remove(PathNameNumbered));
+	CHECK(Tree.Find(PathNameCount));
+	CHECK_FALSE(Tree.Find(PathNameNumbered));
+}
+
 } // UE
 
 #endif // WITH_TESTS

@@ -293,6 +293,22 @@ public:
 	FTestInstanceDataObjectPointAlternate Point;
 };
 
+USTRUCT()
+struct FTestInstanceDataObjectStructNumberedNames
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 A = -1;
+
+	UPROPERTY()
+	int32 Count = -1;
+
+	UPROPERTY()
+	int32 Count_2 = -1;
+};
+
 UCLASS()
 class UTestInstanceDataObjectClass : public UObject
 {
