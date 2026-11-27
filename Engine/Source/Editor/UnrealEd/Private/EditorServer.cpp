@@ -2227,15 +2227,6 @@ void UEditorEngine::CreateNewMapForEditing(bool bPromptUserToSave, bool bIsParti
 
 	const FScopedBusyCursor BusyCursor;
 
-	// Deactivate any editor modes when loading a new map
-	{
-		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
-		if (LevelEditorModule && LevelEditorModule->GetFirstLevelEditor().IsValid() && !IsRunningCommandlet())
-		{
-			GLevelEditorModeTools().DeactivateAllModes();
-		}
-	}
-
 	NewMap(bIsPartitionedWorld);
 
 	FEditorFileUtils::ResetLevelFilenames();
@@ -2249,6 +2240,15 @@ UWorld* UEditorEngine::NewMap(bool bIsPartitionedWorld)
 	if (PlayWorld)
 	{
 		EndPlayMap();
+	}
+
+	// Deactivate any editor modes when loading a new map
+	{
+		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+		if (LevelEditorModule && LevelEditorModule->GetFirstLevelEditor().IsValid() && !IsRunningCommandlet())
+		{
+			GLevelEditorModeTools().DeactivateAllModes();
+		}
 	}
 
 	const FScopedBusyCursor BusyCursor;

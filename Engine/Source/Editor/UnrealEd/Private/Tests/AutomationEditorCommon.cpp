@@ -59,24 +59,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogAutomationEditorCommon, Log, All);
 
 UWorld* FAutomationEditorCommonUtils::CreateNewMap()
 {
-	// Also change out of Landscape mode to ensure all references are cleared.
-	if ( GLevelEditorModeTools().IsModeActive(FBuiltinEditorModes::EM_Landscape) )
-	{
-		GLevelEditorModeTools().DeactivateMode(FBuiltinEditorModes::EM_Landscape);
-	}
-
-	// Also change out of Foliage mode to ensure all references are cleared.
-	if ( GLevelEditorModeTools().IsModeActive(FBuiltinEditorModes::EM_Foliage) )
-	{
-		GLevelEditorModeTools().DeactivateMode(FBuiltinEditorModes::EM_Foliage);
-	}
-
-	// Change out of mesh paint mode when opening a new map.
-	if ( GLevelEditorModeTools().IsModeActive(FBuiltinEditorModes::EM_MeshPaint) )
-	{
-		GLevelEditorModeTools().DeactivateMode(FBuiltinEditorModes::EM_MeshPaint);
-	}
-
 	return GEditor->NewMap();
 }
 

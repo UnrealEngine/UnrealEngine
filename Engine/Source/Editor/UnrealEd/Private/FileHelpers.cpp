@@ -6061,15 +6061,6 @@ bool UEditorLoadingAndSavingUtils::SaveMap(UWorld* World, const FString& AssetPa
 
 UWorld* UEditorLoadingAndSavingUtils::NewBlankMap(bool bSaveExistingMap)
 {
-	// Deactivate any editor modes when creating a new map
-	{
-		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
-		if (LevelEditorModule && LevelEditorModule->GetFirstLevelEditor().IsValid() && !IsRunningCommandlet())
-		{
-			GLevelEditorModeTools().DeactivateAllModes();
-		}
-	}
-
 	const bool bPromptUserToSave = false;
 	const bool bFastSave = !bPromptUserToSave;
 	const bool bSaveMapPackages = true;
