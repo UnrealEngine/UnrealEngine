@@ -94,15 +94,26 @@ void FDefaultStructs::ReserveFlags(uint32 Idx)
 	}
 }
 
+void FPreparedDefault::FDeleter::operator()(uint8* Instance) const
+{
+	// Runs the struct's destructor
+	if (Instance)
+	{
+		DeleteDefaultStruct(Instance);
+	}
+}
+
 void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 {
-	const EStructFlags Flags = Struct->StructFlags;
+	Commit(Id, Prepare(Struct));
+}
+
+FPreparedDefault FDefaultStructs::Prepare(const UScriptStruct* Struct)
+{
 	const SIZE_T Size = Struct->GetStructureSize();
-	const uint32 Alignment = Struct->GetMinAlignment();
 	UScriptStruct::ICppStructOps* Ops = Struct->GetCppStructOps();
 
-	ReserveFlags(Id.Idx);
-	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GIds.Debug.Print(Id));
+	FPreparedDefault Out;
 
 	if (const UUserDefinedStruct* UserStruct = Cast<UUserDefinedStruct>(Struct))
 	{
@@ -110,17 +121,17 @@ void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 		check(DefaultInstance);
 		if (FMemory::MemIsZero(DefaultInstance, Size))
 		{
-			ReserveZeroes(Size, Alignment);
+			Out.Kind = FPreparedDefault::EKind::Zeroes;
 		}
 		else
 		{
-			Instanced[Id.Idx] = true;
-			Instances.Emplace(Id, MakeStaticInstance(DefaultInstance));
+			Out.Kind = FPreparedDefault::EKind::Static;
+			Out.Static = DefaultInstance;
 		}
 	}
-	else if (!!(Flags & STRUCT_ZeroConstructor) || Ops == nullptr)
+	else if (!!(Struct->StructFlags & STRUCT_ZeroConstructor) || Ops == nullptr)
 	{
-		ReserveZeroes(Size, Alignment);
+		Out.Kind = FPreparedDefault::EKind::Zeroes;
 	}
 	else
 	{
@@ -129,14 +140,44 @@ void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 		if (FMemory::MemIsZero(Default->Instance, Size))
 		{
 			DeleteDefaultStruct(Default->Instance);
-			ReserveZeroes(Size, Alignment);
+			Out.Kind = FPreparedDefault::EKind::Zeroes;
 		}
 		else
 		{
-			Instanced[Id.Idx] = true;
-			Instances.Add(Id, MakeDefaultInstance(Default));
+			Out.Kind = FPreparedDefault::EKind::Owned;
+			Out.Owned.Reset(Default->Instance);
 		}
 	}
+
+	Out.Size = Struct->GetStructureSize();
+	Out.Alignment = Struct->GetMinAlignment();
+	return Out;
+}
+
+void FDefaultStructs::Commit(FBindId Id, FPreparedDefault&& Default)
+{
+	check(Default.IsValid());
+
+	ReserveFlags(Id.Idx);
+	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GIds.Debug.Print(Id));
+
+	switch (Default.Kind)
+	{
+	case FPreparedDefault::EKind::Zeroes:
+		ReserveZeroes(Default.Size, Default.Alignment);
+		break;
+	case FPreparedDefault::EKind::Static:
+		Instanced[Id.Idx] = true;
+		Instances.Emplace(Id, MakeStaticInstance(Default.Static));
+		break;
+	case FPreparedDefault::EKind::Owned:
+		Instanced[Id.Idx] = true;
+		Instances.Add(Id, FDefaultInstance{reinterpret_cast<uint64>(Default.Owned.Release())});
+		break;
+	default:
+		checkNoEntry();
+	}
+	Default.Kind = FPreparedDefault::EKind::None;
 }
 
 void FDefaultStructs::BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment)

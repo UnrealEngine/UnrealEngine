@@ -22,10 +22,34 @@ namespace Ness::UE
 
 struct FDefaultInstance { uint64 Ptr; };
 
+// A struct's default instance and what FDefaultStructs needs to bind it, carried from where the default is
+// built to where it is committed. Owns the instance until then
+class FPreparedDefault
+{
+public:
+	bool IsValid() const
+	{
+		return (Kind != EKind::None) && (Kind != EKind::Owned || Owned.IsValid());
+	}
+
+private:
+	friend class FDefaultStructs;
+	enum class EKind : uint8 { None, Zeroes, Static, Owned };
+	struct FDeleter { void operator()(uint8* Instance) const; };
+
+	EKind								Kind = EKind::None;
+	uint32								Alignment = 0;
+	SIZE_T								Size = 0;
+	const void*							Static = nullptr;
+	TUniquePtr<uint8, FDeleter>			Owned;
+};
+
 class FDefaultStructs final : public IDefaultStructs
 {
 public:
 	~FDefaultStructs();
+	static FPreparedDefault				Prepare(const UScriptStruct* Struct);
+	void								Commit(FBindId Id, FPreparedDefault&& Default);
 	void								Bind(FBindId Id, const UScriptStruct* Struct);
 	UE_API void							BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment);
 	UE_API void							BindStatic(FBindId Id, const void* Struct);

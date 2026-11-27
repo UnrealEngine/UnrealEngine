@@ -898,6 +898,23 @@ static bool HasStructDefault(const UStruct* Struct)
 	return Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct);
 }
 
+FPreparedDefault PrepareStructDefault(const UStruct* Struct)
+{
+	if (HasStructDefault(Struct))
+	{
+		return FDefaultStructs::Prepare(static_cast<const UScriptStruct*>(Struct));
+	}
+	return {};
+}
+
+void CommitStructDefault(FBindId Id, FPreparedDefault&& Default)
+{
+	if (Default.IsValid())
+	{
+		GUE.Defaults.Commit(Id, MoveTemp(Default));
+	}
+}
+
 static void BindStructDefaults(FBindId Id, const UStruct* Struct)
 {
 	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers

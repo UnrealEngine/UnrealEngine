@@ -15,6 +15,7 @@ namespace Ness::UE
 {
 
 enum class EBindMode : uint8;
+class FPreparedDefault;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Struct binding and removal
@@ -33,6 +34,8 @@ void			BindStructs(TConstArrayView<const UStruct*> Structs);
 // @pre All input structs must have the same IsNative() value.
 // @param OutBoundStructs appends only the structs it bound, leaving their defaults to the caller
 void			BindStructSchemas(TConstArrayView<const UStruct*> NewStructs, TArray<FIndexedStruct>& OutBoundStructs);
+FPreparedDefault PrepareStructDefault(const UStruct* Struct);
+void			CommitStructDefault(FBindId Id, FPreparedDefault&& Default);
 void			BindStructDefaults(TConstArrayView<FIndexedStruct> Structs);
 // Drops what Struct is bound as, looked up by pointer rather than by its current name. No-op if it isn't bound
 void			DropStruct(const UStruct* Struct);
