@@ -8,6 +8,7 @@
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
+#include "HAL/FileManager.h"
 #include "IContentBrowserSingleton.h"
 #include "RigMapperDefinitionEditorToolkit.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -19,8 +20,10 @@
 #include "RigMapperDefinition.h"
 #include "RigMapperDefinitionService.h"
 #include "RigMapperEditorGraphUtils.h"
+#include "RigMapperEditorLog.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/Linker.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/SoftObjectPath.h"
@@ -766,18 +769,50 @@ FRigMapperScriptAssetInfo URigMapperAssetService::DeleteDefinition(URigMapperDef
 		{
 			return Fail(Error);
 		}
-		CloseEditor(Definition);
 	}
+	// Also closes any other asset editor holding the definition (IsDefinitionEditorOpen only finds the RigMapper
+	// one); an editor still holding it at the engine's post-delete cleanup keeps the package file on disk.
+	CloseEditor(Definition);
 
 	ShutdownAuthoringSession(Definition);
+	const FString PackageName = Definition->GetOutermost()->GetName();
+	const FString PackageFilename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
 	TArray<UObject*> ToDelete;
 	ToDelete.Add(Definition);
 	const int32 Deleted = ObjectTools::ForceDeleteObjects(ToDelete, false);
+	Definition = nullptr;
 	if (Deleted <= 0)
 	{
 		// The editor and session teardown above is not undone, so say so.
 		return Fail(FString::Printf(TEXT("Failed to delete '%s'. Any open definition editor was closed and any Pose Pairs session ended."),
 			*AssetPath));
+	}
+
+	// The returned count only covers the objects. The engine removes the package file in a later cleanup that
+	// skips a package still referenced at that point (UE-417801), so the file is checked here, not assumed gone.
+	if (IFileManager::Get().FileExists(*PackageFilename))
+	{
+		UE_LOGF(LogRigMapperEditor, Warning, "Deleting RigMapper definition %ls left its package file %ls on disk; removing it.",
+			*AssetPath, *PackageFilename);
+		// A linker left on the package would keep the file open.
+		if (UPackage* RemainingPackage = FindPackage(nullptr, *PackageName))
+		{
+			ResetLoaders(RemainingPackage);
+		}
+		// Not bEvenReadOnly: a read-only file is usually under revision control and is reported, not deleted behind it.
+		IFileManager::Get().Delete(*PackageFilename, false, false, true);
+		if (IFileManager::Get().FileExists(*PackageFilename))
+		{
+			return Fail(FString::Printf(
+				TEXT("Deleted '%s' from memory and the asset registry, but its package file '%s' is still on disk (it may be read-only or in use). ")
+				TEXT("Delete the file, or the definition returns after an editor restart."),
+				*AssetPath, *PackageFilename));
+		}
+	}
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	if (Registry.GetAssetByObjectPath(FSoftObjectPath(AssetPath), /*bIncludeOnlyOnDiskAssets=*/true).IsValid())
+	{
+		return Fail(FString::Printf(TEXT("Deleted '%s' and its package file, but the asset registry still lists it."), *AssetPath));
 	}
 
 	FRigMapperScriptAssetInfo Result;
