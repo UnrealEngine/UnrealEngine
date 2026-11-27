@@ -199,6 +199,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Python, meta=(ConfigRestartRequired=true))
 	ETypeHintingMode TypeHintingMode = ETypeHintingMode::AutoCompletion;
 
+	/**
+	 * Maximum size of each file of the generated Python stub (<Project>/Intermediate/PythonStub), as very large files are too much for many text editors and IDE language servers.
+	 * A larger stub is split into part modules (_unreal_stub_000.py, ...) that unreal.py imports, so 'import unreal' and IDE auto-completion work as with a single file.
+	 * A class larger than the limit on its own still goes into a single file, and a value <= 0 never splits the stub.
+	 */
+	UPROPERTY(config, EditAnywhere, Category=Python, meta=(DisplayName="Max Stub File Size", Units="Megabytes", ClampMin=0))
+	int32 MaxStubFileSizeMB = 20;
+
 	/** Should we override the default enabled state for making Python scripts available in the Content Browser for this project? */
 	UPROPERTY(config, EditAnywhere, Category=Python, meta=(ConfigRestartRequired=true))
 	EPythonContentBrowserIntegrationOverrideState EnableContentBrowserIntegrationOverride = EPythonContentBrowserIntegrationOverrideState::None;

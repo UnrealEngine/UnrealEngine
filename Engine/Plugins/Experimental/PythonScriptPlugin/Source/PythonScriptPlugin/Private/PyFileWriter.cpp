@@ -84,6 +84,11 @@ void FPyFileWriter::DecreaseIndent(const int32 InCount)
 	check(Indentation >= 0);
 }
 
+FStringView FPyFileWriter::GetContents() const
+{
+	return FileContents;
+}
+
 bool FPyFileWriter::SaveFile(const TCHAR* InFilename)
 {
 	return PyGenUtil::SaveGeneratedTextFile(InFilename, FileContents);

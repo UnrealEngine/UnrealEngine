@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 
 
@@ -44,6 +45,9 @@ public:
 
 	/** Decrease the indentation level */
 	void DecreaseIndent(const int32 InCount = 1);
+
+	/** Get the contents written so far (the view is invalidated by any further write) */
+	FStringView GetContents() const UE_LIFETIMEBOUND;
 
 	/** Save the file to disk */
 	bool SaveFile(const TCHAR* InFilename);

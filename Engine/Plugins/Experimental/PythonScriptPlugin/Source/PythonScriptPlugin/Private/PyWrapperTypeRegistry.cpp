@@ -23,6 +23,7 @@
 #include "PyEngine.h"
 #include "PyFileWriter.h"
 #include "PyReferenceCollector.h"
+#include "PyStubFiles.h"
 #include "PythonScriptPluginSettings.h"
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -3856,6 +3857,13 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	FPyScopedGIL GIL;
 	FPyFileWriter PythonScript;
 
+	// Records where the top-level definitions are, should the stub need splitting into several files
+	FPyStubFileLayout PythonScriptLayout;
+	auto AddStubDefinition = [&PythonScript, &PythonScriptLayout](const TCHAR* InName)
+	{
+		PythonScriptLayout.Definitions.Add({ InName, PythonScript.GetContents().Len() });
+	};
+
 	if (PyGenUtil::IsTypeHintingEnabled())
 	{
 		// Must be at the top of the file. This allows type hinting using types not yet declared. Like Object, Text, Name, etc.
@@ -3987,6 +3995,7 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 			PythonScript.WriteNewLine();
 		}
 	}
+	PythonScriptLayout.HeaderEndIndex = PythonScript.GetContents().Len();
 
 	TSet<FSoftObjectPath> GeneratedTypesToSkip;
 
@@ -4000,6 +4009,7 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 		for (PyTypeObject* PyType : NativePythonModule.PyModuleTypes)
 		{
 			GenerateStubCodeForWrappedType(PyType, nullptr, PythonScript, OnlineDocsNativeTypesSection.Get());
+			AddStubDefinition(UTF8_TO_TCHAR(PyType->tp_name));
 
 			if (PyType == &PyWrapperEnumType)
 			{
@@ -4010,6 +4020,7 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 					if (TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType = GeneratedWrappedTypes.FindRef(PropertyAccessChangeNotifyModeEnumPath))
 					{
 						GenerateStubCodeForWrappedType(&GeneratedWrappedType->PyType, GeneratedWrappedType.Get(), PythonScript, OnlineDocsEnumTypesSection.Get());
+						AddStubDefinition(UTF8_TO_TCHAR(GeneratedWrappedType->PyType.tp_name));
 						GeneratedTypesToSkip.Add(MoveTemp(PropertyAccessChangeNotifyModeEnumPath));
 					}
 				}
@@ -4020,7 +4031,7 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	// Process generated glue code
 	// Also excludes types that don't pass the filters specified in InDocGenFlags using the information about
 	// which module it came from and where that module exists on disk.
-	auto ProcessWrappedDataArray = [this, &PythonScript, &GeneratedTypesToSkip, InDocGenFlags](const auto& WrappedData, const TSharedPtr<FPyOnlineDocsSection>& OnlineDocsSection)
+	auto ProcessWrappedDataArray = [this, &PythonScript, &AddStubDefinition, &GeneratedTypesToSkip, InDocGenFlags](const auto& WrappedData, const TSharedPtr<FPyOnlineDocsSection>& OnlineDocsSection)
 	{
 		if (OnlineDocsSection.IsValid())
 		{
@@ -4143,6 +4154,7 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 		for (const FSortableGeneratedWrappedType& SortableWrappedData : SortableWrappedDataArray)
 		{
 			GenerateStubCodeForWrappedType(SortableWrappedData.PyTypeObject, SortableWrappedData.GeneratedWrappedType.Get(), PythonScript, OnlineDocsSection.Get());
+			AddStubDefinition(UTF8_TO_TCHAR(SortableWrappedData.PyTypeObject->tp_name));
 		}
 	};
 
@@ -4168,6 +4180,7 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 			PythonScript.WriteLine(TEXT("...")); // pass
 			PythonScript.DecreaseIndent();
 			PythonScript.WriteNewLine();
+			AddStubDefinition(UTF8_TO_TCHAR(MethodDef->ml_name));
 
 			if (OnlineDocsUnrealModule.IsValid())
 			{
@@ -4178,6 +4191,7 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 
 	// Append any additional Python code now that all the reflected API has been exported
 	UE_LOGF(LogPython, Display, "  ...generating Python API: additional code");
+	PythonScriptLayout.AdditionalCodeStartIndex = PythonScript.GetContents().Len();
 	PythonScript.WriteLine(TEXT("##### Additional Code #####"));
 	PythonScript.WriteNewLine();
 
@@ -4186,21 +4200,42 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 		PythonScript.WriteLine(AdditionalPythonLine);
 	}
 
-	const FString PythonSourceFilename = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir()) / TEXT("PythonStub") / TEXT("unreal.py");
-	const bool bSaved = PythonScript.SaveFile(*PythonSourceFilename);
+	const int64 MaxStubFileSizeBytes = static_cast<int64>(GetDefault<UPythonScriptPluginUserSettings>()->MaxStubFileSizeMB) * 1024 * 1024;
+	const TArray<FPyStubFile> PythonStubFiles = UE::Python::StubFiles::BuildStubFiles(PythonScript.GetContents(), PythonScriptLayout, MaxStubFileSizeBytes);
+
+	const FString IntermediateDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir());
+	const FString PythonStubDirectory = IntermediateDirectory / TEXT("PythonStub");
+	TArray<FString> PythonStubFilenames;
+	const bool bSaved = UE::Python::StubFiles::SaveStubFiles(PythonStubDirectory, PythonStubFiles, PythonStubFilenames);
 	if (bSaved)
 	{
-		UE_LOGF(LogPython, Display, "  ...generated: %ls", *PythonSourceFilename);
+		for (const FString& PythonStubFilename : PythonStubFilenames)
+		{
+			UE_LOGF(LogPython, Display, "  ...generated: %ls", *PythonStubFilename);
+		}
 	}
 	else
 	{
-		UE_LOGF(LogPython, Warning, "  ...failed to write: %ls", *PythonSourceFilename);
+		UE_LOGF(LogPython, Warning, "  ...failed to write: %ls", *(PythonStubDirectory / FString(UE::Python::StubFiles::MainFilename)));
 	}
 
 	if (OnlineDocsWriter.IsValid())
 	{
-		// Generate Sphinx files used to generate static HTML for Python API docs.
-		OnlineDocsWriter->GenerateFiles(PythonSourceFilename);
+		// The stub for the online docs is never split: Sphinx autodoc reads the '#:' doc comments of class attributes (enum entries,
+		// constants) from the source of the module named by the class's __module__, which is 'unreal' in every part of a split stub.
+		// It is saved apart from the IDE stub, which stays split, and outside its directory so IDEs don't index it.
+		const FString OnlineDocsStubDirectory = IntermediateDirectory / TEXT("PythonStubOnlineDocs");
+		TArray<FString> OnlineDocsStubFilenames;
+		if (UE::Python::StubFiles::SaveStubFiles(OnlineDocsStubDirectory, UE::Python::StubFiles::BuildStubFiles(PythonScript.GetContents(), PythonScriptLayout, /*InMaxFileSizeBytes*/0), OnlineDocsStubFilenames))
+		{
+			// Generate Sphinx files used to generate static HTML for Python API docs.
+			checkf(OnlineDocsStubFilenames.Num() == 1, TEXT("The online docs stub must be a single file, but it was split into %d"), OnlineDocsStubFilenames.Num());
+			OnlineDocsWriter->GenerateFiles(OnlineDocsStubFilenames[0]);
+		}
+		else
+		{
+			UE_LOGF(LogPython, Error, "  ...failed to write: %ls. The online docs were not generated.", *(OnlineDocsStubDirectory / FString(UE::Python::StubFiles::MainFilename)));
+		}
 	}
 
 	return bSaved;
