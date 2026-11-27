@@ -1255,7 +1255,9 @@ namespace uba
 			if (!IsWindows && msg.fromKey != msg.toKey && !fromName.StartsWith(m_tempPath))
 			{
 				ParseDirectoryTable();
-				if (m_directoryTable.EntryExists(msg.fromKey, fromName, false) != DirectoryTable::Exists_No)
+				// A pending host move already removes its source and still needs its contents.
+				if (m_directoryTable.EntryExists(fromName) != DirectoryTable::Exists_No &&
+					std::none_of(shared.movedFiles.begin(), shared.movedFiles.end(), [&](const auto& move) { return fromName.Equals(move.second.name, CaseInsensitiveFs); }))
 					shared.deletedFiles.emplace(fromName.data);
 			}
 		}
