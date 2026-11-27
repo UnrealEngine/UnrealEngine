@@ -1122,7 +1122,10 @@ void FWidgetBlueprintCompilerContext::FinishCompilingClass(UClass* Class)
 		int32 AnimIndex = 0;
 		for ( const UWidgetAnimation* Animation : WidgetBP->Animations )
 		{
-			UWidgetAnimation* ClonedAnimation = DuplicateObject<UWidgetAnimation>(Animation, BPGClass, *( Animation->GetName() + TEXT("_INST") ));
+			// Strip RF_Transactional: when compiling inside an open transaction (e.g. Reparent Blueprint), transactional
+			// objects get recorded as created by it, and undoing it marks them as garbage. The generated class isn't
+			// transacted, so Animations would keep pointing at them and the next save would write null references.
+			UWidgetAnimation* ClonedAnimation = CastChecked<UWidgetAnimation>(StaticDuplicateObject(Animation, BPGClass, *( Animation->GetName() + TEXT("_INST") ), RF_AllFlags & ~RF_Transactional));
 			//ClonedAnimation->SetFlags(RF_Public); // Needs to be marked public so that it can be referenced from widget instances.
 			
 			if (OldWidgetAnimations.IsValidIndex(AnimIndex) && OldWidgetAnimations[AnimIndex])
