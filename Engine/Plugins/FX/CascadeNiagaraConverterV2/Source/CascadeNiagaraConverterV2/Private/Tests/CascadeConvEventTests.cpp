@@ -493,6 +493,76 @@ bool FCascadeConvReceiverOutlivesLoopsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvReceiverCompletesWithSourcesTest, "CascadeConvV2.Events.ReceiverCompletesWithItsSources",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvReceiverCompletesWithSourcesTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvEventTestsPrivate;
+
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = MakeEventSource(Folder, EPET_Death, TEXT("SparkDeath"), false);
+
+	// A one-shot system: Streaks run one half-second loop, Sparkle one 0.2 second loop that ends before the last Streaks death.
+	for (UParticleEmitter* CascadeEmitter : Source->Emitters)
+	{
+		const bool bStreaks = CascadeEmitter->EmitterName == FName(TEXT("Streaks"));
+		UParticleModuleRequired* Required = CascadeEmitter->GetLODLevel(0)->RequiredModule;
+		Required->EmitterLoops = 1;
+		Required->EmitterDuration = bStreaks ? 0.5f : 0.2f;
+	}
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_ReceiverCompletes"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("System created"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+	Converted->RequestCompile(false);
+	Converted->WaitForCompilationComplete(true);
+
+	FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+	UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+	Component->SetAllowScalability(false);
+	Component->SetAsset(Converted);
+	Component->SetForceSolo(true);
+	PreviewScene.AddComponent(Component, FTransform::Identity);
+	Component->Activate(true);
+	Component->SetComponentTickEnabled(false);
+
+	// Streaks spawn at 30/s for half a second and die 0.1s later, so about 15 die; Sparkle particles live 2 seconds.
+	Component->AdvanceSimulation(30, 1.0f / 30.0f);
+	int32 SparkleParticles = 0;
+	FNiagaraSystemInstanceControllerPtr Controller = Component->GetSystemInstanceController();
+	if (FNiagaraSystemInstance* Instance = Controller.IsValid() ? Controller->GetSystemInstance_Unsafe() : nullptr)
+	{
+		for (const FNiagaraEmitterInstanceRef& EmitterInstance : Instance->GetEmitters())
+		{
+			if (EmitterInstance->GetEmitterHandle().GetName() == FName(TEXT("Sparkle")))
+			{
+				SparkleParticles = EmitterInstance->GetNumParticles();
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("Sparkle spawns for every Streaks death, after its own loop too (%d particles)"), SparkleParticles), SparkleParticles >= 13);
+
+	// Every Sparkle particle is dead by 2.7 seconds, and no event can arrive after Streaks completes.
+	// One frame at a time: ticking a completed system is not allowed.
+	bool bComplete = false;
+	for (int32 Frame = 0; Frame < 90 && !bComplete; ++Frame)
+	{
+		Component->AdvanceSimulation(1, 1.0f / 30.0f);
+		Controller = Component->GetSystemInstanceController();
+		bComplete = !Controller.IsValid() || Controller->IsComplete();
+	}
+	TestTrue(TEXT("The system completes once its sources and their events are done"), bComplete);
+
+	PreviewScene.RemoveComponent(Component);
+	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvSpawnEventTest, "CascadeConvV2.Events.SpawnEventSpawn",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

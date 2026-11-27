@@ -31,9 +31,20 @@ public:
 		UDistribution* LifetimeDistribution = Module->Lifetime.Distribution;
 		if (DistributionAlwaysEqualsFloat(LifetimeDistribution, 0.0f))
 		{
-			// A Cascade lifetime of 0 means immortal. Only let Niagara reap them on deactivate when the source emitter
-			// set bKillOnDeactivate; otherwise they must persist, matching Cascade (an immortal emitter never completes).
-			const bool bKillOnDeactivate = Args.RequiredModule != nullptr && Args.RequiredModule->bKillOnDeactivate;
+			// Cascade adds stacked Lifetime modules, so a zero one beside another adds nothing.
+			const bool bOtherLifetime = Args.AllModules.ContainsByPredicate([Module](const UParticleModule* Other)
+			{
+				const UParticleModuleLifetime* OtherLifetime = Cast<UParticleModuleLifetime>(Other);
+				return OtherLifetime != nullptr && OtherLifetime != Module && OtherLifetime->bEnabled && !DistributionAlwaysEqualsFloat(OtherLifetime->Lifetime.Distribution, 0.0f);
+			});
+			if (bOtherLifetime)
+			{
+				return;
+			}
+
+			// A Cascade lifetime of 0 means immortal: the particles outlive the emitter's loops, and only a component
+			// deactivation kills them when bKillOnDeactivate is set (the system's Inactive Response becomes Kill).
+			const bool bKillOnDeactivate = Args.RequiredModule != nullptr && Args.RequiredModule->bKillOnDeactivate && Args.RequiredModule->EmitterLoops == 0;
 			ParticleStateScript->SetParameter(TEXT("Kill Particles When Lifetime Has Elapsed"), CreateScriptInputBool(false));
 			ParticleStateScript->SetParameter(TEXT("Let Infinitely Lived Particles Die When Emitter Deactivates"), CreateScriptInputBool(bKillOnDeactivate));
 			return;

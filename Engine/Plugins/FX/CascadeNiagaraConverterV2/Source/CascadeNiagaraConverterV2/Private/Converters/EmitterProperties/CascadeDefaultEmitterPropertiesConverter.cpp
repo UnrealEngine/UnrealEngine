@@ -8,15 +8,22 @@
 #include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "Distributions/DistributionFloatParameterBase.h"
 #include "Particles/Color/ParticleModuleColor.h"
 #include "Particles/Color/ParticleModuleColorOverLife.h"
+#include "Particles/Event/ParticleModuleEventGenerator.h"
+#include "Particles/Event/ParticleModuleEventReceiverSpawn.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSystem.h"
 #include "Particles/Size/ParticleModuleSize.h"
+#include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/Spawn/ParticleModuleSpawnPerUnit.h"
 #include "Particles/TypeData/ParticleModuleTypeDataAnimTrail.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBeam2.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 #include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
 #include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
 
@@ -26,6 +33,150 @@ namespace CascadeDefaultEmitterPropertiesConverterPrivate
 	{
 		return Lod != nullptr && Lod->Modules.ContainsByPredicate([ModuleClass](const UParticleModule* Module) { return Module != nullptr && Module->bEnabled && Module->IsA(ModuleClass); });
 	}
+
+	constexpr float UnboundedTime = TNumericLimits<float>::Max();
+	constexpr int32 MaxEventChainDepth = 8;
+
+	// Events reach the receiver a frame after they are generated.
+	constexpr float LastEventGrace = 0.25f;
+
+	// A parameter can be set to anything at runtime, whatever its fallback range says.
+	bool CanBeNonZero(const FRawDistributionFloat& Distribution)
+	{
+		const UDistributionFloat* Values = Distribution.Distribution;
+		if (Values == nullptr || Values->IsA<UDistributionFloatParameterBase>())
+		{
+			return true;
+		}
+		float Min = 0.0f;
+		float Max = 0.0f;
+		Values->GetOutRange(Min, Max);
+		return Min != 0.0f || Max != 0.0f;
+	}
+
+	bool SpawnsOnItsOwn(const UParticleLODLevel* Lod)
+	{
+		const UParticleModuleSpawn* SpawnModule = Lod != nullptr ? Lod->SpawnModule.Get() : nullptr;
+		if (SpawnModule != nullptr && SpawnModule->bProcessSpawnRate && CanBeNonZero(SpawnModule->Rate) && CanBeNonZero(SpawnModule->RateScale))
+		{
+			return true;
+		}
+		if (SpawnModule != nullptr && SpawnModule->bProcessBurstList && CanBeNonZero(SpawnModule->BurstScale) && SpawnModule->BurstList.ContainsByPredicate([](const FParticleBurst& Burst) { return Burst.Count > 0; }))
+		{
+			return true;
+		}
+		return HasEnabledModule(Lod, UParticleModuleSpawnPerUnit::StaticClass());
+	}
+
+	bool IsEventOnlyReceiver(const UParticleLODLevel* Lod)
+	{
+		return HasEnabledModule(Lod, UParticleModuleEventReceiverSpawn::StaticClass()) && !SpawnsOnItsOwn(Lod);
+	}
+
+	float GetLoopsEndTime(const UParticleModuleRequired* Required)
+	{
+		if (Required == nullptr || Required->EmitterLoops <= 0)
+		{
+			return UnboundedTime;
+		}
+		const float Loops = float(Required->EmitterLoops);
+		return Required->bDelayFirstLoopOnly ? Required->EmitterDelay + Required->EmitterDuration * Loops : (Required->EmitterDelay + Required->EmitterDuration) * Loops;
+	}
+
+	// Cascade adds the lifetimes of stacked Lifetime modules; with none, or a total of zero, particles never age. A
+	// parameter's range is only its fallback, so a parameter lifetime has no known bound.
+	float GetMaxLifetime(const UParticleLODLevel* Lod)
+	{
+		float Total = 0.0f;
+		for (UParticleModule* Module : Lod->Modules)
+		{
+			UParticleModuleLifetime* Lifetime = Cast<UParticleModuleLifetime>(Module);
+			if (Lifetime == nullptr || !Lifetime->bEnabled)
+			{
+				continue;
+			}
+			if (Lifetime->Lifetime.Distribution != nullptr && Lifetime->Lifetime.Distribution->IsA<UDistributionFloatParameterBase>())
+			{
+				return UnboundedTime;
+			}
+			Total += Lifetime->GetMaxLifetime();
+		}
+		return Total > 0.0f ? Total : UnboundedTime;
+	}
+
+	const UParticleLODLevel* GetLod0(const UParticleEmitter* CascadeEmitter)
+	{
+		return CascadeEmitter != nullptr && CascadeEmitter->LODLevels.Num() > 0 ? CascadeEmitter->LODLevels[0].Get() : nullptr;
+	}
+
+	float GetLastEventTime(const UParticleEmitter* Receiver, int32 Depth);
+
+	float GetLastSpawnTime(const UParticleEmitter* CascadeEmitter, const UParticleLODLevel* Lod, int32 Depth)
+	{
+		const float LoopsEnd = GetLoopsEndTime(Lod->RequiredModule);
+		if (LoopsEnd == UnboundedTime || !IsEventOnlyReceiver(Lod))
+		{
+			return LoopsEnd;
+		}
+		return FMath::Max(LoopsEnd, GetLastEventTime(CascadeEmitter, Depth + 1));
+	}
+
+	// When the last event a receiver converts can arrive, from system start; negative when no source can send one.
+	float GetLastEventTime(const UParticleEmitter* Receiver, int32 Depth)
+	{
+		const UParticleSystem* ParticleSystem = Receiver->GetTypedOuter<UParticleSystem>();
+		const UParticleLODLevel* ReceiverLod = GetLod0(Receiver);
+		if (Depth > MaxEventChainDepth || ParticleSystem == nullptr || ReceiverLod == nullptr)
+		{
+			return UnboundedTime;
+		}
+
+		float LastEventTime = -1.0f;
+		for (const UParticleModule* ReceiverModule : ReceiverLod->Modules)
+		{
+			const UParticleModuleEventReceiverSpawn* EventReceiver = Cast<UParticleModuleEventReceiverSpawn>(ReceiverModule);
+			if (EventReceiver == nullptr || !EventReceiver->bEnabled)
+			{
+				continue;
+			}
+
+			for (const UParticleEmitter* SourceEmitter : ParticleSystem->Emitters)
+			{
+				const UParticleLODLevel* SourceLod = GetLod0(SourceEmitter);
+				if (SourceLod == nullptr || !SourceLod->bEnabled || (SourceLod->TypeDataModule != nullptr && SourceLod->TypeDataModule->IsA<UParticleModuleTypeDataGpu>()))
+				{
+					continue;
+				}
+
+				for (const UParticleModule* SourceModule : SourceLod->Modules)
+				{
+					const UParticleModuleEventGenerator* Generator = Cast<UParticleModuleEventGenerator>(SourceModule);
+					if (Generator == nullptr || !Generator->bEnabled)
+					{
+						continue;
+					}
+
+					for (const FParticleEvent_GenerateInfo& Info : Generator->Events)
+					{
+						const bool bTypeMatches = EventReceiver->EventGeneratorType == EPET_Any || EventReceiver->EventGeneratorType == Info.Type;
+						if (Info.CustomName != EventReceiver->EventName || !bTypeMatches || (Info.Type != EPET_Spawn && Info.Type != EPET_Death))
+						{
+							continue;
+						}
+
+						float EventTime = GetLastSpawnTime(SourceEmitter, SourceLod, Depth);
+						if (Info.Type == EPET_Death && EventTime != UnboundedTime)
+						{
+							const float MaxLifetime = GetMaxLifetime(SourceLod);
+							EventTime = MaxLifetime == UnboundedTime ? UnboundedTime : EventTime + MaxLifetime;
+						}
+						LastEventTime = FMath::Max(LastEventTime, EventTime);
+					}
+				}
+			}
+		}
+		return LastEventTime;
+	}
 }
 
 class FCascadeDefaultEmitterPropertiesConverter : public IFXEmitterPropertiesConverter
@@ -34,6 +185,7 @@ public:
 	virtual void Convert(UParticleEmitter* CascadeEmitter, UParticleModuleRequired* Required, UCascadeConvEmitterContext* Emitter) override
 	{
 		using namespace CascadeConv;
+		using namespace CascadeDefaultEmitterPropertiesConverterPrivate;
 
 		// Detail mode bitmask -> Niagara quality level mask.
 		Emitter->SetDetailBitMask(CascadeEmitter->DetailModeBitmask);
@@ -70,7 +222,34 @@ public:
 		// Kill would cut them off at loop end, and Complete also keeps immortal particles until the system dies.
 		EmitterStateScript->SetParameter(TEXT("Inactive Response"), CreateScriptInputEnum(CascadeConvPaths::Enum_InactiveMode, TEXT("Complete (Let Particles Finish then Kill Emitter)")));
 
-		const int32 NumEmitterLoops = Required->EmitterLoops;
+		int32 NumEmitterLoops = Required->EmitterLoops;
+		float EventLoopDuration = -1.0f;
+
+		// Cascade spawns from events on an emitter whose loops are done, but a completed Niagara emitter handles no events.
+		// Run until the sources' last event, so the system still completes when they do.
+		const UParticleLODLevel* StateLod = CascadeEmitter->GetLODLevel(0);
+		if (NumEmitterLoops > 0 && HasEnabledModule(StateLod, UParticleModuleEventReceiverSpawn::StaticClass()))
+		{
+			if (SpawnsOnItsOwn(StateLod))
+			{
+				Emitter->Log(FString::Printf(TEXT("Emitter spawns from events and on its own with Emitter Loops (%d); it stops spawning from events once its loops end, while Cascade kept spawning from them."), Required->EmitterLoops), ENiagaraMessageSeverity::Warning);
+			}
+			else
+			{
+				const float LastEventTime = GetLastEventTime(CascadeEmitter, 0);
+				if (LastEventTime == UnboundedTime)
+				{
+					NumEmitterLoops = 0;
+					Emitter->Log(FString::Printf(TEXT("Emitter Loops (%d) converted to infinite looping: the emitter only spawns from events, which Cascade keeps spawning after its loops end, and its event sources never finish."), Required->EmitterLoops), ENiagaraMessageSeverity::Info, true);
+				}
+				else if (LastEventTime + LastEventGrace > GetLoopsEndTime(Required))
+				{
+					NumEmitterLoops = 1;
+					EventLoopDuration = LastEventTime + LastEventGrace;
+					Emitter->Log(FString::Printf(TEXT("Emitter Loops (%d) converted to one %g second loop: the emitter only spawns from events, which Cascade keeps spawning after its loops end, until its sources' last event."), Required->EmitterLoops, EventLoopDuration), ENiagaraMessageSeverity::Info, true);
+				}
+			}
+		}
 
 		if (NumEmitterLoops == 0)
 		{
@@ -86,7 +265,11 @@ public:
 			EmitterStateScript->SetParameter(TEXT("Loop Count"), CreateScriptInputInt(NumEmitterLoops));
 		}
 
-		if (Required->bEmitterDurationUseRange)
+		if (EventLoopDuration >= 0.0f)
+		{
+			EmitterStateScript->SetParameter(TEXT("Loop Duration"), CreateScriptInputFloat(EventLoopDuration));
+		}
+		else if (Required->bEmitterDurationUseRange)
 		{
 			EmitterStateScript->SetParameter(TEXT("Loop Duration"), CreateScriptInputRandomRangeFloat(Required->EmitterDurationLow, Required->EmitterDuration));
 		}
@@ -140,12 +323,12 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ParticleState), FCascadeConvScriptVersion(1, 2)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		ApplyCascadeParticleDefaults(CascadeEmitter, Required, Emitter, InitializeScript, ParticleStateScript);
+		ApplyCascadeParticleDefaults(CascadeEmitter, Required, NumEmitterLoops, Emitter, InitializeScript, ParticleStateScript);
 	}
 
 private:
 	// Cascade zero-initialises particles (FParticleEmitterInstance::PreSpawn), so attributes no module sets start at zero.
-	void ApplyCascadeParticleDefaults(UParticleEmitter* CascadeEmitter, UParticleModuleRequired* Required, UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* InitializeScript, UCascadeConvScriptContext* ParticleStateScript)
+	void ApplyCascadeParticleDefaults(UParticleEmitter* CascadeEmitter, UParticleModuleRequired* Required, int32 NumEmitterLoops, UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* InitializeScript, UCascadeConvScriptContext* ParticleStateScript)
 	{
 		using namespace CascadeConv;
 		using namespace CascadeDefaultEmitterPropertiesConverterPrivate;
@@ -186,7 +369,9 @@ private:
 		if (!HasEnabledModule(Lod, UParticleModuleLifetime::StaticClass()))
 		{
 			ParticleStateScript->SetParameter(TEXT("Kill Particles When Lifetime Has Elapsed"), CreateScriptInputBool(false));
-			ParticleStateScript->SetParameter(TEXT("Let Infinitely Lived Particles Die When Emitter Deactivates"), CreateScriptInputBool(Required->bKillOnDeactivate));
+			// Cascade keeps them past the emitter's last loop, but this option also kills them when the loops end. Deactivating
+			// the component still kills them: bKillOnDeactivate sets the system's Inactive Response to Kill.
+			ParticleStateScript->SetParameter(TEXT("Let Infinitely Lived Particles Die When Emitter Deactivates"), CreateScriptInputBool(Required->bKillOnDeactivate && NumEmitterLoops == 0));
 		}
 	}
 };
