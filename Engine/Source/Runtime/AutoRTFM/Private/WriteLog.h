@@ -547,6 +547,40 @@ public:
 		return ReverseIterator{};
 	}
 
+	// Visits records from newest to oldest. Both callbacks receive the write
+	// address, saved bytes, and byte count. CustomFn also receives the write flags.
+	template <typename RegularFnType, typename CustomFnType>
+	UE_AUTORTFM_FORCEINLINE void ForEachBackward(RegularFnType&& RegularFn, CustomFnType&& CustomFn) const
+	{
+		if (NumEntries == 0)
+		{
+			return;
+		}
+
+		for (FBlock* Block = TailBlock; Block != nullptr; Block = Block->PrevBlock)
+		{
+			std::byte* Data = Block->DataEnd;
+			const FRecord* const First = Block->FirstRecord;
+			for (const FRecord* Record = Block->LastRecord; Record <= First; ++Record)
+			{
+				const uint64_t Bits = Record->Bits;
+				if (AUTORTFM_LIKELY(!Record->UsesCustomRollback()))
+				{
+					const size_t Size = FRegularRecordLayout::UnpackSize(Bits);
+					Data -= Size;
+					RegularFn(FRegularRecordLayout::UnpackAddress(Bits), Data, Size);
+				}
+				else
+				{
+					const size_t Size = FCustomRollbackRecordLayout::UnpackSize(Bits);
+					Data -= Size;
+					CustomFn(FCustomRollbackRecordLayout::UnpackAddress(Bits), Data, Size, FCustomRollbackRecordLayout::UnpackFlags(Bits));
+				}
+			}
+			AUTORTFM_ASSERT_DEBUG(Data == Block->DataStart());
+		}
+	}
+
 	// Resets the write log to its initial state, freeing any allocated memory.
 	void Reset()
 	{

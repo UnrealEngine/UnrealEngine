@@ -1636,3 +1636,91 @@ TEMPLATE_TEST_CASE("Abort.Language.ErrorHints.SpscMpscQueue", "", TSpscQueue<int
 	}
 	REQUIRE(WarningContext.HasWarningSubstring(ExpectedMessage));
 }
+
+TEST_CASE("Abort.UndoSizesAndOverlaps")
+{
+	constexpr size_t BufferSize = 64 * 1024;
+	std::vector<uint8_t> Buffer(BufferSize);
+	for (size_t I = 0; I < BufferSize; I++)
+	{
+		Buffer[I] = static_cast<uint8_t>(I * 131 + 7);
+	}
+	const std::vector<uint8_t> Original = Buffer;
+
+	auto Result = AutoRTFM::Transact([&]
+	{
+		uint8_t* const P = Buffer.data();
+		// Use odd offsets for the multi-byte copies.
+		P[1] = 0xA1;
+		const uint8_t Bytes2[] = {0x11, 0x22};
+		const uint32_t Value4 = 0xDEADBEEF;
+		const uint64_t Value8 = 0x0123456789ABCDEFull;
+		uint8_t Bytes16[16];
+		memset(Bytes16, 0x5C, sizeof(Bytes16));
+		const uint8_t Bytes3[] = {1, 2, 3};
+
+		memcpy(P + 3, Bytes2, sizeof(Bytes2));
+		memcpy(P + 9, &Value4, sizeof(Value4));
+		memcpy(P + 17, &Value8, sizeof(Value8));
+		memcpy(P + 33, Bytes16, sizeof(Bytes16));
+		memcpy(P + 61, Bytes3, sizeof(Bytes3));
+		// Overlapping writes with different sizes to the same bytes.
+		for (int Round = 0; Round < 3; Round++)
+		{
+			{ uint64_t V = 0x1111111111111111ull * (Round + 1); memcpy(P + 128, &V, 8); }
+			{ uint32_t V = 0x22222222u * (Round + 1); memcpy(P + 130, &V, 4); }
+			P[131] = static_cast<uint8_t>(Round);
+			{ uint16_t V = static_cast<uint16_t>(0x3333 * (Round + 1)); memcpy(P + 133, &V, 2); }
+		}
+		// Many separate small writes and a few large ones, spanning multiple write log blocks.
+		for (size_t I = 256; I < BufferSize / 2; I += 3)
+		{
+			P[I] = static_cast<uint8_t>(~P[I]);
+		}
+		memset(P + BufferSize / 2, 0xEE, BufferSize / 4);
+		memset(P + BufferSize / 2 + 100, 0x77, 1000);
+		AutoRTFM::AbortTransaction();
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	REQUIRE(Buffer == Original);
+}
+
+// The child abort restores the parent's writes. The parent abort restores the original bytes.
+TEST_CASE("Abort.UndoNestedOverlaps")
+{
+	std::vector<uint64_t> Buffer(512);
+	for (size_t I = 0; I < Buffer.size(); I++)
+	{
+		Buffer[I] = I * 0x9E3779B97F4A7C15ull;
+	}
+	const std::vector<uint64_t> Original = Buffer;
+
+	auto Result = AutoRTFM::Transact([&]
+	{
+		for (size_t I = 0; I < Buffer.size(); I += 2)
+		{
+			Buffer[I] = I;
+		}
+		const std::vector<uint64_t> ParentState = Buffer;
+
+		auto Inner = AutoRTFM::Transact([&]
+		{
+			for (size_t I = 0; I < Buffer.size(); I++)
+			{
+				Buffer[I] = ~Buffer[I];
+				reinterpret_cast<uint8_t*>(&Buffer[I])[3] = 0xAB;
+			}
+			AutoRTFM::AbortTransaction();
+		});
+		AutoRTFM::Open([&]
+		{
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Inner);
+			REQUIRE(Buffer == ParentState);
+		});
+		AutoRTFM::AbortTransaction();
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	REQUIRE(Buffer == Original);
+}

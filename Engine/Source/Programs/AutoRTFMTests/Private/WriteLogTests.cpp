@@ -197,6 +197,41 @@ TEST_CASE("FWriteLog")
 			REQUIRE(EntryIndex == 0);
 		}
 
+		SECTION("ForEachBackward matches reverse iterator")
+		{
+			std::vector<AutoRTFM::FWriteLogEntry> Expected;
+			for (AutoRTFM::FWriteLog::ReverseIterator It = WriteLog.rbegin(); It != WriteLog.rend(); ++It)
+			{
+				Expected.push_back(*It);
+			}
+			REQUIRE(Expected.size() == WriteLog.Num());
+
+			size_t Index = 0;
+			auto Check = [&](std::byte* LogicalAddress, std::byte* Data, size_t Size)
+			{
+				REQUIRE(Index < Expected.size());
+				const AutoRTFM::FWriteLogEntry& Expect = Expected[Index++];
+				REQUIRE(LogicalAddress == Expect.LogicalAddress);
+				REQUIRE(Data == Expect.Data);
+				REQUIRE(Size == Expect.Size);
+				return Expect.Flags;
+			};
+			constexpr auto CustomRollback = AutoRTFM::EWriteFlags::CustomRollback;
+			WriteLog.ForEachBackward(
+				/* Regular */ [&](std::byte* LogicalAddress, std::byte* Data, size_t Size)
+				{
+					const auto ExpectedFlags = Check(LogicalAddress, Data, Size);
+					REQUIRE((ExpectedFlags & CustomRollback) != CustomRollback);
+				},
+				/* CustomRollback */ [&](std::byte* LogicalAddress, std::byte* Data, size_t Size, AutoRTFM::EWriteFlags Flags)
+				{
+					const auto ExpectedFlags = Check(LogicalAddress, Data, Size);
+					REQUIRE((Flags & CustomRollback) == CustomRollback);
+					REQUIRE(Flags == ExpectedFlags);
+				});
+			REQUIRE(Index == Expected.size());
+		}
+
 		SECTION("Reset")
 		{
 			WriteLog.Reset();

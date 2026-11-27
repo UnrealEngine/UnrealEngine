@@ -139,21 +139,30 @@ void FTransaction::Undo()
 	// Prevent custom rollback functions from triggering the AutoRTFM sanitizer
 	AUTORTFM_SANITIZER_DISABLE_SCOPE();
 
-	for (auto Iter = WriteLog.rbegin(); Iter != WriteLog.rend(); ++Iter)
-	{
-		FWriteLogEntry Entry = *Iter;
-		// No write records should be within the transaction's stack range.
-		AUTORTFM_ENSURE(!IsOnStack(Entry.LogicalAddress));
+	// Walk the log newest-to-oldest so that, when an address was recorded more
+	// than once, the oldest saved value is restored last.
+	WriteLog.ForEachBackward(
+		/* Regular */ [this](std::byte* LogicalAddress, const std::byte* Data, size_t Size)
+		{
+			// No write records should be within the transaction's stack range.
+			AUTORTFM_ENSURE(!IsOnStack(LogicalAddress));
 
-		if ((Entry.Flags & EWriteFlags::CustomRollback) == EWriteFlags::CustomRollback)
+			// Constant copy sizes let the compiler inline common restores.
+			switch (Size)
+			{
+				case 1: memcpy(LogicalAddress, Data, 1); break;
+				case 2: memcpy(LogicalAddress, Data, 2); break;
+				case 4: memcpy(LogicalAddress, Data, 4); break;
+				case 8: memcpy(LogicalAddress, Data, 8); break;
+				case 16: memcpy(LogicalAddress, Data, 16); break;
+				default: memcpy(LogicalAddress, Data, Size); break;
+			}
+		},
+		/* CustomRollback */ [this](std::byte* LogicalAddress, std::byte* Data, size_t Size, EWriteFlags Flags)
 		{
-			GExternAPI.RollbackWrite(Entry.LogicalAddress, Entry.Data, Entry.Size, static_cast<autortfm_write_flags>(Entry.Flags));
-		}
-		else
-		{
-			memcpy(Entry.LogicalAddress, Entry.Data, Entry.Size);
-		}
-	}
+			AUTORTFM_ENSURE(!IsOnStack(LogicalAddress));
+			GExternAPI.RollbackWrite(LogicalAddress, Data, Size, static_cast<autortfm_write_flags>(Flags));
+		});
 
 	AUTORTFM_VERBOSE("Undone a transaction!");
 }
