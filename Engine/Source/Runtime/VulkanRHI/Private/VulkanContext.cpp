@@ -520,15 +520,24 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 		if (GRHISupportsDepthStencilResolve && (Samples > VK_SAMPLE_COUNT_1_BIT) && InRenderPassInfo.DepthStencilRenderTarget.ResolveTarget)
 		{
 			FVulkanTexture* ResolveTexture = ResourceCast(InRenderPassInfo.DepthStencilRenderTarget.ResolveTarget);
+			const VkImageLayout ResolveLayout = Device.SupportsParallelRendering() ? VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
 			if (FVulkanView* ResolveView = FVulkanFramebuffer::GetDepthStencilResolveTargetViewDesc(ResolveTexture, MipIndex))
 			{
-				DepthAttachmentInfo.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-				DepthAttachmentInfo.resolveImageLayout = CurrentDepthLayout;
-				DepthAttachmentInfo.imageView = ResolveView->GetTextureView().View;
-				StencilAttachmentInfo.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-				StencilAttachmentInfo.resolveImageLayout = CurrentStencilLayout;
-				StencilAttachmentInfo.imageView = ResolveView->GetTextureView().View;
+				// The resolve target is always in a writable layout, even when the multisampled target is bound read-only
+				const VkImageView ResolveImageView = ResolveView->GetTextureView().View;
+				if (RenderingInfo.pDepthAttachment)
+				{
+					DepthAttachmentInfo.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+					DepthAttachmentInfo.resolveImageLayout = ResolveLayout;
+					DepthAttachmentInfo.resolveImageView = ResolveImageView;
+				}
+				if (RenderingInfo.pStencilAttachment)
+				{
+					StencilAttachmentInfo.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+					StencilAttachmentInfo.resolveImageLayout = ResolveLayout;
+					StencilAttachmentInfo.resolveImageView = ResolveImageView;
+				}
 			}
 		}
 	}
@@ -572,7 +581,6 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 	RenderingInfo.viewMask = (0b1 << InRenderPassInfo.MultiViewCount) - 1;
 	RenderingInfo.layerCount = NumLayers;
 }
-
 
 void FVulkanCommandListContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName)
 {
