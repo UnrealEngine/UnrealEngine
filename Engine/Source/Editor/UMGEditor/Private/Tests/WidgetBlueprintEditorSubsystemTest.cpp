@@ -3027,6 +3027,78 @@ void FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithChild::Define()
 // CaptureWidgetThumbnail
 // ============================================================================
 
+namespace UE::UMGEditor::Tests::DesignerOutlinePrivate
+{
+	/** Creates a blueprint whose canvas panel root holds a full-size blue border, so designer outlines fall on its edges. */
+	inline UWidgetBlueprint* CreateBlueprint(const TCHAR* Prefix)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(Prefix);
+		UWidget* Root = Blueprint ? OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr) : nullptr;
+		UBorder* Border = Root ? Cast<UBorder>(OpTest::AddNamed(Blueprint, UBorder::StaticClass(), TEXT("Blue"), Root)) : nullptr;
+		UCanvasPanelSlot* BorderSlot = Border ? Cast<UCanvasPanelSlot>(Border->Slot) : nullptr;
+		if (!BorderSlot)
+		{
+			return nullptr;
+		}
+		Border->SetBrushColor(FLinearColor::Blue);
+		BorderSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		BorderSlot->SetOffsets(FMargin(0.f));
+		return Blueprint;
+	}
+
+	/** Opens the widget editor with dashed outlines on; closes it and restores the setting when it goes out of scope. */
+	struct FScopedEditorWithOutlines
+	{
+		UE_NONCOPYABLE(FScopedEditorWithOutlines)
+
+		explicit FScopedEditorWithOutlines(UWidgetBlueprint* InBlueprint)
+			: Blueprint(InBlueprint)
+			, bShowedOutlines(GetDefault<UWidgetDesignerSettings>()->bShowOutlines)
+		{
+			GetMutableDefault<UWidgetDesignerSettings>()->bShowOutlines = true;
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+		}
+
+		~FScopedEditorWithOutlines()
+		{
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Blueprint);
+			GetMutableDefault<UWidgetDesignerSettings>()->bShowOutlines = bShowedOutlines;
+		}
+
+		UWidgetBlueprint* Blueprint;
+		bool bShowedOutlines;
+	};
+
+	/** Pixel counts in an image of the CreateBlueprint widget. */
+	struct FPixelCounts
+	{
+		int32 Outline = 0;
+		int32 Blue = 0;
+	};
+
+	inline FPixelCounts CountPixels(const FImage& Image)
+	{
+		FImage Pixels;
+		Image.CopyTo(Pixels, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		FPixelCounts Counts;
+		for (const FColor& Pixel : Pixels.AsBGRA8())
+		{
+			// The dashed outline is light gray on a blue widget.
+			if (Pixel.R > 150 && Pixel.G > 150 && Pixel.B > 150)
+			{
+				++Counts.Outline;
+			}
+			else if (Pixel.B > 150 && Pixel.R < 80 && Pixel.G < 80)
+			{
+				++Counts.Blue;
+			}
+		}
+		return Counts;
+	}
+}
+
+namespace OutlineTest = UE::UMGEditor::Tests::DesignerOutlinePrivate;
+
 namespace UE::UMGEditor::Tests::ThumbnailPrivate
 {
 	/** Creates a fresh, uniquely named widget blueprint in the sandbox with a border root and a clean package. */
@@ -3086,6 +3158,63 @@ void FWidgetBlueprintEditorSubsystemSpec_Thumbnail::Define()
 		TestFalse(TEXT("Saved with the blueprint"), Thumbnail->HasAnyFlags(RF_Transient));
 		TestTrue(TEXT("Has source data to save"), Thumbnail->Source.IsValid());
 		TestTrue(TEXT("Dirties the package"), Blueprint->GetPackage()->IsDirty());
+	});
+
+	It("Captures the widget without the designer's dashed outlines while the widget editor is open", [this]()
+	{
+		if (GIsBuildMachine)
+		{
+			AddInfo(TEXT("Skipping: opening a Widget Blueprint editor requires an active editor UI."));
+			return;
+		}
+
+		UWidgetBlueprint* Blueprint = OutlineTest::CreateBlueprint(TEXT("ThumbOutline"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+		OutlineTest::FScopedEditorWithOutlines OpenEditor(Blueprint);
+		if (!TestNotNull(TEXT("Editor"), GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false)))
+		{
+			return;
+		}
+
+		UTexture2D* Thumbnail = UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(Blueprint);
+		FImage Image;
+		if (!TestNotNull(TEXT("Thumbnail"), Thumbnail) || !TestTrue(TEXT("Read the thumbnail pixels"), Thumbnail->Source.GetMipImage(Image, 0)))
+		{
+			return;
+		}
+		const OutlineTest::FPixelCounts Counts = OutlineTest::CountPixels(Image);
+		TestTrue(TEXT("Draws the widget"), Counts.Blue > 0);
+		TestEqual(TEXT("Outline pixels"), Counts.Outline, 0);
+	});
+
+	It("Runs PreConstruct only when the designer setting allows it", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(
+			TEXT("ThumbPreConstruct"), UBorder::StaticClass(), UUMGEditorTestWidgetCountingPreConstruct::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UWidgetDesignerSettings* DesignerSettings = GetMutableDefault<UWidgetDesignerSettings>();
+		const bool bExecutedPreConstruct = DesignerSettings->bExecutePreConstructEvent;
+		ON_SCOPE_EXIT
+		{
+			DesignerSettings->bExecutePreConstructEvent = bExecutedPreConstruct;
+		};
+
+		DesignerSettings->bExecutePreConstructEvent = true;
+		UUMGEditorTestWidgetCountingPreConstruct::PreConstructCount = 0;
+		TestNotNull(TEXT("Thumbnail with PreConstruct on"), UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(Blueprint));
+		TestTrue(TEXT("PreConstruct runs when the setting is on"), UUMGEditorTestWidgetCountingPreConstruct::PreConstructCount > 0);
+
+		DesignerSettings->bExecutePreConstructEvent = false;
+		UUMGEditorTestWidgetCountingPreConstruct::PreConstructCount = 0;
+		TestNotNull(TEXT("Thumbnail with PreConstruct off"), UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(Blueprint));
+		TestEqual(TEXT("PreConstruct calls when the setting is off"), UUMGEditorTestWidgetCountingPreConstruct::PreConstructCount, 0);
 	});
 
 	It("Uses the default designer preview size when no designer has stored one", [this]()
@@ -3554,6 +3683,37 @@ void FWidgetBlueprintEditorSubsystemSpec_PreviewExport::Define()
 
 		TestTrue(TEXT("Exported"), UWidgetBlueprintEditorSubsystem::Get()->ExportWidgetPreviewToPNG(Blueprint, Filename));
 		TestTrue(TEXT("File is a PNG"), PreviewExportTest::HasPngSignature(Filename));
+	});
+
+	It("Writes the widget without the designer's dashed outlines while the widget editor is open", [this]()
+	{
+		if (GIsBuildMachine)
+		{
+			AddInfo(TEXT("Skipping: opening a Widget Blueprint editor requires an active editor UI."));
+			return;
+		}
+
+		UWidgetBlueprint* Blueprint = OutlineTest::CreateBlueprint(TEXT("ExportOutline"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+		OutlineTest::FScopedEditorWithOutlines OpenEditor(Blueprint);
+		if (!TestNotNull(TEXT("Editor"), GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false)))
+		{
+			return;
+		}
+
+		const FString Filename = FPaths::Combine(PreviewExportTest::GetOutputDir(), TEXT("Outline.png"));
+		FImage Image;
+		if (!TestTrue(TEXT("Exported"), UWidgetBlueprintEditorSubsystem::Get()->ExportWidgetPreviewToPNG(Blueprint, Filename))
+			|| !TestTrue(TEXT("PNG decodes"), FImageUtils::LoadImage(*Filename, Image)))
+		{
+			return;
+		}
+		const OutlineTest::FPixelCounts Counts = OutlineTest::CountPixels(Image);
+		TestTrue(TEXT("Draws the widget"), Counts.Blue > 0);
+		TestEqual(TEXT("Outline pixels"), Counts.Outline, 0);
 	});
 
 	It("Raises no script error on a valid call", [this]()

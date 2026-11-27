@@ -127,6 +127,22 @@ namespace Private
 		return nullptr;
 	}
 
+	/** Design time instance for rendering to an image; an open designer's preview would add dashed outlines. */
+	UUserWidget* CreateUserWidgetForImage(UWidgetBlueprint* WidgetBlueprint)
+	{
+		// The setting that turns off PreConstruct in the designer also applies here, since unsafe PreConstruct code can crash at design time.
+		EWidgetDesignFlags DesignFlags = EWidgetDesignFlags::Designing;
+		if (GetDefault<UWidgetDesignerSettings>()->bExecutePreConstructEvent)
+		{
+			DesignFlags |= EWidgetDesignFlags::ExecutePreConstruct;
+		}
+
+		return FWidgetBlueprintEditorUtils::CreateUserWidgetFromBlueprint(
+			GEditor->GetEditorWorldContext().World(),
+			WidgetBlueprint,
+			FWidgetBlueprintEditorUtils::FCreateWidgetFromBlueprintParams{ DesignFlags });
+	}
+
 	/** Content that WidgetBlueprint and its ancestors below TreeOwner put into TreeOwner's UNamedSlots, keyed by slot name. */
 	TMap<FName, UWidget*> CollectInheritedNamedSlotContent(const UWidgetBlueprint* WidgetBlueprint, const UWidgetBlueprint* TreeOwner)
 	{
@@ -2767,19 +2783,10 @@ bool UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(UWidgetBlueprint*
 		return false;
 	}
 
-	// Without an open editor there is no designer preview, so render a design time instance like the Content Browser thumbnail renderer does.
-	FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
-	UUserWidget* EditorPreview = BlueprintEditor ? BlueprintEditor->GetPreview() : nullptr;
-	UUserWidget* PreviewWidget = EditorPreview ? EditorPreview : FWidgetBlueprintEditorUtils::CreateUserWidgetFromBlueprint(
-		GEditor->GetEditorWorldContext().World(),
-		WidgetBlueprint,
-		FWidgetBlueprintEditorUtils::FCreateWidgetFromBlueprintParams{ EWidgetDesignFlags::Designing | EWidgetDesignFlags::ExecutePreConstruct });
+	UUserWidget* PreviewWidget = Private::CreateUserWidgetForImage(WidgetBlueprint);
 	ON_SCOPE_EXIT
 	{
-		if (PreviewWidget != EditorPreview)
-		{
-			FWidgetBlueprintEditorUtils::DestroyUserWidget(PreviewWidget);
-		}
+		FWidgetBlueprintEditorUtils::DestroyUserWidget(PreviewWidget);
 	};
 
 	UTextureRenderTarget2D* RenderTarget2D = NewObject<UTextureRenderTarget2D>();
@@ -3141,19 +3148,10 @@ UTexture2D* UWidgetBlueprintEditorSubsystem::CaptureWidgetThumbnail(UWidgetBluep
 		return nullptr;
 	}
 
-	// Without an open editor there is no designer preview, so render a design time instance like the Content Browser thumbnail renderer does.
-	FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
-	UUserWidget* EditorPreview = BlueprintEditor ? BlueprintEditor->GetPreview() : nullptr;
-	UUserWidget* PreviewWidget = EditorPreview ? EditorPreview : FWidgetBlueprintEditorUtils::CreateUserWidgetFromBlueprint(
-		GEditor->GetEditorWorldContext().World(),
-		WidgetBlueprint,
-		FWidgetBlueprintEditorUtils::FCreateWidgetFromBlueprintParams{ EWidgetDesignFlags::Designing | EWidgetDesignFlags::ExecutePreConstruct });
+	UUserWidget* PreviewWidget = Private::CreateUserWidgetForImage(WidgetBlueprint);
 	ON_SCOPE_EXIT
 	{
-		if (PreviewWidget != EditorPreview)
-		{
-			FWidgetBlueprintEditorUtils::DestroyUserWidget(PreviewWidget);
-		}
+		FWidgetBlueprintEditorUtils::DestroyUserWidget(PreviewWidget);
 	};
 
 	UTextureRenderTarget2D* RenderTarget2D = NewObject<UTextureRenderTarget2D>();

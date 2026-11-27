@@ -709,9 +709,10 @@ public:
 	UE_API FUMGWidgetClassEntry GetWidgetClassInfo(TSubclassOf<UWidget> WidgetClass);
 
 	/**
-	 * Renders the designer preview and saves it as a PNG file (File > Export as PNG in the widget editor, without the save dialog).
-	 * The image size follows the blueprint's design size settings. Uses the open editor's preview, or a temporary design time
-	 * instance when the blueprint is not open. Needs rendering, so it fails in a commandlet or with -nullrhi.
+	 * Renders the widget and saves it as a PNG file (File > Export as PNG in the widget editor, without the save dialog).
+	 * The image size follows the blueprint's design size settings. Renders a temporary design time instance, so the image has no
+	 * designer outlines and is the same whether or not the blueprint is open. PreConstruct runs only when the designer's Execute
+	 * PreConstruct Event setting is on. Needs rendering, so it fails in a commandlet or with -nullrhi.
 	 * @param WidgetBlueprint The widget blueprint to render. Must be compiled.
 	 * @param Filename Absolute or project-relative path of the PNG file to write. Missing folders are created and an existing file is replaced.
 	 * @return true if the file was written.
@@ -732,10 +733,11 @@ public:
 	// ---- Thumbnail ----
 
 	/**
-	 * Renders the designer preview at 256x256 and sets it as the blueprint's Content Browser thumbnail, in a texture saved with the
-	 * asset, as one undoable step (Asset > Thumbnail > Capture and Set as Thumbnail in the widget editor). Uses the open editor's
-	 * preview, or a temporary design time instance when the blueprint is not open. Needs rendering, so it fails in a commandlet or
-	 * with -nullrhi.
+	 * Renders the widget at 256x256 and sets it as the blueprint's Content Browser thumbnail, in a texture saved with the asset, as
+	 * one undoable step (Asset > Thumbnail > Capture and Set as Thumbnail in the widget editor). Renders a temporary design time
+	 * instance, like the automatic Content Browser thumbnail, so the result has no designer outlines and is the same whether or not
+	 * the blueprint is open. PreConstruct runs only when the designer's Execute PreConstruct Event setting is on. Needs rendering, so
+	 * it fails in a commandlet or with -nullrhi.
 	 * @param WidgetBlueprint The widget blueprint to capture. Must be compiled.
 	 * @return The new thumbnail texture, or null on failure.
 	 */

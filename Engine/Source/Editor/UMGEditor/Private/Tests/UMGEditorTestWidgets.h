@@ -75,6 +75,23 @@ public:
 	TObjectPtr<UWidgetAnimation> IntroAnim = nullptr;
 };
 
+/** Test parent widget that counts PreConstruct calls on all its instances, including temporary ones. */
+UCLASS()
+class UUMGEditorTestWidgetCountingPreConstruct : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	static inline int32 PreConstructCount = 0;
+
+protected:
+	virtual void NativePreConstruct() override
+	{
+		Super::NativePreConstruct();
+		++PreConstructCount;
+	}
+};
+
 /**
  * Test-only panel subclass of UScrollBox with no Navigation* meta of its own. Used to verify that
  * GetContainerWidgetNavigationDoc walks the class chain so panel subclasses inherit their parent's docs
