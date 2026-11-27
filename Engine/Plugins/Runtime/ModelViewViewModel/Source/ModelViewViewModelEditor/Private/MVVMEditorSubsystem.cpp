@@ -482,6 +482,8 @@ void UMVVMEditorSubsystem::RemoveViewModel(UWidgetBlueprint* WidgetBlueprint, FN
 		{
 			if (ViewModelContext->bCanRemove)
 			{
+				const FScopedTransaction Transaction(LOCTEXT("RemoveViewModel", "Remove viewmodel"));
+				View->Modify();
 				View->RemoveViewModel(ViewModelContext->GetViewModelId());
 			}
 		}
@@ -539,11 +541,19 @@ bool UMVVMEditorSubsystem::RenameViewModel(UWidgetBlueprint* WidgetBlueprint, FN
 
 bool UMVVMEditorSubsystem::ReparentViewModel(UWidgetBlueprint* WidgetBlueprint, FName ViewModel, const UClass* ViewModelClass, FText& OutError)
 {
+	// Check before opening the transaction, so a refused call records nothing.
+	if (ViewModelClass == nullptr || !ViewModelClass->ImplementsInterface(UNotifyFieldValueChanged::StaticClass()))
+	{
+		OutError = LOCTEXT("ReparentViewModelInvalidClass", "The new viewmodel class must implement INotifyFieldValueChanged.");
+		return false;
+	}
+
 	if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
 	{
 		if (const FMVVMBlueprintViewModelContext* ViewModelContext = View->FindViewModel(ViewModel))
 		{
-			FScopedTransaction Transaction(LOCTEXT("ReparentViewmodel", "Reparent Viewmodel"));
+			const FScopedTransaction Transaction(LOCTEXT("ReparentViewmodel", "Reparent Viewmodel"));
+			View->Modify();
 			return View->ReparentViewModel(ViewModelContext->GetViewModelId(), ViewModelClass);
 		}
 	}
@@ -562,13 +572,25 @@ FMVVMBlueprintViewBinding& UMVVMEditorSubsystem::AddBinding(UWidgetBlueprint* Wi
 
 void UMVVMEditorSubsystem::RemoveBinding(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintViewBinding& Binding)
 {
-	if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
+	UMVVMBlueprintView* View = GetView(WidgetBlueprint);
+	if (View == nullptr)
 	{
-		FScopedTransaction Transaction(LOCTEXT("MVVMRemoveBinding", "MVVM Remove Binding"));
-		View->Modify();
-
-		View->RemoveBinding(&Binding);
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveBinding: The widget blueprint has no MVVM view."));
+		return;
 	}
+
+	// Python and Blueprint pass a copy of the binding, never the element stored in the view, so find it by id.
+	FMVVMBlueprintViewBinding* ViewBinding = View->GetBinding(Binding.BindingId);
+	if (ViewBinding == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveBinding: No binding with id '%s' in the view."), *Binding.BindingId.ToString()));
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("MVVMRemoveBinding", "MVVM Remove Binding"));
+	View->Modify();
+
+	View->RemoveBinding(ViewBinding);
 }
 
 UMVVMBlueprintViewEvent* UMVVMEditorSubsystem::AddEvent(UWidgetBlueprint* WidgetBlueprint)
