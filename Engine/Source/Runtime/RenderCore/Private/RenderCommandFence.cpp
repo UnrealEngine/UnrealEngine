@@ -47,6 +47,9 @@ static FAutoConsoleVariableRef CVarSkipGameThreadTaskPumpDuringPostLoad(
 	TEXT("Don't execute queued game-thread tasks while waiting on a render fence during PostLoad routing.")
 );
 
+/** True when the rendering thread polls its task queue instead of being woken by each task queued to it. */
+extern CORE_API bool GRenderThreadPollingOn;
+
 std::atomic<int> GTimeoutSuspendCount;
 
 void SuspendRenderThreadTimeout()
@@ -138,6 +141,13 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 
 	if (!Task.IsCompleted())
 	{
+		// A polling rendering thread only sees the commands queued so far at its next poll, and a timed wait can last much longer than its
+		// period on some systems. The game thread blocks until those commands have run, so wake the rendering thread now.
+		if (GRenderThreadPollingOn)
+		{
+			FTaskGraphInterface::Get().WakeNamedThread(ENamedThreads::GetRenderThread());
+		}
+
 		SCOPE_CYCLE_COUNTER(STAT_GameIdleTime);
 		{
 			static int32 NumRecursiveCalls = 0;
