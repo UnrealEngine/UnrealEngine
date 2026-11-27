@@ -26,6 +26,7 @@
 // TraceInsights
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 
+class FExtender;
 class FGraphTrack;
 class FMenuBuilder;
 class FToolBarBuilder;
@@ -44,6 +45,7 @@ namespace UE::Insights
 {
 	class FQuickFind;
 	class SQuickFind;
+	class FFilter;
 	class FFilterConfigurator;
 	enum class ETimingEventsColoringMode : uint32;
 	class SLogView;
@@ -413,7 +415,11 @@ public:
 
 	void UpdateScrollableTracksOrder();
 
-	void HandleTrackVisibilityChanged();
+	/**
+	 * Updates the view after the visibility of one or more tracks changed, and broadcasts OnTrackVisibilityChanged.
+	 * Call it after changing track visibility.
+	 */
+	virtual void HandleTrackVisibilityChanged();
 
 	void CreateVerseTimerNameModeMenu(FMenuBuilder& MenuBuilder);
 
@@ -442,7 +448,7 @@ public:
 	void ZoomOnTimeInterval(double IntervalStartTime, double IntervalDuration);
 	void BringIntoView(double StartTime, double EndTime);
 	void SelectTimeInterval(double IntervalStartTime, double IntervalDuration);
-	void SnapToFrameBound(double& IntervalStartTime, double& IntervalDuration);
+	void SnapToFrameBound(double& StartTime, double& EndTime) const;
 	void SelectToTimeMarker(double InTimeMarker);
 
 	//bool AreTimeMarkersVisible() { return MarkersTrack->IsVisible(); }
@@ -568,6 +574,61 @@ protected:
 	 */
 	void ShutdownSession();
 
+	/**
+	 * Returns true if the view, after a Reset, looks for the first event of its visible tracks and scrolls to it
+	 * when it starts late in the session. Called by Tick on each tick until that search ends; a false result or
+	 * auto-scroll ends it.
+	 */
+	virtual bool ShouldAutoNavigateToFirstData() const;
+
+	/** Adjusts a time interval that is about to become the selection, in place. Called by SelectTimeInterval. */
+	virtual void SnapTimeInterval(double& StartTime, double& EndTime) const;
+
+	/**
+	 * Gets the start time of the viewport for one auto-scroll update. DefaultStartTime puts the end of the session
+	 * at the right edge of the viewport plus the auto-scroll offset. Return it unchanged for no alignment, or a time
+	 * that aligns the viewport with a frame (see FSettings::AutoScrollFrameAlignment).
+	 */
+	virtual double AlignAutoScrollStartTime(double DefaultStartTime) const;
+
+	/**
+	 * Called when an event becomes the selected event, after its track has updated its stats and handled the
+	 * selection, and before the view broadcasts OnSelectedEventChanged. Not called when the selection is cleared.
+	 */
+	virtual void OnTimingEventSelected(const ITimingEvent& InEvent);
+
+	/**
+	 * Adds lines to the view's debug info box, after the view's first three lines and before its graph track line.
+	 * Add at most GetExtraDebugInfoLineCount() lines. Called by OnPaint while IsDebugInfoEnabled() is true.
+	 */
+	virtual void GetExtraDebugInfoLines(TArray<FString>& OutLines) const;
+
+	/** Gets the number of lines that GetExtraDebugInfoLines() can add; the debug box keeps room for them. */
+	virtual int32 GetExtraDebugInfoLineCount() const;
+
+	/**
+	 * Called after a left click in the view has selected the hovered track and event. InEvent is the event under the
+	 * mouse cursor, or null for a click on empty space. Called before the view clears the time selection on a
+	 * click on empty space.
+	 */
+	virtual void OnTimingEventClicked(const TSharedPtr<const ITimingEvent>& InEvent, const FPointerEvent& MouseEvent);
+
+	/**
+	 * Snaps the time of the time marker the user is dragging and returns the snapped time. Called by OnMouseMove
+	 * while scrubbing. ScaleX is the horizontal scale of the viewport, in pixels per second.
+	 */
+	virtual double SnapScrubbingTime(double Time, double ScaleX) const;
+
+	/** Adds sections to the View Mode menu, between its View Mode and Misc Settings sections. */
+	virtual void ExtendViewModeMenu(FMenuBuilder& MenuBuilder);
+
+	/**
+	 * Adds menu extensions for the view's context menu. Called each time the context menu opens, before it is
+	 * built. Anchor entries on the extension hooks of the view's own entries: "QuickFind", "GoToTime" and the
+	 * section "TimingViewMisc", whose After hook places entries after the view's last entry.
+	 */
+	virtual void ExtendContextMenu(TSharedRef<FExtender> Extender);
+
 	TSharedRef<SWidget> MakeAutoScrollOptionsMenu();
 
 	TSharedRef<SWidget> MakeAllTracksMenu();
@@ -597,6 +658,9 @@ protected:
 
 	void ShowContextMenu(const FPointerEvent& MouseEvent);
 	void CreateTrackLocationMenu(FMenuBuilder& MenuBuilder, TSharedRef<FBaseTimingTrack> Track);
+	void AddGoToFrameMenuEntry(FMenuBuilder& MenuBuilder);
+	void AddScrollLogViewMenuEntry(FMenuBuilder& MenuBuilder);
+	void AddTrimAndSaveAsMenuEntry(FMenuBuilder& MenuBuilder);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Auto-Scroll
@@ -688,10 +752,23 @@ protected:
 	void PopulateRegionNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 	void PopulateRegionCategorySuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 
+	/**
+	 * Adds filters to the Quick Find filter list, after the view's start time, end time, duration and track filters
+	 * and before the filters of the extenders. Called once, when Quick Find opens for the first time.
+	 */
+	virtual void ExtendQuickFindFilters(FFilterConfigurator& InOutFilterConfigurator);
+
+	/**
+	 * Called by Find Previous, Next, Max and Min when no event is selected, for each node of the filter being searched
+	 * that has a selected filter, depth first; the first non-null result is the track searched first. Null means not
+	 * handled.
+	 */
+	virtual TSharedPtr<const FBaseTimingTrack> GetPriorityTrackForFilter(const FFilter& Filter) const;
+
 	typedef TFunctionRef<void(TSharedPtr<const FBaseTimingTrack> Track)> EnumerateFilteredTracksCallback;
 	void EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfigurator> FilterConfigurator, TSharedPtr<const FBaseTimingTrack> PriorityTrack, EnumerateFilteredTracksCallback Callback);
 
-	ETraceFrameType GetFrameTypeToSnapTo();
+	ETraceFrameType GetFrameTypeToSnapTo() const;
 
 	/** The FilterConfigurator needs to be updated so that custom filters work correctly when analysis is still running
 	  * and the timer list can change.

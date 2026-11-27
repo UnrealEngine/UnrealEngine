@@ -158,6 +158,7 @@ void FInsightsStyle::FStyle::Initialize()
 
 	Set("Icons.ThreadsView", new IMAGE_BRUSH_SVG("Threads", Icon16x16));
 	Set("Icons.ThreadsView.ToolBar", new IMAGE_BRUSH_SVG("Threads_20", Icon20x20));
+	Set("Icons.TimersView.ToolBar", new IMAGE_BRUSH_SVG("Timer_20", Icon20x20));
 
 	Set("Icons.CountersView", new IMAGE_BRUSH_SVG("Counter", Icon16x16));
 	Set("Icons.CountersView.ToolBar", new IMAGE_BRUSH_SVG("Counter_20", Icon20x20));

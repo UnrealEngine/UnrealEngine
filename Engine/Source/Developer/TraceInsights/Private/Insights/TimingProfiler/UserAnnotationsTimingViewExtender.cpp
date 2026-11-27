@@ -908,10 +908,10 @@ void FUserAnnotationsTimingViewExtender::ExtendOtherTracksFilterMenu(
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 double FUserAnnotationsTimingViewExtender::Snap(
-	UE::Insights::Timing::ITimingViewSession& InSession,
+	const UE::Insights::Timing::ITimingViewSession& InSession,
 	double Time, double SnapTolerance) const
 {
-	const FPerSessionData* Data = PerSessionDataMap.Find(&InSession);
+	const FPerSessionData* Data = PerSessionDataMap.Find(const_cast<UE::Insights::Timing::ITimingViewSession*>(&InSession));
 	if (Data && Data->Track.IsValid() && Data->Track->IsVisible())
 	{
 		return Data->Track->Snap(Time, SnapTolerance);

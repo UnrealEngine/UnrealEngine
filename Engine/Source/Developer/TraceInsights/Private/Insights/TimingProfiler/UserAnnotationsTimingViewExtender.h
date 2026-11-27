@@ -118,7 +118,7 @@ public:
 	static FAnnotationContext BuildEventContext(STimingView& TimingView, const ITimingEvent& Event);
 
 	/** Snap a time value to the nearest visible user annotation for the given session. */
-	double Snap(UE::Insights::Timing::ITimingViewSession& InSession, double Time, double SnapTolerance) const;
+	double Snap(const UE::Insights::Timing::ITimingViewSession& InSession, double Time, double SnapTolerance) const;
 
 	/** Toggle visibility of all annotations in the current session store. */
 	void ToggleAllAnnotationVisibility();

@@ -150,7 +150,6 @@ void FInsightsCoreStyle::FStyle::Initialize()
 	// Timing View resources
 
 	Set("Icons.TimersView", new IMAGE_BRUSH_SVG("Timer", Icon16x16));
-	Set("Icons.TimersView.ToolBar", new IMAGE_BRUSH_SVG("Timer_20", Icon20x20));
 
 	Set("Icons.AllTracksMenu.ToolBar", new IMAGE_BRUSH_SVG("AllTracks_20", Icon20x20));
 	Set("Icons.CpuGpuTracksMenu.ToolBar", new IMAGE_BRUSH_SVG("CpuGpuTracks_20", Icon20x20));

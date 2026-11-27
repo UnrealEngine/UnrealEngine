@@ -13,6 +13,7 @@
 #include "Framework/Commands/Commands.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/MultiBox/MultiBoxExtender.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformTime.h"
 #include "Layout/WidgetPath.h"
@@ -839,7 +840,6 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 				Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HClippedSessionTimeChanged);
 			}
 
-			//UE_LOGF(LogTimingProfiler, Log, "Session Duration: %g", DT);
 			Viewport.SetMaxValidTime(SessionTime);
 			UpdateHorizontalScrollBar();
 		}
@@ -865,7 +865,7 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 
 	if (bAutoNavToFirstData)
 	{
-		if (!IsInTimingProfiler() || bAutoScroll)
+		if (!ShouldAutoNavigateToFirstData() || bAutoScroll)
 		{
 			bAutoNavToFirstData = false;
 		}
@@ -1851,7 +1851,7 @@ int32 STimingView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 		const float DbgDY = MaxFontCharHeight;
 
 		const float DbgW = 320.0f;
-		const float DbgH = DbgDY * 9.0f + 3.0f;
+		const float DbgH = DbgDY * static_cast<float>(8 + GetExtraDebugInfoLineCount()) + 3.0f;
 		const float DbgX = ViewWidth - DbgW - 20.0f;
 		float DbgY = Viewport.GetPosY() + Viewport.GetTopOffset() + 10.0f;
 
@@ -1936,21 +1936,13 @@ int32 STimingView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 		DbgY += DbgDY;
 
 		//////////////////////////////////////////////////
-		// Display time markers stats.
+		// Display extra debug info.
 
-		if (MarkersTrack->IsVisible())
+		TArray<FString> ExtraLines;
+		GetExtraDebugInfoLines(ExtraLines);
+		for (const FString& Line : ExtraLines)
 		{
-			DrawContext.DrawText
-			(
-				DbgX, DbgY,
-				FString::Format(TEXT("{0} logs : {1} boxes, {2} texts"),
-				{
-					FText::AsNumber(MarkersTrack->GetNumLogMessages()).ToString(),
-					FText::AsNumber(MarkersTrack->GetNumBoxes()).ToString(),
-					FText::AsNumber(MarkersTrack->GetNumTexts()).ToString(),
-				}),
-				SummaryFont, DbgTextColor
-			);
+			DrawContext.DrawText(DbgX, DbgY, Line, SummaryFont, DbgTextColor);
 			DbgY += DbgDY;
 		}
 
@@ -2038,6 +2030,29 @@ int32 STimingView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 	TotalDrawDurationHistory.AddValue(Stopwatch.AccumulatedTime);
 
 	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled && IsEnabled());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::GetExtraDebugInfoLines(TArray<FString>& OutLines) const
+{
+	// Display time markers stats.
+	if (MarkersTrack->IsVisible())
+	{
+		OutLines.Add(FString::Format(TEXT("{0} logs : {1} boxes, {2} texts"),
+		{
+			FText::AsNumber(MarkersTrack->GetNumLogMessages()).ToString(),
+			FText::AsNumber(MarkersTrack->GetNumBoxes()).ToString(),
+			FText::AsNumber(MarkersTrack->GetNumTexts()).ToString(),
+		}));
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+int32 STimingView::GetExtraDebugInfoLineCount() const
+{
+	return 1;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2463,10 +2478,7 @@ FReply STimingView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerE
 				SelectHoveredTimingTrack();
 				SelectHoveredTimingEvent();
 
-				if (MouseEvent.GetModifierKeys().IsShiftDown())
-				{
-					ToggleGraphSeries(HoveredEvent);
-				}
+				OnTimingEventClicked(HoveredEvent, MouseEvent);
 
 				// When clicking on an empty space...
 				if (!SelectedEvent.IsValid())
@@ -2523,6 +2535,16 @@ FReply STimingView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerE
 	}
 
 	return Reply;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::OnTimingEventClicked(const TSharedPtr<const ITimingEvent>& InEvent, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetModifierKeys().IsShiftDown())
+	{
+		ToggleGraphSeries(InEvent);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2714,23 +2736,7 @@ FReply STimingView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 				bIsDragging = true;
 				double Time = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
 
-				// Snap to markers.
-				const bool bSnapTimeMarkers = MarkersTrack->IsVisible();
-				if (bSnapTimeMarkers)
-				{
-					const double SnapTolerance = 5.0 / Viewport.GetScaleX(); // +/- 5 pixels
-					Time = MarkersTrack->Snap(Time, SnapTolerance);
-				}
-
-				// Snap to user annotations.
-				{
-					FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
-					if (AnnotationExt)
-					{
-						const double SnapTolerance = 5.0 / Viewport.GetScaleX();
-						Time = AnnotationExt->Snap(*this, Time, SnapTolerance);
-					}
-				}
+				Time = SnapScrubbingTime(Time, Viewport.GetScaleX());
 
 				TSharedRef<FTimeMarker> ScrubbingTimeMarker = TimeRulerTrack->GetScrubbingTimeMarker();
 				ScrubbingTimeMarker->SetTime(Time);
@@ -2746,6 +2752,31 @@ FReply STimingView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 	}
 
 	return Reply;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+double STimingView::SnapScrubbingTime(double Time, double ScaleX) const
+{
+	const double SnapTolerance = 5.0 / ScaleX; // +/- 5 pixels
+
+	// Snap to markers.
+	const bool bSnapTimeMarkers = MarkersTrack->IsVisible();
+	if (bSnapTimeMarkers)
+	{
+		Time = MarkersTrack->Snap(Time, SnapTolerance);
+	}
+
+	// Snap to user annotations.
+	{
+		FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+		if (AnnotationExt)
+		{
+			Time = AnnotationExt->Snap(*this, Time, SnapTolerance);
+		}
+	}
+
+	return Time;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3021,6 +3052,35 @@ FReply STimingView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 			return FReply::Handled();
 		}
 	}
+	else if (InKeyEvent.GetKey() == EKeys::One)
+	{
+		LoadingSharedState->SetColorSchema(0);
+		Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
+		return FReply::Handled();
+	}
+	else if (InKeyEvent.GetKey() == EKeys::Two)
+	{
+		LoadingSharedState->SetColorSchema(1);
+		Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
+		return FReply::Handled();
+	}
+	else if (InKeyEvent.GetKey() == EKeys::Three)
+	{
+		LoadingSharedState->SetColorSchema(2);
+		Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
+		return FReply::Handled();
+	}
+	else if (InKeyEvent.GetKey() == EKeys::Four)
+	{
+		LoadingSharedState->SetColorSchema(3);
+		Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
+		return FReply::Handled();
+	}
+	else if (InKeyEvent.GetKey() == EKeys::X)
+	{
+		ChooseNextEventDepthLimitMax();
+		return FReply::Handled();
+	}
 	else if (InKeyEvent.GetKey() == EKeys::F)
 	{
 		if (!InKeyEvent.GetModifierKeys().IsControlDown() && !InKeyEvent.GetModifierKeys().IsShiftDown())
@@ -3157,35 +3217,6 @@ FReply STimingView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 			return FReply::Handled();
 		}
 	}
-	else if (InKeyEvent.GetKey() == EKeys::One)
-	{
-		LoadingSharedState->SetColorSchema(0);
-		Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
-		return FReply::Handled();
-	}
-	else if (InKeyEvent.GetKey() == EKeys::Two)
-	{
-		LoadingSharedState->SetColorSchema(1);
-		Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
-		return FReply::Handled();
-	}
-	else if (InKeyEvent.GetKey() == EKeys::Three)
-	{
-		LoadingSharedState->SetColorSchema(2);
-		Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
-		return FReply::Handled();
-	}
-	else if (InKeyEvent.GetKey() == EKeys::Four)
-	{
-		LoadingSharedState->SetColorSchema(3);
-		Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
-		return FReply::Handled();
-	}
-	else if (InKeyEvent.GetKey() == EKeys::X)
-	{
-		ChooseNextEventDepthLimitMax();
-		return FReply::Handled();
-	}
 
 	if (CommandList->ProcessCommandBindings(InKeyEvent))
 	{
@@ -3213,12 +3244,13 @@ FReply STimingView::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 
 void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 {
-	using namespace UE::Insights::TimingProfiler;
 	const FBaseTimingViewCommands& BaseCommands = FBaseTimingViewCommands::Get();
-	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
+
+	TSharedRef<FExtender> MenuExtender = MakeShared<FExtender>();
+	ExtendContextMenu(MenuExtender);
 
 	const bool bShouldCloseWindowAfterMenuSelection = true;
-	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList, MenuExtender);
 
 	bool bHasAnyActions = false;
 
@@ -3233,7 +3265,7 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 		bHasAnyActions = true;
 	}
 
-	MenuBuilder.BeginSection(TEXT("Misc"));
+	MenuBuilder.BeginSection(TEXT("TimingViewMisc"));
 	{
 		MenuBuilder.AddMenuEntry(BaseCommands.QuickFind,
 			FName("QuickFind"),
@@ -3241,41 +3273,11 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			TAttribute<FText>(),
 			FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.Find"));
 
-		MenuBuilder.AddMenuEntry(Commands.GoToFrame,
-			FName("GoToFrame"),
-			TAttribute<FText>(),
-			TAttribute<FText>(),
-			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.FramesTrack"));
-
 		MenuBuilder.AddMenuEntry(BaseCommands.GoToTime,
 			FName("GoToTime"),
 			TAttribute<FText>(),
 			TAttribute<FText>(),
 			FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.TimersView"));
-
-		TSharedPtr<SLogView> LogView = GetLogView();
-		const double MousePosTime = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
-		const FText MousePosTimeText = FText::FromString(FormatTimeAuto(MousePosTime, 2));
-		const FText Label = FText::Format(LOCTEXT("ContextMenu_ScrollLogView_Fmt", "Scroll Log View (\u2192 {0})"), MousePosTimeText);
-		MenuBuilder.AddMenuEntry(
-			Label,
-			FText::Format(LOCTEXT("ContextMenu_ScrollLogView_Desc_Fmt", "Scrolls the Log View at the message with the closest timestamp to the time of the current mouse position ({0})."), MousePosTimeText),
-			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LogView"),
-			FUIAction(
-				FExecuteAction::CreateLambda([LogView, MousePosTime]()
-				{
-					if (LogView.IsValid())
-					{
-						LogView->SelectLogMessageByClosestTime(MousePosTime);
-					}
-				}),
-				FCanExecuteAction::CreateLambda([LogView]() -> bool
-				{
-					return LogView.IsValid();
-				})),
-			NAME_None,
-			EUserInterfaceActionType::Button
-		);
 
 		if (HoveredEvent)
 		{
@@ -3306,12 +3308,6 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 				EUserInterfaceActionType::Button
 			);
 		}
-
-		MenuBuilder.AddMenuEntry(Commands.TrimAndSaveAs,
-			FName("TrimAndSaveAs"),
-			TAttribute<FText>(),
-			TAttribute<FText>(),
-			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Save"));
 
 		bHasAnyActions = true;
 	}
@@ -3346,6 +3342,70 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 	FWidgetPath EventPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 	const FVector2f ScreenSpacePosition = MouseEvent.GetScreenSpacePosition();
 	FSlateApplication::Get().PushMenu(SharedThis(this), EventPath, MenuWidget, ScreenSpacePosition, FPopupTransitionEffect::ContextMenu);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ExtendContextMenu(TSharedRef<FExtender> Extender)
+{
+	Extender->AddMenuExtension("GoToTime", EExtensionHook::Before, nullptr, FMenuExtensionDelegate::CreateSP(this, &STimingView::AddGoToFrameMenuEntry));
+	Extender->AddMenuExtension("GoToTime", EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateSP(this, &STimingView::AddScrollLogViewMenuEntry));
+	Extender->AddMenuExtension("TimingViewMisc", EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateSP(this, &STimingView::AddTrimAndSaveAsMenuEntry));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::AddGoToFrameMenuEntry(FMenuBuilder& MenuBuilder)
+{
+	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
+
+	MenuBuilder.AddMenuEntry(Commands.GoToFrame,
+		FName("GoToFrame"),
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.FramesTrack"));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::AddScrollLogViewMenuEntry(FMenuBuilder& MenuBuilder)
+{
+	TSharedPtr<SLogView> LogView = GetLogView();
+	const double MousePosTime = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
+	const FText MousePosTimeText = FText::FromString(FormatTimeAuto(MousePosTime, 2));
+	const FText Label = FText::Format(LOCTEXT("ContextMenu_ScrollLogView_Fmt", "Scroll Log View (\u2192 {0})"), MousePosTimeText);
+	MenuBuilder.AddMenuEntry(
+		Label,
+		FText::Format(LOCTEXT("ContextMenu_ScrollLogView_Desc_Fmt", "Scrolls the Log View at the message with the closest timestamp to the time of the current mouse position ({0})."), MousePosTimeText),
+		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LogView"),
+		FUIAction(
+			FExecuteAction::CreateLambda([LogView, MousePosTime]()
+			{
+				if (LogView.IsValid())
+				{
+					LogView->SelectLogMessageByClosestTime(MousePosTime);
+				}
+			}),
+			FCanExecuteAction::CreateLambda([LogView]() -> bool
+			{
+				return LogView.IsValid();
+			})),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::AddTrimAndSaveAsMenuEntry(FMenuBuilder& MenuBuilder)
+{
+	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
+
+	MenuBuilder.AddMenuEntry(Commands.TrimAndSaveAs,
+		FName("TrimAndSaveAs"),
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Save"));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3716,48 +3776,64 @@ void STimingView::ApplyAutoScroll()
 	// By default, align the current session time with the right side of the viewport + offset.
 	double MinStartTime = Viewport.GetMaxValidTime() - ViewportDuration + AutoScrollViewportOffsetTime;
 
-	if (AutoScrollFrameAlignment >= 0)
+	MinStartTime = AlignAutoScrollStartTime(MinStartTime);
+
+	ScrollAtTime(MinStartTime);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+double STimingView::AlignAutoScrollStartTime(double DefaultStartTime) const
+{
+	if (AutoScrollFrameAlignment < 0)
 	{
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid())
+		return DefaultStartTime;
+	}
+
+	double MinStartTime = DefaultStartTime;
+
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (Session.IsValid())
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*Session.Get());
+
+		const ETraceFrameType FrameTpe = static_cast<ETraceFrameType>(AutoScrollFrameAlignment);
+		const uint64 FrameCount = FramesProvider.GetFrameCount(FrameTpe);
+
+		if (FrameCount > 0)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-			const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*Session.Get());
+			const double ViewportDuration = Viewport.GetEndTime() - Viewport.GetStartTime(); // width of the viewport in [seconds]
+			const double AutoScrollViewportOffsetTime = ViewportDuration * AutoScrollViewportOffsetPercent;
 
-			const ETraceFrameType FrameTpe = static_cast<ETraceFrameType>(AutoScrollFrameAlignment);
-			const uint64 FrameCount = FramesProvider.GetFrameCount(FrameTpe);
-
-			if (FrameCount > 0)
+			// Search the last frame with EndTime <= SessionTime.
+			uint64 FrameIndex = FrameCount;
+			while (FrameIndex > 0)
 			{
-				// Search the last frame with EndTime <= SessionTime.
-				uint64 FrameIndex = FrameCount;
-				while (FrameIndex > 0)
+				const TraceServices::FFrame* FramePtr = FramesProvider.GetFrame(FrameTpe, --FrameIndex);
+				if (FramePtr && FramePtr->EndTime <= Viewport.GetMaxValidTime())
 				{
-					const TraceServices::FFrame* FramePtr = FramesProvider.GetFrame(FrameTpe, --FrameIndex);
-					if (FramePtr && FramePtr->EndTime <= Viewport.GetMaxValidTime())
-					{
-						// Align the start time of the frame with the right side of the viewport.
-						MinStartTime = FramePtr->EndTime - ViewportDuration + AutoScrollViewportOffsetTime;
-						break;
-					}
+					// Align the start time of the frame with the right side of the viewport.
+					MinStartTime = FramePtr->EndTime - ViewportDuration + AutoScrollViewportOffsetTime;
+					break;
 				}
+			}
 
-				// Get the frame at the center of the viewport.
-				TraceServices::FFrame Frame;
-				const double ViewportCenter = MinStartTime + ViewportDuration / 2;
-				if (FramesProvider.GetFrameFromTime(FrameTpe, ViewportCenter, Frame))
+			// Get the frame at the center of the viewport.
+			TraceServices::FFrame Frame;
+			const double ViewportCenter = MinStartTime + ViewportDuration / 2;
+			if (FramesProvider.GetFrameFromTime(FrameTpe, ViewportCenter, Frame))
+			{
+				if (Frame.EndTime > ViewportCenter)
 				{
-					if (Frame.EndTime > ViewportCenter)
-					{
-						// Align the start time of the frame with the center of the viewport.
-						MinStartTime = Frame.StartTime - ViewportDuration / 2;
-					}
+					// Align the start time of the frame with the center of the viewport.
+					MinStartTime = Frame.StartTime - ViewportDuration / 2;
 				}
 			}
 		}
 	}
 
-	ScrollAtTime(MinStartTime);
+	return MinStartTime;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4023,10 +4099,7 @@ void STimingView::SelectTimeInterval(double IntervalStartTime, double IntervalDu
 	SelectionStartTime = IntervalStartTime;
 	SelectionEndTime = IntervalStartTime + IntervalDuration;
 
-	if (GetFrameTypeToSnapTo() != ETraceFrameType::TraceFrameType_Count && IsInTimingProfiler())
-	{
-		SnapToFrameBound(SelectionStartTime, SelectionEndTime);
-	}
+	SnapTimeInterval(SelectionStartTime, SelectionEndTime);
 
 	LastSelectionType = ESelectionType::TimeRange;
 	RaiseSelectionChanged();
@@ -4034,7 +4107,17 @@ void STimingView::SelectTimeInterval(double IntervalStartTime, double IntervalDu
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingView::SnapToFrameBound(double& StartTime, double& EndTime)
+void STimingView::SnapTimeInterval(double& StartTime, double& EndTime) const
+{
+	if (GetFrameTypeToSnapTo() != ETraceFrameType::TraceFrameType_Count && IsInTimingProfiler())
+	{
+		SnapToFrameBound(StartTime, EndTime);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::SnapToFrameBound(double& StartTime, double& EndTime) const
 {
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 
@@ -4410,30 +4493,37 @@ void STimingView::OnSelectedTimingEventChanged()
 		SelectedEvent->GetTrack()->UpdateEventStats(const_cast<ITimingEvent&>(*SelectedEvent));
 		SelectedEvent->GetTrack()->OnEventSelected(*SelectedEvent);
 
-		// Analytics is recorded only in simplified (UEFN) mode; check the mode up front to avoid the timer lookup otherwise.
-		if (bIsSimplifiedMode && SelectedEvent->Is<FThreadTrackEvent>())
-		{
-			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-			const TraceServices::ITimingProfilerProvider* TimingProfilerProvider =
-				Session.IsValid() ? TraceServices::ReadTimingProfilerProvider(*Session.Get()) : nullptr;
-			if (TimingProfilerProvider)
-			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-				const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
-				const FThreadTrackEvent& ThreadTrackEvent = SelectedEvent->As<FThreadTrackEvent>();
-				const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(ThreadTrackEvent.GetTimerIndex());
-				if (Timer)
-				{
-					FInsightsAnalytics::FireEvent_TimingProfilerTimerSelected(
-						TEXTVIEW("TimingView"),
-						Timer->Name != nullptr ? Timer->Name : TEXT(""),
-						SelectedEvent->GetDuration());
-				}
-			}
-		}
+		OnTimingEventSelected(*SelectedEvent);
 	}
 
 	OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::OnTimingEventSelected(const ITimingEvent& InEvent)
+{
+	// Analytics is recorded only in simplified (UEFN) mode; check the mode up front to avoid the timer lookup otherwise.
+	if (bIsSimplifiedMode && InEvent.Is<FThreadTrackEvent>())
+	{
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider =
+			Session.IsValid() ? TraceServices::ReadTimingProfilerProvider(*Session.Get()) : nullptr;
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+			const FThreadTrackEvent& ThreadTrackEvent = InEvent.As<FThreadTrackEvent>();
+			const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(ThreadTrackEvent.GetTimerIndex());
+			if (Timer)
+			{
+				FInsightsAnalytics::FireEvent_TimingProfilerTimerSelected(
+					TEXTVIEW("TimingView"),
+					Timer->Name != nullptr ? Timer->Name : TEXT(""),
+					InEvent.GetDuration());
+			}
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5164,9 +5254,7 @@ TSharedRef<SWidget> STimingView::MakeViewModeMenu()
 	}
 	MenuBuilder.EndSection();
 
-	CreateDepthLimitMenu(MenuBuilder);
-
-	CreateCpuThreadTrackColoringModeMenu(MenuBuilder);
+	ExtendViewModeMenu(MenuBuilder);
 
 	MenuBuilder.BeginSection("Misc", LOCTEXT("ContextMenu_Section_Misc", "Misc Settings"));
 	{
@@ -5176,6 +5264,15 @@ TSharedRef<SWidget> STimingView::MakeViewModeMenu()
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ExtendViewModeMenu(FMenuBuilder& MenuBuilder)
+{
+	CreateDepthLimitMenu(MenuBuilder);
+
+	CreateCpuThreadTrackColoringModeMenu(MenuBuilder);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5580,42 +5677,7 @@ void STimingView::QuickFind_Execute()
 		});
 		NewFilterConfigurator->Add(TrackFilter);
 
-		NewFilterConfigurator->Add(MakeShared<FFilter>(
-			static_cast<int32>(EFilterField::TimerId),
-			LOCTEXT("TimerId", "Timer Id"),
-			LOCTEXT("TimerId", "Timer Id"),
-			EFilterDataType::Int64,
-			nullptr,
-			FFilterService::Get()->GetIntegerOperators()));
-
-		NewFilterConfigurator->Add(MakeShared<FTimerNameFilter>());
-		NewFilterConfigurator->Add(MakeShared<FMetadataFilter>());
-
-		TSharedRef<FFilterWithSuggestions> RegionNameFilter = MakeShared<FFilterWithSuggestions>(
-			static_cast<int32>(EFilterField::RegionName),
-			LOCTEXT("RegionName", "Region Name"),
-			LOCTEXT("RegionName", "Region Name"),
-			EFilterDataType::String,
-			nullptr,
-			FFilterService::Get()->GetStringOperators());
-		RegionNameFilter->SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
-		{
-			this->PopulateRegionNameSuggestionList(Text, OutSuggestions);
-		});
-		NewFilterConfigurator->Add(RegionNameFilter);
-
-		TSharedRef<FFilterWithSuggestions> RegionCategoryFilter = MakeShared<FFilterWithSuggestions>(
-			static_cast<int32>(EFilterField::RegionCategory),
-			LOCTEXT("RegionCategory", "Region Category"),
-			LOCTEXT("RegionCategory", "Region Category"),
-			EFilterDataType::String,
-			nullptr,
-			FFilterService::Get()->GetStringOperators());
-		RegionCategoryFilter->SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
-		{
-			this->PopulateRegionCategorySuggestionList(Text, OutSuggestions);
-		});
-		NewFilterConfigurator->Add(RegionCategoryFilter);
+		ExtendQuickFindFilters(*NewFilterConfigurator);
 
 		for (Timing::ITimingViewExtender* Extender : GetExtenders())
 		{
@@ -5643,6 +5705,48 @@ void STimingView::QuickFind_Execute()
 	{
 		FGlobalTabmanager::Get()->TryInvokeTab(QuickFindTabId);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ExtendQuickFindFilters(FFilterConfigurator& InOutFilterConfigurator)
+{
+	InOutFilterConfigurator.Add(MakeShared<FFilter>(
+		static_cast<int32>(EFilterField::TimerId),
+		LOCTEXT("TimerId", "Timer Id"),
+		LOCTEXT("TimerId", "Timer Id"),
+		EFilterDataType::Int64,
+		nullptr,
+		FFilterService::Get()->GetIntegerOperators()));
+
+	InOutFilterConfigurator.Add(MakeShared<FTimerNameFilter>());
+	InOutFilterConfigurator.Add(MakeShared<FMetadataFilter>());
+
+	TSharedRef<FFilterWithSuggestions> RegionNameFilter = MakeShared<FFilterWithSuggestions>(
+		static_cast<int32>(EFilterField::RegionName),
+		LOCTEXT("RegionName", "Region Name"),
+		LOCTEXT("RegionName", "Region Name"),
+		EFilterDataType::String,
+		nullptr,
+		FFilterService::Get()->GetStringOperators());
+	RegionNameFilter->SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
+	{
+		this->PopulateRegionNameSuggestionList(Text, OutSuggestions);
+	});
+	InOutFilterConfigurator.Add(RegionNameFilter);
+
+	TSharedRef<FFilterWithSuggestions> RegionCategoryFilter = MakeShared<FFilterWithSuggestions>(
+		static_cast<int32>(EFilterField::RegionCategory),
+		LOCTEXT("RegionCategory", "Region Category"),
+		LOCTEXT("RegionCategory", "Region Category"),
+		EFilterDataType::String,
+		nullptr,
+		FFilterService::Get()->GetStringOperators());
+	RegionCategoryFilter->SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
+	{
+		this->PopulateRegionCategorySuggestionList(Text, OutSuggestions);
+	});
+	InOutFilterConfigurator.Add(RegionCategoryFilter);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -6335,18 +6439,9 @@ TSharedPtr<const FBaseTimingTrack> STimingView::FindPriorityTrack(FFilterConfigu
 		TSharedPtr<FFilter> Filter = ChildNode.GetSelectedFilter();
 		if (Filter.IsValid())
 		{
-			if (Filter->GetKey() == static_cast<int32>(EFilterField::RegionName) ||
-				Filter->GetKey() == static_cast<int32>(EFilterField::RegionCategory))
+			if (TSharedPtr<const FBaseTimingTrack> Track = GetPriorityTrackForFilter(*Filter))
 			{
-				for (auto& Entry : AllTracks)
-				{
-					if (Entry.Value->IsVisible() &&
-						Entry.Value->Is<FTimingRegionsTrack>())
-					{
-						return Entry.Value;
-					}
-				}
-				return nullptr;
+				return Track;
 			}
 		}
 
@@ -6354,6 +6449,25 @@ TSharedPtr<const FBaseTimingTrack> STimingView::FindPriorityTrack(FFilterConfigu
 		if (Result.IsValid())
 		{
 			return Result;
+		}
+	}
+	return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<const FBaseTimingTrack> STimingView::GetPriorityTrackForFilter(const FFilter& Filter) const
+{
+	if (Filter.GetKey() == static_cast<int32>(EFilterField::RegionName) ||
+		Filter.GetKey() == static_cast<int32>(EFilterField::RegionCategory))
+	{
+		for (auto& Entry : AllTracks)
+		{
+			if (Entry.Value->IsVisible() &&
+				Entry.Value->Is<FTimingRegionsTrack>())
+			{
+				return Entry.Value;
+			}
 		}
 	}
 	return nullptr;
@@ -6532,7 +6646,7 @@ void STimingView::EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfig
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ETraceFrameType STimingView::GetFrameTypeToSnapTo()
+ETraceFrameType STimingView::GetFrameTypeToSnapTo() const
 {
 	if (IsInTimingProfiler())
 	{
@@ -6671,6 +6785,13 @@ void STimingView::UpdateFilters()
 bool STimingView::IsInTimingProfiler() const
 {
 	return GetName() == FInsightsManagerTabs::TimingProfilerTabId;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::ShouldAutoNavigateToFirstData() const
+{
+	return IsInTimingProfiler();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
