@@ -579,8 +579,7 @@ int32 UpdateSuffixForNextNewObject(UObject* Parent, const UClass* Class, TFuncti
 //
 UObject* StaticFindObjectFast(UClass* ObjectClass, UObject* ObjectPackage, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExclusiveFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
-	UE_CLOGF(UE::IsSavingPackage(nullptr), LogUObjectGlobals, Fatal, "Illegal call to StaticFindObjectFast() while serializing object data!");
-	UE_CLOGF(IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, "Illegal call to StaticFindObjectFast() while garbage collecting!");
+	UE_CLOGF(!UE::IsFindObjectAllowed(), LogUObjectGlobals, Fatal, "Illegal call to StaticFindObjectFast() while serializing object data or garbage collecting!");
 
 	// We don't want to return any objects that are currently being background loaded unless we're using FindObject during async loading.
 	ExclusiveInternalFlags |= UE::GetAsyncLoadingInternalFlagsExclusion();
@@ -598,7 +597,7 @@ UObject* StaticFindObjectFastSafe(UClass* ObjectClass, UObject* ObjectPackage, F
 {
 	UObject* FoundObject = nullptr;
 
-	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
+	if (UE::IsFindObjectAllowed())
 	{
 		// We don't want to return any objects that are currently being background loaded unless we're using FindObject during async loading.
 		ExclusiveInternalFlags |= UE::GetAsyncLoadingInternalFlagsExclusion();;
@@ -695,7 +694,7 @@ UObject* StaticFindObject(UClass* Class, const FTopLevelAssetPath& ObjectPath, E
 
 UObject* StaticFindObjectSafe(UClass* Class, const FTopLevelAssetPath& ObjectPath, EFindObjectFlags Flags)
 {
-	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
+	if (UE::IsFindObjectAllowed())
 	{
 		FGCScopeGuard GCGuard;
 		return StaticFindObject(Class, ObjectPath, Flags);
@@ -726,7 +725,7 @@ UObject* StaticFindObjectChecked( UClass* ObjectClass, UObject* ObjectParent, FS
 //
 UObject* StaticFindObjectSafe( UClass* ObjectClass, UObject* ObjectParent, FStringView InName, EFindObjectFlags Flags )
 {
-	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
+	if (UE::IsFindObjectAllowed())
 	{
 		FGCScopeGuard GCGuard;
 		return StaticFindObject( ObjectClass, ObjectParent, InName, Flags );
@@ -739,7 +738,7 @@ UObject* StaticFindObjectSafe( UClass* ObjectClass, UObject* ObjectParent, FStri
 
 bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExclusiveFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
-	UE_CLOGF(UE::IsSavingPackage(nullptr) || IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, "Illegal call to StaticFindAllObjectsFast() while serializing object data or garbage collecting!");
+	UE_CLOGF(!UE::IsFindObjectAllowed(), LogUObjectGlobals, Fatal, "Illegal call to StaticFindAllObjectsFast() while serializing object data or garbage collecting!");
 
 	// We don't want to return any objects that are currently being background loaded unless we're using FindObject during async loading.
 	ExclusiveInternalFlags |= UE::GetAsyncLoadingInternalFlagsExclusion();
@@ -749,7 +748,7 @@ bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects, UClass* ObjectC
 bool StaticFindAllObjectsFastSafe(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExclusiveFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
 	bool bFoundObjects = false;
-	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
+	if (UE::IsFindObjectAllowed())
 	{
 		// We don't want to return any objects that are currently being background loaded unless we're using FindObject during async loading.
 		ExclusiveInternalFlags |= UE::GetAsyncLoadingInternalFlagsExclusion();
@@ -762,8 +761,7 @@ bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass
 {
 	INC_DWORD_STAT(STAT_FindObject);
 
-	UE_CLOGF(UE::IsSavingPackage(nullptr), LogUObjectGlobals, Fatal, "Illegal call to StaticFindAllObjects() while serializing object data!");
-	UE_CLOGF(IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, "Illegal call to StaticFindAllObjects() while collecting garbage!");
+	UE_CLOGF(!UE::IsFindObjectAllowed(), LogUObjectGlobals, Fatal, "Illegal call to StaticFindAllObjects() while serializing object data or garbage collecting!");
 
 #if WITH_EDITOR
 	// If the editor is running, and T3D is being imported, ensure any packages referenced are fully loaded.
@@ -790,7 +788,7 @@ bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass
 bool StaticFindAllObjectsSafe(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, const TCHAR* OrigInName, EFindObjectFlags Flags)
 {
 	bool bFoundObjects = false;
-	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
+	if (UE::IsFindObjectAllowed())
 	{
 		bFoundObjects = StaticFindAllObjects(OutFoundObjects, ObjectClass, OrigInName, Flags);
 	}
@@ -910,7 +908,7 @@ UObject* StaticFindFirstObject(UClass* Class, FStringView Name, EFindFirstObject
 UObject* StaticFindFirstObjectSafe(UClass* Class, FStringView Name, EFindFirstObjectOptions Options /*= EFindFirstObjectOptions::None*/, ELogVerbosity::Type AmbiguousMessageVerbosity /*= ELogVerbosity::Warning*/, const TCHAR* InCurrentOperation /*= nullptr*/)
 {
 	UObject* Result = nullptr;
-	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
+	if (UE::IsFindObjectAllowed())
 	{
 		Result = StaticFindFirstObject(Class, Name, Options, AmbiguousMessageVerbosity, InCurrentOperation);
 	}

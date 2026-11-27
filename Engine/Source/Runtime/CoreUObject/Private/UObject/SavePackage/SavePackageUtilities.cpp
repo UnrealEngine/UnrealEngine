@@ -44,6 +44,7 @@
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/GCScopeLock.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/ImportExportCollector.h"
 #include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
@@ -229,6 +230,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void SetIsSavingPackage(bool bValue)
 	{
 		GetIsSavingPackageRef() = bValue;
+	}
+
+	bool IsFindObjectAllowed()
+	{
+		return !IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables();
 	}
 }
 

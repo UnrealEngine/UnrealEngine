@@ -269,6 +269,14 @@ namespace UE
 	 */
 	COREUOBJECT_API void SetIsSavingPackage(bool bIsSavingPackage);
 
+	/**
+	 * Return if object finds are allowed on the current thread. They are illegal while a package is saving or
+	 * garbage collection holds the object hash lock (see the fatal errors in StaticFindObjectFast).
+	 * More conditions may be added.
+	 * @returns false while object finds are illegal.
+	 */
+	COREUOBJECT_API bool IsFindObjectAllowed();
+
 } // namespace UE
 
 namespace UE::RemoteObject::Serialization
@@ -350,7 +358,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectFast(UClass* Class, UObj
 
 /**
  * Fast and safe version of StaticFindObject that relies on the passed in FName being the object name without any group/package qualifiers.
- * It will not assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables(). If called from within package saving code or GC, will return nullptr
+ * It will not assert when UE::IsFindObjectAllowed() is false; it returns nullptr then.
  * This will only find top level packages or subobjects nested directly within a passed in outer.
  *
  * @param	Class			The to be found object's class
@@ -414,7 +422,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectChecked( UClass* Class, 
 	return StaticFindObjectChecked(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
 
-/** Internal version of StaticFindObject that will not assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables() */
+/** Internal version of StaticFindObject that will not assert when UE::IsFindObjectAllowed() is false */
 COREUOBJECT_API UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None );
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectSafe")
@@ -425,7 +433,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectSafe( UClass* Class, UOb
 
 /**
  * Tries to find an object in memory. This version uses FTopLevelAssetPath to find the object.
- * Version of StaticFindObject that will not assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables()
+ * Version of StaticFindObject that will not assert when UE::IsFindObjectAllowed() is false
  *
  * @param	Class			The to be found object's class
  * @param	ObjectPath		FName pair representing the outer package object and the inner top level object (asset)
@@ -2199,7 +2207,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectChecked( UObject* Outer, FStringView
 }
 
 /**
- * Find an object without asserting on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables()
+ * Find an object without asserting when UE::IsFindObjectAllowed() is false
  * @see StaticFindObjectSafe()
  */
 template< class T > 

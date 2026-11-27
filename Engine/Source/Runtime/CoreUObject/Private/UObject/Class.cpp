@@ -7560,7 +7560,7 @@ UField* UClass::TryFindTypeSlow(UClass* TypeClass, FStringView InPathNameOrShort
 
 UField* UClass::TryFindTypeSlowSafe(UClass* TypeClass, FStringView InPathNameOrShortName, EFindFirstObjectOptions InOptions)
 {
-	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
+	if (UE::IsFindObjectAllowed())
 	{
 		return TryFindTypeSlow(TypeClass, InPathNameOrShortName, InOptions);
 	}
