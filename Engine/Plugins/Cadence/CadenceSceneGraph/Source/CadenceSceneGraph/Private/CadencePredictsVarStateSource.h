@@ -13,6 +13,9 @@ namespace UE::CadenceSceneGraph
 {
 	/** The <predicts> vars of Class a var source caches: not @predicts_extern, not constants, and of a type it can copy (int, float, logic, enum, object reference, a struct whose members a capture holds are all of such types, or an option of one of those). Built once per class and returned by copy, since the per-class cache can grow while a caller holds the result. */
 	TArray<FProperty*> GetCachedPredictsVars(const UVerseClass& Class);
+
+	/** Whether Class has a <predicts> var a var source cannot cache (GetCachedPredictsVars leaves it out for its type): state a rewind does not restore. */
+	bool HasUncachedPredictsVars(const UVerseClass& Class);
 }
 
 /** Caches a Verse object's <predicts> vars in the state cache's opaque bytes, so a rewind restores them before the replay re-runs the code that writes them. An object reference is cached weakly: a rewind to a capture whose object is gone restores null, and restores an option of that object as unset. A struct is cached as its <predicts> members alone, or, where Predicts replicates it as one native value, as that value's properties. The summary is unused. */
@@ -27,6 +30,8 @@ public:
 	void NoteReceivedFieldsUntracked(TArrayView<FPredictsReceivedField> Fields);
 	/** Revises captured predicted state in slots after CallFrame from the component's live vars. */
 	void ReviseCapturedPlaybackState(UCadenceStateCacheSubsystem& Cache, uint64 CallFrame);
+	/** False for a source that stands for its object's drivers alone. */
+	bool CachesVars() const { return !Vars.IsEmpty(); }
 
 	//~ Begin ICadenceStateSource interface
 	virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override;
@@ -51,6 +56,8 @@ public:
 	//~ End ICadenceStateSource interface
 
 private:
+	/** The key the object's drivers are looked up under: the entity a component is on, else what UE::CadenceSceneGraph::GetDriverKey gives. */
+	UObject* FindDriverKey() const;
 	/** Writes the live object's value of every var no payload has carried into ServerState: there is no server value for them, so they stand as the client has them. */
 	void FillUnknownVarsFromLive(const UObject& Live);
 	/** "Name=value" for every var whose predicted and authoritative values differ, for the correction log. */

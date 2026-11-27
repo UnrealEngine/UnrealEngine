@@ -4,6 +4,8 @@
 
 #include "CadenceEntityStateSource.h"
 #include "CadencePredictsTickSubsystem.h"
+#include "CadencePredictsVarStateSource.h"
+#include "CadencePredictsVarsSubsystem.h"
 #include "Cadence/CadenceInputSubsystem.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
@@ -22,6 +24,7 @@
 #include "VerseEvent.h"
 #include "VerseInputEventsBase.h"
 #include "VerseInputReplicatedDataComponent.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceSceneGraphSubsystem)
 
@@ -55,6 +58,12 @@ namespace UE::CadenceSceneGraph::Private
 		TEXT("cadence.SceneGraph.LogPredictedAccessTracking"),
 		GLogPredictedAccessTracking,
 		TEXT("Log, once per tracked-object sync, how many transforms predicted accesses offer for tracking and how many aged out."));
+
+	static bool GTrackHandlerObjectsWithoutState = true;
+	static FAutoConsoleVariableRef CVarTrackHandlerObjectsWithoutState(
+		TEXT("cadence.SceneGraph.TrackHandlerObjectsWithoutState"),
+		GTrackHandlerObjectsWithoutState,
+		TEXT("Track the object of a <predicts> input handler that has no entity transform and no <predicts> vars, so the state cache names the players it subscribes to as its drivers."));
 }
 
 const APlayerState* UE::CadenceSceneGraph::ResolvePossessingPlayer(const verse::possessable_component* Possessable)
@@ -62,12 +71,21 @@ const APlayerState* UE::CadenceSceneGraph::ResolvePossessingPlayer(const verse::
 	return Possessable ? Possessable->ResolvePossessingPlayerState() : nullptr;
 }
 
-void UE::CadenceSceneGraph::ResolveDrivingPlayers(const verse::entity* Entity, const verse::possessable_component* Possessable, TArray<const APlayerState*>& OutPlayers)
+UObject* UE::CadenceSceneGraph::GetDriverKey(UObject* Object)
 {
-	const UWorld* World = Entity ? Entity->GetWorld() : nullptr;
+	if (verse::entity* Entity = UE::CadenceSceneGraph::Private::EntityOwning(Object))
+	{
+		return Entity;
+	}
+	return Object;
+}
+
+void UE::CadenceSceneGraph::ResolveDrivingPlayers(const UObject* DriverKey, const verse::possessable_component* Possessable, TArray<const APlayerState*>& OutPlayers)
+{
+	const UWorld* World = DriverKey ? DriverKey->GetWorld() : nullptr;
 	if (const UCadenceSceneGraphSubsystem* SceneGraph = World ? World->GetSubsystem<UCadenceSceneGraphSubsystem>() : nullptr)
 	{
-		SceneGraph->GetSubscribedDrivers(Entity, OutPlayers);
+		SceneGraph->GetSubscribedDrivers(DriverKey, OutPlayers);
 	}
 	if (const APlayerState* Possessing = ResolvePossessingPlayer(Possessable))
 	{
@@ -856,6 +874,7 @@ void UCadenceSceneGraphSubsystem::RefreshSubscribedDrivers(UWorld& World)
 void UCadenceSceneGraphSubsystem::GatherSubscribedDrivers(UWorld& World)
 {
 	SubscribedDrivers.Reset();
+	SubscribedHandlerObjects.Reset();
 	GatheredPlayers.Reset();
 	bSubscribedDriversDirty = false;
 	bDriverContextsPending = false;
@@ -904,14 +923,47 @@ void UCadenceSceneGraphSubsystem::GatherSubscribedDrivers(UWorld& World)
 				ListenForDriverHandlers(Event);
 				Predicts.ClientForEachPredictsFuncInContext(Node, Context, [this, Player](FVersePredictsFunction& Function)
 				{
-					if (verse::entity* Entity = UE::CadenceSceneGraph::Private::EntityOwning(Function.GetSelfObject()))
+					UObject* HandlerObject = Function.GetSelfObject();
+					UObject* DriverKey = UE::CadenceSceneGraph::GetDriverKey(HandlerObject);
+					/** A handler object in no entity names no driver while one of its <predicts> vars cannot be cached: the input would be replayed onto state no rewind restored. */
+					const UVerseClass* HandlerClass = (DriverKey == HandlerObject && HandlerObject != nullptr) ? Cast<UVerseClass>(HandlerObject->GetClass()) : nullptr;
+					if (DriverKey != nullptr && (Cast<verse::entity>(DriverKey) != nullptr || HandlerClass == nullptr || !UE::CadenceSceneGraph::HasUncachedPredictsVars(*HandlerClass)))
 					{
-						SubscribedDrivers.FindOrAdd(Entity).AddUnique(Player);
+						SubscribedDrivers.FindOrAdd(DriverKey).AddUnique(Player);
+						SubscribedHandlerObjects.AddUnique(HandlerObject);
 					}
 				});
 			}
 		});
 	}
+}
+
+void UCadenceSceneGraphSubsystem::EnsureDriverSources(UWorld& World)
+{
+	UCadencePredictsVarsSubsystem* PredictsVars = World.GetSubsystem<UCadencePredictsVarsSubsystem>();
+	if (PredictsVars == nullptr || World.GetNetMode() != NM_Client)
+	{
+		return;
+	}
+	/** TODO: derive the replayed players from the <predicts> input subscriptions in UCadenceSubsystem::GatherReplayPlayers, so a handler object needs no source to name them. */
+	TArray<UObject*, TInlineAllocator<16>> DriverOnlyObjects;
+	if (UE::CadenceSceneGraph::Private::GTrackHandlerObjectsWithoutState)
+	{
+		/** Copied: GetComponentByType can bring pending components into the scene, whose handlers a gather then walks. */
+		const TArray<TWeakObjectPtr<UObject>> HandlerObjects = SubscribedHandlerObjects;
+		for (const TWeakObjectPtr<UObject>& WeakHandlerObject : HandlerObjects)
+		{
+			UObject* HandlerObject = WeakHandlerObject.Get();
+			/** An entity with a transform names its players through the transform's source, and one whose body Chaos simulates is left to the physics resim, as in AddPredictedStateCandidate. */
+			const verse::entity* Entity = UE::CadenceSceneGraph::Private::EntityOwning(HandlerObject);
+			const bool bEntityStateOffered = Entity != nullptr && (Entity->GetComponentByType<verse::transform_component>() != nullptr || Entity->GetComponentByType<verse::physics_replication_component>() != nullptr);
+			if (HandlerObject != nullptr && !bEntityStateOffered)
+			{
+				DriverOnlyObjects.Add(HandlerObject);
+			}
+		}
+	}
+	PredictsVars->SyncDriverSources(DriverOnlyObjects);
 }
 
 void UCadenceSceneGraphSubsystem::ListenForDriverHandlers(const UObject* Context)
@@ -929,9 +981,9 @@ void UCadenceSceneGraphSubsystem::OnDriverHandlerRegistered(const FPredictsFuncR
 	bSubscribedDriversDirty = true;
 }
 
-void UCadenceSceneGraphSubsystem::GetSubscribedDrivers(const verse::entity* Entity, TArray<const APlayerState*>& OutPlayers) const
+void UCadenceSceneGraphSubsystem::GetSubscribedDrivers(const UObject* DriverKey, TArray<const APlayerState*>& OutPlayers) const
 {
-	const TArray<TWeakObjectPtr<const APlayerState>>* Drivers = Entity != nullptr ? SubscribedDrivers.Find(const_cast<verse::entity*>(Entity)) : nullptr;
+	const TArray<TWeakObjectPtr<const APlayerState>>* Drivers = DriverKey != nullptr ? SubscribedDrivers.Find(DriverKey) : nullptr;
 	if (Drivers == nullptr)
 	{
 		return;
@@ -972,8 +1024,8 @@ void UCadenceSceneGraphSubsystem::AddMemoryFootprint(UE::Cadence::FCadenceMemory
 		}
 	}
 	OutFootprint.Add(TEXT("SceneGraph.VerseRecords"), RecordBytes, NumFrames);
-	uint64 DriverBytes = SubscribedDrivers.GetAllocatedSize() + GatheredPlayers.GetAllocatedSize() + DriverRegistrationListeners.GetAllocatedSize();
-	for (const TPair<TObjectKey<verse::entity>, TArray<TWeakObjectPtr<const APlayerState>>>& Pair : SubscribedDrivers)
+	uint64 DriverBytes = SubscribedDrivers.GetAllocatedSize() + SubscribedHandlerObjects.GetAllocatedSize() + GatheredPlayers.GetAllocatedSize() + DriverRegistrationListeners.GetAllocatedSize();
+	for (const TPair<TObjectKey<UObject>, TArray<TWeakObjectPtr<const APlayerState>>>& Pair : SubscribedDrivers)
 	{
 		DriverBytes += Pair.Value.GetAllocatedSize();
 	}
@@ -988,10 +1040,15 @@ void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray
 	/** Entities a player's input drives through a <predicts> handler: tracked so a resim rewinds them and re-fires that player's input. */
 	TSet<verse::transform_component*> Offered;
 	RefreshSubscribedDrivers(World);
-	for (const TPair<TObjectKey<verse::entity>, TArray<TWeakObjectPtr<const APlayerState>>>& Pair : SubscribedDrivers)
+	for (const TPair<TObjectKey<UObject>, TArray<TWeakObjectPtr<const APlayerState>>>& Pair : SubscribedDrivers)
 	{
-		UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Pair.Key.ResolveObjectPtr(), Offered, OutCandidates);
+		/** A key that is no entity is a handler's own object, which has no transform to offer. */
+		if (verse::entity* Entity = Cast<verse::entity>(Pair.Key.ResolveObjectPtr()))
+		{
+			UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Entity, Offered, OutCandidates);
+		}
 	}
+	EnsureDriverSources(World);
 
 	/** Copied: GetComponentByType in AddPredictedStateCandidate can bring pending components into the scene, which edits the set. */
 	TArray<verse::possessable_component*, TInlineAllocator<16>> Possessed;

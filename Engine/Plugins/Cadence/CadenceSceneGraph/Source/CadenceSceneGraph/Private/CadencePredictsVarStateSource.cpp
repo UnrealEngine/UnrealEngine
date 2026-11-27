@@ -440,6 +440,21 @@ TArray<FProperty*> UE::CadenceSceneGraph::GetCachedPredictsVars(const UVerseClas
 	return Vars;
 }
 
+bool UE::CadenceSceneGraph::HasUncachedPredictsVars(const UVerseClass& Class)
+{
+	bool bUncached = false;
+	Class.ForEachClassInHierarchy([&Class, &bUncached](const UVerseClass* Declaring)
+	{
+		for (const TPair<FAnsiString, FPredictsVarInfo>& Var : Declaring->PredictsVars)
+		{
+			const FProperty* Property = Var.Value.bExtern ? nullptr : Class.FindPropertyByName(Var.Value.PropertyName);
+			bUncached |= Property != nullptr && !Property->HasAnyPropertyFlags(CPF_BlueprintReadOnly) && !UE::CadenceSceneGraph::Private::IsCopyableVar(*Property);
+		}
+		return !bUncached;
+	});
+	return bUncached;
+}
+
 FCadencePredictsVarStateSource::FCadencePredictsVarStateSource(UObject& InObject, const TArray<FProperty*>& InVars)
 	: Object(&InObject)
 	, Vars(InVars)
@@ -669,9 +684,9 @@ void FCadencePredictsVarStateSource::SaveOpaqueState_GameThread(TArray<uint8>& O
 
 void FCadencePredictsVarStateSource::LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes)
 {
-	/** Empty for a frame captured before this source was tracked: the vars keep their values. */
+	/** Empty for a frame captured before this source was tracked: the vars keep their values. A source with no vars has nothing to restore. */
 	UObject* Live = Object.Get();
-	if (Live == nullptr || Bytes.Num() != StateSize)
+	if (Live == nullptr || Bytes.Num() != StateSize || Vars.IsEmpty())
 	{
 		return;
 	}
@@ -839,18 +854,24 @@ FString FCadencePredictsVarStateSource::DescribeDifferences(TConstArrayView<uint
 const APlayerState* FCadencePredictsVarStateSource::GetDrivingPlayer_GameThread() const
 {
 	/** A var-only divergence replays the input of whoever possesses the object's entity. */
-	verse::component* Component = Cast<verse::component>(Object.Get());
-	verse::entity* Entity = Component ? Component->GetEntity() : nullptr;
+	const verse::entity* Entity = Cast<verse::entity>(FindDriverKey());
 	const verse::possessable_component* Possessable = Entity ? Entity->GetComponentByType<verse::possessable_component>() : nullptr;
 	return Possessable ? Possessable->ResolvePossessingPlayerState() : nullptr;
 }
 
+UObject* FCadencePredictsVarStateSource::FindDriverKey() const
+{
+	verse::component* Component = Cast<verse::component>(Object.Get());
+	UObject* ComponentEntity = Component ? Component->GetEntity() : nullptr;
+	return ComponentEntity != nullptr ? ComponentEntity : UE::CadenceSceneGraph::GetDriverKey(Object.Get());
+}
+
 void FCadencePredictsVarStateSource::GetDrivingPlayers_GameThread(TArray<const APlayerState*>& OutPlayers) const
 {
-	/** A var-only divergence replays the input of whoever drives the object's entity: the players its handlers subscribe to, and the one possessing it. */
-	verse::component* Component = Cast<verse::component>(Object.Get());
-	verse::entity* Entity = Component ? Component->GetEntity() : Cast<verse::entity>(Object.Get());
-	UE::CadenceSceneGraph::ResolveDrivingPlayers(Entity, Entity ? Entity->GetComponentByType<verse::possessable_component>() : nullptr, OutPlayers);
+	/** A var-only divergence replays the input of whoever drives the object's entity, or the object itself when no entity holds it: the players its handlers subscribe to, and the one possessing it. */
+	const UObject* DriverKey = FindDriverKey();
+	const verse::entity* Entity = Cast<verse::entity>(DriverKey);
+	UE::CadenceSceneGraph::ResolveDrivingPlayers(DriverKey, Entity ? Entity->GetComponentByType<verse::possessable_component>() : nullptr, OutPlayers);
 }
 
 FString FCadencePredictsVarStateSource::GetDebugName() const

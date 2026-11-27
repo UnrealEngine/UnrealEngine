@@ -5,6 +5,7 @@
 #include "Cadence/CadenceSubsystem.h"
 #include "CadencePredictsVarStateSource.h"
 #include "CadenceSceneGraphMemory.h"
+#include "CadenceSceneGraphSubsystem.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
@@ -34,6 +35,8 @@ void UCadencePredictsVarsSubsystem::Initialize(FSubsystemCollectionBase& Collect
 	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	Super::Initialize(Collection);
 
+	/** Registered as a tracking provider after the scene graph subsystem, so its gather, which syncs the driver-only sources, runs before this one offers them. */
+	Collection.InitializeDependency<UCadenceSceneGraphSubsystem>();
 	if (UCadenceStateCacheSubsystem* StateCache = Collection.InitializeDependency<UCadenceStateCacheSubsystem>())
 	{
 		StateCache->AddTrackingProvider(this);
@@ -77,6 +80,7 @@ void UCadencePredictsVarsSubsystem::Deinitialize()
 	}
 	RegisteredWith.Reset();
 	SourcesByObject.Reset();
+	DriverOnlyObjects.Reset();
 
 	Super::Deinitialize();
 }
@@ -164,7 +168,29 @@ void UCadencePredictsVarsSubsystem::HandleWorldPostActorTick(UWorld* World, ELev
 	}
 }
 
-TSharedPtr<FCadencePredictsVarStateSource> UCadencePredictsVarsSubsystem::FindOrAddSource(UObject& Object)
+void UCadencePredictsVarsSubsystem::SyncDriverSources(TConstArrayView<UObject*> Objects)
+{
+	TSet<TObjectKey<UObject>> Wanted;
+	for (UObject* Object : Objects)
+	{
+		const TSharedPtr<FCadencePredictsVarStateSource> Source = Object ? FindOrAddSource(*Object, ESourceWithoutVars::Add) : nullptr;
+		if (Source.IsValid() && !Source->CachesVars())
+		{
+			Wanted.Add(TObjectKey<UObject>(Object));
+		}
+	}
+	/** An object whose handler is gone is no longer captured: the next gather stops offering it. */
+	for (const TObjectKey<UObject>& Key : DriverOnlyObjects)
+	{
+		if (!Wanted.Contains(Key))
+		{
+			SourcesByObject.Remove(Key);
+		}
+	}
+	DriverOnlyObjects = MoveTemp(Wanted);
+}
+
+TSharedPtr<FCadencePredictsVarStateSource> UCadencePredictsVarsSubsystem::FindOrAddSource(UObject& Object, ESourceWithoutVars SourceWithoutVars)
 {
 	const TObjectKey<UObject> Key(&Object);
 	if (const TSharedRef<FCadencePredictsVarStateSource>* Existing = SourcesByObject.Find(Key))
@@ -175,7 +201,7 @@ TSharedPtr<FCadencePredictsVarStateSource> UCadencePredictsVarsSubsystem::FindOr
 	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	const UVerseClass* VerseClass = Cast<UVerseClass>(Object.GetClass());
 	TArray<FProperty*> Vars = VerseClass ? UE::CadenceSceneGraph::GetCachedPredictsVars(*VerseClass) : TArray<FProperty*>();
-	if (Vars.IsEmpty())
+	if (Vars.IsEmpty() && (SourceWithoutVars == ESourceWithoutVars::Skip || (VerseClass != nullptr && UE::CadenceSceneGraph::HasUncachedPredictsVars(*VerseClass))))
 	{
 		return nullptr;
 	}

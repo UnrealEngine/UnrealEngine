@@ -32,8 +32,11 @@ namespace UE::CadenceSceneGraph
 	/** The APlayerState of the player possessing Possessable's entity on this machine, or null when no player possesses it (or its player state has not replicated yet). */
 	const APlayerState* ResolvePossessingPlayer(const verse::possessable_component* Possessable);
 
-	/** The players driving Entity, appended to OutPlayers each once: those whose input_events its <predicts> handlers subscribe to (clients, as of the last gather) and the one possessing it through Possessable. */
-	void ResolveDrivingPlayers(const verse::entity* Entity, const verse::possessable_component* Possessable, TArray<const APlayerState*>& OutPlayers);
+	/** The key a <predicts> handler on Object, or a <predicts> var of Object, is driven under: the entity Object is or is outered to, else Object itself, as for a creative_device or an instance of a plain Verse class. */
+	UObject* GetDriverKey(UObject* Object);
+
+	/** The players driving DriverKey (see GetDriverKey), appended to OutPlayers each once: those whose input_events its <predicts> handlers subscribe to (clients, as of the last gather) and the one possessing it through Possessable. */
+	void ResolveDrivingPlayers(const UObject* DriverKey, const verse::possessable_component* Possessable, TArray<const APlayerState*>& OutPlayers);
 
 	/**
 	 * Offers the state cache the predicted state Owner stands for:

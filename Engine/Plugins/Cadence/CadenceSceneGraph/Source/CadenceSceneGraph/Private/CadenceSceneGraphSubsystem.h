@@ -60,8 +60,8 @@ public:
 	virtual bool GetRenderTransform_GameThread(const UObject& Object, FTransform& OutWorld) const override;
 	//~ End interface
 
-	/** Clients: the players whose input_events carry a <predicts> handler bound to Entity or one of its components, as of the last gather, appended to OutPlayers each once. */
-	void GetSubscribedDrivers(const verse::entity* Entity, TArray<const APlayerState*>& OutPlayers) const;
+	/** Clients: the players whose input_events carry a <predicts> handler bound to DriverKey (see UE::CadenceSceneGraph::GetDriverKey), as of the last gather, appended to OutPlayers each once. */
+	void GetSubscribedDrivers(const UObject* DriverKey, TArray<const APlayerState*>& OutPlayers) const;
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	/**
@@ -100,8 +100,14 @@ private:
 	void ListenForDriverHandlers(const UObject* Context);
 	void OnDriverHandlerRegistered(const FPredictsFuncRegistration& Registration);
 
-	/** Per entity, the players whose input_events a <predicts> handler on the entity subscribes to; rebuilt by a gather, empty on the server. */
-	TMap<TObjectKey<verse::entity>, TArray<TWeakObjectPtr<const APlayerState>>> SubscribedDrivers;
+	/** Clients: gives every subscribed handler object whose driver key offers no entity transform a var source, so the state cache tracks the object and names its players as its drivers. */
+	void EnsureDriverSources(UWorld& World);
+
+	/** Per driver key (see GetSubscribedDrivers), the players whose input_events a <predicts> handler on it subscribes to; rebuilt by a gather, empty on the server. */
+	TMap<TObjectKey<UObject>, TArray<TWeakObjectPtr<const APlayerState>>> SubscribedDrivers;
+
+	/** The Self objects of those handlers, as of the last gather: one whose driver key offers no entity transform is given a var source of its own (EnsureDriverSources). */
+	TArray<TWeakObjectPtr<UObject>> SubscribedHandlerObjects;
 
 	/** The players the last gather walked, the Predicts contexts it listens on, the frame it ran, whether a registration asked for another, and whether a player's events were not known to Predicts yet. */
 	TSet<TWeakObjectPtr<const APlayerState>> GatheredPlayers;
