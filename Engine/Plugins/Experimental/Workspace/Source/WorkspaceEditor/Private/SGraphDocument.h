@@ -55,7 +55,7 @@ class SGraphDocument : public SCompoundWidget
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InHostingApp, const FWorkspaceDocument& InDocument);
+	void Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InWorkspaceEditor, const FWorkspaceDocument& InDocument);
 	
 	void BindCommands();
 	
@@ -85,6 +85,7 @@ class SGraphDocument : public SCompoundWidget
 
 	bool IsEditable(UEdGraph* InGraph) const;
 	void OnResetSelection();
+	void HandleAssetRenamed(const FSoftObjectPath& InOldAssetPath, const FSoftObjectPath& InNewAssetPath);
 
 	// The graph we are editing
 	UEdGraph* EdGraph = nullptr;

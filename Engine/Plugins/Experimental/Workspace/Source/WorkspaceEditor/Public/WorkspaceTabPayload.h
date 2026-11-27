@@ -38,6 +38,24 @@ struct FTabPayload_WorkspaceDocument : FTabPayload
 		return StaticCastSharedRef<FTabPayload_WorkspaceDocument>(Payload)->Export;
 	}
 
+	static void RemapAssetPath(const TSharedRef<FTabPayload> Payload, const FSoftObjectPath& InOldAssetPath, const FSoftObjectPath& InNewAssetPath)
+	{
+		check(Payload->PayloadType == FTabPayload_WorkspaceDocument::DocumentPayloadName);
+		StaticCastSharedRef<FTabPayload_WorkspaceDocument>(Payload)->Export.RemapAssetPath(InOldAssetPath, InNewAssetPath);
+	}
+
+	static int32 GetAppliedAssetRenames(const TSharedRef<FTabPayload> Payload)
+	{
+		check(Payload->PayloadType == FTabPayload_WorkspaceDocument::DocumentPayloadName);
+		return StaticCastSharedRef<FTabPayload_WorkspaceDocument>(Payload)->AppliedAssetRenames;
+	}
+
+	static void SetAppliedAssetRenames(const TSharedRef<FTabPayload> Payload, int32 InAppliedAssetRenames)
+	{
+		check(Payload->PayloadType == FTabPayload_WorkspaceDocument::DocumentPayloadName);
+		StaticCastSharedRef<FTabPayload_WorkspaceDocument>(Payload)->AppliedAssetRenames = InAppliedAssetRenames;
+	}
+
 	// Determine if another payload is the same as this one
 	virtual bool IsEqual(const TSharedRef<FTabPayload>& OtherPayload) const override
 	{
@@ -69,5 +87,8 @@ private:
 private:
 	TWeakObjectPtr<UObject> DocumentID;
 	FWorkspaceOutlinerItemExport Export;
+
+	// How many of the editor's asset renames this payload has incorporated
+	int32 AppliedAssetRenames = 0;
 };
 }

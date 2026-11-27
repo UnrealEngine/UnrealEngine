@@ -33,9 +33,13 @@ public:
 	TSharedRef<SWidget> GetContent() const { return Content.ToSharedRef(); }
 	TWeakObjectPtr<UObject> GetDocumentObject() const { return WeakDocumentObject; }
 	UE::Workspace::FWorkspaceDocument GetDocument() const { return { Export, WeakDocumentObject.Get() }; }
-	
+
+	// Follows an asset rename in the export, in the tab payload the close path saves, and in the breadcrumb trail
+	void RemapAssetPath(const FSoftObjectPath& InOldAssetPath, const FSoftObjectPath& InNewAssetPath);
+
 protected:
 	void RebuildBreadcrumbTrail() const;
+	void RefreshTabLabel() const;
 	const FSlateBrush* GetTabIcon() const;
 	EVisibility IsWorkspaceNameVisible() const;
 	FText GetWorkspaceName() const;
@@ -49,6 +53,7 @@ protected:
 	TWeakPtr<UE::Workspace::FWorkspaceEditor> WeakWorkspaceEditor = nullptr;
 	TWeakObjectPtr<UObject> WeakDocumentObject = nullptr;
 	FWorkspaceOutlinerItemExport Export;
+	TWeakPtr<FTabInfo> WeakTabInfo = nullptr;
 
 	TSharedPtr<SScrollBox> BreadcrumbTrailScrollBox = nullptr;
 	TSharedPtr<SBreadcrumbTrail<TSharedPtr<UE::Workspace::FWorkspaceBreadcrumb>>> BreadcrumbTrail = nullptr;	

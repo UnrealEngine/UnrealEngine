@@ -143,6 +143,9 @@ TSharedRef<SWidget> FAssetDocumentSummoner::CreateTabBody(const FWorkflowTabSpaw
 	const TSharedPtr<FWorkspaceEditor> WorkspaceEditor = HostingAppPtr.Pin();
 	check(WorkspaceEditor.IsValid());
 
+	// Tab history hands back the payload as it was stored; the renames since then apply here
+	WorkspaceEditor->ApplyAssetRenames(Info.Payload.ToSharedRef());
+
 	UObject* DocumentID = FTabPayload_WorkspaceDocument::CastChecked<UObject>(Info.Payload.ToSharedRef());
 	const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
 
