@@ -170,7 +170,7 @@ void FinishEmitterListChange(UNiagaraSystem& System)
 	FNiagaraStackGraphUtilities::RebuildEmitterNodes(System);
 	UNiagaraSystemEditorData* SystemEditorData = CastChecked<UNiagaraSystemEditorData>(System.GetEditorData(), ECastCheckedType::NullChecked);
 	SystemEditorData->SynchronizeOverviewGraphWithSystem(System);
-	OnEmitterListChanged().Broadcast(System);
+	OnPostEmitterListChange().Broadcast(System);
 }
 
 FOnEmitterRenamed& OnEmitterRenamed()
@@ -185,9 +185,15 @@ FOnEmitterEnabledChanged& OnEmitterEnabledChanged()
 	return Delegate;
 }
 
-FOnEmitterListChanged& OnEmitterListChanged()
+FOnPreEmitterListChange& OnPreEmitterListChange()
 {
-	static FOnEmitterListChanged Delegate;
+	static FOnPreEmitterListChange Delegate;
+	return Delegate;
+}
+
+FOnPostEmitterListChange& OnPostEmitterListChange()
+{
+	static FOnPostEmitterListChange Delegate;
 	return Delegate;
 }
 
@@ -205,7 +211,9 @@ FGuid AddEmitter(UNiagaraSystem& System, UNiagaraEmitter& Emitter, FGuid Emitter
 		return FGuid();
 	}
 
-	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
+	// Capture active components before their instances are torn down for the handle edit.
+	FNiagaraSystemUpdateContext UpdateContext(&System, true);
+	OnPreEmitterListChange().Broadcast(System);
 	FNiagaraEditorUtilities::KillSystemInstances(System);
 
 	const FScopedTransaction AddTransaction(LOCTEXT("AddEmitter", "Add emitter"), bShouldTransact);
@@ -254,6 +262,16 @@ FGuid AddEmitter(UNiagaraSystem& System, UNiagaraEmitter& Emitter, FGuid Emitter
 		if (EmitterEditorData)
 		{
 			EmitterEditorData->SetShowSummaryView(Emitter.GetEmitterData(EmitterVersion)->AddEmitterDefaultViewState == ENiagaraEmitterDefaultSummaryState::Summary ? true : false);
+			const TRange<float> SystemRange = SystemEditorData->GetPlaybackRange();
+			const TRange<float> EmitterRange = EmitterEditorData->GetPlaybackRange();
+			const TRange<float> ExpandedRange(
+				FMath::Min(SystemRange.GetLowerBoundValue(), EmitterRange.GetLowerBoundValue()),
+				FMath::Max(SystemRange.GetUpperBoundValue(), EmitterRange.GetUpperBoundValue()));
+			if (ExpandedRange != SystemRange)
+			{
+				SystemEditorData->Modify();
+				SystemEditorData->SetPlaybackRange(ExpandedRange);
+			}
 		}
 	}
 	
@@ -264,7 +282,8 @@ FGuid AddEmitter(UNiagaraSystem& System, UNiagaraEmitter& Emitter, FGuid Emitter
 
 void DeleteEmitters(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds, bool bShouldTransact)
 {
-	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
+	FNiagaraSystemUpdateContext UpdateContext(&System, true);
+	OnPreEmitterListChange().Broadcast(System);
 	FNiagaraEditorUtilities::KillSystemInstances(System);
 
 	const FScopedTransaction DeleteTransaction(EmitterHandleIds.Num() == 1 ? LOCTEXT("DeleteEmitter", "Delete emitter") : LOCTEXT("DeleteEmitters", "Delete emitters"), bShouldTransact);
@@ -412,7 +431,7 @@ FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bSho
 		return FGuid();
 	}
 
-	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
+	OnPreEmitterListChange().Broadcast(System);
 	FNiagaraEditorUtilities::KillSystemInstances(System);
 
 	const FName UniqueName = Private::MakeUniqueHandleName(System, RequestedName.IsNone() ? FName("Lightweight") : RequestedName);
@@ -443,7 +462,7 @@ FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bSho
 	return AddedEmitterHandleId;
 }
 
-FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact, bool bFinishListChange)
+FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact, bool bFinishListChange, bool bNotifyPreChange)
 {
 	const FNiagaraEmitterHandle* FoundHandle = Private::FindHandle(SourceSystem, SourceEmitterHandleId);
 	FText NameError;
@@ -454,6 +473,10 @@ FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitter
 	// Copied because duplicating appends to the handle array, which reallocates under a reference into it.
 	const FNiagaraEmitterHandle HandleToDuplicate = *FoundHandle;
 
+	if (bNotifyPreChange)
+	{
+		OnPreEmitterListChange().Broadcast(TargetSystem);
+	}
 	FNiagaraEditorUtilities::KillSystemInstances(TargetSystem);
 	const FName UniqueName = Private::MakeUniqueHandleName(TargetSystem, RequestedName.IsNone() ? HandleToDuplicate.GetName() : RequestedName);
 	const FScopedTransaction CopyTransaction(LOCTEXT("CopyEmitterHandle", "Copy emitter handle"), bShouldTransact);
@@ -479,9 +502,11 @@ TArray<FGuid> CopyEmitterHandles(TConstArrayView<FEmitterHandleCopySource> Sourc
 	const FScopedTransaction CopyTransaction(Sources.Num() == 1 ? LOCTEXT("CopyEmitterHandle", "Copy emitter handle") : LOCTEXT("CopyEmitterHandles", "Copy emitter handles"), bShouldTransact);
 	TargetSystem.Modify();
 	TMap<FNiagaraVariable, FNiagaraVariable> RenamedUserParameters;
+	bool bEmitterListChangeStarted = false;
 	for (const FEmitterHandleCopySource& Source : Sources)
 	{
-		const FGuid NewEmitterHandleId = CopyEmitterHandle(*Source.System, Source.EmitterHandleId, TargetSystem, NAME_None, false, false);
+		const FGuid NewEmitterHandleId = CopyEmitterHandle(*Source.System, Source.EmitterHandleId, TargetSystem, NAME_None, false, false, !bEmitterListChangeStarted);
+		bEmitterListChangeStarted |= NewEmitterHandleId.IsValid();
 		if (const FNiagaraEmitterHandle* CopiedHandle = Private::FindHandle(TargetSystem, NewEmitterHandleId))
 		{
 			FNiagaraScratchPadUtilities::FixExternalScratchPadScriptsForEmitter(*Source.System, CopiedHandle->GetInstance());

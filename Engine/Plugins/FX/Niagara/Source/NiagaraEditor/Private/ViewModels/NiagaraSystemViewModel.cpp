@@ -93,6 +93,17 @@ DECLARE_CYCLE_STAT(TEXT("Niagara - SystemViewModel - CompileSystem"), STAT_Niaga
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemViewModel"
 
+namespace NiagaraSystemViewModelLocal
+{
+	void SetSequencerPlaybackRange(UMovieScene& MovieScene, TRange<float> Range)
+	{
+		const FFrameRate TickResolution = MovieScene.GetTickResolution();
+		const FFrameNumber Start = (Range.GetLowerBoundValue() * TickResolution).FloorToFrame();
+		const FFrameNumber End = (Range.GetUpperBoundValue() * TickResolution).CeilToFrame();
+		MovieScene.SetPlaybackRange(TRange<FFrameNumber>(Start, End));
+	}
+}
+
 #if CPUPROFILERTRACE_ENABLED
 UE_TRACE_EVENT_BEGIN(Cpu, NiagaraSystemViewModel_Initialize, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, System)
@@ -186,8 +197,10 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	SystemChangedDelegateHandle = System->OnSystemPostEditChange().AddSP(this, &FNiagaraSystemViewModel::SystemChanged);
 	// Every view model subscribes, including data processing ones: AddEmitter dereferences the handle view model it
 	// just added, so the rebuild this drives is load bearing rather than only a redraw.
-	UE::Niagara::AssetOperations::OnEmitterListChanged().RemoveAll(this);
-	UE::Niagara::AssetOperations::OnEmitterListChanged().AddSP(this, &FNiagaraSystemViewModel::EmitterListChanged);
+	UE::Niagara::AssetOperations::OnPreEmitterListChange().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnPreEmitterListChange().AddSP(this, &FNiagaraSystemViewModel::PreEmitterListChange);
+	UE::Niagara::AssetOperations::OnPostEmitterListChange().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnPostEmitterListChange().AddSP(this, &FNiagaraSystemViewModel::PostEmitterListChange);
 	UE::Niagara::AssetOperations::OnStatelessEmitterChanged().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnStatelessEmitterChanged().AddSP(this, &FNiagaraSystemViewModel::StatelessEmitterChanged);
 
@@ -376,7 +389,8 @@ void FNiagaraSystemViewModel::Cleanup()
 		}
 		System->OnSystemPostEditChange().Remove(SystemChangedDelegateHandle);
 		System->OnSystemCompiled().RemoveAll(this);
-		UE::Niagara::AssetOperations::OnEmitterListChanged().RemoveAll(this);
+		UE::Niagara::AssetOperations::OnPreEmitterListChange().RemoveAll(this);
+		UE::Niagara::AssetOperations::OnPostEmitterListChange().RemoveAll(this);
 		UE::Niagara::AssetOperations::OnStatelessEmitterChanged().RemoveAll(this);
 	}
 
@@ -684,9 +698,6 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmitter(U
 		return nullptr;
 	}
 
-	// Reset view models before modifying the emitter handle list to prevent accessing deleted data.
-	ResetEmitterHandleViewModelsAndTracks();
-
 	// When editing an emitter asset the system is a placeholder and we don't want to make adding an emitter to it undoable.
 	bool bSystemIsPlaceholder = EditMode == ENiagaraSystemViewModelEditMode::EmitterAsset;
 	if (false == bSystemIsPlaceholder && false == bIsForDataProcessingOnly)
@@ -706,7 +717,7 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmitter(U
 		// When adding a new emitter to an empty system start playing.
 		Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
 	}
-	// The add rebuilds the handle view models through OnEmitterListChanged, so a miss here means that did not happen.
+	// The add rebuilds the handle view models through OnPostEmitterListChange, so a miss here means that did not happen.
 	TSharedPtr<FNiagaraEmitterHandleViewModel> NewEmitterHandleViewModel = GetEmitterHandleViewModelById(NewEmitterHandleId);
 	if (!ensureMsgf(NewEmitterHandleViewModel.IsValid(), TEXT("No handle view model for the emitter just added to %s."), *GetSystem().GetPathName()))
 	{
@@ -729,10 +740,7 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmitter(U
 
 	if (NiagaraSequence)
 	{
-		FFrameTime NewStartFrame = NewSystemPlaybackRange.GetLowerBoundValue() * NiagaraSequence->GetMovieScene()->GetTickResolution();
-		int32 NewDuration = (NewSystemPlaybackRange.Size<float>() * NiagaraSequence->GetMovieScene()->GetTickResolution()).FrameNumber.Value;
-
-		NiagaraSequence->GetMovieScene()->SetPlaybackRange(NewStartFrame.RoundToFrame(), NewDuration);
+		NiagaraSystemViewModelLocal::SetSequencerPlaybackRange(*NiagaraSequence->GetMovieScene(), NewSystemPlaybackRange);
 	}
 
 	TArray<UNiagaraStackEntry*> SelectedStackEntries;
@@ -746,14 +754,7 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmitter(U
 
 TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmptyEmitter()
 {
-	// Otherwise we use an actually empty emitter
-	UNiagaraEmitter* EmptyEmitter = NewObject<UNiagaraEmitter>(GetTransientPackage());
-	bool bAddDefaultModulesAndRenderers = false;
-	UNiagaraEmitterFactoryNew::InitializeEmitter(EmptyEmitter, bAddDefaultModulesAndRenderers);
-	FName EmptyEmitterName = FNiagaraEditorUtilities::GetUniqueObjectName<UNiagaraEmitter>(GetTransientPackage(), TEXT("Empty"));
-	EmptyEmitter->SetUniqueEmitterName(EmptyEmitterName.ToString());
-	EmptyEmitter->SetFlags(RF_Transactional);
-	EmptyEmitter->bIsInheritable = false;
+	UNiagaraEmitter* EmptyEmitter = UNiagaraEmitterFactoryNew::CreateEmptyEmitter();
 	return AddEmitter(FVersionedNiagaraEmitter(EmptyEmitter, FGuid()));
 }
 
@@ -764,9 +765,7 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddStateless
 		return nullptr;
 	}
 
-	// Reset view models before modifying the emitter handle list to prevent accessing deleted data.
-	ResetEmitterHandleViewModelsAndTracks();
-	// The operation rebuilds them and refreshes through OnEmitterListChanged, so there is no refresh after this.
+	// The operation rebuilds them and refreshes through OnPostEmitterListChange, so there is no refresh after this.
 	const FGuid NewEmitterHandleId = UE::Niagara::AssetOperations::AddStatelessEmitter(GetSystem(), NAME_None);
 	if (GetSystem().GetNumEmitters() == 1 && EditorSettings->GetAutoPlay() && Sequencer.IsValid())
 	{
@@ -801,9 +800,6 @@ void FNiagaraSystemViewModel::DuplicateEmitters(TArray<FEmitterHandleToDuplicate
 		return;
 	}
 
-	// Reset view models before modifying the emitter handle list to prevent accessing deleted data. Each copy kills the
-	// system instances itself, so there is no separate kill here.
-	ResetEmitterHandleViewModelsAndTracks();
 	const FScopedTransaction DeleteTransaction(EmitterHandlesToDuplicate.Num() == 1
 		? LOCTEXT("DuplicateEmitter", "Duplicate emitter")
 		: LOCTEXT("DuplicateEmitters", "Duplicate emitters"));
@@ -847,9 +843,15 @@ void FNiagaraSystemViewModel::DuplicateEmitters(TArray<FEmitterHandleToDuplicate
 
 	TMap<FNiagaraVariable, FNiagaraVariable> RenamedUserParameters;
 	const TArray<FGuid> NewEmitterHandleIds = UE::Niagara::AssetOperations::CopyEmitterHandles(Sources, GetSystem(), &RenamedUserParameters, false, false);
+	if (!NewEmitterHandleIds.ContainsByPredicate([](const FGuid& Id) { return Id.IsValid(); }))
+	{
+		// A pasted track can refer to an emitter that has since been removed.
+		RefreshSequencerTracks();
+		return;
+	}
 	for (int32 Index = 0; Index < NewEmitterHandleIds.Num(); ++Index)
 	{
-		if (OverviewNodes[Index])
+		if (NewEmitterHandleIds[Index].IsValid() && OverviewNodes[Index])
 		{
 			OverviewNodes[Index]->Initialize(&GetSystem(), NewEmitterHandleIds[Index]);
 		}
@@ -981,8 +983,6 @@ void FNiagaraSystemViewModel::DeleteEmitters(TSet<FGuid> EmitterHandleIdsToDelet
 {
 	if (EmitterHandleIdsToDelete.Num() > 0 && bIsReadOnly == false)
 	{
-		// Reset view models before modifying the emitter handle list to prevent accessing deleted data.
-		ResetEmitterHandleViewModelsAndTracks();
 		FNiagaraEditorUtilities::RemoveEmittersFromSystemByEmitterHandleId(GetSystem(), EmitterHandleIdsToDelete);
 		RequestCompileSystem();
 	}
@@ -2761,10 +2761,7 @@ void FNiagaraSystemViewModel::SetupSequencer()
 
 	NiagaraSequence->Initialize(this, MovieScene);
 
-	FFrameTime StartTime = GetEditorData().GetPlaybackRange().GetLowerBoundValue() * MovieScene->GetTickResolution();
-	int32      Duration  = (GetEditorData().GetPlaybackRange().Size<float>() * MovieScene->GetTickResolution()).FrameNumber.Value;
-
-	MovieScene->SetPlaybackRange(StartTime.RoundToFrame(), Duration);
+	NiagaraSystemViewModelLocal::SetSequencerPlaybackRange(*MovieScene, GetEditorData().GetPlaybackRange());
 
 	FMovieSceneEditorData& EditorData = NiagaraSequence->GetMovieScene()->GetEditorData();
 	float ViewTimeOffset = .1f;
@@ -3899,7 +3896,15 @@ void FNiagaraSystemViewModel::SystemChanged(UNiagaraSystem* ChangedSystem)
 	}
 }
 
-void FNiagaraSystemViewModel::EmitterListChanged(UNiagaraSystem& ChangedSystem)
+void FNiagaraSystemViewModel::PreEmitterListChange(UNiagaraSystem& ChangedSystem)
+{
+	if (System == &ChangedSystem && !GIsTransacting)
+	{
+		ResetEmitterHandleViewModelsAndTracks();
+	}
+}
+
+void FNiagaraSystemViewModel::PostEmitterListChange(UNiagaraSystem& ChangedSystem)
 {
 	if (System != &ChangedSystem || GIsTransacting)
 	{
@@ -3907,6 +3912,11 @@ void FNiagaraSystemViewModel::EmitterListChanged(UNiagaraSystem& ChangedSystem)
 	}
 
 	RefreshAll();
+	if (NiagaraSequence)
+	{
+		TGuardValue<bool> UpdateGuard(bUpdatingSequencerFromEmitterDataChange, true);
+		NiagaraSystemViewModelLocal::SetSequencerPlaybackRange(*NiagaraSequence->GetMovieScene(), GetEditorData().GetPlaybackRange());
+	}
 }
 
 void FNiagaraSystemViewModel::StatelessEmitterChanged(UNiagaraStatelessEmitter& ChangedEmitter)

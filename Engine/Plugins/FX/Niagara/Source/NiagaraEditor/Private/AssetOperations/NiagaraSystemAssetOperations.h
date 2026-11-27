@@ -21,7 +21,11 @@ namespace UE::Niagara::AssetOperations
 {
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEmitterRenamed, UNiagaraSystem&, FGuid);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEmitterEnabledChanged, UNiagaraSystem&, FGuid);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEmitterListChanged, UNiagaraSystem&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreEmitterListChange, UNiagaraSystem&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostEmitterListChange, UNiagaraSystem&);
+
+	/** Broadcasts before a handle array edit so listeners can release pointers and indices into the array. */
+	FOnPreEmitterListChange& OnPreEmitterListChange();
 
 	/**
 	 * Broadcasts after a handle is added or removed, before the operation's transaction scope ends.
@@ -29,11 +33,11 @@ namespace UE::Niagara::AssetOperations
 	 * A view model caches a raw handle pointer and an index per emitter, both of which the handle array invalidates
 	 * when it grows, so a listener has to rebuild those rather than only redraw.
 	 */
-	FOnEmitterListChanged& OnEmitterListChanged();
+	FOnPostEmitterListChange& OnPostEmitterListChange();
 
 	/**
 	 * Repairs the overview graph, which still holds nodes for emitters that moved or no longer exist, then broadcasts
-	 * OnEmitterListChanged. Every operation below calls it; a caller changing several handles suppresses it per change
+	 * OnPostEmitterListChange. Every operation below calls it; a caller changing several handles suppresses it per change
 	 * and calls this once when the batch is done.
 	 */
 	void FinishEmitterListChange(UNiagaraSystem& System);
@@ -48,13 +52,11 @@ namespace UE::Niagara::AssetOperations
 	bool CanAddEmitters(const UNiagaraSystem& System);
 
 	/**
-	 * Callers must detach live handle views before adding; FinishEmitterListChange rebuilds them afterward.
 	 * In placeholder systems, bCreateCopy selects duplication instead of direct insertion.
 	 * Returns an invalid guid, with no edit, when CanAddEmitters is false.
 	 */
 	FGuid AddEmitter(UNiagaraSystem& System, UNiagaraEmitter& Emitter, FGuid EmitterVersion, bool bCreateCopy = true, bool bShouldTransact = true);
 
-	/** Callers must detach live handle views before removal; FinishEmitterListChange rebuilds them afterward. */
 	void DeleteEmitters(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds, bool bShouldTransact = true);
 
 	/** False with a reason for empty text, text too long to become an FName, or a reserved parameter namespace the emitter's own parameters alias to. Trailing _N numbers are ignored, as adding an emitter drops them. */
@@ -86,9 +88,10 @@ namespace UE::Niagara::AssetOperations
 	/**
 	 * Duplicates a handle into a target system, preserving its mode. The two systems may be the same.
 	 * Returns the new handle's id, or an invalid guid for a missing source handle, a target failing CanAddEmitters, a refused requested name or a duplicate that did not register.
-	 * A caller copying several handles passes bFinishListChange false and repairs the graph and notifies once when done.
+	 * A caller copying several handles passes bFinishListChange false, lets the first copy notify before mutation,
+	 * passes bNotifyPreChange false for later copies, then repairs the graph and notifies once when done.
 	 */
-	FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact = true, bool bFinishListChange = true);
+	FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact = true, bool bFinishListChange = true, bool bNotifyPreChange = true);
 
 	/** One handle for CopyEmitterHandles to copy: the system holding it and its id there. */
 	struct FEmitterHandleCopySource

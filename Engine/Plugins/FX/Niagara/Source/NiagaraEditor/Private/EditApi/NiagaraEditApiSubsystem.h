@@ -15,6 +15,7 @@ class UNiagaraEditApiLiterals;
 class UNiagaraEditApiParameterBindings;
 class UNiagaraEditApiRenderers;
 class UNiagaraEditApiSimulationStages;
+class UNiagaraEditApiSystems;
 class UNiagaraEditApiUserParameters;
 
 /**
@@ -54,6 +55,9 @@ public:
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiSimulationStages> SimulationStages;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraEditApiSystems> Systems;
 
 	/** Inspects and edits User parameter definitions and defaults on system assets. */
 	UPROPERTY(meta = (PythonReadOnly))

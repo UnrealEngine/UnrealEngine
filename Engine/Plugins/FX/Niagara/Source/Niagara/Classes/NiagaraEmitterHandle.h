@@ -136,7 +136,7 @@ private:
 	UPROPERTY(meta = (PythonReadOnly))
 	FName Name;
 	
-	/** The id of this emitter handle. */
+	/** GUID used by APIs to identify this emitter within its system. */
 	UPROPERTY(VisibleAnywhere, Category="Emitter ID")
 	FGuid Id;
 

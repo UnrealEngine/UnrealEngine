@@ -680,7 +680,8 @@ private:
 	void OnParameterBindingChanged(UObject& Owner);
 
 	/** Called when the system's emitter handles are added to or removed from outside this view model. */
-	void EmitterListChanged(UNiagaraSystem& ChangedSystem);
+	void PreEmitterListChange(UNiagaraSystem& ChangedSystem);
+	void PostEmitterListChange(UNiagaraSystem& ChangedSystem);
 
 	/** Called when a stateless emitter owned by this system is edited from outside this view model. */
 	void StatelessEmitterChanged(UNiagaraStatelessEmitter& ChangedEmitter);

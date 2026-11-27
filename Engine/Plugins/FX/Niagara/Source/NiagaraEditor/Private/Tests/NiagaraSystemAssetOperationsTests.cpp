@@ -597,13 +597,13 @@ void FNiagaraCopyEmitterHandlesSpec::Define()
 		Sprite->MaterialUserParamBinding.Parameter = Material;
 		SourceInstance.Emitter->AddRenderer(Sprite, SourceInstance.Version);
 
-		ListChangedHandle = OnEmitterListChanged().AddLambda([this](UNiagaraSystem& System) { ListChanges.Add(&System); });
+		ListChangedHandle = OnPostEmitterListChange().AddLambda([this](UNiagaraSystem& System) { ListChanges.Add(&System); });
 		Transactions->Reset();
 	});
 
 	AfterEach([this]()
 	{
-		OnEmitterListChanged().Remove(ListChangedHandle);
+		OnPostEmitterListChange().Remove(ListChangedHandle);
 		ListChanges.Empty();
 		for (const TSharedRef<FNiagaraSystemViewModel>& Model : Models)
 		{

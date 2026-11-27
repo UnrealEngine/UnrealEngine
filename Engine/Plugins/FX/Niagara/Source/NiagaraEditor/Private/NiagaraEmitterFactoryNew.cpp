@@ -202,6 +202,17 @@ UObject* UNiagaraEmitterFactoryNew::FactoryCreateNew(UClass* Class, UObject* InP
 	return NewEmitter;
 }
 
+UNiagaraEmitter* UNiagaraEmitterFactoryNew::CreateEmptyEmitter()
+{
+	UNiagaraEmitter* EmptyEmitter = NewObject<UNiagaraEmitter>(GetTransientPackage());
+	InitializeEmitter(EmptyEmitter, /*bAddDefaultModulesAndRenderers=*/false);
+	FName EmptyEmitterName = FNiagaraEditorUtilities::GetUniqueObjectName<UNiagaraEmitter>(GetTransientPackage(), TEXT("Empty"));
+	EmptyEmitter->SetUniqueEmitterName(EmptyEmitterName.ToString());
+	EmptyEmitter->SetFlags(RF_Transactional);
+	EmptyEmitter->bIsInheritable = false;
+	return EmptyEmitter;
+}
+
 void UNiagaraEmitterFactoryNew::InitializeEmitter(UNiagaraEmitter* NewEmitter, bool bAddDefaultModulesAndRenderers)
 {
 	{

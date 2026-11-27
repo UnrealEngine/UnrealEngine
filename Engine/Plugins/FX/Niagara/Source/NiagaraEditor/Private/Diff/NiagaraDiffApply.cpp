@@ -1710,7 +1710,8 @@ namespace NiagaraDiffApplyPrivate
 			return CurrentIndex != INDEX_NONE;
 		}
 
-		// There's no reorder operation, so this follows what adding and deleting do around the handle list.
+		// Reordering invalidates the indices cached by live handle views.
+		UE::Niagara::AssetOperations::OnPreEmitterListChange().Broadcast(TargetSystem);
 		FNiagaraEditorUtilities::KillSystemInstances(TargetSystem);
 		TargetSystem.Modify();
 		FNiagaraEmitterHandle MovedHandle = TargetHandles[CurrentIndex];

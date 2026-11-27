@@ -544,6 +544,7 @@ void FNiagaraSystemUpdateContext::AddInternal(UNiagaraComponent* Comp, bool bReI
 {
 	PreWork.ExecuteIfBound(Comp);
 
+	const bool bWasDuringUpdateContextReset = Comp->IsDuringUpdateContextReset();
 	Comp->BeginUpdateContextReset();
 
 	// Ensure we wait for any concurrent work to complete
@@ -611,8 +612,11 @@ void FNiagaraSystemUpdateContext::AddInternal(UNiagaraComponent* Comp, bool bReI
 		}
 	}
 
-	// If we got here, we didn't add the component to any list, so end the reset immediately
-	Comp->EndUpdateContextReset();
+	// A previous gather may still have work queued for this component.
+	if (!bWasDuringUpdateContextReset)
+	{
+		Comp->EndUpdateContextReset();
+	}
 }
 
 FNiagaraScriptDataKey::FNiagaraScriptDataKey(const FNiagaraEmitterHandle* EmitterHandle, const UNiagaraScript& Script)

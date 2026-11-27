@@ -29,6 +29,9 @@ private:
 	//~ Begin UFactory Interface	
 
 public:
+	/** Transient, independent source used when adding an empty standard emitter to a system. */
+	static UNiagaraEmitter* CreateEmptyEmitter();
+
 	NIAGARAEDITOR_API static void InitializeEmitter(UNiagaraEmitter* NewEmitter, bool bAddDefaultModulesAndRenderers);
 
 private:

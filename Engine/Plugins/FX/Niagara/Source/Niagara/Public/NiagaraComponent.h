@@ -955,6 +955,7 @@ public:
 	NIAGARA_API bool IsRegisteredWithScalabilityManager() const;
 	NIAGARA_API int32 GetScalabilityManagerHandle() const;
 
+	bool IsDuringUpdateContextReset() const { return bDuringUpdateContextReset; }
 	inline void BeginUpdateContextReset(){ bDuringUpdateContextReset = true; }
 	inline void EndUpdateContextReset(){ bDuringUpdateContextReset = false; }
 
