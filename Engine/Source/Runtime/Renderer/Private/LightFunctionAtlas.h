@@ -163,6 +163,10 @@ struct FLightFunctionAtlas
 	bool IsOutOfSlots();
 	FString GetOutOfSlotWarningMessage();
 
+	// Returns the per light slot data otherwise read from LightInfoDataBuffer: (MinU, MinV, TanOuterAngle, 0).
+	// Sent per draw as uniform on mobile to deferred lights pass to render faster when the light is known on the CPU. Only valid after UpdateLightFunctionAtlas.
+	FVector4f GetLightSlotParameters(uint32 LightFunctionAtlasLightIndex) const;
+
 private:
 
 	void AllocateAtlasSlots(TConstArrayView<FViewInfo> Views);

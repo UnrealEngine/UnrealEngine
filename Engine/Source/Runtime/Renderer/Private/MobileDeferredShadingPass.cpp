@@ -111,7 +111,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredCommonParameters, )
 	SHADER_PARAMETER(FVector2f, LightFunctionParameters2)
 	SHADER_PARAMETER(FVector3f, CameraRelativeLightPosition)
 	SHADER_PARAMETER(float, LightFeatureFade)
-	SHADER_PARAMETER(uint32, DirLightFunctionAtlasLightIndex)
+	SHADER_PARAMETER(FVector4f, LightFunctionAtlasSlotParameters) // (MinU, MinV, TanOuterAngle, unused), see FLightFunctionAtlas::GetLightSlotParameters
 	SHADER_PARAMETER_STRUCT_INCLUDE(FContactShadowParameters, ContactShadow)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -602,12 +602,34 @@ static void GetLightMaterial(const FCachedLightMaterial& DefaultLightMaterial, c
 // rather than evaluating its light function material inline. Non-compatible materials and lights without an atlas slot keep the material path.
 static bool MobileLightUsesLightFunctionAtlas(const FViewInfo& View, const FLightSceneProxy* Proxy)
 {
-	return false; // Disabled for now while we figure out issues with performance on mobile.
-	//	&& View.Family->EngineShowFlags.LightFunctions
-	//	&& LightFunctionAtlas::IsEnabled(View, LightFunctionAtlas::ELightFunctionAtlasSystem::DeferredLighting)
-	//	&& Proxy->GetLightFunctionMaterial() != nullptr
-	//	&& Proxy->HasValidLightFunctionAtlasSlot()
-	//	&& CanLightUsesAtlasForUnbatchedLight(ERHIFeatureLevel::ES3_1, Proxy);
+	const FMaterialRenderProxy* LightFunctionMaterialProxy = Proxy->GetLightFunctionMaterial();
+	if (!View.Family->EngineShowFlags.LightFunctions
+		|| LightFunctionMaterialProxy == nullptr
+		|| !Proxy->HasValidLightFunctionAtlasSlot()
+		|| !LightFunctionAtlas::IsEnabled(View, LightFunctionAtlas::ELightFunctionAtlasSystem::DeferredLighting))
+	{
+		return false;
+	}
+
+	// Mirror GetLightMaterial: when the light function material is not available (not compiled/cooked for ES3_1) or is the default material,
+	// the inline path falls back to the default light function material, which compiles the light function out (USE_LIGHT_FUNCTION=0).
+	// Sampling the atlas in that case would only add cost just to sample white as the default material.
+	// Do not use GetIncompleteMaterialWithFallback here since it would return the atlas compatible default material.
+	const FMaterial* LightFunctionMaterial = LightFunctionMaterialProxy->GetMaterialNoFallback(ERHIFeatureLevel::ES3_1);
+	return LightFunctionMaterial != nullptr
+		&& LightFunctionMaterial->IsLightFunction()
+		&& !LightFunctionMaterial->IsDefaultMaterial()
+		&& LightFunctionMaterial->MaterialIsLightFunctionAtlasCompatible_RenderThread();
+}
+
+static FVector4f GetMobileLightFunctionAtlasSlotParameters(const FViewInfo& View, const FLightSceneProxy* Proxy, bool bUseLightFunctionAtlas)
+{
+	const LightFunctionAtlas::FLightFunctionAtlas* Atlas = View.LightFunctionAtlasViewData.GetLightFunctionAtlas();
+	if (!bUseLightFunctionAtlas || Atlas == nullptr)
+	{
+		return FVector4f::Zero();
+	}
+	return Atlas->GetLightSlotParameters(Proxy->GetLightFunctionAtlasLightIndex());
 }
 
 uint8 PassShadingModelStencilValue(bool bEnableShadingModelSupport)
@@ -849,7 +871,7 @@ static void RenderDirectionalLight(
 	PassParameters.AmbientLightingVolumeBakedTints = AmbientLightingVolumeBakedTints;
 	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 	PassParameters.LightFunctionAtlas = LightFunctionAtlasUniformBuffer;
-	PassParameters.MobileDeferredCommonParameters.DirLightFunctionAtlasLightIndex = bUseLightFunctionAtlas ? DirectionalLight.Proxy->GetLightFunctionAtlasLightIndex() : 0;
+	PassParameters.MobileDeferredCommonParameters.LightFunctionAtlasSlotParameters = GetMobileLightFunctionAtlasSlotParameters(View, DirectionalLight.Proxy, bUseLightFunctionAtlas);
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, DirectionalLight);
 	PassParameters.MobileDeferredCommonParameters.LightFeatureFade = 1.0f;
@@ -1146,6 +1168,7 @@ static void CollectLocalLightDrawCommands(
 	const float TanOuterAngle = bIsSpotLight ? FMath::Tan(LightSceneInfo.Proxy->GetOuterConeAngle()) : 1.0f;
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(TanOuterAngle, 1.0f /*ShadowFadeFraction*/, bIsSpotLight ? 1.0f : 0.0f, bIsPointLight ? 1.0f : 0.0f);
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters2 = FVector2f(LightSceneInfo.Proxy->GetLightFunctionFadeDistance(), LightSceneInfo.Proxy->GetLightFunctionDisabledBrightness());
+	PassParameters.MobileDeferredCommonParameters.LightFunctionAtlasSlotParameters = GetMobileLightFunctionAtlasSlotParameters(View, LightSceneInfo.Proxy, bUseLightFunctionAtlas);
 	const FVector Scale = LightSceneInfo.Proxy->GetLightFunctionScale();
 	// Switch x and z so that z of the user specified scale affects the distance along the light direction
 	const FVector InverseScale = FVector(1.f / Scale.Z, 1.f / Scale.Y, 1.f / Scale.X);

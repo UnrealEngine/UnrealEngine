@@ -33,9 +33,9 @@
 struct FLightFunctionSlotData
 {
 	uint LightType;
-	float DisabledBrightness;
+	half DisabledBrightness;
 	float FadeDistance;
-	float TanOuterAngle;
+	half TanOuterAngle;
 	float2 MinUV;
 	float4x4 TranslatedWorldToLight;
 };
@@ -81,26 +81,26 @@ FLightFunctionColor SampleLightFunctionSlot(FLightFunctionSlotData Slot, float2 
 FLightFunctionColor ApplyLightFunctionFade(float3 TranslatedWorldPosition, FLightFunctionSlotData Slot, FLightFunctionColor LightFunctionColor)
 {
 	// Calculate radial view distance for stable fading
-	float ViewDistance = GetDistanceToCameraFromViewVector(PrimaryView.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
+	float ViewDistance = length(PrimaryView.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
 	half DistanceFadeAlpha = saturate((Slot.FadeDistance - ViewDistance) / (Slot.FadeDistance * .2f));
 	// Fade to disabled based on FadeDistance
 	LightFunctionColor = lerp(half(Slot.DisabledBrightness), LightFunctionColor, DistanceFadeAlpha);
 	// Fade to disabled based on ShadowFadeFraction
-	const float ShadowFadeFraction = 1.0f; // Not setup
+	const half ShadowFadeFraction = 1.0f; // Not setup
 	LightFunctionColor = LightFunctionColor; // lerp(DisabledBrightness, LightFunctionColor, ShadowFadeFraction);
 
 	return LightFunctionColor;
 }
 
-// Projects the position into the light function slot according to LightType, then samples and fades the light function.
-// When LightType is a compile time constant, the light type switch is compiled out.
-FLightFunctionColor GetLocalLightFunctionInner(float3 TranslatedWorldPosition, FLightFunctionSlotData Slot, uint LightType)
+// Projects the position into the light function slot according to Slot.LightType, then samples and fades the light function.
+// When Slot.LightType is a compile time constant, the light type switch is compiled out.
+FLightFunctionColor GetLocalLightFunctionInner(float3 TranslatedWorldPosition, FLightFunctionSlotData Slot)
 {
 	float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), Slot.TranslatedWorldToLight);
 	float3 LightVector = HomogeneousShadowPosition.zyx / HomogeneousShadowPosition.w;
 	float2 LightFunctionUV = LightVector.xy;
 
-	switch (LightType)
+	switch (Slot.LightType)
 	{
 
 	case LIGHT_TYPE_SPOT:
@@ -111,10 +111,10 @@ FLightFunctionColor GetLocalLightFunctionInner(float3 TranslatedWorldPosition, F
 
 	case LIGHT_TYPE_POINT:
 	{
-		float3 UnitLightVector = normalize(LightVector);
+		half3 UnitLightVector = half3(normalize(LightVector));
 		// Setup 2d UVs for a point light that map the texture using spherical coordinates, which is how max handles a 2d texture projector on a point light
 		// Artists should use a cubemap indexed by a light vector to get better quality
-		LightFunctionUV = float2((atan2(UnitLightVector.y, UnitLightVector.x) + PI) / (2 * PI), acos(UnitLightVector.z) / PI);
+		LightFunctionUV = float2((atan2Fast(UnitLightVector.y, UnitLightVector.x) + PI) / (2 * PI), acosFast4(UnitLightVector.z) / PI);
 		break;
 	}
 
@@ -146,11 +146,18 @@ FLightFunctionColor GetLocalLightFunctionInner(float3 TranslatedWorldPosition, F
 
 // Sample the light function of a light whose type is known by the caller.
 // When LightType is a compile time constant (e.g. a shader permutation), the light type switch is compiled out.
-// LightFunctionAtlasLightIndex must be valid (!= 0): there is no early out for lights without a light function.
-FLightFunctionColor GetLocalLightFunctionCommonSpecialised(float3 TranslatedWorldPosition, uint LightFunctionAtlasLightIndex, uint LightType)
+// All the light slot data is provided by the caller (e.g. as per draw uniforms) so nothing is fetched per pixel from LightInfoDataBuffer to be faster, especially on mobile.
+// The values must match what the atlas stores for the light (see FLightFunctionAtlas::RenderLightFunctionAtlas and FLightFunctionAtlas::GetLightSlotParameters).
+FLightFunctionColor GetLocalLightFunctionCommonSpecialised(float3 TranslatedWorldPosition, uint LightType, float4x4 TranslatedWorldToLight, float2 MinUV, float FadeDistance, float DisabledBrightness, float TanOuterAngle)
 {
-	FLightFunctionSlotData Slot = GetLightFunctionSlotData(LightFunctionAtlasLightIndex);
-	return GetLocalLightFunctionInner(TranslatedWorldPosition, Slot, LightType);
+	FLightFunctionSlotData Slot;
+	Slot.LightType = LightType;
+	Slot.DisabledBrightness = DisabledBrightness;
+	Slot.FadeDistance = FadeDistance;
+	Slot.TanOuterAngle = TanOuterAngle;
+	Slot.MinUV = MinUV;
+	Slot.TranslatedWorldToLight = TranslatedWorldToLight;
+	return GetLocalLightFunctionInner(TranslatedWorldPosition, Slot);
 }
 
 // Sample the light function of any light, the light type is read from the light function atlas slot.
@@ -163,5 +170,5 @@ FLightFunctionColor GetLocalLightFunctionCommon(float3 TranslatedWorldPosition, 
 	}
 
 	FLightFunctionSlotData Slot = GetLightFunctionSlotData(LightFunctionAtlasLightIndex);
-	return GetLocalLightFunctionInner(TranslatedWorldPosition, Slot, Slot.LightType);
+	return GetLocalLightFunctionInner(TranslatedWorldPosition, Slot);
 }

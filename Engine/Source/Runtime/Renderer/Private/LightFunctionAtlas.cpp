@@ -613,6 +613,34 @@ TRDGUniformBufferRef<FLightFunctionAtlasGlobalParameters> FLightFunctionAtlas::G
 	return DefaultLightFunctionAtlasGlobalParametersUB;
 }
 
+static float GetLightFunctionTanOuterAngle(const FLightSceneProxy* Proxy)
+{
+	const uint8 LightType = Proxy->GetLightType();
+	float TanOuterAngle = LightType == LightType_Spot ? FMath::Tan(Proxy->GetOuterConeAngle()) : -1.0f;
+	if (LightType == LightType_Rect)
+	{
+		const FRectLightSceneProxy* RectLightProxy = (const FRectLightSceneProxy*)Proxy;
+		if (RectLightProxy->LightFunctionConeAngleTangent > 0.0f)
+		{
+			TanOuterAngle = RectLightProxy->LightFunctionConeAngleTangent;
+		}
+	}
+	return TanOuterAngle;
+}
+
+FVector4f FLightFunctionAtlas::GetLightSlotParameters(uint32 LightFunctionAtlasLightIndex) const
+{
+	if (!EffectiveLocalLightSlotArray.IsValidIndex(LightFunctionAtlasLightIndex))
+	{
+		return FVector4f(0.0f, 0.0f, -1.0f, 0.0f);
+	}
+
+	const EffectiveLocalLightSlot& LightSlot = EffectiveLocalLightSlotArray[LightFunctionAtlasLightIndex];
+	const EffectiveLightFunctionSlot& AtlasSlot = EffectiveLightFunctionSlotArray[LightSlot.LightFunctionAtlasSlotIndex];
+	const float TanOuterAngle = LightSlot.LightSceneInfo ? GetLightFunctionTanOuterAngle(LightSlot.LightSceneInfo->Proxy) : -1.0f;
+	return FVector4f(AtlasSlot.MinU, AtlasSlot.MinV, TanOuterAngle, 0.0f);
+}
+
 void FLightFunctionAtlas::RenderLightFunctionAtlas(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views)
 {
 	if (!IsLightFunctionAtlasEnabled())
@@ -697,15 +725,7 @@ void FLightFunctionAtlas::RenderLightFunctionAtlas(FRDGBuilder& GraphBuilder, TA
 			ensure(FMath::IsNearlyEqual((PackedAtlasSlotMinUV & 0xFFFF) / 65536.0f, AtlasSlot.MinU, IntegerUVTolerance));
 			ensure(FMath::IsNearlyEqual(((PackedAtlasSlotMinUV >> 16) & 0xFFFF) / 65536.0f, AtlasSlot.MinV, IntegerUVTolerance));
 
-			float TanOuterAngle = LightType == LightType_Spot ? FMath::Tan(LightSceneInfo->Proxy->GetOuterConeAngle()) : -1.0f;
-			if (LightType == LightType_Rect)
-			{
-				FRectLightSceneProxy* RectLightProxy = (FRectLightSceneProxy*)LightSceneInfo->Proxy;
-				if (RectLightProxy->LightFunctionConeAngleTangent > 0.0f)
-				{
-					TanOuterAngle = RectLightProxy->LightFunctionConeAngleTangent;
-				}
-			}
+			const float TanOuterAngle = GetLightFunctionTanOuterAngle(Proxy);
 
 			// ShadowFadeFraction is unused.
 			LightInfoDataBufferPtr[OutputBufferLightIndex].Parameters = FVector4f(Proxy->GetLightFunctionFadeDistance(), FMath::AsFloat(PackedLightInfoDataParams), FMath::AsFloat(PackedAtlasSlotMinUV), TanOuterAngle);
