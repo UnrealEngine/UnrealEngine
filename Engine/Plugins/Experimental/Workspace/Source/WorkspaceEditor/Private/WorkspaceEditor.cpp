@@ -40,6 +40,7 @@
 #include "Viewports.h"
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Styling/SlateIconFinder.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWorkspaceEditor, Log, All);
@@ -305,6 +306,8 @@ void FWorkspaceEditor::PostInitAssetEditor()
 	ExtendMenu();
 	ExtendToolbar();
 	
+	AssetRenamedHandle = IAssetRegistry::GetChecked().OnAssetRenamed().AddSP(this, &FWorkspaceEditor::HandleAssetRenamed);
+
 	Workspace->LoadState();
 	GetSchema()->OnLoadWorkspaceState(SharedThis(this), Workspace->GetState()->UserState);
 	RestoreEditedObjectState();
@@ -361,9 +364,15 @@ void FWorkspaceEditor::RestoreEditedObjectState()
 	const TArray<TInstancedStruct<FWorkspaceDocumentState>> DocumentStates = Workspace->GetState()->DocumentStates;
 	for (const TInstancedStruct<FWorkspaceDocumentState>& DocumentState : DocumentStates)
 	{
-		if (UObject* Object = DocumentState.Get().Object.TryLoad())
+		// A stale export opens the document with the wrong breadcrumb trail, so every asset on its route has to load
+		UObject* Object = DocumentState.Get().Object.TryLoad();
+		if (Object && DocumentState.Get().Export.ResolvesAllAssetPaths())
 		{
 			OpenDocument(Object, DocumentState.Get().Export, FDocumentTracker::RestorePreviousDocument);
+		}
+		else
+		{
+			UE_LOGF(LogWorkspaceEditor, Display, "Skipped restoring document %ls because its object or export no longer resolves", *DocumentState.Get().Object.ToString());
 		}
 	}
 }
@@ -382,6 +391,64 @@ void FWorkspaceEditor::SaveEditedObjectState() const
 	Workspace->SaveState();
 }
 
+void FWorkspaceEditor::HandleAssetRenamed(const FAssetData& InAssetData, const FString& InOldName)
+{
+	const FSoftObjectPath OldAssetPath(InOldName);
+	const FSoftObjectPath NewAssetPath = InAssetData.GetSoftObjectPath();
+
+	// Recorded first: open tabs apply it now, payloads held by tab history when the summoner reinstates them
+	AssetRenames.Emplace(OldAssetPath, NewAssetPath);
+
+	// The asset tools rewrite soft paths only in saved packages the registry lists as referencers; a workspace built
+	// around its root asset, or one not saved yet, is not among them, so its entries would keep the old path and the
+	// outliner, which reads the registry at the entry's path, would lose the item
+	for (UWorkspaceAssetEntry* AssetEntry : Workspace->AssetEntries)
+	{
+		if (AssetEntry != nullptr && AssetEntry->Asset.ToSoftObjectPath().GetAssetPath() == OldAssetPath.GetAssetPath())
+		{
+			AssetEntry->Asset = TSoftObjectPtr<UObject>(FSoftObjectPath(NewAssetPath.GetAssetPath(), AssetEntry->Asset.ToSoftObjectPath().GetSubPathUtf8String()));
+		}
+	}
+
+	for (const TSharedPtr<SDockTab>& Tab : DocumentManager->GetAllDocumentTabs())
+	{
+		if (Tab.IsValid())
+		{
+			StaticCastSharedRef<SWorkspaceTabWrapper>(Tab->GetContent())->RemapAssetPath(OldAssetPath, NewAssetPath);
+		}
+	}
+
+	if (LastDocument.IsSet())
+	{
+		// Views keyed on the focused document cache its export
+		if (LastDocument->Export.RemapAssetPath(OldAssetPath, NewAssetPath))
+		{
+			OnFocusedDocumentChangedDelegate.Broadcast(LastDocument.GetValue());
+		}
+	}
+
+	if (ViewportPinnedAssetPath.GetAssetPath() == OldAssetPath.GetAssetPath())
+	{
+		ViewportPinnedAssetPath = FSoftObjectPath(NewAssetPath.GetAssetPath(), ViewportPinnedAssetPath.GetSubPathUtf8String());
+	}
+
+	OnAssetRenamedDelegate.Broadcast(OldAssetPath, NewAssetPath);
+
+	// Last, so a listener sees every document remapped; the outliner folds the refreshes of one frame into its next tick
+	Workspace->BroadcastModified();
+}
+
+void FWorkspaceEditor::ApplyAssetRenames(const TSharedRef<FTabPayload>& InPayload) const
+{
+	// A payload counts the renames it has seen, so a path another asset takes over later is not rewritten again
+	for (int32 RenameIndex = FTabPayload_WorkspaceDocument::GetAppliedAssetRenames(InPayload); RenameIndex < AssetRenames.Num(); ++RenameIndex)
+	{
+		FTabPayload_WorkspaceDocument::RemapAssetPath(InPayload, AssetRenames[RenameIndex].Key, AssetRenames[RenameIndex].Value);
+	}
+
+	FTabPayload_WorkspaceDocument::SetAppliedAssetRenames(InPayload, AssetRenames.Num());
+}
+
 TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, FDocumentTracker::EOpenDocumentCause InCause)
 {
 	const FSoftObjectPath ObjectPath(InForObject);
@@ -393,6 +460,7 @@ TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, 
 TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, const FWorkspaceOutlinerItemExport& InExport, FDocumentTracker::EOpenDocumentCause InCause)
 {
 	const TSharedRef<FTabPayload_WorkspaceDocument> Payload = FTabPayload_WorkspaceDocument::Make(InForObject, InExport);
+	FTabPayload_WorkspaceDocument::SetAppliedAssetRenames(Payload, AssetRenames.Num());
 	const bool bIsSupportedDocument = DocumentManager->FindSupportingFactory(Payload).IsValid();
 	if (bIsSupportedDocument)
 	{
@@ -1486,7 +1554,12 @@ void FWorkspaceEditor::OnClose()
 	{
 		SaveEditedObjectState();
 	}
-	
+
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->OnAssetRenamed().Remove(AssetRenamedHandle);
+	}
+
 	if (DetailsView.IsValid())
 	{
 		DetailsView->SetObject(nullptr);

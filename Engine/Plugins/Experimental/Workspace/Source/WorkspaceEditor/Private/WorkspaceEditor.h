@@ -142,6 +142,12 @@ private:
 
 	void SaveEditedObjectState() const;
 
+	// Open documents keep the export they were opened with, and the close path records that export
+	void HandleAssetRenamed(const FAssetData& InAssetData, const FString& InOldName);
+
+	// A payload reinstated from tab history predates the renames recorded since it was stored
+	void ApplyAssetRenames(const TSharedRef<FTabPayload>& InPayload) const;
+
 	TSharedPtr<SDockTab> OpenDocument(const UObject* InForObject, FDocumentTracker::EOpenDocumentCause InCause);
 	TSharedPtr<SDockTab> OpenDocument(const UObject* InForObject, const FWorkspaceOutlinerItemExport& InExport, FDocumentTracker::EOpenDocumentCause InCause);
 	TSharedPtr<SDockTab> OpenObjectDocument(UObject* InObject, FDocumentTracker::EOpenDocumentCause InCause);
@@ -183,6 +189,12 @@ private:
 
 	// Document tracker
 	TSharedPtr<FDocumentTracker> DocumentManager;
+	FDelegateHandle AssetRenamedHandle;
+	TArray<TPair<FSoftObjectPath, FSoftObjectPath>> AssetRenames;
+
+	// Document widgets keep their own copy of the document they were made for
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAssetRenamed, const FSoftObjectPath& /*InOldAssetPath*/, const FSoftObjectPath& /*InNewAssetPath*/);
+	FOnAssetRenamed OnAssetRenamedDelegate;
 
 	TSharedPtr<SWorkspaceView> WorkspaceView;
 

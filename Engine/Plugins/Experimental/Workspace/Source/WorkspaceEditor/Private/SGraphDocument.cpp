@@ -15,12 +15,13 @@ void SGraphDocument::PrivateRegisterAttributes(FSlateAttributeInitializer&)
 {
 }
 
-void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InHostingApp, const FWorkspaceDocument& InWorkspaceDocument)
+void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InWorkspaceEditor, const FWorkspaceDocument& InWorkspaceDocument)
 {
-	HostingAppPtr = InHostingApp;
+	HostingAppPtr = InWorkspaceEditor;
 	EdGraph = InWorkspaceDocument.GetTypedObjectChecked<UEdGraph>();
 	Document = InWorkspaceDocument;
-	
+	InWorkspaceEditor->OnAssetRenamedDelegate.AddSP(this, &SGraphDocument::HandleAssetRenamed);
+
 	BindCommands();
 
 	OnCanDeleteSelectedNodes = InArgs._OnCanDeleteSelectedNodes;
@@ -76,6 +77,11 @@ void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEd
 		.OnNavigateHistoryBack(InArgs._OnNavigateHistoryBack)		
 		.OnNavigateHistoryForward(InArgs._OnNavigateHistoryForward)
 	];
+}
+
+void SGraphDocument::HandleAssetRenamed(const FSoftObjectPath& InOldAssetPath, const FSoftObjectPath& InNewAssetPath)
+{
+	Document.Export.RemapAssetPath(InOldAssetPath, InNewAssetPath);
 }
 
 void SGraphDocument::BindCommands()

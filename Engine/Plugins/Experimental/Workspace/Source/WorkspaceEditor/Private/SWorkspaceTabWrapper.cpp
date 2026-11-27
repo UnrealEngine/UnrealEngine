@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "ToolMenus.h"
 #include "WorkspaceSchema.h"
+#include "WorkspaceTabPayload.h"
 
 #define LOCTEXT_NAMESPACE "SWorkspaceTabWrapper"
 
@@ -17,6 +18,7 @@ void SWorkspaceTabWrapper::Construct( const FArguments& InArgs, TSharedPtr<class
 	WeakWorkspaceEditor = StaticCastSharedRef<UE::Workspace::FWorkspaceEditor>(InEditorContext.WorkspaceEditor);
 	WeakDocumentObject = InEditorContext.Document.GetObject();
 	Export = InEditorContext.Document.Export;
+	WeakTabInfo = InTabInfo;
 
 	if (InTabInfo->GetTab().IsValid())
 	{
@@ -230,7 +232,48 @@ void SWorkspaceTabWrapper::Construct( const FArguments& InArgs, TSharedPtr<class
 	];
 
 	RebuildBreadcrumbTrail();
-} 
+}
+
+void SWorkspaceTabWrapper::RemapAssetPath(const FSoftObjectPath& InOldAssetPath, const FSoftObjectPath& InNewAssetPath)
+{
+	// The payload is what the tab records on close; the editor applies the renames it has not seen yet
+	const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin();
+	const TSharedPtr<FTabInfo> TabInfo = WeakTabInfo.Pin();
+	if (SharedWorkspaceEditor.IsValid() && TabInfo.IsValid())
+	{
+		if (const TSharedPtr<FTabPayload> Payload = TabInfo->GetPayload())
+		{
+			SharedWorkspaceEditor->ApplyAssetRenames(Payload.ToSharedRef());
+		}
+	}
+
+	if (Export.RemapAssetPath(InOldAssetPath, InNewAssetPath))
+	{
+		RebuildBreadcrumbTrail();
+		RefreshTabLabel();
+	}
+}
+
+void SWorkspaceTabWrapper::RefreshTabLabel() const
+{
+	const TSharedPtr<FTabInfo> TabInfo = WeakTabInfo.Pin();
+	if (!TabInfo.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<SDockTab> Tab = TabInfo->GetTab().Pin();
+	const TSharedPtr<FDocumentTabFactory> Factory = TabInfo->GetFactory().Pin();
+	if (Tab.IsValid() && Factory.IsValid())
+	{
+		// The same inputs the spawn used, with the payload's export as it is now
+		FWorkflowTabSpawnInfo SpawnInfo;
+		SpawnInfo.Payload = TabInfo->GetPayload();
+		SpawnInfo.TabInfo = TabInfo;
+		Tab->SetLabel(Factory->ConstructTabName(SpawnInfo));
+		Tab->SetTabToolTipWidget(Factory->CreateTabToolTipWidget(SpawnInfo));
+	}
+}
 
 void SWorkspaceTabWrapper::RebuildBreadcrumbTrail() const
 {
@@ -245,11 +288,8 @@ void SWorkspaceTabWrapper::RebuildBreadcrumbTrail() const
 
 		for (const FWorkspaceOutlinerItemExport& DocumentExport : Exports)
 		{
-			UObject* DocumentID = DocumentExport.GetFirstObjectOfType<UObject>();
-			check(DocumentID);
-
-			// [TODO] DocumentID can fail to resolve for previously moved assets (need to resolve redirector?)
-			if (DocumentID)
+			// A stale export, left by a moved or deleted asset, contributes no crumb
+			if (UObject* DocumentID = DocumentExport.GetFirstObjectOfType<UObject>())
 			{
 				if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 				{
