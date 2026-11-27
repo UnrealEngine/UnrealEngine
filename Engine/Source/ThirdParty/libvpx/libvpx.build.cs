@@ -23,13 +23,13 @@ public class LibVpx : ModuleRules
 		if (LibVPXVersionNumber >= new System.Version(1, 15, 1))
 		{
 			string Config = "Release";
-			PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "Arm64" : "x86_64";
 			string libraryName = "libvpx";
 
 			// ------------------------------------------------------
 			// -------------- DESKTOP PLATFORMS
 			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
+				PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "Arm64" : "x86_64";
 				// The arm64 archive is an ordinary MSVC library that happens to be
 				// named libvpx.a.
 				string Extension = Target.Architecture == UnrealArch.Arm64 ? ".a" : ".lib";
@@ -37,6 +37,7 @@ public class LibVpx : ModuleRules
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
+				PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "Arm64" : "x86_64";
 				PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, "Linux", PlatformSubdir, Config, $"{libraryName}.a"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
