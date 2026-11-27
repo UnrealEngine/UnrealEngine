@@ -23,7 +23,7 @@ internal sealed record AppiumCapabilities
 	public required string Udid { get; init; }
 
 	[JsonPropertyName("appium:bundleId")]
-	public required string BundleId { get; init; }
+	public string? BundleId { get; init; }
 
 	[JsonPropertyName("appium:autoAcceptAlerts")]
 	public bool? AutoAcceptAlerts { get; init; }

@@ -133,7 +133,10 @@ namespace Gauntlet
 
 				if (TargetDeviceIOS.UseDeviceCtl)
 				{
-					Capabilities = Capabilities with { SkipLogCapture = true };
+					// Gauntlet has already launched the app, so the session needs no bundleId. With one, xcuitest first
+					// checks the app is installed, and that check fails on hosts where CoreDevice app enumeration
+					// returns nothing. Workaround: remove with FORT-1204617.
+					Capabilities = Capabilities with { BundleId = null, SkipLogCapture = true };
 
 					if (!string.IsNullOrEmpty(DeviceIPAddress))
 					{
