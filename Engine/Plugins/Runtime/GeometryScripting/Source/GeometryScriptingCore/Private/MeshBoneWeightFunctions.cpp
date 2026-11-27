@@ -705,7 +705,8 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneW
 		SkinBindingOp.CalculateResult(nullptr);
 		bBindFailed = SkinBindingOp.GetResultInfo().HasFailed();
 
-		EditMesh = MoveTemp(*SkinBindingOp.ExtractResult().Release());
+		const TUniquePtr<FDynamicMesh3> ResultMesh = SkinBindingOp.ExtractResult();
+		EditMesh = MoveTemp(*ResultMesh);
 	}, EDynamicMeshChangeType::AttributeEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 
 	if (bBindFailed)
