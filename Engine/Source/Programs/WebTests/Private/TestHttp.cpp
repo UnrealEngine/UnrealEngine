@@ -2722,16 +2722,20 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry respect Retry-After heade
 	HttpRequest->SetVerb(TEXT("GET"));
 	HttpRequest->SetHeader(TEXT("Retry-After"), FString::Format(TEXT("{0}"), { RetryAfter })); // Will be forwarded back in response
 
+	// The lockout is timed from the first response. Timing from the start of the request would also count the first
+	// request's round trip, which can be long on a slow device or network.
+	TSharedRef<double> LockoutStartTime = MakeShared<double>(0.0);
+
 	++ExpectingExtraCallbacks;
-	HttpRequest->OnRequestWillRetry().BindLambda([this, RetryAfter](FHttpRequestPtr /*Request*/, FHttpResponsePtr /*Response*/, float LockoutPeriod) {
+	HttpRequest->OnRequestWillRetry().BindLambda([this, RetryAfter, LockoutStartTime](FHttpRequestPtr /*Request*/, FHttpResponsePtr /*Response*/, float LockoutPeriod) {
 		--ExpectingExtraCallbacks;
 		CHECK(FMath::IsNearlyEqual(LockoutPeriod, (float)(RetryAfter)));
+		*LockoutStartTime = FPlatformTime::Seconds();
 	});
 
-	const double StartTime = FPlatformTime::Seconds();
-	HttpRequest->OnProcessRequestComplete().BindLambda([RetryAfter, StartTime](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+	HttpRequest->OnProcessRequestComplete().BindLambda([RetryAfter, LockoutStartTime](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(bSucceeded);
-		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+		const double DurationInSeconds = FPlatformTime::Seconds() - *LockoutStartTime;
 		CHECK(FMath::IsNearlyEqual(DurationInSeconds, (float)(RetryAfter), HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
 	});
 
