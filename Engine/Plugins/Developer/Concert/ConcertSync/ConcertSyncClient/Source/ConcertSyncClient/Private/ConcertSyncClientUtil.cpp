@@ -43,6 +43,7 @@
 	#include "Modules/ModuleManager.h"
 	#include "ObjectTools.h"	
 	#include "PackageTools.h"
+	#include "ScopedTransaction.h"
 	#include "Selection.h"
 	#include "Subsystems/AssetEditorSubsystem.h"
 	#include "Subsystems/EditorActorSubsystem.h"
@@ -438,6 +439,16 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 #if WITH_EDITOR
 									if (GIsEditor && !OwnerWorld->IsPlayInEditor())
 									{
+										// The server already made this copy; here the editor only mirrors it, so it must create no local transaction:
+										// Concert would send it back to the server, and the editor would get an undo entry for work the server did, which
+										// the editor cannot undo. bTransact = false stops only DuplicateActor's own transaction. Inside it, the paste
+										// attaches the copy to its source's parent and opens an "Attach actors" transaction anyway, which records the copy
+										// under its temporary paste name. This transaction takes in that nested one, and Cancel below drops both: nothing
+										// is kept for undo or sent. The attach is not needed: the copy is detached below, and the server sends its own.
+										// Not opened when a transaction is already active: the nested one would merge into it, and Cancel would drop the
+										// active one too.
+										FScopedTransaction RemoteCopyTransaction(NSLOCTEXT("ConcertSyncClientUtil", "CopyRemoteActor", "Copy Remote Actor"), !GEditor->IsTransactionActive());
+
 										UEditorActorSubsystem::FActorDuplicateParameters DuplicateParams;
 										DuplicateParams.LevelOverride = OuterLevel;
 										DuplicateParams.bTransact = false;
@@ -453,6 +464,8 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 											DetachmentRules.bCallModify = false;
 											CastChecked<AActor>(ObjectResult.Obj)->DetachFromActor(DetachmentRules);
 										}
+
+										RemoteCopyTransaction.Cancel();
 									}
 									else
 #endif	// WITH_EDITOR
