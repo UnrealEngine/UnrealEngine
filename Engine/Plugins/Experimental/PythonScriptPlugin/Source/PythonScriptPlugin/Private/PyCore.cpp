@@ -29,6 +29,7 @@
 #include "Containers/Ticker.h"
 #include "Delegates/IDelegateInstance.h"
 #include "UObject/Class.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/ObjectRedirector.h"
@@ -413,6 +414,21 @@ void ApplyMetaData(PyObject* InMetaData, const TFunctionRef<void(const FString&,
 			InPredicate(MetaDataKeyStr, MetaDataValueStr);
 		}
 	}
+}
+
+// Looking up an object is fatal while a package is saving or garbage collection holds the object hash.
+// Returns true after raising a retryable Python error when the lookup is not currently allowed.
+bool RaiseIfLookupBlocked(const TCHAR* InFuncName)
+{
+	const bool bIsGarbageCollecting = IsGarbageCollectingAndLockingUObjectHashTables();
+	if (!UE::IsFindObjectAllowed())
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InFuncName, bIsGarbageCollecting
+			? TEXT("Objects cannot be looked up while garbage collection is running; retry when it finishes")
+			: TEXT("Objects cannot be looked up while a package is saving; retry when the save finishes"));
+		return true;
+	}
+	return false;
 }
 
 } // namespace PyCoreUtil
@@ -1615,6 +1631,11 @@ PyObject* LoadModule(PyObject* InSelf, PyObject* InArgs)
 
 PyObject* FindOrLoadObjectImpl(PyObject* InSelf, PyObject* InArgs, PyObject* InKwds, const TCHAR* InFuncName, const TFunctionRef<UObject*(UClass*, UObject*, const TCHAR*)>& InFunc)
 {
+	if (PyCoreUtil::RaiseIfLookupBlocked(InFuncName))
+	{
+		return nullptr;
+	}
+
 	PyObject* PyOuterObj = nullptr;
 	PyObject* PyNameObj = nullptr;
 	PyObject* PyTypeObj = nullptr;
@@ -1761,6 +1782,11 @@ PyObject* LoadObject(PyObject* InSelf, PyObject* InArgs, PyObject* InKwds)
 
 PyObject* LoadClass(PyObject* InSelf, PyObject* InArgs, PyObject* InKwds)
 {
+	if (PyCoreUtil::RaiseIfLookupBlocked(TEXT("load_class")))
+	{
+		return nullptr;
+	}
+
 	PyObject* PyOuterObj = nullptr;
 	PyObject* PyNameObj = nullptr;
 	PyObject* PyTypeObj = nullptr;
@@ -1805,6 +1831,11 @@ PyObject* LoadClass(PyObject* InSelf, PyObject* InArgs, PyObject* InKwds)
 
 PyObject* FindOrLoadAssetImpl(PyObject* InSelf, PyObject* InArgs, PyObject* InKwds, const TCHAR* InFuncName, const TFunctionRef<UObject*(UClass*, UObject*, const TCHAR*)>& InFunc)
 {
+	if (PyCoreUtil::RaiseIfLookupBlocked(InFuncName))
+	{
+		return nullptr;
+	}
+
 	PyObject* PyNameObj = nullptr;
 	PyObject* PyTypeObj = nullptr;
 	PyObject* PyFollowRedirectorsObj = nullptr;
@@ -1892,6 +1923,11 @@ PyObject* LoadAsset(PyObject* InSelf, PyObject* InArgs, PyObject* InKwds)
 
 PyObject* FindOrLoadPackageImpl(PyObject* InSelf, PyObject* InArgs, const TCHAR* InFuncName, const TFunctionRef<UPackage*(const TCHAR*)>& InFunc)
 {
+	if (PyCoreUtil::RaiseIfLookupBlocked(InFuncName))
+	{
+		return nullptr;
+	}
+
 	PyObject* PyNameObj = nullptr;
 
 	if (!PyArg_ParseTuple(InArgs, TCHAR_TO_UTF8(*FString::Printf(TEXT("O:%s"), InFuncName)), &PyNameObj))
