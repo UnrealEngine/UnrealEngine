@@ -23,6 +23,9 @@ public:
 	UPROPERTY(DisplayName = "Variable", EditAnywhere, Category="Variable")
 	FAnimNextVariableReference Variable;
 
+	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual FString GetDebugName() const override;
 	bool GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const override;
 	bool GetValue(FChooserEvaluationContext& Context, FPoseSearchHistory& OutResult) const override;
 	virtual bool IsBound() const { return !Variable.IsNone(); }
