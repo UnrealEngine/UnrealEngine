@@ -33,7 +33,6 @@ public:
 	virtual void Exit() override;
 	virtual void CreateToolkit() override;
 	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
-	virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) override;
 	virtual TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> GetModeCommands() const override;
 
 	static UMeshPaintingToolProperties* GetToolProperties();
@@ -50,9 +49,6 @@ public:
 	static FName MeshPaintMode_VertexWeights;
 	static FName MeshPaintMode_TextureColor;
 	static FName MeshPaintMode_TextureAsset;
-	static FString VertexSelectToolName;
-	static FString TextureColorSelectToolName;
-	static FString TextureAssetSelectToolName;
 	static FString VertexColorPaintToolName;
 	static FString VertexWeightPaintToolName;
 	static FString TextureColorPaintToolName;
@@ -98,7 +94,11 @@ protected:
 	void UpdateCachedDataSizes();
 	void EndPaintToolIfNoLongerValid();
 
-	bool IsInSelectTool() const;
+	/** Returns the name of the paint tool registered for a palette, or an empty string for an unknown palette. */
+	static FString GetPaintToolNameForPalette(const FName InPaletteName);
+	/** Starts the paint tool of a palette if the selection supports it. Returns true if that tool is active afterwards. */
+	bool StartPaintToolForPalette(const FName InPaletteName);
+
 	bool IsInPaintTool() const;
 
 	// Start command bindings

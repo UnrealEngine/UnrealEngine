@@ -93,9 +93,6 @@ void UMeshTexturePaintingTool::Setup()
 
 	BrushStampIndicator->LineColor = FLinearColor::Green;
 
-	SelectionMechanic = NewObject<UMeshPaintSelectionMechanic>(this);
-	SelectionMechanic->Setup(this);
-
 	NaniteFallbackOverride = MakePimpl<FMeshPaintNaniteFallbackOverride>();
 
 	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
@@ -638,19 +635,10 @@ void UMeshTexturePaintingTool::UpdateResult()
 
 FInputRayHit UMeshTexturePaintingTool::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
 {
-	FHitResult OutHit;
-	bCachedClickRay = false;
-	if (!HitTest(PressPos.WorldRay, OutHit))
+	// Let Ctrl+click reach the level editor so it can toggle selection, including on meshes we can paint.
+	if (GetCtrlToggle())
 	{
-		UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-		const bool bFallbackClick = MeshPaintingSubsystem->GetSelectedMeshComponents().Num() > 0;
-		if (SelectionMechanic->IsHitByClick(PressPos, bFallbackClick).bHit)
-		{
-			bCachedClickRay = true;
-			PendingClickRay = PressPos.WorldRay;
-			PendingClickScreenPosition = PressPos.ScreenPosition;
-			return FInputRayHit(0.0);
-		}
+		return FInputRayHit();
 	}
 
 	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
@@ -660,12 +648,6 @@ FInputRayHit UMeshTexturePaintingTool::CanBeginClickDragSequence(const FInputDev
 	}
 
 	return Super::CanBeginClickDragSequence(PressPos);
-}
-
-void UMeshTexturePaintingTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
-{
-	Super::OnUpdateModifierState(ModifierID, bIsOn);
-	SelectionMechanic->SetAddToSelectionSet(bShiftToggle);
 }
 
 void UMeshTexturePaintingTool::OnBeginDrag(const FRay& Ray)
@@ -679,14 +661,6 @@ void UMeshTexturePaintingTool::OnBeginDrag(const FRay& Ray)
 		// apply initial stamp
 		PendingStampRay = Ray;
 		bStampPending = true;
-	}
-	else if (bCachedClickRay)
-	{
-		FInputDeviceRay InputDeviceRay = FInputDeviceRay(PendingClickRay, PendingClickScreenPosition);
-		SelectionMechanic->SetAddToSelectionSet(bShiftToggle);
-		SelectionMechanic->OnClicked(InputDeviceRay);
-		bCachedClickRay = false;
-		RecalculateBrushRadius();
 	}
 }
 

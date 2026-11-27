@@ -24,7 +24,6 @@
 #include "MeshPaintAdapterFactory.h"
 #include "MeshPaintHelpers.h"
 #include "MeshPaintModeHelpers.h"
-#include "MeshSelect.h"
 #include "MeshTexturePaintingTool.h"
 #include "MeshVertexPaintingTool.h"
 #include "Modules/ModuleManager.h"
@@ -45,10 +44,6 @@ FName UMeshPaintMode::MeshPaintMode_VertexColor = FName(TEXT("VertexColor"));
 FName UMeshPaintMode::MeshPaintMode_VertexWeights = FName(TEXT("VertexWeights"));
 FName UMeshPaintMode::MeshPaintMode_TextureColor = FName(TEXT("TextureColor"));
 FName UMeshPaintMode::MeshPaintMode_TextureAsset = FName(TEXT("Texture"));
-
-FString UMeshPaintMode::VertexSelectToolName = TEXT("VertexAdapterClickTool");
-FString UMeshPaintMode::TextureColorSelectToolName = TEXT("TextureColorAdapterClickTool");
-FString UMeshPaintMode::TextureAssetSelectToolName = TEXT("TextureAssetAdapterClickTool");
 
 FString UMeshPaintMode::VertexColorPaintToolName = TEXT("VertexColorBrushTool");
 FString UMeshPaintMode::VertexWeightPaintToolName = TEXT("VertexWeightBrushTool");
@@ -153,15 +148,6 @@ void UMeshPaintMode::Enter()
 	
 	FMeshPaintEditorModeCommands ToolManagerCommands = FMeshPaintEditorModeCommands::Get();
 
-	UVertexAdapterClickToolBuilder* VertexClickToolBuilder = NewObject<UVertexAdapterClickToolBuilder>(this);
-	RegisterTool(ToolManagerCommands.SelectVertex, VertexSelectToolName, VertexClickToolBuilder);
-
-	UTextureColorAdapterClickToolBuilder* TextureColorClickToolBuilder = NewObject<UTextureColorAdapterClickToolBuilder>(this);
-	RegisterTool(ToolManagerCommands.SelectTextureColor, TextureColorSelectToolName, TextureColorClickToolBuilder);
-
-	UTextureAssetAdapterClickToolBuilder* TextureAssetClickToolBuilder = NewObject<UTextureAssetAdapterClickToolBuilder>(this);
-	RegisterTool(ToolManagerCommands.SelectTextureAsset, TextureAssetSelectToolName, TextureAssetClickToolBuilder);
-
 	UMeshVertexColorPaintingToolBuilder* MeshColorPaintingToolBuilder = NewObject<UMeshVertexColorPaintingToolBuilder>(this);
 	RegisterTool(ToolManagerCommands.PaintVertexColor, VertexColorPaintToolName, MeshColorPaintingToolBuilder);
 
@@ -248,8 +234,14 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	// For example if the selected component or it's materials no longer supports texture painting.
 	EndPaintToolIfNoLongerValid();
 
+	// Selection is handled by the level editor, so there is no tool until the selection supports painting.
+	// Start the paint tool for the current palette as soon as it can be built.
+	if (GetToolManager()->GetActiveTool(EToolSide::Mouse) == nullptr)
+	{
+		ActivateDefaultTool();
+	}
+
 	// Make sure that correct tab is visible for the current tool.
-	// Note that currently Color and Weight mode share the same Select tool.
 	UInteractiveTool const* ActiveTool = GetToolManager()->GetActiveTool(EToolSide::Mouse);
 	const FString ActiveToolName = GetToolManager()->GetActiveToolName(EToolSide::Mouse);
 
@@ -264,11 +256,11 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	{
 		TargetTab = MeshPaintMode_VertexWeights;
 	}
-	else if (ActiveToolName == TextureColorPaintToolName || ActiveToolName == TextureColorSelectToolName)
+	else if (ActiveToolName == TextureColorPaintToolName)
 	{
 		TargetTab = MeshPaintMode_TextureColor;
 	}
-	else if (ActiveToolName == TextureAssetPaintToolName || ActiveToolName == TextureAssetSelectToolName)
+	else if (ActiveToolName == TextureAssetPaintToolName)
 	{
 		TargetTab = MeshPaintMode_TextureAsset;
 	}
@@ -292,7 +284,7 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 		CurrentActiveMode = EMeshPaintActiveMode::Texture;
 	}
 
-	if (TargetTab != ActiveTab || ActiveTool == nullptr)
+	if (TargetTab != ActiveTab)
 	{
 		Toolkit->SetCurrentPalette(TargetTab);
 	}
@@ -305,11 +297,6 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 		// Set viewport show flags
 		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetViewportColorMode(CurrentActiveMode, ModeSettings->ColorViewMode, ViewportClient, ActiveTool);
 	}
-}
-
-bool UMeshPaintMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click)
-{
-	return true;
 }
 
 TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> UMeshPaintMode::GetModeCommands() const
@@ -1091,63 +1078,61 @@ bool UMeshPaintMode::CanChangeBrush() const
 	return Tool != nullptr;
 }
 
+FString UMeshPaintMode::GetPaintToolNameForPalette(const FName InPaletteName)
+{
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_VertexColor)
+	{
+		return VertexColorPaintToolName;
+	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights)
+	{
+		return VertexWeightPaintToolName;
+	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_TextureColor)
+	{
+		return TextureColorPaintToolName;
+	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_TextureAsset)
+	{
+		return TextureAssetPaintToolName;
+	}
+	return FString();
+}
+
+bool UMeshPaintMode::StartPaintToolForPalette(const FName InPaletteName)
+{
+	const FString PaintToolName = GetPaintToolNameForPalette(InPaletteName);
+	if (PaintToolName.IsEmpty())
+	{
+		return false;
+	}
+	if (GetToolManager()->GetActiveToolName(EToolSide::Mouse) == PaintToolName)
+	{
+		return true;
+	}
+	if (!GetInteractiveToolsContext()->CanStartTool(PaintToolName))
+	{
+		return false;
+	}
+
+	GetInteractiveToolsContext()->StartTool(PaintToolName);
+	return true;
+}
+
 void UMeshPaintMode::ActivateDefaultTool()
 {
-	FName PaletteName = Toolkit->GetCurrentPalette();
-	if (PaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || PaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights)
-	{
-		GetInteractiveToolsContext()->StartTool(VertexSelectToolName);
-	}
-	if (PaletteName == UMeshPaintMode::MeshPaintMode_TextureColor)
-	{
-		GetInteractiveToolsContext()->StartTool(TextureColorSelectToolName);
-	}
-	if (PaletteName == UMeshPaintMode::MeshPaintMode_TextureAsset)
-	{
-		GetInteractiveToolsContext()->StartTool(TextureAssetSelectToolName);
-	}
+	StartPaintToolForPalette(Toolkit->GetCurrentPalette());
 }
 
 void UMeshPaintMode::UpdateOnPaletteChange(FName NewPaletteName)
 {
 	UpdateSelectedMeshes();
 
-	FString SwitchToToolPaint;
-	FString SwitchToToolSelect;
-	if (NewPaletteName == UMeshPaintMode::MeshPaintMode_VertexColor)
+	if (!StartPaintToolForPalette(NewPaletteName) && GetToolManager()->GetActiveTool(EToolSide::Mouse) != nullptr)
 	{
-		SwitchToToolPaint = VertexColorPaintToolName;
-		SwitchToToolSelect = VertexSelectToolName;
-	}
-	else if (NewPaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights)
-	{
-		SwitchToToolPaint = VertexWeightPaintToolName;
-		SwitchToToolSelect = VertexSelectToolName;
-	}
-	else if (NewPaletteName == UMeshPaintMode::MeshPaintMode_TextureColor)
-	{
-		SwitchToToolPaint = TextureColorPaintToolName;
-		SwitchToToolSelect = TextureColorSelectToolName;
-	}
-	else if (NewPaletteName == UMeshPaintMode::MeshPaintMode_TextureAsset)
-	{
-		SwitchToToolPaint = TextureAssetPaintToolName;
-		SwitchToToolSelect = TextureAssetSelectToolName;
-	}
-
-	if (!SwitchToToolPaint.IsEmpty())
-	{
-		// Figure out which tool we would like to be in based on currently-active tool
-		const FString ActiveTool = GetToolManager()->GetActiveToolName(EToolSide::Mouse);
-		const bool bInAnyPaintTool = (ActiveTool == VertexColorPaintToolName || ActiveTool == VertexWeightPaintToolName || ActiveTool == TextureColorPaintToolName || ActiveTool == TextureAssetPaintToolName);
-		const bool bUsePaintTool = bInAnyPaintTool && GetInteractiveToolsContext()->CanStartTool(SwitchToToolPaint);
-		const FString SwitchToTool = bUsePaintTool ? SwitchToToolPaint : SwitchToToolSelect;
-
-		// Change to new tool if it is different
-		if (SwitchToTool != ActiveTool)
-		{
-			GetInteractiveToolsContext()->StartTool(SwitchToTool);
-		}
+		// Leaving another palette's tool active would make Tick switch the palette back to it.
+		// Tick starts the new palette's tool once the selection supports it.
+		GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept);
 	}
 }
 
@@ -1172,12 +1157,6 @@ void UMeshPaintMode::OnResetViewMode()
 		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetViewportColorMode(EMeshPaintActiveMode::VertexColor, EMeshPaintDataColorViewMode::Normal, ViewportClient, nullptr);
 		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetRealtimeViewport(ViewportClient, false);
 	}
-}
-
-bool UMeshPaintMode::IsInSelectTool() const
-{
-	FString ActiveTool = GetToolManager()->GetActiveToolName(EToolSide::Mouse);
-	return ActiveTool == VertexSelectToolName || ActiveTool == TextureColorSelectToolName || ActiveTool == TextureAssetSelectToolName;
 }
 
 bool UMeshPaintMode::IsInPaintTool() const
@@ -1260,21 +1239,18 @@ void UMeshPaintMode::AddMeshPaintTextures()
 		GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->CreateComponentMeshPaintTexture(Component);
 	}
 
-	bRecacheDataSizes = true;
-	bRecacheValidForPaint = true;
+	// The paint tool may already be active for the part of the selection that had textures, so it must recache the new ones.
+	UpdateSelectedMeshes();
 }
 
 bool UMeshPaintMode::CanAddMeshPaintTextures() const
 {
-	if (IsInSelectTool())
+	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
+	for (UStaticMeshComponent* Component : StaticMeshComponents)
 	{
-		const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
-		for (UStaticMeshComponent* Component : StaticMeshComponents)
+		if (Component->GetMeshPaintTexture() == nullptr && Component->CanMeshPaintTextureColors())
 		{
-			if (Component->GetMeshPaintTexture() == nullptr && Component->CanMeshPaintTextureColors())
-			{
-				return true;
-			}
+			return true;
 		}
 	}
 	return false;
@@ -1526,8 +1502,8 @@ bool UMeshPaintMode::GetSelectionWarning(FText& OutMessage) const
 	FToolBuilderState SelectionState;
 	GetToolManager()->GetContextQueriesAPI()->GetCurrentSelectionState(SelectionState);
 
-	FString ActiveTool = GetToolManager()->GetActiveToolName(EToolSide::Mouse);
-	if (ActiveTool == VertexSelectToolName || ActiveTool == VertexColorPaintToolName || ActiveTool == VertexWeightPaintToolName)
+	const FName PaletteName = Toolkit->GetCurrentPalette();
+	if (PaletteName == MeshPaintMode_VertexColor || PaletteName == MeshPaintMode_VertexWeights)
 	{
 		for (UStaticMeshComponent* StaticMeshComponent : GetSelectedComponents<UStaticMeshComponent>())
 		{
@@ -1538,7 +1514,7 @@ bool UMeshPaintMode::GetSelectionWarning(FText& OutMessage) const
 			}
 		}
 	}
-	if (ActiveTool == TextureColorSelectToolName || ActiveTool == TextureColorPaintToolName)
+	if (PaletteName == MeshPaintMode_TextureColor)
 	{
 		if (CanAddMeshPaintTextures())
 		{

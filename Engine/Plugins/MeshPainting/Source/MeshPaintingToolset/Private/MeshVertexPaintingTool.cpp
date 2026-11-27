@@ -78,9 +78,6 @@ void UMeshVertexPaintingTool::Setup()
 	RecalculateBrushRadius(); 
 
 	BrushStampIndicator->LineColor = FLinearColor::Green;
-
-	SelectionMechanic = NewObject<UMeshPaintSelectionMechanic>(this);
-	SelectionMechanic->Setup(this);
 }
 
 
@@ -428,27 +425,12 @@ void UMeshVertexPaintingTool::UpdateResult()
 
 FInputRayHit UMeshVertexPaintingTool::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
 {
-	FHitResult OutHit;
-	bCachedClickRay = false;
-	if (!HitTest(PressPos.WorldRay, OutHit))
+	// Let Ctrl+click reach the level editor so it can toggle selection, including on meshes we can paint.
+	if (GetCtrlToggle())
 	{
-		UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-		const bool bFallbackClick = MeshPaintingSubsystem->GetSelectedMeshComponents().Num() > 0;
-		if (SelectionMechanic->IsHitByClick(PressPos, bFallbackClick).bHit)
-		{
-			bCachedClickRay = true;
-			PendingClickRay = PressPos.WorldRay;
-			PendingClickScreenPosition = PressPos.ScreenPosition;
-			return FInputRayHit(0.0);
-		}
+		return FInputRayHit();
 	}
 	return Super::CanBeginClickDragSequence(PressPos);
-}
-
-void UMeshVertexPaintingTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
-{
-	Super::OnUpdateModifierState(ModifierID, bIsOn);
-	SelectionMechanic->SetAddToSelectionSet(bShiftToggle);
 }
 
 
@@ -463,14 +445,6 @@ void UMeshVertexPaintingTool::OnBeginDrag(const FRay& Ray)
 		// apply initial stamp
 		PendingStampRay = Ray;
 		bStampPending = true;
-	}
-	else if (bCachedClickRay)
-	{
-		FInputDeviceRay InputDeviceRay = FInputDeviceRay(PendingClickRay, PendingClickScreenPosition);
-		SelectionMechanic->SetAddToSelectionSet(bShiftToggle);
-		SelectionMechanic->OnClicked(InputDeviceRay);
-		bCachedClickRay = false;
-		RecalculateBrushRadius();
 	}
 }
 

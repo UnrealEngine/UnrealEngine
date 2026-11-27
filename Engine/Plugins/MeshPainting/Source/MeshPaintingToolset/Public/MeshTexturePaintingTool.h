@@ -201,7 +201,6 @@ protected:
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
 	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
 	UE_API virtual void OnEndDrag(const FRay& Ray) override;
@@ -245,9 +244,6 @@ protected:
 
 private:
 	UPROPERTY(Transient)
-	TObjectPtr<UMeshPaintSelectionMechanic> SelectionMechanic;
-
-	UPROPERTY(Transient)
 	TObjectPtr<UMeshTexturePaintingToolProperties> TextureProperties;
 
 	/** The original texture that we're painting */
@@ -268,11 +264,8 @@ private:
 	bool bRequestPaintBucketFill = false;
 	bool bRequiresRuntimeVirtualTextureUpdates = false;
 
-	bool bCachedClickRay = false;
 	FRay PendingStampRay;
-	FRay PendingClickRay;
-	FVector2D PendingClickScreenPosition;
-	
+
 	TArray<FPaintRayResults> LastPaintRayResults;
 	FHitResult LastBestHitResult;
 
