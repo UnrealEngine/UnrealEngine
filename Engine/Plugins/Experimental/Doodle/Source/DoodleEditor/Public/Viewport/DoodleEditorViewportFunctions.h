@@ -18,10 +18,10 @@ struct FDoodleScene;
 struct FShareRequest;
 
 /** Opens the doodle overlay in the viewport. Returns the overlay (already opened or newly opened), or null. */
-TSharedPtr<SEditorOverlay> OpenViewportOverlay(TSharedPtr<SEditorViewport> InEditorViewport);
+UE_API TSharedPtr<SEditorOverlay> OpenViewportOverlay(TSharedPtr<SEditorViewport> InEditorViewport);
 
 /** Returns the doodle overlay open in the viewport, or null if it is not open. */
-TSharedPtr<SEditorOverlay> FindViewportOverlay(TSharedPtr<const SEditorViewport> InEditorViewport);
+UE_API TSharedPtr<SEditorOverlay> FindViewportOverlay(TSharedPtr<const SEditorViewport> InEditorViewport);
 
 /** Finds the scratch scene of the default mode in the viewport's overlay */
 UE_API const FDoodleScene* FindViewportScratchScene(TSharedPtr<const SEditorViewport> InEditorViewport);
