@@ -17,10 +17,19 @@ namespace FSubmitToolCmdLine
 	const FString RootDir = TEXT("root-dir");
 	const FString EditorFlag = TEXT("from-editor");
 	const FString AutoSubmit = TEXT("auto-submit");
+	const FString DryRun = TEXT("dry-run");
 	const FString Validate = TEXT("validate");
 	const FString AcceptFailed = TEXT("accept-failed");
 	const FString AcceptIncompatibleFiles = TEXT("accept-incompatible-files");
+	const FString SkippedAsFailed = TEXT("skipped-as-failed");
 	const FString EventsFile = TEXT("events-file");
+	const FString RequestInput = TEXT("request-input");
+	const FString AnswersFile = TEXT("answers-file");
+	const FString AlwaysShelve = TEXT("always-shelve");
+	const FString RequestReview = TEXT("request-review");
+	const FString ListValidators = TEXT("list-validators");
+	const FString Validators = TEXT("validators");
+	const FString WaitForPreflight = TEXT("wait-for-preflight");
 	const FString Update = TEXT("update");
 	const FString JiraLogin = TEXT("jira-login");
 	const FString Timeout = TEXT("timeout");
@@ -36,6 +45,20 @@ namespace FSubmitToolCmdLine
 	const FString LoreRevision = TEXT("revision");
 	const FString ConfigChannel = TEXT("config-channel");
 	const FString ConfigStream = TEXT("config-stream");
+
+	/** Trims the quotes around a comma-separated list and the spaces around each entry, and drops the entries left empty. */
+	inline void TrimCommaList(FString& OutValue)
+	{
+		OutValue.TrimQuotesInline();
+		TArray<FString> Entries;
+		OutValue.ParseIntoArray(Entries, TEXT(","));
+		for (FString& Entry : Entries)
+		{
+			Entry.TrimStartAndEndInline();
+		}
+		Entries.RemoveAll([](const FString& InEntry) { return InEntry.IsEmpty(); });
+		OutValue = FString::Join(Entries, TEXT(","));
+	}
 
 	const TArray<TSharedPtr<FCmdLineParameter>> SubmitToolCmdLineArgs =
 	{
@@ -81,36 +104,26 @@ namespace FSubmitToolCmdLine
 		}),
 		MakeShared<FCmdLineParameter>(EditorFlag, false, TEXT("Flag indicating if submit tool is being invoked from unreal editor."), true),
 		MakeShared<FCmdLineParameter>(AutoSubmit, false, TEXT("Auto-submit once validation passes (headless under -validate, else pre-checks the GUI box). Under -validate, validators needing operator confirmation must be pre-accepted via -accept-failed, and incompatible-file prompts via -accept-incompatible-files, or the submit is declined."), true),
-		MakeShared<FCmdLineParameter>(Validate, false, TEXT("Run all validators headless, print a result table, and exit. Exit: 0 pass, 1 optional-failed, 2 not-submittable, 3 session-error (including an invalid command line), 4 timeout, 5 submit-failed, 6 not-submitted, 8 (Lore) committed and pushed but the change request failed. With -auto-submit, exit 0 means the CL was submitted (on Lore, pushed, or committed with -commit-only) and 1 never occurs (a green-with-warnings submit resolves to 0, 3, 5, 6, or 8 (Lore)). In a Lore workspace a submit commits and pushes, also publishing the branch's earlier unpushed local revisions (-commit-only commits only); with -revision it pushes that existing revision. The change request is created or updated afterwards only when enabled (-create-review, -no-create-review, else [SubmitTool.Lore] bCreateReviewOnSubmit; the GUI choices are not read), and 8 needs it enabled. The events file verdict/submitted_cl are authoritative."), true),
+		MakeShared<FCmdLineParameter>(DryRun, false, TEXT("With -validate -auto-submit: run the submit up to the p4 submit itself, which is not run. The shelf is deleted and restored and the description addenda are computed but not written; the run ends with verdict DRY_RUN (exit 10). A shelf whose files differ from the CL's open files refuses the dry run and is left untouched (NOT_SUBMITTED, exit 6); a shelf that is not restored ends it SUBMIT_FAILED (exit 5)."), true),
+		MakeShared<FCmdLineParameter>(Validate, false, TEXT("Run all validators headless, print a result table, and exit. Exit: 0 pass, 1 optional-failed, 2 not-submittable, 3 session-error (including an invalid command line), 4 timeout, 5 submit-failed, 6 not-submitted, 8 (Lore) committed and pushed but the change request failed, 9 needs-input (with -request-input), 10 dry-run (with -dry-run). With -auto-submit, exit 0 means the CL was submitted (on Lore, pushed, or committed with -commit-only) and 1 never occurs (a green-with-warnings submit resolves to 0, 3, 5, 6, or 8 (Lore)). In a Lore workspace a submit commits and pushes, also publishing the branch's earlier unpushed local revisions (-commit-only commits only); with -revision it pushes that existing revision. The change request is created or updated afterwards only when enabled (-create-review, -no-create-review, else [SubmitTool.Lore] bCreateReviewOnSubmit; the GUI choices are not read), and 8 needs it enabled. The events file verdict/submitted_cl are authoritative."), true),
 		MakeShared<FCmdLineParameter>(AcceptFailed, false, TEXT("With -validate -auto-submit: comma-separated validator names/ids whose failure or confirm-prompt the caller accepts (headless equivalent of the GUI confirm-failed-validations checkbox)."), false, nullptr,
-		[](FString& OutValue)
-		{
-			OutValue.TrimQuotesInline();
-			TArray<FString> Names;
-			OutValue.ParseIntoArray(Names, TEXT(","));
-			for (FString& Name : Names)
-			{
-				Name.TrimStartAndEndInline();
-			}
-			OutValue = FString::Join(Names, TEXT(","));
-		}),
+		TrimCommaList),
 		MakeShared<FCmdLineParameter>(AcceptIncompatibleFiles, false, TEXT("With -validate -auto-submit: comma-separated [SubmitTool.IncompatibleFiles] group titles whose submit confirmation the caller accepts. Groups marked bIsError still block."), false, nullptr,
-		[](FString& OutValue)
-		{
-			OutValue.TrimQuotesInline();
-			TArray<FString> Titles;
-			OutValue.ParseIntoArray(Titles, TEXT(","));
-			for (FString& Title : Titles)
-			{
-				Title.TrimStartAndEndInline();
-			}
-			OutValue = FString::Join(Titles, TEXT(","));
-		}),
+		TrimCommaList),
+		MakeShared<FCmdLineParameter>(SkippedAsFailed, false, TEXT("With -validate: comma-separated validator names/ids whose Skipped state counts as an optional failure and a submit blocker, which -accept-failed must name for -auto-submit to submit. An entry naming no validator aborts the run with exit 3."), false, nullptr,
+		TrimCommaList),
 		MakeShared<FCmdLineParameter>(EventsFile, false, TEXT("With -validate, -update or -jira-login: write that mode's JSON Lines events to this file, flushed per event and replaced each run. A path that cannot be opened aborts the run with exit 3."), false, nullptr,
-		[](FString& OutValue)
-		{
-			OutValue.TrimQuotesInline();
-		}),
+		[](FString& OutValue) { OutValue.TrimQuotesInline(); }),
+		MakeShared<FCmdLineParameter>(RequestInput, false, TEXT("With -validate: a dialog that asks a question is closed unanswered instead of accepted, and an operator action a validator waits on (such as starting a preflight) fails that validator; each is logged and written as an input_request event, and the verdict is NEEDS_INPUT (exit 9) when every validator that gates a preflight passed. Builds without this flag accept every dialog."), true),
+		MakeShared<FCmdLineParameter>(AnswersFile, false, TEXT("With -validate -request-input: a JSON object mapping an input_request id (a dialog's title) to the option to pick, such as {\"Shelve changes\": \"Shelve\"}. A dialog with an answer naming one of its options is answered with it, every time it appears, instead of being asked; any other dialog is asked as before. Operator actions cannot be answered. A file that cannot be read, or is not an object of strings, aborts the run with exit 3."), false, nullptr,
+		[](FString& OutValue) { OutValue.TrimQuotesInline(); }),
+		MakeShared<FCmdLineParameter>(AlwaysShelve, false, TEXT("With -validate: save the user's consent to shelve without asking (the 'Always stomp a shelf' preference) before the run. It stays saved for every later run, the GUI included. Without the consent, a headless -request-input run asks before it creates or refreshes the CL's shelf."), true),
+		MakeShared<FCmdLineParameter>(RequestReview, false, TEXT("Perforce provider only, with -validate: create a Swarm review for the CL before validating when it has none, with the #review tag's users as reviewers, shelving the CL first when it has no current shelf. The result event carries the review's swarm_review_url, or swarm_review_error saying why no review was created."), true),
+		MakeShared<FCmdLineParameter>(ListValidators, false, TEXT("With -validate: load the CL, run no validator and write a validators event listing each validator's id, name, required, applicable, depends_on and needs_shelf, and log a VALIDATOR: row for each; the verdict is LISTED (exit 0). Cannot be combined with -validators or -auto-submit."), true),
+		MakeShared<FCmdLineParameter>(Validators, false, TEXT("With -validate: comma-separated validator ids to run, with the validators they depend on or wait for; the others do not run. The verdict covers only those validators, submittable is false, and the result lists the ids under selected. An unknown id aborts the run with exit 3. Cannot be combined with -auto-submit."), false,
+		[](const FString& InValue) { TArray<FString> Ids; InValue.ParseIntoArray(Ids, TEXT(",")); return !Ids.IsEmpty() && !Ids.ContainsByPredicate([](const FString& InId) { return InId.Len() >= NAME_SIZE; }); },
+		TrimCommaList),
+		MakeShared<FCmdLineParameter>(WaitForPreflight, false, TEXT("With -validate: seconds to wait for a preflight to be started for the CL once the validators that gate one have passed, in place of asking for one at once; a preflight Horde links to the CL in that time is written into an empty #preflight tag and waited on. Without one, the run then asks as it would without this flag. Time spent waiting for or on a preflight does not count toward the run's time limit."), false, [](const FString& InValue) { const double Seconds = FCString::Atod(*InValue); return InValue.IsNumeric() && FMath::IsFinite(Seconds) && Seconds > 0.0; }),
 		MakeShared<FCmdLineParameter>(Update, false, TEXT("Check Horde for a newer SubmitTool, download it, hand the swap to the platform update script and exit. Cannot be combined with -validate, -jira-login, -auto-submit or -accept-failed; does not open a CL. Exit: 0 already current, 7 update staged (wait on the script then re-run to confirm it applied), 4 download timed out, 3 cannot update. With -events-file the result event carries the update script pid."), true),
 		MakeShared<FCmdLineParameter>(JiraLogin, false, TEXT("Log in to Jira (OAuth) and save the login for SubmitTool runs started afterwards, then exit. Prints the consent URL as JIRA_LOGIN_URL and opens it; the browser must run on this machine. Needs no Perforce arguments and does not open a CL; cannot be combined with -validate, -update, -auto-submit or -accept-failed. Exit: 0 logged in, 4 timed out, 3 cannot log in (including port 8451 in use). With -events-file the login URL and the result are also written as events."), true),
 		MakeShared<FCmdLineParameter>(Timeout, false, TEXT("With -jira-login: seconds to wait for the browser login (default 300)."), false, [](const FString& InValue) { const double Seconds = FCString::Atod(*InValue); return InValue.IsNumeric() && FMath::IsFinite(Seconds) && Seconds > 0.0; }),

@@ -2,6 +2,8 @@
 
 #include "HeadlessValidate.h"
 
+#include "Algo/AnyOf.h"
+#include "Algo/Transform.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "Configuration/Configuration.h"
@@ -12,12 +14,18 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HeadlessEventStream.h"
+#include "HeadlessEvents.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
 #include "Internationalization/Regex.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/Services/Interfaces/IReviewService.h"
+#include "Logic/JiraService.h"
+#include "Logic/Services/Interfaces/ICredentialsService.h"
+#include "Logic/Services/Interfaces/IDialogService.h"
+#include "Logic/Services/Interfaces/IPreflightService.h"
 #include "Logic/Services/Interfaces/ITelemetryService.h"
+#include "Logic/TasksService.h"
 #include "Logic/Validators/ValidatorBase.h"
 #include "Logic/Validators/ValidatorDefinition.h"
 #include "Lore/CrowdReviewService.h"
@@ -28,198 +36,14 @@
 #include "Lore/LoreOfficialBranch.h"
 #include "Lore/LoreRuntime.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Paths.h"
 #include "Models/ModelInterface.h"
+#include "Models/SubmitToolUserPrefs.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Stats/StatsSystem.h"
 
-static TSharedRef<FJsonObject> ParseValidatorMessage(const FString& InMessage)
-{
-	TSharedRef<FJsonObject> Msg = MakeShared<FJsonObject>();
-
-	// Some validators prefix each message with a "[Validator Name] " tag, e.g.
-	// "[Review] <file>(<line>): error: logic: ...". Strip it before parsing so the tag neither
-	// folds into the file capture nor leaks into `text` on the unstructured fallback below.
-	// Keep the original when nothing follows the tag, rather than emitting an empty `text`.
-	FString Message = InMessage;
-	int32 CloseBracket = INDEX_NONE;
-	if (Message.StartsWith(TEXT("[")) && Message.FindChar(TEXT(']'), CloseBracket))
-	{
-		FString Remainder = Message.RightChop(CloseBracket + 1);
-		Remainder.TrimStartInline();
-		if (!Remainder.IsEmpty())
-		{
-			Message = MoveTemp(Remainder);
-		}
-	}
-
-	// <file>(<line>): <severity>: [<category>: ]<text> - category is optional (compiler-style lines
-	// omit it), severity/category may contain digits or hyphens, and the file capture is non-greedy
-	// so a "(123):" inside the message text isn't folded into it.
-	const FRegexPattern Pattern(TEXT("^(.+?)\\((\\d+)\\): ([A-Za-z][\\w-]*): (?:([A-Za-z][\\w-]*): )?(.*)$"));
-	FRegexMatcher Matcher(Pattern, Message);
-	if (Matcher.FindNext())
-	{
-		Msg->SetStringField(TEXT("file"), Matcher.GetCaptureGroup(1));
-		Msg->SetNumberField(TEXT("line"), FCString::Atoi(*Matcher.GetCaptureGroup(2)));
-		Msg->SetStringField(TEXT("severity"), Matcher.GetCaptureGroup(3));
-		const FString Category = Matcher.GetCaptureGroup(4);
-		if (!Category.IsEmpty())
-		{
-			Msg->SetStringField(TEXT("category"), Category);
-		}
-		Msg->SetStringField(TEXT("text"), Matcher.GetCaptureGroup(5));
-	}
-	else
-	{
-		Msg->SetStringField(TEXT("text"), Message);
-	}
-	return Msg;
-}
-
-static const TCHAR* LexValidationState(EValidationStates InState)
-{
-	switch (InState)
-	{
-	case EValidationStates::Not_Run:        return TEXT("not_run");
-	case EValidationStates::Skipped:        return TEXT("skipped");
-	case EValidationStates::Not_Applicable: return TEXT("not_applicable");
-	case EValidationStates::Running:        return TEXT("running");
-	case EValidationStates::Valid:          return TEXT("valid");
-	case EValidationStates::Failed:         return TEXT("failed");
-	case EValidationStates::Timeout:        return TEXT("timeout");
-	case EValidationStates::Queued:         return TEXT("queued");
-	case EValidationStates::Disabled:       return TEXT("disabled");
-	}
-	return TEXT("unknown");
-}
-
-static const TCHAR* LexAppState(ESubmitToolAppState InState)
-{
-	switch (InState)
-	{
-	case ESubmitToolAppState::None:                return TEXT("none");
-	case ESubmitToolAppState::Initializing:        return TEXT("initializing");
-	case ESubmitToolAppState::WaitingUserInput:    return TEXT("ready");
-	case ESubmitToolAppState::Errored:             return TEXT("errored");
-	case ESubmitToolAppState::P4BlockingOperation: return TEXT("p4_blocking_operation");
-	case ESubmitToolAppState::Submitting:          return TEXT("submitting");
-	case ESubmitToolAppState::Finished:            return TEXT("finished");
-	}
-	return TEXT("unknown");
-}
-
-static TSharedRef<FJsonObject> MakeValidatorEvent(const FValidatorBase& InValidator)
-{
-	TSharedRef<FJsonObject> Event = FHeadlessEventStream::MakeEvent(TEXT("validator_finished"));
-	Event->SetStringField(TEXT("id"), InValidator.GetValidatorNameId().ToString());
-	Event->SetStringField(TEXT("name"), InValidator.GetValidatorName());
-	Event->SetStringField(TEXT("state"), LexValidationState(InValidator.GetState()));
-	Event->SetBoolField(TEXT("required"), InValidator.Definition->IsRequired);
-	Event->SetNumberField(TEXT("duration_s"), InValidator.GetRunTime());
-	const auto AddMessages = [&Event](const TCHAR* Field, const TArray<FString>& Messages)
-	{
-		TArray<TSharedPtr<FJsonValue>> Values;
-		TSet<FString> Seen;
-		for (const FString& Message : Messages)
-		{
-			bool bAlreadySeen = false;
-			Seen.Add(Message, &bAlreadySeen);
-			if (!bAlreadySeen) // validators repeat messages across internal retries
-			{
-				Values.Add(MakeShared<FJsonValueObject>(ParseValidatorMessage(Message)));
-			}
-		}
-		Event->SetArrayField(Field, Values);
-	};
-	AddMessages(TEXT("errors"), InValidator.GetErrorMessages());
-	AddMessages(TEXT("warnings"), InValidator.GetWarningMessages());
-	return Event;
-}
-
-// -validate's event schema for -events-file=<path>; FHeadlessEventStream documents the stream
-// mechanics. The stream opens with "session_start" and ends with "result".
-//
-// Schema (schema_version 1). Envelope on every event: {event, seq, utc(ISO-8601 Z)}.
-//   session_start      + {schema_version, tool, mode, provider, provider_reason, cl, state, create_review?, create_review_source?,
-//                         official_branch?, official_stream?, official_depot_root?,
-//                         official_depot_root_source?, official_branch_source?, official_chain?}
-//   session_state      + {from, to}                    app-state transition
-//   validation_start   + {}
-//   validator_finished + {id, name, state, required, duration_s, errors[], warnings[]}
-//   submit_start       + {}                            only with -auto-submit
-//   result             + {schema_version, cl, provider, stream, verdict, exit_code, submittable,
-//                         summary, required_failed, optional_failed, skipped,
-//                         submitted_cl?, committed_revision?, pushed_revision?, earlier_revisions_pushed?,
-//                         remote_head_before_push?, failure_reason?, submit_warnings[]?, validators[], files[],
-//                         files_truncated?, files_total?, review?, attributes?,
-//                         official_branch?, official_stream?, official_depot_root?,
-//                         official_depot_root_source?, official_branch_source?, official_chain?}
-//
-// `state` on validator_finished and result.validators[] is the validator status; session_start's
-// `state` and session_state's `from`/`to` are app states, drawn from a different set of values.
-// `required` mirrors the validator's IsRequired flag, which is narrower than what gates submission:
-// an optional validator marked bRequireCompleteWhenOptional also blocks it. Read `submittable`
-// (result) for that. `verdict`
-// is one of GREEN | GREEN_WITH_WARNINGS | VALIDATION_FAILED | SESSION_ERRORED | TIMEOUT |
-// SUBMITTED | SUBMITTED_REVIEW_FAILED | SUBMIT_FAILED | SUBMIT_TIMEOUT | NOT_SUBMITTED | COMMITTED. `exit_code`
-// is 0-6, or 8 (SUBMITTED_REVIEW_FAILED: Lore only, with change request creation on: committed and
-// pushed but the change request was not created; `review` carries the error and create_url); more
-// than one verdict can map to the same code, so read `verdict` when the distinction matters.
-// COMMITTED (Lore, -commit-only, exit 0): committed locally as `committed_revision`, not pushed. On Lore
-// SUBMITTED needs a push: then `submitted_cl` == `pushed_revision`.
-// The official_* fields are emitted on Lore only: the official (non-user) branch the current branch
-// descends from, its Perforce stream (the p4-stream branch metadata, or the depot root derived from
-// config) and the rule that picked it: metadata | pattern | first_parent | none, or pending on
-// session_start when the bounded wait ended first. `official_chain` is how the branches were read:
-// parents | stack (a parent was unreadable, the branch's stack was used) | partial (only the branches
-// read before the unreadable one). With [SubmitTool.Lore] bRequireOfficialDepotRoot and no depot root,
-// the session errors (SESSION_ERRORED) right after session_start. `official_depot_root`
-// is the root depot paths are built under (trailing "/"; empty when none is known), and
-// `official_depot_root_source` its origin: p4-depot-path | p4-stream (metadata) | config. `stream` stays the
-// current Lore branch. session_start waits a bounded time for the first resolution.
-// `provider_reason` is the rule that chose the provider: explicit (-provider) | p4-args (-cl, -server,
-// -client or -user given; Perforce also on a root holding a Lore marker) | p4-config (a P4CONFIG file in
-// the root) | lore-marker | disabled (SUBMITTOOL_DISABLE_LORE=1) | default. `cl` is
-// the -cl value on Perforce and the -revision value on Lore.
-// On Lore, `submitted_cl` is the pushed revision hash, and `committed_revision?` names a revision
-// that was committed locally but not pushed (SUBMIT_FAILED, COMMITTED); that commit is kept, never
-// undone, and `-revision <it> -auto-submit` validates and pushes it. With -revision a submit pushes
-// that revision when it is the branch's unpushed local head, and never commits.
-// A Lore push publishes every local revision of the branch the remote lacks: `remote_head_before_push`
-// is the remote head when the submit started (empty for a branch the push created) and
-// `earlier_revisions_pushed` is true when the push may have published revisions besides `submitted_cl`'s.
-// `failure_reason?` (Lore, NOT_SUBMITTED | SUBMIT_FAILED | SUBMIT_TIMEOUT): not_accepted |
-// integration_required | not_ready | submit_refused | declined | presubmit_failed |
-// precommit_check_failed | commit_failed | push_failed | aborted | submit_timeout.
-// `submit_warnings[]?` (Lore) are texts the submit reported without stopping, e.g. committed files
-// that differ from the validated ones.
-// `create_review?` (Lore only) says whether a submit creates or updates the change request after a
-// successful push, and `create_review_source?` where that came from: command_line (-create-review /
-// -no-create-review / -commit-only) or config ([SubmitTool.Lore] bCreateReviewOnSubmit); a headless
-// run does not read the GUI choices.
-// With it false nothing is sent to the change request service, `review` is absent and a pushed submit is SUBMITTED.
-// `submit_in_flight?` (Lore, SUBMIT_TIMEOUT) is true when a commit or push was still running when the
-// wait ended; its outcome is then not reported.
-// `pushed_revision?` (Lore) is the revision the last submit pushed, emitted whenever a push succeeded,
-// whatever the verdict. Under -auto-submit a Lore submit completes at the push; creating the change
-// request is a separate phase with its own deadline (the request timeout times the requests one creation
-// can make), and `review.timed_out` is true when that phase was stopped at its deadline.
-// `attributes?` (Lore, [SubmitTool.Lore] bWriteTagAttributes): the commit message's tags recorded as Lore Web
-// API attributes after the commit (pushed or not) and after the change request, as a last phase with its own
-// deadline: {succeeded, count, alterations, timed_out?, revision?: {id, written, error?}, change_request?: {id,
-// written, error?}}. Absent when nothing was sent. A failure never changes `verdict` or `exit_code`.
-// result.files[] lists {path, action} for at most 1000 files; for a larger change `files_truncated` is
-// true and `files_total` the full count.
-// Fields added within schema_version 1 are additive: a consumer ignores fields it does not know, and
-// existing fields keep their names and values (`provider` stays "Perforce" or "Lore").
-// result.validators[] lists {id, name, state, required}; not-applicable and disabled validators are
-// omitted from it and counted in `skipped` instead. The actionable findings live
-// on each validator's validator_finished event. Each finding in errors[]/warnings[] is
-// {file, line, severity, category?, text} - decomposed from the validator's canonical
-// "<path>(<line>): <severity>: [<category>: ]<text>" message so consumers never regex the log;
-// a message that doesn't match falls back to {text}. `category` is heuristic: a message whose text
-// begins with a "word: " token can report that token as the category. `summary` (result) is a
-// one-line recap.
 
 // Drives the model with no Slate application. Validators, their incremental caching, and their
 // LogValidators output are identical to a GUI session - only the driver differs - so existing
@@ -244,6 +68,14 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	FString EventsFilePath;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::EventsFile, EventsFilePath);
 	FHeadlessEventStream EventStream(EventsFilePath);
+	FValidatorLogCapture ValidatorLog(EventsFilePath.IsEmpty() ? FString() : FPaths::Combine(FPaths::GetPath(EventsFilePath), TEXT("validator-logs")));
+
+	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::AlwaysShelve) && FSubmitToolUserPrefs::Get() != nullptr)
+	{
+		FSubmitToolUserPrefs::Get()->bAutoStompShelf = true;
+		FSubmitToolUserPrefs::Save();
+		UE_LOGF(LogSubmitTool, Display, "Headless -validate: saved the consent to shelve without asking.");
+	}
 
 	FString CLId;
 	FCmdLineParameters::Get().GetValue(ModelInterface->IsLoreMode() ? FSubmitToolCmdLine::LoreRevision : FSubmitToolCmdLine::P4ChangeList, CLId);
@@ -254,6 +86,21 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	FLoreOfficialBranch SessionOfficial;
 	const FString ProviderName = SourceControlService.IsValid() ? SourceControlService->GetProviderName() : FString();
 
+	const bool bListValidators = FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::ListValidators);
+	TArray<FName> SelectedIds;
+	{
+		TArray<FString> Ids;
+		FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::Validators, Ids);
+		for (const FString& Id : Ids)
+		{
+			SelectedIds.AddUnique(FName(*Id));
+		}
+	}
+	const bool bPartial = !SelectedIds.IsEmpty();
+	TArray<FString> SkippedAsFailed;
+	FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::SkippedAsFailed, SkippedAsFailed);
+	const TSharedRef<FTasksService> ValidationService = ModelInterface->GetValidationService().Pin().ToSharedRef();
+
 	{
 		TSharedRef<FJsonObject> Event = FHeadlessEventStream::MakeEvent(TEXT("session_start"));
 		Event->SetNumberField(TEXT("schema_version"), 1);
@@ -262,7 +109,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		Event->SetStringField(TEXT("provider"), ProviderName);
 		Event->SetStringField(TEXT("provider_reason"), FSubmitToolProviderSelector::GetReasonName(ProviderSelection.Reason));
 		Event->SetStringField(TEXT("cl"), CLId);
-		Event->SetStringField(TEXT("state"), LexAppState(FModelInterface::GetState()));
+		Event->SetStringField(TEXT("state"), HeadlessEvents::LexAppState(FModelInterface::GetState()));
 		if (ModelInterface->IsLoreMode())
 		{
 			const FLoreReviewChoice& ReviewChoice = ModelInterface->GetLoreReviewChoice();
@@ -296,15 +143,71 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 				bEnteredSubmitting = true;
 			}
 			TSharedRef<FJsonObject> Event = FHeadlessEventStream::MakeEvent(TEXT("session_state"));
-			Event->SetStringField(TEXT("from"), LexAppState(InFrom));
-			Event->SetStringField(TEXT("to"), LexAppState(InTo));
+			Event->SetStringField(TEXT("from"), HeadlessEvents::LexAppState(InFrom));
+			Event->SetStringField(TEXT("to"), HeadlessEvents::LexAppState(InTo));
 			EventStream.Emit(Event);
 		});
 
+	// A selection's validators and the ones they depend on: what the run queues, reports and tallies.
+	TSet<FName> Selection;
+	TSet<FName> ReportedValidators;
 	const FDelegateHandle SingleFinishedHandle = ModelInterface->AddSingleValidatorFinishedCallback(
-		FOnSingleTaskFinished::FDelegate::CreateLambda([&EventStream](const FValidatorBase& InValidator)
+		FOnSingleTaskFinished::FDelegate::CreateLambda([&EventStream, &ValidatorLog, &ReportedValidators, &Selection, &SelectedIds, bPartial, ValidationService](const FValidatorBase& InValidator)
 		{
-			EventStream.Emit(MakeValidatorEvent(InValidator));
+			// A selection reports only its own validators, also those that finish before validation starts or are cancelled by it.
+			if (bPartial && !(Selection.IsEmpty() ? ValidationService->GetSelectionWithDependencies(SelectedIds) : Selection).Contains(InValidator.GetValidatorNameId()))
+			{
+				return;
+			}
+			ReportedValidators.Add(InValidator.GetValidatorNameId());
+			EventStream.Emit(HeadlessEvents::MakeValidatorEvent(InValidator, &ValidatorLog));
+		}));
+	const FDelegateHandle LinkAddedHandle = ModelInterface->AddValidatorLinkCallback(
+		FOnValidatorLinkAdded::FDelegate::CreateLambda([&EventStream](const FValidatorBase& InValidator, const FValidatorLink& InLink)
+		{
+			EventStream.Emit(HeadlessEvents::MakeValidatorLinkEvent(InValidator, InLink));
+		}));
+
+	// Raised only under -request-input. Stays subscribed through the submit phase, whose prompts are questions too.
+	int32 InputRequestCount = 0;
+	const TSharedRef<IDialogService> DialogService = ModelInterface->GetServiceProvider()->GetService<IDialogService>().ToSharedRef();
+	const FDelegateHandle InputRequestedHandle = DialogService->OnInputRequested.AddLambda([&EventStream, &InputRequestCount](const FInputRequest& InRequest)
+		{
+			++InputRequestCount;
+			EventStream.Emit(HeadlessEvents::MakeInputRequestEvent(InRequest));
+		});
+
+	const auto IsWaitingOnExternalWork = [&ValidationService]()
+		{
+			return Algo::AnyOf(ValidationService->GetTasks(), [](const TWeakPtr<const FValidatorBase>& InTask) { return InTask.IsValid() && InTask.Pin()->IsWaitingOnExternalWork(); });
+		};
+
+	const TSharedRef<IPreflightService> PreflightService = ModelInterface->GetServiceProvider()->GetService<IPreflightService>().ToSharedRef();
+	TMap<FString, FString> LastPreflightStatus;
+	const FDelegateHandle PreflightUpdateHandle = ModelInterface->AddPreflightUpdateCallback(FOnPreflightDataUpdated::FDelegate::CreateLambda(
+		[&EventStream, &LastPreflightStatus, PreflightService, ModelInterface, &IsWaitingOnExternalWork](const TUniquePtr<FPreflightList>&, const TMap<FString, FPreflightData>&)
+		{
+			// Swarm up-votes fill the SwarmApproved tags only when the review is fetched, so it is refetched at each preflight fetch while the run waits.
+			if (ModelInterface->IsSwarmServiceValid() && IsWaitingOnExternalWork())
+			{
+				ModelInterface->RefreshSwarmReview();
+			}
+
+			for (const FPreflightData* Preflight : PreflightService->GetTaggedPreflights())
+			{
+				const TSharedRef<FJsonObject> Fields = HeadlessEvents::MakePreflightStatusFields(*Preflight, PreflightService->GetHordeServerAddress());
+				FString Signature;
+				const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Signature);
+				FJsonSerializer::Serialize(Fields, Writer);
+				if (LastPreflightStatus.FindRef(Preflight->ID) == Signature)
+				{
+					continue;
+				}
+				LastPreflightStatus.Add(Preflight->ID, Signature);
+				TSharedRef<FJsonObject> Event = FHeadlessEventStream::MakeEvent(TEXT("preflight_status"));
+				Event->Values.Append(Fields->Values);
+				EventStream.Emit(Event);
+			}
 		}));
 
 	double DeltaTime = 0.0;
@@ -323,6 +226,9 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		: nullptr;
 	bool bReviewPhaseTimedOut = false;
 	bool bAttributePhaseTimedOut = false;
+	// Time a task spent waiting on work outside SubmitTool, left out of TimeoutSeconds.
+	double ExternalWaitSeconds = 0.0;
+	double LastTimeoutCheck = StartTime;
 
 	// Shared by the tick loops below so they cannot drift apart.
 	const auto EndFrame = [&DeltaTime, &LastTime, FrameTime]()
@@ -335,6 +241,47 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	};
 
 	bool bValidationStarted = false;
+	// -request-review waits for the load-time Swarm fetch, so an existing review is never duplicated.
+	bool bReviewRequestPending = FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::RequestReview);
+	double ReviewWaitStart = 0.0;
+	// Why -request-review made no review when the request never reached the model.
+	FString ReviewWaitError;
+	// True while validation is held for -request-review: until Swarm reports the CL's review, and while the review request's
+	// shelve and Swarm calls run.
+	const auto IsReviewRequestHolding = [&bReviewRequestPending, &ReviewWaitStart, &ReviewWaitError, ModelInterface, SettleTimeoutSeconds]()
+		{
+			if (ModelInterface->IsSwarmReviewRequestInFlight())
+			{
+				return true;
+			}
+			if (!bReviewRequestPending)
+			{
+				return false;
+			}
+			ReviewWaitStart = ReviewWaitStart > 0.0 ? ReviewWaitStart : FPlatformTime::Seconds();
+			if (!ModelInterface->IsSwarmReviewPending())
+			{
+				bReviewRequestPending = false;
+				if (ModelInterface->HasSwarmReview())
+				{
+					return false;
+				}
+				UE_LOGF(LogSubmitTool, Display, "Headless -validate: requesting a Swarm review.");
+				ModelInterface->RequestSwarmReview(ModelInterface->GetSwarmTagUsers());
+				return true;
+			}
+			if (FPlatformTime::Seconds() - ReviewWaitStart > SettleTimeoutSeconds)
+			{
+				UE_LOGF(LogSubmitTool, Error, "Headless -validate: Swarm did not report the CL's review within %.0fs; no review was requested.", SettleTimeoutSeconds);
+				ReviewWaitError = FString::Printf(TEXT("Swarm did not report the changelist's review within %.0fs, so no review was requested."), SettleTimeoutSeconds);
+				bReviewRequestPending = false;
+				return false;
+			}
+			return true;
+		};
+	bool bListed = false;
+	TArray<FName> UnknownIds;
+	TArray<FString> UnknownSkippedAsFailed;
 	bool bQueueFinished = false;
 	const FDelegateHandle QueueFinishedHandle = ModelInterface->AddValidationFinishedCallback(
 		FOnTaskFinished::FDelegate::CreateLambda([&bQueueFinished](bool) { bQueueFinished = true; }));
@@ -373,11 +320,48 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		if (!bValidationStarted)
 		{
 			// WaitingUserInput is reached once the CL data is fetched and validators can run.
-			if (State == ESubmitToolAppState::WaitingUserInput)
+			if (State == ESubmitToolAppState::WaitingUserInput && !IsReviewRequestHolding())
 			{
+				if (bListValidators)
+				{
+					UE_LOGF(LogSubmitTool, Display, "Headless -validate: CL ready, listing validators.");
+					EventStream.Emit(HeadlessEvents::MakeValidatorListEvent(*ValidationService));
+					bListed = true;
+					break;
+				}
+				UnknownIds = ValidationService->GetUnknownTaskIds(SelectedIds);
+				if (!UnknownIds.IsEmpty())
+				{
+					UE_LOGF(LogSubmitTool, Error, "Headless -validate: -%ls names no validator: %ls.", *FSubmitToolCmdLine::Validators, *FString::JoinBy(UnknownIds, TEXT(", "), [](const FName& InId) { return InId.ToString(); }));
+					ExitCode = EValidateExitCode::SessionError;
+					Verdict = TEXT("SESSION_ERRORED");
+					break;
+				}
+				TArray<FString> TaskIds;
+				TArray<FString> TaskNames;
+				for (const TWeakPtr<const FValidatorBase>& WeakValidator : ValidationService->GetTasks())
+				{
+					if (const TSharedPtr<const FValidatorBase> Validator = WeakValidator.Pin())
+					{
+						TaskIds.Add(Validator->GetValidatorNameId().ToString());
+						TaskNames.Add(Validator->GetValidatorName());
+					}
+				}
+				Algo::Transform(ValidationService->GetDisabledTaskIds(), TaskIds, [](const FName& InId) { return InId.ToString(); });
+				UnknownSkippedAsFailed = GetUnmatchedEntries(SkippedAsFailed, TaskIds, TaskNames);
+				if (!UnknownSkippedAsFailed.IsEmpty())
+				{
+					UE_LOGF(LogSubmitTool, Error, "Headless -validate: -%ls names no configured validator: %ls. Each entry must match a loaded validator's id or name, which -%ls lists, or a disabled validator's id.", *FSubmitToolCmdLine::SkippedAsFailed, *FString::Join(UnknownSkippedAsFailed, TEXT(", ")), *FSubmitToolCmdLine::ListValidators);
+					ExitCode = EValidateExitCode::SessionError;
+					Verdict = TEXT("SESSION_ERRORED");
+					break;
+				}
 				UE_LOGF(LogSubmitTool, Display, "Headless -validate: CL ready, starting validation.");
 				EventStream.Emit(FHeadlessEventStream::MakeEvent(TEXT("validation_start")));
-				ModelInterface->ValidateChangelist();
+				Selection = ValidationService->GetSelectionWithDependencies(SelectedIds);
+				// A queue that finished before validation started, such as a startup Tag re-run, does not end this run.
+				bQueueFinished = false;
+				ModelInterface->ValidateChangelist(SelectedIds);
 				bValidationStarted = true;
 			}
 		}
@@ -391,9 +375,15 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			break;
 		}
 
-		if (FPlatformTime::Seconds() - StartTime > TimeoutSeconds)
+		const double Now = FPlatformTime::Seconds();
+		if (IsWaitingOnExternalWork())
 		{
-			UE_LOGF(LogSubmitTool, Error, "Headless -validate: timed out after %.0fs.", TimeoutSeconds);
+			ExternalWaitSeconds += Now - LastTimeoutCheck;
+		}
+		LastTimeoutCheck = Now;
+		if (Now - StartTime - ExternalWaitSeconds > TimeoutSeconds)
+		{
+			UE_LOGF(LogSubmitTool, Error, "Headless -validate: timed out after %.0fs, not counting %.0fs waiting on a preflight.", TimeoutSeconds, ExternalWaitSeconds);
 			ModelInterface->CancelValidations();
 			ExitCode = EValidateExitCode::Timeout;
 			Verdict = TEXT("TIMEOUT");
@@ -404,7 +394,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	}
 
 	// The GUI does this on focus gain; headless never regains focus and would report a stale green.
-	if (ExitCode == EValidateExitCode::Passed)
+	if (ExitCode == EValidateExitCode::Passed && !bListed)
 	{
 		ModelInterface->CheckForFileEdits();
 	}
@@ -416,14 +406,30 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	// result event below.
 	ModelInterface->RemoveValidationFinishedCallback(QueueFinishedHandle);
 	ModelInterface->RemoveSingleValidatorFinishedCallback(SingleFinishedHandle);
+	ModelInterface->RemoveValidatorLinkCallback(LinkAddedHandle);
+	ModelInterface->RemovePreflightUpdateCallback(PreflightUpdateHandle);
 
-	// Tallied even on timeout/session error. Not-applicable/disabled are counted but not listed: on a
-	// typical CL they are the majority and pure noise.
+	// A tag skip (EvaluateTagSkip) sets Skipped without a finish broadcast; its event carries the reason it logged.
+	if (!bListed && bValidationStarted)
+	{
+		for (const TWeakPtr<const FValidatorBase>& WeakValidator : ModelInterface->GetValidators())
+		{
+			const TSharedPtr<const FValidatorBase> Validator = WeakValidator.Pin();
+			if (Validator.IsValid() && Validator->GetState() == EValidationStates::Skipped && !ReportedValidators.Contains(Validator->GetValidatorNameId())
+				&& (!bPartial || Selection.Contains(Validator->GetValidatorNameId())))
+			{
+				EventStream.Emit(HeadlessEvents::MakeValidatorEvent(*Validator, &ValidatorLog));
+			}
+		}
+	}
+
+	// Tallied even on timeout/session error. Not-applicable/disabled are listed and counted in Skipped.
 	int32 RequiredFailed = 0;
+	int32 RequiredNotPassed = 0;
 	int32 OptionalFailed = 0;
 	int32 Skipped = 0;
-	// Validators the -accept-failed gate must clear: anything Failed/Timeout, plus anything that would
-	// get a tab in the failed-validations window (NeedsSubmitDecision).
+	// Validators the -accept-failed gate must clear: anything Failed/Timeout or a skip listed in -skipped-as-failed,
+	// plus anything that would get a tab in the failed-validations window (NeedsSubmitDecision).
 	TArray<TPair<FString, FString>> SubmitBlockers; // (name, id)
 	TArray<FString> FailedValidatorNames;
 	TArray<TSharedPtr<FJsonValue>> ValidatorSummaries;
@@ -436,34 +442,46 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			continue;
 		}
 		const EValidationStates ValidatorState = Validator->GetState();
+		// A listing ran nothing; a selection reports only its validators and the ones they depend on.
+		if (bListed)
+		{
+			UE_LOGF(LogSubmitTool, Display, "VALIDATOR: [LISTED] [%ls] %ls | %ls", Validator->Definition->IsRequired ? TEXT("required") : TEXT("optional"), *Validator->GetValidatorName(), *Validator->GetValidatorNameId().ToString());
+			continue;
+		}
+		if (bPartial && !Selection.Contains(Validator->GetValidatorNameId()))
+		{
+			continue;
+		}
+		const bool bRequired = Validator->Definition->IsRequired;
+		TSharedRef<FJsonObject> Summary = MakeShared<FJsonObject>();
+		Summary->SetStringField(TEXT("id"), Validator->GetValidatorNameId().ToString());
+		Summary->SetStringField(TEXT("name"), Validator->GetValidatorName());
+		Summary->SetStringField(TEXT("state"), HeadlessEvents::LexValidationState(ValidatorState));
+		Summary->SetBoolField(TEXT("required"), bRequired);
+		ValidatorSummaries.Add(MakeShared<FJsonValueObject>(Summary));
 		if (ValidatorState == EValidationStates::Not_Applicable || ValidatorState == EValidationStates::Disabled)
 		{
 			++Skipped;
 			continue;
 		}
-		const bool bRequired = Validator->Definition->IsRequired;
-		const bool bFailed = ValidatorState == EValidationStates::Failed || ValidatorState == EValidationStates::Timeout;
-		if (bFailed)
+		const FString ValidatorId = Validator->GetValidatorNameId().ToString();
+		const FValidatorTally Tally = TallyValidator(ValidatorState, bRequired, Validator->NeedsSubmitDecision(), ValidatorId, Validator->GetValidatorName(), SkippedAsFailed);
+		RequiredNotPassed += Tally.bRequiredNotPassed || (Validator->Definition->bRequireCompleteWhenOptional && (Validator->GetIsRunningOrQueued() || ValidatorState == EValidationStates::Not_Run)) ? 1 : 0;
+		RequiredFailed += Tally.bRequiredFailed ? 1 : 0;
+		OptionalFailed += Tally.bOptionalFailed ? 1 : 0;
+		if (Tally.IsFailed())
 		{
-			++(bRequired ? RequiredFailed : OptionalFailed);
 			FailedValidatorNames.Add(Validator->GetValidatorName());
 		}
-		if (bFailed || Validator->NeedsSubmitDecision())
+		if (Tally.bSubmitBlocker)
 		{
-			SubmitBlockers.Emplace(Validator->GetValidatorName(), Validator->GetValidatorNameId().ToString());
+			SubmitBlockers.Emplace(Validator->GetValidatorName(), ValidatorId);
 		}
 		UE_LOGF(LogSubmitTool, Display, "VALIDATOR: [%ls] [%ls] %ls | %ls",
-			Validator->GetHasPassed() ? TEXT("PASS") : (bFailed ? TEXT("FAIL") : TEXT("----")),
+			Tally.Label,
 			bRequired ? TEXT("required") : TEXT("optional"),
 			*Validator->GetValidatorName(),
 			*Validator->GetStatusText());
-
-		TSharedRef<FJsonObject> Summary = MakeShared<FJsonObject>();
-		Summary->SetStringField(TEXT("id"), Validator->GetValidatorNameId().ToString());
-		Summary->SetStringField(TEXT("name"), Validator->GetValidatorName());
-		Summary->SetStringField(TEXT("state"), LexValidationState(ValidatorState));
-		Summary->SetBoolField(TEXT("required"), bRequired);
-		ValidatorSummaries.Add(MakeShared<FJsonValueObject>(Summary));
 	}
 
 	// Derive the verdict from the SAME authoritative check the GUI's submit gate uses
@@ -475,10 +493,15 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	// loop but now carry the same per-validator detail.
 	// Sampled once here: the submit phase below re-runs CheckForFileEdits, so a later call can differ
 	// and the result event would carry a verdict and a submittable flag taken from different states.
-	const bool bSubmittable = ModelInterface->IsCLValid();
-	if (ExitCode == EValidateExitCode::Passed)
+	const bool bSubmittable = !bListed && !bPartial && ModelInterface->IsCLValid();
+	if (ExitCode == EValidateExitCode::Passed && bListed)
 	{
-		if (!bSubmittable)
+		Verdict = TEXT("LISTED");
+	}
+	else if (ExitCode == EValidateExitCode::Passed)
+	{
+		// IsCLValid counts the validators left out of a selection, so a selection is judged on its own validators.
+		if (bPartial ? RequiredNotPassed > 0 : !bSubmittable)
 		{
 			ExitCode = EValidateExitCode::RequiredFailed;
 			Verdict = TEXT("VALIDATION_FAILED");
@@ -492,6 +515,12 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			ExitCode = EValidateExitCode::OptionalFailed;
 			Verdict = TEXT("GREEN_WITH_WARNINGS");
 		}
+	}
+	// Code that still fails needs fixing before any question is worth answering.
+	if (ExitCode == EValidateExitCode::RequiredFailed && InputRequestCount > 0 && GetPreflightReadiness(*ValidationService) == EPreflightReadiness::Ready)
+	{
+		ExitCode = EValidateExitCode::NeedsInput;
+		Verdict = TEXT("NEEDS_INPUT");
 	}
 	UE_LOGF(LogSubmitTool, Display, "VALIDATE_RESULT: %ls (required-failed=%d, optional-failed=%d, skipped=%d). Exit %d.",
 		Verdict, RequiredFailed, OptionalFailed, Skipped, static_cast<int32>(ExitCode));
@@ -517,7 +546,8 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		bool bEligible = true;
 		for (const TPair<FString, FString>& Blocker : SubmitBlockers)
 		{
-			if (!AcceptedFailures.Contains(Blocker.Key) && !AcceptedFailures.Contains(Blocker.Value))
+			// Matched as -skipped-as-failed matches, ignoring case.
+			if (!AcceptedFailures.ContainsByPredicate([&Blocker](const FString& InAccepted) { return InAccepted.Equals(Blocker.Key, ESearchCase::IgnoreCase) || InAccepted.Equals(Blocker.Value, ESearchCase::IgnoreCase); }))
 			{
 				UE_LOGF(LogSubmitTool, Warning,
 					"Headless -auto-submit: '%ls' requires operator confirmation and is not in -accept-failed; not submitting.",
@@ -555,7 +585,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			{
 				UE_LOGF(LogSubmitTool, Error,
 					"Headless -auto-submit: app not in a submittable state ('%ls'); not submitting.",
-					LexAppState(FModelInterface::GetState()));
+					HeadlessEvents::LexAppState(FModelInterface::GetState()));
 				bEligible = false;
 				FailureReason = TEXT("not_ready");
 			}
@@ -564,11 +594,11 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		if (bEligible)
 		{
 			bool bSubmitDone = false;
-			bool bSubmitSuccess = false;
+			FSubmitResult SubmitResult;
 			bool bSubmitAborted = false;
 			bool bPresubmitFailed = false;
 			const FDelegateHandle SubmitHandle = ModelInterface->SubmitFinishedCallback.AddLambda(
-				[&bSubmitDone, &bSubmitSuccess](bool bInSuccess) { bSubmitDone = true; bSubmitSuccess = bInSuccess; });
+				[&bSubmitDone, &SubmitResult](const FSubmitResult& InResult) { bSubmitDone = true; SubmitResult = InResult; });
 
 			// A failing presubmit operation leaves the app in Submitting with NO SubmitFinishedCallback
 			// (OnPresubmitOperationsComplete just logs + ResetStates), which the state check below can't
@@ -623,7 +653,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 						bSubmitAborted = true;
 						UE_LOGF(LogSubmitTool, Warning,
 							"Headless -auto-submit: submission aborted before completion (state '%ls'); not waiting for the timeout.",
-							LexAppState(SubmitState));
+							HeadlessEvents::LexAppState(SubmitState));
 					}
 					break;
 				}
@@ -636,10 +666,28 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 				PresubmitOps->OnTasksQueueFinished.Remove(PresubmitHandle);
 			}
 
+			if (bSubmitDone || bPresubmitFailed || bSubmitAborted)
+			{
+				// A submit that never reported its end has no p4 messages; the error names where it stopped.
+				TArray<FString> SubmitErrors = SubmitResult.Errors;
+				if (!bSubmitDone)
+				{
+					SubmitErrors.Add(bPresubmitFailed
+						? FString(TEXT("Presubmit operations failed, so the changelist was not submitted."))
+						: FString::Printf(TEXT("The submit stopped before it reported an outcome (state '%s')."), HeadlessEvents::LexAppState(FModelInterface::GetState())));
+				}
+				TSharedRef<FJsonObject> Finished = FHeadlessEventStream::MakeEvent(TEXT("submit_finished"));
+				Finished->SetStringField(TEXT("outcome"), HeadlessEvents::LexSubmitOutcome(SubmitResult.Outcome));
+				Finished->SetArrayField(TEXT("errors"), HeadlessEvents::MakeStringArray(SubmitErrors));
+				EventStream.Emit(Finished);
+			}
+
 			FHeadlessSubmitObservation Observation;
 			Observation.bEnteredSubmitting = bEnteredSubmitting;
 			Observation.bSubmitDone = bSubmitDone;
-			Observation.bSubmitSuccess = bSubmitSuccess;
+			Observation.bSubmitSuccess = bSubmitDone && SubmitResult.Outcome == ESubmitOutcome::Submitted;
+			Observation.bDryRun = bSubmitDone && SubmitResult.Outcome == ESubmitOutcome::DryRun;
+			Observation.bShelfNotRestored = bSubmitDone && SubmitResult.bShelfNotRestored;
 			Observation.bSubmitAborted = bSubmitAborted;
 			Observation.bPresubmitFailed = bPresubmitFailed;
 			Observation.bLoreSubmitInFlight = ModelInterface->IsLoreSubmitInFlight();
@@ -731,6 +779,9 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			FailureReason = FHeadlessSubmitOutcomeMapper::GetSubmitFailureReason(Observation);
 			switch (ExitCode)
 			{
+			case EValidateExitCode::DryRun:
+				UE_LOGF(LogSubmitTool, Display, "VALIDATE_RESULT: DRY_RUN - reached the p4 submit and did not run it. Exit 10.");
+				break;
 			case EValidateExitCode::ReviewFailed:
 				UE_LOGF(LogSubmitTool, Error, "VALIDATE_RESULT: SUBMITTED_REVIEW_FAILED revision %ls; create the change request by hand: %ls. Exit 8.",
 					*SubmittedCL, *SubmitReviewOutcome.FallbackCreateUrl);
@@ -778,6 +829,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	}
 
 	FModelInterface::OnStateChanged.Remove(StateChangedHandle);
+	DialogService->OnInputRequested.Remove(InputRequestedHandle);
 
 	{
 		// One-line human/LLM recap alongside the structured fields, so a consumer can act on the
@@ -870,6 +922,18 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 				Event->SetArrayField(TEXT("submit_warnings"), Warnings);
 			}
 		}
+		if (bPartial)
+		{
+			Event->SetArrayField(TEXT("selected"), HeadlessEvents::MakeStringArray(SelectedIds));
+		}
+		if (!UnknownIds.IsEmpty())
+		{
+			Event->SetArrayField(TEXT("unknown_validators"), HeadlessEvents::MakeStringArray(UnknownIds));
+		}
+		if (!UnknownSkippedAsFailed.IsEmpty())
+		{
+			Event->SetArrayField(TEXT("unknown_skipped_as_failed"), HeadlessEvents::MakeStringArray(UnknownSkippedAsFailed));
+		}
 		Event->SetArrayField(TEXT("validators"), ValidatorSummaries);
 
 		{
@@ -903,6 +967,29 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		if (AttributeOutcome.bAttempted)
 		{
 			Event->SetObjectField(TEXT("attributes"), FHeadlessSubmitOutcomeMapper::BuildResultAttributes(AttributeOutcome, bAttributePhaseTimedOut));
+		}
+		Event->SetBoolField(TEXT("shelving_allowed"), FSubmitToolUserPrefs::Get() != nullptr && FSubmitToolUserPrefs::Get()->bAutoStompShelf);
+		const TSharedPtr<FJiraService> Jira = ModelInterface->GetServiceProvider()->GetService<FJiraService>();
+		const TSharedPtr<ICredentialsService> Credentials = ModelInterface->GetServiceProvider()->GetService<ICredentialsService>();
+		if (Jira.IsValid() && Credentials.IsValid() && Jira->CanRequestLogin())
+		{
+			Event->SetBoolField(TEXT("jira_logged_in"), Credentials->HasJiraCredentials());
+		}
+		FString SwarmReviewUrl;
+		if (!(ModelInterface->IsSwarmServiceValid() && ModelInterface->HasSwarmReview() && ModelInterface->GetSwarmReviewUrl(SwarmReviewUrl)))
+		{
+			// Swarm can report a created review whose local copy did not convert; the URL it returned still names it.
+			SwarmReviewUrl = ModelInterface->GetCreatedSwarmReviewUrl();
+		}
+		if (!SwarmReviewUrl.IsEmpty())
+		{
+			Event->SetStringField(TEXT("swarm_review_url"), SwarmReviewUrl);
+		}
+		else if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::RequestReview))
+		{
+			const FString& RequestError = ModelInterface->GetSwarmReviewRequestError();
+			Event->SetStringField(TEXT("swarm_review_error"), !RequestError.IsEmpty() ? RequestError
+				: !ReviewWaitError.IsEmpty() ? ReviewWaitError : FString(TEXT("No review was created before the run ended.")));
 		}
 		EventStream.Emit(Event);
 	}
@@ -959,7 +1046,8 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	}
 
 	// The forced exit delivers the code on the platforms whose RequestExitWithStatus honours it; the
-	// return below covers the others.
+	// return below covers the others. It skips destructors, so the validator logs are closed here.
+	ValidatorLog.Close();
 	GLog->Flush();
 	FPlatformMisc::RequestExitWithStatus(/*Force*/ true, static_cast<uint8>(ExitCode));
 	return static_cast<int32>(ExitCode);

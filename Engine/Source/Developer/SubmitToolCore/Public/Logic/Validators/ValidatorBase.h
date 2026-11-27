@@ -46,7 +46,9 @@ enum class EFailureReason : uint8
 	Cancelled,
 	InvalidExitCode,
 	Errors,
-	UnspecifiedFailure
+	UnspecifiedFailure,
+	// The validator could not produce a result, such as a service that refused or never answered the request.
+	NoResult
 };
 
 
@@ -56,6 +58,14 @@ concept DerivedFromDefinition = std::is_base_of<FValidatorDefinition, T>::value;
 class FValidatorBase;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnValidatorFinished, const FValidatorBase& /*Validator*/)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnLockdownIdsChanged, const FValidatorBase& /*Validator*/)
+
+/// A page about a validator's run, such as the review it started.
+struct FValidatorLink
+{
+	FString Label;
+	FString Url;
+};
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnValidatorLinkAdded, const FValidatorBase& /*Validator*/, const FValidatorLink& /*Link*/)
 
 /**
  * @brief Base class for validator.
@@ -103,7 +113,12 @@ public:
 
 	bool GetHasPassed() const
 	{
-		return State == EValidationStates::Valid || State == EValidationStates::Skipped || State == EValidationStates::Not_Applicable || State == EValidationStates::Disabled;
+		return IsPassedState(State);
+	}
+
+	static bool IsPassedState(EValidationStates InState)
+	{
+		return InState == EValidationStates::Valid || InState == EValidationStates::Skipped || InState == EValidationStates::Not_Applicable || InState == EValidationStates::Disabled;
 	}
 
 	EValidationStates GetStealthState() const
@@ -197,6 +212,33 @@ public:
 		return FString();
 	}
 
+	///
+	/// Non-empty while the task is queued on something the operator does outside SubmitTool, such as starting a
+	/// preflight. Headless fails the task, as for GetOperatorBlockReason, and reports it as an operator action.
+	///
+	virtual FString GetOperatorActionRequest() const
+	{
+		return FString();
+	}
+
+	///
+	/// The page where the operator does what GetOperatorActionRequest asks, such as Horde's start page for a preflight;
+	/// empty when there is none.
+	///
+	virtual FString GetOperatorActionUrl() const
+	{
+		return FString();
+	}
+
+	///
+	/// True while the task waits on work outside SubmitTool, such as a preflight running in Horde or one the operator has
+	/// yet to start. Headless leaves this time out of its run time limit.
+	///
+	virtual bool IsWaitingOnExternalWork() const
+	{
+		return false;
+	}
+
 	void FailBlockedTask(const FString& InReason);
 
 	virtual bool IsEnabled() const
@@ -268,6 +310,20 @@ public:
 		FScopeLock Lock(&ErrorLogsMutex);
 		return WarningListCache;
 	}
+	/// The messages logged with LogNote: findings that neither fail the validator nor warn, each carrying its own severity.
+	TArray<FString> GetNoteMessages() const
+	{
+		FScopeLock Lock(&ErrorLogsMutex);
+		return NoteListCache;
+	}
+	/// The messages logged with LogFailureDetail: also in the error or warning list, they describe the run, not a finding.
+	TArray<FString> GetFailureDetailMessages() const
+	{
+		FScopeLock Lock(&ErrorLogsMutex);
+		return FailureDetailCache;
+	}
+	/// The pages this run published, in the order it published them.
+	const TArray<FValidatorLink>& GetLinks() const { return Links; }
 
 	const FString GetValidationConfigId() const;
 
@@ -278,6 +334,8 @@ public:
 	TUniquePtr<const FValidatorDefinition> Definition;
 	TMap<FString, TArray<FString>> PathsPerExtension; // Digested from Definition->IncludeFilesInDirectoryPerExtension
 	FOnValidatorFinished OnValidationFinished;
+	/// Broadcast as the run publishes each link.
+	FOnValidatorLinkAdded OnLinkAdded;
 	FOnLockdownIdsChanged OnLockdownIdsChanged;
 
 	FGuid CorrelationId; // Automatically set to a new GUID each time before Validate is called
@@ -292,6 +350,9 @@ protected:
 	TArray<FString> ActivationErrors;
 	mutable TArray<FString> ErrorListCache;
 	mutable TArray<FString> WarningListCache;
+	mutable TArray<FString> NoteListCache;
+	mutable TArray<FString> FailureDetailCache;
+	TArray<FValidatorLink> Links;
 	bool bIsValidSetup = false;
 	TSet<FString> LockdownIds;
 	bool bForceRun = false;
@@ -316,6 +377,12 @@ protected:
 	virtual void ValidationFinished(const bool bHasPassed);
 
 	virtual void LogFailure(const FString& FormattedMsg, bool bForceWarning = false) const;
+	/// Logs a failure message that describes the run (exit code, command, output location) rather than a finding.
+	void LogFailureDetail(const FString& FormattedMsg) const;
+	/// Logs a finding that neither fails the validator nor warns, such as a suggestion.
+	void LogNote(const FString& FormattedMsg) const;
+	/// Publishes a page about this run; a new run starts with none.
+	void AddLink(const FString& InLabel, const FString& InUrl);
 
 	virtual void Skip();
 	virtual TArray<FString> ProcessMessagesForTelemetry(const TArray<FString>& InMessages) const;

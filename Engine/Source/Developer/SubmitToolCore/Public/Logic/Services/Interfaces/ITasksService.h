@@ -22,6 +22,8 @@ public:
 	virtual void InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& InTasks) = 0;
 
 	virtual bool QueueAll() = 0;
+	/// Whether the task belongs to the current run: every task, unless a selection limits the run to it and its dependencies.
+	virtual bool IsInRun(const FName& InId) const = 0;
 	virtual void QueueSingle(const FName& InId, bool InbForceRun) = 0;
 	virtual void QueueTypes(const FString& TaskType) = 0;
 	virtual void QueueByArea(const ETaskArea& InArea) = 0;

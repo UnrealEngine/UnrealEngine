@@ -1313,6 +1313,27 @@ void FChangelistService::CompleteShelfQuery(bool bQuerySucceeded, TArray<FString
 	}
 }
 
+/** Headless consent to shelve: the saved preference, else the "Shelve changes" question, which a -request-input run reports. */
+static bool ConfirmHeadlessShelve(const TSharedPtr<FSubmitToolServiceProvider>& InProvider, const FString& InCLID, const FString& InAction)
+{
+	const FSubmitToolUserPrefs* Prefs = FSubmitToolUserPrefs::Get();
+	if (Prefs != nullptr && Prefs->bAutoStompShelf)
+	{
+		UE_LOGF(LogSubmitTool, Display, "Shelving CL %ls: the user allowed shelving without asking.", *InCLID);
+		return true;
+	}
+
+	const TSharedPtr<IDialogService> DialogService = InProvider.IsValid() ? InProvider->GetService<IDialogService>() : nullptr;
+	if (!DialogService.IsValid())
+	{
+		UE_LOGF(LogSubmitTool, Warning, "Not shelving CL %ls: there is no way to ask whether to shelve it.", *InCLID);
+		return false;
+	}
+
+	const FText Message = FText::FromString(FString::Printf(TEXT("SubmitTool needs to %s. Shelve it?"), *InAction));
+	return DialogService->ShowDialog(FText::FromString(TEXT("Shelve changes")), Message, TArray<FString>{ TEXT("Shelve"), TEXT("Don't shelve") }) == EDialogFactoryResult::FirstButton;
+}
+
 void FChangelistService::EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::EnsureShelfIsCurrent);
@@ -1347,9 +1368,13 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady
 				EDialogFactoryResult DialogResult = EDialogFactoryResult::Confirm;
 				if (!FSlateApplication::IsInitialized())
 				{
-					// Headless -validate has no operator to answer the checkbox dialog below. Take the
-					// default (re-shelve) directly and log it so the auto-choice is auditable.
-					UE_LOGF(LogSubmitTool, Display, "Shelf for CL %ls is out of date; headless run auto-selects re-shelve.", *CLID);
+					// Headless has no checkbox dialog; the consent comes from the preference or the plain question.
+					UE_LOGF(LogSubmitTool, Display, "Shelf for CL %ls is out of date.", *CLID);
+					// An empty list rebuilds the whole shelf from the open files.
+					const FString Action = InFilesOutOfDate.IsEmpty()
+						? FString::Printf(TEXT("rebuild the shelf of CL %s from the files open in it, which removes any file only the shelf holds"), *CLID)
+						: FString::Printf(TEXT("re-shelve the files of CL %s that differ from its shelf (%s)"), *CLID, *FString::Join(InFilesOutOfDate, TEXT(", ")));
+					DialogResult = ConfirmHeadlessShelve(ServiceProvider.Pin(), CLID, Action) ? EDialogFactoryResult::Confirm : EDialogFactoryResult::Cancel;
 				}
 				else if (!FSubmitToolUserPrefs::Get()->bAutoStompShelf)
 				{
@@ -1410,6 +1435,16 @@ void FChangelistService::EnsureShelfIsCurrent(TFunction<void(bool)> OnShelfReady
 	}
 	else
 	{
+		if (!FSlateApplication::IsInitialized() && !ConfirmHeadlessShelve(ServiceProvider.Pin(), CLID, FString::Printf(TEXT("create the shelf of CL %s for the validators that use it"), *CLID)))
+		{
+			UE_LOGF(LogSubmitToolP4, Warning, "CL %ls is not shelved: shelving was declined", *GetCLID());
+			if (OnShelfReady)
+			{
+				OnShelfReady(false);
+			}
+			return;
+		}
+
 		UE_LOGF(LogSubmitToolP4, Log, "Creating shelf");
 		CreateShelvedFiles([OnShelfReady](const FSCCommand& InCmd)
 			{

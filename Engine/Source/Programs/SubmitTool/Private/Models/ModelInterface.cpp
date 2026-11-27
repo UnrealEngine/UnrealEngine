@@ -11,6 +11,7 @@
 #include "Logic/P4LockdownService.h"
 #include "Logic/CredentialsService.h"
 #include "Algo/Compare.h"
+#include "Algo/Transform.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "Logic/JiraService.h"
 #include "Logic/PreflightService.h"
@@ -125,7 +126,18 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 		|| FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate))
 	{
 		// No Slate application under -validate, so a real modal window cannot be shown.
-		ServiceProvider->RegisterService<IDialogService>(MakeShared<FNullDialogService>());
+		TMap<FString, FString> Answers;
+		FString AnswersFile;
+		if (FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::AnswersFile, AnswersFile))
+		{
+			FString AnswersError;
+			if (!FNullDialogService::LoadAnswers(AnswersFile, Answers, AnswersError))
+			{
+				UE_LOGF(LogSubmitTool, Error, "-%ls: %ls", *FSubmitToolCmdLine::AnswersFile, *AnswersError);
+				SetErrorState();
+			}
+		}
+		ServiceProvider->RegisterService<IDialogService>(MakeShared<FNullDialogService>(FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::RequestInput), MoveTemp(Answers)));
 	}
 	else
 	{
@@ -509,6 +521,7 @@ void FModelInterface::ParseTasksConfig(const TMap<FString, FString>& InTasksConf
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ParseTasksConfig);
 	TArray<TSharedRef<FValidatorBase>> Tasks;
+	TArray<FName> DisabledIds;
 
 	for (const TPair<FString, FString>& DefinitionPair : InTasksConfig)
 	{
@@ -526,6 +539,7 @@ void FModelInterface::ParseTasksConfig(const TMap<FString, FString>& InTasksConf
 		if (TaskDefinition.bIsDisabled)
 		{
 			UE_LOGF(LogSubmitToolDebug, Log, "Task %ls was disabled by configuration", *DefinitionPair.Key);
+			DisabledIds.Add(FName(DefinitionPair.Key));
 			continue;
 		}
 
@@ -547,6 +561,7 @@ void FModelInterface::ParseTasksConfig(const TMap<FString, FString>& InTasksConf
 		Tasks.Add(Task.ToSharedRef());
 	}
 
+	InOutTaskService->SetDisabledTaskIds(MoveTemp(DisabledIds));
 	InOutTaskService->InitializeTasks(Tasks);
 }
 
@@ -651,24 +666,8 @@ void FModelInterface::SendDescriptionToP4() const
 
 bool FModelInterface::CanLaunchPreflight() const
 {
-	// Check Validators which are validating files, ignore changelist (description, valid tags) validators when we evaluate if we 
-	// allow the user to trigger a preflight
-	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
-	{
-		if (Validator.IsValid())
-		{
-			const TSharedPtr<const FValidatorBase> Pinned = Validator.Pin();
-			if (Pinned->Definition->bBlocksPreflightStart)
-			{
-				if ((Pinned->Definition->IsRequired && !Pinned->GetHasPassed()) || (!Pinned->Definition->IsRequired && Pinned->GetIsRunningOrQueued()))
-				{
-					return false;
-				}
-			}
-		}
-	}
-
-	return true;
+	// Validators which are validating files gate a preflight; changelist (description, valid tags) validators do not.
+	return GetPreflightReadiness(*ValidationService) == EPreflightReadiness::Ready;
 }
 
 void FModelInterface::EvaluateDisabledValidatorsTag()
@@ -926,22 +925,34 @@ void FModelInterface::ShowSwarmReview()
 
 void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 {
+	SwarmReviewRequestError.Reset();
+	bSwarmReviewRequestInFlight = false;
 	if (IsSwarmReviewPending())
 	{
 		// Swarm hasn't told us yet whether this changelist already has a review; creating one now risks a duplicate.
 		UE_LOGF(LogSubmitTool, Warning, "Swarm: Still waiting on Swarm to report the review for this changelist, review request ignored");
+		SwarmReviewRequestError = TEXT("Swarm had not yet reported whether the changelist has a review, so none was requested.");
 		return;
 	}
 
-	if (!HasSwarmReview() && SwarmService.IsValid())
+	if (!SwarmService.IsValid())
+	{
+		SwarmReviewRequestError = TEXT("Swarm is not configured for this SubmitTool, so no review was requested.");
+		UE_LOGF(LogSubmitTool, Error, "Swarm: %ls", *SwarmReviewRequestError);
+		return;
+	}
+
+	if (!HasSwarmReview())
 	{
 		// A Lore change request compares pushed branches, so it comes from Commit, Push and Create CR, which pushes first.
 		if (bIsLoreMode)
 		{
 			UE_LOGF(LogSubmitTool, Warning, "Lore: the review button does not create change requests; use Commit, Push and Create CR from the Commit button's menu.");
+			SwarmReviewRequestError = TEXT("A Lore change request is created by Commit, Push and Create CR, not by a review request.");
 			return;
 		}
 
+		bSwarmReviewRequestInFlight = true;
 		if (!HasShelvedFiles())
 		{
 			ChangelistService->CreateShelvedFiles([this, InReviewers](const FSCCommand& InCmd)
@@ -953,6 +964,8 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 					else
 					{
 						UE_LOGF(LogSubmitTool, Error, "Failed to shelve files, Swarm Review request is cancelled");
+						SwarmReviewRequestError = TEXT("The changelist could not be shelved, so no review was requested.");
+						bSwarmReviewRequestInFlight = false;
 					}
 				});
 
@@ -969,6 +982,8 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 				else
 				{
 					UE_LOGF(LogSubmitTool, Error, "Shelf is not ready, Swarm Review request is cancelled");
+					SwarmReviewRequestError = TEXT("The shelf could not be brought up to date, so no review was requested.");
+					bSwarmReviewRequestInFlight = false;
 				}
 			});
 	}
@@ -982,6 +997,22 @@ void FModelInterface::UpdateSwarmReviewDescription()
 
 		SwarmService->UpdateReviewDescription(TDelegate<void(bool)>(), ChangelistService->GetCLDescription());
 	}
+}
+
+bool FModelInterface::DoesShelfFileListDiffer(const TArray<FSCFileRef>& InShelvedFiles, const TArray<FSCFileRef>& InLocalFiles)
+{
+	if (InShelvedFiles.Num() != InLocalFiles.Num())
+	{
+		return true;
+	}
+
+	// Both lists are already sorted by depot path at their source (FChangelistData::Parse and
+	// FChangelistService::ParseShelvedFilesFromP4), so we can compare positionally without re-sorting.
+	return !Algo::Compare(InLocalFiles, InShelvedFiles,
+		[](const FSCFileRef& A, const FSCFileRef& B)
+		{
+			return A->GetDepotPath().Equals(B->GetDepotPath(), ESearchCase::IgnoreCase) && A->GetState() == B->GetState();
+		});
 }
 
 void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
@@ -1184,28 +1215,21 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 		if (HasShelvedFiles())
 		{
+			const TArray<FSCFileRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
+			const TArray<FSCFileRef>& LocalFiles = ChangelistService->GetFilesInCL();
+			const bool bShelfDiffers = DoesShelfFileListDiffer(ShelvedFiles, LocalFiles);
+
+			// A dry run restores the shelf from the local files, which would lose a shelf that differs from them.
+			if (bShelfDiffers && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::DryRun))
+			{
+				const FString Reason = FString::Printf(TEXT("The shelf of CL %s is out of date: its files differ from the files open in the CL. Refresh the shelf, then run the dry run again; the shelf was left untouched."), *GetCLID());
+				UE_LOGF(LogSubmitTool, Error, "Dry run refused: %ls", *Reason);
+				SubmitFinishedCallback.Broadcast(FSubmitResult{ ESubmitOutcome::Failed, { Reason } });
+				return;
+			}
+
 			if (!bSkipShelfDialog)
 			{
-				const TArray<FSCFileRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
-				const TArray<FSCFileRef>& LocalFiles = ChangelistService->GetFilesInCL();
-
-				bool bShelfDiffers;
-
-				if (ShelvedFiles.Num() != LocalFiles.Num())
-				{
-					bShelfDiffers = true;
-				}
-				else
-				{
-					// Both lists are already sorted by depot path at their source (FChangelistData::Parse and
-					// FChangelistService::ParseShelvedFilesFromP4), so we can compare positionally without re-sorting.
-					bShelfDiffers = !Algo::Compare(LocalFiles, ShelvedFiles,
-						[](const FSCFileRef& A, const FSCFileRef& B)
-						{
-							return A->GetDepotPath().Equals(B->GetDepotPath(), ESearchCase::IgnoreCase) && A->GetState() == B->GetState();
-						});
-				}
-
 				if (bShelfDiffers)
 				{
 					const FText TextTitle = NSLOCTEXT("SourceControl.SubmitWindow", "ShelveConflictTitle", "Shelve - Local conflict");
@@ -1269,9 +1293,12 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 		// After the decline paths above: Dispose() flushes the description to P4 from WaitingUserInput.
 		ApplyResolutionTags(ResolutionTags);
-		EvaluateFailedValidatorsTag(RecordedFailures);
-		EvaluateDisabledValidatorsTag();
-		UpdateSubmitToolTag(true);
+		if (!FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::DryRun))
+		{
+			EvaluateFailedValidatorsTag(RecordedFailures);
+			EvaluateDisabledValidatorsTag();
+			UpdateSubmitToolTag(true);
+		}
 
 		const ESubmitToolAppState PreviousState = SubmitToolState;
 		ChangeState(ESubmitToolAppState::Submitting, IsIntegrationRequired() && LockdownStatus.bIsAllowlisted);
@@ -1557,6 +1584,17 @@ void FModelInterface::Submit()
 	AddendumAccumulator(Parameters.GeneralParameters.AutomaticChangelistTags, CLDescription, Addendums);
 	Addendums = FConfiguration::Substitute(Addendums);
 
+	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::DryRun))
+	{
+		UE_LOGF(LogSubmitTool, Display, "Dry run: not submitting CL %ls; the description would gain:%ls", *GetCLID(), Addendums.IsEmpty() ? TEXT(" nothing") : *Addendums);
+		RestoreShelfAfterFailedSubmit([this](bool bRestored)
+			{
+				ChangeState(ESubmitToolAppState::WaitingUserInput);
+				SubmitFinishedCallback.Broadcast(FSubmitResult{ ESubmitOutcome::DryRun, bRestored ? TArray<FString>{} : TArray<FString>{ TEXT("The shelf deleted before submitting could not be restored.") }, !bRestored });
+			});
+		return;
+	}
+
 	ChangelistService->Submit(Addendums, 
 		[this](const FSCCommand& InCmd) {
 			OnSubmitOperationComplete(InCmd);
@@ -1702,7 +1740,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			}
 		}
 
-		SubmitFinishedCallback.Broadcast(true);
+		SubmitFinishedCallback.Broadcast(FSubmitResult{ ESubmitOutcome::Submitted, {} });
 
 		if (FSubmitToolUserPrefs::Get()->bCloseOnSubmit && MainTab.IsValid())
 		{
@@ -1711,23 +1749,31 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 	}
 	else
 	{
-		TFunction<void()> FinishFailedSubmit = [this]()
+		FSubmitResult Result;
+		Algo::Transform(InCmd.Results.ErrorMessages, Result.Errors, [](const FText& InError) { return InError.ToString(); });
+		TFunction<void(bool)> FinishFailedSubmit = [this, Result = MoveTemp(Result)](bool bRestored) mutable
 			{
+				if (!bRestored)
+				{
+					Result.Errors.Add(TEXT("The shelf deleted before submitting could not be restored."));
+					Result.bShelfNotRestored = true;
+				}
 				ChangeState(ESubmitToolAppState::WaitingUserInput);
-				SubmitFinishedCallback.Broadcast(false);
+				SubmitFinishedCallback.Broadcast(Result);
 			};
 
 		if (InCmd.bDroppedConnection)
 		{
 			// Set by a user cancel or a lost connection; the server may still have committed the submit.
-			if (bShelfDeletedForSubmit)
+			const bool bNotRestored = bShelfDeletedForSubmit;
+			if (bNotRestored)
 			{
 				bShelfDeletedForSubmit = false;
 				UE_LOGF(LogSubmitTool, Warning, "Submit was cancelled or lost its connection; not restoring the deleted shelf for CL %ls.", *GetCLID());
 				ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(TEXT("Shelf Not Restored")),
 					FText::FromString(FString::Printf(TEXT("The submit was cancelled or lost its connection, so the shelf deleted before submitting was not restored.\n\nCheck CL %s in P4V and re-shelve it if it is still pending."), *GetCLID())));
 			}
-			FinishFailedSubmit();
+			FinishFailedSubmit(!bNotRestored);
 		}
 		else
 		{
@@ -1737,11 +1783,12 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 	}
 }
 
-void FModelInterface::RestoreShelfAfterFailedSubmit(TFunction<void()> OnComplete)
+void FModelInterface::RestoreShelfAfterFailedSubmit(TFunction<void(bool bRestored)> OnComplete)
 {
 	if (!bShelfDeletedForSubmit || ChangelistService->GetFilesInCL().IsEmpty())
 	{
-		if (bShelfDeletedForSubmit)
+		const bool bNotRestored = bShelfDeletedForSubmit;
+		if (bNotRestored)
 		{
 			UE_LOGF(LogSubmitTool, Warning, "Submit failed and CL %ls has no open files; its deleted shelf cannot be restored.", *GetCLID());
 		}
@@ -1749,13 +1796,13 @@ void FModelInterface::RestoreShelfAfterFailedSubmit(TFunction<void()> OnComplete
 
 		if (OnComplete.IsSet())
 		{
-			OnComplete();
+			OnComplete(!bNotRestored);
 		}
 		return;
 	}
 	bShelfDeletedForSubmit = false;
 
-	UE_LOGF(LogSubmitTool, Log, "Submit failed; restoring the shelf for CL %ls from the local files.", *GetCLID());
+	UE_LOGF(LogSubmitTool, Log, "Restoring the shelf deleted for the submit of CL %ls from the local files.", *GetCLID());
 	ChangelistService->CreateShelvedFiles([this, OnComplete = MoveTemp(OnComplete)](const FSCCommand& InCmd)
 		{
 			if (InCmd.bSuccess)
@@ -1771,7 +1818,7 @@ void FModelInterface::RestoreShelfAfterFailedSubmit(TFunction<void()> OnComplete
 
 			if (OnComplete.IsSet())
 			{
-				OnComplete();
+				OnComplete(InCmd.bSuccess);
 			}
 		});
 }
@@ -1901,30 +1948,48 @@ void FModelInterface::OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview
 	}
 }
 
-void FModelInterface::OnSwarmCreateCompleted(bool InResult, const FString& InErrorMessage)
+void FModelInterface::OnSwarmCreateCompleted(bool InResult, const FString& InMessage)
 {
-	if (InResult)
+	bSwarmReviewRequestInFlight = false;
+	if (!InResult)
 	{
-		OnGetUsersFromSwarmCompleted(SwarmService->GetReview(), InErrorMessage);
-		ShowSwarmReview();
+		SwarmReviewRequestError = InMessage.IsEmpty() ? FString(TEXT("Swarm did not create the review.")) : FString::Printf(TEXT("Swarm did not create the review: %s"), *InMessage);
+	}
+	else
+	{
+		CreatedSwarmReviewUrl = InMessage;
+		OnGetUsersFromSwarmCompleted(SwarmService->GetReview(), FString());
+		if (!FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate))
+		{
+			ShowSwarmReview();
+		}
 	}
 }
 
 
-void FModelInterface::ValidateChangelist() const
+void FModelInterface::ValidateChangelist(const TArray<FName>& InValidatorIds) const
 {
+	// A selection also queues the validators it depends on, so their needs (such as a current shelf) count too.
+	const TSet<FName> Selection = ValidationService->GetSelectionWithDependencies(InValidatorIds);
 	TArray<const TWeakPtr<const FValidatorBase>> Validators;
 	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
-		if (SharedValidator != nullptr && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
+		if (SharedValidator != nullptr && (InValidatorIds.IsEmpty() || Selection.Contains(SharedValidator->GetValidatorNameId())) && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
 		{
 			Validators.Add(Validator);
 		}
 	}
 
 	PreValidate(Validators);
-	ValidationService->QueueAll();
+	if (InValidatorIds.IsEmpty())
+	{
+		ValidationService->QueueAll();
+	}
+	else
+	{
+		ValidationService->QueueSelected(InValidatorIds);
+	}
 }
 
 void FModelInterface::ValidateSingle(const FName& ValidatorId, bool bForce) const
@@ -1973,7 +2038,7 @@ void FModelInterface::PreValidate(const TArray<const TWeakPtr<const FValidatorBa
 
 	if (bRequiresShelf)
 	{
-		ChangelistService->EnsureShelfIsCurrent();
+		ChangelistService->EnsureShelfIsCurrent([this](bool bInShelfReady) { ValidationService->SetShelfUnavailable(!bInShelfReady); });
 	}
 }
 

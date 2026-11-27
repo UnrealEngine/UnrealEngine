@@ -294,6 +294,15 @@ bool FCmdLineParameters::ValidateParameters() const
 			continue;
 		}
 
+		// A Lore change request is created by the submit's push, never by a review request.
+		if (bLoreMode && Parameter->Key == FSubmitToolCmdLine::RequestReview && Contains(Parameter->Key))
+		{
+			UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' is only supported with the Perforce provider (selected: lore, reason: %ls).",
+				*Parameter->Key, FSubmitToolProviderSelector::GetReasonName(Selection.Reason));
+			bIsValid = false;
+			continue;
+		}
+
 		if (Parameter->bIsRequired)
 		{
 			if (Parameter->bIsFlag)
@@ -349,18 +358,42 @@ bool FCmdLineParameters::ValidateParameters() const
 	const bool bHasUpdate = Contains(FSubmitToolCmdLine::Update);
 	const bool bHasValidate = Contains(FSubmitToolCmdLine::Validate);
 
-	FString HeadlessOnlyValue;
-	if (!bHasValidate && GetValue(FSubmitToolCmdLine::AcceptFailed, HeadlessOnlyValue))
+	const auto Requires = [this, &bIsValid](const FString& InKey, const TArray<FString>& InRequired)
 	{
-		UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls'.", *FSubmitToolCmdLine::AcceptFailed, *FSubmitToolCmdLine::Validate);
-		bIsValid = false;
-	}
+		if (Contains(InKey) && InRequired.ContainsByPredicate([this](const FString& InFlag) { return !Contains(InFlag); }))
+		{
+			UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls'.", *InKey, *FString::Join(InRequired, TEXT("' and '-")));
+			bIsValid = false;
+		}
+	};
+	const auto Excludes = [this, &bIsValid](const FString& InKey, const FString& InOther)
+	{
+		if (Contains(InKey) && Contains(InOther))
+		{
+			UE_LOGF(LogSubmitTool, Error, "'-%ls' cannot be combined with '-%ls'.", *InKey, *InOther);
+			bIsValid = false;
+		}
+	};
 
-	if (!bHasValidate && GetValue(FSubmitToolCmdLine::AcceptIncompatibleFiles, HeadlessOnlyValue))
-	{
-		UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls'.", *FSubmitToolCmdLine::AcceptIncompatibleFiles, *FSubmitToolCmdLine::Validate);
-		bIsValid = false;
-	}
+	FString HeadlessOnlyValue;
+	Requires(FSubmitToolCmdLine::AcceptFailed, { FSubmitToolCmdLine::Validate });
+	Requires(FSubmitToolCmdLine::AcceptIncompatibleFiles, { FSubmitToolCmdLine::Validate });
+	Requires(FSubmitToolCmdLine::SkippedAsFailed, { FSubmitToolCmdLine::Validate });
+	Requires(FSubmitToolCmdLine::ListValidators, { FSubmitToolCmdLine::Validate });
+	Requires(FSubmitToolCmdLine::Validators, { FSubmitToolCmdLine::Validate });
+	Requires(FSubmitToolCmdLine::DryRun, { FSubmitToolCmdLine::Validate, FSubmitToolCmdLine::AutoSubmit });
+	Requires(FSubmitToolCmdLine::AnswersFile, { FSubmitToolCmdLine::Validate, FSubmitToolCmdLine::RequestInput });
+	Requires(FSubmitToolCmdLine::AlwaysShelve, { FSubmitToolCmdLine::Validate });
+	Requires(FSubmitToolCmdLine::RequestReview, { FSubmitToolCmdLine::Validate });
+	Requires(FSubmitToolCmdLine::RequestInput, { FSubmitToolCmdLine::Validate });
+	Requires(FSubmitToolCmdLine::WaitForPreflight, { FSubmitToolCmdLine::Validate });
+	// A run of selected validators is never a complete validation, so it cannot submit.
+	Excludes(FSubmitToolCmdLine::ListValidators, FSubmitToolCmdLine::AutoSubmit);
+	Excludes(FSubmitToolCmdLine::Validators, FSubmitToolCmdLine::AutoSubmit);
+	Excludes(FSubmitToolCmdLine::ListValidators, FSubmitToolCmdLine::Validators);
+	// Listing runs nothing, so it neither creates a review nor saves the shelving consent.
+	Excludes(FSubmitToolCmdLine::ListValidators, FSubmitToolCmdLine::RequestReview);
+	Excludes(FSubmitToolCmdLine::ListValidators, FSubmitToolCmdLine::AlwaysShelve);
 
 	if (!bHasValidate && !bHasUpdate && !bHasJiraLogin && GetValue(FSubmitToolCmdLine::EventsFile, HeadlessOnlyValue))
 	{

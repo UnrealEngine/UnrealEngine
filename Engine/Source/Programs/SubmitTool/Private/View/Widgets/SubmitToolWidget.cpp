@@ -1007,7 +1007,7 @@ TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 			});
 
 	ModelInterface->FileRefreshedCallback.AddLambda([FileList]() {FileList->RequestListRefresh(); });
-	ModelInterface->SubmitFinishedCallback.AddLambda([this](bool bSuccess) { SummaryLogDockTab->ActivateInParent(ETabActivationCause::SetDirectly); SummaryLogWidget->ScrollToEnd(); });
+	ModelInterface->SubmitFinishedCallback.AddLambda([this](const FSubmitResult&) { SummaryLogDockTab->ActivateInParent(ETabActivationCause::SetDirectly); SummaryLogWidget->ScrollToEnd(); });
 	ModelInterface->PrepareSubmitCallBack.AddLambda([this]() { SummaryLogDockTab->ActivateInParent(ETabActivationCause::SetDirectly); SummaryLogWidget->ScrollToEnd(); });
 
 	return SNew(SExpandableArea)

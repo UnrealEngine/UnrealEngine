@@ -24,6 +24,8 @@ public:
 	// needs. Distinct from IsRequestInProgress, which tracks starting a preflight rather than reading one.
 	virtual bool IsFetchingPreflightInfo() const = 0;
 	virtual bool GetIsHordeInformationReady() const = 0;
+	// Why the last fetch from Horde failed (no connection, an HTTP error, no OAuth token); empty once Horde answers.
+	virtual FString GetHordeError() const = 0;
 
 	// Data accessors
 	virtual const TUniquePtr<FPreflightList>& GetPreflightData() const = 0;
@@ -41,6 +43,9 @@ public:
 	virtual TArray<const FPreflightTemplateDefinition*> GetRequiredPreflightTemplates(bool bCheckShelveInstead = false) const = 0;
 	virtual TMap<FString, bool> GetRequiredPreflightSteps(bool bCheckShelveInstead = false) const = 0;
 	virtual TMap<FString, FStringFormatArg> GetFormatParameters(const FString& InTemplate = FString()) = 0;
+	// Horde's page for starting a preflight of the shelf with the template SubmitTool selects, which Start opens; empty
+	// when the CL has no shelved files or the preflight settings are missing.
+	virtual FString GetStartPreflightUrl() = 0;
 
 	// Actions
 	virtual void RequestPreflight(const FString InTemplate = TEXT("")) = 0;

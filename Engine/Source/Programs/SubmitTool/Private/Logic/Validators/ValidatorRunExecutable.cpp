@@ -265,7 +265,7 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 {
 	if (!IFileManager::Get().FileExists(*LocalPath))
 	{
-		LogFailure(FString::Printf(TEXT("[%s (%s)] Process executable doesn't exist: %s"), *GetValidatorName(), *InId, *LocalPath));
+		LogFailure(FString::Printf(TEXT("[%s] [%s] Process executable doesn't exist: %s"), *GetValidatorName(), *InId, *LocalPath));
 		return false;
 	}
 	
@@ -455,7 +455,7 @@ void FValidatorRunExecutable::OnProcessComplete(const FString& ProcessId, int32 
 	else
 	{
 		const FProcessTrackingData& Data = ProcessesData[ProcessId];
-		LogFailure(FString::Printf(TEXT("[%s] [%s] Task process failed with exit code %d and %d log errors."), *GetValidatorName(), *ProcessId, ReturnCode, Data.ErrorList.Num()));
+		LogFailureDetail(FString::Printf(TEXT("[%s] [%s] Task process failed with exit code %d and %d log errors."), *GetValidatorName(), *ProcessId, ReturnCode, Data.ErrorList.Num()));
 
 		TStringBuilder<1024> Details;
 		Details.Appendf(TEXT("[%s] [%s] Failure details:"), *GetValidatorName(), *ProcessId);
@@ -478,7 +478,7 @@ void FValidatorRunExecutable::OnProcessComplete(const FString& ProcessId, int32 
 		}
 
 		Details.Appendf(TEXT("\n\tFull output (lines prefixed with [%s] [%s]) is in: %s"), *GetValidatorName(), *ProcessId, *FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
-		LogFailure(FString(Details.ToView()));
+		LogFailureDetail(FString(Details.ToView()));
 	}
 }
 

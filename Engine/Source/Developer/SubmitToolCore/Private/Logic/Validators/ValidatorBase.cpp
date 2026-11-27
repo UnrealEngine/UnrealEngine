@@ -89,6 +89,9 @@ void FValidatorBase::StartValidation()
 	FailureReason = EFailureReason::None;
 	ErrorListCache.Reset();
 	WarningListCache.Reset();
+	NoteListCache.Reset();
+	FailureDetailCache.Reset();
+	Links.Reset();
 	CorrelationId = FGuid::NewGuid();
 
 	const TSharedPtr<IChangelistService>& ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
@@ -289,7 +292,10 @@ void FValidatorBase::FailBlockedTask(const FString& InReason)
 		FScopeLock Lock(&ErrorLogsMutex);
 		ErrorListCache.Reset();
 		WarningListCache.Reset();
+		NoteListCache.Reset();
+		FailureDetailCache.Reset();
 	}
+	Links.Reset();
 
 	RunTime = 0;
 	FailureReason = EFailureReason::Errors;
@@ -596,6 +602,35 @@ void FValidatorBase::LogFailure(const FString& FormattedMsg, bool bForceWarning)
 	}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
+void FValidatorBase::AddLink(const FString& InLabel, const FString& InUrl)
+{
+	Links.Add({ InLabel, InUrl });
+	OnLinkAdded.Broadcast(*this, Links.Last());
+}
+
+void FValidatorBase::LogNote(const FString& FormattedMsg) const
+{
+	if (Definition->bIsStealthMode)
+	{
+		UE_LOGF(LogValidators, Log, "%ls", *FormattedMsg);
+	}
+	else
+	{
+		UE_LOGF(LogValidators, Display, "%ls", *FormattedMsg);
+		UE_LOGF(LogValidatorsResult, Display, "%ls", *FormattedMsg);
+	}
+
+	FScopeLock Lock(&ErrorLogsMutex);
+	NoteListCache.Add(FormattedMsg);
+}
+
+void FValidatorBase::LogFailureDetail(const FString& FormattedMsg) const
+{
+	LogFailure(FormattedMsg);
+	FScopeLock Lock(&ErrorLogsMutex);
+	FailureDetailCache.Add(FormattedMsg);
+}
+
 void FValidatorBase::SetValidationFinished(EValidationStates NewState)
 {
 	TRACE_BOOKMARK(TEXT("ValidationFinished - %s"), *ValidatorName);
@@ -634,6 +669,7 @@ bool FValidatorBase::EvaluateTagSkip()
 	if (Definition->bSkipWhenCalledFromEditor && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
 	{
 		UE_LOGF(LogValidators, Log, "[%ls] Submit tool has been called from the editor %ls doesn't need to run.", *ValidatorName, *ValidatorName);
+		UE_LOGF(LogValidatorsResult, Log, "[%ls] Submit tool has been called from the editor %ls doesn't need to run.", *ValidatorName, *ValidatorName);
 		Start = FDateTime::UtcNow();
 		State = EValidationStates::Skipped;
 		return true;

@@ -6,6 +6,7 @@
 #include "CommandLine/CmdLineParameters.h"
 #include "Logging/SubmitToolLog.h"
 #include "Models/ModelInterface.h"
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "AnalyticsEventAttribute.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -26,11 +27,13 @@ FTasksService::~FTasksService()
 	FTSTicker::RemoveTicker(TickerHandle);
 	OnTasksRunResultUpdated.Clear();
 	OnSingleTaskFinished.Clear();
+	OnTaskLinkAdded.Clear();
 	OnTasksQueueFinished.Clear();
 
 	for (const TPair<FName, TSharedPtr<FValidatorBase>>& Task : Tasks)
 	{
 		Task.Value->OnValidationFinished.Clear();
+		Task.Value->OnLinkAdded.Clear();
 	}
 
 	StopTasks(); 
@@ -52,6 +55,7 @@ void FTasksService::InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& In
 
 		// Create completed handle and register it with ValidationService
 		Task->OnValidationFinished.Add(FOnValidatorFinished::FDelegate::CreateRaw(this, &FTasksService::OnTaskFinishedCallback));
+		Task->OnLinkAdded.AddLambda([this](const FValidatorBase& InValidator, const FValidatorLink& InLink) { OnTaskLinkAdded.Broadcast(InValidator, InLink); });
 		Tasks.Add(Task->GetValidatorNameId(), Task);
 		CachedTasksArray.Emplace(Task);
 
@@ -72,9 +76,10 @@ void FTasksService::InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& In
 
 bool FTasksService::QueueAll()
 {
+	QueueLimit.Reset();
 	bool bHasQueued = false;
 	TSet<FName> TasksVisited;
-	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
+	for (const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{
 		// Explictily bitwise because we want Queue for execution to be called everytime
 		bHasQueued |= QueueForExecution(TaskPair.Value, false, TasksVisited);
@@ -89,6 +94,70 @@ void FTasksService::QueueSingle(const FName& TaskId, bool bForceRun)
 	{
 		QueueForExecution(Tasks[TaskId], bForceRun);
 	}
+}
+
+bool FTasksService::QueueSelected(const TArray<FName>& InIds)
+{
+	bool bHasQueued = false;
+	TSet<FName> TasksVisited;
+	QueueLimit = GetSelectionWithDependencies(InIds);
+	for (const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
+	{
+		// Cancels work queued before the selection, such as a changelist-area run after a #rb update.
+		if (!QueueLimit.Contains(TaskPair.Key) && TaskPair.Value->GetIsRunningOrQueued())
+		{
+			TaskPair.Value->CancelValidation();
+		}
+	}
+
+	for (const FName& Id : QueueLimit)
+	{
+		if (const TSharedPtr<FValidatorBase>* Task = Tasks.Find(Id))
+		{
+			// Explictily bitwise because we want Queue for execution to be called everytime
+			bHasQueued |= QueueForExecution(*Task, false, TasksVisited);
+		}
+	}
+
+	return bHasQueued;
+}
+
+TSet<FName> FTasksService::GetSelectionWithDependencies(const TArray<FName>& InIds) const
+{
+	TSet<FName> Selection;
+	TArray<FName> Pending = InIds;
+	while (!Pending.IsEmpty())
+	{
+		const FName Id = Pending.Pop();
+		const TSharedPtr<FValidatorBase>* Task = Tasks.Find(Id);
+		if (Task == nullptr || Selection.Contains(Id))
+		{
+			continue;
+		}
+		Selection.Add(Id);
+		if (!IsTaskRelevantToCL(*Task))
+		{
+			continue;
+		}
+		Pending.Append((*Task)->Definition->DependsOn);
+		for (const FName& WaitableId : (*Task)->Definition->WaitsFor)
+		{
+			if (Tasks.Contains(WaitableId))
+			{
+				Pending.Add(WaitableId);
+				continue;
+			}
+			// Tick also matches WaitsFor against GroupIds.
+			for (const TPair<FName, TSharedPtr<FValidatorBase>>& Member : Tasks)
+			{
+				if (Member.Value->Definition->GroupIds.Contains(WaitableId))
+				{
+					Pending.Add(Member.Key);
+				}
+			}
+		}
+	}
+	return Selection;
 }
 
 void FTasksService::QueueTypes(const FString& TaskType)
@@ -120,9 +189,9 @@ void FTasksService::QueueByArea(const ETaskArea& InArea)
 bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, bool InbForceRun, TSet<FName>& InOutVisitedTasks)
 {
 	InOutVisitedTasks.Add(InTask->GetValidatorNameId());
-	if(InTask->GetIsQueued() || InTask->Definition->bIsDisabled)
+	if(InTask->GetIsQueued() || InTask->Definition->bIsDisabled || !IsInRun(InTask->GetValidatorNameId()))
 	{
-		// If already queued or disabled
+		// If already queued, disabled or outside the selection
 		return false;
 	}
 
@@ -211,6 +280,50 @@ void FTasksService::PrintErrorSummary()
 		UE_LOGF(LogValidators, Error, "================================================================");
 		UE_LOGF(LogValidatorsResult, Error, "================================================================");
 	}
+}
+
+/// Whether InTask depends on or waits for InOther, by id or, for WaitsFor, by one of InOther's groups.
+static bool IsOrderedAfter(const FValidatorBase& InTask, const FValidatorBase& InOther)
+{
+	const FName OtherId = InOther.GetValidatorNameId();
+	return InTask.Definition->DependsOn.Contains(OtherId) || InTask.Definition->WaitsFor.Contains(OtherId)
+		|| InTask.Definition->WaitsFor.ContainsByPredicate([&InOther](const FName& InId) { return InOther.Definition->GroupIds.Contains(InId); });
+}
+
+EPreflightReadiness GetPreflightReadiness(const ITasksService& InTasks, TArray<FString>* OutBlocking, const FName& InExcludeId)
+{
+	bool bPending = false;
+	bool bBlocked = false;
+	const TSharedPtr<const FValidatorBase> Excluded = InExcludeId.IsNone() ? nullptr : InTasks.GetTask(InExcludeId).Pin();
+	for (const TWeakPtr<const FValidatorBase>& WeakTask : InTasks.GetTasks())
+	{
+		const TSharedPtr<const FValidatorBase> Task = WeakTask.Pin();
+		if (!Task.IsValid() || !Task->Definition->bBlocksPreflightStart || Task->GetValidatorNameId() == InExcludeId || !InTasks.IsInRun(Task->GetValidatorNameId()))
+		{
+			continue;
+		}
+
+		// A task that runs after the excluded one cannot gate it.
+		if (Excluded.IsValid() && IsOrderedAfter(*Task, *Excluded))
+		{
+			continue;
+		}
+
+		if (Task->GetIsRunningOrQueued())
+		{
+			bPending = true;
+		}
+		else if (Task->Definition->IsRequired && !Task->GetHasPassed())
+		{
+			bBlocked = true;
+			if (OutBlocking != nullptr)
+			{
+				OutBlocking->Add(Task->GetValidatorName());
+			}
+		}
+	}
+
+	return bPending ? EPreflightReadiness::Pending : (bBlocked ? EPreflightReadiness::Blocked : EPreflightReadiness::Ready);
 }
 
 bool FTasksService::IsHeadless() const
@@ -460,9 +573,16 @@ bool FTasksService::Tick(float InDeltaTime)
 			if(bDependenciesSatisfied && !bBlockedByGroup)
 			{
 				// Headless has no operator, so such a task would hold the queue open forever.
-				const FString OperatorBlockReason = bIsHeadless ? Task->GetOperatorBlockReason() : FString();
+				const bool bNoShelf = bIsHeadless && bShelfUnavailable && Task->Definition->bRequireShelveOperation;
+				const FString OperatorAction = bIsHeadless && !bNoShelf ? Task->GetOperatorActionRequest() : FString();
+				const FString OperatorBlockReason = bNoShelf ? FString(TEXT("The changelist could not be shelved.")) : (!OperatorAction.IsEmpty() ? OperatorAction : (bIsHeadless ? Task->GetOperatorBlockReason() : FString()));
 				if (!OperatorBlockReason.IsEmpty())
 				{
+					const TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+					if (const TSharedPtr<IDialogService> Dialogs = Provider && !OperatorAction.IsEmpty() ? Provider->GetService<IDialogService>() : nullptr)
+					{
+						Dialogs->RequestOperatorAction(Task->GetValidatorNameId(), OperatorAction, Task->GetOperatorActionUrl());
+					}
 					Task->FailBlockedTask(OperatorBlockReason);
 					// Counts as a change of run state, so the queue-finished broadcast below still fires.
 					bTasksStarted = true;

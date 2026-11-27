@@ -2,9 +2,12 @@
 
 #include "PreflightValidator.h"
 
+#include "CommandLine/CmdLineParameters.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Logic/Services/Interfaces/IPreflightService.h"
 #include "Logic/Services/Interfaces/ITagService.h"
 #include "Logic/Services/Interfaces/ITelemetryService.h"
+#include "Logic/TasksService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "Internationalization/Regex.h"
@@ -50,11 +53,114 @@ bool FPreflightValidator::IsWaitingForTagValidation() const
 	return PreflightTag != nullptr && PreflightTag->GetTagState() != ETagState::Success;
 }
 
+bool FPreflightValidator::IsHeadless() const
+{
+	return FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate);
+}
+
+double FPreflightValidator::GetWaitForPreflightSeconds() const
+{
+	FString Value;
+	return FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::WaitForPreflight, Value) ? FCString::Atod(*Value) : 0.0;
+}
+
+double FPreflightValidator::GetNowSeconds() const
+{
+	return FPlatformTime::Seconds();
+}
+
+FString FPreflightValidator::GetHordeError() const
+{
+	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+	return PreflightService.IsValid() ? PreflightService->GetHordeError() : FString();
+}
+
+bool FPreflightValidator::NeedsPreflightStarted() const
+{
+	if(GetLocalReadiness() != EPreflightReadiness::Ready || IsPreflightInfoPending() || !GetHordeError().IsEmpty())
+	{
+		return false;
+	}
+
+	if(PreflightTag == nullptr || PreflightTag->GetTagState() != ETagState::Failed || PreflightTag->GetValues().Num() != 0)
+	{
+		return false;
+	}
+
+	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+	return PreflightService.IsValid() && PreflightService->GetPreflightData().IsValid() && PreflightService->GetPreflightData()->PreflightList.Num() == 0;
+}
+
+bool FPreflightValidator::IsWaitingForPreflightStart() const
+{
+	const double WaitSeconds = IsHeadless() ? GetWaitForPreflightSeconds() : 0.0;
+	if(WaitSeconds <= 0.0 || !NeedsPreflightStarted())
+	{
+		return false;
+	}
+
+	if(!PreflightWaitDeadline.IsSet())
+	{
+		PreflightWaitDeadline = GetNowSeconds() + WaitSeconds;
+		UE_LOGF(LogSubmitTool, Display, "[%ls] Waiting up to %.0fs for a preflight to be started for this changelist.", *GetValidatorName(), WaitSeconds);
+	}
+
+	if(GetNowSeconds() < PreflightWaitDeadline.GetValue())
+	{
+		return true;
+	}
+
+	// One last fetch at the deadline finds a preflight started since the previous poll.
+	if(!bFetchedAtDeadline)
+	{
+		bFetchedAtDeadline = true;
+		ServiceProvider.Pin()->GetService<IPreflightService>()->FetchPreflightInfo();
+		return true;
+	}
+	return false;
+}
+
+EPreflightReadiness FPreflightValidator::GetLocalReadiness(TArray<FString>* OutBlocking) const
+{
+	const TSharedPtr<ITasksService> Tasks = ServiceProvider.Pin()->GetService<ITasksService>(TEXT("ValidationService"));
+	return Tasks.IsValid() ? GetPreflightReadiness(*Tasks, OutBlocking, GetValidatorNameId()) : EPreflightReadiness::Ready;
+}
+
+bool FPreflightValidator::IsPreflightInfoPending() const
+{
+	// A fetch can still fill an empty tag with the newest preflight and re-validate it; a preflight starts from the shelf.
+	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+	return (PreflightService.IsValid() && (!PreflightService->GetIsHordeInformationReady() || PreflightService->IsFetchingPreflightInfo()))
+		|| (Definition->bRequireShelveOperation && !ServiceProvider.Pin()->GetService<IChangelistService>()->IsShelfReady());
+}
+
 FString FPreflightValidator::GetOperatorBlockReason() const
 {
-	// A fetch can still fill an empty tag with the newest preflight and re-validate it.
-	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
-	if(PreflightService.IsValid() && (!PreflightService->GetIsHordeInformationReady() || PreflightService->IsFetchingPreflightInfo()))
+	TArray<FString> Blocking;
+	const EPreflightReadiness Readiness = GetLocalReadiness(&Blocking);
+	if(Readiness == EPreflightReadiness::Pending)
+	{
+		return FString();
+	}
+
+	if(Readiness == EPreflightReadiness::Blocked)
+	{
+		return FString::Printf(TEXT("Not evaluated until the local validators pass: %s."), *FString::Join(Blocking, TEXT(", ")));
+	}
+
+	if(IsPreflightInfoPending())
+	{
+		return FString();
+	}
+
+	const FString HordeError = GetHordeError();
+	if(!HordeError.IsEmpty())
+	{
+		bBlockedOnHordeError = true;
+		return HordeError;
+	}
+
+	if(IsWaitingForPreflightStart())
 	{
 		return FString();
 	}
@@ -67,8 +173,46 @@ FString FPreflightValidator::GetOperatorBlockReason() const
 	return FString();
 }
 
+FString FPreflightValidator::GetOperatorActionRequest() const
+{
+	if(!NeedsPreflightStarted() || IsWaitingForPreflightStart())
+	{
+		return FString();
+	}
+
+	return PreflightWaitDeadline.IsSet()
+		? FString::Printf(TEXT("No preflight was started for this changelist within %.0f seconds."), GetWaitForPreflightSeconds())
+		: FString(TEXT("No preflight has been started for this changelist."));
+}
+
+FString FPreflightValidator::GetOperatorActionUrl() const
+{
+	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+	return PreflightService.IsValid() ? PreflightService->GetStartPreflightUrl() : FString();
+}
+
+bool FPreflightValidator::IsWaitingOnExternalWork() const
+{
+	if(!GetIsRunningOrQueued())
+	{
+		return false;
+	}
+
+	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+	return IsWaitingForPreflightStart()
+		|| (PreflightWaitDeadline.IsSet() && IsPreflightInfoPending() && (bFetchedAtDeadline || GetNowSeconds() < PreflightWaitDeadline.GetValue()))
+		|| (PreflightService.IsValid() && PreflightService->GetTaggedPreflights().ContainsByPredicate([](const FPreflightData* InPreflight) { return InPreflight != nullptr && InPreflight->CachedResults.State != EPreflightState::Completed; }));
+}
+
 bool FPreflightValidator::CanStartTask() const
 {
+	// Headless evaluates a preflight only once the validators that gate one have passed; a failure among them is
+	// reported through GetOperatorBlockReason.
+	if(IsHeadless() && GetLocalReadiness() != EPreflightReadiness::Ready)
+	{
+		return false;
+	}
+
 	// Checked before deferring to the base class so the reason the row reports is the first unmet one:
 	// the tag, then the preflight data, then whatever the base waits on.
 	if(IsWaitingForTagValidation())
@@ -89,6 +233,16 @@ bool FPreflightValidator::CanStartTask() const
 
 FString FPreflightValidator::GetQueuedStatusDetail() const
 {
+	if(IsHeadless() && GetLocalReadiness() == EPreflightReadiness::Pending)
+	{
+		return FString(TEXT("Waiting for local validators"));
+	}
+
+	if(IsWaitingForPreflightStart())
+	{
+		return FString::Printf(TEXT("Waiting for a preflight to be started (%.0f min left)"), (PreflightWaitDeadline.GetValue() - GetNowSeconds()) / 60.0);
+	}
+
 	if(IsWaitingForTagValidation())
 	{
 		return FString(TEXT("Waiting Preflight Tag"));
@@ -149,10 +303,14 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 		PreflightUpdateHandler = PreflightService->OnPreflightDataUpdated.AddRaw(this, &FPreflightValidator::ValidatePreflights);
 	}
 
-	// If horde connections fails in a way that cannot be recovered, fail the validator
 	if (!HordeConnectionFailedHandler.IsValid())
 	{
-		HordeConnectionFailedHandler = PreflightService->OnHordeConnectionFailed.AddLambda([this](){ ValidationFinished(false); });
+		HordeConnectionFailedHandler = PreflightService->OnHordeConnectionFailed.AddLambda([this]()
+			{
+				LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *GetHordeError()));
+				FailureReason = EFailureReason::NoResult;
+				ValidationFinished(false);
+			});
 	}
 
 	if(PreflightService->GetPreflightData().IsValid())
@@ -818,6 +976,12 @@ void FPreflightValidator::RemoveCallbacks()
 
 void FPreflightValidator::ValidationFinished(bool bSuccess)
 {
+	// FailBlockedTask reports Errors; a Horde error produced no result.
+	if(!bSuccess && bBlockedOnHordeError)
+	{
+		FailureReason = EFailureReason::NoResult;
+	}
+	bBlockedOnHordeError = false;
 	RemoveCallbacks();
 	FValidatorBase::ValidationFinished(bSuccess);
 }

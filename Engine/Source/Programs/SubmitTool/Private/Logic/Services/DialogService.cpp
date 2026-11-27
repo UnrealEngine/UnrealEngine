@@ -5,6 +5,8 @@
 #include "Widgets/SWindow.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Logging/SubmitToolLog.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonSerializer.h"
 
 EDialogFactoryResult FDialogService::ShowDialog(
 	const FText& Title,
@@ -114,6 +116,28 @@ EDialogFactoryResult FNullDialogService::ShowDialog(
 	const TSharedPtr<SWidget> AdditionalContent,
 	TFunction<bool(size_t)> InIsBtnEnabled)
 {
+	// A single button only acknowledges a message, so there is nothing to ask.
+	if (Buttons.Num() > 1)
+	{
+		if (const FString* Chosen = Answers.Find(Title.ToString()))
+		{
+			const int32 Index = Buttons.IndexOfByPredicate([Chosen](const FString& InButton) { return InButton.Equals(*Chosen, ESearchCase::IgnoreCase); });
+			if (Index != INDEX_NONE)
+			{
+				UE_LOGF(LogSubmitTool, Display, "[NullDialog] Answering dialog [%ls] with '%ls'", *Title.ToString(), *Buttons[Index]);
+				return static_cast<EDialogFactoryResult>(Index);
+			}
+			UE_LOGF(LogSubmitTool, Warning, "[NullDialog] The answer '%ls' for dialog [%ls] names none of its options", **Chosen, *Title.ToString());
+		}
+
+		if (bRequestInput)
+		{
+			UE_LOGF(LogSubmitTool, Display, "[NullDialog] Closing dialog unanswered: [%ls] %ls | options: %ls", *Title.ToString(), *Message.ToString(), *FString::Join(Buttons, TEXT(" / ")));
+			OnInputRequested.Broadcast(FInputRequest{ Title.ToString(), Buttons.Num() == 2 ? EInputRequestKind::Confirm : EInputRequestKind::Choice, Message.ToString(), Buttons });
+			return EDialogFactoryResult::ClosedWithX;
+		}
+	}
+
 	UE_LOGF(LogSubmitTool, Display, "[NullDialog] Auto-accepting dialog: [%ls]", *Title.ToString());
 	return EDialogFactoryResult::FirstButton;
 }
@@ -124,10 +148,50 @@ TSharedPtr<SWindow> FNullDialogService::ShowDialogAsync(
 	const TArray<FString>& Buttons,
 	TFunction<void(EDialogFactoryResult)> InOnResult)
 {
-	UE_LOGF(LogSubmitTool, Display, "[NullDialog] Auto-accepting dialog: [%ls]", *Title.ToString());
+	const EDialogFactoryResult Result = ShowDialog(Title, Message, Buttons);
 	if (InOnResult)
 	{
-		InOnResult(EDialogFactoryResult::FirstButton);
+		InOnResult(Result);
 	}
 	return nullptr;
+}
+
+void FNullDialogService::RequestOperatorAction(const FName& InTaskId, const FString& InPrompt, const FString& InUrl)
+{
+	if (!bRequestInput)
+	{
+		return;
+	}
+
+	UE_LOGF(LogSubmitTool, Display, "[NullDialog] Requesting operator action for [%ls]: %ls %ls", *InTaskId.ToString(), *InPrompt, *InUrl);
+	OnInputRequested.Broadcast(FInputRequest{ InTaskId.ToString(), EInputRequestKind::Action, InPrompt, {}, InUrl });
+}
+
+bool FNullDialogService::LoadAnswers(const FString& InPath, TMap<FString, FString>& OutAnswers, FString& OutError)
+{
+	FString Content;
+	if (!FFileHelper::LoadFileToString(Content, *InPath))
+	{
+		OutError = FString::Printf(TEXT("cannot read '%s'"), *InPath);
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Content), Root))
+	{
+		OutError = FString::Printf(TEXT("'%s' is not a JSON object"), *InPath);
+		return false;
+	}
+
+	OutAnswers.Reset();
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Entry : Root->Values)
+	{
+		if (Entry.Value->Type != EJson::String)
+		{
+			OutError = FString::Printf(TEXT("the answer for '%s' in '%s' is not a string"), *Entry.Key, *InPath);
+			return false;
+		}
+		OutAnswers.Add(Entry.Key, Entry.Value->AsString());
+	}
+	return true;
 }

@@ -19,6 +19,10 @@ struct FHeadlessSubmitObservation
 	bool bSubmitSuccess = false;
 	bool bSubmitAborted = false;
 	bool bPresubmitFailed = false;
+	// -dry-run: the submit ran up to the p4 submit, which it skipped.
+	bool bDryRun = false;
+	// The shelf deleted for the submit could not be restored; a dry run then fails.
+	bool bShelfNotRestored = false;
 	// Review outcome after a successful submit (Lore change request); not attempted elsewhere.
 	bool bReviewAttempted = false;
 	bool bReviewSucceeded = false;

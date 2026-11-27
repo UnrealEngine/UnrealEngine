@@ -74,7 +74,24 @@ namespace SubmitToolAppState {
 
 DECLARE_MULTICAST_DELEGATE(FPreSubmitCallBack)
 DECLARE_MULTICAST_DELEGATE(FFilesRefresh)
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmit, bool /*bSuccess*/)
+enum class ESubmitOutcome : uint8
+{
+	Submitted,
+	Failed,
+	/// -dry-run: everything up to the p4 submit ran, and the p4 submit did not.
+	DryRun
+};
+
+/// How a submit attempt ended. Errors holds p4's messages for a failed one.
+struct FSubmitResult
+{
+	ESubmitOutcome Outcome = ESubmitOutcome::Failed;
+	TArray<FString> Errors;
+	/// The shelf deleted for the submit could not be restored; Errors says so.
+	bool bShelfNotRestored = false;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmit, const FSubmitResult& /*Result*/)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateChanged, const ESubmitToolAppState /*InFrom*/, const ESubmitToolAppState /*InTo*/)
 
 class FModelInterface
@@ -122,7 +139,8 @@ public:
 	bool CanCancelP4Operations() const												{ return SourceControlService->CanCancel(); }
 	bool IsBlockingOperationRunning() const											{ return SwarmService->IsRequestRunning() || JiraService->IsBlockingRequestRunning() || P4LockdownService->IsBlockingOperationRunning(); }
 	void CancelP4Operations(FName OperationName = FName()) const					{ ChangelistService->CancelP4Operations(); SwarmService->CancelOperations(); }
-	void ValidateChangelist() const;
+	/// Validates with every validator, or with InValidatorIds and the validators they depend on.
+	void ValidateChangelist(const TArray<FName>& InValidatorIds = {}) const;
 	void ValidateSingle(const FName& ValidatorId, bool bForce = true) const;
 	void ValidateByArea(const ETaskArea InValidateArea) const;
 	void ToggleValidator(const FName& ValidatorId);
@@ -155,6 +173,11 @@ public:
 		(const FOnSingleTaskFinished::FDelegate& Callback) const					{ return ValidationService->OnSingleTaskFinished.Add(Callback); }
 
 	void RemoveSingleValidatorFinishedCallback(const FDelegateHandle& Handle) const { ValidationService->OnSingleTaskFinished.Remove(Handle); }
+
+	FDelegateHandle AddValidatorLinkCallback
+		(const FOnValidatorLinkAdded::FDelegate& Callback) const					{ return ValidationService->OnTaskLinkAdded.Add(Callback); }
+
+	void RemoveValidatorLinkCallback(const FDelegateHandle& Handle) const		{ ValidationService->OnTaskLinkAdded.Remove(Handle); }
 
 	FDelegateHandle AddValidationFinishedCallback
 		(const FOnTaskFinished::FDelegate& Callback) const							{ return ValidationService->OnTasksQueueFinished.Add(Callback); }
@@ -196,6 +219,12 @@ public:
 
 	void ShowSwarmReview();
 	void RequestSwarmReview(const TArray<FString>& InReviewers);
+	/// Why the last RequestSwarmReview made no review; empty while it is in progress or once it made one.
+	const FString& GetSwarmReviewRequestError() const { return SwarmReviewRequestError; }
+	/// True from a RequestSwarmReview that shelves or creates a review until that work ends.
+	bool IsSwarmReviewRequestInFlight() const { return bSwarmReviewRequestInFlight; }
+	/// The URL Swarm returned for the review the last RequestSwarmReview created; empty until it creates one.
+	const FString& GetCreatedSwarmReviewUrl() const { return CreatedSwarmReviewUrl; }
 	void UpdateSwarmReviewDescription();
 	FDelegateHandle AddPreflightUpdateCallback
 	(const FOnPreflightDataUpdated::FDelegate& Callback) const						{ return PreflightService->OnPreflightDataUpdated.Add(Callback); }
@@ -203,6 +232,8 @@ public:
 	void RemovePreflightUpdateCallback(const FDelegateHandle& Handle) const			{ PreflightService->OnPreflightDataUpdated.Remove(Handle); }
 
 	void StartSubmitProcess(bool bSkipShelfDialog = false);
+	/// Whether the shelved files differ from the open ones by depot path or action. Both lists are sorted by depot path.
+	static bool DoesShelfFileListDiffer(const TArray<FSCFileRef>& InShelvedFiles, const TArray<FSCFileRef>& InLocalFiles);
 
 	TSharedRef<FSubmitToolServiceProvider> GetServiceProvider() const { return ServiceProvider.ToSharedRef(); }
 
@@ -290,6 +321,7 @@ public:
 	const void RefreshSwarmReview()								{ return SwarmService->FetchReview(OnGetReviewComplete::CreateRaw(this, &FModelInterface::OnGetUsersFromSwarmCompleted)); }
 
 	bool GetSwarmReviewUrl(FString& OutUrl) const	{ return SwarmService->GetCurrentReviewUrl(OutUrl); }
+	const TArray<FString> GetSwarmTagUsers() const	{ return SwarmService->GetUsersInSwarmTag(); }
 
 	// AUTO-UPDATE
 	bool IsAutoUpdateOn() const { return Parameters.AutoUpdateParameters.bIsAutoUpdateOn; }
@@ -341,9 +373,13 @@ private:
 	void Submit();
 	void OnPresubmitOperationsComplete(bool bInSuccess);
 	void OnSubmitOperationComplete(const FSCCommand& InCmd);
-	void RestoreShelfAfterFailedSubmit(TFunction<void()> OnComplete = nullptr);
+	void RestoreShelfAfterFailedSubmit(TFunction<void(bool bRestored)> OnComplete = nullptr);
 	void OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview>& InReview, const FString& InErrorMessage);
-	void OnSwarmCreateCompleted(bool InResult, const FString& InErrorMessage);
+	/// InMessage is the review's URL on success and the error, when there is one, on failure.
+	void OnSwarmCreateCompleted(bool InResult, const FString& InMessage);
+	FString SwarmReviewRequestError;
+	bool bSwarmReviewRequestInFlight = false;
+	FString CreatedSwarmReviewUrl;
 	bool RemoveTagFromDescription(const FString& InTag, FString& InOutCLDescription) const;
 
 	FOnChangeListReadyDelegate CLReadyCallback;

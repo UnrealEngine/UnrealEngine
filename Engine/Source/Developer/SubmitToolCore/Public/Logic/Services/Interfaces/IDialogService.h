@@ -7,6 +7,29 @@
 class SWidget;
 class SWindow;
 
+enum class EInputRequestKind : uint8
+{
+	/// Two buttons: go ahead or not.
+	Confirm,
+	/// Any other number of buttons.
+	Choice,
+	/// Something the operator does outside SubmitTool before a re-run, such as starting a preflight.
+	Action
+};
+
+/// A question headless -request-input could not ask. Id is the dialog title, or the waiting validator's id for an action.
+struct FInputRequest
+{
+	FString Id;
+	EInputRequestKind Kind = EInputRequestKind::Confirm;
+	FString Prompt;
+	TArray<FString> Options;
+	/// For an action, the page where the operator does it (such as Horde's start page for a preflight); empty when there is none.
+	FString Url;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnInputRequested, const FInputRequest& /*Request*/)
+
 enum class EDialogFactoryResult : size_t
 {
 	FirstButton  = 0,
@@ -52,6 +75,12 @@ public:
 	{
 		return ShowDialog(Title, Description, TArray<FString>{ TEXT("Yes"), TEXT("No") }, AdditionalContent);
 	}
+
+	/// A queued validator cannot start until the operator does InPrompt. Reported only by a service that cannot show it.
+	virtual void RequestOperatorAction(const FName& InTaskId, const FString& InPrompt, const FString& InUrl) {}
+
+	/// Broadcast for every question this service declined to answer.
+	FOnInputRequested OnInputRequested;
 };
 
 Expose_TNameOf(IDialogService);

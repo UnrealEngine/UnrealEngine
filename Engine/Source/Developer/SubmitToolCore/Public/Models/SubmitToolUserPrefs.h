@@ -53,7 +53,7 @@ struct FSubmitToolUserPrefs
 	
 	UPROPERTY()
 	bool bAutoStompShelf = false;
-	SUBMITTOOL_USERPREF_INFO(bAutoStompShelf, "Submit", "Re-shelve without asking when the shelf does not match the local files.");
+	SUBMITTOOL_USERPREF_INFO(bAutoStompShelf, "Submit", "Shelve without asking: re-shelve when the shelf does not match the local files, and let headless runs create the shelf. Set from the command line by -always-shelve.");
 
 	UPROPERTY(AdvancedDisplay)
 	FVector2D WindowPosition = FVector2D();

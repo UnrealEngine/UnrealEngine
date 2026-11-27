@@ -122,6 +122,7 @@ namespace
 
 		virtual void InitializeTasks(const TArray<TSharedRef<FValidatorBase>>&) override {}
 		virtual bool QueueAll() override { return false; }
+		virtual bool IsInRun(const FName&) const override { return true; }
 		virtual void QueueTypes(const FString&) override {}
 		virtual void QueueByArea(const ETaskArea&) override {}
 		virtual void InvalidateForChanges(ETaskArea) override {}

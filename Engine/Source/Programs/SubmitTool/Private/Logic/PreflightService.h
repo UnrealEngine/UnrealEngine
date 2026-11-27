@@ -34,10 +34,12 @@ public:
 	virtual const FString& GetHordeServerAddress() const override { return Definition.HordeServerAddress; }
 	virtual const FString& GetDefaultPreflightTemplate() const override { return Definition.DefaultPreflightTemplate; }
 	virtual bool GetIsHordeInformationReady() const override { return bHordeInformationReady; }
+	virtual FString GetHordeError() const override { return HordeError; }
 
 	virtual TArray<const FPreflightData*> GetTaggedPreflights() const override;
 	virtual FString GetNewestTaggedPreflightId() const override;
 	virtual TMap<FString, FStringFormatArg> GetFormatParameters(const FString& InTemplate = FString()) override;
+	virtual FString GetStartPreflightUrl() override;
 	virtual bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate, bool bCheckShelveInstead = false) const override;
 	virtual TArray<const FPreflightTemplateDefinition*> GetRequiredPreflightTemplates(bool bCheckShelveInstead = false) const override;
 	virtual TMap<FString, bool> GetRequiredPreflightSteps(bool bCheckShelveInstead = false) const override;
@@ -48,6 +50,8 @@ private:
 	void Requeue();
 
 	void StartPreflight(const FString& InTemplate);
+	// The start page's format arguments for InTemplateId, or for the selected template when it is empty.
+	TMap<FString, FStringFormatArg> GetStartPreflightFormat(const FString& InTemplateId);
 	FString GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead = false) const;
 	FString GetQueryParamsString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead = false) const;
 	void RefreshStreamName();
@@ -75,6 +79,7 @@ private:
 	EPreflightServiceState State;
 	FTSTicker::FDelegateHandle TickHandle;
 	FString LastErrorMessage;
+	FString HordeError;
 	TUniquePtr<FPreflightList> HordePreflights;
 	TMap<FString, FPreflightData> UnlinkedHordePreflights;
 

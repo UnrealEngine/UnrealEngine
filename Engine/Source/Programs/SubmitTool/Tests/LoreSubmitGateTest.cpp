@@ -3,7 +3,7 @@
 // Covers the Lore submit decisions that need no workspace: the submit gate (refresh/submit in flight,
 // the remote state, a push of existing revisions, an empty commit message), the stage a finished commit and
 // push ends in, the staged-outside-StatusPaths check, the -revision workspace match, the branch
-// the change request compares, and the headless exit code mapping.
+// the change request compares, the headless exit code mapping, and the shelf comparison that refuses a dry run.
 
 #if WITH_LOW_LEVEL_TESTS
 
@@ -14,6 +14,7 @@
 #include "Lore/CrowdReviewService.h"
 #include "Lore/HeadlessSubmitOutcome.h"
 #include "Lore/LoreChangelistService.h"
+#include "Models/ModelInterface.h"
 #include "Models/SCFile.h"
 #include "Parameters/SubmitToolParameters.h"
 
@@ -542,6 +543,41 @@ GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Headless::Submit outcome maps to 
 	Outcome = FHeadlessSubmitOutcomeMapper::Map(Observation);
 	CHECK(Outcome.ExitCode == EValidateExitCode::NotSubmitted);
 	CHECK_EQUALS_SENSITIVE(TEXT("not submitted"), FString(Outcome.Verdict), FString(TEXT("NOT_SUBMITTED")));
+}
+
+GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Headless::A dry-run submit is DRY_RUN, exit 10", "[SubmitTool][Lore]")
+{
+	FHeadlessSubmitObservation Observation;
+	Observation.bEnteredSubmitting = true;
+	Observation.bSubmitDone = true;
+	Observation.bDryRun = true;
+	FHeadlessSubmitOutcome Outcome = FHeadlessSubmitOutcomeMapper::Map(Observation);
+	CHECK_EQUALS_SENSITIVE(TEXT("dry run"), FString(Outcome.Verdict), FString(TEXT("DRY_RUN")));
+	CHECK_EQUALS(TEXT("dry run: exit 10"), static_cast<int32>(Outcome.ExitCode), 10);
+	CHECK_EQUALS_SENSITIVE(TEXT("dry run: no failure reason"), FString(FHeadlessSubmitOutcomeMapper::GetSubmitFailureReason(Observation)), FString());
+}
+
+GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Headless::A dry run whose shelf is not restored is SUBMIT_FAILED, exit 5", "[SubmitTool][Lore]")
+{
+	FHeadlessSubmitObservation Observation;
+	Observation.bEnteredSubmitting = true;
+	Observation.bSubmitDone = true;
+	Observation.bDryRun = true;
+	Observation.bShelfNotRestored = true;
+	const FHeadlessSubmitOutcome Outcome = FHeadlessSubmitOutcomeMapper::Map(Observation);
+	CHECK_EQUALS_SENSITIVE(TEXT("shelf not restored: submit failed"), FString(Outcome.Verdict), FString(TEXT("SUBMIT_FAILED")));
+	CHECK_EQUALS(TEXT("shelf not restored: exit 5"), static_cast<int32>(Outcome.ExitCode), 5);
+}
+
+GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Headless::A shelf differs from the local files by depot path or action", "[SubmitTool][Lore]")
+{
+	const auto MakeFile = [](const TCHAR* InDepotPath, ESCFileState InState) { return FSCFileRef(MakeShared<FSCFile, ESPMode::ThreadSafe>(FString(), InDepotPath, InState)); };
+	const TArray<FSCFileRef> Local = { MakeFile(TEXT("//Depot/A.cpp"), ESCFileState::Edit), MakeFile(TEXT("//Depot/B.cpp"), ESCFileState::Add) };
+
+	CHECK_EQUALS(TEXT("same files and actions: no difference"), FModelInterface::DoesShelfFileListDiffer({ MakeFile(TEXT("//depot/a.cpp"), ESCFileState::Edit), MakeFile(TEXT("//Depot/B.cpp"), ESCFileState::Add) }, Local), false);
+	CHECK_EQUALS(TEXT("a file only the shelf holds"), FModelInterface::DoesShelfFileListDiffer({ MakeFile(TEXT("//Depot/A.cpp"), ESCFileState::Edit), MakeFile(TEXT("//Depot/B.cpp"), ESCFileState::Add), MakeFile(TEXT("//Depot/C.cpp"), ESCFileState::Edit) }, Local), true);
+	CHECK_EQUALS(TEXT("a file only the CL holds"), FModelInterface::DoesShelfFileListDiffer({ MakeFile(TEXT("//Depot/A.cpp"), ESCFileState::Edit) }, Local), true);
+	CHECK_EQUALS(TEXT("another action on the same file"), FModelInterface::DoesShelfFileListDiffer({ MakeFile(TEXT("//Depot/A.cpp"), ESCFileState::Delete), MakeFile(TEXT("//Depot/B.cpp"), ESCFileState::Add) }, Local), true);
 }
 
 GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Headless::A Lore submit is SUBMITTED only when pushed", "[SubmitTool][Lore]")

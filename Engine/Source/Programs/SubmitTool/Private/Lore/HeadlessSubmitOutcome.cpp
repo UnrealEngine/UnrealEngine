@@ -9,7 +9,12 @@
 FHeadlessSubmitOutcome FHeadlessSubmitOutcomeMapper::Map(const FHeadlessSubmitObservation& InObservation)
 {
 	FHeadlessSubmitOutcome Outcome;
-	if (InObservation.IsSubmitted())
+	if (InObservation.bDryRun && !InObservation.bShelfNotRestored)
+	{
+		Outcome.ExitCode = EValidateExitCode::DryRun;
+		Outcome.Verdict = TEXT("DRY_RUN");
+	}
+	else if (InObservation.IsSubmitted())
 	{
 		if (InObservation.bReviewAttempted && !InObservation.bReviewSucceeded)
 		{

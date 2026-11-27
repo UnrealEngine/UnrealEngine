@@ -11,6 +11,7 @@
 #include "PlatformHttp.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#include "CommandLine/CmdLineParameters.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/Services/Interfaces/ICredentialsService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
@@ -22,6 +23,17 @@
 #include "Parameters/SubmitToolParameters.h"
 #include "SubmitToolCoreUtils.h"
 #include "Utils/SubmitToolUtils.h"
+
+namespace
+{
+	FString DescribeConnectionFailure(const FHttpRequestPtr& InRequest, const FHttpResponsePtr& InResponse)
+	{
+		const TCHAR* Reason = InRequest.IsValid() ? LexToString(InRequest->GetFailureReason()) : TEXT("unknown error");
+		return InResponse.IsValid()
+			? FString::Printf(TEXT("Could not connect to Horde (%s, HTTP %d)."), Reason, InResponse->GetResponseCode())
+			: FString::Printf(TEXT("Could not connect to Horde (%s, no response)."), Reason);
+	}
+}
 
 FPreflightService::FPreflightService(
 	const FHordeParameters& InSettings,
@@ -212,7 +224,11 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 		}
 		else if(LinkedPFRequest->GetStatus() == EHttpRequestStatus::Processing)
 		{
-			// if it's still Processing, do not try to request again.
+			// The request in flight may be a one-off fetch that does not requeue, so the polling continues from here.
+			if(bRequeue)
+			{
+				Requeue();
+			}
 			return;
 		}
 
@@ -238,6 +254,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 						UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
 					}
 
+					HordeError = DescribeConnectionFailure(Request, HttpResponse);
 					bHordeInformationReady = true;
 					OnHordeConnectionFailed.Broadcast();
 					return;
@@ -248,6 +265,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 					//UE_LOGF(LogSubmitToolDebug, Verbose, "Fetch Preflight Response: %ls", *HttpResponse->GetContentAsString());
 					if(EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 					{
+						HordeError.Reset();
 						TUniquePtr<FPreflightList> NewHordePreflights = MakeUnique<FPreflightList>();
 						FJsonObjectConverter::JsonObjectStringToUStruct<FPreflightList>(FString::Printf(TEXT("{\"PreflightList\" : %s}"), *HttpResponse->GetContentAsString()), NewHordePreflights.Get());
 						NewHordePreflights->Initialize();
@@ -317,7 +335,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 											EDialogFactoryResult Result = EDialogFactoryResult::FirstButton;
 											if (!CurrentTagValue.IsEmpty())
 											{
-												if (!FSlateApplication::IsInitialized())
+												if (!FSlateApplication::IsInitialized() && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::RequestInput))
 												{
 													// Headless has no operator, and the null dialog accepts every prompt; keep the value the caller set.
 													UE_LOGF(LogSubmitTool, Display, "Newer preflight %ls is available; headless run keeps tag %ls as '%ls'.", *HordePreflights->PreflightList[0].ID, *PreflightTag->Definition.GetTagId(), *CurrentTagValue);
@@ -354,12 +372,14 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 					}
 					else
 					{
+						HordeError = FString::Printf(TEXT("Horde answered HTTP %d to the request for the changelist's preflights."), HttpResponse->GetResponseCode());
 						UE_LOGF(LogSubmitTool, Warning, "Could not retrieve preflights, Http code %d.", HttpResponse->GetResponseCode());
 						UE_LOGF(LogSubmitToolDebug, Error, "Fetch preflight failed. Response %ls", *HttpResponse->GetContentAsString());
 					}
 				}
 				else
 				{
+					HordeError = TEXT("Horde sent no response to the request for the changelist's preflights.");
 					UE_LOGF(LogSubmitTool, Warning, "Unable to fetch preflights. Failed unknown response");
 					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to fetch preflights. Failed unknown response");
 				}
@@ -397,8 +417,10 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 				}
 				else
 				{
+					HordeError = TEXT("Could not obtain the Horde OAuth token, so Horde cannot be reached.");
 					bHordeInformationReady = true;
 					UE_LOGF(LogSubmitTool, Warning, "Couldn't obtain OAuth token login, communication with Horde is not possible.");
+					OnHordeConnectionFailed.Broadcast();
 				}
 			});
 	}
@@ -455,10 +477,12 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 					UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
 				}
 
+				HordeError = DescribeConnectionFailure(Request, HttpResponse);
 				if (ActiveUnlinkedRequests == 0)
 				{
 					bHordeInformationReady = true;
 				}
+				OnHordeConnectionFailed.Broadcast();
 				return;
 			}
 
@@ -518,17 +542,13 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 	UnlinkedPFRequest->ProcessRequest();
 }
 
-void FPreflightService::StartPreflight(const FString& InTemplateId)
+FString FPreflightService::GetStartPreflightUrl()
 {
-	const TArray<FSCFileRef>& ShelvedFiles = ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL();
+	return ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL().IsEmpty() ? FString() : FString::Format(*Definition.StartPreflightURLFormat, GetStartPreflightFormat(FString()));
+}
 
-	if (ShelvedFiles.IsEmpty())
-	{
-		LastErrorMessage = TEXT("Shelve is empty or it couldn't be retrieved from p4, can't request preflight");
-		State = EPreflightServiceState::Error;
-		return;
-	}
-
+TMap<FString, FStringFormatArg> FPreflightService::GetStartPreflightFormat(const FString& InTemplateId)
+{
 	TMap<FString, FStringFormatArg> FormatMap = GetFormatParameters(InTemplateId);
 
 	if (InTemplateId.IsEmpty())
@@ -546,6 +566,21 @@ void FPreflightService::StartPreflight(const FString& InTemplateId)
 		}
 	}
 
+	return FormatMap;
+}
+
+void FPreflightService::StartPreflight(const FString& InTemplateId)
+{
+	const TArray<FSCFileRef>& ShelvedFiles = ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL();
+
+	if (ShelvedFiles.IsEmpty())
+	{
+		LastErrorMessage = TEXT("Shelve is empty or it couldn't be retrieved from p4, can't request preflight");
+		State = EPreflightServiceState::Error;
+		return;
+	}
+
+	TMap<FString, FStringFormatArg> FormatMap = GetStartPreflightFormat(InTemplateId);
 	FString StartPreflightUrl = FString::Format(*Definition.StartPreflightURLFormat, FormatMap);
 
 	// If for some reason, our preflight settings are missing, this will be empty, let's not popup a browser with nothing in it
@@ -830,5 +865,7 @@ EDialogFactoryResult FPreflightService::ShowUpdatePreflightTagDialog() const
 	const FText TextTitle = FText::FromString(FString::Printf(TEXT("Preflight CL %s: Newer preflight available"), *ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID()));
 	const FText TextDescription = FText::FromString(FString::Printf(TEXT("There is a newer preflight for this changelist:\n<a id=\"browser\" style=\"Hyperlink\" href=\"%sjob/%s\">%s - %s</>\n\nDo you want to update the #preflight tag?"), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID, *HordePreflights->PreflightList[0].Name, *HordePreflights->PreflightList[0].ID));
 
-	return ServiceProvider.Pin()->GetService<IDialogService>()->ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Update Tag Value"), TEXT("Cancel") }, FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight, FText::FromString(TEXT("Always update, Don't ask again"))));
+	// Headless -request-input has no checkbox; the dialog service answers from -answers-file or reports the question.
+	const TSharedPtr<SWidget> Checkbox = FSlateApplication::IsInitialized() ? FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight, FText::FromString(TEXT("Always update, Don't ask again"))) : TSharedPtr<SWidget>();
+	return ServiceProvider.Pin()->GetService<IDialogService>()->ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Update Tag Value"), TEXT("Cancel") }, Checkbox);
 }

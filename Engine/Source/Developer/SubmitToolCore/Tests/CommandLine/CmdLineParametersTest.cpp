@@ -212,4 +212,103 @@ GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters:
 	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
 }
 
+namespace
+{
+	/// Whether the parameters validate with InArgs after the required Perforce arguments.
+	bool IsValidWith(const TCHAR* InArgs)
+	{
+		FCommandLine::Set(*(FString(TEXT("-server perforce:9999 -client mycomputer -user testuser -cl 1 ")) + InArgs));
+		return FCmdLineParameters::Get().ValidateParameters();
+	}
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::ListValidators And Validators", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	CHECK(IsValidWith(TEXT("-validate -list-validators")));
+	CHECK(IsValidWith(TEXT("-validate -validators=Tag,Copyright")));
+
+	CHECK_FALSE(IsValidWith(TEXT("-list-validators")));
+	CHECK_FALSE(IsValidWith(TEXT("-validators=Tag")));
+	CHECK_FALSE(IsValidWith(TEXT("-validate -auto-submit -list-validators")));
+	CHECK_FALSE(IsValidWith(TEXT("-validate -auto-submit -validators=Tag")));
+	CHECK_FALSE(IsValidWith(TEXT("-validate -list-validators -validators=Tag")));
+
+	FString ManyIds;
+	while (ManyIds.Len() < NAME_SIZE)
+	{
+		ManyIds += TEXT("Tag,");
+	}
+	CHECK(IsValidWith(*(TEXT("-validate -validators=") + ManyIds + TEXT("Copyright"))));
+	CHECK_FALSE(IsValidWith(*(TEXT("-validate -validators=Tag,") + FString::ChrN(NAME_SIZE, TEXT('A')))));
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::DryRun Needs Validate And AutoSubmit", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	CHECK(IsValidWith(TEXT("-validate -auto-submit -dry-run")));
+
+	CHECK_FALSE(IsValidWith(TEXT("-validate -dry-run")));
+	CHECK_FALSE(IsValidWith(TEXT("-auto-submit -dry-run")));
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::AnswersFile Needs Validate And RequestInput", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	CHECK(IsValidWith(TEXT("-validate -request-input -answers-file=\"C:/answers.json\"")));
+	FString Value;
+	CHECK(FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::AnswersFile, Value));
+	CHECK_EQUALS(TEXT("The path loses its quotes"), Value.Equals(TEXT("C:/answers.json"), ESearchCase::CaseSensitive), true);
+
+	CHECK_FALSE(IsValidWith(TEXT("-validate -answers-file=C:/answers.json")));
+	CHECK_FALSE(IsValidWith(TEXT("-request-input -answers-file=C:/answers.json")));
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::AlwaysShelve Needs Validate", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	CHECK(IsValidWith(TEXT("-validate -always-shelve")));
+	CHECK_FALSE(IsValidWith(TEXT("-always-shelve")));
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::RequestReview Needs Validate", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	CHECK(IsValidWith(TEXT("-validate -request-review")));
+	CHECK_FALSE(IsValidWith(TEXT("-request-review")));
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::ListValidators Excludes RequestReview And AlwaysShelve", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	CHECK(IsValidWith(TEXT("-validate -list-validators")));
+	CHECK_FALSE(IsValidWith(TEXT("-validate -list-validators -request-review")));
+	CHECK_FALSE(IsValidWith(TEXT("-validate -list-validators -always-shelve")));
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::SkippedAsFailed Needs Validate", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	CHECK(IsValidWith(TEXT("-validate -skipped-as-failed=Bughawk")));
+	CHECK(IsValidWith(TEXT("-validate -list-validators -skipped-as-failed=Bughawk")));
+	CHECK(IsValidWith(TEXT("-validate -validators=Tag -skipped-as-failed=Bughawk")));
+	CHECK(IsValidWith(TEXT("-validate -auto-submit -skipped-as-failed=Bughawk")));
+
+	CHECK(IsValidWith(TEXT("-validate -skipped-as-failed=\"Bughawk, Tag \"")));
+	TArray<FString> Ids;
+	FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::SkippedAsFailed, Ids);
+	CHECK_EQUALS(TEXT("Both ids are read"), Ids.Num(), 2);
+	CHECK_EQUALS(TEXT("Quotes and spaces are trimmed"), Ids.Num() == 2 && Ids[0].Equals(TEXT("Bughawk"), ESearchCase::CaseSensitive) && Ids[1].Equals(TEXT("Tag"), ESearchCase::CaseSensitive), true);
+
+	CHECK_FALSE(IsValidWith(TEXT("-skipped-as-failed=Bughawk")));
+	CHECK_FALSE(IsValidWith(TEXT("-validate -skipped-as-failed=\" , \"")));
+}
+
 #endif
