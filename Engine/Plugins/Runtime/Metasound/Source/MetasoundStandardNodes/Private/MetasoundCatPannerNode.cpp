@@ -281,7 +281,7 @@ namespace Metasound
 		static FNodeClassMetadata GetNodeInfo()
 		{
 			using namespace CatPannerPrivate;
-			static const FName DefaultFormat(TEXT("Cat:Stereo2Dot0"));
+			static const FName DefaultFormat(Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName());
 			static const FText NodeNameText = LOCTEXT("CatPannerNodeName", "Azimuth Panner");
 			static const FText NodeDescText = LOCTEXT("CatPannerNodeNameDescription", "A Node that does an azimuthal pan to an output audio format");
 			
@@ -327,7 +327,7 @@ TArray<FPropertyTextFName> UMetasoundCatAzimuthalChannelOptionsHelper::GetAzimut
 		{
 			if (Discrete->GetPanner() != nullptr) // If there's a panner defined, we can use it.
 			{
-				FormatsOptions.Emplace(Format->GetName(), FText::FromString(Format->GetFriendlyName()));
+				FormatsOptions.Emplace(Format->GetName(), Format->GetFriendlyName());
 			}
 		}
 	}

@@ -23,13 +23,11 @@ namespace Metasound
 		METASOUND_PARAM(InputFromCat,			"Input", "Audio to cast");
 		METASOUND_PARAM(OutputToCat,			"Output", "Audio result");
 
-		FInputDataVertex MakeInputDataVertex(const FName InName, const FString& InFriendlyName)
+		FInputDataVertex MakeInputDataVertex(const FName InName, const FText& InDisplayName)
 		{
-			const FText DisplayName = METASOUND_LOCTEXT_FORMAT(
-				"DisplayName_{0}", "{0}", FText::FromName(InName));
 
 			const FText Tooltip = METASOUND_LOCTEXT_FORMAT(
-				"Tooltip_{0}", "Channel {0}", FText::FromString(InFriendlyName));
+				"Tooltip_{0}", "Channel {0}", FText::FromName(InName));
 			
 			return FInputDataVertex
 			{
@@ -38,7 +36,7 @@ namespace Metasound
 				FDataVertexMetadata
 				{
 					.Description = Tooltip,
-					.DisplayName = DisplayName,
+					.DisplayName = InDisplayName,
 					.bIsAdvancedDisplay = false
 				}
 			};
@@ -63,7 +61,7 @@ namespace Metasound
 				else
 				{
 					const FName Input("In", ChannelIndex);
-					InputInterface.Add(MakeInputDataVertex(Input, FString::FromInt(ChannelIndex) ));	
+					InputInterface.Add(MakeInputDataVertex(Input, FText::AsNumber(ChannelIndex)));	
 				}
 			}
 			
@@ -206,7 +204,7 @@ namespace Metasound
 		static FNodeClassMetadata GetNodeInfo()
 		{
 			using namespace CatMakeNodePrivate;
-			static FName DefaultFormat = TEXT("Cat:Mono1Dot0");
+			static FName DefaultFormat = Metasound::FDiscreteChannelAgnosticType::GetDefaultCatFormatName();
 			FNodeClassMetadata Metadata
 			{
 				FNodeClassName{ "Experimental", "CatMakeOperator", "" },

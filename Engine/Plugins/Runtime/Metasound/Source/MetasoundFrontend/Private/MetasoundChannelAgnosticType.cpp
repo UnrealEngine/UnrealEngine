@@ -11,9 +11,6 @@ namespace Metasound
 	namespace ChannelAgnosticTypePrivate
 	{
 		static void EnsureDefaultTypesRegistered();
-
-		static const FName NAME_Mono1Dot0(TEXT("Cat:Mono1Dot0"));
-		static const FName NAME_Discrete(TEXT("Cat:Discrete"));
 	}
 	
 	FName FChannelAgnosticType::GetCatDefaultCatFormat()
@@ -51,21 +48,43 @@ namespace Metasound
 		return MakeShared<FSoundfieldChannelAgnosticType, ESPMode::NotThreadSafe>(InSettings, InDerivedType); 	
 	}		
 
-	FName FSoundfieldChannelAgnosticType::GetDefaultCatFormat()
+	FName FSoundfieldChannelAgnosticType::GetDefaultCatFormatName()
 	{
 		static const FName DefaultFormat(TEXT("Cat:AmbisonicsOrder1"));
 		return DefaultFormat;
 	}
 
+	FName FSoundfieldChannelAgnosticType::GetDefaultCatFormat()
+	{
+		return GetDefaultCatFormatName();
+	}
+
+	FName FCompositeChannelAgnosticType::GetDefaultCatFormatName()
+	{
+		static const FName DefaultFormat(TEXT("Cat:CompositePlaceholder"));
+		return DefaultFormat;
+	}
+
 	FName FCompositeChannelAgnosticType::GetDefaultCatFormat()
 	{
-		static const FName DefaultFormat(TEXT("Cat:CompositePlaceholder"));	
+		return GetDefaultCatFormatName();
+	}
+
+	FName FDiscreteChannelAgnosticType::GetDefaultCatFormatName()
+	{
+		static const FName DefaultFormat(TEXT("Cat:Mono1Dot0"));
+		return DefaultFormat;
+	}
+
+	FName FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName()
+	{
+		static const FName DefaultFormat(TEXT("Cat:Stereo2Dot0"));
 		return DefaultFormat;
 	}
 	
 	FName FDiscreteChannelAgnosticType::GetDefaultCatFormat()
 	{
-		static const FName DefaultFormat(TEXT("Cat:Mono1Dot0"));
+		const FName DefaultFormat = GetDefaultCatFormatName();
 		if (Audio::GetChannelRegistry().FindConcreteChannel(DefaultFormat) == nullptr)
 		{
 			// Normal lazy-load trigger (the default format is queried before the schemas have been
@@ -154,7 +173,7 @@ namespace Metasound
 
 			IChannelTypeRegistry& Registry = GetChannelRegistry();
 
-			if (!Registry.FindChannel(NAME_Discrete))
+			if (!Registry.FindChannel(FDiscreteChannelAgnosticType::GetRegisteredTypeName()))
 			{
 				RegisterCatBaseClassesWithChannelRegistry();
 			}
@@ -178,20 +197,20 @@ namespace Metasound
 			// Report the degraded state once, at Display (not Warning, which CI flags as a
 			// regression) — the hardcoded failsafe is only needed when the schema content didn't
 			// load, which on a deployed build means the data didn't ship for this platform/config.
-			if (!Registry.FindChannel(NAME_Mono1Dot0))
+			if (!Registry.FindChannel(FDiscreteChannelAgnosticType::GetDefaultCatFormatName()))
 			{
-				UE_LOGF(LogMetaSound, Display, "Channel Agnostic Type schema content was not loaded; registering the hardcoded default-format failsafe '%ls'. (Schema data may not be deployed for this platform/configuration.)", *NAME_Mono1Dot0.ToString());
+				UE_LOGF(LogMetaSound, Display, "Channel Agnostic Type schema content was not loaded; registering the hardcoded default-format failsafe '%ls'. (Schema data may not be deployed for this platform/configuration.)", *FDiscreteChannelAgnosticType::GetDefaultCatFormatName().ToString());
 			}
 
-			if (!Registry.FindChannel(NAME_Mono1Dot0))
+			if (!Registry.FindChannel(FDiscreteChannelAgnosticType::GetDefaultCatFormatName()))
 			{
 				// Mono (1.0)
 				Registry.RegisterType(
-					NAME_Mono1Dot0,
+					FDiscreteChannelAgnosticType::GetDefaultCatFormatName(),
 					MakeUnique<FDiscreteChannelTypeFamily>(
-						NAME_Mono1Dot0,
-						Registry.FindChannel(NAME_Discrete),
-						TEXT("Mono"),
+						FDiscreteChannelAgnosticType::GetDefaultCatFormatName(),
+						Registry.FindChannel(FDiscreteChannelAgnosticType::GetRegisteredTypeName()),
+						NSLOCTEXT("MetasoundChannelAgnosticType", "FailsafeMonoName", "Mono"),
 						TArray
 							{
 								FDiscreteChannelTypeFamily::FSpeaker
@@ -199,7 +218,11 @@ namespace Metasound
 									.ID = TEXT("FC"),
 									.AzimuthDegrees = 0,
 									.ElevationDegrees = 0,
-									.bIsSpatialized = true
+									.bIsSpatialized = true,
+#if WITH_EDITORONLY_DATA
+									.DisplayName = NSLOCTEXT("MetasoundChannelAgnosticType", "FailsafeFrontCenter", "Front Center"),
+#endif // WITH_EDITORONLY_DATA
+									.WavChannelBit = static_cast<uint8>(EAudioMixerChannel::FrontCenter)
 								}
 							},
 						true,			// Parents default.

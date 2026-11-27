@@ -31,21 +31,31 @@ namespace Audio
 		}
 	}
 
+	namespace ChannelAgnosticTypeUtilsPrivate
+	{
+		static constexpr uint32 Bit(const EAudioMixerChannel::Type InChannel)
+		{
+			return 1u << InChannel;
+		}
+
+		static constexpr uint32 FrontPair = Bit(EAudioMixerChannel::FrontLeft) | Bit(EAudioMixerChannel::FrontRight);
+		static constexpr uint32 FrontAndCenter = FrontPair | Bit(EAudioMixerChannel::FrontCenter);
+		static constexpr uint32 SidePair = Bit(EAudioMixerChannel::SideLeft) | Bit(EAudioMixerChannel::SideRight);
+		static constexpr uint32 Lfe = Bit(EAudioMixerChannel::LowFrequency);
+	}
+
 	TOptional<uint32> FChannelAgnosticUtils::FindChannelMaskFromAudioMixerNumChannels(const int32 InNumChannels)
 	{
-		TOptional<uint32> Mask = WavFormatUtils::NumChannelsToCommonChannelMask(InNumChannels);
+		using namespace ChannelAgnosticTypeUtilsPrivate;
 
-		// CAT's quad and 5.x beds use the side pair (ITU); the common WAV masks use the back pair.
-		if (Mask.IsSet() && InNumChannels >= 4 && InNumChannels <= 6)
+		// The WAV common masks put 4-6 channels on the back pair; the beds and the mixer use the side pair.
+		switch (InNumChannels)
 		{
-			const uint32 BackPair = (1u << EAudioMixerChannel::BackLeft) | (1u << EAudioMixerChannel::BackRight);
-			const uint32 SidePair = (1u << EAudioMixerChannel::SideLeft) | (1u << EAudioMixerChannel::SideRight);
-			if ((*Mask & BackPair) == BackPair)
-			{
-				Mask = (*Mask & ~BackPair) | SidePair;
-			}
+			case 4: return FrontPair | SidePair;
+			case 5: return FrontAndCenter | SidePair;
+			case 6: return FrontAndCenter | Lfe | SidePair;
+			default: return WavFormatUtils::NumChannelsToCommonChannelMask(InNumChannels);
 		}
-		return Mask;
 	}
 
 	bool FChannelAgnosticUtils::ChannelIdToShortMixerChannels(const TArray<FName>& InIds, TArray<ESpeakerShortNames>& OutShortNames)

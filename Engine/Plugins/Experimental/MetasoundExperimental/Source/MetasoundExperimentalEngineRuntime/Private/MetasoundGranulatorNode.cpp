@@ -18,6 +18,7 @@
 #include "Sound/SoundWaveProxyPlayer.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 #include "MetasoundCatPannerNode.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundExperimentalNodes_GranulatorNode"
 
@@ -867,7 +868,7 @@ namespace Metasound
 				LOCTEXT("GranulatorNodeNameDescription", "A Node that granulates an input sound wave asset."),	
 				TEXT("UE"), // Author
 				LOCTEXT("ExampleGranulatorPromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
-				MakeInterface(TEXT("Cat:Stereo1Dot0")),
+				MakeInterface(Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName()),
 				{}
 			};
 			EnumAddFlags(Metadata.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);
@@ -925,24 +926,17 @@ namespace Metasound
 
 TArray<FPropertyTextFName> UMetaSoundGranulatorNodeOptionsHelper::GetSoundFileFormatChannelOptions()
 {
-	// These are output from Unreal.
-	// Hardcoded for now.
-	static const TArray<FName> InternalFormats {
-		TEXT("Cat:Mono1Dot0"),
-		TEXT("Cat:Stereo2Dot0"),
-		TEXT("Cat:Surround5Dot1"),
-		TEXT("Cat:Surround7Dot1"),
-	};
-
+	// Sound files decode to the mixer's layout for their channel count, so those are the only formats offered.
 	const TArray<TSharedRef<const Audio::FChannelTypeFamily>> AllFormats = Audio::GetChannelRegistry().GetAllChannelFormats();
 	TArray<FPropertyTextFName> FormatsOptions;
 	for (const TSharedRef<const Audio::FChannelTypeFamily>& Format : AllFormats)
 	{
 		if (const Audio::FDiscreteChannelTypeFamily* Discrete = Format->Cast<Audio::FDiscreteChannelTypeFamily>())
 		{
-			if (InternalFormats.Contains(Discrete->GetName()))
+			const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> MixerFormat = Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(Discrete->NumChannels());
+			if (MixerFormat.IsValid() && MixerFormat->GetName() == Discrete->GetName())
 			{
-				FormatsOptions.Emplace(Format->GetName(), FText::FromString(Format->GetFriendlyName()));
+				FormatsOptions.Emplace(Format->GetName(), Format->GetFriendlyName());
 			}
 		}
 	}

@@ -7,6 +7,7 @@
 #include "Algo/Find.h"
 #include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "MetasoundChannelAgnosticDataSchemas.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundPolymorphic.h"
 #include "TypeFamily/ChannelTypeFamily.h"
@@ -98,6 +99,55 @@ TEST_CLASS(MetasoundCatFormatSetTests, "Audio.Metasound.Cat.FormatSet")
 				AddInfo(FString::Printf(TEXT("Registered beyond the shipping set: %s"), *Name.ToString()));
 			}
 		}
+	}
+
+	// The default names are what node code types; a typo there would name a format the schema set never registers.
+	TEST_METHOD(EveryDefaultFormatNameIsRegistered)
+	{
+		using namespace Metasound::Test::CatFormatSetTests;
+		using namespace Metasound;
+
+		const FName Abstracts[] =
+		{
+			FDiscreteChannelAgnosticType::GetRegisteredTypeName(),
+			FSoundfieldChannelAgnosticType::GetRegisteredTypeName(),
+			FCompositeChannelAgnosticType::GetRegisteredTypeName(),
+		};
+		const FName Concretes[] =
+		{
+			FDiscreteChannelAgnosticType::GetDefaultCatFormatName(),
+			FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName(),
+			FSoundfieldChannelAgnosticType::GetDefaultCatFormatName(),
+			FCompositeChannelAgnosticType::GetDefaultCatFormatName(),
+		};
+
+		TArray<FString> Problems;
+		const Metasound::Frontend::IDataTypeRegistry& Registry = Metasound::Frontend::IDataTypeRegistry::Get();
+		auto Check = [&Problems, &Registry](const FName InName, const bool bInExpectAbstract)
+		{
+			Metasound::Frontend::FDataTypeRegistryInfo Info;
+			if (!Algo::Find(ShippingSchemaNames, InName) && !Algo::Find(RootNames, InName))
+			{
+				Problems.Add(FString::Printf(TEXT("%s is not a shipped name"), *InName.ToString()));
+			}
+			else if (!Registry.IsRegistered(InName) || !Registry.GetDataTypeInfo(InName, Info))
+			{
+				Problems.Add(FString::Printf(TEXT("%s is not registered"), *InName.ToString()));
+			}
+			else if (Info.bIsAbstract != bInExpectAbstract)
+			{
+				Problems.Add(FString::Printf(TEXT("%s is %s"), *InName.ToString(), Info.bIsAbstract ? TEXT("abstract") : TEXT("concrete")));
+			}
+		};
+		for (const FName Name : Abstracts)
+		{
+			Check(Name, true);
+		}
+		for (const FName Name : Concretes)
+		{
+			Check(Name, false);
+		}
+		ASSERT_THAT(IsTrue(Problems.IsEmpty(), FString::Join(Problems, TEXT("; "))));
 	}
 
 	TEST_METHOD(EveryBedSitsDirectlyUnderDiscrete)

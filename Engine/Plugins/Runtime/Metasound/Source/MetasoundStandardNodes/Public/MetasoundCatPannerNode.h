@@ -5,6 +5,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/PropertyText.h"
+#include "MetasoundChannelAgnosticType.h"
 
 #include "MetasoundCatPannerNode.generated.h"
 
@@ -37,7 +38,7 @@ struct FMetaSoundCatPannerNodeConfiguration : public FMetaSoundFrontendNodeConfi
 
 	// What the CAT output type is. Only azimuthal discrete channel types supported.
 	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatAzimuthalChannelOptionsHelper.GetAzimuthalChannelOptions"))
-	FName PanToType = TEXT("Cat:Stereo2Dot0");
+	FName PanToType = Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName();
 
 	// What panning method to use. Panning method defines the mapping function of gains between pair-wise channels.
 	UPROPERTY(EditAnywhere, Category = General)

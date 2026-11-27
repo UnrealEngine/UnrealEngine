@@ -195,6 +195,47 @@ namespace Metasound::CatNodeOptionFilter::Tests
 		TestEqual(TEXT("First-order ambisonics makes from four channels"), ConfiguredInterface.Get().Inputs.Num(), 4);
 		return true;
 	}
+
+	// The vertex name is the speaker ID, which never changes with culture; the pin shows the speaker list's display name.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatMakePinsShowSpeakerDisplayNames,
+		"Audio.Metasound.Cat.NodeOptionFilter.MakePinsShowSpeakerDisplayNames",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatMakePinsShowSpeakerDisplayNames::RunTest(const FString&)
+	{
+		using namespace Metasound::Frontend;
+
+		const FNodeClassRegistryKey MakeNodeKey(EMetasoundFrontendClassType::External, MakeNodeClassName, 1, 0);
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(MakeNodeKey);
+		FMetasoundFrontendClass RegisteredClass;
+		if (!TestTrue(TEXT("CAT Make node is registered with a configuration"), Configuration.IsValid()
+			&& INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(MakeNodeKey, RegisteredClass)))
+		{
+			return false;
+		}
+
+		if (!TestTrue(TEXT("CAT Make takes Stereo2Dot0"),
+			TrySetFormat(Configuration.GetMutable(), RegisteredClass, MakeFormatVertexName, EVertexDirection::Output, "Cat:Stereo2Dot0")))
+		{
+			return false;
+		}
+
+		const TInstancedStruct<FMetasoundFrontendClassInterface> Interface = Configuration.Get().OverrideDefaultInterface(RegisteredClass);
+		if (!TestTrue(TEXT("Stereo Make has two inputs"), Interface.IsValid() && Interface.Get().Inputs.Num() == 2))
+		{
+			return false;
+		}
+
+		const FMetasoundFrontendClassInput& Left = Interface.Get().Inputs[0];
+		const FMetasoundFrontendClassInput& Right = Interface.Get().Inputs[1];
+		TestEqual(TEXT("The left pin is named by its speaker ID"), Left.Name, FName("FL"));
+		TestEqual(TEXT("The right pin is named by its speaker ID"), Right.Name, FName("FR"));
+#if WITH_EDITORONLY_DATA
+		TestEqual(TEXT("The left pin shows the listed display name"), Left.Metadata.GetDisplayName().ToString(), FString(TEXT("Front Left")));
+		TestEqual(TEXT("The right pin shows the listed display name"), Right.Metadata.GetDisplayName().ToString(), FString(TEXT("Front Right")));
+#endif // WITH_EDITORONLY_DATA
+		return true;
+	}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -67,7 +67,8 @@ namespace Metasound::Engine
 		static bool ProvideCatSchemasFromAsset(
 			TArray<FCatDiscreteDataSchema>& OutDiscrete,
 			TArray<FCatSoundfieldDataSchema>& OutSoundfield,
-			TArray<FCatCompositeDataSchema>& OutComposite)
+			TArray<FCatCompositeDataSchema>& OutComposite,
+			TArray<FCatSpeakerSchema>& OutSpeakers)
 		{
 			const UCatChannelSettings* Settings = GetDefault<UCatChannelSettings>();
 			if (!Settings)
@@ -84,6 +85,7 @@ namespace Metasound::Engine
 			}
 
 			SchemaSet->ConvertToSchemas(OutDiscrete, OutSoundfield, OutComposite);
+			OutSpeakers = SchemaSet->Speakers;
 			return true;
 		}
 	} // namespace CatSchemaPrivate

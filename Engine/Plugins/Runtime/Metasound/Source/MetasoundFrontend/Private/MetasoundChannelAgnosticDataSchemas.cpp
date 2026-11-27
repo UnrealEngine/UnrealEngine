@@ -2,6 +2,9 @@
 
 #include "MetasoundChannelAgnosticDataSchemas.h"
 
+#include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
+#include "Algo/Find.h"
 #include "Containers/UnrealString.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
@@ -70,6 +73,69 @@ namespace Metasound
 		});
 	}
 
+	namespace CatSpeakerListPrivate
+	{
+		static TMap<FName, FCatSpeakerSchema>& GetSpeakers()
+		{
+			static TMap<FName, FCatSpeakerSchema> Speakers;
+			return Speakers;
+		}
+	}
+
+	TArray<FName> RegisterCatSpeakers(TConstArrayView<FCatSpeakerSchema> InSpeakers)
+	{
+		TMap<FName, FCatSpeakerSchema>& Speakers = CatSpeakerListPrivate::GetSpeakers();
+		TArray<FName> Added;
+		for (const FCatSpeakerSchema& Speaker : InSpeakers)
+		{
+			if (Speaker.ID.IsNone())
+			{
+				continue;
+			}
+			if (const FCatSpeakerSchema* Existing = Speakers.Find(Speaker.ID))
+			{
+				UE_CLOGF(Added.Contains(Speaker.ID), LogMetaSound, Error, "CAT speaker '%ls' is listed twice; the first entry is kept.", *Speaker.ID.ToString());
+				UE_CLOGF(!Added.Contains(Speaker.ID) && Existing->WavChannelBit != Speaker.WavChannelBit, LogMetaSound, Warning,
+					"CAT speaker '%ls' is already listed with WAV bit %d; this entry's %d is ignored.", *Speaker.ID.ToString(), Existing->WavChannelBit,
+					Speaker.WavChannelBit);
+				continue;
+			}
+			if (Speaker.WavChannelBit != INDEX_NONE && (Speaker.WavChannelBit < 0 || Speaker.WavChannelBit >= EAudioMixerChannel::Unknown))
+			{
+				UE_LOGF(LogMetaSound, Error, "CAT speaker '%ls' has WavChannelBit %d, outside the WAV channel mask; it is not registered.",
+					*Speaker.ID.ToString(), Speaker.WavChannelBit);
+				continue;
+			}
+			if (Speaker.WavChannelBit != INDEX_NONE)
+			{
+				const int32 Bit = Speaker.WavChannelBit;
+				if (const TPair<FName, FCatSpeakerSchema>* Holder = Algo::FindByPredicate(Speakers, [Bit](const TPair<FName, FCatSpeakerSchema>& Pair) { return Pair.Value.WavChannelBit == Bit; }))
+				{
+					UE_LOGF(LogMetaSound, Error, "CAT speaker '%ls' has WAV bit %d, which '%ls' already holds; it is not registered.",
+						*Speaker.ID.ToString(), Bit, *Holder->Key.ToString());
+					continue;
+				}
+			}
+			Speakers.Add(Speaker.ID, Speaker);
+			Added.Add(Speaker.ID);
+		}
+		return Added;
+	}
+
+	void UnregisterCatSpeakers(TConstArrayView<FName> InSpeakerIds)
+	{
+		TMap<FName, FCatSpeakerSchema>& Speakers = CatSpeakerListPrivate::GetSpeakers();
+		for (const FName Id : InSpeakerIds)
+		{
+			Speakers.Remove(Id);
+		}
+	}
+
+	const FCatSpeakerSchema* FindCatSpeaker(const FName InSpeakerId)
+	{
+		return CatSpeakerListPrivate::GetSpeakers().Find(InSpeakerId);
+	}
+
 	// Metasound Discrete, ingests the Schema.
 	class FMetasoundDiscreteChannelTypeFamily final : public Audio::FDiscreteChannelTypeFamily
 	{
@@ -89,61 +155,44 @@ namespace Metasound
 
 		static TArray<FSpeaker> MakeOrderFromSchema(const FCatDiscreteDataSchema& InSchema)
 		{
+			// RegisterCatSchemas has checked every ID against the speaker list and filled in directions. The authored
+			// order is the channel order.
 			TArray<FSpeaker> Speakers;
 			for (const FCatDiscreteChannel& i : InSchema.Speakers)
 			{
+				const FCatSpeakerSchema* Listed = FindCatSpeaker(i.ID);
+				check(Listed);
 				Speakers.Emplace(
 					FSpeaker
 					{
 						.ID = i.ID,
 						.AzimuthDegrees = i.AzimuthDegrees,
 						.ElevationDegrees = i.ElevationDegrees,
-						.bIsSpatialized = i.bIsSpatialized,
-						.Role = ToSpeakerRole(i.Role),
+						.bIsSpatialized = Listed->bIsSpatialized,
+						.Role = ToSpeakerRole(Listed->Role),
 						.bIsReserved = i.bIsReserved,
+#if WITH_EDITORONLY_DATA
+						.DisplayName = Listed->DisplayName,
+#endif // WITH_EDITORONLY_DATA
+						.WavChannelBit = (Listed->WavChannelBit != INDEX_NONE) ? TOptional<uint8>(static_cast<uint8>(Listed->WavChannelBit)) : TOptional<uint8>(),
 					});
 			}
-			
-			// Make sure if we're using the "ChannelEnum" as the order, everything can resolve to an enum entry.
-			auto NotConvertableToShortSpeakerName = [](const FSpeaker& i) -> bool { return !NameToShortSpeakerName(i.ID).IsSet(); };
-			if (InSchema.OrderPolicy == ECatDiscreteOrderPolicy::ChannelEnum &&
-				Speakers.FindByPredicate(NotConvertableToShortSpeakerName) != nullptr)
+
+			// A speaker without a WAV bit (a wide, say) just means no mask. Every bit there but out of WAV order is
+			// more likely an authoring slip, since the format then has no mask either.
+			const bool bAllHaveWavBits = !Speakers.IsEmpty() && Algo::AllOf(Speakers, [](const FSpeaker& i) { return i.WavChannelBit.IsSet(); });
+			bool bWavBitsAscend = true;
+			for (int32 Index = 1; bAllHaveWavBits && Index < Speakers.Num(); ++Index)
 			{
-				// Formats past 7.1.4 name speakers (wides) the enum has no slot for. Load them in authored
-				// order instead of failing the whole load.
-				UE_LOGF(LogMetaSound, Warning, "LoadChannelAgosticDataSchemas: '%ls' uses ChannelEnum order, but some speakers have no channel enum entry, so it keeps its authored order. Give it an Explicit order: %ls",
-					*InSchema.Name.ToString(), *MakePrettyString(Speakers));
+				bWavBitsAscend &= *Speakers[Index - 1].WavChannelBit < *Speakers[Index].WavChannelBit;
 			}
-			else if (InSchema.OrderPolicy == ECatDiscreteOrderPolicy::ChannelEnum)
-			{
-				auto WavSortOrder = [](const FSpeaker& A,const FSpeaker& B) -> bool 
-				{
-					TOptional<ESpeakerShortNames> SpeakerA = NameToShortSpeakerName(A.ID);
-					TOptional<ESpeakerShortNames> SpeakerB = NameToShortSpeakerName(B.ID);
-					ensure(SpeakerA.IsSet());
-					ensure(SpeakerB.IsSet());
-					return static_cast<uint32>(*SpeakerA) < static_cast<uint32>(*SpeakerB);
-				};
-				Speakers.Sort(WavSortOrder);
-			}
-			else if (InSchema.OrderPolicy == ECatDiscreteOrderPolicy::Explicit)
-			{	
-				auto IndexOf = [&InSchema](const FName InName) -> int32 { return InSchema.Order.IndexOfByKey(InName); };
-				auto ExplicitSortOrder = [&IndexOf](const FSpeaker& A,const FSpeaker& B) -> bool
-					{
-						return IndexOf(A.ID) < IndexOf(B.ID);
-					};
-				Speakers.Sort(ExplicitSortOrder);
-			}
-			else
-			{
-				checkNoEntry();
-			}
+			UE_CLOGF(bAllHaveWavBits && !bWavBitsAscend, LogMetaSound, Warning, "CAT format '%ls' lists its speakers out of WAV channel order, so it has no channel mask: %ls",
+				*InSchema.Name.ToString(), *MakePrettyString(Speakers));
 			return Speakers;
 		}
 
 		FMetasoundDiscreteChannelTypeFamily(const FCatDiscreteDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry, bool bInIsParentsDefault)
-			: Super(InSchema.Name, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), MakeOrderFromSchema(InSchema), bInIsParentsDefault, InSchema.bIsAbstract)
+			: Super(InSchema.Name, InRegistry.FindChannel(InSchema.BaseType), InSchema.FriendlyName, MakeOrderFromSchema(InSchema), bInIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Discrete: Unique=%ls\tNumChannels=%d\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tOrder=[%ls]\tAbstract=%ls",
 				*InSchema.Name.ToString(),
@@ -162,7 +211,7 @@ namespace Metasound
 		using Super = FSoundfieldChannelTypeFamily;
 		
 		FMetasoundSoundfieldChannelTypeFamily(const FCatSoundfieldDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry, bool bInIsParentsDefault)
-			: Super(InSchema.Name,  InSchema.NumOrders, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), bInIsParentsDefault, InSchema.bIsAbstract)
+			: Super(InSchema.Name,  InSchema.NumOrders, InRegistry.FindChannel(InSchema.BaseType), InSchema.FriendlyName, bInIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Soundfield: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tOrder=%d\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
@@ -180,7 +229,7 @@ namespace Metasound
 		using Super = FCompositeChannelTypeFamily;
 
 		FMetasoundCompositeChannelTypeFamily(const FCatCompositeDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry, bool bInIsParentsDefault)
-			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), bInIsParentsDefault, InSchema.bIsAbstract)
+			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), InSchema.FriendlyName, bInIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Composite: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
@@ -1031,11 +1080,80 @@ namespace Metasound
 		return Registered;
 	}
 
-	TArray<FName> RegisterCatSchemas(const FCatSchemaSet& InSchemas)
+	// A discrete format that names a speaker the list lacks, or gives a speaker a different role, is not registered, and
+	// neither is anything below it. The rest take each speaker's direction from the list where they leave it unset.
+	static TArray<FCatDiscreteDataSchema> ResolveDiscreteSpeakers(TConstArrayView<FCatDiscreteDataSchema> InSchemas)
 	{
+		auto IsBed = [](const FCatDiscreteDataSchema& InSchema) { return !InSchema.Speakers.IsEmpty(); };
+		const bool bHasNoSpeakerList = CatSpeakerListPrivate::GetSpeakers().IsEmpty() && Algo::AnyOf(InSchemas, IsBed);
+		UE_CLOGF(bHasNoSpeakerList, LogMetaSound, Error, "The CAT speaker list is empty, so no discrete format with speakers is registered. A schema set asset saved before the list existed needs the CatChannelSchemaMigration commandlet re-run.");
+
+		TArray<FCatDiscreteDataSchema> Resolved;
+		TSet<FName> Rejected;
+		for (const FCatDiscreteDataSchema& InSchema : InSchemas)
+		{
+			if (bHasNoSpeakerList && IsBed(InSchema))
+			{
+				Rejected.Add(AddCatNamespaceToName(InSchema.Name));
+				continue;
+			}
+
+			FCatDiscreteDataSchema Schema = InSchema;
+			bool bIsValid = true;
+			for (FCatDiscreteChannel& Speaker : Schema.Speakers)
+			{
+				const FCatSpeakerSchema* Listed = FindCatSpeaker(Speaker.ID);
+				if (!Listed)
+				{
+					UE_LOGF(LogMetaSound, Error, "CAT format '%ls' names speaker '%ls', which is not in the speaker list; the format is not registered.",
+						*Schema.Name.ToString(), *Speaker.ID.ToString());
+					bIsValid = false;
+					continue;
+				}
+				if (Speaker.AzimuthDegrees == FCatDiscreteChannel::UnsetDegrees)
+				{
+					Speaker.AzimuthDegrees = Listed->bIsSpatialized ? Listed->AzimuthDegrees : 0.f;
+				}
+				if (Speaker.ElevationDegrees == FCatDiscreteChannel::UnsetDegrees)
+				{
+					Speaker.ElevationDegrees = Listed->bIsSpatialized ? Listed->ElevationDegrees : 0.f;
+				}
+			}
+
+			if (bIsValid)
+			{
+				Resolved.Add(MoveTemp(Schema));
+			}
+			else
+			{
+				Rejected.Add(AddCatNamespaceToName(Schema.Name));
+			}
+		}
+
+		for (bool bRemovedAny = !Rejected.IsEmpty(); bRemovedAny;)
+		{
+			bRemovedAny = false;
+			for (int32 Index = Resolved.Num() - 1; Index >= 0; --Index)
+			{
+				if (Rejected.Contains(AddCatNamespaceToName(Resolved[Index].BaseType)))
+				{
+					Rejected.Add(AddCatNamespaceToName(Resolved[Index].Name));
+					Resolved.RemoveAt(Index);
+					bRemovedAny = true;
+				}
+			}
+		}
+		return Resolved;
+	}
+
+	TArray<FName> RegisterCatSchemas(const FCatSchemaSet& InSchemas, TArray<FName>& OutRegisteredSpeakers)
+	{
+		OutRegisteredSpeakers.Append(RegisterCatSpeakers(InSchemas.Speakers));
+		const TArray<FCatDiscreteDataSchema> Discrete = ResolveDiscreteSpeakers(InSchemas.Discrete);
+
 		TArray<FName> Registered;
 		// Families register in dependency order (a Composite can reference Discrete/Soundfield bases).
-		Registered.Append(RegisterCatSchemaFamily<FCatDiscreteDataSchema,	FMetasoundDiscreteChannelTypeFamily,	FDiscreteChannelAgnosticType>(	InSchemas.Discrete));
+		Registered.Append(RegisterCatSchemaFamily<FCatDiscreteDataSchema,	FMetasoundDiscreteChannelTypeFamily,	FDiscreteChannelAgnosticType>(	Discrete));
 		Registered.Append(RegisterCatSchemaFamily<FCatSoundfieldDataSchema,	FMetasoundSoundfieldChannelTypeFamily,	FSoundfieldChannelAgnosticType>(InSchemas.Soundfield));
 		Registered.Append(RegisterCatSchemaFamily<FCatCompositeDataSchema,	FMetasoundCompositeChannelTypeFamily,	FCompositeChannelAgnosticType>(	InSchemas.Composite));
 		return Registered;
@@ -1053,7 +1171,26 @@ namespace Metasound
 		OutComposite	= DeserializeSchemasFromJson<FCatCompositeDataSchema,	FMetasoundCompositeChannelTypeFamily>(	SchemaPath / TEXT("Composite"));
 	}
 
-	TArray<FName> LoadChannelAgnosticDataSchemas(const FString& InContentPath)
+	TArray<FCatSpeakerSchema> DeserializeCatSpeakersFromJson(const FString& InContentPath)
+	{
+		const FString File = InContentPath / TEXT("Schemas") / TEXT("ChannelAgnostic") / TEXT("Speakers.json");
+		FCatSpeakerList List;
+		TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*File));
+		// Cooked targets that do not stage loose schema JSON land here too; formats that need the list report it when they resolve.
+		UE_CLOGF(!Reader, LogMetaSound, Display, "No CAT speaker list at [%ls].", *File);
+		if (Reader)
+		{
+			TJsonStructDeserializerBackend<DefaultCharType> Backend(*Reader);
+			if (!FStructDeserializer::Deserialize(List, Backend))
+			{
+				UE_LOGF(LogMetaSound, Error, "Failed to load the CAT speaker list. File=%ls, LastError=%ls", *File, *Backend.GetLastErrorMessage());
+				return {};
+			}
+		}
+		return MoveTemp(List.Speakers);
+	}
+
+	static TArray<FName> LoadChannelAgnosticDataSchemasFromJson(const FString& InContentPath, TArray<FName>& OutRegisteredSpeakers)
 	{
 		// Legacy loose-JSON source: deserialize each family, then funnel through the source-agnostic
 		// RegisterCatSchemas keystone (the same path the cooked-asset and test sources use).
@@ -1061,12 +1198,20 @@ namespace Metasound
 		TArray<FCatSoundfieldDataSchema>	Soundfield;
 		TArray<FCatCompositeDataSchema>		Composite;
 		DeserializeCatSchemasFromJson(InContentPath, Discrete, Soundfield, Composite);
+		const TArray<FCatSpeakerSchema> Speakers = DeserializeCatSpeakersFromJson(InContentPath);
 
-		const FCatSchemaSet SchemaSet{ Discrete, Soundfield, Composite };
-		TArray<FName> LoadedSchemas = RegisterCatSchemas(SchemaSet);
-		UE_LOGF(LogMetaSound, Display, "LoadChannelAgosticDataSchemas: Loaded %d schemas from [%ls]", LoadedSchemas.Num(), *InContentPath);
+		const FCatSchemaSet SchemaSet{ Discrete, Soundfield, Composite, Speakers };
+		TArray<FName> LoadedSchemas = RegisterCatSchemas(SchemaSet, OutRegisteredSpeakers);
+		UE_LOGF(LogMetaSound, Display, "LoadChannelAgosticDataSchemas: Loaded %d schemas and %d speakers from [%ls]", LoadedSchemas.Num(),
+			OutRegisteredSpeakers.Num(), *InContentPath);
 
 		return LoadedSchemas;
+	}
+
+	TArray<FName> LoadChannelAgnosticDataSchemas(const FString& InContentPath)
+	{
+		TArray<FName> RegisteredSpeakers;
+		return LoadChannelAgnosticDataSchemasFromJson(InContentPath, RegisteredSpeakers);
 	}
 
 	void UnloadChannelAgnosticDataSchemas(const TArray<FName>& InSchemas)
@@ -1135,6 +1280,8 @@ namespace Metasound
 				// A load that ran before the provider existed and found nothing mustn't lock the provider out.
 				if (Provider && bLoaded && LoadedNames.IsEmpty())
 				{
+					UnregisterCatSpeakers(LoadedSpeakers);
+					LoadedSpeakers.Reset();
 					bLoaded = false;
 				}
 			}
@@ -1165,16 +1312,17 @@ namespace Metasound
 					TArray<FCatDiscreteDataSchema>		ProvidedDiscrete;
 					TArray<FCatSoundfieldDataSchema>	ProvidedSoundfield;
 					TArray<FCatCompositeDataSchema>		ProvidedComposite;
-					if (Provider(ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite))
+					TArray<FCatSpeakerSchema>			ProvidedSpeakers;
+					if (Provider(ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite, ProvidedSpeakers))
 					{
-						const FCatSchemaSet ProvidedSchemas{ ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite };
-						LoadedNames = RegisterCatSchemas(ProvidedSchemas);
+						const FCatSchemaSet ProvidedSchemas{ ProvidedDiscrete, ProvidedSoundfield, ProvidedComposite, ProvidedSpeakers };
+						LoadedNames = RegisterCatSchemas(ProvidedSchemas, LoadedSpeakers);
 						UE_LOGF(LogMetaSound, Display, "EnsureChannelAgnosticDataSchemasLoaded: Loaded %d schemas from provider.", LoadedNames.Num());
 					}
 				}
 				else
 				{
-					LoadedNames = LoadChannelAgnosticDataSchemas(GetSchemaContentPath());
+					LoadedNames = LoadChannelAgnosticDataSchemasFromJson(GetSchemaContentPath(), LoadedSpeakers);
 				}
 			}
 
@@ -1183,7 +1331,9 @@ namespace Metasound
 				if (bLoaded)
 				{
 					UnloadChannelAgnosticDataSchemas(LoadedNames);
+					UnregisterCatSpeakers(LoadedSpeakers);
 					LoadedNames.Reset();
+					LoadedSpeakers.Reset();
 					bLoaded = false;
 				}
 			}
@@ -1191,6 +1341,7 @@ namespace Metasound
 		private:
 			bool bLoaded = false;
 			TArray<FName> LoadedNames;
+			TArray<FName> LoadedSpeakers;
 			FCatSchemaProvider Provider;
 		};
 	}

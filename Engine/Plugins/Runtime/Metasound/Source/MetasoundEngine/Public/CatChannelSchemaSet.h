@@ -30,6 +30,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "CAT", meta = (ExcludeBaseStruct))
 	TArray<TInstancedStruct<FCatDataTypeSchema>> Schemas;
 
+	// The speaker list. Formats may only name these, and take their default directions and display names from them.
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	TArray<FCatSpeakerSchema> Speakers;
+
 	// Bucket the polymorphic Schemas into the per-family runtime arrays that back an FCatSchemaSet for
 	// Metasound::RegisterCatSchemas. FamilyType is (re)derived from the concrete struct type so it
 	// cannot drift from the family. The output arrays own the data for the FCatSchemaSet views.

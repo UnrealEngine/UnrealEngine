@@ -239,7 +239,7 @@ TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions(
 	TArray<TSharedRef<const Audio::FChannelTypeFamily>> AllFormats = Audio::GetChannelRegistry().GetAllChannelFormats();
 	TArray<FPropertyTextFName> FormatsOptions;
 	Algo::Transform(AllFormats, FormatsOptions, [](const TSharedRef<const Audio::FChannelTypeFamily>& i) -> FPropertyTextFName
-		{ return {.ValueString = i->GetName(), .DisplayName = FText::FromString(i->GetFriendlyName()) }; });
+		{ return {.ValueString = i->GetName(), .DisplayName = i->GetFriendlyName() }; });
 	return FormatsOptions;
 }
 
@@ -252,7 +252,7 @@ TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_
 		FormatsOptions,
 		[](const TSharedRef<const Audio::FChannelTypeFamily>& i) -> bool { return !i->IsAbstract(); },
 		[](const TSharedRef<const Audio::FChannelTypeFamily>& i) -> FPropertyTextFName
-		{ return {.ValueString = i->GetName(), .DisplayName = FText::FromString(i->GetFriendlyName()) }; });
+		{ return {.ValueString = i->GetName(), .DisplayName = i->GetFriendlyName() }; });
 	return FormatsOptions;
 }
 
@@ -283,7 +283,7 @@ TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		if (Checker.bIsDiscrete)
 		{
-			FormatsOptions.Add({.ValueString = Format->GetName(), .DisplayName = FText::FromString(Format->GetFriendlyName())});
+			FormatsOptions.Add({.ValueString = Format->GetName(), .DisplayName = Format->GetFriendlyName()});
 		}
 	}
 	return FormatsOptions;
@@ -301,7 +301,7 @@ TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_
 		if (const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> Format =
 			Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(NumCh))
 		{
-			FormatsOptions.Add({.ValueString = Format->GetName(), .DisplayName = FText::FromString(Format->GetFriendlyName())});
+			FormatsOptions.Add({.ValueString = Format->GetName(), .DisplayName = Format->GetFriendlyName()});
 		}
 	}
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS

@@ -10,6 +10,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "MetasoundChannelAgnosticType.h"
 
 #include "MetasoundCatWaveCollectionPlayerNode.generated.h"
 
@@ -58,7 +59,7 @@ struct FMetasoundCatWaveCollectionPlayerNodeConfiguration : public FMetaSoundFro
 	UPROPERTY(EditAnywhere, Category = General,
 		meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_AudioMixerOnly",
 			EditCondition = "Format == EMetasoundChannelAgnosticNodeFormatChooser::Custom", EditConditionHides))
-	FName CustomFormat = "Cat:Stereo2Dot0";
+	FName CustomFormat = Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName();
 
 	UPROPERTY(EditAnywhere, Category = General)
 	ECatWaveCollectionPlayerPlaybackType PlaybackType = ECatWaveCollectionPlayerPlaybackType::Index;

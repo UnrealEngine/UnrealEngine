@@ -5,6 +5,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "Templates/SharedPointer.h"
 #include "MetasoundCatCastingNode.h"
+#include "MetasoundChannelAgnosticType.h"
 
 #include "MetasoundCatBreakNode.generated.h"
 
@@ -16,7 +17,7 @@ struct FMetaSoundCatBreakNodeConfiguration : public FMetaSoundFrontendNodeConfig
 	FMetaSoundCatBreakNodeConfiguration() = default;
 
 	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_NoAbstract"))
-	FName Format = TEXT("Cat:Stereo2Dot0");
+	FName Format = Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName();
 
 	UPROPERTY(EditAnywhere, Category = General)
 	EMetasoundCatCastingMethod TranscodeMethod = EMetasoundCatCastingMethod::ChannelDrop;

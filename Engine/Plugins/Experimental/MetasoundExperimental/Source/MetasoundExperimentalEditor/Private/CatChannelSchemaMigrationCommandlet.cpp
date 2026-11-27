@@ -40,6 +40,14 @@ namespace CatChannelSchemaMigrationPrivate
 #endif
 	}
 
+	// Speaker display names get their own key space, so a speaker and a format can share a name.
+	static FCatSpeakerSchema ToSpeakerEntry(const FCatSpeakerSchema& In)
+	{
+		FCatSpeakerSchema Speaker = In;
+		Speaker.DisplayName = MakeKeyedFriendlyName(*FString::Printf(TEXT("Speaker.%s"), *In.ID.ToString()), In.DisplayName.ToString());
+		return Speaker;
+	}
+
 	// Box a JSON-parsed schema for the asset, re-keying its FriendlyName so the asset loc gather emits a
 	// stable manifest entry. The concrete struct type is preserved in the TInstancedStruct, so no
 	// field-by-field copy is needed and nothing can silently drift as schema structs gain fields.
@@ -90,6 +98,7 @@ int32 UCatChannelSchemaMigrationCommandlet::Main(const FString& Params)
 	TArray<FCatSoundfieldDataSchema>	Soundfield;
 	TArray<FCatCompositeDataSchema>		Composite;
 	Metasound::DeserializeCatSchemasFromJson(ContentPath, Discrete, Soundfield, Composite);
+	const TArray<FCatSpeakerSchema> Speakers = Metasound::DeserializeCatSpeakersFromJson(ContentPath);
 
 	const int32 TotalRead = Discrete.Num() + Soundfield.Num() + Composite.Num();
 	if (TotalRead == 0)
@@ -97,8 +106,13 @@ int32 UCatChannelSchemaMigrationCommandlet::Main(const FString& Params)
 		UE_LOGF(LogCatSchemaMigration, Error, "No CAT schema .json found under [%ls]. Nothing to migrate.", *ContentPath);
 		return 1;
 	}
-	UE_LOGF(LogCatSchemaMigration, Display, "Read %d CAT schemas (%d discrete, %d soundfield, %d composite) from [%ls].",
-		TotalRead, Discrete.Num(), Soundfield.Num(), Composite.Num(), *ContentPath);
+	UE_LOGF(LogCatSchemaMigration, Display, "Read %d CAT schemas (%d discrete, %d soundfield, %d composite) and %d speakers from [%ls].",
+		TotalRead, Discrete.Num(), Soundfield.Num(), Composite.Num(), Speakers.Num(), *ContentPath);
+	if (Speakers.IsEmpty() && !Discrete.IsEmpty())
+	{
+		UE_LOGF(LogCatSchemaMigration, Error, "No CAT speaker list (Speakers.json) found under [%ls]; every discrete format would be rejected.", *ContentPath);
+		return 1;
+	}
 
 	// 2. Create the package + asset.
 	UPackage* Package = CreatePackage(*PackagePath);
@@ -130,6 +144,11 @@ int32 UCatChannelSchemaMigrationCommandlet::Main(const FString& Params)
 	for (const FCatCompositeDataSchema& In : Composite)
 	{
 		Asset->Schemas.Add(ToEntry(In));
+	}
+	Asset->Speakers.Reserve(Speakers.Num());
+	for (const FCatSpeakerSchema& In : Speakers)
+	{
+		Asset->Speakers.Add(ToSpeakerEntry(In));
 	}
 
 	// 4. Register + save.

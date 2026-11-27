@@ -58,9 +58,17 @@ namespace Audio
 			const FName& InFamilyTypeName,
 			const int32 InNumChannels,
 			FChannelTypeFamily* InParentType,
-			const FString& InFriendlyName,
+			const FText& InFriendlyName,
 			const bool InbIsParentsDefault,
 			const bool InbIsAbstract);
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		explicit FChannelTypeFamily(const FName& InUniqueName, const FName& InFamilyTypeName, const int32 InNumChannels, FChannelTypeFamily* InParentType,
+			const FString& InFriendlyName, const bool InbIsParentsDefault, const bool InbIsAbstract)
+			: FChannelTypeFamily(InUniqueName, InFamilyTypeName, InNumChannels, InParentType, FText::FromString(InFriendlyName), InbIsParentsDefault, InbIsAbstract)
+		{}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual ~FChannelTypeFamily() = default;
@@ -135,7 +143,7 @@ namespace Audio
 		struct FChannelName
 		{
 			FName Name;
-			FString FriendlyName;
+			FText FriendlyName;
 		};
 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
@@ -206,6 +214,14 @@ namespace Audio
 			// Takes only same-ID copies, so phantom images don't land in it (the dialogue-centre convention).
 			bool bIsReserved = false;
 
+#if WITH_EDITORONLY_DATA
+			// From the speaker list. Pins show DisplayName; the ID stays the vertex name and is never localized.
+			FText DisplayName;
+#endif // WITH_EDITORONLY_DATA
+
+			// EAudioMixerChannel / WAV mask bit. A format has a channel mask only when every speaker has one.
+			TOptional<uint8> WavChannelBit;
+
 			bool IsLFE() const { return Role == ERole::LFE; }
 
 			// Whether the panner and the ambisonic decoder may place sound here.
@@ -219,8 +235,17 @@ namespace Audio
 		}
 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FText& InFriendlyName,
+			const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract);
+
+		// Out of line: the class isn't exported, so an inline constructor in another module can't reach its vtable.
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName,
 			const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract);
+
+		// Unset unless every speaker has a WAV bit and they are in ascending WAV order.
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API TOptional<uint32> GetChannelMask() const;
 
 		UE_EXPERIMENTAL_OVERRIDE(5.8, "AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API virtual ~FDiscreteChannelTypeFamily() override;
@@ -330,9 +355,14 @@ namespace Audio
 		AUDIOCHANNELAGNOSTICCORE_API static int32 OrderToNumChannels(const int32 InOrder);
 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		explicit FSoundfieldChannelTypeFamily(const FName& InUniqueName, const int32 InOrder, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault, const bool InbIsAbstract)
+		explicit FSoundfieldChannelTypeFamily(const FName& InUniqueName, const int32 InOrder, FChannelTypeFamily* InParentType, const FText& InFriendlyName, const bool bIsParentsDefault, const bool InbIsAbstract)
 			: Super(InUniqueName, GetFamilyTypeName(), OrderToNumChannels(InOrder), InParentType, InFriendlyName, bIsParentsDefault, InbIsAbstract)
 			, Order(InOrder)
+		{}
+
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		explicit FSoundfieldChannelTypeFamily(const FName& InUniqueName, const int32 InOrder, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault, const bool InbIsAbstract)
+			: FSoundfieldChannelTypeFamily(InUniqueName, InOrder, InParentType, FText::FromString(InFriendlyName), bIsParentsDefault, InbIsAbstract)
 		{}
 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
@@ -368,8 +398,14 @@ namespace Audio
 			return Name;
 		}
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		explicit FCompositeChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault, const bool bIsAbstract)
+		explicit FCompositeChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FText& InFriendlyName, const bool bIsParentsDefault, const bool bIsAbstract)
 			: Super(InUniqueName, GetFamilyTypeName(), /* Placeholder, NumChannels=1 */ 1, InParentType, InFriendlyName, bIsParentsDefault, bIsAbstract)
+		{
+		}
+
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		explicit FCompositeChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault, const bool bIsAbstract)
+			: FCompositeChannelTypeFamily(InUniqueName, InParentType, FText::FromString(InFriendlyName), bIsParentsDefault, bIsAbstract)
 		{
 		}
 	

@@ -4,6 +4,7 @@
 
 #include "MetasoundFrontendDocument.h"
 #include "Templates/SharedPointer.h"
+#include "MetasoundChannelAgnosticType.h"
 
 #include "MetasoundCatMakeNode.generated.h"
 
@@ -15,7 +16,7 @@ struct FMetaSoundCatMakeNodeConfiguration : public FMetaSoundFrontendNodeConfigu
 	FMetaSoundCatMakeNodeConfiguration() = default;
 
 	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_NoAbstract"))
-	FName Format = TEXT("Cat:Mono1Dot0");
+	FName Format = Metasound::FDiscreteChannelAgnosticType::GetDefaultCatFormatName();
 
 	/* Get the current interface for the class based upon the node extension */
 	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const override;

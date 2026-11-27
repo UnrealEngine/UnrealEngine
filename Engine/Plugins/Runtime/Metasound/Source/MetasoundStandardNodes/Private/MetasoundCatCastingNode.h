@@ -56,7 +56,7 @@ struct FMetaSoundCatCastingNodeConfiguration : public FMetaSoundFrontendNodeConf
 	FMetaSoundCatCastingNodeConfiguration() =  default;
 
 	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_NoAbstract"))
-	FName ToType = TEXT("Cat:Mono1Dot0");
+	FName ToType = Metasound::FDiscreteChannelAgnosticType::GetDefaultCatFormatName();
 	
 	UPROPERTY(EditAnywhere, Category = General)
 	EMetasoundCatCastingMethod TranscodeMethod = EMetasoundCatCastingMethod::ChannelDrop;

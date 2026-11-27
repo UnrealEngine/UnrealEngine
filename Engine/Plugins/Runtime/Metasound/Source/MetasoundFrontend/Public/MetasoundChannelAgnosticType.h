@@ -121,6 +121,12 @@ public:
 		using Super = FChannelAgnosticType;
 			
 		UE_API static FName GetDefaultCatFormat();
+
+		// Safe before the channel registry exists, for CDO constructors and config initializers.
+		UE_API static FName GetDefaultCatFormatName();
+
+		// The default for nodes that output a bed, so one name changes them all.
+		UE_API static FName GetDefaultStereoCatFormatName();
 		
 		// Factory function for the default case.
 		UE_API static TSharedRef<FDiscreteChannelAgnosticType, ESPMode::NotThreadSafe> CreateNew(const FOperatorSettings& InSettings, const FName InDerivedType=GetDefaultCatFormat());
@@ -145,6 +151,7 @@ public:
 		using Super = FChannelAgnosticType;
 		
 		UE_API static FName GetDefaultCatFormat();
+		UE_API static FName GetDefaultCatFormatName();
 		UE_API static TSharedRef<FSoundfieldChannelAgnosticType, ESPMode::NotThreadSafe> CreateNew(const FOperatorSettings& InSettings, const FName InDerivedType=GetDefaultCatFormat());
 		
 	public:
@@ -168,6 +175,7 @@ public:
 		using Super = FChannelAgnosticType;
 		
 		UE_API static FName GetDefaultCatFormat();
+		UE_API static FName GetDefaultCatFormatName();
 		UE_API static TSharedRef<FCompositeChannelAgnosticType, ESPMode::NotThreadSafe> CreateNew(const FOperatorSettings& InSettings, const FName InDerivedType=GetDefaultCatFormat());
 	public:
 		FCompositeChannelAgnosticType(const FOperatorSettings& InSettings, const FName InDerivedType)

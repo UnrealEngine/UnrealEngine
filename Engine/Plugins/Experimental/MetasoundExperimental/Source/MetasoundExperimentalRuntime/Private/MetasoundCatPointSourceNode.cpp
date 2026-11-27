@@ -236,7 +236,7 @@ namespace Metasound
 
 		static FNodeClassMetadata GetNodeInfo()
 		{
-			static const FName DefaultFormat(TEXT("Cat:Stereo2Dot0"));
+			static const FName DefaultFormat(Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName());
 			static const FText MissingText = LOCTEXT("CatPointSourcePromptIfMissing", "Enable the MetaSoundExperimental Plugin");
 			static const FText NodeNameText = LOCTEXT("CatPointSourceNodeName", "Point Source");
 			static const FText NodeDescText = LOCTEXT("CatPointSourceNodeDescription", "Places a mono signal at a direction in any discrete or ambisonic CAT format.");
@@ -387,7 +387,7 @@ TArray<FPropertyTextFName> UMetasoundCatPointSourceOptionsHelper::GetPointSource
 		const bool bIsPlaceable = Format->Cast<FDiscreteChannelTypeFamily>() || Format->Cast<FSoundfieldChannelTypeFamily>();
 		if (bIsPlaceable && !Format->IsAbstract())
 		{
-			Options.Emplace(Format->GetName(), FText::FromString(Format->GetFriendlyName()));
+			Options.Emplace(Format->GetName(), Format->GetFriendlyName());
 		}
 	}
 	return Options;

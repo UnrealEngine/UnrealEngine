@@ -64,37 +64,27 @@ namespace Metasound::WaveCollectionPlayer
 	METASOUND_PARAM(OutputOnSequenceLooped,          "On Sequence Looped",          "Fires when the sequence wraps to the start.");
 	METASOUND_PARAM(OutputOnSequenceFinished,        "On Sequence Finished",        "Fires when the sequence finishes.");
 
-	// Not all possible formats are currently supported by this waveplayer because
-	// of the ability for the AudioMixer to support the format. When the AudioMixer
-	// supports CAT internally, then these limits can be removed. 
+	// The mixer only renders its own layout for each channel count, so that's all this player supports until the
+	// mixer supports CAT internally.
 	static bool IsSupportedCatFormat(FName InFormat)
 	{
-		static const FName SupportedFormats[] = {
-			TEXT("Cat:Mono1Dot0"),
-			TEXT("Cat:Stereo2Dot0"),
-			TEXT("Cat:Quad4Dot0"),
-			TEXT("Cat:Surround5Dot1"),
-			TEXT("Cat:Surround7Dot1"),
-		};
-		for (const FName& Name : SupportedFormats)
-		{
-			if (Name == InFormat)
-			{
-				return true;
-			}
-		}
-		return false;
+		const Audio::FChannelTypeFamily* Family = Audio::GetChannelRegistry().FindChannel(InFormat);
+		const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> MixerFormat = Family ? Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(Family->NumChannels()) : nullptr;
+		return MixerFormat.IsValid() && MixerFormat->GetName() == InFormat;
 	}
 
-	// A bit of a temporary hack for finding formats via channel counts. 
+	// A count with no registered mixer layout rounds up to the next one that has one.
 	static FName NumChannelsToCatFormat(int32 NumChannels)
 	{
-		// Channel counts round up to the next supported format that fits.
-		if (NumChannels <= 1) return TEXT("Cat:Mono1Dot0");
-		if (NumChannels <= 2) return TEXT("Cat:Stereo2Dot0");
-		if (NumChannels <= 4) return TEXT("Cat:Quad4Dot0");
-		if (NumChannels <= 6) return TEXT("Cat:Surround5Dot1");
-		return TEXT("Cat:Surround7Dot1");
+		constexpr int32 MaxMixerChannels = 8;
+		for (int32 Count = FMath::Clamp(NumChannels, 1, MaxMixerChannels); Count <= MaxMixerChannels; ++Count)
+		{
+			if (const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> Format = Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(Count))
+			{
+				return Format->GetName();
+			}
+		}
+		return Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName();
 	}
 
 	// ---------------------------------------------------------------------
@@ -109,7 +99,7 @@ namespace Metasound::WaveCollectionPlayer
 
 		int32                                      MaxVoices    = 2;
 		EMetasoundChannelAgnosticNodeFormatChooser Format       = EMetasoundChannelAgnosticNodeFormatChooser::Source;
-		FName                                      CustomFormat = "Cat:Stereo2Dot0";
+		FName                                      CustomFormat = Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName();
 		ECatWaveCollectionPlayerPlaybackType       PlaybackType = ECatWaveCollectionPlayerPlaybackType::Index;
 		ECatWaveCollectionPlayerPlaybackMode       PlaybackMode = ECatWaveCollectionPlayerPlaybackMode::Standard;
 	};
@@ -361,11 +351,11 @@ namespace Metasound::WaveCollectionPlayer
 						WaveCollectionPlayerFormatNotSupportedErrorType,
 						FText::Format(
 							METASOUND_LOCTEXT("WaveCollectionPlayer_FormatNotSupportedError",
-								"Wave Player Collection: Custom format '{0}' is not in the supported set (Mono / Stereo / Quad / 5.1 / 7.1). Falling back to Stereo."),
+								"Wave Player Collection: Custom format '{0}' isn't the audio mixer's layout for its channel count. Falling back to Stereo."),
 							FText::FromName(Config.CustomFormat)));
 				}
-				UE_LOGF(LogWaveCollectionPlayer, Verbose, "Custom format '%ls' is unsupported; using Cat:Stereo2Dot0", *Config.CustomFormat.ToString());
-				return TEXT("Cat:Stereo2Dot0");
+				UE_LOGF(LogWaveCollectionPlayer, Verbose, "Custom format '%ls' is unsupported; using %ls", *Config.CustomFormat.ToString(), *Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName().ToString());
+				return Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName();
 			}
 			UE_LOGF(LogWaveCollectionPlayer, Verbose, "Custom format '%ls'", *Config.CustomFormat.ToString());
 			return Config.CustomFormat;

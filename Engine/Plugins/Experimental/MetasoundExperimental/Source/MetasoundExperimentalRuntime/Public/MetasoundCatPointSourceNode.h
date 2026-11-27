@@ -5,6 +5,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/PropertyText.h"
+#include "MetasoundChannelAgnosticType.h"
 
 #include "MetasoundCatPointSourceNode.generated.h"
 
@@ -36,7 +37,7 @@ struct FMetaSoundCatPointSourceNodeConfiguration : public FMetaSoundFrontendNode
 
 	// Any discrete or ambisonic CAT format.
 	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions = "MetasoundCatPointSourceOptionsHelper.GetPointSourceFormatOptions"))
-	FName ToType = TEXT("Cat:Stereo2Dot0");
+	FName ToType = Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName();
 
 	UPROPERTY(EditAnywhere, Category = General)
 	ECatPointSourceMethod Method = ECatPointSourceMethod::Ambisonic;

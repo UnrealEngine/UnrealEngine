@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Math/NumericLimits.h"
 #include "Internationalization/Text.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
@@ -80,35 +81,67 @@ enum class UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") ECatS
 	LFE,
 };
 
+// One entry in the speaker list. Formats may only name speakers the list holds.
+USTRUCT()
+struct UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") FCatSpeakerSchema
+{
+	GENERATED_BODY()
+
+	// The identity and the pin name. Permanent once shipped; never localized.
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	FName ID;
+
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	FText DisplayName;
+
+	// False for a speaker with no direction, such as LFE. Every format using the speaker inherits it.
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	bool bIsSpatialized = true;
+
+	// Default direction, which a format inherits unless it gives its own.
+	UPROPERTY(EditAnywhere, Category = "CAT", meta = (EditCondition = "bIsSpatialized"))
+	float AzimuthDegrees = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "CAT", meta = (EditCondition = "bIsSpatialized"))
+	float ElevationDegrees = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	ECatSpeakerRole Role = ECatSpeakerRole::Main;
+
+	// EAudioMixerChannel index, for WAV masks and mixer output; INDEX_NONE for none. A format using a speaker without one has no mask.
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	int32 WavChannelBit = INDEX_NONE;
+};
+
+// Speakers.json in the schema folder holds one of these.
+USTRUCT()
+struct UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") FCatSpeakerList
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	TArray<FCatSpeakerSchema> Speakers;
+};
+
 USTRUCT()
 struct UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") FCatDiscreteChannel
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "CAT")
-	float ElevationDegrees = 0;			// In Degrees. +180 to -180
+	// Left at UnsetDegrees, a direction comes from the speaker list. The JSON reader has no optional fields, hence the sentinel.
+	static constexpr float UnsetDegrees = TNumericLimits<float>::Max();
 
 	UPROPERTY(EditAnywhere, Category = "CAT")
-	float AzimuthDegrees = 0;			// -180 to 180 azimuth.
+	float ElevationDegrees = UnsetDegrees;	// In Degrees. +180 to -180
 
 	UPROPERTY(EditAnywhere, Category = "CAT")
-	FName ID;							// ID of the Speaker. This could be unique ID or match the Short form of the Speaker ID.
+	float AzimuthDegrees = UnsetDegrees;	// -180 to 180 azimuth.
 
 	UPROPERTY(EditAnywhere, Category = "CAT")
-	bool bIsSpatialized = true;			// Has a direction. If this is off, azimuth+degrees do nothing.
-
-	UPROPERTY(EditAnywhere, Category = "CAT")
-	ECatSpeakerRole Role = ECatSpeakerRole::Main;	// LFE is never panned, encoded or decoded; it reaches only LFE-role speakers.
+	FName ID;							// A speaker list ID. Spatialization and role come from the list.
 
 	UPROPERTY(EditAnywhere, Category = "CAT")
 	bool bIsReserved = false;			// Left out of the panner and decoder, so it takes only same-ID copies (dialogue centre).
-};
-
-UENUM()
-enum class UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") ECatDiscreteOrderPolicy : uint32
-{
-	ChannelEnum,					// Format uses the order of the AudioMixerChannel (which is the same as WavFormatEx) 
-	Explicit,						// If explicit, use the Order[] array here to define it. 
 };
 
 USTRUCT()
@@ -116,14 +149,7 @@ struct UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") FCatDiscr
 {
 	GENERATED_BODY()
 
-	// Abstract families have no concrete channel layout, so the order/speaker fields are only meaningful
-	// (and only editable) on concrete schemas. Grey them out when bIsAbstract is set.
-	UPROPERTY(EditAnywhere, Category = "CAT", meta = (EditCondition = "!bIsAbstract"))
-	ECatDiscreteOrderPolicy OrderPolicy = ECatDiscreteOrderPolicy::ChannelEnum;
-
-	UPROPERTY(EditAnywhere, Category = "CAT", meta = (EditCondition = "!bIsAbstract"))
-	TArray<FName> Order;
-
+	// The channel order. Abstract families have no channels, so it's only editable on concrete schemas.
 	UPROPERTY(EditAnywhere, Category = "CAT", meta = (EditCondition = "!bIsAbstract"))
 	TArray<FCatDiscreteChannel> Speakers;
 };
@@ -144,6 +170,7 @@ namespace Metasound
 		TConstArrayView<FCatDiscreteDataSchema>		Discrete;
 		TConstArrayView<FCatSoundfieldDataSchema>	Soundfield;
 		TConstArrayView<FCatCompositeDataSchema>	Composite;
+		TConstArrayView<FCatSpeakerSchema>			Speakers;	// Registered before the formats that name them.
 	};
 
 	// Source-agnostic keystone of CAT registration: registers into the channel registry + MetaSound
@@ -151,8 +178,22 @@ namespace Metasound
 	// before children. Names already registered are skipped, so it composes with the load-once Ensure
 	// path and never double-registers (which would trip the DefaultChild / bitmask asserts). Returns
 	// the names actually registered.
+	// OutRegisteredSpeakers gains the speaker IDs this call added, for UnregisterCatSpeakers.
 	UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental")
-	METASOUNDFRONTEND_API TArray<FName> RegisterCatSchemas(const FCatSchemaSet& InSchemas);
+	METASOUNDFRONTEND_API TArray<FName> RegisterCatSchemas(const FCatSchemaSet& InSchemas, TArray<FName>& OutRegisteredSpeakers);
+
+	// Adds speakers to the list a plugin or project can extend before its formats load. An ID or WAV bit already listed is
+	// skipped with a log line, so the first registration wins.
+	// @return The IDs added.
+	UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental")
+	METASOUNDFRONTEND_API TArray<FName> RegisterCatSpeakers(TConstArrayView<FCatSpeakerSchema> InSpeakers);
+
+	UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental")
+	METASOUNDFRONTEND_API void UnregisterCatSpeakers(TConstArrayView<FName> InSpeakerIds);
+
+	// Valid until the next Register/UnregisterCatSpeakers call. Same threading as the channel registry: filled at startup, read after.
+	UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental")
+	METASOUNDFRONTEND_API const FCatSpeakerSchema* FindCatSpeaker(const FName InSpeakerId);
 
 	// Supplies the CAT schemas to EnsureChannelAgnosticDataSchemasLoaded(). MetasoundFrontend can't
 	// load a UDataAsset, so the Engine-aware module installs this callback. It fills the caller-owned
@@ -162,7 +203,8 @@ namespace Metasound
 	using FCatSchemaProvider = TFunction<bool(
 		TArray<FCatDiscreteDataSchema>&		/*OutDiscrete*/,
 		TArray<FCatSoundfieldDataSchema>&	/*OutSoundfield*/,
-		TArray<FCatCompositeDataSchema>&	/*OutComposite*/)>;
+		TArray<FCatCompositeDataSchema>&	/*OutComposite*/,
+		TArray<FCatSpeakerSchema>&			/*OutSpeakers*/)>;
 
 	UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental")
 	METASOUNDFRONTEND_API void SetCatSchemaProvider(FCatSchemaProvider InProvider);
@@ -176,4 +218,9 @@ namespace Metasound
 		TArray<FCatDiscreteDataSchema>& OutDiscrete,
 		TArray<FCatSoundfieldDataSchema>& OutSoundfield,
 		TArray<FCatCompositeDataSchema>& OutComposite);
+
+	// Deserializes Schemas/ChannelAgnostic/Speakers.json under InContentPath. No registration.
+	// Speakers registered by LoadChannelAgnosticDataSchemas stay listed after UnloadChannelAgnosticDataSchemas.
+	UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental")
+	METASOUNDFRONTEND_API TArray<FCatSpeakerSchema> DeserializeCatSpeakersFromJson(const FString& InContentPath);
 }

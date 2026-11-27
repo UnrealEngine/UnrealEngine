@@ -6,6 +6,7 @@
 #include "Templates/SharedPointer.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 #include "UObject/PropertyText.h"
+#include "MetasoundChannelAgnosticType.h"
 
 #include "MetasoundGranulatorNode.generated.h"
 
@@ -59,7 +60,7 @@ struct FMetaSoundGranulatorNodeConfiguration : public FMetaSoundFrontendNodeConf
 
 	// What the CAT output type is. Only azimuthal discrete channel types supported.
 	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetaSoundGranulatorNodeOptionsHelper.GetSoundFileFormatChannelOptions"))
-	FName OutputAudioTypeName = TEXT("Cat:Stereo2Dot0");
+	FName OutputAudioTypeName = Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName();
 
 	// What grain envelope to use for the granulator
 	UPROPERTY(EditAnywhere, Category = General)

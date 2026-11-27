@@ -35,13 +35,11 @@ namespace Metasound
 		}
 
 
-		FOutputDataVertex MakeOutputDataVertex(const FName InName, const FString& InFriendlyName)
+		FOutputDataVertex MakeOutputDataVertex(const FName InName, const FText& InDisplayName)
 		{
-			const FText DisplayName = METASOUND_LOCTEXT_FORMAT(
-				"DisplayName_{0}", "{0}", FText::FromName(InName));
 
 			const FText Tooltip = METASOUND_LOCTEXT_FORMAT(
-				"Tooltip_{0}", "Channel {0}", FText::FromString(InFriendlyName));
+				"Tooltip_{0}", "Channel {0}", FText::FromName(InName));
 			
 			return FOutputDataVertex
 			{
@@ -50,7 +48,7 @@ namespace Metasound
 				FDataVertexMetadata
 				{
 					.Description = Tooltip,
-					.DisplayName = DisplayName,
+					.DisplayName = InDisplayName,
 					.bIsAdvancedDisplay = false
 				},
 				EVertexAccessType::Reference
@@ -80,7 +78,7 @@ namespace Metasound
 				else
 				{
 					const FName ChannelName(TEXT("Output"), ChannelIndex);
-					OutputInterface.Add(MakeOutputDataVertex(ChannelName, FString::Printf(TEXT("Channel %d"), ChannelIndex)));	
+					OutputInterface.Add(MakeOutputDataVertex(ChannelName, FText::AsNumber(ChannelIndex)));	
 				}
 			}
 			return{
@@ -268,7 +266,7 @@ namespace Metasound
 				METASOUND_LOCTEXT("CatBreakNodeNameDescription", "A Node that Breaks CATs"),	
 				TEXT("UE"), // Author
 				PluginNodeMissingPrompt, // Prompt if missing
-				MakeClassInterface(TEXT("Cat:Stereo2Dot0")),
+				MakeClassInterface(Metasound::FDiscreteChannelAgnosticType::GetDefaultStereoCatFormatName()),
 				{}
 			};
 			EnumAddFlags(Metadata.AccessFlags, Metasound::ENodeClassAccessFlags::Experimental);

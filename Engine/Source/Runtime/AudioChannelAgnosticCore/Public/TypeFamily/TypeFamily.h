@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Internationalization/Text.h"
 #include "Templates/RetainedRef.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -14,7 +15,9 @@ namespace Audio
 		
 		FName Name;
 		const FTypeFamily* Parent = nullptr;
-		FString FriendlyName;
+#if WITH_EDITORONLY_DATA
+		FText FriendlyName;
+#endif // WITH_EDITORONLY_DATA
 		
 		template<typename Predicate> 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
@@ -31,11 +34,19 @@ namespace Audio
 		}
 	public:
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		FTypeFamily(const FName InName, const FTypeFamily* InParent, const FString& InFriendlyName)
+		FTypeFamily(const FName InName, const FTypeFamily* InParent, const FText& InFriendlyName)
 			: Name(InName)
 			, Parent(InParent)
+#if WITH_EDITORONLY_DATA
 			, FriendlyName(InFriendlyName)
+#endif // WITH_EDITORONLY_DATA
 		{}
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		FTypeFamily(const FName InName, const FTypeFamily* InParent, const FString& InFriendlyName)
+			: FTypeFamily(InName, InParent, FText::FromString(InFriendlyName))
+		{}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		
 		virtual ~FTypeFamily() = default;
 
@@ -56,7 +67,15 @@ namespace Audio
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		const FName& GetName() const { return Name; }
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		const FString& GetFriendlyName() const { return FriendlyName; }
+		// Display text is editor-only data; elsewhere the name stands in.
+		FText GetFriendlyName() const
+		{
+#if WITH_EDITORONLY_DATA
+			return FriendlyName;
+#else
+			return FText::FromName(Name);
+#endif // WITH_EDITORONLY_DATA
+		}
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		const FTypeFamily* GetParent() const { return Parent; }
 	};

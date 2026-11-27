@@ -146,20 +146,15 @@ namespace Audio
 					continue;
 				}
 
-				// Assuming we can cleanly Convert FNames to Enum 
-				if (TArray<ESpeakerShortNames> Channels; FChannelAgnosticUtils::ChannelIdToShortMixerChannels(Discrete->GetSpeakerIds(), Channels))
+				if (const TOptional<uint32> BitMask = Discrete->GetChannelMask())
 				{
-					if (const uint32 BitMask = ShortNamesToChannelMask(Channels); BitMask != 0)
-					{
-						ensure(!ChannelBitMaskToDiscreteLookupMap.Contains(BitMask));
-						ChannelBitMaskToDiscreteLookupMap.Emplace(BitMask, Discrete);
-					}
+					ensure(!ChannelBitMaskToDiscreteLookupMap.Contains(*BitMask));
+					ChannelBitMaskToDiscreteLookupMap.Emplace(*BitMask, Discrete);
 				}
 			}
 		}
 		virtual const TSharedPtr<const FDiscreteChannelTypeFamily> FindDiscreteChannelFromBitMask(const uint32 InChannelMask) const override
 		{
-			// Look up bitmask.
 			if (const TSharedRef<const FDiscreteChannelTypeFamily>* Found = ChannelBitMaskToDiscreteLookupMap.Find(InChannelMask))
 			{
 				return Found->ToSharedPtr();
@@ -182,14 +177,11 @@ namespace Audio
 			return {};
 		}
 
-		int32 OrderNum=0;
-		int32 DegreeNum=0;
-		FSphericalHarmonicCalculator::IndexToOrderAndDegree(InChannelIndex, OrderNum, DegreeNum);
 		const FName ChannelName = *FString::Printf(TEXT("ACN %d"), InChannelIndex); // *ChannelName.ToString(),	 (<-- Indexed' FName appears to fail for Node config UX, so use Sprintf'd one).ChannelName(TEXT("ACN"),InChannelIndex; 
 		return FChannelName
 		{
 			.Name = ChannelName,  
-			.FriendlyName = FString::Printf(TEXT("ACN=%d, Order=%d, Degree=%d"), InChannelIndex, Order, DegreeNum)
+			.FriendlyName = FText::FromName(ChannelName)
 		};
 	}
 	
@@ -205,7 +197,7 @@ namespace Audio
 	   const FName& InFamilyTypeName,
 	   const int32 InNumChannels,
 	   FChannelTypeFamily* InParentType,
-	   const FString& InFriendlyName,
+	   const FText& InFriendlyName,
 	   const bool InbIsParentsDefault,
 	   const bool InbIsAbstract)
 	   : Super(InUniqueName, InParentType, InFriendlyName)
@@ -241,12 +233,18 @@ namespace Audio
 		}
 	}
 
-   FDiscreteChannelTypeFamily::FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract)
+   FDiscreteChannelTypeFamily::FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FText& InFriendlyName, const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract)
 		: Super(InUniqueName, GetFamilyTypeName(), InOrder.Num(), InParentType, InFriendlyName, bIsParentsDefault, bIsAbstract)
 		, Order(InOrder)
 		, Panner(MakePanner(InOrder))
 	{
 		checkf(InParentType, TEXT("Type=%s, Has a Null Parent"), *GetName().ToString());
+	}
+
+	FDiscreteChannelTypeFamily::FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName,
+		const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract)
+		: FDiscreteChannelTypeFamily(InUniqueName, InParentType, FText::FromString(InFriendlyName), InOrder, bIsParentsDefault, bIsAbstract)
+	{
 	}
 
     FDiscreteChannelTypeFamily::~FDiscreteChannelTypeFamily()
@@ -259,16 +257,37 @@ namespace Audio
 		check(InChannelIndex >= 0 && InChannelIndex < NumChannels());
 		if (Order.IsValidIndex(InChannelIndex))
 		{
-			const FName SpeakerId = Order[InChannelIndex].ID;
+			const FSpeaker& Speaker = Order[InChannelIndex];
 			return
 			{ // Optional.
 					{ 
-						.Name = SpeakerId,
-						.FriendlyName = SpeakerId.ToString() 
+						.Name = Speaker.ID,
+#if WITH_EDITORONLY_DATA
+						.FriendlyName = Speaker.DisplayName.IsEmpty() ? FText::FromName(Speaker.ID) : Speaker.DisplayName
+#else
+						.FriendlyName = FText::FromName(Speaker.ID)
+#endif // WITH_EDITORONLY_DATA
 					}
 			};
 		}
 		return {};
+	}
+
+	TOptional<uint32> FDiscreteChannelTypeFamily::GetChannelMask() const
+	{
+		// A mask only describes channels in WAV order, so out-of-order or repeated bits get none.
+		uint32 Mask = 0;
+		int32 PreviousBit = INDEX_NONE;
+		for (const FSpeaker& Speaker : Order)
+		{
+			if (!Speaker.WavChannelBit.IsSet() || *Speaker.WavChannelBit >= EAudioMixerChannel::Unknown || *Speaker.WavChannelBit <= PreviousBit)
+			{
+				return {};
+			}
+			PreviousBit = *Speaker.WavChannelBit;
+			Mask |= 1u << PreviousBit;
+		}
+		return Mask != 0 ? TOptional<uint32>(Mask) : TOptional<uint32>();
 	}
 
 	TUniquePtr<IDiscretePanner> FDiscreteChannelTypeFamily::MakePanner(const TArray<FSpeaker>& InOrder)

@@ -513,10 +513,7 @@ UMetaSoundSource::UMetaSoundSource(const FObjectInitializer& ObjectInitializer)
 	bRequiresStopFade = true;
 	NumChannels = 1;
 
-	// Note: Can't call FDiscreteChannelAgnosticType::GetDefaultCatFormat() here as the CDO
-	// constructor runs during module load before the channel registry is initialized.
-	static const FName DefaultDiscreteFormat(TEXT("Cat:Mono1Dot0"));
-	ChannelAgnosticCustomFormat = DefaultDiscreteFormat;
+	ChannelAgnosticCustomFormat = Metasound::FDiscreteChannelAgnosticType::GetDefaultCatFormatName();
 }
 
 const UClass& UMetaSoundSource::GetBaseMetaSoundUClass() const
