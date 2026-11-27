@@ -54,4 +54,20 @@ void PGO_WriteFile()
 	// profiling data twice if another file is written out.
 	PGO_ResetCounters();
 }
+
+// The NDK r27c arm64 prebuilt profile runtime is built without atomics, so its value profiler allocates and links
+// value-profile nodes through the non-atomic lprofPtrFetchAdd/lprofBoolCmpXchg. Racing threads can then take
+// the same node and link it to itself, and __llvm_profile_instrument_target spins forever on that self-loop.
+// UBT links Android PGO profile builds with --wrap for both symbols (see AndroidToolChain.cs), so the
+// runtime's calls resolve to these atomic versions (same signatures and semantics as compiler-rt's).
+extern "C" UE_NO_PROFILE_ATTRIBUTE uint32 __wrap_lprofBoolCmpXchg(void** Ptr, void* OldV, void* NewV)
+{
+	return FPlatformAtomics::InterlockedCompareExchangePointer(Ptr, NewV, OldV) == OldV ? 1 : 0;
+}
+
+extern "C" UE_NO_PROFILE_ATTRIBUTE void* __wrap_lprofPtrFetchAdd(void** Mem, long ByteIncr)
+{
+	// Adds ByteIncr bytes (not pointer-scaled) and returns the previous pointer.
+	return (void*)FPlatformAtomics::InterlockedAdd((volatile int64*)Mem, (int64)ByteIncr);
+}
 #endif //PLATFORM_COMPILER_OPTIMIZATION_PG_PROFILING

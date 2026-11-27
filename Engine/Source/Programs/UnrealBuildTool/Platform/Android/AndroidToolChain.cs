@@ -780,6 +780,15 @@ namespace UnrealBuildTool
 			// Enable support for non-4k virtual page sizes
 			result += " -z max-page-size=16384";
 
+			if (linkEnvironment.PGOProfile && NDKVersionInt >= 270300)
+			{
+				// The NDK arm64 prebuilt profile runtime is built without atomics (verified r27c-r30), so its value profiler uses
+				// non-atomic lprofPtrFetchAdd/lprofBoolCmpXchg and can self-loop (hang) under thread contention.
+				// Route them to the atomic replacements in AndroidPlatformPGO.cpp.
+				// Fixed upstream by https://github.com/llvm/llvm-project/pull/224681; add an upper bound once an NDK ships with it.
+				result += " -Wl,--wrap=lprofPtrFetchAdd -Wl,--wrap=lprofBoolCmpXchg";
+			}
+
 			{
 				List<string> globalArguments = [];
 				GetLinkArguments_Global(linkEnvironment, globalArguments);
