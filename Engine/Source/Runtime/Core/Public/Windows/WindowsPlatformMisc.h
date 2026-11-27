@@ -362,7 +362,7 @@ struct FWindowsPlatformMisc
 
 	/**
 	 * Stops network connection monitoring and releases NLM COM resources.
-	 * Called via FCoreDelegates::OnEnginePreExit.
+	 * Called via FCoreDelegates::OnPreExit.
 	 */
 	static CORE_API void StopNetworkConnectionMonitoring();
 

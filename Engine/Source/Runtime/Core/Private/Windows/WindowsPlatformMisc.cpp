@@ -1199,7 +1199,7 @@ private:
 
 void FWindowsPlatformMisc::PlatformTearDown()
 {
-	// StopNetworkConnectionMonitoring is now called via FCoreDelegates::OnEnginePreExit as this function is called too late in the exit sequence
+	// StopNetworkConnectionMonitoring is now called via FCoreDelegates::OnPreExit as this function is called too late in the exit sequence
 	FPlatformProcess::CeaseBeingFirstInstance();
 	GConsoleOutputCodePageRestorer.RestoreConsoleOutputCodePage();
 }
@@ -4861,7 +4861,7 @@ static INetworkListManager* GNetworkListManager = nullptr;
 static CO_MTA_USAGE_COOKIE GNetworkMonitoringMTACookie = nullptr;
 
 // Transient thread that creates + subscribes NLM off the boot thread. Joined and deleted in StopNetworkConnectionMonitoring.
-// Deliberately a raw pointer because many callers of PlatformInit never broadcast OnEnginePreExit. This must have no static destructor.
+// Deliberately a raw pointer because some callers of PlatformInit never broadcast OnPreExit. This must have no static destructor.
 static FThread* GNetworkMonitoringSetupThread = nullptr;
 
 // Cached network connection type. Written only on the game thread (via ApplyNetworkConnectionType);
@@ -5223,9 +5223,12 @@ void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
 		SetupNetworkConnectionMonitoring();
 	}
 
-	// Register cleanup on OnEnginePreExit - this fires before OnPreExit and OnExit.
-	// We must clean it up earlier than PlatformTearDown because its callbacks can crash at that point
-	FCoreDelegates::OnEnginePreExit.AddStatic(StopNetworkConnectionMonitoring);
+	/**
+	 * Clean up on OnPreExit. PlatformTearDown is too late because the callbacks can crash there.
+	 * OnPreExit is used instead of OnEnginePreExit because programs broadcast it too, so the setup thread is joined
+	 * before main returns.
+	 */
+	FCoreDelegates::OnPreExit.AddStatic(StopNetworkConnectionMonitoring);
 }
 
 void FWindowsPlatformMisc::StopNetworkConnectionMonitoring()
