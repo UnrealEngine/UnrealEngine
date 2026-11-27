@@ -15,6 +15,8 @@
 #include "MassEngineTypes.h"
 #include "MassEntitySettings.h"
 #include "MassEntitySubsystem.h"
+#include "MassSignalSubsystem.h"
+#include "Mesh/MassRenderStateTeardown.h"
 #include "Misc/CoreDelegates.h"
 #include "ObjectTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -32,6 +34,14 @@ void UMassEndOfFrameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	Collection.InitializeDependency<UMassEntitySubsystem>();
+	const UWorld* World = GetWorld();
+	if (World != nullptr && DoesCoreWaitForRequest(World->WorldType))
+	{
+		// A core created on request comes from one activation, so the rest of it is created as a dependency.
+		// The stage processors look the signal subsystem up when the stages are built, and nothing else brings the teardown subsystem.
+		Collection.InitializeDependency<UMassSignalSubsystem>();
+		Collection.InitializeDependency<UMassRenderStateTeardownSubsystem>();
+	}
 	BindDelegates();
 }
 

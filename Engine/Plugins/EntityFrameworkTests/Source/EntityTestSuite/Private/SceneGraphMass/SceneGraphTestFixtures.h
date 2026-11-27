@@ -24,6 +24,7 @@
 #include "Mass/Processor.h"
 #include "MassCommonFragments.h"
 #include "MassEntitySubsystem.h"
+#include "MassSubsystemBase.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
 #include "SimulationEntity.h"
@@ -194,6 +195,17 @@ struct FSceneGraphGameWorldFixture
 		{
 			Test.AddError(TEXT("Failed to create the test world"));
 			return false;
+		}
+		if (UMassSubsystemBase::DoesCoreWaitForRequest(WorldType))
+		{
+			// A world of this type creates its Mass core for its first content.
+			// The tests on this fixture read the entity manager before they add any.
+			// SceneGraphMassOnDemandCoreTest.cpp covers the creation by the first content.
+			if (!UE::SceneGraphAPI::Mass::RequestMassCore(WorldWrapper.GetTestWorld()))
+			{
+				Test.AddError(TEXT("Failed to create the Mass core of the test world"));
+				return false;
+			}
 		}
 		// The engine's begin-frame step, which commits the nodes the world's subsystems registered (the Mass end-of-frame pass among them).
 		// No engine frame passes inside an automation step, so the fixture runs it itself.

@@ -21,7 +21,9 @@
 #include "EntityTypedElementSupport.h"
 #include "EntityStats.h"
 #include "EntityVerseEngineSubsystem.h"
+#include "EntityWorldHelpers.h"
 #include "IVersePredictsModule.h"
+#include "MassSubsystemBase.h"
 #include "Misc/Paths.h"
 #include "ObjectTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -3148,6 +3150,19 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities, T
 #endif
 		}
 	}
+
+#if WITH_EDITOR
+	// An editor preview world creates its Mass core for the first entities added to its scene, before they pick their presentation.
+	// Every other add stops at UMassSubsystemBase::IsCoreAwaitingRequest: on the world's type, or on the recorded request of a preview world.
+	if (bShouldNotifyInitialize)
+	{
+		UWorld* EntityWorld = UE::EntityWorldHelpers::GetWorldFromEntity(this);
+		if (UMassSubsystemBase::IsCoreAwaitingRequest(EntityWorld) && UE::SceneGraphAPI::Mass::IsMassEnabled())
+		{
+			UE::SceneGraphAPI::Mass::RequestMassCore(EntityWorld);
+		}
+	}
+#endif // WITH_EDITOR
 
 	if (bShouldNotifyInitialize)
 	{

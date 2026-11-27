@@ -45,13 +45,7 @@ struct FSceneGraphWorldWithoutMassFixture : public FSceneGraphGameWorldFixture
 {
 	bool Initialize(FAutomationTestBase& Test)
 	{
-		bool bCreated = false;
-		{
-			// The switch is read when the world creates its subsystems, so it only needs to cover the creation.
-			FScopedBoolCVar DisableMassSubsystems{TEXT("mass.RuntimeSubsystemsEnabled"), false};
-			bCreated = WorldWrapper.CreateTestWorld(EWorldType::EditorPreview);
-		}
-		if (!bCreated)
+		if (!WorldWrapper.CreateTestWorld(EWorldType::EditorPreview))
 		{
 			Test.AddError(TEXT("Failed to create the test world"));
 			return false;
@@ -59,6 +53,10 @@ struct FSceneGraphWorldWithoutMassFixture : public FSceneGraphGameWorldFixture
 		RootEntity = ResolveRootSimulationEntity(Test, WorldWrapper.GetTestWorld());
 		return RootEntity != nullptr;
 	}
+
+	// The switch is read when the world creates its subsystems, and again when the first scene entry requests the world's Mass core.
+	// So it stays off while the tests use the fixture's world.
+	FScopedBoolCVar DisableMassSubsystems{TEXT("mass.RuntimeSubsystemsEnabled"), false};
 };
 
 /**
@@ -96,7 +94,6 @@ bool FSceneGraphMassWorldWithoutMassMeshKeepsStaticImplementationTest::RunTest(c
 
 	UWorld* World = Fixture.WorldWrapper.GetTestWorld();
 	UTEST_NULL(TEXT("The world has no Mass entity subsystem"), World->GetSubsystem<UMassEntitySubsystem>());
-	UTEST_FALSE(TEXT("The world does not host Mass entities"), UE::SceneGraphMass::DoesWorldHostMassEntities(Fixture.RootEntity));
 
 	verse::entity* Child = nullptr;
 	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
@@ -104,6 +101,7 @@ bool FSceneGraphMassWorldWithoutMassMeshKeepsStaticImplementationTest::RunTest(c
 	{
 		return false;
 	}
+	UTEST_FALSE(TEXT("The world does not host Mass entities"), UE::SceneGraphMass::DoesWorldHostMassEntities(Child));
 	UTEST_TRUE(TEXT("Adding the mesh entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
 
 	UTEST_NOT_NULL(TEXT("The mesh takes the static mesh implementation"), MeshComponent->GetImplementationAs<FMeshEntityComponentImpl>());
@@ -153,14 +151,15 @@ bool FSceneGraphMassGameWorldMeshTakesMassImplementationTest::RunTest(const FStr
 		return false;
 	}
 
-	UTEST_TRUE(TEXT("The game world hosts Mass entities"), UE::SceneGraphMass::DoesWorldHostMassEntities(Fixture.RootEntity));
-
 	verse::entity* Child = nullptr;
 	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
 	if (!MeshComponent)
 	{
 		return false;
 	}
+	UTEST_TRUE(TEXT("The game world hosts Mass entities"), UE::SceneGraphMass::DoesWorldHostMassEntities(Child));
+	UTEST_FALSE(TEXT("A root entity gets no Mass entity, so it is answered no"), UE::SceneGraphMass::DoesWorldHostMassEntities(Fixture.RootEntity));
+	UTEST_FALSE(TEXT("A root entity is answered no for the Mass simulation as well"), UE::SceneGraphMass::DoesWorldHostMassSimulation(Fixture.RootEntity));
 	UTEST_TRUE(TEXT("Adding the mesh entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
 
 	// The other side of the observable the preview tests rely on: the Mass implementation is not a FMeshEntityComponentImpl.
@@ -188,7 +187,6 @@ bool FSceneGraphMassGamePreviewWorldMeshKeepsStaticImplementationTest::RunTest(c
 
 	UWorld* World = Fixture.WorldWrapper.GetTestWorld();
 	UTEST_NULL(TEXT("The game preview world has no Mass entity subsystem"), World->GetSubsystem<UMassEntitySubsystem>());
-	UTEST_FALSE(TEXT("The game preview world does not host Mass entities"), UE::SceneGraphMass::DoesWorldHostMassEntities(Fixture.RootEntity));
 
 	verse::entity* Child = nullptr;
 	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
@@ -196,6 +194,7 @@ bool FSceneGraphMassGamePreviewWorldMeshKeepsStaticImplementationTest::RunTest(c
 	{
 		return false;
 	}
+	UTEST_FALSE(TEXT("The game preview world does not host Mass entities"), UE::SceneGraphMass::DoesWorldHostMassEntities(Child));
 	UTEST_TRUE(TEXT("Adding the mesh entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
 	UTEST_NOT_NULL(TEXT("The mesh takes the static mesh implementation"), MeshComponent->GetImplementationAs<FMeshEntityComponentImpl>());
 	return TestTrue(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());

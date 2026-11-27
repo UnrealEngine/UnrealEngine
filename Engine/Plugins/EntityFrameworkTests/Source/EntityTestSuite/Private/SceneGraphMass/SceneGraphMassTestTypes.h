@@ -5,6 +5,8 @@
 #include "Mass/EntityQuery.h"
 #include "Mass/ObserverProcessor.h"
 #include "Mass/Processor.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "Templates/Function.h"
 #include "SceneGraphMassTestTypes.generated.h"
 
 namespace verse
@@ -257,4 +259,91 @@ protected:
 
 	// Initialized as Query(*this) in the constructor, since the query registers with its owning processor.
 	FMassEntityQuery Query;
+};
+
+/** Test-only fragment UEntityMassManagerPostInitializeRecordingTestProcessor observes, which nothing adds to an entity. */
+USTRUCT()
+struct FEntityMassManagerPostInitializeTestFragment : public FMassFragment
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Test-only observer reporting the moment an entity manager instantiates its registered observers, which FMassEntityManager::PostInitialize does.
+ * It registers with the observer registry, since that is the only way into that moment.
+ * It supports no world while OnInitialized is unset, so only a manager post-initialized under a test instantiates it.
+ * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes.
+ */
+UCLASS(MinimalAPI)
+class UEntityMassManagerPostInitializeRecordingTestProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+	UEntityMassManagerPostInitializeRecordingTestProcessor();
+
+public:
+	/** Called with the owner of the entity manager that is instantiating its observers, unset outside the test that sets it. */
+	inline static TFunction<void(UObject& Owner)> OnInitialized;
+
+protected:
+	virtual EProcessorExecutionFlags GetExecutionFlagsInternal(TNotNull<const UObject*> Owner) const override;
+	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override
+	{
+	}
+
+	// Initialized as Query(*this) in the constructor, since the query registers with its owning processor.
+	FMassEntityQuery Query;
+};
+
+/** Where UEntityMassCoreRequestingTestSubsystem requests its world's Mass core from. */
+enum class EEntityMassCoreRequestPoint : uint8
+{
+	/** In PostInitialize before Super. */
+	PostInitializeBeforeSuper,
+	/** In PostInitialize after Super. */
+	PostInitializeAfterSuper,
+	/** At the end of Initialize. */
+	Initialize,
+	/** In PostInitialize after Super, by adding a mesh entity under the root entity, which is how content makes the request. */
+	SceneEntryInPostInitialize,
+};
+
+/**
+ * Test-only world subsystem that requests its world's Mass core from its own Initialize or PostInitialize.
+ * Created with a world, it pins a request made while the world dispatches PostInitialize.
+ * Activated in a world that is already initialized, it pins a request made from a subsystem that is added late.
+ * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes.
+ * It is created only in editor preview worlds, either made while bCreateInNewWorlds is set or named by LateCreationWorld, which only the tests do.
+ */
+UCLASS(MinimalAPI)
+class UEntityMassCoreRequestingTestSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	/** Off outside the test that creates its world under it. */
+	inline static bool bCreateInNewWorlds = false;
+
+	/** The one initialized world an activation of the class adds the subsystem to, null outside the test that activates it. */
+	inline static const UWorld* LateCreationWorld = nullptr;
+
+	inline static EEntityMassCoreRequestPoint RequestPoint = EEntityMassCoreRequestPoint::PostInitializeBeforeSuper;
+
+	bool bHasRequested = false;
+	bool bRequestResult = false;
+
+	/** The verse::entity a scene entry request added, which its parent keeps alive. */
+	TWeakObjectPtr<UObject> AddedEntity;
+
+protected:
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void PostInitialize() override;
+
+private:
+	void RequestCore();
+	void AddMeshEntityToScene();
 };

@@ -143,6 +143,12 @@ namespace UE::MassEngine::Mesh
 #endif // WITH_EDITOR
 }
 
+bool UMassRenderStateTeardownSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	// Created with the rest of the Mass core in a world that waits for a request.
+	return UMassSubsystemBase::IsCoreCreationAllowed(Outer) && Super::ShouldCreateSubsystem(Outer);
+}
+
 bool UMassRenderStateTeardownSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	// Only the worlds that run the Mass render state processors need the sweep, which are the worlds hosting the Mass core.

@@ -29,6 +29,12 @@ static bool IsMassSimulationTickingEnabled()
 }
 } // UE::SceneGraph::Private
 
+bool USceneGraphMassSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	// Created with the rest of the Mass core in a world that waits for a request.
+	return UMassSubsystemBase::IsCoreCreationAllowed(Outer) && Super::ShouldCreateSubsystem(Outer);
+}
+
 bool USceneGraphMassSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	// Follows the Mass core, which reaches the editor preview worlds in editor builds.

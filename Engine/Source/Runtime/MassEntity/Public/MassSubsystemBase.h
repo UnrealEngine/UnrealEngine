@@ -8,6 +8,7 @@
 #include "MassSystem.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "MassCoreConcepts.h"
+#include "Misc/NotNull.h"
 
 #include <type_traits>
 
@@ -47,13 +48,55 @@ public:
 	static UE_API bool AreRuntimeMassSubsystemsAllowed(UObject* Outer);
 
 	/**
-	 * Whether worlds of the given type host the Mass core: the entity manager, the signals and the end-of-frame presentation.
+	 * Whether worlds of the given type can host the Mass core: the entity manager, the signals and the end-of-frame presentation.
 	 * Those are the default world subsystem types plus, in editor builds, the editor preview worlds.
 	 * Content presented through Mass has to render there too (an asset editor viewport, a thumbnail).
 	 * A game preview world is left out, and so is an editor preview world outside the editor.
 	 * The other Mass subsystems keep the default types.
+	 * A supported type can still wait for a request before it creates the core.
+	 * See DoesCoreWaitForRequest.
 	 */
 	static UE_API bool DoesCoreSupportWorldType(EWorldType::Type WorldType);
+
+	/**
+	 * Whether worlds of the given type create their Mass core on request instead of with the world.
+	 * Those are the editor preview worlds, in editor builds, unless Mass.OnDemandCoreInPreviewWorlds is off.
+	 */
+	static UE_API bool DoesCoreWaitForRequest(EWorldType::Type WorldType);
+
+	/**
+	 * Whether the core subsystems may be created for the given outer now.
+	 * False only for a world whose type waits and whose core no request created yet.
+	 * Both Mass subsystem base classes ask it, and any other class a request activates has to.
+	 * Game thread only for a world whose type waits.
+	 * A Mass subsystem outside the entry class's dependency chain is therefore not created in such a world, at its creation or by a request.
+	 */
+	static UE_API bool IsCoreCreationAllowed(const UObject* Outer);
+
+	/**
+	 * Whether the given world waits for a request that nothing made yet, while the Mass subsystems are allowed.
+	 * A component that picks its presentation in such a world finds no Mass core, and the pick sticks.
+	 * Game thread only for a world whose type waits.
+	 */
+	static UE_API bool IsCoreAwaitingRequest(const UWorld* World);
+
+	/**
+	 * Creates the Mass core subsystems of a world whose type waits for a request.
+	 * Game thread only, on an initialized world that is not tearing down.
+	 * The core has had its PostInitialize when the request returns, with two exceptions.
+	 * A core requested before the world's PostInitialize pass over its subsystems has ended gets it from that pass.
+	 * A core requested from the Initialize of a subsystem the world is adding gets it once that add is done, before that subsystem's own.
+	 * On the game thread, a later call for the same world costs one subsystem lookup.
+	 * The entry class's ShouldCreateSubsystem has to ask IsCoreCreationAllowed, as the two Mass subsystem base classes do.
+	 * A class that does not is created with the world, and the request reports it through an ensure.
+	 * @tparam TCoreEntrySubsystem the core world subsystem class to activate, whose InitializeDependency chain creates the rest
+	 * @return whether the world's type waits and the world hosts an instance of TCoreEntrySubsystem afterwards
+	 */
+	template<UE::CDerivedFrom<UWorldSubsystem> TCoreEntrySubsystem>
+	static bool RequestCoreForWorld(TNotNull<UWorld*> World)
+	{
+		return RequestCoreForWorld(World, TNotNull<UClass*>(TCoreEntrySubsystem::StaticClass()));
+	}
 
 	UE::Mass::Subsystems::FInitializationState GetInitializationState() const
 	{
@@ -107,6 +150,10 @@ protected:
 	 * for their Initialize, PostInitialize, Deinitialize and OnWorldBeginPlayCalled overrides
 	 */
 	UE::Mass::Subsystems::FInitializationState InitializationState;
+
+private:
+	/** The untyped body of RequestCoreForWorld, which trusts CoreEntryClass to be a world subsystem class. */
+	static UE_API bool RequestCoreForWorld(TNotNull<UWorld*> World, TNotNull<UClass*> CoreEntryClass);
 };
 
 /**

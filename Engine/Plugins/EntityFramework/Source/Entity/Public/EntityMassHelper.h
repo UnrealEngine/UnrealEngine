@@ -68,6 +68,15 @@ namespace UE::SceneGraphAPI::Mass
 	UE_API bool IsMassEnabled();
 
 	/**
+	 * Creates the Mass core subsystems of a world whose type creates them on request (UMassSubsystemBase::DoesCoreWaitForRequest).
+	 * They exist when the call returns.
+	 * The first entities added to a scene make this call, so only code that needs the core before that calls it.
+	 * Game thread only, as UMassSubsystemBase::RequestCoreForWorld.
+	 * @return whether the world's type waits and the world hosts the SceneGraph Mass subsystem afterwards, the entry of its Mass core
+	 */
+	UE_API bool RequestMassCore(TNotNull<UWorld*> World);
+
+	/**
 	 * Adds a struct instance to the composition used to create the entity when it gets added to the scene.
 	 * This is only meaningful before the Mass entity gets created.
 	 * Staging the same fragment type twice with different values raises an ensure:

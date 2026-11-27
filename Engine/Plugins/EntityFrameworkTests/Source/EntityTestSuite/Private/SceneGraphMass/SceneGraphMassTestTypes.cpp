@@ -2,13 +2,19 @@
 
 #include "SceneGraphMassTestTypes.h"
 
+#include "Assets/AssetTypes.h"
+#include "Engine/World.h"
 #include "Entity.h"
 #include "EntityCommonFragments.h"
 #include "EntityMassHelper.h"
 #include "Mass/ExecutionContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "MeshEntityComponent.h"
 #include "Physics/MassEnginePhysicsFragments.h"
+#include "SimulationEntity.h"
+#include "SimulationEntitySubsystem.h"
 #include "StructUtils/StructView.h"
+#include "TransformEntityComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneGraphMassTestTypes)
 
@@ -244,4 +250,103 @@ void UEntityMassEndOfFrameQueryTestProcessor::ConfigureQueries(const TSharedRef<
 void UEntityMassEndOfFrameQueryTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	++ExecutionCount;
+}
+
+UEntityMassManagerPostInitializeRecordingTestProcessor::UEntityMassManagerPostInitializeRecordingTestProcessor()
+	: Query(*this)
+{
+	ObservedTypes.Add(FEntityMassManagerPostInitializeTestFragment::StaticStruct());
+	ObservedOperations = EMassObservedOperationFlags::Add;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+}
+
+EProcessorExecutionFlags UEntityMassManagerPostInitializeRecordingTestProcessor::GetExecutionFlagsInternal(const TNotNull<const UObject*> Owner) const
+{
+	return OnInitialized ? Super::GetExecutionFlagsInternal(Owner) : EProcessorExecutionFlags::None;
+}
+
+void UEntityMassManagerPostInitializeRecordingTestProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Super::InitializeInternal(Owner, EntityManager);
+	if (OnInitialized)
+	{
+		OnInitialized(Owner);
+	}
+}
+
+void UEntityMassManagerPostInitializeRecordingTestProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Query.AddRequirement<FEntityMassManagerPostInitializeTestFragment>(EMassFragmentAccess::ReadOnly);
+}
+
+bool UEntityMassCoreRequestingTestSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	return (bCreateInNewWorlds || (Outer != nullptr && Outer == LateCreationWorld)) && Super::ShouldCreateSubsystem(Outer);
+}
+
+bool UEntityMassCoreRequestingTestSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::EditorPreview;
+}
+
+void UEntityMassCoreRequestingTestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	if (RequestPoint == EEntityMassCoreRequestPoint::Initialize)
+	{
+		RequestCore();
+	}
+}
+
+void UEntityMassCoreRequestingTestSubsystem::PostInitialize()
+{
+	if (RequestPoint == EEntityMassCoreRequestPoint::PostInitializeBeforeSuper)
+	{
+		RequestCore();
+	}
+	Super::PostInitialize();
+	if (RequestPoint == EEntityMassCoreRequestPoint::PostInitializeAfterSuper)
+	{
+		RequestCore();
+	}
+	else if (RequestPoint == EEntityMassCoreRequestPoint::SceneEntryInPostInitialize)
+	{
+		AddMeshEntityToScene();
+	}
+}
+
+void UEntityMassCoreRequestingTestSubsystem::AddMeshEntityToScene()
+{
+	// The simulation entity subsystem creates the root entity in its own PostInitialize, which the world may run after this one.
+	UWorld* World = GetWorld();
+	USimulationEntitySubsystem* SimulationSubsystem = World != nullptr ? World->GetSubsystem<USimulationEntitySubsystem>() : nullptr;
+	if (SimulationSubsystem == nullptr || SimulationSubsystem->GetOrCreateSimulationEntityActor() == nullptr)
+	{
+		return;
+	}
+	verse::simulation_entity* RootEntity = ASimulationEntity::GetRootSimulationEntity(World);
+	if (RootEntity == nullptr)
+	{
+		return;
+	}
+
+	verse::entity* Entity = NewObject<verse::entity>(World, NAME_None, RF_Transient);
+	Entity->GetOrCreateComponentByType<verse::transform_component>();
+	verse::mesh_component* MeshComponent = Entity->GetOrCreateComponentByType<verse::mesh_component>();
+	verse::mesh* MeshAsset = NewObject<verse::mesh>(MeshComponent, NAME_None, RF_Transient);
+	MeshAsset->SetAssetPath(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	MeshComponent->Mesh.Init(MeshAsset, MeshComponent);
+
+	bHasRequested = true;
+	bRequestResult = RootEntity->AddEntitiesNative({ Entity });
+	AddedEntity = Entity;
+}
+
+void UEntityMassCoreRequestingTestSubsystem::RequestCore()
+{
+	if (UWorld* World = GetWorld())
+	{
+		bHasRequested = true;
+		bRequestResult = UE::SceneGraphAPI::Mass::RequestMassCore(World);
+	}
 }

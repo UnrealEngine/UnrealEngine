@@ -14,6 +14,7 @@
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityView.h"
 #include "MassSignalSubsystem.h"
+#include "MassSubsystemBase.h"
 #include "Mass/TestableEnsures.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "ObjectTrace.h"
@@ -485,6 +486,11 @@ static void ApplyLiveMutation(FMassEntityManager& EntityManager, const FMassEnti
 bool IsMassEnabled()
 {
 	return UE::SceneGraph::Private::ShouldCreateMassEntity();
+}
+
+bool RequestMassCore(const TNotNull<UWorld*> World)
+{
+	return UMassSubsystemBase::RequestCoreForWorld<USceneGraphMassSubsystem>(World);
 }
 
 // Returns the entity's Mass state, creating it on demand. Returns nullptr when Mass is disabled, in
@@ -2025,7 +2031,8 @@ static void EnsureMassEntityCreatedInternal(TNotNull<verse::entity*> Entity, con
 		return;
 	}
 
-	// Not adding root entity to Mass for now as they are not required and might allocate pages in Mass even if there are no children.
+	// Not adding root entity to Mass as they are not required and might allocate pages in Mass even if there are no children.
+	// UE::SceneGraphMass::DoesWorldHostMassEntities and DoesWorldHostMassSimulation answer no for a root entity because of this skip.
 	if (Entity->IsRootEntity())
 	{
 		return;
