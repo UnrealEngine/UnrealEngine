@@ -37,11 +37,17 @@ public:
 		Toolset->CompleteDiscovery(true);
 	}
 
-	UToolCallAsyncResultAutomationTestRun* SetPendingTestRun()
+	void SetAutomationController(const IAutomationControllerManagerPtr& Controller)
+	{
+		check(Toolset);
+		Toolset->AutomationController = Controller;
+	}
+
+	UToolCallAsyncResultAutomationTestRun* SetPendingTestRun(const TArray<FString>& TestNames = { TEXT("Initial.Test") })
 	{
 		check(Toolset);
 		UToolCallAsyncResultAutomationTestRun* Result = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		Toolset->SetPendingRunResult(Result, { TEXT("Initial.Test") });
+		Toolset->SetPendingRunResult(Result, TestNames);
 		return Result;
 	}
 

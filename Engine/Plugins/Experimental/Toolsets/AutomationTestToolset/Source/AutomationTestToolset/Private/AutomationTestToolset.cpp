@@ -447,13 +447,14 @@ FAutomationControllerStatus UAutomationTestToolset::GetTestStatus()
 	case EAutomationControllerModuleState::Disabled: Status.State = TEXT("Disabled"); break;
 	}
 
-	TArray<TSharedPtr<IAutomationReport>> EnabledReports = AutomationController->GetEnabledReports();
+	const bool bHasRun = !RunningTestNames.IsEmpty();
+	TArray<TSharedPtr<IAutomationReport>> Reports = bHasRun ? AutomationController->GetFilteredReports() : AutomationController->GetEnabledReports();
 	TArray<TSharedPtr<IAutomationReport>> LeafReports;
-	CollectLeafReports(EnabledReports, LeafReports);
+	CollectLeafReports(Reports, LeafReports);
 
 	for (const TSharedPtr<IAutomationReport>& Report : LeafReports)
 	{
-		if (!Report.IsValid())
+		if (!Report.IsValid() || (bHasRun && !RunningTestNames.Contains(Report->GetFullTestPath())))
 		{
 			continue;
 		}
@@ -474,7 +475,7 @@ FAutomationControllerStatus UAutomationTestToolset::GetTestStatus()
 		}
 	}
 
-	Status.NumEnabled = AutomationController->GetEnabledTestsNum();
+	Status.NumEnabled = bHasRun ? RunningTestNames.Num() : AutomationController->GetEnabledTestsNum();
 
 	return Status;
 }

@@ -213,7 +213,7 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "AutomationTestToolset")
 	AUTOMATIONTESTTOOLSET_API FAutomationTestRunResults GetTestResults();
 
-	/** Get a lightweight status snapshot of the automation controller.
+	/** Counts use the current or most recent run after the first run because the controller can retain unrelated results.
 	 * Requires DiscoverTests() to have completed. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "AutomationTestToolset")
 	AUTOMATIONTESTTOOLSET_API FAutomationControllerStatus GetTestStatus();

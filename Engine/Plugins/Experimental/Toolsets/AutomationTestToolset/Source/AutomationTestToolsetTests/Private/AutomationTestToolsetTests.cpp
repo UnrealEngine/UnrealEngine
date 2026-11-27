@@ -6,6 +6,8 @@
 #include "AutomationTestToolset.h"
 #include "AutomationTestToolsetTestBridge.h"
 #include "Editor.h"
+#include "IAutomationControllerManager.h"
+#include "IAutomationReport.h"
 #include "Misc/ScopeExit.h"
 
 TEST_CLASS(AutomationTestToolsetTest, "AIAssistant.Toolsets.AutomationTestToolset")
@@ -211,4 +213,108 @@ TEST_CLASS(AutomationTestToolsetTest, "AIAssistant.Toolsets.AutomationTestToolse
 		ASSERT_THAT(IsTrue(InFlightRun->bIsComplete));
 	}
 
+};
+
+TEST_CLASS(AutomationTestToolsetStatusTest, "AIAssistant.Toolsets.AutomationTestToolset")
+{
+	TStrongObjectPtr<UAutomationTestToolsetTestBridge> Bridge;
+	IAutomationControllerManagerPtr Controller;
+
+	BEFORE_EACH()
+	{
+		UAutomationTestToolset* EditorToolset = GEditor->GetEditorSubsystem<UAutomationTestToolset>();
+		ASSERT_THAT(IsNotNull(EditorToolset));
+		Controller = EditorToolset->GetAutomationController();
+		ASSERT_THAT(IsTrue(Controller.IsValid()));
+
+		Bridge.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		Bridge->Toolset = NewObject<UAutomationTestToolset>();
+		Bridge->SetAutomationController(Controller);
+	}
+
+	void AssertRequestedTestHasNoResults()
+	{
+		const FAutomationControllerStatus Status = Bridge->Toolset->GetTestStatus();
+		ASSERT_THAT(AreEqual(1, Status.NumEnabled));
+		ASSERT_THAT(AreEqual(0, Status.NumComplete));
+		ASSERT_THAT(AreEqual(0, Status.NumPassed));
+		ASSERT_THAT(AreEqual(0, Status.NumFailed));
+	}
+
+	TEST_METHOD(GetTestStatus_PendingRunExcludesUnrelatedReports)
+	{
+		Bridge->SetPendingTestRun();
+		AssertRequestedTestHasNoResults();
+	}
+
+	TEST_METHOD(GetTestStatus_StoppedRunKeepsRequestedTests)
+	{
+		UToolCallAsyncResultAutomationTestRun* Result = Bridge->SetPendingTestRun();
+		Result->SetError(TEXT("Tests stopped by user"));
+		Bridge->CompleteTestRun();
+		AssertRequestedTestHasNoResults();
+	}
+
+	TEST_METHOD(GetTestStatus_CompletedRunKeepsRequestedTests)
+	{
+		Bridge->SetPendingTestRun();
+		Bridge->CompleteTestRun();
+		AssertRequestedTestHasNoResults();
+	}
+
+	TEST_METHOD(GetTestStatus_ReplacementRunReplacesRequestedTests)
+	{
+		Bridge->SetPendingTestRun();
+		Bridge->CompleteTestRun();
+		Bridge->SetPendingTestRun({ TEXT("Replacement.First"), TEXT("Replacement.Second") });
+		const FAutomationControllerStatus Status = Bridge->Toolset->GetTestStatus();
+		ASSERT_THAT(AreEqual(2, Status.NumEnabled));
+		ASSERT_THAT(AreEqual(0, Status.NumComplete));
+		ASSERT_THAT(AreEqual(0, Status.NumPassed));
+		ASSERT_THAT(AreEqual(0, Status.NumFailed));
+	}
+
+	TEST_METHOD(GetTestStatus_SelectedReportMatchesDetailedResults)
+	{
+		const FAutomationTestListResult Available = Bridge->Toolset->ListTests(TEXT(""), TEXT(""), 1);
+		ASSERT_THAT(AreEqual(1, Available.Returned));
+		Bridge->SetPendingTestRun(Available.Tests);
+		const FAutomationTestRunResults Results = Bridge->Toolset->GetTestResults();
+		ASSERT_THAT(AreEqual(1, Results.Total));
+		const FAutomationControllerStatus Status = Bridge->Toolset->GetTestStatus();
+		ASSERT_THAT(AreEqual(1, Status.NumEnabled));
+		ASSERT_THAT(AreEqual(Results.Passed + Results.Failed + Results.Skipped, Status.NumComplete));
+		ASSERT_THAT(AreEqual(Results.Passed, Status.NumPassed));
+		ASSERT_THAT(AreEqual(Results.Failed, Status.NumFailed));
+	}
+
+	TEST_METHOD(GetTestStatus_BeforeFirstRunUsesControllerSelection)
+	{
+		TArray<TSharedPtr<IAutomationReport>> Reports = Controller->GetEnabledReports();
+		int32 Complete = 0;
+		int32 Passed = 0;
+		int32 Failed = 0;
+		for (int32 Index = 0; Index < Reports.Num(); ++Index)
+		{
+			const TSharedPtr<IAutomationReport> Report = Reports[Index];
+			if (!Report.IsValid())
+			{
+				continue;
+			}
+			if (Report->IsParent())
+			{
+				Reports.Append(Report->GetFilteredChildren());
+				continue;
+			}
+			const EAutomationState State = Report->GetState(0, 0);
+			Passed += State == EAutomationState::Success;
+			Failed += State == EAutomationState::Fail;
+			Complete += State == EAutomationState::Success || State == EAutomationState::Fail || State == EAutomationState::Skipped;
+		}
+		const FAutomationControllerStatus Status = Bridge->Toolset->GetTestStatus();
+		ASSERT_THAT(AreEqual(Controller->GetEnabledTestsNum(), Status.NumEnabled));
+		ASSERT_THAT(AreEqual(Complete, Status.NumComplete));
+		ASSERT_THAT(AreEqual(Passed, Status.NumPassed));
+		ASSERT_THAT(AreEqual(Failed, Status.NumFailed));
+	}
 };
