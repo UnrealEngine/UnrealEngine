@@ -145,6 +145,11 @@ static void StopWorkTest()
 		(
 			[]()
 			{
+				if (TestProgressNotificationTasks.IsEmpty())
+				{
+					return;
+				}
+
 				int32 TaskIndex = FMath::Rand() % TestProgressNotificationTasks.Num();
 				TUniquePtr<FTestProgressNotification>& TestProgressNotificationTask = TestProgressNotificationTasks[TaskIndex];
 				TestProgressNotificationTask->CancelNotification();
@@ -157,6 +162,11 @@ static void StopWorkTest()
 
 static void AddWork()
 {
+	if (TestProgressNotificationTasks.IsEmpty())
+	{
+		return;
+	}
+
 	int32 TaskIndex = FMath::Rand() % TestProgressNotificationTasks.Num();
 	TUniquePtr<FTestProgressNotification>& TestProgressNotificationTask = TestProgressNotificationTasks[TaskIndex];
 	//if (TestProgressNotificationTask)
