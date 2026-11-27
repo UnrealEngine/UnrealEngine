@@ -233,7 +233,7 @@ namespace UE::Mass
 		int32 MainThreadProcessorCount = 0;
 		int32 MainThreadCriticalProcessorCount = 0;
 
-		std::atomic<uint32> QueueChangeTracker{ 0 };
+		FChangeTracker QueueChangeTracker;
 
 		/**
 		 * Workers acquire their command buffers here and hand them back still-full via HandOverCommandBuffer;

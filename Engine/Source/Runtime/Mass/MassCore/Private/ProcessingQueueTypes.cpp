@@ -28,7 +28,11 @@ namespace UE::Mass::Tweakables
 	// aggregate-requirements force-inline path. Set true only to fall back to the legacy behavior.
 	bool bForceInlineProcessorExecution = false;
 
+	int32 WaitSpinCount = -1;
+
 	FAutoConsoleVariableRef ProcessingQueueTypesCVars[] = {
+		{TEXT("mass.ProcessingQueue.WaitSpinCount"), WaitSpinCount,
+			TEXT("Number of yields before a processing queue waiter blocks until the queue changes. -1 never blocks.")},
 		{TEXT("mass.ProcessingQueue.FullLogging"), bFullLogging, TEXT("Log Everything...")},
 		{TEXT("mass.ProcessingQueue.LockLogging"), bLockLogging, TEXT("Log All lock operations...")},
 		{TEXT("mass.ForceInlineProcessorExecution"), bForceInlineProcessorExecution,
@@ -87,6 +91,47 @@ static inline const TCHAR* MassInlineTag(bool bInline)
 
 namespace UE::Mass
 {
+	void FChangeListener::WaitForChange()
+	{
+		auto ConsumeChange = [this]
+		{
+			const uint32 CurrentValue = Tracker.Value.load(std::memory_order_acquire);
+			if (CurrentValue == InitialValue)
+			{
+				return false;
+			}
+			// caller might wait for changes again
+			InitialValue = CurrentValue;
+			return true;
+		};
+
+		{
+			// Can run inside a UE::Tasks worker (the queue runner, a processor worker, or ProcessChunks). Mark the
+			// worker as stalled so the scheduler can wake or spawn a standby worker to run the other queued Mass tasks
+			// that will advance the queue and release us. No-op when not on a task worker (e.g. the game thread).
+			LowLevelTasks::FOversubscriptionScope OversubscriptionScope(Tweakables::WaitSpinCount != 0);
+			for (int32 SpinIndex = 0; Tweakables::WaitSpinCount < 0 || SpinIndex < Tweakables::WaitSpinCount; ++SpinIndex)
+			{
+				if (ConsumeChange())
+				{
+					return;
+				}
+				FPlatformProcess::YieldThread();
+			}
+		}
+
+		// FEventCount::Wait marks itself oversubscribed while parked.
+		while (!ConsumeChange())
+		{
+			// The token must be taken before the re-check, otherwise a change landing in between is missed.
+			const UE::FEventCountToken Token = Tracker.Event.PrepareWait();
+			if (Tracker.Value.load(std::memory_order_acquire) == InitialValue)
+			{
+				Tracker.Event.Wait(Token);
+			}
+		}
+	}
+
 	// Enum -> text helpers
 	static inline const TCHAR* LexToString(UE::Mass::FQueuedProcessor::EState S)
 	{

@@ -5,6 +5,7 @@
 #include "Mass/EntityQuery.h"
 #include "Mass/ExecutionContext.h"
 #include "MassSystem.h"
+#include "Async/EventCount.h"
 #include "Async/Fundamental/Oversubscription.h"
 #include "Tasks/Task.h"
 
@@ -304,15 +305,21 @@ namespace UE::Mass
 		}
 	};
 
+	/** Change counter bumped by FChangeScope and observed by FChangeListener. */
+	struct FChangeTracker
+	{
+		std::atomic<uint32> Value{ 0 };
+		UE::FEventCount Event;
+	};
+
 	/**
-	 * Increments a change-tracking atomic variable when leaving a scope.
+	 * Bumps a change tracker when leaving a scope.
 	 * Used with FChangeListener for efficient synchronization of workers waiting for resources.
 	 */
-	template <typename T>
 	struct FChangeScope
 	{
-		explicit FChangeScope(std::atomic<T>& InTrackingValue)
-			: Tracker(InTrackingValue)
+		explicit FChangeScope(FChangeTracker& InTracker)
+			: Tracker(InTracker)
 		{
 		}
 		FChangeScope(const FChangeScope&) = delete;
@@ -321,50 +328,34 @@ namespace UE::Mass
 
 		~FChangeScope()
 		{
-			++Tracker;
+			++Tracker.Value;
+			// Always notify, even in pure-spin mode, so a waiter that parked before a runtime cvar change still wakes.
+			// Weak is enough: the seq_cst increment above already orders it.
+			Tracker.Event.NotifyWeak();
 		}
 	private:
-		std::atomic<T>& Tracker;
+		FChangeTracker& Tracker;
 	};
 
 	/**
-	 * Busy-waits for an atomic variable (incremented by FChangeScope) to change.
-	 * The spin marks itself oversubscribed so the scheduler can bring up a standby worker to make
-	 * progress on the queue - it mitigates, but does not eliminate, the busy-wait (and can't help once
-	 * the worker pool is already saturated).
+	 * Waits for a change tracker (bumped by FChangeScope) to change. Yields up to mass.ProcessingQueue.WaitSpinCount
+	 * times, then blocks. The wait marks itself oversubscribed so the scheduler can bring up a standby worker to
+	 * make progress on the queue.
 	 */
-	template <typename T>
 	struct FChangeListener
 	{
-		explicit FChangeListener(std::atomic<T>& InValueToTrack)
-			: ValueToTrack(InValueToTrack)
+		explicit FChangeListener(FChangeTracker& InTracker)
+			: Tracker(InTracker)
 			// Set the initial value at construction time to capture changes that happen between declaration and subsequent Wait calls.
-			, InitialValue(ValueToTrack.load(std::memory_order_acquire))
+			, InitialValue(Tracker.Value.load(std::memory_order_acquire))
 		{
 		}
 
-		void WaitForChange()
-		{
-			// This spin can run inside a UE::Tasks worker (the queue runner, a processor worker, or
-			// ProcessChunks). Mark the worker as stalled so the scheduler can wake or spawn a standby worker
-			// to run the other queued Mass tasks that will advance the queue and release us. No-op when not
-			// on a task worker (e.g. the game thread).
-			LowLevelTasks::FOversubscriptionScope OversubscriptionScope;
-			for (;;)
-			{
-				const T CurrentValue = ValueToTrack.load(std::memory_order_acquire);
-				if (CurrentValue != InitialValue)
-				{
-					// caller might wait for changes again
-					InitialValue = CurrentValue;
-					return;
-				}
-				FPlatformProcess::YieldThread();
-			}
-		}
+		UE_API void WaitForChange();
+
 	private:
-		std::atomic<T>& ValueToTrack;
-		T InitialValue;
+		FChangeTracker& Tracker;
+		uint32 InitialValue;
 	};
 
 	/** Single struct to specify data access for a query */

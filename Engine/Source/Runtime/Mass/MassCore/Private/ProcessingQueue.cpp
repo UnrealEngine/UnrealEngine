@@ -365,9 +365,8 @@ namespace UE::Mass
 
 	bool FProcessingQueue::ReleaseAndTryReserve(int32 IndexToRelease, int32 IndexToReserve)
 	{
-		// Releasing a contention slot can unblock another worker's TryReserve. Bump the change
-		// tracker so waiters in FChangeListener::WaitForChange see the state change immediately
-		// rather than relying on the WaitForChange timeout to retry.
+		// Releasing a contention slot can unblock another worker's TryReserve. WaitForChange has no
+		// timeout and may be parked, so a waiter only retries if the release bumps the change tracker.
 		FChangeScope ReleaseScope(QueueChangeTracker);
 		ActiveContentionTracker.Deactivate(IndexToRelease);
 		return TryReserve(IndexToReserve);
