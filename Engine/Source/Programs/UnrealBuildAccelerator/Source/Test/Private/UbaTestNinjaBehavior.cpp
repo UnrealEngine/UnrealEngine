@@ -273,6 +273,24 @@ namespace uba
 		});
 	}
 
+	UBA_TEST(NinjaBehavior, ResponseFileChanges)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			CHECK_TRUE(f.Write("first", TCV("a")) && f.Write("second", TCV("b")));
+			auto manifest = [&](const char* inputs)
+			{
+				StringBuffer<> text(TCV("rule link\n  command = cat $rspfile > $out\n  rspfile = $out.rsp\n  rspfile_content = $in_newline\nbuild output: link "));
+				return f.Write("build.ninja", text.Append(inputs).Append(TCV("\nbuild all: phony output\n")));
+			};
+			CHECK_TRUE(manifest("first second") && f.Run("") && CheckNinjaContents(f, "output", "first\nsecond"));
+			CHECK_TRUE(manifest("first") && f.Run("-n -d explain") && ToView(f.output).Contains(TCV("UTD[cmd-hash]: output")));
+			CHECK_TRUE(f.Run("") && CheckNinjaContents(f, "output", "first") && CheckNinjaNoop(f));
+			return true;
+		});
+	}
+
 	UBA_TEST(NinjaBehavior, PhonyFreshness)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)

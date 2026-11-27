@@ -152,6 +152,7 @@ namespace uba
 		, m_generatorId(StringId_Empty)
 		, m_depthId(StringId_Empty)
 		, m_inId(StringId_Empty)
+		, m_inNewlineId(StringId_Empty)
 		, m_outId(StringId_Empty)
 		, m_phonyOutputId(StringId_Empty)
 	{
@@ -185,6 +186,7 @@ namespace uba
 		m_generatorId        = m_stringPool.Intern("generator", 9);
 		m_depthId            = m_stringPool.Intern("depth", 5);
 		m_inId               = m_stringPool.Intern("in", 2);
+		m_inNewlineId        = m_stringPool.Intern("in_newline", 10);
 		m_outId              = m_stringPool.Intern("out", 3);
 		m_phonyOutputId      = m_stringPool.Intern("phony_output", 12);
 	}
@@ -1180,7 +1182,29 @@ namespace uba
 		out.push_back('\'');
 	}
 
-	void NinjaParser::ExpandCommand(const NinjaBuildEdge& edge, Vector<char>& out, Vector<char>& quotedRspfile, Vector<char>* rspfilePath)
+	// Soong response files split unquoted paths on whitespace.
+	static void AppendRspPath(Vector<char>& out, const char* path, u32 len)
+	{
+		if (strcspn(path, " \t\n'") == len)
+		{
+			out.insert(out.end(), path, path + len);
+			return;
+		}
+		out.push_back('\'');
+		for (u32 i = 0; i != len; ++i)
+		{
+			if (path[i] == '\'')
+			{
+				out.push_back('\'');
+				out.push_back('\\');
+				out.push_back('\'');
+			}
+			out.push_back(path[i]);
+		}
+		out.push_back('\'');
+	}
+
+	void NinjaParser::ExpandCommand(const NinjaBuildEdge& edge, Vector<char>& out, Vector<char>& quotedRspfile, Vector<char>& rspContent, Vector<char>* rspfilePath)
 	{
 		// Find rule
 		auto it = m_ruleMap.find(edge.ruleName);
@@ -1249,6 +1273,14 @@ namespace uba
 		CharStringView commandStr = m_stringPool.GetString(rule.command);
 		ExpandVariables(commandStr.data, commandStr.length, out,
 			&edge.variables, edge.scopeId, &specials);
+		rspContent.clear();
+		if (rule.rspfile != StringId_Empty && rule.rspfile_content != StringId_Empty)
+		{
+			EdgeSpecialVars rspVars;
+			rspVars.rspEdge = &edge;
+			auto content = m_stringPool.GetString(rule.rspfile_content);
+			ExpandVariables(content.data, content.length, rspContent, &edge.variables, edge.scopeId, &rspVars);
+		}
 	}
 
 	void NinjaParser::ExpandVariables(const char* str, u32 len, Vector<char>& out, const UnorderedMap<u32, u32>* edgeVars, u32 scopeId, const EdgeSpecialVars* specials)
@@ -1346,6 +1378,18 @@ namespace uba
 				//    old code used to stash interned $in/$out/$rspfile values.
 				if (specials)
 				{
+					if (specials->rspEdge && (varNameId == m_inId || varNameId == m_inNewlineId || varNameId == m_outId))
+					{
+						auto paths = varNameId == m_outId ? specials->rspEdge->outputs : specials->rspEdge->inputs;
+						for (u32 i = 0; i != paths.size(); ++i)
+						{
+							if (i) out.push_back(varNameId == m_inNewlineId ? '\n' : ' ');
+							auto path = m_stringPool.GetString(paths[i]);
+							AppendRspPath(out, path.data, path.length);
+						}
+						literalStart = p;
+						continue;
+					}
 					const CharStringView* hit = nullptr;
 					if      (varNameId == m_inId      && specials->in.data)      hit = &specials->in;
 					else if (varNameId == m_outId     && specials->out.data)     hit = &specials->out;

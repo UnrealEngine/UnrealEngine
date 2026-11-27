@@ -54,6 +54,14 @@ namespace uba
 		buf.resize(writePos);
 	}
 
+	static u64 GetLoggedCommandHash(StringKey key, const Vector<char>& rspfile, const Vector<char>& content)
+	{
+		if (rspfile.empty())
+			return key.a;
+		StringKey parts[] = { key, ToStringKeyRaw(content.data(), content.size()) };
+		return ToStringKeyRaw(parts, sizeof(parts)).a;
+	}
+
 	static u32 SuppressUpToDateEdges(
 		LoggerWithWriter& logger,
 		NinjaParser& parser,
@@ -383,6 +391,7 @@ namespace uba
 			[&,
 				fullCmd = Vector<char>(),
 				quotedRspfile = Vector<char>(),
+				rspContent = Vector<char>(),
 				fullT   = TString()
 			](const WorkContext&, auto& it) mutable
 			{
@@ -454,7 +463,7 @@ namespace uba
 				// Recompute the cmd hash exactly as dispatch did so it agrees with
 				// what the writer recorded.
 				fullCmd.clear();
-				parser.ExpandCommand(edge, fullCmd, quotedRspfile);
+				parser.ExpandCommand(edge, fullCmd, quotedRspfile, rspContent);
 				if (fullCmd.empty())
 					return;
 				if (noShowIncludes)
@@ -464,15 +473,16 @@ namespace uba
 				for (u32 k = 0, kn = u32(fullCmd.size()); k < kn; ++k)
 					fullT[k] = (tchar)(u8)fullCmd[k];
 
-				StringKey curCmdHash = ToStringKeyNoCheck(fullT.c_str(), u32(fullT.length()));
-				if (curCmdHash.a != logIt->second.cmdHash)
+				StringKey cmdKey = ToStringKeyNoCheck(fullT.c_str(), u32(fullT.size()));
+				u64 curCmdHash = GetLoggedCommandHash(cmdKey, quotedRspfile, rspContent);
+				if (curCmdHash != logIt->second.cmdHash)
 				{
 					++dbgReason[3];
 					if (explain || dbgReason[3] <= 3)
 					{
 						auto n = dbgFirstOutName(i);
 						logger.Logf(explainLevel, TC("UTD[cmd-hash]: %.*hs cur=%llx log=%llx"), n.length, n.data,
-							(unsigned long long)curCmdHash.a, (unsigned long long)logIt->second.cmdHash);
+							(unsigned long long)curCmdHash, (unsigned long long)logIt->second.cmdHash);
 					}
 					return;
 				}
@@ -1106,12 +1116,6 @@ namespace uba
 		Futex verboseLock;
 		std::atomic<u32> verboseCounter{0};
 
-		// Not static: a second parser would have a different StringPool.
-		u32 inIdLocal         = const_cast<StringPool&>(stringPool).Intern("in", 2);
-		u32 in_newlineIdLocal = const_cast<StringPool&>(stringPool).Intern("in_newline", 10);
-		u32 outIdLocal        = const_cast<StringPool&>(stringPool).Intern("out", 3);
-
-
 		// Pass 2: dispatch one work item per needed non-phony edge. All per-edge work
 		// runs inside the work item on WorkManager threads. Intern is Futex-protected;
 		// ExpandVariables is read-only.
@@ -1125,9 +1129,6 @@ namespace uba
 		{
 			u32          verboseTotal;
 			u32          phonyId;
-			u32          inId;
-			u32          in_newlineId;
-			u32          outId;
 			u32          baseProcessIdx;
 
 			// Read-only post-parse:
@@ -1151,7 +1152,7 @@ namespace uba
 
 		Pass2Context pass2 {
 			verboseTotal,
-			phonyId, inIdLocal, in_newlineIdLocal, outIdLocal,
+			phonyId,
 			baseProcessIdx,
 			edges, outputToEdge, edgesToBuildFlags, edgeToProcessIndex,
 			stringPool, dirCache, state,
@@ -1175,9 +1176,6 @@ namespace uba
 				fullCommand           = TString(),
 				rspFullPath           = TString(),
 				rspContent            = Vector<char>(),
-				inputsStr             = Vector<char>(),
-				inputsNewlineStr      = Vector<char>(),
-				outputsStr            = Vector<char>(),
 				rspfilePathBuffer     = Vector<char>(),
 				quotedRspfile         = Vector<char>(),
 				oldRelRspT            = TString(),
@@ -1208,16 +1206,13 @@ namespace uba
 				const auto  workingDir        = context.workingDir;
 				const u32   verboseTotal      = pass2.verboseTotal;
 				const u32   phonyId           = pass2.phonyId;
-				const u32   inId              = pass2.inId;
-				const u32   in_newlineId      = pass2.in_newlineId;
-				const u32   outId             = pass2.outId;
 				const u32   baseProcessIdx    = pass2.baseProcessIdx;
 
 				const auto& edge = edges[edgeIdx];
 
 				// fullCommandBuffer must be cleared (ExpandVariables appends).
 				fullCommandBuffer.clear();
-				parser.ExpandCommand(edge, fullCommandBuffer, quotedRspfile, context.dryRun ? nullptr : &rspfilePathBuffer);
+				parser.ExpandCommand(edge, fullCommandBuffer, quotedRspfile, rspContent, context.dryRun ? nullptr : &rspfilePathBuffer);
 
 				if (fullCommandBuffer.empty())
 				{
@@ -1226,27 +1221,7 @@ namespace uba
 				}
 
 				if (context.noShowIncludes)
-				{
-					const char* pattern = "/showIncludes";
-					u32 patternLen = 13;
-					u32 writePos = 0;
-					for (u32 readPos = 0; readPos < fullCommandBuffer.size(); )
-					{
-						if (readPos + patternLen <= fullCommandBuffer.size() &&
-							memcmp(&fullCommandBuffer[readPos], pattern, patternLen) == 0)
-						{
-							while (readPos < fullCommandBuffer.size() && fullCommandBuffer[readPos] != ' ')
-								++readPos;
-							if (readPos < fullCommandBuffer.size() && fullCommandBuffer[readPos] == ' ')
-								++readPos;
-						}
-						else
-						{
-							fullCommandBuffer[writePos++] = fullCommandBuffer[readPos++];
-						}
-					}
-					fullCommandBuffer.resize(writePos);
-				}
+					StripShowIncludesInPlace(fullCommandBuffer);
 
 				// Widen to tchar; resize keeps capacity across edges.
 				fullCommand.resize(fullCommandBuffer.size());
@@ -1288,12 +1263,8 @@ namespace uba
 				// We hand `fullCommand` to the scheduler with empty `application`;
 				// ProcessStartInfoHolder::Expand handles shell-wrap detection.
 
-				// Hash BEFORE rsp substitution. Used for:
-				//   1. rsp filename (must stay stable across runs)
-				//   2. NinjaExitPayload::cmdHash (must match what SuppressUpToDateEdges
-				//      hashes — which never runs rsp logic). Post-substitution
-				//      hashing would make every rsp-using edge look dirty.
-				StringKey cmdKey = ToStringKeyNoCheck(fullCommand.c_str(), u32(fullCommand.length()));
+				// Hash the manifest command before substituting the private response file path.
+				StringKey cmdKey = ToStringKeyNoCheck(fullCommand.c_str(), u32(fullCommand.size()));
 				tchar cmdHashHex[17];
 				for (u32 k = 0; k < 16; ++k)
 				{
@@ -1305,7 +1276,6 @@ namespace uba
 				// Clear so a previous edge's value doesn't trigger a stale rsp write
 				// (downstream gates on !rspFullPath.empty()).
 				rspFullPath.clear();
-				rspContent.clear();
 
 				if (!context.dryRun)
 				{
@@ -1315,72 +1285,6 @@ namespace uba
 						const auto& rule = parser.GetRules()[ruleIt->second];
 						if (rule.rspfile != StringId_Empty && rule.rspfile_content != StringId_Empty)
 						{
-							// rspVars layers $in / $in_newline / $out on top of
-							// edge.variables for the rspfile templates. Map copy
-							// supplies the edge bindings referenced by rspfile_content.
-							UnorderedMap<u32, u32> rspVars = edge.variables;
-
-							inputsStr.clear();
-							inputsNewlineStr.clear();
-							outputsStr.clear();
-
-							// Soong's response-file reader splits unquoted entries on whitespace.
-							auto appendEscaped = [](Vector<char>& dst, const char* data, u32 length)
-								{
-									bool needQuote = false;
-									for (u32 j = 0; j < length; ++j)
-									{
-										char c = data[j];
-										if (c == ' ' || c == '\t' || c == '\n' || c == '\'')
-										{
-											needQuote = true;
-											break;
-										}
-									}
-									if (needQuote) dst.push_back('\'');
-									for (u32 j = 0; j < length; ++j)
-									{
-										char c = data[j];
-										if (c == '\'' && needQuote)
-										{
-											// '\'' = close, backslash, literal, reopen.
-											dst.push_back('\'');
-											dst.push_back('\\');
-											dst.push_back('\'');
-											dst.push_back('\'');
-										}
-										else
-										{
-											dst.push_back(c);
-										}
-									}
-									if (needQuote) dst.push_back('\'');
-								};
-
-							for (u32 i = 0; i < edge.inputs.size(); ++i)
-							{
-								CharStringView input = stringPool.GetString(edge.inputs[i]);
-								if (i > 0) { inputsStr.push_back(' '); inputsNewlineStr.push_back('\n'); }
-								appendEscaped(inputsStr, input.data, input.length);
-								appendEscaped(inputsNewlineStr, input.data, input.length);
-							}
-							if (!inputsStr.empty())
-								rspVars[inId] = const_cast<StringPool&>(stringPool).InternThreadSafe(inputsStr.data(), u32(inputsStr.size()));
-							if (!inputsNewlineStr.empty())
-								rspVars[in_newlineId] = const_cast<StringPool&>(stringPool).InternThreadSafe(inputsNewlineStr.data(), u32(inputsNewlineStr.size()));
-
-							for (u32 i = 0; i < edge.outputs.size(); ++i)
-							{
-								if (i > 0) outputsStr.push_back(' ');
-								CharStringView output = stringPool.GetString(edge.outputs[i]);
-								appendEscaped(outputsStr, output.data, output.length);
-							}
-							if (!outputsStr.empty())
-								rspVars[outId] = const_cast<StringPool&>(stringPool).InternThreadSafe(outputsStr.data(), u32(outputsStr.size()));
-
-							CharStringView rspfileContentStr = stringPool.GetString(rule.rspfile_content);
-							parser.ExpandVariables(rspfileContentStr.data, rspfileContentStr.length, rspContent, &rspVars, edge.scopeId);
-
 							StringBuffer<> relative, fullRspPath;
 							relative.Append(rspfilePathBuffer.data(), u32(rspfilePathBuffer.size()));
 							FixPath(fullRspPath, relative, workingDir);
@@ -1782,7 +1686,7 @@ namespace uba
 
 					auto* payload = new NinjaExitPayload;
 					payload->ctx        = state.exitContext;
-					payload->cmdHash    = cmdKey.a;
+					payload->cmdHash    = GetLoggedCommandHash(cmdKey, quotedRspfile, rspContent);
 					payload->restat     = useWallClockMtime;
 					payload->primaryOut = primaryOutAbs;
 

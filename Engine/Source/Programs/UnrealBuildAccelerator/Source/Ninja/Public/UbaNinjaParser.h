@@ -77,6 +77,7 @@ namespace uba
 	struct EdgeSpecialVars
 	{
 		CharStringView in;
+		const NinjaBuildEdge* rspEdge = nullptr;
 		CharStringView out;
 		CharStringView rspfile;
 	};
@@ -140,7 +141,7 @@ namespace uba
 		const StringPool& GetStringPool() const { return m_stringPool; }
 
 		// Expands directly into `out` (no per-call allocations).
-		void ExpandCommand(const NinjaBuildEdge& edge, Vector<char>& out, Vector<char>& quotedRspfile, Vector<char>* rspfilePath = nullptr);
+		void ExpandCommand(const NinjaBuildEdge& edge, Vector<char>& out, Vector<char>& quotedRspfile, Vector<char>& rspContent, Vector<char>* rspfilePath = nullptr);
 		void ExpandVariables(const char* str, u32 len, Vector<char>& out, const UnorderedMap<u32, u32>* edgeVars = nullptr, u32 scopeId = 0, const EdgeSpecialVars* specials = nullptr);
 
 		u64 GetParseTimeMs() const { return m_parseTimeMs; }
@@ -236,6 +237,7 @@ namespace uba
 		u32 m_generatorId;
 		u32 m_depthId;
 		u32 m_inId;
+		u32 m_inNewlineId;
 		u32 m_outId;
 		u32 m_phonyOutputId; // AOSP edge variable
 
