@@ -6,25 +6,38 @@
 #include "DSP/AudioBufferLifetime.h"
 #include "Containers/AllowShrinking.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 
 DEFINE_METASOUND_DATA_TYPE(Metasound::FAudioBuffer, "Audio");
 
+LLM_DEFINE_TAG(Audio_MetaSound_Silence);
+
 namespace MetasoundAudioBufferPrivate
 {
-	// 64KB of zeros covering the largest block any graph can run, allocated on first use. Never resized, so
-	// graphs at different block sizes all read a prefix of it.
-	static TArrayView<const float> GetSilence()
+	static Audio::FAlignedFloatBuffer MakeSilence(const int32 InNumFrames)
 	{
-		static const Audio::FAlignedFloatBuffer Silence = []()
+		LLM_SCOPE_BYTAG(Audio_MetaSound_Silence);
+		Audio::FAlignedFloatBuffer Zeros;
+		Zeros.SetNumZeroed(InNumFrames);
+		return Zeros;
+	}
+
+	// Each block is made once and never resized, because render threads hold views into it. The full-size one
+	// only exists once a graph runs blocks longer than the usual ones.
+	static TArrayView<const float> GetSilence(const int32 InNumSamples)
+	{
+		constexpr int32 UsualMaxNumFramesPerBlock = 1024;
+		if (InNumSamples <= UsualMaxNumFramesPerBlock)
 		{
-			Audio::FAlignedFloatBuffer Zeros;
-			Zeros.SetNumZeroed(Metasound::FOperatorSettings::MaxNumFramesPerBlock);
-			return Zeros;
-		}();
-		return Silence;
+			static const Audio::FAlignedFloatBuffer Silence = MakeSilence(UsualMaxNumFramesPerBlock);
+			return TArrayView<const float>(Silence).Left(InNumSamples);
+		}
+
+		static const Audio::FAlignedFloatBuffer FullSilence = MakeSilence(Metasound::FOperatorSettings::MaxNumFramesPerBlock);
+		return TArrayView<const float>(FullSilence).Left(FMath::Min(InNumSamples, Metasound::FOperatorSettings::MaxNumFramesPerBlock));
 	}
 
 	static int32 GBufferLifetimeTableEnabled = 0;
@@ -153,7 +166,7 @@ namespace Metasound
 		// reads as a block of silence. Only a released row reads absent.
 		if (IsUnwrittenBuffer())
 		{
-			return MetasoundAudioBufferPrivate::GetSilence().Left(FMath::Min(NumSamples, FOperatorSettings::MaxNumFramesPerBlock));
+			return MetasoundAudioBufferPrivate::GetSilence(NumSamples);
 		}
 
 		if (Audio::FAudioBufferTable* Table = GetLiveTable())
@@ -175,7 +188,7 @@ namespace Metasound
 
 		// Graph blocks are clamped to the silence's length. Only a hand-sized buffer can be longer.
 		ensureMsgf(NumSamples <= FOperatorSettings::MaxNumFramesPerBlock, TEXT("%d samples is longer than the silence block."), NumSamples);
-		return MetasoundAudioBufferPrivate::GetSilence().Left(FMath::Min(NumSamples, FOperatorSettings::MaxNumFramesPerBlock));
+		return MetasoundAudioBufferPrivate::GetSilence(NumSamples);
 	}
 
 	TArrayView<float> FAudioBuffer::GetOrCreateView()

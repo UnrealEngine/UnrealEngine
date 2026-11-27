@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "DSP/AlignedBuffer.h"
 #include "DSP/AudioBufferLifetime.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundNodeDspTestUtils.h"
 #include "MetasoundOperatorSettings.h"
@@ -163,6 +164,42 @@ bool FMetasoundAudioBufferUnwrittenTableBufferHoldsNothingTest::RunTest(const FS
 
 	const FAudioBuffer LegacyRead(Settings);
 	AllReadsAgreeWithView(*this, TEXT("Unwritten table-backed"), LegacyRead);
+
+	return true;
+}
+
+// Usual blocks share a small silence. A graph running longer blocks still reads a full block of it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundAudioBufferLongBlockReadsFullSilenceTest, "Audio.Metasound.DataTypes.AudioBuffer.LongBlockReadsFullSilence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMetasoundAudioBufferLongBlockReadsFullSilenceTest::RunTest(const FString&)
+{
+	using namespace Metasound;
+	using namespace MetasoundAudioBufferTestsPrivate;
+	using namespace MetasoundNodeTestsPrivate;
+
+	const FScopedCVar<int32> UseTable(TEXT("au.AudioBuffer.UseTable"), 1);
+
+	for (const int32 NumFrames : { 256, 4096 })
+	{
+		FOperatorSettings Settings(48000.f, 48000.f / NumFrames);
+		const Audio::FAudioBufferTableRef Table = Audio::FAudioBufferTableRef::Acquire(4, Settings.GetNumFramesPerBlock());
+		Settings.SetAudioBufferTable(Table.Get());
+
+		const FAudioBuffer Unwritten(Settings);
+		UTEST_TRUE(*FString::Printf(TEXT("%d-frame block: the buffer is table-backed, so it reads the shared silence"), NumFrames), Unwritten.IsTableBacked());
+		const TArrayView<const float> View = Unwritten.GetViewOrSilence();
+		TestEqual(*FString::Printf(TEXT("%d-frame block: silence is a block long"), NumFrames), View.Num(), Settings.GetNumFramesPerBlock());
+		TestEqual(*FString::Printf(TEXT("%d-frame block: silence is zeros"), NumFrames), CountNonZero(View), 0);
+	}
+
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+	// Its own tag, so the once-per-process silence doesn't count against per-generator memory.
+	if (FLowLevelMemTracker::IsEnabled())
+	{
+		FLowLevelMemTracker& Tracker = FLowLevelMemTracker::Get();
+		Tracker.UpdateStatsPerFrame();
+		TestTrue(TEXT("The silence is under Audio/MetaSound/Silence"), Tracker.GetTagAmountForTracker(ELLMTracker::Default, FName(TEXT("Audio/MetaSound/Silence")), ELLMTagSet::None) > 0);
+	}
+#endif // ENABLE_LOW_LEVEL_MEM_TRACKER
 
 	return true;
 }
