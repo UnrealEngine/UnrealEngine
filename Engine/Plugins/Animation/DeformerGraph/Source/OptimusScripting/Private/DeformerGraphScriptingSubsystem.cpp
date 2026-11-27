@@ -23,6 +23,8 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
+#include "UObject/GarbageCollection.h"
 #include "OptimusActionStack.h"
 #include "OptimusBindingTypes.h"
 #include "OptimusComponentSource.h"
@@ -718,6 +720,8 @@ namespace UE::OptimusScripting::Private
 
 	UClass* GetCustomKernelClass()
 	{
+		// A native class lookup, legitimate during a save.
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
 		return FindObject<UClass>(nullptr, CustomKernelClassPath);
 	}
 
@@ -1825,7 +1829,17 @@ TArray<FDeformerGraphNodeTypeInfo> UDeformerGraphScriptingSubsystem::ListNodeTyp
 
 	// Same source as the graph editor palette: deformers list their public functions in an asset registry tag.
 	TArray<FAssetData> DeformerAssets;
-	FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get().GetAssetsByClass(UOptimusDeformer::StaticClass()->GetClassPathName(), DeformerAssets);
+	if (IsGarbageCollectingAndLockingUObjectHashTables())
+	{
+		// Removing the save restriction for this find does not help while garbage collection holds the object hash lock.
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Node types cannot be listed while garbage collection is running; retry when it finishes"));
+		return {};
+	}
+	{
+		// The registry query finds in-memory assets by class, which is banned while a package is saving; the results are only read.
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
+		FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get().GetAssetsByClass(UOptimusDeformer::StaticClass()->GetClassPathName(), DeformerAssets);
+	}
 	const IAssetTools& AssetTools = IAssetTools::Get();
 	for (const FAssetData& AssetData : DeformerAssets)
 	{
