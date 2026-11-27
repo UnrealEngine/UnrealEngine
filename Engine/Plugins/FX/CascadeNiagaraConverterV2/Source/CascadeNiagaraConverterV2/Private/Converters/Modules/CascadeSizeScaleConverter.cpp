@@ -23,10 +23,14 @@ public:
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 		UDistribution* SizeScale = Module->SizeScale.Distribution;
 
-		// Size Scale and Size By Life both multiply the same size attribute, so they share one chain ("SizeChain"):
-		// the first scaling module reads the initial size, each later one scales the running value the previous wrote.
+		// Size Scale and Size By Life share one chain ("SizeChain") of scale module instances. Each scales the initial size and
+		// the modules multiply their factors into one Transient factor, so a chained instance must not read the running size.
 		const int32 InstanceIndex = Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
 		const bool bChained = InstanceIndex > 0;
+		if (bChained)
+		{
+			Emitter->Log(TEXT("Size Scale follows another size scaling module; Cascade's Size Scale replaced the size with base size * scale, dropping the earlier scaling, while the converted modules multiply."), ENiagaraMessageSeverity::Warning);
+		}
 
 		FDistributionConversionOptions Options;
 		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge); // Size Scale is an over-life scale, sampled by particle age
@@ -49,11 +53,7 @@ public:
 				ModuleName,
 				FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ScaleMeshSize), FCascadeConvScriptVersion(1, 0)),
 				ECascadeConvScriptExecutionCategory::ParticleUpdate);
-			if (bChained)
-			{
-				Script->SetParameter(TEXT("Initial Mesh Scale"), CreateScriptInputLinkedParameter(TEXT("Particles.Scale"), ECascadeConvScriptInputType::Vec3));
-				Script->SetPreserveStackOrder(true);
-			}
+			if (bChained) { Script->SetPreserveStackOrder(true); }
 			Script->SetParameter(TEXT("Scale Factor"), CreateScriptInputForDistribution(SizeScale, Options));
 		}
 		else
@@ -64,11 +64,7 @@ public:
 				ModuleName,
 				FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ScaleSpriteSize), FCascadeConvScriptVersion(1, 1)),
 				ECascadeConvScriptExecutionCategory::ParticleUpdate);
-			if (bChained)
-			{
-				Script->SetParameter(TEXT("Initial Sprite Size"), CreateScriptInputLinkedParameter(TEXT("Particles.SpriteSize"), ECascadeConvScriptInputType::Vec2));
-				Script->SetPreserveStackOrder(true);
-			}
+			if (bChained) { Script->SetPreserveStackOrder(true); }
 			Script->SetParameter(TEXT("Scale Sprite Size Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_ScaleSpriteSize, TEXT("Non-Uniform")));
 			Script->SetParameter(TEXT("Scale Factor"), CreateScriptInputForDistribution(SizeScale, Options));
 		}

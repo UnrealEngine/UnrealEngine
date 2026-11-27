@@ -66,9 +66,10 @@ private:
 		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge);
 		UCascadeConvScriptInput* LifeInput = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution, Options);
 
-		// Chain stacked Size By Life modules: the first scales the base RibbonWidth, each later one scales the
-		// value the previous module wrote.
-		const bool bFirst = Emitter->NextModuleInstanceIndex(TEXT("SizeChain")) == 0;
+		// Chain stacked Size By Life modules: the first scales RibbonWidth (which a Size Scale may have written), each
+		// later one scales the ScaledRibbonWidth the previous Size By Life wrote.
+		Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
+		const bool bFirst = Emitter->NextModuleInstanceIndex(TEXT("RibbonSizeMultiplyLife")) == 0;
 		const TCHAR* SourceAttribute = bFirst ? TEXT("Particles.RibbonWidth") : TEXT("Particles.ScaledRibbonWidth");
 
 		UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
@@ -85,8 +86,8 @@ private:
 		using namespace CascadeConv;
 
 		// A Cascade emitter can stack several Size By Life modules, each multiplying the size. Give each its own
-		// ScaleMeshSize instance so they chain in order: the first scales Particles.Initial.Scale (the module
-		// default), later ones scale the running Particles.Scale the previous instance wrote.
+		// ScaleMeshSize instance: they all scale Particles.Initial.Scale, and the module multiplies each instance's
+		// factor into Transient.MeshScaleFactor, so the last one applies the product.
 		const int32 InstanceIndex = Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
 		const FString ModuleName = InstanceIndex == 0 ? TEXT("ScaleMesh") : FString::Printf(TEXT("ScaleMesh_%d"), InstanceIndex);
 		UCascadeConvScriptContext* ScaleScript = Emitter->FindOrAddModuleScript(
@@ -116,7 +117,6 @@ private:
 
 		if (InstanceIndex > 0)
 		{
-			ScaleScript->SetParameter(TEXT("Initial Mesh Scale"), CreateScriptInputLinkedParameter(TEXT("Particles.Scale"), ECascadeConvScriptInputType::Vec3));
 			ScaleScript->SetPreserveStackOrder(true);
 		}
 
@@ -130,8 +130,8 @@ private:
 
 		if (!Module->MultiplyX && !Module->MultiplyY) { return; }
 
-		// Stacked Size By Life modules chain by giving each its own ScaleSpriteSize instance: the first scales
-		// Particles.Initial.SpriteSize (the module default), later ones scale the running Particles.SpriteSize.
+		// Stacked Size By Life modules each get a ScaleSpriteSize instance scaling Particles.Initial.SpriteSize; the module
+		// multiplies each instance's factor into Transient.SpriteSizeScaleFactor, so the last one applies the product.
 		const int32 InstanceIndex = Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
 		const FString ModuleName = InstanceIndex == 0 ? TEXT("ScaleSprite") : FString::Printf(TEXT("ScaleSprite_%d"), InstanceIndex);
 		UCascadeConvScriptContext* ScaleSpriteScript = Emitter->FindOrAddModuleScript(
@@ -141,7 +141,6 @@ private:
 
 		if (InstanceIndex > 0)
 		{
-			ScaleSpriteScript->SetParameter(TEXT("Initial Sprite Size"), CreateScriptInputLinkedParameter(TEXT("Particles.SpriteSize"), ECascadeConvScriptInputType::Vec2));
 			ScaleSpriteScript->SetPreserveStackOrder(true);
 		}
 

@@ -1,0 +1,225 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CascadeToNiagaraConverterV2.h"
+#include "Tests/CascadeConvMaterialTestUtils.h"
+#include "Tools/CascadeConvConversionReport.h"
+
+#include "Distributions/DistributionFloatConstant.h"
+#include "Distributions/DistributionVectorConstant.h"
+#include "Misc/AutomationTest.h"
+#include "NiagaraComponent.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraScript.h"
+#include "NiagaraSimCache.h"
+#include "NiagaraSimCacheFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Particles/Lifetime/ParticleModuleLifetime.h"
+#include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleSpriteEmitter.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/Size/ParticleModuleSize.h"
+#include "Particles/Size/ParticleModuleSizeMultiplyLife.h"
+#include "Particles/Size/ParticleModuleSizeScale.h"
+#include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
+#include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
+#include "PreviewScene.h"
+#include "UObject/Package.h"
+
+namespace CascadeConvSizeTestsPrivate
+{
+	UDistributionFloatConstant* MakeFloat(UObject* Outer, float Value)
+	{
+		UDistributionFloatConstant* Distribution = NewObject<UDistributionFloatConstant>(Outer);
+		Distribution->Constant = Value;
+		return Distribution;
+	}
+
+	UDistributionVectorConstant* MakeVector(UObject* Outer, float Value)
+	{
+		UDistributionVectorConstant* Distribution = NewObject<UDistributionVectorConstant>(Outer);
+		Distribution->Constant = FVector(Value);
+		return Distribution;
+	}
+
+	// The live particles' values of a float or vector attribute on the named emitter after half a second.
+	TArray<float> SimulateAttribute(UNiagaraSystem* System, const TCHAR* EmitterName, const TCHAR* AttributeName)
+	{
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+		UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+		Component->SetAllowScalability(false);
+		Component->SetAsset(System);
+		Component->SetForceSolo(true);
+		PreviewScene.AddComponent(Component, FTransform::Identity);
+		Component->Activate(true);
+		Component->SetComponentTickEnabled(false);
+
+		TArray<float> Values;
+		for (int32 Frame = 0; Frame < 15; ++Frame)
+		{
+			Values.Reset();
+			UNiagaraSimCache* CapturedCache = nullptr;
+			UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+			if (UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f) && CapturedCache != nullptr)
+			{
+				TArray<FFloat16> Halfs;
+				TArray<int32> Ints;
+				CapturedCache->ReadAttribute(Values, Halfs, Ints, AttributeName, EmitterName);
+			}
+		}
+
+		PreviewScene.RemoveComponent(Component);
+		return Values;
+	}
+
+	// The live Trail particles' ScaledRibbonWidth after half a second.
+	TArray<float> SimulateScaledRibbonWidth(UNiagaraSystem* System)
+	{
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+		UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+		Component->SetAllowScalability(false);
+		Component->SetAsset(System);
+		Component->SetForceSolo(true);
+		PreviewScene.AddComponent(Component, FTransform::Identity);
+		Component->Activate(true);
+		Component->SetComponentTickEnabled(false);
+
+		TArray<float> Widths;
+		for (int32 Frame = 0; Frame < 15; ++Frame)
+		{
+			Widths.Reset();
+			UNiagaraSimCache* CapturedCache = nullptr;
+			UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+			if (UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f) && CapturedCache != nullptr)
+			{
+				CapturedCache->ReadFloatAttribute(Widths, TEXT("ScaledRibbonWidth"), TEXT("Trail"));
+			}
+		}
+
+		Component->DestroyComponent();
+		return Widths;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvRibbonSizeScaleThenLifeTest, "CascadeConvV2.Size.RibbonSizeScaleThenLife",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvRibbonSizeScaleThenLifeTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvSizeTestsPrivate;
+
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+	UParticleSpriteEmitter* Trail = NewObject<UParticleSpriteEmitter>(Source);
+	Trail->SetEmitterName(TEXT("Trail"));
+	Trail->CreateLODLevel(0);
+	UParticleLODLevel* Lod = Trail->GetLODLevel(0);
+	Lod->SpawnModule->Rate.Distribution = MakeFloat(Lod->SpawnModule, 30.0f);
+	Lod->TypeDataModule = NewObject<UParticleModuleTypeDataRibbon>(Source);
+
+	UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+	Lifetime->Lifetime.Distribution = MakeFloat(Lifetime, 2.0f);
+	UParticleModuleSizeScale* SizeScale = NewObject<UParticleModuleSizeScale>(Source);
+	SizeScale->SizeScale.Distribution = MakeVector(SizeScale, 2.0f);
+	UParticleModuleSizeMultiplyLife* SizeByLife = NewObject<UParticleModuleSizeMultiplyLife>(Source);
+	SizeByLife->LifeMultiplier.Distribution = MakeVector(SizeByLife, 3.0f);
+	UParticleModuleSize* Size = NewObject<UParticleModuleSize>(Source);
+	Size->StartSize.Distribution = MakeVector(Size, 10.0f);
+	// Size Scale ahead of Size By Life, with the initial Size last.
+	Lod->Modules.Append({ Lifetime, SizeScale, SizeByLife, Size });
+	Source->Emitters.Add(Trail);
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_RibbonSize"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("System created"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+
+	Converted->RequestCompile(false);
+	Converted->WaitForCompilationComplete(true);
+	for (const FNiagaraEmitterHandle& Handle : Converted->GetEmitterHandles())
+	{
+		TArray<UNiagaraScript*> Scripts;
+		Handle.GetEmitterData()->GetScripts(Scripts, false);
+		for (const UNiagaraScript* Script : Scripts)
+		{
+			TestTrue(FString::Printf(TEXT("%s script %s compiles"), *Handle.GetName().ToString(), *Script->GetName()), Script->GetLastCompileStatus() != ENiagaraScriptCompileStatus::NCS_Error);
+		}
+	}
+
+	// Cascade: Size = 10 * 2 (Size Scale), then * 3 (Size By Life) = 60 half-width, so a 120 wide ribbon.
+	const TArray<float> Widths = SimulateScaledRibbonWidth(Converted);
+	TestTrue(FString::Printf(TEXT("Trail has live particles (%d)"), Widths.Num()), Widths.Num() > 0);
+	for (int32 Index = 0; Index < Widths.Num(); ++Index)
+	{
+		TestTrue(FString::Printf(TEXT("Trail particle %d ScaledRibbonWidth %f is 120"), Index, Widths[Index]), FMath::IsNearlyEqual(Widths[Index], 120.0f, 0.01f));
+	}
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvSizeByLifeTwiceTest, "CascadeConvV2.Size.SizeByLifeTwice",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvSizeByLifeTwiceTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvSizeTestsPrivate;
+
+	// Sprites scale SpriteSize, meshes Scale; both stack through their module's Transient factor.
+	for (const bool bMesh : { false, true })
+	{
+		const TCHAR* AttributeName = bMesh ? TEXT("Scale") : TEXT("SpriteSize");
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+		UParticleSpriteEmitter* Puffs = NewObject<UParticleSpriteEmitter>(Source);
+		Puffs->SetEmitterName(TEXT("Puffs"));
+		Puffs->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Puffs->GetLODLevel(0);
+		Lod->SpawnModule->Rate.Distribution = MakeFloat(Lod->SpawnModule, 30.0f);
+		if (bMesh)
+		{
+			Lod->TypeDataModule = NewObject<UParticleModuleTypeDataMesh>(Source);
+		}
+
+		UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+		Lifetime->Lifetime.Distribution = MakeFloat(Lifetime, 2.0f);
+		UParticleModuleSize* Size = NewObject<UParticleModuleSize>(Source);
+		Size->StartSize.Distribution = MakeVector(Size, 10.0f);
+		UParticleModuleSizeMultiplyLife* FirstByLife = NewObject<UParticleModuleSizeMultiplyLife>(Source);
+		FirstByLife->LifeMultiplier.Distribution = MakeVector(FirstByLife, 2.0f);
+		UParticleModuleSizeMultiplyLife* SecondByLife = NewObject<UParticleModuleSizeMultiplyLife>(Source);
+		SecondByLife->LifeMultiplier.Distribution = MakeVector(SecondByLife, 3.0f);
+		Lod->Modules.Append({ Lifetime, Size, FirstByLife, SecondByLife });
+		Source->Emitters.Add(Puffs);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_SizeByLife"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), AttributeName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			return false;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		// Cascade: Size = 10 * 2 * 3 = 60 on every axis.
+		const TArray<float> Sizes = SimulateAttribute(Converted, TEXT("Puffs"), AttributeName);
+		TestTrue(FString::Printf(TEXT("%s: Puffs has live particles (%d values)"), AttributeName, Sizes.Num()), Sizes.Num() > 0);
+		for (int32 Index = 0; Index < Sizes.Num(); ++Index)
+		{
+			TestTrue(FString::Printf(TEXT("%s: Puffs component %d is %f, expected 60"), AttributeName, Index, Sizes[Index]), FMath::IsNearlyEqual(Sizes[Index], 60.0f, 0.01f));
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
