@@ -850,6 +850,14 @@ uint16 FInsightsManager::ListenForDirectTrace(const TCHAR* InStreamName, uint16 
 
 	TUniquePtr<UE::Trace::FDirectSocketStream> TraceData = MakeUnique<UE::Trace::FDirectSocketStream>();
 	uint16 Port = TraceData->StartListening(InPort);
+	if (Port == 0)
+	{
+		if (bAutoQuit)
+		{
+			RequestEngineExit(AutoQuitMsgOnFail);
+		}
+		return 0;
+	}
 
 	constexpr uint32 TraceId = 0;
 	FString TraceName = InStreamName ? InStreamName : FString::Printf(TEXT("Direct Trace Stream on Port %u"), uint32(Port));

@@ -284,14 +284,16 @@ uint16 FDirectSocketStream::StartListening(uint16 Port)
 		Port = DefaultPort;
 	}
 	// Try to bind the default port. If that is busy move to next candidate
-	int32 Attempts = 0;
-	while (!CreateSocket(Port) && Attempts < MaxPortAttempts)
+	const uint16 FirstPort = Port;
+	bool bIsListening = CreateSocket(Port);
+	for (int32 Attempts = 0; !bIsListening && Attempts < MaxPortAttempts && Port < MAX_uint16; ++Attempts)
 	{
 		++Port;
-		++Attempts;
+		bIsListening = CreateSocket(Port);
 	}
-	if (Attempts >= MaxPortAttempts)
+	if (!bIsListening)
 	{
+		UE_LOGF(LogTraceData, Error, "Failed to listen for a direct trace connection on any port from %u to %u", FirstPort, Port);
 		return 0;
 	}
 

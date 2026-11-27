@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Asio.h"
 #include "Async/Async.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
@@ -149,6 +150,36 @@ namespace DirectSocketStreamTestHelpers
 			return -1.0;
 		}
 		return FPlatformTime::Seconds() - StartTime;
+	}
+
+	/** Binds and listens on Port so that no other socket can bind it; false when it cannot. */
+	static bool OccupyPort(asio::ip::tcp::acceptor& Acceptor, uint16 Port)
+	{
+		using asio::ip::tcp;
+
+		asio::error_code ErrorCode;
+		Acceptor.open(tcp::v4(), ErrorCode);
+#if PLATFORM_WINDOWS
+		if (!ErrorCode)
+		{
+			Acceptor.set_option(asio::detail::socket_option::boolean<SOL_SOCKET, SO_EXCLUSIVEADDRUSE>(true), ErrorCode);
+		}
+#endif
+		if (!ErrorCode)
+		{
+			Acceptor.bind(tcp::endpoint(tcp::v4(), Port), ErrorCode);
+		}
+		if (!ErrorCode)
+		{
+			Acceptor.listen(1, ErrorCode);
+		}
+		if (ErrorCode)
+		{
+			asio::error_code CloseErrorCode;
+			Acceptor.close(CloseErrorCode);
+			return false;
+		}
+		return true;
 	}
 
 	/** What the reader thread of the idle-read test saw. */
@@ -327,6 +358,69 @@ bool FDirectSocketStreamIdleReadTest::RunTest(const FString& Parameters)
 	Expected.Append(SecondData);
 	TestTrue(FString::Printf(TEXT("Output file holds the %d bytes read (%d bytes)"), Expected.Num(), FileData.Num()), FileData == Expected);
 	IFileManager::Get().Delete(*FilePath);
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// With the requested port busy, the stream listens on the next free one of the ports it tries, the last of them
+// included, and reports the port it listens on; with all of them busy it reports 0.
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDirectSocketStreamBusyPortsTest, FString(DirectSocketStreamTestBaseName) + TEXT("BusyPorts"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FDirectSocketStreamBusyPortsTest::RunTest(const FString& Parameters)
+{
+	using namespace DirectSocketStreamTestHelpers;
+
+	constexpr int32 PortsTried = 17;
+	constexpr int32 FirstBasePort = 50000;
+	constexpr int32 LastBasePort = 60000;
+	constexpr int32 BasePortStep = 100;
+
+	asio::io_context Context(1);
+	TArray<TUniquePtr<asio::ip::tcp::acceptor>> Occupiers;
+	uint16 BasePort = 0;
+	for (int32 Candidate = FirstBasePort; Candidate <= LastBasePort && BasePort == 0; Candidate += BasePortStep)
+	{
+		Occupiers.Reset();
+		for (int32 Index = 0; Index < PortsTried; ++Index)
+		{
+			TUniquePtr<asio::ip::tcp::acceptor> Occupier = MakeUnique<asio::ip::tcp::acceptor>(Context);
+			if (!OccupyPort(*Occupier, uint16(Candidate + Index)))
+			{
+				break;
+			}
+			Occupiers.Add(MoveTemp(Occupier));
+		}
+		if (Occupiers.Num() == PortsTried)
+		{
+			BasePort = uint16(Candidate);
+		}
+	}
+	if (!TestNotEqual(FString::Printf(TEXT("%d free consecutive ports between %d and %d"), PortsTried, FirstBasePort, LastBasePort + PortsTried - 1), BasePort, uint16(0)))
+	{
+		return false;
+	}
+
+	AddExpectedErrorPlain(TEXT("Failed to bind socket on port"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedErrorPlain(TEXT("Failed to listen for a direct trace connection"), EAutomationExpectedErrorFlags::Contains, 1);
+
+	{
+		TUniquePtr<UE::Trace::FDirectSocketStream> Stream = MakeUnique<UE::Trace::FDirectSocketStream>();
+		const uint16 Port = Stream->StartListening(BasePort);
+		TestEqual(FString::Printf(TEXT("Port listened on with ports %u to %u busy"), BasePort, BasePort + PortsTried - 1), int32(Port), 0);
+	}
+
+	Occupiers.Pop();
+
+	{
+		TUniquePtr<UE::Trace::FDirectSocketStream> Stream = MakeUnique<UE::Trace::FDirectSocketStream>();
+		const uint16 Port = Stream->StartListening(BasePort);
+		const uint16 LastPort = uint16(BasePort + PortsTried - 1);
+		TestEqual(FString::Printf(TEXT("Port listened on with ports %u to %u busy"), BasePort, LastPort - 1), int32(Port), int32(LastPort));
+		FSocket* Client = Port == LastPort ? ConnectToLoopback(LastPort) : nullptr;
+		TestNotNull(FString::Printf(TEXT("Client connected to port %u"), LastPort), Client);
+		DestroySocket(Client);
+	}
 
 	return true;
 }
