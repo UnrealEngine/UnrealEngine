@@ -28,6 +28,13 @@ public:
 		static constexpr char RecordWrite2[] = "autortfm_record_write_2";
 		static constexpr char RecordWrite1[] = "autortfm_record_write_1";
 		static constexpr char RecordMaskedWrite[] = "autortfm_record_masked_write";
+		static constexpr char GetContext[] = "autortfm_get_context";
+		static constexpr char RecordWriteCtx[] = "autortfm_record_write_ctx";
+		static constexpr char RecordWrite8Ctx[] = "autortfm_record_write_8_ctx";
+		static constexpr char RecordWrite4Ctx[] = "autortfm_record_write_4_ctx";
+		static constexpr char RecordWrite2Ctx[] = "autortfm_record_write_2_ctx";
+		static constexpr char RecordWrite1Ctx[] = "autortfm_record_write_1_ctx";
+		static constexpr char RecordMaskedWriteCtx[] = "autortfm_record_masked_write_ctx";
 		static constexpr char RedirectedStore[] = "autortfm_redirected_store";
 		static constexpr char RedirectedStore8[] = "autortfm_redirected_store_8";
 		static constexpr char RedirectedStore4[] = "autortfm_redirected_store_4";
@@ -82,6 +89,11 @@ public:
 	FunctionCallee RecordWrite2();
 	FunctionCallee RecordWrite1();
 	FunctionCallee RecordMaskedWrite();
+	// Returns the calling thread's active context, for the _ctx write barriers.
+	FunctionCallee GetContext();
+	// Returns the context-taking variant of the write barrier named BarrierName,
+	// or a null callee if BarrierName is not a write barrier.
+	FunctionCallee RecordWriteCtxFor(StringRef BarrierName);
 	FunctionCallee RedirectedLoad();
 	FunctionCallee RedirectedLoad8();
 	FunctionCallee RedirectedLoad4();
@@ -168,6 +180,13 @@ private:
 		FunctionCallee RecordWrite2;
 		FunctionCallee RecordWrite1;
 		FunctionCallee RecordMaskedWrite;
+		FunctionCallee GetContext;
+		FunctionCallee RecordWriteCtx;
+		FunctionCallee RecordWrite8Ctx;
+		FunctionCallee RecordWrite4Ctx;
+		FunctionCallee RecordWrite2Ctx;
+		FunctionCallee RecordWrite1Ctx;
+		FunctionCallee RecordMaskedWriteCtx;
 		FunctionCallee RedirectedLoad;
 		FunctionCallee RedirectedLoad8;
 		FunctionCallee RedirectedLoad4;

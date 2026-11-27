@@ -88,6 +88,61 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_reco
 	}
 }
 
+// Context-taking write barriers. Closed code that makes several barrier calls
+// fetches the context once with autortfm_get_context() and passes it to each.
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void* autortfm_get_context() noexcept
+{
+	return FContext::Get();
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_ctx(void* Ctx, void* Ptr, size_t Size) noexcept
+{
+	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
+	static_cast<FContext*>(Ctx)->RecordWrite(Ptr, Size);
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_1_ctx(void* Ctx, void* Ptr) noexcept
+{
+	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
+	static_cast<FContext*>(Ctx)->RecordWrite<1>(Ptr);
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_2_ctx(void* Ctx, void* Ptr) noexcept
+{
+	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
+	static_cast<FContext*>(Ctx)->RecordWrite<2>(Ptr);
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_4_ctx(void* Ctx, void* Ptr) noexcept
+{
+	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
+	static_cast<FContext*>(Ctx)->RecordWrite<4>(Ptr);
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_8_ctx(void* Ctx, void* Ptr) noexcept
+{
+	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
+	static_cast<FContext*>(Ctx)->RecordWrite<8>(Ptr);
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_masked_write_ctx(
+	void* Ctx, void* Ptr, uintptr_t Mask, int NumMaskBits, int ValueSizeBytes) noexcept
+{
+	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
+
+	FContext* const Context = static_cast<FContext*>(Ctx);
+	char* IncrementablePtr = static_cast<char*>(Ptr);
+	for (int i = 0; i < NumMaskBits; i++)
+	{
+		if (Mask & (1u << i))
+		{
+			Context->RecordWrite(IncrementablePtr, static_cast<size_t>(ValueSizeBytes));
+		}
+
+		IncrementablePtr += ValueSizeBytes;
+	}
+}
+
 // there are two kinds of redirected loads/stores - ones that are explicitly marked up with an address
 // space, and others where the AddressSpace == 0 and the information is stored in the bottom nibble
 // of the top byte. This helper is used to extract the nibble

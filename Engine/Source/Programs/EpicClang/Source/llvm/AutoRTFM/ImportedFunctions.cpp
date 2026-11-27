@@ -79,6 +79,37 @@ FunctionCallee ImportedFunctions::RecordMaskedWrite()
 	return Functions.RecordMaskedWrite;
 }
 
+FunctionCallee ImportedFunctions::GetContext()
+{
+	if (!Functions.GetContext)
+	{
+		Functions.GetContext = ImportFunction<NoUnwind | WillReturn | NoCallback>(Names::GetContext, FunctionType::get(Ty.Ptr, {}, /* isVarArg */ false));
+	}
+	return Functions.GetContext;
+}
+
+FunctionCallee ImportedFunctions::RecordWriteCtxFor(StringRef BarrierName)
+{
+	auto Import = [&](FunctionCallee& Slot, const char* Name, std::initializer_list<Type*> Params)
+	{
+		if (!Slot)
+		{
+			SmallVector<Type*, 5> AllParams{ Ty.Ptr };
+			AllParams.append(Params.begin(), Params.end());
+			Slot = ImportFunction<NoUnwind | ReadOnlyParam1>(Name, FunctionType::get(Ty.Void, AllParams, /* isVarArg */ false));
+		}
+		return Slot;
+	};
+
+	if (BarrierName == Names::RecordWrite8) { return Import(Functions.RecordWrite8Ctx, Names::RecordWrite8Ctx, { Ty.Ptr }); }
+	if (BarrierName == Names::RecordWrite4) { return Import(Functions.RecordWrite4Ctx, Names::RecordWrite4Ctx, { Ty.Ptr }); }
+	if (BarrierName == Names::RecordWrite2) { return Import(Functions.RecordWrite2Ctx, Names::RecordWrite2Ctx, { Ty.Ptr }); }
+	if (BarrierName == Names::RecordWrite1) { return Import(Functions.RecordWrite1Ctx, Names::RecordWrite1Ctx, { Ty.Ptr }); }
+	if (BarrierName == Names::RecordWrite) { return Import(Functions.RecordWriteCtx, Names::RecordWriteCtx, { Ty.Ptr, Ty.IntPtr }); }
+	if (BarrierName == Names::RecordMaskedWrite) { return Import(Functions.RecordMaskedWriteCtx, Names::RecordMaskedWriteCtx, { Ty.Ptr, Ty.IntPtr, Ty.Int32, Ty.Int32 }); }
+	return {};
+}
+
 FunctionCallee ImportedFunctions::RedirectedLoad()
 {
 	if (!Functions.RedirectedLoad)

@@ -1264,7 +1264,7 @@ rather than for shipping indefinitely.
 
 These are LLVM `cl::opt` flags, so a compiler driver invocation spells them
 `-mllvm -autortfm-...` (or `-Xclang -mllvm -Xclang -autortfm-...` under
-`clang-cl`). All default to off.
+`clang-cl`). All default to off, except `-autortfm-hoist-context`.
 
 | Option | Description |
 |--------|-------------|
@@ -1279,6 +1279,8 @@ These are LLVM `cl::opt` flags, so a compiler driver invocation spells them
 | `-autortfm-force-sanitizer-enabled` | Test-only. Forces the sanitizer paths on, and is ignored when the pass already runs with the sanitizer enabled |
 | `-autortfm-coverage` | Records which AutoRTFM-enabled functions execute in closed context, one byte per function, and implies `-autortfm-early-instrumentation`. See [Closed-Function Coverage](#closed-function-coverage). UnrealBuildTool spells it `bAutoRTFMCoverage` |
 | `-autortfm-early-instrumentation` | Clones and instruments the closed variants before optimization rather than after it. See [Early Instrumentation Mode](#early-instrumentation-mode). UnrealBuildTool spells it `bAutoRTFMEarlyInstrumentation` |
+| `-autortfm-hoist-context=none\|function\|block\|run` | Rewrites a closed clone's write barriers to the context-taking `_ctx` variants, sharing one `autortfm_get_context()` fetch per function (the default, placed at the barriers' common dominator and moved out of loops), per basic block, or per run of barriers that no other call separates. `none` keeps every barrier fetching the context itself. A coroutine that is not split yet keeps the context-free barriers, since it may resume on another thread or in a later transaction |
+| `-autortfm-hoist-context-threshold=N` | The fewest barriers worth one context fetch, default 2. A barrier in a loop counts as N |
 
 ---
 

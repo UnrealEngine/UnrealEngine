@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
-// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O3 -mllvm -autortfm-hoist-context=none -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O3 -mllvm -autortfm-hoist-context=none -o - %s | FileCheck %s %filecheck_options
+
+// Checks the context-free barriers, since sharing a context fetch between them
+// is covered by Writes/HoistContext.cpp.
 
 // CHECK:     define dso_local void @__RTFM.BasicWrite(ptr {{[^%]+}}%[[X:[0-9a-zA-Z_.]+]], ptr {{[^%]+}}%[[Y:[0-9a-zA-Z_.]+]])
 // CHECK:     call  void @autortfm_record_write_4(ptr {{[^%]*}}%[[X]])
