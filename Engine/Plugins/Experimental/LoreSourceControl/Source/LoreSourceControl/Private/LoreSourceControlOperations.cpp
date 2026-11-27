@@ -7475,11 +7475,16 @@ bool FLoreDownloadFileWorker::ExecuteRepository(const FRepositoryInputContext& I
 			return Result;
 		};
 
-	// Splits a Perforce-style 'File#Revision' into its parts, leaving the outputs untouched for plain paths.
+	// Splits a Perforce-style 'File#Revision' or 'File@Revision' into its parts, leaving the outputs untouched for plain paths.
+	// Lore has no per-file revisions, so both name the file at a revision of the branch, as '@' does in Perforce.
 	auto MakePerFileRevision = [](const FString& InFile, FString& OutFile, FString& OutRevision)
 		{
-			int32 SeparatorIndex = INDEX_NONE;
-			if (!InFile.FindLastChar(TEXT('#'), SeparatorIndex) || SeparatorIndex == InFile.Len() - 1)
+			int32 IndexHash = INDEX_NONE;
+			int32 IndexAt = INDEX_NONE;
+			InFile.FindLastChar(TEXT('#'), IndexHash);
+			InFile.FindLastChar(TEXT('@'), IndexAt);
+			const int32 SeparatorIndex = FMath::Max(IndexHash, IndexAt);
+			if (SeparatorIndex == INDEX_NONE || SeparatorIndex == InFile.Len() - 1)
 			{
 				return;
 			}
@@ -7487,7 +7492,7 @@ bool FLoreDownloadFileWorker::ExecuteRepository(const FRepositoryInputContext& I
 			const FStringView File = FStringView(InFile).Left(SeparatorIndex);
 			const FStringView Revision = FStringView(InFile).RightChop(SeparatorIndex + 1);
 
-			// Lore allows '#' in names, so only a suffix after a full filename and without a directory is a revision (eg: Foo.uasset#abc123, not Foo#1.uasset or D:/a#b/Foo.uasset).
+			// Lore allows '#' and '@' in names, so only a suffix after a full filename and without a directory is a revision (eg: Foo.uasset#abc123, not Foo#1.uasset, Icon@2x.png or D:/a@b/Foo.uasset).
 			int32 DirectorySeparatorIndex = INDEX_NONE;
 			if (FPathViews::GetExtension(File).IsEmpty() || Revision.FindChar(TEXT('/'), DirectorySeparatorIndex) || Revision.FindChar(TEXT('\\'), DirectorySeparatorIndex))
 			{
