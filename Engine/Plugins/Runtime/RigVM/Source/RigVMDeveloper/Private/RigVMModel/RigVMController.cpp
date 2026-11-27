@@ -27088,7 +27088,8 @@ FRigVMClientPatchResult URigVMController::PatchExternalVariablesToArguments(bool
 				}
 			}
 		}
-		else
+		// Load only, as above: on an edit, the bind's getter runs this patch again before the pin is bound.
+		else if (bInBindCallInputVariables)
 		{
 			// Binding adds and moves getter nodes, so walk a copy of the node list.
 			const TArray<URigVMNode*> Nodes = Graph->GetNodes();
