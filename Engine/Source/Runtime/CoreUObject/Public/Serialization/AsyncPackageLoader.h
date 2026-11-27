@@ -82,7 +82,7 @@ struct FAsyncLoadingThreadSettings
 /**
  * Asynchronous package loader interface.
  */
-class IAsyncPackageLoader
+class AUTORTFM_OVERRIDE_MAY_DISABLE IAsyncPackageLoader
 {
 public:
 	virtual ~IAsyncPackageLoader() = default;

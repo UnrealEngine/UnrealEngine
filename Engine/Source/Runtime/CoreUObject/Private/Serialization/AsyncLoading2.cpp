@@ -2012,7 +2012,7 @@ public:
 using FReadLockedPackageRef = FLockedPackageRef<0>;
 using FWriteLockedPackageRef = FLockedPackageRef<1>;
 
-class FGlobalImportStore
+class AUTORTFM_DISABLE FGlobalImportStore
 {
 	friend class FAsyncLoadingVerseRoot;
 
@@ -2828,8 +2828,6 @@ public:
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	void AddScriptCellPackage(Verse::VPackage* Package)
 	{
-		AutoRTFM::UnreachableIfClosed();
-
 		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
 		for (int32 I = 0; I < Package->NumDefinitions(); ++I)
 		{
@@ -2842,7 +2840,7 @@ public:
 #endif
 };
 
-struct FAsyncPackageHeaderData : public FZenPackageHeader
+struct AUTORTFM_DISABLE FAsyncPackageHeaderData : public FZenPackageHeader
 {
 	// Backed by allocation in FAsyncPackageData
 	TArrayView<FPackageId> ImportedPackageIds;
@@ -2852,14 +2850,14 @@ struct FAsyncPackageHeaderData : public FZenPackageHeader
 	TArrayView<FExportBundleEntry> ExportBundleEntriesCopyForPostLoad; // TODO: Can we use ConstructedObjects or Exports instead for posloading?
 };
 
-struct FAsyncPackageLinkerLoadHeaderData
+struct AUTORTFM_DISABLE FAsyncPackageLinkerLoadHeaderData
 {
 	TArray<uint64> ImportedPublicExportHashes;
 	TArray<FPackageObjectIndex> ImportMap;
 	TArray<FExportMapEntry> ExportMap; // Note: Currently only using the public export hash field
 };
 
-struct FPackageImportStore
+struct AUTORTFM_DISABLE FPackageImportStore
 {
 	FGlobalImportStore& GlobalImportStore;
 
@@ -3025,7 +3023,7 @@ public:
 	}
 };
 
-class FExportArchive final : public FArchive
+class AUTORTFM_DISABLE FExportArchive final : public FArchive
 {
 public:
 	FExportArchive(const FIoBuffer& IoBuffer)
@@ -3081,12 +3079,14 @@ public:
 		ActiveFPLB->StartFastPathLoadBuffer += InBytes;
 	}
 
-	virtual int64 TotalSize() override
+	// TotalSize, Tell, GetArchiveName and GetArchetypeFromLoader are declared by FArchiveState, which unlike FArchive does not
+	// allow AutoRTFM-disabled overrides, so they keep the mode of the functions they override.
+	AUTORTFM_ENABLE virtual int64 TotalSize() override
 	{
 		return ExportSerialSize;
 	}
 
-	virtual int64 Tell() override
+	AUTORTFM_ENABLE virtual int64 Tell() override
 	{
 		return (ActiveFPLB->StartFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer) - ExportSerialOffset;
 	}
@@ -3108,7 +3108,7 @@ public:
 		ActiveFPLB->StartFastPathLoadBuffer += Length;
 	}
 
-	virtual FString GetArchiveName() const override
+	AUTORTFM_ENABLE virtual FString GetArchiveName() const override
 	{
 		return PackageDesc ? PackageDesc->UPackageName.ToString() : TEXT("FExportArchive");
 	}
@@ -3128,7 +3128,7 @@ public:
 	//~ End FArchive::FArchiveUObject Interface
 
 	//~ Begin FArchive::FLinkerLoad Interface
-	UObject* GetArchetypeFromLoader(const UObject* Obj) override { return TemplateForGetArchetypeFromLoader; }
+	AUTORTFM_ENABLE UObject* GetArchetypeFromLoader(const UObject* Obj) override { return TemplateForGetArchetypeFromLoader; }
 
 	virtual bool AttachExternalReadDependency(FExternalReadCallback& ReadCallback) override
 	{
@@ -3559,7 +3559,7 @@ enum class EEventLoadNodeExecutionResult : uint8
 };
 
 /** [EDL] Event Load Node */
-class FEventLoadNode2
+class AUTORTFM_DISABLE FEventLoadNode2
 {
 public:
 	FEventLoadNode2(const FAsyncLoadEventSpec* InSpec, FAsyncPackage2* InPackage, int32 InBarrierCount);
@@ -3644,7 +3644,7 @@ public:
 	Producers will add nodes to the linked list defined by Sentinel->Tail
 	Nodes will be executed from the linked list defined by LocalHead->LocalTail
 	All the nodes from the producer queue will be moved to the local queue when needed */
-class FAsyncLoadEventQueue2
+class AUTORTFM_DISABLE FAsyncLoadEventQueue2
 {
 public:
 	FAsyncLoadEventQueue2();
@@ -4212,7 +4212,7 @@ EAsyncLoadingProgress GetLoadingProgressFromState(EAsyncPackageLoadingState2 Asy
 * Structure containing intermediate data required for async loading of all exports of a package.
 */
 
-struct FAsyncPackage2
+struct AUTORTFM_DISABLE FAsyncPackage2
 {
 	friend struct FAsyncPackageScope2;
 	friend class FAsyncLoadingThread2;
@@ -4403,7 +4403,7 @@ private:
 	bool bRequestOptionalChunk = false;
 #endif
 
-	struct FLinkerLoadState
+	struct AUTORTFM_DISABLE FLinkerLoadState
 	{
 		FLinkerLoad* Linker = nullptr;
 		int32 ProcessingImportedPackageIndex = 0;
@@ -4465,7 +4465,7 @@ private:
 	UE::FMutex                  SerializationMutex;
 	bool						bHasStartedImportingPackages = false;
 
-	struct FAllDependenciesState
+	struct AUTORTFM_DISABLE FAllDependenciesState
 	{
 		FAsyncPackage2* WaitingForPackage = nullptr;
 		FAsyncPackage2* PackagesWaitingForThisHead = nullptr;
@@ -4659,7 +4659,7 @@ private:
 	bool HasDependencyToPackageDebug(FAsyncPackage2* Package);
 	void CheckThatAllDependenciesHaveReachedStateDebug(FAsyncLoadingThreadState2& ThreadState, EAsyncPackageLoadingState2 PackageState, EAsyncPackageLoadingState2 PackageStateForCircularDependencies);
 #endif
-	struct FUpdateDependenciesStateRecursiveContext
+	struct AUTORTFM_DISABLE FUpdateDependenciesStateRecursiveContext
 	{
 		FUpdateDependenciesStateRecursiveContext(FAllDependenciesState FAsyncPackage2::* InStateMemberPtr, EAsyncPackageLoadingState2 InWaitForPackageState, uint32 InCurrentTick, TFunctionRef<void(FAsyncPackage2*)> InOnStateReached)
 			: StateMemberPtr(InStateMemberPtr)
@@ -4760,7 +4760,7 @@ public:
 	FUObjectSerializeContext* GetSerializeContext();
 };
 
-class FAsyncLoadingSyncLoadContext
+class AUTORTFM_DISABLE FAsyncLoadingSyncLoadContext
 {
 public:
 	FAsyncLoadingSyncLoadContext(TConstArrayView<int32> InRequestIDs, FAsyncPackage2* CurrentlyExecutingPackage)
@@ -4936,7 +4936,7 @@ void FAsyncPackage2::FLinkerLoadState::ReleaseMemoryImports()
 	}
 }
 
-class FAsyncLoadingThread2 final
+class AUTORTFM_DISABLE FAsyncLoadingThread2 final
 	: public FRunnable
 	, public IAsyncPackageLoader
 {
@@ -4946,7 +4946,7 @@ public:
 	FAsyncLoadingThread2(FIoDispatcher& IoDispatcher);
 	virtual ~FAsyncLoadingThread2();
 
-	virtual ELoaderType GetLoaderType() const override
+	AUTORTFM_OPEN virtual ELoaderType GetLoaderType() const override
 	{
 		return ELoaderType::ZenLoader;
 	}
@@ -4996,7 +4996,7 @@ private:
 	/** Used to protect DeferredCleanupPackages when dequeuing since its a single consumer queue. */
 	UE::FMutex DeferredCleanupPackagesLock;
 
-	struct FCompletedPackageRequest
+	struct AUTORTFM_DISABLE FCompletedPackageRequest
 	{
 		FName PackageName;
 		EAsyncLoadingResult::Type Result = EAsyncLoadingResult::Succeeded;
@@ -5122,7 +5122,7 @@ private:
 	/** [ASYNC/GAME THREAD] Number of packages being loaded on the async thread and post loaded on the game thread */
 	TAsyncAtomic<int32> LoadingPackagesCounter{ 0 };
 	/** Encapsulate our counter to make sure all decrements are monitored. */
-	class FPackagesWithRemainingWorkCounter
+	class AUTORTFM_DISABLE FPackagesWithRemainingWorkCounter
 	{
 		UE::FManualResetEvent* WakeEvent = nullptr;
 		TAsyncAtomic<int32> PackagesWithRemainingWorkCounter{ 0 };
@@ -5254,7 +5254,7 @@ public:
 	TArray<FAsyncLoadEventSpec> EventSpecs;
 
 	/** True if multithreaded async loading is currently being used. */
-	inline virtual bool IsMultithreaded() override
+	AUTORTFM_OPEN inline virtual bool IsMultithreaded() override
 	{
 		return bThreadStarted.load(std::memory_order_acquire);
 	}
@@ -5284,7 +5284,7 @@ public:
 	}
 
 	/** Returns true this codes runs on the async loading thread */
-	virtual bool IsInAsyncLoadThread() override
+	AUTORTFM_OPEN virtual bool IsInAsyncLoadThread() override
 	{
 		if (IsMultithreaded())
 		{
@@ -5306,7 +5306,7 @@ public:
 	}
 
 	/** Returns true if async loading is suspended */
-	inline virtual bool IsAsyncLoadingSuspended() override
+	AUTORTFM_OPEN inline virtual bool IsAsyncLoadingSuspended() override
 	{
 		return SuspendRequestedCount.load(std::memory_order_relaxed) > 0;
 	}
@@ -5431,12 +5431,12 @@ public:
 	};
 #endif
 
-	virtual int32 GetNumQueuedPackages() override
+	AUTORTFM_OPEN virtual int32 GetNumQueuedPackages() override
 	{
 		return QueuedPackagesCounter;
 	}
 
-	virtual int32 GetNumAsyncPackages() override
+	AUTORTFM_OPEN virtual int32 GetNumAsyncPackages() override
 	{
 		return LoadingPackagesCounter;
 	}
@@ -5446,7 +5446,7 @@ public:
 	 * @param PackageName Name of the package to return async load percentage for
 	 * @return Percentage (0-100) of the async package load or -1 of package has not been found
 	 */
-	virtual float GetAsyncLoadPercentage(const FName& PackageName) override;
+	AUTORTFM_OPEN virtual float GetAsyncLoadPercentage(const FName& PackageName) override;
 
 	/**
 	 * [ASYNC/GAME THREAD] Checks if a request ID already is added to the loading queue
@@ -5772,7 +5772,9 @@ private:
 	void OnGarbageCollectStarted();
 
 #if WITH_EDITOR
-	void OnLoadedObjectRenamed(UObject* Obj, UObject* OldOuter, FName OldName);
+	// Bound to FCoreUObjectDelegates::OnLoadedObjectRenamed, which UObject::PostRename broadcasts from closed code,
+	// so it needs a closed variant. It defers its work to the commit.
+	AUTORTFM_ENABLE void OnLoadedObjectRenamed(UObject* Obj, UObject* OldOuter, FName OldName);
 #endif
 	void FlushDeferredLoadedObjectRenameQueue();
 
@@ -6253,7 +6255,7 @@ struct FAsyncPackageScope2
 };
 
 /** Just like TGuardValue for FAsyncLoadingThread::AsyncLoadingTickCounter but only works for the game thread */
-struct FAsyncLoadingTickScope2
+struct AUTORTFM_DISABLE FAsyncLoadingTickScope2
 {
 	FAsyncLoadingThread2& AsyncLoadingThread;
 	bool bNeedsToLeaveAsyncTick;
@@ -6946,7 +6948,6 @@ void FEventLoadNode2::Fire(FAsyncLoadingThreadState2* ThreadState)
 				[this, ParentState = ThreadState]()
 				{
 #if WITH_VERSE_VM
-					AutoRTFM::UnreachableIfClosed();
 					Verse::FRunningContext::Create([this, ParentState](Verse::FRunningContext Context) { ParallelLoadingWork(ParentState); });
 #else
 					ParallelLoadingWork(ParentState);
@@ -10292,8 +10293,6 @@ void FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 
 void FAsyncPackage2::EventDrivenCreateCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
 	const FCellExportMapEntry& Export = Header.CellExportMap[CellExportIndex];
 	FExportCell& ExportCell = Header.CellExportsView[CellExportIndex];
@@ -10341,8 +10340,6 @@ void FAsyncPackage2::EventDrivenCreateCellExport(const FAsyncPackageHeaderData& 
 
 void FAsyncPackage2::EventDrivenSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
 	const FCellExportMapEntry& Export = Header.CellExportMap[CellExportIndex];
 	FExportCell& ExportCell = Header.CellExportsView[CellExportIndex];
@@ -11266,7 +11263,6 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessAsyncLoadingFromGameThread
 				// Update heartbeat after 32 events
 				FThreadHeartBeat::Get().HeartBeat();
 				
-				AutoRTFM::UnreachableIfClosed();
 				FCoreDelegates::OnAsyncLoadingFlushUpdate.Broadcast();
 			}
 
@@ -11823,7 +11819,6 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 		}
 
 		// Call update callback once per tick on the game thread
-		AutoRTFM::UnreachableIfClosed();
 		FCoreDelegates::OnAsyncLoadingFlushUpdate.Broadcast();
 	}
 
@@ -11838,8 +11833,6 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 	, PackageStore(FPackageStore::Get())
 	, GlobalImportStore(*this)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	EventQueue.SetZenaphore(&AltZenaphore);
 
 	PendingPackages.Reserve(DefaultAsyncPackagesReserveCount);
@@ -11946,8 +11939,6 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 
 FAsyncLoadingThread2::~FAsyncLoadingThread2()
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	NotifyCompiledVersePackageDelegate.Unbind();
 
 	if (StopPreForkThreadsHandle.IsValid())
@@ -12074,8 +12065,6 @@ bool FAsyncLoadingThread2::Init()
 
 uint32 FAsyncLoadingThread2::Run()
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	const FTaskTagScope AsyncLoadingScope(ETaskTag::EAsyncLoadingThread);
 	// The pre-fork task workers run the parallel loading work that this thread launches, see -PreForkAsyncLoadingThread
 	const UE::Fork::FPreForkTaskScope PreForkTaskScope;
@@ -12164,8 +12153,6 @@ uint32 FAsyncLoadingThread2::Run()
 					Verse::FRunningContext RunningContext = Context.AcquireAccessForManualStackScanning();
 					ON_SCOPE_EXIT
 					{
-						AutoRTFM::UnreachableIfClosed();
-
 						RunningContext.RelinquishAccessForManualStackScanning();
 						Context.SetIsInManuallyEmptyStack(true);
 					};
@@ -12728,8 +12715,6 @@ void FAsyncLoadingThread2::NotifyScriptVersePackage(Verse::VPackage* Package)
 
 void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePackage, UPackage* Package, TArrayView<UObject*> Exports)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	FName PackageName = Package->GetFName();
 	FPackageId PackageId = FPackageId::FromName(PackageName);
 
@@ -14559,6 +14544,8 @@ void FAsyncLoadingThread2::DumpLoaderState(FAsyncLoadingSyncLoadContext* SyncLoa
 
 IAsyncPackageLoader* MakeAsyncPackageLoader2(FIoDispatcher& InIoDispatcher)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	return new FAsyncLoadingThread2(InIoDispatcher);
 }
 
