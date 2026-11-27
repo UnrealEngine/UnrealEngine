@@ -38,8 +38,10 @@
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "Subsystems/IPCGBaseSubsystem.h"
 #include "Subsystems/PCGEngineSubsystem.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "UObject/PackageReload.h"
 #include "UObject/StrongObjectPtr.h"
@@ -478,12 +480,21 @@ TArray<FPVEDataAssetSummary> UProceduralVegetationEditorSubsystem::ListDataAsset
 {
 	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
 
+	// The finds below run with the save restriction removed, which does not help while garbage collection holds the object hash lock.
+	if (IsGarbageCollectingAndLockingUObjectHashTables())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ListDataAssets: assets cannot be listed while garbage collection is running."));
+		return {};
+	}
+
 	FARFilter Filter;
 	Filter.bRecursiveClasses = true;
 
 	TArray<FString> KnownClassNames;
 	for (const TCHAR* ClassPath : DataAssetClassPaths)
 	{
+		// The classes are native and only read here, so the find is allowed during a package write; it never loads.
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
 		const UClass* Class = UClass::TryFindTypeSlow<UClass>(ClassPath, EFindFirstObjectOptions::ExactClass);
 		if (!ensureMsgf(Class, TEXT("ListDataAssets: PVE data asset class '%s' was not found; it may have been renamed."), ClassPath))
 		{
@@ -515,7 +526,11 @@ TArray<FPVEDataAssetSummary> UProceduralVegetationEditorSubsystem::ListDataAsset
 	}
 
 	TArray<FAssetData> Assets;
-	IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
+	{
+		// The registry looks up in-memory assets, which is fatal during a package write; reading them never writes into that package.
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
+		IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
+	}
 
 	TArray<FPVEDataAssetSummary> Summaries;
 	for (const FAssetData& Asset : Assets)
@@ -538,6 +553,13 @@ TArray<FString> UProceduralVegetationEditorSubsystem::ListAssets(const FString& 
 {
 	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
 
+	// The finds below run with the save restriction removed, which does not help while garbage collection holds the object hash lock.
+	if (IsGarbageCollectingAndLockingUObjectHashTables())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ListAssets: assets cannot be listed while garbage collection is running."));
+		return {};
+	}
+
 	FARFilter Filter;
 	Filter.ClassPaths.Add(UProceduralVegetation::StaticClass()->GetClassPathName());
 	Filter.bRecursiveClasses = true;
@@ -547,7 +569,11 @@ TArray<FString> UProceduralVegetationEditorSubsystem::ListAssets(const FString& 
 	}
 
 	TArray<FAssetData> Assets;
-	IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
+	{
+		// The registry looks up in-memory assets, which is fatal during a package write; reading them never writes into that package.
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
+		IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
+	}
 
 	TArray<FString> AssetPaths;
 	for (const FAssetData& Asset : Assets)

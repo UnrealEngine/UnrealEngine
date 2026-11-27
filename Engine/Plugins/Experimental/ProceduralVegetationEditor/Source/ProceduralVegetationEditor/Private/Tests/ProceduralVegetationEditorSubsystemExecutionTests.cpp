@@ -262,4 +262,25 @@ bool FPVEExecutionNodeErrorTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPVEListAssetsDuringPackageSaveTest, "PVE.EditorSubsystem.ListAssetsDuringPackageSave", UE::ProceduralVegetationEditor::ExecutionTests::TestFlags)
+bool FPVEListAssetsDuringPackageSaveTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ProceduralVegetationEditor::ExecutionTests;
+
+	UProceduralVegetationEditorSubsystem* Subsystem = GetSubsystem();
+	UTEST_NOT_NULL("PVE editor subsystem", Subsystem);
+
+	// Stands in for a tool call serviced while a package is being written.
+	const bool bWasSavingPackage = UE::IsSavingPackage();
+	UE::SetIsSavingPackage(true);
+	const TArray<FString> AssetPaths = Subsystem->ListAssets(TEXT("/ProceduralVegetationEditor"));
+	const TArray<FPVEDataAssetSummary> DataAssets = Subsystem->ListDataAssets();
+	const bool bStillSavingPackage = UE::IsSavingPackage();
+	UE::SetIsSavingPackage(bWasSavingPackage);
+
+	TestTrue(TEXT("The saving flag is restored"), bStillSavingPackage);
+	TestFalse(TEXT("ListAssets finds the shipped samples"), AssetPaths.IsEmpty());
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
