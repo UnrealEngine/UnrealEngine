@@ -895,7 +895,6 @@ float FTextLayout::GetLineViewHorizontalDisplayOffset(const FLineView& LineView)
 	switch (VisualJustification)
 	{
 	case ETextJustify::Left:
-	case ETextJustify::InvariantLeft:
 		{
 			const float ExtraSpace = LineView.Size.X - LineJustificationWidth;
 			OffsetAdjustment = -ExtraSpace;
@@ -910,7 +909,6 @@ float FTextLayout::GetLineViewHorizontalDisplayOffset(const FLineView& LineView)
 		break;
 
 	case ETextJustify::Right:
-	case ETextJustify::InvariantRight:
 		{
 			const float ExtraSpace = LayoutWidthNoMargin - LineJustificationWidth;
 			OffsetAdjustment = ExtraSpace;
@@ -1672,22 +1670,40 @@ void FTextLayout::CalculateLineTextDirection(FLineModel& LineModel) const
 	LineModel.DirtyFlags &= ~ELineModelDirtyState::TextBaseDirection;
 }
 
-ETextJustify::Type FTextLayout::CalculateLineViewVisualJustification(const FLineView& LineView) const
+namespace
 {
-	// Work out the visual justification to use for this line
-	ETextJustify::Type VisualJustification = Justification;
-	if (LineView.TextBaseDirection == TextBiDi::ETextDirection::RightToLeft)
+	/** The side a line of the given base direction aligns to: Left, Center or Right, never an Invariant value */
+	ETextJustify::Type FoldVisualJustification(
+		const ETextJustify::Type Justification, const TextBiDi::ETextDirection BaseDirection)
 	{
-		if (VisualJustification == ETextJustify::Left)
+		const bool bRightToLeft = BaseDirection == TextBiDi::ETextDirection::RightToLeft;
+		switch (Justification)
 		{
-			VisualJustification = ETextJustify::Right;
-		}
-		else if (VisualJustification == ETextJustify::Right)
-		{
-			VisualJustification = ETextJustify::Left;
+		case ETextJustify::Left:
+			return bRightToLeft ? ETextJustify::Right : ETextJustify::Left;
+
+		case ETextJustify::Right:
+			return bRightToLeft ? ETextJustify::Left : ETextJustify::Right;
+
+		case ETextJustify::InvariantLeft:
+			return ETextJustify::Left;
+
+		case ETextJustify::InvariantRight:
+			return ETextJustify::Right;
+
+		case ETextJustify::Center:
+			return ETextJustify::Center;
+
+		default:
+			checkNoEntry();
+			return Justification;
 		}
 	}
-	return VisualJustification;
+}
+
+ETextJustify::Type FTextLayout::CalculateLineViewVisualJustification(const FLineView& LineView) const
+{
+	return FoldVisualJustification(Justification, LineView.TextBaseDirection);
 }
 
 void FTextLayout::CreateWrappingCache()
@@ -3489,7 +3505,10 @@ void FTextLayout::SetJustification( ETextJustify::Type Value )
 
 ETextJustify::Type FTextLayout::GetVisualJustification() const
 {
-	return LineViews.Num() > 0 ? CalculateLineViewVisualJustification(LineViews[0]) : GetJustification();
+	// Without line views there is no base direction yet; Invariant values don't need one, and the rest pass through unchanged
+	return LineViews.Num() > 0
+		? CalculateLineViewVisualJustification(LineViews[0])
+		: FoldVisualJustification(GetJustification(), TextBiDi::ETextDirection::LeftToRight);
 }
 
 void FTextLayout::SetLineHeightPercentage( float Value )

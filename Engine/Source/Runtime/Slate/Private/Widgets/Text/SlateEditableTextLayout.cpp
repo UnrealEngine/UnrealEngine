@@ -3793,7 +3793,6 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 	switch (VisualJustification)
 	{
 	case ETextJustify::Right:
-	case ETextJustify::InvariantRight:
 		Factor = 1.0f;
 		break;
 	case ETextJustify::Center:
