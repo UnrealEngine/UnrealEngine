@@ -9,6 +9,7 @@
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/TextProperty.h"
+#include "UObject/UnrealType.h"
 #include "UserInterface/PropertyEditor/TedsBoolPropertyWidget.h"
 #include "UserInterface/PropertyEditor/TedsOptionalPropertyWidget.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -211,10 +212,41 @@ const UClass* UTedsPropertyEditorFactory::GetPropertyDeclaredClass(const FProper
 	return ObjectProperty->GetOwnerProperty()->GetClassMetaData(NAME_ObjectMustImplement);
 }
 
-// True when the class's type row, or any type deriving from it through the TypeInheritance relation, is backed by a Content Browser asset.
+// A Verse asset class wraps the Content Browser assets of its asset class whether Verse declares them or not; without an asset class it has none to pick.
+static bool IsVerseAssetClass(const UClass* Class)
+{
+	static const FName AssetForEditorName = "AssetForEditor";
+	static const FName VerseAssetPtrClassName = "VerseAssetPtr";
+	static const FName AssetClassName = "AssetClass";
+	static const FName VerseAssetClassName = "VerseAsset";
+	const FSoftObjectProperty* AssetProperty = Class ? FindFProperty<FSoftObjectProperty>(Class, AssetForEditorName) : nullptr;
+	const UClass* AssetPropertyOwner = AssetProperty ? AssetProperty->GetOwnerClass() : nullptr;
+	if (!AssetPropertyOwner || AssetPropertyOwner->GetFName() != VerseAssetPtrClassName)
+	{
+		return false;
+	}
+
+	const FObjectPropertyBase* AssetClassProperty = FindFProperty<FObjectPropertyBase>(Class, AssetClassName);
+	const UClass* AssetClassOwner = AssetClassProperty ? AssetClassProperty->GetOwnerClass() : nullptr;
+	const UObject* DefaultObject = Class->GetDefaultObject();
+	return AssetClassOwner && AssetClassOwner->GetFName() == VerseAssetClassName && DefaultObject
+		&& AssetClassProperty->GetObjectPropertyValue_InContainer(DefaultObject) != nullptr;
+}
+
 bool UTedsPropertyEditorFactory::HasVerseAssetType(const UE::Editor::DataStorage::ICoreProvider& Storage, const UClass& TypeClass)
 {
 	using namespace UE::Editor::DataStorage;
+
+	if (IsVerseAssetClass(&TypeClass))
+	{
+		return true;
+	}
+
+	// Only an interface can have Verse asset classes below it when it isn't one itself.
+	if (!TypeClass.HasAnyClassFlags(CLASS_Interface))
+	{
+		return false;
+	}
 
 	const RowHandle TypeRow = Storage.LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(&TypeClass));
 	const RelationTypeHandle TypeRelation = Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName);
@@ -223,15 +255,14 @@ bool UTedsPropertyEditorFactory::HasVerseAssetType(const UE::Editor::DataStorage
 		return false;
 	}
 
-	if (Storage.HasColumns<FVerseAssetTag>(TypeRow))
-	{
-		return true;
-	}
-
 	bool bHasAssetDescendant = false;
 	Storage.TraverseDescendants(TypeRelation, TypeRow, [&Storage, &bHasAssetDescendant](RowHandle Descendant, RowHandle, int32)
 		{
-			bHasAssetDescendant |= Storage.HasColumns<FVerseAssetTag>(Descendant);
+			if (!bHasAssetDescendant)
+			{
+				const FTypedElementClassTypeInfoColumn* ClassColumn = Storage.GetColumn<FTypedElementClassTypeInfoColumn>(Descendant);
+				bHasAssetDescendant = ClassColumn && IsVerseAssetClass(ClassColumn->TypeInfo.Get());
+			}
 		});
 	return bHasAssetDescendant;
 }

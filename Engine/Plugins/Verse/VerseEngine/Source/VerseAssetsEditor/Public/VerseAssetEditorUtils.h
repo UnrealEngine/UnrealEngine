@@ -19,6 +19,7 @@ class UVerseAssetPtr;
 struct FAssetData;
 struct FLinearColor;
 struct FSoftObjectPath;
+struct FTopLevelAssetPath;
 
 namespace verse
 {
@@ -91,6 +92,21 @@ namespace UE::VerseAssetsEditor
 
 	/** FindUnreflectedVerseAssetClass, using the plain asset picker's base class for DeclaredClass. */
 	VERSEASSETSEDITOR_API UClass* FindUnreflectedVerseAssetClass(const FAssetData& AssetData, UClass* DeclaredClass);
+
+	/**
+	 * The first of the base classes that wraps the asset while bound to no asset itself, or nullptr. Unlike FindUnreflectedVerseAssetClass it
+	 * never falls back to the asset's reflected class, so it tells whether an asset Verse doesn't declare can be wrapped.
+	 *
+	 * @param BaseClasses The Verse asset base classes accepted by the target property.
+	 */
+	VERSEASSETSEDITOR_API UClass* FindUnreflectedVerseAssetBaseClass(const FAssetData& AssetData, TConstArrayView<TObjectKey<UClass>> BaseClasses);
+
+	/**
+	 * Appends the asset classes the base classes wrap, bound to an asset or not, as roots of a search that includes subclasses.
+	 *
+	 * @param BaseClasses The Verse asset base classes accepted by the target property.
+	 */
+	VERSEASSETSEDITOR_API void GetVerseAssetRootClasses(TConstArrayView<TObjectKey<UClass>> BaseClasses, TArray<FTopLevelAssetPath>& OutAssetClasses);
 
 	/**
 	 * Creates a wrapper of VerseAssetClass, owned by Outer, initializes it from the asset's registry data and sets its asset reference.

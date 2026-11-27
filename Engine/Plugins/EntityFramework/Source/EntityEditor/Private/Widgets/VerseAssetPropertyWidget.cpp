@@ -8,6 +8,7 @@
 #include "AssetThumbnail.h"
 #include "ClassAccess/ClassAccessValidator.h"
 #include "Columns/TedsPropertyNodeColumns.h"
+#include "Component.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
@@ -18,7 +19,6 @@
 #include "Delegates/IDelegateInstance.h"
 #include "Editor.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
@@ -26,9 +26,12 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Entity.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IAssetTools.h"
+#include "IContentBrowserSingleton.h"
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
@@ -41,6 +44,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorClipboard.h"
 #include "PropertyEditorUtils.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PropertyHandle.h"
 #include "SAssetDropTarget.h"
 #include "SceneGraphEditorUtil.h"
@@ -58,15 +62,17 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/NameTypes.h"
-#include "UObject/OverridableManager.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -78,9 +84,8 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Pickers/AssetPicker/STedsAssetPickerContext.h"
 #include "Widgets/Pickers/TedsPickerDelegates.h"
-#include "Widgets/Pickers/VerseTypePicker/SVerseTypePickerContext.h"
-#include "Widgets/Pickers/VerseTypePicker/VerseAssetSelectionUtils.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SEverythingPicker.h"
@@ -88,6 +93,62 @@
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "VerseAssetPropertyWidget"
+
+namespace UE::EntityEditor::VerseAssetPick
+{
+	using namespace UE::Editor::DataStorage;
+
+	EVerseAssetMatch ResolvePick(const ICoreProvider& Storage, const UStruct* BaseType, RowHandle AssetRow, const TFunction<bool(RowHandle)>& AccessFilter, const TFunction<EVerseAssetMatch(const FAssetData&)>& UnreflectedRule)
+	{
+		// Without the relation every asset would read as unreflected, so none is taken.
+		const RelationTypeHandle Relation = Storage.FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName);
+		const RowHandle BaseRow = BaseType ? Storage.LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(BaseType)) : InvalidRowHandle;
+		if (!Storage.IsValidRelationType(Relation) || !Storage.IsRowAvailable(BaseRow) || !Storage.IsRowAvailable(AssetRow))
+		{
+			return EVerseAssetMatch::NotAccepted;
+		}
+
+		const RelationTypeHandle InheritsFrom = Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+		bool bIsReflected = false;
+		bool bIsInHierarchy = false;
+		bool bIsAccepted = false;
+		Storage.ForEachRelationSubject(Relation, AssetRow, [&Storage, InheritsFrom, BaseRow, &AccessFilter, &bIsReflected, &bIsInHierarchy, &bIsAccepted](RowHandle Subject)
+			{
+				if (bIsAccepted || !Storage.HasColumns<FVerseAssetTag>(Subject))
+				{
+					return;
+				}
+				bIsReflected = true;
+				if (Storage.IsDescendantOf(InheritsFrom, Subject, BaseRow, /*bIncludeSelf=*/true))
+				{
+					bIsInHierarchy = true;
+					bIsAccepted = !AccessFilter || AccessFilter(Subject);
+				}
+			});
+
+		if (bIsAccepted)
+		{
+			return EVerseAssetMatch::Accepted;
+		}
+		if (bIsReflected)
+		{
+			return bIsInHierarchy ? EVerseAssetMatch::NotAccessible : EVerseAssetMatch::NotAccepted;
+		}
+
+		if (!UnreflectedRule || !Storage.HasColumns<FAssetTag>(AssetRow))
+		{
+			return EVerseAssetMatch::NotAccepted;
+		}
+		const FAssetDataColumn_Experimental* AssetDataColumn = Storage.GetColumn<FAssetDataColumn_Experimental>(AssetRow);
+		if (AssetDataColumn == nullptr)
+		{
+			return EVerseAssetMatch::NotAccepted;
+		}
+		// A copy, since the rule may change storage and move the column.
+		const FAssetData AssetData = AssetDataColumn->AssetData;
+		return UnreflectedRule(AssetData);
+	}
+} // namespace UE::EntityEditor::VerseAssetPick
 
 namespace UE::Editor::DataStorage::Private
 {
@@ -132,8 +193,79 @@ namespace UE::Editor::DataStorage::Private
 			};
 	}
 
+	// The entity that would hold a reference on the edited object.
+	static const verse::entity* FindOwningEntity(const UObject* EditedObject)
+	{
+		if (EditedObject == nullptr)
+		{
+			return nullptr;
+		}
+		if (const verse::entity* Entity = Cast<verse::entity>(EditedObject))
+		{
+			return Entity;
+		}
+		const verse::component* Component = Cast<verse::component>(EditedObject);
+		if (Component == nullptr)
+		{
+			Component = EditedObject->GetTypedOuter<verse::component>();
+		}
+		return Component ? Component->GetEntity() : EditedObject->GetTypedOuter<verse::entity>();
+	}
+
+	static RowHandle LookupAssetRow(ICoreProvider& DataStorage, const FSoftObjectPath& AssetPath)
+	{
+		if (AssetPath.IsNull())
+		{
+			return InvalidRowHandle;
+		}
+		const RowHandle AssetRow = DataStorage.LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKeyView(AssetPath));
+		const FString AssetName = AssetPath.GetAssetName();
+		if (DataStorage.IsRowAvailable(AssetRow) || AssetPath.IsSubobject() || !AssetName.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive))
+		{
+			return AssetRow;
+		}
+		const FSoftObjectPath BlueprintPath(FTopLevelAssetPath(AssetPath.GetLongPackageFName(), FName(AssetName.LeftChop(2))));
+		return DataStorage.LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKeyView(BlueprintPath));
+	}
+
+	// Asset row backing a Verse asset (type or type-instance) row.
+	static RowHandle GetAssetRow(const ICoreProvider& DataStorage, RelationTypeHandle VerseTypeAssetRelation, RowHandle VerseAssetRow)
+	{
+		if (!UE::IsSavingPackage() && !IsGarbageCollecting())
+		{
+			if (DataStorage.IsValidRelationType(VerseTypeAssetRelation) && DataStorage.IsRowAvailable(VerseAssetRow))
+			{
+				const RowHandle AssetRow = DataStorage.GetRelationObject(VerseTypeAssetRelation, VerseAssetRow);
+				if (DataStorage.IsRowAvailable(AssetRow))
+				{
+					return AssetRow;
+				}
+			}
+		}
+		return InvalidRowHandle;
+	}
+
+	static FAssetData GetAssetData(const ICoreProvider& DataStorage, RowHandle AssetRow)
+	{
+		if (const FAssetDataColumn_Experimental* Column = DataStorage.GetColumn<FAssetDataColumn_Experimental>(AssetRow))
+		{
+			return Column->AssetData;
+		}
+
+		return FAssetData();
+	}
+
+	static void OpenAssetEditor(const FAssetData& AssetData)
+	{
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (AssetData.IsValid() && AssetEditorSubsystem)
+		{
+			AssetEditorSubsystem->OpenEditorForAsset(AssetData.GetAsset());
+		}
+	}
+
 	// SVerseAssetPropertyWidgetBase is the base class for all Verse asset property widgets, it holds the data for the property row in TEDS
-	// alongside the value accessors and checks. The value is tracked by its asset row, the type row only matters while applying a pick.
+	// alongside the value accessors and checks. The value is tracked by its asset row; Verse type rows only check a pick's access and resolve a value without an asset path.
 	class SVerseAssetPropertyWidgetBase : public SCompoundWidget
 	{
 	protected:
@@ -144,13 +276,7 @@ namespace UE::Editor::DataStorage::Private
 			MultipleValues
 		};
 
-		enum class EVerseAssetMatch : uint8
-		{
-			Accepted,
-			// The property accepts the asset, but the editing scope has no access to it.
-			NotAccessible,
-			NotAccepted
-		};
+		using EVerseAssetMatch = UE::EntityEditor::VerseAssetPick::EVerseAssetMatch;
 
 		void CommonConstruct(ICoreProvider* InDataStorage, RowHandle InTargetRow, RowHandle InWidgetRow);
 
@@ -171,25 +297,30 @@ namespace UE::Editor::DataStorage::Private
 		// The class every edited object's value shares, or null when a value is missing or the classes differ.
 		const UClass* GetUniformValueClass() const;
 		RowHandle FindValueAssetRow(const UObject* Value) const;
-		// Asset row backing a Verse asset (type or type-instance) row.
-		RowHandle GetAssetRow(RowHandle VerseAssetRow) const;
-		FAssetData GetAssetData(RowHandle AssetRow) const;
 		RowHandle GetCurrentAssetRow() const;
 		FAssetData GetCurrentAssetData() const;
 		// Opens the current asset in its editor.
 		void OpenCurrentAssetEditor() const;
-		static void OpenAssetEditor(const FAssetData& AssetData);
-		// The Verse asset row this property accepts for the asset at AssetPath under the picker's access rules; OutMatch tells why none is.
-		RowHandle ResolveVerseAssetRow(const FSoftObjectPath& AssetPath, EVerseAssetMatch* OutMatch = nullptr) const;
+		// Whether this property takes the asset row under the picker's access rules.
+		EVerseAssetMatch ResolvePick(RowHandle AssetRow) const;
+		// The asset row of the asset at AssetPath when this property takes it; OutMatch tells why it doesn't.
+		RowHandle FindPickableAssetRow(const FSoftObjectPath& AssetPath, EVerseAssetMatch* OutMatch = nullptr) const;
+
+		// The Verse asset classes the property accepts.
+		TArray<TObjectKey<UClass>> GetVerseAssetBaseClasses() const;
+		// Wether the asset is visible and referenceable.
+		const TFunction<EVerseAssetMatch(const FAssetData&)>& GetUnreflectedAssetRule() const;
+		// Rebuilds the unreflected asset rule on next use.
+		void ResetUnreflectedAssetRule();
 
 		bool CanEdit() const;
 		// Whether the property accepts no value at all.
 		bool IsClearable() const;
 
-		// Instantiates a wrapper for the Verse asset row inside each edited object; an invalid row clears.
-		// A module-level instance is copied from its object.
+		// Instantiates a wrapper for the asset row inside each edited object when this property takes it; a refused asset changes nothing.
 		// Works for optionals of Verse assets too, which it sets.
-		bool WriteValue(RowHandle VerseAssetRow);
+		bool WriteAsset(RowHandle AssetRow);
+		bool ClearValue();
 
 		bool CanCopy() const;
 		void OnCopy();
@@ -201,12 +332,17 @@ namespace UE::Editor::DataStorage::Private
 		RowHandle WidgetRow = InvalidRowHandle;
 
 	private:
-		// Resolves the clipboard to the Verse asset row it picks; None resolves to an invalid row.
-		bool GetClipboardVerseAssetRow(RowHandle& OutVerseAssetRow) const;
-		// The class to wrap AssetData in when the picked row is a Verse asset type row.
-		UClass* ChooseWrapperClass(RowHandle VerseAssetRow, const FAssetData& AssetData, bool& bOutCopyMatchingParams) const;
+		// Resolves the clipboard to the asset row it names when this property takes it; None resolves to an invalid row.
+		bool GetClipboardAssetRow(RowHandle& OutAssetRow) const;
+		// Sets each edited object's value to a new ClassToInstantiate wrapping AssetData, or to none without a class.
+		bool SetValues(UClass* ClassToInstantiate, const FAssetData& AssetData, bool bCopyMatchingParams);
+		void BuildUnreflectedAssetRule() const;
+		// One validator per edited entity, plus a referencer-less one when an edited object has no entity.
+		TArray<UE::EntityEditor::FAssetReferenceValidator> MakeAssetReferenceValidators() const;
 
 		mutable RelationTypeHandle VerseTypeAssetRelation = InvalidRelationTypeHandle;
+		mutable TFunction<EVerseAssetMatch(const FAssetData&)> UnreflectedAssetRule;
+		mutable bool bUnreflectedAssetRuleBuilt = false;
 	};
 
 	class SVerseAssetPicker : public SVerseAssetPropertyWidgetBase
@@ -225,10 +361,10 @@ namespace UE::Editor::DataStorage::Private
 	private:
 		FName GetSaveSettingsName() const;
 
-		void OnSelectionChanged(RowHandle VerseAssetRow, ESelectInfo::Type SelectInfo);
+		void OnSelectionChanged(RowHandle AssetRow, ESelectInfo::Type SelectInfo);
 
-		// Write the picked Verse asset back through the property handle and close the menu hosting this picker.
-		bool CommitVerseAssetRow(RowHandle VerseAssetRow);
+		// Write the picked asset back through the property handle and close the menu hosting this picker.
+		bool CommitAssetRow(RowHandle AssetRow);
 
 		// Actions on the current value.
 		bool HasCurrentAsset() const;
@@ -239,7 +375,7 @@ namespace UE::Editor::DataStorage::Private
 		void OnClear();
 
 		TSharedPtr<SWidget> PickerContext;
-		RowHandle PendingVerseAssetRow = InvalidRowHandle;
+		RowHandle PendingAssetRow = InvalidRowHandle;
 	};
 
 	class SVerseAssetPropertyWidget : public SVerseAssetPropertyWidgetBase
@@ -272,8 +408,8 @@ namespace UE::Editor::DataStorage::Private
 		FText GetBrowseToolTip() const;
 		const FSlateBrush* GetBrowseIcon() const;
 		void OnBrowse();
-		// The Verse asset row of the first Content Browser selection if this property accepts it.
-		RowHandle FindSelectedVerseAssetRow(EVerseAssetMatch* OutMatch = nullptr) const;
+		// The asset row of the first Content Browser selection if this property accepts it.
+		RowHandle FindSelectedAssetRow(EVerseAssetMatch* OutMatch = nullptr) const;
 		bool CanUseSelected() const;
 		FText GetUseSelectedToolTip() const;
 		void OnUseSelected();
@@ -480,40 +616,13 @@ namespace UE::Editor::DataStorage::Private
 		{
 			const FSoftObjectPath AssetPath = AssetProperty->GetPropertyValue_InContainer(Value).ToSoftObjectPath();
 			// A path without a row (moved asset, rows not populated yet) falls back to the class lookup.
-			const RowHandle AssetRow = AssetPath.IsNull() ? InvalidRowHandle : DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKey(AssetPath));
+			const RowHandle AssetRow = LookupAssetRow(*DataStorage, AssetPath);
 			if (DataStorage->IsRowAvailable(AssetRow))
 			{
 				return AssetRow;
 			}
 		}
-		return GetAssetRow(DataStorage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(Value->GetClass())));
-	}
-
-	RowHandle SVerseAssetPropertyWidgetBase::GetAssetRow(RowHandle VerseAssetRow) const
-	{
-		if (!UE::IsSavingPackage() && !IsGarbageCollecting())
-		{
-			const RelationTypeHandle Relation = GetVerseTypeAssetRelation();
-			if (DataStorage->IsValidRelationType(Relation) && DataStorage->IsRowAvailable(VerseAssetRow))
-			{
-				const RowHandle AssetRow = DataStorage->GetRelationObject(Relation, VerseAssetRow);
-				if (DataStorage->IsRowAvailable(AssetRow))
-				{
-					return AssetRow;
-				}
-			}
-		}
-		return InvalidRowHandle;
-	}
-
-	FAssetData SVerseAssetPropertyWidgetBase::GetAssetData(RowHandle AssetRow) const
-	{
-		if (const FAssetDataColumn_Experimental* Column = DataStorage->GetColumn<FAssetDataColumn_Experimental>(AssetRow))
-		{
-			return Column->AssetData;
-		}
-		
-		return FAssetData();
+		return GetAssetRow(*DataStorage, GetVerseTypeAssetRelation(), DataStorage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(Value->GetClass())));
 	}
 
 	RowHandle SVerseAssetPropertyWidgetBase::GetCurrentAssetRow() const
@@ -524,7 +633,7 @@ namespace UE::Editor::DataStorage::Private
 
 	FAssetData SVerseAssetPropertyWidgetBase::GetCurrentAssetData() const
 	{
-		return GetAssetData(GetCurrentAssetRow());
+		return GetAssetData(*DataStorage, GetCurrentAssetRow());
 	}
 
 	void SVerseAssetPropertyWidgetBase::OpenCurrentAssetEditor() const
@@ -532,37 +641,127 @@ namespace UE::Editor::DataStorage::Private
 		OpenAssetEditor(GetCurrentAssetData());
 	}
 
-	void SVerseAssetPropertyWidgetBase::OpenAssetEditor(const FAssetData& AssetData)
+	SVerseAssetPropertyWidgetBase::EVerseAssetMatch SVerseAssetPropertyWidgetBase::ResolvePick(RowHandle AssetRow) const
 	{
-		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
-		if (AssetData.IsValid() && AssetEditorSubsystem)
-		{
-			AssetEditorSubsystem->OpenEditorForAsset(AssetData.GetAsset());
-		}
+		return UE::EntityEditor::VerseAssetPick::ResolvePick(*DataStorage, GetBaseClass(), AssetRow,
+			MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()), GetUnreflectedAssetRule());
 	}
 
-	RowHandle SVerseAssetPropertyWidgetBase::ResolveVerseAssetRow(const FSoftObjectPath& AssetPath, EVerseAssetMatch* OutMatch) const
+	RowHandle SVerseAssetPropertyWidgetBase::FindPickableAssetRow(const FSoftObjectPath& AssetPath, EVerseAssetMatch* OutMatch) const
 	{
+		const RowHandle AssetRow = LookupAssetRow(*DataStorage, AssetPath);
+		const EVerseAssetMatch Match = ResolvePick(AssetRow);
 		if (OutMatch)
 		{
-			*OutMatch = EVerseAssetMatch::NotAccepted;
+			*OutMatch = Match;
 		}
-		const UClass* BaseClass = GetBaseClass();
-		const RowHandle AssetRow = BaseClass ? DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKeyView(AssetPath)) : InvalidRowHandle;
-		if (!DataStorage->IsRowAvailable(AssetRow))
+		return Match == EVerseAssetMatch::Accepted ? AssetRow : InvalidRowHandle;
+	}
+
+	TArray<TObjectKey<UClass>> SVerseAssetPropertyWidgetBase::GetVerseAssetBaseClasses() const
+	{
+		TArray<TObjectKey<UClass>> BaseClasses;
+		if (UClass* BaseClass = GetBaseClass())
 		{
-			return InvalidRowHandle;
+			// The property row's base class is either a Verse asset class or an interface that Verse asset classes implement.
+			if (BaseClass->HasAnyClassFlags(CLASS_Interface))
+			{
+				TArray<UClass*> ImplementingClasses;
+				UE::VerseAssetsEditor::GetVerseAssetClassesImplementing(BaseClass, BaseClasses, ImplementingClasses);
+			}
+			else
+			{
+				BaseClasses.Add(BaseClass);
+			}
 		}
-		const RowHandle VerseAssetRow = UE::Editor::AssetData::VerseAssetSelection::ResolveForAsset(*DataStorage, BaseClass, AssetRow,
-			MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()));
-		if (OutMatch)
+		return BaseClasses;
+	}
+
+	const TFunction<SVerseAssetPropertyWidgetBase::EVerseAssetMatch(const FAssetData&)>& SVerseAssetPropertyWidgetBase::GetUnreflectedAssetRule() const
+	{
+		BuildUnreflectedAssetRule();
+		return UnreflectedAssetRule;
+	}
+
+	void SVerseAssetPropertyWidgetBase::ResetUnreflectedAssetRule()
+	{
+		UnreflectedAssetRule.Reset();
+		bUnreflectedAssetRuleBuilt = false;
+	}
+
+	void SVerseAssetPropertyWidgetBase::BuildUnreflectedAssetRule() const
+	{
+		if (bUnreflectedAssetRuleBuilt)
 		{
-			// Resolving without the access rules only tells an inaccessible asset apart, it never picks one.
-			*OutMatch = VerseAssetRow != InvalidRowHandle ? EVerseAssetMatch::Accepted
-				: UE::Editor::AssetData::VerseAssetSelection::ResolveForAsset(*DataStorage, BaseClass, AssetRow) != InvalidRowHandle ? EVerseAssetMatch::NotAccessible
-				: EVerseAssetMatch::NotAccepted;
+			return;
 		}
-		return VerseAssetRow;
+		bUnreflectedAssetRuleBuilt = true;
+
+		TArray<TObjectKey<UClass>> BaseClasses = GetVerseAssetBaseClasses();
+		if (BaseClasses.IsEmpty())
+		{
+			return;
+		}
+
+		UnreflectedAssetRule = [BaseClasses = MoveTemp(BaseClasses), AssetTools = &IAssetTools::Get(), ContentBrowser = &IContentBrowserSingleton::Get(),
+			ReferenceValidators = MakeShared<TArray<UE::EntityEditor::FAssetReferenceValidator>>(MakeAssetReferenceValidators())](const FAssetData& AssetData)
+			{
+				if (UE::VerseAssetsEditor::FindUnreflectedVerseAssetBaseClass(AssetData, BaseClasses) == nullptr)
+				{
+					return EVerseAssetMatch::NotAccepted;
+				}
+				if (!AssetTools->IsAssetVisible(AssetData) || !ContentBrowser->IsAssetAccessible(FIsAssetAccessibleParams(AssetData)))
+				{
+					return EVerseAssetMatch::NotAccessible;
+				}
+				for (const UE::EntityEditor::FAssetReferenceValidator& ReferenceValidator : *ReferenceValidators)
+				{
+					const TValueOrError<UE::EntityEditor::FClassAccessDecision, UE::UnifiedError::FError> Access = ReferenceValidator.GetAssetAccess(AssetData);
+					if (!Access.HasValue() || !Access.GetValue().IsAllowed())
+					{
+						return EVerseAssetMatch::NotAccessible;
+					}
+				}
+				return EVerseAssetMatch::Accepted;
+			};
+	}
+
+	TArray<UE::EntityEditor::FAssetReferenceValidator> SVerseAssetPropertyWidgetBase::MakeAssetReferenceValidators() const
+	{
+		using namespace UE::EntityEditor;
+
+		TArray<UObject*> OuterObjects;
+		if (const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
+		{
+			PropertyHandle->GetOuterObjects(OuterObjects);
+		}
+
+		TArray<FAssetReferenceValidator> ReferenceValidators;
+		TArray<const verse::entity*> Entities;
+		bool bHasObjectWithoutEntity = OuterObjects.IsEmpty();
+		for (const UObject* EditedObject : OuterObjects)
+		{
+			if (const UObject* Instance = EditedObject ? UE::FPropertyBagRepository::Get().FindInstanceForDataObject(EditedObject) : nullptr)
+			{
+				EditedObject = Instance;
+			}
+			const verse::entity* Entity = FindOwningEntity(EditedObject);
+			if (Entity == nullptr)
+			{
+				bHasObjectWithoutEntity = true;
+			}
+			else if (!Entities.Contains(Entity))
+			{
+				Entities.Add(Entity);
+				ReferenceValidators.Add(FAssetReferenceValidator::ForEntity(Entity));
+			}
+		}
+		// A referencer-less context still runs the asset reference filter, unlike ForEntity without an entity.
+		if (bHasObjectWithoutEntity)
+		{
+			ReferenceValidators.Add(FAssetReferenceValidator::ForAsset(FAssetData()));
+		}
+		return ReferenceValidators;
 	}
 
 	bool SVerseAssetPropertyWidgetBase::CanEdit() const
@@ -583,46 +782,51 @@ namespace UE::Editor::DataStorage::Private
 		return Property && !Property->HasAnyPropertyFlags(CPF_NoClear | CPF_NonNullable);
 	}
 
-	bool SVerseAssetPropertyWidgetBase::WriteValue(RowHandle VerseAssetRow)
+	bool SVerseAssetPropertyWidgetBase::WriteAsset(RowHandle AssetRow)
+	{
+		if (!CanEdit() || ResolvePick(AssetRow) != EVerseAssetMatch::Accepted)
+		{
+			return false;
+		}
+
+		// Picking the asset already held changes nothing.
+		RowHandle CurrentAssetRow = InvalidRowHandle;
+		if (GetValueState(CurrentAssetRow) == EValueState::SingleValue && CurrentAssetRow == AssetRow)
+		{
+			return true;
+		}
+
+		const FAssetData AssetData = GetAssetData(*DataStorage, AssetRow);
+		bool bCopyMatchingParams = false;
+		UClass* ClassToInstantiate = AssetData.IsValid() ? UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(GetUniformValueClass(), GetVerseAssetBaseClasses(), AssetData, bCopyMatchingParams) : nullptr;
+		return ClassToInstantiate && SetValues(ClassToInstantiate, AssetData, bCopyMatchingParams);
+	}
+
+	bool SVerseAssetPropertyWidgetBase::ClearValue()
+	{
+		if (!CanEdit() || !IsClearable())
+		{
+			return false;
+		}
+
+		RowHandle CurrentAssetRow = InvalidRowHandle;
+		if (GetValueState(CurrentAssetRow) == EValueState::SingleValue && CurrentAssetRow == InvalidRowHandle)
+		{
+			return true;
+		}
+		return SetValues(nullptr, FAssetData(), /*bCopyMatchingParams*/ false);
+	}
+
+	bool SVerseAssetPropertyWidgetBase::SetValues(UClass* ClassToInstantiate, const FAssetData& AssetData, bool bCopyMatchingParams)
 	{
 		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
-		if (!PropertyHandle || !CanEdit() || (VerseAssetRow == InvalidRowHandle && !IsClearable()))
+		if (!PropertyHandle)
 		{
 			return false;
 		}
 
 		// Applying the value may rebuild the owning panel and release this widget before the call returns.
 		const TSharedRef<SWidget> KeepAlive = AsShared();
-
-		// Subjects sharing an asset count as the same value.
-		RowHandle CurrentAssetRow = InvalidRowHandle;
-		if (GetValueState(CurrentAssetRow) == EValueState::SingleValue && CurrentAssetRow == GetAssetRow(VerseAssetRow))
-		{
-			return true;
-		}
-
-		UClass* ClassToInstantiate = nullptr;
-		UObject* Template = nullptr;
-		FAssetData AssetData;
-		bool bCopyMatchingParams = false;
-		if (VerseAssetRow != InvalidRowHandle)
-		{
-			if (DataStorage->HasColumns<FTypeInstanceTag>(VerseAssetRow))
-			{
-				const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(VerseAssetRow);
-				Template = ObjectColumn ? ObjectColumn->Object.Get() : nullptr;
-				ClassToInstantiate = Template ? Template->GetClass() : nullptr;
-			}
-			else
-			{
-				AssetData = GetAssetData(GetAssetRow(VerseAssetRow));
-				ClassToInstantiate = AssetData.IsValid() ? ChooseWrapperClass(VerseAssetRow, AssetData, bCopyMatchingParams) : nullptr;
-			}
-			if (!ClassToInstantiate)
-			{
-				return false;
-			}
-		}
 
 		// Check for Class Within.
 		TArray<UObject*> OuterObjects;
@@ -670,22 +874,10 @@ namespace UE::Editor::DataStorage::Private
 				continue;
 			}
 
-			UObject* Instance = nullptr;
-			if (Template)
+			UObject* Instance = UE::VerseAssetsEditor::NewVerseAsset(Outer, ClassToInstantiate, AssetData);
+			if (PreviousValues.IsValidIndex(OuterIndex) && PreviousValues[OuterIndex])
 			{
-				Instance = NewObject<UObject>(Outer, ClassToInstantiate, NAME_None, RF_Transactional | Outer->GetMaskedFlags(RF_PropagateToSubObjects), Template);
-				if (FOverridableManager::Get().IsEnabled(Instance))
-				{
-					FOverridableManager::Get().OverrideAllObjectProperties(Instance);
-				}
-			}
-			else
-			{
-				Instance = UE::VerseAssetsEditor::NewVerseAsset(Outer, ClassToInstantiate, AssetData);
-				if (PreviousValues.IsValidIndex(OuterIndex) && PreviousValues[OuterIndex])
-				{
-					UE::VerseAssetsEditor::CopyMatchingParams(PreviousValues[OuterIndex], Instance);
-				}
+				UE::VerseAssetsEditor::CopyMatchingParams(PreviousValues[OuterIndex], Instance);
 			}
 			NewInstances.Emplace(Instance);
 			PerObjectValues.Add(PropertyEditorUtils::FormatObjectValue(*PropertyHandle, Instance));
@@ -711,7 +903,7 @@ namespace UE::Editor::DataStorage::Private
 		RowHandle AssetRow = InvalidRowHandle;
 		if (GetValueState(AssetRow) == EValueState::SingleValue && AssetRow != InvalidRowHandle)
 		{
-			const FAssetData AssetData = GetAssetData(AssetRow);
+			const FAssetData AssetData = GetAssetData(*DataStorage, AssetRow);
 			if (AssetData.IsValid())
 			{
 				FPropertyEditorClipboard::ClipboardCopy(*AssetData.GetExportTextName());
@@ -721,22 +913,29 @@ namespace UE::Editor::DataStorage::Private
 
 	bool SVerseAssetPropertyWidgetBase::CanPaste() const
 	{
-		RowHandle VerseAssetRow = InvalidRowHandle;
-		return CanEdit() && GetClipboardVerseAssetRow(VerseAssetRow) && (VerseAssetRow != InvalidRowHandle || IsClearable());
+		RowHandle AssetRow = InvalidRowHandle;
+		return CanEdit() && GetClipboardAssetRow(AssetRow) && (AssetRow != InvalidRowHandle || IsClearable());
 	}
 
 	void SVerseAssetPropertyWidgetBase::OnPaste()
 	{
-		RowHandle VerseAssetRow = InvalidRowHandle;
-		if (CanEdit() && GetClipboardVerseAssetRow(VerseAssetRow))
+		RowHandle AssetRow = InvalidRowHandle;
+		if (CanEdit() && GetClipboardAssetRow(AssetRow))
 		{
-			WriteValue(VerseAssetRow);
+			if (AssetRow == InvalidRowHandle)
+			{
+				ClearValue();
+			}
+			else
+			{
+				WriteAsset(AssetRow);
+			}
 		}
 	}
 
-	bool SVerseAssetPropertyWidgetBase::GetClipboardVerseAssetRow(RowHandle& OutVerseAssetRow) const
+	bool SVerseAssetPropertyWidgetBase::GetClipboardAssetRow(RowHandle& OutAssetRow) const
 	{
-		OutVerseAssetRow = InvalidRowHandle;
+		OutAssetRow = InvalidRowHandle;
 
 		FString ClipboardText;
 		FPropertyEditorClipboard::ClipboardPaste(ClipboardText);
@@ -760,36 +959,8 @@ namespace UE::Editor::DataStorage::Private
 			return false;
 		}
 
-		OutVerseAssetRow = ResolveVerseAssetRow(FSoftObjectPath(ObjectPath));
-		return OutVerseAssetRow != InvalidRowHandle;
-	}
-
-	UClass* SVerseAssetPropertyWidgetBase::ChooseWrapperClass(RowHandle VerseAssetRow, const FAssetData& AssetData, bool& bOutCopyMatchingParams) const
-	{
-		bOutCopyMatchingParams = false;
-		const FTypedElementClassTypeInfoColumn* ClassColumn = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(VerseAssetRow);
-		UClass* ReflectedClass = ClassColumn ? const_cast<UClass*>(ClassColumn->TypeInfo.Get()) : nullptr;
-
-		TArray<TObjectKey<UClass>> BaseClasses;
-		if (UClass* BaseClass = GetBaseClass())
-		{
-			if (BaseClass->HasAnyClassFlags(CLASS_Interface))
-			{
-				TArray<UClass*> ImplementingClasses;
-				UE::VerseAssetsEditor::GetVerseAssetClassesImplementing(BaseClass, BaseClasses, ImplementingClasses);
-			}
-			else if (BaseClass->IsChildOf<verse::asset>())
-			{
-				BaseClasses.Add(BaseClass);
-			}
-		}
-
-		// A property no Verse asset base class satisfies can only hold the asset's reflected class.
-		if (BaseClasses.IsEmpty())
-		{
-			return ReflectedClass;
-		}
-		return UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(GetUniformValueClass(), BaseClasses, AssetData, bOutCopyMatchingParams);
+		OutAssetRow = FindPickableAssetRow(FSoftObjectPath(ObjectPath));
+		return OutAssetRow != InvalidRowHandle;
 	}
 
 	//
@@ -798,11 +969,23 @@ namespace UE::Editor::DataStorage::Private
 
 	void SVerseAssetPicker::Construct(const FArguments& InArgs)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SVerseAssetPicker::Construct);
+
 		CommonConstruct(InArgs._DataStorage, InArgs._TargetRow, InArgs._WidgetRow);
 
-		PickerContext = SNew(UE::Editor::AssetData::SVerseTypePickerContext)
-			.BaseType(GetBaseClass())
-			.RowFilter(MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()))
+		TArray<FTopLevelAssetPath> RootClasses;
+		UE::VerseAssetsEditor::GetVerseAssetRootClasses(GetVerseAssetBaseClasses(), RootClasses);
+
+		// Asked for every listed asset, so the access rules are built once here.
+		auto ShouldFilterAsset = [Storage = DataStorage, BaseType = GetBaseClass(),
+			AccessFilter = MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()), UnreflectedRule = GetUnreflectedAssetRule()](RowHandle AssetRow)
+			{
+				return UE::EntityEditor::VerseAssetPick::ResolvePick(*Storage, BaseType, AssetRow, AccessFilter, UnreflectedRule) != EVerseAssetMatch::Accepted;
+			};
+
+		PickerContext = SNew(UE::Editor::AssetData::STedsAssetPickerContext)
+			.RootClasses(MoveTemp(RootClasses))
+			.OnShouldFilterAsset(UE::Editor::AssetData::FOnShouldFilterRow::CreateLambda(MoveTemp(ShouldFilterAsset)))
 			.SaveSettingsName(GetSaveSettingsName())
 			.OnSelectionChanged(UE::Editor::AssetData::FOnSelectionChanged::CreateSP(this, &SVerseAssetPicker::OnSelectionChanged));
 
@@ -854,7 +1037,7 @@ namespace UE::Editor::DataStorage::Private
 	{
 		if (InKeyEvent.GetKey() == EKeys::Enter && PickerContext && (PickerContext->HasKeyboardFocus() || PickerContext->HasFocusedDescendants()))
 		{
-			if (CommitVerseAssetRow(PendingVerseAssetRow))
+			if (CommitAssetRow(PendingAssetRow))
 			{
 				return FReply::Handled();
 			}
@@ -874,25 +1057,26 @@ namespace UE::Editor::DataStorage::Private
 		return "VerseAssetPropertyPicker";
 	}
 
-	void SVerseAssetPicker::OnSelectionChanged(RowHandle VerseAssetRow, ESelectInfo::Type SelectInfo)
+	void SVerseAssetPicker::OnSelectionChanged(RowHandle AssetRow, ESelectInfo::Type SelectInfo)
 	{
-		PendingVerseAssetRow = SelectInfo == ESelectInfo::Direct ? InvalidRowHandle : VerseAssetRow;
+		PendingAssetRow = SelectInfo == ESelectInfo::Direct ? InvalidRowHandle : AssetRow;
 		if (SelectInfo == ESelectInfo::OnMouseClick || SelectInfo == ESelectInfo::OnKeyPress)
 		{
-			CommitVerseAssetRow(VerseAssetRow);
+			CommitAssetRow(AssetRow);
 		}
 	}
 
-	bool SVerseAssetPicker::CommitVerseAssetRow(RowHandle VerseAssetRow)
+	bool SVerseAssetPicker::CommitAssetRow(RowHandle AssetRow)
 	{
-		if (!DataStorage->IsRowAvailable(VerseAssetRow) || !DataStorage->HasColumns<FVerseAssetTag>(VerseAssetRow) || !CanEdit())
+		// A refused asset leaves the menu open.
+		if (!CanEdit() || ResolvePick(AssetRow) != EVerseAssetMatch::Accepted)
 		{
 			return false;
 		}
 
 		// Write before dismissing: closing the menu releases the widget row that holds the property handle.
 		const TSharedRef<SWidget> KeepAlive = AsShared();
-		const bool bWritten = WriteValue(VerseAssetRow);
+		const bool bWritten = WriteAsset(AssetRow);
 
 		// Dismiss whichever menu contains this picker.
 		FSlateApplication::Get().DismissMenuByWidget(KeepAlive);
@@ -942,7 +1126,7 @@ namespace UE::Editor::DataStorage::Private
 		if (CanClear())
 		{
 			const TSharedRef<SWidget> KeepAlive = AsShared();
-			WriteValue(InvalidRowHandle);
+			ClearValue();
 			FSlateApplication::Get().DismissMenuByWidget(KeepAlive);
 		}
 	}
@@ -1298,7 +1482,7 @@ namespace UE::Editor::DataStorage::Private
 		}
 	}
 
-	RowHandle SVerseAssetPropertyWidget::FindSelectedVerseAssetRow(EVerseAssetMatch* OutMatch) const
+	RowHandle SVerseAssetPropertyWidget::FindSelectedAssetRow(EVerseAssetMatch* OutMatch) const
 	{
 		if (OutMatch)
 		{
@@ -1316,18 +1500,18 @@ namespace UE::Editor::DataStorage::Private
 		}
 
 		// Only the first selection is considered.
-		return ResolveVerseAssetRow(SelectedAssets[0].GetSoftObjectPath(), OutMatch);
+		return FindPickableAssetRow(SelectedAssets[0].GetSoftObjectPath(), OutMatch);
 	}
 
 	bool SVerseAssetPropertyWidget::CanUseSelected() const
 	{
-		return CanEdit() && FindSelectedVerseAssetRow() != InvalidRowHandle;
+		return CanEdit() && FindSelectedAssetRow() != InvalidRowHandle;
 	}
 
 	FText SVerseAssetPropertyWidget::GetUseSelectedToolTip() const
 	{
 		EVerseAssetMatch Match = EVerseAssetMatch::NotAccepted;
-		FindSelectedVerseAssetRow(&Match);
+		FindSelectedAssetRow(&Match);
 		switch (Match)
 		{
 		case EVerseAssetMatch::Accepted:
@@ -1341,11 +1525,10 @@ namespace UE::Editor::DataStorage::Private
 
 	void SVerseAssetPropertyWidget::OnUseSelected()
 	{
-		// An invalid row would clear the value.
-		const RowHandle VerseAssetRow = FindSelectedVerseAssetRow();
-		if (VerseAssetRow != InvalidRowHandle)
+		const RowHandle AssetRow = FindSelectedAssetRow();
+		if (AssetRow != InvalidRowHandle)
 		{
-			WriteValue(VerseAssetRow);
+			WriteAsset(AssetRow);
 		}
 	}
 
@@ -1356,7 +1539,7 @@ namespace UE::Editor::DataStorage::Private
 			return false;
 		}
 		EVerseAssetMatch Match = EVerseAssetMatch::NotAccepted;
-		if (ResolveVerseAssetRow(InAssets[0].GetSoftObjectPath(), &Match) != InvalidRowHandle)
+		if (FindPickableAssetRow(InAssets[0].GetSoftObjectPath(), &Match) != InvalidRowHandle)
 		{
 			return true;
 		}
@@ -1368,11 +1551,10 @@ namespace UE::Editor::DataStorage::Private
 
 	void SVerseAssetPropertyWidget::OnAssetDropped(const FDragDropEvent& /*DragDropEvent*/, TArrayView<FAssetData> InAssets)
 	{
-		// An invalid row would clear the value.
-		const RowHandle VerseAssetRow = CanEdit() && InAssets.Num() == 1 ? ResolveVerseAssetRow(InAssets[0].GetSoftObjectPath()) : InvalidRowHandle;
-		if (VerseAssetRow != InvalidRowHandle)
+		const RowHandle AssetRow = CanEdit() && InAssets.Num() == 1 ? FindPickableAssetRow(InAssets[0].GetSoftObjectPath()) : InvalidRowHandle;
+		if (AssetRow != InvalidRowHandle)
 		{
-			WriteValue(VerseAssetRow);
+			WriteAsset(AssetRow);
 		}
 	}
 
@@ -1530,6 +1712,7 @@ namespace UE::Editor::DataStorage::Private
 
 	void SVerseAssetPropertyWidget::OnVerseBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults)
 	{
+		ResetUnreflectedAssetRule();
 		RefreshParamsState();
 	}
 
@@ -1540,7 +1723,7 @@ namespace UE::Editor::DataStorage::Private
 		{
 		case EValueState::SingleValue:
 			{
-				const FAssetData AssetData = GetAssetData(AssetRow);
+				const FAssetData AssetData = GetAssetData(*DataStorage, AssetRow);
 				return AssetData.IsValid() ? FText::FromName(AssetData.AssetName) : LOCTEXT("None", "None");
 			}
 		case EValueState::MultipleValues:

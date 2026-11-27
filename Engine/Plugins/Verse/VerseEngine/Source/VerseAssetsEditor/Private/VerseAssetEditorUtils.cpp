@@ -7,6 +7,7 @@
 #include "Assets/AssetTypes.h"
 #include "Assets/VerseMaterialReflection.h"
 #include "Colors/VerseColor.h"
+#include "Engine/Blueprint.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/ScopeExit.h"
@@ -19,6 +20,7 @@
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectHash.h"
 #include "VerseString.h"
 #include "VerseVM/VVMNames.h"
@@ -66,6 +68,17 @@ namespace UE::VerseAssetsEditor
 			}
 
 			return FSoftObjectPath();
+		}
+
+		/** The class default object of a Verse asset class that can wrap assets Verse doesn't declare, or null when the class can't. */
+		static const verse::asset* GetWrapperBaseDefaultObject(const UClass* VerseAssetBaseClass)
+		{
+			if (VerseAssetBaseClass == nullptr || VerseAssetBaseClass->HasAnyClassFlags(CLASS_Abstract | CLASS_NewerVersionExists))
+			{
+				return nullptr;
+			}
+			const verse::asset* BaseCDO = Cast<verse::asset>(VerseAssetBaseClass->GetDefaultObject());
+			return BaseCDO && GetBoundAssetPath(*BaseCDO).IsNull() ? BaseCDO : nullptr;
 		}
 
 		/**
@@ -266,23 +279,47 @@ namespace UE::VerseAssetsEditor
 
 	UClass* FindUnreflectedVerseAssetClass(const FAssetData& AssetData, TConstArrayView<TObjectKey<UClass>> BaseClasses)
 	{
+		if (UClass* VerseAssetBaseClass = FindUnreflectedVerseAssetBaseClass(AssetData, BaseClasses))
+		{
+			return VerseAssetBaseClass;
+		}
+
+		// In cases where no base class could be found (e.g. an interface-typed property), the reflected class must be returned.
+		return FindReflectedVerseAssetClass(BaseClasses, AssetData.GetSoftObjectPath());
+	}
+
+	UClass* FindUnreflectedVerseAssetBaseClass(const FAssetData& AssetData, TConstArrayView<TObjectKey<UClass>> BaseClasses)
+	{
 		for (const TObjectKey<UClass>& ClassKey : BaseClasses)
 		{
 			UClass* VerseAssetBaseClass = ClassKey.ResolveObjectPtr();
-			if (VerseAssetBaseClass == nullptr)
-			{
-				continue;
-			}
-
-			const verse::asset* BaseCDO = VerseAssetBaseClass->GetDefaultObject<verse::asset>();
-			if (BaseCDO->IsAssetDataSupported(AssetData) && Private::GetBoundAssetPath(*BaseCDO).IsNull())
+			const verse::asset* BaseCDO = Private::GetWrapperBaseDefaultObject(VerseAssetBaseClass);
+			if (BaseCDO && BaseCDO->IsAssetDataSupported(AssetData))
 			{
 				return VerseAssetBaseClass;
 			}
 		}
+		return nullptr;
+	}
 
-		// In cases where no base class could be found (e.g. an interface-typed property), the reflected class must be returned
-		return FindReflectedVerseAssetClass(BaseClasses, AssetData.GetSoftObjectPath());
+	void GetVerseAssetRootClasses(TConstArrayView<TObjectKey<UClass>> BaseClasses, TArray<FTopLevelAssetPath>& OutAssetClasses)
+	{
+		for (const TObjectKey<UClass>& ClassKey : BaseClasses)
+		{
+			const UClass* BaseClass = ClassKey.ResolveObjectPtr();
+			const verse::asset* BaseCDO = BaseClass && !BaseClass->HasAnyClassFlags(CLASS_NewerVersionExists) ? Cast<verse::asset>(BaseClass->GetDefaultObject()) : nullptr;
+			const UClass* AssetClass = BaseCDO ? BaseCDO->GetAssetClass() : nullptr;
+			if (AssetClass == nullptr)
+			{
+				continue;
+			}
+
+			OutAssetClasses.AddUnique(AssetClass->GetClassPathName());
+			if (AssetClass->IsChildOf<UClass>())
+			{
+				OutAssetClasses.AddUnique(UBlueprint::StaticClass()->GetClassPathName());
+			}
+		}
 	}
 
 	UClass* FindUnreflectedVerseAssetClass(const FAssetData& AssetData, UClass* DeclaredClass)

@@ -32,6 +32,6 @@ private:
 	static FName GetPropertyTableName(const FProperty& Property);
 	static UVerseClass* GetPropertyVerseClass(const FProperty& Property);
 	static const UClass* GetPropertyDeclaredClass(const FProperty& Property);
-	// True when the class's type row, or any type deriving from it through the TypeInheritance relation, is backed by a Content Browser asset.
+	// True when the class is a Verse asset class with an asset class, or an interface that such a class implements.
 	static bool HasVerseAssetType(const UE::Editor::DataStorage::ICoreProvider& Storage, const UClass& TypeClass);
 };

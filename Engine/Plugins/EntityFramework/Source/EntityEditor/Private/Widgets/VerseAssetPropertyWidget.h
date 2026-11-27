@@ -2,12 +2,32 @@
 
 #pragma once
 
+#include "CoreTypes.h"
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Templates/Function.h"
 #include "UObject/ObjectMacros.h"
 
 #include "VerseAssetPropertyWidget.generated.h"
+
+class UStruct;
+struct FAssetData;
+
+namespace UE::EntityEditor::VerseAssetPick
+{
+	// Whether a property takes an asset.
+	enum class EVerseAssetMatch : uint8
+	{
+		NotAccepted,
+		// The property accepts the asset, but an access rule refuses it.
+		NotAccessible,
+		Accepted
+	};
+
+	// Whether a property typed BaseType takes the asset row.
+	EVerseAssetMatch ResolvePick(const UE::Editor::DataStorage::ICoreProvider& Storage, const UStruct* BaseType, UE::Editor::DataStorage::RowHandle AssetRow, const TFunction<bool(UE::Editor::DataStorage::RowHandle)>& AccessFilter, const TFunction<EVerseAssetMatch(const FAssetData&)>& UnreflectedRule);
+} // namespace UE::EntityEditor::VerseAssetPick
 
 // Widget factory to construct the widgets to display for Verse asset properties in the property editor.
 UCLASS()

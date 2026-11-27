@@ -5,18 +5,18 @@
 #include "DataStorage/CommonTypes.h"
 #include "Widgets/Pickers/TedsPickerDelegates.h"
 
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
-#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
-#include "UObject/WeakObjectPtrTemplates.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FMenuBuilder;
-class UStruct;
 enum class EThumbnailSize : uint8;
 struct FGeometry;
 struct FPointerEvent;
@@ -30,29 +30,23 @@ namespace UE::Editor::DataStorage
 
 namespace UE::Editor::DataStorage::QueryStack
 {
-	class FQueryNode;
-	class FRelationRowNode;
 	class FRowFilterNode;
 	class IRowNode;
 } // namespace UE::Editor::DataStorage::QueryStack
 
 namespace UE::Editor::AssetData
 {
-	// Uses standard asset widgets for Verse type selections.
-	class SVerseTypePickerContext : public SCompoundWidget
+	// Lists the Content Browser assets of a set of classes with standard asset widgets.
+	class STedsAssetPickerContext : public SCompoundWidget
 	{
 	public:
-		SLATE_BEGIN_ARGS(SVerseTypePickerContext)
-			: _BaseType(nullptr)
-			, _AutohideSearchBar(false)
+		SLATE_BEGIN_ARGS(STedsAssetPickerContext)
+			: _AutohideSearchBar(false)
 			, _GenerateRowToolTips(true)
 			, _ExpandToolTipsByDefault(true)
 			{}
-			// Lists this type and its subtypes (Verse class hierarchy). Required for any results to show.
-			SLATE_ARGUMENT(UStruct*, BaseType)
-
-			// If set, only the Verse types passing this filter are listed and selectable.
-			SLATE_ARGUMENT(TFunction<bool(DataStorage::RowHandle)>, RowFilter)
+			// Lists the Content Browser assets of these classes and their subclasses; none lists nothing.
+			SLATE_ARGUMENT(TArray<FTopLevelAssetPath>, RootClasses)
 
 			// When true, the search bar is hidden and searching is disabled.
 			SLATE_ARGUMENT(bool, AutohideSearchBar)
@@ -68,10 +62,10 @@ namespace UE::Editor::AssetData
 			// (mirrors FAssetPickerConfig::SaveSettingsName).
 			SLATE_ARGUMENT(FName, SaveSettingsName)
 
-			// Asked once per redirected Content Browser asset row: return true to filter the row out of the picker, false to list it.
+			// Asked once per listed Content Browser asset row: return true to filter the row out of the picker, false to list it.
 			SLATE_EVENT(FOnShouldFilterRow, OnShouldFilterAsset)
 
-			// Reports the selected Verse type row. InvalidRowHandle represents a cleared or unresolved selection.
+			// Reports the selected Content Browser asset row; InvalidRowHandle is a cleared selection.
 			SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 		SLATE_END_ARGS()
 
@@ -98,7 +92,7 @@ namespace UE::Editor::AssetData
 		bool MatchesSearchText(const FVirtualPathColumn_Experimental& VirtualPathColumn) const;
 		void OnSearchTextChanged(const FText& InSearchText);
 
-		// Converts the selected asset row to the context's selection identity.
+		// Forwards the table viewer's selection to OnSelectionChanged.
 		void OnAssetPickerSelectionChanged(DataStorage::RowHandle Row, ESelectInfo::Type SelectInfo);
 
 		FOnSelectionChanged OnSelectionChanged;
@@ -106,19 +100,9 @@ namespace UE::Editor::AssetData
 		// The data storage feature this context was constructed against.
 		DataStorage::ICoreProvider* Storage = nullptr;
 
-		// The Verse type query node, cached so it stays alive for this widget.
-		TSharedPtr<DataStorage::QueryStack::FQueryNode> QueryNode;
-
-		// Follows Asset-tagged edges to the Content Browser rows.
-		TSharedPtr<DataStorage::QueryStack::FRelationRowNode> RedirectNode;
-		TWeakObjectPtr<UStruct> BaseType;
-		TFunction<bool(DataStorage::RowHandle)> RowFilter;
-
-		DataStorage::RelationTypeHandle TypeInheritsFromRelation = DataStorage::InvalidRelationTypeHandle;
-		DataStorage::RelationTypeHandle VerseTypeAssetRelation = DataStorage::InvalidRelationTypeHandle;
-
 		TSharedPtr<DataStorage::QueryStack::FRowFilterNode> SearchFilterNode;
-		FText SearchText;
+		// The whitespace-separated search terms, all of which a listed row's virtual path contains.
+		TArray<FString> SearchTokens;
 
 		// None disables persistence.
 		FName SaveSettingsName;

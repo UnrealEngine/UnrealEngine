@@ -1,33 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/Pickers/VerseTypePicker/SVerseTypePickerContext.h"
+#include "Widgets/Pickers/AssetPicker/STedsAssetPickerContext.h"
 
+#include "QueryStack/TedsAssetClassRowNode.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
 #include "Widgets/Pickers/TedsPickerConfig.h"
-#include "Widgets/Pickers/VerseTypePicker/VerseAssetSelectionUtils.h"
 
 #include "AssetThumbnail.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "DataStorage/Features.h"
-#include "DataStorage/MapKey.h"
-#include "DataStorage/Queries/Description.h"
-#include "Elements/Columns/TedsTypeInfoColumns.h"
-#include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
-#include "TedsQueryNode.h"
 #include "TedsQueryStackExecutor.h"
-#include "TedsRelationNode.h"
-#include "TedsRowArrayNode.h"
 #include "TedsRowFilterNode.h"
-#include "TedsRowMergeNode.h"
-#include "TedsRowQueryResultsNode.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "UObject/NameTypes.h"
 #include "Widgets/STedsTableViewer.h"
 
 #include "Framework/Commands/UIAction.h"
@@ -35,6 +26,7 @@
 #include "Framework/Views/ITypedTableView.h"
 #include "Input/Events.h"
 #include "Math/UnrealMathUtility.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
@@ -46,32 +38,25 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
-#define LOCTEXT_NAMESPACE "SVerseTypePickerContext"
+#define LOCTEXT_NAMESPACE "STedsAssetPickerContext"
 
 namespace UE::Editor::AssetData
 {
 	using namespace UE::Editor::DataStorage;
 
-	void SVerseTypePickerContext::Construct(const FArguments& InArgs)
+	void STedsAssetPickerContext::Construct(const FArguments& InArgs)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 
-		BaseType = InArgs._BaseType;
-		RowFilter = InArgs._RowFilter;
+		TRACE_CPUPROFILER_EVENT_SCOPE(STedsAssetPickerContext::Construct);
+
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
-		if (Storage)
-		{
-			TypeInheritsFromRelation = Storage->FindRelationType(TypeInfo::TypeInheritsFromRelationName);
-			VerseTypeAssetRelation = Storage->FindRelationType(VerseTypeAssetRelationName);
-		}
-		if (!ensureMsgf(Storage, TEXT("Cannot create a TEDS VerseAssetPicker context widget before TEDS is initialized"))
-			|| !ensureMsgf(Storage->IsValidRelationType(TypeInheritsFromRelation) && Storage->IsValidRelationType(VerseTypeAssetRelation),
-				TEXT("Cannot create a TEDS VerseAssetPicker context widget before the TypeInheritsFrom and VerseTypeAsset relations are registered")))
+		if (!ensureMsgf(Storage, TEXT("Cannot create a TEDS asset picker context widget before TEDS is initialized")))
 		{
 			ChildSlot
 				[
 					SNew(STextBlock)
-						.Text(LOCTEXT("VerseAssetPickerErrorText", "Unable to show Verse types. Check the Output Log for details."))
+						.Text(LOCTEXT("AssetPickerErrorText", "Unable to show assets. Check the Output Log for details."))
 				];
 			return;
 		}
@@ -87,61 +72,7 @@ namespace UE::Editor::AssetData
 			UTedsPickerConfig::Initialize();
 		}
 
-		// Enumerate the asset-backed Verse type rows; the redirect below follows each row's relation, so nothing needs selecting.
-		{
-			FQueryDescription Query =
-				Select()
-				.Where()
-				.All<FVerseAssetTag>()
-				.Compile();
-			QueryNode = MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(Query));
-		}
-
-		TSharedPtr<QueryStack::IRowNode> RowSource = MakeShared<QueryStack::FRowQueryResultsNode>(
-			*Storage, QueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
-
-		// Restrict to all superclass and interface paths below BaseType.
-		// Without a BaseType the picker intentionally shows an empty list.
-		TSharedPtr<QueryStack::IRowNode> TypeRowsNode;
-		const RowHandle BaseClassRowHandle = InArgs._BaseType ? Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(InArgs._BaseType)) : InvalidRowHandle;
-		if (Storage->IsRowAvailable(BaseClassRowHandle))
-		{
-			FRowHandleArray BaseClassHandleArray;
-			BaseClassHandleArray.Add(BaseClassRowHandle);
-			const TSharedPtr<QueryStack::IRowNode> BaseClassRowNode = MakeShared<QueryStack::FRowArrayNode>(BaseClassHandleArray);
-
-			QueryStack::FRelationRowNode::FOptions Options
-			{
-				.Direction = QueryStack::FRelationRowNode::ERelationDirection::ObjectToSubject,
-				.bRecursive = true,
-				.bIncludeSourceRows = true,
-				.bRefreshOnUpdate = true,
-			};
-			TSharedPtr<QueryStack::IRowNode> Descendants = MakeShared<QueryStack::FRelationRowNode>(*Storage, BaseClassRowNode, TypeInheritsFromRelation, MoveTemp(Options));
-			TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { RowSource, Descendants };
-			TypeRowsNode = MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
-		}
-		if (!TypeRowsNode)
-		{
-			TypeRowsNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
-		}
-
-		if (RowFilter)
-		{
-			TypeRowsNode = MakeShared<QueryStack::FRowFilterNode>(Storage, TypeRowsNode,
-				[RowFilter = RowFilter](TConstQueryContext<CurrentRowInfo> Context)
-				{
-					return RowFilter(Context.GetCurrentRow());
-				});
-		}
-
-		QueryStack::FRelationRowNode::FOptions AssetOptions
-		{
-			.bRefreshOnUpdate = true,
-		};
-		RedirectNode = MakeShared<QueryStack::FRelationRowNode>(*Storage, TypeRowsNode, VerseTypeAssetRelation, MoveTemp(AssetOptions));
-
-		RowSource = RedirectNode;
+		TSharedPtr<QueryStack::IRowNode> RowSource = MakeShared<FAssetClassRowNode>(*Storage, InArgs._RootClasses);
 
 		// The caller's asset filter; the delegate reports rows to filter out while the node keeps rows its filter accepts, hence the inversion.
 		if (InArgs._OnShouldFilterAsset.IsBound())
@@ -183,7 +114,7 @@ namespace UE::Editor::AssetData
 			];
 	}
 
-	TSharedRef<SWidget> SVerseTypePickerContext::MakeTableViewer(const TSharedPtr<QueryStack::IRowNode>& InViewerRowsNode)
+	TSharedRef<SWidget> STedsAssetPickerContext::MakeTableViewer(const TSharedPtr<QueryStack::IRowNode>& InViewerRowsNode)
 	{
 		const IUiProvider::FPurposeID CellWidgetPurpose =
 			IUiProvider::FPurposeInfo("ContentBrowser", "RowLabel", NAME_None).GeneratePurposeID();
@@ -194,18 +125,18 @@ namespace UE::Editor::AssetData
 			.CellWidgetPurpose(CellWidgetPurpose)
 			.GenerateRowToolTip(bGenerateRowToolTips)
 			.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateSP(
-				this, &SVerseTypePickerContext::OnAssetPickerSelectionChanged));
+				this, &STedsAssetPickerContext::OnAssetPickerSelectionChanged));
 
 		return TableViewer.ToSharedRef();
 	}
 
-	TSharedRef<SWidget> SVerseTypePickerContext::MakeToolbar(bool bSearchingEnabled)
+	TSharedRef<SWidget> STedsAssetPickerContext::MakeToolbar(bool bSearchingEnabled)
 	{
 		TSharedRef<SWidget> SearchWidget = SNullWidget::NullWidget;
 		if (bSearchingEnabled)
 		{
 			SearchWidget = SNew(SSearchBox)
-				.OnTextChanged(this, &SVerseTypePickerContext::OnSearchTextChanged)
+				.OnTextChanged(this, &STedsAssetPickerContext::OnSearchTextChanged)
 				.DelayChangeNotificationsWhileTyping(false);
 		}
 
@@ -225,7 +156,7 @@ namespace UE::Editor::AssetData
 				SNew(SComboButton)
 				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 				.HasDownArrow(false)
-				.OnGetMenuContent(this, &SVerseTypePickerContext::MakeViewOptionsMenu)
+				.OnGetMenuContent(this, &STedsAssetPickerContext::MakeViewOptionsMenu)
 				.ButtonContent()
 				[
 					SNew(SImage)
@@ -235,7 +166,7 @@ namespace UE::Editor::AssetData
 			];
 	}
 
-	TSharedRef<SWidget> SVerseTypePickerContext::MakeViewOptionsMenu()
+	TSharedRef<SWidget> STedsAssetPickerContext::MakeViewOptionsMenu()
 	{
 		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/false, nullptr);
 		AddThumbnailSizeSection(MenuBuilder);
@@ -243,7 +174,7 @@ namespace UE::Editor::AssetData
 		return MenuBuilder.MakeWidget();
 	}
 
-	void SVerseTypePickerContext::AddThumbnailSizeSection(FMenuBuilder& MenuBuilder)
+	void STedsAssetPickerContext::AddThumbnailSizeSection(FMenuBuilder& MenuBuilder)
 	{
 		MenuBuilder.BeginSection(NAME_None, NSLOCTEXT("STedsAssetPickerView", "ThumbnailSizeSection", "Thumbnail Size"));
 		for (int32 EnumValue = static_cast<int32>(EThumbnailSize::Tiny); EnumValue < static_cast<int32>(EThumbnailSize::MAX); ++EnumValue)
@@ -254,16 +185,16 @@ namespace UE::Editor::AssetData
 				FText::GetEmpty(),
 				FSlateIcon(),
 				FUIAction(
-					FExecuteAction::CreateSP(this, &SVerseTypePickerContext::SetThumbnailSize, Size),
+					FExecuteAction::CreateSP(this, &STedsAssetPickerContext::SetThumbnailSize, Size),
 					FCanExecuteAction(),
-					FIsActionChecked::CreateSP(this, &SVerseTypePickerContext::IsThumbnailSizeChecked, Size)),
+					FIsActionChecked::CreateSP(this, &STedsAssetPickerContext::IsThumbnailSizeChecked, Size)),
 				NAME_None,
 				EUserInterfaceActionType::RadioButton);
 		}
 		MenuBuilder.EndSection();
 	}
 
-	void SVerseTypePickerContext::AddTooltipExpansionSection(FMenuBuilder& MenuBuilder)
+	void STedsAssetPickerContext::AddTooltipExpansionSection(FMenuBuilder& MenuBuilder)
 	{
 		if (!bGenerateRowToolTips)
 		{
@@ -276,15 +207,15 @@ namespace UE::Editor::AssetData
 			NSLOCTEXT("STedsAssetPickerView", "AlwaysExpandTooltipsToolTip", "Toggle asset tooltip expansion default state"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateSP(this, &SVerseTypePickerContext::ToggleExpandToolTips),
+				FExecuteAction::CreateSP(this, &STedsAssetPickerContext::ToggleExpandToolTips),
 				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(this, &SVerseTypePickerContext::AreToolTipsExpanded)),
+				FIsActionChecked::CreateSP(this, &STedsAssetPickerContext::AreToolTipsExpanded)),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton);
 		MenuBuilder.EndSection();
 	}
 
-	void SVerseTypePickerContext::RestoreThumbnailSize()
+	void STedsAssetPickerContext::RestoreThumbnailSize()
 	{
 		// Thumbnail size is driven by columns on the table-viewer widget row.
 		if (!SaveSettingsName.IsNone())
@@ -304,7 +235,7 @@ namespace UE::Editor::AssetData
 		}
 	}
 
-	void SVerseTypePickerContext::SetThumbnailSize(EThumbnailSize NewSize)
+	void STedsAssetPickerContext::SetThumbnailSize(EThumbnailSize NewSize)
 	{
 		CurrentThumbnailSize = NewSize;
 
@@ -337,7 +268,7 @@ namespace UE::Editor::AssetData
 	}
 
 	// Ctrl+wheel adjusts thumbnail size without scrolling the list.
-	FReply SVerseTypePickerContext::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	FReply STedsAssetPickerContext::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
 		if (MouseEvent.IsControlDown() && TableViewer)
 		{
@@ -359,12 +290,12 @@ namespace UE::Editor::AssetData
 		return FReply::Unhandled();
 	}
 
-	bool SVerseTypePickerContext::IsThumbnailSizeChecked(EThumbnailSize Size) const
+	bool STedsAssetPickerContext::IsThumbnailSizeChecked(EThumbnailSize Size) const
 	{
 		return CurrentThumbnailSize == Size;
 	}
 
-	void SVerseTypePickerContext::InitializeTooltipExpansion(bool bExpandToolTips)
+	void STedsAssetPickerContext::InitializeTooltipExpansion(bool bExpandToolTips)
 	{
 		if (!SaveSettingsName.IsNone())
 		{
@@ -377,7 +308,7 @@ namespace UE::Editor::AssetData
 		}
 	}
 
-	void SVerseTypePickerContext::ToggleExpandToolTips()
+	void STedsAssetPickerContext::ToggleExpandToolTips()
 	{
 		// Flip the tag; the row tooltips re-resolve it on their next opening.
 		const RowHandle ViewerRow = TableViewer->GetWidgetRowHandle();
@@ -404,21 +335,21 @@ namespace UE::Editor::AssetData
 		}
 	}
 
-	bool SVerseTypePickerContext::AreToolTipsExpanded() const
+	bool STedsAssetPickerContext::AreToolTipsExpanded() const
 	{
 		// Mirrors SRowToolTip: an unavailable row reads as expanded.
 		const RowHandle ViewerRow = TableViewer->GetWidgetRowHandle();
 		return !Storage->IsRowAvailable(ViewerRow) || !Storage->HasColumns<FCollapsedRowToolTipsTag>(ViewerRow);
 	}
 
-	TSharedRef<QueryStack::FRowFilterNode> SVerseTypePickerContext::MakeSearchFilterNode(const TSharedRef<QueryStack::IRowNode>& InRowSource)
+	TSharedRef<QueryStack::FRowFilterNode> STedsAssetPickerContext::MakeSearchFilterNode(const TSharedRef<QueryStack::IRowNode>& InRowSource)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 
 		return MakeShared<QueryStack::FRowFilterNode>(Storage, InRowSource,
 			[PickerContext = SharedThis(this).ToWeakPtr()](TConstQueryContext<CurrentRowInfo> /*Context*/, const FVirtualPathColumn_Experimental& VirtualPathColumn)
 			{
-				if (const TSharedPtr<SVerseTypePickerContext> PickerContextPtr = PickerContext.Pin())
+				if (const TSharedPtr<STedsAssetPickerContext> PickerContextPtr = PickerContext.Pin())
 				{
 					return PickerContextPtr->MatchesSearchText(VirtualPathColumn);
 				}
@@ -426,20 +357,17 @@ namespace UE::Editor::AssetData
 			});
 	}
 
-	bool SVerseTypePickerContext::MatchesSearchText(const FVirtualPathColumn_Experimental& VirtualPathColumn) const
+	bool STedsAssetPickerContext::MatchesSearchText(const FVirtualPathColumn_Experimental& VirtualPathColumn) const
 	{
-		if (SearchText.IsEmpty())
+		if (SearchTokens.IsEmpty())
 		{
 			return true;
 		}
 
-		TArray<FString> SearchTokens;
-		SearchText.ToString().ParseIntoArrayWS(SearchTokens);
-		const FString VirtualPath = VirtualPathColumn.VirtualPath.ToString();
-
+		const FNameBuilder VirtualPath(VirtualPathColumn.VirtualPath);
 		for (const FString& SearchToken : SearchTokens)
 		{
-			if (!VirtualPath.Contains(SearchToken, ESearchCase::IgnoreCase))
+			if (!VirtualPath.ToView().Contains(SearchToken, ESearchCase::IgnoreCase))
 			{
 				return false;
 			}
@@ -447,19 +375,18 @@ namespace UE::Editor::AssetData
 		return true;
 	}
 
-	void SVerseTypePickerContext::OnSearchTextChanged(const FText& InSearchText)
+	void STedsAssetPickerContext::OnSearchTextChanged(const FText& InSearchText)
 	{
-		SearchText = InSearchText;
+		InSearchText.ToString().ParseIntoArrayWS(SearchTokens);
 		if (SearchFilterNode)
 		{
 			SearchFilterNode->ForceRefresh();
 		}
 	}
 
-	void SVerseTypePickerContext::OnAssetPickerSelectionChanged(RowHandle Row, ESelectInfo::Type SelectInfo)
+	void STedsAssetPickerContext::OnAssetPickerSelectionChanged(RowHandle Row, ESelectInfo::Type SelectInfo)
 	{
-		const RowHandle SelectedRow = VerseAssetSelection::ResolveForAsset(*Storage, BaseType.Get(), Row, RowFilter);
-		OnSelectionChanged.ExecuteIfBound(SelectedRow, SelectInfo);
+		OnSelectionChanged.ExecuteIfBound(Row, SelectInfo);
 	}
 } // namespace UE::Editor::AssetData
 
