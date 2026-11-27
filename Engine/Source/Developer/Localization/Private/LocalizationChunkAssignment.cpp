@@ -51,17 +51,23 @@ static bool HasLocalizationData(const FChunkedLocalizationTarget& Target)
 		return true;
 	}
 
-	const FString LocResFilename = FString::Printf(TEXT("%s.locres"), *Target.TargetName);
-	// A target with LocRes files but no LocMeta is broken. Keep it, so the generator fails the run instead of shipping an unsplit LocRes
-	// Staging takes the LocRes of a culture from <SourceRoot>/<Culture> and from <SourceRoot>/Platforms/<Platform>/<Culture>, so search all levels.
-	bool bHasLocRes = false;
-	IFileManager::Get().IterateDirectoryRecursively(*Target.SourceRoot, [&LocResFilename, &bHasLocRes](const TCHAR* Path, bool bIsDirectory)
+	if (!FPaths::DirectoryExists(Target.SourceRoot))
 	{
-		bHasLocRes = !bIsDirectory && FPaths::GetCleanFilename(Path) == LocResFilename;
-		// Stop at the first LocRes of the target
+		return false;
+	}
+
+	// A target with LocRes files but no LocMeta is broken. Keep it, so that the generator logs an error for the missing LocMeta
+	bool bHasLocRes = false;
+	// Staging takes every LocRes under <SourceRoot>/<Culture> and <SourceRoot>/Platforms/<Platform>/<Culture>, so we search all levels for any LocRes.
+	const bool bScanCompleted = IFileManager::Get().IterateDirectoryRecursively(*Target.SourceRoot, [&bHasLocRes](const TCHAR* Path, bool bIsDirectory)
+	{
+		bHasLocRes = !bIsDirectory && FPaths::GetExtension(Path) == TEXT("locres");
+		// Stop at the first LocRes
 		return !bHasLocRes;
 	});
-	return bHasLocRes;
+	// The scan fails when a directory disappears during the scan, or when opendir fails on Unix. Keep the target then, so that the generator reports the problem.
+	// On Windows, a directory that cannot be listed counts as empty.
+	return bHasLocRes || !bScanCompleted;
 }
 
 int32 GenerateLocalizationByChunk(const FString& OutputDir, const FString& MetadataDir, const FString& ProjectName, const TMap<FString, TArray<FName>>& FilesPerContainer, const TMap<FString, int32>& ContainerToChunk, const TMap<FString, int32>& NamedChunkNameToId, const FConfigFile& GameConfig)
