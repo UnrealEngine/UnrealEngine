@@ -11,7 +11,6 @@
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityClassMetaData.h"
-#include "EntityMetaDataEnabledForTests.h"
 #include "EntityMetaDataLog.h"
 #include "EntityMetaDataPackageScan.h"
 #include "EntityMetaDataTestHooksPrivate.h"
@@ -36,6 +35,13 @@
 
 namespace UE::EntityMetaData::Private
 {
+	static bool bDontLoadExternalEntities = false;
+	static FAutoConsoleVariableRef CVarDontLoadExternalEntities(
+		TEXT("SceneGraph.EntityMetaData.DontLoadExternalEntities"),
+		bDontLoadExternalEntities,
+		TEXT("With SceneGraph.EntityMetaData.Enabled, world packages load without their external entities. Off: the metadata is on and the external entities still load. Read when a world package loads.")
+	);
+
 	static void RefreshWorldMetaData(UWorld* World)
 	{
 		UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(World);
@@ -123,7 +129,7 @@ UEntityWorldMetaData* UEntityWorldMetaData::Get(const UWorld* InWorld)
 
 void UEntityWorldMetaData::OnPreLoadWorldPackage(FName PackageName, TSet<FName>& LoadTags)
 {
-	if (UE::EntityMetaData::IsEnabled() && !UE::EntityMetaData::ShouldLoadExternalEntitiesForTests())
+	if (UE::EntityMetaData::IsEnabled() && UE::EntityMetaData::Private::bDontLoadExternalEntities)
 	{
 		LoadTags.Add(UE::EntityPackage::GetDontLoadExternalEntitiesTag());
 	}

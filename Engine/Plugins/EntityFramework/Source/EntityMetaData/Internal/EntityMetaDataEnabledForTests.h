@@ -19,22 +19,6 @@ namespace UE::EntityMetaData
 	 * creates or removes itself from it. Game thread.
 	 */
 	UE_API FOnEnabledChanged& OnEnabledChanged();
-
-	/**
-	 * While at least one of these scopes is alive, an editor map load also loads the world's external entities with entity metadata enabled:
-	 * UEntityWorldMetaData::OnPreLoadWorldPackage adds no UE::EntityPackage::GetDontLoadExternalEntitiesTag() to the load. A test that
-	 * compares the metadata with what loading creates opens one. Game thread. For tests only.
-	 */
-	struct FScopedLoadExternalEntitiesForTests
-	{
-		UE_API FScopedLoadExternalEntitiesForTests();
-		UE_API ~FScopedLoadExternalEntitiesForTests();
-
-		UE_NONCOPYABLE(FScopedLoadExternalEntitiesForTests);
-	};
-
-	/** Whether a FScopedLoadExternalEntitiesForTests is alive. */
-	UE_API bool ShouldLoadExternalEntitiesForTests();
 }
 
 #undef UE_API

@@ -680,6 +680,7 @@ namespace SettingNames
 	inline constexpr const TCHAR* OneFilePerEntity = TEXT("Entity.OneFilePerEntityEnabled");
 	inline constexpr const TCHAR* OneFilePerPrefabEntity = TEXT("Entity.OneFilePerPrefabEntityEnabled");
 	inline constexpr const TCHAR* MetaDataEnabled = TEXT("SceneGraph.EntityMetaData.Enabled");
+	inline constexpr const TCHAR* DontLoadExternalEntities = TEXT("SceneGraph.EntityMetaData.DontLoadExternalEntities");
 	inline constexpr const TCHAR* InitMIDOnServer = TEXT("Verse.Material.InitMIDOnServer");
 	inline constexpr const TCHAR* SetInternalMaterialParamsOnServer = TEXT("Verse.Material.SetInternalMaterialParamsOnServer");
 	inline constexpr const TCHAR* PreserveColorAlpha = TEXT("Verse.Material.PreserveColorAlpha");
@@ -780,22 +781,24 @@ inline FLinearColor GetVerseColorOnMaterial(FLinearColor InColor, const FPropert
  * them, the open editor world's store read at once, and restoring it removes them (UE::EntityMetaData::OnEnabledChanged). A world loaded
  * or created during the test gets its world metadata from the variable. The subsystems made on top of the world metadata follow the same
  * event: created after it, removed before it.
- * A map opened during the test also loads its external entities (UE::EntityMetaData::FScopedLoadExternalEntitiesForTests), so the tests can
+ * A map opened during the test also loads its external entities (SceneGraph.EntityMetaData.DontLoadExternalEntities off), so the tests can
  * compare the metadata with what loading creates.
  */
 struct FScopedMetaDataEnabled
 {
 	FScopedBoolCVar Enabled;
-	UE::EntityMetaData::FScopedLoadExternalEntitiesForTests LoadExternalEntities;
+	FScopedBoolCVar DontLoadExternalEntities;
 
 	FScopedMetaDataEnabled()
 		: Enabled(SettingNames::MetaDataEnabled, true)
+		, DontLoadExternalEntities(SettingNames::DontLoadExternalEntities, false)
 	{
 	}
 
 	bool CheckApplied(FAutomationTestBase& InTest) const
 	{
-		return Enabled.CheckApplied(InTest);
+		const bool bEnabled = Enabled.CheckApplied(InTest);
+		return DontLoadExternalEntities.CheckApplied(InTest) && bEnabled;
 	}
 
 	UE_NONCOPYABLE(FScopedMetaDataEnabled);

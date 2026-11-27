@@ -1069,30 +1069,6 @@ FOnEnabledChanged& OnEnabledChanged()
 	return Event;
 }
 
-namespace Private
-{
-	/** Number of FScopedLoadExternalEntitiesForTests alive. */
-	static int32 NumLoadExternalEntitiesForTestsScopes = 0;
-}
-
-FScopedLoadExternalEntitiesForTests::FScopedLoadExternalEntitiesForTests()
-{
-	check(IsInGameThread());
-	++Private::NumLoadExternalEntitiesForTestsScopes;
-}
-
-FScopedLoadExternalEntitiesForTests::~FScopedLoadExternalEntitiesForTests()
-{
-	check(IsInGameThread());
-	check(Private::NumLoadExternalEntitiesForTestsScopes > 0);
-	--Private::NumLoadExternalEntitiesForTestsScopes;
-}
-
-bool ShouldLoadExternalEntitiesForTests()
-{
-	return Private::NumLoadExternalEntitiesForTestsScopes > 0;
-}
-
 void LogStore(const FEntityMetaDataStore& Store, const FString& Title)
 {
 	UE_LOGF(LogEntityMetaData, Display, "%ls: %d entities (%d roots), %d metadata structs in %d pools, %ls bytes",
