@@ -153,12 +153,6 @@ public:
 	/** Gets the name of the view. */
 	virtual const FName& GetName() const override { return ViewName; }
 
-	/** Sets the tab hosting this view; used by the panel help button to query tab well visibility. */
-	void SetParentTab(const TWeakPtr<SDockTab>& InParentTab);
-
-	/** The content of this panel's help button popover (as hosted by the Timing Profiler). */
-	static FPanelHelpContent GetPanelHelpContent();
-
 	bool IsCompactModeEnabled() const;
 	void ToggleCompactMode();
 
@@ -173,22 +167,6 @@ public:
 
 	bool QuickFind_CanExecute() const;
 	void QuickFind_Execute();
-
-	bool GoToFrame_CanExecute() const;
-	void GoToFrame_Execute();
-
-	bool GoToTime_CanExecute() const;
-	void GoToTime_Execute();
-
-	bool TrimAndSaveAs_CanExecute() const;
-	void TrimAndSaveAs_Execute();
-
-	TSharedPtr<FFrameSharedState> GetFrameSharedState() const { return FrameSharedState; }
-	TSharedPtr<FThreadTimingSharedState> GetThreadTimingSharedState() const { return ThreadTimingSharedState; }
-
-	TSharedPtr<FFilterConfigurator> MakeCustomFilterConfigurator(uint32 TimerId, double IntervalStart, double IntervalEnd);
-
-	void HideAllDefaultTracks();
 
 	/** Gets the time ruler track. It includes the custom time markers (ones user can drag with mouse). */
 	TSharedRef<FTimeRulerTrack> GetTimeRulerTrack() { return TimeRulerTrack; }
@@ -421,8 +399,6 @@ public:
 	 */
 	virtual void HandleTrackVisibilityChanged();
 
-	void CreateVerseTimerNameModeMenu(FMenuBuilder& MenuBuilder);
-
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	const FTimingTrackViewport& GetViewport() const { return Viewport; }
@@ -448,15 +424,7 @@ public:
 	void ZoomOnTimeInterval(double IntervalStartTime, double IntervalDuration);
 	void BringIntoView(double StartTime, double EndTime);
 	void SelectTimeInterval(double IntervalStartTime, double IntervalDuration);
-	void SnapToFrameBound(double& StartTime, double& EndTime) const;
 	void SelectToTimeMarker(double InTimeMarker);
-
-	//bool AreTimeMarkersVisible() { return MarkersTrack->IsVisible(); }
-	void SetTimeMarkersVisible(bool bOnOff);
-	//bool IsDrawOnlyBookmarksEnabled() { return MarkersTrack->IsBookmarksTrack(); }
-	void SetDrawOnlyBookmarks(bool bOnOff);
-
-	TSharedPtr<FTimingGraphTrack> GetMainTimingGraphTrack();
 
 	const TSharedPtr<FBaseTimingTrack> GetHoveredTrack() const { return HoveredTrack; }
 	const TSharedPtr<const ITimingEvent> GetHoveredEvent() const { return HoveredEvent; }
@@ -466,12 +434,9 @@ public:
 
 	void SelectTimingTrack(const TSharedPtr<FBaseTimingTrack> InTrack, bool bBringTrackIntoView);
 	void SelectTimingEvent(const TSharedPtr<const ITimingEvent> InEvent, bool bBringEventIntoViewHorizontally, bool bBringEventIntoViewVertically = false);
-	void ToggleGraphSeries(const TSharedPtr<const ITimingEvent> InEvent);
 
 	const TSharedPtr<ITimingEventFilter> GetEventFilter() const { return TimingEventFilter; }
 	void SetEventFilter(const TSharedPtr<ITimingEventFilter> InEventFilter);
-
-	void ToggleEventFilterByEventType(const uint64 EventType);
 
 	bool IsFilterByEventType(const uint64 EventType) const;
 
@@ -480,6 +445,41 @@ public:
 	TSharedPtr<FUICommandList> GetCommandList() { return CommandList; }
 
 	void CloseQuickFindTab();
+
+	/** Sets the tab hosting this view; used by the panel help button to query tab well visibility. */
+	void SetParentTab(const TWeakPtr<SDockTab>& InParentTab);
+
+	/** The content of this panel's help button popover (as hosted by the Timing Profiler). */
+	static FPanelHelpContent GetPanelHelpContent();
+
+	bool GoToFrame_CanExecute() const;
+	void GoToFrame_Execute();
+
+	bool GoToTime_CanExecute() const;
+	void GoToTime_Execute();
+
+	bool TrimAndSaveAs_CanExecute() const;
+	void TrimAndSaveAs_Execute();
+
+	TSharedPtr<FFrameSharedState> GetFrameSharedState() const { return FrameSharedState; }
+	TSharedPtr<FThreadTimingSharedState> GetThreadTimingSharedState() const { return ThreadTimingSharedState; }
+
+	TSharedPtr<FFilterConfigurator> MakeCustomFilterConfigurator(uint32 TimerId, double IntervalStart, double IntervalEnd);
+
+	void HideAllDefaultTracks();
+
+	void CreateVerseTimerNameModeMenu(FMenuBuilder& MenuBuilder);
+
+	void SnapToFrameBound(double& StartTime, double& EndTime) const;
+	//bool AreTimeMarkersVisible() { return MarkersTrack->IsVisible(); }
+	void SetTimeMarkersVisible(bool bOnOff);
+	//bool IsDrawOnlyBookmarksEnabled() { return MarkersTrack->IsBookmarksTrack(); }
+	void SetDrawOnlyBookmarks(bool bOnOff);
+
+	TSharedPtr<FTimingGraphTrack> GetMainTimingGraphTrack();
+	void ToggleGraphSeries(const TSharedPtr<const ITimingEvent> InEvent);
+
+	void ToggleEventFilterByEventType(const uint64 EventType);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// User Annotation shortcut handlers
@@ -505,6 +505,10 @@ private:
 	mutable UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender* CachedAnnotationExtender = nullptr;
 
 public:
+	TSharedPtr<UE::Insights::FFilterConfigurator> GetFilterConfigurator() { return FilterConfigurator; }
+
+	const TMap<uint64, TSharedPtr<FBaseTimingTrack>>& GetAllTracks() const { return AllTracks; }
+
 	void AddPointAnnotation_Execute();
 	bool AddPointAnnotation_CanExecute() const;
 
@@ -524,10 +528,6 @@ public:
 	void ToggleFloatingAnnotations_Execute();
 	bool ToggleFloatingAnnotations_IsChecked() const;
 
-	TSharedPtr<UE::Insights::FFilterConfigurator> GetFilterConfigurator() { return FilterConfigurator; }
-
-	const TMap<uint64, TSharedPtr<FBaseTimingTrack>>& GetAllTracks() const { return AllTracks; }
-
 	void SelectEventInstance(uint32 TimerId, ESelectEventType Type, bool bUseSelection);
 
 	bool FindEventInstance_CanExecute() const;
@@ -541,30 +541,8 @@ protected:
 		return FVector2D(16.0f, 16.0f);
 	}
 
-	/**
-	 * Creates the main graph track. Called once by Construct, after the view name and simplified mode are set and
-	 * before any extender is called. If it returns null, the view has no Show Main Graph Track command entry or
-	 * binding. The view does not add the track: AddDefaultTracks adds it on each Reset. A non-null track must be an
-	 * FTimingGraphTrack.
-	 */
-	virtual TSharedPtr<FGraphTrack> CreateMainGraphTrack();
-
-	/**
-	 * Adds entries to the view's toolbars. Called once by Construct, after the extenders' ExtendMenuToolbars, so
-	 * the entries come last.
-	 */
-	virtual void ExtendToolbars(FToolBarBuilder& LeftToolbar, FToolBarBuilder& RightToolbar);
-
 	/** Creates the command list and maps the view's commands into it. Called once by Construct. */
 	virtual void BindCommands();
-
-	/**
-	 * Adds the tracks every session of this view starts with, including the main graph track if the view has one.
-	 * Called by Reset after the time ruler track is added, and before the extenders' OnBeginSession. It runs before
-	 * the view applies the loaded auto-scroll, panning and smooth zoom settings and before it resets its input,
-	 * selection and hover state; do not read that state here.
-	 */
-	virtual void AddDefaultTracks();
 
 	/**
 	 * Ends the session for the extenders before the view is destroyed: clears the track lists, the selected event
@@ -573,61 +551,6 @@ protected:
 	 * view cannot be reset after it.
 	 */
 	void ShutdownSession();
-
-	/**
-	 * Returns true if the view, after a Reset, looks for the first event of its visible tracks and scrolls to it
-	 * when it starts late in the session. Called by Tick on each tick until that search ends; a false result or
-	 * auto-scroll ends it.
-	 */
-	virtual bool ShouldAutoNavigateToFirstData() const;
-
-	/** Adjusts a time interval that is about to become the selection, in place. Called by SelectTimeInterval. */
-	virtual void SnapTimeInterval(double& StartTime, double& EndTime) const;
-
-	/**
-	 * Gets the start time of the viewport for one auto-scroll update. DefaultStartTime puts the end of the session
-	 * at the right edge of the viewport plus the auto-scroll offset. Return it unchanged for no alignment, or a time
-	 * that aligns the viewport with a frame (see FSettings::AutoScrollFrameAlignment).
-	 */
-	virtual double AlignAutoScrollStartTime(double DefaultStartTime) const;
-
-	/**
-	 * Called when an event becomes the selected event, after its track has updated its stats and handled the
-	 * selection, and before the view broadcasts OnSelectedEventChanged. Not called when the selection is cleared.
-	 */
-	virtual void OnTimingEventSelected(const ITimingEvent& InEvent);
-
-	/**
-	 * Adds lines to the view's debug info box, after the view's first three lines and before its graph track line.
-	 * Add at most GetExtraDebugInfoLineCount() lines. Called by OnPaint while IsDebugInfoEnabled() is true.
-	 */
-	virtual void GetExtraDebugInfoLines(TArray<FString>& OutLines) const;
-
-	/** Gets the number of lines that GetExtraDebugInfoLines() can add; the debug box keeps room for them. */
-	virtual int32 GetExtraDebugInfoLineCount() const;
-
-	/**
-	 * Called after a left click in the view has selected the hovered track and event. InEvent is the event under the
-	 * mouse cursor, or null for a click on empty space. Called before the view clears the time selection on a
-	 * click on empty space.
-	 */
-	virtual void OnTimingEventClicked(const TSharedPtr<const ITimingEvent>& InEvent, const FPointerEvent& MouseEvent);
-
-	/**
-	 * Snaps the time of the time marker the user is dragging and returns the snapped time. Called by OnMouseMove
-	 * while scrubbing. ScaleX is the horizontal scale of the viewport, in pixels per second.
-	 */
-	virtual double SnapScrubbingTime(double Time, double ScaleX) const;
-
-	/** Adds sections to the View Mode menu, between its View Mode and Misc Settings sections. */
-	virtual void ExtendViewModeMenu(FMenuBuilder& MenuBuilder);
-
-	/**
-	 * Adds menu extensions for the view's context menu. Called each time the context menu opens, before it is
-	 * built. Anchor entries on the extension hooks of the view's own entries: "QuickFind", "GoToTime" and the
-	 * section "TimingViewMisc", whose After hook places entries after the view's last entry.
-	 */
-	virtual void ExtendContextMenu(TSharedRef<FExtender> Extender);
 
 	TSharedRef<SWidget> MakeAutoScrollOptionsMenu();
 
@@ -644,23 +567,8 @@ protected:
 
 	TSharedRef<SWidget> MakeViewModeMenu();
 
-	void CreateDepthLimitMenu(FMenuBuilder& MenuBuilder);
-	uint32 GetNextEventDepthLimitMax(uint32 InDepthLimitMax) const;
-	void ChooseNextEventDepthLimitMax();
-	void SetEventDepthLimitMax(uint32 InDepthLimitMax);
-
-	void CreateCpuThreadTrackColoringModeMenu(FMenuBuilder& MenuBuilder);
-	void SetCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColoringMode Mode);
-	bool CheckCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColoringMode Mode);
-
-	void SetVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode);
-	bool CheckVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode);
-
 	void ShowContextMenu(const FPointerEvent& MouseEvent);
 	void CreateTrackLocationMenu(FMenuBuilder& MenuBuilder, TSharedRef<FBaseTimingTrack> Track);
-	void AddGoToFrameMenuEntry(FMenuBuilder& MenuBuilder);
-	void AddScrollLogViewMenuEntry(FMenuBuilder& MenuBuilder);
-	void AddTrimAndSaveAsMenuEntry(FMenuBuilder& MenuBuilder);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Auto-Scroll
@@ -749,8 +657,91 @@ protected:
 	TSharedRef<SDockTab> SpawnQuickFindTab(const FSpawnTabArgs& Args);
 	bool CanSpawnQuickFindTab(const FSpawnTabArgs& Args) const;
 	void PopulateTrackSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
-	void PopulateRegionNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
-	void PopulateRegionCategorySuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
+
+	typedef TFunctionRef<void(TSharedPtr<const FBaseTimingTrack> Track)> EnumerateFilteredTracksCallback;
+	void EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfigurator> FilterConfigurator, TSharedPtr<const FBaseTimingTrack> PriorityTrack, EnumerateFilteredTracksCallback Callback);
+
+	/** The FilterConfigurator needs to be updated so that custom filters work correctly when analysis is still running
+	  * and the timer list can change.
+	  */
+	void UpdateFilters();
+
+	/**
+	 * Creates the main graph track. Called once by Construct, after the view name and simplified mode are set and
+	 * before any extender is called. If it returns null, the view has no Show Main Graph Track command entry or
+	 * binding. The view does not add the track: AddDefaultTracks adds it on each Reset. A non-null track must be an
+	 * FTimingGraphTrack.
+	 */
+	virtual TSharedPtr<FGraphTrack> CreateMainGraphTrack();
+
+	/**
+	 * Adds entries to the view's toolbars. Called once by Construct, after the extenders' ExtendMenuToolbars, so
+	 * the entries come last.
+	 */
+	virtual void ExtendToolbars(FToolBarBuilder& LeftToolbar, FToolBarBuilder& RightToolbar);
+
+	/**
+	 * Adds the tracks every session of this view starts with, including the main graph track if the view has one.
+	 * Called by Reset after the time ruler track is added, and before the extenders' OnBeginSession. It runs before
+	 * the view applies the loaded auto-scroll, panning and smooth zoom settings and before it resets its input,
+	 * selection and hover state; do not read that state here.
+	 */
+	virtual void AddDefaultTracks();
+
+	/**
+	 * Returns true if the view, after a Reset, looks for the first event of its visible tracks and scrolls to it
+	 * when it starts late in the session. Called by Tick on each tick until that search ends; a false result or
+	 * auto-scroll ends it.
+	 */
+	virtual bool ShouldAutoNavigateToFirstData() const;
+
+	/** Adjusts a time interval that is about to become the selection, in place. Called by SelectTimeInterval. */
+	virtual void SnapTimeInterval(double& StartTime, double& EndTime) const;
+
+	/**
+	 * Gets the start time of the viewport for one auto-scroll update. DefaultStartTime puts the end of the session
+	 * at the right edge of the viewport plus the auto-scroll offset. Return it unchanged for no alignment, or a time
+	 * that aligns the viewport with a frame (see FSettings::AutoScrollFrameAlignment).
+	 */
+	virtual double AlignAutoScrollStartTime(double DefaultStartTime) const;
+
+	/**
+	 * Called when an event becomes the selected event, after its track has updated its stats and handled the
+	 * selection, and before the view broadcasts OnSelectedEventChanged. Not called when the selection is cleared.
+	 */
+	virtual void OnTimingEventSelected(const ITimingEvent& InEvent);
+
+	/**
+	 * Adds lines to the view's debug info box, after the view's first three lines and before its graph track line.
+	 * Add at most GetExtraDebugInfoLineCount() lines. Called by OnPaint while IsDebugInfoEnabled() is true.
+	 */
+	virtual void GetExtraDebugInfoLines(TArray<FString>& OutLines) const;
+
+	/** Gets the number of lines that GetExtraDebugInfoLines() can add; the debug box keeps room for them. */
+	virtual int32 GetExtraDebugInfoLineCount() const;
+
+	/**
+	 * Called after a left click in the view has selected the hovered track and event. InEvent is the event under the
+	 * mouse cursor, or null for a click on empty space. Called before the view clears the time selection on a
+	 * click on empty space.
+	 */
+	virtual void OnTimingEventClicked(const TSharedPtr<const ITimingEvent>& InEvent, const FPointerEvent& MouseEvent);
+
+	/**
+	 * Snaps the time of the time marker the user is dragging and returns the snapped time. Called by OnMouseMove
+	 * while scrubbing. ScaleX is the horizontal scale of the viewport, in pixels per second.
+	 */
+	virtual double SnapScrubbingTime(double Time, double ScaleX) const;
+
+	/** Adds sections to the View Mode menu, between its View Mode and Misc Settings sections. */
+	virtual void ExtendViewModeMenu(FMenuBuilder& MenuBuilder);
+
+	/**
+	 * Adds menu extensions for the view's context menu. Called each time the context menu opens, before it is
+	 * built. Anchor entries on the extension hooks of the view's own entries: "QuickFind", "GoToTime" and the
+	 * section "TimingViewMisc", whose After hook places entries after the view's last entry.
+	 */
+	virtual void ExtendContextMenu(TSharedRef<FExtender> Extender);
 
 	/**
 	 * Adds filters to the Quick Find filter list, after the view's start time, end time, duration and track filters
@@ -764,19 +755,6 @@ protected:
 	 * handled.
 	 */
 	virtual TSharedPtr<const FBaseTimingTrack> GetPriorityTrackForFilter(const FFilter& Filter) const;
-
-	typedef TFunctionRef<void(TSharedPtr<const FBaseTimingTrack> Track)> EnumerateFilteredTracksCallback;
-	void EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfigurator> FilterConfigurator, TSharedPtr<const FBaseTimingTrack> PriorityTrack, EnumerateFilteredTracksCallback Callback);
-
-	ETraceFrameType GetFrameTypeToSnapTo() const;
-
-	/** The FilterConfigurator needs to be updated so that custom filters work correctly when analysis is still running
-	  * and the timer list can change.
-	  */
-	void UpdateFilters();
-
-	bool IsInTimingProfiler() const;
-	TSharedPtr<SLogView> GetLogView() const;
 
 	/**
 	 * Gets the analysis session the view shows, or null when there is none.
@@ -807,6 +785,28 @@ protected:
 	 * on each tick while panning), so save only when the value differs from the stored one.
 	 */
 	virtual void SaveSetting(ESetting Setting, const FSettings& Settings);
+
+	void CreateDepthLimitMenu(FMenuBuilder& MenuBuilder);
+	uint32 GetNextEventDepthLimitMax(uint32 InDepthLimitMax) const;
+	void ChooseNextEventDepthLimitMax();
+	void SetEventDepthLimitMax(uint32 InDepthLimitMax);
+
+	void CreateCpuThreadTrackColoringModeMenu(FMenuBuilder& MenuBuilder);
+	void SetCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColoringMode Mode);
+	bool CheckCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColoringMode Mode);
+
+	void SetVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode);
+	bool CheckVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode);
+
+	void AddGoToFrameMenuEntry(FMenuBuilder& MenuBuilder);
+	void AddScrollLogViewMenuEntry(FMenuBuilder& MenuBuilder);
+	void AddTrimAndSaveAsMenuEntry(FMenuBuilder& MenuBuilder);
+
+	void PopulateRegionNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
+	void PopulateRegionCategorySuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
+	ETraceFrameType GetFrameTypeToSnapTo() const;
+	bool IsInTimingProfiler() const;
+	TSharedPtr<SLogView> GetLogView() const;
 
 private:
 	/** Gets the view's current values of the members of FSettings that ESetting names. */
