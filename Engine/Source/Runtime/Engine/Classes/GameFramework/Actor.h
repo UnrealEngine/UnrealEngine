@@ -3094,6 +3094,9 @@ public:
 	/** 
 	 * Checks to see if this actor is relevant for a specific network connection
 	 *
+	 * Only called by the legacy replication path, Iris and the replication graph use their own filtering.
+	 * A hidden actor without collision is not relevant here, but is replicated by both of those.
+	 *
 	 * @param RealViewer - is the "controlling net object" associated with the client for which network relevancy is being checked (typically player controller)
 	 * @param ViewTarget - is the Actor being used as the point of view for the RealViewer
 	 * @param SrcLocation - is the viewing location
