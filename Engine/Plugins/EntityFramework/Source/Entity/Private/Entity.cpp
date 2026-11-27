@@ -225,6 +225,7 @@ class FEntityExternalObjectsOverrideHelper : public FExternalObjectsOverrideHelp
 	static bool HasExternalOverrideOperation(const verse::entity* Entity);
 	
 	void LoadExternalEntities(FOverridableObjectArrayOverrides* ArrayOverrides, bool bDelayApply);
+	void RemoveSkippedExternalEntities(FOverridableObjectArrayOverrides* ArrayOverrides);
 	void PostLoadAndSubObjectInstanceFixUp();
 };
 
@@ -303,6 +304,40 @@ void FEntityExternalObjectsOverrideHelper::LoadExternalEntities(FOverridableObje
 			Entity->OwnedEntities[ModifyAtIndex] = Object;
 		});	
 	}	
+}
+
+void FEntityExternalObjectsOverrideHelper::RemoveSkippedExternalEntities(FOverridableObjectArrayOverrides* ArrayOverrides)
+{
+	verse::entity* Entity = CastChecked<verse::entity>(Outer);
+
+	// Asset registry only: nothing is loaded. OwnedEntities still holds the prefab children, instanced later in PostLoadSubobjects.
+	GetOverridesFromExternalObjects();
+
+	for (const FExternalAsset& ExternalAsset : ExternalAssets)
+	{
+		if (ExternalAsset.OverrideOperation == EOverriddenPropertyOperation::Remove)
+		{
+			// The removed archetype is the prefab child, already in memory
+			if (UObject* RemovedArchetype = ExternalAsset.AssetObject.Get())
+			{
+				Entity->OwnedEntities.RemoveAll([RemovedArchetype](const UObject* Object)
+				{
+					return Object && (Object == RemovedArchetype || Object->GetArchetype() == RemovedArchetype);
+				});
+
+				// Restores the Remove override, so the outliner and the next save still see the deletion
+				ArrayOverrides->RemovedArchetypes.Add(RemovedArchetype);
+			}
+		}
+		else if (ExternalAsset.OverrideOperation == EOverriddenPropertyOperation::None)
+		{
+			// An inherited child with a file: it exists once that file loads, not as a prefab copy. It has its prefab child's name.
+			Entity->OwnedEntities.RemoveAll([&ExternalAsset](const UObject* Object)
+			{
+				return Object && Object->GetFName() == ExternalAsset.AssetName;
+			});
+		}
+	}
 }
 
 void FEntityExternalObjectsOverrideHelper::PostLoadAndSubObjectInstanceFixUp()
@@ -481,6 +516,8 @@ struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayE
 			const FLinkerLoad* Linker = Entity ? Entity->GetLinker() : nullptr;
 			if (Linker && Linker->GetInstancingContext().HasTag(UE::EntityPackage::GetDontLoadExternalEntitiesTag()))
 			{
+				FEntityExternalObjectsOverrideHelper Helper(Entity);
+				Helper.RemoveSkippedExternalEntities(Overrides);
 				return true;
 			}
 
