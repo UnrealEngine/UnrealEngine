@@ -306,6 +306,36 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(DirectoryTable, SnapshotOverflow)
+	{
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		holder.SetTreatTempDirAsEmpty();
+		CHECK_TRUE(holder.RefreshDirectory(testRootDir.data, true));
+
+		for (u32 i = 0; i != 20000; ++i)
+		{
+			StringBuffer<> file;
+			file.Append(testRootDir).Appendf(TC("overflow%u.txt"), i);
+			CHECK_TRUE(holder.RegisterCreateFileForWrite({}, file, 1, 1, DefaultAttributes(), false, false));
+		}
+
+		// Lookup for 20000 files does not fit in 256kb. Must fail without a fatal error
+		DirTableSize covered = holder.GetDirectoryTableSize(nullptr);
+		DirTableSnapshot tooSmall;
+		CHECK_TRUE(!CreateDirectoryTableSnapshot(tooSmall, 256 * 1024, nullptr, 0, holder.GetDirectoryTableMemory(), covered.main, nullptr, 0, TC("TestSnapshotOverflow"), logger));
+		CHECK_TRUE(!tooSmall.handle.IsValid());
+
+		DirTableSnapshot snap;
+		CHECK_TRUE(CreateDirectoryTableSnapshot(snap, TestSnapshotMappingSize, nullptr, 0, holder.GetDirectoryTableMemory(), covered.main, nullptr, 0, TC("TestSnapshotOverflowFits"), logger));
+		StringBuffer<> lastFile;
+		lastFile.Append(testRootDir).Append(TCV("overflow19999.txt"));
+		CHECK_TRUE(((DirectoryTable*)snap.mappedMemory)->EntryExists(lastFile) == DirectoryTable::Exists_Yes);
+
+		FileMapping_Unmap(logger, snap.mappedMemory, TestSnapshotMappingSize, TC("TestSnapshotOverflowFits"), false);
+		FileMapping_Close(logger, snap.handle, TC("TestSnapshotOverflowFits"));
+		return true;
+	}
+
 	UBA_TEST(DirectoryTable, SnapshotTail)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);

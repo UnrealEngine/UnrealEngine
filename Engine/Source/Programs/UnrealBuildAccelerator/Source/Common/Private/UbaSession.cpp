@@ -1945,7 +1945,7 @@ namespace uba
 
 		delete &m_processMessageThreads;
 
-		while (m_dirTableSnapshotInProgress)
+		while (m_dirTableSnapshotInProgress == 1)
 			Sleep(1);
 		ReleaseDirTableSnapshot(m_dirTableSnapshot);
 
@@ -2614,8 +2614,9 @@ namespace uba
 
 		m_workManager.AddWork([this](const WorkContext&)
 			{
-				CreateSnapshot(GetDirectoryTableSize(nullptr).main);
-				m_dirTableSnapshotInProgress.exchange(0);
+				// 2 = failed, blocks further rebuilds. The table only grows so a retry would fail too
+				bool success = CreateSnapshot(GetDirectoryTableSize(nullptr).main);
+				m_dirTableSnapshotInProgress.exchange(success ? 0 : 2);
 			}, 1, TC("DirTableSnapshot"));
 
 		return true;

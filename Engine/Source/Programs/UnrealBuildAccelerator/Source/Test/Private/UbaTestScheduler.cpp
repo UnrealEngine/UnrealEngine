@@ -648,6 +648,57 @@ namespace uba
 			});
 	}
 
+	UBA_TEST(Scheduler, EnqueueFromFileOverlays)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				StringBuffer<> overlayDirs;
+				overlayDirs.Append(workingDir).EnsureEndsWithSlash().Append(TCV("Hidden/A;")).Append(workingDir).EnsureEndsWithSlash().Append(TCV("Hidden/B"));
+				StringBuffer<> overlayFiles;
+				overlayFiles.Append(workingDir).EnsureEndsWithSlash().Append(TCV("Hidden/A/In.txt"));
+
+				StringBuffer<> yamlFile;
+				yamlFile.Append(workingDir).EnsureEndsWithSlash().Append(TCV("Actions.yaml"));
+				StringBuffer<16 * 1024> yaml;
+				yaml.Append(TCV("processes:\n"));
+				for (u32 i = 0; i != 2; ++i)
+				{
+					yaml.Appendf(TC("  - id: %u\n"), i);
+					yaml.Append(TCV("    app: ")).Append(GetSystemApplication()).Append('\n');
+					yaml.Append(TCV("    dir: ")).Append(workingDir).Append('\n');
+					if (i == 0)
+					{
+						yaml.Append(TCV("    overlaydirs: ")).Append(overlayDirs).Append('\n');
+						yaml.Append(TCV("    overlayfiles: ")).Append(overlayFiles).Append('\n');
+					}
+				}
+				CHECK_TRUE(WriteUtf8TestFile(logger, yamlFile.data, yaml));
+
+				SchedulerCreateInfo info(session);
+				Scheduler scheduler(info);
+				u32 enqueueCount = 0;
+				bool callbackSucceeded = true;
+				CHECK_TRUE(scheduler.EnqueueFromFile(yamlFile.data, [&](EnqueueProcessInfo& epi)
+					{
+						const ProcessStartInfo& si = epi.info;
+						if (enqueueCount++ == 0)
+						{
+							callbackSucceeded &= Equals(si.overlayDirs, overlayDirs.data);
+							callbackSucceeded &= Equals(si.overlayFiles, overlayFiles.data);
+						}
+						else
+						{
+							callbackSucceeded &= !*si.overlayDirs;
+							callbackSucceeded &= !*si.overlayFiles;
+						}
+					}));
+				CHECK_TRUE(callbackSucceeded);
+				CHECK_TRUE(enqueueCount == 2);
+				scheduler.Cancel();
+				return true;
+			});
+	}
+
 	UBA_TEST(Scheduler, EnqueueFromFileVfs)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)

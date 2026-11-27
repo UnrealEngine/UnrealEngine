@@ -974,7 +974,12 @@ namespace uba
 	void* DirectoryTable::LookupAllocator::Allocate(u64 size, u64 align)
 	{
 		if (m_table && m_table->m_allocateFromArena)
-			return m_table->m_memoryBlock.Allocate(size, align, TC("DirTableLookup"));
+		{
+			MemoryBlock& block = m_table->m_memoryBlock;
+			if (AlignUp(block.writtenSize, align) + size <= block.reserveSize)
+				return block.Allocate(size, align, TC("DirTableLookup"));
+			m_table->m_allocateFromArena = false; // Arena is full. Snapshot builder sees the cleared flag and discards the snapshot
+		}
 		return Allocator::Allocate(size, align);
 	}
 

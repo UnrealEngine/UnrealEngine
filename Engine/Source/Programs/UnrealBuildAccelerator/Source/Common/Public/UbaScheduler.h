@@ -414,6 +414,9 @@ namespace uba
 // dep - Dependencies. An array of indices to other processes
 // knowninputsfile - At the top level, a file containing absolute input paths every helper should prefetch.
 //                   On a process, a file containing that process's known input paths. One path per line. Optional.
+// overlaydirs - Directories under [Session] InvisibleFolders that this process and its children see and can write into. ';'-separated
+//               absolute paths. Optional. What already exists in them stays invisible, list it in overlayfiles.
+// overlayfiles - Existing files under [Session] InvisibleFolders that this process can read. ';'-separated absolute paths. Optional.
 // vfs - At the top level, the vfs roots of the target. Each entry has a unique id, a virtual and a local path. Optional. Must
 //       come before environment and processes. environment, app and dir, and arg of processes without vfs, have these virtual
 //       paths mapped back to the local paths, so a yaml can be replayed on another machine by editing only this table.

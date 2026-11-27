@@ -2961,6 +2961,8 @@ namespace uba
 		TString desc;
 		TString knownInputsFile;
 		TString commonKnownInputsFile;
+		TString overlayDirs;
+		TString overlayFiles;
 		bool allowDetour = true;
 		bool allowRemote = true;
 		float weight = 1.0f;
@@ -3046,6 +3048,8 @@ namespace uba
 				si.arguments = arg.c_str();
 				si.workingDir = dir.c_str();
 				si.description = desc.c_str();
+				si.overlayDirs = overlayDirs.c_str();
+				si.overlayFiles = overlayFiles.c_str();
 				si.rootsHandle = rootsHandle;
 
 				#if UBA_DEBUG
@@ -3081,6 +3085,8 @@ namespace uba
 				dir.clear();
 				desc.clear();
 				knownInputsFile.clear();
+				overlayDirs.clear();
+				overlayFiles.clear();
 				deps.clear();
 				allowDetour = true;
 				allowRemote = true;
@@ -3245,6 +3251,10 @@ namespace uba
 						desc = valueStart;
 					else if (key.Equals(TCV("knowninputsfile")))
 						knownInputsFile = valueStart;
+					else if (key.Equals(TCV("overlaydirs")))
+						overlayDirs = valueStart;
+					else if (key.Equals(TCV("overlayfiles")))
+						overlayFiles = valueStart;
 					else if (key.Equals(TCV("detour")))
 						allowDetour = !Equals(valueStart, TC("false"));
 					else if (key.Equals(TCV("remote")))

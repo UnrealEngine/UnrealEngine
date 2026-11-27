@@ -1981,6 +1981,16 @@ namespace uba
 		// would orphan the arena bucket array and move the whole table to a heap one.
 		table->m_lookup.compact_buckets(DirectoryTable::LookupAllocator{*table}, u32(table->m_lookup.size() + 256));
 
+		if (!table->m_allocateFromArena)
+		{
+			// Arena overflowed and the rest spilled to heap. Destructor frees the heap part; mb must not be destructed
+			table->~DirectoryTable();
+			FileMapping_Unmap(logger, base, mappingSize, TC("DirSnapshot"), false);
+			FileMapping_Close(logger, handle, TC("DirSnapshot"));
+			logger.Warning(TC("Directory table (%s) does not fit in %s snapshot. Processes will parse the table themselves"), BytesToText(mainSize + overlaySize).str, BytesToText(mappingSize).str);
+			return false;
+		}
+
 		// Snapshot is complete. Everything the consumer adds from here on is heap allocated
 		table->m_allocateFromArena = false;
 
