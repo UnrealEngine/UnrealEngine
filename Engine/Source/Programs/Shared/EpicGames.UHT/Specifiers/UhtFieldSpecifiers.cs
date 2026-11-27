@@ -22,7 +22,7 @@ namespace EpicGames.UHT.Specifiers
 		{
 			if (key.Equals("name", StringComparison.OrdinalIgnoreCase))
 			{
-				if (!fieldObj.Module.ApplyVerseTypes)
+				if (!fieldObj.Module.EnableVerseParser)
 				{
 					fieldObj.VerseName = value.ToString();
 				}
@@ -30,7 +30,7 @@ namespace EpicGames.UHT.Specifiers
 			}
 			else if (key.Equals("module", StringComparison.OrdinalIgnoreCase))
 			{
-				if (!fieldObj.Module.ApplyVerseTypes)
+				if (!fieldObj.Module.EnableVerseParser)
 				{
 					fieldObj.VerseModuleWithSlashes = value.ToString();
 				}
@@ -58,7 +58,7 @@ namespace EpicGames.UHT.Specifiers
 				}
 			}
 
-			if (!fieldObj.Module.ApplyVerseTypes)
+			if (!fieldObj.Module.EnableVerseParser)
 			{
 				if (String.IsNullOrEmpty(fieldObj.VerseName))
 				{
@@ -193,7 +193,7 @@ namespace EpicGames.UHT.Specifiers
 				}
 				else if (key.Equals("is_root", StringComparison.OrdinalIgnoreCase))
 				{
-					if (!classObj.Module.ApplyVerseTypes)
+					if (!classObj.Module.EnableVerseParser)
 					{
 						classObj.ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
 					}

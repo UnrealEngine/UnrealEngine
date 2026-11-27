@@ -733,7 +733,7 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	/// </summary>
 	public virtual string? GetUEBindingSourceName()
 	{
-		if (!Module.Module.VerseEnableVNI)
+		if (Module.EnableVerseParser)
 		{
 			return this.CppName;
 		}
@@ -772,18 +772,20 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	/// </summary>
 	public virtual void BindToUEType()
 	{
+		// If we aren't native, then ignore the request
+		if (!this.IsNative)
+		{
+			return;
+		}
+
 		const UhtFindOptions FindOptions = UhtFindOptions.SelfOnly | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum;
+		UhtVerseTypeKind typeKind = TypeKind;
 
 		// Get the source name.
 		string? ueSourceName = GetUEBindingSourceName();
 
-		// If no source name was found on the verse declaration, then if this module has VNI disable and this is 
-		// a native type, use the default verse name.  In theory, when Verse types use the VNI name, no @cpp_type
-		// needs to be added to the Verse definition
-		if (ueSourceName == null && !Module.Module.VerseEnableVNI && this.IsNative)
-		{
-			ueSourceName = GetDefaultUEBindingSourceName();
-		}
+		// If no source name was found on the verse declaration, use the default name
+		ueSourceName ??= GetDefaultUEBindingSourceName();
 
 		// If we still don't have anything, then this isn't a verse type we are concerned about.
 		if (String.IsNullOrEmpty(ueSourceName))
@@ -802,12 +804,11 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 		// If we couldn't find a UE type for the verse types
 		if (ueType == null)
 		{
-			// If we can't find a module but we are applying the Verse compiler results, then we can just ignore the missing definiton.
-			if (TypeKind.IsModule && Module.ApplyVerseTypes)
+			// If the missing definition is a module, then ignore the issue
+			if (!TypeKind.IsModule)
 			{
-				return;
+				this.LogError($"Verse definition \"{Name}\" references the UE type \"{GetUEBindingSourceName()}\" that doesn't exist the module \"{Module.ShortName}\".  Expected the following code: {GetCppDeclaration()}");
 			}
-			this.LogError($"Verse definition \"{Name}\" references the UE type \"{GetUEBindingSourceName()}\" that doesn't exist the module \"{Module.ShortName}\".  Expected the following code: {GetCppDeclaration()}");
 			return;
 		}
 
@@ -820,28 +821,21 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 
 		// Set the field type for this verse type
 		UEFieldType = fieldObj;
-
-		// If we are to apply verse types to the UE types
-		if (Module.ApplyVerseTypes)
+		fieldObj.VerseType = this;
+		fieldObj.VerseName = Name;
+		fieldObj.VerseModuleWithSlashes = this.Path;
+		if (typeKind == UhtVerseTypeKind.RootModule)
 		{
-			UhtVerseTypeKind typeKind = TypeKind;
-
-			fieldObj.VerseType = this;
-			fieldObj.VerseName = Name;
-			fieldObj.VerseModuleWithSlashes = this.Path;
-			if (typeKind == UhtVerseTypeKind.RootModule)
-			{
-				((UhtClass)fieldObj).ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
-			}
-			fieldObj.EngineName = GetVerseTypeEngineName(fieldObj);
-
-			if (typeKind == UhtVerseTypeKind.Class || typeKind == UhtVerseTypeKind.Interface || typeKind == UhtVerseTypeKind.Struct || typeKind.IsModule)
-			{
-				fieldObj.MetaData.Add(UhtNames.DisplayName, Name);
-			}
-
-			// The notification of the properties that the engine name has changed will be done in ResolveVerseProperties instead of here.
+			((UhtClass)fieldObj).ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
 		}
+		fieldObj.EngineName = GetVerseTypeEngineName(fieldObj);
+
+		if (typeKind == UhtVerseTypeKind.Class || typeKind == UhtVerseTypeKind.Interface || typeKind == UhtVerseTypeKind.Struct || typeKind.IsModule)
+		{
+			fieldObj.MetaData.Add(UhtNames.DisplayName, Name);
+		}
+
+		// The notification of the properties that the engine name has changed will be done in ResolveVerseProperties instead of here.
 	}
 
 	/// <summary>

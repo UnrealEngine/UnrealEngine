@@ -204,7 +204,7 @@ public sealed class UhtVerseClass : UhtVerseType
 	/// </summary>
 	private void BindBases()
 	{
-		if (Module.ApplyVerseTypes)
+		if (Module.EnableVerseParser)
 		{
 			// The bases are named in the class header, so they are resolved in the scope containing the class
 			const UhtVerseFindOptions FindOptions = UhtVerseFindOptions.Class | UhtVerseFindOptions.Struct | UhtVerseFindOptions.Interface;

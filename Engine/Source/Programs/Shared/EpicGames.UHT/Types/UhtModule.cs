@@ -205,7 +205,7 @@ namespace EpicGames.UHT.Types
 		/// If true, compile and apply verse types to matching UE types
 		/// </summary>
 		[JsonIgnore]
-		public bool ApplyVerseTypes => !Module.VerseEnableVNI;
+		public bool EnableVerseParser => !Module.VerseEnableVNI;
 
 		/// <summary>
 		/// True if the package is part of the engine
@@ -337,7 +337,7 @@ namespace EpicGames.UHT.Types
 			PrepareHeaders(baseDirectory, Module.InternalHeaders, UhtHeaderFileType.Internal);
 			PrepareHeaders(baseDirectory, Module.PrivateHeaders, UhtHeaderFileType.Private);
 
-			if (ApplyVerseTypes && baseDirectory.TryGetDirectory("Verse", out DirectoryItem? verseBaseDirectory))
+			if (EnableVerseParser && baseDirectory.TryGetDirectory("Verse", out DirectoryItem? verseBaseDirectory))
 			{
 				UhtVerseModuleLookup lookup = new(verseBaseDirectory.Location, Module.VerseFiles.Where(x => x.EndsWith(".vmodule", StringComparison.Ordinal)));
 				PrepareVerseFiles(baseDirectory, lookup, Module.VerseFiles.Where(x => x.EndsWith(".verse", StringComparison.Ordinal)));

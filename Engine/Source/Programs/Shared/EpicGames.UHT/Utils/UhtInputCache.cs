@@ -1140,7 +1140,7 @@ namespace EpicGames.UHT.Utils
 					return new();
 				}
 
-				if (reader.ReadBoolean() != module.ApplyVerseTypes)
+				if (reader.ReadBoolean() != module.EnableVerseParser)
 				{
 					return new();
 				}
@@ -1213,7 +1213,7 @@ namespace EpicGames.UHT.Utils
 					headerWriter.WriteInt32(CacheVersion);
 					headerWriter.WriteString(module.Session.AssemblyHash);
 					headerWriter.WriteVariableLengthBytes(configData);
-					headerWriter.WriteBoolean(module.ApplyVerseTypes);
+					headerWriter.WriteBoolean(module.EnableVerseParser);
 					headerWriter.WriteList(cachedFiles, (writer, cachedFile) => cachedFile.Write(headerWriter));
 					cacheStream.Write(headerWriter.ToByteArray());
 

@@ -143,7 +143,10 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 				break;
 
 			case UhtResolvePhase.Bases:
-				BindToUEType();
+				if (Module.EnableVerseParser)
+				{
+					BindToUEType();
+				}
 				break;
 
 			case UhtResolvePhase.Properties:
@@ -401,8 +404,8 @@ public sealed class UhtVerseModulePart : UhtVerseModuleBase
 	public bool RequiresModuleDefinition()
 	{
 
-		// We don't care about missing modules when VNI compiler is enabled
-		if (Module.Module.VerseEnableVNI)
+		// If we aren't parsing verse, then always return false
+		if (!Module.EnableVerseParser)
 		{
 			return false;
 		}

@@ -144,11 +144,6 @@ public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProp
 			}
 		}
 
-		if (!structProperty.Module.ApplyVerseTypes)
-		{
-			return;
-		}
-
 		string name = this.GenerateQualifiedFNameString();
 		UhtScriptStruct scriptStruct = structProperty.ScriptStruct;
 		scriptStruct.SourceName = name;

@@ -67,6 +67,10 @@ namespace EpicGames.UHT.Parsers
 			UhtClass classObj = new(parentScope.HeaderFile, parentScope.HeaderParser.GetNamespace(), parentScope.ScopeType, token.InputLine);
 			if (token.IsIdentifier("VMODULE"))
 			{
+				if (classObj.Module.EnableVerseParser)
+				{
+					parentScope.TokenReader.LogError("VMODULE declarations are not allowed in modules that have been converted to UHT instead of VNI");
+				}
 				classObj.ClassType = UhtClassType.VModule;
 			}
 
@@ -136,7 +140,7 @@ namespace EpicGames.UHT.Parsers
 					if (classObj.IsVerseField)
 					{
 						classObj.MetaData.Add(UhtNames.IsBlueprintBase, "false");
-						if (!classObj.Module.ApplyVerseTypes)
+						if (!classObj.Module.EnableVerseParser)
 						{
 							classObj.MetaData.Add(UhtNames.DisplayName, classObj.VerseName!);
 						}

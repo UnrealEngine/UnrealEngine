@@ -2147,7 +2147,7 @@ namespace EpicGames.UHT.Types
 		private void ValidateVerseFunctions()
 		{
 			// Skip if this isn't a verse field or Verse types aren't applied
-			if (!IsVerseField || !Module.ApplyVerseTypes)
+			if (!IsVerseField || !Module.EnableVerseParser)
 			{
 				return;
 			}
