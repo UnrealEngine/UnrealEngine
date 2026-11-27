@@ -235,7 +235,14 @@ namespace AutomationScripts
 				string DedicatedServerLogFile,
 				string ClientLogFile)
 		{
-			StartUnrealTrace();
+			if (IsBuildMachine)
+			{
+				Logger.LogInformation("UnrealTrace: Skipping server start on build machine");
+			}
+			else
+			{
+				StartUnrealTrace();
+			}
 
 			if (CookServerProcess != null)
 			{
