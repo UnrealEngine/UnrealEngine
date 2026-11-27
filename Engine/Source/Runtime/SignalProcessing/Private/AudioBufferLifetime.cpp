@@ -81,18 +81,17 @@ namespace Audio::AudioBufferMemory
 	}
 
 	// Counted by the table rather than the hooks, because Free isn't told the size and the table always knows it.
-	static void NoteRowAllocated(const SIZE_T InNumBytes)
+	static void PublishRowCounts(const int64 InResidentBytesDelta, const int64 InNumAllocations)
 	{
 #if UE_AUDIO_BUFFER_COUNTERS
-		GResidentBytes.fetch_add(static_cast<int64>(InNumBytes), std::memory_order_relaxed);
-		GNumAllocations.fetch_add(1, std::memory_order_relaxed);
-#endif
-	}
-
-	static void NoteRowsFreed(const SIZE_T InNumBytes)
-	{
-#if UE_AUDIO_BUFFER_COUNTERS
-		GResidentBytes.fetch_sub(static_cast<int64>(InNumBytes), std::memory_order_relaxed);
+		if (InResidentBytesDelta != 0)
+		{
+			GResidentBytes.fetch_add(InResidentBytesDelta, std::memory_order_relaxed);
+		}
+		if (InNumAllocations != 0)
+		{
+			GNumAllocations.fetch_add(static_cast<uint64>(InNumAllocations), std::memory_order_relaxed);
+		}
 #endif
 	}
 }
@@ -133,7 +132,8 @@ namespace Audio
 		LogResidency();
 
 		// Rows still resident free their samples with the row array, without passing through RecycleRow.
-		AudioBufferMemory::NoteRowsFreed(static_cast<SIZE_T>(ResidentRows.Num()) * GetRowBytes());
+		UnpublishedResidentBytes -= static_cast<int64>(ResidentRows.Num()) * static_cast<int64>(GetRowBytes());
+		PublishCounters();
 	}
 
 	void FAudioBufferTable::Reinitialize(const int32 InNumRows, const int32 InNumFrames, const FName InOwner)
@@ -141,6 +141,7 @@ namespace Audio
 		check(InNumRows >= 0);
 		check(InNumFrames > 0);
 		check(ResidentRows.IsEmpty());
+		PublishCounters();
 
 		NumFrames = InNumFrames;
 		Owner = InOwner;
@@ -305,6 +306,15 @@ namespace Audio
 		// Counted here rather than in the host, because this is what a block boundary *is* to the table.
 		// It stays zero while nothing sweeps, which is itself the finding worth reading.
 		++NumBlocks;
+
+		PublishCounters();
+	}
+
+	void FAudioBufferTable::PublishCounters()
+	{
+		AudioBufferMemory::PublishRowCounts(UnpublishedResidentBytes, UnpublishedNumAllocations);
+		UnpublishedResidentBytes = 0;
+		UnpublishedNumAllocations = 0;
 	}
 
 	void FAudioBufferTable::Forward(const FAudioBufferHandle& InSource, FAudioBufferHandle& InOutDestination)
@@ -499,7 +509,8 @@ namespace Audio
 		const SIZE_T NumBytes = GetRowBytes();
 		float* Samples = static_cast<float*>(AudioBufferMemory::Malloc(NumBytes));
 		check(Samples != nullptr);
-		AudioBufferMemory::NoteRowAllocated(NumBytes);
+		UnpublishedResidentBytes += static_cast<int64>(NumBytes);
+		++UnpublishedNumAllocations;
 
 		if (InInit == EAudioBufferInit::Zeroed)
 		{
@@ -551,7 +562,7 @@ namespace Audio
 #endif // !UE_BUILD_SHIPPING
 
 		Row.Samples.Reset();
-		AudioBufferMemory::NoteRowsFreed(GetRowBytes());
+		UnpublishedResidentBytes -= static_cast<int64>(GetRowBytes());
 		Row.NumFrames = 0;
 
 		// Swapped out, so the row moved into this slot has to be told where it now lives.

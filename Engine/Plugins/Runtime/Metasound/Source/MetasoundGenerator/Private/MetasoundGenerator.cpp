@@ -881,6 +881,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				MetasoundGeneratorPrivate::FBlockRenderScope RuntimelBlockRenderScope(RenderTimer.Get());
 				RootExecuter.PostExecute();
+
+				if (BufferTable.IsValid())
+				{
+					// The resident-bytes stat is read between blocks, so this block's rows have to be in it by now.
+					BufferTable->PublishCounters();
+				}
 			}
 
 			// Update timer if there is one...

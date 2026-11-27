@@ -21,7 +21,7 @@ namespace Audio
 		[[nodiscard]] SIGNALPROCESSING_API void* Malloc(const SIZE_T InNumBytes);
 		SIGNALPROCESSING_API void Free(void* InPtr);
 
-		/** Row sample bytes resident across every table. Cheap enough to read every block. Zero in shipping. */
+		/** Row sample bytes resident across every table. Cheap enough to read every block; exact between blocks, behind mid-block until each table publishes. Zero in shipping. */
 		[[nodiscard]] SIGNALPROCESSING_API int64 GetResidentBytes();
 
 		/** Rows allocated across every table since startup, so a reader can diff it per block. Zero in shipping. */
@@ -294,6 +294,12 @@ namespace Audio
 		// Recycle ALL rows. (Sweeping) This called in between graph executes and is what frees any allocactions (that aren't marked persistent)
 		SIGNALPROCESSING_API void RecycleAllRows();
 
+		/**
+		 * Adds this table's row allocations and frees since the last call to AudioBufferMemory's process-wide counters. The
+		 * sweep, Return and destruction call it; a host calls it at the end of each block so the counters are exact between blocks.
+		 */
+		SIGNALPROCESSING_API void PublishCounters();
+
 		// Called by graph topology logic when a buffer has been consumed (read) by a node. When actively tracking consumers this decrements the live consumers on the row.
 		SIGNALPROCESSING_API void NotifyConsumerFinished(const FAudioBufferHandle& InHandle);
 
@@ -504,6 +510,12 @@ namespace Audio
 
 		int32 NumRowsMaterialized = 0;
 		int32 NumBlocks = 0;
+
+		// Kept per table and published in one go, because several render threads adding to shared counters per row cost more
+		// than the rows did. Only the thread driving the table touches them. The process-wide counters lag by whatever this
+		// table has done since the last publish.
+		int64 UnpublishedResidentBytes = 0;
+		int64 UnpublishedNumAllocations = 0;
 
 		// Tests build tables directly, and returning one of those would hand the pool an object it does not
 		// own and cannot keep alive. Only a table the pool made may go back into it.

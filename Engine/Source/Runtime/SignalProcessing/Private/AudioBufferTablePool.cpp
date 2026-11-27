@@ -109,6 +109,7 @@ namespace Audio
 		// A pooled table must not pin memory, so any poisoned blocks go now too.
 		InTable->ReleaseAllRowSamples();
 		InTable->ReleasePoisonedSamples();
+		InTable->PublishCounters();
 
 		AudioBufferTablePoolPrivate::FPoolState& State = AudioBufferTablePoolPrivate::GetPoolState();
 		FScopeLock Lock(&State.Lock);
