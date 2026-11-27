@@ -1,0 +1,49 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Brush falloff and blend math of the mesh paint core.
+// This mirrors ComputeBrushFalloff and BlendLerp in MeshPaintBrushMath.h statement for statement. Change both together,
+// the Editor.MeshPainting.Gpu.BrushFalloffParity test compares them.
+
+#pragma once
+
+struct FMeshPaintBrushFalloff
+{
+	float Radius;
+	// Distance from the brush axis below which paint is at full strength.
+	float InnerRadius;
+	// Half height of the brush cylinder.
+	float Depth;
+	// Distance from the dab plane below which paint is at full strength.
+	float InnerDepth;
+	float Strength;
+};
+
+// Returns the amount of paint, from 0 to the brush strength, at a point given by its distance from the brush axis and
+// its distance from the dab plane.
+float MeshPaintComputeBrushFalloff(FMeshPaintBrushFalloff Falloff, float RadialDistance, float Depth)
+{
+	if (RadialDistance > Falloff.Radius || Depth > Falloff.Depth)
+	{
+		return 0.0f;
+	}
+
+	float Amount = 1.0f;
+	const float RadialRange = Falloff.Radius - Falloff.InnerRadius;
+	if (RadialDistance > Falloff.InnerRadius && RadialRange > 0.0f)
+	{
+		Amount *= 1.0f - (RadialDistance - Falloff.InnerRadius) / RadialRange;
+	}
+	const float DepthRange = Falloff.Depth - Falloff.InnerDepth;
+	if (Depth > Falloff.InnerDepth && DepthRange > 0.0f)
+	{
+		Amount *= 1.0f - (Depth - Falloff.InnerDepth) / DepthRange;
+	}
+
+	return max(Amount, 0.0f) * Falloff.Strength;
+}
+
+// Interpolates a channel toward the target by the paint amount.
+float MeshPaintBlendLerp(float Value, float Target, float Amount)
+{
+	return Value + (Target - Value) * Amount;
+}

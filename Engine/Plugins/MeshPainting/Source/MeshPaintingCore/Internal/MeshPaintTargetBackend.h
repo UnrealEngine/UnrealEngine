@@ -89,4 +89,20 @@ namespace UE::MeshPaintingCore
 	 * @param InLODIndex	Vertex color LOD to paint and sample. Ignored by texture targets, which always use LOD 0 geometry.
 	 */
 	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex);
+
+	/**
+	 * Creates a backend for a kind of target. Returns null when the backend can't run here, for example without a GPU.
+	 * @param InLODIndex	Same meaning as for CreateCpuBackend.
+	 */
+	using FMeshPaintBackendFactory = TFunction<TUniquePtr<IMeshPaintTargetBackend>(const int32 InLODIndex)>;
+
+	/** Registers the backend that CreateBackend prefers over the CPU backend for a kind of target. Game thread only. */
+	MESHPAINTINGCORE_API void RegisterBackendFactory(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendFactory InFactory);
+	MESHPAINTINGCORE_API void UnregisterBackendFactory(const EMeshPaintStrokeTarget InTarget);
+
+	/**
+	 * Creates the backend that paints a kind of target: the registered one when MeshPaint.Core.UseRegisteredBackends is set
+	 * and its factory accepts, the CPU backend otherwise.
+	 */
+	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex);
 }

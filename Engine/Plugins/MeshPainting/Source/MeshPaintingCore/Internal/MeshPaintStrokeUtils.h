@@ -19,7 +19,7 @@ class IMeshPaintComponentAdapter;
 class UMeshComponent;
 class UTexture;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogMeshPaintCore, Log, All);
+MESHPAINTINGCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogMeshPaintCore, Log, All);
 
 namespace UE::MeshPaintingCore::Private
 {
@@ -45,16 +45,16 @@ namespace UE::MeshPaintingCore::Private
 	{
 	public:
 		/** Returns null if the component has no valid paint geometry for the LOD. */
-		TSharedPtr<IMeshPaintComponentAdapter> FindOrCreate(UMeshComponent* InComponent, const int32 InLODIndex);
+		MESHPAINTINGCORE_API TSharedPtr<IMeshPaintComponentAdapter> FindOrCreate(UMeshComponent* InComponent, const int32 InLODIndex);
 
 	private:
 		TMap<TPair<TObjectKey<UMeshComponent>, int32>, TSharedPtr<IMeshPaintComponentAdapter>> Adapters;
 	};
 
-	bool IsMirrored(FMatrix const& InComponentToWorld);
+	MESHPAINTINGCORE_API bool IsMirrored(FMatrix const& InComponentToWorld);
 
 	/** Front face normal (not normalized) of a world space triangle. */
-	FVector GetFrontFaceNormal(FVector const& InV0, FVector const& InV1, FVector const& InV2, const bool bInMirrored);
+	MESHPAINTINGCORE_API FVector GetFrontFaceNormal(FVector const& InV0, FVector const& InV1, FVector const& InV2, const bool bInMirrored);
 
 	bool DoesComponentOverlapSphere(UMeshComponent const* InComponent, FVector const& InCenter, const double InRadius);
 
@@ -65,7 +65,7 @@ namespace UE::MeshPaintingCore::Private
 	bool HasMatchingVertexLayout(UMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InLODIndex);
 
 	/** Returns source mip 0 as linear RGBA32F. Fails for textures with several blocks, layers or slices. */
-	bool DecodeTextureSource(UTexture* InTexture, FImage& OutImage, ERawImageFormat::Type& OutSourceFormat, EGammaSpace& OutSourceGammaSpace);
+	MESHPAINTINGCORE_API bool DecodeTextureSource(UTexture* InTexture, FImage& OutImage, ERawImageFormat::Type& OutSourceFormat, EGammaSpace& OutSourceGammaSpace);
 
 	/** Geometry of one target, for closest point queries. */
 	struct FSurface
@@ -92,5 +92,5 @@ namespace UE::MeshPaintingCore::Private
 	};
 
 	/** Finds the point on the surfaces closest to a world location, searching up to InMaxDistance. The first surface wins ties. */
-	FClosestSurfacePoint FindClosestSurfacePoint(TConstArrayView<FSurface> InSurfaces, FVector const& InLocation, const double InMaxDistance);
+	MESHPAINTINGCORE_API FClosestSurfacePoint FindClosestSurfacePoint(TConstArrayView<FSurface> InSurfaces, FVector const& InLocation, const double InMaxDistance);
 }

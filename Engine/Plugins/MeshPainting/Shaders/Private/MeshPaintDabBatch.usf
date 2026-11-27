@@ -1,0 +1,140 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Applies a batch of brush dabs to the tiles of a paint texture.
+// Every texel knows where it is on the mesh from the position atlas, so a dab is a pure per texel evaluation.
+
+#include "/Engine/Public/Platform.ush"
+#include "/Plugin/MeshPainting/Private/MeshPaintBrush.ush"
+
+// MESHPAINT_TILE_SIZE (texels per tile side) and THREADGROUP_SIZE are set by FMeshPaintDabBatchCS.
+
+// Must match FMeshPaintDabData in MeshPaintGpuShaders.h.
+struct FMeshPaintDabData
+{
+	// Brush frame. The dab normal is the axis of the brush cylinder.
+	float4 AxisX;
+	float4 AxisY;
+	float4 Normal;
+	// Relative to the origin of the pass.
+	float4 Location;
+	float4 Color;
+};
+
+// Must match FMeshPaintTargetData in MeshPaintGpuShaders.h.
+struct FMeshPaintTargetData
+{
+	// Rows of the matrix from atlas local space to the pass relative world space.
+	float4 LocalToWorld[3];
+	// Rows of the inverse transpose, which takes a local front face normal to a world front face normal for mirrored transforms too.
+	float4 NormalToWorld[3];
+};
+
+Texture2D<float4> AtlasPositionTexture;
+Texture2D<float4> AtlasNormalTexture;
+Texture2D<float4> SourceTexture;
+RWTexture2D<float4> OutTexture;
+
+StructuredBuffer<uint> TileBuffer;
+StructuredBuffer<FMeshPaintDabData> DabBuffer;
+StructuredBuffer<FMeshPaintTargetData> TargetBuffer;
+
+// Radius, InnerRadius, Depth, InnerDepth.
+float4 FalloffParams;
+float FalloffStrength;
+float3 AtlasBoundsMin;
+float3 AtlasBoundsExtent;
+// 1 for the channels the brush writes.
+float4 WriteMask;
+int2 TextureSize;
+uint NumTilesPerRow;
+uint NumDabs;
+uint NumTargets;
+uint bOnlyFrontFacing;
+
+// Same mapping as EncodeOctahedralNormal in MeshPaintUVAtlas.cpp.
+float3 DecodeAtlasNormal(float2 Encoded)
+{
+	// 0..254 maps to -1..1, so that 0 is stored exactly.
+	const float2 Oct = (round(Encoded * 255.0f) - 127.0f) / 127.0f;
+	float3 Normal = float3(Oct, 1.0f - abs(Oct.x) - abs(Oct.y));
+	const float Fold = max(-Normal.z, 0.0f);
+	Normal.x += (Normal.x >= 0.0f) ? -Fold : Fold;
+	Normal.y += (Normal.y >= 0.0f) ? -Fold : Fold;
+	return normalize(Normal);
+}
+
+float3 TransformRows(float4 Rows[3], float4 Vector)
+{
+	return float3(dot(Rows[0], Vector), dot(Rows[1], Vector), dot(Rows[2], Vector));
+}
+
+// Amount of paint a dab puts on a surface point of a target.
+float ComputeDabAmount(FMeshPaintBrushFalloff Falloff, FMeshPaintDabData Dab, FMeshPaintTargetData Target, float3 LocalPosition, float3 LocalNormal)
+{
+	if (bOnlyFrontFacing != 0)
+	{
+		const float3 WorldNormal = TransformRows(Target.NormalToWorld, float4(LocalNormal, 0.0f));
+		if (dot(WorldNormal, Dab.Normal.xyz) <= 0.0f)
+		{
+			return 0.0f;
+		}
+	}
+
+	const float3 Offset = TransformRows(Target.LocalToWorld, float4(LocalPosition, 1.0f)) - Dab.Location.xyz;
+	const float2 InPlane = float2(dot(Offset, Dab.AxisX.xyz), dot(Offset, Dab.AxisY.xyz));
+	return MeshPaintComputeBrushFalloff(Falloff, length(InPlane), abs(dot(Offset, Dab.Normal.xyz)));
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	// The dispatch is a row of tiles. Each tile of the row is mapped to its place in the texture.
+	const uint Tile = TileBuffer[DispatchThreadId.x / MESHPAINT_TILE_SIZE];
+	const int2 TileOrigin = int2(Tile % NumTilesPerRow, Tile / NumTilesPerRow) * MESHPAINT_TILE_SIZE;
+	const int2 Texel = TileOrigin + int2(DispatchThreadId.x % MESHPAINT_TILE_SIZE, DispatchThreadId.y);
+	if (any(Texel >= TextureSize))
+	{
+		return;
+	}
+
+	float4 Color = SourceTexture.Load(int3(Texel, 0));
+
+	const float4 AtlasPosition = AtlasPositionTexture.Load(int3(Texel, 0));
+	if (AtlasPosition.a > 0.0f)
+	{
+		FMeshPaintBrushFalloff Falloff;
+		Falloff.Radius = FalloffParams.x;
+		Falloff.InnerRadius = FalloffParams.y;
+		Falloff.Depth = FalloffParams.z;
+		Falloff.InnerDepth = FalloffParams.w;
+		Falloff.Strength = FalloffStrength;
+
+		// A position source with several candidate positions per texel would take the largest amount over them here.
+		const float3 LocalPosition = AtlasBoundsMin + AtlasPosition.rgb * AtlasBoundsExtent;
+		const float3 LocalNormal = DecodeAtlasNormal(AtlasNormalTexture.Load(int3(Texel, 0)).rg);
+
+		for (uint DabIndex = 0; DabIndex < NumDabs; ++DabIndex)
+		{
+			const FMeshPaintDabData Dab = DabBuffer[DabIndex];
+
+			// Targets that share the texture apply a dab to a texel once, through the first target the dab reaches.
+			float Amount = 0.0f;
+			for (uint TargetIndex = 0; TargetIndex < NumTargets && Amount <= 0.0f; ++TargetIndex)
+			{
+				Amount = ComputeDabAmount(Falloff, Dab, TargetBuffer[TargetIndex], LocalPosition, LocalNormal);
+			}
+
+			if (Amount > 0.0f)
+			{
+				const float4 Blended = float4(
+					MeshPaintBlendLerp(Color.r, Dab.Color.r, Amount),
+					MeshPaintBlendLerp(Color.g, Dab.Color.g, Amount),
+					MeshPaintBlendLerp(Color.b, Dab.Color.b, Amount),
+					MeshPaintBlendLerp(Color.a, Dab.Color.a, Amount));
+				Color = lerp(Color, Blended, WriteMask);
+			}
+		}
+	}
+
+	OutTexture[Texel] = Color;
+}

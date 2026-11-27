@@ -26,6 +26,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "MeshPaintingGpu",
+			"Type": "Editor",
+			"LoadingPhase": "PostConfigInit"
+		},
+		{
 			"Name": "MeshPaintingToolset",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

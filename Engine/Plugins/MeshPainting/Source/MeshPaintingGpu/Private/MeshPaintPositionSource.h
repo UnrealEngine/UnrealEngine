@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "CoreTypes.h"
+#include "Math/Box.h"
+#include "Math/IntPoint.h"
+#include "Math/Sphere.h"
+
+class FRHITexture;
+
+namespace UE::MeshPaintingGpu
+{
+	/** Dab passes run over tiles of this many texels, and tiles are the unit of dab culling and of dirty tracking. */
+	inline constexpr int32 GAtlasTileSize = 64;
+
+	/** Texels this close to a triangle, and covered by none, are painted too so filtering doesn't pull unpainted texels in along UV seams. */
+	inline constexpr int32 GAtlasGutterTexels = 1;
+
+	/**
+	 * Where the texels of a paint texture are on a surface, in the local space of that surface.
+	 * A texel can have several candidate positions when several surface points map to it. The paint pass gives the texel
+	 * the largest paint amount over its candidates.
+	 */
+	class IMeshPaintPositionSource
+	{
+	public:
+		virtual ~IMeshPaintPositionSource() = default;
+
+		/** Size in texels, the same as the paint texture. */
+		virtual FIntPoint GetSize() const = 0;
+
+		virtual int32 GetNumCandidates() const = 0;
+
+		/** RGB: position normalised to the local bounds. A: 0 for a texel no triangle reaches, 0.5 for a gutter texel, 1 for a texel inside a triangle. PF_A16B16G16R16. */
+		virtual FRHITexture* GetPositionTexture() const = 0;
+
+		/** Octahedral encoded face normal in local space. PF_R8G8. */
+		virtual FRHITexture* GetNormalTexture() const = 0;
+
+		/** The box positions are normalised to. */
+		virtual FBox3f GetLocalBounds() const = 0;
+
+		/** Appends the tiles (x + y * tiles per row) that have a reachable texel inside any of the local space spheres. A tile is appended once. */
+		virtual void FindTiles(TConstArrayView<FSphere3f> InLocalSpheres, TArray<int32>& InOutTiles) const = 0;
+
+		/** GPU memory held, in bytes. */
+		virtual uint64 GetMemorySize() const = 0;
+	};
+}

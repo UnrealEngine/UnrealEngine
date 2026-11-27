@@ -86,7 +86,7 @@ namespace UE::MeshPaintingCore
 		FStrokeState(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription)
 			: Brush(InBrush)
 			, Targets(InComponents)
-			, Backend(CreateCpuBackend(InTarget, InBrush.LODIndex))
+			, Backend(CreateBackend(InTarget, InBrush.LODIndex))
 			, Transaction(MakeUnique<Private::FNestableTransaction>(InDescription))
 		{
 		}
@@ -297,7 +297,7 @@ namespace UE::MeshPaintingCore
 
 	TArray<FMeshPaintSample> SampleComponents(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, TConstArrayView<FVector> InLocations, const float InMaxDistance, const int32 InLODIndex)
 	{
-		// A backend that receives no dabs reads the committed data and modifies nothing.
+		// A backend that receives no dabs reads the committed data and modifies nothing. The CPU backend does that without GPU work.
 		const TUniquePtr<IMeshPaintTargetBackend> Backend = CreateCpuBackend(InTarget, InLODIndex);
 		Private::FTargetSet Targets(InComponents);
 		for (FVector const& Location : InLocations)
