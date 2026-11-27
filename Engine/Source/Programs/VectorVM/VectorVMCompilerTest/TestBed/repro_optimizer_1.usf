@@ -1,0 +1,53 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro (optimizer 1): producer/consumer fusions applied to the wrong operands
+// VectorVMOptimizer step 14 fused three patterns with the wrong operands: an adjacent pair with identical inputs
+// (a & b next to a >> b) reached the producer/consumer fallback and became bit_rshift_bit_and, so one result was never
+// written; x >> (a + b) became addi_bit_rshift, which computes (a + b) >> x; and y < -a became neg_cmplt, which
+// computes -a < y. The optimizer runs on both compilers' bytecode, so the HLSLcc side writes each expression in a form
+// that does not fuse (an extra | IZero or Zero - a from the cbuffer) and the compare checks the fused DXC code against it.
+// -execdumpopt shows which fused ops the optimizer produced.
+// VVMTEST: -exec=64 -execparams=IZero=0,Zero=0
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer OptParams
+{
+	int IZero;
+	float Zero;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const int A = InputDataInt(0, 0);
+	const int B = InputDataInt(0, 1) & 7;
+	const int C = InputDataInt(0, 2) & 3;
+	const int X = InputDataInt(0, 3);
+	const float Y = InputDataFloat(0, 0);
+	const float F = InputDataFloat(0, 1);
+	const float G = InputDataFloat(0, 2);
+
+#if COMPILER_DXC
+	const int AndAB = A & B;
+	const int ShrAB = A >> B;
+	const int ShrSum = X >> (B + C);
+	const bool Less = Y < -F;
+	const float SumFG = F + G;
+	const float ModFG = fmod(F, G);
+#else
+	const int AndAB = A & B;
+	const int ShrAB = A >> (B | IZero);
+	const int ShrSum = X >> ((B + C) | IZero);
+	const bool Less = Y < (Zero - F);
+	const float SumFG = F + G;
+	const float ModFG = fmod(F, G + Zero);
+#endif
+
+	OutputDataInt(0, 0, Idx, AndAB);
+	OutputDataInt(0, 1, Idx, ShrAB);
+	OutputDataInt(0, 2, Idx, ShrSum);
+	OutputDataFloat(0, 0, Idx, Less ? 1.0f : 0.0f);
+	OutputDataFloat(0, 1, Idx, SumFG);
+	OutputDataFloat(0, 2, Idx, ModFG);
+}

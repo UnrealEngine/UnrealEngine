@@ -1,0 +1,18 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (math theme) 2: a guarded division by an expression that is only zero algebraically.
+// 1.0 / (x - x) and rcp(x * 0.0): DXC's default passes used to fold x - x and x * 0.0 to 0 and then 1/0 to +inf, so
+// the VM never ran its 1e-8-guarded div/rcp. VVM_DXC now runs DXC with -fcgl and marks divisions NoContraction before
+// the SPIR-V passes, so the division is kept and the guard returns 0, as under HLSLcc. A literal 1.0 / 0.0 is still
+// inf on both paths (folded by the HLSL front end).
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float x = InputDataFloat(0, 0);
+	OutputDataFloat(0, 0, Idx, 1.0 / (x - x));
+	OutputDataFloat(0, 1, Idx, rcp(x * 0.0));
+}

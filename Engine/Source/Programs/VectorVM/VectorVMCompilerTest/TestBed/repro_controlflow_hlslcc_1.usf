@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro (control flow, HLSLcc reference bug): loop-carried accumulator miscompiled by HLSLcc
+// s += t; t *= 0.5 over 3 iterations should give 1.75*a. VVM_DXC gives 1.75*a; VVM_1_0 (HLSLcc) gives
+// 1.625*a, i.e. it drops the t = a*0.25 term (the mul feeding the next iteration is lost; the fused mad reads
+// the already-advanced t). Same with or without [unroll]; the hand-unrolled straight-line form compiles fine.
+// This is a bug in the reference path, not in the DXC path.
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: MISMATCH HLSLcc drops a term of a loop-carried s += t; t *= k accumulator
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float s = 0.0;
+	float t = a;
+	for (int k = 0; k < 3; ++k)
+	{
+		s += t;
+		t *= 0.5;
+	}
+	OutputDataFloat(0, 0, Idx, s);
+}

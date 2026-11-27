@@ -1,0 +1,94 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 21: ExecIndex hashing, stat scopes and dead rand
+// Deterministic per-instance randomness from integer hashes of ExecIndex() and a seed (signed-only shifts, wrapping
+// multiplies), turned into a procedural point on a disc and a weighted variant pick. Regions are wrapped in nested
+// EnterStatScope/ExitStatScope pairs (must not change results), and rand() results that are never written must be
+// removed as dead code by both compilers.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer HashParams
+{
+	int   Seed;
+	float Radius;
+	int   NumVariants;
+	float Weight0;
+	float Weight1;
+}
+
+static const float TWO_PI = 6.28318531;
+
+// Wang-style hash with signed ops only; values are masked non-negative before every right shift.
+int WangHash(int x)
+{
+	x = (x ^ 61) ^ ((x & 0x7fffffff) >> 16);
+	x = x + (x << 3);
+	x = x ^ ((x & 0x7fffffff) >> 4);
+	x = x * 0x27d4eb2d;
+	x = x ^ ((x & 0x7fffffff) >> 15);
+	return x;
+}
+
+// Xorshift step (left shifts wrap, right shifts on a masked value).
+int XorShift(int x)
+{
+	x = x ^ (x << 13);
+	x = x ^ ((x & 0x7fffffff) >> 17);
+	x = x ^ (x << 5);
+	return x;
+}
+
+int IntMod(int a, int b)
+{
+	return a - (a / b) * b;
+}
+
+float ToUnit(int h)
+{
+	return (float)(h & 0x00ffffff) * (1.0 / 16777216.0);
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const int Index = ExecIndex();
+
+	EnterStatScope(1);
+	const int H0 = WangHash(Index * 2 + Seed);
+	const int H1 = XorShift(H0 ^ 0x5bd1e995);
+	const int H2 = WangHash(H1 + Index);
+	ExitStatScope();
+
+	// Dead rand: computed, never written. Both paths should drop the random ops entirely.
+	const float DeadJitter = rand(1.0);
+	const int   DeadPick   = rand(7);
+	const float Unused     = DeadJitter * (float)DeadPick + ToUnit(H0);
+
+	EnterStatScope(2);
+	// Uniform point on a disc.
+	const float U = ToUnit(H0);
+	const float V = ToUnit(H1);
+	const float R = Radius * sqrt(U);
+	const float Theta = TWO_PI * V;
+	float2 P = float2(R * cos(Theta), R * sin(Theta));
+
+	EnterStatScope(3);
+	// Weighted variant pick from three buckets.
+	const float W = ToUnit(H2) * (Weight0 + Weight1 + 1.0);
+	const int Bucket = W < Weight0 ? 0 : (W < Weight0 + Weight1 ? 1 : 2);
+	const int Variant = IntMod(H2 & 0x7fffffff, max(NumVariants, 1));
+	ExitStatScope();
+	ExitStatScope();
+
+	OutputDataFloat(0, 0, Idx, P.x);
+	OutputDataFloat(0, 1, Idx, P.y);
+	OutputDataFloat(0, 2, Idx, U);
+	OutputDataInt(0, 0, Idx, H0);
+	OutputDataInt(0, 1, Idx, H1);
+	OutputDataInt(0, 2, Idx, H2);
+	OutputDataInt(0, 3, Idx, Bucket);
+	OutputDataInt(0, 4, Idx, Variant);
+	OutputDataInt(0, 5, Idx, IntMod(Index, 3) == 0 ? (H0 & 0xff) : -(H1 & 0xff));
+}

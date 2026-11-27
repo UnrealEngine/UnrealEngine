@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (math theme) 1: integer abs() of a negative value on the DXC path.
+// Observed: DXC abs(-1) = 2147483647 (0x7FFFFFFF), HLSLcc abs(-1) = 1. Looks like SPIR-V GLSL.std.450 SAbs
+// is mapped to the VM float abs (sign-bit clear) instead of the integer abs op.
+// Regression test, now passing: GLSLstd450SAbs now maps to the integer absi op (EVvmIrOp::AbsI).
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	int i = InputDataInt(0, 0);
+	OutputDataInt(0, 0, Idx, abs(i));
+}

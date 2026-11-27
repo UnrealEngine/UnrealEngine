@@ -1,0 +1,121 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 10: Local arrays, arrays of structs and arrays inside structs
+// float4 arr[3] from an initializer list, arrays of structs, a struct holding a float3[2] and an
+// int[3], all indexed with constants only, plus constant-trip loops that accumulate without
+// indexing by the loop variable. DXC lowers arrays to OpTypeArray values (OpCompositeConstruct of
+// arrays, OpCompositeExtract/Insert with array-then-member-then-component index paths) or
+// Function-storage variables with OpAccessChain, and the IR must flatten them to scalars.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer ArrayParams
+{
+	float4 Weights;
+	float Falloff;
+}
+
+struct FSample
+{
+	float3 Dir;
+	float  W;
+};
+
+struct FBag
+{
+	float3 Corners[2];
+	int    Counts[3];
+	float  Total;
+};
+
+FBag MakeBag(float3 lo, float3 hi, int n)
+{
+	FBag b;
+	b.Corners[0] = lo;
+	b.Corners[1] = hi;
+	b.Counts[0] = n;
+	b.Counts[1] = n * 2;
+	b.Counts[2] = n - 3;
+	b.Total = 0.0;
+	return b;
+}
+
+void AddToBag(inout FBag b, float3 p)
+{
+	b.Corners[0] = min(b.Corners[0], p);
+	b.Corners[1] = max(b.Corners[1], p);
+	b.Counts[1] += 1;
+	b.Total += dot(p, float3(1.0, 1.0, 1.0));
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = InputDataFloat(0, 2);
+	int n = InputDataInt(0, 0);
+
+	// Initializer list of vectors, then element and component writes
+	float4 arr[3] = { float4(a, b, c, 1.0), float4(b, c, a, 2.0), float4(c, a, b, 3.0) };
+	arr[1].w = arr[0].x + arr[2].y;
+	arr[2] = arr[2].wzyx * Weights;
+	arr[0].yz = arr[1].xy;
+
+	float4 blend = arr[0] * Weights.x + arr[1] * Weights.y + arr[2] * Weights.z;
+
+	// Array of structs
+	FSample s[3];
+	s[0].Dir = normalize(float3(a, b, 1.0));
+	s[0].W = 1.0;
+	s[1].Dir = normalize(float3(b, 1.0, c));
+	s[1].W = Falloff;
+	s[2].Dir = cross(s[0].Dir, s[1].Dir);
+	s[2].W = Falloff * Falloff;
+	s[2].Dir.y += s[1].W;
+
+	float3 acc = float3(0.0, 0.0, 0.0);
+	acc += s[0].Dir * s[0].W;
+	acc += s[1].Dir * s[1].W;
+	acc += s[2].Dir * s[2].W;
+
+	// Constant-trip loop accumulating, no loop-variable indexing
+	float energy = a;
+	float3 walker = float3(a, b, c);
+	for (int k = 0; k < 4; ++k)
+	{
+		walker = walker.yzx * Falloff + s[1].Dir;
+		energy = energy * 0.5 + dot(walker, s[0].Dir);
+	}
+
+	// Struct holding arrays
+	FBag bag = MakeBag(float3(a, b, c), float3(c, b, a), n);
+	AddToBag(bag, walker);
+	AddToBag(bag, acc);
+	bag.Corners[1].z = bag.Total;
+
+	OutputDataFloat(0, 0, Idx, arr[0].x);
+	OutputDataFloat(0, 1, Idx, arr[0].y);
+	OutputDataFloat(0, 2, Idx, arr[0].z);
+	OutputDataFloat(0, 3, Idx, arr[1].w);
+	OutputDataFloat(0, 4, Idx, arr[2].x);
+	OutputDataFloat(0, 5, Idx, arr[2].w);
+	OutputDataFloat(0, 6, Idx, blend.x);
+	OutputDataFloat(0, 7, Idx, blend.y);
+	OutputDataFloat(0, 8, Idx, blend.z);
+	OutputDataFloat(0, 9, Idx, blend.w);
+	OutputDataFloat(0, 10, Idx, acc.x);
+	OutputDataFloat(0, 11, Idx, acc.y);
+	OutputDataFloat(0, 12, Idx, acc.z);
+	OutputDataFloat(0, 13, Idx, energy);
+	OutputDataFloat(0, 14, Idx, walker.x);
+	OutputDataFloat(0, 15, Idx, bag.Corners[0].x);
+	OutputDataFloat(0, 16, Idx, bag.Corners[0].y);
+	OutputDataFloat(0, 17, Idx, bag.Corners[1].x);
+	OutputDataFloat(0, 18, Idx, bag.Corners[1].z);
+	OutputDataFloat(0, 19, Idx, bag.Total);
+	OutputDataInt(0, 1, Idx, bag.Counts[0]);
+	OutputDataInt(0, 2, Idx, bag.Counts[1]);
+	OutputDataInt(0, 3, Idx, bag.Counts[2]);
+}

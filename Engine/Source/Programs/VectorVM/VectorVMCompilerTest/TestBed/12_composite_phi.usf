@@ -1,0 +1,162 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 12: Composite values merged across branches, and struct out-params of externals
+// Matrices and structs (holding a matrix, a vector and an array) assigned in if / else-if / else
+// chains and a switch, with partial writes (f.Basis[1][2], f.W[1], f.Origin.z) inside branches, so DXC
+// produces OpPhi of whole matrices and structs fed by multi-index OpCompositeInsert. HLSLcc cannot
+// flatten matrix or struct assignments inside else-if chains, so under HLSLcc (#if !COMPILER_DXC) the
+// same selections are written as ternaries / sequential ifs with identical results. Also calls an
+// external function with an `out` struct parameter (int + float3, flat width 4) and reads its members
+// back, the pattern behind the struct-flattening fix (arity by flat width, not member count).
+// SPIR-V: OpPhi %mat3v3float (2-way nested and 4-way switch), OpSwitch, OpCompositeInsert %mat3v3float
+// with index path 1 2, struct out-param pointer to OpFunctionCall. Mode=0 makes key cover all cases.
+// VVMTEST: -exec=256 -execparams=Mode=0
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer PhiParams
+{
+	float3x3 BaseBasis;
+	float Gain;
+	int Mode;
+}
+
+struct FTriCoord
+{
+	int    Face;
+	float3 Bary;
+};
+
+struct FFrame
+{
+	float3x3 Basis;
+	float3   Origin;
+	float    W[2];
+};
+
+// Inputs must be named In_* for VVM_DXC (see repro_composite_2).
+VVM_EXTERN_BEGIN void SampleTriangle(int In_Seed, float In_U, out FTriCoord Out_Coord, out float Out_Area) VVM_EXTERN_END({ Out_Coord.Face = 0; Out_Coord.Bary = float3(0.0f, 0.0f, 0.0f); Out_Area = 0.0f; })
+
+FFrame MakeFrame(float3x3 m, float3 o, float w0, float w1)
+{
+	FFrame f;
+	f.Basis = m;
+	f.Origin = o;
+	f.W[0] = w0;
+	f.W[1] = w1;
+	return f;
+}
+
+float3 Apply(FFrame f, float3 p)
+{
+	return mul(f.Basis, p) * f.W[0] + f.Origin * f.W[1];
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = InputDataFloat(0, 2);
+	int i = InputDataInt(0, 0);
+
+	float3x3 m0 = float3x3(a, b, c, c, a, b, b, c, a);
+	float3x3 m1 = float3x3(1.0, a, 0.0, -a, 1.0, b, 0.0, -b, 1.0);
+	float3x3 m2 = float3x3(m0[0] + m1[0], m0[1] - m1[1], m0[2] * Gain);
+
+	// Whole-matrix phi through an if / else-if / else chain
+#if COMPILER_DXC
+	float3x3 sel;
+	if (a > b)
+	{
+		sel = m0;
+	}
+	else if (b > c)
+	{
+		sel = transpose(m1);
+	}
+	else
+	{
+		sel = m2;
+	}
+#else
+	float3x3 sel = (a > b) ? m0 : ((b > c) ? transpose(m1) : m2);
+#endif
+	float3 sv = mul(sel, float3(c, b, a));
+
+	// Struct phi through a switch, with partial writes inside the cases
+	FFrame f = MakeFrame(BaseBasis, float3(a, b, c), 1.0, Gain);
+	int key = (i & 3) + Mode;
+#if COMPILER_DXC
+	switch (key)
+	{
+	case 0:
+		f.Basis[1][2] = a;
+		f.W[1] = b;
+		break;
+	case 1:
+		f = MakeFrame(m0, float3(c, c, c), 0.5, 2.0);
+		f.Origin.z = a;
+		break;
+	case 2:
+		f.Basis = m2;
+		f.Basis[0] = float3(b, a, c);
+		break;
+	default:
+		f.W[0] = -1.0;
+		break;
+	}
+#else
+	FFrame f1 = MakeFrame(m0, float3(c, c, c), 0.5, 2.0);
+	f1.Origin.z = a;
+	float3x3 b0 = BaseBasis;
+	b0[1][2] = a;
+	float3x3 b2 = m2;
+	b2[0] = float3(b, a, c);
+	FFrame g = f;
+	g.W[0] = -1.0;
+	g.Basis = (key == 2) ? b2 : ((key == 0) ? b0 : g.Basis);
+	g.W[1] = (key == 0) ? b : g.W[1];
+	g.W[0] = (key == 0 || key == 2) ? 1.0 : g.W[0];
+	if (key == 1)
+	{
+		g = f1;
+	}
+	f = g;
+#endif
+	float3 fp = Apply(f, float3(a, 1.0, b));
+
+	// Partial writes to a struct copy inside a plain if (merged by OpSelect or OpPhi)
+	FFrame h = f;
+	if (c > 0.0)
+	{
+		h.Origin.y = sv.x;
+		h.W[0] = h.W[0] + 1.0;
+	}
+
+	// External function with an out struct parameter
+	FTriCoord tri;
+	float area;
+	SampleTriangle(i, a, tri, area);
+	float3 bary = tri.Bary / max(tri.Bary.x + tri.Bary.y + tri.Bary.z, 0.001);
+	float3 onTri = mul(transpose(sel), bary) * area;
+
+	OutputDataFloat(0, 0, Idx, sv.x);
+	OutputDataFloat(0, 1, Idx, sv.y);
+	OutputDataFloat(0, 2, Idx, sv.z);
+	OutputDataFloat(0, 3, Idx, fp.x);
+	OutputDataFloat(0, 4, Idx, fp.y);
+	OutputDataFloat(0, 5, Idx, fp.z);
+	OutputDataFloat(0, 6, Idx, f.Basis[1][2]);
+	OutputDataFloat(0, 7, Idx, f.Basis[0][1]);
+	OutputDataFloat(0, 8, Idx, f.Origin.z);
+	OutputDataFloat(0, 9, Idx, f.W[0]);
+	OutputDataFloat(0, 10, Idx, f.W[1]);
+	OutputDataFloat(0, 11, Idx, h.Origin.y);
+	OutputDataFloat(0, 12, Idx, h.W[0]);
+	OutputDataFloat(0, 13, Idx, onTri.x);
+	OutputDataFloat(0, 14, Idx, onTri.y);
+	OutputDataFloat(0, 15, Idx, onTri.z);
+	OutputDataFloat(0, 16, Idx, area);
+	OutputDataInt(0, 1, Idx, tri.Face + key);
+}

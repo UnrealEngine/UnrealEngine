@@ -1,0 +1,57 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 20: No-advance inputs, half registers and bools
+// InputDataNoadvanceFloat/Int/Bool read instance 0 for every instance and are mixed with per-instance float, int,
+// half and bool inputs. Half outputs exercise f32->f16 conversion on store; bool inputs/outputs are 0 / -1 masks used
+// with select and logic ops. Interesting for DXC because half and bool have no dedicated SPIR-V register types here.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer MixParams
+{
+	float Blend;
+	int   Mask;
+}
+
+void SimulateMain()
+{
+	// Per-execution values stored in a data set (same for every instance).
+	const float GlobalScale = InputDataNoadvanceFloat(0, 2);
+	const int   GlobalCount = InputDataNoadvanceInt(0, 2);
+	const bool  bGlobalFlag = InputDataNoadvanceBool(0, 3);
+
+	// Per-instance values.
+	const float A = InputDataFloat(0, 0);
+	const float B = InputDataFloat(0, 1);
+	const int   I = InputDataInt(0, 0);
+	const int   J = InputDataInt(0, 1);
+	const bool  bLocal = InputDataBool(0, 4);
+	const float H0 = InputDataHalf(0, 0);
+	const float H1 = InputDataHalf(0, 1);
+
+	const int Idx = AcquireIndex(0, true);
+
+	// No-advance mixed with per-instance.
+	OutputDataFloat(0, 0, Idx, A * GlobalScale + B);
+	OutputDataInt(0, 0, Idx, I + GlobalCount * J);
+	OutputDataFloat(0, 1, Idx, bGlobalFlag ? A : B);
+	OutputDataFloat(0, 2, Idx, lerp(H0, H1, saturate(Blend)) + GlobalScale);
+
+	// Bool logic: and/or/xor/not on masks, written back as bools and as ints.
+	const bool bAnd = bLocal && bGlobalFlag;
+	const bool bOr  = bLocal || (A > B);
+	const bool bXor = bLocal != (H0 > 0.0);
+	OutputDataBool(0, 1, Idx, bAnd);
+	OutputDataBool(0, 2, Idx, bOr);
+	OutputDataBool(0, 3, Idx, !bXor);
+	OutputDataInt(0, 4, Idx, (bOr ? 4 : 0) + (bXor ? 2 : 0) + (bAnd ? 1 : 0));
+	OutputDataInt(0, 5, Idx, ((I & Mask) != 0 && bLocal) ? GlobalCount : -J);
+
+	// Half outputs: values that are exact in f16, values that round, and a passthrough.
+	OutputDataHalf(0, 0, Idx, H0);
+	OutputDataHalf(0, 1, Idx, H0 * H1 + 0.125);
+	OutputDataHalf(0, 2, Idx, bLocal ? A * 3.0 : (float)I);
+	OutputDataHalf(0, 3, Idx, GlobalScale * 0.5);
+	OutputDataFloat(0, 3, Idx, H1 - H0);
+}

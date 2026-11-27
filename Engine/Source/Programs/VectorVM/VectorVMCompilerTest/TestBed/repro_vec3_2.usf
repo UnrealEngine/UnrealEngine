@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (vec3) 2: an identifier named vec3 compiles under DXC now that vec3 is a typedef, not a macro. HLSLcc treats
+// vec3 as a type keyword and rejects it.
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: HLSLCC_FAIL HLSLcc treats vec3 as a type name
+#include "/Engine/Public/VectorVM.ush"
+
+struct FHasVec3Member
+{
+	float vec3;
+};
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	FHasVec3Member S;
+	S.vec3 = InputDataFloat(0, 0);
+	float vec2 = S.vec3 * 2.0f;
+	OutputDataFloat(0, 0, Idx, vec2 + S.vec3);
+}

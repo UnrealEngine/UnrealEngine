@@ -1,0 +1,17 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (constant folding) 1: a non-finite literal must be reported in NonFiniteConstants so Niagara warns about it,
+// as HLSLcc reports its own. 1.0 / (a - a) no longer folds to Inf (see repro_math_2), and 1.0 / 0.0 folds with the
+// VM's guard to 0, so the Inf here is a bit pattern.
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: PASS
+// VVMTEST-EXPECT-NONFINITE: 1
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	OutputDataFloat(0, 0, Idx, a * 2.0f);
+	OutputDataFloat(0, 1, Idx, a + asfloat(0x7F800000));
+}

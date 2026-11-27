@@ -1,0 +1,189 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 24: Hash-based gradient noise, fbm and domain warping (biome field)
+// One instance per grid sample: 2D gradient noise built from integer lattice hashes (floor -> int, quintic fade,
+// analytic derivatives), 4 hand-unrolled fbm octaves, a two-level domain warp and biome classification into colours and
+// an int id. Heavy int<->float traffic, shifts on masked values and long mad chains through inlined helpers.
+// VVMTEST: -exec=256 -execparams=GridOrigin=-512;-512,CellSize=48,GridWidth=16,Seed=4242,BaseFrequency=0.004,Lacunarity=2.03,Gain=0.5,WarpStrength=60,SeaLevel=-0.05,MountainLevel=0.35,MoistureFrequency=0.0023,HeightScale=400
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer BiomeParams
+{
+	float2 GridOrigin;
+	float  CellSize;
+	int    GridWidth;
+	int    Seed;
+	float  BaseFrequency;
+	float  Lacunarity;
+	float  Gain;
+	float  WarpStrength;
+	float  SeaLevel;
+	float  MountainLevel;
+	float  MoistureFrequency;
+	float  HeightScale;
+}
+
+int IntMod(int a, int b)
+{
+	return a - (a / b) * b;
+}
+
+// Signed-only integer hash; masks before every right shift so the result matches a logical shift.
+int Hash2(int x, int y, int s)
+{
+	int h = x * 374761393 + y * 668265263 + s * 144665;
+	h = (h ^ ((h & 0x7fffffff) >> 13)) * 1274126177;
+	h = h ^ ((h & 0x7fffffff) >> 16);
+	return h & 0x7fffffff;
+}
+
+// Unit gradient from 8 directions, picked with selects (no array indexing).
+float2 Gradient(int h)
+{
+	const int k = h & 7;
+	const float2 Axis = (k & 1) != 0 ? float2(1.0, 0.0) : float2(0.70710678, 0.70710678);
+	const float2 Flip = float2((k & 2) != 0 ? -1.0 : 1.0, (k & 4) != 0 ? -1.0 : 1.0);
+	const float2 G = Axis * Flip;
+	return (k & 1) != 0 && (k & 4) != 0 ? G.yx : G;
+}
+
+// Gradient noise in about [-1, 1]; Deriv receives the analytic gradient.
+float GradNoise(float2 P, int s, out float2 Deriv)
+{
+	const float2 Cell = floor(P);
+	const float2 F = P - Cell;
+	const int ix = (int)Cell.x;
+	const int iy = (int)Cell.y;
+
+	const float2 G00 = Gradient(Hash2(ix, iy, s));
+	const float2 G10 = Gradient(Hash2(ix + 1, iy, s));
+	const float2 G01 = Gradient(Hash2(ix, iy + 1, s));
+	const float2 G11 = Gradient(Hash2(ix + 1, iy + 1, s));
+
+	const float V00 = dot(G00, F);
+	const float V10 = dot(G10, F - float2(1.0, 0.0));
+	const float V01 = dot(G01, F - float2(0.0, 1.0));
+	const float V11 = dot(G11, F - float2(1.0, 1.0));
+
+	// Quintic fade and its derivative.
+	const float2 U = F * F * F * (F * (F * 6.0 - 15.0) + 10.0);
+	const float2 DU = 30.0 * F * F * (F * (F - 2.0) + 1.0);
+
+	const float K1 = V10 - V00;
+	const float K2 = V01 - V00;
+	const float K3 = V00 - V10 - V01 + V11;
+	const float Value = V00 + K1 * U.x + K2 * U.y + K3 * U.x * U.y;
+	Deriv = G00 + (G10 - G00) * U.x + (G01 - G00) * U.y + (G00 - G10 - G01 + G11) * U.x * U.y
+		+ DU * float2(K1 + K3 * U.y, K2 + K3 * U.x);
+	return Value * 1.41421356;
+}
+
+// 4-octave fbm with derivative-based erosion damping ("swiss" style): steep areas get less high-frequency detail.
+float Fbm(float2 P, int s, out float2 Slope)
+{
+	float Sum = 0.0;
+	float Amp = 0.5;
+	float Freq = 1.0;
+	float2 DSum = float2(0.0, 0.0);
+	float2 D;
+	float N;
+
+	N = GradNoise(P * Freq, s, D);
+	DSum += D * Amp * Freq;
+	Sum += Amp * N / (1.0 + dot(DSum, DSum));
+	Amp *= Gain;
+	Freq *= Lacunarity;
+
+	N = GradNoise(P * Freq + float2(17.3, -4.1), s + 1, D);
+	DSum += D * Amp * Freq;
+	Sum += Amp * N / (1.0 + dot(DSum, DSum));
+	Amp *= Gain;
+	Freq *= Lacunarity;
+
+	N = GradNoise(P * Freq + float2(-31.7, 12.9), s + 2, D);
+	DSum += D * Amp * Freq;
+	Sum += Amp * N / (1.0 + dot(DSum, DSum));
+	Amp *= Gain;
+	Freq *= Lacunarity;
+
+	N = GradNoise(P * Freq + float2(5.5, 44.4), s + 3, D);
+	DSum += D * Amp * Freq;
+	Sum += Amp * N / (1.0 + dot(DSum, DSum));
+
+	Slope = DSum;
+	return Sum;
+}
+
+void SimulateMain()
+{
+	const int Index = ExecIndex();
+	const int Width = max(GridWidth, 1);
+	const int Col = IntMod(Index, Width);
+	const int Row = Index / Width;
+
+	// Optional per-instance offset from the input data set (e.g. an edit brush), kept small.
+	const float2 Brush = float2(InputDataFloat(0, 0), InputDataFloat(0, 1));
+	const float2 World = GridOrigin + (float2((float)Col, (float)Row) + 0.5) * CellSize + clamp(Brush, -4.0, 4.0);
+	const float2 P = World * BaseFrequency;
+
+	// Two-level domain warp: q = fbm offsets, r = fbm(p + q) offsets.
+	float2 Unused;
+	const float2 Q = float2(Fbm(P, Seed + 10, Unused), Fbm(P + float2(5.2, 1.3), Seed + 20, Unused));
+	const float2 R = float2(Fbm(P + 4.0 * Q + float2(1.7, 9.2), Seed + 30, Unused), Fbm(P + 4.0 * Q + float2(8.3, 2.8), Seed + 40, Unused));
+	const float2 Warped = P + (WarpStrength * BaseFrequency) * R;
+
+	float2 Slope;
+	const float Height = Fbm(Warped, Seed, Slope);
+	float2 MoistD;
+	const float Moisture = saturate(0.5 + 0.8 * GradNoise(World * MoistureFrequency, Seed + 99, MoistD));
+	const float SlopeMag = length(Slope) * BaseFrequency * HeightScale;
+
+	// Biome id: 0 ocean, 1 beach, 2 grassland, 3 forest, 4 rock, 5 snow.
+	const bool bOcean = Height < SeaLevel;
+	const bool bBeach = !bOcean && Height < SeaLevel + 0.03;
+	const bool bMountain = Height > MountainLevel;
+	const bool bSnow = bMountain && Height > MountainLevel + 0.12 - 0.1 * Moisture;
+	int Biome = Moisture > 0.55 ? 3 : 2;
+	Biome = bMountain ? 4 : Biome;
+	Biome = bSnow ? 5 : Biome;
+	Biome = bBeach ? 1 : Biome;
+	Biome = bOcean ? 0 : Biome;
+
+	// Colour: blend by height inside each band, darken on slopes.
+	const float Depth = saturate((SeaLevel - Height) * 4.0);
+	const float3 Ocean = lerp(float3(0.10, 0.35, 0.55), float3(0.02, 0.06, 0.20), Depth);
+	const float3 Land = lerp(float3(0.35, 0.55, 0.20), float3(0.10, 0.35, 0.12), Moisture);
+	const float3 Rock = float3(0.42, 0.40, 0.38);
+	float3 Colour = Biome == 0 ? Ocean : Land;
+	Colour = Biome == 1 ? float3(0.80, 0.75, 0.55) : Colour;
+	Colour = Biome == 4 ? Rock : Colour;
+	Colour = Biome == 5 ? float3(0.95, 0.96, 1.0) : Colour;
+	Colour *= 1.0 / (1.0 + 0.5 * SlopeMag);
+
+	// Scatter density for vegetation: forests dense, grassland sparse, none on rock/snow/water.
+	const float Density = (Biome == 3 ? 0.9 : (Biome == 2 ? 0.35 : 0.0)) * saturate(1.0 - SlopeMag);
+	const int TreeHash = Hash2(Col, Row, Seed + 7);
+	const bool bTree = (float)(TreeHash & 0xffff) * (1.0 / 65535.0) < Density;
+
+	// Elevation above the bedrock datum (-HeightScale); Height itself crosses zero, which would magnify rounding noise.
+	const float Elevation = (max(Height, SeaLevel) + 1.0) * HeightScale;
+	const float3 Normal = normalize(float3(-Slope.x * BaseFrequency * HeightScale, -Slope.y * BaseFrequency * HeightScale, 1.0));
+
+	const int Idx = AcquireIndex(0, true);
+	OutputDataFloat(0, 0, Idx, World.x);
+	OutputDataFloat(0, 1, Idx, World.y);
+	OutputDataFloat(0, 2, Idx, Elevation);
+	OutputDataFloat(0, 3, Idx, Height);
+	OutputDataFloat(0, 4, Idx, Moisture);
+	OutputDataFloat(0, 5, Idx, Colour.r);
+	OutputDataFloat(0, 6, Idx, Colour.g);
+	OutputDataFloat(0, 7, Idx, Colour.b);
+	OutputDataFloat(0, 8, Idx, Normal.x);
+	OutputDataFloat(0, 9, Idx, Normal.y);
+	OutputDataFloat(0, 10, Idx, Normal.z);
+	OutputDataFloat(0, 11, Idx, Q.x);
+	OutputDataFloat(0, 12, Idx, R.y);
+	OutputDataInt(0, 0, Idx, Biome);
+	OutputDataInt(0, 1, Idx, bTree ? 1 : 0);
+}

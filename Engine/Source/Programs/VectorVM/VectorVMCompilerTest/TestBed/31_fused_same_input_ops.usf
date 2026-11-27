@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 31: Optimizer same-input fusions (sin_cos)
+// VectorVMOptimizer step 13/14 fuse adjacent ops that read identical inputs into one op with two outputs: sin+cos into
+// sin_cos, two random(x) into random_2x, two mul(a, b) into mul_2x, two b2i(c) into b2i_2x (the last two run through the
+// two-output dispatchers VVM_Dispatch_execFn2f_2f / VVM_Dispatch_execFn1i_2i). The DXC side keeps the pairs on identical
+// inputs so they fuse; the HLSLcc side feeds cos a negated argument (cos(-x) == cos(x)) so they stay separate. The compare
+// therefore checks the fused sin_cos against plain sin and cos (DXC fuses at least one pair here, HLSLcc none). The rand
+// pair does not stay adjacent after the optimizer moves each call next to its use, so random_2x is not reached; mul_2x
+// is reached by many Niagara scripts (e.g. SandSkirt update), b2i_2x by none seen so far.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float A = InputDataFloat(0, 0);
+	const float B = InputDataFloat(0, 1);
+	const float Angle = A * 0.01f;
+	const float Phase = B * 0.02f + 1.0f;
+
+#if COMPILER_DXC
+	const float S0 = sin(Angle);
+	const float C0 = cos(Angle);
+	const float S1 = sin(Phase);
+	const float C1 = cos(Phase);
+#else
+	const float S0 = sin(Angle);
+	const float C0 = cos(-Angle);
+	const float S1 = sin(Phase);
+	const float C1 = cos(-Phase);
+#endif
+
+	const float R0 = rand(1.0f);
+	const float R1 = rand(1.0f);
+
+	OutputDataFloat(0, 0, Idx, S0);
+	OutputDataFloat(0, 1, Idx, C0);
+	OutputDataFloat(0, 2, Idx, S1 * C1);
+	OutputDataFloat(0, 3, Idx, S0 * S0 + C0 * C0);
+	OutputDataFloat(0, 4, Idx, R0);
+	OutputDataFloat(0, 5, Idx, R1);
+}

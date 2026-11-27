@@ -1,0 +1,111 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 04: Interpolation, shaping and easing
+// lerp (scalar and vector), step, saturate, clamp, Modulo (the VM fmod op), a hand-written smoothstep
+// (HLSLcc rejects the intrinsic), range remapping, easing curves, a ping-pong/triangle wave and a
+// Catmull-Rom spline. Exercises the DXC FMix->lerp mapping, Fma->lerp fusion and saturate/clamp lowering.
+// VVMTEST: -exec=256 -execparams=EaseStrength=2.5,RangeIn=-2;3,RangeOut=10;-10
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer ShapeParams
+{
+	float EaseStrength;
+	float2 RangeIn;
+	float2 RangeOut;
+}
+
+float SmoothStepManual(float e0, float e1, float x)
+{
+	float t = saturate((x - e0) / (e1 - e0));
+	return t * t * (3.0 - 2.0 * t);
+}
+
+float SmootherStep(float t)
+{
+	t = saturate(t);
+	return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+}
+
+float Remap(float x, float2 InR, float2 OutR)
+{
+	return lerp(OutR.x, OutR.y, (x - InR.x) / (InR.y - InR.x));
+}
+
+float EaseInOutPow(float t, float k)
+{
+	t = saturate(t);
+	return t < 0.5 ? 0.5 * pow(2.0 * t, k) : 1.0 - 0.5 * pow(2.0 * (1.0 - t), k);
+}
+
+float EaseOutBack(float t)
+{
+	const float c1 = 1.70158;
+	const float c3 = c1 + 1.0;
+	float u = saturate(t) - 1.0;
+	return 1.0 + c3 * u * u * u + c1 * u * u;
+}
+
+float CatmullRom(float p0, float p1, float p2, float p3, float t)
+{
+	float t2 = t * t;
+	float t3 = t2 * t;
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = InputDataFloat(0, 2);
+	float t = InputDataFloat(0, 3);
+
+	float ts = saturate(t);
+
+	// lerp family.
+	OutputDataFloat(0, 0, Idx, lerp(a, b, t));
+	OutputDataFloat(0, 1, Idx, lerp(a, b, ts));
+	OutputDataFloat(0, 2, Idx, a + (b - a) * ts);             // same as lerp, written out
+	float3 v = lerp(float3(a, b, c), float3(c, a, b), ts);
+	OutputDataFloat(0, 3, Idx, v.x + v.y * 2.0 + v.z * 3.0);
+	OutputDataFloat(0, 4, Idx, lerp(a, a, t));                // identity: a
+	OutputDataFloat(0, 5, Idx, lerp(0.0, b, ts));              // b * ts
+
+	// step / saturate / clamp.
+	OutputDataFloat(0, 6, Idx, step(a, b));
+	OutputDataFloat(0, 7, Idx, step(0.0, t) * t);              // max(t, 0) for non-negative t
+	OutputDataFloat(0, 8, Idx, saturate(a));
+	OutputDataFloat(0, 9, Idx, clamp(b, -1.5, 2.5));
+	OutputDataFloat(0, 10, Idx, clamp(c, min(a, b), max(a, b)));
+
+	// Smoothstep variants.
+	OutputDataFloat(0, 11, Idx, SmoothStepManual(-1.0, 1.0, t));
+	OutputDataFloat(0, 12, Idx, SmoothStepManual(min(a, b), max(a, b) + 1.0, c));
+	OutputDataFloat(0, 13, Idx, SmootherStep(t));
+
+	// Remapping with cbuffer ranges.
+	OutputDataFloat(0, 14, Idx, Remap(t, RangeIn, RangeOut));
+	OutputDataFloat(0, 15, Idx, clamp(Remap(a, RangeIn, RangeOut), min(RangeOut.x, RangeOut.y), max(RangeOut.x, RangeOut.y)));
+
+	// Easing.
+	OutputDataFloat(0, 16, Idx, EaseInOutPow(t, EaseStrength));
+	OutputDataFloat(0, 17, Idx, EaseOutBack(t));
+	OutputDataFloat(0, 18, Idx, 1.0 - (1.0 - ts) * (1.0 - ts));   // ease-out quad
+	OutputDataFloat(0, 19, Idx, sin(ts * 1.57079633));            // ease-out sine
+
+	// Modulo (VM fmod: result has the sign of x) and periodic shapes.
+	float m = Modulo(a, 3.0);
+	OutputDataFloat(0, 20, Idx, m);
+	OutputDataFloat(0, 21, Idx, Modulo(b, abs(c) + 0.25));
+	float saw = frac(t * 0.5);
+	float tri = 1.0 - abs(saw * 2.0 - 1.0);                      // ping-pong in [0,1]
+	OutputDataFloat(0, 22, Idx, saw);
+	OutputDataFloat(0, 23, Idx, tri);
+	float3 mv = Modulo(float3(a, b, c), float3(2.0, 5.0, 7.0));
+	OutputDataFloat(0, 24, Idx, mv.x - mv.y + mv.z);
+
+	// Catmull-Rom through four inputs.
+	OutputDataFloat(0, 25, Idx, CatmullRom(a, b, c, a + b, ts));
+	OutputDataFloat(0, 26, Idx, CatmullRom(0.0, 1.0, 2.0, 3.0, ts) - (1.0 + ts));  // linear data: 0
+}

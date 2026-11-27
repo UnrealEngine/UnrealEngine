@@ -1,0 +1,29 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (stress theme) 2: HLSLcc (reference path) miscompiles 1.0 + Sum after an unrolled accumulation loop.
+// HLSLcc rebuilds (1.0 + Sum) as mad(0.5, sin(X), 1.0) using only the first loop iteration's partial sum, dropping the
+// second octave; DXC computes it correctly (an offline evaluation of each asm confirms DXC). The same bug made test bed
+// 28 fail its exec compare (Mix2 = A2 * (1.0 + N2) + ... with N2 an fBm sum) until the fBm result was laundered.
+// This is an HLSLcc bug, not a VVM_DXC bug; output 1 mismatches with HLSLcc being wrong.
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: MISMATCH HLSLcc drops the last loop term when folding 1.0 + Sum (reference compiler bug)
+#include "/Engine/Public/VectorVM.ush"
+void SimulateMain()
+{
+	const int OutIdx = AcquireIndex(0, true);
+	const float X = InputDataFloat(0, 0);
+	const float A = InputDataFloat(0, 1);
+	const float B = InputDataFloat(0, 2);
+	float Sum = 0.0;
+	float Amp = 0.5;
+	float Q = X;
+	[unroll]
+	for (int Octave = 0; Octave < 2; ++Octave)
+	{
+		Sum += Amp * sin(Q);
+		Q = Q * 2.03 + 0.31;
+		Amp *= 0.5;
+	}
+	OutputDataFloat(0, 0, OutIdx, Sum);
+	OutputDataFloat(0, 1, OutIdx, A * (1.0 + Sum) + B * 0.25);
+}

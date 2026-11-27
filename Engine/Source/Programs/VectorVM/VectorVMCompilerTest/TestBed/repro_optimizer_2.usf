@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro (optimizer 2): compare + select fusion with a NaN operand
+// VectorVMOptimizer step 14 fused cmpgt(a, b) + select as cmple_select(a, b, y, x), the inverted compare with the select
+// inputs swapped. Every ordered compare is false when an operand is NaN, so the fused op picked x where the unfused
+// compare and select pick y. The HLSLcc side writes b < a, which fuses into cmplt_select without swapping, so with
+// -execnonfinite (NaN inputs) the compare checks the DXC side's fused a > b and a >= b against it.
+// VVMTEST: -exec=64 -execnonfinite
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float A = InputDataFloat(0, 0);
+	const float B = InputDataFloat(0, 1);
+
+#if COMPILER_DXC
+	const float Gt = A > B ? 1.0f : 2.0f;
+	const float Ge = A >= B ? 3.0f : 4.0f;
+#else
+	const float Gt = B < A ? 1.0f : 2.0f;
+	const float Ge = B <= A ? 3.0f : 4.0f;
+#endif
+
+	OutputDataFloat(0, 0, Idx, Gt);
+	OutputDataFloat(0, 1, Idx, Ge);
+}

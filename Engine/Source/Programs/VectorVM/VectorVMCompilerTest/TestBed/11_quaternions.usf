@@ -1,0 +1,140 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 11: Quaternion and rotation math
+// Axis-angle to quaternion, Hamilton product, rotating a vector two ways (q*v*q^-1 expanded and the
+// cross-product form), quaternion to 3x3 matrix then mul(M, v), slerp-free nlerp, plus hand-written
+// reflect/refract/distance (the intrinsics are rejected by both compilers: HLSLcc has no VM op, VVM_DXC
+// has no GLSL.std.450 Reflect/Refract lowering). DXC emits GLSL.std.450 Cross/Normalize/Length on
+// float3/float4 that the IR lowers per component; the matrix is built with OpCompositeConstruct of
+// rows and consumed by OpMatrixTimesVector. -exectol=1e-3: long quaternion chains reassociate (max rel 4e-4).
+// VVMTEST: -exec=256 -exectol=1e-3
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer QuatParams
+{
+	float3 Axis;
+	float Angle;
+	float Eta;
+	float4 OtherQuat;
+}
+
+float4 QuatFromAxisAngle(float3 axis, float angle)
+{
+	float s = sin(angle * 0.5);
+	float c = cos(angle * 0.5);
+	return float4(normalize(axis) * s, c);
+}
+
+float4 QuatMul(float4 p, float4 q)
+{
+	return float4(p.w * q.xyz + q.w * p.xyz + cross(p.xyz, q.xyz), p.w * q.w - dot(p.xyz, q.xyz));
+}
+
+float4 QuatConj(float4 q)
+{
+	return float4(-q.xyz, q.w);
+}
+
+float3 RotateSandwich(float4 q, float3 v)
+{
+	float4 r = QuatMul(QuatMul(q, float4(v, 0.0)), QuatConj(q));
+	return r.xyz;
+}
+
+float3 RotateFast(float4 q, float3 v)
+{
+	float3 t = 2.0 * cross(q.xyz, v);
+	return v + q.w * t + cross(q.xyz, t);
+}
+
+float3x3 QuatToMatrix(float4 q)
+{
+	float xx = q.x * q.x;
+	float yy = q.y * q.y;
+	float zz = q.z * q.z;
+	float xy = q.x * q.y;
+	float xz = q.x * q.z;
+	float yz = q.y * q.z;
+	float wx = q.w * q.x;
+	float wy = q.w * q.y;
+	float wz = q.w * q.z;
+	return float3x3(
+		1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy),
+		2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx),
+		2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy));
+}
+
+float3 Reflect3(float3 i, float3 n)
+{
+	return i - 2.0 * dot(n, i) * n;
+}
+
+float3 Refract3(float3 i, float3 n, float eta)
+{
+	float cosi = dot(n, i);
+	float k = 1.0 - eta * eta * (1.0 - cosi * cosi);
+	float3 r = eta * i - (eta * cosi + sqrt(max(k, 0.0))) * n;
+	return k < 0.0 ? float3(0.0, 0.0, 0.0) : r;
+}
+
+float Distance3(float3 x, float3 y)
+{
+	return length(x - y);
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = InputDataFloat(0, 2);
+	float t = saturate(InputDataFloat(0, 3));
+
+	float3 v = float3(a, b, c);
+	float4 q1 = QuatFromAxisAngle(Axis + float3(0.0, 0.0, 0.25), Angle + a);
+	float4 q2 = normalize(OtherQuat + float4(0.0, 0.0, 0.0, 1.5));
+	float4 q = QuatMul(q1, q2);
+
+	float3 rs = RotateSandwich(q, v);
+	float3 rf = RotateFast(q, v);
+	float3 rm = mul(QuatToMatrix(q), v);
+
+	// nlerp with hemisphere fix
+	float4 q2s = dot(q1, q2) < 0.0 ? -q2 : q2;
+	float4 nl = normalize(lerp(q1, q2s, t));
+
+	// Optics helpers on the rotated vector
+	float3 n = normalize(float3(b, 1.0, a));
+	float3 inc = normalize(rf + float3(0.0, -2.0, 0.0));
+	float3 refl = Reflect3(inc, n);
+	float3 refr = Refract3(inc, n, Eta);
+	float dist = Distance3(rs, v);
+	float len = length(rm) + length(rf - v);	// not length(rm - rf): that is pure rounding noise
+
+	OutputDataFloat(0, 0, Idx, q.x);
+	OutputDataFloat(0, 1, Idx, q.y);
+	OutputDataFloat(0, 2, Idx, q.z);
+	OutputDataFloat(0, 3, Idx, q.w);
+	OutputDataFloat(0, 4, Idx, rs.x);
+	OutputDataFloat(0, 5, Idx, rs.y);
+	OutputDataFloat(0, 6, Idx, rs.z);
+	OutputDataFloat(0, 7, Idx, rf.x);
+	OutputDataFloat(0, 8, Idx, rf.y);
+	OutputDataFloat(0, 9, Idx, rf.z);
+	OutputDataFloat(0, 10, Idx, rm.x);
+	OutputDataFloat(0, 11, Idx, rm.y);
+	OutputDataFloat(0, 12, Idx, rm.z);
+	OutputDataFloat(0, 13, Idx, nl.x);
+	OutputDataFloat(0, 14, Idx, nl.y);
+	OutputDataFloat(0, 15, Idx, nl.z);
+	OutputDataFloat(0, 16, Idx, nl.w);
+	OutputDataFloat(0, 17, Idx, refl.x);
+	OutputDataFloat(0, 18, Idx, refl.y);
+	OutputDataFloat(0, 19, Idx, refl.z);
+	OutputDataFloat(0, 20, Idx, refr.x);
+	OutputDataFloat(0, 21, Idx, refr.y);
+	OutputDataFloat(0, 22, Idx, refr.z);
+	OutputDataFloat(0, 23, Idx, dist);
+	OutputDataFloat(0, 24, Idx, len);
+}

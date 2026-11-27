@@ -1,0 +1,17 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (reciprocal) 1: x / c must stay a guarded divide when |c| <= 1e-8, where the VM returns 0. spirv-opt's
+// instruction simplifier rewrites a division by a constant into a multiplication by its reciprocal (x * 1e9 here);
+// VVM_DXC marks divisions NoContraction and replaces DXC's default optimization recipe so that it cannot.
+// VVMTEST: -exec=64
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float x = InputDataFloat(0, 0);
+	OutputDataFloat(0, 0, Idx, x / 1.0e-9f);   // 0 at runtime (guarded divide)
+	OutputDataFloat(0, 1, Idx, x / 4.0f);      // x * 0.25 either way
+	OutputDataFloat(0, 2, Idx, x / 3.0f);
+}

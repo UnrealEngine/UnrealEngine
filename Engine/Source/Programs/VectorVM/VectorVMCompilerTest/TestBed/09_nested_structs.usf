@@ -1,0 +1,140 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 09: Nested structs, out/inout struct parameters and partial member writes
+// A transform struct nested inside a particle struct, passed by value, returned, written through
+// out and inout parameters, edited one member component at a time (s.Xf.Pos.y = ...), copied, and
+// chosen through if/else. DXC flattens these into OpCompositeConstruct / OpCompositeExtract and
+// OpCompositeInsert with 2- and 3-index paths ({1,0,1} = s.Xf.Pos.y); the if/else selects become
+// OpSelect/OpPhi of whole structs, which the IR must flatten to the right scalar width.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer StructParams
+{
+	float3 Gravity;
+	float DeltaTime;
+	int TagBase;
+}
+
+struct FXform
+{
+	float3 Pos;
+	float  Scale;
+};
+
+struct FParticle
+{
+	int    Tag;
+	FXform Xf;
+	float3 Vel;
+	bool   Alive;
+};
+
+FXform MakeXform(float3 p, float s)
+{
+	FXform x;
+	x.Pos = p;
+	x.Scale = s;
+	return x;
+}
+
+FParticle MakeParticle(int tag, FXform xf, float3 vel)
+{
+	FParticle o;
+	o.Tag = tag;
+	o.Xf = xf;
+	o.Vel = vel;
+	o.Alive = xf.Scale > 0.0;
+	return o;
+}
+
+void Integrate(inout FParticle p, float dt)
+{
+	p.Vel += Gravity * dt;
+	p.Xf.Pos += p.Vel * dt;
+	p.Xf.Scale *= 0.5 + 0.5 * dt;
+	p.Tag += 1;
+}
+
+void Split(FParticle src, out FParticle left, out FParticle right)
+{
+	left = src;
+	right = src;
+	left.Xf.Pos.x -= src.Xf.Scale;
+	right.Xf.Pos.x += src.Xf.Scale;
+	right.Vel = -src.Vel.zyx;
+	right.Tag = src.Tag * 2;
+	left.Alive = src.Alive && src.Vel.y > 0.0;
+}
+
+float3 Centroid(FParticle a, FParticle b)
+{
+	return (a.Xf.Pos * a.Xf.Scale + b.Xf.Pos * b.Xf.Scale) / (abs(a.Xf.Scale) + abs(b.Xf.Scale) + 1.0);
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = InputDataFloat(0, 2);
+	float d = InputDataFloat(0, 3);
+	int i = InputDataInt(0, 0);
+
+	FParticle p = MakeParticle(i + TagBase, MakeXform(float3(a, b, c), d), float3(c, a, b));
+	Integrate(p, DeltaTime);
+
+	// Partial member writes through nested paths
+	p.Xf.Pos.y = p.Xf.Pos.y * 2.0 + a;
+	p.Vel.z = p.Xf.Scale;
+	p.Xf.Pos.zx = p.Vel.xy;
+
+	FParticle l;
+	FParticle r;
+	Split(p, l, r);
+
+	// Struct selection through if (no struct ternary in DXC). Equivalent to if (a > b) / else if (c > d),
+	// written as two ifs because HLSLcc fails to flatten an else-if chain of struct assignments.
+	FParticle pick = r;
+	if (c > d)
+	{
+		pick = p;
+		pick.Xf = MakeXform(r.Vel, c);
+	}
+	if (a > b)
+	{
+		pick = l;
+	}
+	pick.Xf.Scale = pick.Xf.Scale + 1.0;
+
+	// Copy then mutate the copy only
+	FXform keep = pick.Xf;
+	pick.Xf.Pos = float3(0.0, 0.0, 0.0);
+	float3 cen = Centroid(l, r);
+
+	OutputDataFloat(0, 0, Idx, p.Xf.Pos.x);
+	OutputDataFloat(0, 1, Idx, p.Xf.Pos.y);
+	OutputDataFloat(0, 2, Idx, p.Xf.Pos.z);
+	OutputDataFloat(0, 3, Idx, p.Xf.Scale);
+	OutputDataFloat(0, 4, Idx, p.Vel.x);
+	OutputDataFloat(0, 5, Idx, p.Vel.y);
+	OutputDataFloat(0, 6, Idx, p.Vel.z);
+	OutputDataFloat(0, 7, Idx, l.Xf.Pos.x);
+	OutputDataFloat(0, 8, Idx, r.Xf.Pos.x);
+	OutputDataFloat(0, 9, Idx, r.Vel.x);
+	OutputDataFloat(0, 10, Idx, r.Vel.z);
+	OutputDataFloat(0, 11, Idx, keep.Pos.x);
+	OutputDataFloat(0, 12, Idx, keep.Pos.y);
+	OutputDataFloat(0, 13, Idx, keep.Pos.z);
+	OutputDataFloat(0, 14, Idx, keep.Scale);
+	OutputDataFloat(0, 15, Idx, pick.Xf.Pos.y + pick.Vel.x);
+	OutputDataFloat(0, 16, Idx, cen.x);
+	OutputDataFloat(0, 17, Idx, cen.y);
+	OutputDataFloat(0, 18, Idx, cen.z);
+	OutputDataInt(0, 1, Idx, p.Tag);
+	OutputDataInt(0, 2, Idx, r.Tag);
+	OutputDataInt(0, 3, Idx, pick.Tag);
+	OutputDataBool(0, 4, Idx, l.Alive);
+	OutputDataBool(0, 5, Idx, pick.Alive);
+}

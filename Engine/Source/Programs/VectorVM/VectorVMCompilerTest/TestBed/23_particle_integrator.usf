@@ -1,0 +1,133 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 23: Particle integrator with plane collision
+// Semi-implicit Euler over 4 hand-unrolled substeps: gravity, quadratic drag relative to a wind field, a collision plane
+// with restitution and Coulomb-style friction, a bounce counter and kill-below-floor through AcquireIndex. Inout helper
+// calls inlined 4x give DXC long dependent chains of selects (collision response) for the IR to fold and schedule.
+// VVMTEST: -exec=256 -execparams=Gravity=0;0;-980,Wind=120;40;0,DragCoeff=0.002,DeltaTime=0.0333,PlaneNormal=0;0.2;0.98,PlaneD=-50,Restitution=0.55,Friction=0.3,FloorZ=-400,MaxAge=4,WindTurbulence=0.35,Seed=1337
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer IntegratorParams
+{
+	float3 Gravity;
+	float3 Wind;
+	float  DragCoeff;
+	float  DeltaTime;
+	float3 PlaneNormal;
+	float  PlaneD;
+	float  Restitution;
+	float  Friction;
+	float  FloorZ;
+	float  MaxAge;
+	float  WindTurbulence;
+	int    Seed;
+}
+
+int HashInt(int x)
+{
+	x = (x ^ 61) ^ ((x & 0x7fffffff) >> 16);
+	x = x * 9;
+	x = x ^ ((x & 0x7fffffff) >> 4);
+	x = x * 0x27d4eb2d;
+	x = x ^ ((x & 0x7fffffff) >> 15);
+	return x & 0x7fffffff;
+}
+
+float HashSigned(int h)
+{
+	return (float)(h & 0xffff) * (2.0 / 65535.0) - 1.0;
+}
+
+// Per-particle wind gust: a slow sinusoid in time with a per-particle phase.
+float3 WindAt(float3 P, float Time, float Phase)
+{
+	const float Gust = 1.0 + WindTurbulence * sin(Time * 3.1 + Phase + P.x * 0.01);
+	const float Swirl = WindTurbulence * cos(Time * 1.7 + Phase * 0.5 + P.y * 0.013);
+	return Wind * Gust + float3(-Wind.y, Wind.x, 0.0) * Swirl;
+}
+
+void Substep(inout float3 P, inout float3 V, inout int Bounces, inout float Time, float InvMass, float Phase, float3 N, float Dt)
+{
+	// Forces: gravity plus quadratic drag against the air velocity.
+	const float3 Air = WindAt(P, Time, Phase);
+	const float3 Rel = V - Air;
+	const float RelSpeed = length(Rel);
+	const float3 Drag = -DragCoeff * RelSpeed * Rel;
+	const float3 Accel = Gravity + Drag * InvMass;
+
+	// Semi-implicit Euler: velocity first, then position with the new velocity.
+	V = V + Accel * Dt;
+	P = P + V * Dt;
+	Time = Time + Dt;
+
+	// Collision plane dot(N, P) + PlaneD = 0, with the particle kept on the positive side.
+	const float Dist = dot(N, P) + PlaneD;
+	const float Vn = dot(N, V);
+	const bool bHit = Dist < 0.0 && Vn < 0.0;
+	const float3 VNormal = N * Vn;
+	const float3 VTangent = V - VNormal;
+	const float TangentSpeed = length(VTangent);
+	// Friction removes up to Friction * |normal impulse| of tangential speed.
+	const float NormalImpulse = (1.0 + Restitution) * -Vn;
+	const float FrictionScale = TangentSpeed > 1e-4 ? max(0.0, 1.0 - Friction * NormalImpulse / TangentSpeed) : 0.0;
+	const float3 VBounced = VTangent * FrictionScale - VNormal * Restitution;
+	V = bHit ? VBounced : V;
+	P = Dist < 0.0 ? P - N * Dist : P;
+	Bounces = bHit ? Bounces + 1 : Bounces;
+}
+
+void SimulateMain()
+{
+	float3 P = float3(InputDataFloat(0, 0), InputDataFloat(0, 1), InputDataFloat(0, 2));
+	float3 V = float3(InputDataFloat(0, 3), InputDataFloat(0, 4), InputDataFloat(0, 5));
+	const float Age = abs(InputDataFloat(0, 6)) * 0.1;
+	const float Mass = 0.5 + abs(InputDataFloat(0, 7));
+	int Bounces = InputDataInt(0, 0) & 3;
+
+	// Generated inputs are in a small range; scale them into a scene-sized launch volume.
+	P = P * float3(40.0, 40.0, 25.0) + float3(0.0, 0.0, 150.0);
+	V = V * float3(60.0, 60.0, 80.0);
+
+	const int H = HashInt(ExecIndex() * 92821 + Seed);
+	const float Phase = HashSigned(H) * 3.14159265;
+	const float InvMass = 1.0 / Mass;
+	const float3 N = normalize(PlaneNormal);
+	const float Dt = DeltaTime * 0.25;
+	const float3 StartP = P;
+	float Time = Age;
+
+	Substep(P, V, Bounces, Time, InvMass, Phase, N, Dt);
+	Substep(P, V, Bounces, Time, InvMass, Phase, N, Dt);
+	Substep(P, V, Bounces, Time, InvMass, Phase, N, Dt);
+	Substep(P, V, Bounces, Time, InvMass, Phase, N, Dt);
+
+	const float NewAge = Age + DeltaTime;
+	const float Speed = length(V);
+	const float KineticEnergy = 0.5 * Mass * Speed * Speed;
+	const float PotentialEnergy = -Mass * dot(Gravity, P);
+	const float3 Travel = P - StartP;
+	const bool bResting = Speed < 5.0 && (dot(N, P) + PlaneD) < 0.5;
+	const bool bAlive = P.z > FloorZ && NewAge < MaxAge && Bounces < 6;
+
+	// Align the sprite with the velocity: yaw/pitch from the direction of travel.
+	const float3 Dir = Speed > 1e-3 ? V / Speed : float3(0.0, 0.0, 1.0);
+	const float Yaw = atan2(Dir.y, Dir.x);
+	const float Pitch = asin(clamp(Dir.z, -1.0, 1.0));
+
+	const int Idx = AcquireIndex(0, bAlive);
+	OutputDataFloat(0, 0, Idx, P.x);
+	OutputDataFloat(0, 1, Idx, P.y);
+	OutputDataFloat(0, 2, Idx, P.z);
+	OutputDataFloat(0, 3, Idx, V.x);
+	OutputDataFloat(0, 4, Idx, V.y);
+	OutputDataFloat(0, 5, Idx, V.z);
+	OutputDataFloat(0, 6, Idx, NewAge);
+	OutputDataFloat(0, 7, Idx, KineticEnergy);
+	OutputDataFloat(0, 8, Idx, PotentialEnergy);
+	OutputDataFloat(0, 9, Idx, length(Travel));
+	OutputDataFloat(0, 10, Idx, Yaw);
+	OutputDataFloat(0, 11, Idx, Pitch);
+	OutputDataInt(0, 0, Idx, Bounces);
+	OutputDataInt(0, 1, Idx, bResting ? 1 : 0);
+}

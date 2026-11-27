@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (stress theme) 3: reading the same input register twice.
+// Both reads of InputDataInt(0, 0) stay as separate input ops. VectorVMOptimizer step 15 gave only the first read of a
+// register an input slot and left the duplicate's entry in SSAInputMap uninitialized, so the second read picked up
+// another input (here the float register 0, giving I + float bits) or an out-of-range slot (a crash, see
+// repro_applied_2). Fixed: duplicates now map to the first read's slot.
+// Regression test: DXC reads the input once and HLSLcc reads it twice, so the compare fails if duplicates break again
+// (with identical source both compilers would be wrong the same way and still agree).
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float A = InputDataFloat(0, 0);
+	const int I = InputDataInt(0, 0);
+	OutputDataFloat(0, 0, Idx, A);
+#if COMPILER_DXC
+	OutputDataInt(0, 0, Idx, I + I);
+#else
+	OutputDataInt(0, 0, Idx, I + InputDataInt(0, 0));
+#endif
+}

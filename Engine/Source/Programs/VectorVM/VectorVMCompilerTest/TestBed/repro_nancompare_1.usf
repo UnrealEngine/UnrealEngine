@@ -1,0 +1,39 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (comparisons) 1: NaN through float comparisons. VVM_DXC follows the fast-math policy: ordered and unordered
+// SPIR-V comparisons map to the same VM op (cmpeq/cmplt/cmple/cmpgt/cmpge are ordered, cmpneq unordered), so a negated
+// comparison that spirv-opt turned into an unordered one (!(a <= b) -> OpFUnordGreaterThan) is false for NaN, and HLSL's
+// != stays true for NaN even though DXC emits OpFOrdNotEqual. NaN comes from the cbuffer (0x7FC00000) so that no
+// compiler can fold it. The comments give the IEEE results. Under the fast-math mapping DXC and HLSLcc now agree on
+// every channel.
+// VVMTEST: -exec=64 -execparams=NaNBits=2143289344
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer NaNParams
+{
+	int NaNBits;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float a = InputDataFloat(0, 0);
+	const float n = asfloat(NaNBits);
+	OutputDataFloat(0, 0, Idx, (a < n) ? 1.0f : 0.0f);     // 0
+	OutputDataFloat(0, 1, Idx, !(a < n) ? 1.0f : 0.0f);    // 1
+	OutputDataFloat(0, 2, Idx, !(a <= n) ? 1.0f : 0.0f);   // 1
+	OutputDataFloat(0, 3, Idx, !(a > n) ? 1.0f : 0.0f);    // 1
+	OutputDataFloat(0, 4, Idx, !(a >= n) ? 1.0f : 0.0f);   // 1
+	OutputDataFloat(0, 5, Idx, (a == n) ? 1.0f : 0.0f);    // 0
+	OutputDataFloat(0, 6, Idx, (a != n) ? 1.0f : 0.0f);    // 1
+	OutputDataFloat(0, 7, Idx, !(a == n) ? 1.0f : 0.0f);   // 1
+	OutputDataFloat(0, 8, Idx, !(a != n) ? 1.0f : 0.0f);   // 0
+	OutputDataFloat(0, 9, Idx, (n < a || n >= a) ? 1.0f : 0.0f);  // 0
+	// The same comparisons on ordinary values.
+	const float b = a + 1.0f;
+	OutputDataFloat(0, 10, Idx, !(a < b) ? 1.0f : 0.0f);   // 0
+	OutputDataFloat(0, 11, Idx, !(b <= a) ? 1.0f : 0.0f);  // 1
+	OutputDataFloat(0, 12, Idx, (a != b) ? 1.0f : 0.0f);   // 1
+	OutputDataFloat(0, 13, Idx, !(a == a) ? 1.0f : 0.0f);  // 0
+}

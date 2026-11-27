@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro_vmops_1: external function value params without the In_ prefix become outputs on VVM_DXC
+// DXC passes every parameter of a [noinline] function by pointer, and HandleExternalCall (VectorVMSpirvToIR.cpp)
+// classifies a pointer parameter as an OUTPUT unless its name starts with "In_". VectorVM.ush only says "Its out
+// parameters are its outputs", so this declaration is valid per the docs, yet DXC builds the function table entry as
+// inputs=0 outputs=3 (HLSLcc: inputs=2 outputs=1) and passes no inputs: a silent arity mismatch that would break the
+// runtime binding of a real external function. Renaming X/Y to In_X/In_Y makes both compilers agree.
+// Regression test, now passing: external function parameters are now outputs only when the default body assigns them (or are named Out_).
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+VVM_EXTERN_BEGIN void Scale2(float X, float Y, out float Result) VVM_EXTERN_END({ Result = 0.0f; })
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float Result;
+	Scale2(InputDataFloat(0, 0), InputDataFloat(0, 1), Result);
+	OutputDataFloat(0, 0, Idx, Result);
+}

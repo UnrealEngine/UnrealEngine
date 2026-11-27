@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (noinline) 1: a helper marked [noinline] must be compiled as code, not treated as an external VM function.
+// Under DXC, VectorVM.ush marks VM operations and external functions [noinline] too, so the translator has to tell
+// them apart: VVM_EXTERN_BEGIN adds a [VVMExtern] marker. HLSLcc rejects [noinline] as a reserved word. Expected with
+// -dxc -execprint: no external functions, and channel 0 = 5a + 2.
+// VVMTEST: -exec=64
+// VVMTEST-EXPECT: HLSLCC_FAIL HLSLcc rejects [noinline]
+#include "/Engine/Public/VectorVM.ush"
+
+[noinline]
+float ScaleAndBias(float x, float s)
+{
+	return x * s + 1.0f;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float a = InputDataFloat(0, 0);
+	OutputDataFloat(0, 0, Idx, ScaleAndBias(a, 2.0f) + ScaleAndBias(a, 3.0f));
+}

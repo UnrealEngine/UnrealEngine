@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (lerp fold) 1: a lerp of literals must fold to what the VM's lerp computes, b * t + a * (1 - t), not
+// a + t * (b - a). The two differ when a and b are far apart: lerp(1e20, 1, 1) is 1 on the VM and 0 in the other form.
+// The literal lerp is built behind a cbuffer select so DXC's own optimizer cannot fold it first.
+// VVMTEST: -exec=16 -execparams=Pick=1
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer LerpParams
+{
+	int Pick;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float x = InputDataFloat(0, 0);
+	const float Folded = lerp(1.0e20f, 1.0f, 1.0f);                 // 1
+	const float Runtime = lerp(1.0e20f, 1.0f, Pick != 0 ? 1.0f : x); // 1 with Pick = 1
+	OutputDataFloat(0, 0, Idx, Folded);
+	OutputDataFloat(0, 1, Idx, Runtime);
+	OutputDataFloat(0, 2, Idx, Folded - Runtime);                   // 0
+}

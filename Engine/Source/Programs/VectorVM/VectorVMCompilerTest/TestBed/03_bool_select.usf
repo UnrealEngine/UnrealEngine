@@ -1,0 +1,121 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 03: Bool logic and select chains
+// Float and int comparisons, logical and/or/not/xor on bools (0 / -1 in registers), bool inputs and
+// outputs, bool cbuffer members, nested ternaries and overwriting if chains; all of these become
+// selects. On the DXC path this exercises OpSelect, OpPhi path-predicate select chains, and bool<->int casts.
+// Bools live in the int register file: bool inputs/outputs use int register numbers after the ints.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer BoolParams
+{
+	bool Enable;
+	float Threshold;
+	int Mode;
+}
+
+// Sequential ifs that overwrite (an else-if chain returning an int here trips an HLSLcc
+// "selction_result has no valid offset" error).
+int Classify(float x)
+{
+	int r = 4;
+	if (x <= 10.0)
+	{
+		r = 3;
+	}
+	if (x == 0.0)
+	{
+		r = 2;
+	}
+	if (x < 0.0)
+	{
+		r = 1;
+	}
+	if (x < -10.0)
+	{
+		r = 0;
+	}
+	return r;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	int i = InputDataInt(0, 0);
+	int j = InputDataInt(0, 1);
+	bool p = InputDataBool(0, 2);
+	bool q = InputDataBool(0, 3);
+
+	// Comparisons.
+	bool lt = a < b;
+	bool ge = a >= b;
+	bool eq = i == j;
+	bool ne = i != j;
+	OutputDataBool(0, 8, Idx, lt);
+	OutputDataBool(0, 9, Idx, ge);
+	OutputDataBool(0, 10, Idx, eq);
+	OutputDataBool(0, 11, Idx, ne);
+	OutputDataBool(0, 12, Idx, lt != ge);                     // always true for non-NaN inputs
+
+	// Logical ops on bool inputs.
+	OutputDataBool(0, 13, Idx, p && q);
+	OutputDataBool(0, 14, Idx, p || q);
+	OutputDataBool(0, 15, Idx, !p);
+	OutputDataBool(0, 16, Idx, p != q);                       // xor
+	OutputDataBool(0, 17, Idx, !(p && q) == (!p || !q));      // De Morgan, always true
+	OutputDataBool(0, 18, Idx, (p && Enable) || (q && !Enable));
+	OutputDataBool(0, 19, Idx, (a > Threshold) && !eq);
+
+	// Bool <-> int/float conversions.
+	OutputDataInt(0, 0, Idx, (int)p + (int)q * 2 + (int)lt * 4);
+	OutputDataFloat(0, 0, Idx, (float)ge * a + (float)lt * b);  // max(a, b) via masks
+	OutputDataInt(0, 1, Idx, p ? i : j);
+
+	// Nested ternaries and select-of-select.
+	float mn = a < b ? a : b;
+	float mx = a < b ? b : a;
+	OutputDataFloat(0, 1, Idx, mn);
+	OutputDataFloat(0, 2, Idx, mx);
+	OutputDataFloat(0, 3, Idx, p ? (q ? 1.0 : 2.0) : (q ? 3.0 : 4.0));
+	OutputDataFloat(0, 4, Idx, a > 0.0 ? (b > 0.0 ? a + b : a - b) : (b > 0.0 ? b - a : -a - b));
+	OutputDataInt(0, 2, Idx, i > j ? (i > 0 ? 1 : 2) : (j > 0 ? 3 : 4));
+
+	// Classification by overwriting ifs, then a dispatch on the computed int.
+	int cls = Classify(a);
+	OutputDataInt(0, 3, Idx, cls);
+	// HLSLcc rejects switch ("conditional assignment in instruction stream") and else-if chains here
+	// ("selction_result has no valid offset"), so use independent ifs.
+	const int Sel = (cls + Mode) & 3;
+	float sw = -1.0;
+	if (Sel == 0)
+	{
+		sw = a;
+	}
+	if (Sel == 1)
+	{
+		sw = b * 2.0;
+	}
+	if (Sel == 2)
+	{
+		sw = a + b;
+	}
+	OutputDataFloat(0, 5, Idx, sw);
+
+	// Accumulated bools: count how many conditions hold.
+	int count = 0;
+	count += (a > 0.0) ? 1 : 0;
+	count += (b > 0.0) ? 1 : 0;
+	count += p ? 1 : 0;
+	count += q ? 1 : 0;
+	count += (i > j) ? 1 : 0;
+	OutputDataInt(0, 4, Idx, count);
+	OutputDataBool(0, 20, Idx, count >= 3);
+
+	// Sign-like selects on floats.
+	OutputDataFloat(0, 6, Idx, a > 0.0 ? 1.0 : (a < 0.0 ? -1.0 : 0.0));
+	OutputDataFloat(0, 7, Idx, sign(a) - (a > 0.0 ? 1.0 : (a < 0.0 ? -1.0 : 0.0)));
+}

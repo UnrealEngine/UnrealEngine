@@ -1,0 +1,17 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro (double 1): 64-bit floats must be a compile error on VVM_DXC
+// VectorVM registers are 32 bits. The VVM_DXC front end used to lower double conversions as bitcasts and keep only the
+// low word of double constants, so (float)((double)x * 2.0) silently produced 0. It now rejects any type whose width
+// is not 32.
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: DXC_FAIL 64-bit floats are rejected
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float X = InputDataFloat(0, 0);
+	const float Y = (float)((double)X * 2.0);
+	OutputDataFloat(0, 0, Idx, Y);
+}

@@ -1,0 +1,109 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 07: Swizzles, partial writes and vector constructors
+// Reads with repeated components (v.xxyz, v.zyx), partial writes to locals (v.yz = ..., v.w = ...),
+// mixed scalar/vector constructors, int vectors and bool vectors from comparisons with any/all and
+// vector selects (any()/all() are rejected by both compilers, so they are spelled out). DXC emits OpVectorShuffle / OpCompositeInsert / OpCompositeConstruct chains that the
+// scalarizer must track per component; bool vectors exercise OpAny/OpAll and vector OpSelect.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer SwizzleParams
+{
+	float4 Tint;
+	float2 Bias;
+	int3 IntOffset;
+}
+
+float3 Rotl(float3 v)
+{
+	return v.yzx;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = InputDataFloat(0, 2);
+	float d = InputDataFloat(0, 3);
+	int i = InputDataInt(0, 0);
+	int j = InputDataInt(0, 1);
+	bool f = InputDataBool(0, 2);	// bools share the int register space
+
+	// Mixed constructors
+	float2 ab = float2(a, b);
+	float4 v = float4(ab, c, d);
+	float4 w = float4(c, ab.yx, 1.5);
+	float3 r = float3(v.xy, w.w) * Tint.zyx;
+
+	// Repeated-component reads
+	float4 rep = v.xxyz + w.wzzy;
+	float3 rot = Rotl(Rotl(r)) - r.zxy;
+
+	// Partial writes into a local
+	float4 p = v;
+	p.yz = ab.yx * Bias;
+	p.w = p.x + rep.y;
+	// "p.xz = p.zx" is miscompiled by HLSLcc (it copies p.z into p.x first, then reads the new p.x), so swap via scalar
+	// temporaries (a float2 temporary gets copy-propagated back into the same miscompile)
+	const float px = p.x;
+	const float pz = p.z;
+	p.x = pz;
+	p.z = px;
+	p.x += 2.0;
+
+	// Write through a swizzle of a swizzle
+	float3 q = float3(0.0, 0.0, 0.0);
+	q.zy = rep.wx;
+	q.x = dot(q.zy, Bias);
+
+	// Int vectors
+	int3 iv = int3(i, j, i + j) + IntOffset;
+	iv.y = iv.z * 2 - iv.x;
+	int2 ip = iv.zx + int2(j, 3);
+
+	// Bool vectors
+	bool3 gt = r > float3(a, b, c);
+	bool4 lt = v < w;
+	float4 sel = select(lt, v, w);	// "lt ? v : w" trips an HLSLcc branch_flatten_temp error
+	float3 sel2 = select(gt, rot, r);
+	bool anyLt = lt.x || lt.y || lt.z || lt.w;
+	bool allGt = gt.x && gt.y && gt.z;
+	int3 isel = (iv > int3(0, 0, 0)) ? iv : -iv;
+	bool2 mix2 = bool2(f, anyLt) && bool2(allGt, true);
+
+	OutputDataFloat(0, 0, Idx, r.x);
+	OutputDataFloat(0, 1, Idx, r.y);
+	OutputDataFloat(0, 2, Idx, r.z);
+	OutputDataFloat(0, 3, Idx, rep.x);
+	OutputDataFloat(0, 4, Idx, rep.y);
+	OutputDataFloat(0, 5, Idx, rep.z);
+	OutputDataFloat(0, 6, Idx, rep.w);
+	OutputDataFloat(0, 7, Idx, rot.x);
+	OutputDataFloat(0, 8, Idx, rot.y);
+	OutputDataFloat(0, 9, Idx, rot.z);
+	OutputDataFloat(0, 10, Idx, p.x);
+	OutputDataFloat(0, 11, Idx, p.y);
+	OutputDataFloat(0, 12, Idx, p.z);
+	OutputDataFloat(0, 13, Idx, p.w);
+	OutputDataFloat(0, 14, Idx, q.x);
+	OutputDataFloat(0, 15, Idx, q.y);
+	OutputDataFloat(0, 16, Idx, q.z);
+	OutputDataFloat(0, 17, Idx, sel.x + sel.y * 2.0);
+	OutputDataFloat(0, 18, Idx, sel.z - sel.w);
+	OutputDataFloat(0, 19, Idx, sel2.x);
+	OutputDataFloat(0, 20, Idx, sel2.y);
+	OutputDataFloat(0, 21, Idx, sel2.z);
+	OutputDataInt(0, 0, Idx, iv.x);
+	OutputDataInt(0, 1, Idx, iv.y);
+	OutputDataInt(0, 2, Idx, iv.z);
+	OutputDataInt(0, 3, Idx, ip.x);
+	OutputDataInt(0, 4, Idx, ip.y);
+	OutputDataInt(0, 5, Idx, isel.x + isel.y + isel.z);
+	OutputDataBool(0, 6, Idx, anyLt);
+	OutputDataBool(0, 7, Idx, allGt);
+	OutputDataBool(0, 8, Idx, mix2.x);
+	OutputDataBool(0, 9, Idx, mix2.y);
+}

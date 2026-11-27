@@ -1,0 +1,17 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (vec3) 1: GLSL-style vec2/vec3/vec4 types, which HLSLcc accepts, are typedefs in VectorVM.ush for DXC. They
+// used to be macros, which also rewrote any identifier named vec3; repro_vec3_2 covers that.
+// VVMTEST: -exec=64
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float a = InputDataFloat(0, 0);
+	const vec3 v = vec3(a, a * 2.0f, a * 3.0f);
+	const vec4 w = vec4(v, 1.0f);
+	const vec2 u = w.zy;
+	OutputDataFloat(0, 0, Idx, dot(v, w.xyz) + u.x - u.y);
+}

@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 18: Instance compaction across two data sets
+// Data set 0 culls instances with AcquireIndex(0, bKeep) and writes float/int/bool outputs; data set 1 is an
+// independent event-like stream with its own AcquireIndex(1, bEmit) and a different survivor set. Checks that the DXC
+// path keeps both acquire_index ops, routes each output to the right data set and compacts each stream separately.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer CompactParams
+{
+	float KillHeight;
+	float EmitSpeed;
+	float DeltaTime;
+	int   EventType;
+}
+
+void SimulateMain()
+{
+	const float PosX = InputDataFloat(0, 0);
+	const float PosY = InputDataFloat(0, 1);
+	const float PosZ = InputDataFloat(0, 2);
+	const float VelX = InputDataFloat(0, 3);
+	const float VelY = InputDataFloat(0, 4);
+	const float VelZ = InputDataFloat(0, 5);
+	const float Age  = InputDataFloat(0, 6);
+	const int   Generation = InputDataInt(0, 0);
+
+	// Integrate with gravity.
+	const float3 Vel = float3(VelX, VelY, VelZ - 9.8 * DeltaTime);
+	const float3 Pos = float3(PosX, PosY, PosZ) + Vel * DeltaTime;
+	const float NewAge = Age + DeltaTime;
+	const float Speed = length(Vel);
+
+	// Survivors: above the kill plane and not too old.
+	const bool bKeep = (Pos.z > KillHeight) && (NewAge < 6.0);
+	// Events: fast particles, or ones that just died below the plane (overlaps bKeep only partially).
+	const bool bEmit = (Speed > EmitSpeed) || (Pos.z <= KillHeight && Generation > 0);
+
+	const int Idx = AcquireIndex(0, bKeep);
+	OutputDataFloat(0, 0, Idx, Pos.x);
+	OutputDataFloat(0, 1, Idx, Pos.y);
+	OutputDataFloat(0, 2, Idx, Pos.z);
+	OutputDataFloat(0, 3, Idx, Vel.x);
+	OutputDataFloat(0, 4, Idx, Vel.y);
+	OutputDataFloat(0, 5, Idx, Vel.z);
+	OutputDataFloat(0, 6, Idx, NewAge);
+	OutputDataInt(0, 0, Idx, Generation + 1);
+	OutputDataBool(0, 1, Idx, Speed > 2.0);
+
+	// Data set 1: event payload, written with its own acquired index.
+	const int EventIdx = AcquireIndex(1, bEmit);
+	const float3 Dir = Vel * rcp(max(Speed, 0.001));
+	OutputDataFloat(1, 0, EventIdx, Pos.x);
+	OutputDataFloat(1, 1, EventIdx, Pos.y);
+	OutputDataFloat(1, 2, EventIdx, Pos.z);
+	OutputDataFloat(1, 3, EventIdx, Dir.x);
+	OutputDataFloat(1, 4, EventIdx, Dir.y);
+	OutputDataFloat(1, 5, EventIdx, Dir.z);
+	OutputDataInt(1, 0, EventIdx, EventType * 16 + (bKeep ? 1 : 0));
+	OutputDataInt(1, 1, EventIdx, ExecIndex());
+}

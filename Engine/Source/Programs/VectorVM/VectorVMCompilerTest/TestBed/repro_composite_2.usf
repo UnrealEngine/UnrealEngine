@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro_composite_2: external function inputs classified by name, not by in/out (DXC path)
+// DXC passes [noinline] function parameters by pointer, so HandleExternalCall (VectorVMSpirvToIR.cpp)
+// treats every pointer parameter as an output unless its name starts with "In_" (the Niagara codegen
+// convention). An external function declared per VectorVM.ush ("Its out parameters are its outputs")
+// with plain input names compiles under VVM_DXC as inputs=0 outputs=5 (both inputs become extra
+// outputs, the call operands Unused) instead of HLSLcc's inputs=2 outputs=3, so the function table
+// and the call's register bindings disagree with HLSLcc. Renaming to In_Seed / In_U fixes it. Either
+// the translator should use the in/out qualifiers (e.g. whether the pointer is only read) or
+// VectorVM.ush should document the In_ naming rule.
+// Regression test, now passing: external function parameters are now outputs only when the default body assigns them (or are named Out_).
+// VVMTEST: -exec=64
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+VVM_EXTERN_BEGIN void SamplePoint(int Seed, float U, out float3 Pos) VVM_EXTERN_END({ Pos = float3(0.0f, 0.0f, 0.0f); })
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	int i = InputDataInt(0, 0);
+	float3 p;
+	SamplePoint(i, a, p);
+	OutputDataFloat(0, 0, Idx, p.x + p.y * 2.0 + p.z * 3.0);
+}

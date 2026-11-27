@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (math theme) 3: an output is never written when its value is next consumed by a mul.
+// NOT DXC-specific: both HLSLcc and DXC bytecode lose output 0 (the harness buffer keeps its 0xCD fill,
+// -4.31602e+08), so the cross-compiler compare reports "identical" and PASS. Check with -hlslcc -exec or
+// -dxc -exec and look at "out dataset 0 float register 0". Seen with x = a - b and x = a * b producers and
+// consumers x * b, b * x, x * 2.0; consumers x + 1.0, x + b, x - b, b - x, max(x, b), sqrt(x), the int
+// equivalent (x * j), or emitting output 1 before output 0 all write correctly.
+// Suspect the VM optimizer (OptimizeVectorVMScript, run by the harness) or the harness data set setup.
+// In 06_numeric_algos.usf DXC CSEs two NewtonRcp(d) calls into exactly this shape: out 2 there is garbage
+// and gets classified "nondeterministic"; PolySin's out 6 there (<unwritten>) is a related shape, not reduced.
+// Regression test, now passing: VectorVMOptimizer step 13 no longer merges an op into its consumer when an
+// output instruction between them still reads its result, and the exec harness fails outputs left unwritten.
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float x = a - b;
+	OutputDataFloat(0, 0, Idx, x);
+	OutputDataFloat(0, 1, Idx, x * b);
+}

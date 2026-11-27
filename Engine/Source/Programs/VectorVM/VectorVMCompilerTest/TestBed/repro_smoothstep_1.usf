@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (smoothstep) 1: smoothstep lowers to a division, and the VM's divide returns 0 when |divisor| <= 1e-8, so
+// a small edge range used to give 0. The lowering scales such ranges first. HLSLcc has no smoothstep. Expected with
+// -dxc -execprint: channel 0 = 0.5 (smoothstep(0, 1e-9, 0.5e-9)), channel 1 = 1, channel 2 = 0, channel 3 = 0.5
+// (a normal range), channel 4 = 0.5 (a reversed small range).
+// VVMTEST: -exec=16 -execparams=Tiny=1e-9
+// VVMTEST-EXPECT: HLSLCC_FAIL HLSLcc rejects smoothstep
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer SmoothParams
+{
+	float Tiny;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float x = InputDataFloat(0, 0);
+	OutputDataFloat(0, 0, Idx, smoothstep(0.0f, Tiny, Tiny * 0.5f));
+	OutputDataFloat(0, 1, Idx, smoothstep(0.0f, Tiny, Tiny * 2.0f));
+	OutputDataFloat(0, 2, Idx, smoothstep(0.0f, Tiny, -Tiny));
+	OutputDataFloat(0, 3, Idx, smoothstep(x, x + 2.0f, x + 1.0f));
+	OutputDataFloat(0, 4, Idx, smoothstep(Tiny, 0.0f, Tiny * 0.5f));
+}

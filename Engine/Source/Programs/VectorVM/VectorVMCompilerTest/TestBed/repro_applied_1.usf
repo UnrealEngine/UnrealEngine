@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro (applied 1): integer abs() compiles to the float abs op on the VVM_DXC path
+// HLSLcc emits absi; VVM_DXC emits abs (float), which clears the sign bit of the int bit pattern instead of negating:
+// abs(-1) = 0x7FFFFFFF, so abs(x) & 7 = 7 for x = -1. Found in 23_particle_integrator (bounce counter from an int input).
+// Likely GLSLstd450SAbs mapped to the float abs op instead of absi.
+// Regression test, now passing: GLSLstd450SAbs now maps to the integer absi op (EVvmIrOp::AbsI).
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	// Each input is read once (see repro_applied_2 for a separate VM-side bug with repeated input reads).
+	const int a = InputDataInt(0, 0);
+	const float f = InputDataFloat(0, 0);
+	const int Idx = AcquireIndex(0, true);
+	OutputDataFloat(0, 0, Idx, abs(f));
+	OutputDataInt(0, 0, Idx, abs(a));
+	OutputDataInt(0, 1, Idx, abs(a) & 7);
+}

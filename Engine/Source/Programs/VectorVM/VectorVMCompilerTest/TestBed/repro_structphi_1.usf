@@ -1,0 +1,57 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro (struct phi 1): conditional select of a struct written by an external call
+// An OpPhi of a whole struct whose components come from an external call's out parameter used to take each
+// component's kind from the producing node; an external call node has no kind (Void), so the select got no register.
+// The front end now takes the kind from the struct type. DXC currently splits this struct into per-member phis
+// (OpPhi %v3float / %int) before the translator sees it, so this program covers selecting external-call outputs
+// across a branch rather than the whole-struct phi itself. The HLSLcc side selects each member.
+// VVMTEST: -exec=64
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+struct FTriCoord
+{
+	int    Face;
+	float3 Bary;
+};
+
+// Inputs must be named In_* for VVM_DXC (see repro_composite_2).
+VVM_EXTERN_BEGIN void SampleTriangle(int In_Seed, out FTriCoord Out_Coord) VVM_EXTERN_END({ Out_Coord.Face = 0; Out_Coord.Bary = float3(0.0f, 0.0f, 0.0f); })
+
+FTriCoord MakeDefaultCoord()
+{
+	FTriCoord Coord;
+	Coord.Face = -1;
+	Coord.Bary = float3(1.0f, 0.0f, 0.0f);
+	return Coord;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const int Seed = InputDataInt(0, 0);
+	const bool bSample = InputDataFloat(0, 0) > 0.0f;
+
+	FTriCoord Sampled;
+	SampleTriangle(Seed, Sampled);
+
+#if COMPILER_DXC
+	FTriCoord Coord = MakeDefaultCoord();
+	if (bSample)
+	{
+		Coord = Sampled;
+	}
+#else
+	FTriCoord Coord;
+	Coord.Face = bSample ? Sampled.Face : -1;
+	Coord.Bary.x = bSample ? Sampled.Bary.x : 1.0f;
+	Coord.Bary.y = bSample ? Sampled.Bary.y : 0.0f;
+	Coord.Bary.z = bSample ? Sampled.Bary.z : 0.0f;
+#endif
+
+	OutputDataInt(0, 1, Idx, Coord.Face);
+	OutputDataFloat(0, 0, Idx, Coord.Bary.x);
+	OutputDataFloat(0, 1, Idx, Coord.Bary.y);
+	OutputDataFloat(0, 2, Idx, Coord.Bary.z);
+}

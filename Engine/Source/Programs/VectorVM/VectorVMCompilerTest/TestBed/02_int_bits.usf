@@ -1,0 +1,100 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 02: Signed integer arithmetic and bit manipulation
+// and/or/xor/not, shifts with masked amounts, min/max/abs/sign, division by values that are
+// guaranteed non-zero, an IntMod helper, int<->float conversion and the float rounding family.
+// Interesting for DXC because SPIR-V distinguishes signed/unsigned ops (SDiv, SNegate, ShiftRightArithmetic)
+// that the translator must map onto the VM's signed-only integer ops.
+// Currently FAILS on DXC: integer abs() is lowered to the float abs op (see repro_math_1.usf); int outs 14/18/19 and float out 1.
+// Note: the VM bit_rshift is an arithmetic shift on both paths (-1 >> 31 == -1), like HLSL.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer IntParams
+{
+	int Mask;
+	int Shift;
+	int Divisor;
+}
+
+int IntMod(int a, int b)
+{
+	return a - (a / b) * b;
+}
+
+// Simple integer hash (signed-safe: only xor, multiply by small odd constants and masked shifts).
+int HashInt(int x)
+{
+	x = x ^ ((x >> 7) & 0x01FFFFFF);
+	x = x * 69069 + 1;
+	x = x ^ ((x >> 13) & 0x0007FFFF);
+	return x & 0x7FFFFFFF;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	int i = InputDataInt(0, 0);
+	int j = InputDataInt(0, 1);
+	int k = InputDataInt(0, 2);
+	float f = InputDataFloat(0, 0);
+	float g = InputDataFloat(0, 1);
+
+	// Bitwise.
+	OutputDataInt(0, 0, Idx, i & j);
+	OutputDataInt(0, 1, Idx, i | j);
+	OutputDataInt(0, 2, Idx, i ^ j);
+	OutputDataInt(0, 3, Idx, ~i);
+	OutputDataInt(0, 4, Idx, (i & ~j) | (j & ~i));          // == i ^ j
+	OutputDataInt(0, 5, Idx, (i ^ j) ^ j);                   // == i
+	OutputDataInt(0, 6, Idx, i & Mask);
+
+	// Shifts with amounts masked into [0, 31].
+	int sa = j & 31;
+	OutputDataInt(0, 7, Idx, i << (k & 15));
+	OutputDataInt(0, 8, Idx, i >> sa);                      // VM shift is arithmetic
+	OutputDataInt(0, 9, Idx, (i >> 4) & 0x0FFFFFFF);         // emulated logical shift
+	OutputDataInt(0, 10, Idx, (i << (Shift & 7)) >> (Shift & 7));
+
+	// min/max/abs/sign/negate.
+	OutputDataInt(0, 11, Idx, min(i, j));
+	OutputDataInt(0, 12, Idx, max(i, j));
+	OutputDataInt(0, 13, Idx, clamp(k, -100, 100));
+	OutputDataInt(0, 14, Idx, abs(clamp(i, -1000000, 1000000)));
+	OutputDataInt(0, 15, Idx, sign(i));
+	OutputDataInt(0, 16, Idx, -j);
+	OutputDataInt(0, 17, Idx, i * 3 - j * 5 + k);
+
+	// Division by guaranteed non-zero values (truncates toward zero).
+	int d = (abs(clamp(j, -1000, 1000)) | 1);                // odd, so never zero
+	int dc = max(abs(Divisor), 1);
+	OutputDataInt(0, 18, Idx, i / d);
+	OutputDataInt(0, 19, Idx, IntMod(i, d));
+	OutputDataInt(0, 20, Idx, IntMod(k, 7));
+	OutputDataInt(0, 21, Idx, i / dc);
+	OutputDataInt(0, 22, Idx, (i / 4) * 4 + IntMod(i, 4)); // == i
+
+	// Hash.
+	OutputDataInt(0, 23, Idx, HashInt(i + ExecIndex()));
+	OutputDataInt(0, 24, Idx, IntMod(HashInt(k), 1000));
+
+	// int <-> float.
+	OutputDataFloat(0, 0, Idx, (float)i * 0.5);
+	OutputDataFloat(0, 1, Idx, (float)(i / d) + (float)IntMod(i, d) / (float)d);
+	float fc = clamp(f, -100000.0, 100000.0);
+	OutputDataInt(0, 25, Idx, (int)fc);                      // truncation toward zero
+	OutputDataInt(0, 26, Idx, (int)floor(fc));
+	OutputDataInt(0, 27, Idx, (int)ceil(fc));
+	OutputDataInt(0, 28, Idx, (int)round(fc));
+
+	// Float rounding family.
+	OutputDataFloat(0, 2, Idx, floor(g));
+	OutputDataFloat(0, 3, Idx, ceil(g));
+	OutputDataFloat(0, 4, Idx, round(g));
+	OutputDataFloat(0, 5, Idx, trunc(g));
+	OutputDataFloat(0, 6, Idx, frac(g));
+	OutputDataFloat(0, 7, Idx, g - floor(g) - frac(g));
+	OutputDataFloat(0, 8, Idx, floor(g * 4.0 + 0.5) * 0.25);   // quantize to quarters
+	OutputDataFloat(0, 9, Idx, (float)((int)(g * 256.0)) / 256.0);
+}

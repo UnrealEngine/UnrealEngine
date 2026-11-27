@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (noinline) 2: a [noinline] helper that overloads the name of a VM operation (here rand) cannot be told apart
+// from it in SPIR-V, where overloads share a name. VVM_DXC reports a compile error naming the function instead of
+// compiling the call as an unbound external function. HLSLcc rejects [noinline] as a reserved word.
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: DXC_FAIL [noinline] helper shares the name of a VM operation
+#include "/Engine/Public/VectorVM.ush"
+
+[noinline]
+float rand(float x, float y)
+{
+	return x * y;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float a = InputDataFloat(0, 0);
+	OutputDataFloat(0, 0, Idx, rand(a, 2.0f) + rand(1.0f));
+}

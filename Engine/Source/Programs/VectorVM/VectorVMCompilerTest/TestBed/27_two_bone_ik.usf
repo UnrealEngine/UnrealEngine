@@ -1,0 +1,130 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 27: Two-bone IK solver (crowd legs)
+// One instance per leg: a foot target from the input data set relative to a hip, law-of-cosines elbow angle with
+// reach clamping and soft-IK stretch, pole-vector plane, joint positions, bone quaternions from shortest-arc rotations
+// and a foot-lock flag. Exercises acos/atan2/sqrt near domain limits (clamps feeding acos), quaternion products and
+// several normalize-with-fallback selects; a bone-length invariant (ErrLen) is output as a flag, since its raw value is rounding noise.
+// VVMTEST: -exec=256 -execparams=HipOffset=0;0;78,UpperLength=45,LowerLength=42,PoleDirection=1;0;0.2,SoftRatio=0.97,MaxStretch=1.05,StepHeight=12,GaitPhase=0.3,GroundZ=0,TargetSpread=30;30;40
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer LegParams
+{
+	float3 HipOffset;
+	float  UpperLength;
+	float  LowerLength;
+	float3 PoleDirection;
+	float  SoftRatio;
+	float  MaxStretch;
+	float  StepHeight;
+	float  GaitPhase;
+	float  GroundZ;
+	float3 TargetSpread;
+}
+
+// Shortest-arc rotation taking unit vector A onto unit vector B, as (xyz, w).
+float4 QuatFromTo(float3 A, float3 B)
+{
+	const float D = dot(A, B);
+	const float3 Axis = cross(A, B);
+	// Opposite vectors: rotate 180 degrees about any perpendicular axis.
+	const float3 Perp = abs(A.x) > 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+	const float3 Fallback = normalize(cross(A, Perp));
+	const float4 Q = D < -0.99999 ? float4(Fallback, 0.0) : float4(Axis, 1.0 + D);
+	return normalize(Q);
+}
+
+float4 QuatMul(float4 a, float4 b)
+{
+	return float4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+float3 QuatRotate(float4 q, float3 v)
+{
+	const float3 t = 2.0 * cross(q.xyz, v);
+	return v + q.w * t + cross(q.xyz, t);
+}
+
+void SimulateMain()
+{
+	const int Index = ExecIndex();
+	// Root of each leg on a small grid of characters; the input data set gives the desired foot offset.
+	const float3 Root = float3((float)(Index & 15) * 80.0, (float)(Index >> 4) * 80.0, 0.0);
+	const float3 Hip = Root + HipOffset;
+	const float3 RawOffset = float3(InputDataFloat(0, 0), InputDataFloat(0, 1), InputDataFloat(0, 2));
+	const float3 Offset = clamp(RawOffset, -1.5, 1.5) * TargetSpread;
+
+	// Gait: lift the foot along a half-sine during the swing half of the cycle.
+	const float Phase = frac(GaitPhase + (float)Index * 0.137);
+	const bool bSwing = Phase < 0.5;
+	const float Lift = bSwing ? StepHeight * sin(Phase * 6.28318531) : 0.0;
+	const float3 Target = float3(Root.x + Offset.x, Root.y + Offset.y, max(GroundZ + Lift, GroundZ) + 0.25 * Offset.z);
+
+	const float L1 = UpperLength;
+	const float L2 = LowerLength;
+	const float3 ToTarget = Target - Hip;
+	const float Dist = length(ToTarget);
+	const float3 Dir = Dist > 1e-4 ? ToTarget / Dist : float3(0.0, 0.0, -1.0);
+
+	// Soft IK: approach full extension asymptotically past SoftRatio, then allow a little stretch.
+	const float MaxReach = L1 + L2;
+	const float SoftStart = SoftRatio * MaxReach;
+	const float SoftBand = max(MaxReach - SoftStart, 1e-3);
+	const float SoftDist = Dist > SoftStart ? SoftStart + SoftBand * (1.0 - exp(-(Dist - SoftStart) / SoftBand)) : Dist;
+	const float Stretch = clamp(Dist / max(SoftDist, 1e-3), 1.0, MaxStretch);
+	const float S1 = L1 * Stretch;
+	const float S2 = L2 * Stretch;
+	const float Reach = clamp(min(SoftDist * Stretch, Dist), abs(S1 - S2) + 1e-3, S1 + S2 - 1e-3);
+
+	// Law of cosines: angle at the hip between Dir and the upper bone, and the knee's interior angle.
+	const float CosHip = clamp((S1 * S1 + Reach * Reach - S2 * S2) / (2.0 * S1 * Reach), -1.0, 1.0);
+	const float CosKnee = clamp((S1 * S1 + S2 * S2 - Reach * Reach) / (2.0 * S1 * S2), -1.0, 1.0);
+	const float HipAngle = acos(CosHip);
+	const float KneeAngle = acos(CosKnee);
+
+	// Bend plane from the pole vector, orthogonalized against Dir; fall back to world X when they are parallel.
+	const float3 Pole = normalize(PoleDirection);
+	const float3 PolePerp = Pole - Dir * dot(Pole, Dir);
+	const float PoleLen = length(PolePerp);
+	const float3 BendDir = PoleLen > 1e-4 ? PolePerp / PoleLen : normalize(float3(1.0, 0.0, 0.0) - Dir * Dir.x + float3(0.0, 1e-3, 0.0));
+
+	const float3 Knee = Hip + S1 * (Dir * CosHip + BendDir * sin(HipAngle));
+	const float3 Foot = Hip + Dir * Reach;
+	const float3 UpperDir = normalize(Knee - Hip);
+	const float3 LowerDir = normalize(Foot - Knee);
+
+	// Bone rotations: rest pose points straight down (-Z); twist each so its X axis faces the bend direction.
+	const float3 RestDown = float3(0.0, 0.0, -1.0);
+	const float4 UpperSwing = QuatFromTo(RestDown, UpperDir);
+	const float3 SwungX = QuatRotate(UpperSwing, float3(1.0, 0.0, 0.0));
+	const float TwistAngle = atan2(dot(cross(SwungX, BendDir), UpperDir), dot(SwungX, BendDir));
+	const float4 Twist = float4(UpperDir * sin(0.5 * TwistAngle), cos(0.5 * TwistAngle));
+	const float4 UpperRot = QuatMul(Twist, UpperSwing);
+	const float4 LowerRot = QuatMul(QuatFromTo(UpperDir, LowerDir), UpperRot);
+
+	// Diagnostics: bone-length error (should be ~0), reached flag, foot-lock while in stance and on the ground.
+	const float ErrLen = abs(length(Knee - Hip) - S1) + abs(length(Foot - Knee) - S2);
+	const bool bReached = length(Foot - Target) < 0.5;
+	const bool bFootLock = !bSwing && Foot.z <= GroundZ + 0.5 * Offset.z * 0.25 + 1.0;
+	const float KneeDegrees = degrees(KneeAngle);
+
+	const int Idx = AcquireIndex(0, true);
+	OutputDataFloat(0, 0, Idx, Knee.x);
+	OutputDataFloat(0, 1, Idx, Knee.y);
+	OutputDataFloat(0, 2, Idx, Knee.z);
+	OutputDataFloat(0, 3, Idx, Foot.x);
+	OutputDataFloat(0, 4, Idx, Foot.y);
+	OutputDataFloat(0, 5, Idx, Foot.z);
+	OutputDataFloat(0, 6, Idx, UpperRot.x);
+	OutputDataFloat(0, 7, Idx, UpperRot.y);
+	OutputDataFloat(0, 8, Idx, UpperRot.z);
+	OutputDataFloat(0, 9, Idx, UpperRot.w);
+	OutputDataFloat(0, 10, Idx, LowerRot.x);
+	OutputDataFloat(0, 11, Idx, LowerRot.y);
+	OutputDataFloat(0, 12, Idx, LowerRot.z);
+	OutputDataFloat(0, 13, Idx, LowerRot.w);
+	OutputDataFloat(0, 14, Idx, KneeDegrees);
+	OutputDataFloat(0, 15, Idx, Stretch);
+	OutputDataInt(0, 0, Idx, (bReached ? 1 : 0) | (bFootLock ? 2 : 0) | (bSwing ? 4 : 0) | (ErrLen < 0.01 ? 8 : 0));
+}

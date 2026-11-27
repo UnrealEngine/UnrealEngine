@@ -1,0 +1,341 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 28: Register pressure and long dependency chains
+// Keeps ~100 float lanes live across a long unrolled filter (8 float4 oscillator X/Y/accumulator triples stepped
+// through NUM_TAPS=10 taps) next to 8 integer hash chains, 3-octave 3D hash value noise at four positions and an 8x8
+// matrix product built from 4x4 blocks; everything is folded together only at the end into 48 float and 10 int outputs.
+// Stresses register allocation (HLSLcc ~427 / DXC ~290 temp registers), bytecode length (~6,100-6,700 ops) and constants.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+// VVMTEST-STRESS: yes
+#include "/Engine/Public/VectorVM.ush"
+
+#ifndef NUM_TAPS
+#define NUM_TAPS 10
+#endif
+#ifndef NUM_OCTAVES
+#define NUM_OCTAVES 3
+#endif
+
+cbuffer PressureParams
+{
+	float4 Freq0;
+	float4 Freq1;
+	float4 Freq2;
+	float4 Freq3;
+	float  Sigma;
+	float  TapFreq;
+	float  TapPhase;
+	float  Damping;
+	float3 NoiseOffset;
+	float  NoiseScale;
+	float4 MatSeed0;
+	float4 MatSeed1;
+	int    HashSeed;
+	int    NoiseSeed;
+	float  OutGain;
+	float  Bias;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Integer hashing (signed only; masked before right shifts so they behave as logical shifts).
+
+int HashInt(int x)
+{
+	x = (x ^ 61) ^ ((x & 0x7fffffff) >> 16);
+	x = x * 9;
+	x = x ^ ((x & 0x7fffffff) >> 4);
+	x = x * 0x27d4eb2d;
+	x = x ^ ((x & 0x7fffffff) >> 15);
+	return x & 0x7fffffff;
+}
+
+int Hash3(int x, int y, int z, int Seed)
+{
+	return HashInt((x * 73856093) ^ (y * 19349663) ^ (z * 83492791) ^ Seed);
+}
+
+float Rand01(int h)
+{
+	return (float)(h & 0xffff) * (1.0 / 65535.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 3D value noise and fBm.
+
+float ValueNoise3(float3 p, int Seed)
+{
+	const float3 Fl = floor(p);
+	const int3 I = (int3)Fl;
+	const float3 F = p - Fl;
+	const float3 U = F * F * (3.0 - 2.0 * F);
+	const float N000 = Rand01(Hash3(I.x,     I.y,     I.z,     Seed));
+	const float N100 = Rand01(Hash3(I.x + 1, I.y,     I.z,     Seed));
+	const float N010 = Rand01(Hash3(I.x,     I.y + 1, I.z,     Seed));
+	const float N110 = Rand01(Hash3(I.x + 1, I.y + 1, I.z,     Seed));
+	const float N001 = Rand01(Hash3(I.x,     I.y,     I.z + 1, Seed));
+	const float N101 = Rand01(Hash3(I.x + 1, I.y,     I.z + 1, Seed));
+	const float N011 = Rand01(Hash3(I.x,     I.y + 1, I.z + 1, Seed));
+	const float N111 = Rand01(Hash3(I.x + 1, I.y + 1, I.z + 1, Seed));
+	const float X00 = lerp(N000, N100, U.x);
+	const float X10 = lerp(N010, N110, U.x);
+	const float X01 = lerp(N001, N101, U.x);
+	const float X11 = lerp(N011, N111, U.x);
+	return lerp(lerp(X00, X10, U.y), lerp(X01, X11, U.y), U.z);
+}
+
+float Fbm3(float3 p, int Seed)
+{
+	// The first octave seeds Sum directly: starting from 0.0 makes DXC emit mad(0.5, n, 0), which together with a later
+	// 1.0 + Sum trips repro_stress_1.
+	float Sum = 0.5 * ValueNoise3(p, Seed);
+	float Amp = 0.25;
+	float3 Q = p * 2.03 + float3(0.31, 0.17, 0.53);
+	[unroll]
+	for (int Octave = 1; Octave < NUM_OCTAVES; ++Octave)
+	{
+		Sum += Amp * ValueNoise3(Q, Seed + Octave * 1013);
+		Q = Q * 2.03 + float3(0.31, 0.17, 0.53);
+		Amp *= 0.5;
+	}
+	return Sum;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Oscillator filter: each lane pair (X, Y) rotates by its own angle every tap and feeds a tap-weighted accumulator.
+
+void OscStep(inout float4 X, inout float4 Y, inout float4 Acc, float4 C, float4 S, float W)
+{
+	const float4 NX = C * X - S * Y;
+	const float4 NY = S * X + C * Y;
+	X = NX;
+	Y = NY;
+	Acc += W * X;
+}
+
+void IntStep(inout int H, int K, int Salt)
+{
+	H = H ^ (K * -1640531535 + Salt);
+	H = H * -2048144789;
+	H = H ^ ((H & 0x7fffffff) >> 13);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 8x8 matrices as 2x2 blocks of float4x4.
+
+struct FMat8
+{
+	float4x4 A;
+	float4x4 B;
+	float4x4 C;
+	float4x4 D;
+};
+
+float4 Row(float4 Seed, float k)
+{
+	return 0.35 * sin(Seed * (k + 1.0) + float4(0.1, 0.7, 1.3, 1.9) * k);
+}
+
+float4x4 Block(float4 Seed, float k)
+{
+	return float4x4(Row(Seed, k), Row(Seed, k + 0.25), Row(Seed, k + 0.5), Row(Seed, k + 0.75));
+}
+
+FMat8 MakeMat8(float4 Seed, float k)
+{
+	FMat8 M;
+	M.A = Block(Seed, k);
+	M.B = Block(Seed.yzwx, k + 1.0);
+	M.C = Block(Seed.zwxy, k + 2.0);
+	M.D = Block(Seed.wxyz, k + 3.0);
+	return M;
+}
+
+FMat8 MulMat8(FMat8 L, FMat8 R)
+{
+	FMat8 M;
+	M.A = mul(L.A, R.A) + mul(L.B, R.C);
+	M.B = mul(L.A, R.B) + mul(L.B, R.D);
+	M.C = mul(L.C, R.A) + mul(L.D, R.C);
+	M.D = mul(L.C, R.B) + mul(L.D, R.D);
+	return M;
+}
+
+void MulMat8Vec(FMat8 M, float4 V0, float4 V1, out float4 O0, out float4 O1)
+{
+	O0 = mul(M.A, V0) + mul(M.B, V1);
+	O1 = mul(M.C, V0) + mul(M.D, V1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+void SimulateMain()
+{
+	const int OutIdx = AcquireIndex(0, true);
+
+	// 16 float inputs and 4 int inputs.
+	const float4 In0 = float4(InputDataFloat(0, 0), InputDataFloat(0, 1), InputDataFloat(0, 2), InputDataFloat(0, 3));
+	const float4 In1 = float4(InputDataFloat(0, 4), InputDataFloat(0, 5), InputDataFloat(0, 6), InputDataFloat(0, 7));
+	const float4 In2 = float4(InputDataFloat(0, 8), InputDataFloat(0, 9), InputDataFloat(0, 10), InputDataFloat(0, 11));
+	const float4 In3 = float4(InputDataFloat(0, 12), InputDataFloat(0, 13), InputDataFloat(0, 14), InputDataFloat(0, 15));
+	const int I0 = InputDataInt(0, 0);
+	const int I1 = InputDataInt(0, 1);
+	const int I2 = InputDataInt(0, 2);
+	const int I3 = InputDataInt(0, 3);
+
+	// ---- Section A: 8 float4 oscillator triples (X, Y, Acc: 96 live scalars) plus 8 int hash chains ----
+	EnterStatScope(1);
+	const float4 Ang0 = 0.05 + 0.1 * sin(Freq0 + In0);
+	const float4 Ang1 = 0.05 + 0.1 * sin(Freq1 + In1);
+	const float4 Ang2 = 0.05 + 0.1 * sin(Freq2 + In2);
+	const float4 Ang3 = 0.05 + 0.1 * sin(Freq3 + In3);
+	const float4 Ang4 = 0.07 + 0.1 * cos(Freq0 - In1);
+	const float4 Ang5 = 0.07 + 0.1 * cos(Freq1 - In2);
+	const float4 Ang6 = 0.07 + 0.1 * cos(Freq2 - In3);
+	const float4 Ang7 = 0.07 + 0.1 * cos(Freq3 - In0);
+	const float4 C0 = cos(Ang0), S0 = sin(Ang0);
+	const float4 C1 = cos(Ang1), S1 = sin(Ang1);
+	const float4 C2 = cos(Ang2), S2 = sin(Ang2);
+	const float4 C3 = cos(Ang3), S3 = sin(Ang3);
+	const float4 C4 = cos(Ang4), S4 = sin(Ang4);
+	const float4 C5 = cos(Ang5), S5 = sin(Ang5);
+	const float4 C6 = cos(Ang6), S6 = sin(Ang6);
+	const float4 C7 = cos(Ang7), S7 = sin(Ang7);
+
+	float4 X0 = cos(In0), Y0 = sin(In0), A0 = 0;
+	float4 X1 = cos(In1), Y1 = sin(In1), A1 = 0;
+	float4 X2 = cos(In2), Y2 = sin(In2), A2 = 0;
+	float4 X3 = cos(In3), Y3 = sin(In3), A3 = 0;
+	float4 X4 = sin(In0 * 0.5), Y4 = cos(In0 * 0.5), A4 = 0;
+	float4 X5 = sin(In1 * 0.5), Y5 = cos(In1 * 0.5), A5 = 0;
+	float4 X6 = sin(In2 * 0.5), Y6 = cos(In2 * 0.5), A6 = 0;
+	float4 X7 = sin(In3 * 0.5), Y7 = cos(In3 * 0.5), A7 = 0;
+
+	int H0 = I0 + HashSeed, H1 = I1 + HashSeed, H2 = I2 + HashSeed, H3 = I3 + HashSeed;
+	int H4 = I0 ^ I1, H5 = I1 ^ I2, H6 = I2 ^ I3, H7 = I3 ^ I0;
+
+	const float SigmaK = 0.002 + 0.001 * abs(Sigma);
+	[unroll]
+	for (int Tap = 0; Tap < NUM_TAPS; ++Tap)
+	{
+		const float K = (float)Tap;
+		const float W = exp2(-K * K * SigmaK) * cos(K * TapFreq + TapPhase);
+		OscStep(X0, Y0, A0, C0, S0, W);
+		OscStep(X1, Y1, A1, C1, S1, W);
+		OscStep(X2, Y2, A2, C2, S2, W);
+		OscStep(X3, Y3, A3, C3, S3, W);
+		OscStep(X4, Y4, A4, C4, S4, W);
+		OscStep(X5, Y5, A5, C5, S5, W);
+		OscStep(X6, Y6, A6, C6, S6, W);
+		OscStep(X7, Y7, A7, C7, S7, W);
+		IntStep(H0, Tap, 1);
+		IntStep(H1, Tap, 2);
+		IntStep(H2, Tap, 3);
+		IntStep(H3, Tap, 4);
+		IntStep(H4, Tap, 5);
+		IntStep(H5, Tap, 6);
+		IntStep(H6, Tap, 7);
+		IntStep(H7, Tap, 8);
+	}
+	ExitStatScope();
+
+	// ---- Section B: fBm at four positions, two seeds ----
+	EnterStatScope(2);
+	const float3 P0 = (In0.xyz + NoiseOffset) * (0.5 + 0.1 * abs(NoiseScale));
+	const float3 P1 = (In1.yzw - NoiseOffset) * 0.7;
+	const float3 P2 = (In2.zwx + NoiseOffset.zxy) * 0.3;
+	const float3 P3 = float3(In3.w, In0.w, In1.x) * 0.9;
+	const float N0 = Fbm3(P0, NoiseSeed);
+	const float N1 = Fbm3(P1, NoiseSeed + 17);
+	const float N2 = Fbm3(P2, NoiseSeed + 29);
+	const float N3 = Fbm3(P3, NoiseSeed + 41);
+	ExitStatScope();
+
+	// ---- Section C: 8x8 matrix product M = M0 * M1 (2x2 blocks of 4x4), applied to two input vectors ----
+	EnterStatScope(3);
+	const float4 MS0 = MatSeed0 + 0.1 * In0;
+	const float4 MS1 = MatSeed1 - 0.1 * In1;
+	const FMat8 M0 = MakeMat8(MS0, 0.0);
+	const FMat8 M1 = MakeMat8(MS1, 1.0);
+	const FMat8 M = MulMat8(M0, M1);
+	float4 V0, V1, U0, U1;
+	MulMat8Vec(M, In2 * 0.125, In3 * 0.125, V0, V1);
+	MulMat8Vec(M0, A0 + A1, A2 - A3, U0, U1);
+	ExitStatScope();
+
+	// ---- Fan-in: every output mixes many of the live values ----
+	const float4 Mix0 = A0 + 0.5 * A4 + V0 * N0;
+	const float4 Mix1 = A1 - 0.5 * A5 + V1 * N1;
+	// A2 * (1.0 + N2) would trip an HLSLcc bug (repro_stress_2: it folds 1.0 + an unrolled sum using a partial sum).
+	const float4 Mix2 = A2 + A2 * N2 + U0 * 0.25;
+	const float4 Mix3 = A3 * (1.0 - N3) + U1 * 0.25;
+	const float4 Mix4 = A4 + A5 * 0.5 + X0 * Y4;
+	const float4 Mix5 = A6 - A7 * 0.5 + X1 * Y5;
+	const float4 Mix6 = (A0 + A2 + A4 + A6) * 0.25 + X2 * Y6;
+	const float4 Mix7 = (A1 + A3 + A5 + A7) * 0.25 + X3 * Y7;
+	const float4 Mix8 = X4 * Y0 + X5 * Y1 + X6 * Y2 + X7 * Y3;
+	const float4 Mix9 = M.A[0] + M.B[1] + M.C[2] + M.D[3];
+	const float4 Mix10 = M.A[3] - M.D[0] + float4(N0, N1, N2, N3);
+	const float4 Mix11 = (V0 + U0) * (V1 - U1) + float4(dot(A0, A1), dot(A2, A3), dot(A4, A5), dot(A6, A7));
+
+	const float G = OutGain;
+	OutputDataFloat(0, 0, OutIdx, G * Mix0.x + Bias);
+	OutputDataFloat(0, 1, OutIdx, G * Mix0.y + Bias);
+	OutputDataFloat(0, 2, OutIdx, G * Mix0.z + Bias);
+	OutputDataFloat(0, 3, OutIdx, G * Mix0.w + Bias);
+	OutputDataFloat(0, 4, OutIdx, G * Mix1.x + Bias);
+	OutputDataFloat(0, 5, OutIdx, G * Mix1.y + Bias);
+	OutputDataFloat(0, 6, OutIdx, G * Mix1.z + Bias);
+	OutputDataFloat(0, 7, OutIdx, G * Mix1.w + Bias);
+	OutputDataFloat(0, 8, OutIdx, Mix2.x);
+	OutputDataFloat(0, 9, OutIdx, Mix2.y);
+	OutputDataFloat(0, 10, OutIdx, Mix2.z);
+	OutputDataFloat(0, 11, OutIdx, Mix2.w);
+	OutputDataFloat(0, 12, OutIdx, Mix3.x);
+	OutputDataFloat(0, 13, OutIdx, Mix3.y);
+	OutputDataFloat(0, 14, OutIdx, Mix3.z);
+	OutputDataFloat(0, 15, OutIdx, Mix3.w);
+	OutputDataFloat(0, 16, OutIdx, Mix4.x);
+	OutputDataFloat(0, 17, OutIdx, Mix4.y);
+	OutputDataFloat(0, 18, OutIdx, Mix4.z);
+	OutputDataFloat(0, 19, OutIdx, Mix4.w);
+	OutputDataFloat(0, 20, OutIdx, Mix5.x);
+	OutputDataFloat(0, 21, OutIdx, Mix5.y);
+	OutputDataFloat(0, 22, OutIdx, Mix5.z);
+	OutputDataFloat(0, 23, OutIdx, Mix5.w);
+	OutputDataFloat(0, 24, OutIdx, Mix6.x);
+	OutputDataFloat(0, 25, OutIdx, Mix6.y);
+	OutputDataFloat(0, 26, OutIdx, Mix6.z);
+	OutputDataFloat(0, 27, OutIdx, Mix6.w);
+	OutputDataFloat(0, 28, OutIdx, Mix7.x);
+	OutputDataFloat(0, 29, OutIdx, Mix7.y);
+	OutputDataFloat(0, 30, OutIdx, Mix7.z);
+	OutputDataFloat(0, 31, OutIdx, Mix7.w);
+	OutputDataFloat(0, 32, OutIdx, Mix8.x);
+	OutputDataFloat(0, 33, OutIdx, Mix8.y);
+	OutputDataFloat(0, 34, OutIdx, Mix8.z);
+	OutputDataFloat(0, 35, OutIdx, Mix8.w);
+	OutputDataFloat(0, 36, OutIdx, Mix9.x);
+	OutputDataFloat(0, 37, OutIdx, Mix9.y);
+	OutputDataFloat(0, 38, OutIdx, Mix9.z);
+	OutputDataFloat(0, 39, OutIdx, Mix9.w);
+	OutputDataFloat(0, 40, OutIdx, Mix10.x);
+	OutputDataFloat(0, 41, OutIdx, Mix10.y);
+	OutputDataFloat(0, 42, OutIdx, Mix10.z);
+	OutputDataFloat(0, 43, OutIdx, Mix10.w);
+	OutputDataFloat(0, 44, OutIdx, Mix11.x);
+	OutputDataFloat(0, 45, OutIdx, Mix11.y);
+	OutputDataFloat(0, 46, OutIdx, Mix11.z);
+	OutputDataFloat(0, 47, OutIdx, Mix11.w);
+
+	OutputDataInt(0, 0, OutIdx, H0);
+	OutputDataInt(0, 1, OutIdx, H1);
+	OutputDataInt(0, 2, OutIdx, H2);
+	OutputDataInt(0, 3, OutIdx, H3);
+	OutputDataInt(0, 4, OutIdx, H4);
+	OutputDataInt(0, 5, OutIdx, H5);
+	OutputDataInt(0, 6, OutIdx, H6);
+	OutputDataInt(0, 7, OutIdx, H7);
+	OutputDataInt(0, 8, OutIdx, (H0 ^ H1 ^ H2 ^ H3) & 0xffff);
+	OutputDataInt(0, 9, OutIdx, (H4 + H5 + H6 + H7) & 0xffff);
+}

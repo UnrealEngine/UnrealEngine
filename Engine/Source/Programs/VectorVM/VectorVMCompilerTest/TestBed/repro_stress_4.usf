@@ -1,0 +1,23 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (stress theme) 4: external function input parameter without the "In_" name prefix becomes an output on DXC.
+// SampleCurveDI(int In_InstanceData, float X, out float Value): HLSLcc builds the function table entry from the
+// qualifiers (inputs=2, outputs=1); the DXC path (VectorVMSpirvToIR.cpp, external call lowering) treats every
+// pointer-passed parameter whose name does not start with "In_" as an output, so X becomes a second output (DXC
+// outputs=2, input[1]="?") and the call is emitted as SampleCurveDI(L, Unused, R): the input value is dropped and the
+// external function table no longer matches the declaration. VectorVM.ush only says "Its out parameters are its
+// outputs"; Niagara-generated code always uses In_/Out_ names, so only hand-written externals hit this. Renaming X to
+// In_X makes both paths agree.
+// Regression test, now passing: external function parameters are now outputs only when the default body assigns them (or are named Out_).
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+VVM_EXTERN_BEGIN void SampleCurveDI(int In_InstanceData, float X, out float Value) VVM_EXTERN_END({ Value = X; })
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float A = InputDataFloat(0, 0);
+	float V;
+	SampleCurveDI(0, saturate(A * 0.1), V);
+	OutputDataFloat(0, 0, Idx, V);
+}

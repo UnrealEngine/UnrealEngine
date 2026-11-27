@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro (control flow, DXC path): constant-trip loop with a data-dependent continue
+// HLSLcc unrolls this and compiles it. On VVM_DXC, spirv-opt leaves the loop rolled (OpLoopMerge Unroll survives;
+// the continue makes the body a two-way branch into the continue block) and the IR translator then fails with
+// "Phi.Value: cannot resolve SpvId=%N" instead of the intended "Loops are not supported" error: the loop
+// header's OpPhi (back-edge value defined later in the body) is visited before the OpLoopMerge rejection runs.
+// Two issues: (1) DXC path cannot compile constant-trip loops containing break/continue (HLSLcc can, for
+// continue); (2) misleading diagnostic for any rolled loop with a loop-carried value.
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: DXC_FAIL rolled loop with break/continue is rejected with the misleading Phi.Value error
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = 0.0;
+	[unroll]
+	for (int k = 0; k < 5; ++k)
+	{
+		if (a < 0.0 && (k & 1) == 1)
+		{
+			continue;
+		}
+		c += (float)k * b;
+	}
+	OutputDataFloat(0, 0, Idx, c);
+}

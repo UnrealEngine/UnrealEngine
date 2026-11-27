@@ -1,0 +1,189 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 16: Helper function call graph
+// Several small helpers calling each other, out and inout parameters (scalar and vector), a void helper that
+// returns early after writing its outs, helpers called from inside branches, and a struct (bool + float +
+// float3) returned from a helper with nested early returns. DXC inlines everything and the merge-return pass
+// turns the early returns into OpSwitch/OpPhi chains that VVM_DXC must rebuild as selects. HLSLcc rejects early
+// return from a void helper, a call inside an if, and nested returns, so under !COMPILER_DXC those use
+// flattened equivalents.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer HelperParams
+{
+	float3 Center;
+	float Radius;
+	int Iterations;
+}
+
+struct FHit
+{
+	bool bHit;
+	float Dist;
+	float3 Normal;
+};
+
+float Sq(float x)
+{
+	return x * x;
+}
+
+float LenSq(float3 v)
+{
+	return Sq(v.x) + Sq(v.y) + Sq(v.z);
+}
+
+// Single early return. HLSLcc accepts this alone but not once it is inlined into a branch or a ternary arm.
+float SafeInv(float x)
+{
+#if COMPILER_DXC
+	if (abs(x) < 1e-3)
+	{
+		return 0.0;
+	}
+	return 1.0 / x;
+#else
+	return abs(x) < 1e-3 ? 0.0 : 1.0 / x;
+#endif
+}
+
+// out params, the early-return path writes all outputs too.
+void SplitSign(float x, out float Mag, out int Sign)
+{
+#if COMPILER_DXC
+	if (x == 0.0)
+	{
+		Mag = 0.0;
+		Sign = 0;
+		return;
+	}
+	Mag = abs(x);
+	Sign = x > 0.0 ? 1 : -1;
+#else
+	Mag = x == 0.0 ? 0.0 : abs(x);
+	Sign = x == 0.0 ? 0 : (x > 0.0 ? 1 : -1);
+#endif
+}
+
+// inout vector, conditionally modified (both compilers).
+void ClampToSphere(inout float3 P, float R)
+{
+	float D2 = LenSq(P - Center);
+	if (D2 > Sq(R))
+	{
+		float Inv = rsqrt(D2);
+		P = Center + (P - Center) * (Inv * R);
+	}
+}
+
+// inout float + int, conditionally modified (both compilers).
+void Accumulate(float v, inout float Total, inout int Count)
+{
+	if (v > 0.0)
+	{
+		Total += v;
+		Count += 1;
+	}
+}
+
+FHit IntersectSphere(float3 P, float3 Dir)
+{
+	FHit Hit;
+	Hit.bHit = false;
+	Hit.Dist = -1.0;
+	Hit.Normal = float3(0, 0, 1);
+	float3 Oc = P - Center;
+	float B = dot(Oc, Dir);
+	float C = LenSq(Oc) - Sq(Radius);
+	float Disc = B * B - C;
+#if COMPILER_DXC
+	if (Disc < 0.0)
+	{
+		return Hit;
+	}
+	float T = -B - sqrt(Disc);
+	if (T < 0.0)
+	{
+		T = -B + sqrt(Disc);
+		if (T < 0.0)
+		{
+			return Hit;
+		}
+	}
+	Hit.bHit = true;
+	Hit.Dist = T;
+	Hit.Normal = (P + Dir * T - Center) * SafeInv(Radius);
+	return Hit;
+#else
+	float SqrtDisc = sqrt(Disc);
+	float T0 = -B - SqrtDisc;
+	float T1 = -B + SqrtDisc;
+	float T = T0 < 0.0 ? T1 : T0;
+	bool bHit = !(Disc < 0.0) && !(T < 0.0);
+	float3 N = (P + Dir * T - Center) * SafeInv(Radius);
+	if (bHit)
+	{
+		Hit.bHit = true;
+		Hit.Dist = T;
+		Hit.Normal = N;
+	}
+	return Hit;
+#endif
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = InputDataFloat(0, 2);
+	float3 P = float3(a, b, c);
+
+	float Mag;
+	int Sign;
+	SplitSign(a - b, Mag, Sign);
+
+	float3 Q = P;
+	ClampToSphere(Q, abs(Radius) + 0.5);
+
+	float Total = 0.0;
+	int Count = 0;
+	Accumulate(a, Total, Count);
+	Accumulate(b, Total, Count);
+	Accumulate(c, Total, Count);
+#if COMPILER_DXC
+	// Helper with a branch inlined inside a branch.
+	if (Iterations > 3)
+	{
+		Accumulate(a * b, Total, Count);
+	}
+#else
+	Accumulate(Iterations > 3 ? a * b : 0.0, Total, Count);
+#endif
+
+	float3 Dir = float3(0.0, 0.0, 1.0);
+	if (abs(c) > 1.0)
+	{
+		Dir = normalize(float3(0.3, -0.2, 1.0));
+	}
+	FHit Hit = IntersectSphere(P - float3(0, 0, 10), Dir);
+
+	float Shade = Hit.bHit ? saturate(dot(Hit.Normal, float3(0.0, 0.6, 0.8))) : SafeInv(b);
+
+	OutputDataFloat(0, 0, Idx, Mag);
+	OutputDataInt(0, 0, Idx, Sign);
+	OutputDataFloat(0, 1, Idx, Q.x);
+	OutputDataFloat(0, 2, Idx, Q.y);
+	OutputDataFloat(0, 3, Idx, Q.z);
+	OutputDataFloat(0, 4, Idx, Total);
+	OutputDataInt(0, 1, Idx, Count);
+	OutputDataBool(0, 2, Idx, Hit.bHit);
+	// The ray/sphere terms cancel near grazing hits and mad fusion differs between the compilers, so these are
+	// offset to compare at an absolute ~1e-4 instead of relative to a near-zero value.
+	OutputDataFloat(0, 5, Idx, Hit.Dist + 32.0);
+	OutputDataFloat(0, 6, Idx, Hit.Normal.x + 2.0);
+	OutputDataFloat(0, 7, Idx, Hit.Normal.z + 2.0);
+	OutputDataFloat(0, 8, Idx, Shade + 1.0);
+}

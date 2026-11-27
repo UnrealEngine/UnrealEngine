@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro_composite_1: cbuffer matrix row/element access ignores the matrix row stride (DXC path)
+// Indexing a cbuffer matrix directly (M[1][2], M[2].xyz, M._m31) makes DXC emit
+// OpAccessChain %P %int_0 <row> [<col>] into the matrix member. The VVM_DXC translator turns the
+// row index into a single-component offset instead of row * (columns * 4 bytes): for a float4x4 at
+// offset 0, M[1][2] reads byte 12 (should be 24), M[2].x reads byte 8 (should be 32) and M._m31
+// reads byte 16 (should be 52). In general element [r][c] lands at (r + c) * 4. mul(M, v) loads the
+// whole matrix (OpLoad of the mat4v4float) and is correct, which is why it went unnoticed. Same for
+// float3x3 / float2x2 (stride 12 / 8 expected). HLSLcc gets all of these right.
+// Regression test, now passing: cbuffer access chains now step over whole elements (a matrix column is rows * 4 bytes).
+// VVMTEST: -exec=64
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer P
+{
+	float4x4 M;
+	float3x3 N;
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float4 v = mul(M, float4(a, 0, 0, 0));
+	float3 row = M[2].xyz;
+	OutputDataFloat(0, 0, Idx, M[1][2] * a);
+	OutputDataFloat(0, 1, Idx, v.y);
+	OutputDataFloat(0, 2, Idx, row.x);
+	OutputDataFloat(0, 3, Idx, M._m31 * a);
+	OutputDataFloat(0, 4, Idx, N[2][1] * a);
+}

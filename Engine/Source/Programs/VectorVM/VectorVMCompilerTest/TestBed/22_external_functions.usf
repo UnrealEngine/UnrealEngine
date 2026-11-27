@@ -1,0 +1,82 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 22: User external functions
+// Functions declared with VVM_EXTERN_BEGIN/END become external function table entries bound at runtime. Covers mixed
+// float/int/bool out params, vector and struct (int + float3) outs that flatten to several registers, partially used
+// outputs, a pure call whose outputs are all unused (must be removed), and _UEImpureCall functions with unused or no
+// outputs (must be kept). The function table and per-function arity must match HLSLcc exactly or the runtime binding breaks.
+// Value params use the Niagara In_ prefix; plain names are covered by repro_vmops_1 / repro_composite_2.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer ExtParams
+{
+	float FieldScale;
+	int   MeshId;
+	float MaxDistance;
+}
+
+struct FHitResult
+{
+	int    Kind;
+	float3 Normal;
+};
+
+// Pure, several outputs of mixed width.
+VVM_EXTERN_BEGIN void SampleField(float3 In_Position, float In_Scale, out float Density, out float3 Gradient) VVM_EXTERN_END({ Density = 0.0f; Gradient = 0.0f; })
+// Pure, mixed bool / int / float2 outputs.
+VVM_EXTERN_BEGIN void QueryMesh(int In_Id, float In_U, out bool bValid, out int Triangle, out float2 Bary) VVM_EXTERN_END({ bValid = false; Triangle = 0; Bary = 0.0f; })
+// Pure, struct out param plus a scalar.
+VVM_EXTERN_BEGIN void TraceRay(float3 In_Origin, float3 In_Direction, float In_MaxT, out FHitResult Hit, out float HitT) VVM_EXTERN_END({ Hit.Kind = 0; Hit.Normal = 0.0f; HitT = 0.0f; })
+// Pure, called but outputs never used: should disappear from bytecode and table.
+VVM_EXTERN_BEGIN void UnusedLookup(float In_X, int In_Y, out float A, out int B) VVM_EXTERN_END({ A = 0.0f; B = 0; })
+// Impure with an output that is ignored: must be kept.
+VVM_EXTERN_BEGIN void EmitEvent_UEImpureCall(int In_Kind, float In_Value, out int Ack) VVM_EXTERN_END({ Ack = 0; })
+// Impure with no outputs at all: must be kept.
+VVM_EXTERN_BEGIN void WriteCounter_UEImpureCall(int In_Counter, float In_Amount) VVM_EXTERN_END({})
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float3 P = float3(InputDataFloat(0, 0), InputDataFloat(0, 1), InputDataFloat(0, 2));
+	const float U = InputDataFloat(0, 3);
+	const int Id = InputDataInt(0, 0);
+
+	float Density;
+	float3 Gradient;
+	SampleField(P, FieldScale, Density, Gradient);
+
+	// Second call to the same function with other inputs; only one component used.
+	float Density2;
+	float3 Gradient2;
+	SampleField(P * 2.0, FieldScale * 0.5, Density2, Gradient2);
+
+	bool bValid;
+	int Triangle;
+	float2 Bary;
+	QueryMesh(MeshId + Id, U, bValid, Triangle, Bary);
+
+	FHitResult Hit;
+	float HitT;
+	TraceRay(P, normalize(Gradient + float3(0.0, 0.0, 1.0)), MaxDistance, Hit, HitT);
+
+	float DeadA;
+	int DeadB;
+	UnusedLookup(U, Id, DeadA, DeadB);
+
+	int Ack;
+	EmitEvent_UEImpureCall(Triangle, Density, Ack);
+	WriteCounter_UEImpureCall(Id, HitT);
+
+	OutputDataFloat(0, 0, Idx, Density * U + Gradient.x);
+	OutputDataFloat(0, 1, Idx, Gradient.y - Gradient.z);
+	OutputDataFloat(0, 2, Idx, Gradient2.y + Density);
+	OutputDataFloat(0, 3, Idx, bValid ? Bary.x : -1.0);
+	OutputDataFloat(0, 4, Idx, Bary.y);
+	OutputDataInt(0, 0, Idx, bValid ? Triangle : -1);
+	OutputDataInt(0, 1, Idx, Hit.Kind * 10 + Id);
+	OutputDataFloat(0, 5, Idx, dot(Hit.Normal, float3(1.0, 2.0, 3.0)));
+	OutputDataFloat(0, 6, Idx, min(HitT, MaxDistance));
+	OutputDataBool(0, 2, Idx, bValid && Hit.Kind > 1);
+}

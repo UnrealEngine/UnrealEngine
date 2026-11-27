@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 19: Persistent IDs (spawn and update in one script)
+// Every instance carries an existing ID index (int input) that it re-registers with UpdateID at its compacted slot,
+// and also allocates a fresh ID with AcquireID, writing index and acquire tag as outputs. Both ID ops are impure
+// side effects with out params / no outputs, so DXC must keep them, in order, and wire AcquireID's two outputs.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer IDParams
+{
+	float MinLifetime;
+	float DeltaTime;
+}
+
+void SimulateMain()
+{
+	// Update-like half: the harness keeps int inputs valid ID indices when a script uses update_id.
+	const int   OldIDIndex = InputDataInt(0, 0);
+	const int   OldIDTag   = InputDataInt(0, 1);
+	const float Lifetime   = InputDataFloat(0, 0);
+	const float Age        = InputDataFloat(0, 1);
+	const float NewAge     = Age + DeltaTime;
+	const bool  bAlive     = NewAge < max(Lifetime, MinLifetime);
+
+	const int Idx = AcquireIndex(0, bAlive);
+	UpdateID(0, OldIDIndex, Idx);
+
+	// Spawn-like half: a new persistent ID for the surviving instance.
+	int NewIDIndex;
+	int NewIDTag;
+	AcquireID(0, NewIDIndex, NewIDTag);
+
+	OutputDataInt(0, 0, Idx, OldIDIndex);
+	OutputDataInt(0, 1, Idx, OldIDTag + 1);
+	OutputDataInt(0, 2, Idx, NewIDIndex);
+	OutputDataInt(0, 3, Idx, NewIDTag);
+	// Arithmetic on the acquired ID values, to make sure they are real registers and not folded.
+	OutputDataInt(0, 4, Idx, NewIDIndex * 2 + (NewIDTag & 3));
+	OutputDataFloat(0, 0, Idx, NewAge);
+	OutputDataFloat(0, 1, Idx, (float)NewIDIndex * 0.5 + Lifetime);
+}

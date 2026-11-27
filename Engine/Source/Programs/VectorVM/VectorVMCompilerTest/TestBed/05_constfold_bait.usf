@@ -1,0 +1,95 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 05: Constant-folding bait
+// Literal-only subexpressions, cbuffer values mixed with inputs, and identity/absorbing patterns
+// (x*1, x+0, x*0, x-x, select(c,x,x), lerp(x,y,0/1), mad with 0/1, double negation, min/max of equal
+// operands, integer and bool identities). Both compilers fold some of these; the results must still agree,
+// including signed zero and the near-zero div/rcp/rsq/sqrt guards when operands fold to constants.
+// VVMTEST: -exec=256 -execparams=One=1,Zero=0,Two=2,Half=0.5,IOne=1,IZero=0
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer FoldParams
+{
+	float One;
+	float Zero;
+	float Two;
+	float Half;
+	int IOne;
+	int IZero;
+}
+
+static const float K = 3.0;
+static const float3 KV = float3(1.0, 0.0, -1.0);
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float x = InputDataFloat(0, 0);
+	float y = InputDataFloat(0, 1);
+	int i = InputDataInt(0, 0);
+	bool p = x > y;
+
+	// Pure literal arithmetic.
+	OutputDataFloat(0, 0, Idx, (K * 2.0 + 1.0) / 7.0 * x);              // x
+	OutputDataFloat(0, 1, Idx, sqrt(16.0) * rsqrt(4.0) + x);             // 2 + x
+	OutputDataFloat(0, 2, Idx, sin(0.0) + cos(0.0) * exp(0.0) * y);      // y
+	OutputDataFloat(0, 3, Idx, dot(KV, float3(x, y, x)));                // 0 (for finite x)
+
+	// Float identities and absorbing elements with literals.
+	OutputDataFloat(0, 4, Idx, x * 1.0 + 0.0);
+	OutputDataFloat(0, 5, Idx, x * 0.0);                                 // signed zero matters
+	OutputDataFloat(0, 6, Idx, (x + 0.0) - y * 1.0);
+	OutputDataFloat(0, 7, Idx, -(-x));
+	OutputDataFloat(0, 8, Idx, x - x);
+	OutputDataFloat(0, 9, Idx, min(x, x) + max(y, y));
+	OutputDataFloat(0, 10, Idx, mad(x, 1.0, 0.0) + mad(0.0, y, x));      // 2x
+	OutputDataFloat(0, 11, Idx, lerp(x, y, 0.0) + lerp(x, y, 1.0));      // x + y
+	OutputDataFloat(0, 12, Idx, p ? x : x);                               // select(c, x, x)
+	OutputDataFloat(0, 13, Idx, true ? x : y);
+	OutputDataFloat(0, 14, Idx, abs(abs(x)) - abs(-x));                  // 0
+	OutputDataFloat(0, 15, Idx, saturate(saturate(y)));
+	OutputDataFloat(0, 16, Idx, x / 1.0 + y / 2.0);                      // x + 0.5y
+	OutputDataFloat(0, 17, Idx, rcp(rcp(x)));                            // guarded at 0
+
+	// The same identities, but the identity element comes from the cbuffer (not foldable at compile time).
+	OutputDataFloat(0, 18, Idx, x * One + Zero);
+	OutputDataFloat(0, 19, Idx, x * Zero);
+	OutputDataFloat(0, 20, Idx, lerp(x, y, Zero) + lerp(x, y, One));
+	OutputDataFloat(0, 21, Idx, x * Two * Half);
+	OutputDataFloat(0, 22, Idx, (x + Two) - Two);
+	OutputDataFloat(0, 23, Idx, mad(x, One, Zero) * K);
+	OutputDataFloat(0, 24, Idx, y / (One + One));
+	OutputDataFloat(0, 25, Idx, pow(abs(x), One) + pow(abs(y), Two));
+
+	// Literal and cbuffer mixed so that partial folding is possible.
+	OutputDataFloat(0, 26, Idx, (One * 4.0 + 2.0) * x - 6.0 * x);        // 0 * x (not foldable away)
+	OutputDataFloat(0, 27, Idx, x * 2.0 * 3.0 * 0.5);                    // 3x
+	OutputDataFloat(0, 28, Idx, (x + 1.0) + (2.0 + y) + 3.0);
+
+	// Values that fold to (or near) zero feeding the guarded ops.
+	OutputDataFloat(0, 29, Idx, 1.0 / (x * Zero));                     // runtime guard on both paths (1.0 / (x - x): see repro_math_2)
+	OutputDataFloat(0, 30, Idx, sqrt(0.0) + rsqrt(Zero) * 0.0 + y);
+	OutputDataFloat(0, 31, Idx, rcp(Zero * x));
+	OutputDataFloat(0, 32, Idx, y / (1e-9 * One));
+
+	// Integer identities.
+	OutputDataInt(0, 0, Idx, i * 1 + 0);
+	OutputDataInt(0, 1, Idx, i * 0 + (i - i));
+	OutputDataInt(0, 2, Idx, (i & -1) | 0);
+	OutputDataInt(0, 3, Idx, (i ^ i) + (i | i) - (i & i));             // 0
+	OutputDataInt(0, 4, Idx, i * IOne + IZero);
+	OutputDataInt(0, 5, Idx, (i << 0) >> 0);
+	OutputDataInt(0, 6, Idx, min(i, i) + max(i, 5 * 2 - 3));
+	OutputDataInt(0, 7, Idx, (3 + 4) * 2 - i / 1);
+
+	// Bool identities (outputs placed after the int outputs: bools share the int register file).
+	OutputDataBool(0, 8, Idx, p || false);
+	OutputDataBool(0, 9, Idx, p && true);
+	OutputDataBool(0, 10, Idx, p && !p);                                 // false
+	OutputDataBool(0, 11, Idx, p || !p);                                 // true
+	OutputDataBool(0, 12, Idx, !(!p));
+	OutputDataBool(0, 13, Idx, (1.0 < 2.0) && p);
+	OutputDataInt(0, 14, Idx, p ? 1 : 0);                                 // b2i pattern
+	OutputDataFloat(0, 33, Idx, p ? 1.0 : 0.0);
+}

@@ -1,0 +1,89 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 01: Transcendentals and identities
+// Trig, inverse trig, exp/log families, pow, sqrt/rsqrt/rcp and their algebraic identities, plus
+// inputs pushed toward the 1e-8 div/rcp/rsq/sqrt guards. DXC lowers these through GLSL.std.450 ext
+// instructions (and may rewrite e.g. pow into exp2/log2), so this checks the IR lowering and folds.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer TransParams
+{
+	float Freq;
+	float Bias;
+}
+
+static const float PI = 3.14159265;
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = InputDataFloat(0, 2);
+
+	// Keep arguments in sane ranges so both paths stay finite.
+	float t = clamp(a, -10.0, 10.0);
+	float u = clamp(b, -0.999, 0.999);
+	float p = abs(c) + 0.5;
+
+	// Trig and the Pythagorean identity.
+	float s = sin(t * Freq);
+	float co = cos(t * Freq);
+	OutputDataFloat(0, 0, Idx, s);
+	OutputDataFloat(0, 1, Idx, co);
+	OutputDataFloat(0, 2, Idx, s * s + co * co);
+	OutputDataFloat(0, 3, Idx, tan(clamp(t, -1.4, 1.4)));
+
+	// Inverse trig.
+	OutputDataFloat(0, 4, Idx, asin(u));
+	OutputDataFloat(0, 5, Idx, acos(u));
+	OutputDataFloat(0, 6, Idx, asin(u) + acos(u) - PI * 0.5);
+	OutputDataFloat(0, 7, Idx, atan(t));
+	OutputDataFloat(0, 8, Idx, atan2(t, p));
+	OutputDataFloat(0, 9, Idx, atan2(-p, t));
+
+	// Exponentials and logs.
+	float e = exp(t);
+	OutputDataFloat(0, 10, Idx, e);
+	OutputDataFloat(0, 11, Idx, exp2(t));
+	OutputDataFloat(0, 12, Idx, log(p));
+	OutputDataFloat(0, 13, Idx, log2(p));
+	OutputDataFloat(0, 14, Idx, log(exp(clamp(t, -5.0, 5.0))));
+	OutputDataFloat(0, 15, Idx, exp2(log2(p)) - p);
+	OutputDataFloat(0, 16, Idx, pow(p, 2.5));
+	OutputDataFloat(0, 17, Idx, pow(p, u));
+	OutputDataFloat(0, 18, Idx, pow(2.0, clamp(t, -8.0, 8.0)));
+	OutputDataFloat(0, 19, Idx, log10(p * 100.0));
+
+	// Roots and reciprocals.
+	OutputDataFloat(0, 20, Idx, sqrt(p));
+	OutputDataFloat(0, 21, Idx, rsqrt(p));
+	OutputDataFloat(0, 22, Idx, rcp(p));
+	OutputDataFloat(0, 23, Idx, sqrt(p) * rsqrt(p));
+	OutputDataFloat(0, 24, Idx, 1.0 / p);
+
+	// Near the guards: tiny positive values scaled from the input. sqrt/rsq/rcp/div of the same
+	// value; both compilers must apply the same guard.
+	float tiny = abs(u) * 1e-7;
+	OutputDataFloat(0, 25, Idx, sqrt(tiny));
+	OutputDataFloat(0, 26, Idx, rsqrt(tiny + 1e-6));
+	OutputDataFloat(0, 27, Idx, rcp(tiny + 1e-6));
+	OutputDataFloat(0, 28, Idx, b / (abs(c) + 1e-6));
+
+	// Hyperbolics composed from exp (tanh/sinh/cosh are not VM ops on either path).
+	float th = clamp(t, -4.0, 4.0);
+	float sh = (exp(th) - exp(-th)) * 0.5;
+	float ch = (exp(th) + exp(-th)) * 0.5;
+	OutputDataFloat(0, 29, Idx, sh);
+	OutputDataFloat(0, 30, Idx, ch * ch - sh * sh);
+	OutputDataFloat(0, 31, Idx, (exp(2.0 * th) - 1.0) / (exp(2.0 * th) + 1.0));
+	OutputDataFloat(0, 32, Idx, sh + ch - exp(th) + Bias);
+
+	// Degrees/radians and sincos.
+	float sn, cs;
+	sincos(radians(t * 36.0), sn, cs);
+	OutputDataFloat(0, 33, Idx, sn + cs);
+	OutputDataFloat(0, 34, Idx, degrees(atan2(sn, cs)));
+}

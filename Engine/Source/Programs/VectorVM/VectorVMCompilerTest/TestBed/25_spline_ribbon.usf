@@ -1,0 +1,169 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 25: Catmull-Rom spline ribbon with Frenet frames and curvature
+// One instance per ribbon sample: the curve parameter comes from ExecIndex, the segment's 4 control points are picked
+// from 6 cbuffer points with select ladders (no dynamic indexing), then centripetal Catmull-Rom position, first and
+// second derivatives, Frenet/parallel-ish frame with a fallback up vector, curvature, torsion-free twist and ribbon
+// edge vertices. Exercises float->int segment math, vector select chains and cross/normalize sequences.
+// VVMTEST: -exec=256 -execparams=P0=0;0;0,P1=100;20;10,P2=180;120;40,P3=160;260;90,P4=60;330;140,P5=-40;300;200,NumSamples=256,RibbonWidth=12,TwistRate=0.8,Tension=0.5,UpVector=0;0;1,WobbleAmplitude=3,Time=1.25
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer SplineParams
+{
+	float3 P0;
+	float3 P1;
+	float3 P2;
+	float3 P3;
+	float3 P4;
+	float3 P5;
+	int    NumSamples;
+	float  RibbonWidth;
+	float  TwistRate;
+	float  Tension;
+	float3 UpVector;
+	float  WobbleAmplitude;
+	float  Time;
+}
+
+// Control point i of the open curve, with the ends extrapolated (i = -1 and i = 6).
+float3 ControlPoint(int i)
+{
+	float3 P = 2.0 * P0 - P1;
+	P = i == 0 ? P0 : P;
+	P = i == 1 ? P1 : P;
+	P = i == 2 ? P2 : P;
+	P = i == 3 ? P3 : P;
+	P = i == 4 ? P4 : P;
+	P = i == 5 ? P5 : P;
+	P = i >= 6 ? 2.0 * P5 - P4 : P;
+	return P;
+}
+
+// Cardinal (Catmull-Rom when Tension = 0.5) basis and its first and second derivatives, evaluated at local t.
+void EvalSegment(float3 A, float3 B, float3 C, float3 D, float t, out float3 Pos, out float3 Vel, out float3 Acc)
+{
+	const float3 M1 = Tension * (C - A);
+	const float3 M2 = Tension * (D - B);
+	const float t2 = t * t;
+	const float t3 = t2 * t;
+
+	const float H00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+	const float H10 = t3 - 2.0 * t2 + t;
+	const float H01 = -2.0 * t3 + 3.0 * t2;
+	const float H11 = t3 - t2;
+	Pos = H00 * B + H10 * M1 + H01 * C + H11 * M2;
+
+	const float D00 = 6.0 * t2 - 6.0 * t;
+	const float D10 = 3.0 * t2 - 4.0 * t + 1.0;
+	const float D01 = -6.0 * t2 + 6.0 * t;
+	const float D11 = 3.0 * t2 - 2.0 * t;
+	Vel = D00 * B + D10 * M1 + D01 * C + D11 * M2;
+
+	const float S00 = 12.0 * t - 6.0;
+	const float S10 = 6.0 * t - 4.0;
+	const float S01 = -12.0 * t + 6.0;
+	const float S11 = 6.0 * t - 2.0;
+	Acc = S00 * B + S10 * M1 + S01 * C + S11 * M2;
+}
+
+// Rodrigues rotation of V about unit axis K.
+float3 RotateAxis(float3 V, float3 K, float Angle)
+{
+	const float s = sin(Angle);
+	const float c = cos(Angle);
+	return V * c + cross(K, V) * s + K * dot(K, V) * (1.0 - c);
+}
+
+void SimulateMain()
+{
+	const int Index = ExecIndex();
+	const int Count = max(NumSamples, 2);
+	const float U = saturate((float)Index / (float)(Count - 1));
+
+	// 5 segments between P0..P5.
+	const float SegF = U * 5.0;
+	const int Seg = min((int)SegF, 4);
+	const float t = SegF - (float)Seg;
+
+	const float3 A = ControlPoint(Seg - 1);
+	const float3 B = ControlPoint(Seg);
+	const float3 C = ControlPoint(Seg + 1);
+	const float3 D = ControlPoint(Seg + 2);
+
+	float3 Pos;
+	float3 Vel;
+	float3 Acc;
+	EvalSegment(A, B, C, D, t, Pos, Vel, Acc);
+
+	// Frame: tangent, then normal from the acceleration, falling back to the up vector on straight parts.
+	const float Speed = length(Vel);
+	const float3 Tangent = Speed > 1e-5 ? Vel / Speed : float3(1.0, 0.0, 0.0);
+	const float3 VxA = cross(Vel, Acc);
+	const float VxALen = length(VxA);
+	const float Curvature = VxALen / max(Speed * Speed * Speed, 1e-6);
+	const bool bStraight = VxALen < 1e-3 * Speed * Speed;
+	const float3 FrenetBinormal = VxA / max(VxALen, 1e-6);
+	const float3 Up = normalize(UpVector);
+	const float3 UpSide = cross(Tangent, Up);
+	const float UpSideLen = length(UpSide);
+	const float3 FallbackBinormal = UpSideLen > 1e-4 ? UpSide / UpSideLen : float3(0.0, 1.0, 0.0);
+	// Keep the binormal on the same side as the up-derived one to avoid frame flips at inflections.
+	float3 Binormal = bStraight ? FallbackBinormal : FrenetBinormal;
+	Binormal = dot(Binormal, FallbackBinormal) < 0.0 ? -Binormal : Binormal;
+	const float3 Normal = cross(Binormal, Tangent);
+
+	// Twist the ribbon about the tangent and add a travelling wobble along the normal.
+	const float Twist = TwistRate * U * 6.28318531;
+	const float3 Side = RotateAxis(Binormal, Tangent, Twist);
+	const float Wobble = WobbleAmplitude * sin(U * 25.0 - Time * 4.0);
+	const float3 Center = Pos + Normal * Wobble;
+	const float HalfWidth = 0.5 * RibbonWidth * (1.0 - 0.6 * U) * (1.0 + 0.25 * saturate(Curvature * 50.0));
+	const float3 EdgeL = Center - Side * HalfWidth;
+	const float3 EdgeR = Center + Side * HalfWidth;
+
+	// Approximate arc length from the start: sum of segment chords plus the partial chord.
+	const float Chord01 = length(P1 - P0);
+	const float Chord12 = length(P2 - P1);
+	const float Chord23 = length(P3 - P2);
+	const float Chord34 = length(P4 - P3);
+	float Arc = 0.0;
+	Arc += Seg > 0 ? Chord01 : 0.0;
+	Arc += Seg > 1 ? Chord12 : 0.0;
+	Arc += Seg > 2 ? Chord23 : 0.0;
+	Arc += Seg > 3 ? Chord34 : 0.0;
+	Arc += length(Pos - B);
+
+	// Texture coordinate and a colour that heats up with curvature.
+	const float TexV = Arc / max(RibbonWidth, 1e-3);
+	const float Heat = saturate(Curvature * 40.0);
+	const float3 Colour = lerp(float3(0.2, 0.5, 1.0), float3(1.0, 0.3, 0.1), Heat * Heat * (3.0 - 2.0 * Heat));
+
+	// The data set input optionally hides samples (a "cut" mask); keep the endpoints always.
+	const float Mask = InputDataFloat(0, 0);
+	const bool bKeep = Mask > -2.0 || Index == 0 || Index == Count - 1;
+
+	const int Idx = AcquireIndex(0, bKeep);
+	OutputDataFloat(0, 0, Idx, Center.x);
+	OutputDataFloat(0, 1, Idx, Center.y);
+	OutputDataFloat(0, 2, Idx, Center.z);
+	OutputDataFloat(0, 3, Idx, Tangent.x);
+	OutputDataFloat(0, 4, Idx, Tangent.y);
+	OutputDataFloat(0, 5, Idx, Tangent.z);
+	OutputDataFloat(0, 6, Idx, Normal.x);
+	OutputDataFloat(0, 7, Idx, Normal.y);
+	OutputDataFloat(0, 8, Idx, Normal.z);
+	OutputDataFloat(0, 9, Idx, EdgeL.x);
+	OutputDataFloat(0, 10, Idx, EdgeL.y);
+	OutputDataFloat(0, 11, Idx, EdgeL.z);
+	OutputDataFloat(0, 12, Idx, EdgeR.x);
+	OutputDataFloat(0, 13, Idx, EdgeR.y);
+	OutputDataFloat(0, 14, Idx, EdgeR.z);
+	OutputDataFloat(0, 15, Idx, Curvature);
+	OutputDataFloat(0, 16, Idx, TexV);
+	OutputDataFloat(0, 17, Idx, Colour.r);
+	OutputDataFloat(0, 18, Idx, Colour.g);
+	OutputDataFloat(0, 19, Idx, Colour.b);
+	OutputDataInt(0, 0, Idx, Seg);
+	OutputDataInt(0, 1, Idx, bStraight ? 1 : 0);
+}

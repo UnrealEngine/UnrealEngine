@@ -1,0 +1,159 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 26: Colour grading pipeline
+// Per-instance colour: sRGB decode (piecewise pow), RGB<->HSV round trip with hue shift and saturation, white balance
+// and a 3x3 colour matrix from cbuffer rows, lift/gamma/gain, exposure, Reinhard and ACES-fit tone mapping, sRGB
+// encode, luminance flags. Exercises pow/log2/exp2 lowering, piecewise selects on every channel, min/max ladders
+// (HSV) and IntMod-free hue sectors computed with floor.
+// VVMTEST: -exec=256 -execparams=Exposure=0.6,WhiteBalance=1.05;1.0;0.92,MatRow0=1.1;-0.05;-0.05,MatRow1=-0.03;1.06;-0.03,MatRow2=-0.02;-0.08;1.1,Lift=0.02;0.01;0.03,Gamma=1.1;1.0;0.95,Gain=1.05;1.0;0.98,HueShift=0.03,Saturation=1.2,ToneMapBlend=0.7,HighlightThreshold=0.8,ShadowThreshold=0.05
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer GradingParams
+{
+	float  Exposure;
+	float3 WhiteBalance;
+	float3 MatRow0;
+	float3 MatRow1;
+	float3 MatRow2;
+	float3 Lift;
+	float3 Gamma;
+	float3 Gain;
+	float  HueShift;
+	float  Saturation;
+	float  ToneMapBlend;
+	float  HighlightThreshold;
+	float  ShadowThreshold;
+}
+
+float SRGBToLinear1(float c)
+{
+	return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+float LinearToSRGB1(float c)
+{
+	return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+float3 SRGBToLinear(float3 c)
+{
+	return float3(SRGBToLinear1(c.r), SRGBToLinear1(c.g), SRGBToLinear1(c.b));
+}
+
+float3 LinearToSRGB(float3 c)
+{
+	return float3(LinearToSRGB1(c.r), LinearToSRGB1(c.g), LinearToSRGB1(c.b));
+}
+
+float3 RGBToHSV(float3 c)
+{
+	const float MaxC = max(c.r, max(c.g, c.b));
+	const float MinC = min(c.r, min(c.g, c.b));
+	const float Delta = MaxC - MinC;
+	const float SafeDelta = max(Delta, 1e-6);
+	float H = (c.g - c.b) / SafeDelta;
+	H = MaxC == c.g ? 2.0 + (c.b - c.r) / SafeDelta : H;
+	H = MaxC == c.b && MaxC != c.g ? 4.0 + (c.r - c.g) / SafeDelta : H;
+	H = Delta <= 1e-6 ? 0.0 : H;
+	H = H / 6.0;
+	H = H < 0.0 ? H + 1.0 : H;
+	const float S = MaxC > 1e-6 ? Delta / MaxC : 0.0;
+	return float3(H, S, MaxC);
+}
+
+float3 HSVToRGB(float3 hsv)
+{
+	const float H6 = (hsv.x - floor(hsv.x)) * 6.0;
+	const float Sector = floor(H6);
+	const float F = H6 - Sector;
+	const float V = hsv.z;
+	const float P = V * (1.0 - hsv.y);
+	const float Q = V * (1.0 - hsv.y * F);
+	const float T = V * (1.0 - hsv.y * (1.0 - F));
+	float3 Rgb = float3(V, P, Q);
+	Rgb = Sector == 0.0 ? float3(V, T, P) : Rgb;
+	Rgb = Sector == 1.0 ? float3(Q, V, P) : Rgb;
+	Rgb = Sector == 2.0 ? float3(P, V, T) : Rgb;
+	Rgb = Sector == 3.0 ? float3(P, Q, V) : Rgb;
+	Rgb = Sector == 4.0 ? float3(T, P, V) : Rgb;
+	return Rgb;
+}
+
+float Luminance(float3 c)
+{
+	return dot(c, float3(0.2126, 0.7152, 0.0722));
+}
+
+// Narkowicz's ACES filmic fit.
+float3 ACESFilm(float3 x)
+{
+	return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
+}
+
+// Extended Reinhard on luminance, preserving chroma.
+float3 ReinhardLum(float3 c, float WhitePoint)
+{
+	const float L = Luminance(c);
+	const float Ld = L * (1.0 + L / (WhitePoint * WhitePoint)) / (1.0 + L);
+	return c * (Ld / max(L, 1e-6));
+}
+
+void SimulateMain()
+{
+	// Generated inputs cover a wide range; fold them into a display-referred colour in [0, 1] plus an HDR intensity.
+	const float3 InSRGB = frac(abs(float3(InputDataFloat(0, 0), InputDataFloat(0, 1), InputDataFloat(0, 2))) * 0.37);
+	const float Intensity = 1.0 + 4.0 * frac(abs(InputDataFloat(0, 3)) * 0.13);
+
+	// Decode and expose.
+	float3 C = SRGBToLinear(InSRGB) * Intensity * exp2(Exposure);
+
+	// White balance and colour matrix (rows applied as dot products).
+	C *= WhiteBalance;
+	C = float3(dot(MatRow0, C), dot(MatRow1, C), dot(MatRow2, C));
+	C = max(C, 0.0);
+
+	// Hue shift and saturation in HSV (value kept unbounded for HDR).
+	float3 HSV = RGBToHSV(C);
+	HSV.x = HSV.x + HueShift;
+	HSV.y = saturate(HSV.y * Saturation);
+	C = HSVToRGB(HSV);
+
+	// Lift / gamma / gain (ASC CDL style), on a normalized-by-max version so HDR values survive.
+	const float Peak = max(max(C.r, max(C.g, C.b)), 1.0);
+	float3 N = C / Peak;
+	N = Gain * (N + Lift * (1.0 - N));
+	N = pow(max(N, 0.0), 1.0 / max(Gamma, 0.01));
+	C = N * Peak;
+
+	// Tone map: blend Reinhard and ACES.
+	const float3 Reinhard = ReinhardLum(C, 4.0);
+	const float3 Aces = ACESFilm(C);
+	const float3 Mapped = saturate(lerp(Reinhard, Aces, ToneMapBlend));
+	const float3 OutSRGB = LinearToSRGB(Mapped);
+
+	const float LumIn = Luminance(SRGBToLinear(InSRGB));
+	const float LumOut = Luminance(Mapped);
+	const bool bHighlight = LumOut > HighlightThreshold;
+	const bool bShadow = LumOut < ShadowThreshold;
+	const int Zone = (int)floor(saturate(LumOut) * 9.999);
+	const float LogContrast = log2((LumOut + 1e-3) / (LumIn + 1e-3));
+	const float3 OutHSV = RGBToHSV(Mapped);
+
+	const int Idx = AcquireIndex(0, true);
+	OutputDataFloat(0, 0, Idx, OutSRGB.r);
+	OutputDataFloat(0, 1, Idx, OutSRGB.g);
+	OutputDataFloat(0, 2, Idx, OutSRGB.b);
+	OutputDataFloat(0, 3, Idx, Mapped.r);
+	OutputDataFloat(0, 4, Idx, Mapped.g);
+	OutputDataFloat(0, 5, Idx, Mapped.b);
+	OutputDataFloat(0, 6, Idx, C.r);
+	OutputDataFloat(0, 7, Idx, C.g);
+	OutputDataFloat(0, 8, Idx, C.b);
+	OutputDataFloat(0, 9, Idx, LumOut);
+	OutputDataFloat(0, 10, Idx, LogContrast);
+	OutputDataFloat(0, 11, Idx, OutHSV.x);
+	OutputDataFloat(0, 12, Idx, OutHSV.y);
+	OutputDataInt(0, 0, Idx, Zone);
+	OutputDataInt(0, 1, Idx, (bHighlight ? 1 : 0) | (bShadow ? 2 : 0));
+}

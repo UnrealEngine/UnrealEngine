@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (stress theme) 5: HLSLcc (reference path) emits an unrolled loop body only once when it contains Modulo().
+// A 4-iteration [unroll] loop calling the VM op Modulo (fmod) compiles on HLSLcc to a single iteration (6 ops: one
+// mad + one fmod, with the loop counter read from a constant) with no warning; DXC correctly emits 4 mad + fmod pairs.
+// Found in test bed 30, where a per-lane loop whose body used Modulo kept HLSLcc's op count flat at ~450 for 1, 2 or
+// 6 lanes. This is an HLSLcc bug, not a VVM_DXC bug (HLSLcc is wrong).
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: MISMATCH HLSLcc unrolls a loop containing Modulo() only once (reference compiler bug)
+#include "/Engine/Public/VectorVM.ush"
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	const float A = InputDataFloat(0, 0);
+	float Sum = A;
+	[unroll]
+	for (int i = 0; i < 4; ++i)
+	{
+		Sum = Modulo(Sum * 1.7 + (float)i, 3.0);
+	}
+	OutputDataFloat(0, 0, Idx, Sum);
+}

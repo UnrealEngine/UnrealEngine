@@ -1,0 +1,148 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 06: Numerical algorithms
+// Unrolled Newton iterations (sqrt, reciprocal, cube root), a minimax-style polynomial sin approximation
+// with range reduction, Horner evaluation, a 16.16 fixed-point integer format (multiply via 8-bit splits so
+// it never overflows), and RGB<->HSV / sRGB-style color conversions. Long dependent chains of mul/add are
+// prime targets for the DXC path's mad fusion and fast-math reassociation, so the inputs are kept bounded.
+// Currently FAILS on DXC: DXC CSEs repeated calls into an "output x, then use x in a mul" shape that loses
+// the output in the VM (both compilers; see repro_math_3.usf): outs 2/4 garbage ("nondeterministic"), out 6 unwritten.
+// VVMTEST: -exec=256 -exectol=1e-3
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+cbuffer AlgoParams
+{
+	float Gamma;
+	float3 Tint;
+}
+
+float NewtonSqrt(float a)
+{
+	// x_{n+1} = 0.5 * (x_n + a / x_n), seeded from a crude linear guess; a in [1, 100].
+	float x = 0.5 * a + 0.5;
+	[unroll] for (int it = 0; it < 6; ++it)
+	{
+		x = 0.5 * (x + a / x);
+	}
+	return x;
+}
+
+float NewtonRcp(float d)
+{
+	// x_{n+1} = x_n * (2 - d * x_n); d in [0.5, 1], seed 48/17 - 32/17 d.
+	float x = 2.82352941 - 1.88235294 * d;
+	[unroll] for (int it = 0; it < 4; ++it)
+	{
+		x = x * (2.0 - d * x);
+	}
+	return x;
+}
+
+float NewtonCbrt(float a)
+{
+	// x_{n+1} = (2 x + a / x^2) / 3; a in [1, 64].
+	float x = 1.0 + a * 0.1;
+	[unroll] for (int it = 0; it < 8; ++it)
+	{
+		x = (2.0 * x + a / (x * x)) * (1.0 / 3.0);
+	}
+	return x;
+}
+
+float PolySin(float x)
+{
+	// Range-reduce to [-pi, pi], fold to [-pi/2, pi/2], then odd Taylor/minimax polynomial in Horner form.
+	const float TwoPi = 6.28318531;
+	const float Pi = 3.14159265;
+	float r = x - TwoPi * floor((x + Pi) / TwoPi);
+	r = r > 1.57079633 ? Pi - r : r;
+	r = r < -1.57079633 ? -Pi - r : r;
+	float r2 = r * r;
+	return r * (1.0 + r2 * (-0.16666667 + r2 * (0.0083333310 + r2 * (-0.00019840874 + r2 * 2.7525562e-6))));
+}
+
+// 16.16 fixed point helpers (signed, small magnitudes).
+int ToFixed(float f)
+{
+	return (int)round(f * 65536.0);
+}
+
+float FromFixed(int q)
+{
+	return (float)q * (1.0 / 65536.0);
+}
+
+int FixedMul(int a, int b)
+{
+	// (a * b) >> 16 without 64-bit: split b into high and low 8-bit parts. |a| < 2^23, |b| < 2^20.
+	int bh = b / 256;
+	int bl = b - bh * 256;
+	return (a * bh) / 256 + (a * bl) / 65536;
+}
+
+float3 HsvToRgb(float3 hsv)
+{
+	float3 k = float3(1.0, 2.0 / 3.0, 1.0 / 3.0);
+	float3 p = abs(frac(hsv.xxx + k) * 6.0 - 3.0);
+	return hsv.z * lerp(float3(1.0, 1.0, 1.0), saturate(p - 1.0), hsv.y);
+}
+
+float3 RgbToHsv(float3 c)
+{
+	float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+	float4 p = c.g < c.b ? float4(c.bg, K.wz) : float4(c.gb, K.xy);
+	float4 q = c.r < p.x ? float4(p.xyw, c.r) : float4(c.r, p.yzx);
+	float d = q.x - min(q.w, q.y);
+	float e = 1.0e-6;
+	return float3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	float a = InputDataFloat(0, 0);
+	float b = InputDataFloat(0, 1);
+	float c = InputDataFloat(0, 2);
+
+	// Newton iterations on bounded arguments.
+	float sa = clamp(abs(a), 1.0, 100.0);
+	float rs = NewtonSqrt(sa);
+	OutputDataFloat(0, 0, Idx, rs);
+	OutputDataFloat(0, 1, Idx, rs - sqrt(sa));
+	float d = 0.5 + 0.5 * saturate(abs(b) * 0.1);
+	OutputDataFloat(0, 2, Idx, NewtonRcp(d));
+	OutputDataFloat(0, 3, Idx, NewtonRcp(d) * d);
+	float ca = clamp(abs(c), 1.0, 64.0);
+	OutputDataFloat(0, 4, Idx, NewtonCbrt(ca));
+	OutputDataFloat(0, 5, Idx, NewtonCbrt(ca) - pow(ca, 1.0 / 3.0));
+
+	// Polynomial sine vs the VM sin.
+	float x = clamp(a, -20.0, 20.0);
+	OutputDataFloat(0, 6, Idx, PolySin(x));
+	OutputDataFloat(0, 7, Idx, PolySin(x) - sin(x));
+
+	// Fixed point round trip and arithmetic.
+	float fa = clamp(a, -100.0, 100.0);
+	float fb = clamp(b, -8.0, 8.0);
+	int qa = ToFixed(fa);
+	int qb = ToFixed(fb);
+	OutputDataInt(0, 0, Idx, qa);
+	OutputDataInt(0, 1, Idx, qa + qb);
+	OutputDataInt(0, 2, Idx, FixedMul(qa, qb));
+	OutputDataFloat(0, 8, Idx, FromFixed(FixedMul(qa, qb)));
+	OutputDataFloat(0, 9, Idx, FromFixed(qa) - fa);
+
+	// Color conversions.
+	float3 hsv = float3(frac(a * 0.37), saturate(abs(b) * 0.25), saturate(abs(c) * 0.1));
+	float3 rgb = HsvToRgb(hsv) * Tint;
+	OutputDataFloat(0, 10, Idx, rgb.r);
+	OutputDataFloat(0, 11, Idx, rgb.g);
+	OutputDataFloat(0, 12, Idx, rgb.b);
+	float3 back = RgbToHsv(HsvToRgb(hsv));
+	OutputDataFloat(0, 13, Idx, back.x);
+	OutputDataFloat(0, 14, Idx, back.y);
+	OutputDataFloat(0, 15, Idx, back.z);
+	float3 lin = pow(saturate(rgb), abs(Gamma) + 1.0);
+	OutputDataFloat(0, 16, Idx, dot(lin, float3(0.2126, 0.7152, 0.0722)));  // luminance
+}

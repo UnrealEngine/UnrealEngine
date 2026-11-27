@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Repro (stress theme) 1: output written from a mad whose addend is literal 0, then reused by add(1, x), is never stored.
+// DXC emits R3 = mad(L[0.5], R5, L[0]); OutputDataFloat(0, 0, R0, R3); R5 = add(L[1], R3); ... The bytecode is correct
+// (an offline evaluation of the asm gives the right value), but after the runtime OptimizeVectorVMScript/exec, output
+// register 0 is never written (harness reports DXC=<unwritten> for every instance). Changing the 0.0 start value to
+// 0.3, dropping the second output, or using Y*D instead of (1+Y)*D all make it pass, so it looks like a VM optimizer
+// op-merge problem (mad + add with a zero/one literal) that only DXC's output pattern triggers; DXC could also fold the
+// mad(a, b, 0) to mul. Found while building test bed 28 (fBm Sum starts at 0.0, then 1.0 + Sum).
+// Regression test, now passing: VectorVMOptimizer step 13 no longer merges an op into its consumer when an
+// output instruction between them still reads its result, and the exec harness fails outputs left unwritten.
+// VVMTEST: -exec=16
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+void SimulateMain()
+{
+	const int OutIdx = AcquireIndex(0, true);
+	const float A = InputDataFloat(0, 0);
+	const float B = InputDataFloat(0, 1);
+	const float C = InputDataFloat(0, 2);
+	const float D = InputDataFloat(0, 3);
+	float Y = 0.0;
+	Y += 0.5 * lerp(A, B, C);
+	OutputDataFloat(0, 0, OutIdx, Y);
+	OutputDataFloat(0, 1, OutIdx, (1.0 + Y) * D);
+}

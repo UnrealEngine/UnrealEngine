@@ -1,0 +1,445 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed 30: Kitchen sink
+// Mixes everything in one large script: two cbuffers (74 dwords of float/int/bool/vector/matrix parameters), structs
+// built and passed through helper functions, nested branches, switches, integer hashing and bit math next to float
+// transcendentals, float4x4 transforms, pure and impure external functions, nested stat scopes and three data sets with
+// float/int/bool outputs. The per-lane block is unrolled NUM_LANES=16 times (~4,200 DXC / ~5,200 HLSLcc ops).
+// HLSLcc rejects switch and nested if/else here, so under #if !COMPILER_DXC those use equivalent sibling-if forms:
+// the exec compare checks DXC's switch / nested-branch lowering against HLSLcc's flat version.
+// VVMTEST: -exec=256
+// VVMTEST-EXPECT: PASS
+// VVMTEST-STRESS: yes
+#include "/Engine/Public/VectorVM.ush"
+
+#ifndef NUM_LANES
+#define NUM_LANES 16
+#endif
+
+cbuffer SinkParams
+{
+	float4x4 LocalToWorld;
+	float4x4 WorldToView;
+	float4   Tint;
+	float3   Origin;
+	float    Scale;
+	float3   Axis;
+	float    Angle;
+	float4   Weights;
+	float2   Range;
+	int      Mode;
+	int      Seed;
+	int      Flags;
+	int      LaneCount;
+	bool     bInvert;
+	bool     bClampOutput;
+}
+
+cbuffer SinkCurves
+{
+	float4 CurveA;
+	float4 CurveB;
+	float4 CurveC;
+	float  Exponent;
+	float  Bias;
+	float  Threshold;
+	float  Softness;
+	int    Shift;
+	int    Mask;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// External functions (bound at run time; the exec harness replaces them with constant stubs). Like Niagara data
+// interface functions, the first parameter is the data interface instance index and must be a literal, and input
+// parameters are named In_*: the DXC path classifies pointer-passed parameters by that prefix (repro_stress_4).
+
+VVM_EXTERN_BEGIN void SampleCurveDI(int In_InstanceData, float In_X, out float Out_Value) VVM_EXTERN_END({ Out_Value = In_X; })
+VVM_EXTERN_BEGIN void SampleFieldDI(int In_InstanceData, float In_X, float In_Y, float In_Z, out float Out_Density, out int Out_Material, out bool Out_Valid) VVM_EXTERN_END({ Out_Density = 0.0; Out_Material = 0; Out_Valid = false; })
+VVM_EXTERN_BEGIN void GetTransformDI(int In_InstanceData, int In_Index, out float Out_X, out float Out_Y, out float Out_Z) VVM_EXTERN_END({ Out_X = 0.0; Out_Y = 0.0; Out_Z = 0.0; })
+VVM_EXTERN_BEGIN void EmitEvent_UEImpureCall(int In_InstanceData, int In_Kind, float In_Value, out bool Out_Ok) VVM_EXTERN_END({ Out_Ok = true; })
+
+// ---------------------------------------------------------------------------------------------------------------
+// Structs and helpers.
+
+struct FFrame
+{
+	float3 Pos;
+	float3 Dir;
+	float  Weight;
+	int    Id;
+};
+
+struct FShade
+{
+	float4 Color;
+	float  Alpha;
+	int    Bucket;
+	bool   bLit;
+};
+
+int HashInt(int x)
+{
+	x = (x ^ 61) ^ ((x & 0x7fffffff) >> 16);
+	x = x * 9;
+	x = x ^ ((x & 0x7fffffff) >> 4);
+	x = x * 0x27d4eb2d;
+	x = x ^ ((x & 0x7fffffff) >> 15);
+	return x & 0x7fffffff;
+}
+
+int IntMod(int a, int b)
+{
+	return a - (a / b) * b;
+}
+
+float Rand01(int h)
+{
+	return (float)(h & 0xffff) * (1.0 / 65535.0);
+}
+
+float3 RotateAxisAngle(float3 V, float3 K, float A)
+{
+	// Rodrigues rotation.
+	const float C = cos(A);
+	const float S = sin(A);
+	return V * C + cross(K, V) * S + K * dot(K, V) * (1.0 - C);
+}
+
+FFrame MakeFrame(float3 P, float3 D, int Id, float Lane)
+{
+	FFrame F;
+	F.Pos = P + Origin * (0.1 * Lane);
+	F.Dir = normalize(D + float3(0.0, 0.0, 1e-3));
+	F.Weight = 0.5 + 0.5 * sin(Lane * 0.7 + P.x);
+	F.Id = Id * 31 + (int)Lane;
+	return F;
+}
+
+FFrame TransformFrame(FFrame F, float4x4 M)
+{
+	FFrame R = F;
+	// The matrix is scaled through the result (matrix * scalar is a known HLSLcc miscompile).
+	const float4 P = mul(float4(F.Pos, 1.0), M) * 0.25;
+	R.Pos = P.xyz / max(abs(P.w), 0.25);
+	R.Dir = normalize(mul(F.Dir, (float3x3)M) + float3(1e-3, 0.0, 0.0));
+	return R;
+}
+
+float CurveEval(float4 K, float T)
+{
+	// Cubic polynomial with Horner evaluation.
+	return ((K.w * T + K.z) * T + K.y) * T + K.x;
+}
+
+// HLSLcc rejects every switch ("conditional assignment in instruction stream"), so the HLSLcc build uses an equivalent
+// if chain and the DXC build a real switch: the exec compare then checks DXC's OpSwitch lowering against HLSLcc's ifs.
+float ShapeSwitch(int Shape, float X)
+{
+#if COMPILER_DXC
+	switch (Shape)
+	{
+	case 0:
+		return X;
+	case 1:
+		return X * X;
+	case 2:
+		return abs(X);
+	case 3:
+		return sin(X);
+	case 4:
+		return 1.0 - X;
+	default:
+		return 0.5;
+	}
+#else
+	float R = 0.5;
+	if (Shape == 0)
+	{
+		R = X;
+	}
+	if (Shape == 1)
+	{
+		R = X * X;
+	}
+	if (Shape == 2)
+	{
+		R = abs(X);
+	}
+	if (Shape == 3)
+	{
+		R = sin(X);
+	}
+	if (Shape == 4)
+	{
+		R = 1.0 - X;
+	}
+	return R;
+#endif
+}
+
+int BucketSwitch(int Value)
+{
+	const int Sel = IntMod(Value, 5);
+#if COMPILER_DXC
+	int R;
+	switch (Sel)
+	{
+	case 0:
+		R = 7;
+		break;
+	case 1:
+		R = Value & 15;
+		break;
+	case 2:
+	case 3:
+		R = (Value >> 3) + Sel;
+		break;
+	default:
+		R = 1;
+		break;
+	}
+	return R;
+#else
+	int R = 1;
+	if (Sel == 0)
+	{
+		R = 7;
+	}
+	if (Sel == 1)
+	{
+		R = Value & 15;
+	}
+	if (Sel == 2 || Sel == 3)
+	{
+		R = (Value >> 3) + Sel;
+	}
+	return R;
+#endif
+}
+
+float NestedBranch(float X, float Y, int Sel)
+{
+#if COMPILER_DXC
+	// Real nested if / else with inner if / else (DXC: OpPhi with path predicates).
+	float R = X * 0.5;
+	if (X > Y)
+	{
+		R = X - Y;
+		if (Sel > 2)
+		{
+			R = R * 2.0 + 1.0;
+		}
+		else
+		{
+			R = R * 0.5;
+		}
+	}
+	else
+	{
+		R = Y - X;
+		if (X < -1.0)
+		{
+			R = -R;
+		}
+	}
+	return R;
+#else
+	// HLSLcc rejects the nested form ("selction_result has no valid offset", or an ir_vm_gen_bytecode_visitor
+	// curr_node assert when the result feeds Modulo), so it gets the same logic as sibling ifs.
+	const bool bGreater = X > Y;
+	float R = Y - X;
+	if (X < -1.0)
+	{
+		R = X - Y;
+	}
+	if (bGreater)
+	{
+		R = (X - Y) * 0.5;
+	}
+	if (bGreater && Sel > 2)
+	{
+		R = (X - Y) * 2.0 + 1.0;
+	}
+	return R;
+#endif
+}
+
+FShade Shade(FFrame F, float Density, int Material, float CurveVal, int H)
+{
+	FShade S;
+	const float NdotL = saturate(dot(F.Dir, normalize(Axis + float3(0.0, 0.0, 4.5))));
+	const float Fres = pow(1.0 - NdotL, 2.0 + abs(Exponent));
+	S.Color = saturate(Tint * 0.25 + 0.5) * (0.25 + NdotL) + float4(Fres, Fres * 0.5, Fres * 0.25, 0.0);
+	S.Color.rgb *= 0.5 + 0.5 * Density;
+	S.Alpha = saturate(F.Weight * CurveVal + Bias * 0.1);
+	S.Bucket = BucketSwitch(H + Material);
+	S.bLit = NdotL > 0.25 && F.Weight > 0.2;
+	return S;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// One "lane": everything above applied to a per-lane derived input. Lane is a compile-time constant after unrolling.
+
+void RunLane(float Lane, float3 P, float3 V, int BaseId, float CurveVal, float Density, int Material, bool bFieldValid,
+	inout float4 AccColor, inout float3 AccPos, inout float AccScalar, inout int AccInt, inout int AccBits, inout int LitCount)
+{
+	const int H = HashInt(BaseId * 7919 + Seed + (int)(Lane * 13.0));
+	const float3 Jitter = float3(Rand01(H), Rand01(H >> 3), Rand01(H >> 7)) - 0.5;
+	const float3 Rotated = RotateAxisAngle(P + Jitter, normalize(Axis + float3(0.0, 4.5, 0.0)), Angle * 0.1 + Lane * 0.3);
+
+	FFrame F = MakeFrame(Rotated, V + Jitter, BaseId, Lane);
+	F = TransformFrame(F, LocalToWorld);
+	const float4 ViewPos = mul(float4(F.Pos, 1.0), WorldToView) * 0.25;
+
+	const float Shaped = ShapeSwitch(IntMod(H + Mode, 6), saturate(abs(ViewPos.x) * 0.1));
+	const float Branchy = NestedBranch(ViewPos.y, ViewPos.z, IntMod(H, 5));
+	const float Curve = CurveEval(CurveA * 0.25, saturate(F.Weight)) + CurveEval(CurveB * 0.25, Shaped) * 0.5;
+
+	const FShade S = Shade(F, Density, Material, CurveVal, H);
+	const float Trans = exp2(-abs(Branchy) * 0.5) + log2(1.0 + abs(Curve)) * 0.25 + atan2(ViewPos.y, abs(ViewPos.x) + 1.0) * 0.1;
+	// fmod rather than the Modulo VM op: HLSLcc emits a loop body containing Modulo() only once (repro_stress_5).
+	const float Wrapped = fmod(abs(Trans * 3.7 + Lane), 1.0 + abs(Softness));
+
+	AccColor += S.Color * S.Alpha;
+	AccPos += F.Pos * F.Weight + F.Dir * 0.1;
+	AccScalar += Trans + Wrapped * (bFieldValid ? 1.0 : 0.5) + dot(Weights, ViewPos) * 0.01;
+	AccInt += S.Bucket + ((H >> (Shift & 7)) & (Mask | 1));
+	AccBits = AccBits ^ (H << (IntMod(F.Id, 7) & 7));
+	LitCount += S.bLit ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+void SimulateMain()
+{
+	EnterStatScope(100);
+
+	// Inputs (each read once).
+	const float3 P = float3(InputDataFloat(0, 0), InputDataFloat(0, 1), InputDataFloat(0, 2));
+	const float3 V = float3(InputDataFloat(0, 3), InputDataFloat(0, 4), InputDataFloat(0, 5));
+	const float Age = InputDataFloat(0, 6);
+	const int BaseId = InputDataInt(0, 7);
+	const int Kind = InputDataInt(0, 8);
+	const bool bWasAlive = InputDataBool(0, 9);
+
+	// External functions (pure ones are dead-code eliminated if unused, so every output feeds an output below).
+	float CurveVal;
+	SampleCurveDI(0, saturate(Age * 0.1), CurveVal);
+	float Density;
+	int Material;
+	bool bFieldValid;
+	SampleFieldDI(1, P.x, P.y, P.z, Density, Material, bFieldValid);
+	// Separate scalars: passing Offset.x/.y/.z as out arguments makes DXC emit invalid SPIR-V
+	// ("Pointer operand must be a memory object declaration").
+	float OffsetX, OffsetY, OffsetZ;
+	GetTransformDI(2, BaseId & 255, OffsetX, OffsetY, OffsetZ);
+	const float3 Offset = float3(OffsetX, OffsetY, OffsetZ);
+
+	float4 AccColor = 0;
+	float3 AccPos = Offset;
+	float AccScalar = 0.0;
+	int AccInt = Kind;
+	int AccBits = BaseId;
+	int LitCount = 0;
+
+	EnterStatScope(101);
+	[unroll]
+	for (int Lane = 0; Lane < NUM_LANES; ++Lane)
+	{
+		RunLane((float)Lane, P + Offset, V, BaseId, CurveVal, Density, Material, bFieldValid, AccColor, AccPos, AccScalar, AccInt, AccBits, LitCount);
+	}
+	ExitStatScope();
+
+	// Post: mode switch, inversion, clamping.
+	EnterStatScope(102);
+	const float Norm = 1.0 / NUM_LANES;
+	float4 Color = AccColor * Norm;
+	float3 OutPos = AccPos * Norm;
+	float OutScalar = AccScalar * Norm;
+	const int PostMode = IntMod(Mode, 4);
+#if COMPILER_DXC
+	switch (PostMode)
+	{
+	case 0:
+		OutScalar = OutScalar * Scale;
+		break;
+	case 1:
+		OutScalar = sqrt(abs(OutScalar));
+		break;
+	case 2:
+		OutScalar = floor(OutScalar * 4.0) * 0.25;
+		break;
+	default:
+		OutScalar = frac(OutScalar);
+		break;
+	}
+#else
+	const float PostIn = OutScalar;
+	OutScalar = frac(PostIn);
+	if (PostMode == 0)
+	{
+		OutScalar = PostIn * Scale;
+	}
+	if (PostMode == 1)
+	{
+		OutScalar = sqrt(abs(PostIn));
+	}
+	if (PostMode == 2)
+	{
+		OutScalar = floor(PostIn * 4.0) * 0.25;
+	}
+#endif
+	if (bInvert)
+	{
+		Color = 1.0 - Color;
+	}
+	if (bClampOutput)
+	{
+		Color = saturate(Color);
+		OutScalar = clamp(OutScalar, Range.x, Range.x + abs(Range.y) + 0.01);
+	}
+	const float3 WorldPos = (mul(float4(OutPos, 1.0), LocalToWorld) * 0.25).xyz;
+	const float Phase = Modulo(abs(OutScalar) * 7.3 + Age, 2.5);
+	// Explicit integer abs: DXC currently lowers int abs() to a sign-bit clear (repro_math_1).
+	const int Bucket = IntMod(AccInt < 0 ? -AccInt : AccInt, 16);
+	const bool bLit = LitCount * 2 >= NUM_LANES;
+	const bool bAlive = bWasAlive || (Age < 5.0 && Density > Threshold * 0.1);
+	ExitStatScope();
+
+	ExitStatScope();
+
+	// Impure external: must be called unconditionally.
+	bool bEventOk;
+	EmitEvent_UEImpureCall(3, Bucket, OutScalar, bEventOk);
+
+	// Data set 0: main particle stream (culled by bAlive).
+	const int Idx = AcquireIndex(0, bAlive);
+	OutputDataFloat(0, 0, Idx, WorldPos.x);
+	OutputDataFloat(0, 1, Idx, WorldPos.y);
+	OutputDataFloat(0, 2, Idx, WorldPos.z);
+	OutputDataFloat(0, 3, Idx, Color.r);
+	OutputDataFloat(0, 4, Idx, Color.g);
+	OutputDataFloat(0, 5, Idx, Color.b);
+	OutputDataFloat(0, 6, Idx, Color.a);
+	OutputDataFloat(0, 7, Idx, OutScalar);
+	OutputDataFloat(0, 8, Idx, Age + 0.016);
+	OutputDataFloat(0, 9, Idx, Phase);
+	OutputDataInt(0, 0, Idx, Bucket);
+	OutputDataInt(0, 1, Idx, AccBits);
+	OutputDataInt(0, 2, Idx, LitCount);
+	OutputDataBool(0, 3, Idx, bLit);
+	OutputDataBool(0, 4, Idx, bEventOk);
+
+	// Data set 1: lit-only stream.
+	const int LitIdx = AcquireIndex(1, bLit && bAlive);
+	OutputDataFloat(1, 0, LitIdx, OutPos.x);
+	OutputDataFloat(1, 1, LitIdx, OutPos.y);
+	OutputDataFloat(1, 2, LitIdx, OutPos.z);
+	OutputDataInt(1, 0, LitIdx, Material);
+
+	// Data set 2: every instance, with flags.
+	const int AllIdx = AcquireIndex(2, true);
+	OutputDataInt(2, 0, AllIdx, (Flags & 0xff) | (Bucket << 8));
+	OutputDataBool(2, 1, AllIdx, bFieldValid);
+	OutputDataFloat(2, 0, AllIdx, Density + CurveVal);
+}

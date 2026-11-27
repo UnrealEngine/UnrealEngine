@@ -1,0 +1,23 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// VectorVM test bed repro (applied 2): reading the same int input register twice breaks execution (both compilers)
+// Not a DXC-codegen bug: both compilers emit two InputDataInt(0, 0) ops (one per call), and the bytecode looks right.
+// - HLSLcc bytecode: the second InputDataInt(0, 0) returns the bits of FLOAT register 0 of the same data set, so
+//   out int 1 is (floatbits + 2) & 7, e.g. -execprint=4 shows "2 2 2 2" instead of "2 1 3 2".
+// - VVM_DXC bytecode (same ops, different temp registers): the exec harness process usually (not always: intermittent) exits silently with code 46 right
+//   after the "Execution" banner (no compare, no assert text) - looks like an out-of-bounds read.
+// Suspect the VM optimizer's input dedup/remap (or the exec harness input binding) keying input reads on
+// (data set, register) without the register type. Workaround in tests: read each input once into a local.
+// VVMTEST: -exec=256
+// Regression test, now passing: VectorVMOptimizer step 15 maps a duplicate input read to the first read's slot instead of
+// leaving it uninitialized.
+// VVMTEST-EXPECT: PASS
+#include "/Engine/Public/VectorVM.ush"
+
+void SimulateMain()
+{
+	const int Idx = AcquireIndex(0, true);
+	OutputDataInt(0, 0, Idx, InputDataInt(0, 0) + 1);
+	OutputDataInt(0, 1, Idx, (InputDataInt(0, 0) + 2) & 7);
+	OutputDataFloat(0, 0, Idx, InputDataFloat(0, 0) * 2.0);
+}
