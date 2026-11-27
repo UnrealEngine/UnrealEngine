@@ -1,0 +1,40 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class LocalizationPipelineTests : TestModuleRules
+{
+	static LocalizationPipelineTests()
+	{
+		if (InTestMode)
+		{
+			TestMetadata = new Metadata
+			{
+				TestName = "LocalizationPipeline",
+				TestShortName = "LocalizationPipeline",
+				ReportType = "testdata"
+			};
+			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
+			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
+
+			TestMetadata.ModularLinkingPlatforms.Add(UnrealTargetPlatform.Win64);
+		}
+	}
+
+	public LocalizationPipelineTests(ReadOnlyTargetRules Target) : base(Target, true)
+	{
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"Core",
+				"CoreUObject",
+				"HTTP",
+				"Localization",
+				"Projects",
+				"LocalizationPipeline"
+			});
+
+		// Most of the pipeline is private: only what the editor commandlets and a job host need is public, and the
+		// rest should not become API nobody asked for. Tests ship with the module, so they are allowed to see it.
+		PrivateIncludePaths.Add("Developer/LocalizationPipeline/Private");
+	}
+}

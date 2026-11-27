@@ -24,6 +24,11 @@ public class LocalizationPipeline : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				// The localization vendor clients are HTTP APIs. Proven to work in a program built with
+				// bCompileAgainstEngine=false by SubmitTool, BuildPatchTool and CrashReportClient.
+				"HTTP",
+				"Json",
+				"Projects",
 				"SourceControl",
 			}
 		);

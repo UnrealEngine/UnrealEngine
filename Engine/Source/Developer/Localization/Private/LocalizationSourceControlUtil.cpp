@@ -158,6 +158,15 @@ bool FLocalizationSCC::CheckOutFile(const FString& InFile, FText& OutError)
 
 	FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(InFile);
 
+	// Already open, and someone else's: it stays out of what this wrapper submits or reverts
+	{
+		UE::TScopeLock _(FilesMutex);
+		if (FilesNotToTrack.Contains(AbsoluteFilename))
+		{
+			return true;
+		}
+	}
+
 	if (ParallelTasksCount > 0)
 	{
 		UE::TScopeLock _(FilesMutex);
@@ -223,6 +232,14 @@ int32 FLocalizationSCC::GetNumCheckedOutFiles() const
 	return CheckedOutFiles.Num();
 }
 
+bool FLocalizationSCC::IsTrackedFile(const FString& InFile) const
+{
+	const FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(InFile);
+
+	UE::TScopeLock _(FilesMutex);
+	return CheckedOutFiles.Contains(AbsoluteFilename) || DeferredCheckedOutFiles.Contains(AbsoluteFilename);
+}
+
 void FLocalizationSCC::TrackCheckedOutFiles(const TArray<FString>& InFiles)
 {
 	UE::TScopeLock _(FilesMutex);
@@ -232,12 +249,37 @@ void FLocalizationSCC::TrackCheckedOutFiles(const TArray<FString>& InFiles)
 	CheckedOutFiles.Reserve(CheckedOutFiles.Num() + InFiles.Num());
 	for (const FString& File : InFiles)
 	{
-		CheckedOutFiles.Add(FPaths::ConvertRelativePathToFull(File));
+		if (FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(File); !FilesNotToTrack.Contains(AbsoluteFilename))
+		{
+			CheckedOutFiles.Add(MoveTemp(AbsoluteFilename));
+		}
+	}
+}
+
+void FLocalizationSCC::SetFilesNotToTrack(const TArray<FString>& InFiles)
+{
+	UE::TScopeLock _(FilesMutex);
+
+	FilesNotToTrack.Reset();
+	for (const FString& File : InFiles)
+	{
+		FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(File);
+		CheckedOutFiles.Remove(AbsoluteFilename);
+		DeferredCheckedOutFiles.Remove(AbsoluteFilename);
+		FilesNotToTrack.Add(MoveTemp(AbsoluteFilename));
 	}
 }
 
 bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& OutError)
 {
+	int32 NumCheckedIn = 0;
+	return CheckinFiles(InChangeDescription, OutError, NumCheckedIn);
+}
+
+bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& OutError, int32& OutNumCheckedIn)
+{
+	OutNumCheckedIn = 0;
+
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CheckinFiles must be called on the game-thread"));
 	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::CheckinFiles was called while parallel tasks are running"));
 
@@ -287,6 +329,10 @@ bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& Out
 			OutError = LOCTEXT("FailedToCheckInFiles", "The checked out localization files could not be checked in.");
 			return false;
 		}
+		// Intentional: the count of files handed to the check-in, which is what was submitted for a provider that opens
+		// files (Perforce, the one localization runs use). For Git, which does not, it is every tracked file given: an
+		// upper bound, only used to tell "something" from "nothing", never as an exact count.
+		OutNumCheckedIn = CheckedOutFiles.Num();
 		CheckedOutFiles.Reset();
 	}
 

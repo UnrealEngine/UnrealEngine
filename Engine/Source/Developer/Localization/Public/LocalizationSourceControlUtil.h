@@ -46,8 +46,20 @@ public:
 	 * correct but indistinguishable from having checked something in. */
 	UE_API int32 GetNumCheckedOutFiles() const;
 
+	/** Whether this wrapper opened the file, or was told it had (see TrackCheckedOutFiles), as opposed to finding it
+	 * open: a file open in the workspace that it does not track belongs to whoever opened it. */
+	UE_API bool IsTrackedFile(const FString& InFile) const;
+
+	/** Files this wrapper must never track: checking one out succeeds without tracking it, so it is neither submitted nor
+	 * reverted by this wrapper. For files already open in the workspace before its owner started, which are someone
+	 * else's change. */
+	UE_API void SetFilesNotToTrack(const TArray<FString>& InFiles);
+
 	/** Attempt to check-in every file that is currently tracked as checked-out; this cannot be called during a parallel tasks block */
 	UE_API bool CheckinFiles(const FText& InChangeDescription, FText& OutError);
+	/** As above, and gives in OutNumCheckedIn how many files were submitted: unchanged files are reverted first, so this
+	 * is 0 when everything tracked turned out unchanged, which succeeds without submitting anything. */
+	UE_API bool CheckinFiles(const FText& InChangeDescription, FText& OutError, int32& OutNumCheckedIn);
 	/** Attempt to revert every file that is currently tracked as checked-out; this cannot be called during a parallel tasks block */
 	UE_API bool CleanUp(FText& OutError);
 	/** Attempt to revert the given file; this cannot be called during a parallel tasks block */
@@ -72,6 +84,7 @@ public:
 private:
 	/** Set of files that were checked-out from SCC via CheckOutFile */
 	TSet<FString> CheckedOutFiles;
+	TSet<FString> FilesNotToTrack;
 	/** Set of files that will be checked-out from SCC via CheckOutFile, but had to be deferred due to running in parallel mode */
 	TSet<FString> DeferredCheckedOutFiles;
 	/** Mutex protecting CheckedOutFiles and DeferredCheckedOutFiles when ParallelTasksCount > 0 */
