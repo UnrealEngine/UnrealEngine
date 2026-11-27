@@ -187,6 +187,7 @@ half3 SkyLightDiffuseMobile(FGBufferData GBuffer, half3 DiffuseColor, half3 V, i
 }
 
 #if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && (MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS || ENABLE_AMBIENT_LIGHTING_VOLUME)
+// Bound as SRV, so GL RHI assigns a point sampler to it
 Texture2D<uint2> AmbientLightingVolumeBakedTintsTexture;
 uint AmbientLightingVolumeBakedTintsEnabled;
 

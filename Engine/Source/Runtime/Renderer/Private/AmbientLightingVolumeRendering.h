@@ -159,7 +159,7 @@ void RenderMobileAmbientLightingVolumeBakedTints(
 // Mobile deferred only. Baked ambient lighting volume tints per pixel bound to the directional light shader.
 BEGIN_SHADER_PARAMETER_STRUCT(FMobileAmbientLightingVolumeBakedTintsParameters, )
 	// Baked by RenderMobileAmbientLightingVolumeBakedTints(), see PackALVSample().
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint2>, AmbientLightingVolumeBakedTintsTexture)
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint2>, AmbientLightingVolumeBakedTintsTexture)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeBakedTintsEnabled)
 END_SHADER_PARAMETER_STRUCT()
 

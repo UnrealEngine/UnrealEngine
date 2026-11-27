@@ -1000,12 +1000,12 @@ FMobileAmbientLightingVolumeBakedTintsParameters GetMobileAmbientLightingVolumeB
 	FMobileAmbientLightingVolumeBakedTintsParameters Parameters;
 	if (HasBeenProduced(BakedTintsTexture))
 	{
-		Parameters.AmbientLightingVolumeBakedTintsTexture = BakedTintsTexture;
+		Parameters.AmbientLightingVolumeBakedTintsTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BakedTintsTexture));
 		Parameters.AmbientLightingVolumeBakedTintsEnabled = 1;
 	}
 	else
 	{
-		Parameters.AmbientLightingVolumeBakedTintsTexture = GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32G32_UINT, 0u);
+		Parameters.AmbientLightingVolumeBakedTintsTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32G32_UINT, 0u)));
 		Parameters.AmbientLightingVolumeBakedTintsEnabled = 0;
 	}
 	return Parameters;
