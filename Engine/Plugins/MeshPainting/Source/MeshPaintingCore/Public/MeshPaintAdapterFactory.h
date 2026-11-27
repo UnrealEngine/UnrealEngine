@@ -4,7 +4,7 @@
 
 #include "Templates/SharedPointer.h"
 
-#define UE_API MESHPAINTINGTOOLSET_API
+#define UE_API MESHPAINTINGCORE_API
 
 class UMeshComponent;
 class IMeshPaintComponentAdapterFactory;

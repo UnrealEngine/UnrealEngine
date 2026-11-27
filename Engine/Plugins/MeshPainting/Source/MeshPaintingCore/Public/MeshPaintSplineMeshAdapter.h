@@ -4,7 +4,7 @@
 
 #include "MeshPaintStaticMeshAdapter.h"
 
-#define UE_API MESHPAINTINGTOOLSET_API
+#define UE_API MESHPAINTINGCORE_API
 
 //////////////////////////////////////////////////////////////////////////
 // FMeshPaintGeometryAdapterForSplineMeshes

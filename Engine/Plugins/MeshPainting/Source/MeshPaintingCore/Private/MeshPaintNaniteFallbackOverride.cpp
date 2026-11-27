@@ -8,7 +8,6 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "MeshCardBuild.h"
-#include "MeshPaintHelpers.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -117,19 +116,12 @@ void FMeshPaintNaniteFallbackOverride::SetOverriddenMeshes(TArray<UStaticMesh*> 
 	}
 }
 
-void FMeshPaintNaniteFallbackOverride::Tick()
+bool FMeshPaintNaniteFallbackOverride::Tick()
 {
 	// Deferred from OnSourceMeshBuilt, which runs inside the source mesh build where adapters are still bound to it.
-	if (!bHasStaleGeometryMeshes)
-	{
-		return;
-	}
+	const bool bNeedsRefresh = bHasStaleGeometryMeshes;
 	bHasStaleGeometryMeshes = false;
-
-	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
-	{
-		MeshPaintingSubsystem->Refresh();
-	}
+	return bNeedsRefresh;
 }
 
 UStaticMesh* FMeshPaintNaniteFallbackOverride::FindGeometryMesh(UStaticMesh* InStaticMesh)

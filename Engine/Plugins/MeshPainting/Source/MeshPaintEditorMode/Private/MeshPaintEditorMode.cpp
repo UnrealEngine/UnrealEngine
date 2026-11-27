@@ -7,10 +7,6 @@
 #include "MeshPaintModeCommands.h"
 #include "BrushSettingsCustomization.h"
 #include "PropertyEditorModule.h"
-#include "MeshPaintAdapterFactory.h"
-#include "MeshPaintSplineMeshAdapter.h"
-#include "MeshPaintSkeletalMeshAdapter.h"
-#include "MeshPaintGeometryCollectionAdapter.h"
 
 class FMeshPaintEditorModeModule : public IModuleInterface
 {
@@ -34,21 +30,10 @@ protected:
 
 	void OnMeshPaintModeButtonClicked();
 	bool IsMeshPaintModeButtonEnabled();
-	void RegisterGeometryAdapterFactory(TSharedRef<IMeshPaintComponentAdapterFactory> Factory);
-	void UnregisterGeometryAdapterFactory(TSharedRef<IMeshPaintComponentAdapterFactory> Factory);
 };
 
 void FMeshPaintEditorModeModule::Register()
 {
-	// Note: factories must be registered in the order of most to least specialized!!
-	// The factory lookup currently uses first found rather than determining most specialized. Due to this, the SplineMesh factory must be 
-	// registered *before* the StaticMesh factory, since both factories will succeed in constructing adapters for USplineMeshComponent
-	// since it derives from UStaticMeshComponent.
-	RegisterGeometryAdapterFactory(MakeShareable(new FMeshPaintSplineMeshComponentAdapterFactory));
-	RegisterGeometryAdapterFactory(MakeShareable(new FMeshPaintStaticMeshComponentAdapterFactory));
-	RegisterGeometryAdapterFactory(MakeShareable(new FMeshPaintSkeletalMeshComponentAdapterFactory));
-	RegisterGeometryAdapterFactory(MakeShareable(new FMeshPaintGeometryCollectionComponentAdapterFactory));
-
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomClassLayout("MeshPaintModeSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshPaintModeSettingsCustomization::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("MeshVertexColorPaintingToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FVertexColorPaintingSettingsCustomization::MakeInstance));
@@ -105,16 +90,6 @@ void FMeshPaintEditorModeModule::OnMeshPaintModeButtonClicked()
 bool FMeshPaintEditorModeModule::IsMeshPaintModeButtonEnabled( )
 {
 	return true;
-}
-
-void  FMeshPaintEditorModeModule::RegisterGeometryAdapterFactory(TSharedRef<IMeshPaintComponentAdapterFactory> Factory)
-{
-	FMeshPaintComponentAdapterFactory::FactoryList.Add(Factory);
-}
-
-void  FMeshPaintEditorModeModule::UnregisterGeometryAdapterFactory(TSharedRef<IMeshPaintComponentAdapterFactory> Factory)
-{
-	FMeshPaintComponentAdapterFactory::FactoryList.Remove(Factory);
 }
 
 IMPLEMENT_MODULE(FMeshPaintEditorModeModule, MeshPaintEditorMode)

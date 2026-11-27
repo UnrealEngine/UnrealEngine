@@ -10,6 +10,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API MESHPAINTINGCORE_API
+
 class UStaticMesh;
 
 /**
@@ -23,20 +25,20 @@ class UStaticMesh;
 class FMeshPaintNaniteFallbackOverride
 {
 public:
-	FMeshPaintNaniteFallbackOverride();
-	~FMeshPaintNaniteFallbackOverride();
+	UE_API FMeshPaintNaniteFallbackOverride();
+	UE_API ~FMeshPaintNaniteFallbackOverride();
 
 	FMeshPaintNaniteFallbackOverride(FMeshPaintNaniteFallbackOverride const&) = delete;
 	FMeshPaintNaniteFallbackOverride& operator=(FMeshPaintNaniteFallbackOverride const&) = delete;
 
 	/** Builds duplicates for every Nanite mesh in InStaticMeshes and releases duplicates of meshes that are not in the list. Blocks until builds finish. */
-	void SetOverriddenMeshes(TArray<UStaticMesh*> const& InStaticMeshes);
+	UE_API void SetOverriddenMeshes(TArray<UStaticMesh*> const& InStaticMeshes);
 
-	/** Call every frame. Refreshes mesh paint data when an original mesh was rebuilt and its duplicate went stale. */
-	void Tick();
+	/** Call every frame. Returns true when an original mesh was rebuilt and its duplicate went stale, so mesh paint data must be refreshed. */
+	UE_API bool Tick();
 
 	/** Mesh whose LOD0 texture painting should read geometry from in place of InStaticMesh. Returns InStaticMesh when it has no duplicate. */
-	static UStaticMesh* FindGeometryMesh(UStaticMesh* InStaticMesh);
+	static UE_API UStaticMesh* FindGeometryMesh(UStaticMesh* InStaticMesh);
 
 private:
 	struct FGeometryMesh
@@ -57,3 +59,5 @@ private:
 
 	static FMeshPaintNaniteFallbackOverride* ActiveInstance;
 };
+
+#undef UE_API

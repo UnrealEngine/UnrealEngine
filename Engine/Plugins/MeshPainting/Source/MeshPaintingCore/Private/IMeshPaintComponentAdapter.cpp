@@ -11,9 +11,8 @@
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialInstance.h"
-#include "MeshPaintingToolsetTypes.h"
+#include "MeshPaintingCoreTypes.h"
 #include "ObjectCacheContext.h"
-#include "TexturePaintToolset.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -29,7 +28,7 @@ static bool IsTextureSuitableForTexturePainting(const TWeakObjectPtr<UTexture> T
 		TexturePtr->Source.IsValid() &&
 		TexturePtr->Source.GetFormat() != TSF_G16 && // Currently 16 bit textures are not supported to paint on.
 		TexturePtr->Source.GetBytesPerPixel() > 0 && // Textures' sources must have a known count of bytes per pixel
-		(TexturePtr->Source.GetBytesPerPixel() <= UTexturePaintToolset::GetMaxSupportedBytesPerPixelForPainting())); // Textures' sources must fit in FColor struct to be supported.
+		(TexturePtr->Source.GetBytesPerPixel() <= UE::MeshPaintingCore::GetMaxSupportedBytesPerPixelForPainting())); // Textures' sources must fit in FColor struct to be supported.
 }
 
 static void AddPaintableTextureFromMaterialExpression(UMaterialInterface const* InMaterial, UMaterialExpressionTextureBase const* InExpression, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList)

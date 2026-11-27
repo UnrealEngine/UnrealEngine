@@ -173,9 +173,12 @@ void UMeshTexturePaintingTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 void UMeshTexturePaintingTool::OnTick(float DeltaTime)
 {
-	if (NaniteFallbackOverride.IsValid())
+	if (NaniteFallbackOverride.IsValid() && NaniteFallbackOverride->Tick())
 	{
-		NaniteFallbackOverride->Tick();
+		if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+		{
+			MeshPaintingSubsystem->Refresh();
+		}
 	}
 
 	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();

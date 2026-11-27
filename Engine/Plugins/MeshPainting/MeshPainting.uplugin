@@ -21,6 +21,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "MeshPaintingCore",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "MeshPaintingToolset",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

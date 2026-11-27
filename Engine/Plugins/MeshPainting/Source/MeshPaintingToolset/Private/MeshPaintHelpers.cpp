@@ -11,6 +11,7 @@
 #include "IMeshPaintComponentAdapter.h"
 #include "InteractiveTool.h"
 #include "MeshPaintAdapterFactory.h"
+#include "MeshPaintSkeletalMeshPropagation.h"
 #include "MeshVertexPaintingTool.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -23,7 +24,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintHelpers)
 
-extern void PropagateVertexPaintToSkeletalMesh(USkeletalMesh* SkeletalMesh, int32 LODIndex);
 
 UMeshPaintingSubsystem::UMeshPaintingSubsystem()
 	: bNeedsRecache(true)
@@ -904,7 +904,7 @@ void UMeshPaintingSubsystem::FillSkeletalMeshVertexColors(USkeletalMeshComponent
 			for (LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 			{
 				UMeshPaintingSubsystem::SetColorDataForLOD(Mesh, LODIndex, FillColor, MaskColor);
-				PropagateVertexPaintToSkeletalMesh(Mesh, LODIndex);
+				UE::MeshPaintingCore::PropagateVertexPaintToSkeletalMesh(Mesh, LODIndex);
 			}
 			Mesh->InitResources();
 		}
@@ -1361,7 +1361,7 @@ void UMeshPaintingSubsystem::ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapt
 				const FSkeletalMeshLODRenderData& BaseLOD = Resource->LODRenderData[0];
 				GeometryInfo.PreEdit();				
 
-				PropagateVertexPaintToSkeletalMesh(Mesh, 0);
+				UE::MeshPaintingCore::PropagateVertexPaintToSkeletalMesh(Mesh, 0);
 
 				FBox BaseBounds(ForceInitToZero);
 
@@ -1472,7 +1472,7 @@ void UMeshPaintingSubsystem::ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapt
 							SrcLOD.Sections[SectionIndex].SoftVertices[SectionVertexIndex].Color = PointsToConsider[BestVertexIndex].Color;
 						}
 					}
-					PropagateVertexPaintToSkeletalMesh(Mesh, LODIndex);
+					UE::MeshPaintingCore::PropagateVertexPaintToSkeletalMesh(Mesh, LODIndex);
 				}
 				
 				GeometryInfo.PostEdit();

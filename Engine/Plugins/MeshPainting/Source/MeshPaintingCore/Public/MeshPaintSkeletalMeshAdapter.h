@@ -6,7 +6,7 @@
 #include "BaseMeshPaintComponentAdapter.h"
 #include "MeshPaintComponentAdapterFactory.h"
 
-#define UE_API MESHPAINTINGTOOLSET_API
+#define UE_API MESHPAINTINGCORE_API
 
 class UBodySetup;
 class USkeletalMesh;

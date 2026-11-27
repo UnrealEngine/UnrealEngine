@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"GeometryCollectionEngine",
 					"TypedElementFramework",
 					"TypedElementRuntime",
+					"EditorSubsystem",
 					"UnrealEd",
 					"InterchangeEngine",
 					"InterchangePipelines",
@@ -31,6 +32,7 @@ namespace UnrealBuildTool.Rules
                 PublicDependencyModuleNames.AddRange(
                 new string[] {
 					"InteractiveToolsFramework",
+					"MeshPaintingCore",
 					"EditorInteractiveToolsFramework",
 					"GeometryCore",
                 }

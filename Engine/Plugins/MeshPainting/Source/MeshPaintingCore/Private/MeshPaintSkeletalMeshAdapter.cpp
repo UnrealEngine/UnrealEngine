@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintSkeletalMeshAdapter.h"
+#include "MeshPaintSkeletalMeshPropagation.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "InterchangeGenericAssetsPipelineSharedSettings.h"
@@ -19,8 +20,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMeshPaintSkeletalMeshAdapter, Log, All);
 
 
 
-//HACK for 4.24.2 we cannot change public API so we use this global function to remap and propagate the vertex color data to the imported model when the user release the mouse
-void PropagateVertexPaintToSkeletalMesh(USkeletalMesh* SkeletalMesh, int32 LODIndex)
+void UE::MeshPaintingCore::PropagateVertexPaintToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 LODIndex)
 {
 	struct FMatchFaceData
 	{
@@ -257,7 +257,7 @@ void FMeshPaintSkeletalMeshComponentAdapter::OnRemoved()
 	{
 		return;
 	}
-	PropagateVertexPaintToSkeletalMesh(ReferencedSkeletalMesh, MeshLODIndex);
+	UE::MeshPaintingCore::PropagateVertexPaintToSkeletalMesh(ReferencedSkeletalMesh, MeshLODIndex);
 	SkeletalMeshComponent->bUseRefPoseOnInitAnim = false;
 	SkeletalMeshComponent->InitAnim(true);
 

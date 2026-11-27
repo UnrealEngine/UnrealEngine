@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	/** Mesh paint core: geometry adapters, brushes, strokes and paint data operations. No interactive tools or UI. */
+	public class MeshPaintingCore : ModuleRules
+	{
+		public MeshPaintingCore(ReadOnlyTargetRules Target) : base(Target)
+		{
+			PublicDependencyModuleNames.AddRange(
+				new string[] {
+					"Core",
+					"CoreUObject",
+					"Engine",
+					"GeometryCore",
+				}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"RenderCore",
+					"RHI",
+					"MeshDescription",
+					"StaticMeshDescription",
+					"GeometryCollectionEngine",
+					"Chaos",
+					"UnrealEd",
+					"InterchangeEngine",
+					"InterchangePipelines",
+				}
+			);
+
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "Embree");
+		}
+	}
+}

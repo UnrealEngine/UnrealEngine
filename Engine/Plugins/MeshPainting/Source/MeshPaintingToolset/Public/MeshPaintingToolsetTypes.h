@@ -2,9 +2,7 @@
 
 #pragma once
 
-#include "Templates/Requires.h"
-
-#include <type_traits>
+#include "MeshPaintingCoreTypes.h"
 
 #include "MeshPaintingToolsetTypes.generated.h"
 
@@ -83,36 +81,6 @@ struct FTexturePaintTriangleInfo
 	FVector TriVertices[3];
 	FVector2D TrianglePoints[3];
 	FVector2D TriUVs[3];
-};
-
-/** Structure used to house and compare Texture and UV channel pairs */
-struct FPaintableTexture
-{
-	UTexture*	Texture;
-	int32		UVChannelIndex;
-	bool		bIsMeshTexture;
-
-	FPaintableTexture()
-		: Texture(nullptr)
-		, UVChannelIndex(0)
-		, bIsMeshTexture(false)
-	{}
-
-	template <
-		typename T
-		UE_REQUIRES(std::is_convertible_v<T, UTexture*>)
-	>
-	FPaintableTexture(T InTexture = nullptr, uint32 InUVChannelIndex = 0, bool bInIsMeshTexture = false)
-		: Texture(InTexture)
-		, UVChannelIndex(InUVChannelIndex)
-		, bIsMeshTexture(bInIsMeshTexture)
-	{}
-
-	/** Overloaded equality operator for use with TArrays Contains method. */
-	bool operator==(const FPaintableTexture& rhs) const
-	{
-		return Texture == rhs.Texture && UVChannelIndex == rhs.UVChannelIndex && bIsMeshTexture == rhs.bIsMeshTexture;
-	}
 };
 
 USTRUCT()

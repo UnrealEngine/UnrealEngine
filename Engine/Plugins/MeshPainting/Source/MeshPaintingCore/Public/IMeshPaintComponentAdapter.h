@@ -4,7 +4,7 @@
 
 #include "Math/Matrix.h"
 
-#define UE_API MESHPAINTINGTOOLSET_API
+#define UE_API MESHPAINTINGCORE_API
 
 class FMaterialUpdateContext;
 class FReferenceCollector;

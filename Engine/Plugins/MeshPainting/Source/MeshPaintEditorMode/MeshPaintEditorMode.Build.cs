@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"InteractiveToolsFramework",
 					"EditorInteractiveToolsFramework",
+					"MeshPaintingCore",
 					"MeshPaintingToolset",
 					"GeometryCollectionEngine",
 					"PropertyEditor",

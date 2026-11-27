@@ -7,7 +7,7 @@
 #include "Templates/PimplPtr.h"
 #include "UObject/GCObject.h"
 
-#define UE_API MESHPAINTINGTOOLSET_API
+#define UE_API MESHPAINTINGCORE_API
 
 /** Base mesh paint geometry adapter. */
 class FBaseMeshPaintComponentAdapter : public IMeshPaintComponentAdapter, public FGCObject, public TSharedFromThis<FBaseMeshPaintComponentAdapter>

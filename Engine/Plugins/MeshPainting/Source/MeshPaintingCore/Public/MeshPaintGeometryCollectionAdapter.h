@@ -6,7 +6,7 @@
 #include "MeshPaintComponentAdapterFactory.h"
 #include "UObject/WeakObjectPtr.h"
 
-#define UE_API MESHPAINTINGTOOLSET_API
+#define UE_API MESHPAINTINGCORE_API
 
 class UBodySetup;
 class UGeometryCollection;
