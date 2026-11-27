@@ -42,6 +42,7 @@
 #include "IAssetTools.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Styling/SlateIconFinder.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWorkspaceEditor, Log, All);
 
@@ -526,8 +527,17 @@ void FWorkspaceEditor::OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport>
 		
 		if(UObject* LoadedObject = QualifiedExport.GetFirstValidObjectPath().TryLoad())
 		{
-			OpenDocument(LoadedObject, QualifiedExport, OpenCause);
-			OpenedExports.AddUnique(QualifiedExport); 
+			const bool bIsWorkspaceDocument = DocumentManager->FindSupportingFactory(FTabPayload_WorkspaceDocument::Make(LoadedObject, QualifiedExport)).IsValid();
+			if (bIsWorkspaceDocument)
+			{
+				OpenDocument(LoadedObject, QualifiedExport, OpenCause);
+			}
+			else if (LoadedObject->IsAsset())
+			{
+				// Assets the workspace cannot host open in their own editor
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(LoadedObject);
+			}
+			OpenedExports.AddUnique(QualifiedExport);
 		}
 	}
 
