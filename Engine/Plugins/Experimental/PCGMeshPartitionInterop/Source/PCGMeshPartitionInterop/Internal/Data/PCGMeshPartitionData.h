@@ -120,6 +120,7 @@ public:
 	virtual FBox GetStrictBounds() const override { return Bounds; }
 	virtual bool IsBounded() const override { return !!Bounds.IsValid; }
 	virtual bool SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	virtual void InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
 	virtual bool HasNonTrivialTransform() const override { return true; }
 	virtual FVector GetNormal() const override { return Transform.GetRotation().GetUpVector(); }
 protected:

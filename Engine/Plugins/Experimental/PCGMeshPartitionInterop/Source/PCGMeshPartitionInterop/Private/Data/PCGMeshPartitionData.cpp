@@ -23,6 +23,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Async/ParallelFor.h"
 #include "MeshPartitionPCGDataComponent.h"
+#include "Metadata/PCGMetadataDomain.h"
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "PCGMegaMeshQuery"
@@ -65,7 +66,7 @@ namespace MegaMeshQueryHelpers
 		return FTransform(XAxis, YAxis, HitNormal, HitPoint);
 	}
 
-	bool CreateHitAttributes(const MeshPartition::FPCGQueryParams& InQueryParams, UPCGMetadata* OutMetadata)
+	bool CreateHitAttributes(const MeshPartition::FPCGQueryParams& InQueryParams, FPCGMetadataDomain* OutMetadata)
 	{
 		if (!OutMetadata)
 		{
@@ -74,20 +75,8 @@ namespace MegaMeshQueryHelpers
 
 		auto CreateAttribute = [OutMetadata]<typename Type>(FName AttributeName, bool bShouldCreate, const Type& DefaultValue)
 		{
-			if (!bShouldCreate)
-			{
-				return true;
-			}
-
-			if (!OutMetadata->HasAttribute(AttributeName))
-			{
-				if (OutMetadata->CreateAttribute<Type>(AttributeName, DefaultValue, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false))
-				{
-					return true;
-				}
-			}
-
-			return false;
+			return !bShouldCreate || OutMetadata->FindOrCreateAttribute<Type>(AttributeName, DefaultValue, /*bAllowsInterpolation=*/true,
+				/*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/false);
 		};
 
 		bool bResult = true;
@@ -99,12 +88,8 @@ namespace MegaMeshQueryHelpers
 
 		for (const FName& Channel : InQueryParams.Channels)
 		{
-			if (OutMetadata->HasAttribute(Channel))
-			{
-				continue;
-			}
-
-			OutMetadata->CreateFloatAttribute(Channel, 0.f, true, true);
+			OutMetadata->FindOrCreateAttribute<float>(Channel, 0.f, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/true,
+				/*bOverwriteIfTypeMismatch=*/false);
 		}
 
 		return bResult;
@@ -117,19 +102,13 @@ namespace MegaMeshQueryHelpers
 		double DistanceAlongHitRay,
 		const MeshPartition::FPCGQueryParams& InQueryParams,
 		FPCGPoint& OutPoint,
-		UPCGMetadata* OutMetadata,
-		bool bInShouldCreateAttributes)
+		UPCGMetadata* OutMetadata)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MegaMeshQueryHelpers::ApplyHitMetadata);
 
 		if (!OutMetadata)
 		{
 			return false;
-		}
-
-		if (bInShouldCreateAttributes)
-		{
-			CreateHitAttributes(InQueryParams, OutMetadata);
 		}
 
 		auto ApplyAttribute = [&OutPoint, OutMetadata]<typename Type>(FName AttributeName, const Type& Value, bool bShouldApply = true)
@@ -139,7 +118,8 @@ namespace MegaMeshQueryHelpers
 				return true;
 			}
 
-			if (FPCGMetadataAttribute<Type>* Attribute = OutMetadata->GetMutableTypedAttribute<Type>(AttributeName))
+			if (FPCGMetadataAttribute<Type>* Attribute = OutMetadata->FindOrCreateAttribute<Type>(AttributeName, Type{},
+				/*bAllowsInterpolation=*/true, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/false))
 			{
 				OutMetadata->InitializeOnSet(OutPoint.MetadataEntry);
 				Attribute->SetValue(OutPoint.MetadataEntry, Value);
@@ -174,7 +154,8 @@ namespace MegaMeshQueryHelpers
 		bool bSetUVs = false;
 		if (InQueryParams.bGetUVCoords)
 		{
-			if (FPCGMetadataAttribute<FVector2d>* Attribute = OutMetadata->GetMutableTypedAttribute<FVector2d>(MegaMeshQueryConstants::UVCoordAttribute))
+			if (FPCGMetadataAttribute<FVector2d>* Attribute = OutMetadata->FindOrCreateAttribute<FVector2d>(MegaMeshQueryConstants::UVCoordAttribute,
+				FVector2d::ZeroVector, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/false))
 			{
 				FVector2f UVValue = FVector2f::Zero();
 
@@ -208,7 +189,8 @@ namespace MegaMeshQueryHelpers
 				continue;
 			}
 
-			FPCGMetadataAttribute<float>* Attribute = OutMetadata->GetMutableTypedAttribute<float>(WeightLayerName);
+			FPCGMetadataAttribute<float>* Attribute = OutMetadata->FindOrCreateAttribute<float>(WeightLayerName, 0.f, /*bAllowsInterpolation=*/true,
+				/*bOverrideParent=*/true, /*bOverwriteIfTypeMismatch=*/false);
 			if (!Attribute)
 			{
 				continue;
@@ -367,8 +349,10 @@ bool UPCGMeshPartitionData::SamplePoint(const FTransform& InTransform, const FBo
 
 		if (OutMetadata)
 		{
-			MegaMeshQueryHelpers::ApplyHitMetadata(BestHitPointWorld, WorldHitNormal, BestHitTid, BestHitDistance, 
-				QueryParams, OutPoint, OutMetadata, /* bShouldCreateAttributes */true);
+			// InitializeTargetMetadata creates the attributes before sampling. The helpers still find or create each one, under the
+			// metadata's lock, for metadata that was not initialized from this data, such as a collapsed intersection's.
+			MegaMeshQueryHelpers::ApplyHitMetadata(BestHitPointWorld, WorldHitNormal, BestHitTid, BestHitDistance, QueryParams, OutPoint,
+				OutMetadata);
 			MegaMeshQueryHelpers::ApplyHitChannelsMetadata(Mesh, BestHitTid, FVector3f(BestHitBaryCoords), QueryParams, OutPoint, OutMetadata);
 		}
 
@@ -376,6 +360,22 @@ bool UPCGMeshPartitionData::SamplePoint(const FTransform& InTransform, const FBo
 	}
 
 	return false;
+}
+
+void UPCGMeshPartitionData::InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+{
+	check(MetadataToInitialize);
+
+	Super::InitializeTargetMetadata(InParams, MetadataToInitialize);
+
+	// Only add the hit and channel attributes if the metadata to initialize supports the elements domain.
+	FPCGMetadataDomain* MetadataDomain = MetadataToInitialize->GetMetadataDomain(PCGMetadataDomainID::Elements);
+	if (!MetadataDomain)
+	{
+		return;
+	}
+
+	MegaMeshQueryHelpers::CreateHitAttributes(QueryParams, MetadataDomain);
 }
 
 const UPCGPointArrayData* UPCGMeshPartitionData::CreatePointArrayData(FPCGContext* InContext, const FBox& InBounds) const
@@ -392,7 +392,13 @@ const UPCGBasePointData* UPCGMeshPartitionData::CreateBasePointData(FPCGContext*
 	using namespace PCGMegaMeshDataLocals;
 
 	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
-	Data->InitializeFromData(this);
+
+	// The points are the mesh's vertices, not hits, so their metadata skips the hit attributes this data's InitializeTargetMetadata
+	// adds for samplers; the channels are created below.
+	FPCGInitializeFromDataParams SpatialOnlyParams(this);
+	SpatialOnlyParams.bInheritMetadata = false;
+	Data->InitializeFromDataWithParams(SpatialOnlyParams);
+	Super::InitializeTargetMetadata(FPCGInitializeFromDataParams(this), Data->MutableMetadata());
 
 	FBox EffectiveBounds = Bounds;
 	if (InBounds.IsValid)
