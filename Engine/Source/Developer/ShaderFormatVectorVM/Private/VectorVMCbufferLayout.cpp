@@ -69,25 +69,6 @@ FCbufferLayoutResult BuildCbufferLayout(
 		Result.Error = FString::Printf(TEXT("Uniform block '%s' is used but no cbuffer declarations were found"), *CbufferVars[0]->StructName);
 		return Result;
 	}
-	else
-	{
-		// Fallback: sequential layout from only the SPIR-V-present cbuffer variables, using the high-water mark of
-		// accessed struct members as each one's size.
-		uint32 RunningOffset = 0;
-		for (FCbufferVarInfo* V : CbufferVars)
-		{
-			Result.UniformVarBaseOffsets.Add(V->VarId, RunningOffset);
-
-			uint32 CbufEndByte = 0;
-			for (const FCbufferMemberInfo& M : V->Members)
-			{
-				CbufEndByte = FMath::Max(CbufEndByte, M.ByteOffset + M.SizeBytes);
-			}
-			CbufEndByte = (CbufEndByte + 3u) & ~3u;
-			RunningOffset += CbufEndByte;
-		}
-		Result.TotalSizeBytes = RunningOffset;
-	}
 
 	// Override D3D-packed member offsets with C-struct offsets. DXC generates SPIR-V OpMemberDecorate Offset values
 	// following D3D cbuffer packing rules (e.g. float3 padded to float4 alignment within a row). The VectorVM runtime
