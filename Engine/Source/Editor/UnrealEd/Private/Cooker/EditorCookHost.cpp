@@ -5,10 +5,7 @@
 #include "Algo/Sort.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetData.h"
-#include "Commandlets/ShaderPipelineCacheToolsCommandlet.h"
 #include "Cooker/CookDependency.h"
-#include "Cooker/ODSCClientData.h"
-#include "Dom/JsonObject.h"
 #include "Editor.h"
 #include "EditorCommandLineUtils.h"
 #include "Engine/AssetManager.h"
@@ -24,8 +21,6 @@
 #include "ObjectTools.h"
 #include "PackageHelperFunctions.h"
 #include "ShaderCompiler.h"
-#include "ShaderStats.h"
-#include "ShaderStatsCollector.h"
 #include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "ThumbnailExternalCache.h"
@@ -61,132 +56,6 @@ static UEditorEngine& GetEditor()
 	// Programs that build against the editor without a UEditorEngine (e.g. UnrealConsole) must not drive the cooker.
 	checkf(GEditor, TEXT("The cook server requires a live UEditorEngine."));
 	return *GEditor;
-}
-
-class FEditorShaderRecompileRequest final : public IShaderRecompileRequest
-{
-public:
-	FEditorShaderRecompileRequest(const FString& PlatformName, FArchive& Ar)
-		: Data(PlatformName, &ModifiedFiles, &MeshMaterialMaps, &GlobalShaderMap)
-	{
-		Ar << Data;
-		Data.LoadedMaterialsToRecompile = &LoadedMaterials;
-		Data.ODSCCustomLoadMaterial = &FODSCClientData::FindMaterial;
-	}
-
-	virtual void Recompile(const FString& OutputDirectory) override
-	{
-		if (Data.CommandType != ODSCRecompileCommand::ResetMaterialCache)
-		{
-			FODSCClientData::ReloadChangedPackages();
-			RecompileShadersForRemote(Data, OutputDirectory);
-		}
-		// Released here, on the game thread, so that the materials can be collected before the waiting connection thread wakes up.
-		LoadedMaterials.Empty();
-	}
-
-	virtual void WriteResult(FArchive& Ar) override
-	{
-		Ar << MeshMaterialMaps;
-		Ar << GlobalShaderMap;
-	}
-
-private:
-	TArray<FString> ModifiedFiles;
-	TArray<uint8> MeshMaterialMaps;
-	TArray<uint8> GlobalShaderMap;
-	TArray<TStrongObjectPtr<UMaterialInterface>> LoadedMaterials;
-	FShaderRecompileData Data;
-};
-
-void FEditorCookHost::SkipShaderCompilation(bool bSkip)
-{
-	GShaderCompilingManager->SkipShaderCompilation(bSkip);
-}
-
-void FEditorCookHost::SetAllowForIncompleteShaderMaps(bool bAllow)
-{
-	GShaderCompilingManager->SetAllowForIncompleteShaderMaps(bAllow);
-}
-
-bool FEditorCookHost::IsCompilingShaders() const
-{
-	return GShaderCompilingManager->IsCompiling();
-}
-
-int32 FEditorCookHost::GetNumRemainingShaderJobs() const
-{
-	return GShaderCompilingManager->GetNumRemainingJobs();
-}
-
-void FEditorCookHost::ProcessAsyncShaderResults(float TimeSlice)
-{
-	GShaderCompilingManager->ProcessAsyncResults(TimeSlice, false /* bBlockOnGlobalShaderCompletion */);
-}
-
-void FEditorCookHost::OnMachineResourcesChanged(int32 NumCores, int32 NumCoresIncludingHyperthreads)
-{
-	GShaderCompilingManager->OnMachineResourcesChanged(NumCores, NumCoresIncludingHyperthreads);
-}
-
-FString FEditorCookHost::GetAbsoluteShaderDebugInfoDirectory() const
-{
-	return GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory();
-}
-
-void FEditorCookHost::RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory)
-{
-	TArray<uint8> GlobalShaderMap;
-	FShaderRecompileData Data(PlatformName, SP_NumPlatforms, bChangedOnly ? ODSCRecompileCommand::Changed : ODSCRecompileCommand::Global, nullptr, nullptr, &GlobalShaderMap);
-	Data.ODSCCustomLoadMaterial = &FODSCClientData::FindMaterial;
-	RecompileShadersForRemote(Data, OutputDirectory);
-}
-
-TUniquePtr<IShaderRecompileRequest> FEditorCookHost::ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar)
-{
-	return MakeUnique<FEditorShaderRecompileRequest>(PlatformName, Ar);
-}
-
-bool FEditorCookHost::RecompileChangedShaders(const FString& PlatformName)
-{
-	return RecompileChangedShadersForPlatform(PlatformName);
-}
-
-int32 FEditorCookHost::RunShaderPipelineCacheTools(const FString& Args)
-{
-	return UShaderPipelineCacheToolsCommandlet::StaticMain(Args);
-}
-
-IMPCollector* FEditorCookHost::CreateShaderStatsCollector(bool bDirector)
-{
-	return new FShaderStatsAggregator(bDirector ? FShaderStatsAggregator::EMode::Director : FShaderStatsAggregator::EMode::Worker);
-}
-
-void FEditorCookHost::ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories)
-{
-	::ShutdownShaderCompilers(TargetPlatforms, MetadataDirectories);
-}
-
-const FGuid& FEditorCookHost::GetMaterialShaderMapDDCGuid() const
-{
-	return ::GetMaterialShaderMapDDCGuid();
-}
-
-const FGuid& FEditorCookHost::GetGlobalShaderMapDDCGuid() const
-{
-	return ::GetGlobalShaderMapDDCGuid();
-}
-
-void FEditorCookHost::WriteShaderStats()
-{
-	FShaderStatsFunctions::WriteShaderStats();
-}
-
-TSharedPtr<FJsonObject> FEditorCookHost::GetShaderCompilerStats() const
-{
-	FShaderCompilerStats Stats;
-	GShaderCompilingManager->GetLocalStats(Stats);
-	return Stats.ToJson();
 }
 
 void FEditorCookHost::ProcessAsyncAssetTasks(TFunctionRef<void(UPackage*, bool)> PackageScope)

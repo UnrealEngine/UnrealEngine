@@ -35,11 +35,11 @@ class FAsyncIODelete;
 class FDiffModeCookServerUtils;
 class FDiffPackageWriter;
 class FIncrementalValidatePackageWriter;
+class FJsonObject;
 class FLayeredCookArtifactView;
 class FLooseFilesCookArtifactView;
 class FReferenceCollector;
 class FSavePackageContext;
-class FShaderLibraryChunkDataGenerator;
 class IAssetRegistry;
 class IPlugin;
 class ITargetPlatform;
@@ -173,6 +173,7 @@ namespace UE::Cook
 	class FBaseGameAssetRegistry;
 	class FBuildDefinitions;
 	class FCookDirector;
+	class FCookServerAccess;
 	class FCookGCDiagnosticContext;
 	class FCookSandbox;
 	class FCookWorkerClient;
@@ -186,8 +187,6 @@ namespace UE::Cook
 	class FRequestQueue;
 	class FRuntimeDependencyCache;
 	class FSaveCookedPackageContext;
-	class FShaderLibraryCookArtifact;
-	class FShaderLibraryCollector;
 	class FSoftGCHistory;
 	class FStallDetector;
 	class FValidationCookArtifact;
@@ -273,12 +272,12 @@ private:
 	{
 	public:
 		enum EManualTrigger {};
-		FPollable(const TCHAR* InDebugName, float InPeriodSeconds, float InPeriodIdleSeconds, FPollFunction&& InFunction);
-		FPollable(const TCHAR* InDebugName, EManualTrigger, FPollFunction&& InFunction);
+		UE_API FPollable(const TCHAR* InDebugName, float InPeriodSeconds, float InPeriodIdleSeconds, FPollFunction&& InFunction);
+		UE_API FPollable(const TCHAR* InDebugName, EManualTrigger, FPollFunction&& InFunction);
 
 	public:
 		/** Trigger the pollable to execute on the next PumpPollables */
-		void Trigger(UCookOnTheFlyServer& COTFS);
+		UE_API void Trigger(UCookOnTheFlyServer& COTFS);
 		/**
 		 * Run the pollable's callback function now. Note this means running it outside of its normal location which is not valid for all pollables.
 		 * PumpPollables is not thread safe, so this must be called on the scheduler thread.
@@ -306,9 +305,9 @@ private:
 	{
 	public:
 		FPollableQueueKey() = default;
-		explicit FPollableQueueKey(FPollable* InPollable);
-		explicit FPollableQueueKey(const TRefCountPtr<FPollable>& InPollable);
-		explicit FPollableQueueKey(TRefCountPtr<FPollable>&& InPollable);
+		UE_API explicit FPollableQueueKey(FPollable* InPollable);
+		UE_API explicit FPollableQueueKey(const TRefCountPtr<FPollable>& InPollable);
+		UE_API explicit FPollableQueueKey(TRefCountPtr<FPollable>&& InPollable);
 		bool operator<(const FPollableQueueKey& Other) const
 		{
 			return NextTimeSeconds < Other.NextTimeSeconds;
@@ -443,9 +442,6 @@ private:
 
 	/** Cached copy of asset registry */
 	IAssetRegistry* AssetRegistry = nullptr;
-
-	/** Map of platform name to scl.csv files we saved out. */
-	TMap<FName, TArray<FString>> OutSCLCSVPaths;
 
 	//////////////////////////////////////////////////////////////////////////
 	// legacyiterative ini settings checking
@@ -592,19 +588,12 @@ private:
 
 	void InitializePollables();
 	void PumpPollables(UE::Cook::FTickStackData& StackData, bool bIsIdle);
-	void PollFlushRenderingCommands();
 	TRefCountPtr<FPollable> CreatePollableLLM();
 	TRefCountPtr<FPollable> CreatePollableLLM_UMR();
 	TRefCountPtr<FPollable> CreatePollableTriggerGC();
 	void PollGarbageCollection(UE::Cook::FTickStackData& StackData);
 	void PollQueuedCancel(UE::Cook::FTickStackData& StackData);
 	void WaitForAsync(UE::Cook::FTickStackData& StackData);
-	void TickRecompileShaderRequestsPrivate(UE::Cook::FTickStackData& StackData);
-	/**
-	 * Completes every queued recompile request as cancelled so the connection threads blocked on them wake up.
-	 * With bInStopAcceptingNewRequests, later requests are refused immediately instead of being queued.
-	 */
-	void CancelPendingRecompileRequests(bool bInStopAcceptingNewRequests);
 
 public:
 
@@ -810,14 +799,6 @@ public:
 	 */
 	UE_API void ResetCook(TConstArrayView<TPair<const ITargetPlatform*, bool>> TargetPlatforms);
 
-	/**
-	 * Recompile any global shader changes 
-	 * if any are detected then clear the cooked platform data so that they can be rebuilt
-	 * 
-	 * @return return true if shaders were recompiled
-	 */
-	UE_API bool RecompileChangedShaders(const TArray<const ITargetPlatform*>& TargetPlatforms);
-
 	UE_API void TickRequestManager();
 
 	/**
@@ -836,18 +817,6 @@ public:
 	 * CookWorker) initialized to run CookByTheBook?
 	 */
 	UE_API bool IsDirectorCookByTheBook() const;
-
-	/**
-	 * Is the local CookOnTheFlyServer in a mode that uses ShaderCodeLibraries rather than storing shaders in
-	 * the Packages that use them?
-	 */
-	UE_API bool IsUsingShaderCodeLibrary() const;
-
-	/**
-	 * Was this cook by the book started with ECookByTheBookOptions::NoMaterialShaderCompile?
-	 * Material shader maps are then cooked empty and not fetched from the DDC, apart from the default materials.
-	 */
-	UE_API bool IsMaterialShaderCompilationDisabled() const;
 
 	/**
 	 * Is the local CookOnTheFlyServer using ZenStore (cooked packages are stored in Zen's Cache storage rather
@@ -937,9 +906,14 @@ public:
 	UE_API void CookerAddReferencedObjects(FReferenceCollector& Ar);
 	UE_API void PostGarbageCollect();
 
-	/** Calculate the ShaderLibrary codedir and metadatadir */
-	UE_API void GetShaderLibraryPaths(const ITargetPlatform* TargetPlatform, FString& OutShaderCodeDir,
-		FString& OutMetaDataPath, bool bUseProjectDirForDLC=false);
+	/** The work the artifacts run in the background, see ICookArtifact. */
+	UE_API bool HasArtifactAsyncWork() const;
+	UE_API int32 GetNumRemainingArtifactAsyncJobs() const;
+	UE_API void ProcessArtifactAsyncResults(float TimeSlice);
+	UE_API void OnMachineResourcesChanged(int32 NumCores, int32 NumCoresIncludingHyperthreads);
+	UE_API void GetArtifactCookStats(FJsonObject& Stats) const;
+	/** Calls Function for the registered artifacts, in registration order. */
+	UE_API void ForEachArtifact(TFunctionRef<void(UE::Cook::ICookArtifact&)> Function) const;
 
 	/** Print detailed stats from the cook. */
 	UE_API void PrintDetailedCookStats();
@@ -1047,61 +1021,6 @@ private:
 
 	void RegisterValidationCookArtifact();
 
-	/** Return the name to use for the project's global shader library */
-	FString GetProjectShaderLibraryName() const;
-
-	void RegisterShaderLibraryIncrementalCookArtifact(FBeginCookContext& BeginContext);
-	void ResolveShaderLibraryOutputMode(FBeginCookContext& BeginContext);
-	void PrimeZenShaderIncrementalState(FBeginCookContext& BeginContext);
-	bool IsZenShaderDescriptionReusable(const ITargetPlatform* TargetPlatform,
-		FName PackageName, const UE::Cook::FIncrementalCookAttachments& Attachments) const;
-	bool IsUsingZenShaderOutput() const { return bZenChunksShaderOutput; }
-
-	/** Invokes the necessary FShaderCodeLibrary functions to start cooking the shader code library. */
-	void BeginCookStartShaderCodeLibrary(FBeginCookContext& BeginContext);
-	/**
-	 * Finishes async operations from ShaderCodeLibraryBeginCookStart, saves initial data to disk,
-	 * and opens the library for the rest of the cook
-	 */
-	void BeginCookFinishShaderCodeLibrary(FBeginCookContext& BeginContext);
-    
-	/** Opens Global shader library. Global shaderlib is a special case - no chunks and not connected to assets. */
-	void OpenGlobalShaderLibrary();
-
-	/** Saves Global shader library. Global shaderlib is a special case - no chunks and not connected to assets. */
-	void SaveAndCloseGlobalShaderLibrary();
-
-	/** Invokes the necessary FShaderCodeLibrary functions to open a named code library. */
-	void OpenShaderLibrary(FString const& Name);
-    
-	/**
-	 * Finishes collection of data that should be in the named code library (e.g. load data from previous
-	 * incremental cook)
-	 */
-	void FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name, bool bInitializeReferenceTracking);
-	/**
-	 * Prune the named ShaderLibrary of any data no longer referenced by assets in the current cook or
-	 * IncrementalCook oplog.
-	 */
-	void PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name);
-
-	/** Invokes the necessary FShaderCodeLibrary functions to save and close a named code library. */
-	void SaveShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name);
-
-	/** Called during CookByTheBookFinished. */
-	void ShutdownShaderLibraryCookerAndCompilers(const FString& ProjectShaderLibraryName);
-
-	/** Log shader stats during CookByTheBookFinished. */
-	void DumpShaderTypeStats(const ITargetPlatform* TargetPlatform, const FString& PlatformNameString);
-
-	/**
-	 * Calls the ShaderPipelineCacheToolsCommandlet to build a upipelinecache file from the stable pipeline cache
-	 * (.spc, in the past textual .stablepc.csv) file, if any
-	 */
-	void CreatePipelineCache(const ITargetPlatform* TargetPlatform, const FString& LibraryName);
-
-	void RegisterShaderChunkDataGenerator();
-
 	/** Called at the end of CookByTheBook to write aggregated data such as AssetRegistry and shaders. */
 	void CookByTheBookFinished();
 	void CookByTheBookFinishedInternal();
@@ -1206,9 +1125,6 @@ private:
 	/** Empties SavePackageContexts and deletes the contents */
 	void ClearPackageStoreContexts();
 
-	/** Initialize shaders for the specified platforms when running cook on the fly. */
-	void InitializeShadersForCookOnTheFly(const TArrayView<ITargetPlatform* const>& NewTargetPlatforms);
-
 	/**
 	 * Some content plugins does not support all target platforms.
 	 * Build up a map of unsupported packages per platform that can be checked before saving.
@@ -1301,7 +1217,7 @@ private:
 	/** Get the path to the CookSettings file for the given artifact in the output directory for the given platform. */
 	FString GetCookSettingsFileName(const ITargetPlatform* TargetPlatform, const FString& ArtifactName) const;
 	/** Load the CookSettings configfile for the given ArtifactName from output directory for the given platform. */
-	FConfigFile LoadCookSettings(const ITargetPlatform* TargetPlatform, const FString& ArtifactName);
+	UE_API FConfigFile LoadCookSettings(const ITargetPlatform* TargetPlatform, const FString& ArtifactName);
 	/** Save the CookSettings configfile for the given ArtifactName to the output directory for the given platform. */
 	void SaveCookSettings(const FConfigFile& ConfigFile, const ITargetPlatform* TargetPlatform, const FString& ArtifactName) const;
 	/** Load the global CookSettings written at beginning of cook and rewrite them with CookInProgress flag removed. */
@@ -1311,8 +1227,8 @@ private:
 	 * Convert a path to a full sandbox path. Is effected by the cooking dlc settings.
 	 * This function should be used instead of calling the FSandbox Sandbox->ConvertToSandboxPath functions.
 	 */
-	FString ConvertToFullSandboxPath( const FString &FileName, bool bForWrite = false ) const;
-	FString ConvertToFullSandboxPath( const FString &FileName, bool bForWrite, const FString& PlatformName ) const;
+	UE_API FString ConvertToFullSandboxPath( const FString &FileName, bool bForWrite = false ) const;
+	UE_API FString ConvertToFullSandboxPath( const FString &FileName, bool bForWrite, const FString& PlatformName ) const;
 
 	/**
 	 * GetSandboxAssetRegistryFilename
@@ -1336,7 +1252,7 @@ private:
 	 * Get the sandbox root directory for that platform. Is effected by the CookingDlc settings.
 	 * This should be used instead of calling the Sandbox function.
 	 */
-	FString GetSandboxDirectory( const FString& PlatformName ) const;
+	UE_API FString GetSandboxDirectory( const FString& PlatformName ) const;
 
 	/* Create the delete-old-cooked-directory helper.*/
 	FAsyncIODelete& GetAsyncIODelete();
@@ -1354,13 +1270,13 @@ private:
 	 */
 	FString GetBaseDirectoryForDLC() const;
 
-	FString GetContentDirectoryForDLC() const;
+	UE_API FString GetContentDirectoryForDLC() const;
 
 	FString GetMountedAssetPathForDLC() const;
 
 	static FString GetMountedAssetPathForPlugin(const FString& InPluginName);
 
-	FString GetMetadataDirectory() const;
+	UE_API FString GetMetadataDirectory() const;
 
 	/**
 	 * Is the local CookOnTheFlyServer cooking a Project+Engine+EmbeddedPlugin Release that can be used as a
@@ -1405,14 +1321,6 @@ private:
 	void CommitUncookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
 	/** Helper for package saves using ExternalActors: record ExternalActors for incremental builds. */
 	void RecordExternalActorDependencies(TConstArrayView<FName> ExternalActorDependencies);
-
-	/**
-	 * Save the global shader map
-	 *
-	 * @param Platforms List of platforms to make global shader maps for
-	 */
-	void SaveGlobalShaderMapFiles(const TArrayView<const ITargetPlatform* const>& Platforms, bool bChangedOnly);
-
 
 	/** Create sandbox file in directory using current settings supplied */
 	void CreateSandboxFile(FBeginCookContext& BeginContext);
@@ -1470,12 +1378,12 @@ private:
 
 	UE::Cook::ICookArtifactView& FindOrCreateCookArtifactReader(const ITargetPlatform* TargetPlatform);
 	const UE::Cook::ICookArtifactView* FindCookArtifactReader(const ITargetPlatform* TargetPlatform) const;
-	ICookedPackageWriter& FindOrCreatePackageWriter(const ITargetPlatform* TargetPlatform);
+	UE_API ICookedPackageWriter& FindOrCreatePackageWriter(const ITargetPlatform* TargetPlatform);
 	const ICookedPackageWriter* FindPackageWriter(const ITargetPlatform* TargetPlatform) const;
 	void FindOrCreateSaveContexts(TConstArrayView<const ITargetPlatform*> TargetPlatforms);
-	UE::Cook::FCookSavePackageContext& FindOrCreateSaveContext(const ITargetPlatform* TargetPlatform);
-	UE::Cook::FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform);
-	const UE::Cook::FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform) const;
+	UE_API UE::Cook::FCookSavePackageContext& FindOrCreateSaveContext(const ITargetPlatform* TargetPlatform);
+	UE_API UE::Cook::FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform);
+	UE_API const UE::Cook::FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform) const;
 	/** Allocate a new FCookSavePackageContext and ICookedPackageWriter for the given platform. */
 	UE::Cook::FCookSavePackageContext* CreateSaveContext(const ITargetPlatform* TargetPlatform);
 	/**
@@ -1700,9 +1608,6 @@ private:
 	TArray<TRefCountPtr<UE::Cook::ICookArtifact>> CookArtifacts;
 	UE::Cook::FGlobalCookArtifact* GlobalArtifact = nullptr;
 	UE::Cook::FValidationCookArtifact* ValidationArtifact = nullptr;
-	UE::Cook::FShaderLibraryCookArtifact* ShaderLibraryArtifact = nullptr;
-	/** Resolved once per cook after writer selection and before shader library initialization. */
-	bool bZenChunksShaderOutput = false;
 
 	/**
 	 * Heap of Pollables to tick, ordered by NextTimeSeconds.
@@ -1717,10 +1622,6 @@ private:
 	TArray<FPollableQueueKey> PollablesDeferredTriggers;
 	/** Together with bPollablesInTick, provides a lock around Pollables. */
 	FCriticalSection PollablesLock;
-	TRefCountPtr<FPollable> RecompileRequestsPollable;
-	/** Orders connection-thread enqueues against CancelPendingRecompileRequests, so a request can never be queued after the drain and wait forever. */
-	FCriticalSection RecompileRequestsAcceptLock;
-	bool bAcceptingRecompileRequests = true;
 	TRefCountPtr<FPollable> QueuedCancelPollable;
 	TRefCountPtr<FPollable> DirectorPollable;
 	double PollNextTimeSeconds = 0.;
@@ -1750,6 +1651,7 @@ private:
 	friend UE::Cook::FCookGCDiagnosticContext;
 	friend UE::Cook::FCookGenerationInfo;
 	friend UE::Cook::FCookSavePackageContext;
+	friend UE::Cook::FCookServerAccess;
 	friend UE::Cook::FCookWorkerClient;
 	friend UE::Cook::FCookWorkerServer;
 	friend UE::Cook::FGenerationHelper;
@@ -1767,9 +1669,6 @@ private:
 	friend UE::Cook::FRequestCluster;
 	friend UE::Cook::FSaveCookedPackageContext;
 	friend UE::Cook::FScopeFindCookReferences;
-	friend UE::Cook::FShaderLibraryCookArtifact;
-	friend UE::Cook::FShaderLibraryCollector;
-	friend class FShaderLibraryChunkDataGenerator;
 	friend UE::Cook::FSoftGCHistory;
 	friend UE::Cook::FWorkerRequestsLocal;
 	friend UE::Cook::FWorkerRequestsRemote;

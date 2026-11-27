@@ -29,6 +29,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/SavePackage.h"
 
+#define UE_API COOKER_API
+
 class FCbFieldView;
 class FCbWriter;
 class ITargetPlatform;
@@ -483,4 +485,6 @@ extern int32 GCookProgressDisplay;
  * @param Message to log
  * @param Severity of the message
  */
-void LogCookerMessage(const FString& MessageText, EMessageSeverity::Type Severity);
+UE_API void LogCookerMessage(const FString& MessageText, EMessageSeverity::Type Severity);
+
+#undef UE_API

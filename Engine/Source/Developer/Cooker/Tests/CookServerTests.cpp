@@ -2,13 +2,13 @@
 
 #if WITH_LOW_LEVEL_TESTS
 
+#include "Cooker/DefaultCookHost.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CookTestProject.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "TestCookHost.h"
 #include "TestHarness.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/Package.h"
@@ -19,7 +19,7 @@ namespace UE::Cook::Tests
 
 TEST_CASE("Cooker::Server::Initializes", "[Cooker]")
 {
-	FTestCookHost Host;
+	FDefaultCookHost Host;
 	UCookOnTheFlyServer Server(Host);
 	Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None);
 	CHECK(Server.IsCookByTheBookMode());
@@ -32,7 +32,7 @@ TEST_CASE("Cooker::Server::CooksNothing", "[Cooker]")
 	REQUIRE(Platform);
 
 	const FString OutputDir = FPaths::CreateTempFilename(*FPaths::EngineIntermediateDir(), TEXT("CookerTests"), TEXT(""));
-	FTestCookHost Host;
+	FDefaultCookHost Host;
 	UCookOnTheFlyServer Server(Host);
 	Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, OutputDir);
 

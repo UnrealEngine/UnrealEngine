@@ -12,9 +12,9 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CookOnTheSide/CookLog.h"
-#include "Cooker/CookHost.h"
 #include "CoreGlobals.h"
 #include "DerivedDataBuildExecutor.h"
+#include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDevice.h"
@@ -425,7 +425,7 @@ namespace DetailedCookStats
 			ADD_COOK_STAT_FLT(" 1", WaitOnCommandFileTimeSec);
 		});
 
-	void SendLogCookStats(UE::Cook::ICookHost& Host)
+	void SendLogCookStats(const UCookOnTheFlyServer& Server)
 	{
 		/** Used to store profile data for custom logging. */
 		struct FCookProfileData
@@ -661,13 +661,12 @@ namespace DetailedCookStats
 
 		if (CookStatsWriter)
 		{
-			TSharedPtr<FJsonObject> JsonShaderCompilerStats = Host.GetShaderCompilerStats();
-			FJsonSerializer::Serialize(
-				MakeShared<FJsonValueObject>(JsonShaderCompilerStats),
-				TEXT("ShaderCompilerStats"),
-				CookStatsWriter.ToSharedRef(),
-				false
-			);
+			FJsonObject ExtensionStats;
+			Server.GetArtifactCookStats(ExtensionStats);
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Stats : ExtensionStats.Values)
+			{
+				FJsonSerializer::Serialize(Stats.Value, FString(Stats.Key), CookStatsWriter.ToSharedRef(), false);
+			}
 		}
 
 		if (!CookStatsFileName.IsEmpty() && CookStatsWriter)

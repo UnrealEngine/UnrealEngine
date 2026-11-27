@@ -236,7 +236,7 @@ UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> UCookOnTheFlyS
 
 									if (MultiPassContext->bIsFirstPass)
 									{
-										Context->EndShaderCapture();
+										Context->ArtifactsEndPackageSave();
 									}
 									const bool bIsAnotherSaveNeeded = Context->PackageWriter->IsAnotherSaveNeeded(Context->SavePackageResult, SaveArgs);
 									if (MultiPassContext->bIsFirstPass)
@@ -275,7 +275,7 @@ UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> UCookOnTheFlyS
 									Context->FinishPlatform();
 								};
 
-							Context->BeginShaderCapture();
+							Context->ArtifactsBeginPackageSave();
 							ScheduleSave(MultiPassContext);
 						}
 					}
@@ -391,7 +391,7 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 			bool IsFirstPass = true;
 			if (!bSkipSave)
 			{
-				Context.BeginShaderCapture();
+				Context.ArtifactsBeginPackageSave();
 			}
 			for (;;)
 			{
@@ -421,7 +421,7 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 
 				if (IsFirstPass && !bSkipSave)
 				{
-					Context.EndShaderCapture();
+					Context.ArtifactsEndPackageSave();
 				}
 				bool IsAnotherSaveNeeded = Context.PackageWriter->IsAnotherSaveNeeded(Context.SavePackageResult, SaveArgs);
 				if (IsFirstPass)
@@ -603,6 +603,49 @@ void FSaveCookedPackageContext::SetupPackage()
 			SaveFlags |= SAVE_CookSoftPackageReferences;
 		}
 	}
+}
+
+FCookPackageSave FSaveCookedPackageContext::GetCookPackageSave()
+{
+	return { COTFS, PackageData.GetPackageName(), TargetPlatform, *PackageWriter, ArchiveCookContext.GetPtrOrNull(),
+		PlatformCookAttachments.AdditionalAttachments, ShaderMapHashes };
+}
+
+void FSaveCookedPackageContext::ArtifactsBeginPackageSave()
+{
+	FCookPackageSave Save = GetCookPackageSave();
+	COTFS.ForEachArtifact([&Save](ICookArtifact& Artifact) { Artifact.BeginPackageSave(Save); });
+}
+
+void FSaveCookedPackageContext::ArtifactsEndPackageSave()
+{
+	FCookPackageSave Save = GetCookPackageSave();
+	COTFS.ForEachArtifact([&Save](ICookArtifact& Artifact) { Artifact.EndPackageSave(Save); });
+}
+
+void FSaveCookedPackageContext::ArtifactsValidatePackageSave()
+{
+	if (!bPlatformSetupSuccessful || !EnumHasAnyFlags(CommitType, EReachability::TargetAll)
+		|| !HasSavePackageResult() || !SavePackageResult.IsSuccessful())
+	{
+		return;
+	}
+	FCookPackageSave Save = GetCookPackageSave();
+	Save.ArchiveCookContext = nullptr;
+	COTFS.ForEachArtifact([this, &Save](ICookArtifact& Artifact)
+	{
+		if (!Artifact.ValidatePackageSave(Save))
+		{
+			SavePackageResult = ESavePackageResult::Error;
+		}
+	});
+}
+
+void FSaveCookedPackageContext::ArtifactsCommitPackageSave(bool bSuccessful)
+{
+	FCookPackageSave Save = GetCookPackageSave();
+	Save.ArchiveCookContext = nullptr;
+	COTFS.ForEachArtifact([&Save, bSuccessful](ICookArtifact& Artifact) { Artifact.CommitPackageSave(Save, bSuccessful); });
 }
 
 void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPlatform, int32 InPlatformIndex)
@@ -855,7 +898,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 	}
 	check(PlatformIndex >= 0 && PlatformDependencies.IsValidIndex(PlatformIndex));
 
-	ValidateShaderCapture();
+	ArtifactsValidatePackageSave();
 	bool bSuccessful = HasSavePackageResult() ? SavePackageResult.IsSuccessful() : false;
 	ECookResult CookResult;
 
@@ -925,7 +968,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 	// Commit the saved bytes and the incremental cook data to the PackageWriter.
 	if (bPlatformSetupSuccessful)
 	{
-		CommitShaderCapture(bSuccessful);
+		ArtifactsCommitPackageSave(bSuccessful);
 		ICookedPackageWriter::FCommitPackageInfo Info;
 		Info.Attachments = GetCommitAttachments();
 		Info.Status = HasSavePackageResult() ? PackageResultToCommitStatus(SavePackageResult.Result)

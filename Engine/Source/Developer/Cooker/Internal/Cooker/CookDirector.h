@@ -24,6 +24,8 @@
 
 #include <atomic>
 
+#define UE_API COOKER_API
+
 class FCbObject;
 class FCbWriter;
 class FRunnableThread;
@@ -167,7 +169,7 @@ public:
 	EShowWorker GetShowWorkerOption() const { return ShowWorkerOption; }
 
 	/** Register a Collector to receive messages of its MessageType from CookWorkers. */
-	void Register(IMPCollector* Collector);
+	UE_API void Register(IMPCollector* Collector);
 	/** Unegister a Collector that was registered. */
 	void Unregister(IMPCollector* Collector);
 
@@ -547,3 +549,5 @@ public:
 };
 
 } // namespace UE::Cook
+
+#undef UE_API

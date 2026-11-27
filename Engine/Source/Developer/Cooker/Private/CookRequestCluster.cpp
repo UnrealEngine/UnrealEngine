@@ -11,6 +11,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "Cooker/CookArtifact.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookGenerationHelper.h"
@@ -25,7 +26,6 @@
 #include "Cooker/CookTypes.h"
 #include "Cooker/PackageDigest.h"
 #include "Cooker/PackageTracker.h"
-#include "Cooker/ShaderLibraryCooking.h"
 #include "Cooker/TargetDomainUtils.h"
 #include "CookerSettings.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
@@ -2133,15 +2133,14 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 			continue;
 		}
 
-		if (Cluster.COTFS.IsUsingZenShaderOutput()
-			&& PackagePlatformData.GetWhereCooked() == EWhereCooked::ThisSession
+		if (PackagePlatformData.GetWhereCooked() == EWhereCooked::ThisSession
 			&& QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success
-			&& !Cluster.COTFS.IsZenShaderDescriptionReusable(TargetPlatform, PackageName,
-				QueryPlatformData.CookAttachments))
+			&& !Algo::AllOf(Cluster.COTFS.CookArtifacts, [&](const TRefCountPtr<ICookArtifact>& Artifact)
+				{
+					return Artifact->CanReuseCommittedPackage(TargetPlatform, PackageName,
+						QueryPlatformData.CookAttachments);
+				}))
 		{
-			UE_LOGF(LogCook, Display,
-				"Recooking %ls for %ls because its committed shader description is missing or unconsumed",
-				*PackageName.ToString(), *TargetPlatform->PlatformName());
 			SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
 				EIncrementallyModifiedReason::TargetDomainKey, SetModifiedArgs);
 			continue;
@@ -3395,10 +3394,14 @@ void FRequestCluster::FQueryVertexBatch::Send()
 			{
 				RecordCacheResults(PackageName, PlatformIndex, MoveTemp(Attachments));
 			};
-			const FUtf8StringView ShaderAttachmentKeys[] = { ShaderLibraryDescriptionAttachmentKey };
-			const TConstArrayView<FUtf8StringView> AdditionalKeys = ThreadSafeOnlyVars.Cluster.IsIncrementalCook()
-				&& ThreadSafeOnlyVars.Cluster.COTFS.IsUsingZenShaderOutput()
-				? MakeArrayView(ShaderAttachmentKeys) : TConstArrayView<FUtf8StringView>();
+			TArray<FUtf8StringView> AdditionalKeys;
+			if (ThreadSafeOnlyVars.Cluster.IsIncrementalCook())
+			{
+				for (const TRefCountPtr<ICookArtifact>& Artifact : ThreadSafeOnlyVars.Cluster.COTFS.CookArtifacts)
+				{
+					Artifact->GetIncrementalAttachmentKeys(AdditionalKeys);
+				}
+			}
 			FIncrementalCookAttachments::Fetch(PlatformData.PackageIds, FetchPlatformData.Platform,
 				FetchPlatformData.Writer, AdditionalKeys, MoveTemp(Callback));
 		}

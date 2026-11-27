@@ -3147,7 +3147,7 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 		// When we are forced, because the caller has an urgent package to save, call ProcessAsyncResults
 		// with a small timeslice in case we need to process shaders to unblock the package
 		constexpr float TimeSlice = 0.01f;
-		CookOnTheFlyServer.Host.ProcessAsyncShaderResults(TimeSlice);
+		CookOnTheFlyServer.ProcessArtifactAsyncResults(TimeSlice);
 	}
 
 	// Future proof as each callback thread gets its own thread_local scope so that the thread_local state

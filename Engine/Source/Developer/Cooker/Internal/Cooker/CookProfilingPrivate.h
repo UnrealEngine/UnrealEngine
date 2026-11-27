@@ -45,12 +45,12 @@ public:
 	FScopeTimer(const FScopeTimer&) = delete;
 	FScopeTimer(FScopeTimer&&) = delete;
 
-	FScopeTimer(int InId, const char* InName);
+	UE_API FScopeTimer(int InId, const char* InName);
 
-	void Start();
+	UE_API void Start();
 	void Stop();
 
-	~FScopeTimer();
+	UE_API ~FScopeTimer();
 
 private:
 	struct FTaskTimingState
@@ -227,11 +227,11 @@ extern double TickCookOnTheSidePrepareSaveTimeSec;
 extern double BlockOnAssetRegistryTimeSec;
 extern double GameCookModificationDelegateTimeSec;
 extern UE_API double TickLoopGCTimeSec;
-extern double TickLoopRecompileShaderRequestsTimeSec;
-extern double TickLoopShaderProcessAsyncResultsTimeSec;
+extern UE_API double TickLoopRecompileShaderRequestsTimeSec;
+extern UE_API double TickLoopShaderProcessAsyncResultsTimeSec;
 extern double TickLoopProcessDeferredCommandsTimeSec;
 extern double TickLoopTickCommandletStatsTimeSec;
-extern double TickLoopFlushRenderingCommandsTimeSec;
+extern UE_API double TickLoopFlushRenderingCommandsTimeSec;
 extern UE_API double ShaderFlushTimeSec;
 extern double ValidationTimeSec;
 
@@ -249,7 +249,7 @@ extern int32 PeakSaveQueueSize;
 
 extern TMap<FTopLevelAssetPath, uint32> NumPackagesIncrementallyModifiedByClass;
 
-void SendLogCookStats(UE::Cook::ICookHost& Host);
+void SendLogCookStats(const UCookOnTheFlyServer& Server);
 
 }
 #endif

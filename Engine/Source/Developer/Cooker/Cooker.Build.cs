@@ -13,6 +13,7 @@ public class Cooker : ModuleRules
 			"Core",
 			"CoreUObject",
 			"IoStoreUtilities",
+			"MainLoop",
 			"NetworkFileSystem",
 			"SandboxFile",
 		]);
@@ -37,9 +38,6 @@ public class Cooker : ModuleRules
 			"MessagingCommon",
 			"PakFileUtilities",
 			"Projects",
-			"RenderCore",
-			"RHI",
-			"ShaderCompiling",
 			"Sockets",
 			"TargetPlatform",
 			"TextureFormat",
@@ -56,6 +54,6 @@ public class Cooker : ModuleRules
 	// The tests cook in the process Tests/CookerTestSetup.cpp starts
 	public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
 	{
-		TestModule.PrivateDependencyModuleNames.AddRange(["MainLoop", "TargetPlatform", "WindowsTargetPlatform"]);
+		TestModule.PrivateDependencyModuleNames.AddRange(["Json", "MainLoop", "TargetPlatform", "WindowsTargetPlatform"]);
 	}
 }

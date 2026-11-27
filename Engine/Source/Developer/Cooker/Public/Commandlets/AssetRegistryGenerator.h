@@ -182,7 +182,7 @@ public:
 	 * Register a chunk data generator with this generator.
 	 * @note Should be called prior to SaveManifests.
 	 */
-	void RegisterChunkDataGenerator(TSharedRef<IChunkDataGenerator> InChunkDataGenerator);
+	UE_API void RegisterChunkDataGenerator(TSharedRef<IChunkDataGenerator> InChunkDataGenerator);
 
 	/**
 	* PreSave

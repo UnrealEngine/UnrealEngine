@@ -29,6 +29,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API COOKER_API
+
 class FReferenceCollector;
 class ITargetPlatform;
 class FCbFieldView;
@@ -530,9 +532,9 @@ public:
 	 * FindOrAdd each TargetPlatform and set its flags: CookAttempted=false.
 	 * In Version that takes no TargetPlatform, CookAttempted is cleared from all existing platforms.
 	 */
-	void ClearCookResults(const TConstArrayView<const ITargetPlatform*> TargetPlatforms);
-	void ClearCookResults();
-	void ClearCookResults(const ITargetPlatform* TargetPlatform);
+	UE_API void ClearCookResults(const TConstArrayView<const ITargetPlatform*> TargetPlatforms);
+	UE_API void ClearCookResults();
+	UE_API void ClearCookResults(const ITargetPlatform* TargetPlatform);
 	/** For all platforms, flags modified by exploration for the given bits are reset; reachability is cleared. */
 	void ResetExploration(EReachability InReachability);
 
@@ -542,13 +544,13 @@ public:
 		GetPlatformDatasConstKeysMutableValues();
 
 	/** Add a platform if not already existing and return a writable pointer to its flags. */
-	FPackagePlatformData& FindOrAddPlatformData(const ITargetPlatform* TargetPlatform);
+	UE_API FPackagePlatformData& FindOrAddPlatformData(const ITargetPlatform* TargetPlatform);
 
 	/** Find a platform if it exists and return a writable pointer to its flags. */
-	FPackagePlatformData* FindPlatformData(const ITargetPlatform* TargetPlatform);
+	UE_API FPackagePlatformData* FindPlatformData(const ITargetPlatform* TargetPlatform);
 
 	/** Find a platform if it exists and return a writable pointer to its flags. */
-	const FPackagePlatformData* FindPlatformData(const ITargetPlatform* TargetPlatform) const;
+	UE_API const FPackagePlatformData* FindPlatformData(const ITargetPlatform* TargetPlatform) const;
 
 	/** Return true if and only if at least one platform has been cooked. */
 	bool HasAnyCookedPlatform() const;
@@ -575,7 +577,7 @@ public:
 	 * Return the CookResult for the given platform.  If the platform has not been cooked,
 	 * returns ECookResult::NotAttempted, otherwise returns whatever result has been set.
 	 */
-	ECookResult GetCookResults(const ITargetPlatform* Platform) const;
+	UE_API ECookResult GetCookResults(const ITargetPlatform* Platform) const;
 	/** Get/Set the SuppressCookReason for the package. Defaults to ESuppressCookReason::NotSuppressed. */
 	ESuppressCookReason GetSuppressCookReason() const;
 	/** Get/Set the SuppressCookReason for the package. Defaults to ESuppressCookReason::NotSuppressed. */
@@ -1355,7 +1357,7 @@ public:
 	FPackageData& FindOrAddPackageData(const FName& PackageName, const FName& NormalizedFileName);
 
 	/** Return the PackageData with the given PackageName if one exists, otherwise return nullptr. */
-	FPackageData* FindPackageDataByPackageName(const FName& PackageName);
+	UE_API FPackageData* FindPackageDataByPackageName(const FName& PackageName);
 	/**
 	 * Return a pointer to the PackageData for the given PackageName. If one does not already exist,
 	 * find its FileName on disk and create the PackageData.  Will fail if the path is not mounted,
@@ -1501,7 +1503,7 @@ public:
 	 * FailedPackages all packages that were committed for any platform with other results. The output variables are
 	 * permitted to point to the same array.
 	 */
-	void GetCommittedPackagesForPlatform(const ITargetPlatform* Platform, TArray<FPackageData*>& SucceededPackages,
+	UE_API void GetCommittedPackagesForPlatform(const ITargetPlatform* Platform, TArray<FPackageData*>& SucceededPackages,
 		TArray<FPackageData*>& FailedPackages);
 
 	/**
@@ -2333,3 +2335,5 @@ inline void FPackageDatas::EnumeratePackageDatasWithinLock(CallbackType&& Callba
 }
 
 } // namespace UE::Cook
+
+#undef UE_API

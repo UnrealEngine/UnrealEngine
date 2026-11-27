@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
+#include "HAL/Platform.h"
+
+class ITargetPlatform;
+class UCookOnTheFlyServer;
+
+#define UE_API COOKER_API
+
+namespace UE::Cook
+{
+
+class ICookHost;
+
+/** Cooks the platforms by the book. Params is the command line of the cook commandlet and holds the options of the cook. */
+UE_API bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArrayView<ITargetPlatform*> Platforms);
+
+/** Cooks as a worker of the director that started the process. */
+UE_API bool RunCookWorker(ICookHost& Host, const FString& Params);
+
+/** Collects garbage if the results of a tick of the server ask for it. */
+UE_API void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS, bool bPartialGC);
+
+} // namespace UE::Cook
+
+#undef UE_API

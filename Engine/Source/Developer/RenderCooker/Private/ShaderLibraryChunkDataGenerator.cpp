@@ -2,6 +2,7 @@
 
 #include "ShaderLibraryChunkDataGenerator.h"
 
+#include "RenderCooker/ShaderLibraryCooking.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "ShaderLibrary/ShaderLibraryCookData.h"
@@ -55,14 +56,14 @@ void FShaderLibraryChunkDataGenerator::BeginGenerateChunkDataFiles(FBeginGenerat
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
 	FString ShaderCodeDir;
 	FString MetaDataPath;
-	COTFS.GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
+	UE::Cook::FShaderCooker::Get(COTFS).GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
 	FShaderLibraryCooker::DeleteShaderLibraryChunks(TargetPlatform, ShaderCodeDir, MetaDataPath);
 }
 
 int64 FShaderLibraryChunkDataGenerator::GetAdditionalGeneratedBytes(int32 ChunkId,
 	const ITargetPlatform* TargetPlatform) const
 {
-	return COTFS.IsUsingZenShaderOutput() && PlatformNameUsedForIni == TargetPlatform->IniPlatformName()
+	return UE::Cook::FShaderCooker::Get(COTFS).IsUsingZenShaderOutput() && PlatformNameUsedForIni == TargetPlatform->IniPlatformName()
 		? AdditionalGeneratedBytes.FindRef(ChunkId) : 0;
 }
 
@@ -77,7 +78,7 @@ void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChun
 		// get the sandbox content directory here, to relieve shaderlib from including the wrapper
 		FString ShaderCodeDir;
 		FString MetaDataPath;
-		COTFS.GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
+		UE::Cook::FShaderCooker::Get(COTFS).GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
 
 		bool bHasData;
 		UE::Cook::EPackagingSystem PackagingSystem = COTFS.IsUsingIoStore() ? UE::Cook::EPackagingSystem::IoStore
@@ -90,10 +91,10 @@ void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChun
 				InChunkId, *TargetPlatform->PlatformName());
 			return;
 		}
-		if (COTFS.IsUsingZenShaderOutput())
+		if (UE::Cook::FShaderCooker::Get(COTFS).IsUsingZenShaderOutput())
 		{
-			FString LibraryName = COTFS.GetProjectShaderLibraryName();
-			if (COTFS.IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild))
+			FString LibraryName = UE::Cook::FShaderCooker::Get(COTFS).GetProjectShaderLibraryName();
+			if (UE::Cook::FCookServerAccess::IsCookFlagSet(COTFS, ECookInitializationFlags::LegacyIterativeSharedBuild))
 			{
 				LibraryName += TEXT("_SC");
 			}

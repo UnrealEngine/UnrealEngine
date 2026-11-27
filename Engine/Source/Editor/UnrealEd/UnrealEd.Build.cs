@@ -142,6 +142,7 @@ public class UnrealEd : ModuleRules
 				"MeshUtilitiesCommon",
 				"SkeletalMeshUtilitiesCommon",
 				"TextureUtilitiesCommon",
+				"RenderCooker",
 				"RenderCore",
 				"RHI",
 				"Sockets",

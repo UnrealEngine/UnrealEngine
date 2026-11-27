@@ -14,12 +14,16 @@
 #include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"
 
+class FJsonObject;
 class ITargetPlatform;
 class UCookOnTheFlyServer;
 class UPackage;
+struct FBeginCookContext;
 namespace UE::Cook { class FSaveCookedPackageContext; }
 namespace UE::Cook { class ICookArtifactView; }
 namespace UE::Cook { class ICookInfo; }
+namespace UE::Cook { struct FCookPackageSave; }
+namespace UE::Cook { struct FIncrementalCookAttachments; }
 namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 namespace UE::TargetDomain { class FEditorDomainOplog; }
 
@@ -296,6 +300,91 @@ public:
 	 */
 	virtual void StoreDataInOplog(Artifact::FStoreDataInOplogContext& Context)
 	{
+	}
+
+	/**
+	 * The functions below are the points of a cook where an artifact that cooks a kind of content of its own, such
+	 * as shaders, takes part. The cooker calls them on every registered artifact, in registration order. An
+	 * artifact that needs them on CookWorkers overrides RegisterOnCookWorker to return true.
+	 */
+
+	/** The work it runs in the background for the packages that are cooked, such as shader compile jobs. */
+	virtual bool HasAsyncWork() const { return false; }
+	virtual int32 GetNumRemainingAsyncJobs() const { return 0; }
+	virtual void ProcessAsyncResults(float TimeSlice) {}
+	virtual void OnMachineResourcesChanged(int32 NumCores, int32 NumCoresIncludingHyperthreads) {}
+	/** Adds one field for each group of stats it has for the cook stats. */
+	virtual void GetCookStats(FJsonObject& Stats) const {}
+
+	/** The start of a cook by the book, on the CookDirector and on CookWorkers, in call order. */
+	virtual void OnSessionPlatformsSelected(FBeginCookContext& BeginContext) {}
+	virtual void OnBeginCookSettingsLoaded(FBeginCookContext& BeginContext) {}
+	/** Work that is started early and finished in OnBeginCookSandboxReady. It can not use the sandbox directory. */
+	virtual void OnBeginCookStartAsyncWork(FBeginCookContext& BeginContext) {}
+	virtual void OnBeginCookSandboxReady(FBeginCookContext& BeginContext) {}
+	/** Not called on CookWorkers. */
+	virtual void OnBeginCookPackageWritersReady(FBeginCookContext& BeginContext) {}
+
+	/** The end of a cook by the book, in call order. */
+	virtual void OnEndCookRegisterChunkDataGenerators() {}
+	/** Before the cooked packages of each platform are collected and reported to the cook artifacts. */
+	virtual void OnEndCookBeforeCollect() {}
+	/** After all platforms have reported. */
+	virtual void OnEndCookAfterCollect() {}
+	/** For each platform, after its asset registry and cooker open order are written. */
+	virtual void OnEndCookSavePlatform(const ITargetPlatform* TargetPlatform) {}
+	/** After all platforms are saved. */
+	virtual void OnEndCookShutdown() {}
+	/** The cook by the book session shuts down, also when the cook was cancelled. */
+	virtual void OnShutdownCookByTheBook() {}
+
+	/** A CookWorker has finished, before and after its package stores are finalized. */
+	virtual void OnFinishCookWorker() {}
+	virtual void OnShutdownCookWorker() {}
+
+	/** Adds its pollables to the tick schedule of the cooker. */
+	virtual void AddPollables() {}
+
+	/** Cook on the fly: on start, and after the network server is created, where requests are bound. */
+	virtual void OnStartCookOnTheFly() {}
+	virtual void OnCookOnTheFlyNetworkServerCreated() {}
+	/** A cook on the fly session begins: files that connecting clients need are written to the sandbox. */
+	virtual void OnBeginCookOnTheFly(FBeginCookContext& BeginContext) {}
+	/** Before the request manager joins its connection threads, and after the session is shut down. */
+	virtual void OnStopCookOnTheFlyRequests() {}
+	virtual void OnShutdownCookOnTheFly() {}
+
+	/**
+	 * Called for each platform when cook time cvar control is on. Maps its own platform keys to the cvars of the
+	 * cooked platform.
+	 */
+	virtual void RegisterPlatformCVarMappings(const ITargetPlatform* TargetPlatform) {}
+	/**
+	 * Adds the versions and settings the cooked output of the platform depends on. A change of any of them
+	 * invalidates the previous cook.
+	 */
+	virtual void AddSettingsVersions(const ITargetPlatform* TargetPlatform, TMap<FString, FString>& Versions) const {}
+	virtual void PrintDetailedCookStats() {}
+
+	/** The save of each cooked package for each platform. Before the first save of the package for the platform. */
+	virtual void BeginPackageSave(FCookPackageSave& Save) {}
+	/** After the first save, before any further save the package writer asks for. */
+	virtual void EndPackageSave(FCookPackageSave& Save) {}
+	/** For a successful save that will be committed. Returning false fails the save; the artifact logs why. */
+	virtual bool ValidatePackageSave(const FCookPackageSave& Save) { return true; }
+	/** Right before the package is committed to the package writer. */
+	virtual void CommitPackageSave(FCookPackageSave& Save, bool bSuccessful) {}
+
+	/** Adds the keys of the attachments an incremental cook has to fetch for CanReuseCommittedPackage. */
+	virtual void GetIncrementalAttachmentKeys(TArray<FUtf8StringView>& OutKeys) const {}
+	/**
+	 * For a package committed successfully earlier in this session. Returning false cooks it again; the artifact
+	 * logs why.
+	 */
+	virtual bool CanReuseCommittedPackage(const ITargetPlatform* TargetPlatform, FName PackageName,
+		const FIncrementalCookAttachments& Attachments) const
+	{
+		return true;
 	}
 };
 

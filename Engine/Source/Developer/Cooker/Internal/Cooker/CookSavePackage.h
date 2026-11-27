@@ -22,6 +22,7 @@ class FSavePackageContext;
 class ITargetPlatform;
 class UCookOnTheFlyServer;
 namespace UE::Cook { enum class EReachability : uint8; }
+namespace UE::Cook { struct FCookPackageSave; }
 namespace UE::Cook { struct FCookSavePackageContext; }
 namespace UE::Cook { struct FPackageData; }
 namespace UE::Cook { struct FTickStackData; }
@@ -54,10 +55,11 @@ private:
 	 * objects. No-op for packages that are not worlds or whose world already has a physics scene.
 	 */
 	void SetupWorldForPlatform();
-	void BeginShaderCapture();
-	void EndShaderCapture();
-	void ValidateShaderCapture();
-	void CommitShaderCapture(bool bSuccessful);
+	FCookPackageSave GetCookPackageSave();
+	void ArtifactsBeginPackageSave();
+	void ArtifactsEndPackageSave();
+	void ArtifactsValidatePackageSave();
+	void ArtifactsCommitPackageSave(bool bSuccessful);
 	/** Undoes SetupWorldForPlatform, if it initialized anything. */
 	void TeardownWorldForPlatform();
 	void CalculateImportsCheckerData();

@@ -78,6 +78,10 @@ TArray<FName> FCookTestProject::Cook(std::initializer_list<const TCHAR*> Names)
 	UE::EditorDomain::IPackageDigestCache::SetDefault();
 	InitializeCookGlobals();
 	Server.StartCookByTheBook(Options);
+	if (OnCookStarted)
+	{
+		OnCookStarted(Server);
+	}
 	while (Server.IsCookByTheBookRunning())
 	{
 		Server.TickCookByTheBook(1.f);

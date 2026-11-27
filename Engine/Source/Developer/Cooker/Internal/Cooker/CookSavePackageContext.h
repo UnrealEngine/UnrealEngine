@@ -7,15 +7,19 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Cooker/BaseGameAssetRegistry.h"
+#include "Hash/ShaderHash.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/Optional.h"
 #include "Serialization/PackageWriter.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
 #include "UObject/SavePackage.h"
 
 class ITargetPlatform;
 class UCookOnTheFlyServer;
+struct FArchiveCookContext;
 namespace UE::Cook { class FDeterminismManager; }
 namespace UE::Cook { class ICookArtifactView; }
 
@@ -49,6 +53,21 @@ struct FCookSavePackageContext
 	 */
 	TArray<TSharedRef<IPlugin>> EnabledPluginRefPtrs;
 	TRefCountPtr<FBaseGameAssetRegistry> BaseGameAssetRegistry;
+};
+
+/** The save of one package for one platform, as an ICookArtifact sees it. */
+struct FCookPackageSave
+{
+	UCookOnTheFlyServer& Server;
+	FName PackageName;
+	const ITargetPlatform* TargetPlatform;
+	ICookedPackageWriter& PackageWriter;
+	/** Null outside BeginPackageSave and EndPackageSave. */
+	FArchiveCookContext* ArchiveCookContext;
+	/** Committed with the package. An incremental cook gets them back for the keys it fetches. */
+	TArray<IPackageWriter::FCommitAttachmentInfo, TInlineAllocator<1>>& Attachments;
+	/** Set by the artifact that reports the shader maps of the package to the package writer. */
+	TOptional<TArray<FShaderHash>>& ShaderMapHashes;
 };
 
 } // namespace UE::Cook

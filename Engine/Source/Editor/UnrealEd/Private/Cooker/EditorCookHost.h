@@ -11,23 +11,6 @@ namespace UE::Cook
 class FEditorCookHost final : public ICookHost
 {
 public:
-	virtual void SkipShaderCompilation(bool bSkip) override;
-	virtual void SetAllowForIncompleteShaderMaps(bool bAllow) override;
-	virtual bool IsCompilingShaders() const override;
-	virtual int32 GetNumRemainingShaderJobs() const override;
-	virtual void ProcessAsyncShaderResults(float TimeSlice) override;
-	virtual void OnMachineResourcesChanged(int32 NumCores, int32 NumCoresIncludingHyperthreads) override;
-	virtual const FGuid& GetMaterialShaderMapDDCGuid() const override;
-	virtual const FGuid& GetGlobalShaderMapDDCGuid() const override;
-	virtual void WriteShaderStats() override;
-	virtual TSharedPtr<FJsonObject> GetShaderCompilerStats() const override;
-	virtual FString GetAbsoluteShaderDebugInfoDirectory() const override;
-	virtual void RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory) override;
-	virtual TUniquePtr<IShaderRecompileRequest> ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar) override;
-	virtual bool RecompileChangedShaders(const FString& PlatformName) override;
-	virtual int32 RunShaderPipelineCacheTools(const FString& Args) override;
-	virtual IMPCollector* CreateShaderStatsCollector(bool bDirector) override;
-	virtual void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories) override;
 
 	virtual void ProcessAsyncAssetTasks(TFunctionRef<void(UPackage*, bool)> PackageScope) override;
 	virtual void TickCookObjects(float DeltaSeconds, bool bCookComplete) override;

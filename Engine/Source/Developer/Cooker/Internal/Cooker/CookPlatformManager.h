@@ -15,6 +15,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COOKER_API
+
 class ITargetPlatform;
 class UCookOnTheFlyServer;
 namespace UE::Cook { class IAssetRegistryReporter; }
@@ -100,7 +102,7 @@ namespace UE::Cook
 		~FPlatformManager();
 
 		/** Returns the TargetPlatforms that are active for the CurrentCookByTheBook session or CookOnTheFly request. */
-		const TArray<const ITargetPlatform*>& GetSessionPlatforms() const;
+		UE_API const TArray<const ITargetPlatform*>& GetSessionPlatforms() const;
 		/**
 		 * Calls the Callback with each platform in GetSessionPlatforms. This is the accessor that must be used when
 		 * trying to read the SessionPlatforms from an async thread in an FPlatformManager::FReadScopeLock.
@@ -128,7 +130,7 @@ namespace UE::Cook
 		 * Get The PlatformData for the given Platform.
 		 * Guaranteed to return non-null for any Platform in the current list of SessionPlatforms.
 		 */
-		FPlatformData* GetPlatformData(FPlatformId Platform);
+		UE_API FPlatformData* GetPlatformData(FPlatformId Platform);
 
 		/**
 		 * Get The PlatformData for the given Platform, looked up by name since NetworkThread does not have
@@ -285,3 +287,5 @@ void FPlatformManager::EnumerateSessionPlatforms(CallbackType&& Callback) const
 }
 
 } // namespace UE::Cook
+
+#undef UE_API

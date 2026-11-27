@@ -52,6 +52,7 @@
 #include "Cooker/CookSandbox.h"
 #include "Cooker/CookSavePackage.h"
 #include "Cooker/CookSavePackageContext.h"
+#include "Cooker/CookServerAccess.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/CookWorkerClient.h"
 #include "Cooker/DiffPackageWriter.h"
@@ -65,7 +66,6 @@
 #include "Cooker/MPCollector.h"
 #include "Cooker/NetworkFileCookOnTheFlyRequestManager.h"
 #include "Cooker/PackageTracker.h"
-#include "Cooker/ShaderLibraryCooking.h"
 #include "Cooker/StallDetector.h"
 #include "Cooker/ValidationCookArtifact.h"
 #include "Cooker/WorkerRequestsLocal.h"
@@ -95,7 +95,6 @@
 #include "Interfaces/IAudioFormat.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
-#include "Interfaces/IShaderFormat.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Common/TargetPlatformSettingsBase.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -133,7 +132,6 @@
 #include "ProfilingDebugging/PlatformFileTrace.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "ProjectDescriptor.h"
-#include "RenderingThread.h"
 #include "Serialization/ArchiveCountMem.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/ArrayReader.h"
@@ -142,7 +140,6 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/CustomVersion.h"
 #include "Settings/ProjectPackagingSettings.h"
-#include "ShaderCompilerCore.h"
 #include "Stats/StatsSystem.h"
 #include "String/Find.h"
 #include "String/ParseLines.h"
@@ -172,6 +169,12 @@
 #define LOCTEXT_NAMESPACE "Cooker"
 
 LLM_DEFINE_TAG(Cooker);
+
+template <typename FunctionType, typename... ArgTypes>
+static void CallArtifacts(const UCookOnTheFlyServer& Server, FunctionType Function, ArgTypes&&... Args)
+{
+	Server.ForEachArtifact([&](UE::Cook::ICookArtifact& Artifact) { (Artifact.*Function)(Args...); });
+}
 
 int32 GCookProgressDisplay = (int32)ECookProgressDisplayMode::RemainingPackages;
 static FAutoConsoleVariableRef CVarCookDisplayMode(
@@ -531,8 +534,7 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 {
 	using namespace UE::Cook;
 
-	Host.SkipShaderCompilation(bDisableShaderCompilationDuringCookOnTheFly);
-	Host.SetAllowForIncompleteShaderMaps(bAllowIncompleteShaderMapsDuringCookOnTheFly);
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnStartCookOnTheFly);
 
 	LLM_SCOPE_BYTAG(Cooker);
 #if WITH_COTF
@@ -594,61 +596,7 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 			}
 		});
 
-	CookOnTheFlyNetworkServer->OnRequest(ECookOnTheFlyMessage::RecompileShaders).BindLambda([this](ICookOnTheFlyClientConnection& Connection, const FCookOnTheFlyRequest& Request)
-		{
-			FCookOnTheFlyResponse Response(Request);
-
-			if (!Connection.GetTargetPlatform())
-			{
-				UE_LOGF(LogCook, Warning, "RecompileShadersRequest from editor client");
-				Response.SetStatus(UE::Cook::ECookOnTheFlyMessageStatus::Error);
-			}
-			else
-			{
-				const FString PlatformName = Connection.GetTargetPlatform()->PlatformName();
-				const TUniquePtr<UE::Cook::IShaderRecompileRequest> RecompileRequest = Host.ReadShaderRecompileRequest(PlatformName, *Request.ReadBody());
-
-				FEventRef RecompileCompletedEvent;
-				bool bRequestCancelled = false;
-				UE::Cook::FRecompileShaderCompletedCallback RecompileCompleted = [&RecompileCompletedEvent, &bRequestCancelled](bool bCancelled)
-				{
-					bRequestCancelled = bCancelled;
-					RecompileCompletedEvent->Trigger();
-				};
-
-				// The callback captures this thread's stack, so the request must either be queued and waited on, or never queued at all.
-				bool bRequestQueued = false;
-				{
-					FScopeLock AcceptLock(&RecompileRequestsAcceptLock);
-					if (bAcceptingRecompileRequests)
-					{
-						PackageTracker->RecompileRequests.Enqueue({ RecompileRequest.Get(), PlatformName, MoveTemp(RecompileCompleted) });
-						bRequestQueued = true;
-					}
-				}
-
-				if (bRequestQueued)
-				{
-					RecompileRequestsPollable->Trigger(*this);
-					RecompileCompletedEvent->Wait();
-				}
-				else
-				{
-					bRequestCancelled = true;
-				}
-
-				if (bRequestCancelled)
-				{
-					UE_LOGF(LogCook, Display, "RecompileShaders request cancelled because the cook on the fly server is shutting down or clearing its cooked data");
-					Response.SetStatus(UE::Cook::ECookOnTheFlyMessageStatus::Error);
-				}
-				else
-				{
-					RecompileRequest->WriteResult(*Response.WriteBody());
-				}
-			}
-			return Connection.SendMessage(Response);
-		});
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnCookOnTheFlyNetworkServerCreated);
 
 	if (IsUsingZenStore())
 	{
@@ -686,12 +634,6 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 #else
 	return false;
 #endif
-}
-
-void UCookOnTheFlyServer::InitializeShadersForCookOnTheFly(const TArrayView<ITargetPlatform* const>& NewTargetPlatforms)
-{
-	UE_LOGF(LogCook, Display, "Initializing shaders for cook-on-the-fly");
-	SaveGlobalShaderMapFiles(NewTargetPlatforms, /*bChangedOnly*/ false);
 }
 
 namespace UE::Cook
@@ -739,7 +681,7 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 
 	// Initialize systems that need to write files to the sandbox directory, for consumption later in AddCookOnTheFlyPlatformFromGameThread
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
-	InitializeShadersForCookOnTheFly(BeginContext.TargetPlatforms);
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnBeginCookOnTheFly, BeginContext);
 	// SaveAssetRegistry is done in CookByTheBookFinished for CBTB, but we need at the start of CookOnTheFly to send
 	// as startup information to connecting clients
 	// We copy the data from the global AssetRegistry since we don't have the up to date data from AssetRegistry
@@ -1490,7 +1432,7 @@ void UCookOnTheFlyServer::SetSaveBusy(bool bInBusy, int32 NumAsyncWorkRetired)
 		// Compiler users - classes using the shader compiler - can take multiple minutes to be compiled due to long
 		// queues and long compile times, so we do not issue a warning when they are the only objects holding us up,
 		// so long as the shadercompiler reports it is working on them.
-		bool bShaderCompilerIsActive = Host.IsCompilingShaders();
+		bool bShaderCompilerIsActive = HasArtifactAsyncWork();
 		bool bBusyCompilationUsersAreExpected = bShaderCompilerIsActive ||
 			// Even if the ShaderCompilerManager is not currently compiling, it might shortly begin or have recently finished.
 			// Issue a warning for blocked compiler users only if there are two reports in a row where the compiler is not active
@@ -2133,15 +2075,6 @@ void UCookOnTheFlyServer::PumpPollables(UE::Cook::FTickStackData& StackData, boo
 	}
 }
 
-void UCookOnTheFlyServer::PollFlushRenderingCommands()
-{
-	UE_SCOPED_COOKTIMER_AND_DURATION(CookByTheBook_TickCommandletStats, DetailedCookStats::TickLoopFlushRenderingCommandsTimeSec);
-
-	// Flush rendering commands to release any RHI resources (shaders and shader maps).
-	// Delete any FPendingCleanupObjects (shader maps).
-	FlushRenderingCommands();
-}
-
 TRefCountPtr<UCookOnTheFlyServer::FPollable> UCookOnTheFlyServer::CreatePollableLLM()
 {
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
@@ -2267,11 +2200,7 @@ void UCookOnTheFlyServer::InitializePollables()
 		Pollables.Emplace(MoveTemp(Pollable));
 	}
 	Pollables.Emplace(new FPollable(TEXT("ProcessDeferredCommands"), 60.f, 5.f, [this](FTickStackData&) { ProcessDeferredCommands(*this, Host); }));
-	Pollables.Emplace(new FPollable(TEXT("ShaderCompilingManager"), 60.f, 5.f, [this](FTickStackData& StackData)
-	{
-		TickShaderCompilingManager(Host, StackData);
-	}));
-	Pollables.Emplace(new FPollable(TEXT("FlushRenderingCommands"), 60.f, 5.f, [this](FTickStackData&) { PollFlushRenderingCommands(); }));
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::AddPollables);
 	if (TRefCountPtr<FPollable> Pollable = CreatePollableLLM())
 	{
 		Pollables.Emplace(MoveTemp(Pollable));
@@ -2286,10 +2215,7 @@ void UCookOnTheFlyServer::InitializePollables()
 	}
 	else
 	{
-		RecompileRequestsPollable = new FPollable(TEXT("RecompileShaderRequests"), FPollable::EManualTrigger(), [this](FTickStackData& TickStackData) { TickRecompileShaderRequestsPrivate(TickStackData); });
-		Pollables.Add(FPollableQueueKey(RecompileRequestsPollable));
 		Pollables.Emplace(new FPollable(TEXT("RequestManager"), 0.5f, 0.5f, [this](FTickStackData&) { TickRequestManager(); }));
-
 	}
 	if (CookDirector)
 	{
@@ -4430,7 +4356,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::CallBeginCacheOnObjects(UE::Cook::FPa
 			static UClass* const MaterialClass = FindObject<UClass>(nullptr, TEXT("/Script/Engine.MaterialInterface"));
 			if (Obj->IsA(MaterialClass))
 			{
-				if (Host.GetNumRemainingShaderJobs() + 1 > MaxConcurrentShaderJobs)
+				if (GetNumRemainingArtifactAsyncJobs() + 1 > MaxConcurrentShaderJobs)
 				{
 #if DEBUG_COOKONTHEFLY
 					UE_LOGF(LogCook, Display, "Delaying shader compilation of material %ls", *Obj->GetFullName());
@@ -5502,8 +5428,8 @@ void UCookOnTheFlyServer::ShutdownCookOnTheFly()
 	if (CookOnTheFlyRequestManager.IsValid())
 	{
 		UE_LOGF(LogCook, Display, "Shutting down cook on the fly server");
-		// Shutting down the request manager joins the connection threads, which hangs if one is still waiting on a queued recompile.
-		CancelPendingRecompileRequests(/*bInStopAcceptingNewRequests*/ true);
+		// Shutting down the request manager joins the connection threads, which hangs if one is still waiting on a queued request.
+		CallArtifacts(*this, &UE::Cook::ICookArtifact::OnStopCookOnTheFlyRequests);
 		CookOnTheFlyRequestManager->Shutdown();
 		CookOnTheFlyRequestManager.Reset();
 
@@ -5513,15 +5439,7 @@ void UCookOnTheFlyServer::ShutdownCookOnTheFly()
 		CookOnTheFlyNetworkServer.Reset();
 
 		ShutdownCookSession();
-
-		if (bDisableShaderCompilationDuringCookOnTheFly)
-		{
-			Host.SkipShaderCompilation(false);
-		}
-		if (bAllowIncompleteShaderMapsDuringCookOnTheFly)
-		{
-			Host.SetAllowForIncompleteShaderMaps(false);
-		}
+		CallArtifacts(*this, &UE::Cook::ICookArtifact::OnShutdownCookOnTheFly);
 	}
 }
 
@@ -5750,6 +5668,61 @@ void UCookOnTheFlyServer::RecordExternalActorDependencies(TConstArrayView<FName>
 	}
 }
 
+bool UCookOnTheFlyServer::HasArtifactAsyncWork() const
+{
+	for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : CookArtifacts)
+	{
+		if (Artifact->HasAsyncWork())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+int32 UCookOnTheFlyServer::GetNumRemainingArtifactAsyncJobs() const
+{
+	int32 NumJobs = 0;
+	for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : CookArtifacts)
+	{
+		NumJobs += Artifact->GetNumRemainingAsyncJobs();
+	}
+	return NumJobs;
+}
+
+void UCookOnTheFlyServer::ProcessArtifactAsyncResults(float TimeSlice)
+{
+	for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : CookArtifacts)
+	{
+		Artifact->ProcessAsyncResults(TimeSlice);
+	}
+}
+
+void UCookOnTheFlyServer::OnMachineResourcesChanged(int32 NumCores, int32 NumCoresIncludingHyperthreads)
+{
+	for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : CookArtifacts)
+	{
+		Artifact->OnMachineResourcesChanged(NumCores, NumCoresIncludingHyperthreads);
+	}
+}
+
+void UCookOnTheFlyServer::GetArtifactCookStats(FJsonObject& Stats) const
+{
+	for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : CookArtifacts)
+	{
+		Artifact->GetCookStats(Stats);
+	}
+}
+
+void UCookOnTheFlyServer::ForEachArtifact(TFunctionRef<void(UE::Cook::ICookArtifact&)> Function) const
+{
+	// By index: an artifact may register another one while it is called.
+	for (int32 Index = 0; Index < CookArtifacts.Num(); ++Index)
+	{
+		Function(*CookArtifacts[Index]);
+	}
+}
+
 void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInitializationFlags InCookFlags, const FString &InOutputDirectoryOverride )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UCookOnTheFlyServer::Initialize);
@@ -5798,6 +5771,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	{
 		check(WorkerRequests); // Caller should have constructed
 	}
+	UE::Cook::FAutoCookArtifact::RegisterAll(*this);
 	DirectorCookMode = WorkerRequests->GetDirectorCookMode(*this);
 	if (IsCookByTheBookMode())
 	{
@@ -6071,8 +6045,6 @@ namespace UE::Cook::CVarControl
 		// in case we had cooked before on this run, reset everything
 		IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(CookTimeCVarTag);
 
-		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
-
 #if ALLOW_OTHER_PLATFORM_CONFIG
 		// hook up some global mappings
 		// @todo clear out existing mappings for each Invalidate?
@@ -6099,7 +6071,10 @@ namespace UE::Cook::CVarControl
 				IConsoleManager::Get().StompPlatformCVars(PlatformName, DPName.ToString(), CookTimeCVarTag, ECVF_SetByCode, ECVF_Default, ECVF_Default);
 			}
 
-			UpdateShaderCookingCVars(TPM, CookTimeCVarControl, Platform, PlatformName);
+			if (CookTimeCVarControl != 0)
+			{
+				CallArtifacts(BeginContext.COTFS, &UE::Cook::ICookArtifact::RegisterPlatformCVarMappings, Platform);
+			}
 		}
 #endif
 	}
@@ -6963,26 +6938,6 @@ void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnThe
 		GetVersionFormatNumbersForIniVersionStrings(IniVersionMap, TEXT("TextureFormat"), SupportedTextureFormats);
 	}
 
-	if (AllowShaderCompiling())
-	{
-		TArray<FName> AllFormatNames;
-		TargetPlatform->GetAllTargetedShaderFormats(AllFormatNames);
-		TArray<const IShaderFormat*> SupportedFormats;
-		for (const auto& FormatName : AllFormatNames)
-		{
-			const IShaderFormat* Format = TPM->FindShaderFormat(FormatName);
-			if ( Format )
-			{
-				SupportedFormats.Add(Format);
-			}
-			else
-			{
-				UE_LOGF(LogCook, Warning, "Unable to find shader \"%ls\" which is required by format \"%ls\"", *FormatName.ToString(), *TargetPlatform->PlatformName());
-			}
-		}
-		GetVersionFormatNumbersForIniVersionStrings(IniVersionMap, TEXT("ShaderFormat"), SupportedFormats);
-	}
-
 
 	// TODO: Add support for physx version tracking, currently this happens so infrequently that invalidating a cook based on it is not essential
 	//GetVersionFormatNumbersForIniVersionStrings(IniVersionMap, TEXT("PhysXCooking"), TPM->GetPhysXCooking());
@@ -6992,8 +6947,6 @@ void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnThe
 	{
 		IniVersionMap.Add(TEXT("fastcook"));
 	}
-
-	IniVersionMap.Add(TEXT("NoMaterialShaderCompile"), CookOnTheFlyServer->IsMaterialShaderCompilationDisabled() ? TEXT("1") : TEXT("0"));
 
 	FCustomVersionContainer AllCurrentVersions = FCurrentCustomVersions::GetAll();
 	for (const FCustomVersion& CustomVersion : AllCurrentVersions.GetAllVersions())
@@ -7015,11 +6968,7 @@ void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnThe
 		IniVersionMap.Add(UE4EngineVersionCompatibleName, UE4EngineVersionCompatible);
 	}*/
 
-	IniVersionMap.Add(TEXT("MaterialShaderMapDDCVersion"), *Host.GetMaterialShaderMapDDCGuid().ToString());
-	IniVersionMap.Add(TEXT("GlobalDDCVersion"), *Host.GetGlobalShaderMapDDCGuid().ToString());
-
-	UProjectPackagingSettings* PackagingSettings = Cast<UProjectPackagingSettings>(UProjectPackagingSettings::StaticClass()->GetDefaultObject());
-	IniVersionMap.Add(TEXT("IsUsingShaderCodeLibrary"), FString::Printf(TEXT("%d"), CookOnTheFlyServer->IsUsingShaderCodeLibrary()));
+	CallArtifacts(*CookOnTheFlyServer, &UE::Cook::ICookArtifact::AddSettingsVersions, TargetPlatform, IniVersionMap);
 }
 
 bool UCookOnTheFlyServer::GetCurrentIniVersionStrings( const ITargetPlatform* TargetPlatform, UE::Cook::FIniSettingContainer& IniVersionStrings ) const
@@ -9359,20 +9308,14 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	bool bSaveManifests = true;
 	bool bSaveIniSettings = !FParse::Param(FCommandLine::Get(), TEXT("SkipSaveCookSettings"));
 	bool bSaveCookerOpenOrder = true;
-	bool bCacheShaderLibraries = IsUsingShaderCodeLibrary();
 	// SkipSaveAssetRegistry skips some other optional artifacts, because it is used as a
 	// "cook for testing purposes quickly" flag. They also have dependencies on each other in the current code.
 	if (!bSaveAssetRegistry)
 	{
-		bCacheShaderLibraries = false;
 		bSaveDevelopmentAssetRegistry = false;
 		bSaveManifests = false;
 		bSaveCookerOpenOrder = false;
 	}
-
-
-	FString LibraryName = GetProjectShaderLibraryName();
-	check(!LibraryName.IsEmpty());
 
 	// Save modified asset registry with all streaming chunk info generated during cook
 	const FString SandboxRegistryFilename = GetSandboxAssetRegistryFilename();
@@ -9396,10 +9339,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		UE_SCOPED_HIERARCHICAL_COOKTIMER(ChunkGeneration);
 
 		RegisterLocalizationChunkDataGenerator();
-		if (bCacheShaderLibraries)
-		{
-			RegisterShaderChunkDataGenerator();
-		}
+		CallArtifacts(*this, &UE::Cook::ICookArtifact::OnEndCookRegisterChunkDataGenerators);
 
 		for (auto ChunkGeneratorFactory : IChunkDataGenerator::GetChunkDataGeneratorFactories())
 		{
@@ -9424,19 +9364,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	TArray<FEndCookPlatformData> EndCookPlatformDatas;
 	EndCookPlatformDatas.SetNum(PlatformManager->GetSessionPlatforms().Num());
 
-	// Call FinishPopulateShaderLibrary to load the previous version of the shader libraries for all platforms, and
-	// call UpdateOplogPackages to report which assets are still referenced, before pruning any no-longer-referenced
-	// shaders from any platforms. We do it in this order because platforms can share shaderformats, so we need to
-	// know if any platform is referencing shaderformat X before we can prune it.
-	if (bCacheShaderLibraries)
-	{
-		const bool bInitializeReferenceTracking = !bLegacyBuildDependencies;
-		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
-		{
-			UE_SCOPED_HIERARCHICAL_COOKTIMER(FinishPopulateShaderLibrary);
-			FinishPopulateShaderLibrary(TargetPlatform, LibraryName, bInitializeReferenceTracking);
-		}
-	}
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnEndCookBeforeCollect);
 
 	int32 PlatformIndex = 0;
 	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
@@ -9576,23 +9504,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			RuntimeDependencyCacheUsedFromOplogNum, RuntimeDependencyCacheUsedMissingNum);
 	}
 
-	// Trigger the ShaderLibrary to prune the ShaderFormats used by each platform, now that we have reported
-	// which assets are still in use by each platform.
-	if (!bLegacyBuildDependencies && bCacheShaderLibraries)
-	{
-		UE_SCOPED_HIERARCHICAL_COOKTIMER(PruneShaderLibrary);
-
-		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
-		{
-			FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
-			if (SaveContext.PackageWriterCapabilities.bReadOnly)
-			{
-				continue;
-			}
-
-			PruneShaderLibrary(TargetPlatform, LibraryName);
-		}
-	}
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnEndCookAfterCollect);
 
 	PlatformIndex = 0;
 	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
@@ -9704,17 +9616,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			}
 		}
 
-		if (bCacheShaderLibraries)
-		{
-			// now that we have the asset registry and cooking open order, we have enough information to split the shader library
-			// into parts for each chunk and (possibly) lay out the code in accordance with the file order
-			// Assert that the other saves are enabled because we depend on those files being written.
-			check(bSaveCookerOpenOrder && bSaveAssetRegistry);
-			// Save shader code map
-			SaveShaderLibrary(TargetPlatform, LibraryName);
-			CreatePipelineCache(TargetPlatform, LibraryName);
-			DumpShaderTypeStats(TargetPlatform, PlatformNameString);
-		}
+		CallArtifacts(*this, &UE::Cook::ICookArtifact::OnEndCookSavePlatform, TargetPlatform);
 
 		if (FParse::Param(FCommandLine::Get(), TEXT("fastcook")))
 		{
@@ -9766,8 +9668,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 	WriteIncrementallyModifiedDiagnostics();
 
-	UE_LOGF(LogCookStatus, Display, "Shutting down shader library cooker & shader compilers");
-	ShutdownShaderLibraryCookerAndCompilers(LibraryName);
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnEndCookShutdown);
 
 	if (CookByTheBookOptions->bGenerateDependenciesForMaps)
 	{
@@ -9840,12 +9741,9 @@ void UCookOnTheFlyServer::ShutdownCookSession()
 		check(!CookWorkerClient);
 		UnregisterCookByTheBookDelegates();
 
-		// Restore the process-wide setting here rather than in CookByTheBookFinished so that a cancelled cook restores it too.
-		// CookWorkers restore it in CookAsCookWorkerFinished.
-		if (IsMaterialShaderCompilationDisabled())
-		{
-			Host.SkipShaderCompilation(false);
-		}
+		// Process-wide settings are restored here rather than in CookByTheBookFinished so that a cancelled cook
+		// restores them too. CookWorkers restore them in CookAsCookWorkerFinished.
+		CallArtifacts(*this, &UE::Cook::ICookArtifact::OnShutdownCookByTheBook);
 
 		PrintFinishStats();
 		OutputHierarchyTimers();
@@ -9932,12 +9830,7 @@ void UCookOnTheFlyServer::PrintFinishStats()
 
 void UCookOnTheFlyServer::PrintDetailedCookStats()
 {
-	// Stats are aggregated on the director, so writing the stats CSVs is only needed on the director 
-	// (or single cook process in the sp cook case)
-	if (!IsCookWorkerMode())
-	{
-		Host.WriteShaderStats();
-	}
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::PrintDetailedCookStats);
 
 	COOK_STAT(
 		{
@@ -9948,7 +9841,7 @@ void UCookOnTheFlyServer::PrintDetailedCookStats()
 			}
 			DetailedCookStats::CookWallTimeSec = Now - GStartTime - DetailedCookStats::WaitOnCommandFileTimeSec;
 			DetailedCookStats::StartupWallTimeSec = DetailedCookStats::CookStartTime - GStartTime;
-			DetailedCookStats::SendLogCookStats(Host);
+			DetailedCookStats::SendLogCookStats(*this);
 		});
 }
 
@@ -11433,18 +11326,17 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	CreateSandboxFile(BeginContext);
 	LoadBeginCookConfigSettings(BeginContext);
 	SelectSessionPlatforms(BeginContext);
-	ResolveShaderLibraryOutputMode(BeginContext);
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnSessionPlatformsSelected, BeginContext);
 	UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
 	CalculateGlobalDependenciesHashes();
 	RegisterValidationCookArtifact();
-	RegisterShaderLibraryIncrementalCookArtifact(BeginContext);
 	LoadBeginCookIncrementalFlags(BeginContext);
-	Host.SkipShaderCompilation(IsMaterialShaderCompilationDisabled());
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnBeginCookSettingsLoaded, BeginContext);
 
 	// Initialize systems referenced by later stages or that need to start early for async performance
 	// Functions in this section must not need to read/write the SandboxDirectory or MemoryCookedPackages
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
-	BeginCookStartShaderCodeLibrary(BeginContext); // start shader code library cooking asynchronously; we block on it later
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnBeginCookStartAsyncWork, BeginContext);
 	RefreshPlatformAssetRegistries(BeginContext.TargetPlatforms); // Required by BeginCookSandbox stage
 	InitializeAllCulturesToCook(BeginContext.StartupOptions->CookCultures);
 
@@ -11454,7 +11346,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 
 	// Initialize systems that need to write files to the sandbox directory, for consumption later in StartCookByTheBook
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
-	BeginCookFinishShaderCodeLibrary(BeginContext);
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnBeginCookSandboxReady, BeginContext);
 
 	// The AssetManager reads the session's settings and platforms from the cooker, so this is called after they are
 	// loaded. It loads packages that have to be recorded as startup packages, so it is called before
@@ -11469,7 +11361,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	// and can be ordered arbitrarily or for async performance.
 	BeginCookCookImportsChecker(BeginContext);
 	BeginCookPackageWriters(BeginContext);
-	PrimeZenShaderIncrementalState(BeginContext);
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnBeginCookPackageWritersReady, BeginContext);
 	GenerateInitialRequests(BeginContext);
 	CompileDLCLocalization(BeginContext);
 	GenerateLocalizationReferences();
@@ -11960,30 +11852,15 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	CreateSandboxFile(BeginContext);
 	LoadBeginCookConfigSettings(BeginContext);
 	SelectSessionPlatforms(BeginContext);
-	ResolveShaderLibraryOutputMode(BeginContext);
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnSessionPlatformsSelected, BeginContext);
 	UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
 	CalculateGlobalDependenciesHashes();
-	if (IsDirectorCookByTheBook())
-	{
-		RegisterShaderLibraryIncrementalCookArtifact(BeginContext);
-	}
 	LoadBeginCookIncrementalFlags(BeginContext);
-	if (IsDirectorCookOnTheFly())
-	{
-		Host.SkipShaderCompilation(bDisableShaderCompilationDuringCookOnTheFly);
-		Host.SetAllowForIncompleteShaderMaps(bAllowIncompleteShaderMapsDuringCookOnTheFly);
-	}
-	if (IsMaterialShaderCompilationDisabled())
-	{
-		Host.SkipShaderCompilation(true);
-	}
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnBeginCookSettingsLoaded, BeginContext);
 	CookWorkerClient->DoneWithInitialSettings();
 
 	// Initialize systems referenced by later stages or that need to start early for async performance
-	if (IsDirectorCookByTheBook())
-	{
-		BeginCookStartShaderCodeLibrary(BeginContext); // start shader code library cooking asynchronously; we block on it later
-	}
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnBeginCookStartAsyncWork, BeginContext);
 	RefreshPlatformAssetRegistries(BeginContext.TargetPlatforms); // Required by BeginCookSandbox stage
 
 	// Clear in-memory CookedPackages, or preserve them and cook incrementally in-process. We do not modify the
@@ -11995,7 +11872,7 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	BlockOnStartupPackages();
 
 	// Initialize systems that nothing in StartCookAsCookWorker references
-	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance	
+	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
 	BeginCookCookImportsChecker(BeginContext);
 	BeginCookPackageWriters(BeginContext);
 	GRedirectCollector.OnStartupPackageLoadComplete();
@@ -12003,8 +11880,8 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	if (IsDirectorCookByTheBook())
 	{
 		RegisterCookByTheBookDelegates();
-		BeginCookFinishShaderCodeLibrary(BeginContext);
 	}
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnBeginCookSandboxReady, BeginContext);
 	BroadcastCookStarted();
 }
 
@@ -12033,7 +11910,7 @@ void UCookOnTheFlyServer::CookAsCookWorkerFinished()
 		LastCookableObjectTickTime = CurrentTime;
 	}
 
-	ShutdownShaderLibraryCookerAndCompilers(GetProjectShaderLibraryName());
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnFinishCookWorker);
 	{
 		UE_SCOPED_HIERARCHICAL_COOKTIMER(FinalizePackageStore);
 		UE_LOGF(LogCook, Display, "Finalize package store(s)...");
@@ -12043,21 +11920,7 @@ void UCookOnTheFlyServer::CookAsCookWorkerFinished()
 		}
 	}
 
-	if (IsDirectorCookOnTheFly())
-	{
-		if (bDisableShaderCompilationDuringCookOnTheFly)
-		{
-			Host.SkipShaderCompilation(false);
-		}
-		if (bAllowIncompleteShaderMapsDuringCookOnTheFly)
-		{
-			Host.SetAllowForIncompleteShaderMaps(false);
-		}
-	}
-	if (IsMaterialShaderCompilationDisabled())
-	{
-		Host.SkipShaderCompilation(false);
-	}
+	CallArtifacts(*this, &UE::Cook::ICookArtifact::OnShutdownCookWorker);
 
 	LogCookWorkerStats();
 	BroadcastCookFinished();

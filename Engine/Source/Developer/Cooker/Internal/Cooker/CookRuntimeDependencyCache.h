@@ -6,6 +6,8 @@
 #include "Containers/Map.h"
 #include "HAL/Platform.h"
 
+#define UE_API COOKER_API
+
 class ITargetPlatform;
 namespace UE::Cook { struct FPackageData; }
 
@@ -37,7 +39,7 @@ public:
 	/** A PackageData's commit to the oplog has completed. Set flags and possibly drop the cache entry. */
 	void OnEntryCommittedToOplog(FPackageData* PackageData, const ITargetPlatform* TargetPlatform);
 	/** Cook results are being cleared for the PackageData. Drop the cache entry. */
-	void RemoveEntry(FPackageData* PackageData, const ITargetPlatform* TargetPlatform);
+	UE_API void RemoveEntry(FPackageData* PackageData, const ITargetPlatform* TargetPlatform);
 	/** Reset the Cache to empty state; keep configuration parameters. */
 	void Clear();
 	void RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlatform*>& Remap);
@@ -116,3 +118,5 @@ inline int32 FRuntimeDependencyCache::GetNumEvicted() const
 }
 
 } // namespace UE::Cook
+
+#undef UE_API

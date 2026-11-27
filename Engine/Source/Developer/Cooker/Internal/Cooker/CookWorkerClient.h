@@ -13,6 +13,8 @@
 #include "Misc/Guid.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API COOKER_API
+
 namespace UE::Cook { class FLogMessagesMessageHandler; }
 namespace UE::Cook { class FMPCollectorClientMessageContext; }
 namespace UE::Cook { class IMPCollector; }
@@ -90,7 +92,7 @@ public:
 	void ReportGeneratorQueuedGeneratedPackages(FGenerationHelper& GenerationHelper);
 
 	/** Register a Collector for periodic ticking that sends messages to the Director. */
-	void Register(IMPCollector* Collector);
+	UE_API void Register(IMPCollector* Collector);
 	/** Unegister a Collector that was registered. */
 	void Unregister(IMPCollector* Collector);
 
@@ -225,3 +227,5 @@ private:
 };
 
 }
+
+#undef UE_API

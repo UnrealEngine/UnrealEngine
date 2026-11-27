@@ -1808,7 +1808,7 @@ void FCookDirector::ActivateMachineResourceReduction()
 	LowLevelTasks::FScheduler::Get().RestartWorkers(NumForegroundWorkers, NumBackgroundWorkers);
 
 	// Update the number of ShaderCompilerWorkers that can be launched
-	COTFS.Host.OnMachineResourcesChanged(CoreLimit, CoreIncludingHyperthreadsLimit);
+	COTFS.OnMachineResourcesChanged(CoreLimit, CoreIncludingHyperthreadsLimit);
 
 	UE_LOGF(LogCook, Display, "CookMultiprocess changed number of cores from %d to %d.",
 		NumberOfCores, CoreLimit);
@@ -1855,7 +1855,7 @@ void FCookDirector::DeactivateMachineResourceReduction()
 	// number of cores reported by FPlatformMisc; this is what we want for the restored-to-single-process worker state.
 	LowLevelTasks::FScheduler::Get().RestartWorkers();
 
-	COTFS.Host.OnMachineResourcesChanged(SavedResources.NumberOfCores, SavedResources.HyperThreadCount);
+	COTFS.OnMachineResourcesChanged(SavedResources.NumberOfCores, SavedResources.HyperThreadCount);
 
 	UE_LOGF(LogCook, Display, "CookMultiprocess restored number of cores to %d.", SavedResources.NumberOfCores);
 	UE_LOGF(LogCook, Display, "CookMultiprocess restored number of hyperthreads to %d.",
