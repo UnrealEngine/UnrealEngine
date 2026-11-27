@@ -1881,11 +1881,19 @@ void FPhysicsAssetEditorSharedData::SetPrimitiveCollision(ECollisionEnabled::Typ
 		return;
 	}
 
+	const FScopedTransaction Transaction(NSLOCTEXT("PhysicsAssetEditor", "SetPrimitiveCollision", "Set Primitive Collision"));
+
 	PhysicsAsset->Modify();
 
-	for (const FSelection& SelectedBody : UniqueSelectionReferencingBodies())
+	for (const FSelection& Selection : SelectedBodiesAndPrimitives())
 	{
-		PhysicsAsset->SetPrimitiveCollision(SelectedBody.GetIndex(), SelectedBody.GetPrimitiveType(), SelectedBody.GetPrimitiveIndex(), CollisionEnabled);
+		if (Selection.GetPrimitiveIndex() == INDEX_NONE)
+		{
+			continue;
+		}
+
+		PhysicsAsset->SkeletalBodySetups[Selection.GetIndex()]->Modify();
+		PhysicsAsset->SetPrimitiveCollision(Selection.GetIndex(), Selection.GetPrimitiveType(), Selection.GetPrimitiveIndex(), CollisionEnabled);
 	}
 
 	BroadcastPreviewChanged();
@@ -1916,8 +1924,11 @@ bool FPhysicsAssetEditorSharedData::GetIsPrimitiveCollisionEnabled(ECollisionEna
 
 void FPhysicsAssetEditorSharedData::SetPrimitiveContributeToMass(bool bContributeToMass)
 {
+	const FScopedTransaction Transaction(LOCTEXT("SetPrimitiveContributeToMass", "Set Primitive Contributes To Mass"));
+
 	for (const FSelection& Selection : SelectedPrimitives())
 	{
+		PhysicsAsset->SkeletalBodySetups[Selection.Index]->Modify();
 		PhysicsAsset->SetPrimitiveContributeToMass(Selection.Index, Selection.GetPrimitiveType(), Selection.PrimitiveIndex, bContributeToMass);
 	}
 }

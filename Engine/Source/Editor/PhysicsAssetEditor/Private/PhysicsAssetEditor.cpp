@@ -3524,8 +3524,6 @@ bool FPhysicsAssetEditor::CanSetCollisionAll(bool bEnable) const
 
 void FPhysicsAssetEditor::OnSetPrimitiveCollision(ECollisionEnabled::Type CollisionEnabled)
 {
-	FScopedTransaction Transaction(LOCTEXT("SetPrimitiveCollision", "Set Primitive Collision"));
-
 	SharedData->SetPrimitiveCollision(CollisionEnabled);
 }
 
