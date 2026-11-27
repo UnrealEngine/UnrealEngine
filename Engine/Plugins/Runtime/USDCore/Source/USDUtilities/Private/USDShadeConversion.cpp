@@ -2373,7 +2373,11 @@ bool UsdToUnreal::ConvertMaterial(
 	}
 
 	// Normal
-	if (GetVec3ParameterValue(Connectable, UnrealIdentifiers::Normal, FLinearColor::Blue, ParameterValue, TEXTUREGROUP_WorldNormalMap))
+	// We only use it when it comes from a texture or primvar, and ignore constant values like usdview does: A constant tangent space
+	// normal would tilt the shading of the whole surface by the same amount, and these are usually just a default value that the DCC
+	// itself ignores (e.g. MayaUSD writes the (1, 1, 1) default of Maya's 'normalCamera')
+	if (GetVec3ParameterValue(Connectable, UnrealIdentifiers::Normal, FLinearColor::Blue, ParameterValue, TEXTUREGROUP_WorldNormalMap)
+		&& !ParameterValue.IsType<FVector>())
 	{
 		OutMaterialData.Parameters.Add(TEXT("Normal"), ParameterValue);
 	}
