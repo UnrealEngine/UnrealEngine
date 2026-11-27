@@ -24,15 +24,13 @@ namespace UE::Insights
  * host adds its markers again after the view is reset.
  *
  * The setters only store the value; they do not notify anyone. The timing view broadcasts
- * ITimingViewSession::OnCustomTimeMarkerChanged() only in these cases:
+ * ITimingViewSession::OnCustomTimeMarkerChanged() in these cases:
  *  - when the user drags a marker on the ruler: on each mouse move while the view has the mouse capture
  *    (Interactive), and when the view handles the release of the mouse button that started the drag, also if the
- *    marker did not move. If the view does not handle that release (for example, a track handles it first, or the
- *    view lost the mouse capture and the mouse left the view), the final broadcast is not sent;
+ *    marker did not move;
  *  - for the view's default time marker, whenever the view sets its time (ITimingViewSession::SetTimeMarker() and
  *    SetAndCenterOnTimeMarker()).
  * For the default time marker the view also broadcasts ITimingViewSession::OnTimeMarkerChanged() in the same cases.
- * Moving a marker with the ruler's context menu ("Move Time Marker") sets its time and broadcasts nothing.
  */
 class FTimeMarker : public Timing::ITimeMarker
 {

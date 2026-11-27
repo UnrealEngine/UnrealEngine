@@ -39,10 +39,7 @@ public:
 	UE_API FTimeRulerTrack();
 	UE_API virtual ~FTimeRulerTrack();
 
-	/**
-	 * Clears the selection, removes all time markers, ends scrubbing (IsDragging() of the scrubbed marker stays true)
-	 * and sets the fixed height of the ruler.
-	 */
+	/** Clears the selection, removes all time markers, ends scrubbing and sets the fixed height of the ruler. */
 	UE_API virtual void Reset() override;
 
 	UE_API void SetSelection(const bool bInIsSelecting, const double InSelectionStartTime, const double InSelectionEndTime);
@@ -59,11 +56,7 @@ public:
 	UE_API TSharedPtr<FTimeMarker> GetTimeMarkerAtPos(const FVector2D& InPosition, const FTimingTrackViewport& InViewport);
 
 	bool IsScrubbing() const { return bIsScrubbing; }
-	/**
-	 * Returns the time marker being dragged. Call it only while IsScrubbing() is true. Otherwise it returns the marker
-	 * of the last drag, also after StopScrubbing() or Reset() (even if that marker is no longer on the ruler), or fails
-	 * a check if no marker was dragged yet.
-	 */
+	/** Returns the time marker being dragged. Call it only while IsScrubbing() is true. */
 	TSharedRef<FTimeMarker> GetScrubbingTimeMarker() const { return ScrubbingTimeMarker.ToSharedRef(); }
 	/** Starts dragging InTimeMarker. It becomes the last time marker, so it is drawn on top of the others. */
 	UE_API void StartScrubbing(TSharedRef<FTimeMarker> InTimeMarker);
