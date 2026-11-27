@@ -23,17 +23,28 @@
 #define RECOMPUTE_ABSOLUTE			0
 #endif
 
-// Relative mode adds the rest and skinned weld sums with 64-bit buffer atomics (one per component instead of two).
-// These shaders only compile for Nanite platforms (FNaniteGlobalShader::ShouldCompilePermutation), which require 64-bit atomics.
-#if !defined(COMPILER_SUPPORTS_ULONG_TYPES) || !COMPILER_SUPPORTS_ULONG_TYPES
+// The weld hash uses 64-bit buffer atomics: a 64-bit compare exchange for the slot tags, and in relative mode one 64-bit add per
+// component for the rest and skinned sums (instead of two 32-bit adds). These shaders only compile for Nanite platforms
+// (FNaniteGlobalShader::ShouldCompilePermutation), which require 64-bit atomics.
+// TODO: Vulkan and Metal temporarily use 32-bit atomics only (32-bit tags, separate 32-bit sums) until 64-bit buffer atomics
+// (InterlockedCompareExchange64 / InterlockedAdd64) are available there. Remove once fixed.
+#if COMPILER_VULKAN || COMPILER_METAL
+	#define WELD_ATOMIC64			0
+#else
+	#define WELD_ATOMIC64			1
+#endif
+#define WELD_PACKED_SUMS			(WELD_ATOMIC64 && !RECOMPUTE_ABSOLUTE)
+
+#if WELD_ATOMIC64 && (!defined(COMPILER_SUPPORTS_ULONG_TYPES) || !COMPILER_SUPPORTS_ULONG_TYPES)
 	#error Nanite recompute tangents requires 64-bit integer types and atomics
 #endif
-#define WELD_ATOMIC64				(!RECOMPUTE_ABSOLUTE)
 
-// Weld slot layout (NANITE_RECOMPUTED_NORMALS_WELD_HASH_STRIDE bytes): 64-bit tag at 0, then
-//   relative (WELD_ATOMIC64): per component one 64-bit sum at 8/16/24 holding (Skinned << 32) + Rest (two's complement)
-//   absolute:                 skinned xyz at 16/20/24
+// Weld slot layout (NANITE_RECOMPUTED_NORMALS_WELD_HASH_STRIDE bytes): tag at 0 (64-bit, or 32-bit without WELD_ATOMIC64), then
+//   relative, WELD_PACKED_SUMS: per component one 64-bit sum at 8/16/24 holding (Skinned << 32) + Rest (two's complement)
+//   relative, 32-bit sums:      rest xyz at 4/8/12, skinned xyz at 16/20/24
+//   absolute:                   skinned xyz at 16/20/24
 #define WELD_PACKED_OFFSET			8u
+#define WELD_REST_OFFSET			4u
 #define WELD_SKINNED_OFFSET			16u
 
 uint MaxWeldHashMask;		// Weld hash buffer capacity (slots - 1); the part used each frame is sized from the allocated vertex count
@@ -310,7 +321,8 @@ bool FindOrInsertWeldSlot(uint WeldHashMask, uint InstanceId, uint ViewId, int3 
 	const bool bBackSide = dot(SideNormal, SideDirection) < 0.0f;
 	Hash = RecomputeTangentsHash(Hash ^ (bBackSide ? 0x2C1B3C6Du : 0u));
 
-	// 64-bit tag from bits independent of the slot index, so distinct keys only alias with ~2^-63 probability; zero marks empty slots
+	// 64-bit tag from bits independent of the slot index, so distinct keys only alias with ~2^-63 probability; zero marks empty slots.
+	// Without 64-bit atomics only the low word is used (~2^-31 per probed slot).
 	const uint2 Tag = uint2(RecomputeTangentsHash(Hash ^ 0x9E3779B9u) | 1u, RecomputeTangentsHash(Hash ^ 0x85EBCA6Bu));
 
 	uint Slot = Hash & WeldHashMask;
@@ -322,6 +334,7 @@ bool FindOrInsertWeldSlot(uint WeldHashMask, uint InstanceId, uint ViewId, int3 
 		// Plain read first: the common hit (another cluster already inserted this position) and slots owned by other keys need no atomic.
 		// Tags only ever go from zero to their final value, so a matching read is final; anything uncertain (empty, or a low word
 		// match from a possibly stale/partial read) falls through to the authoritative CAS.
+	#if WELD_ATOMIC64
 		const uint2 Stored = RWWeldHash.Load2(Address);
 		if (all(Stored == Tag))
 		{
@@ -339,6 +352,24 @@ bool FindOrInsertWeldSlot(uint WeldHashMask, uint InstanceId, uint ViewId, int3 
 				return true;
 			}
 		}
+	#else
+		const uint Stored = RWWeldHash.Load(Address);
+		if (Stored == Tag.x)
+		{
+			OutSlot = Slot;
+			return true;
+		}
+		if (Stored == 0u)
+		{
+			uint Previous = 0u;
+			RWWeldHash.InterlockedCompareExchange(Address, 0u, Tag.x, Previous);
+			if (Previous == 0u || Previous == Tag.x)
+			{
+				OutSlot = Slot;
+				return true;
+			}
+		}
+	#endif
 		Slot = (Slot + 1u) & WeldHashMask;
 	}
 
@@ -348,7 +379,7 @@ bool FindOrInsertWeldSlot(uint WeldHashMask, uint InstanceId, uint ViewId, int3 
 
 void AddWeldSums(uint WeldAddress, int3 RestSum, int3 SkinnedSum)
 {
-#if WELD_ATOMIC64
+#if WELD_PACKED_SUMS
 	UNROLL
 	for (uint Component = 0; Component < 3; ++Component)
 	{
@@ -358,6 +389,11 @@ void AddWeldSums(uint WeldAddress, int3 RestSum, int3 SkinnedSum)
 		RWWeldHash.InterlockedAdd64(WeldAddress + WELD_PACKED_OFFSET + Component * 8u, PackUlongType(uint2(Low, High)));
 	}
 #else
+	#if !RECOMPUTE_ABSOLUTE
+	RWWeldHash.InterlockedAdd(WeldAddress + WELD_REST_OFFSET + 0u, asuint(RestSum.x));
+	RWWeldHash.InterlockedAdd(WeldAddress + WELD_REST_OFFSET + 4u, asuint(RestSum.y));
+	RWWeldHash.InterlockedAdd(WeldAddress + WELD_REST_OFFSET + 8u, asuint(RestSum.z));
+	#endif
 	RWWeldHash.InterlockedAdd(WeldAddress + WELD_SKINNED_OFFSET + 0u, asuint(SkinnedSum.x));
 	RWWeldHash.InterlockedAdd(WeldAddress + WELD_SKINNED_OFFSET + 4u, asuint(SkinnedSum.y));
 	RWWeldHash.InterlockedAdd(WeldAddress + WELD_SKINNED_OFFSET + 8u, asuint(SkinnedSum.z));
@@ -553,7 +589,7 @@ void Recompute(uint GroupId : SV_GroupID, uint GroupThreadId : SV_GroupThreadID)
 
 void LoadWeldSums(uint WeldAddress, out int3 RestSum, out int3 SkinnedSum)
 {
-#if WELD_ATOMIC64
+#if WELD_PACKED_SUMS
 	UNROLL
 	for (uint Component = 0; Component < 3; ++Component)
 	{
@@ -562,7 +598,11 @@ void LoadWeldSums(uint WeldAddress, out int3 RestSum, out int3 SkinnedSum)
 		SkinnedSum[Component] = asint(Packed.y) + (RestSum[Component] < 0 ? 1 : 0);
 	}
 #else
+	#if RECOMPUTE_ABSOLUTE
 	RestSum = int3(0, 0, 0);
+	#else
+	RestSum = asint(WeldHash.Load3(WeldAddress + WELD_REST_OFFSET));
+	#endif
 	SkinnedSum = asint(WeldHash.Load3(WeldAddress + WELD_SKINNED_OFFSET));
 #endif
 }
