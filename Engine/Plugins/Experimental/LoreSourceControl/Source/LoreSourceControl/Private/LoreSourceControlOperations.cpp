@@ -4152,7 +4152,7 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 	const bool bCheckChangedFilesUnderDirectory = (RequestedDirectories.Num() > 0);
 	if (bCheckChangedFilesUnderDirectory)
 	{
-		TSet<FString> LocalFileChanges;
+		TSet<FString> LocalFileChanges(InContext.FilesToSave); // Uncommitted saved files are not reported by the unscanned directory status.
 		if (LoreSourceControlCached::GetLocalFileChanges(InContext.RepositoryRoot, LocalFileChanges) > 0)
 		{
 			RequestedFiles.Reserve(RequestedFiles.Num() + LocalFileChanges.Num());
