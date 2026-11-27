@@ -1562,9 +1562,24 @@ void UNiagaraExternalEditUtilities::GetDynamicInputSchema(const FNiagaraExt_Stac
 {
 	if (UNiagaraStackFunctionInput* Input = DynamicInputReference.GetInput(Context))
 	{
-		ensure(Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic);
+		if (Input->GetValueMode() != UNiagaraStackFunctionInput::EValueMode::Dynamic)
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "DynamicInputSchema_NotDynamic", "GetDynamicInputSchema: input '{0}' is not a dynamic input. Call GetStackInputSchema for an input in any other value mode."),
+				FText::FromString(GetStackItemPath(DynamicInputReference))));
+			return;
+		}
 
-		OutSchema.Asset = Input->GetDynamicInputNode()->FunctionScript;
+		const UNiagaraNodeFunctionCall* DynamicInputNode = Input->GetDynamicInputNode();
+		if (!ensureMsgf(DynamicInputNode, TEXT("Dynamic input '%s' has no function call node; the stack was not refreshed after its graph changed."), *GetStackItemPath(DynamicInputReference)))
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "DynamicInputSchema_NoNode", "GetDynamicInputSchema: dynamic input '{0}' has no function call node. Refresh the stack and retry."),
+				FText::FromString(GetStackItemPath(DynamicInputReference))));
+			return;
+		}
+
+		OutSchema.Asset = DynamicInputNode->FunctionScript;
 
 		// Flatten this chain level's static-switch / conditional sub-inputs into the schema.
 		// Stop at the next Dynamic-mode boundary; deeper chain levels are walked separately
