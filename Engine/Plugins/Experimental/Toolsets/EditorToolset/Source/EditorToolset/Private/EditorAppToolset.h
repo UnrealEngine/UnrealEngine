@@ -220,6 +220,7 @@ public:
 
 	/*
 	 * Captures an image of the entire editor application as the user sees it.
+	 * Fails with an error when the process renders nothing (-nullrhi, a server or a commandlet).
 	 *
 	 * @return An image of editor windows as they appear on the users' desktop.
 	 */
