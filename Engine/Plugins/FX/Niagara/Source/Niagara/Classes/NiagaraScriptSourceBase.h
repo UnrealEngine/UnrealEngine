@@ -102,6 +102,7 @@ public:
 	int32 TargetUsageBitmask;
 	TArray<FString> AdditionalDefines;
 	TArray<FNiagaraVariableBase> AdditionalVariables;
+	FName VMCompilerFormat;
 };
 
 /** Runtime data for a Niagara system */

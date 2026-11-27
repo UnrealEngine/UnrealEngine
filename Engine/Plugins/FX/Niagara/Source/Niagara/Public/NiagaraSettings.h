@@ -208,6 +208,14 @@ class UNiagaraSettings : public UDeveloperSettings
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Niagara, meta = (ConfigRestartRequired = true, ConsoleVariable="fx.Niagara.Shader.EnableHLSL2021"))
 	bool bEnableHLSL2021 = false;
+
+	/**
+	 * Compile VectorVM CPU scripts using the DXC / SPIR-V path (VVM_DXC) instead of
+	 * the legacy HLSLcc path (VVM_1_0). Requires editor restart.
+	 * fx.Niagara.Compiler.UseVVMDXC overrides this when nonzero (1 = VVM_DXC, -1 = VVM_1_0).
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Niagara, meta = (ConfigRestartRequired = true))
+	bool bUseVVMDXC = false;
 #endif
 
 	/** The quality levels Niagara uses. */

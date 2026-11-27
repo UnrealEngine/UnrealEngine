@@ -194,6 +194,14 @@ namespace NiagaraCompilationTasksImpl
 
 		CompileId.AppendKeyString(KeyString);
 
+		// The VM compiler's shader format version covers backend changes (e.g. a VVM_DXC translator or DXC upgrade)
+		// that alter bytecode without changing anything in the compile id.
+		KeyString.Appendf(TEXT("%u"), GetTargetPlatformManagerRef().ShaderFormatVersion(CompileId.VMCompilerFormat));
+
+		// The cached data includes the VectorVM optimizer's output (ExperimentalContextData).
+		KeyString.AppendChar(TCHAR('_'));
+		VectorVM::Optimizer::OptimizerVersion.AppendString(KeyString);
+
 		return { GetNiagaraDDCBucket(), FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyString))) };
 	}
 
@@ -1805,6 +1813,7 @@ void FNiagaraSystemCompilationTask::AddScript(int32 SourceEmitterIndex, UNiagara
 
 			TaskInfo.CompileOptions.AdditionalDefines = CompileId.AdditionalDefines;
 			TaskInfo.CompileOptions.AdditionalVariables = CompileId.AdditionalVariables;
+			TaskInfo.CompileOptions.VMCompilerFormat = CompileId.VMCompilerFormat;
 			TaskInfo.SourceScript = Script;
 			TaskInfo.ScriptKey = Script;
 			TaskInfo.AssetPath = Script->GetPathName();

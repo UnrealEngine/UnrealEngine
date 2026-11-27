@@ -26,6 +26,7 @@
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraPrecompileContainer.h"
+#include "NiagaraCompilationTypes.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraShader.h"
@@ -50,49 +51,49 @@ DECLARE_CYCLE_STAT(TEXT("Niagara - ScriptSource - PreCompile"), STAT_NiagaraEdit
 DECLARE_CYCLE_STAT(TEXT("Niagara - ScriptSource - PreCompileDuplicate"), STAT_NiagaraEditor_ScriptSource_PreCompileDuplicate, STATGROUP_NiagaraEditor);
 DECLARE_CYCLE_STAT(TEXT("Niagara - HlslCompiler - TestCompileShader_VectorVM"), STAT_NiagaraEditor_HlslCompiler_TestCompileShader_VectorVM, STATGROUP_NiagaraEditor);
 
-static int32 GbForceNiagaraTranslatorSingleThreaded = 1;
-static FAutoConsoleVariableRef CVarForceNiagaraTranslatorSingleThreaded(
-	TEXT("fx.ForceNiagaraTranslatorSingleThreaded"),
-	GbForceNiagaraTranslatorSingleThreaded,
-	TEXT("If > 0 all translation will occur one at a time, useful for debugging. \n"),
-	ECVF_Default
-);
-
-// Enable this to log out generated HLSL for debugging purposes.
-static int32 GbForceNiagaraTranslatorDump = 0;
-static FAutoConsoleVariableRef CVarForceNiagaraTranslatorDump(
-	TEXT("fx.ForceNiagaraTranslatorDump"),
-	GbForceNiagaraTranslatorDump,
-	TEXT("If > 0 all translation generated HLSL will be dumped \n"),
-	ECVF_Default
-);
-
-static int32 GbForceNiagaraVMBinaryDump = 0;
-static FAutoConsoleVariableRef CVarForceNiagaraVMBinaryDump(
-	TEXT("fx.ForceNiagaraVMBinaryDump"),
-	GbForceNiagaraVMBinaryDump,
-	TEXT("If > 0 all translation generated binary text will be dumped \n"),
-	ECVF_Default
-);
-
-static int32 GbForceNiagaraCacheDump = 0;
-static FAutoConsoleVariableRef CVarForceNiagaraCacheDump(
-	TEXT("fx.ForceNiagaraCacheDump"),
-	GbForceNiagaraCacheDump,
-	TEXT("If > 0 all cached graph traversal data will be dumped \n"),
-	ECVF_Default
-);
-
-static int32 GNiagaraEnablePrecompilerNamespaceFixup = 0;
-static FAutoConsoleVariableRef CVarNiagaraEnablePrecompilerNamespaceFixup(
-	TEXT("fx.NiagaraEnablePrecompilerNamespaceFixup"),
-	GNiagaraEnablePrecompilerNamespaceFixup,
-	TEXT("Enable a precompiler stage to discover parameter name matches and convert matched parameter hlsl name tokens to appropriate namespaces. \n"),
-	ECVF_Default
-);
-
-namespace NiagaraCompileRequestHelper
+namespace NiagaraCompilerPrivate
 {
+	static int32 GbForceNiagaraTranslatorSingleThreaded = 1;
+	static FAutoConsoleVariableRef CVarForceNiagaraTranslatorSingleThreaded(
+		TEXT("fx.ForceNiagaraTranslatorSingleThreaded"),
+		GbForceNiagaraTranslatorSingleThreaded,
+		TEXT("If > 0 all translation will occur one at a time, useful for debugging. \n"),
+		ECVF_Default
+	);
+
+	// Enable this to log out generated HLSL for debugging purposes.
+	static int32 GbForceNiagaraTranslatorDump = 0;
+	static FAutoConsoleVariableRef CVarForceNiagaraTranslatorDump(
+		TEXT("fx.ForceNiagaraTranslatorDump"),
+		GbForceNiagaraTranslatorDump,
+		TEXT("If > 0 all translation generated HLSL will be dumped \n"),
+		ECVF_Default
+	);
+
+	static int32 GbForceNiagaraVMBinaryDump = 0;
+	static FAutoConsoleVariableRef CVarForceNiagaraVMBinaryDump(
+		TEXT("fx.ForceNiagaraVMBinaryDump"),
+		GbForceNiagaraVMBinaryDump,
+		TEXT("If > 0 all translation generated binary text will be dumped \n"),
+		ECVF_Default
+	);
+
+	static int32 GbForceNiagaraCacheDump = 0;
+	static FAutoConsoleVariableRef CVarForceNiagaraCacheDump(
+		TEXT("fx.ForceNiagaraCacheDump"),
+		GbForceNiagaraCacheDump,
+		TEXT("If > 0 all cached graph traversal data will be dumped \n"),
+		ECVF_Default
+	);
+
+	static int32 GNiagaraEnablePrecompilerNamespaceFixup = 0;
+	static FAutoConsoleVariableRef CVarNiagaraEnablePrecompilerNamespaceFixup(
+		TEXT("fx.NiagaraEnablePrecompilerNamespaceFixup"),
+		GNiagaraEnablePrecompilerNamespaceFixup,
+		TEXT("Enable a precompiler stage to discover parameter name matches and convert matched parameter hlsl name tokens to appropriate namespaces. \n"),
+		ECVF_Default
+	);
+
 	using FDebugGroupNameBuilder = TStringBuilder<512>;
 	static void BuildScriptDebugGroupName(const FNiagaraCompileRequestData* InCompileRequest, const FNiagaraCompileOptions& InCompileOptions, FDebugGroupNameBuilder& NameBuilder)
 	{
@@ -107,28 +108,90 @@ namespace NiagaraCompileRequestHelper
 		}
 	}
 
-};
+	static FCriticalSection TranslationCritSec;
 
-static FCriticalSection TranslationCritSec;
+	static void DumpHLSLText(const FString& SourceCode, const FString& DebugName)
+	{
+		FScopeLock Lock(&TranslationCritSec);
+		FNiagaraUtilities::DumpHLSLText(SourceCode, DebugName);
+	}
 
-void DumpHLSLText(const FString& SourceCode, const FString& DebugName)
-{
-	FScopeLock Lock(&TranslationCritSec);
-	FNiagaraUtilities::DumpHLSLText(SourceCode, DebugName);
-}
+	template< class T >
+	T* PrecompileDuplicateObject(T const* SourceObject, UObject* Outer, const FName Name = NAME_None)
+	{
+		//double StartTime = FPlatformTime::Seconds();
+		T* DupeObj = DuplicateObject<T>(SourceObject, Outer, Name);
+		//float DeltaTime = (float)(FPlatformTime::Seconds() - StartTime);
+		//if (DeltaTime > 0.01f)
+		//{
+		//	UE_LOGF(LogNiagaraEditor, Log, "\tPrecompile Duplicate %ls took %f sec", *SourceObject->GetPathName(), DeltaTime);
+		//}
+		return DupeObj;
 
-template< class T >
-T* PrecompileDuplicateObject(T const* SourceObject, UObject* Outer, const FName Name = NAME_None)
-{
-	//double StartTime = FPlatformTime::Seconds();
-	T* DupeObj = DuplicateObject<T>(SourceObject, Outer, Name);
-	//float DeltaTime = (float)(FPlatformTime::Seconds() - StartTime);
-	//if (DeltaTime > 0.01f)
-	//{
-	//	UE_LOGF(LogNiagaraEditor, Log, "\tPrecompile Duplicate %ls took %f sec", *SourceObject->GetPathName(), DeltaTime);
-	//}
-	return DupeObj;
+	}
 
+	static void GetUsagesToDuplicate(ENiagaraScriptUsage TargetUsage, TArray<ENiagaraScriptUsage>& DuplicateUsages)
+	{
+		/*switch (TargetUsage)
+		{
+		case ENiagaraScriptUsage::SystemSpawnScript:
+			DuplicateUsages.Add(ENiagaraScriptUsage::SystemSpawnScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::EmitterSpawnScript);
+			break;
+		case ENiagaraScriptUsage::SystemUpdateScript:
+			DuplicateUsages.Add(ENiagaraScriptUsage::SystemUpdateScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::EmitterUpdateScript);
+			break;
+		case ENiagaraScriptUsage::ParticleSpawnScript:
+		case ENiagaraScriptUsage::ParticleUpdateScript:
+		case ENiagaraScriptUsage::ParticleEventScript:
+			DuplicateUsages.Add(TargetUsage);
+			break;
+		case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScriptInterpolated);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleUpdateScript);
+			break;
+		case ENiagaraScriptUsage::ParticleGPUComputeScript:
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScriptInterpolated);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleUpdateScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSimulationStageScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleGPUComputeScript);
+			break;
+		}*/
+
+		// For now we need to include both spawn and update for each target usage, otherwise attribute lists in the precompiled histories aren't generated correctly.
+		switch (TargetUsage)
+		{
+		case ENiagaraScriptUsage::SystemSpawnScript:
+		case ENiagaraScriptUsage::SystemUpdateScript:
+			DuplicateUsages.Add(ENiagaraScriptUsage::SystemSpawnScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::SystemUpdateScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::EmitterSpawnScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::EmitterUpdateScript);
+			break;
+		case ENiagaraScriptUsage::ParticleSpawnScript:
+		case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:
+		case ENiagaraScriptUsage::ParticleUpdateScript:
+		case ENiagaraScriptUsage::ParticleEventScript:
+		case ENiagaraScriptUsage::ParticleSimulationStageScript:
+		case ENiagaraScriptUsage::ParticleGPUComputeScript:
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScriptInterpolated);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleUpdateScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleEventScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSimulationStageScript);
+			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleGPUComputeScript);
+			break;
+		}
+	}
+
+	/** The format recorded in the compile id, so the result matches the DDC key it is stored under. */
+	static FName GetVMCompilerFormat(const FNiagaraCompileOptions& Options)
+	{
+		return Options.VMCompilerFormat.IsNone() ? NiagaraCompilation::GetVMShaderFormatName() : Options.VMCompilerFormat;
+	}
 }
 
 void FNiagaraCompileRequestDuplicateData::DuplicateReferencedGraphs(UNiagaraGraph* InSrcGraph, UNiagaraGraph* InDupeGraph, ENiagaraScriptUsage InUsage, FCompileConstantResolver ConstantResolver, TMap<UNiagaraNodeFunctionCall*, ENiagaraScriptUsage> FunctionsWithUsage)
@@ -190,7 +253,7 @@ void FNiagaraCompileRequestDuplicateData::DuplicateReferencedGraphsRecursive(UNi
 					UNiagaraDataInterface* DataInterface = InputNode->GetDataInterface();
 					bool bIsParameterMapDataInterface = false;
 					FName DIName = FNiagaraHlslTranslator::GetDataInterfaceName(InputNode->Input.GetName(), EmitterUniqueName, bIsParameterMapDataInterface);
-					UNiagaraDataInterface* Dupe = PrecompileDuplicateObject<UNiagaraDataInterface>(DataInterface, GetTransientPackage());
+					UNiagaraDataInterface* Dupe = NiagaraCompilerPrivate::PrecompileDuplicateObject<UNiagaraDataInterface>(DataInterface, GetTransientPackage());
 					SharedNameToDuplicatedDataInterfaceMap->Add(DIName, Dupe);
 				}
 				continue;
@@ -959,7 +1022,7 @@ void FNiagaraCompileRequestDuplicateData::CreateDataInterfaceCDO(TArrayView<UCla
 	// Generate copies of the CDOs for any encountered data interfaces.
 	for (UClass* DataInterfaceClass : DataInterfaceClasses)
 	{
-		UNiagaraDataInterface* DuplicateCDO = CastChecked<UNiagaraDataInterface>(PrecompileDuplicateObject(DataInterfaceClass->GetDefaultObject(true), GetTransientPackage()));
+		UNiagaraDataInterface* DuplicateCDO = CastChecked<UNiagaraDataInterface>(NiagaraCompilerPrivate::PrecompileDuplicateObject(DataInterfaceClass->GetDefaultObject(true), GetTransientPackage()));
 		SharedDataInterfaceClassToDuplicatedCDOMap->Add(DataInterfaceClass, DuplicateCDO);
 	}
 }
@@ -1233,63 +1296,6 @@ TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe> FNiagaraEditorMo
 	return BasePtr;
 }
 
-void GetUsagesToDuplicate(ENiagaraScriptUsage TargetUsage, TArray<ENiagaraScriptUsage>& DuplicateUsages)
-{
-	/*switch (TargetUsage)
-	{
-	case ENiagaraScriptUsage::SystemSpawnScript:
-		DuplicateUsages.Add(ENiagaraScriptUsage::SystemSpawnScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::EmitterSpawnScript);
-		break;
-	case ENiagaraScriptUsage::SystemUpdateScript:
-		DuplicateUsages.Add(ENiagaraScriptUsage::SystemUpdateScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::EmitterUpdateScript);
-		break;
-	case ENiagaraScriptUsage::ParticleSpawnScript:
-	case ENiagaraScriptUsage::ParticleUpdateScript:
-	case ENiagaraScriptUsage::ParticleEventScript:
-		DuplicateUsages.Add(TargetUsage);
-		break;
-	case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScriptInterpolated);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleUpdateScript);
-		break;
-	case ENiagaraScriptUsage::ParticleGPUComputeScript:
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScriptInterpolated);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleUpdateScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSimulationStageScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleGPUComputeScript);
-		break;
-	}*/
-
-	// For now we need to include both spawn and update for each target usage, otherwise attribute lists in the precompiled histories aren't generated correctly.
-	switch (TargetUsage)
-	{
-	case ENiagaraScriptUsage::SystemSpawnScript:
-	case ENiagaraScriptUsage::SystemUpdateScript:
-		DuplicateUsages.Add(ENiagaraScriptUsage::SystemSpawnScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::SystemUpdateScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::EmitterSpawnScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::EmitterUpdateScript);
-		break;
-	case ENiagaraScriptUsage::ParticleSpawnScript:
-	case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:
-	case ENiagaraScriptUsage::ParticleUpdateScript:
-	case ENiagaraScriptUsage::ParticleEventScript:
-	case ENiagaraScriptUsage::ParticleSimulationStageScript:
-	case ENiagaraScriptUsage::ParticleGPUComputeScript:
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSpawnScriptInterpolated);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleUpdateScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleEventScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSimulationStageScript);
-		DuplicateUsages.Add(ENiagaraScriptUsage::ParticleGPUComputeScript);
-		break;
-	}
-}
-
 TSharedPtr<FNiagaraCompileRequestDuplicateDataBase, ESPMode::ThreadSafe> FNiagaraEditorModule::PrecompileDuplicate(
 	const FNiagaraCompileRequestDataBase* OwningSystemRequestData,
 	UNiagaraSystem* OwningSystem,
@@ -1355,7 +1361,7 @@ TSharedPtr<FNiagaraCompileRequestDuplicateDataBase, ESPMode::ThreadSafe> FNiagar
 	else
 	{
 		TSharedPtr<FNiagaraGraphCachedDataBase, ESPMode::ThreadSafe> CachedTraversalSystemData = OwningSystem->GetCachedTraversalData();
-		GetUsagesToDuplicate(TargetScript->GetUsage(), BasePtr->ValidUsages);
+		NiagaraCompilerPrivate::GetUsagesToDuplicate(TargetScript->GetUsage(), BasePtr->ValidUsages);
 
 		check(OwningSystem->GetSystemSpawnScript()->GetLatestSource() == OwningSystem->GetSystemUpdateScript()->GetLatestSource());
 
@@ -1463,9 +1469,9 @@ int32 FNiagaraEditorModule::CompileScript(const FNiagaraCompileRequestDataBase* 
 
 
 	double TranslationStartTime = FPlatformTime::Seconds();
-	if (GbForceNiagaraTranslatorSingleThreaded > 0)
+	if (NiagaraCompilerPrivate::GbForceNiagaraTranslatorSingleThreaded > 0)
 	{
-		FScopeLock Lock(&TranslationCritSec);
+		FScopeLock Lock(&NiagaraCompilerPrivate::TranslationCritSec);
 		TranslateResults = Translator->Translate(InCompileOptions, TranslateOptions);
 	}
 	else
@@ -1476,17 +1482,17 @@ int32 FNiagaraEditorModule::CompileScript(const FNiagaraCompileRequestDataBase* 
 	ActiveCompilation.TranslationTime = (float) (FPlatformTime::Seconds() - TranslationStartTime);
 	UE_LOGF(LogNiagaraEditor, Verbose, "Translating System %ls took %f sec.", *InCompileOptions.FullName, (float)(FPlatformTime::Seconds() - TranslationStartTime));
 
-	if (GbForceNiagaraTranslatorDump != 0)
+	if (NiagaraCompilerPrivate::GbForceNiagaraTranslatorDump != 0)
 	{
-		DumpHLSLText(Translator->GetTranslatedHLSL(), InCompileOptions.FullName);
-		if (GbForceNiagaraVMBinaryDump != 0 && Results.Data.IsValid())
+		NiagaraCompilerPrivate::DumpHLSLText(Translator->GetTranslatedHLSL(), InCompileOptions.FullName);
+		if (NiagaraCompilerPrivate::GbForceNiagaraVMBinaryDump != 0 && Results.Data.IsValid())
 		{
-			DumpHLSLText(Results.Data->LastAssemblyTranslation, InCompileOptions.FullName);
+			NiagaraCompilerPrivate::DumpHLSLText(Results.Data->LastAssemblyTranslation, InCompileOptions.FullName);
 		}
 	}
 
-	NiagaraCompileRequestHelper::FDebugGroupNameBuilder DebugGroupName;
-	NiagaraCompileRequestHelper::BuildScriptDebugGroupName(CompileRequest, InCompileOptions, DebugGroupName);
+	NiagaraCompilerPrivate::FDebugGroupNameBuilder DebugGroupName;
+	NiagaraCompilerPrivate::BuildScriptDebugGroupName(CompileRequest, InCompileOptions, DebugGroupName);
 
 	int32 JobID = ActiveCompilation.Compiler->CompileScript(DebugGroupName, InCompileOptions, TranslateResults, Translator->GetTranslateOutput(), Translator->GetTranslatedHLSL());
 	ActiveCompilations.Add(JobID, ActiveCompilation);
@@ -1628,7 +1634,7 @@ TSharedPtr<FNiagaraGraphCachedDataBase, ESPMode::ThreadSafe> FNiagaraEditorModul
 
 
 	CachedPtr->StaticVariables = StaticVariables;
-	if (GbForceNiagaraCacheDump != 0 && Obj )
+	if (NiagaraCompilerPrivate::GbForceNiagaraCacheDump != 0 && Obj )
 	{
 		UE_LOGF(LogNiagaraEditor, Log, "==================================================================\nCacheGraphTraversal %ls\n==================================================================", *Obj->GetPathName());
 		int32 i = 0;
@@ -1784,8 +1790,8 @@ ENiagaraScriptCompileStatus FNiagaraCompileResults::CompileResultsToSummary(cons
 
 int32 FHlslNiagaraCompiler::CompileScript(const FNiagaraCompileRequestData* InCompileRequest, const FNiagaraCompileOptions& InOptions, const FNiagaraTranslateResults& InTranslateResults, FNiagaraTranslatorOutput* TranslatorOutput, FString& TranslatedHLSL)
 {
-	NiagaraCompileRequestHelper::FDebugGroupNameBuilder DebugGroupName;
-	NiagaraCompileRequestHelper::BuildScriptDebugGroupName(InCompileRequest, InOptions, DebugGroupName);
+	NiagaraCompilerPrivate::FDebugGroupNameBuilder DebugGroupName;
+	NiagaraCompilerPrivate::BuildScriptDebugGroupName(InCompileRequest, InOptions, DebugGroupName);
 
 	return CompileScript(DebugGroupName, InOptions, InTranslateResults, TranslatorOutput ? *TranslatorOutput : FNiagaraTranslatorOutput(), TranslatedHLSL);
 }
@@ -1822,7 +1828,9 @@ int32 FHlslNiagaraCompiler::CompileScript(const FStringView GroupName, const FNi
 	Input.DebugExtension.Empty();
 	Input.DumpDebugInfoPath.Empty();
 
-	FName VVMFormatName = FName(TEXT("VVM_1_0"));
+	const FName VVMFormatName = NiagaraCompilerPrivate::GetVMCompilerFormat(InOptions);
+	// ModifyShaderCompilerInput picks the VVM_1_0 or VVM_DXC defines from Input.ShaderFormat, so set it first.
+	Input.ShaderFormat = VVMFormatName;
 	//TODO: This is normally invoked by GlobalBeginCompileShader, which is not called in this path. Should it be?
 	const IShaderFormat* VVMShaderFormat = GetTargetPlatformManagerRef().FindShaderFormat(VVMFormatName);
 	VVMShaderFormat->ModifyShaderCompilerInput(Input);
@@ -1897,7 +1905,6 @@ int32 FHlslNiagaraCompiler::CompileScript(const FStringView GroupName, const FNi
 			{
 				TArray<FShaderCommonCompileJobPtr> NewJobs;
 				CompilationJob->ShaderCompileJob = Job;
-				Input.ShaderFormat = VVMFormatName;
 				if (GNiagaraSkipVectorVMBackendOptimizations != 0)
 				{
 					Input.Environment.CompilerFlags.Add(CFLAG_SkipOptimizations);
@@ -1976,7 +1983,7 @@ uint32 FHlslNiagaraCompiler::CompileScriptVM(const FStringView GroupName, const 
 			Job->Input.DumpDebugInfoPath = CompileResults.DumpDebugInfoPath;
 			Job->Input.DebugGroupName = GroupName;
 			Job->Input.DebugExtension.Empty();
-			Job->Input.ShaderFormat = FName(TEXT("VVM_1_0"));
+			Job->Input.ShaderFormat = NiagaraCompilerPrivate::GetVMCompilerFormat(InOptions);
 
 			//TODO: This is normally invoked by GlobalBeginCompileShader, which is not called in this path. Should it be?
 			if (const IShaderFormat* VVMShaderFormat = GetTargetPlatformManagerRef().FindShaderFormat(Job->Input.ShaderFormat))
@@ -2270,7 +2277,7 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 
 			if (UE_LOG_ACTIVE(LogNiagaraCompiler, Verbose))
 			{
-				DumpHLSLText(Results.Data->LastHlslTranslation, CompilationJob->CompileResults.DumpDebugInfoPath);
+				NiagaraCompilerPrivate::DumpHLSLText(Results.Data->LastHlslTranslation, CompilationJob->CompileResults.DumpDebugInfoPath);
 			}
 		}
 	}
@@ -2286,9 +2293,9 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 		FixupVMAssembly(Results.Data->LastAssemblyTranslation);
 		Results.Data->LastOpCount = CompilationOutput.NumOps;
 
-		if (GbForceNiagaraVMBinaryDump != 0 && Results.Data.IsValid())
+		if (NiagaraCompilerPrivate::GbForceNiagaraVMBinaryDump != 0 && Results.Data.IsValid())
 		{
-			DumpHLSLText(Results.Data->LastAssemblyTranslation, CompilationJob->CompileResults.DumpDebugInfoPath);
+			NiagaraCompilerPrivate::DumpHLSLText(Results.Data->LastAssemblyTranslation, CompilationJob->CompileResults.DumpDebugInfoPath);
 		}
 
 		Results.Data->InternalParameters.Empty();

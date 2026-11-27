@@ -5,6 +5,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "NiagaraCompilationTasks.h"
+#include "NiagaraCompilationTypes.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraNodeEmitter.h"
 #include "NiagaraScriptSource.h"
@@ -124,7 +125,8 @@ void EnsureGlobalsInitialized(const FNiagaraSystemCompilationTask& CompilationTa
 {
 	// in order to work around the fact that the target platform API is not thread safe we need to make sure that the target platform and the
 	// various shader formats it handles has been initialized
-	GetTargetPlatformManagerRef().ShaderFormatVersion(TEXT("VVM_1_0"));
+	GetTargetPlatformManagerRef().ShaderFormatVersion(NiagaraCompilation::VMFormatHLSLcc);
+	GetTargetPlatformManagerRef().ShaderFormatVersion(NiagaraCompilation::VMFormatDXC);
 
 	// additionally, make sure that some shader compiler internals are also initialized appropriately
 	GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory();

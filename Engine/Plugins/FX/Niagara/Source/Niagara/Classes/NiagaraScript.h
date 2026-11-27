@@ -300,18 +300,13 @@ public:
 	/** The version of the script that was compiled. If empty then just the latest version. */
 	UPROPERTY()
 	FGuid ScriptVersionID;
+
+	/** The VVM shader format used to compile this script. */
+	UPROPERTY()
+	FName VMCompilerFormat;
 #endif
 
-	FNiagaraVMExecutableDataId()
-		: CompilerVersionID()
-		, InterpolatedSpawnMode(ENiagaraInterpolatedSpawnMode::NoInterpolation)
-#if WITH_EDITORONLY_DATA
-		, ScriptUsageType(ENiagaraScriptUsage::Function)
-		, bDisableDebugSwitches(false)
-		, bRequiresPersistentIDs(false)
-		, bUsesRapidIterationParams(true)
-#endif
-	{ }
+	NIAGARA_API FNiagaraVMExecutableDataId();
 
 
 	~FNiagaraVMExecutableDataId() = default;

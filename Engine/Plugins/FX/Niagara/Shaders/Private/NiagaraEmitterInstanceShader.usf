@@ -358,26 +358,7 @@ int rand(int x, int Seed1, int Seed2, int Seed3)
 		return int(rand4(GLinearThreadId, EmitterTickCounter, GLinearThreadId, RandomCounterNonDeterministic).x * (x+1));
 	}
 #else
-	// Old unseeded, passthrough to FRandomStream
-
-	float rand(float x); // Invokes EVectorVMOp::random
-
-	float2 rand(float2 x)
-	{
-		return float2(rand(x.x), rand(x.y));
-	}
-
-	float3 rand(float3 x)
-	{
-		return float3(rand(x.x), rand(x.y), rand(x.z));
-	}
-
-	float4 rand(float4 x) 
-	{
-		return float4(rand(x.x), rand(x.y), rand(x.z), rand(x.w));
-	}
-	
-	int rand(int x); // Invokes EVectorVMOp::randomi and is semi-open. This is inconsistent with the rest of the functions above. As a result this function and the ones above should be deprecated in favor of the functions below
+	#include "/Engine/Public/VectorVM.ush"
 #endif
 
 // Small changes in the input bits should propagate to a lot of output bits, so the resulting hash is not periodic.
@@ -490,46 +471,6 @@ float4 NiagaraQuatSLerp(float4 Quat1, float4 Quat2, float Slerp)
 	return (Scale0 * Quat1) + (Scale1 * Quat2);
 }
 
-/* -----------------------------------------------------------------
- * VM simulation function declarations
- * -----------------------------------------------------------------
- */
-#if VM_SIMULATION
-	float noise(float x);
-	float noise(float2 x);
-	float noise(float3 x);
-
-	//Total hack to get around the cross compiler converting fmod() to "X - (Y * trunc(X/Y))";
-	//On gpu just define these as fmod(x,y)
-	float4 Modulo(float4 x, float4 y);
-	float3 Modulo(float3 x, float3 y);
-	float2 Modulo(float2 x, float2 y);
-	float Modulo(float x, float y);
-
-	/** Returns the index for this particle in the current execution context. On gpu this'll likely be derived from DispatchThreadId */
-	int ExecIndex();
-
-	//Some functions that we use to map to special VM operations for reading in data.
-	//TODO: replace with proper buffer reading capability and use standard hlsl.
-	int AcquireIndex(int DataSetID, bool DoAcquire);
-
-	void AcquireID(int DataSetID, out int IDIndex, out int IDAcquireTag);
-	void UpdateID(int DataSetID, int IDIndex, int InstanceIndex);
-
-	float InputDataFloat(int DataSetIndex, int RegisterIdx);  //DataSetIndex is 0 for main dataset
-	int InputDataInt(int DataSetIndex, int RegisterIdx);
-	bool InputDataBool(int DataSetIndex, int RegisterIdx);
-	float InputDataHalf(int DataSetIndex, int RegisterIdx);
-
-	float InputDataNoadvanceFloat(int DataSetIndex, int RegisterIdx);  //DataSetIndex is 0 for main dataset
-	int InputDataNoadvanceInt(int DataSetIndex, int RegisterIdx);
-	bool InputDataNoadvanceBool(int DataSetIndex, int RegisterIdx);
-
-	void OutputDataFloat(int DataSetIndex, int RegisterIndex, int InstanceIndex, float Value);
-	void OutputDataInt(int DataSetIndex, int RegisterIndex, int InstanceIndex, int Value);
-	void OutputDataBool(int DataSetIndex, int RegisterIndex, int InstanceIndex, bool Value);
-	void OutputDataHalf(int DataSetIndex, int RegisterIndex, int InstanceIndex, float Value);
-#endif
 
 
 

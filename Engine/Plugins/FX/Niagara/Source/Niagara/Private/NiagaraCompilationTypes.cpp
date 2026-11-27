@@ -44,6 +44,39 @@ static FAutoConsoleVariableRef CVarGNiagaraCompileValidateMode(
 	ECVF_Default
 );
 
+static int32 GNiagaraUseVVMDXC = 0;
+static FAutoConsoleVariableRef CVarNiagaraUseVVMDXC(
+	TEXT("fx.Niagara.Compiler.UseVVMDXC"),
+	GNiagaraUseVVMDXC,
+	TEXT("Override VectorVM compiler path:\n")
+	TEXT("  0 = use project setting (NiagaraSettings.bUseVVMDXC, default)\n")
+	TEXT("  1 = force VVM_DXC (DXC / SPIR-V)\n")
+	TEXT("  -1 = force VVM_1_0 (HLSLcc)\n"),
+	ECVF_Default
+);
+
+const FName NiagaraCompilation::VMFormatHLSLcc = TEXT("VVM_1_0");
+const FName NiagaraCompilation::VMFormatDXC    = TEXT("VVM_DXC");
+
+bool NiagaraCompilation::UseVVMDXCPath()
+{
+	// Explicit CVar override: 1 = DXC, -1 = HLSLcc, 0 = use project setting
+	if (GNiagaraUseVVMDXC != 0)
+	{
+		return GNiagaraUseVVMDXC > 0;
+	}
+	if (const UNiagaraSettings* Settings = GetDefault<UNiagaraSettings>())
+	{
+		return Settings->bUseVVMDXC;
+	}
+	return false;
+}
+
+FName NiagaraCompilation::GetVMShaderFormatName()
+{
+	return UseVVMDXCPath() ? VMFormatDXC : VMFormatHLSLcc;
+}
+
 // Collection of operators to help validate data between two ExeData (see CompareExeData below)
 bool operator==(const FNiagaraVMExecutableByteCode& Lhs, const FNiagaraVMExecutableByteCode& Rhs)
 {

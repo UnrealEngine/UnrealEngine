@@ -1145,6 +1145,22 @@ FString FNiagaraHlslTranslator::GetFunctionDefinitions()
 		DefinitionsString += GetFunctionIncludeStatement(Include);
 	}
 
+	// Keyed on the full HLSL signature rather than the symbol: the symbol omits regular inputs/outputs, so
+	// overloads sharing a symbol would otherwise lose their declaration or stub.
+	TSet<FString> FuncSignaturesWithBody;
+	FuncSignaturesWithBody.Reserve(Functions.Num());
+
+	for (const auto& FuncPair : Functions)
+	{
+		if (!FuncPair.Value.Body.IsEmpty())
+		{
+			FuncSignaturesWithBody.Add(GetFunctionSignature(FuncPair.Key));
+		}
+	}
+
+	TSet<FString> FuncSignaturesWithStub;
+	FuncSignaturesWithStub.Reserve(Functions.Num());
+
 	// Custom hlsl can name a uniform by its generated symbol rather than through a parameter map. A symbol written while sanitizing dropped whitespace is pointed at the escaped one, unless another uniform owns the old symbol.
 	TMap<FString, FString> LegacyUniformSymbols;
 	{
@@ -1182,9 +1198,10 @@ FString FNiagaraHlslTranslator::GetFunctionDefinitions()
 	for (const auto& FuncPair : Functions)
 	{
 		FString Sig = GetFunctionSignature(FuncPair.Key);
-		FwdDeclString += Sig + TEXT(";\n");
 		if (!FuncPair.Value.Body.IsEmpty())
 		{
+			// Regular script function: forward decl + body definition.
+			FwdDeclString += Sig + TEXT(";\n");
 			FString Body = FuncPair.Value.Body;
 			if (FuncPair.Value.bIsCustomHlsl && !LegacyUniformSymbols.IsEmpty())
 			{
@@ -1223,8 +1240,37 @@ FString FNiagaraHlslTranslator::GetFunctionDefinitions()
 			}
 			DefinitionsString += Sig + TEXT("\n{\n") + Body + TEXT("}\n\n");
 		}
-		// Don't do anything if the value is empty on the function pair, as this is indicative of 
-		// data interface functions that should be defined differently.
+		else if (FuncSignaturesWithBody.Contains(Sig))
+		{
+			// Empty-body entry for a function that is already fully defined - emit only a
+			// forward declaration.
+			FwdDeclString += Sig + TEXT(";\n");
+		}
+		else
+		{
+			// DI function or external fastpath op with no body.
+			// For GPU scripts, DefineDataInterfaceHLSL() will emit the real function body later,
+			// so we only emit a forward declaration here to avoid DXC redefinition errors.
+			// Only emit once per signature - the same DI function can appear in multiple stages.
+			if (!FuncSignaturesWithStub.Contains(Sig))
+			{
+				if (CompilationTarget == ENiagaraSimTarget::GPUComputeSim)
+				{
+					// GPU: real body comes from DefineDataInterfaceHLSL() - forward-declare only.
+					FwdDeclString += Sig + TEXT(";\n");
+				}
+				else
+				{
+					FString DefaultBody = GetVMExternDefaultBody(FuncPair.Key);
+					FwdDeclString += TEXT("VVM_EXTERN_BEGIN ");
+					FwdDeclString += Sig;
+					FwdDeclString += TEXT(" VVM_EXTERN_END(");
+					FwdDeclString += DefaultBody;
+					FwdDeclString += TEXT(")\n");
+				}
+				FuncSignaturesWithStub.Add(Sig);
+			}
+		}
 	}
 
 	// Check to see if we have interpolated spawn enabled, for the GPU we need to look for the additional defines
@@ -10441,6 +10487,27 @@ FString FNiagaraHlslTranslator::GetFunctionSignature(const FNiagaraFunctionSigna
 	}
 	SigStr << TEXT(")");
 	return SigStr.ToString();
+}
+
+FString FNiagaraHlslTranslator::GetVMExternDefaultBody(const FNiagaraFunctionSignature& Sig)
+{
+	// Build a stub body that zero-initialises every output parameter.
+	// GetFunctionSignature() names them "Out_<SanitizedName>".
+	TStringBuilder<256> Body;
+	Body << TEXT("{");
+	for (const FNiagaraVariableBase& Output : Sig.Outputs)
+	{
+		if (Output.GetType().GetClass() == nullptr &&
+			Output.GetType() != FNiagaraTypeDefinition::GetParameterMapDef())
+		{
+			FNiagaraVariable SimOutput = ConvertToSimulationVariable(Output);
+			FString OutName = BuildSanitizedSymbolString(TEXT("Out_") + Output.GetName().ToString());
+			FString DefaultVal = GetHlslDefaultForType(SimOutput.GetType());
+			Body << TEXT(" ") << OutName << TEXT(" = ") << DefaultVal << TEXT(";");
+		}
+	}
+	Body << TEXT(" }");
+	return Body.ToString();
 }
 
 FNiagaraTypeDefinition FNiagaraHlslTranslator::GetChildType(const FNiagaraTypeDefinition& BaseType, const FName& PropertyName)

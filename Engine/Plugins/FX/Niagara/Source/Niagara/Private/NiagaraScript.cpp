@@ -20,6 +20,7 @@
 #include "Modules/ModuleManager.h"
 #include "NiagaraAnalytics.h"
 #include "NiagaraAssetRegistryTagHelpers.h"
+#include "NiagaraCompilationTypes.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraCustomVersion.h"
 #include "NiagaraDataInterfaceSkeletalMesh.h"
@@ -48,6 +49,7 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
 #include "VectorVM.h"
+#include "VectorVMOptimizer.h"
 
 #if WITH_EDITOR
 	#include "Cooker/CookDependency.h"
@@ -762,6 +764,19 @@ bool FNiagaraVMExecutableDataId::IsValid() const
 	return CompilerVersionID.IsValid();
 }
 
+FNiagaraVMExecutableDataId::FNiagaraVMExecutableDataId()
+	: CompilerVersionID()
+	, InterpolatedSpawnMode(ENiagaraInterpolatedSpawnMode::NoInterpolation)
+#if WITH_EDITORONLY_DATA
+	, ScriptUsageType(ENiagaraScriptUsage::Function)
+	, bDisableDebugSwitches(false)
+	, bRequiresPersistentIDs(false)
+	, bUsesRapidIterationParams(true)
+	, VMCompilerFormat(NiagaraCompilation::VMFormatHLSLcc)
+#endif
+{
+}
+
 void FNiagaraVMExecutableDataId::Invalidate()
 {
 	*this = FNiagaraVMExecutableDataId();
@@ -804,6 +819,7 @@ bool FNiagaraVMExecutableDataId::operator==(const FNiagaraVMExecutableDataId& Re
 		bRequiresPersistentIDs != ReferenceSet.bRequiresPersistentIDs ||
 		bUsesRapidIterationParams != ReferenceSet.bUsesRapidIterationParams ||
 		ScriptVersionID != ReferenceSet.ScriptVersionID ||
+		VMCompilerFormat != ReferenceSet.VMCompilerFormat ||
 #endif
 		InterpolatedSpawnMode != ReferenceSet.InterpolatedSpawnMode)
 	{
@@ -937,11 +953,11 @@ void FNiagaraVMExecutableDataId::AppendKeyString(FString& KeyString, const FStri
 			KeyString += TEXT(" [") + HashCollector->BuildCompileHashSourceString(ReferencedCompileHashes[HashIndex]) + TEXT("]");
 		}
 
-		if (HashIndex < ReferencedCompileHashes.Num() - 1)
-		{
-			KeyString += Delimiter;
-		}
+		KeyString += Delimiter;
 	}
+
+	KeyString += VMCompilerFormat.ToString();
+	KeyString += Delimiter;
 }
 
 #endif
@@ -1025,6 +1041,14 @@ FString UNiagaraScript::BuildNiagaraDDCKeyString(const FNiagaraVMExecutableDataI
 	KeyString.AppendChar(TCHAR('_'));
 
 	CompileId.AppendKeyString(KeyString);
+
+	// The VM compiler's shader format version covers backend changes (e.g. a VVM_DXC translator or DXC upgrade)
+	// that alter bytecode without changing anything in the compile id.
+	KeyString.Appendf(TEXT("%u"), GetTargetPlatformManagerRef().ShaderFormatVersion(CompileId.VMCompilerFormat));
+
+	// The cached data includes the VectorVM optimizer's output (ExperimentalContextData).
+	KeyString.AppendChar(TCHAR('_'));
+	VectorVM::Optimizer::OptimizerVersion.AppendString(KeyString);
 
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacyNiagaraScriptDerivedData"), TEXTVIEW("NiagaraScript"));
 	return UE::DerivedData::BuildLegacyCacheKeyString(TEXT("NiagaraScriptDerivedData"), NIAGARASCRIPT_DERIVEDDATA_VER, KeyString);
@@ -3186,6 +3210,7 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 		RequestDuplicateData->GetDuplicatedObjects(MutableView(ActiveCompileRoots));
 
 		FNiagaraCompileOptions Options(GetUsage(), GetUsageId(), ScriptData->ModuleUsageBitmask, ScriptPathName, GetFullName(), GetName());
+		Options.VMCompilerFormat = LastGeneratedVMId.VMCompilerFormat;
 		int32 JobHandle = NiagaraModule.StartScriptCompileJob(RequestData.Get(), RequestDuplicateData.Get(), Options);
 		FNiagaraScriptCompileMetrics ScriptMetrics;
 		TSharedPtr<FNiagaraVMExecutableData> ExeData = NiagaraModule.GetCompileJobResult(JobHandle, true, ScriptMetrics);
@@ -3216,10 +3241,15 @@ bool UNiagaraScript::RequestExternallyManagedAsyncCompile(const TSharedPtr<FNiag
 	COOK_STAT(Timer.TrackCyclesOnly());
 
 	FNiagaraVMExecutableDataId& LastGeneratedVMId = GetLastGeneratedVMId();
-	OutCompileId = LastGeneratedVMId;
 
 	FVersionedNiagaraScriptData* ScriptData = GetScriptData(LastGeneratedVMId.ScriptVersionID);
-	if (ensure(ScriptData) && !AreScriptAndSourceSynchronized(LastGeneratedVMId.ScriptVersionID))
+	const bool bNeedsCompile = ensure(ScriptData) && !AreScriptAndSourceSynchronized(LastGeneratedVMId.ScriptVersionID);
+
+	// AreScriptAndSourceSynchronized recomputes LastGeneratedVMId and the compile options below are built from it,
+	// so the returned id must be read afterwards to match what is actually compiled.
+	OutCompileId = LastGeneratedVMId;
+
+	if (bNeedsCompile)
 	{
 		if (IsCompilable() == false)
 		{
@@ -3236,6 +3266,7 @@ bool UNiagaraScript::RequestExternallyManagedAsyncCompile(const TSharedPtr<FNiag
 		FNiagaraCompileOptions Options(GetUsage(), GetUsageId(), ScriptData->ModuleUsageBitmask, GetPathName(), GetFullName(), GetName());
 		Options.AdditionalDefines = LastGeneratedVMId.AdditionalDefines;
 		Options.AdditionalVariables = LastGeneratedVMId.AdditionalVariables;
+		Options.VMCompilerFormat = LastGeneratedVMId.VMCompilerFormat;
 		OutAsyncHandle = NiagaraModule.StartScriptCompileJob(RequestData.Get(), RequestDuplicateData.Get(), Options);
 		UE_LOGF(LogNiagara, Verbose, "Script '%ls' is requesting compile..", *GetFullName());
 		return true;

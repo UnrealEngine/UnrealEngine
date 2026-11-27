@@ -7,8 +7,10 @@
 #include "EdGraphUtilities.h"
 #include "GraphEditAction.h"
 #include "INiagaraEditorTypeUtilities.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "NiagaraAnalytics.h"
 #include "NiagaraCommon.h"
+#include "NiagaraCompilationTypes.h"
 #include "NiagaraComponent.h"
 #include "NiagaraConstants.h"
 #include "NiagaraCustomVersion.h"
@@ -27,6 +29,7 @@
 #include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ShaderCompilerCore.h"
+#include "VectorVMOptimizer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraScriptSource)
 
@@ -38,6 +41,24 @@ namespace NiagaraScriptSourceLocal
 	static FNiagaraCompileHash MakeShaderFileCompileHash(const TCHAR* VirtualFilePath)
 	{
 		return FNiagaraCompileHash(FNiagaraShaderFileHash::GetShaderFileHash(VirtualFilePath));
+	}
+
+	// Not cached locally: ShaderFormatVersion already caches thread-safely and honors forced cache refreshes,
+	// which a function-local static would miss.
+	static FNiagaraCompileHash MakeVMCompilerVersionHash(FName VMCompilerFormat)
+	{
+		FNiagaraCompileHash::FHashBuilder HashBuilder;
+
+		const FString FormatString = VMCompilerFormat.ToString();
+		HashBuilder.Update(*FormatString, FormatString.Len() * sizeof(TCHAR));
+
+		const uint32 FormatVersion = GetTargetPlatformManagerRef().ShaderFormatVersion(VMCompilerFormat);
+		HashBuilder.Update(&FormatVersion, sizeof(FormatVersion));
+
+		const FGuid& OptimizerVersion = VectorVM::Optimizer::OptimizerVersion;
+		HashBuilder.Update(&OptimizerVersion, sizeof(OptimizerVersion));
+
+		return FNiagaraCompileHash(HashBuilder);
 	}
 }
 
@@ -83,6 +104,7 @@ void UNiagaraScriptSource::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id
 	Id.ScriptUsageType = InUsage;
 	Id.ScriptUsageTypeID = InUsageId;
 	Id.CompilerVersionID = FNiagaraCustomVersion::GetLatestScriptCompileVersion();
+	Id.VMCompilerFormat = NiagaraCompilation::GetVMShaderFormatName();
 	if (NodeGraph)
 	{
 		NodeGraph->RebuildCachedCompileIds();
@@ -95,6 +117,11 @@ void UNiagaraScriptSource::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id
 	HashCollector.AddHash(NiagaraScriptSourceLocal::MakeShaderFileCompileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf")), TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"));
 	HashCollector.AddHash(NiagaraScriptSourceLocal::MakeShaderFileCompileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush")), TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush"));
 	HashCollector.AddHash(NiagaraScriptSourceLocal::MakeShaderFileCompileHash(TEXT("/Engine/Public/ShaderVersion.ush")), TEXT("/Engine/Public/ShaderVersion.ush"));
+
+	// Compiled VM data embedded in assets is reused whenever the compile id matches, so a VM compiler backend or
+	// optimizer change (including a DXC/ShaderConductor DLL update) must alter the id; otherwise these versions
+	// would only reach the DDC key and stale bytecode would be kept.
+	HashCollector.AddHash(NiagaraScriptSourceLocal::MakeVMCompilerVersionHash(Id.VMCompilerFormat), TEXT("VMCompilerVersion"));
 
 	// Incorporate the cbuffer definitions used by the script
 	HashCollector.AddHash(FNiagaraGlobalParameters::GetStructHash(), TEXT("FNiagaraGlobalParameters"));

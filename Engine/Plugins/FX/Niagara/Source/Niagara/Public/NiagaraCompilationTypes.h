@@ -141,3 +141,18 @@ protected:
 	bool bForced = false;
 	bool bShouldApply = true;
 };
+
+#if WITH_EDITORONLY_DATA
+namespace NiagaraCompilation
+{
+	/** Canonical format names - use these instead of raw string literals. */
+	extern NIAGARA_API const FName VMFormatHLSLcc;  // "VVM_1_0"
+	extern NIAGARA_API const FName VMFormatDXC;     // "VVM_DXC"
+
+	/** Returns the active VM shader format name based on project setting + CVar. */
+	NIAGARA_API FName GetVMShaderFormatName();
+
+	/** Returns true if the DXC path is active (convenience overload for DDC keys). */
+	NIAGARA_API bool UseVVMDXCPath();
+}
+#endif

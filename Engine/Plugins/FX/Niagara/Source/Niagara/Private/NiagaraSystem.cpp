@@ -70,6 +70,7 @@
 #include "NiagaraDataChannel.h"
 #include "UObject/UObjectIterator.h"
 #include "PSOPrecacheSettings.h"
+#include "VectorVMOptimizer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSystem)
 
@@ -5021,6 +5022,17 @@ void HashDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependenc
 		return;
 	}
 
+	// Dirty the cooked results if the VMShaderFormat, its version or the optimizer's version changes
+	{
+		const FName VMShaderFormat = NiagaraCompilation::GetVMShaderFormatName();
+		const FString VMShaderFormatString = VMShaderFormat.ToString();
+		const uint32 VMShaderFormatVersion = GetTargetPlatformManagerRef().ShaderFormatVersion(VMShaderFormat);
+
+		Context.Update(*VMShaderFormatString, VMShaderFormatString.Len() * sizeof(TCHAR));
+		Context.Update(&VMShaderFormatVersion, sizeof(VMShaderFormatVersion));
+		Context.Update(&VectorVM::Optimizer::OptimizerVersion, sizeof(VectorVM::Optimizer::OptimizerVersion));
+	}
+
 	if (!CookDependency.ShaderFormatNames.IsEmpty())
 	{
 		FShaderKeyGenerator KeyGen([&Context](const void* Data, uint64 Size) { Context.Update(Data, Size); });
@@ -5080,8 +5092,6 @@ void RegisterCookDependencies(UE::Cook::FCookEventContext& CookContext, bool bIn
 		CookDependency.IniPlatformName = TargetPlatform->IniPlatformName();
 		CookDependency.bHasEditorOnlyData = TargetPlatform->HasEditorOnlyData();
 	}
-
-	CookDependency.ShaderFormatNames.Add(TEXT("VVM_1_0"));
 
 	Algo::Sort(CookDependency.ShaderFormatNames, FNameLexicalLess());
 

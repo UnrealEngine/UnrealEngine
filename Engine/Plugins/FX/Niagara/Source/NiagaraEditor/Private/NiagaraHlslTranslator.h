@@ -296,6 +296,7 @@ protected:
 	void GenerateFunctionCall(ENiagaraScriptUsage ScriptUsage, FNiagaraFunctionSignature& FunctionSignature, TArrayView<const int32> Inputs, TArray<int32>& Outputs);
 	FString GetFunctionIncludeStatement(const FNiagaraCustomHlslInclude& Include);
 	FString GetFunctionSignature(const FNiagaraFunctionSignature& Sig);
+	FString GetVMExternDefaultBody(const FNiagaraFunctionSignature& Sig);
 
 	void WriteDataSetContextVars(TMap<FNiagaraDataSetID, TMap<int32, FDataSetAccessInfo>>& DataSetAccessInfo, bool bRead, FString& OutHLSLOutput);
 	void WriteDataSetStructDeclarations(TMap<FNiagaraDataSetID, TMap<int32, FDataSetAccessInfo>>& DataSetAccessInfo, bool bRead, FString& OutHLSLOutput);
