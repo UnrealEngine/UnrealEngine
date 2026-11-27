@@ -108,6 +108,13 @@ namespace UE::UAF
 		const FReferenceSkeleton& ReferenceSkeleton = SkeletalMesh->GetRefSkeleton();
 		
 		const USkeleton* Skeleton = SkeletalMesh->GetSkeleton(); 
+		if (Skeleton == nullptr || Skeleton != InReferencePose.GetSkeletonAsset())
+		{
+			// A reference pose can outlive the skeleton of its mesh, for example after the skeleton is force deleted or replaced.
+			// The mirror table matches skeleton bone names, so keep the map reset above, which gives no bone a mirror partner.
+			// The mirroring task warns about the missing skeleton when it rebuilds its cache.
+			return;
+		}
 		const FReferenceSkeleton& FullLODSkeleton = Skeleton->GetReferenceSkeleton(); 
 
 		const TArrayView<const FBoneIndexType> LODBoneIndexToSkeletonBoneIndexMap = InReferencePose.GetLODBoneIndexToSkeletonBoneIndexMap(0);

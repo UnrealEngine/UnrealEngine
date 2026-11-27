@@ -34,6 +34,15 @@ namespace UE::UAF
 			return false;
 		}
 
+		// Maps built without a skeleton give no bone a mirror partner, so they are stale once the mesh loses or regains its skeleton.
+		const USkeletalMesh* ReferencePoseMesh = InReferencePose.SkeletalMesh.Get();
+		const USkeleton* MeshSkeleton = ReferencePoseMesh != nullptr ? ReferencePoseMesh->GetSkeleton() : nullptr;
+		const bool bHasNoSkeleton = MeshSkeleton == nullptr || MeshSkeleton != InReferencePose.GetSkeletonAsset();
+		if (bHasNoSkeleton != bBuiltWithoutSkeleton)
+		{
+			return false;
+		}
+
 		// The mirror maps use the skeleton bone indices of the pose.
 		if (InReferencePose.GetSerialNumber() != ReferencePoseSerialNumber)
 		{
@@ -81,6 +90,7 @@ namespace UE::UAF
 		MirrorTable.Reset();
 		SkeletalMesh.Reset();
 		ReferencePoseSerialNumber = 0;
+		bBuiltWithoutSkeleton = false;
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

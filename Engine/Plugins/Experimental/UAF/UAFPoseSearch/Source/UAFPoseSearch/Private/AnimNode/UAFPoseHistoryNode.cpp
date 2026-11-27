@@ -22,9 +22,6 @@ UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::FUAFPoseHistoryNode);
 
 namespace UE::UAF
 {
-const FUAFStackName POSE_HISTORY_STACK_NAME = FName("Pose History Stack");
-UE_UAF_REGISTER_STACK_TYPE(UE::PoseSearch::FPoseHistoryEvaluationHelper);
-
 FUAFHistoryCollectorPreAnimOp::FUAFHistoryCollectorPreAnimOp()
 	: FUAFAnimOp(0, 0)
 {
@@ -151,6 +148,7 @@ void FUAFHistoryCollectorPostAnimOp::NetSerialize(FArchive& Ar)
 	}
 
 	Ar << CollectedCurves;
+	Ar << bSkippedCollection;
 }
 
 void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
@@ -177,7 +175,18 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 		Input.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 	}
 
-	bool bNeedsReset = false;
+	if (Skeleton == nullptr)
+	{
+		// The attribute schema of a set binding is cached, so evaluation can still run after the binding loses its skeleton, for example to a force delete.
+		// The collected bones and the pose history update both read the skeleton, so record nothing until it is back.
+		(void)Evaluator.GetOrCreateStack<FPoseHistoryEvaluationHelper>(POSE_HISTORY_STACK_NAME).Pop();
+		bSkippedCollection = true;
+		return;
+	}
+
+	// The poses recorded before a gap without a skeleton are stale, so start the history again.
+	const bool bNeedsReset = bSkippedCollection;
+	bSkippedCollection = false;
 	bool bCacheBones = false;
 
 	FMemMark Mark(FMemStack::Get());

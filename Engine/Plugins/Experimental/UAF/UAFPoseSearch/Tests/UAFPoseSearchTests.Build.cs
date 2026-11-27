@@ -12,6 +12,7 @@ public class UAFPoseSearchTests : TestModuleRules
 		PrivateIncludePaths.AddRange(
 			// Any private include paths
 			new string[] {
+				Path.Combine(GetModuleDirectory("UAFPoseSearch"), "Private"),
 				Path.Combine(GetModuleDirectory("UAFAnimNode"), "..", "..", "Tests", "Private"),
 			}
 		);

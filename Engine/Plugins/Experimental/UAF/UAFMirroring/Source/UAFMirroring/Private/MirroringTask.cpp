@@ -74,7 +74,8 @@ void FAnimNextEvaluationMirroringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 			Cache.MeshSpaceReferenceRotationCorrections);
 	}
 
-	if (bShouldMirrorCurves)
+	// Without a skeleton no bone has a mirror partner, so leave the curves alone too and keep the keyframe consistent.
+	if (bShouldMirrorCurves && !Cache.bBuiltWithoutSkeleton)
 	{
 		FAnimationRuntime::MirrorCurves(Keyframe->Curves, *Setup.MirrorDataTable);
 	}
@@ -84,7 +85,17 @@ void FAnimNextEvaluationMirroringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM& VM, const UE::UAF::FReferencePose& InReferencePose) const
 {
-	if (InReferencePose.SkeletalMesh.IsValid())
+	// Read the skeleton once, so the mirror maps and the flag that records how they were built agree.
+	const USkeletalMesh* SkeletalMesh = InReferencePose.SkeletalMesh.Get();
+	const USkeleton* Skeleton = SkeletalMesh != nullptr ? SkeletalMesh->GetSkeleton() : nullptr;
+
+	// The reference pose holds bone indices of the skeleton it was generated with, so treat any other skeleton as missing.
+	if (Skeleton != InReferencePose.GetSkeletonAsset())
+	{
+		Skeleton = nullptr;
+	}
+
+	if (SkeletalMesh != nullptr)
 	{
 		const int32 NumBonesForLOD0 = UE::UAF::GetNumOfBonesForMirrorData(InReferencePose);
 		const bool bShouldMirrorBones = ApplyTo.bShouldMirrorBones && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Bones);
@@ -105,6 +116,13 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 			if (!bShouldMirrorAttributes)
 			{
 				Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap.Reset();
+			}
+
+			if (Skeleton == nullptr)
+			{
+				// A reference pose can outlive the skeleton of its mesh, for example after the skeleton is force deleted.
+				// The mirror table matches skeleton bone names, so the maps built below give no bone a mirror partner.
+				UE_LOGF(LogAnimation, Warning, "FAnimNextEvaluationMirroringTask::EnsureCache - Skeletal mesh '%ls' has no skeleton, or not the skeleton of its reference pose, so nothing is mirrored.", *SkeletalMesh->GetName());
 			}
 		}
 
@@ -129,11 +147,15 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 	
 		if (bShouldMirrorAttributes)
 		{
-			if (!bAreMirrorMapsValid)
+			if (!bAreMirrorMapsValid && Skeleton == nullptr)
+			{
+				// The bone container below needs a skeleton, so give no bone a mirror partner until the skeleton is back.
+				Cache.CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap.Init(FCompactPoseBoneIndex(INDEX_NONE), NumBonesForLOD0);
+			}
+			else if (!bAreMirrorMapsValid)
 			{
 				// We only care about the mesh bones (LOD0).
 				// The bone container only accepts skeleton bones, so leave out the LOD bones that the skeleton does not have.
-				const USkeleton* Skeleton = InReferencePose.SkeletalMesh->GetSkeleton();
 				const int32 NumSkeletonBones = Skeleton->GetReferenceSkeleton().GetNum();
 
 				TArray<FBoneIndexType> RequiredBoneIndexArray;
@@ -188,6 +210,7 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 
 	// Keep track of latest assets used to build the cache
 	Cache.SkeletalMesh = InReferencePose.SkeletalMesh;
+	Cache.bBuiltWithoutSkeleton = Skeleton == nullptr;
 	Cache.MirrorTable = Setup.MirrorDataTable;
 	Cache.ReferencePoseSerialNumber = InReferencePose.GetSerialNumber();
 }
