@@ -7,14 +7,12 @@ using { /Verse.org/Simulation }
 @available{MinUploadedAtFNVersion := 4310}
 Perception<public> := module:
     @doc("A change to an event that has already been delivered. It is applied just before the delivery it is queued with, so earlier deliveries of the event that are still queued see it unchanged.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
     sense_event_update<internal> := class<abstract>:
         @doc("Applies the change to the event.")
         Apply<internal>()<transacts>:void
 
     @doc("Per-detector queue of (Receiver, Event, Update) deliveries. Enqueue from a detection callback (in-transaction); Drain from OnSimulate (out-of-transaction).")
-    @experimental
     @available{MinUploadedAtFNVersion := 4300}
     sense_dispatch_queue<internal> := class:
         # Queued (Receiver, Event, Update) deliveries. When set, Update changes Event just before it is sent.

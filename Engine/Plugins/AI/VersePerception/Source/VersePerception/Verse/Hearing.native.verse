@@ -9,7 +9,6 @@ using { /Verse.org/Simulation/Tags }
 @available{MinUploadedAtFNVersion := 4310}
 Perception<public> := module:
     @doc("Hearing perception data.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4310}
     hearing_data<public> := class<castable>:
         @doc("Loudness at the source, in decibels.")
@@ -21,12 +20,10 @@ Perception<public> := module:
 
     @doc("Predicate invoked per `hearing_detection_event`.\n{
         }The event is delivered to the subscriber only when the filter succeeds.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4310}
     hearing_filter<public> := type{_(:hearing_detection_event)<decides><reads>:void}
 
     # One receiver's subscription to hearing events, plus a record of which emitters it has already been told about.
-    @experimental
     @available{MinUploadedAtFNVersion := 4310}
     hearing_subscription<internal> := class(sense_subscription(hearing_filter)):
         # The Active event sent for each emitter whose detection has not ended yet. It is resent as the Inactive that ends the detection.
@@ -34,7 +31,6 @@ Perception<public> := module:
         var Delivered<internal>:[hearing_emitter_component]hearing_detection_event = map{}
 
     # Ends a delivered `hearing_detection_event` when its Inactive is sent. A delivery of its Active that is still queued sees it as Active.
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
     hearing_detection_end<internal> := class(sense_event_update):
         # The event to end.
@@ -50,7 +46,6 @@ Perception<public> := module:
     HearingPassiveEmissionSoundTagsToolTip<localizes>:message = "Tags applied to the passive emission sound."
 
     @doc("Marks an entity as something that can be heard.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4310}
     hearing_emitter_component<native><public> := class<final_super>(component, spatial_sense_emitter):
 
@@ -154,7 +149,6 @@ Perception<public> := module:
         }Subscribers see a `hearing_emitter_component`, because it is one - the actor behind it is never\n{
         }surfaced. Attached to the actor's interop entity, so `GetRepresentedEntity` already resolves to the\n{
         }right subject and `Position` already tracks the actor.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4310}
     actor_hearing_emitter_component<epic_internal><native> := class<final_super>(hearing_emitter_component):
 
@@ -177,7 +171,6 @@ Perception<public> := module:
                 SoundTags := PassiveEmissionSoundTags
 
     @doc("Marks an entity as something that can hear.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4310}
     hearing_detector_component<native><public> := class<final_super>(component, spatial_sense_detector, sense_subscription_host):
 
@@ -424,7 +417,6 @@ Perception<public> := module:
                 _ => {}
 
     @doc("Handle to a `hearing_detector_component`. Use to read the current `hearing_data` for an emitter during an active detection.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4310}
     hearing_detector_handle<public> := class<computes><final><epic_internal>(component_handle(hearing_detector_component)):
         @doc("Returns the current hearing_data for the given emitter as heard by this detector.\n{
@@ -433,7 +425,6 @@ Perception<public> := module:
             GetComponent[].GetCurrentHearingData[Emitter.GetComponent[]]
 
     @doc("Perception event for hearing. `DetectionState` is `Active` or `Inactive` for passive sources, and `Instant` for one-shot pulses sent by `Emit`.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4310}
     hearing_detection_event<public> := class(sense_detection_event):
         @doc("The `hearing_emitter_component` that produced this detection.")
