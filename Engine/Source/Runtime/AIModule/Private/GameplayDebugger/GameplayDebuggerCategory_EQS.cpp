@@ -195,11 +195,7 @@ void FGameplayDebuggerCategory_EQS::DrawData(APlayerController* OwnerPC, FGamepl
 		return;
 	}
 	
-	// held-key repeats advance once per HUD frame, not again for a capture
-	if (!CanvasContext.IsCapturing())
-	{
-		UpdateHeldInputs(OwnerPC);
-	}
+	UpdateHeldInputs(OwnerPC);
 	
 	const FString HeaderDesc = (DataPack.QueryDebugData.Num() > 1) ?
 		FString::Printf(TEXT("Queries: {yellow}%d{white}, press {yellow}[%s]{white} to cycle through"), DataPack.QueryDebugData.Num(), *GetInputHandlerDescription(CycleShownQueriesInputState.InputHandlerId)) :
@@ -280,12 +276,8 @@ int32 FGameplayDebuggerCategory_EQS::DrawLookedAtItem(const EQSDebug::FQueryData
 	if (BestItemIndex != INDEX_NONE)
 	{
 		const EQSDebug::FDebugHelper& DebugHelper = QueryData.RenderDebugHelpers[BestItemIndex];
-		// the marker is drawn into the world for one frame, which a text capture has no frame to show it in
-		if (!CanvasContext.IsCapturing())
-		{
-			DrawDebugSphere(World, DebugHelper.Location, DebugHelper.Radius, 8, FColor::Red);
-			DrawDebugCone(World, DebugHelper.Location, FVector(0, 0, 1), 100.0f, 0.1f, 0.1f, 8, FColor::Red);
-		}
+		DrawDebugSphere(World, DebugHelper.Location, DebugHelper.Radius, 8, FColor::Red);
+		DrawDebugCone(World, DebugHelper.Location, FVector(0, 0, 1), 100.0f, 0.1f, 0.1f, 8, FColor::Red);
 
 		const int32 FailedTestIndex = DebugHelper.FailedTestIndex;
 		if (FailedTestIndex != INDEX_NONE)

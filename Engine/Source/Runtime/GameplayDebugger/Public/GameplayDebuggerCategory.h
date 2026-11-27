@@ -85,9 +85,6 @@ public:
 	/** [LOCAL] check if category should be drawn */
 	bool ShouldDrawCategory(bool bHasDebugActor) const { return IsCategoryEnabled() && (!bShowOnlyWithDebugActor || bHasDebugActor); }
 
-	/** [ALL] check if category is drawn only while a debug actor is selected */
-	bool IsShowingOnlyWithDebugActor() const { return bShowOnlyWithDebugActor; }
-
 	/** [LOCAL] check if data pack replication status  */
 	bool ShouldDrawReplicationStatus() const { return bShowDataPackReplication; }
 
@@ -114,6 +111,7 @@ public:
 	bool IsDataPackReplicating(int32 DataPackId) const { return ReplicatedDataPacks.IsValidIndex(DataPackId) && ReplicatedDataPacks[DataPackId].IsInProgress(); }
 	FGameplayDebuggerDataPack::FHeader GetDataPackHeaderCopy(int32 DataPackId) const { return ReplicatedDataPacks.IsValidIndex(DataPackId) ? ReplicatedDataPacks[DataPackId].Header : FGameplayDebuggerDataPack::FHeader(); }
 
+	// temporary functions for compatibility, will be removed soon
 	TArray<FString> GetReplicatedLinesCopy() const { return ReplicatedLines; }
 	TArray<FGameplayDebuggerShape> GetReplicatedShapesCopy() const { return ReplicatedShapes; }
 
@@ -162,15 +160,8 @@ protected:
 	/** [AUTH] force data collection on next update */
 	void ForceImmediateCollect() { LastCollectDataTime = -MAX_dbl; }
 
-	/**
-	 * [ALL] Clears accumulated replicated data: lines, shapes, and each pack's struct bound by SetDataPackReplication, via the pack's ResetDelegate.
-	 * The packs stay registered and keep their received Data, Header and DataCRC.
-	 * ReapplyReplicatedDataPacks can then restore the authority's data, as a category switching from local back to replicated data does.
-	 */
+	/** [ALL] Clears out accumulated replicated data. */
 	GAMEPLAYDEBUGGER_API void ResetReplicatedData();
-
-	/** [LOCAL] Deserializes every fully received data pack again, for a category that reset its content and needs the authority's back. */
-	GAMEPLAYDEBUGGER_API void ReapplyReplicatedDataPacks();
 
 	/** update interval, 0 = each tick */
 	float CollectDataInterval;

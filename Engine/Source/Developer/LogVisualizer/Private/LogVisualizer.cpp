@@ -9,7 +9,6 @@
 #include "GameFramework/SpectatorPawn.h"
 #include "LogVisualizerPublic.h"
 #include "LogVisualizerSettings.h"
-#include "LogVisualizerStore.h"
 #include "Slate/SceneViewport.h"
 #include "VisualLogger/VisualLogger.h"
 #include "VisualLoggerCameraController.h"
@@ -75,12 +74,10 @@ void FLogVisualizer::Initialize()
 {
 	StaticInstance = MakeShareable(new FLogVisualizer);
 	Get().TimeSliderController = MakeShareable(new FVisualLoggerTimeSliderController(FVisualLoggerTimeSliderArgs()));
-	UE::LogVisualizer::Private::FLogVisualizerStore::Initialize(Get().TimeSliderController.ToSharedRef());
 }
 
 void FLogVisualizer::Shutdown()
 {
-	UE::LogVisualizer::Private::FLogVisualizerStore::Shutdown();
 	StaticInstance.Reset();
 }
 

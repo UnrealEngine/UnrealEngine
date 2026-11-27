@@ -12,13 +12,10 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
-					"GameplayDebugger",
-					"ToolsetCore",
 				});
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"AsyncFunctionResult",
 					"RenderCore",
 					"InputCore",
 					"SlateCore",
@@ -45,6 +42,7 @@ namespace UnrealBuildTool.Rules
 						"UnrealEd",
 						"LevelEditor",
 						"PropertyEditor",
+						"GameplayDebugger"
 					});
 			}
 

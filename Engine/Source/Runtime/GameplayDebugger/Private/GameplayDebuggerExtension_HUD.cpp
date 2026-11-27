@@ -39,25 +39,6 @@ void FGameplayDebuggerExtension_HUD::OnDeactivated()
 	SetDebugMessagesEnabled(bPrevDebugMessagesEnabled);
 }
 
-void FGameplayDebuggerExtension_HUD::DescribeState(TArray<FGameplayDebuggerStateValue>& OutState) const
-{
-	OutState.Add({ TEXT("GameHUD"), LexToString(IsGameHUDShown()) });
-	OutState.Add({ TEXT("DebugMessages"), LexToString(AreDebugMessagesShown()) });
-}
-
-bool FGameplayDebuggerExtension_HUD::IsGameHUDShown() const
-{
-	// the live flag also covers the state before the first activation and changes made by others, such as cinematic mode
-	const APlayerController* OwnerPC = GetPlayerController();
-	const AHUD* GameHUD = OwnerPC ? OwnerPC->GetHUD() : nullptr;
-	return GameHUD ? GameHUD->bShowHUD != 0 : bIsGameHUDEnabled != 0;
-}
-
-bool FGameplayDebuggerExtension_HUD::AreDebugMessagesShown() const
-{
-	return GEngine ? GEngine->bEnableOnScreenDebugMessages != 0 : bAreDebugMessagesEnabled != 0;
-}
-
 FString FGameplayDebuggerExtension_HUD::GetDescription() const
 {
 	if (!bIsCachedDescriptionValid)

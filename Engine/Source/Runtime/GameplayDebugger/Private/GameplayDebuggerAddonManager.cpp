@@ -208,7 +208,6 @@ void FGameplayDebuggerAddonManager::CreateExtensions(AGameplayDebuggerCategoryRe
 			TSharedRef<FGameplayDebuggerExtension> ExtensionObjectRef = It.Value.MakeInstanceDelegate.Execute();
 			FGameplayDebuggerExtension& ExtensionObject = ExtensionObjectRef.Get();
 			ExtensionObject.RepOwner = &Replicator;
-			ExtensionObject.ExtensionName = It.Key;
 
 			ExtensionObjects.Add(ExtensionObjectRef);
 		}

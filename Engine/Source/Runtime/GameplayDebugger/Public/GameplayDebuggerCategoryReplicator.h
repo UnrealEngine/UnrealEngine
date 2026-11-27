@@ -16,35 +16,6 @@ class FGameplayDebuggerExtension;
 class UGameplayDebuggerRenderingComponent;
 class UPlayer;
 
-/** Outcome of a name-keyed category input, as the server reports it in ClientCategoryInputAck. */
-enum class EGameplayDebuggerInputAck : uint8
-{
-	/** never sent; the default of an ack not yet filled in */
-	Unset,
-	Ok,
-	UnknownCategory,
-	UnknownHandler,
-	/** the handler runs on the instigating side only, so the server did nothing */
-	LocalHandler,
-	/** the tool was off on the server, so nothing ran */
-	ToolDisabled,
-	/** the handler ran, but the tool went off before the category's packs went out */
-	ToolDisabledAfterRun,
-	/** the handler ran, but its category was unregistered before its packs went out */
-	CategoryRemovedAfterRun,
-	/** the server dropped the ack because too many were pending for the client */
-	Superseded,
-};
-
-/** The server's answer to SendCategoryInputEventByName, held by the local replicator until its requester consumes it. */
-struct FGameplayDebuggerCategoryInputAck
-{
-	uint16 Serial = UE::GameplayDebugger::UnsetInputSerial;
-	EGameplayDebuggerInputAck Result = EGameplayDebuggerInputAck::Unset;
-	/** DataVersion of each of the category's packs once the server collected the handler's effect; empty unless Result is Ok */
-	TArray<int16> PackDataVersions;
-};
-
 // Struct used to send the DataPackPackets as RPC`s instead of using the CustomDeltaNetSerializer.
 USTRUCT()
 struct FGameplayDebuggerDataPackRPCParams
@@ -107,9 +78,6 @@ struct FGameplayDebuggerNetPack
 private:
 	UPROPERTY()
 	TArray<FGameplayDebuggerCategoryData> SavedData;
-
-	/** Bumped by OnCategoriesChanged; a delta baseline from an earlier value describes packs that no longer exist. */
-	uint32 CategoriesSerial = 0;
 };
 
 template<>
@@ -199,27 +167,6 @@ public:
 	/** [ALL] send input event to extension */
 	GAMEPLAYDEBUGGER_API void SendExtensionInputEvent(int32 ExtensionId, int32 HandlerId);
 
-	/**
-	 * [ALL] Sends a category input by category and handler name.
-	 * The server answers with ClientCategoryInputAck carrying Serial.
-	 * Names resolve on the server's own instance, so the handler indices of both sides need not match.
-	 * The ack carries the category's pack versions after the server collected the handler's effect.
-	 * It is held until no pack of the category waits for the client's confirmation, checked when the collect ends and as each later tick starts.
-	 * A replicator without an owner outside the editor world, or a category that is not authority-enabled, gets no collect.
-	 * Its ack then carries the current versions as soon as no pack waits.
-	 * This is checked again at every flush, so a later flush may still collect.
-	 * The handler runs whether or not the category is enabled, as SendCategoryInputEvent's server side does.
-	 * Serial must be unique among the replicator's requests in flight, since ConsumeCategoryInputAck drops every ack carrying it.
-	 * UGameplayDebuggerSubsystem counts serials, and drops a held ack carrying a serial before it reuses that serial.
-	 */
-	GAMEPLAYDEBUGGER_API void SendCategoryInputEventByName(const FName CategoryName, const FName HandlerName, const uint16 Serial);
-
-	/** [LOCAL] acks received and not yet consumed, oldest first */
-	TConstArrayView<FGameplayDebuggerCategoryInputAck> GetCategoryInputAcks() const { return CategoryInputAcks; }
-
-	/** [LOCAL] drops every ack carrying Serial, read or not, and is a no-op for an unknown Serial */
-	GAMEPLAYDEBUGGER_API void ConsumeCategoryInputAck(const uint16 Serial);
-
 	/** [AUTH] starts data collection */
 	GAMEPLAYDEBUGGER_API void CollectCategoryData(bool bForce = false);
 
@@ -263,13 +210,6 @@ public:
 
 	/** get category object */
 	TSharedRef<FGameplayDebuggerExtension> GetExtension(int32 ExtensionId) const { return Extensions[ExtensionId]; }
-
-	/**
-	 * @return The index in Categories of the category named CategoryName, or INDEX_NONE.
-	 * The id is good only until OnCategoriesChanged rebuilds Categories.
-	 * Look the name up again rather than caching it.
-	 */
-	GAMEPLAYDEBUGGER_API int32 FindCategoryIdByName(FName CategoryName) const;
 
 	/** returns true if object was created for local player (client / standalone) */
 	bool IsLocal() const { return bIsLocal; }
@@ -358,14 +298,6 @@ protected:
 	UFUNCTION(Server, Reliable, WithValidation, meta = (CallInEditor = "true"))
 	GAMEPLAYDEBUGGER_API void ServerSendCategoryNameInputEvent(FName CategoryName, int32 HandlerId);
 
-	/** Name-keyed category input request from SendCategoryInputEventByName, answered by ClientCategoryInputAck. */
-	UFUNCTION(Server, Reliable, WithValidation, meta = (CallInEditor = "true"))
-	GAMEPLAYDEBUGGER_API void ServerSendCategoryInputEventByHandlerName(FName CategoryName, FName HandlerName, uint16 Serial);
-
-	/** answer to ServerSendCategoryInputEventByHandlerName, its Result an EGameplayDebuggerInputAck */
-	UFUNCTION(Client, Reliable)
-	GAMEPLAYDEBUGGER_API void ClientCategoryInputAck(uint16 Serial, uint8 Result, const TArray<int16>& PackDataVersions);
-
 	/** helper function for replicating input for extension handlers */
 	UFUNCTION(Server, Reliable, WithValidation, meta = (CallInEditor = "true"))
 	GAMEPLAYDEBUGGER_API void ServerSendExtensionInputEvent(int32 ExtensionId, int32 HandlerId);
@@ -381,62 +313,5 @@ protected:
 	GAMEPLAYDEBUGGER_API void Init();
 
 private:
-	/** Sends the next packet of DataPack's payload with its header. */
 	GAMEPLAYDEBUGGER_API void SendDataPackPacket(FName CategoryName, int32 DataPackIdx, FGameplayDebuggerDataPack& DataPack);
-
-	/** Sends the header without payload, for a sync counter change on content the client already holds. */
-	void SendDataPackHeaderPacket(FName CategoryName, int32 DataPackIdx, FGameplayDebuggerDataPack& DataPack);
-
-	/**
-	 * Sends the next packet of DataPack.
-	 * With bHeaderOnly, sends the header alone, its offset at the end of the payload.
-	 */
-	void SendDataPackPacketInternal(FName CategoryName, int32 DataPackIdx, FGameplayDebuggerDataPack& DataPack, bool bHeaderOnly);
-
-	/** [AUTH] collects one category now, regardless of its interval, and requires a valid CategoryId and an authority-enabled category */
-	void CollectCategoryDataById(const int32 CategoryId);
-
-	/** [AUTH] one category's collect: pack reset, CollectData, pack replication, then the acks its collect unblocked */
-	void CollectOneCategory(const int32 CategoryId, const double GameTime);
-
-	/**
-	 * [AUTH] Runs the named handler and queues the ack for Serial.
-	 * It then collects the category where IsCollectingCategoryInput holds, and flushes its acks otherwise.
-	 * Resolution failures are acked at once.
-	 */
-	void RunCategoryInputByName(const FName CategoryName, const FName HandlerName, const uint16 Serial);
-
-	/**
-	 * [AUTH] Sends the queued acks of CategoryName once no pack awaits confirmation.
-	 * An ack whose handler ran while a pack was in flight first gets a collect, so the versions it reports hold the handler's effect.
-	 * Where IsCollectingCategoryInput is false at the flush, the category gets no collect and is acked with its current versions.
-	 * The ack then reports only that the handler ran.
-	 */
-	void FlushCategoryInputAcks(const FName CategoryName);
-
-	/** [AUTH] whether an input on the category gets a collect: TickActor's rule (an owner, or the editor-world replicator), authority, enabled */
-	bool IsCollectingCategoryInput(const FGameplayDebuggerCategory& CategoryOb) const;
-
-	/** [AUTH] sends Result with PackDataVersions for every queued ack of CategoryName and removes them from the queue */
-	void AnswerPendingCategoryInputAcks(const FName CategoryName, const EGameplayDebuggerInputAck Result, const TArray<int16>& PackDataVersions);
-
-	/** [AUTH] FlushCategoryInputAcks for every category with a queued ack, run by the tick before the collect, as packets go out in replication */
-	void FlushPendingCategoryInputAcks();
-
-	/** [AUTH] an ack waiting for the category's packs to go out; keyed by name since category indices are rebuilt on registry changes */
-	struct FPendingCategoryInputAck
-	{
-		uint16 Serial = UE::GameplayDebugger::UnsetInputSerial;
-		FName CategoryName;
-		/**
-		 * Set by the first collect after the handler that serialized every pack.
-		 * A pack in flight then still carries its pre-handler content.
-		 * A category for which IsCollectingCategoryInput is false at the flush is acked without it.
-		 */
-		bool bCollectedAfterHandler = false;
-	};
-	TArray<FPendingCategoryInputAck> PendingCategoryInputAcks;
-
-	/** [LOCAL] acks received and not yet consumed */
-	TArray<FGameplayDebuggerCategoryInputAck> CategoryInputAcks;
 };

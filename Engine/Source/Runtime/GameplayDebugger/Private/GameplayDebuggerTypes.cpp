@@ -7,7 +7,6 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "GameplayDebuggerConfig.h"
-#include "GameplayDebuggerMarkup.h"
 #include "DrawDebugHelpers.h"
 #include "CanvasItem.h"
 #include "Containers/StringFwd.h"
@@ -581,46 +580,6 @@ FArchive& operator<<(FArchive& Ar, FGameplayDebuggerShape& Shape)
 //////////////////////////////////////////////////////////////////////////
 // FGameplayDebuggerCanvasContext
 
-namespace UE::GameplayDebugger::Private
-{
-	/** Joins the PrintAt cells of one row in a capture. */
-	constexpr const TCHAR* CapturePrintAtCellSeparator = TEXT("  ");
-
-	/** The markup that draws text in Color: its GColorList name where it has one, else its RGBA value. */
-	FString MakeColorTag(const FColor& Color)
-	{
-		for (int32 ColorIndex = 0; ColorIndex < GColorList.GetColorsNum(); ++ColorIndex)
-		{
-			if (GColorList.GetFColorByIndex(ColorIndex) == Color)
-			{
-				return FString::Printf(TEXT("{%s}"), *GColorList.GetColorNameByIndex(ColorIndex));
-			}
-		}
-		return FString::Printf(TEXT("{R=%d,G=%d,B=%d,A=%d}"), Color.R, Color.G, Color.B, Color.A);
-	}
-
-	FString StripColorMarkup(const FString& Line)
-	{
-		FString Result;
-		Result.Reserve(Line.Len());
-		for (int32 Idx = 0; Idx < Line.Len(); ++Idx)
-		{
-			const int32 MarkupEnd = (Line[Idx] == TEXT('{'))
-				? Line.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Idx)
-				: INDEX_NONE;
-			if (MarkupEnd != INDEX_NONE)
-			{
-				Idx = MarkupEnd;
-			}
-			else
-			{
-				Result.AppendChar(Line[Idx]);
-			}
-		}
-		return Result;
-	}
-}
-
 enum class EStringParserToken : uint8
 {
 	OpenTag,
@@ -765,17 +724,6 @@ private:
 	}
 };
 
-namespace UE::GameplayDebugger::Private
-{
-	/** The color the HUD draws in at the end of Line when it starts drawing it in StartColor, read with the HUD's own parser. */
-	FColor GetColorAfter(const FString& Line, const FColor& StartColor)
-	{
-		FTaggedStringParser Parser(StartColor);
-		Parser.ParseString(Line);
-		return Parser.NodeList.IsEmpty() ? StartColor : Parser.NodeList.Last().Color;
-	}
-}
-
 FGameplayDebuggerCanvasContext::FGameplayDebuggerCanvasContext(UCanvas* InCanvas, UFont* InFont)
 {
 	if (InCanvas)
@@ -792,13 +740,6 @@ FGameplayDebuggerCanvasContext::FGameplayDebuggerCanvasContext(UCanvas* InCanvas
 	}
 }
 
-FGameplayDebuggerCanvasContext::FGameplayDebuggerCanvasContext(UCanvas* InCanvas, UFont* InFont, TArray<FString>* OutCapturedLines)
-	: FGameplayDebuggerCanvasContext(InCanvas, InFont)
-{
-	checkf(OutCapturedLines, TEXT("A capturing canvas context needs an array to capture into"));
-	CapturedLines = OutCapturedLines;
-}
-
 void FGameplayDebuggerCanvasContext::Print(const FString& String)
 {
 	Print(FColor::White, 1.0f, String);
@@ -811,63 +752,6 @@ void FGameplayDebuggerCanvasContext::Print(const FColor& Color, const FString& S
 
 void FGameplayDebuggerCanvasContext::Print(const FColor& Color, const float Alpha, const FString& String)
 {
-	if (CapturedLines)
-	{
-		TArray<FString> Lines;
-		String.ParseIntoArrayLines(Lines, /*bCullEmpty*/false);
-		const int32 NumLines = Lines.Num();
-
-		using namespace UE::GameplayDebugger::Private;
-
-		// a captured line is read from white on its own, while the HUD draws the first in Color and carries a color across a newline
-		FColor LineStartColor = Color;
-		for (FString& Line : Lines)
-		{
-			const FColor LineEndColor = GetColorAfter(Line, LineStartColor);
-			if (LineStartColor != FColor::White)
-			{
-				Line = MakeColorTag(LineStartColor) + Line;
-			}
-			LineStartColor = LineEndColor;
-		}
-
-		// consecutive PrintAt cells on one row are joined so tables come out one row per line
-		const bool bSameRow = bCapturingPrintAt && CaptureRowY.IsSet() && CaptureRowY.GetValue() == CursorY;
-		if (bSameRow && NumLines == 1 && CapturedLines->IsValidIndex(CaptureRowFirstLine))
-		{
-			FString& RowLine = (*CapturedLines)[CaptureRowFirstLine];
-			// the HUD draws each cell from its own Color, so a white cell after a row that ends in another color states white
-			const bool bNeedsWhiteTag = Color == FColor::White && GetColorAfter(RowLine, FColor::White) != FColor::White;
-			RowLine += CapturePrintAtCellSeparator + (bNeedsWhiteTag ? MakeColorTag(FColor::White) : FString()) + Lines[0];
-		}
-		else
-		{
-			if (!bSameRow)
-			{
-				CaptureRowFirstLine = CapturedLines->Num();
-			}
-			CapturedLines->Append(MoveTemp(Lines));
-		}
-		CaptureRowY = bCapturingPrintAt ? TOptional<float>(CursorY) : TOptional<float>();
-
-		// the cursor moves as the draw path below moves it for each embedded newline
-		const float LineHeight = GetLineHeight();
-		for (int32 LineIndex = 1; LineIndex < NumLines; ++LineIndex)
-		{
-			if (Canvas.IsValid() && (CursorY + LineHeight) > Canvas->ClipY)
-			{
-				DefaultX += Canvas->ClipX / 2;
-				CursorY = 0.0f;
-			}
-
-			CursorX = DefaultX;
-			CursorY += LineHeight;
-		}
-
-		MoveToNewLine();
-		return;
-	}
-
 	FTaggedStringParser Parser(Color);
 	Parser.ParseString(String);
 
@@ -925,7 +809,6 @@ void FGameplayDebuggerCanvasContext::PrintAt(float PosX, float PosY, const FColo
 	TGuardValue<float> ScopedCursorY(CursorY, PosY);
 	TGuardValue<float> ScopedDefaultX(DefaultX, PosX);
 	TGuardValue<float> ScopedDefaultY(DefaultY, PosY);
-	TGuardValue<bool> ScopedCapturingPrintAt(bCapturingPrintAt, true);
 
 	Print(Color, Alpha, String);
 }
@@ -957,26 +840,22 @@ void FGameplayDebuggerCanvasContext::MeasureString(const FString& String, float&
 {
 	OutSizeX = OutSizeY = 0.0f;
 
-	if (CapturedLines)
-	{
-		// capture has no viewport or Slate renderer to measure against;
-		// a fixed advance keeps layout code deterministic but only approximates the HUD font
-		constexpr float CaptureCharWidth = 7.0f;
-		TArray<FString> Lines;
-		String.ParseIntoArrayLines(Lines);
-		for (const FString& Line : Lines)
-		{
-			const int32 VisibleLen = UE::GameplayDebugger::Private::StripColorMarkup(Line).Len();
-			OutSizeX = FMath::Max(OutSizeX, static_cast<float>(VisibleLen) * CaptureCharWidth);
-		}
-		OutSizeY = static_cast<float>(FMath::Max(Lines.Num(), 1)) * GetLineHeight();
-		return;
-	}
-
 	UCanvas* CanvasOb = Canvas.Get();
 	if (CanvasOb)
 	{
-		const FString StringWithoutFormatting = UE::GameplayDebugger::Private::StripColorMarkup(String);
+		FString StringWithoutFormatting = String;
+		int32 BracketStart = INDEX_NONE;
+		while (StringWithoutFormatting.FindChar(TEXT('{'), BracketStart))
+		{
+			int32 BracketEnd = INDEX_NONE;
+			if (StringWithoutFormatting.FindChar(TEXT('}'), BracketEnd))
+			{
+				if (BracketEnd > BracketStart)
+				{
+					StringWithoutFormatting.RemoveAt(BracketStart, BracketEnd - BracketStart + 1, EAllowShrinking::No);
+				}
+			}
+		}
 
 		const float DPIScale = CanvasOb->GetDPIScale();
 		TArray<FString> Lines;
@@ -1016,7 +895,7 @@ bool FGameplayDebuggerCanvasContext::IsLocationVisible(const FVector& Location) 
 void FGameplayDebuggerCanvasContext::DrawItem(FCanvasItem& Item, float PosX, float PosY)
 {
 	UCanvas* CanvasOb = Canvas.Get();
-	if (CanvasOb && !CapturedLines)
+	if (CanvasOb)
 	{
 		CanvasOb->DrawItem(Item, PosX, PosY);
 	}
@@ -1025,7 +904,7 @@ void FGameplayDebuggerCanvasContext::DrawItem(FCanvasItem& Item, float PosX, flo
 void FGameplayDebuggerCanvasContext::DrawIcon(const FColor& Color, const FCanvasIcon& Icon, float PosX, float PosY, float Scale)
 {
 	UCanvas* CanvasOb = Canvas.Get();
-	if (CanvasOb && !CapturedLines)
+	if (CanvasOb)
 	{
 		CanvasOb->SetDrawColor(Color);
 		CanvasOb->DrawIcon(Icon, PosX, PosY, Scale);
@@ -1072,11 +951,8 @@ bool FGameplayDebuggerDataPack::RequestReplication(int16 SyncCounter)
 	SerializeDelegate.Execute(ArWriter);
 
 	const uint32 NewDataCRC = FCrc::MemCrc32(UncompressedBuffer.GetData(), UncompressedBuffer.Num());
-	// the first request always sends, since empty data has the initial DataCRC and would otherwise leave clients at version 0
-	if ((NewDataCRC == DataCRC) && !bIsDirty && (Header.DataVersion != FGameplayDebuggerDataPackHeader::InitialDataVersion))
+	if ((NewDataCRC == DataCRC) && !bIsDirty)
 	{
-		// unchanged data still takes the current debug actor's sync counter; transports send that change without the payload
-		Header.SyncCounter = SyncCounter;
 		return false;
 	}
 
@@ -1224,23 +1100,20 @@ FString FGameplayDebuggerInputHandler::ToString() const
 FName FGameplayDebuggerInputHandlerConfig::CurrentCategoryName;
 FName FGameplayDebuggerInputHandlerConfig::CurrentExtensionName;
 
-FGameplayDebuggerInputHandlerConfig::FGameplayDebuggerInputHandlerConfig(const FName InConfigName, const FName DefaultKeyName)
-	: ConfigName(InConfigName)
+FGameplayDebuggerInputHandlerConfig::FGameplayDebuggerInputHandlerConfig(const FName ConfigName, const FName DefaultKeyName)
 {
 	KeyName = DefaultKeyName;
-	UpdateConfig();
+	UpdateConfig(ConfigName);
 }
 
-FGameplayDebuggerInputHandlerConfig::FGameplayDebuggerInputHandlerConfig(const FName InConfigName, const FName DefaultKeyName
-	, const FGameplayDebuggerInputModifier& DefaultModifier)
-	: ConfigName(InConfigName)
+FGameplayDebuggerInputHandlerConfig::FGameplayDebuggerInputHandlerConfig(const FName ConfigName, const FName DefaultKeyName, const FGameplayDebuggerInputModifier& DefaultModifier)
 {
 	KeyName = DefaultKeyName;
 	Modifier = DefaultModifier;
-	UpdateConfig();
+	UpdateConfig(ConfigName);
 }
 
-void FGameplayDebuggerInputHandlerConfig::UpdateConfig()
+void FGameplayDebuggerInputHandlerConfig::UpdateConfig(const FName ConfigName)
 {
 	if (FGameplayDebuggerInputHandlerConfig::CurrentCategoryName != NAME_None)
 	{

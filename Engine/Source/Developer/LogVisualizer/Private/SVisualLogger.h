@@ -11,6 +11,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class AVisualLoggerCameraController;
 class FMenuBuilder;
 class SVisualLoggerFilters;
 class SVisualLoggerLogsList;
@@ -54,11 +55,13 @@ public:
 	void HandleMajorTabPersistVisualState();
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 
+	void OnNewLogEntry(const FVisualLogDevice::FVisualLogEntryItem& Entry);
 	void OnFiltersChanged();
 	void OnObjectSelectionChanged(const TArray<FName>& RowNames);
 	void OnItemsSelectionChanged(const FVisualLoggerDBRow&, int32);
 	void OnNewItemHandler(const FVisualLoggerDBRow& BDRow, int32 ItemIndex);
 	void UpdateVisibilityForEntry(const FVisualLoggerDBRow& BDRow, int32 ItemIndex);
+	void OnScrubPositionChanged(double NewScrubPosition, bool bScrubbing);
 
 	void OnFiltersSearchChanged(const FText& Filter);
 	void OnLogLineSelectionChanged(TSharedPtr<struct FLogEntryItem> SelectedItem, int64 UserData, FName TagName);
@@ -115,9 +118,6 @@ public:
 	void ResetData();
 
 protected:
-	void OnDataResetHandler();
-	/** Recreates the helper actor's rendering proxy from the database's row and item selection. */
-	void RefreshRenderingForSelection();
 	void CollectFilterVolumes();
 	void ProcessFilterVolumes();
 
@@ -127,6 +127,10 @@ protected:
 	// Holds the tab manager that manages the front-end's tabs.
 	TSharedPtr<FTabManager> TabManager;
 
+	// Visual Logger device to get and collect logs.
+	TSharedPtr<FVisualLogDevice> InternalDevice;
+
+	TWeakObjectPtr<class AVisualLoggerCameraController> CameraController;
 	TSharedPtr<struct FVisualLoggerCanvasRenderer> VisualLoggerCanvasRenderer;
 
 	mutable TSharedPtr<SVisualLoggerFilters> VisualLoggerFilters;
@@ -134,8 +138,15 @@ protected:
 	mutable TSharedPtr<SVisualLoggerLogsList> LogsList;
 	mutable TSharedPtr<SVisualLoggerStatusView> StatusView;
 
+	bool bPausedLogger;
+	TArray<FVisualLogDevice::FVisualLogEntryItem> OnPauseCacheForEntries;
+
 	bool bGotHistogramData;
 
+	// Instructs the visual logger to always scrub to the last item
+	bool bAutoScrollToLastItem;
+	// Guard value that prevents canceling bAutoScrollToLastItem when we're actually auto-scrubbing (instead of manually scrubbing)
+	mutable bool bAutoScrollingToLastItem;
 
 #if WITH_EDITOR
 	FDelegateHandle PostWorldInitializationHandle;

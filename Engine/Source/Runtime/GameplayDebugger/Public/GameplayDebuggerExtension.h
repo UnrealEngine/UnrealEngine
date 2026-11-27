@@ -42,26 +42,8 @@ public:
 	/** check if extension is created for local player */
 	GAMEPLAYDEBUGGER_API bool IsLocal() const;
 
-	/** [ALL] the name the extension was registered under */
-	FName GetExtensionName() const
-	{
-		return ExtensionName;
-	}
-
-	/** [LOCAL] whether the extension's feature is on right now; false for an extension that has no on state */
-	virtual bool IsExtensionActive() const
-	{
-		return false;
-	}
-
 protected:
 
 	/** get player controller owning gameplay debugger tool */
 	GAMEPLAYDEBUGGER_API APlayerController* GetPlayerController() const;
-
-private:
-	/** set by the addon manager at creation, from the registration key */
-	FName ExtensionName;
-
-	friend class FGameplayDebuggerAddonManager;
 };

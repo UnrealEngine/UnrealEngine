@@ -14,10 +14,7 @@
 #include "VisualLoggerCommands.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "LogVisualizerPublic.h"
-#include "LogVisualizerStore.h"
 #include "Features/IModularFeatures.h"
-#include "Scripting/LogVisualizerSubsystem.h"
-#include "ToolsetCore/ToolsetRegistration.h"
 
 #if WITH_EDITOR
 #include "ISettingsModule.h"
@@ -29,7 +26,7 @@
 
 #define LOCTEXT_NAMESPACE "FLogVisualizerModule"
 
-static const FName VisualLoggerTabName(UE::LogVisualizer::Private::FLogVisualizerStore::WindowTabName);
+static const FName VisualLoggerTabName("VisualLogger");
 
 //DEFINE_LOG_CATEGORY(LogLogVisualizer);
 
@@ -43,8 +40,6 @@ public:
 
 private:
 	TSharedRef<SDockTab> SpawnLogVisualizerTab(const FSpawnTabArgs& SpawnTabArgs);
-
-	TOptional<UE::Toolset::FToolsetRegistration> SubsystemToolsetRegistration;
 };
 
 void FLogVisualizerModule::StartupModule()
@@ -56,10 +51,6 @@ void FLogVisualizerModule::StartupModule()
 
 	FVisualLoggerCommands::Register();
 	IModularFeatures::Get().RegisterModularFeature(VisualLoggerTabName, this);
-	// without metadata the registry registers only toolsets in a plugin's baked manifest, and this engine module has none
-#if WITH_METADATA
-	SubsystemToolsetRegistration.Emplace(ULogVisualizerSubsystem::StaticClass());
-#endif // WITH_METADATA
 
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
 		VisualLoggerTabName, 
@@ -117,7 +108,6 @@ void FLogVisualizerModule::ShutdownModule()
 		PropertyModule->UnregisterCustomPropertyTypeLayout(TEXT("VisualLoggerCategoryRecordingState"));
 	}
 
-	SubsystemToolsetRegistration.Reset();
 	FVisualLoggerFilters::Shutdown();
 	FLogVisualizer::Shutdown();
 	FVisualLoggerDatabase::Shutdown();

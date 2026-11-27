@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LogVisualizerSettings.h"
-#include "LogVisualizerStore.h"
 #include "Materials/Material.h"
 #include "VisualLogger/VisualLoggerTypes.h"
 #include "VisualLoggerDatabase.h"
@@ -12,22 +11,6 @@
 #if WITH_EDITOR
 #include "UnrealEdMisc.h"
 #endif // WITH_EDITOR
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
-namespace UE::LogVisualizer::Private
-{
-	// the array may have reallocated or shifted, so every cached pointer is rebuilt
-	static void RebuildFastCategoryFilterMap(TArray<FCategoryFilter>& Categories, TMap<FName, FCategoryFilter*>& FastCategoryFilterMap)
-	{
-		FastCategoryFilterMap.Reset();
-		FastCategoryFilterMap.Reserve(Categories.Num());
-		for (int32 Index = 0; Index < Categories.Num(); Index++)
-		{
-			FastCategoryFilterMap.Add(*Categories[Index].CategoryName, &Categories[Index]);
-		}
-	}
-}
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED
 
 ULogVisualizerSettings::ULogVisualizerSettings(const FObjectInitializer& ObjectInitializer) 
 	: Super(ObjectInitializer)
@@ -166,7 +149,7 @@ void FVisualLoggerFilters::OnNewItemHandler(const FVisualLoggerDBRow& DBRow, int
 	{
 		for (const auto& CurrentDataName : CurrentCategory.Value)
 		{
-			const FString GraphFilterName = CurrentCategory.Key + UE::LogVisualizer::Private::GraphFilterSeparator + CurrentDataName;
+			const FString GraphFilterName = CurrentCategory.Key + TEXT("$") + CurrentDataName;	
 			AddCategory(GraphFilterName, ELogVerbosity::All);
 		}
 	}
@@ -191,7 +174,13 @@ void FVisualLoggerFilters::AddCategory(FString InName, ELogVerbosity::Type InVer
 	Filter.Enabled = true;
 	Filter.bIsInUse = true;
 	Categories.Add(Filter);
-	UE::LogVisualizer::Private::RebuildFastCategoryFilterMap(Categories, FastCategoryFilterMap);
+
+	FastCategoryFilterMap.Reset(); // we need to recreate cache - pointers can be broken
+	FastCategoryFilterMap.Reserve(Categories.Num());
+	for (int32 Index = 0; Index < Categories.Num(); Index++)
+	{
+		FastCategoryFilterMap.Add(*Categories[Index].CategoryName, &Categories[Index]);
+	}
 
 	OnFilterCategoryAdded.Broadcast(InName, InVerbosity);
 }
@@ -351,12 +340,18 @@ void FVisualLoggerFilters::InitWith(const FVisualLoggerFiltersData& NewFiltersDa
 	ObjectNameFilter = NewFiltersData.ObjectNameFilter;
 	Categories = NewFiltersData.Categories;
 	SelectedClasses = NewFiltersData.SelectedClasses;
-	UE::LogVisualizer::Private::RebuildFastCategoryFilterMap(Categories, FastCategoryFilterMap);
+
+	FastCategoryFilterMap.Reset(); // we need to recreate cache - pointers can be broken
+	FastCategoryFilterMap.Reserve(Categories.Num());
+	for (int32 Index = 0; Index < Categories.Num(); Index++)
+	{
+		FastCategoryFilterMap.Add(*Categories[Index].CategoryName, &Categories[Index]);
+	}
 }
 
 void FVisualLoggerFilters::DisableGraphData(FName GraphName, FName DataName, bool SetAsDisabled)
 {
-	const FName FullName = *(GraphName.ToString() + UE::LogVisualizer::Private::GraphFilterSeparator + DataName.ToString());
+	const FName FullName = *(GraphName.ToString() + TEXT("$") + DataName.ToString());
 	if (SetAsDisabled)
 	{
 		DisabledGraphDatas.AddUnique(FullName);
@@ -369,7 +364,7 @@ void FVisualLoggerFilters::DisableGraphData(FName GraphName, FName DataName, boo
 
 bool FVisualLoggerFilters::IsGraphDataDisabled(FName GraphName, FName DataName)
 {
-	const FName FullName = *(GraphName.ToString() + UE::LogVisualizer::Private::GraphFilterSeparator + DataName.ToString());
+	const FName FullName = *(GraphName.ToString() + TEXT("$") + DataName.ToString());
 	return DisabledGraphDatas.Find(FullName) != INDEX_NONE;
 }
 
