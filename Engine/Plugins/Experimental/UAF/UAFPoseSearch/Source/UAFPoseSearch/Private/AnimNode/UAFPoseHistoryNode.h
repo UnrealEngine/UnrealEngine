@@ -8,6 +8,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "PoseHistoryEvaluation.h"
 #include "PoseSearch/PoseSearchHistory.h"
 #include "Templates/NonNullPointer.h"
 #include "Templates/SharedPointer.h"
@@ -16,6 +17,7 @@
 #include "UAF/AbstractSkeleton/LabelBinding.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/UAFStack.h"
 
 #include "UAFPoseHistoryNode.generated.h"
 
@@ -26,6 +28,10 @@ namespace UE::UAF
 {
 	
 struct FUAFPoseHistoryNodeDesc;
+
+// The pre anim op pushes its FPoseHistoryEvaluationHelper to this stack, and the post anim op pops it.
+inline const FUAFStackName POSE_HISTORY_STACK_NAME = FName("Pose History Stack");
+UE_UAF_REGISTER_STACK_TYPE(UE::PoseSearch::FPoseHistoryEvaluationHelper);
 
 USTRUCT()
 struct FUAFHistoryCollectorPreAnimOp : public FUAFAnimOp
@@ -73,6 +79,10 @@ struct FUAFHistoryCollectorPostAnimOp : public FUAFAnimOp
 	// while this node lives, and a snapshot restore leaves these unset so the first evaluation re-resolves.
 	TWeakObjectPtr<const UAbstractSkeletonLabelBinding> LastLabelBinding;
 	TWeakObjectPtr<const USkeleton> LastSkeleton;
+
+	// Set when an evaluation had no skeleton and recorded nothing.
+	// The poses recorded before that gap are stale, so the next evaluation with a skeleton resets the history.
+	bool bSkippedCollection = false;
 };
 
 struct FUAFPoseHistoryNode : public FUAFModifierAnimNode, public IUAFAnimNodePoseHistory
