@@ -30,6 +30,7 @@
 #include "NiagaraGraph.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraHlslTranslator.h"
+#include "NiagaraNodeAssignment.h"
 #include "NiagaraNodeCustomHlsl.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
@@ -137,6 +138,20 @@ namespace NiagaraEditorUtilitiesPrivate
 		return ScriptSource ? ScriptSource->NodeGraph : nullptr;
 	}
 
+	/** Calls Visitor for the data interfaces Graph's input nodes hold, which can bind user parameters. */
+	void ForEachGraphDataInterface(UNiagaraGraph& Graph, TFunctionRef<void(UObject*)> Visitor)
+	{
+		TArray<UNiagaraNodeInput*> InputNodes;
+		Graph.GetNodesOfClass<UNiagaraNodeInput>(InputNodes);
+		for (UNiagaraNodeInput* Input : InputNodes)
+		{
+			if (UNiagaraDataInterface* DataInterface = Input->GetDataInterface())
+			{
+				Visitor(DataInterface);
+			}
+		}
+	}
+
 	void ForEachEmitterBindingHost(const FNiagaraEmitterHandle& EmitterHandle, TFunctionRef<void(UObject*)> Visitor)
 	{
 		if (EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
@@ -181,15 +196,7 @@ namespace NiagaraEditorUtilitiesPrivate
 			return;
 		}
 
-		TArray<UNiagaraNodeInput*> InputNodes;
-		Graph->GetNodesOfClass<UNiagaraNodeInput>(InputNodes);
-		for (UNiagaraNodeInput* Input : InputNodes)
-		{
-			if (UNiagaraDataInterface* DataInterface = Input->GetDataInterface())
-			{
-				Visitor(DataInterface);
-			}
-		}
+		ForEachGraphDataInterface(*Graph, Visitor);
 	}
 
 	void ForEachEmitterBindingHost(const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel, TFunctionRef<void(UObject*)> Visitor)
@@ -357,6 +364,38 @@ namespace NiagaraEditorUtilitiesPrivate
 				ParameterBinding->Parameter = NewUserParameter;
 			}
 		});
+	}
+
+	/** Calls Visitor with the graph of each scratch pad version Graph calls, directly or through another scratch pad. */
+	void ForEachCalledScratchPad(UNiagaraGraph* Graph, TFunctionRef<void(UNiagaraScript&, UNiagaraGraph&)> Visitor)
+	{
+		TArray<UNiagaraGraph*> PendingGraphs;
+		TSet<UNiagaraGraph*> VisitedGraphs;
+		if (Graph != nullptr)
+		{
+			PendingGraphs.Add(Graph);
+			VisitedGraphs.Add(Graph);
+		}
+		while (PendingGraphs.Num() > 0)
+		{
+			TArray<UNiagaraNodeFunctionCall*> FunctionCalls;
+			PendingGraphs.Pop()->GetNodesOfClass<UNiagaraNodeFunctionCall>(FunctionCalls);
+			for (UNiagaraNodeFunctionCall* FunctionCall : FunctionCalls)
+			{
+				UNiagaraScript* Script = FunctionCall->FunctionScript;
+				UNiagaraGraph* CalledGraph = Script && !Script->IsAsset() && !FunctionCall->IsA<UNiagaraNodeAssignment>() ? FunctionCall->GetCalledGraph() : nullptr;
+				bool bAlreadyVisited = false;
+				if (CalledGraph != nullptr)
+				{
+					VisitedGraphs.Add(CalledGraph, &bAlreadyVisited);
+				}
+				if (CalledGraph != nullptr && !bAlreadyVisited)
+				{
+					Visitor(*Script, *CalledGraph);
+					PendingGraphs.Add(CalledGraph);
+				}
+			}
+		}
 	}
 
 	void RenameUserParameterReads(UNiagaraGraph& Graph, const FNiagaraVariable& OldUserParameter, const FNiagaraVariable& NewUserParameter, bool bShouldTransact)
@@ -2712,30 +2751,38 @@ TArray<FNiagaraVariable> FNiagaraEditorUtilities::UserParameters::GetReferencedU
 
 	TArray<FNiagaraVariable> UserParameters;
 
-	if (UNiagaraGraph* Graph = GetEmitterGraph(EmitterHandle))
+	auto AddReads = [&UserParameters](UNiagaraGraph& Graph)
 	{
-		ForEachUserParameterRead(*Graph, [&UserParameters](UNiagaraNodeParameterMapGet&, const FNiagaraVariable& Variable)
+		ForEachUserParameterRead(Graph, [&UserParameters](UNiagaraNodeParameterMapGet&, const FNiagaraVariable& Variable)
 		{
 			UserParameters.AddUnique(Variable);
 		});
-	}
-
-	ForEachEmitterBindingHost(
-		EmitterHandle,
-		[&UserParameters](UObject* Host)
-		{
-			FNiagaraParameterReferenceWalk::ForEachReference(
-				Host,
-				[&UserParameters](const FNiagaraParameterReference& Reference)
+	};
+	auto AddBindings = [&UserParameters](UObject* Host)
+	{
+		FNiagaraParameterReferenceWalk::ForEachReference(
+			Host,
+			[&UserParameters](const FNiagaraParameterReference& Reference)
+			{
+				if (Reference.Parameter.IsValid() && FNiagaraParameterHandle(Reference.Parameter.GetName()).IsUserHandle())
 				{
-					if (Reference.Parameter.IsValid() && FNiagaraParameterHandle(Reference.Parameter.GetName()).IsUserHandle())
-					{
-						UserParameters.AddUnique(FNiagaraVariable(Reference.Parameter));
-					}
+					UserParameters.AddUnique(FNiagaraVariable(Reference.Parameter));
 				}
-			);
-		}
-	);
+			}
+		);
+	};
+
+	UNiagaraGraph* EmitterGraph = GetEmitterGraph(EmitterHandle);
+	if (EmitterGraph != nullptr)
+	{
+		AddReads(*EmitterGraph);
+	}
+	ForEachCalledScratchPad(EmitterGraph, [&AddReads, &AddBindings](UNiagaraScript&, UNiagaraGraph& Graph)
+	{
+		AddReads(Graph);
+		ForEachGraphDataInterface(Graph, AddBindings);
+	});
+	ForEachEmitterBindingHost(EmitterHandle, AddBindings);
 
 	return UserParameters;
 }
@@ -2985,6 +3032,33 @@ void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(con
 	{
 		RenameUserParameterReads(*Graph, OldUserParameter, NewUserParameter, bShouldTransact);
 	}
+
+	// Only scratch pads this emitter alone calls: its own, or its system's that neither the system scripts nor another emitter call.
+	UNiagaraEmitter* Emitter = EmitterHandle.GetInstance().Emitter;
+	UNiagaraSystem* System = Emitter ? Emitter->GetTypedOuter<UNiagaraSystem>() : nullptr;
+	UObject* ScratchPadOwner = System ? static_cast<UObject*>(System) : Emitter;
+	TSet<UNiagaraGraph*> SharedScratchPadGraphs;
+	if (System != nullptr)
+	{
+		auto AddShared = [&SharedScratchPadGraphs](UNiagaraScript&, UNiagaraGraph& Graph) { SharedScratchPadGraphs.Add(&Graph); };
+		UNiagaraScriptSource* SystemSource = System->GetSystemSpawnScript() ? Cast<UNiagaraScriptSource>(System->GetSystemSpawnScript()->GetLatestSource()) : nullptr;
+		ForEachCalledScratchPad(SystemSource ? SystemSource->NodeGraph.Get() : nullptr, AddShared);
+		for (const FNiagaraEmitterHandle& OtherHandle : System->GetEmitterHandles())
+		{
+			if (OtherHandle.GetId() != EmitterHandle.GetId())
+			{
+				ForEachCalledScratchPad(GetEmitterGraph(OtherHandle), AddShared);
+			}
+		}
+	}
+	ForEachCalledScratchPad(GetEmitterGraph(EmitterHandle), [ScratchPadOwner, &SharedScratchPadGraphs, &OldUserParameter, &NewUserParameter, bShouldTransact](UNiagaraScript& ScratchPad, UNiagaraGraph& Graph)
+	{
+		if (ScratchPadOwner && ScratchPad.IsIn(ScratchPadOwner) && !SharedScratchPadGraphs.Contains(&Graph))
+		{
+			ForEachGraphDataInterface(Graph, [&OldUserParameter, &NewUserParameter](UObject* DataInterface) { ReplaceUserParameterBindings(DataInterface, OldUserParameter, NewUserParameter); });
+			RenameUserParameterReads(Graph, OldUserParameter, NewUserParameter, bShouldTransact);
+		}
+	});
 }
 
 void FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameterToDelete, const FNiagaraActionScopeConfig& Config, bool bShouldTransact)

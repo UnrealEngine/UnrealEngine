@@ -5,10 +5,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
+#include "EdGraphSchema_Niagara.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "NiagaraDataInterfaceTexture.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
@@ -16,6 +20,7 @@
 #include "NiagaraExternalSystemEditorUtilities.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeFunctionCall.h"
+#include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraScript.h"
@@ -419,6 +424,79 @@ BEGIN_DEFINE_SPEC(FNiagaraCopyEmitterHandlesSpec, "Niagara.Editor.AssetOperation
 		return Parameters;
 	}
 
+	UNiagaraGraph* GetGraph(UNiagaraScript& Script)
+	{
+		UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(Script.GetLatestSource());
+		return ScriptSource ? ScriptSource->NodeGraph : nullptr;
+	}
+
+	void AddReads(UNiagaraGraph& Graph, TConstArrayView<FNiagaraVariable> Parameters)
+	{
+		FGraphNodeCreator<UNiagaraNodeParameterMapGet> Creator(Graph);
+		UNiagaraNodeParameterMapGet* Read = Creator.CreateNode();
+		Creator.Finalize();
+		for (const FNiagaraVariable& Parameter : Parameters)
+		{
+			FNiagaraStackGraphUtilities::AddNewVariableToParameterMapNode(Read, false, Parameter);
+		}
+	}
+
+	/** Whether a map get node of Graph reads Parameter. */
+	bool Reads(UNiagaraGraph& Graph, const FNiagaraVariable& Parameter)
+	{
+		TArray<UNiagaraNodeParameterMapGet*> MapGets;
+		Graph.GetNodesOfClass<UNiagaraNodeParameterMapGet>(MapGets);
+		return MapGets.ContainsByPredicate([&Parameter](UNiagaraNodeParameterMapGet* MapGet)
+		{
+			TArray<UEdGraphPin*> OutputPins;
+			MapGet->GetOutputPins(OutputPins);
+			return OutputPins.ContainsByPredicate([&Parameter](UEdGraphPin* Pin) { return UEdGraphSchema_Niagara::PinToNiagaraVariable(Pin) == Parameter; });
+		});
+	}
+
+	/** The texture data interface of a new input node in Graph, bound to Parameter. */
+	UNiagaraDataInterfaceTexture* AddTextureBinding(UNiagaraGraph& Graph, const FNiagaraVariable& Parameter)
+	{
+		FGraphNodeCreator<UNiagaraNodeInput> Creator(Graph);
+		UNiagaraNodeInput* Input = Creator.CreateNode();
+		FNiagaraEditorUtilities::InitializeParameterInputNode(*Input, FNiagaraTypeDefinition(UNiagaraDataInterfaceTexture::StaticClass()), &Graph, TEXT("Module.Texture"));
+		Creator.Finalize();
+		UNiagaraDataInterfaceTexture* DataInterface = Cast<UNiagaraDataInterfaceTexture>(Input->GetDataInterface());
+		if (TestNotNull(TEXT("The input node has a texture data interface"), DataInterface))
+		{
+			DataInterface->TextureUserParameter.Parameter = Parameter;
+		}
+		return DataInterface;
+	}
+
+	UNiagaraDataInterfaceTexture* FindTextureBinding(UNiagaraGraph& Graph)
+	{
+		TArray<UNiagaraNodeInput*> Inputs;
+		Graph.GetNodesOfClass<UNiagaraNodeInput>(Inputs);
+		for (UNiagaraNodeInput* Input : Inputs)
+		{
+			if (UNiagaraDataInterfaceTexture* DataInterface = Cast<UNiagaraDataInterfaceTexture>(Input->GetDataInterface()))
+			{
+				return DataInterface;
+			}
+		}
+		return nullptr;
+	}
+
+	/** A scratch pad of Source that the fixture's scratch pad calls. */
+	UNiagaraScript* AddInnerScratchPad()
+	{
+		UNiagaraScript* Inner = FNiagaraEditorTestUtilities::CreateTestModuleScript({});
+		Inner->Rename(nullptr, Source.Get(), REN_DontCreateRedirectors);
+		Inner->ClearFlags(RF_Transient);
+		Source->ScratchPadScripts.Add(Inner);
+		FGraphNodeCreator<UNiagaraNodeFunctionCall> Creator(*GetGraph(*ScratchPad));
+		UNiagaraNodeFunctionCall* Call = Creator.CreateNode();
+		Call->FunctionScript = Inner;
+		Creator.Finalize();
+		return Inner;
+	}
+
 	TSharedRef<FNiagaraSystemViewModel> CreateView(UNiagaraSystem& System)
 	{
 		FNiagaraSystemViewModelOptions Options;
@@ -607,6 +685,78 @@ void FNiagaraCopyEmitterHandlesSpec::Define()
 		TestEqual(TEXT("One parameter is added per conflict"), GetUserParameters(*Target).FilterByPredicate([](const FNiagaraVariable& Parameter) { return Parameter.GetName().ToString().Contains(TEXT("Conflict")); }).Num(), 2);
 		TestEqual(TEXT("The emitter list changes once"), ListChanges.Num(), 1);
 		TestEqual(TEXT("One transaction"), Transactions->GetQueueLength(), 1);
+	});
+
+	It("Brings the user parameters only its scratch pads read, and points the target's scratch pads at a renamed one", [this]()
+	{
+		const FNiagaraVariable ScratchOnly(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.ScratchOnly"));
+		const FNiagaraVariable InnerOnly(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.InnerOnly"));
+		const FNiagaraVariable ScratchConflict(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.ScratchConflict"));
+		CreateFloatParameter(*Source, ScratchOnly, 13.0f);
+		CreateFloatParameter(*Source, InnerOnly, 19.0f);
+		CreateFloatParameter(*Source, ScratchConflict, 17.0f);
+		const FNiagaraVariable ScratchTexture(FNiagaraTypeDefinition(UTexture::StaticClass()), TEXT("User.ScratchTexture"));
+		TestTrue(TEXT("Created the texture"), CreateUserParameter(*Source, ScratchTexture, FNiagaraVariant(TObjectPtr<UObject>(GEngine->DefaultTexture)), false));
+		CreateFloatParameter(*Target, FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), ScratchTexture.GetName()), 29.0f);
+		const int32 TargetConflictValue = 23;
+		TestTrue(TEXT("Created the target's int"), CreateUserParameter(*Target, FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), ScratchConflict.GetName()), FNiagaraVariant(&TargetConflictValue, sizeof(TargetConflictValue)), false));
+		UNiagaraScript* Inner = AddInnerScratchPad();
+		AddReads(*GetGraph(*ScratchPad), { ScratchOnly, ScratchConflict });
+		AddReads(*GetGraph(*Inner), { InnerOnly, ScratchConflict });
+		UNiagaraDataInterfaceTexture* SourceTexture = AddTextureBinding(*GetGraph(*Inner), ScratchTexture);
+
+		TMap<FNiagaraVariable, FNiagaraVariable> Renamed;
+		const TArray<FGuid> CopiedIds = CopyEmitterHandles({ { Source.Get(), SourceEmitterId } }, *Target, &Renamed);
+		const FNiagaraEmitterHandle* Copied = CopiedIds.Num() == 1 ? FindHandle(*Target, CopiedIds[0]) : nullptr;
+		const TArray<UNiagaraScript*> Called = Copied ? GetCalledScratchPads(*Copied) : TArray<UNiagaraScript*>();
+		if (!TestNotNull(TEXT("The copy is in the target"), Copied) || !TestEqual(TEXT("It calls one scratch pad"), Called.Num(), 1) || !TestTrue(TEXT("The scratch pad conflict is renamed"), Renamed.Contains(ScratchConflict)))
+		{
+			return;
+		}
+		FNiagaraUserRedirectionParameterStore& Store = Target->GetExposedParameters();
+		TestEqual(TEXT("A parameter only the scratch pad reads comes with its source value"), Store.GetParameterValue<float>(ScratchOnly), 13.0f);
+		TestEqual(TEXT("And one only the scratch pad it calls reads"), Store.GetParameterValue<float>(InnerOnly), 19.0f);
+		TestEqual(TEXT("The renamed one keeps its source value"), Store.GetParameterValue<float>(Renamed[ScratchConflict]), 17.0f);
+
+		UNiagaraGraph* CopiedGraph = GetGraph(*Called[0]);
+		TestTrue(TEXT("The target's scratch pad reads the renamed parameter"), CopiedGraph && Reads(*CopiedGraph, Renamed[ScratchConflict]) && !Reads(*CopiedGraph, ScratchConflict));
+		TArray<UNiagaraNodeFunctionCall*> InnerCalls;
+		if (CopiedGraph)
+		{
+			CopiedGraph->GetNodesOfClass<UNiagaraNodeFunctionCall>(InnerCalls);
+		}
+		UNiagaraScript* CopiedInner = InnerCalls.Num() == 1 ? InnerCalls[0]->FunctionScript.Get() : nullptr;
+		if (TestNotNull(TEXT("The target's scratch pad calls one scratch pad"), CopiedInner))
+		{
+			TestTrue(TEXT("The target's own copy of the source's"), CopiedInner != Inner && Target->ScratchPadScripts.Contains(CopiedInner));
+			UNiagaraGraph* CopiedInnerGraph = GetGraph(*CopiedInner);
+			TestTrue(TEXT("Which reads the renamed parameter"), CopiedInnerGraph && Reads(*CopiedInnerGraph, Renamed[ScratchConflict]) && !Reads(*CopiedInnerGraph, ScratchConflict));
+		}
+		TestTrue(TEXT("The source's scratch pads still read the source's parameter"), Reads(*GetGraph(*ScratchPad), ScratchConflict) && Reads(*GetGraph(*Inner), ScratchConflict));
+
+		const FNiagaraVariable* RenamedTexture = Renamed.Find(ScratchTexture);
+		if (TestNotNull(TEXT("The texture a scratch pad's data interface binds is renamed"), RenamedTexture))
+		{
+			TestTrue(TEXT("Keeping its source value"), Store.GetUObject(*RenamedTexture) == GEngine->DefaultTexture);
+			UNiagaraDataInterfaceTexture* CopiedTexture = CopiedInner ? FindTextureBinding(*GetGraph(*CopiedInner)) : nullptr;
+			TestTrue(TEXT("The target's data interface binds the renamed texture"), CopiedTexture && CopiedTexture != SourceTexture && CopiedTexture->TextureUserParameter.Parameter == *RenamedTexture);
+		}
+		TestTrue(TEXT("The source's data interface still binds the source's texture"), SourceTexture && SourceTexture->TextureUserParameter.Parameter == ScratchTexture);
+	});
+
+	It("Renaming one emitter's references leaves a scratch pad another emitter also calls", [this]()
+	{
+		const FNiagaraVariable ScratchRead(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.ScratchRead"));
+		const FNiagaraVariable Renamed(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.ScratchRenamed"));
+		CreateFloatParameter(*Source, ScratchRead, 31.0f);
+		AddReads(*GetGraph(*ScratchPad), { ScratchRead });
+		const TArray<FGuid> CopiedIds = CopyEmitterHandles({ { Source.Get(), SourceEmitterId } }, *Source);
+		if (!TestEqual(TEXT("One copy, calling the same scratch pad"), CopiedIds.Num(), 1))
+		{
+			return;
+		}
+		FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(*FindHandle(*Source, SourceEmitterId), ScratchRead, Renamed, false);
+		TestTrue(TEXT("The shared scratch pad still reads the parameter"), Reads(*GetGraph(*ScratchPad), ScratchRead) && !Reads(*GetGraph(*ScratchPad), Renamed));
 	});
 
 	It("Within one system, the copy shares the system's scratch pads and parameters", [this]()

@@ -43,20 +43,15 @@ void FNiagaraScratchPadUtilities::FixExternalScratchPadScriptsForEmitter(UNiagar
 			TArray<UNiagaraNodeFunctionCall*> AllFunctionCallNodes;
 			EmitterScriptSource->NodeGraph->GetNodesOfClass<UNiagaraNodeFunctionCall>(AllFunctionCallNodes);
 
-			TArray<UNiagaraNodeFunctionCall*> ExternalScratchFunctionCallNodes;
-			for (UNiagaraNodeFunctionCall* FunctionCallNode : AllFunctionCallNodes)
-			{
-				if (FunctionCallNode->IsA<UNiagaraNodeAssignment>() == false &&
-					FunctionCallNode->FunctionScript != nullptr &&
-					FunctionCallNode->FunctionScript->IsAsset() == false)
+			auto IsExternalScratchPadCall =
+				[&SourceSystem](const UNiagaraNodeFunctionCall& FunctionCallNode)
 				{
-					UNiagaraSystem* ScriptOwningSystem = FunctionCallNode->FunctionScript->GetTypedOuter<UNiagaraSystem>();
-					if (ScriptOwningSystem == &SourceSystem)
-					{
-						ExternalScratchFunctionCallNodes.Add(FunctionCallNode);
-					}
-				}
-			}
+					return FunctionCallNode.IsA<UNiagaraNodeAssignment>() == false &&
+						FunctionCallNode.FunctionScript != nullptr &&
+						FunctionCallNode.FunctionScript->IsAsset() == false &&
+						FunctionCallNode.FunctionScript->GetTypedOuter<UNiagaraSystem>() == &SourceSystem;
+				};
+			TArray<UNiagaraNodeFunctionCall*> ExternalScratchFunctionCallNodes = AllFunctionCallNodes.FilterByPredicate([&IsExternalScratchPadCall](const UNiagaraNodeFunctionCall* FunctionCallNode) { return IsExternalScratchPadCall(*FunctionCallNode); });
 
 			// Determine the destination for the copies of the external scratch pad scripts.
 			UObject* TargetScratchPadScriptOuter = nullptr;
@@ -69,8 +64,9 @@ void FNiagaraScratchPadUtilities::FixExternalScratchPadScriptsForEmitter(UNiagar
 			}
 			else
 			{
-				TargetScratchPadScriptOuter = TargetEmitter.Emitter;
-				TargetScratchPadScriptArray = &EmitterData->ScratchPads->Scripts;
+				// The container is the outer of its scripts, so a unique name is checked against them.
+				TargetScratchPadScriptOuter = EmitterData->ScratchPads;
+				TargetScratchPadScriptArray = EmitterData->ScratchPads ? &EmitterData->ScratchPads->Scripts : nullptr;
 			}
 
 			// Fix up the external scratch scripts.
@@ -85,32 +81,69 @@ void FNiagaraScratchPadUtilities::FixExternalScratchPadScriptsForEmitter(UNiagar
 					FunctionCallNodesForScript.Add(ExternalScratchFunctionCallNode);
 				}
 
-				// Collect the current scratch pad script names to fix up duplicates.
-				TSet<FName> ExistingScratchPadScriptNames;
-				for (UNiagaraScript* ExistingScratchPadScript : (*TargetScratchPadScriptArray))
-				{
-					ExistingScratchPadScriptNames.Add(*ExistingScratchPadScript->GetName());
-				}
+				auto CopyScratchPadScript =
+					[TargetScratchPadScriptOuter, TargetScratchPadScriptArray](UNiagaraScript& ExternalScratchPadScript)
+					{
+						FName UniqueTargetName = FNiagaraEditorUtilities::GetUniqueObjectName(TargetScratchPadScriptOuter, UObject::StaticClass(), ExternalScratchPadScript.GetName());
+						UNiagaraScript* TargetScratchPadScriptCopy = CastChecked<UNiagaraScript>(StaticDuplicateObject(&ExternalScratchPadScript, TargetScratchPadScriptOuter, UniqueTargetName));
+						TargetScratchPadScriptArray->Add(TargetScratchPadScriptCopy);
+						return TargetScratchPadScriptCopy;
+					};
 
 				// Copy the scripts, rename them, and fix up the function calls.
+				TMap<UNiagaraScript*, UNiagaraScript*> ExternalScratchPadScriptToCopy;
+				TArray<UNiagaraScript*> ScratchPadScriptsToFix;
+				if (EmitterData->ScratchPads)
+				{
+					ScratchPadScriptsToFix.Append(EmitterData->ScratchPads->Scripts.FilterByPredicate([](const UNiagaraScript* Script) { return Script != nullptr; }));
+				}
 				for (TPair<UNiagaraScript*, TArray<UNiagaraNodeFunctionCall*>> ExternalScratchPadScriptFunctionCallNodesPair : ExternalScratchPadScriptToFunctionCallNodes)
 				{
-					UNiagaraScript* ExternalScratchPadScript = ExternalScratchPadScriptFunctionCallNodesPair.Key;
-					TArray<UNiagaraNodeFunctionCall*>& FunctionCallNodes = ExternalScratchPadScriptFunctionCallNodesPair.Value;
+					UNiagaraScript* TargetScratchPadScriptCopy = CopyScratchPadScript(*ExternalScratchPadScriptFunctionCallNodesPair.Key);
+					ExternalScratchPadScriptToCopy.Add(ExternalScratchPadScriptFunctionCallNodesPair.Key, TargetScratchPadScriptCopy);
+					ScratchPadScriptsToFix.Add(TargetScratchPadScriptCopy);
 
-					FName TargetName = *ExternalScratchPadScript->GetName();
-					FName UniqueTargetName = FNiagaraEditorUtilities::GetUniqueObjectName<UNiagaraScript>(TargetScratchPadScriptOuter, TargetName.ToString());
-					UNiagaraScript* TargetScratchPadScriptCopy = CastChecked<UNiagaraScript>(StaticDuplicateObject(ExternalScratchPadScript, TargetScratchPadScriptOuter, UniqueTargetName));
-					TargetScratchPadScriptArray->Add(TargetScratchPadScriptCopy);
-
-					for (UNiagaraNodeFunctionCall* FunctionCallNode : FunctionCallNodes)
+					for (UNiagaraNodeFunctionCall* FunctionCallNode : ExternalScratchPadScriptFunctionCallNodesPair.Value)
 					{
 						FunctionCallNode->FunctionScript = TargetScratchPadScriptCopy;
-						FixFunctionInputsFromFunctionScriptRename(*FunctionCallNode, UniqueTargetName);
+						FixFunctionInputsFromFunctionScriptRename(*FunctionCallNode, TargetScratchPadScriptCopy->GetFName());
 						FunctionCallNode->MarkNodeRequiresSynchronization(TEXT("Fix externally referenced scratch pad scripts."), true);
 					}
+				}
 
-					ExistingScratchPadScriptNames.Add(UniqueTargetName);
+				// A scratch pad can call another of the source system's, so the copies and the emitter's own scratch pads call copies too, one per source script.
+				while (ScratchPadScriptsToFix.Num() > 0)
+				{
+					UNiagaraScript* ScratchPadScript = ScratchPadScriptsToFix.Pop();
+					TArray<UNiagaraScriptSource*, TInlineAllocator<1>> ScratchPadSources = { Cast<UNiagaraScriptSource>(ScratchPadScript->GetLatestSource()) };
+					for (const FNiagaraAssetVersion& Version : ScratchPadScript->GetAllAvailableVersions())
+					{
+						ScratchPadSources.AddUnique(Cast<UNiagaraScriptSource>(ScratchPadScript->GetSource(Version.VersionGuid)));
+					}
+					for (UNiagaraScriptSource* ScratchPadSource : ScratchPadSources)
+					{
+						TArray<UNiagaraNodeFunctionCall*> ScratchPadFunctionCallNodes;
+						if (ScratchPadSource && ScratchPadSource->NodeGraph)
+						{
+							ScratchPadSource->NodeGraph->GetNodesOfClass<UNiagaraNodeFunctionCall>(ScratchPadFunctionCallNodes);
+						}
+						for (UNiagaraNodeFunctionCall* FunctionCallNode : ScratchPadFunctionCallNodes)
+						{
+							if (!IsExternalScratchPadCall(*FunctionCallNode))
+							{
+								continue;
+							}
+							UNiagaraScript*& TargetScratchPadScriptCopy = ExternalScratchPadScriptToCopy.FindOrAdd(FunctionCallNode->FunctionScript);
+							if (TargetScratchPadScriptCopy == nullptr)
+							{
+								TargetScratchPadScriptCopy = CopyScratchPadScript(*FunctionCallNode->FunctionScript);
+								ScratchPadScriptsToFix.Add(TargetScratchPadScriptCopy);
+							}
+							FunctionCallNode->Modify();
+							FunctionCallNode->FunctionScript = TargetScratchPadScriptCopy;
+							FunctionCallNode->MarkNodeRequiresSynchronization(TEXT("Fix externally referenced scratch pad scripts."), true);
+						}
+					}
 				}
 			}
 		}
