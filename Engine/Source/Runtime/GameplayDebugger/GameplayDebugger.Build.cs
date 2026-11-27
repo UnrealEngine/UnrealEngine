@@ -8,6 +8,7 @@ namespace UnrealBuildTool.Rules
 		{
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
+					"AsyncFunctionResult",
 					"Core",
 					"CoreUObject",
 					"Engine",

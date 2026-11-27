@@ -195,7 +195,12 @@ void FGameplayDebuggerCategory_Mover::DrawData(APlayerController* OwnerPC, FGame
 		// Display any info attached to the focused actor
 
 		DrawOverheadInfo(*FocusedActor, CanvasContext);
-		DrawInWorldInfo(*FocusedActor, CanvasContext);
+
+		// the bounds and arrows are drawn into the world for one frame, which a text capture has no frame to show them in
+		if (!CanvasContext.IsCapturing())
+		{
+			DrawInWorldInfo(*FocusedActor, CanvasContext);
+		}
 	}
 	
 	CanvasContext.Printf(TEXT("{yellow}%s\n{grey}Local Role: {white}%s\n{grey}Mode: {white}%s\n{grey}Mode Time: {white}%.2fs\n{grey}Velocity: {white}%s\n{grey}Speed: {white}%.2f"),

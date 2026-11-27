@@ -272,5 +272,8 @@ public:
 	UPROPERTY(config)
 	TSet<FName> EnabledCategories;
 
+	/** Adds or removes CategoryName in EnabledCategories and saves the config; what the slot keys and script persist. */
+	static void SetCategoryRemembered(FName CategoryName, bool bRemembered);
+
 	virtual void PostInitProperties() override;
 };

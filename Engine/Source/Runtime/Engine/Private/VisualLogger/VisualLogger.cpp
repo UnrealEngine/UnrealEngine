@@ -1499,7 +1499,12 @@ void FVisualLogger::SetIsRecording(const bool bInIsRecording)
 	}
 #endif // UE_DEBUG_RECORDING_USING_VLOG
 
+	const bool bWasRecording = !!bIsRecording;
 	bIsRecording = bInIsRecording;
+	if (bWasRecording != bInIsRecording)
+	{
+		OnRecordingStateChanged.Broadcast(bInIsRecording);
+	}
 };
 
 void FVisualLogger::SetIsRecordingToTrace(const bool bInIsRecording)
@@ -1777,6 +1782,32 @@ UObject* FVisualLogger::FindRedirection(const UObject* Object)
 	FVisualLogger& Logger = Get();
 	UE::TReadScopeLock Lock(Logger.RedirectRWLock);
 	return Logger.FindRedirectionInternal(Object);
+}
+
+bool FVisualLogger::FindObjectNames(const UObject* Object, FObjectNames& OutNames) const
+{
+	if (Object == nullptr)
+	{
+		return false;
+	}
+
+	const UObject* LogOwner = nullptr;
+	{
+		UE::TReadScopeLock Lock(RedirectRWLock);
+		LogOwner = FindRedirectionInternal(Object);
+	}
+	if (LogOwner == nullptr)
+	{
+		return false;
+	}
+
+	UE::TReadScopeLock Lock(EntryRWLock);
+	if (const FObjectNames* Names = ObjectToNamesMap.Find(LogOwner))
+	{
+		OutNames = *Names;
+		return true;
+	}
+	return false;
 }
 
 void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
