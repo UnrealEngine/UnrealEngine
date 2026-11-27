@@ -120,7 +120,7 @@ namespace CascadeEventConvertersPrivate
 	}
 
 	// Carries what Niagara events can't: events reaching GPU emitters, and spawn events. Receivers spawn a frame late, as Cascade's GPU ForceSpawn did.
-	void ConvertCascadeEventsReceiver(const FFXModuleConverterArgs& Args, const UParticleModuleEventReceiverSpawn& Module, FName SourceEmitterName, bool bSpawnEvent, bool bGpuReceiver, float SpawnCountMin, float SpawnCountMax)
+	void ConvertCascadeEventsReceiver(const FFXModuleConverterArgs& Args, const UParticleModuleEventReceiverSpawn& Module, const UParticleEmitter* SourceEmitter, bool bSpawnEvent, bool bGpuReceiver, float SpawnCountMin, float SpawnCountMax)
 	{
 		using namespace CascadeConv;
 
@@ -131,7 +131,7 @@ namespace CascadeEventConvertersPrivate
 			Emitter->Log(FString::Printf(TEXT("EventReceiver Spawn for \"%ls\" was not converted; it needs the Cascade Events data interface, which is only converted as part of a system."), *Module.EventName.ToString()), ENiagaraMessageSeverity::Warning);
 			return;
 		}
-		SystemContext->AddCascadeEventGenerator(SourceEmitterName, Module.EventName, bSpawnEvent);
+		SystemContext->AddCascadeEventGenerator(SourceEmitter, Module.EventName, bSpawnEvent);
 
 		UNiagaraDataInterfaceCascadeEvents* EventsDI = NewObject<UNiagaraDataInterfaceCascadeEvents>();
 		EventsDI->bReceiveEvents = true;
@@ -317,7 +317,7 @@ public:
 
 		if (bUseCascadeEvents)
 		{
-			ConvertCascadeEventsReceiver(Args, *Module, ChosenSource->Emitter->EmitterName, bSpawnEvent, bGpuReceiver, SpawnCountLow, SpawnCountHigh);
+			ConvertCascadeEventsReceiver(Args, *Module, ChosenSource->Emitter, bSpawnEvent, bGpuReceiver, SpawnCountLow, SpawnCountHigh);
 			return;
 		}
 
@@ -338,6 +338,7 @@ public:
 		EventProps.bRandomSpawnNumber = MinCount != MaxCount;
 		EventProps.MinSpawnNumber = MinCount;
 		EventProps.AddEventGeneratorOptions.SourceEmitterName = ChosenSource->Emitter->EmitterName;
+		EventProps.AddEventGeneratorOptions.SourceEmitter = ChosenSource->Emitter;
 		EventProps.AddEventGeneratorOptions.EventGeneratorScriptAssetData = CreateAssetData(CascadeConvPaths::Script_GenerateDeathEvent);
 		Emitter->AddEventHandler(EventProps);
 

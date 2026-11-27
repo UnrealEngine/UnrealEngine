@@ -7,10 +7,12 @@
 #include "Curves/RichCurve.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraMessages.h" // ENiagaraMessageSeverity
+#include "UObject/ObjectKey.h"
 #include "CascadeNiagaraConversionTypes.generated.h"
 
 class UCascadeConvScriptContext;
 class UNiagaraClipboardFunction;
+class UParticleEmitter;
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Enums for the converter's script-input model, prefixed so their UObject/UEnum names stay unique.
@@ -162,9 +164,12 @@ struct FCascadeConvAddEventGeneratorOptions
 
 	FCascadeConvAddEventGeneratorOptions() = default;
 
-	/** Name used to look up the emitter which owns the event generator. */
+	/** Name used to look up the emitter which owns the event generator when SourceEmitter is unset. */
 	UPROPERTY()
 	FName SourceEmitterName;
+
+	/** Cascade emitter which owns the event generator; unlike the name, unique when emitters share a name. */
+	TObjectKey<UParticleEmitter> SourceEmitter;
 
 	/** AssetData pointing to the UNiagaraScript that generates the event. */
 	UPROPERTY()

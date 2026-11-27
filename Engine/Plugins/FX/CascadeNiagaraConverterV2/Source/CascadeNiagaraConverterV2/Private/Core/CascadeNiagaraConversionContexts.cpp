@@ -536,8 +536,11 @@ void UCascadeConvEmitterContext::InternalFinalizeEvents(UCascadeConvSystemContex
 	{
 		if (EventHandlerAddAction.Mode == ECascadeConvEventHandlerAddMode::AddEventAndEventGenerator && bFinalizingFromSystemConversionContext)
 		{
-			const FName& SourceEmitterName = EventHandlerAddAction.AddEventGeneratorOptions.SourceEmitterName;
-			if (UCascadeConvEmitterContext* SourceEmitterConversionContext = OwningSystemConversionContext->FindEmitterConversionContextByName(SourceEmitterName))
+			const FCascadeConvAddEventGeneratorOptions& GeneratorOptions = EventHandlerAddAction.AddEventGeneratorOptions;
+			const FName& SourceEmitterName = GeneratorOptions.SourceEmitterName;
+			const UParticleEmitter* SourceEmitter = GeneratorOptions.SourceEmitter.ResolveObjectPtr();
+			UCascadeConvEmitterContext* SourceEmitterConversionContext = SourceEmitter != nullptr ? OwningSystemConversionContext->FindEmitterConversionContext(SourceEmitter) : OwningSystemConversionContext->FindEmitterConversionContextByName(SourceEmitterName);
+			if (SourceEmitterConversionContext != nullptr)
 			{
 				if (FVersionedNiagaraEmitterData* SourceEmitterData = SourceEmitterConversionContext->GetEmitter()->GetLatestEmitterData())
 				{
@@ -999,12 +1002,12 @@ void UCascadeConvSystemContext::Cleanup()
 	SystemViewModel.Reset();
 }
 
-UCascadeConvEmitterContext* UCascadeConvSystemContext::AddEmptyEmitter(FString NewEmitterNameString)
+UCascadeConvEmitterContext* UCascadeConvSystemContext::AddEmptyEmitter(FString NewEmitterNameString, const UParticleEmitter* CascadeEmitter)
 {
-	return AddTemplateEmitter(NewEmitterNameString, TEXT("/Niagara/DefaultAssets/Templates/CascadeConversion/CompletelyEmpty"));
+	return AddTemplateEmitter(NewEmitterNameString, TEXT("/Niagara/DefaultAssets/Templates/CascadeConversion/CompletelyEmpty"), CascadeEmitter);
 }
 
-UCascadeConvEmitterContext* UCascadeConvSystemContext::AddTemplateEmitter(FString NewEmitterNameString, FString Template)
+UCascadeConvEmitterContext* UCascadeConvSystemContext::AddTemplateEmitter(FString NewEmitterNameString, FString Template, const UParticleEmitter* CascadeEmitter)
 {
 	using namespace CascadeNiagaraConversionContextsPrivate;
 
@@ -1020,10 +1023,14 @@ UCascadeConvEmitterContext* UCascadeConvSystemContext::AddTemplateEmitter(FStrin
 	EmitterNameToConversionContextMap.Add(NewEmitterName, EmitterConversionContext);
 	// Event sources look emitters up by their Cascade name; the first emitter keeps a duplicated one.
 	CascadeToEmitterName.FindOrAdd(FName(*NewEmitterNameString), NewEmitterName);
+	if (CascadeEmitter != nullptr)
+	{
+		CascadeEmitterToEmitterName.Add(CascadeEmitter, NewEmitterName);
+	}
 	return EmitterConversionContext;
 }
 
-UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString NewEmitterNameString, bool bEnabled)
+UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString NewEmitterNameString, bool bEnabled, const UParticleEmitter* CascadeEmitter)
 {
 	const TSharedPtr<FNiagaraEmitterHandleViewModel> NewEmitterHandleViewModel = SystemViewModel->AddStatelessEmitter();
 	if (!NewEmitterHandleViewModel.IsValid())
@@ -1035,6 +1042,10 @@ UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString
 	NewEmitterHandleViewModel->SetIsEnabled(bEnabled, /*bRequestRecompile*/ false);
 	// Registered so a source naming this emitter resolves to it (no stateful context) rather than another emitter's Niagara name.
 	CascadeToEmitterName.FindOrAdd(FName(NewEmitterNameString), NewEmitterHandleViewModel->GetName());
+	if (CascadeEmitter != nullptr)
+	{
+		CascadeEmitterToEmitterName.Add(CascadeEmitter, NewEmitterHandleViewModel->GetName());
+	}
 
 	FNiagaraEmitterHandle* EmitterHandle = NewEmitterHandleViewModel->GetEmitterHandle();
 	UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle ? EmitterHandle->GetStatelessEmitter() : nullptr;
@@ -1078,7 +1089,7 @@ void UCascadeConvSystemContext::Finalize()
 
 	struct FCascadeEventWriter
 	{
-		const TMap<FName, TArray<FName>>& Generators;
+		const TMap<TObjectKey<UParticleEmitter>, TArray<FName>>& Generators;
 		const TCHAR* ModuleName;
 		const TCHAR* ScriptPath;
 		ECascadeConvScriptExecutionCategory Category;
@@ -1089,9 +1100,10 @@ void UCascadeConvSystemContext::Finalize()
 	};
 	for (const FCascadeEventWriter& Writer : CascadeEventWriters)
 	{
-		for (const TPair<FName, TArray<FName>>& Generator : Writer.Generators)
+		for (const TPair<TObjectKey<UParticleEmitter>, TArray<FName>>& Generator : Writer.Generators)
 		{
-			if (UCascadeConvEmitterContext* SourceContext = FindEmitterConversionContextByName(Generator.Key))
+			const UParticleEmitter* SourceEmitter = Generator.Key.ResolveObjectPtr();
+			if (UCascadeConvEmitterContext* SourceContext = FindEmitterConversionContext(SourceEmitter))
 			{
 				UNiagaraDataInterfaceCascadeEvents* EventsDI = NewObject<UNiagaraDataInterfaceCascadeEvents>();
 				EventsDI->GeneratedEvents = Generator.Value;
@@ -1100,7 +1112,8 @@ void UCascadeConvSystemContext::Finalize()
 			}
 			else
 			{
-				UE_LOGF(LogFXConverterV2, Warning, "Emitter \"%ls\" generates Cascade events but was not converted to a stateful emitter; its receivers get none.", *Generator.Key.ToString());
+				const FString SourceName = SourceEmitter != nullptr ? SourceEmitter->EmitterName.ToString() : FString();
+				UE_LOGF(LogFXConverterV2, Warning, "Emitter \"%ls\" generates Cascade events but was not converted to a stateful emitter; its receivers get none.", *SourceName);
 			}
 		}
 	}
@@ -1157,6 +1170,18 @@ UCascadeConvEmitterContext* UCascadeConvSystemContext::FindEmitterConversionCont
 {
 	// Callers pass Cascade names, and every converted emitter registers its own, so there is no fallback to Niagara names.
 	const FName* ConvertedName = CascadeToEmitterName.Find(EmitterName);
+	TObjectPtr<UCascadeConvEmitterContext>* FoundContext = ConvertedName ? EmitterNameToConversionContextMap.Find(*ConvertedName) : nullptr;
+	return FoundContext ? FoundContext->Get() : nullptr;
+}
+
+void UCascadeConvSystemContext::AddCascadeEventGenerator(const UParticleEmitter* CascadeEmitter, FName EventName, bool bOnSpawn)
+{
+	(bOnSpawn ? CascadeSpawnEventGenerators : CascadeDeathEventGenerators).FindOrAdd(CascadeEmitter).AddUnique(EventName);
+}
+
+UCascadeConvEmitterContext* UCascadeConvSystemContext::FindEmitterConversionContext(const UParticleEmitter* CascadeEmitter)
+{
+	const FName* ConvertedName = CascadeEmitterToEmitterName.Find(CascadeEmitter);
 	TObjectPtr<UCascadeConvEmitterContext>* FoundContext = ConvertedName ? EmitterNameToConversionContextMap.Find(*ConvertedName) : nullptr;
 	return FoundContext ? FoundContext->Get() : nullptr;
 }

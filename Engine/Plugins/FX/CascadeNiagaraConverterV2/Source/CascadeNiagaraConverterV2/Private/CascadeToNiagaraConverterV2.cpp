@@ -63,7 +63,7 @@ namespace
 				TArray<FCascadeConvMessage> LWEMessages;
 				auto Log = [&LWEMessages](const FString& Message, ENiagaraMessageSeverity Severity) { LWEMessages.Add(FCascadeConvMessage(Message, Severity, false)); };
 
-				UNiagaraStatelessEmitter* StatelessEmitter = SystemCtx->AddStatelessEmitter(CascadeEmitter->GetEmitterName().ToString(), Lod->bEnabled);
+				UNiagaraStatelessEmitter* StatelessEmitter = SystemCtx->AddStatelessEmitter(CascadeEmitter->GetEmitterName().ToString(), Lod->bEnabled, CascadeEmitter);
 				if (StatelessEmitter != nullptr)
 				{
 					Log(TEXT("Converted as a Lightweight (Stateless) emitter."), ENiagaraMessageSeverity::Info);
@@ -88,7 +88,7 @@ namespace
 			bLightweightBlockedByWorldSpace = true;
 		}
 
-		UCascadeConvEmitterContext* EmitterCtx = SystemCtx->AddEmptyEmitter(CascadeEmitter->GetEmitterName().ToString());
+		UCascadeConvEmitterContext* EmitterCtx = SystemCtx->AddEmptyEmitter(CascadeEmitter->GetEmitterName().ToString(), CascadeEmitter);
 		EmitterCtx->SetSortOrderHint(EmitterIndex);
 
 		if (bLightweightBlockedByWorldSpace)

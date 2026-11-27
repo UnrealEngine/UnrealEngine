@@ -7,6 +7,7 @@
 #include "NiagaraEmitter.h"
 #include "NiagaraTypes.h"
 #include "Core/CascadeNiagaraConversionTypes.h"
+#include "UObject/ObjectKey.h"
 #include "CascadeNiagaraConversionContexts.generated.h"
 
 class FNiagaraSystemViewModel;
@@ -17,6 +18,7 @@ class UNiagaraRendererProperties;
 class UNiagaraScript;
 class UNiagaraStatelessEmitter;
 class UNiagaraSystem;
+class UParticleEmitter;
 class UCascadeConvEmitterContext;
 enum class ENiagaraRendererSourceDataMode : uint8;
 
@@ -259,7 +261,7 @@ public:
 	void AddRandomParameterUserName(const FString& UserName) { RandomParameterUserNames.AddUnique(UserName); }
 
 	/** Record an event a Cascade emitter generates on particle death or spawn for a Cascade Events receiver; Finalize adds the emitter's write module. */
-	void AddCascadeEventGenerator(FName CascadeEmitterName, FName EventName, bool bOnSpawn) { (bOnSpawn ? CascadeSpawnEventGenerators : CascadeDeathEventGenerators).FindOrAdd(CascadeEmitterName).AddUnique(EventName); }
+	void AddCascadeEventGenerator(const UParticleEmitter* CascadeEmitter, FName EventName, bool bOnSpawn);
 
 	/** Explain how the recorded parameter distributions handle Scalar/Vector Rand on the emitter, then clear the record. */
 	void LogRandomParameterUsage(UCascadeConvEmitterContext& EmitterContext);
@@ -271,18 +273,18 @@ public:
 
 	void Cleanup();
 
-	/** Add an empty emitter to the system and return an emitter conversion context. */
-	UCascadeConvEmitterContext* AddEmptyEmitter(FString NewEmitterNameString);
+	/** Add an empty emitter to the system and return an emitter conversion context. CascadeEmitter, when given, is the emitter it converts. */
+	UCascadeConvEmitterContext* AddEmptyEmitter(FString NewEmitterNameString, const UParticleEmitter* CascadeEmitter = nullptr);
 
-	/** Add an emitter based on the specified template asset and return an emitter conversion context. */
-	UCascadeConvEmitterContext* AddTemplateEmitter(FString NewEmitterNameString, FString Template);
+	/** Add an emitter based on the specified template asset and return an emitter conversion context. CascadeEmitter, when given, is the emitter it converts. */
+	UCascadeConvEmitterContext* AddTemplateEmitter(FString NewEmitterNameString, FString Template, const UParticleEmitter* CascadeEmitter = nullptr);
 
 	/**
 	 * Add a Lightweight (stateless) emitter to the system and return it for direct configuration. The emitter comes with
 	 * the default stateless template (fixed module set, mostly disabled), one spawn info, and a default sprite renderer;
 	 * the caller reconfigures those. Returns nullptr if the emitter could not be created.
 	 */
-	UNiagaraStatelessEmitter* AddStatelessEmitter(FString NewEmitterNameString, bool bEnabled);
+	UNiagaraStatelessEmitter* AddStatelessEmitter(FString NewEmitterNameString, bool bEnabled, const UParticleEmitter* CascadeEmitter = nullptr);
 	/** Show a stateless conversion error on its live emitter stack and persist it on the system stack. */
 	void LogStatelessEmitterMessage(const UNiagaraStatelessEmitter* StatelessEmitter, const FString& EmitterName, const FString& Message, ENiagaraMessageSeverity Severity);
 
@@ -301,6 +303,9 @@ public:
 
 	UCascadeConvEmitterContext* FindEmitterConversionContextByName(const FName& EmitterName);
 
+	/** The stateful context converting CascadeEmitter, or nullptr if it converted to a stateless emitter or not at all. */
+	UCascadeConvEmitterContext* FindEmitterConversionContext(const UParticleEmitter* CascadeEmitter);
+
 	/** Per-emitter conversion contexts, keyed by emitter name. Valid until Cleanup(). */
 	const TMap<FName, TObjectPtr<UCascadeConvEmitterContext>>& GetEmitterContexts() const { return EmitterNameToConversionContextMap; }
 
@@ -316,14 +321,17 @@ private:
 	// Each Cascade emitter name to the Niagara name it converted to, so lookups by Cascade name resolve after renames.
 	TMap<FName, FName> CascadeToEmitterName;
 
+	// Each Cascade emitter to the Niagara name it converted to; unique where Cascade names are not.
+	TMap<TObjectKey<UParticleEmitter>, FName> CascadeEmitterToEmitterName;
+
 	// User.* parameters gathered from parameter distributions during conversion, added to the system in Finalize.
 	TMap<FName, FCascadeConvUserParam> CollectedUserParams;
 
 	TArray<FString> RandomParameterUserNames;
 
-	// Cascade emitter name to the events it generates through the Cascade Events data interface.
-	TMap<FName, TArray<FName>> CascadeDeathEventGenerators;
-	TMap<FName, TArray<FName>> CascadeSpawnEventGenerators;
+	// Cascade emitter to the events it generates through the Cascade Events data interface.
+	TMap<TObjectKey<UParticleEmitter>, TArray<FName>> CascadeDeathEventGenerators;
+	TMap<TObjectKey<UParticleEmitter>, TArray<FName>> CascadeSpawnEventGenerators;
 
 	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
 
