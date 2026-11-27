@@ -81,7 +81,7 @@ void FPoseHistoryAnimProperty::GetDisplayName(FText& OutName) const
 
 void FPoseHistoryAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
 {
-	const UObject* VariableOwner = Variable.IsNone() ? nullptr : Variable.GetObject();
+	const UObject* VariableOwner = Variable.IsNone() ? nullptr : Variable.GetObject().Get();
 	OutName = VariableOwner ? FText::FromString(VariableOwner->GetName()) : FText::GetEmpty();
 }
 
