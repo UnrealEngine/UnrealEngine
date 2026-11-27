@@ -17,6 +17,7 @@
 #include "MeshPaintHelpers.h"
 #include "MeshPaintModeHelpers.h"
 #include "MeshTexturePaintingTool.h"
+#include "MeshTextureStrokeTool.h"
 #include "MeshVertexPaintingTool.h"
 #include "ContentBrowserDelegates.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
@@ -156,21 +157,14 @@ TSharedRef<IDetailCustomization> FMeshPaintingSettingsCustomization::MakeInstanc
 	return MakeShareable(new FMeshPaintingSettingsCustomization);
 }
 
-void FMeshPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+/** Adds the paint and erase color rows to a category, with a button on the paint row that swaps the two colors. */
+static void AddPaintAndEraseColorRows(IDetailCategoryBuilder& InOutColorCategory, TSharedRef<IPropertyHandle> InPaintColor, TSharedRef<IPropertyHandle> InEraseColor, FOnClicked InOnSwapClicked)
 {
-	IDetailCategoryBuilder& ColorCategory = DetailLayout.EditCategory(TEXT("ColorPainting"));
-
-	// Customize paint color with a swap button
-	TSharedRef<IPropertyHandle> PaintColor = DetailLayout.GetProperty("PaintColor", UMeshPaintingToolProperties::StaticClass());
-	PaintColor->MarkHiddenByCustomization();
-	TSharedRef<IPropertyHandle> EraseColor = DetailLayout.GetProperty("EraseColor", UMeshPaintingToolProperties::StaticClass());
-	EraseColor->MarkHiddenByCustomization();
-
 	{
 		TSharedPtr<SWidget> NameWidget;
 		TSharedPtr<SWidget> ValueWidget;
 
-		IDetailPropertyRow& PaintColorProp = ColorCategory.AddProperty(PaintColor);
+		IDetailPropertyRow& PaintColorProp = InOutColorCategory.AddProperty(InPaintColor);
 		PaintColorProp.GetDefaultWidgets(NameWidget, ValueWidget, false);
 		FDetailWidgetRow& PaintRow = PaintColorProp.CustomWidget(true);
 		PaintRow.NameContent()
@@ -202,7 +196,7 @@ void FMeshPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 				.ToolTipText(NSLOCTEXT("VertexPaintSettings", "SwapColors", "Swap Paint and Erase Colors"))
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.OnClicked(this, &FMeshPaintingSettingsCustomization::OnSwapColorsClicked, PaintColor, EraseColor)
+				.OnClicked(InOnSwapClicked)
 				.ContentPadding(0)
 				[
 					SNew(SImage).Image(FAppStyle::GetBrush("MeshPaint.Swap"))
@@ -211,7 +205,7 @@ void FMeshPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		];
 	}
 	{
-		IDetailPropertyRow& EraseColorProp = ColorCategory.AddProperty(EraseColor);
+		IDetailPropertyRow& EraseColorProp = InOutColorCategory.AddProperty(InEraseColor);
 
 		TSharedPtr<SWidget> NameWidget;
 		TSharedPtr<SWidget> ValueWidget;
@@ -220,6 +214,19 @@ void FMeshPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		Row.ValueContent().MinDesiredWidth(250 - 16.f);
 		EraseColorProp.GetDefaultWidgets(NameWidget, ValueWidget, Row, false);
 	}
+}
+
+void FMeshPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+{
+	IDetailCategoryBuilder& ColorCategory = DetailLayout.EditCategory(TEXT("ColorPainting"));
+
+	// Customize paint color with a swap button
+	TSharedRef<IPropertyHandle> PaintColor = DetailLayout.GetProperty("PaintColor", UMeshPaintingToolProperties::StaticClass());
+	PaintColor->MarkHiddenByCustomization();
+	TSharedRef<IPropertyHandle> EraseColor = DetailLayout.GetProperty("EraseColor", UMeshPaintingToolProperties::StaticClass());
+	EraseColor->MarkHiddenByCustomization();
+
+	AddPaintAndEraseColorRows(ColorCategory, PaintColor, EraseColor, FOnClicked::CreateSP(this, &FMeshPaintingSettingsCustomization::OnSwapColorsClicked, PaintColor, EraseColor));
 }
 
 FReply FMeshPaintingSettingsCustomization::OnSwapColorsClicked(TSharedRef<IPropertyHandle> PaintColor, TSharedRef<IPropertyHandle> EraseColor)
@@ -472,6 +479,36 @@ void FVertexWeightPaintingSettingsCustomization::OnTextureWeightTypeChanged(TSha
 }
 
 
+/** Adds a row with a checkbox for each color channel a brush writes. */
+static void AddColorChannelsRow(IDetailCategoryBuilder& InOutColorCategory, TConstArrayView<TSharedRef<IPropertyHandle>> InChannels)
+{
+	TSharedPtr<SHorizontalBox> ChannelsWidget;
+
+	InOutColorCategory.AddCustomRow(NSLOCTEXT("VertexPaintSettings", "ChannelLabel", "Channels"))
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(NSLOCTEXT("VertexPaintSettings", "ChannelsLabel", "Channels"))
+		.ToolTipText(NSLOCTEXT("VertexPaintSettings", "ChannelsToolTip", "Colors Channels which should be influenced during Painting."))
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+	]
+	.ValueContent()
+	.MaxDesiredWidth(250.0f)
+	[
+		SAssignNew(ChannelsWidget, SHorizontalBox)
+	];
+
+	for (TSharedRef<IPropertyHandle> Channel : InChannels)
+	{
+		ChannelsWidget->AddSlot()
+		.AutoWidth()
+		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+		[
+			CreateColorChannelWidget(Channel)
+		];
+	}
+}
+
 TSharedRef<IDetailCustomization> FTexturePaintingSettingsCustomization::MakeInstance()
 {
 	return MakeShareable(new FTexturePaintingSettingsCustomization);
@@ -497,33 +534,53 @@ void FTexturePaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilde
 	TSharedRef<IPropertyHandle> AlphaChannel = DetailLayout.GetProperty("bWriteAlpha", UMeshTexturePaintingToolProperties::StaticClass());
 	AlphaChannel->MarkHiddenByCustomization();
 	TArray<TSharedRef<IPropertyHandle>> Channels = { RedChannel, GreenChannel, BlueChannel, AlphaChannel };
-	TSharedPtr<SHorizontalBox> ChannelsWidget;
-
-	ColorCategory.AddCustomRow(NSLOCTEXT("VertexPaintSettings", "ChannelLabel", "Channels"))
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Text(NSLOCTEXT("VertexPaintSettings", "ChannelsLabel", "Channels"))
-		.ToolTipText(NSLOCTEXT("VertexPaintSettings", "ChannelsToolTip", "Colors Channels which should be influenced during Painting."))
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-	]
-	.ValueContent()
-	.MaxDesiredWidth(250.0f)
-	[
-		SAssignNew(ChannelsWidget, SHorizontalBox)
-	];
-
-	for (TSharedRef<IPropertyHandle> Channel : Channels)
-	{
-		ChannelsWidget->AddSlot()
-		.AutoWidth()
-		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-		[
-			CreateColorChannelWidget(Channel)
-		];
-	}
+	AddColorChannelsRow(ColorCategory, Channels);
 }
 
+
+TSharedRef<IDetailCustomization> FTextureStrokePaintingSettingsCustomization::MakeInstance()
+{
+	return MakeShareable(new FTextureStrokePaintingSettingsCustomization);
+}
+
+void FTextureStrokePaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+{
+	IDetailCategoryBuilder& ColorCategory = DetailLayout.EditCategory(TEXT("ColorPainting"));
+	ColorCategory.SetSortOrder(1);
+	IDetailCategoryBuilder& BrushCategory = DetailLayout.EditCategory(TEXT("Brush"));
+	BrushCategory.SetSortOrder(2);
+	IDetailCategoryBuilder& TextureCategory = DetailLayout.EditCategory(TEXT("TexturePainting"));
+	TextureCategory.SetSortOrder(4);
+
+	TSharedRef<IPropertyHandle> PaintColor = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, PaintColor));
+	PaintColor->MarkHiddenByCustomization();
+	TSharedRef<IPropertyHandle> EraseColor = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, EraseColor));
+	EraseColor->MarkHiddenByCustomization();
+	AddPaintAndEraseColorRows(ColorCategory, PaintColor, EraseColor, FOnClicked::CreateSP(this, &FTextureStrokePaintingSettingsCustomization::OnSwapColorsClicked, PaintColor, EraseColor));
+
+	TArray<TSharedRef<IPropertyHandle>> Channels;
+	for (const FName ChannelName : { GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bWriteRed), GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bWriteGreen), GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bWriteBlue), GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bWriteAlpha) })
+	{
+		TSharedRef<IPropertyHandle> Channel = DetailLayout.GetProperty(ChannelName);
+		Channel->MarkHiddenByCustomization();
+		Channels.Add(Channel);
+	}
+	AddColorChannelsRow(ColorCategory, Channels);
+}
+
+FReply FTextureStrokePaintingSettingsCustomization::OnSwapColorsClicked(TSharedRef<IPropertyHandle> InPaintColor, TSharedRef<IPropertyHandle> InEraseColor)
+{
+	// Through the property handles, so the swap is undoable and the details panel shows it at once.
+	FString PaintValue;
+	FString EraseValue;
+	if (InPaintColor->GetValueAsFormattedString(PaintValue) == FPropertyAccess::Success && InEraseColor->GetValueAsFormattedString(EraseValue) == FPropertyAccess::Success)
+	{
+		const FScopedTransaction Transaction(NSLOCTEXT("MeshPaintSettings", "SwapColorsTransation", "Swap paint and erase colors"));
+		InPaintColor->SetValueFromFormattedString(EraseValue);
+		InEraseColor->SetValueFromFormattedString(PaintValue);
+	}
+	return FReply::Handled();
+}
 
 TSharedRef<IDetailCustomization> FTextureColorPaintingSettingsCustomization::MakeInstance()
 {

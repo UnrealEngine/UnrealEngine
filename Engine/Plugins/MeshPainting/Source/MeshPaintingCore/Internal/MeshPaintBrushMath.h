@@ -123,10 +123,58 @@ namespace UE::MeshPaintingCore
 		return FMath::Clamp(NewValue, 0.0f, 1.0f);
 	}
 
-	/** Interpolates a channel toward the target by the paint amount. This is the texture blend. */
+	/** Interpolates a channel toward the target by an amount. Textures blend this way, see ComposeStrokeResult. */
 	inline float BlendLerp(const float InValue, const float InTarget, const float InAmount)
 	{
 		return InValue + (InTarget - InValue) * InAmount;
+	}
+
+	/** Paint of one stroke at one texel, before it is merged into the texture. */
+	struct FStrokeLayerTexel
+	{
+		/** Color of the stroke at the texel. */
+		FLinearColor Color = FLinearColor::Transparent;
+		/** Highest coverage of the dabs that reached the texel, from 0 to the brush opacity. */
+		float Mask = 0.0f;
+	};
+
+	/**
+	 * Adds a dab to the stroke layer of a texel. The mask only rises to the coverage of the dab, so the dabs of a stroke
+	 * never add up beyond the brush opacity, and the layer color moves toward the dab color by the share of the rise.
+	 * @param InCoverage	ComputeBrushFalloff of the dab at the texel: its falloff shape times the brush opacity.
+	 */
+	inline void AccumulateStrokeLayer(FLinearColor const& InDabColor, const float InCoverage, FStrokeLayerTexel& InOutLayer)
+	{
+		const float Rise = FMath::Max(InCoverage - InOutLayer.Mask, 0.0f);
+		const float NewMask = InOutLayer.Mask + Rise;
+		if (NewMask > 0.0f)
+		{
+			InOutLayer.Color = FMath::Lerp(InOutLayer.Color, InDabColor, Rise / NewMask);
+		}
+		InOutLayer.Mask = NewMask;
+	}
+
+	/** Returns a texel after the stroke: its value at the start of the stroke moved toward the layer color by the mask, on the channels the brush writes. */
+	inline FLinearColor ComposeStrokeResult(FMeshPaintBrush const& InBrush, FLinearColor const& InStart, FStrokeLayerTexel const& InLayer)
+	{
+		FLinearColor Result = InStart;
+		if (InBrush.bWriteRed)
+		{
+			Result.R = BlendLerp(InStart.R, InLayer.Color.R, InLayer.Mask);
+		}
+		if (InBrush.bWriteGreen)
+		{
+			Result.G = BlendLerp(InStart.G, InLayer.Color.G, InLayer.Mask);
+		}
+		if (InBrush.bWriteBlue)
+		{
+			Result.B = BlendLerp(InStart.B, InLayer.Color.B, InLayer.Mask);
+		}
+		if (InBrush.bWriteAlpha)
+		{
+			Result.A = BlendLerp(InStart.A, InLayer.Color.A, InLayer.Mask);
+		}
+		return Result;
 	}
 
 	/** Applies BlendStepToward to the channels the brush writes. */
@@ -147,27 +195,6 @@ namespace UE::MeshPaintingCore
 		if (InBrush.bWriteAlpha)
 		{
 			InOutColor.A = BlendStepToward(InOutColor.A, InBrushColor.A, InAmount);
-		}
-	}
-
-	/** Applies BlendLerp to the channels the brush writes. */
-	inline void BlendTextureColor(FMeshPaintBrush const& InBrush, FLinearColor const& InBrushColor, const float InAmount, FLinearColor& InOutColor)
-	{
-		if (InBrush.bWriteRed)
-		{
-			InOutColor.R = BlendLerp(InOutColor.R, InBrushColor.R, InAmount);
-		}
-		if (InBrush.bWriteGreen)
-		{
-			InOutColor.G = BlendLerp(InOutColor.G, InBrushColor.G, InAmount);
-		}
-		if (InBrush.bWriteBlue)
-		{
-			InOutColor.B = BlendLerp(InOutColor.B, InBrushColor.B, InAmount);
-		}
-		if (InBrush.bWriteAlpha)
-		{
-			InOutColor.A = BlendLerp(InOutColor.A, InBrushColor.A, InAmount);
 		}
 	}
 }

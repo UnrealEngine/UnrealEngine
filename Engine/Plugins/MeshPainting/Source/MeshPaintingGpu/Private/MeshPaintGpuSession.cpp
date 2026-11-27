@@ -158,6 +158,18 @@ namespace UE::MeshPaintingGpu
 		return WorkingTexture;
 	}
 
+	FGpuWorkingTexture* FMeshPaintGpuSession::FindWorkingTexture(UTexture const* InTexture) const
+	{
+		for (TUniquePtr<FGpuWorkingTexture> const& WorkingTexture : WorkingTextures)
+		{
+			if (WorkingTexture->Texture.Get() == InTexture)
+			{
+				return WorkingTexture.Get();
+			}
+		}
+		return nullptr;
+	}
+
 	void FMeshPaintGpuSession::ReleaseWorkingTexture(FGpuWorkingTexture* InWorkingTexture)
 	{
 		check(IsInGameThread());
@@ -303,10 +315,10 @@ namespace UE::MeshPaintingGpu
 		MeshBuildHandles.Reset();
 		Atlases.Reset();
 
-		// A stroke that is still running keeps its working textures.
+		// A stroke that is still running keeps its working textures, and so does a preview.
 		WorkingTextures.RemoveAll([](TUniquePtr<FGpuWorkingTexture> const& InWorkingTexture)
 		{
-			return InWorkingTexture->UseCount == 0;
+			return InWorkingTexture->UseCount == 0 && InWorkingTexture->HoldCount == 0;
 		});
 	}
 
@@ -336,7 +348,7 @@ namespace UE::MeshPaintingGpu
 			uint64 OldestUse = MAX_uint64;
 			for (int32 Index = 0; Index < WorkingTextures.Num(); ++Index)
 			{
-				if (WorkingTextures[Index]->UseCount == 0 && WorkingTextures[Index]->LastUse < OldestUse)
+				if (WorkingTextures[Index]->UseCount == 0 && WorkingTextures[Index]->HoldCount == 0 && WorkingTextures[Index]->LastUse < OldestUse)
 				{
 					OldestUse = WorkingTextures[Index]->LastUse;
 					OldestWorkingTexture = Index;

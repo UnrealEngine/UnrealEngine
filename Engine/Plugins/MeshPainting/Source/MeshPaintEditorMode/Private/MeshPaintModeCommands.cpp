@@ -40,6 +40,16 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 	UI_COMMAND(PaintVertexColor, "Paint", "Paint the mesh vertex colors", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(PaintVertexWeight, "Paint", "Paint the mesh vertex weights", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(PaintTextureColor, "Paint", "Paint the mesh texture colors", EUserInterfaceActionType::ToggleButton, FInputChord());
+	// Made by hand and not with UI_COMMAND, which would look for an icon named after the command. This one shares the Texture Color icon.
+	FUICommandInfo::MakeCommandInfo(
+		AsShared(),
+		PaintTextureColorV2,
+		TEXT("PaintTextureColorV2"),
+		LOCTEXT("PaintTextureColorV2", "Paint"),
+		LOCTEXT("PaintTextureColorV2_ToolTip", "Paint the mesh texture colors with strokes that show while they are painted"),
+		FSlateIcon(GetStyleSetName(), "MeshPaint.PaintTextureColor"),
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 	UI_COMMAND(PaintTextureAsset, "Paint", "Paint texture assets used by the mesh material", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(SwapColor, "Swap", "Switches the foreground and background colors used for painting", EUserInterfaceActionType::Button, FInputChord(EKeys::X));
 	UI_COMMAND(FillVertex, "Fill", "Fills the selected meshes with the paint color", EUserInterfaceActionType::Button, FInputChord());
@@ -84,6 +94,12 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 		PaintTextureColor, SwapColor, FillTexture, SaveTexture, ExportTexture, Add, RemoveTexture, Copy, Paste, GetVertexColors, FixTexture
 	};
 	Commands.Add(UMeshPaintMode::MeshPaintMode_TextureColor, TextureColorCommands);
+
+	// No fill yet: the stroke tool has no bucket fill.
+	TArray<TSharedPtr<FUICommandInfo>> TextureColorV2Commands = {
+		PaintTextureColorV2, SwapColor, SaveTexture, ExportTexture, Add, RemoveTexture, Copy, Paste, GetVertexColors, FixTexture
+	};
+	Commands.Add(UMeshPaintMode::MeshPaintMode_TextureColorV2, TextureColorV2Commands);
 
 	TArray<TSharedPtr<FUICommandInfo>> TextureAssetCommands = {
 		PaintTextureAsset, SwapColor, FillTexture, SaveTexture

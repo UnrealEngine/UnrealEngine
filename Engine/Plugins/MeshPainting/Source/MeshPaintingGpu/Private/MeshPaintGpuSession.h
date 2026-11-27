@@ -46,6 +46,8 @@ namespace UE::MeshPaintingGpu
 		bool bStale = false;
 		/** Number of strokes using it. It is never evicted while this is above zero. */
 		int32 UseCount = 0;
+		/** Number of previews showing it. It is never evicted while this is above zero either. */
+		int32 HoldCount = 0;
 		uint64 LastUse = 0;
 	};
 
@@ -66,6 +68,9 @@ namespace UE::MeshPaintingGpu
 		 */
 		FGpuWorkingTexture* AcquireWorkingTexture(UTexture* InTexture);
 		void ReleaseWorkingTexture(FGpuWorkingTexture* InWorkingTexture);
+
+		/** The working texture of a texture as it is, without refreshing or acquiring it. Null if there is none. */
+		FGpuWorkingTexture* FindWorkingTexture(UTexture const* InTexture) const;
 
 		/** Uploads linear texels, row by row, into a rect of the working texture. */
 		void UploadRect(FGpuWorkingTexture& InOutWorkingTexture, FIntRect const& InRect, TConstArrayView<FLinearColor> InTexels);

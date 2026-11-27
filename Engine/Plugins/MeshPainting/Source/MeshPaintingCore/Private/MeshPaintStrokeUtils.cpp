@@ -48,6 +48,11 @@ namespace UE::MeshPaintingCore::Private
 		return Adapter;
 	}
 
+	void FAdapterCache::Reset()
+	{
+		Adapters.Reset();
+	}
+
 	bool IsMirrored(FMatrix const& InComponentToWorld)
 	{
 		return InComponentToWorld.Determinant() < 0.0;

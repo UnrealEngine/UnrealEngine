@@ -81,6 +81,19 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 };
 
+/** Details of the stroke based texture color paint tool: the same color and channel rows as the other paint tools. */
+class FTextureStrokePaintingSettingsCustomization : public IDetailCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> MakeInstance();
+
+	/** IDetailCustomization interface */
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+
+protected:
+	FReply OnSwapColorsClicked(TSharedRef<IPropertyHandle> InPaintColor, TSharedRef<IPropertyHandle> InEraseColor);
+};
+
 class FTextureAssetPaintingSettingsCustomization : public FTexturePaintingSettingsCustomization
 {
 public:

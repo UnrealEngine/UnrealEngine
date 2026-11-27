@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Brush falloff and blend math of the mesh paint core.
-// This mirrors ComputeBrushFalloff and BlendLerp in MeshPaintBrushMath.h statement for statement. Change both together,
-// the Editor.MeshPainting.Gpu.BrushFalloffParity test compares them.
+// This mirrors ComputeBrushFalloff, BlendLerp, AccumulateStrokeLayer and ComposeStrokeResult in MeshPaintBrushMath.h
+// statement for statement. Change both together,
+// the Editor.MeshPainting.Gpu.BrushFalloffParity test compares the falloff, and the TextureBackend.Parity and Opacity tests the rest.
 
 #pragma once
 
@@ -42,8 +43,32 @@ float MeshPaintComputeBrushFalloff(FMeshPaintBrushFalloff Falloff, float RadialD
 	return max(Amount, 0.0f) * Falloff.Strength;
 }
 
-// Interpolates a channel toward the target by the paint amount.
+// Adds a dab to the stroke layer of a texel. Mirrors AccumulateStrokeLayer.
+// Coverage is MeshPaintComputeBrushFalloff of the dab at the texel.
+void MeshPaintAccumulateStrokeLayer(float4 DabColor, float Coverage, inout float4 LayerColor, inout float Mask)
+{
+	const float Rise = max(Coverage - Mask, 0.0f);
+	const float NewMask = Mask + Rise;
+	if (NewMask > 0.0f)
+	{
+		LayerColor = lerp(LayerColor, DabColor, Rise / NewMask);
+	}
+	Mask = NewMask;
+}
+
+// Interpolates a channel toward the target by an amount.
 float MeshPaintBlendLerp(float Value, float Target, float Amount)
 {
 	return Value + (Target - Value) * Amount;
+}
+
+// Returns a texel after the stroke. Mirrors ComposeStrokeResult. WriteMask is 1 for the channels the brush writes.
+float4 MeshPaintComposeStrokeResult(float4 Start, float4 LayerColor, float Mask, float4 WriteMask)
+{
+	const float4 Blended = float4(
+		MeshPaintBlendLerp(Start.r, LayerColor.r, Mask),
+		MeshPaintBlendLerp(Start.g, LayerColor.g, Mask),
+		MeshPaintBlendLerp(Start.b, LayerColor.b, Mask),
+		MeshPaintBlendLerp(Start.a, LayerColor.a, Mask));
+	return lerp(Start, Blended, WriteMask);
 }

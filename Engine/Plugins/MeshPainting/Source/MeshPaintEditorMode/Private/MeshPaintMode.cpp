@@ -24,7 +24,9 @@
 #include "MeshPaintAdapterFactory.h"
 #include "MeshPaintHelpers.h"
 #include "MeshPaintModeHelpers.h"
+#include "MeshPaintTargetBackend.h"
 #include "MeshTexturePaintingTool.h"
+#include "MeshTextureStrokeTool.h"
 #include "MeshVertexPaintingTool.h"
 #include "Modules/ModuleManager.h"
 #include "LevelEditor.h"
@@ -43,13 +45,33 @@
 FName UMeshPaintMode::MeshPaintMode_VertexColor = FName(TEXT("VertexColor"));
 FName UMeshPaintMode::MeshPaintMode_VertexWeights = FName(TEXT("VertexWeights"));
 FName UMeshPaintMode::MeshPaintMode_TextureColor = FName(TEXT("TextureColor"));
+FName UMeshPaintMode::MeshPaintMode_TextureColorV2 = FName(TEXT("TextureColorV2"));
 FName UMeshPaintMode::MeshPaintMode_TextureAsset = FName(TEXT("Texture"));
 
 FString UMeshPaintMode::VertexColorPaintToolName = TEXT("VertexColorBrushTool");
 FString UMeshPaintMode::VertexWeightPaintToolName = TEXT("VertexWeightBrushTool");
 FString UMeshPaintMode::TextureColorPaintToolName = TEXT("TextureColorBrushTool");
+FString UMeshPaintMode::TextureColorV2PaintToolName = TEXT("TextureColorStrokeTool");
 FString UMeshPaintMode::TextureAssetPaintToolName = TEXT("TextureBrushTool");
 
+/** Both texture color palettes work on the mesh paint textures of the components, so the texture actions treat them alike. */
+static bool IsTextureColorPalette(const FName InPaletteName)
+{
+	return InPaletteName == UMeshPaintMode::MeshPaintMode_TextureColor || InPaletteName == UMeshPaintMode::MeshPaintMode_TextureColorV2;
+}
+
+/** Asks a texture paint tool, of either generation, which textures it changed. */
+static void GetModifiedTexturesToSave(UInteractiveTool const* InTool, TArray<UObject*>& OutTexturesToSave)
+{
+	if (UMeshTexturePaintingTool const* TexturePaintingTool = Cast<UMeshTexturePaintingTool>(InTool))
+	{
+		TexturePaintingTool->GetModifiedTexturesToSave(OutTexturesToSave);
+	}
+	else if (UMeshTextureStrokeTool const* TextureStrokeTool = Cast<UMeshTextureStrokeTool>(InTool))
+	{
+		TextureStrokeTool->GetModifiedTexturesToSave(OutTexturesToSave);
+	}
+}
 
 UMeshPaintMode* UMeshPaintMode::GetMeshPaintMode()
 {
@@ -61,6 +83,7 @@ FName UMeshPaintMode::GetValidPaletteName(const FName InName)
 	if (InName == UMeshPaintMode::MeshPaintMode_VertexColor ||
 		InName == UMeshPaintMode::MeshPaintMode_VertexWeights ||
 		InName == UMeshPaintMode::MeshPaintMode_TextureColor ||
+		InName == UMeshPaintMode::MeshPaintMode_TextureColorV2 ||
 		InName == UMeshPaintMode::MeshPaintMode_TextureAsset)
 	{
 		return InName;
@@ -156,6 +179,9 @@ void UMeshPaintMode::Enter()
 
 	UMeshTextureColorPaintingToolBuilder* MeshTextureColorPaintingToolBuilder = NewObject<UMeshTextureColorPaintingToolBuilder>(this);
 	RegisterTool(ToolManagerCommands.PaintTextureColor, TextureColorPaintToolName, MeshTextureColorPaintingToolBuilder);
+
+	UMeshTextureStrokeToolBuilder* MeshTextureStrokeToolBuilder = NewObject<UMeshTextureStrokeToolBuilder>(this);
+	RegisterTool(ToolManagerCommands.PaintTextureColorV2, TextureColorV2PaintToolName, MeshTextureStrokeToolBuilder);
 
 	UMeshTextureAssetPaintingToolBuilder* TextureAssetPaintingToolBuilder = NewObject<UMeshTextureAssetPaintingToolBuilder>(this);
 	RegisterTool(ToolManagerCommands.PaintTextureAsset, TextureAssetPaintToolName, TextureAssetPaintingToolBuilder);
@@ -260,6 +286,10 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	{
 		TargetTab = MeshPaintMode_TextureColor;
 	}
+	else if (ActiveToolName == TextureColorV2PaintToolName)
+	{
+		TargetTab = MeshPaintMode_TextureColorV2;
+	}
 	else if (ActiveToolName == TextureAssetPaintToolName)
 	{
 		TargetTab = MeshPaintMode_TextureAsset;
@@ -275,7 +305,7 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	{
 		CurrentActiveMode = EMeshPaintActiveMode::VertexWeights;
 	}
-	else if (TargetTab == MeshPaintMode_TextureColor)
+	else if (IsTextureColorPalette(TargetTab))
 	{
 		CurrentActiveMode = EMeshPaintActiveMode::TextureColor;
 	}
@@ -527,6 +557,11 @@ void UMeshPaintMode::EndPaintToolIfNoLongerValid()
 		else if (Tool->IsA<UMeshTextureColorPaintingTool>())
 		{
 			bInvalidTool = !MeshPaintingSubsystem->GetSelectionSupportsTextureColorPaint();
+		}
+		else if (Tool->IsA<UMeshTextureStrokeTool>())
+		{
+			// Same conditions as the builder of the tool.
+			bInvalidTool = !MeshPaintingSubsystem->GetSelectionSupportsTextureColorPaint() || !UE::MeshPaintingCore::IsRegisteredBackendAvailable(EMeshPaintStrokeTarget::MeshPaintTexture);
 		}
 		else if (Tool->IsA<UMeshTextureAssetPaintingTool>())
 		{
@@ -1092,6 +1127,10 @@ FString UMeshPaintMode::GetPaintToolNameForPalette(const FName InPaletteName)
 	{
 		return TextureColorPaintToolName;
 	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_TextureColorV2)
+	{
+		return TextureColorV2PaintToolName;
+	}
 	if (InPaletteName == UMeshPaintMode::MeshPaintMode_TextureAsset)
 	{
 		return TextureAssetPaintToolName;
@@ -1162,11 +1201,18 @@ void UMeshPaintMode::OnResetViewMode()
 bool UMeshPaintMode::IsInPaintTool() const
 {
 	FString ActiveTool = GetToolManager()->GetActiveToolName(EToolSide::Mouse);
-	return ActiveTool == VertexColorPaintToolName || ActiveTool == VertexWeightPaintToolName || ActiveTool == TextureColorPaintToolName || ActiveTool == TextureAssetPaintToolName;
+	return ActiveTool == VertexColorPaintToolName || ActiveTool == VertexWeightPaintToolName || ActiveTool == TextureColorPaintToolName || ActiveTool == TextureColorV2PaintToolName || ActiveTool == TextureAssetPaintToolName;
 }
 
 void UMeshPaintMode::SwapColors()
 {
+	// The properties of the stroke tool are not UMeshPaintingToolProperties, which is what the subsystem swaps.
+	if (UMeshTextureStrokeTool* TextureStrokeTool = Cast<UMeshTextureStrokeTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	{
+		TextureStrokeTool->SwapColors();
+		return;
+	}
+
 	GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SwapColors();
 }
 
@@ -1188,10 +1234,7 @@ bool UMeshPaintMode::CanFillTexture() const
 void UMeshPaintMode::SaveTexturePackages()
 {
 	TArray<UObject*> TexturesToSave;
-	if (UMeshTexturePaintingTool* TexturePaintingTool = Cast<UMeshTexturePaintingTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
-	{
-		TexturePaintingTool->GetModifiedTexturesToSave(TexturesToSave);
-	}
+	GetModifiedTexturesToSave(GetToolManager()->GetActiveTool(EToolSide::Left), TexturesToSave);
 	if (TexturesToSave.Num())
 	{
 		UPackageTools::SavePackagesForObjects(TexturesToSave);
@@ -1201,10 +1244,7 @@ void UMeshPaintMode::SaveTexturePackages()
 bool UMeshPaintMode::CanSaveTexturePackages() const
 {
 	TArray<UObject*> TexturesToSave;
-	if (UMeshTexturePaintingTool* TexturePaintingTool = Cast<UMeshTexturePaintingTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
-	{
-		TexturePaintingTool->GetModifiedTexturesToSave(TexturesToSave);
-	}
+	GetModifiedTexturesToSave(GetToolManager()->GetActiveTool(EToolSide::Left), TexturesToSave);
 	return TexturesToSave.Num() > 0;
 }
 
@@ -1308,7 +1348,7 @@ void UMeshPaintMode::Copy()
 	{
 		CopyInstanceVertexColors();
 	}
-	else if (PaletteName == UMeshPaintMode::MeshPaintMode_TextureColor)
+	else if (IsTextureColorPalette(PaletteName))
 	{
 		CopyMeshPaintTexture();
 	}
@@ -1321,7 +1361,7 @@ bool UMeshPaintMode::CanCopy() const
 	{
 		return CanCopyInstanceVertexColors();
 	}
-	else if (PaletteName == UMeshPaintMode::MeshPaintMode_TextureColor)
+	else if (IsTextureColorPalette(PaletteName))
 	{
 		return CanCopyMeshPaintTexture();
 	}
@@ -1369,7 +1409,7 @@ void UMeshPaintMode::Paste()
 	{
 		PasteInstanceVertexColors();
 	}
-	else if (PaletteName == UMeshPaintMode::MeshPaintMode_TextureColor)
+	else if (IsTextureColorPalette(PaletteName))
 	{
 		PasteMeshPaintTexture();
 	}
@@ -1382,7 +1422,7 @@ bool UMeshPaintMode::CanPaste() const
 	{
 		return CanPasteInstanceVertexColors();
 	}
-	else if (PaletteName == UMeshPaintMode::MeshPaintMode_TextureColor)
+	else if (IsTextureColorPalette(PaletteName))
 	{
 		return CanPasteMeshPaintTexture();
 	}
@@ -1514,7 +1554,7 @@ bool UMeshPaintMode::GetSelectionWarning(FText& OutMessage) const
 			}
 		}
 	}
-	if (PaletteName == MeshPaintMode_TextureColor)
+	if (IsTextureColorPalette(PaletteName))
 	{
 		if (CanAddMeshPaintTextures())
 		{

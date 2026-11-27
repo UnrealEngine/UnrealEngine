@@ -31,8 +31,14 @@ struct FMeshPaintTargetData
 
 Texture2D<float4> AtlasPositionTexture;
 Texture2D<float4> AtlasNormalTexture;
-Texture2D<float4> SourceTexture;
-RWTexture2D<float4> OutTexture;
+// The texture as it was when the stroke began.
+Texture2D<float4> StartTexture;
+// The paint of the stroke so far: its color and its mask.
+Texture2D<float4> LayerColorTexture;
+Texture2D<float> LayerMaskTexture;
+RWTexture2D<float4> OutResult;
+RWTexture2D<float4> OutLayerColor;
+RWTexture2D<float> OutLayerMask;
 
 StructuredBuffer<uint> TileBuffer;
 StructuredBuffer<FMeshPaintDabData> DabBuffer;
@@ -97,7 +103,9 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	float4 Color = SourceTexture.Load(int3(Texel, 0));
+	const float4 Start = StartTexture.Load(int3(Texel, 0));
+	float4 LayerColor = LayerColorTexture.Load(int3(Texel, 0));
+	float Mask = LayerMaskTexture.Load(int3(Texel, 0));
 
 	const float4 AtlasPosition = AtlasPositionTexture.Load(int3(Texel, 0));
 	if (AtlasPosition.a > 0.0f)
@@ -109,7 +117,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		Falloff.InnerDepth = FalloffParams.w;
 		Falloff.Strength = FalloffStrength;
 
-		// A position source with several candidate positions per texel would take the largest amount over them here.
+		// A position source with several candidate positions per texel would take the largest coverage over them too.
 		const float3 LocalPosition = AtlasBoundsMin + AtlasPosition.rgb * AtlasBoundsExtent;
 		const float3 LocalNormal = DecodeAtlasNormal(AtlasNormalTexture.Load(int3(Texel, 0)).rg);
 
@@ -117,24 +125,18 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			const FMeshPaintDabData Dab = DabBuffer[DabIndex];
 
-			// Targets that share the texture apply a dab to a texel once, through the first target the dab reaches.
-			float Amount = 0.0f;
-			for (uint TargetIndex = 0; TargetIndex < NumTargets && Amount <= 0.0f; ++TargetIndex)
+			// A texel that several targets share takes the dab once, with the largest coverage any of them gives it.
+			float Coverage = 0.0f;
+			for (uint TargetIndex = 0; TargetIndex < NumTargets; ++TargetIndex)
 			{
-				Amount = ComputeDabAmount(Falloff, Dab, TargetBuffer[TargetIndex], LocalPosition, LocalNormal);
+				Coverage = max(Coverage, ComputeDabAmount(Falloff, Dab, TargetBuffer[TargetIndex], LocalPosition, LocalNormal));
 			}
 
-			if (Amount > 0.0f)
-			{
-				const float4 Blended = float4(
-					MeshPaintBlendLerp(Color.r, Dab.Color.r, Amount),
-					MeshPaintBlendLerp(Color.g, Dab.Color.g, Amount),
-					MeshPaintBlendLerp(Color.b, Dab.Color.b, Amount),
-					MeshPaintBlendLerp(Color.a, Dab.Color.a, Amount));
-				Color = lerp(Color, Blended, WriteMask);
-			}
+			MeshPaintAccumulateStrokeLayer(Dab.Color, Coverage, LayerColor, Mask);
 		}
 	}
 
-	OutTexture[Texel] = Color;
+	OutResult[Texel] = MeshPaintComposeStrokeResult(Start, LayerColor, Mask, WriteMask);
+	OutLayerColor[Texel] = LayerColor;
+	OutLayerMask[Texel] = Mask;
 }

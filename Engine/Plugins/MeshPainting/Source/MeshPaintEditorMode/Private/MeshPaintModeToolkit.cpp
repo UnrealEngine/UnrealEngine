@@ -34,6 +34,7 @@ void FMeshPaintModeToolkit::GetToolPaletteNames(TArray<FName>& PaletteNames) con
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexColor);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexWeights);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColor);
+	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColorV2);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAsset);
 }
 
@@ -51,6 +52,10 @@ FText FMeshPaintModeToolkit::GetToolPaletteDisplayName(FName Palette) const
 	if (Palette == UMeshPaintMode::MeshPaintMode_TextureColor)
 	{
 		return LOCTEXT("MeshPaintMode_TextureColor", "Texture\nColor");
+	}
+	if (Palette == UMeshPaintMode::MeshPaintMode_TextureColorV2)
+	{
+		return LOCTEXT("MeshPaintMode_TextureColorV2", "Texture\nColor V2");
 	}
 	if (Palette == UMeshPaintMode::MeshPaintMode_TextureAsset)
 	{

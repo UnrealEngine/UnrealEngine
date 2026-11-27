@@ -37,7 +37,7 @@ struct FMeshPaintBrush
 	UPROPERTY(meta = (PythonReadWrite))
 	float Radius = 64.0f;
 
-	/** Amount of paint applied by one dab, from 0 to 1. */
+	/** Opacity of the stroke, from 0 to 1. */
 	UPROPERTY(meta = (PythonReadWrite))
 	float Strength = 0.5f;
 
@@ -49,9 +49,9 @@ struct FMeshPaintBrush
 	UPROPERTY(meta = (PythonReadWrite))
 	FLinearColor PaintColor = FLinearColor::White;
 
-	/** Color painted by erasing dabs. */
+	/** Color painted by erasing dabs. Transparent black by default, as in the paint tools. */
 	UPROPERTY(meta = (PythonReadWrite))
-	FLinearColor EraseColor = FLinearColor::Black;
+	FLinearColor EraseColor = FLinearColor::Transparent;
 
 	UPROPERTY(meta = (PythonReadWrite))
 	bool bWriteRed = true;
@@ -141,6 +141,7 @@ struct FMeshPaintSample
 
 namespace UE::MeshPaintingCore
 {
+	class FMeshPaintSession;
 	struct FStrokeState;
 }
 
@@ -153,7 +154,8 @@ namespace UE::MeshPaintingCore
 class FMeshPaintStroke
 {
 public:
-	UE_API FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription);
+	/** @param InSession	Optional session of an interactive caller. It gives the stroke a preview and must outlive the stroke. */
+	UE_API FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription, UE::MeshPaintingCore::FMeshPaintSession* InSession = nullptr);
 	UE_API ~FMeshPaintStroke();
 
 	FMeshPaintStroke(FMeshPaintStroke const&) = delete;
@@ -200,6 +202,9 @@ namespace UE::MeshPaintingCore
 {
 	/** Traces each ray (InRayStarts[i] to InRayEnds[i]) against the paint geometry of the components. Returns one hit per ray. */
 	UE_API TArray<FMeshPaintTraceHit> TraceComponents(TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds);
+
+	/** Same, with the paint adapters of a session, so that repeated traces don't rebuild them. */
+	UE_API TArray<FMeshPaintTraceHit> TraceComponents(FMeshPaintSession& InOutSession, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds);
 
 	/** Reads the painted value at the surface point closest to each location, searching up to InMaxDistance. Returns one sample per location. */
 	UE_API TArray<FMeshPaintSample> SampleComponents(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, TConstArrayView<FVector> InLocations, const float InMaxDistance, const int32 InLODIndex = 0);

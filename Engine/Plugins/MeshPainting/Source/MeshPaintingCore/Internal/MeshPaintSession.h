@@ -1,0 +1,80 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "CoreTypes.h"
+#include "MeshPaintStrokeUtils.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+#define UE_API MESHPAINTINGCORE_API
+
+class UMeshComponent;
+
+namespace UE::MeshPaintingCore
+{
+	/** State that a paint backend keeps for the life of a session, for example what it needs to show a preview. */
+	class IMeshPaintSessionState
+	{
+	public:
+		virtual ~IMeshPaintSessionState() = default;
+
+		/** Called once per frame by the owner of the session. */
+		virtual void Tick()
+		{
+		}
+
+		/** The paint geometry of the session's components may have changed. */
+		virtual void OnGeometryInvalidated()
+		{
+		}
+	};
+
+	/**
+	 * Paint state that outlives a stroke, for one interactive caller such as a paint tool.
+	 * A stroke created with a session reuses the session's paint adapters and can show a preview while it paints.
+	 * Strokes without a session, such as scripted ones, are self contained.
+	 * The session must outlive the strokes created with it. Game thread only.
+	 */
+	class FMeshPaintSession
+	{
+	public:
+		UE_API FMeshPaintSession();
+		UE_API ~FMeshPaintSession();
+
+		FMeshPaintSession(FMeshPaintSession const&) = delete;
+		FMeshPaintSession& operator=(FMeshPaintSession const&) = delete;
+
+		/** Sets the components the caller may paint. Backends use the list to know where a painted texture is visible. */
+		UE_API void SetComponents(TConstArrayView<UMeshComponent*> InComponents);
+
+		/** The components that are still alive. */
+		UE_API TArray<UMeshComponent*> GetComponents() const;
+
+		/** Call once per frame. */
+		UE_API void Tick();
+
+		/** Call when paint geometry may have changed: a mesh was rebuilt, components were replaced, the geometry source was switched. */
+		UE_API void InvalidateGeometry();
+
+		/** Paint adapters shared by the strokes and queries of the session. Building one copies the mesh and builds a BVH. */
+		UE_API Private::FAdapterCache& GetAdapterCache();
+
+		UE_API IMeshPaintSessionState* FindState(const FName InKey) const;
+
+		/** Adds the state of a backend. The session owns it and destroys it when the session ends. */
+		UE_API IMeshPaintSessionState& AddState(const FName InKey, TUniquePtr<IMeshPaintSessionState> InState);
+
+	private:
+		TArray<TWeakObjectPtr<UMeshComponent>> Components;
+		Private::FAdapterCache AdapterCache;
+		TMap<FName, TUniquePtr<IMeshPaintSessionState>> States;
+	};
+}
+
+#undef UE_API

@@ -7,9 +7,15 @@
 #include "Engine/Texture2D.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintBrushMath.h"
+#include "MeshPaintSession.h"
 
 namespace UE::MeshPaintingCore::Private
 {
+	FTextureCpuBackend::FTextureCpuBackend(FMeshPaintSession* InSession)
+		: AdapterCache((InSession != nullptr) ? InSession->GetAdapterCache() : OwnAdapterCache)
+	{
+	}
+
 	bool FTextureCpuBackend::BeginTarget(FMeshPaintTargetKey const& InKey)
 	{
 		UMeshComponent* Component = InKey.Component.Get();
@@ -66,15 +72,16 @@ namespace UE::MeshPaintingCore::Private
 	}
 
 	/**
-	 * Paints the texels of a triangle. With a zero gutter, only texel centers inside the triangle are painted.
-	 * With a gutter, texel centers within that many texels of the triangle that no other triangle covered are painted,
-	 * so bilinear filtering and mips don't pull unpainted texels in along UV seams.
+	 * Gathers the coverage of a dab on the texels of a triangle. With a zero gutter, only texel centers inside the triangle
+	 * count. With a gutter, it is the texel centers outside the triangle but within that many texels of it, so bilinear
+	 * filtering and mips don't pull unpainted texels in along UV seams.
+	 * A texel reached through several triangles or targets keeps the largest coverage.
 	 */
-	bool FTextureCpuBackend::RasterizeTriangle(FRasterTriangle const& InTriangle, const double InGutter, FBrushFrame const& InFrame, FMeshPaintBrush const& InBrush, FWorkingTexture& InOutTexture) const
+	bool FTextureCpuBackend::RasterizeTriangle(FRasterTriangle const& InTriangle, const double InGutter, FBrushFrame const& InFrame, FWorkingTexture& InOutTexture) const
 	{
 		const int32 Width = (int32)InOutTexture.Image.SizeX;
 		const int32 Height = (int32)InOutTexture.Image.SizeY;
-		TArrayView64<FLinearColor> Pixels = InOutTexture.Image.AsRGBA32F();
+		TMap<int32, float>& Coverage = (InGutter > 0.0) ? InOutTexture.DabGutterCoverage : InOutTexture.DabCoverage;
 
 		FVector2D const& P0 = InTriangle.Texel[0];
 		FVector2D const& P1 = InTriangle.Texel[1];
@@ -101,24 +108,18 @@ namespace UE::MeshPaintingCore::Private
 			for (int32 X = MinX; X <= MaxX; ++X)
 			{
 				const int32 TexelIndex = Y * Width + X;
-				if (InGutter > 0.0 && InOutTexture.DabTexels.Contains(TexelIndex))
-				{
-					continue;
-				}
 
 				FVector2D Point(X + 0.5, Y + 0.5);
 				double Barycentric1 = FVector2D::CrossProduct(Point - P0, Edge2) * InvArea;
 				double Barycentric2 = FVector2D::CrossProduct(Edge1, Point - P0) * InvArea;
 				const bool bInside = Barycentric1 >= 0.0 && Barycentric2 >= 0.0 && (Barycentric1 + Barycentric2) <= 1.0;
 
-				if (InGutter <= 0.0)
+				if (bInside != (InGutter <= 0.0))
 				{
-					if (!bInside)
-					{
-						continue;
-					}
+					// Texels inside the triangle belong to the pass without a gutter, the others to the gutter pass.
+					continue;
 				}
-				else if (!bInside)
+				if (!bInside)
 				{
 					const FVector2D Closest01 = FMath::ClosestPointOnSegment2D(Point, P0, P1);
 					const FVector2D Closest12 = FMath::ClosestPointOnSegment2D(Point, P1, P2);
@@ -137,13 +138,6 @@ namespace UE::MeshPaintingCore::Private
 					Barycentric2 = FMath::Clamp(FVector2D::CrossProduct(Edge1, Point - P0) * InvArea, 0.0, 1.0 - Barycentric1);
 				}
 
-				bool bAlreadyPainted = false;
-				InOutTexture.DabTexels.Add(TexelIndex, &bAlreadyPainted);
-				if (bAlreadyPainted)
-				{
-					continue;
-				}
-
 				const double Barycentric0 = 1.0 - Barycentric1 - Barycentric2;
 				const FVector WorldPosition = InTriangle.World[0] * Barycentric0 + InTriangle.World[1] * Barycentric1 + InTriangle.World[2] * Barycentric2;
 				const float Amount = ComputePaintAmount(InFrame, WorldPosition);
@@ -152,14 +146,15 @@ namespace UE::MeshPaintingCore::Private
 					continue;
 				}
 
-				BlendTextureColor(InBrush, InFrame.Color, Amount, Pixels[TexelIndex]);
+				float& TexelCoverage = Coverage.FindOrAdd(TexelIndex, 0.0f);
+				TexelCoverage = FMath::Max(TexelCoverage, Amount);
 				bPainted = true;
 			}
 		}
 		return bPainted;
 	}
 
-	void FTextureCpuBackend::ApplyDab(FTarget& InOutTarget, FBrushFrame const& InFrame, FMeshPaintBrush const& InBrush)
+	void FTextureCpuBackend::GatherDabCoverage(FTarget& InOutTarget, FBrushFrame const& InFrame, FMeshPaintBrush const& InBrush)
 	{
 		IMeshPaintComponentAdapter const& Adapter = *InOutTarget.Adapter;
 		FWorkingTexture& WorkingTexture = Textures[InOutTarget.TextureIndex];
@@ -194,20 +189,45 @@ namespace UE::MeshPaintingCore::Private
 			RasterTriangles.Add(RasterTriangle);
 		}
 
-		// Covered texels first, so a gutter never overrides a texel that a triangle covers.
 		constexpr double GutterTexels = 1.0;
 		bool bPainted = false;
 		for (FRasterTriangle const& RasterTriangle : RasterTriangles)
 		{
-			bPainted |= RasterizeTriangle(RasterTriangle, 0.0, InFrame, InBrush, WorkingTexture);
-		}
-		for (FRasterTriangle const& RasterTriangle : RasterTriangles)
-		{
-			bPainted |= RasterizeTriangle(RasterTriangle, GutterTexels, InFrame, InBrush, WorkingTexture);
+			bPainted |= RasterizeTriangle(RasterTriangle, 0.0, InFrame, WorkingTexture);
+			bPainted |= RasterizeTriangle(RasterTriangle, GutterTexels, InFrame, WorkingTexture);
 		}
 
-		WorkingTexture.bModified |= bPainted;
 		InOutTarget.bPainted |= bPainted;
+	}
+
+	void FTextureCpuBackend::ApplyDabCoverage(FWorkingTexture& InOutTexture, FBrushFrame const& InFrame, FMeshPaintBrush const& InBrush)
+	{
+		// A gutter never overrides a texel that a triangle covers.
+		for (TPair<int32, float> const& Gutter : InOutTexture.DabGutterCoverage)
+		{
+			if (!InOutTexture.DabCoverage.Contains(Gutter.Key))
+			{
+				InOutTexture.DabCoverage.Add(Gutter.Key, Gutter.Value);
+			}
+		}
+
+		TArrayView64<FLinearColor> Pixels = InOutTexture.Image.AsRGBA32F();
+		for (TPair<int32, float> const& Texel : InOutTexture.DabCoverage)
+		{
+			FStrokeTexel* StrokeTexel = InOutTexture.StrokeTexels.Find(Texel.Key);
+			if (StrokeTexel == nullptr)
+			{
+				StrokeTexel = &InOutTexture.StrokeTexels.Add(Texel.Key);
+				StrokeTexel->Start = Pixels[Texel.Key];
+			}
+
+			AccumulateStrokeLayer(InFrame.Color, Texel.Value, StrokeTexel->Layer);
+			Pixels[Texel.Key] = ComposeStrokeResult(InBrush, StrokeTexel->Start, StrokeTexel->Layer);
+			InOutTexture.bModified = true;
+		}
+
+		InOutTexture.DabCoverage.Reset();
+		InOutTexture.DabGutterCoverage.Reset();
 	}
 
 	void FTextureCpuBackend::ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs, FMeshPaintBrush const& InBrush)
@@ -217,11 +237,7 @@ namespace UE::MeshPaintingCore::Private
 			const FBrushFrame Frame = MakeBrushFrame(InBrush, Dab);
 			const double BoundsRadius = GetBrushBoundsRadius(Frame);
 
-			for (FWorkingTexture& WorkingTexture : Textures)
-			{
-				WorkingTexture.DabTexels.Reset();
-			}
-
+			// Every target first, so a texel that several of them reach takes the dab once, with its largest coverage.
 			for (FTarget& Target : Targets)
 			{
 				UMeshComponent const* Component = Target.Key.Component.Get();
@@ -230,7 +246,12 @@ namespace UE::MeshPaintingCore::Private
 					continue;
 				}
 
-				ApplyDab(Target, Frame, InBrush);
+				GatherDabCoverage(Target, Frame, InBrush);
+			}
+
+			for (FWorkingTexture& WorkingTexture : Textures)
+			{
+				ApplyDabCoverage(WorkingTexture, Frame, InBrush);
 			}
 		}
 	}

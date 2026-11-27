@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"InterchangePipelines",
 					"Chaos",
 					"ImageCore",
+					"InputCore",
 					"Slate",
 					"SlateCore"
 				}

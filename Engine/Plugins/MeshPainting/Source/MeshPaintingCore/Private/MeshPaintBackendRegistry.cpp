@@ -16,20 +16,33 @@ namespace UE::MeshPaintingCore
 			TEXT("MeshPaint.Core.UseRegisteredBackends"),
 			0,
 			TEXT("Which backend paint strokes use.\n")
-			TEXT("0: always the CPU backends.\n")
+			TEXT("0: the CPU backends, except for interactive tools that need a registered backend for their preview.\n")
 			TEXT("1: a backend registered by another module (such as the GPU texture backend) when there is one, the CPU backend otherwise."));
 
-		static TMap<EMeshPaintStrokeTarget, FMeshPaintBackendFactory>& GetBackendFactories()
+		struct FRegisteredBackend
 		{
-			static TMap<EMeshPaintStrokeTarget, FMeshPaintBackendFactory> Factories;
+			FMeshPaintBackendFactory Factory;
+			TFunction<bool()> IsAvailable;
+		};
+
+		static TMap<EMeshPaintStrokeTarget, FRegisteredBackend>& GetBackendFactories()
+		{
+			static TMap<EMeshPaintStrokeTarget, FRegisteredBackend> Factories;
 			return Factories;
 		}
 	}
 
-	void RegisterBackendFactory(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendFactory InFactory)
+	void RegisterBackendFactory(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendFactory InFactory, TFunction<bool()> InIsAvailable)
 	{
 		check(IsInGameThread());
-		Private::GetBackendFactories().Add(InTarget, MoveTemp(InFactory));
+		Private::GetBackendFactories().Add(InTarget, { MoveTemp(InFactory), MoveTemp(InIsAvailable) });
+	}
+
+	bool IsRegisteredBackendAvailable(const EMeshPaintStrokeTarget InTarget)
+	{
+		check(IsInGameThread());
+		Private::FRegisteredBackend const* Registered = Private::GetBackendFactories().Find(InTarget);
+		return Registered != nullptr && Registered->IsAvailable && Registered->IsAvailable();
 	}
 
 	void UnregisterBackendFactory(const EMeshPaintStrokeTarget InTarget)
@@ -38,21 +51,22 @@ namespace UE::MeshPaintingCore
 		Private::GetBackendFactories().Remove(InTarget);
 	}
 
-	TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex)
+	TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex, FMeshPaintSession* InSession)
 	{
 		check(IsInGameThread());
 
-		if (Private::CVarUseRegisteredBackends.GetValueOnGameThread() != 0)
+		// A caller with a session wants what the registered backends add, such as a preview.
+		if (InSession != nullptr || Private::CVarUseRegisteredBackends.GetValueOnGameThread() != 0)
 		{
-			if (FMeshPaintBackendFactory const* Factory = Private::GetBackendFactories().Find(InTarget))
+			if (Private::FRegisteredBackend const* Registered = Private::GetBackendFactories().Find(InTarget))
 			{
-				if (TUniquePtr<IMeshPaintTargetBackend> Backend = (*Factory)(InLODIndex))
+				if (TUniquePtr<IMeshPaintTargetBackend> Backend = Registered->Factory(InLODIndex, InSession))
 				{
 					return Backend;
 				}
 			}
 		}
 
-		return CreateCpuBackend(InTarget, InLODIndex);
+		return CreateCpuBackend(InTarget, InLODIndex, InSession);
 	}
 }

@@ -6,6 +6,7 @@
 #include "IMeshPaintComponentAdapter.h"
 #include "IndexTypes.h"
 #include "MeshPaintBrushMath.h"
+#include "MeshPaintSession.h"
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintTargetBackend.h"
 #include "MeshPaintTextureCpuBackend.h"
@@ -16,14 +17,14 @@
 
 namespace UE::MeshPaintingCore
 {
-	TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex)
+	TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex, FMeshPaintSession* InSession)
 	{
 		switch (InTarget)
 		{
 		case EMeshPaintStrokeTarget::VertexColor:
-			return MakeUnique<Private::FVertexColorBackend>(InLODIndex);
+			return MakeUnique<Private::FVertexColorBackend>(InLODIndex, InSession);
 		case EMeshPaintStrokeTarget::MeshPaintTexture:
-			return MakeUnique<Private::FTextureCpuBackend>();
+			return MakeUnique<Private::FTextureCpuBackend>(InSession);
 		default:
 			checkNoEntry();
 			return nullptr;
@@ -81,12 +82,17 @@ namespace UE::MeshPaintingCore
 		};
 	}
 
+	namespace Private
+	{
+		static TArray<FMeshPaintTraceHit> TraceComponentsWithAdapters(FAdapterCache& InOutAdapterCache, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds);
+	}
+
 	struct FStrokeState
 	{
-		FStrokeState(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription)
+		FStrokeState(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription, FMeshPaintSession* InSession)
 			: Brush(InBrush)
 			, Targets(InComponents)
-			, Backend(CreateBackend(InTarget, InBrush.LODIndex))
+			, Backend(CreateBackend(InTarget, InBrush.LODIndex, InSession))
 			, Transaction(MakeUnique<Private::FNestableTransaction>(InDescription))
 		{
 		}
@@ -100,8 +106,8 @@ namespace UE::MeshPaintingCore
 	};
 }
 
-FMeshPaintStroke::FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription)
-	: State(MakeUnique<UE::MeshPaintingCore::FStrokeState>(InComponents, InTarget, InBrush, InDescription))
+FMeshPaintStroke::FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription, UE::MeshPaintingCore::FMeshPaintSession* InSession)
+	: State(MakeUnique<UE::MeshPaintingCore::FStrokeState>(InComponents, InTarget, InBrush, InDescription, InSession))
 {
 }
 
@@ -229,6 +235,17 @@ namespace UE::MeshPaintingCore
 {
 	TArray<FMeshPaintTraceHit> TraceComponents(TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds)
 	{
+		Private::FAdapterCache AdapterCache;
+		return Private::TraceComponentsWithAdapters(AdapterCache, InComponents, InRayStarts, InRayEnds);
+	}
+
+	TArray<FMeshPaintTraceHit> TraceComponents(FMeshPaintSession& InOutSession, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds)
+	{
+		return Private::TraceComponentsWithAdapters(InOutSession.GetAdapterCache(), InComponents, InRayStarts, InRayEnds);
+	}
+
+	TArray<FMeshPaintTraceHit> Private::TraceComponentsWithAdapters(FAdapterCache& InOutAdapterCache, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds)
+	{
 		TArray<FMeshPaintTraceHit> Hits;
 		if (InRayStarts.Num() != InRayEnds.Num())
 		{
@@ -236,7 +253,6 @@ namespace UE::MeshPaintingCore
 			return Hits;
 		}
 
-		Private::FAdapterCache AdapterCache;
 		Hits.SetNum(InRayStarts.Num());
 		for (int32 RayIndex = 0; RayIndex < InRayStarts.Num(); ++RayIndex)
 		{
@@ -257,7 +273,7 @@ namespace UE::MeshPaintingCore
 					continue;
 				}
 
-				TSharedPtr<IMeshPaintComponentAdapter> Adapter = AdapterCache.FindOrCreate(Component, 0);
+				TSharedPtr<IMeshPaintComponentAdapter> Adapter = InOutAdapterCache.FindOrCreate(Component, 0);
 				if (!Adapter.IsValid())
 				{
 					continue;

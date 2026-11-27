@@ -2,6 +2,8 @@
 
 #include "MeshPaintTextureGpuBackend.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -13,6 +15,8 @@
 #include "MeshPaintGpuSession.h"
 #include "MeshPaintGpuShaders.h"
 #include "MeshPaintGpuUtils.h"
+#include "MeshPaintPreview.h"
+#include "MeshPaintSession.h"
 #include "MeshPaintUVAtlas.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -29,10 +33,22 @@ namespace UE::MeshPaintingGpu
 	/** A pass dispatches a row of tiles. This keeps the row within the dispatch size limit. */
 	constexpr int32 GMaxTilesPerPass = 4096;
 
+	/** Textures that live for one stroke on one painted texture. They are created by the first dab pass, on the render thread, and only touched there. */
+	struct FStrokeTextures
+	{
+		/** The working texture as it was when the stroke began. */
+		TRefCountPtr<IPooledRenderTarget> Start;
+		/** Color of the stroke layer, in the format of the working texture. */
+		TRefCountPtr<IPooledRenderTarget> LayerColor;
+		/** Mask of the stroke layer. */
+		TRefCountPtr<IPooledRenderTarget> LayerMask;
+	};
+
 	/** One compute dispatch, described on the game thread. */
 	struct FDabPass
 	{
 		FTextureRenderTargetResource* WorkingResource = nullptr;
+		TSharedPtr<FStrokeTextures, ESPMode::ThreadSafe> StrokeTextures;
 		FIntPoint Size = FIntPoint::ZeroValue;
 		EPixelFormat Format = PF_Unknown;
 		FTextureRHIRef AtlasPosition;
@@ -56,6 +72,36 @@ namespace UE::MeshPaintingGpu
 
 	namespace Private
 	{
+		BEGIN_SHADER_PARAMETER_STRUCT(FCopyTilesParameters, )
+			RDG_TEXTURE_ACCESS(Input, ERHIAccess::CopySrc)
+			RDG_TEXTURE_ACCESS(Output, ERHIAccess::CopyDest)
+		END_SHADER_PARAMETER_STRUCT()
+
+		/** Copies rects between two textures of the same size in one pass. A large brush touches thousands of tiles. */
+		static void AddCopyTilesPass(FRDGBuilder& InOutGraphBuilder, const FRDGTextureRef InInput, const FRDGTextureRef InOutput, TConstArrayView<FIntRect> InRects)
+		{
+			if (InRects.IsEmpty())
+			{
+				return;
+			}
+
+			FCopyTilesParameters* PassParameters = InOutGraphBuilder.AllocParameters<FCopyTilesParameters>();
+			PassParameters->Input = InInput;
+			PassParameters->Output = InOutput;
+			InOutGraphBuilder.AddPass(RDG_EVENT_NAME("MeshPaintCopyTiles (%d)", InRects.Num()), PassParameters, ERDGPassFlags::Copy,
+				[InInput, InOutput, Rects = TArray<FIntRect>(InRects)](FRHICommandList& RHICmdList)
+				{
+					for (FIntRect const& Rect : Rects)
+					{
+						FRHICopyTextureInfo CopyInfo;
+						CopyInfo.Size = FIntVector(Rect.Width(), Rect.Height(), 1);
+						CopyInfo.SourcePosition = FIntVector(Rect.Min.X, Rect.Min.Y, 0);
+						CopyInfo.DestPosition = CopyInfo.SourcePosition;
+						RHICmdList.CopyTexture(InInput->GetRHI(), InOutput->GetRHI(), CopyInfo);
+					}
+				});
+		}
+
 		static void RunDabPasses_RenderThread(FRHICommandListImmediate& InOutRHICmdList, FDabPassBatch const& InBatch)
 		{
 			FRDGBuilder GraphBuilder(InOutRHICmdList);
@@ -73,15 +119,51 @@ namespace UE::MeshPaintingGpu
 				return Texture;
 			};
 
+			struct FStrokeGraphTextures
+			{
+				FRDGTextureRef Start = nullptr;
+				FRDGTextureRef LayerColor = nullptr;
+				FRDGTextureRef LayerMask = nullptr;
+			};
+			TMap<FStrokeTextures*, FStrokeGraphTextures> StrokeGraphTextures;
+
 			const TShaderMapRef<FMeshPaintDabBatchCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 			for (FDabPass const& Pass : InBatch.Passes)
 			{
 				const FRDGTextureRef WorkingTexture = RegisterTexture(Pass.WorkingResource->GetRenderTargetTexture(), TEXT("MeshPaint.Working"));
+				const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(Pass.Size, Pass.Format, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
+				const FRDGTextureDesc MaskDesc = FRDGTextureDesc::Create2D(Pass.Size, PF_R32_FLOAT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
 
-				// The pass reads the working texture and writes the painted tiles to a scratch texture, so that it doesn't need
-				// to read through an unordered access view, which few formats support. The tiles are then copied back.
-				const FRDGTextureDesc ScratchDesc = FRDGTextureDesc::Create2D(Pass.Size, Pass.Format, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
-				const FRDGTextureRef ScratchTexture = GraphBuilder.CreateTexture(ScratchDesc, TEXT("MeshPaint.Scratch"));
+				FStrokeGraphTextures* Stroke = StrokeGraphTextures.Find(Pass.StrokeTextures.Get());
+				if (Stroke == nullptr)
+				{
+					Stroke = &StrokeGraphTextures.Add(Pass.StrokeTextures.Get());
+					if (Pass.StrokeTextures->Start.IsValid())
+					{
+						Stroke->Start = GraphBuilder.RegisterExternalTexture(Pass.StrokeTextures->Start);
+						Stroke->LayerColor = GraphBuilder.RegisterExternalTexture(Pass.StrokeTextures->LayerColor);
+						Stroke->LayerMask = GraphBuilder.RegisterExternalTexture(Pass.StrokeTextures->LayerMask);
+					}
+					else
+					{
+						// First dab pass of the stroke on this texture: keep what the texture looks like now, and start an empty layer.
+						Stroke->Start = GraphBuilder.CreateTexture(ColorDesc, TEXT("MeshPaint.StrokeStart"));
+						Stroke->LayerColor = GraphBuilder.CreateTexture(ColorDesc, TEXT("MeshPaint.StrokeLayerColor"));
+						Stroke->LayerMask = GraphBuilder.CreateTexture(MaskDesc, TEXT("MeshPaint.StrokeLayerMask"));
+						AddCopyTexturePass(GraphBuilder, WorkingTexture, Stroke->Start);
+						AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Stroke->LayerColor), FLinearColor::Transparent);
+						AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Stroke->LayerMask), 0.0f);
+						GraphBuilder.QueueTextureExtraction(Stroke->Start, &Pass.StrokeTextures->Start);
+						GraphBuilder.QueueTextureExtraction(Stroke->LayerColor, &Pass.StrokeTextures->LayerColor);
+						GraphBuilder.QueueTextureExtraction(Stroke->LayerMask, &Pass.StrokeTextures->LayerMask);
+					}
+				}
+
+				// The pass writes the painted tiles to scratch textures, so that it doesn't need to read through an unordered
+				// access view, which few formats support. The tiles are then copied back.
+				const FRDGTextureRef ResultScratch = GraphBuilder.CreateTexture(ColorDesc, TEXT("MeshPaint.ResultScratch"));
+				const FRDGTextureRef LayerColorScratch = GraphBuilder.CreateTexture(ColorDesc, TEXT("MeshPaint.LayerColorScratch"));
+				const FRDGTextureRef LayerMaskScratch = GraphBuilder.CreateTexture(MaskDesc, TEXT("MeshPaint.LayerMaskScratch"));
 
 				const FRDGBufferRef TileBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("MeshPaint.Tiles"), sizeof(uint32), Pass.Tiles.Num(), Pass.Tiles.GetData(), Pass.Tiles.Num() * sizeof(uint32));
 				const FRDGBufferRef DabBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("MeshPaint.Dabs"), sizeof(FMeshPaintDabData), Pass.Dabs.Num(), Pass.Dabs.GetData(), Pass.Dabs.Num() * sizeof(FMeshPaintDabData));
@@ -92,8 +174,12 @@ namespace UE::MeshPaintingGpu
 				FMeshPaintDabBatchCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMeshPaintDabBatchCS::FParameters>();
 				PassParameters->AtlasPositionTexture = RegisterTexture(Pass.AtlasPosition, TEXT("MeshPaint.AtlasPosition"));
 				PassParameters->AtlasNormalTexture = RegisterTexture(Pass.AtlasNormal, TEXT("MeshPaint.AtlasNormal"));
-				PassParameters->SourceTexture = WorkingTexture;
-				PassParameters->OutTexture = GraphBuilder.CreateUAV(ScratchTexture);
+				PassParameters->StartTexture = Stroke->Start;
+				PassParameters->LayerColorTexture = Stroke->LayerColor;
+				PassParameters->LayerMaskTexture = Stroke->LayerMask;
+				PassParameters->OutResult = GraphBuilder.CreateUAV(ResultScratch);
+				PassParameters->OutLayerColor = GraphBuilder.CreateUAV(LayerColorScratch);
+				PassParameters->OutLayerMask = GraphBuilder.CreateUAV(LayerMaskScratch);
 				PassParameters->TileBuffer = GraphBuilder.CreateSRV(TileBuffer);
 				PassParameters->DabBuffer = GraphBuilder.CreateSRV(DabBuffer);
 				PassParameters->TargetBuffer = GraphBuilder.CreateSRV(TargetBuffer);
@@ -111,15 +197,16 @@ namespace UE::MeshPaintingGpu
 				constexpr int32 GroupsPerTile = GAtlasTileSize / FMeshPaintDabBatchCS::ThreadGroupSize;
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("MeshPaintDabBatch (%d dabs, %d tiles)", Pass.Dabs.Num(), Pass.Tiles.Num()), Shader, PassParameters, FIntVector(Pass.Tiles.Num() * GroupsPerTile, GroupsPerTile, 1));
 
+				TArray<FIntRect> TileRects;
+				TileRects.Reserve(Pass.Tiles.Num());
 				for (const uint32 Tile : Pass.Tiles)
 				{
 					const FIntPoint TileOrigin((int32)(Tile % NumTilesPerRow) * GAtlasTileSize, (int32)(Tile / NumTilesPerRow) * GAtlasTileSize);
-					FRHICopyTextureInfo CopyInfo;
-					CopyInfo.Size = FIntVector(FMath::Min(GAtlasTileSize, Pass.Size.X - TileOrigin.X), FMath::Min(GAtlasTileSize, Pass.Size.Y - TileOrigin.Y), 1);
-					CopyInfo.SourcePosition = FIntVector(TileOrigin.X, TileOrigin.Y, 0);
-					CopyInfo.DestPosition = CopyInfo.SourcePosition;
-					AddCopyTexturePass(GraphBuilder, ScratchTexture, WorkingTexture, CopyInfo);
+					TileRects.Emplace(TileOrigin, FIntPoint(FMath::Min(TileOrigin.X + GAtlasTileSize, Pass.Size.X), FMath::Min(TileOrigin.Y + GAtlasTileSize, Pass.Size.Y)));
 				}
+				AddCopyTilesPass(GraphBuilder, ResultScratch, WorkingTexture, TileRects);
+				AddCopyTilesPass(GraphBuilder, LayerColorScratch, Stroke->LayerColor, TileRects);
+				AddCopyTilesPass(GraphBuilder, LayerMaskScratch, Stroke->LayerMask, TileRects);
 			}
 
 			GraphBuilder.Execute();
@@ -187,8 +274,10 @@ namespace UE::MeshPaintingGpu
 		}
 	}
 
-	FTextureGpuBackend::FTextureGpuBackend()
-		: CpuBackend(UE::MeshPaintingCore::CreateCpuBackend(EMeshPaintStrokeTarget::MeshPaintTexture, 0))
+	FTextureGpuBackend::FTextureGpuBackend(UE::MeshPaintingCore::FMeshPaintSession* InSession)
+		: PaintSession(InSession)
+		, AdapterCache((InSession != nullptr) ? InSession->GetAdapterCache() : OwnAdapterCache)
+		, CpuBackend(UE::MeshPaintingCore::CreateCpuBackend(EMeshPaintStrokeTarget::MeshPaintTexture, 0, InSession))
 	{
 	}
 
@@ -234,9 +323,13 @@ namespace UE::MeshPaintingGpu
 
 		UTexture* PaintTexture = Component->GetMeshPaintTexture();
 
-		// The position atlas is shared by every component of a mesh, which only holds for geometry that a component doesn't
-		// deform. Subclasses (spline meshes, instanced meshes) are painted on the CPU.
-		UStaticMeshComponent* StaticMeshComponent = (Component->GetClass() == UStaticMeshComponent::StaticClass()) ? CastChecked<UStaticMeshComponent>(Component) : nullptr;
+		// The position atlas is shared by every component of a mesh, which only holds when a component shows the mesh as it is, under one transform.
+		// Spline meshes deform it and instanced meshes have a transform per instance, so those are painted on the CPU.
+		UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component);
+		if (StaticMeshComponent != nullptr && (StaticMeshComponent->IsA<USplineMeshComponent>() || StaticMeshComponent->IsA<UInstancedStaticMeshComponent>()))
+		{
+			StaticMeshComponent = nullptr;
+		}
 		if (StaticMeshComponent == nullptr || PaintTexture == nullptr)
 		{
 			return BeginCpuTarget(InKey, PaintTexture);
@@ -280,6 +373,7 @@ namespace UE::MeshPaintingGpu
 			NewTexture.WorkingTexture = WorkingTexture;
 			const FIntPoint NumTiles(FMath::DivideAndRoundUp(WorkingTexture->Size.X, GAtlasTileSize), FMath::DivideAndRoundUp(WorkingTexture->Size.Y, GAtlasTileSize));
 			NewTexture.DirtyTiles.Init(false, NumTiles.X * NumTiles.Y);
+			NewTexture.PreviewTiles.Init(false, NumTiles.X * NumTiles.Y);
 			TextureIndex = Textures.Num() - 1;
 		}
 
@@ -381,6 +475,7 @@ namespace UE::MeshPaintingGpu
 				for (const int32 Tile : Tiles)
 				{
 					Texture.DirtyTiles[Tile] = true;
+					Texture.PreviewTiles[Tile] = true;
 				}
 				Texture.bHasDirtyTiles = true;
 				if (!Texture.bChanged)
@@ -392,6 +487,11 @@ namespace UE::MeshPaintingGpu
 				{
 					FDabPass& Pass = InOutBatch.Passes.AddDefaulted_GetRef();
 					Pass.WorkingResource = WorkingTexture.RenderTarget->GameThread_GetRenderTargetResource();
+					if (!Texture.StrokeTextures.IsValid())
+					{
+						Texture.StrokeTextures = MakeShared<FStrokeTextures, ESPMode::ThreadSafe>();
+					}
+					Pass.StrokeTextures = Texture.StrokeTextures;
 					Pass.Size = WorkingTexture.Size;
 					Pass.Format = WorkingTexture.Format;
 					Pass.AtlasPosition = Atlas->GetPositionTexture();
@@ -492,6 +592,20 @@ namespace UE::MeshPaintingGpu
 	void FTextureGpuBackend::UpdatePreview()
 	{
 		CpuBackend->UpdatePreview();
+		if (PaintSession == nullptr)
+		{
+			return;
+		}
+
+		FMeshPaintPreviewState& PreviewState = FMeshPaintPreviewState::FindOrAdd(*PaintSession);
+		for (FTexture& Texture : Textures)
+		{
+			if (Texture.PreviewTiles.Contains(true))
+			{
+				PreviewState.Show(*Texture.WorkingTexture, Texture.PreviewTiles);
+				Texture.PreviewTiles.SetRange(0, Texture.PreviewTiles.Num(), false);
+			}
+		}
 	}
 
 	void FTextureGpuBackend::Commit(FMeshPaintCommitCompletion InOnComplete)
@@ -597,10 +711,41 @@ namespace UE::MeshPaintingGpu
 		FMeshPaintGpuSession& Session = FMeshPaintGpuSession::Get();
 		for (FTexture& Texture : Textures)
 		{
-			// Tiles that a dab reached are dropped even when no texel changed. It only costs an upload.
-			if (bInDropPaint && Texture.bHasDirtyTiles)
+			if (Texture.StrokeTextures.IsValid())
 			{
-				Texture.WorkingTexture->bStale = true;
+				// The stroke textures are released on the render thread, where they were created. When the paint is dropped,
+				// the working texture first gets back the tiles the stroke wrote, from the copy made when the stroke began.
+				TArray<FIntRect> RestoreRects;
+				if (bInDropPaint)
+				{
+					for (TConstSetBitIterator<> TileIt(Texture.DirtyTiles); TileIt; ++TileIt)
+					{
+						RestoreRects.Add(Private::GetTileRect(TileIt.GetIndex(), Texture.WorkingTexture->Size));
+					}
+				}
+				ENQUEUE_RENDER_COMMAND(MeshPaintEndStroke)(
+					[StrokeTextures = MoveTemp(Texture.StrokeTextures), WorkingResource = Texture.WorkingTexture->RenderTarget->GameThread_GetRenderTargetResource(), RestoreRects = MoveTemp(RestoreRects)](FRHICommandListImmediate& RHICmdList) mutable
+					{
+						if (StrokeTextures->Start.IsValid() && !RestoreRects.IsEmpty())
+						{
+							FRDGBuilder GraphBuilder(RHICmdList);
+							const FRDGTextureRef Start = GraphBuilder.RegisterExternalTexture(StrokeTextures->Start);
+							const FRDGTextureRef Working = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(WorkingResource->GetRenderTargetTexture(), TEXT("MeshPaint.Working")));
+							Private::AddCopyTilesPass(GraphBuilder, Start, Working, RestoreRects);
+							GraphBuilder.Execute();
+						}
+						StrokeTextures.Reset();
+					});
+			}
+			if (PaintSession != nullptr)
+			{
+				// Committing rounds the painted tiles to the source format, and dropping the paint restores them. Either way
+				// a preview has to draw them again.
+				FMeshPaintPreviewState& PreviewState = FMeshPaintPreviewState::FindOrAdd(*PaintSession);
+				if (Texture.bHasDirtyTiles)
+				{
+					PreviewState.Refresh(*Texture.WorkingTexture, Texture.DirtyTiles);
+				}
 			}
 			Session.ReleaseWorkingTexture(Texture.WorkingTexture);
 		}

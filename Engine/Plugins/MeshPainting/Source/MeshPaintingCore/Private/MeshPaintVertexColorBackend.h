@@ -19,7 +19,8 @@ namespace UE::MeshPaintingCore::Private
 	class FVertexColorBackend final : public IMeshPaintTargetBackend
 	{
 	public:
-		explicit FVertexColorBackend(const int32 InLODIndex);
+		/** @param InSession	Optional session whose paint adapters are shared. */
+		explicit FVertexColorBackend(const int32 InLODIndex, FMeshPaintSession* InSession = nullptr);
 
 		virtual bool BeginTarget(FMeshPaintTargetKey const& InKey) override;
 		virtual void ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs, FMeshPaintBrush const& InBrush) override;
@@ -48,7 +49,9 @@ namespace UE::MeshPaintingCore::Private
 		void EndEdit(FTarget& InOutTarget);
 		void ApplyDab(FTarget& InOutTarget, FBrushFrame const& InFrame, FMeshPaintBrush const& InBrush);
 
-		FAdapterCache AdapterCache;
+		FAdapterCache OwnAdapterCache;
+		/** The cache of the session, or the backend's own. */
+		FAdapterCache& AdapterCache;
 		TArray<FTarget> Targets;
 		int32 LODIndex = 0;
 		/** From the brush of the last dab batch. */

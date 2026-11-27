@@ -18,6 +18,7 @@ namespace UE::MeshPaintingGpu
 {
 	class FMeshPaintUVAtlas;
 	struct FDabPassBatch;
+	struct FStrokeTextures;
 	struct FGpuWorkingTexture;
 
 	/**
@@ -26,12 +27,13 @@ namespace UE::MeshPaintingGpu
 	 *
 	 * It handles plain static mesh components. Every other target goes to an inner CPU backend, so the choice of backend
 	 * never makes a target unpaintable. A texture is owned by one of the two for the whole stroke.
-	 * There is no preview yet: the result shows after Commit.
+	 * A stroke made with a session shows its progress through the session's preview. Without one the result shows after Commit.
 	 */
 	class FTextureGpuBackend final : public IMeshPaintTargetBackend
 	{
 	public:
-		FTextureGpuBackend();
+		/** @param InSession	Optional session of an interactive caller: its paint adapters are shared and it gets a preview. */
+		explicit FTextureGpuBackend(UE::MeshPaintingCore::FMeshPaintSession* InSession = nullptr);
 		virtual ~FTextureGpuBackend() override;
 
 		virtual bool BeginTarget(FMeshPaintTargetKey const& InKey) override;
@@ -46,9 +48,13 @@ namespace UE::MeshPaintingGpu
 		struct FTexture
 		{
 			FGpuWorkingTexture* WorkingTexture = nullptr;
+			/** GPU textures of the stroke: the texture as it was when the stroke began, and the stroke layer. */
+			TSharedPtr<FStrokeTextures, ESPMode::ThreadSafe> StrokeTextures;
 			/** Tiles a dab pass wrote to. A dab can reach a tile without changing any of its texels. */
 			TBitArray<> DirtyTiles;
 			bool bHasDirtyTiles = false;
+			/** Tiles written since the preview was last updated. */
+			TBitArray<> PreviewTiles;
 			/** Whether the dirty tiles really differ from the texture source. Found out on demand, because it needs a readback. */
 			mutable bool bChangeChecked = false;
 			mutable bool bChanged = false;
@@ -72,7 +78,10 @@ namespace UE::MeshPaintingGpu
 		/** Lets go of the working textures. With bInDropPaint the paint they hold is discarded. */
 		void ReleaseTextures(const bool bInDropPaint);
 
-		UE::MeshPaintingCore::Private::FAdapterCache AdapterCache;
+		UE::MeshPaintingCore::FMeshPaintSession* PaintSession = nullptr;
+		UE::MeshPaintingCore::Private::FAdapterCache OwnAdapterCache;
+		/** The cache of the session, or the backend's own. */
+		UE::MeshPaintingCore::Private::FAdapterCache& AdapterCache;
 		TArray<FTarget> Targets;
 		TArray<FTexture> Textures;
 		/** Handles the targets this backend doesn't. */

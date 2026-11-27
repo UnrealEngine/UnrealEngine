@@ -47,6 +47,9 @@ namespace UE::MeshPaintingCore::Private
 		/** Returns null if the component has no valid paint geometry for the LOD. */
 		MESHPAINTINGCORE_API TSharedPtr<IMeshPaintComponentAdapter> FindOrCreate(UMeshComponent* InComponent, const int32 InLODIndex);
 
+		/** Forgets every adapter. Adapters that are still in use stay alive until their users let go. */
+		MESHPAINTINGCORE_API void Reset();
+
 	private:
 		TMap<TPair<TObjectKey<UMeshComponent>, int32>, TSharedPtr<IMeshPaintComponentAdapter>> Adapters;
 	};

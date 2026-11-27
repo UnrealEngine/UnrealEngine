@@ -56,12 +56,43 @@ bool FMeshPaintBrushMathTest::RunTest(const FString& Parameters)
 
 	// Alpha is not written by default.
 	FLinearColor Color(0.0f, 0.5f, 0.5f, 0.25f);
-	BlendTextureColor(Brush, Brush.PaintColor, 0.5f, Color);
-	TestEqual(TEXT("Texture blend only changes the written channels"), Color, FLinearColor(0.5f, 0.25f, 0.25f, 0.25f));
-
-	Color = FLinearColor(0.0f, 0.5f, 0.5f, 0.25f);
 	BlendVertexColor(Brush, Brush.PaintColor, 0.25f, Color);
 	TestEqual(TEXT("Vertex blend only changes the written channels"), Color, FLinearColor(0.25f, 0.25f, 0.25f, 0.25f));
+
+	// Stroke layer: the dabs of one stroke don't add up.
+	{
+		const FLinearColor Red(1.0f, 0.0f, 0.0f, 1.0f);
+		const FLinearColor Blue(0.0f, 0.0f, 1.0f, 1.0f);
+
+		FStrokeLayerTexel Layer;
+		AccumulateStrokeLayer(Red, 0.5f, Layer);
+		TestEqual(TEXT("First dab sets the mask"), Layer.Mask, 0.5f);
+		TestEqual(TEXT("First dab sets the color"), Layer.Color, Red);
+		AccumulateStrokeLayer(Red, 0.3f, Layer);
+		TestEqual(TEXT("A weaker dab leaves the mask"), Layer.Mask, 0.5f);
+		AccumulateStrokeLayer(Red, 0.5f, Layer);
+		TestEqual(TEXT("An equal dab leaves the mask"), Layer.Mask, 0.5f);
+		const FStrokeLayerTexel HalfRed = Layer;
+
+		AccumulateStrokeLayer(Blue, 1.0f, Layer);
+		TestEqual(TEXT("A stronger dab raises the mask to its coverage"), Layer.Mask, 1.0f);
+		TestEqual(TEXT("The color moves by the share of the rise"), Layer.Color, FMath::Lerp(Red, Blue, 0.5f));
+
+		FStrokeLayerTexel Untouched;
+		AccumulateStrokeLayer(Red, 0.0f, Untouched);
+		TestEqual(TEXT("A dab without coverage leaves the mask at zero"), Untouched.Mask, 0.0f);
+		TestEqual(TEXT("A dab without coverage leaves the color"), Untouched.Color, FLinearColor::Transparent);
+
+		// Alpha is not written by default.
+		const FLinearColor Start(0.0f, 0.5f, 0.5f, 0.25f);
+		TestEqual(TEXT("The result moves the written channels by the mask"), ComposeStrokeResult(Brush, Start, HalfRed), FLinearColor(0.5f, 0.25f, 0.25f, 0.25f));
+		TestEqual(TEXT("A zero mask leaves the start value"), ComposeStrokeResult(Brush, Start, FStrokeLayerTexel()), Start);
+
+		FMeshPaintBrush AlphaBrush = Brush;
+		AlphaBrush.bWriteRed = false;
+		AlphaBrush.bWriteAlpha = true;
+		TestEqual(TEXT("The result follows the write mask"), ComposeStrokeResult(AlphaBrush, Start, HalfRed), FLinearColor(0.0f, 0.25f, 0.25f, 0.625f));
+	}
 
 	return true;
 }

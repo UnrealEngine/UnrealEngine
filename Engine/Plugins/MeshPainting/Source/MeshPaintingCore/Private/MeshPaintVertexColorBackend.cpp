@@ -7,12 +7,14 @@
 #include "Containers/Set.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintBrushMath.h"
+#include "MeshPaintSession.h"
 #include "MeshPaintDataOps.h"
 
 namespace UE::MeshPaintingCore::Private
 {
-	FVertexColorBackend::FVertexColorBackend(const int32 InLODIndex)
-		: LODIndex(InLODIndex)
+	FVertexColorBackend::FVertexColorBackend(const int32 InLODIndex, FMeshPaintSession* InSession)
+		: AdapterCache((InSession != nullptr) ? InSession->GetAdapterCache() : OwnAdapterCache)
+		, LODIndex(InLODIndex)
 	{
 	}
 

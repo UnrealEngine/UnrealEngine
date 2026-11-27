@@ -14,6 +14,11 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+namespace UE::MeshPaintingCore
+{
+	class FMeshPaintSession;
+}
+
 /** Identifies one thing that receives paint: an instance of a mesh component. */
 struct FMeshPaintTargetKey
 {
@@ -87,22 +92,30 @@ namespace UE::MeshPaintingCore
 	/**
 	 * Creates the backend that paints a kind of target on the CPU.
 	 * @param InLODIndex	Vertex color LOD to paint and sample. Ignored by texture targets, which always use LOD 0 geometry.
+	 * @param InSession		Optional session whose paint adapters the backend shares. It must outlive the backend.
 	 */
-	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex);
+	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex, FMeshPaintSession* InSession = nullptr);
 
 	/**
 	 * Creates a backend for a kind of target. Returns null when the backend can't run here, for example without a GPU.
 	 * @param InLODIndex	Same meaning as for CreateCpuBackend.
 	 */
-	using FMeshPaintBackendFactory = TFunction<TUniquePtr<IMeshPaintTargetBackend>(const int32 InLODIndex)>;
-
-	/** Registers the backend that CreateBackend prefers over the CPU backend for a kind of target. Game thread only. */
-	MESHPAINTINGCORE_API void RegisterBackendFactory(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendFactory InFactory);
-	MESHPAINTINGCORE_API void UnregisterBackendFactory(const EMeshPaintStrokeTarget InTarget);
+	using FMeshPaintBackendFactory = TFunction<TUniquePtr<IMeshPaintTargetBackend>(const int32 InLODIndex, FMeshPaintSession* InSession)>;
 
 	/**
-	 * Creates the backend that paints a kind of target: the registered one when MeshPaint.Core.UseRegisteredBackends is set
-	 * and its factory accepts, the CPU backend otherwise.
+	 * Registers the backend that CreateBackend prefers over the CPU backend for a kind of target. Game thread only.
+	 * @param InIsAvailable	Tells whether the factory would accept right now, without creating a backend.
 	 */
-	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex);
+	MESHPAINTINGCORE_API void RegisterBackendFactory(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendFactory InFactory, TFunction<bool()> InIsAvailable);
+	MESHPAINTINGCORE_API void UnregisterBackendFactory(const EMeshPaintStrokeTarget InTarget);
+
+	/** True if a backend is registered for the kind of target and can run here. */
+	MESHPAINTINGCORE_API bool IsRegisteredBackendAvailable(const EMeshPaintStrokeTarget InTarget);
+
+	/**
+	 * Creates the backend that paints a kind of target. The registered one is used when its factory accepts and either the
+	 * caller has a session, which is how interactive callers ask for a preview, or MeshPaint.Core.UseRegisteredBackends is set.
+	 * The CPU backend is used otherwise.
+	 */
+	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex, FMeshPaintSession* InSession = nullptr);
 }
