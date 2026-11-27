@@ -592,12 +592,6 @@ void FZenStoreWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const
 		FileEntry.ZenManifestServerPath = ManifestEntry.ServerPath;
 		FileEntry.ZenManifestClientPath = ManifestEntry.ClientPath;
 	}
-
-	if (bProvidePerPackageResults)
-	{
-		UE::TUniqueLock ScopeLock(PackageAdditionalFilesMutex);
-		PackageAdditionalFiles.FindOrAdd(Info.PackageName).Add(Info.Filename);
-	}
 }
 
 void FZenStoreWriter::WriteLinkerAdditionalData(const FLinkerAdditionalDataInfo& Info, const FIoBuffer& Data, const TArray<FFileRegion>& FileRegions)
@@ -912,6 +906,7 @@ void FZenStoreWriter::BeginCook(const FCookInfo& Info)
 		bProvidePerPackageResults = true;
 	}
 	AllPackageHashes.Empty();
+	PackageCommitResults.Empty();
 
 	if (CookMode == ICookedPackageWriter::FCookInfo::CookOnTheFlyMode && !Info.bReadOnly)
 	{
@@ -1034,13 +1029,9 @@ void FZenStoreWriter::CommitPackage(FCommitPackageInfo&& Info)
 	{
 		FPendingPackageState& ExistingState = GetPendingPackage(Info.PackageName);
 		ExistingState.PackageHashes = new FPackageHashes();
-		if (bProvidePerPackageResults)
-		{
-			ExistingState.PackageHashesCompletionPromise.Reset(new TPromise<int>());
-			ExistingState.PackageHashes->CompletionFuture = ExistingState.PackageHashesCompletionPromise->GetFuture();
-		}
 
-		if (Info.Status == ECommitStatus::Success)
+		// When providing per-package results, the hashes are delivered through the commit's FCommitResult.
+		if (Info.Status == ECommitStatus::Success && !bProvidePerPackageResults)
 		{
 			// Only record hashes for successful saves. A single package can be saved unsuccessfully multiple times
 			// during a cook if it keeps timing out.
@@ -1056,6 +1047,11 @@ void FZenStoreWriter::CommitPackage(FCommitPackageInfo&& Info)
 	}
 
 	TUniquePtr<FPendingPackageState> PackageState = RemovePendingPackage(Info.PackageName);
+	if (bProvidePerPackageResults)
+	{
+		PackageState->CommitResultPromise.Reset(new TPromise<FCommitResult>());
+		PackageCommitResults.Add(Info.PackageName, PackageState->CommitResultPromise->GetFuture());
+	}
 	if (EnumHasAnyFlags(Info.WriteOptions, IPackageWriter::EWriteOptions::Write | IPackageWriter::EWriteOptions::ComputeHash))
 	{
 		checkf(Info.Status != ECommitStatus::Success || !PackageState->PackageData.IsEmpty(),
@@ -1097,6 +1093,8 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 	CommitEventArgs.PackageName = CommitInfo.PackageName;
 	CommitEventArgs.bPackageCommitted = false;
 	CommitEventArgs.PackageWriter = this;
+
+	FCommitResult CommitResult;
 
 	const bool bWriteHashFlag = EnumHasAnyFlags(CommitInfo.WriteOptions, EWriteOptions::ComputeHash);
 	const bool bWriteOp = EnumHasAnyFlags(CommitInfo.WriteOptions, EWriteOptions::Write);
@@ -1420,6 +1418,12 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 			EntryCreatedEvent.Broadcast(EntryCreatedEventArgs);
 		}
 
+		if (PackageState->CommitResultPromise)
+		{
+			CommitResult.OplogEntry = PackageStoreEntry;
+			CommitResult.OplogAttachments = CookInfoAttachments;
+		}
+
 		{
 			FWriteScopeLock _(EntriesLock);
 			CommitEventArgs.bPackageCommitted = true;
@@ -1501,11 +1505,20 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 		BroadcastCommit(CommitEventArgs);
 	}
 
-	if (PackageState->PackageHashesCompletionPromise)
+	if (PackageState->CommitResultPromise)
 	{
-		// Setting the CompletionFuture value may call arbitrary continuation code, so it
+		if (bComputeHash)
+		{
+			CommitResult.PackageHashes = PackageState->PackageHashes;
+		}
+		CommitResult.AdditionalFiles.Reserve(PackageState->FileData.Num());
+		for (const FFileDataEntry& File : PackageState->FileData)
+		{
+			CommitResult.AdditionalFiles.Add(File.Info.Filename);
+		}
+		// Setting the promise's value may call arbitrary continuation code, so it
 		// must be done outside of any lock.
-		PackageState->PackageHashesCompletionPromise->EmplaceValue(0);
+		PackageState->CommitResultPromise->EmplaceValue(MoveTemp(CommitResult));
 	}
 	UE::SavePackageUtilities::DecrementOutstandingAsyncWrites();
 }
@@ -2070,62 +2083,117 @@ EPackageWriterResult FZenStoreWriter::BeginCacheForCookedPlatformData(
 	return Cooker->CookerBeginCacheForCookedPlatformData(Info);
 }
 
+FCbObject FZenStoreWriter::ComposeMPCookMessage(const FCommitResult& CommitResult)
+{
+	FCbWriter Writer;
+	Writer.BeginObject();
+	if (!CommitResult.AdditionalFiles.IsEmpty())
+	{
+		Writer << "AdditionalFiles" << CommitResult.AdditionalFiles;
+	}
+	if (CommitResult.PackageHashes)
+	{
+		Writer << "PackageHash" << CommitResult.PackageHashes->PackageHash;
+		Writer << "ChunkHashes" << CommitResult.PackageHashes->ChunkHashes.Array();
+	}
+	if (CommitResult.OplogEntry)
+	{
+		// Each process keeps its own record of the packages in the shared oplog, so send the director the
+		// entry this commit recorded. Its presence in the message is also what reports the commit.
+		Writer << "OplogEntry" << *CommitResult.OplogEntry;
+		Writer.BeginArray("OplogAttachments");
+		for (const FOplogCookInfo::FAttachment& Attachment : CommitResult.OplogAttachments)
+		{
+			Writer.BeginArray();
+			// Send the key as text; the interned pointer is only valid in this process.
+			Writer.AddString(FUtf8StringView(Attachment.Key));
+			Writer << Attachment.Hash;
+			Writer.EndArray();
+		}
+		Writer.EndArray();
+	}
+	Writer.EndObject();
+	return Writer.Save().AsObject();
+}
+
 TFuture<FCbObject> FZenStoreWriter::WriteMPCookMessageForPackage(FName PackageName)
 {
-	TArray<FString> AdditionalFiles;
+	TFuture<FCommitResult> CommitResultFuture;
+	PackageCommitResults.RemoveAndCopyValue(PackageName, CommitResultFuture);
+
+	if (!CommitResultFuture.IsValid())
 	{
-		UE::TUniqueLock ScopeLock(PackageAdditionalFilesMutex);
-		PackageAdditionalFiles.RemoveAndCopyValue(PackageName, AdditionalFiles);
+		return MakeFulfilledPromise<FCbObject>(ComposeMPCookMessage(FCommitResult())).GetFuture();
+	}
+	return CommitResultFuture.Next([](const FCommitResult& CommitResult)
+		{
+			return ComposeMPCookMessage(CommitResult);
+		});
+}
+
+bool FZenStoreWriter::TryParseMPCookMessage(FCbObjectView Message, FCommitResult& OutCommitResult)
+{
+	OutCommitResult = FCommitResult();
+	bool bOk = true;
+
+	if (!LoadFromCompactBinary(Message["AdditionalFiles"], OutCommitResult.AdditionalFiles))
+	{
+		OutCommitResult.AdditionalFiles.Reset();
 	}
 
-	TRefCountPtr<FPackageHashes> PackageHashes;
-	AllPackageHashes.RemoveAndCopyValue(PackageName, PackageHashes);
-
-	auto ComposeMessage =
-	[AdditionalFiles=MoveTemp(AdditionalFiles)](FPackageHashes* PackageHashes)
+	FMD5Hash PackageHash;
+	if (LoadFromCompactBinary(Message["PackageHash"], PackageHash))
 	{
-		FCbWriter Writer;
-		Writer.BeginObject();
-		if (!AdditionalFiles.IsEmpty())
+		TArray<TPair<FIoChunkId, FIoHash>> ChunkHashes;
+		if (LoadFromCompactBinary(Message["ChunkHashes"], ChunkHashes))
 		{
-			Writer << "AdditionalFiles" << AdditionalFiles;
-		}
-		if (PackageHashes)
-		{
-			Writer << "PackageHash" << PackageHashes->PackageHash;
-			Writer << "ChunkHashes" << PackageHashes->ChunkHashes.Array();
-		}
-		Writer.EndObject();
-		return Writer.Save().AsObject();
-	};
-
-	if (PackageHashes && PackageHashes->CompletionFuture.IsValid())
-	{
-		TUniquePtr<TPromise<FCbObject>> Promise(new TPromise<FCbObject>());
-		TFuture<FCbObject> ResultFuture = Promise->GetFuture();
-		PackageHashes->CompletionFuture.Next(
-			[PackageHashes, Promise = MoveTemp(Promise), ComposeMessage = MoveTemp(ComposeMessage)](int)
+			OutCommitResult.PackageHashes = new FPackageHashes();
+			OutCommitResult.PackageHashes->PackageHash = PackageHash;
+			for (TPair<FIoChunkId, FIoHash>& Pair : ChunkHashes)
 			{
-				Promise->SetValue(ComposeMessage(PackageHashes.GetReference()));
-			});
-		return ResultFuture;
+				OutCommitResult.PackageHashes->ChunkHashes.Add(Pair.Key, Pair.Value);
+			}
+		}
+		else
+		{
+			bOk = false;
+		}
 	}
-	else
+
+	if (FCbFieldView EntryField = Message["OplogEntry"]; EntryField.IsObject())
 	{
-		TPromise<FCbObject> Promise;
-		Promise.SetValue(ComposeMessage(PackageHashes.GetReference()));
-		return Promise.GetFuture();
+		OutCommitResult.OplogEntry = FPackageStoreEntryResource::FromCbObject(EntryField.AsObjectView());
+		for (FCbFieldView AttachmentField : Message["OplogAttachments"])
+		{
+			FCbFieldViewIterator It = AttachmentField.CreateViewIterator();
+			FUtf8String Key;
+			FIoHash Hash;
+			if (LoadFromCompactBinary(*It++, Key) && LoadFromCompactBinary(*It++, Hash))
+			{
+				// The key must be an interned id owned by this process, not the replicated string.
+				OutCommitResult.OplogAttachments.Add(
+					FOplogCookInfo::FAttachment{ UE::FZenStoreHttpClient::FindOrAddAttachmentId(Key), Hash });
+			}
+			else
+			{
+				bOk = false;
+			}
+		}
 	}
+
+	return bOk;
 }
 
 bool FZenStoreWriter::TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message)
 {
-	TArray<FString> AdditionalFiles;
+	FCommitResult CommitResult;
+	const bool bOk = TryParseMPCookMessage(Message, CommitResult);
+
 	TArray<FString> LooseFilePaths;
-	if (LoadFromCompactBinary(Message["AdditionalFiles"], AdditionalFiles))
+	if (!CommitResult.AdditionalFiles.IsEmpty())
 	{
 		UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);
-		for (const FString& Filename : AdditionalFiles)
+		for (const FString& Filename : CommitResult.AdditionalFiles)
 		{
 			const FZenFileSystemManifestEntry& ManifestEntry = ZenFileSystemManifest->CreateManifestEntry(Filename);
 			if (IsLocalConnection)
@@ -2148,28 +2216,33 @@ bool FZenStoreWriter::TryReadMPCookMessageForPackage(FName PackageName, FCbObjec
 		}
 	}
 
-	bool bOk = true;
-	TRefCountPtr<FPackageHashes> ThisPackageHashes(new FPackageHashes());
-	if (LoadFromCompactBinary(Message["PackageHash"], ThisPackageHashes->PackageHash))
+	if (CommitResult.PackageHashes)
 	{
-		TArray<TPair<FIoChunkId, FIoHash>> LocalChunkHashes;
-		bOk = LoadFromCompactBinary(Message["ChunkHashes"], LocalChunkHashes) & bOk;
-		if (bOk)
+		TRefCountPtr<FPackageHashes>& ExistingPackageHashes = AllPackageHashes.FindOrAdd(PackageName);
+		const bool bAlreadyExisted = ExistingPackageHashes.IsValid();
+		ExistingPackageHashes = MoveTemp(CommitResult.PackageHashes);
+		if (bAlreadyExisted)
 		{
-			for (TPair<FIoChunkId, FIoHash>& Pair : LocalChunkHashes)
-			{
-				ThisPackageHashes->ChunkHashes.Add(Pair.Key, Pair.Value);
-			}
-			bool bAlreadyExisted = false;
-			TRefCountPtr<FPackageHashes>& ExistingPackageHashes = AllPackageHashes.FindOrAdd(PackageName);
-			bAlreadyExisted = ExistingPackageHashes.IsValid();
-			ExistingPackageHashes = ThisPackageHashes;
-			if (bAlreadyExisted)
-			{
-				UE_LOGF(LogSavePackage, Error, "FZenStoreWriter encountered the same package twice in a cook! (%ls)",
-					*PackageName.ToString());
-			}
+			UE_LOGF(LogSavePackage, Error, "FZenStoreWriter encountered the same package twice in a cook! (%ls)",
+				*PackageName.ToString());
 		}
+	}
+
+	if (CommitResult.OplogEntry)
+	{
+		FOplogCookInfo CookInfo;
+		CookInfo.PackageName = PackageName;
+		CookInfo.bUpToDate = true;
+		CookInfo.Attachments = MoveTemp(CommitResult.OplogAttachments);
+		AddCommittedEntryFromOtherProcess(MoveTemp(*CommitResult.OplogEntry), MoveTemp(CookInfo));
+
+		// Broadcast only after the entry is recorded; listeners rely on the entry being readable from this writer.
+		IPackageStoreWriter::FCommitEventArgs CommitEventArgs;
+		CommitEventArgs.PlatformName = TargetPlatformFName;
+		CommitEventArgs.PackageName = PackageName;
+		CommitEventArgs.PackageWriter = this;
+		CommitEventArgs.bPackageCommitted = true;
+		BroadcastCommit(CommitEventArgs);
 	}
 
 	return bOk;

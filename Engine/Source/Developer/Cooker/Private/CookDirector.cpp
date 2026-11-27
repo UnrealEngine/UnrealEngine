@@ -25,14 +25,12 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PathViews.h"
-#include "PackageStoreWriter.h"
 #include "Cooker/PackageTracker.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "String/ParseTokens.h"
-#include "ZenStoreHttpClient.h"
 
 extern CORE_API int32 GNumForegroundWorkers; // TaskGraph.cpp
 
@@ -258,11 +256,6 @@ FCookDirector::FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCoun
 		{
 			// Called from inside CommunicationLock
 			RetractionHandler->HandleRetractionMessage(Context, bReadSuccessful, MoveTemp(Message));
-		}));
-	Register(new TMPCollectorServerMessageCallback<FAsyncCommitCompleteMessage>([this]
-	(FMPCollectorServerMessageContext& Context, bool bReadSuccessful, FAsyncCommitCompleteMessage&& Message)
-		{
-			HandleAsyncCommitCompleteMessage(Context, bReadSuccessful, MoveTemp(Message));
 		}));
 	Register(new TMPCollectorServerMessageCallback<FHeartbeatMessage>([this]
 	(FMPCollectorServerMessageContext& Context, bool bReadSuccessful, FHeartbeatMessage&& Message)
@@ -1417,67 +1410,6 @@ void FCookDirector::HandleHeartbeatMessage(FMPCollectorServerMessageContext& Con
 	}
 
 	Context.GetCookWorkerServer()->SetLastReceivedHeartbeatNumberInLock(Message.HeartbeatNumber);
-}
-
-void FCookDirector::HandleAsyncCommitCompleteMessage(FMPCollectorServerMessageContext& Context,
-	bool bReadSuccessful, FAsyncCommitCompleteMessage&& Message)
-{
-	if (!bReadSuccessful)
-	{
-		UE_LOGF(LogCook, Error, "Corrupt AsyncCommitCompleteMessage received from CookWorker %d. It will be ignored.",
-			Context.GetProfileId());
-		return;
-	}
-
-	check(COTFS.RuntimeDependencyCache);
-	for (TPair<uint8, TArray<FCommittedPackageReplication>>& PlatformPair : Message.PlatformPackages)
-	{
-		const ITargetPlatform* TargetPlatform = Context.IntToPlatform(PlatformPair.Key);
-		if (!TargetPlatform)
-		{
-			UE_LOGF(LogCook, Error,
-				"AsyncCommitCompleteMessage from CookWorker %d has invalid platform index %d.",
-				Context.GetProfileId(), static_cast<int32>(PlatformPair.Key));
-			continue;
-		}
-		IPackageStoreWriter* PackageStoreWriter =
-			COTFS.FindOrCreatePackageWriter(TargetPlatform).AsPackageStoreWriter();
-
-		for (FCommittedPackageReplication& Committed : PlatformPair.Value)
-		{
-			FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(Committed.PackageName);
-			if (!PackageData)
-			{
-				UE_LOGF(LogCook, Error,
-					"AsyncCommitCompleteMessage from CookWorker %d reported unknown Package '%ls'.",
-					Context.GetProfileId(), *Committed.PackageName.ToString());
-				continue;
-			}
-
-			// Record the entry before reporting the commit. OnEntryCommittedToOplog evicts the package's
-			// RuntimeDependencyCache entry on the understanding that the oplog can answer for it from now on, so the
-			// oplog record has to be in place first or there is a window where neither source has the package.
-			// TODO: Remove the AsyncCommitCompletionMessage and move its data into FPackageResultsMessage
-			// Then we can remove this ZenWriter-specific code from the Director.
-			if (PackageStoreWriter)
-			{
-				IPackageStoreWriter::FOplogCookInfo CookInfo;
-				CookInfo.PackageName = Committed.PackageName;
-				CookInfo.bUpToDate = Committed.bUpToDate;
-				CookInfo.Attachments.Reserve(Committed.Attachments.Num());
-				for (const TPair<FUtf8String, FIoHash>& Attachment : Committed.Attachments)
-				{
-					// The key must be an interned id owned by this process, not the replicated string.
-					CookInfo.Attachments.Add(IPackageStoreWriter::FOplogCookInfo::FAttachment{
-						UE::FZenStoreHttpClient::FindOrAddAttachmentId(Attachment.Key), Attachment.Value });
-				}
-				PackageStoreWriter->AddCommittedEntryFromOtherProcess(MoveTemp(Committed.Entry),
-					MoveTemp(CookInfo));
-			}
-
-			COTFS.RuntimeDependencyCache->OnEntryCommittedToOplog(PackageData, TargetPlatform);
-		}
-	}
 }
 
 void FCookDirector::HandleFileTransferMessage(FCookWorkerServer& FromWorker, FFileTransferMessage&& Message)
@@ -2970,43 +2902,6 @@ bool FRetractionResultsMessage::TryRead(FCbObjectView Object)
 }
 
 FGuid FRetractionResultsMessage::MessageType(TEXT("CBFB840A4FB94903A757C490514A4B86"));
-
-void FAsyncCommitCompleteMessage::Write(FCbWriter& Writer) const
-{
-	Writer.BeginArray("PlatformPackages");
-	for (const TPair<uint8, TArray<FCommittedPackageReplication>>& Pair : PlatformPackages)
-	{
-		Writer.BeginArray();
-		Writer << Pair.Key;
-		Writer << Pair.Value;
-		Writer.EndArray();
-	}
-	Writer.EndArray();
-}
-
-bool FAsyncCommitCompleteMessage::TryRead(FCbObjectView Object)
-{
-	PlatformPackages.Reset();
-	FCbFieldView PlatformArrayFieldView = Object["PlatformPackages"];
-	bool bOk = !PlatformArrayFieldView.HasError();
-	for (FCbFieldView PlatformFieldView : PlatformArrayFieldView)
-	{
-		FCbFieldViewIterator It = PlatformFieldView.CreateViewIterator();
-		uint8 PlatformIndex = 0;
-		TArray<FCommittedPackageReplication> Packages;
-		if (LoadFromCompactBinary(*It++, PlatformIndex) & LoadFromCompactBinary(*It++, Packages))
-		{
-			PlatformPackages.Emplace(PlatformIndex, MoveTemp(Packages));
-		}
-		else
-		{
-			bOk = false;
-		}
-	}
-	return bOk;
-}
-
-FGuid FAsyncCommitCompleteMessage::MessageType(TEXT("3F1C2A7E5B644D0E9A83C4D1E7F60B25"));
 
 void FDirectorEventMessage::Write(FCbWriter& Writer) const
 {

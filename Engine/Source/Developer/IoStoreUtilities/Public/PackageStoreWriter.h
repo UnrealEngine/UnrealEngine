@@ -71,14 +71,6 @@ public:
 	virtual bool TryReadEntry(FName PackageName,
 		TFunctionRef<void(const FPackageStoreEntryResource& Entry, const FOplogCookInfo& CookInfo)> Reader) = 0;
 
-	/**
-	 * For MultiprocessCook, record a package that was committed to the oplog by a different process, so that queries
-	 * about it that used cached data - TryReadEntry, GetCommitStatus, GetOplogAttachments - are correct.
-	 *
-	 * CookInfo.Attachments[].Key must come from FZenStoreHttpClient::FindOrAddAttachmentId, not an arbitrary pointer.
-	 */
-	virtual void AddCommittedEntryFromOtherProcess(FPackageStoreEntryResource&& Entry, FOplogCookInfo&& CookInfo) = 0;
-
 	struct FEntryCreatedEventArgs
 	{
 		FName PlatformName;
@@ -91,7 +83,8 @@ public:
 	using FCommitEventArgs = UE::PackageStoreWriter::FCommitEventArgs;
 
 	/**
-	 * Broadcasted after a package has been committed, i.e cooked.
+	 * Broadcasted after a package has been committed, i.e cooked. In a MultiprocessCook the CookDirector's writer also
+	 * broadcasts it for packages committed by CookWorkers.
 	 */
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FCommitEvent, const FCommitEventArgs&);
 	virtual FCommitEvent& OnCommit() = 0;

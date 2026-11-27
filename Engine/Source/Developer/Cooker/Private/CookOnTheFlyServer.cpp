@@ -7477,9 +7477,6 @@ void UCookOnTheFlyServer::ReportCookedRuntimeReferencesOnDirector(UE::Cook::FPac
 	{
 		// Record the edges before queuing discovered packages; the cluster created for QueueDiscoveredPackages
 		// might want to use the edges.
-		//
-		// Note in MPCook it is unlikely but possible the FAsyncCommitCompleteMessage arrives before the package does,
-		// and we then never drop the package's references from the RuntimeDependencyCache, a minor memory cost.
 		TArray<FPackageData*> TargetDependencies;
 		TargetDependencies.Reserve(RuntimeReferences.Num());
 		for (const TPair<FPackageData*, EInstigator>& Reference : RuntimeReferences)
@@ -7523,43 +7520,25 @@ void UCookOnTheFlyServer::PumpAsyncCommitCompletes()
 		Swap(Reports, AsyncCommitCompleteReports);
 	}
 
-	if (CookWorkerClient)
+	// Reports are only collected on the director, which is also the only process with a RuntimeDependencyCache.
+	// CookWorker clients respond to the AsyncCommit complete by unlocking the sending of their PackageSaved message
+	// rather than storing a report for PumpAsyncCommitCompletes.
+	check(RuntimeDependencyCache);
+	for (const TPair<FName, FName>& Report : Reports)
 	{
-		// Group by platform for the worker-to-director message.
-		TMap<FName, TArray<FName>> PerPlatform;
-		for (const TPair<FName, FName>& Report : Reports)
+		const FPlatformData* PlatformData = PlatformManager->GetPlatformDataByName(Report.Key);
+		FPackageData* PackageData = PackageDatas->FindPackageDataByPackageName(Report.Value);
+		if (!PackageData || !PlatformData)
 		{
-			PerPlatform.FindOrAdd(Report.Key).Add(Report.Value);
+			UE_CLOGF(!PackageData, LogCook, Error,
+				"OnOplogCommitComplete received an event for unrecognized PackageData '%ls'",
+				*Report.Value.ToString());
+			UE_CLOGF(!PlatformData, LogCook, Error,
+				"OnOplogCommitComplete received an event for unrecognized TargetPlatform '%ls'",
+				*Report.Key.ToString());
+			continue;
 		}
-		for (TPair<FName, TArray<FName>>& Pair : PerPlatform)
-		{
-			UE::Cook::FPlatformData* PlatformData = PlatformManager->GetPlatformDataByName(Pair.Key);
-			if (!PlatformData)
-			{
-				continue;
-			}
-			CookWorkerClient->ReportAsyncCommitCompletes(PlatformData->TargetPlatform, MoveTemp(Pair.Value));
-		}
-	}
-	else
-	{
-		check(RuntimeDependencyCache);
-		for (const TPair<FName, FName>& Report : Reports)
-		{
-			const FPlatformData* PlatformData = PlatformManager->GetPlatformDataByName(Report.Key);
-			FPackageData* PackageData = PackageDatas->FindPackageDataByPackageName(Report.Value);
-			if (!PackageData || !PlatformData)
-			{
-				UE_CLOGF(!PackageData, LogCook, Error,
-					"OnOplogCommitComplete received an event for unrecognized PackageData '%ls'",
-					*Report.Value.ToString());
-				UE_CLOGF(!PlatformData, LogCook, Error,
-					"OnOplogCommitComplete received an event for unrecognized TargetPlatform '%ls'",
-					*Report.Key.ToString());
-				continue;
-			}
-			RuntimeDependencyCache->OnEntryCommittedToOplog(PackageData, PlatformData->TargetPlatform);
-		}
+		RuntimeDependencyCache->OnEntryCommittedToOplog(PackageData, PlatformData->TargetPlatform);
 	}
 }
 
@@ -10969,10 +10948,16 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 		CookArtifactReader = LayeredReader;
 		FZenStoreWriter* ZenWriter = new FZenStoreWriter(ResolvedRootPath, ResolvedMetadataPath, TargetPlatform, LayeredReader);
 		ZenWriter->SetCooker(this);
-		ZenWriter->OnCommit().AddLambda([this](const UE::PackageStoreWriter::FCommitEventArgs& EventArgs)
-			{
-				OnOplogCommitComplete(EventArgs);
-			});
+		if (!IsCookWorkerMode())
+		{
+			// Commits are tracked with this subscriber only on the director; CookWorkers track and wait for their
+			// commits via a call to FPackageWriterMPCollector.ClientTickPackage -> WriteMPCookMessageForPackage in 
+			// FCookWorkerClient.ReportPackageMessage.
+			ZenWriter->OnCommit().AddLambda([this](const UE::PackageStoreWriter::FCommitEventArgs& EventArgs)
+				{
+					OnOplogCommitComplete(EventArgs);
+				});
+		}
 		// Reader InitializeConnection must come after writer InitializeConnection: it uses data written by that function,
 		// and for a sharded cook it connects to the shard the director establishes there.
 		ZenWriter->InitializeConnection(/*bIsCookDirector*/ !IsCookWorkerMode());

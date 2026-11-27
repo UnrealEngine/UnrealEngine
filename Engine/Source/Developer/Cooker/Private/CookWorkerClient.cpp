@@ -17,7 +17,6 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreMisc.h"
 #include "Cooker/PackageResultsMessage.h"
-#include "PackageStoreWriter.h"
 #include "Cooker/PackageTracker.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
@@ -117,7 +116,6 @@ void FCookWorkerClient::TickFromSchedulerThread(FTickStackData& StackData)
 		if (ConnectStatus == EConnectStatus::Connected)
 		{
 			SendPendingMessages();
-			SendPendingAsyncCommitCompletes();
 			PumpSendBuffer();
 			TickCollectors(StackData, false /* bFlush */);
 		}
@@ -372,79 +370,6 @@ void FCookWorkerClient::ReportCookedRuntimeReferences(FPackageData& PackageData,
 {
 	PackageRuntimeDependencies.FindOrAdd(PackageData.GetPackageName())
 		.Add(TargetPlatform, MoveTemp(RuntimeReferences));
-}
-
-void FCookWorkerClient::ReportAsyncCommitCompletes(const ITargetPlatform* TargetPlatform, TArray<FName>&& Packages)
-{
-	if (Packages.IsEmpty())
-	{
-		return;
-	}
-
-	// In addition to sending the completed package name, send the oplog entry (if supported), to give the
-	// Director an up-to-date catalog of what's in the oplog. @see FCommittedPackageReplication.
-	IPackageStoreWriter* PackageStoreWriter =
-		COTFS.FindOrCreatePackageWriter(TargetPlatform).AsPackageStoreWriter();
-	TArray<FCommittedPackageReplication> PackageMessages;
-	PackageMessages.Reserve(Packages.Num());
-	for (FName PackageName : Packages)
-	{
-		FCommittedPackageReplication& Committed = PackageMessages.Emplace_GetRef();
-		Committed.PackageName = PackageName;
-		if (PackageStoreWriter)
-		{
-			PackageStoreWriter->TryReadEntry(PackageName,
-				[&Committed](const FPackageStoreEntryResource& Entry,
-					const IPackageStoreWriter::FOplogCookInfo& CookInfo)
-				{
-					Committed.Entry = Entry;
-					Committed.bUpToDate = CookInfo.bUpToDate;
-					Committed.Attachments.Reserve(CookInfo.Attachments.Num());
-					for (const IPackageStoreWriter::FOplogCookInfo::FAttachment& Attachment :
-						CookInfo.Attachments)
-					{
-						// Send the key as text; the interned pointer is only valid in this process.
-						Committed.Attachments.Emplace(FUtf8String(Attachment.Key), Attachment.Hash);
-					}
-				});
-		}
-	}
-
-	TArray<FCommittedPackageReplication>& Pending = PendingAsyncCommitCompletes.FindOrAdd(TargetPlatform);
-	if (Pending.IsEmpty())
-	{
-		Pending = MoveTemp(PackageMessages);
-	}
-	else
-	{
-		Pending.Append(MoveTemp(PackageMessages));
-	}
-}
-
-void FCookWorkerClient::SendPendingAsyncCommitCompletes()
-{
-	if (PendingAsyncCommitCompletes.IsEmpty())
-	{
-		return;
-	}
-
-	FAsyncCommitCompleteMessage Message;
-	Message.PlatformPackages.Reserve(PendingAsyncCommitCompletes.Num());
-	for (TPair<const ITargetPlatform*, TArray<FCommittedPackageReplication>>& Pair : PendingAsyncCommitCompletes)
-	{
-		int32 PlatformIndex = OrderedSessionPlatforms.IndexOfByKey(Pair.Key);
-		if (PlatformIndex == INDEX_NONE)
-		{
-			continue;
-		}
-		Message.PlatformPackages.Emplace(static_cast<uint8>(PlatformIndex), MoveTemp(Pair.Value));
-	}
-	PendingAsyncCommitCompletes.Reset();
-
-	if (!Message.PlatformPackages.IsEmpty())
-	{
-		SendMessage(Message);
-	}
 }
 
 void FCookWorkerClient::ReportLogMessage(const FReplicatedLogData& LogData)

@@ -32,7 +32,6 @@ class FRunnableThread;
 class UCookOnTheFlyServer;
 namespace UE::Cook { class FCookWorkerServer; }
 namespace UE::Cook { struct FAssignPackageExtraData; }
-namespace UE::Cook { struct FAsyncCommitCompleteMessage; }
 namespace UE::Cook { struct FCookWorkerProfileData; }
 namespace UE::Cook { struct FDirectorEventMessage; }
 namespace UE::Cook { struct FFileTransferMessage; }
@@ -311,9 +310,6 @@ private:
 	/** Log the occurrence of a heartbeat message from a CookWorker. */
 	void HandleHeartbeatMessage(FMPCollectorServerMessageContext& Context, bool bReadSuccessful,
 		FHeartbeatMessage&& Message);
-	/** Apply a CookWorker's report that some of its oplog commits have completed. */
-	void HandleAsyncCommitCompleteMessage(FMPCollectorServerMessageContext& Context, bool bReadSuccessful,
-		FAsyncCommitCompleteMessage&& Message);
 	void HandleFileTransferMessage(FCookWorkerServer& FromWorker, FFileTransferMessage&& Message);
 	void MoveFileSynchronized(const TCHAR* TempFileName, const TCHAR* TargetFileName,
 		FWorkerId WorkerId, uint32 WorkerProfileId);
@@ -472,27 +468,6 @@ struct FRetractionResultsMessage : public IMPCollectorMessage
 
 public:
 	TArray<FName> ReturnedPackages;
-	static FGuid MessageType;
-};
-
-/**
- * Message sent from CookWorker to CookDirector reporting packages whose oplog commit has
- * completed on the worker, so the director can update RuntimeDependencyCache.
- */
-struct FAsyncCommitCompleteMessage : public IMPCollectorMessage
-{
-	virtual void Write(FCbWriter& Writer) const override;
-	virtual bool TryRead(FCbObjectView Object) override;
-	virtual FGuid GetMessageType() const override { return MessageType; }
-	virtual const TCHAR* GetDebugName() const override { return TEXT("AsyncCommitCompleteMessage"); }
-
-public:
-	/**
-	 * Packages the CookWorker committed to the shared oplog, grouped by index into the ordered session platforms.
-	 * Each carries the oplog entry so the Director can record it in its own PackageWriter;
-	 * @see FCommittedPackageReplication.
-	 */
-	TArray<TPair<uint8, TArray<FCommittedPackageReplication>>> PlatformPackages;
 	static FGuid MessageType;
 };
 

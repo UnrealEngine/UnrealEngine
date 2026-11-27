@@ -150,8 +150,6 @@ public:
 	IOSTOREUTILITIES_API virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>, TArrayView<const FOplogCookInfo>)>&& Callback) override;
 	IOSTOREUTILITIES_API virtual bool TryReadEntry(FName PackageName,
 		TFunctionRef<void(const FPackageStoreEntryResource& Entry, const FOplogCookInfo& CookInfo)> Reader) override;
-	IOSTOREUTILITIES_API virtual void AddCommittedEntryFromOtherProcess(FPackageStoreEntryResource&& Entry,
-		FOplogCookInfo&& CookInfo) override;
 
 	DECLARE_DERIVED_EVENT(FZenStoreWriter, IPackageStoreWriter::FEntryCreatedEvent, FEntryCreatedEvent);
 	virtual FEntryCreatedEvent& OnEntryCreated() override
@@ -235,6 +233,20 @@ private:
 		FString ZenManifestClientPath;
 	};
 
+	/**
+	 * The results of a package's commit that are reported per package. A part is left unset if the commit did not
+	 * produce it.
+	 */
+	struct FCommitResult
+	{
+		/** The entry the commit wrote to the oplog. */
+		TOptional<FPackageStoreEntryResource> OplogEntry;
+		TArray<FOplogCookInfo::FAttachment> OplogAttachments;
+		/** Filenames of the additional files written for the package. */
+		TArray<FString> AdditionalFiles;
+		TRefCountPtr<FPackageHashes> PackageHashes;
+	};
+
 	struct FPendingPackageState
 	{
 		~FPendingPackageState();
@@ -248,7 +260,8 @@ private:
 		TArray<FBulkDataPayloadInfo> BulkDataPayloadInfo;
 		TArray<FFileDataEntry> FileData;
 		TRefCountPtr<FPackageHashes> PackageHashes;
-		TUniquePtr<TPromise<int>> PackageHashesCompletionPromise;
+		/** Non-null if and only if bProvidePerPackageResults. Fulfilled when the commit finishes. */
+		TUniquePtr<TPromise<FCommitResult>> CommitResultPromise;
 
 		FIoBuffer GetInlineBulkData(uint16 MultiOutputIndex) const
 		{
@@ -290,6 +303,13 @@ private:
 	struct FZenCommitInfo;
 
 	void CommitPackageInternal(FZenCommitInfo&& CommitInfo);
+	/**
+	 * Record a package that was committed to the oplog by a different process, so that queries about it that use cached
+	 * data - TryReadEntry, GetCommitStatus, GetOplogAttachments - are correct.
+	 *
+	 * CookInfo.Attachments[].Key must come from FZenStoreHttpClient::FindOrAddAttachmentId, not an arbitrary pointer.
+	 */
+	void AddCommittedEntryFromOtherProcess(FPackageStoreEntryResource&& Entry, FOplogCookInfo&& CookInfo);
 	FCbAttachment CreateAttachment(FSharedBuffer Buffer) const;
 	FCbAttachment CreateAttachment(FIoBuffer Buffer) const;
 	FString GetProjectStorePath() const;
@@ -312,6 +332,12 @@ private:
 	FString								OutputPath;
 	FString								MetadataDirectoryPath;
 	TMap<FName, TRefCountPtr<FPackageHashes>> AllPackageHashes;
+	/**
+	 * Result of each package's most recent commit, held until WriteMPCookMessageForPackage collects it. Only populated
+	 * when bProvidePerPackageResults. Not locked; CommitPackage and WriteMPCookMessageForPackage must be called from
+	 * the same thread.
+	 */
+	TMap<FName, TFuture<FCommitResult>> PackageCommitResults;
 
 	TUniquePtr<FPackageStoreOptimizer>	PackageStoreOptimizer;
 	
@@ -327,9 +353,6 @@ private:
 
 	UE::FMutex				ZenFileSystemManifestMutex;
 	TUniquePtr<FZenFileSystemManifest>	ZenFileSystemManifest;
-	/** Written from WriteAdditionalFile on save worker threads, read and removed on the game thread. */
-	UE::FMutex							PackageAdditionalFilesMutex;
-	TMap<FName, TArray<FString>>		PackageAdditionalFiles;
 
 	UE::PackageWriter::Private::ICookerInterface* Cooker = nullptr;
 
@@ -353,6 +376,10 @@ private:
 	// Set once the shard is the group base (reused as the base, or selected at EndCook); it is then written in place.
 	bool								bCookShardSelected;
 
+	/** Write the message that WriteMPCookMessageForPackage sends for a commit with the given results. */
+	static FCbObject ComposeMPCookMessage(const FCommitResult& CommitResult);
+	/** Read a message written by ComposeMPCookMessage. Returns false if any part of it was malformed. */
+	static bool TryParseMPCookMessage(FCbObjectView Message, FCommitResult& OutCommitResult);
 	static void StaticInit();
 	static bool IsReservedOplogKey(FUtf8StringView Key);
 	static TArray<const UTF8CHAR*>		ReservedOplogKeys;

@@ -1411,7 +1411,7 @@ private:
 	/** Clear temporary data that is allocated during GarbageCollect for use by AddReferencedObjects and PostGC evaluation. */
 	void ClearGCData();
 
-	/** Callback from ZenWriter when it has finished the (usually async) commit of a package. */
+	/** Callback from ZenWriter on the director when the (usually async) commit of a package has finished. */
 	void OnOplogCommitComplete(const UE::PackageStoreWriter::FCommitEventArgs& EventArgs);
 
 	/**
@@ -1421,10 +1421,7 @@ private:
 	void ReportCookedRuntimeReferencesOnDirector(UE::Cook::FPackageData& Referencer,
 		const ITargetPlatform* TargetPlatform,
 		TArray<TPair<UE::Cook::FPackageData*, UE::Cook::EInstigator>>&& RuntimeReferences);
-	/**
-	 * Apply the commit completions collected since the last tick: Update the RuntimeDependencyCache and replicate
-	 * the completions to CookDirector if on a CookWorker.
-	 */
+	/** Apply the commit completions collected since the last tick to the RuntimeDependencyCache. */
 	void PumpAsyncCommitCompletes();
 
 	/**

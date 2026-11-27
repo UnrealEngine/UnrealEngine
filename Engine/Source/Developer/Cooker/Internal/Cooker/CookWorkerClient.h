@@ -80,8 +80,6 @@ public:
 	void ReportCookedRuntimeReferences(FPackageData& PackageData,
 		const ITargetPlatform* TargetPlatform,
 		TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences);
-	/** Store the reported Commit completes for sending during the next TickFromSchedulerThread. */
-	void ReportAsyncCommitCompletes(const ITargetPlatform* TargetPlatform, TArray<FName>&& Packages);
 	void ReportLogMessage(const FReplicatedLogData& LogData);
 	void ReportFileTransfer(FStringView TempFileName, FStringView TargetFileName);
 
@@ -127,8 +125,6 @@ private:
 	 * them to the SendBuffer.
 	 */
 	void SendPendingMessages();
-	/** Helper for Tick. Send PendingAsyncCommitCompletes to the Director, if any have accumulated. */
-	void SendPendingAsyncCommitCompletes();
 	/** Helper for Tick, pump the messages that have been added to the buffer to send to the Server. */
 	void PumpSendBuffer();
 	/** Helper for Tick, pump receive messages from the Server. */
@@ -194,8 +190,6 @@ private:
 	TArray<FGeneratorEventMessage> PendingGeneratorEvents;
 	/** Runtime references from CookSavePackage for packages that have saved but not yet reported to the director. */
 	TMap<FName, TMap<const ITargetPlatform*, TArray<TPair<FPackageData*, EInstigator>>>> PackageRuntimeDependencies;
-	/** Package commits completed on this worker since the last tick. */
-	TMap<const ITargetPlatform*, TArray<FCommittedPackageReplication>> PendingAsyncCommitCompletes;
 	UE::CompactBinaryTCP::FSendBuffer SendBuffer;
 	UE::CompactBinaryTCP::FReceiveBuffer ReceiveBuffer;
 	FString DirectorURI;
