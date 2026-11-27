@@ -8020,7 +8020,7 @@ bool RunRevisionTreeWalk(
 			FLoreResult Result = LoreCore::LoreRevisionTreeResolvePath(Globals, Args, Callback);
 
 			// A path the revision doesn't hold fails the call with invalid arguments; it holds no files then.
-			if (ErrorCode == LORE_ERROR_CODE_INVALID_ARGUMENTS)
+			if (ErrorCode == LORE_ERROR_CODE_INVALID_ARGUMENTS) //-V547 Handler sets ErrorCode during LoreRevisionTreeResolvePath.
 			{
 				continue;
 			}
